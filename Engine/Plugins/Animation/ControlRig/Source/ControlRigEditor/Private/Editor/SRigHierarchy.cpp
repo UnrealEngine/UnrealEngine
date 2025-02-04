@@ -1547,7 +1547,33 @@ void SRigHierarchy::CreateRefreshMenu(FMenuBuilder& MenuBuilder)
 		[
 			SNew(SObjectPropertyEntryBox)
 			.AllowedClass(USkeletalMesh::StaticClass())
-			.OnObjectChanged(this, &SRigHierarchy::RefreshHierarchy, false)
+			.OnObjectChanged(this, &SRigHierarchy::RefreshHierarchy, false, bRestrictRefreshToMeshBones)
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(3)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0.0f, 0.0f, 5.0f, 0.0f)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("RefreshMesh_RestrictToMeshBones", "Restrict to Mesh Bones"))
+				.ToolTipText(LOCTEXT("RefreshMesh_RestrictToMeshBones_Tooltip", "It will remove any bones that does not exist in the Mesh. It might break compatibility if the Rig is used across different meshes that share a skeleton with a slightly different set of bones on each mesh."))
+			]
+			+ SHorizontalBox::Slot()
+			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda([this]() -> ECheckBoxState
+				{
+					return bRestrictRefreshToMeshBones ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState CheckBoxState)
+				{
+					bRestrictRefreshToMeshBones = CheckBoxState == ECheckBoxState::Checked;
+				})
+			]
 		]
 		,
 		FText()
@@ -1574,7 +1600,7 @@ void SRigHierarchy::CreateResetCurvesMenu(FMenuBuilder& MenuBuilder)
 		[
 			SNew(SObjectPropertyEntryBox)
 			.AllowedClass(USkeletalMesh::StaticClass())
-			.OnObjectChanged(this, &SRigHierarchy::RefreshHierarchy, true)
+			.OnObjectChanged(this, &SRigHierarchy::RefreshHierarchy, true, false)
 		]
 		,
 		FText()
@@ -1616,7 +1642,7 @@ void SRigHierarchy::UpdateMesh(USkeletalMesh* InMesh, const bool bImport) const
 	EditorSharedPtr->Compile();
 }
 
-void SRigHierarchy::RefreshHierarchy(const FAssetData& InAssetData, bool bOnlyResetCurves)
+void SRigHierarchy::RefreshHierarchy(const FAssetData& InAssetData, bool bOnlyResetCurves, bool bRestrictToMeshBones)
 {
 	if (bIsChangingRigHierarchy)
 	{
@@ -1665,7 +1691,14 @@ void SRigHierarchy::RefreshHierarchy(const FAssetData& InAssetData, bool bOnlyRe
 		}
 		else
 		{
-			Controller->ImportBones(Mesh->GetSkeleton(), NAME_None, true, true, bSelectBones, true, true);
+			if (bRestrictRefreshToMeshBones)
+			{
+				Controller->ImportBonesFromSkeletalMesh(Mesh, NAME_None, true, true, bSelectBones, true, true);
+			}
+			else
+			{
+				Controller->ImportBones(Mesh->GetSkeleton(), NAME_None, true, true, bSelectBones, true, true);
+			}
 			Controller->ImportCurvesFromSkeletalMesh(Mesh, NAME_None, false, true, true);
 		}
 	}

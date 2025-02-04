@@ -192,7 +192,7 @@ private:
 	void CreateRefreshMenu(FMenuBuilder& MenuBuilder);
 	void CreateResetCurvesMenu(FMenuBuilder& MenuBuilder);
 	bool ShouldFilterOnImport(const FAssetData& AssetData) const;
-	void RefreshHierarchy(const FAssetData& InAssetData, bool bOnlyResetCurves);
+	void RefreshHierarchy(const FAssetData& InAssetData, bool bOnlyResetCurves, bool bRestrictToMeshBones);
 	void UpdateMesh(USkeletalMesh* InMesh, const bool bImport) const;
 
 	void HandleResetTransform(bool bSelectionOnly);
@@ -227,6 +227,7 @@ private:
 	void OnNavigateToFirstConnectorWarning();
 
 	bool bIsConstructionEventRunning;
+	bool bRestrictRefreshToMeshBones = false;
 	uint32 LastHierarchyHash;
 	TArray<FRigElementKey> SelectionBeforeConstruction;
 	TMap<FRigElementKey, FModularRigResolveResult> DragRigResolveResults;

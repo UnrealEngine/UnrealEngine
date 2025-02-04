@@ -315,6 +315,43 @@ public:
 		bool bSetupUndo = false);
 
 	/**
+	 * Imports an existing skeleton to the hierarchy, restricting the bone list to the ones that exist in the provided Skeletal Mesh
+	 * @param InSkeletalMesh The skeletal mesh asset to import
+	 * @param InNameSpace The namespace to prefix the bone names with
+	 * @param bReplaceExistingBones If true existing bones will be removed
+	 * @param bRemoveObsoleteBones If true bones non-existent in the skeleton will be removed from the hierarchy
+	 * @param bSelectBones If true the bones will be selected upon import
+	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
+	 * @return The keys of the imported elements
+	 */
+	TArray<FRigElementKey> ImportBones(
+		USkeletalMesh* InSkeletalMesh,
+		const FName& InNameSpace,
+		bool bReplaceExistingBones = true,
+		bool bRemoveObsoleteBones = true,
+		bool bSelectBones = false,
+		bool bSetupUndo = false);
+
+	/**
+	 * Imports the provided bone list to the hierarchy
+	 * @param BoneInfos The array of MeshBoneInfos to use as source. Bones with name set to NAME_Mone are bones that have been excluded.
+	 * @param BoneTransforms The transforms to initialize the hierarchy elements
+	 * @param bReplaceExistingBones If true existing bones will be removed
+	 * @param bRemoveObsoleteBones If true bones non-existent in the skeleton will be removed from the hierarchy
+	 * @param bSelectBones If true the bones will be selected upon import
+	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
+	 * @return The keys of the imported elements
+	 */	
+	 TArray<FRigElementKey> ImportBones(
+		const TArray<FMeshBoneInfo>& BoneInfos,
+		const TArray<FTransform>& BoneTransforms,
+		const FName& InNameSpace,
+		bool bReplaceExistingBones = true,
+		bool bRemoveObsoleteBones = true,
+		bool bSelectBones = false,
+		bool bSetupUndo = false);
+
+	/**
 	 * Imports an existing skeleton to the hierarchy
 	 * @param InSkeleton The skeleton to import
 	 * @param InNameSpace The namespace to prefix the bone names with
@@ -329,6 +366,26 @@ public:
 	TArray<FRigElementKey> ImportBones(
 		USkeleton* InSkeleton,
 		FName InNameSpace = NAME_None,
+		bool bReplaceExistingBones = true,
+		bool bRemoveObsoleteBones = true,
+		bool bSelectBones = false,
+		bool bSetupUndo = false,
+		bool bPrintPythonCommand = false);
+
+	/**
+	 * Imports an existing skeleton to the hierarchy, restricting the bone list to the ones that exist in the provided Skeletal Mesh
+	 * @param InSkeletalMesh The skeletal mesh asset to import
+	 * @param InNameSpace The namespace to prefix the bone names with
+	 * @param bReplaceExistingBones If true existing bones will be removed
+	 * @param bRemoveObsoleteBones If true bones non-existent in the skeleton will be removed from the hierarchy
+	 * @param bSelectBones If true the bones will be selected upon import
+	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
+	 * @return The keys of the imported elements
+	 */
+	 UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
+	 TArray<FRigElementKey> ImportBonesFromSkeletalMesh(
+		USkeletalMesh* InSkeletalMesh,
+		const FName& InNameSpace,
 		bool bReplaceExistingBones = true,
 		bool bRemoveObsoleteBones = true,
 		bool bSelectBones = false,

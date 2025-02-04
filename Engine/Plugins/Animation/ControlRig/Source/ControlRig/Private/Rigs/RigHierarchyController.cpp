@@ -1027,9 +1027,72 @@ bool URigHierarchyController::SetComponentContent(FRigComponentKey InComponent, 
 	return true;
 }
 
+TArray<FRigElementKey> URigHierarchyController::ImportBones(
+	USkeletalMesh* InSkeletalMesh,
+	const FName& InNameSpace,
+	bool bReplaceExistingBones,
+	bool bRemoveObsoleteBones,
+	bool bSelectBones,
+	bool bSetupUndo)
+{
+	TArray<FRigElementKey> RigElementKeys;
+
+	if (InSkeletalMesh != nullptr)
+	{
+		const FReferenceSkeleton& RefSkeleton = InSkeletalMesh->GetRefSkeleton();
+		const TArray<FMeshBoneInfo>& RefBoneInfos = RefSkeleton.GetRefBoneInfo();
+		const TArray<FTransform>& RefBonePoses = RefSkeleton.GetRefBonePose();
+
+		USkeleton* MeshSkeleton = InSkeletalMesh->GetSkeleton();
+	
+		TArray<FMeshBoneInfo> BoneInfos;
+		BoneInfos.Reserve(RefBoneInfos.Num());
+		TArray<FTransform> BoneTransforms;
+		BoneTransforms.Reserve(RefBonePoses.Num());
+
+		const int32 NumSkeletonBones = RefBoneInfos.Num();
+		for (int32 i=0; i<NumSkeletonBones; ++i)
+		{
+			const FMeshBoneInfo& MeshBoneInfo = RefBoneInfos[i];
+			const int32 SkeletonBoneIndex = RefSkeleton.FindBoneIndex(MeshBoneInfo.Name);
+			if (MeshSkeleton->GetMeshBoneIndexFromSkeletonBoneIndex(InSkeletalMesh, SkeletonBoneIndex) == INDEX_NONE)
+			{
+				// if bone index is none, the bone does not exist in the mesh and it has been excluded
+				// add an empty bone info to keep the same indexes
+				BoneInfos.Add(FMeshBoneInfo());
+				BoneTransforms.Add(FTransform::Identity);
+			}
+			else
+			{
+				const FTransform& BoneTransform = RefBonePoses[i];
+				BoneInfos.Add(MeshBoneInfo);
+				BoneTransforms.Add(BoneTransform);
+			}
+		}
+
+		RigElementKeys = ImportBones(BoneInfos, BoneTransforms, InNameSpace, bReplaceExistingBones, bRemoveObsoleteBones, bSelectBones, bSetupUndo);
+	}
+	return RigElementKeys;
+}
+
 TArray<FRigElementKey> URigHierarchyController::ImportBones(const FReferenceSkeleton& InSkeleton,
-                                                            const FName& InNameSpace, bool bReplaceExistingBones, bool bRemoveObsoleteBones, bool bSelectBones,
-                                                            bool bSetupUndo)
+	const FName& InNameSpace, bool bReplaceExistingBones, bool bRemoveObsoleteBones, bool bSelectBones,
+	bool bSetupUndo)
+{
+	const TArray<FMeshBoneInfo>& BoneInfos = InSkeleton.GetRefBoneInfo();
+	const TArray<FTransform>& BoneTransforms = InSkeleton.GetRefBonePose();
+
+	return ImportBones(BoneInfos, BoneTransforms, InNameSpace, bReplaceExistingBones, bRemoveObsoleteBones, bSelectBones, bSetupUndo);
+}
+
+TArray<FRigElementKey> URigHierarchyController::ImportBones(
+	const TArray<FMeshBoneInfo> & BoneInfos,
+	const TArray<FTransform>& BoneTransforms,
+	const FName& InNameSpace,
+	bool bReplaceExistingBones,
+	bool bRemoveObsoleteBones,
+	bool bSelectBones,
+	bool bSetupUndo)
 {
 	TArray<FRigElementKey> AddedBones;
 
@@ -1044,9 +1107,6 @@ TArray<FRigElementKey> URigHierarchyController::ImportBones(const FReferenceSkel
 	URigHierarchy* Hierarchy = GetHierarchy();
 
 	Hierarchy->ResetPoseToInitial();
-
-	const TArray<FMeshBoneInfo>& BoneInfos = InSkeleton.GetRefBoneInfo();
-	const TArray<FTransform>& BonePoses = InSkeleton.GetRefBonePose();
 
 	struct Local
 	{
@@ -1070,11 +1130,17 @@ TArray<FRigElementKey> URigHierarchyController::ImportBones(const FReferenceSkel
 
 		for (int32 Index = 0; Index < BoneInfos.Num(); ++Index)
 		{
-			const FRigElementKey ExistingBoneKey(BoneInfos[Index].Name, ERigElementType::Bone);
+			const FName& BoneName = BoneInfos[Index].Name;
+			if (BoneName == NAME_None)
+			{
+				continue;
+			}
+			const FRigElementKey ExistingBoneKey(BoneName, ERigElementType::Bone);
 			const int32 ExistingBoneIndex = Hierarchy->GetIndex(ExistingBoneKey);
 			
-			const FName DesiredBoneName = Local::DetermineBoneName(BoneInfos[Index].Name, InNameSpace);
-			FName ParentName = (BoneInfos[Index].ParentIndex != INDEX_NONE) ? BoneInfos[BoneInfos[Index].ParentIndex].Name : NAME_None;
+			const FName DesiredBoneName = Local::DetermineBoneName(BoneName, InNameSpace);
+			const int32 ParentBoneIndex = BoneInfos[Index].ParentIndex;
+			FName ParentName = (ParentBoneIndex != INDEX_NONE && BoneInfos.IsValidIndex(ParentBoneIndex)) ? BoneInfos[ParentBoneIndex].Name : NAME_None;
 			ParentName = Local::DetermineBoneName(ParentName, InNameSpace);
 
 			const FName* MappedParentNamePtr = BoneNameMap.Find(ParentName);
@@ -1096,14 +1162,14 @@ TArray<FRigElementKey> URigHierarchyController::ImportBones(const FReferenceSkel
 					SetParent(ExistingBoneKey, ParentKey, bSetupUndo);
 				}
 
-				Hierarchy->SetInitialLocalTransform(ExistingBoneIndex, BonePoses[Index], true, bSetupUndo);
-				Hierarchy->SetLocalTransform(ExistingBoneIndex, BonePoses[Index], true, bSetupUndo);
+				Hierarchy->SetInitialLocalTransform(ExistingBoneIndex, BoneTransforms[Index], true, bSetupUndo);
+				Hierarchy->SetLocalTransform(ExistingBoneIndex, BoneTransforms[Index], true, bSetupUndo);
 
 				BonesToSelect.Add(ExistingBoneKey);
 			}
 			else
 			{
-				const FRigElementKey AddedBoneKey = AddBone(DesiredBoneName, ParentKey, BonePoses[Index], false, ERigBoneType::Imported, bSetupUndo);
+				const FRigElementKey AddedBoneKey = AddBone(DesiredBoneName, ParentKey, BoneTransforms[Index], false, ERigBoneType::Imported, bSetupUndo);
 				BoneNameMap.Add(DesiredBoneName, AddedBoneKey.Name);
 				AddedBones.Add(AddedBoneKey);
 				BonesToSelect.Add(AddedBoneKey);
@@ -1115,7 +1181,12 @@ TArray<FRigElementKey> URigHierarchyController::ImportBones(const FReferenceSkel
 	{
 		for (int32 Index = 0; Index < BoneInfos.Num(); ++Index)
 		{
-			FName DesiredBoneName = Local::DetermineBoneName(BoneInfos[Index].Name, InNameSpace);
+			const FName& BoneName = BoneInfos[Index].Name;
+			if (BoneName == NAME_None)
+			{
+				continue;
+			}
+			FName DesiredBoneName = Local::DetermineBoneName(BoneName, InNameSpace);
 			FName ParentName = (BoneInfos[Index].ParentIndex != INDEX_NONE) ? BoneInfos[BoneInfos[Index].ParentIndex].Name : NAME_None;
 			ParentName = Local::DetermineBoneName(ParentName, InNameSpace);
 
@@ -1126,7 +1197,7 @@ TArray<FRigElementKey> URigHierarchyController::ImportBones(const FReferenceSkel
 			}
 
 			const FRigElementKey ParentKey(ParentName, ERigElementType::Bone);
-			const FRigElementKey AddedBoneKey = AddBone(DesiredBoneName, ParentKey, BonePoses[Index], false, ERigBoneType::Imported, bSetupUndo);
+			const FRigElementKey AddedBoneKey = AddBone(DesiredBoneName, ParentKey, BoneTransforms[Index], false, ERigBoneType::Imported, bSetupUndo);
 			BoneNameMap.Add(DesiredBoneName, AddedBoneKey.Name);
 			AddedBones.Add(AddedBoneKey);
 			BonesToSelect.Add(AddedBoneKey);
@@ -1138,7 +1209,12 @@ TArray<FRigElementKey> URigHierarchyController::ImportBones(const FReferenceSkel
 		TMap<FName, int32> BoneNameToIndexInSkeleton;
 		for (const FMeshBoneInfo& BoneInfo : BoneInfos)
 		{
-			FName DesiredBoneName = Local::DetermineBoneName(BoneInfo.Name, InNameSpace);
+			const FName& BoneName = BoneInfo.Name;
+			if (BoneName == NAME_None)
+			{
+				continue;
+			}
+			FName DesiredBoneName = Local::DetermineBoneName(BoneName, InNameSpace);
 			BoneNameToIndexInSkeleton.Add(DesiredBoneName, BoneNameToIndexInSkeleton.Num());
 		}
 		
@@ -1179,7 +1255,12 @@ TArray<FRigElementKey> URigHierarchyController::ImportBones(const FReferenceSkel
 		// update the sub index to match the bone index in the skeleton
 		for (int32 Index = 0; Index < BoneInfos.Num(); ++Index)
 		{
-			FName DesiredBoneName = Local::DetermineBoneName(BoneInfos[Index].Name, InNameSpace);
+			const FName& BoneName = BoneInfos[Index].Name;
+			if (BoneName == NAME_None)
+			{
+				continue;
+			}
+			FName DesiredBoneName = Local::DetermineBoneName(BoneName, InNameSpace);
 			const FRigElementKey Key(DesiredBoneName, ERigElementType::Bone);
 			if(FRigBoneElement* BoneElement = Hierarchy->Find<FRigBoneElement>(Key))
 			{
@@ -1226,6 +1307,36 @@ TArray<FRigElementKey> URigHierarchyController::ImportBones(USkeleton* InSkeleto
 				(bReplaceExistingBones) ? TEXT("True") : TEXT("False"),
 				(bRemoveObsoleteBones) ? TEXT("True") : TEXT("False"),
 				(bSelectBones) ? TEXT("True") : TEXT("False")));
+		}
+	}
+#endif
+	return BoneKeys;
+}
+
+TArray<FRigElementKey> URigHierarchyController::ImportBonesFromSkeletalMesh(
+	USkeletalMesh* InSkeletalMesh,
+	const FName& InNameSpace,
+	bool bReplaceExistingBones,
+	bool bRemoveObsoleteBones,
+	bool bSelectBones,
+	bool bSetupUndo,
+	bool bPrintPythonCommand)
+{
+	const TArray<FRigElementKey> BoneKeys = ImportBones(InSkeletalMesh, InNameSpace, bReplaceExistingBones, bRemoveObsoleteBones, bSelectBones, bSetupUndo);
+
+#if WITH_EDITOR
+	if (!BoneKeys.IsEmpty() && bPrintPythonCommand && !bSuspendPythonPrinting)
+	{
+		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
+		if (Blueprint)
+		{
+			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+				FString::Printf(TEXT("hierarchy_controller.import_bones_from_asset('%s', '%s', %s, %s, %s)"),
+					(InSkeletalMesh != nullptr) ? *InSkeletalMesh->GetPathName() : TEXT(""),
+					*InNameSpace.ToString(),
+					(bReplaceExistingBones) ? TEXT("True") : TEXT("False"),
+					(bRemoveObsoleteBones) ? TEXT("True") : TEXT("False"),
+					(bSelectBones) ? TEXT("True") : TEXT("False")));
 		}
 	}
 #endif
@@ -4325,4 +4436,3 @@ void URigHierarchyController::ReportAndNotifyError(const FString& InMessage) con
 	}
 #endif
 }
-
