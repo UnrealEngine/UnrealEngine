@@ -37,14 +37,6 @@ UE_TRACE_EVENT_BEGIN(NetTrace, ObjectCreatedEvent)
 	UE_TRACE_EVENT_FIELD(uint8, GameInstanceId)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(NetTrace, ObjectExistsEvent)	
-	UE_TRACE_EVENT_FIELD(uint64, TypeId)
-	UE_TRACE_EVENT_FIELD(uint64, ObjectId)
-	UE_TRACE_EVENT_FIELD(uint32, OwnerId)
-	UE_TRACE_EVENT_FIELD(uint32, NameId)
-	UE_TRACE_EVENT_FIELD(uint8, GameInstanceId)
-UE_TRACE_EVENT_END()
-
 UE_TRACE_EVENT_BEGIN(NetTrace, ObjectDestroyedEvent)
 	UE_TRACE_EVENT_FIELD(uint64, ObjectId)
 	UE_TRACE_EVENT_FIELD(uint8, GameInstanceId)
@@ -351,16 +343,6 @@ void FNetTraceReporter::ReportObjectCreated(uint32 GameInstanceId, uint64 NetObj
 		<< ObjectCreatedEvent.OwnerId(OwnerId)
 		<< ObjectCreatedEvent.NameId(NameId)
 		<< ObjectCreatedEvent.GameInstanceId((uint8)GameInstanceId);
-}
-
-void FNetTraceReporter::ReportObjectExists(uint32 GameInstanceId, uint64 NetObjectId, UE::Net::FNetDebugNameId NameId, uint64 TypeIdentifier, uint32 OwnerId)
-{
-	UE_TRACE_LOG(NetTrace, ObjectExistsEvent, NetChannel)
-		<< ObjectExistsEvent.TypeId(TypeIdentifier)
-		<< ObjectExistsEvent.ObjectId(NetObjectId)
-		<< ObjectExistsEvent.OwnerId(OwnerId)
-		<< ObjectExistsEvent.NameId(NameId)
-		<< ObjectExistsEvent.GameInstanceId((uint8)GameInstanceId);
 }
 
 void FNetTraceReporter::ReportObjectDestroyed(uint32 GameInstanceId, uint64 NetObjectId)

@@ -21,7 +21,6 @@ public:
 	bool CreatePersistentNetDebugName(const TCHAR* Name, uint32 Length, const FNetDebugName*& OutDebugName);
 
 	static FPersistentNetDebugNames& Get();
-	static void ResetNameIds();
 	static void TearDown();
 private:
 
@@ -49,19 +48,6 @@ FPersistentNetDebugNames& FPersistentNetDebugNames::Get()
 	}
 
 	return Singleton;
-}
-
-void FPersistentNetDebugNames::ResetNameIds()
-{
-	FPersistentNetDebugNames& Singleton = Get();
-	{
-		UE::TScopeLock Lock(Singleton.CriticalSection);
-
-		for (const auto& Iter : Singleton.PersistentNames)
-		{
-			Iter.Value->DebugNameId = 0;
-		}
-	}
 }
 
 void FPersistentNetDebugNames::TearDown()
@@ -113,11 +99,6 @@ const FNetDebugName* CreatePersistentNetDebugName(const TCHAR* Name, uint32 Name
 	FPersistentNetDebugNames::Get().CreatePersistentNetDebugName(Name, NameLen, DebugName);
 
 	return DebugName;
-}
-
-void ResetPersistentNetDebugNameIds()
-{
-	FPersistentNetDebugNames::Get().ResetNameIds();
 }
 
 }

@@ -40,7 +40,6 @@ private:
 		RouteId_PacketStatsCounterEvent,
 		RouteId_FrameStatsCounterEvent,
 		RouteId_ObjectCreatedEvent,
-		RouteId_ObjectExistsEvent,
 		RouteId_ObjectDestroyedEvent,
 		RouteId_ConnectionStateUpdatedEvent,
 		RouteId_InstanceUpdatedEvent,
@@ -150,7 +149,6 @@ private:
 	void HandleFrameStatsCounterEvent(const FOnEventContext& Context, const FEventData& EventData);
 	void HandlePacketStatsCounterEvent(const FOnEventContext& Context, const FEventData& EventData);
 	void HandleObjectCreatedEvent(const FOnEventContext& Context, const FEventData& EventData);
-	void HandleObjectExistsEvent(const FOnEventContext& Context, const FEventData& EventData);
 	void HandleObjectDestroyedEvent(const FOnEventContext& Context, const FEventData& EventData);
 
 	void HandleGameInstanceUpdatedEvent(const FOnEventContext& Context, const FEventData& EventData);
@@ -161,7 +159,6 @@ private:
 private:
 
 	TMap<uint32, TSharedRef<FNetTraceGameInstanceState>> ActiveGameInstances;
-	FNetProfilerTimeStamp StartTimeStamp;
 	FNetProfilerTimeStamp LastTimeStamp;
 };
 
