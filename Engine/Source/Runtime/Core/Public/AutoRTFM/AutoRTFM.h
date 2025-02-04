@@ -141,17 +141,38 @@ typedef enum
 typedef struct
 {
 	// The function used to allocate memory from the heap.
-	// If null, then a default implementation will be used.
+	// Must not be null.
 	void* (*Allocate)(size_t Size, size_t Alignment);
 	// The function used to reallocate memory from the heap.
-	// If null, then a default implementation will be used.
+	// Must not be null.
 	void* (*Reallocate)(void* Pointer, size_t Size, size_t Alignment);
 	// The function used to allocate zeroed memory from the heap.
-	// If null, then a default implementation will be used.
+	// Must not be null.
 	void* (*AllocateZeroed)(size_t Size, size_t Alignment);
 	// The function used to free memory allocated by Allocate() and AllocateZeroed().
-	// If null, then a default implementation will be used.
+	// Must not be null.
 	void (*Free)(void* Pointer);
+	
+	// Optional callback to be informed when the value returned by
+	// ForTheRuntime::IsAutoRTFMRuntimeEnabled() changes.
+	// Can be null.
+	void (*OnRuntimeEnabledChanged)();
+	// Optional callback to be informed when the value returned by
+	// ForTheRuntime::GetRetryTransaction() changes.
+	// Can be null.
+	void (*OnRetryTransactionsChanged)();
+	// Optional callback to be informed when the value returned by
+	// ForTheRuntime::GetMemoryValidationLevel() changes.
+	// Can be null.
+	void (*OnMemoryValidationLevelChanged)();
+	// Optional callback to be informed when the value returned by
+	// ForTheRuntime::GetMemoryValidationThrottlingEnabled() changes.
+	// Can be null.
+	void (*OnMemoryValidationThrottlingChanged)();
+	// Optional callback to be informed when the value returned by
+	// ForTheRuntime::GetMemoryValidationStatisticsEnabled() changes.
+	// Can be null.
+	void (*OnMemoryValidationStatisticsChanged)();
 } autortfm_extern_api;
 
 #if UE_AUTORTFM_ENABLED

@@ -4,7 +4,200 @@
 
 #include "AutoRTFM/AutoRTFMUE.h"
 #include "AutoRTFM/AutoRTFM.h"
+
+#include "Containers/UnrealString.h"
+#include "GenericPlatform/GenericPlatformCrashContext.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/UnrealMemory.h"
+
+#include "Utils.h" // TODO(SOL-7652) Remove this include once all logging is abstracted
+
+namespace
+{
+
+void OnAutoRTFMRuntimeEnabledChanged()
+{
+	const bool bEnabled = AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled();
+	UE_LOG(LogAutoRTFM, Display, TEXT("AutoRTFM: %s"), bEnabled ? TEXT("enabled") : TEXT("disabled"));
+	FGenericCrashContext::SetGameData(TEXT("IsAutoRTFMRuntimeEnabled"), bEnabled ? TEXT("true") : TEXT("false"));
+}
+
+void OnAutoRTFMRetryTransactionsChanged()
+{
+	AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState Value = AutoRTFM::ForTheRuntime::GetRetryTransaction();
+	switch (Value)
+	{
+	case AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry:
+		UE_LOG(LogAutoRTFM, Display, TEXT("AutoRTFM Retry Transactions: disabled"));
+		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMRetryTransactionState"), TEXT("NoRetry"));
+	case AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::RetryNonNested:
+		UE_LOG(LogAutoRTFM, Display, TEXT("AutoRTFM Retry Transactions: retry-non-nested"));
+		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMRetryTransactionState"), TEXT("RetryNonNested"));
+	case AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::RetryNestedToo:
+		UE_LOG(LogAutoRTFM, Display, TEXT("AutoRTFM Retry Transactions: retry-nested-too"));
+		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMRetryTransactionState"), TEXT("RetryNestedToo"));
+	}
+}
+
+void OnAutoRTFMMemoryValidationLevelChanged()
+{
+	AutoRTFM::EMemoryValidationLevel Value = AutoRTFM::ForTheRuntime::GetMemoryValidationLevel();
+	switch (Value)
+	{
+	case AutoRTFM::EMemoryValidationLevel::Disabled:
+		UE_LOG(LogAutoRTFM, Display, TEXT("AutoRTFM Memory Validation: disabled"));
+		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationLevel"), TEXT("Disabled"));
+	case AutoRTFM::EMemoryValidationLevel::Warn:
+		UE_LOG(LogAutoRTFM, Display, TEXT("AutoRTFM Memory Validation: enabled as warning"));
+		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationLevel"), TEXT("Warn"));
+	case AutoRTFM::EMemoryValidationLevel::Error:
+		UE_LOG(LogAutoRTFM, Display, TEXT("AutoRTFM Memory Validation: enabled as error"));
+		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationLevel"), TEXT("Enabled"));
+	}
+}
+
+void OnAutoRTFMMemoryValidationThrottlingChanged()
+{
+	bool bEnabled = AutoRTFM::ForTheRuntime::GetMemoryValidationThrottlingEnabled();
+	const TCHAR* Text = bEnabled ? TEXT("true") : TEXT("false");
+	UE_LOG(LogAutoRTFM, Display, TEXT("AutoRTFM Memory Validation Throttling Enabled: %s"), Text);
+	return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationThrottlingEnabled"), Text);
+}
+
+void OnAutoRTFMMemoryValidationStatisticsChanged()
+{
+	bool bEnabled = AutoRTFM::ForTheRuntime::GetMemoryValidationStatisticsEnabled();
+	const TCHAR* Text = bEnabled ? TEXT("true") : TEXT("false");
+	UE_LOG(LogAutoRTFM, Display, TEXT("AutoRTFM Memory Validation Statistics Enabled: %s"), Text);
+	return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationStatisticsEnabled"), Text);
+}
+
+static FAutoConsoleVariable CVarAutoRTFMRuntimeEnabled(
+	TEXT("AutoRTFMRuntimeEnabled"),
+	TEXT("default"),
+	TEXT("Enables the AutoRTFM runtime"),
+	FConsoleVariableDelegate::CreateLambda([] (IConsoleVariable* Variable)
+	{ 
+		FString Value = Variable->GetString().ToLower();
+		if (Value == "default")
+		{
+			return;
+		}
+		if (Value == "forceon")
+		{
+			AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::AutoRTFM_ForcedEnabled);
+			return;
+		}
+		if (Value == "forceoff")
+		{
+			AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::AutoRTFM_ForcedDisabled);
+			return;
+		}
+		if (Value == "1") // The CVar system converts On to '1'.
+		{
+			AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::AutoRTFM_Enabled);
+			return;
+		}
+		if (Value == "0") // The CVar system converts Off to '0'.
+		{
+			AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::AutoRTFM_Disabled);
+			return;
+		}
+		if (Value == "2")
+		{
+			AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::AutoRTFM_ForcedDisabled);
+			return;
+		}
+		if (Value == "3")
+		{
+			AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::AutoRTFM_ForcedEnabled);
+			return;
+		}
+		UE_LOG(LogAutoRTFM, Fatal, TEXT("'AutoRTFMRuntimeEnabled' CVar was set to '%s' which is not one of 'ForceOn', 'ForceOff', 'On', or 'Off'!"), *Value);
+	}),
+	ECVF_Default
+);
+
+static FAutoConsoleVariable CVarAutoRTFMInternalAbortAction(
+	TEXT("AutoRTFMInternalAbortAction"),
+	TEXT("default"),
+	TEXT("If true when we hit an AutoRTFM issue assert over ensuring"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
+	{
+		FString Value = Variable->GetString();
+		if (Value == "default")
+		{
+			return;
+		}
+		if (Value == "crash")
+		{
+			AutoRTFM::ForTheRuntime::SetInternalAbortAction(AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash);
+			return;
+		}
+		if (Value == "retry")
+		{
+			AutoRTFM::ForTheRuntime::SetInternalAbortAction(AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Retry);
+			return;
+		}
+		if (Value == "abort")
+		{
+			AutoRTFM::ForTheRuntime::SetInternalAbortAction(AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort);
+			return;
+		}
+		UE_LOG(LogAutoRTFM, Fatal, TEXT("'AutoRTFMInternalAbortAction' CVar was set to '%s' which is not one of 'Crash', 'Retry', or 'Abort'!"), *Value);
+
+	})
+);
+
+static FAutoConsoleVariable CVarAutoRTFMRetryTransactions(
+	TEXT("AutoRTFMRetryTransactions"),
+	static_cast<int>(AutoRTFM::ForTheRuntime::GetRetryTransaction()),
+	TEXT("Enables the AutoRTFM sanitizer-like mode where we can force an abort-and-retry on transactions (useful to test abort codepaths work as intended)"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
+	{
+		AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState Value = static_cast<AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState>(Variable->GetInt());
+		AutoRTFM::ForTheRuntime::SetRetryTransaction(Value);
+	}),
+	ECVF_Default
+);
+
+static FAutoConsoleVariable CVarAutoRTFMMemoryValidationLevel(
+	TEXT("AutoRTFMMemoryValidationLevel"),
+	static_cast<int>(AutoRTFM::ForTheRuntime::GetMemoryValidationLevel()),
+	TEXT("Detects potential memory corruption due to writes made both by a transaction and open-code"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
+	{
+		int Value = Variable->GetInt();
+		AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(static_cast<AutoRTFM::EMemoryValidationLevel>(Value));
+	}),
+	ECVF_Default
+);
+
+static FAutoConsoleVariable CVarAutoRTFMMemoryValidationThrottlingEnabled(
+	TEXT("AutoRTFMMemoryValidationThrottlingEnabled"),
+	AutoRTFM::ForTheRuntime::GetMemoryValidationThrottlingEnabled(),
+	TEXT("Automatically skips memory validation on opens if validation is taking an excessive amount of time"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
+	{
+		bool Value = Variable->GetBool();
+		AutoRTFM::ForTheRuntime::SetMemoryValidationThrottlingEnabled(Value);
+	}),
+	ECVF_Default
+);
+
+static FAutoConsoleVariable CVarAutoRTFMMemoryValidationStatisticsEnabled(
+	TEXT("AutoRTFMMemoryValidationStatisticsEnabled"),
+	AutoRTFM::ForTheRuntime::GetMemoryValidationStatisticsEnabled(),
+	TEXT("Disable logging of memory validation statistics"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
+	{
+		bool Value = Variable->GetBool();
+		AutoRTFM::ForTheRuntime::SetMemoryValidationStatisticsEnabled(Value);
+	}),
+	ECVF_Default
+);
+
+} // anonymous namespace
 
 void AutoRTFM::InitializeForUE()
 {
@@ -22,7 +215,21 @@ void AutoRTFM::InitializeForUE()
 		return FMemory::MallocZeroed(Size, Alignment);
 	};
 	ExternAPI.Free = FMemory::Free;
+	ExternAPI.OnRuntimeEnabledChanged = OnAutoRTFMRuntimeEnabledChanged;
+	ExternAPI.OnRetryTransactionsChanged = OnAutoRTFMRetryTransactionsChanged;
+	ExternAPI.OnMemoryValidationLevelChanged = OnAutoRTFMMemoryValidationLevelChanged;
+	ExternAPI.OnMemoryValidationThrottlingChanged = OnAutoRTFMMemoryValidationThrottlingChanged;
+	ExternAPI.OnMemoryValidationStatisticsChanged = OnAutoRTFMMemoryValidationStatisticsChanged;
+
 	AutoRTFM::ForTheRuntime::Initialize(ExternAPI);
+	
+	// Call the OnAutoRTFMXXXChanged() handlers now so that values are logged
+	// and crash context data is set.
+	OnAutoRTFMRuntimeEnabledChanged();
+	OnAutoRTFMRetryTransactionsChanged();
+	OnAutoRTFMMemoryValidationLevelChanged();
+	OnAutoRTFMMemoryValidationThrottlingChanged();
+	OnAutoRTFMMemoryValidationStatisticsChanged();
 }
 
 #endif  // (defined(__AUTORTFM) && __AUTORTFM)
