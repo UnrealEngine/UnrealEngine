@@ -74,6 +74,7 @@ public:
 	void OnHttpRetry() IAS_STATISTICS_IMPL()
 	void OnHttpError() IAS_STATISTICS_IMPL()
 	void OnHttpDecodeError() IAS_STATISTICS_IMPL()
+	void OnHttpCdnCacheReply(int32 Reply) IAS_STATISTICS_IMPL()
 
 private:
 

@@ -20,6 +20,24 @@
 namespace UE::IoStore
 {
 
+static void TrackCdnCacheStats(const HTTP::FResponse& Response)
+{
+#if !UE_BUILD_TEST
+	for (FAnsiStringView Header : { "X-Cache", "CF-Cache-Status" })
+	{
+		FAnsiStringView Value = Response.GetHeader(Header);
+		if (Value.IsEmpty())
+		{
+			continue;
+		}
+		int32 Reply = (Value.Find("HIT", 0, ESearchCase::IgnoreCase) >= 0);
+		FOnDemandIoBackendStats::Get()->OnHttpCdnCacheReply(Reply);
+		return;
+	}
+	FOnDemandIoBackendStats::Get()->OnHttpCdnCacheReply(-1);
+#endif
+}
+
 FIoStatus LoadDefaultHttpCertificates(bool& bWasLoaded)
 {
 	using namespace UE::IoStore::HTTP;
@@ -204,6 +222,7 @@ void FHttpClient::IssueRequest(FRequestParams&& Params)
 				FResponse& Response = Status.GetResponse();
 				StatusCode = Response.GetStatusCode();
 				Response.SetDestination(&Buffer);
+				TrackCdnCacheStats(Response);
 				break;
 			}
 			case FTicketStatus::EId::Content:
@@ -490,6 +509,7 @@ void FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)
 				FResponse& HttpResponse = TicketStatus.GetResponse();
 				Request.StatusCode		= HttpResponse.GetStatusCode();
 				HttpResponse.SetDestination(&Request.Body);
+				TrackCdnCacheStats(HttpResponse);
 				break;
 			}
 			case FTicketStatus::EId::Content:
@@ -535,6 +555,10 @@ void FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)
 
 	FEventLoop::FRequestParams RequestParams = { .bAllowChunked = Config.bAllowChunkedTransfer };
 	UE::IoStore::HTTP::FRequest HttpRequest = EventLoop.Get(Url, ConnectionPool, &RequestParams);
+
+#if !UE_BUILD_TEST
+	HttpRequest.Header("Pragma", "akamai-x-cache-on");
+#endif
 
 	if (Request.Range.GetOffset() > 0 || Request.Range.GetLength() > 0)
 	{
