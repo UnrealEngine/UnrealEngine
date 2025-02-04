@@ -2,7 +2,8 @@
 
 #pragma once
 
-#include "Containers/BitArray.h"
+#include "BitStack.h"
+#include "ContainerValidation.h"
 #include "Stack.h"
 #include "Utils.h"
 
@@ -45,7 +46,7 @@ struct FIntervalTree final
                 return true;
             }
 
-			const ArrayType<FIntervalTreeNodeIndex>& Next = (NewRange.Start < Range.End) ? NodeLefts : NodeRights;
+			const StackType<FIntervalTreeNodeIndex>& Next = (NewRange.Start < Range.End) ? NodeLefts : NodeRights;
 			Current = Next[Current];
         } while (IntervalTreeNodeIndexNone != Current);
 
@@ -74,7 +75,7 @@ struct FIntervalTree final
             return;
         }
 
-		ArrayType<FIntervalTreeNodeIndex> ToProcess;
+		StackType<FIntervalTreeNodeIndex> ToProcess;
 
         ToProcess.Push(Other.Root);
 
@@ -103,7 +104,9 @@ struct FIntervalTree final
     }
 
 private:
-	template<typename T> using ArrayType = TStack<T, 8, EStackValidation::Disabled>;
+	static constexpr size_t InlineArraySize = 8;
+	template<typename T> using StackType = TStack<T, InlineArraySize, EContainerValidation::Disabled>;
+	using BitStackType = TBitStack<InlineArraySize, EContainerValidation::Disabled>;
 
     struct FRange final
     {
@@ -125,11 +128,11 @@ private:
 	};
 
     FIntervalTreeNodeIndex Root = IntervalTreeNodeIndexNone;
-	ArrayType<FRange> NodeRanges;
-	ArrayType<FIntervalTreeNodeIndex> NodeLefts;
-	ArrayType<FIntervalTreeNodeIndex> NodeRights;
-	ArrayType<FIntervalTreeNodeIndex> NodeParents;
-	TBitArray<> NodeColors;
+	StackType<FRange> NodeRanges;
+	StackType<FIntervalTreeNodeIndex> NodeLefts;
+	StackType<FIntervalTreeNodeIndex> NodeRights;
+	StackType<FIntervalTreeNodeIndex> NodeParents;
+	BitStackType NodeColors;
 
 	static constexpr bool bExtraDebugging = false;
 
@@ -140,7 +143,7 @@ private:
 		NodeLefts.Push(IntervalTreeNodeIndexNone);
 		NodeRights.Push(IntervalTreeNodeIndexNone);
 		NodeParents.Push(IntervalTreeNodeIndexNone);
-		NodeColors.Add(EColor::Black);
+		NodeColors.Push(EColor::Black);
 		return Index;
 	}
 
@@ -151,7 +154,7 @@ private:
 		NodeLefts.Push(IntervalTreeNodeIndexNone);
 		NodeRights.Push(IntervalTreeNodeIndexNone);
 		NodeParents.Push(Parent);
-		NodeColors.Add(EColor::Red);
+		NodeColors.Push(EColor::Red);
 		return Index;
 	}
 

@@ -4,19 +4,12 @@
 
 #include "ExternAPI.h"
 #include "Utils.h"
+#include "ContainerValidation.h"
 #include <cstddef>
 #include <type_traits>
 
 namespace AutoRTFM
 {
-
-// Enumerator used to control validity assertions for TStack (bounds checking, 
-// etc).
-enum class EStackValidation
-{
-	Enabled,
-	Disabled
-};
 
 // A stack container with an inline fixed capacity that once exceeded spills to
 // the heap.
@@ -33,7 +26,7 @@ enum class EStackValidation
 //   InlineCapacity - the number of elements that can be held before spilling to
 //                    the heap.
 //   Validation - if Disabled, do not perform validity assertions.
-template<typename T, size_t InlineCapacity, EStackValidation Validation = EStackValidation::Enabled>
+template<typename T, size_t InlineCapacity, EContainerValidation Validation = EContainerValidation::Enabled>
 class TStack
 {
 public:
@@ -83,7 +76,7 @@ public:
 		return *this;
 	}
 	
-	// Clears all the items from the vector, preserving the capacity.
+	// Clears all the items from the stack, preserving the capacity.
 	void Clear()
 	{
 		for (T& Item : *this)
@@ -93,7 +86,7 @@ public:
 		Count = 0;
 	}
 
-	// Clears all the items from the vector, freeing all heap allocations and
+	// Clears all the items from the stack, freeing all heap allocations and
 	// resetting the capacity to InlineCapacity
 	void Reset()
 	{
@@ -147,7 +140,7 @@ public:
 	// Removes the last item on the stack.
 	inline void Pop()
 	{
-		ASSERT(Validation == EStackValidation::Disabled || Count > 0);
+		ASSERT(Validation == EContainerValidation::Disabled || Count > 0);
 		--Count;
 		Data[Count].~T();
 	}
@@ -197,37 +190,37 @@ public:
 
 	T& operator[](size_t Index)
 	{
-		ASSERT(Validation == EStackValidation::Disabled || Index < Count);
+		ASSERT(Validation == EContainerValidation::Disabled || Index < Count);
 		return Data[Index];
 	}
 
 	const T& operator[](size_t Index) const
 	{
-		ASSERT(Validation == EStackValidation::Disabled || Index < Count);
+		ASSERT(Validation == EContainerValidation::Disabled || Index < Count);
 		return Data[Index];
 	}
 
 	T& Front()
 	{
-		ASSERT(Validation == EStackValidation::Disabled || Count > 0);
+		ASSERT(Validation == EContainerValidation::Disabled || Count > 0);
 		return Data[0];
 	}
 
 	const T& Front() const
 	{
-		ASSERT(Validation == EStackValidation::Disabled || Count > 0);
+		ASSERT(Validation == EContainerValidation::Disabled || Count > 0);
 		return Data[0];
 	}
 
 	T& Back()
 	{
-		ASSERT(Validation == EStackValidation::Disabled || Count > 0);
+		ASSERT(Validation == EContainerValidation::Disabled || Count > 0);
 		return Data[Count - 1];
 	}
 
 	const T& Back() const
 	{
-		ASSERT(Validation == EStackValidation::Disabled || Count > 0);
+		ASSERT(Validation == EContainerValidation::Disabled || Count > 0);
 		return Data[Count - 1];
 	}
 
