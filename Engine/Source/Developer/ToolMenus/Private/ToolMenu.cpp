@@ -60,7 +60,14 @@ FReply UToolMenu::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyE
 
 const ISlateStyle* UToolMenu::GetStyleSet() const
 {
-	return !StyleSetName.IsNone() ? FSlateStyleRegistry::FindSlateStyle(StyleSetName) : &FCoreStyle::Get();
+	if (!StyleSetName.IsNone())
+	{
+		const ISlateStyle* FoundSlateStyleSet = FSlateStyleRegistry::FindSlateStyle(StyleSetName);
+		ensureMsgf(FoundSlateStyleSet, TEXT("Slate Style Set not found: '%s' for menu: '%s'."), *StyleSetName.ToString(), *GetMenuName().ToString());
+		return FoundSlateStyleSet;
+	}
+
+	return &FCoreStyle::Get();
 }
 
 void UToolMenu::SetStyleSet(const ISlateStyle* InStyleSet)
