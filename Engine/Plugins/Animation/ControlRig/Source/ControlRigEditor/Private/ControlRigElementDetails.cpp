@@ -1946,7 +1946,8 @@ void FRigTransformElementDetails::CustomizeTransform(IDetailLayoutBuilder& Detai
 	SAdvancedTransformInputBox<FEulerTransform>::FArguments TransformWidgetArgs = SAdvancedTransformInputBox<FEulerTransform>::FArguments()
 	.DisplayToggle(false)
 	.DisplayRelativeWorld(true)
-	.Font(IDetailLayoutBuilder::GetDetailFont());
+	.Font(IDetailLayoutBuilder::GetDetailFont())
+	.PreventThrottling(true);
 
 	for(int32 Index = 0; Index < ButtonLabels.Num(); Index++)
 	{
@@ -3442,7 +3443,8 @@ void FRigControlElementDetails::CustomizeValue(IDetailLayoutBuilder& DetailBuild
 				SAdvancedTransformInputBox<FEulerTransform>::FArguments TransformWidgetArgs = SAdvancedTransformInputBox<FEulerTransform>::FArguments()
 				.DisplayToggle(false)
 				.DisplayRelativeWorld(true)
-				.Visibility(VisibilityAttribute);
+				.Visibility(VisibilityAttribute)
+				.PreventThrottling(true);
 
 				CreateTransformComponentValueWidgetRow(
 					ControlType,
@@ -4030,7 +4032,8 @@ void FRigControlElementDetails::CustomizeAnimationChannels(IDetailLayoutBuilder&
 					SAdvancedTransformInputBox<FEulerTransform>::FArguments()
 				.DisplayToggle(false)
 				.DisplayRelativeWorld(false)
-				.Visibility(EVisibility::Visible);
+				.Visibility(EVisibility::Visible)
+				.PreventThrottling(true);
 
 				WidgetRow = &CreateTransformComponentValueWidgetRow(
 					AssignedAnimationChannel->Settings.ControlType,
@@ -4052,7 +4055,8 @@ void FRigControlElementDetails::CustomizeAnimationChannels(IDetailLayoutBuilder&
 				.DisplayToggle(false)
 				.DisplayRelativeWorld(false)
 				.Font(IDetailLayoutBuilder::GetDetailFont())
-				.Visibility(EVisibility::Visible);
+				.Visibility(EVisibility::Visible)
+				.PreventThrottling(true);
 
 				WidgetRow = &CreateEulerTransformValueWidgetRow(
 					ChildElementKeys,
@@ -4895,7 +4899,8 @@ void FRigControlElementDetails::CustomizeShape(IDetailLayoutBuilder& DetailBuild
 	.IsEnabled(bIsEnabled)
 	.DisplayToggle(false)
 	.DisplayRelativeWorld(false)
-	.Font(IDetailLayoutBuilder::GetDetailFont());
+	.Font(IDetailLayoutBuilder::GetDetailFont())
+	.PreventThrottling(true);
 
 	TArray<FRigElementKey> Keys = GetElementKeys();
 	Keys = PerElementInfos[0].GetHierarchy()->SortKeys(Keys);
@@ -6050,6 +6055,7 @@ FDetailWidgetRow& FRigControlElementDetails::CreateVector2DValueWidgetRow(
 		 .OnToggleXChanged(OnToggleXChanged)
 		 .OnToggleYChanged(OnToggleYChanged)
 		 .IsEnabled(bIsEnabled)
+		 .PreventThrottling(true)
 	]
 	.CopyAction(FUIAction(
 	FExecuteAction::CreateLambda([ValueType, Keys, Hierarchy]()

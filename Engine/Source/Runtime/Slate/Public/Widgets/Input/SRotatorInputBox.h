@@ -41,6 +41,7 @@ public:
 		, _ToggleYawChecked( ECheckBoxState::Checked )
 		, _ToggleRollChecked( ECheckBoxState::Checked )
 		, _TogglePadding( FMargin( 1.f,0.f,1.f,0.f ) )
+		, _PreventThrottling(false)
 		{}
 
 		/** Roll component of the rotator */
@@ -141,6 +142,9 @@ public:
 
 		/** Padding around the toggle checkbox */
 		SLATE_ARGUMENT( FMargin, TogglePadding )
+		
+		/** If refresh requests for the viewport should happen for all value changes **/
+		SLATE_ARGUMENT(bool, PreventThrottling)
 
 	SLATE_END_ARGS()
 
@@ -189,6 +193,7 @@ public:
 				.ToggleChecked(InArgs._ToggleRollChecked)
 				.OnToggleChanged(InArgs._OnToggleRollChanged)
 				.TogglePadding(InArgs._TogglePadding)
+				.PreventThrottling(InArgs._PreventThrottling)
 			]
 			+SHorizontalBox::Slot()
 			[
@@ -225,6 +230,7 @@ public:
 				.ToggleChecked(InArgs._TogglePitchChecked)
 				.OnToggleChanged(InArgs._OnTogglePitchChanged)
 				.TogglePadding(InArgs._TogglePadding)
+				.PreventThrottling(InArgs._PreventThrottling)
 			]
 			+SHorizontalBox::Slot()
 			[
@@ -261,6 +267,7 @@ public:
 				.ToggleChecked(InArgs._ToggleYawChecked)
 				.OnToggleChanged(InArgs._OnToggleYawChanged)
 				.TogglePadding(InArgs._TogglePadding)
+				.PreventThrottling(InArgs._PreventThrottling)
 			]
 		];
 

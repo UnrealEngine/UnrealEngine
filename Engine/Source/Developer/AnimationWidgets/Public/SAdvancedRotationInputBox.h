@@ -100,6 +100,7 @@ public:
 		, _AllowSpin(true)
 		, _DisplayToggle( false )
 		, _TogglePadding( FMargin( 1.f,0.f,1.f,0.f ) )
+		, _PreventThrottling(false)
 		{}
 
 		/** Representation of the rotation */
@@ -158,6 +159,9 @@ public:
 
 		/** Padding around the toggle checkbox */
 		SLATE_ARGUMENT( FMargin, TogglePadding )
+
+		/** If refresh requests for the viewport should happen for all value changes **/
+		SLATE_ARGUMENT(bool, PreventThrottling)
 
 	SLATE_END_ARGS()
 
@@ -230,6 +234,7 @@ public:
 				.OnRollEndSliderMovement(this, &SAdvancedRotationInputBox::HandleOnEndSliderMovement, ESlateTransformSubComponent::Roll)
 				.TogglePadding(InArgs._TogglePadding)
 				.Visibility(this, &SAdvancedRotationInputBox::IsRotatorInputBoxVisible)
+				.PreventThrottling(InArgs._PreventThrottling)
 			]
 
 			// a vector 3 variation to represent euler with rotation order
@@ -268,6 +273,7 @@ public:
 				.OnZEndSliderMovement(this, &SAdvancedRotationInputBox::HandleOnEndSliderMovement, ESlateTransformSubComponent::Z)
 				.TogglePadding(InArgs._TogglePadding)
 				.Visibility(this, &SAdvancedRotationInputBox::IsEulerInputBoxVisible)
+				.PreventThrottling(InArgs._PreventThrottling)
 			]
 			
 			// a vector 4d variation - to represent quaternion
@@ -313,6 +319,7 @@ public:
 				.OnWEndSliderMovement(this, &SAdvancedRotationInputBox::HandleOnEndSliderMovement, ESlateTransformSubComponent::W)
 				.TogglePadding(InArgs._TogglePadding)
 				.Visibility(this, &SAdvancedRotationInputBox::IsQuaternionInputBoxVisible)
+				.PreventThrottling(InArgs._PreventThrottling)
 			]
 
 			/*
@@ -366,6 +373,7 @@ public:
 				.OnZEndSliderMovement(this, &SAdvancedRotationInputBox::HandleOnEndSliderMovement, ESlateTransformSubComponent::Z)
 				.TogglePadding(InArgs._TogglePadding)
 				.Visibility(this, &SAdvancedRotationInputBox::IsAxisAndAngleInputBoxVisible)
+				.PreventThrottling(InArgs._PreventThrottling)
 			]
 
 			// a numeric input for the angle for the axis and angle representation
@@ -406,6 +414,7 @@ public:
 				.OnBeginSliderMovement(this, &SAdvancedRotationInputBox::HandleOnBeginSliderMovement, ESlateTransformSubComponent::Angle)
 				.OnEndSliderMovement(this, &SAdvancedRotationInputBox::HandleOnEndSliderMovement, ESlateTransformSubComponent::Angle)
 				.Visibility(this, &SAdvancedRotationInputBox::IsAxisAndAngleInputBoxVisible)
+				.PreventThrottling(InArgs._PreventThrottling)
 			]
 		];
 

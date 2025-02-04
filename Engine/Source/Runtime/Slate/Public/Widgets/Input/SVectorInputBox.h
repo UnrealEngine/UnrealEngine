@@ -204,6 +204,7 @@ public:
 			, _bColorAxisLabels(false)
 			, _DisplayToggle(false)
 			, _TogglePadding(FMargin(1.f,0.f,1.f,0.f) )
+			, _PreventThrottling(false)
 		{}
 
 		/** Optional Value of the vector */
@@ -265,6 +266,9 @@ public:
 
 		/** Delegate to constrain the vector */
 		SLATE_ARGUMENT( FOnConstrainVector, ConstrainVector )
+
+		/** If refresh requests for the viewport should happen for all value changes **/
+		SLATE_ARGUMENT(bool, PreventThrottling)
 		
 	SLATE_END_ARGS()
 
@@ -461,6 +465,7 @@ private:
 			.TogglePadding(InArgs._TogglePadding)
 			.ToggleChecked(ToggleChecked)
 			.OnToggleChanged(OnToggleChanged)
+			.PreventThrottling(InArgs._PreventThrottling)
 		];
 	}
 

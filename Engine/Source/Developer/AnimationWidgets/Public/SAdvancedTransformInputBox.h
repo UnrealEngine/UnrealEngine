@@ -118,6 +118,7 @@ public:
 		, _DisplayRelativeWorld(false)
 		, _DisplayToggle( false )
 		, _TogglePadding( FMargin( 1.f,0.f,1.f,0.f ) )
+		, _PreventThrottling(false)
 		{}
 
 		/** Whether or not to construct the location component */
@@ -237,6 +238,9 @@ public:
 		/** Delegate to determine if a row (or the whole transform) differs from its default */
 		SLATE_EVENT( FDiffersFromDefault, DiffersFromDefault )
 
+		/** If refresh requests for the viewport should happen for all value changes **/
+		SLATE_ARGUMENT(bool, PreventThrottling)
+	
 	SLATE_END_ARGS()
 
 	/**
@@ -630,6 +634,7 @@ public:
 					.ConstrainVector(ConstrainComponents)
 					.DisplayToggle(InArgs._DisplayToggle)
 					.TogglePadding(InArgs._TogglePadding)
+					.PreventThrottling(InArgs._PreventThrottling)
 					.OnXBeginSliderMovement(XBeginSlide)
 					.OnYBeginSliderMovement(YBeginSlide)
 					.OnZBeginSliderMovement(ZBeginSlide)
@@ -862,6 +867,7 @@ public:
 					.OnQuaternionCommitted(QuaternionCommitted)
 					.DisplayToggle(InArgs._DisplayToggle)
 					.TogglePadding(InArgs._TogglePadding)
+					.PreventThrottling(InArgs._PreventThrottling)
 					.OnBeginSliderMovement(RotationBeginSliderMovement)
 					.OnEndSliderMovement(RotationEndSliderMovement)
 					.OnGetToggleChecked(SAdvancedRotationInputBox<NumericType>::FOnGetToggleChecked::CreateLambda(

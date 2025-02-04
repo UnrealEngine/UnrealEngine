@@ -711,6 +711,7 @@ private:
 			 .OnToggleChanged(OnToggleChanged)
 			 .UndeterminedString(NSLOCTEXT("FRigControlElementDetails", "MultipleValues", "Multiple Values"))
 			 .IsEnabled(bIsEnabled)
+			 .PreventThrottling(true)
 		]
 		.CopyAction(FUIAction(
 		FExecuteAction::CreateLambda([ValueType, Keys, Hierarchy]()
