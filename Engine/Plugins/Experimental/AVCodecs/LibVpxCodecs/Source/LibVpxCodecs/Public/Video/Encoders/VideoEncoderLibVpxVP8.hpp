@@ -67,16 +67,32 @@ FAVResult TVideoEncoderLibVpxVP8<TResource>::ApplyConfig()
 		{
 			if (IsInitialized())
 			{
-				if (this->AppliedConfig.TargetBitrate == PendingConfig.TargetBitrate)
+				// Check if a setting has changed and destroy the encoder for re-creation.
+				// If TargetBitrate, MinQuality, MaxQuality or Framerate has changed then only need to change the config.
+				if (this->AppliedConfig.Width != PendingConfig.Width
+					|| this->AppliedConfig.Height != PendingConfig.Height
+					|| this->AppliedConfig.KeyframeInterval != PendingConfig.KeyframeInterval
+					|| this->AppliedConfig.PixelFormat != PendingConfig.PixelFormat
+					|| this->AppliedConfig.NumberOfCores != PendingConfig.NumberOfCores
+					|| this->AppliedConfig.bDenoisingOn != PendingConfig.bDenoisingOn)
 				{
-					// Bitrate has stayed the same, but something else has changed. In that case we need to destroy and re-init
+					// Setting has changed. In that case we need to destroy and re-init
 					Destroy();
 					FAVResult::Log(EAVResult::Success, TEXT("Re-initializing encoding session"), TEXT("LibVpx"));
 				}
-				else
+				else if (
+					this->AppliedConfig.TargetBitrate != PendingConfig.TargetBitrate
+					|| this->AppliedConfig.MaxQuality != PendingConfig.MaxQuality
+					|| this->AppliedConfig.MinQuality != PendingConfig.MinQuality
+					)
 				{
 					bSendStream = PendingConfig.TargetBitrate > 0;
 					VpxConfig->rc_target_bitrate = PendingConfig.TargetBitrate / 1000;
+
+					VpxConfig->rc_min_quantizer = (1.0f - (PendingConfig.MaxQuality / 100.0f)) * 63.0f;
+					VpxConfig->rc_max_quantizer = (1.0f - (PendingConfig.MinQuality / 100.0f)) * 63.0f;
+
+					RCMaxIntraTarget = MaxIntraTarget(VpxConfig->rc_buf_optimal_sz, PendingConfig.Framerate);
 
 					vpx_codec_err_t Result = ::vpx_codec_enc_config_set(Encoder.Get(), VpxConfig.Get());
 					if (Result != VPX_CODEC_OK)
@@ -84,6 +100,11 @@ FAVResult TVideoEncoderLibVpxVP8<TResource>::ApplyConfig()
 						FString ErrorString(::vpx_codec_error_detail(Encoder.Get()));
 						return FAVResult(EAVResult::Error, FString::Printf(TEXT("Error configuring codec, error code: %d, details: %s"), Result, *ErrorString), TEXT("LibVpx"));
 					}
+				}
+				// Only change framerate if that is the only setting changed
+				else if (this->AppliedConfig.Framerate!= PendingConfig.Framerate)
+				{
+					RCMaxIntraTarget = MaxIntraTarget(VpxConfig->rc_buf_optimal_sz, PendingConfig.Framerate);
 				}
 			}
 
