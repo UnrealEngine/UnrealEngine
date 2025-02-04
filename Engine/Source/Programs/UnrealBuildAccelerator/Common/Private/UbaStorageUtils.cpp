@@ -256,7 +256,7 @@ namespace uba
 
 				if (storeId == u16(~0)) // File already exists on server
 				{
-					logger.Info(TC("Server already has file %s (%s)"), CasKeyString(casKey).str, hint);
+					//logger.Info(TC("Server already has file %s (%s)"), CasKeyString(casKey).str, hint);
 					return sendEndMessage();
 				}
 
@@ -411,7 +411,7 @@ namespace uba
 
 				if (storeId == u16(~0)) // File already exists on server
 				{
-					m_logger.Info(TC("Server already has file %s (%s)"), CasKeyString(casKey).str, hint);
+					//m_logger.Info(TC("Server already has file %s (%s)"), CasKeyString(casKey).str, hint);
 					return sendEndMessage();
 				}
 
