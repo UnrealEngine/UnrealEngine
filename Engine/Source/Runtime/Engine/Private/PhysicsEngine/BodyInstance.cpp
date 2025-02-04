@@ -104,6 +104,12 @@ FAutoConsoleVariableRef CVarSensitiveSleepThresholdMultiplier(
 	SensitiveSleepThresholdMultiplier,
 	TEXT("The sleep threshold multiplier to use for bodies using the Sensitive sleep family."));
 
+bool bClearPerShapeOverridesOnTerminate = true;
+FAutoConsoleVariableRef CVarClearPerShapeOverridesOnTerminate(
+	TEXT("p.ClearPerShapeOverridesOnTerminate"),
+	bClearPerShapeOverridesOnTerminate,
+	TEXT("Whether shape overrides are cleared in between recreations of a body instance"));
+
 using namespace PhysicsInterfaceTypes;
 
 bool IsRigidBodyKinematic_AssumesLocked(const FPhysicsActorHandle& InActorRef)
@@ -1845,6 +1851,15 @@ void FBodyInstance::TermBody(bool bNeverDeferRelease)
 	BodySetup = NULL;
 	OwnerComponent = NULL;
 	ExternalCollisionProfileBodySetup = nullptr;
+
+	// Reset per-shape runtime overrides
+	if(bClearPerShapeOverridesOnTerminate)
+	{
+		bShapeCollisionEnabledIsSet = false;
+		bShapeCollisionResponsesIsSet = false;
+		ShapeCollisionEnabled.Reset();
+		ShapeCollisionResponses.Reset();
+	}
 
 	if (DOFConstraint)
 	{
