@@ -10,8 +10,11 @@
 #include "GameModes/LyraGameState.h"
 #include "Performance/LyraPerformanceStatTypes.h"
 #include "Performance/LatencyMarkerModule.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LyraPerformanceStatSubsystem)
+
+CSV_DEFINE_CATEGORY(LyraPerformance, /*bIsEnabledByDefault=*/false);
 
 class FSubsystemCollectionBase;
 
@@ -83,6 +86,30 @@ void FLyraPerformanceStatCache::ProcessFrame(const FFrameData& FrameData)
 						RecordStat(ELyraDisplayablePerformanceStat::Latency_Total, TotalLatencyMs);
 						RecordStat(ELyraDisplayablePerformanceStat::Latency_Game, LatencyMarkerModule->GetGameLatencyInMs());
 						RecordStat(ELyraDisplayablePerformanceStat::Latency_Render, LatencyMarkerModule->GetRenderLatencyInMs());
+
+						// Record some CSV profile stats.
+						// You can see these by using the following commands
+						// Start and stop the profile:
+						//	CsvProfile Start
+						//	CsvProfile Stop
+						//
+						// Or, you can profile for a certain number of frames:
+						// CsvProfile Frames=10
+						//
+						// And this will output a .csv file to the Saved\Profiling\CSV folder
+#if CSV_PROFILER
+						if (FCsvProfiler* Profiler = FCsvProfiler::Get())
+						{
+							static const FName TotalLatencyStatName = TEXT("Lyra_Latency_Total");
+							Profiler->RecordCustomStat(TotalLatencyStatName, CSV_CATEGORY_INDEX(LyraPerformance), TotalLatencyMs, ECsvCustomStatOp::Set);
+
+							static const FName GameLatencyStatName = TEXT("Lyra_Latency_Game");
+							Profiler->RecordCustomStat(GameLatencyStatName, CSV_CATEGORY_INDEX(LyraPerformance), LatencyMarkerModule->GetGameLatencyInMs(), ECsvCustomStatOp::Set);
+
+							static const FName RenderLatencyStatName = TEXT("Lyra_Latency_Render");
+							Profiler->RecordCustomStat(RenderLatencyStatName, CSV_CATEGORY_INDEX(LyraPerformance), LatencyMarkerModule->GetRenderLatencyInMs(), ECsvCustomStatOp::Set);
+						}
+#endif
 
 						// Some more fine grain latency numbers can be found on the marker module if desired
 						//LatencyMarkerModule->GetRenderLatencyInMs()));
