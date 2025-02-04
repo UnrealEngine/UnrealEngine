@@ -196,7 +196,6 @@ private:
 
 	TWeakObjectPtr<UDataflow> DataflowAssetWeakPtr;
 	FDelegateHandle OnGraphChangedHandle;
-	FDelegateHandle OnSubGraphLoadedHandle;
 };
 
 namespace UE::Dataflow
