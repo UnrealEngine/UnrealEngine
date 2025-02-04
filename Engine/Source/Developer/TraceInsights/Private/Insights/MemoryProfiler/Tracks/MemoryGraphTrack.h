@@ -13,6 +13,8 @@
 #include "Insights/MemoryProfiler/ViewModels/MemoryTracker.h"
 #include "Insights/ViewModels/GraphTrack.h"
 
+#include <limits>
+
 class FSlateFontMeasure;
 struct FSlateBrush;
 
@@ -94,9 +96,9 @@ public:
 protected:
 	virtual void DrawVerticalAxisGrid(const ITimingTrackDrawContext& Context) const override;
 
-	struct TDrawHorizontalAxisLabelParams
+	struct TDrawLabelParams
 	{
-		TDrawHorizontalAxisLabelParams(FDrawContext& InDrawContext, const FSlateBrush* InBrush, const TSharedRef<FSlateFontMeasure>& InFontMeasureService)
+		TDrawLabelParams(FDrawContext& InDrawContext, const FSlateBrush* InBrush, const TSharedRef<FSlateFontMeasure>& InFontMeasureService)
 		: DrawContext(InDrawContext), Brush(InBrush), FontMeasureService(InFontMeasureService)
 		{
 		}
@@ -106,19 +108,18 @@ protected:
 		const TSharedRef<FSlateFontMeasure>& FontMeasureService;
 		FLinearColor TextBgColor;
 		FLinearColor TextColor;
-		float X;
-		float Y;
-		double Value;
-		double Precision;
-		bool bShowTextDetail;
+		float X = 0.0f;
+		float Y = 0.0f;
+		double Value = 0.0;
+		double Precision = 0.0; // if Precision < 0, formats the value with detailed text
 		FString Prefix;
 	};
-	void DrawHorizontalAxisLabel(const TDrawHorizontalAxisLabelParams& Params) const;
+	void DrawLabel(const TDrawLabelParams& Params) const;
 
 protected:
 	FMemorySharedState& SharedState;
 
-	EGraphTrackLabelUnit LabelUnit;
+	EGraphTrackLabelUnit LabelUnit = EGraphTrackLabelUnit::Auto;
 
 	/**
 	 * Number of decimal digits for labels.
@@ -126,18 +127,18 @@ protected:
 	 * If negative, the formatting will use maximum the number of decimal digits specified (trims trailing 0s),
 	 * otherwise, it will use exactly the number of decimal digits specified.
 	 */
-	int32 LabelDecimalDigitCount;
+	int32 LabelDecimalDigitCount = 2;
 
-	double DefaultMinValue;
-	double DefaultMaxValue;
-	double AllSeriesMinValue;
-	double AllSeriesMaxValue;
+	double DefaultMinValue = +std::numeric_limits<double>::infinity();
+	double DefaultMaxValue = -std::numeric_limits<double>::infinity();
+	double AllSeriesMinValue = 0.0;
+	double AllSeriesMaxValue = 0.0;
 
-	bool bAutoZoom; // all series will share same scale
+	bool bAutoZoom = false; // all series will share same scale
+	bool bIsStacked = false;
 
 	float AvailableTrackHeights[static_cast<uint32>(EMemoryTrackHeightMode::Count)];
 
-	bool bIsStacked;
 	TSharedPtr<FMemoryGraphSeries> MainSeries;
 };
 

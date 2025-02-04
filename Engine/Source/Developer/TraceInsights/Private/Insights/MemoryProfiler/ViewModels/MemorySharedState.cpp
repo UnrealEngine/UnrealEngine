@@ -707,49 +707,54 @@ TSharedPtr<FMemoryGraphTrack> FMemorySharedState::CreateMemTagGraphTrack(FMemory
 		TimingView->HandleTrackVisibilityChanged();
 	}
 
-	TSharedPtr<FMemoryGraphTrack> GraphTrack = GetMemTagGraphTrack(InMemTrackerId, InMemTagId);
+	TSharedPtr<FMemoryGraphTrack> GraphTrackPtr = GetMemTagGraphTrack(InMemTrackerId, InMemTagId);
 
-	if (!GraphTrack.IsValid())
+	if (!GraphTrackPtr.IsValid())
 	{
-		// Create new Graph track.
-		GraphTrack = MakeShared<FMemoryGraphTrack>(*this);
+		// Create a new Graph track.
+		GraphTrackPtr = MakeShared<FMemoryGraphTrack>(*this);
+		FMemoryGraphTrack& GraphTrack = *GraphTrackPtr;
+
+		GraphTrack.SetVisibleOptions(GraphTrack.GetVisibleOptions() | EGraphOptions::AutoZoomIncludesBaseline | EGraphOptions::AutoZoomIncludesThresholds);
+		GraphTrack.SetEditableOptions(GraphTrack.GetEditableOptions() | EGraphOptions::AutoZoomIncludesBaseline | EGraphOptions::AutoZoomIncludesThresholds);
+		GraphTrack.SetEnabledOptions(GraphTrack.GetEnabledOptions() | EGraphOptions::ShowThresholds);
 
 		const int32 Order = GetNextMemoryGraphTrackOrder();
-		GraphTrack->SetOrder(Order);
-		GraphTrack->SetName(SeriesName);
-		//GraphTrack->SetVisibilityFlag(bShowHideAllMemoryTracks);
-		GraphTrack->Show();
+		GraphTrack.SetOrder(Order);
+		GraphTrack.SetName(SeriesName);
+		GraphTrack.Show();
 
-		GraphTrack->SetAvailableTrackHeight(EMemoryTrackHeightMode::Small, 32.0f);
-		GraphTrack->SetAvailableTrackHeight(EMemoryTrackHeightMode::Medium, 100.0f);
-		GraphTrack->SetAvailableTrackHeight(EMemoryTrackHeightMode::Large, 200.0f);
-		GraphTrack->SetCurrentTrackHeight(TrackHeightMode);
+		GraphTrack.SetAvailableTrackHeight(EMemoryTrackHeightMode::Small, 32.0f);
+		GraphTrack.SetAvailableTrackHeight(EMemoryTrackHeightMode::Medium, 100.0f);
+		GraphTrack.SetAvailableTrackHeight(EMemoryTrackHeightMode::Large, 200.0f);
+		GraphTrack.SetCurrentTrackHeight(TrackHeightMode);
 
-		GraphTrack->EnableAutoZoom();
+		GraphTrack.EnableAutoZoom();
 
-		// Create series.
-		TSharedPtr<FMemTagGraphSeries> Series = GraphTrack->AddMemTagSeries(InMemTrackerId, MemTagSetId, InMemTagId);
+		// Create a new MemTag graph series.
+		TSharedPtr<FMemTagGraphSeries> Series = GraphTrack.AddMemTagSeries(InMemTrackerId, MemTagSetId, InMemTagId);
 		Series->SetName(SeriesName);
 		Series->SetColor(Color, BorderColor);
-		Series->SetBaselineY(GraphTrack->GetHeight() - 1.0f);
+		Series->SetBaselineY(GraphTrack.GetHeight() - 1.0f);
 		Series->EnableAutoZoom();
 
 		if (TagPtr)
 		{
-			TagPtr->AddTrack(GraphTrack);
+			TagPtr->AddTrack(GraphTrackPtr);
 		}
 
-		// Add the new Graph in scrollable tracks.
-		TimingView->AddScrollableTrack(GraphTrack);
-		AllTracks.Add(GraphTrack);
+		// Add the new Graph to the TimingView as a scrollable track.
+		TimingView->AddScrollableTrack(GraphTrackPtr);
+
+		AllTracks.Add(GraphTrackPtr);
 	}
 	else
 	{
-		GraphTrack->Show();
+		GraphTrackPtr->Show();
 		TimingView->HandleTrackVisibilityChanged();
 	}
 
-	return GraphTrack;
+	return GraphTrackPtr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -20,6 +20,7 @@
 #include "Insights/ViewModels/TooltipDrawState.h"
 
 #include <limits>
+#include <cmath>
 
 #define LOCTEXT_NAMESPACE "UE::Insights::MemoryProfiler::FMemoryGraphTrack"
 
@@ -37,14 +38,6 @@ INSIGHTS_IMPLEMENT_RTTI(FMemoryGraphTrack)
 FMemoryGraphTrack::FMemoryGraphTrack(FMemorySharedState& InSharedState)
 	: FGraphTrack()
 	, SharedState(InSharedState)
-	, LabelUnit(EGraphTrackLabelUnit::Auto)
-	, LabelDecimalDigitCount(2)
-	, DefaultMinValue(+std::numeric_limits<double>::infinity())
-	, DefaultMaxValue(-std::numeric_limits<double>::infinity())
-	, AllSeriesMinValue(0.0)
-	, AllSeriesMaxValue(0.0)
-	, bAutoZoom(false)
-	, bIsStacked(false)
 {
 	EnabledOptions = //EGraphOptions::ShowDebugInfo |
 					 //EGraphOptions::ShowPoints |
@@ -54,9 +47,12 @@ FMemoryGraphTrack::FMemoryGraphTrack(FMemorySharedState& InSharedState)
 					 EGraphOptions::UseEventDuration |
 					 //EGraphOptions::ShowBars |
 					 //EGraphOptions::ShowBaseline |
+					 //EGraphOptions::ShowThresholds |
 					 EGraphOptions::ShowVerticalAxisGrid |
 					 EGraphOptions::ShowHeader |
 					 EGraphOptions::None;
+	//VisibleOptions |= EGraphOptions::AutoZoomIncludesBaseline | EGraphOptions::AutoZoomIncludesThresholds;
+	//EditableOptions |= EGraphOptions::AutoZoomIncludesBaseline | EGraphOptions::AutoZoomIncludesThresholds;
 
 	for (uint32 Mode = 0; Mode < static_cast<uint32>(EMemoryTrackHeightMode::Count); ++Mode)
 	{
@@ -77,6 +73,20 @@ void FMemoryGraphTrack::ResetDefaultValueRange()
 
 FMemoryGraphTrack::~FMemoryGraphTrack()
 {
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+static void ExpandRange(double& InOutMinValue, double& InOutMaxValue, double InValue)
+{
+	if (InValue < InOutMinValue)
+	{
+		InOutMinValue = InValue;
+	}
+	if (InValue > InOutMaxValue)
+	{
+		InOutMaxValue = InValue;
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -112,6 +122,11 @@ void FMemoryGraphTrack::Update(const ITimingTrackUpdateContext& Context)
 		AllSeriesMinValue = DefaultMinValue;
 		AllSeriesMaxValue = DefaultMaxValue;
 
+		if (IsAnyOptionEnabled(EGraphOptions::AutoZoomIncludesBaseline))
+		{
+			ExpandRange(AllSeriesMinValue, AllSeriesMaxValue, 0.0);
+		}
+
 		for (TSharedPtr<FGraphSeries>& Series : AllSeries)
 		{
 			if (Series->IsVisible() &&
@@ -124,15 +139,24 @@ void FMemoryGraphTrack::Update(const ITimingTrackUpdateContext& Context)
 					MemorySeries.PreUpdate(*this, Viewport);
 				}
 
-				const double CurrentSeriesMinValue = MemorySeries.GetMinValue();
-				const double CurrentSeriesMaxValue = MemorySeries.GetMaxValue();
-				if (CurrentSeriesMinValue < AllSeriesMinValue)
+				const double SeriesMinValue = MemorySeries.GetMinValue();
+				const double SeriesMaxValue = MemorySeries.GetMaxValue();
+				if (SeriesMinValue <= SeriesMaxValue && std::isfinite(SeriesMinValue))
 				{
-					AllSeriesMinValue = CurrentSeriesMinValue;
+					ExpandRange(AllSeriesMinValue, AllSeriesMaxValue, SeriesMinValue);
+					ExpandRange(AllSeriesMinValue, AllSeriesMaxValue, SeriesMaxValue);
 				}
-				if (CurrentSeriesMaxValue > AllSeriesMaxValue)
+
+				if (IsAnyOptionEnabled(EGraphOptions::AutoZoomIncludesThresholds))
 				{
-					AllSeriesMaxValue = CurrentSeriesMaxValue;
+					if (Series->HasHighThresholdValue())
+					{
+						ExpandRange(AllSeriesMinValue, AllSeriesMaxValue, Series->GetHighThresholdValue());
+					}
+					if (Series->HasLowThresholdValue())
+					{
+						ExpandRange(AllSeriesMinValue, AllSeriesMaxValue, Series->GetLowThresholdValue());
+					}
 				}
 			}
 		}
@@ -356,7 +380,6 @@ void FMemoryGraphTrack::DrawVerticalAxisGrid(const ITimingTrackDrawContext& Cont
 
 	FDrawContext& DrawContext = Context.GetDrawContext();
 	const FSlateBrush* Brush = Context.GetHelper().GetWhiteBrush();
-	//const FSlateFontInfo& Font = Context.GetHelper().GetEventFont();
 	const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 
 	const double TopValue = ViewportY.GetValueAtOffset(RoundedViewHeight);
@@ -408,7 +431,7 @@ void FMemoryGraphTrack::DrawVerticalAxisGrid(const ITimingTrackDrawContext& Cont
 
 		const double StartValue = FMath::GridSnap(BottomValue, Grid);
 
-		TDrawHorizontalAxisLabelParams Params(DrawContext, Brush, FontMeasureService);
+		TDrawLabelParams Params(DrawContext, Brush, FontMeasureService);
 		Params.TextBgColor = FLinearColor(0.05f, 0.05f, 0.05f, 1.0f);
 		Params.TextColor = FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
 		Params.X = X0;
@@ -434,13 +457,13 @@ void FMemoryGraphTrack::DrawVerticalAxisGrid(const ITimingTrackDrawContext& Cont
 			// Draw label.
 			Params.Y = LabelY;
 			Params.Value = Value;
-			DrawHorizontalAxisLabel(Params);
+			DrawLabel(Params);
 		}
 	}
 
 	if (bHasMinMax && GetHeight() >= TextH)
 	{
-		TDrawHorizontalAxisLabelParams Params(DrawContext, Brush, FontMeasureService);
+		TDrawLabelParams Params(DrawContext, Brush, FontMeasureService);
 
 		if (MainSeries.IsValid() || AllSeries.Num() == 1)
 		{
@@ -458,30 +481,31 @@ void FMemoryGraphTrack::DrawVerticalAxisGrid(const ITimingTrackDrawContext& Cont
 
 		int32 MinMaxAxis = 0;
 
-		// Draw horizontal axis at the max value.
+		// Draw label for the max value.
 		if (MaxValueY >= Y0 && MaxValueY <= Y0 + RoundedViewHeight)
 		{
 			Params.Y = MaxValueY;
 			Params.Value = AllSeriesMaxValue;
-			DrawHorizontalAxisLabel(Params);
+			DrawLabel(Params);
 			++MinMaxAxis;
 		}
 
-		// Draw horizontal axis at the min value.
+		// Draw label for the min value.
 		if (MinValueY >= Y0 && MinValueY <= Y0 + RoundedViewHeight && FMath::Abs(MaxValueY - MinValueY) > TextH)
 		{
 			Params.Y = MinValueY;
 			Params.Value = AllSeriesMinValue;
-			DrawHorizontalAxisLabel(Params);
+			DrawLabel(Params);
 			++MinMaxAxis;
 		}
 
+		// If mouse hovers close to labels area, show also the Max-Min delta value.
 		if (MinMaxAxis == 2)
 		{
 			const float MX = static_cast<float>(Context.GetMousePosition().X);
 			const float MY = static_cast<float>(Context.GetMousePosition().Y);
 
-			constexpr float MX2 = 120.0f; // completely faded out
+			constexpr float MX2 = 120.0f; // width of the hover area
 
 			if (MX > ViewWidth - MX2 && MY >= MaxValueY && MY < MinValueY + TextH)
 			{
@@ -497,7 +521,7 @@ void FMemoryGraphTrack::DrawVerticalAxisGrid(const ITimingTrackDrawContext& Cont
 				Params.Value = AllSeriesMaxValue - AllSeriesMinValue;
 				Params.Precision = -Precision * 0.1; // format with detailed text and increased precision
 				Params.Prefix = TEXT("\u0394=");
-				DrawHorizontalAxisLabel(Params);
+				DrawLabel(Params);
 			}
 		}
 	}
@@ -507,7 +531,7 @@ void FMemoryGraphTrack::DrawVerticalAxisGrid(const ITimingTrackDrawContext& Cont
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FMemoryGraphTrack::DrawHorizontalAxisLabel(const TDrawHorizontalAxisLabelParams& Params) const
+void FMemoryGraphTrack::DrawLabel(const TDrawLabelParams& Params) const
 {
 	FString LabelText = Params.Prefix;
 

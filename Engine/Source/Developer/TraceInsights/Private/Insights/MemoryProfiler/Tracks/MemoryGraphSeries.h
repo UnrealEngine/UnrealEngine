@@ -31,6 +31,9 @@ public:
 	double GetMaxValue() const { return MaxValue; }
 	void SetValueRange(double Min, double Max) { MinValue = Min; MaxValue = Max; }
 
+protected:
+	static void ExpandRange(double& InOutMinValue, double& InOutMaxValue, double InValue);
+
 private:
 	double MinValue = 0.0;
 	double MaxValue = 0.0;

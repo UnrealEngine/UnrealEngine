@@ -26,4 +26,18 @@ FString FMemoryGraphSeries::FormatValue(double Value) const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void FMemoryGraphSeries::ExpandRange(double& InOutMinValue, double& InOutMaxValue, double InValue)
+{
+	if (InValue < InOutMinValue)
+	{
+		InOutMinValue = InValue;
+	}
+	if (InValue > InOutMaxValue)
+	{
+		InOutMaxValue = InValue;
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 } // namespace UE::Insights::MemoryProfiler

@@ -35,19 +35,10 @@ INSIGHTS_IMPLEMENT_RTTI(FGraphTrack)
 
 FGraphTrack::FGraphTrack()
 	: FBaseTimingTrack()
-	//, AllSeries()
 	, WhiteBrush(FInsightsStyle::Get().GetBrush("WhiteBrush"))
 	, PointBrush(FInsightsStyle::GetBrush("Graph.Point"))
 	, BorderBrush(FInsightsStyle::Get().GetBrush("SingleBorder"))
 	, Font(FAppStyle::Get().GetFontStyle("SmallFont"))
-	, EnabledOptions(EGraphOptions::DefaultEnabledOptions)
-	, VisibleOptions(EGraphOptions::DefaultVisibleOptions)
-	, EditableOptions(EGraphOptions::DefaultEditableOptions)
-	, SharedValueViewport()
-	, NumAddedEvents(0)
-	, NumDrawPoints(0)
-	, NumDrawLines(0)
-	, NumDrawBoxes(0)
 {
 	SetValidLocations(ETimingTrackLocation::Scrollable | ETimingTrackLocation::TopDocked | ETimingTrackLocation::BottomDocked);
 }
@@ -56,20 +47,10 @@ FGraphTrack::FGraphTrack()
 
 FGraphTrack::FGraphTrack(const FString& InName)
 	: FBaseTimingTrack(InName)
-	//, AllSeries()
 	, WhiteBrush(FInsightsStyle::Get().GetBrush("WhiteBrush"))
 	, PointBrush(FInsightsStyle::GetBrush("Graph.Point"))
 	, BorderBrush(FInsightsStyle::Get().GetBrush("SingleBorder"))
 	, Font(FAppStyle::Get().GetFontStyle("SmallFont"))
-	, EnabledOptions(EGraphOptions::DefaultEnabledOptions)
-	, VisibleOptions(EGraphOptions::DefaultVisibleOptions)
-	, EditableOptions(EGraphOptions::DefaultEditableOptions)
-	, SharedValueViewport()
-	, TimeScaleX(1.0)
-	, NumAddedEvents(0)
-	, NumDrawPoints(0)
-	, NumDrawLines(0)
-	, NumDrawBoxes(0)
 {
 	SetValidLocations(ETimingTrackLocation::Scrollable | ETimingTrackLocation::TopDocked | ETimingTrackLocation::BottomDocked);
 }
@@ -149,6 +130,9 @@ void FGraphTrack::Draw(const ITimingTrackDrawContext& Context) const
 	UE::Insights::FDrawContext& DrawContext = Context.GetDrawContext();
 	const FTimingTrackViewport& Viewport = Context.GetViewport();
 
+	const float AlignedPosY = FMath::RoundToFloat(GetPosY());
+	const float AlignedHeight = FMath::RoundToFloat(GetHeight());
+
 	// Set clipping area.
 	{
 		const FVector2f AbsPos = FVector2f(DrawContext.Geometry.GetAbsolutePosition());
@@ -164,26 +148,59 @@ void FGraphTrack::Draw(const ITimingTrackDrawContext& Context) const
 	// Draw top line.
 	//DrawContext.DrawBox(0.0f, GetPosY(), Viewport.Width, 1.0f, WhiteBrush, FLinearColor(0.05f, 0.05f, 0.05f, 1.0f));
 
-	bool bDrawnBaseline = false;
-	const bool bDrawBaseline = IsAnyOptionEnabled(EGraphOptions::ShowBaseline);
+	bool bDrawBaseline = IsAnyOptionEnabled(EGraphOptions::ShowBaseline);
 	for (const TSharedPtr<FGraphSeries>& Series : AllSeries)
 	{
 		if (Series->IsVisible())
 		{
-			// Draw baseline (Value == 0), for the first visible series only.
-			if (bDrawBaseline && !bDrawnBaseline)
+			// Draw baseline (Value == 0)...
+			if (bDrawBaseline)
 			{
+				bDrawBaseline = false; // only for the first visible series
+
 				const float BaselineY = FMath::RoundToFloat(static_cast<float>(Series->GetBaselineY()));
-				if (BaselineY >= 0.0f && BaselineY < GetHeight())
+				if (BaselineY >= 0.0f && BaselineY < AlignedHeight)
 				{
-					DrawContext.DrawBox(0.0f, GetPosY() + BaselineY, Viewport.GetWidth(), 1.0f, WhiteBrush, FLinearColor(0.05f, 0.05f, 0.05f, 1.0f));
+					DrawContext.DrawBox(0.0f, AlignedPosY + BaselineY, Viewport.GetWidth(), 1.0f, WhiteBrush, FLinearColor(0.05f, 0.05f, 0.05f, 1.0f));
 					DrawContext.LayerId++;
 				}
-
-				bDrawnBaseline = true;
 			}
 
 			DrawSeries(*Series, DrawContext, Viewport);
+		}
+	}
+
+	if (IsAnyOptionEnabled(EGraphOptions::ShowThresholds))
+	{
+		const FLinearColor HighThresholdLineColor(1.0f, 0.0f, 0.0f, 0.75f);
+		const FLinearColor LowThresholdLineColor(1.0f, 1.0f, 0.0f, 0.75f);
+
+		for (const TSharedPtr<FGraphSeries>& Series : AllSeries)
+		{
+			if (Series->IsVisible() && (Series->HasHighThresholdValue() || Series->HasLowThresholdValue()))
+			{
+				if (Series->HasHighThresholdValue())
+				{
+					const float ThresholdLineY = Series->ValueViewport.GetRoundedYForValue(Series->GetHighThresholdValue());
+					if (ThresholdLineY>= 0.0f && ThresholdLineY < AlignedHeight)
+					{
+						DrawContext.DrawBox(0.0f, AlignedPosY + ThresholdLineY, Viewport.GetWidth(), 1.0f, WhiteBrush, HighThresholdLineColor);
+						DrawContext.LayerId++;
+					}
+				}
+
+				if (Series->HasLowThresholdValue())
+				{
+					const float ThresholdLineY = Series->ValueViewport.GetRoundedYForValue(Series->GetLowThresholdValue());
+					if (ThresholdLineY >= 0.0f && ThresholdLineY < AlignedHeight)
+					{
+						DrawContext.DrawBox(0.0f, AlignedPosY + ThresholdLineY, Viewport.GetWidth(), 1.0f, WhiteBrush, LowThresholdLineColor);
+						DrawContext.LayerId++;
+					}
+				}
+
+				break; // only for the first visible series with valid thresholds
+			}
 		}
 	}
 
@@ -811,6 +828,44 @@ void FGraphTrack::BuildContextMenu(FMenuBuilder& MenuBuilder)
 				EUserInterfaceActionType::ToggleButton
 			);
 		}
+
+		if (EnumHasAnyFlags(VisibleOptions, EGraphOptions::AutoZoomIncludesBaseline))
+		{
+			FUIAction Action_AutoZoomIncludesBaseline
+			(
+				FExecuteAction::CreateSP(this, &FGraphTrack::ContextMenu_ToggleOption_Execute, EGraphOptions::AutoZoomIncludesBaseline),
+				FCanExecuteAction::CreateSP(this, &FGraphTrack::ContextMenu_ToggleOption_CanExecute, EGraphOptions::AutoZoomIncludesBaseline),
+				FIsActionChecked::CreateSP(this, &FGraphTrack::ContextMenu_ToggleOption_IsChecked, EGraphOptions::AutoZoomIncludesBaseline)
+			);
+			MenuBuilder.AddMenuEntry
+			(
+				LOCTEXT("ContextMenu_AutoZoomIncludesBaseline", "Auto Zoom Includes Baseline"),
+				LOCTEXT("ContextMenu_AutoZoomIncludesBaseline_Desc", "If enabled, the auto zoom will also include the baseline (value == 0)."),
+				FSlateIcon(),
+				Action_AutoZoomIncludesBaseline,
+				NAME_None,
+				EUserInterfaceActionType::ToggleButton
+			);
+		}
+
+		if (EnumHasAnyFlags(VisibleOptions, EGraphOptions::AutoZoomIncludesThresholds))
+		{
+			FUIAction Action_AutoZoomIncludesThresholds
+			(
+				FExecuteAction::CreateSP(this, &FGraphTrack::ContextMenu_ToggleOption_Execute, EGraphOptions::AutoZoomIncludesThresholds),
+				FCanExecuteAction::CreateSP(this, &FGraphTrack::ContextMenu_ToggleOption_CanExecute, EGraphOptions::AutoZoomIncludesThresholds),
+				FIsActionChecked::CreateSP(this, &FGraphTrack::ContextMenu_ToggleOption_IsChecked, EGraphOptions::AutoZoomIncludesThresholds)
+			);
+			MenuBuilder.AddMenuEntry
+			(
+				LOCTEXT("ContextMenu_AutoZoomIncludesThresholds", "Auto Zoom Includes Thresholds"),
+				LOCTEXT("ContextMenu_AutoZoomIncludesThresholds_Desc", "If enabled, the auto zoom will also include the high and low thresholds, if available."),
+				FSlateIcon(),
+				Action_AutoZoomIncludesThresholds,
+				NAME_None,
+				EUserInterfaceActionType::ToggleButton
+			);
+		}
 	}
 	MenuBuilder.EndSection();
 
@@ -885,6 +940,7 @@ FRandomGraphTrack::FRandomGraphTrack()
 					 //EGraphOptions::UseEventDuration |
 					 //EGraphOptions::ShowBars |
 					 //EGraphOptions::ShowBaseline |
+					 //EGraphOptions::ShowThresholds |
 					 //EGraphOptions::ShowVerticalAxisGrid |
 					 EGraphOptions::ShowHeader |
 					 EGraphOptions::None;

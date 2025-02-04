@@ -299,6 +299,8 @@ private:
 	void OnBudgetChanged();
 	void ApplyBudgetToNodes();
 	void ResetBudgetForAllNodes();
+	void UpdateHighThreshold(const FMemTagNode& MemTagNode, FMemorySharedState& SharedState);
+	void UpdateHighThreshold(const FMemTagNode& MemTagNode, FMemoryGraphTrack& GraphTrack);
 
 private:
 	/** A weak pointer to the Memory Insights window. */

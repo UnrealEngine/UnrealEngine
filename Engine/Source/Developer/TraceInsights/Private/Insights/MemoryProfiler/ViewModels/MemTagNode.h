@@ -127,6 +127,9 @@ public:
 	int64 GetSizeMax() const { return Stats.SizeMax; }
 	int64 GetSizeAverage() const { return Stats.SizeAverage; }
 
+	bool HasSizeBudget() const { return Stats.SizeBudget != 0; }
+	void ResetSizeBudget() { Stats.SizeBudget = 0; }
+	void SetSizeBudget(int64 InSizeBudget) { Stats.SizeBudget = InSizeBudget; }
 	void ResetAggregatedStats();
 
 private:

@@ -17,22 +17,6 @@ INSIGHTS_IMPLEMENT_RTTI(FGraphSeries)
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FGraphSeries::FGraphSeries()
-	: Name()
-	, Description()
-	, bIsVisible(true)
-	, bIsDirty(false)
-	, bHasEventDuration(true)
-	, bAutoZoom(false)
-	, bIsAutoZoomDirty(false)
-	, bUseSharedViewport(false)
-	, ValueViewport()
-	, Color(0.0f, 0.5f, 1.0f, 1.0f)
-	, FillColor(0.0f, 0.5f, 1.0f, 1.0f)
-	, BorderColor(0.3f, 0.8f, 1.0f, 1.0f)
-	//, Events()
-	//, Points()
-	//, LinePoints()
-	//, Boxes()
 {
 }
 

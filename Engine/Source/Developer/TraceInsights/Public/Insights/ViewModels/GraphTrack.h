@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 
 #include "Fonts/SlateFontInfo.h"
+#include "Misc/EnumClassFlags.h"
 #include "Templates/SharedPointer.h"
 
 // TraceInsights
@@ -21,20 +22,24 @@ class FTimingTrackViewport;
 // Various available options for display
 enum class EGraphOptions
 {
-	None					= 0,
+	None = 0,
 
-	ShowDebugInfo			= (1 << 0),
-	ShowPoints				= (1 << 1),
-	ShowPointsWithBorder	= (1 << 2),
-	ShowLines				= (1 << 3),
-	ShowPolygon				= (1 << 4),
-	UseEventDuration		= (1 << 5),
-	ShowBars				= (1 << 6),
-	ShowBaseline			= (1 << 7),
-	ShowVerticalAxisGrid	= (1 << 8),
-	ShowHeader				= (1 << 9),
+	ShowDebugInfo				= (1 << 0),
+	ShowPoints					= (1 << 1),
+	ShowPointsWithBorder		= (1 << 2),
+	ShowLines					= (1 << 3),
+	ShowPolygon					= (1 << 4),
+	UseEventDuration			= (1 << 5),
+	ShowBars					= (1 << 6),
+	ShowBaseline				= (1 << 7),
+	ShowThresholds				= (1 << 8),
+	ShowVerticalAxisGrid		= (1 << 9),
+	ShowHeader					= (1 << 10),
 
-	FirstCustomOption		= (1 << 10),
+	AutoZoomIncludesBaseline	= (1 << 11),
+	AutoZoomIncludesThresholds	= (1 << 12),
+
+	FirstCustomOption			= (1 << 13),
 
 	DefaultEnabledOptions	= None,
 	DefaultVisibleOptions	= ShowPoints | ShowPointsWithBorder | ShowLines | ShowPolygon | UseEventDuration | ShowBars,
@@ -137,25 +142,26 @@ protected:
 	TArray<TSharedPtr<FGraphSeries>> AllSeries;
 
 	// Slate resources
-	const FSlateBrush* WhiteBrush;
-	const FSlateBrush* PointBrush;
-	const FSlateBrush* BorderBrush;
+	const FSlateBrush* WhiteBrush = nullptr;
+	const FSlateBrush* PointBrush = nullptr;
+	const FSlateBrush* BorderBrush = nullptr;
 	const FSlateFontInfo Font;
 
 	// Flags controlling various Graph options
-	EGraphOptions EnabledOptions; // currently enabled options
-	EGraphOptions VisibleOptions; // if the option is visible in the context menu
-	EGraphOptions EditableOptions; // if the option is editable from the context menu (if false, the option can be readonly)
+	EGraphOptions EnabledOptions = EGraphOptions::DefaultEnabledOptions; // currently enabled options
+	EGraphOptions VisibleOptions = EGraphOptions::DefaultVisibleOptions; // if the option is visible in the context menu
+	EGraphOptions EditableOptions = EGraphOptions::DefaultEditableOptions; // if the option is editable from the context menu (if false, the option can be readonly)
 
 	FGraphValueViewport SharedValueViewport;
 
-	double TimeScaleX;
+	// Time scale (horizontal axis) saved from "graph update" and used later in setting up tooltips.
+	double TimeScaleX = 1.0;
 
 	// Stats
-	int32 NumAddedEvents; // total event count
-	int32 NumDrawPoints;
-	int32 NumDrawLines;
-	int32 NumDrawBoxes;
+	int32 NumAddedEvents = 0; // total event count
+	int32 NumDrawPoints = 0;
+	int32 NumDrawLines = 0;
+	int32 NumDrawBoxes = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

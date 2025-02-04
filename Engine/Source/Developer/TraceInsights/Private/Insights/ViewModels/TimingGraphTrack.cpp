@@ -141,12 +141,15 @@ INSIGHTS_IMPLEMENT_RTTI(FTimingGraphTrack)
 FTimingGraphTrack::FTimingGraphTrack(TSharedPtr<UE::Insights::TimingProfiler::STimingView> InTimingView)
 	: FGraphTrack()
 	, TimingView(InTimingView)
-	//, SharedValueViewport()
 {
 	LoadDefaultSettings();
-	
+
 	// Add non editable options.
-	EnabledOptions = EnabledOptions | EGraphOptions::ShowBaseline | EGraphOptions::ShowVerticalAxisGrid | EGraphOptions::ShowHeader;
+	EnabledOptions |=
+		EGraphOptions::ShowBaseline |
+		EGraphOptions::ShowThresholds |
+		EGraphOptions::ShowVerticalAxisGrid |
+		EGraphOptions::ShowHeader;
 
 	bNotifyTimersOnDestruction = InTimingView->GetName() == FInsightsManagerTabs::TimingProfilerTabId;
 }
@@ -1025,8 +1028,8 @@ uint32 FTimingGraphTrack::GetNumSeriesForTimer(uint32 TimerId)
 	for(const TSharedPtr<FGraphSeries>& Series : AllSeries)
 	{
 		const TSharedPtr<FTimingGraphSeries> TimingSeries = StaticCastSharedPtr<FTimingGraphSeries>(Series);
-		if (TimingSeries.IsValid() && 
-			(TimingSeries->Type == FTimingGraphSeries::ESeriesType::Timer || TimingSeries->Type == FTimingGraphSeries::ESeriesType::FrameStatsTimer) && 
+		if (TimingSeries.IsValid() &&
+			(TimingSeries->Type == FTimingGraphSeries::ESeriesType::Timer || TimingSeries->Type == FTimingGraphSeries::ESeriesType::FrameStatsTimer) &&
 			TimingSeries->TimerId == TimerId)
 		{
 			++NumSeries;

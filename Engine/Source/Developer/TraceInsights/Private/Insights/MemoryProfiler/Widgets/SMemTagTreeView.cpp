@@ -627,7 +627,11 @@ void SMemTagTreeView::TreeView_OnMouseButtonDoubleClick(FTableTreeNodePtr NodePt
 				TSharedPtr<FMemoryGraphTrack> GraphTrack = SharedState.GetMemTagGraphTrack(MemTrackerId, MemTagId);
 				if (!GraphTrack.IsValid())
 				{
-					SharedState.CreateMemTagGraphTrack(MemTrackerId, MemTagId);
+					GraphTrack = SharedState.CreateMemTagGraphTrack(MemTrackerId, MemTagId);
+					if (GraphTrack.IsValid())
+					{
+						UpdateHighThreshold(MemTagNode, *GraphTrack);
+					}
 				}
 				else
 				{
@@ -2144,37 +2148,51 @@ void SMemTagTreeView::ApplyBudgetToNodes()
 	const FMemTagBudgetValueSet& DefaultValues = BudgetMode.GetDefaultValues();
 	const FMemTagBudgetValueSet* PlatformOverrides = SelectedBudgetPlatform.IsValid() ? BudgetMode.FindPlatform(SelectedBudgetPlatform->Name) : nullptr;
 
+	TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = GetProfilerWindow();
+	if (!ProfilerWindow.IsValid())
+	{
+		return;
+	}
+	FMemorySharedState& SharedState = ProfilerWindow->GetSharedState();
+
 	for (const FTableTreeNodePtr& NodePtr : TableRowNodes)
 	{
 		if (!NodePtr->Is<FMemTagNode>())
 		{
 			continue;
 		}
+
 		FMemTagNode& MemTagNode = NodePtr->As<FMemTagNode>();
 		FMemoryTag* MemoryTag = MemTagNode.GetMemTag();
 		if (!MemoryTag)
 		{
 			continue;
 		}
+
 		if (PlatformOverrides)
 		{
 			const int64* ValuePtr = PlatformOverrides->FindValue(MemoryTag->GetStatFullName());
 			if (ValuePtr)
 			{
-				MemTagNode.GetStats().SizeBudget = *ValuePtr;
+				MemTagNode.SetSizeBudget(*ValuePtr);
+				UpdateHighThreshold(MemTagNode, SharedState);
 				continue;
 			}
 		}
+
 		// DefaultValues
 		{
 			const int64* ValuePtr = DefaultValues.FindValue(MemoryTag->GetStatFullName());
 			if (ValuePtr)
 			{
-				MemTagNode.GetStats().SizeBudget = *ValuePtr;
+				MemTagNode.SetSizeBudget(*ValuePtr);
+				UpdateHighThreshold(MemTagNode, SharedState);
 				continue;
 			}
 		}
-		MemTagNode.GetStats().SizeBudget = 0;
+
+		MemTagNode.ResetSizeBudget();
+		UpdateHighThreshold(MemTagNode, SharedState);
 	}
 }
 
@@ -2182,6 +2200,13 @@ void SMemTagTreeView::ApplyBudgetToNodes()
 
 void SMemTagTreeView::ResetBudgetForAllNodes()
 {
+	TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = GetProfilerWindow();
+	if (!ProfilerWindow.IsValid())
+	{
+		return;
+	}
+	FMemorySharedState& SharedState = ProfilerWindow->GetSharedState();
+
 	for (const FTableTreeNodePtr& NodePtr : TableRowNodes)
 	{
 		if (!NodePtr->Is<FMemTagNode>())
@@ -2189,7 +2214,44 @@ void SMemTagTreeView::ResetBudgetForAllNodes()
 			continue;
 		}
 		FMemTagNode& MemTagNode = NodePtr->As<FMemTagNode>();
-		MemTagNode.GetStats().SizeBudget = 0;
+		MemTagNode.ResetSizeBudget();
+		UpdateHighThreshold(MemTagNode, SharedState);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SMemTagTreeView::UpdateHighThreshold(const FMemTagNode& MemTagNode, FMemorySharedState& SharedState)
+{
+	TSharedPtr<FMemoryGraphTrack> GraphTrack = SharedState.GetMemTagGraphTrack(MemTagNode.GetMemTrackerId(), MemTagNode.GetMemTagId());
+	if (GraphTrack.IsValid())
+	{
+		UpdateHighThreshold(MemTagNode, *GraphTrack);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SMemTagTreeView::UpdateHighThreshold(const FMemTagNode& MemTagNode, FMemoryGraphTrack& GraphTrack)
+{
+	for (TSharedPtr<FGraphSeries>& Series : GraphTrack.GetSeries())
+	{
+		if (Series->Is<FMemTagGraphSeries>())
+		{
+			FMemTagGraphSeries& MemTagGraphSeries = Series->As<FMemTagGraphSeries>();
+			if (MemTagGraphSeries.GetTrackerId() == MemTagNode.GetMemTrackerId() &&
+				MemTagGraphSeries.GetTagId() == MemTagNode.GetMemTagId())
+			{
+				if (MemTagNode.HasSizeBudget())
+				{
+					MemTagGraphSeries.SetHighThresholdValue((double)MemTagNode.GetSizeBudget());
+				}
+				else
+				{
+					MemTagGraphSeries.ResetHighThresholdValue();
+				}
+			}
+		}
 	}
 }
 

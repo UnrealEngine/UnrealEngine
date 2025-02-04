@@ -118,7 +118,7 @@ void FMemTagTable::AddDefaultColumns()
 								if (Value.IsSet())
 								{
 									const FMemTagNode& MemTagNode = Node.As<FMemTagNode>();
-									if (MemTagNode.GetSizeBudget() != 0)
+									if (MemTagNode.HasSizeBudget())
 									{
 										int64 SizeValue = Value.GetValue().AsInt64();
 										if (SizeValue > MemTagNode.GetSizeBudget())
@@ -643,7 +643,7 @@ void FMemTagTable::AddDefaultColumns()
 				if (Node.Is<FMemTagNode>())
 				{
 					const FMemTagNode& MemTagNode = Node.As<FMemTagNode>();
-					if (MemTagNode.GetSizeBudget() != 0)
+					if (MemTagNode.HasSizeBudget())
 					{
 						return FTableCellValue(MemTagNode.GetSizeBudget());
 					}
