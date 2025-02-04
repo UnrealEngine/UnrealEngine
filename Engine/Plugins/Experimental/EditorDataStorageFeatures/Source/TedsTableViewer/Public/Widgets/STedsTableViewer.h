@@ -12,7 +12,11 @@
 class ITableRow;
 class STableViewBase;
 class SHeaderRow;
-class STedsWidget;
+
+namespace UE::Editor::DataStorage
+{
+	class ITedsWidget;
+}
 
 namespace UE::Editor::DataStorage
 {
@@ -119,7 +123,7 @@ namespace UE::Editor::DataStorage
 		FOnSelectionChanged OnSelectionChanged;
 
 		// Wrapper Teds Widget around our contents so we can use Teds columns to specify behavior
-		TSharedPtr<STedsWidget> TedsWidget;
+		TSharedPtr<ITedsWidget> TedsWidget;
 
 		// The message to show in place of the table viewer when there are no rows provided by the current query stack
 		TAttribute<FText> EmptyRowsMessage;

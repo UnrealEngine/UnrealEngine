@@ -140,6 +140,11 @@ namespace UE::Editor::DataStorage
 		return Storage;
 	}
 
+	IEditorDataStorageUiProvider* FTedsTableViewerModel::GetDataStorageUiProvider() const
+	{
+		return StorageUi;
+	}
+
 	void FTedsTableViewerModel::GenerateColumns()
 	{
 		using MatchApproach = IEditorDataStorageUiProvider::EMatchApproach;

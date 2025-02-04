@@ -2,52 +2,24 @@
 
 #pragma once
 
-#include "Widgets/SCompoundWidget.h"
-#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Elements/Common/TypedElementHandles.h"
+#include "Widgets/SWidget.h"
 
-struct FTypedElementWidgetConstructor;
-
-/*
- * All Teds widgets will be contained inside STedsWidget which acts like a container widget
- * so we can have guaranteed access to the contents inside to dynamically update them if required.
- * This widget is created and returned for any Teds widget requested for a row, regardless of if
- * the actual internal widget exists or not.
- * 
- * Currently this is simply an SCompoundWidget
- */
-class STedsWidget : public SCompoundWidget
+namespace UE::Editor::DataStorage
 {
-public:
-
-	SLATE_BEGIN_ARGS(STedsWidget)
-		: _UiRowHandle(UE::Editor::DataStorage::InvalidRowHandle)
-		, _Content()
+	class ITedsWidget
 	{
-	}
+	public:
+		virtual ~ITedsWidget() = default;
 
-	// The UI Row this widget will be assigned to
-	SLATE_ARGUMENT(UE::Editor::DataStorage::RowHandle, UiRowHandle)
-	
-	/** The actual widget content */
-	SLATE_DEFAULT_SLOT(FArguments, Content)
-	
-	SLATE_END_ARGS()
-	
-	TYPEDELEMENTFRAMEWORK_API STedsWidget();
+		virtual RowHandle GetRowHandle() const = 0;
 
-	TYPEDELEMENTFRAMEWORK_API void Construct( const FArguments& InArgs );
-	
-	TYPEDELEMENTFRAMEWORK_API void SetContent(const TSharedRef< SWidget >& InContent);
+		virtual void SetContent(const TSharedRef< SWidget >& InContent) = 0;
 
-	TYPEDELEMENTFRAMEWORK_API UE::Editor::DataStorage::RowHandle GetRowHandle() const;
+		virtual TSharedRef<SWidget> AsWidget() = 0;
+	};
+}
 
-private:
-
-	void RegisterTedsWidget(const TSharedPtr<SWidget>& InContentWidget);
-	
-	static IEditorDataStorageProvider* GetStorageIfAvailable();
-
-private:
-	
-	UE::Editor::DataStorage::RowHandle UiRowHandle;
-};
+// This is for backwards compatibility with the STedsWidget class in the global namespace that used to exist in this file but has been replaced
+// by the ITedsWidget interface
+using STedsWidget UE_DEPRECATED(5.6, "Use the new ITedsWidget interface directly instead") = UE::Editor::DataStorage::ITedsWidget;

@@ -9,8 +9,12 @@
 #include "TypedElementSlateWidgetColumns.generated.h"
 
 class SWidget;
-class STedsWidget;
 struct FTypedElementWidgetConstructor;
+
+namespace UE::Editor::DataStorage
+{
+	class ITedsWidget;
+}
 
 /**
  * Stores a widget reference in the data storage. At the start of processing any
@@ -27,7 +31,7 @@ struct FTypedElementSlateWidgetReferenceColumn final : public FEditorDataStorage
 	TWeakPtr<SWidget> Widget;
 
 	// Reference to the container widget that holds the internal widget
-	TWeakPtr<STedsWidget> TedsWidget;
+	TWeakPtr<UE::Editor::DataStorage::ITedsWidget> TedsWidget;
 
 	// Reference to the widget constructor that was used to create this widget (if applicable)
 	TWeakPtr<FTypedElementWidgetConstructor> WidgetConstructor;

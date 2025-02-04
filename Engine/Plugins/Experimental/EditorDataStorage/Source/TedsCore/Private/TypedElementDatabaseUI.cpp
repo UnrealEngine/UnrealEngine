@@ -12,6 +12,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "GenericPlatform/GenericPlatformMemory.h"
 #include "Widgets/SlateControlledConstruction.h"
+#include "Widgets/STedsWidget.h"
 
 DEFINE_LOG_CATEGORY(LogEditorDataStorageUI);
 
@@ -455,6 +456,18 @@ bool UEditorDataStorageUi::SupportsExtension(FName Extension) const
 
 void UEditorDataStorageUi::ListExtensions(TFunctionRef<void(FName)> Callback) const
 {
+	
+}
+
+TSharedPtr<UE::Editor::DataStorage::ITedsWidget> UEditorDataStorageUi::CreateContainerTedsWidget(UE::Editor::DataStorage::RowHandle UiRowHandle) const
+{
+	return SNew(UE::Editor::DataStorage::Widgets::STedsWidget)
+			.UiRowHandle(UiRowHandle);
+}
+
+UE::Editor::DataStorage::TableHandle UEditorDataStorageUi::GetWidgetTable() const
+{
+	return WidgetTable;
 }
 
 void UEditorDataStorageUi::CreateStandardArchetypes()

@@ -61,6 +61,8 @@ namespace UE::Editor::DataStorage
 
 		TEDSTABLEVIEWER_API IEditorDataStorageProvider* GetDataStorageInterface() const;
 
+		TEDSTABLEVIEWER_API IEditorDataStorageUiProvider* GetDataStorageUiProvider() const;
+
 	protected:
 
 		// Generate the actual columns to display in the UI using TEDS UI

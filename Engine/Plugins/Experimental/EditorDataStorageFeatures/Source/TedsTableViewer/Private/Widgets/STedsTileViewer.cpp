@@ -22,10 +22,17 @@ namespace UE::Editor::DataStorage
 		Model = MakeShared<FTedsTableViewerModel>(InArgs._QueryStack, Columns, Purposes,
 			FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &STedsTileViewer::IsItemVisible));
 
-		ChildSlot
-		[
-			SAssignNew(TedsWidget, STedsWidget)
-		];
+		IEditorDataStorageUiProvider* StorageUi = Model->GetDataStorageUiProvider();
+		
+		if (ensure(StorageUi))
+		{
+			TedsWidget = StorageUi->CreateContainerTedsWidget(InvalidRowHandle);
+			
+			ChildSlot
+			[
+				TedsWidget->AsWidget()
+			];
+		}
 		
 		AddWidgetColumns();
 		

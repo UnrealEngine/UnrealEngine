@@ -7,6 +7,7 @@
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Framework/TypedElementDataStorageWidget.h"
+#include "Widgets/SNullWidget.h"
 
 FTypedElementWidgetConstructor::FTypedElementWidgetConstructor(const UScriptStruct* InTypeInfo)
 	: TypeInfo(InTypeInfo)
@@ -127,14 +128,15 @@ TSharedPtr<SWidget> FTypedElementWidgetConstructor::ConstructFinalWidget(
 	}
 
 	// Create a container widget to hold the content (even if it doesn't exist yet)
-	TSharedPtr<STedsWidget> ContainerWidget = SNew(STedsWidget)
-	.UiRowHandle(Row)
-	[
-		Widget.ToSharedRef()
-	];
+	if (TSharedPtr<UE::Editor::DataStorage::ITedsWidget> ContainerWidget = DataStorageUi->CreateContainerTedsWidget(Row))
+	{
+		ContainerWidget->SetContent(Widget.ToSharedRef());
+		DataStorage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(Row)->TedsWidget = ContainerWidget;
+
+		return ContainerWidget->AsWidget();
+	}
 	
-	DataStorage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(Row)->TedsWidget = ContainerWidget;
-	return ContainerWidget;
+	return Widget;
 }
 
 TSharedPtr<SWidget> FTypedElementWidgetConstructor::Construct(

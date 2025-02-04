@@ -310,7 +310,7 @@ namespace UE::Editor::DataStorage
 			}
 
 			// Check if the container TEDSWidget exists, if not we cannot update this widget
-			const TSharedPtr<STedsWidget> TedsWidget = WidgetColumn->TedsWidget.Pin();
+			const TSharedPtr<ITedsWidget> TedsWidget = WidgetColumn->TedsWidget.Pin();
 			if(!TedsWidget)
 			{
 				continue;

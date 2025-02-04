@@ -55,6 +55,12 @@ public:
 	bool SupportsExtension(FName Extension) const override;
 	void ListExtensions(TFunctionRef<void(FName)> Callback) const override;
 
+	/** Create the container widget that every TEDS UI widget is stored in */
+	virtual TSharedPtr<UE::Editor::DataStorage::ITedsWidget> CreateContainerTedsWidget(UE::Editor::DataStorage::RowHandle UiRowHandle) const override;
+	
+	/** Get the table where TEDS UI widgets are stored */
+	virtual UE::Editor::DataStorage::TableHandle GetWidgetTable() const override;
+
 private:
 	struct FWidgetFactory
 	{

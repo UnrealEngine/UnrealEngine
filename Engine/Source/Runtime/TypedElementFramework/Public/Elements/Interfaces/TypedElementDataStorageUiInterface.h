@@ -14,6 +14,11 @@
 
 #include "TypedElementDataStorageUiInterface.generated.h"
 
+namespace UE::Editor::DataStorage
+{
+	class ITedsWidget;
+}
+
 class IEditorDataStorageUiProvider;
 class SWidget;
 
@@ -346,6 +351,12 @@ public:
 	virtual bool SupportsExtension(FName Extension) const = 0;
 	/** Provides a list of all extensions that are enabled. */
 	virtual void ListExtensions(TFunctionRef<void(FName)> Callback) const = 0;
+
+	/** Create the container widget that every TEDS UI widget is stored in */
+	virtual TSharedPtr<UE::Editor::DataStorage::ITedsWidget> CreateContainerTedsWidget(UE::Editor::DataStorage::RowHandle UiRowHandle) const = 0;
+
+	/** Get the table where TEDS UI widgets are stored */
+	virtual UE::Editor::DataStorage::TableHandle GetWidgetTable() const = 0;
 };
 
 

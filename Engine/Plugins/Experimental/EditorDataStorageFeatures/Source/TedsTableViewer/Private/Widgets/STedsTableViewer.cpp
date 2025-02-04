@@ -25,11 +25,18 @@ namespace UE::Editor::DataStorage
 		
 		HeaderRowWidget = SNew( SHeaderRow )
 							.CanSelectGeneratedColumn(true);
+		
+		IEditorDataStorageUiProvider* StorageUi = Model->GetDataStorageUiProvider();
 
-		ChildSlot
-		[
-			SAssignNew(TedsWidget, STedsWidget)
-		];
+		if (ensure(StorageUi))
+		{
+			TedsWidget = StorageUi->CreateContainerTedsWidget(InvalidRowHandle);
+			
+			ChildSlot
+			[
+				TedsWidget->AsWidget()
+			];
+		}
 		
 		AddWidgetColumns();
 

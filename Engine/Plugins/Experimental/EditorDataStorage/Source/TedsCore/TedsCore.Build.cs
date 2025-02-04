@@ -24,6 +24,7 @@ public class TedsCore : ModuleRules
 					"MassEntityEditor",
 					"TypedElementFramework",
 					"SlateCore",
+					"Slate",
 					"UnrealEd"
 				});
 
