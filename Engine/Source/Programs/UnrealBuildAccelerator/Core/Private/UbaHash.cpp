@@ -98,4 +98,34 @@ namespace uba
 		output[19] = compressed ? 1 : 0;
 		return (CasKey&)output;
 	}
+
+	void LargeHash::Set(const void* data, u64 dataLen)
+	{
+		static_assert(BLAKE3_OUT_LEN == sizeof(LargeHash));
+		blake3_hasher hasher;
+		blake3_hasher_init(&hasher);
+		blake3_hasher_update(&hasher, data, dataLen);
+		blake3_hasher_finalize(&hasher, (u8*)this, BLAKE3_OUT_LEN);
+	}
+
+	void LargeHash::BloomAdd(const LargeHash& lh)
+	{
+		a |= lh.a;
+		b |= lh.b;
+		c |= lh.c;
+		d |= lh.d;
+	}
+
+	bool LargeHash::BloomMiss(const LargeHash& lh) const
+	{
+		return (a & lh.a) != lh.a
+			|| (b & lh.b) != lh.b
+			|| (c & lh.c) != lh.c
+			|| (d & lh.d) != lh.d;
+	}
+
+	bool LargeHash::IsEmpty() const
+	{
+		return !a && !b && !c && !d;
+	}
 }
