@@ -71,7 +71,7 @@ static TAutoConsoleVariable<int32> CVarInterpolateFrames(
 
 static TAutoConsoleVariable<int32> CVarRayTracingGeometryCache(
 	TEXT("r.RayTracing.Geometry.GeometryCache"),
-	1,
+	0,
 	TEXT("Include geometry cache primitives in ray tracing effects (default = 1 (geometry cache enabled in ray tracing))"));
 
 /**
@@ -198,6 +198,12 @@ FGeometryCacheSceneProxy::FGeometryCacheSceneProxy(UGeometryCacheComponent* Comp
 				{
 					if (Section != nullptr)
 					{
+						const FVisibilitySample& VisibilitySample = Section->GetVisibilitySample(SceneProxy->Time, SceneProxy->bLooping);
+						if (!VisibilitySample.bVisibilityState)
+						{
+							continue;
+						}
+			
 						FRayTracingGeometryInitializer Initializer;
 						Initializer.DebugName = DebugName;
 						const int PositionBufferIndex = Section->CurrentPositionBufferIndex != -1 ? Section->CurrentPositionBufferIndex % 2 : 0;
@@ -621,6 +627,12 @@ void FGeometryCacheSceneProxy::UpdateAnimation(FRHICommandListBase& RHICmdList, 
 		{
 			if (Section != nullptr)
 			{
+				const FVisibilitySample& VisibilitySample = Section->GetVisibilitySample(Time, bLooping);
+				if (!VisibilitySample.bVisibilityState)
+				{
+					continue;
+				}
+			
 				const int PositionBufferIndex = Section->CurrentPositionBufferIndex != -1 ? Section->CurrentPositionBufferIndex % 2 : 0;
 				const FGeometryCacheMeshData* MeshData = Section->bNextFrameMeshDataSelected ? Section->NextFrameMeshData : Section->MeshData;
 				const uint32 IndexBufferNumTriangles = Section->IndexBuffer.NumValidIndices / 3;

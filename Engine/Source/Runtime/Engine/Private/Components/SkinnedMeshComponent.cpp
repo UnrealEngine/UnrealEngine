@@ -50,6 +50,7 @@
 #include "ComponentRecreateRenderStateContext.h"
 #include "NaniteSceneProxy.h"
 #include "NaniteVertexFactory.h"
+#include "Animation/MeshDeformerGeometryReadback.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSkinnedMeshComp, Log, All);
 
@@ -1175,6 +1176,14 @@ void USkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterComponentConte
 
 	if (UMeshDeformerInstance* MeshDeformerInstance = GetMeshDeformerInstanceForLOD(UseLOD))
  	{
+
+#if WITH_EDITORONLY_DATA
+			for (TUniquePtr<FMeshDeformerGeometryReadbackRequest>& Request : GeometryReadbackRequests)
+			{
+				MeshDeformerInstance->RequestReadbackDeformerGeometry(MoveTemp(Request));
+			}
+#endif // WITH_EDITORONLY_DATA
+
 		// Enqueue immediate execution of work here to ensure that we have some deformer outputs written for the next frame.
 		UMeshDeformerInstance::FEnqueueWorkDesc Desc;
 		Desc.Scene = GetScene();
@@ -1182,6 +1191,12 @@ void USkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterComponentConte
 		Desc.OwnerName = GetSkinnedAsset() != nullptr ? GetSkinnedAsset()->GetFName() : GetFName();
 		MeshDeformerInstance->EnqueueWork(Desc);
 	}
+
+#if WITH_EDITORONLY_DATA
+	// Avoid unbound accumulation of readback requests, each readback request must be picked up by the deformer instance within the same frame or ignored otherwise
+	GeometryReadbackRequests.Reset();
+#endif // WITH_EDITORONLY_DATA 
+	
 }
 
 void USkinnedMeshComponent::DestroyRenderState_Concurrent()
@@ -1306,9 +1321,9 @@ void USkinnedMeshComponent::SendRenderDynamicData_Concurrent()
 		if (DeformerInstanceForLOD)
 		{
 #if WITH_EDITORONLY_DATA
-			for (TFunction<void(const FMeshDescription&)> ReadbackCallback : RenderGeometryReadbackCallbacks)
+			for (TUniquePtr<FMeshDeformerGeometryReadbackRequest>& Request : GeometryReadbackRequests)
 			{
-				DeformerInstanceForLOD->RequestReadbackDeformerGeometry(ReadbackCallback);
+				DeformerInstanceForLOD->RequestReadbackDeformerGeometry(MoveTemp(Request));
 			}
 #endif // WITH_EDITORONLY_DATA
 			
@@ -1326,7 +1341,7 @@ void USkinnedMeshComponent::SendRenderDynamicData_Concurrent()
 
 #if WITH_EDITORONLY_DATA
 	// Avoid unbound accumulation of readback requests, each readback request must be picked up by the deformer instance within the same frame or ignored otherwise
-	RenderGeometryReadbackCallbacks.Reset();
+	GeometryReadbackRequests.Reset();
 #endif // WITH_EDITORONLY_DATA 
 }
 
@@ -2625,7 +2640,7 @@ int32 USkinnedMeshComponent::GetMeshDeformerMaxLOD() const
 }
 
 #if WITH_EDITORONLY_DATA
-bool USkinnedMeshComponent::RequestReadbackRenderGeometry(TFunction<void(const FMeshDescription&)> InOnReadbackCompleted_AnyThread)
+bool USkinnedMeshComponent::RequestReadbackRenderGeometry(TUniquePtr<FMeshDeformerGeometryReadbackRequest> InRequest)
 {
 	if (!IsInGameThread())
 	{
@@ -2638,8 +2653,8 @@ bool USkinnedMeshComponent::RequestReadbackRenderGeometry(TFunction<void(const F
 		return false;
 	}
 	
-	// These readback requests will be picked up by the deformer instance during SendRenderDynamicData
-	RenderGeometryReadbackCallbacks.Add(InOnReadbackCompleted_AnyThread);
+	// These readback requests will be picked up by the deformer instance during CreateRenderStage/SendRenderDynamicData
+	GeometryReadbackRequests.Add(MoveTemp(InRequest));
 	
 	return true;
 }

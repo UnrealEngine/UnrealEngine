@@ -498,9 +498,9 @@ void UOptimusDeformerInstance::AllocateResources()
 
 void UOptimusDeformerInstance::ReleaseResources()
 {
-	if (Scene || BufferPool || WeakGeometryReadbackProvider.IsValid())
+	if (Scene || BufferPool)
 	{
-		ENQUEUE_RENDER_COMMAND(OptimusReleaseResources)([BufferPool=MoveTemp(BufferPool), Scene = Scene, OwnerPointer = this, WeakGeometryReadbackProvider = WeakGeometryReadbackProvider] (FRHICommandListImmediate& InCmdList)
+		ENQUEUE_RENDER_COMMAND(OptimusReleaseResources)([BufferPool=MoveTemp(BufferPool), Scene = Scene, OwnerPointer = this] (FRHICommandListImmediate& InCmdList)
 		{
 			if (Scene)
 			{
@@ -510,11 +510,6 @@ void UOptimusDeformerInstance::ReleaseResources()
 			if (BufferPool)
 			{
 				BufferPool->ReleaseResources();
-			}
-
-			if (WeakGeometryReadbackProvider.IsValid())
-			{
-				WeakGeometryReadbackProvider->Abort_RenderThread();
 			}
 		});
 	}
@@ -608,11 +603,11 @@ EMeshDeformerOutputBuffer UOptimusDeformerInstance::GetOutputBuffers() const
 }
 
 #if WITH_EDITORONLY_DATA
-bool UOptimusDeformerInstance::RequestReadbackDeformerGeometry(TFunction<void(const FMeshDescription&)> InOnReadbackCompleted_AnyThread)
+bool UOptimusDeformerInstance::RequestReadbackDeformerGeometry(TUniquePtr<FMeshDeformerGeometryReadbackRequest> InRequest)
 {
 	if (WeakGeometryReadbackProvider.IsValid())
 	{
-		WeakGeometryReadbackProvider->RequestReadbackDeformerGeometry(InOnReadbackCompleted_AnyThread);
+		WeakGeometryReadbackProvider->RequestReadbackDeformerGeometry(MoveTemp(InRequest));
 		return true;
 	}
 

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "SequencerCustomizationManager.h"
 #include "Delegates/Delegate.h"
 #include "Modules/ModuleInterface.h"
 
@@ -21,4 +22,7 @@ public:
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FAllowPlaybackContext, bool&);
 	virtual FAllowPlaybackContext& OnComputePlaybackContext() = 0;
+
+	virtual FGuid RegisterAdditionalLevelSequenceEditorCustomization(FOnGetSequencerCustomizationInstance OnGetInstance) = 0;
+	virtual void UnregisterAdditionalLevelSequenceEditorCustomization(FGuid InHandle) = 0;
 };

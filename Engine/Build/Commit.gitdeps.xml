@@ -72670,6 +72670,7 @@
     <File Name="Engine/Plugins/Experimental/FieldSystemPlugin/Resources/FieldSystem_64x.png" Hash="2de61266d1aa9565fdc506ca9cdde257ea514fff" />
     <File Name="Engine/Plugins/Experimental/FieldSystemPlugin/Resources/Icon128.png" Hash="d77c572b66b158204f284cc6a58a5b1c7910f88c" />
     <File Name="Engine/Plugins/Experimental/GPULightmass/Resources/Icon128.png" Hash="999db2543e227fcfa6ece50ec9b4a96f54476b95" />
+    <File Name="Engine/Plugins/Experimental/GeometryCacheLevelSequenceBaker/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/GeometryCollectionPlugin/Content/BP_GeometryCollectionPreview.uasset" Hash="ed0a80282772f51dd65e41d8a3098424091db7c1" />
     <File Name="Engine/Plugins/Experimental/GeometryCollectionPlugin/Content/DF_GeometryCollectionSolver.uasset" Hash="be4bb4542412e2a0d1768993d5816250aacbccb9" />
     <File Name="Engine/Plugins/Experimental/GeometryCollectionPlugin/Content/InMaterial.uasset" Hash="727d1a6783ce09c3b04fff2b76ca2e06034df76e" />

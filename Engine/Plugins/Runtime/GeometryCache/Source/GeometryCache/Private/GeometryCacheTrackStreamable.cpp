@@ -229,7 +229,19 @@ bool UGeometryCacheTrackStreamable::EndCoding()
 				FVisibilitySample Sample(ImportVisibilitySamples[SampleIndex].Value);
 				Sample.Range = VisibilityRange;
 				VisibilitySamples.Add(Sample);
+
+				bVisible = ImportVisibilitySamples[SampleIndex].Value;
+				RangeStart = VisibilityRange.GetUpperBoundValue();	
 			}
+		}
+
+		// Make sure the range of all visibility samples covers the entire track duration
+		if (RangeStart < Samples.Last().SampleTime)
+		{
+			TRange<float> VisibilityRange(RangeStart, Samples.Last().SampleTime);
+			FVisibilitySample Sample(bVisible);
+			Sample.Range = VisibilityRange;
+			VisibilitySamples.Add(Sample);	
 		}
 	}
 	else

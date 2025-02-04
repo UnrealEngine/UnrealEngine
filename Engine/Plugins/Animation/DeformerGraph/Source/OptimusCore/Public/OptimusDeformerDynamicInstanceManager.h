@@ -4,6 +4,11 @@
 
 #include "Animation/MeshDeformerInstance.h"
 #include "Animation/MeshDeformerProducer.h"
+
+#if WITH_EDITORONLY_DATA
+#include "Animation/MeshDeformerGeometryReadback.h"
+#endif // WTIH_EDITORONLY_DATA
+
 #include "OptimusDeformerDynamicInstanceManager.generated.h"
 
 class UControlRig;
@@ -41,7 +46,7 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	/** Readback the deformed geometry as mesh description */
-	bool RequestReadbackDeformerGeometry(TFunction<void(const FMeshDescription&)> InOnReadbackCompleted_AnyThread) override;
+	bool RequestReadbackDeformerGeometry(TUniquePtr<FMeshDeformerGeometryReadbackRequest> InRequest) override;
 #endif // WITH_EDITORONLY_DATA
 	
 	/** InstanceManager is an intermediate instance, call this function to get the instance for the deformer that created this instance manager */
@@ -89,7 +94,7 @@ private:
 
 #if WITH_EDITORONLY_DATA
 	/** Readback requests for the current frame */
-	TArray<TFunction<void(const FMeshDescription&)>> OnGeometryReadbackCompletedCallbacks;
+	TArray<TUniquePtr<FMeshDeformerGeometryReadbackRequest>> GeometryReadbackRequests;
 #endif // WITH_EDITORONLY_DATA
 };
 

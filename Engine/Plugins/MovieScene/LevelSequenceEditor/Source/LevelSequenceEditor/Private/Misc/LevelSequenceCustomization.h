@@ -17,6 +17,9 @@ namespace UE::Sequencer
  */
 class FLevelSequenceCustomization : public ISequencerCustomization
 {
+public:
+	void AddCustomization(TUniquePtr<ISequencerCustomization> NewCustomization);
+	
 protected:
 
 	//~ ISequencerCustomization interface
@@ -45,6 +48,8 @@ private:
 
 	TSharedPtr<FUICommandList> ActionsMenuCommandList;
 	TSharedPtr<FExtender> ActionsMenuExtender;
+
+	TArray<TUniquePtr<ISequencerCustomization>>	AdditionalCustomizations;
 };
 
 } // namespace UE::Sequencer

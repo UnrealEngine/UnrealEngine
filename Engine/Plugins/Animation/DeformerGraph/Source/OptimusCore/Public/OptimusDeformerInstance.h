@@ -319,7 +319,7 @@ protected:
 	void EnqueueWork(FEnqueueWorkDesc const& InDesc) override;
 	EMeshDeformerOutputBuffer GetOutputBuffers() const override;
 #if WITH_EDITORONLY_DATA
-	bool RequestReadbackDeformerGeometry(TFunction<void(const FMeshDescription&)> InOnReadbackCompleted_AnyThread) override;
+	bool RequestReadbackDeformerGeometry(TUniquePtr<FMeshDeformerGeometryReadbackRequest> InRequest) override;
 #endif // WITH_EDITORONLY_DATA
 	
 	UMeshDeformerInstance* GetInstanceForSourceDeformer() override {return this;};

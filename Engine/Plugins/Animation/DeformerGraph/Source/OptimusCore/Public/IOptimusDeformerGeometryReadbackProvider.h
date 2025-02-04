@@ -3,12 +3,11 @@
 #pragma once
 
 #include "UObject/Interface.h"
-
+#if WITH_EDITORONLY_DATA
+#include "Animation/MeshDeformerGeometryReadback.h"
+#endif // WWITH_EDITORONLY_DATA
 #include "IOptimusDeformerGeometryReadbackProvider.generated.h"
 
-
-class UOptimusDeformerInstance;
-struct FMeshDescription;
 
 UINTERFACE()
 class OPTIMUSCORE_API UOptimusDeformerGeometryReadbackProvider :
@@ -23,6 +22,7 @@ class IOptimusDeformerGeometryReadbackProvider
 	GENERATED_BODY()
 
 public:
-	virtual bool RequestReadbackDeformerGeometry(TFunction<void(const FMeshDescription&)> InOnReadbackCompleted_AnyThread) = 0;
-	virtual void Abort_RenderThread() = 0;
+#if WITH_EDITORONLY_DATA
+	virtual bool RequestReadbackDeformerGeometry(TUniquePtr<FMeshDeformerGeometryReadbackRequest> InRequest) = 0;
+#endif // WWITH_EDITORONLY_DATA
 };

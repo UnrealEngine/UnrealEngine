@@ -7,9 +7,6 @@
 #include "OptimusComputeDataInterface.h"
 #include "ComputeFramework/ComputeDataProvider.h"
 
-#if WITH_EDITORONLY_DATA
-#include "Containers/Queue.h"
-#endif // WITH_EDITORONLY_DATA
 
 #include "OptimusDataInterfaceSkinnedMeshWrite.generated.h"
 
@@ -18,6 +15,10 @@ class FRDGBufferUAV;
 class FSkeletalMeshObject;
 class FSkinedMeshWriteDataInterfaceParameters;
 class USkinnedMeshComponent;
+
+#if WITH_EDITORONLY_DATA
+class USkeletalMesh;
+#endif // WITH_EDITORONLY_DATA
 
 /** Compute Framework Data Interface for writing skinned mesh. */
 UCLASS(Category = ComputeFramework)
@@ -66,6 +67,10 @@ class UOptimusSkinnedMeshWriteDataProvider :
 	GENERATED_BODY()
 
 public:
+	UOptimusSkinnedMeshWriteDataProvider() = default;
+	~UOptimusSkinnedMeshWriteDataProvider() = default;
+	UOptimusSkinnedMeshWriteDataProvider(FVTableHelper& Helper);
+	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Binding)
 	TObjectPtr<USkinnedMeshComponent> SkinnedMesh = nullptr;
 
@@ -75,47 +80,18 @@ public:
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	//~ End UComputeDataProvider Interface
 	
-	
+#if WITH_EDITORONLY_DATA	
 	//~ Begin IOptimusDeformerGeometryReadbackProvider Interface
-	bool RequestReadbackDeformerGeometry(TFunction<void(const FMeshDescription&)> InOnReadbackCompleted_AnyThread) override;
-	void Abort_RenderThread() override;
+	bool RequestReadbackDeformerGeometry(TUniquePtr<FMeshDeformerGeometryReadbackRequest> InRequest) override;
 	//~ End IOptimusDeformerGeometryReadbackProvider Interface
-	
-	
+#endif // WITH_EDITORONLY_DATA	
 private:
 	// Served as persistent storage for the provider proxy, should not be used by the data provider itself
 	int32 LastLodIndexCachedByRenderProxy = 0;
 
 #if WITH_EDITORONLY_DATA
 	/** Readback requests for the current frame */
-	TArray<TFunction<void(const FMeshDescription&)>> OnGeometryReadbackCompletedCallbacks;
-
-	void SetupGeometryReadbackIfNeeded(class FOptimusSkinnedMeshWriteDataProviderProxy* Proxy);
-	void ProcessCompletedGeometryReadback_RenderThread();
-	
-	struct FBufferReadback
-	{
-		bool bShouldReadback = false;
-		TArray<uint8> ReadbackData;
-		FComputeDataProviderRenderProxy::FReadbackCallback OnReadbackCompleted_RenderThread;
-	};
-	
-	struct FGeometryReadback
-	{
-		uint64 FrameNumber = 0;
-		TArray<TFunction<void(const FMeshDescription&)>> GeometryReadbackCallbacks;
-		
-		int32 LodIndex = 0;
-		
-		FBufferReadback Position;
-		FBufferReadback Tangent;
-		FBufferReadback Color;
-	};
-	
-	// Served as persistent storage for the proxy, render thread only
-	TQueue<TSharedPtr<FGeometryReadback>> GeometryReadbacks_RenderThread;
-
-	FGraphEventRef LastReadbackProcessingTask_RenderThread;
+	TArray<TUniquePtr<FMeshDeformerGeometryReadbackRequest>> GeometryReadbackRequests;
 #endif // WITH_EDITORONLY_DATA
 };
 
@@ -134,6 +110,13 @@ public:
 	int32* LastLodIndexPtr = nullptr;
 
 #if WITH_EDITORONLY_DATA
+
+	int32 FrameNumber = 0;
+
+	USkeletalMesh* SkeletalMeshAsset = nullptr;
+	/** Readback requests for the current frame */
+	mutable TArray<TUniquePtr<FMeshDeformerGeometryReadbackRequest>> GeometryReadbackRequests;
+	
 	TFunction<
 		void(
 			TArray<FReadbackData>&,

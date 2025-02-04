@@ -30,6 +30,11 @@
 namespace UE::Sequencer
 {
 
+void FLevelSequenceCustomization::AddCustomization(TUniquePtr<ISequencerCustomization> NewCustomization)
+{
+	AdditionalCustomizations.Add(MoveTemp(NewCustomization));
+}
+
 void FLevelSequenceCustomization::RegisterSequencerCustomization(FSequencerCustomizationBuilder& Builder)
 {
 	WeakSequencer = Builder.GetSequencer().AsShared();
@@ -60,10 +65,21 @@ void FLevelSequenceCustomization::RegisterSequencerCustomization(FSequencerCusto
 	Customization.OnBuildObjectBindingContextMenu = FOnGetSequencerMenuExtender::CreateRaw(this, &FLevelSequenceCustomization::CreateObjectBindingContextMenuExtender);
 	Customization.OnBuildSidebarMenu = FOnGetSequencerMenuExtender::CreateRaw(this, &FLevelSequenceCustomization::CreateObjectBindingSidebarMenuExtender);
 	Builder.AddCustomization(Customization);
+
+	for(TUniquePtr<ISequencerCustomization>& ExternalCustomization : AdditionalCustomizations)
+	{
+		ExternalCustomization->RegisterSequencerCustomization(Builder);
+	}
+	
 }
 
 void FLevelSequenceCustomization::UnregisterSequencerCustomization()
 {
+	for(TUniquePtr<ISequencerCustomization>& ExternalCustomization : AdditionalCustomizations)
+	{
+		ExternalCustomization->UnregisterSequencerCustomization();
+	}
+
 	ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer");
 	SequencerModule.GetActionsMenuExtensibilityManager()->RemoveExtender(ActionsMenuExtender);
 

@@ -201,9 +201,16 @@ protected:
 	{
 		ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer");
 		SequencerModule.GetSequencerCustomizationManager()->RegisterInstancedSequencerCustomization(ULevelSequence::StaticClass(),
-				FOnGetSequencerCustomizationInstance::CreateLambda([]()
+				FOnGetSequencerCustomizationInstance::CreateLambda([this]()
 				{
-					return new UE::Sequencer::FLevelSequenceCustomization();
+					UE::Sequencer::FLevelSequenceCustomization* Customization = new UE::Sequencer::FLevelSequenceCustomization();
+					TArray<FOnGetSequencerCustomizationInstance> CustomizationInstances;
+					AdditionalLevelSequenceEditorCustomizations.GenerateValueArray(CustomizationInstances);
+					for (const FOnGetSequencerCustomizationInstance& CustomizationInstance : CustomizationInstances)
+					{
+						Customization->AddCustomization(TUniquePtr<ISequencerCustomization>(CustomizationInstance.Execute()));
+					}
+					return Customization;
 				}));
 	}
 
@@ -362,6 +369,19 @@ protected:
 		return OnComputePlaybackContextDelegate;
 	}
 
+	FGuid RegisterAdditionalLevelSequenceEditorCustomization(FOnGetSequencerCustomizationInstance OnGetInstance) override
+	{
+		FGuid Handle = FGuid::NewGuid();
+		AdditionalLevelSequenceEditorCustomizations.Add(Handle, OnGetInstance);
+		
+		return Handle;
+	}
+	
+	void UnregisterAdditionalLevelSequenceEditorCustomization(FGuid InHandle) override
+	{
+		AdditionalLevelSequenceEditorCustomizations.Remove(InHandle);
+	}
+
 	static TSharedRef<ISequencerEditorObjectBinding> OnCreateActorBinding(TSharedRef<ISequencer> InSequencer)
 	{
 		return MakeShareable(new FLevelSequenceEditorActorBinding(InSequencer));
@@ -399,6 +419,8 @@ private:
 	TObjectPtr<USequencerSettings> Settings;
 
 	FDelegateHandle SequenceEditorHandle;
+
+	TMap<FGuid, FOnGetSequencerCustomizationInstance> AdditionalLevelSequenceEditorCustomizations;
 };
 
 

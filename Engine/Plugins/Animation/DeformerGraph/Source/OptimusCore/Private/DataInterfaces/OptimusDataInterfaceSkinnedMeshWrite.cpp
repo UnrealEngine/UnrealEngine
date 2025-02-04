@@ -22,6 +22,8 @@
 #include "MeshAttributes.h"
 #include "StaticMeshAttributes.h"
 #include "Async/ParallelFor.h"
+#include "OptimusGeometryReadbackProcessor.h"
+#include "Animation/MeshDeformerGeometryReadback.h"
 #endif // WITH_EDITORONLY_DATA
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusDataInterfaceSkinnedMeshWrite)
@@ -160,6 +162,11 @@ EMeshDeformerOutputBuffer UOptimusSkinnedMeshWriteDataInterface::GetOutputBuffer
 }
 
 
+UOptimusSkinnedMeshWriteDataProvider::UOptimusSkinnedMeshWriteDataProvider(FVTableHelper& Helper)
+	: Super(Helper)
+{
+}
+
 FComputeDataProviderRenderProxy* UOptimusSkinnedMeshWriteDataProvider::GetRenderProxy()
 {
 	FOptimusSkinnedMeshWriteDataProviderProxy* Proxy = new FOptimusSkinnedMeshWriteDataProviderProxy();
@@ -169,235 +176,24 @@ FComputeDataProviderRenderProxy* UOptimusSkinnedMeshWriteDataProvider::GetRender
 	Proxy->LastLodIndexPtr = &LastLodIndexCachedByRenderProxy;
 
 #if WITH_EDITORONLY_DATA
-	SetupGeometryReadbackIfNeeded(Proxy);
+	Proxy->FrameNumber = GFrameNumber;
+	Proxy->SkeletalMeshAsset = Cast<USkeletalMesh>(SkinnedMesh->GetSkinnedAsset());
+	for (TUniquePtr<FMeshDeformerGeometryReadbackRequest>& Request : GeometryReadbackRequests)
+	{
+		Proxy->GeometryReadbackRequests.Add(MoveTemp(Request));
+	}
+	
+	GeometryReadbackRequests.Empty();
 #endif
 	
 	return Proxy;
 }
-
-bool UOptimusSkinnedMeshWriteDataProvider::RequestReadbackDeformerGeometry(TFunction<void(const FMeshDescription&)> InOnReadbackCompleted_AnyThread)
-{
 #if WITH_EDITORONLY_DATA
-	OnGeometryReadbackCompletedCallbacks.Add(InOnReadbackCompleted_AnyThread);
-#endif // WITH_EDITORONLY_DATA
+bool UOptimusSkinnedMeshWriteDataProvider::RequestReadbackDeformerGeometry(TUniquePtr<FMeshDeformerGeometryReadbackRequest> InRequest)
+{
+	GeometryReadbackRequests.Add(MoveTemp(InRequest));
 
 	return true;
-}
-
-void UOptimusSkinnedMeshWriteDataProvider::Abort_RenderThread()
-{
-#if WITH_EDITORONLY_DATA
-	// When deformer is aborting, we also want to clear our pending readbacks because they will no longer be fulfilled
-	GeometryReadbacks_RenderThread.Empty();
-#endif // WITH_EDITORONLY_DATA
-}
-#if WITH_EDITORONLY_DATA
-void UOptimusSkinnedMeshWriteDataProvider::SetupGeometryReadbackIfNeeded(FOptimusSkinnedMeshWriteDataProviderProxy* Proxy)
-{
-	// Process geometry readback requests if there is one
-	if (OnGeometryReadbackCompletedCallbacks.Num() > 0)
-	{
-		Proxy->RequestGeometryReadback_RenderThread = [
-			WeakThis = TWeakObjectPtr(this),
-			FrameNumber = GFrameNumber,
-			GeometryReadbackCallbacks = OnGeometryReadbackCompletedCallbacks
-		](
-			TArray<FComputeDataProviderRenderProxy::FReadbackData>& OutBufferReadbacks,
-			FSkeletalMeshObject* MeshObject,
-			FRDGBuffer* PositionBuffer,
-			FRDGBuffer* TangentBuffer,
-			FRDGBuffer* ColorBuffer
-		)
-		{
-			if (UOptimusSkinnedMeshWriteDataProvider* DataProvider = WeakThis.Get())
-			{
-				// Each proxy allocates a FGeometryReadback which stores the result of its readback and is processed async at a later time
-				TSharedRef<FGeometryReadback> GeometryReadback = MakeShared<FGeometryReadback>();
-				DataProvider->GeometryReadbacks_RenderThread.Enqueue(GeometryReadback);
-
-				GeometryReadback->FrameNumber = FrameNumber;
-				GeometryReadback->GeometryReadbackCallbacks = GeometryReadbackCallbacks;
-				GeometryReadback->LodIndex = MeshObject->GetLOD();
-
-				auto SetupBufferReadback = [WeakThis, &OutBufferReadbacks, FrameNumber](FRDGBuffer* GPUBuffer, FBufferReadback& BufferReadback)
-				{
-					if (GPUBuffer)
-					{
-						BufferReadback.bShouldReadback = true;
-						BufferReadback.OnReadbackCompleted_RenderThread = [WeakThis, &ReadbackData = BufferReadback.ReadbackData, FrameNumber](const void* InData, int InNumBytes)
-						{
-							if (ensure(InNumBytes > 0))
-							{
-								check(ReadbackData.Num() == 0);
-								ReadbackData.SetNumUninitialized(InNumBytes);
-								FPlatformMemory::Memcpy(ReadbackData.GetData(), InData, InNumBytes);
-							}
-							
-							if (UOptimusSkinnedMeshWriteDataProvider* DataProvider = WeakThis.Get())
-							{
-								// Each time a new buffer readback completes, we want to check if the geometry readback it
-								// belongs to is ready for processing. (All its buffer readbacks are ready)
-								DataProvider->ProcessCompletedGeometryReadback_RenderThread();	
-							}
-						};
-
-						// Raw buffer readback request to the compute worker
-						FComputeDataProviderRenderProxy::FReadbackData& BufferReadbackRequestRef = OutBufferReadbacks.AddDefaulted_GetRef();
-						BufferReadbackRequestRef.Buffer = GPUBuffer;
-						BufferReadbackRequestRef.NumBytes = GPUBuffer->Desc.GetSize();
-						BufferReadbackRequestRef.ReadbackCallback_RenderThread = &BufferReadback.OnReadbackCompleted_RenderThread;
-					}
-				};
-
-				SetupBufferReadback(PositionBuffer, GeometryReadback->Position);
-				SetupBufferReadback(TangentBuffer, GeometryReadback->Tangent);
-				SetupBufferReadback(ColorBuffer, GeometryReadback->Color);
-			}
-		};
-
-		OnGeometryReadbackCompletedCallbacks.Reset();
-	}	
-}
-#endif // WITH_EDITORONLY_DATA
-
-#if WITH_EDITORONLY_DATA
-void UOptimusSkinnedMeshWriteDataProvider::ProcessCompletedGeometryReadback_RenderThread()
-{
-	// Try to process readbacks in the order they are added,
-	// later readbacks won't be processed until earlier readbacks have been popped and processed
-	while (!GeometryReadbacks_RenderThread.IsEmpty())
-	{
-		TSharedPtr<FGeometryReadback> Readback = *GeometryReadbacks_RenderThread.Peek();
-
-		// Stop processing if a buffer is not ready
-		if ((Readback->Position.bShouldReadback && Readback->Position.ReadbackData.Num() == 0) ||
-			(Readback->Tangent.bShouldReadback && Readback->Tangent.ReadbackData.Num() == 0) ||
-			(Readback->Color.bShouldReadback && Readback->Color.ReadbackData.Num() == 0))
-		{
-			break;
-		}
-
-		// Ready for processing
-		GeometryReadbacks_RenderThread.Pop();
-		
-		auto ReadbackGeometryToMeshDescription = [WeakMesh = TWeakObjectPtr(SkinnedMesh), Readback]()
-		{
-			if (const USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(WeakMesh.Get()))
-			{
-				const int32 LODIndex = Readback->LodIndex;
-				const TArray<uint8>& Positions = Readback->Position.ReadbackData; 
-				const TArray<uint8>& NormalsTangents = Readback->Tangent.ReadbackData; 
-				const TArray<uint8>& Colors = Readback->Color.ReadbackData; 
-				
-				const USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset();
-				FMeshDescription MeshDescription;
-				SkeletalMesh->CloneMeshDescription(LODIndex, MeshDescription);
-
-				const TArray<int32>& RenderToImportedMap = SkeletalMesh->GetImportedModel()->LODModels[LODIndex].MeshToImportVertexMap;
-				// Avoid conditional build during parallel for loop below
-				MeshDescription.BuildVertexIndexers();
-
-				constexpr int32 SizeOfVertPosition = FSkeletalMeshDeformerHelpers::PosBufferElementMultiplier * FSkeletalMeshDeformerHelpers::PosBufferBytesPerElement; // float3, 3 * float, 12 Bytes per vert
-				constexpr int32 SizeOfVertTangents = FSkeletalMeshDeformerHelpers::TangentBufferElementMultiplier * FSkeletalMeshDeformerHelpers::TangentBufferBytesPerElement; // 2 * half4, which is 4 * 2 bytes, 16 bytes per vert
-				constexpr int32 SizeOfVertColor = FSkeletalMeshDeformerHelpers::ColorBufferBytesPerElement; // 1 * 4 * 8bit, 4 bytes per vert
-
-				const int32 NumVertPositions = Positions.Num() / SizeOfVertPosition;
-				const int32 NumVertNormalsTangents= NormalsTangents.Num() / SizeOfVertTangents;
-				const int32 NumVertColors = Colors.Num() / SizeOfVertColor;
-
-				// Make sure sizes of all buffers make sense
-				if (ensure(NumVertPositions == NumVertNormalsTangents || NumVertPositions == 0 || NumVertNormalsTangents == 0) && 
-					ensure(NumVertNormalsTangents == NumVertColors || NumVertNormalsTangents == 0 || NumVertColors == 0) &&
-					ensure(NumVertPositions == NumVertColors || NumVertPositions == 0 || NumVertColors == 0))
-				{
-					const int32 NumVertices =
-						NumVertPositions != 0 ? NumVertPositions :
-						NumVertNormalsTangents != 0 ? NumVertNormalsTangents :
-						NumVertColors != 0 ? NumVertColors : 0;
-				
-					// Parallel for each render vert
-					ParallelFor(NumVertices,[&MeshDescription, NumVertices, &RenderToImportedMap, &Positions, &NormalsTangents, &Colors](int32 RenderVertIndex)
-					{
-						const FVertexID ImportedVertexID(RenderToImportedMap[RenderVertIndex]);
-
-						// Positions
-						if (Positions.Num() > 0)
-						{
-							const float* Ptr = reinterpret_cast<const float*>(Positions.GetData());
-						
-							const float PositionX = Ptr[RenderVertIndex*3 + 0];
-							const float PositionY = Ptr[RenderVertIndex*3 + 1];
-							const float PositionZ = Ptr[RenderVertIndex*3 + 2];
-
-							MeshDescription.VertexAttributes().SetAttribute(ImportedVertexID, MeshAttribute::Vertex::Position, 0, FVector3f(PositionX,PositionY,PositionZ));
-						}
-
-						// Normals Tangents
-						const TArrayView<const FVertexInstanceID> VertexInstances = MeshDescription.GetVertexVertexInstanceIDs(ImportedVertexID);
-						if (NormalsTangents.Num() > 0)
-						{
-							const FPackedRGBA16N* Ptr = reinterpret_cast<const FPackedRGBA16N*>(NormalsTangents.GetData());
-							const FVector3f Tangent = Ptr[RenderVertIndex*2 + 0].ToFVector3f();
-							const FVector4f Normal = Ptr[RenderVertIndex*2 + 1].ToFVector4f();
-						
-							for (const FVertexInstanceID VertexInstanceID : VertexInstances)
-							{
-								MeshDescription.VertexInstanceAttributes().SetAttribute<FVector3f>(
-									VertexInstanceID,
-									MeshAttribute::VertexInstance::Normal,
-									0,
-									FVector3f(Normal));
-							
-								MeshDescription.VertexInstanceAttributes().SetAttribute<FVector3f>(
-									VertexInstanceID,
-									MeshAttribute::VertexInstance::Tangent,
-									0,
-									Tangent);
-
-								MeshDescription.VertexInstanceAttributes().SetAttribute<float>(
-									VertexInstanceID,
-									MeshAttribute::VertexInstance::BinormalSign,
-									0,
-									Normal.W);
-							}
-						}
-
-						// Colors
-						if (Colors.Num() > 0)
-						{
-							check(sizeof(FColor) == 4);
-						
-							const FColor* Ptr = reinterpret_cast<const FColor*>(Colors.GetData());
-
-							for (const FVertexInstanceID VertexInstanceID : VertexInstances)
-							{
-								MeshDescription.VertexInstanceAttributes().SetAttribute<FVector4f>(
-									VertexInstanceID,
-									MeshAttribute::VertexInstance::Color,
-									0,
-									FVector4f(Ptr[RenderVertIndex]));
-							}
-						}
-					});
-
-					for (TFunction<void(const FMeshDescription&)> Callback : Readback->GeometryReadbackCallbacks)
-					{
-						Callback(MeshDescription);	
-					}
-				}
-			}	
-		};
-
-		// Readback data should be processed sequentially on a background thread, so using last task as prerequisite
-		if (LastReadbackProcessingTask_RenderThread)
-		{
-			LastReadbackProcessingTask_RenderThread = FFunctionGraphTask::CreateAndDispatchWhenReady(ReadbackGeometryToMeshDescription, TStatId(), LastReadbackProcessingTask_RenderThread, ENamedThreads::AnyBackgroundThreadNormalTask);	
-		}
-		else
-		{
-			LastReadbackProcessingTask_RenderThread = FFunctionGraphTask::CreateAndDispatchWhenReady(ReadbackGeometryToMeshDescription, TStatId(), NULL, ENamedThreads::AnyBackgroundThreadNormalTask);	
-		}
-	}
 }
 #endif // WITH_EDITORONLY_DATA
 
@@ -445,7 +241,7 @@ void FOptimusSkinnedMeshWriteDataProviderProxy::AllocateResources(FRDGBuilder& G
 	else
 	{
 #if WITH_EDITORONLY_DATA
-		if (RequestGeometryReadback_RenderThread)
+		if (GeometryReadbackRequests.Num() > 0)
 		{
 			PositionBuffer = FSkeletalMeshDeformerHelpers::GetAllocatedPositionBuffer(GraphBuilder, SkeletalMeshObject, LodIndex);
 		}
@@ -467,7 +263,7 @@ void FOptimusSkinnedMeshWriteDataProviderProxy::AllocateResources(FRDGBuilder& G
 	else
 	{
 #if WITH_EDITORONLY_DATA
-		if (RequestGeometryReadback_RenderThread)
+		if (GeometryReadbackRequests.Num() > 0)
 		{
 			TangentBuffer = FSkeletalMeshDeformerHelpers::GetAllocatedTangentBuffer(GraphBuilder, SkeletalMeshObject, LodIndex);
 		}
@@ -486,7 +282,7 @@ void FOptimusSkinnedMeshWriteDataProviderProxy::AllocateResources(FRDGBuilder& G
 	else
 	{
 #if WITH_EDITORONLY_DATA
-		if (RequestGeometryReadback_RenderThread)
+		if (GeometryReadbackRequests.Num() > 0)
 		{
 			ColorBuffer = FSkeletalMeshDeformerHelpers::GetAllocatedColorBuffer(GraphBuilder, SkeletalMeshObject, LodIndex);	
 		}
@@ -522,9 +318,53 @@ void FOptimusSkinnedMeshWriteDataProviderProxy::GatherDispatchData(FDispatchData
 void FOptimusSkinnedMeshWriteDataProviderProxy::GetReadbackData(TArray<FReadbackData>& OutReadbackData) const
 {
 #if WITH_EDITORONLY_DATA
-	if (RequestGeometryReadback_RenderThread)
+	if (GeometryReadbackRequests.Num() > 0)
 	{
-		RequestGeometryReadback_RenderThread(OutReadbackData, SkeletalMeshObject, PositionBuffer, TangentBuffer, ColorBuffer);
+		// Each proxy allocates a FGeometryReadback which stores the result of its readback and is processed async at a later time
+		using FGeometryReadback = FOptimusGeometryReadbackProcessor::FGeometryReadback;
+		using FBufferReadback = FOptimusGeometryReadbackProcessor::FBufferReadback;
+		using FReadbackProcessor = FOptimusGeometryReadbackProcessor;
+		
+		TSharedPtr<FGeometryReadback> GeometryReadback = MakeShared<FGeometryReadback>();
+
+		GeometryReadback->FrameNumber = FrameNumber;
+		for (TUniquePtr<FMeshDeformerGeometryReadbackRequest>& Request : GeometryReadbackRequests)
+		{
+			GeometryReadback->GeometryReadbackRequests.Add(MoveTemp(Request));
+		}
+		GeometryReadback->SkeletalMesh = SkeletalMeshAsset;
+		GeometryReadback->LodIndex = SkeletalMeshObject->GetLOD();
+
+		auto SetupBufferReadback = [&OutReadbackData, this](FRDGBuffer* GPUBuffer, FBufferReadback& BufferReadback)
+		{
+			if (GPUBuffer)
+			{
+				BufferReadback.bShouldReadback = true;
+				BufferReadback.OnReadbackCompleted_RenderThread = [&ReadbackData = BufferReadback.ReadbackData](const void* InData, int InNumBytes)
+				{
+					if (ensure(InNumBytes > 0))
+					{
+						check(ReadbackData.Num() == 0);
+						ReadbackData.SetNumUninitialized(InNumBytes);
+						FPlatformMemory::Memcpy(ReadbackData.GetData(), InData, InNumBytes);
+					}
+					
+					FReadbackProcessor::Get().ProcessCompletedGeometryReadback_RenderThread();
+				};
+
+				// Raw buffer readback request to the compute worker
+				FComputeDataProviderRenderProxy::FReadbackData& BufferReadbackRequestRef = OutReadbackData.AddDefaulted_GetRef();
+				BufferReadbackRequestRef.Buffer = GPUBuffer;
+				BufferReadbackRequestRef.NumBytes = GPUBuffer->Desc.GetSize();
+				BufferReadbackRequestRef.ReadbackCallback_RenderThread = &BufferReadback.OnReadbackCompleted_RenderThread;
+			}
+		};
+
+		SetupBufferReadback(PositionBuffer, GeometryReadback->Position);
+		SetupBufferReadback(TangentBuffer, GeometryReadback->Tangent);
+		SetupBufferReadback(ColorBuffer, GeometryReadback->Color);
+		
+		FReadbackProcessor::Get().Add(GeometryReadback);	
 	}
 #endif // WITH_EDITORONLY_DATA
 }

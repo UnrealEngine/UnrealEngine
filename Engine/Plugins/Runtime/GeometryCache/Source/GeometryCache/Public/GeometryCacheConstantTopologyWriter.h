@@ -58,6 +58,12 @@ namespace UE::GeometryCacheHelpers
 			TArray<FVector3f> TangentsX;
 		};
 
+		struct FVisibilitySample
+		{
+			int32 FrameIndex = 0;
+			bool bVisible = true;
+		};
+
 		struct FTrackWriter
 		{
 			GEOMETRYCACHE_API FTrackWriter(FGeometryCacheConstantTopologyWriter& InOwner, FName TrackName = FName());
@@ -91,6 +97,14 @@ namespace UE::GeometryCacheHelpers
 			 * Normals and tangents must have the same size as positions.
 			 */
 			GEOMETRYCACHE_API bool WriteAndClose(TArrayView<FFrameData> FramesToMoveFrom);
+
+			/**
+			 * Move the frame data to the cache track and close the TrackWriter.
+			 * Similar to WriteAndClose(TArrayView<FFrameData> FramesToMoveFrom), but also supports visibility samples.
+			 * Each visibility sample defines the visibility of the track starting from the specified frame to the next visibility sample
+			 */
+			GEOMETRYCACHE_API bool WriteAndClose(TArrayView<FFrameData> FramesToMoveFrom, const TArray<FVisibilitySample>& VisibilitySamples);
+			
 		private:
 			TStrongObjectPtr<UGeometryCacheTrack> Track;
 			FGeometryCacheConstantTopologyWriter* Owner = nullptr;

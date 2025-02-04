@@ -298,6 +298,11 @@ namespace UE::GeometryCacheHelpers
 
 	bool FGeometryCacheConstantTopologyWriter::FTrackWriter::WriteAndClose(TArrayView<FFrameData> FramesToMoveFrom)
 	{
+		return WriteAndClose(FramesToMoveFrom, {});
+	}
+
+	bool FTrackWriter::WriteAndClose(TArrayView<FFrameData> FramesToMoveFrom, const TArray<FVisibilitySample>& VisibilitySamples)
+	{
 		if (!Owner->Cache.IsValid() || !Track.IsValid())
 		{
 			return false;
@@ -424,6 +429,12 @@ namespace UE::GeometryCacheHelpers
 		TArray<FMatrix> Mats { FMatrix::Identity, FMatrix::Identity };
 		TArray<float> MatTimes { 0.0f, static_cast<float>(MaxRecordedFrame) / ConfigRef.FPS };
 		TrackStreamable->SetMatrixSamples(Mats, MatTimes);
+
+		for (const FVisibilitySample& Sample : VisibilitySamples)
+		{
+			const float Time = static_cast<float>(Sample.FrameIndex) / ConfigRef.FPS;
+			TrackStreamable->AddVisibilitySample(Sample.bVisible, Time);
+		}
 		
 		if (ensureAlways(TrackStreamable->EndCoding()))
 		{

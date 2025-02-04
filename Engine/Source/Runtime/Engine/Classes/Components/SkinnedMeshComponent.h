@@ -17,6 +17,11 @@
 #include "BoneContainer.h"
 #include "ClothingSystemRuntimeTypes.h"
 #include "StateStream/SkinnedMeshStateStreamHandle.h"
+
+#if WITH_EDITORONLY_DATA
+#include "Animation/MeshDeformerGeometryReadback.h"
+#endif // WITH_EDITORONLY_DATA
+
 #include "SkinnedMeshComponent.generated.h"
 
 enum class ESkinCacheUsage : uint8;
@@ -348,13 +353,13 @@ public:
 
 #if WITH_EDITORONLY_DATA
 private:
-	TArray<TFunction<void(const FMeshDescription&)>> RenderGeometryReadbackCallbacks;
+	TArray<TUniquePtr<FMeshDeformerGeometryReadbackRequest>> GeometryReadbackRequests;
 public:
 	/**
 	 * Readback the render geometry async, a FMeshDescription will be generated on a background thread for additional operation
 	 * Note: currently it only supports mesh deformed by a MeshDeformer
 	 */
-	ENGINE_API bool RequestReadbackRenderGeometry(TFunction<void(const FMeshDescription&)> InOnReadbackCompleted_AnyThread);
+	ENGINE_API bool RequestReadbackRenderGeometry(TUniquePtr<FMeshDeformerGeometryReadbackRequest> InRequest);
 #endif // WITH_EDITORONLY_DATA
 	
 public:

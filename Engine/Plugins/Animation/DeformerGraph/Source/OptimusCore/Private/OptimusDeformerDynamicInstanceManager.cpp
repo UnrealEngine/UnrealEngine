@@ -8,6 +8,10 @@
 #include "OptimusDeformerInstance.h"
 #include "ControlRig/RigUnit_Optimus.h"
 
+#if WITH_EDITORONLY_DATA
+#include "Animation/MeshDeformerGeometryReadback.h"
+#endif
+
 void UOptimusDeformerDynamicInstanceManager::AllocateResources()
 {
 	// Typically called during recreate render state
@@ -118,9 +122,9 @@ void UOptimusDeformerDynamicInstanceManager::EnqueueWork(FEnqueueWorkDesc const&
 		// Readback the deformer geometry after the last deformer executes
 		if (Index == SortedInstances.Num() - 1)
 		{
-			for (const TFunction<void(const FMeshDescription&)>& Callback : OnGeometryReadbackCompletedCallbacks)
+			for (TUniquePtr<FMeshDeformerGeometryReadbackRequest>& Request : GeometryReadbackRequests)
 			{
-				Instance->RequestReadbackDeformerGeometry(Callback);
+				Instance->RequestReadbackDeformerGeometry(MoveTemp(Request));
 			}
 		}
 #endif // WITH_EDITORONLY_DATA
@@ -132,7 +136,7 @@ void UOptimusDeformerDynamicInstanceManager::EnqueueWork(FEnqueueWorkDesc const&
 	ExecutionQueueMap.Reset();
 #if WITH_EDITORONLY_DATA
 	// Avoid unbounded accumulation of readback requests
-	OnGeometryReadbackCompletedCallbacks.Reset();
+	GeometryReadbackRequests.Reset();
 #endif // WITH_EDITORONLY_DATA
 }
 
@@ -143,11 +147,12 @@ EMeshDeformerOutputBuffer UOptimusDeformerDynamicInstanceManager::GetOutputBuffe
 	
 	return Result;
 }
+
 #if WITH_EDITORONLY_DATA
-bool UOptimusDeformerDynamicInstanceManager::RequestReadbackDeformerGeometry(TFunction<void(const FMeshDescription&)> InOnReadbackCompleted_AnyThread)
+bool UOptimusDeformerDynamicInstanceManager::RequestReadbackDeformerGeometry(TUniquePtr<FMeshDeformerGeometryReadbackRequest> InRequest)
 {
 	// These requests are forwarded to the last deformer instance that runs, see EnqueueWork
-	OnGeometryReadbackCompletedCallbacks.Add(InOnReadbackCompleted_AnyThread);
+	GeometryReadbackRequests.Add(MoveTemp(InRequest));
 	
 	return true;
 }
