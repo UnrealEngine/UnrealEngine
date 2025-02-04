@@ -8,11 +8,13 @@
 #include "Misc/CommandLine.h"
 
 #include "Net/Core/Connection/NetEnums.h"
+#include "Net/Core/Trace/Private/NetTraceInternal.h"
 
 #include "Iris/Core/IrisLog.h"
 #include "Iris/ReplicationState/DefaultPropertyNetSerializerInfos.h"
 #include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
 #include "Iris/ReplicationSystem/LegacyPushModel.h"
+#include "Iris/ReplicationSystem/ReplicationOperations.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/Serialization/InternalNetSerializerDelegates.h"
 #include "Iris/IrisConfigInternal.h"
@@ -64,6 +66,13 @@ private:
 		{
 			RepSystemCount += (RepSystem != nullptr ? 1 : 0);
 		}
+
+#if UE_NET_TRACE_ENABLED
+		FNetTrace::OnResetPersistentNetDebugNames.AddLambda([]() 
+		{
+			UE::Net::ResetLifetimeConditionDebugNames();
+		});
+#endif
 	}
 
 	virtual void ShutdownModule() override

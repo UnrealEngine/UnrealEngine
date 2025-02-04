@@ -1394,6 +1394,14 @@ bool FReplicationProtocolOperations::IsEqualQuantizedState(FNetSerializationCont
 	return true;
 }
 
+void ResetLifetimeConditionDebugNames()
+{
+	for (FNetDebugName& Name : Private::s_LifetimeConditionDebugNames)
+	{
+		Name.DebugNameId = 0;
+	}
+}
+
 }
 
 namespace UE::Net::Private

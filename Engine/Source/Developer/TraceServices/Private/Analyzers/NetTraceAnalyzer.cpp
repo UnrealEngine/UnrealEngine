@@ -52,6 +52,7 @@ void FNetTraceAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	Builder.RouteEvent(RouteId_PacketStatsCounterEvent, "NetTrace", "PacketStatsCounterEvent");
 	Builder.RouteEvent(RouteId_FrameStatsCounterEvent, "NetTrace", "FrameStatsCounterEvent");
 	Builder.RouteEvent(RouteId_ObjectCreatedEvent, "NetTrace", "ObjectCreatedEvent");
+	Builder.RouteEvent(RouteId_ObjectExistsEvent, "NetTrace", "ObjectExistsEvent");
 	Builder.RouteEvent(RouteId_ObjectDestroyedEvent, "NetTrace", "ObjectDestroyedEvent");
 	Builder.RouteEvent(RouteId_ConnectionStateUpdatedEvent, "NetTrace", "ConnectionStateUpdatedEvent");
 	Builder.RouteEvent(RouteId_InstanceUpdatedEvent, "NetTrace", "InstanceUpdatedEvent");
@@ -104,7 +105,8 @@ bool FNetTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCont
 		case RouteId_InitEvent:
 		{
 			const uint64 TimestampCycles = EventData.GetValue<uint64>("Timestamp");
-			LastTimeStamp = Context.EventTime.AsSeconds(TimestampCycles);
+			StartTimeStamp = Context.EventTime.AsSeconds(TimestampCycles);
+			LastTimeStamp = StartTimeStamp;
 
 			// we always trace the version so that we make sure that we are backwards compatible with older trace stream
 			NetTraceVersion = EventData.GetValue<uint32>("NetTraceVersion");
@@ -194,6 +196,12 @@ bool FNetTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCont
 		case RouteId_ObjectCreatedEvent:
 		{
 			HandleObjectCreatedEvent(Context, EventData);
+		}
+		break;
+
+		case RouteId_ObjectExistsEvent:
+		{
+			HandleObjectExistsEvent(Context, EventData);
 		}
 		break;
 
@@ -850,6 +858,54 @@ void FNetTraceAnalyzer::HandleObjectCreatedEvent(const FOnEventContext& Context,
 
 	// Fill in object data
 	ObjectInstance.LifeTime.Begin = GetLastTimestamp();
+	ObjectInstance.NameIndex = NameIndex;
+	ObjectInstance.NetObjectId = ObjectId;
+	ObjectInstance.TypeId = TypeId;
+
+	// Add to active objects
+	GameInstanceState->ActiveObjects.Add(ObjectId, { ObjectInstance.ObjectIndex, ObjectInstance.NameIndex });
+}
+
+void FNetTraceAnalyzer::HandleObjectExistsEvent(const FOnEventContext& Context, const FEventData& EventData)
+{
+	const uint64 TypeId = EventData.GetValue<uint64>("TypeId");
+	const uint64 ObjectId = EventData.GetValue<uint64>("ObjectId");
+	const FNetProfilerNameIndexType NameId = EventData.GetValue<FNetProfilerNameIndexType>("NameId");
+	const uint8 GameInstanceId = EventData.GetValue<uint8>("GameInstanceId");
+
+	TSharedRef<FNetTraceGameInstanceState> GameInstanceState = GetOrCreateActiveGameInstanceState(GameInstanceId);
+	const FNetProfilerNameIndexType* NetProfilerNameIndex = TracedNameIdToNetProfilerNameIdMap.Find(NameId);
+	const FNetProfilerNameIndexType NameIndex = NetProfilerNameIndex ? *NetProfilerNameIndex : 0u;
+
+	if (FNetTraceActiveObjectState* ActiveObjectInstance = GameInstanceState->ActiveObjects.Find(ObjectId))
+	{
+		if (FNetProfilerObjectInstance* ExistingInstance = NetProfilerProvider.EditObject(GameInstanceState->GameInstanceIndex, ActiveObjectInstance->ObjectIndex))
+		{
+			if (ExistingInstance->NameIndex == NameIndex || ExistingInstance->NameIndex == PendingNameIndex)
+			{
+				// Update existing object instance
+				ExistingInstance->LifeTime.Begin = StartTimeStamp;
+				ExistingInstance->NetObjectId = ObjectId;
+				ExistingInstance->TypeId = TypeId;
+
+				// Update name in both the persistent instance and the active one
+				ExistingInstance->NameIndex = NameIndex;
+				ActiveObjectInstance->NameIndex = NameIndex;
+
+				return;
+			}
+
+			// End instance and remove it from ActiveObjects
+			ExistingInstance->LifeTime.End = GetLastTimestamp();
+			GameInstanceState->ActiveObjects.Remove(ObjectId);
+		}
+	}
+
+	// Add persistent object representation
+	FNetProfilerObjectInstance& ObjectInstance = NetProfilerProvider.CreateObject(GameInstanceState->GameInstanceIndex);
+
+	// Fill in object data
+	ObjectInstance.LifeTime.Begin = StartTimeStamp;
 	ObjectInstance.NameIndex = NameIndex;
 	ObjectInstance.NetObjectId = ObjectId;
 	ObjectInstance.TypeId = TypeId;
