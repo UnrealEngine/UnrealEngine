@@ -43,7 +43,7 @@ protected:
 	float FinishClampVelocity;
 
 	UPROPERTY()
-	TObjectPtr<UCharacterMovementComponent> MovementComponent; 
+	TWeakObjectPtr<UCharacterMovementComponent> MovementComponent; 
 	
 	uint16 RootMotionSourceID;
 
