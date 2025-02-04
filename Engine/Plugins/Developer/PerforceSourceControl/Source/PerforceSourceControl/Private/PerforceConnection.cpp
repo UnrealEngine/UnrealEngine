@@ -1183,7 +1183,7 @@ bool FPerforceConnection::RunCommand(	const FString& InCommand, const TArray<FSt
 
 	if (bLogCommandDetails)
 	{
-		UE_LOG( LogSourceControl, Verbose, TEXT("Attempting 'p4 %s'"), *FullCommand );
+		UE_LOG( LogSourceControl, Log, TEXT("Attempting 'p4 %s'"), *FullCommand );
 	}
 
 	double SCCStartTime = FPlatformTime::Seconds();
@@ -1236,7 +1236,7 @@ bool FPerforceConnection::RunCommand(	const FString& InCommand, const TArray<FSt
 		const double ExecutionTime = FPlatformTime::Seconds() - SCCStartTime;
 		if (ExecutionTime >= 0.1)
 		{
-			UE_LOG(LogSourceControl, Verbose, TEXT("P4 execution time: %0.4f seconds. Command: %s"), ExecutionTime, *FullCommand);
+			UE_LOG(LogSourceControl, Log, TEXT("P4 execution time: %0.4f seconds. Command: %s"), ExecutionTime, *FullCommand);
 		}
 		else
 		{
