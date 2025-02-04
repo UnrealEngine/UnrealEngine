@@ -230,7 +230,7 @@ private:
 	bool bIsRegistering;
 	bool bExtendersEnabled;
 
-	const ISlateStyle* StyleSet;
+	FName StyleSetName;
 
 	uint32 MaxHeight;
 };
