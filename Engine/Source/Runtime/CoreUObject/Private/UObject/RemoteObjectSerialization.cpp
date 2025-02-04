@@ -224,6 +224,7 @@ public:
 		SetIsPersistent(false);
 		SetUseUnversionedPropertySerialization(true);
 		SetMigratingRemoteObjects(true);
+		SetPortFlags(PPF_MigratingRemoteObjects);
 	}
 
 	virtual ~FArchiveRemoteObjectWriter()
@@ -499,6 +500,7 @@ public:
 		SetIsPersistent(false);
 		SetUseUnversionedPropertySerialization(true);
 		SetMigratingRemoteObjects(true);
+		SetPortFlags(PPF_MigratingRemoteObjects);
 	}
 
 	virtual FArchive& operator<<(UObject*& Obj) override
@@ -582,6 +584,7 @@ public:
 		SetIsPersistent(false);
 		InitObjectMap(DeserializedObjects);
 		SetMigratingRemoteObjects(true);
+		SetPortFlags(PPF_MigratingRemoteObjects);
 	}
 
 	virtual FArchive& operator<<(FObjectPtr& Value) override

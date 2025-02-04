@@ -405,6 +405,11 @@ public:
 		return Object;
 	}
 
+	const WeakPtrType& GetUObjectRef() const
+	{
+		return Object;
+	}
+
 	/**
 	 * Gets the name of the function to call on the bound object
 	 *
