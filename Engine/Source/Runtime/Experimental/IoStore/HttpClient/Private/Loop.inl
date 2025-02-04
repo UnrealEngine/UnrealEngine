@@ -1068,6 +1068,7 @@ private:
 	TArray<FPeerGroup>			PeerGroups;
 	FWorkQueue					Work;
 	FHost&						Host;
+	FPoller						Poller;
 	uint32						BusyCount = 0;
 	int32						WaitTimeAccum = 0;
 
@@ -1116,7 +1117,7 @@ int32 FHostGroup::Wait(const FTickState& State)
 	}
 
 	// Actually do the wait
-	int32 Result = FWaiter::Wait(Waiters, PollTimeoutMs);
+	int32 Result = FWaiter::Wait(Waiters, Poller, PollTimeoutMs);
 	if (Result <= 0)
 	{
 		// If the user opts to not block then we don't accumulate wait time and
