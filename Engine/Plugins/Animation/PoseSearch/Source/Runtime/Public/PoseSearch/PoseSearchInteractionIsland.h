@@ -92,11 +92,9 @@ struct FInteractionIsland
 
 	const TArray<TWeakObjectPtr<UActorComponent>>& GetPreTickComponents() const { return PreTickComponents; }
 	const TArray<TWeakObjectPtr<UActorComponent>>& GetPostTickComponents() const { return PostTickComponents; }
+	const TArray<TWeakObjectPtr<const UObject>>& GetIslandAnimContexts() const { return IslandAnimContexts; }
 	const TArray<FInteractionSearchContext>& GetSearchContexts() const { return SearchContexts; }
 	const TArray<FInteractionSearchResult>& GetSearchResults() const { return SearchResults; }
-
-	static UActorComponent* FindPreTickComponent(const AActor* Actor);
-	static UActorComponent* FindPostTickComponent(const AActor* Actor);
 
 	const FInteractionSearchResult* FindSearchResult(const FInteractionSearchContext& SearchContext) const;
 
@@ -113,6 +111,7 @@ private:
 	IInteractionIslandDependency* FindCustomDependency(UActorComponent* InTickComponent) const;
 
 	bool GetResult_AnyThread(const UObject* AnimContext, FPoseSearchInteractionBlueprintResult& Result);
+	const UObject* GetMainAnimContext() const;
 	const AActor* GetMainActor() const;
 	bool CanPerformSearch(const UObject* AnimContext) const;
 
@@ -137,11 +136,11 @@ private:
 	FPostTickFunction PostTickFunction;
 	bool bHasTickDependencies = false;
 
-	// islands don't get deallocated, so this array once warmed up will not hit the allocator and waste cycles
 	TArray<TWeakObjectPtr<UActorComponent>> PreTickComponents;
-	// islands don't get deallocated, so this array once warmed up will not hit the allocator and waste cycles
 	TArray<TWeakObjectPtr<UActorComponent>> PostTickComponents;
-	
+	// all the AnimContext in this island. Each SearchContexts will contain a subset of IslandAnimContexts 
+	TArray<TWeakObjectPtr<const UObject>> IslandAnimContexts;
+
 	// there's one FSearchContext for each search we need to perform (including all the possible roles permutations). Added by UPoseSearchInteractionSubsystem::Tick
 	// islands don't get deallocated, so this array once warmed up will not hit the allocator and waste cycles
 	TArray<FInteractionSearchContext> SearchContexts;
@@ -167,6 +166,7 @@ private:
 #endif // ENABLE_ANIM_DEBUG
 };
 
+// Experimental, this feature might be removed without warning, not for production use
 // Allows systems other than regular actor components to hook into interaction island dependencies 
 struct IInteractionIslandDependency : public IModularFeature
 {

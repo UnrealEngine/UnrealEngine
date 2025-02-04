@@ -77,7 +77,6 @@ const AActor* GetContextOwningActor(const UObject* AnimContext)
 		return AnimNextComponent->GetOwner();
 	}
 	
-	unimplemented();
 	return nullptr;
 }
 

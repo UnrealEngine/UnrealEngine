@@ -303,6 +303,7 @@ bool UPoseSearchInteractionSubsystem::ValidateAllIslands() const
 	TSet<TWeakObjectPtr<UActorComponent>> PreTickComponents;
 	TSet<TWeakObjectPtr<UActorComponent>> PostTickComponents;
 
+	// @todo: validate IslandAnimContexts reference the same actors as PreTickComponents and PostTickComponents
 	typedef TSet<const UObject*> FIslandAnimContexts;
 	TArray<FIslandAnimContexts> IslandsAnimContexts;
 
@@ -405,20 +406,11 @@ UE::PoseSearch::FInteractionIsland* UPoseSearchInteractionSubsystem::FindIsland(
 
 	if (AnimContext)
 	{
-		if (const AActor* Actor = GetContextOwningActor(AnimContext))
+		for (FInteractionIsland* Island : Islands)
 		{
-			if (UActorComponent* PostTickComponent = FInteractionIsland::FindPostTickComponent(Actor))
+			if (Island->GetIslandAnimContexts().Contains(AnimContext))
 			{
-				for (FInteractionIsland* Island : Islands)
-				{
-					for (const TWeakObjectPtr<UActorComponent>& IslandPostTickComponent : Island->GetPostTickComponents())
-					{
-						if (IslandPostTickComponent.Get() == PostTickComponent)
-						{
-							return Island;
-						}
-					}
-				}
+				return Island;
 			}
 		}
 	}
@@ -917,17 +909,10 @@ void UPoseSearchInteractionSubsystem::OnInteractionStart(UE::PoseSearch::FValidI
 		{
 			if (const UObject* AnimContext = AnimContextPtr.Get())
 			{
-				if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
-				{
-					AActor* Actor = AnimInstance->GetOwningActor();
-					check(Actor);
-					Actors.Add(Actor);
-					PrimitiveComponents.Add(Cast<UPrimitiveComponent>(Actor->GetRootComponent()));
-				}
-				else
-				{
-					unimplemented();
-				}
+				AActor* Actor = const_cast<AActor*>(GetContextOwningActor(AnimContext));
+				check(Actor);
+				Actors.Add(Actor);
+				PrimitiveComponents.Add(Cast<UPrimitiveComponent>(Actor->GetRootComponent()));
 			}
 		}
 
