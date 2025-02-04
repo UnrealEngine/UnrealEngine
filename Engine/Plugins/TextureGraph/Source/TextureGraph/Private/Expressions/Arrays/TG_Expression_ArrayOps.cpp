@@ -18,9 +18,9 @@ void UTG_Expression_ArrayConcat::Evaluate(FTG_EvaluationContext* InContext)
 	uint32 MaxCount = Input1Count + Input2Count;
 	Output.SetNum(MaxCount);
 
-	uint32 ActualStartIndex = StartIndex;
+	uint32 ActualStartIndex = StartIndex >= 0 ? StartIndex : 0;
 
-	if (StartIndex >= MaxCount)
+	if (ActualStartIndex >= MaxCount)
 	{
 		FTextureGraphErrorReporter* ErrorReporter = TextureGraphEngine::GetErrorReporter(InContext->Cycle->GetMix());
 

@@ -25,7 +25,7 @@ public:
 
 	/// The index at which Input1 array is going to start. Input 2 is going occupy the rest of the places within the array
 	UPROPERTY(meta = (TGType = "TG_Input", PinDisplayName = "Input-1 Out Index"))
-	uint32							StartIndex = 0;
+	int32							StartIndex = 0;
 
 	/// The second array as part of the concatenation process
 	UPROPERTY(meta = (TGType = "TG_Input", PinDisplayName = "Input-2"))
