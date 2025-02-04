@@ -31,13 +31,13 @@ public:
 
 		// Provides the current wallclock time (server real time).
 		virtual FTimeValue ABRGetWallclockTime() const = 0;
-		
+
 		// Returns true if this is a Live presentation, false for VoD.
 		virtual bool ABRIsLive() const = 0;
-		
+
 		// Returns true if playback should be on the Live edge. false if the user intentionally seeked away from the edge.
 		virtual bool ABRShouldPlayOnLiveEdge() const = 0;
-		
+
 		// Provides the current low latency descriptor if low latency playback is active. Returns nullptr if not.
 		virtual TSharedPtrTS<const FLowLatencyDescriptor> ABRGetLowLatencyDescriptor() const = 0;
 
@@ -139,6 +139,7 @@ public:
 	virtual void MarkStreamAsUnavailable(const FDenylistedStream& DenylistedStream) = 0;
 	virtual void MarkStreamAsAvailable(const FDenylistedStream& NoLongerDenylistedStream) = 0;
 
+	virtual void PathwayChanged(const FString& InNewPathway) = 0;
 
 	virtual FABRDownloadProgressDecision ReportDownloadProgress(const Metrics::FSegmentDownloadStats& SegmentDownloadStats) = 0;
 	virtual void ReportDownloadEnd(const Metrics::FSegmentDownloadStats& SegmentDownloadStats) = 0;

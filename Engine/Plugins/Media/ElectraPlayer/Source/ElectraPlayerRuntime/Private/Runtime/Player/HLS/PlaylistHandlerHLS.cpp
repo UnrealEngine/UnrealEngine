@@ -5,12 +5,14 @@
 #include "PlaylistHLS.h"
 #include "Player/AdaptiveStreamingPlayerABR.h"
 #include "Player/AdaptiveStreamingPlayerResourceRequest.h"
+#include "Player/ContentSteeringHandler.h"
 #include "Utilities/Utilities.h"
 #include "Utilities/URLParser.h"
 #include "Utilities/TimeUtilities.h"
 #include "ElectraPlayerMisc.h"
 #include "StreamTypes.h"
 #include "Misc/SecureHash.h"
+#include "Internationalization/Regex.h"
 
 namespace Electra
 {
@@ -34,6 +36,12 @@ public:
 
 private:
 	ELECTRA_CLASS_DEFAULT_ERROR_METHODS(PlayerSessionServices, HLSPlaylistHandler);
+
+	static const FRegexPattern VariableSubstitutionPattern()
+	{
+		static const FRegexPattern vsp(TEXT("(\\{\\$.+?\\})"));
+		return vsp;
+	}
 
 	static bool ValidateNumbersOnly(const FString& In)
 	{
@@ -62,6 +70,8 @@ private:
 	TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe> CreateMediaPlaylistLoadRequest(const TSharedPtr<FMediaPlaylistAndStateHLS, ESPMode::ThreadSafe>& InPlaylist);
 	void RepeatPlaylistLoad(TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe> InRequestToRepeat, const FTimeValue& InAtUTC);
 	void RetryInitialPlaylistWith(TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe> InRequestToRepeat, bool bIsPrimary);
+	void SetupActivePlaylist();
+	void PerformContentSteeringCloning(bool bIsPreStartFetch);
 
 	FTimeValue GetTimeoutValue(const FName& InOptionName, int32 InDefaultValueMillisec);
 	TSharedPtr<FPlaylistParserHLS, ESPMode::ThreadSafe> HandleMainPlaylist(const FTimeValue& Now, TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe> InRequest);
@@ -73,6 +83,8 @@ private:
 	bool BuildPlaylist(TSharedPtr<FPlaylistParserHLS, ESPMode::ThreadSafe> InPlaylist, bool bIsMainPlaylist);
 	bool BuildMultiVariantPlaylist(TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe>& OutMultiVariantPlaylist, TSharedPtr<FPlaylistParserHLS, ESPMode::ThreadSafe> InPlaylist);
 	bool BuildMediaPlaylist(TSharedPtr<FMediaPlaylistHLS, ESPMode::ThreadSafe>& OutMediaPlaylist, TSharedPtr<FPlaylistParserHLS, ESPMode::ThreadSafe> InPlaylist, TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> InMultiVariantPlaylist);
+	void GroupVariantStreamsByPathways(TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> InMultiVariantPlaylist);
+	void AssignInternalVariantStreamIDs(TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> InMultiVariantPlaylist);
 	void GroupVariantStreamsByVideoProperties(TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> InMultiVariantPlaylist);
 	void GroupAudioOnlyVariantStreams(TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> InMultiVariantPlaylist);
 	enum EFillInOptions
@@ -92,7 +104,6 @@ private:
 	void CheckForMissingResolution(TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> InMultiVariantPlaylist);
 	void AssignResolutionAndFrameRateToCodecs(TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> InMultiVariantPlaylist);
 	void AssignCodecsToRenditions(TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> InMultiVariantPlaylist);
-	void AssignStableIds(TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> InMultiVariantPlaylist);
 
 	IPlayerSessionServices* PlayerSessionServices = nullptr;
 	FString MultiVariantPlaylistEffectiveURL;
@@ -152,9 +163,31 @@ void FPlaylistHandlerHLS::Close()
 	}
 }
 
+void FPlaylistHandlerHLS::SetupActivePlaylist()
+{
+	TArray<TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe>> PlaylistLoadRequests;
+	ActivePlaylist = MakeShared<FActiveHLSPlaylist, ESPMode::ThreadSafe>();
+	LastError = ActivePlaylist->Create(PlaylistLoadRequests, PlayerSessionServices, MultiVariantPlaylist);
+	if (LastError.IsOK())
+	{
+		for(int32 nr=0; nr<PlaylistLoadRequests.Num(); ++nr)
+		{
+			PlaylistLoadRequests[nr]->LoadType = FLoadRequestHLSPlaylist::ELoadType::InitialVariant;
+			PendingLoadRequests.Emplace(MoveTemp(PlaylistLoadRequests[nr]));
+			++NumPendingInitialVariantRequest;
+		}
+	}
+	else
+	{
+		PostError(LastError);
+		ActivePlaylist.Reset();
+	}
+}
+
 void FPlaylistHandlerHLS::HandleOnce()
 {
 	FTimeValue Now = PlayerSessionServices->GetSynchronizedUTCTime()->GetTime();
+	bool bIsPreStartSteering = false;
 
 	// Get any new media playlist load requests.
 	if (ActivePlaylist.IsValid())
@@ -301,23 +334,82 @@ void FPlaylistHandlerHLS::HandleOnce()
 
 					if (BuildPlaylist(MainPlaylist, true))
 					{
-						TArray<TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe>> PlaylistLoadRequests;
-						ActivePlaylist = MakeShared<FActiveHLSPlaylist, ESPMode::ThreadSafe>();
-						LastError = ActivePlaylist->Create(PlaylistLoadRequests, PlayerSessionServices, MultiVariantPlaylist);
-						if (LastError.IsOK())
+						// Configure content steering now. This allows us to obtain an initial steering manifest before deciding
+						// which CDN to use.
+						FContentSteeringHandler::FInitialParams csp;
+						if (MultiVariantPlaylist->ContentSteeringParams.bHaveContentSteering)
 						{
-							for(int32 nr=0; nr<PlaylistLoadRequests.Num(); ++nr)
+							csp.RootDocumentURL = MultiVariantPlaylist->URL;
+							csp.FirstSteeringURL = MultiVariantPlaylist->ContentSteeringParams.SteeringURI;
+							csp.InitialDefaultCDN = MultiVariantPlaylist->ContentSteeringParams.PrimaryPathwayId;
+							csp.bQueryBeforeStart = MultiVariantPlaylist->ContentSteeringParams.bQueryBeforeStart;
+							csp.CustomFirstCDNPrioritization = MultiVariantPlaylist->ContentSteeringParams.CustomInitialSelectionPriority;
+							// Without a URL we can use this only to select the PATHWAY to start with.
+							csp.bHasContentSteering = !csp.FirstSteeringURL.IsEmpty();
+						}
+						// If we do not have an initial CDN specified in the multi variant playlist we still
+						// need to set up a list of pathways that have been specified wither through explicit
+						// PATHWAY-ID attributes on the #EXT-X-STREAM-INF or through generated ones when
+						// fallback variants have been detected.
+						if (csp.InitialDefaultCDN.IsEmpty())
+						{
+							csp.bAllowAnyPathwayNames = true;
+							for(int32 pwIdx=0; pwIdx<MultiVariantPlaylist->PathwayStreamInfs.Num(); ++pwIdx)
 							{
-								PlaylistLoadRequests[nr]->LoadType = FLoadRequestHLSPlaylist::ELoadType::InitialVariant;
-								PendingLoadRequests.Emplace(MoveTemp(PlaylistLoadRequests[nr]));
-								++NumPendingInitialVariantRequest;
+								if (pwIdx)
+								{
+									csp.InitialDefaultCDN.Append(TEXT(" "));
+								}
+								csp.InitialDefaultCDN.Append(MultiVariantPlaylist->PathwayStreamInfs[pwIdx]->PathwayID);
 							}
+						}
+						bool bNeedFirstSteering = PlayerSessionServices->GetContentSteeringHandler()->InitialSetup(FContentSteeringHandler::EStreamingProtocol::HLS, csp) &&
+												  PlayerSessionServices->GetContentSteeringHandler()->NeedToObtainNewSteeringManifestNow();
+						if (!bNeedFirstSteering)
+						{
+							SetupActivePlaylist();
 						}
 						else
 						{
-							PostError(LastError);
-							ActivePlaylist.Reset();
+							// Because there is no guarantee that the initial PATHWAY-ID (if it is given) is actually one that exists
+							// we perform a first pathway selection right now.
+							FString CurrentPathway = MultiVariantPlaylist->PathwayStreamInfs.Num() ? MultiVariantPlaylist->PathwayStreamInfs[0]->PathwayID : FString(TEXT("."));
+							FString NewPathwayId;
+							FActiveHLSPlaylist::DeterminePathwayToUse(PlayerSessionServices, NewPathwayId, CurrentPathway, MultiVariantPlaylist);
+							PlayerSessionServices->GetContentSteeringHandler()->SetCurrentlyActivePathway(NewPathwayId);
+							bIsPreStartSteering = true;
 						}
+					}
+				}
+				break;
+			}
+			case FLoadRequestHLSPlaylist::ELoadType::Steering:
+			{
+				if (MultiVariantPlaylist.IsValid())
+				{
+					// Update content steering. It does not matter if this was successful or not.
+					HTTP::FConnectionInfo ci;
+					if (const HTTP::FConnectionInfo* pci = FinishedLoadRequests[i]->ResourceRequest->GetConnectionInfo())
+					{
+						ci = *pci;
+					}
+					FString SteeringJSON;
+					TSharedPtrTS<FWaitableBuffer> ResponseBuffer = FinishedLoadRequests[i]->ResourceRequest->GetResponseBuffer();
+					if (ResponseBuffer.IsValid() && !StringHelpers::ArrayToString(SteeringJSON, MakeConstArrayView<const uint8>(ResponseBuffer->GetLinearReadData(), ResponseBuffer->GetLinearReadSize())))
+					{
+						SteeringJSON.Empty();
+					}
+					PlayerSessionServices->GetContentSteeringHandler()->UpdateWithSteeringServerResponse(SteeringJSON, ci.StatusInfo.HTTPStatus, ci.ResponseHeaders);
+					PerformContentSteeringCloning(FinishedLoadRequests[i]->bIsPreStartSteering);
+
+					// If this was the initial steering request we now need to continue with the selection of the first playlists.
+					if (FinishedLoadRequests[i]->bIsPreStartSteering)
+					{
+						SetupActivePlaylist();
+					}
+					else if (ActivePlaylist.IsValid())
+					{
+						ActivePlaylist->CheckForPathwaySwitch();
 					}
 				}
 				break;
@@ -424,7 +516,188 @@ void FPlaylistHandlerHLS::HandleOnce()
 			--i;
 		}
 	}
+
+	// Check if a new steering manifest is needed
+	if (PlayerSessionServices->GetContentSteeringHandler()->NeedToObtainNewSteeringManifestNow())
+	{
+		FString SteeringURL = PlayerSessionServices->GetContentSteeringHandler()->GetFinalSteeringServerRequestURL(PlayerSessionServices->GetContentSteeringHandler()->GetBaseSteeringServerRequestURL());
+		PlayerSessionServices->GetContentSteeringHandler()->SetSteeringServerRequestIsPending();
+		TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe> lr = MakeShared<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe>();
+		lr->LoadType = FLoadRequestHLSPlaylist::ELoadType::Steering;
+		lr->bIsPreStartSteering = bIsPreStartSteering;
+		lr->ResourceRequest = MakeShared<FHTTPResourceRequest, ESPMode::ThreadSafe>();
+		lr->ResourceRequest->Verb(TEXT("GET")).URL(SteeringURL)
+			.ConnectionTimeout(GetTimeoutValue(HLS::OptionKeyPlaylistLoadConnectTimeout, 5000))
+			.NoDataTimeout(GetTimeoutValue(HLS::OptionKeyPlaylistLoadNoDataTimeout, 2000));
+			//.AllowStaticQuery(IAdaptiveStreamingPlayerResourceRequest::EPlaybackResourceType::Playlist);
+		PendingLoadRequests.Emplace(MoveTemp(lr));
+	}
 }
+
+void FPlaylistHandlerHLS::PerformContentSteeringCloning(bool bIsPreStartFetch)
+{
+	// See if there are clones that need to be created.
+	TArray<FContentSteeringHandler::FPathwayCloneEntry> NewClones(PlayerSessionServices->GetContentSteeringHandler()->GetCurrentCloneEntries());
+	if (NewClones.Num())
+	{
+		auto UpdateURL = [&](const FString& InURL, const FContentSteeringHandler::FPathwayCloneEntry& InCloneParam) -> FString
+		{
+			FURL_RFC3986 updatedURL;
+			updatedURL.Parse(InURL);
+			if (InCloneParam.Host.Len())
+			{
+				updatedURL.SetHost(InCloneParam.Host);
+			}
+			updatedURL.AddOrUpdateQueryParams(InCloneParam.Params);
+			FString NewURL = updatedURL.Get();
+
+			// Perform variable substitution on the new URL, just like it would be done
+			// on a URL that was originally appeared in the playlist.
+			// It does not state in the RFC that this should be done though.
+			FRegexMatcher Matcher(VariableSubstitutionPattern(), NewURL);
+			TArray<FString> Substitutions;
+			while(Matcher.FindNext())
+			{
+				Substitutions.Emplace(Matcher.GetCaptureGroup(1));
+			}
+			for(auto& subs : Substitutions)
+			{
+				for(auto& rpl : MultiVariantPlaylist->VariableSubstitutions)
+				{
+					if (subs.Equals(rpl.Name))
+					{
+						NewURL.ReplaceInline(*subs, *rpl.Value, ESearchCase::CaseSensitive);
+					}
+				}
+			}
+			return NewURL;
+		};
+
+		for(int32 cloneIdx=0; cloneIdx<NewClones.Num(); ++cloneIdx)
+		{
+			for(int32 pwIdx=0; pwIdx<MultiVariantPlaylist->PathwayStreamInfs.Num(); ++pwIdx)
+			{
+				auto src = MultiVariantPlaylist->PathwayStreamInfs[pwIdx];
+				if (src->PathwayID.Equals(NewClones[cloneIdx].BaseId))
+				{
+					TSharedPtrTS<FMultiVariantPlaylistHLS::FPathwayStreamInfs> cln = MakeSharedTS<FMultiVariantPlaylistHLS::FPathwayStreamInfs>();
+					cln->PathwayID = NewClones[cloneIdx].Id;
+					cln->StreamInfs = src->StreamInfs;
+					cln->VideoVariantGroups = src->VideoVariantGroups;
+					cln->AudioOnlyVariantGroups = src->AudioOnlyVariantGroups;
+
+					TArray<FString> GroupsToClone[4];
+					FString CloneSuffix(TEXT("@clone"));
+					// Replace the pathway on the cloned stream-inf and collect groups that are referenced.
+					for(int32 nSInf=0; nSInf<cln->StreamInfs.Num(); ++nSInf)
+					{
+						cln->StreamInfs[nSInf].PathwayId = cln->PathwayID;
+						if (cln->StreamInfs[nSInf].VideoGroup.Len())
+						{
+							GroupsToClone[0].AddUnique(cln->StreamInfs[nSInf].VideoGroup);
+							cln->StreamInfs[nSInf].VideoGroup.Append(CloneSuffix);
+						}
+						if (cln->StreamInfs[nSInf].AudioGroup.Len())
+						{
+							GroupsToClone[1].AddUnique(cln->StreamInfs[nSInf].AudioGroup);
+							cln->StreamInfs[nSInf].AudioGroup.Append(CloneSuffix);
+						}
+						if (cln->StreamInfs[nSInf].SubtitleGroup.Len())
+						{
+							GroupsToClone[2].AddUnique(cln->StreamInfs[nSInf].SubtitleGroup);
+							cln->StreamInfs[nSInf].SubtitleGroup.Append(CloneSuffix);
+						}
+						if (cln->StreamInfs[nSInf].ClosedCaptionGroup.Len())
+						{
+							GroupsToClone[3].AddUnique(cln->StreamInfs[nSInf].ClosedCaptionGroup);
+							cln->StreamInfs[nSInf].ClosedCaptionGroup.Append(CloneSuffix);
+						}
+					}
+					// Are there HOST and/or PARAMS in the clone description?
+					if (NewClones[cloneIdx].Host.Len() || NewClones[cloneIdx].Params.Num())
+					{
+						for(int32 nSInf=0; nSInf<cln->StreamInfs.Num(); ++nSInf)
+						{
+							cln->StreamInfs[nSInf].URI = UpdateURL(cln->StreamInfs[nSInf].URI, NewClones[cloneIdx]);
+						}
+					}
+					// Check if there are PER-VARIANT-URIS in the clone description
+					for(int32 nSInf=0; nSInf<cln->StreamInfs.Num(); ++nSInf)
+					{
+						if (cln->StreamInfs[nSInf].StableVariantId.Len())
+						{
+							for(auto& variantURI : NewClones[cloneIdx].PerVariantURIs)
+							{
+								if (variantURI.Key.Equals(cln->StreamInfs[nSInf].StableVariantId))
+								{
+									cln->StreamInfs[nSInf].URI = variantURI.Value;
+								}
+							}
+						}
+					}
+
+					// Need to clone groups?
+					for(int32 nCloneGrpIdx=0; nCloneGrpIdx<UE_ARRAY_COUNT(GroupsToClone); ++nCloneGrpIdx)
+					{
+						for(auto& OrgGrpName : GroupsToClone[nCloneGrpIdx])
+						{
+							// Locate the group requiring cloning
+							for(int32 nOrgGrpIdx=0; nOrgGrpIdx<MultiVariantPlaylist->RenditionGroupsOfType[nCloneGrpIdx].Num(); ++nOrgGrpIdx)
+							{
+								if (MultiVariantPlaylist->RenditionGroupsOfType[nCloneGrpIdx][nOrgGrpIdx].GroupID.Equals(OrgGrpName))
+								{
+									// Clone the group
+									FMultiVariantPlaylistHLS::FRenditionGroup ClonedGroup(MultiVariantPlaylist->RenditionGroupsOfType[nCloneGrpIdx][nOrgGrpIdx]);
+									ClonedGroup.GroupID.Append(CloneSuffix);
+									// Go over the renditions and update their URLs
+									for(auto& ClonedRendition : ClonedGroup.Renditions)
+									{
+										if (ClonedRendition.URI.Len())
+										{
+											ClonedRendition.URI = UpdateURL(ClonedRendition.URI, NewClones[cloneIdx]);
+										}
+										// Check if the rendition has a stable rendition id for which there is a new dedicated URL in the clone parameters
+										if (ClonedRendition.StableRenditionId.Len())
+										{
+											for(auto& renditionURI : NewClones[cloneIdx].PerRenditionURIs)
+											{
+												if (renditionURI.Key.Equals(ClonedRendition.StableRenditionId))
+												{
+													ClonedRendition.URI = renditionURI.Value;
+												}
+											}
+										}
+									}
+									// Add the cloned group to the list.
+									MultiVariantPlaylist->RenditionGroupsOfType[nCloneGrpIdx].Emplace(MoveTemp(ClonedGroup));
+									break;
+								}
+							}
+						}
+					}
+
+					// The metadata is more involved and cloning with patching is too much hassle.
+					// If this is the very first application of a clone on pre-start steering then
+					// we do not need to do anything since the metadata will be created in the next step.
+					// Otherwise we create the metadata for the clone now.
+					if (!bIsPreStartFetch && ActivePlaylist.IsValid())
+					{
+						FErrorDetail pwErr = ActivePlaylist->PreparePathway(cln, MultiVariantPlaylist);
+						check(pwErr.IsOK());(void)pwErr;
+					}
+
+					// Take note that we have created the clone, so we do not do this repeatedly.
+					PlayerSessionServices->GetContentSteeringHandler()->CreatedClone(cln->PathwayID);
+
+					// Add the clone to the pathway list
+					MultiVariantPlaylist->PathwayStreamInfs.Emplace(MoveTemp(cln));
+					break;
+				}
+			}
+		}
+	}
+}
+
 
 void FPlaylistHandlerHLS::LoadAndParse(const FString& URL)
 {
@@ -748,6 +1021,8 @@ bool FPlaylistHandlerHLS::BuildPlaylist(TSharedPtr<FPlaylistParserHLS, ESPMode::
 		if (BuildMultiVariantPlaylist(MultiVariantPlaylist, InPlaylist))
 		{
 			FillInMissingInformation(MultiVariantPlaylist, EFillInOptions::All);
+			GroupVariantStreamsByPathways(MultiVariantPlaylist);
+			AssignInternalVariantStreamIDs(MultiVariantPlaylist);
 			GroupVariantStreamsByVideoProperties(MultiVariantPlaylist);
 			GroupAudioOnlyVariantStreams(MultiVariantPlaylist);
 			return true;
@@ -762,13 +1037,14 @@ bool FPlaylistHandlerHLS::BuildPlaylist(TSharedPtr<FPlaylistParserHLS, ESPMode::
 
 		TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> NewVariantPlaylist = MakeShared<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe>();
 		NewVariantPlaylist->URL = InPlaylist->GetURL();
-		FMultiVariantPlaylistHLS::FStreamInf& si = NewVariantPlaylist->StreamInfs.Emplace_GetRef();
-		si.Index = 0;
+		FMultiVariantPlaylistHLS::FStreamInf& si = NewVariantPlaylist->InitialStreamInfs.Emplace_GetRef();
 		si.URI = InPlaylist->GetURL();
 		si.Bandwidth = 500000;
 
 		MultiVariantPlaylist = MoveTemp(NewVariantPlaylist);
 		FillInMissingInformation(MultiVariantPlaylist, EFillInOptions::All);
+		GroupVariantStreamsByPathways(MultiVariantPlaylist);
+		AssignInternalVariantStreamIDs(MultiVariantPlaylist);
 		GroupVariantStreamsByVideoProperties(MultiVariantPlaylist);
 		GroupAudioOnlyVariantStreams(MultiVariantPlaylist);
 		return true;
@@ -1350,7 +1626,7 @@ bool FPlaylistHandlerHLS::BuildMultiVariantPlaylist(TSharedPtr<FMultiVariantPlay
 	TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> NewVariantPlaylist = MakeShared<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe>();
 	NewVariantPlaylist->URL = InPlaylist->GetURL();
 	NewVariantPlaylist->ParsedURL.Parse(InPlaylist->GetURL());
-	NewVariantPlaylist->bHaveContentSteering = InPlaylist->UsesContentSteering();
+	NewVariantPlaylist->ContentSteeringParams.bHaveContentSteering = InPlaylist->UsesContentSteering();
 
 	// First process all EXT-X-DEFINE elements to set up the values for the variable substitutions.
 	TArray<FPlaylistParserHLS::FVariableSubstitution> EmptySubstitutions;
@@ -1650,24 +1926,40 @@ bool FPlaylistHandlerHLS::BuildMultiVariantPlaylist(TSharedPtr<FMultiVariantPlay
 		{
 			if (const FPlaylistParserHLS::FAttribute* ServerURI = Elements[nElem]->GetAttribute(TEXT("SERVER-URI")))
 			{
-				if (!ServerURI->GetValue(NewVariantPlaylist->SteeringURI, NewVariantPlaylist->VariableSubstitutions))
+				if (!ServerURI->GetValue(NewVariantPlaylist->ContentSteeringParams.SteeringURI, NewVariantPlaylist->VariableSubstitutions))
 				{
 					LastError = PostError(FString::Printf(TEXT("EXT-X-CONTENT-STEERING has a bad SERVER-URI value")), HLS::ERRCODE_PLAYLIST_PARSING_FAILED);
 					return false;
 				}
-				// Make an absolute URL unless this is a data URL
-				if (!NewVariantPlaylist->SteeringURI.StartsWith(TEXT("data:")))
-				{
-					FURL_RFC3986 UrlParser(NewVariantPlaylist->ParsedURL);
-					UrlParser.ResolveWith(NewVariantPlaylist->SteeringURI);
-					NewVariantPlaylist->SteeringURI = UrlParser.Get(true, true);
-				}
 
 				if (const FPlaylistParserHLS::FAttribute* PathwayId = Elements[nElem]->GetAttribute(TEXT("PATHWAY-ID")))
 				{
-					if (!PathwayId->GetValue(NewVariantPlaylist->PrimaryPathwayId, NewVariantPlaylist->VariableSubstitutions))
+					if (!PathwayId->GetValue(NewVariantPlaylist->ContentSteeringParams.PrimaryPathwayId, NewVariantPlaylist->VariableSubstitutions))
 					{
 						LastError = PostError(FString::Printf(TEXT("EXT-X-CONTENT-STEERING has a bad PATHWAY-ID value")), HLS::ERRCODE_PLAYLIST_PARSING_FAILED);
+						return false;
+					}
+				}
+
+				// Check for our custom attributes
+				if (const FPlaylistParserHLS::FAttribute* QueryBeforeStart = Elements[nElem]->GetAttribute(TEXT("EPIC-QUERY-BEFORE-START")))
+				{
+					// This is the equivalent of the DASH <ContentSteering@queryBeforeStart>
+					FString qbsValue;
+					// We use a string value here to allow it to be controlled by variable substitution.
+					if (!QueryBeforeStart->GetValue(qbsValue, NewVariantPlaylist->VariableSubstitutions))
+					{
+						LastError = PostError(FString::Printf(TEXT("EXT-X-CONTENT-STEERING has a bad EPIC-QUERY-BEFORE-START value")), HLS::ERRCODE_PLAYLIST_PARSING_FAILED);
+						return false;
+					}
+					TArray<FString> qbfTrueValues { TEXT("true"), TEXT("yes"), TEXT("1") };
+					NewVariantPlaylist->ContentSteeringParams.bQueryBeforeStart = qbfTrueValues.ContainsByPredicate([&](const FString& InMaybe){ return InMaybe.Equals(qbsValue, ESearchCase::IgnoreCase); });
+				}
+				if (const FPlaylistParserHLS::FAttribute* InitialSelectionPriority = Elements[nElem]->GetAttribute(TEXT("EPIC-INITIAL-SELECTION-PRIORITY")))
+				{
+					if (!InitialSelectionPriority->GetValue(NewVariantPlaylist->ContentSteeringParams.CustomInitialSelectionPriority, NewVariantPlaylist->VariableSubstitutions))
+					{
+						LastError = PostError(FString::Printf(TEXT("EXT-X-CONTENT-STEERING has a bad EPIC-INITIAL-SELECTION-PRIORITY value")), HLS::ERRCODE_PLAYLIST_PARSING_FAILED);
 						return false;
 					}
 				}
@@ -2009,8 +2301,7 @@ bool FPlaylistHandlerHLS::BuildMultiVariantPlaylist(TSharedPtr<FMultiVariantPlay
 			NewStreamInf.URI = UrlParser.Get(true, true);
 
 			// Add the new stream inf to the list.
-			NewStreamInf.Index = NewVariantPlaylist->StreamInfs.Num();
-			NewVariantPlaylist->StreamInfs.Emplace(MoveTemp(NewStreamInf));
+			NewVariantPlaylist->InitialStreamInfs.Emplace(MoveTemp(NewStreamInf));
 		}
 	}
 
@@ -2025,6 +2316,43 @@ bool FPlaylistHandlerHLS::BuildMultiVariantPlaylist(TSharedPtr<FMultiVariantPlay
 	return true;
 }
 
+void FPlaylistHandlerHLS::GroupVariantStreamsByPathways(TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> InMultiVariantPlaylist)
+{
+	for(int32 ns=0; ns<InMultiVariantPlaylist->InitialStreamInfs.Num(); ++ns)
+	{
+		// If there is no PATHWAY-ID set on the stream inf yet, set the default pathway of "."
+		if (InMultiVariantPlaylist->InitialStreamInfs[ns].PathwayId.IsEmpty())
+		{
+			InMultiVariantPlaylist->InitialStreamInfs[ns].PathwayId = TEXT(".");
+		}
+		// Assign to the pathway bucket, creating it if necessary.
+		TSharedPtrTS<FMultiVariantPlaylistHLS::FPathwayStreamInfs>* pwEntry = InMultiVariantPlaylist->PathwayStreamInfs.FindByPredicate([pwId=InMultiVariantPlaylist->InitialStreamInfs[ns].PathwayId](const TSharedPtrTS<FMultiVariantPlaylistHLS::FPathwayStreamInfs>& e){return e->PathwayID.Equals(pwId);});
+		if (!pwEntry)
+		{
+			TSharedPtrTS<FMultiVariantPlaylistHLS::FPathwayStreamInfs> newPw(MakeSharedTS<FMultiVariantPlaylistHLS::FPathwayStreamInfs>());
+			InMultiVariantPlaylist->PathwayStreamInfs.Emplace(newPw);
+			newPw->PathwayID = InMultiVariantPlaylist->InitialStreamInfs[ns].PathwayId;
+			pwEntry = &InMultiVariantPlaylist->PathwayStreamInfs.Last();
+		}
+		(*pwEntry)->StreamInfs.Emplace(InMultiVariantPlaylist->InitialStreamInfs[ns]);
+		(*pwEntry)->StreamInfs.Last().IndexOfSelfInArray = (*pwEntry)->StreamInfs.Num() - 1;
+	}
+	// From this point on the initial collection list of the stream infs must not be used any more.
+	InMultiVariantPlaylist->InitialStreamInfs.Empty();
+}
+
+void FPlaylistHandlerHLS::AssignInternalVariantStreamIDs(TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> InMultiVariantPlaylist)
+{
+	for(auto& pwIt : InMultiVariantPlaylist->PathwayStreamInfs)
+	{
+		for(int32 i=0,iMax=pwIt->StreamInfs.Num(); i<iMax; ++i)
+		{
+			pwIt->StreamInfs[i].ID = FString::Printf(TEXT("%d"), i);
+		}
+	}
+}
+
+
 void FPlaylistHandlerHLS::GroupVariantStreamsByVideoProperties(TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> InMultiVariantPlaylist)
 {
 	auto UpdateHashStr = [](FSHA1& InOutHash, const FString& InString)	{ if (InString.Len()) InOutHash.UpdateWithString(*InString, InString.Len()); };
@@ -2037,134 +2365,139 @@ void FPlaylistHandlerHLS::GroupVariantStreamsByVideoProperties(TSharedPtr<FMulti
 		}
 		return InCodec;
 	};
-	TMultiMap<FString, int32> SamePropertyMap;
-	for(int32 ns=0,nsMax=InMultiVariantPlaylist->StreamInfs.Num(); ns<nsMax; ++ns)
+	// Group video streams by property for each pathway, since pathways may have different variant streams.
+	for(int32 pwIdx=0; pwIdx<InMultiVariantPlaylist->PathwayStreamInfs.Num(); ++pwIdx)
 	{
-		FMultiVariantPlaylistHLS::FStreamInf& si = InMultiVariantPlaylist->StreamInfs[ns];
+		TSharedPtrTS<FMultiVariantPlaylistHLS::FPathwayStreamInfs> pwSinf(InMultiVariantPlaylist->PathwayStreamInfs[pwIdx]);
+		TArray<FMultiVariantPlaylistHLS::FStreamInf>& sInfs(pwSinf->StreamInfs);
 
-		if (si.NumVideoCodec > 1)
+		TMultiMap<FString, int32> SamePropertyMap;
+		for(int32 ns=0,nsMax=sInfs.Num(); ns<nsMax; ++ns)
 		{
-			LogMessage(IInfoLog::ELevel::Warning, FString::Printf(TEXT("Variant stream gives more than one video codec, ignoring this variant.")));
-			continue;
-		}
+			FMultiVariantPlaylistHLS::FStreamInf& si = sInfs[ns];
 
-		// Generate a (hopefully) unique hash over all the variant stream attributes in an ordered and consistent way.
-		FSHA1 Hash;
-
-		TArray<FString> BaseCodecs;
-		FString SupplementalCodec;
-		bool bHasVideo = false;
-		// Add all unique base codecs in sorted ascending order (so they same ones give the same hash)
-		for(int32 i=0; i<si.ParsedCodecs.Num(); ++i)
-		{
-			if (si.ParsedCodecs[i].IsVideoCodec())
+			if (si.NumVideoCodec > 1)
 			{
-				bHasVideo = true;
+				LogMessage(IInfoLog::ELevel::Warning, FString::Printf(TEXT("Variant stream gives more than one video codec, ignoring this variant.")));
+				continue;
 			}
-			BaseCodecs.AddUnique(GetBaseCodec(si.Codecs[i]));
-		}
-		// No recognized video codec, no need to create a group.
-		if (!bHasVideo)
-		{
-			continue;
-		}
-		if (si.SupplementalCodecs.Num())
-		{
-			SupplementalCodec = GetBaseCodec(si.SupplementalCodecs[0]);
-		}
-		BaseCodecs.Sort();
-		for(auto& Codec : BaseCodecs)
-		{
-			UpdateHashStr(Hash, Codec);
-		}
-		UpdateHashStr(Hash, SupplementalCodec);
-		UpdateHashStr(Hash, si.VideoRange);
-		/*
-			Do NOT add any of the video/audio/etc. groups as each variant may reference a different group
-			(a variant is the bandwidth-switchable entity, the groups are things like different angles)
-			If the groups use different codecs, like in
-				#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=2168183,BANDWIDTH=2177116,CODECS="avc1.640020,mp4a.40.2",RESOLUTION=960x540,FRAME-RATE=60.000,CLOSED-CAPTIONS="cc1",AUDIO="aud1",SUBTITLES="sub1"
-			and
-				#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=2390686,BANDWIDTH=2399619,CODECS="avc1.640020,ac-3",RESOLUTION=960x540,FRAME-RATE=60.000,CLOSED-CAPTIONS="cc1",AUDIO="aud2",SUBTITLES="sub1"
-			with
-				#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud1",LANGUAGE="en",NAME="English",AUTOSELECT=YES,DEFAULT=YES,CHANNELS="2",URI="a1/prog_index.m3u8"
-				#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud2",LANGUAGE="en",NAME="English",AUTOSELECT=YES,DEFAULT=YES,CHANNELS="6",URI="a2/prog_index.m3u8"
-			we will have covered this by considering all base codecs in the hash at the top.
 
-			Do not
-				UpdateHashStr(Hash, si.AudioGroup);
-				UpdateHashStr(Hash, si.SubtitleGroup);
-				UpdateHashStr(Hash, si.ClosedCaptionGroup);
-		*/
-		FString HashValue = Hash.Finalize().ToString();
-		SamePropertyMap.Emplace(MoveTemp(HashValue), ns);
-	}
+			// Generate a (hopefully) unique hash over all the variant stream attributes in an ordered and consistent way.
+			FSHA1 Hash;
 
-
-	// Go over the tuples of same hash values and create groups
-	TMap<FString, int32> SameGroupURLHashMap;
-	TArray<FString> KeyArray;
-	SamePropertyMap.GetKeys(KeyArray);
-	for(auto& kIt : KeyArray)
-	{
-		FMultiVariantPlaylistHLS::FVideoVariantGroup& vg = InMultiVariantPlaylist->VideoVariantGroups.Emplace_GetRef();
-
-		// Get the indices of the variant streams in the StreamInfs and sort them
-		// back ascending as the ordering in the map is not guaranteed.
-		for(auto it=SamePropertyMap.CreateConstKeyIterator(kIt); it; ++it)
-		{
-			vg.StreamInfIndices.Add((*it).Value);
-		}
-		vg.StreamInfIndices.Sort();
-
-		// Gather the individual bandwidths to create a list of "qualities" and assign quality indices.
-		TArray<int64> SortedBandwidths;
-		for(int32 j=0; j<vg.StreamInfIndices.Num(); ++j)
-		{
-			SortedBandwidths.AddUnique(InMultiVariantPlaylist->StreamInfs[vg.StreamInfIndices[j]].Bandwidth);
-		}
-		SortedBandwidths.Sort();
-
-		// Add the URL of the media playlist in bandwidth order to the group hash.
-		// The idea is that groups that use the same media playlist as a variant but differ in the use
-		// of the VIDEO, AUDIO, SUBTITLES or CLOSED-CAPTIONS groups (and hence have a different combined BANDWIDTH
-		// so we can't use that as an identifier) can be identified by a hash over all the playlists URLs.
-		FSHA1 GroupURLHash;
-		TArray<FMultiVariantPlaylistHLS::FStreamInf> SortedStreamInfs;
-		for(int32 j=0; j<vg.StreamInfIndices.Num(); ++j)
-		{
-			SortedStreamInfs.Emplace(InMultiVariantPlaylist->StreamInfs[vg.StreamInfIndices[j]]);
-		}
-		SortedStreamInfs.StableSort([](const FMultiVariantPlaylistHLS::FStreamInf& a, const FMultiVariantPlaylistHLS::FStreamInf& b){return a.Bandwidth < b.Bandwidth;});
-		for(int32 j=0; j<SortedStreamInfs.Num(); ++j)
-		{
-			UpdateHashStr(GroupURLHash, SortedStreamInfs[j].URI);
-		}
-		FString HashValue = GroupURLHash.Finalize().ToString();
-		if (SameGroupURLHashMap.Contains(HashValue))
-		{
-			vg.SameAsVideoVariantGroupIndex.Emplace(SameGroupURLHashMap[HashValue]);
-		}
-		else
-		{
-			SameGroupURLHashMap.Emplace(HashValue, InMultiVariantPlaylist->VideoVariantGroups.Num()-1);
-		}
-
-
-		for(int32 j=0; j<vg.StreamInfIndices.Num(); ++j)
-		{
-			FMultiVariantPlaylistHLS::FStreamInf& si = InMultiVariantPlaylist->StreamInfs[vg.StreamInfIndices[j]];
-			si.QualityIndex = SortedBandwidths.Find(si.Bandwidth);
+			TArray<FString> BaseCodecs;
+			FString SupplementalCodec;
+			bool bHasVideo = false;
+			// Add all unique base codecs in sorted ascending order (so they same ones give the same hash)
 			for(int32 i=0; i<si.ParsedCodecs.Num(); ++i)
 			{
 				if (si.ParsedCodecs[i].IsVideoCodec())
 				{
-					vg.ParsedCodecs.Emplace(si.ParsedCodecs[i]);
-					vg.BaseSupplementalCodecs.Append(si.SupplementalCodecs);
+					bHasVideo = true;
 				}
+				BaseCodecs.AddUnique(GetBaseCodec(si.Codecs[i]));
 			}
-			check(vg.VideoRange.IsEmpty() || vg.VideoRange.Equals(si.VideoRange));
-			vg.VideoRange = si.VideoRange;
+			// No recognized video codec, no need to create a group.
+			if (!bHasVideo)
+			{
+				continue;
+			}
+			if (si.SupplementalCodecs.Num())
+			{
+				SupplementalCodec = GetBaseCodec(si.SupplementalCodecs[0]);
+			}
+			BaseCodecs.Sort();
+			for(auto& Codec : BaseCodecs)
+			{
+				UpdateHashStr(Hash, Codec);
+			}
+			UpdateHashStr(Hash, SupplementalCodec);
+			UpdateHashStr(Hash, si.VideoRange);
+			/*
+				Do NOT add any of the video/audio/etc. groups as each variant may reference a different group
+				(a variant is the bandwidth-switchable entity, the groups are things like different angles)
+				If the groups use different codecs, like in
+					#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=2168183,BANDWIDTH=2177116,CODECS="avc1.640020,mp4a.40.2",RESOLUTION=960x540,FRAME-RATE=60.000,CLOSED-CAPTIONS="cc1",AUDIO="aud1",SUBTITLES="sub1"
+				and
+					#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=2390686,BANDWIDTH=2399619,CODECS="avc1.640020,ac-3",RESOLUTION=960x540,FRAME-RATE=60.000,CLOSED-CAPTIONS="cc1",AUDIO="aud2",SUBTITLES="sub1"
+				with
+					#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud1",LANGUAGE="en",NAME="English",AUTOSELECT=YES,DEFAULT=YES,CHANNELS="2",URI="a1/prog_index.m3u8"
+					#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud2",LANGUAGE="en",NAME="English",AUTOSELECT=YES,DEFAULT=YES,CHANNELS="6",URI="a2/prog_index.m3u8"
+				we will have covered this by considering all base codecs in the hash at the top.
+
+				Do not
+					UpdateHashStr(Hash, si.AudioGroup);
+					UpdateHashStr(Hash, si.SubtitleGroup);
+					UpdateHashStr(Hash, si.ClosedCaptionGroup);
+			*/
+			FString HashValue = Hash.Finalize().ToString();
+			SamePropertyMap.Emplace(MoveTemp(HashValue), ns);
+		}
+
+		// Go over the tuples of same hash values and create groups
+		TMap<FString, int32> SameGroupURLHashMap;
+		TArray<FString> KeyArray;
+		SamePropertyMap.GetKeys(KeyArray);
+		for(auto& kIt : KeyArray)
+		{
+			FMultiVariantPlaylistHLS::FVideoVariantGroup& vg = pwSinf->VideoVariantGroups.Emplace_GetRef();
+
+			// Get the indices of the variant streams in the StreamInfs and sort them
+			// back ascending as the ordering in the map is not guaranteed.
+			for(auto it=SamePropertyMap.CreateConstKeyIterator(kIt); it; ++it)
+			{
+				vg.StreamInfIndices.Add((*it).Value);
+			}
+			vg.StreamInfIndices.Sort();
+
+			// Gather the individual bandwidths to create a list of "qualities" and assign quality indices.
+			TArray<int64> SortedBandwidths;
+			for(int32 j=0; j<vg.StreamInfIndices.Num(); ++j)
+			{
+				SortedBandwidths.AddUnique(sInfs[vg.StreamInfIndices[j]].Bandwidth);
+			}
+			SortedBandwidths.Sort();
+
+			// Add the URL of the media playlist in bandwidth order to the group hash.
+			// The idea is that groups that use the same media playlist as a variant but differ in the use
+			// of the VIDEO, AUDIO, SUBTITLES or CLOSED-CAPTIONS groups (and hence have a different combined BANDWIDTH
+			// so we can't use that as an identifier) can be identified by a hash over all the playlists URLs.
+			FSHA1 GroupURLHash;
+			TArray<FMultiVariantPlaylistHLS::FStreamInf> SortedStreamInfs;
+			for(int32 j=0; j<vg.StreamInfIndices.Num(); ++j)
+			{
+				SortedStreamInfs.Emplace(sInfs[vg.StreamInfIndices[j]]);
+			}
+			SortedStreamInfs.StableSort([](const FMultiVariantPlaylistHLS::FStreamInf& a, const FMultiVariantPlaylistHLS::FStreamInf& b){return a.Bandwidth < b.Bandwidth;});
+			for(int32 j=0; j<SortedStreamInfs.Num(); ++j)
+			{
+				UpdateHashStr(GroupURLHash, SortedStreamInfs[j].URI);
+			}
+			FString HashValue = GroupURLHash.Finalize().ToString();
+			if (SameGroupURLHashMap.Contains(HashValue))
+			{
+				vg.SameAsVideoVariantGroupIndex.Emplace(SameGroupURLHashMap[HashValue]);
+			}
+			else
+			{
+				SameGroupURLHashMap.Emplace(HashValue, pwSinf->VideoVariantGroups.Num()-1);
+			}
+
+			for(int32 j=0; j<vg.StreamInfIndices.Num(); ++j)
+			{
+				FMultiVariantPlaylistHLS::FStreamInf& si = sInfs[vg.StreamInfIndices[j]];
+				si.QualityIndex = SortedBandwidths.Find(si.Bandwidth);
+				for(int32 i=0; i<si.ParsedCodecs.Num(); ++i)
+				{
+					if (si.ParsedCodecs[i].IsVideoCodec())
+					{
+						vg.ParsedCodecs.Emplace(si.ParsedCodecs[i]);
+						vg.BaseSupplementalCodecs.Append(si.SupplementalCodecs);
+					}
+				}
+				check(vg.VideoRange.IsEmpty() || vg.VideoRange.Equals(si.VideoRange));
+				vg.VideoRange = si.VideoRange;
+			}
 		}
 	}
 }
@@ -2181,71 +2514,79 @@ void FPlaylistHandlerHLS::GroupAudioOnlyVariantStreams(TSharedPtr<FMultiVariantP
 		}
 		return InCodec;
 	};
-	TMultiMap<FString, int32> SamePropertyMap;
-	bool bHasAnyVariantMissingAudioCodec = false;
-	for(int32 ns=0,nsMax=InMultiVariantPlaylist->StreamInfs.Num(); ns<nsMax; ++ns)
+
+	// Group audio streams by property for each pathway, since pathways may have different variant streams.
+	for(int32 pwIdx=0; pwIdx<InMultiVariantPlaylist->PathwayStreamInfs.Num(); ++pwIdx)
 	{
-		FMultiVariantPlaylistHLS::FStreamInf& si = InMultiVariantPlaylist->StreamInfs[ns];
-		bHasAnyVariantMissingAudioCodec |= si.bReferencesAudioRenditionWithoutCodec;
+		TSharedPtrTS<FMultiVariantPlaylistHLS::FPathwayStreamInfs> pwSinf(InMultiVariantPlaylist->PathwayStreamInfs[pwIdx]);
+		TArray<FMultiVariantPlaylistHLS::FStreamInf>& sInfs(pwSinf->StreamInfs);
 
-		// Generate a (hopefully) unique hash over all the variant stream attributes in an ordered and consistent way.
-		FSHA1 Hash;
-
-		bool bHasVideo = false;
-		for(int32 i=0; i<si.ParsedCodecs.Num(); ++i)
+		TMultiMap<FString, int32> SamePropertyMap;
+		bool bHasAnyVariantMissingAudioCodec = false;
+		for(int32 ns=0,nsMax=sInfs.Num(); ns<nsMax; ++ns)
 		{
-			// When video is present this will not be an audio-only group.
-			// We do not look at subtitles because an audio-only group is allowed to have subtitles (for Karaoke, for example).
-			if (si.ParsedCodecs[i].IsVideoCodec())
+			FMultiVariantPlaylistHLS::FStreamInf& si = sInfs[ns];
+			bHasAnyVariantMissingAudioCodec |= si.bReferencesAudioRenditionWithoutCodec;
+
+			// Generate a (hopefully) unique hash over all the variant stream attributes in an ordered and consistent way.
+			FSHA1 Hash;
+
+			bool bHasVideo = false;
+			for(int32 i=0; i<si.ParsedCodecs.Num(); ++i)
 			{
-				bHasVideo = true;
-				break;
-			}
-			else if (si.ParsedCodecs[i].IsAudioCodec())
-			{
-				UpdateHashStr(Hash, GetBaseCodec(si.Codecs[i]));
-			}
-		}
-		if (!bHasVideo)
-		{
-			// Do NOT add the audio group as each variant may reference a different group
-			// (a variant is the bandwidth-switchable entity, the groups are things like different languages, commentary, etc.)
-			UpdateHashStr(Hash, si.SubtitleGroup);
-			FString HashValue = Hash.Finalize().ToString();
-			SamePropertyMap.Emplace(MoveTemp(HashValue), ns);
-		}
-	}
-
-	// Go over the tuples of same hash values and create groups
-	TArray<FString> KeyArray;
-	SamePropertyMap.GetKeys(KeyArray);
-	for(auto& kIt : KeyArray)
-	{
-		FMultiVariantPlaylistHLS::FAudioVariantGroup& ag = InMultiVariantPlaylist->AudioOnlyVariantGroups.Emplace_GetRef();
-
-		// Get the indices of the variant streams in the StreamInfs and sort them
-		// back ascending as the ordering in the map is not guaranteed.
-		for(auto it=SamePropertyMap.CreateConstKeyIterator(kIt); it; ++it)
-		{
-			ag.StreamInfIndices.Add((*it).Value);
-		}
-		ag.StreamInfIndices.Sort();
-
-		const FMultiVariantPlaylistHLS::FStreamInf& si = InMultiVariantPlaylist->StreamInfs[ag.StreamInfIndices[0]];
-		ag.ParsedCodecs.Append(si.ParsedCodecs);
-
-		// If any variant has missing audio codecs for a rendition group it references
-		// and this audio-only variant is in the same group, then add the codec.
-		if (bHasAnyVariantMissingAudioCodec && si.AudioGroup.Len())
-		{
-			for(int32 k=0,nsMax=InMultiVariantPlaylist->StreamInfs.Num(); k<nsMax; ++k)
-			{
-				FMultiVariantPlaylistHLS::FStreamInf& si2 = InMultiVariantPlaylist->StreamInfs[k];
-				if (si.Index != si2.Index && si2.bReferencesAudioRenditionWithoutCodec && si2.AudioGroup.Equals(si2.AudioGroup))
+				// When video is present this will not be an audio-only group.
+				// We do not look at subtitles because an audio-only group is allowed to have subtitles (for Karaoke, for example).
+				if (si.ParsedCodecs[i].IsVideoCodec())
 				{
-					si2.Codecs.Append(si.Codecs);
-					si2.ParsedCodecs.Append(si.ParsedCodecs);
-					si2.NumAudioCodec += si.ParsedCodecs.Num();
+					bHasVideo = true;
+					break;
+				}
+				else if (si.ParsedCodecs[i].IsAudioCodec())
+				{
+					UpdateHashStr(Hash, GetBaseCodec(si.Codecs[i]));
+				}
+			}
+			if (!bHasVideo)
+			{
+				// Do NOT add the audio group as each variant may reference a different group
+				// (a variant is the bandwidth-switchable entity, the groups are things like different languages, commentary, etc.)
+				UpdateHashStr(Hash, si.SubtitleGroup);
+				FString HashValue = Hash.Finalize().ToString();
+				SamePropertyMap.Emplace(MoveTemp(HashValue), ns);
+			}
+		}
+
+		// Go over the tuples of same hash values and create groups
+		TArray<FString> KeyArray;
+		SamePropertyMap.GetKeys(KeyArray);
+		for(auto& kIt : KeyArray)
+		{
+			FMultiVariantPlaylistHLS::FAudioVariantGroup& ag = pwSinf->AudioOnlyVariantGroups.Emplace_GetRef();
+
+			// Get the indices of the variant streams in the StreamInfs and sort them
+			// back ascending as the ordering in the map is not guaranteed.
+			for(auto it=SamePropertyMap.CreateConstKeyIterator(kIt); it; ++it)
+			{
+				ag.StreamInfIndices.Add((*it).Value);
+			}
+			ag.StreamInfIndices.Sort();
+
+			const FMultiVariantPlaylistHLS::FStreamInf& si = sInfs[ag.StreamInfIndices[0]];
+			ag.ParsedCodecs.Append(si.ParsedCodecs);
+
+			// If any variant has missing audio codecs for a rendition group it references
+			// and this audio-only variant is in the same group, then add the codec.
+			if (bHasAnyVariantMissingAudioCodec && si.AudioGroup.Len())
+			{
+				for(int32 k=0,nsMax=sInfs.Num(); k<nsMax; ++k)
+				{
+					FMultiVariantPlaylistHLS::FStreamInf& si2 = sInfs[k];
+					if (si.IndexOfSelfInArray != si2.IndexOfSelfInArray && si2.bReferencesAudioRenditionWithoutCodec && si2.AudioGroup.Equals(si2.AudioGroup))
+					{
+						si2.Codecs.Append(si.Codecs);
+						si2.ParsedCodecs.Append(si.ParsedCodecs);
+						si2.NumAudioCodec += si.ParsedCodecs.Num();
+					}
 				}
 			}
 		}
@@ -2290,9 +2631,6 @@ void FPlaylistHandlerHLS::FillInMissingInformation(TSharedPtr<FMultiVariantPlayl
 		CheckForFallbackStreams(InMultiVariantPlaylist);
 	}
 
-	// Assign stable variant and rendition IDs
-	AssignStableIds(InMultiVariantPlaylist);
-
 	// Check for generally missing CODECS
 	if ((InFillInOpts & EFillInOptions::Codecs) != EFillInOptions::None)
 	{
@@ -2324,41 +2662,11 @@ void FPlaylistHandlerHLS::FillInMissingInformation(TSharedPtr<FMultiVariantPlayl
 	}
 }
 
-void FPlaylistHandlerHLS::AssignStableIds(TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> InMultiVariantPlaylist)
-{
-	// Content steering is supposed to have stable IDs assigned already.
-	if (!InMultiVariantPlaylist->bHaveContentSteering)
-	{
-		int32 NextId = 0;
-		for(int32 i=0; i<InMultiVariantPlaylist->StreamInfs.Num(); ++i)
-		{
-			if (InMultiVariantPlaylist->StreamInfs[i].StableVariantId.IsEmpty())
-			{
-				InMultiVariantPlaylist->StreamInfs[i].StableVariantId = FString::Printf(TEXT("[v%02d]"), ++NextId);
-			}
-		}
-		NextId = 0;
-		for(int32 typ=0; typ<UE_ARRAY_COUNT(InMultiVariantPlaylist->RenditionGroupsOfType); ++typ)
-		{
-			for(int32 grp=0; grp<InMultiVariantPlaylist->RenditionGroupsOfType[typ].Num(); ++grp)
-			{
-				for(int32 i=0; i<InMultiVariantPlaylist->RenditionGroupsOfType[typ][grp].Renditions.Num(); ++i)
-				{
-					if (InMultiVariantPlaylist->RenditionGroupsOfType[typ][grp].Renditions[i].StableRenditionId.IsEmpty())
-					{
-						InMultiVariantPlaylist->RenditionGroupsOfType[typ][grp].Renditions[i].StableRenditionId = FString::Printf(TEXT("[r%02d]"), ++NextId);
-					}
-				}
-			}
-		}
-	}
-}
-
 void FPlaylistHandlerHLS::AssignResolutionAndFrameRateToCodecs(TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> InMultiVariantPlaylist)
 {
-	for(int32 ns=0,nsMax=InMultiVariantPlaylist->StreamInfs.Num(); ns<nsMax; ++ns)
+	for(int32 ns=0,nsMax=InMultiVariantPlaylist->InitialStreamInfs.Num(); ns<nsMax; ++ns)
 	{
-		FMultiVariantPlaylistHLS::FStreamInf& si = InMultiVariantPlaylist->StreamInfs[ns];
+		FMultiVariantPlaylistHLS::FStreamInf& si = InMultiVariantPlaylist->InitialStreamInfs[ns];
 		if (si.NumVideoCodec)
 		{
 			for(int32 j=0; j<si.ParsedCodecs.Num(); ++j)
@@ -2389,9 +2697,9 @@ void FPlaylistHandlerHLS::AssignCodecsToRenditions(TSharedPtr<FMultiVariantPlayl
 	};
 
 	// Go over each variant stream and see what groups it references
-	for(int32 ns=0,nsMax=InMultiVariantPlaylist->StreamInfs.Num(); ns<nsMax; ++ns)
+	for(int32 ns=0,nsMax=InMultiVariantPlaylist->InitialStreamInfs.Num(); ns<nsMax; ++ns)
 	{
-		FMultiVariantPlaylistHLS::FStreamInf& si = InMultiVariantPlaylist->StreamInfs[ns];
+		FMultiVariantPlaylistHLS::FStreamInf& si = InMultiVariantPlaylist->InitialStreamInfs[ns];
 		for(int32 ng=0; ng<3; ++ng)
 		{
 			FMultiVariantPlaylistHLS::FRenditionGroup* rg = nullptr;
@@ -2488,9 +2796,9 @@ void FPlaylistHandlerHLS::AssignCodecsToRenditions(TSharedPtr<FMultiVariantPlayl
 
 void FPlaylistHandlerHLS::CheckForMissingCodecs(TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> InMultiVariantPlaylist)
 {
-	for(int32 ns=0,nsMax=InMultiVariantPlaylist->StreamInfs.Num(); ns<nsMax; ++ns)
+	for(int32 ns=0,nsMax=InMultiVariantPlaylist->InitialStreamInfs.Num(); ns<nsMax; ++ns)
 	{
-		FMultiVariantPlaylistHLS::FStreamInf& si = InMultiVariantPlaylist->StreamInfs[ns];
+		FMultiVariantPlaylistHLS::FStreamInf& si = InMultiVariantPlaylist->InitialStreamInfs[ns];
 		if (si.Codecs.IsEmpty())
 		{
 			LogMessage(IInfoLog::ELevel::Warning, FString::Printf(TEXT("Variant stream is missing the CODECS attribute. We pretend it to be \"avc1.640028,mp4a.40.2\". Playback may not work correctly.")));
@@ -2509,9 +2817,9 @@ void FPlaylistHandlerHLS::CheckForMissingResolution(TSharedPtr<FMultiVariantPlay
 {
 	// See if any variant stream containing video is missing the RESOLUTION attribute.
 	bool bHasMissingResolution = false;
-	for(int32 ns=0,nsMax=InMultiVariantPlaylist->StreamInfs.Num(); ns<nsMax && !bHasMissingResolution; ++ns)
+	for(int32 ns=0,nsMax=InMultiVariantPlaylist->InitialStreamInfs.Num(); ns<nsMax && !bHasMissingResolution; ++ns)
 	{
-		FMultiVariantPlaylistHLS::FStreamInf& si = InMultiVariantPlaylist->StreamInfs[ns];
+		FMultiVariantPlaylistHLS::FStreamInf& si = InMultiVariantPlaylist->InitialStreamInfs[ns];
 		bHasMissingResolution |= si.NumVideoCodec && si.ResolutionH <= 0;
 	}
 	if (bHasMissingResolution)
@@ -2519,9 +2827,9 @@ void FPlaylistHandlerHLS::CheckForMissingResolution(TSharedPtr<FMultiVariantPlay
 		// If missing we now take the variant streams and sort them by BANDWIDTH,
 		// generating a fake resolution for it.
 		TArray<FMultiVariantPlaylistHLS::FStreamInf> VideoVariantStreams;
-		for(int32 ns=0,nsMax=InMultiVariantPlaylist->StreamInfs.Num(); ns<nsMax; ++ns)
+		for(int32 ns=0,nsMax=InMultiVariantPlaylist->InitialStreamInfs.Num(); ns<nsMax; ++ns)
 		{
-			FMultiVariantPlaylistHLS::FStreamInf& si = InMultiVariantPlaylist->StreamInfs[ns];
+			FMultiVariantPlaylistHLS::FStreamInf& si = InMultiVariantPlaylist->InitialStreamInfs[ns];
 			if (si.NumVideoCodec && !VideoVariantStreams.ContainsByPredicate([bw=si.Bandwidth](const FMultiVariantPlaylistHLS::FStreamInf& e){return e.Bandwidth == bw;}))
 			{
 				VideoVariantStreams.Emplace(si);
@@ -2538,9 +2846,9 @@ void FPlaylistHandlerHLS::CheckForMissingResolution(TSharedPtr<FMultiVariantPlay
 		for(int32 vsi=0; vsi<VideoVariantStreams.Num(); ++vsi)
 		{
 			const int32 Height = vsi < UE_ARRAY_COUNT(kCommonHeights) ? kCommonHeights[vsi] : kCommonHeights[UE_ARRAY_COUNT(kCommonHeights)-1];
-			for(int32 ns=0,nsMax=InMultiVariantPlaylist->StreamInfs.Num(); ns<nsMax; ++ns)
+			for(int32 ns=0,nsMax=InMultiVariantPlaylist->InitialStreamInfs.Num(); ns<nsMax; ++ns)
 			{
-				FMultiVariantPlaylistHLS::FStreamInf& si = InMultiVariantPlaylist->StreamInfs[ns];
+				FMultiVariantPlaylistHLS::FStreamInf& si = InMultiVariantPlaylist->InitialStreamInfs[ns];
 				if (si.NumVideoCodec && si.Bandwidth == VideoVariantStreams[vsi].Bandwidth && si.ResolutionH <= 0)
 				{
 					si.ResolutionH = Height;
@@ -2566,17 +2874,17 @@ void FPlaylistHandlerHLS::CheckForScore(TSharedPtr<FMultiVariantPlaylistHLS, ESP
 			"The SCORE attribute (if present) MUST be on every variant. Otherwise, the SCORE attribute will be ignored."
 	*/
 	int32 NumScores = 0;
-	for(int32 ns=0,nsMax=InMultiVariantPlaylist->StreamInfs.Num(); ns<nsMax; ++ns)
+	for(int32 ns=0,nsMax=InMultiVariantPlaylist->InitialStreamInfs.Num(); ns<nsMax; ++ns)
 	{
-		NumScores += InMultiVariantPlaylist->StreamInfs[ns].Score >= 0.0f ? 1 : 0;
+		NumScores += InMultiVariantPlaylist->InitialStreamInfs[ns].Score >= 0.0f ? 1 : 0;
 	}
 	// If only some variants have a score value, reset it on all of them
-	if (NumScores && NumScores != InMultiVariantPlaylist->StreamInfs.Num())
+	if (NumScores && NumScores != InMultiVariantPlaylist->InitialStreamInfs.Num())
 	{
 		LogMessage(IInfoLog::ELevel::Warning, FString::Printf(TEXT("Not all variant streams have a defined SCORE attribute. Ignoring the SCORE on all of them")));
-		for(int32 ns=0,nsMax=InMultiVariantPlaylist->StreamInfs.Num(); ns<nsMax; ++ns)
+		for(int32 ns=0,nsMax=InMultiVariantPlaylist->InitialStreamInfs.Num(); ns<nsMax; ++ns)
 		{
-			InMultiVariantPlaylist->StreamInfs[ns].Score = -1.0f;
+			InMultiVariantPlaylist->InitialStreamInfs[ns].Score = -1.0f;
 		}
 	}
 }
@@ -2586,9 +2894,9 @@ void FPlaylistHandlerHLS::CheckForFallbackStreams(TSharedPtr<FMultiVariantPlayli
 	auto UpdateHashStr = [](FSHA1& InOutHash, const FString& InString)	{ if (InString.Len()) InOutHash.UpdateWithString(*InString, InString.Len()); };
 	auto UpdateHashI64 = [](FSHA1& InOutHash, const int64 InValue)		{  InOutHash.Update(reinterpret_cast<const uint8*>(&InValue), sizeof(InValue)); };
 	TMultiMap<FString, int32> IdenticalAttributeMap;
-	for(int32 ns=0,nsMax=InMultiVariantPlaylist->StreamInfs.Num(); ns<nsMax; ++ns)
+	for(int32 ns=0,nsMax=InMultiVariantPlaylist->InitialStreamInfs.Num(); ns<nsMax; ++ns)
 	{
-		const FMultiVariantPlaylistHLS::FStreamInf& si = InMultiVariantPlaylist->StreamInfs[ns];
+		const FMultiVariantPlaylistHLS::FStreamInf& si = InMultiVariantPlaylist->InitialStreamInfs[ns];
 
 		// Generate a (hopefully) unique hash over all the variant stream attributes in an ordered and consistent way.
 		FSHA1 Hash;
@@ -2642,7 +2950,7 @@ void FPlaylistHandlerHLS::CheckForFallbackStreams(TSharedPtr<FMultiVariantPlayli
 	// We took those into account up above in the hash, so anything that still comes out as duplicates would also
 	// have to have the same id already, which is suspicious as content steering is intended for explicit CDN
 	// management and thus duplicate variants should not be listed.
-	if (InMultiVariantPlaylist->bHaveContentSteering)
+	if (InMultiVariantPlaylist->ContentSteeringParams.bHaveContentSteering)
 	{
 		LogMessage(IInfoLog::ELevel::Warning, FString::Printf(TEXT("Assigning generated PATHWAY-ID to like variants in a playlist that uses content steering. This may have undesirable effects.")));
 	}
@@ -2664,8 +2972,8 @@ void FPlaylistHandlerHLS::CheckForFallbackStreams(TSharedPtr<FMultiVariantPlayli
 		TArray<int32> DuplicatesToRemove;
 		for(int32 i=1; i<VariantIndices.Num(); ++i)
 		{
-			const FMultiVariantPlaylistHLS::FStreamInf& si0 = InMultiVariantPlaylist->StreamInfs[VariantIndices[i-1]];
-			const FMultiVariantPlaylistHLS::FStreamInf& si1 = InMultiVariantPlaylist->StreamInfs[VariantIndices[i]];
+			const FMultiVariantPlaylistHLS::FStreamInf& si0 = InMultiVariantPlaylist->InitialStreamInfs[VariantIndices[i-1]];
+			const FMultiVariantPlaylistHLS::FStreamInf& si1 = InMultiVariantPlaylist->InitialStreamInfs[VariantIndices[i]];
 			if (si1.URI.Equals(si0.URI))
 			{
 				// If the groups are identical as well, this really is a duplicate.
@@ -2685,23 +2993,18 @@ void FPlaylistHandlerHLS::CheckForFallbackStreams(TSharedPtr<FMultiVariantPlayli
 			{
 				continue;
 			}
-			FMultiVariantPlaylistHLS::FStreamInf& si = InMultiVariantPlaylist->StreamInfs[VariantIndices[i]];
+			FMultiVariantPlaylistHLS::FStreamInf& si = InMultiVariantPlaylist->InitialStreamInfs[VariantIndices[i]];
 			// Enclose the generated name with brackets, which are normally invalid characters for `PATHWAY-ID`
 			// to indicate that this is a generated ID.
 			++CDN;
 			si.PathwayId = FString::Printf(TEXT("[CDN-%02d]"), CDN);
-			si.StableVariantId = FString::Printf(TEXT("[Variant-%02d]"), j+1);
-			if (i==0 && InMultiVariantPlaylist->PrimaryPathwayId.IsEmpty())
-			{
-				InMultiVariantPlaylist->PrimaryPathwayId = si.PathwayId;
-			}
 		}
 	}
 	// Finally, remove all the duplicate variants for good.
 	VariantIndicesToRemove.Sort();
 	for(int32 i=VariantIndicesToRemove.Num()-1; i>=0; --i)
 	{
-		InMultiVariantPlaylist->StreamInfs.RemoveAt(VariantIndicesToRemove[i]);
+		InMultiVariantPlaylist->InitialStreamInfs.RemoveAt(VariantIndicesToRemove[i]);
 		//LogMessage(IInfoLog::ELevel::Warning, FString::Printf(TEXT("Removing duplicate variant stream.")));
 	}
 }

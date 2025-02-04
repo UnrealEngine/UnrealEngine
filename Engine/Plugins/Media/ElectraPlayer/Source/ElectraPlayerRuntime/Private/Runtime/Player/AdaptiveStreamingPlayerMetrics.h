@@ -4,6 +4,7 @@
 
 #include "PlayerCore.h"
 #include "StreamTypes.h"
+#include "MediaURLType.h"
 #include "InfoLog.h"
 #include "Player/AdaptiveStreamingPlayerABR_State.h"
 #include "Player/Playlist.h"
@@ -19,18 +20,34 @@ namespace Metrics
 	{
 		Undefined,
 		Init,
-		Media
+		Media,
+		Sideloaded,
+		PlaylistElement
 	};
 	static const TCHAR * const GetSegmentTypeString(ESegmentType SegmentType)
 	{
 		switch(SegmentType)
 		{
 			case ESegmentType::Undefined:
+			{
 				return TEXT("Undefined");
+			}
 			case ESegmentType::Init:
+			{
 				return TEXT("Init");
+			}
 			case ESegmentType::Media:
+			{
 				return TEXT("Media");
+			}
+			case ESegmentType::Sideloaded:
+			{
+				return TEXT("Sideloaded");
+			}
+			case ESegmentType::PlaylistElement:
+			{
+				return TEXT("Playlist element");
+			}
 		}
 		return TEXT("n/a");
 	}
@@ -95,8 +112,7 @@ namespace Metrics
 
 	struct FPlaylistDownloadStats
 	{
-		FString					URL;
-		//FString				CDN;
+		FMediaURL				Url;
 		FString					FailureReason;						// Human readable failure reason. Only for display purposes.
 		Playlist::EListType		ListType = Playlist::EListType::Main;
 		Playlist::ELoadType		LoadType = Playlist::ELoadType::Initial;
@@ -123,14 +139,14 @@ namespace Metrics
 		// Inputs from stream request
 		EStreamType StreamType;					//!< Type of stream
 		ESegmentType SegmentType;				//!< Type of segment (init or media)
-		FString URL;							//!< Effective URL used to download from
+		FMediaURL URL;							//!< Effective URL used to download from
 		FString Range;							//!< Range used to download
-		FString CDN;							//!< CDN
 		FString MediaAssetID;
 		FString AdaptationSetID;
 		FString RepresentationID;
 		double PresentationTime;				//!< Presentation time on media timeline
 		double Duration;						//!< Duration of segment as specified in manifest
+		int64 SteeringID;						//!< ID from the content steering handler for this request.
 		int32 Bitrate;							//!< Stream bitrate as specified in manifest
 		int32 QualityIndex;						//!< Quality index of this segment
 		int32 HighestQualityIndex;				//!< The highest quality index that could be had.
@@ -168,12 +184,12 @@ namespace Metrics
 			SegmentType = ESegmentType::Undefined;
 			URL.Empty();
 			Range.Empty();
-			CDN.Empty();
 			MediaAssetID.Empty();
 			AdaptationSetID.Empty();
 			RepresentationID.Empty();
 			PresentationTime = 0.0;
 			Duration = 0.0;
+			SteeringID = 0;
 			Bitrate = 0;
 			QualityIndex = 0;
 			HighestQualityIndex = 0;

@@ -24,6 +24,7 @@
 #include "Player/PlayerEntityCache.h"
 #include "Player/AdaptiveStreamingPlayerABR.h"
 #include "Player/AdaptivePlayerOptionKeynames.h"
+#include "Player/ContentSteeringHandler.h"
 
 #include "Templates/UniqueObj.h"
 
@@ -100,7 +101,7 @@ public:
 	{
 	}
 
-	virtual void SetCurrentTime(ERendererType ForRenderer, const FTimeValue& CurrentRenderTime) override
+	void SetCurrentTime(ERendererType ForRenderer, const FTimeValue& CurrentRenderTime) override
 	{
 		FClock* Clk = GetClock(ForRenderer);
 		if (Clk)
@@ -113,7 +114,7 @@ public:
 		}
 	}
 
-	virtual FTimeValue GetInterpolatedRenderTime(ERendererType FromRenderer) override
+	FTimeValue GetInterpolatedRenderTime(ERendererType FromRenderer) override
 	{
 		FClock* Clk = GetClock(FromRenderer);
 		if (Clk)
@@ -1123,7 +1124,7 @@ public:
 
 	void Initialize(const FParamDict& Options) override;
 	void ModifyOptions(const FParamDict& InOptionsToSetOrChange, const FParamDict& InOptionsToClear) override;
-	virtual FVariantValue GetMediaInfo(FName InKey) const override;
+	FVariantValue GetMediaInfo(FName InKey) const override;
 
 	void SetInitialStreamAttributes(EStreamType StreamType, const FStreamSelectionAttributes& InitialSelection) override;
 	void EnableFrameAccurateSeeking(bool bEnabled) override;
@@ -1187,7 +1188,8 @@ private:
 	TSharedPtrTS<IAdaptiveStreamSelector> GetStreamSelector() override;
 	IPlayerStreamFilter* GetStreamFilter() override;
 	const FCodecSelectionPriorities& GetCodecSelectionPriorities(EStreamType ForStream) override;
-	virtual	TSharedPtrTS<IPlaylistReader> GetManifestReader() override;
+	TSharedPtrTS<IPlaylistReader> GetManifestReader() override;
+	TSharedPtrTS<FContentSteeringHandler> GetContentSteeringHandler() override;
 	TSharedPtrTS<IPlayerEntityCache> GetEntityCache() override;
 	TSharedPtrTS<IHTTPResponseCache> GetHTTPResponseCache() override;
 	IAdaptiveStreamingPlayerAEMSHandler* GetAEMSEventHandler() override;
@@ -2259,7 +2261,6 @@ private:
 
 	void DispatchEvent(TSharedPtrTS<FMetricEvent> Event);
 	void DispatchBufferingEvent(bool bBegin, EPlayerState Reason);
-	void DispatchSegmentDownloadedEvent(TSharedPtrTS<IStreamSegment> Request);
 	void DispatchBufferUtilizationEvent(EStreamType BufferType);
 
 	void UpdateDataAvailabilityState(Metrics::FDataAvailabilityChange& DataAvailabilityState, Metrics::FDataAvailabilityChange::EAvailability NewAvailability);
@@ -2352,6 +2353,8 @@ private:
 	FTimeValue															RebufferDetectedAtPlayPos;
 	ERebufferCause														RebufferCause;
 	bool																bIsClosing;
+
+	TSharedPtrTS<FContentSteeringHandler>								ContentSteeringHandler;
 
 	TSharedPtrTS<IAdaptiveStreamSelector>								StreamSelector;
 	int32																BitrateCeiling;

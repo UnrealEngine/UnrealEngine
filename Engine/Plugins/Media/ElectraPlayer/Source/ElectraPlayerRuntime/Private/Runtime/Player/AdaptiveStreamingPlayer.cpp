@@ -1186,6 +1186,11 @@ TSharedPtrTS<IPlaylistReader> FAdaptiveStreamingPlayer::GetManifestReader()
 	return ManifestReader;
 }
 
+TSharedPtrTS<FContentSteeringHandler> FAdaptiveStreamingPlayer::GetContentSteeringHandler()
+{
+	return ContentSteeringHandler;
+}
+
 TSharedPtrTS<IPlayerEntityCache> FAdaptiveStreamingPlayer::GetEntityCache()
 {
 	return EntityCache;
@@ -1401,6 +1406,11 @@ void FAdaptiveStreamingPlayer::InternalHandleOnce()
 			{
 				InternalStartoverAtLiveEdge();
 			}
+		}
+		// Handle content steering
+		if (ContentSteeringHandler.IsValid())
+		{
+			ContentSteeringHandler->PeriodicHandle();
 		}
 	}
 }
@@ -1668,8 +1678,18 @@ bool FAdaptiveStreamingPlayer::InternalHandleThreadMessages()
 				{
 					PlaybackState.ClearCurrentDownloadRequestTimeRange(reqType);
 
+					Metrics::FSegmentDownloadStats stats;
+					pRequest->GetDownloadStats(stats);
+
+					// Inform content steering
+					FContentSteeringHandler::FStreamParams streamParams;
+					streamParams.bActiveVideo = IsExpectedToStreamNow(EStreamType::Video);
+					streamParams.bActiveAudio = IsExpectedToStreamNow(EStreamType::Audio);
+					streamParams.bActiveSubtitles = IsExpectedToStreamNow(EStreamType::Subtitle);
+					GetContentSteeringHandler()->FinishedDownloadRequestOn(stats, streamParams);
+
 					// Dispatch download event
-					DispatchSegmentDownloadedEvent(pRequest);
+					DispatchEvent(FMetricEvent::ReportSegmentDownload(stats));
 
 					// Dispatch buffer utilization
 					DispatchBufferUtilizationEvent(reqType);
@@ -2022,7 +2042,7 @@ void FAdaptiveStreamingPlayer::HandleSessionMessage(TSharedPtrTS<IPlayerMessage>
 		stats.bDidTimeout = pMsg->GetConnectionInfo().StatusInfo.ErrorCode == HTTP::EStatusErrorCode::ERRCODE_HTTP_CONNECTION_TIMEOUT;
 		stats.ListType = pMsg->GetListType();
 		stats.LoadType = pMsg->GetLoadType();
-		stats.URL = pMsg->GetConnectionInfo().EffectiveURL;
+		stats.Url.URL = pMsg->GetConnectionInfo().EffectiveURL;
 		stats.FailureReason = pMsg->GetConnectionInfo().StatusInfo.ErrorDetail.GetMessage();
 		stats.HTTPStatusCode = pMsg->GetConnectionInfo().StatusInfo.HTTPStatus;
 		stats.RetryNumber = Utils::Max(pMsg->GetAttempts() - 1, 0);
@@ -2122,7 +2142,7 @@ double FAdaptiveStreamingPlayer::GetMinBufferTimeBeforePlayback()
 
 	FTimeValue mbtAbr = StreamSelector.IsValid() ? StreamSelector->GetMinBufferTimeForPlayback(LastBufferingState == EPlayerState::eState_Seeking ? IAdaptiveStreamSelector::EMinBufferType::Seeking
 																							 : LastBufferingState == EPlayerState::eState_Rebuffering ? IAdaptiveStreamSelector::EMinBufferType::Rebuffering
-																							 :	IAdaptiveStreamSelector::EMinBufferType::Initial, Manifest->GetMinBufferTime()) : FTimeValue();
+																							 : IAdaptiveStreamSelector::EMinBufferType::Initial, Manifest->GetMinBufferTime()) : FTimeValue();
 	kMinBufferBeforePlayback = mbtAbr.IsValid() ? mbtAbr.GetAsSeconds() : kMinBufferBeforePlayback;
 	return kMinBufferBeforePlayback;
 }
@@ -2464,6 +2484,10 @@ void FAdaptiveStreamingPlayer::HandleNewOutputData()
 				PrerollVars.Clear();
 				DispatchBufferingEvent(false, LastBufferingState);
 				DispatchEvent(FMetricEvent::ReportPrerollEnd());
+				if (Manifest.IsValid())
+				{
+					Manifest->ReachedStableBuffer();
+				}
 			}
 		}
 	}
@@ -4519,6 +4543,9 @@ void FAdaptiveStreamingPlayer::InternalInitialize()
 		ExternalDataReader = MakeSharedTS<FExternalDataReader>(this);
 	}
 
+	// Create the content steering handler.
+	ContentSteeringHandler = MakeSharedTS<FContentSteeringHandler>(this);
+
 	// Create the ABR stream selector.
 	StreamSelector = IAdaptiveStreamSelector::Create(this, this);
 	AddMetricsReceiver(StreamSelector.Get());
@@ -4605,6 +4632,7 @@ void FAdaptiveStreamingPlayer::InternalClose()
 
 	RemoveMetricsReceiver(StreamSelector.Get());
 	StreamSelector.Reset();
+	ContentSteeringHandler.Reset();
 
 	HttpManager.Reset();
 	EntityCache.Reset();
@@ -4943,6 +4971,11 @@ void FAdaptiveStreamingPlayer::DebugPrint(void* pPlayer, void (*pPrintFN)(void* 
 	pPrintFN(pPlayer, "Pipeline state: %s", GetPipelineStateName(PipelineState));
 	pPrintFN(pPlayer, "Stream state  : %s", GetStreamStateName(StreamState));
 	pPrintFN(pPlayer, "-----------------------------------");
+	if (auto csh = ContentSteeringHandler)
+	{
+		pPrintFN(pPlayer, "CDN priority: %s", (ANSICHAR*)StringCast<ANSICHAR>(static_cast<const TCHAR*>( *ContentSteeringHandler->GetCurrentCDNListForDisplay() )).Get());
+		pPrintFN(pPlayer, "CDN access  : %s", (ANSICHAR*)StringCast<ANSICHAR>(static_cast<const TCHAR*>( *ContentSteeringHandler->GetRecentlyAccessedCDNListForDisplay() )).Get());
+	}
 	FTimeRange ActiveRange = PlaybackState.GetActivePlayRange();
 	FTimeRange seekable, timeline;
 	GetSeekableRange(seekable);
@@ -4959,7 +4992,7 @@ void FAdaptiveStreamingPlayer::DebugPrint(void* pPlayer, void (*pPrintFN)(void* 
 	pPrintFN(pPlayer, "    is seeking: %s", IsSeeking() ? "Yes" : "No");
 	pPrintFN(pPlayer, "     has ended: %s", HasEnded() ? "Yes" : "No");
 #endif
-	if (StreamSelector.IsValid())
+	if (auto strstel = StreamSelector)
 	{
 		StreamSelector->DebugPrint(pPlayer, pPrintFN);
 	}

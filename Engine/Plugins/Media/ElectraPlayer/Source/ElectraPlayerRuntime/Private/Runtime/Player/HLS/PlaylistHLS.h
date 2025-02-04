@@ -54,6 +54,63 @@ struct FStartTimeHLS
 
 struct FMultiVariantPlaylistHLS
 {
+	class FPlaybackAssetRepresentation : public IPlaybackAssetRepresentation
+	{
+	public:
+		virtual ~FPlaybackAssetRepresentation()
+		{ }
+		FString GetUniqueIdentifier() const override
+		{ return ID; }
+		const FStreamCodecInformation& GetCodecInformation() const override
+		{ return StreamCodecInformation; }
+		int32 GetBitrate() const override
+		{ return Bandwidth; }
+		int32 GetQualityIndex() const override
+		{ return QualityIndex; }
+		bool CanBePlayed() const override
+		{ return true; }
+		FStreamCodecInformation StreamCodecInformation;
+		FString ID;
+		int32 Bandwidth = 0;
+		int32 QualityIndex = 0;
+	};
+
+	class FPlaybackAssetAdaptationSet : public IPlaybackAssetAdaptationSet
+	{
+	public:
+		virtual ~FPlaybackAssetAdaptationSet()
+		{ }
+		FString GetUniqueIdentifier() const override
+		{ return ID; }
+		FString GetListOfCodecs() const override
+		{ return ListOfCodecs; }
+		FString GetLanguage() const override
+		{ return Language; }
+		int32 GetNumberOfRepresentations() const override
+		{ return Representations.Num(); }
+		bool IsLowLatencyEnabled() const override
+		{ return false; }
+		TSharedPtrTS<IPlaybackAssetRepresentation> GetRepresentationByIndex(int32 InRepresentationIndex) const override
+		{ return InRepresentationIndex >= 0 && InRepresentationIndex < Representations.Num() ? Representations[InRepresentationIndex] : nullptr; }
+		TSharedPtrTS<IPlaybackAssetRepresentation> GetRepresentationByUniqueIdentifier(const FString& InUniqueIdentifier) const override
+		{
+			for(int32 i=0; i<Representations.Num(); ++i)
+			{
+				if (Representations[i]->GetUniqueIdentifier().Equals(InUniqueIdentifier))
+				{
+					return Representations[i];
+				}
+			}
+			return nullptr;
+		}
+
+		TArray<TSharedPtrTS<FPlaybackAssetRepresentation>> Representations;
+		FString ID;
+		FString ListOfCodecs;
+		FString Language;
+	};
+
+
 	struct FRendition
 	{
 		// Sadly there is no explicit codec. We *TRY* to associate it with a codec from the EXT-X-STREAM-INF, if present.
@@ -119,8 +176,10 @@ struct FMultiVariantPlaylistHLS
 		int32 NumVideoCodec = 0;
 		int32 NumAudioCodec = 0;
 		int32 NumSubtitleCodec = 0;
+		// Generated ID
+		FString ID;
 		// Generated indices
-		int32 Index = 0;
+		int32 IndexOfSelfInArray = -1;
 		int32 QualityIndex = 0;
 		// Temp check
 		bool bReferencesAudioRenditionWithoutCodec = false;
@@ -141,20 +200,77 @@ struct FMultiVariantPlaylistHLS
 		TArray<int32> StreamInfIndices;
 	};
 
+	struct FInternalTrackMetadata
+	{
+		FTrackMetadata Meta;
+
+		/*
+			If set this is the rendition this has been sourced from.
+			If not set this is generated from a variant.
+		*/
+		TOptional<FRendition> Rendition;
+
+		/*
+			If `true` this indicates that this track is being sourced from a variant
+			and not a rendition.
+			If `false` the track may be sourced from a separate rendition if the URI in
+			the rendition is set, otherwise it is included in the variant.
+		*/
+		bool bIsVariant = false;
+
+		/*
+			Used only when there are audio-only variant streams AND video-only variant streams, in which
+			case this gives the index of the audio-only group we have associated with the video.
+			`bIsVariant` will be `true` when this is set.
+		*/
+		int32 AudioVariantGroupIndex = -1;
+
+		/*
+			Used only when there are multiple video groups, aka "angles".
+			Each "angle" is one video track, with the streams in the track metadata being
+			the different quality levels of that "angle".
+			This array contains the variant IDs that correspond to the respective quality level.
+		*/
+		TArray<FString> VideoVariantBaseIDs;
+	};
+
+	struct FPathwayStreamInfs
+	{
+		FString PathwayID;
+		TArray<FStreamInf> StreamInfs;
+		TArray<FVideoVariantGroup> VideoVariantGroups;
+		TArray<FAudioVariantGroup> AudioOnlyVariantGroups;
+		// Generated metadata
+		TArray<FInternalTrackMetadata> VideoTracks;
+		TArray<FInternalTrackMetadata> AudioTracks;
+		TArray<FInternalTrackMetadata> SubtitleTracks;
+		TArray<TSharedPtrTS<FPlaybackAssetAdaptationSet>> VideoAdaptationSets;
+		TArray<TSharedPtrTS<FPlaybackAssetAdaptationSet>> AudioAdaptationSets;
+		TArray<TSharedPtrTS<FPlaybackAssetAdaptationSet>> SubtitleAdaptationSets;
+	};
+
+	struct FContentSteeringParams
+	{
+		FString PrimaryPathwayId;
+		FString SteeringURI;
+		FString CustomInitialSelectionPriority;
+		bool bQueryBeforeStart = false;
+		bool bHaveContentSteering = false;
+	};
+
 	// Variable names are case sensitive so we use an array instead of a map.
 	TArray<FPlaylistParserHLS::FVariableSubstitution> VariableSubstitutions;
 	TArray<FRenditionGroup> RenditionGroupsOfType[4];
-	TArray<FStreamInf> StreamInfs;
-	TArray<FVideoVariantGroup> VideoVariantGroups;
-	TArray<FAudioVariantGroup> AudioOnlyVariantGroups;
+	TArray<TSharedPtrTS<FPathwayStreamInfs>> PathwayStreamInfs;
 	FString URL;
 	FURL_RFC3986 ParsedURL;
 
 	FServerControlHLS ServerControl;
 	FStartTimeHLS StartTime;
-	FString PrimaryPathwayId;
-	FString SteeringURI;
-	bool bHaveContentSteering = false;
+	FContentSteeringParams ContentSteeringParams;
+
+	// Initial bucket for all #EXT-X-STREAM-INF's before grouping into their respective PATHWAY-IDs
+	TArray<FStreamInf> InitialStreamInfs;
 };
 
 
@@ -352,6 +468,7 @@ struct FLoadRequestHLSPlaylist
 	{
 		Undefined,
 		Main,
+		Steering,
 		Variant,
 		InitialVariant
 	};
@@ -361,6 +478,7 @@ struct FLoadRequestHLSPlaylist
 	FTimeValue ExecuteAtUTC;
 	int32 Attempt = 1;
 	bool bIsPrimaryPlaylist = false;
+	bool bIsPreStartSteering = false;
 
 	FMediaPlaylistInformationHLS PlaylistInfo;
 
@@ -406,6 +524,7 @@ public:
 	void GetNewMediaPlaylistLoadRequests(TArray<TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe>>& OutPlaylistLoadRequests);
 	void GetActiveMediaPlaylists(TArray<TSharedPtr<FMediaPlaylistAndStateHLS, ESPMode::ThreadSafe>>& OutActivePlaylists, const FTimeValue& InNow);
 	void GetAllMediaPlaylistLoadRequests(TArray<TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe>>& OutPlaylistLoadRequests, EStreamType InForType);
+	void CheckForPathwaySwitch();
 
 	EType GetPresentationType() const override;
 	TSharedPtrTS<const FLowLatencyDescriptor> GetLowLatencyDescriptor() const override;
@@ -429,108 +548,21 @@ public:
 	void UpdateDynamicRefetchCounter() override;
 	void TriggerClockSync(EClockSyncType InClockSyncType) override;
 	void TriggerPlaylistRefresh() override;
+	void ReachedStableBuffer() override;
 	IStreamReader *CreateStreamReaderHandler() override;
 	FResult FindPlayPeriod(TSharedPtrTS<IPlayPeriod>& OutPlayPeriod, const FPlayStartPosition& StartPosition, ESearchType SearchType) override;
 	FResult FindNextPlayPeriod(TSharedPtrTS<IPlayPeriod>& OutPlayPeriod, TSharedPtrTS<const IStreamSegment> CurrentSegment) override;
 
+	static FErrorDetail DeterminePathwayToUse(IPlayerSessionServices* InPlayerSessionServices, FString& OutPathway, const FString& InCurrentPathway, const TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe>& InFromMultiVariantPlaylist);
+	FErrorDetail PreparePathway(TSharedPtrTS<FMultiVariantPlaylistHLS::FPathwayStreamInfs>& InOutPathway, TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> InFromMultiVariantPlaylist);
 private:
 	ELECTRA_IMPL_DEFAULT_ERROR_METHODS(HLSPlaylistBuilder);
 
 	struct FInternalBuilder;
 	class FPlayPeriod;
 
-	FErrorDetail CreateTrackMetadata(IPlayerSessionServices* InPlayerSessionServices, const FInternalBuilder* InBuilder);
+	FErrorDetail CreateTrackMetadata(IPlayerSessionServices* InPlayerSessionServices, TSharedPtrTS<FMultiVariantPlaylistHLS::FPathwayStreamInfs>& InPathway, TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> InFromMultiVariantPlaylist, const FInternalBuilder* InBuilder);
 	FErrorDetail GetInitialVariantPlaylistLoadRequests(TArray<TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe>>& OutPlaylistLoadRequests, IPlayerSessionServices* InPlayerSessionServices);
-
-	struct FInternalTrackMetadata
-	{
-		FTrackMetadata Meta;
-
-		/*
-			If set this is the rendition this has been sourced from.
-			If not set this is generated from a variant.
-		*/
-		TOptional<FMultiVariantPlaylistHLS::FRendition> Rendition;
-
-		/*
-			If `true` this indicates that this track is being sourced from a variant
-			and not a rendition.
-			If `false` the track may be sourced from a separate rendition if the URI in
-			the rendition is set, otherwise it is included in the variant.
-		*/
-		bool bIsVariant = false;
-
-		/*
-			Used only when there are audio-only variant streams AND video-only variant streams, in which
-			case this gives the index of the audio-only group we have associated with the video.
-			`bIsVariant` will be `true` when this is set.
-		*/
-		int32 AudioVariantGroupIndex = -1;
-
-		/*
-			Used only when there are multiple video groups, aka "angles".
-			Each "angle" is one video track, with the streams in the track metadata being
-			the different quality levels of that "angle".
-			This array contains the variant IDs that correspond to the respective quality level.
-		*/
-		TArray<FString> VideoVariantBaseIDs;
-	};
-
-	class FPlaybackAssetRepresentation : public IPlaybackAssetRepresentation
-	{
-	public:
-		virtual ~FPlaybackAssetRepresentation()
-		{ }
-		FString GetUniqueIdentifier() const override
-		{ return ID; }
-		const FStreamCodecInformation& GetCodecInformation() const override
-		{ return StreamCodecInformation; }
-		int32 GetBitrate() const override
-		{ return Bandwidth; }
-		int32 GetQualityIndex() const override
-		{ return QualityIndex; }
-		bool CanBePlayed() const override
-		{ return true; }
-		FStreamCodecInformation StreamCodecInformation;
-		FString ID;
-		int32 Bandwidth = 0;
-		int32 QualityIndex = 0;
-	};
-
-	class FPlaybackAssetAdaptationSet : public IPlaybackAssetAdaptationSet
-	{
-	public:
-		virtual ~FPlaybackAssetAdaptationSet()
-		{ }
-		FString GetUniqueIdentifier() const override
-		{ return ID; }
-		FString GetListOfCodecs() const override
-		{ return ListOfCodecs; }
-		FString GetLanguage() const override
-		{ return Language; }
-		int32 GetNumberOfRepresentations() const override
-		{ return Representations.Num(); }
-		bool IsLowLatencyEnabled() const override
-		{ return false; }
-		TSharedPtrTS<IPlaybackAssetRepresentation> GetRepresentationByIndex(int32 InRepresentationIndex) const override
-		{ return InRepresentationIndex >= 0 && InRepresentationIndex < Representations.Num() ? Representations[InRepresentationIndex] : nullptr; }
-		TSharedPtrTS<IPlaybackAssetRepresentation> GetRepresentationByUniqueIdentifier(const FString& InUniqueIdentifier) const override
-		{
-			for(int32 i=0; i<Representations.Num(); ++i)
-			{
-				if (Representations[i]->GetUniqueIdentifier().Equals(InUniqueIdentifier))
-				{
-					return Representations[i];
-				}
-			}
-			return nullptr;
-		}
-
-		TArray<TSharedPtrTS<FPlaybackAssetRepresentation>> Representations;
-		FString ID;
-		FString ListOfCodecs;
-		FString Language;
-	};
 
 	class FTimelineMediaAsset : public ITimelineMediaAsset
 	{
@@ -545,7 +577,7 @@ private:
 		void GetMetaData(TArray<FTrackMetadata>& OutMetadata, EStreamType InStreamType) const override;
 		void UpdateRunningMetaData(const FString& InKindOfValue, const FVariant& InNewValue) override;
 
-		FErrorDetail GetVariantPlaylist(TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe>& OutPlaylistLoadRequest, IPlayerSessionServices* InPlayerSessionServices, EStreamType InStreamType, const FString& InPathway, int32 InTrackIndex, int32 InStreamIndex, int32 InMainTrackIndex, int32 InMainStreamIndex);
+		FErrorDetail GetVariantPlaylist(TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe>& OutPlaylistLoadRequest, IPlayerSessionServices* InPlayerSessionServices, EStreamType InStreamType, const TSharedPtrTS<FMultiVariantPlaylistHLS::FPathwayStreamInfs>& InPathway, int32 InTrackIndex, int32 InStreamIndex, int32 InMainTrackIndex, int32 InMainStreamIndex);
 		void UpdateWithMediaPlaylist(TSharedPtr<FMediaPlaylistAndStateHLS, ESPMode::ThreadSafe> InMediaPlaylist, bool bIsPrimary, bool bIsUpdate);
 		void GetNewMediaPlaylistLoadRequests(TArray<TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe>>& OutPlaylistLoadRequests);
 		void AddNewMediaPlaylistLoadRequests(const TArray<TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe>>& InNewPlaylistLoadRequests);
@@ -561,6 +593,14 @@ private:
 		void UpdateTimelineFromMediaSegment(TSharedPtrTS<FStreamSegmentRequestCommon> InSegment);
 		void ResetInternalTimeline();
 
+		TSharedPtrTS<FMultiVariantPlaylistHLS::FPathwayStreamInfs> GetCurrentPathway() const
+		{
+			return CurrentPathway;
+		}
+		void SetCurrentPathway(const TSharedPtrTS<FMultiVariantPlaylistHLS::FPathwayStreamInfs>& InNewPathway)
+		{
+			CurrentPathway = InNewPathway;
+		}
 
 		struct FSegSearchParam
 		{
@@ -589,8 +629,8 @@ private:
 		FErrorDetail GetLastError() const
 		{ return LastError; }
 
-		const FInternalTrackMetadata* GetInternalTrackMetadata(const FString& InForID) const;
-		TSharedPtrTS<FPlaybackAssetAdaptationSet> GetAdaptationSet(const FString& InForID) const;
+		const FMultiVariantPlaylistHLS::FInternalTrackMetadata* GetInternalTrackMetadata(const FString& InForID) const;
+		TSharedPtrTS<FMultiVariantPlaylistHLS::FPlaybackAssetAdaptationSet> GetAdaptationSet(const FString& InForID) const;
 
 		// Returns `true` if the very first media playlist loaded already had an EXT-X-ENDLIST
 		// If this is an EVENT or a Live presentation and it did not, we can tell that if it
@@ -602,15 +642,6 @@ private:
 		IPlayerSessionServices* PlayerSessionServices = nullptr;
 
 		TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> MultiVariantPlaylist;
-
-		// Generated metadata
-		TArray<FInternalTrackMetadata> VideoTracks;
-		TArray<FInternalTrackMetadata> AudioTracks;
-		TArray<FInternalTrackMetadata> SubtitleTracks;
-
-		TArray<TSharedPtrTS<FPlaybackAssetAdaptationSet>> VideoAdaptationSets;
-		TArray<TSharedPtrTS<FPlaybackAssetAdaptationSet>> AudioAdaptationSets;
-		TArray<TSharedPtrTS<FPlaybackAssetAdaptationSet>> SubtitleAdaptationSets;
 
 		// Metadata from the primary media playlist
 		FServerControlHLS ServerControl;
@@ -662,13 +693,14 @@ private:
 		mutable FCriticalSection InternalMediaTimelineLock;
 
 
-		//
-		FString CurrentPathwayId;
 		FCriticalSection MediaPlaylistsLock;
 		TArray<TSharedPtr<FMediaPlaylistAndStateHLS, ESPMode::ThreadSafe>> MediaPlaylists;
 		TArray<TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe>> NewMediaPlaylistLoadRequests;
 		FDRMClientCacheHLS LicenseKeyCache;
 		FErrorDetail LastError;
+		// The currently active pathway
+		TSharedPtrTS<FMultiVariantPlaylistHLS::FPathwayStreamInfs> CurrentPathway;
+		FString CurrentPathwayId;
 	};
 
 	FCriticalSection RequestedPeriodsLock;

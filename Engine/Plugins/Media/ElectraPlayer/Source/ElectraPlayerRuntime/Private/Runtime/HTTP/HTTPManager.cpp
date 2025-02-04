@@ -30,11 +30,6 @@ DECLARE_CYCLE_STAT(TEXT("FElectraHttpManager::WorkerThread"), STAT_ElectraPlayer
 
 DEFINE_LOG_CATEGORY(LogElectraHTTPManager);
 
-
-#define ELECTRA_HTTPMANAGER_USER_AGENT					TEXT("X-UnrealEngine-Agent")
-//#define ELECTRA_HTTPMANAGER_DEBUG_PROXY_ADDRESS			TEXT("10.29.4.42:8888")
-//#define ELECTRA_HTTPMANAGER_ALLOW_UNSAFE_CONNECTIONS	1
-
 namespace Electra
 {
 
@@ -430,7 +425,7 @@ namespace Electra
 
 	FString IElectraHttpManager::GetDefaultUserAgent()
 	{
-		return FString(ELECTRA_HTTPMANAGER_USER_AGENT);
+		return FString(TEXT("X-UnrealEngine-Agent"));
 	}
 
 
@@ -717,9 +712,6 @@ namespace Electra
 				Handle->HttpRequest->SetUserAgent(GetDefaultUserAgent());
 			}
 			Handle->HttpRequest->AllowCompression(!Request->Parameters.AcceptEncoding.GetWithDefault(TEXT("")).Equals(TEXT("identity")));
-			#if defined(ELECTRA_HTTPMANAGER_ALLOW_UNSAFE_CONNECTIONS) && ELECTRA_HTTPMANAGER_ALLOW_UNSAFE_CONNECTIONS
-				Handle->HttpRequest->AllowUnsafeRequestsForDebugging();
-			#endif
 			if (Handle->ActiveResponse.Range.IsSet())
 			{
 				Handle->HttpRequest->SetRange(Handle->ActiveResponse.Range.GetString());
@@ -1026,9 +1018,6 @@ namespace Electra
 		LLM_SCOPE(ELLMTag::ElectraPlayer);
 
 		FParamDict HttpOptions;
-		#ifdef ELECTRA_HTTPMANAGER_DEBUG_PROXY_ADDRESS
-			HttpOptions.Set(FName(TEXT("proxy")), FVariantValue(FString(ELECTRA_HTTPMANAGER_DEBUG_PROXY_ADDRESS)));
-		#endif
 		HTTPStreamHandler = IElectraHTTPStream::Create(HttpOptions);
 		if (HTTPStreamHandler.IsValid())
 		{
@@ -1752,32 +1741,41 @@ namespace Electra
 	bool FElectraHttpManager::FDataUrl::SetData(const FString& InUrl)
 	{
 		// See https://en.wikipedia.org/wiki/Data_URI_scheme
-		int32 CommaPos = INDEX_NONE;
-		if (InUrl.FindChar(TCHAR(','), CommaPos))
+		FURL_RFC3986 du;
+		TArray<FString> dp;
+		if (du.Parse(InUrl) && du.GetPathComponents(dp) && dp.Num() > 0)
 		{
-			FString MediaType = InUrl.Mid(5, CommaPos-5);
-			// Base64 encoded?
-			bool bIsBase64Encoded = MediaType.EndsWith(TEXT(";base64"), ESearchCase::CaseSensitive);
-			MimeType = bIsBase64Encoded ? MediaType.LeftChop(7) : MediaType;
-			if (MimeType.IsEmpty())
+			// The last component, even if empty, is the data.
+			// The second to last may be `base64` to indicate the encoding
+			// The first, unless it is the `base64`, tends to be the mime type
+			// Anything in between we do not care about, not even the charset.
+			int32 base64Pos = INDEX_NONE;
+			if (dp.Find(TEXT("base64"), base64Pos))
 			{
-				MimeType = TEXT("text/plain;charset=US-ASCII");
-			}
-			if (bIsBase64Encoded)
-			{
-				if (FBase64::Decode(InUrl.Mid(CommaPos + 1), Data))
+				if (!FBase64::Decode(dp.Last(), Data))
 				{
-					return true;
+					return false;
 				}
 			}
 			else
 			{
-				// The data is 8 bit plain text. We need to convert it back.
-				FTCHARToUTF8 cnv(*InUrl + CommaPos + 1);
-				Data.AddUninitialized(cnv.Length());
-				FMemory::Memcpy(Data.GetData(), cnv.Get(), cnv.Length());
-				return true;
+				FString unesc;
+				if (!FURL_RFC3986::UrlDecode(unesc, dp.Last()))
+				{
+					return false;
+				}
+				StringHelpers::StringToArray(Data, unesc);
 			}
+			// If `base64` is not the first then we assume the first to be the mime type
+			if (base64Pos > 0)
+			{
+				MimeType = dp[0];
+			}
+			else
+			{
+				MimeType = TEXT("text/plain;charset=US-ASCII");
+			}
+			return true;
 		}
 		return false;
 	}

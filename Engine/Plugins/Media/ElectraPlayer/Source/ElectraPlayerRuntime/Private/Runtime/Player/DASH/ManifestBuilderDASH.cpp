@@ -39,6 +39,7 @@
 #define ERRCODE_DASH_MPD_BUILDER_XLINK_NOT_SUPPORTED_ON_ELEMENT		104
 #define ERRCODE_DASH_MPD_BUILDER_URL_FAILED_TO_RESOLVE				105
 #define ERRCODE_DASH_MPD_BUILDER_MISSING_REQUIRED_ELEMENT			106
+#define ERRCODE_DASH_MPD_BUILDER_AMBIGUOUS_URLS						107
 
 #define ERRCODE_DASH_MPD_BUILDER_BAD_PERIOD_START					200
 #define ERRCODE_DASH_MPD_BUILDER_EARLY_PERIODS_MUST_BE_LAST			201
@@ -83,6 +84,7 @@ namespace
 //		TEXT(""),
 		// DVB-DASH profiles
 		TEXT("urn:dvb:dash:profile:dvb-dash:2014"),
+		TEXT("urn:dvb:dash:profile:dvb-dash:isoff-ext-on-demand:2014"),
 		TEXT("urn:dvb:dash:profile:dvb-dash:isoff-ext-live:2014"),
 		// Low latency Live
 		TEXT("http://www.dashif.org/guidelines/low-latency-live-v5"),
@@ -90,6 +92,8 @@ namespace
 		TEXT("urn:webm:dash:profile:webm-on-demand:2012"),
 		TEXT("urn:mpeg:dash:profile:webm-on-demand:2012"),
 	};
+
+	const TCHAR* const DVBDashProfilePrefix = TEXT("urn:dvb:dash:profile:");
 
 	const TCHAR* const ScanTypeInterlace = TEXT("interlace");
 
@@ -100,10 +104,14 @@ namespace
 	const TCHAR* const DASHRole = TEXT("urn:mpeg:dash:role:2011");
 
 	const TCHAR* const EssentialDashReservedPropertyPrefix = TEXT("urn:mpeg:dash:");
+
+	const TCHAR* const UrlParam2014 = TEXT("urn:mpeg:dash:urlparam:2014");
+	const TCHAR* const UrlParam2016 = TEXT("urn:mpeg:dash:urlparam:2016");
+
 	const TCHAR* const SupportedEssentialProperties[] =
 	{
-		TEXT("urn:mpeg:dash:urlparam:2014"),
-		TEXT("urn:mpeg:dash:urlparam:2016"),
+		UrlParam2014,
+		UrlParam2016
 	};
 
     const TCHAR* const Scheme_urn_mpeg_dash_mp4protection_2011 = TEXT("urn:mpeg:dash:mp4protection:2011");
@@ -157,6 +165,157 @@ namespace DASHUrlHelpers
 		return URL.StartsWith(SchemeHTTPS) || URL.StartsWith(SchemeHTTP) || URL.StartsWith(SchemeDATA);
 	}
 
+	bool AreBaseURLsValid(const TArray<TSharedPtrTS<FDashMPD_BaseURLType>>& InBaseURLs)
+	{
+		int32 NumRelativeURLs = 0;
+		int32 NumAbsoluteURLs = 0;
+		for(auto& BUrl : InBaseURLs)
+		{
+			if (DASHUrlHelpers::IsAbsoluteURL(BUrl->GetURL()))
+			{
+				++NumAbsoluteURLs;
+			}
+			else
+			{
+				++NumRelativeURLs;
+			}
+		}
+		//return NumRelativeURLs && NumAbsoluteURLs ? false : NumRelativeURLs <= 1;
+		return NumRelativeURLs <= 1;
+	}
+
+	bool AreURLQueryInfosValid(const TSharedPtrTS<const IDashMPDElement>& InElement)
+	{
+		if (!InElement.IsValid())
+		{
+			return true;
+		}
+		// Annex I.2 limits the 2014 param to at most one per hierarchy level.
+		// Note that for the 2016 version there is no such limit as different instances may be used to affect different types of requests.
+		int32 nEss2014 = InElement->GetEssentialProperties().FilterByPredicate([](const TSharedPtrTS<FDashMPD_DescriptorType>& d) {return d->GetSchemeIdUri().Equals(UrlParam2014);}).Num();
+		int32 nSupp2014 = InElement->GetSupplementalProperties().FilterByPredicate([](const TSharedPtrTS<FDashMPD_DescriptorType>& d) {return d->GetSchemeIdUri().Equals(UrlParam2014);}).Num();
+		return nEss2014 + nSupp2014 <= 1;
+	}
+
+
+	// Get all the <BaseURL>'s for this element throughout the MPD hierarchy, expanding relative URLs against their
+	// parent URLs up the the MPD document URL if necessary.
+	bool GetAllCandidateBaseURLs(TArray<FDASHMediaURL>& OutCandidateURLs, TSharedPtrTS<const IDashMPDElement> StartingAt, const FDASHMediaURL& InMPDUrl, bool bIsDVBDash)
+	{
+		// Collect all <BaseURL> elements in hierarchy order, starting at the current element going all the way to
+		// the top of the MPD.
+		TArray<TArray<TSharedPtrTS<FDashMPD_BaseURLType>>> HierarchicalBaseURLs;
+		while(StartingAt.IsValid())
+		{
+			const TArray<TSharedPtrTS<FDashMPD_BaseURLType>>& ElementBaseURLs = StartingAt->GetBaseURLs();
+			if (ElementBaseURLs.Num())
+			{
+				// Insert at the front, so the final list will be in hierarchy order.
+				HierarchicalBaseURLs.Insert(ElementBaseURLs, 0);
+			}
+			StartingAt = StartingAt->GetParentElement();
+		}
+		// Start building the candidate URLs
+		struct FParsedDASHMediaURL : FDASHMediaURL
+		{
+			FURL_RFC3986 Parsed;
+			void operator = (const FDASHMediaURL& InBase) { FDASHMediaURL::operator=(InBase); }
+			bool operator == (const FDASHMediaURL& InOther) const { return URL.Equals(InOther.URL) && CDN.Equals(InOther.CDN); }
+		};
+		FParsedDASHMediaURL RootDocument;
+		RootDocument = InMPDUrl;
+		if (!RootDocument.Parsed.Parse(RootDocument.URL))
+		{
+			UE_LOG(LogElectraPlayer, Error, TEXT("Could not parse the MPD URL when building element URL"));
+			return false;
+		}
+		TArray<FParsedDASHMediaURL> Base, Work;
+		Base.Emplace(RootDocument);
+		for(int32 nL=0; nL<HierarchicalBaseURLs.Num(); ++nL)
+		{
+			for(int32 nI=0; nI<Base.Num(); ++nI)
+			{
+				// Resolve each entry in `Base` against the <BaseURL> elements on the next hierarchy level.
+				for(int32 j=0; j<HierarchicalBaseURLs[nL].Num(); ++j)
+				{
+					auto bu = HierarchicalBaseURLs[nL][j];
+					FURL_RFC3986 nextUrl;
+					if (!nextUrl.Parse(bu->GetURL()))
+					{
+						UE_LOG(LogElectraPlayer, Error, TEXT("Could not parse a <BaseURL> element while resolving URL"));
+						return false;
+					}
+					FParsedDASHMediaURL& nxt(Work.Emplace_GetRef());
+					nxt.Parsed = Base[nI].Parsed;
+					nxt.Parsed.ResolveWith(nextUrl);
+					nxt.URL = nxt.Parsed.Get();
+					if (nextUrl.IsAbsolute())
+					{
+						nxt.CDN = bu->GetServiceLocation();
+						// An empty serviceLocation on an absolute URL uses the URL as the serviceLocation according to DVB-DASH.
+						if (nxt.CDN.IsEmpty())
+						{
+							if (bIsDVBDash)
+							{
+								nxt.CDN = nxt.URL;
+							}
+							else
+							{
+								// For non-DVB DASH we use the host as serviceLocation, mostly because it is a shorter string
+								// used in debugging...
+								nxt.CDN = nxt.Parsed.GetHost();
+							}
+						}
+						if (bu->GetDVBPriority().IsSet() && bu->GetDVBPriority().Value() < 0)
+						{
+							UE_LOG(LogElectraPlayer, Error, TEXT("Invalid @priority found on <BaseURL> element while resolving URL"));
+							return false;
+						}
+						nxt.DVBpriority = bu->GetDVBPriority().GetWithDefault(1);
+						if (bu->GetDVBWeight().IsSet() && bu->GetDVBWeight().Value() < 0)
+						{
+							UE_LOG(LogElectraPlayer, Error, TEXT("Invalid @weight found on <BaseURL> element while resolving URL"));
+							return false;
+						}
+						nxt.DVBweight = bu->GetDVBWeight().GetWithDefault(1);
+					}
+					else
+					{
+						nxt.CDN = Base[nI].CDN;
+						nxt.DVBpriority = Base[nI].DVBpriority;
+						nxt.DVBweight = Base[nI].DVBweight;
+					}
+					nxt.ATO = Base[nI].ATO + (bu->GetAvailabilityTimeOffset().IsValid() ? bu->GetAvailabilityTimeOffset() : FTimeValue::GetZero());
+					nxt.ByteRange = bu->GetByteRange().Len() ? bu->GetByteRange() : Base[nI].ByteRange;
+					if (!Base[nI].ATOComplete.IsSet())
+					{
+						nxt.ATOComplete = bu->GetAvailabilityTimeComplete();
+					}
+					else if (!Base[nI].ATOComplete.IsSet() && bu->GetAvailabilityTimeComplete().IsSet() && Base[nI].ATOComplete.Value() != bu->GetAvailabilityTimeComplete().Value())
+					{
+						UE_LOG(LogElectraPlayer, Warning, TEXT("Inconsistent @availabilityTimeComplete found on hierarchical <BaseURL> elements while resolving URL"));
+						// Use the child element's attribute here.
+						nxt.ATOComplete = bu->GetAvailabilityTimeComplete();
+					}
+				}
+			}
+			// The working list now becomes the new base list.
+			Base = MoveTemp(Work);
+		}
+
+		// Add unique (by URL and CDN) results to the return list.
+		// If on any hierarchy level there is a relative AND an absolute URL we may end up with the same
+		// URL multiple times.
+		for(auto& It : Base)
+		{
+			if (!OutCandidateURLs.Contains(It))
+			{
+				OutCandidateURLs.Add(It);
+			}
+		}
+		return true;
+	}
+
 	/**
 	 * Collects BaseURL elements beginning at the specified element up the MPD hierarchy.
 	 * At most one BaseURL per level is added to the output. If a preferred service location is specified the BaseURL element matching this will
@@ -204,9 +363,9 @@ namespace DASHUrlHelpers
 			// Get the essential and supplemental properties into a single list for processing.
 			TArray<TSharedPtrTS<FDashMPD_DescriptorType>> Desc;
 			Desc = StartingAt->GetEssentialProperties().FilterByPredicate([bInclude2014](const TSharedPtrTS<FDashMPD_DescriptorType>& d)
-				{ return d->GetSchemeIdUri().Equals(TEXT("urn:mpeg:dash:urlparam:2016")) || (bInclude2014 && d->GetSchemeIdUri().Equals(TEXT("urn:mpeg:dash:urlparam:2014"))); });
+				{ return d->GetSchemeIdUri().Equals(UrlParam2016) || (bInclude2014 && d->GetSchemeIdUri().Equals(UrlParam2014)); });
 			Desc.Append(StartingAt->GetSupplementalProperties().FilterByPredicate([bInclude2014](const TSharedPtrTS<FDashMPD_DescriptorType>& d)
-				{ return d->GetSchemeIdUri().Equals(TEXT("urn:mpeg:dash:urlparam:2016")) || (bInclude2014 && d->GetSchemeIdUri().Equals(TEXT("urn:mpeg:dash:urlparam:2014"))); }));
+				{ return d->GetSchemeIdUri().Equals(UrlParam2016) || (bInclude2014 && d->GetSchemeIdUri().Equals(UrlParam2014)); }));
 			for(int32 i=0; i<Desc.Num(); ++i)
 			{
 				const TArray<TSharedPtrTS<IDashMPDElement>>& WellKnown = Desc[i]->GetWellKnownDescriptors();
@@ -218,12 +377,16 @@ namespace DASHUrlHelpers
 						const TArray<FString>& IncIn = uq->GetIncludeInRequests();
 						for(int32 k=0; k<IncIn.Num(); ++k)
 						{
-							if ((ForRequestType == EUrlQueryRequestType::Segment  && IncIn[k].Equals(TEXT("segment"))) ||
+							// NOTE: The '*' wildcard is not yet officially supported.
+							//       This is an extension proposed in ETSI TS 103 998 V1.1.1 (2024-01)
+							if (IncIn[k].Equals(TEXT("*")) ||
+								(ForRequestType == EUrlQueryRequestType::Segment  && IncIn[k].Equals(TEXT("segment"))) ||
 								(ForRequestType == EUrlQueryRequestType::Xlink    && IncIn[k].Equals(TEXT("xlink"))) ||
 								(ForRequestType == EUrlQueryRequestType::Mpd      && IncIn[k].Equals(TEXT("mpd"))) ||
 								(ForRequestType == EUrlQueryRequestType::Callback && IncIn[k].Equals(TEXT("callback"))) ||
 								(ForRequestType == EUrlQueryRequestType::Chaining && IncIn[k].Equals(TEXT("chaining"))) ||
-								(ForRequestType == EUrlQueryRequestType::Fallback && IncIn[k].Equals(TEXT("fallback"))))
+								(ForRequestType == EUrlQueryRequestType::Fallback && IncIn[k].Equals(TEXT("fallback"))) ||
+								(ForRequestType == EUrlQueryRequestType::Steering && IncIn[k].Equals(TEXT("steering"))))
 							{
 								UrlQueries.Emplace(MoveTemp(uq));
 							}
@@ -562,7 +725,7 @@ namespace DASHUrlHelpers
 			bInUrlParsed = true;
 			InUrl.Parse(InOutURL);
 		}
-		InUrl.AddQueryParameters(TotalFinalQueryString, true);
+		InUrl.AddOrUpdateQueryParams(TotalFinalQueryString);
 		InOutURL = InUrl.Get();
 		OutRequestHeader = TotalFinalHttpRequestHeader;
 
@@ -580,11 +743,18 @@ namespace DASHUrlHelpers
 		FTimeValue SumOfUrlATOs(FTimeValue::GetZero());
 		ATO.SetToZero();
 		bATOComplete.Reset();
+
+		// Short circuit data: URLs
+		if (InElementURL.StartsWith(TEXT("data:")))
+		{
+			OutURL = InElementURL;
+			return true;
+		}
+
 		FURL_RFC3986 UrlParser;
-		FString ElementURL(InElementURL);
 
 		// If there is no element URL and BaseURLs this is probably for an MPD update in which case we return the original document URL.
-		if (ElementURL.IsEmpty() && BaseURLs.Num() == 0)
+		if (InElementURL.IsEmpty() && BaseURLs.Num() == 0)
 		{
 			OutURL = DocumentURL;
 			return true;
@@ -617,24 +787,9 @@ namespace DASHUrlHelpers
 		return UrlParser.IsAbsolute();
 	}
 
-	FString ApplyAnnexEByteRange(FString InURL, FString InRange, const TArray<TSharedPtrTS<const FDashMPD_BaseURLType>>& BaseURLs)
+	FString ApplyAnnexEByteRange(FString InURL, FString InRange, FString InByteRangeParam)
 	{
-		// Short circuit missing parameters.
-		if (InRange.IsEmpty() || BaseURLs.Num() == 0)
-		{
-			return MoveTemp(InURL);
-		}
-		// Find the first <BaseURL> element having a byteRange attribute.
-		FString byteRange;
-		for(int32 i=0; i<BaseURLs.Num(); ++i)
-		{
-			byteRange = BaseURLs[i]->GetByteRange();
-			if (!byteRange.IsEmpty())
-			{
-				break;
-			}
-		}
-		if (byteRange.IsEmpty())
+		if (InRange.IsEmpty() || InByteRangeParam.IsEmpty())
 		{
 			return MoveTemp(InURL);
 		}
@@ -648,12 +803,12 @@ namespace DASHUrlHelpers
 		InURL.FindChar(TCHAR('?'), QueryPos);
 		// Process the elements as described by the byte range.
 		FString NewURL;
-		while(!byteRange.IsEmpty())
+		while(!InByteRangeParam.IsEmpty())
 		{
 			int32 tokenPos = INDEX_NONE;
-			if (!byteRange.FindChar(TCHAR('$'), tokenPos))
+			if (!InByteRangeParam.FindChar(TCHAR('$'), tokenPos))
 			{
-				NewURL.Append(byteRange);
+				NewURL.Append(InByteRangeParam);
 				break;
 			}
 			else
@@ -661,14 +816,14 @@ namespace DASHUrlHelpers
 				// Append everything up to the first token.
 				if (tokenPos)
 				{
-					NewURL.Append(byteRange.Mid(0, tokenPos));
+					NewURL.Append(InByteRangeParam.Mid(0, tokenPos));
 				}
 				// Need to find another token.
-				int32 token2Pos = byteRange.Find(TEXT("$"), ESearchCase::CaseSensitive, ESearchDir::FromStart, tokenPos+1);
+				int32 token2Pos = InByteRangeParam.Find(TEXT("$"), ESearchCase::CaseSensitive, ESearchDir::FromStart, tokenPos+1);
 				if (token2Pos != INDEX_NONE)
 				{
-					FString token(byteRange.Mid(tokenPos+1, token2Pos-tokenPos-1));
-					byteRange.RightChopInline(token2Pos+1, EAllowShrinking::No);
+					FString token(InByteRangeParam.Mid(tokenPos+1, token2Pos-tokenPos-1));
+					InByteRangeParam.RightChopInline(token2Pos+1, EAllowShrinking::No);
 					// An empty token results from "$$" used to insert a single '$'.
 					if (token.IsEmpty())
 					{
@@ -691,9 +846,9 @@ namespace DASHUrlHelpers
 								NewURL.LeftChopInline(1, EAllowShrinking::No);
 							}
 							// If the next char in the template is a separator character it is to be removed.
-							if (byteRange.Len() && byteRange[0] == TCHAR('&'))
+							if (InByteRangeParam.Len() && InByteRangeParam[0] == TCHAR('&'))
 							{
-								byteRange.RightChopInline(1, EAllowShrinking::No);
+								InByteRangeParam.RightChopInline(1, EAllowShrinking::No);
 							}
 						}
 						else
@@ -726,6 +881,26 @@ namespace DASHUrlHelpers
 		return NewURL;
 	}
 
+	FString ApplyAnnexEByteRange(FString InURL, FString InRange, const TArray<TSharedPtrTS<const FDashMPD_BaseURLType>>& BaseURLs)
+	{
+		// Short circuit missing parameters.
+		if (InRange.IsEmpty() || BaseURLs.Num() == 0)
+		{
+			return MoveTemp(InURL);
+		}
+		// Find the first <BaseURL> element having a byteRange attribute.
+		FString byteRange;
+		for(int32 i=0; i<BaseURLs.Num(); ++i)
+		{
+			byteRange = BaseURLs[i]->GetByteRange();
+			if (!byteRange.IsEmpty())
+			{
+				break;
+			}
+		}
+		return ApplyAnnexEByteRange(InURL, InRange, byteRange);
+	}
+
 
 } // namespace DASHUrlHelpers
 
@@ -754,6 +929,7 @@ IManifestBuilderDASH* IManifestBuilderDASH::Create(IPlayerSessionServices* InPla
 }
 
 /*********************************************************************************************************************/
+
 FManifestBuilderDASH::FManifestBuilderDASH(IPlayerSessionServices* InPlayerSessionServices)
 	: PlayerSessionServices(InPlayerSessionServices)
 {
@@ -785,14 +961,18 @@ FErrorDetail FManifestBuilderDASH::BuildFromMPD(TSharedPtrTS<FManifestDASHIntern
 	{
 		return CreateErrorAndLog(PlayerSessionServices, FString::Printf(TEXT("MPD@profiles is required")), ERRCODE_DASH_MPD_BUILDER_MISSING_REQUIRED_ATTRIBUTE);
 	}
+	bool bUsesDVBDashProfile = false;
 	for(int32 nSupportedProfile=0; !bHasUsableProfile && nSupportedProfile<UE_ARRAY_COUNT(SupportedProfiles); ++nSupportedProfile)
 	{
-		for(int32 nProfile=0; !bHasUsableProfile && nProfile<MPDProfiles.Num(); ++nProfile)
+		for(int32 nProfile=0; nProfile<MPDProfiles.Num(); ++nProfile)
 		{
 			if (MPDProfiles[nProfile].Equals(SupportedProfiles[nSupportedProfile]))
 			{
 				bHasUsableProfile = true;
-				break;
+			}
+			if (MPDProfiles[nProfile].StartsWith(DVBDashProfilePrefix))
+			{
+				bUsesDVBDashProfile = true;
 			}
 		}
 	}
@@ -800,6 +980,7 @@ FErrorDetail FManifestBuilderDASH::BuildFromMPD(TSharedPtrTS<FManifestDASHIntern
 	{
 		return CreateErrorAndLog(PlayerSessionServices, FString::Printf(TEXT("MPD is of no supported profile")), ERRCODE_DASH_MPD_BUILDER_UNSUPPORTED_PROFILE);
 	}
+	NewMPD->SetDVBDash(bUsesDVBDashProfile);
 
 	// Check if this MPD requires essential properties we do not understand.
 	FString DashProtocol(TEXT("dash"));
@@ -958,7 +1139,7 @@ FErrorDetail FManifestDASHInternal::PrepareRemoteElementLoadRequest(TArray<TWeak
 		// Create the request.
 		TSharedPtrTS<FMPDLoadRequestDASH> LoadReq = MakeSharedTS<FMPDLoadRequestDASH>();
 		LoadReq->LoadType = LoadReqType;
-		LoadReq->URL = URL;
+		LoadReq->Url.URL = URL;
 		if (RequestHeader.Len())
 		{
 			LoadReq->Headers.Emplace(HTTP::FHTTPHeader({DASH::HTTPHeaderOptionName, RequestHeader}));
@@ -1147,6 +1328,18 @@ FErrorDetail FManifestDASHInternal::BuildAfterInitialRemoteElementDownload()
 	FTimeValue AST = GetAnchorTime();
 	SegmentFetchDelay.SetToZero();
 
+	// If on the MPD level there are multiple <BaseURL> elements then they need to be all absolute.
+	// There cannot be a mix between absolute and relative URLs and there can also not be multiple relative URLs either.
+	if (!DASHUrlHelpers::AreBaseURLsValid(MPDRoot->GetBaseURLs()))
+	{
+		return CreateErrorAndLog(PlayerSessionServices, FString::Printf(TEXT("Inconsistent relative <BaseURL> elements found on MPD level")), ERRCODE_DASH_MPD_BUILDER_AMBIGUOUS_URLS);
+	}
+	// There may be at most one UrlQueryInfo as per Annex I.2 on each hierarchy level.
+	if (!DASHUrlHelpers::AreURLQueryInfosValid(MPDRoot))
+	{
+		return CreateErrorAndLog(PlayerSessionServices, FString::Printf(TEXT("Multiple Annex I.2 URL query elements found on MPD level")), ERRCODE_DASH_MPD_BUILDER_AMBIGUOUS_URLS);
+	}
+
 	bool bWarnedPresentationDuration = false;
 	// Go over the periods one at a time as XLINK attributes could bring in additional periods.
 	FTimeValue CombinedPeriodDuration(FTimeValue::GetZero());
@@ -1164,6 +1357,17 @@ FErrorDetail FManifestDASHInternal::BuildAfterInitialRemoteElementDownload()
 		if (p->ID.IsEmpty())
 		{
 			p->ID = FString::Printf(TEXT("$period.%d$"), nPeriod);
+		}
+
+		// As with the MPD <BaseURL> elements above the same is true on Period level.
+		if (!DASHUrlHelpers::AreBaseURLsValid(MPDperiods[nPeriod]->GetBaseURLs()))
+		{
+			return CreateErrorAndLog(PlayerSessionServices, FString::Printf(TEXT("Inconsistent relative <BaseURL> elements found in period \"%s\""), *p->ID), ERRCODE_DASH_MPD_BUILDER_AMBIGUOUS_URLS);
+		}
+		// And also the UrlQueryInfo
+		if (!DASHUrlHelpers::AreURLQueryInfosValid(MPDperiods[nPeriod]))
+		{
+			return CreateErrorAndLog(PlayerSessionServices, FString::Printf(TEXT("Multiple Annex I.2 URL query elements found in period \"%s\""), *p->ID), ERRCODE_DASH_MPD_BUILDER_AMBIGUOUS_URLS);
 		}
 
 		p->Start = MPDperiods[nPeriod]->GetStart();
@@ -1395,12 +1599,48 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 
 		IPlayerStreamFilter* StreamFilter = PlayerSessionServices->GetStreamFilter();
 
+		auto CheckEssentialProperties = [](const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& InEssentialProperties) -> bool
+		{
+			for(int32 nEssProp=0; nEssProp<InEssentialProperties.Num(); ++nEssProp)
+			{
+				// Check against a fixed list of properties we support internally.
+				for(int32 nSupportedEssProp=0; nSupportedEssProp<UE_ARRAY_COUNT(SupportedEssentialProperties); ++nSupportedEssProp)
+				{
+					if (!InEssentialProperties[nEssProp]->GetSchemeIdUri().Equals(SupportedEssentialProperties[nSupportedEssProp]))
+					{
+						return false;
+					}
+				}
+			}
+			return true;
+		};
+
 		Period->AdaptationSets.Empty();
 		const TArray<TSharedPtrTS<FDashMPD_AdaptationSetType>>& MPDAdaptationSets = MPDPeriod->GetAdaptationSets();
 		int32 nAdapt=0, nAdaptMax=MPDAdaptationSets.Num();
 		for(; nAdapt<nAdaptMax; ++nAdapt)
 		{
 			const TSharedPtrTS<FDashMPD_AdaptationSetType>& MPDAdaptationSet = MPDAdaptationSets[nAdapt];
+
+			// Check the <BaseURL> elements and the UrlQueryInfos in the adaptation set.
+			if (!DASHUrlHelpers::AreBaseURLsValid(MPDAdaptationSet->GetBaseURLs()))
+			{
+				LogMessage(PlayerSessionServices, IInfoLog::ELevel::Info, FString::Printf(TEXT("Inconsistent relative <BaseURL> elements found in AdaptationSet, ignoring this AdaptationSet.")));
+				continue;
+			}
+			// And also the UrlQueryInfo
+			if (!DASHUrlHelpers::AreURLQueryInfosValid(MPDAdaptationSet))
+			{
+				LogMessage(PlayerSessionServices, IInfoLog::ELevel::Info, FString::Printf(TEXT("Multiple Annex I.2 URL query elements found in AdaptationSet, ignoring this AdaptationSet.")));
+				continue;
+			}
+			// Check if there are any unsupported EssentialProperties. If so, this AdaptationSet cannot be used.
+			if (!CheckEssentialProperties(MPDAdaptationSet->GetEssentialProperties()))
+			{
+				LogMessage(PlayerSessionServices, IInfoLog::ELevel::Info, FString::Printf(TEXT("Unsupported <EssentialProperty> found in AdaptationSet, ignoring this AdaptationSet.")));
+				continue;
+			}
+
 			TSharedPtrTS<FAdaptationSet> AdaptationSet = MakeSharedTS<FAdaptationSet>();
 			// Store the index of this AdaptationSet in the array with the adaptation set.
 			// AdaptationSets do not need to have an ID and we will filter out some sets without removing
@@ -1527,6 +1767,26 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 			for(int32 nRepr=0, nReprMax=MPDRepresentations.Num(); nRepr<nReprMax; ++nRepr)
 			{
 				const TSharedPtrTS<FDashMPD_RepresentationType>& MPDRepresentation = MPDRepresentations[nRepr];
+
+				// Check the <BaseURL> elements and the UrlQueryInfos
+				if (!DASHUrlHelpers::AreBaseURLsValid(MPDRepresentation->GetBaseURLs()))
+				{
+					LogMessage(PlayerSessionServices, IInfoLog::ELevel::Info, FString::Printf(TEXT("Inconsistent relative <BaseURL> elements found in Representation, ignoring this Representation.")));
+					continue;
+				}
+				// And also the UrlQueryInfo
+				if (!DASHUrlHelpers::AreURLQueryInfosValid(MPDRepresentation))
+				{
+					LogMessage(PlayerSessionServices, IInfoLog::ELevel::Info, FString::Printf(TEXT("Multiple Annex I.2 URL query elements found in Representation, ignoring this Representation.")));
+					continue;
+				}
+				// Check if there are any unsupported EssentialProperties. If so, this Representation cannot be used.
+				if (!CheckEssentialProperties(MPDRepresentation->GetEssentialProperties()))
+				{
+					LogMessage(PlayerSessionServices, IInfoLog::ELevel::Info, FString::Printf(TEXT("Unsupported <EssentialProperty> found in Representation, ignoring this Representation.")));
+					continue;
+				}
+
 				// Subrepresentations and dependent representations are not supported.
 				if (MPDRepresentation->GetSubRepresentations().Num())
 				{

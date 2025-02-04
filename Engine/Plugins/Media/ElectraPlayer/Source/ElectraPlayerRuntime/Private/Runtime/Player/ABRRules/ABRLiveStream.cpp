@@ -504,7 +504,7 @@ FABRDownloadProgressDecision FABRLiveStream::ReportDownloadProgress(const Metric
 						// If not already on the worst quality, abort the download.
 						if (QualityIndex > 0)
 						{
-							Info->LogMessage(IInfoLog::ELevel::Verbose, FString::Printf(TEXT("Not connected to server after %.3fs for \"%s\""), SegmentDownloadStats.TimeToDownload, *GetFilenameFromURL(SegmentDownloadStats.URL)));
+							Info->LogMessage(IInfoLog::ELevel::Verbose, FString::Printf(TEXT("Not connected to server after %.3fs for \"%s\""), SegmentDownloadStats.TimeToDownload, *GetFilenameFromURL(SegmentDownloadStats.URL.URL)));
 							Flags = FABRDownloadProgressDecision::EDecisionFlags::eABR_AbortDownload;
 							WorkVars->Decision = FStreamWorkVars::EDecision::NotConnectedAbort;
 						}

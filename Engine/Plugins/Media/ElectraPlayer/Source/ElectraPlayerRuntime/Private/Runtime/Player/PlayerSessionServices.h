@@ -21,6 +21,7 @@ namespace Electra
 	class IPlaylistReader;
 	class IAdaptiveStreamingPlayerAEMSHandler;
 	class FDRMManager;
+	class FContentSteeringHandler;
 	class IHTTPResponseCache;
 	class IExternalDataReader;
 
@@ -130,6 +131,10 @@ namespace Electra
 		 */
 		virtual	TSharedPtrTS<IPlaylistReader> GetManifestReader() = 0;
 
+		/**
+		 * Returns the content steering handler for this player instance.
+		 */
+		virtual TSharedPtrTS<FContentSteeringHandler> GetContentSteeringHandler() = 0;
 
 		/**
 		 * Returns the "Application Event or Metadata Streams" (AEMS) handler.

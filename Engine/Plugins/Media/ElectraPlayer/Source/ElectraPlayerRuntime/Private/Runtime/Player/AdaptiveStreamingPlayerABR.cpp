@@ -35,6 +35,7 @@ namespace Electra
 		EHandlingAction PeriodicHandle() override;
 		void MarkStreamAsUnavailable(const FDenylistedStream& DenylistedStream) override;
 		void MarkStreamAsAvailable(const FDenylistedStream& NoLongerDenylistedStream) override;
+		void PathwayChanged(const FString& InNewPathway) override;
 		int64 GetLastBandwidth() override;
 		int64 GetAverageBandwidth() override;
 		int64 GetAverageThroughput() override;
@@ -91,6 +92,7 @@ namespace Electra
 		int32 GetBandwidthCeiling() override
 		{ return BandwidthCeiling; }
 
+		void UpdateCurrentPlaybackPeriods();
 		ESegmentAction SelectSuitableStreamByType(FTimeValue& OutDelay, TSharedPtrTS<const IStreamSegment> CurrentSegment, TSharedPtrTS<IManifest::IPlayPeriod> CurrentPlayPeriod, EStreamType StreamType);
 
 		FTimeValue ABRGetPlayPosition() const override
@@ -217,6 +219,111 @@ namespace Electra
 		}
 	}
 
+	void FAdaptiveStreamSelector::UpdateCurrentPlaybackPeriods()
+	{
+		FScopeLock lock(&AccessMutex);
+		if (CurrentPlayPeriodVideo.IsValid())
+		{
+			TSharedPtrTS<ITimelineMediaAsset> Asset = CurrentPlayPeriodVideo->GetMediaAsset();
+			if (Asset.IsValid())
+			{
+				CurrentVideoAdaptationSetID = CurrentPlayPeriodVideo->GetSelectedAdaptationSetID(EStreamType::Video);
+				StreamInformationVideo.Empty();
+				// Get video stream information
+				if (!CurrentVideoAdaptationSetID.IsEmpty())
+				{
+					for(int32 nA=0, maxA=Asset->GetNumberOfAdaptationSets(EStreamType::Video); nA<maxA; ++nA)
+					{
+						TSharedPtrTS<IPlaybackAssetAdaptationSet> Adapt = Asset->GetAdaptationSetByTypeAndIndex(EStreamType::Video, nA);
+						if (CurrentVideoAdaptationSetID.Equals(Adapt->GetUniqueIdentifier()))
+						{
+							bool bLowLatency = Adapt->IsLowLatencyEnabled();
+							for(int32 i=0, iMax=Adapt->GetNumberOfRepresentations(); i<iMax; ++i)
+							{
+								TSharedPtrTS<IPlaybackAssetRepresentation> Repr = Adapt->GetRepresentationByIndex(i);
+								TSharedPtrTS<FABRStreamInformation> si = MakeSharedTS<FABRStreamInformation>();
+								si->AdaptationSetUniqueID = Adapt->GetUniqueIdentifier();
+								si->RepresentationUniqueID = Repr->GetUniqueIdentifier();
+								si->Bitrate = Repr->GetBitrate();
+								si->QualityIndex = Repr->GetQualityIndex();
+								si->bLowLatencyEnabled = bLowLatency;
+								if (Repr->GetCodecInformation().IsVideoCodec())
+								{
+									si->Resolution = Repr->GetCodecInformation().GetResolution();
+								}
+								StreamInformationVideo.Push(si);
+							}
+							// Sort the representations by ascending bitrate
+							StreamInformationVideo.StableSort([](const TSharedPtrTS<FABRStreamInformation>& a, const TSharedPtrTS<FABRStreamInformation>& b)
+							{
+								return a->Bitrate < b->Bitrate;
+							});
+
+							break;
+						}
+					}
+				}
+			}
+		}
+		else
+		{
+			CurrentVideoAdaptationSetID.Empty();
+			StreamInformationVideo.Empty();
+		}
+
+		if (CurrentPlayPeriodAudio.IsValid())
+		{
+			TSharedPtrTS<ITimelineMediaAsset> Asset = CurrentPlayPeriodAudio->GetMediaAsset();
+			if (Asset.IsValid())
+			{
+				CurrentAudioAdaptationSetID = CurrentPlayPeriodAudio->GetSelectedAdaptationSetID(EStreamType::Audio);
+				StreamInformationAudio.Empty();
+				// Get audio stream information
+				if (!CurrentAudioAdaptationSetID.IsEmpty())
+				{
+					for(int32 nA=0, maxA=Asset->GetNumberOfAdaptationSets(EStreamType::Audio); nA<maxA; ++nA)
+					{
+						TSharedPtrTS<IPlaybackAssetAdaptationSet> Adapt = Asset->GetAdaptationSetByTypeAndIndex(EStreamType::Audio, nA);
+						if (CurrentAudioAdaptationSetID.Equals(Adapt->GetUniqueIdentifier()))
+						{
+							bool bLowLatency = Adapt->IsLowLatencyEnabled();
+							for(int32 i=0, iMax=Adapt->GetNumberOfRepresentations(); i<iMax; ++i)
+							{
+								TSharedPtrTS<IPlaybackAssetRepresentation> Repr = Adapt->GetRepresentationByIndex(i);
+								TSharedPtrTS<FABRStreamInformation> si = MakeSharedTS<FABRStreamInformation>();
+								si->AdaptationSetUniqueID = Adapt->GetUniqueIdentifier();
+								si->RepresentationUniqueID = Repr->GetUniqueIdentifier();
+								si->Bitrate = Repr->GetBitrate();
+								si->QualityIndex = Repr->GetQualityIndex();
+								si->bLowLatencyEnabled = bLowLatency;
+								StreamInformationAudio.Push(si);
+							}
+							// Sort the representations by ascending bitrate
+							StreamInformationAudio.StableSort([](const TSharedPtrTS<FABRStreamInformation>& a, const TSharedPtrTS<FABRStreamInformation>& b)
+							{
+								return a->Bitrate < b->Bitrate;
+							});
+
+							break;
+						}
+					}
+				}
+			}
+		}
+		else
+		{
+			CurrentAudioAdaptationSetID.Empty();
+			StreamInformationAudio.Empty();
+		}
+
+		// Notify the ABR method that there is a different set of representations now.
+		if (ABRMethod.IsValid())
+		{
+			ABRMethod->RepresentationsChanged(EStreamType::Video, CurrentPlayPeriodVideo);
+			ABRMethod->RepresentationsChanged(EStreamType::Audio, CurrentPlayPeriodAudio);
+		}
+	}
+
 	//-----------------------------------------------------------------------------
 	/**
 	 * Sets the playback period from which to select streams now.
@@ -230,105 +337,12 @@ namespace Electra
 		if (InStreamType == EStreamType::Video)
 		{
 			CurrentPlayPeriodVideo = InCurrentPlayPeriod;
-			if (CurrentPlayPeriodVideo.IsValid())
-			{
-				TSharedPtrTS<ITimelineMediaAsset> Asset = CurrentPlayPeriodVideo->GetMediaAsset();
-				if (Asset.IsValid())
-				{
-					CurrentVideoAdaptationSetID = InCurrentPlayPeriod->GetSelectedAdaptationSetID(InStreamType);
-					StreamInformationVideo.Empty();
-					// Get video stream information
-					if (!CurrentVideoAdaptationSetID.IsEmpty())
-					{
-						for(int32 nA=0, maxA=Asset->GetNumberOfAdaptationSets(InStreamType); nA<maxA; ++nA)
-						{
-							TSharedPtrTS<IPlaybackAssetAdaptationSet> Adapt = Asset->GetAdaptationSetByTypeAndIndex(InStreamType, nA);
-							if (CurrentVideoAdaptationSetID.Equals(Adapt->GetUniqueIdentifier()))
-							{
-								bool bLowLatency = Adapt->IsLowLatencyEnabled();
-								for(int32 i=0, iMax=Adapt->GetNumberOfRepresentations(); i<iMax; ++i)
-								{
-									TSharedPtrTS<IPlaybackAssetRepresentation> Repr = Adapt->GetRepresentationByIndex(i);
-									TSharedPtrTS<FABRStreamInformation> si = MakeSharedTS<FABRStreamInformation>();
-									si->AdaptationSetUniqueID = Adapt->GetUniqueIdentifier();
-									si->RepresentationUniqueID = Repr->GetUniqueIdentifier();
-									si->Bitrate = Repr->GetBitrate();
-									si->QualityIndex = Repr->GetQualityIndex();
-									si->bLowLatencyEnabled = bLowLatency;
-									if (Repr->GetCodecInformation().IsVideoCodec())
-									{
-										si->Resolution = Repr->GetCodecInformation().GetResolution();
-									}
-									StreamInformationVideo.Push(si);
-								}
-								// Sort the representations by ascending bitrate
-								StreamInformationVideo.StableSort([](const TSharedPtrTS<FABRStreamInformation>& a, const TSharedPtrTS<FABRStreamInformation>& b)
-								{
-									return a->Bitrate < b->Bitrate;
-								});
-
-								break;
-							}
-						}
-					}
-				}
-			}
-			else
-			{
-				CurrentVideoAdaptationSetID.Empty();
-				StreamInformationVideo.Empty();
-			}
 		}
 		else if (InStreamType == EStreamType::Audio)
 		{
 			CurrentPlayPeriodAudio = InCurrentPlayPeriod;
-			if (CurrentPlayPeriodAudio.IsValid())
-			{
-				TSharedPtrTS<ITimelineMediaAsset> Asset = CurrentPlayPeriodAudio->GetMediaAsset();
-				if (Asset.IsValid())
-				{
-					CurrentAudioAdaptationSetID = InCurrentPlayPeriod->GetSelectedAdaptationSetID(InStreamType);
-					StreamInformationAudio.Empty();
-					// Get audio stream information
-					if (!CurrentAudioAdaptationSetID.IsEmpty())
-					{
-						for(int32 nA=0, maxA=Asset->GetNumberOfAdaptationSets(InStreamType); nA<maxA; ++nA)
-						{
-							TSharedPtrTS<IPlaybackAssetAdaptationSet> Adapt = Asset->GetAdaptationSetByTypeAndIndex(InStreamType, nA);
-							if (CurrentAudioAdaptationSetID.Equals(Adapt->GetUniqueIdentifier()))
-							{
-								bool bLowLatency = Adapt->IsLowLatencyEnabled();
-								for(int32 i=0, iMax=Adapt->GetNumberOfRepresentations(); i<iMax; ++i)
-								{
-									TSharedPtrTS<IPlaybackAssetRepresentation> Repr = Adapt->GetRepresentationByIndex(i);
-									TSharedPtrTS<FABRStreamInformation> si = MakeSharedTS<FABRStreamInformation>();
-									si->AdaptationSetUniqueID = Adapt->GetUniqueIdentifier();
-									si->RepresentationUniqueID = Repr->GetUniqueIdentifier();
-									si->Bitrate = Repr->GetBitrate();
-									si->QualityIndex = Repr->GetQualityIndex();
-									si->bLowLatencyEnabled = bLowLatency;
-									StreamInformationAudio.Push(si);
-								}
-								// Sort the representations by ascending bitrate
-								StreamInformationAudio.StableSort([](const TSharedPtrTS<FABRStreamInformation>& a, const TSharedPtrTS<FABRStreamInformation>& b)
-								{
-									return a->Bitrate < b->Bitrate;
-								});
-
-								break;
-							}
-						}
-					}
-				}
-			}
-			else
-			{
-				CurrentAudioAdaptationSetID.Empty();
-				StreamInformationAudio.Empty();
-			}
 		}
-		// Notify the ABR method that there is a different set of representations now.
-		ABRMethod->RepresentationsChanged(InStreamType, InCurrentPlayPeriod);
+		UpdateCurrentPlaybackPeriods();
 	}
 
 	//-----------------------------------------------------------------------------
@@ -408,6 +422,19 @@ namespace Electra
 	{
 		FScopeLock lock(&AccessMutex);
 		DenylistedExternally.Remove(InNoLongerDenylistedStream);
+	}
+
+
+	//-----------------------------------------------------------------------------
+	/**
+	 * Called when content steering has changed to a different pathway (HLS)
+	 * This _could_ mean that a whole different set of streams is suddenly available
+	 * to select from, including their IDs, so we need to update our internal
+	 * knowledge about what is available.
+	 */
+	void FAdaptiveStreamSelector::PathwayChanged(const FString& InNewPathway)
+	{
+		UpdateCurrentPlaybackPeriods();
 	}
 
 	//-----------------------------------------------------------------------------
@@ -610,7 +637,11 @@ namespace Electra
 		}
 		else
 		{
-			// Initial request.
+			// Initial request. If there are no streams at all we fail.
+			if (StreamInformationVideo.IsEmpty() && StreamInformationAudio.IsEmpty())
+			{
+				return IAdaptiveStreamSelector::ESegmentAction::Fail;
+			}
 			ESegmentAction ActionV = ESegmentAction::FetchNext;
 			ESegmentAction ActionA = ESegmentAction::FetchNext;
 			if (StreamInformationVideo.Num())

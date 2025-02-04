@@ -355,7 +355,7 @@ void FStreamReaderMP4::HandleRequest()
 	ds.ByteSize 		   = -1;
 	ds.NumBytesDownloaded  = 0;
 	ds.bInsertedFillerData = false;
-	ds.URL  			   = TimelineAsset->GetMediaURL();
+	ds.URL.URL 			   = TimelineAsset->GetMediaURL();
 	ds.bIsMissingSegment   = false;
 	ds.bParseFailure	   = false;
 	ds.RetryNumber  	   = Request->NumOverallRetries;
@@ -675,10 +675,6 @@ void FStreamReaderMP4::HandleRequest()
 	DurationSuccessfullyDelivered = PrimaryTrack.DurationSuccessfullyDelivered;
 
 	// Set up download stat fields.
-	if (Request->ConnectionInfo.EffectiveURL.Len())
-	{
-		ds.URL = Request->ConnectionInfo.EffectiveURL;
-	}
 	ds.HTTPStatusCode = Request->ConnectionInfo.StatusInfo.HTTPStatus;
 	ds.TimeToFirstByte = Request->ConnectionInfo.TimeUntilFirstByte;
 	ds.TimeToDownload = (Request->ConnectionInfo.RequestEndTime - Request->ConnectionInfo.RequestStartTime).GetAsSeconds();
@@ -691,7 +687,7 @@ void FStreamReaderMP4::HandleRequest()
 		ds.FailureReason = ParsingErrorMessage;
 	}
 	ds.bWasSuccessful     = !bHasErrored;
-	ds.URL  			  = Request->ConnectionInfo.EffectiveURL;
+	ds.URL.URL 			  = Request->ConnectionInfo.EffectiveURL;
 	ds.HTTPStatusCode     = Request->ConnectionInfo.StatusInfo.HTTPStatus;
 	ds.DurationDownloaded = DurationSuccessfullyRead.GetAsSeconds();
 	ds.DurationDelivered  = DurationSuccessfullyDelivered.GetAsSeconds();

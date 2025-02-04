@@ -6,6 +6,7 @@
 #include "PlayerTime.h"
 #include "ParameterDictionary.h"
 #include "MediaVideoDecoderOutput.h"
+#include "MediaURLType.h"
 
 namespace Electra
 {

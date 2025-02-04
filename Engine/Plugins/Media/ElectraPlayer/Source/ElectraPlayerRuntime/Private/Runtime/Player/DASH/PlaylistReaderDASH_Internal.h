@@ -6,9 +6,11 @@
 #include "PlayerCore.h"
 
 #include "MPDElementsDASH.h"
+#include "MediaURLType.h"
 #include "Player/Manifest.h"
 #include "Player/AdaptiveStreamingPlayerResourceRequest.h"
 #include "Player/StreamSegmentReaderCommon.h"
+#include "Player/ContentSteeringHandler.h"
 #include "Utilities/URLParser.h"
 
 
@@ -36,7 +38,8 @@ struct FMPDLoadRequestDASH : public IHTTPResourceRequestObject
 		Callback,
 		Segment,
 		TimeSync,
-		Sideload
+		Sideload,
+		Steering
 	};
 	const TCHAR* const GetRequestTypeName() const
 	{
@@ -64,7 +67,8 @@ struct FMPDLoadRequestDASH : public IHTTPResourceRequestObject
 	}
 
 	FMPDLoadRequestDASH() : LoadType(ELoadType::MPD) {}
-	FString URL;	// For xlink requests this could be "urn:mpeg:dash:resolve-to-zero:2013" indicating removal of the element.
+	FMediaURL Url;	// For xlink requests this could be "urn:mpeg:dash:resolve-to-zero:2013" indicating removal of the element.
+	int64 SteeringID = -1;
 	FString Range;
 	FString Range2;
 	FString Verb;
@@ -105,6 +109,19 @@ struct FMPDLoadRequestDASH : public IHTTPResourceRequestObject
 
 namespace DASHUrlHelpers
 {
+	const FName SteerOption_ByteRange(TEXT("ByteRange"));
+	const FName SteerOption_ATO(TEXT("ATO"));
+	const FName SteerOption_ATOComplete(TEXT("ATOComplete"));
+	const FName SteerOption_AnnexIRequestHeader(TEXT("AnnexIRequestHeader"));
+
+	struct FDASHMediaURL : FMediaURL
+	{
+		FString ByteRange;
+		FTimeValue ATO {FTimeValue::GetZero()};
+		TMediaOptionalValue<bool> ATOComplete;
+	};
+	bool GetAllCandidateBaseURLs(TArray<FDASHMediaURL>& OutCandidateURLs, TSharedPtrTS<const IDashMPDElement> StartingAt, const FDASHMediaURL& InMPDUrl, bool bIsDVBDash);
+
 	bool IsAbsoluteURL(const FString& URL);
 	void GetAllHierarchyBaseURLs(IPlayerSessionServices* InPlayerSessionServices, TArray<TSharedPtrTS<const FDashMPD_BaseURLType>>& OutBaseURLs, TSharedPtrTS<const IDashMPDElement> StartingAt, const TCHAR* PreferredServiceLocation);
 	enum class EUrlQueryRequestType
@@ -114,12 +131,14 @@ namespace DASHUrlHelpers
 		Mpd,
 		Callback,
 		Chaining,
-		Fallback
+		Fallback,
+		Steering
 	};
 	void GetAllHierarchyUrlQueries(TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>>& OutUrlQueries, TSharedPtrTS<const IDashMPDElement> StartingAt, EUrlQueryRequestType ForRequestType, bool bInclude2014);
 	FErrorDetail ApplyUrlQueries(IPlayerSessionServices* PlayerSessionServices, const FString& InMPDUrl, FString& InOutURL, FString& OutRequestHeader, const TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>>& UrlQueries);
 	bool BuildAbsoluteElementURL(FString& OutURL, FTimeValue& ATO, TMediaOptionalValue<bool>& bATOComplete, const FString& DocumentURL, const TArray<TSharedPtrTS<const FDashMPD_BaseURLType>>& BaseURLs, const FString& ElementURL);
 	FString ApplyAnnexEByteRange(FString InURL, FString InRange, const TArray<TSharedPtrTS<const FDashMPD_BaseURLType>>& OutBaseURLs);
+	FString ApplyAnnexEByteRange(FString InURL, FString InRange, FString InByteRangeParam);
 }
 
 
@@ -223,6 +242,7 @@ public:
 		ESearchResult FindSegment_Timeline(IPlayerSessionServices* PlayerSessionServices, FSegmentInformationCommon& OutSegmentInfo, TArray<TWeakPtrTS<FMPDLoadRequestDASH>>& OutRemoteElementLoadRequests, const FSegmentSearchOption& InSearchOptions, const TSharedPtrTS<FDashMPD_RepresentationType>& MPDRepresentation, const TArray<TSharedPtrTS<FDashMPD_SegmentTemplateType>>& SegmentTemplate, const TSharedPtrTS<FDashMPD_SegmentTimelineType>& SegmentTimeline);
 		ESearchResult SetupSideloadedFile(IPlayerSessionServices* PlayerSessionServices, FSegmentInformationCommon& OutSegmentInfo, const FSegmentSearchOption& InSearchOptions, const TSharedPtrTS<FDashMPD_RepresentationType>& MPDRepresentation);
 
+		void PrepareSteeringCandidates(TArray<FContentSteeringHandler::FCandidateURL>& OutSteeringCandidates, IPlayerSessionServices* InPlayerSessionServices, const FString& InDocumentURL, const TArray<DASHUrlHelpers::FDASHMediaURL>& InCandidateURLs, const TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>>& InUrlQueries, const FString& InTemplateURL);
 		bool PrepareDownloadURLs(IPlayerSessionServices* PlayerSessionServices, FSegmentInformationCommon& InOutSegmentInfo, const TArray<TSharedPtrTS<FDashMPD_SegmentBaseType>>& SegmentBase);
 		bool PrepareDownloadURLs(IPlayerSessionServices* PlayerSessionServices, FSegmentInformationCommon& InOutSegmentInfo, const TArray<TSharedPtrTS<FDashMPD_SegmentTemplateType>>& SegmentTemplate);
 		FString ApplyTemplateStrings(FString TemplateURL, const FSegmentInformationCommon& InSegmentInfo);

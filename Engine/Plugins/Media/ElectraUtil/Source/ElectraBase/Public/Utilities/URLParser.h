@@ -2,7 +2,9 @@
 
 #pragma once
 
-#include <CoreMinimal.h>
+#include "CoreTypes.h"
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
 #include "Utilities/StringHelpers.h"
 
 
@@ -33,16 +35,22 @@ namespace Electra
 		// Returns whether or not this URL is absolute (the scheme not being empty).
 		bool IsAbsolute() const;
 		// Returns the path as individual components. Like GetPath() the components will have escape sequences already decoded.
-		void GetPathComponents(TArray<FString>& OutPathComponents) const;
+		bool GetPathComponents(TArray<FString>& OutPathComponents) const;
 		// Returns the last path component (the "filename").
 		FString GetLastPathComponent() const;
+		// Resolves the given (relative) URL against this one, which will be modified.
+		void ResolveWith(const FURL_RFC3986& Other);
 		// Resolves a relative URL against this one.
 		FURL_RFC3986& ResolveWith(const FString& InChildURL);
 		// Resolves this URL (which should be relative) against the specified URL.
 		FURL_RFC3986& ResolveAgainst(const FString& InParentURL);
 
-		// Appends or prepends additional query parameters.
-		void AddQueryParameters(const FString& InQueryParameters, bool bAppend);
+		void SetScheme(const FString& InNewScheme);
+		void SetHost(const FString& InNewHost);
+		void SetPort(const FString& InNewPort);
+		void SetPath(const FString& InNewPath);
+		void SetQuery(const FString& InNewQuery);
+		void SetFragment(const FString& InNewFragment);
 
 		// Returns if this URL has the same origin as another one as per RFC 6454.
 		bool HasSameOriginAs(const FURL_RFC3986& Other);
@@ -57,9 +65,13 @@ namespace Electra
 		// Returns the given query parameter string as a list of name/value pairs.
 		// The parameter string MUST NOT start with a '?'.
 		static void GetQueryParams(TArray<FQueryParam>& OutQueryParams, const FString& InQueryParameters, bool bPerformUrlDecoding, bool bSameNameReplacesValue=true);
-		
+
 		// Replaces query parameters in the URL.
         void SetQueryParams(const TArray<FQueryParam>& InQueryParams);
+
+		// Updates existing parameters with new value or adds new parameters.
+        void AddOrUpdateQueryParams(const TArray<FQueryParam>& InQueryParams);
+		void AddOrUpdateQueryParams(const FString& InQueryParameters);
 
 		// Decodes %XX escaped sequences into their original characters. Appends to the output. Hence in and out must not be the same.
 		static bool UrlDecode(FString& OutResult, const FString& InUrlToDecode);
@@ -71,6 +83,10 @@ namespace Electra
 		// Returns the standard port for the given scheme. An empty string is returned if none is known.
 		static FString GetStandardPortForScheme(const FString& InScheme, bool bIgnoreCase=true);
 
+		// Returns a string containing the "sub-delims" chars that are permitted in the query string that do not
+		// need to be escaped.
+		static FString GetUrlEncodeSubDelimsChars();
+
 	private:
 		FString Scheme;
 		FString UserInfo;
@@ -79,6 +95,8 @@ namespace Electra
 		FString Path;
 		FString Query;
 		FString Fragment;
+		bool bIsFile = false;
+		bool bIsData = false;
 
 		static void GetPathComponents(TArray<FString>& OutPathComponents, const FString& InPath);
 
@@ -103,7 +121,6 @@ namespace Electra
 		bool ParseFragment(StringHelpers::FStringIterator& it);
 
 		FString GetAuthority() const;
-		void ResolveWith(const FURL_RFC3986& Other);
 		void BuildPathFromSegments(const TArray<FString>& Components, bool bAddLeadingSlash, bool bAddTrailingSlash);
 		void MergePath(const FString& InPathToMerge);
 		void RemoveDotSegments();

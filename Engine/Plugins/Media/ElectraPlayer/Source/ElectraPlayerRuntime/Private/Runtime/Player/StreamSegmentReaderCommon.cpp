@@ -611,7 +611,7 @@ void FStreamSegmentReaderCommon::FStreamHandler::HTTPUpdateStats(const FTimeValu
 	CurrentConnectionInfo = InHTTPRequest->ConnectionInfo;
 	if (CurrentConnectionInfo.EffectiveURL.Len())
 	{
-		DownloadStats.URL = CurrentConnectionInfo.EffectiveURL;
+		DownloadStats.URL.URL = CurrentConnectionInfo.EffectiveURL;
 	}
 	DownloadStats.HTTPStatusCode = CurrentConnectionInfo.StatusInfo.HTTPStatus;
 	DownloadStats.TimeToFirstByte = CurrentConnectionInfo.TimeUntilFirstByte;
@@ -878,9 +878,9 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 	// Set the download stats with the information for downloading an init segment.
 	DownloadStats.StatsID = FMediaInterlockedIncrement(UniqueDownloadID);
 	DownloadStats.SegmentType = Metrics::ESegmentType::Init;
-	DownloadStats.URL = InitURLToUse.URL;
+	DownloadStats.URL = InitURLToUse.Url;
 	DownloadStats.Range = InitURLToUse.Range;
-	DownloadStats.CDN = InitURLToUse.CDN;
+	DownloadStats.SteeringID = InitURLToUse.SteeringID;
 
 	// The presence of an init segment is signalled differently for HLS and DASH.
 	if (InRequest->StreamingProtocol == FStreamSegmentRequestCommon::EStreamingProtocol::DASH)
@@ -893,13 +893,13 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 		check(InRequest->ExpectedContainerFormat != FStreamSegmentRequestCommon::EContainerFormat::Undefined);
 		if (InRequest->ExpectedContainerFormat == FStreamSegmentRequestCommon::EContainerFormat::ISO_14496_12)
 		{
-			if (InitURLToUse.URL.IsEmpty())
+			if (InitURLToUse.Url.URL.IsEmpty())
 			{
 				InitURLToUse = segInfo.MediaURL;
 				// Clear out the media range as we need to scan for the 'moov' box through the entire file.
 				InitURLToUse.Range.Empty();
 				bFetchFromSelfInitializing = true;
-				DownloadStats.URL = InitURLToUse.URL;
+				DownloadStats.URL = InitURLToUse.Url;
 				DownloadStats.Range = InitURLToUse.Range;
 			}
 		}
@@ -917,7 +917,7 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 	}
 
 	// When no init segment is needed, signal completion and return.
-	if (InitURLToUse.URL.IsEmpty())
+	if (InitURLToUse.Url.URL.IsEmpty())
 	{
 		return true;
 	}
@@ -928,7 +928,7 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 	if (EntityCache.IsValid())
 	{
 		IPlayerEntityCache::FCacheItem CachedItem;
-		if (EntityCache->GetCachedEntity(CachedItem, InitURLToUse.URL, InitURLToUse.Range))
+		if (EntityCache->GetCachedEntity(CachedItem, InitURLToUse.Url.URL, InitURLToUse.Range))
 		{
 			if (CachedItem.Parsed14496_12Data.IsValid())
 			{
@@ -967,7 +967,7 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 		TSharedPtrTS<FHTTPResourceRequest> rr = MakeSharedTS<FHTTPResourceRequest>();
 		TSharedPtr<FHTTPResourceRequestCompletionSignal, ESPMode::ThreadSafe> rrsig = FHTTPResourceRequestCompletionSignal::Create();
 
-		rr->Verb(TEXT("GET")).URL(InitURLToUse.URL).Range(InitURLToUse.Range).Headers(ReqHeaders).AcceptEncoding(TEXT("identity"))
+		rr->Verb(TEXT("GET")).URL(InitURLToUse.Url.URL).Range(InitURLToUse.Range).Headers(ReqHeaders).AcceptEncoding(TEXT("identity"))
 			.ConnectionTimeout(FTimeValue().SetFromMilliseconds(5000)).NoDataTimeout(FTimeValue().SetFromMilliseconds(2000))
 			.StreamTypeAndQuality(InRequest->StreamType, InRequest->QualityIndex, InRequest->MaxQualityIndex)
 			.CompletionSignal(rrsig)
@@ -1108,7 +1108,7 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 		TArray<UtilsMP4::FMP4RootBoxLocator::FBoxInfo> Boxes;
 		const TArray<uint32> FirstBox { UtilsMP4::Make4CC('f','t','y','p') };
 		const TArray<uint32> MoovBox { UtilsMP4::Make4CC('m','o','o','v') };
-		bool bSuccess = BoxLocator.LocateRootBoxes(Boxes, PlayerSessionService->GetHTTPManager(), InitURLToUse.URL, FirstBox, MoovBox, MoovBox, UtilsMP4::FMP4RootBoxLocator::FCancellationCheckDelegate::CreateLambda([&]()
+		bool bSuccess = BoxLocator.LocateRootBoxes(Boxes, PlayerSessionService->GetHTTPManager(), InitURLToUse.Url.URL, FirstBox, MoovBox, MoovBox, UtilsMP4::FMP4RootBoxLocator::FCancellationCheckDelegate::CreateLambda([&]()
 		{
 			return HasReadBeenAborted();
 		}));
@@ -1144,7 +1144,7 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 	// Set the response headers with the entity cache.
 	if (EntityCache.IsValid())
 	{
-		EntityCache->SetRecentResponseHeaders(IPlayerEntityCache::EEntityType::Segment, InitURLToUse.URL, CurrentConnectionInfo.ResponseHeaders);
+		EntityCache->SetRecentResponseHeaders(IPlayerEntityCache::EEntityType::Segment, InitURLToUse.Url.URL, CurrentConnectionInfo.ResponseHeaders);
 	}
 
 	// Parse the init segment.
@@ -1167,7 +1167,7 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 					if (EntityCache.IsValid())
 					{
 						IPlayerEntityCache::FCacheItem CacheItem;
-						CacheItem.URL = InitURLToUse.URL;
+						CacheItem.URL = InitURLToUse.Url.URL;
 						CacheItem.Range = InitURLToUse.Range;
 						CacheItem.Parsed14496_12Data = MP4InitSeg;
 						EntityCache->CacheEntity(CacheItem);
@@ -1180,7 +1180,7 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 				{
 					DownloadStats.bParseFailure = true;
 					StreamSelector->ReportDownloadEnd(DownloadStats);
-					SetError(FString::Printf(TEXT("Track preparation of init segment \"%s\" failed"), *InitURLToUse.URL), INTERNAL_SEG_ERROR_INIT_SEGMENT_PARSE_ERROR);
+					SetError(FString::Printf(TEXT("Track preparation of init segment \"%s\" failed"), *InitURLToUse.Url.URL), INTERNAL_SEG_ERROR_INIT_SEGMENT_PARSE_ERROR);
 					return false;
 				}
 			}
@@ -1188,7 +1188,7 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 			{
 				DownloadStats.bParseFailure = true;
 				StreamSelector->ReportDownloadEnd(DownloadStats);
-				SetError(FString::Printf(TEXT("Parse error of init segment \"%s\""), *InitURLToUse.URL), INTERNAL_SEG_ERROR_INIT_SEGMENT_PARSE_ERROR);
+				SetError(FString::Printf(TEXT("Parse error of init segment \"%s\""), *InitURLToUse.Url.URL), INTERNAL_SEG_ERROR_INIT_SEGMENT_PARSE_ERROR);
 				return false;
 			}
 			break;
@@ -1207,7 +1207,7 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 					if (EntityCache.IsValid())
 					{
 						IPlayerEntityCache::FCacheItem CacheItem;
-						CacheItem.URL = InitURLToUse.URL;
+						CacheItem.URL = InitURLToUse.Url.URL;
 						CacheItem.Range = InitURLToUse.Range;
 						CacheItem.ParsedMatroskaData = MKVInitSeg;
 						EntityCache->CacheEntity(CacheItem);
@@ -1220,7 +1220,7 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 				{
 					DownloadStats.bParseFailure = true;
 					StreamSelector->ReportDownloadEnd(DownloadStats);
-					SetError(FString::Printf(TEXT("Track preparation of init segment \"%s\" failed"), *InitURLToUse.URL), INTERNAL_SEG_ERROR_INIT_SEGMENT_PARSE_ERROR);
+					SetError(FString::Printf(TEXT("Track preparation of init segment \"%s\" failed"), *InitURLToUse.Url.URL), INTERNAL_SEG_ERROR_INIT_SEGMENT_PARSE_ERROR);
 					return false;
 				}
 			}
@@ -1228,7 +1228,7 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 			{
 				DownloadStats.bParseFailure = true;
 				StreamSelector->ReportDownloadEnd(DownloadStats);
-				SetError(FString::Printf(TEXT("Parse error of init segment \"%s\""), *InitURLToUse.URL), INTERNAL_SEG_ERROR_INIT_SEGMENT_PARSE_ERROR);
+				SetError(FString::Printf(TEXT("Parse error of init segment \"%s\""), *InitURLToUse.Url.URL), INTERNAL_SEG_ERROR_INIT_SEGMENT_PARSE_ERROR);
 				return false;
 			}
 			break;
@@ -1250,7 +1250,7 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 					if (EntityCache.IsValid())
 					{
 						IPlayerEntityCache::FCacheItem CacheItem;
-						CacheItem.URL = InitURLToUse.URL;
+						CacheItem.URL = InitURLToUse.Url.URL;
 						CacheItem.Range = InitURLToUse.Range;
 						CacheItem.RawPayloadData = TSPacketBlob;
 						EntityCache->CacheEntity(CacheItem);
@@ -1262,7 +1262,7 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 			}
 			DownloadStats.bParseFailure = true;
 			StreamSelector->ReportDownloadEnd(DownloadStats);
-			SetError(FString::Printf(TEXT("Track preparation of init segment \"%s\" failed"), *InitURLToUse.URL), INTERNAL_SEG_ERROR_INIT_SEGMENT_PARSE_ERROR);
+			SetError(FString::Printf(TEXT("Track preparation of init segment \"%s\" failed"), *InitURLToUse.Url.URL), INTERNAL_SEG_ERROR_INIT_SEGMENT_PARSE_ERROR);
 			return false;
 		}
 		default:
@@ -1280,9 +1280,9 @@ FStreamSegmentReaderCommon::FStreamHandler::EMediaSegmentTriggerResult FStreamSe
 	DownloadStats.ResetOutput();
 	DownloadStats.StatsID = FMediaInterlockedIncrement(UniqueDownloadID);
 	DownloadStats.SegmentType = Metrics::ESegmentType::Media;
-	DownloadStats.URL = InRequest->Segment.MediaURL.URL;
+	DownloadStats.URL = InRequest->Segment.MediaURL.Url;
 	DownloadStats.Range = InRequest->Segment.MediaURL.Range;
-	DownloadStats.CDN = InRequest->Segment.MediaURL.CDN;
+	DownloadStats.SteeringID = InRequest->Segment.MediaURL.SteeringID;
 
 	Parameters.EventListener->OnFragmentOpen(InRequest);
 
@@ -1318,7 +1318,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EMediaSegmentTriggerResult FStreamSe
 	HTTPRequest->ProgressListener = ProgressListener;
 	HTTPRequest->ResponseCache = PlayerSessionService->GetHTTPResponseCache();
 	HTTPRequest->ExternalDataReader = PlayerSessionService->GetExternalDataReader();
-	HTTPRequest->Parameters.URL = InRequest->Segment.MediaURL.URL;
+	HTTPRequest->Parameters.URL = InRequest->Segment.MediaURL.Url.URL;
 	HTTPRequest->Parameters.Range.Set(InRequest->Segment.MediaURL.Range);
 	HTTPRequest->Parameters.StreamType = InRequest->StreamType;
 	HTTPRequest->Parameters.QualityIndex = InRequest->QualityIndex;
@@ -1442,7 +1442,7 @@ void FStreamSegmentReaderCommon::FStreamHandler::HandleCommonMediaEnd(EHandleRes
 	DownloadStats.bWasAborted = bAbortedByABR;
 	DownloadStats.bWasSuccessful = !bHasErrored && !bAbortedByABR;
 	DownloadStats.bDidTimeout = CurrentConnectionInfo.StatusInfo.ErrorCode == HTTP::EStatusErrorCode::ERRCODE_HTTP_CONNECTION_TIMEOUT;
-	DownloadStats.URL = CurrentConnectionInfo.EffectiveURL;
+	DownloadStats.URL.URL = CurrentConnectionInfo.EffectiveURL;
 	DownloadStats.HTTPStatusCode = CurrentConnectionInfo.StatusInfo.HTTPStatus;
 	DownloadStats.DurationDownloaded = DurationDownloaded.GetAsSeconds();
 	DownloadStats.DurationDelivered = DurationDelivered.GetAsSeconds();
@@ -1688,7 +1688,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 	FTimeValue TimeOffset = InRequest->PeriodStart + InRequest->AST + InRequest->AdditionalAdjustmentTime;
 	bool bDoNotTruncateAtPresentationEnd = PlayerSessionService->GetOptionValue(OptionKeyDoNotTruncateAtPresentationEnd).SafeGetBool(false);
 	bool bIsLastSegment = InRequest->Segment.bIsLastInPeriod;
-	const FString& RequestURL(InRequest->Segment.MediaURL.URL);
+	const FString& RequestURL(InRequest->Segment.MediaURL.Url.URL);
 	int64 LastSuccessfulFilePos = 0;
 	bool bSkippedBecauseOfTimestampCheck = false;
 	int32 StreamTypeAUCount[4] { 0,0,0,0 };
@@ -2216,7 +2216,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 	bool bDone = false;
 	FTimeValue TimeOffset = InRequest->PeriodStart + InRequest->AST + InRequest->AdditionalAdjustmentTime;
 	bool bDoNotTruncateAtPresentationEnd = PlayerSessionService->GetOptionValue(OptionKeyDoNotTruncateAtPresentationEnd).SafeGetBool(false);
-	const FString& RequestURL(InRequest->Segment.MediaURL.URL);
+	const FString& RequestURL(InRequest->Segment.MediaURL.Url.URL);
 	FTimeValue PTO(InRequest->Segment.PTO, InRequest->Segment.Timescale);
 	FTimeValue EarliestPTS(InRequest->Segment.MediaLocalFirstAUTime, InRequest->Segment.Timescale, InRequest->TimestampSequenceIndex);
 	EarliestPTS += TimeOffset - PTO;
@@ -3328,9 +3328,9 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 	DownloadStats.ResetOutput();
 	DownloadStats.StatsID = FMediaInterlockedIncrement(UniqueDownloadID);
 	DownloadStats.SegmentType = Metrics::ESegmentType::Media;
-	DownloadStats.URL = InRequest->Segment.MediaURL.URL;
+	DownloadStats.URL = InRequest->Segment.MediaURL.Url;
 	DownloadStats.Range = InRequest->Segment.MediaURL.Range;
-	DownloadStats.CDN = InRequest->Segment.MediaURL.CDN;
+	DownloadStats.SteeringID = InRequest->Segment.MediaURL.SteeringID;
 
 	// Check with the entity cache if we already have it from earlier.
 	TSharedPtrTS<IPlayerEntityCache> EntityCache = PlayerSessionService ? PlayerSessionService->GetEntityCache() : nullptr;
@@ -3338,7 +3338,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 	if (EntityCache.IsValid())
 	{
 		IPlayerEntityCache::FCacheItem CachedItem;
-		if (EntityCache->GetCachedEntity(CachedItem, InRequest->Segment.MediaURL.URL, InRequest->Segment.MediaURL.Range))
+		if (EntityCache->GetCachedEntity(CachedItem, InRequest->Segment.MediaURL.Url.URL, InRequest->Segment.MediaURL.Range))
 		{
 			if (CachedItem.RawPayloadData.IsValid())
 			{
@@ -3361,7 +3361,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 		TSharedPtrTS<FHTTPResourceRequest> rr = MakeSharedTS<FHTTPResourceRequest>();
 		TSharedPtr<FHTTPResourceRequestCompletionSignal, ESPMode::ThreadSafe> rrsig = FHTTPResourceRequestCompletionSignal::Create();
 
-		rr->Verb(TEXT("GET")).URL(InRequest->Segment.MediaURL.URL).Range(InRequest->Segment.MediaURL.Range).Headers(ReqHeaders)
+		rr->Verb(TEXT("GET")).URL(InRequest->Segment.MediaURL.Url.URL).Range(InRequest->Segment.MediaURL.Range).Headers(ReqHeaders)
 			.ConnectionTimeout(FTimeValue().SetFromMilliseconds(5000)).NoDataTimeout(FTimeValue().SetFromMilliseconds(2000))
 			.StreamTypeAndQuality(InRequest->StreamType, InRequest->QualityIndex, InRequest->MaxQualityIndex)
 			.CompletionSignal(rrsig)
@@ -3398,11 +3398,11 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 		if (EntityCache.IsValid())
 		{
 			// Set the response headers with the entity cache.
-			EntityCache->SetRecentResponseHeaders(IPlayerEntityCache::EEntityType::Segment, InRequest->Segment.MediaURL.URL, CurrentConnectionInfo.ResponseHeaders);
+			EntityCache->SetRecentResponseHeaders(IPlayerEntityCache::EEntityType::Segment, InRequest->Segment.MediaURL.Url.URL, CurrentConnectionInfo.ResponseHeaders);
 
 			// Cache the sideloaded file as well.
 			IPlayerEntityCache::FCacheItem CacheItem;
-			CacheItem.URL = InRequest->Segment.MediaURL.URL;
+			CacheItem.URL = InRequest->Segment.MediaURL.Url.URL;
 			CacheItem.Range = InRequest->Segment.MediaURL.Range;
 			CacheItem.RawPayloadData = SideloadedData;
 			EntityCache->CacheEntity(CacheItem);

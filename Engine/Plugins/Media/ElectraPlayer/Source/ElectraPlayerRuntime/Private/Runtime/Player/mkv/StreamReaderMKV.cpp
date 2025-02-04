@@ -241,7 +241,7 @@ void FStreamReaderMKV::HTTPUpdateStats(const FTimeValue& CurrentTime, const IEle
 		Metrics::FSegmentDownloadStats& ds = SegmentRequest->DownloadStats;
 		if (Request->ConnectionInfo.EffectiveURL.Len())
 		{
-			ds.URL = Request->ConnectionInfo.EffectiveURL;
+			ds.URL.URL = Request->ConnectionInfo.EffectiveURL;
 		}
 		ds.HTTPStatusCode = Request->ConnectionInfo.StatusInfo.HTTPStatus;
 		ds.TimeToFirstByte = Request->ConnectionInfo.TimeUntilFirstByte;
@@ -349,7 +349,7 @@ void FStreamReaderMKV::HandleRequest()
 	ds.ByteSize = -1;
 	ds.NumBytesDownloaded = 0;
 	ds.bInsertedFillerData = false;
-	ds.URL = TimelineAsset->GetMediaURL();
+	ds.URL.URL = TimelineAsset->GetMediaURL();
 	ds.bIsMissingSegment = false;
 	ds.bParseFailure = false;
 	ds.RetryNumber = Request->NumOverallRetries;
@@ -690,7 +690,7 @@ void FStreamReaderMKV::HandleRequest()
 		ds.FailureReason = ClusterParser->GetLastError().GetMessage();
 	}
 	ds.bWasSuccessful = !bHasErrored;
-	ds.URL = Request->ConnectionInfo.EffectiveURL;
+	ds.URL.URL = Request->ConnectionInfo.EffectiveURL;
 	ds.HTTPStatusCode = Request->ConnectionInfo.StatusInfo.HTTPStatus;
 	ds.DurationDownloaded = DurationRead;
 	ds.DurationDelivered = DurationDelivered;

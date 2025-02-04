@@ -30,21 +30,6 @@ void FAdaptiveStreamingPlayer::DispatchBufferingEvent(bool bBegin, FAdaptiveStre
 	}
 }
 
-//-----------------------------------------------------------------------------
-/**
- * Dispatches a 'fragment download' event.
- *
- * @param Request
- */
-void FAdaptiveStreamingPlayer::DispatchSegmentDownloadedEvent(TSharedPtrTS<IStreamSegment> Request)
-{
-	if (Request.IsValid())
-	{
-		Metrics::FSegmentDownloadStats stats;
-		Request->GetDownloadStats(stats);
-		DispatchEvent(FMetricEvent::ReportSegmentDownload(stats));
-	}
-}
 
 
 void FAdaptiveStreamingPlayer::DispatchBufferUtilizationEvent(EStreamType BufferType)
@@ -85,12 +70,12 @@ void FAdaptiveStreamingPlayer::DispatchBufferUtilizationEvent(EStreamType Buffer
 
 namespace ReservedEventSchemeNames
 {
-	static const TArray<FString> IgnoredByWildcard { DASH::Schemes::ManifestEvents::Scheme_urn_mpeg_dash_event_2012, 
-													 DASH::Schemes::ManifestEvents::Scheme_urn_mpeg_dash_event_callback_2015, 
+	static const TArray<FString> IgnoredByWildcard { DASH::Schemes::ManifestEvents::Scheme_urn_mpeg_dash_event_2012,
+													 DASH::Schemes::ManifestEvents::Scheme_urn_mpeg_dash_event_callback_2015,
 													 DASH::Schemes::ManifestEvents::Scheme_urn_mpeg_dash_event_ttfn_2016 };
 };
 
-    
+
 
 
 class FAdaptiveStreamingPlayerAEMSHandler : public IAdaptiveStreamingPlayerAEMSHandler
@@ -98,7 +83,7 @@ class FAdaptiveStreamingPlayerAEMSHandler : public IAdaptiveStreamingPlayerAEMSH
 public:
 	FAdaptiveStreamingPlayerAEMSHandler();
 	virtual ~FAdaptiveStreamingPlayerAEMSHandler();
-	
+
 	virtual void ExecutePendingEvents(FTimeValue CurrentPlaybackTime) override;
 	virtual void FlushEverything() override;
 	virtual void FlushDynamic() override;
@@ -391,7 +376,7 @@ void FAdaptiveStreamingPlayerAEMSHandler::FireEventsInRange(FTimeRange InRange)
 		FTimeValue evS = EnqueuedEvents[i]->Event->GetPresentationTime();
 		FTimeValue evD = EnqueuedEvents[i]->Event->GetDuration();
 		FTimeValue evE = evS + (evD.IsValid() ? evD : FTimeValue::GetZero());
-		
+
 		// Event already expired?
 		if (evE < InRange.Start)
 		{

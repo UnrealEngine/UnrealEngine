@@ -394,6 +394,7 @@ namespace Electra
 
 		virtual void TriggerPlaylistRefresh() = 0;
 
+		virtual void ReachedStableBuffer() = 0;
 
 		//-------------------------------------------------------------------------
 		// Stream fragment reader

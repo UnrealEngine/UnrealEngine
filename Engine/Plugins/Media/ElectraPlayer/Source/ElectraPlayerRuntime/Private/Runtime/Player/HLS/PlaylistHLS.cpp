@@ -5,6 +5,8 @@
 #include "Player/AdaptivePlayerOptionKeynames.h"
 #include "Player/AdaptiveStreamingPlayerResourceRequest.h"
 #include "Player/StreamSegmentReaderCommon.h"
+#include "Player/AdaptiveStreamingPlayerABR.h"
+#include "Player/ContentSteeringHandler.h"
 #include "Utilities/Utilities.h"
 #include "Utilities/TimeUtilities.h"
 #include "Utilities/ISO639-Map.h"
@@ -16,7 +18,7 @@ namespace Electra
 {
 namespace HLS
 {
-const int32 kAssumedAudioBandwidth = 256000;
+const int32 kAssumedAudioBandwidth = 128000;
 const int32 kAssumedSubtitleBandwidth = 8000;
 }
 
@@ -154,18 +156,12 @@ FActiveHLSPlaylist::~FActiveHLSPlaylist()
 {
 }
 
-FErrorDetail FActiveHLSPlaylist::Create(TArray<TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe>>& OutPlaylistLoadRequests, IPlayerSessionServices* InPlayerSessionServices, TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> InFromMultiVariantPlaylist)
+
+FErrorDetail FActiveHLSPlaylist::PreparePathway(TSharedPtrTS<FMultiVariantPlaylistHLS::FPathwayStreamInfs>& InOutPathway, TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> InFromMultiVariantPlaylist)
 {
-	TUniquePtr<FInternalBuilder> Builder=MakeUnique<FInternalBuilder>();
-
-	if (!InPlayerSessionServices || !InPlayerSessionServices->GetStreamFilter() || !InFromMultiVariantPlaylist.IsValid())
-	{
-		return CreateError(FString::Printf(TEXT("Internal error")), HLS::ERRCODE_PLAYLIST_SETUP_FAILED);
-	}
-
-	TimelineMediaAsset ->PlayerSessionServices = PlayerSessionServices = InPlayerSessionServices;
 	IPlayerStreamFilter* Filter = PlayerSessionServices->GetStreamFilter();
 
+	TUniquePtr<FInternalBuilder> Builder=MakeUnique<FInternalBuilder>();
 	// Set up the audio rendition groups filtered by supported codecs
 	for(int32 i=0, iMax=InFromMultiVariantPlaylist->RenditionGroupsOfType[static_cast<int32>(FMultiVariantPlaylistHLS::ERenditionGroupType::Audio)].Num(); i<iMax; ++i)
 	{
@@ -180,9 +176,11 @@ FErrorDetail FActiveHLSPlaylist::Create(TArray<TSharedPtr<FLoadRequestHLSPlaylis
 		}
 	}
 
+	TArray<FMultiVariantPlaylistHLS::FStreamInf>& sInfs(InOutPathway->StreamInfs);
+
 	// If there are audio-only variant groups check the for supported codec.
-	const TArray<FMultiVariantPlaylistHLS::FVideoVariantGroup>& vgrps = InFromMultiVariantPlaylist->VideoVariantGroups;
-	const TArray<FMultiVariantPlaylistHLS::FAudioVariantGroup>& agrps = InFromMultiVariantPlaylist->AudioOnlyVariantGroups;
+	const TArray<FMultiVariantPlaylistHLS::FVideoVariantGroup>& vgrps = InOutPathway->VideoVariantGroups;
+	const TArray<FMultiVariantPlaylistHLS::FAudioVariantGroup>& agrps = InOutPathway->AudioOnlyVariantGroups;
 	if (agrps.Num())
 	{
 		const FCodecSelectionPriorities& acSel = PlayerSessionServices->GetCodecSelectionPriorities(EStreamType::Audio);
@@ -208,7 +206,7 @@ FErrorDetail FActiveHLSPlaylist::Create(TArray<TSharedPtr<FLoadRequestHLSPlaylis
 		// Video groups may reference audio rendition groups, so the audio-only groups may not even be used.
 		if (Builder->UsableAudioVariantGroupIndices.IsEmpty() && vgrps.IsEmpty())
 		{
-			return CreateError(FString::Printf(TEXT("None of the audio-only variants can be played.")), HLS::ERRCODE_PLAYLIST_SETUP_FAILED);
+			return CreateError(FString::Printf(TEXT("None of the audio-only variants on pathway \"%s\" can be played."), *InOutPathway->PathwayID), HLS::ERRCODE_PLAYLIST_SETUP_FAILED);
 		}
 	}
 
@@ -237,7 +235,7 @@ FErrorDetail FActiveHLSPlaylist::Create(TArray<TSharedPtr<FLoadRequestHLSPlaylis
 		// If there is no usable video we fail. We do not play back audio-only in this case.
 		if (Builder->UsableVideoVariantGroupIndices.IsEmpty())
 		{
-			return CreateError(FString::Printf(TEXT("None of the video variants can be played.")), HLS::ERRCODE_PLAYLIST_SETUP_FAILED);
+			return CreateError(FString::Printf(TEXT("None of the video variants on pathway \"%s\" can be played."), *InOutPathway->PathwayID), HLS::ERRCODE_PLAYLIST_SETUP_FAILED);
 		}
 
 		// For each usable video variant group determine their associated audio group.
@@ -261,9 +259,9 @@ FErrorDetail FActiveHLSPlaylist::Create(TArray<TSharedPtr<FLoadRequestHLSPlaylis
 			for(int32 i=0; i<svg.StreamInfIndices.Num(); ++i)
 			{
 				FInternalBuilder::FVideoVariantAudio& vag = grp.Emplace_GetRef();
-				if (InFromMultiVariantPlaylist->StreamInfs[svg.StreamInfIndices[i]].NumAudioCodec)
+				if (sInfs[svg.StreamInfIndices[i]].NumAudioCodec)
 				{
-					vag.GroupName = InFromMultiVariantPlaylist->StreamInfs[svg.StreamInfIndices[i]].AudioGroup;
+					vag.GroupName = sInfs[svg.StreamInfIndices[i]].AudioGroup;
 					if (vag.GroupName.Len())
 					{
 						// References an audio group we haven't seen yet?
@@ -362,26 +360,139 @@ FErrorDetail FActiveHLSPlaylist::Create(TArray<TSharedPtr<FLoadRequestHLSPlaylis
 		Builder->SelectedVideoVariantGroup = GroupScores[0].Index;
 	}
 
-	TimelineMediaAsset->MultiVariantPlaylist = InFromMultiVariantPlaylist;
-	FErrorDetail Result = CreateTrackMetadata(PlayerSessionServices, Builder.Get());
-	if (Result.IsOK())
+	FErrorDetail MetadataResult = CreateTrackMetadata(PlayerSessionServices, InOutPathway, InFromMultiVariantPlaylist, Builder.Get());
+	if (!MetadataResult.IsOK())
 	{
-		Result = GetInitialVariantPlaylistLoadRequests(OutPlaylistLoadRequests, PlayerSessionServices);
-		if (!Result.IsOK())
+		TimelineMediaAsset->MultiVariantPlaylist.Reset();
+		return MetadataResult;
+	}
+	return FErrorDetail();
+}
+
+FErrorDetail FActiveHLSPlaylist::Create(TArray<TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe>>& OutPlaylistLoadRequests, IPlayerSessionServices* InPlayerSessionServices, TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> InFromMultiVariantPlaylist)
+{
+	if (!InPlayerSessionServices || !InPlayerSessionServices->GetStreamFilter() || !InFromMultiVariantPlaylist.IsValid())
+	{
+		return CreateError(FString::Printf(TEXT("Internal error")), HLS::ERRCODE_PLAYLIST_SETUP_FAILED);
+	}
+
+	TimelineMediaAsset->PlayerSessionServices = PlayerSessionServices = InPlayerSessionServices;
+	IPlayerStreamFilter* Filter = PlayerSessionServices->GetStreamFilter();
+
+	FErrorDetail LastErr;
+
+	// Handle each possible pathway on its own since they *could* all have different variants and renditions.
+	for(int32 pwIdx=0; pwIdx<InFromMultiVariantPlaylist->PathwayStreamInfs.Num(); ++pwIdx)
+	{
+		LastErr = PreparePathway(InFromMultiVariantPlaylist->PathwayStreamInfs[pwIdx], InFromMultiVariantPlaylist);
+		if (!LastErr.IsOK())
 		{
-			TimelineMediaAsset->MultiVariantPlaylist.Reset();
+			return LastErr;
 		}
 	}
-	else
+
+	TimelineMediaAsset->MultiVariantPlaylist = InFromMultiVariantPlaylist;
+
+	// Determine the pathway to be used.
+	FString CurrentPathway = TimelineMediaAsset->CurrentPathwayId;
+	FString NewPathwayId;
+	LastErr = DeterminePathwayToUse(PlayerSessionServices, NewPathwayId, CurrentPathway, InFromMultiVariantPlaylist);
+	if (!LastErr.IsOK())
+	{
+		TimelineMediaAsset->MultiVariantPlaylist.Reset();
+		return LastErr;
+	}
+	PlayerSessionServices->GetContentSteeringHandler()->SetCurrentlyActivePathway(NewPathwayId);
+
+	// Find the pathway and set it as the current one.
+	TSharedPtrTS<FMultiVariantPlaylistHLS::FPathwayStreamInfs> NewPathway;
+	for(auto& pwIt : InFromMultiVariantPlaylist->PathwayStreamInfs)
+	{
+		if (pwIt->PathwayID.Equals(NewPathwayId))
+		{
+			NewPathway = pwIt;
+			break;
+		}
+	}
+	TimelineMediaAsset->CurrentPathwayId = MoveTemp(NewPathwayId);
+	TimelineMediaAsset->SetCurrentPathway(NewPathway);
+
+	// Set up the variant and rendition playlist load requests for the streams we will be starting with.
+	LastErr = GetInitialVariantPlaylistLoadRequests(OutPlaylistLoadRequests, PlayerSessionServices);
+	if (!LastErr.IsOK())
 	{
 		TimelineMediaAsset->MultiVariantPlaylist.Reset();
 	}
-	return Result;
+	return LastErr;
 }
 
-FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InPlayerSessionServices, const FInternalBuilder* InBuilder)
+FErrorDetail FActiveHLSPlaylist::DeterminePathwayToUse(IPlayerSessionServices* InPlayerSessionServices, FString& OutPathway, const FString& InCurrentPathway, const TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe>& InFromMultiVariantPlaylist)
 {
-	auto GetRenditionGroup = [mvp=TimelineMediaAsset->MultiVariantPlaylist](FMultiVariantPlaylistHLS::ERenditionGroupType InType, const FString& InName) -> const FMultiVariantPlaylistHLS::FRenditionGroup*
+	if (!InFromMultiVariantPlaylist.IsValid())
+	{
+		OutPathway = FString(TEXT("."));
+		return FErrorDetail();
+	}
+	TArray<FContentSteeringHandler::FCandidateURL> Candidates;
+	// If we are on a defined pathway add it to the candidate list first so it gets selected
+	// again in case there are no other matches.
+	if (InCurrentPathway.Len())
+	{
+		FContentSteeringHandler::FCandidateURL& pw(Candidates.Emplace_GetRef());
+		pw.MediaURL.CDN = InCurrentPathway;
+	}
+	for(auto& pwIt : InFromMultiVariantPlaylist->PathwayStreamInfs)
+	{
+		if (InCurrentPathway.IsEmpty() || (InCurrentPathway.Len() && !InCurrentPathway.Equals(pwIt->PathwayID)))
+		{
+			FContentSteeringHandler::FCandidateURL& pw(Candidates.Emplace_GetRef());
+			pw.MediaURL.CDN = pwIt->PathwayID;
+		}
+	}
+	FString SteeringMsg;
+	FContentSteeringHandler::FSelectedCandidateURL Selected = InPlayerSessionServices->GetContentSteeringHandler()->SelectBestCandidateFrom(SteeringMsg, FContentSteeringHandler::ESelectFor::Playlist, Candidates);
+	if (!Selected.MediaURL.CDN.IsEmpty())
+	{
+		OutPathway = Selected.MediaURL.CDN;
+		return FErrorDetail();
+	}
+	return CreateError(FString::Printf(TEXT("No PATHWAY is currently viable")), HLS::ERRCODE_PLAYLIST_SETUP_FAILED);
+}
+
+void FActiveHLSPlaylist::CheckForPathwaySwitch()
+{
+	// This gets called when the steering manifest was updated.
+	// Let's see if the update is requiring us to switch to a different pathway than we are on now.
+	TSharedPtrTS<FMultiVariantPlaylistHLS::FPathwayStreamInfs> Pwy = TimelineMediaAsset.IsValid() ? TimelineMediaAsset->GetCurrentPathway() : nullptr;
+	if (Pwy.IsValid() && TimelineMediaAsset->MultiVariantPlaylist.IsValid())
+	{
+		FString CurrentPathway = Pwy->PathwayID;
+		FString NewPathwayId;
+		FErrorDetail LastErr = DeterminePathwayToUse(PlayerSessionServices, NewPathwayId, CurrentPathway, TimelineMediaAsset->MultiVariantPlaylist);
+		if (LastErr.IsOK() && !NewPathwayId.Equals(CurrentPathway))
+		{
+			// Try to locate the new pathway
+			for(int32 i=0; i<TimelineMediaAsset->MultiVariantPlaylist->PathwayStreamInfs.Num(); ++i)
+			{
+				if (NewPathwayId.Equals(TimelineMediaAsset->MultiVariantPlaylist->PathwayStreamInfs[i]->PathwayID))
+				{
+					TimelineMediaAsset->SetCurrentPathway(TimelineMediaAsset->MultiVariantPlaylist->PathwayStreamInfs[i]);
+					PlayerSessionServices->GetContentSteeringHandler()->SetCurrentlyActivePathway(NewPathwayId);
+					if (auto stsel = PlayerSessionServices->GetStreamSelector())
+					{
+						stsel->PathwayChanged(NewPathwayId);
+					}
+					break;
+				}
+			}
+		}
+	}
+}
+
+
+FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InPlayerSessionServices, TSharedPtrTS<FMultiVariantPlaylistHLS::FPathwayStreamInfs>& InPathway, TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> InFromMultiVariantPlaylist, const FInternalBuilder* InBuilder)
+{
+	auto GetRenditionGroup = [mvp=InFromMultiVariantPlaylist](FMultiVariantPlaylistHLS::ERenditionGroupType InType, const FString& InName) -> const FMultiVariantPlaylistHLS::FRenditionGroup*
 	{
 		for(int32 i=0, iMax=mvp->RenditionGroupsOfType[static_cast<int32>(InType)].Num(); i<iMax; ++i)
 		{
@@ -397,29 +508,21 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 	TArray<FString> VideoGroups;
 	TArray<FString> AudioGroups;
 	TArray<FString> SubtitleGroups;
-	TArray<FMultiVariantPlaylistHLS::FStreamInf> StreamInfsByPathway;
-	const FString& PrimaryPathwayId(TimelineMediaAsset->MultiVariantPlaylist->PrimaryPathwayId);
+	TArray<FMultiVariantPlaylistHLS::FStreamInf> GroupStreamInfs;
 
 	// Video (with or without audio) or audio-only?
 	if (InBuilder->SelectedVideoVariantGroup >= 0 || InBuilder->SelectedAudioVariantGroup >= 0)
 	{
-		const TArray<int32>& StreamInfIndices = InBuilder->SelectedVideoVariantGroup >= 0
-				? TimelineMediaAsset->MultiVariantPlaylist->VideoVariantGroups[InBuilder->SelectedVideoVariantGroup].StreamInfIndices
-				: TimelineMediaAsset->MultiVariantPlaylist->AudioOnlyVariantGroups[InBuilder->SelectedAudioVariantGroup].StreamInfIndices;
-		// Get the streaminfs that we are interested in for the primary pathway only.
-		for(int32 sIdx=0; sIdx<StreamInfIndices.Num(); ++sIdx)
+		for(auto& grSinf : InBuilder->SelectedVideoVariantGroup >= 0
+				? InPathway->VideoVariantGroups[InBuilder->SelectedVideoVariantGroup].StreamInfIndices
+				: InPathway->AudioOnlyVariantGroups[InBuilder->SelectedAudioVariantGroup].StreamInfIndices)
 		{
-			const FMultiVariantPlaylistHLS::FStreamInf& si = TimelineMediaAsset->MultiVariantPlaylist->StreamInfs[StreamInfIndices[sIdx]];
-			// If there are multiple CDNs we filter the list down to include only those of the primary pathway.
-			if (PrimaryPathwayId.IsEmpty() || PrimaryPathwayId.Equals(si.PathwayId))
-			{
-				StreamInfsByPathway.Emplace(si);
-			}
+			GroupStreamInfs.Emplace(InPathway->StreamInfs[grSinf]);
 		}
 		// Get the referenced group names from the streaminfs
-		for(int32 sIdx=0; sIdx<StreamInfsByPathway.Num(); ++sIdx)
+		for(int32 sIdx=0; sIdx<GroupStreamInfs.Num(); ++sIdx)
 		{
-			const FMultiVariantPlaylistHLS::FStreamInf& si = StreamInfsByPathway[sIdx];
+			const FMultiVariantPlaylistHLS::FStreamInf& si = GroupStreamInfs[sIdx];
 
 			FString GroupName;
 			GroupName = si.VideoGroup;
@@ -463,19 +566,19 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 			}
 		}
 
-		auto AssignTracks = [&](EStreamType InType, FInternalTrackMetadata& tm) -> void
+		auto AssignTracks = [&](EStreamType InType, FMultiVariantPlaylistHLS::FInternalTrackMetadata& tm) -> void
 		{
-			for(int32 ns=0; ns<StreamInfsByPathway.Num(); ++ns)
+			for(int32 ns=0; ns<GroupStreamInfs.Num(); ++ns)
 			{
 				FStreamMetadata& sm = tm.Meta.StreamDetails.Emplace_GetRef();
-				sm.ID = StreamInfsByPathway[ns].StableVariantId;
-				sm.Bandwidth = StreamInfsByPathway[ns].Bandwidth;
-				sm.QualityIndex = StreamInfsByPathway[ns].QualityIndex;
-				for(int32 nc=0; nc<StreamInfsByPathway[ns].ParsedCodecs.Num(); ++nc)
+				sm.ID = GroupStreamInfs[ns].ID;
+				sm.Bandwidth = GroupStreamInfs[ns].Bandwidth;
+				sm.QualityIndex = GroupStreamInfs[ns].QualityIndex;
+				for(int32 nc=0; nc<GroupStreamInfs[ns].ParsedCodecs.Num(); ++nc)
 				{
-					if (StreamInfsByPathway[ns].ParsedCodecs[nc].IsCodec(InType))
+					if (GroupStreamInfs[ns].ParsedCodecs[nc].IsCodec(InType))
 					{
-						sm.CodecInformation = StreamInfsByPathway[ns].ParsedCodecs[nc];
+						sm.CodecInformation = GroupStreamInfs[ns].ParsedCodecs[nc];
 						break;
 					}
 				}
@@ -488,30 +591,30 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 		};
 		if (VideoGroups.Num())
 		{
-			// Each group contains the streams of a certain bandwidth and the representations therein are the different "angles".
-			// We create the video tracks from the "angles" and assign the representations to the track.
-			// This requires all groups to have matching representations of course.
-			// Get the first group and create the "angle" tracks from it.
+			// Each group contains the alternatives to a variant of a certain bandwidth and the renditions therein are the different "angles".
+			// We create the video tracks from the "angles" and assign the renditions to the track.
+			// This requires all groups to have matching renditions of course.
+			// Get the first group (could be any, it does not matter) and create the "angle" tracks from it.
 			const FMultiVariantPlaylistHLS::FRenditionGroup* rg = GetRenditionGroup(FMultiVariantPlaylistHLS::ERenditionGroupType::Video, VideoGroups[0]);
 			for(int32 i=0; i<rg->Renditions.Num(); ++i)
 			{
-				FInternalTrackMetadata& tm = TimelineMediaAsset->VideoTracks.Emplace_GetRef();
-				tm.Meta.ID = FString::Printf(TEXT("$Angle%d"), i+1);
-				tm.Meta.Label = rg->Renditions[i].Name;
+				FMultiVariantPlaylistHLS::FInternalTrackMetadata& tm = InPathway->VideoTracks.Emplace_GetRef();
+				tm.Meta.ID = FString::Printf(TEXT("vid:%s"), *rg->Renditions[i].Name);
+				tm.Meta.Label = rg->Renditions[i].Name;	// Set the label to be the rendition's name. This gets used further down in comparisons!
 				tm.Meta.Kind = i==0 ? TEXT("main") : TEXT("alternative");
 			}
-			for(int32 vtIdx=0; vtIdx<TimelineMediaAsset->VideoTracks.Num(); ++vtIdx)
+			for(int32 vtIdx=0; vtIdx<InPathway->VideoTracks.Num(); ++vtIdx)
 			{
 				// Get the variants that reference this group.
 				for(int32 grpIdx=0; grpIdx<VideoGroups.Num(); ++grpIdx)
 				{
-					for(int32 vi=0; vi<StreamInfsByPathway.Num(); ++vi)
+					for(int32 vi=0; vi<GroupStreamInfs.Num(); ++vi)
 					{
-						if (!StreamInfsByPathway[vi].VideoGroup.Equals(VideoGroups[grpIdx]))
+						if (!GroupStreamInfs[vi].VideoGroup.Equals(VideoGroups[grpIdx]))
 						{
 							continue;
 						}
-						FInternalTrackMetadata& tm = TimelineMediaAsset->VideoTracks[vtIdx];
+						FMultiVariantPlaylistHLS::FInternalTrackMetadata& tm = InPathway->VideoTracks[vtIdx];
 						rg = GetRenditionGroup(FMultiVariantPlaylistHLS::ERenditionGroupType::Video, VideoGroups[grpIdx]);
 						bool bFoundRendition = false;
 						for(int32 k=0; k<rg->Renditions.Num(); ++k)
@@ -522,11 +625,11 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 								// that we can't remove later.
 								if (Filter->CanDecodeStream(rg->Renditions[k].ParsedCodecFromStreamInf))
 								{
-									tm.VideoVariantBaseIDs.Emplace(StreamInfsByPathway[vi].StableVariantId);
+									tm.VideoVariantBaseIDs.Emplace(GroupStreamInfs[vi].ID);
 									FStreamMetadata& sm = tm.Meta.StreamDetails.Emplace_GetRef();
-									sm.Bandwidth = StreamInfsByPathway[vi].Bandwidth;
-									sm.QualityIndex = StreamInfsByPathway[vi].QualityIndex;
-									sm.ID = rg->Renditions[k].StableRenditionId;
+									sm.Bandwidth = GroupStreamInfs[vi].Bandwidth;
+									sm.QualityIndex = GroupStreamInfs[vi].QualityIndex;
+									sm.ID = rg->Renditions[k].Name;
 									sm.CodecInformation = rg->Renditions[k].ParsedCodecFromStreamInf;
 									if (sm.Bandwidth > tm.Meta.HighestBandwidth)
 									{
@@ -548,8 +651,8 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 		}
 		else if (InBuilder->SelectedVideoVariantGroup >= 0)
 		{
-			FInternalTrackMetadata& tm = TimelineMediaAsset->VideoTracks.Emplace_GetRef();
-			tm.Meta.ID = TEXT("$Video");
+			FMultiVariantPlaylistHLS::FInternalTrackMetadata& tm = InPathway->VideoTracks.Emplace_GetRef();
+			tm.Meta.ID = TEXT("vid:");
 			tm.Meta.Kind = TEXT("main");
 			tm.bIsVariant = true;
 			AssignTracks(EStreamType::Video, tm);
@@ -562,13 +665,13 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 			const FMultiVariantPlaylistHLS::FRenditionGroup* rg = GetRenditionGroup(FMultiVariantPlaylistHLS::ERenditionGroupType::Audio, AudioGroups[0]);
 			for(int32 i=0; i<rg->Renditions.Num(); ++i)
 			{
-				FInternalTrackMetadata& tm = TimelineMediaAsset->AudioTracks.Emplace_GetRef();
-				for(auto& vvIt : StreamInfsByPathway)
+				FMultiVariantPlaylistHLS::FInternalTrackMetadata& tm = InPathway->AudioTracks.Emplace_GetRef();
+				for(auto& vvIt : GroupStreamInfs)
 				{
-					tm.VideoVariantBaseIDs.Emplace(vvIt.StableVariantId);
+					tm.VideoVariantBaseIDs.Emplace(vvIt.ID);
 				}
 				tm.Rendition = rg->Renditions[i];
-				tm.Meta.ID = rg->Renditions[i].StableRenditionId;
+				tm.Meta.ID = FString::Printf(TEXT("aud:%s:%s"), *AudioGroups[0], *rg->Renditions[i].Name);
 				tm.Meta.Label = rg->Renditions[i].Name;
 				tm.Meta.Language = rg->Renditions[i].Language.IsEmpty() ? TEXT("und") : ISO639::RFC5646To639_1(rg->Renditions[i].Language);
 				tm.Meta.Kind = i==0 ? TEXT("main") : TEXT("translation");
@@ -586,7 +689,7 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 					tm.Meta.HighestBandwidth = HLS::kAssumedAudioBandwidth;
 					tm.Meta.HighestBandwidthCodec = rg->Renditions[i].ParsedCodecFromStreamInf;
 					FStreamMetadata& sm = tm.Meta.StreamDetails.Emplace_GetRef();
-					sm.ID.Empty();	// do not set an ID here as we need to find the pathway of the variant
+					sm.ID.Empty();	// do not set an ID here to indicate this is a rendition
 					sm.Bandwidth = tm.Meta.HighestBandwidth;
 					sm.QualityIndex = 0;
 					sm.CodecInformation = tm.Meta.HighestBandwidthCodec;
@@ -597,8 +700,8 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 		{
 			if (InBuilder->SelectedAudioVariantGroup >= 0)
 			{
-				FInternalTrackMetadata& tm = TimelineMediaAsset->AudioTracks.Emplace_GetRef();
-				tm.Meta.ID = TEXT("$Audio");
+				FMultiVariantPlaylistHLS::FInternalTrackMetadata& tm = InPathway->AudioTracks.Emplace_GetRef();
+				tm.Meta.ID = TEXT("aud:");
 				tm.Meta.Kind = TEXT("main");
 				tm.Meta.Language = TEXT("und");
 				tm.bIsVariant = true;
@@ -606,13 +709,17 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 			}
 			else
 			{
+				// This is the case where there are no audio groups but at least one audio-only variant.
 				check(InBuilder->VideoGroupAssociatedAudio.Num());
 				check(InBuilder->SelectedVideoVariantGroup < InBuilder->VideoGroupAssociatedAudio.Num());
 
+				// There can be variant streams that include an audio codec and thus have inband-audio
+				// and others that have no audio codec and thus need to use the audio-only variant.
+				// Figure out which is which.
 				TArray<FInternalBuilder::FVideoVariantAudio> va;
-				for(int32 i=0; i<StreamInfsByPathway.Num(); ++i)
+				for(int32 i=0; i<GroupStreamInfs.Num(); ++i)
 				{
-					va.Emplace(InBuilder->VideoGroupAssociatedAudio[InBuilder->SelectedVideoVariantGroup][StreamInfsByPathway[i].Index]);
+					va.Emplace(InBuilder->VideoGroupAssociatedAudio[InBuilder->SelectedVideoVariantGroup][GroupStreamInfs[i].IndexOfSelfInArray]);
 					if (va.Last() != va[0])
 					{
 						return CreateError(FString::Printf(TEXT("Variant streams have inconsistent audio")), HLS::ERRCODE_PLAYLIST_SETUP_FAILED);
@@ -620,14 +727,15 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 				}
 				if (va.Num() && !va[0].bHasNoAudio && !va[0].bIsEmpty)
 				{
-					FInternalTrackMetadata& tm = TimelineMediaAsset->AudioTracks.Emplace_GetRef();
+					FMultiVariantPlaylistHLS::FInternalTrackMetadata& tm = InPathway->AudioTracks.Emplace_GetRef();
 					tm.bIsVariant = true;
-					tm.Meta.ID = TEXT("$Audio");
+					tm.Meta.ID = TEXT("aud:");
 					tm.Meta.Kind = TEXT("main");
 					tm.Meta.Language = TEXT("und");
 					if (va[0].VariantGroupIndex < 0)
 					{
-						for(auto& siIt : StreamInfsByPathway)
+						// This is the case where a variant stream includes an audio codec.
+						for(auto& siIt : GroupStreamInfs)
 						{
 							if (siIt.Bandwidth > tm.Meta.HighestBandwidth)
 							{
@@ -652,16 +760,17 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 					}
 					else
 					{
-						check(va[0].VariantGroupIndex < TimelineMediaAsset->MultiVariantPlaylist->AudioOnlyVariantGroups.Num());
-						check(TimelineMediaAsset->MultiVariantPlaylist->AudioOnlyVariantGroups[va[0].VariantGroupIndex].ParsedCodecs.Num());
+						// This is the case where earlier variant streams did not include an audio codec.
+						check(va[0].VariantGroupIndex < InPathway->AudioOnlyVariantGroups.Num());
+						check(InPathway->AudioOnlyVariantGroups[va[0].VariantGroupIndex].ParsedCodecs.Num());
 						tm.AudioVariantGroupIndex = va[0].VariantGroupIndex;
-						for(int nv=0; nv<TimelineMediaAsset->MultiVariantPlaylist->AudioOnlyVariantGroups[tm.AudioVariantGroupIndex].StreamInfIndices.Num(); ++nv)
+						for(int nv=0; nv<InPathway->AudioOnlyVariantGroups[tm.AudioVariantGroupIndex].StreamInfIndices.Num(); ++nv)
 						{
 							FStreamMetadata& sm = tm.Meta.StreamDetails.Emplace_GetRef();
-							sm.ID = TimelineMediaAsset->MultiVariantPlaylist->StreamInfs[TimelineMediaAsset->MultiVariantPlaylist->AudioOnlyVariantGroups[tm.AudioVariantGroupIndex].StreamInfIndices[nv]].StableVariantId;
-							sm.Bandwidth = TimelineMediaAsset->MultiVariantPlaylist->StreamInfs[TimelineMediaAsset->MultiVariantPlaylist->AudioOnlyVariantGroups[tm.AudioVariantGroupIndex].StreamInfIndices[nv]].Bandwidth;
-							sm.QualityIndex = TimelineMediaAsset->MultiVariantPlaylist->StreamInfs[TimelineMediaAsset->MultiVariantPlaylist->AudioOnlyVariantGroups[tm.AudioVariantGroupIndex].StreamInfIndices[nv]].QualityIndex;
-							sm.CodecInformation = TimelineMediaAsset->MultiVariantPlaylist->StreamInfs[TimelineMediaAsset->MultiVariantPlaylist->AudioOnlyVariantGroups[tm.AudioVariantGroupIndex].StreamInfIndices[nv]].ParsedCodecs[0];
+							sm.ID = InPathway->StreamInfs[InPathway->AudioOnlyVariantGroups[tm.AudioVariantGroupIndex].StreamInfIndices[nv]].ID;
+							sm.Bandwidth = InPathway->StreamInfs[InPathway->AudioOnlyVariantGroups[tm.AudioVariantGroupIndex].StreamInfIndices[nv]].Bandwidth;
+							sm.QualityIndex = InPathway->StreamInfs[InPathway->AudioOnlyVariantGroups[tm.AudioVariantGroupIndex].StreamInfIndices[nv]].QualityIndex;
+							sm.CodecInformation = InPathway->StreamInfs[InPathway->AudioOnlyVariantGroups[tm.AudioVariantGroupIndex].StreamInfIndices[nv]].ParsedCodecs[0];
 							if (sm.Bandwidth > tm.Meta.HighestBandwidth)
 							{
 								tm.Meta.HighestBandwidth = sm.Bandwidth;
@@ -680,10 +789,10 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 			const FMultiVariantPlaylistHLS::FRenditionGroup* rg = GetRenditionGroup(FMultiVariantPlaylistHLS::ERenditionGroupType::Subtitles, SubtitleGroups[0]);
 			for(int32 i=0; i<rg->Renditions.Num(); ++i)
 			{
-				FInternalTrackMetadata& tm = TimelineMediaAsset->SubtitleTracks.Emplace_GetRef();
-				for(auto& vvIt : StreamInfsByPathway)
+				FMultiVariantPlaylistHLS::FInternalTrackMetadata& tm = InPathway->SubtitleTracks.Emplace_GetRef();
+				for(auto& vvIt : GroupStreamInfs)
 				{
-					tm.VideoVariantBaseIDs.Emplace(vvIt.StableVariantId);
+					tm.VideoVariantBaseIDs.Emplace(vvIt.ID);
 				}
 				tm.Rendition = rg->Renditions[i];
 				tm.Meta.ID = rg->Renditions[i].StableRenditionId;
@@ -700,7 +809,7 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 				tm.Meta.HighestBandwidth = HLS::kAssumedSubtitleBandwidth;
 				tm.Meta.HighestBandwidthCodec = rg->Renditions[i].ParsedCodecFromStreamInf;
 				FStreamMetadata& sm = tm.Meta.StreamDetails.Emplace_GetRef();
-				sm.ID.Empty();	// do not set an ID here as we need to find the pathway of the variant
+				sm.ID.Empty();	// do not set an ID here to indicate this is a rendition
 				sm.Bandwidth = tm.Meta.HighestBandwidth;
 				sm.QualityIndex = 0;
 				sm.CodecInformation = tm.Meta.HighestBandwidthCodec;
@@ -709,12 +818,12 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 	}
 
 	// Filter out the video streams that cannot be used on this device.
-	for(int32 vgIdx=0; vgIdx<TimelineMediaAsset->VideoTracks.Num(); ++vgIdx)
+	for(int32 vgIdx=0; vgIdx<InPathway->VideoTracks.Num(); ++vgIdx)
 	{
 		FStreamCodecInformation HighestBandwidthCodec;
 		int32 HighestBandwidth = 0;
 
-		FInternalTrackMetadata& vg(TimelineMediaAsset->VideoTracks[vgIdx]);
+		FMultiVariantPlaylistHLS::FInternalTrackMetadata& vg(InPathway->VideoTracks[vgIdx]);
 		for(int32 stIdx=0; stIdx<vg.Meta.StreamDetails.Num(); ++stIdx)
 		{
 			if (Filter->CanDecodeStream(vg.Meta.StreamDetails[stIdx].CodecInformation))
@@ -738,24 +847,24 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 		}
 		else
 		{
-			TimelineMediaAsset->VideoTracks.RemoveAt(vgIdx);
+			InPathway->VideoTracks.RemoveAt(vgIdx);
 			--vgIdx;
 		}
 	}
 
 	// Create internal AdaptationSets that are used to interface with the player.
-	auto CreateAdaptationSet = [](TArray<TSharedPtrTS<FPlaybackAssetAdaptationSet>>& OutAdaptationSets, const TArray<FInternalTrackMetadata>& InTrackMetadata) -> void
+	auto CreateAdaptationSet = [](TArray<TSharedPtrTS<FMultiVariantPlaylistHLS::FPlaybackAssetAdaptationSet>>& OutAdaptationSets, const TArray<FMultiVariantPlaylistHLS::FInternalTrackMetadata>& InTrackMetadata) -> void
 	{
 		for(auto& tm : InTrackMetadata)
 		{
-			TSharedPtrTS<FPlaybackAssetAdaptationSet> as = MakeSharedTS<FPlaybackAssetAdaptationSet>();
+			TSharedPtrTS<FMultiVariantPlaylistHLS::FPlaybackAssetAdaptationSet> as = MakeSharedTS<FMultiVariantPlaylistHLS::FPlaybackAssetAdaptationSet>();
 			as->ID = tm.Meta.ID;
 			as->ListOfCodecs = tm.Meta.HighestBandwidthCodec.GetCodecSpecifierRFC6381();
 			as->Language = tm.Meta.Language;
 			int32 sIdx = 0;
 			for(auto& sm : tm.Meta.StreamDetails)
 			{
-				TSharedPtrTS<FPlaybackAssetRepresentation> repr = MakeSharedTS<FPlaybackAssetRepresentation>();
+				TSharedPtrTS<FMultiVariantPlaylistHLS::FPlaybackAssetRepresentation> repr = MakeSharedTS<FMultiVariantPlaylistHLS::FPlaybackAssetRepresentation>();
 
 				repr->StreamCodecInformation = sm.CodecInformation;
 				repr->Bandwidth = sm.Bandwidth;
@@ -767,9 +876,9 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 			OutAdaptationSets.Emplace(MoveTemp(as));
 		}
 	};
-	CreateAdaptationSet(TimelineMediaAsset->VideoAdaptationSets, TimelineMediaAsset->VideoTracks);
-	CreateAdaptationSet(TimelineMediaAsset->AudioAdaptationSets, TimelineMediaAsset->AudioTracks);
-	CreateAdaptationSet(TimelineMediaAsset->SubtitleAdaptationSets, TimelineMediaAsset->SubtitleTracks);
+	CreateAdaptationSet(InPathway->VideoAdaptationSets, InPathway->VideoTracks);
+	CreateAdaptationSet(InPathway->AudioAdaptationSets, InPathway->AudioTracks);
+	CreateAdaptationSet(InPathway->SubtitleAdaptationSets, InPathway->SubtitleTracks);
 	return FErrorDetail();
 }
 
@@ -783,42 +892,42 @@ void FActiveHLSPlaylist::GetAllMediaPlaylistLoadRequests(TArray<TSharedPtr<FLoad
 		return;
 	}
 
-	TimelineMediaAsset->CurrentPathwayId = TimelineMediaAsset->MultiVariantPlaylist->PrimaryPathwayId;
+	auto Pwy = TimelineMediaAsset->GetCurrentPathway();
 
 	FErrorDetail Result;
 	TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe> PlaylistLoadRequest;
-	if (InForType == EStreamType::Video && TimelineMediaAsset->VideoTracks.Num())
+	if (InForType == EStreamType::Video && Pwy->VideoTracks.Num())
 	{
 		const int32 kTrack = 0;
-		for(int32 i=0,iMax=TimelineMediaAsset->VideoTracks[kTrack].Meta.StreamDetails.Num(); i<iMax; ++i)
+		for(int32 i=0,iMax=Pwy->VideoTracks[kTrack].Meta.StreamDetails.Num(); i<iMax; ++i)
 		{
-			Result = TimelineMediaAsset->GetVariantPlaylist(PlaylistLoadRequest, PlayerSessionServices, EStreamType::Video, TimelineMediaAsset->CurrentPathwayId, kTrack, i, 0, 0);
+			Result = TimelineMediaAsset->GetVariantPlaylist(PlaylistLoadRequest, PlayerSessionServices, EStreamType::Video, Pwy, kTrack, i, 0, 0);
 			if (Result.IsOK() && PlaylistLoadRequest.IsValid())
 			{
 				OutPlaylistLoadRequests.Emplace(MoveTemp(PlaylistLoadRequest));
 			}
 		}
 	}
-	else if (InForType == EStreamType::Audio && TimelineMediaAsset->AudioTracks.Num())
+	else if (InForType == EStreamType::Audio && Pwy->AudioTracks.Num())
 	{
 		const int32 kTrack = 0;
-		for(int32 i=0,iMax=TimelineMediaAsset->AudioTracks[kTrack].Meta.StreamDetails.Num(); i<iMax; ++i)
+		for(int32 i=0,iMax=Pwy->AudioTracks[kTrack].Meta.StreamDetails.Num(); i<iMax; ++i)
 		{
 			// TBD: Since this is used to determine alternatives for the initial variant playlist, can we safely pass 0,0 for the main stream indices?
-			Result = TimelineMediaAsset->GetVariantPlaylist(PlaylistLoadRequest, PlayerSessionServices, EStreamType::Audio, TimelineMediaAsset->CurrentPathwayId, kTrack, i, 0, 0);
+			Result = TimelineMediaAsset->GetVariantPlaylist(PlaylistLoadRequest, PlayerSessionServices, EStreamType::Audio, Pwy, kTrack, i, 0, 0);
 			if (Result.IsOK() && PlaylistLoadRequest.IsValid())
 			{
 				OutPlaylistLoadRequests.Emplace(MoveTemp(PlaylistLoadRequest));
 			}
 		}
 	}
-	else if (InForType == EStreamType::Subtitle && TimelineMediaAsset->SubtitleTracks.Num())
+	else if (InForType == EStreamType::Subtitle && Pwy->SubtitleTracks.Num())
 	{
 		const int32 kTrack = 0;
-		for(int32 i=0,iMax=TimelineMediaAsset->SubtitleTracks[kTrack].Meta.StreamDetails.Num(); i<iMax; ++i)
+		for(int32 i=0,iMax=Pwy->SubtitleTracks[kTrack].Meta.StreamDetails.Num(); i<iMax; ++i)
 		{
 			// TBD: Since this is used to determine alternatives for the initial variant playlist, can we safely pass 0,0 for the main stream indices?
-			Result = TimelineMediaAsset->GetVariantPlaylist(PlaylistLoadRequest, PlayerSessionServices, EStreamType::Subtitle, TimelineMediaAsset->CurrentPathwayId, kTrack, i, 0, 0);
+			Result = TimelineMediaAsset->GetVariantPlaylist(PlaylistLoadRequest, PlayerSessionServices, EStreamType::Subtitle, Pwy, kTrack, i, 0, 0);
 			if (Result.IsOK() && PlaylistLoadRequest.IsValid())
 			{
 				OutPlaylistLoadRequests.Emplace(MoveTemp(PlaylistLoadRequest));
@@ -831,20 +940,19 @@ void FActiveHLSPlaylist::GetAllMediaPlaylistLoadRequests(TArray<TSharedPtr<FLoad
 FErrorDetail FActiveHLSPlaylist::GetInitialVariantPlaylistLoadRequests(TArray<TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe>>& OutPlaylistLoadRequests, IPlayerSessionServices* InPlayerSessionServices)
 {
 	// Get the first variant or rendition playlists to load.
-	if (!TimelineMediaAsset->VideoTracks.Num() && !TimelineMediaAsset->AudioTracks.Num())
+	auto Pwy = TimelineMediaAsset->GetCurrentPathway();
+	if (!Pwy.IsValid() || (!Pwy->VideoAdaptationSets.Num() && !Pwy->AudioAdaptationSets.Num()))
 	{
 		return CreateError(FString::Printf(TEXT("Nothing usable found in multivariant playlist")), HLS::ERRCODE_PLAYLIST_SETUP_FAILED);
 	}
-
-	TimelineMediaAsset->CurrentPathwayId = TimelineMediaAsset->MultiVariantPlaylist->PrimaryPathwayId;
 
 	FErrorDetail Result;
 	TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe> PlaylistLoadRequest;
 	TArray<FString> URLs;
 	bool bIsPrimary = true;
-	if (TimelineMediaAsset->VideoTracks.Num())
+	if (Pwy->VideoAdaptationSets.Num())
 	{
-		Result = TimelineMediaAsset->GetVariantPlaylist(PlaylistLoadRequest, InPlayerSessionServices, EStreamType::Video, TimelineMediaAsset->CurrentPathwayId, 0, 0, 0, 0);
+		Result = TimelineMediaAsset->GetVariantPlaylist(PlaylistLoadRequest, InPlayerSessionServices, EStreamType::Video, Pwy, 0, 0, 0, 0);
 		if (Result.IsOK() && PlaylistLoadRequest.IsValid())
 		{
 			PlaylistLoadRequest->bIsPrimaryPlaylist = bIsPrimary;
@@ -854,9 +962,9 @@ FErrorDetail FActiveHLSPlaylist::GetInitialVariantPlaylistLoadRequests(TArray<TS
 			bIsPrimary = false;
 		}
 	}
-	if (Result.IsOK() && TimelineMediaAsset->AudioTracks.Num())
+	if (Result.IsOK() && Pwy->AudioAdaptationSets.Num())
 	{
-		Result = TimelineMediaAsset->GetVariantPlaylist(PlaylistLoadRequest, InPlayerSessionServices, EStreamType::Audio, TimelineMediaAsset->CurrentPathwayId, 0, 0, 0, 0);
+		Result = TimelineMediaAsset->GetVariantPlaylist(PlaylistLoadRequest, InPlayerSessionServices, EStreamType::Audio, Pwy, 0, 0, 0, 0);
 		if (Result.IsOK() && PlaylistLoadRequest.IsValid() && !URLs.Contains(PlaylistLoadRequest->ResourceRequest->GetURL()))
 		{
 			PlaylistLoadRequest->bIsPrimaryPlaylist = bIsPrimary;
@@ -1328,33 +1436,33 @@ TSharedPtr<FMediaPlaylistAndStateHLS, ESPMode::ThreadSafe> FActiveHLSPlaylist::F
 }
 
 
-FErrorDetail FActiveHLSPlaylist::FTimelineMediaAsset::GetVariantPlaylist(TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe>& OutPlaylistLoadRequest, IPlayerSessionServices* InPlayerSessionServices, EStreamType InStreamType, const FString& InPathway, int32 InTrackIndex, int32 InStreamIndex, int32 InMainTrackIndex, int32 InMainStreamIndex)
+FErrorDetail FActiveHLSPlaylist::FTimelineMediaAsset::GetVariantPlaylist(TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe>& OutPlaylistLoadRequest, IPlayerSessionServices* InPlayerSessionServices, EStreamType InStreamType, const TSharedPtrTS<FMultiVariantPlaylistHLS::FPathwayStreamInfs>& InPathway, int32 InTrackIndex, int32 InStreamIndex, int32 InMainTrackIndex, int32 InMainStreamIndex)
 {
 	auto GetTimeoutValue = [pss=InPlayerSessionServices](const FName& InOptionName, int32 InDefaultValueMillisec) -> FTimeValue
 	{
 		return pss->GetOptionValue(InOptionName).SafeGetTimeValue(FTimeValue().SetFromMilliseconds(InDefaultValueMillisec));
 	};
 
-	const TArray<FInternalTrackMetadata>* Tracks = nullptr;
-	const TArray<TSharedPtrTS<FPlaybackAssetAdaptationSet>>* AdaptationSets = nullptr;
+	const TArray<FMultiVariantPlaylistHLS::FInternalTrackMetadata>* Tracks = nullptr;
+	const TArray<TSharedPtrTS<FMultiVariantPlaylistHLS::FPlaybackAssetAdaptationSet>>* AdaptationSets = nullptr;
 	switch(InStreamType)
 	{
 		case EStreamType::Video:
 		{
-			Tracks = &VideoTracks;
-			AdaptationSets = &VideoAdaptationSets;
+			Tracks = &InPathway->VideoTracks;
+			AdaptationSets = &InPathway->VideoAdaptationSets;
 			break;
 		}
 		case EStreamType::Audio:
 		{
-			Tracks = &AudioTracks;
-			AdaptationSets = &AudioAdaptationSets;
+			Tracks = &InPathway->AudioTracks;
+			AdaptationSets = &InPathway->AudioAdaptationSets;
 			break;
 		}
 		case EStreamType::Subtitle:
 		{
-			Tracks = &SubtitleTracks;
-			AdaptationSets = &SubtitleAdaptationSets;
+			Tracks = &InPathway->SubtitleTracks;
+			AdaptationSets = &InPathway->SubtitleAdaptationSets;
 			break;
 		}
 		default:
@@ -1366,13 +1474,13 @@ FErrorDetail FActiveHLSPlaylist::FTimelineMediaAsset::GetVariantPlaylist(TShared
 	{
 		return CreateError(FString::Printf(TEXT("Invalid %s track index %d"), GetStreamTypeName(InStreamType), InTrackIndex), HLS::ERRCODE_PLAYLIST_SETUP_FAILED);
 	}
-	const FInternalTrackMetadata& tm = (*Tracks)[InTrackIndex];
+	const FMultiVariantPlaylistHLS::FInternalTrackMetadata& tm = (*Tracks)[InTrackIndex];
 	if (InStreamIndex >= tm.Meta.StreamDetails.Num())
 	{
 		return CreateError(FString::Printf(TEXT("Invalid %s stream index %d for track index %d"), GetStreamTypeName(InStreamType), InStreamIndex, InTrackIndex), HLS::ERRCODE_PLAYLIST_SETUP_FAILED);
 	}
 
-	TSharedPtrTS<FPlaybackAssetAdaptationSet> AdaptationSet = (*AdaptationSets)[InTrackIndex];
+	TSharedPtrTS<FMultiVariantPlaylistHLS::FPlaybackAssetAdaptationSet> AdaptationSet = (*AdaptationSets)[InTrackIndex];
 	TSharedPtrTS<IPlaybackAssetRepresentation> Representation;
 	const FStreamMetadata& sm = tm.Meta.StreamDetails[InStreamIndex];
 
@@ -1417,19 +1525,18 @@ FErrorDetail FActiveHLSPlaylist::FTimelineMediaAsset::GetVariantPlaylist(TShared
 
 	// Locate the variant.
 	const FMultiVariantPlaylistHLS::FStreamInf* si = nullptr;
-	for(int32 vIdx=0; vIdx<MultiVariantPlaylist->StreamInfs.Num(); ++vIdx)
+	for(int32 vIdx=0; vIdx<InPathway->StreamInfs.Num(); ++vIdx)
 	{
-		if (MultiVariantPlaylist->StreamInfs[vIdx].StableVariantId.Equals(VariantID) &&
-			MultiVariantPlaylist->StreamInfs[vIdx].PathwayId.Equals(InPathway))
+		if (InPathway->StreamInfs[vIdx].ID.Equals(VariantID))
 		{
-			si = &MultiVariantPlaylist->StreamInfs[vIdx];
+			si = &InPathway->StreamInfs[vIdx];
 			Representation = AdaptationSet->GetRepresentationByUniqueIdentifier(VariantID);
 			break;
 		}
 	}
 	if (!si)
 	{
-		return CreateError(FString::Printf(TEXT("Variant stream \"%s\" not found for pathway \"%s\""), *VariantID, *InPathway), HLS::ERRCODE_PLAYLIST_SETUP_FAILED);
+		return CreateError(FString::Printf(TEXT("Variant stream \"%s\" not found for pathway \"%s\""), *VariantID, *InPathway->PathwayID), HLS::ERRCODE_PLAYLIST_SETUP_FAILED);
 	}
 
 	// Were we looking for a variant?
@@ -1482,34 +1589,16 @@ FErrorDetail FActiveHLSPlaylist::FTimelineMediaAsset::GetVariantPlaylist(TShared
 			return CreateError(FString::Printf(TEXT("Rendition group \"%s\" not found"), *GroupName), HLS::ERRCODE_PLAYLIST_SETUP_FAILED);
 		}
 		const FMultiVariantPlaylistHLS::FRendition* Rendition = nullptr;
-		// Search for matching rendition by stable id.
-		if (tm.Rendition.IsSet())
+		for(int32 k=0; k<Renditions->Num(); ++k)
 		{
-			for(int32 k=0; k<Renditions->Num(); ++k)
+			if ((*Renditions)[k].Name.Equals(tm.Meta.Label))
 			{
-				if ((*Renditions)[k].StableRenditionId.Equals(tm.Rendition.GetValue().StableRenditionId))
-				{
-					Rendition = &(*Renditions)[k];
-					// Adaptation sets created from renditions only have a single rendition in them.
-					check(AdaptationSet->GetNumberOfRepresentations() == 1);
-					Representation = AdaptationSet->GetRepresentationByIndex(0);
-					break;
-				}
-			}
-		}
-		// If not found (because not a steering manifest) look for matching name.
-		if (!Rendition)
-		{
-			for(int32 k=0; k<Renditions->Num(); ++k)
-			{
-				if ((*Renditions)[k].Name.Equals(tm.Meta.Label))
-				{
-					Rendition = &(*Renditions)[k];
-					// Adaptation sets created from renditions only have a single rendition in them.
-					check(AdaptationSet->GetNumberOfRepresentations() == 1);
-					Representation = AdaptationSet->GetRepresentationByIndex(0);
-					break;
-				}
+				Rendition = &(*Renditions)[k];
+				// Adaptation sets created from renditions only have a single rendition in them.
+// FIXME: this is not quite right with multiple video angles
+				//check(AdaptationSet->GetNumberOfRepresentations() == 1);
+				Representation = AdaptationSet->GetRepresentationByIndex(0);
+				break;
 			}
 		}
 		if (!Rendition)
@@ -1533,7 +1622,7 @@ FErrorDetail FActiveHLSPlaylist::FTimelineMediaAsset::GetVariantPlaylist(TShared
 		OutPlaylistLoadRequest->PlaylistInfo.AdaptationSetID = AdaptationSet->GetUniqueIdentifier();
 		check(Representation.IsValid());
 		OutPlaylistLoadRequest->PlaylistInfo.RepresentationID = Representation.IsValid() ? Representation->GetUniqueIdentifier() : VariantID;
-		OutPlaylistLoadRequest->PlaylistInfo.PathwayID = InPathway;
+		OutPlaylistLoadRequest->PlaylistInfo.PathwayID = InPathway->PathwayID;
 		OutPlaylistLoadRequest->PlaylistInfo.RepresentationBandwidth = Representation.IsValid() ? Representation->GetBitrate() : 0;
 		OutPlaylistLoadRequest->ResourceRequest = MakeShared<FHTTPResourceRequest, ESPMode::ThreadSafe>();
 		OutPlaylistLoadRequest->ResourceRequest->Verb(TEXT("GET")).URL(URL)
@@ -1784,9 +1873,9 @@ FActiveHLSPlaylist::FTimelineMediaAsset::ESegSearchResult FActiveHLSPlaylist::FT
 	{
 		FURL_RFC3986 UrlParserInit(mp->ParsedURL);
 		UrlParserInit.ResolveWith(Seg.InitSegment->URL);
-		OutSegment->Segment.InitializationURL.URL = UrlParserInit.Get(true, true);
+		OutSegment->Segment.InitializationURL.Url.URL = UrlParserInit.Get(true, true);
 		OutSegment->Segment.InitializationURL.Range = Seg.InitSegment->ByteRange.GetForHTTP();
-		OutSegment->Segment.InitializationURL.CDN = CurrentPathwayId;
+		OutSegment->Segment.InitializationURL.Url.CDN = InPlaylist->PlaylistInfo.PathwayID;
 		if (Seg.InitSegment->Encryption.IsValid())
 		{
 			FDRMClientCacheHLS::FEntry DrmClientEntry;
@@ -1809,9 +1898,9 @@ FActiveHLSPlaylist::FTimelineMediaAsset::ESegSearchResult FActiveHLSPlaylist::FT
 
 	FURL_RFC3986 UrlParserMedia(mp->ParsedURL);
 	UrlParserMedia.ResolveWith(Seg.URL);
-	OutSegment->Segment.MediaURL.URL = UrlParserMedia.Get(true, true);
+	OutSegment->Segment.MediaURL.Url.URL = UrlParserMedia.Get(true, true);
 	OutSegment->Segment.MediaURL.Range = Seg.ByteRange.GetForHTTP();
-	OutSegment->Segment.MediaURL.CDN = CurrentPathwayId;
+	OutSegment->Segment.MediaURL.Url.CDN = InPlaylist->PlaylistInfo.PathwayID;
 	if (Seg.Encryption.IsValid())
 	{
 		FDRMClientCacheHLS::FEntry DrmClientEntry;
@@ -1837,53 +1926,61 @@ FActiveHLSPlaylist::FTimelineMediaAsset::ESegSearchResult FActiveHLSPlaylist::FT
 }
 
 
-const FActiveHLSPlaylist::FInternalTrackMetadata* FActiveHLSPlaylist::FTimelineMediaAsset::GetInternalTrackMetadata(const FString& InForID) const
+const FMultiVariantPlaylistHLS::FInternalTrackMetadata* FActiveHLSPlaylist::FTimelineMediaAsset::GetInternalTrackMetadata(const FString& InForID) const
 {
-	for(int32 i=0; i<VideoTracks.Num(); ++i)
+	auto Pwy = GetCurrentPathway();
+	if (Pwy.IsValid())
 	{
-		if (VideoTracks[i].Meta.ID.Equals(InForID))
+		for(int32 i=0; i<Pwy->VideoTracks.Num(); ++i)
 		{
-			return &VideoTracks[i];
+			if (Pwy->VideoTracks[i].Meta.ID.Equals(InForID))
+			{
+				return &Pwy->VideoTracks[i];
+			}
 		}
-	}
-	for(int32 i=0; i<AudioTracks.Num(); ++i)
-	{
-		if (AudioTracks[i].Meta.ID.Equals(InForID))
+		for(int32 i=0; i<Pwy->AudioTracks.Num(); ++i)
 		{
-			return &AudioTracks[i];
+			if (Pwy->AudioTracks[i].Meta.ID.Equals(InForID))
+			{
+				return &Pwy->AudioTracks[i];
+			}
 		}
-	}
-	for(int32 i=0; i<SubtitleTracks.Num(); ++i)
-	{
-		if (SubtitleTracks[i].Meta.ID.Equals(InForID))
+		for(int32 i=0; i<Pwy->SubtitleTracks.Num(); ++i)
 		{
-			return &SubtitleTracks[i];
+			if (Pwy->SubtitleTracks[i].Meta.ID.Equals(InForID))
+			{
+				return &Pwy->SubtitleTracks[i];
+			}
 		}
 	}
 	return nullptr;
 }
 
-TSharedPtrTS<FActiveHLSPlaylist::FPlaybackAssetAdaptationSet> FActiveHLSPlaylist::FTimelineMediaAsset::GetAdaptationSet(const FString& InForID) const
+TSharedPtrTS<FMultiVariantPlaylistHLS::FPlaybackAssetAdaptationSet> FActiveHLSPlaylist::FTimelineMediaAsset::GetAdaptationSet(const FString& InForID) const
 {
-	for(int32 i=0; i<VideoAdaptationSets.Num(); ++i)
+	auto Pwy = GetCurrentPathway();
+	if (Pwy.IsValid())
 	{
-		if (VideoAdaptationSets[i]->ID.Equals(InForID))
+		for(int32 i=0; i<Pwy->VideoAdaptationSets.Num(); ++i)
 		{
-			return VideoAdaptationSets[i];
+			if (Pwy->VideoAdaptationSets[i]->ID.Equals(InForID))
+			{
+				return Pwy->VideoAdaptationSets[i];
+			}
 		}
-	}
-	for(int32 i=0; i<AudioAdaptationSets.Num(); ++i)
-	{
-		if (AudioAdaptationSets[i]->ID.Equals(InForID))
+		for(int32 i=0; i<Pwy->AudioAdaptationSets.Num(); ++i)
 		{
-			return AudioAdaptationSets[i];
+			if (Pwy->AudioAdaptationSets[i]->ID.Equals(InForID))
+			{
+				return Pwy->AudioAdaptationSets[i];
+			}
 		}
-	}
-	for(int32 i=0; i<SubtitleAdaptationSets.Num(); ++i)
-	{
-		if (SubtitleAdaptationSets[i]->ID.Equals(InForID))
+		for(int32 i=0; i<Pwy->SubtitleAdaptationSets.Num(); ++i)
 		{
-			return SubtitleAdaptationSets[i];
+			if (Pwy->SubtitleAdaptationSets[i]->ID.Equals(InForID))
+			{
+				return Pwy->SubtitleAdaptationSets[i];
+			}
 		}
 	}
 	return nullptr;
@@ -2031,19 +2128,24 @@ FString FActiveHLSPlaylist::FTimelineMediaAsset::GetUniqueIdentifier() const
 
 int32 FActiveHLSPlaylist::FTimelineMediaAsset::GetNumberOfAdaptationSets(EStreamType InStreamType) const
 {
+	auto Pwy = GetCurrentPathway();
+	if (!Pwy.IsValid())
+	{
+		return 0;
+	}
 	switch(InStreamType)
 	{
 		case EStreamType::Video:
 		{
-			return VideoTracks.Num();
+			return Pwy->VideoTracks.Num();
 		}
 		case EStreamType::Audio:
 		{
-			return AudioTracks.Num();
+			return Pwy->AudioTracks.Num();
 		}
 		case EStreamType::Subtitle:
 		{
-			return SubtitleTracks.Num();
+			return Pwy->SubtitleTracks.Num();
 		}
 		default:
 		{
@@ -2054,41 +2156,49 @@ int32 FActiveHLSPlaylist::FTimelineMediaAsset::GetNumberOfAdaptationSets(EStream
 
 TSharedPtrTS<IPlaybackAssetAdaptationSet> FActiveHLSPlaylist::FTimelineMediaAsset::GetAdaptationSetByTypeAndIndex(EStreamType InStreamType, int32 InAdaptationSetIndex) const
 {
-	if (InStreamType == EStreamType::Video && InAdaptationSetIndex >= 0 && InAdaptationSetIndex < VideoAdaptationSets.Num())
+	auto Pwy = GetCurrentPathway();
+	if (Pwy.IsValid())
 	{
-		return VideoAdaptationSets[InAdaptationSetIndex];
-	}
-	else if (InStreamType == EStreamType::Audio && InAdaptationSetIndex >= 0 && InAdaptationSetIndex < AudioAdaptationSets.Num())
-	{
-		return AudioAdaptationSets[InAdaptationSetIndex];
-	}
-	else if (InStreamType == EStreamType::Subtitle && InAdaptationSetIndex >= 0 && InAdaptationSetIndex < SubtitleAdaptationSets.Num())
-	{
-		return SubtitleAdaptationSets[InAdaptationSetIndex];
+		if (InStreamType == EStreamType::Video && InAdaptationSetIndex >= 0 && InAdaptationSetIndex < Pwy->VideoAdaptationSets.Num())
+		{
+			return Pwy->VideoAdaptationSets[InAdaptationSetIndex];
+		}
+		else if (InStreamType == EStreamType::Audio && InAdaptationSetIndex >= 0 && InAdaptationSetIndex < Pwy->AudioAdaptationSets.Num())
+		{
+			return Pwy->AudioAdaptationSets[InAdaptationSetIndex];
+		}
+		else if (InStreamType == EStreamType::Subtitle && InAdaptationSetIndex >= 0 && InAdaptationSetIndex < Pwy->SubtitleAdaptationSets.Num())
+		{
+			return Pwy->SubtitleAdaptationSets[InAdaptationSetIndex];
+		}
 	}
 	return nullptr;
 }
 
 void FActiveHLSPlaylist::FTimelineMediaAsset::GetMetaData(TArray<FTrackMetadata>& OutMetadata, EStreamType InStreamType) const
 {
-	const TArray<FInternalTrackMetadata>* Tracks = nullptr;
-	if (InStreamType == EStreamType::Video)
+	auto Pwy = GetCurrentPathway();
+	if (Pwy.IsValid())
 	{
-		Tracks = &VideoTracks;
-	}
-	else if (InStreamType == EStreamType::Audio)
-	{
-		Tracks = &AudioTracks;
-	}
-	else if (InStreamType == EStreamType::Subtitle)
-	{
-		Tracks = &SubtitleTracks;
-	}
-	if (Tracks)
-	{
-		for(auto& trkIt : *Tracks)
+		const TArray<FMultiVariantPlaylistHLS::FInternalTrackMetadata>* Tracks = nullptr;
+		if (InStreamType == EStreamType::Video)
 		{
-			OutMetadata.Emplace(trkIt.Meta);
+			Tracks = &Pwy->VideoTracks;
+		}
+		else if (InStreamType == EStreamType::Audio)
+		{
+			Tracks = &Pwy->AudioTracks;
+		}
+		else if (InStreamType == EStreamType::Subtitle)
+		{
+			Tracks = &Pwy->SubtitleTracks;
+		}
+		if (Tracks)
+		{
+			for(auto& trkIt : *Tracks)
+			{
+				OutMetadata.Emplace(trkIt.Meta);
+			}
 		}
 	}
 }
@@ -2201,24 +2311,28 @@ void FActiveHLSPlaylist::GetTrackMetadata(TArray<FTrackMetadata>& OutMetadata, E
 {
 	if (TimelineMediaAsset.IsValid())
 	{
-		const TArray<FInternalTrackMetadata>* Tracks = nullptr;
-		if (InStreamType == EStreamType::Video)
+		auto Pwy = TimelineMediaAsset->GetCurrentPathway();
+		if (Pwy.IsValid())
 		{
-			Tracks = &TimelineMediaAsset->VideoTracks;
-		}
-		else if (InStreamType == EStreamType::Audio)
-		{
-			Tracks = &TimelineMediaAsset->AudioTracks;
-		}
-		else if (InStreamType == EStreamType::Subtitle)
-		{
-			Tracks = &TimelineMediaAsset->SubtitleTracks;
-		}
-		if (Tracks)
-		{
-			for(auto& trkIt : *Tracks)
+			const TArray<FMultiVariantPlaylistHLS::FInternalTrackMetadata>* Tracks = nullptr;
+			if (InStreamType == EStreamType::Video)
 			{
-				OutMetadata.Emplace(trkIt.Meta);
+				Tracks = &Pwy->VideoTracks;
+			}
+			else if (InStreamType == EStreamType::Audio)
+			{
+				Tracks = &Pwy->AudioTracks;
+			}
+			else if (InStreamType == EStreamType::Subtitle)
+			{
+				Tracks = &Pwy->SubtitleTracks;
+			}
+			if (Tracks)
+			{
+				for(auto& trkIt : *Tracks)
+				{
+					OutMetadata.Emplace(trkIt.Meta);
+				}
 			}
 		}
 	}
@@ -2242,6 +2356,14 @@ void FActiveHLSPlaylist::TriggerClockSync(EClockSyncType InClockSyncType)
 void FActiveHLSPlaylist::TriggerPlaylistRefresh()
 {
 	// Not used with HLS
+}
+
+void FActiveHLSPlaylist::ReachedStableBuffer()
+{
+	if (TimelineMediaAsset.IsValid())
+	{
+		PlayerSessionServices->GetContentSteeringHandler()->ReachedStableBuffer();
+	}
 }
 
 IStreamReader *FActiveHLSPlaylist::CreateStreamReaderHandler()
@@ -2344,30 +2466,28 @@ void FActiveHLSPlaylist::FPlayPeriod::Load()
 
 void FActiveHLSPlaylist::FPlayPeriod::PrepareForPlay()
 {
-	//int64 StartingBitrate = PlayerSessionServices->GetOptionValue(OptionKeyCurrentAvgStartingVideoBitrate).SafeGetInt64(2*1000*1000);
-
+	auto Pwy = TimelineMediaAsset->GetCurrentPathway();
 	TArray<TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe>> NewLoadReq;
 	int32 NumPending = 0;
-
 	// Select streams by preference, or the first one of the type if no preference is given.
 	for(int32 nStreamTypeIdx=0; nStreamTypeIdx<3; ++nStreamTypeIdx)
 	{
 		FSelectedTrackStream& st = SelectedTrackStream[nStreamTypeIdx];
-		const TArray<FActiveHLSPlaylist::FInternalTrackMetadata>* Tracks = nullptr;
+		const TArray<FMultiVariantPlaylistHLS::FInternalTrackMetadata>* Tracks = nullptr;
 		const EStreamType StreamType = StreamArrayIndexToType(nStreamTypeIdx);
 
-		if (nStreamTypeIdx == 0 && TimelineMediaAsset->VideoTracks.Num())
+		if (nStreamTypeIdx == 0 && Pwy->VideoTracks.Num())
 		{
-			Tracks = &TimelineMediaAsset->VideoTracks;
+			Tracks = &Pwy->VideoTracks;
 		}
-		else if (nStreamTypeIdx == 1 && TimelineMediaAsset->AudioTracks.Num())
+		else if (nStreamTypeIdx == 1 && Pwy->AudioTracks.Num())
 		{
-			Tracks = &TimelineMediaAsset->AudioTracks;
+			Tracks = &Pwy->AudioTracks;
 		}
-		else if (nStreamTypeIdx == 2 && TimelineMediaAsset->SubtitleTracks.Num())
+		else if (nStreamTypeIdx == 2 && Pwy->SubtitleTracks.Num())
 		{
 		// Not setting up subtitle tracks for now as we have no WebVTT parser.
-			//Tracks = &TimelineMediaAsset->SubtitleTracks;
+			//Tracks = &Pwy->SubtitleTracks;
 		}
 
 		int32 SelectedTrackIndex = 0;
@@ -2419,7 +2539,7 @@ void FActiveHLSPlaylist::FPlayPeriod::PrepareForPlay()
 		}
 		if (Tracks && SelectedTrackIndex < Tracks->Num() && (*Tracks)[SelectedTrackIndex].Meta.StreamDetails.Num())
 		{
-			const FActiveHLSPlaylist::FInternalTrackMetadata& Track((*Tracks)[SelectedTrackIndex]);
+			const FMultiVariantPlaylistHLS::FInternalTrackMetadata& Track((*Tracks)[SelectedTrackIndex]);
 
 			st.MetaID = Track.Meta.ID;
 			st.TrackIndex = SelectedTrackIndex;
@@ -2435,7 +2555,7 @@ void FActiveHLSPlaylist::FPlayPeriod::PrepareForPlay()
 			st.BufferSourceInfo->HardIndex = st.StreamIndex;
 
 			FStreamLoadRequest LoadReq;
-			if (TimelineMediaAsset->GetVariantPlaylist(LoadReq.Request, PlayerSessionServices, StreamType, TimelineMediaAsset->CurrentPathwayId, SelectedTrackIndex,0, SelectedTrackStream[0].TrackIndex,0).IsOK())
+			if (TimelineMediaAsset->GetVariantPlaylist(LoadReq.Request, PlayerSessionServices, StreamType, Pwy, SelectedTrackIndex,0, SelectedTrackStream[0].TrackIndex,0).IsOK())
 			{
 				st.ActivePlaylist = TimelineMediaAsset->GetExistingMediaPlaylistFromLoadRequest(LoadReq.Request);
 				if (!st.ActivePlaylist.IsValid())
@@ -2463,21 +2583,25 @@ void FActiveHLSPlaylist::FPlayPeriod::PrepareForPlay()
 
 int64 FActiveHLSPlaylist::FPlayPeriod::GetDefaultStartingBitrate() const
 {
-	const FActiveHLSPlaylist::FInternalTrackMetadata* Track = nullptr;
-	if (TimelineMediaAsset->VideoTracks.Num())
+	auto Pwy = TimelineMediaAsset->GetCurrentPathway();
+	if (Pwy.IsValid())
 	{
-		Track = &TimelineMediaAsset->VideoTracks[0];
-	}
-	else if (TimelineMediaAsset->AudioTracks.Num())
-	{
-		Track = &TimelineMediaAsset->AudioTracks[0];
-	}
-	if (Track)
-	{
-		check(Track->Meta.StreamDetails.Num());
-		if (Track->Meta.StreamDetails.Num())
+		const FMultiVariantPlaylistHLS::FInternalTrackMetadata* Track = nullptr;
+		if (Pwy->VideoTracks.Num())
 		{
-			return Track->Meta.StreamDetails[0].Bandwidth;
+			Track = &Pwy->VideoTracks[0];
+		}
+		else if (Pwy->AudioTracks.Num())
+		{
+			Track = &Pwy->AudioTracks[0];
+		}
+		if (Track)
+		{
+			check(Track->Meta.StreamDetails.Num());
+			if (Track->Meta.StreamDetails.Num())
+			{
+				return Track->Meta.StreamDetails[0].Bandwidth;
+			}
 		}
 	}
 	return -1;
@@ -2519,24 +2643,27 @@ IManifest::IPlayPeriod::ETrackChangeResult FActiveHLSPlaylist::FPlayPeriod::Chan
 	{
 		return IManifest::IPlayPeriod::ETrackChangeResult::StartOver;
 	}
-
 	// Create a temporary period and prepare it for playback. This may result in media playlist load requests!
 	FPlayPeriod TempPeriod(PlayerSessionServices, TimelineMediaAsset);
 	TempPeriod.SetStreamPreferences(InStreamType, InStreamAttributes);
 	TempPeriod.PrepareForPlay();
-	const TArray<FActiveHLSPlaylist::FInternalTrackMetadata>* Tracks = nullptr;
+	const TArray<FMultiVariantPlaylistHLS::FInternalTrackMetadata>* Tracks = nullptr;
 	const int32 stIdx = StreamTypeToArrayIndex(InStreamType);
-	if (stIdx == 0 && TimelineMediaAsset->VideoTracks.Num())
+	auto Pwy = TimelineMediaAsset->GetCurrentPathway();
+	if (Pwy.IsValid())
 	{
-		Tracks = &TimelineMediaAsset->VideoTracks;
-	}
-	else if (stIdx == 1 && TimelineMediaAsset->AudioTracks.Num())
-	{
-		Tracks = &TimelineMediaAsset->AudioTracks;
-	}
-	else if (stIdx == 2 && TimelineMediaAsset->SubtitleTracks.Num())
-	{
-		Tracks = &TimelineMediaAsset->SubtitleTracks;
+		if (stIdx == 0 && Pwy->VideoTracks.Num())
+		{
+			Tracks = &Pwy->VideoTracks;
+		}
+		else if (stIdx == 1 && Pwy->AudioTracks.Num())
+		{
+			Tracks = &Pwy->AudioTracks;
+		}
+		else if (stIdx == 2 && Pwy->SubtitleTracks.Num())
+		{
+			Tracks = &Pwy->SubtitleTracks;
+		}
 	}
 	// If either the stream we are leaving or the one we want to switch to is a variant we have to start over.
 	if (!Tracks || ((*Tracks)[SelectedTrackStream[stIdx].TrackIndex].bIsVariant || (*Tracks)[TempPeriod.SelectedTrackStream[stIdx].TrackIndex].bIsVariant))
@@ -2571,7 +2698,7 @@ void FActiveHLSPlaylist::FPlayPeriod::SelectStream(const FString& InAdaptationSe
 		LogMessage(PlayerSessionServices, IInfoLog::ELevel::Warning, FString::Printf(TEXT("ABR tried to activate a stream from an inactive AdaptationSet!")));
 		return;
 	}
-	TSharedPtrTS<FActiveHLSPlaylist::FPlaybackAssetAdaptationSet> Adapt = TimelineMediaAsset->GetAdaptationSet(InAdaptationSetID);
+	TSharedPtrTS<FMultiVariantPlaylistHLS::FPlaybackAssetAdaptationSet> Adapt = TimelineMediaAsset->GetAdaptationSet(InAdaptationSetID);
 	if (!Adapt.IsValid())
 	{
 		LogMessage(PlayerSessionServices, IInfoLog::ELevel::Error, FString::Printf(TEXT("ABR tried to activate a bad AdaptationSet!")));
@@ -2670,7 +2797,8 @@ void FActiveHLSPlaylist::FPlayPeriod::SetTimestampAdjustIfNecessary(const TShare
 
 IManifest::FResult FActiveHLSPlaylist::FPlayPeriod::GetStartingSegment(TSharedPtrTS<IStreamSegment>& OutSegment, const FPlayerSequenceState& InSequenceState, const FPlayStartPosition& InStartPosition, ESearchType InSearchType)
 {
-	if (!TimelineMediaAsset.IsValid())
+	TSharedPtrTS<FMultiVariantPlaylistHLS::FPathwayStreamInfs> Pwy = TimelineMediaAsset.IsValid() ? TimelineMediaAsset->GetCurrentPathway() : nullptr;
+	if (!Pwy.IsValid())
 	{
 		return IManifest::FResult(IManifest::FResult::EType::NotLoaded);
 	}
@@ -2686,7 +2814,7 @@ IManifest::FResult FActiveHLSPlaylist::FPlayPeriod::GetStartingSegment(TSharedPt
 		{
 			EStreamType StreamType = nStreamTypeIdx==0 ? EStreamType::Video:nStreamTypeIdx==1 ?EStreamType::Audio : EStreamType::Subtitle;
 			LoadReq.Emplace_GetRef().Type = StreamType;
-			FErrorDetail Error = TimelineMediaAsset->GetVariantPlaylist(LoadReq.Last().Request, PlayerSessionServices, StreamType, TimelineMediaAsset->CurrentPathwayId,
+			FErrorDetail Error = TimelineMediaAsset->GetVariantPlaylist(LoadReq.Last().Request, PlayerSessionServices, StreamType, Pwy,
 				SelectedTrackStream[nStreamTypeIdx].TrackIndex, SelectedTrackStream[nStreamTypeIdx].StreamIndex,
 				SelectedTrackStream[0].TrackIndex, SelectedTrackStream[0].StreamIndex);
 			if (Error.IsSet())
@@ -2896,9 +3024,10 @@ IManifest::FResult FActiveHLSPlaylist::FPlayPeriod::GetSegment(TSharedPtrTS<IStr
 		return IManifest::FResult(IManifest::FResult::EType::NotFound);
 	}
 
+	auto Pwy = TimelineMediaAsset->GetCurrentPathway();
 	FStreamLoadRequest LoadReq;
 	LoadReq.Type = InSegment->StreamType;
-	FErrorDetail Error = TimelineMediaAsset->GetVariantPlaylist(LoadReq.Request, PlayerSessionServices, InSegment->StreamType, TimelineMediaAsset->CurrentPathwayId,
+	FErrorDetail Error = TimelineMediaAsset->GetVariantPlaylist(LoadReq.Request, PlayerSessionServices, InSegment->StreamType, Pwy,
 		SelectedTrackStream[SelectedTrackTypeIndex].TrackIndex, SelectedTrackStream[SelectedTrackTypeIndex].StreamIndex,
 		SelectedTrackStream[0].TrackIndex, SelectedTrackStream[0].StreamIndex);
 	if (Error.IsSet())
@@ -3183,7 +3312,7 @@ void FActiveHLSPlaylist::FPlayPeriod::ValidateDownloadedSegmentDuration(const FS
 		if (AbsDelta > 1.0)
 		{
 			FURL_RFC3986 MediaURL, PlaylistURL;
-			MediaURL.Parse(InRequest->DownloadStats.URL);
+			MediaURL.Parse(InRequest->DownloadStats.URL.URL);
 			PlaylistURL.Parse(InRequest->HLS.Playlist.IsValid() ? InRequest->HLS.Playlist->URL : TEXT(""));
 			PlayerSessionServices->PostLog(Facility::EFacility::HLSPlaylistHandler, IInfoLog::ELevel::Warning, FString::Printf(TEXT("Media segment duration for segment %s in variant playlist %s was given as %.3f seconds but really was %.3f seconds!"), *MediaURL.GetLastPathComponent(), *PlaylistURL.GetLastPathComponent(), InRequest->DownloadStats.Duration, InRequest->DownloadStats.DurationDownloaded));
 		}

@@ -41,10 +41,10 @@ struct FSegmentInformationCommon
 {
 	struct FURL
 	{
-		FString URL;
+		FMediaURL Url;
 		FString Range;
-		FString CDN;
 		FString CustomHeader;
+		int64 SteeringID = 0;
 	};
 	struct FInbandEventStream
 	{
@@ -72,7 +72,6 @@ struct FSegmentInformationCommon
 	int64 MediaLocalLastAUTime = 0;				// Time at which the last AU to use in thie segment ends in media local time
 	int64 MediaLocalFirstPTS = 0;
 	uint32 Timescale = 0;						// Local media timescale
-	TMediaOptionalValue<bool> bAvailabilityTimeComplete;
 	bool bLowLatencyChunkedEncodingExpected = false;
 	bool bFrameAccuracyRequired = false;		// true if the segment was located for frame accurate seeking.
 	bool bIsSideload = false;					// true if this is a side-loaded resource to be fetched and cached.
@@ -90,8 +89,6 @@ struct FSegmentInformationCommon
 	EContainerType ContainerType = EContainerType::ISO14496_12;
 	int64 NumberOfBytes = 0;
 	int64 FirstByteOffset = 0;
-// NOT NEEDED, REMOVE!
-	FTimeValue PeriodLocalSegmentStartTime;
 
 	FTimeValue CalculateASAST(const FTimeValue& AST, const FTimeValue& PeriodStart, bool bIsStatic)
 	{

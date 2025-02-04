@@ -21,7 +21,7 @@
 #include "Player/PlayerEntityCache.h"
 #include "Player/AdaptivePlayerOptionKeynames.h"
 #include "Player/DRM/DRMManager.h"
-
+#include "Player/ContentSteeringHandler.h"
 
 DECLARE_CYCLE_STAT(TEXT("FRepresentation::FindSegment"), STAT_ElectraPlayer_DASH_FindSegment, STATGROUP_ElectraPlayer);
 
@@ -529,6 +529,15 @@ void FManifestDASH::TriggerPlaylistRefresh()
 	{
 		IPlaylistReaderDASH* Reader = static_cast<IPlaylistReaderDASH*>(PlayerSessionServices->GetManifestReader().Get());
 		Reader->RequestMPDUpdate(IPlaylistReaderDASH::EMPDRequestType::GetLatestSegment);
+	}
+}
+
+void FManifestDASH::ReachedStableBuffer()
+{
+	TSharedPtrTS<FManifestDASHInternal> Manifest = CurrentManifest;
+	if (Manifest.IsValid())
+	{
+		PlayerSessionServices->GetContentSteeringHandler()->ReachedStableBuffer();
 	}
 }
 
@@ -2013,11 +2022,11 @@ void FDASHPlayPeriod::HandleRepresentationInitSegmentLoading(const TArray<FInitS
 			is.bRequested = true;
 
 			IPlayerEntityCache::FCacheItem CachedItem;
-			if (!PlayerSessionServices->GetEntityCache()->GetCachedEntity(CachedItem, is.InitSegmentInfo.InitializationURL.URL, is.InitSegmentInfo.InitializationURL.Range))
+			if (!PlayerSessionServices->GetEntityCache()->GetCachedEntity(CachedItem, is.InitSegmentInfo.InitializationURL.Url.URL, is.InitSegmentInfo.InitializationURL.Range))
 			{
 				is.LoadRequest = MakeSharedTS<FMPDLoadRequestDASH>();
 				is.LoadRequest->LoadType = FMPDLoadRequestDASH::ELoadType::Segment;
-				is.LoadRequest->URL = is.InitSegmentInfo.InitializationURL.URL;
+				is.LoadRequest->Url.URL = is.InitSegmentInfo.InitializationURL.Url.URL;
 				is.LoadRequest->Range = is.InitSegmentInfo.InitializationURL.Range;
 				if (is.InitSegmentInfo.InitializationURL.CustomHeader.Len())
 				{
@@ -2066,7 +2075,7 @@ void FDASHPlayPeriod::InitSegmentMP4DownloadComplete(TSharedPtrTS<FMPDLoadReques
 			{
 				// Add this to the entity cache in case it needs to be retrieved again.
 				IPlayerEntityCache::FCacheItem CacheItem;
-				CacheItem.URL = LoadRequest->URL;
+				CacheItem.URL = LoadRequest->Url.URL;
 				CacheItem.Range = LoadRequest->Range;
 				CacheItem.Parsed14496_12Data = Init;
 				PlayerSessionServices->GetEntityCache()->CacheEntity(CacheItem);
@@ -2146,7 +2155,7 @@ FTimeValue CalculateSegmentAvailabilityTimeOffset(const TArray<TSharedPtrTS<FDas
 }
 
 
-
+#if 0
 TMediaOptionalValue<bool> GetSegmentAvailabilityTimeComplete(const TArray<TSharedPtrTS<FDashMPD_SegmentBaseType>>& Arr)
 {
 	TMediaOptionalValue<bool> TimeComplete;
@@ -2186,7 +2195,7 @@ TMediaOptionalValue<bool> GetSegmentAvailabilityTimeComplete(const TArray<TShare
 	}
 	return TimeComplete;
 }
-
+#endif
 }
 
 
@@ -2207,71 +2216,90 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 
 		bNeedsSegmentIndex = false;
 
-		// We sort of need an index to figure out segment sizes and durations.
-		FString IndexRange = GET_ATTR(SegmentBase, GetIndexRange(), Len(), FString());
-		// If the index range is empty check if there is a RepresentationIndex. It should not be to specify the index URL but it may be there to specify the range!
-		if (IndexRange.IsEmpty())
+  		// Get the index, if any.
+		TSharedPtrTS<FDashMPD_URLType> RepresentationIndex = GET_ATTR(SegmentBase, GetRepresentationIndex(), IsValid(), TSharedPtrTS<FDashMPD_URLType>());
+		FString RepresentationIndexSegmentURL, RepresentationIndexSegmentURLRange;
+		if (RepresentationIndex.IsValid())
 		{
-			TSharedPtrTS<FDashMPD_URLType> RepresentationIndex = GET_ATTR(SegmentBase, GetRepresentationIndex(), IsValid(), TSharedPtrTS<FDashMPD_URLType>());
-			if (RepresentationIndex.IsValid())
+			RepresentationIndexSegmentURLRange = RepresentationIndex->GetRange();
+			RepresentationIndexSegmentURL = RepresentationIndex->GetSourceURL();
+			if (RepresentationIndexSegmentURL.Len())
 			{
-				IndexRange = RepresentationIndex->GetRange();
-				if (!RepresentationIndex->GetSourceURL().IsEmpty())
-				{
-					LogMessage(InPlayerSessionServices, IInfoLog::ELevel::Warning, FString::Printf(TEXT("Ignoring <RepresentationIndex> element URL present for <SegmentBase> of representation \"%s\""), *MPDRepresentation->GetID()));
-				}
+				LogMessage(InPlayerSessionServices, IInfoLog::ELevel::Warning, FString::Printf(TEXT("The <RepresentationIndex> within a <SegmentBase> specifies a URL, which is probably not correct.")));
+				/*
+					Ignore this URL since it is not clear what that means.
+					With <SegmentBase> the segment index is a `sidx` box and with almost 100% certainty the base segment file
+					will be a fragmented fmp4 consisting of several `moof`+`mdat` boxes, in which case the base address of the
+					moof will be the byte following the `sidx` box, but how would that work if this is represented by a
+					_different_ file? At what byte offset is the first `moof` to be found then?
+
+					This is expressed in section 8.3.3 of ISO/IEC 23009-1:2022
+				*/
+				RepresentationIndexSegmentURL.Empty();
 			}
 		}
-		if (!IndexRange.IsEmpty())
+		FString IndexRangeAttribute = GET_ATTR(SegmentBase, GetIndexRange(), Len(), FString());
+		if (RepresentationIndexSegmentURLRange.Len() && IndexRangeAttribute.Len() && !RepresentationIndexSegmentURLRange.Equals(IndexRangeAttribute))
+		{
+			PostError(InPlayerSessionServices, FString::Printf(TEXT("The <RepresentationIndex> within a <SegmentBase> specifies a byte range different from the @indexRange attribute")), ERRCODE_DASH_MPD_BAD_REPRESENTATION);
+			return FManifestDASHInternal::FRepresentation::ESearchResult::BadType;
+		}
+		if (RepresentationIndexSegmentURLRange.IsEmpty())
+		{
+			RepresentationIndexSegmentURLRange = IndexRangeAttribute;
+		}
+		if (RepresentationIndexSegmentURLRange.IsEmpty())
+		{
+			PostError(InPlayerSessionServices, FString::Printf(TEXT("The <SegmentBase> does not specify any byte range for the index")), ERRCODE_DASH_MPD_BAD_REPRESENTATION);
+			return FManifestDASHInternal::FRepresentation::ESearchResult::BadType;
+		}
+
+
+		// If there is a range for the index, remember it since forms the base address for moof addressing.
+		if (RepresentationIndexSegmentURLRange.Len())
 		{
 			ElectraHTTPStream::FHttpRange r;
-			r.Set(IndexRange);
-			if (r.IsSet())
-			{
-				check(r.GetStart() >= 0);
-				check(r.GetEndIncluding() > 0);
-				SegmentIndexRangeStart = r.GetStart();
-				SegmentIndexRangeSize = r.GetEndIncluding() + 1 - SegmentIndexRangeStart;
-			}
+			r.Set(RepresentationIndexSegmentURLRange);
+			SegmentIndexRangeStart = r.GetStart();
+			SegmentIndexRangeSize = r.GetEndIncluding() + 1 - SegmentIndexRangeStart;
+		}
 
-			FString PreferredServiceLocation;
-			DashUtils::GetPlayerOption(InPlayerSessionServices, PreferredServiceLocation, DASH::OptionKey_CurrentCDN, FString());
-			// Get the relevant <BaseURL> elements from the hierarchy.
-			TArray<TSharedPtrTS<const FDashMPD_BaseURLType>> OutBaseURLs;
-			DASHUrlHelpers::GetAllHierarchyBaseURLs(InPlayerSessionServices, OutBaseURLs, MPDRepresentation, *PreferredServiceLocation);
-			if (OutBaseURLs.Num() == 0)
-			{
-				PostError(InPlayerSessionServices, FString::Printf(TEXT("Representation \"%s\" has no <BaseURL> element on any hierarchy level!"), *MPDRepresentation->GetID()), ERRCODE_DASH_MPD_BAD_REPRESENTATION);
-				bIsUsable = false;
-				return FManifestDASHInternal::FRepresentation::ESearchResult::BadType;
-			}
-			// Generate the absolute URL
-			FString DocumentURL = MPDRepresentation->GetDocumentURL();
-			FString URL, RequestHeader;
-			FTimeValue UrlATO;
-			TMediaOptionalValue<bool> bATOComplete;
-			if (!DASHUrlHelpers::BuildAbsoluteElementURL(URL, UrlATO, bATOComplete, DocumentURL, OutBaseURLs, FString()))
-			{
-				PostError(InPlayerSessionServices, FString::Printf(TEXT("Representation \"%s\" failed to resolve URL to an absolute URL!"), *MPDRepresentation->GetID()), ERRCODE_DASH_MPD_BAD_REPRESENTATION);
-				bIsUsable = false;
-				return FManifestDASHInternal::FRepresentation::ESearchResult::BadType;
-			}
-
+		if (RepresentationIndexSegmentURLRange.Len() || RepresentationIndexSegmentURL.Len())
+		{
 			// The URL query might need to be changed. Look for the UrlQuery properties.
 			TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>> UrlQueries;
 			DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueries, MPDRepresentation, DASHUrlHelpers::EUrlQueryRequestType::Segment, true);
-			FErrorDetail Error = DASHUrlHelpers::ApplyUrlQueries(InPlayerSessionServices, DocumentURL, URL, RequestHeader, UrlQueries);
-			if (Error.IsSet())
+
+			TArray<DASHUrlHelpers::FDASHMediaURL> CandidateURLs;
+
+			DASHUrlHelpers::FDASHMediaURL RootDocument;
+			RootDocument.URL = MPDRepresentation->GetDocumentURL();
+			// The MPD has no @serviceLocation or the DVB properties. According to DVB-DASH the @serviceLocation is the URL itself and the attributes default to 1.
+			RootDocument.CDN = RootDocument.URL;
+			if (!InPlayerSessionServices->GetContentSteeringHandler()->IsDVBDash())
 			{
-				PostError(InPlayerSessionServices, Error);
-				bIsUsable = false;
+				FURL_RFC3986 RootDocURL;
+				RootDocURL.Parse(RootDocument.URL);
+				RootDocument.CDN = RootDocURL.GetHost();
+			}
+			RootDocument.DVBpriority = 1;
+			RootDocument.DVBweight = 1;
+			DASHUrlHelpers::GetAllCandidateBaseURLs(CandidateURLs, MPDRepresentation, RootDocument, InPlayerSessionServices->GetContentSteeringHandler()->IsDVBDash());
+			// Build a list we can pass to the steering handler.
+			TArray<FContentSteeringHandler::FCandidateURL> SteeringCandidates;
+			FString SteeringMessage;
+			PrepareSteeringCandidates(SteeringCandidates, InPlayerSessionServices, RootDocument.URL, CandidateURLs, UrlQueries, RepresentationIndexSegmentURL);
+			FContentSteeringHandler::FSelectedCandidateURL ChosenIndex = InPlayerSessionServices->GetContentSteeringHandler()->SelectBestCandidateFrom(SteeringMessage, FContentSteeringHandler::ESelectFor::Segment, SteeringCandidates);
+			if (ChosenIndex.MediaURL.URL.IsEmpty())
+			{
+				PostError(InPlayerSessionServices, SteeringMessage, ERRCODE_DASH_MPD_BAD_REPRESENTATION);
 				return FManifestDASHInternal::FRepresentation::ESearchResult::BadType;
 			}
-			URL = DASHUrlHelpers::ApplyAnnexEByteRange(URL, IndexRange, OutBaseURLs);
+			ChosenIndex.MediaURL.URL = DASHUrlHelpers::ApplyAnnexEByteRange(ChosenIndex.MediaURL.URL, RepresentationIndexSegmentURLRange, ChosenIndex.AdditionalParams.GetValue(DASHUrlHelpers::SteerOption_ByteRange).SafeGetFString());
 
 			// Check with entity cache if the index has been retrieved before.
 			IPlayerEntityCache::FCacheItem CachedItem;
-			if (InPlayerSessionServices->GetEntityCache()->GetCachedEntity(CachedItem, URL, IndexRange))
+			if (InPlayerSessionServices->GetEntityCache()->GetCachedEntity(CachedItem, ChosenIndex.MediaURL.URL, RepresentationIndexSegmentURLRange))
 			{
 				// Already cached. Use it.
 				SegmentIndexMP4 = CachedItem.Parsed14496_12Data;
@@ -2279,13 +2307,14 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 			}
 			else
 			{
+				FString RequestHeader = ChosenIndex.AdditionalParams.GetValue(DASHUrlHelpers::SteerOption_AnnexIRequestHeader).SafeGetFString();
 				if (GetStreamContainerType() == EStreamContainerType::ISO14496_12)
 				{
 					// Create the request.
 					TSharedPtrTS<FMPDLoadRequestDASH> LoadReq = MakeSharedTS<FMPDLoadRequestDASH>();
 					LoadReq->LoadType = FMPDLoadRequestDASH::ELoadType::Segment;
-					LoadReq->URL = URL;
-					LoadReq->Range = IndexRange;
+					LoadReq->Url.URL = ChosenIndex.MediaURL.URL;
+					LoadReq->Range = RepresentationIndexSegmentURLRange;
 					if (RequestHeader.Len())
 					{
 						LoadReq->Headers.Emplace(HTTP::FHTTPHeader(DASH::HTTPHeaderOptionName, RequestHeader));
@@ -2310,8 +2339,8 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 					}
 
 					LoadReq->LoadType = FMPDLoadRequestDASH::ELoadType::Segment;
-					LoadReq->URL = URL;
-					LoadReq->Range = IndexRange;
+					LoadReq->Url.URL = ChosenIndex.MediaURL.URL;;
+					LoadReq->Range = RepresentationIndexSegmentURLRange;
 					if (RequestHeader.Len())
 					{
 						LoadReq->Headers.Emplace(HTTP::FHTTPHeader(DASH::HTTPHeaderOptionName, RequestHeader));
@@ -2337,76 +2366,127 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 }
 
 
+void FManifestDASHInternal::FRepresentation::PrepareSteeringCandidates(TArray<FContentSteeringHandler::FCandidateURL>& OutSteeringCandidates, IPlayerSessionServices* InPlayerSessionServices, const FString& InDocumentURL, const TArray<DASHUrlHelpers::FDASHMediaURL>& InCandidateURLs, const TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>>& InUrlQueries, const FString& InTemplateURL)
+{
+	OutSteeringCandidates.Empty();
+	for(auto& cand : InCandidateURLs)
+	{
+		FContentSteeringHandler::FCandidateURL& sc(OutSteeringCandidates.Emplace_GetRef());
+		sc.MediaURL = cand;
+
+		// Resolve with media template string.
+		if (InTemplateURL.Len())
+		{
+			FURL_RFC3986 AbsoluteURL;
+			AbsoluteURL.Parse(sc.MediaURL.URL);
+			AbsoluteURL.ResolveWith(InTemplateURL);
+			sc.MediaURL.URL = AbsoluteURL.Get();
+		}
+		// Apply any of the Annex I UrlQuery elements
+		FString AnnexIRequestHeader;
+		DASHUrlHelpers::ApplyUrlQueries(InPlayerSessionServices, InDocumentURL, sc.MediaURL.URL, AnnexIRequestHeader, InUrlQueries);
+
+		// Set DASH specific URL parameters the steering handler does not need.
+		// Since the steering handler may clone a CDN on demand it needs to copy these values into the clone
+		// so the best way to do that is to set them in a dictionary.
+		sc.AdditionalParams.Set(DASHUrlHelpers::SteerOption_ByteRange, FVariantValue(cand.ByteRange));
+		sc.AdditionalParams.Set(DASHUrlHelpers::SteerOption_ATO, FVariantValue(cand.ATO));
+		sc.AdditionalParams.Set(DASHUrlHelpers::SteerOption_ATOComplete, FVariantValue((int64)(cand.ATOComplete.IsSet()?(cand.ATOComplete.Value()?1:0):-1)));
+		sc.AdditionalParams.Set(DASHUrlHelpers::SteerOption_AnnexIRequestHeader, FVariantValue(AnnexIRequestHeader));
+	}
+}
+
 bool FManifestDASHInternal::FRepresentation::PrepareDownloadURLs(IPlayerSessionServices* InPlayerSessionServices, FSegmentInformationCommon& InOutSegmentInfo, const TArray<TSharedPtrTS<FDashMPD_SegmentBaseType>>& SegmentBase)
 {
 	TSharedPtrTS<FDashMPD_RepresentationType> MPDRepresentation = Representation.Pin();
 
 	// Get the initialization, if any. If there is none the representation is supposed to be self-initializing.
 	TSharedPtrTS<FDashMPD_URLType> Initialization = GET_ATTR(SegmentBase, GetInitialization(), IsValid(), TSharedPtrTS<FDashMPD_URLType>());
+	FString InitializationSegmentURL, InitializationSegmentURLRange;
 	if (Initialization.IsValid())
 	{
-		InOutSegmentInfo.InitializationURL.Range = Initialization->GetRange();
-		if (!Initialization->GetSourceURL().IsEmpty())
-		{
-			LogMessage(InPlayerSessionServices, IInfoLog::ELevel::Warning, FString::Printf(TEXT("Ignoring <Initialization> element URL present for <SegmentBase> of representation \"%s\""), *MPDRepresentation->GetID()));
-		}
-	}
-
-	FString PreferredServiceLocation;
-	DashUtils::GetPlayerOption(InPlayerSessionServices, PreferredServiceLocation, DASH::OptionKey_CurrentCDN, FString());
-	// Get the relevant <BaseURL> elements from the hierarchy.
-	TArray<TSharedPtrTS<const FDashMPD_BaseURLType>> OutBaseURLs;
-	DASHUrlHelpers::GetAllHierarchyBaseURLs(InPlayerSessionServices, OutBaseURLs, MPDRepresentation, *PreferredServiceLocation);
-	if (OutBaseURLs.Num() == 0)
-	{
-		PostError(InPlayerSessionServices, FString::Printf(TEXT("Representation \"%s\" has no <BaseURL> element on any hierarchy level!"), *MPDRepresentation->GetID()), ERRCODE_DASH_MPD_BAD_REPRESENTATION);
-		return false;
-	}
-	// Generate the absolute URL
-	FString DocumentURL = MPDRepresentation->GetDocumentURL();
-	FString URL, RequestHeader;
-	FTimeValue UrlATO;
-	TMediaOptionalValue<bool> bATOComplete;
-	if (!DASHUrlHelpers::BuildAbsoluteElementURL(URL, UrlATO, bATOComplete, DocumentURL, OutBaseURLs, FString()))
-	{
-		PostError(InPlayerSessionServices, FString::Printf(TEXT("Representation \"%s\" failed to resolve URL to an absolute URL!"), *MPDRepresentation->GetID()), ERRCODE_DASH_MPD_BAD_REPRESENTATION);
-		return false;
+		InitializationSegmentURLRange = Initialization->GetRange();
+		InitializationSegmentURL = Initialization->GetSourceURL();
 	}
 
 	// The URL query might need to be changed. Look for the UrlQuery properties.
 	TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>> UrlQueries;
 	DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueries, MPDRepresentation, DASHUrlHelpers::EUrlQueryRequestType::Segment, true);
-	FErrorDetail Error = DASHUrlHelpers::ApplyUrlQueries(InPlayerSessionServices, DocumentURL, URL, RequestHeader, UrlQueries);
-	if (Error.IsSet())
+
+	TArray<DASHUrlHelpers::FDASHMediaURL> CandidateURLs;
+
+	DASHUrlHelpers::FDASHMediaURL RootDocument;
+	RootDocument.URL = MPDRepresentation->GetDocumentURL();
+	// The MPD has no @serviceLocation or the DVB properties. According to DVB-DASH the @serviceLocation is the URL itself and the attributes default to 1.
+	RootDocument.CDN = RootDocument.URL;
+	if (!InPlayerSessionServices->GetContentSteeringHandler()->IsDVBDash())
 	{
-		PostError(InPlayerSessionServices, Error);
+		FURL_RFC3986 RootDocURL;
+		RootDocURL.Parse(RootDocument.URL);
+		RootDocument.CDN = RootDocURL.GetHost();
+	}
+	RootDocument.DVBpriority = 1;
+	RootDocument.DVBweight = 1;
+	DASHUrlHelpers::GetAllCandidateBaseURLs(CandidateURLs, MPDRepresentation, RootDocument, InPlayerSessionServices->GetContentSteeringHandler()->IsDVBDash());
+	// Build a list we can pass to the steering handler.
+	TArray<FContentSteeringHandler::FCandidateURL> SteeringCandidates;
+	PrepareSteeringCandidates(SteeringCandidates, InPlayerSessionServices, RootDocument.URL, CandidateURLs, UrlQueries, FString());
+	// Have the steering handler select the desired CDN, potentially cloning an existing one on demand.
+	FString SteeringMessage;
+	FContentSteeringHandler::FSelectedCandidateURL ChosenMedia = InPlayerSessionServices->GetContentSteeringHandler()->SelectBestCandidateFrom(SteeringMessage, FContentSteeringHandler::ESelectFor::Segment, SteeringCandidates);
+	if (ChosenMedia.MediaURL.URL.IsEmpty())
+	{
+		PostError(InPlayerSessionServices, SteeringMessage, ERRCODE_DASH_MPD_BAD_REPRESENTATION);
 		return false;
 	}
 
-	if (Initialization.IsValid())
-	{
-		InOutSegmentInfo.InitializationURL.URL = DASHUrlHelpers::ApplyAnnexEByteRange(URL, InOutSegmentInfo.InitializationURL.Range, OutBaseURLs);
-		InOutSegmentInfo.InitializationURL.CDN = PreferredServiceLocation;
-		InOutSegmentInfo.InitializationURL.CustomHeader = RequestHeader;
-	}
-
+	// Setup the media URL parameters in the segment request.
+	InOutSegmentInfo.MediaURL.Url = ChosenMedia.MediaURL;
+	InOutSegmentInfo.MediaURL.CustomHeader = ChosenMedia.AdditionalParams.GetValue(DASHUrlHelpers::SteerOption_AnnexIRequestHeader).SafeGetFString();
+	InOutSegmentInfo.MediaURL.SteeringID = ChosenMedia.SteeringID;
+	// Content range?
 	if (InOutSegmentInfo.FirstByteOffset && InOutSegmentInfo.NumberOfBytes)
 	{
 		ElectraHTTPStream::FHttpRange r;
 		r.SetStart(InOutSegmentInfo.FirstByteOffset);
 		r.SetEndIncluding(InOutSegmentInfo.FirstByteOffset + InOutSegmentInfo.NumberOfBytes - 1);
 		InOutSegmentInfo.MediaURL.Range = r.GetString();
+		InOutSegmentInfo.MediaURL.Url.URL = DASHUrlHelpers::ApplyAnnexEByteRange(InOutSegmentInfo.MediaURL.Url.URL, InOutSegmentInfo.MediaURL.Range, ChosenMedia.AdditionalParams.GetValue(DASHUrlHelpers::SteerOption_ByteRange).SafeGetFString());
 	}
-	InOutSegmentInfo.MediaURL.URL = DASHUrlHelpers::ApplyAnnexEByteRange(URL, InOutSegmentInfo.MediaURL.Range, OutBaseURLs);
-	InOutSegmentInfo.MediaURL.CDN = PreferredServiceLocation;
-	InOutSegmentInfo.MediaURL.CustomHeader = RequestHeader;
 
-	// Add any availabilityTimeOffset from the <BaseURL>.
-	InOutSegmentInfo.ATO += UrlATO;
-	if (!InOutSegmentInfo.bAvailabilityTimeComplete.IsSet())
+	// Now do the same for the initialization segment if there is a dedicated one.
+	if (InitializationSegmentURL.Len())
 	{
-		InOutSegmentInfo.bAvailabilityTimeComplete = bATOComplete;
+		PrepareSteeringCandidates(SteeringCandidates, InPlayerSessionServices, RootDocument.URL, CandidateURLs, UrlQueries, InitializationSegmentURL);
+		FContentSteeringHandler::FSelectedCandidateURL ChosenInit = InPlayerSessionServices->GetContentSteeringHandler()->SelectBestCandidateFrom(SteeringMessage, FContentSteeringHandler::ESelectFor::Segment, SteeringCandidates);
+		if (ChosenInit.MediaURL.URL.IsEmpty())
+		{
+			PostError(InPlayerSessionServices, SteeringMessage, ERRCODE_DASH_MPD_BAD_REPRESENTATION);
+			return false;
+		}
+
+		// Setup the init URL parameters in the segment request.
+		InOutSegmentInfo.InitializationURL.Url = ChosenInit.MediaURL;
+		InOutSegmentInfo.InitializationURL.CustomHeader = ChosenInit.AdditionalParams.GetValue(DASHUrlHelpers::SteerOption_AnnexIRequestHeader).SafeGetFString();
+		InOutSegmentInfo.InitializationURL.SteeringID = ChosenInit.SteeringID;
+		InOutSegmentInfo.InitializationURL.Range = InitializationSegmentURLRange;
+		InOutSegmentInfo.InitializationURL.Url.URL = DASHUrlHelpers::ApplyAnnexEByteRange(InOutSegmentInfo.InitializationURL.Url.URL, InOutSegmentInfo.InitializationURL.Range, ChosenInit.AdditionalParams.GetValue(DASHUrlHelpers::SteerOption_ByteRange).SafeGetFString());
 	}
+	else
+	{
+		// The init segment is part of the media segment, so we can just copy this across.
+		InOutSegmentInfo.InitializationURL = InOutSegmentInfo.MediaURL;
+		// Except for the byte range, which is different.
+		InOutSegmentInfo.InitializationURL.Range = InitializationSegmentURLRange;
+		InOutSegmentInfo.InitializationURL.Url.URL = DASHUrlHelpers::ApplyAnnexEByteRange(InOutSegmentInfo.InitializationURL.Url.URL, InOutSegmentInfo.InitializationURL.Range, ChosenMedia.AdditionalParams.GetValue(DASHUrlHelpers::SteerOption_ByteRange).SafeGetFString());
+	}
+
+	// Finally apply the ATO of the media segment as the ATO in general.
+	// We load init segments only when requesting media segments at which time the init segment needs
+	// to be available anyway.
+	InOutSegmentInfo.ATO += ChosenMedia.AdditionalParams.GetValue(DASHUrlHelpers::SteerOption_ATO).SafeGetTimeValue(FTimeValue::GetZero());
+
+	// Set up additional things.
 	InOutSegmentInfo.bLowLatencyChunkedEncodingExpected = bAvailableAsLowLatency.GetWithDefault(false);
 	InOutSegmentInfo.ContainerType = StreamContainerType == EStreamContainerType::ISO14496_12 ? FSegmentInformationCommon::EContainerType::ISO14496_12 : FSegmentInformationCommon::EContainerType::Matroska;
 	return true;
@@ -2446,72 +2526,69 @@ bool FManifestDASHInternal::FRepresentation::PrepareDownloadURLs(IPlayerSessionS
 	FString MediaTemplateURL = ApplyTemplateStrings(MediaTemplate, InOutSegmentInfo);
 	FString InitTemplateURL = ApplyTemplateStrings(InitializationTemplate, InOutSegmentInfo);
 
-	// Get the preferred CDN and the <BaseURL> and <UrlQueryInfo> elements affecting the URL assembly.
-	FString PreferredServiceLocation;
-	DashUtils::GetPlayerOption(InPlayerSessionServices, PreferredServiceLocation, DASH::OptionKey_CurrentCDN, FString());
-	// Get the relevant <BaseURL> elements from the hierarchy.
-	TArray<TSharedPtrTS<const FDashMPD_BaseURLType>> OutBaseURLs;
-	DASHUrlHelpers::GetAllHierarchyBaseURLs(InPlayerSessionServices, OutBaseURLs, MPDRepresentation, *PreferredServiceLocation);
 	// The URL query might need to be changed. Look for the UrlQuery properties.
 	TArray<TSharedPtrTS<FDashMPD_UrlQueryInfoType>> UrlQueries;
 	DASHUrlHelpers::GetAllHierarchyUrlQueries(UrlQueries, MPDRepresentation, DASHUrlHelpers::EUrlQueryRequestType::Segment, true);
 
-	// Generate the absolute media URL
-	FString DocumentURL = MPDRepresentation->GetDocumentURL();
-	FString MediaURL, MediaRequestHeader;
-	FTimeValue MediaUrlATO;
-	TMediaOptionalValue<bool> bMediaATOComplete;
-	if (!DASHUrlHelpers::BuildAbsoluteElementURL(MediaURL, MediaUrlATO, bMediaATOComplete, DocumentURL, OutBaseURLs, MediaTemplateURL))
-	{
-		PostError(InPlayerSessionServices, FString::Printf(TEXT("Representation \"%s\" failed to resolve media segment URL to an absolute URL!"), *MPDRepresentation->GetID()), ERRCODE_DASH_MPD_BAD_REPRESENTATION);
-		return false;
-	}
-	FErrorDetail Error = DASHUrlHelpers::ApplyUrlQueries(InPlayerSessionServices, DocumentURL, MediaURL, MediaRequestHeader, UrlQueries);
-	if (Error.IsSet())
-	{
-		PostError(InPlayerSessionServices, Error);
-		return false;
-	}
+	TArray<DASHUrlHelpers::FDASHMediaURL> CandidateURLs;
 
-	// And also generate the absolute init segment URL
-	FString InitURL, InitRequestHeader;
-	FTimeValue InitUrlATO;
-	TMediaOptionalValue<bool> bInitATOComplete;
-	if (!DASHUrlHelpers::BuildAbsoluteElementURL(InitURL, InitUrlATO, bInitATOComplete, DocumentURL, OutBaseURLs, InitTemplateURL))
+	DASHUrlHelpers::FDASHMediaURL RootDocument;
+	RootDocument.URL = MPDRepresentation->GetDocumentURL();
+	// The MPD has no @serviceLocation or the DVB properties. According to DVB-DASH the @serviceLocation is the URL itself and the attributes default to 1.
+	RootDocument.CDN = RootDocument.URL;
+	if (!InPlayerSessionServices->GetContentSteeringHandler()->IsDVBDash())
 	{
-		PostError(InPlayerSessionServices, FString::Printf(TEXT("Representation \"%s\" failed to resolve init segment URL to an absolute URL!"), *MPDRepresentation->GetID()), ERRCODE_DASH_MPD_BAD_REPRESENTATION);
-		return false;
+		FURL_RFC3986 RootDocURL;
+		RootDocURL.Parse(RootDocument.URL);
+		RootDocument.CDN = RootDocURL.GetHost();
 	}
-	Error = DASHUrlHelpers::ApplyUrlQueries(InPlayerSessionServices, DocumentURL, InitURL, InitRequestHeader, UrlQueries);
-	if (Error.IsSet())
+	RootDocument.DVBpriority = 1;
+	RootDocument.DVBweight = 1;
+	DASHUrlHelpers::GetAllCandidateBaseURLs(CandidateURLs, MPDRepresentation, RootDocument, InPlayerSessionServices->GetContentSteeringHandler()->IsDVBDash());
+	// Build a list we can pass to the steering handler.
+	TArray<FContentSteeringHandler::FCandidateURL> SteeringCandidates;
+	PrepareSteeringCandidates(SteeringCandidates, InPlayerSessionServices, RootDocument.URL, CandidateURLs, UrlQueries, MediaTemplateURL);
+	// Have the steering handler select the desired CDN, potentially cloning an existing one on demand.
+	FString SteeringMessage;
+	FContentSteeringHandler::FSelectedCandidateURL ChosenMedia = InPlayerSessionServices->GetContentSteeringHandler()->SelectBestCandidateFrom(SteeringMessage, FContentSteeringHandler::ESelectFor::Segment, SteeringCandidates);
+	if (ChosenMedia.MediaURL.URL.IsEmpty())
 	{
-		PostError(InPlayerSessionServices, Error);
+		PostError(InPlayerSessionServices, SteeringMessage, ERRCODE_DASH_MPD_BAD_REPRESENTATION);
 		return false;
 	}
 
-	InOutSegmentInfo.InitializationURL.URL = DASHUrlHelpers::ApplyAnnexEByteRange(InitURL, InOutSegmentInfo.InitializationURL.Range, OutBaseURLs);
-	InOutSegmentInfo.InitializationURL.CDN = PreferredServiceLocation;
-	InOutSegmentInfo.InitializationURL.CustomHeader = InitRequestHeader;
+	// Setup the media URL parameters in the segment request.
+	InOutSegmentInfo.MediaURL.Url = ChosenMedia.MediaURL;
+	InOutSegmentInfo.MediaURL.CustomHeader = ChosenMedia.AdditionalParams.GetValue(DASHUrlHelpers::SteerOption_AnnexIRequestHeader).SafeGetFString();
+	InOutSegmentInfo.MediaURL.SteeringID = ChosenMedia.SteeringID;
 
-	if (InOutSegmentInfo.FirstByteOffset && InOutSegmentInfo.NumberOfBytes)
+	// Now do the same for the initialization segment
+	if (!InitTemplateURL.IsEmpty())
 	{
-		ElectraHTTPStream::FHttpRange r;
-		r.SetStart(InOutSegmentInfo.FirstByteOffset);
-		r.SetEndIncluding(InOutSegmentInfo.FirstByteOffset + InOutSegmentInfo.NumberOfBytes - 1);
-		InOutSegmentInfo.MediaURL.Range = r.GetString();
-	}
-	InOutSegmentInfo.MediaURL.URL = DASHUrlHelpers::ApplyAnnexEByteRange(MediaURL, InOutSegmentInfo.MediaURL.Range, OutBaseURLs);
-	InOutSegmentInfo.MediaURL.CDN = PreferredServiceLocation;
-	InOutSegmentInfo.MediaURL.CustomHeader = MediaRequestHeader;
+		PrepareSteeringCandidates(SteeringCandidates, InPlayerSessionServices, RootDocument.URL, CandidateURLs, UrlQueries, InitTemplateURL);
+		FContentSteeringHandler::FSelectedCandidateURL ChosenInit = InPlayerSessionServices->GetContentSteeringHandler()->SelectBestCandidateFrom(SteeringMessage, FContentSteeringHandler::ESelectFor::Segment, SteeringCandidates);
+		if (ChosenInit.MediaURL.URL.IsEmpty())
+		{
+			PostError(InPlayerSessionServices, SteeringMessage, ERRCODE_DASH_MPD_BAD_REPRESENTATION);
+			return false;
+		}
 
-	// Add any availabilityTimeOffset from the <BaseURL>. We use the media ATO since we request the init segment at the same time
-	// as the media segment and the init segment needs to be available at the same time anyway.
-	InOutSegmentInfo.ATO += MediaUrlATO;
-	if (!InOutSegmentInfo.bAvailabilityTimeComplete.IsSet())
-	{
-		InOutSegmentInfo.bAvailabilityTimeComplete = bMediaATOComplete;
+		// Setup the init URL parameters in the segment request.
+		InOutSegmentInfo.InitializationURL.Url = ChosenInit.MediaURL;
+		InOutSegmentInfo.InitializationURL.CustomHeader = ChosenInit.AdditionalParams.GetValue(DASHUrlHelpers::SteerOption_AnnexIRequestHeader).SafeGetFString();
+		InOutSegmentInfo.InitializationURL.SteeringID = ChosenInit.SteeringID;
+		// The init segment may have a byte range if provided through an <Initialization> element in the <SegmentTemplate> and that may need
+		// to be handled according to Annex E byte range request rules.
+		// NOTE: It is *not* possible to have a byte range for the media segments under a <SegmentTemplate>, so we do not do the same above for the media segments.
+		InOutSegmentInfo.InitializationURL.Url.URL = DASHUrlHelpers::ApplyAnnexEByteRange(InOutSegmentInfo.InitializationURL.Url.URL, InOutSegmentInfo.InitializationURL.Range, ChosenInit.AdditionalParams.GetValue(DASHUrlHelpers::SteerOption_ByteRange).SafeGetFString());
 	}
 
+	// Finally apply the ATO of the media segment as the ATO in general.
+	// We load init segments only when requesting media segments at which time the init segment needs
+	// to be available anyway.
+	InOutSegmentInfo.ATO += ChosenMedia.AdditionalParams.GetValue(DASHUrlHelpers::SteerOption_ATO).SafeGetTimeValue(FTimeValue::GetZero());
+
+	// Set up additional things.
 	InOutSegmentInfo.bLowLatencyChunkedEncodingExpected = bAvailableAsLowLatency.GetWithDefault(false);
 	InOutSegmentInfo.ContainerType = StreamContainerType == EStreamContainerType::ISO14496_12 ? FSegmentInformationCommon::EContainerType::ISO14496_12 : FSegmentInformationCommon::EContainerType::Matroska;
 	return true;
@@ -2819,7 +2896,7 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 		LogMessage(InPlayerSessionServices, IInfoLog::ELevel::Warning, FString::Printf(TEXT("Representation timescale (%u) in MPD is not equal to timescale used in the segment index (%u) for Representation \"%s\"."), MPDTimescale, SidxTimescale, *MPDRepresentation->GetID()));
 	}
 	FTimeValue ATO = CalculateSegmentAvailabilityTimeOffset(SegmentBase);
-	TMediaOptionalValue<bool> bATOComplete = GetSegmentAvailabilityTimeComplete(SegmentBase);
+	//TMediaOptionalValue<bool> bATOComplete = GetSegmentAvailabilityTimeComplete(SegmentBase);
 
 
 	// Convert the local media search time to the timescale of the segment index.
@@ -2981,7 +3058,6 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 	// Did we find it?
 	if (bFound && CurrentT < MediaLocalEndTime)
 	{
-		OutSegmentInfo.PeriodLocalSegmentStartTime.SetFromND(CurrentT - PTO, SidxTimescale);
 		OutSegmentInfo.Time = CurrentT;
 		OutSegmentInfo.PTO = PTO;
 		OutSegmentInfo.Duration = CurrentD;
@@ -2992,7 +3068,6 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 		OutSegmentInfo.MediaLocalLastAUTime = MediaLocalEndTime;
 		OutSegmentInfo.Timescale = SidxTimescale;
 		OutSegmentInfo.ATO = ATO;
-		OutSegmentInfo.bAvailabilityTimeComplete = bATOComplete;
 		OutSegmentInfo.bIsLastInPeriod = CurrentT + CurrentD >= MediaLocalEndTime;
 		OutSegmentInfo.bFrameAccuracyRequired = InSearchOptions.bFrameAccurateSearch;
 		CollectInbandEventStreams(InPlayerSessionServices, OutSegmentInfo);
@@ -3044,7 +3119,7 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 	// the search time onto the media internal timeline.
 	int64 PTO = 0;
 	FTimeValue ATO = CalculateSegmentAvailabilityTimeOffset(SegmentBase);
-	TMediaOptionalValue<bool> bATOComplete = GetSegmentAvailabilityTimeComplete(SegmentBase);
+	//TMediaOptionalValue<bool> bATOComplete = GetSegmentAvailabilityTimeComplete(SegmentBase);
 	{
 		uint32 MPDTimescale = GET_ATTR(SegmentBase, GetTimescale(), IsSet(), TMediaOptionalValue<uint32>(1)).Value();
 		uint64 pto = GET_ATTR(SegmentBase, GetPresentationTimeOffset(), IsSet(), TMediaOptionalValue<uint64>(0)).Value();
@@ -3085,7 +3160,6 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 	// Did we find it?
 	if (Error == UEMEDIA_ERROR_OK)
 	{
-		OutSegmentInfo.PeriodLocalSegmentStartTime = TrackIt->GetTimestamp() - FTimeValue(PTO);
 		OutSegmentInfo.Time = TrackIt->GetTimestamp().GetAsHNS();
 		OutSegmentInfo.PTO = PTO;
 		OutSegmentInfo.Duration = TrackIt->GetClusterDuration().GetAsHNS();
@@ -3096,7 +3170,6 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 		OutSegmentInfo.MediaLocalLastAUTime = MediaLocalEndTime;
 		OutSegmentInfo.Timescale = 10000000;
 		OutSegmentInfo.ATO = ATO;
-		OutSegmentInfo.bAvailabilityTimeComplete = bATOComplete;
 		OutSegmentInfo.bIsLastInPeriod = TrackIt->IsLastCluster() || (TrackIt->GetTimestamp() + TrackIt->GetClusterDuration()).GetAsHNS() >= MediaLocalEndTime;
 		OutSegmentInfo.bFrameAccuracyRequired = InSearchOptions.bFrameAccurateSearch;
 		if (!PrepareDownloadURLs(InPlayerSessionServices, OutSegmentInfo, SegmentBase))
@@ -3124,7 +3197,7 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 	TMediaOptionalValue<uint32> Duration = GET_ATTR(SegmentTemplate, GetDuration(), IsSet(), TMediaOptionalValue<uint32>());
 	TMediaOptionalValue<int32> EptDelta = GET_ATTR(SegmentTemplate, GetEptDelta(), IsSet(), TMediaOptionalValue<int32>());
 	FTimeValue ATO = CalculateSegmentAvailabilityTimeOffset(SegmentTemplate);
-	TMediaOptionalValue<bool> bATOComplete = GetSegmentAvailabilityTimeComplete(SegmentTemplate);
+	//TMediaOptionalValue<bool> bATOComplete = GetSegmentAvailabilityTimeComplete(SegmentTemplate);
 
 	// The timescale should in all likelihood not be 1. While certainly allowed an accuracy of only one second is more likely to be
 	// an oversight when building the MPD.
@@ -3234,7 +3307,6 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 		return FManifestDASHInternal::FRepresentation::ESearchResult::PastEOS;
 	}
 
-	OutSegmentInfo.PeriodLocalSegmentStartTime.SetFromND(SegmentNum * (int64)SegmentDuration, MPDTimescale);
 	OutSegmentInfo.Time = PTO + EPTdelta + SegmentNum * (int64)SegmentDuration;
 	OutSegmentInfo.PTO = PTO;
 	OutSegmentInfo.EPTdelta = EPTdelta;
@@ -3247,7 +3319,6 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 	OutSegmentInfo.bIsLastInPeriod = OutSegmentInfo.bMayBeMissing && InSearchOptions.bHasFollowingPeriod;
 	OutSegmentInfo.bFrameAccuracyRequired = InSearchOptions.bFrameAccurateSearch;
 	OutSegmentInfo.ATO = ATO;
-	OutSegmentInfo.bAvailabilityTimeComplete = bATOComplete;
 	CollectInbandEventStreams(InPlayerSessionServices, OutSegmentInfo);
 	SetupProducerReferenceTimeInfo(InPlayerSessionServices, OutSegmentInfo);
 	if (!PrepareDownloadURLs(InPlayerSessionServices, OutSegmentInfo, SegmentTemplate))
@@ -3284,7 +3355,7 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 	uint32 EndNumber = GET_ATTR(SegmentTemplate, GetEndNumber(), IsSet(), TMediaOptionalValue<uint32>(~0U)).Value();
 	//TMediaOptionalValue<uint32> Duration = GET_ATTR(SegmentTemplate, GetDuration(), IsSet(), TMediaOptionalValue<uint32>());
 	FTimeValue ATO = CalculateSegmentAvailabilityTimeOffset(SegmentTemplate);
-	TMediaOptionalValue<bool> bATOComplete = GetSegmentAvailabilityTimeComplete(SegmentTemplate);
+	//TMediaOptionalValue<bool> bATOComplete = GetSegmentAvailabilityTimeComplete(SegmentTemplate);
 
 	// The timescale should in all likelihood not be 1. While certainly allowed an accuracy of only one second is more likely to be
 	// an oversight when building the MPD.
@@ -3563,7 +3634,6 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 	// Did we find it?
 	if (bFound && CurrentT < MediaLocalEndTime)
 	{
-		OutSegmentInfo.PeriodLocalSegmentStartTime.SetFromND(CurrentT - PTO, MPDTimescale);
 		OutSegmentInfo.Time = CurrentT;
 		OutSegmentInfo.PTO = PTO;
 		OutSegmentInfo.Duration = CurrentD;
@@ -3581,7 +3651,6 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 			LogMessage(InPlayerSessionServices, IInfoLog::ELevel::Warning, FString::Printf(TEXT("Representation \"%s\" <SegmentTimeline> gap encountered for needed 't' value of %lld. Replacing with an empty filler segment."), *MPDRepresentation->GetID(), (long long int)CurrentT));
 		}
 		OutSegmentInfo.ATO = ATO;
-		OutSegmentInfo.bAvailabilityTimeComplete = bATOComplete;
 		CollectInbandEventStreams(InPlayerSessionServices, OutSegmentInfo);
 		SetupProducerReferenceTimeInfo(InPlayerSessionServices, OutSegmentInfo);
 		if (!PrepareDownloadURLs(InPlayerSessionServices, OutSegmentInfo, SegmentTemplate))
@@ -3647,7 +3716,6 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 	OutSegmentInfo.MediaLocalLastAUTime = MediaLocalPeriodEnd;
 	OutSegmentInfo.Timescale = Timescale;
 	OutSegmentInfo.ATO.SetToZero();
-	OutSegmentInfo.bAvailabilityTimeComplete.Set(true);
 	OutSegmentInfo.bIsSideload = true;
 	OutSegmentInfo.bIsLastInPeriod = true;
 	TArray<TSharedPtrTS<FDashMPD_SegmentBaseType>> SegmentBase;
@@ -3792,7 +3860,7 @@ void FManifestDASHInternal::FRepresentation::SegmentIndexDownloadComplete(TShare
 						bOk = true;
 						// Add this to the entity cache in case it needs to be retrieved again.
 						IPlayerEntityCache::FCacheItem ci;
-						ci.URL = LoadRequest->URL;
+						ci.URL = LoadRequest->Url.URL;
 						ci.Range = LoadRequest->Range;
 						ci.Parsed14496_12Data = SegmentIndexMP4;
 						LoadRequest->PlayerSessionServices->GetEntityCache()->CacheEntity(ci);
@@ -3818,7 +3886,7 @@ void FManifestDASHInternal::FRepresentation::SegmentIndexDownloadComplete(TShare
 			{
 				TSharedPtrTS<FMPDLoadRequestDASH> NextChainedReq = MakeSharedTS<FMPDLoadRequestDASH>();
 				NextChainedReq->LoadType = FMPDLoadRequestDASH::ELoadType::Segment;
-				NextChainedReq->URL = LoadRequest->URL;
+				NextChainedReq->Url = LoadRequest->Url;
 				NextChainedReq->Range = LoadRequest->Range2;
 				NextChainedReq->Headers = LoadRequest->Headers;
 				NextChainedReq->PlayerSessionServices = LoadRequest->PlayerSessionServices;
@@ -3853,7 +3921,7 @@ void FManifestDASHInternal::FRepresentation::SegmentIndexDownloadComplete(TShare
 					{
 						// Add this to the entity cache in case it needs to be retrieved again.
 						IPlayerEntityCache::FCacheItem ci;
-						ci.URL = LoadRequest->URL;
+						ci.URL = LoadRequest->Url.URL;
 						ci.Range = LoadRequest->Range;
 						ci.ParsedMatroskaData = MKVParser;
 						LoadRequest->PlayerSessionServices->GetEntityCache()->CacheEntity(ci);

@@ -103,6 +103,7 @@ DEF_ELEMENT(OperatingQuality);
 DEF_ELEMENT(OperatingBandwidth);
 DEF_ELEMENT(ServiceDescription);
 DEF_ELEMENT(Resync);
+DEF_ELEMENT(ContentSteering);
 
 const TCHAR* const Element_up_UrlQueryInfo = TEXT("up:UrlQueryInfo");
 const TCHAR* const Element_up_ExtUrlQueryInfo = TEXT("up:ExtUrlQueryInfo");
@@ -232,6 +233,15 @@ DEF_ATTR(dImin);
 DEF_ATTR(dImax);
 DEF_ATTR(marker);
 DEF_ATTR(rangeAccess);
+DEF_ATTR(defaultServiceLocation);
+DEF_ATTR(queryBeforeStart);
+DEF_ATTR(clientRequirement);
+DEF_ATTR(proxyServerURL);
+
+// DVB DASH attributes have a colon in them.
+const TCHAR* const Attr_dvb_priority = TEXT("dvb:priority");
+const TCHAR* const Attr_dvb_weight = TEXT("dvb:weight");
+
 
 
 // xlink attributes. Due to the xlink namespace they have a colon in them
@@ -715,19 +725,19 @@ FString IDashMPDElement::GetDocumentURL() const
 }
 
 const TArray<TSharedPtrTS<FDashMPD_BaseURLType>>& IDashMPDElement::GetBaseURLs() const
-{ 
+{
 	static TArray<TSharedPtrTS<FDashMPD_BaseURLType>> NoBaseURLs;
-	return NoBaseURLs; 
+	return NoBaseURLs;
 }
 const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& IDashMPDElement::GetEssentialProperties() const
-{ 
+{
 	static TArray<TSharedPtrTS<FDashMPD_DescriptorType>> NoEssentialProperties;
-	return NoEssentialProperties; 
+	return NoEssentialProperties;
 }
 const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& IDashMPDElement::GetSupplementalProperties() const
-{ 
+{
 	static TArray<TSharedPtrTS<FDashMPD_DescriptorType>> NoSupplementalProperties;
-	return NoSupplementalProperties; 
+	return NoSupplementalProperties;
 }
 IDashMPDElement::FXLink& IDashMPDElement::GetXLink()
 {
@@ -795,7 +805,7 @@ bool IDashMPDElement::ProcessAttribute(FManifestParserDASH* Builder, const TCHAR
 
 	// Since descriptors are largely application specific we cannot know if their elements are meaningful or not, so we don't show a warning.
 	// Similary for anything we don't really understand we also should not emit warnings.
-	if (GetElementType() == EType::Descriptor || GetElementType() == EType::Other)
+	if (GetElementType() == EType::Descriptor || GetElementType() == EType::ContentSteering || GetElementType() == EType::Other)
 	{
 		bEmitWarning = false;
 	}
@@ -906,6 +916,11 @@ bool FDashMPD_MPDType::ProcessElement(FManifestParserDASH* Builder, const TCHAR*
 	{
 		LeapSecondInformation = MakeSharedTS<FDashMPD_LeapSecondInformationType>(ElementName, ElementData);
 		return Builder->PushNewElement(LeapSecondInformation, XmlFileLineNumber);
+	}
+	else if (StringHelpers::StringEquals(ElementName, ELEMENT(ContentSteering)))
+	{
+		ContentSteering = MakeSharedTS<FDashMPD_ContentSteeringType>(ElementName, ElementData);
+		return Builder->PushNewElement(ContentSteering, XmlFileLineNumber);
 	}
 	else
 	{
@@ -1117,6 +1132,16 @@ bool FDashMPD_BaseURLType::ProcessAttribute(FManifestParserDASH* Builder, const 
 	{
 		return ParseDuration(TimeShiftBufferDepth, Builder, AttributeName, AttributeValue, GetXMLLineNumber());
 	}
+	// DVB attributes?
+	else if (AttrEquals(dvb_priority))
+	{
+		return ParseIntAttribute(DVBPriority, Builder, AttributeName, AttributeValue, GetXMLLineNumber());
+	}
+	else if (AttrEquals(dvb_weight))
+	{
+		return ParseIntAttribute(DVBWeight, Builder, AttributeName, AttributeValue, GetXMLLineNumber());
+	}
+	// Any other attribute.
 	else
 	{
 		return Super::ProcessAttribute(Builder, AttributeName, AttributeValue);
@@ -2128,6 +2153,32 @@ bool FDashMPD_LeapSecondInformationType::ProcessAttribute(FManifestParserDASH* B
 	else if (AttrEquals(nextLeapChangeTime))
 	{
 		return ParseDateTime(NextLeapChangeTime, Builder, AttributeName, AttributeValue, GetXMLLineNumber());
+	}
+	else
+	{
+		return Super::ProcessAttribute(Builder, AttributeName, AttributeValue);
+	}
+}
+
+/*********************************************************************************************************************/
+
+bool FDashMPD_ContentSteeringType::ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue)
+{
+	if (AttrEquals(defaultServiceLocation))
+	{
+		return ParseStringAttribute(DefaultServiceLocation, Builder, AttributeName, AttributeValue, GetXMLLineNumber());
+	}
+	else if (AttrEquals(proxyServerURL))
+	{
+		return ParseStringAttribute(ProxyServerURL, Builder, AttributeName, AttributeValue, GetXMLLineNumber());
+	}
+	else if (AttrEquals(queryBeforeStart))
+	{
+		return ParseBooleanAttribute(bQueryBeforeStart, Builder, AttributeName, AttributeValue, GetXMLLineNumber());
+	}
+	else if (AttrEquals(clientRequirement))
+	{
+		return ParseBooleanAttribute(bClientRequirement, Builder, AttributeName, AttributeValue, GetXMLLineNumber());
 	}
 	else
 	{

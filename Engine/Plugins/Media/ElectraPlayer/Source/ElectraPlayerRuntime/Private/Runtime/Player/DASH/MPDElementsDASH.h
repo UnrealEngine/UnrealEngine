@@ -95,6 +95,7 @@ public:
 		Latency,
 		ServiceDescription,
 		Resync,
+		ContentSteering,
 		Other
 	};
 
@@ -142,12 +143,12 @@ public:
 	IDashMPDElement(const TCHAR* InName, const TCHAR* InData) : Name(InName), Data(InData)
 	{ }
 	virtual ~IDashMPDElement() = default;
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber);
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue);
-	virtual bool ProcessClose(FManifestParserDASH* Builder, const TCHAR* ElementName) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessClose(FManifestParserDASH* Builder, const TCHAR* ElementName) override;
 	virtual EType GetElementType() const = 0;
 
-	virtual const FString& GetName() const override
+	const FString& GetName() const override
 	{ return Name; }
 
 	TSharedPtrTS<IDashMPDElement> GetParentElement() const						{ return ParentElement.Pin(); }
@@ -203,7 +204,7 @@ class FDashMPD_OtherType : public IDashMPDElement
 public:
 	FDashMPD_OtherType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::Other; }
 };
 
@@ -218,7 +219,7 @@ public:
 	FDashMPD_BaseURLType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_BaseURLType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::BaseURL; }
 
 	// Convenience method to get the URL.
@@ -229,16 +230,20 @@ public:
 	const FTimeValue& GetAvailabilityTimeOffset() const						{ return AvailabilityTimeOffset; }
 	const TMediaOptionalValue<bool>& GetAvailabilityTimeComplete() const	{ return bAvailabilityTimeComplete; }
 	const FTimeValue& GetTimeShiftBufferDepth() const						{ return TimeShiftBufferDepth; }
+	const TMediaOptionalValue<int64> GetDVBPriority() const					{ return DVBPriority; }
+	const TMediaOptionalValue<int64> GetDVBWeight() const					{ return DVBWeight; }
 
 private:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 	FString ServiceLocation;
 	FString ByteRange;
 	FTimeValue AvailabilityTimeOffset = FTimeValue::GetZero();
 	TMediaOptionalValue<bool> bAvailabilityTimeComplete;
 	FTimeValue TimeShiftBufferDepth;
+	TMediaOptionalValue<int64> DVBPriority;
+	TMediaOptionalValue<int64> DVBWeight;
 };
 
 
@@ -252,14 +257,14 @@ public:
 	FDashMPD_URLType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_URLType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::URLType; }
 
 	const FString& GetSourceURL() const	{ return SourceURL; }
 	const FString& GetRange() const		{ return Range; }
 
 private:
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 	FString SourceURL;
 	FString Range;
@@ -276,7 +281,7 @@ public:
 	FDashMPD_SegmentURLType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_SegmentURLType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::SegmentURL; }
 
 	const FString& GetMedia() const			{ return Media; }
@@ -285,7 +290,7 @@ public:
 	const FString& GetIndexRange() const	{ return IndexRange; }
 
 private:
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 	FString Media;
 	FString MediaRange;
@@ -297,7 +302,7 @@ private:
 /**
  * Annex I.2 - UrlQueryInfoType
  * Annex I.3 - ExtendedUrlInfoType
- * 
+ *
  * For simplicity both these types are merged into a single type.
  */
 class FDashMPD_UrlQueryInfoType : public IDashMPDElement
@@ -317,13 +322,13 @@ public:
 		IncludeInRequests.Add(TEXT("segment"));
 	}
 	virtual ~FDashMPD_UrlQueryInfoType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::URLQueryInfo; }
 
 	const FString& GetQueryTemplate() const					{ return QueryTemplate; }
 	bool GetUseMPDUrlQuery() const							{ return bUseMPDUrlQuery; }
 	const FString& GetQueryString() const					{ return QueryString; }
-	virtual FXLink& GetXLink() override						{ return XLink; }
+	FXLink& GetXLink() override								{ return XLink; }
 
 	EExtendedUrlInfoType GetExtendedUrlInfoType() const		{ return ExtendedUrlInfoType; }
 	const TArray<FString>& GetIncludeInRequests() const		{ return IncludeInRequests; }
@@ -331,7 +336,7 @@ public:
 	bool GetSameOriginOnly() const							{ return bSameOriginOnly; }
 
 protected:
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 	FString QueryTemplate;
 	bool bUseMPDUrlQuery = false;
@@ -355,7 +360,7 @@ public:
 	FDashMPD_DescriptorType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_DescriptorType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::Descriptor; }
 
 	const FString& GetSchemeIdUri() const	{ return SchemeIdUri; }
@@ -377,9 +382,9 @@ public:
 	void SetID(const FString& InID) { ID = InID; }
 
 private:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
-	virtual int32 ReplaceChildElementWithRemoteEntities(TSharedPtrTS<IDashMPDElement> Element, const FDashMPD_RootEntities& NewRootEntities, int64 OldResolveID, int64 NewResolveID) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	int32 ReplaceChildElementWithRemoteEntities(TSharedPtrTS<IDashMPDElement> Element, const FDashMPD_RootEntities& NewRootEntities, int64 OldResolveID, int64 NewResolveID) override;
 
 	TArray<TSharedPtrTS<IDashMPDElement>> WellKnownDescriptors;
 
@@ -401,7 +406,7 @@ public:
 	FDashMPD_ProgramInformationType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_ProgramInformationType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::ProgramInformation; }
 
 	TSharedPtrTS<FDashMPD_OtherType> GetTitle() const		{ return Title; }
@@ -411,8 +416,8 @@ public:
 	const FString& GetMoreInformationURL() const			{ return MoreInformationURL; }
 
 private:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 	TSharedPtrTS<FDashMPD_OtherType> Title;
 	TSharedPtrTS<FDashMPD_OtherType> Source;
@@ -432,7 +437,7 @@ public:
 	FDashMPD_EventType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_EventType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::Event; }
 
 	uint64 GetPresentationTime() const							{ return PresentationTime; }
@@ -442,7 +447,7 @@ public:
 	const FString& GetMessageData() const						{ return MessageData; }
 
 protected:
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 private:
 	// Attributes
@@ -464,7 +469,7 @@ public:
 	FDashMPD_EventStreamType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_EventStreamType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::EventStream; }
 
 	const TArray<TSharedPtrTS<FDashMPD_EventType>>& GetEvents() const	{ return Events; }
@@ -473,11 +478,11 @@ public:
 	const FString& GetValue() const											{ return Value; }
 	const TMediaOptionalValue<uint32>& GetTimescale() const					{ return Timescale; }
 	const TMediaOptionalValue<uint64>& GetPresentationTimeOffset() const	{ return PresentationTimeOffset; }
-	virtual FXLink& GetXLink() override										{ return XLink; }
+	FXLink& GetXLink() override												{ return XLink; }
 
 protected:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 private:
 	TArray<TSharedPtrTS<FDashMPD_EventType>> Events;
@@ -501,7 +506,7 @@ public:
 	FDashMPD_ContentComponentType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_ContentComponentType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::ContentComponent; }
 
 	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetAccessibilities() const	{ return Accessibilities; }
@@ -517,8 +522,8 @@ public:
 	const FString& GetTag() const			{ return Tag; }
 
 protected:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 private:
 	TArray<TSharedPtrTS<FDashMPD_DescriptorType>> Accessibilities;
@@ -571,15 +576,15 @@ public:
 	FDashMPD_SegmentTimelineType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_SegmentTimelineType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::SegmentTimeline; }
 
 	const TChunkedArray<FSElement, 20480>& GetS_Elements() const	{ return S_Elements; }
 
 protected:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
-	virtual bool ProcessClose(FManifestParserDASH* Builder, const TCHAR* ElementName) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessClose(FManifestParserDASH* Builder, const TCHAR* ElementName) override;
 
 private:
 	// At 40 bytes per 'S' entry we get 512 per chunk.
@@ -613,7 +618,7 @@ public:
 	FDashMPD_FailoverContentType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_FailoverContentType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::FailoverContent; }
 
 	const TChunkedArray<FFCSElement, 3072>& GetFCS_Elements() const	{ return FCS_Elements; }
@@ -621,9 +626,9 @@ public:
 	bool GetValid() const	{ return bValid; }
 
 protected:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
-	virtual bool ProcessClose(FManifestParserDASH* Builder, const TCHAR* ElementName) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessClose(FManifestParserDASH* Builder, const TCHAR* ElementName) override;
 
 private:
 	// At 24 bytes per 'FCS' entry we get 128 per chunk.
@@ -644,7 +649,7 @@ public:
 	FDashMPD_SegmentBaseType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_SegmentBaseType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::SegmentBase; }
 
 	TSharedPtrTS<FDashMPD_URLType> GetInitialization() const				{ return Initialization; }
@@ -663,8 +668,8 @@ public:
 	const TMediaOptionalValue<bool>& GetAvailabilityTimeComplete() const	{ return bAvailabilityTimeComplete; }
 
 protected:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 private:
 	TSharedPtrTS<FDashMPD_URLType> Initialization;
@@ -694,7 +699,7 @@ public:
 	FDashMPD_MultipleSegmentBaseType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_MultipleSegmentBaseType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::MultipleSegmentBase; }
 
 	TSharedPtrTS<FDashMPD_SegmentTimelineType> GetSegmentTimeline() const	{ return SegmentTimeline; }
@@ -705,8 +710,8 @@ public:
 	const TMediaOptionalValue<uint32>& GetEndNumber() const		{ return EndNumber; }
 
 protected:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 private:
 	TSharedPtrTS<FDashMPD_SegmentTimelineType> SegmentTimeline;
@@ -729,16 +734,16 @@ public:
 	FDashMPD_SegmentListType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_SegmentListType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::SegmentList; }
 
 	const TArray<TSharedPtrTS<FDashMPD_SegmentURLType>>& GetSegmentURLs() const	{ return SegmentURLs; }
 
-	virtual FXLink& GetXLink() override	{ return XLink; }
+	FXLink& GetXLink() override	{ return XLink; }
 
 protected:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 private:
 	TArray<TSharedPtrTS<FDashMPD_SegmentURLType>> SegmentURLs;
@@ -758,7 +763,7 @@ public:
 	FDashMPD_SegmentTemplateType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_SegmentTemplateType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::SegmentTemplate; }
 
 	// The following accessors are suffixed 'Template' to differentiate the method from the inherited methods
@@ -769,7 +774,7 @@ public:
 	const FString& GetBitstreamSwitchingTemplate() const	{ return BitstreamSwitching; }
 
 protected:
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 private:
 	// Attributes
@@ -790,15 +795,15 @@ public:
 	FDashMPD_SubsetType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_SubsetType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::Subset; }
 
 	const TArray<uint64>& GetContains() const	{ return Contains; }
 	const FString& GetID() const				{ return ID; }
 
 private:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 	// Attributes
 	TArray<uint64> Contains;
@@ -816,15 +821,15 @@ public:
 	FDashMPD_SwitchingType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_SwitchingType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::Switching; }
 
 	uint64 GetInterval() const		{ return Interval; }
 	const FString& GetType() const	{ return Type; }
 
 private:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 	// Attributes
 	uint64 Interval = 0;
@@ -842,7 +847,7 @@ public:
 	FDashMPD_RandomAccessType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_RandomAccessType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::RandomAccess; }
 
 	uint64 GetInterval() const								{ return Interval; }
@@ -851,8 +856,8 @@ public:
 	const TMediaOptionalValue<uint64>& GetBandwidth() const	{ return Bandwidth; }
 
 private:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 	// Attributes
 	uint64 Interval = 0;
@@ -872,15 +877,15 @@ public:
 	FDashMPD_LabelType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_LabelType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::Label; }
 
 	uint64 GetID() const				{ return ID; }
 	const FString& GetLanguage() const	{ return Language; }
 
 private:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 	// Attributes
 	uint64 ID = 0;
@@ -898,7 +903,7 @@ public:
 	FDashMPD_ProducerReferenceTimeType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_ProducerReferenceTimeType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::ProducerReferenceTime; }
 
 	TSharedPtrTS<FDashMPD_DescriptorType> GetUTCTiming() const	{ return UTCTiming; }
@@ -911,8 +916,8 @@ public:
 	uint64 GetPresentationTime() const			{ return PresentationTime; }
 
 private:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 	TSharedPtrTS<FDashMPD_DescriptorType> UTCTiming;
 
@@ -936,7 +941,7 @@ public:
 	FDashMPD_LeapSecondInformationType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_LeapSecondInformationType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::LeapSecondInformation; }
 
 	int64 GetAvailabilityStartLeapOffset() const									{ return AvailabilityStartLeapOffset; }
@@ -944,7 +949,7 @@ public:
 	const FTimeValue& GetNextLeapChangeTime() const									{ return NextLeapChangeTime; }
 
 private:
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 	// Attributes
 	int64 AvailabilityStartLeapOffset = 0;
@@ -963,7 +968,7 @@ public:
 	FDashMPD_UIntVWithIDType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_UIntVWithIDType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::UIntVWithID; }
 
 	const TArray<uint32>& GetElements() const	{ return Elements; }
@@ -973,9 +978,9 @@ public:
 	const FString& GetContentType() const		{ return ContentType; }
 
 private:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
-	virtual bool ProcessClose(FManifestParserDASH* Builder, const TCHAR* ElementName) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessClose(FManifestParserDASH* Builder, const TCHAR* ElementName) override;
 
 	TArray<uint32> Elements;
 
@@ -996,7 +1001,7 @@ public:
 	FDashMPD_UIntPairsWithIDType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_UIntPairsWithIDType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::UIntPairsWithID; }
 
 	const TArray<uint32>& GetElements() const	{ return Elements; }
@@ -1004,9 +1009,9 @@ public:
 	const FString& GetType() const	{ return Type; }
 
 private:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
-	virtual bool ProcessClose(FManifestParserDASH* Builder, const TCHAR* ElementName) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessClose(FManifestParserDASH* Builder, const TCHAR* ElementName) override;
 
 	TArray<uint32> Elements;
 
@@ -1025,7 +1030,7 @@ public:
 	FDashMPD_OperatingBandwidthType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_OperatingBandwidthType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::OperatingBandwidth; }
 
 	const FString& GetMediaType() const						{ return MediaType; }
@@ -1034,8 +1039,8 @@ public:
 	const TMediaOptionalValue<uint64>& GetTarget() const	{ return Target; }
 
 private:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 	// Attributes
 	FString MediaType;		// one of "video", "audio", "any", "all"
@@ -1055,7 +1060,7 @@ public:
 	FDashMPD_OperatingQualityType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_OperatingQualityType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::OperatingQuality; }
 
 	const FString& GetMediaType() const							{ return MediaType; }
@@ -1066,8 +1071,8 @@ public:
 	const TMediaOptionalValue<uint64>& GetMaxDifference() const	{ return MaxDifference; }
 
 private:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 	// Attributes
 	FString MediaType;		// one of "video", "audio", "any"
@@ -1089,15 +1094,15 @@ public:
 	FDashMPD_PlaybackRateType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_PlaybackRateType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::PlaybackRate; }
 
 	const FTimeValue& GetMin() const	{ return Min; }
 	const FTimeValue& GetMax() const	{ return Max; }
 
 private:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 	// Attributes
 	FTimeValue Min;
@@ -1115,7 +1120,7 @@ public:
 	FDashMPD_LatencyType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_LatencyType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::Latency; }
 
 	const TArray<TSharedPtrTS<FDashMPD_UIntPairsWithIDType>>& GetQualityLatencies() const	{ return QualityLatencies; }
@@ -1126,8 +1131,8 @@ public:
 	const TMediaOptionalValue<uint64>& GetMin() const			{ return Min; }
 
 private:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 	TArray<TSharedPtrTS<FDashMPD_UIntPairsWithIDType>> QualityLatencies;
 
@@ -1156,7 +1161,7 @@ public:
 		FPRElement(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 		{ }
 		virtual ~FPRElement() = default;
-		virtual EType GetElementType() const override
+		EType GetElementType() const override
 		{ return EType::ContentPopularityRate_PR; }
 
 		uint64 GetPopularityRate() const						{ return PopularityRate; }
@@ -1164,7 +1169,7 @@ public:
 		int32 GetR() const										{ return R; }
 
 	protected:
-		virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+		bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 	private:
 		// Attributes
@@ -1176,7 +1181,7 @@ public:
 	FDashMPD_ContentPopularityRateType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_ContentPopularityRateType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::ContentPopularityRate; }
 
 	const TArray<TSharedPtrTS<FPRElement>>& GetPR_Elements() const	{ return PR_Elements; }
@@ -1185,8 +1190,8 @@ public:
 	const FString& GetSource_Description() const	{ return Source_Description; }
 
 protected:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 private:
 	TArray<TSharedPtrTS<FPRElement>>	PR_Elements;
@@ -1195,6 +1200,38 @@ private:
 	FString Source; // one of "content", "statistics" or "other"
 	FString Source_Description;
 };
+
+
+
+/**
+ * DASH-IF CTS 00XX V0.9.0 / ETSI TS 103 998 V1.1.1 - ContentSteeringType
+ */
+class FDashMPD_ContentSteeringType : public IDashMPDElement
+{
+	typedef IDashMPDElement Super;
+public:
+	FDashMPD_ContentSteeringType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
+	{ }
+	virtual ~FDashMPD_ContentSteeringType() = default;
+	EType GetElementType() const override
+	{ return EType::ContentSteering; }
+
+	const FString& GetContentSteeringServer() const		{ return GetData(); }
+	const FString& GetProxyServerURL() const			{ return ProxyServerURL; }
+	const FString& GetDefaultServiceLocation() const	{ return DefaultServiceLocation; }
+	bool QueryBeforeStart() const						{ return bQueryBeforeStart; }
+	bool ClientRequirement() const						{ return bClientRequirement; }
+
+private:
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+
+	// Attributes
+	FString ProxyServerURL;
+	FString DefaultServiceLocation;
+	bool bQueryBeforeStart = false;
+	bool bClientRequirement = false;
+};
+
 
 
 /**
@@ -1207,7 +1244,7 @@ public:
 	FDashMPD_ServiceDescriptionType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_ServiceDescriptionType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::ServiceDescription; }
 
 	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetScopes() const						{ return Scopes; }
@@ -1219,8 +1256,8 @@ public:
 	uint32 GetID() const { return (uint32) ID; }
 
 private:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 private:
 	TArray<TSharedPtrTS<FDashMPD_DescriptorType>> Scopes;
@@ -1244,7 +1281,7 @@ public:
 	FDashMPD_ResyncType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_ResyncType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::Resync; }
 
 	int32 GetType() const							{ return Type; }
@@ -1256,8 +1293,8 @@ public:
 	const FString& GetIndex() const					{ return Index; }
 
 private:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 	// Attributes
 	int32 Type = 0;						// SAP type
@@ -1281,19 +1318,19 @@ public:
 	{ }
 	virtual ~FDashMPD_RepresentationBaseType() = default;
 
-	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetFramePackings() const							{ return FramePackings; }
-	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetAudioChannelConfigurations() const				{ return AudioChannelConfigurations; }
-	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetContentProtections() const						{ return ContentProtections; }
-	virtual const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetEssentialProperties() const	override	{ return EssentialProperties; }
-	virtual const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetSupplementalProperties() const override	{ return SupplementalProperties; }
-	const TArray<TSharedPtrTS<FDashMPD_EventStreamType>>& GetInbandEventStreams() const						{ return InbandEventStreams; }
-	const TArray<TSharedPtrTS<FDashMPD_SwitchingType>>& GetSwitchings() const								{ return Switchings; }
-	const TArray<TSharedPtrTS<FDashMPD_RandomAccessType>>& GetRandomAccesses() const						{ return RandomAccesses; }
-	const TArray<TSharedPtrTS<FDashMPD_LabelType>>& GetGroupLabels() const									{ return GroupLabels; }
-	const TArray<TSharedPtrTS<FDashMPD_LabelType>>& GetLabels() const										{ return Labels; }
-	const TArray<TSharedPtrTS<FDashMPD_ProducerReferenceTimeType>>& GetProducerReferenceTimes() const		{ return ProducerReferenceTimes; }
-	const TArray<TSharedPtrTS<FDashMPD_ContentPopularityRateType>>& GetContentPopularityRates() const		{ return ContentPopularityRates; }
-	const TArray<TSharedPtrTS<FDashMPD_ResyncType>>& GetResyncs() const										{ return Resyncs; }
+	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetFramePackings() const						{ return FramePackings; }
+	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetAudioChannelConfigurations() const			{ return AudioChannelConfigurations; }
+	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetContentProtections() const					{ return ContentProtections; }
+	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetEssentialProperties() const	override		{ return EssentialProperties; }
+	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetSupplementalProperties() const override		{ return SupplementalProperties; }
+	const TArray<TSharedPtrTS<FDashMPD_EventStreamType>>& GetInbandEventStreams() const					{ return InbandEventStreams; }
+	const TArray<TSharedPtrTS<FDashMPD_SwitchingType>>& GetSwitchings() const							{ return Switchings; }
+	const TArray<TSharedPtrTS<FDashMPD_RandomAccessType>>& GetRandomAccesses() const					{ return RandomAccesses; }
+	const TArray<TSharedPtrTS<FDashMPD_LabelType>>& GetGroupLabels() const								{ return GroupLabels; }
+	const TArray<TSharedPtrTS<FDashMPD_LabelType>>& GetLabels() const									{ return Labels; }
+	const TArray<TSharedPtrTS<FDashMPD_ProducerReferenceTimeType>>& GetProducerReferenceTimes() const	{ return ProducerReferenceTimes; }
+	const TArray<TSharedPtrTS<FDashMPD_ContentPopularityRateType>>& GetContentPopularityRates() const	{ return ContentPopularityRates; }
+	const TArray<TSharedPtrTS<FDashMPD_ResyncType>>& GetResyncs() const									{ return Resyncs; }
 
 	const TArray<FString>& GetProfiles() const						{ return Profiles; }
 	const TMediaOptionalValue<uint64>& GetWidth() const				{ return Width; }
@@ -1313,9 +1350,9 @@ public:
 	const FString& GetTag() const									{ return Tag; }
 
 protected:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
-	virtual int32 ReplaceChildElementWithRemoteEntities(TSharedPtrTS<IDashMPDElement> Element, const FDashMPD_RootEntities& NewRootEntities, int64 OldResolveID, int64 NewResolveID) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	int32 ReplaceChildElementWithRemoteEntities(TSharedPtrTS<IDashMPDElement> Element, const FDashMPD_RootEntities& NewRootEntities, int64 OldResolveID, int64 NewResolveID) override;
 
 private:
 	TArray<TSharedPtrTS<FDashMPD_DescriptorType>> FramePackings;
@@ -1362,11 +1399,11 @@ public:
 	FDashMPD_SubRepresentationType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_SubRepresentationType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::SubRepresentation; }
 
 private:
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 	// Attributes
 	TMediaOptionalValue<uint64>	Level;
@@ -1386,7 +1423,7 @@ public:
 	FDashMPD_InitializationSetType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_InitializationSetType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::InitializationSet; }
 
 	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetAccessibilities() const	{ return Accessibilities; }
@@ -1403,11 +1440,11 @@ public:
 	const TMediaOptionalValue<uint64>& GetMaxHeight() const	{ return MaxHeight; }
 	const FTimeFraction& GetMaxFrameRate() const			{ return MaxFrameRate; }
 	const FString& GetInitialization() const				{ return Initialization; }
-	virtual FXLink& GetXLink() override						{ return XLink; }
+	FXLink& GetXLink() override								{ return XLink; }
 
 private:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 	TArray<TSharedPtrTS<FDashMPD_DescriptorType>> Accessibilities;
 	TArray<TSharedPtrTS<FDashMPD_DescriptorType>> Roles;
@@ -1437,7 +1474,7 @@ public:
 	FDashMPD_PreselectionType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_PreselectionType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::Preselection; }
 
 	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetAccessibilities() const	{ return Accessibilities; }
@@ -1451,8 +1488,8 @@ public:
 	const FString& GetOrder() const								{ return Order; }
 
 private:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
 
 	TArray<TSharedPtrTS<FDashMPD_DescriptorType>> Accessibilities;
 	TArray<TSharedPtrTS<FDashMPD_DescriptorType>> Roles;
@@ -1477,10 +1514,10 @@ public:
 	FDashMPD_RepresentationType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_RepresentationType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::Representation; }
 
-	virtual const TArray<TSharedPtrTS<FDashMPD_BaseURLType>>& GetBaseURLs() const override		{ return BaseURLs; }
+	const TArray<TSharedPtrTS<FDashMPD_BaseURLType>>& GetBaseURLs() const override				{ return BaseURLs; }
 	const TArray<TSharedPtrTS<FDashMPD_SubRepresentationType>>& GetSubRepresentations() const	{ return SubRepresentations; }
 	TSharedPtrTS<FDashMPD_SegmentBaseType> GetSegmentBase() const								{ return SegmentBase; }
 	TSharedPtrTS<FDashMPD_SegmentListType> GetSegmentList() const								{ return SegmentList; }
@@ -1496,9 +1533,9 @@ public:
 	const TArray<FString>& GetMediaStreamStructureIDs() const		{ return MediaStreamStructureIDs; }
 
 private:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
-	virtual int32 ReplaceChildElementWithRemoteEntities(TSharedPtrTS<IDashMPDElement> Element, const FDashMPD_RootEntities& NewRootEntities, int64 OldResolveID, int64 NewResolveID) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	int32 ReplaceChildElementWithRemoteEntities(TSharedPtrTS<IDashMPDElement> Element, const FDashMPD_RootEntities& NewRootEntities, int64 OldResolveID, int64 NewResolveID) override;
 
 	TArray<TSharedPtrTS<FDashMPD_BaseURLType>> BaseURLs;
 	TArray<TSharedPtrTS<FDashMPD_SubRepresentationType>> SubRepresentations;
@@ -1527,7 +1564,7 @@ public:
 	FDashMPD_AdaptationSetType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_AdaptationSetType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::AdaptationSet; }
 
 
@@ -1536,7 +1573,7 @@ public:
 	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetRatings() const					{ return Ratings; }
 	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetViewpoints() const				{ return Viewpoints; }
 	const TArray<TSharedPtrTS<FDashMPD_ContentComponentType>>& GetContentComponents() const	{ return ContentComponents; }
-	virtual const TArray<TSharedPtrTS<FDashMPD_BaseURLType>>& GetBaseURLs() const override	{ return BaseURLs; }
+	const TArray<TSharedPtrTS<FDashMPD_BaseURLType>>& GetBaseURLs() const override			{ return BaseURLs; }
 	TSharedPtrTS<FDashMPD_SegmentBaseType> GetSegmentBase() const							{ return SegmentBase; }
 	TSharedPtrTS<FDashMPD_SegmentListType> GetSegmentList() const							{ return SegmentList; }
 	TSharedPtrTS<FDashMPD_SegmentTemplateType> GetSegmentTemplate() const					{ return SegmentTemplate; }
@@ -1561,12 +1598,12 @@ public:
 	int64 GetSubsegmentStartsWithSAP() const						{ return SubsegmentStartsWithSAP; }
 	const TMediaOptionalValue<bool>& GetBitstreamSwitching() const	{ return bBitstreamSwitching; }
 	const TArray<uint64>& GetInitializationSetRefs() const			{ return InitializationSetRefs; }
-	virtual FXLink& GetXLink() override								{ return XLink; }
+	FXLink& GetXLink() override										{ return XLink; }
 
 private:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
-	virtual int32 ReplaceChildElementWithRemoteEntities(TSharedPtrTS<IDashMPDElement> Element, const FDashMPD_RootEntities& NewRootEntities, int64 OldResolveID, int64 NewResolveID) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	int32 ReplaceChildElementWithRemoteEntities(TSharedPtrTS<IDashMPDElement> Element, const FDashMPD_RootEntities& NewRootEntities, int64 OldResolveID, int64 NewResolveID) override;
 
 	TArray<TSharedPtrTS<FDashMPD_DescriptorType>> Accessibilities;
 	TArray<TSharedPtrTS<FDashMPD_DescriptorType>> Roles;
@@ -1613,28 +1650,28 @@ public:
 	FDashMPD_PeriodType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_PeriodType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::Period; }
 
-	virtual const TArray<TSharedPtrTS<FDashMPD_BaseURLType>>& GetBaseURLs() const override					{ return BaseURLs; }
-	TSharedPtrTS<FDashMPD_SegmentBaseType> GetSegmentBase() const											{ return SegmentBase; }
-	TSharedPtrTS<FDashMPD_SegmentListType> GetSegmentList() const											{ return SegmentList; }
-	TSharedPtrTS<FDashMPD_SegmentTemplateType> GetSegmentTemplate() const									{ return SegmentTemplate; }
-	TSharedPtrTS<FDashMPD_DescriptorType> GetAssetIdentifier() const										{ return AssetIdentifier; }
-	const TArray<TSharedPtrTS<FDashMPD_EventStreamType>>& GetEventStreams() const							{ return EventStreams; }
-	const TArray<TSharedPtrTS<FDashMPD_AdaptationSetType>>& GetAdaptationSets() const						{ return AdaptationSets; }
-	const TArray<TSharedPtrTS<FDashMPD_SubsetType>>& GetSubsets() const										{ return Subsets; }
-	virtual const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetSupplementalProperties() const override	{ return SupplementalProperties; }
-	const TArray<TSharedPtrTS<FDashMPD_ServiceDescriptionType>>& GetServiceDescriptions() const				{ return ServiceDescriptions; }
-	const TArray<TSharedPtrTS<FDashMPD_AdaptationSetType>>& GetEmptyAdaptationSets() const					{ return EmptyAdaptationSets; }
-	const TArray<TSharedPtrTS<FDashMPD_LabelType>>& GetGroupLabels() const									{ return GroupLabels; }
-	const TArray<TSharedPtrTS<FDashMPD_PreselectionType>>& GetPreselections() const							{ return Preselections; }
+	const TArray<TSharedPtrTS<FDashMPD_BaseURLType>>& GetBaseURLs() const override						{ return BaseURLs; }
+	TSharedPtrTS<FDashMPD_SegmentBaseType> GetSegmentBase() const										{ return SegmentBase; }
+	TSharedPtrTS<FDashMPD_SegmentListType> GetSegmentList() const										{ return SegmentList; }
+	TSharedPtrTS<FDashMPD_SegmentTemplateType> GetSegmentTemplate() const								{ return SegmentTemplate; }
+	TSharedPtrTS<FDashMPD_DescriptorType> GetAssetIdentifier() const									{ return AssetIdentifier; }
+	const TArray<TSharedPtrTS<FDashMPD_EventStreamType>>& GetEventStreams() const						{ return EventStreams; }
+	const TArray<TSharedPtrTS<FDashMPD_AdaptationSetType>>& GetAdaptationSets() const					{ return AdaptationSets; }
+	const TArray<TSharedPtrTS<FDashMPD_SubsetType>>& GetSubsets() const									{ return Subsets; }
+	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetSupplementalProperties() const override		{ return SupplementalProperties; }
+	const TArray<TSharedPtrTS<FDashMPD_ServiceDescriptionType>>& GetServiceDescriptions() const			{ return ServiceDescriptions; }
+	const TArray<TSharedPtrTS<FDashMPD_AdaptationSetType>>& GetEmptyAdaptationSets() const				{ return EmptyAdaptationSets; }
+	const TArray<TSharedPtrTS<FDashMPD_LabelType>>& GetGroupLabels() const								{ return GroupLabels; }
+	const TArray<TSharedPtrTS<FDashMPD_PreselectionType>>& GetPreselections() const						{ return Preselections; }
 
 	const FString& GetID() const											{ return ID; }
 	const FTimeValue& GetStart() const										{ return Start; }
 	const FTimeValue& GetDuration() const									{ return Duration; }
 	const TMediaOptionalValue<bool>& GetBitstreamSwitching() const			{ return bBitstreamSwitching; }
-	virtual FXLink& GetXLink() override										{ return XLink; }
+	FXLink& GetXLink() override												{ return XLink; }
 
 	// Methods to manipulate the presentation type.
 	void SetDuration(const FTimeValue& NewDuration)
@@ -1643,9 +1680,9 @@ public:
 	}
 
 private:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
-	virtual int32 ReplaceChildElementWithRemoteEntities(TSharedPtrTS<IDashMPDElement> Element, const FDashMPD_RootEntities& NewRootEntities, int64 OldResolveID, int64 NewResolveID) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	int32 ReplaceChildElementWithRemoteEntities(TSharedPtrTS<IDashMPDElement> Element, const FDashMPD_RootEntities& NewRootEntities, int64 OldResolveID, int64 NewResolveID) override;
 
 	TArray<TSharedPtrTS<FDashMPD_BaseURLType>> BaseURLs;
 
@@ -1683,21 +1720,22 @@ public:
 	FDashMPD_MPDType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
 	{ }
 	virtual ~FDashMPD_MPDType() = default;
-	virtual EType GetElementType() const override
+	EType GetElementType() const override
 	{ return EType::MPD; }
 
-	const TArray<TSharedPtrTS<FDashMPD_ProgramInformationType>>& GetProgramInformations() const				{ return ProgramInformations; }
-	virtual const TArray<TSharedPtrTS<FDashMPD_BaseURLType>>& GetBaseURLs() const override					{ return BaseURLs; }
-	const TArray<TSharedPtrTS<FDashMPD_OtherType>>& GetLocations() const									{ return Locations; }
-	const TArray<TSharedPtrTS<FDashMPD_PeriodType>>& GetPeriods() const										{ return Periods; }
-	virtual const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetEssentialProperties() const override	{ return EssentialProperties; }
-	virtual const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetSupplementalProperties() const override	{ return SupplementalProperties; }
-	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetUTCTimings() const								{ return UTCTimings; }
-	const TArray<TSharedPtrTS<FDashMPD_ServiceDescriptionType>>& GetServiceDescriptions() const				{ return ServiceDescriptions; }
-	const TArray<TSharedPtrTS<FDashMPD_InitializationSetType>>& GetInitializationSets() const				{ return InitializationSets; }
-	const TArray<TSharedPtrTS<FDashMPD_UIntVWithIDType>>& GetInitializationGroups() const					{ return InitializationGroups; }
-	const TArray<TSharedPtrTS<FDashMPD_UIntVWithIDType>>& GetInitializationPresentations() const			{ return InitializationPresentations; }
-	TSharedPtrTS<FDashMPD_LeapSecondInformationType> GetLeapSecondInformation() const						{ return LeapSecondInformation; }
+	const TArray<TSharedPtrTS<FDashMPD_ProgramInformationType>>& GetProgramInformations() const			{ return ProgramInformations; }
+	const TArray<TSharedPtrTS<FDashMPD_BaseURLType>>& GetBaseURLs() const override						{ return BaseURLs; }
+	const TArray<TSharedPtrTS<FDashMPD_OtherType>>& GetLocations() const								{ return Locations; }
+	const TArray<TSharedPtrTS<FDashMPD_PeriodType>>& GetPeriods() const									{ return Periods; }
+	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetEssentialProperties() const override		{ return EssentialProperties; }
+	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetSupplementalProperties() const override		{ return SupplementalProperties; }
+	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& GetUTCTimings() const							{ return UTCTimings; }
+	const TArray<TSharedPtrTS<FDashMPD_ServiceDescriptionType>>& GetServiceDescriptions() const			{ return ServiceDescriptions; }
+	const TArray<TSharedPtrTS<FDashMPD_InitializationSetType>>& GetInitializationSets() const			{ return InitializationSets; }
+	const TArray<TSharedPtrTS<FDashMPD_UIntVWithIDType>>& GetInitializationGroups() const				{ return InitializationGroups; }
+	const TArray<TSharedPtrTS<FDashMPD_UIntVWithIDType>>& GetInitializationPresentations() const		{ return InitializationPresentations; }
+	TSharedPtrTS<FDashMPD_LeapSecondInformationType> GetLeapSecondInformation() const					{ return LeapSecondInformation; }
+	TSharedPtrTS<FDashMPD_ContentSteeringType> GetContentSteering() const								{ return ContentSteering; }
 
 	const FString& GetID() const							{ return ID; }
 	const TArray<FString>& GetProfiles()					{ return Profiles; }
@@ -1713,7 +1751,7 @@ public:
 	const FTimeValue& GetMaxSegmentDuration() const			{ return MaxSegmentDuration; }
 	const FTimeValue& GetMaxSubsegmentDuration() const		{ return MaxSubsegmentDuration; }
 
-	virtual FString GetDocumentURL() const override			{ return DocumentURL; }
+	FString GetDocumentURL() const override					{ return DocumentURL; }
 	void SetDocumentURL(const FString& InDocumentURL)		{ DocumentURL = InDocumentURL; }
 	const FTimeValue& GetFetchTime() const					{ FScopeLock Lock(&UpdateLock); return FetchTime; }
 	void SetFetchTime(const FTimeValue& InFetchTime)		{ FScopeLock Lock(&UpdateLock); FetchTime = InFetchTime; }
@@ -1733,6 +1771,9 @@ public:
 		Element->SetValue(InValue);
 	}
 
+	void SetDVBDash(bool bInDVBDash)						{ bIsDVBDash = bInDVBDash; }
+	bool IsDVBDash() const									{ return bIsDVBDash; }
+
 	// Methods to manipulate the presentation type.
 	void LockAccess()											{ UpdateLock.Lock(); }
 	void UnlockAccess()											{ UpdateLock.Unlock(); }
@@ -1746,9 +1787,9 @@ public:
 	void SetSuggestedPresentationDelay(const FTimeValue& InSPD)	{ SuggestedPresentationDelay = InSPD; }
 
 private:
-	virtual bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
-	virtual bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
-	virtual int32 ReplaceChildElementWithRemoteEntities(TSharedPtrTS<IDashMPDElement> Element, const FDashMPD_RootEntities& NewRootEntities, int64 OldResolveID, int64 NewResolveID) override;
+	bool ProcessElement(FManifestParserDASH* Builder, const TCHAR* ElementName, const TCHAR* ElementData, int32 XmlFileLineNumber) override;
+	bool ProcessAttribute(FManifestParserDASH* Builder, const TCHAR* AttributeName, const TCHAR* AttributeValue) override;
+	int32 ReplaceChildElementWithRemoteEntities(TSharedPtrTS<IDashMPDElement> Element, const FDashMPD_RootEntities& NewRootEntities, int64 OldResolveID, int64 NewResolveID) override;
 
 	// The MPD is not expected to get modified after being built except for potential XLink changes
 	// and extending the validity if an MPD update returned a 304 on a conditional GET.
@@ -1760,7 +1801,10 @@ private:
 
 	// Optional ETag for conditional GET update requests.
 	FString ETag;
-	
+
+	// Set if the MPD is specifying a DVB-DASH profile.
+	bool bIsDVBDash = false;
+
 	// Time the MPD load request was started.
 	FTimeValue FetchTime;
 
@@ -1785,6 +1829,8 @@ private:
 	TArray<TSharedPtrTS<FDashMPD_UIntVWithIDType>> InitializationGroups;
 	TArray<TSharedPtrTS<FDashMPD_UIntVWithIDType>> InitializationPresentations;
 	TSharedPtrTS<FDashMPD_LeapSecondInformationType> LeapSecondInformation;
+	TSharedPtrTS<FDashMPD_ContentSteeringType> ContentSteering;
+
 
 	// Attributes of this MPD element.
 	FString ID;
