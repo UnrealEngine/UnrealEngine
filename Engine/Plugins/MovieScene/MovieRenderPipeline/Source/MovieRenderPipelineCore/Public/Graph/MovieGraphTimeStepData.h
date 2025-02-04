@@ -57,6 +57,10 @@ public:
 	
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Movie Graph")
 	float WorldTimeDilation;
+
+	/** True if time dilation was used on this frame, or any in the past, even if WorldTimeDilation has returned to 1.0 */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Movie Graph")
+	bool bHasRelativeTimeBeenUsed;
 	
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Movie Graph")
 	float WorldSeconds;

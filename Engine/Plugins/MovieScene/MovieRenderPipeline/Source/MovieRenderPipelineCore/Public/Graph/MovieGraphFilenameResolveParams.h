@@ -83,28 +83,28 @@ struct MOVIERENDERPIPELINECORE_API FMovieGraphFilenameResolveParams
 	FMovieGraphRenderDataIdentifier RenderDataIdentifier;
 	
 	/**
-	* Frame Number for the Root (matching what you see in the Sequencer timeline. ie: If the Sequence PlaybackRange starts on 50, this value would be 50 on the first frame.
+	* Frame Number for the Root (matching what you see in the Sequencer timeline. ie: If the Sequence PlaybackRange starts on 50, this value would be 50 on the first frame.)
 	* Used to fill out the {frame_number} token.
 	*/
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Movie Graph")
 	int32 RootFrameNumber;
 	
 	/** 
-	* Frame Number for the Shot (matching what you would see in Sequencer at the sub-sequence level. 
+	* Frame Number for the Shot (matching what you would see in Sequencer at the sub-sequence level.) 
 	* Used to fill out the {frame_number_shot} token.
 	*/
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Movie Graph")
 	int32 ShotFrameNumber;
 	
 	/** 
-	* Frame Number for the Root (relative to 0, not what you would see in the Sequencer timeline. ie: If sequence PlaybackRange starts on 50, this value would be 0 on the first frame.)
+	* Frame Number for the Root (relative to the first RootFrameNumber for this render, ie: if your sequence started at 35, this would be 35 as well, but supports time dilation because it will count up based on the total number of frame rendered, not the closest Sequencer frame (like RootFrameNumber))
 	* Used to fill out the {frame_number_rel} token.
 	*/
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Movie Graph")
 	int32 RootFrameNumberRel;
 	
 	/** 
-	* Frame Number for the Shot (relative to 0, not what you would see in the Sequencer timeline.) 
+	* Frame Number for the Shot (relative to the first ShotFrameNumber for this shot, ie: if your shot started at 35, this would be 35 as well, but supports time dilation because it will count up based on the total number of frame rendered, not the closest Sequencer frame (like ShotFrameNumber))
 	* Used to fill out the {frame_number_shot_rel} token.
 	*/
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Movie Graph")

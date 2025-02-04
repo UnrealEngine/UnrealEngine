@@ -30,8 +30,20 @@ void UMovieGraphCoreTimeStep::Shutdown()
 	// Clear out the evaluated config during shutdown. It's a strong object ptr, so references to it should be removed to ensure everything
 	// gets cleaned up properly.
 	CurrentFrameData.EvaluatedConfig.Reset();
-	
+	if (UWorld* World = GetWorld())
+	{
+		World->GetWorldSettings()->SetAllowTimeDilation(bPrevWorldAllowTimeDilation);
+	}
 	Super::Shutdown();
+}
+
+void UMovieGraphCoreTimeStep::Initialize()
+{
+	Super::Initialize();
+	if (UWorld* World = GetWorld())
+	{
+		bPrevWorldAllowTimeDilation = World->GetWorldSettings()->bAllowTimeDilation;
+	}
 }
 
 void UMovieGraphCoreTimeStep::TickProducingFrames()
@@ -98,13 +110,16 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 		// Sets up the render state, etc.
 		GetOwningGraph()->SetupShot(CurrentCameraCut);
 
-
 		// Generate render layers from the evaluated graph
 		GetOwningGraph()->CreateLayersInRenderLayerSubsystem(CurrentTimeStepData.EvaluatedConfig);
 
 		// Update the contents of the render layers
 		// TODO: This should probably be done per-frame
 		GetOwningGraph()->UpdateLayerContentsInRenderLayerSubsystem(CurrentTimeStepData.EvaluatedConfig);
+
+		// Setting up the data source may cause a evaluation which can apply Time Dilation, so we should
+		// pick up the new time dilation before we calculate things.
+		UpdateFrameMetrics();
 
 		// We have three possible options we can go to after the initialization state. If they have no warm up frames,
 		// and don't want to emulate motion blur, we go directly into the Rendering State (which starts on Frame 0, then Frame 1, etc.)
@@ -231,7 +246,6 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 
 		if (bIncrementInternalCounters)
 		{
-			// ToDo: Apply time dilation by multiplying the calculated range by slow-mo duration.
 			// The upper bound is exclusive, so we initialize a new TRange with just the value to start inclusively.
 			CurrentFrameData.CurrentOutputFrameRange = TRange<FFrameTime>(EndOfPreviousFrame.GetValue(), EndOfPreviousFrame.GetValue() + CurrentFrameMetrics.FrameTimePerOutputFrame);
 		}
@@ -430,8 +444,20 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
  	double FrameDeltaTimeAsSeconds = CurrentFrameMetrics.TickResolution.AsSeconds(FrameDeltaTime);
 	CurrentTimeStepData.FrameDeltaTime = FrameDeltaTimeAsSeconds;
 	CurrentTimeStepData.WorldSeconds = CurrentTimeStepData.WorldSeconds + FrameDeltaTimeAsSeconds;
-	CurrentTimeStepData.WorldTimeDilation = 1.0; // Temp
+	CurrentTimeStepData.WorldTimeDilation = CurrentFrameMetrics.TimeDilation;
 	CurrentTimeStepData.FrameRate = CurrentFrameMetrics.FrameRate;
+
+	// Once a sequence starts using time dilation (due to non 1.0 timescale), we need to remember that for the rest
+	// of the render. If they're using {frame_number_shot} or {frame_number} tokens, when we first encounter time dilation
+	// the downstream system will force those tokens into their _rel versions. Sequences can drift in and out of using time
+	// dilation, ie: they could start at 0.5 and stay that way the whole time, or start at 1.0 then go to 0.5, or start at 0.5
+	// and go to 1.0. 
+	//
+	// To solve this, we track if time dilation has been used at any point within this level sequence. If it has, then all subsequent
+	// frames will need to use relative frame numbers to avoid overwriting each other.
+	const bool bTimeDilationUsed = !FMath::IsNearlyEqual(CurrentTimeStepData.WorldTimeDilation, 1.0f);
+	GetOwningGraph()->GetCustomEngineTimeStep()->SharedTimeStepData.bHasTimeDilationBeenUsed |= bTimeDilationUsed;
+	CurrentTimeStepData.bHasRelativeTimeBeenUsed = GetOwningGraph()->GetCustomEngineTimeStep()->SharedTimeStepData.bHasTimeDilationBeenUsed;
 
 	// The combination of shutter angle percentage, non-uniform render frame delta times and dividing by sample
 	// count produce the correct length for motion blur in all cases.
@@ -652,6 +678,19 @@ void UMovieGraphCoreTimeStep::UpdateFrameMetrics()
 
 	FrameData.FrameTimePerOutputFrame = FFrameRate::TransformTime(FFrameTime(FFrameNumber(1)), FrameData.FrameRate, FrameData.TickResolution);
 
+	// Temporarily override time dilation so we can figure out what time dilation
+	// the engine wanted, then turn support back off so we can implement it.
+	GetWorld()->GetWorldSettings()->SetAllowTimeDilation(true);
+	float TimeDilation = GetWorld()->GetWorldSettings()->GetEffectiveTimeDilation();
+	GetWorld()->GetWorldSettings()->SetAllowTimeDilation(false);
+	
+	if(!FMath::IsNearlyEqual(TimeDilation, 1.0f))
+	{
+		FrameData.FrameTimePerOutputFrame = FrameData.FrameTimePerOutputFrame * TimeDilation;
+	}
+	
+	FrameData.TimeDilation = TimeDilation;
+
 	// Manually perform blending of the Post Process Volumes/Camera/Camera Modifiers to match what the renderer will do.
 	// This uses the primary camera specified by the PlayerCameraManager to get the motion blur amount so in the event of
 	// multi-camera rendering, all cameras will end up using the same motion blur amount defined by the primary camera).
@@ -865,4 +904,3 @@ int32 UMovieGraphCoreTimeStep::GetTemporalSampleCountFromConfig(UMovieGraphEvalu
 
 	return FMath::Max(SamplingMethod->TemporalSampleCount, 1);
 }
-

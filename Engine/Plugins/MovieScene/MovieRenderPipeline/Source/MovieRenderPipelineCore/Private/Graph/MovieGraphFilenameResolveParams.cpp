@@ -15,6 +15,8 @@ FMovieGraphFilenameResolveParams FMovieGraphFilenameResolveParams::MakeResolvePa
 {
     FMovieGraphFilenameResolveParams Params = FMovieGraphFilenameResolveParams();
 	
+	int32 RootFrameNumberRelOffset = 0;
+	int32 ShotFrameNumberRelOffset = 0;
 	if (ensureAlwaysMsgf(InPipeline, TEXT("InPipeline is not valid - ResolveParams will be created, but will be missing critical information.")))
 	{
 		Params.InitializationTime = InPipeline->GetInitializationTime();
@@ -26,6 +28,11 @@ FMovieGraphFilenameResolveParams FMovieGraphFilenameResolveParams::MakeResolvePa
 			const TObjectPtr<UMoviePipelineExecutorShot>& Shot = InPipeline->GetActiveShotList()[InTraversalContext.ShotIndex];
 			Params.Version = Shot->ShotInfo.VersionNumber;
 			Params.Shot = Shot;
+			
+			// Calculate the offset (in frames) that relative frame numbers need to add to themselves so that they are correctly
+			// offset by the starting frame of the root sequence/shot (to match new updated relative behavior).
+			RootFrameNumberRelOffset = FFrameRate::TransformTime(Shot->ShotInfo.InitialTimeInRoot, Shot->ShotInfo.CachedTickResolution, Shot->ShotInfo.CachedFrameRate).FloorToFrame().Value;
+			ShotFrameNumberRelOffset = FFrameRate::TransformTime(Shot->ShotInfo.InitialTimeInShot, Shot->ShotInfo.CachedTickResolution, Shot->ShotInfo.CachedFrameRate).FloorToFrame().Value;
 		}
 	}
         
@@ -33,8 +40,11 @@ FMovieGraphFilenameResolveParams FMovieGraphFilenameResolveParams::MakeResolvePa
 	
 	Params.RootFrameNumber = InTraversalContext.Time.RootFrameNumber.Value;
 	Params.ShotFrameNumber = InTraversalContext.Time.ShotFrameNumber.Value;
-	Params.RootFrameNumberRel = InTraversalContext.Time.OutputFrameNumber;
-	Params.ShotFrameNumberRel = InTraversalContext.Time.ShotOutputFrameNumber;
+
+	// Starting in MRG, relative file numbers are now relative to the first frame of the shot/sequence, and not
+	// to zero. To do this, we use our zero-relative numbers and offset them by the starting point of the shot/sequence.
+	Params.RootFrameNumberRel = InTraversalContext.Time.OutputFrameNumber + RootFrameNumberRelOffset;
+	Params.ShotFrameNumberRel = InTraversalContext.Time.ShotOutputFrameNumber + ShotFrameNumberRelOffset;
 	//Params.FileMetadata = ToDo: Track File Metadata
 
 	if (InEvaluatedConfig)
@@ -48,15 +58,8 @@ FMovieGraphFilenameResolveParams FMovieGraphFilenameResolveParams::MakeResolvePa
 		Params.EvaluatedConfig = InEvaluatedConfig;
 	}
 
-    // If time dilation is in effect, RootFrameNumber and ShotFrameNumber will contain duplicates and the files will overwrite each other, 
-    // so we force them into relative mode and then warn users we did that (as their numbers will jump from say 1001 -> 0000).
-    bool bForceRelativeFrameNumbers = false;
-    // if (FileNameFormatString.Contains(TEXT("{frame")) && InTraversalContext.Time.IsTimeDilated() && !FileNameFormatString.Contains(TEXT("_rel}")))
-    // {
-    // 	UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Time Dilation was used but output format does not use relative time, forcing relative numbers. Change {frame_number} to {frame_number_rel} (or shot version) to remove this message."));
-    // 	bForceRelativeFrameNumbers = true;
-    // }
-    Params.bForceRelativeFrameNumbers = bForceRelativeFrameNumbers;
+	const bool bTimeDilationUsed = !FMath::IsNearlyEqual(InTraversalContext.Time.WorldTimeDilation, 1.f) || InTraversalContext.Time.bHasRelativeTimeBeenUsed;
+    Params.bForceRelativeFrameNumbers = bTimeDilationUsed;
 	Params.bEnsureAbsolutePath = true;
 	Params.FileNameFormatOverrides = InAdditionalFormatArgs;
 

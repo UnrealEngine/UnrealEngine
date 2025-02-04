@@ -574,6 +574,11 @@ public:
 	/** The current time of this shot that we're on in root space (for the Graph version. Tracks sub-frames too.) */
 	FFrameTime CurrentTimeInRoot;
 
+	/** The initial time in the root space for this shot when we started evaluating. Only assigned in the Graph version of MRQ. Effectively the same as CurrentTimeInRoot, but is immutable during the shot. */
+	FFrameTime InitialTimeInRoot;
+	/** The initial time in the shot time space for this shot when we started evaluating. Only assigned in the Graph version of MRQ. Effectively the same as CurrentTimeInRoot * OuterToInnerTransform, but is immutable during the shot. */
+	FFrameTime InitialTimeInShot;
+
 	/** Converts from the outermost space into the innermost space. Only works with linear transforms. */
 	FMovieSceneSequenceTransform OuterToInnerTransform;
 	

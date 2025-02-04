@@ -150,6 +150,7 @@ public:
 		FSharedData()
 			: OutputFrameNumber(0)
 			, RenderedFrameNumber(0)
+			, bHasTimeDilationBeenUsed(false)
 		{}
 		
 		
@@ -161,6 +162,12 @@ public:
 		* Used internally by the rendering engine to keep track of which frames need to be read back.
 		*/
 		int32 RenderedFrameNumber;
+
+		/**
+		* If true, a frame rendered for this job used time dilation, and all subsequent frame numbers must be their relative versions
+		* to avoid any frame overwriting an already produced one.
+		*/
+		bool bHasTimeDilationBeenUsed;
 	};
 
 public:

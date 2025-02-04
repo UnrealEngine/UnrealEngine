@@ -27,6 +27,7 @@ public:
 	UMovieGraphCoreTimeStep();
 
 	// UMovieGraphTimeStepBase Interface
+	virtual void Initialize() override;
 	virtual void Shutdown() override;
 	virtual void TickProducingFrames() override;
 	virtual FMovieGraphTimeStepData GetCalculatedTimeData() const override { return CurrentTimeStepData; }
@@ -67,6 +68,7 @@ protected:
 	{
 		FOutputFrameMetrics()
 			: MotionBlurAmount(0.f)
+			, TimeDilation(1.f)
 		{}
 
 		/** The human readable frame rate, adjusted by the config file (24fps, 30fps, etc.) */
@@ -80,6 +82,9 @@ protected:
 
 		/** The 0-1 Motion Blur amount the camera has. */
 		float MotionBlurAmount;
+		
+		/** The time dilation multiplier set by the world, 1.0 if there is no time dilation being applied. */
+		float TimeDilation;
 
 		/** The amount of time (in Tick Resolution) that the shutter is open for. Could be <= FrameTimePerOutputFrame. */
 		FFrameTime FrameTimeWhileShutterOpen;
@@ -151,4 +156,10 @@ protected:
 	* across engine ticks to work towards producing a single frame.
 	*/
 	FCurrentFrameData CurrentFrameData;
+
+	/**
+	* Was the world allowing time dilation before this render started? We'll cache and then restore this value to
+	* avoid changing any user settings.
+	*/
+	bool bPrevWorldAllowTimeDilation = true;
 };
