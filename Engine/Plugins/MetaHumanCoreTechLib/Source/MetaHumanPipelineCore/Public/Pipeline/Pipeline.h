@@ -64,7 +64,7 @@ public:
 	void SetVerbosity(ELogVerbosity::Type InVerbosity);
 	ELogVerbosity::Type GetVerbosity() const;
 
-	void SetGpuToUse(const FString& InUseGPU);
+	void SetGpuToUse(const FString& InUseGPU); // GPU selection functionality not currently supported
 	void UnsetGpuToUse();
 	TOptional<FString> GetGpuToUse() const;
 
