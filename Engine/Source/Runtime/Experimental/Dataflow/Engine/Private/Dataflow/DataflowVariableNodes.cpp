@@ -27,6 +27,18 @@ FGetDataflowVariableNode::FGetDataflowVariableNode(const UE::Dataflow::FNodePara
 
 FGetDataflowVariableNode::~FGetDataflowVariableNode()
 {
+	UnregisterHandlers();
+}
+
+void FGetDataflowVariableNode::RegisterHandlers()
+{
+#if WITH_EDITOR
+	FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FGetDataflowVariableNode::OnObjectPropertyChanged);
+#endif
+}
+
+void FGetDataflowVariableNode::UnregisterHandlers()
+{
 #if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 #endif
@@ -69,9 +81,7 @@ void FGetDataflowVariableNode::OnObjectPropertyChanged(UObject* InObject, FPrope
 
 void FGetDataflowVariableNode::SetVariable(UDataflow* Dataflow, FName InVariableName)
 {
-#if WITH_EDITOR
-	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
-#endif
+	UnregisterHandlers();
 
 	WeakDataflowPtr = Dataflow;
 	EvaluateFunction = nullptr;
@@ -91,9 +101,7 @@ void FGetDataflowVariableNode::SetVariable(UDataflow* Dataflow, FName InVariable
 			Invalidate();
 		}
 
-#if WITH_EDITOR
-		FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FGetDataflowVariableNode::OnObjectPropertyChanged);
-#endif
+		RegisterHandlers();
 	}
 }
 

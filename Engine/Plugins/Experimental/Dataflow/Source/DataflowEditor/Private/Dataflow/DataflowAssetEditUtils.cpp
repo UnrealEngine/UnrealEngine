@@ -11,6 +11,7 @@
 #include "Dataflow/DataflowSNode.h"
 #include "Dataflow/DataflowSubGraph.h"
 #include "Dataflow/DataflowSubGraphNodes.h"
+#include "Dataflow/DataflowVariableNodes.h"
 #include "Editor.h"
 #include "PropertyBagDetails.h"
 #include "ScopedTransaction.h"
@@ -277,6 +278,41 @@ namespace UE::Dataflow
 				if (SubGraph)
 				{
 					RenameSubGraphCallNodes(DataflowAsset, *SubGraph, SubGraphGuid, NewSubGraphName);
+				}
+			}
+		}
+
+		void RenameVariableCallNodes(UDataflow& DataflowAsset, UEdGraph& EdGraph, FName VariableName, FName NewVariableName)
+		{
+			for (UEdGraphNode* EdNode : EdGraph.Nodes)
+			{
+				if (UDataflowEdNode* DataflowEdNode = Cast<UDataflowEdNode>(EdNode))
+				{
+					if (TSharedPtr<FDataflowNode> DataflowNode = DataflowEdNode->GetDataflowNode())
+					{
+						if (FGetDataflowVariableNode* VariableNode = DataflowNode->AsType<FGetDataflowVariableNode>())
+						{
+							if (VariableNode->GetVariableName() == VariableName)
+							{
+								const FName UniqueName = GenerateUniqueObjectName(&DataflowAsset, NewVariableName);
+								DataflowEdNode->Rename(*UniqueName.ToString(), &EdGraph);
+								VariableNode->SetName(UniqueName);
+								VariableNode->SetVariable(&DataflowAsset, NewVariableName);
+							}
+						}
+					}
+				}
+			}
+		}
+
+		void RenameVariableCallNodes(UDataflow& DataflowAsset, FName VariableName, FName NewVariableName)
+		{
+			RenameVariableCallNodes(DataflowAsset, DataflowAsset, VariableName, NewVariableName);
+			for (UDataflowSubGraph* SubGraph : DataflowAsset.GetSubGraphs())
+			{
+				if (SubGraph)
+				{
+					RenameVariableCallNodes(DataflowAsset, *SubGraph, VariableName, NewVariableName);
 				}
 			}
 		}
@@ -810,8 +846,12 @@ namespace UE::Dataflow
 						PropertyDesc.Name = NewVariableName;
 					};
 
-				const bool bModified = ModifyVariable(DataflowAsset, OldVariableName, ChangePropertyNameLambda);
-				return (bModified) ? EChangeResult::Changed : EChangeResult::None;
+				if (ModifyVariable(DataflowAsset, OldVariableName, ChangePropertyNameLambda))
+				{
+					RenameVariableCallNodes(DataflowAsset, OldVariableName, NewVariableName);
+					return EChangeResult::Changed;
+				}
+				return EChangeResult::None;
 			};
 
 		ChangeDataflowAssetWithTransaction(DataflowAsset, TransactionName, SetVariableNameInternal, GET_MEMBER_NAME_CHECKED(UDataflow, Variables));

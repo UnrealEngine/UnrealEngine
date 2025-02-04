@@ -58,6 +58,9 @@ private:
 	UPROPERTY()
 	FName VariableName;
 
+	void RegisterHandlers();
+	void UnregisterHandlers();
+
 	using FStaticEvaluationFunctionPtr = void(*)(const FGetDataflowVariableNode&, const FInstancedPropertyBag&, UE::Dataflow::FContext&, const FDataflowOutput&);
 	FStaticEvaluationFunctionPtr EvaluateFunction = nullptr;
 
