@@ -1,0 +1,78 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Ingest/LiveLinkDeviceCapability_Ingest.h"
+
+#include "UIngestJobSettings.h"
+
+namespace UE::CaptureManager
+{
+
+class FIngestJob
+{
+public:
+	enum class EProcessingState
+	{
+		Pending,
+		Running,
+		Complete,
+		Aborted
+	};
+
+	struct FSettings
+	{
+		struct FVideoSettings
+		{
+			FString Format;
+			FString FileNamePrefix;
+			::EImagePixelFormat ImagePixelFormat;
+		};
+
+		struct FAudioSettings
+		{
+			FString Format;
+			FString FileNamePrefix;
+		};
+
+		FString LocalWorkFolder;
+		FVideoSettings VideoSettings;
+		FAudioSettings AudioSettings;
+	};
+
+	FIngestJob(
+		FGuid InCaptureDeviceId,
+		FTakeId InTakeId,
+		FTakeMetadata InTakeMetadata,
+		FSettings InSettings
+	);
+
+	const FGuid& GetGuid() const;
+	FGuid GetCaptureDeviceId() const;
+	FTakeId GetTakeId() const;
+	const FTakeMetadata& GetTakeMetadata() const;
+	const FSettings& GetSettings() const;
+	EProcessingState GetProcessingState() const;
+	double GetProgress() const;
+
+	void SetSettings(FSettings Settings);
+	void SetProcessingState(EProcessingState ProcessingState);
+	void SetProgress(double Progress);
+
+private:
+	const FGuid JobGuid;
+	const FGuid CaptureDeviceId;
+	const FTakeId TakeId;
+	const FTakeMetadata TakeMetadata;
+
+	mutable FCriticalSection CriticalSection;
+	FSettings Settings;
+
+	static_assert(std::atomic<double>::is_always_lock_free);
+	std::atomic<double> Progress = 0.0;
+
+	static_assert(std::atomic<EProcessingState>::is_always_lock_free);
+	std::atomic<EProcessingState> ProcessingState = EProcessingState::Pending;
+};
+
+}

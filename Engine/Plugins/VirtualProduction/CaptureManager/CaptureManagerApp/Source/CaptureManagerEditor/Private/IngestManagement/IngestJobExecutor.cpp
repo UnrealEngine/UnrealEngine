@@ -1,0 +1,219 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "IngestJobExecutor.h"
+
+#include "IngestJobQueue.h"
+
+#include "Engine/Engine.h"
+
+#include "Ingest/LiveLinkDeviceCapability_Ingest.h"
+#include "LiveLinkDeviceSubsystem.h"
+#include "LiveLinkDevice.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogCaptureManagerIngestJobExecutor, Log, All);
+
+namespace UE::CaptureManager
+{
+
+EIngestCapability_ImagePixelFormat ConvertPixelFormat(::EImagePixelFormat InImagePixelFormat)
+{
+	switch (InImagePixelFormat)
+	{
+		case ::EImagePixelFormat::U8_Mono:
+			return EIngestCapability_ImagePixelFormat::U8_Mono;
+		case ::EImagePixelFormat::U8_BGRA:
+		default:
+			return EIngestCapability_ImagePixelFormat::U8_BGRA;
+	}
+}
+
+FIngestJobExecutor::FIngestJobExecutor(FString InExecutorName, TSharedRef<FIngestJobQueue> InProcessingQueue, FOnComplete InOnComplete, FJobProcessingStateChanged InJobProcessingStateChanged) :
+	ExecutorName(MoveTemp(InExecutorName)),
+	ProcessingQueue(MoveTemp(InProcessingQueue)),
+	Complete(MoveTemp(InOnComplete)),
+	JobProcessingStateChanged(MoveTemp(InJobProcessingStateChanged)),
+	bIsRunning(false),
+	bStopRequested(false),
+	Thread(TUniquePtr<FRunnableThread>(FRunnableThread::Create(this, *ExecutorName)))
+{
+}
+
+FIngestJobExecutor::~FIngestJobExecutor()
+{
+	if (Thread)
+	{
+		Thread->Kill(true);
+	}
+}
+
+bool FIngestJobExecutor::Init()
+{
+	bIsRunning = true;
+	return true;
+}
+
+uint32 FIngestJobExecutor::Run()
+{
+	while (!bStopRequested)
+	{
+		TPromise<void> Promise;
+		TFuture<void> Future = Promise.GetFuture();
+
+		TSharedPtr<FIngestJob> Job = ProcessingQueue->ClaimFirstPending(FIngestJob::EProcessingState::Running);
+
+		if (Job)
+		{
+			check(Job->GetProcessingState() != FIngestJob::EProcessingState::Pending);
+			JobProcessingStateChanged.ExecuteIfBound(Job->GetGuid(), Job->GetProcessingState());
+
+			// Note: This may be a blocking call depending on how the capture device has been implemented. If so, this 
+			// may take a while to stop (no way to cancel in that case).
+			UIngestCapability_ProcessHandle* TakeProcessHandle = RunIngest(*Job, Promise);
+
+			FScopeLock Lock(&CriticalSection);
+			check(!IngestProcessHandle);
+
+			IngestProcessHandle = MoveTemp(TakeProcessHandle);
+			
+			// There's a period between RunIngest and the assignment of the member handle, during which Stop() may have
+			// been called. If so, immediately terminate (as Cancel() will not be called otherwise).
+			if (bStopRequested && !Future.IsReady() && IngestProcessHandle)
+			{
+				IngestProcessHandle->Cancel();
+			}
+		}
+		else
+		{
+			// No job found, so go back to watching the queue
+			Promise.SetValue();
+		}
+
+		Future.Wait();
+
+		{
+			FScopeLock Lock(&CriticalSection);
+
+			if (IngestProcessHandle)
+			{
+				IngestProcessHandle = nullptr;
+			}
+		}
+
+		FPlatformProcess::Sleep(1.0);
+	}
+
+	return 0;
+}
+
+void FIngestJobExecutor::Stop()
+{
+	bStopRequested = true;
+
+	FScopeLock Lock(&CriticalSection);
+
+	if (IngestProcessHandle)
+	{
+		IngestProcessHandle->Cancel();
+	}
+}
+
+void FIngestJobExecutor::Exit()
+{
+	bIsRunning = false;
+	Complete.ExecuteIfBound();
+}
+
+UIngestCapability_ProcessHandle* FIngestJobExecutor::RunIngest(FIngestJob& InJob, TPromise<void>& InPromise)
+{
+	ULiveLinkDeviceSubsystem* DeviceSubsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>();
+
+	const TObjectPtr<ULiveLinkDevice>* DevicePtr = DeviceSubsystem->GetDeviceMap().Find(InJob.GetCaptureDeviceId());
+
+	if (!DevicePtr)
+	{
+		UE_LOG(
+			LogCaptureManagerIngestJobExecutor,
+			Error,
+			TEXT("[%s] Ingest failed, Capture Device does not exist"), *ExecutorName
+		);
+
+		// Set the processing state to anything other than Pending, to prevent other executors picking up the same bad job.
+		InJob.SetProcessingState(FIngestJob::EProcessingState::Aborted);
+		InPromise.SetValue();
+		return nullptr;
+	}
+
+	TObjectPtr<ULiveLinkDevice> Device = *DevicePtr;
+
+	if (!Device->Implements<ULiveLinkDeviceCapability_Ingest>())
+	{
+		UE_LOG(
+			LogCaptureManagerIngestJobExecutor,
+			Error,
+			TEXT("[%s] Ingest failed, Capture Device does not support the ingest capability: %s"), *ExecutorName, *Device.GetName()
+		);
+
+		// Set the processing state to anything other than Pending, to prevent other executors picking up the same bad job.
+		InJob.SetProcessingState(FIngestJob::EProcessingState::Aborted);
+		InPromise.SetValue();
+		return nullptr;
+	}
+
+	FIngestProcessFinishReporter ProcessFinished = FIngestProcessFinishReporter::Type::CreateLambda(
+		[this, &InPromise, &InJob](FTakeId TakeId, TValueOrError<void, FIngestCapability_Error> IngestError)
+		{
+			FIngestJob::EProcessingState ProcessingState;
+
+			if (IngestError.HasValue())
+			{
+				ProcessingState = FIngestJob::EProcessingState::Complete;
+				InJob.SetProgress(1.0);
+			}
+			else
+			{
+				ProcessingState = FIngestJob::EProcessingState::Aborted;
+				UE_LOG(LogCaptureManagerIngestJobExecutor, Error, TEXT("[%s] Ingest failed: %s (Error code: %d)"), *ExecutorName, *IngestError.GetError().GetMessage(), IngestError.GetError().GetCode())
+			}
+
+			InJob.SetProcessingState(ProcessingState);
+			JobProcessingStateChanged.ExecuteIfBound(InJob.GetGuid(), ProcessingState);
+			InPromise.SetValue();
+		}
+	);
+
+	FIngestProcessProgressReporter ProgressReporter = FIngestProcessProgressReporter::Type::CreateLambda(
+		[&InJob, LastProgress = 0.0](FTakeId TakeId, const double Progress) mutable
+		{
+			// A little sanity check that we're receiving updates in the expected order.
+			check(Progress >= LastProgress);
+			LastProgress = Progress;
+
+			InJob.SetProgress(Progress);
+		}
+	);
+
+	UIngestCapability_ProcessHandle* ProcessHandle =
+		ILiveLinkDeviceCapability_Ingest::Execute_PrepareIngestProcess(Device, InJob.GetTakeId());
+
+	ProcessHandle->ProcessFinishedReporter = MoveTemp(ProcessFinished);
+	ProcessHandle->ProcessProgressReporter = MoveTemp(ProgressReporter);
+
+	const FIngestJob::FSettings Settings = InJob.GetSettings();
+
+	UIngestCapability_Options* IngestOptions = NewObject<UIngestCapability_Options>();
+	IngestOptions->Location = Settings.LocalWorkFolder;
+	FIngestCapability_VideoOptions VideoOptions;
+	VideoOptions.FileNamePrefix = Settings.VideoSettings.FileNamePrefix;
+	VideoOptions.Format = Settings.VideoSettings.Format;
+	VideoOptions.PixelFormat = ConvertPixelFormat(Settings.VideoSettings.ImagePixelFormat);
+	IngestOptions->Video = VideoOptions;
+	FIngestCapability_AudioOptions AudioOptions;
+	AudioOptions.FileNamePrefix = Settings.AudioSettings.FileNamePrefix;
+	AudioOptions.Format = Settings.AudioSettings.Format;
+	IngestOptions->Audio = AudioOptions;
+
+	ProcessHandle->Run(IngestOptions);
+	return ProcessHandle;
+}
+
+} // namespace UE::CaptureManager

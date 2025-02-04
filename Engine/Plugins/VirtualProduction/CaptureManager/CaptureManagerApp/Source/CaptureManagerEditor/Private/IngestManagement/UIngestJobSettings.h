@@ -1,0 +1,76 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "UIngestJobSettings.generated.h"
+
+// In order to enable a rather nice "reset to preset default" functionality in the job details view, we specify presets
+// by inheriting from the base object and overriding the default property values in the constructor. If we simply 
+// assign these values (post-construction) then these values are not treated as "default" and this functionality 
+// doesn't work anymore.
+
+UENUM()
+enum class EOutputImageFormat : uint8
+{
+	JPEG = 0			UMETA(DisplayName = "jpg"),
+	PNG					UMETA(DisplayName = "png"),
+};
+
+UENUM()
+enum class EImagePixelFormat : uint8
+{
+	U8_BGRA = 0			UMETA(DisplayName = "U8 BGRA"),
+	U8_Mono				UMETA(DisplayName = "U8 Mono")
+};
+
+UENUM()
+enum class EAudioFormat : uint8
+{
+	WAV = 0				UMETA(DisplayName = "wav")
+};
+
+UCLASS(Abstract)
+class UIngestJobSettingsBase : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(AdvancedDisplay)
+	FGuid JobGuid;
+
+	UPROPERTY(AdvancedDisplay)
+	FText DisplayName;
+
+	UPROPERTY(Category = Conversion, EditAnywhere)
+	FDirectoryPath LocalWorkFolder;
+
+	UPROPERTY(Category = Video, EditAnywhere)
+	EOutputImageFormat ImageFormat;
+
+	UPROPERTY(Category = Video, EditAnywhere, DisplayName = "File Name")
+	FString ImageFileNamePrefix;
+
+	UPROPERTY(Category = Video, EditAnywhere)
+	EImagePixelFormat ImagePixelFormat;
+
+	UPROPERTY(Category = Audio, EditAnywhere)
+	EAudioFormat AudioFormat;
+
+	UPROPERTY(Category = Audio, EditAnywhere, DisplayName = "File Name")
+	FString AudioFileNamePrefix;
+
+	UIngestJobSettingsBase(const FObjectInitializer& ObjectInitializer);
+};
+
+UCLASS()
+class UDefaultJobPreset : public UIngestJobSettingsBase
+{
+	GENERATED_BODY()
+
+public:
+	UDefaultJobPreset(const FObjectInitializer& ObjectInitializer);
+
+private:
+
+	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
+};

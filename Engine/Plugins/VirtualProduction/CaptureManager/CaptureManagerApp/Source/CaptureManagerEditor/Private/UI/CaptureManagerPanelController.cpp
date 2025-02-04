@@ -1,0 +1,308 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "CaptureManagerPanelController.h"
+
+#include "CaptureSourceFrameworkModule.h"
+#include "TakesView.h"
+#include "SIngestJobProcessor.h"
+
+#include "IngestManagement/IngestJobSettingsManager.h"
+
+#include "IDetailsView.h"
+#include "PropertyEditorModule.h"
+#include "CaptureSourceObject.h"
+#include "Serialization/BufferArchive.h"
+
+#include "Misc/FileHelper.h"
+#include "Async/Event.h"
+
+#include "Engine/Engine.h"
+#include "Ingest/LiveLinkDeviceCapability_Ingest.h"
+#include "LiveLinkDeviceCapability_Connection.h"
+
+#define LOCTEXT_NAMESPACE "CaptureManagerPanelController"
+
+DEFINE_LOG_CATEGORY_STATIC(LogCaptureManagerPanelController, Log, All);
+
+TSharedPtr<FCaptureManagerPanelController> FCaptureManagerPanelController::MakeInstance()
+{
+	// We do this to enforce the use of a TSharedPtr and to hide CreateViews from the user
+	TSharedPtr<FCaptureManagerPanelController> PanelController = MakeShared<FCaptureManagerPanelController>(FPrivateToken{});
+	PanelController->CreateViews();
+	return PanelController;
+}
+
+FCaptureManagerPanelController::FCaptureManagerPanelController(FPrivateToken InPrivateToken) :
+	IngestJobSettingsManager(MakeShared<UE::CaptureManager::FIngestJobSettingsManager>())
+{
+	using namespace UE::CaptureManager;
+
+	ULiveLinkDeviceSubsystem* Subsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>();
+	Subsystem->OnDeviceAdded().AddRaw(this, &FCaptureManagerPanelController::OnDeviceAdded);
+	Subsystem->OnDeviceRemoved().AddRaw(this, &FCaptureManagerPanelController::OnDeviceRemoved);
+}
+
+FCaptureManagerPanelController::~FCaptureManagerPanelController()
+{
+	IngestJobDetailsView->OnFinishedChangingProperties().Remove(FinishedChangingPropertiesHandle);
+
+	IngestJobProcessorWidget->OnJobsAdded().Unbind();
+	IngestJobProcessorWidget->OnJobsRemoved().Unbind();
+	IngestJobProcessorWidget->OnProcessingStateChanged().Unbind();
+	IngestJobProcessorWidget->OnSelectionChanged().Unbind();
+}
+
+void FCaptureManagerPanelController::CreateViews()
+{
+	CreateIngestManagementViews();
+
+	TakesView = MakeShared<FTakesView>(AsShared());
+}
+
+void FCaptureManagerPanelController::CreateIngestManagementViews()
+{
+	using namespace UE::CaptureManager;
+
+	IngestJobProcessorWidget = SNew(SIngestJobProcessor).NumExecutors(NumIngestJobExecutors);
+	IngestJobDetailsView = CreateIngestJobDetailsView().ToSharedPtr();
+	FinishedChangingPropertiesHandle = IngestJobDetailsView->OnFinishedChangingProperties().AddRaw(this, &FCaptureManagerPanelController::OnFinishedEditingJobProperties);
+
+	IngestJobProcessorWidget->OnJobsAdded().BindRaw(this, &FCaptureManagerPanelController::OnJobsAdded);
+	IngestJobProcessorWidget->OnJobsRemoved().BindRaw(this, &FCaptureManagerPanelController::OnJobsRemoved);
+	IngestJobProcessorWidget->OnProcessingStateChanged().BindRaw(this, &FCaptureManagerPanelController::OnProcessingStateChanged);
+	IngestJobProcessorWidget->OnSelectionChanged().BindRaw(this, &FCaptureManagerPanelController::OnIngestJobSelectionChanged);
+}
+
+TSharedRef<UE::CaptureManager::SIngestJobProcessor> FCaptureManagerPanelController::GetIngestJobProcessorWidget() const
+{
+	return IngestJobProcessorWidget.ToSharedRef();
+}
+
+TSharedRef<SWidget> FCaptureManagerPanelController::GetIngestJobDetailsWidget() const
+{
+	return IngestJobDetailsView.ToSharedRef();
+}
+
+TSharedRef<UE::CaptureManager::FIngestJobSettingsManager> FCaptureManagerPanelController::GetIngestJobSettingsManager() const
+{
+	return IngestJobSettingsManager;
+}
+
+TSharedRef<IDetailsView> FCaptureManagerPanelController::CreateIngestJobDetailsView()
+{
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+
+	FDetailsViewArgs DetailsViewArgs;
+	DetailsViewArgs.bUpdatesFromSelection = false;
+	DetailsViewArgs.bLockable = false;
+	DetailsViewArgs.bShowPropertyMatrixButton = false;
+	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+	DetailsViewArgs.ViewIdentifier = NAME_None;
+	DetailsViewArgs.bShowOptions = false;
+	DetailsViewArgs.bAllowSearch = false;
+
+	TSharedRef<IDetailsView> MainPropertyView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+	MainPropertyView->SetObject(nullptr);
+
+	MainPropertyView->SetIsPropertyReadOnlyDelegate(
+		FIsPropertyReadOnly().CreateLambda(
+			[](const FPropertyAndParent&)
+			{
+				return true;
+			}
+		)
+	);
+
+	return MainPropertyView;
+}
+
+TSharedPtr<STakesView> FCaptureManagerPanelController::GetTakesView() const
+{
+	return TakesView->TakesTileView;
+}
+
+TObjectPtr<ULiveLinkDevice> FCaptureManagerPanelController::GetCaptureDevice(FGuid InDeviceId) const
+{
+	ULiveLinkDeviceSubsystem* Subsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>();
+	const TObjectPtr<ULiveLinkDevice>* DevicePtr = Subsystem->GetDeviceMap().Find(InDeviceId);
+
+	if (DevicePtr)
+	{
+		TObjectPtr<ULiveLinkDevice> Device = *DevicePtr;
+		check(Device->Implements<ULiveLinkDeviceCapability_Ingest>());
+		return Device;
+	}
+
+	return nullptr;
+}
+
+void FCaptureManagerPanelController::OnDeviceAdded(FGuid InDeviceId, ULiveLinkDevice* InDevice)
+{
+	if (!InDevice->Implements<ULiveLinkDeviceCapability_Ingest>())
+	{
+		return;
+	}
+
+	if (InDevice->Implements<ULiveLinkDeviceCapability_Connection>())
+	{
+		UConnectionDelegate* Delegate = ILiveLinkDeviceCapability_Connection::Execute_GetConnectionDelegate(InDevice);
+		Delegate->ConnectionChanged.AddSP(AsShared(), &FCaptureManagerPanelController::OnReachableEvent, InDeviceId);
+	}
+}
+
+void FCaptureManagerPanelController::OnDeviceRemoved(FGuid InDeviceId, ULiveLinkDevice* InDevice)
+{
+	if (!InDevice->Implements<ULiveLinkDeviceCapability_Ingest>())
+	{
+		return;
+	}
+
+	if (InDevice->Implements<ULiveLinkDeviceCapability_Connection>())
+	{
+		UConnectionDelegate* Delegate = ILiveLinkDeviceCapability_Connection::Execute_GetConnectionDelegate(InDevice);
+		Delegate->ConnectionChanged.RemoveAll(this);
+	}
+
+	TakesView->CaptureDeviceToBeRemoved(InDeviceId);
+}
+
+void FCaptureManagerPanelController::OnReachableEvent(ELiveLinkDeviceConnectionStatus InStatus, FGuid InDeviceId)
+{
+	using namespace UE::CaptureManager;
+
+	bool ConnectionStatus = InStatus == ELiveLinkDeviceConnectionStatus::Connected ? true : false;
+	SourcesReachableMap.Add(InDeviceId, ConnectionStatus);
+
+	if (ConnectionStatus)
+	{
+		TakesView->CaptureDeviceStarted(InDeviceId);
+	}
+	else
+	{
+		TakesView->CaptureDeviceStopped(InDeviceId);
+	}
+}
+
+void FCaptureManagerPanelController::OnJobsAdded(TArray<TSharedRef<UE::CaptureManager::FIngestJob>> IngestJobs)
+{
+	using namespace UE::CaptureManager;
+
+	for (const TSharedRef<FIngestJob>& IngestJob : IngestJobs)
+	{
+		IngestJobSettingsManager->CreateSettingsFromSelectedPreset(IngestJob->GetGuid());
+	}
+}
+
+void FCaptureManagerPanelController::OnJobsRemoved(const TArray<FGuid> JobGuids)
+{
+	const int32 NumRemoved = IngestJobSettingsManager->RemoveSettings(JobGuids);
+
+	if (NumRemoved != JobGuids.Num())
+	{
+		UE_LOG(
+			LogCaptureManagerPanelController, Warning,
+			TEXT("Some ingest job settings were not removed from the settings manager (%d out of %d removed)"),
+			NumRemoved,
+			JobGuids.Num()
+		);
+	}
+}
+
+void FCaptureManagerPanelController::OnProcessingStateChanged(const UE::CaptureManager::FIngestJobProcessor::EProcessingState ProcessingState)
+{
+	using namespace UE::CaptureManager;
+
+	check(IngestJobDetailsView);
+	check(TakesView);
+	check(TakesView->TakesTileView);
+
+	const bool bIsProcessing = ProcessingState == FIngestJobProcessor::EProcessingState::Processing;
+
+	AsyncTask(
+		ENamedThreads::GameThread,
+		[bIsProcessing, Controller = SharedThis(this)]()
+		{
+			Controller->IngestJobDetailsView->SetIsPropertyReadOnlyDelegate(
+				FIsPropertyReadOnly().CreateLambda(
+					[bIsProcessing]
+					(const FPropertyAndParent&)
+					{
+						return bIsProcessing;
+					}
+				)
+			);
+
+			// We disable the "Add to Queue" button, as we currently do not allow editing of job settings while processing is running. This means
+			// it does not really make sense to add a job to the queue unless its preset settings are perfect (you don't want to edit them).
+			Controller->TakesView->TakesTileView->SetAddToQueueButtonEnabled(!bIsProcessing);
+		}
+	);
+}
+
+void FCaptureManagerPanelController::OnFinishedEditingJobProperties(const FPropertyChangedEvent& PropertyChangedEvent)
+{
+	using namespace UE::CaptureManager;
+
+	for (int32 Index = 0; Index < PropertyChangedEvent.GetNumObjectsBeingEdited(); Index++)
+	{
+		if (const UIngestJobSettingsBase* Settings = Cast<const UIngestJobSettingsBase>(PropertyChangedEvent.GetObjectBeingEdited(Index)))
+		{
+			// Convert the UObject into something the ingest job can truly own
+			FIngestJob::FSettings IngestJobSettings =
+			{
+				.LocalWorkFolder = Settings->LocalWorkFolder.Path,
+				.VideoSettings =
+				{
+					.Format = StaticEnum<EOutputImageFormat>()->GetDisplayNameTextByValue(static_cast<std::underlying_type_t<EOutputImageFormat>>(Settings->ImageFormat)).ToString(),
+					.FileNamePrefix = Settings->ImageFileNamePrefix,
+					.ImagePixelFormat = Settings->ImagePixelFormat
+				},
+				.AudioSettings =
+				{
+					.Format = StaticEnum<EAudioFormat>()->GetDisplayNameTextByValue(static_cast<std::underlying_type_t<EAudioFormat>>(Settings->AudioFormat)).ToString(),
+					.FileNamePrefix = Settings->AudioFileNamePrefix
+				}
+			};
+
+			if (!IngestJobProcessorWidget->SetJobSettings(Settings->JobGuid, MoveTemp(IngestJobSettings)))
+			{
+				UE_LOG(LogCaptureManagerPanelController, Warning, TEXT("Failed to update job settings. Job may not exist or may already be in progress"));
+			}
+		}
+	}
+}
+
+void FCaptureManagerPanelController::OnIngestJobSelectionChanged(TOptional<FGuid> JobGuid)
+{
+	using namespace UE::CaptureManager;
+
+	check(IngestJobDetailsView);
+
+	TObjectPtr<UObject> Object;
+
+	if (JobGuid.IsSet())
+	{
+		Object = IngestJobSettingsManager->GetSettings(*JobGuid);
+		check(Object);
+	}
+
+	const bool bIsProcessing = IngestJobProcessorWidget->IsProcessing();
+
+	AsyncTask(
+		ENamedThreads::GameThread,
+		[DetailsView = IngestJobDetailsView, Object = MoveTemp(Object), bIsProcessing]()
+		{
+			DetailsView->SetObject(Object);
+			DetailsView->SetIsPropertyReadOnlyDelegate(
+				FIsPropertyReadOnly().CreateLambda(
+					[bIsProcessing](const FPropertyAndParent&)
+					{
+						return bIsProcessing;
+					}
+				)
+			);
+		}
+	);
+}
+
+#undef LOCTEXT_NAMESPACE
