@@ -879,6 +879,10 @@ void FConstraintsManagerController::Notify(EConstraintsManagerNotifyType InNotif
 		case EConstraintsManagerNotifyType::ManagerUpdated:
 			checkSlow(Cast<UConstraintSubsystem>(InObject) != nullptr);
 			break;
+		
+		case EConstraintsManagerNotifyType::GraphUpdated:
+			break;
+		
 		default:
 			checkfSlow(false, TEXT("Unchecked EConstraintsManagerNotifyType!"));
 			break;
@@ -904,7 +908,9 @@ void FConstraintsManagerController::InvalidateEvaluationGraph() const
 	{
 		return;
 	}
+	
 	SubSystem->GetEvaluationGraph(World).InvalidateData();
+	Notify(EConstraintsManagerNotifyType::GraphUpdated, nullptr);
 }
 
 void FConstraintsManagerController::FlushEvaluationGraph() const

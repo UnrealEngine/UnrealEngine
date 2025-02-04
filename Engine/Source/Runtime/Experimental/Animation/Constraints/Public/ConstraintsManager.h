@@ -230,6 +230,7 @@ enum class EConstraintsManagerNotifyType
 	ConstraintRemoved,					/** A constraint has been removed. */
 	ConstraintRemovedWithCompensation,	/** A constraint has been removed and needs compensation. */
 	ManagerUpdated,						/** The manager has been updated/reset. */
+	GraphUpdated						/** The evaluation graph has been updated/reset. */
 };
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FConstraintsManagerNotifyDelegate, EConstraintsManagerNotifyType /* type */, UObject* /* subject */);

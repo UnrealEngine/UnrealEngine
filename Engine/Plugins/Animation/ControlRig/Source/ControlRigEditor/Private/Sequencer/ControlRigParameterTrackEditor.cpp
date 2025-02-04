@@ -3506,7 +3506,9 @@ void FControlRigParameterTrackEditor::HandleConstraintRemoved(IMovieSceneConstra
 						break;
 					case EConstraintsManagerNotifyType::ManagerUpdated:
 						InSection->OnConstraintsChanged();
-						break;		
+						break;
+					case EConstraintsManagerNotifyType::GraphUpdated:
+						break;
 				}
 			});
 			ConstraintHandlesToClear.Add(InSection->OnConstraintRemovedHandle);

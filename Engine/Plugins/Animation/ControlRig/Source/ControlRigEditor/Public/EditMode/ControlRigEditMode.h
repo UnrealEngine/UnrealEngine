@@ -19,8 +19,12 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "IDetailKeyframeHandler.h"
 #include "WidgetFocusUtils.h"
+#include "Transform/TransformConstraintUtil.h"
+#include "ControlRigEditModeUtil.h"
+
 #include "ControlRigEditMode.generated.h"
 
+class UTickableConstraint;
 class FEditorViewportClient;
 class FRigVMEditor;
 class FViewport;
@@ -123,59 +127,6 @@ private:
 	FControlRigEditMode* EditMode = nullptr;
 
 };
-
-namespace UE::ControlRigEditMode
-{
-
-enum class ETransformSpace
-{
-	World,
-	Local,
-	Parent,
-	Explicit
-};
-	
-struct FTransformContext
-{
-	bool CanTransform() const
-	{
-		return bTranslation || bRotation || bScale;
-	}
-	
-	bool bTranslation = false;
-	FVector Drag = FVector::ZeroVector;
-	
-	bool bRotation = false;
-	FRotator Rot = FRotator::ZeroRotator;
-	
-	bool bScale = false;
-	FVector Scale = FVector::OneVector;
-	
-	ETransformSpace Space = ETransformSpace::World;
-};
-
-/**
- * FInteractionDependencyCache provides a minimal "dependency graph" between the selected controls during interaction.
- * it simply stores information on who is a child and who is a parent in whatever is being manipulated.
- */
-struct FInteractionDependencyCache
-{
-	bool HasDownwardDependencies(const FRigElementKey& InKey) const
-	{
-		return Parents.Contains(InKey);
-	}
-	
-	bool HasUpwardDependencies(const FRigElementKey& InKey) const
-	{
-		return Children.Contains(InKey);
-	}
-	
-	TSet<FRigElementKey> Parents;
-	TSet<FRigElementKey> Children;
-};
-	
-}
-
 
 class CONTROLRIGEDITOR_API FControlRigEditMode : public IPersonaEditMode
 {
@@ -305,7 +256,7 @@ protected:
 	bool ComputePivotFromEditedShape(UControlRig* InControlRig, FTransform& OutTransform) const;
 	bool ComputePivotFromShapeActors(UControlRig* InControlRig, const bool bEachLocalSpace, const UE::ControlRigEditMode::ETransformSpace InSpace, FTransform& OutTransform) const;
 	bool ComputePivotFromElements(UControlRig* InControlRig, FTransform& OutTransform) const;
-	FTransform GetPivotOrientation(const FRigElementKey& InControlKey, URigHierarchy* InHierarchy, const UE::ControlRigEditMode::ETransformSpace InSpace, const FTransform& InComponentTransform) const;
+	FTransform GetPivotOrientation(const FRigElementKey& InControlKey, const UControlRig* InControlRig, URigHierarchy* InHierarchy, const UE::ControlRigEditMode::ETransformSpace InSpace, const FTransform& InComponentTransform) const;
 	
 	/** Get the current coordinate system space */
 	ECoordSystem GetCoordSystemSpace() const;
@@ -598,7 +549,7 @@ private:
 	bool CheckMovieSceneSig();
 	void SetControlShapeTransform( const AControlRigShapeActor* InShapeActor, const FTransform& InGlobalTransform,
 		const FTransform& InToWorldTransform, const FRigControlModifiedContext& InContext, const bool bPrintPython,
-		const FRotator& InRot, const bool bFixEulerFlips = true) const;
+		const UE::ControlRigEditMode::FTransformContext& InTransformContext, const bool bFixEulerFlips = true) const;
 	static FTransform GetControlShapeTransform(const AControlRigShapeActor* ShapeActor);
 
 	static void ChangeControlShapeTransform(AControlRigShapeActor* ShapeActor, const UE::ControlRigEditMode::FTransformContext& InContext, const FTransform& ToWorldTransform);
@@ -611,6 +562,10 @@ public:
 
 protected:
 
+	bool MoveControlShapeLocally( AControlRigShapeActor* ShapeActor,
+		const UE::ControlRigEditMode::FTransformContext& InTransformContext, const FTransform& ToWorldTransform,
+		const FTransform& InLocal);
+	
 	void MoveControlShape(AControlRigShapeActor* ShapeActor,
 		const UE::ControlRigEditMode::FTransformContext& InContext, const FTransform& ToWorldTransform,
 		const bool bUseLocal, const bool bCalcLocal, FTransform* InOutLocal, TArray<TFunction<void()>>& OutTasks);
@@ -724,6 +679,9 @@ private:
 	TWeakObjectPtr<UEditorTransformGizmoContextObject> WeakGizmoContext;
 	FRotationContext& GetRotationContext() const;
 	void UpdateRotationContext();
+
+	TOptional<FTransform> GetConstraintParentTransform(const UControlRig* InControlRig, const FName& InControlName) const;
+	mutable UE::TransformConstraintUtil::FConstraintsInteractionCache ConstraintsCache;
 
 	friend class FControlRigEditorModule;
 	friend class FControlRigEditor;

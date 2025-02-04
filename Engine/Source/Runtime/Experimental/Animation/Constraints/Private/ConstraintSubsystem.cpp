@@ -364,4 +364,7 @@ void FConstraintsInWorld::InvalidateGraph()
 	{
 		EvaluationGraph.Reset();
 	}
+
+	const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World.Get());
+	Controller.Notify(EConstraintsManagerNotifyType::GraphUpdated, nullptr);
 }
