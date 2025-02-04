@@ -21,6 +21,9 @@ public:
 	/** @return Gets the type of blend function the tween function corresponds to, or unset if you pass in a function not owned by this container. */
 	TOptional<EBlendFunction> GetBlendFunctionType(const TSharedRef<ITweenFunction>& InFunctionToFind) const;
 
+	/** @return The blend function identified by the enum. */
+	TSharedPtr<ITweenFunction> GetBlendFunction(EBlendFunction InBlendFunction) const;
+
 	//~ Begin ITweenFunctionContainer Interface
 	virtual void ForEachFunction(const TFunctionRef<void(const TSharedRef<ITweenFunction>&)> InConsumer) const override;
 	virtual TSharedPtr<ITweenFunction> GetFunction(int32 InIndex) const override;

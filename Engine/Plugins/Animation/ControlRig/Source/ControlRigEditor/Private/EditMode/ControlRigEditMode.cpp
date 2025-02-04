@@ -1066,54 +1066,9 @@ bool FControlRigEditMode::InputKey(FEditorViewportClient* InViewportClient, FVie
 		{
 			return true;
 		}
-		if (IsDragAnimSliderToolPressed(InViewport)) //this is needed to make sure we get all of the processed mouse events, for some reason the above may not return true
-		{
-			return true;
-		}
 	}
 
 	return FEdMode::InputKey(InViewportClient, InViewport, InKey, InEvent);
-}
-
-bool FControlRigEditMode::ProcessCapturedMouseMoves(FEditorViewportClient* InViewportClient, FViewport* InViewport, const TArrayView<FIntPoint>& CapturedMouseMoves)
-{
-	const bool bChange = IsDragAnimSliderToolPressed(InViewport);
-	if (CapturedMouseMoves.Num() > 0)
-	{
-		if (bChange)
-		{
-			for (int32 Index = 0; Index < CapturedMouseMoves.Num(); ++Index)
-			{
-				int32 X = CapturedMouseMoves[Index].X;
-				if (StartXValue.IsSet() == false)
-				{
-					StartAnimSliderTool(X);
-				}
-				else
-				{
-					int32 Diff = X - StartXValue.GetValue();
-					if (Diff != 0)
-					{
-						FIntPoint Origin, Size;
-						InViewportClient->GetViewportDimensions(Origin, Size);
-						const double ViewPortSize = (double)Size.X * 0.125; // 1/8 screen drag should do full blend, todo perhaps expose this as a sensitivity
-						const double ViewDiff = (double)(Diff) / ViewPortSize;
-						DragAnimSliderTool(ViewDiff);
-					}
-				}
-			}
-		}
-		else if (bisTrackingAnimToolDrag && bChange == false)
-		{
-			ResetAnimSlider();
-		}
-		return bisTrackingAnimToolDrag;
-	}
-	else if(bisTrackingAnimToolDrag && bChange == false)
-	{
-		ResetAnimSlider();
-	}
-	return false;
 }
 
 bool FControlRigEditMode::StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport)
@@ -1121,13 +1076,6 @@ bool FControlRigEditMode::StartTracking(FEditorViewportClient* InViewportClient,
 	if(RuntimeControlRigs.IsEmpty())
 	{
 		return false;
-	}
-	
-	//break right out if doing anim slider scrub
-
-	if (IsDragAnimSliderToolPressed(InViewport))
-	{
-		return true;
 	}
 
 	if (IsMovingCamera(InViewport))
@@ -1146,18 +1094,9 @@ bool FControlRigEditMode::StartTracking(FEditorViewportClient* InViewportClient,
 
 bool FControlRigEditMode::EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport)
 {
-	if(RuntimeControlRigs.IsEmpty())
+	if (RuntimeControlRigs.IsEmpty())
 	{
 		return false;
-	}
-
-	if (bisTrackingAnimToolDrag)
-	{
-		ResetAnimSlider();
-	}
-	if (IsDragAnimSliderToolPressed(InViewport))
-	{
-		return true;
 	}
 
 	if (IsMovingCamera(InViewport))
@@ -2057,12 +1996,6 @@ bool FControlRigEditMode::IsDoingDrag(const FViewport* InViewport) const
 
 bool FControlRigEditMode::InputDelta(FEditorViewportClient* InViewportClient, FViewport* InViewport, FVector& InDrag, FRotator& InRot, FVector& InScale)
 {
-	if (IsDragAnimSliderToolPressed(InViewport)) //this is needed to make sure we get all of the processed mouse events, for some reason the above may not return true
-	{
-		//handled by processed mouse clicks
-		return true;
-	}
-
 	if (IsDoingDrag(InViewport))
 	{
 		return DragToolHandler.InputDelta(InViewportClient, InViewport, InDrag, InRot, InScale);
@@ -2953,12 +2886,6 @@ void FControlRigEditMode::BindCommands()
 		FExecuteAction::CreateRaw(this, &FControlRigEditMode::ClearSelection));
 
 	CommandBindings->MapAction(
-		Commands.ChangeAnimSliderTool,
-		FExecuteAction::CreateRaw(this, &FControlRigEditMode::ChangeAnimSliderTool),
-		FCanExecuteAction::CreateRaw(this, &FControlRigEditMode::CanChangeAnimSliderTool)
-	);
-
-	CommandBindings->MapAction(
 		Commands.FrameSelection,
 		FExecuteAction::CreateRaw(this, &FControlRigEditMode::FrameSelection),
 		FCanExecuteAction::CreateRaw(this, &FControlRigEditMode::CanFrameSelection)
@@ -3222,76 +3149,6 @@ void FControlRigEditMode::GetAllSelectedControls(TMap<UControlRig*, TArray<FRigE
 			}
 		}
 	}
-}
-
-/** If Anim Slider is open, got to the next tool*/
-void FControlRigEditMode::ChangeAnimSliderTool()
-{
-	if (Toolkit.IsValid())
-	{
-		StaticCastSharedPtr<FControlRigEditModeToolkit>(Toolkit)->GetToNextActiveSlider();
-	}
-}
-
-/** If Anim Slider is open, then can drag*/
-bool FControlRigEditMode::CanChangeAnimSliderTool() const
-{
-	if (Toolkit.IsValid())
-	{
-		return (StaticCastSharedPtr<FControlRigEditModeToolkit>(Toolkit)->CanChangeAnimSliderTool());
-	}
-	return false;
-}
-
-/** If Anim Slider is open, drag the tool*/
-void FControlRigEditMode::DragAnimSliderTool(double IncrementVal)
-{
-	if (Toolkit.IsValid())
-	{
-		StaticCastSharedPtr<FControlRigEditModeToolkit>(Toolkit)->DragAnimSliderTool(IncrementVal);
-	}
-}
-
-void FControlRigEditMode::StartAnimSliderTool(int32 InX)
-{
-	if (Toolkit.IsValid())
-	{
-		bisTrackingAnimToolDrag = true;
-		GEditor->BeginTransaction(LOCTEXT("AnimSliderBlend", "AnimSlider Blend"));
-		StartXValue = InX;
-		StaticCastSharedPtr<FControlRigEditModeToolkit>(Toolkit)->StartAnimSliderTool();
-	}
-}
-
-/** Reset and stop user the anim slider tool*/
-void FControlRigEditMode::ResetAnimSlider()
-{
-	if (Toolkit.IsValid())
-	{
-		GEditor->EndTransaction();
-		bisTrackingAnimToolDrag = false;
-		StartXValue.Reset();
-		StaticCastSharedPtr<FControlRigEditModeToolkit>(Toolkit)->ResetAnimSlider();
-	}
-}
-
-/** If the Drag Anim Slider Tool is pressed*/
-bool FControlRigEditMode::IsDragAnimSliderToolPressed(FViewport* InViewport)
-{
-	if (IsInLevelEditor() && Toolkit.IsValid() &&  CanChangeAnimSliderTool())
-	{
-		bool bIsMovingSlider = false;
-		const FControlRigEditModeCommands& Commands = FControlRigEditModeCommands::Get();
-		// Need to iterate through primary and secondary to make sure they are all pressed.
-		for (uint32 i = 0; i < static_cast<uint8>(EMultipleKeyBindingIndex::NumChords); ++i)
-		{
-			EMultipleKeyBindingIndex ChordIndex = static_cast<EMultipleKeyBindingIndex>(i);
-			const FInputChord& Chord = *Commands.DragAnimSliderTool->GetActiveChord(ChordIndex);
-			bIsMovingSlider |= Chord.IsValidChord() && InViewport->KeyState(Chord.Key);
-		}
-		return bIsMovingSlider;
-	}
-	return false;
 }
 
 void FControlRigEditMode::SetAnimLayerPassthroughKey()

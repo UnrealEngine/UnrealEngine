@@ -7504,12 +7504,21 @@ void FStarshipEditorStyle::FStyle::SetupToolkitStyles()
 		// Some min sizes for toolbar combo buttons. We don't want the combo buttons to resize depending on the size of their contained label.
 		CurveEditorToolbar.SetComboContentHorizontalAlignment(HAlign_Center);
 		{
+			constexpr float LongestTweeName = 90.f;
+			
 			CurveEditorToolbar.SetComboLabelMinWidth(68.f);
 			Set("CurveEditorToolBar.ToolsCombo", CurveEditorToolbar);
+			
 			CurveEditorToolbar.SetComboLabelMinWidth(90.f);
 			Set("CurveEditorToolBar.TangentMode", CurveEditorToolbar);
-			CurveEditorToolbar.SetComboLabelMinWidth(90.f);
+			
+			CurveEditorToolbar.SetComboLabelMinWidth(LongestTweeName);
 			Set("CurveEditorTweenToolbar", CurveEditorToolbar);
+			
+			CurveEditorToolbar.SetComboLabelMinWidth(LongestTweeName);
+			CurveEditorToolbar.SetAllowWrapButton(false);
+			CurveEditorToolbar.SetBackground(*GetBrush("EditorViewport.OverlayBrush"));
+			Set("ControlRigTweenToolbar", CurveEditorToolbar);
 		}
 
 		Set("CurveEditor.KeyDetailWidth", 180.f);

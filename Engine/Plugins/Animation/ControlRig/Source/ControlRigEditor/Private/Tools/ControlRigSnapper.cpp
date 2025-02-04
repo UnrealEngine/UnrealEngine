@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tools/ControlRigSnapper.h"
-#include "Tools/ControlRigTweener.h" //remove
 
 #include "Channels/MovieSceneFloatChannel.h"
 #include "ControlRig.h"

@@ -9,8 +9,7 @@
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "Math/Abstraction/BuiltInTweenFunctionContainer.h"
 #include "Misc/Optional.h"
-#include "TangentFlatteningTweenProxy.h"
-#include "Widgets/MVC/Models/TransactionalTweenModelProxy.h"
+#include "Widgets/MVC/Models/EditorTweenModel.h"
 #include "Widgets/MVC/TweenToolbarController.h"
 
 namespace UE::CurveEditorTools
@@ -45,7 +44,7 @@ TSharedPtr<FExtender> FTweenEditorExtension::MakeToolbarExtender(const TSharedRe
 				
 				ToolbarBuilder.BeginStyleOverride(TEXT("CurveEditorTweenToolbar")); // Forces min sizes for combo button
 				ToolbarBuilder.BeginSection("Tween");
-				TweenControllers->ToolbarController.AddToToolbar(ToolbarBuilder, MoveTemp(OverrideSliderPosition));
+				TweenControllers->ToolbarController.AddToToolbar(ToolbarBuilder, { MoveTemp(OverrideSliderPosition) });
 				ToolbarBuilder.EndSection();
 				ToolbarBuilder.EndStyleOverride();
 			}
@@ -53,16 +52,6 @@ TSharedPtr<FExtender> FTweenEditorExtension::MakeToolbarExtender(const TSharedRe
 	
 	return Extender;
 }
-	
-FTweenEditorExtension::FTweenControllers::FTweenControllers(
-	const TSharedRef<TweeningUtilsEditor::FFunctionBasedTweenModel>& InTweenModel,
-	const TSharedRef<FUICommandList>& InCommandList,
-	const TSharedRef<TweeningUtilsEditor::ITweenFunctionContainer>& InTweenFunctions
-	)
-	: ToolbarController(InTweenModel, InCommandList, InTweenFunctions)
-	, CycleFunctionController(InTweenModel, InTweenFunctions, InCommandList)
-	, MouseSlidingController(InTweenModel, InCommandList)
-{}
 
 bool FTweenEditorExtension::InitControllers(TSharedRef<FUICommandList> InCommandList)
 {
@@ -80,8 +69,9 @@ bool FTweenEditorExtension::InitControllers(TSharedRef<FUICommandList> InCommand
 			);
 		const TSharedRef<ITweenFunction> InitialFunction = PreferredFunction
 			? PreferredFunction.ToSharedRef() : BlendFunctionContainer->GetFunction(0).ToSharedRef();
+
 		
-		using FModel = TTransactionalTweenModelProxy<TTangentFlatteningTweenProxy<FContextAwareTweeningModel>>;
+		using FModel = TEditorTweenModel<FContextAwareTweeningModel>;
 		const TSharedRef<FModel> TweenModel = MakeShared<FModel>(
 			WeakCurveEditor,					// TTangentFlatteningTweenProxy arg
 			WeakCurveEditor, InitialFunction	// FContextAwareTweeningModel args

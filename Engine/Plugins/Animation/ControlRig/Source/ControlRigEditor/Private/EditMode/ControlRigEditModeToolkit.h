@@ -10,15 +10,16 @@
 #include "EditorModeManager.h"
 #include "EditMode/SControlRigEditModeTools.h"
 #include "EditMode/ControlRigEditMode.h"
+#include "Tween/ControlRigTweenModel.h"
 
-class SControlRigTweenWidget;
 class SControlRigDetails;
 class SControlRigOutliner;
+namespace UE::ControlRigEditor { class SControlRigTweenWidget; }
 
 class FControlRigEditModeToolkit : public FModeToolkit
 {
 public:
-	friend class SControlRigTweenWidget;
+	friend UE::ControlRigEditor::SControlRigTweenWidget;
 
 	FControlRigEditModeToolkit(FControlRigEditMode& InEditMode)
 		: EditMode(InEditMode)
@@ -56,13 +57,8 @@ public:
 	void TryInvokeToolkitUI(const FName InName);
 	bool IsToolkitUIActive(const FName InName) const;
 
-	/** For updating tween values via hot keys*/
-	void GetToNextActiveSlider();
-	bool CanChangeAnimSliderTool() const;
-	void DragAnimSliderTool(double Val);
-	void ResetAnimSlider();
-	void StartAnimSliderTool();
 public:
+	
 	static const FName PoseTabName;
 	static const FName MotionTrailTabName;
 	static const FName AnimLayerTabName;
@@ -100,13 +96,13 @@ protected:
 	static bool bSnapperTabOpen;
 	static bool bTweenOpen;
 private:
+	
 	/** The edit mode we are bound to */
 	FControlRigEditMode& EditMode;
 	TSharedPtr<SWidget> TweenWidgetParent;
-	TSharedPtr<SControlRigTweenWidget> TweenWidget;
+	TSharedPtr<UE::ControlRigEditor::SControlRigTweenWidget> TweenWidget;
 
 	FVector2D InViewportTweenWidgetLocation;
 	/** The tools widget */
 	TSharedPtr<SControlRigEditModeTools> ModeTools;
-
 };

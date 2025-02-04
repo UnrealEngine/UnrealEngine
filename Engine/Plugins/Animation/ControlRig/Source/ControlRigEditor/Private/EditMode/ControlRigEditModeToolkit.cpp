@@ -4,8 +4,8 @@
 * Control Rig Edit Mode Toolkit
 */
 #include "EditMode/ControlRigEditModeToolkit.h"
+
 #include "Widgets/DeclarativeSyntaxSupport.h"
-#include "Widgets/SWidget.h"
 #include "EditorModes.h"
 #include "Toolkits/BaseToolkit.h"
 #include "EditorModeManager.h"
@@ -13,7 +13,6 @@
 #include "EditMode/ControlRigEditMode.h"
 #include "Modules/ModuleManager.h"
 #include "EditMode/SControlRigBaseListWidget.h"
-#include "EditMode/SControlRigTweenWidget.h"
 #include "EditMode/SControlRigSnapper.h"
 #include "Tools/SMotionTrailOptions.h"
 #include "Toolkits/AssetEditorModeUILayer.h"
@@ -26,6 +25,7 @@
 #include "SLevelViewport.h"
 #include "Sequencer/AnimLayers/SAnimLayers.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
+#include "Tween/SControlRigTweenWidget.h"
 
 #define LOCTEXT_NAMESPACE "FControlRigEditModeToolkit"
 
@@ -260,7 +260,7 @@ void FControlRigEditModeToolkit::CreateAndShowTweenOverlay()
 		.HAlign(HAlign_Left)
 		.Padding(TAttribute<FMargin>(this, &FControlRigEditModeToolkit::GetTweenWidgetPadding))
 		[
-			SAssignNew(TweenWidget, SControlRigTweenWidget)
+			SAssignNew(TweenWidget, UE::ControlRigEditor::SControlRigTweenWidget)
 			.InOwningToolkit(SharedThis(this))
 			.InOwningEditMode(SharedThis(&EditMode))
 		];
@@ -268,40 +268,6 @@ void FControlRigEditModeToolkit::CreateAndShowTweenOverlay()
 	TryShowTweenOverlay();
 }
 
-void FControlRigEditModeToolkit::GetToNextActiveSlider()
-{
-	if (TweenWidgetParent && TweenWidget)
-	{
-		TweenWidget->GetToNextActiveSlider();
-	}
-}
-bool FControlRigEditModeToolkit::CanChangeAnimSliderTool() const
-{
-	return (TweenWidgetParent && TweenWidget);
-}
-
-void FControlRigEditModeToolkit::DragAnimSliderTool(double Val)
-{
-	if (TweenWidgetParent && TweenWidget)
-	{
-		TweenWidget->DragAnimSliderTool(Val);
-	}
-}
-void FControlRigEditModeToolkit::ResetAnimSlider()
-{
-	if (TweenWidgetParent && TweenWidget)
-	{
-		TweenWidget->ResetAnimSlider();
-	}
-}
-
-void FControlRigEditModeToolkit::StartAnimSliderTool()
-{
-	if (TweenWidgetParent && TweenWidget)
-	{
-		TweenWidget->StartAnimSliderTool();
-	}
-}
 void FControlRigEditModeToolkit::TryShowTweenOverlay()
 {
 	if (TweenWidgetParent)

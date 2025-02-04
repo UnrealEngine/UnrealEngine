@@ -47,14 +47,21 @@ public:
 		);
 	~FTweenToolbarController();
 
+	struct FMakeWidgetArgs
+	{
+		/**
+		 * Optional override for the where the slider is visually placed (does not affect functionality). Range [-1,1].
+		 * Useful e.g. in conjunction with FTweenMouseSlidingController (while pressing U+LMB, give the user a visual association). 
+		 */
+		TAttribute<TOptional<float>> OverrideSliderPositionAttr;
+	};
 	/**
 	 * Extends the toolbar. Safe to call multiple times (although typically you'll call this exactly once).
 	 * 
 	 * @param ToolbarBuilder The toolbar to add the widgets to
-	 * @param InOverrideSliderPosition Optional override for the where the slider is visually placed (does not affect functionality). Range [-1,1].
-	 *	Useful e.g. in conjunction with FTweenMouseSlidingController (while pressing U+LMB, give the user a visual association).
+	 * @param InArgs Optional additional args to control how the widget should be constructed.
 	 */
-	void AddToToolbar(FToolBarBuilder& ToolbarBuilder, TAttribute<TOptional<float>> InOverrideSliderPosition = {}) const;
+	void AddToToolbar(FToolBarBuilder& ToolbarBuilder, FMakeWidgetArgs InArgs = {}) const;
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnTweenFunctionChanged, const TSharedRef<ITweenFunction>&);
 	/** Invoked when the tween function is changed by this controller. */

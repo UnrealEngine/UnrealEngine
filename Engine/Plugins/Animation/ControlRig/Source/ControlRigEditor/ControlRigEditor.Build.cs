@@ -13,7 +13,8 @@ namespace UnrealBuildTool.Rules
 					"AppFramework",
                     "RigVMEditor",
 					"CurveEditor",
-                    "InteractiveToolsFramework"
+                    "InteractiveToolsFramework", 
+                    "TweeningUtilsEditor"
 				}
 			);
 
@@ -84,8 +85,7 @@ namespace UnrealBuildTool.Rules
                     "ActorPickerMode",
                     "Constraints",
                     "AnimationEditMode",
-					"SequencerWidgets",
-					"TweeningUtilsEditor"
+					"SequencerWidgets"
 				}
             );
 

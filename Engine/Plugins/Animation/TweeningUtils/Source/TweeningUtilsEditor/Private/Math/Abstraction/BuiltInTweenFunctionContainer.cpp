@@ -27,6 +27,18 @@ TOptional<EBlendFunction> FBuiltInTweenFunctionContainer::GetBlendFunctionType(c
 		: TOptional<EBlendFunction>();
 }
 
+TSharedPtr<ITweenFunction> FBuiltInTweenFunctionContainer::GetBlendFunction(EBlendFunction InBlendFunction) const
+{
+	for (const TSharedRef<FBuiltInTweenFunction>& Function : Functions)
+	{
+		if (Function->GetBlendFunction() == InBlendFunction)
+		{
+			return Function;
+		}
+	}
+	return nullptr;
+}
+
 void FBuiltInTweenFunctionContainer::ForEachFunction(const TFunctionRef<void(const TSharedRef<ITweenFunction>&)> InConsumer) const
 {
 	for (const TSharedRef<FBuiltInTweenFunction>& Function : Functions)

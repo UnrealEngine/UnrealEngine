@@ -26,12 +26,6 @@ public:
 	/** Toggles hiding all manipulators on all control rigs in the viewport */
 	TSharedPtr< FUICommandInfo > ToggleAllManipulators;
 
-	/** Drag Anim Slider Tool*/
-	TSharedPtr< FUICommandInfo > DragAnimSliderTool;
-
-	/**  Change current Anim Slider Tool */
-	TSharedPtr< FUICommandInfo > ChangeAnimSliderTool;
-
 	/** Invert Transforms to Rest Pose */
 	TSharedPtr< FUICommandInfo > InvertTransforms;
 

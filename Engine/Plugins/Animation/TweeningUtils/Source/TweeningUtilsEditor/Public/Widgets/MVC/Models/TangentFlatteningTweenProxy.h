@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CurveEditor.h"
+#include "Misc/Attribute.h"
 #include "Misc/Mirror/TangentSelectionFlattener.h"
 #include "Widgets/MVC/Models/TweenModel.h"
 #include <type_traits>
@@ -19,17 +20,19 @@ class TTangentFlatteningTweenProxy : public TBase
 public:
 
 	template<typename... TArg>
-	explicit TTangentFlatteningTweenProxy(TWeakPtr<FCurveEditor> WeakCurveEditor, TArg&&... Arg)
+	explicit TTangentFlatteningTweenProxy(TAttribute<TWeakPtr<FCurveEditor>> WeakCurveEditorAttr, TArg&&... Arg)
 		: TBase(Forward<TArg>(Arg)...)
-		, WeakCurveEditor(MoveTemp(WeakCurveEditor))
-	{}
+		, WeakCurveEditor(MoveTemp(WeakCurveEditorAttr))
+	{
+		check(WeakCurveEditorAttr.IsBound() || WeakCurveEditorAttr.IsSet());
+	}
 
 	//~ Begin FTweenModel Interface
 	virtual void StartBlendOperation() override
 	{
 		TBase::StartBlendOperation();
 		
-		if (const TSharedPtr<FCurveEditor> CurveEditorPin = WeakCurveEditor.Pin())
+		if (const TSharedPtr<FCurveEditor> CurveEditorPin = WeakCurveEditor.Get().Pin())
 		{
 			TangentTweener.ResetFromSelection(*CurveEditorPin);
 		}
@@ -37,7 +40,7 @@ public:
 	virtual void BlendValues(float InNormalizedValue) override
 	{
 		TBase::BlendValues(InNormalizedValue);
-		if (const TSharedPtr<FCurveEditor> CurveEditorPin = WeakCurveEditor.Pin())
+		if (const TSharedPtr<FCurveEditor> CurveEditorPin = WeakCurveEditor.Get().Pin())
 		{
 			TangentTweener.ComputeMirroringParallel(*CurveEditorPin);
 		}
@@ -47,7 +50,7 @@ public:
 private:
 
 	/** Needed as arg for TangentTweener. */
-	const TWeakPtr<FCurveEditor> WeakCurveEditor;
+	const TAttribute<TWeakPtr<FCurveEditor>> WeakCurveEditor;
 	/** Implements the logic for flattening the tangents. */
 	CurveEditor::FTangentSelectionFlattener TangentTweener;
 };

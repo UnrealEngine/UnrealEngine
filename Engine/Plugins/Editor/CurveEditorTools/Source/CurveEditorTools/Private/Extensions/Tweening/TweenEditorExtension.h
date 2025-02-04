@@ -5,9 +5,7 @@
 #include "ICurveEditorExtension.h"
 #include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
-#include "Widgets/MVC/CycleFunctionController.h"
-#include "Widgets/MVC/TweenMouseSlidingController.h"
-#include "Widgets/MVC/TweenToolbarController.h"
+#include "Widgets/MVC/TweenControllers.h"
 
 class FCurveEditor;
 class FExtender;
@@ -38,25 +36,8 @@ private:
 	/** Holds the functions that ToolbarController shows: just the default, built-in ones.*/
 	const TSharedRef<TweeningUtilsEditor::FBuiltInTweenFunctionContainer> BlendFunctionContainer;
 
-	struct FTweenControllers
-	{
-		/** Manages the toolbar widget */
-		TweeningUtilsEditor::FTweenToolbarController ToolbarController;
-
-		/** Cycles functions (Shift + U). */
-		TweeningUtilsEditor::FCycleFunctionController CycleFunctionController;
-
-		/** Allows indirect movement of the slider by using u + Move Mouse */
-		TweeningUtilsEditor::FTweenMouseSlidingController MouseSlidingController;
-		
-		explicit FTweenControllers(
-			const TSharedRef<TweeningUtilsEditor::FFunctionBasedTweenModel>& InTweenModel,
-			const TSharedRef<FUICommandList>& InCommandList,
-			const TSharedRef<TweeningUtilsEditor::ITweenFunctionContainer>& InTweenFunctions
-			);
-	};
 	/** Created by InitControllers. */
-	TOptional<FTweenControllers> TweenControllers;
+	TOptional<TweeningUtilsEditor::FTweenControllers> TweenControllers;
 
 	/** Makes sure that ToolbarController is created. */
 	bool InitControllers(TSharedRef<FUICommandList> InCommandList);

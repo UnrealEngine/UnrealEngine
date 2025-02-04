@@ -166,7 +166,6 @@ public:
 	virtual bool StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
 	virtual bool BeginTransform(const FGizmoState& InState) override;
 	virtual bool EndTransform(const FGizmoState& InState) override;
-	virtual bool ProcessCapturedMouseMoves(FEditorViewportClient* InViewportClient, FViewport* InViewport, const TArrayView<FIntPoint>& CapturedMouseMoves) override;
 	virtual bool HandleClick(FEditorViewportClient* InViewportClient, HHitProxy *HitProxy, const FViewportClick &Click) override;
 	virtual bool BoxSelect(FBox& InBox, bool InSelect = true) override;
 	virtual bool FrustumSelect(const FConvexVolume& InFrustum, FEditorViewportClient* InViewportClient, bool InSelect = true) override;
@@ -225,7 +224,7 @@ public:
 	- this is to ensure preview scene doesn't remove shape actors */
 	bool CanRemoveFromPreviewScene(const USceneComponent* InComponent);
 
-	FUICommandList* GetCommandBindings() const { return CommandBindings.Get(); }
+	TSharedPtr<FUICommandList> GetCommandBindings() const { return CommandBindings; }
 
 	/** Requests to recreate the shape actors in the next tick. Will recreate only the ones for the specified
 	Control Rig, otherwise will recreate all of them*/
@@ -275,21 +274,6 @@ protected:
 
 	/** Returns true if all control rig shapes are visible in the viewport */
 	bool AreControlsVisible() const;
-
-	/** If Anim Slider is open, got to the next tool*/
-	void ChangeAnimSliderTool();
-
-	/** If Anim Slider is open, then can drag*/
-	bool CanChangeAnimSliderTool() const;
-	/** Start Slider Tool*/
-	void StartAnimSliderTool(int32 InX);
-	/** If Anim Slider is open, drag the tool*/
-	void DragAnimSliderTool(double Val);
-	/** Reset and stop user the anim slider tool*/
-	void ResetAnimSlider();
-
-	/** If the Drag Anim Slider Tool is pressed*/
-	bool IsDragAnimSliderToolPressed(FViewport* InViewport);
 
 	bool HandleBeginTransform(const FEditorViewportClient* InViewportClient);
 	bool HandleEndTransform(FEditorViewportClient* InViewportClient);
@@ -455,11 +439,6 @@ protected:
 	
 	/** Set initial transform handlers */
 	void OpenContextMenu(FEditorViewportClient* InViewportClient);
-
-	/* params to handle mouse move for changing anim tools sliders*/
-	bool bisTrackingAnimToolDrag = false;
-	/** Starting X Value*/
-	TOptional<int32> StartXValue;
 
 	/** previous Gizmo(Widget) scale before we enter this mode, used to set it back*/
 	float PreviousGizmoScale = 1.0f;

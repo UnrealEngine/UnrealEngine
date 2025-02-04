@@ -26,7 +26,6 @@
 #include "Engine/SCS_Node.h"
 #include "ILevelSequenceEditorToolkit.h"
 #include "ISequencer.h"
-#include "Tools/ControlRigTweener.h"
 #include "LevelSequencePlayer.h"
 #include "LevelSequenceActor.h"
 #include "Logging/LogMacros.h"
@@ -50,6 +49,9 @@
 #include "BakingAnimationKeySettings.h"
 #include "EditMode/ControlRigEditMode.h"
 #include "SequencerTools.h"
+#include "EditMode/Tween/ControlRigTweenModel.h"
+#include "Math/Abstraction/BuiltInTweenFunctionContainer.h"
+#include "Math/Abstraction/KeyBlendingAbstraction.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
 
 
@@ -400,23 +402,48 @@ TArray<UMovieSceneTrack*> UControlRigSequencerEditorLibrary::FindOrCreateControl
 
 bool UControlRigSequencerEditorLibrary::TweenControlRig(ULevelSequence* LevelSequence, UControlRig* ControlRig, float TweenValue)
 {
+	using namespace UE::TweeningUtilsEditor;
+	using namespace UE::ControlRigEditor;
+	
 	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
 	if (WeakSequencer.IsValid() && WeakSequencer.Pin()->GetFocusedMovieSceneSequence() == LevelSequence
 		&& ControlRig && LevelSequence->GetMovieScene())
 	{
-		FControlsToTween ControlsToTween;
 		LevelSequence->GetMovieScene()->Modify();
-		TArray<UControlRig*> SelectedControlRigs;
-		SelectedControlRigs.Add(ControlRig);
-		ControlsToTween.Setup(SelectedControlRigs, WeakSequencer);
-		ControlsToTween.Blend(WeakSequencer, TweenValue);
+		
+		// TODO UE-240486: This has unnecessary dynamic memory allocation overhead until UE-240486 is addressed.
+		const FBuiltInTweenFunctionContainer TweenFunctionContainer; 
+		FControlRigTweenModel BlendTool(WeakSequencer, TweenFunctionContainer.GetBlendFunction(EBlendFunction::ControlsToTween).ToSharedRef());
+		BlendTool.StartBlendOperationWithControlRigs({ ControlRig });
+		BlendTool.BlendValues(TweenValue);
+		BlendTool.StopBlendOperation();
 		return true;
 	}
 	return false;
 }
 
+namespace UE::ControlRigEditor::SequencerLibraryDetail
+{
+	static TweeningUtilsEditor::EBlendFunction ConvertBlendFunction(EAnimToolBlendOperation Operation)
+	{
+		switch (Operation)
+		{
+		case EAnimToolBlendOperation::Tween: return TweeningUtilsEditor::EBlendFunction::ControlsToTween;
+		case EAnimToolBlendOperation::BlendToNeighbor: return TweeningUtilsEditor::EBlendFunction::BlendNeighbor;
+		case EAnimToolBlendOperation::PushPull: return TweeningUtilsEditor::EBlendFunction::PushPull;
+		case EAnimToolBlendOperation::BlendRelative: return TweeningUtilsEditor::EBlendFunction::BlendRelative;
+		case EAnimToolBlendOperation::BlendToEase: return TweeningUtilsEditor::EBlendFunction::BlendEase;
+		case EAnimToolBlendOperation::SmoothRough: return TweeningUtilsEditor::EBlendFunction::SmoothRough;
+		default: checkNoEntry(); return TweeningUtilsEditor::EBlendFunction::ControlsToTween;;
+		}
+	}
+}
+
 bool UControlRigSequencerEditorLibrary::BlendValuesOnSelected(ULevelSequence* LevelSequence, EAnimToolBlendOperation BlendOperation, float BlendValue)
 {
+	using namespace UE::TweeningUtilsEditor;
+	using namespace UE::ControlRigEditor;
+	
 	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
 	if (WeakSequencer.IsValid() && WeakSequencer.Pin()->GetFocusedMovieSceneSequence() == LevelSequence
 		&& LevelSequence->GetMovieScene())
@@ -424,54 +451,15 @@ bool UControlRigSequencerEditorLibrary::BlendValuesOnSelected(ULevelSequence* Le
 		if (FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName)))
 		{
 			TWeakPtr<FControlRigEditMode> WeakMode = StaticCastSharedRef<FControlRigEditMode, FEdMode>(EditMode->AsShared()).ToWeakPtr();
-			
-			FControlsToTween ControlsToTween;
 			LevelSequence->GetMovieScene()->Modify();
-			switch(BlendOperation)
-			{ 
-			case EAnimToolBlendOperation::Tween:
-				{
-					FControlsToTween BlendTool;
-					BlendTool.Setup(WeakSequencer, WeakMode);
-					BlendTool.Blend(WeakSequencer, BlendValue);
-					return true;
-				}
-			case EAnimToolBlendOperation::BlendToNeighbor:
-				{
-					FBlendNeighborSlider BlendTool;
-					BlendTool.Setup(WeakSequencer, WeakMode);
-					BlendTool.Blend(WeakSequencer, BlendValue);
-					return true;
-				}
-			case EAnimToolBlendOperation::PushPull:
-				{
-					FPushPullSlider BlendTool;
-					BlendTool.Setup(WeakSequencer, WeakMode);
-					BlendTool.Blend(WeakSequencer, BlendValue);
-					return true;
-				}
-			case EAnimToolBlendOperation::BlendRelative:
-				{
-					FBlendRelativeSlider BlendTool;
-					BlendTool.Setup(WeakSequencer, WeakMode);
-					BlendTool.Blend(WeakSequencer, BlendValue);
-					return true;
-				}
-			case EAnimToolBlendOperation::BlendToEase:
-				{
-					FBlendToEaseSlider BlendTool;
-					BlendTool.Setup(WeakSequencer, WeakMode);
-					BlendTool.Blend(WeakSequencer, BlendValue);
-					return true;
-				}
-			case EAnimToolBlendOperation::SmoothRough:
-				{
-					FSmoothRoughSlider BlendTool;
-					BlendTool.Setup(WeakSequencer, WeakMode);
-					BlendTool.Blend(WeakSequencer, BlendValue);
-					return true;
-				}
-			}
+			
+			// TODO UE-240486: This has unnecessary dynamic memory allocation overhead until UE-240486 is addressed.
+			const FBuiltInTweenFunctionContainer TweenFunctionContainer;
+			const EBlendFunction BlendFunction = SequencerLibraryDetail::ConvertBlendFunction(BlendOperation);
+			FControlRigTweenModel BlendTool(WeakSequencer, WeakMode,
+				TweenFunctionContainer.GetBlendFunction(BlendFunction).ToSharedRef()
+				);
+			return BlendTool.BlendSingle(BlendValue);
 		}
 	}
 	return false;
