@@ -171,6 +171,7 @@ protected:
 		Args.bClearSelectionOnClick = bClearSelectionOnClick;
 		Args.ConsumeMouseWheel = ConsumeMouseWheel;
 		Args.bReturnFocusToSelection = bReturnFocusToSelection;
+		Args.bClearScrollVelocityOnSelection = bClearScrollVelocityOnSelection;
 		Args.Orientation = Orientation;
 		Args.ListViewStyle = &WidgetStyle;
 		Args.ScrollBarStyle = &ScrollBarStyle;
@@ -209,6 +210,9 @@ protected:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
 	bool bIsFocusable = true;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
+	bool bClearScrollVelocityOnSelection = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
 	bool bReturnFocusToSelection = false;
