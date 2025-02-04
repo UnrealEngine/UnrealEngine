@@ -92,8 +92,8 @@ void FRDGBuilderRecorder::StopRecordingAndFlush(FRDGEventName&& EventName)
 {
 	if (State == EState::Recording)
 	{
-		Flush(MoveTemp(EventName));
 		State = EState::Immediate;
+		Flush(MoveTemp(EventName));
 	}
 }
 
