@@ -74,7 +74,8 @@ namespace ElectraDecodersUtil
 			TUniquePtr<FRBSP> MakeRBSP(const uint8* InData, uint64 InDataSize)
 			{
 				auto Ptr = MakeUnique<FRBSP>(InDataSize);
-				Ptr->Size = EBSPtoRBSP(Ptr->RemovedAtSrc, Ptr->Data, InData, InDataSize);
+				uint64 AdjustedSize = EBSPtoRBSP(Ptr->RemovedAtSrc, Ptr->Data.GetData(), InData, InDataSize);
+				Ptr->Data.SetNum((int32)AdjustedSize);
 				return Ptr;
 			}
 
@@ -531,7 +532,7 @@ namespace ElectraDecodersUtil
 					}
 
 				TUniquePtr<FRBSP> RBSP(MakeRBSP(InBitstream, InBitstreamLenInBytes));
-				FBitstreamReader br(RBSP->Data, RBSP->Size);
+				FBitstreamReader br(RBSP->Data.GetData(), RBSP->Data.Num());
 
 				// Verify that this is in fact an SPS NALU.
 				if ((br.GetBits(8) & 0x1f) != 0x7)
@@ -773,6 +774,8 @@ namespace ElectraDecodersUtil
 						RANGE_CHECK_FAILURE(sps.max_num_reorder_frames <= sps.max_dec_frame_buffering, TEXT("max_num_reorder_frames"));
 					}
 				}
+				RBSP->TrimToBitstream(br);
+				sps.ProcessedBitstream = MoveTemp(RBSP->Data);
 				return true;
 				#undef RANGE_CHECK_FAILURE
 			}
@@ -789,7 +792,7 @@ namespace ElectraDecodersUtil
 					}
 
 				TUniquePtr<FRBSP> RBSP(MakeRBSP(InBitstream, InBitstreamLenInBytes));
-				FBitstreamReader br(RBSP->Data, RBSP->Size);
+				FBitstreamReader br(RBSP->Data.GetData(), RBSP->Data.Num());
 
 				// Verify that this is in fact a PPS NALU.
 				if ((br.GetBits(8) & 0x1f) != 0x8)
@@ -918,7 +921,7 @@ namespace ElectraDecodersUtil
 					}
 
 				OutRBSP = MakeRBSP(InBitstream, InBitstreamLenInBytes);
-				OutRBSPReader.SetData(OutRBSP->Data, OutRBSP->Size);
+				OutRBSPReader.SetData(OutRBSP->Data.GetData(), OutRBSP->Data.Num());
 				FBitstreamReader& br(OutRBSPReader);
 
 				// Verify that this is in fact a (supported) slice.

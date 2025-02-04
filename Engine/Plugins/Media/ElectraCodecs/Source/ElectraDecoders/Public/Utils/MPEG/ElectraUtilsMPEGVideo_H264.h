@@ -27,15 +27,22 @@ namespace ElectraDecodersUtil
 			{
 				FRBSP(uint64 InDataSize)
 				{
-					Size = InDataSize;
-					Data = (uint8*)FMemory::Malloc(InDataSize);
+					Data.SetNumUninitialized((int32)InDataSize);
 				}
-				~FRBSP()
+				void TrimToBitstream(const FElectraBitstreamReader& InBSR)
 				{
-					FMemory::Free(Data);
+					if (InBSR.IsByteAligned())
+					{
+						Data.SetNum((int32) InBSR.GetBytePosition());
+					}
+					else
+					{
+						const uint8 Mask = 0xffU << (8 - InBSR.GetBitPosition());
+						Data.SetNum((int32) InBSR.GetBytePosition() + 1);
+						Data.Last() &= Mask;
+					}
 				}
-				uint8* Data = nullptr;
-				uint64 Size = 0;
+				TArray<uint8> Data;
 				TArray<uint64> RemovedAtSrc;
 			};
 			uint64 ELECTRADECODERS_API EBSPtoRBSP(TArray<uint64>& OutRemovedInBufPos, uint8* OutBuf, const uint8* InBuf, uint64 InNumBytes);
@@ -100,6 +107,7 @@ namespace ElectraDecodersUtil
 				}
 				void Reset()
 				{
+					ProcessedBitstream.Empty();
 					// See default values in the comments of the respective members
 					profile_idc = 0;
 					constraint_set0_flag = 0;
@@ -188,6 +196,8 @@ namespace ElectraDecodersUtil
 				ELECTRADECODERS_API FFractionalValue GetTiming() const;
 				ELECTRADECODERS_API FString GetFormatInfo() const;
 				ELECTRADECODERS_API static FString GetFormatInfo(uint32 InProfileIDC, uint32 InLevelIDC, uint32 InConstraintFlags);
+
+				TArray<uint8> ProcessedBitstream;
 
 				uint32 profile_idc;											// u(8)
 				uint8 constraint_set0_flag;									// u(1)

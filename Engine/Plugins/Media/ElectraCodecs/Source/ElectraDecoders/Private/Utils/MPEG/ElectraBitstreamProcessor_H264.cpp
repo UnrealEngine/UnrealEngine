@@ -27,9 +27,73 @@ public:
 		Error
 	};
 
-	ECSDResult ExtractSPS(const TMap<FString, FVariant>& InFromMap)
+	ECSDResult ExtractSPS(const TMap<FString, FVariant>& InFromMap, const TConstArrayView<uint8>& InInbandSPS)
 	{
-		// First try the `$avcC_box`
+		TMap<uint32, ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet> NewSPSs;
+
+		auto ParseFromBitstream = [](TMap<uint32, ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet>& OutNewSPSs, const TConstArrayView<uint8>& InBitstream) -> bool
+		{
+			TArray<ElectraDecodersUtil::MPEG::H264::FNaluInfo> NALUs;
+			if (!ensure(ElectraDecodersUtil::MPEG::H264::ParseBitstreamForNALUs(NALUs, InBitstream.GetData(), InBitstream.Num())))
+			{
+				return false;
+			}
+			for(int32 i=0; i<NALUs.Num(); ++i)
+			{
+				if (NALUs[i].Type != 7)
+				{
+					continue;
+				}
+				if (!ensure(ElectraDecodersUtil::MPEG::H264::ParseSequenceParameterSet(OutNewSPSs, InBitstream.GetData() + NALUs[i].Offset + NALUs[i].UnitLength, NALUs[i].Size)))
+				{
+					return false;
+				}
+			}
+			return true;
+		};
+
+		auto AreSPSsIdentical = [](const TMap<uint32, ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet>& InA, const TMap<uint32, ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet>& InB) -> bool
+		{
+			if (InA.Num() != InB.Num())
+			{
+				return false;
+			}
+			for(auto& aIt : InA)
+			{
+				auto pB = InB.Find(aIt.Key);
+				if (!pB || aIt.Value.ProcessedBitstream != pB->ProcessedBitstream)
+				{
+					return false;
+				}
+			}
+			return true;
+		};
+
+		// Check inband SPS first. As this is not removed from the bitstream it is always sent to the
+		// video decoder where it will most likely win over any prepended sideband CSD as it follows that.
+		// Inband SPS does not appear with every AU though.
+		if (InInbandSPS.Num())
+		{
+			if (CurrentDecoderConfiguration == InInbandSPS)
+			{
+				return ECSDResult::Unchanged;
+			}
+			if (!ParseFromBitstream(NewSPSs, InInbandSPS))
+			{
+				SPSs.Empty();
+				return ECSDResult::Error;
+			}
+			if (AreSPSsIdentical(NewSPSs, SPSs))
+			{
+				CurrentDecoderConfiguration = InInbandSPS;
+				return ECSDResult::Unchanged;
+			}
+			SPSs = MoveTemp(NewSPSs);
+			CurrentDecoderConfiguration = InInbandSPS;
+			return SPSs.IsEmpty() ? ECSDResult::NoCSD : ECSDResult::Changed;
+		}
+
+		// Try the `$avcC_box`
 		TArray<uint8> ConfigData = ElectraDecodersUtil::GetVariantValueUInt8Array(InFromMap, AvccBoxName);
 		// If empty try the decoder confiuration record, which is the same as the ConfigData box.
 		if (ConfigData.IsEmpty())
@@ -43,21 +107,40 @@ public:
 			{
 				return ECSDResult::Unchanged;
 			}
-			SPSs.Empty();
 			ElectraDecodersUtil::MPEG::H264::FAVCDecoderConfigurationRecord dcr;
-			if (!dcr.Parse(ConfigData) || dcr.GetSequenceParameterSets().IsEmpty())
+			if (!dcr.Parse(ConfigData))
 			{
+				SPSs.Empty();
 				return ECSDResult::Error;
 			}
+			// If the DCR has no SPS (because of avc3 or avc4) and we do not have any previous inband SPS we have to fail.
+			if (dcr.GetSequenceParameterSets().IsEmpty())
+			{
+				if (SPSs.IsEmpty())
+				{
+					return ECSDResult::Error;
+				}
+				else
+				{
+					return ECSDResult::Unchanged;
+				}
+			}
+
 			const TArray<TArray<uint8>>& dcrSPSs = dcr.GetSequenceParameterSets();
 			for(int32 i=0; i<dcrSPSs.Num(); ++i)
 			{
-				if (!ensure(ElectraDecodersUtil::MPEG::H264::ParseSequenceParameterSet(SPSs, dcrSPSs[i].GetData(), dcrSPSs[i].Num())))
+				if (!ensure(ElectraDecodersUtil::MPEG::H264::ParseSequenceParameterSet(NewSPSs, dcrSPSs[i].GetData(), dcrSPSs[i].Num())))
 				{
+					SPSs.Empty();
 					return ECSDResult::Error;
 				}
 			}
 			CurrentDecoderConfiguration = MoveTemp(ConfigData);
+			if (AreSPSsIdentical(NewSPSs, SPSs))
+			{
+				return ECSDResult::Unchanged;
+			}
+			SPSs = MoveTemp(NewSPSs);
 			return SPSs.IsEmpty() ? ECSDResult::NoCSD : ECSDResult::Changed;
 		}
 		// See if pre-extracted CSD is given.
@@ -70,24 +153,17 @@ public:
 				return ECSDResult::Unchanged;
 			}
 
-			SPSs.Empty();
-			TArray<ElectraDecodersUtil::MPEG::H264::FNaluInfo> NALUs;
-			if (!ensure(ElectraDecodersUtil::MPEG::H264::ParseBitstreamForNALUs(NALUs, ConfigData.GetData(), ConfigData.Num())))
+			if (!ParseFromBitstream(NewSPSs, ConfigData))
 			{
+				SPSs.Empty();
 				return ECSDResult::Error;
 			}
-			for(int32 i=0; i<NALUs.Num(); ++i)
+			if (AreSPSsIdentical(NewSPSs, SPSs))
 			{
-				if (NALUs[i].Type != 7)
-				{
-					continue;
-				}
-				if (!ensure(ElectraDecodersUtil::MPEG::H264::ParseSequenceParameterSet(SPSs, ConfigData.GetData() + NALUs[i].Offset + NALUs[i].UnitLength, NALUs[i].Size)))
-				{
-					return ECSDResult::Error;
-				}
+				return ECSDResult::Unchanged;
 			}
-			CurrentDecoderConfiguration = MoveTemp(ConfigData);
+			SPSs = MoveTemp(NewSPSs);
+			CurrentDecoderConfiguration = ConfigData;
 			return SPSs.IsEmpty() ? ECSDResult::NoCSD : ECSDResult::Changed;
 		}
 		return ECSDResult::NoCSD;
@@ -176,6 +252,8 @@ check(!"TODO");
 
 IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProcessorH264::ProcessInputForDecoding(TSharedPtr<IElectraDecoderBitstreamInfo, ESPMode::ThreadSafe>& OutBSI, FElectraDecoderInputAccessUnit& InOutAccessUnit, const TMap<FString, FVariant>& InAccessUnitSidebandData)
 {
+	static const uint8 StartCode[4] = {0,0,0,1};
+
 	// Already processed?
 	if ((InOutAccessUnit.Flags & EElectraDecoderFlags::InputIsProcessed) != EElectraDecoderFlags::None)
 	{
@@ -184,25 +262,13 @@ IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProces
 	// Set to processed even if we fail somewhere now.
 	InOutAccessUnit.Flags |= EElectraDecoderFlags::InputIsProcessed;
 
-	FImpl::ECSDResult CsdResult = Impl->ExtractSPS(InAccessUnitSidebandData);
-	if (CsdResult == FImpl::ECSDResult::Error)
-	{
-		Impl->LastErrorMessage = FString::Printf(TEXT("Failed to parse codec specific data"));
-		return EProcessResult::Error;
-	}
-	else if (CsdResult == FImpl::ECSDResult::Changed)
-	{
-		TUniquePtr<FImpl::FBitstreamInfo> BSI = MakeUnique<FImpl::FBitstreamInfo>();
-		BSI->SPSs = Impl->SPSs;
-		Impl->CurrentBSI = MakeShareable<IElectraDecoderBitstreamInfo>(BSI.Release());
-	}
-
 	// Assume this is not a sync sample and that it is discardable.
 	// We update the flags in the loop below to reflect the actual states.
 	InOutAccessUnit.Flags &= ~EElectraDecoderFlags::IsSyncSample;
 	InOutAccessUnit.Flags |= EElectraDecoderFlags::IsDiscardable;
 
 	TArray<ElectraDecodersUtil::MPEG::FSEIMessage> SEIMessages;
+	TArray<uint8> InbandSPS, InbandPPS;
 
 	// We now go over the data and replace the NALU sizes with startcode (unless the decoder wants to keep the sizes).
 	uint32* NALU = (uint32*)InOutAccessUnit.Data;
@@ -218,18 +284,29 @@ IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProces
 		{
 			InOutAccessUnit.Flags &= ~EElectraDecoderFlags::IsDiscardable;
 		}
+		const uint8 nut = nal & 0x1f;
 		// IDR frame?
-		if ((nal & 0x1f) == 5)
+		if (nut == 5)
 		{
 			InOutAccessUnit.Flags |= EElectraDecoderFlags::IsSyncSample;
 		}
 		// SEI message(s)?
-		if ((nal & 0x1f) == 6)
+		else if (nut == 6)
 		{
 			ElectraDecodersUtil::MPEG::ExtractSEIMessages(SEIMessages, ElectraDecodersUtil::AdvancePointer(NALU, 5), naluLen-1, ElectraDecodersUtil::MPEG::ESEIStreamType::H264, false);
 		}
-
-		// NOTE: If we want to handle avc3 with inband SPS's we can extract them here!
+		// SPS?
+		else if (nut == 7)
+		{
+			InbandSPS.Append(StartCode, sizeof(StartCode));
+			InbandSPS.Append(reinterpret_cast<const uint8*>(ElectraDecodersUtil::AdvancePointer(NALU, 4)), naluLen);
+		}
+		// PPS?
+		else if (nut == 8)
+		{
+			InbandPPS.Append(StartCode, sizeof(StartCode));
+			InbandPPS.Append(reinterpret_cast<const uint8*>(ElectraDecodersUtil::AdvancePointer(NALU, 4)), naluLen);
+		}
 
 		if (Impl->bReplaceLengthWithStartcode)
 		{
@@ -237,6 +314,27 @@ IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProces
 		}
 		NALU = ElectraDecodersUtil::AdvancePointer(NALU, naluLen + 4);
 	}
+
+	// As for inband SPS and PPS, we need to have both or neither. If we have only one or the other, ignore them both.
+	if (InbandSPS.IsEmpty() != InbandPPS.IsEmpty())
+	{
+		InbandSPS.Empty();
+		InbandPPS.Empty();
+	}
+
+	FImpl::ECSDResult CsdResult = Impl->ExtractSPS(InAccessUnitSidebandData, InbandSPS);
+	if (CsdResult == FImpl::ECSDResult::Error)
+	{
+		Impl->LastErrorMessage = FString::Printf(TEXT("Failed to parse codec specific data"));
+		return EProcessResult::Error;
+	}
+	else if (CsdResult == FImpl::ECSDResult::Changed)
+	{
+		TUniquePtr<FImpl::FBitstreamInfo> BSI = MakeUnique<FImpl::FBitstreamInfo>();
+		BSI->SPSs = Impl->SPSs;
+		Impl->CurrentBSI = MakeShareable<IElectraDecoderBitstreamInfo>(BSI.Release());
+	}
+
 	// Narrow down the SEI messages to those we will ultimately handle in SetPropertiesOnOutput() to
 	// avoid creating unnecessary individual bitstream info structures
 	SEIMessages.RemoveAll([](const ElectraDecodersUtil::MPEG::FSEIMessage& m)
