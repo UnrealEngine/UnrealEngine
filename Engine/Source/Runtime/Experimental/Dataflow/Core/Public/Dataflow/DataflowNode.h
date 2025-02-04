@@ -23,6 +23,7 @@ namespace UE::Dataflow {
 	};
 	class FGraph;
 }
+class IDataflowDebugDrawInterface;
 
 /**
 * FNode
@@ -107,6 +108,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual bool IsDeprecated() { return false; }
 	UE_DEPRECATED(5.4, "FDataflowNode::IsExperimental is deprecated.")
 	virtual bool IsExperimental() { return false; }
+
+	struct FDebugDrawParameters
+	{
+		bool bNodeIsSelected;
+		bool bNodeIsPinned;
+	};
+
+	DATAFLOWCORE_API virtual void DebugDraw(UE::Dataflow::FContext& Context,
+		IDataflowDebugDrawInterface& DataflowRenderingInterface,
+		const FDebugDrawParameters& DebugDrawParameters) const {}
 
 	//
 	// Connections

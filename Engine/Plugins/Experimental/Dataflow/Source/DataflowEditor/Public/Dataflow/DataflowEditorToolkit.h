@@ -229,6 +229,12 @@ private:
 	void RegisterContextHandlers();
 	void UnregisterContextHandlers();
 
+	/** Create a concrete DebugDrawInterface object */
+	TUniquePtr<IDataflowDebugDrawInterface> CreateDebugDrawObject();
+
+	/** Update the debug draw based on a change of currently selected or pinned nodes */
+	void UpdateDebugDraw();
+
 	// List of editor commands used  for the dataflow asset
 	TSharedPtr<FUICommandList> GraphEditorCommands;
 
@@ -299,4 +305,7 @@ private:
 
 	FDateTime GraphEvaluationBegin;
 	FDateTime GraphEvaluationFinished;
+
+	/** Persistent component used for debug drawing */
+	TObjectPtr<class UDataflowDebugDrawComponent> DebugDrawComponent;
 };

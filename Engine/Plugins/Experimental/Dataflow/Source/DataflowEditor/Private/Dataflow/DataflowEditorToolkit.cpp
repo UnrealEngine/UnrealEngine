@@ -10,6 +10,8 @@
 #include "Animation/Skeleton.h"
 #include "Dataflow/DataflowAdvancedPreviewDetailsTab.h"
 #include "Dataflow/DataflowAssetViewerSettingsCustomization.h"
+#include "Dataflow/DataflowDebugDrawComponent.h"
+#include "Dataflow/DataflowDebugDraw.h"
 #include "Dataflow/DataflowCore.h"
 #include "Dataflow/DataflowEditor.h"
 #include "Dataflow/DataflowContent.h"
@@ -331,6 +333,11 @@ FDataflowEditorToolkit::FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor
 
 FDataflowEditorToolkit::~FDataflowEditorToolkit()
 {
+	if (DebugDrawComponent)
+	{
+		DebugDrawComponent->UnregisterComponent();
+	}
+
 	if (IConsoleVariable* const ConsoleVar = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Dataflow.EnableGraphEval")))
 	{
 		ConsoleVar->OnChangedDelegate().Remove(GraphEvalCVarChangedDelegateHandle);
@@ -829,6 +836,74 @@ void FDataflowEditorToolkit::CreateSimulationViewportClient()
 
 //~ End FBaseAssetToolkit overrides
 
+
+TUniquePtr<IDataflowDebugDrawInterface> FDataflowEditorToolkit::CreateDebugDrawObject()
+{
+	if (ConstructionScene && !DebugDrawComponent)
+	{
+		if (TObjectPtr<AActor> RootActor = ConstructionScene->GetRootActor())
+		{
+			if (UDataflowDebugDrawComponent* Component = Cast<UDataflowDebugDrawComponent>(RootActor->FindComponentByClass<UDataflowDebugDrawComponent>()))
+			{
+				DebugDrawComponent = Cast<UDataflowDebugDrawComponent>(Component);
+			}
+			else
+			{
+				DebugDrawComponent = NewObject<UDataflowDebugDrawComponent>(RootActor, FName(LOCTEXT("DataflowDebugDrawComponent", "Dataflow Debug Draw Component").ToString(), RF_Transient));
+				DebugDrawComponent->RegisterComponentWithWorld(ConstructionScene->GetWorld());
+			}
+		}
+	}
+
+	checkf(DebugDrawComponent, TEXT("Could not create or find a DebugDrawComponentComponent"));
+
+	FDataflowDebugRenderSceneProxy* SceneProxy = static_cast<FDataflowDebugRenderSceneProxy*>(DebugDrawComponent->GetSceneProxy());
+	checkf(SceneProxy, TEXT("Could not find a FDataflowDebugRenderSceneProxy on the DebugDrawComponent"));
+
+	return MakeUnique<FDataflowDebugDraw>(SceneProxy);
+}
+
+void FDataflowEditorToolkit::UpdateDebugDraw()
+{
+	const TUniquePtr<IDataflowDebugDrawInterface> DebugDrawObject = CreateDebugDrawObject();
+
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		if (const TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
+		{
+			if (const UDataflowEdNode* const SelectedNode = EditorContent->GetSelectedNode())
+			{
+				if (const TSharedPtr<const FDataflowNode> SelectedDataflowNode = SelectedNode->GetDataflowNode())
+				{
+					DebugDrawObject->ResetAllState();
+
+					FDataflowNode::FDebugDrawParameters DebugDrawParameters;
+					DebugDrawParameters.bNodeIsSelected = true;
+					DebugDrawParameters.bNodeIsPinned = false;
+					SelectedDataflowNode->DebugDraw(*DataflowContext, *DebugDrawObject, DebugDrawParameters);
+				}
+			}
+
+			for (const UDataflowEdNode* const PinnedNode : EditorContent->GetDataflowAsset()->GetWireframeRenderTargets())
+			{
+				if (const TSharedPtr<const FDataflowNode> PinnedDataflowNode = PinnedNode->GetDataflowNode())
+				{
+					DebugDrawObject->ResetAllState();
+
+					FDataflowNode::FDebugDrawParameters DebugDrawParameters;
+					DebugDrawParameters.bNodeIsSelected = false;
+					DebugDrawParameters.bNodeIsPinned = true;
+					PinnedDataflowNode->DebugDraw(*DataflowContext, *DebugDrawObject, DebugDrawParameters);
+				}
+			}
+		}
+	}
+
+	DebugDrawComponent->UpdateBounds();
+	DebugDrawComponent->MarkRenderTransformDirty();
+}
+
+
 namespace UE::Dataflow::Private
 {
 	static void ShowNotificationMessage(const FText& Message, const SNotificationItem::ECompletionState CompletionState)
@@ -863,6 +938,8 @@ void FDataflowEditorToolkit::OnPropertyValueChanged(const FPropertyChangedEvent&
 
 			// Refresh graph display to display nodes with warning/error
 			GraphEditor->NotifyGraphChanged();
+
+			UpdateDebugDraw();
 		}
 	}
 }
@@ -1128,6 +1205,8 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 			{
 				SelectComponentsInView(PrimarySelection);
 			}
+
+			UpdateDebugDraw();
 		}
 
 		EditorContent->SetConstructionDirty(true);
@@ -2264,6 +2343,7 @@ void FDataflowEditorToolkit::AddReferencedObjects(FReferenceCollector& Collector
 {
 	Collector.AddReferencedObjects(SelectedDataflowNodes);
 	Collector.AddReferencedObject(PrimarySelection);
+	Collector.AddReferencedObject(DebugDrawComponent);
 }
 
 
