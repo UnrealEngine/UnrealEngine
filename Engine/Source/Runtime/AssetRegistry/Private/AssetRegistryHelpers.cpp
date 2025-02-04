@@ -92,6 +92,18 @@ bool UAssetRegistryHelpers::IsAssetLoaded(const FAssetData& InAssetData)
 	return InAssetData.IsAssetLoaded();
 }
 
+#if WITH_EDITOR
+bool UAssetRegistryHelpers::IsAssetCooked(const FAssetData& InAssetData)
+{
+	return InAssetData.HasAnyPackageFlags(PKG_Cooked);
+}
+
+bool UAssetRegistryHelpers::AssetHasEditorOnlyData(const FAssetData& InAssetData)
+{
+	return !InAssetData.HasAnyPackageFlags(PKG_FilterEditorOnly);
+}
+#endif	// WITH_EDITOR
+
 FString UAssetRegistryHelpers::GetExportTextName(const FAssetData& InAssetData)
 {
 	return InAssetData.GetExportTextName();

@@ -217,6 +217,16 @@ UObject* UKismetSystemLibrary::GetOuterObject(const UObject* Object)
 }
 
 #if WITH_EDITOR
+bool UKismetSystemLibrary::IsObjectCooked(const UObject* Object)
+{
+	return Object && Object->GetPackage()->HasAnyPackageFlags(PKG_Cooked);
+}
+
+bool UKismetSystemLibrary::ObjectHasEditorOnlyData(const UObject* Object)
+{
+	return Object && !Object->GetPackage()->HasAnyPackageFlags(PKG_FilterEditorOnly);
+}
+
 UObject* UKismetSystemLibrary::DuplicateObject(const UObject* SourceObject, UObject* Outer, const FName Name)
 {
 	return SourceObject ? ::DuplicateObject(SourceObject, Outer, Name) : nullptr;

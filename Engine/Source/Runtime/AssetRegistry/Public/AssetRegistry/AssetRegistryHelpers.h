@@ -91,6 +91,16 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Asset Data", meta=(ScriptMethod))
 	static bool IsAssetLoaded(const FAssetData& InAssetData);
 
+#if WITH_EDITOR
+	/** Returns true if the asset is cooked */
+	UFUNCTION(BlueprintPure, Category = "Asset Data", meta=(ScriptMethod="IsCooked"))
+	static bool IsAssetCooked(const FAssetData& InAssetData);
+
+	/** Returns true if the asset has its editor-only data */
+	UFUNCTION(BlueprintPure, Category = "Asset Data", meta=(ScriptMethod="HasEditorOnlyData"))
+	static bool AssetHasEditorOnlyData(const FAssetData& InAssetData);
+#endif	// WITH_EDITOR
+
 	/** Returns the name for the asset in the form: Class'ObjectPath' */
 	UFUNCTION(BlueprintPure, Category = "Asset Data", meta=(ScriptMethod))
 	static FString GetExportTextName(const FAssetData& InAssetData);

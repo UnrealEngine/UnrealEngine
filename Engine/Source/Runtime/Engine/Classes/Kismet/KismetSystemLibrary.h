@@ -175,6 +175,14 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 	static ENGINE_API UObject* GetOuterObject(const UObject* Object);
 
 #if WITH_EDITOR
+	/** Returns true if the object is cooked */
+	UFUNCTION(BlueprintPure, Category = "Utilities")
+	static ENGINE_API bool IsObjectCooked(const UObject* Object);
+
+	/** Returns true if the object has its editor-only data */
+	UFUNCTION(BlueprintPure, Category = "Utilities")
+	static ENGINE_API bool ObjectHasEditorOnlyData(const UObject* Object);
+
 	/**
 	 * Duplicate an object to a new instance
 	 *

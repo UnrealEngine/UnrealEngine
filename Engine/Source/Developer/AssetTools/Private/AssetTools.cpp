@@ -6275,6 +6275,23 @@ bool UAssetToolsImpl::IsAssetVisible(const FAssetData& AssetData, bool bCheckAli
 	return false;
 }
 
+bool UAssetToolsImpl::IsAssetReadOnly(const FAssetData& AssetData) const
+{
+	// Cooked assets are always read-only
+	if (AssetData.HasAnyPackageFlags(PKG_Cooked | PKG_FilterEditorOnly))
+	{
+		return true;
+	}
+
+	// If this asset's package isn't in a writable folder, then it's read-only
+	if (!WritableFolderPermissionList->PassesStartsWithFilter(AssetData.PackagePath))
+	{
+		return true;
+	}
+
+	return false;
+}
+
 bool UAssetToolsImpl::AllPassWritableFolderFilter(const TArray<FString>& InPaths) const
 {
 	if (WritableFolderPermissionList->HasFiltering())
