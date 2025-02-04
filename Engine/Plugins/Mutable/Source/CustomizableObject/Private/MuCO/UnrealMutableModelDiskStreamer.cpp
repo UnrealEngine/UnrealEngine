@@ -108,9 +108,8 @@ bool FUnrealMutableModelBulkReader::PrepareStreamingForObject(UCustomizableObjec
 		}
 
 #if WITH_EDITOR
-		FString FolderPath = CustomizableObject->GetPrivate()->GetCompiledDataFolderPath();
-		FString FullFileName = FolderPath + CustomizableObject->GetPrivate()->GetCompiledDataFileName(false, nullptr, true);
-		NewData.BulkFilePrefix = *FullFileName;
+		FString FullFileName = CustomizableObject->GetPrivate()->GetCompiledDataFileName(nullptr, true);
+		NewData.BulkFilePrefix = *FullFileName + UCustomizableObjectPrivate::GetDataTypeExtension(MutablePrivate::EStreamableDataType::Model);
 
 		NewData.bIsStoredInDDC = ModelResources.bIsStoredInDDC;
 		NewData.DDCKey = ModelResources.DDCKey;

@@ -243,6 +243,9 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 
 	CompilationStartTime = FPlatformTime::Seconds();
 
+	// Platform data to cache all compiled resources
+	PlatformData = MakeShared<MutablePrivate::FMutableCachedPlatformData>();
+
 	// Now that we know for sure that the CO is locked and there are no pending updates of instances using the CO,
 	// destroy any live update instances, as they become invalid when recompiling the CO
 	for (TObjectIterator<UCustomizableObjectInstance> It; It; ++It)
@@ -424,7 +427,6 @@ void FCustomizableObjectCompiler::AddReferencedObjects(FReferenceCollector& Coll
 {
 	Collector.AddReferencedObjects(ArrayGCProtect);
 	Collector.AddReferencedObject(CurrentObject);
-	Collector.AddReferencedObject(ModelResources);
 }
 
 
@@ -838,9 +840,10 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		// The second part will be filled when the core compilation finishes so that the CompilationContext is complete.
 		const FString ModelResourcesName = GetModelResourcesNameForPlatform(*CurrentObject, *CurrentOptions.TargetPlatform);
 		UObject* Outer = CurrentOptions.bIsCooking ? CurrentObject : StaticCast<UObject*>(GetTransientPackage());
-		ModelResources = NewObject<UModelResources>(Outer, FName(*ModelResourcesName), RF_Public);
-
-		ModelStreamableBulkData = MakeShared<FModelStreamableBulkData>();
+		TObjectPtr<UModelResources> ModelResources = NewObject<UModelResources>(Outer, FName(*ModelResourcesName), RF_Public);
+		PlatformData->ModelResources = TStrongObjectPtr<UModelResources>(ModelResources);
+		
+		PlatformData->ModelStreamableBulkData = MakeShared<FModelStreamableBulkData>();
 
 		ModelResources->CodeVersion = UCustomizableObjectPrivate::CurrentSupportedVersion;
 
@@ -1028,18 +1031,18 @@ void FCustomizableObjectCompiler::CompleteRequest(ECompilationStatePrivate State
 			System->UnlockObject(CurrentObject);
 		}
 
-		if (Model)
+		if (PlatformData->Model)
 		{
-			Model->GetPrivate()->UnloadRoms();
+			PlatformData->Model->GetPrivate()->UnloadRoms();
 		}
 
 		if (!CurrentOptions.bIsCooking)
 		{
 			if (Result == ECompilationResultPrivate::Success || Result == ECompilationResultPrivate::Warnings)
 			{
-				CurrentObject->GetPrivate()->SetModel(Model, GenerateIdentifier(*CurrentObject));
-				CurrentObject->GetPrivate()->SetModelResources(ModelResources, CurrentOptions.bIsCooking);
-				CurrentObject->GetPrivate()->SetModelStreamableBulkData(ModelStreamableBulkData, CurrentOptions.bIsCooking);
+				CurrentObject->GetPrivate()->SetModel(PlatformData->Model, GenerateIdentifier(*CurrentObject));
+				CurrentObject->GetPrivate()->SetModelResources(PlatformData->ModelResources.Get(), CurrentOptions.bIsCooking);
+				CurrentObject->GetPrivate()->SetModelStreamableBulkData(PlatformData->ModelStreamableBulkData, CurrentOptions.bIsCooking);
 			}
 			else
 			{
@@ -1105,9 +1108,8 @@ void FCustomizableObjectCompiler::CompleteRequest(ECompilationStatePrivate State
 	// Request completed, reset pointers and state
 	CurrentObject = nullptr;
 	CurrentRequest.Reset();
-	Model.Reset();
-	ModelResources = nullptr;
-	ModelStreamableBulkData.Reset();
+	PlatformData.Reset();
+	
 
 	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] Completed compile request."), FPlatformTime::Seconds());
 	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: -----------------------------------------------------------"));
@@ -1189,9 +1191,9 @@ bool FCustomizableObjectCompiler::TryLoadCompiledDataFromDDC(UCustomizableObject
 	FCacheKey CacheKey = CurrentRequest->GetDerivedDataCacheKey();
 	CustomizableObject.GetPrivate()->LoadCompiledDataFromDDC(CurrentOptions, DefaultPolicy, &CacheKey);
 	
-	Model = CustomizableObject.GetPrivate()->GetModel();
-	ModelResources = CustomizableObject.GetPrivate()->GetModelResources(CurrentOptions.bIsCooking);
-	ModelStreamableBulkData = CustomizableObject.GetPrivate()->GetModelStreamableBulkData(CurrentOptions.bIsCooking);
+	PlatformData->Model = CustomizableObject.GetPrivate()->GetModel();
+	PlatformData->ModelResources = TStrongObjectPtr<UModelResources>(CustomizableObject.GetPrivate()->GetModelResources(CurrentOptions.bIsCooking));
+	PlatformData->ModelStreamableBulkData = CustomizableObject.GetPrivate()->GetModelStreamableBulkData(CurrentOptions.bIsCooking);
 	return CustomizableObject.IsCompiled();
 }
 
@@ -1275,7 +1277,8 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 	check(CompileTask.IsValid());
 
 	UpdateCompilerLogData();
-	Model = CompileTask->Model;
+	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model = CompileTask->Model;
+	PlatformData->Model = Model;
 
 	// Generate a map that using the resource id tells the offset and size of the resource inside the bulk data
 	// At this point it is assumed that all data goes into a single file.
@@ -1283,7 +1286,7 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 	{
 		const int32 NumStreamingFiles = Model->GetRomCount();
 
-		TMap<uint32, FMutableStreamableBlock>& ModelStreamables = ModelStreamableBulkData->ModelStreamables;
+		TMap<uint32, FMutableStreamableBlock>& ModelStreamables = PlatformData->ModelStreamableBulkData->ModelStreamables;
 		ModelStreamables.Empty(NumStreamingFiles);
 
 		// TODO: Temp. Remove after unifying generated output files code between editor an package. UE-222777
@@ -1305,6 +1308,8 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 
 	// Second part of model resources can be filled now.
 	{
+		TObjectPtr<UModelResources> ModelResources = PlatformData->ModelResources.Get();
+
 		ModelResources->Skeletons.Reserve(CompilationContext->ReferencedSkeletons.Num());
 		for (const USkeleton* Skeleton : CompilationContext->ReferencedSkeletons)
 		{
@@ -1329,18 +1334,11 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 
 		ModelResources->SkinWeightProfilesInfo = MoveTemp(CompilationContext->SkinWeightProfilesInfo);
 
-		// Create the RealTimeMorphsTargets Blocks from the per mesh Morph data.
-		uint64 RealTimeMorphDataSize = 0;
-		for (const TPair<uint32, FRealTimeMorphMeshData>& MeshData : CompilationContext->RealTimeMorphTargetPerMeshData)
-		{
-			RealTimeMorphDataSize += MeshData.Value.Data.Num();
-		}
-
+		TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData = PlatformData->ModelStreamableBulkData;
 		ModelStreamableBulkData->RealTimeMorphStreamables.Empty(32);
-		ModelResources->EditorOnlyMorphTargetReconstructionData.Empty(RealTimeMorphDataSize);
 
 		uint64 RealTimeMorphDataOffsetInBytes = 0;
-		for (const TPair<uint32, FRealTimeMorphMeshData>& MeshData : CompilationContext->RealTimeMorphTargetPerMeshData)
+		for (TPair<uint32, FRealTimeMorphMeshData>& MeshData : CompilationContext->RealTimeMorphTargetPerMeshData)
 		{
 			const uint32 DataSizeInBytes = (uint32)MeshData.Value.Data.Num() * sizeof(FMorphTargetVertexData);
 			FRealTimeMorphStreamable& ResourceMeshData = ModelStreamableBulkData->RealTimeMorphStreamables.FindOrAdd(MeshData.Key);
@@ -1355,21 +1353,19 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 			ResourceMeshData.SourceId = MeshData.Value.SourceId;
 
 			RealTimeMorphDataOffsetInBytes += DataSizeInBytes;
-			ModelResources->EditorOnlyMorphTargetReconstructionData.Append(MeshData.Value.Data);
-		}
 
-		// Create the Clothing Blocks from the per mesh Morph data.
-		uint64 ClothingDataNum = 0;
-		for (const TPair<uint32, FClothingMeshData>& MeshData : CompilationContext->ClothingPerMeshData)
-		{
-			ClothingDataNum += MeshData.Value.Data.Num();
+			PlatformData->MorphStreamableData.Set(
+				MeshData.Key,
+				reinterpret_cast<uint8*>(MeshData.Value.Data.GetData()),
+				DataSizeInBytes);
+
+			MeshData.Value.Data.Empty();
 		}
 
 		ModelStreamableBulkData->ClothingStreamables.Empty(32);
-		ModelResources->EditorOnlyClothingMeshToMeshVertData.Empty(ClothingDataNum);
 
 		uint64 ClothingDataOffsetInBytes = 0;
-		for (const TPair<uint32, FClothingMeshData>& MeshData : CompilationContext->ClothingPerMeshData)
+		for (TPair<uint32, FClothingMeshData>& MeshData : CompilationContext->ClothingPerMeshData)
 		{
 			const uint32 DataSizeInBytes = (uint32)MeshData.Value.Data.Num() * sizeof(FCustomizableObjectMeshToMeshVertData);
 			FClothingStreamable& ResourceMeshData = ModelStreamableBulkData->ClothingStreamables.FindOrAdd(MeshData.Key);
@@ -1387,7 +1383,13 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 			ResourceMeshData.SourceId = MeshData.Value.SourceId;
 
 			ClothingDataOffsetInBytes += DataSizeInBytes;
-			ModelResources->EditorOnlyClothingMeshToMeshVertData.Append(MeshData.Value.Data);
+
+			PlatformData->ClothingStreamableData.Set(
+				MeshData.Key,
+				reinterpret_cast<uint8*>(MeshData.Value.Data.GetData()),
+				DataSizeInBytes);
+
+			MeshData.Value.Data.Empty();
 		}
 
 		ModelResources->ClothingAssetsData = MoveTemp(CompilationContext->ClothingAssetsData);
@@ -1442,7 +1444,8 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 
 	// Create SaveDD task
 	TRACE_BEGIN_REGION(UE_MUTABLE_SAVEDD_REGION);
-	SaveDDTask = MakeShareable(new FCustomizableObjectSaveDDRunnable(CurrentRequest, Model, *ModelResources, ModelStreamableBulkData));
+
+	SaveDDTask = MakeShareable(new FCustomizableObjectSaveDDRunnable(CurrentRequest, PlatformData));
 }
 
 
@@ -1462,7 +1465,7 @@ void FCustomizableObjectCompiler::FinishSavingDerivedDataTask()
 		check(!CurrentObject->GetPrivate()->CachedPlatformsData.Find(PlatformName));
 
 		MutablePrivate::FMutableCachedPlatformData& Data = CurrentObject->GetPrivate()->CachedPlatformsData.Add(PlatformName);
-		Data = MoveTemp(SaveDDTask->PlatformData);
+		Data = MoveTemp(*PlatformData.Get());
 
 		Data.ModelResources->InitCookData();
 	}

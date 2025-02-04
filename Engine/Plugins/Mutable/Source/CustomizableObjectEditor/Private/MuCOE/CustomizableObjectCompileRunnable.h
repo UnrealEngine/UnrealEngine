@@ -85,7 +85,7 @@ class FCustomizableObjectSaveDDRunnable : public FRunnable
 {
 public:
 
-	FCustomizableObjectSaveDDRunnable(const TSharedPtr<FCompilationRequest>& InRequest, TSharedPtr<mu::FModel> InModel, UModelResources& ModelResources, TSharedPtr<FModelStreamableBulkData> ModelStreamables);
+	FCustomizableObjectSaveDDRunnable(const TSharedPtr<FCompilationRequest>& InRequest, TSharedPtr<MutablePrivate::FMutableCachedPlatformData>& InPlatformData);
 
 	// FRunnable interface
 	uint32 Run() override;
@@ -102,7 +102,7 @@ private:
 
 	void StoreCachedPlatformDataInDDC(bool& bStoredSuccessfully);
 
-	void StoreCachedPlatformDataToDisk(bool& bStoredSuccessfully);
+	void StoreCachedPlatformDataToDisk();
 
 	FCompilationOptions Options;
 
@@ -110,10 +110,8 @@ private:
 
 	FString CustomizableObjectName;
 
-	// Paths used to save files to disk
-	FString FolderPath;
-	FString CompileDataFullFileName;
-	FString StreamableDataFullFileName;
+	// Used to save files to disk
+	FString FullFileName;
 
 	UE::DerivedData::FCacheKey DDCKey;
 	UE::DerivedData::ECachePolicy DefaultDDCPolicy;
@@ -123,12 +121,11 @@ private:
 
 public:
 
-	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
-	TSharedPtr<FModelStreamableBulkData> ModelStreamables;
+	TArray64<uint8> ModelData;
 	TArray64<uint8> ModelResourcesData;
 
 	// Cached platform data
-	MutablePrivate::FMutableCachedPlatformData PlatformData;
+	TSharedPtr<MutablePrivate::FMutableCachedPlatformData> PlatformData;
 
 	// DDC Helpers
 	TArray<MutablePrivate::FFile> BulkDataFilesDDC;

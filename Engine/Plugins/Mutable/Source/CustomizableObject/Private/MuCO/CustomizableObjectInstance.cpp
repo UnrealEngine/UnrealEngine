@@ -58,6 +58,7 @@
 #include "MuCO/CustomizableObjectResourceDataTypes.h"
 #include "MuCO/LoadUtils.h"
 #include "Serialization/BulkData.h"
+#include "HAL/PlatformFileManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectInstance)
 
@@ -5789,90 +5790,22 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 	if (bIsDataBlocksStreamNeeded && bUpdateMeshes)
 	{
 #if WITH_EDITOR
-		// On editor the data is always loaded, load directly form the ModelResources.
-		if (bMorphTargetsEnabled)
-		{
-			MUTABLE_CPUPROFILER_SCOPE(RealTimeMorphStreamingEditor);
-			for (uint32 BlockId : RealTimeMorphStreamableBlocksToStream)
-			{	
-				const FRealTimeMorphStreamable& RealTimeMorphStreamable = ModelStreamableBulkData->RealTimeMorphStreamables[BlockId];
-			
-				const FMutableStreamableBlock& Block = RealTimeMorphStreamable.Block;
+		const int32 BulkDataFileOffset = sizeof(MutableCompiledDataStreamHeader);
+		const bool bUseFBulkData = false;
 
-				FInstanceUpdateData::FMorphTargetMeshData& MeshData = 
-						OperationData->InstanceUpdateData.RealTimeMorphTargetMeshData.FindOrAdd(BlockId);
-				
-				MeshData.NameResolutionMap = RealTimeMorphStreamable.NameResolutionMap;
-
-				const TArray<FMorphTargetVertexData>& SourceData = ModelResources.EditorOnlyMorphTargetReconstructionData;	
-				const uint32 NumElems = RealTimeMorphStreamable.Size / sizeof(FMorphTargetVertexData);
-				const uint32 OffsetInElems = Block.Offset / sizeof(FMorphTargetVertexData);
-				MeshData.Data.SetNumUninitialized(NumElems);
-
-				check(SourceData.Num()*sizeof(FMorphTargetVertexData) >= Block.Offset + RealTimeMorphStreamable.Size);
-				FMemory::Memcpy(MeshData.Data.GetData(), SourceData.GetData() + OffsetInElems, RealTimeMorphStreamable.Size);
-			}
-		}
-		{
-			MUTABLE_CPUPROFILER_SCOPE(ClothingStreamingEditor);
-			for (uint32 BlockId : ClothingStreamableBlocksToStream)
-			{	
-				const FClothingStreamable& ClothingStreamable = ModelStreamableBulkData->ClothingStreamables[BlockId]; 
-			
-				const FMutableStreamableBlock& Block = ClothingStreamable.Block;
-
-				FInstanceUpdateData::FClothingMeshData& MeshData = 
-						OperationData->InstanceUpdateData.ClothingMeshData.FindOrAdd(BlockId);
-				
-				MeshData.ClothingAssetIndex = ClothingStreamable.ClothingAssetIndex;
-				MeshData.ClothingAssetLOD = ClothingStreamable.ClothingAssetLOD;
-				MeshData.PhysicsAssetIndex = ClothingStreamable.PhysicsAssetIndex;
-
-				const TArray<FCustomizableObjectMeshToMeshVertData>& SourceData = ModelResources.EditorOnlyClothingMeshToMeshVertData;
-				const uint32 NumElems = ClothingStreamable.Size / sizeof(FCustomizableObjectMeshToMeshVertData);
-				const uint32 OffsetInElems = Block.Offset / sizeof(FCustomizableObjectMeshToMeshVertData);
-				MeshData.Data.SetNumUninitialized(NumElems);
-
-				check(SourceData.Num()*sizeof(FCustomizableObjectMeshToMeshVertData) >= Block.Offset + ClothingStreamable.Size);
-				FMemory::Memcpy(MeshData.Data.GetData(), SourceData.GetData() + OffsetInElems, ClothingStreamable.Size);
-			}
-		}
-#else	
-		MUTABLE_CPUPROFILER_SCOPE(RealTimeMorphStreaming);
-		struct FBlockReadInfo
-		{
-			uint64 Offset;
-			IAsyncReadFileHandle* FileHandle;
-			TArrayView<uint8> AllocatedMemoryView;
-			uint32 FileId;
-		};
-
-		const bool bUseFBulkData = !ModelStreamableBulkData->StreamableBulkData.IsEmpty();
-
-		TArray<FBlockReadInfo> BlockReadInfos;
-		BlockReadInfos.Reserve(16);
-		
-		const UCustomizableObjectBulk* BulkData = CustomizableObject->GetPrivate()->GetStreamableBulkData();
-		if (!bUseFBulkData)
-		{
-			UE_CLOG(!BulkData, LogMutable, Error, TEXT("BulkData object for CustomizableObject [%s] not found."),
-				*CustomizableObject->GetFName().ToString());
-			check(BulkData);
-		}
+		const FString FullFileName = CustomizableObject->GetPrivate()->GetCompiledDataFileName(nullptr, true);
 
 		TArray<uint32> OpenFilesIds;
-
-		auto OpenOrGetFileHandleForBlock = [&OpenFilesIds, &OpenFileHandles, BulkData](const FMutableStreamableBlock& Block) 
+		auto OpenOrGetFileHandleForBlock = [&OpenFilesIds, &OpenFileHandles, FullFileName](const FMutableStreamableBlock& Block, MutablePrivate::EStreamableDataType DataType)
 			-> IAsyncReadFileHandle*
 		{
 			int32 FileHandleIndex = OpenFilesIds.Find(Block.FileId);
-			if (FileHandleIndex == INDEX_NONE && BulkData)
+			if (FileHandleIndex == INDEX_NONE)
 			{
-				TUniquePtr<IAsyncReadFileHandle> ReadFileHandle = BulkData->OpenFileAsyncRead(Block.FileId, Block.Flags);
+				IAsyncReadFileHandle* ReadFileHandle = FPlatformFileManager::Get().GetPlatformFile().OpenAsyncRead(*(FullFileName + UCustomizableObjectPrivate::GetDataTypeExtension(DataType)));
+				OpenFileHandles.Emplace(ReadFileHandle);
 
-				OpenFileHandles.Emplace(MoveTemp(ReadFileHandle));
 				FileHandleIndex = OpenFilesIds.Add(Block.FileId);
-				
 				check(OpenFileHandles.Num() == OpenFilesIds.Num());
 			}
 
@@ -5883,6 +5816,24 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 
 			return nullptr;
 		};
+#else
+		const int32 BulkDataFileOffset = 0;
+		const bool bUseFBulkData = !ModelStreamableBulkData->StreamableBulkData.IsEmpty();
+#endif
+
+
+		MUTABLE_CPUPROFILER_SCOPE(RealTimeMorphStreaming);
+
+		struct FBlockReadInfo
+		{
+			uint64 Offset;
+			IAsyncReadFileHandle* FileHandle;
+			TArrayView<uint8> AllocatedMemoryView;
+			uint32 FileId;
+		};
+
+		TArray<FBlockReadInfo> BlockReadInfos;
+		BlockReadInfos.Reserve(16);
 
 		if (bMorphTargetsEnabled)
 		{
@@ -5911,15 +5862,15 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 
 				ReadDestData.Data.SetNumUninitialized(NumElems);
 
+#if WITH_EDITOR
+				IAsyncReadFileHandle* FileHandle = OpenOrGetFileHandleForBlock(Block, MutablePrivate::EStreamableDataType::RealTimeMorph);
+#else
 				IAsyncReadFileHandle* FileHandle = nullptr;
-				if (!bUseFBulkData)
-				{	
-					FileHandle = OpenOrGetFileHandleForBlock(Block);
-				}
+#endif
 
 				BlockReadInfos.Emplace(FBlockReadInfo
-				{ 
-					Block.Offset,
+				{
+					BulkDataFileOffset + Block.Offset,
 					FileHandle,
 					MakeArrayView(reinterpret_cast<uint8*>(ReadDestData.Data.GetData()), ReadDestData.Data.Num()*sizeof(FMorphTargetVertexData)),
 					Block.FileId
@@ -5953,21 +5904,20 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 
 			ReadDestData.Data.SetNumUninitialized(NumElems);
 
+#if WITH_EDITOR
+			IAsyncReadFileHandle* FileHandle = OpenOrGetFileHandleForBlock(Block, MutablePrivate::EStreamableDataType::Clothing);
+#else
 			IAsyncReadFileHandle* FileHandle = nullptr;
-			if (!bUseFBulkData)
-			{
-				FileHandle = OpenOrGetFileHandleForBlock(Block);
-			}
+#endif
 
 			BlockReadInfos.Emplace(FBlockReadInfo
-			{ 
-				Block.Offset,
+			{
+				BulkDataFileOffset + Block.Offset,
 				FileHandle,
 				MakeArrayView(reinterpret_cast<uint8*>(ReadDestData.Data.GetData()), ReadDestData.Data.Num()*sizeof(FCustomizableObjectMeshToMeshVertData)),
 				Block.FileId
 			});
 		}
-
 
 		for (const FBlockReadInfo& BlockReadInfo : BlockReadInfos)
 		{
@@ -5983,7 +5933,7 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 					]() -> TUniquePtr<IBulkDataIORequest>
 					{
 						MUTABLE_CPUPROFILER_SCOPE(CustomizableInstanceLoadBlocksAsyncRead_Request);
-						FBulkDataIORequestCallBack IOCallback = 
+						FBulkDataIORequestCallBack IOCallback =
 							[OwnedOperationData, ReadDataReadyEvent, FileId = Block.FileId](bool bWasCancelled, IBulkDataIORequest*) mutable
 							{
 								if (bWasCancelled)
@@ -6035,10 +5985,7 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 					},
 					bEnableHighPriorityLoading ? UE::Tasks::ETaskPriority::High : UE::Tasks::ETaskPriority::Normal));
 			}
-		}	
-
-#endif
-
+		}
 	}
 	
 	if (AssetsToStream.Num() > 0 || OpenFileHandles.Num() > 0 || BulkReadRequestTasks.Num() > 0)

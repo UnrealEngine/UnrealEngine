@@ -327,16 +327,12 @@ const TArray<FCustomizableObjectCompileRunnable::FError>& FCustomizableObjectCom
 
 
 FCustomizableObjectSaveDDRunnable::FCustomizableObjectSaveDDRunnable(const TSharedPtr<FCompilationRequest>& InRequest,
-	TSharedPtr<mu::FModel> InModel,
-	UModelResources& InModelResources,
-	TSharedPtr<FModelStreamableBulkData> InModelStreamables)
+	TSharedPtr<MutablePrivate::FMutableCachedPlatformData>& InPlatformData)
 {
-	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectSaveDDRunnable::FCustomizableObjectSaveDDRunnable)
+	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectSaveDDRunnable::FCustomizableObjectSaveDDRunnable);
 
-	Model = InModel;
-	ModelStreamables = InModelStreamables;
-	PlatformData.ModelResources = TStrongObjectPtr<UModelResources>(&InModelResources);
-
+	PlatformData = InPlatformData;
+	
 	Options = InRequest->Options;
 
 	DDCKey = InRequest->GetDerivedDataCacheKey();
@@ -352,48 +348,13 @@ FCustomizableObjectSaveDDRunnable::FCustomizableObjectSaveDDRunnable(const TShar
 	{
 		FMemoryWriter64 MemoryWriter(ModelResourcesData);
 		FObjectAndNameAsStringProxyArchive ObjectWriter(MemoryWriter, true);
-		InModelResources.Serialize(ObjectWriter);
-	}
-
-	// Cache Morphs and Clothing. 
-	{
-		// Do a copy of the Morph and Clothing Data generated at compile time. Only needed when cooking.
-		// Morphs
-		static_assert(TCanBulkSerialize<FMorphTargetVertexData>::Value);
-		TArray<FMorphTargetVertexData>& MorphVertexData = InModelResources.EditorOnlyMorphTargetReconstructionData;
-
-		for (const TPair<uint32, FRealTimeMorphStreamable>& MorphStreamable : InModelStreamables->RealTimeMorphStreamables)
-		{
-			PlatformData.MorphStreamableData.Set(
-					MorphStreamable.Key,
-					reinterpret_cast<uint8*>(MorphVertexData.GetData()) + MorphStreamable.Value.Block.Offset,
-					MorphStreamable.Value.Size);
-		}
-
-		static_assert(TCanBulkSerialize<FCustomizableObjectMeshToMeshVertData>::Value);
-		TArray<FCustomizableObjectMeshToMeshVertData>& ClothingVertexData = InModelResources.EditorOnlyClothingMeshToMeshVertData;
-		
-		for (const TPair<uint32, FClothingStreamable>& ClothingStreamable : InModelStreamables->ClothingStreamables)
-		{
-			PlatformData.ClothingStreamableData.Set(
-					ClothingStreamable.Key,
-					reinterpret_cast<uint8*>(ClothingVertexData.GetData()) + ClothingStreamable.Value.Block.Offset,
-					ClothingStreamable.Value.Size);
-		}
-
-		if (Options.bIsCooking)
-		{
-			InModelResources.EditorOnlyMorphTargetReconstructionData.Empty();
-			InModelResources.EditorOnlyClothingMeshToMeshVertData.Empty();
-		}
+		PlatformData->ModelResources->Serialize(ObjectWriter);
 	}
 
 	if (!Options.bIsCooking)
 	{
 		// We will be saving all compilation data in two separate files, write CO Data
-		FolderPath = CustomizableObject->GetPrivate()->GetCompiledDataFolderPath();
-		CompileDataFullFileName = FolderPath + CustomizableObject->GetPrivate()->GetCompiledDataFileName(true, Options.TargetPlatform);
-		StreamableDataFullFileName = FolderPath + CustomizableObject->GetPrivate()->GetCompiledDataFileName(false, Options.TargetPlatform);
+		FullFileName = CustomizableObject->GetPrivate()->GetCompiledDataFileName(Options.TargetPlatform);
 	}
 }
 
@@ -401,7 +362,7 @@ uint32 FCustomizableObjectSaveDDRunnable::Run()
 {
 	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectSaveDDRunnable::Run)
 
-	if (Model)
+	if (PlatformData->Model)
 	{
 		CachePlatformData();
 
@@ -415,7 +376,7 @@ uint32 FCustomizableObjectSaveDDRunnable::Run()
 
 		if (!Options.bIsCooking && !bStoredSuccessfully)
 		{
-			StoreCachedPlatformDataToDisk(bStoredSuccessfully);
+			StoreCachedPlatformDataToDisk();
 		}
 	}
 
@@ -441,7 +402,7 @@ void FCustomizableObjectSaveDDRunnable::CachePlatformData()
 {
 	MUTABLE_CPUPROFILER_SCOPE(CachePlatformData);
 
-	if (!Model || !ModelStreamables)
+	if (!PlatformData->Model || !PlatformData->ModelStreamableBulkData)
 	{
 		check(false);
 		return;
@@ -449,28 +410,26 @@ void FCustomizableObjectSaveDDRunnable::CachePlatformData()
 
 	// Cache ModelStreamables
 	{
-		PlatformData.ModelStreamables = ModelStreamables;
-
 		// Generate list of files and update streamable blocks ids and offsets
 		if (Options.bUseBulkData)
 		{
-			MutablePrivate::GenerateBulkDataFilesListWithFileLimit(Model, *PlatformData.ModelStreamables.Get(), MAX_uint8, PlatformData.BulkDataFiles);
+			MutablePrivate::GenerateBulkDataFilesListWithFileLimit(PlatformData->Model, *PlatformData->ModelStreamableBulkData.Get(), MAX_uint8, PlatformData->BulkDataFiles);
 		}
 		else
 		{
 			const uint64 PackageDataBytesLimit = Options.bIsCooking ? Options.PackagedDataBytesLimit : MAX_uint64;
-			MutablePrivate::GenerateBulkDataFilesListWithSizeLimit(Model, *PlatformData.ModelStreamables.Get(), Options.TargetPlatform, PackageDataBytesLimit, PlatformData.BulkDataFiles);
+			MutablePrivate::GenerateBulkDataFilesListWithSizeLimit(PlatformData->Model, *PlatformData->ModelStreamableBulkData.Get(), Options.TargetPlatform, PackageDataBytesLimit, PlatformData->BulkDataFiles);
 		}
 	}
 
 	// Cache Model and Model Roms
 	{
-		FMemoryWriter64 ModelMemoryWriter(PlatformData.ModelData);
-		FUnrealMutableModelBulkWriterCook Streamer(&ModelMemoryWriter, &PlatformData.ModelStreamableData);
+		FMemoryWriter64 ModelMemoryWriter(ModelData);
+		FUnrealMutableModelBulkWriterCook Streamer(&ModelMemoryWriter, &PlatformData->ModelStreamableData);
 
 		// Serialize mu::FModel and streamable resources 
 		constexpr bool bDropData = true;
-		mu::FModel::Serialise(Model.Get(), Streamer, bDropData);
+		mu::FModel::Serialise(PlatformData->Model.Get(), Streamer, bDropData);
 	}
 }
 
@@ -481,7 +440,7 @@ void FCustomizableObjectSaveDDRunnable::StoreCachedPlatformDataInDDC(bool& bStor
 
 	using namespace UE::DerivedData;
 
-	check(Model.Get() != nullptr);
+	check(PlatformData->Model.Get() != nullptr);
 	check(DDCKey.Hash.IsZero() == false);
 
 	bStoredSuccessfully = false;
@@ -494,10 +453,10 @@ void FCustomizableObjectSaveDDRunnable::StoreCachedPlatformDataInDDC(bool& bStor
 		MUTABLE_CPUPROFILER_SCOPE(SerializeModelStreamables);
 
 		// ModelStreamable  will be modified for the DDC record. Modify a copy
-		FModelStreamableBulkData ModelStreamablesDDC = *ModelStreamables.Get();
+		FModelStreamableBulkData ModelStreamablesDDC = *PlatformData->ModelStreamableBulkData.Get();
 
 		// Generate list of files and update streamable blocks ids and offsets
-		MutablePrivate::GenerateBulkDataFilesListWithFileLimit(Model, ModelStreamablesDDC, MAX_int16, BulkDataFilesDDC);
+		MutablePrivate::GenerateBulkDataFilesListWithFileLimit(PlatformData->Model, ModelStreamablesDDC, MAX_int16, BulkDataFilesDDC);
 
 		TArray64<uint8> ModelStreamablesBytesDDC;
 		FMemoryWriter64 MemoryWriterDDC(ModelStreamablesBytesDDC);
@@ -535,7 +494,7 @@ void FCustomizableObjectSaveDDRunnable::StoreCachedPlatformDataInDDC(bool& bStor
 			};
 
 		constexpr bool bDropData = false;
-		MutablePrivate::SerializeBulkDataFiles(PlatformData, BulkDataFilesDDC, WriteBulkDataDDC, bDropData);
+		MutablePrivate::SerializeBulkDataFiles(*PlatformData.Get(), BulkDataFilesDDC, WriteBulkDataDDC, bDropData);
 	}
 
 
@@ -564,7 +523,7 @@ void FCustomizableObjectSaveDDRunnable::StoreCachedPlatformDataInDDC(bool& bStor
 	{
 		MUTABLE_CPUPROFILER_SCOPE(SerializeModelForDDC);
 
-		const FValue ModelValue = FValue::Compress(FSharedBuffer::MakeView(PlatformData.ModelData.GetData(), PlatformData.ModelData.Num()));
+		const FValue ModelValue = FValue::Compress(FSharedBuffer::MakeView(ModelData.GetData(), ModelData.Num()));
 		RecordBuilder.AddValue(MutablePrivate::GetDerivedDataModelId(), ModelValue);
 	}
 
@@ -588,116 +547,87 @@ void FCustomizableObjectSaveDDRunnable::StoreCachedPlatformDataInDDC(bool& bStor
 }
 
 
-void FCustomizableObjectSaveDDRunnable::StoreCachedPlatformDataToDisk(bool& bStoredSuccessfully)
+void FCustomizableObjectSaveDDRunnable::StoreCachedPlatformDataToDisk()
 {
 	MUTABLE_CPUPROFILER_SCOPE(StoreCachedPlatformDataToDisk);
 
-	check(Model.Get() != nullptr);
+	check(PlatformData->Model.Get() != nullptr);
 	check(!Options.bIsCooking);
-
-	bStoredSuccessfully = false;
 
 	// Create folder...
 	IFileManager& FileManager = IFileManager::Get();
-	FileManager.MakeDirectory(*FolderPath, true);
+	FileManager.MakeDirectory(*UCustomizableObjectPrivate::GetCompiledDataFolderPath(), true);
 
-	// Delete files...
-	
-	
+	// Delete files and create new memory writers for each streamable data type.
 	bool bFilesDeleted = true;
-	if (FileManager.FileExists(*CompileDataFullFileName)
-		&& !FileManager.Delete(*CompileDataFullFileName, true, false, true))
+	TArray<TUniquePtr<FArchive>> MemoryWriters;
+
+	const int32 NumDataTypes = static_cast<int32>(MutablePrivate::EStreamableDataType::DataTypeCount);
+	for (int32 DataType = 0; DataType < NumDataTypes; ++DataType)
 	{
-		UE_LOG(LogMutable, Error, TEXT("Failed to delete compiled data in file [%s]."), *CompileDataFullFileName);
-		bFilesDeleted = false;
+		const FString FilePath = FullFileName + UCustomizableObjectPrivate::GetDataTypeExtension(static_cast<MutablePrivate::EStreamableDataType>(DataType));
+		if (FileManager.FileExists(*FilePath)
+			&& !FileManager.Delete(*FilePath, true, false, true))
+		{
+			UE_LOG(LogMutable, Error, TEXT("Failed to delete file for data type [%d]."), DataType);
+			bFilesDeleted = false;
+			break;
+		}
+
+		if (FArchive* MemoryWriter = FileManager.CreateFileWriter(*FilePath))
+		{
+			*MemoryWriter << CustomizableObjectHeader;
+
+			MemoryWriters.Emplace(MemoryWriter);
+		}
 	}
 
-	if (FileManager.FileExists(*StreamableDataFullFileName)
-		&& !FileManager.Delete(*StreamableDataFullFileName, true, false, true))
+	if (bFilesDeleted)
 	{
-		UE_LOG(LogMutable, Error, TEXT("Failed to delete streamed data in file [%s]."), *StreamableDataFullFileName);
-		bFilesDeleted = false;
-	}
-
-	if (!bFilesDeleted)
-	{
-		// Couldn't delete files. Delete model and return.
-		Model.Reset();
-		return;
-	}
-
-	// Serialize Streamable resources
-	{
-		// Create file writer
-		TUniquePtr<FArchive> StreamableMemoryWriter(FileManager.CreateFileWriter(*StreamableDataFullFileName));
-		check(StreamableMemoryWriter);
-
-		// Serailize headers to validate data
-		*StreamableMemoryWriter << CustomizableObjectHeader;
-
-		const auto WriteBulkDataToDisk = [&StreamableMemoryWriter](MutablePrivate::FFile& File, TArray64<uint8>& FileBulkData, uint32 FileIndex)
+		// Serialize Streamable resources
+		const auto WriteBulkDataToDisk = [&MemoryWriters](MutablePrivate::FFile& File, TArray64<uint8>& FileBulkData, uint32 FileIndex)
 			{
-				switch (File.DataType)
+				const int32 DataTypeIndex = static_cast<int32>(File.DataType);
+				if (ensure(MemoryWriters.IsValidIndex(DataTypeIndex)))
 				{
-				case MutablePrivate::EStreamableDataType::Model:
-				{
-					StreamableMemoryWriter->Serialize(FileBulkData.GetData(), FileBulkData.Num() * sizeof(uint8));
-					break;
+					MemoryWriters[DataTypeIndex]->Serialize(FileBulkData.GetData(), FileBulkData.Num() * sizeof(uint8));
 				}
-				case MutablePrivate::EStreamableDataType::RealTimeMorph:
-				{
-					// TODO: Store clothing streamable to disk. UE-222777
-					break;
-				}
-				case MutablePrivate::EStreamableDataType::Clothing:
-				{
-					// TODO: Store clothing streamable to disk. UE-222777
-					break;
-				}
-				default:
-					break;
-				}
-				
 			};
 
 		// Serialize streamable resources into a single file and fix offsets
 		constexpr bool bDropData = true;
-		MutablePrivate::SerializeBulkDataFiles(PlatformData, PlatformData.BulkDataFiles, WriteBulkDataToDisk, bDropData);
-		StreamableMemoryWriter->Flush();
-		StreamableMemoryWriter->Close();
+		MutablePrivate::SerializeBulkDataFiles(*PlatformData.Get(), PlatformData->BulkDataFiles, WriteBulkDataToDisk, bDropData);
 
-		PlatformData.MorphStreamableData.Data.Empty();
-		PlatformData.ClothingStreamableData.Data.Empty();
-	}
 
-	// Serialize Model and ModelResources. Store after SerializeBulkDataFiles fixes the HashToStreamableFiles offsets.
-	{
-		// Create file writer
-		TUniquePtr<FArchive> ModelMemoryWriter(FileManager.CreateFileWriter(*CompileDataFullFileName));
-		check(ModelMemoryWriter);
-
-		// Serailize headers to validate data
-		*ModelMemoryWriter << CustomizableObjectHeader;
-
-		ModelMemoryWriter->Serialize(ModelResourcesData.GetData(), ModelResourcesData.Num() * sizeof(uint8));
-
+		// Serialize Model and ModelResources. Store after SerializeBulkDataFiles fixes the HashToStreamableFiles offsets.
+		if (ensure(MemoryWriters.IsValidIndex(0)))
 		{
+			MemoryWriters[0]->Serialize(ModelResourcesData.GetData(), ModelResourcesData.Num() * sizeof(uint8));
+
 			// ModelMemoryWriter (Writer to disk) doesn't handle FNames properly. Serialize them ModelStreamables in two steps.
 			TArray64<uint8> ModelStreamablesBytes;
 			FMemoryWriter64 ModelStreamablesMemoryWriter(ModelStreamablesBytes);
-			ModelStreamablesMemoryWriter << *PlatformData.ModelStreamables.Get();
-			ModelMemoryWriter->Serialize(ModelStreamablesBytes.GetData(), ModelStreamablesBytes.Num() * sizeof(uint8));
+			ModelStreamablesMemoryWriter << *PlatformData->ModelStreamableBulkData.Get();
+
+			MemoryWriters[0]->Serialize(ModelStreamablesBytes.GetData(), ModelStreamablesBytes.Num() * sizeof(uint8));
+			MemoryWriters[0]->Serialize(ModelData.GetData(), ModelData.Num() * sizeof(uint8));
 		}
-
-		ModelMemoryWriter->Serialize(PlatformData.ModelData.GetData(), PlatformData.ModelData.Num() * sizeof(uint8));
-		
-		ModelMemoryWriter->Flush();
-		ModelMemoryWriter->Close();
-
-		PlatformData.ModelData.Empty();
 	}
-
-	bStoredSuccessfully = true;
+	else
+	{
+		// Couldn't delete files. Delete model to invalidate compilation.
+		PlatformData->Model.Reset();
+	}
+	
+	// Write to disk and close the files
+	for (TUniquePtr<FArchive>& MemoryWriter : MemoryWriters)
+	{
+		if (MemoryWriter)
+		{
+			MemoryWriter->Flush();
+			MemoryWriter->Close();
+		}
+	}
 }
 
 

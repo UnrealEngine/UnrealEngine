@@ -289,11 +289,9 @@ bool UCustomizableObjectPrivate::TryLoadCompiledCookDataForPlatform(const ITarge
 		return false;
 	}
 
+	SetModel(PlatformData->Model, GenerateIdentifier(*GetPublic()));
 	SetModelResources(PlatformData->ModelResources.Get(), true);
-	SetModelStreamableBulkData(PlatformData->ModelStreamables, true);
-
-	FMemoryReaderView ModelReader(PlatformData->ModelData);
-	LoadModel(ModelReader);
+	SetModelStreamableBulkData(PlatformData->ModelStreamableBulkData, true);
 
 	return GetModel() != nullptr;
 }
@@ -634,77 +632,79 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDisk()
 	const ITargetPlatform* RunningPlatform = TargetPlatformManager.GetRunningTargetPlatform();
 	check(RunningPlatform);
 
-	// Compose Folder Name
-	const FString FolderPath = GetCompiledDataFolderPath();
-
-	// Compose File Names
-	const FString ModelFileName = FolderPath + GetCompiledDataFileName(true, RunningPlatform);
-	const FString StreamableFileName = FolderPath + GetCompiledDataFileName(false, RunningPlatform);
-
 	IFileManager& FileManager = IFileManager::Get();
-	if (FileManager.FileExists(*ModelFileName) && FileManager.FileExists(*StreamableFileName))
+	TArray<TUniquePtr<IFileHandle>> FileHandles;
+
+	// Compose Folder Name
+	const FString FullFileName = GetCompiledDataFileName(RunningPlatform);
+
+	FGuid CompiledVersionId;
+
+	bool bHasCompiledData = true;
+	for (int32 DataType = 0; DataType < static_cast<int32>(MutablePrivate::EStreamableDataType::DataTypeCount); ++DataType)
 	{
-		// Check CompiledData
-		TUniquePtr<IFileHandle> CompiledDataFileHandle( FPlatformFileManager::Get().GetPlatformFile().OpenRead(*ModelFileName) );
-		TUniquePtr<IFileHandle> StreamableDataFileHandle( FPlatformFileManager::Get().GetPlatformFile().OpenRead(*StreamableFileName) );
-
-		MutableCompiledDataStreamHeader CompiledDataHeader;
-		MutableCompiledDataStreamHeader StreamableDataHeader;
-
-		int32 HeaderSize = sizeof(MutableCompiledDataStreamHeader);
-		TArray<uint8> HeaderBytes;
-		HeaderBytes.SetNum(HeaderSize);
-
+		const FString FilePath = FullFileName + UCustomizableObjectPrivate::GetDataTypeExtension(static_cast<MutablePrivate::EStreamableDataType>(DataType));
+		if (IFileHandle* FileHandle = FPlatformFileManager::Get().GetPlatformFile().OpenRead(*FilePath))
 		{
-			CompiledDataFileHandle->Read(HeaderBytes.GetData(), HeaderSize);
+			FileHandles.Emplace(FileHandle);
+			
+			TArray<uint8> HeaderBytes;
+
+			const int32 HeaderSize = sizeof(MutableCompiledDataStreamHeader);
+			HeaderBytes.SetNum(HeaderSize);
+			FileHandle->Read(HeaderBytes.GetData(), HeaderSize);
+			
 			FMemoryReader AuxMemoryReader(HeaderBytes);
-			AuxMemoryReader << CompiledDataHeader;
+			MutableCompiledDataStreamHeader DataTypeHeader;
+			AuxMemoryReader << DataTypeHeader;
+
+			if(DataTypeHeader.InternalVersion != CurrentSupportedVersion
+				|| (!IsRunningGame() && DataTypeHeader.VersionId != GetVersionId()) 
+				|| (CompiledVersionId.IsValid() && CompiledVersionId != DataTypeHeader.VersionId))
+			{
+				bHasCompiledData = false;
+				break;
+			}
+
+			CompiledVersionId = DataTypeHeader.VersionId;
 		}
+		else
 		{
-			StreamableDataFileHandle->Read(HeaderBytes.GetData(), HeaderSize);
-			FMemoryReader AuxMemoryReader(HeaderBytes);
-			AuxMemoryReader << StreamableDataHeader;
+			bHasCompiledData = false;
+			break;
 		}
+	}
 
-		if (CompiledDataHeader.InternalVersion == UCustomizableObjectPrivate::CurrentSupportedVersion
-			&&
-			CompiledDataHeader.InternalVersion == StreamableDataHeader.InternalVersion 
-			&&
-			CompiledDataHeader.VersionId == StreamableDataHeader.VersionId)
+	if (bHasCompiledData)
+	{
+		TArray64<uint8> CompiledDataBytes;
+
+		const int64 CompiledDataSize = FileHandles[0]->Size() - FileHandles[0]->Tell();
+		CompiledDataBytes.SetNumUninitialized(CompiledDataSize);
+		FileHandles[0]->Read(CompiledDataBytes.GetData(), CompiledDataSize);
+
+		FMemoryReaderView MemoryReader(CompiledDataBytes);
+
+		if (LoadModelResources(MemoryReader, RunningPlatform))
 		{
-			if (IsRunningGame() || CompiledDataHeader.VersionId == GetVersionId())
-			{ 
-				int64 CompiledDataSize = CompiledDataFileHandle->Size() - HeaderSize;
-				TArray64<uint8> CompiledDataBytes;
-				CompiledDataBytes.SetNumUninitialized(CompiledDataSize);
-
-				CompiledDataFileHandle->Seek(HeaderSize);
-				CompiledDataFileHandle->Read(CompiledDataBytes.GetData(), CompiledDataSize);
-
-				FMemoryReaderView MemoryReader(CompiledDataBytes);
-				
-				if (LoadModelResources(MemoryReader, RunningPlatform))
+			TArray<FName> OutOfDatePackages;
+			TArray<FName> AddedPackages;
+			TArray<FName> RemovedPackages;
+			bool bReleaseVersion;
+			const bool bOutOfDate = IsCompilationOutOfDate(false, OutOfDatePackages, AddedPackages, RemovedPackages, bReleaseVersion);
+			if (!bOutOfDate)
+			{
+				LoadModelStreamableBulk(MemoryReader, /* bIsCooking */false);
+				LoadModel(MemoryReader);
+			}
+			else
+			{
+				if (OutOfDatePackages.Num())
 				{
-					TArray<FName> OutOfDatePackages;
-					TArray<FName> AddedPackages;
-					TArray<FName> RemovedPackages;
-					bool bReleaseVersion;
-					const bool bOutOfDate = IsCompilationOutOfDate(false, OutOfDatePackages, AddedPackages, RemovedPackages, bReleaseVersion);
-					if (!bOutOfDate)
-					{
-						LoadModelStreamableBulk(MemoryReader, /* bIsCooking */false);
-						LoadModel(MemoryReader);
-					}
-					else
-					{
-						if (OutOfDatePackages.Num())
-						{
-							UE_LOG(LogMutable, Display, TEXT("Invalidating compiled data due to changes in %s."), *OutOfDatePackages[0].ToString());
-						}
-						
-						PrintParticipatingPackagesDiff(OutOfDatePackages, AddedPackages, RemovedPackages, bReleaseVersion);
-					}
+					UE_LOG(LogMutable, Display, TEXT("Invalidating compiled data due to changes in %s."), *OutOfDatePackages[0].ToString());
 				}
+
+				PrintParticipatingPackagesDiff(OutOfDatePackages, AddedPackages, RemovedPackages, bReleaseVersion);
 			}
 		}
 	}
@@ -855,12 +855,30 @@ FString UCustomizableObjectPrivate::GetCompiledDataFolderPath()
 }
 
 
-FString UCustomizableObjectPrivate::GetCompiledDataFileName(bool bIsModel, const ITargetPlatform* InTargetPlatform, bool bIsDiskStreamer)
+FString UCustomizableObjectPrivate::GetCompiledDataFileName(const ITargetPlatform* InTargetPlatform, bool bIsDiskStreamer)
 {
+	const FString FilePath = GetCompiledDataFolderPath();
 	const FString PlatformName = InTargetPlatform ? InTargetPlatform->PlatformName() : FPlatformProperties::PlatformName();
 	const FString FileIdentifier = bIsDiskStreamer ? Identifier.ToString() : GenerateIdentifier(*GetPublic()).ToString();
-	const FString Extension = bIsModel ? TEXT("_M.mut") : TEXT("_S.mut");
-	return PlatformName + FileIdentifier + Extension;
+
+	return FilePath + PlatformName + FileIdentifier;
+}
+
+
+FString UCustomizableObjectPrivate::GetDataTypeExtension(MutablePrivate::EStreamableDataType DataType)
+{
+	switch (DataType)
+	{
+	case MutablePrivate::EStreamableDataType::None:	return TEXT(".mut");
+	case MutablePrivate::EStreamableDataType::Model: return TEXT("_M.mut");
+	case MutablePrivate::EStreamableDataType::RealTimeMorph: return TEXT("_RTM.mut");
+	case MutablePrivate::EStreamableDataType::Clothing:	return TEXT("_C.mut");
+	default:
+	{
+		unimplemented();
+		return s_EmptyString;
+	}
+	}
 }
 
 
@@ -3148,42 +3166,34 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDDC(FCompilationOptions Opt
 	// Check if all the requested buffers were found.
 	if (!ModelBytesDDC.IsNull() && !ModelResourcesBytesDDC.IsNull() && !BulkDataFilesBytesDDC.IsNull()  && !ModelStreamablesBytesDDC.IsNull())
 	{
+		MutablePrivate::FMutableCachedPlatformData CachedData;
+
 		// Load the compiled data to validate it.
 		FMemoryReaderView ModelResourcesReader(ModelResourcesBytesDDC.GetView());
 		if (LoadModelResources(ModelResourcesReader, Options.TargetPlatform, Options.bIsCooking))
 		{
-			UModelResources& LocalModelResources = *GetModelResources(Options.bIsCooking);
-			LocalModelResources.bIsStoredInDDC = true;
-			LocalModelResources.DDCKey = CacheKey;
-			LocalModelResources.DDCDefaultPolicy = ECachePolicy::Default;
+			CachedData.ModelResources = TStrongObjectPtr<UModelResources>(GetModelResources(Options.bIsCooking));
+			CachedData.ModelResources->bIsStoredInDDC = true;
+			CachedData.ModelResources->DDCKey = CacheKey;
+			CachedData.ModelResources->DDCDefaultPolicy = ECachePolicy::Default;
 
 			FMemoryReaderView ModelStreamablesReader(ModelStreamablesBytesDDC.GetView());
 			LoadModelStreamableBulk(ModelStreamablesReader, Options.bIsCooking);
+			CachedData.ModelStreamableBulkData = GetModelStreamableBulkData(Options.bIsCooking);
 
 			FMemoryReaderView ModelReader(ModelBytesDDC.GetView());
 			LoadModel(ModelReader);
+			CachedData.Model = GetModel();
 		}
 
-		TSharedPtr<mu::FModel> Model = GetModel();
-		TSharedPtr<FModelStreamableBulkData> ModelStreamables = GetModelStreamableBulkData(Options.bIsCooking);
-		UModelResources* LocalModelResources = GetModelResources(Options.bIsCooking);
-
 		// Cache CookedPlatfomData. 
-		if (Options.bIsCooking && Model && LocalModelResources && ModelStreamables)
+		if (Options.bIsCooking && CachedData.Model && CachedData.ModelResources && CachedData.ModelStreamableBulkData)
 		{
 			// Sync cache cooked platform data
 			// TODO UE-220138: Sync -> Async
 			MUTABLE_CPUPROFILER_SCOPE(CacheCookedPlatformData);
 
-			MutablePrivate::FMutableCachedPlatformData CachedData;
-			
-			// Cache Model, ModelResources and ModelStreamables
-			CachedData.ModelData.Append(reinterpret_cast<const uint8*>(ModelBytesDDC.GetData()), ModelBytesDDC.GetSize());
-			
-			CachedData.ModelResources = TStrongObjectPtr<UModelResources>(LocalModelResources);
 			CachedData.ModelResources->InitCookData();
-
-			CachedData.ModelStreamables = ModelStreamables;
 
 			// Value Id to file mapping to reconstruct the cached data
 			TMap<FValueId, MutablePrivate::FFile> ValueIdToFile;
@@ -3222,7 +3232,7 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDDC(FCompilationOptions Opt
 
 			FRequestOwner RequestOwner(EPriority::Blocking);
 			GetCache().Get(MakeArrayView(&Request, 1), RequestOwner,
-				[&CachedData, &ValueIdToFile, ModelStreamables](FCacheGetResponse&& Response)
+				[&CachedData, &ValueIdToFile](FCacheGetResponse&& Response)
 				{
 					MUTABLE_CPUPROFILER_SCOPE(CacheBulkDataFromDDC);
 
@@ -3290,11 +3300,11 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDDC(FCompilationOptions Opt
 			if (CVarMutableUseBulkData.GetValueOnAnyThread())
 			{
 				const uint32 NumBulkDataFilesPerBucket = MAX_uint8;
-				MutablePrivate::GenerateBulkDataFilesListWithFileLimit(Model, *ModelStreamables.Get(), NumBulkDataFilesPerBucket, CachedData.BulkDataFiles);
+				MutablePrivate::GenerateBulkDataFilesListWithFileLimit(CachedData.Model, *CachedData.ModelStreamableBulkData.Get(), NumBulkDataFilesPerBucket, CachedData.BulkDataFiles);
 			}
 			else
 			{
-				MutablePrivate::GenerateBulkDataFilesListWithSizeLimit(Model, *ModelStreamables.Get(), Options.TargetPlatform, Options.PackagedDataBytesLimit, CachedData.BulkDataFiles);
+				MutablePrivate::GenerateBulkDataFilesListWithSizeLimit(CachedData.Model, *CachedData.ModelStreamableBulkData.Get(), Options.TargetPlatform, Options.PackagedDataBytesLimit, CachedData.BulkDataFiles);
 			}
 
 			MutablePrivate::FMutableCachedPlatformData& CachedPlatformData = CachedPlatformsData.Add(Options.TargetPlatform->PlatformName(), {});

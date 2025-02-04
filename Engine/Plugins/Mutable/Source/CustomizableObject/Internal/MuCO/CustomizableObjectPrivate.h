@@ -879,6 +879,8 @@ namespace MutablePrivate
 		Model,
 		RealTimeMorph,
 		Clothing,
+
+		DataTypeCount
 	};
 
 
@@ -1020,14 +1022,14 @@ namespace MutablePrivate
 
 	struct CUSTOMIZABLEOBJECT_API FMutableCachedPlatformData
 	{
-		/** Serialized mu::FModel */
-		TArray64<uint8> ModelData;
-
-		/** Serialized UModelResources */
+		/** mu::Model */
+		TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
+		
+		/** UModelResources */
 		TStrongObjectPtr<UModelResources> ModelResources;
 
 		/** Streamable resources info such as files and offsets. */
-		TSharedPtr<FModelStreamableBulkData> ModelStreamables;
+		TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
 
 		/** Struct containing map of RomId to RomBytes. */
 		FModelStreamableData ModelStreamableData;
@@ -1244,11 +1246,6 @@ public:
 	bool bAllowClothingPhysicsEditsPropagation = true;
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY()
-	TArray<FMorphTargetVertexData> EditorOnlyMorphTargetReconstructionData;
-
-	UPROPERTY()
-	TArray<FCustomizableObjectMeshToMeshVertData> EditorOnlyClothingMeshToMeshVertData;
 
 	// Stores what param names use a certain table as a table can be used from multiple table nodes, useful for partial compilations to restrict params
 	UPROPERTY()
@@ -1545,8 +1542,13 @@ public:
 	UCustomizableObject* GetPublic() const;
 
 #if WITH_EDITOR
+
+	// Compose folder name where the data is stored
+	static FString GetCompiledDataFolderPath();
+	static FString GetDataTypeExtension(MutablePrivate::EStreamableDataType DataType);
+
 	/** Compose file name. */
-	FString GetCompiledDataFileName(bool bIsModel, const ITargetPlatform* InTargetPlatform = nullptr, bool bIsDiskStreamer = false);
+	FString GetCompiledDataFileName(const ITargetPlatform* InTargetPlatform = nullptr, bool bIsDiskStreamer = false);
 
 	/** DDC helpers. BuildDerivedDataKey is expensive, try to cache it as much as possible. */
 	TArray<uint8> BuildDerivedDataKey(FCompilationOptions Options);
@@ -1578,8 +1580,7 @@ public:
 	// Add a profile that stores the values of the parameters used by the CustomInstance.
 	FReply AddNewParameterProfile(FString Name, class UCustomizableObjectInstance& CustomInstance);
 
-	// Compose folder name where the data is stored
-	static FString GetCompiledDataFolderPath();
+
 
 	/** Generic Load methods to read compiled data */
 	bool LoadModelResources(FArchive& Ar, const ITargetPlatform* InTargetPlatform, bool bSkipEditorOnlyData = false);
