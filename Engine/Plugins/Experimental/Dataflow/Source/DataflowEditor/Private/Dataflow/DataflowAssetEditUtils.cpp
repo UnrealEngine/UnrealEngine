@@ -715,6 +715,13 @@ namespace UE::Dataflow
 					{
 						DataflowNode->TypedScriptStruct()->ImportText(*NodeData.Properties, DataflowNode.Get(), nullptr, EPropertyPortFlags::PPF_None, nullptr, DataflowNode->TypedScriptStruct()->GetName(), true);
 					}
+
+					// if we are pasting a dataflow variable, let's create the variable if needed
+					if (FGetDataflowVariableNode* VariableNode = DataflowNode->AsType<FGetDataflowVariableNode>())
+					{
+						VariableNode->TryAddVariableToDataflowAsset(DataflowAsset);
+					}
+
 					// Do any post-import fixup.
 					FArchive Ar;
 					Ar.SetIsLoading(true);
@@ -782,7 +789,8 @@ namespace UE::Dataflow
 			return EChangeResult::Changed;
 		};
 
-		ChangeDataflowAssetWithTransaction(DataflowAsset, TransactionName, PasteNodesInternal, NAME_None);
+		// make sure we notify that variables may have changed as a property since we may have pasted variable nodes
+		ChangeDataflowAssetWithTransaction(DataflowAsset, TransactionName, PasteNodesInternal, GET_MEMBER_NAME_CHECKED(UDataflow, Variables));
 	}
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////

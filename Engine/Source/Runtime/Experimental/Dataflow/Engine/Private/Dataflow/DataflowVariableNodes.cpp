@@ -79,6 +79,21 @@ void FGetDataflowVariableNode::OnObjectPropertyChanged(UObject* InObject, FPrope
 	}
 }
 
+bool FGetDataflowVariableNode::TryAddVariableToDataflowAsset(UDataflow& DataflowAsset)
+{
+	const FPropertyBagPropertyDesc* VariableDesc = DataflowAsset.Variables.FindPropertyDescByName(VariableName);
+	if (VariableDesc == nullptr)
+	{
+		if (const FPropertyBagPropertyDesc* Desc = VariablePropertyBag.FindPropertyDescByName(VariableName))
+		{
+			DataflowAsset.Variables.AddProperties({ *Desc });
+			DataflowAsset.Variables.SetValue(VariableName, Desc->CachedProperty, VariablePropertyBag.GetValue().GetMemory());
+			return true;
+		}
+	}
+	return false;
+}
+
 void FGetDataflowVariableNode::SetVariable(UDataflow* Dataflow, FName InVariableName)
 {
 	UnregisterHandlers();
@@ -237,18 +252,21 @@ void FGetDataflowVariableNode::Evaluate(UE::Dataflow::FContext& Context, const F
 					if (DataflowInstance.GetVariableOverrides().IsVariableOverridden(VariableName))
 					{
 						EvaluateFunction(*this, DataflowInstance.GetVariableOverrides().GetVariables(), Context, *Out);
+						return;
 					}
-					else if (const UDataflow* DataflowAsset = DataflowInstance.GetDataflowAsset())
+				}
+				// no override or engine context , use the default defined in the dataflow asset
+				if (TStrongObjectPtr<UDataflow> DataflowAsset = WeakDataflowPtr.Pin())
+				{
+					if (DataflowAsset->Variables.FindPropertyDescByName(VariableName) != nullptr)
 					{
-						if (DataflowAsset->Variables.FindPropertyDescByName(VariableName) != nullptr)
-						{
-							EvaluateFunction(*this, DataflowAsset->Variables, Context, *Out);
-						}
+						EvaluateFunction(*this, DataflowAsset->Variables, Context, *Out);
+						return;
 					}
-					return;
 				}
 			}
 		}
+		// nothing worked, just write a null value that will read as default value
 		Out->SetNullValue(Context);
 	}
 }

@@ -22,6 +22,7 @@ public:
 	DATAFLOWENGINE_API ~FGetDataflowVariableNode();
 
 	DATAFLOWENGINE_API void SetVariable(UDataflow* DataflowAsset, FName VariableName);
+	DATAFLOWENGINE_API bool TryAddVariableToDataflowAsset(UDataflow& DataflowAsset);
 
 	DATAFLOWENGINE_API FName GetVariableName() const { return VariableName; }
 
