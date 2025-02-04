@@ -99,6 +99,13 @@ tsr_half4 PreExposureCorrectGCS(tsr_half4 GColor, const float PreExposureCorrect
 //------------------------------------------------------- GUIDE COLOR SPACE <-> SHADING MEASUREMENT COLOR SPACE
 
 CALL_SITE_DEBUGLOC
+tsr_half GCSToSMCS(tsr_half GColor)
+{
+	tsr_half SMColor = GColor * GColor;
+	return SMColor;
+}
+
+CALL_SITE_DEBUGLOC
 tsr_half3 GCSToSMCS(tsr_half3 GColor)
 {
 	tsr_half3 SMColor = GColor * GColor;
