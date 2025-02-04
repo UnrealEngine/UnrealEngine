@@ -39,6 +39,116 @@ namespace UE::Cook
 {
 
 /**
+ * A list of dependencies that affect the build of a BuildResult. BuildResults can be a package load, a package save,
+ * or a system-specific set of data that is produced alongside the package load or save.
+ *
+ * In the build operation for the cook of a package, the load of the package is recorded as a BuildResult with no
+ * payload (it has an implicit payload which is the loaded package as it exists in memory, but we do not store that
+ * payload in the oplog). The dependencies for that BuildResult are the most commonly used source for transitive build
+ * dependencies.
+ * 
+ * The second BuildResult in a package's cook is the bytes of the saved package. That BuildResult stores some of its
+ * payload - the package bytes - as a special payload which is not stored in the BuildResult itself, but rather is
+ * stored externally in the oplog. It stores the rest of its payload - the runtime dependencies - in the
+ * FPackageArtifacts. The BuildDependencies of the save BuildResult are used to decide whether the package can be
+ * incrementally skipped.
+ *
+ * System-specific BuildResults are not saved during the cook and each one must be recalculated on demand during the
+ * cook by each dependent package that incorporates their data, and stored in the package data of the owning package
+ * until it gets garbage collected and the data has to be recreated. The dependencies of that operation are stored in
+ * the FPackageArtifacts for the owning package and can be used as a build dependency for the owning package and the
+ * dependent packages.
+ *
+ * TODO: Add a system to preserve build results along with the dependencies.
+ */
+class FBuildDependencySet
+{
+public:
+	/**
+	 * True if the structure has been calculated or Set since last reset. False if the stucture is default or has
+	 * been reset.
+	 */
+	bool IsValid() const;
+
+	/** Name of the build result owning the DependencySet, used for lookup by transitive build dependencies. */
+	FName GetName() const;
+	void SetName(FName InName);
+
+	/** The list of dependencies in the BuildDependencySet. */
+	const TArray<FCookDependency>& GetDependencies() const;
+	/**
+	 * When constructing the set, the dependencies must be normalized - rules processed, sorted, made unique
+	 * by the caller before being set into the BuildDependencySet.
+	 */
+	void SetNormalizedDependencies(TArray<FCookDependency> InDependencies);
+	/** Copy CurrentKey into StoredKey, called after SetNormalizedDependencies before Save. */
+	void StoreCurrentKey();
+	/** Sets IsValid to the given argument, called after all values have been written by the Caller before Save */
+	void SetValid(bool bInValid);
+
+	/** Helper function to filter GetDependencies for the transitive build dependencies. */
+	template <typename AllocatorType>
+	void GetTransitiveDependencies(TArray<FName, AllocatorType>& OutDependencies) const;
+
+	/** Return the Key that was hashed from the BuildDependencySet in the cookprocess that created it. */
+	const FIoHash& GetStoredKey() const;
+	/**
+	 * Return the Key that was hashed from the BuildDependencySet in the current cookprocess.
+	 * Will be the zero-hash if not yet calculated.
+	 */
+	const FIoHash& GetCurrentKey() const;
+	/** Call TryCalculateCurrentKey if not yet called, and return whether StoredKey == CurrentKey. */
+	bool HasKeyMatch(FName PackageName, FGenerationHelper* GenerationHelper);
+
+	enum class ECurrentKeyResult
+	{
+		Success,
+		Invalidated,
+		Error,
+	};
+	/**
+	 * Calculate the current key(s) from the Dependencies and store it in GetCurrentKey().
+	 *
+	 * @param GenerationHelper - If non-null, provides the lookup for the AssetPackageData of generated packages.
+	 *                           Must be provided if any generated packages are in the dependencies.
+	 */
+	ECurrentKeyResult TryCalculateCurrentKey(FName PackageName, FGenerationHelper* GenerationHelper,
+		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
+
+	/** Clear data (except Name) and free memory. */
+	void Empty();
+
+	bool TryLoad(FCbFieldView FieldView);
+	void Save(FCbWriter& Writer) const;
+
+	// Hidden friend operators
+private:
+	friend bool LoadFromCompactBinary(FCbFieldView FieldView, UE::Cook::FBuildDependencySet& DependencySet)
+	{
+		return DependencySet.TryLoad(FieldView);
+	}
+	friend FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FBuildDependencySet& DependencySet)
+	{
+		DependencySet.Save(Writer);
+		return Writer;
+	}
+
+private:
+	/* Name used to look up the BuildResult for transitive dependencies and data derived from it. */
+	FName Name;
+	/**
+	 * The dependencies that impact the creation of the BuildResult that owns this set.
+	 * These dependencies are normalized and sorted before storage.
+	 */
+	TArray<UE::Cook::FCookDependency> Dependencies;
+	/** The hash of the dependencies that was calculated in the cooksession that created the BuildResult. */
+	FIoHash StoredKey;
+	/** The hash of the dependencies that was calculated during the current cook session. */
+	FIoHash CurrentKey;
+	bool bValid = false;
+};
+
+/**
  * Non-runtime data recorded about each package and stored in the cook Oplog as attachments to the package.
  * Includes BuildResults built from the package that can be used for future incremental cooks, and the dependencies
  * discovered for those BuildResults while the package was loading and cook-saving.
@@ -55,42 +165,29 @@ class FPackageArtifacts
 {
 public:
 	FPackageArtifacts();
-	~FPackageArtifacts();
-	FPackageArtifacts(const FPackageArtifacts&);
-	FPackageArtifacts(FPackageArtifacts&&);
-	FPackageArtifacts& operator=(const FPackageArtifacts&);
-	FPackageArtifacts& operator=(FPackageArtifacts&&);
 
-	
-	const TArray<FCookDependency>& GetBuildDependencies() const;
-	/** Get all of the runtime dependencies reported by the package, both script and content. */
-	const TArray<FName>& GetRuntimeDependencies() const;
-	/** Return runtime dependencies reported by the package that are content packages; script packages are removed. */
-	template <typename AllocatorType>
-	void GetRuntimeContentDependencies(TArray<FName, AllocatorType>& OutDependencies) const;
-	/** Helper function to filter GetBuildDependencies for the transitive build dependencies. */
-	template <typename AllocatorType>
-	void GetTransitiveBuildDependencies(TArray<FName, AllocatorType>& OutDependencies) const;
-
-	// Data about the Key and Package that are not dependencies
 	/**
 	 * True if the structure has been calculated or fetched and accurately reports dependencies and
 	 * key for the package. False if the stucture is default, has been reset, or was marked invalid.
 	 */
 	bool IsValid() const;
+
+	FBuildDependencySet& FindOrAddBuildDependencySet(FName ResultName);
+	FBuildDependencySet* FindBuildDependencySet(FName ResultName);
+	/** The fixed name used for the SavePackage BuildResult. */
+	static FName NAME_Save;
+	/** The fixed name used for the LoadPackage BuildResult. */
+	static FName NAME_Load;
+
+	/** Get all of the runtime dependencies reported by the package, both script and content. */
+	const TArray<FName>& GetRuntimeDependencies() const;
+	/** Return runtime dependencies reported by the package that are content packages; script packages are removed. */
+	template <typename AllocatorType>
+	void GetRuntimeContentDependencies(TArray<FName, AllocatorType>& OutDependencies) const;
+
 	bool HasSaveResults() const;
 	FName GetPackageName() const;
-	const FIoHash& GetStoredKey() const;
-	const FIoHash& GetCurrentKey() const;
-	bool HasKeyMatch(FGenerationHelper* GenerationHelper);
 
-	// Modifying the structure data
-	enum class ECurrentKeyResult
-	{
-		Success,
-		Invalidated,
-		Error,
-	};
 	/**
 	 * Calculate the current key(s) from the BuildDependencies stored on this PackageArtifacts, and store it in
 	 * GetCurrentKey().
@@ -98,9 +195,8 @@ public:
 	 * @param GenerationHelper - If non-null, provides the lookup for the AssetPackageData of generated packages.
 	 *                           Must be provided if any generated packages are in the dependencies.
 	 */
-	ECurrentKeyResult TryCalculateCurrentKey(FGenerationHelper* GenerationHelper,
+	FBuildDependencySet::ECurrentKeyResult TryCalculateCurrentKey(FGenerationHelper* GenerationHelper,
 		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
-	void Reset();
 	void Empty();
 
 	// Construction functions
@@ -114,18 +210,25 @@ public:
 	static FPackageArtifacts Collect(UPackage* Package, const ITargetPlatform* TargetPlatform,
 		FSavePackageResultStruct* SaveResult, FGenerationHelper* GenerationHelper, bool bGenerated,
 		TArray<FName>&& RuntimeDependencies, TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
-	static FPackageArtifacts CollectSettingsObject(const UObject* Object,
+	static FBuildDependencySet CollectSettingsObject(const UObject* Object,
 		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages);
 
 	// Fetch function to load the dependencies from a PackageStore is not yet implemented independently for
 	// this structure. Use FIncrementalCookAttachments instead.
 
+	// Legacy API before FBuildDependencySet. TODO: Change callers to use FindBuildResult. */
+	const TArray<FCookDependency>& GetBuildDependencies() const;
+	template <typename AllocatorType>
+	void GetTransitiveBuildDependencies(TArray<FName, AllocatorType>& OutDependencies) const;
+	const FIoHash& GetStoredKey() const;
+	const FIoHash& GetCurrentKey() const;
+	bool HasKeyMatch(FGenerationHelper* GenerationHelper);
+
 private:
-	TArray<UE::Cook::FCookDependency> BuildDependencies;
+	FBuildDependencySet LoadBuildDependencies;
+	FBuildDependencySet SaveBuildDependencies;
 	TArray<FName> RuntimeDependencies;
 	FName PackageName;
-	FIoHash StoredKey;
-	FIoHash CurrentKey;
 	bool bHasSaveResults = false;
 	bool bValid = false;
 
@@ -147,7 +250,7 @@ class FCookDependencyGroups
 public:
 	struct FRecordedDependencies
 	{
-		FPackageArtifacts Artifacts;
+		FBuildDependencySet Dependencies;
 		TArray<TPair<ELogVerbosity::Type, FString>> Messages;
 		bool bInitialized = false;
 	};
@@ -165,7 +268,6 @@ struct FBuildDefinitionList
 public:
 	TArray<UE::DerivedData::FBuildDefinition> Definitions;
 
-	void Reset();
 	void Empty();
 
 	/** Collect DDC BuildDefinitions that were issued from the load/save of the given package and platform. */
@@ -184,7 +286,6 @@ struct FIncrementalCookAttachments
 	FBuildDefinitionList BuildDefinitions;
 	IPackageWriter::ECommitStatus CommitStatus = IPackageWriter::ECommitStatus::NotCommitted;
 
-	void Reset();
 	void Empty();
 	void AppendCommitAttachments(TArray<IPackageWriter::FCommitAttachmentInfo>& OutAttachments);
 
@@ -206,6 +307,68 @@ struct FIncrementalCookAttachments
 namespace UE::Cook
 {
 
+inline bool FBuildDependencySet::IsValid() const
+{
+	return bValid;
+}
+
+inline FName FBuildDependencySet::GetName() const
+{
+	return Name;
+}
+
+inline void FBuildDependencySet::SetName(FName InName)
+{
+	Name = InName;
+}
+
+inline const TArray<FCookDependency>& FBuildDependencySet::GetDependencies() const
+{
+	return Dependencies;
+}
+
+inline void FBuildDependencySet::SetNormalizedDependencies(TArray<FCookDependency> InDependencies)
+{
+	Dependencies = MoveTemp(InDependencies);
+}
+
+inline void FBuildDependencySet::StoreCurrentKey()
+{
+	StoredKey = CurrentKey;
+}
+
+inline void FBuildDependencySet::SetValid(bool bInValid)
+{
+	bValid = bInValid;
+}
+
+template <typename AllocatorType>
+inline void FBuildDependencySet::GetTransitiveDependencies(TArray<FName, AllocatorType>& OutDependencies) const
+{
+	for (const FCookDependency& BuildDependency : Dependencies)
+	{
+		if (BuildDependency.GetType() == ECookDependency::TransitiveBuild)
+		{
+			OutDependencies.Add(BuildDependency.GetPackageName());
+		}
+	}
+}
+
+inline const FIoHash& FBuildDependencySet::GetStoredKey() const
+{
+	return StoredKey;
+}
+
+inline const FIoHash& FBuildDependencySet::GetCurrentKey() const
+{
+	return CurrentKey;
+}
+
+inline bool FPackageArtifacts::IsValid() const
+{
+	return bValid;
+}
+
 inline const TArray<FName>& FPackageArtifacts::GetRuntimeDependencies() const
 {
 	return RuntimeDependencies;
@@ -224,36 +387,30 @@ inline void FPackageArtifacts::GetRuntimeContentDependencies(TArray<FName, Alloc
 	}
 }
 
-inline const TArray<FCookDependency>& FPackageArtifacts::GetBuildDependencies() const
-{
-	return BuildDependencies;
-}
-
-template <typename AllocatorType>
-inline void FPackageArtifacts::GetTransitiveBuildDependencies(TArray<FName, AllocatorType>& OutDependencies) const
-{
-	for (const FCookDependency& BuildDependency : BuildDependencies)
-	{
-		if (BuildDependency.GetType() == ECookDependency::TransitiveBuild)
-		{
-			OutDependencies.Add(BuildDependency.GetPackageName());
-		}
-	}
-}
-
 inline FName FPackageArtifacts::GetPackageName() const
 {
 	return PackageName;
 }
 
+inline const TArray<FCookDependency>& FPackageArtifacts::GetBuildDependencies() const
+{
+	return SaveBuildDependencies.GetDependencies();
+}
+
+template <typename AllocatorType>
+inline void FPackageArtifacts::GetTransitiveBuildDependencies(TArray<FName, AllocatorType>& OutDependencies) const
+{
+	return SaveBuildDependencies.GetTransitiveDependencies(OutDependencies);
+}
+
 inline const FIoHash& FPackageArtifacts::GetStoredKey() const
 {
-	return StoredKey;
+	return SaveBuildDependencies.GetStoredKey();
 }
 
 inline const FIoHash& FPackageArtifacts::GetCurrentKey() const
 {
-	return CurrentKey;
+	return SaveBuildDependencies.GetCurrentKey();
 }
 
 } // namespace UE::Cook
