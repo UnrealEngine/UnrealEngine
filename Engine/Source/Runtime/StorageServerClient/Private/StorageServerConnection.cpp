@@ -26,7 +26,9 @@
 #include "HAL/Event.h"
 
 #include "Cache/CacheJournalSimple.h"
+#include "Cache/CacheJournalSectioned.h"
 #include "Cache/CacheStorageBlocking.h"
+#include "Cache/CacheStorageMmap.h"
 #include "Cache/CacheStrategyLinear.h"
 
 #if !UE_BUILD_SHIPPING
@@ -816,11 +818,6 @@ void FStorageServerConnection::GetDefaultCacheConfiguration(FCacheConfiguration&
 	OutConfiguration.bEnable = PLATFORM_SUPPORTS_STORAGE_SERVER_CACHE && (FCString::Strstr(CmdLine, TEXT("-ZenEnableCache")) != nullptr);
 	if (!OutConfiguration.bEnable)
 	{
-		OutConfiguration.bForceInvalidate = false;
-		OutConfiguration.CacheSizeKB = 0;
-		OutConfiguration.AbandonSizeKB = 0;
-		OutConfiguration.FlushInterval = 0.0f;
-		OutConfiguration.FlushEveryNEntries = 0;
 		return;
 	}
 
@@ -835,6 +832,9 @@ void FStorageServerConnection::GetDefaultCacheConfiguration(FCacheConfiguration&
 	}
 	OutConfiguration.FlushInterval = 10.0f;
 	OutConfiguration.FlushEveryNEntries = 0;
+
+	OutConfiguration.bUseSectionedJournal = FCString::Strstr(CmdLine, TEXT("-ZenUseSectionedJournal")) != nullptr;
+	OutConfiguration.bUseMemoryMappedStorage = FPlatformProperties::SupportsMemoryMappedFiles() && (FCString::Strstr(CmdLine, TEXT("-ZenMmapedStorage")) != nullptr);
 }
 
 #if !HAS_STORAGE_SERVER_PLATFORM_CACHE_STRATEGY
@@ -863,8 +863,27 @@ void FStorageServerConnection::SetupCacheStrategy()
 	const uint64 AbandonSize = ((uint64)Configuration.AbandonSizeKB) * 1024;
 	const bool bShouldInvalidate = Configuration.bForceInvalidate;
 
-	TUniquePtr<StorageServer::ICacheJournal> Journal = MakeUnique<StorageServer::FCacheJournalSimple>(*(DevStoragePath / TEXT("ZenCache.db")), FlushEveryNEntries);
-	TUniquePtr<StorageServer::ICacheStorage> Storage = MakeUnique<StorageServer::FCacheStorageBlocking>(*(DevStoragePath / TEXT("ZenCache.storage")), Size);
+	TUniquePtr<StorageServer::ICacheJournal> Journal;
+	if (Configuration.bUseSectionedJournal)
+	{
+		Journal = MakeUnique<StorageServer::FCacheJournalSectioned>(*(DevStoragePath / TEXT("ZenCacheJournalSectioned.db")));
+	}
+	else
+	{
+		Journal = MakeUnique<StorageServer::FCacheJournalSimple>(*(DevStoragePath / TEXT("ZenCache.db")), FlushEveryNEntries);
+	}
+
+	TUniquePtr<StorageServer::ICacheStorage> Storage;
+
+	if (Configuration.bUseMemoryMappedStorage)
+	{
+		Storage = MakeUnique<StorageServer::FCacheStorageMmap>(*(DevStoragePath / TEXT("ZenCache.storage")), Size);
+	}
+	else
+	{
+		Storage = MakeUnique<StorageServer::FCacheStorageBlocking>(*(DevStoragePath / TEXT("ZenCache.storage")), Size);
+	}
+
 	CacheStrategy = MakeUnique<StorageServer::FCacheStrategyLinear>(MoveTemp(Journal), MoveTemp(Storage), AbandonSize, FlushInterval, bShouldInvalidate);
 
 	AsyncQueryLatestServerChunkInfo = MakeShared<FAsyncQueryLatestServerChunkInfo>(*this);

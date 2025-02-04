@@ -118,12 +118,14 @@ private:
 
 	struct FCacheConfiguration
 	{
-		bool bEnable;				// set to true to enable cache
-		bool bForceInvalidate;		// invalidate cache if set to true
-		int32 CacheSizeKB;			// total size of cache in kb
-		float FlushInterval;		// interval at which to flush cache in seconds
-		int32 FlushEveryNEntries;	// set to >0 to flush journal every N new entries
-		int32 AbandonSizeKB;		// set to >0 to abandon cache if amount of invalid data goes over threshold
+		bool bEnable = false;					// set to true to enable cache
+		bool bForceInvalidate = false;			// invalidate cache if set to true
+		int32 CacheSizeKB = 0;					// total size of cache in kb
+		float FlushInterval = 0.f;				// interval at which to flush cache in seconds
+		int32 FlushEveryNEntries = 0;			// set to >0 to flush journal every N new entries
+		int32 AbandonSizeKB = 0;				// set to >0 to abandon cache if amount of invalid data goes over threshold
+		bool bUseSectionedJournal = false;		// use the sectioned journal instead of the simple TMap variant
+		bool bUseMemoryMappedStorage = false;	// use mmapped cache storage backend
 	};
 	void GetDefaultCacheConfiguration(FCacheConfiguration& OutConfiguration);
 	void SetupCacheStrategy();
