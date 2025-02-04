@@ -887,9 +887,9 @@ void CSemanticProgram::PopulateCoreAPI()
         _closedClass->_Definition->AddAttributeClass(_attributeScopeEnumMacro);
     }
 
-    auto MakeEffectAttributeClass = [&](const char* Name) -> CClassDefinition*
+    auto MakeEffectAttributeClass = [&](const char* Name, SAccessLevel AccessLevel = SAccessLevel::EKind::Public) -> CClassDefinition*
     {
-        CClassDefinition* Result = CreateAttributeClass(VerseModuleBuiltInPart, Name, _attributeClass);
+        CClassDefinition* Result = CreateAttributeClass(VerseModuleBuiltInPart, Name, _attributeClass, AccessLevel);
         Result->AddAttributeClass(_attributeScopeFunction);
         Result->AddAttributeClass(_attributeScopeClass);
         Result->AddAttributeClass(_attributeScopeStruct);
@@ -914,7 +914,7 @@ void CSemanticProgram::PopulateCoreAPI()
     _readsClass            = MakeEffectAttributeClass("reads");
     _writesClass           = MakeEffectAttributeClass("writes");
     _allocatesClass        = MakeEffectAttributeClass("allocates");
-    _predictsClass         = MakeEffectAttributeClass("predicts");
+    _predictsClass         = MakeEffectAttributeClass("predicts", SAccessLevel::EKind::EpicInternal);
 
     _publicClass       = MakeAccessLevelAttributeClass("public");
     _privateClass      = MakeAccessLevelAttributeClass("private");
