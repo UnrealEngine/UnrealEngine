@@ -659,6 +659,14 @@ FRay3d UMeshSculptToolBase::GetLocalRay(const FRay& WorldRay) const
 	return LocalRay;
 }
 
+bool UMeshSculptToolBase::GetBrushSizePressureSensitivityEnabled() const
+{
+	if (ToolPropertyObjects.Contains(BrushProperties) && BrushProperties->BrushSize.bToolSupportsPressureSensitivity)
+	{
+		return BrushProperties->BrushSize.bEnablePressureSensitivity;
+	}
+	return false;
+}
 
 
 void UMeshSculptToolBase::UpdateBrushFrameWorld(const FVector3d& NewPosition, const FVector3d& NewNormal)
@@ -976,6 +984,23 @@ void UMeshSculptToolBase::InitializeBrushSizeRange(const FAxisAlignedBox3d& Targ
 void UMeshSculptToolBase::CalculateBrushRadius()
 {
 	CurrentBrushRadius = BrushProperties->BrushSize.GetWorldRadius();
+}
+
+double UMeshSculptToolBase::GetActiveBrushRadius()
+{
+	if (GetBrushSizePressureSensitivityEnabled())
+	{
+		if (BrushProperties->BrushSize.SizeType == EBrushToolSizeType::Adaptive)
+		{
+			return 0.5 * BrushProperties->BrushSize.WorldSizeRange.Interpolate(BrushProperties->BrushSize.AdaptiveSize * GetActivePressure());
+		}
+		if (BrushProperties->BrushSize.SizeType == EBrushToolSizeType::World)
+		{
+			const TInterval<float> WorldSizeRange = BrushProperties->BrushSize.WorldSizeRange;
+			return FMath::Lerp(WorldSizeRange.Min, BrushProperties->BrushSize.GetWorldRadius(), GetActivePressure());
+		}
+	}
+	return CurrentBrushRadius;
 }
 
 

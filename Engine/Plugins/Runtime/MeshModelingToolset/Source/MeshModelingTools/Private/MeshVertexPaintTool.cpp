@@ -288,6 +288,7 @@ void UMeshVertexPaintTool::Setup()
 	UMeshSculptToolBase::BrushProperties->bShowFlowRate = true;
 	UMeshSculptToolBase::BrushProperties->bShowSpacing = false;
 	UMeshSculptToolBase::BrushProperties->BrushFalloffAmount = 0.66f;
+	UMeshSculptToolBase::BrushProperties->BrushSize.bToolSupportsPressureSensitivity = true;
 	CalculateBrushRadius();
 
 	PaintBrushOpProperties = NewObject<UVertexColorPaintBrushOpProps>(this);
@@ -828,6 +829,7 @@ bool UMeshVertexPaintTool::UpdateStampPosition(const FRay& WorldRay)
 	CurrentStamp = LastStamp;
 	CurrentStamp.DeltaTime = FMathd::Min((FDateTime::Now() - LastStamp.TimeStamp).GetTotalSeconds(), 1.0);
 	CurrentStamp.WorldFrame = GetBrushFrameWorld();
+	CurrentStamp.Radius = GetActiveBrushRadius();
 	CurrentStamp.LocalFrame = GetBrushFrameLocal();
 	CurrentStamp.Power = GetActivePressure() * GetCurrentBrushStrength();
 

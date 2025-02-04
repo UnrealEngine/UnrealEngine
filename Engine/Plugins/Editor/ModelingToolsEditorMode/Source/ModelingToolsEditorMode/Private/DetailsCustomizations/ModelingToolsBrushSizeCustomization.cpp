@@ -3,6 +3,7 @@
 #include "DetailsCustomizations/ModelingToolsBrushSizeCustomization.h"
 
 #include "DetailWidgetRow.h"
+#include "ModelingToolsEditorModeStyle.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SBox.h"
 #include "ModelingWidgets/ModelingCustomizationUtil.h"
@@ -31,6 +32,12 @@ void FModelingToolsBrushSizeCustomization::CustomizeHeader(TSharedRef<IPropertyH
 
 	TSharedPtr<IPropertyHandle> WorldRadius = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FBrushToolRadius, WorldRadius));
 	WorldRadius->MarkHiddenByCustomization();
+	
+	TSharedPtr<IPropertyHandle> EnablePressureSensitivity = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FBrushToolRadius, bEnablePressureSensitivity));
+	EnablePressureSensitivity->MarkHiddenByCustomization();
+	
+	TSharedPtr<IPropertyHandle> SupportPressureSensitivity = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FBrushToolRadius, bToolSupportsPressureSensitivity));
+	SupportPressureSensitivity->MarkHiddenByCustomization();
 
 	auto GetCurrentSizeType = [SizeType]() -> EBrushToolSizeType
 	{
@@ -65,31 +72,34 @@ void FModelingToolsBrushSizeCustomization::CustomizeHeader(TSharedRef<IPropertyH
 		return (GetCurrentSizeType() == EBrushToolSizeType::Adaptive) ? TInterval<float>(0.0f, 1.0f) : TInterval<float>(1.0f, 1000.0f);
 	};
 
-	HeaderRow
-		.OverrideResetToDefault(FResetToDefaultOverride::Hide())
-		.WholeRowContent()
-	[
-		SNew(SHorizontalBox)
+	TSharedPtr<SHorizontalBox> Container;
 
-		// name
-		+ SHorizontalBox::Slot()
+	HeaderRow
+	.OverrideResetToDefault(FResetToDefaultOverride::Hide())
+	.WholeRowContent()
+	[
+		SAssignNew(Container, SHorizontalBox)
+	];
+
+	// name
+	Container->AddSlot()
 		.AutoWidth()
 		.Padding(FMargin(0,4))
 		[
 			WrapInFixedWidthBox(AdaptiveSize->CreatePropertyNameWidget(), FSculptToolsUIConstants::SculptShortLabelWidth)
-		]
+		];
 
-		// slider
-		+ SHorizontalBox::Slot()
+	// slider
+	Container->AddSlot()
 		.Padding(ModelingUIConstants::LabelWidgetMinPadding, 0,0,0)
 		.FillWidth(10.0f)
 		[
 			SNew(SDynamicNumericEntry)
 			.Source(NumericSource)
-		]
+		];
 
-		// toggle
-		+ SHorizontalBox::Slot()
+	// toggle
+	Container->AddSlot()
 		.AutoWidth()
 		//.FillWidth(0.5f)
 		.Padding(FMargin(ModelingUIConstants::MultiWidgetRowHorzPadding, ModelingUIConstants::DetailRowVertPadding, 0, ModelingUIConstants::DetailRowVertPadding))
@@ -125,8 +135,50 @@ void FModelingToolsBrushSizeCustomization::CustomizeHeader(TSharedRef<IPropertyH
 						]
 					]
 			]
-		]
-	];
+		];
+
+	// pressure sensitivity toggle
+	bool bAllowPressureSensitivity;
+	SupportPressureSensitivity->GetValue(bAllowPressureSensitivity);
+	if (bAllowPressureSensitivity)
+	{
+		Container->AddSlot()
+			.AutoWidth()
+			//.FillWidth(0.5f)
+			.Padding(FMargin(ModelingUIConstants::MultiWidgetRowHorzPadding, ModelingUIConstants::DetailRowVertPadding, 0, ModelingUIConstants::DetailRowVertPadding))
+			.HAlign(HAlign_Right)
+			[
+				SNew(SBox)
+				.WidthOverride(30)
+				[
+					SNew(SCheckBox)
+					.Style(FAppStyle::Get(), "DetailsView.SectionButton")
+					.Padding(FMargin(4, 2))
+					.HAlign(HAlign_Center)
+					.ToolTipText( LOCTEXT("PressureSensitivityToggle_Label", "Toggle Pressure Sensitivity for Brush Size"))
+					.OnCheckStateChanged_Lambda([this, EnablePressureSensitivity](ECheckBoxState State) {
+						
+						EnablePressureSensitivity->SetValue( State == ECheckBoxState::Checked);
+					})
+					.IsChecked_Lambda([this, EnablePressureSensitivity]() {
+						bool CurValue;
+						EnablePressureSensitivity->GetValue(CurValue);
+						return CurValue ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						.Padding(FMargin(0))
+						.AutoWidth()
+						[
+							SNew(SImage)
+							.Image(FModelingToolsEditorModeStyle::Get()->GetBrush("BrushIcons.PressureSensitivity"))
+						]
+					]
+			]
+		];
+	}
 
 }
 

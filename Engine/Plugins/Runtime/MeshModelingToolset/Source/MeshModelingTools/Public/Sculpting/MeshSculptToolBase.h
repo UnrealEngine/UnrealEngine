@@ -55,6 +55,12 @@ struct MESHMODELINGTOOLS_API FBrushToolRadius
 		DisplayName = "World Radius", UIMin = "1.0", UIMax = "1000.0", ClampMin = "0.1", ClampMax = "50000.0"))
 	float WorldRadius = 100.0;
 
+	UPROPERTY(EditAnywhere, Category = Brush)
+	bool bToolSupportsPressureSensitivity = false;
+	
+	UPROPERTY(EditAnywhere, Category = Brush, meta = (EditCondition = "bToolSupportsPressureSensitivity"))
+	bool bEnablePressureSensitivity = false;
+
 	/**
 	 * WorldSizeRange defines the min/max dimensions for Adaptive brush size
 	 */
@@ -285,6 +291,8 @@ protected:
 
 	FRay3d GetLocalRay(const FRay& WorldRay) const;
 
+	/** Returns true if BrushSize Pressure Sensitivity is both supported by the tool and currently enabled. */
+	bool GetBrushSizePressureSensitivityEnabled() const;
 
 	/**
 	 * Subclass must implement this and return relevant rendering component
@@ -390,6 +398,7 @@ protected:
 	double CurrentBrushRadius = 1.0;
 	virtual void InitializeBrushSizeRange(const UE::Geometry::FAxisAlignedBox3d& TargetBounds);
 	virtual void CalculateBrushRadius();
+	virtual double GetActiveBrushRadius();
 	virtual double GetCurrentBrushRadius() const { return CurrentBrushRadius; }
 
 	double CurrentBrushFalloff = 0.5;
