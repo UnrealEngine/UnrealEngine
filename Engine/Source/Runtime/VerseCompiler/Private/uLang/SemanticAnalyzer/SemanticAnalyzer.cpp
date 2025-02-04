@@ -8587,14 +8587,49 @@ private:
 
         for (int32_t AttributeIndex = 0; AttributeIndex < Attributes.Num(); ++AttributeIndex)
         {
-            // Analyze the attribute.
-            if (TSPtr<CExpressionBase> NewAttributeExpr = AnalyzeExpressionAst(Attributes[AttributeIndex]._Expression, ExprCtx.With(EffectSets::Computes)))
+            SAttribute& Attribute = Attributes[AttributeIndex];
+            TSRef<CExpressionBase>& AttributeExprRef = Attribute._Expression;
+
+            // Attributes cannot see the instance of the class they're in
+            const bool bDisallowInstance = VerseFN::UploadedAtFNVersion::DisallowInstanceInAttributeExpression(_Context._Package->_UploadedAtFNVersion);
+            CScope* AttributeScope = _Context._Scope;
+            const CTypeBase* AttributeSelf = _Context._Self;
+            if (bDisallowInstance)
             {
-                Attributes[AttributeIndex]._Expression = Move(NewAttributeExpr);
+                // Using Self is not allowed, no exceptions
+                AttributeSelf = nullptr;
+
+                if (CLogicalScope* InstanceScope = AttributeScope->GetEnclosingClassOrInterface())
+                {
+                    // This attribute is inside a class - hide the class scope from it
+                    AttributeScope = InstanceScope->GetParentScope();
+
+                    // Make a special exception for the getter and setter attributes though
+                    if (AttributeExprRef->GetNodeType() == EAstNodeType::Invoke_Invocation)
+                    {
+                        const CExpressionBase* Callee = static_cast<const CExprInvocation*>(AttributeExprRef.Get())->GetCallee();
+                        if (Callee->GetNodeType() == EAstNodeType::Identifier_Unresolved)
+                        {
+                            const CSymbol CalleeName = static_cast<const CExprIdentifierUnresolved*>(Callee)->_Symbol;
+                            if (CalleeName == _Program->_Getter->GetName() || CalleeName == _Program->_Setter->GetName())
+                            {
+                                AttributeScope = _Context._Scope;
+                            }
+                        }
+                    }
+                }
             }
 
-            SAttribute& Attribute = Attributes[AttributeIndex];
-            CExpressionBase& AttributeExpr = *Attribute._Expression;
+            TGuardValue<CScope*> AttributeScopeGuard(_Context._Scope, AttributeScope);
+            TGuardValue<const CTypeBase*> AttributeSelfGuard(_Context._Self, AttributeSelf);
+
+            // Analyze the attribute.
+            if (TSPtr<CExpressionBase> NewAttributeExpr = AnalyzeExpressionAst(AttributeExprRef, ExprCtx.With(EffectSets::Computes)))
+            {
+                AttributeExprRef = Move(NewAttributeExpr);
+            }
+
+            CExpressionBase& AttributeExpr = *AttributeExprRef;
 
             // Ensure AttrExpr has expected result type
             const CTypeBase* AttrType = nullptr;
@@ -11492,7 +11527,7 @@ private:
                 AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on '%s'", Qualifier._Definition->AsCode().AsCString(), _SelfName.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
-            else if(!_Context._Self)
+            else if (!_Context._Self)
             {
                 AppendGlitch(
                     VstNode,

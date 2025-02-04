@@ -235,6 +235,19 @@ const CLogicalScope& CScope::GetLogicalScope() const
     }
 }
 
+uLang::CLogicalScope* CScope::GetEnclosingClassOrInterface()
+{
+    for (CScope* Scope = this; Scope; Scope = Scope->_Parent)
+    {
+        if (Scope->_Kind == EKind::Class || Scope->_Kind == EKind::Interface)
+        {
+            return static_cast<CLogicalScope*>(Scope);
+        }
+    }
+
+    return nullptr;
+}
+
 bool CScope::IsSameOrChildOf(const CScope* Other) const
 {
     for (const CScope* Scope = this; Scope; Scope = Scope->_Parent)

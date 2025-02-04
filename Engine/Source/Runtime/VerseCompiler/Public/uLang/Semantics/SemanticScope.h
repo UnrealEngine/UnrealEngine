@@ -123,6 +123,9 @@ public:
 
     ULANG_FORCEINLINE bool IsLogicalScope() const { return AsLogicalScopeNullable() != nullptr; }
 
+    const CLogicalScope* GetEnclosingClassOrInterface() const { return const_cast<CScope*>(this)->GetEnclosingClassOrInterface(); }
+    CLogicalScope* GetEnclosingClassOrInterface();
+
     // Check if this module is the same or a child of another
     bool IsSameOrChildOf(const CScope* Other) const;
 
