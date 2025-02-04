@@ -39,7 +39,7 @@ namespace UE::GameInput
 #endif	// #if GAME_INPUT_SUPPORT	
 }
 
-#if PLATFORM_WINDOWS
+#if PLATFORM_WINDOWS && GAME_INPUT_SUPPORT
 	FCriticalSection FGameInputBaseModule::GameInputCreationLock;
 #endif
 
