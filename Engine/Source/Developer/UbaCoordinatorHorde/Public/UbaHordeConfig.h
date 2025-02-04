@@ -59,8 +59,8 @@ public:
 	/** Requirements for the Horde agent to assign. */
 	FString HordeCondition;
 
-	/** Compute cluster ID to use in Horde. Set to "_auto" to let Horde server resolve a suitable cluster. */
-	FString HordeCluster = FUbaHordeConfig::ClusterAuto;
+	/** Compute cluster ID to use in Horde. Set to "_auto" to let Horde server resolve a suitable cluster. By default "default". */
+	FString HordeCluster = FUbaHordeConfig::ClusterDefault;
 
 	/** Which IP address UBA server should assign to agents. */
 	FString HordeHost;
