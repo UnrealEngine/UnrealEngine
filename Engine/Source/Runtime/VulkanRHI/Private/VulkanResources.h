@@ -575,14 +575,10 @@ enum class EImageOwnerType : uint8
 
 class FVulkanTexture : public FRHITexture, public FVulkanEvictable, public FVulkanViewableResource
 {
-	// Constructor without command list: targets will not be cleared, cannot contain initial data, will be left in VK_IMAGE_LAYOUT_UNDEFINED.
-	// Only used by transient texture allocator.
-	friend class FVulkanTransientResourceAllocator;
-	FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateDesc& InCreateDesc, const FRHITransientHeapAllocation* InTransientHeapAllocation);
-
 public:
-	// Regular constructor.
-	FVulkanTexture(FRHICommandListBase& RHICmdList, FVulkanDevice& InDevice, const FRHITextureCreateDesc& InCreateDesc, const FRHITransientHeapAllocation* InTransientHeapAllocation);
+	// Constructor without command list: targets will not be cleared, cannot contain initial data, will be left in VK_IMAGE_LAYOUT_UNDEFINED.
+	// Layout changes and initial data upload should be handled by FinalizeCreateTextureInternal
+	FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateDesc& InCreateDesc, const FRHITransientHeapAllocation* InTransientHeapAllocation);
 
 	// Construct from external resource.
 	FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateDesc& InCreateDesc, VkImage InImage, const FVulkanRHIExternalImageDeleteCallbackInfo& InExternalImageDeleteCallbackInfo);
@@ -601,6 +597,7 @@ public:
 
 	// View with all mips/layers
 	FVulkanView* DefaultView = nullptr;
+
 	// View with all mips/layers, but if it's a Depth/Stencil, only the Depth view
 	FVulkanView* PartialView = nullptr;
 
@@ -662,7 +659,7 @@ public:
 	/**
 	 * Returns how much memory is used by the surface
 	 */
-	inline uint32 GetMemorySize() const
+	uint32 GetMemorySize() const
 	{
 		return MemoryRequirements.size;
 	}
@@ -677,14 +674,17 @@ public:
 	*/
 	void GetMipSize(uint32 MipIndex, uint64& MipBytes);
 
-	inline VkImageViewType GetViewType() const
+	VkImageViewType GetViewType() const
 	{
 		return UETextureDimensionToVkImageViewType(GetDesc().Dimension);
 	}
 
-	inline VkImageTiling GetTiling() const { return Tiling; }
+	VkImageTiling GetTiling() const
+	{
+		return Tiling;
+	}
 
-	inline uint32 GetNumberOfArrayLevels() const
+	uint32 GetNumberOfArrayLevels() const
 	{
 		switch (GetViewType())
 		{
@@ -706,36 +706,41 @@ public:
 	VULKANRHI_API void ErrorInvalidViewType() const;
 
 	// Full includes Depth+Stencil
-	inline VkImageAspectFlags GetFullAspectMask() const
+	VkImageAspectFlags GetFullAspectMask() const
 	{
 		return FullAspectMask;
 	}
 
 	// Only Depth or Stencil
-	inline VkImageAspectFlags GetPartialAspectMask() const
+	VkImageAspectFlags GetPartialAspectMask() const
 	{
 		return PartialAspectMask;
 	}
 
-	inline bool IsDepthOrStencilAspect() const
+	bool IsDepthOrStencilAspect() const
 	{
 		return (FullAspectMask & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) != 0;
 	}
 
-	inline bool IsImageOwner() const
+	bool IsImageOwner() const
 	{
 		return (ImageOwnerType == EImageOwnerType::LocalOwner);
 	}
 
-	inline bool SupportsSampling() const
+	bool SupportsSampling() const
 	{
 		return EnumHasAllFlags(GPixelFormats[GetDesc().Format].Capabilities, EPixelFormatCapabilities::TextureSample) &&
 			((ImageUsageFlags & VK_IMAGE_USAGE_SAMPLED_BIT) != 0);
 	}
 
-	inline VkImageLayout GetDefaultLayout() const
+	VkImageLayout GetDefaultLayout() const
 	{
 		return DefaultLayout;
+	}
+
+	void SetDefaultLayout(VkImageLayout InDefaultLayout)
+	{
+		DefaultLayout = InDefaultLayout;
 	}
 
 	VULKANRHI_API VkDeviceMemory GetAllocationHandle() const;
@@ -747,26 +752,32 @@ public:
 
 	virtual void UpdateLinkedViews() override;
 
-	FVulkanDevice* Device;
-	VkImage Image;
-	VkImageUsageFlags ImageUsageFlags;
-	VkFormat StorageFormat;  // Removes SRGB if requested, used to upload data
-	VkFormat ViewFormat;  // Format for SRVs, render targets
-	VkMemoryPropertyFlags MemProps;
+	FVulkanDevice* const Device;
+	VkImage Image = VK_NULL_HANDLE;
+	VkImageUsageFlags ImageUsageFlags = 0;
+	
+	// Removes SRGB if requested, used to upload data
+	VkFormat StorageFormat = VK_FORMAT_UNDEFINED;
+
+	// Format for SRVs, render targets
+	VkFormat ViewFormat = VK_FORMAT_UNDEFINED;
+
+	VkMemoryPropertyFlags MemProps = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
 	VkMemoryRequirements MemoryRequirements;
 
 	FVulkanRHIExternalImageDeleteCallbackInfo ExternalImageDeleteCallbackInfo;
 
-private:
 	void SetInitialImageState(FRHICommandListBase& RHICmdList, VkImageLayout InitialLayout, bool bClear, const FClearValueBinding& ClearValueBinding, bool bIsTransientResource);
+
+private:
 	void InternalMoveSurface(FVulkanDevice& InDevice, FVulkanCommandListContext& Context, VulkanRHI::FVulkanAllocation& DestAllocation);
 
-	VkImageTiling Tiling;
+	VkImageTiling Tiling = VK_IMAGE_TILING_MAX_ENUM;
 	VulkanRHI::FVulkanAllocation Allocation;
-	VkImageAspectFlags FullAspectMask;
-	VkImageAspectFlags PartialAspectMask;
-	FVulkanCpuReadbackBuffer* CpuReadbackBuffer;
-	VkImageLayout DefaultLayout;
+	VkImageAspectFlags FullAspectMask = 0;
+	VkImageAspectFlags PartialAspectMask = 0;
+	FVulkanCpuReadbackBuffer* CpuReadbackBuffer = nullptr;
+	VkImageLayout DefaultLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 
 protected:
 	EImageOwnerType ImageOwnerType;

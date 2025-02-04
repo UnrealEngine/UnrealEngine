@@ -827,14 +827,14 @@ void FVulkanViewport::CreateSwapchain(FRHICommandListBase& RHICmdList, FVulkanSw
 		const UE::StereoRenderUtils::FStereoShaderAspects Aspects(GMaxRHIShaderPlatform);
 
 		const int kMultiViewCount = 2; // TODO: number of subresources may change in the future
-		const FRHITextureCreateDesc Desc = (Aspects.IsMobileMultiViewEnabled() ?			
+		const FRHITextureCreateDesc CreateDesc = (Aspects.IsMobileMultiViewEnabled() ?			
 			FRHITextureCreateDesc::Create2DArray(TEXT("RenderingBackBufferArr"), BackBufferSizeX, BackBufferSizeY, kMultiViewCount, PixelFormat) :
 			FRHITextureCreateDesc::Create2D(TEXT("RenderingBackBuffer"), BackBufferSizeX, BackBufferSizeY, PixelFormat))
 			.SetClearValue(FClearValueBinding::None)
 			.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource | ETextureCreateFlags::ResolveTargetable)
 			.SetInitialState(ERHIAccess::Present);
 
-		RenderingBackBuffer = new FVulkanTexture(RHICmdList, *Device, Desc, nullptr);
+		RenderingBackBuffer = FVulkanDynamicRHI::Get().CreateTextureInternal(RHICmdList, CreateDesc, {});
 #if VULKAN_ENABLE_DRAW_MARKERS
 		if (Device->GetSetDebugName())
 		{

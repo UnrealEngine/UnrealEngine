@@ -976,10 +976,107 @@ void FVulkanDynamicRHI::RHIUpdateTextureReference(FRHICommandListBase& RHICmdLis
 	2D texture support.
 -----------------------------------------------------------------------------*/
 
+FVulkanDynamicRHI::FCreateTextureResult FVulkanDynamicRHI::BeginCreateTextureInternal(const FRHITextureCreateDesc& CreateDesc, const FRHITransientHeapAllocation* InTransientHeapAllocation)
+{
+	LLM_SCOPE_VULKAN(GetMemoryTagForTextureFlags(CreateDesc.Flags));
+
+	FVulkanTexture* Texture = new FVulkanTexture(*Device, CreateDesc, InTransientHeapAllocation);
+
+	const bool bIsTransientResource = (InTransientHeapAllocation != nullptr);
+	const bool bDoInitialClear = VKHasAnyFlags(Texture->ImageUsageFlags, VK_IMAGE_USAGE_SAMPLED_BIT) &&
+		EnumHasAnyFlags(CreateDesc.Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable) &&
+		!bIsTransientResource;
+
+	FCreateTextureResult Result{};
+	Result.Texture = Texture;
+	Result.DefaultLayout = Texture->GetDefaultLayout();
+	Result.bTransientResource = bIsTransientResource;
+	Result.bClear = bDoInitialClear;
+
+	return Result;
+}
+
+FVulkanTexture* FVulkanDynamicRHI::FinalizeCreateTextureInternal(FRHICommandListBase& RHICmdList, FCreateTextureResult CreateResult, TConstArrayView<uint8> InitialData)
+{
+	FVulkanTexture* Texture = CreateResult.Texture;
+	const FRHITextureDesc& Desc = Texture->GetDesc();
+
+	if (!EnumHasAnyFlags(Desc.Flags, TexCreate_CPUReadback))
+	{
+		if (CreateResult.DefaultLayout != VK_IMAGE_LAYOUT_UNDEFINED || CreateResult.bClear)
+		{
+			Texture->SetInitialImageState(RHICmdList, CreateResult.DefaultLayout, CreateResult.bClear, Desc.ClearValue, CreateResult.bTransientResource);
+		}
+
+		if (InitialData.Num())
+		{
+			// InternalLockWrite leaves the image in VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, so make sure the requested resource state is SRV.
+			//check(EnumHasAnyFlags(InCreateDesc.InitialState, ERHIAccess::SRVMask));
+			Texture->SetDefaultLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+
+			// Transfer bulk data
+			VulkanRHI::FStagingBuffer* StagingBuffer = Device->GetStagingManager().AcquireBuffer(InitialData.NumBytes());
+			void* Data = StagingBuffer->GetMappedPointer();
+
+			// Do copy
+			FMemory::Memcpy(Data, InitialData.GetData(), InitialData.NumBytes());
+
+			VkBufferImageCopy Region;
+			FMemory::Memzero(Region);
+			//#todo-rco: Use real Buffer offset when switching to suballocations!
+			Region.bufferOffset = 0;
+			Region.bufferRowLength = Desc.Extent.X;
+			Region.bufferImageHeight = Desc.Extent.Y;
+
+			Region.imageSubresource.mipLevel = 0;
+			Region.imageSubresource.baseArrayLayer = 0;
+			Region.imageSubresource.layerCount = Texture->GetNumberOfArrayLevels();
+			Region.imageSubresource.aspectMask = Texture->GetFullAspectMask();
+
+			Region.imageExtent.width = Region.bufferRowLength;
+			Region.imageExtent.height = Region.bufferImageHeight;
+			Region.imageExtent.depth = Desc.Depth;
+
+			RHICmdList.EnqueueLambda(TEXT("FVulkanTexture::InternalLockWrite"),
+				[Texture, Region, StagingBuffer](FRHICommandListBase& ExecutingCmdList)
+				{
+					FVulkanTexture::InternalLockWrite(FVulkanUploadContext::Get(ExecutingCmdList), Texture, Region, StagingBuffer);
+				});
+		}
+	}
+
+	return Texture;
+}
+
+FVulkanTexture* FVulkanDynamicRHI::CreateTextureInternal(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& CreateDesc, TConstArrayView<uint8> InitialData)
+{
+	FCreateTextureResult CreateResult = BeginCreateTextureInternal(CreateDesc, nullptr);
+	return FinalizeCreateTextureInternal(RHICmdList, CreateResult, InitialData);
+}
+
+FVulkanTexture* FVulkanDynamicRHI::CreateTextureInternal(const FRHITextureCreateDesc& CreateDesc, const FRHITransientHeapAllocation& InTransientHeapAllocation)
+{
+	FCreateTextureResult CreateResult = BeginCreateTextureInternal(CreateDesc, &InTransientHeapAllocation);
+	return CreateResult.Texture;
+}
+
 FTextureRHIRef FVulkanDynamicRHI::RHICreateTexture(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& CreateDesc)
 {
 	LLM_SCOPE_VULKAN(GetMemoryTagForTextureFlags(CreateDesc.Flags));
-	return new FVulkanTexture(RHICmdList, *Device, CreateDesc, nullptr);
+	TConstArrayView<uint8> InitialData;
+	if (CreateDesc.BulkData)
+	{
+		InitialData = CreateDesc.BulkData->GetBulkDataView<uint8>();
+	}
+
+	FVulkanTexture* Texture = CreateTextureInternal(RHICmdList, CreateDesc, InitialData);
+
+	if (CreateDesc.BulkData)
+	{
+		CreateDesc.BulkData->Discard();
+	}
+
+	return Texture;
 }
 
 FTextureRHIRef FVulkanDynamicRHI::RHIAsyncCreateTexture2D(uint32 SizeX,uint32 SizeY,uint8 Format,uint32 NumMips,ETextureCreateFlags Flags, ERHIAccess InResourceState,void** InitialMipData,uint32 NumInitialMips, const TCHAR* DebugName, FGraphEventRef& OutCompletionEvent)
@@ -1063,7 +1160,7 @@ FTextureRHIRef FVulkanDynamicRHI::AsyncReallocateTexture2D_RenderThread(FRHIComm
 	FVulkanTexture* OldTexture = ResourceCast(OldTextureRHI);
 	const FRHITextureDesc& OldDesc = OldTexture->GetDesc();
 
-	const FRHITextureCreateDesc Desc =
+	const FRHITextureCreateDesc CreateDesc =
 		FRHITextureCreateDesc::Create2D(TEXT("AsyncReallocateTexture2D_RenderThread"), NewSizeX, NewSizeY, OldDesc.Format)
 		.SetClearValue(OldDesc.ClearValue)
 		.SetFlags(OldDesc.Flags)
@@ -1071,7 +1168,7 @@ FTextureRHIRef FVulkanDynamicRHI::AsyncReallocateTexture2D_RenderThread(FRHIComm
 		.SetNumSamples(OldDesc.NumSamples)
 		.DetermineInititialState();
 
-	FVulkanTexture* NewTexture = new FVulkanTexture(RHICmdList, *Device, Desc, nullptr);
+	FVulkanTexture* NewTexture = CreateTextureInternal(RHICmdList, CreateDesc, {});
 
 	RHICmdList.EnqueueLambda(TEXT("AsyncReallocateTexture2D"), [OldTexture, NewTexture, NewMipCount, NewSizeX, NewSizeY, RequestStatus](FRHICommandListImmediate& ImmCmdList)
 	{
@@ -1317,22 +1414,10 @@ void FVulkanDynamicRHI::InternalUpdateTexture3D(FRHICommandListBase& RHICmdList,
 
 FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateDesc& InCreateDesc, const FRHITransientHeapAllocation* InTransientHeapAllocation)
 	: FRHITexture(InCreateDesc)
-	, PartialView(nullptr)
 	, Device(&InDevice)
-	, Image(VK_NULL_HANDLE)
-	, ImageUsageFlags(0)
-	, StorageFormat(VK_FORMAT_UNDEFINED)
-	, ViewFormat(VK_FORMAT_UNDEFINED)
-	, MemProps(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)
-	, Tiling(VK_IMAGE_TILING_MAX_ENUM)	// Can be expanded to a per-platform definition
-	, FullAspectMask(0)
-	, PartialAspectMask(0)
-	, CpuReadbackBuffer(nullptr) // for readback textures we use a staging buffer. this is because vulkan only requires implementations to support 1 mip level(which is useless), so we emulate using a buffer
-	, DefaultLayout(VK_IMAGE_LAYOUT_UNDEFINED)
+	, ImageOwnerType(EImageOwnerType::LocalOwner)
 {
 	VULKAN_TRACK_OBJECT_CREATE(FVulkanTexture, this);
-
-	checkf(InCreateDesc.BulkData == nullptr, TEXT("Must call the constructor with a command list to initialize a texture with data."));
 
 	if (EnumHasAnyFlags(InCreateDesc.Flags, TexCreate_CPUReadback))
 	{
@@ -1371,8 +1456,6 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 
 		return;
 	}
-
-	ImageOwnerType = EImageOwnerType::LocalOwner;
 
 	FImageCreateInfo ImageCreateInfo;
 	FVulkanTexture::GenerateImageCreateInfo(ImageCreateInfo, InDevice, InCreateDesc, &StorageFormat, &ViewFormat);
@@ -1508,75 +1591,11 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 	}
 }
 
-FVulkanTexture::FVulkanTexture(FRHICommandListBase& RHICmdList, FVulkanDevice& InDevice, const FRHITextureCreateDesc& InCreateDesc, const FRHITransientHeapAllocation* InTransientHeapAllocation)
-	: FVulkanTexture(InDevice, FRHITextureCreateDesc(InCreateDesc, InCreateDesc.InitialState, InCreateDesc.DebugName), InTransientHeapAllocation)
-{
-	if (EnumHasAnyFlags(InCreateDesc.Flags, TexCreate_CPUReadback))
-	{
-		return;
-	}
-
-	const bool bIsTransientResource = (InTransientHeapAllocation != nullptr);
-	const bool bDoInitialClear = VKHasAnyFlags(ImageUsageFlags, VK_IMAGE_USAGE_SAMPLED_BIT) &&
-		EnumHasAnyFlags(InCreateDesc.Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable) &&
-		!bIsTransientResource;
-	if (DefaultLayout != VK_IMAGE_LAYOUT_UNDEFINED || bDoInitialClear)
-	{
-		SetInitialImageState(RHICmdList, DefaultLayout, bDoInitialClear, InCreateDesc.ClearValue, bIsTransientResource);
-	}
-
-	if (InCreateDesc.BulkData)
-	{
-		// InternalLockWrite leaves the image in VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, so make sure the requested resource state is SRV.
-		check(EnumHasAnyFlags(InCreateDesc.InitialState, ERHIAccess::SRVMask));
-		DefaultLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-
-		// Transfer bulk data
-		VulkanRHI::FStagingBuffer* StagingBuffer = InDevice.GetStagingManager().AcquireBuffer(InCreateDesc.BulkData->GetResourceBulkDataSize());
-		void* Data = StagingBuffer->GetMappedPointer();
-
-		// Do copy
-		FMemory::Memcpy(Data, InCreateDesc.BulkData->GetResourceBulkData(), InCreateDesc.BulkData->GetResourceBulkDataSize());
-		InCreateDesc.BulkData->Discard();
-
-		VkBufferImageCopy Region;
-		FMemory::Memzero(Region);
-		//#todo-rco: Use real Buffer offset when switching to suballocations!
-		Region.bufferOffset = 0;
-		Region.bufferRowLength = InCreateDesc.Extent.X;
-		Region.bufferImageHeight = InCreateDesc.Extent.Y;
-
-		Region.imageSubresource.mipLevel = 0;
-		Region.imageSubresource.baseArrayLayer = 0;
-		Region.imageSubresource.layerCount = GetNumberOfArrayLevels();
-		Region.imageSubresource.aspectMask = GetFullAspectMask();
-
-		Region.imageExtent.width = Region.bufferRowLength;
-		Region.imageExtent.height = Region.bufferImageHeight;
-		Region.imageExtent.depth = InCreateDesc.Depth;
-
-		RHICmdList.EnqueueLambda(TEXT("FVulkanTexture::InternalLockWrite"),
-			[VulkanTexture = this, Region, StagingBuffer](FRHICommandListBase& ExecutingCmdList)
-			{
-				FVulkanTexture::InternalLockWrite(FVulkanUploadContext::Get(ExecutingCmdList), VulkanTexture, Region, StagingBuffer);
-			});
-	}
-}
-
 FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateDesc& InCreateDesc, VkImage InImage, const FVulkanRHIExternalImageDeleteCallbackInfo& InExternalImageDeleteCallbackInfo)
 	: FRHITexture(InCreateDesc)
 	, Device(&InDevice)
 	, Image(InImage)
-	, ImageUsageFlags(0)
-	, StorageFormat(VK_FORMAT_UNDEFINED)
-	, ViewFormat(VK_FORMAT_UNDEFINED)
-	, MemProps(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)
 	, ExternalImageDeleteCallbackInfo(InExternalImageDeleteCallbackInfo)
-	, Tiling(VK_IMAGE_TILING_MAX_ENUM)	// Can be expanded to a per-platform definition
-	, FullAspectMask(0)
-	, PartialAspectMask(0)
-	, CpuReadbackBuffer(nullptr)
-	, DefaultLayout(VK_IMAGE_LAYOUT_UNDEFINED)
 	, ImageOwnerType(EImageOwnerType::ExternalOwner)
 {
 	VULKAN_TRACK_OBJECT_CREATE(FVulkanTexture, this);
@@ -1702,15 +1721,6 @@ static void CleanupVulkanAndroidTextureResources(void* UserData)
 FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateDesc& InCreateDesc, const AHardwareBuffer_Desc& HardwareBufferDesc, AHardwareBuffer* HardwareBuffer)
 	: FRHITexture(InCreateDesc)
 	, Device(&InDevice)
-	, ImageUsageFlags(0)
-	, StorageFormat(VK_FORMAT_UNDEFINED)
-	, ViewFormat(VK_FORMAT_UNDEFINED)
-	, MemProps(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)
-	, Tiling(VK_IMAGE_TILING_MAX_ENUM)	// Can be expanded to a per-platform definition
-	, FullAspectMask(0)
-	, PartialAspectMask(0)
-	, CpuReadbackBuffer(nullptr)
-	, DefaultLayout(VK_IMAGE_LAYOUT_UNDEFINED)
 	, ImageOwnerType(EImageOwnerType::ExternalOwner)
 {
 	VULKAN_TRACK_OBJECT_CREATE(FVulkanTexture, this);
@@ -1902,16 +1912,6 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateDesc& InCreateDesc, FTextureRHIRef& SrcTextureRHI)
 	: FRHITexture(InCreateDesc)
 	, Device(&InDevice)
-	, Image(VK_NULL_HANDLE)
-	, ImageUsageFlags(0)
-	, StorageFormat(VK_FORMAT_UNDEFINED)
-	, ViewFormat(VK_FORMAT_UNDEFINED)
-	, MemProps(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)
-	, Tiling(VK_IMAGE_TILING_MAX_ENUM)	// Can be expanded to a per-platform definition
-	, FullAspectMask(0)
-	, PartialAspectMask(0)
-	, CpuReadbackBuffer(nullptr)
-	, DefaultLayout(VK_IMAGE_LAYOUT_UNDEFINED)
 	, ImageOwnerType(EImageOwnerType::Aliased)
 {
 	VULKAN_TRACK_OBJECT_CREATE(FVulkanTexture, this);
