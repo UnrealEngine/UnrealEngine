@@ -22,16 +22,17 @@ public:
 	virtual void StartupModule() override
 	{
 #if PLATFORM_WINDOWS
+		// TODO (Eden.Harris) H265/HEVC disabled because of intermittent build failure. See UE-239424
 		FVideoEncoder::RegisterPermutationsOf<TVideoEncoderAMF<FVideoResourceD3D11>>
 			::With<FVideoResourceD3D11>
-			::And<FVideoEncoderConfigAMF, FVideoEncoderConfigH264, FVideoEncoderConfigH265>([](TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance)
+			::And<FVideoEncoderConfigAMF, FVideoEncoderConfigH264>([](TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance)
 				{
 					return FAPI::Get<FAMF>().IsValid();
 				});
 
 		FVideoEncoder::RegisterPermutationsOf<TVideoEncoderAMF<FVideoResourceD3D12>>
 			::With<FVideoResourceD3D12>
-			::And<FVideoEncoderConfigAMF, FVideoEncoderConfigH264, FVideoEncoderConfigH265>([](TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance)
+			::And<FVideoEncoderConfigAMF, FVideoEncoderConfigH264>([](TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance)
 				{
 					return FAPI::Get<FAMF>().IsValid();
 				});

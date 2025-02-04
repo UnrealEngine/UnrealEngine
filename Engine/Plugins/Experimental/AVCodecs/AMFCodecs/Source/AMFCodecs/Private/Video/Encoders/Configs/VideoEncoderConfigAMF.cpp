@@ -190,33 +190,34 @@ DLLEXPORT FAVResult FAVExtension::TransformConfig(FVideoEncoderConfigAMF& OutCon
 	return FAVExtension::TransformConfig<FVideoEncoderConfigAMF, FVideoEncoderConfig>(OutConfig, InConfig);
 }
 
-template <>
-DLLEXPORT FAVResult FAVExtension::TransformConfig(FVideoEncoderConfigAMF& OutConfig, FVideoEncoderConfigH265 const& InConfig)
-{
-	OutConfig.CodecType = FVideoEncoderConfigAMF::CodecTypeH265;
+// TODO (Eden.Harris) H265/HEVC disabled because of intermittent build failure. See UE-239424
+// template <>
+// DLLEXPORT FAVResult FAVExtension::TransformConfig(FVideoEncoderConfigAMF& OutConfig, FVideoEncoderConfigH265 const& InConfig)
+// {
+// 	OutConfig.CodecType = FVideoEncoderConfigAMF::CodecTypeH265;
 
-	static auto const ConvertProfile = [](EH265Profile Profile) -> TAVResult<AMF_VIDEO_ENCODER_PROFILE_ENUM>
-		{
-			switch (Profile)
-			{
-			case EH265Profile::Main:
-				return AMF_VIDEO_ENCODER_PROFILE_ENUM::AMF_VIDEO_ENCODER_PROFILE_MAIN;
-			default:
-				return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("H265 profile %d is not supported"), Profile), TEXT("AMF"));
-			}
-		};
+// 	static auto const ConvertProfile = [](EH265Profile Profile) -> TAVResult<AMF_VIDEO_ENCODER_PROFILE_ENUM>
+// 		{
+// 			switch (Profile)
+// 			{
+// 			case EH265Profile::Main:
+// 				return AMF_VIDEO_ENCODER_PROFILE_ENUM::AMF_VIDEO_ENCODER_PROFILE_MAIN;
+// 			default:
+// 				return FAVResult(EAVResult::ErrorUnsupported, FString::Printf(TEXT("H265 profile %d is not supported"), Profile), TEXT("AMF"));
+// 			}
+// 		};
 
-	OutConfig.CodecType = FVideoEncoderConfigAMF::CodecTypeH265;
-	OutConfig.RepeatSPSPPS = InConfig.RepeatSPSPPS;
+// 	OutConfig.CodecType = FVideoEncoderConfigAMF::CodecTypeH265;
+// 	OutConfig.RepeatSPSPPS = InConfig.RepeatSPSPPS;
 
-	TAVResult<AMF_VIDEO_ENCODER_PROFILE_ENUM> const ConvertedProfile = ConvertProfile(InConfig.Profile);
-	if (ConvertedProfile.IsNotSuccess())
-	{
-		return ConvertedProfile;
-	}
+// 	TAVResult<AMF_VIDEO_ENCODER_PROFILE_ENUM> const ConvertedProfile = ConvertProfile(InConfig.Profile);
+// 	if (ConvertedProfile.IsNotSuccess())
+// 	{
+// 		return ConvertedProfile;
+// 	}
 
-	OutConfig.SetProperty(AMF_VIDEO_ENCODER_PROFILE, ConvertedProfile.ReturnValue);
-	OutConfig.SetProperty(AMF_VIDEO_ENCODER_PROFILE_LEVEL, 51);
+// 	OutConfig.SetProperty(AMF_VIDEO_ENCODER_PROFILE, ConvertedProfile.ReturnValue);
+// 	OutConfig.SetProperty(AMF_VIDEO_ENCODER_PROFILE_LEVEL, 51);
 
-	return FAVExtension::TransformConfig<FVideoEncoderConfigAMF, FVideoEncoderConfig>(OutConfig, InConfig);
-}
+// 	return FAVExtension::TransformConfig<FVideoEncoderConfigAMF, FVideoEncoderConfig>(OutConfig, InConfig);
+// }

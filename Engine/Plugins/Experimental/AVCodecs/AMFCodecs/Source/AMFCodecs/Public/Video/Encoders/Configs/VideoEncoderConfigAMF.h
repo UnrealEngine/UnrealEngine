@@ -164,7 +164,8 @@ FAVResult FAVExtension::TransformConfig(struct FVideoEncoderConfig& OutConfig, F
 template <>
 FAVResult FAVExtension::TransformConfig(FVideoEncoderConfigAMF& OutConfig, struct FVideoEncoderConfigH264 const& InConfig);
 
-template <>
-FAVResult FAVExtension::TransformConfig(FVideoEncoderConfigAMF& OutConfig, struct FVideoEncoderConfigH265 const& InConfig);
+// TODO (Eden.Harris) H265/HEVC disabled because of intermittent build failure. See UE-239424
+// template <>
+// FAVResult FAVExtension::TransformConfig(FVideoEncoderConfigAMF& OutConfig, struct FVideoEncoderConfigH265 const& InConfig);
 
 DECLARE_TYPEID(FVideoEncoderConfigAMF, AMFCODECS_API);
