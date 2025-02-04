@@ -94,7 +94,9 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(GPULightmassMaterialCHS,
 		Settings,
 		SubstratePixelHeader,
 		SubstrateData,
-		SurfaceWorldNormal);
+		SurfaceWorldNormal,
+		MaterialParameters.WorldPosition_CamRelative,
+		0.0f /*MobileShadingPathCurvature*/);
 
 	Coverage = Export.Coverage;
 	TransmittancePreCoverage = Export.TransmittancePreCoverage;
@@ -408,7 +410,9 @@ RAY_TRACING_ENTRY_ANY_HIT(GPULightmassMaterialAHS,
 		Settings,
 		SubstratePixelHeader,
 		SubstrateData,
-		SurfaceWorldNormal);
+		SurfaceWorldNormal,
+		MaterialParameters.WorldPosition_CamRelative,
+		0.0f /*MobileShadingPathCurvature*/);
 
 	Coverage = Export.Coverage;
 	TransmittancePreCoverage = Export.TransmittancePreCoverage;

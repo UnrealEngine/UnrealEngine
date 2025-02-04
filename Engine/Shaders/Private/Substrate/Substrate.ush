@@ -3509,11 +3509,10 @@ uint SubstrateGetBSDFSubSurfaceProfileID(in FSubstrateBSDF BSDF)
 	case SUBSTRATE_BSDF_TYPE_SLAB:
 	case SUBSTRATE_BSDF_TYPE_EYE:
 	{
-		if (BSDF_GETSSSTYPE(BSDF) != SSS_TYPE_DIFFUSION_PROFILE)
+		if (BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_DIFFUSION_PROFILE)
 		{
 			return SubstrateSubsurfaceProfileIdTo8bits(SLAB_SSSPROFILEID(BSDF));
 		}
-		return 0;
 	}
 	}
 	return 0;

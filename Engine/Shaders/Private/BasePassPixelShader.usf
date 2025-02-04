@@ -1644,7 +1644,9 @@ void FPixelShaderInOut_MainPS(
 		Settings,
 		SubstratePixelHeader,
 		SubstrateData,
-		SurfaceWorldNormal);
+		SurfaceWorldNormal,
+		MaterialParameters.WorldPosition_CamRelative,
+		0.0f /*MobileShadingPathCurvature*/);
 
 	#if SUBSTRATE_MATERIAL_EXPORT_FROM_OPAQUE
 		#if	  SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_BASE_COLOR_POST_COVERAGE

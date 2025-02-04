@@ -727,7 +727,14 @@ void Main(
 			Settings,
 			SubstratePixelHeader,
 			SubstrateData,
-			SurfaceWorldNormal);
+			SurfaceWorldNormal,
+			MaterialParameters.WorldPosition_CamRelative,
+		#if SHADING_PATH_MOBILE && MATERIAL_SUBSURFACE_PROFILE_USE_CURVATURE
+			GetMaterialCustomData0(MaterialParameters)
+		#else
+			0.0f
+		#endif
+			);
 
 		GBuffer.GBufferAO = MaterialAO;
 		GBuffer.Depth = MaterialParameters.ScreenPosition.w;
@@ -740,8 +747,6 @@ void Main(
 	#endif
 		MaterialParameters.TangentToWorld[2].xyz = Export.WorldTangent;
 
-		// SUBSTRATE_TODO when clear coat or cloth are clarified for mobile deferred, SetGBufferForShadingModel should read data directly from Export. It will depend on material conversion features and mobile deferred support.
-		// Right now it uses GetMaterialCustomData0(MaterialParameters) to get some specific data. Which does not work with Substrate (but it also do not work for mobile deferred it seems).
 		SetGBufferForShadingModel(
 			GBuffer,
 			MaterialParameters,
@@ -756,6 +761,7 @@ void Main(
 			0.0f,					// Dither
 			Export.ShadingModelID
 		);
+		// Set custom data from Substrate export after SetGBufferForShadingModel since it access MaterialParameters to set specific data not available with Substrate
 		GBuffer.CustomData = Export.CustomData;
 
 		GBuffer.StoredBaseColor = GBuffer.BaseColor;
@@ -883,7 +889,7 @@ void Main(
 		FLightAccumulator DirectLighting = (FLightAccumulator)0;
 		LightAccumulator_AddSplit(DirectLighting, DiffuseColor, 0.0f, DiffuseColor, 1.0f, false);
 
-		GBuffer.IndirectIrradiance = IndirectIrradiance;
+		GBuffer.IndirectIrradiance = IndirectIrradiance * Export.IndirectIrradianceScale;
 		MobileEncodeGBuffer(GBuffer, OutGBufferA, OutGBufferB, OutGBufferC, OutGBufferD);
 
 
