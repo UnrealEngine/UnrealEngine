@@ -1247,6 +1247,16 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 		}
 	}
 	
+	const FIOSView *View = [[IOSAppDelegate GetDelegate] IOSView];
+	if (View != nil &&
+		(View->SupportedInterfaceOrientations != UIInterfaceOrientationMaskAll) &&
+		(View->SupportedInterfaceOrientations & Mask) != View->SupportedInterfaceOrientations)
+	{
+		// Return all possible allowed orientations, that includes all orientations from IOSRuntimeSettings plus
+		// the orientations set at runtime via Blueprint. The iOS View Controller will then restrict to the desired
+		// orientation(s) with the "supportedInterfaceOrientations" function.
+		return Mask | View->SupportedInterfaceOrientations;
+	}
 	// If no orientation constraints are set, default to MaskAll
 	return (Mask==0)?UIInterfaceOrientationMaskAll:Mask;
 }

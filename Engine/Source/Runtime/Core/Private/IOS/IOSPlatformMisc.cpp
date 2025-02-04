@@ -374,10 +374,20 @@ void FIOSPlatformMisc::SetAllowedDeviceOrientation(EDeviceScreenOrientation NewA
 	[IOSAppDelegate GetDelegate].IOSView->SupportedInterfaceOrientations = GetUIInterfaceOrientationMask(NewAllowedDeviceOrientation);
 #endif
 	
-	dispatch_async(dispatch_get_main_queue(), ^
-	{
-		[[IOSAppDelegate GetDelegate].IOSController setNeedsUpdateOfSupportedInterfaceOrientations];
-	});
+	// Notify the view controller about a change in supported interface orientations.
+	
+	dispatch_async(dispatch_get_main_queue(),
+		^{
+			if (@available(iOS 16.0, *))
+			{
+				[[IOSAppDelegate GetDelegate].IOSController setNeedsUpdateOfSupportedInterfaceOrientations];
+			}
+			else
+			{
+				[UIViewController attemptRotationToDeviceOrientation];
+			}
+		}
+	);
 }
 
 bool FIOSPlatformMisc::HasPlatformFeature(const TCHAR* FeatureName)
