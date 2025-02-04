@@ -24,7 +24,7 @@
  /**
   * StateTree's delegate dispatcher.
   */
-USTRUCT(BlueprintType, meta=(NoBinding))
+USTRUCT(BlueprintType, meta = (NoBinding))
 struct STATETREEMODULE_API FStateTreeDelegateDispatcher
 {
 	GENERATED_BODY()
@@ -50,7 +50,7 @@ private:
  * The receiver of a delegate binding.
  * Can be bound in the editor to a delegate dispatcher.
  */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta = (NoPromoteToParameter))
 struct STATETREEMODULE_API FStateTreeDelegateListener
 {
 	GENERATED_BODY()

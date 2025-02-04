@@ -247,6 +247,37 @@ TSharedPtr<const IPropertyHandle> MakeStructPropertyPathFromPropertyHandle(
 	return BindablePropertyHandle;
 }
 
+bool HasMetaData(FName MetaData, const TSharedRef<const IPropertyHandle>& InPropertyHandle)
+{
+	TSharedPtr<const IPropertyHandle> CurrentPropertyHandle = InPropertyHandle;
+	while (CurrentPropertyHandle.IsValid())
+	{
+		if (const FProperty* MetaDataProperty = CurrentPropertyHandle->GetMetaDataProperty())
+		{
+			if (const FStructProperty* StructProperty = CastField<const FStructProperty>(MetaDataProperty))
+			{
+				if (StructProperty->Struct->HasMetaData(MetaData))
+				{
+					return true;
+				}
+			}
+			else if (const FObjectPropertyBase* ObjectProperty = CastField<const FObjectPropertyBase>(MetaDataProperty))
+			{
+				if (ObjectProperty->PropertyClass->HasMetaData(MetaData))
+				{
+					return true;
+				}
+			}
+		}
+		if (CurrentPropertyHandle->HasMetaData(MetaData))
+		{
+			return true;
+		}
+		CurrentPropertyHandle = CurrentPropertyHandle->GetParentHandle();
+	}
+	return false;
+}
+
 FMenuSectionHelper::FMenuSectionHelper(FMenuBuilder& MenuBuilder): MenuBuilder(MenuBuilder)
 {
 }
@@ -1118,31 +1149,9 @@ bool FPropertyBindingExtension::IsPropertyExtendable(const UClass* InObjectClass
 	}
 
 	// Does the container or property support bindings
-	TSharedPtr<const IPropertyHandle> CurrentPropertyHandle = InPropertyHandle.AsShared();
-	while (CurrentPropertyHandle.IsValid())
+	if (UE::PropertyBinding::HasMetaData(UE::PropertyBinding::MetaDataNoBindingName, InPropertyHandle.AsShared()))
 	{
-		if (const FProperty* MetaDataProperty = CurrentPropertyHandle->GetMetaDataProperty())
-		{
-			if (const FStructProperty* StructProperty = CastField<const FStructProperty>(MetaDataProperty))
-			{
-				if (StructProperty->Struct->HasMetaData(UE::PropertyBinding::MetaDataNoBindingName))
-				{
-					return false;
-				}
-			}
-			else if (const FObjectPropertyBase* ObjectProperty = CastField<const FObjectPropertyBase>(MetaDataProperty))
-			{
-				if (ObjectProperty->PropertyClass->HasMetaData(UE::PropertyBinding::MetaDataNoBindingName))
-				{
-					return false;
-				}
-			}
-		}
-		if (CurrentPropertyHandle->HasMetaData(UE::PropertyBinding::MetaDataNoBindingName))
-		{
-			return false;
-		}
-		CurrentPropertyHandle = CurrentPropertyHandle->GetParentHandle();
+		return false;
 	}
 
 	TArray<UObject*> OuterObjects;
@@ -1511,6 +1520,11 @@ bool FPropertyBindingExtension::CanPromoteToParameter(const TSharedPtr<IProperty
 	// Is the type supported by the property bag
 	const FPropertyBagPropertyDesc Desc = FPropertyBagPropertyDesc(Property->GetFName(), Property);
 	if (Desc.ValueType == EPropertyBagPropertyType::None)
+	{
+		return false;
+	}
+
+	if (UE::PropertyBinding::HasMetaData(UE::PropertyBinding::MetaDataNoPromoteToParameter, InPropertyHandle.ToSharedRef()))
 	{
 		return false;
 	}

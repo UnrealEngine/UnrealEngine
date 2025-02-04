@@ -420,11 +420,8 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 		}
 		else if (TargetStructProperty && IsDelegateListenerProperty(TargetStructProperty))
 		{
-			if (const FStructProperty* SourceStructProperty = CastField<FStructProperty>(InSourceProperty))
-			{
-				bOutAreCompatible = SourceStructProperty->Struct == FStateTreeDelegateDispatcher::StaticStruct();
-				return true;
-			}
+			bOutAreCompatible = IsDelegateDispatcherProperty(InSourceProperty);
+			return true;
 		}
 
 		return false;
