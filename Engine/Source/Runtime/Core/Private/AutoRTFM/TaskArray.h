@@ -2,10 +2,9 @@
 
 #pragma once
 
-#include "AutoRTFM/Utils.h"
+#include "HashMap.h"
 #include "Pool.h"
-#include "Containers/Map.h"
-#include "Templates/UnrealTemplate.h"
+#include "Utils.h"
 #include <cstddef>
 
 namespace AutoRTFM
@@ -137,8 +136,8 @@ public:
 		// Append the keyed entries of OtherArray to this.
 		for (auto& Iterator : OtherArray.Keyed)
 		{
-			KeyType Key = Iterator.template Get<0>();
-			TEntryStack& EntryStack = Iterator.template Get<1>();
+			KeyType Key = Iterator.Key;
+			TEntryStack& EntryStack = Iterator.Value;
 			Keyed.FindOrAdd(Key).Append(MoveTemp(EntryStack));
 		}
 
@@ -256,7 +255,7 @@ private:
 	FEntry* Tail = nullptr;
 
 	// A map of keyed tasks keys to their ordered task entries in the linked list.
-	TMap<KeyType, TEntryStack> Keyed;
+	THashMap<KeyType, TEntryStack> Keyed;
 
 	// Total number of tasks held by this array.
 	size_t Count = 0;

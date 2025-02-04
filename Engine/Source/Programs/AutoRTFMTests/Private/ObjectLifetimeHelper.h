@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 
 namespace AutoRTFMTestUtils
 {
@@ -27,3 +28,17 @@ struct FObjectLifetimeHelper
 };
 
 }  // namespace AutoRTFMTestUtils
+
+// std::hash specialization for AutoRTFMTestUtils::FObjectLifetimeHelper
+namespace std
+{
+	template<>
+	class hash<AutoRTFMTestUtils::FObjectLifetimeHelper>
+	{
+	public:
+		size_t operator()(const AutoRTFMTestUtils::FObjectLifetimeHelper& Object) const
+		{
+			return std::hash<int>{}(Object.Value);
+		}
+	};
+}

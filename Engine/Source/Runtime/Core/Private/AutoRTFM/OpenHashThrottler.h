@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Containers/Map.h"
+#include "HashMap.h"
 
 namespace AutoRTFM
 {
@@ -91,7 +91,7 @@ private:
 		// Total time spent hashing for all opens since last reset.
 		FSeconds TotalTimeSpentHashing = 0;
 		// A map of open return address to open info.
-		TMap<const void*, FOpenAddressInfo> Opens;
+		THashMap<const void*, FOpenAddressInfo> Opens;
 	};
 	
 	// Statistics for logging
