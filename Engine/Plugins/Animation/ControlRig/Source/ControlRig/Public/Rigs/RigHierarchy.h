@@ -5125,7 +5125,7 @@ private:
 			return Type == InOther.Type && Key == InOther.Key && ComponentName == InOther.ComponentName;
 		}
 	};
-	TQueue<FQueuedNotification> QueuedNotifications;
+	TQueue<FQueuedNotification, EQueueMode::SingleThreaded> QueuedNotifications;
 
 	void QueueNotification(ERigHierarchyNotification InNotification, const FRigNotificationSubject& InSubject);
 	void SendQueuedNotifications();

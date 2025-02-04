@@ -20,7 +20,7 @@ struct FSkeletonRemappingRegistryPrivate
 		// Compact the registry on GC
 		if(GSkeletonRemappingRegistry)
 		{
-			FRWScopeLock WriteLock(GSkeletonRemappingRegistry->MappingsLock, SLT_Write);
+			UE::TWriteScopeLock WriteLock(GSkeletonRemappingRegistry->MappingsLock);
 			
 			for(auto Iter = GSkeletonRemappingRegistry->Mappings.CreateIterator(); Iter; ++Iter)
 			{
@@ -75,7 +75,7 @@ const FSkeletonRemapping& FSkeletonRemappingRegistry::GetRemapping(const USkelet
 	const uint32 PairHash = GetTypeHash(Pair);
 
 	{
-		FRWScopeLock ReadLock(MappingsLock, SLT_ReadOnly);
+		UE::TReadScopeLock ReadLock(MappingsLock);
 
 		const TSharedPtr<FSkeletonRemapping>* ExistingMapping = Mappings.FindByHash(PairHash, Pair);
 		if (ExistingMapping && ExistingMapping->IsValid())
@@ -88,7 +88,7 @@ const FSkeletonRemapping& FSkeletonRemappingRegistry::GetRemapping(const USkelet
 	TSharedPtr<FSkeletonRemapping> NewMapping = MakeShared<FSkeletonRemapping>(InSourceSkeleton, InTargetSkeleton);
 	
 	{
-		FRWScopeLock WriteLock(MappingsLock, SLT_Write);
+		UE::TWriteScopeLock WriteLock(MappingsLock);
 
 		// First check if another thread grabbed the write lock before us to do the same mapping
 		const TSharedPtr<FSkeletonRemapping>* ExistingMapping = Mappings.FindByHash(PairHash, Pair);
@@ -112,11 +112,11 @@ void FSkeletonRemappingRegistry::RefreshMappings(const USkeleton* InSkeleton)
 {
 	TArray<TSharedPtr<FSkeletonRemapping>> ExistingMappings;
 	{
-		FRWScopeLock ReadLock(MappingsLock, SLT_ReadOnly);
+		UE::TReadScopeLock ReadLock(MappingsLock);
 		PerSkeletonMappings.MultiFind(InSkeleton, ExistingMappings);
 	}
 	{
-		FRWScopeLock WriteLock(MappingsLock, SLT_Write);
+		UE::TWriteScopeLock WriteLock(MappingsLock);
 		for(const TSharedPtr<FSkeletonRemapping>& ExistingMapping : ExistingMappings)
 		{
 			ExistingMapping->RegenerateMapping();

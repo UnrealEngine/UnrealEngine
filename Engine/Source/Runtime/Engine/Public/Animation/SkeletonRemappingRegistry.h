@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "UObject/WeakObjectPtr.h"
 
 struct FSkeletonRemapping;
@@ -43,7 +44,7 @@ private:
 	static ENGINE_API void Destroy();
 	
 	// Mappings map is guarded with a RW lock
-	FRWLock MappingsLock;
+	FTransactionallySafeRWLock MappingsLock;
 
 	using FWeakSkeletonPair = TPair<TWeakObjectPtr<const USkeleton>, TWeakObjectPtr<const USkeleton>>;
 	
