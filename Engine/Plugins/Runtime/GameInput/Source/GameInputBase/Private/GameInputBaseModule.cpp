@@ -7,6 +7,7 @@
 #include "GameInputBaseIncludes.h"
 #include "GameInputKeyTypes.h"
 #include "GameInputLogging.h"
+#include "HAL/CriticalSection.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/App.h"
 #include "Modules/ModuleManager.h"
