@@ -80,7 +80,7 @@ namespace uba
 		//void RegisterOnConnection(u8 id, const OnConnectionFunction& func);
 		//void UnregisterOnConnection(u8 id);
 
-		virtual void AddWork(const WorkFunction& work, u32 count, const tchar* desc, bool highPriority = false) override final;
+		virtual void AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color = ColorWork, bool highPriority = false) override final;
 		virtual void DoWork(u32 count = 1) override final;
 		virtual u32 GetWorkerCount() override final;
 
@@ -157,6 +157,7 @@ namespace uba
 		u32 m_maxCreatedWorkerCount = 0;
 		bool m_workersEnabled = true;
 		bool m_logConnections = true;
+		bool m_allClientsDisconnected = false;
 
 		ReaderWriterLock m_addConnectionsLock;
 		List<Thread> m_addConnections;

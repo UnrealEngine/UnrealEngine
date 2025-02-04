@@ -122,6 +122,7 @@ namespace uba
 		void HitTest(HitTestResult& outResult, const POINT& pos);
 
 		void WriteProcessStats(Logger& out, const TraceView::Process& process);
+		void WriteWorkStats(Logger& out, const TraceView::WorkRecord& record);
 		void CopyTextToClipboard(const TString& str);
 		void UnselectAndRedraw();
 		bool UpdateAutoscroll();
@@ -184,7 +185,6 @@ namespace uba
 		COLORREF m_memColor = {};
 		HBRUSH m_backgroundBrush = 0;
 		HBRUSH m_tooltipBackgroundBrush = 0;
-		HBRUSH m_workBrush = 0;
 		HPEN m_textPen = 0;
 		HPEN m_separatorPen = 0;
 		HPEN m_sendPen = 0;
@@ -273,6 +273,8 @@ namespace uba
 		TString m_filterString;
 
 		Thread m_thread;
+
+		UnorderedMap<Color, HBRUSH> m_coloredBrushes;
 
 		void PostNewTrace(u32 replay, bool paused);
 		void PostNewTitle(const StringView& title);

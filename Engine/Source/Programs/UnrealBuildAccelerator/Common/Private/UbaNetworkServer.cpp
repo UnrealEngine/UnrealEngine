@@ -194,7 +194,7 @@ namespace uba
 			auto& logger = conn.m_server.m_logger;
 
 			if (bodySize != sizeof(EncryptionHandshakeString))
-				return logger.Error(TC("Crypto mismatch..."));
+				return logger.Warning(TC("Connection %u Crypto mismatch... (body size was %u, expected %u)"), conn.m_id, bodySize, sizeof(EncryptionHandshakeString));
 
 			auto TestHandshake = [&](CryptoKey key)
 			{
@@ -208,7 +208,7 @@ namespace uba
 			if (conn.m_cryptoKey != InvalidCryptoKey)
 			{
 				if (!TestHandshake(conn.m_cryptoKey))
-					return logger.Error(TC("Crypto mismatch..."));
+					return logger.Warning(TC("Connection %u Crypto mismatch... (Handshake string is encrypted with different key)"), conn.m_id);
 			}
 			else
 			{
@@ -234,7 +234,7 @@ namespace uba
 					break;
 				}
 				if (conn.m_cryptoKey == InvalidCryptoKey)
-					return logger.Error(TC("Crypto mismatch..."));
+					return logger.Warning(TC("Connection %u Crypto mismatch... (Handshake string is encrypted with different key than any registered keys)"), conn.m_id);
 			}
 
 			conn.m_backend.SetAllowLessThanBodySize(conn.m_backendConnection, false);
@@ -475,7 +475,7 @@ namespace uba
 		context.connection = nullptr;
 
 		WorkerRec& rec = server.m_workerFunctions[context.serviceId];
-		TrackWorkScope tws(server, rec.toString(context.messageType));
+		TrackWorkScope tws(server, rec.toString(context.messageType), ColorWork);
 
 		CryptoKey cryptoKey = connection.m_cryptoKey;
 		if (cryptoKey)
@@ -506,14 +506,14 @@ namespace uba
 
 		if (!rec.func)
 		{
-			server.m_logger.Error(TC("WORKER FUNCTION NOT FOUND. id: %u, serviceid: %u type: %s, client: %s"), context.id, context.serviceId, rec.toString(context.messageType).data, GuidToString(connection.m_client->uid).str);
+			server.m_logger.Error(TC("WORKER FUNCTION NOT FOUND. id: %u, serviceid: %u type: %s, client: %u"), context.id, context.serviceId, rec.toString(context.messageType).data, connection.m_client->id);
 			connection.SetShouldDisconnect();
 			size = ErrorSize;
 		}
 		else if (!rec.func({&connection}, {tws.id}, mi, reader, writer))
 		{
 			if (connection.SetShouldDisconnect())
-				server.m_logger.Error(TC("WORKER FUNCTION FAILED. id: %u, serviceid: %u type: %s, client: %s"), context.id, context.serviceId, rec.toString(context.messageType).data, GuidToString(connection.m_client->uid).str);
+				server.m_logger.Error(TC("WORKER FUNCTION FAILED. id: %u, serviceid: %u type: %s, client: %u"), context.id, context.serviceId, rec.toString(context.messageType).data, connection.m_client->id);
 			size = ErrorSize;
 		}
 		else
@@ -582,7 +582,7 @@ namespace uba
 				server.m_additionalWork.pop_front();
 				lock.Leave();
 
-				TrackWorkScope tws(server, work.desc);
+				TrackWorkScope tws(server, work.desc, ColorWork);
 				work.func({tws.id});
 			}
 
@@ -702,7 +702,7 @@ namespace uba
 
 		SCOPED_WRITE_LOCK(m_connectionsLock, lock);
 		m_connections.clear();
-
+		m_allClientsDisconnected = true;
 		m_workersEnabled = true;
 	}
 
@@ -838,7 +838,7 @@ namespace uba
 		}
 	}
 
-	void NetworkServer::AddWork(const WorkFunction& work, u32 count, const tchar* desc, bool highPriority)
+	void NetworkServer::AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color, bool highPriority)
 	{
 		SCOPED_WRITE_LOCK(m_additionalWorkLock, lock);
 		for (u32 i = 0; i != count; ++i)
@@ -988,7 +988,7 @@ namespace uba
 		m_additionalWork.pop_front();
 		lock.Leave();
 
-		TrackWorkScope tws(*this, work.desc);
+		TrackWorkScope tws(*this, work.desc, ColorWork);
 
 		work.func({tws.id});
 
@@ -1244,7 +1244,7 @@ namespace uba
 
 		RemoveDisconnectedConnections();
 
-		if (!m_workersEnabled)
+		if (!m_workersEnabled || m_allClientsDisconnected)
 		{
 			// Just to prevent errors in log
 			backend.SetDisconnectCallback(backendConnection, nullptr, [](void*, const Guid&, void*) {});

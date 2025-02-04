@@ -204,7 +204,8 @@ namespace uba
 
 					if (!file.memory)
 					{
-						file.trackId = m_client.TrackWorkStart(StringBuffer<512>().AppendFileName(hint.data));
+						file.trackId = m_client.TrackWorkStart(AsView(TC("ProxyFetchBegin")), ColorWork);
+						m_client.TrackWorkHint(file.trackId, StringView(hint).GetFileName());
 
 						NetworkMessage msg(m_client, ServiceId, StorageMessageType_FetchBegin, writer2);
 						writer2.WriteByte(2); // Does not want proxy but informs it is proxy
@@ -279,7 +280,7 @@ namespace uba
 										{
 											auto mif = (MessageInFlight*)userData;
 											mif->error = error;
-											mif->proxy.m_server.AddWork([mif](const WorkContext&) { mif->proxy.HandleReceivedData(*mif); }, 1, TC(""));
+											mif->proxy.m_server.AddWork([mif](const WorkContext&) { mif->proxy.HandleReceivedData(*mif); }, 1, TC("ProxyWaitMsg"), ColorWork);
 										}, mif);
 									if (!res)
 									{
@@ -287,7 +288,7 @@ namespace uba
 										mif->error = true;
 									}
 								}
-							}, 1, TC(""));
+							}, 1, TC("ProxySpawnMsg"), ColorWork);
 					}
 					else
 					{

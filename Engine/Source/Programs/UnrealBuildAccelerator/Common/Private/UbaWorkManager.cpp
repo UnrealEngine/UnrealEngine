@@ -5,12 +5,14 @@
 #include "UbaPlatform.h"
 #include "UbaThread.h"
 
+#define UBA_TRACK_WORK 0
+
 namespace uba
 {
-	u32 WorkManager::TrackWorkStart(const StringView& desc)
+	u32 WorkManager::TrackWorkStart(const StringView& desc, const Color& color)
 	{
 		if (auto t = m_workTracker.load())
-			return t->TrackWorkStart(desc);
+			return t->TrackWorkStart(desc, color);
 		return 0;
 	}
 
@@ -66,8 +68,12 @@ namespace uba
 						manager.m_work.pop_front();
 						lock.Leave();
 
+						#if UBA_TRACK_WORK
 						TrackWorkScope tws(manager, work.desc);
 						work.func({tws.id});
+						#else
+						work.func({});
+						#endif
 					}
 
 					SCOPED_WRITE_LOCK(manager.m_availableWorkersLock, lock1);
@@ -105,7 +111,7 @@ namespace uba
 	}
 
 
-	void WorkManagerImpl::AddWork(const WorkFunction& work, u32 count, const tchar* desc, bool highPriority)
+	void WorkManagerImpl::AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color, bool highPriority)
 	{
 		UBA_ASSERT(!m_workers.empty());
 		SCOPED_WRITE_LOCK(m_workLock, lock);
@@ -169,8 +175,12 @@ namespace uba
 			m_work.pop_front();
 			lock.Leave();
 
+			#if UBA_TRACK_WORK
 			TrackWorkScope tws(*this, work.desc);
 			work.func({tws.id});
+			#else
+			work.func({});
+			#endif
 		}
 	}
 

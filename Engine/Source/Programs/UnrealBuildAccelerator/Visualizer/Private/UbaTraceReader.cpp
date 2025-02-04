@@ -911,6 +911,7 @@ namespace uba
 
 			if (auto session = GetSession(out, clientUid))
 			{
+				session->storedFilesActive.try_emplace(key, u32(session->storedFiles.size()));
 				session->storedFiles.push_back({ key, size, hint, time, ~u64(0) });
 				session->storedFilesBytes += size;
 			}
@@ -944,11 +945,12 @@ namespace uba
 
 			if (auto session = GetSession(out, clientUid))
 			{
-				for (auto rit = session->storedFiles.rbegin(), rend = session->storedFiles.rend(); rit != rend; ++rit)
+				auto findIt = session->storedFilesActive.find(key);
+				if (findIt != session->storedFilesActive.end())
 				{
-					if (rit->key != key)
-						continue;
-					rit->stop = time;
+					auto& file = session->storedFiles[findIt->second];
+					file.stop = time;
+					session->storedFilesActive.erase(findIt);
 					break;
 				}
 			}
@@ -998,6 +1000,9 @@ namespace uba
 			else
 				stringIndex = reader.Read7BitEncoded();
 				
+			if (out.version >= 38)
+				record.color = reader.ReadU32();
+
 			record.description = out.strings[stringIndex];
 			if (out.version < 15)
 				record.start = reader.Read7BitEncoded();
@@ -1014,17 +1019,22 @@ namespace uba
 			else
 				workIndex = u32(reader.Read7BitEncoded());
 
+			u64 stop;
+			if (out.version < 15)
+				stop = reader.Read7BitEncoded();
+			else
+				stop = time;
+
 			auto findIt = m_activeWorkRecords.find(workIndex);
 			if (findIt == m_activeWorkRecords.end())
-				return false;
+				return true;
+
 			WorkRecordLocation active = findIt->second;
 			m_activeWorkRecords.erase(findIt);
+			auto& record = out.workTracks[active.track].records[active.index];
+			record.stop = stop;
+			record.bitmapDirty = true;
 
-			TraceView::WorkRecord& record = out.workTracks[active.track].records[active.index];
-			if (out.version < 15)
-				record.stop = reader.Read7BitEncoded();
-			else
-				record.stop = time;
 			break;
 		}
 		case TraceType_ProgressUpdate:

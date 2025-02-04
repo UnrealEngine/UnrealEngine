@@ -8,11 +8,15 @@
 namespace uba
 {
 	struct StringView;
+	using Color = u32;
+	constexpr inline Color ToColor(u8 r, u8 g, u8 b) { return (r << 16) + (g << 8) + b; }
+	constexpr Color ColorWhite = ToColor(255, 255, 255);
+	constexpr Color ColorWork = ToColor(70, 70, 100);
 
 	class WorkTracker
 	{
 	public:
-		virtual u32 TrackWorkStart(const StringView& desc) = 0;
+		virtual u32 TrackWorkStart(const StringView& desc, const Color& color) = 0;
 		virtual void TrackWorkHint(u32 id, const StringView& hint) = 0;
 		virtual void TrackWorkEnd(u32 id) = 0;
 	};
@@ -26,11 +30,11 @@ namespace uba
 	{
 	public:
 		using WorkFunction = Function<void(const WorkContext& context)>;
-		virtual void AddWork(const WorkFunction& work, u32 count, const tchar* desc, bool highPriority = false) = 0;
+		virtual void AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color = ColorWork, bool highPriority = false) = 0;
 		virtual u32 GetWorkerCount() = 0;
 		virtual void DoWork(u32 count = 1) = 0;
 
-		u32 TrackWorkStart(const StringView& desc);
+		u32 TrackWorkStart(const StringView& desc, const Color& color);
 		void TrackWorkHint(u32 id, const StringView& hint);
 		void TrackWorkEnd(u32 id);
 
@@ -50,7 +54,7 @@ namespace uba
 	public:
 		WorkManagerImpl(u32 workerCount, const tchar* workerDesc = TC("UbaWorker"));
 		virtual ~WorkManagerImpl();
-		virtual void AddWork(const WorkFunction& work, u32 count, const tchar* desc, bool highPriority = false) override;
+		virtual void AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color = ColorWork, bool highPriority = false) override;
 		virtual u32 GetWorkerCount() override;
 		virtual void DoWork(u32 count = 1) override;
 		void FlushWork();
@@ -74,7 +78,8 @@ namespace uba
 
 	struct TrackWorkScope
 	{
-		TrackWorkScope(WorkManager& wm, const StringView& desc) : workManager(wm), id(wm.TrackWorkStart(desc)) {}
+		TrackWorkScope(WorkManager& wm, const StringView& desc, const Color& color) : workManager(wm), id(wm.TrackWorkStart(desc, color)) {}
+		void AddHint(const StringView& hint) { workManager.TrackWorkHint(id, hint); }
 		~TrackWorkScope() { workManager.TrackWorkEnd(id); }
 		WorkManager& workManager;
 		u32 id;
@@ -139,7 +144,7 @@ namespace uba
 				}
 			};
 		
-		AddWork(work, workCount, description, highPriority);
+		AddWork(work, workCount, description, ColorWork, highPriority);
 		work({});
 		doneEvent.IsSet();
 

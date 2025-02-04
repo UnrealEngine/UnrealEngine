@@ -130,10 +130,10 @@ namespace uba
 		return true;
 	}
 
-	u32 Trace::TrackWorkStart(const StringView& desc)
+	u32 Trace::TrackWorkStart(const StringView& desc, const Color& color)
 	{
 		u32 workId = m_workCounter++;
-		WorkBegin(workId, desc);
+		WorkBegin(workId, desc, color);
 		return workId;
 	}
 
@@ -376,12 +376,13 @@ namespace uba
 		writer.WriteCasKey(key);
 	}
 
-	void Trace::WorkBegin(u32 workIndex, const StringView& desc)
+	void Trace::WorkBegin(u32 workIndex, const StringView& desc, const Color& color)
 	{
 		u32 stringIndex = AddString(desc);
 		BEGIN_TRACE_ENTRY(WorkBegin);
 		writer.Write7BitEncoded(workIndex);
 		writer.Write7BitEncoded(stringIndex);
+		writer.WriteU32(color);
 	}
 
 	void Trace::WorkHint(u32 workIndex, const StringView& hint)

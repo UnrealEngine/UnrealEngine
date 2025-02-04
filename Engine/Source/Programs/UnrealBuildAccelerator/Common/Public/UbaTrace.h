@@ -68,9 +68,6 @@ namespace uba
 		#undef UBA_TRACE_TYPE
 	};
 
-	using Color = u32;
-	inline Color toColor(u8 r, u8 g, u8 b) { return (r << 16) + (g << 8) + b; }
-
 	static constexpr u32 TraceVersion = 38;
 	static constexpr u32 TraceReadCompatibilityVersion = 6;
 
@@ -101,7 +98,7 @@ namespace uba
 		void FileFetchEnd(u32 clientId, const CasKey& key);
 		void FileStoreBegin(u32 clientId, const CasKey& key, u64 size, const StringView& hint, bool detailed);
 		void FileStoreEnd(u32 clientId, const CasKey& key);
-		void WorkBegin(u32 workIndex, const StringView& desc);
+		void WorkBegin(u32 workIndex, const StringView& desc, const Color& color);
 		void WorkHint(u32 workIndex, const StringView& hint);
 		void WorkEnd(u32 workIndex);
 		void ProgressUpdate(u32 processesTotal, u32 processesDone, u32 errorCount);
@@ -115,7 +112,7 @@ namespace uba
 
 		bool StopWrite(const tchar* writeFileName);
 
-		virtual u32 TrackWorkStart(const StringView& desc) final override;
+		virtual u32 TrackWorkStart(const StringView& desc, const Color& color) final override;
 		virtual void TrackWorkHint(u32 id, const StringView& hint) final override;
 		virtual void TrackWorkEnd(u32 id) final override;
 

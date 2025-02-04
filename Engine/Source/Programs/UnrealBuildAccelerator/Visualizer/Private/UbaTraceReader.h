@@ -64,6 +64,8 @@ namespace uba
 			Vector<WorkRecordLogEntry> entries;
 			HBITMAP bitmap = 0;
 			u32 bitmapOffset = 0;
+			u32 color = ColorWork;
+			bool bitmapDirty = true;
 		};
 
 		struct WorkTrack
@@ -98,6 +100,7 @@ namespace uba
 			Vector<TString> summary;
 			UnorderedMap<CasKey, u32> fetchedFilesActive;
 			Vector<FileTransfer> fetchedFiles;
+			UnorderedMap<CasKey, u32> storedFilesActive;
 			Vector<FileTransfer> storedFiles;
 			TString notification;
 			u64 fetchedFilesBytes = 0;

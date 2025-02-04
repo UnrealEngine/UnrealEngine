@@ -22,6 +22,7 @@ namespace uba
 		Popup_CopyProcessInfo,
 		Popup_CopyProcessLog,
 		Popup_CopyProcessBreadcrumbs,
+		Popup_CopyWorkInfo,
 		Popup_Replay,
 		Popup_Pause,
 		Popup_Play,
@@ -471,8 +472,6 @@ namespace uba
 			m_processBrushes[0].cacheFetch = CreateSolidBrush(RGB(24, 112, 110));
 			m_processBrushes[1].cacheFetch = CreateSolidBrush(RGB(31, 143, 138));
 
-			m_workBrush = CreateSolidBrush(RGB(70, 70, 100));
-
 			m_backgroundBrush = CreateSolidBrush(0x00252526);
 			m_separatorPen = CreatePen(PS_SOLID, 1, RGB(50, 50, 50));
 			m_tooltipBackgroundBrush = CreateSolidBrush(0x00404040);
@@ -507,8 +506,6 @@ namespace uba
 
 			m_processBrushes[0].cacheFetch = CreateSolidBrush(RGB(150, 150, 200));
 			m_processBrushes[1].cacheFetch = CreateSolidBrush(RGB(170, 170, 200));
-
-			m_workBrush = CreateSolidBrush(RGB(150, 150, 200));
 
 			m_backgroundBrush = GetSysColorBrush(0);
 			m_separatorPen = CreatePen(PS_SOLID, 1, RGB(180, 180, 180));
@@ -754,7 +751,7 @@ namespace uba
 		for (auto& workTrack : m_traceView.workTracks)
 			for (auto& work : workTrack.records)
 			{
-					//work.bitmapDirty = true;
+					work.bitmapDirty = true;
 					if (full)
 						work.bitmap = 0;
 			}
@@ -940,7 +937,7 @@ namespace uba
 		HBITMAP nullBmp = CreateCompatibleBitmap(hdc, 1, 1);
 		HBITMAP oldBmp = (HBITMAP)SelectObject(textDC, nullBmp);
 		HBITMAP lastSelectedBitmap = 0;
-		HBRUSH lastSelectedBrush = 0;
+		//HBRUSH lastSelectedBrush = 0;
 
 		u64 lastStop = 0;
 
@@ -1521,20 +1518,26 @@ namespace uba
 						int posX = int(m_scrollPosX) + progressRect.left;
 						for (auto& work : workTrack.records)
 						{
+							auto inc = MakeGuard([&](){ ++workIndex; });
+
 							if (work.start == work.stop)
-							{
-								++workIndex;
 								continue;
-							}
 
 							float startTime = TimeToS(work.start);
 
 							int left = posX + int(startTime * scaleX);
 
 							if (left >= progressRect.right)
-							{
-								++workIndex;
 								continue;
+
+							if (!m_filterString.empty())
+							{
+								bool keep = Contains(work.description, m_filterString.c_str());
+								if (!keep)
+									for (auto& en : work.entries)
+										keep |= Contains(en.text, m_filterString.c_str());
+								if (!keep)
+									continue;
 							}
 
 							HBRUSH brush;
@@ -1544,7 +1547,13 @@ namespace uba
 							bool done = stop != ~u64(0);
 							if (done)
 							{
-								brush = m_workBrush;
+								auto insres = m_coloredBrushes.try_emplace(work.color);
+								if (insres.second)
+								{
+									auto c = (u8*)&work.color;
+									insres.first->second = CreateSolidBrush(RGB(c[2], c[1], c[0]));
+								}
+								brush = insres.first->second;
 							}
 							else
 							{
@@ -1554,10 +1563,7 @@ namespace uba
 
 							float stopTime = TimeToS(stop);
 							if ((stopTime - startTime) * scaleX < 0.05f)
-							{
-								++workIndex;
 								continue;
-							}
 
 							RECT rect;
 							rect.left = left;
@@ -1566,21 +1572,15 @@ namespace uba
 							rect.bottom = rectBottom - 1;
 
 							if (rect.right <= progressRect.left)
-							{
-								++workIndex;
 								continue;
-							}
 
 							rect.right = Max(int(rect.right), left + 1);
 
 							bool selected = m_workSelected && m_workTrack == trackIndex && m_workIndex == workIndex;
 							if (selected)
-								selectedWork = work;
-
-							if (lastSelectedBrush != brush)
 							{
-								SelectObject(hdc, brush);
-								lastSelectedBrush = brush;
+								selectedWork = work;
+								work.bitmapDirty = true;
 							}
 
 							--rect.top;
@@ -1594,31 +1594,33 @@ namespace uba
 							int processWidth = rect.right - rect.left;
 							if (shouldDrawText && m_config.ShowProcessText && processWidth > 3)
 							{
-								if (!work.bitmap)
+								if (work.bitmapDirty)
 								{
-									if (m_lastBitmapOffset == BitmapCacheHeight)
+									if (!work.bitmap)
 									{
-										if (m_lastBitmap)
-											m_textBitmaps.push_back(m_lastBitmap);
+										if (m_lastBitmapOffset == BitmapCacheHeight)
+										{
+											if (m_lastBitmap)
+												m_textBitmaps.push_back(m_lastBitmap);
 
-										m_lastBitmapOffset = 0;
-										m_lastBitmap = CreateCompatibleBitmap(hdc, 256, BitmapCacheHeight);
+											m_lastBitmapOffset = 0;
+											m_lastBitmap = CreateCompatibleBitmap(hdc, 256, BitmapCacheHeight);
+										}
+										work.bitmap = m_lastBitmap;
+										work.bitmapOffset = m_lastBitmapOffset;
+										m_lastBitmapOffset += m_processFont.height;
 									}
-									SelectObject(textDC, m_lastBitmap);
+									if (lastSelectedBitmap != work.bitmap)
+									{
+										SelectObject(textDC, work.bitmap);
+										lastSelectedBitmap = work.bitmap;
+									}
 
-									RECT rect2{ 0,m_lastBitmapOffset,256, m_lastBitmapOffset + m_processFont.height };
+									RECT rect2{ 0,int(work.bitmapOffset), 256, int(work.bitmapOffset) + m_processFont.height };
 
-									FillRect(textDC, &rect2, m_workBrush);
+									FillRect(textDC, &rect2, brush);
 									ExtTextOutW(textDC, rect2.left, rect2.top, ETO_CLIPPED, &rect2, work.description, int(wcslen(work.description)), NULL);
-									work.bitmap = m_lastBitmap;
-									work.bitmapOffset = m_lastBitmapOffset;
-									m_lastBitmapOffset += m_processFont.height;
-								}
-
-								if (lastSelectedBitmap != work.bitmap)
-								{
-									SelectObject(textDC, work.bitmap);
-									lastSelectedBitmap = work.bitmap;
+									work.bitmapDirty = false;
 								}
 
 								int width = Min(processWidth, 256);
@@ -1647,7 +1649,6 @@ namespace uba
 									BitBlt(hdc, rect.left, rect.top + bltOffsetY, width, height, textDC, bitmapOffsetX, bitmapOffsetY, SRCCOPY);
 								}
 							}
-							++workIndex;
 						}
 					}
 					++trackIndex;
@@ -2413,11 +2414,11 @@ namespace uba
 
 			int fileWidth = 700;
 
-			auto drawFiles = [&](const wchar_t* fileType, Vector<TraceView::FileTransfer>& files, u64 count, u64 bytes, u32& maxVisibleFiles)
+			auto drawFiles = [&](const wchar_t* fileType, Vector<TraceView::FileTransfer>& files, u64 count, u64 bytes, u64 activeCount, u32& maxVisibleFiles)
 				{
 					textRect.left = posX;
 					textRect.right = posX + fileWidth;
-					drawText(L"%ls Files: %u (%s)", fileType, u32(count), BytesToText(bytes));
+					drawText(L"%ls Files: %u (%u) %s", fileType, u32(count), u32(activeCount), BytesToText(bytes));
 					u32 fileCount = 0;
 					for (auto rit = files.rbegin(), rend = files.rend(); rit != rend; ++rit)
 					{
@@ -2449,11 +2450,11 @@ namespace uba
 
 			posY = startPosY;
 			posX += 150;
-			drawFiles(L"Fetched", fetchedFiles, session.fetchedFiles.size(), session.fetchedFilesBytes, session.maxVisibleFiles);
+			drawFiles(L"Fetched", fetchedFiles, session.fetchedFiles.size(), session.fetchedFilesBytes, session.fetchedFilesActive.size(), session.maxVisibleFiles);
 			int posY2 = posY;
 			posY = startPosY;
 			posX += fileWidth;
-			drawFiles(L"Stored", session.storedFiles, session.storedFiles.size(), session.storedFilesBytes, session.maxVisibleFiles);
+			drawFiles(L"Stored", session.storedFiles, session.storedFiles.size(), session.storedFilesBytes, session.storedFilesActive.size(), session.maxVisibleFiles);
 			posY = Max(posY, Max(posY1, posY2));
 		}
 		else
@@ -2809,13 +2810,23 @@ namespace uba
 						int posX = int(m_scrollPosX) + progressRect.left;
 						for (auto& work : workTrack.records)
 						{
+							auto inc = MakeGuard([&](){ ++workIndex; });
+
 							int left = posX + int(float(TimeToS(work.start)) * scaleX);
 
 							if (left >= progressRect.right)
-							{
-								++workIndex;
 								continue;
+
+							if (!m_filterString.empty())
+							{
+								bool keep = Contains(work.description, m_filterString.c_str());
+								if (!keep)
+									for (auto& en : work.entries)
+										keep |= Contains(en.text, m_filterString.c_str());
+								if (!keep)
+									continue;
 							}
+
 							if (left < progressRect.left)
 								left = progressRect.left;
 
@@ -2829,10 +2840,8 @@ namespace uba
 							rect.right = posX + int(float(TimeToS(stopTime)) * scaleX);
 
 							if (rect.right <= progressRect.left)
-							{
-								++workIndex;
 								continue;
-							}
+
 							rect.right = Max(int(rect.right), left + 1);
 							rect.top = posY;
 							rect.bottom = posY + int(float(18) * m_zoomValue);
@@ -2844,7 +2853,6 @@ namespace uba
 								outResult.workSelected = true;
 								return;
 							}
-							++workIndex;
 						}
 					}
 					++trackIndex;
@@ -2913,6 +2921,16 @@ namespace uba
 
 			PrintCacheWriteStats(out, process.id);
 		}
+	}
+
+	void Visualizer::WriteWorkStats(Logger& out, const TraceView::WorkRecord& record)
+	{
+		out.Info(L"  %ls", record.description);
+		out.Info(L"  Start:     %ls", TimeToText(record.start, true).str);
+		if (record.stop != ~u64(0))
+			out.Info(L"  Duration:  %ls", TimeToText(record.stop - record.start, true).str);
+		for (auto& e : record.entries)
+			out.Info(L"   %ls (%ls)", e.text, TimeToText(e.time - record.start).str);
 	}
 
 	void Visualizer::CopyTextToClipboard(const TString& str)
@@ -3522,6 +3540,10 @@ namespace uba
 					AppendMenuW(hMenu, MF_STRING, Popup_CopyProcessBreadcrumbs, L"Copy Process &Breadcrumbs");
 				AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
 			}
+			else if (m_workSelected)
+			{
+				AppendMenuW(hMenu, MF_STRING, Popup_CopyWorkInfo, L"&Copy Work Info");
+			}
 
 			if (!m_traceView.sessions.empty())
 			{
@@ -3688,6 +3710,15 @@ namespace uba
 			{
 				const TraceView::Process& process = m_traceView.GetProcess(m_processSelectedLocation);
 				CopyTextToClipboard(process.breadcrumbs);
+				break;
+			}
+			case Popup_CopyWorkInfo:
+			{
+				TString str;
+				WriteTextLogger logger(str);
+				auto& record = m_traceView.workTracks[m_workTrack].records[m_workIndex];
+				WriteWorkStats(logger, record);
+				CopyTextToClipboard(str);
 				break;
 			}
 			}
