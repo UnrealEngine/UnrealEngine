@@ -78,9 +78,6 @@ void FIKRigEditor::StartupModule()
 	// custom retargeter global details
 	PropertyEditorModule.RegisterCustomClassLayout(UIKRetargetGlobalSettings::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FRetargetGlobalSettingsCustomization::MakeInstance));
 	ClassesToUnregisterOnShutdown.Add(UIKRetargetGlobalSettings::StaticClass()->GetFName());
-	// custom retargeter op stack details
-	PropertyEditorModule.RegisterCustomClassLayout(URetargetOpStack::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FRetargetOpStackCustomization::MakeInstance));
-	ClassesToUnregisterOnShutdown.Add(URetargetOpStack::StaticClass()->GetFName());
 
 	// register a thumbnail renderer for the assets
 	UThumbnailManager::Get().RegisterCustomRenderer(UIKRigDefinition::StaticClass(), UIKRigThumbnailRenderer::StaticClass());

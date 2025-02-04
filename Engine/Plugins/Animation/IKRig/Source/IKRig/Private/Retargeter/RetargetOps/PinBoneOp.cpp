@@ -38,13 +38,13 @@ const FTransform& FPinBoneData::GetParentTransform(int32 BoneIndex, const FRetar
 	return Pose[ParentIndex];
 }
 
-void FPinBoneData::CachePinData(ERetargetSourceOrTarget InSkeletonToCopyFrom, const UIKRetargetProcessor* Processor)
+void FPinBoneData::CachePinData(ERetargetSourceOrTarget InSkeletonToCopyFrom, const FIKRetargetProcessor& Processor)
 {
-	SourceScaleFactor = Processor->GetGlobalSettings().SourceScaleFactor;
+	SourceScaleFactor = Processor.GetGlobalSettings().SourceScaleFactor;
 
     // get skeletons we are copying from/to
-    const FRetargetSkeleton& SkeletonToCopyFrom = Processor->GetSkeleton(InSkeletonToCopyFrom);
-    const FRetargetSkeleton& SkeletonToCopyTo = Processor->GetSkeleton(ERetargetSourceOrTarget::Target);
+    const FRetargetSkeleton& SkeletonToCopyFrom = Processor.GetSkeleton(InSkeletonToCopyFrom);
+    const FRetargetSkeleton& SkeletonToCopyTo = Processor.GetSkeleton(ERetargetSourceOrTarget::Target);
 
 	// get relevant transforms from the retarget poses
 	FTransform BoneToCopyFromParentRefPoseGlobal = GetParentTransform(BoneToCopyFrom.BoneIndex, SkeletonToCopyFrom, SkeletonToCopyFrom.RetargetGlobalPose);
@@ -60,18 +60,19 @@ void FPinBoneData::CachePinData(ERetargetSourceOrTarget InSkeletonToCopyFrom, co
     LocalRefPoseBoneToCopyTo = BoneToCopyToParentRefPoseGlobal.GetRelativeTransform(BoneToCopyToRefPoseGlobal);
 }
 
-bool UPinBoneOp::Initialize(
-	const UIKRetargetProcessor* Processor,
+bool FIKRetargetPinBoneOp::Initialize(
+	const FIKRetargetProcessor& Processor,
 	const FRetargetSkeleton& SourceSkeleton,
 	const FTargetSkeleton& TargetSkeleton,
 	FIKRigLogger& Log)
 {
 	bool bFullyInitialized = true;
-	for (FPinBoneData& PinData : BonesToPin)
+	
+	for (FPinBoneData& PinData : Settings.BonesToPin)
 	{
 		PinData.BoneToCopyTo.BoneIndex = TargetSkeleton.FindBoneIndexByName(PinData.BoneToCopyTo.BoneName);
 		
-		if (PinTo == ERetargetSourceOrTarget::Source)
+		if (Settings.SkeletonToCopyFrom == ERetargetSourceOrTarget::Source)
 		{
 			PinData.BoneToCopyFrom.BoneIndex = SourceSkeleton.FindBoneIndexByName(PinData.BoneToCopyFrom.BoneName);
 		}
@@ -105,7 +106,7 @@ bool UPinBoneOp::Initialize(
 #if WITH_EDITOR
 	if (bFullyInitialized)
 	{
-		Message = FText::Format(LOCTEXT("ReadyToRun", "Pinning {0} bones."), FText::AsNumber(BonesToPin.Num()));
+		Message = FText::Format(LOCTEXT("ReadyToRun", "Pinning {0} bones."), FText::AsNumber(Settings.BonesToPin.Num()));
 	}
 	else
 	{
@@ -118,17 +119,18 @@ bool UPinBoneOp::Initialize(
 #endif
 
 	// always treat this op as "initialized", individual pins will only execute if their prerequisites are met
+	bIsInitialized = true;
 	return true;
 }
 
-void UPinBoneOp::Run(
-	const UIKRetargetProcessor* Processor,
+void FIKRetargetPinBoneOp::Run(
+	const FIKRetargetProcessor& Processor,
 	const TArray<FTransform>& InSourceGlobalPose,
 	TArray<FTransform>& OutTargetGlobalPose)
 {
-	const TArray<FTransform>& PoseToCopyFrom = PinTo == ERetargetSourceOrTarget::Source ? InSourceGlobalPose : OutTargetGlobalPose;
+	const TArray<FTransform>& PoseToCopyFrom = Settings.SkeletonToCopyFrom == ERetargetSourceOrTarget::Source ? InSourceGlobalPose : OutTargetGlobalPose;
 	
-	for (FPinBoneData& PinData : BonesToPin)
+	for (FPinBoneData& PinData : Settings.BonesToPin)
 	{
 		bool bValidBoneToCopyFrom = PoseToCopyFrom.IsValidIndex(PinData.BoneToCopyFrom.BoneIndex);
 		bool bValidBoneToCopyTo = OutTargetGlobalPose.IsValidIndex(PinData.BoneToCopyTo.BoneIndex);
@@ -138,34 +140,178 @@ void UPinBoneOp::Run(
 		}
 
 		// recache the offsets if the source is scaled differently
-		if (!FMath::IsNearlyEqual(PinData.SourceScaleFactor, Processor->GetGlobalSettings().SourceScaleFactor))
+		if (!FMath::IsNearlyEqual(PinData.SourceScaleFactor, Processor.GetGlobalSettings().SourceScaleFactor))
 		{
-			PinData.CachePinData(PinTo, Processor);
+			PinData.CachePinData(Settings.SkeletonToCopyFrom, Processor);
 		}
 
 		// calculate new transform for bone to pin
 		const FTransform NewTransform = GetNewBoneTransform(PinData, Processor, InSourceGlobalPose, OutTargetGlobalPose);
 		// apply static local and global offsets
-		const FTransform Result = LocalOffset * (NewTransform * GlobalOffset);
+		const FTransform Result = Settings.LocalOffset * (NewTransform * Settings.GlobalOffset);
 
 		// store result in output pose
 		FTransform& BoneToCopyToTransform = OutTargetGlobalPose[PinData.BoneToCopyTo.BoneIndex];
-		if (bCopyTranslation)
+		if (Settings.bCopyTranslation)
 		{
 			BoneToCopyToTransform.SetTranslation(Result.GetLocation());
 		}
-		if (bCopyRotation)
+		if (Settings.bCopyRotation)
 		{
 			BoneToCopyToTransform.SetRotation(Result.GetRotation());
 		}
-		if (bCopyScale)
+		if (Settings.bCopyScale)
 		{
 			BoneToCopyToTransform.SetScale3D(Result.GetScale3D());
 		}
 	}
 }
 
-void UPinBoneOp::Serialize(FArchive& Ar)
+FIKRetargetOpSettingsBase* FIKRetargetPinBoneOp::GetSettings()
+{
+	return &Settings;
+}
+
+const UScriptStruct* FIKRetargetPinBoneOp::GetSettingsType() const
+{
+	return FIKRetargetPinBoneOpSettings::StaticStruct();
+}
+
+USkeleton* FIKRetargetPinBoneOp::GetSkeleton(bool& bInvalidSkeletonIsError, const IPropertyHandle* PropertyHandle)
+{
+#if WITH_EDITOR
+	if (FIKRetargetPinBoneOp* RunningInstance = static_cast<FIKRetargetPinBoneOp*>(EditorInstance))
+	{
+		FName PropertyName = PropertyHandle->GetProperty()->GetFName();
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(FPinBoneData, BoneToCopyTo))
+		{
+			const USkeleton* Skeleton = RunningInstance->Settings.SkeletonToCopyFrom == ERetargetSourceOrTarget::Source ? RunningInstance->TargetSkeletonAsset : RunningInstance->SourceSkeletonAsset;
+			return const_cast<USkeleton*>(Skeleton);
+		}
+
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(FPinBoneData, BoneToCopyFrom))
+		{
+			const USkeleton* Skeleton = RunningInstance->Settings.SkeletonToCopyFrom == ERetargetSourceOrTarget::Target ? RunningInstance->TargetSkeletonAsset : RunningInstance->SourceSkeletonAsset;
+			return const_cast<USkeleton*>(Skeleton);
+		}
+	}
+#endif
+	
+	ensureMsgf(false, TEXT("PinBoneOp unable to get skeleton for UI widget."));
+	return nullptr;
+}
+
+FTransform FIKRetargetPinBoneOp::GetNewBoneTransform(
+	const FPinBoneData& PinData,
+	const FIKRetargetProcessor& Processor,
+	const TArray<FTransform>& InSourceGlobalPose,
+	TArray<FTransform>& OutTargetGlobalPose) const
+{
+	const TArray<FTransform>& PoseToCopyFrom = Settings.SkeletonToCopyFrom == ERetargetSourceOrTarget::Source ? InSourceGlobalPose : OutTargetGlobalPose;
+	const FRetargetSkeleton& CopyFrom = Processor.GetSkeleton(Settings.SkeletonToCopyFrom);
+	const FRetargetSkeleton& CopyTo = Processor.GetSkeleton(ERetargetSourceOrTarget::Target);
+
+	// get the current translational offset of BoneToCopyFrom relative to it's parent
+	auto GetBoneToCopyFromCurrentVector = [PoseToCopyFrom, CopyFrom, PinData]()
+	{
+		const FTransform& BoneToCopyFromCurrent = PoseToCopyFrom[PinData.BoneToCopyFrom.BoneIndex];
+		const FTransform& ParentOfBoneToCopyFromCurrent = FPinBoneData::GetParentTransform(PinData.BoneToCopyFrom.BoneIndex, CopyFrom, PoseToCopyFrom);
+		return BoneToCopyFromCurrent.GetTranslation() - ParentOfBoneToCopyFromCurrent.GetTranslation();
+	};
+	
+	// the resulting offset to return
+	FTransform Result = FTransform::Identity;
+
+	// generate translational offset
+	switch (Settings.TranslationMode)
+	{
+	case EPinBoneTranslationMode::CopyGlobalPosition:
+		{
+			Result.SetTranslation(PoseToCopyFrom[PinData.BoneToCopyFrom.BoneIndex].GetTranslation());
+			break;
+		}
+		
+	case EPinBoneTranslationMode::CopyGlobalPositionAndMaintainOffset:
+		{
+			const FTransform BoneToCopyFromTransform = PoseToCopyFrom[PinData.BoneToCopyFrom.BoneIndex];
+			Result.SetTranslation((PinData.OffsetFromBoneToCopyFromInRefPose * BoneToCopyFromTransform).GetTranslation());
+			break;
+		}
+		
+	case EPinBoneTranslationMode::CopyLocalPosition:
+		{
+			const FVector BoneToCopyFromCurrentVector = GetBoneToCopyFromCurrentVector();
+			const FTransform& ParentOfBoneToCopyToCurrent = FPinBoneData::GetParentTransform(PinData.BoneToCopyTo.BoneIndex, CopyTo, OutTargetGlobalPose);
+			Result.SetTranslation(ParentOfBoneToCopyToCurrent.GetTranslation() + BoneToCopyFromCurrentVector);
+			break;
+		}
+		
+	case EPinBoneTranslationMode::CopyLocalPositionRelativeOffset:
+		{
+			const double RestPoseLengthDifference = PinData.LocalRefPoseBoneToCopyTo.GetTranslation().Size() - PinData.LocalRefPoseBoneToCopyFrom.GetTranslation().Size();
+			const FVector BoneToCopyFromTranslationCurrent = GetBoneToCopyFromCurrentVector();
+			double CurrentLength;
+			FVector BoneToCopyFromTranslationNorm;
+			BoneToCopyFromTranslationCurrent.ToDirectionAndLength(BoneToCopyFromTranslationNorm, CurrentLength);
+			const FVector BoneToCopyFromRelativeOffset = BoneToCopyFromTranslationNorm * (CurrentLength + RestPoseLengthDifference);
+		
+			const FTransform& ParentOfBoneToCopyToCurrent = FPinBoneData::GetParentTransform(PinData.BoneToCopyTo.BoneIndex, CopyTo, OutTargetGlobalPose);
+			Result.SetTranslation(ParentOfBoneToCopyToCurrent.GetTranslation() + BoneToCopyFromRelativeOffset);
+			break;
+		}
+		
+	case EPinBoneTranslationMode::CopyLocalPositionRelativeScaled:
+		{
+			const FVector BoneToCopyFromTranslationCurrent = GetBoneToCopyFromCurrentVector();
+			double LengthOfBoneToCopyFromCurrent;
+			FVector BoneToCopyFromTranslationNorm;
+			BoneToCopyFromTranslationCurrent.ToDirectionAndLength(BoneToCopyFromTranslationNorm, LengthOfBoneToCopyFromCurrent);
+			
+			const double LengthOfBoneToCopyFromInRefPose = PinData.LocalRefPoseBoneToCopyFrom.GetTranslation().Size();
+			const double BoneLengthScaleFactor = LengthOfBoneToCopyFromCurrent / LengthOfBoneToCopyFromInRefPose;
+			
+			const double LengthOfBoneToCopyToInRefPose = PinData.LocalRefPoseBoneToCopyTo.GetTranslation().Size();
+			const FVector BoneToCopyFromRelativeOffset = BoneToCopyFromTranslationNorm * (LengthOfBoneToCopyToInRefPose * BoneLengthScaleFactor);
+		
+			const FTransform& ParentOfBoneToCopyToCurrent = FPinBoneData::GetParentTransform(PinData.BoneToCopyTo.BoneIndex, CopyTo, OutTargetGlobalPose);
+			Result.SetTranslation(ParentOfBoneToCopyToCurrent.GetTranslation() + BoneToCopyFromRelativeOffset);
+			
+			break;
+		}
+		
+	default:
+		ensureAlwaysMsgf(false, TEXT("Missing translation offset mode."));
+		break;
+	}
+
+	// generate rotational offset
+	switch (Settings.RotationMode)
+	{
+	case EPinBoneRotationMode::CopyGlobalRotation:
+		{
+			Result.SetRotation(PoseToCopyFrom[PinData.BoneToCopyFrom.BoneIndex].GetRotation());
+			break;
+		}
+	case EPinBoneRotationMode::MaintainOffsetFromBoneToCopyFrom:
+		{
+			const FTransform& BoneToCopyFromRefPoseGlobal = CopyFrom.RetargetGlobalPose[PinData.BoneToCopyFrom.BoneIndex];
+			const FTransform& BoneToCopyToRefPoseGlobal = CopyTo.RetargetGlobalPose[PinData.BoneToCopyTo.BoneIndex];
+			const FTransform Offset = BoneToCopyFromRefPoseGlobal.GetRelativeTransform(BoneToCopyToRefPoseGlobal);
+			const FTransform BoneToCopyFromTransform = PoseToCopyFrom[PinData.BoneToCopyFrom.BoneIndex];
+			Result.SetRotation((Offset * BoneToCopyFromTransform).GetRotation());
+			break;
+		}
+		
+	default:
+		ensureAlwaysMsgf(false, TEXT("Missing rotation offset mode."));
+		break;
+	}
+
+	return Result;
+}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void UDEPRECATED_PinBoneOp::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 	Ar.UsingCustomVersion(FIKRigObjectVersion::GUID);
@@ -173,11 +319,8 @@ void UPinBoneOp::Serialize(FArchive& Ar)
 #if WITH_EDITORONLY_DATA
 	if (Ar.IsLoading())
 	{
-		
 		if (Ar.CustomVer(FIKRigObjectVersion::GUID) < FIKRigObjectVersion::PinBoneTypeAndOffsetsUpgraded)
 		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 			// load the boolean "bMaintainOffset" and convert it into the equivalent translation and rotation offset modes
 			if (bMaintainOffset_DEPRECATED)
 			{
@@ -224,143 +367,10 @@ void UPinBoneOp::Serialize(FArchive& Ar)
 			default:
 				break;
 			}
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 #endif
 }
-
-USkeleton* UPinBoneOp::GetSkeleton(bool& bInvalidSkeletonIsError, const IPropertyHandle* PropertyHandle)
-{
-#if WITH_EDITOR
-	if (UPinBoneOp* RunningInstance = Cast<UPinBoneOp>(EditorInstance))
-	{
-		FName PropertyName = PropertyHandle->GetProperty()->GetFName();
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(FPinBoneData, BoneToCopyTo))
-		{
-			const USkeleton* Skeleton = RunningInstance->PinTo == ERetargetSourceOrTarget::Source ? RunningInstance->TargetSkeletonAsset : RunningInstance->SourceSkeletonAsset;
-			return const_cast<USkeleton*>(Skeleton);
-		}
-
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(FPinBoneData, BoneToCopyFrom))
-		{
-			const USkeleton* Skeleton = RunningInstance->PinTo == ERetargetSourceOrTarget::Target ? RunningInstance->TargetSkeletonAsset : RunningInstance->SourceSkeletonAsset;
-			return const_cast<USkeleton*>(Skeleton);
-		}
-	}
-#endif
-	
-	ensureMsgf(false, TEXT("UPinBoneOp unable to get skeleton for UI widget."));
-	return nullptr;
-}
-
-FTransform UPinBoneOp::GetNewBoneTransform(
-	const FPinBoneData& PinData,
-	const UIKRetargetProcessor* Processor,
-	const TArray<FTransform>& InSourceGlobalPose,
-	TArray<FTransform>& OutTargetGlobalPose) const
-{
-	const TArray<FTransform>& PoseToCopyFrom = PinTo == ERetargetSourceOrTarget::Source ? InSourceGlobalPose : OutTargetGlobalPose;
-	const FRetargetSkeleton& SkeletonToCopyFrom = Processor->GetSkeleton(PinTo);
-	const FRetargetSkeleton& SkeletonToCopyTo = Processor->GetSkeleton(ERetargetSourceOrTarget::Target);
-
-	// get the current translational offset of BoneToCopyFrom relative to it's parent
-	auto GetBoneToCopyFromCurrentVector = [PoseToCopyFrom, SkeletonToCopyFrom, PinData]()
-	{
-		const FTransform& BoneToCopyFromCurrent = PoseToCopyFrom[PinData.BoneToCopyFrom.BoneIndex];
-		const FTransform& ParentOfBoneToCopyFromCurrent = FPinBoneData::GetParentTransform(PinData.BoneToCopyFrom.BoneIndex, SkeletonToCopyFrom, PoseToCopyFrom);
-		return BoneToCopyFromCurrent.GetTranslation() - ParentOfBoneToCopyFromCurrent.GetTranslation();
-	};
-	
-	// the resulting offset to return
-	FTransform Result = FTransform::Identity;
-
-	// generate translational offset
-	switch (TranslationMode)
-	{
-	case EPinBoneTranslationMode::CopyGlobalPosition:
-		{
-			Result.SetTranslation(PoseToCopyFrom[PinData.BoneToCopyFrom.BoneIndex].GetTranslation());
-			break;
-		}
-		
-	case EPinBoneTranslationMode::CopyGlobalPositionAndMaintainOffset:
-		{
-			const FTransform BoneToCopyFromTransform = PoseToCopyFrom[PinData.BoneToCopyFrom.BoneIndex];
-			Result.SetTranslation((PinData.OffsetFromBoneToCopyFromInRefPose * BoneToCopyFromTransform).GetTranslation());
-			break;
-		}
-		
-	case EPinBoneTranslationMode::CopyLocalPosition:
-		{
-			const FVector BoneToCopyFromCurrentVector = GetBoneToCopyFromCurrentVector();
-			const FTransform& ParentOfBoneToCopyToCurrent = FPinBoneData::GetParentTransform(PinData.BoneToCopyTo.BoneIndex, SkeletonToCopyTo, OutTargetGlobalPose);
-			Result.SetTranslation(ParentOfBoneToCopyToCurrent.GetTranslation() + BoneToCopyFromCurrentVector);
-			break;
-		}
-		
-	case EPinBoneTranslationMode::CopyLocalPositionRelativeOffset:
-		{
-			const double RestPoseLengthDifference = PinData.LocalRefPoseBoneToCopyTo.GetTranslation().Size() - PinData.LocalRefPoseBoneToCopyFrom.GetTranslation().Size();
-			const FVector BoneToCopyFromTranslationCurrent = GetBoneToCopyFromCurrentVector();
-			double CurrentLength;
-			FVector BoneToCopyFromTranslationNorm;
-			BoneToCopyFromTranslationCurrent.ToDirectionAndLength(BoneToCopyFromTranslationNorm, CurrentLength);
-			const FVector BoneToCopyFromRelativeOffset = BoneToCopyFromTranslationNorm * (CurrentLength + RestPoseLengthDifference);
-		
-			const FTransform& ParentOfBoneToCopyToCurrent = FPinBoneData::GetParentTransform(PinData.BoneToCopyTo.BoneIndex, SkeletonToCopyTo, OutTargetGlobalPose);
-			Result.SetTranslation(ParentOfBoneToCopyToCurrent.GetTranslation() + BoneToCopyFromRelativeOffset);
-			break;
-		}
-		
-	case EPinBoneTranslationMode::CopyLocalPositionRelativeScaled:
-		{
-			const FVector BoneToCopyFromTranslationCurrent = GetBoneToCopyFromCurrentVector();
-			double LengthOfBoneToCopyFromCurrent;
-			FVector BoneToCopyFromTranslationNorm;
-			BoneToCopyFromTranslationCurrent.ToDirectionAndLength(BoneToCopyFromTranslationNorm, LengthOfBoneToCopyFromCurrent);
-			
-			const double LengthOfBoneToCopyFromInRefPose = PinData.LocalRefPoseBoneToCopyFrom.GetTranslation().Size();
-			const double BoneLengthScaleFactor = LengthOfBoneToCopyFromCurrent / LengthOfBoneToCopyFromInRefPose;
-			
-			const double LengthOfBoneToCopyToInRefPose = PinData.LocalRefPoseBoneToCopyTo.GetTranslation().Size();
-			const FVector BoneToCopyFromRelativeOffset = BoneToCopyFromTranslationNorm * (LengthOfBoneToCopyToInRefPose * BoneLengthScaleFactor);
-		
-			const FTransform& ParentOfBoneToCopyToCurrent = FPinBoneData::GetParentTransform(PinData.BoneToCopyTo.BoneIndex, SkeletonToCopyTo, OutTargetGlobalPose);
-			Result.SetTranslation(ParentOfBoneToCopyToCurrent.GetTranslation() + BoneToCopyFromRelativeOffset);
-			
-			break;
-		}
-		
-	default:
-		ensureAlwaysMsgf(false, TEXT("Missing translation offset mode."));
-		break;
-	}
-
-	// generate rotational offset
-	switch (RotationMode)
-	{
-	case EPinBoneRotationMode::CopyGlobalRotation:
-		{
-			Result.SetRotation(PoseToCopyFrom[PinData.BoneToCopyFrom.BoneIndex].GetRotation());
-			break;
-		}
-	case EPinBoneRotationMode::MaintainOffsetFromBoneToCopyFrom:
-		{
-			const FTransform& BoneToCopyFromRefPoseGlobal = SkeletonToCopyFrom.RetargetGlobalPose[PinData.BoneToCopyFrom.BoneIndex];
-			const FTransform& BoneToCopyToRefPoseGlobal = SkeletonToCopyTo.RetargetGlobalPose[PinData.BoneToCopyTo.BoneIndex];
-			const FTransform Offset = BoneToCopyFromRefPoseGlobal.GetRelativeTransform(BoneToCopyToRefPoseGlobal);
-			const FTransform BoneToCopyFromTransform = PoseToCopyFrom[PinData.BoneToCopyFrom.BoneIndex];
-			Result.SetRotation((Offset * BoneToCopyFromTransform).GetRotation());
-			break;
-		}
-		
-	default:
-		ensureAlwaysMsgf(false, TEXT("Missing rotation offset mode."));
-		break;
-	}
-
-	return Result;
-}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

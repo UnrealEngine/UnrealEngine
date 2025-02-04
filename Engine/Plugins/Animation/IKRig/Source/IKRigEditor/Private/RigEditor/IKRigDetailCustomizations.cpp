@@ -39,7 +39,7 @@ void FStructViewerCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBu
 	}
 
 	// show the struct in the details panel
-	TSharedPtr<FStructOnScope> StructOnScope = StructViewer->GetStructOnScope();
+	const TSharedPtr<FStructOnScope>& StructOnScope = StructViewer->GetStructOnScope();
 	FName StructTitle = StructViewer->GetStructName();
 	IDetailCategoryBuilder& CategoryBuilder = DetailBuilder.EditCategory(StructTitle);
 	TArray<IDetailPropertyRow*> OutRows;

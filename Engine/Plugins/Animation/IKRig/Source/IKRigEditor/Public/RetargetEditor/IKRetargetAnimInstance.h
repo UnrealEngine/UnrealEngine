@@ -60,7 +60,7 @@ public:
 		UIKRetargeter* InIKRetargetAsset,
 		TWeakObjectPtr<USkeletalMeshComponent> InSourceMeshComponent);
 
-	UIKRetargetProcessor* GetRetargetProcessor();
+	FIKRetargetProcessor* GetRetargetProcessor();
 
 	void ForceInitializeProcessor(USkeletalMeshComponent* TargetComponent);
 

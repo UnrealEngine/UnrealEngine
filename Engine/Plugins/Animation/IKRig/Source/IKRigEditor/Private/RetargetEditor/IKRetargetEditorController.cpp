@@ -31,6 +31,7 @@
 #include "RigEditor/SIKRigOutputLog.h"
 #include "RigEditor/IKRigController.h"
 #include "ScopedTransaction.h"
+#include "RigEditor/IKRigDetailCustomizations.h"
 #include "Styling/AppStyle.h"
 
 #define LOCTEXT_NAMESPACE "IKRetargetEditorController"
@@ -475,7 +476,7 @@ bool FIKRetargetEditorController::IsEditingPoseWithAnyBoneSelected() const
 bool FIKRetargetEditorController::IsBoneRetargeted(const FName& BoneName, ERetargetSourceOrTarget SourceOrTarget) const
 {
 	// get an initialized processor
-	const UIKRetargetProcessor* Processor = GetRetargetProcessor();
+	const FIKRetargetProcessor* Processor = GetRetargetProcessor();
 	if (!(Processor && Processor->IsInitialized()))
 	{
 		return false;
@@ -488,7 +489,7 @@ bool FIKRetargetEditorController::IsBoneRetargeted(const FName& BoneName, ERetar
 FName FIKRetargetEditorController::GetChainNameFromBone(const FName& BoneName, ERetargetSourceOrTarget SourceOrTarget) const
 {
 	// get an initialized processor
-	const UIKRetargetProcessor* Processor = GetRetargetProcessor();
+	const FIKRetargetProcessor* Processor = GetRetargetProcessor();
 	if (!(Processor && Processor->IsInitialized()))
 	{
 		return NAME_None;
@@ -535,7 +536,7 @@ UDebugSkelMeshComponent* FIKRetargetEditorController::GetEditedSkeletalMesh() co
 	return CurrentlyEditingSourceOrTarget == ERetargetSourceOrTarget::Source ? SourceSkelMeshComponent : TargetSkelMeshComponent;
 }
 
-const FRetargetSkeleton& FIKRetargetEditorController::GetCurrentlyEditedSkeleton(const UIKRetargetProcessor& Processor) const
+const FRetargetSkeleton& FIKRetargetEditorController::GetCurrentlyEditedSkeleton(const FIKRetargetProcessor& Processor) const
 {
 	return Processor.GetSkeleton(CurrentlyEditingSourceOrTarget);
 }
@@ -599,7 +600,7 @@ void FIKRetargetEditorController::GetGlobalRetargetPoseOfImmediateChildren(
 	}
 }
 
-UIKRetargetProcessor* FIKRetargetEditorController::GetRetargetProcessor() const
+FIKRetargetProcessor* FIKRetargetEditorController::GetRetargetProcessor() const
 {	
 	if(UIKRetargetAnimInstance* AnimInstance = TargetAnimInstance.Get())
 	{
@@ -611,7 +612,7 @@ UIKRetargetProcessor* FIKRetargetEditorController::GetRetargetProcessor() const
 
 void FIKRetargetEditorController::ResetIKPlantingState() const
 {
-	if (UIKRetargetProcessor* Processor = GetRetargetProcessor())
+	if (FIKRetargetProcessor* Processor = GetRetargetProcessor())
 	{
 		Processor->ResetPlanting();
 	}
@@ -622,7 +623,7 @@ void FIKRetargetEditorController::ClearOutputLog() const
 	if (OutputLogView.IsValid())
 	{
 		OutputLogView.Get()->ClearLog();
-		if (const UIKRetargetProcessor* Processor = GetRetargetProcessor())
+		if (const FIKRetargetProcessor* Processor = GetRetargetProcessor())
 		{
 			Processor->Log.Clear();
 		}
@@ -728,6 +729,23 @@ void FIKRetargetEditorController::SetDetailsObjects(const TArray<UObject*>& Deta
 	{
 		DetailsView->SetObjects(DetailsObjects);
 	}
+}
+
+void FIKRetargetEditorController::ShowDetailsForOp(const int32 OpIndex) const
+{
+	FInstancedStruct* InstancedStruct = AssetController->GetRetargetOpStructAtIndex(OpIndex);
+	UStructViewer* StructViewer = AssetController->GetStructViewer();
+	const FIKRetargetOpBase* OpToEdit = InstancedStruct->GetPtr<FIKRetargetOpBase>();
+	const UScriptStruct* TypeToEdit = OpToEdit->GetSettingsType();
+	auto MemoryProvider = [](FInstancedStruct& InInstancedStruct) -> uint8*
+	{
+		FIKRetargetOpBase* OpToEdit = InInstancedStruct.GetMutablePtr<FIKRetargetOpBase>();
+		return reinterpret_cast<uint8*>(OpToEdit->GetSettings());
+	};
+	StructViewer->SetStructToView(InstancedStruct, TypeToEdit, MemoryProvider, AssetController->GetAsset());
+	
+	constexpr bool bForceRefresh = true; // must forcibly refresh because struct viewer is a recycled UObject
+	DetailsView->SetObject(StructViewer, bForceRefresh);
 }
 
 float FIKRetargetEditorController::GetRetargetPoseAmount() const
@@ -982,7 +1000,7 @@ void FIKRetargetEditorController::ClearSelection(const bool bKeepBoneSelection)
 	RefreshDetailsView();
 }
 
-URetargetOpBase* FIKRetargetEditorController::GetSelectedOp() const
+FIKRetargetOpBase* FIKRetargetEditorController::GetSelectedOp() const
 {
 	if (!OpStackView.IsValid())
 	{
@@ -1484,7 +1502,7 @@ void FIKRetargetEditorController::RenderSkeleton(FPrimitiveDrawInterface* PDI, E
 		const TArray<FName>& SelectedChainNames = GetSelectedChains();
 		const FLinearColor HighlightedColor = FLinearColor::Blue;
 		const bool bIsSource = InSourceOrTarget == ERetargetSourceOrTarget::Source;
-		if (const UIKRetargetProcessor* Processor = GetRetargetProcessor())
+		if (const FIKRetargetProcessor* Processor = GetRetargetProcessor())
 		{
 			const TArray<FRetargetChainPairFK>& FKChains = Processor->GetFKChainPairs();
 			for (const FRetargetChainPairFK& FKChain : FKChains)
@@ -1651,17 +1669,6 @@ void FIKRetargetEditorController::ShowGlobalSettings()
 	}
 	
 	SetDetailsObject(GlobalSettings);
-}
-
-void FIKRetargetEditorController::ShowPostPhaseSettings()
-{
-	URetargetOpStack* PostSettings = AssetController->GetAsset()->GetPostSettingsUObject();
-	if (PostSettings->EditorController.Pin().Get() != this)
-	{
-		PostSettings->EditorController = SharedThis(this);
-	}
-	
-	SetDetailsObject(PostSettings);
 }
 
 void FIKRetargetEditorController::ShowRootSettings()

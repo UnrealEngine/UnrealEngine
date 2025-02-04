@@ -14,7 +14,7 @@ class FIKRetargetEditorController;
 struct FIKRetargetPose;
 class URetargetChainSettings;
 class URetargetRootSettings;
-class URetargetOpStack;
+class UDEPRECATED_RetargetOpStack;
 
 struct UE_DEPRECATED(5.1, "Use URetargetChainSettings instead.") FRetargetChainMap;
 USTRUCT()
@@ -239,8 +239,8 @@ public:
 	UIKRetargetGlobalSettings* GetGlobalSettingsUObject() const { return GlobalSettings; };
 	// Get access to the global settings itself 
 	const FRetargetGlobalSettings& GetGlobalSettings() const { return GlobalSettings->Settings; };
-	// Get access to the post settings uobject
-	URetargetOpStack* GetPostSettingsUObject() const { return OpStack; };
+	// Get access to the stack of retargeting operations
+	const TArray<FInstancedStruct>& GetRetargetOps() const { return RetargetOps; };
 
 	// Get read-only access to a retarget pose 
 	const FIKRetargetPose* GetCurrentRetargetPose(const ERetargetSourceOrTarget& SourceOrTarget) const;
@@ -504,13 +504,13 @@ private:
 	UPROPERTY()
 	TObjectPtr<URetargetRootSettings> RootSettings;
 
-	// the retarget root settings 
+	// the retarget global settings 
 	UPROPERTY()
 	TObjectPtr<UIKRetargetGlobalSettings> GlobalSettings;
 
-	// the stack of ops to run after the retarget
-	UPROPERTY()
-	TObjectPtr<URetargetOpStack> OpStack;
+	/** polymorphic stack of retargeting operations, executed in serial fashion where output of prior operation is input to the next */
+	UPROPERTY(meta = (ExcludeBaseStruct, BaseStruct = "/Script/IKRig.RetargetOpBase"))
+	TArray<FInstancedStruct> RetargetOps;
 
 	// settings profiles stored in this asset 
 	UPROPERTY()
@@ -538,6 +538,12 @@ private:
 	TMap<FName, FIKRetargetPose> RetargetPoses_DEPRECATED;
 	UPROPERTY()
 	FName CurrentRetargetPose_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// 5.6 refactor to remove UObjects from retargeter
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "The pre 5.6 stack of UObject based solvers. Use RetargetOps instead."))
+	TObjectPtr<UDEPRECATED_RetargetOpStack> OpStack_DEPRECATED;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	friend class UIKRetargeterController;

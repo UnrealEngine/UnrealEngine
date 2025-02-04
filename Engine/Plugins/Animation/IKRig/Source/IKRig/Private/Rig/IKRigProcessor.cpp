@@ -10,22 +10,19 @@
 
 #define LOCTEXT_NAMESPACE "IKRigProcessor"
 
-UIKRigProcessor::UIKRigProcessor()
-{
-	const FName LogName = FName("IKRig_",GetUniqueID());
-	Log.SetLogTarget(LogName, LOCTEXT("IKRigLogName", "IK Rig Log"));
-}
 
-void UIKRigProcessor::Initialize(
+void FIKRigProcessor::Initialize(
 	const UIKRigDefinition* InRigAsset,
 	const USkeletalMesh* SkeletalMesh,
 	const TArray<FName>& ExcludedGoals)
 {
-	// we instantiate UObjects here which MUST be done on game thread...
-	check(IsInGameThread());
-	check(InRigAsset);
-	
 	bInitialized = false;
+	
+	// can't initialize without a rig definition
+	if (!ensure(InRigAsset))
+	{
+		return;
+	}
 
 	// bail out if we've already tried initializing with this exact version of the rig asset
 	if (bTriedToInitialize)
@@ -35,6 +32,9 @@ void UIKRigProcessor::Initialize(
 
 	// ok, lets try to initialize
 	bTriedToInitialize = true;
+
+	// set the log target to a unique id for this asset
+	Log.SetLogTarget(InRigAsset);
 
 	// copy skeleton data from the actual skeleton we want to run on
 	Skeleton.SetInputSkeleton(SkeletalMesh, InRigAsset->GetSkeleton().ExcludedBones);
@@ -47,7 +47,7 @@ void UIKRigProcessor::Initialize(
 		return;
 	}
 
-	if (!UIKRigProcessor::IsIKRigCompatibleWithSkeleton(InRigAsset, SkeletalMesh, &Log))
+	if (!FIKRigProcessor::IsIKRigCompatibleWithSkeleton(InRigAsset, SkeletalMesh, &Log))
 	{
 		Log.LogError(FText::Format(
 			LOCTEXT("SkeletonMissingRequiredBones", "Trying to initialize IKRig, '{0}' with a Skeleton that is missing required bones. See prior warnings."),
@@ -146,7 +146,7 @@ void UIKRigProcessor::Initialize(
 		ScriptStruct->InitializeStruct(NewSolver);
 		ScriptStruct->CopyScriptStruct(NewSolver, AssetSolverStruct.GetMemory());
 		// store it in the runtime stack
-		Solvers.Emplace(TUniquePtr<FIKRigSolverBase>(NewSolver));
+		Solvers.Emplace(MakeShareable(NewSolver));
 
 		// remove excluded goals from the solver
 		for (const FName& ExcludedGoal : ExcludedGoals)
@@ -178,7 +178,7 @@ void UIKRigProcessor::Initialize(
 	bInitialized = true;
 }
 
-bool UIKRigProcessor::IsIKRigCompatibleWithSkeleton(
+bool FIKRigProcessor::IsIKRigCompatibleWithSkeleton(
 	const UIKRigDefinition* InRigAsset,
 	const FIKRigInputSkeleton& InputSkeleton,
 	const FIKRigLogger* Log)
@@ -276,7 +276,7 @@ bool UIKRigProcessor::IsIKRigCompatibleWithSkeleton(
 	return bAllParentsValid;
 }
 
-void UIKRigProcessor::SetInputPoseGlobal(const TArray<FTransform>& InGlobalBoneTransforms) 
+void FIKRigProcessor::SetInputPoseGlobal(const TArray<FTransform>& InGlobalBoneTransforms) 
 {
 	check(bInitialized);
 	check(InGlobalBoneTransforms.Num() == Skeleton.CurrentPoseGlobal.Num());
@@ -284,26 +284,26 @@ void UIKRigProcessor::SetInputPoseGlobal(const TArray<FTransform>& InGlobalBoneT
 	Skeleton.UpdateAllLocalTransformFromGlobal();
 }
 
-void UIKRigProcessor::SetInputPoseToRefPose()
+void FIKRigProcessor::SetInputPoseToRefPose()
 {
 	check(bInitialized);
 	Skeleton.CurrentPoseGlobal = Skeleton.RefPoseGlobal;
 	Skeleton.UpdateAllLocalTransformFromGlobal();
 }
 
-void UIKRigProcessor::SetIKGoal(const FIKRigGoal& InGoal)
+void FIKRigProcessor::SetIKGoal(const FIKRigGoal& InGoal)
 {
 	check(bInitialized);
 	GoalContainer.SetIKGoal(InGoal);
 }
 
-void UIKRigProcessor::SetIKGoal(const UIKRigEffectorGoal* InGoal)
+void FIKRigProcessor::SetIKGoal(const UIKRigEffectorGoal* InGoal)
 {
 	check(bInitialized);
 	GoalContainer.SetIKGoal(InGoal);
 }
 
-void UIKRigProcessor::Solve(const FTransform& ComponentToWorld)
+void FIKRigProcessor::Solve(const FTransform& ComponentToWorld)
 {
 	check(bInitialized);
 	
@@ -311,7 +311,7 @@ void UIKRigProcessor::Solve(const FTransform& ComponentToWorld)
 	ResolveFinalGoalTransforms(ComponentToWorld);
 
 	// run all the solvers
-	for (const TUniquePtr<FIKRigSolverBase>& Solver : Solvers)
+	for (const TSharedPtr<FIKRigSolverBase>& Solver : Solvers)
 	{
 		if (Solver->IsEnabled())
 		{
@@ -323,13 +323,13 @@ void UIKRigProcessor::Solve(const FTransform& ComponentToWorld)
 	Skeleton.NormalizeRotations(Skeleton.CurrentPoseGlobal);
 }
 
-void UIKRigProcessor::GetOutputPoseGlobal(TArray<FTransform>& OutputPoseGlobal) const
+void FIKRigProcessor::GetOutputPoseGlobal(TArray<FTransform>& OutputPoseGlobal) const
 {
 	// TODO, remove this copy
 	OutputPoseGlobal = Skeleton.CurrentPoseGlobal;
 }
 
-void UIKRigProcessor::Reset()
+void FIKRigProcessor::Reset()
 {
 	Solvers.Reset();
 	GoalContainer.Empty();
@@ -338,13 +338,13 @@ void UIKRigProcessor::Reset()
 	SetNeedsInitialized();
 }
 
-void UIKRigProcessor::SetNeedsInitialized()
+void FIKRigProcessor::SetNeedsInitialized()
 {
 	bInitialized = false;
 	bTriedToInitialize = false;
 };
 
-void UIKRigProcessor::CopyAllSettingsFromAsset(const UIKRigDefinition* SourceAsset)
+void FIKRigProcessor::CopyAllSettingsFromAsset(const UIKRigDefinition* SourceAsset)
 {
 	check(SourceAsset)
 	
@@ -371,28 +371,28 @@ void UIKRigProcessor::CopyAllSettingsFromAsset(const UIKRigDefinition* SourceAss
 	}
 }
 
-const FIKRigGoalContainer& UIKRigProcessor::GetGoalContainer() const
+const FIKRigGoalContainer& FIKRigProcessor::GetGoalContainer() const
 {
 	check(bInitialized);
 	return GoalContainer;
 }
 
-const FGoalBone* UIKRigProcessor::GetGoalBone(const FName& GoalName) const
+const FGoalBone* FIKRigProcessor::GetGoalBone(const FName& GoalName) const
 {
 	return GoalBones.Find(GoalName);
 }
 
-FIKRigSkeleton& UIKRigProcessor::GetSkeletonWriteable()
+FIKRigSkeleton& FIKRigProcessor::GetSkeletonWriteable()
 {
 	return Skeleton;
 }
 
-const FIKRigSkeleton& UIKRigProcessor::GetSkeleton() const
+const FIKRigSkeleton& FIKRigProcessor::GetSkeleton() const
 {
 	return Skeleton;
 }
 
-void UIKRigProcessor::ResolveFinalGoalTransforms(const FTransform& WorldToComponent)
+void FIKRigProcessor::ResolveFinalGoalTransforms(const FTransform& WorldToComponent)
 {
 	for (FIKRigGoal& Goal : GoalContainer.Goals)
 	{

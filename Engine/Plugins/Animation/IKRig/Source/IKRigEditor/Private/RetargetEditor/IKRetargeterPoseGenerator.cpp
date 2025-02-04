@@ -20,15 +20,9 @@
 FRetargetAutoPoseGenerator::FRetargetAutoPoseGenerator(const TWeakObjectPtr<UIKRetargeterController> InController)
 {
 	Controller = InController;
-
 	// we maintain our own processor separate from the editor, this allows the auto-pose generator
 	// to run "headless" and be accessed by BP/Python API in the asset controller
-	Processor = NewObject<UIKRetargetProcessor>();
-}
-
-void FRetargetAutoPoseGenerator::AddReferencedObjects(FReferenceCollector& Collector)
-{
-	Collector.AddReferencedObject(Processor);
+	Processor = MakeShared<FIKRetargetProcessor>();
 }
 
 void FRetargetAutoPoseGenerator::AlignBones(

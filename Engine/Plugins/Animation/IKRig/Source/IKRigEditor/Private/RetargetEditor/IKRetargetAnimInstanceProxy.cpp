@@ -114,7 +114,7 @@ void FIKRetargetAnimInstanceProxy::ConfigureAnimInstance(
 		RetargetNode->IKRetargeterAsset = InIKRetargetAsset;
 		RetargetNode->RetargetFrom = ERetargetSourceMode::CustomSkeletalMeshComponent;
 		RetargetNode->SourceMeshComponent = InSourceMeshComponent;
-		if (UIKRetargetProcessor* Processor = RetargetNode->GetRetargetProcessor())
+		if (FIKRetargetProcessor* Processor = RetargetNode->GetRetargetProcessor())
 		{
 			Processor->SetNeedsInitialized();
 		}
@@ -125,7 +125,7 @@ void FIKRetargetAnimInstanceProxy::SetRetargetMode(const ERetargeterOutputMode& 
 {
 	OutputMode = InOutputMode;
 	
-	if (UIKRetargetProcessor* Processor = RetargetNode->GetRetargetProcessor())
+	if (FIKRetargetProcessor* Processor = RetargetNode->GetRetargetProcessor())
 	{
 		Processor->SetNeedsInitialized();
 	}

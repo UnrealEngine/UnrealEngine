@@ -31,8 +31,6 @@ public:
 	TSharedPtr< FUICommandInfo > ShowGlobalSettings;
 	// open root settings
 	TSharedPtr< FUICommandInfo > ShowRootSettings;
-	// open post settings
-	TSharedPtr< FUICommandInfo > ShowPostSettings;
 
 	// enable Root retarget pass
 	TSharedPtr< FUICommandInfo > EnableRoot;

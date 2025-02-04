@@ -1931,19 +1931,15 @@ FVector FPoleVectorMatcher::GetChainAxisNormalized(
 	return ChainAxis.GetSafeNormal();
 }
 
-UIKRetargetProcessor::UIKRetargetProcessor()
-{
-	const FName LogName = FName("IKRetarget_",GetUniqueID());
-	Log.SetLogTarget(LogName, LOCTEXT("IKRetargetLogName", "IK Retarget Log"));
-}
-
-void UIKRetargetProcessor::Initialize(
+void FIKRetargetProcessor::Initialize(
 		const USkeletalMesh* SourceSkeletalMesh,
 		const USkeletalMesh* TargetSkeletalMesh,
 		const UIKRetargeter* InRetargeterAsset,
 		const FRetargetProfile& Settings,
 		const bool bSuppressWarnings)
 {
+	check(InRetargeterAsset && SourceSkeletalMesh && TargetSkeletalMesh);
+	
 	// don't attempt reinitialization unless inputs have changed
 	const bool bSameTargetMesh = TargetSkeleton.SkeletalMesh == TargetSkeletalMesh;
 	const bool bSameSourceMesh = SourceSkeleton.SkeletalMesh == SourceSkeletalMesh;
@@ -1962,6 +1958,9 @@ void UIKRetargetProcessor::Initialize(
 	
 	// record source asset
 	RetargeterAsset = InRetargeterAsset;
+
+	// set log target to unique ID for this asset
+	Log.SetLogTarget(RetargeterAsset);
 
 	const UIKRigDefinition* SourceIKRig = RetargeterAsset->GetIKRig(ERetargetSourceOrTarget::Source);
 	const UIKRigDefinition* TargetIKRig = RetargeterAsset->GetIKRig(ERetargetSourceOrTarget::Target);
@@ -2017,7 +2016,7 @@ void UIKRetargetProcessor::Initialize(
 	}
 
 	// initialize the IKRigProcessor for doing IK decoding
-	bIKRigInitialized = InitializeIKRig(this, TargetSkeletalMesh);
+	bIKRigInitialized = InitializeIKRig(TargetSkeletalMesh);
 	if (!bIKRigInitialized)
 	{
 		// couldn't initialize the IK Rig, we don't disable the retargeter in this case, just warn the user
@@ -2027,8 +2026,7 @@ void UIKRetargetProcessor::Initialize(
 	}
 
 	// initialize the post operations
-	const TArray<TObjectPtr<URetargetOpBase>>& OpsFromAsset = RetargeterAsset->GetPostSettingsUObject()->RetargetOps;
-	const bool bAllOpsInitialized = InitializeOpStack(OpsFromAsset);
+	const bool bAllOpsInitialized = InitializeOpStack(RetargeterAsset->GetRetargetOps());
 	if (!bAllOpsInitialized)
 	{
 		Log.LogWarning(FText(LOCTEXT("PostOperationInitError", "One of the retarget post operations has warnings. See output log for details.")));
@@ -2053,7 +2051,7 @@ void UIKRetargetProcessor::Initialize(
 #endif
 }
 
-bool UIKRetargetProcessor::InitializeRoots()
+bool FIKRetargetProcessor::InitializeRoots()
 {
 	// reset root data
 	RootRetargeter.Reset();
@@ -2081,7 +2079,7 @@ bool UIKRetargetProcessor::InitializeRoots()
 	return bRootEncoderInit && bRootDecoderInit;
 }
 
-bool UIKRetargetProcessor::InitializeBoneChainPairs(const TMap<FName, FTargetChainSettings>& ChainSettings)
+bool FIKRetargetProcessor::InitializeBoneChainPairs(const TMap<FName, FTargetChainSettings>& ChainSettings)
 {
 	ChainPairsFK.Reset();
 	ChainPairsIK.Reset();
@@ -2211,7 +2209,7 @@ bool UIKRetargetProcessor::InitializeBoneChainPairs(const TMap<FName, FTargetCha
 	return !(ChainPairsIK.IsEmpty() && ChainPairsFK.IsEmpty());
 }
 
-bool UIKRetargetProcessor::InitializeIKRig(UObject* Outer, const USkeletalMesh* InSkeletalMesh)
+bool FIKRetargetProcessor::InitializeIKRig(const USkeletalMesh* InSkeletalMesh)
 {
 	// get the target IK Rig asset
 	UIKRigDefinition* IKRig = RetargeterAsset->GetIKRigWriteable(ERetargetSourceOrTarget::Target);
@@ -2227,9 +2225,8 @@ bool UIKRetargetProcessor::InitializeIKRig(UObject* Outer, const USkeletalMesh* 
 	}
 	
 	// initialize IK Rig runtime processor
-	IKRigProcessor = NewObject<UIKRigProcessor>(Outer);	
-	IKRigProcessor->Initialize(IKRig, InSkeletalMesh, GoalsToExclude);
-	if (!IKRigProcessor->IsInitialized())
+	IKRigProcessor.Initialize(IKRig, InSkeletalMesh, GoalsToExclude);
+	if (!IKRigProcessor.IsInitialized())
 	{
 		return false;
 	}
@@ -2244,7 +2241,7 @@ bool UIKRetargetProcessor::InitializeIKRig(UObject* Outer, const USkeletalMesh* 
 		}
 		
 		// does the IK rig have the IK goal this bone chain requires?
-		if (!IKRigProcessor->GetGoalContainer().FindGoalByName(ChainPair.IKGoalName))
+		if (!IKRigProcessor.GetGoalContainer().FindGoalByName(ChainPair.IKGoalName))
 		{
 			Log.LogError( FText::Format(
 			LOCTEXT("TargetIKBoneNotInSolver", "IK Retargeter has target bone chain, {0} that references an IK Goal, {1} that is not present in any of the solvers in the IK Rig asset."),
@@ -2268,9 +2265,9 @@ bool UIKRetargetProcessor::InitializeIKRig(UObject* Outer, const USkeletalMesh* 
 	};
 
 	// detect goals that are not being controlled by the retargeter and set them to "additive" mode
-	const TArray<FIKRigGoal>& GoalsInProcessor = IKRigProcessor->GetGoalContainer().GetGoalArray();
+	const TArray<FIKRigGoal>& GoalsInProcessor = IKRigProcessor.GetGoalContainer().GetGoalArray();
 	const TArray<FBoneChain>& ChainsInAsset = IKRig->GetRetargetChains();
-	const FIKRigSkeleton& IKRigSkeleton = IKRigProcessor->GetSkeleton();
+	const FIKRigSkeleton& IKRigSkeleton = IKRigProcessor.GetSkeleton();
 	for (const FIKRigGoal& GoalInProcessor : GoalsInProcessor)
 	{
 		if (GetRetargetChainByGoalName(ChainsInAsset, GoalInProcessor.Name))
@@ -2288,7 +2285,7 @@ bool UIKRetargetProcessor::InitializeIKRig(UObject* Outer, const USkeletalMesh* 
 		GoalToModify.RotationSpace = EIKRigGoalSpace::Additive;
 
 		// but for this to work, the goal's position/rotation must first be converted to "additive" space
-		const FGoalBone* GoalBone = IKRigProcessor->GetGoalBone(GoalToModify.Name);
+		const FGoalBone* GoalBone = IKRigProcessor.GetGoalBone(GoalToModify.Name);
 		const int32& BoneIndex = GoalBone->BoneIndex;
 		check(BoneIndex != INDEX_NONE)
 
@@ -2307,7 +2304,7 @@ bool UIKRetargetProcessor::InitializeIKRig(UObject* Outer, const USkeletalMesh* 
 		}
 		
 		// assign the new goal forced to be additive
-		IKRigProcessor->SetIKGoal(GoalToModify);
+		IKRigProcessor.SetIKGoal(GoalToModify);
 
 		// let the user know to avoid confusion
 		Log.LogWarning( FText::Format(
@@ -2318,41 +2315,44 @@ bool UIKRetargetProcessor::InitializeIKRig(UObject* Outer, const USkeletalMesh* 
 	return true;
 }
 
-bool UIKRetargetProcessor::InitializeOpStack(const TArray<TObjectPtr<URetargetOpBase>>& OpStackFromAsset)
+bool FIKRetargetProcessor::InitializeOpStack(const TArray<FInstancedStruct>& OpsFromAsset)
 {
 	bool bAllOpsInitialized = true;
-	// create copies of all the operations in the retarget asset for runtime use
-	OpStack.Reset(OpStackFromAsset.Num());
-	int32 OpIndex = 0;
-	for (const URetargetOpBase* OpFromAsset : OpStackFromAsset)
+	
+	// create copies of all the ops in the asset
+	OpStack.Reset(OpsFromAsset.Num());
+	for (const FInstancedStruct& AssetOpStruct : OpsFromAsset)
 	{
-		if (!OpFromAsset)
+		if (!ensure(AssetOpStruct.IsValid()))
 		{
 			// this can happen if asset references deleted op type which should only happen during development (if at all)
-			Log.LogWarning(FText(LOCTEXT("UnknownPostOperation", "Retargeter has null/unknown post operation in it. Please remove it.")));
+			Log.LogWarning(LOCTEXT("UnknownOP", "IK Retargeter, '{0}' has null/unknown op in it. Please reload the asset to remove it."));
 			continue;
 		}
 
-		// create duplicate op instance with unique name
-		const FName BaseName = FName(*(OpFromAsset->GetName() + "_RetargetOpInstance_"));
-		const FName UniqueName = MakeUniqueObjectName(this, OpFromAsset->GetClass(), BaseName, EUniqueObjectNameOptions::GloballyUnique);
-		URetargetOpBase* NewOp = DuplicateObject(OpFromAsset, this, UniqueName);
+		// copy the op memory
+		const UScriptStruct* ScriptStruct = AssetOpStruct.GetScriptStruct();
+		FIKRetargetOpBase* NewOp = static_cast<FIKRetargetOpBase*>(FMemory::Malloc(ScriptStruct->GetStructureSize()));
+		ScriptStruct->InitializeStruct(NewOp);
+		ScriptStruct->CopyScriptStruct(NewOp, AssetOpStruct.GetMemory());
 		
-		// initialize it and store in the processor
-		NewOp->bIsInitialized = NewOp->Initialize(this, SourceSkeleton, TargetSkeleton, Log);
-		bAllOpsInitialized &= NewOp->bIsInitialized;
-		OpStack.Add(NewOp);
+		// initialize it 
+		NewOp->Initialize(*this, SourceSkeleton, TargetSkeleton, Log);
+		bAllOpsInitialized &= NewOp->IsInitialized();
 
+		// store it in the runtime stack
+		OpStack.Emplace(MakeShareable(NewOp));
+		
 		// asset instance gets reference to running editor instance
 		#if WITH_EDITOR
-		OpFromAsset->EditorInstance = NewOp;
+		AssetOpStruct.GetPtr<FIKRetargetOpBase>()->EditorInstance = NewOp;
 		#endif
 	}
 
 	return bAllOpsInitialized;
 }
 
-TArray<FTransform>&  UIKRetargetProcessor::RunRetargeter(
+TArray<FTransform>&  FIKRetargetProcessor::RunRetargeter(
 	TArray<FTransform>& InSourceGlobalPose,
 	const TMap<FName, float>& SpeedValuesFromCurves,
 	const float DeltaTime,
@@ -2362,14 +2362,24 @@ TArray<FTransform>&  UIKRetargetProcessor::RunRetargeter(
 
 	// apply the retargeting settings
 	ApplySettingsFromProfile(Settings);
+
 	// applying settings can cause the retargeter to require reinitialization (when enabling/disabling IK on a chain)
-	// since reinitialization can only currently be done on the main thread, we have to wait for the next frame
-	// in the meantime we return the last generated pose which we know the processor has because it wouldn't have made it past the check()
-	// unless it were already initialized once.
-	// NOTE: In the future hopefully we can reinitialize from any thread by avoiding UObject creation in UIKRetargetProcessor::Initialize()
+	// we should be able to safely reinitialize here because we are already initialized or it wouldn't pass the check() at the top
 	if (!IsInitialized())
 	{
-		return TargetSkeleton.OutputGlobalPose;
+		constexpr bool bSuppressWarnings = false;
+		Initialize(
+			SourceSkeleton.SkeletalMesh,
+			TargetSkeleton.SkeletalMesh,
+			RetargeterAsset,
+			Settings,
+			bSuppressWarnings);
+
+		if (!IsInitialized())
+		{
+			// something went wrong during reinit, bail out and return the input pose
+			return TargetSkeleton.OutputGlobalPose;	
+		}
 	}
 
 #if WITH_EDITOR
@@ -2430,7 +2440,7 @@ TArray<FTransform>&  UIKRetargetProcessor::RunRetargeter(
 	return TargetSkeleton.OutputGlobalPose;
 }
 
-void UIKRetargetProcessor::GenerateBasePoses(TArray<FTransform>& InSourceGlobalPose)
+void FIKRetargetProcessor::GenerateBasePoses(TArray<FTransform>& InSourceGlobalPose)
 {
 	// start from the retarget pose
 	TargetSkeleton.OutputGlobalPose = TargetSkeleton.RetargetGlobalPose;
@@ -2451,7 +2461,7 @@ void UIKRetargetProcessor::GenerateBasePoses(TArray<FTransform>& InSourceGlobalP
 	}
 }
 
-void UIKRetargetProcessor::RunRootRetarget(
+void FIKRetargetProcessor::RunRootRetarget(
 	const TArray<FTransform>& InGlobalTransforms,
     TArray<FTransform>& OutGlobalTransforms)
 {
@@ -2459,7 +2469,7 @@ void UIKRetargetProcessor::RunRootRetarget(
 	RootRetargeter.DecodePose(OutGlobalTransforms);
 }
 
-void UIKRetargetProcessor::RunFKRetarget(
+void FIKRetargetProcessor::RunFKRetarget(
 	const TArray<FTransform>& InGlobalTransforms,
     TArray<FTransform>& OutGlobalTransforms)
 {
@@ -2481,13 +2491,13 @@ void UIKRetargetProcessor::RunFKRetarget(
 	}
 }
 
-void UIKRetargetProcessor::RunIKRetarget(
+void FIKRetargetProcessor::RunIKRetarget(
 	const TArray<FTransform>& InSourceGlobalPose,
     TArray<FTransform>& OutTargetGlobalPose,
     const TMap<FName, float>& SpeedValuesFromCurves,
     const float DeltaTime)
 {
-	if (!IKRigProcessor->IsInitialized())
+	if (!IKRigProcessor.IsInitialized())
 	{
 		return;
 	}
@@ -2526,7 +2536,7 @@ void UIKRetargetProcessor::RunIKRetarget(
 			1.0f,
 			EIKRigGoalSpace::Component,
 			EIKRigGoalSpace::Component);
-		IKRigProcessor->SetIKGoal(Goal);
+		IKRigProcessor.SetIKGoal(Goal);
 
 		ChainPair.IKChainRetargeter.SaveDebugInfo(OutTargetGlobalPose);
 	}
@@ -2534,15 +2544,15 @@ void UIKRetargetProcessor::RunIKRetarget(
 	if (GlobalSettings.bEnableIK)
 	{
 		// copy input pose to start IK solve from
-		IKRigProcessor->SetInputPoseGlobal(OutTargetGlobalPose);
+		IKRigProcessor.SetInputPoseGlobal(OutTargetGlobalPose);
 		// run IK solve
-		IKRigProcessor->Solve();
+		IKRigProcessor.Solve();
 		// copy results of solve
-		IKRigProcessor->GetOutputPoseGlobal(OutTargetGlobalPose);
+		IKRigProcessor.GetOutputPoseGlobal(OutTargetGlobalPose);
 	}
 }
 
-void UIKRetargetProcessor::RunPoleVectorMatching(
+void FIKRetargetProcessor::RunPoleVectorMatching(
 	const TArray<FTransform>& InGlobalTransforms,
 	TArray<FTransform>& OutGlobalTransforms)
 {
@@ -2558,7 +2568,7 @@ void UIKRetargetProcessor::RunPoleVectorMatching(
 	}
 }
 
-void UIKRetargetProcessor::RunStrideWarping(const TArray<FTransform>& InTargetGlobalPose)
+void FIKRetargetProcessor::RunStrideWarping(const TArray<FTransform>& InTargetGlobalPose)
 {
 	// check if we should apply stride warping
 	if (!(GlobalSettings.bWarping && bRootsInitialized))
@@ -2737,20 +2747,20 @@ void UIKRetargetProcessor::RunStrideWarping(const TArray<FTransform>& InTargetGl
 #endif
 }
 
-void UIKRetargetProcessor::RunRetargetOps(
+void FIKRetargetProcessor::RunRetargetOps(
 	const TArray<FTransform>& InSourceGlobalPose,
 	TArray<FTransform>& OutTargetGlobalPose)
 {
-	for (URetargetOpBase* RetargetOp : OpStack)
+	for (TSharedPtr<FIKRetargetOpBase>& RetargetOp : OpStack)
 	{
-		if (RetargetOp->bIsEnabled && RetargetOp->bIsInitialized)
+		if (RetargetOp->IsEnabled() && RetargetOp->IsInitialized())
 		{
-			RetargetOp->Run(this, InSourceGlobalPose, OutTargetGlobalPose);
+			RetargetOp->Run(*this, InSourceGlobalPose, OutTargetGlobalPose);
 		}
 	}
 }
 
-void UIKRetargetProcessor::ResetPlanting()
+void FIKRetargetProcessor::ResetPlanting()
 {
 	for (FRetargetChainPairIK& ChainPair : ChainPairsIK)
 	{
@@ -2758,7 +2768,7 @@ void UIKRetargetProcessor::ResetPlanting()
 	}
 }
 
-bool UIKRetargetProcessor::WasInitializedWithTheseAssets(
+bool FIKRetargetProcessor::WasInitializedWithTheseAssets(
 	const USkeletalMesh* InSourceMesh,
 	const USkeletalMesh* InTargetMesh,
 	const UIKRetargeter* InRetargetAsset) const
@@ -2801,7 +2811,7 @@ bool UIKRetargetProcessor::WasInitializedWithTheseAssets(
 	return true;
 }
 
-void UIKRetargetProcessor::SetNeedsInitialized()
+void FIKRetargetProcessor::SetNeedsInitialized()
 {
 	bIsInitialized = false;
 
@@ -2810,16 +2820,13 @@ void UIKRetargetProcessor::SetNeedsInitialized()
 		RetargeterAsset->IncrementVersion(); // triggers re-init
 	}
 	
-	if (IKRigProcessor)
-	{
-		// may not be initialized yet (during setup as prerequisites are being created)
-		IKRigProcessor->SetNeedsInitialized();
-	}
+	// may not be initialized yet (during setup as prerequisites are being created)
+	IKRigProcessor.SetNeedsInitialized();
 }
 
 #if WITH_EDITOR
 
-bool UIKRetargetProcessor::IsBoneRetargeted(
+bool FIKRetargetProcessor::IsBoneRetargeted(
 	const FName BoneName,
 	const ERetargetSourceOrTarget SourceOrTarget) const
 {
@@ -2862,14 +2869,14 @@ bool UIKRetargetProcessor::IsBoneRetargeted(
 	return false;
 }
 
-int32 UIKRetargetProcessor::GetBoneIndexFromName(
+int32 FIKRetargetProcessor::GetBoneIndexFromName(
 	const FName BoneName,
 	const ERetargetSourceOrTarget SourceOrTarget) const
 {
 	return GetSkeleton(SourceOrTarget).FindBoneIndexByName(BoneName);
 }
 
-FName UIKRetargetProcessor::GetChainNameForBone(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const
+FName FIKRetargetProcessor::GetChainNameForBone(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const
 {
 	const bool bUseSource = SourceOrTarget == ERetargetSourceOrTarget::Source;
 	const FRetargetSkeleton& Skeleton = bUseSource ? SourceSkeleton : TargetSkeleton;
@@ -2883,7 +2890,7 @@ FName UIKRetargetProcessor::GetChainNameForBone(const FName BoneName, const ERet
 	return Skeleton.ChainThatContainsBone[BoneIndex];
 }
 
-FTransform UIKRetargetProcessor::GetGlobalRetargetPoseAtParam(
+FTransform FIKRetargetProcessor::GetGlobalRetargetPoseAtParam(
 	const FName InChainName,
 	const float Param,
 	const ERetargetSourceOrTarget SourceOrTarget) const
@@ -2897,7 +2904,7 @@ FTransform UIKRetargetProcessor::GetGlobalRetargetPoseAtParam(
 	return FTransform::Identity;
 }
 
-FTransform UIKRetargetProcessor::GetRetargetPoseBoneTransform(
+FTransform FIKRetargetProcessor::GetRetargetPoseBoneTransform(
 	const FName InBoneName,
 	const ERetargetSourceOrTarget SourceOrTarget,
 	ERetargetBoneSpace BoneSpace) const
@@ -2912,7 +2919,7 @@ FTransform UIKRetargetProcessor::GetRetargetPoseBoneTransform(
 	return BoneSpace == ERetargetBoneSpace::Global ? Skeleton.RetargetGlobalPose[BoneIndex] : Skeleton.RetargetLocalPose[BoneIndex];
 }
 
-const FChainFK* UIKRetargetProcessor::GetChain(const FName InChainName, const ERetargetSourceOrTarget SourceOrTarget) const
+const FChainFK* FIKRetargetProcessor::GetChain(const FName InChainName, const ERetargetSourceOrTarget SourceOrTarget) const
 {
 	const bool bIsSource = SourceOrTarget == ERetargetSourceOrTarget::Source;
 	for (const FRetargetChainPairFK& ChainPair : ChainPairsFK)
@@ -2929,7 +2936,7 @@ const FChainFK* UIKRetargetProcessor::GetChain(const FName InChainName, const ER
 	return nullptr;
 }
 
-float UIKRetargetProcessor::GetParamOfBoneInChain(
+float FIKRetargetProcessor::GetParamOfBoneInChain(
 	const FName InBoneName,
 	const ERetargetSourceOrTarget SourceOrTarget) const
 {
@@ -2945,7 +2952,7 @@ float UIKRetargetProcessor::GetParamOfBoneInChain(
 	return Chain->Params[BoneIndexInChain];
 }
 
-FName UIKRetargetProcessor::GetClosestBoneToParam(
+FName FIKRetargetProcessor::GetClosestBoneToParam(
 	const FName InChainName, 
 	const float InParam,
 	const ERetargetSourceOrTarget SourceOrTarget) const
@@ -2972,7 +2979,7 @@ FName UIKRetargetProcessor::GetClosestBoneToParam(
 	return Skeleton.BoneNames[Chain->BoneIndices[ChainIndexOfClosestBone]];
 }
 
-FName UIKRetargetProcessor::GetMappedChainName(
+FName FIKRetargetProcessor::GetMappedChainName(
 	const FName InChainName,
 	const ERetargetSourceOrTarget SourceOrTarget)
 {
@@ -2991,26 +2998,26 @@ FName UIKRetargetProcessor::GetMappedChainName(
 
 #endif
 
-void UIKRetargetProcessor::CopyIKRigSettingsFromAsset() const
+void FIKRetargetProcessor::CopyIKRigSettingsFromAsset()
 {
 	// copy IK Rig settings
 	if (const UIKRigDefinition* TargetIKRig = RetargeterAsset->GetIKRig(ERetargetSourceOrTarget::Target))
 	{
-		IKRigProcessor->CopyAllSettingsFromAsset(TargetIKRig);
+		IKRigProcessor.CopyAllSettingsFromAsset(TargetIKRig);
 	}
 }
 
-const FRetargetSkeleton& UIKRetargetProcessor::GetSkeleton(ERetargetSourceOrTarget SourceOrTarget) const
+const FRetargetSkeleton& FIKRetargetProcessor::GetSkeleton(ERetargetSourceOrTarget SourceOrTarget) const
 {
 	return SourceOrTarget == ERetargetSourceOrTarget::Source ? SourceSkeleton : TargetSkeleton;
 }
 
-FName UIKRetargetProcessor::GetRetargetRoot(ERetargetSourceOrTarget SourceOrTarget) const
+FName FIKRetargetProcessor::GetRetargetRoot(ERetargetSourceOrTarget SourceOrTarget) const
 {
 	return SourceOrTarget == ERetargetSourceOrTarget::Source ? RootRetargeter.Source.BoneName : RootRetargeter.Target.BoneName;
 }
 
-void UIKRetargetProcessor::ApplySettingsFromProfile(const FRetargetProfile& Profile)
+void FIKRetargetProcessor::ApplySettingsFromProfile(const FRetargetProfile& Profile)
 {
 	// assign global settings
 	// NOTE: must be done before updating retarget pose because it uses the scale factors in the global settings
@@ -3030,7 +3037,7 @@ void UIKRetargetProcessor::ApplySettingsFromProfile(const FRetargetProfile& Prof
 	RootRetargeter.Settings = Profile.RootSettings;
 }
 
-void UIKRetargetProcessor::UpdateRetargetPoseAtRuntime(
+void FIKRetargetProcessor::UpdateRetargetPoseAtRuntime(
 	const FName NewRetargetPoseName,
 	ERetargetSourceOrTarget SourceOrTarget)
 {
@@ -3085,7 +3092,7 @@ void UIKRetargetProcessor::UpdateRetargetPoseAtRuntime(
 	RootRetargeter.InitializeTarget(RootRetargeter.Target.BoneName, TargetSkeleton, Log);
 }
 
-void UIKRetargetProcessor::UpdateChainSettingsAtRuntime(const FName ChainName, const FTargetChainSettings& NewChainSettings)
+void FIKRetargetProcessor::UpdateChainSettingsAtRuntime(const FName ChainName, const FTargetChainSettings& NewChainSettings)
 {
 	// update FK chain
 	for (FRetargetChainPairFK& Chain : ChainPairsFK)

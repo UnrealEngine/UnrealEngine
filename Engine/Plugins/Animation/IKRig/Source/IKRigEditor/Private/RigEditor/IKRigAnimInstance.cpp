@@ -22,9 +22,8 @@ void UIKRigAnimInstance::SetProcessorNeedsInitialized()
 	IKRigNode.SetProcessorNeedsInitialized();
 }
 
-UIKRigProcessor* UIKRigAnimInstance::GetCurrentlyRunningProcessor()
+FIKRigProcessor* UIKRigAnimInstance::GetCurrentlyRunningProcessor()
 {
-	IKRigNode.CreateIKRigProcessorIfNeeded(this);
 	return IKRigNode.GetIKRigProcessor();
 }
 

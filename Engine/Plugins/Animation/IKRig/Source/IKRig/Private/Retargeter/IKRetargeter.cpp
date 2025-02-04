@@ -36,8 +36,10 @@ UIKRetargeter::UIKRetargeter(const FObjectInitializer& ObjectInitializer)
 	GlobalSettings = CreateDefaultSubobject<UIKRetargetGlobalSettings>(TEXT("GlobalSettings"));
 	GlobalSettings->SetFlags(RF_Transactional);
 
-	OpStack = CreateDefaultSubobject<URetargetOpStack>(TEXT("PostSettings"));
-	OpStack->SetFlags(RF_Transactional);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	OpStack_DEPRECATED = CreateDefaultSubobject<UDEPRECATED_RetargetOpStack>(TEXT("PostSettings"));
+	OpStack_DEPRECATED->SetFlags(RF_Transactional);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	CleanAndInitialize();
 }
@@ -188,6 +190,49 @@ void UIKRetargeter::PostLoad()
 	{
 		CurrentTargetRetargetPose = CurrentRetargetPose_DEPRECATED;
 	}
+
+	// validate the input FInstancedStruct is a valid subclass of FRetargetOpBase
+	auto DerivesFromBaseOpType = [](const FInstancedStruct& InConvertedSolver)
+	{
+		if (!InConvertedSolver.IsValid())
+		{
+			return false;
+		}
+		
+		bool bIsDerivedFromBase = false;
+		UStruct* CurrentSuperStruct = InConvertedSolver.GetScriptStruct()->GetSuperStruct();
+		while (CurrentSuperStruct)
+		{
+			if (CurrentSuperStruct == FIKRetargetOpBase::StaticStruct())
+			{
+				bIsDerivedFromBase = true;
+				break;
+			}
+			CurrentSuperStruct = CurrentSuperStruct->GetSuperStruct();
+		}
+		
+		return bIsDerivedFromBase;
+	};
+
+	// load old UObject-based op stack and convert to new struct-based types
+	for (TObjectPtr<UDEPRECATED_RetargetOpBase> DeprecatedOp : OpStack_DEPRECATED->RetargetOps_DEPRECATED)
+	{
+		if (DeprecatedOp == nullptr)
+		{
+			continue;
+		}
+		
+		FInstancedStruct ConvertedOp;
+		DeprecatedOp->ConvertToInstancedStruct(ConvertedOp);
+		if (DerivesFromBaseOpType(ConvertedOp))
+		{
+			RetargetOps.Add(ConvertedOp);
+		}
+		else
+		{
+			UE_LOG(LogTemp, Warning, TEXT("IK Retargeter: unable to load old UObject-based op type. Conversion failed for type:  %s"), *DeprecatedOp->GetName());
+		}
+	}
 	
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -204,9 +249,6 @@ void UIKRetargeter::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConst
 
 void UIKRetargeter::CleanAndInitialize()
 {
-	// remove null retarget ops
-	OpStack->RetargetOps.Remove(nullptr);
-	
 	// remove null settings
 	ChainSettings.Remove(nullptr);
 

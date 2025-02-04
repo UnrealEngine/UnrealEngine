@@ -31,8 +31,12 @@ TSharedPtr<SToolTip> FIKRigOutputLogTabSummoner::CreateTabToolTipWidget(const FW
 
 TSharedRef<SWidget> FIKRigOutputLogTabSummoner::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const
 {
+	// at this point the processor's log may not be bound to the asset, so forcibly do it now
 	const TSharedRef<FIKRigEditorController>& Controller = IKRigEditor.Pin()->GetController();
-	const FName LogName = Controller->GetIKRigProcessor()->Log.GetLogTarget();
+	FIKRigProcessor* Processor = Controller->GetIKRigProcessor();
+	Processor->Log.SetLogTarget(Controller->AssetController->GetAsset());
+	// now bind the log UI to the processor's log target
+	const FName LogName = Processor->Log.GetLogTarget();
 	TSharedRef<SIKRigOutputLog> LogView = SNew(SIKRigOutputLog, LogName);
 	Controller->SetOutputLogView(LogView);
 	return LogView;

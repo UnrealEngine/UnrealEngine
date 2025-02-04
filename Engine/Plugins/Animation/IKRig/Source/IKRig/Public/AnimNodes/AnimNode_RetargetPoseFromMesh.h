@@ -81,11 +81,10 @@ struct IKRIG_API FAnimNode_RetargetPoseFromMesh : public FAnimNode_Base
 	// End of FAnimNode_Base interface
 
 	// access to the runtime processor
-	UIKRetargetProcessor* GetRetargetProcessor() const;
-	void CreateRetargetProcessorIfNeeded(UObject* Outer);
+	FIKRetargetProcessor* GetRetargetProcessor();
 
 	// returns true if processor is setup and ready to go, false otherwise
-	bool TryInitializeProcessor(USkeletalMeshComponent* TargetMeshComponent);
+	bool EnsureProcessorIsInitialized(const USkeletalMeshComponent* TargetMeshComponent);
 
 	// load deprecated properties
 	bool Serialize(FArchive& Ar);
@@ -97,8 +96,7 @@ private:
 	FRetargetProfile GetMergedRetargetProfile(bool bEnableIK) const;
 
 	// the runtime processor used to run the retarget and generate new poses
-	UPROPERTY(Transient)
-	TObjectPtr<UIKRetargetProcessor> Processor = nullptr;
+	TSharedPtr<FIKRetargetProcessor> Processor;
 
 	// cached transforms, copied on the game thread
 	TArray<FTransform> PoseToRetargetFromComponentSpace;

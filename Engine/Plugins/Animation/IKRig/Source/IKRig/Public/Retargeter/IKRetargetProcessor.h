@@ -7,15 +7,16 @@
 #include "IKRetargetSettings.h"
 #include "IKRigLogger.h"
 #include "Kismet/KismetMathLibrary.h"
+#include "Rig/IKRigProcessor.h"
 
 #include "IKRetargetProcessor.generated.h"
 
-class UIKRetargetProcessor;
+struct FIKRetargetOpBase;
 enum class ERetargetTranslationMode : uint8;
 enum class ERetargetRotationMode : uint8;
 class URetargetChainSettings;
 class UIKRigDefinition;
-class UIKRigProcessor;
+struct FIKRigProcessor;
 struct FReferenceSkeleton;
 struct FBoneChain;
 struct FIKRetargetPose;
@@ -525,14 +526,10 @@ private:
  * 2. Call RunRetargeter and pass in a source pose as an array of global-space transforms
  * 3. RunRetargeter returns an array of global space transforms for the target skeleton.
  */
-UCLASS()
-class IKRIG_API UIKRetargetProcessor : public UObject
+struct IKRIG_API FIKRetargetProcessor
 {
-	GENERATED_BODY()
 
 public:
-
-	UIKRetargetProcessor();
 	
 	/**
 	* Initialize the retargeter to enable running it.
@@ -583,7 +580,7 @@ public:
 		const UIKRetargeter* InRetargetAsset) const;
 
 	/** Get the currently running IK Rig processor for the target */
-	UIKRigProcessor* GetTargetIKRigProcessor() const { return IKRigProcessor; };
+	const FIKRigProcessor& GetTargetIKRigProcessor() const { return IKRigProcessor; };
 	
 	/** Get read only access to the core IK retarget chains */
 	const TArray<FRetargetChainPairIK>& GetIKChainPairs() const { return ChainPairsIK; };
@@ -594,23 +591,23 @@ public:
 	/** Get read only access to the core root retargeter */
 	const FRootRetargeter& GetRootRetargeter() const { return RootRetargeter; };
 	
-	// Get read only access to the retarget ops currently running in processor
-	const TArray<TObjectPtr<URetargetOpBase>>& GetRetargetOps() const {return OpStack; };
+	/** Get read only access to the retarget ops currently running in processor */
+	const TArray<TSharedPtr<FIKRetargetOpBase>>& GetRetargetOps() const {return OpStack; };
 
-	// Get read only access to the current global settings
+	/** Get read only access to the current global settings */
 	const FRetargetGlobalSettings& GetGlobalSettings() const {return GlobalSettings; };
 	
 	/** Reset the IK planting state. */
 	void ResetPlanting();
 
-	/** logging system */
-	FIKRigLogger Log;
-
 	/** Set that this processor needs to be reinitialized. */
 	void SetNeedsInitialized();
 	
 	/** Apply the settings stored in the IKRig asset. */
-	void CopyIKRigSettingsFromAsset() const;
+	void CopyIKRigSettingsFromAsset();
+
+	/** The logging system */
+	FIKRigLogger Log;
 	
 #if WITH_EDITOR
 	
@@ -664,8 +661,7 @@ private:
 	FTargetSkeleton TargetSkeleton;
 
 	/** The IK Rig processor for running IK on the target */
-	UPROPERTY(Transient) // must be property to keep from being GC'd
-	TObjectPtr<UIKRigProcessor> IKRigProcessor = nullptr;
+	FIKRigProcessor IKRigProcessor;
 
 	/** The Source/Target pairs of Bone Chains retargeted using the FK algorithm */
 	TArray<FRetargetChainPairFK> ChainPairsFK;
@@ -683,8 +679,7 @@ private:
 	FRetargetGlobalSettings GlobalSettings;
 
 	/** The collection of operations to run in the final phase of retargeting */
-	UPROPERTY(Transient) // must be property to keep from being GC'd
-	TArray<TObjectPtr<URetargetOpBase>> OpStack;
+	TArray<TSharedPtr<FIKRetargetOpBase>> OpStack;
 
 	/** Apply the settings stored in a retarget profile. Called inside RunRetargeter(). */
 	void ApplySettingsFromProfile(const FRetargetProfile& Profile);
@@ -700,10 +695,10 @@ private:
 	bool InitializeBoneChainPairs(const TMap<FName, FTargetChainSettings>& ChainSettings);
 
 	/** Initializes the IK Rig that evaluates the IK solve for the target IK chains */
-	bool InitializeIKRig(UObject* Outer, const USkeletalMesh* InSkeletalMesh);
+	bool InitializeIKRig(const USkeletalMesh* InSkeletalMesh);
 
 	// Initialize the retarget op stack
-	bool InitializeOpStack(const TArray<TObjectPtr<URetargetOpBase>>& OpStackFromAsset);
+	bool InitializeOpStack(const TArray<FInstancedStruct>& OpsFromAsset);
 
 	/** Internal retarget phase that does simple bone-to-bone copying from source*/
 	void GenerateBasePoses(TArray<FTransform>& InSourceGlobalPose);
@@ -729,4 +724,149 @@ private:
 
 	/** Run all post process operations on the retargeted result. */
 	void RunRetargetOps(const TArray<FTransform>& InSourceGlobalPose, TArray<FTransform>& OutTargetGlobalPose);
+};
+
+//
+// BEGIN DEPRECATED UOBJECT-BASED PROCESSOR
+//
+// NOTE: As of 5.6, IK Retarget processor is no longer a UObject.
+// The UObject based processor is here for backwards compatibility.
+// If you have a system built off this processor, please convert it to the FIKRetargetProcessor as this will be removed in a future update.
+//
+
+UCLASS()
+class UE_DEPRECATED(5.6, "UIKRetargetProcessor has been replaced by FIKRetargetProcessor. UIKRetargetProcessor is now a thin wrapper around FIKRetargetProcessor and will be removed in a future version.")
+IKRIG_API UIKRetargetProcessor : public UObject
+{
+	GENERATED_BODY()
+	
+public:
+	
+	void Initialize(
+		const USkeletalMesh *SourceSkeleton,
+		const USkeletalMesh *TargetSkeleton,
+		const UIKRetargeter* InRetargeterAsset,
+		const FRetargetProfile& Settings,
+		const bool bSuppressWarnings=false)
+	{
+		Processor.Initialize(SourceSkeleton, TargetSkeleton, InRetargeterAsset, Settings, bSuppressWarnings);
+	}
+	
+	TArray<FTransform>& RunRetargeter(
+		TArray<FTransform>& InSourceGlobalPose,
+		const TMap<FName,float>& SpeedValuesFromCurves,
+		const float DeltaTime,
+		const FRetargetProfile& Profile)
+	{
+		return Processor.RunRetargeter(InSourceGlobalPose, SpeedValuesFromCurves, DeltaTime, Profile);
+	}
+
+	void UpdateRetargetPoseAtRuntime(
+		const FName NewRetargetPoseName,
+		ERetargetSourceOrTarget SourceOrTarget)
+	{
+		Processor.UpdateRetargetPoseAtRuntime(NewRetargetPoseName, SourceOrTarget);
+	}
+
+	const FRetargetSkeleton& GetSkeleton(ERetargetSourceOrTarget SourceOrTarget) const
+	{
+		return Processor.GetSkeleton(SourceOrTarget);
+	}
+	FName GetRetargetRoot(ERetargetSourceOrTarget SourceOrTarget) const
+	{
+		return Processor.GetRetargetRoot(SourceOrTarget);
+	}
+	bool IsInitialized() const
+	{
+		return Processor.IsInitialized();
+	}
+	bool WasInitializedWithTheseAssets(
+		const USkeletalMesh* InSourceMesh,
+		const USkeletalMesh* InTargetMesh,
+		const UIKRetargeter* InRetargetAsset) const
+	{
+		return Processor.WasInitializedWithTheseAssets(InSourceMesh, InTargetMesh, InRetargetAsset);
+	}
+	const FIKRigProcessor& GetTargetIKRigProcessor() const
+	{
+		return Processor.GetTargetIKRigProcessor();
+	}
+	const TArray<FRetargetChainPairIK>& GetIKChainPairs() const
+	{
+		return Processor.GetIKChainPairs();
+	}
+	const TArray<FRetargetChainPairFK>& GetFKChainPairs() const
+	{
+		return Processor.GetFKChainPairs();
+	}
+	const FRootRetargeter& GetRootRetargeter() const
+	{
+		return Processor.GetRootRetargeter();
+	};
+	const TArray<TObjectPtr<URetargetOpBase>>& GetRetargetOps() const
+	{
+		return DummyStack;
+	};
+	const FRetargetGlobalSettings& GetGlobalSettings() const
+	{
+		return Processor.GetGlobalSettings();
+	};
+	void ResetPlanting()
+	{
+		Processor.ResetPlanting();
+	};
+	void SetNeedsInitialized()
+	{
+		Processor.SetNeedsInitialized();
+	};
+	void CopyIKRigSettingsFromAsset()
+	{
+		Processor.CopyIKRigSettingsFromAsset();
+	};
+
+	FIKRigLogger Log;
+	
+#if WITH_EDITOR
+	bool IsBoneRetargeted(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const
+	{
+		return Processor.IsBoneRetargeted(BoneName, SourceOrTarget);
+	}
+	int32 GetBoneIndexFromName(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const
+	{
+		return Processor.GetBoneIndexFromName(BoneName, SourceOrTarget);
+	}
+	FName GetChainNameForBone(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const
+	{
+		return Processor.GetChainNameForBone(BoneName, SourceOrTarget);
+	}
+	FTransform GetGlobalRetargetPoseAtParam(const FName InChainName, const float Param, const ERetargetSourceOrTarget SourceOrTarget) const
+	{
+		return Processor.GetGlobalRetargetPoseAtParam(InChainName, Param, SourceOrTarget);
+	}
+	FTransform GetRetargetPoseBoneTransform(const FName InBoneName, const ERetargetSourceOrTarget SourceOrTarget, ERetargetBoneSpace BoneSpace) const
+	{
+		return Processor.GetRetargetPoseBoneTransform(InBoneName, SourceOrTarget, BoneSpace);
+	}
+	const FChainFK* GetChain(const FName InChainName, const ERetargetSourceOrTarget SourceOrTarget) const
+	{
+		return Processor.GetChain(InChainName, SourceOrTarget);
+	}
+	float GetParamOfBoneInChain(const FName InBoneName, const ERetargetSourceOrTarget SourceOrTarget) const
+	{
+		return Processor.GetParamOfBoneInChain(InBoneName, SourceOrTarget);
+	}
+	FName GetClosestBoneToParam(const FName InChainName, const float InParam, const ERetargetSourceOrTarget SourceOrTarget) const
+	{
+		return Processor.GetClosestBoneToParam(InChainName, InParam, SourceOrTarget);
+	}
+	FName GetMappedChainName(const FName InChainName, const ERetargetSourceOrTarget SourceOrTarget)
+	{
+		return Processor.GetMappedChainName(InChainName, SourceOrTarget);
+	}
+#endif
+
+
+private:
+	TArray<TObjectPtr<URetargetOpBase>> DummyStack;
+	FIKRetargetProcessor Processor;
 };

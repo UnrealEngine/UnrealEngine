@@ -332,18 +332,18 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 {
 	// initialize the retargeter
 	UObject* TransientOuter = Cast<UObject>(GetTransientPackage());
-	UIKRetargetProcessor* Processor = NewObject<UIKRetargetProcessor>(TransientOuter);
+	FIKRetargetProcessor Processor;
 	FRetargetProfile RetargetProfile;
 	Context.IKRetargetAsset->FillProfileWithAssetSettings(RetargetProfile);
-	Processor->Initialize(Context.SourceMesh, Context.TargetMesh, Context.IKRetargetAsset, RetargetProfile);
-	if (!Processor->IsInitialized())
+	Processor.Initialize(Context.SourceMesh, Context.TargetMesh, Context.IKRetargetAsset, RetargetProfile);
+	if (!Processor.IsInitialized())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Unable to initialize the IK Retargeter. Newly created animations were not retargeted!"));
 		return;
 	}
 
 	// target skeleton data
-	const FRetargetSkeleton& TargetSkeleton = Processor->GetSkeleton(ERetargetSourceOrTarget::Target);
+	const FRetargetSkeleton& TargetSkeleton = Processor.GetSkeleton(ERetargetSourceOrTarget::Target);
 	const TArray<FName>& TargetBoneNames = TargetSkeleton.BoneNames;
 	const int32 NumTargetBones = TargetBoneNames.Num();
 
@@ -352,7 +352,7 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 	BoneTracks.SetNumZeroed(NumTargetBones);
 
 	// source skeleton data
-	const FRetargetSkeleton& SourceSkeleton = Processor->GetSkeleton(ERetargetSourceOrTarget::Source);
+	const FRetargetSkeleton& SourceSkeleton = Processor.GetSkeleton(ERetargetSourceOrTarget::Source);
 	const TArray<FName>& SourceBoneNames = SourceSkeleton.BoneNames;
 	const int32 NumSourceBones = SourceBoneNames.Num();
 
@@ -412,7 +412,7 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 		EvaluationOptions.bIncorporateRootMotionIntoPose = true;
 
 		// reset the planting state
-		Processor->ResetPlanting();
+		Processor.ResetPlanting();
 		
 		// retarget each frame's pose from source to target
 		for (int32 FrameIndex=0; FrameIndex<NumFrames; ++FrameIndex)
@@ -442,7 +442,7 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 			}
 
 			// update goals 
-			Processor->CopyIKRigSettingsFromAsset();
+			Processor.CopyIKRigSettingsFromAsset();
 			
 			// calculate the delta time
 			const float TimeAtCurrentFrame = SourceSequence->GetTimeAtFrame(FrameIndex);
@@ -473,7 +473,7 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 			Context.IKRetargetAsset->FillProfileWithAssetSettings(SettingsProfile);
 
 			// run the retargeter
-			const TArray<FTransform>& TargetComponentPose = Processor->RunRetargeter(SourceComponentPose, SpeedCurveValues, DeltaTime, SettingsProfile);
+			const TArray<FTransform>& TargetComponentPose = Processor.RunRetargeter(SourceComponentPose, SpeedCurveValues, DeltaTime, SettingsProfile);
 
 			// convert to a local-space pose
 			TArray<FTransform> TargetLocalPose = TargetComponentPose;
@@ -524,28 +524,33 @@ void UIKRetargetBatchOperation::RemapCurves(const FIKRetargetBatchOperationConte
 	// get map of curves to remap (Source:Target)
 	bool bCopyAllSourceCurves = true;
 	TMap<FAnimationCurveIdentifier, FAnimationCurveIdentifier> CurvesToRemap;
-	URetargetOpStack* OpStack = Context.IKRetargetAsset->GetPostSettingsUObject();
-	for (const TObjectPtr<URetargetOpBase>& RetargetOp : OpStack->RetargetOps)
+	const TArray<FInstancedStruct>& OpStack = Context.IKRetargetAsset->GetRetargetOps();
+	for (const FInstancedStruct& OpStruct : OpStack)
 	{
-		UCurveRemapOp* CurveRemapOp = Cast<UCurveRemapOp>(RetargetOp);
+		if (OpStruct.GetScriptStruct() != FIKRetargetCurveRemapOp::StaticStruct())
+		{
+			continue;
+		}
+		
+		const FIKRetargetCurveRemapOp* CurveRemapOp = OpStruct.GetPtr<FIKRetargetCurveRemapOp>();
 		if (!CurveRemapOp)
 		{
 			continue;
 		}
 
-		if (!CurveRemapOp->bIsEnabled)
+		if (!CurveRemapOp->IsEnabled())
 		{
 			continue;
 		}
 
-		for (const FCurveRemapPair& CurveToRemap : CurveRemapOp->CurvesToRemap)
+		for (const FCurveRemapPair& CurveToRemap : CurveRemapOp->Settings.CurvesToRemap)
 		{
 			const FAnimationCurveIdentifier SourceCurveId = UAnimationCurveIdentifierExtensions::FindCurveIdentifier(SourceSkeleton, CurveToRemap.SourceCurve, ERawCurveTrackTypes::RCT_Float);
 			const FAnimationCurveIdentifier TargetCurveId = UAnimationCurveIdentifierExtensions::FindCurveIdentifier(TargetSkeleton, CurveToRemap.TargetCurve, ERawCurveTrackTypes::RCT_Float);
 			CurvesToRemap.Add(SourceCurveId, TargetCurveId);
 		}
 
-		bCopyAllSourceCurves &= CurveRemapOp->bCopyAllSourceCurves;
+		bCopyAllSourceCurves &= CurveRemapOp->Settings.bCopyAllSourceCurves;
 	}
 
 	// update progress bar

@@ -37,9 +37,6 @@
 
 #define LOCTEXT_NAMESPACE "RetargetAnimAssetWindow"
 
-const FName SRetargetAnimAssetsWindow::LogName = FName("BatchRetargetWindowLog");
-const FText SRetargetAnimAssetsWindow::LogLabel = LOCTEXT("BatchRetargetLogLabel", "Batch Retarget Animations Log");
-
 void SBatchExportPathDialog::Construct(const FArguments& InArgs)
 {
 	BatchContext = InArgs._BatchContext;
@@ -506,10 +503,10 @@ void SRetargetPoseViewport::Construct(const FArguments& InArgs)
 	PreviewScene.AddComponent(SourceComponent, FTransform::Identity);
 	PreviewScene.AddComponent(TargetComponent, FTransform::Identity);
 
-	UIKRetargetProcessor* Processor = TargetAnimInstance->GetRetargetProcessor();
+	FIKRetargetProcessor* Processor = TargetAnimInstance->GetRetargetProcessor();
 	if (ensure(Processor))
 	{
-		Processor->Log.SetLogTarget(SRetargetAnimAssetsWindow::LogName, SRetargetAnimAssetsWindow::LogLabel);
+		Processor->Log.SetLogTarget(BatchContext->IKRetargetAsset);
 	}
 
 	SetSkeletalMesh(BatchContext->SourceMesh, ERetargetSourceOrTarget::Source);
@@ -561,7 +558,7 @@ bool SRetargetPoseViewport::IsRetargeterValid()
 		return false;
 	}
 
-	UIKRetargetProcessor* Processor = TargetAnimInstance->GetRetargetProcessor();
+	FIKRetargetProcessor* Processor = TargetAnimInstance->GetRetargetProcessor();
 	if (!Processor)
 	{
 		return false;
@@ -703,35 +700,35 @@ void FProceduralRetargetAssets::AutoGenerateIKRetargetAsset()
 	if (TargetSkeletonRoot != TargetPelvis)
 	{
 		// add a root motion op to the post retarget op stack
-		const int32 RootOpIndex = RetargetController->AddRetargetOp(URootMotionGeneratorOp::StaticClass());
+		const int32 RootOpIndex = RetargetController->AddRetargetOp(FIKRetargetRootMotionOp::StaticStruct());
 
 		// if the source does not have a dedicated root bone, configure the root motion to be generated from the pelvis motion on target
 		const FName SourceSkeletonRoot = SourceIKRig->GetSkeleton().BoneNames[0];
 		const FName SourcePelvis = SourceCharacterizationResults.AutoRetargetDefinition.RetargetDefinition.RootBone;
 		if (SourceSkeletonRoot == SourcePelvis)
 		{
-			if (URootMotionGeneratorOp* RootOp = Cast<URootMotionGeneratorOp>(RetargetController->GetRetargetOpAtIndex(RootOpIndex)))
+			if (FIKRetargetRootMotionOp* RootOp = (FIKRetargetRootMotionOp*)(RetargetController->GetRetargetOpAtIndex(RootOpIndex)))
 			{
-				RootOp->RootMotionSource = ERootMotionSource::GenerateFromTargetPelvis;
-				RootOp->RootHeightSource = ERootMotionHeightSource::SnapToGround;
-				RootOp->bRotateWithPelvis = true;
-				RootOp->bMaintainOffsetFromPelvis = true;
+				RootOp->Settings.RootMotionSource = ERootMotionSource::GenerateFromTargetPelvis;
+				RootOp->Settings.RootHeightSource = ERootMotionHeightSource::SnapToGround;
+				RootOp->Settings.bRotateWithPelvis = true;
+				RootOp->Settings.bMaintainOffsetFromPelvis = true;
 			}
 		}
 	}
 	
 	// setup a "Pin Bone Op" to pin IK bones to the new target locations
-	const int32 PinBonesOpIndex = RetargetController->AddRetargetOp(UPinBoneOp::StaticClass());
-	UPinBoneOp* PinBoneOp = CastChecked<UPinBoneOp>(RetargetController->GetRetargetOpAtIndex(PinBonesOpIndex));
-	PinBoneOp->TranslationMode = EPinBoneTranslationMode::CopyGlobalPosition;
-	PinBoneOp->RotationMode = EPinBoneRotationMode::CopyGlobalRotation;
+	const int32 PinBonesOpIndex = RetargetController->AddRetargetOp(FIKRetargetPinBoneOp::StaticStruct());
+	FIKRetargetPinBoneOp* PinBoneOp = (FIKRetargetPinBoneOp*)RetargetController->GetRetargetOpAtIndex(PinBonesOpIndex);
+	PinBoneOp->Settings.TranslationMode = EPinBoneTranslationMode::CopyGlobalPosition;
+	PinBoneOp->Settings.RotationMode = EPinBoneRotationMode::CopyGlobalRotation;
 	const TArray<FBoneToPin>& AllBonesToPin = TargetCharacterizationResults.AutoRetargetDefinition.BonesToPin.GetBonesToPin();
 	for (const FBoneToPin& BonesToPin : AllBonesToPin)
 	{
 		FPinBoneData PinBoneData;
 		PinBoneData.BoneToCopyFrom = BonesToPin.BoneToPinTo;
 		PinBoneData.BoneToCopyTo = BonesToPin.BoneToPin;
-		PinBoneOp->BonesToPin.Add(PinBoneData);
+		PinBoneOp->Settings.BonesToPin.Add(PinBoneData);
 	}
 }
 
@@ -905,7 +902,7 @@ SRetargetAnimAssetsWindow::SRetargetAnimAssetsWindow()
 	BatchContext.IKRetargetAsset = ProceduralAssets.Retargeter;
 
 	// register log name
-	Log.SetLogTarget(LogName, LogLabel);
+	Log.SetLogTarget(ProceduralAssets.Retargeter);
 }
 
 TSharedPtr<SWindow> SRetargetAnimAssetsWindow::Window;

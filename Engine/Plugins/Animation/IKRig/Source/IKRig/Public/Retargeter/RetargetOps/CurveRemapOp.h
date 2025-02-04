@@ -7,36 +7,9 @@
 #define LOCTEXT_NAMESPACE "CurveRemapOp"
 
 USTRUCT(BlueprintType)
-struct FCurveRemapPair
+struct IKRIG_API FIKRetargetCurveRemapOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
-	
-	// The curve name on the SOURCE skeletal mesh to copy animation data from.
-	UPROPERTY(EditAnywhere, Category=Settings)
-	FName SourceCurve;
-
-	// The curve name on the TARGET skeletal mesh to receive animation data.
-	UPROPERTY(EditAnywhere, Category=Settings)
-	FName TargetCurve;
-};
-
-UCLASS(BlueprintType, EditInlineNew)
-class IKRIG_API UCurveRemapOp : public URetargetOpBase
-{
-	GENERATED_BODY()
-
-public:
-
-	// this op does not do anything in Initialize() or Run(), but is used by the Retarget Pose from Mesh node and the Batch Exporter
-	virtual bool Initialize(
-	const UIKRetargetProcessor* Processor,
-		const FRetargetSkeleton& SourceSkeleton,
-		const FTargetSkeleton& TargetSkeleton,
-		FIKRigLogger& Log) override { return true; };
-	virtual void Run(
-		const UIKRetargetProcessor* Processor,
-		const TArray<FTransform>& InSourceGlobalPose,
-		TArray<FTransform>& OutTargetGlobalPose) override {};
 
 	// Add pairs of Source/Target curve names to remap. While retargeting, the animation from the source curves
 	// will be redirected to the curves on the target skeletal meshes. Can be used to drive, blendshapes or other downstream systems.
@@ -50,13 +23,78 @@ public:
 	// False: only remapped curves are left on the target animation sequence asset.
 	UPROPERTY(EditAnywhere, Category="OpSettings")
 	bool bCopyAllSourceCurves = true;
+};
+
+USTRUCT(BlueprintType)
+struct IKRIG_API FIKRetargetCurveRemapOp : public FIKRetargetOpBase
+{
+	GENERATED_BODY()
+	
+	// NOTE: this op does not do anything in Initialize() or Run().
+	// It implements GetCurvesToRetarget() which the retargeting anim node calls and manages
+	// In the future we may remove this coupling and make the op itself do the work via callbacks
+	virtual bool Initialize(
+	const FIKRetargetProcessor& Processor,
+		const FRetargetSkeleton& SourceSkeleton,
+		const FTargetSkeleton& TargetSkeleton,
+		FIKRigLogger& Log) override { bIsInitialized = true; return true; };
+	virtual void Run(
+		const FIKRetargetProcessor& Processor,
+		const TArray<FTransform>& InSourceGlobalPose,
+		TArray<FTransform>& OutTargetGlobalPose) override {};
+
+	virtual FIKRetargetOpSettingsBase* GetSettings() override
+	{
+		return &Settings;
+	};
+	
+	virtual const UScriptStruct* GetSettingsType() const override
+	{
+		return FIKRetargetCurveRemapOpSettings::StaticStruct();
+	}
+
+	virtual void GetCurvesToRetarget(TArray<FCurveRemapPair>& OutCurvesToRetarget) override
+	{
+		OutCurvesToRetarget.Append(Settings.CurvesToRemap);
+	};
+
+	UPROPERTY()
+	FIKRetargetCurveRemapOpSettings Settings;
 	
 #if WITH_EDITOR
-	virtual FText GetNiceName() const override { return FText(LOCTEXT("OpName", "Remap Curves")); };
-	virtual FText WarningMessage() const override { return Message; };
+	virtual FText GetNiceName() const override { return FText(LOCTEXT("RemapOpName", "Remap Curves")); };
+	virtual FText GetWarningMessage() const override { return Message; };
 	FText Message;
 #endif
 };
 
+//
+// BEGIN DEPRECATED UOBJECT-based OP
+//
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+UCLASS(Deprecated)
+class
+UE_DEPRECATED(5.6, "This type has been replaced with FIKRetargetCurveRemapOp.")
+IKRIG_API UDEPRECATED_CurveRemapOp : public UDEPRECATED_RetargetOpBase
+{
+	GENERATED_BODY()
+	
+	virtual void ConvertToInstancedStruct(FInstancedStruct& OutInstancedStruct) override
+	{
+		OutInstancedStruct.InitializeAs(FIKRetargetCurveRemapOp::StaticStruct());
+		FIKRetargetCurveRemapOp& NewOp = OutInstancedStruct.GetMutable<FIKRetargetCurveRemapOp>();
+		NewOp.Settings.CurvesToRemap = CurvesToRemap;
+		NewOp.Settings.bCopyAllSourceCurves = bCopyAllSourceCurves;
+	};
+	
+	UPROPERTY()
+	TArray<FCurveRemapPair> CurvesToRemap;
+	UPROPERTY()
+	bool bCopyAllSourceCurves = true;
+};
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

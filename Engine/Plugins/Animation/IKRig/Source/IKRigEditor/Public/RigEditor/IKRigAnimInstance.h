@@ -21,7 +21,7 @@ public:
 
 	void SetProcessorNeedsInitialized();
 
-	UIKRigProcessor* GetCurrentlyRunningProcessor();
+	FIKRigProcessor* GetCurrentlyRunningProcessor();
 
 protected:
 	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;

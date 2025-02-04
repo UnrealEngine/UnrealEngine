@@ -6,60 +6,62 @@
 #define LOCTEXT_NAMESPACE "RootMotionGeneratorOp"
 
 #if WITH_EDITOR
-void URootMotionGeneratorOp::OnAddedToStack(const UIKRetargeter* Asset)
+void FIKRetargetRootMotionOp::OnAddedToStack(const UIKRetargeter* Asset)
 {
 	// get the root of the SOURCE skeleton
 	if (const USkeletalMesh* Mesh = Asset->GetPreviewMesh(ERetargetSourceOrTarget::Source))
 	{
-		SourceRootBone = Mesh->GetRefSkeleton().GetBoneName(0);
+		Settings.SourceRootBone = Mesh->GetRefSkeleton().GetBoneName(0);
 	}
 	
 	// get the root of the TARGET skeleton
 	if (const USkeletalMesh* Mesh = Asset->GetPreviewMesh(ERetargetSourceOrTarget::Target))
 	{
-		TargetRootBone = Mesh->GetRefSkeleton().GetBoneName(0);
+		Settings.TargetRootBone = Mesh->GetRefSkeleton().GetBoneName(0);
 	}
 
 	// get the retarget root bone
 	if (const UIKRigDefinition* IKRig = Asset->GetIKRig(ERetargetSourceOrTarget::Target))
 	{
-		TargetPelvisBone = IKRig->GetRetargetRoot();
+		Settings.TargetPelvisBone = IKRig->GetRetargetRoot();
 	}
 }
 #endif
 
-bool URootMotionGeneratorOp::Initialize(
-	const UIKRetargetProcessor* Processor,
+bool FIKRetargetRootMotionOp::Initialize(
+	const FIKRetargetProcessor& Processor,
 	const FRetargetSkeleton& SourceSkeleton,
 	const FTargetSkeleton& TargetSkeleton,
 	FIKRigLogger& Log)
 {
-	SourceRootIndex = SourceSkeleton.BoneNames.Find(SourceRootBone);
+	bIsInitialized = false;
+	
+	SourceRootIndex = SourceSkeleton.BoneNames.Find(Settings.SourceRootBone);
 	bool bHasAllPrerequisites = true;
 	if (SourceRootIndex == INDEX_NONE)
 	{
-		Log.LogWarning(FText::Format(LOCTEXT("MissingSourceRootBone", "Root Motion Remap Op, missing source root bone {0}."), FText::FromName(SourceRootBone)));
+		Log.LogWarning(FText::Format(LOCTEXT("MissingSourceRootBone", "Root Motion Remap Op, missing source root bone {0}."), FText::FromName(Settings.SourceRootBone)));
 		bHasAllPrerequisites = false;
 	}
 	
-	TargetRootIndex = TargetSkeleton.BoneNames.Find(TargetRootBone);
+	TargetRootIndex = TargetSkeleton.BoneNames.Find(Settings.TargetRootBone);
 	if (TargetRootIndex == INDEX_NONE)
 	{
-		Log.LogWarning(FText::Format(LOCTEXT("MissingTargetRootBone", "Root Motion Remap Op, missing target root bone {0}."), FText::FromName(TargetRootBone)));
+		Log.LogWarning(FText::Format(LOCTEXT("MissingTargetRootBone", "Root Motion Remap Op, missing target root bone {0}."), FText::FromName(Settings.TargetRootBone)));
 		bHasAllPrerequisites = false;
 	}
 
-	TargetPelvisIndex = TargetSkeleton.BoneNames.Find(TargetPelvisBone);
+	TargetPelvisIndex = TargetSkeleton.BoneNames.Find(Settings.TargetPelvisBone);
 	if (TargetPelvisIndex == INDEX_NONE)
 	{
-		Log.LogWarning(FText::Format(LOCTEXT("MissingPelvisBone", "Root Motion Remap Op, missing target pelvis bone {0}."), FText::FromName(TargetPelvisBone)));
+		Log.LogWarning(FText::Format(LOCTEXT("MissingPelvisBone", "Root Motion Remap Op, missing target pelvis bone {0}."), FText::FromName(Settings.TargetPelvisBone)));
 		bHasAllPrerequisites = false;
 	}
 
 #if WITH_EDITOR
 	if (bHasAllPrerequisites)
 	{
-		Message = FText::Format(LOCTEXT("ReadyToRun", "Generating root motion on {0}."), FText::FromName(TargetRootBone));
+		Message = FText::Format(LOCTEXT("ReadyToRun", "Generating root motion on {0}."), FText::FromName(Settings.TargetRootBone));
 	}
 	else
 	{
@@ -101,12 +103,13 @@ bool URootMotionGeneratorOp::Initialize(
 			NonRetargetedChildrenOfRoot.Add(BoneIndex);
 		}
 	}
-	
+
+	bIsInitialized = true;
 	return true;
 }
 
-void URootMotionGeneratorOp::Run(
-	const UIKRetargetProcessor* Processor,
+void FIKRetargetRootMotionOp::Run(
+	const FIKRetargetProcessor& Processor,
 	const TArray<FTransform>& InSourceGlobalPose,
 	TArray<FTransform>& OutTargetGlobalPose)
 {
@@ -114,7 +117,7 @@ void URootMotionGeneratorOp::Run(
 	FTransform NewRootTransform;
 	
 	// either generate motion from target pelvis, or copy from source root
-	if (RootMotionSource == ERootMotionSource::GenerateFromTargetPelvis)
+	if (Settings.RootMotionSource == ERootMotionSource::GenerateFromTargetPelvis)
 	{
 		GenerateRootMotionFromTargetPelvis(NewRootTransform, InSourceGlobalPose, OutTargetGlobalPose);
 	}
@@ -124,7 +127,7 @@ void URootMotionGeneratorOp::Run(
 	}
 
 	// optionally propagate delta to all non-retargeted children
-	if (bPropagateToNonRetargetedChildren)
+	if (Settings.bPropagateToNonRetargetedChildren)
 	{
 		const FTransform Delta = OutTargetGlobalPose[TargetRootIndex].Inverse() * NewRootTransform;
 		for (const int32 BoneIndex : NonRetargetedChildrenOfRoot)
@@ -134,10 +137,20 @@ void URootMotionGeneratorOp::Run(
 	}
 
 	// apply to the target root bone
-	OutTargetGlobalPose[TargetRootIndex] = NewRootTransform * GlobalOffset;
+	OutTargetGlobalPose[TargetRootIndex] = NewRootTransform * Settings.GlobalOffset;
 }
 
-void URootMotionGeneratorOp::GenerateRootMotionFromTargetPelvis(
+FIKRetargetOpSettingsBase* FIKRetargetRootMotionOp::GetSettings()
+{
+	return &Settings;
+}
+
+const UScriptStruct* FIKRetargetRootMotionOp::GetSettingsType() const
+{
+	return FIKRetargetRootMotionOpSettings::StaticStruct();
+}
+
+void FIKRetargetRootMotionOp::GenerateRootMotionFromTargetPelvis(
 	FTransform& OutRootTransform,
 	const TArray<FTransform>& InSourceGlobalPose,
 	const TArray<FTransform>& InTargetGlobalPose) const
@@ -145,7 +158,7 @@ void URootMotionGeneratorOp::GenerateRootMotionFromTargetPelvis(
 	// In this case, we are generating root motion "from scratch"
 	// using the target Pelvis bone as the source of the motion
 	
-	if (bMaintainOffsetFromPelvis)
+	if (Settings.bMaintainOffsetFromPelvis)
 	{
 		// set root to the relative offset from the pelvis (recorded from ref pose)
 		OutRootTransform = TargetPelvisRelativeToTargetRootRefPose * InTargetGlobalPose[TargetPelvisIndex];
@@ -157,19 +170,19 @@ void URootMotionGeneratorOp::GenerateRootMotionFromTargetPelvis(
 	}
 
 	// optionally remove all rotation (use static ref pose orientation)
-	if (!bRotateWithPelvis)
+	if (!Settings.bRotateWithPelvis)
 	{
 		OutRootTransform.SetRotation(TargetRootInRefPose.GetRotation());
 	}
 
 	// adjust height of root
-	if (RootHeightSource == ERootMotionHeightSource::SnapToGround)
+	if (Settings.RootHeightSource == ERootMotionHeightSource::SnapToGround)
 	{
 		// snap the root to the ground plane
 		FVector RootTranslation = OutRootTransform.GetTranslation();
 		RootTranslation.Z = 0.f;
 		OutRootTransform.SetTranslation(RootTranslation);
-	}else if (RootHeightSource == ERootMotionHeightSource::CopyHeightFromSource)
+	}else if (Settings.RootHeightSource == ERootMotionHeightSource::CopyHeightFromSource)
 	{
 		// snap the root to the height from the source
 		FVector RootTranslation = OutRootTransform.GetTranslation();
@@ -178,9 +191,9 @@ void URootMotionGeneratorOp::GenerateRootMotionFromTargetPelvis(
 	}
 }
 
-void URootMotionGeneratorOp::CopyRootMotionFromSourceRoot(
+void FIKRetargetRootMotionOp::CopyRootMotionFromSourceRoot(
 	FTransform& OutRootTransform,
-	const UIKRetargetProcessor* Processor,
+	const FIKRetargetProcessor& Processor,
 	const TArray<FTransform>& InSourceGlobalPose) const
 {
 	// In this case, we are copying root motion from the source root
@@ -193,11 +206,11 @@ void URootMotionGeneratorOp::CopyRootMotionFromSourceRoot(
 	// scale root translation by same scale factor applied to Pelvis (and modified by settings)
 	FVector NewRootLocation = InSourceGlobalPose[SourceRootIndex].GetLocation();
 	FVector RootTranslationDelta = NewRootLocation - SourceRootInRefPose.GetTranslation();
-	RootTranslationDelta *= Processor->GetRootRetargeter().GetGlobalScaleVector();
+	RootTranslationDelta *= Processor.GetRootRetargeter().GetGlobalScaleVector();
 	NewRootLocation = SourceRootInRefPose.GetTranslation() + RootTranslationDelta;
 
 	// optionally snap the root to the ground plane
-	if (RootHeightSource == ERootMotionHeightSource::SnapToGround)
+	if (Settings.RootHeightSource == ERootMotionHeightSource::SnapToGround)
 	{
 		NewRootLocation.Z = 0.f;
 	}

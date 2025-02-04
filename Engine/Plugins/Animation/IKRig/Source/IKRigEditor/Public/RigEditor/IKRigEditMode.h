@@ -12,7 +12,7 @@ class FIKRigEditorController;
 class UIKRigEffectorGoal;
 class FIKRigEditorToolkit;
 class FIKRigPreviewScene;
-class UIKRigProcessor;
+struct FIKRigProcessor;
 struct FGizmoState;
 
 class FIKRigEditMode : public IPersonaEditMode
@@ -60,7 +60,7 @@ private:
 	void RenderBones(FPrimitiveDrawInterface* PDI);
 	void GetBoneColors(
 		FIKRigEditorController* Controller,
-		const UIKRigProcessor* Processor,
+		const FIKRigProcessor& Processor,
 		const FReferenceSkeleton& RefSkeleton,
 		bool bUseMultiColorAsDefaultColor,
 		TArray<FLinearColor>& OutBoneColors) const;

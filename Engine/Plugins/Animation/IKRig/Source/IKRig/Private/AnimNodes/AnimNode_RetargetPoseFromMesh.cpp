@@ -26,6 +26,8 @@ void FAnimNode_RetargetPoseFromMesh::Initialize_AnyThread(const FAnimationInitia
 	{
 		Source.Initialize(Context);
 	}
+
+	Processor = MakeShared<FIKRetargetProcessor>();
 }
 
 void FAnimNode_RetargetPoseFromMesh::CacheBones_AnyThread(const FAnimationCacheBonesContext& Context)
@@ -80,10 +82,11 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 		{
 			return false; // must have retarget asset
 		}
-
-		if (!Processor)
+		
+		// ensure the processor is initialized
+		if (!EnsureProcessorIsInitialized(Output.AnimInstanceProxy->GetSkelMeshComponent()))
 		{
-			return false; // must have processor
+			return false; // must be initialized
 		}
 
 		const bool bCopyingFromOtherComponent = RetargetFrom != ERetargetSourceMode::SourcePosePin;
@@ -100,17 +103,6 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 		if (!bCopyingFromOtherComponent && !Source.GetLinkNode())
 		{
 			return false; // if copying from input pin, must be connected
-		}
-		
-		// ensure processor was initialized with the currently used assets (source/target meshes and retarget asset)
-		// if processor is not ready this tick, it will be next tick as this state will trigger re-initialization
-		// NOTE: do in-line reinitialization here once all runtime UObjects are removed (can't right now because UObject creation not allowed off the main thread)
-		const USkeletalMesh* TargetMesh = Output.AnimInstanceProxy->GetSkelMeshComponent()->GetSkeletalMeshAsset();
-		const USkeletalMesh* SourceMesh = bCopyingFromOtherComponent ? SourceMeshComponent->GetSkeletalMeshAsset() : TargetMesh;
-		const bool bIsProcessorReady = Processor->WasInitializedWithTheseAssets(SourceMesh, TargetMesh, IKRetargeterAsset);
-		if (!bIsProcessorReady)
-		{
-			return false;
 		}
 
 		if (!IsLODEnabled(Output.AnimInstanceProxy))
@@ -211,7 +203,7 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 		}
 	};
 
-	// remap curves for CurveRemapOp if one is present in the RetargetOp stack
+	// remap curves as required by any retarget ops that request it
 	auto CopyAndRemapCurvesFromSourceToTarget = [this](FBlendedCurve& OutputCurves)
 	{
 		if (!bCopyCurves)
@@ -219,7 +211,7 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 			return;
 		}
 	
-		if (!(Processor && Processor->IsInitialized()))
+		if (!Processor->IsInitialized())
 		{
 			return;
 		}
@@ -227,32 +219,28 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 		// copy curves over to same name on target (if it exists)
 		OutputCurves.CopyFrom(SourceCurves);
 	
-		// now remap curves that have different names using the CurveRemapOp data (if there are any)
+		// now query retarget ops for any curves that need remapped from source to target
 		FBlendedCurve RemapedCurves;
-		const TArray<TObjectPtr<URetargetOpBase>>& RetargetOps = Processor->GetRetargetOps();
-		for (URetargetOpBase* RetargetOp : RetargetOps)
+		TArray<FCurveRemapPair> CurvesToRetarget;
+		const TArray<TSharedPtr<FIKRetargetOpBase>>& RetargetOps = Processor->GetRetargetOps();
+		for (const TSharedPtr<FIKRetargetOpBase>& RetargetOp : RetargetOps)
 		{
-			UCurveRemapOp* CurveRemapOp = Cast<UCurveRemapOp>(RetargetOp);
-			if (!CurveRemapOp)
+			if (RetargetOp->IsEnabled())
 			{
-				continue;
-			}
-
-			if (!CurveRemapOp->bIsEnabled)
-			{
-				continue;
-			}
-		
-			for (const FCurveRemapPair& CurveToRemap : CurveRemapOp->CurvesToRemap)
-			{
-				bool bOutIsValid = false;
-				const float SourceValue = SourceCurves.Get(CurveToRemap.SourceCurve, bOutIsValid);
-				if (bOutIsValid)
-				{
-					RemapedCurves.Add(CurveToRemap.TargetCurve, SourceValue);
-				}
+				RetargetOp->GetCurvesToRetarget(CurvesToRetarget);	
 			}
 		}
+		
+		for (const FCurveRemapPair& CurveToRemap : CurvesToRetarget)
+		{
+			bool bOutIsValid = false;
+			const float SourceValue = SourceCurves.Get(CurveToRemap.SourceCurve, bOutIsValid);
+			if (bOutIsValid)
+			{
+				RemapedCurves.Add(CurveToRemap.TargetCurve, SourceValue);
+			}
+		}
+
 		OutputCurves.Combine(RemapedCurves);
 	};
 
@@ -406,16 +394,9 @@ void FAnimNode_RetargetPoseFromMesh::PreUpdate(const UAnimInstance* InAnimInstan
 		}
 	};
 
-	// initialization of the retarget processor must be on the main thread
-	// NOTE: once UObject creation has been refactored out of IK Rig and IK Retargeter we can do this in-line off the main thread
-	USkeletalMeshComponent* TargetMeshComponent = InAnimInstance->GetSkelMeshComponent();
-	if (!TryInitializeProcessor(TargetMeshComponent))
-	{
-		return;
-	}
-
 	// copy all the data from the source component
-	if (RetargetFrom != ERetargetSourceMode::SourcePosePin)
+	USkeletalMeshComponent* TargetMeshComponent = InAnimInstance->GetSkelMeshComponent();
+	if (Processor->IsInitialized() && RetargetFrom != ERetargetSourceMode::SourcePosePin)
 	{
 		GetPoseToRetargetFromSourceMesh(TargetMeshComponent);
 		CopyCurvesFromSourceMesh();
@@ -423,30 +404,16 @@ void FAnimNode_RetargetPoseFromMesh::PreUpdate(const UAnimInstance* InAnimInstan
 	}
 }
 
-void FAnimNode_RetargetPoseFromMesh::CreateRetargetProcessorIfNeeded(UObject* Outer)
+FIKRetargetProcessor* FAnimNode_RetargetPoseFromMesh::GetRetargetProcessor()
 {
-	if (!Processor && IsInGameThread())
-	{
-		Processor = NewObject<UIKRetargetProcessor>(Outer);	
-	}
+	return Processor.Get();
 }
 
-UIKRetargetProcessor* FAnimNode_RetargetPoseFromMesh::GetRetargetProcessor() const
+bool FAnimNode_RetargetPoseFromMesh::EnsureProcessorIsInitialized(const USkeletalMeshComponent* TargetMeshComponent)
 {
-	return Processor;
-}
-
-bool FAnimNode_RetargetPoseFromMesh::TryInitializeProcessor(USkeletalMeshComponent* TargetMeshComponent)
-{
-	if (!ensure(IsInGameThread()))
+	if (!ensure(TargetMeshComponent))
 	{
-		// NOTE: remove this when processor no longer needs game thread to initialize
 		return false;
-	}
-	
-	if (!Processor)
-	{
-		Processor = NewObject<UIKRetargetProcessor>(TargetMeshComponent);	
 	}
 	
 	// has user supplied a retargeter asset?
@@ -495,7 +462,6 @@ bool FAnimNode_RetargetPoseFromMesh::TryInitializeProcessor(USkeletalMeshCompone
 	if (!Processor->WasInitializedWithTheseAssets(SourceMesh, TargetMesh, IKRetargeterAsset))
 	{
 		// initialize retarget processor with source and target skeletal meshes
-		// (asset is passed in as outer UObject for new UIKRigProcessor)
 		bool bForceIKOff = false;
 		FRetargetProfile RetargetProfileToUse = GetMergedRetargetProfile(bForceIKOff);
 		Processor->Initialize(SourceMesh, TargetMesh, IKRetargeterAsset, RetargetProfileToUse);

@@ -27,7 +27,7 @@ struct FPinBoneData
 	
 	static const FTransform& GetParentTransform(int32 BoneIndex, const FRetargetSkeleton& Skeleton, const TArray<FTransform>& Pose);
 
-	void CachePinData(ERetargetSourceOrTarget InSkeletonToCopyFrom, const UIKRetargetProcessor* Processor);
+	void CachePinData(ERetargetSourceOrTarget InSkeletonToCopyFrom, const FIKRetargetProcessor& Processor);
 
 	// The bone to copy FROM.
 	UPROPERTY(EditAnywhere, Category=Settings)
@@ -85,39 +85,18 @@ enum class EPinBoneRotationMode : uint8
 	MaintainOffsetFromBoneToCopyFrom
 };
 
-UCLASS(BlueprintType, EditInlineNew)
-class IKRIG_API UPinBoneOp : public URetargetOpBase, public IBoneReferenceSkeletonProvider
+USTRUCT(BlueprintType)
+struct IKRIG_API FIKRetargetPinBoneOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
-
-public:
 	
-	virtual bool Initialize(
-	const UIKRetargetProcessor* Processor,
-		const FRetargetSkeleton& SourceSkeleton,
-		const FTargetSkeleton& TargetSkeleton,
-		FIKRigLogger& Log) override;
-	
-	virtual void Run(
-		const UIKRetargetProcessor* Processor,
-		const TArray<FTransform>& InSourceGlobalPose,
-		TArray<FTransform>& OutTargetGlobalPose) override;
-
-	// UObject interface
-	virtual void Serialize(FArchive& Ar) override;
-	// ~END UObject interface
-
-	// IBoneReferenceSkeletonProvider overrides.
-	virtual USkeleton* GetSkeleton(bool& bInvalidSkeletonIsError, const IPropertyHandle* PropertyHandle) override;
-	// ~END IBoneReferenceSkeletonProvider overrides.
-
 	// A list of bone-pairs to copy transforms between
 	UPROPERTY(EditAnywhere, Category=Settings)
 	TArray<FPinBoneData> BonesToPin;
 
 	// Which skeleton to copy animation from.
-	UPROPERTY(EditAnywhere, Category=Settings, meta=(DisplayName="Skeleton To Copy From"))
-	ERetargetSourceOrTarget PinTo = ERetargetSourceOrTarget::Target;
+	UPROPERTY(EditAnywhere, Category=Settings)
+	ERetargetSourceOrTarget SkeletonToCopyFrom = ERetargetSourceOrTarget::Target;
 
 	// Copy the translation of the bone.
 	UPROPERTY(EditAnywhere, Category=Settings)
@@ -146,10 +125,38 @@ public:
 	// A manual offset to apply in local space
 	UPROPERTY(EditAnywhere, Category=Settings)
 	FTransform LocalOffset;
+};
+
+USTRUCT(BlueprintType)
+struct IKRIG_API FIKRetargetPinBoneOp : public FIKRetargetOpBase, public IBoneReferenceSkeletonProvider
+{
+	GENERATED_BODY()
+
+	virtual bool Initialize(
+	const FIKRetargetProcessor& Processor,
+		const FRetargetSkeleton& SourceSkeleton,
+		const FTargetSkeleton& TargetSkeleton,
+		FIKRigLogger& Log) override;
+	
+	virtual void Run(
+		const FIKRetargetProcessor& Processor,
+		const TArray<FTransform>& InSourceGlobalPose,
+		TArray<FTransform>& OutTargetGlobalPose) override;
+
+	virtual FIKRetargetOpSettingsBase* GetSettings() override;
+	
+	virtual const UScriptStruct* GetSettingsType() const override;
+
+	// IBoneReferenceSkeletonProvider overrides.
+	virtual USkeleton* GetSkeleton(bool& bInvalidSkeletonIsError, const IPropertyHandle* PropertyHandle) override;
+	// ~END IBoneReferenceSkeletonProvider overrides.
+
+	UPROPERTY()
+	FIKRetargetPinBoneOpSettings Settings;
 	
 #if WITH_EDITOR
 	virtual FText GetNiceName() const override { return FText(LOCTEXT("OpName", "Pin Bone")); };
-	virtual FText WarningMessage() const override { return Message; };
+	virtual FText GetWarningMessage() const override { return Message; };
 	FText Message;
 
 private:
@@ -161,19 +168,72 @@ private:
 
 	FTransform GetNewBoneTransform(
 		const FPinBoneData& PinData,
-		const UIKRetargetProcessor* Processor,
+		const FIKRetargetProcessor& Processor,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) const;
+};
+
+//
+// BEGIN DEPRECATED UOBJECT-based OP
+//
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+UCLASS(Deprecated)
+class
+UE_DEPRECATED(5.6, "This type has been replaced with FIKRetargetCurveRemapOp.")
+IKRIG_API UDEPRECATED_PinBoneOp : public UDEPRECATED_RetargetOpBase
+{
+	GENERATED_BODY()
+
+public:
+	
+	virtual void ConvertToInstancedStruct(FInstancedStruct& OutInstancedStruct) override
+	{
+		OutInstancedStruct.InitializeAs(FIKRetargetPinBoneOp::StaticStruct());
+		FIKRetargetPinBoneOp& NewOp = OutInstancedStruct.GetMutable<FIKRetargetPinBoneOp>();
+		NewOp.Settings.BonesToPin = BonesToPin;
+		NewOp.Settings.SkeletonToCopyFrom = PinTo;
+		NewOp.Settings.bCopyTranslation = bCopyTranslation;
+		NewOp.Settings.bCopyRotation = bCopyRotation;
+		NewOp.Settings.bCopyScale = bCopyScale;
+		NewOp.Settings.TranslationMode = TranslationMode;
+		NewOp.Settings.RotationMode = RotationMode;
+		NewOp.Settings.GlobalOffset = GlobalOffset;
+		NewOp.Settings.LocalOffset = LocalOffset;
+	};
+
+	// UObject interface
+	virtual void Serialize(FArchive& Ar) override;
+	// ~END UObject interface
+	
+	UPROPERTY()
+	TArray<FPinBoneData> BonesToPin;
+	UPROPERTY()
+	ERetargetSourceOrTarget PinTo = ERetargetSourceOrTarget::Target;
+	UPROPERTY()
+	bool bCopyTranslation = true;
+	UPROPERTY()
+	bool bCopyRotation = true;
+	UPROPERTY()
+	bool bCopyScale = true;
+	UPROPERTY()
+	EPinBoneTranslationMode TranslationMode;
+	UPROPERTY()
+	EPinBoneRotationMode RotationMode;
+	UPROPERTY()
+	FTransform GlobalOffset;
+	UPROPERTY()
+	FTransform LocalOffset;
+
+private:
 
 	UE_DEPRECATED(5.6, "Uses separate translation/rotation offset modes")
 	UPROPERTY()
 	bool bMaintainOffset_DEPRECATED = true;
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	
 	UE_DEPRECATED(5.6, "Uses separate translate/rotate/scale checkboxes")
 	UPROPERTY()
 	EPinBoneType PinType_DEPRECATED;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

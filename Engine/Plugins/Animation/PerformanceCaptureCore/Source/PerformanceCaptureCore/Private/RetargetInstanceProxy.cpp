@@ -74,7 +74,7 @@ void FRetargetAnimInstanceProxy::ConfigureAnimInstanceProxy(UIKRetargeter* InIKR
 	RetargetNode->SourceMeshComponent = InSourceMeshComponent;
 	RetargetNode->CustomRetargetProfile = InRetargetProfile;
 	
-	if (UIKRetargetProcessor* Processor = RetargetNode->GetRetargetProcessor())
+	if (FIKRetargetProcessor* Processor = RetargetNode->GetRetargetProcessor())
 	{
 		Processor->SetNeedsInitialized();
 	}

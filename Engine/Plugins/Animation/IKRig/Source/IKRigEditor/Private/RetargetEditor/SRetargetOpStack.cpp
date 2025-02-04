@@ -140,17 +140,17 @@ void SRetargetOpStackItem::Construct(
 
 bool SRetargetOpStackItem::GetWarningMessage(FText& Message) const
 {
-	const UIKRetargetProcessor* Processor = OpStackWidget.Pin()->EditorController.Pin()->GetRetargetProcessor();
+	const FIKRetargetProcessor* Processor = OpStackWidget.Pin()->EditorController.Pin()->GetRetargetProcessor();
 	if (!(Processor && Processor->IsInitialized()))
 	{
 		return false;
 	}
 
-	const TArray<TObjectPtr<URetargetOpBase>>& RetargetOps = Processor->GetRetargetOps();
+	const TArray<TSharedPtr<FIKRetargetOpBase>>& RetargetOps = Processor->GetRetargetOps();
 	const int32 OpIndex = StackElement.Pin()->IndexInStack;
 	if (RetargetOps.IsValidIndex(OpIndex))
 	{
-		Message = RetargetOps[OpIndex]->WarningMessage();
+		Message = RetargetOps[OpIndex]->GetWarningMessage();
 		return true;
 	}
 	
@@ -159,15 +159,15 @@ bool SRetargetOpStackItem::GetWarningMessage(FText& Message) const
 
 bool SRetargetOpStackItem::IsOpEnabled() const
 {
-	if (const URetargetOpBase* Op = GetRetargetOp())
+	if (const FIKRetargetOpBase* Op = GetRetargetOp())
 	{
-		return Op->bIsEnabled;
+		return Op->IsEnabled();
 	}
 	
 	return false;
 }
 
-URetargetOpBase* SRetargetOpStackItem::GetRetargetOp() const
+FIKRetargetOpBase* SRetargetOpStackItem::GetRetargetOp() const
 {
 	if (!(StackElement.IsValid() && OpStackWidget.IsValid()))
 	{
@@ -265,17 +265,23 @@ TSharedRef<SWidget> SRetargetOpStack::CreateAddNewMenuWidget()
 	MenuBuilder.BeginSection("AddNewRetargetOp", LOCTEXT("AddOperations", "Add New Retarget Op"));
 
 	// add menu option to create each retarget op type
-	for(TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
+	const UStruct* BaseStruct = FIKRigSolverBase::StaticStruct();
+	for(TObjectIterator<UStruct> StructIt; StructIt; ++StructIt)
 	{
-		UClass* Class = *ClassIt;
-		if(Class->IsChildOf(URetargetOpBase::StaticClass()) && !Class->HasAnyClassFlags(CLASS_Abstract))
+		UStruct* Struct = *StructIt;
+		if(!Struct->IsChildOf(BaseStruct) || Struct == BaseStruct)
 		{
-			const URetargetOpBase* OpCDO = Cast<URetargetOpBase>(Class->GetDefaultObject());
-			FUIAction Action = FUIAction( FExecuteAction::CreateSP(this, &SRetargetOpStack::AddNewRetargetOp, Class));
-			MenuBuilder.AddMenuEntry(FText::FromString(OpCDO->GetNiceName().ToString()), FText::GetEmpty(), FSlateIcon(), Action);
+			continue;
+		}
+
+		if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Struct))
+		{
+			FString TypeName = ScriptStruct->GetName();
+			FUIAction Action = FUIAction( FExecuteAction::CreateSP(this, &SRetargetOpStack::AddNewRetargetOp, ScriptStruct));
+			MenuBuilder.AddMenuEntry(FText::FromString(TypeName), FText::GetEmpty(), FSlateIcon(), Action);
 		}
 	}
-
+	
 	MenuBuilder.EndSection();
 
 	return MenuBuilder.MakeWidget();
@@ -288,7 +294,7 @@ bool SRetargetOpStack::IsAddOpEnabled() const
 		return false; 
 	}
 
-	if (const UIKRetargetProcessor* Processor = EditorController.Pin()->GetRetargetProcessor())
+	if (const FIKRetargetProcessor* Processor = EditorController.Pin()->GetRetargetProcessor())
 	{
 		return Processor->IsInitialized();
 	}
@@ -296,7 +302,7 @@ bool SRetargetOpStack::IsAddOpEnabled() const
 	return false;
 }
 
-void SRetargetOpStack::AddNewRetargetOp(UClass* Class)
+void SRetargetOpStack::AddNewRetargetOp(UScriptStruct* ScriptStruct) const
 {
 	if (!EditorController.IsValid())
 	{
@@ -309,7 +315,7 @@ void SRetargetOpStack::AddNewRetargetOp(UClass* Class)
 		return;
 	}
 	
-	AssetController->AddRetargetOp(Class);
+	AssetController->AddRetargetOp(ScriptStruct);
 }
 
 void SRetargetOpStack::DeleteRetargetOp(TSharedPtr<FRetargetOpStackElement> OpToDelete)
@@ -336,6 +342,7 @@ void SRetargetOpStack::OnSelectionChanged(
 	if (SelectInfo != ESelectInfo::Direct && InItem.IsValid())
 	{
 		EditorController.Pin()->LastSelectedOpIndex = InItem->IndexInStack;
+		EditorController.Pin()->ShowDetailsForOp(InItem->IndexInStack);
 	}
 }
 
@@ -361,11 +368,11 @@ void SRetargetOpStack::RefreshStackView()
 	ListViewItems.Reset();
 	UIKRetargeterController* AssetController = Controller->AssetController;
 	const int32 NumOps = AssetController->GetNumRetargetOps();
-	for (int32 i=0; i<NumOps; ++i)
+	for (int32 OpIndex=0; OpIndex<NumOps; ++OpIndex)
 	{
-		const URetargetOpBase* Op = AssetController->GetRetargetOpAtIndex(i);
-		FString UniqueName =  FString::FromInt(i+1) + " - " + Op->GetNiceName().ToString();
-		TSharedPtr<FRetargetOpStackElement> StackElement = FRetargetOpStackElement::Make(FText::FromString(UniqueName), i);
+		const FIKRetargetOpBase* Op = AssetController->GetRetargetOpAtIndex(OpIndex);
+		FString UniqueName =  FString::FromInt(OpIndex+1) + " - " + Op->GetNiceName().ToString();
+		TSharedPtr<FRetargetOpStackElement> StackElement = FRetargetOpStackElement::Make(FText::FromString(UniqueName), OpIndex);
 		ListViewItems.Add(StackElement);
 	}
 

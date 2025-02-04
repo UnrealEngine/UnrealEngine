@@ -11,7 +11,7 @@
 #include "Widgets/Views/SListView.h"
 #include "Framework/Commands/UICommandList.h"
 
-class URetargetOpBase;
+struct FIKRetargetOpBase;
 class FIKRetargetEditorController;
 class SRetargetOpStack;
 
@@ -55,7 +55,7 @@ public:
 	bool IsOpEnabled() const;
 
 private:
-	URetargetOpBase* GetRetargetOp() const;
+	FIKRetargetOpBase* GetRetargetOp() const;
 	TWeakPtr<FRetargetOpStackElement> StackElement;
 	TWeakPtr<SRetargetOpStack> OpStackWidget;
 };
@@ -97,7 +97,7 @@ private:
 	// END op stack menu
 	
 	// menu command callback for adding a new op
-	void AddNewRetargetOp(UClass* Class);
+	void AddNewRetargetOp(UScriptStruct* ScriptStruct) const;
 	// delete op from stack
 	void DeleteRetargetOp(TSharedPtr<FRetargetOpStackElement> OpToDelete);
 	// when an op is selected on in the stack view

@@ -303,7 +303,6 @@ void UIKRigDefinition::Serialize(FArchive& Ar)
 
 void UIKRigDefinition::PostLoad()
 {
-	
 	Super::PostLoad();
 	
 	// very early versions of the asset may not have been set as standalone
@@ -336,6 +335,11 @@ void UIKRigDefinition::PostLoad()
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	for (TObjectPtr<UDEPRECATED_IKRigSolver> Solver : Solvers_DEPRECATED)
 	{
+		if (Solver == nullptr)
+		{
+			continue;
+		}
+		
 		FInstancedStruct ConvertedSolver;
 		Solver->ConvertToInstancedStruct(ConvertedSolver);
 		if (DerivesFromBaseSolverType(ConvertedSolver))
@@ -348,6 +352,12 @@ void UIKRigDefinition::PostLoad()
 		}
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
+	// clean out null solvers
+	SolverStack.RemoveAll([](const FInstancedStruct& InSolver)
+	{
+		return !InSolver.IsValid();
+	});
 }
 
 const TArray<const FIKRigSolverBase*> UIKRigDefinition::GetSolverArray() const
@@ -367,7 +377,7 @@ const TArray<const FIKRigSolverBase*> UIKRigDefinition::GetSolverArray() const
 	return MoveTemp(Result);
 }
 
-const TArray<FInstancedStruct> UIKRigDefinition::GetSolverStructs() const
+const TArray<FInstancedStruct>& UIKRigDefinition::GetSolverStructs() const
 {
 	return SolverStack;
 }

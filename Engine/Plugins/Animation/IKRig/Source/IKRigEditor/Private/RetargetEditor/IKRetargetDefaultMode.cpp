@@ -70,7 +70,7 @@ void FIKRetargetDefaultMode::RenderDebugProxies(FPrimitiveDrawInterface* PDI, co
 		return;
 	}
 	
-	const UIKRetargetProcessor* RetargetProcessor = Controller->GetRetargetProcessor();
+	const FIKRetargetProcessor* RetargetProcessor = Controller->GetRetargetProcessor();
 	if (!(RetargetProcessor && RetargetProcessor->IsInitialized()))
 	{
 		return;

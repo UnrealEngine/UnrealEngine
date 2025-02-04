@@ -202,7 +202,7 @@ const FIKRigSolverBase* SIKRigSolverStackItem::GetSolver(const bool bFromAsset) 
 	{
 		// get the currently running solver instance in the editor's runtime processor
 		// this is needed to report solver warnings dependent on being initialized
-		if (UIKRigProcessor* Processor = EditorController->GetIKRigProcessor())
+		if (FIKRigProcessor* Processor = EditorController->GetIKRigProcessor())
 		{
 			if (Processor->GetSolvers().IsValidIndex(SolverIndex))
 			{
@@ -325,7 +325,6 @@ void SIKRigSolverStack::BuildAddNewMenu(FMenuBuilder& MenuBuilder)
 
 		if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Struct))
 		{
-			//UIKRigSolver* SolverCDO = Cast<UIKRigSolver>(Class->GetDefaultObject());
 			FString TypeName = ScriptStruct->GetName();
 			FUIAction Action = FUIAction( FExecuteAction::CreateSP(this, &SIKRigSolverStack::AddNewSolver, ScriptStruct));
 			MenuBuilder.AddMenuEntry(FText::FromString(TypeName), FText::GetEmpty(), FSlateIcon(), Action);

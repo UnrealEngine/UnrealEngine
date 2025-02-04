@@ -114,7 +114,7 @@ void UAnimGraphNode_RetargetPoseFromMesh::ValidateAnimNodeDuringCompilation(USke
 	// pull messages out of the processor's log
 	if (!Node.bSuppressWarnings)
 	{
-		if (const UIKRetargetProcessor* Processor = Node.GetRetargetProcessor())
+		if (const FIKRetargetProcessor* Processor = Node.GetRetargetProcessor())
 		{
 			const TArray<FText>& Warnings = Processor->Log.GetWarnings();
 			for (const FText& Warning : Warnings)

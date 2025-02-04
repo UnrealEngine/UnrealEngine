@@ -13,6 +13,7 @@ struct FRetargetGlobalSettings;
 struct FTargetRootSettings;
 struct FTargetChainSettings;
 struct FIKRetargetPose;
+struct FIKRetargetOpBase;
 enum class ERetargetSourceOrTarget : uint8;
 enum class ERetargetAutoAlignMethod : uint8;
 class FIKRetargetEditorController;
@@ -20,6 +21,7 @@ class URetargetChainSettings;
 class UIKRigDefinition;
 class UIKRetargeter;
 class USkeletalMesh;
+class UStructViewer;
 
 UENUM()
 enum class EAutoMapChainType : uint8
@@ -37,6 +39,8 @@ class IKRIGEDITOR_API UIKRetargeterController : public UObject
 	GENERATED_BODY()
 
 public:
+
+	UIKRetargeterController();
 
 	// UObject
 	virtual void PostInitProperties() override;
@@ -108,10 +112,11 @@ public:
 	//
 	// RETARGET OPS PUBLIC/SCRIPTING API
 	//
-	
-	// Add a new retarget op of the given type to the bottom of the stack. Returns the stack index.
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=RetargetOps)
-	int32 AddRetargetOp(TSubclassOf<URetargetOpBase> InOpClass) const;
+
+	// Add a new solver of the given type to the bottom of the stack. Returns the stack index.
+	// The type here is the full package path of the UStruct type. For example: /Script/IKRig.IKRetargetPinBoneOp
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	int32 AddRetargetOp(const FString InIKRetargetOpType) const;
 
 	// Remove the retarget op at the given stack index. 
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=RetargetOps)
@@ -120,14 +125,6 @@ public:
 	// Remove all ops in the stack.
 	UFUNCTION(BlueprintCallable, Category=RetargetOps)
 	bool RemoveAllOps() const;
-
-	// Get access to the given retarget operation. 
-	UFUNCTION(BlueprintCallable, Category=RetargetOps)
-	URetargetOpBase* GetRetargetOpAtIndex(int32 Index) const;
-
-	// Get access to the given retarget operation. 
-	UFUNCTION(BlueprintCallable, Category=RetargetOps)
-	int32 GetIndexOfRetargetOp(URetargetOpBase* RetargetOp) const;
 
 	// Get the number of Ops in the stack.
 	UFUNCTION(BlueprintCallable, Category=RetargetOps)
@@ -148,6 +145,18 @@ public:
 	//
 	// GENERAL C++ ONLY API
 	//
+	
+	// add a new retarget op to the stack
+	int32 AddRetargetOp(UScriptStruct* InIKRigSolverType) const;
+	
+	// Get access to the given retarget operation.
+	FIKRetargetOpBase* GetRetargetOpAtIndex(int32 Index) const;
+
+	// Get access to the given retarget operation. 
+	int32 GetIndexOfRetargetOp(FIKRetargetOpBase* RetargetOp) const;
+
+	// Get access to the given retarget operation.
+	FInstancedStruct* GetRetargetOpStructAtIndex(int32 Index) const;
 
 	// Ensures all internal data is compatible with assigned meshes and ready to edit.
 	// - Removes bones from retarget poses that are no longer in skeleton
@@ -352,6 +361,10 @@ private:
 	// prevent reinitializing from inner operations
 	mutable int32 ReinitializeScopeCounter = 0;
 	
+	// a dummy UObject to wrap UStructs for the details panel
+	UPROPERTY(transient)
+	TObjectPtr<UStructViewer> StructViewer = nullptr;
+	
 public:
 
 	// Attach a delegate to be notified whenever either the source or target Preview Mesh asset's are swapped out.
@@ -362,6 +375,9 @@ public:
 	
 	// Attach a delegate to be notified whenever the retargeter is modified in such a way that would require re-initialization of the processor.
 	FOnRetargeterNeedsInitialized& OnRetargeterNeedsInitialized(){ return RetargeterNeedsInitialized; };
+
+	// get the singleton struct viewer for editing structs belonging to the asset this controller controls
+	UStructViewer* GetStructViewer();
 	
 	friend class UIKRetargeter;
 	friend struct FScopedReinitializeIKRetargeter;

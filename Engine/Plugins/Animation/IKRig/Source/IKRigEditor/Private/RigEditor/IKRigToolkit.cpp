@@ -319,7 +319,7 @@ void FIKRigEditorToolkit::HandleViewportCreated(const TSharedRef<IPersonaViewpor
 	auto GetBorderColorAndOpacity = [this]()
 	{
 		// no processor or processor not initialized
-		const UIKRigProcessor* Processor = EditorController.Get().GetIKRigProcessor();
+		const FIKRigProcessor* Processor = EditorController.Get().GetIKRigProcessor();
 		if (!Processor || !Processor->IsInitialized() )
 		{
 			return FLinearColor::Red;

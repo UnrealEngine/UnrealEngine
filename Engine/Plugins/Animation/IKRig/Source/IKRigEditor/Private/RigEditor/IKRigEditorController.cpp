@@ -349,7 +349,7 @@ void FIKRigEditorController::Close() const
 	AssetController->OnIKRigNeedsInitialized().Remove(ReinitializeDelegateHandle);
 }
 
-UIKRigProcessor* FIKRigEditorController::GetIKRigProcessor() const
+FIKRigProcessor* FIKRigEditorController::GetIKRigProcessor() const
 {
 	if (AnimInstance)
 	{
@@ -361,7 +361,7 @@ UIKRigProcessor* FIKRigEditorController::GetIKRigProcessor() const
 
 const FIKRigSkeleton* FIKRigEditorController::GetCurrentIKRigSkeleton() const
 {
-	if (const UIKRigProcessor* Processor = GetIKRigProcessor())
+	if (const FIKRigProcessor* Processor = GetIKRigProcessor())
 	{
 		if (Processor->IsInitialized())
 		{
@@ -494,7 +494,7 @@ void FIKRigEditorController::ClearOutputLog() const
 	if (OutputLogView.IsValid())
 	{
 		OutputLogView.Get()->ClearLog();
-		if (const UIKRigProcessor* Processor = GetIKRigProcessor())
+		if (const FIKRigProcessor* Processor = GetIKRigProcessor())
 		{
 			Processor->Log.Clear();
 		}
@@ -534,7 +534,7 @@ void FIKRigEditorController::AutoGenerateRetargetChains() const
 		FSlateNotificationManager::Get().AddNotification(Info);
 
 		// log all the differences between the template the skeleton
-		if (UIKRigProcessor* Processor = GetIKRigProcessor())
+		if (FIKRigProcessor* Processor = GetIKRigProcessor())
 		{
 			FIKRigLogger& Log = Processor->Log;
 
@@ -957,12 +957,17 @@ void FIKRigEditorController::ShowDetailsForBone(const FName BoneName) const
 
 void FIKRigEditorController::ShowDetailsForBoneSettings(const FName& BoneName, int32 SolverIndex) const
 {
-	FIKRigSolverBase* Solver = AssetController->GetSolverAtIndex(SolverIndex);
+	FInstancedStruct* InstancedStruct = AssetController->GetSolverStructAtIndex(SolverIndex);
+	const UScriptStruct* TypeToEdit = InstancedStruct->GetPtr<FIKRigSolverBase>()->GetBoneSettingsType();
+	auto MemoryProvider = [BoneName](FInstancedStruct& InInstancedStruct) -> uint8*
+	{
+		FIKRigSolverBase* BaseStruct = InInstancedStruct.GetMutablePtr<FIKRigSolverBase>();
+		return reinterpret_cast<uint8*>(BaseStruct->GetBoneSettings(BoneName));
+	};
+	
 	UStructViewer* StructViewer = AssetController->GetStructViewer();
-	StructViewer->SetStructToView(
-		Solver->GetBoneSettingsType(),
-		reinterpret_cast<uint8*>(Solver->GetBoneSettings(BoneName)),
-		AssetController->GetAsset());
+	StructViewer->SetStructToView(InstancedStruct, TypeToEdit, MemoryProvider, AssetController->GetAsset());
+	
 	ShowStructViewerInDetailsView(StructViewer);
 }
 
@@ -973,23 +978,33 @@ void FIKRigEditorController::ShowDetailsForGoal(const FName& GoalName) const
 
 void FIKRigEditorController::ShowDetailsForGoalSettings(const FName GoalName, const int32 SolverIndex) const
 {
-	FIKRigSolverBase* Solver = AssetController->GetSolverAtIndex(SolverIndex);
+	FInstancedStruct* InstancedStruct = AssetController->GetSolverStructAtIndex(SolverIndex);
+	const UScriptStruct* TypeToEdit = InstancedStruct->GetPtr<FIKRigSolverBase>()->GetGoalSettingsType();
+	auto MemoryProvider = [GoalName](FInstancedStruct& InInstancedStruct) -> uint8*
+	{
+		FIKRigSolverBase* BaseStruct = InInstancedStruct.GetMutablePtr<FIKRigSolverBase>();
+		return reinterpret_cast<uint8*>(BaseStruct->GetGoalSettings(GoalName));
+	};
+	
 	UStructViewer* StructViewer = AssetController->GetStructViewer();
-	StructViewer->SetStructToView(
-		Solver->GetGoalSettingsType(),
-		reinterpret_cast<uint8*>(Solver->GetGoalSettings(GoalName)),
-		AssetController->GetAsset());
+	StructViewer->SetStructToView(InstancedStruct, TypeToEdit, MemoryProvider, AssetController->GetAsset());
+	
 	ShowStructViewerInDetailsView(StructViewer);
 }
 
 void FIKRigEditorController::ShowDetailsForSolver(const int32 SolverIndex) const
 {
-	FIKRigSolverBase* Solver = AssetController->GetSolverAtIndex(SolverIndex);
+	FInstancedStruct* InstancedStruct = AssetController->GetSolverStructAtIndex(SolverIndex);
+	const UScriptStruct* TypeToEdit = InstancedStruct->GetPtr<FIKRigSolverBase>()->GetSolverSettingsType();
+	auto MemoryProvider = [](FInstancedStruct& InInstancedStruct) -> uint8*
+	{
+		FIKRigSolverBase* BaseStruct = InInstancedStruct.GetMutablePtr<FIKRigSolverBase>();
+		return reinterpret_cast<uint8*>(BaseStruct->GetSolverSettings());
+	};
+	
 	UStructViewer* StructViewer = AssetController->GetStructViewer();
-	StructViewer->SetStructToView(
-		Solver->GetSolverSettingsType(),
-		reinterpret_cast<uint8*>(Solver->GetSolverSettings()),
-		AssetController->GetAsset());
+	StructViewer->SetStructToView(InstancedStruct, TypeToEdit, MemoryProvider, AssetController->GetAsset());
+	
 	ShowStructViewerInDetailsView(StructViewer);
 }
 

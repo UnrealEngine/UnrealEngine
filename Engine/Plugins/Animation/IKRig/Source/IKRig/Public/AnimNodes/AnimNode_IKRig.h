@@ -9,9 +9,9 @@
 #include "Animation/InputScaleBias.h"
 #include <functional>
 
+#include "Rig/IKRigProcessor.h"
 #include "AnimNode_IKRig.generated.h"
 
-class UIKRigProcessor;
 class IIKGoalCreatorInterface;
 class UIKRigDefinition;
 
@@ -77,25 +77,6 @@ struct IKRIG_API FAnimNode_IKRig : public FAnimNode_CustomProperty
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Alpha)
 	FInputScaleBiasClamp AlphaScaleBiasClamp;
 	
-private:
-
-	/** IK Rig runtime processor */
-	UPROPERTY(Transient)
-	TObjectPtr<UIKRigProcessor> IKRigProcessor = nullptr;
-
-	/** a cached list of components on the owning actor that implement the goal creator interface */
-	TArray<IIKGoalCreatorInterface*> GoalCreators;
-	TMap<FName, FIKRigGoal> GoalsFromGoalCreators;
-	
-	TMap<FCompactPoseBoneIndex, int32, FDefaultSetAllocator, TCompactPoseBoneIndexMapKeyFuncs<int32>> CompactPoseToRigIndices;
-
-	/** Cached functions used to update goals using custom properties to avoid looking for then when evaluating */
-	using PropertyUpdateFunction = TFunction<void(const UObject*)>;
-	TArray<PropertyUpdateFunction> UpdateFunctions;
-
-	UPROPERTY(Transient)
-	float ActualAlpha;
-	
 public:
 
 	// FAnimNode_Base interface
@@ -111,10 +92,34 @@ public:
 	// End of FAnimNode_Base interface
 
 	// force reinitialization
-	void SetProcessorNeedsInitialized();
+	void SetProcessorNeedsInitialized() const;
 	
-	void CreateIKRigProcessorIfNeeded(UObject* Outer);
-	UIKRigProcessor* GetIKRigProcessor();
+	FIKRigProcessor* GetIKRigProcessor();
+
+private:
+
+	/** IK Rig runtime processor */
+	TSharedPtr<FIKRigProcessor> IKRigProcessor;
+
+	/** a cached list of components on the owning actor that implement the goal creator interface */
+	TArray<IIKGoalCreatorInterface*> GoalCreators;
+	TMap<FName, FIKRigGoal> GoalsFromGoalCreators;
+	bool bSearchedForGoalCreators = false;
+	
+	TMap<FCompactPoseBoneIndex, int32, FDefaultSetAllocator, TCompactPoseBoneIndexMapKeyFuncs<int32>> CompactPoseToRigIndices;
+
+	/** Cached functions used to update goals using custom properties to avoid looking for then when evaluating */
+	using PropertyUpdateFunction = TFunction<void(const UObject*)>;
+	TArray<PropertyUpdateFunction> UpdateFunctions;
+	
+	float ActualAlpha;
+	
+	void CopyInputPoseToSolver(FCompactPose& InputPose);
+	void AssignGoalTargets();
+	void CopyOutputPoseToAnimGraph(FCompactPose& OutputPose);
+#if WITH_EDITOR
+	virtual void ConditionalDebugDraw(FPrimitiveDrawInterface* PDI, USkeletalMeshComponent* PreviewSkelMeshComp) const;
+#endif
 
 protected:
 
@@ -123,12 +128,6 @@ protected:
 	virtual void InitializeProperties(const UObject* InSourceInstance, UClass* InTargetClass) override;
 	virtual void PropagateInputProperties(const UObject* InSourceInstance) override;
 	
-private:
-	
-	void CopyInputPoseToSolver(FCompactPose& InputPose);
-	void AssignGoalTargets();
-	void CopyOutputPoseToAnimGraph(FCompactPose& OutputPose);	
-	virtual void ConditionalDebugDraw(FPrimitiveDrawInterface* PDI, USkeletalMeshComponent* PreviewSkelMeshComp) const;
 	
 	friend class UAnimGraphNode_IKRig;
 };

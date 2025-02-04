@@ -11,6 +11,7 @@
 #include "RetargetEditor/IKRetargetChainTabSummoner.h"
 #include "RetargetEditor/IKRetargetEditor.h"
 #include "RetargetEditor/IKRetargetHierarchyTabSummoner.h"
+#include "RetargetEditor/IKRetargetOpStackTabSummoner.h"
 #include "RetargetEditor/IKRetargetOutputLogTabSummoner.h"
 
 #define LOCTEXT_NAMESPACE "IKRetargetMode"
@@ -42,9 +43,10 @@ FIKRetargetApplicationMode::FIKRetargetApplicationMode(
 	TabFactories.RegisterFactory(MakeShared<FIKRetargetAssetBrowserTabSummoner>(IKRetargetEditor));
 	TabFactories.RegisterFactory(MakeShared<FIKRetargetOutputLogTabSummoner>(IKRetargetEditor));
 	TabFactories.RegisterFactory(MakeShared<FIKRetargetHierarchyTabSummoner>(IKRetargetEditor));
+	TabFactories.RegisterFactory(MakeShared<FIKRetargetOpStackTabSummoner>(IKRetargetEditor));
 
 	// create tab layout
-	TabLayout = FTabManager::NewLayout("Standalone_IKRetargetEditor_Layout_v1.018")
+	TabLayout = FTabManager::NewLayout("Standalone_IKRetargetEditor_Layout_v1.019")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -61,10 +63,21 @@ FIKRetargetApplicationMode::FIKRetargetApplicationMode(
 					->SetOrientation(Orient_Horizontal)
 					->Split
 					(
-						FTabManager::NewStack()
+						FTabManager::NewSplitter()
 						->SetSizeCoefficient(0.2f)
-						->SetHideTabWell(true)
-						->AddTab(FIKRetargetHierarchyTabSummoner::TabID, ETabState::OpenedTab)
+						->SetOrientation(Orient_Vertical)
+						->Split
+						(
+							FTabManager::NewStack()
+							->SetSizeCoefficient(0.6f)
+							->AddTab(FIKRetargetOpStackTabSummoner::TabID, ETabState::OpenedTab)
+						)
+						->Split
+						(
+							FTabManager::NewStack()
+							->SetSizeCoefficient(0.4f)
+							->AddTab(FIKRetargetAssetBrowserTabSummoner::TabID, ETabState::OpenedTab)
+						)
 					)
 					->Split
 					(
@@ -96,6 +109,7 @@ FIKRetargetApplicationMode::FIKRetargetApplicationMode(
 					FTabManager::NewStack()
 						->SetSizeCoefficient(0.7f)
 						->AddTab(FPersonaTabs::DetailsID, ETabState::OpenedTab)
+						->AddTab(FIKRetargetHierarchyTabSummoner::TabID, ETabState::OpenedTab)
 						->AddTab(FPersonaTabs::AdvancedPreviewSceneSettingsID, ETabState::OpenedTab)
 						->SetForegroundTab(FPersonaTabs::DetailsID)
 					)
@@ -104,7 +118,6 @@ FIKRetargetApplicationMode::FIKRetargetApplicationMode(
 					FTabManager::NewStack()
 						->SetSizeCoefficient(0.3f)
 						->AddTab(FIKRetargetChainTabSummoner::TabID, ETabState::OpenedTab)
-						->AddTab(FIKRetargetAssetBrowserTabSummoner::TabID, ETabState::OpenedTab)
 						->SetForegroundTab(FIKRetargetChainTabSummoner::TabID)
 					)
 					

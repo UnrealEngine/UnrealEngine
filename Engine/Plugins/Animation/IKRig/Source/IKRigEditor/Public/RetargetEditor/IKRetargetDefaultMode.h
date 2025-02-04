@@ -8,7 +8,6 @@
 #include "Retargeter/IKRetargeter.h"
 #include "IPersonaEditMode.h"
 
-class UIKRigProcessor;
 class FIKRetargetEditorController;
 class FIKRetargetEditor;
 class FIKRetargetPreviewScene;

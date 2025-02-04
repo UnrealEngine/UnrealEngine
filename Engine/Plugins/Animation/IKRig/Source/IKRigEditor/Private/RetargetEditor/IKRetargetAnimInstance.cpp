@@ -151,18 +151,15 @@ void UIKRetargetAnimInstance::ConfigureAnimInstance(
 	Proxy.ConfigureAnimInstance(InSourceOrTarget, InAsset, InSourceMeshComponent);
 }
 
-UIKRetargetProcessor* UIKRetargetAnimInstance::GetRetargetProcessor()
+FIKRetargetProcessor* UIKRetargetAnimInstance::GetRetargetProcessor()
 {
-	// depending on initialization order, the anim node may not have created the processor yet, so optionally force it to do so now
-	RetargetNode.CreateRetargetProcessorIfNeeded(this);
-	
 	return RetargetNode.GetRetargetProcessor();
 }
 
 void UIKRetargetAnimInstance::ForceInitializeProcessor(USkeletalMeshComponent* TargetComponent)
 {
 	RetargetNode.IKRetargeterAsset->IncrementVersion();
-	RetargetNode.TryInitializeProcessor(TargetComponent);
+	RetargetNode.EnsureProcessorIsInitialized(TargetComponent);
 }
 
 FAnimInstanceProxy* UIKRetargetAnimInstance::CreateAnimInstanceProxy()

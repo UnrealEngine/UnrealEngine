@@ -16,31 +16,47 @@ class UStructViewer : public UObject
 	GENERATED_BODY()
 
 public:
-
-	// assign a struct to view in the detail panel
-	// InStructOwner is the owning UObject to use for Undo transactions when editing the struct properties
-	void SetStructToView(const UScriptStruct* InStructType, uint8* InStructMemory, UObject* InStructOwner)
+	
+	/**
+	 * Configures an instanced struct to display a child struct property in the details panel with undo/redo support.
+	 * NOTE: we can't just pass in raw pointers to the struct memory because these can be destroyed after a transaction.
+	 * So instead we pass in TFunction callbacks that get the latest memory locations when the details panel is refreshed.
+	 *
+	 * @param InInstancedStruct A pointer to the instanced struct that contains the struct to be displayed, this pointer survives undo/redo
+	 * @param InScriptStruct The type that corresponds to the struct memory returned by the StructMemoryProvider
+	 * @param InStructMemoryProvider A callback function that retrieves the memory location for the struct to be edited
+	 * @param InStructOwner The UObject that owns the struct. This is what will be transacted when the property is edited.
+	 */
+	void SetStructToView(
+		FInstancedStruct* InInstancedStruct,
+		const UScriptStruct* InTypeToEdit,
+		TFunction<uint8*(FInstancedStruct& InInstancedStruct)> InStructMemoryProvider,
+		UObject* InStructOwner)
 	{
-		StructType = InStructType;
-		StructMemory = InStructMemory;
+		TopLevelInstancedStruct = InInstancedStruct;
+		StructType = InTypeToEdit;
+		StructMemoryProvider = MoveTemp(InStructMemoryProvider);
 		StructOwner = InStructOwner;
 	}
 
 	bool IsValid() const
 	{
-		return StructType && StructMemory;
+		return TopLevelInstancedStruct->IsValid() && StructType && StructOwner.IsValid();
 	}
 
 	void Reset()
 	{
+		TopLevelInstancedStruct = nullptr;
 		StructType = nullptr;
-		StructMemory = nullptr;
+		StructMemoryProvider.Reset();
 		StructOwner = nullptr;
 	}
 
-	TSharedPtr<FStructOnScope> GetStructOnScope()
+	TSharedPtr<FStructOnScope>& GetStructOnScope()
 	{
-		return MakeShared<FStructOnScope>(StructType, StructMemory);
+		uint8* StructMemory = StructMemoryProvider(*TopLevelInstancedStruct);
+		StructOnScope = MakeShared<FStructOnScope>(StructType, StructMemory);
+		return StructOnScope;
 	}
 
 	FName GetStructName() const
@@ -56,10 +72,16 @@ public:
 private:
 	
 	// we need the type reflection data and the memory to build a StructOnScope to display in details panel
-	const UScriptStruct* StructType = nullptr;
-	uint8* StructMemory = nullptr;
+	FInstancedStruct* TopLevelInstancedStruct;
+	// the type of struct we are editing
+	const UScriptStruct* StructType;
+	// provides the memory address of the struct to edit (refreshed after undo/redo)
+	TFunction<uint8*(FInstancedStruct& InInstancedStruct)> StructMemoryProvider;
+	
+	// a wrapper of the struct sent to the details panel
+	TSharedPtr<FStructOnScope> StructOnScope;
 
-	// object that owns the struct for Undo/Redo transactions
+	// a UObject that owns the struct for Undo/Redo transactions (ie, the asset we are editing)
 	TWeakObjectPtr<UObject> StructOwner = nullptr;
 };
 

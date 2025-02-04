@@ -205,7 +205,7 @@ public:
 	const TArray<const FIKRigSolverBase*> GetSolverArray() const;
 
 	/** runtime, read-only access to array of Solvers structs, all modifications must go through UIKRigController */
-	const TArray<FInstancedStruct> GetSolverStructs() const;
+	const TArray<FInstancedStruct>& GetSolverStructs() const;
 
 	/** runtime, read-only access to Retarget Definition, all modifications must go through UIKRigController */
 	const TArray<FBoneChain>& GetRetargetChains() const { return RetargetDefinition.BoneChains; };

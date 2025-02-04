@@ -22,7 +22,7 @@ class FIKRigTreeElement;
 class UAnimInstance;
 class UDebugSkelMeshComponent;
 class UStructViewer;
-class UIKRigProcessor;
+struct FIKRigProcessor;
 
 enum EIKRigSelectionType : int8
 {
@@ -116,7 +116,7 @@ public:
 	void Close() const;
 
 	// get the currently active processor running the IK Rig in the editor 
-	UIKRigProcessor* GetIKRigProcessor() const;
+	FIKRigProcessor* GetIKRigProcessor() const;
 	// get the currently running IKRig skeleton (if there is a running processor) 
 	const FIKRigSkeleton* GetCurrentIKRigSkeleton() const;
 

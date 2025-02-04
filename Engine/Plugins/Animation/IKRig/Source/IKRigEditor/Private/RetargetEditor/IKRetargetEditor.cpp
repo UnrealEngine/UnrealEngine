@@ -166,15 +166,6 @@ void FIKRetargetEditor::BindCommands()
 			const URetargetRootSettings* RootSettings = EditorController->AssetController->GetAsset()->GetRootSettingsUObject();
 			return EditorController->IsObjectInDetailsView(RootSettings);	
 		}));
-	ToolkitCommands->MapAction(
-		Commands.ShowPostSettings,
-		FExecuteAction::CreateSP(EditorController, &FIKRetargetEditorController::ShowPostPhaseSettings),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateLambda([this]() ->bool
-		{
-			const URetargetOpStack* PostSettings = EditorController->AssetController->GetAsset()->GetPostSettingsUObject();
-			return EditorController->IsObjectInDetailsView(PostSettings);	
-		}));
 
 	//
 	// Edit pose commands
@@ -340,13 +331,6 @@ void FIKRetargetEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder)
 		TAttribute<FText>(),
 		TAttribute<FText>(),
 		FSlateIcon(FIKRetargetEditorStyle::Get().GetStyleSetName(),"IKRetarget.RootSettings"));
-
-		ToolbarBuilder.AddToolBarButton(
-		FIKRetargetCommands::Get().ShowPostSettings,
-		NAME_None,
-		TAttribute<FText>(),
-		TAttribute<FText>(),
-		FSlateIcon(FIKRetargetEditorStyle::Get().GetStyleSetName(),"IKRetarget.PostSettings"));
 	}
 	ToolbarBuilder.EndSection();
 }
@@ -569,7 +553,7 @@ void FIKRetargetEditor::HandleViewportCreated(const TSharedRef<class IPersonaVie
 	auto GetBorderColorAndOpacity = [this]()
 	{
 		// no processor or processor not initialized
-		const UIKRetargetProcessor* Processor = EditorController.Get().GetRetargetProcessor();
+		const FIKRetargetProcessor* Processor = EditorController.Get().GetRetargetProcessor();
 		if (!Processor || !Processor->IsInitialized() )
 		{
 			return FLinearColor::Red;

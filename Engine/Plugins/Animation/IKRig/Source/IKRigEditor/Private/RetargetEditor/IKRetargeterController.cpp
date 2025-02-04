@@ -11,6 +11,7 @@
 #include "IKRigEditor.h"
 #include "RetargetEditor/IKRetargeterPoseGenerator.h"
 #include "Retargeter/IKRetargetOps.h"
+#include "RigEditor/IKRigDetailCustomizations.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargeterController)
 
@@ -32,6 +33,11 @@ UIKRetargeterController* UIKRetargeterController::GetController(const UIKRetarge
 	}
 
 	return Cast<UIKRetargeterController>(InRetargeterAsset->Controller);
+}
+
+UIKRetargeterController::UIKRetargeterController()
+{
+	StructViewer = CreateDefaultSubobject<UStructViewer>(TEXT("RetargetSettingsViewer"));
 }
 
 void UIKRetargeterController::PostInitProperties()
@@ -210,29 +216,23 @@ bool UIKRetargeterController::SetRetargetChainSettings(const FName& TargetChainN
 	return false;
 }
 
-int32 UIKRetargeterController::AddRetargetOp(TSubclassOf<URetargetOpBase> InOpClass) const
+int32 UIKRetargeterController::AddRetargetOp(const FString InIKRetargetOpType) const
 {
-	check(Asset)
-
-	if (!InOpClass)
+	UScriptStruct* OpType = FindObject<UScriptStruct>(nullptr, *InIKRetargetOpType);
+	if (!OpType)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Could not add Op to stack. Invalid Op class specified."));
+		UE_LOG(LogIKRigEditor, Warning, TEXT("Specified retarget op type was not found, %s."), *InIKRetargetOpType);
 		return INDEX_NONE;
 	}
 
-	FScopedTransaction Transaction(LOCTEXT("AddRetargetOp_Label", "Add Retarget Op"));
-	FScopedReinitializeIKRetargeter Reinitialize(this);
-	Asset->OpStack->Modify();
-	URetargetOpBase* NewOp = NewObject<URetargetOpBase>(Asset, InOpClass, NAME_None, RF_Transactional);
-	NewOp->OnAddedToStack(GetAsset());
-	return Asset->OpStack->RetargetOps.Add(NewOp);
+	return AddRetargetOp(OpType);
 }
 
 bool UIKRetargeterController::RemoveRetargetOp(const int32 OpIndex) const
 {
 	check(Asset)
 	
-	if (!Asset->OpStack->RetargetOps.IsValidIndex(OpIndex))
+	if (!Asset->RetargetOps.IsValidIndex(OpIndex))
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget Op not removed. Invalid index, %d."), OpIndex);
 		return false;
@@ -240,8 +240,8 @@ bool UIKRetargeterController::RemoveRetargetOp(const int32 OpIndex) const
 
 	FScopedTransaction Transaction(LOCTEXT("RemoveRetargetOp_Label", "Remove Retarget Op"));
 	FScopedReinitializeIKRetargeter Reinitialize(this);
-	Asset->OpStack->Modify();
-	Asset->OpStack->RetargetOps.RemoveAt(OpIndex);
+	Asset->Modify();
+	Asset->RetargetOps.RemoveAt(OpIndex);
 	return true;
 }
 
@@ -251,46 +251,70 @@ bool UIKRetargeterController::RemoveAllOps() const
 
 	FScopedTransaction Transaction(LOCTEXT("RemoveAllRetargetOps_Label", "Remove All Retarget Ops"));
 	FScopedReinitializeIKRetargeter Reinitialize(this);
-	Asset->OpStack->Modify();
-	Asset->OpStack->RetargetOps.Empty();
+	Asset->Modify();
+	Asset->RetargetOps.Empty();
 	return true;
 }
 
-URetargetOpBase* UIKRetargeterController::GetRetargetOpAtIndex(int32 Index) const
+FIKRetargetOpBase* UIKRetargeterController::GetRetargetOpAtIndex(int32 Index) const
 {
 	check(Asset)
 
-	if (Asset->OpStack->RetargetOps.IsValidIndex(Index))
+	if (Asset->RetargetOps.IsValidIndex(Index))
 	{
-		return Asset->OpStack->RetargetOps[Index];
+		return Asset->RetargetOps[Index].GetMutablePtr<FIKRetargetOpBase>();
 	}
 	
 	return nullptr;
 }
 
-int32 UIKRetargeterController::GetIndexOfRetargetOp(URetargetOpBase* RetargetOp) const
+int32 UIKRetargeterController::GetIndexOfRetargetOp(FIKRetargetOpBase* RetargetOp) const
 {
 	check(Asset)
-	return Asset->OpStack->RetargetOps.Find(RetargetOp);
+
+	if (!RetargetOp)
+	{
+		return INDEX_NONE;
+	}
+	
+	for (int32 OpIndex=0; OpIndex<Asset->RetargetOps.Num(); ++OpIndex)
+	{
+		const FIKRetargetOpBase* Op = Asset->RetargetOps[OpIndex].GetPtr<FIKRetargetOpBase>();
+		if (Op == RetargetOp)
+		{
+			return OpIndex;
+		}
+	}
+	
+	return INDEX_NONE;
+}
+
+FInstancedStruct* UIKRetargeterController::GetRetargetOpStructAtIndex(int32 Index) const
+{
+	check(Asset);
+	if (Asset->RetargetOps.IsValidIndex(Index))
+	{
+		return &Asset->RetargetOps[Index];
+	}
+	
+	return nullptr;
 }
 
 int32 UIKRetargeterController::GetNumRetargetOps() const
 {
 	check(Asset)
-	return Asset->OpStack->RetargetOps.Num();
+	return Asset->RetargetOps.Num();
 }
 
 bool UIKRetargeterController::MoveRetargetOpInStack(int32 OpToMoveIndex, int32 TargetIndex) const
 {
-	TArray<TObjectPtr<URetargetOpBase>>& RetargetOps = Asset->OpStack->RetargetOps;
-	
-	if (!RetargetOps.IsValidIndex(OpToMoveIndex))
+	if (!Asset->RetargetOps.IsValidIndex(OpToMoveIndex))
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget Op not moved. Invalid source index, %d."), OpToMoveIndex);
 		return false;
 	}
 
-	if (!RetargetOps.IsValidIndex(TargetIndex))
+	if (!Asset->RetargetOps.IsValidIndex(TargetIndex))
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget Op not moved. Invalid target index, %d."), TargetIndex);
 		return false;
@@ -304,17 +328,14 @@ bool UIKRetargeterController::MoveRetargetOpInStack(int32 OpToMoveIndex, int32 T
 
 	FScopedTransaction Transaction(LOCTEXT("ReorderRetargetOps_Label", "Reorder Retarget Ops"));
 	FScopedReinitializeIKRetargeter Reinitialize(this);
-	Asset->OpStack->Modify();
-	URetargetOpBase* OpToMove = RetargetOps[OpToMoveIndex];
-	RetargetOps.Insert(OpToMove, TargetIndex + 1);
-	const int32 OpToRemove = TargetIndex > OpToMoveIndex ? OpToMoveIndex : OpToMoveIndex + 1;
-	RetargetOps.RemoveAt(OpToRemove);
+	Asset->Modify();
+	Asset->RetargetOps.Swap(OpToMoveIndex, TargetIndex);
 	return true;
 }
 
 bool UIKRetargeterController::SetRetargetOpEnabled(int32 RetargetOpIndex, bool bIsEnabled) const
 {
-	if (!Asset->OpStack->RetargetOps.IsValidIndex(RetargetOpIndex))
+	if (!Asset->RetargetOps.IsValidIndex(RetargetOpIndex))
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget op not found. Invalid index, %d."), RetargetOpIndex);
 		return false;
@@ -322,21 +343,43 @@ bool UIKRetargeterController::SetRetargetOpEnabled(int32 RetargetOpIndex, bool b
 	
 	FScopedTransaction Transaction(LOCTEXT("SetRetargetOpEnabled_Label", "Enable/Disable Op"));
 	FScopedReinitializeIKRetargeter Reinitialize(this);
-	URetargetOpBase* OpToMove = Asset->OpStack->RetargetOps[RetargetOpIndex];
-	OpToMove->Modify();
-	OpToMove->bIsEnabled = bIsEnabled;
+	Asset->Modify();
+	GetRetargetOpAtIndex(RetargetOpIndex)->SetEnabled(bIsEnabled);
 	return true;
 }
 
 bool UIKRetargeterController::GetRetargetOpEnabled(int32 RetargetOpIndex) const
 {
-	if (!Asset->OpStack->RetargetOps.IsValidIndex(RetargetOpIndex))
+	if (!Asset->RetargetOps.IsValidIndex(RetargetOpIndex))
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Invalid retarget op index, %d."), RetargetOpIndex);
 		return false;
 	}
 
-	return Asset->OpStack->RetargetOps[RetargetOpIndex]->bIsEnabled;
+	return GetRetargetOpAtIndex(RetargetOpIndex)->IsEnabled();
+}
+
+int32 UIKRetargeterController::AddRetargetOp(UScriptStruct* InRetargetOpType) const
+{
+	check(Asset)
+
+	if (!InRetargetOpType)
+	{
+		UE_LOG(LogIKRigEditor, Warning, TEXT("Could not add retarget operation. No type specified."));
+		return INDEX_NONE;
+	}
+
+	if (!InRetargetOpType->IsChildOf(FIKRetargetOpBase::StaticStruct()))
+	{
+		UE_LOG(LogIKRigEditor, Warning, TEXT("Could not add retarget operations. Invalid op-type specified. Must be child of FIKRetargetOpBase."));
+		return INDEX_NONE;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("AddRetargetOp_Label", "Add Retarget Op"));
+	FScopedReinitializeIKRetargeter Reinitialize(this);
+	Asset->Modify();
+	const int32 NewOpIndex = Asset->RetargetOps.Emplace(InRetargetOpType);
+	return NewOpIndex;
 }
 
 bool UIKRetargeterController::GetAskedToFixRootHeightForMesh(USkeletalMesh* Mesh) const
@@ -468,6 +511,12 @@ void UIKRetargeterController::CleanPoseList(const ERetargetSourceOrTarget Source
 		// sort the pose offset from leaf to root
 		Pose.Value.SortHierarchically(IKRig->GetSkeleton());
 	}
+}
+
+UStructViewer* UIKRetargeterController::GetStructViewer()
+{
+	StructViewer->Reset();
+	return StructViewer;
 }
 
 void UIKRetargeterController::AutoMapChains(const EAutoMapChainType AutoMapType, const bool bForceRemap) const

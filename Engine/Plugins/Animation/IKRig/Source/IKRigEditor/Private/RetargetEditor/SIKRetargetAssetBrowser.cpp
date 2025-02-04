@@ -198,7 +198,7 @@ bool SIKRetargetAssetBrowser::IsExportButtonEnabled() const
 		return false; // editor in bad state
 	}
 
-	const UIKRetargetProcessor* Processor = EditorController.Pin()->GetRetargetProcessor();
+	const FIKRetargetProcessor* Processor = EditorController.Pin()->GetRetargetProcessor();
 	if (!Processor)
 	{
 		return false; // no retargeter running

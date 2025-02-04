@@ -7,7 +7,7 @@
 
 #include "IKRigDataTypes.generated.h"
 
-class UIKRigProcessor;
+struct FIKRigProcessor;
 
 UENUM(BlueprintType)
 enum class EIKRigGoalSpace : uint8
@@ -177,5 +177,5 @@ private:
 	/** Array of Goals. Cannot contain duplicates (name is key). */
 	TArray<FIKRigGoal> Goals;
 
-	friend UIKRigProcessor;
+	friend FIKRigProcessor;
 };

@@ -9,7 +9,7 @@
 
 class UIKRetargeterController;
 class FIKRetargetEditorController;
-class UIKRetargetProcessor;
+struct FIKRetargetProcessor;
 enum class ERetargetSourceOrTarget : uint8;
 
 // A Note on Determining the "Direction" of a Bone...
@@ -39,15 +39,10 @@ enum class ERetargetAutoAlignMethod : uint8
 };
 
 // a sub-system used by the IKRetargetEditorController for automatically generating a retarget pose
-struct FRetargetAutoPoseGenerator : public FGCObject
+struct FRetargetAutoPoseGenerator
 {
 	// created and owned by the retarget editor controller
 	FRetargetAutoPoseGenerator(const TWeakObjectPtr<UIKRetargeterController> InController);
-
-	// FGCObject interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	virtual FString GetReferencerName() const override { return TEXT("FRetargetAutoPoseGenerator"); }
-	// End FGCObject interface
 	
 	// align the specified bones on the current skeleton to the OTHER skeleton, using the specified method
 	// NOTE: if BonesToAlign is empty, it will align ALL bones in the skeleton
@@ -136,6 +131,6 @@ private:
 	bool CheckReadyToAlignBones() const;
 
 	TWeakObjectPtr<UIKRetargeterController> Controller;
-	TObjectPtr<UIKRetargetProcessor> Processor;
+	TSharedPtr<FIKRetargetProcessor> Processor;
 	static constexpr float ParamStepSize = 0.1f;
 };

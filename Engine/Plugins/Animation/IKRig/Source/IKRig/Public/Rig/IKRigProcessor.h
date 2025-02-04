@@ -22,25 +22,20 @@ struct FGoalBone
 	int32 OptSourceIndex = INDEX_NONE;
 };
 
-UCLASS()
-class IKRIG_API UIKRigProcessor : public UObject
+/** the runtime for an IKRig to convert an input pose into
+*   a solved output pose given a set of IK Rig Goals:
+*   
+* 1. Create an FIKRigProcessor in your animation system (ie anim node)
+* 2. Initialize() with an IKRigDefinition asset
+* 3. each tick, call SetIKGoal() and SetInputPoseGlobal()
+* 4. Call Solve()
+* 5. Copy output transforms with GetOutputPoseGlobal()
+* 
+*/
+struct IKRIG_API FIKRigProcessor
 {
-	GENERATED_BODY()
 	
 public:
-	
-	/** the runtime for an IKRig to convert an input pose into
-	*   a solved output pose given a set of IK Rig Goals:
-	*   
-	* 1. Create a new IKRigProcessor once using MakeNewIKRigProcessor()
-	* 2. Initialize() with an IKRigDefinition asset
-	* 3. each tick, call SetIKGoal() and SetInputPoseGlobal()
-	* 4. Call Solve()
-	* 5. Copy output transforms with GetOutputPoseGlobal()
-	* 
-	*/
-
-	UIKRigProcessor();
 	
 	/** setup a new processor to run the given IKRig asset
 	 *  NOTE!! this function creates new UObjects and consequently MUST be called from the main thread!!
@@ -101,19 +96,21 @@ public:
 		const FIKRigInputSkeleton& InputSkeleton,
 		const FIKRigLogger* Log);
 
+	/** return true if the processor is initialized with a rig and ready to run */
 	bool IsInitialized() const { return bInitialized; };
 
+	/** force the processor to reinitialize */
 	void SetNeedsInitialized();
 
-	/** logging system */
-	FIKRigLogger Log;
-
 	/** Get read-only access to currently running solvers */
-	const TArray<TUniquePtr<FIKRigSolverBase>>& GetSolvers(){ return Solvers; };
+	const TArray<TSharedPtr<FIKRigSolverBase>>& GetSolvers(){ return Solvers; };
 	
 	/** Used to propagate setting values from the source asset at runtime (settings that do not require re-initialization)
 	 * This allows the user to edit their IK Rig asset and see the effects in PIE. */
 	void CopyAllSettingsFromAsset(const UIKRigDefinition* SourceAsset);
+
+	/** logging system */
+	FIKRigLogger Log;
 	
 private:
 
@@ -121,7 +118,7 @@ private:
 	void ResolveFinalGoalTransforms(const FTransform& WorldToComponent);
 
 	/** the stack of solvers to run in order */
-	TArray<TUniquePtr<FIKRigSolverBase>> Solvers;
+	TArray<TSharedPtr<FIKRigSolverBase>> Solvers;
 
 	/** the named transforms that solvers use as end effectors */
 	FIKRigGoalContainer GoalContainer;
@@ -135,4 +132,96 @@ private:
 	/** solving disabled until this flag is true */
 	bool bInitialized = false;
 	bool bTriedToInitialize = false;
+};
+
+//
+// BEGIN DEPRECATED UOBJECT-BASED PROCESSOR
+//
+// NOTE: As of 5.6, IK Rig processors are no long UObjects.
+// The UObject based processor is here for backwards compatibility.
+// If you have a system built off this processor, please convert it to the FIKRigProcessor as this will be removed in a future update.
+//
+
+UCLASS()
+class UE_DEPRECATED(5.6, "UIKRigProcessor has been replaced by FIKRigProcessor. UIKRigProcessor is now a thin wrapper around FIKRigProcessor and will be removed in a future version.")
+IKRIG_API UIKRigProcessor : public UObject
+{
+	GENERATED_BODY()
+	
+	public:
+	
+	void Initialize(const UIKRigDefinition* InRigAsset, const USkeletalMesh* SkeletalMesh, const TArray<FName>& ExcludedGoals = TArray<FName>())
+	{
+		Processor.Initialize(InRigAsset, SkeletalMesh, ExcludedGoals);
+	};
+	void SetInputPoseGlobal(const TArray<FTransform>& InGlobalBoneTransforms)
+	{
+		Processor.SetInputPoseGlobal(InGlobalBoneTransforms);
+	};
+	void SetInputPoseToRefPose()
+	{
+		Processor.SetInputPoseToRefPose();
+	};
+	void SetIKGoal(const FIKRigGoal& Goal)
+	{
+		Processor.SetIKGoal(Goal);
+	};
+	void SetIKGoal(const UIKRigEffectorGoal* Goal)
+	{
+		Processor.SetIKGoal(Goal);
+	};
+	void Solve(const FTransform& WorldToComponent = FTransform::Identity)
+	{
+		Processor.Solve(WorldToComponent);
+	};
+	void GetOutputPoseGlobal(TArray<FTransform>& OutputPoseGlobal) const
+	{
+		Processor.GetOutputPoseGlobal(OutputPoseGlobal);
+	};
+	void Reset()
+	{
+		Processor.Reset();
+	};
+	const FIKRigGoalContainer& GetGoalContainer() const
+	{
+		return Processor.GetGoalContainer();
+	};
+	const FGoalBone* GetGoalBone(const FName& GoalName) const
+	{
+		return Processor.GetGoalBone(GoalName);
+	};
+	FIKRigSkeleton& GetSkeletonWriteable()
+	{
+		return Processor.GetSkeletonWriteable();
+	} ;
+	const FIKRigSkeleton& GetSkeleton() const
+	{
+		return Processor.GetSkeleton();
+	};
+	static bool IsIKRigCompatibleWithSkeleton(const UIKRigDefinition* InRigAsset, const FIKRigInputSkeleton& InputSkeleton, const FIKRigLogger* Log)
+	{
+		return FIKRigProcessor::IsIKRigCompatibleWithSkeleton(InRigAsset, InputSkeleton, Log);
+	};
+	bool IsInitialized() const
+	{
+		return Processor.IsInitialized();
+	};
+	void SetNeedsInitialized()
+	{
+		Processor.SetNeedsInitialized();
+	};
+	const TArray<TSharedPtr<FIKRigSolverBase>>& GetSolvers()
+	{
+		return Processor.GetSolvers();
+	};
+	void CopyAllSettingsFromAsset(const UIKRigDefinition* SourceAsset)
+	{
+		Processor.CopyAllSettingsFromAsset(SourceAsset);
+	};
+
+	/** NOTE: the deprecated logging system will no longer function. It's here to avoid compilation issues.*/
+	FIKRigLogger Log;
+
+private:
+	FIKRigProcessor Processor;
 };

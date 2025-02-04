@@ -398,7 +398,7 @@ public:
 	// Optionally provide a runtime skeleton from an IKRigProcessor to get indices for a running instance (otherwise uses stored hierarchy in asset)
 	bool ValidateChain( const FName ChainName, const FIKRigSkeleton* OptionalSkeleton, TSet<int32>& OutChainIndices) const;
 
-	// 
+	// a singleton wrapper to display structs in the details panel
 	UStructViewer* GetStructViewer();
 
 private:

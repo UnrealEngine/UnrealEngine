@@ -15,7 +15,7 @@ class SRetargetOpStack;
 enum class ERetargetSourceOrTarget : uint8;
 class SIKRetargetHierarchy;
 class SIKRigOutputLog;
-class UIKRetargetProcessor;
+struct FIKRetargetProcessor;
 class SIKRetargetChainMapList;
 class UIKRetargetAnimInstance;
 class FIKRetargetEditor;
@@ -161,6 +161,7 @@ public:
 	void RefreshPoseList() const;
 	void SetDetailsObject(UObject* DetailsObject) const;
 	void SetDetailsObjects(const TArray<UObject*>& DetailsObjects) const;
+	void ShowDetailsForOp(const int32 OpIndex) const;
 
 	// retargeter state
 	bool IsReadyToRetarget() const;
@@ -170,7 +171,6 @@ public:
 	// display settings in the details panel
 	void ShowGlobalSettings();
 	void ShowRootSettings();
-	void ShowPostPhaseSettings();
 	FRetargetGlobalSettings& GetGlobalSettings() const;
 
 	// clear the output log
@@ -183,7 +183,7 @@ public:
 	// get currently edited debug skeletal mesh
 	UDebugSkelMeshComponent* GetEditedSkeletalMesh() const;
 	// get the currently edited retarget skeleton
-	const FRetargetSkeleton& GetCurrentlyEditedSkeleton(const UIKRetargetProcessor& Processor) const;
+	const FRetargetSkeleton& GetCurrentlyEditedSkeleton(const FIKRetargetProcessor& Processor) const;
 	
 	// get world space pose of a bone (with component scale / offset applied)
 	FTransform GetGlobalRetargetPoseOfBone(
@@ -202,7 +202,7 @@ public:
 		TArray<FVector>& OutChildrenPositions);
 
 	// get the retargeter that is running in the viewport (which is a duplicate of the source asset)
-	UIKRetargetProcessor* GetRetargetProcessor() const;
+	FIKRetargetProcessor* GetRetargetProcessor() const;
 	// Reset the planting state of the IK (when scrubbing or animation loops over)
 	void ResetIKPlantingState() const;
 
@@ -247,7 +247,7 @@ public:
 	ERetargetSelectionType GetLastSelectedItemType() const { return LastSelectedItem; };
 
 	// op stack selection
-	URetargetOpBase* GetSelectedOp() const;
+	FIKRetargetOpBase* GetSelectedOp() const;
 	int32 LastSelectedOpIndex = 0;
 
 	// to frame selection when pressing "f" in viewport
