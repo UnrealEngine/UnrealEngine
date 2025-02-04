@@ -83,6 +83,7 @@ namespace uba
 
 		MappedView AllocAndMapView(FileMappingType type, u64 size, u64 alignment, const tchar* hint, bool allowShrink = false);
 		MappedView MapView(FileMappingHandle handle, u64 offset, u64 size, const tchar* hint);
+		MappedView MapView(const StringView& str, u64 size, const tchar* hint);
 		void UnmapView(MappedView view, const tchar* hint, u64 newSize = InvalidValue);
 		
 		void GetSizeAndCount(FileMappingType type, u64& outSize, u32& outCount);

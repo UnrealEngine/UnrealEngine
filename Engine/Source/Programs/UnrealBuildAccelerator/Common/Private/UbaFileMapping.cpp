@@ -614,6 +614,22 @@ namespace uba
 		return res;
 	}
 
+	MappedView FileMappingBuffer::MapView(const StringView& str, u64 size, const tchar* hint)
+	{
+		const tchar* handleStr = str.data + 1;
+		const tchar* handleStrEnd = wcschr(handleStr, '-');
+		if (!handleStrEnd)
+			return {};
+
+		HANDLE mappingHandle = (HANDLE)StringToValue(handleStr, handleStrEnd - handleStr);
+		const tchar* mappingOffsetStr = handleStrEnd + 1;
+		u64 mappingOffset = StringToValue(mappingOffsetStr, wcslen(mappingOffsetStr));
+		
+		FileMappingHandle h;
+		h.handle = mappingHandle;
+		return MapView(h, mappingOffset, size, hint);
+	}
+
 	void FileMappingBuffer::UnmapView(MappedView view, const tchar* hint_, u64 newSize)
 	{
 		if (!view.handle.IsValid())
