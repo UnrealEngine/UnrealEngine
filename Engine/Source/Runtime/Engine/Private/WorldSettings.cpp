@@ -122,6 +122,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	TimeDilation = 1.0f;
 	CinematicTimeDilation = 1.0f;
 	DemoPlayTimeDilation = 1.0f;
+	bAllowTimeDilation = true;
 	PackedLightAndShadowMapTextureSize = 1024;
 	SetHidden(false);
 
@@ -339,6 +340,12 @@ float AWorldSettings::SetCinematicTimeDilation(float NewCinematicTimeDilation)
 {
 	CinematicTimeDilation = FMath::Clamp(NewCinematicTimeDilation, MinCinematicTimeDilation, MaxCinematicTimeDilation);
 	return CinematicTimeDilation;
+}
+
+
+void AWorldSettings::SetAllowTimeDilation(bool NewAllowTimeDilation) 
+{ 
+	bAllowTimeDilation = NewAllowTimeDilation; 
 }
 
 void AWorldSettings::NotifyBeginPlay()
