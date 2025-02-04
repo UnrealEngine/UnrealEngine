@@ -1111,23 +1111,6 @@ public:
 	 */
 	void MarkDestroyedRecursive();
 
-	TSharedPtr<FPropertyNode>& GetOptionalValueNode() { return OptionalValueNode; }
-
-	/**
-	 * Interface function for getting an optionals ValueNode (May construct it if needed).
-	 * @return The optional's value OR null if this is a non-optional/unset-optional.
-	 * 
-	 * Note: This is currently the only method by which an optional's Value FPropertyNode is created (If you change this please update this documentation).
-	 */
-	virtual TSharedPtr<FPropertyNode>& GetOrCreateOptionalValueNode() { return OptionalValueNode; }
-
-	virtual bool IsOptionalValueNode() 
-	{ 
-		return ParentNodeWeakPtr.IsValid() 
-			&& ParentNodeWeakPtr.Pin()->GetOptionalValueNode().IsValid()
-			&& ParentNodeWeakPtr.Pin()->GetOptionalValueNode().Get() == this;
-	}
-
 	TSharedRef<FEditPropertyChain> BuildPropertyChain( FProperty* PropertyAboutToChange ) const;
 	
 protected:
@@ -1239,9 +1222,6 @@ protected:
 
 	/**	The property node, if any, that serves as the key value for this node */
 	TSharedPtr<FPropertyNode> PropertyKeyNode;
-
-	/**	The property node, if any, is this nodes optional value */
-	TSharedPtr<FPropertyNode> OptionalValueNode;
 
 	/** Cached read addresses for this property node */
 	mutable FReadAddressListData CachedReadAddresses;

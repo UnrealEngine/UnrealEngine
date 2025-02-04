@@ -436,6 +436,11 @@ namespace PropertyEditorHelpers
 		return GetMapParent(InPropertyNode) != NULL;
 	}
 
+	bool IsChildOfOption(const FPropertyNode& InPropertyNode)
+	{
+		return GetOptionParent(InPropertyNode) != NULL;
+	}
+
 	bool IsStaticArray( const FPropertyNode& InPropertyNode )
 	{
 		const FProperty* NodeProperty = InPropertyNode.GetProperty();
@@ -492,6 +497,23 @@ namespace PropertyEditorHelpers
 		if (ParentProperty)
 		{
 			if (ParentProperty->IsA<FMapProperty>())
+			{
+				return ParentProperty;
+			}
+
+			//@todo: Also check a key/value node parent property?
+		}
+
+		return NULL;
+	}
+
+	const FProperty* GetOptionParent(const FPropertyNode& InPropertyNode)
+	{
+		const FProperty* ParentProperty = InPropertyNode.GetParentNode() != NULL ? InPropertyNode.GetParentNode()->GetProperty() : NULL;
+
+		if (ParentProperty)
+		{
+			if (ParentProperty->IsA<FOptionalProperty>())
 			{
 				return ParentProperty;
 			}
@@ -845,7 +867,7 @@ namespace PropertyEditorHelpers
 
 		//////////////////////////////
 		// Handle an optional value node.
-		if (PropertyNode->IsOptionalValueNode())
+		if (PropertyEditorHelpers::IsChildOfOption(*PropertyNode))
 		{
 			// Add optional 'X' button
 			OutRequiredButtons.Add(EPropertyButton::OptionalClear);

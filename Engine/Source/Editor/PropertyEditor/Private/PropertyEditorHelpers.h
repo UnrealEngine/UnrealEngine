@@ -140,6 +140,11 @@ namespace PropertyEditorHelpers
 	 * @return true if the property is a child (within) a map, false otherwise
 	 */
 	bool IsChildOfMap( const FPropertyNode& InPropertyNode );
+
+	/**
+	 * @return true if the property is a child (within) a option, false otherwise
+	 */
+	bool IsChildOfOption(const FPropertyNode& InPropertyNode);
 	
 	/**
 	 * Returns whether or not a property a static array
@@ -186,6 +191,11 @@ namespace PropertyEditorHelpers
 	 * Gets the map parent of a property if it is in a map
 	 */
 	const FProperty* GetMapParent(const FPropertyNode& InPropertyNode);
+
+	/**
+	 * Gets the option parent of a property if it is in an option
+	 */
+	const FProperty* GetOptionParent(const FPropertyNode& InPropertyNode);
 
 	/**
 	 * Returns if a class is acceptable for edit inline

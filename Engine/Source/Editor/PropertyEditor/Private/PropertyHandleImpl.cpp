@@ -490,7 +490,7 @@ FPropertyAccess::Result FPropertyValueImpl::ImportText( const TArray<FObjectBase
 				bInteractiveChangeInProgress = (Flags & EPropertyValueSetFlags::InteractiveChange) != 0;
 			}
 
-			const bool bDidOptionalHaveValueNode = !!(InPropertyNode->GetOptionalValueNode());
+			const bool bWasSetOptional = !!(PropertyEditorHelpers::IsOptionalProperty(*InPropertyNode) && InPropertyNode->GetNumChildNodes());
 
 			// Set the new value.
 			EPropertyPortFlags PortFlags = (Flags & EPropertyValueSetFlags::InstanceObjects) != 0 ? PPF_InstanceSubobjects : PPF_None;
@@ -529,15 +529,12 @@ FPropertyAccess::Result FPropertyValueImpl::ImportText( const TArray<FObjectBase
             }
 
 			// If we are an FOptionalProperty, this check tells us whether we have changed between set/unset and 
-			// thus require a re-draw of our node in the details panel UI which is accomplished by having our parent rebuild us.
-			// 
-			// NOTE: It seems that the property propagation below relies entierly on the FProperty and not the FPropertyNode.
-			// So, we don't worry about updating `InPropertyNode->OptionalValueNode` as we are going to rebuild anyways which will handle this for us.
+			// thus require a re-draw of our node in the details panel UI which is accomplished by requesting a rebuild.
 			if (FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(NodeProperty))
 			{
-				if (ParentNode && bDidOptionalHaveValueNode != OptionalProperty->IsSet(Cur.BaseAddress))
+				if (bWasSetOptional != OptionalProperty->IsSet(Cur.BaseAddress))
 				{
-					ParentNode->RequestRebuildChildren();
+					InPropertyNode->RequestRebuildChildren();
 				}
 			}
 
@@ -1293,10 +1290,7 @@ int32 FPropertyValueImpl::AddChild()
 					PropertyUtilities.Pin()->NotifyFinishedChangingProperties(ChangeEvent);
 				}
 
-				if (bAddedMapEntry)
-				{
-					PropertyNodePin->RebuildChildren();
-				}
+				PropertyNodePin->RebuildChildren();
 			}
 		}
 	}
@@ -2333,12 +2327,6 @@ void FPropertyHandleBase::MarkHiddenByCustomization()
 	if(TSharedPtr<FPropertyNode> PropertyNode = Implementation->GetPropertyNode(); PropertyNode.IsValid() )
 	{
 		PropertyNode->SetNodeFlags( EPropertyNodeFlags::IsCustomized, true );
-
-		// If this is a set optional property, propagate the flag change 
-		if (TSharedPtr<FPropertyNode> OptionalValueNode = PropertyNode->GetOptionalValueNode(); OptionalValueNode.IsValid())
-		{
-			OptionalValueNode->SetNodeFlags(EPropertyNodeFlags::IsCustomized, true);
-		}
 	}
 }
 
@@ -2347,12 +2335,6 @@ void FPropertyHandleBase::MarkResetToDefaultCustomized(bool bCustomized/* = true
 	if (TSharedPtr<FPropertyNode> PropertyNode = Implementation->GetPropertyNode(); PropertyNode.IsValid())
 	{
 		PropertyNode->SetNodeFlags(EPropertyNodeFlags::HasCustomResetToDefault, bCustomized);
-
-		// If this is a set optional property, propagate the flag change 
-		if (TSharedPtr<FPropertyNode> OptionalValueNode = PropertyNode->GetOptionalValueNode(); OptionalValueNode.IsValid())
-		{
-			OptionalValueNode->SetNodeFlags(EPropertyNodeFlags::HasCustomResetToDefault, bCustomized);
-		}
 	}
 }
 
@@ -2361,12 +2343,6 @@ void FPropertyHandleBase::ClearResetToDefaultCustomized()
 	if (TSharedPtr<FPropertyNode> PropertyNode = Implementation->GetPropertyNode(); PropertyNode.IsValid())
 	{
 		PropertyNode->SetNodeFlags(EPropertyNodeFlags::HasCustomResetToDefault, true);
-
-		// If this is a set optional property, propagate the flag change 
-		if (TSharedPtr<FPropertyNode> OptionalValueNode = PropertyNode->GetOptionalValueNode(); OptionalValueNode.IsValid())
-		{
-			OptionalValueNode->SetNodeFlags(EPropertyNodeFlags::HasCustomResetToDefault, true);
-		}
 	}
 }
 
@@ -5186,8 +5162,7 @@ FPropertyHandleItemAddResult FPropertyHandleArray::AddItem()
 	int32 Index = INDEX_NONE;
 	if( IsEditable() )
 	{
-		Index = Implementation->AddChild();
-		Implementation->GetPropertyNode()->RebuildChildren();
+		Implementation->AddChild();
 		Result = FPropertyAccess::Success;
 		return FPropertyHandleItemAddResult(Index, Result);
 	}
@@ -5508,11 +5483,8 @@ FPropertyAccess::Result FPropertyHandleOptional::SetOptionalValue(FProperty* New
 		PropertyUtilities->NotifyFinishedChangingProperties(ChangeEvent);
 	}
 
-	// Rebuild our parent as we require a re-draw in the details panel
-	if (FPropertyNode* ParentNode = PropertyNode->GetParentNode())
-	{
-		ParentNode->RequestRebuildChildren();
-	}
+	// `Request` rebuild forces a refresh of the details panel (the UI doesn't update if we just call `RebuildChildren` here)
+	PropertyNode->RequestRebuildChildren();
 
 	return FPropertyAccess::Success;
 }
@@ -5589,9 +5561,6 @@ FPropertyAccess::Result FPropertyHandleOptional::ClearOptionalValue()
 		FPropertyValueImpl::GenerateArrayIndexMapToObjectNode(ArrayIndicesPerObject[i], PropertyNode.Get());
 	}
 
-	// Could be removed as uneccessary (rebuild will do this for us... but removing now makes any future debugging clearer)
-	PropertyNode->GetOptionalValueNode().Reset();
-
 	FPropertyChangedEvent ChangeEvent(OptionalProperty, EPropertyChangeType::ValueSet, MakeArrayView(TopLevelObjects));
 	ChangeEvent.SetArrayIndexPerObject(ArrayIndicesPerObject);
 	ChangeEvent.SetInstancesChanged(MoveTemp(AllAffectedInstances));
@@ -5605,11 +5574,8 @@ FPropertyAccess::Result FPropertyHandleOptional::ClearOptionalValue()
 		PropertyUtilities->NotifyFinishedChangingProperties(ChangeEvent);
 	}
 
-	// Rebuild our parent as we require a re-draw in the details panel
-	if (FPropertyNode* ParentNode = PropertyNode->GetParentNode())
-	{
-		ParentNode->RequestRebuildChildren();
-	}
+	// `Request` rebuild forces a refresh of the details panel (the UI doesn't update if we just call `RebuildChildren` here)
+	PropertyNode->RequestRebuildChildren();
 
 	return FPropertyAccess::Success;
 }

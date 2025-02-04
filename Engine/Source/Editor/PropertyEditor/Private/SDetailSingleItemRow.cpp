@@ -1364,7 +1364,7 @@ FText SDetailSingleItemRow::GetPropertyDisplayName() const
 		return { };
 	}
 
-	if (PropertyNode->IsOptionalValueNode())
+	if (PropertyEditorHelpers::IsChildOfOption(*PropertyNode))
 	{
 		return PropertyNode->GetParentNode()->GetDisplayName();
 	}
@@ -1395,7 +1395,7 @@ FString SDetailSingleItemRow::GetPropertyInternalName() const
 		return { };
 	}
 
-	const FProperty* Property = PropertyNode->IsOptionalValueNode() ? PropertyNode->GetParentNode()->GetProperty() : PropertyNode->GetProperty();
+	const FProperty* Property = PropertyEditorHelpers::IsChildOfOption(*PropertyNode) ? PropertyEditorHelpers::GetOptionParent(*PropertyNode) : PropertyNode->GetProperty();
 	if (!Property)
 	{
 		return { };

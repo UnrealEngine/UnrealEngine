@@ -30,44 +30,40 @@ FDetailPropertyRow::FDetailPropertyRow(TSharedPtr<FPropertyNode> InPropertyNode,
 	, bForceAutoExpansion( false )
 	, bCachedCustomTypeInterface(false)
 {
-	// Is this a set optional property?
-	TSharedPtr<FPropertyNode> ValueNode = PropertyNode.IsValid() ? PropertyNode->GetOptionalValueNode() : nullptr;
-	if (ValueNode.IsValid())
+	if (PropertyNode.IsValid())
 	{
-		// If we are selecting multiple options with different states (ie set/unset) dont use the
-		// Value node so optional multi-select logic is displayed (see SPropertyEditorOptional.h).
-		uint8 MixedValues = 0;
-		FProperty* MyProperty = PropertyNode->GetProperty();
-		if (FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(MyProperty))
+		// Is this a set optional property?
+		if (PropertyEditorHelpers::IsOptionalProperty(*PropertyNode) && PropertyNode->GetNumChildNodes())
 		{
-			void* Optional = NULL;
-			FReadAddressList Addresses;
-			if (PropertyNode->GetReadAddress(Addresses))
+			// If we are selecting multiple options with different states (ie set/unset) dont use the
+			// Value node so optional multi-select logic is displayed (see SPropertyEditorOptional.h).
+			uint8 MixedValues = 0;
+			FProperty* MyProperty = PropertyNode->GetProperty();
+			if (FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(MyProperty))
 			{
-				for (int i = 0; i < Addresses.Num(); i++)
+				void* Optional = NULL;
+				FReadAddressList Addresses;
+				if (PropertyNode->GetReadAddress(Addresses))
 				{
-					Optional = Addresses.GetAddress(i);
-					MixedValues |= OptionalProperty->IsSet(Optional) ? 1 : 2;
-					if (MixedValues == 3)
+					for (int i = 0; i < Addresses.Num(); i++)
 					{
-						break;
+						Optional = Addresses.GetAddress(i);
+						MixedValues |= OptionalProperty->IsSet(Optional) ? 1 : 2;
+						if (MixedValues == 3)
+						{
+							break;
+						}
 					}
 				}
 			}
+
+			if (MixedValues != 3)
+			{
+				// If we are set, only display our set value which is our child node
+				bForceShowOnlyChildren = true;
+			}
 		}
 
-		if (MixedValues != 3)
-		{
-			// Swap our property node with the value node.
-			// Note: We still use the display name of the option for this row. 
-			PropertyNode = ValueNode;
-		}
-	}
-
-	PropertyHandle = InParentCategory->GetParentLayoutImpl()->GetPropertyHandle(PropertyNode);
-
-	if (PropertyNode.IsValid())
-	{
 		TSharedRef<FPropertyNode> PropertyNodeRef = PropertyNode.ToSharedRef();
 
 		const TSharedRef<IPropertyUtilities> Utilities = InParentCategory->GetParentLayoutImpl()->GetPropertyUtilities();
@@ -122,6 +118,8 @@ FDetailPropertyRow::FDetailPropertyRow(TSharedPtr<FPropertyNode> InPropertyNode,
 			}
 		}
 	}
+
+	PropertyHandle = InParentCategory->GetParentLayoutImpl()->GetPropertyHandle(PropertyNode);
 }
 
 bool FDetailPropertyRow::NeedsKeyNode(TSharedRef<FPropertyNode> InPropertyNode, TSharedRef<FDetailCategoryImpl> InParentCategory)
@@ -1044,7 +1042,7 @@ void FDetailPropertyRow::MakeNameOrKeyWidget( FDetailWidgetRow& Row, const TShar
 		}
 
 	}
-	else if (PropertyNode->IsOptionalValueNode())
+	else if (PropertyEditorHelpers::IsChildOfOption(*PropertyNode))
 	{
 		TSharedRef<FPropertyEditor> ParentEditor = FPropertyEditor::Create(
 			PropertyNode->GetParentNode()->AsShared(), 

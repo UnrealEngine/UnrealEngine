@@ -452,11 +452,6 @@ namespace FPropertyNodeUtils
  */
 void FPropertyNode::RebuildChildren()
 {
-	if (TSharedPtr<FPropertyNode>& ValueNode = GetOrCreateOptionalValueNode())
-	{
-		return ValueNode->RebuildChildren();
-	}
-
 	CachedReadAddresses.Reset();
 	
 	FStringPrefixTree ExpandedPropertyItemSet;
@@ -660,7 +655,8 @@ FObjectPropertyNode* FPropertyNode::FindRootObjectItemParent()
 
 bool FPropertyNode::DoesChildPropertyRequireValidation(FProperty* InChildProp)
 {
-	return InChildProp != nullptr && (CastField<FObjectProperty>(InChildProp) != nullptr || CastField<FStructProperty>(InChildProp) != nullptr);
+	return InChildProp != nullptr && (CastField<FObjectProperty>(InChildProp) || CastField<FStructProperty>(InChildProp) || CastField<FArrayProperty>(InChildProp) 
+			|| CastField<FSetProperty>(InChildProp) || CastField<FMapProperty>(InChildProp) || CastField<FOptionalProperty>(InChildProp));
 }
 
 void FPropertyNode::MarkChildrenAsRebuilt()
@@ -675,14 +671,13 @@ void FPropertyNode::MarkChildrenAsRebuilt()
 
 /** 
  * Used to see if any data has been destroyed from under the property tree.
+ *
+ * Note: The details panel is completely reliant on this to return a result which refreshes the UI for array/set/map actions... 
+ *	they should be refreshing their UI when performing their actions (add, clear, etc) but debugging has shown this function  
+ *	returning to `SDetailsViewBase::Tick` and setting `bUpdateFilteredDetails` to true is what actually causes the UI to refresh.
  */
 EPropertyDataValidationResult FPropertyNode::EnsureDataIsValid()
 {
-	if (TSharedPtr<FPropertyNode>& ValueNode = GetOrCreateOptionalValueNode())
-	{
-		return ValueNode->EnsureDataIsValid();
-	}
-
 	bool bValidateChildren = !HasNodeFlags(EPropertyNodeFlags::SkipChildValidation);
 	bool bValidateChildrenKeyNodes = false;		// by default, we don't check this, since it's just for Map properties
 
@@ -720,6 +715,7 @@ EPropertyDataValidationResult FPropertyNode::EnsureDataIsValid()
 			FSetProperty* SetProperty = CastField<FSetProperty>(MyProperty);
 			FMapProperty* MapProperty = CastField<FMapProperty>(MyProperty);
 			FStructProperty* StructProperty = CastField<FStructProperty>(MyProperty);
+			FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(MyProperty);
 
 			//default to unknown array length
 			int32 NumArrayChildren = -1;
@@ -746,6 +742,10 @@ EPropertyDataValidationResult FPropertyNode::EnsureDataIsValid()
 				bValidateChildrenKeyNodes = DoesChildPropertyRequireValidation(MapProperty->KeyProp);
 
 				ContainerElementProperty = MapProperty->ValueProp;
+			}
+			else if (OptionalProperty)
+			{
+				ContainerElementProperty = OptionalProperty->GetValueProperty();
 			}
 
 			bValidateChildren = DoesChildPropertyRequireValidation(ContainerElementProperty);
@@ -874,6 +874,13 @@ EPropertyDataValidationResult FPropertyNode::EnsureDataIsValid()
 						bObjectPropertyNull = false;
 						break;
 					}
+				}
+
+				if (OptionalProperty && !bIgnoreAllMismatch)
+				{
+					uint32 bIsSet = OptionalProperty->IsSet(Addr);
+					// re-use `bArrayHasNewItem` as its logic is what we end up wanting exactly
+					bArrayHasNewItem = bIsSet != GetNumChildNodes();
 				}
 			}
 
@@ -2473,6 +2480,13 @@ bool FPropertyNode::GetDiffersFromDefault(const uint8* PropertyValueAddress, con
 				bDiffersFromDefaultValue = true;
 			}
 		}
+		else if (const FOptionalProperty* OuterOptionalProperty = InProperty->GetOwner<FOptionalProperty>())
+		{
+			if (!OuterOptionalProperty->IsSet(DefaultPropertyValueBaseAddress))
+			{
+				bDiffersFromDefaultValue = true;
+			}
+		}
 	}
 
 	if (!bDiffersFromDefaultValue)
@@ -3631,11 +3645,6 @@ void FPropertyNode::InvalidateCachedState()
 {
 	bUpdateDiffersFromDefault = true;
 	bUpdateEditConstState = true;
-
-	if (OptionalValueNode.IsValid())
-	{
-		OptionalValueNode->InvalidateCachedState();
-	}
 
 	for( TSharedPtr<FPropertyNode>& ChildNode : ChildNodes )
 	{

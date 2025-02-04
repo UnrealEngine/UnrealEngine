@@ -97,57 +97,15 @@ uint8* FItemPropertyNode::GetValueAddress(uint8* StartAddress, bool bIsSparseDat
 /**
  * Overridden function for special setup
  */
-TSharedPtr<FPropertyNode>& FItemPropertyNode::GetOrCreateOptionalValueNode(void)
-{
-	if (OptionalValueNode)
-	{
-		return OptionalValueNode;
-	}
-
-	FProperty* MyProperty = GetProperty();
-	if (FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(MyProperty))
-	{
-		void* Optional = NULL;
-		FReadAddressList Addresses;
-		if (GetReadAddress(Addresses))
-		{
-			for (int i = 0; i < Addresses.Num(); i++)
-			{
-				Optional = Addresses.GetAddress(i);
-				if (OptionalProperty->IsSet(Optional))
-				{
-					OptionalValueNode = TSharedRef<FPropertyNode>(new FItemPropertyNode());
-
-					FPropertyNodeInitParams InitParams;
-					InitParams.ParentNode = SharedThis(this);
-					InitParams.Property = OptionalProperty->GetValueProperty();
-					InitParams.bAllowChildren = true;
-					InitParams.bForceHiddenPropertyVisibility = !!HasNodeFlags(EPropertyNodeFlags::ShouldShowHiddenProperties);
-					InitParams.bCreateDisableEditOnInstanceNodes = !!HasNodeFlags(EPropertyNodeFlags::ShouldShowDisableEditOnInstance);
-
-					OptionalValueNode->InitNode(InitParams);
-				}
-			}
-		}
-	}
-	return OptionalValueNode;
-}
-
-/**
- * Overridden function for special setup
- */
 void FItemPropertyNode::InitExpansionFlags(void)
 {
 	FProperty* MyProperty = GetProperty();
 
-	if (TSharedPtr<FPropertyNode>& ValueNode = GetOrCreateOptionalValueNode())
-	{
-		// This is a set optional, so check its SetValue instead.
-		MyProperty = ValueNode->GetProperty();
-	}
-
 	bool bExpandableType = CastField<FStructProperty>(MyProperty)
-		|| (CastField<FArrayProperty>(MyProperty) || CastField<FSetProperty>(MyProperty) || CastField<FMapProperty>(MyProperty));
+						|| CastField<FArrayProperty>(MyProperty)
+						|| CastField<FSetProperty>(MyProperty)
+						|| CastField<FMapProperty>(MyProperty)
+						|| CastField<FOptionalProperty>(MyProperty);
 
 	if (bExpandableType
 		|| HasNodeFlags(EPropertyNodeFlags::EditInlineNew)
@@ -169,6 +127,7 @@ void FItemPropertyNode::InitChildNodes()
 	FSetProperty* SetProperty = CastField<FSetProperty>(MyProperty);
 	FMapProperty* MapProperty = CastField<FMapProperty>(MyProperty);
 	FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(MyProperty);
+	FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(MyProperty);
 
 	const bool bShouldShowHiddenProperties = !!HasNodeFlags(EPropertyNodeFlags::ShouldShowHiddenProperties);
 	const bool bShouldShowDisableEditOnInstance = !!HasNodeFlags(EPropertyNodeFlags::ShouldShowDisableEditOnInstance);
@@ -407,6 +366,32 @@ void FItemPropertyNode::InitChildNodes()
 
 				NewObjectNode->InitNode( InitParams );
 				AddChildNode(NewObjectNode);
+			}
+		}
+	}
+	else if (OptionalProperty)
+	{
+		void* Optional = NULL;
+		FReadAddressList Addresses;
+		if (GetReadAddress(Addresses))
+		{
+			for (int i = 0; i < Addresses.Num(); i++)
+			{
+				Optional = Addresses.GetAddress(i);
+				if (OptionalProperty->IsSet(Optional))
+				{
+					TSharedPtr<FItemPropertyNode> ValueNode = MakeShared<FItemPropertyNode>();
+
+					FPropertyNodeInitParams InitParams;
+					InitParams.ParentNode = SharedThis(this);
+					InitParams.Property = OptionalProperty->GetValueProperty();
+					InitParams.bAllowChildren = true;
+					InitParams.bForceHiddenPropertyVisibility = !!HasNodeFlags(EPropertyNodeFlags::ShouldShowHiddenProperties);
+					InitParams.bCreateDisableEditOnInstanceNodes = !!HasNodeFlags(EPropertyNodeFlags::ShouldShowDisableEditOnInstance);
+
+					ValueNode->InitNode(InitParams);
+					AddChildNode(ValueNode);
+				}
 			}
 		}
 	}
