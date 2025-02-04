@@ -1248,7 +1248,7 @@ int32 UMaterialInstance::GetBlendablePriority(const UMaterial* Base) const
 	}
 }
 
-void UMaterialInstance::GetTextureExpressionValues(const FMaterialResource* MaterialResource, TArray<UTexture*>& OutTextures, TArray< TArray<int32> >* OutIndices) const
+void UMaterialInstance::GetTextureExpressionValues(const FMaterialResource* MaterialResource, TArray<UTexture*>& OutTextures, TArray<TArray<int32>>* OutIndices, bool bIncludeTextureCollections) const
 {
 	check(MaterialResource);
 	const FUniformExpressionSet& UniformExpressions = MaterialResource->GetUniformExpressions();
@@ -1287,6 +1287,26 @@ void UMaterialInstance::GetTextureExpressionValues(const FMaterialResource* Mate
 			}
 		}
 	}
+
+	if (bIncludeTextureCollections)
+	{
+		checkf(OutIndices == nullptr, TEXT("Texture Collections don't work with Texture Indices."));
+
+		for (int32 TextureCollectionIndex = 0; TextureCollectionIndex < UniformExpressions.GetNumTextureCollections(); TextureCollectionIndex++)
+		{
+			UTextureCollection* TextureCollection = nullptr;
+			UniformExpressions.GetGameThreadTextureCollectionValue(TextureCollectionIndex, this, *MaterialResource, TextureCollection);
+
+			if (TextureCollection)
+			{
+				for (UTexture* Texture : TextureCollection->Textures)
+				{
+					OutTextures.AddUnique(Texture);
+				}
+			}
+		}
+	}
+
 #if WITH_EDITOR
 	for (int32 i = 0; i < TransientTextureParameterOverrides.Num(); ++i)
 	{
@@ -1294,6 +1314,23 @@ void UMaterialInstance::GetTextureExpressionValues(const FMaterialResource* Mate
 		OutTextures.AddUnique(TransientTextureParameterOverrides[i].PreviousTexture);
 	}
 #endif
+}
+
+void UMaterialInstance::GetTextureCollectionExpressionValues(const FMaterialResource* MaterialResource, TArray<UTextureCollection*>& OutTextureCollections) const
+{
+	check(MaterialResource);
+	const FUniformExpressionSet& UniformExpressions = MaterialResource->GetUniformExpressions();
+
+	for (int32 TextureCollectionIndex = 0; TextureCollectionIndex < UniformExpressions.GetNumTextureCollections(); TextureCollectionIndex++)
+	{
+		UTextureCollection* TextureCollection = nullptr;
+		UniformExpressions.GetGameThreadTextureCollectionValue(TextureCollectionIndex, this, *MaterialResource, TextureCollection);
+
+		if (TextureCollection)
+		{
+			OutTextureCollections.AddUnique(TextureCollection);
+		}
+	}
 }
 
 void UMaterialInstance::GetUsedTextures(TArray<UTexture*>& OutTextures, EMaterialQualityLevel::Type QualityLevel, bool bAllQualityLevels, ERHIFeatureLevel::Type FeatureLevel, bool bAllFeatureLevels) const
@@ -1353,7 +1390,7 @@ void UMaterialInstance::GetUsedTextures(TArray<UTexture*>& OutTextures, EMateria
 
 			for (const FMaterialResource* MaterialResource : MatchedResources)
 			{
-				GetTextureExpressionValues(MaterialResource, OutTextures);
+				GetTextureExpressionValues(MaterialResource, OutTextures, nullptr, true);
 			}
 		}
 		else

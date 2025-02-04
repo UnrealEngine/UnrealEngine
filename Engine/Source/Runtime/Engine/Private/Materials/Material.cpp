@@ -53,6 +53,7 @@
 #include "Materials/MaterialUniformExpressions.h"
 #include "Engine/SubsurfaceProfile.h"
 #include "Engine/SpecularProfile.h"
+#include "Engine/TextureCollection.h"
 #include "EditorSupportDelegates.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "ShaderCompiler.h"
@@ -1217,6 +1218,19 @@ void UMaterial::GetUsedTextures(TArray<UTexture*>& OutTextures, EMaterialQuality
 					UTexture* Texture = NULL;
 					Parameter.GetGameThreadTextureValue(this, *CurrentResource, Texture);
 					if (Texture)
+					{
+						OutTextures.AddUnique(Texture);
+					}
+				}
+			}
+
+			for (const FMaterialTextureCollectionParameterInfo& Parameter : CurrentResource->GetUniformTextureCollectionExpressions())
+			{
+				UTextureCollection* TextureCollection = nullptr;
+				Parameter.GetGameThreadTextureCollectionValue(this, *CurrentResource, TextureCollection);
+				if (TextureCollection)
+				{
+					for (UTexture* Texture : TextureCollection->Textures)
 					{
 						OutTextures.AddUnique(Texture);
 					}

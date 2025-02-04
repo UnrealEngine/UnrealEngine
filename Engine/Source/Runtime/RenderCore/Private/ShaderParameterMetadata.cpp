@@ -379,6 +379,10 @@ EShaderCodeResourceBindingType ParseShaderResourceBindingType(const TCHAR* Shade
 	{
 		BindingType = EShaderCodeResourceBindingType::RaytracingAccelerationStructure;
 	}
+	else if (!bIsRWResource && ShaderTypeLength == 19 && FCString::Strncmp(ComparedShaderType, TEXT("FResourceCollection"), ShaderTypeLength) == 0)
+	{
+		BindingType = EShaderCodeResourceBindingType::ResourceCollection;
+	}
 	else if (bIsRasterizerOrderedResource)
 	{
 		BindingType = EShaderCodeResourceBindingType::RasterizerOrderedTexture2D;
@@ -742,8 +746,7 @@ void FShaderParametersMetadata::InitializeLayout(FRHIUniformBufferLayoutInitiali
 				{
 					bIsValidBindingType = (
 						BaseType == UBMT_SRV ||
-						BaseType == UBMT_RDG_BUFFER_SRV ||
-						BaseType == UBMT_RESOURCE_COLLECTION);
+						BaseType == UBMT_RDG_BUFFER_SRV);
 				}
 				else if (BindingType == EShaderCodeResourceBindingType::RaytracingAccelerationStructure)
 				{
@@ -771,6 +774,10 @@ void FShaderParametersMetadata::InitializeLayout(FRHIUniformBufferLayoutInitiali
 					bIsValidBindingType = (
 						BaseType == UBMT_UAV ||
 						BaseType == UBMT_RDG_BUFFER_UAV);
+				}
+				else if (BindingType == EShaderCodeResourceBindingType::ResourceCollection)
+				{
+					bIsValidBindingType = (BaseType == UBMT_RESOURCE_COLLECTION);
 				}
 				else
 				{
