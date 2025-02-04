@@ -135,6 +135,8 @@ FD3D12ResourceLocation& FD3D12CommandContext::SetupIndirectArgument(FRHIBuffer* 
 
 void FD3D12CommandContext::PostGpuEvent()
 {
+	UnsetExplicitDescriptorCache();
+
 	ConditionalSplitCommandList();
 	DEBUG_EXECUTE_COMMAND_LIST(this);
 }

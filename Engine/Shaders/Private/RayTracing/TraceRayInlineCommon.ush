@@ -3,7 +3,7 @@
 #pragma once
 
 // Update this GUID to invalidate inline RayTracing shaders and force a shader recompilation.
-#pragma message("UESHADERMETADATA_VERSION 1252ECC0-45EC-4D0F-8A87-393D1DDA0C75")
+#pragma message("UESHADERMETADATA_VERSION 06A6E5F1-49BF-4FF3-9D90-4B501E7E5FC4")
 
 struct FTraceRayInlineTraversalStatistics
 {

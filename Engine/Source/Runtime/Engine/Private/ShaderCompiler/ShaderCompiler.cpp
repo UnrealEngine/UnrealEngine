@@ -3977,11 +3977,20 @@ void GlobalBeginCompileShader(
 	if (RHIGetBindlessSupport(ShaderPlatform) != ERHIBindlessSupport::Unsupported && !Input.Environment.CompilerFlags.Contains(CFLAG_ForceBindful))
 	{
 		const bool bIsRaytracingShader = IsRayTracingShaderFrequency(Input.Target.GetFrequency());
+		const bool bIsInlineRaytracingShader = Input.Environment.CompilerFlags.Contains(CFLAG_InlineRayTracing);
+		const bool bInlineRayTracingRequiresBindless = FDataDrivenShaderPlatformInfo::GetRequiresBindlessForInlineRayTracing(EShaderPlatform(Target.Platform));
 
 		const ERHIBindlessConfiguration ResourcesConfig = UE::ShaderCompiler::GetBindlessResourcesConfiguration(ShaderFormatName);
 		const ERHIBindlessConfiguration SamplersConfig = UE::ShaderCompiler::GetBindlessSamplersConfiguration(ShaderFormatName);
 
-		if (ResourcesConfig == ERHIBindlessConfiguration::AllShaders || (ResourcesConfig == ERHIBindlessConfiguration::RayTracingShaders && bIsRaytracingShader))
+		// If inline raytracing is enabled and bindless is required make sure bindless is enabled for raytracing at least
+		if (bIsInlineRaytracingShader && bInlineRayTracingRequiresBindless)
+		{
+			check(ResourcesConfig != ERHIBindlessConfiguration::Disabled);
+		}
+
+		bool EnableBindlessForInlineRaytracing = (bIsInlineRaytracingShader && bInlineRayTracingRequiresBindless && ResourcesConfig != ERHIBindlessConfiguration::Disabled);
+		if (ResourcesConfig == ERHIBindlessConfiguration::AllShaders || (ResourcesConfig == ERHIBindlessConfiguration::RayTracingShaders && bIsRaytracingShader) || EnableBindlessForInlineRaytracing)
 		{
 			bEnableBindlessMacro = true;
 			Input.Environment.CompilerFlags.Add(CFLAG_BindlessResources);
