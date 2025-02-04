@@ -1087,4 +1087,39 @@ void USkeletalMeshEditorSubsystem::SetMorphTargetsToGeneratedByEngineForAllSkele
 	}
 }
 
+void USkeletalMeshEditorSubsystem::GetSkeletonCurveMetaDataNames(const USkeleton* TargetSkeleton, TArray<FName>& OutNames, ESkelSubSysQueryCurvesMetatdataNamesFilter Filter)
+{
+	if (!TargetSkeleton)
+	{
+		return;
+	}
+	TargetSkeleton->ForEachCurveMetaData([&OutNames, &Filter](FName CurveName, const FCurveMetaData& CurveMetaData)
+	{
+		switch(Filter)
+		{
+			case ESkelSubSysQueryCurvesMetatdataNamesFilter::All:
+			{
+				OutNames.Add(CurveName);
+				break;
+			}
+			case ESkelSubSysQueryCurvesMetatdataNamesFilter::MorphTargetOnly:
+			{
+				if (CurveMetaData.Type.bMorphtarget)
+				{
+					OutNames.Add(CurveName);
+				}
+				break;
+			}
+			case ESkelSubSysQueryCurvesMetatdataNamesFilter::MaterialOnly:
+			{
+				if (CurveMetaData.Type.bMaterial)
+				{
+					OutNames.Add(CurveName);
+				}
+				break;
+			}
+		}
+	});
+}
+
 #undef LOCTEXT_NAMESPACE
