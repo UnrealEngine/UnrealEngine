@@ -6,14 +6,14 @@
 
 #include "Pipeline/Node.h"
 #include "Pipeline/PipelineData.h"
-//#include "HyprsenseRealtimeNode.generated.h"
+#include "HyprsenseRealtimeNode.generated.h"
 
 namespace UE::NNE
 {
 	class IModelInstanceGPU;
 }
 
-//UENUM()
+UENUM()
 enum class EHyprsenseRealtimeNodeDebugImage : uint8
 {
 	None = 0,
