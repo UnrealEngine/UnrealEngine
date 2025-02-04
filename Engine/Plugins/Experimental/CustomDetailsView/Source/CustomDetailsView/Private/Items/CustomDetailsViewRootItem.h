@@ -30,6 +30,7 @@ public:
 
 private:
 	//~ Begin ICustomDetailsViewBase
+	virtual void InitWidget_Internal() override;
 	virtual void GenerateCustomChildren(const TSharedRef<ICustomDetailsViewItem>& InParentItem, TArray<TSharedPtr<ICustomDetailsViewItem>>& OutChildren) override;
 	//~ End ICustomDetailsViewBase
 

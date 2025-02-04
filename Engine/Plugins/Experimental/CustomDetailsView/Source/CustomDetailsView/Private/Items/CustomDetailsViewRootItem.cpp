@@ -11,15 +11,6 @@
 FCustomDetailsViewRootItem::FCustomDetailsViewRootItem(const TSharedRef<SCustomDetailsView>& InCustomDetailsView)
 	: FCustomDetailsViewDetailTreeNodeItem(InCustomDetailsView, nullptr, nullptr)
 {
-	FPropertyEditorModule& PropertyEditor = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
-
-	PropertyRowGenerator = PropertyEditor.CreatePropertyRowGenerator(InCustomDetailsView->GetViewArgs().RowGeneratorArgs);
-
-	OnRowsRefreshedHandle = PropertyRowGenerator->OnRowsRefreshed().AddSP(InCustomDetailsView
-		, &SCustomDetailsView::RebuildTree, ECustomDetailsViewBuildType::InstantBuild);
-
-	OnFinishedChangeHandle = PropertyRowGenerator->OnFinishedChangingProperties().AddSP(InCustomDetailsView
-		, &SCustomDetailsView::OnFinishedChangingProperties);
 }
 
 FCustomDetailsViewRootItem::~FCustomDetailsViewRootItem()
@@ -35,7 +26,6 @@ FCustomDetailsViewRootItem::~FCustomDetailsViewRootItem()
 
 void FCustomDetailsViewRootItem::RefreshItemId()
 {
-	UE_CUSTOM_DETAILS_ROOT_ITEM_NO_ENTRY();
 }
 
 void FCustomDetailsViewRootItem::RefreshChildren(TSharedPtr<ICustomDetailsViewItem> InParentOverride)
@@ -101,6 +91,26 @@ bool FCustomDetailsViewRootItem::FilterItems(const TArray<FString>& InFilterStri
 
 	// If all rows are hidden, nothing passed filters
 	return IsWidgetVisible();
+}
+
+void FCustomDetailsViewRootItem::InitWidget_Internal()
+{
+	TSharedPtr<SCustomDetailsView> CustomDetailsView = CustomDetailsViewWeak.Pin();
+
+	if (!CustomDetailsView.IsValid())
+	{
+		return;
+	}
+
+	FPropertyEditorModule& PropertyEditor = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
+
+	PropertyRowGenerator = PropertyEditor.CreatePropertyRowGenerator(CustomDetailsView->GetViewArgs().RowGeneratorArgs);
+
+	OnRowsRefreshedHandle = PropertyRowGenerator->OnRowsRefreshed().AddSP(CustomDetailsView.ToSharedRef()
+		, &SCustomDetailsView::RebuildTree, ECustomDetailsViewBuildType::InstantBuild);
+
+	OnFinishedChangeHandle = PropertyRowGenerator->OnFinishedChangingProperties().AddSP(CustomDetailsView.ToSharedRef()
+		, &SCustomDetailsView::OnFinishedChangingProperties);
 }
 
 void FCustomDetailsViewRootItem::GenerateCustomChildren(const TSharedRef<ICustomDetailsViewItem>& InParentItem, TArray<TSharedPtr<ICustomDetailsViewItem>>& OutChildren)

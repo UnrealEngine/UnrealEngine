@@ -35,6 +35,7 @@ public:
 	void UpdateIndentLevel();
 
 	//~ Begin ICustomDetailsViewItem
+	virtual void InitWidget() override;
 	virtual TSharedPtr<ICustomDetailsView> GetCustomDetailsView() const override;
 	virtual TSharedPtr<IDetailsView> GetDetailsView() const override { return nullptr; }
 	virtual const FCustomDetailsViewItemId& GetItemId() const override final;
@@ -85,6 +86,10 @@ protected:
 	FReply OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent);
 
 	TArray<TSharedPtr<ICustomDetailsViewItem>> GenerateChildren(const TSharedRef<ICustomDetailsViewItem>& InParentItem);
+
+	virtual void InitWidget_Internal() {}
+
+	virtual void UpdateVisibility();
 
 	//~ Begin ICustomDetailsViewItem
 	/** Generate optional context menu on row right click */

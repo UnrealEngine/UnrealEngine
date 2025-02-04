@@ -56,20 +56,7 @@ void SDMObjectEditorWidgetBase::Construct(const FArguments& InArgs, const TShare
 		}
 	}
 
-	SScrollBox::FSlot* ContentSlotPtr = nullptr;
-
-	ChildSlot
-	[
-		SNew(SScrollBox)
-		+ SScrollBox::Slot()
-		.Expose(ContentSlotPtr)
-		.VAlign(EVerticalAlignment::VAlign_Fill)
-		[
-			SNullWidget::NullWidget
-		]		
-	];
-
-	ContentSlot = TDMWidgetSlot<SWidget>(ContentSlotPtr, CreateWidget());
+	ContentSlot = TDMWidgetSlot<SWidget>(const_cast<FSlotBase*>(&GetChildren()->GetSlotAt(0)), CreateWidget());
 }
 
 void SDMObjectEditorWidgetBase::Validate()
@@ -90,7 +77,6 @@ TSharedRef<SWidget> SDMObjectEditorWidgetBase::CreateWidget()
 	Args.KeyframeHandler = KeyframeHandler;
 	Args.bAllowGlobalExtensions = true;
 	Args.bAllowResetToDefault = true;
-	Args.bShowCategories = false;
 	Args.bShowCategories = true;
 	Args.OnExpansionStateChanged.AddSP(this, &SDMObjectEditorWidgetBase::OnExpansionStateChanged);
 
@@ -148,7 +134,6 @@ TSharedRef<ICustomDetailsViewItem> SDMObjectEditorWidgetBase::GetDefaultCategory
 	if (!DefaultCategoryItem.IsValid())
 	{
 		DefaultCategoryItem = InDetailsView->CreateCustomCategoryItem(InDetailsView->GetRootItem(), DefaultCategoryName, LOCTEXT("General", "General"))->AsItem();
-		DefaultCategoryItem->RefreshItemId();
 		InDetailsView->ExtendTree(InRootId, ECustomDetailsTreeInsertPosition::Child, DefaultCategoryItem.ToSharedRef());
 
 		bool bExpansionState = true;
@@ -202,7 +187,6 @@ TSharedRef<ICustomDetailsViewItem> SDMObjectEditorWidgetBase::GetCategoryForRow(
 	}
 
 	CategoryItem = InDetailsView->CreateCustomCategoryItem(InDetailsView->GetRootItem(), CategoryName, FText::FromName(CategoryName))->AsItem();
-	CategoryItem->RefreshItemId();
 	InDetailsView->ExtendTree(InRootId, ECustomDetailsTreeInsertPosition::Child, CategoryItem.ToSharedRef());
 
 	bool bExpansionState = true;

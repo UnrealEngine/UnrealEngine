@@ -39,7 +39,7 @@ public:
 	TSharedRef<InItemType> CreateItem(InArgTypes&&... InArgs)
 	{
 		TSharedRef<InItemType> Item = MakeShared<InItemType>(Forward<InArgTypes>(InArgs)...);
-		Item->RefreshItemId();
+		Item->InitWidget();
 		ItemMap.Add(Item->GetItemId(), Item);
 		return Item;
 	}

@@ -17,6 +17,9 @@ class ICustomDetailsViewItem : public TSharedFromThis<ICustomDetailsViewItem>
 public:
 	virtual ~ICustomDetailsViewItem() = default;
 
+	/** Called to initialise the widget. */
+	virtual void InitWidget() = 0;
+
 	virtual TSharedPtr<ICustomDetailsView> GetCustomDetailsView() const = 0;
 
 	/** Details view containing this item */

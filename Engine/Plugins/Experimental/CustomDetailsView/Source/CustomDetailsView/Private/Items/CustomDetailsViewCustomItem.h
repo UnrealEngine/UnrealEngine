@@ -33,7 +33,9 @@ public:
 	//~ End ICustomDetailsViewCustomItem
 
 protected:
-	void InitWidget();
+	//~ Begin FCustomDetailsViewItemBase
+	virtual void InitWidget_Internal() override;
+	//~ End FCustomDetailsViewItemBase
 
 	void CreateNameWidget();
 

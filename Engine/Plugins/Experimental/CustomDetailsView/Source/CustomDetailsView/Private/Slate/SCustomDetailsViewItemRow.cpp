@@ -4,6 +4,7 @@
 
 #include "DetailWidgetRow.h"
 #include "Items/ICustomDetailsViewItem.h"
+#include "Widgets/SNullWidget.h"
 #include "Widgets/Views/STreeView.h"
 
 void SCustomDetailsViewItemRow::Construct(const FArguments& InArgs
@@ -22,7 +23,7 @@ void SCustomDetailsViewItemRow::Construct(const FArguments& InArgs
 
 	TSharedRef<SWidget> Child = InItem->MakeWidget(ExpanderArrow, SharedThis(this));
 
-	if (InItem->GetDetailWidgetRow().VisibilityAttr.IsSet())
+	if (InItem->GetDetailWidgetRow().VisibilityAttr.IsSet() && Child != SNullWidget::NullWidget)
 	{
 		Child->SetVisibility(InItem->GetDetailWidgetRow().VisibilityAttr);
 	}

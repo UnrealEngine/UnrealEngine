@@ -32,6 +32,7 @@ void SCustomDetailsView::Construct(const FArguments& InArgs, const FCustomDetail
 	const TSharedRef<SCustomDetailsView> This = SharedThis(this);
 
 	RootItem = MakeShared<FCustomDetailsViewRootItem>(This);
+	RootItem->InitWidget();
 
 	ChildSlot
 	[
@@ -42,6 +43,7 @@ void SCustomDetailsView::Construct(const FArguments& InArgs, const FCustomDetail
 		.OnSetExpansionRecursive(this, &SCustomDetailsView::SetExpansionRecursive)
 		.OnGenerateRow(this, &SCustomDetailsView::OnGenerateRow)
 		.SelectionMode(ESelectionMode::None)
+		.ExternalScrollbar(ViewArgs.ExternalScrollBar)
 	];
 
 	const FLinearColor PanelColor = FSlateColor(EStyleColor::Panel).GetSpecifiedColor();
@@ -306,7 +308,7 @@ TSharedRef<ICustomDetailsViewItem> SCustomDetailsView::CreateDetailTreeItem(TSha
 	TSharedRef<IDetailTreeNode> InDetailTreeNode)
 {
 	TSharedRef<ICustomDetailsViewItem> NewItem = MakeShared<FCustomDetailsViewDetailTreeNodeItem>(SharedThis(this), InParent, InDetailTreeNode);
-	NewItem->RefreshItemId();
+	NewItem->InitWidget();
 
 	return NewItem;
 }
@@ -319,7 +321,9 @@ TSharedPtr<ICustomDetailsViewCustomItem> SCustomDetailsView::CreateCustomItem(TS
 	}
 
 	TSharedRef<ICustomDetailsViewCustomItem> NewCustomItem = MakeShared<FCustomDetailsViewCustomItem>(SharedThis(this), InParent, InItemName, InLabel, InToolTip);
-	AddedCustomItems.Add(InItemName, NewCustomItem->AsItem());
+	TSharedRef<ICustomDetailsViewItem> NewItem = NewCustomItem->AsItem();
+	NewItem->InitWidget();
+	AddedCustomItems.Add(InItemName, NewItem);
 
 	return NewCustomItem;
 }
@@ -332,17 +336,18 @@ TSharedPtr<ICustomDetailsViewCustomCategoryItem> SCustomDetailsView::CreateCusto
 	}
 
 	TSharedRef<ICustomDetailsViewCustomCategoryItem> NewCustomCategoryItem = MakeShared<FCustomDetailsViewCustomCategoryItem>(SharedThis(this), InParent, InItemName, InLabel, InToolTip);
-	NewCustomCategoryItem->AsItem()->RefreshItemId();
+	TSharedRef<ICustomDetailsViewItem> NewItem = NewCustomCategoryItem->AsItem();
+	NewItem->InitWidget();
 
 	// Auto expand
-	OnExpansionChanged(NewCustomCategoryItem->AsItem(), true);
+	OnExpansionChanged(NewItem, true);
 
 	if (ViewTree.IsValid())
 	{
-		ViewTree->SetItemExpansion(NewCustomCategoryItem->AsItem(), true);
+		ViewTree->SetItemExpansion(NewItem, true);
 	}
 
-	AddedCustomItems.Add(InItemName, NewCustomCategoryItem->AsItem());
+	AddedCustomItems.Add(InItemName, NewItem);
 
 	return NewCustomCategoryItem;
 }

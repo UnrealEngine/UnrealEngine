@@ -27,8 +27,7 @@ public:
 
 	virtual ~FCustomDetailsViewDetailTreeNodeItem() override;
 
-	void InitWidget(const TSharedRef<IDetailTreeNode>& InDetailTreeNode);
-
+	
 	//~ Begin ICustomDetailsViewItem
 	virtual TSharedPtr<IDetailsView> GetDetailsView() const override;
 	virtual void RefreshItemId() override;
@@ -81,6 +80,8 @@ protected:
 
 	//~ Begin FCustomDetailsViewItemBase
 	/** Generate details context menu based on property handle */
+	virtual void InitWidget_Internal() override;
+	virtual void UpdateVisibility() override;
 	virtual TSharedPtr<SWidget> GenerateContextMenuWidget() override;
 	virtual void GenerateCustomChildren(const TSharedRef<ICustomDetailsViewItem>& InParentItem, TArray<TSharedPtr<ICustomDetailsViewItem>>& OutChildren) override;
 	//~ End FCustomDetailsViewItemBase

@@ -16,10 +16,9 @@ FCustomDetailsViewCustomCategoryItem::FCustomDetailsViewCustomCategoryItem(const
 	, ToolTip(InToolTip)
 {
 	NodeType = EDetailNodeType::Category;
-	InitWidget();
 }
 
-void FCustomDetailsViewCustomCategoryItem::InitWidget()
+void FCustomDetailsViewCustomCategoryItem::InitWidget_Internal()
 {
 	CreateNameWidget();
 }

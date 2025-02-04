@@ -66,7 +66,6 @@ FCustomDetailsViewItemBase::FCustomDetailsViewItemBase(const TSharedRef<SCustomD
 	, ParentWeak(InParentItem)
 	, NodeType(EDetailNodeType::Item)
 {
-	UpdateIndentLevel();
 }
 
 void FCustomDetailsViewItemBase::UpdateIndentLevel()
@@ -78,6 +77,14 @@ void FCustomDetailsViewItemBase::UpdateIndentLevel()
 		++IndentLevel;
 		Parent = Parent->GetParent();
 	}
+}
+
+void FCustomDetailsViewItemBase::InitWidget()
+{
+	UpdateIndentLevel();
+	InitWidget_Internal();
+	UpdateVisibility();
+	RefreshItemId();
 }
 
 TArray<TSharedPtr<ICustomDetailsViewItem>> FCustomDetailsViewItemBase::GenerateChildren(const TSharedRef<ICustomDetailsViewItem>& InParentItem)
@@ -101,6 +108,29 @@ TArray<TSharedPtr<ICustomDetailsViewItem>> FCustomDetailsViewItemBase::GenerateC
 	GatherChildren(InParentItem, TreeExtensions, ECustomDetailsTreeInsertPosition::LastChild, OutChildren);
 
 	return OutChildren;
+}
+
+void FCustomDetailsViewItemBase::UpdateVisibility()
+{
+	DetailWidgetRow.VisibilityAttr = TAttribute<EVisibility>::CreateLambda(
+		[ParentWeak = ParentWeak, OriginalAttr = DetailWidgetRow.VisibilityAttr]()
+		{
+			if (OriginalAttr.Get(EVisibility::Visible) != EVisibility::Visible)
+			{
+				return EVisibility::Collapsed;
+			}
+
+			if (TSharedPtr<ICustomDetailsViewItem> Parent = ParentWeak.Pin())
+			{
+				if (Parent->GetDetailWidgetRow().VisibilityAttr.Get(EVisibility::Visible) != EVisibility::Visible)
+				{
+					return EVisibility::Collapsed;
+				}
+			}
+
+			return EVisibility::Visible;
+		}
+	);
 }
 
 void FCustomDetailsViewItemBase::GatherChildren(const TSharedRef<ICustomDetailsViewItem>& InParentItem, 

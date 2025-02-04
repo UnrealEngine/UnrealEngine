@@ -27,12 +27,6 @@ FCustomDetailsViewDetailTreeNodeItem::FCustomDetailsViewDetailTreeNodeItem(const
 	: FCustomDetailsViewItemBase(InCustomDetailsView, InParentItem)
 	, DetailTreeNodeWeak(InDetailTreeNode)
 {
-	if (InDetailTreeNode.IsValid())
-	{
-		PropertyHandle = InDetailTreeNode->CreatePropertyHandle();
-		NodeType = InDetailTreeNode->GetNodeType();
-		InitWidget(InDetailTreeNode.ToSharedRef());
-	}
 }
 
 FCustomDetailsViewDetailTreeNodeItem::~FCustomDetailsViewDetailTreeNodeItem()
@@ -58,18 +52,28 @@ void FCustomDetailsViewDetailTreeNodeItem::RefreshItemId()
 	}
 }
 
-void FCustomDetailsViewDetailTreeNodeItem::InitWidget(const TSharedRef<IDetailTreeNode>& InDetailTreeNode)
+void FCustomDetailsViewDetailTreeNodeItem::InitWidget_Internal()
 {
 	if (!FSlateApplication::IsInitialized())
 	{
 		return;
 	}
 
-	const FDetailTreeNode* const DetailTreeNode = static_cast<FDetailTreeNode*>(&InDetailTreeNode.Get());
-	DetailTreeNode->GenerateStandaloneWidget(DetailWidgetRow);
+	TSharedPtr<IDetailTreeNode> DetailTreeNode = DetailTreeNodeWeak.Pin();
+
+	if (!DetailTreeNode)
+	{
+		return;
+	}
+
+	PropertyHandle = DetailTreeNode->CreatePropertyHandle();
+	NodeType = DetailTreeNode->GetNodeType();
+
+	const FDetailTreeNode* const DetailTreeNodePtr = static_cast<FDetailTreeNode*>(DetailTreeNode.Get());
+	DetailTreeNodePtr->GenerateStandaloneWidget(DetailWidgetRow);
 
 	const TAttribute<bool> CanEditPropertyAttribute = PropertyHandle.IsValid()
-		? DetailTreeNode->IsPropertyEditingEnabled()
+		? DetailTreeNodePtr->IsPropertyEditingEnabled()
 		: TAttribute<bool>();
 
 	const TAttribute<bool> EditConditionAttribute   = DetailWidgetRow.EditConditionValue;
@@ -94,21 +98,6 @@ void FCustomDetailsViewDetailTreeNodeItem::InitWidget(const TSharedRef<IDetailTr
 	DetailWidgetRow.NameWidget.Widget->SetEnabled(IsEnabledAttribute);
 	DetailWidgetRow.ValueWidget.Widget->SetEnabled(IsValueEnabledAttribute);
 	DetailWidgetRow.ExtensionWidget.Widget->SetEnabled(IsEnabledAttribute);
-
-	if (PropertyHandle.IsValid() && PropertyHandle->HasMetaData(TEXT("EditConditionHides")))
-	{
-		DetailWidgetRow.VisibilityAttr = TAttribute<EVisibility>::CreateLambda(
-			[EditConditionAttribute, OriginalAtttr = DetailWidgetRow.VisibilityAttr]()
-			{
-				if (!EditConditionAttribute.Get(true))
-				{
-					return EVisibility::Collapsed;
-				}
-
-				return OriginalAtttr.Get(EVisibility::Visible);
-			}
-		);
-	}
 }
 
 TSharedPtr<IDetailsView> FCustomDetailsViewDetailTreeNodeItem::GetDetailsView() const
@@ -459,6 +448,40 @@ bool FCustomDetailsViewDetailTreeNodeItem::HasParentStruct() const
 	}
 
 	return false;
+}
+
+void FCustomDetailsViewDetailTreeNodeItem::UpdateVisibility()
+{
+	if (!PropertyHandle.IsValid() || !PropertyHandle->HasMetaData(TEXT("EditConditionHides")))
+	{
+		FCustomDetailsViewItemBase::UpdateVisibility();
+		return;
+	}
+
+	DetailWidgetRow.VisibilityAttr = TAttribute<EVisibility>::CreateLambda(
+		[ParentWeak = ParentWeak, EditConditionAttribute = DetailWidgetRow.EditConditionValue, OriginalAttr = DetailWidgetRow.VisibilityAttr]()
+		{
+			if (!EditConditionAttribute.Get(true))
+			{
+				return EVisibility::Collapsed;
+			}
+
+			if (OriginalAttr.Get(EVisibility::Visible) != EVisibility::Visible)
+			{
+				return EVisibility::Collapsed;
+			}
+
+			if (TSharedPtr<ICustomDetailsViewItem> Parent = ParentWeak.Pin())
+			{
+				if (Parent->GetDetailWidgetRow().VisibilityAttr.Get(EVisibility::Visible) != EVisibility::Visible)
+				{
+					return EVisibility::Collapsed;
+				}
+			}
+
+			return EVisibility::Visible;
+		}
+	);		
 }
 
 

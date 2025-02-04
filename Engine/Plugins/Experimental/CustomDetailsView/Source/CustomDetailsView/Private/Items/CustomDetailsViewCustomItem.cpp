@@ -15,10 +15,9 @@ FCustomDetailsViewCustomItem::FCustomDetailsViewCustomItem(const TSharedRef<SCus
 	, Label(InLabel)
 	, ToolTip(InToolTip)
 {
-	InitWidget();
 }
 
-void FCustomDetailsViewCustomItem::InitWidget()
+void FCustomDetailsViewCustomItem::InitWidget_Internal()
 {
 	CreateNameWidget();
 	SetOverrideWidget(ECustomDetailsViewWidgetType::Value, nullptr);
