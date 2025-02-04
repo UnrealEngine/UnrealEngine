@@ -92,14 +92,14 @@ public:
 	// End of FAnimNode_Base interface
 
 	// force reinitialization
-	void SetProcessorNeedsInitialized() const;
+	void SetProcessorNeedsInitialized();
 	
 	FIKRigProcessor* GetIKRigProcessor();
 
 private:
 
 	/** IK Rig runtime processor */
-	TSharedPtr<FIKRigProcessor> IKRigProcessor;
+	FIKRigProcessor IKRigProcessor;
 
 	/** a cached list of components on the owning actor that implement the goal creator interface */
 	TArray<IIKGoalCreatorInterface*> GoalCreators;

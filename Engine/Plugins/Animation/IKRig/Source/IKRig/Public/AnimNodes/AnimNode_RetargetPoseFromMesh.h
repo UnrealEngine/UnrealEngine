@@ -96,7 +96,7 @@ private:
 	FRetargetProfile GetMergedRetargetProfile(bool bEnableIK) const;
 
 	// the runtime processor used to run the retarget and generate new poses
-	TSharedPtr<FIKRetargetProcessor> Processor;
+	FIKRetargetProcessor Processor;
 
 	// cached transforms, copied on the game thread
 	TArray<FTransform> PoseToRetargetFromComponentSpace;

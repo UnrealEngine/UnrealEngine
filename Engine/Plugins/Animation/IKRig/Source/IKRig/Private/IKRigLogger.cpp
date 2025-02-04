@@ -56,19 +56,31 @@ FName FIKRigLogger::GetLogTarget() const
 
 void FIKRigLogger::LogError(const FText& Message) const
 {
-	FMessageLog(LogName).SuppressLoggingToOutputLog(true).Error(Message);
+	if (LogName != NAME_None)
+	{
+		FMessageLog(LogName).SuppressLoggingToOutputLog(true).Error(Message);	
+	}
+	
 	Errors.Add(Message);
 }
 
 void FIKRigLogger::LogWarning(const FText& Message) const
 {
-	FMessageLog(LogName).SuppressLoggingToOutputLog(true).Warning(Message);
+	if (LogName != NAME_None)
+	{
+		FMessageLog(LogName).SuppressLoggingToOutputLog(true).Warning(Message);	
+	}
+	
 	Warnings.Add(Message);
 }
 
 void FIKRigLogger::LogInfo(const FText& Message) const
 {
-	FMessageLog(LogName).SuppressLoggingToOutputLog(true).Info(Message);
+	if (LogName != NAME_None)
+	{
+		FMessageLog(LogName).SuppressLoggingToOutputLog(true).Info(Message);
+	}
+	
 	Messages.Add(Message);
 }
 

@@ -47,9 +47,9 @@ void FAnimNode_IKRig::Evaluate_AnyThread(FPoseContext& Output)
 	}
 	
 	// initialize the IK Rig (will only try once on the current version of the rig asset)
-	if (!IKRigProcessor->IsInitialized())
+	if (!IKRigProcessor.IsInitialized())
 	{
-		IKRigProcessor->Initialize(RigDefinitionAsset, Output.AnimInstanceProxy->GetSkelMeshComponent()->GetSkeletalMeshAsset());
+		IKRigProcessor.Initialize(RigDefinitionAsset, Output.AnimInstanceProxy->GetSkelMeshComponent()->GetSkeletalMeshAsset());
 	}
 	
 	// copy input pose to solver stack
@@ -58,7 +58,7 @@ void FAnimNode_IKRig::Evaluate_AnyThread(FPoseContext& Output)
 	AssignGoalTargets();
 	// run stack of solvers,
 	const FTransform WorldToComponent =  Output.AnimInstanceProxy->GetComponentTransform().Inverse();
-	IKRigProcessor->Solve(WorldToComponent);
+	IKRigProcessor.Solve(WorldToComponent);
 	// updates transforms with new pose
 	CopyOutputPoseToAnimGraph(Output.Pose);
 }
@@ -68,13 +68,13 @@ void FAnimNode_IKRig::CopyInputPoseToSolver(FCompactPose& InputPose)
 	// start Solve() from REFERENCE pose
 	if (bStartFromRefPose)
 	{
-		IKRigProcessor->SetInputPoseToRefPose();
+		IKRigProcessor.SetInputPoseToRefPose();
 		return;
 	}
 	
 	// start Solve() from INPUT pose
 	// copy local bone transforms into IKRigProcessor skeleton
-	FIKRigSkeleton& IKRigSkeleton = IKRigProcessor->GetSkeletonWriteable();
+	FIKRigSkeleton& IKRigSkeleton = IKRigProcessor.GetSkeletonWriteable();
 	for (FCompactPoseBoneIndex CPIndex : InputPose.ForEachBoneIndex())
 	{
 		if (int32* Index = CompactPoseToRigIndices.Find(CPIndex))
@@ -105,7 +105,7 @@ void FAnimNode_IKRig::AssignGoalTargets()
 	// transaction has been fully processed.
 	if (bDriveWithSourceAsset && !GIsTransacting)
 	{
-		IKRigProcessor->CopyAllSettingsFromAsset(RigDefinitionAsset);
+		IKRigProcessor.CopyAllSettingsFromAsset(RigDefinitionAsset);
 		return;
 	}
 	#endif
@@ -113,19 +113,19 @@ void FAnimNode_IKRig::AssignGoalTargets()
 	// copy transforms from this anim node's goal pins from blueprint
 	for (const FIKRigGoal& Goal : Goals)
 	{
-		IKRigProcessor->SetIKGoal(Goal);
+		IKRigProcessor.SetIKGoal(Goal);
 	}
 
 	// override any goals that were manually set with goals from goal creator components (they take precedence)
 	for (const TPair<FName, FIKRigGoal>& GoalPair : GoalsFromGoalCreators)
 	{
-		IKRigProcessor->SetIKGoal(GoalPair.Value);
+		IKRigProcessor.SetIKGoal(GoalPair.Value);
 	}
 }
 
 void FAnimNode_IKRig::CopyOutputPoseToAnimGraph(FCompactPose& OutputPose)
 {
-	FIKRigSkeleton& IKRigSkeleton = IKRigProcessor->GetSkeletonWriteable();
+	FIKRigSkeleton& IKRigSkeleton = IKRigProcessor.GetSkeletonWriteable();
 	
 	// update local transforms of current IKRig pose
 	IKRigSkeleton.UpdateAllLocalTransformFromGlobal();
@@ -185,9 +185,6 @@ void FAnimNode_IKRig::Initialize_AnyThread(const FAnimationInitializeContext& Co
 
 	// trigger another search for goal creators on the main thread
 	bSearchedForGoalCreators = false;
-
-	// NOTE: this must be instantiated inside Initialize()
-	IKRigProcessor = MakeShared<FIKRigProcessor>();
 }
 
 void FAnimNode_IKRig::Update_AnyThread(const FAnimationUpdateContext& Context)
@@ -225,11 +222,11 @@ void FAnimNode_IKRig::Update_AnyThread(const FAnimationUpdateContext& Context)
 #if ENABLE_VISUAL_LOG
 #if WITH_EDITORONLY_DATA
 	// is node setup?
-	if (IKRigProcessor->IsInitialized() && FVisualLogger::IsRecording())
+	if (IKRigProcessor.IsInitialized() && FVisualLogger::IsRecording())
 	{
 		static const FBox UnitBox(FVector(-1, -1, -1), FVector(1, 1, 1));
 
-		const TArray<FIKRigGoal>& ProcessorGoals = IKRigProcessor->GetGoalContainer().GetGoalArray();
+		const TArray<FIKRigGoal>& ProcessorGoals = IKRigProcessor.GetGoalContainer().GetGoalArray();
 		for (const FIKRigGoal& Goal : ProcessorGoals)
 		{
 			FTransform GoalTransform(Goal.FinalBlendedRotation, Goal.FinalBlendedPosition, FVector(DebugScale, DebugScale, DebugScale));
@@ -285,17 +282,14 @@ void FAnimNode_IKRig::OnInitializeAnimInstance(const FAnimInstanceProxy* InProxy
 	InitializeProperties(InAnimInstance, GetTargetClass());
 }
 
-void FAnimNode_IKRig::SetProcessorNeedsInitialized() const
+void FAnimNode_IKRig::SetProcessorNeedsInitialized()
 {
-	if (IKRigProcessor)
-	{
-		IKRigProcessor->SetNeedsInitialized();
-	}
+	IKRigProcessor.SetNeedsInitialized();
 }
 
 FIKRigProcessor* FAnimNode_IKRig::GetIKRigProcessor()
 {
-	return IKRigProcessor.Get();
+	return &IKRigProcessor;
 }
 
 void FAnimNode_IKRig::CacheBones_AnyThread(const FAnimationCacheBonesContext& Context)
@@ -333,7 +327,7 @@ void FAnimNode_IKRig::CacheBones_AnyThread(const FAnimationCacheBonesContext& Co
 	}
 
 	// must reinitialize if bone count changes
-	IKRigProcessor->SetNeedsInitialized();
+	IKRigProcessor.SetNeedsInitialized();
 }
 
 void FAnimNode_IKRig::InitializeProperties(const UObject* InSourceInstance, UClass* InTargetClass)
@@ -446,13 +440,13 @@ void FAnimNode_IKRig::ConditionalDebugDraw(
 	}
 
 	// is processor running?
-	if (!IKRigProcessor->IsInitialized())
+	if (!IKRigProcessor.IsInitialized())
 	{
 		return;
 	}
 
 	// draw oriented box for each goal
-	const TArray<FIKRigGoal>& ProcessorGoals = IKRigProcessor->GetGoalContainer().GetGoalArray();
+	const TArray<FIKRigGoal>& ProcessorGoals = IKRigProcessor.GetGoalContainer().GetGoalArray();
 	for (const FIKRigGoal& Goal : ProcessorGoals)
 	{
 		DrawOrientedWireBox(PDI, Goal.FinalBlendedPosition, FVector::XAxisVector, FVector::YAxisVector, FVector::ZAxisVector, FVector::One() * DebugScale, FLinearColor::Yellow, SDPG_World);

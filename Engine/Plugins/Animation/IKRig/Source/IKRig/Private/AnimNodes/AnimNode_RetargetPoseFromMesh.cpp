@@ -26,8 +26,6 @@ void FAnimNode_RetargetPoseFromMesh::Initialize_AnyThread(const FAnimationInitia
 	{
 		Source.Initialize(Context);
 	}
-
-	Processor = MakeShared<FIKRetargetProcessor>();
 }
 
 void FAnimNode_RetargetPoseFromMesh::CacheBones_AnyThread(const FAnimationCacheBonesContext& Context)
@@ -211,7 +209,7 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 			return;
 		}
 	
-		if (!Processor->IsInitialized())
+		if (!Processor.IsInitialized())
 		{
 			return;
 		}
@@ -222,7 +220,7 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 		// now query retarget ops for any curves that need remapped from source to target
 		FBlendedCurve RemapedCurves;
 		TArray<FCurveRemapPair> CurvesToRetarget;
-		const TArray<TSharedPtr<FIKRetargetOpBase>>& RetargetOps = Processor->GetRetargetOps();
+		const TArray<TSharedPtr<FIKRetargetOpBase>>& RetargetOps = Processor.GetRetargetOps();
 		for (const TSharedPtr<FIKRetargetOpBase>& RetargetOp : RetargetOps)
 		{
 			if (RetargetOp->IsEnabled())
@@ -262,7 +260,7 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 	{
 		// live preview source asset settings in the retarget, editor only
 		// NOTE: this copies goal targets as well, but these are overwritten by IK chain goals
-		Processor->CopyIKRigSettingsFromAsset();
+		Processor.CopyIKRigSettingsFromAsset();
 	}
 	#endif
 
@@ -271,7 +269,7 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 	FRetargetProfile RetargetProfileToUse = GetMergedRetargetProfile(bForceIKOff);
 
 	// run the retargeter
-	const TArray<FTransform>& RetargetedPose = Processor->RunRetargeter(
+	const TArray<FTransform>& RetargetedPose = Processor.RunRetargeter(
 		PoseToRetargetFromComponentSpace,
 		SpeedValuesFromCurves,
 		DeltaTime,
@@ -396,7 +394,7 @@ void FAnimNode_RetargetPoseFromMesh::PreUpdate(const UAnimInstance* InAnimInstan
 
 	// copy all the data from the source component
 	USkeletalMeshComponent* TargetMeshComponent = InAnimInstance->GetSkelMeshComponent();
-	if (Processor->IsInitialized() && RetargetFrom != ERetargetSourceMode::SourcePosePin)
+	if (Processor.IsInitialized() && RetargetFrom != ERetargetSourceMode::SourcePosePin)
 	{
 		GetPoseToRetargetFromSourceMesh(TargetMeshComponent);
 		CopyCurvesFromSourceMesh();
@@ -406,7 +404,7 @@ void FAnimNode_RetargetPoseFromMesh::PreUpdate(const UAnimInstance* InAnimInstan
 
 FIKRetargetProcessor* FAnimNode_RetargetPoseFromMesh::GetRetargetProcessor()
 {
-	return Processor.Get();
+	return &Processor;
 }
 
 bool FAnimNode_RetargetPoseFromMesh::EnsureProcessorIsInitialized(const USkeletalMeshComponent* TargetMeshComponent)
@@ -459,15 +457,15 @@ bool FAnimNode_RetargetPoseFromMesh::EnsureProcessorIsInitialized(const USkeleta
 	}
 	
 	// try initializing the processor
-	if (!Processor->WasInitializedWithTheseAssets(SourceMesh, TargetMesh, IKRetargeterAsset))
+	if (!Processor.WasInitializedWithTheseAssets(SourceMesh, TargetMesh, IKRetargeterAsset))
 	{
 		// initialize retarget processor with source and target skeletal meshes
 		bool bForceIKOff = false;
 		FRetargetProfile RetargetProfileToUse = GetMergedRetargetProfile(bForceIKOff);
-		Processor->Initialize(SourceMesh, TargetMesh, IKRetargeterAsset, RetargetProfileToUse);
+		Processor.Initialize(SourceMesh, TargetMesh, IKRetargeterAsset, RetargetProfileToUse);
 	}
 
-	return Processor->IsInitialized();
+	return Processor.IsInitialized();
 }
 
 FRetargetProfile FAnimNode_RetargetPoseFromMesh::GetMergedRetargetProfile(bool bForceIKOff) const

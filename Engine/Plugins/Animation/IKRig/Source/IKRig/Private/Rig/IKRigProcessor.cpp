@@ -33,9 +33,6 @@ void FIKRigProcessor::Initialize(
 	// ok, lets try to initialize
 	bTriedToInitialize = true;
 
-	// set the log target to a unique id for this asset
-	Log.SetLogTarget(InRigAsset);
-
 	// copy skeleton data from the actual skeleton we want to run on
 	Skeleton.SetInputSkeleton(SkeletalMesh, InRigAsset->GetSkeleton().ExcludedBones);
 	
