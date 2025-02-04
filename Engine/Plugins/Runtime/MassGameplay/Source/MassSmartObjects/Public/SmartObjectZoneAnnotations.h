@@ -7,6 +7,7 @@
 #include "ZoneGraphTypes.h"
 #include "SmartObjectZoneAnnotations.generated.h"
 
+struct FSmartObjectZoneAnnotationsInstanceData;
 class AZoneGraphData;
 class USmartObjectSubsystem;
 
@@ -96,11 +97,19 @@ class MASSSMARTOBJECTS_API USmartObjectZoneAnnotations : public UZoneGraphAnnota
 public:
 	const FSmartObjectAnnotationData* GetAnnotationData(FZoneGraphDataHandle DataHandle) const;
 	TOptional<FSmartObjectLaneLocation> GetSmartObjectLaneLocation(const FZoneGraphDataHandle DataHandle, const FSmartObjectHandle SmartObjectHandle) const;
+	void ApplyComponentInstanceData(FSmartObjectZoneAnnotationsInstanceData* InstanceData);
+
+	TConstArrayView<FSmartObjectAnnotationData> GetSmartObjectAnnotations() const
+	{
+		return SmartObjectAnnotationDataArray;
+	}
 
 protected:
 	virtual void PostSubsystemsInitialized() override;
 	virtual FZoneGraphTagMask GetAnnotationTags() const override;
 	virtual void TickAnnotation(const float DeltaTime, FZoneGraphAnnotationTagContainer& BehaviorTagContainer) override;
+
+	virtual TStructOnScope<FActorComponentInstanceData> GetComponentInstanceData() const override;
 
 	virtual void PostZoneGraphDataAdded(const AZoneGraphData& ZoneGraphData) override;
 	virtual void PreZoneGraphDataRemoved(const AZoneGraphData& ZoneGraphData) override;
@@ -142,4 +151,38 @@ protected:
 	/** Cached SmartObjectSubsystem */
 	UPROPERTY(Transient)
 	TObjectPtr<USmartObjectSubsystem> SmartObjectSubsystem = nullptr;
+};
+
+/** Used to store data that is considered modified by the UCS and not generically saved during RerunConstructionScripts */
+USTRUCT()
+struct FSmartObjectZoneAnnotationsInstanceData : public FActorComponentInstanceData
+{
+	GENERATED_BODY()
+
+public:
+	FSmartObjectZoneAnnotationsInstanceData() = default;
+	FSmartObjectZoneAnnotationsInstanceData(const USmartObjectZoneAnnotations* SourceComponent)
+		: FActorComponentInstanceData(SourceComponent)
+		, SmartObjectAnnotations(SourceComponent->GetSmartObjectAnnotations())
+	{}
+
+	virtual ~FSmartObjectZoneAnnotationsInstanceData() = default;
+
+	virtual bool ContainsData() const override
+	{
+		return SmartObjectAnnotations.Num() || Super::ContainsData();
+	}
+
+	virtual void ApplyToComponent(UActorComponent* Component, const ECacheApplyPhase CacheApplyPhase) override
+	{
+		Super::ApplyToComponent(Component, CacheApplyPhase);
+
+		if (CacheApplyPhase == ECacheApplyPhase::PostUserConstructionScript)
+		{
+			CastChecked<USmartObjectZoneAnnotations>(Component)->ApplyComponentInstanceData(this);
+		}
+	}
+
+	UPROPERTY()
+	TArray<FSmartObjectAnnotationData> SmartObjectAnnotations;
 };

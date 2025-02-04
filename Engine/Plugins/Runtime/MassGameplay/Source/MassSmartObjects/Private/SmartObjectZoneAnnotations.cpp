@@ -5,7 +5,6 @@
 #include "SmartObjectComponent.h"
 #include "SmartObjectSubsystem.h"
 #include "ZoneGraphAnnotationSubsystem.h"
-#include "ZoneGraphAnnotationTypes.h"
 #include "ZoneGraphDelegates.h"
 #include "ZoneGraphQuery.h"
 #include "ZoneGraphSubsystem.h"
@@ -106,7 +105,7 @@ void USmartObjectZoneAnnotations::PreZoneGraphDataRemoved(const AZoneGraphData& 
 
 	FSmartObjectAnnotationData& Data = SmartObjectAnnotationDataArray[Index];
 
-	// We use precomputed data for runtime so we only mark it as not longer used
+	// We use precomputed data for runtime so we only mark it as no longer used
 	if (ZoneGraphData.GetWorld()->IsGameWorld())
 	{
 		Data.DataHandle = {};
@@ -147,6 +146,12 @@ TOptional<FSmartObjectLaneLocation> USmartObjectZoneAnnotations::GetSmartObjectL
 	return SmartObjectLaneLocation;
 }
 
+void USmartObjectZoneAnnotations::ApplyComponentInstanceData(FSmartObjectZoneAnnotationsInstanceData* InstanceData)
+{
+	check(InstanceData);
+	SmartObjectAnnotationDataArray = InstanceData->SmartObjectAnnotations;
+}
+
 void USmartObjectZoneAnnotations::TickAnnotation(const float DeltaTime, FZoneGraphAnnotationTagContainer& BehaviorTagContainer)
 {
 	if (!BehaviorTag.IsValid())
@@ -174,6 +179,11 @@ void USmartObjectZoneAnnotations::TickAnnotation(const float DeltaTime, FZoneGra
 #if UE_ENABLE_DEBUG_DRAWING
 	MarkRenderStateDirty();
 #endif // UE_ENABLE_DEBUG_DRAWING
+}
+
+TStructOnScope<FActorComponentInstanceData> USmartObjectZoneAnnotations::GetComponentInstanceData() const
+{
+	return MakeStructOnScope<FActorComponentInstanceData, FSmartObjectZoneAnnotationsInstanceData>(this);
 }
 
 #if UE_ENABLE_DEBUG_DRAWING
