@@ -561,6 +561,9 @@ private:
 	/** When true, a refresh should occur the next tick */
 	bool bItemsNeedRefresh = false;
 
+	/** Whether or not the view should scroll to a fixed line offset if the scroll velocity is 0 */
+	bool ShouldScrollToFixedLineOffsetAtZeroVelocity() const;
+
 	union
 	{
 		// vertical scroll bar is stored in horizontal box and vice versa
