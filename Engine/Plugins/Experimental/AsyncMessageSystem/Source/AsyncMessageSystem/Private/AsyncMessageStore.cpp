@@ -5,6 +5,7 @@
 #if ENABLE_ASYNC_MESSAGES_DEBUG
 
 #include "AsyncMessageDeveloperSettings.h"
+#include "HAL/PlatformStackWalk.h"
 #include "Stats/StatsMisc.h"
 
 uint32 FAsyncMessageStore::CreateDebugMessageData()
