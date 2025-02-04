@@ -3,11 +3,14 @@
 
 #include "ActorFilter/BaseActorFilter.h"
 #include "DatasmithAssetUserData.h"
+#include "Components/StaticMeshComponent.h"
 #include "DatasmithContentBlueprintLibrary.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Input/SButton.h"
 #include "Editor.h"
+#include "Engine/StaticMeshActor.h"
+
 void GetAttachedActors( AActor* Actor, bool bRecurseChildren, TSet< AActor* >& OutActors )
 {
 	TArray< AActor* > ChildrenActors;
@@ -266,4 +269,16 @@ TArray<AActor*> UHasMetadataByKeyAndValueDropDown::FilterImpl(const TArray<AActo
 	GEditor->EditorAddModalWindow(Window.ToSharedRef());
 	return ActorSortByValue.FindOrAdd(SelectedValue);
 
+}
+TArray<AActor*> UEmptyStaticMeshActor::FilterImpl(const TArray<AActor*>& Source)
+{
+	TArray<AActor*> Dest;
+	for (AActor* Cur:Source)
+	{
+		if (Cur->IsA(AStaticMeshActor::StaticClass()) && Cast<AStaticMeshActor>(Cur)->GetStaticMeshComponent()->GetStaticMesh()==nullptr)
+		{
+			Dest.Add(Cur);
+		}
+	}
+	return Dest;
 }

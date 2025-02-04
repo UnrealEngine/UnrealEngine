@@ -137,3 +137,11 @@ public:
 	
 	virtual TArray<AActor*> FilterImpl(const TArray<AActor*>& Source) override;
 };
+UCLASS(Blueprintable)
+class UEmptyStaticMeshActor : public UBaseActorFilter
+{
+	GENERATED_BODY()
+public:
+	
+	virtual TArray<AActor*> FilterImpl(const TArray<AActor*>& Source) override;
+};
