@@ -801,6 +801,8 @@ private:
 	void OnSelectNamedRerouteDeclaration();
 	/** Command to select local variable usages */
 	void OnSelectNamedRerouteUsages();
+	/** Command to create reroute usage node from declaration */
+	void OnCreateRerouteUsageFromDeclaration();
 	/** Command to convert a reroute node to local variables */
 	void OnConvertRerouteToNamedReroute();
 	/** Command to convert local variables to a reroute node */

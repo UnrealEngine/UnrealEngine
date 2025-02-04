@@ -137,6 +137,7 @@ public:
 	/** Local variables select helpers */
 	TSharedPtr< FUICommandInfo > SelectNamedRerouteDeclaration;
 	TSharedPtr< FUICommandInfo > SelectNamedRerouteUsages;
+	TSharedPtr<FUICommandInfo> CreateRerouteUsageFromDeclaration;
 
 	/** Conversion between reroute nodes and local variables */
 	TSharedPtr< FUICommandInfo > ConvertRerouteToNamedReroute;

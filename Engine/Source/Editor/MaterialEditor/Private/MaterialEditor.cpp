@@ -3821,6 +3821,10 @@ void FMaterialEditor::BindCommands()
 	ToolkitCommands->MapAction(
 		Commands.SelectNamedRerouteUsages,
 		FExecuteAction::CreateSP(this, &FMaterialEditor::OnSelectNamedRerouteUsages));
+
+	ToolkitCommands->MapAction(
+		Commands.CreateRerouteUsageFromDeclaration,
+		FExecuteAction::CreateSP(this, &FMaterialEditor::OnCreateRerouteUsageFromDeclaration));
 	
 	ToolkitCommands->MapAction(
 		Commands.ConvertRerouteToNamedReroute,
@@ -4769,6 +4773,41 @@ void FMaterialEditor::OnSelectNamedRerouteUsages()
 								FocusedGraphEd->SetNodeSelection(UsageGraphNode, true);
 							}
 						}
+					}
+				}
+			}
+			FocusedGraphEd->ZoomToFit(true);
+		}
+	}
+}
+
+void FMaterialEditor::OnCreateRerouteUsageFromDeclaration()
+{
+	if (TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
+	{
+		const FGraphPanelSelectionSet SelectedNodes = FocusedGraphEd->GetSelectedNodes();
+		if (SelectedNodes.Num() == 1)
+		{
+			FocusedGraphEd->ClearSelectionSet();
+			for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
+			{
+				UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(*NodeIt);
+				if (GraphNode)
+				{
+					UMaterialExpression* CurrentSelectedExpression = GraphNode->MaterialExpression;
+					UMaterialExpressionNamedRerouteDeclaration* Declaration = Cast<UMaterialExpressionNamedRerouteDeclaration>(CurrentSelectedExpression);
+
+					if (Declaration)
+					{
+						UMaterialExpressionNamedRerouteUsage* RerouteUsage = Cast<UMaterialExpressionNamedRerouteUsage>(FMaterialEditorUtilities::CreateNewMaterialExpression(
+							GraphNode->GetGraph(),
+							UMaterialExpressionNamedRerouteUsage::StaticClass(),
+							FVector2D(GraphNode->NodePosX + 150, GraphNode->NodePosY),
+							true,
+							false));
+
+						RerouteUsage->Declaration = Declaration;
+						RerouteUsage->DeclarationGuid = Declaration->VariableGuid;
 					}
 				}
 			}
@@ -7760,6 +7799,10 @@ TSharedRef<SGraphEditor> FMaterialEditor::CreateGraphEditorWidget(TSharedRef<cla
 
 		GraphEditorCommands->MapAction( FMaterialEditorCommands::Get().SelectNamedRerouteUsages,
 			FExecuteAction::CreateSP(this, &FMaterialEditor::OnSelectNamedRerouteUsages)
+			);
+
+		GraphEditorCommands->MapAction( FMaterialEditorCommands::Get().CreateRerouteUsageFromDeclaration,
+			FExecuteAction::CreateSP(this, &FMaterialEditor::OnCreateRerouteUsageFromDeclaration)
 			);
 
 		GraphEditorCommands->MapAction( FMaterialEditorCommands::Get().ConvertRerouteToNamedReroute,
