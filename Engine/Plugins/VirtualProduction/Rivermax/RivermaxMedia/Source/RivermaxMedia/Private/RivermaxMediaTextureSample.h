@@ -55,8 +55,12 @@ namespace UE::RivermaxMedia
 			// This means that the sample is being held and managed by the Player
 			FScopeLock Lock(&StateChangeCriticalSecion);
 
+			while (IsAwaitingForGPUTransfer())
+			{
+				FPlatformProcess::SleepNoStats(0.);
+			}
+
 			// When this sample is returned back to the pool, it means that it is done rendering and is released from sample container.
-			SetAwaitingForGPUTransfer(false);
 			SetReceptionState(IRivermaxSample::ESampleState::ReadyForReception);
 			if (SampleConversionFence.IsValid())
 			{
