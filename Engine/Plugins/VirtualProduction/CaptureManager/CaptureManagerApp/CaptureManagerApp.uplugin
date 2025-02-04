@@ -101,12 +101,6 @@
 			"Type": "EditorAndProgram",
 			"ProgramAllowList": [ "LiveLinkHub" ],
 			"LoadingPhase": "Default"
-		},
-		{
-			"Name": "ExampleLiveLinkDevices",
-			"Type": "EditorAndProgram",
-			"ProgramAllowList": [ "LiveLinkHub" ],
-			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [
