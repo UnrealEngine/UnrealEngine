@@ -519,8 +519,13 @@ void GetBlendInWeightsCompactPose(const FBlendStackAnimPlayer& AnimPlayer, const
 	const float WeightForZeroBlendInTime = AnimPlayer.GetTimeToActivation() > 0.f ? 0.f : 1.f;
 	for (int32 CompactPoseBoneIdx = 0; CompactPoseBoneIdx < CompactPoseNumBones; ++CompactPoseBoneIdx)
 	{
-		const int32 SkeletonBoneIdx = BoneContainer.GetSkeletonIndex(FCompactPoseBoneIndex(CompactPoseBoneIdx));
-		check(SkeletonBoneIdx != INDEX_NONE);
+		const FSkeletonPoseBoneIndex SkeletonBoneIdx = BoneContainer.GetSkeletonPoseIndexFromCompactPoseIndex(FCompactPoseBoneIndex(CompactPoseBoneIdx));
+		if(!SkeletonBoneIdx.IsValid())
+		{
+			Weights[CompactPoseBoneIdx] = 0.0f;
+			continue;
+		}
+
 		const float TotalBlendInTimeBoneIdx = TotalBlendInTimePerBone[SkeletonBoneIdx];
 		if (TotalBlendInTimeBoneIdx < UE_SMALL_NUMBER)
 		{
