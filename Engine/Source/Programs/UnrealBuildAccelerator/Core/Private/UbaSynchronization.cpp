@@ -87,7 +87,7 @@ namespace uba
 		#endif
 	}
 
-	void ReaderWriterLock::EnterRead()
+	void ReaderWriterLock::EnterRead() const
 	{
 		#if PLATFORM_WINDOWS
 		AcquireSRWLockShared((SRWLOCK*)&data);
@@ -96,7 +96,7 @@ namespace uba
 		#endif
 	}
 
-	void ReaderWriterLock::LeaveRead()
+	void ReaderWriterLock::LeaveRead() const
 	{
 		#if PLATFORM_WINDOWS
 		ReleaseSRWLockShared((SRWLOCK*)&data);

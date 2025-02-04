@@ -2,6 +2,7 @@
 
 #include "UbaCompactTables.h"
 #include "UbaBinaryReaderWriter.h"
+#include "UbaLogger.h"
 
 namespace uba
 {
@@ -477,12 +478,63 @@ namespace uba
 		return true;
 	}
 
+	bool CompactPathTable::TryGetString(Logger& logger, StringBufferBase& out, u64 offset) const
+	{
+		if (m_version < 3)
+			return GetString(out, offset);
+
+		u32 offsets[MaxSegments];
+		bool separators[MaxSegments];
+		u32 offsetCount = 1;
+
+		u64 memorySize = GetSize();
+		BinaryReader reader(m_pathTableMem.memory, offset, memorySize);
+
+		u64 parentRelativeOffset;
+		while (true)
+		{
+			if (offsetCount == sizeof_array(offsets))
+				return logger.Error(TC("Too many sections in compressed string"));
+
+			reader.SetPosition(offset);
+			if (!reader.TryRead7BitEncoded(parentRelativeOffset))
+				return logger.Error(TC("Failed to read parentRelativeOffset from PathTableMemory (%ull/%ull)"), offset, memorySize);
+			offsets[offsetCount-1] = u32(reader.GetPosition());
+			separators[offsetCount] = parentRelativeOffset & 1;
+			parentRelativeOffset >>= 1;
+			if (parentRelativeOffset >= offset)
+				break;
+			offset -= parentRelativeOffset;
+			++offsetCount;
+		}
+		if (parentRelativeOffset > offset)
+			return logger.Error(TC("Failed to read from PathTableMemory. Parent offset %llu larger than offset %ull"), parentRelativeOffset, offset);
+
+		bool isFirst = true;
+		for (u32 i=offsetCount;i; --i)
+		{
+			reader.SetPosition(offsets[i-1]);
+			u64 strOffset;
+			if (!reader.TryRead7BitEncoded(strOffset))
+				return logger.Error(TC("Failed to read strOffset from PathTableMemory (%llu/%ull)"), reader.GetPosition(), memorySize);
+			if (strOffset != 0)
+				reader.SetPosition(strOffset);
+
+			if (!isFirst)
+				out.Append(separators[i] ? '.' : PathSeparator);
+			isFirst = false;
+			if (!reader.TryReadString(out))
+				return logger.Error(TC("Failed to read string from PathTableMemory (%llu/%ull)"), strOffset, memorySize);
+		}
+		return true;
+	}
+
 	u8* CompactPathTable::GetMemory()
 	{
 		return m_pathTableMem.memory;
 	}
 
-	u32 CompactPathTable::GetSize()
+	u32 CompactPathTable::GetSize() const
 	{
 		SCOPED_READ_LOCK(m_lock, lock2)
 		return u32(m_pathTableMem.writtenSize);

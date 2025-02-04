@@ -1491,25 +1491,28 @@ namespace uba
 
 		auto CreateCasKeyOffset = [&](u32& outCasKeyOffset, CasKey& outCasKey, u32 casKeyOffset, Set<u32>& entries, const tchar* direction)
 			{
-				if (casKeyOffset + sizeof(CasKey) >= connectionBucket.casKeyTable.GetSize())
-					return m_logger.Error(TC("Client %u has provided %s offset that is outside caskey table size. Corrupt data? (Offset: %u TableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, casKeyOffset, connectionBucket.casKeyTable.GetSize(), clientVersion, connectionBucket.pathTable.GetVersion());
+				u32 casKeyTableSize = connectionBucket.casKeyTable.GetSize();
+				BinaryReader casKeyReader(connectionBucket.casKeyTable.GetMemory(), casKeyOffset, casKeyTableSize);
 
-				CasKey casKey;
+				u64 pathOffset;
+				if (!casKeyReader.TryRead7BitEncoded(pathOffset))
+					return m_logger.Error(TC("Client %u has provided %s offset that is outside caskey table size. Corrupt data? (Offset: %u TableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, casKeyOffset, casKeyTableSize, clientVersion, connectionBucket.pathTable.GetVersion());
+
+				if (casKeyReader.GetLeft() < sizeof(CasKey))
+					return m_logger.Error(TC("Client %u has provided %s offset that is outside caskey table size. Corrupt data? (Offset: %u TableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, casKeyOffset, casKeyTableSize, clientVersion, connectionBucket.pathTable.GetVersion());
+				CasKey casKey = casKeyReader.ReadCasKey();
+				if (casKey == CasKeyZero)
+					return m_logger.Error(TC("Client %u has provided %s cas key that is zero. Corrupt data? (Offset: %u TableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, casKeyOffset, casKeyTableSize, clientVersion, connectionBucket.pathTable.GetVersion());
+
 				StringBuffer<> path;
-				if (!connectionBucket.casKeyTable.GetPathAndKey(path, casKey, connectionBucket.pathTable, casKeyOffset))
-				{
-					BinaryReader reader2(connectionBucket.casKeyTable.GetMemory(), casKeyOffset, connectionBucket.casKeyTable.GetSize());
-					u32 pathOffset = u32(reader2.Read7BitEncoded());
-					return m_logger.Error(TC("Client %u has provided corrupt %s key or path table (CasKey: %s Offset: %u TableSize: %u PathOffset: %u PathTableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, CasKeyString(casKey).str, casKeyOffset, connectionBucket.casKeyTable.GetSize(), pathOffset, connectionBucket.pathTable.GetSize(), clientVersion, connectionBucket.pathTable.GetVersion());
-				}
+				if (!connectionBucket.pathTable.TryGetString(m_logger, path, pathOffset))
+					return m_logger.Error(TC("Client %u has provided corrupt %s key or path table (CasKey: %s Offset: %u TableSize: %u PathOffset: %u PathTableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, CasKeyString(casKey).str, casKeyOffset, casKeyTableSize, pathOffset, connectionBucket.pathTable.GetSize(), clientVersion, connectionBucket.pathTable.GetVersion());
 			
 				if (path.count <= 2)
-					return m_logger.Error(TC("Client %u has provided corrupt %s path %s. Corrupt data? (Offset: %u TableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, path.data, casKeyOffset, connectionBucket.casKeyTable.GetSize(), clientVersion, connectionBucket.pathTable.GetVersion());
+					return m_logger.Error(TC("Client %u has provided corrupt %s path %s. Corrupt data? (Offset: %u TableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, path.data, casKeyOffset, casKeyTableSize, clientVersion, connectionBucket.pathTable.GetVersion());
 
-				if (casKey == CasKeyZero)
-					return m_logger.Error(TC("Client %u has provided %s cas key that is zero. Corrupt data? (Offset: %u TableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, casKeyOffset, connectionBucket.casKeyTable.GetSize(), clientVersion, connectionBucket.pathTable.GetVersion());
-
-				u32 pathOffset = bucket.m_pathTable.Add(path.data, path.count);
+				
+				pathOffset = bucket.m_pathTable.Add(path.data, path.count);
 
 				#if 0
 				StringBuffer<> test;

@@ -8,6 +8,7 @@
 
 namespace uba
 {
+	class Logger;
 	struct BinaryReader;
 	struct BinaryWriter;
 	struct StringKey;
@@ -27,9 +28,10 @@ namespace uba
 		void AddCommonStringSegments();
 
 		bool GetString(StringBufferBase& out, u64 offset) const;
+		bool TryGetString(Logger& logger, StringBufferBase& out, u64 offset) const;
 
 		u8* GetMemory();
-		u32 GetSize();
+		u32 GetSize() const;
 		u32 GetCommonSize();
 		bool GetCaseInsensitive();
 		u32 GetVersion();

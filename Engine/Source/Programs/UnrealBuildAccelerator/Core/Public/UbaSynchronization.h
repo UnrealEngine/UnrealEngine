@@ -66,8 +66,8 @@ namespace uba
 		ReaderWriterLock();
 		~ReaderWriterLock();
 
-		void EnterRead();
-		void LeaveRead();
+		void EnterRead() const;
+		void LeaveRead() const;
 
 		void EnterWrite();
 		void LeaveWrite();
@@ -112,12 +112,12 @@ namespace uba
 	class ScopedReadLock
 	{
 	public:
-		ScopedReadLock(ReaderWriterLock& lock) : m_lock(lock) { lock.EnterRead(); }
+		ScopedReadLock(const ReaderWriterLock& lock) : m_lock(lock) { lock.EnterRead(); }
 		~ScopedReadLock() { Leave(); }
 		inline void Enter() { if (m_active) return; m_active = true; m_lock.EnterRead(); }
 		inline void Leave() { if (!m_active) return; m_active = false; m_lock.LeaveRead(); }
 
-		ReaderWriterLock& m_lock;
+		const ReaderWriterLock& m_lock;
 		bool m_active = true;
 	};
 

@@ -86,6 +86,7 @@ namespace uba
 		inline u64 ReadFileSize() { return Read7BitEncoded(); }
 
 		inline bool TryRead7BitEncoded(u64& outValue);
+		inline bool TryReadString(StringBufferBase& out);
 		inline u32 PeekU32();
 		inline u64 PeekU64();
 		inline void Skip(u64 size) { m_pos += size; }
@@ -477,6 +478,24 @@ namespace uba
 			++byteIndex;
 		} while (hasMoreBytes);
 		outValue = result;
+		return true;
+	}
+
+	bool BinaryReader::TryReadString(StringBufferBase& out)
+	{
+		#if PLATFORM_WINDOWS
+		ReadString(out); // TODO: Implement secure read
+		#else
+		u64 charLen;
+		if (!TryRead7BitEncoded(charLen))
+			return false;
+		u32 strCapacity = out.capacity - out.count;
+		if (charLen >= strCapacity)
+			return false;
+		ReadBytes(out.data + out.count, charLen);
+		out.count += charLen;
+		out.data[out.count] = 0;
+		#endif
 		return true;
 	}
 
