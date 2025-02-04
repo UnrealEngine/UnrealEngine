@@ -149,8 +149,9 @@ void FUbaHordeConfig::ParseConfigFromIniFile()
 
 	GConfig->GetString(TEXT("Horde"), TEXT("UbaSentryUrl"), UbaSentryUrl, GEngineIni);
 
+	//@todo-laura.hermanns: This is for compatibility reasons with the build farm
 	FString UbaEnabledString;
-	if (GConfig->GetString(TEXT("Horde"), TEXT("UbaEnabled"), UbaEnabledString, GEngineIni))
+	if (GConfig->GetString(TEXT("UbaController"), TEXT("Enabled"), UbaEnabledString, GEngineIni))
 	{
 		LexFromString(HordeEnabled, *UbaEnabledString);
 	}
