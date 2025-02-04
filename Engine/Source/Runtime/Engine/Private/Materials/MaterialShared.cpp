@@ -3298,6 +3298,10 @@ bool FMaterial::Translate_New(const FMaterialShaderMapId& InShaderMapId,
 	FMaterialCompilationOutput& OutCompilationOutput,
 	TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment)
 {
+	// Clear existing Material Errors.
+	CompileErrors.Empty();
+	ErrorExpressions.Empty();
+
 	FMaterialIRModule Module;
 
 	GetMaterialInterface()->MaterialInsight.Reset(new FMaterialInsights);

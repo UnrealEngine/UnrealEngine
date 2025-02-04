@@ -1148,7 +1148,7 @@ static FPrimitiveTypePtr ValidateOperatorAndGetResultType(FEmitter* Emitter, EOp
 		// All operators have primitive parameter types.
 		if (!ArgumentPrimitiveType)
 		{
-			Emitter->Errorf(TEXT("Operator %s argument does not have primitive type."), ArgumentsStr[i]);
+			Emitter->Errorf(TEXT("Operator %s's %s argument does not have primitive type."), OperatorToString(Op), ArgumentsStr[i]);
 			return nullptr;
 		}
 
@@ -1159,7 +1159,7 @@ static FPrimitiveTypePtr ValidateOperatorAndGetResultType(FEmitter* Emitter, EOp
 		{
 			if (ArgumentPrimitiveType->ScalarKind != ScalarKind_Bool)
 			{
-				Emitter->Errorf(TEXT("Operator %s argument component types are not boolean."), ArgumentsStr[i]);
+				Emitter->Errorf(TEXT("Operator %s's %s argument component types are not boolean."), OperatorToString(Op), ArgumentsStr[i]);
 				bValid = false;
 			}
 		}
@@ -1168,7 +1168,7 @@ static FPrimitiveTypePtr ValidateOperatorAndGetResultType(FEmitter* Emitter, EOp
 		{
 			if (!ScalarKindIsArithmetic(ArgumentPrimitiveType->ScalarKind))
 			{
-				Emitter->Errorf(TEXT("Operator %s argument component types expected to be arithmetic (int, float, double, etc)."), ArgumentsStr[i]);
+				Emitter->Errorf(TEXT("Operator %s's %s argument component types expected to be arithmetic (int, float, double, etc)."), OperatorToString(Op), ArgumentsStr[i]);
 				bValid = false;
 			}
 		}
@@ -1177,7 +1177,7 @@ static FPrimitiveTypePtr ValidateOperatorAndGetResultType(FEmitter* Emitter, EOp
 		{
 			if (!ScalarKindIsAnyFloat(ArgumentPrimitiveType->ScalarKind))
 			{
-				Emitter->Errorf(TEXT("Operator %s argument component types expected to be floating point (float, double, etc)."), ArgumentsStr[i]);
+				Emitter->Errorf(TEXT("Operator %s's %s argument component types expected to be floating point (float, double, etc)."), OperatorToString(Op), ArgumentsStr[i]);
 				bValid = false;
 			}
 		}
@@ -1186,7 +1186,7 @@ static FPrimitiveTypePtr ValidateOperatorAndGetResultType(FEmitter* Emitter, EOp
 		{
 			if (ArgumentPrimitiveType != FirstArgumentPrimitiveType)
 			{
-				Emitter->Errorf(TEXT("Operator %s argument type expected to be the same as first argument."), ArgumentsStr[i]);
+				Emitter->Errorf(TEXT("Operator %s's %s argument type (%s) expected to be the same as first argument (%s)."), OperatorToString(Op), ArgumentsStr[i], ArgumentPrimitiveType->Spelling.GetData(), FirstArgumentPrimitiveType->Spelling.GetData());
 				bValid = false;
 			}
 		}
@@ -1195,7 +1195,7 @@ static FPrimitiveTypePtr ValidateOperatorAndGetResultType(FEmitter* Emitter, EOp
 		{
 			if (ArgumentPrimitiveType->IsMatrix())
 			{
-				Emitter->Errorf(TEXT("Operator %s argument type expected to be a scalar or vector."), ArgumentsStr[i]);
+				Emitter->Errorf(TEXT("Operator %s's %s argument type expected to be a scalar or vector."), OperatorToString(Op), ArgumentsStr[i]);
 				bValid = false;
 			}
 		}
@@ -1204,7 +1204,7 @@ static FPrimitiveTypePtr ValidateOperatorAndGetResultType(FEmitter* Emitter, EOp
 		{
 			if (!ArgumentPrimitiveType->IsVector() || ArgumentPrimitiveType->GetNumComponents() != 3)
 			{
-				Emitter->Errorf(TEXT("Operator %s argument type expected to be a 3D vector."), ArgumentsStr[i]);
+				Emitter->Errorf(TEXT("Operator %s's %s argument type expected to be a 3D vector."), OperatorToString(Op), ArgumentsStr[i]);
 				bValid = false;
 			}
 		}

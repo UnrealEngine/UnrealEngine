@@ -516,7 +516,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			// Binary
 			if (Operator->BArg)
 			{
-				check(MIR::IsBinaryOperator(Operator->Op));
+				check(MIR::IsBinaryOperator(Operator->Op) || MIR::IsTernaryOperator(Operator->Op));
 				Printer << ", " << LowerValue(Operator->BArg);
 			}
 
@@ -765,7 +765,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			{
 				case MIR::ScalarKind_Bool:	Printer << TEXT("bool"); break;
 				case MIR::ScalarKind_Int: 	Printer << TEXT("int"); break;
-				case MIR::ScalarKind_Float:	Printer << TEXT("float"); break;
+				case MIR::ScalarKind_Float:	Printer << TEXT("MaterialFloat"); break;
 			}
 
 			if (ArithmeticType->NumRows > 1)

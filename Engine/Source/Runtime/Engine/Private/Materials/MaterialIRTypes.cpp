@@ -254,7 +254,7 @@ const TCHAR* ScalarKindToString(EScalarKind Kind)
 	{
 		case ScalarKind_Bool: return TEXT("bool"); break;
 		case ScalarKind_Int: return TEXT("int"); break;
-		case ScalarKind_Float: return TEXT("float"); break;
+		case ScalarKind_Float: return TEXT("MaterialFloat"); break;
 		default: UE_MIR_UNREACHABLE();
 	}
 }

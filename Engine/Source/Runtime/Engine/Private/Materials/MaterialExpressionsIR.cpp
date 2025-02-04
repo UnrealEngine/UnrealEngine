@@ -290,7 +290,7 @@ void UMaterialExpressionStaticBool::Build(MIR::FEmitter& Emitter)
 	Emitter.Output(0, Emitter.EmitConstantBoolScalar(Value));
 }
 
-static MIR::FValue* BuildMaterialExpressionParameter(UMaterialExpressionParameter* ParameterExpr, UE::MIR::FEmitter& Emitter)
+static MIR::FValue* BuildMaterialExpressionParameter(UMaterialExpressionParameter* ParameterExpr, MIR::FEmitter& Emitter)
 {
 	FMaterialParameterMetadata Metadata;
 	if (!ParameterExpr->GetParameterValue(Metadata))
@@ -302,19 +302,41 @@ static MIR::FValue* BuildMaterialExpressionParameter(UMaterialExpressionParamete
 	return Emitter.EmitParameter(ParameterExpr->GetParameterName(), Metadata);
 }
 
-void UMaterialExpressionParameter::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionParameter::Build(MIR::FEmitter& Emitter)
 {
 	Emitter.Output(0, BuildMaterialExpressionParameter(this, Emitter));
 }
 
-void UMaterialExpressionVectorParameter::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionVectorParameter::Build(MIR::FEmitter& Emitter)
 {
 	MIR::FValue* Value = BuildMaterialExpressionParameter(this, Emitter);
 	Emitter.Output(0, Value);
 	Emitter.Output(1, Emitter.EmitSubscript(Value, 0));
-	Emitter.Output(2, Emitter.EmitSubscript(Value, 0));
-	Emitter.Output(3, Emitter.EmitSubscript(Value, 0));
-	Emitter.Output(4, Emitter.EmitSubscript(Value, 0));
+	Emitter.Output(2, Emitter.EmitSubscript(Value, 1));
+	Emitter.Output(3, Emitter.EmitSubscript(Value, 2));
+	Emitter.Output(4, Emitter.EmitSubscript(Value, 3));
+}
+
+void UMaterialExpressionChannelMaskParameter::Build(MIR::FEmitter& Emitter)
+{
+	MIR::FValue* InputValue = Emitter.Input(&Input);
+
+	UE_MIR_CHECKPOINT();
+
+	InputValue = Emitter.EmitConstruct(MIR::FPrimitiveType::GetVector(MIR::ScalarKind_Float, 4), InputValue);
+	MIR::FValue* ParameterValue = BuildMaterialExpressionParameter(this, Emitter);
+
+	UE_MIR_CHECKPOINT();
+
+	MIR::FValue* DotResult = Emitter.EmitOperator(MIR::BO_Dot, InputValue, ParameterValue);
+
+	UE_MIR_CHECKPOINT();
+
+	Emitter.Output(0, DotResult);
+	Emitter.Output(1, Emitter.EmitSubscript(DotResult, 0));
+	Emitter.Output(2, Emitter.EmitSubscript(DotResult, 1));
+	Emitter.Output(3, Emitter.EmitSubscript(DotResult, 2));
+	Emitter.Output(4, Emitter.EmitSubscript(DotResult, 3));
 }
 
 void UMaterialExpressionStaticBoolParameter::Build(MIR::FEmitter& Emitter)
@@ -327,7 +349,7 @@ void UMaterialExpressionStaticBoolParameter::Build(MIR::FEmitter& Emitter)
 	Emitter.Output(0, Value);
 }
 
-void UMaterialExpressionStaticSwitch::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionStaticSwitch::Build(MIR::FEmitter& Emitter)
 {
 	Emitter.DefaultInputToBoolScalar(&Value, (bool)DefaultValue);
 	bool bCondition = Emitter.InputConstantBoolScalar(&Value);
@@ -337,7 +359,7 @@ void UMaterialExpressionStaticSwitch::Build(UE::MIR::FEmitter& Emitter)
 	Emitter.Output(0, Emitter.Input(bCondition ? &A : &B));
 }
 
-void UMaterialExpressionStaticSwitchParameter::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionStaticSwitchParameter::Build(MIR::FEmitter& Emitter)
 {
 	MIR::FValue* Value = BuildMaterialExpressionParameter(this, Emitter);
 
@@ -492,14 +514,8 @@ void UMaterialExpressionLength::Build(UE::MIR::FEmitter& Emitter)
 	MIR::FValue* Value = Emitter.Input(&Input);
 	UE_MIR_CHECKPOINT();
 
-	if (Value->Type->AsPrimitive()->IsScalar())
-	{
-		BuildUnaryArithmeticOperatorFromValue(Emitter, MIR::UO_Abs, Value);
-	}
-	else
-	{
-		BuildUnaryArithmeticOperatorFromValue(Emitter, MIR::UO_Length, Value);
-	}
+	const MIR::EOperator Op = Value->Type->AsPrimitive()->IsScalar() ? MIR::UO_Abs : MIR::UO_Length;
+	BuildUnaryArithmeticOperatorFromValue(Emitter, Op, Value);
 }
 
 void UMaterialExpressionRound::Build(UE::MIR::FEmitter& Emitter)
@@ -626,6 +642,51 @@ static void BuildBinaryOperatorFromInput(
 void UMaterialExpressionAdd::Build(MIR::FEmitter& Emitter)
 { 
 	BuildBinaryOperatorFromInputWithDefault(Emitter, MIR::BO_Add, &A, ConstA, &B, ConstB);
+}
+
+void UMaterialExpressionDesaturation::Build(UE::MIR::FEmitter& Emitter)
+{
+	MIR::FValue* ColorValue = Emitter.Input(&Input);
+	UE_MIR_CHECKPOINT();
+
+	ColorValue = Emitter.EmitConstruct(MIR::FPrimitiveType::GetVector(MIR::ScalarKind_Float, 3), ColorValue);
+	UE_MIR_CHECKPOINT();
+
+	MIR::FValue* GreyOrLerpValue = Emitter.EmitOperator(MIR::BO_Dot, ColorValue, Emitter.EmitConstantFloat3(FVector3f(LuminanceFactors)));
+	UE_MIR_CHECKPOINT();
+
+	MIR::FValue* FractionValue = Emitter.TryInput(&Fraction);
+	if (FractionValue)
+	{
+		// Cast the Grey and Fraction value to the color type value so the lerp op works below.
+		GreyOrLerpValue = Emitter.EmitConstruct(ColorValue->Type, GreyOrLerpValue);
+		FractionValue = Emitter.EmitConstruct(ColorValue->Type, FractionValue);
+
+		UE_MIR_CHECKPOINT();
+
+		GreyOrLerpValue = Emitter.EmitOperator(MIR::TO_Lerp, ColorValue, GreyOrLerpValue, FractionValue);
+	}
+
+	UE_MIR_CHECKPOINT();
+
+	Emitter.Output(0, GreyOrLerpValue);
+}
+
+void UMaterialExpressionDistance::Build(MIR::FEmitter& Emitter)
+{
+	MIR::FValue* LhsValue = Emitter.Input(&A);
+	MIR::FValue* RhsValue = Emitter.Input(&B);
+	UE_MIR_CHECKPOINT();
+
+	MIR::FValue* DeltaValue = Emitter.EmitOperator(MIR::BO_Subtract, LhsValue, RhsValue);
+	UE_MIR_CHECKPOINT();
+
+	const bool bScalarInputs = LhsValue->Type->AsPrimitive()->IsScalar() && RhsValue->Type->AsPrimitive()->IsScalar();
+	const MIR::EOperator Op = bScalarInputs ? MIR::UO_Abs : MIR::UO_Length;
+	MIR::FValue* ResultValue = Emitter.EmitOperator(Op, DeltaValue);
+	UE_MIR_CHECKPOINT();
+
+	Emitter.Output(0, ResultValue);
 }
 
 void UMaterialExpressionFmod::Build(MIR::FEmitter& Emitter)
