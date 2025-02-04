@@ -40,14 +40,17 @@ public class UbaController : ModuleRules
 			PrivateRuntimeLibraryPaths.Add(Path.Combine(ModuleDirectory, "lib"));
 
 			PublicDelayLoadDLLs.Add("UbaHost.dll");
+			RuntimeDependencies.Add(Path.Combine(UbaBinariesPath, "UbaHost.dll"));
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
 			PublicDelayLoadDLLs.Add(Path.Combine(UbaBinariesPath, "libUbaHost.dylib"));
+			RuntimeDependencies.Add(Path.Combine(UbaBinariesPath, "libUbaHost.dylib"));
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Linux)
 		{
 			PublicDelayLoadDLLs.Add(Path.Combine(UbaBinariesPath, "libUbaHost.so"));
+			RuntimeDependencies.Add(Path.Combine(UbaBinariesPath, "libUbaHost.so"));
 		}
 	}
 }
