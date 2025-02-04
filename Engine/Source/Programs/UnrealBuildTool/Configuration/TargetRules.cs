@@ -2201,6 +2201,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Only run static analysis against project modules, skipping engine modules
 		/// </summary>
+		/// <remarks>PVS-Studio: warnings that are disabled via Engine/Source/Runtime/Core/Public/Microsoft/MicrosoftPlatformCodeAnalysis.h will be reenabled</remarks>
 		[CommandLine("-StaticAnalyzerProjectOnly")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		public bool bStaticAnalyzerProjectOnly { get; set; } = false;
