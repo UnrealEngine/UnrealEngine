@@ -53,8 +53,8 @@ namespace uba
 	,	m_getProxyBackendUserData(info.getProxyBackendUserData)
 	,	m_startProxyCallback(info.startProxyCallback)
 	,	m_startProxyUserData(info.startProxyUserData)
-	,	m_proxyPort(info.proxyPort)
 	,	m_proxyConnectionCount(info.proxyConnectionCount)
+	,	m_proxyPort(info.proxyPort)
 	{
 	}
 
