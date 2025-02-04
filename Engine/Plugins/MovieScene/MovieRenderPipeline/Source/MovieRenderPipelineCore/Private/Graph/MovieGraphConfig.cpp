@@ -1292,15 +1292,12 @@ void UMovieGraphConfig::RecurseUpGlobalsBranchToFindOutputDirectory(const UMovie
 	}
 };
 
-const TArray<FName> UMovieGraphConfig::GetBranchNames() const
+TArray<FName> UMovieGraphConfig::GetBranchNames() const
 {
 	TArray<FName> BranchNames;
-	for (UMovieGraphOutput* Output : GetOutputs())
+	for (const UMovieGraphOutput* Output : GetOutputs())
 	{
-		if (Output->IsA<UMovieGraphOutputNode>())
-		{
-			BranchNames.AddUnique(FName(Output->GetMemberName()));
-		}
+		BranchNames.AddUnique(FName(Output->GetMemberName()));
 	}
 	return BranchNames;
 }
