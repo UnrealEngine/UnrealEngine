@@ -139,7 +139,7 @@ public:
 		}
 		else
 		{
-			RefsToReturn = ImmediatelyRelease<DeleteFn>();
+			RefsToReturn = ImmediatelyRelease<DeleteFn>() - 1;
 		}
 
 		return RefsToReturn;
@@ -373,10 +373,7 @@ public:
 
 	uint32 Release() const
 	{
-		Super::template Release<StaticDestroyMixin>();
-
-		// Note: TRefCountPtr doesn't use the return value
-		return 0;
+		return Super::template Release<StaticDestroyMixin>();
 	}
 
 	uint32 GetRefCount() const
