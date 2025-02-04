@@ -178,7 +178,7 @@ public:
 		while (DelegateToCall)
 		{
 			FPendingDelegate* NextDelegateToCall = DelegateToCall->Next;
-			DelegateToCall->Delegate.ExecuteIfBound();
+			DelegateToCall->Delegate.ExecuteIfBound(DelegateToCall->RelatedHandle);
 			delete DelegateToCall;
 			DelegateToCall = NextDelegateToCall;
 		}
@@ -215,10 +215,10 @@ private:
 		FPendingDelegate* NextByHandle;
 
 		/** Delegate to call when frames are up */
-		FStreamableDelegate Delegate;
+		FStreamableDelegateWithHandle Delegate;
 
 		/** Delegate to call if this gets cancelled early */
-		FStreamableDelegate CancelDelegate;
+		FStreamableDelegateWithHandle CancelDelegate;
 
 		/** Handle related to delegates, needs to keep these around to avoid things GCing before the user callback goes off. This may be null */
 		TSharedPtr<FStreamableHandle> RelatedHandle;
@@ -346,7 +346,7 @@ TStreamableHandleContextDataTypeID FStreamableHandleContextDataBase::AllocateCla
 }
 
 
-FStreamableHandle::FStreamableHandle()
+FStreamableHandle::FStreamableHandle(FPrivateToken)
 	: bLoadCompleted(false)
 	, bReleased(false)
 	, bCanceled(false)
@@ -362,7 +362,7 @@ FStreamableHandle::FStreamableHandle()
 {
 }
 
-bool FStreamableHandle::BindCompleteDelegate(FStreamableDelegate NewDelegate)
+bool FStreamableHandle::BindCompleteDelegate(FStreamableDelegateWithHandle NewDelegate)
 {
 	if (!IsLoadingInProgress())
 	{
@@ -374,7 +374,19 @@ bool FStreamableHandle::BindCompleteDelegate(FStreamableDelegate NewDelegate)
 	return true;
 }
 
-bool FStreamableHandle::BindCancelDelegate(FStreamableDelegate NewDelegate)
+bool FStreamableHandle::BindCompleteDelegate(FStreamableDelegate NewDelegate)
+{
+	if (!IsLoadingInProgress())
+	{
+		// Too late!
+		return false;
+	}
+
+	return BindCompleteDelegate(
+		UE::StreamableManager::Private::WrapDelegate(MoveTemp(NewDelegate)));
+}
+
+bool FStreamableHandle::BindCancelDelegate(FStreamableDelegateWithHandle NewDelegate)
 {
 	if (!IsLoadingInProgress())
 	{
@@ -384,6 +396,18 @@ bool FStreamableHandle::BindCancelDelegate(FStreamableDelegate NewDelegate)
 
 	CancelDelegate = MoveTemp(NewDelegate);
 	return true;
+}
+
+bool FStreamableHandle::BindCancelDelegate(FStreamableDelegate NewDelegate)
+{
+	if (!IsLoadingInProgress())
+	{
+		// Too late!
+		return false;
+	}
+
+	return BindCancelDelegate(
+		UE::StreamableManager::Private::WrapDelegate(MoveTemp(NewDelegate)));
 }
 
 bool FStreamableHandle::BindUpdateDelegate(FStreamableUpdateDelegate NewDelegate)
@@ -800,36 +824,28 @@ void FStreamableHandle::CompleteLoad()
 
 void FStreamableHandle::NotifyParentsOfCompletion()
 {
-	if (ParentHandles.Num() > 0)
+	// Update any meta handles that are still active.
+	for (TWeakPtr<FStreamableHandle>& WeakHandle : ParentHandles)
 	{
-		// Update any meta handles that are still active. Copy the array first as elements may be removed from original while iterating
-		TArray<TWeakPtr<FStreamableHandle>> ParentHandlesCopy = ParentHandles;
-		for (TWeakPtr<FStreamableHandle>& WeakHandle : ParentHandlesCopy)
-		{
-			TSharedPtr<FStreamableHandle> Handle = WeakHandle.Pin();
+		TSharedPtr<FStreamableHandle> Handle = WeakHandle.Pin();
 
-			if (Handle.IsValid())
-			{
-				++Handle->CompletedChildCount;
-			}
+		if (Handle.IsValid())
+		{
+			++Handle->CompletedChildCount;
 		}
 	}
 }
 
 void FStreamableHandle::NotifyParentsOfCancellation()
 {
-	if (ParentHandles.Num() > 0)
+	// Update any meta handles that are still active.
+	for (TWeakPtr<FStreamableHandle>& WeakHandle : ParentHandles)
 	{
-		// Update any meta handles that are still active. Copy the array first as elements may be removed from original while iterating
-		TArray<TWeakPtr<FStreamableHandle>> ParentHandlesCopy = ParentHandles;
-		for (TWeakPtr<FStreamableHandle>& WeakHandle : ParentHandlesCopy)
-		{
-			TSharedPtr<FStreamableHandle> Handle = WeakHandle.Pin();
+		TSharedPtr<FStreamableHandle> Handle = WeakHandle.Pin();
 
-			if (Handle.IsValid())
-			{
-				++Handle->CanceledChildCount;
-			}
+		if (Handle.IsValid())
+		{
+			++Handle->CanceledChildCount;
 		}
 	}
 }
@@ -914,6 +930,29 @@ void FStreamableHandle::UnbindDelegates()
 	CompleteDelegate.Unbind();
 }
 
+void FStreamableHandle::SetError(FStreamableError&& InError)
+{
+	if (!Error)
+	{
+		SetErrorOnParents(InError);
+		Error = MoveTemp(InError);
+	}
+}
+
+void FStreamableHandle::SetErrorOnParents(const FStreamableError& InError)
+{
+	// Update any meta handles that are still active
+	for (TWeakPtr<FStreamableHandle>& WeakHandle : ParentHandles)
+	{
+		TSharedPtr<FStreamableHandle> Handle = WeakHandle.Pin();
+
+		if (Handle.IsValid())
+		{
+			Handle->SetError(CopyTemp(InError));
+		}
+	}
+}
+
 void FStreamableHandle::AsyncLoadCallbackWrapper(const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result, FSoftObjectPath TargetName)
 {
 	check(IsInGameThread());
@@ -921,7 +960,19 @@ void FStreamableHandle::AsyncLoadCallbackWrapper(const FName& PackageName, UPack
 	// Needed so we can bind with a shared pointer for safety
 	if (OwningManager)
 	{
-		OwningManager->AsyncLoadCallback(TargetName, Package);
+		switch (Result)
+		{
+		case EAsyncLoadingResult::Failed:
+			// We could supply an error string if async loading bubbled one up...
+			// Possibly GetExplanationForUnavailablePackage?
+			SetError(FStreamableError{ EStreamableErrorType::PackageLoadError, TEXT("Async load failed")});
+			break;
+		case EAsyncLoadingResult::Canceled:
+			SetError(FStreamableError{ EStreamableErrorType::PackageLoadCanceled, TEXT("Async load canceled")});
+			break;
+		}
+
+		OwningManager->AsyncLoadCallback(MoveTemp(TargetName), Package, Result);
 
 		if (!HasLoadCompleted())
 		{
@@ -941,14 +992,14 @@ namespace UE::StreamableManager::Private
 	void ExecuteDelegateInternal(InStreamableDelegate&& Delegate, TSharedPtr<FStreamableHandle> AssociatedHandle, InStreamableDelegate&& CancelDelegate)
 	{
 		using UnRefCvStreamableDelegate = std::remove_cv_t<std::remove_reference_t<InStreamableDelegate>>;
-		static_assert(std::is_same_v<UnRefCvStreamableDelegate, FStreamableDelegate>, "ExecuteDelegateInternal is only valid to be called with FStreamableDelegate.");
+		static_assert(std::is_same_v<UnRefCvStreamableDelegate, FStreamableDelegateWithHandle>, "ExecuteDelegateInternal is only valid to be called with FStreamableDelegateWithHandle.");
 
-		if (Delegate.IsBound())
+		if (Delegate.IsBound()) // checks for safety as well
 		{
 			if (GStreamableDelegateDelayFrames == 0)
 			{
 				// Execute it immediately
-				Delegate.Execute();
+				Delegate.Execute(AssociatedHandle);
 			}
 			else
 			{
@@ -964,14 +1015,26 @@ namespace UE::StreamableManager::Private
 	}
 }
 
-void FStreamableHandle::ExecuteDelegate(const FStreamableDelegate& Delegate, TSharedPtr<FStreamableHandle> AssociatedHandle, const FStreamableDelegate& CancelDelegate)
+void FStreamableHandle::ExecuteDelegate(const FStreamableDelegateWithHandle& Delegate, TSharedPtr<FStreamableHandle> AssociatedHandle, const FStreamableDelegateWithHandle& CancelDelegate)
 {
 	UE::StreamableManager::Private::ExecuteDelegateInternal(Delegate, MoveTemp(AssociatedHandle), CancelDelegate);
 }
 
-void FStreamableHandle::ExecuteDelegate(FStreamableDelegate&& Delegate, TSharedPtr<FStreamableHandle> AssociatedHandle, FStreamableDelegate&& CancelDelegate)
+void FStreamableHandle::ExecuteDelegate(FStreamableDelegateWithHandle&& Delegate, TSharedPtr<FStreamableHandle> AssociatedHandle, FStreamableDelegateWithHandle&& CancelDelegate)
 {
 	UE::StreamableManager::Private::ExecuteDelegateInternal(MoveTemp(Delegate), MoveTemp(AssociatedHandle), MoveTemp(CancelDelegate));
+}
+
+void FStreamableHandle::ExecuteDelegate(const FStreamableDelegate& Delegate, TSharedPtr<FStreamableHandle> AssociatedHandle, const FStreamableDelegate& CancelDelegate)
+{
+	using namespace UE::StreamableManager::Private;
+	ExecuteDelegateInternal(WrapDelegate(Delegate), MoveTemp(AssociatedHandle), WrapDelegate(CancelDelegate));
+}
+
+void FStreamableHandle::ExecuteDelegate(FStreamableDelegate&& Delegate, TSharedPtr<FStreamableHandle> AssociatedHandle, FStreamableDelegate&& CancelDelegate)
+{
+	using namespace UE::StreamableManager::Private;
+	ExecuteDelegateInternal(WrapDelegate(MoveTemp(Delegate)), MoveTemp(AssociatedHandle), WrapDelegate(MoveTemp(CancelDelegate)));
 }
 
 TSharedPtr<FStreamableHandle> FStreamableHandle::FindMatchingHandle(TFunction<bool(const FStreamableHandle&)> Predicate) const
@@ -1330,7 +1393,6 @@ FStreamable* FStreamableManager::StreamInternal(const FSoftObjectPath& InTargetN
 		// If async loading isn't safe or it's forced on, we have to do a sync load which will flush all async loading
 		if (GIsInitialLoad || ThreadContext.IsInConstructor > 0 || bForceSynchronousLoads)
 		{
-			FRedirectedPath RedirectedPath;
 			UE_LOG(LogStreamableManager, Verbose, TEXT("     Static loading %s"), *TargetName.ToString());
 			Existing->Target = StaticLoadObject(UObject::StaticClass(), nullptr, *TargetName.ToString());
 
@@ -1349,6 +1411,8 @@ FStreamable* FStreamableManager::StreamInternal(const FSoftObjectPath& InTargetN
 			{
 				Existing->bLoadFailed = true;
 				UE_LOG(LogStreamableManager, Log, TEXT("Failed attempt to load %s"), *TargetName.ToString());
+
+				Handle->SetError(FStreamableError{ EStreamableErrorType::PackageLoadError, TEXT("Static load failed") });
 			}
 			Existing->bAsyncLoadRequestOutstanding = false;
 		}
@@ -1368,6 +1432,8 @@ FStreamable* FStreamableManager::StreamInternal(const FSoftObjectPath& InTargetN
 				UE_LOG(LogStreamableManager, Error, TEXT("Failed attempt to load %s; it is not a valid LongPackageName"), *Package);
 				Existing->bLoadFailed = true;
 				Existing->bAsyncLoadRequestOutstanding = false;
+
+				Handle->SetError(FStreamableError{ EStreamableErrorType::PackageLoadError, TEXT("Unkown package")});
 			}
 			else
 			{
@@ -1403,12 +1469,12 @@ bool FStreamableManager::ShouldStripDebugName()
 	return bShouldStripDebugName;
 }
 
-TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoadInternal(TArray<FSoftObjectPath>&& TargetsToStream, FStreamableDelegate&& DelegateToCall, TAsyncLoadPriority Priority, bool bManageActiveHandle, bool bStartStalled, FString&& DebugName)
+TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoadInternal(TArray<FSoftObjectPath>&& TargetsToStream, FStreamableDelegateWithHandle&& DelegateToCall, TAsyncLoadPriority Priority, bool bManageActiveHandle, bool bStartStalled, FString&& DebugName)
 {
 	LLM_SCOPE(ELLMTag::StreamingManager);
 
 	// Schedule a new callback, this will get called when all related async loads are completed
-	TSharedRef<FStreamableHandle> NewRequest = MakeShareable(new FStreamableHandle());
+	TSharedRef<FStreamableHandle> NewRequest = MakeShared<FStreamableHandle>(FStreamableHandle::FPrivateToken());
 	NewRequest->CompleteDelegate = MoveTemp(DelegateToCall);
 	NewRequest->OwningManager = this;
 	NewRequest->RequestedAssets = MoveTemp(TargetsToStream);
@@ -1525,7 +1591,7 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestSyncLoadInternal(TArray
 	bForceSynchronousLoads = IsInAsyncLoadingThread() || IsEventDrivenLoaderEnabled() || !IsAsyncLoading();
 
 	// Do an async load and wait to complete. In some cases this will do a sync load due to safety issues
-	TSharedPtr<FStreamableHandle> Request = RequestAsyncLoadInternal(MoveTemp(TargetsToStream), FStreamableDelegate(), AsyncLoadHighPriority, bManageActiveHandle, false, MoveTemp(DebugName));
+	TSharedPtr<FStreamableHandle> Request = RequestAsyncLoadInternal(MoveTemp(TargetsToStream), FStreamableDelegateWithHandle(), AsyncLoadHighPriority, bManageActiveHandle, false, MoveTemp(DebugName));
 
 	bForceSynchronousLoads = false;
 
@@ -1533,8 +1599,18 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestSyncLoadInternal(TArray
 	{
 		EAsyncPackageState::Type Result = Request->WaitUntilComplete();
 
-		ensureMsgf(Result == EAsyncPackageState::Complete, TEXT("RequestSyncLoad of %s resulted in bad async load result %d"), *Request->DebugName, Result);
-		ensureMsgf(Request->HasLoadCompleted(), TEXT("RequestSyncLoad of %s completed early, not actually completed!"), *Request->DebugName);
+		const bool bBadPackageState = !ensureMsgf(
+			Result == EAsyncPackageState::Complete,
+			TEXT("RequestSyncLoad of %s resulted in bad async load result %d"), *Request->DebugName, Result);
+
+		const bool bLoadNotComplete = !ensureMsgf(
+			Request->HasLoadCompleted(),
+			TEXT("RequestSyncLoad of %s completed early, not actually completed!"), *Request->DebugName);
+
+		if (bBadPackageState || bLoadNotComplete)
+		{
+			Request->SetError(FStreamableError{ EStreamableErrorType::PackageLoadError, TEXT("Sync load incomplete") });
+		}
 	}
 
 	return Request;
@@ -1677,7 +1753,7 @@ void FStreamableManager::FindInMemory(FSoftObjectPath& InOutTargetName, struct F
 	}
 }
 
-void FStreamableManager::AsyncLoadCallback(FSoftObjectPath TargetName, UPackage* Package)
+void FStreamableManager::AsyncLoadCallback(FSoftObjectPath TargetName, UPackage* Package, EAsyncLoadingResult::Type Result)
 {
 	check(IsInGameThread());
 
@@ -1700,6 +1776,7 @@ void FStreamableManager::AsyncLoadCallback(FSoftObjectPath TargetName, UPackage*
 		{
 			UE_LOG(LogStreamableManager, Verbose, TEXT("AsyncLoadCallback called for %s when not waiting on a load request, was loaded early by sync load"), *TargetName.ToString());
 		}
+
 		if (Existing->Target)
 		{
 			UE_LOG(LogStreamableManager, Verbose, TEXT("    Found target %s"), *Existing->Target->GetFullName());
@@ -1708,6 +1785,7 @@ void FStreamableManager::AsyncLoadCallback(FSoftObjectPath TargetName, UPackage*
 		{
 			// Async load failed to find the object
 			Existing->bLoadFailed = true;
+			ensure(Result != EAsyncLoadingResult::Succeeded);
 			UE_LOG(LogStreamableManager, Verbose, TEXT("    Failed async load for %s"), *TargetName.ToString());
 		}
 	}
@@ -1846,14 +1924,14 @@ void FStreamableManager::Unload(const FSoftObjectPath& Target)
 	}
 }
 
-TSharedPtr<FStreamableHandle> FStreamableManager::CreateCombinedHandle(const TConstArrayView<TSharedPtr<FStreamableHandle> >& ChildHandles, const FString& DebugName, EStreamableManagerCombinedHandleOptions Options)
+TSharedPtr<FStreamableHandle> FStreamableManager::CreateCombinedHandle(const TConstArrayView<TSharedPtr<FStreamableHandle>>& ChildHandles, const FString& DebugName, EStreamableManagerCombinedHandleOptions Options)
 {
 	if (!ensure(ChildHandles.Num() > 0))
 	{
 		return nullptr;
 	}
 
-	TSharedRef<FStreamableHandle> NewRequest = MakeShareable(new FStreamableHandle());
+	TSharedRef<FStreamableHandle> NewRequest = MakeShared<FStreamableHandle>(FStreamableHandle::FPrivateToken());
 	NewRequest->OwningManager = this;
 	NewRequest->bIsCombinedHandle = true;
 	NewRequest->DebugName = DebugName;
@@ -1948,6 +2026,12 @@ TSharedPtr<FStreamableHandle> FStreamableManager::CreateCombinedHandle(const TCo
 		if (ChildHandle->bCanceled)
 		{
 			++NewRequest->CanceledChildCount;
+		}
+
+		// Propogate any errors to new parent(s)
+		if (ChildHandle->Error)
+		{
+			ChildHandle->SetErrorOnParents(*ChildHandle->Error);
 		}
 	}
 
