@@ -164,6 +164,8 @@ public:
 
 private:
 
+	void Set(const FRigBaseElement* InElement, int32 InTopologyHashVersion = INDEX_NONE);
+
 	UPROPERTY()
 	FRigElementKey Key;
 
@@ -175,6 +177,7 @@ private:
 
 	const FRigBaseElement* Element;
 	friend struct FCachedRigComponent;
+	friend class URigHierarchy;
 };
 
 USTRUCT(BlueprintType)

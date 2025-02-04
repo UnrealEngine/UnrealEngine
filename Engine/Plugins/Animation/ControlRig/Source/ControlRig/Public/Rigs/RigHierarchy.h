@@ -4355,7 +4355,7 @@ private:
 	/*
 	* Helper function to destroy an element
 	*/
-	void DestroyElement(FRigBaseElement*& InElement);
+	void DestroyElement(FRigBaseElement*& InElement, bool bDestroyComponents = true, bool bDestroyElementStorage = true, bool bDestroyMetadata = true);
 
 	/*
 	 * Templated helper function to create an element
@@ -4520,7 +4520,7 @@ private:
 	FRigReusableElementStorage<float> ElementCurves;
 
 	// A list of ranges which can be used to copy all poses from initial to current, for example 
-	TMap<ERigTransformType::Type, TTuple<int32, int32>> ElementTransformRanges;
+	TArray<TTuple<int32, int32>> ElementTransformRanges;
 
 	// Allocates the default element storage for an element
 	void AllocateDefaultElementStorage(FRigBaseElement* InElement, bool bUpdateAllElements);

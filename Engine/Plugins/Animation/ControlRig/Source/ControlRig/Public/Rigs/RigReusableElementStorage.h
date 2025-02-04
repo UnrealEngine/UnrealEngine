@@ -116,6 +116,18 @@ public:
 		return Indices[0];
 	}
 
+	int32 AddZeroed(int32 InNum)
+	{
+		check(FreeList.IsEmpty());
+		return Storage.AddZeroed(InNum);
+	}
+
+	int32 AddUninitialized(int32 InNum)
+	{
+		check(FreeList.IsEmpty());
+		return Storage.AddUninitialized(InNum);
+	}
+
 	TArray<int32, TInlineAllocator<4>> Allocate(int32 InCount, const T& InDefault, bool bContiguous = false)
 	{
 		TArray<int32, TInlineAllocator<4>> Indices;
@@ -323,6 +335,7 @@ public:
 		
 		if(!FreeList.IsEmpty())
 		{
+			
 			TArray<bool> ToRemove;
 
 			if(FreeList.Num() != Storage.Num() || OnDestroyCallback != nullptr)
@@ -340,16 +353,23 @@ public:
 
 			if(FreeList.Num() != Storage.Num())
 			{
+				const int32 NewNum = Storage.Num() - FreeList.Num();
+				OldToNew.Reserve(NewNum);
+				
 				TArray<T> NewStorage;
-				NewStorage.Reserve(FMath::Max(Storage.Num() - FreeList.Num(), 0));
+				NewStorage.Reserve(FMath::Max(NewNum, 0));
 				for(int32 OldIndex = 0; OldIndex < Storage.Num(); OldIndex++)
 				{
 					if(!ToRemove[OldIndex])
 					{
-						OldToNew.Add(OldIndex, NewStorage.Add(Storage[OldIndex]));
+						const int32 NewIndex = NewStorage.Add(Storage[OldIndex]);
+						if(OldIndex != NewIndex)
+						{
+							OldToNew.Add(OldIndex, NewIndex);
+						}
 					}
 				}
-				Storage = NewStorage;
+				Storage = MoveTemp(NewStorage);
 			}
 			else
 			{
@@ -364,4 +384,6 @@ public:
 
 		return OldToNew;
 	}
+
+	friend class URigHierarchy;
 };

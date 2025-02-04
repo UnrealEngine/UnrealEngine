@@ -85,6 +85,25 @@ bool FCachedRigElement::IsIdentical(const FRigElementKey& InKey, const URigHiera
 	return InKey == Key && InHierarchy->GetTopologyVersionHash() == ContainerVersion;
 }
 
+void FCachedRigElement::Set(const FRigBaseElement* InElement, int32 InTopologyHashVersion)
+{
+	check(InElement);
+	Element = InElement;
+	Key = Element->GetKey();
+	Index = Element->GetIndex();
+	if(InTopologyHashVersion == INDEX_NONE)
+	{
+		if(const URigHierarchy* Hierarchy = Element->GetOwner())
+		{
+			ContainerVersion = Hierarchy->GetTopologyVersionHash();
+		}
+	}
+	else
+	{
+		ContainerVersion = InTopologyHashVersion;
+	}
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 // FCachedRigComponent
 ////////////////////////////////////////////////////////////////////////////////
