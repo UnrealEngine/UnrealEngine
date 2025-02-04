@@ -284,18 +284,6 @@ public:
 	
 	static SLATE_API TSharedRef<FSlateApplication> InitializeAsStandaloneApplication(const TSharedRef< class FSlateRenderer >& PlatformRenderer, const TSharedRef<class GenericApplication>& InPlatformApplication);
 
-	/**
-	 * Returns true if themes have been loaded and can be applied. If false, any theme-based styling should be deferred via OnThemeSystemReady() 
-	 */
-	static SLATE_API bool IsThemeSystemReady();
-
-	/**
-	 * Use this method to defer loading themes until the theme system is ready. Callbacks are cleared after being called. Any callbacks registered afterward
-	 * will be called if and when InitializeCoreStyle() is invoked again.
-	 */
-	DECLARE_MULTICAST_DELEGATE(FOnThemeSystemReady);
-	static SLATE_API FOnThemeSystemReady& OnThemeSystemReady();
-
 	static SLATE_API void InitializeCoreStyle();
 
 	/**

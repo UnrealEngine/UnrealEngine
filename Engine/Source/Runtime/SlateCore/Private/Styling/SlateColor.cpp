@@ -31,19 +31,6 @@ bool FSlateColor::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructure
 
 const FLinearColor& FSlateColor::GetColorFromTable() const
 {
-	static bool bClassDefaultObjectInitialized = false;
-	if (!bClassDefaultObjectInitialized && USlateThemeManager::StaticClass()->GetDefaultObject(false))
-	{
-		bClassDefaultObjectInitialized = true;
-	}
-
-	if (bClassDefaultObjectInitialized)
-	{
-		return USlateThemeManager::Get().GetColor(ColorTableId);
-	}
-	else
-	{
-		return FLinearColor::Transparent;
-	}
+	return USlateThemeManager::Get().GetColor(ColorTableId);
 }
 

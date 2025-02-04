@@ -69,9 +69,6 @@ const FSlateColor FStyleColors::Error = EStyleColor::Error;
 const FSlateColor FStyleColors::Success = EStyleColor::Success;
 
 USlateThemeManager::USlateThemeManager()
-#if ALLOW_THEMES
-: bThemesLoaded(false)
-#endif
 {
 	InitalizeDefaults();
 }
@@ -156,14 +153,8 @@ void USlateThemeManager::LoadThemes()
 
 	EnsureValidCurrentTheme();
 
-	bThemesLoaded = true;
 
 	ApplyTheme(CurrentThemeId);
-}
-
-SLATECORE_API bool USlateThemeManager::AreThemesLoaded()
-{
-	return bThemesLoaded;
 }
 
 void USlateThemeManager::SaveCurrentThemeAs(const FString& Filename)
@@ -213,8 +204,6 @@ void USlateThemeManager::SaveCurrentThemeAs(const FString& Filename)
 
 void USlateThemeManager::ApplyTheme(FGuid ThemeId)
 {
-	ensureMsgf(AreThemesLoaded(), TEXT("Cannot apply theme before theme system is ready. Calls should be deferred via FSlateApplication::OnThemeSystemReady."));
-
 	if (ThemeId.IsValid())
 	{
 		FStyleTheme* CurrentTheme = nullptr;
