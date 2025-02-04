@@ -20,6 +20,7 @@
 #include "RigVMHost.h"
 #include "RigVMCore/RigVMTrait.h"
 #include "RigVMStringUtils.h"
+#include "Misc/MTAccessDetector.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVM)
 
@@ -284,7 +285,7 @@ void URigVM::Load(FArchive& Ar)
 void URigVM::CopyDataForSerialization(URigVM* InVM)
 {
 	check(InVM);
-	check(ActiveExecutions.load() == 0);
+	UE_MT_SCOPED_WRITE_ACCESS(AccessDetector);
 
 	Reset_Internal();
 
@@ -1535,24 +1536,23 @@ ERigVMExecuteResult URigVM::ExecuteVM(FRigVMExtendedExecuteContext& Context, con
 {
 	// if this the first entry being executed - get ready for execution
 	const bool bIsRootEntry = Context.EntriesBeingExecuted.IsEmpty();
-	ON_SCOPE_EXIT
-	{
-		if (bIsRootEntry)
-		{
-			ActiveExecutions--;
-		}
-	};
 
 	TGuardValue<FName> EntryNameGuard(Context.CurrentEntryName, InEntryName);
 	TGuardValue<bool> RootEntryGuard(Context.bCurrentlyRunningRootEntry, bIsRootEntry);
 
 	FRigVMByteCode& ByteCode = GetByteCode();
 
-	if(bIsRootEntry)
+#if ENABLE_MT_DETECTOR
+	FBaseScopedAccessDetector ScopedMTAccessDetector;
+#endif
+
+	if (bIsRootEntry)
 	{
 		Context.CurrentExecuteResult = ERigVMExecuteResult::Succeeded;
-		
-		ActiveExecutions++;
+
+#if ENABLE_MT_DETECTOR
+		ScopedMTAccessDetector = MakeScopedReaderAccessDetector(AccessDetector);
+#endif
 
 		if (Instructions.Num() == 0)
 		{
