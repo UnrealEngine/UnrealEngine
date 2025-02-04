@@ -71,6 +71,10 @@
 #define PERMUTATION_SUPPORT_LOCAL_FOG_VOLUME 0
 #endif
 
+#ifndef SHADOW_DEPTH_SHADER
+#define SHADOW_DEPTH_SHADER 0
+#endif
+
 // Draw debug sample positions
 #if CLOUD_DEBUG_SAMPLES || EMPTY_SPACE_SKIPPING_DEBUG
 #include "ShaderPrint.ush"

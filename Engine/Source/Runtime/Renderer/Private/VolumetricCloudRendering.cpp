@@ -1347,6 +1347,9 @@ public:
 
 		// Force texture fetches to not use automatic mip generation because the pixel shader is using a dynamic loop to evaluate the material multiple times.
 		OutEnvironment.SetDefine(TEXT("USE_FORCE_TEXTURE_MIP"), TEXT("1"));
+
+		// Make the Shadow Pass Switch node work for volumetric cloud shadow tracing.
+		OutEnvironment.SetDefine(TEXT("SHADOW_DEPTH_SHADER"), TEXT("1"));
 	}
 
 private:
