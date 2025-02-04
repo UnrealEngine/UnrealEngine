@@ -45,13 +45,13 @@ struct IKRIG_API FIKRetargetRootMotionOpSettings : public FIKRetargetOpSettingsB
 	// Generate From Target Pelvis: uses the retargeted Pelvis motion to generate root motion.
 	// NOTE: Generating root motion from the Pelvis 
 	UPROPERTY(EditAnywhere, Category="OpSettings")
-	ERootMotionSource RootMotionSource;
+	ERootMotionSource RootMotionSource = ERootMotionSource::CopyFromSourceRoot;
 	
 	// How to set the height of the root bone.
 	// Copy Height From Source: copies the height of the root bone on the source skeleton's root bone.
 	// Snap To Ground: sets the root bone height to the ground plane (Z=0).
 	UPROPERTY(EditAnywhere, Category="OpSettings")
-	ERootMotionHeightSource RootHeightSource;
+	ERootMotionHeightSource RootHeightSource = ERootMotionHeightSource::CopyHeightFromSource;
 
 	// Will transform all children of the target root that are not themselves part of a retarget chain.
 	UPROPERTY(EditAnywhere, Category="OpSettings")

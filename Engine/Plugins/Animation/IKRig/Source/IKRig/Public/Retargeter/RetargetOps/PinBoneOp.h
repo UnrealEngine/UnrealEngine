@@ -112,11 +112,11 @@ struct IKRIG_API FIKRetargetPinBoneOpSettings : public FIKRetargetOpSettingsBase
 
 	// The method used to calculate the translation of the bone.
 	UPROPERTY(EditAnywhere, Category=Settings)
-	EPinBoneTranslationMode TranslationMode;
+	EPinBoneTranslationMode TranslationMode = EPinBoneTranslationMode::CopyGlobalPosition;
 
 	// The method used to calculate the rotation of the bone.
 	UPROPERTY(EditAnywhere, Category=Settings)
-	EPinBoneRotationMode RotationMode;
+	EPinBoneRotationMode RotationMode = EPinBoneRotationMode::CopyGlobalRotation;
 
 	// A manual offset to apply in global space
 	UPROPERTY(EditAnywhere, Category=Settings)
