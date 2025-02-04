@@ -479,9 +479,12 @@ void FMultiEndpointHttpClient::UpdateConnection(const FOnDemandHostGroup& HostGr
 	{
 		Connection->CurrentHost = HostGroup.PrimaryHostIndex();
 
-		if (Connection->Pools[Connection->CurrentHost].IsValid() == false)
+		if (Connection->CurrentHost != INDEX_NONE)
 		{
-			Connection->Pools[Connection->CurrentHost] = CreateConnection(HostGroup.PrimaryHost());
+			if (Connection->Pools[Connection->CurrentHost].IsValid() == false)
+			{
+				Connection->Pools[Connection->CurrentHost] = CreateConnection(HostGroup.PrimaryHost());
+			}
 		}
 	}
 }
