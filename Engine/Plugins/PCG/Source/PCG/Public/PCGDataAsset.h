@@ -41,7 +41,7 @@ public:
 	TSubclassOf<UPCGSettings> SettingsClass;
 
 	/** Reference to originating object (often will be a level) */
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Data, AssetRegistrySearchable, meta = (NoResetToDefault))
+	UPROPERTY(BlueprintReadWrite, VisibleAnywhere, Category = Data, AssetRegistrySearchable, meta = (NoResetToDefault))
 	FSoftObjectPath ObjectPath;
 
 	/** Custom node color to use for this specific asset */
