@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMTrait_AnimNextPublicVariablesEditor.h"
 #include "AnimNextRigVMAssetEditorData.h"
@@ -49,14 +49,35 @@ void FPublicVariablesImpl::GetProgrammaticPins(const FRigVMTrait_AnimNextPublicV
 	Descs.Reserve(PublicVariables.Num());
 	TArray<TConstArrayView<uint8>> Values;
 	Values.Reserve(PublicVariables.Num());
-	for(UAnimNextVariableEntry* PublicVariable : PublicVariables)
+
+	// Maintain trait sorted order
+	for (FName VariableName : InTrait.InternalVariableNames)
 	{
-		const FProperty* Property;
-		TConstArrayView<uint8> Value;
-		PublicVariable->GetDefaultValue(Property, Value);
-		Descs.Emplace(PublicVariable->GetEntryName(), Property);
-		Values.Emplace(Value);
+		auto FindMatchingName = [&](const UAnimNextVariableEntry* InVariable)
+		{
+			if (!InVariable)
+			{
+				return false;
+			}
+
+			return InVariable->GetEntryName() == VariableName;
+		};
+
+		if (UAnimNextVariableEntry** PublicVariableItr = PublicVariables.FindByPredicate(FindMatchingName))
+		{
+			if (UAnimNextVariableEntry* PublicVariable = *PublicVariableItr)
+			{
+				const FProperty* Property;
+				TConstArrayView<uint8> Value;
+				PublicVariable->GetDefaultValue(Property, Value);
+				Descs.Emplace(PublicVariable->GetEntryName(), Property);
+				Values.Emplace(Value);
+			}
+		}
+
 	}
+
+	ensure(Values.Num() == InTrait.InternalVariableNames.Num());
 
 	FInstancedPropertyBag Defaults;
 	Defaults.ReplaceAllPropertiesAndValues(Descs, Values);
