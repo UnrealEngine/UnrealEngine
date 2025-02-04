@@ -459,27 +459,9 @@ void FLauncherProfileManager::SetProjectPath(const FString& InProjectPath)
 		ProjectPath = InProjectPath;
 		ExplicitBuildTargets = FGameProjectHelper::GetExplicitBuildTargetsForProject(ProjectPath);
 
-		if (ExplicitBuildTargets.Num() == 0)
+		if (!BuildTarget.IsEmpty() && !ExplicitBuildTargets.Contains(BuildTarget))
 		{
 			SetBuildTarget(FString());
-		}
-		else
-		{
-			// pick a default - otherwise the user will have to select one every time
-			FString DefaultBuildTarget = ExplicitBuildTargets[0];
-
-			// favor a Game target
-			const TArray<FTargetInfo>& Targets = FDesktopPlatformModule::Get()->GetTargetsForProject(ProjectPath);
-			for (const FTargetInfo& Target : Targets)
-			{
-				if (Target.Type == EBuildTargetType::Game && ExplicitBuildTargets.Contains(Target.Name))
-				{
-					DefaultBuildTarget = Target.Name;
-					break;
-				}
-			}
-
-			SetBuildTarget(DefaultBuildTarget);
 		}
 
 		for (ILauncherProfilePtr Profile : AllProfiles)
