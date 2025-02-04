@@ -572,7 +572,6 @@ bool FPackageReader::SerializeAssetRegistryDependencyData(TBitArray<>& OutImport
 	Args.NumImports = ImportMap.Num();
 	Args.NumSoftPackageReferences = SoftPackageReferenceList.Num();
 	Args.PackageVersion = PackageFileSummary.GetFileVersionUE();
-	Args.PackageName = FName(*GetLongPackageName());
 
 	ClearError();
 	Loader->ClearError();
@@ -1337,7 +1336,6 @@ bool FPackageReader::SerializeEditorOnlyFlags(TBitArray<>& OutImportUsedInGame, 
 	Args.NumImports = ImportMap.Num();
 	Args.NumSoftPackageReferences = SoftPackageReferenceList.Num();
 	Args.PackageVersion = PackageFileSummary.GetFileVersionUE();
-	Args.PackageName = FName(*GetLongPackageName());
 
 	if (!UE::AssetRegistry::ReadPackageDataDependencies(Args))
 	{
@@ -1890,19 +1888,10 @@ namespace UE::AssetRegistry
 		{
 			Args.ExtraPackageDependencies.Empty();
 		}
-		if (Args.ImportUsedInGame.Num() != Args.NumImports)
+		if (Args.ImportUsedInGame.Num() != Args.NumImports ||
+			Args.SoftPackageUsedInGame.Num() != Args.NumSoftPackageReferences)
 		{
-			UE_LOG(LogAssetRegistry, Warning,
-				TEXT("Package is loadable but has invalid data; resave the package! Package: %s. Reason: AssetRegistryDependency data has ImportUsedInGame.Num() == %d, which does not match NumImports == %d."),
-				*Args.PackageName.ToString(), Args.ImportUsedInGame.Num(), Args.NumImports);
-			Args.ImportUsedInGame.Init(true /* bValue */, Args.NumImports);
-		}
-		if (Args.SoftPackageUsedInGame.Num() != Args.NumSoftPackageReferences)
-		{
-			UE_LOG(LogAssetRegistry, Warning,
-				TEXT("Package is loadable but has invalid data; resave the package! Package: %s. Reason: AssetRegistryDependency data has SoftPackageUsedInGame.Num() == %d, which does not match NumSoftPackageReferences == %d."),
-				*Args.PackageName.ToString(), Args.SoftPackageUsedInGame.Num(), Args.NumSoftPackageReferences);
-			Args.SoftPackageUsedInGame.Init(true /* bValue */, Args.NumSoftPackageReferences);
+			return false;
 		}
 		return !Ar.IsError();
 	}
