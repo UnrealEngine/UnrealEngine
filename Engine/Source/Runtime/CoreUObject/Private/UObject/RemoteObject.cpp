@@ -57,6 +57,10 @@ public:
 			Stub = new FRemoteObjectStub();
 			Stub->Id = Id;
 			Stub->ResidentServerId = ResidentServerId.IsValid() ? ResidentServerId : Id.GetServerId();
+
+			// if we are creating the stub, then this object wasn't received by
+			// a remote server, therefore we are the owner
+			Stub->OwningServerId = GetGlobalServerId();
 		}		
 		return Stub;
 	}
@@ -70,6 +74,10 @@ public:
 		if (!Stub)
 		{
 			Stub = new FRemoteObjectStub(Object);
+
+			// if we are creating the stub, then this object wasn't received by
+			// a remote server, therefore we are the owner
+			Stub->OwningServerId = GetGlobalServerId();
 		}
 		Stub->ResidentServerId = DestinationServerId;
 		FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
@@ -242,11 +250,17 @@ bool IsRemote(const UObject* Object)
 bool IsOwned(const UObject* Object)
 {
 	using namespace UE::CoreUObject::Private;
+	return IsOwned(FObjectHandleUtils::GetRemoteId(Object));
+}
+
+bool IsOwned(FRemoteObjectId ObjectId)
+{
+	using namespace UE::CoreUObject::Private;
 	using namespace UE::RemoteObject::Private;
 
 	bool Result = false;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	UE::RemoteObject::Handle::FRemoteObjectStub* RemoteStub = FindRemoteObjectStub(FObjectHandleUtils::GetRemoteId(Object));
+	UE::RemoteObject::Handle::FRemoteObjectStub* RemoteStub = FindRemoteObjectStub(ObjectId);
 	if (RemoteStub)
 	{
 		Result = (RemoteStub->OwningServerId == GetGlobalServerId());

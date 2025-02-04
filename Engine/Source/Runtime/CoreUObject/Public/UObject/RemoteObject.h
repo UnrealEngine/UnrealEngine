@@ -102,6 +102,23 @@ namespace UE::RemoteObject::Handle
 	* Checks if a locally resident object is owned by this server
 	*/
 	COREUOBJECT_API bool IsOwned(const UObject* Object);
+
+	/**
+	* Checks if an object id is owned by this server
+	* We are only able to check if we own the object. If we don't
+	* own the object then we don't have a reliable way of knowing
+	* who the owner is, which is why the below GetOwnerServerId
+	* function requires the object be locally resident
+	*/
+	COREUOBJECT_API bool IsOwned(FRemoteObjectId ObjectId);
+
+	/**
+	* Get the owner server id for a locally resident object
+	*/
 	COREUOBJECT_API FRemoteServerId GetOwnerServerId(const UObject* Object);
+
+	/**
+	* Sets the owner server id for a locally resident object
+	*/
 	COREUOBJECT_API void ChangeOwnerServerId(const UObject* Object, FRemoteServerId NewOwnerServerId);
 }
