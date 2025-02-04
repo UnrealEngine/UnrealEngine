@@ -4752,31 +4752,41 @@ void FMaterialEditor::OnSelectNamedRerouteUsages()
 	if (TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
 	{
 		const FGraphPanelSelectionSet SelectedNodes = FocusedGraphEd->GetSelectedNodes();
-	if (SelectedNodes.Num() == 1)
-	{
-			FocusedGraphEd->ClearSelectionSet();
-		for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
+		if (SelectedNodes.Num() == 1)
 		{
-			UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(*NodeIt);
-			if (GraphNode)
+			FocusedGraphEd->ClearSelectionSet();
+			for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
 			{
-				UMaterialExpression* CurrentSelectedExpression = GraphNode->MaterialExpression;
-				UMaterialExpressionNamedRerouteDeclaration* Declaration = Cast<UMaterialExpressionNamedRerouteDeclaration>(CurrentSelectedExpression);
-				for(UMaterialExpression* Expression : Material->GetExpressions())
+				UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(*NodeIt);
+				if (GraphNode)
 				{
-					auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression);
-					if (Usage && Usage->Declaration == Declaration)
+					TArray<UEdGraphNode*> FoundGraphNodes;
+
+					UMaterialExpression* CurrentSelectedExpression = GraphNode->MaterialExpression;
+					UMaterialExpressionNamedRerouteDeclaration* Declaration = Cast<UMaterialExpressionNamedRerouteDeclaration>(CurrentSelectedExpression);
+					for(UMaterialExpression* Expression : Material->GetExpressions())
 					{
-						UEdGraphNode* UsageGraphNode = Usage->GraphNode;
-						if (UsageGraphNode)
+						auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression);
+						if (Usage && Usage->Declaration == Declaration)
 						{
-								FocusedGraphEd->SetNodeSelection(UsageGraphNode, true);
+							UEdGraphNode* UsageGraphNode = Usage->GraphNode;
+							if (UsageGraphNode)
+							{
+								FoundGraphNodes.Add(UsageGraphNode);
 							}
 						}
 					}
+					
+					if (FoundGraphNodes.Num())
+					{
+						// Spawn the tab in case the user doesn't have it open
+						TabManager->TryInvokeTab(FMaterialEditorTabs::FindTabId);
+
+						FindResults->PopulateSearchItems(FoundGraphNodes);
+						FindResults->FocusForUse();
+					}
 				}
 			}
-			FocusedGraphEd->ZoomToFit(true);
 		}
 	}
 }

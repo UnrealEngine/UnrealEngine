@@ -184,6 +184,35 @@ void SFindInMaterial::FocusForUse()
 	FSlateApplication::Get().SetKeyboardFocus(FilterTextBoxWidgetPath, EFocusCause::SetDirectly);
 }
 
+void SFindInMaterial::PopulateSearchItems(const TArray<UEdGraphNode*>& Nodes)
+{
+	if (Nodes.Num() == 0)
+	{
+		return;
+	}
+
+	// Reset to default state.
+	SearchTextField->SetText(FText::GetEmpty());
+	RootSearchResult.Reset();
+	RootSearchResult = FSearchResult(new FFindInMaterialResult(FString("MaterialTreeRoot")));
+	ItemsFound.Empty();
+
+	for (UEdGraphNode* Node : Nodes)
+	{
+		const FString NodeName = Node->GetNodeTitle(ENodeTitleType::FullTitle).ToString();
+		const FString NodeType = Node->GetNodeTitle(ENodeTitleType::ListView).ToString();
+		ItemsFound.Add(FSearchResult(new FFindInMaterialResult(NodeName == NodeType ? NodeName : NodeName + " - " + NodeType, RootSearchResult, Node)));
+	}
+
+	// Refresh the tree and expand items.
+	TreeView->RequestTreeRefresh();
+
+	for (auto It(ItemsFound.CreateIterator()); It; ++It)
+	{
+		TreeView->SetItemExpansion(*It, true);
+	}
+}
+
 void SFindInMaterial::OnSearchTextChanged(const FText& Text)
 {
 	SearchValue = Text.ToString();

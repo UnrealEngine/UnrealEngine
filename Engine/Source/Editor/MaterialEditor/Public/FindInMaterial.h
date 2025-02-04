@@ -83,6 +83,9 @@ public:
 	/** Focuses this widget's search box */
 	void FocusForUse();
 
+	/** Clears out the existing search items and repopulates the list with these nodes */
+	void PopulateSearchItems(const TArray<UEdGraphNode*>& Nodes);
+
 protected:
 	typedef TSharedPtr<FFindInMaterialResult> FSearchResult;
 	typedef STreeView<FSearchResult> STreeViewType;
