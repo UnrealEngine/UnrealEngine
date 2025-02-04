@@ -71,7 +71,7 @@ static TAutoConsoleVariable<int32> CVarInterpolateFrames(
 
 static TAutoConsoleVariable<int32> CVarRayTracingGeometryCache(
 	TEXT("r.RayTracing.Geometry.GeometryCache"),
-	0,
+	1,
 	TEXT("Include geometry cache primitives in ray tracing effects (default = 1 (geometry cache enabled in ray tracing))"));
 
 /**
