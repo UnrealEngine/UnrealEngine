@@ -96,14 +96,6 @@ UE_IMPLEMENT_STRUCT("/Script/CoreUObject", TestUninitializedScriptStructMembersT
 // casting it to uint32 that need to be fixed up (mostly printfs but also some serialization code)
 static_assert(sizeof(__underlying_type(EClassFlags)) == sizeof(uint32), "expecting ClassFlags enum to fit in a uint32");
 
-enum class EStructStateFlags : uint16
-{
-	None = 0,
-	PropertyDataAvailable = 1 << 0
-};
-
-ENUM_CLASS_FLAGS(EStructStateFlags)
-
 //////////////////////////////////////////////////////////////////////////
 
 namespace { UE_CALL_ONCE(UE::GC::RegisterSlowImplementation, &UClass::AddReferencedObjects, UE::GC::EAROFlags::Unbalanced); }
@@ -656,7 +648,7 @@ UStruct::UStruct(EStaticConstructor, int32 InSize, int32 InMinAlignment, EObject
 	, Children(nullptr)
 	, ChildProperties(nullptr)
 	, PropertiesSize(InSize)
-	, MinAlignment(IntCastChecked<int16>(InMinAlignment))
+	, MinAlignment(InMinAlignment)
 	, PropertyLink(nullptr)
 	, RefLink(nullptr)
 	, DestructorLink(nullptr)
@@ -675,7 +667,7 @@ UStruct::UStruct(UStruct* InSuperStruct, SIZE_T ParamsSize, SIZE_T Alignment)
 	, Children(nullptr)
 	, ChildProperties(nullptr)
 	, PropertiesSize(ParamsSize ? IntCastChecked<int32>(ParamsSize) : (InSuperStruct ? InSuperStruct->GetPropertiesSize() : 0))
-	, MinAlignment(IntCastChecked<int16>(Alignment ? Alignment : (FMath::Max(InSuperStruct ? InSuperStruct->GetMinAlignment() : 1, 1))))
+	, MinAlignment(Alignment ? IntCastChecked<int32>(Alignment) : (FMath::Max(InSuperStruct ? InSuperStruct->GetMinAlignment() : 1, 1)))
 	, PropertyLink(nullptr)
 	, RefLink(nullptr)
 	, DestructorLink(nullptr)
@@ -697,7 +689,7 @@ UStruct::UStruct(const FObjectInitializer& ObjectInitializer, UStruct* InSuperSt
 	, Children(nullptr)
 	, ChildProperties(nullptr)
 	, PropertiesSize(ParamsSize ? IntCastChecked<int32>(ParamsSize) : (InSuperStruct ? InSuperStruct->GetPropertiesSize() : 0))
-	, MinAlignment(IntCastChecked<int16>(Alignment ? Alignment : (FMath::Max(InSuperStruct ? InSuperStruct->GetMinAlignment() : 1, 1))))
+	, MinAlignment(Alignment ? IntCastChecked<int32>(Alignment) : (FMath::Max(InSuperStruct ? InSuperStruct->GetMinAlignment() : 1, 1)))
 	, PropertyLink(nullptr)
 	, RefLink(nullptr)
 	, DestructorLink(nullptr)
@@ -915,7 +907,7 @@ void UStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 				TotalFieldCount = InheritanceSuper->TotalFieldCount;
 			#endif
 				PropertiesSize = InheritanceSuper->GetPropertiesSize();
-				MinAlignment = IntCastChecked<int16>(InheritanceSuper->GetMinAlignment());
+				MinAlignment = InheritanceSuper->GetMinAlignment();
 			}
 
 			for (FField* Field = ChildProperties; Field; Field = Field->Next)
@@ -954,7 +946,7 @@ void UStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 						break;
 					}
 
-					MinAlignment = IntCastChecked<int16>(FMath::Max(MinAlignment, Property->GetMinAlignment()));
+					MinAlignment = FMath::Max(MinAlignment, Property->GetMinAlignment());
 				}
 			}
 		}
@@ -982,7 +974,7 @@ void UStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 
 			if (UScriptStruct::ICppStructOps* CppStructOps = ScriptStruct.GetCppStructOps())
 			{
-				MinAlignment = IntCastChecked<int16>(CppStructOps->GetAlignment());
+				MinAlignment = CppStructOps->GetAlignment();
 				PropertiesSize = CppStructOps->GetSize();
 				bHandledWithCppStructOps = true;
 			}
@@ -1161,8 +1153,6 @@ void UStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 	}
 	PropertyWrappers.Empty();
 #endif
-
-	StructStateFlags.fetch_or(static_cast<uint16>(EStructStateFlags::PropertyDataAvailable), std::memory_order_release);
 }
 
 void UStruct::InitializeStruct(void* InDest, int32 ArrayDim/* = 1*/) const
@@ -1215,15 +1205,6 @@ void UStruct::DestroyStruct(void* Dest, int32 ArrayDim) const
 		}
 	}
 }
-
-#if DO_CHECK
-
-bool UStruct::DebugIsPropertyChainReady() const
-{
-	return HasAllStructStateFlags(EStructStateFlags::PropertyDataAvailable);
-}
-
-#endif // DO_CHECK
 
 //
 // Serialize all of the class's data that belongs in a particular
@@ -1571,11 +1552,6 @@ struct FSerializationControlExtensionContext
 		return SerializationExtension;
 	}
 };
-
-bool UStruct::HasAllStructStateFlags(EStructStateFlags TestStructStateFlags) const
-{
-	return EnumHasAllFlags(static_cast<EStructStateFlags>(StructStateFlags.load(std::memory_order_acquire)), TestStructStateFlags);
-}
 
 void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot, uint8* Data, UStruct* DefaultsStruct, uint8* Defaults, const UObject* BreakRecursionIfFullyLoad) const
 {
