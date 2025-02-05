@@ -4189,6 +4189,10 @@ namespace AutomationScripts
 					}
 				}
 
+				if (PlatformGameConfig.GetString("/Script/UnrealEd.ProjectPackagingSettings", "FallbackOrdering", out string FallbackOrdering))
+				{
+					AdditionalArgs += " -FallbackOrdering="+FallbackOrdering;
+				}
 
 				AdditionalArgs += " " + Params.AdditionalIoStoreOptions;
 

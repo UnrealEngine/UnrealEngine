@@ -1063,6 +1063,20 @@ struct FFileOrderMap
 	}
 };
 
+enum class EFallbackOrderMode
+{
+	LoadOrder, // Default fallback ordering. Uses LoadOrder dependency ordering
+	AlphabeticalClustered, // As above but clusters are sorted alphabetically at the end for improved patching stability
+	Alphabetical // Pure alphabetical fallback ordering. Best for patching stability but not optimized to reduce seeks
+};
+
+struct FIoStoreOrderingOptions
+{
+	bool bClusterByOrderFilePriority = false;
+
+	EFallbackOrderMode FallbackOrderMode = EFallbackOrderMode::LoadOrder;
+};
+
 struct FIoStoreArguments
 {
 	FString GlobalContainerPath;
@@ -1082,10 +1096,10 @@ struct FIoStoreArguments
 	FReleasedPackages ReleasedPackages;
 	TUniquePtr<FCookedPackageStore> PackageStore;
 	TUniquePtr<FIoBuffer> ScriptObjects;
+	FIoStoreOrderingOptions OrderingOptions;
 	bool bSign = false;
 	bool bRemapPluginContentToGame = false;
 	bool bCreateDirectoryIndex = true;
-	bool bClusterByOrderFilePriority = false;
 	bool bFileRegions = false;
 	EAssetRegistryWritebackMethod WriteBackMetadataToAssetRegistry = EAssetRegistryWritebackMethod::Disabled;
 	bool bWritePluginSizeSummaryJsons = false; // Only valid if WriteBackMetadataToAssetRegistry != Disabled.
@@ -1335,8 +1349,7 @@ static void AssignPackagesDiskOrder(
 	const TArray<FCookedPackage*>& Packages,
 	const TArray<FFileOrderMap>& OrderMaps,
 	const FPackageIdMap& PackageIdMap,
-	bool bClusterByOrderFilePriority
-	)
+	const FIoStoreOrderingOptions& OrderingOptions )
 {
 	IOSTORE_CPU_SCOPE(AssignPackagesDiskOrder);
 
@@ -1374,12 +1387,33 @@ static void AssignPackagesDiskOrder(
 	{
 		PriorityOrderMaps.Add(&Map);
 	}
-	Algo::StableSortBy(PriorityOrderMaps, [](const FFileOrderMap* Map) { return Map->Priority; }, TGreater<int32>());
 
 	// Create a fallback order map to avoid null checks later
 	// Lowest priority, last index
 	FFileOrderMap FallbackOrderMap(MIN_int32, MAX_int32);
 	FallbackOrderMap.Name = TEXT("Fallback");
+
+	// Generate a simple alphabetically sorted fallback order if requested
+	if (OrderingOptions.FallbackOrderMode == EFallbackOrderMode::Alphabetical)
+	{
+		TArray<FName> SortedPackageNames;
+		SortedPackageNames.Reserve(Packages.Num());
+		for (FCookedPackage* Package : Packages)
+		{
+			SortedPackageNames.Add(Package->PackageName);
+		}
+
+		Algo::Sort(SortedPackageNames, FNameLexicalLess());
+
+		int64 SortIndex = 0;
+		for (FName PackageName : SortedPackageNames)
+		{
+			FallbackOrderMap.PackageNameToOrder.Add(PackageName, SortIndex++);
+		}
+		PriorityOrderMaps.Add(&FallbackOrderMap);
+	}
+
+	Algo::StableSortBy(PriorityOrderMaps, [](const FFileOrderMap* Map) { return Map->Priority; }, TGreater<int32>());
 
 	TArray<FPackageAndOrder> SortedPackages;
 	SortedPackages.Reserve(Packages.Num());
@@ -1407,7 +1441,7 @@ static void AssignPackagesDiskOrder(
 	int64 LastAssignedUExpSize = 0, AssignedUExpSize = 0;
 	int64 LastAssignedBulkSize = 0, AssignedBulkSize = 0;
 
-	if (bClusterByOrderFilePriority)
+	if (OrderingOptions.bClusterByOrderFilePriority)
 	{
 		// Sort by priority of the order map
 		Algo::Sort(SortedPackages, [](const FPackageAndOrder& A, const FPackageAndOrder& B) {
@@ -1480,6 +1514,13 @@ static void AssignPackagesDiskOrder(
 			Clusters.Add(Cluster);
 			ProcessStack.Push(Entry.Package);
 
+			bool bDoClustering = true;
+			if (OrderingOptions.FallbackOrderMode == EFallbackOrderMode::Alphabetical && Entry.OrderMap == &FallbackOrderMap)
+			{
+				// Disable clustering if we're doing alphabetical fallback ordering
+				bDoClustering = false;
+			}
+
 			int64 ClusterBytes = 0;
 			while (ProcessStack.Num())
 			{
@@ -1492,18 +1533,22 @@ static void AssignPackagesDiskOrder(
 					ClusterBytes += PackageToProcess->UExpSize;
 					AssignedUExpSize += PackageToProcess->UExpSize;
 					AssignedBulkSize += PackageToProcess->TotalBulkDataSize;
-					
-					for (const FPackageId& ReferencedPackageId : PackageToProcess->PackageStoreEntry.ImportedPackageIds)
+
+					if (bDoClustering)
 					{
-						FCookedPackage* FindReferencedPackage = PackageIdMap.FindRef(ReferencedPackageId);
-						if (FindReferencedPackage)
+						// Add referenced dependencies to the package
+						for (const FPackageId& ReferencedPackageId : PackageToProcess->PackageStoreEntry.ImportedPackageIds)
 						{
-							ProcessStack.Push(FindReferencedPackage);
+							FCookedPackage* FindReferencedPackage = PackageIdMap.FindRef(ReferencedPackageId);
+							if (FindReferencedPackage)
+							{
+								ProcessStack.Push(FindReferencedPackage);
+							}
 						}
 					}
 				}
 			}
-
+			// This is all just for stats, to compute the "NumClustersToRead" column of the CSV, an approximation of seeks per cluster:
 			for (FCookedPackage* Package : Cluster->Packages)
 			{
 				int64 BytesToRead = 0;
@@ -1561,11 +1606,25 @@ static void AssignPackagesDiskOrder(
 
 	check(AssignedPackages.Num() == Packages.Num());
 	
-	if (bClusterByOrderFilePriority)
+	// Sort the clusters 
+	if (OrderingOptions.bClusterByOrderFilePriority)
 	{
 		Algo::StableSortBy(Clusters, [](FCluster* Cluster) { return Cluster->OrderFileIndex; });
 	}
 	
+	if (OrderingOptions.FallbackOrderMode == EFallbackOrderMode::AlphabeticalClustered)
+	{
+		// Sort the fallback order clusters alphabetically
+		Algo::StableSort(Clusters, [FallbackOrderMap](const FCluster* A, const FCluster* B) { 
+				if (A->OrderFileIndex == FallbackOrderMap.Index && B->OrderFileIndex == FallbackOrderMap.Index)
+				{
+					return A->Packages[0]->PackageName.LexicalLess(B->Packages[0]->PackageName);
+				}
+				return false;
+			});	
+	}
+
+
 	for (FCluster* Cluster : Clusters)
 	{
 		Algo::Sort(Cluster->Packages, [](const FCookedPackage* A, const FCookedPackage* B)
@@ -1592,11 +1651,11 @@ static void CreateDiskLayout(
 	const TArray<FCookedPackage*>& Packages,
 	const TArray<FFileOrderMap>& OrderMaps,
 	const FPackageIdMap& PackageIdMap,
-	bool bClusterByOrderFilePriority)
+	const FIoStoreOrderingOptions& OrderingOptions)
 {
 	IOSTORE_CPU_SCOPE(CreateDiskLayout);
 
-	AssignPackagesDiskOrder(Packages, OrderMaps, PackageIdMap, bClusterByOrderFilePriority);
+	AssignPackagesDiskOrder(Packages, OrderMaps, PackageIdMap, OrderingOptions);
 
 	for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
 	{
@@ -5348,7 +5407,7 @@ int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSetti
 		ClusterStatsCsv.CreateOutputFile(ClusterCSVPath);
 	}
 	SortPackagesInLoadOrder(Packages, PackageIdMap);
-	CreateDiskLayout(ContainerTargets, Packages, Arguments.OrderMaps, PackageIdMap, Arguments.bClusterByOrderFilePriority);
+	CreateDiskLayout(ContainerTargets, Packages, Arguments.OrderMaps, PackageIdMap, Arguments.OrderingOptions);
 
 	{
 		IOSTORE_CPU_SCOPE(AppendContainerHeaderChunks);
@@ -9209,7 +9268,28 @@ static bool ParseOrderFileArguments(FIoStoreArguments& Arguments)
 		}
 	}
 
-	Arguments.bClusterByOrderFilePriority = !FParse::Param(FCommandLine::Get(), TEXT("DoNotClusterByOrderPriority"));
+	Arguments.OrderingOptions.bClusterByOrderFilePriority = !FParse::Param(FCommandLine::Get(), TEXT("DoNotClusterByOrderPriority"));
+
+	FString FallbackOrderStr;
+	if (FParse::Value(FCommandLine::Get(), TEXT("-FallbackOrdering="), FallbackOrderStr))
+	{
+		if (FallbackOrderStr == TEXT("LoadOrder"))
+		{
+			Arguments.OrderingOptions.FallbackOrderMode = EFallbackOrderMode::LoadOrder;
+		}
+		else if (FallbackOrderStr == TEXT("AlphabeticalClustered"))
+		{
+			Arguments.OrderingOptions.FallbackOrderMode = EFallbackOrderMode::AlphabeticalClustered;
+		}
+		else if (FallbackOrderStr == TEXT("Alphabetical"))
+		{
+			Arguments.OrderingOptions.FallbackOrderMode = EFallbackOrderMode::Alphabetical;
+		}
+		else
+		{
+			UE_LOG(LogIoStore, Fatal, TEXT("Unrecognized fallback order '%s'."), *FallbackOrderStr);
+		}
+	}
 	
 	return true;
 }
