@@ -325,22 +325,6 @@ bool FTasksService::Tick(float InDeltaTime)
 	{
 		const TSharedPtr<FValidatorBase>& Task = TaskPair.Value;
 
-		if (Task->Definition->IsRequired)
-		{
-			bCurrentCLValidState = bCurrentCLValidState && Task->GetHasPassed();
-		}
-		else if(Task->Definition->bRequireCompleteWhenOptional)
-		{
-			bCurrentCLValidState = bCurrentCLValidState && !Task->GetIsRunningOrQueued();
-		}
-
-		bAnyTaskRunningOrQueued = bAnyTaskRunningOrQueued || Task->GetIsRunningOrQueued();
-
-		if(!Task->GetHasPassed())
-		{
-			InvalidateDependants(Task);
-		}
-
 		if(Task->GetIsQueued())
 		{
 			bool bDependenciesSatisfied = true;
@@ -391,6 +375,22 @@ bool FTasksService::Tick(float InDeltaTime)
 		if(Task->GetIsRunning())
 		{
 			Task->Tick(InDeltaTime);
+		}
+
+		if (Task->Definition->IsRequired)
+		{
+			bCurrentCLValidState = bCurrentCLValidState && Task->GetHasPassed();
+		}
+		else if (Task->Definition->bRequireCompleteWhenOptional)
+		{
+			bCurrentCLValidState = bCurrentCLValidState && !Task->GetIsRunningOrQueued();
+		}
+
+		bAnyTaskRunningOrQueued = bAnyTaskRunningOrQueued || Task->GetIsRunningOrQueued();
+
+		if (!Task->GetIsRunningOrQueued() && !Task->GetHasPassed())
+		{
+			InvalidateDependants(Task);
 		}
 	}
 
