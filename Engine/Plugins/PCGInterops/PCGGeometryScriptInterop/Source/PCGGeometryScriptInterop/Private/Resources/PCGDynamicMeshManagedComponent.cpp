@@ -11,12 +11,6 @@
 
 #define LOCTEXT_NAMESPACE "PCGDynamicMeshManagedComponent"
 
-void UPCGDynamicMeshManagedComponent::ForgetComponent()
-{
-	Super::ForgetComponent();
-	CachedRawComponentPtr = nullptr;
-}
-
 void UPCGDynamicMeshManagedComponent::MarkAsReused()
 {
 	Super::MarkAsReused();
@@ -40,27 +34,13 @@ void UPCGDynamicMeshManagedComponent::MarkAsReused()
 
 UDynamicMeshComponent* UPCGDynamicMeshManagedComponent::GetComponent() const
 {
-	if (!CachedRawComponentPtr)
-	{
-		UDynamicMeshComponent* GeneratedComponentPtr = Cast<UDynamicMeshComponent>(GeneratedComponent.Get());
-
-		// Implementation note:
-		// There is no surefire way to make sure that we can use the raw pointer UNLESS it is from the same owner
-		if (GeneratedComponentPtr && Cast<UPCGComponent>(GetOuter()) && GeneratedComponentPtr->GetOwner() == Cast<UPCGComponent>(GetOuter())->GetOwner())
-		{
-			CachedRawComponentPtr = GeneratedComponentPtr;
-		}
-
-		return GeneratedComponentPtr;
-	}
-
-	return CachedRawComponentPtr;
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDynamicMeshManagedComponent::GetComponent);
+	return Cast<UDynamicMeshComponent>(GeneratedComponent.Get());
 }
 
 void UPCGDynamicMeshManagedComponent::SetComponent(UDynamicMeshComponent* InComponent)
 {
 	GeneratedComponent = InComponent;
-	CachedRawComponentPtr = InComponent;
 }
 
 UPCGDynamicMeshManagedComponent* PCGDynamicMeshManagedComponent::GetOrCreateDynamicMeshManagedComponent(FPCGContext* Context, const UPCGSettingsInterface* SettingsInterface, const UPCGDynamicMeshData* InMeshData, AActor* TargetActor, TOptional<EPCGEditorDirtyMode> OptionalDirtyModeOverride)

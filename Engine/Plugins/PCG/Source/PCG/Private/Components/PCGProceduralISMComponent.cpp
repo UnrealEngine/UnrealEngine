@@ -608,12 +608,6 @@ void UPCGManagedProceduralISMComponent::PostLoad()
 	GetComponent();
 }
 
-void UPCGManagedProceduralISMComponent::ForgetComponent()
-{
-	Super::ForgetComponent();
-	CachedRawComponentPtr = nullptr;
-}
-
 void UPCGManagedProceduralISMComponent::SetDescriptor(const FPCGProceduralISMComponentDescriptor& InDescriptor)
 {
 	Descriptor = InDescriptor;
@@ -709,25 +703,11 @@ void UPCGManagedProceduralISMComponent::SetRootLocation(const FVector& InRootLoc
 
 UPCGProceduralISMComponent* UPCGManagedProceduralISMComponent::GetComponent() const
 {
-	if (!CachedRawComponentPtr)
-	{
-		UPCGProceduralISMComponent* GeneratedComponentPtr = Cast<UPCGProceduralISMComponent>(GeneratedComponent.Get());
-
-		// Implementation note:
-		// There is no surefire way to make sure that we can use the raw pointer UNLESS it is from the same owner
-		if (GeneratedComponentPtr && Cast<UPCGComponent>(GetOuter()) && GeneratedComponentPtr->GetOwner() == Cast<UPCGComponent>(GetOuter())->GetOwner())
-		{
-			CachedRawComponentPtr = GeneratedComponentPtr;
-		}
-
-		return GeneratedComponentPtr;
-	}
-
-	return CachedRawComponentPtr;
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGManagedProceduralISMComponent::GetComponent);
+	return Cast<UPCGProceduralISMComponent>(GeneratedComponent.Get());
 }
 
 void UPCGManagedProceduralISMComponent::SetComponent(UPCGProceduralISMComponent* InComponent)
 {
 	GeneratedComponent = InComponent;
-	CachedRawComponentPtr = InComponent;
 }

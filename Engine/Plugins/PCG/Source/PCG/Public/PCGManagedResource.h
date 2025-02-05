@@ -273,7 +273,6 @@ public:
 	virtual bool SupportsComponentReset() const override{ return true; }
 	virtual void MarkAsUsed() override;
 	virtual void MarkAsReused() override;
-	virtual void ForgetComponent() override;
 	//~End UPCGManagedComponents interface
 
 	UInstancedStaticMeshComponent* GetComponent() const;
@@ -308,9 +307,6 @@ protected:
 
 	UPROPERTY()
 	FPCGCrc SettingsCrc;
-
-	// Cached raw pointer to ISM component
-	mutable UInstancedStaticMeshComponent* CachedRawComponentPtr = nullptr;
 };
 
 UCLASS(BlueprintType)
@@ -332,7 +328,6 @@ public:
 	virtual bool SupportsComponentReset() const override{ return true; }
 	virtual void MarkAsUsed() override;
 	virtual void MarkAsReused() override;
-	virtual void ForgetComponent() override;
 	//~End UPCGManagedComponents interface
 
 	UInstancedSkinnedMeshComponent* GetComponent() const;
@@ -361,9 +356,6 @@ protected:
 
 	UPROPERTY()
 	FPCGCrc SettingsCrc;
-
-	// Cached raw pointer to ISKM component
-	mutable UInstancedSkinnedMeshComponent* CachedRawComponentPtr = nullptr;
 };
 
 UCLASS(BlueprintType)
@@ -375,7 +367,6 @@ public:
 	//~Begin UPCGManagedComponents interface
 	virtual void ResetComponent() override { /* Does nothing, but implementation is required to support reuse. */ }
 	virtual bool SupportsComponentReset() const override { return true; }
-	virtual void ForgetComponent() override;
 	//~End UPCGManagedComponents interface
 
 	USplineMeshComponent* GetComponent() const;
@@ -405,7 +396,4 @@ protected:
 
 	UPROPERTY()
 	FPCGCrc SettingsCrc;
-
-	// Cached raw pointer to USplineMeshComponent
-	mutable USplineMeshComponent* CachedRawComponentPtr = nullptr;
 };

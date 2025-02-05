@@ -760,12 +760,6 @@ void UPCGManagedISMComponent::PostLoad()
 	GetComponent();
 }
 
-void UPCGManagedISMComponent::ForgetComponent()
-{
-	Super::ForgetComponent();
-	CachedRawComponentPtr = nullptr;
-}
-
 void UPCGManagedISMComponent::SetDescriptor(const FISMComponentDescriptor& InDescriptor)
 {
 	bHasDescriptor = true;
@@ -871,27 +865,13 @@ void UPCGManagedISMComponent::SetRootLocation(const FVector& InRootLocation)
 
 UInstancedStaticMeshComponent* UPCGManagedISMComponent::GetComponent() const
 {
-	if (!CachedRawComponentPtr)
-	{
-		UInstancedStaticMeshComponent* GeneratedComponentPtr = Cast<UInstancedStaticMeshComponent>(GeneratedComponent.Get());
-
-		// Implementation note:
-		// There is no surefire way to make sure that we can use the raw pointer UNLESS it is from the same owner
-		if (GeneratedComponentPtr && Cast<UPCGComponent>(GetOuter()) && GeneratedComponentPtr->GetOwner() == Cast<UPCGComponent>(GetOuter())->GetOwner())
-		{
-			CachedRawComponentPtr = GeneratedComponentPtr;
-		}
-
-		return GeneratedComponentPtr;
-	}
-
-	return CachedRawComponentPtr;
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGManagedISMComponent::GetComponent);
+	return Cast<UInstancedStaticMeshComponent>(GeneratedComponent.Get());
 }
 
 void UPCGManagedISMComponent::SetComponent(UInstancedStaticMeshComponent* InComponent)
 {
 	GeneratedComponent = InComponent;
-	CachedRawComponentPtr = InComponent;
 }
 
 void UPCGManagedISKMComponent::PostLoad()
@@ -911,12 +891,6 @@ void UPCGManagedISKMComponent::PostLoad()
 
 	// Cache raw ptr
 	GetComponent();
-}
-
-void UPCGManagedISKMComponent::ForgetComponent()
-{
-	Super::ForgetComponent();
-	CachedRawComponentPtr = nullptr;
 }
 
 void UPCGManagedISKMComponent::SetDescriptor(const FSkinnedMeshComponentDescriptor& InDescriptor)
@@ -1024,56 +998,22 @@ void UPCGManagedISKMComponent::SetRootLocation(const FVector& InRootLocation)
 
 UInstancedSkinnedMeshComponent* UPCGManagedISKMComponent::GetComponent() const
 {
-	if (!CachedRawComponentPtr)
-	{
-		UInstancedSkinnedMeshComponent* GeneratedComponentPtr = Cast<UInstancedSkinnedMeshComponent>(GeneratedComponent.Get());
-
-		// Implementation note:
-		// There is no surefire way to make sure that we can use the raw pointer UNLESS it is from the same owner
-		if (GeneratedComponentPtr && Cast<UPCGComponent>(GetOuter()) && GeneratedComponentPtr->GetOwner() == Cast<UPCGComponent>(GetOuter())->GetOwner())
-		{
-			CachedRawComponentPtr = GeneratedComponentPtr;
-		}
-
-		return GeneratedComponentPtr;
-	}
-
-	return CachedRawComponentPtr;
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGManagedISKMComponent::GetComponent);
+	return Cast<UInstancedSkinnedMeshComponent>(GeneratedComponent.Get());
 }
 
 void UPCGManagedISKMComponent::SetComponent(UInstancedSkinnedMeshComponent* InComponent)
 {
 	GeneratedComponent = InComponent;
-	CachedRawComponentPtr = InComponent;
-}
-
-void UPCGManagedSplineMeshComponent::ForgetComponent()
-{
-	Super::ForgetComponent();
-	CachedRawComponentPtr = nullptr;
 }
 
 USplineMeshComponent* UPCGManagedSplineMeshComponent::GetComponent() const
 {
-	if (!CachedRawComponentPtr)
-	{
-		USplineMeshComponent* GeneratedComponentPtr = Cast<USplineMeshComponent>(GeneratedComponent.Get());
-
-		// Implementation note:
-		// There is no surefire way to make sure that we can use the raw pointer UNLESS it is from the same owner
-		if (GeneratedComponentPtr && Cast<UPCGComponent>(GetOuter()) && GeneratedComponentPtr->GetOwner() == Cast<UPCGComponent>(GetOuter())->GetOwner())
-		{
-			CachedRawComponentPtr = GeneratedComponentPtr;
-		}
-
-		return GeneratedComponentPtr;
-	}
-
-	return CachedRawComponentPtr;
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGManagedSplineMeshComponent::GetComponent);
+	return Cast<USplineMeshComponent>(GeneratedComponent.Get());
 }
 
 void UPCGManagedSplineMeshComponent::SetComponent(USplineMeshComponent* InComponent)
 {
 	GeneratedComponent = InComponent;
-	CachedRawComponentPtr = InComponent;
 }

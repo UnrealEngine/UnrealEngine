@@ -24,7 +24,6 @@ public:
 	virtual void ResetComponent() override { /* Does nothing, but implementation is required to support reuse. */ }
 	virtual bool SupportsComponentReset() const override { return true; }
 	virtual void MarkAsReused() override;
-	virtual void ForgetComponent() override;
 	//~End UPCGManagedComponents interface
 
 	PCGGEOMETRYSCRIPTINTEROP_API UDynamicMeshComponent* GetComponent() const;
@@ -36,9 +35,6 @@ public:
 protected:
 	UPROPERTY(Transient)
 	uint64 DataUID = -1;
-
-	// Cached raw pointer to UDynamicMeshComponent
-	mutable UDynamicMeshComponent* CachedRawComponentPtr = nullptr;
 };
 
 namespace PCGDynamicMeshManagedComponent

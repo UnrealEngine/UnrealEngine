@@ -310,7 +310,6 @@ public:
 	virtual bool SupportsComponentReset() const override { return true; }
 	virtual void MarkAsUsed() override;
 	virtual void MarkAsReused() override;
-	virtual void ForgetComponent() override;
 	//~End UPCGManagedComponents interface
 
 	UPCGProceduralISMComponent* GetComponent() const;
@@ -336,9 +335,6 @@ protected:
 
 	UPROPERTY(Transient)
 	uint64 SettingsUID = -1; // purposefully a value that will never happen in data
-
-	// Cached raw pointer to ISM component
-	mutable UPCGProceduralISMComponent* CachedRawComponentPtr = nullptr;
 };
 
 namespace PCGManagedProceduralISMComponent
