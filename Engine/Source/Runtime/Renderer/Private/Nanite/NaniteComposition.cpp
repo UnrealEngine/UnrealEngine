@@ -515,6 +515,11 @@ FCustomDepthContext InitCustomDepthStencilContext(
 
 	if (Output.bComputeExport)
 	{
+		if (!CustomDepthTextures.Depth->HasBeenProduced())
+		{
+			AddClearDepthStencilPass(GraphBuilder, CustomDepthTextures.Depth, CustomDepthTextures.DepthAction, CustomDepthTextures.StencilAction);
+		}
+
 		Output.InputDepth = CustomDepthTextures.Depth;
 		Output.InputStencilSRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateWithPixelFormat(CustomDepthTextures.Depth, PF_X24_G8));
 
