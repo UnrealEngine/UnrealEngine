@@ -24,6 +24,19 @@ public:
 	static void BeginQuickRender(const UMovieGraphQuickRenderSettings& InQuickRenderSettings);
 
 private:
+	/** Data that was cached prior to PIE starting. */
+	struct FCachedPrePieData
+	{
+		/**
+		 * Level sequence actors which had their AutoPlay setting turned ON prior to PIE (this setting needs to be turned OFF during PIE). This
+		 * setting will be restored to ON after PIE ends.
+		 */
+		TArray<TWeakObjectPtr<class ALevelSequenceActor>> ModifiedLevelSequenceActors;
+		
+		/** The cameras that were selected. When PIE starts, the Outliner selection is cleared out, so it needs to be cached prior to PIE. */
+		TArray<TWeakObjectPtr<ACameraActor>> SelectedCameras;
+	};
+	
 	/**
 	 * Gets the graph that should be used for the quick render. This will be a duplicate of either the user-specified graph or the default quick render graph.
 	 * OutOriginalToDupeMap will provide a mapping of the pre-duplicate -> duplicate graphs (may contain multiple graphs if subgraphs are involved).
@@ -41,6 +54,15 @@ private:
 
 	/** Injects a new node in the furthest-downstream position within the specified branch in the duplicated graph. */
 	static UMovieGraphNode* InjectNodeIntoBranch(const TSubclassOf<UMovieGraphNode> NodeType, const FName& InBranchName);
+
+	/** Determines if the prerequisites for the given mode are met. */
+	static bool AreModePrerequisitesMet(const EMovieGraphQuickRenderMode QuickRenderMode);
+
+	/** Caches any necessary data before PIE starts. Stored in the CachedPrePieData member variable. */
+	static void CachePrePieData(UWorld* InEditorWorld);
+
+	/** Handles restoring data after PIE ends. */
+	static void RestorePrePieData();
 
 	/**
 	 * Populates TemporaryLevelSequence with the current level sequence, or sets up a new level sequence for rendering (depending on the mode that
@@ -64,6 +86,6 @@ private:
 	/** The level sequence that is being used by Quick Render. In some cases this may be made specifically for a quick render, in other cases it may be a level sequence that existed before. */
 	inline static TStrongObjectPtr<ULevelSequence> TemporaryLevelSequence = nullptr;
 
-	/** Level sequence actors which had their AutoPlay settings turned off prior to render, and need to be turned back on again after the render finishes. */
-	inline static TArray<TWeakObjectPtr<class ALevelSequenceActor>> ModifiedLevelSequenceActors;
+	/** Any data that needed to be cached prior to starting PIE. */
+	inline static FCachedPrePieData CachedPrePieData;
 };

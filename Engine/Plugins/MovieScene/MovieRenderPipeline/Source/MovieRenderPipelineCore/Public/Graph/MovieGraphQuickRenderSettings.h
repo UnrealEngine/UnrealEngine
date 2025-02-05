@@ -66,6 +66,7 @@ enum class EMovieGraphQuickRenderViewportLookFlags : uint8
 	Ocio		= 1 << 0 UMETA(DisplayName = "OCIO"),
 	ShowFlags	= 1 << 1,
 	ViewMode	= 1 << 2,
+	Visibility	= 1 << 3,
 };
 ENUM_CLASS_FLAGS(EMovieGraphQuickRenderViewportLookFlags)
 
