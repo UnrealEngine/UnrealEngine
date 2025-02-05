@@ -5,28 +5,12 @@
 #include "AssetRegistry/AssetData.h"
 #include "PackageDependencyData.h"
 
-namespace UE::AssetRegistry::Private
-{
-
-enum class EOptionalBool : uint8
-{
-	Unset,
-	False,
-	True,
-	Max = EOptionalBool::True,
-};
-
-}
-FArchive& operator<<(FArchive& Ar, UE::AssetRegistry::Private::EOptionalBool& Value);
-UE::AssetRegistry::Private::EOptionalBool BoolToOptionalBool(bool bValue);
-
 class FDiskCachedAssetData
 {
 public:
 	FDateTime ModificationTime; // Modification time of the asset last time it was discovered
 	FDateTime LastGatheredTime;  // The last time this asset was discovered during a scan 
 	FName Extension;
-	UE::AssetRegistry::Private::EOptionalBool HasMarkOfTheWeb = UE::AssetRegistry::Private::EOptionalBool::Unset;
 	TArray<FAssetData> AssetDataList;
 	FPackageDependencyData DependencyData;
 
@@ -49,7 +33,6 @@ public:
 		Ar << ModificationTime;
 		Ar << LastGatheredTime;
 		Ar << Extension;
-		Ar << HasMarkOfTheWeb;
 	
 		int32 AssetDataCount = AssetDataList.Num();
 		Ar << AssetDataCount;
@@ -76,21 +59,3 @@ public:
 		return Result;
 	}
 };
-
-inline FArchive& operator<<(FArchive& Ar, UE::AssetRegistry::Private::EOptionalBool& Value)
-{
-	using namespace UE::AssetRegistry::Private;
-	uint8 ValueInt = static_cast<uint8>(Value);
-	Ar << ValueInt;
-	if (Ar.IsLoading())
-	{
-		Value = ValueInt <= (uint8)EOptionalBool::Max ? (EOptionalBool)ValueInt : EOptionalBool::Unset;
-	}
-	return Ar;
-}
-
-inline UE::AssetRegistry::Private::EOptionalBool BoolToOptionalBool(bool bValue)
-{
-	using namespace UE::AssetRegistry::Private;
-	return bValue ? EOptionalBool::True : EOptionalBool::False;
-}
