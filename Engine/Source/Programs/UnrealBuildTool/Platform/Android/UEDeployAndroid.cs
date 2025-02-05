@@ -4597,9 +4597,10 @@ namespace UnrealBuildTool
 			}
 
 			// Initialize UPL contexts for each architecture enabled
-			UPL.Init(NDKArches, bForDistribution, EngineDirectory, IntermediateAndroidPath, ProjectDirectory, Configuration.ToString(), bSkipGradleBuild, bPerArchBuildDir: true, ArchRemapping: ArchRemapping);
 			UPL.SetGlobalContextVariable("AndroidPackageName", PackageName);
 			UPL.SetGlobalContextVariable("CookFlavor", CookFlavor);
+			UPL.Init(NDKArches, bForDistribution, EngineDirectory, IntermediateAndroidPath, ProjectDirectory, Configuration.ToString(), bSkipGradleBuild, bPerArchBuildDir: true, ArchRemapping: ArchRemapping);
+			
 
 			Dictionary<string, int> NDKArchToCompileSDK = new Dictionary<string, int>();
 			foreach (UnrealArch Arch in Architectures.Architectures)
