@@ -28,8 +28,6 @@ class UMaterialGraphNode_Composite : public UMaterialGraphNode
 
 	//~ Begin UEdGraphNode Interface.
 	virtual UObject* GetJumpTargetForDoubleClick() const override;
-	virtual bool CanJumpToDefinition() const override;
-	virtual void JumpToDefinition() const override;
 	virtual void DestroyNode() override; 
 	virtual void PrepareForCopying() override;
 	virtual void PostPasteNode() override; 

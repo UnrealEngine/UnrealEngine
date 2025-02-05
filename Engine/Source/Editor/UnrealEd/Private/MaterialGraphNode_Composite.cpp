@@ -59,19 +59,6 @@ UObject* UMaterialGraphNode_Composite::GetJumpTargetForDoubleClick() const
 	return BoundGraph;
 }
 
-bool UMaterialGraphNode_Composite::CanJumpToDefinition() const
-{
-	return GetJumpTargetForDoubleClick() != nullptr;
-}
-
-void UMaterialGraphNode_Composite::JumpToDefinition() const
-{
-	if (UObject* HyperlinkTarget = GetJumpTargetForDoubleClick())
-	{
-		FMaterialEditorUtilities::BringFocusAttentionOnObject(HyperlinkTarget);
-	}
-}
-
 void UMaterialGraphNode_Composite::DestroyNode()
 {
 	UEdGraph* GraphToRemove = BoundGraph;

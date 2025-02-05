@@ -74,6 +74,8 @@ public:
 	virtual uint32 GetPinMaterialType(const UEdGraphPin* Pin) const override;
 	virtual void PinDefaultValueChanged(UEdGraphPin* Pin) override;
 	virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
+	virtual bool CanJumpToDefinition() const override;
+	virtual void JumpToDefinition() const override;
 	//~ End UEdGraphNode Interface.
 
 	//~ Begin UMaterialGraphNode_Base Interface

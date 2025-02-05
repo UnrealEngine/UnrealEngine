@@ -53,6 +53,7 @@
 #include "Framework/Commands/GenericCommands.h"
 #include "ScopedTransaction.h"
 #include "MaterialNodes/SGraphNodeMaterialBase.h"
+#include "SourceCodeNavigation.h"
 
 #define LOCTEXT_NAMESPACE "MaterialGraphNode"
 
@@ -488,6 +489,11 @@ void UMaterialGraphNode::GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeCo
 		// Break all links
 		{
 			NodeSection.AddMenuEntry(FGraphEditorCommands::Get().BreakNodeLinks);
+
+			if (Context->Node->CanJumpToDefinition())
+			{
+				NodeSection.AddMenuEntry(FGraphEditorCommands::Get().GoToDefinition);
+			}
 		}
 
 		// Separate the above frequently used options from the below less frequently used common options
@@ -648,6 +654,16 @@ void UMaterialGraphNode::PinDefaultValueChanged(UEdGraphPin* Pin)
 TSharedPtr<SGraphNode> UMaterialGraphNode::CreateVisualWidget()
 {
 	return SNew(SGraphNodeMaterialBase, this);
+}
+
+bool UMaterialGraphNode::CanJumpToDefinition() const
+{
+	return true;
+}
+
+void UMaterialGraphNode::JumpToDefinition() const
+{
+	FSourceCodeNavigation::NavigateToClass(MaterialExpression->GetClass());
 }
 
 void UMaterialGraphNode::CreateInputPins()

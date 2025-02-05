@@ -729,6 +729,9 @@ private:
 	/** Create array of derived material instances used in conjunction with preview material in material stats */
 	void CreateDerivedMaterialInstancesPreviews();
 
+	/** Returns nullptr if nothing selected */
+	UMaterialGraphNode* GetFirstSelectedGraphNode() const;
+
 public:
 private:
 	/**
@@ -856,6 +859,11 @@ private:
 	void OnGoToDocumentation();
 	/** Can we open documentation for the selected node */
 	bool CanGoToDocumentation();
+
+	/** Open C++ header for the selected node class */
+	void OnGoToDefinition();
+	/** Can we open the C++ header for the selected node */
+	bool CanGoToDefinition() const;
 
 	/** Util to try and get doc link for the currently selected node */
 	FString GetDocLinkForSelectedNode();

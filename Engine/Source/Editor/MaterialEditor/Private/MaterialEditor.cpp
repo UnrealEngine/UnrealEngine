@@ -5632,6 +5632,27 @@ bool FMaterialEditor::CanGoToDocumentation()
 	return !DocumentationLink.IsEmpty();
 }
 
+void FMaterialEditor::OnGoToDefinition()
+{
+	if (UMaterialGraphNode* Node = GetFirstSelectedGraphNode())
+	{
+		if (Node->CanJumpToDefinition())
+		{
+			Node->JumpToDefinition();
+		}
+	}
+}
+
+bool FMaterialEditor::CanGoToDefinition() const
+{
+	if (UMaterialGraphNode* Node = GetFirstSelectedGraphNode())
+	{
+		return Node->CanJumpToDefinition();
+	}
+
+	return false;
+}
+
 void FMaterialEditor::RenameAssetFromRegistry(const FAssetData& InAddedAssetData, const FString& InNewName)
 {
 	// Grab the asset class, it will be checked for being a material function.
@@ -6912,6 +6933,20 @@ void FMaterialEditor::CreateDerivedMaterialInstancesPreviews()
 	MaterialStatsManager->SetMaterialsDisplayNames(DisplayNames);
 }
 
+UMaterialGraphNode* FMaterialEditor::GetFirstSelectedGraphNode() const
+{
+	const FGraphPanelSelectionSet SelectedNodes = GetSelectedNodes();
+	for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
+	{
+		if (UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(*NodeIt))
+		{
+			return GraphNode;
+		}
+	}
+
+	return nullptr;
+}
+
 void FMaterialEditor::UpdateMaterialAfterGraphChange()
 {
 	FlushRenderingCommands();
@@ -7863,6 +7898,11 @@ TSharedRef<SGraphEditor> FMaterialEditor::CreateGraphEditorWidget(TSharedRef<cla
 			FExecuteAction::CreateSP(this, &FMaterialEditor::OnCreateComponentMaskNode)
 			);
 
+		GraphEditorCommands->MapAction(FGraphEditorCommands::Get().GoToDefinition,
+									   FExecuteAction::CreateSP(this, &FMaterialEditor::OnGoToDefinition),
+									   FCanExecuteAction::CreateSP(this, &FMaterialEditor::CanGoToDefinition)
+									   );
+
 		GraphEditorCommands->MapAction(FGraphEditorCommands::Get().GoToDocumentation,
 			FExecuteAction::CreateSP(this, &FMaterialEditor::OnGoToDocumentation),
 			FCanExecuteAction::CreateSP(this, &FMaterialEditor::CanGoToDocumentation)
@@ -8289,11 +8329,7 @@ void FMaterialEditor::OnNodeDoubleClicked(class UEdGraphNode* Node)
 {
 	UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(Node);
 
-	if (Node && Node->CanJumpToDefinition())
-	{
-		Node->JumpToDefinition();
-	}
-	else if (GraphNode && GraphNode->MaterialExpression)
+	if (GraphNode && GraphNode->MaterialExpression)
 	{
 		TOptional<FLinearColor> InitialColor;
 		bool bCanEditAlpha = true;
@@ -8378,6 +8414,19 @@ void FMaterialEditor::OnNodeDoubleClicked(class UEdGraphNode* Node)
 		else if (GraphNode->MaterialExpression->IsA<UMaterialExpressionNamedRerouteUsage>())
 		{
 			OnSelectNamedRerouteDeclaration();
+		}
+		else if (GraphNode->MaterialExpression->IsA<UMaterialExpressionComposite>())
+		{
+			if (UMaterialGraphNode_Composite* CompositeGraphNode = Cast<UMaterialGraphNode_Composite>(GraphNode))
+			{
+				if (CompositeGraphNode->GetJumpTargetForDoubleClick())
+				{
+					if (UObject* HyperlinkTarget = CompositeGraphNode->GetJumpTargetForDoubleClick())
+					{
+						FMaterialEditorUtilities::BringFocusAttentionOnObject(HyperlinkTarget);
+					}
+				}
+			}
 		}
 	}
 }
