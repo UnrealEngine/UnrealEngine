@@ -25,14 +25,20 @@ void ALearningAgentsGymBase::Initialize()
 	{
 		LearningComponent->InitializeLearningComponent();
 	}
+	
+	OnGymInitialized.Broadcast();
 }
 
 void ALearningAgentsGymBase::Reset()
 {
+	OnBeginGymReset.Broadcast();
+
 	for (TScriptInterface<ILearningAgentsLearningComponentInterface>& LearningComponent : LearningComponents)
 	{
 		LearningComponent->ResetLearningComponent();
 	}
+
+	OnPostGymReset.Broadcast();
 }
 
 void ALearningAgentsGymBase::GetRandomStream(FRandomStream& OutRandomStream) const

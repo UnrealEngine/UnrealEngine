@@ -10,6 +10,10 @@
 #define INVALID_GYM_VECTOR (FVector::ZeroVector)
 #define INVALID_GYM_ROTATOR (FRotator::ZeroRotator)
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnGymInitializedSignature);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnBeginGymResetSignature);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnPostGymResetSignature);
+
 class ILearningAgentsLearningComponentInterface;
 
 /**
@@ -30,6 +34,19 @@ public:
 	/** Resets the gym for a new training episode. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
 	void Reset();
+
+public:
+	/** Event called at a gym's initialization. */
+	UPROPERTY(BlueprintAssignable, Category = "LearningAgents")
+	FOnGymInitializedSignature OnGymInitialized;
+
+	/** Event called at the start of a gym's reset. */
+	UPROPERTY(BlueprintAssignable, Category = "LearningAgents")
+	FOnBeginGymResetSignature OnBeginGymReset;
+
+	/** Event called at the end of a gym's reset. */
+	UPROPERTY(BlueprintAssignable, Category = "LearningAgents")
+	FOnPostGymResetSignature OnPostGymReset;
 
 public:
 	/** Retrieves the current random stream used by the Gym.*/
