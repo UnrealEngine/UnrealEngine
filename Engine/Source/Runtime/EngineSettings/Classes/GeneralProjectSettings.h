@@ -103,11 +103,15 @@ class UGeneralProjectSettings
 	UPROPERTY(config, EditAnywhere, Category = Settings)
 	float FOVForFakeStereoRenderingDevice;
 
-	/* Determines the how much of -emulatestereo FOV is above the horizontal plane (0-1) - usually helmets have a larger FOV down than up, so this value is less than 0.5 */
-	UPROPERTY(config, EditAnywhere, Category = Settings)
+	/* Determines how much of -emulatestereo FOV is above the horizontal plane (0-1) - usually helmets have a larger FOV down than up, so this value is less than 0.5. */
+	UPROPERTY(config, EditAnywhere, Category = Settings, meta = (
+		ClampMin = "0.01",
+		ClampMax = "0.99"))
 	float TopFOVRatioForFakeStereoRenderingDevice;
 
-	/* Determines difference between left and eyes -emulatestereo FOVs. If 0, they are the same (their FOVs are symmetric), the closer to 1, the more each eye is looking towards its side. Usable values are in 0 - 0.4 range. */
-	UPROPERTY(config, EditAnywhere, Category = Settings)
+	/* Determines difference between left and eyes horizontal -emulatestereo FOVs. If 0, they are the same (their FOVs are symmetric), the closer to 1, the more each eye is looking towards its side. Reasonable values are in 0 - 0.4 range. */
+	UPROPERTY(config, EditAnywhere, Category = Settings, meta=(
+		ClampMin="-0.99",
+		ClampMax="0.99"))
 	float DifferenceBetweenEyesForFakeStereoRenderingDevice;
 };

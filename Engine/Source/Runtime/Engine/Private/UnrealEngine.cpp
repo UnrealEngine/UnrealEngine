@@ -3989,7 +3989,8 @@ public:
 	{
 		float AngleUp = TopFOVRatio * FOVInDegrees;
 		float AngleDown = -(1.0f - TopFOVRatio) * FOVInDegrees;
-		// setup for monoscopic by default
+
+		// Use sane default values
 		float AngleRight = 0.5f * FOVInDegrees;
 		float AngleLeft = -0.5f * FOVInDegrees;
 
@@ -4005,6 +4006,15 @@ public:
 		{
 			AngleLeft = -(SecondaryEyeCoeff) * FOVInDegrees;
 			AngleRight = PrimaryEyeCoeff * FOVInDegrees;
+		}
+
+		// Needed for frustum culling in instanced stereo or mobile-multi view
+		else if (ViewIndex == eSSE_MONOSCOPIC)
+		{
+			// Use the leftmost AngleLeft and the rightmost AngleRight
+			float MaxEyeCoeff = FMath::Max(PrimaryEyeCoeff, SecondaryEyeCoeff);
+			AngleLeft = -(MaxEyeCoeff) * FOVInDegrees;
+			AngleRight = MaxEyeCoeff * FOVInDegrees;
 		}
 
 		AngleUp = tan(FMath::DegreesToRadians(AngleUp));
