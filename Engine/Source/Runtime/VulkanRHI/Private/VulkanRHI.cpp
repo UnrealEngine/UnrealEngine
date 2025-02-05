@@ -1400,6 +1400,11 @@ void* FVulkanDynamicRHI::RHIGetVkInstanceProcAddr(const char* InName) const
 	return (void*)VulkanRHI::vkGetInstanceProcAddr(Instance, InName);
 }
 
+void* FVulkanDynamicRHI::RHIGetVkInstanceGlobalProcAddr(const char* InName) const
+{
+	return (void*)VulkanRHI::vkGetInstanceProcAddr(nullptr, InName);
+}
+
 VkFormat FVulkanDynamicRHI::RHIGetSwapChainVkFormat(EPixelFormat InFormat) const
 {
 	// UE renders a gamma-corrected image so we need to use an sRGB format if available

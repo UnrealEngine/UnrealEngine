@@ -51,6 +51,11 @@ struct IVulkanDynamicRHI : public FDynamicRHI
 	virtual bool             RHIDoesAdapterMatchDevice(const void* InAdapterId) const = 0;
 	virtual void*            RHIGetVkDeviceProcAddr(const char* InName) const = 0;
 	virtual void*            RHIGetVkInstanceProcAddr(const char* InName) const = 0;
+	/**
+	 * Version of RHIGetVkInstanceProcAddr that uses nullptr as the instance argument.
+	 * See vkGetInstanceProcAddr manpage for distinction between "global" and non-global commands.
+	 */
+	virtual void*            RHIGetVkInstanceGlobalProcAddr(const char* InName) const = 0;
 	virtual VkFormat         RHIGetSwapChainVkFormat(EPixelFormat InFormat) const = 0;
 	virtual bool             RHISupportsEXTFragmentDensityMap2() const = 0;
 
