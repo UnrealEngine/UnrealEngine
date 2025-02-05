@@ -12,7 +12,7 @@ struct FSkeletalMaterial;
 /**
  * Outfit asset for character clothing and simulation.
  */
-UCLASS(Experimental, HideCategories = Object, BlueprintType)
+UCLASS(Experimental, HideCategories = Object, BlueprintType, PrioritizeCategories = ("Dataflow"))
 class CHAOSOUTFITASSETENGINE_API UChaosOutfitAsset final : public UChaosClothAssetBase
 {
 	GENERATED_BODY()

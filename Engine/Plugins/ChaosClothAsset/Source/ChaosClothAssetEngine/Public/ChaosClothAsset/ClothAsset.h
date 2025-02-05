@@ -38,7 +38,7 @@ ENUM_CLASS_FLAGS(EClothAssetAsyncProperties);
 /**
  * Cloth asset for pattern based simulation.
  */
-UCLASS(hidecategories = Object, BlueprintType)
+UCLASS(hidecategories = Object, BlueprintType, PrioritizeCategories = ("Dataflow"))
 class CHAOSCLOTHASSETENGINE_API UChaosClothAsset : public UChaosClothAssetBase
 {
 	GENERATED_BODY()
