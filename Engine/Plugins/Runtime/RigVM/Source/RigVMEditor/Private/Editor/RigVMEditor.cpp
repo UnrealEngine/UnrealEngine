@@ -470,7 +470,7 @@ const FName FRigVMEditorBase::GetEditorModeName() const
 
 UBlueprint* FRigVMEditorBase::GetBlueprintObj() const
 {
-	const TArray<UObject*>& EditingObjs = GetEditingObjects();
+	const TArray<UObject*>& EditingObjs = GetEditingBlueprints();
 	for (UObject* Obj : EditingObjs)
 	{
 		if (Obj->IsA<URigVMBlueprint>()) 
@@ -3142,7 +3142,7 @@ void FRigVMEditorBase::ExtendMenu()
 
 	// add extensible menu if exists
 	FRigVMEditorModule& RigVMEditorModule = FModuleManager::LoadModuleChecked<FRigVMEditorModule>("RigVMEditor");
-	AddMenuExtender(RigVMEditorModule.GetMenuExtensibilityManager()->GetAllExtenders(GetToolkitCommands(), GetEditingObjects()));
+	AddMenuExtender(RigVMEditorModule.GetMenuExtensibilityManager()->GetAllExtenders(GetToolkitCommands(), GetEditingBlueprints()));
 }
 
 void FRigVMEditorBase::ExtendToolbar()
@@ -3161,7 +3161,7 @@ void FRigVMEditorBase::ExtendToolbar()
 	AddToolbarExtender(ToolbarExtender);
 
 	FRigVMEditorModule& RigVMEditorModule = FModuleManager::LoadModuleChecked<FRigVMEditorModule>("RigVMEditor");
-	AddToolbarExtender(RigVMEditorModule.GetToolBarExtensibilityManager()->GetAllExtenders(GetToolkitCommands(), GetEditingObjects()));
+	AddToolbarExtender(RigVMEditorModule.GetToolBarExtensibilityManager()->GetAllExtenders(GetToolkitCommands(), GetEditingBlueprints()));
 
 	TArray<FRigVMEditorModule::FRigVMEditorToolbarExtender> ToolbarExtenderDelegates = RigVMEditorModule.GetAllRigVMEditorToolbarExtenders();
 

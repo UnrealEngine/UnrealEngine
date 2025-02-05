@@ -51,7 +51,7 @@ protected:
 #endif
 	virtual TSharedPtr<FApplicationMode> CreateEditorMode() override;
 	virtual const FName GetEditorAppName() const override;
-	virtual const TArray< UObject* >& GetEditingObjects() const override { return FBlueprintEditor::GetEditingObjects(); }
+	virtual const TArray< UObject* >& GetEditingBlueprints() const override { return FBlueprintEditor::GetEditingObjects(); }
 	virtual void OnGraphEditorFocused(const TSharedRef<SGraphEditor>& InGraphEditor) override;
 	virtual const TSharedRef<IToolkitHost> GetToolkitHost() const override { return FBlueprintEditor::GetToolkitHost(); }
 	virtual bool IsHosted() const override { return FBlueprintEditor::IsHosted(); }

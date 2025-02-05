@@ -159,13 +159,22 @@ UControlRigBlueprint* GetControlRigBlueprintFromContext(const UUnrealEdViewportT
 			if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient =
 					StaticCastSharedPtr<FAnimationViewportClient>(Viewport->GetViewportClient()))
 			{
+#if WITH_RIGVMLEGACYEDITOR
 				if (AnimViewportClient->GetAssetEditorToolkit()->IsBlueprintEditor())
 				{
-					const TSharedRef<FControlRigEditor>& Editor =
-						StaticCastSharedRef<FControlRigEditor>(AnimViewportClient->GetAssetEditorToolkit());
+					const TSharedRef<FBlueprintEditor>& BlueprintEditor =
+						StaticCastSharedRef<FBlueprintEditor>(AnimViewportClient->GetAssetEditorToolkit());
 
-					return Cast<UControlRigBlueprint>(Editor->FRigVMEditorBase::GetBlueprintObj());
+					return Cast<UControlRigBlueprint>(BlueprintEditor->GetBlueprintObj());
 				}
+#else
+				// TODO sara-s Figure out another way to make sure this is a ControlRigEditor
+				// Possibly getting the EditingObjects from the AssetEditorToolkit and checking if its a ControlRigBlueprint
+				const TSharedRef<FControlRigEditor>& Editor =
+					StaticCastSharedRef<FControlRigEditor>(AnimViewportClient->GetAssetEditorToolkit());
+
+				return Cast<UControlRigBlueprint>(Editor->FRigVMEditorBase::GetBlueprintObj());
+#endif
 			}
 		}
 	}

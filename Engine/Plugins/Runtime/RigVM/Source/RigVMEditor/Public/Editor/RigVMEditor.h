@@ -124,7 +124,7 @@ public:
 #endif
 	virtual TSharedPtr<FApplicationMode> CreateEditorMode() = 0;
 	virtual const FName GetEditorAppName() const = 0;
-	virtual const TArray< UObject* >& GetEditingObjects() const = 0;
+	virtual const TArray< UObject* >& GetEditingBlueprints() const = 0;
 	virtual const TSharedRef<IToolkitHost> GetToolkitHost() const = 0;
 	virtual bool IsHosted() const = 0;
 	virtual void BringToolkitToFrontImpl() = 0;
