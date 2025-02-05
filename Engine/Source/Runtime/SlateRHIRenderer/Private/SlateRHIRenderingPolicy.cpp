@@ -753,8 +753,8 @@ void SetSlateClipping(FRHICommandList& RHICmdList, const FSlateClippingOp* Clipp
 		{
 			ScissorRect.Left   = FMath::Clamp(ScissorRect.Left + ElementOffset.X, (float)ViewportRect.Min.X, (float)ViewportRect.Max.X);
 			ScissorRect.Top    = FMath::Clamp(ScissorRect.Top  + ElementOffset.Y, (float)ViewportRect.Min.Y, (float)ViewportRect.Max.Y);
-			ScissorRect.Right  = FMath::Clamp(ScissorRect.Right,  ScissorRect.Left, (float)ViewportRect.Max.X);
-			ScissorRect.Bottom = FMath::Clamp(ScissorRect.Bottom, ScissorRect.Top,  (float)ViewportRect.Max.Y);
+			ScissorRect.Right  = FMath::Clamp(ScissorRect.Right + ElementOffset.X,  ScissorRect.Left, (float)ViewportRect.Max.X);
+			ScissorRect.Bottom = FMath::Clamp(ScissorRect.Bottom + ElementOffset.Y, ScissorRect.Top,  (float)ViewportRect.Max.Y);
 			return ScissorRect;
 		};
 
