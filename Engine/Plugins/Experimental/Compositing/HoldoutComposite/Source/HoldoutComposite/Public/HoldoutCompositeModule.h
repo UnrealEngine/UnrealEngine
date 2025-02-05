@@ -4,8 +4,11 @@
 
 #include "Modules/ModuleInterface.h"
 #include "Logging/LogMacros.h"
+#include "Stats/Stats.h"
 
 HOLDOUTCOMPOSITE_API DECLARE_LOG_CATEGORY_EXTERN(LogHoldoutComposite, Log, All);
+
+DECLARE_STATS_GROUP(TEXT("HoldoutComposite"), STATGROUP_HoldoutComposite, STATCAT_Advanced);
 
 class FHoldoutCompositeModule : public IModuleInterface
 {

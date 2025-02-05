@@ -6,12 +6,25 @@
 #include "HoldoutCompositeSettings.h"
 
 #include "Components/PrimitiveComponent.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Engine/Texture.h"
+#include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "SceneView.h"
 #include "UObject/UObjectIterator.h"
 
+#if WITH_EDITOR
+#include "Editor.h"
+#include "LevelEditorViewport.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(HoldoutComposite)
+
+DECLARE_CYCLE_STAT(TEXT("HoldoutComp - Actor Tick"), STAT_HoldoutComposite_Actor_Tick, STATGROUP_HoldoutComposite);
+DECLARE_CYCLE_STAT(TEXT("HoldoutComp - Actor EndOfFrame Update"), STAT_HoldoutComposite_Actor_EndOfFrameUpdate, STATGROUP_HoldoutComposite);
 
 namespace UE
 {
@@ -89,24 +102,154 @@ void AHoldoutComposite::PostActorCreated()
 
 void AHoldoutComposite::PostRegisterAllComponents()
 {
+	using namespace UE::HoldoutComposite::Private;
+
 	Super::PostRegisterAllComponents();
 
-	RegisterCompositeImpl();
+	if (IsActive())
+	{
+		ApplyAllState();
+	}
+
+	/*
+	* NOTE: We must (unfortunately) rely on this after-tick event to update the view matrix projection,
+	* since viewport camera transform updates after ticking all world objects.
+	*
+	* The CompositePlane plugin updated this information on tick, but a lag becomes visible when
+	* piloting the source projection camera for example.
+	*/
+	OnWorldPreSendAllEndOfFrameUpdatesHandle = FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.AddUObject(this, &AHoldoutComposite::EndOfFrameUpdate);
+
 }
 
 void AHoldoutComposite::PostUnregisterAllComponents()
 {
-	Super::PostUnregisterAllComponents();
+	using namespace UE::HoldoutComposite::Private;
 
-	UnregisterCompositeImpl();
+	FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.Remove(OnWorldPreSendAllEndOfFrameUpdatesHandle);
+
+	RemoveAllState();
+
+	Super::PostUnregisterAllComponents();
 }
 
-void AHoldoutComposite::Tick(float DeltaSeconds)
+void AHoldoutComposite::Tick(float DeltaTime)
 {
-	Super::Tick(DeltaSeconds);
+	Super::Tick(DeltaTime);
 
-	constexpr bool bIsTick = true;
-	RegisterCompositeImpl(bIsTick);
+	SCOPE_CYCLE_COUNTER(STAT_HoldoutComposite_Actor_Tick);
+
+	if (IsActive() && UE::HoldoutComposite::Private::GRegisterPrimitivesOnTick)
+	{
+		UHoldoutCompositeSubsystem* Subsystem = UWorld::GetSubsystem<UHoldoutCompositeSubsystem>(GetWorld());
+
+		if (ensureMsgf(IsValid(Subsystem), TEXT("Unexpected invalid holdout composite subsystem.")))
+		{
+			Subsystem->RegisterPrimitives(UE::HoldoutComposite::Private::GetPrimitives(CompositeMeshActors));
+		}
+	}
+}
+
+void AHoldoutComposite::EndOfFrameUpdate(UWorld* InWorld)
+{
+	SCOPE_CYCLE_COUNTER(STAT_HoldoutComposite_Actor_EndOfFrameUpdate);
+
+	if (!IsActive())
+	{
+		return;
+	}
+
+	// Only update materials once per frame
+	if (PreviousFrameCounter == GFrameCounter)
+	{
+		return;
+	}
+	else
+	{
+		PreviousFrameCounter = GFrameCounter;
+	}
+
+	if (bCompositeTextureProjection)
+	{
+		bool bUpdateViewProjection = false;
+
+		FMinimalViewInfo DesiredView;
+		FMatrix ViewMatrix, ProjectionMatrix, ViewProjectionMatrix;
+
+		TStrongObjectPtr<ACameraActor> CameraActor = ProjectionCamera.Pin();
+		if (CameraActor.IsValid())
+		{
+			if (UCameraComponent* CameraComponent = CameraActor->GetCameraComponent())
+			{
+				CameraComponent->GetCameraView(FApp::GetDeltaTime(), DesiredView);
+
+				UGameplayStatics::GetViewProjectionMatrix(DesiredView, ViewMatrix, ProjectionMatrix, ViewProjectionMatrix);
+				bUpdateViewProjection = true;
+			}
+		}
+		else if (const APlayerController* PlayerController = GetWorld()->GetFirstPlayerController())
+		{
+			if (AActor* ViewTarget = PlayerController->GetViewTarget())
+			{
+				UGameplayStatics::CalculateViewProjectionMatricesFromViewTarget(ViewTarget, ViewMatrix, ProjectionMatrix, ViewProjectionMatrix);
+				bUpdateViewProjection = true;
+			}
+		}
+#if WITH_EDITOR
+		else if (GCurrentLevelEditingViewportClient)
+		{
+			if (UCameraComponent* CameraComponent = GCurrentLevelEditingViewportClient->GetCameraComponentForView())
+			{
+				CameraComponent->GetCameraView(FApp::GetDeltaTime(), DesiredView);
+
+				UGameplayStatics::GetViewProjectionMatrix(DesiredView, ViewMatrix, ProjectionMatrix, ViewProjectionMatrix);
+				bUpdateViewProjection = true;
+			}
+			else
+			{
+				static FSceneViewFamily::ConstructionValues CVS(nullptr, nullptr, FEngineShowFlags(EShowFlagInitMode::ESFIM_Game));
+				CVS.SetTime(FGameTime::GetTimeSinceAppStart());
+
+				FSceneViewFamilyContext ViewFamily(CVS);
+				FSceneView* View = GCurrentLevelEditingViewportClient->CalcSceneView(&ViewFamily);
+
+				ViewProjectionMatrix = View->ViewMatrices.GetViewProjectionMatrix();
+				bUpdateViewProjection = true;
+			}
+		}
+#endif
+
+#if 0
+		if (CachedViewProjectionMatrix.Equals(ViewProjectionMatrix, UE_SMALL_NUMBER))
+		{
+			bUpdateViewProjection = false;
+		}
+#endif
+
+		if (bUpdateViewProjection)
+		{
+			SetMaterialParameterOnCompositeMeshes(
+				[this, &ViewProjectionMatrix](UMaterialInstanceDynamic* MID)
+				{
+					const FVector4 XPlane{ ViewProjectionMatrix.M[0][0], ViewProjectionMatrix.M[0][1], ViewProjectionMatrix.M[0][2], ViewProjectionMatrix.M[0][3] };
+					const FVector4 YPlane{ ViewProjectionMatrix.M[1][0], ViewProjectionMatrix.M[1][1], ViewProjectionMatrix.M[1][2], ViewProjectionMatrix.M[1][3] };
+					const FVector4 ZPlane{ ViewProjectionMatrix.M[2][0], ViewProjectionMatrix.M[2][1], ViewProjectionMatrix.M[2][2], ViewProjectionMatrix.M[2][3] };
+					const FVector4 WPlane{ ViewProjectionMatrix.M[3][0], ViewProjectionMatrix.M[3][1], ViewProjectionMatrix.M[3][2], ViewProjectionMatrix.M[3][3] };
+
+					MID->SetVectorParameterValue(TEXT("XPlane"), XPlane);
+					MID->SetVectorParameterValue(TEXT("YPlane"), YPlane);
+					MID->SetVectorParameterValue(TEXT("ZPlane"), ZPlane);
+					MID->SetVectorParameterValue(TEXT("WPlane"), WPlane);
+
+					// Also continuously update the composite texture, in case of user changes on composite meshes.
+					// TODO: Could be improved by only updating parameter upon dirty primitive deletages?
+					MID->SetTextureParameterValue(TEXT("CompositeTexture"), CompositeTexture.Get());
+				}
+			);
+
+			CachedViewProjectionMatrix = ViewProjectionMatrix;
+		}
+	}
 }
 
 void AHoldoutComposite::BeginDestroy()
@@ -131,11 +274,11 @@ void AHoldoutComposite::SetIsTemporarilyHiddenInEditor(bool bIsHidden)
 
 	if (IsTemporarilyHiddenInEditor())
 	{
-		UnregisterCompositeImpl();
+		RemoveAllState();
 	}
-	else
+	else if(IsActive())
 	{
-		RegisterCompositeImpl();
+		ApplyAllState();
 	}
 }
 bool AHoldoutComposite::ShouldTickIfViewportsOnly() const
@@ -153,63 +296,149 @@ void AHoldoutComposite::SetEnabled(bool bInEnabled)
 {
 	bIsEnabled = bInEnabled;
 
-	if (bIsEnabled)
+	if (IsActive())
 	{
-		RegisterCompositeImpl();
+		ApplyAllState();
 	}
 	else
 	{
-		UnregisterCompositeImpl();
+		RemoveAllState();
 	}
 }
 
-void AHoldoutComposite::RegisterCompositeImpl(bool bIsTick)
+UTexture* AHoldoutComposite::GetCompositeTexture() const
 {
-	using namespace UE::HoldoutComposite::Private;
+	return CompositeTexture.Get();
+}
 
-	if (GRegisterPrimitivesOnTick != bIsTick)
+void AHoldoutComposite::SetCompositeTexture(UTexture* InCompositeTexture)
+{
+	if (CompositeTexture != InCompositeTexture)
 	{
-		return;
-	}
+		CompositeTexture = InCompositeTexture;
 
-	if (!bIsEnabled)
-	{
-		return;
+		if (IsActive())
+		{
+			ApplyAllState();
+		}
 	}
+}
+
+void AHoldoutComposite::SetEnableOverrideSettings(bool InEnable)
+{
+	if (bEnableOverrideSettings != InEnable)
+	{
+		bEnableOverrideSettings = InEnable;
+
+		UHoldoutCompositeSubsystem* Subsystem = UWorld::GetSubsystem<UHoldoutCompositeSubsystem>(GetWorld());
+
+		if (ensureMsgf(IsValid(Subsystem), TEXT("Unexpected invalid holdout composite subsystem.")))
+		{
+			if (bEnableOverrideSettings)
+			{
+				// We leave the default holdout composite priority at 0, since only be one actor per level is allowed.
+				constexpr int32 DefaultPriority = 0;
+				Subsystem->OverrideCompositeSettings(OverrideSettings, DefaultPriority);
+			}
+			else
+			{
+				Subsystem->ResetCompositeSettings();
+			}
+		}
+	}
+}
+
+bool AHoldoutComposite::GetEnableOverrideSettings() const
+{
+	return bEnableOverrideSettings;
+}
+
+bool AHoldoutComposite::IsActive() const
+{
+	bool bIsActive = bIsEnabled;
 
 #if WITH_EDITOR
 	if (IsTemporarilyHiddenInEditor())
 	{
-		return;
+		bIsActive = false;
 	}
 #endif
 
+	return bIsActive;
+}
+
+void AHoldoutComposite::ApplyAllState()
+{
 	UHoldoutCompositeSubsystem* Subsystem = UWorld::GetSubsystem<UHoldoutCompositeSubsystem>(GetWorld());
+
 	if (IsValid(Subsystem))
 	{
-		if (bOverrideDefaultSettings)
+		Subsystem->RegisterPrimitives(UE::HoldoutComposite::Private::GetPrimitives(CompositeMeshActors));
+
+		if (!CompositePostProcessMaterials.IsEmpty())
+		{
+			Subsystem->SetCompositePostProcessMaterials(CompositePostProcessMaterials);
+		}
+
+		if (bEnableOverrideSettings)
 		{
 			// We leave the default holdout composite priority at 0, since only be one actor per level is allowed.
 			constexpr int32 DefaultPriority = 0;
-			Subsystem->OverrideCompositeSettings(SettingsOverride, DefaultPriority);
+			Subsystem->OverrideCompositeSettings(OverrideSettings, DefaultPriority);
 		}
-		Subsystem->RegisterPrimitives(GetPrimitives(CompositeMeshActors));
-		Subsystem->SetCompositeTextureOverride(bOverrideCompositeTexture ? CompositeTexture : nullptr);
-		Subsystem->SetCompositePostProcessMaterials(CompositePostProcessMaterials);
+
+		if (bCompositeTextureOverrideRender)
+		{
+			Subsystem->SetCompositeTextureOverride(CompositeTexture);
+		}
+
+		SetMaterialParameterOnCompositeMeshes(
+			[this](UMaterialInstanceDynamic* MID)
+			{
+				MID->SetTextureParameterValue(TEXT("CompositeTexture"), CompositeTexture.Get());
+			}
+		);
 	}
 }
 
-void AHoldoutComposite::UnregisterCompositeImpl()
+void AHoldoutComposite::RemoveAllState()
+{
+	UHoldoutCompositeSubsystem* Subsystem = UWorld::GetSubsystem<UHoldoutCompositeSubsystem>(GetWorld());
+	
+	if (IsValid(Subsystem))
+	{
+		// TODO: We probably want an unregister all method instead, since there can only be one actor anyway.
+		Subsystem->UnregisterPrimitives(UE::HoldoutComposite::Private::GetPrimitives(CompositeMeshActors));
+		Subsystem->ResetCompositePostProcessMaterials();
+		Subsystem->ResetCompositeSettings();
+		Subsystem->SetCompositeTextureOverride(nullptr);
+	}
+}
+
+void AHoldoutComposite::SetMaterialParameterOnCompositeMeshes(TFunction<void(UMaterialInstanceDynamic* MID)> ApplyFn)
 {
 	using namespace UE::HoldoutComposite::Private;
 
-	UHoldoutCompositeSubsystem* Subsystem = UWorld::GetSubsystem<UHoldoutCompositeSubsystem>(GetWorld());
-	if (IsValid(Subsystem))
+	TArray<UPrimitiveComponent*> Primitives = GetPrimitives(CompositeMeshActors);
+	
+	for (UPrimitiveComponent* Primitive : Primitives)
 	{
-		Subsystem->ResetCompositePostProcessMaterials();
-		Subsystem->UnregisterPrimitives(GetPrimitives(CompositeMeshActors));
-		Subsystem->SetCompositeTextureOverride(nullptr);
-		Subsystem->ResetCompositeSettings();
+		if (!IsValid(Primitive))
+		{
+			continue;
+		}
+
+		for (int32 ElementIndex = 0; ElementIndex < Primitive->GetNumMaterials(); ElementIndex++)
+		{
+			UMaterialInterface* Material = Primitive->GetMaterial(ElementIndex);
+			UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Material);
+			if (!MID)
+			{
+				MID = Primitive->CreateAndSetMaterialInstanceDynamicFromMaterial(ElementIndex, Material);
+			}
+
+			ApplyFn(MID);
+		}
 	}
 }
 
