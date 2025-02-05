@@ -121,6 +121,7 @@ FPCGProceduralISMComponentDescriptor::FPCGProceduralISMComponentDescriptor()
 
 FPCGProceduralISMComponentDescriptor& FPCGProceduralISMComponentDescriptor::operator=(const FPCGSoftISMComponentDescriptor& Other)
 {
+	InstanceMinDrawDistance = Other.InstanceMinDrawDistance;
 	InstanceStartCullDistance = Other.InstanceStartCullDistance;
 	InstanceEndCullDistance = Other.InstanceEndCullDistance;
 	OverlayMaterial = Other.OverlayMaterial.LoadSynchronous();
@@ -171,6 +172,7 @@ void FPCGProceduralISMComponentDescriptor::InitComponent(UPCGProceduralISMCompon
 	InProceduralISMComponent->SetNumInstances(NumInstances);
 	InProceduralISMComponent->SetNumCustomDataFloats(NumCustomFloats);
 	InProceduralISMComponent->SetLocalBounds(LocalBounds);
+	InProceduralISMComponent->SetMinDrawDistance(InstanceMinDrawDistance);
 	InProceduralISMComponent->SetCullDistances(InstanceStartCullDistance, InstanceEndCullDistance);
 	InProceduralISMComponent->ComponentTags = ComponentTags;
 	InProceduralISMComponent->Mobility = Mobility;
@@ -206,6 +208,7 @@ void FPCGProceduralISMComponentDescriptor::InitFrom(UPCGProceduralISMComponent* 
 	NumInstances = InProceduralISMComponent->GetNumInstances();
 	NumCustomFloats = InProceduralISMComponent->GetNumCustomDataFloats();
 	InProceduralISMComponent->GetLocalBounds(LocalBounds);
+	InstanceMinDrawDistance = InProceduralISMComponent->MinDrawDistance;
 	InProceduralISMComponent->GetCullDistances(InstanceStartCullDistance, InstanceEndCullDistance);
 	ComponentTags = InProceduralISMComponent->ComponentTags;
 	Mobility = InProceduralISMComponent->Mobility;
@@ -257,6 +260,7 @@ bool FPCGProceduralISMComponentDescriptor::operator==(const FPCGProceduralISMCom
 		&& NumInstances == Other.NumInstances
 		&& NumCustomFloats == Other.NumCustomFloats
 		&& LocalBounds == Other.LocalBounds
+		&& InstanceMinDrawDistance == Other.InstanceMinDrawDistance
 		&& InstanceStartCullDistance == Other.InstanceStartCullDistance
 		&& InstanceEndCullDistance == Other.InstanceEndCullDistance
 		&& ComponentTags == Other.ComponentTags
@@ -375,6 +379,7 @@ FPrimitiveSceneProxy* UPCGProceduralISMComponent::CreateStaticMeshSceneProxy(Nan
 	FInstancedStaticMeshSceneProxyDesc Desc;
 	Desc.InitializeFromStaticMeshComponent(this);
 	Desc.InstanceDataSceneProxy = MakeShared<FInstanceDataSceneProxy, ESPMode::ThreadSafe>(MoveTemp(InstanceSceneDataBuffers));
+	Desc.InstanceMinDrawDistance = InstanceMinDrawDistance;
 	Desc.InstanceStartCullDistance = InstanceStartCullDistance;
 	Desc.InstanceEndCullDistance = InstanceEndCullDistance;
 	Desc.bUseGpuLodSelection = true;
@@ -468,6 +473,19 @@ void UPCGProceduralISMComponent::SetCullDistances(int32 InStartCullDistance, int
 		if (GetScene() && SceneProxy)
 		{
 			GetScene()->UpdateInstanceCullDistance(this, InStartCullDistance, InEndCullDistance);
+		}
+	}
+}
+
+void UPCGProceduralISMComponent::SetMinDrawDistance(int32 InMinDrawDistance)
+{
+	if (InstanceMinDrawDistance != InMinDrawDistance)
+	{
+		InstanceMinDrawDistance = InMinDrawDistance;
+
+		if (GetScene() && SceneProxy)
+		{
+			GetScene()->UpdatePrimitiveDrawDistance(this, InMinDrawDistance, /*MaxDrawDistance=*/0, /*VirtualTextureMaxDrawDistance=*/0);
 		}
 	}
 }

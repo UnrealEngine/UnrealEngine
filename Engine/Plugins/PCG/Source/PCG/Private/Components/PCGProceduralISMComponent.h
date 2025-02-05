@@ -68,6 +68,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Components|PCGProceduralISMC")
 	void GetCullDistances(int32& OutStartCullDistance, int32& OutEndCullDistance) const { OutStartCullDistance = InstanceStartCullDistance; OutEndCullDistance = InstanceEndCullDistance; }
 
+	/** Sets the minimum distance at which instances will render for this component. */
+	UFUNCTION(BlueprintCallable, Category = "Components|PCGProceduralISMC")
+	void SetMinDrawDistance(int32 InMinDrawDistance);
+
+	/** Gets the minimum distance at which instances will render for this component. */
+	UFUNCTION(BlueprintCallable, Category = "Components|PCGProceduralISMC")
+	void GetMinDrawDistance(int32& OutMinDrawDistance) const { OutMinDrawDistance = InstanceMinDrawDistance; }
+
 	//~ Begin UActorComponent Interface
 	bool ShouldCreatePhysicsState() const override { return false; }
 	bool IsHLODRelevant() const override { return false; }
@@ -126,6 +134,10 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = Instances)
 	FBox LocalBounds = FBox(-FVector::OneVector * DefaultBoundsExtent, FVector::OneVector * DefaultBoundsExtent);
+
+	/** Distance from camera at which each instance begins to draw. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Culling)
+	int32 InstanceMinDrawDistance;
 
 	/** Distance from camera at which each instance begins to fade out. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Culling)
@@ -200,6 +212,9 @@ public:
 
 	UPROPERTY()
 	FBox LocalBounds;
+
+	UPROPERTY()
+	int32 InstanceMinDrawDistance;
 
 	UPROPERTY()
 	int32 InstanceStartCullDistance;
