@@ -8,6 +8,9 @@ public class TypedElementFramework : ModuleRules
 {
 	public TypedElementFramework(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// Enable truncation warnings in this module
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
+
 		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "Tests"));
 
 		PrivateDependencyModuleNames.AddAll(

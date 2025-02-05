@@ -115,7 +115,7 @@ namespace UE::Editor::DataStorage
 			RowHandle* Begin = Rows.GetData();
 			RowHandle* End = Rows.GetData() + Rows.Num();
 			RowHandle* RemoveBegin = std::unique(Begin, End);
-			Rows.RemoveAt(std::distance(Rows.GetData(), RemoveBegin), End - RemoveBegin, EAllowShrinking::No);
+			Rows.RemoveAt(static_cast<int32>(std::distance(Rows.GetData(), RemoveBegin)), static_cast<int32>(End - RemoveBegin), EAllowShrinking::No);
 
 			bIsUnique = true;
 		}
@@ -150,7 +150,7 @@ namespace UE::Editor::DataStorage
 
 			if (Front != Insert)
 			{
-				Rows.RemoveAt(Insert - Rows.GetData(), End - Insert, EAllowShrinking::No);
+				Rows.RemoveAt(static_cast<int32>(Insert - Rows.GetData()), static_cast<int32>(End - Insert), EAllowShrinking::No);
 			}
 
 			bIsUnique = true;

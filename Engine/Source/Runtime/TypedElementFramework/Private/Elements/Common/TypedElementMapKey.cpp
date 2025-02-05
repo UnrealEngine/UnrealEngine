@@ -19,7 +19,7 @@ namespace UE::Editor::DataStorage
 		}
 		uint64 operator()(const FStringView& Value)
 		{
-			return CityHash64(reinterpret_cast<const char*>(Value.GetData()), Value.NumBytes());
+			return CityHash64(reinterpret_cast<const char*>(Value.GetData()), static_cast<uint32>(Value.NumBytes()));
 		}
 		uint64 operator()(const FName& Value)	{ return Value.ToUnstableInt(); }
 		uint64 operator()(const FName* Value)	{ return Value->ToUnstableInt(); }
