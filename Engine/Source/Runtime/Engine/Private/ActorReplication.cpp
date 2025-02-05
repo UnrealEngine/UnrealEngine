@@ -1141,16 +1141,14 @@ void AActor::UpdateOwningNetConnection()
 				{
 					ReplicationSystem->SetOwningNetConnection(RefHandle, NewOwningNetConnectionId);
 					// Update autonomous proxy condition
-					if (Actor->GetRemoteRole() == ROLE_AutonomousProxy)
-					{
-						const bool bEnableAutonomousCondition = true;
-						ReplicationSystem->SetReplicationConditionConnectionFilter(RefHandle, EReplicationCondition::RoleAutonomous, NewOwningNetConnectionId, bEnableAutonomousCondition);
-					}
+					const bool bEnableAutonomousCondition = Actor->GetRemoteRole() == ROLE_AutonomousProxy;
+					ReplicationSystem->SetReplicationConditionConnectionFilter(RefHandle, EReplicationCondition::RoleAutonomous, NewOwningNetConnectionId, bEnableAutonomousCondition);
 				}
 			}
 		}
 	} while (EveryChildren.Num());
 }
+
 #endif // UE_WITH_IRIS
 
 void AActor::UpdateReplicatePhysicsCondition()
