@@ -51,6 +51,7 @@ private:
 	UFUNCTION()
 	void HandleInputMappingsRebuiltUpdated();
 	void UpdateDisplay();
+	bool IsSafeToUpdateDisplay() const;
 	void HandleDeferredDisplayUpdate();
 	void HandlePlayerAdded(int32 PlayerIdx);
 	void HandlePlayerRemoved(int32 PlayerIdx);
@@ -59,6 +60,7 @@ private:
 
 	void ActionBarUpdateBegin();
 	void ActionBarUpdateEnd();
+	bool DoAnyActionButtonsHaveMouseCapture() const;
 
 	UPROPERTY(EditAnywhere, Category = EntryLayout, meta=(MustImplement = "/Script/CommonUI.CommonBoundActionButtonInterface"))
 	TSubclassOf<UCommonButtonBase> ActionButtonClass;

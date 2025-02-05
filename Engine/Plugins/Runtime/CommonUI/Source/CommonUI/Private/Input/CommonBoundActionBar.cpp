@@ -9,10 +9,12 @@
 #include "EnhancedInputSubsystems.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
+#include "Framework/Application/SlateUser.h"
 #include "InputAction.h"
 #include "Input/CommonBoundActionButtonInterface.h"
 #include "Input/CommonUIActionRouterBase.h"
 #include "Input/UIActionBinding.h"
+#include "Layout/WidgetPath.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CommonBoundActionBar)
 
@@ -127,10 +129,19 @@ void UCommonBoundActionBar::UpdateDisplay()
 
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float InDelta)
 			{
-				HandleDeferredDisplayUpdate();
-				return false;
+				if (IsSafeToUpdateDisplay())
+				{
+					HandleDeferredDisplayUpdate();
+					return false;
+				}
+				return true;
 			}));
 	}
+}
+
+bool UCommonBoundActionBar::IsSafeToUpdateDisplay() const
+{
+	return !DoAnyActionButtonsHaveMouseCapture();
 }
 
 void UCommonBoundActionBar::HandleDeferredDisplayUpdate()
@@ -340,16 +351,7 @@ void UCommonBoundActionBar::HandlePlayerRemoved(int32 PlayerIdx)
 
 void UCommonBoundActionBar::HandledInputTypeUpdated(ECommonInputType InputType)
 {
-	if (!bIsRefreshQueued)
-	{
-		bIsRefreshQueued = true;
-
-		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float InDelta)
-		{
-			HandleDeferredDisplayUpdate();
-			return false;
-		}));
-	}
+	UpdateDisplay();
 }
 
 void UCommonBoundActionBar::MonitorPlayerActions(const ULocalPlayer* NewPlayer)
@@ -393,6 +395,29 @@ void UCommonBoundActionBar::ActionBarUpdateBegin()
 void UCommonBoundActionBar::ActionBarUpdateEnd()
 {
 	ActionBarUpdateEndImpl();
+}
+
+bool UCommonBoundActionBar::DoAnyActionButtonsHaveMouseCapture() const
+{
+	if (const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
+	{
+		if (TSharedPtr<const FSlateUser> SlateUser = LocalPlayer->GetSlateUser())
+		{
+			if (SlateUser->HasAnyCapture())
+			{
+				const FWeakWidgetPath CapturePath = SlateUser->GetWeakCursorCapturePath();
+				for (const UUserWidget* Element : GetAllEntries())
+				{
+					if (CapturePath.ContainsWidget(Element->GetCachedWidget().Get()))
+					{
+						return true;
+					}
+				}
+			}
+		}
+	}
+
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE
