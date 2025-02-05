@@ -52,9 +52,11 @@ struct FMediaTextureResourceSettings
 	UPROPERTY(EditAnywhere, Category = "MediaTexture", meta = (DisplayName = "Enable RealTime Mips"))
 	bool bEnableGenMips = false;
 
-	/** Current number of mips to be generated as output */
-	UPROPERTY(EditAnywhere, Category = "MediaTexture", meta = (DisplayName = "Mips Quantity"))
-	uint8 CurrentNumMips = 1;
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.6, "Only 'Enable RealTime Mips' is needed now. When true, the full mip chain will be generated.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Only 'Enable RealTime Mips' is needed now. When true, the full mip chain will be generated."))
+	uint8 CurrentNumMips_DEPRECATED = 1;
+#endif
 };
 
 

@@ -4,18 +4,16 @@
 
 bool FMediaStreamTextureConfig::operator==(const FMediaStreamTextureConfig& InOther) const
 {
-	return bEnableMipGen == InOther.bEnableMipGen
-		&& MipGenCount == InOther.MipGenCount;
+	return bEnableMipGen == InOther.bEnableMipGen;
 }
 
 void FMediaStreamTextureConfig::ApplyConfig(UMediaTexture& InMediaTexture) const
 {
-	if (InMediaTexture.EnableGenMips == bEnableMipGen && InMediaTexture.NumMips == MipGenCount)
+	if (InMediaTexture.EnableGenMips == bEnableMipGen)
 	{
 		return;
 	}
 
 	InMediaTexture.EnableGenMips = bEnableMipGen;
-	InMediaTexture.NumMips = MipGenCount;
 	InMediaTexture.UpdateResource();
 }

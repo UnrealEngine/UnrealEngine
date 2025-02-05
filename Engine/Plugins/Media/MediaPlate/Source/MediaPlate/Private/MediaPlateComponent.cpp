@@ -43,10 +43,9 @@ namespace UE::MediaPlateComponent
 		for (TObjectPtr<UMediaTexture> MediaTexture : MediaTextures)
 		{
 			if (MediaTexture != nullptr
-				&& (MediaTexture->EnableGenMips != MediaTextureSettings.bEnableGenMips || MediaTexture->NumMips != MediaTextureSettings.CurrentNumMips))
+				&& (MediaTexture->EnableGenMips != MediaTextureSettings.bEnableGenMips))
 			{
 				MediaTexture->EnableGenMips = MediaTextureSettings.bEnableGenMips;
-				MediaTexture->NumMips = MediaTextureSettings.CurrentNumMips;
 				MediaTexture->UpdateResource();
 			}
 		}
@@ -59,7 +58,7 @@ namespace UE::MediaPlateComponent
 		{
 			if (MediaTexture != nullptr)
 			{
-				bool bMediaTextureMipGenPropertiesInSync = MediaTexture->EnableGenMips == MediaTextureSettings.bEnableGenMips && MediaTexture->NumMips == MediaTextureSettings.CurrentNumMips;
+				const bool bMediaTextureMipGenPropertiesInSync = MediaTexture->EnableGenMips == MediaTextureSettings.bEnableGenMips;
 				ensureMsgf(bMediaTextureMipGenPropertiesInSync, TEXT("Mip Generation properties set on Media Plate are different from the properties set on Media Texture. \n\
 					Media Texture mip generation properites are not meant to be modified directly."));
 			}
@@ -124,7 +123,6 @@ UMediaPlateComponent::UMediaPlateComponent(const FObjectInitializer& ObjectIniti
 	VisibleMipsTilesCalculations = EMediaTextureVisibleMipsTiles::Plane;
 
 	MediaTextureSettings.bEnableGenMips = false;
-	MediaTextureSettings.CurrentNumMips = 1;
 }
 
 #if WITH_EDITOR
@@ -1150,11 +1148,9 @@ void UMediaPlateComponent::SetUpTextures(UE::MediaPlateComponent::ESetUpTextures
 		{
 			bool bApplyTextureUpdate = false;
 
-			if (MediaTexture->EnableGenMips != MediaTextureSettings.bEnableGenMips
-				|| MediaTexture->NumMips != MediaTextureSettings.CurrentNumMips)
+			if (MediaTexture->EnableGenMips != MediaTextureSettings.bEnableGenMips)
 			{
 				MediaTexture->EnableGenMips = MediaTextureSettings.bEnableGenMips;
-				MediaTexture->NumMips = MediaTextureSettings.CurrentNumMips;
 				bApplyTextureUpdate = true;
 			}
 
@@ -1457,8 +1453,7 @@ void UMediaPlateComponent::PostEditChangeProperty(FPropertyChangedEvent& Propert
 			MediaTextureTrackerObject->MipLevelToUpscale = bEnableMipMapUpscaling ? MipLevelToUpscale : -1;
 		}
 	}
-	else if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FMediaTextureResourceSettings, bEnableGenMips)
-		|| PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FMediaTextureResourceSettings, CurrentNumMips))
+	else if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FMediaTextureResourceSettings, bEnableGenMips))
 	{
 		UE::MediaPlateComponent::ApplyMediaTextureMipGenProperties(MediaTextureSettings, MediaTextures);
 		RestartPlayer();

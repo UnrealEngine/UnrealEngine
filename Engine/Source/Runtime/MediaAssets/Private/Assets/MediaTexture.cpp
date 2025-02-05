@@ -77,7 +77,9 @@ UMediaTexture::UMediaTexture(const FObjectInitializer& ObjectInitializer)
 	, AutoClear(false)
 	, ClearColor(FLinearColor::Black)
 	, EnableGenMips(false)
-	, NumMips(1)
+#if WITH_EDITORONLY_DATA
+	, NumMips_DEPRECATED(1)
+#endif
 	, NewStyleOutput(false)
 	, CurrentAspectRatio(0.0f)
 	, CurrentOrientation(MTORI_Original)
@@ -175,8 +177,8 @@ FTextureResource* UMediaTexture::CreateResource()
 		Filter = (TextureNumMips > 1) ? TF_Trilinear : TF_Bilinear;
 	}
 
-	const uint8 ClampedNumMips = FMath::Min(NumMips, static_cast<uint8>(GMaxTextureMipCount));
-	return new FMediaTextureResource(*this, Dimensions, Size, ClearColor, CurrentGuid.IsValid() ? CurrentGuid : DefaultGuid, EnableGenMips, ClampedNumMips, ColorspaceOverride);
+	const uint8 MaxNumMips = static_cast<uint8>(GMaxTextureMipCount);
+	return new FMediaTextureResource(*this, Dimensions, Size, ClearColor, CurrentGuid.IsValid() ? CurrentGuid : DefaultGuid, EnableGenMips, MaxNumMips, ColorspaceOverride);
 }
 
 
@@ -401,6 +403,7 @@ void UMediaTexture::TickResource(FTimespan Timecode)
 
 	LastClearColor = ClearColor;
 	LastSrgb = SRGB;
+	const uint8 MaxNumMips = static_cast<uint8>(GMaxTextureMipCount);
 
 	// set up render parameters
 	FMediaTextureResource::FRenderParams RenderParams;
@@ -440,7 +443,7 @@ void UMediaTexture::TickResource(FTimespan Timecode)
 				SRGB = Sample->IsOutputSrgb();
 				LastSrgb = SRGB;
 
-				TextureNumMips = UE::MediaTexture::Private::CalcTextureNumMips(Sample, NumMips, EnableGenMips);
+				TextureNumMips = UE::MediaTexture::Private::CalcTextureNumMips(Sample, MaxNumMips, EnableGenMips);
 				bIsSampleValid = true;
 			}
 			else
@@ -460,7 +463,7 @@ void UMediaTexture::TickResource(FTimespan Timecode)
 						SRGB = Sample->IsOutputSrgb();
 						LastSrgb = SRGB;
 
-						TextureNumMips = UE::MediaTexture::Private::CalcTextureNumMips(Sample, NumMips, EnableGenMips);
+						TextureNumMips = UE::MediaTexture::Private::CalcTextureNumMips(Sample, MaxNumMips, EnableGenMips);
 						bIsSampleValid = true;
 					}
 
@@ -508,8 +511,8 @@ void UMediaTexture::TickResource(FTimespan Timecode)
 	RenderParams.ClearColor = ClearColor;
 	RenderParams.PreviousGuid = PreviousGuid;
 	RenderParams.CurrentGuid = CurrentGuid;
-	RenderParams.NumMips = FMath::Min(NumMips, static_cast<uint8>(GMaxTextureMipCount));
-	
+	RenderParams.NumMips = MaxNumMips;
+
 	// redraw texture resource on render thread
 	FMediaTextureResource* ResourceParam = (FMediaTextureResource*)GetResource();
 

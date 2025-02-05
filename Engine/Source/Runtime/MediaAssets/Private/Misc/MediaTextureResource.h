@@ -43,7 +43,7 @@ public:
 	 *
 	 * @param InOwner The Movie texture object to create a resource for (must not be nullptr).
 	 * @param InOwnerDim Reference to the width and height of the texture that owns this resource (will be updated by resource).
-	 * @param InOWnerSize Reference to the size in bytes of the texture that owns this resource (will be updated by resource).
+	 * @param InOwnerSize Reference to the size in bytes of the texture that owns this resource (will be updated by resource).
 	 * @param InClearColor The initial clear color.
 	 * @param InTextureGuid The initial external texture GUID.
 	 * @param bEnableGenMips If true mips generation will be enabled (possibly optimizing for NumMips == 1 case)
