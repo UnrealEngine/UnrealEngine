@@ -13,6 +13,7 @@
 #include "Misc/LatticeDrawUtils.h"
 #include "ScopedTransaction.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/UnrealType.h"
 
 class FCurveEditor;
 class FText;
@@ -151,11 +152,11 @@ private:
 	/** Starts a new drag drop operation based on whether a control point, edge, or cell is hovered. */
 	void StartDragDrop(const FLatticeBounds& InBounds, const FLatticeHoverState& InHoverState);
 	/** Called when a control point is dragged. */
-	void OnMoveControlPoint(TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions);
+	void OnMoveControlPoint(TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions, EPropertyChangeType::Type InChangeType);
 	/** Called when an edge is dragged. */
-	void OnMoveEdge(TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions);
+	void OnMoveEdge(TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions, EPropertyChangeType::Type InChangeType);
 	/** Generic function for updating control points. */
-	void OnSetControlPoints(TConstArrayView<int32> InControlPointsToUpdate, TConstArrayView<FVector2D> InNewControlPoints);
+	void OnSetControlPoints(TConstArrayView<int32> InControlPointsToUpdate, TConstArrayView<FVector2D> InNewControlPoints, EPropertyChangeType::Type InChangeType);
 
 	/** Moves the clicked edge to the opposite edge, effectively flattening the curve sections. */
 	void MoveEdgeToOpposite(int32 InEdgeIndex);

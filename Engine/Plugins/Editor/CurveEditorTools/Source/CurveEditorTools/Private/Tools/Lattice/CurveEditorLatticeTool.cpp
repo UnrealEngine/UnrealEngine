@@ -388,9 +388,11 @@ void FCurveEditorLatticeTool::StartDragDrop(const FLatticeBounds& InBounds, cons
 			InBounds,
 			FLatticeDragOp_MoveControlPoints::FOnControlPointsMoved::CreateLambda(
 				[this, ControlPointIndex](const TConstArrayView<FVector2D>& InNewControlPointPositions)
-				{
-					OnMoveControlPoint({ ControlPointIndex }, InNewControlPointPositions);
-				}
+				{ OnMoveControlPoint({ ControlPointIndex }, InNewControlPointPositions, EPropertyChangeType::Interactive); }
+			),
+			FLatticeDragOp_MoveControlPoints::FOnControlPointsMoved::CreateLambda(
+				[this, ControlPointIndex](const TConstArrayView<FVector2D>& InNewControlPointPositions)
+				{ OnMoveControlPoint({ ControlPointIndex }, InNewControlPointPositions, EPropertyChangeType::ValueSet); }
 			)
 		);
 		DelayedDragData->ActiveOperation.Emplace(MoveTemp(Op), LOCTEXT("MoveControlPoint", "Move control point"));
@@ -409,9 +411,11 @@ void FCurveEditorLatticeTool::StartDragDrop(const FLatticeBounds& InBounds, cons
 			InBounds,
 			FLatticeDragOp_MoveControlPoints::FOnControlPointsMoved::CreateLambda(
 				[this, Start, End](const TConstArrayView<FVector2D>& InNewControlPointPositions)
-				{
-					OnMoveEdge({ Start, End }, InNewControlPointPositions);
-				}
+				{ OnMoveEdge({ Start, End }, InNewControlPointPositions, EPropertyChangeType::Interactive); }
+			),
+			FLatticeDragOp_MoveControlPoints::FOnControlPointsMoved::CreateLambda(
+				[this, Start, End](const TConstArrayView<FVector2D>& InNewControlPointPositions)
+				{ OnMoveEdge({ Start, End }, InNewControlPointPositions, EPropertyChangeType::ValueSet); }
 			)
 		);
 		DelayedDragData->ActiveOperation.Emplace(MoveTemp(Op), LOCTEXT("MoveEdge", "Move edge"));
@@ -430,7 +434,13 @@ void FCurveEditorLatticeTool::StartDragDrop(const FLatticeBounds& InBounds, cons
 			FLatticeDragOp_MoveControlPoints::FOnControlPointsMoved::CreateLambda(
 				[this, TopLeft, TopRight, BottomRight, BottomLeft](const TConstArrayView<FVector2D>& InNewControlPointPositions)
 				{
-					OnSetControlPoints({ TopLeft, TopRight, BottomRight, BottomLeft }, InNewControlPointPositions);
+					OnSetControlPoints({ TopLeft, TopRight, BottomRight, BottomLeft }, InNewControlPointPositions, EPropertyChangeType::Interactive);
+				}
+			),
+			FLatticeDragOp_MoveControlPoints::FOnControlPointsMoved::CreateLambda(
+				[this, TopLeft, TopRight, BottomRight, BottomLeft](const TConstArrayView<FVector2D>& InNewControlPointPositions)
+				{
+					OnSetControlPoints({ TopLeft, TopRight, BottomRight, BottomLeft }, InNewControlPointPositions, EPropertyChangeType::ValueSet);
 				}
 			)
 		);
@@ -438,7 +448,7 @@ void FCurveEditorLatticeTool::StartDragDrop(const FLatticeBounds& InBounds, cons
 	}
 }
 
-void FCurveEditorLatticeTool::OnMoveControlPoint(TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions)
+void FCurveEditorLatticeTool::OnMoveControlPoint(TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions, EPropertyChangeType::Type InChangeType)
 {
 	check(InVertexIndices.Num() == 1 && InNewControlPointPositions.Num() == 1);
 	
@@ -447,10 +457,10 @@ void FCurveEditorLatticeTool::OnMoveControlPoint(TConstArrayView<int32> InVertex
 		DelayedDragData->PointDragTangentMirrorOperation->OnMovePoint(InNewControlPointPositions[0]);
 	}
 	
-	OnSetControlPoints(InVertexIndices, InNewControlPointPositions);
+	OnSetControlPoints(InVertexIndices, InNewControlPointPositions, InChangeType);
 }
 
-void FCurveEditorLatticeTool::OnMoveEdge(TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions)
+void FCurveEditorLatticeTool::OnMoveEdge(TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions, EPropertyChangeType::Type InChangeType)
 {
 	check(InVertexIndices.Num() == 2 && InNewControlPointPositions.Num() == 2);
 	
@@ -459,10 +469,12 @@ void FCurveEditorLatticeTool::OnMoveEdge(TConstArrayView<int32> InVertexIndices,
 		DelayedDragData->EdgeDragTangentMirrorOperation->OnMoveEdge(InNewControlPointPositions);
 	}
 
-	OnSetControlPoints(InVertexIndices, InNewControlPointPositions);
+	OnSetControlPoints(InVertexIndices, InNewControlPointPositions, InChangeType);
 }
 
-void FCurveEditorLatticeTool::OnSetControlPoints(TConstArrayView<int32> InControlPointsToUpdate, TConstArrayView<FVector2D> InNewControlPoints)
+void FCurveEditorLatticeTool::OnSetControlPoints(
+	TConstArrayView<int32> InControlPointsToUpdate, TConstArrayView<FVector2D> InNewControlPoints, EPropertyChangeType::Type InChangeType
+	)
 {
 	const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
 	const TOptional<FCurvePointSnapper> Snapper = CurveEditor ? FCurvePointSnapper::MakeSnapper(*CurveEditor) : TOptional<FCurvePointSnapper>{};
@@ -516,7 +528,7 @@ void FCurveEditorLatticeTool::OnSetControlPoints(TConstArrayView<int32> InContro
 		if (FCurveModel* Model = CurveEditor->FindCurve(It->Key); ensure(Model))
 		{
 			Model->Modify();
-			Model->SetKeyPositions(Pair.Handles, Pair.Keys);
+			Model->SetKeyPositions(Pair.Handles, Pair.Keys, InChangeType);
 		}
 	}
 }
@@ -556,7 +568,7 @@ void FCurveEditorLatticeTool::MoveEdgeToOpposite(int32 InEdgeIndex)
 		MirrorOp->OnMoveEdge(NewEdge);
 	}
 	// ... then move the grid
-	OnSetControlPoints({ MovedEdgeStartVertIdx, MovedEdgeEndVertIdx }, NewEdge);
+	OnSetControlPoints({ MovedEdgeStartVertIdx, MovedEdgeEndVertIdx }, NewEdge, EPropertyChangeType::ValueSet);
 }
 
 void FCurveEditorLatticeTool::MirrorGrid()

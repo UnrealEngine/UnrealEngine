@@ -11,16 +11,30 @@ FLatticeDragOp_MoveControlPoints::FLatticeDragOp_MoveControlPoints(
 	TWeakPtr<FCurveEditor> InCurveEditor,
 	FControlPointArray InInitialControlPoints,
 	const FLatticeBounds& InBounds,
-	FOnControlPointsMoved SetControlPointDelegate
+	FOnControlPointsMoved InInteractiveDragControlPointsDelegate,
+	FOnControlPointsMoved InFinishDragControlPointsDelegate
 	)
 	: FLatticeDragOp(MoveTemp(InCurveEditor))
 	, InitialControlPoints(MoveTemp(InInitialControlPoints))
 	, Bounds(InBounds)
-	, SetControlPointDelegate(MoveTemp(SetControlPointDelegate))
+	, OnInteractiveDragControlPointsDelegate(MoveTemp(InInteractiveDragControlPointsDelegate))
+	, OnFinishDragControlPointsDelegate(MoveTemp(InFinishDragControlPointsDelegate))
 	, UpdatedControlPointPositions(InitialControlPoints)
 {}
 	
 void FLatticeDragOp_MoveControlPoints::OnMoveMouse(const FGeometry& InGeometry, const FVector2D& InScreenPosition)
+{
+	UpdateControlPoints(InGeometry, InScreenPosition);
+	OnInteractiveDragControlPointsDelegate.Execute(UpdatedControlPointPositions);
+}
+
+void FLatticeDragOp_MoveControlPoints::OnEndDrag(const FGeometry& InGeometry, const FVector2D& InMousePosition)
+{
+	UpdateControlPoints(InGeometry, InMousePosition);
+	OnFinishDragControlPointsDelegate.Execute(UpdatedControlPointPositions);
+}
+
+void FLatticeDragOp_MoveControlPoints::UpdateControlPoints(const FGeometry& InGeometry, const FVector2D& InScreenPosition)
 {
 	const FSlateLayoutTransform ScreenToWidget = InGeometry.GetAccumulatedLayoutTransform().Inverse();
 	const FVector2D Initial_WidgetSpace = ScreenToWidget.TransformPoint(GetInitialMousePosition());
@@ -35,6 +49,5 @@ void FLatticeDragOp_MoveControlPoints::OnMoveMouse(const FGeometry& InGeometry, 
 	{
 		UpdatedControlPointPositions[Index] = InitialControlPoints[Index] + DeltaMove_ControlPointSpace;
 	}
-	SetControlPointDelegate.Execute(UpdatedControlPointPositions);
 }
 }

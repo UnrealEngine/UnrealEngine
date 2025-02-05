@@ -27,13 +27,15 @@ public:
 		TWeakPtr<FCurveEditor> InCurveEditor,
 		FControlPointArray InInitialControlPoints,
 		const FLatticeBounds& InBounds,
-		FOnControlPointsMoved SetControlPointDelegate
+		FOnControlPointsMoved InInteractiveDragControlPointsDelegate,
+		FOnControlPointsMoved InFinishDragControlPointsDelegate
 		);
 
 protected:
 	
 	//~ Begin FLatticeDragOp Interface
 	virtual void OnMoveMouse(const FGeometry& InGeometry, const FVector2D& InScreenPosition) override;
+	virtual void OnEndDrag(const FGeometry& InGeometry, const FVector2D& InMousePosition) override;
 	//~ End FLatticeDragOp Interface
 
 private:
@@ -42,11 +44,17 @@ private:
 	const FControlPointArray InitialControlPoints;
 	/** Used to transform points */
 	const FLatticeBounds Bounds;
-	/** Invoked to change the control points by the. */
-	const FOnControlPointsMoved SetControlPointDelegate;
+	
+	/** Invoked while the mouse button is down. */
+	const FOnControlPointsMoved OnInteractiveDragControlPointsDelegate;
+	/** Invoked one last time when the mouse button is lifted. */
+	const FOnControlPointsMoved OnFinishDragControlPointsDelegate;
 
 	/** Updated every time the mouse moves: InitialControlPoints + DeltaMouseMove. */
 	FControlPointArray UpdatedControlPointPositions;
+
+	/** Updates UpdatedControlPointPositions. */
+	void UpdateControlPoints(const FGeometry& InGeometry, const FVector2D& InScreenPosition);
 };
 }
 
