@@ -927,6 +927,19 @@ FORCEINLINE FString GetFullNameSafe(const UObjectBaseUtility* Object)
  */
 COREUOBJECT_API UClass* GetParentNativeClass(UClass* Class);
 
+/** 
+* Returns the TopMost non-native parent class of the supplied class.
+* 
+* @param Class - The class used to find its TopMost non-native parent class.
+* @param bAllowReturnNativeClass - If supplied class is native, it will be returned.
+*
+* @return
+*	- TopMost non-native parent class found in the hierarchy.
+*	- Class if the supplied Class is already native and bAllowReturnNativeClass is true.
+*	- nullptr if the supplied class is already native and bAllowReturnNativeClass is false.
+*/
+COREUOBJECT_API UClass* GetTopMostNonNativeClass(UClass* Class, bool bAllowReturnNativeClass);
+
 #if !defined(USE_LIGHTWEIGHT_UOBJECT_STATS_FOR_HITCH_DETECTION)
 #define USE_LIGHTWEIGHT_UOBJECT_STATS_FOR_HITCH_DETECTION (1)
 #endif

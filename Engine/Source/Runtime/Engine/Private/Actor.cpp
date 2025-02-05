@@ -118,6 +118,16 @@ FCriticalSection CSVActorClassNameToCountMapLock;
 
 #endif // (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING)
 
+/** Detailed CSV Recording of Actor Net Stats */
+#ifndef CSV_RECORD_DETAILED_ACTOR_NET_STATS
+#define CSV_RECORD_DETAILED_ACTOR_NET_STATS (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING && UE_SERVER)
+#endif // CSV_RECORD_DETAILED_ACTOR_NET_STATS
+
+#if CSV_RECORD_DETAILED_ACTOR_NET_STATS
+CSV_DEFINE_CATEGORY(Actor_FlushNetDormancy, false);
+CSV_DEFINE_CATEGORY(Actor_ForceNetUpdate, false);
+#endif // CSV_RECORD_DETAILED_ACTOR_NET_STATS
+
 #if WITH_EDITOR
 namespace ActorUtils
 {
@@ -146,6 +156,73 @@ uint32 AActor::BeginPlayCallDepth = 0;
 
 namespace ActorUtils
 {
+	namespace CVars
+	{
+#if CSV_RECORD_DETAILED_ACTOR_NET_STATS
+		// Which type of class name to record when the CSV categories: Actor_FlushNetDormancy or Actor_ForceNetUpdate are enabled
+		// From least verbose to most verbose:
+		// 	- 0: Record the Parent native class name of the given Actor
+		// 	- 1: Record the TopMost non-native class name of the given Actor
+		// 	- 2: Record the Actor class name
+		int32 CsvActorClassVerbosity = 0;
+		FAutoConsoleVariableRef CVarCsvActorClassVerbosity(
+			TEXT("net.ForceFlush.CsvActorClassVerbosity")
+			, CsvActorClassVerbosity
+			, TEXT("Which Actor type of class name to record when the CSV categories: Actor_FlushNetDormancy or Actor_ForceNetUpdate are enabled"
+					" 0: Record the Parent native class name of the given Actor."
+					" 1: Record the TopMost non-native class name of the given Actor."
+					" 2: Record the Actor class name.")
+			, ECVF_Cheat
+		);
+#endif // CSV_RECORD_DETAILED_ACTOR_NET_STATS
+	}
+
+#if CSV_RECORD_DETAILED_ACTOR_NET_STATS
+	static void CsvRecordClassName(UClass* Class, int32 CsvCategoryIndex)
+	{
+		FCsvProfiler* CsvProfiler = FCsvProfiler::Get();
+		if (!CsvProfiler)
+		{
+			return;
+		}
+
+		if (!CsvProfiler->IsCapturing())
+		{
+			return;
+		}
+
+		if (!CsvProfiler->IsCategoryEnabled(CsvCategoryIndex))
+		{
+			return;
+		}
+
+		switch (ActorUtils::CVars::CsvActorClassVerbosity)
+		{
+			case 0: // Record the Parent native class name of the given Actor
+			{
+				Class = GetParentNativeClass(Class);
+				break;
+			}
+			case 1: // Record the TopMost non-native class name of the given Actor
+			{
+				constexpr bool bAllowReturnNativeClass = true;
+				Class = GetTopMostNonNativeClass(Class, bAllowReturnNativeClass);
+				break;
+			}
+			case 2: // Record the Actor class name (reuse Class variable)
+			{
+				break;
+			}
+		}
+				
+		if (ensure(Class))
+		{
+			CsvProfiler->RecordCustomStat(*GetNameSafe(Class), CsvCategoryIndex, 1, ECsvCustomStatOp::Accumulate);
+		}
+	}
+#endif // CSV_RECORD_DETAILED_ACTOR_NET_STATS
+
+
 	template<class Function>
 	static void ForEachNetDriver(UEngine* Engine, const UWorld* const World, const Function InFunction)
 	{
@@ -2780,6 +2857,10 @@ bool AActor::IsRelevancyOwnerFor(const AActor* ReplicatedActor, const AActor* Ac
 
 void AActor::ForceNetUpdate()
 {
+#if CSV_RECORD_DETAILED_ACTOR_NET_STATS
+	ActorUtils::CsvRecordClassName(GetClass(), CSV_CATEGORY_INDEX(Actor_ForceNetUpdate));
+#endif // CSV_RECORD_DETAILED_ACTOR_NET_STATS
+
 	UNetDriver* NetDriver = GetNetDriver();
 
 	if (GetLocalRole() == ROLE_Authority)
@@ -2880,6 +2961,10 @@ void AActor::FlushNetDormancy()
 	}
 
 	QUICK_SCOPE_CYCLE_COUNTER(NET_AActor_FlushNetDormancy);
+
+#if CSV_RECORD_DETAILED_ACTOR_NET_STATS
+	ActorUtils::CsvRecordClassName(GetClass(), CSV_CATEGORY_INDEX(Actor_FlushNetDormancy));
+#endif // CSV_RECORD_DETAILED_ACTOR_NET_STATS
 
 	bool bWasDormInitial = false;
 	if (NetDormancy == DORM_Initial)

@@ -691,6 +691,26 @@ UClass* GetParentNativeClass(UClass* Class)
 	return Class;
 }
 
+UClass* GetTopMostNonNativeClass(UClass* Class, bool bAllowReturnNativeClass)
+{
+	while (Class && !Class->IsNative())
+	{
+		UClass* SuperClass = Class->GetSuperClass();
+		// is the parent class native?
+		if (SuperClass && SuperClass->IsNative())
+		{
+			// return the current class instead (Top most non-native class)
+			return Class;
+		}
+
+		// otherwise keep going up the hierarchy
+		Class = SuperClass;
+	}
+
+	// If the input given class is Native, return it only when bFallBackToNative is true, otherwise return nullptr
+	return bAllowReturnNativeClass ? Class : nullptr;
+}
+
 #if !STATS && !ENABLE_STATNAMEDEVENTS && USE_LIGHTWEIGHT_STATS_FOR_HITCH_DETECTION && USE_HITCH_DETECTION && USE_LIGHTWEIGHT_UOBJECT_STATS_FOR_HITCH_DETECTION
 #include "HAL/ThreadHeartBeat.h"
 #include "HAL/ThreadManager.h"
