@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "LatencyTesting.h"
+
 #include "Containers/StringConv.h"
 #include "Containers/StringView.h"
 #include "HAL/PlatformTime.h"
@@ -12,7 +14,7 @@
 namespace UE::IoStore
 {
 
-void LatencyTest(FAnsiStringView InUrl, FStringView InPath, uint32 InTimeOutMs, TArrayView<int32> OutResults)
+void LatencyTest(FAnsiStringView InUrl, FStringView InPath, uint32 TimeOutMs, TArrayView<int32> OutResults)
 {
 	using namespace HTTP;
 
@@ -34,7 +36,7 @@ void LatencyTest(FAnsiStringView InUrl, FStringView InPath, uint32 InTimeOutMs, 
 	AnsiPath << InPath;
 
 	FEventLoop Loop;
-	Loop.SetFailTimeout(InTimeOutMs);
+	Loop.SetFailTimeout(TimeOutMs);
 
 	for (int32& Result : OutResults)
 	{
@@ -69,7 +71,7 @@ void LatencyTest(FAnsiStringView InUrl, FStringView InPath, uint32 InTimeOutMs, 
 
 		uint64 Cycles = FPlatformTime::Cycles64();
 		
-		while (Loop.Tick(InTimeOutMs) != 0)
+		while (Loop.Tick(TimeOutMs) != 0)
 		{
 
 		}
@@ -95,6 +97,45 @@ void LatencyTest(FStringView InUrl, FStringView InPath, uint32 InTimeOutMs, TArr
 {
 	auto AnsiUrl = StringCast<ANSICHAR>(InUrl.GetData(), InUrl.Len());
 	LatencyTest(AnsiUrl, InPath, InTimeOutMs, OutResults);
+}
+
+bool ConnectionTest(FAnsiStringView Url, FStringView Path, uint32 TimeoutMs)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::ConnectionTest);
+
+	int32 Results[4] = {};
+	LatencyTest(Url, Path, TimeoutMs, MakeArrayView(Results));
+
+	if (Results[0] >= 0 || Results[1] >= 0 || Results[2] >= 0 || Results[3] >= 0)
+	{
+#if !UE_BUILD_SHIPPING
+		UE_LOGFMT(LogIas, Log, "Endpoint '{Url}' latency test (ms): {Result0} {Result1} {Result2} {Result3}",
+			Url, Results[0], Results[1], Results[2], Results[3]);
+#endif // !UE_BUILD_SHIPPING
+
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+int32 ConnectionTest(TConstArrayView<FAnsiString> Urls, FStringView Path, uint32 TimeoutMs, std::atomic_bool& bCancel)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::ConnectionTest);
+
+	for (int32 Idx = 0; Idx < Urls.Num() && !bCancel.load(std::memory_order_relaxed); ++Idx)
+	{
+		int32 LatencyMs = -1;
+		LatencyTest(Urls[Idx], Path, TimeoutMs, MakeArrayView(&LatencyMs, 1));
+		if (LatencyMs >= 0)
+		{
+			return Idx;
+		}
+	}
+
+	return INDEX_NONE;
 }
 
 } // namespace UE::IoStore

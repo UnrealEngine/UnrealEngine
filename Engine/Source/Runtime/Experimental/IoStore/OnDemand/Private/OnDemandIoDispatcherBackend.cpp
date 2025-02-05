@@ -13,7 +13,6 @@
 #include "HAL/PreprocessorHelpers.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
-#include "IasCache.h"
 #include "IO/IoAllocators.h"
 #include "IO/IoChunkEncoding.h"
 #include "IO/IoDispatcher.h"
@@ -21,6 +20,8 @@
 #include "IO/IoStatus.h"
 #include "IO/IoStore.h"
 #include "IO/IoStoreOnDemand.h"
+#include "IasCache.h"
+#include "LatencyTesting.h"
 #include "Logging/StructuredLog.h"
 #include "Math/NumericLimits.h"
 #include "Misc/ConfigCacheIni.h"
@@ -54,8 +55,6 @@ namespace UE::IoStore
 ///////////////////////////////////////////////////////////////////////////////
 
 extern FString GIasOnDemandTocExt;
-void LatencyTest(FStringView, FStringView, uint32, TArrayView<int32>);
-void LatencyTest(FAnsiStringView, FStringView, uint32, TArrayView<int32>);
 
 ///////////////////////////////////////////////////////////////////////////////
 /** Note that GIasHttpPrimaryEndpoint has no effect after initial start up */
@@ -272,48 +271,6 @@ FAutoConsoleVariableRef CVarOnDemandBackendThreadPriority(
 [[nodiscard]] static UE::Tasks::ETaskPriority GetRequestCompletionTaskPriority()
 {
 	return GCompleteMaterializeTaskPriorities[FMath::Clamp(GCompleteMaterializeTaskPriority, 0, UE_ARRAY_COUNT(GCompleteMaterializeTaskPriorities) - 1)];
-}
-
-///////////////////////////////////////////////////////////////////////////////
-
-static bool LatencyTest(FAnsiStringView Url, FStringView Path)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::LatencyTest);
-
-	int32 Results[4] = {};
-	LatencyTest(Url, Path, GIasHttpTimeOutMs, MakeArrayView(Results));
-
-	if (Results[0] >= 0 || Results[1] >= 0 || Results[2] >= 0 || Results[3] >= 0)
-	{
-#if !UE_BUILD_SHIPPING
-		UE_LOGFMT(LogIas, Log, "Endpoint '{Url}' latency test (ms): {Result0} {Result1} {Result2} {Result3}",
-			Url, Results[0], Results[1], Results[2], Results[3]);
-#endif // !UE_BUILD_SHIPPING
-
-		return true;
-	}
-	else
-	{
-		return false;
-	}
-}
-
-///////////////////////////////////////////////////////////////////////////////
-static int32 LatencyTest(TConstArrayView<FAnsiString> Urls, FStringView Path, std::atomic_bool& bCancel)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::LatencyTest);
-
-	for (int32 Idx = 0; Idx < Urls.Num() && !bCancel.load(std::memory_order_relaxed); ++Idx)
-	{
-		int32 LatencyMs = -1;
-		LatencyTest(Urls[Idx], Path, GIasHttpTimeOutMs, MakeArrayView(&LatencyMs, 1));
-		if (LatencyMs >= 0)
-		{
-			return Idx;
-		}
-	}
-
-	return INDEX_NONE;
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -1760,7 +1717,7 @@ uint32 FOnDemandIoBackend::Run()
 
 	const double InitStart = FPlatformTime::Seconds();
 
-	if (LatencyTest(DefaultHostGroup.PrimaryHost(), GetEndpointTestPath()))
+	if (ConnectionTest(DefaultHostGroup.PrimaryHost(), GetEndpointTestPath(), GIasHttpTimeOutMs))
 	{
 		BackendStatus.SetHttpEnabled(true);
 		Stats.OnHttpConnected();
@@ -1796,7 +1753,7 @@ uint32 FOnDemandIoBackend::Run()
 
 				UE_LOG(LogIas, Log, TEXT("Trying to reconnect to any available endpoint..."));
 
-				if (const int32 Idx = LatencyTest(DefaultHostGroup.Hosts(), GetEndpointTestPath(), bStopRequested); Idx != INDEX_NONE)
+				if (const int32 Idx = ConnectionTest(DefaultHostGroup.Hosts(), GetEndpointTestPath(), GIasHttpTimeOutMs, bStopRequested); Idx != INDEX_NONE)
 				{
 					Stats.OnHttpConnected();
 
@@ -1807,7 +1764,7 @@ uint32 FOnDemandIoBackend::Run()
 			}
 			else if (DefaultHostGroup.PrimaryHostIndex() != 0)
 			{
-				if (const int32 Idx = LatencyTest(DefaultHostGroup.Hosts().Left(1), GetEndpointTestPath(), bStopRequested); Idx != INDEX_NONE)
+				if (const int32 Idx = ConnectionTest(DefaultHostGroup.Hosts().Left(1), GetEndpointTestPath(), GIasHttpTimeOutMs, bStopRequested); Idx != INDEX_NONE)
 				{
 					DefaultHostGroup.SetPrimaryHost(Idx);
 					UE_LOGFMT(LogIas, Log, "Reconnected to primary host '{Url}'", DefaultHostGroup.PrimaryHost());
