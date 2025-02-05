@@ -2,14 +2,20 @@
 
 #pragma once
 
+#include "AutoRTFM.h"
+
 namespace AutoRTFM
 {
 
-#if (defined(__AUTORTFM_ENABLED) && __AUTORTFM_ENABLED)
+#if UE_AUTORTFM
+
 // Initializes AutoRTFM for use by the Unreal Engine.
-void InitializeForUE();
+UE_AUTORTFM_API void InitializeForUE();
+
 #else
+
 inline void InitializeForUE() {}
-#endif // (defined(__AUTORTFM_ENABLED) && __AUTORTFM_ENABLED)
+
+#endif
 
 }

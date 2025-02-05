@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if (defined(__AUTORTFM) && __AUTORTFM)
-
 #include "AutoRTFM/AutoRTFMUE.h"
 #include "AutoRTFM/AutoRTFM.h"
+
+#if UE_AUTORTFM
 
 #include "Containers/UnrealString.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
@@ -11,6 +11,8 @@
 #include "HAL/UnrealMemory.h"
 
 #include "Utils.h" // TODO(SOL-7652) Remove this include once all logging is abstracted
+
+static_assert(UE_AUTORTFM_ENABLED, "AutoRTFM/AutoRTFMUE.cpp requires the compiler flag '-fautortfm'");
 
 namespace
 {
@@ -199,7 +201,7 @@ static FAutoConsoleVariable CVarAutoRTFMMemoryValidationStatisticsEnabled(
 
 } // anonymous namespace
 
-void AutoRTFM::InitializeForUE()
+UE_AUTORTFM_API void AutoRTFM::InitializeForUE()
 {
 	AutoRTFM::ForTheRuntime::FExternAPI ExternAPI;
 	ExternAPI.Allocate = [](size_t Size, size_t Alignment)
@@ -232,4 +234,4 @@ void AutoRTFM::InitializeForUE()
 	OnAutoRTFMMemoryValidationStatisticsChanged();
 }
 
-#endif  // (defined(__AUTORTFM) && __AUTORTFM)
+#endif // UE_AUTORTFM
