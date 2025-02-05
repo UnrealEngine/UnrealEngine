@@ -630,7 +630,9 @@ FScreenPassTexture FTranslucencyComposition::AddPass(
 	if (Operation == EOperation::UpscaleOnly)
 	{
 		check(!SceneColor.IsValid());
-		ensure(!TranslucencyTextures.ColorModulateTexture.IsValid());
+
+		//ensure(!TranslucencyTextures.ColorModulateTexture.IsValid());
+		// It is valid to have a valid TranslucencyTextures.ColorModulateTexture in "UpscaleTranslucency". Since it can will be upscaled later in the ComposeTranslucencyToNewSceneColor pass (apply onto scene color with added translucency color on top).
 
 		OpName = TEXT("UpscaleTranslucency");
 
