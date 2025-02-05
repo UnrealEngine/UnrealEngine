@@ -1391,7 +1391,7 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateColorWidget(const FStr
 		.Color(this, &FCustomizableInstanceDetails::GetColorParameterValue, ParamName)
 		.ShowBackgroundForAlpha(false)
 		.AlphaDisplayMode(EColorBlockAlphaDisplayMode::Ignore)
-		.UseSRGB(false)
+		.UseSRGB(true)
 		.OnMouseButtonDown(this, &FCustomizableInstanceDetails::OnColorBlockMouseButtonDown, ParamName)
 		.CornerRadius(FVector4(4.0f, 4.0f, 4.0f, 4.0f));
 }
