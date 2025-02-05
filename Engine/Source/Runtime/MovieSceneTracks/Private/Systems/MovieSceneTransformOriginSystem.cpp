@@ -11,6 +11,7 @@
 
 #include "Systems/DoubleChannelEvaluatorSystem.h"
 #include "Systems/MovieScenePiecewiseDoubleBlenderSystem.h"
+#include "Systems/MovieSceneQuaternionBlenderSystem.h"
 #include "Systems/MovieSceneComponentTransformSystem.h"
 
 #include "IMovieScenePlayer.h"
@@ -244,6 +245,7 @@ UMovieSceneTransformOriginSystem::UMovieSceneTransformOriginSystem(const FObject
 	{
 		// This system relies upon anything that creates entities
 		DefineImplicitPrerequisite(GetClass(), UMovieScenePiecewiseDoubleBlenderSystem::StaticClass());
+		DefineImplicitPrerequisite(GetClass(), UMovieSceneQuaternionBlenderSystem::StaticClass());
 		DefineImplicitPrerequisite(GetClass(), UMovieSceneComponentTransformSystem::StaticClass());
 		DefineImplicitPrerequisite(UDoubleChannelEvaluatorSystem::StaticClass(), GetClass());
 
