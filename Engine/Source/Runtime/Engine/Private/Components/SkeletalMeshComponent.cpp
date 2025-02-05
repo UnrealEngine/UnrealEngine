@@ -3495,7 +3495,10 @@ void USkeletalMeshComponent::ResetAnimInstanceDynamics(ETeleportType InTeleportT
 
 	for(UAnimInstance* LinkedInstance : LinkedInstances)
 	{
-		LinkedInstance->ResetDynamics(InTeleportType);
+		if (LinkedInstance)
+		{
+			LinkedInstance->ResetDynamics(InTeleportType);
+		}
 	}
 
 	if(PostProcessAnimInstance)
