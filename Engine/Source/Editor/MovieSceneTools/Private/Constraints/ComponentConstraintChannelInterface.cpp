@@ -194,6 +194,21 @@ bool FComponentConstraintChannelInterface::SmartConstraintKey(
 					SetTangentsAtThisTime<FMovieSceneDoubleChannel>(ChannelIndex,NumChannels, TransformSection, InTime, Tangents);
 				}
 			}
+
+			// cleanup next keys that have the same value as they are useless 
+			{
+				TArray<FFrameNumber> TimesRemoved;
+				CleanDuplicates(Channel->ActiveChannel, InTime, ActiveValueToBeSet, TimesRemoved);
+
+				// as compensation has been disabled earlier (FMovieSceneConstraintChannelHelper::bDoNotCompensate set to true),
+				// previous transform compensation keys must be explicitly removed as HandleConstraintKeyDeleted won't do it
+				for (const FFrameNumber& TimeToRemove: TimesRemoved)
+				{
+					const FFrameNumber TimeMinusOne(TimeToRemove - 1);
+					FMovieSceneConstraintChannelHelper::DeleteTransformKeys(Channels, TimeMinusOne);
+				}
+			}
+			
 			// evaluate the constraint, this is needed so the global transform will be set up on the component 
 			//Todo do we need to evaluate all constraints?
 			InConstraint->SetActive(true); //will be false

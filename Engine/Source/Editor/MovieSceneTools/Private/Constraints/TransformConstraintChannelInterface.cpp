@@ -55,53 +55,47 @@ void ITransformConstraintChannelInterface::OnSequencerCreated(TSharedRef<ISequen
 }
 
 //we changed this so that it will always return true
-bool ITransformConstraintChannelInterface::CanAddKey(FMovieSceneConstraintChannel& ActiveChannel, const FFrameNumber& InTime, bool& ActiveValue)
+bool ITransformConstraintChannelInterface::CanAddKey(const FMovieSceneConstraintChannel& InActiveChannel, const FFrameNumber& InTime, bool& ActiveValue)
 {
-	TMovieSceneChannelData<bool> ChannelData = ActiveChannel.GetData();
+	const TMovieSceneChannelData<const bool> ChannelData = InActiveChannel.GetData();
 	const TArrayView<const FFrameNumber> Times = ChannelData.GetTimes();
 	if (Times.IsEmpty())
 	{
 		ActiveValue = true;
 		return true;
 	}
-	ActiveChannel.Evaluate(InTime, ActiveValue);
+	
+	InActiveChannel.Evaluate(InTime, ActiveValue);
 	ActiveValue = !ActiveValue;
-	const int32 Index = Times.Find(InTime);
-	const int32 NextTimeIndex = Algo::UpperBound(Times, InTime);
-	//have key at that time so need to delete it
-	auto DeleteNextKey = [&ActiveChannel, ActiveValue, &Times, Index,NextTimeIndex]()
-	{
-		TMovieSceneChannelData<bool> ChannelData = ActiveChannel.GetData();
-		//if has same value then delete the next
-		if (NextTimeIndex != Index && Times.IsValidIndex(NextTimeIndex))
-		{
-			bool NextValue = false;
-			ActiveChannel.Evaluate(Times[NextTimeIndex], NextValue);
-			if (NextValue == ActiveValue)
-			{
-				//same value so delete
-				ChannelData.RemoveKey(NextTimeIndex);
-			}
-		}
-	};
-	if (Index != INDEX_NONE)
-	{
-		DeleteNextKey();
-		//delete key will add it later
-		ChannelData.RemoveKey(Index);
-		//if last key then we won't add any more keys
-		if (Index == (Times.Num() - 1))
-		{
-			return false;
-		}
-	}
-	//if has same value then delete the next
-	else if (Times.IsValidIndex(NextTimeIndex))
-	{
-		DeleteNextKey();
-	}
 	
 	return true;
+}
+
+void ITransformConstraintChannelInterface::CleanDuplicates(FMovieSceneConstraintChannel& InOutActiveChannel,
+	const FFrameNumber& InTime, const bool InValueToClean, TArray<FFrameNumber>& OutTimesRemoved)
+{
+	TMovieSceneChannelData<bool> ChannelData = InOutActiveChannel.GetData();
+	const TArrayView<const FFrameNumber> Times = ChannelData.GetTimes();
+	if (Times.IsEmpty())
+	{
+		return;
+	}
+	
+	const int32 Index = Times.Find(InTime);
+	const int32 NextTimeIndex = Algo::UpperBound(Times, InTime);
+	
+	if (NextTimeIndex != Index && Times.IsValidIndex(NextTimeIndex))
+	{
+		bool NextValue = false;
+		InOutActiveChannel.Evaluate(Times[NextTimeIndex], NextValue);
+		if (NextValue == InValueToClean)
+		{
+			OutTimesRemoved.Add(Times[NextTimeIndex]);
+
+			//same value so delete
+			ChannelData.RemoveKey(NextTimeIndex);
+		}
+	}
 }
 
 void ITransformConstraintChannelInterface::OnSequencerClosed(TSharedRef<ISequencer> InSequencer)

@@ -212,6 +212,21 @@ bool FControlConstraintChannelInterface::SmartConstraintKey(
 					SetTangentsAtThisTime<FMovieSceneFloatChannel>(ChannelIndex, NumChannels, TransformSection, InTime, Tangents);
 				}
 			}
+
+			// cleanup next keys that have the same value as they are useless 
+			{
+				TArray<FFrameNumber> TimesRemoved;
+				CleanDuplicates(Channel->ActiveChannel, InTime, ActiveValueToBeSet, TimesRemoved);
+
+				// as compensation has been disabled earlier (FMovieSceneConstraintChannelHelper::bDoNotCompensate set to true),
+				// previous transform compensation keys must be explicitly removed as HandleConstraintKeyDeleted won't do it
+				for (const FFrameNumber& TimeToRemove: TimesRemoved)
+				{
+					const FFrameNumber TimeMinusOne(TimeToRemove - 1);
+					FMovieSceneConstraintChannelHelper::DeleteTransformKeys(Channels, TimeMinusOne);
+				}
+			}
+			
 			return true;
 		}
 	}
