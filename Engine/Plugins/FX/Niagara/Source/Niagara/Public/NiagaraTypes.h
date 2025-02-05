@@ -974,6 +974,7 @@ public:
 	uint16 UnderlyingType;
 
 	NIAGARA_API bool Serialize(FArchive& Ar);
+	NIAGARA_API bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
 
 private:
 	// for allowing access to the cached RegisteredTypeDefIndex
@@ -1187,6 +1188,7 @@ struct TStructOpsTypeTraits<FNiagaraTypeDefinition> : public TStructOpsTypeTrait
 	enum
 	{
 		WithSerializer = true,
+		WithImportTextItem = true,
 	};
 };
 

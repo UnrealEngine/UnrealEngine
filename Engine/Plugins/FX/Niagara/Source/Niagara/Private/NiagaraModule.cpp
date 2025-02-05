@@ -1533,6 +1533,18 @@ void FNiagaraTypeDefinition::InvalidateCachedIndex(bool bInvalidate)
 	RegisteredTypeDefIndex = bInvalidate ? INDEX_NONE : RegisteredTypeDefIndex;
 }
 
+bool FNiagaraTypeDefinition::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
+{
+	//We provide a custom import text only so that we can generate derived data (GeneratePathNameHash()).
+	//We call back into the standard ImportText but prevent it from using the custom import and re-entering this function with the last arg.
+	StaticStruct()->ImportText(Buffer, this, nullptr, PPF_None, ErrorText, StaticStruct()->GetName(), false);
+
+	//Now we're imported we can generate our derived values.
+	GeneratePathNameHash();
+
+	return true;//Outer call to ImportText should exit.
+}
+
 bool FNiagaraTypeDefinition::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FNiagaraCustomVersion::GUID);
