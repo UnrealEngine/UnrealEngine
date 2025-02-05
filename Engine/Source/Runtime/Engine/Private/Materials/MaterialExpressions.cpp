@@ -4576,18 +4576,7 @@ int32 UMaterialExpressionAdd::Compile(class FMaterialCompiler* Compiler, int32 O
 
 void UMaterialExpressionAdd::GetCaption(TArray<FString>& OutCaptions) const
 {
-	FString ret = TEXT("Add");
-
-	FExpressionInput ATraced = A.GetTracedInput();
-	FExpressionInput BTraced = B.GetTracedInput();
-	if(!ATraced.Expression || !BTraced.Expression)
-	{
-		ret += TEXT("(");
-		ret += ATraced.Expression ? TEXT(",") : FString::Printf( TEXT("%.4g,"), ConstA);
-		ret += BTraced.Expression ? TEXT(")") : FString::Printf( TEXT("%.4g)"), ConstB);
-	}
-
-	OutCaptions.Add(ret);
+	OutCaptions.Add(TEXT("Add"));
 }
 #endif // WITH_EDITOR
 
@@ -4607,19 +4596,7 @@ int32 UMaterialExpressionMultiply::Compile(class FMaterialCompiler* Compiler, in
 
 void UMaterialExpressionMultiply::GetCaption(TArray<FString>& OutCaptions) const
 {
-	FString ret = TEXT("Multiply");
-
-	FExpressionInput ATraced = A.GetTracedInput();
-	FExpressionInput BTraced = B.GetTracedInput();
-
-	if(!ATraced.Expression || !BTraced.Expression)
-	{
-		ret += TEXT("(");
-		ret += ATraced.Expression ? TEXT(",") : FString::Printf( TEXT("%.4g,"), ConstA);
-		ret += BTraced.Expression ? TEXT(")") : FString::Printf( TEXT("%.4g)"), ConstB);
-	}
-
-	OutCaptions.Add(ret);
+	OutCaptions.Add(TEXT("Multiply"));
 }
 #endif // WITH_EDITOR
 
@@ -4636,19 +4613,7 @@ int32 UMaterialExpressionDivide::Compile(class FMaterialCompiler* Compiler, int3
 
 void UMaterialExpressionDivide::GetCaption(TArray<FString>& OutCaptions) const
 {
-	FString ret = TEXT("Divide");
-
-	FExpressionInput ATraced = A.GetTracedInput();
-	FExpressionInput BTraced = B.GetTracedInput();
-
-	if(!ATraced.Expression || !BTraced.Expression)
-	{
-		ret += TEXT("(");
-		ret += ATraced.Expression ? TEXT(",") : FString::Printf( TEXT("%.4g,"), ConstA);
-		ret += BTraced.Expression ? TEXT(")") : FString::Printf( TEXT("%.4g)"), ConstB);
-	}
-
-	OutCaptions.Add(ret);
+	OutCaptions.Add(TEXT("Divide"));
 }
 
 int32 UMaterialExpressionSubtract::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
@@ -4663,18 +4628,7 @@ int32 UMaterialExpressionSubtract::Compile(class FMaterialCompiler* Compiler, in
 
 void UMaterialExpressionSubtract::GetCaption(TArray<FString>& OutCaptions) const
 {
-	FString ret = TEXT("Subtract");
-
-	FExpressionInput ATraced = A.GetTracedInput();
-	FExpressionInput BTraced = B.GetTracedInput();
-	if(!ATraced.Expression || !BTraced.Expression)
-	{
-		ret += TEXT("(");
-		ret += ATraced.Expression ? TEXT(",") : FString::Printf( TEXT("%.4g,"), ConstA);
-		ret += BTraced.Expression ? TEXT(")") : FString::Printf( TEXT("%.4g)"), ConstB);
-	}
-
-	OutCaptions.Add(ret);
+	OutCaptions.Add(TEXT("Subtract"));
 }
 
 int32 UMaterialExpressionSmoothStep::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
@@ -4691,21 +4645,7 @@ int32 UMaterialExpressionSmoothStep::Compile(class FMaterialCompiler* Compiler, 
 
 void UMaterialExpressionSmoothStep::GetCaption(TArray<FString>& OutCaptions) const
 {
-	FString ret = TEXT("SmoothStep");
-
-	FExpressionInput MinTraced = Min.GetTracedInput();
-	FExpressionInput MaxTraced = Max.GetTracedInput();
-	FExpressionInput ValueTraced = Value.GetTracedInput();
-
-	if (!MinTraced.Expression || !MaxTraced.Expression || !ValueTraced.Expression)
-	{
-		ret += TEXT("(");
-		ret += MinTraced.Expression ? TEXT(",") : FString::Printf(TEXT("%.4g,"), ConstMin);
-		ret += MaxTraced.Expression ? TEXT(",") : FString::Printf(TEXT("%.4g,"), ConstMax);
-		ret += ValueTraced.Expression ? TEXT(")") : FString::Printf(TEXT("%.4g)"), ConstValue);
-	}
-
-	OutCaptions.Add(ret);
+	OutCaptions.Add(TEXT("SmoothStep"));
 }
 #endif // WITH_EDITOR
 
@@ -4725,19 +4665,7 @@ int32 UMaterialExpressionStep::Compile(class FMaterialCompiler* Compiler, int32 
 
 void UMaterialExpressionStep::GetCaption(TArray<FString>& OutCaptions) const
 {
-	FString ret = TEXT("Step");
-
-	FExpressionInput YTraced = Y.GetTracedInput();
-	FExpressionInput XTraced = X.GetTracedInput();
-
-	if (!YTraced.Expression || !XTraced.Expression)
-	{
-		ret += TEXT("(");
-		ret += YTraced.Expression ? TEXT(",") : FString::Printf(TEXT("%.4g,"), ConstY);
-		ret += XTraced.Expression ? TEXT(")") : FString::Printf(TEXT("%.4g)"), ConstX);
-	}
-
-	OutCaptions.Add(ret);
+	OutCaptions.Add(TEXT("Step"));
 }
 #endif // WITH_EDITOR
 
@@ -4760,26 +4688,7 @@ int32 UMaterialExpressionInverseLinearInterpolate::Compile(class FMaterialCompil
 
 void UMaterialExpressionInverseLinearInterpolate::GetCaption(TArray<FString>& OutCaptions) const
 {
-	FString ret = TEXT("InvLerp");
-
-	FExpressionInput MinTraced = A.GetTracedInput();
-	FExpressionInput MaxTraced = B.GetTracedInput();
-	FExpressionInput ValueTraced = Value.GetTracedInput();
-
-	if (!MinTraced.Expression || !MaxTraced.Expression || !ValueTraced.Expression)
-	{
-		ret += TEXT("(");
-		ret += MinTraced.Expression ? TEXT(",") : FString::Printf(TEXT("%.4g,"), ConstA);
-		ret += MaxTraced.Expression ? TEXT(",") : FString::Printf(TEXT("%.4g,"), ConstB);
-		ret += ValueTraced.Expression ? TEXT(")") : FString::Printf(TEXT("%.4g)"), ConstValue);
-	}
-
-	if (bClampResult)
-	{
-		ret += TEXT(" Clamped");
-	}
-
-	OutCaptions.Add(ret);
+	OutCaptions.Add(TEXT("InvLerp"));
 }
 #endif // WITH_EDITOR
 
@@ -4801,21 +4710,7 @@ int32 UMaterialExpressionLinearInterpolate::Compile(class FMaterialCompiler* Com
 
 void UMaterialExpressionLinearInterpolate::GetCaption(TArray<FString>& OutCaptions) const
 {
-	FString ret = TEXT("Lerp");
-
-	FExpressionInput ATraced = A.GetTracedInput();
-	FExpressionInput BTraced = B.GetTracedInput();
-	FExpressionInput AlphaTraced = Alpha.GetTracedInput();
-
-	if(!ATraced.Expression || !BTraced.Expression || !AlphaTraced.Expression)
-	{
-		ret += TEXT("(");
-		ret += ATraced.Expression ? TEXT(",") : FString::Printf( TEXT("%.4g,"), ConstA);
-		ret += BTraced.Expression ? TEXT(",") : FString::Printf( TEXT("%.4g,"), ConstB);
-		ret += AlphaTraced.Expression ? TEXT(")") : FString::Printf( TEXT("%.4g)"), ConstAlpha);
-	}
-
-	OutCaptions.Add(ret);
+	OutCaptions.Add(TEXT("Lerp"));
 }
 #endif // WITH_EDITOR
 
@@ -5035,8 +4930,7 @@ int32 UMaterialExpressionClamp::Compile(class FMaterialCompiler* Compiler, int32
 
 void UMaterialExpressionClamp::GetCaption(TArray<FString>& OutCaptions) const
 {
-	FString	NewCaption = TEXT( "Clamp" );
-	OutCaptions.Add(NewCaption);
+	OutCaptions.Add(TEXT("Clamp"));
 }
 #endif // WITH_EDITOR
 
@@ -5081,19 +4975,7 @@ int32 UMaterialExpressionMin::Compile(class FMaterialCompiler* Compiler, int32 O
 
 void UMaterialExpressionMin::GetCaption(TArray<FString>& OutCaptions) const
 {
-	FString ret = TEXT("Min");
-
-	FExpressionInput ATraced = A.GetTracedInput();
-	FExpressionInput BTraced = B.GetTracedInput();
-
-	if(!ATraced.Expression || !BTraced.Expression)
-	{
-		ret += TEXT("(");
-		ret += ATraced.Expression ? TEXT(",") : FString::Printf( TEXT("%.4g,"), ConstA);
-		ret += BTraced.Expression ? TEXT(")") : FString::Printf( TEXT("%.4g)"), ConstB);
-	}
-
-	OutCaptions.Add(ret);
+	OutCaptions.Add(TEXT("Min"));
 }
 #endif // WITH_EDITOR
 
@@ -5113,19 +4995,7 @@ int32 UMaterialExpressionMax::Compile(class FMaterialCompiler* Compiler, int32 O
 
 void UMaterialExpressionMax::GetCaption(TArray<FString>& OutCaptions) const
 {
-	FString ret = TEXT("Max");
-
-	FExpressionInput ATraced = A.GetTracedInput();
-	FExpressionInput BTraced = B.GetTracedInput();
-
-	if(!ATraced.Expression || !BTraced.Expression)
-	{
-		ret += TEXT("(");
-		ret += ATraced.Expression ? TEXT(",") : FString::Printf( TEXT("%.4g,"), ConstA);
-		ret += BTraced.Expression ? TEXT(")") : FString::Printf( TEXT("%.4g)"), ConstB);
-	}
-
-	OutCaptions.Add(ret);
+	OutCaptions.Add(TEXT("Max"));
 }
 #endif // WITH_EDITOR
 

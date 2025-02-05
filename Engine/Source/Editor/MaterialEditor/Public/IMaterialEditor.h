@@ -13,6 +13,7 @@ class IMaterialEditorModule;
 class UMaterialExpression;
 class UMaterialExpressionComment;
 class UMaterialExpressionComposite;
+class UMaterialGraphNode;
 class UMaterialInterface;
 
 /**
@@ -162,6 +163,9 @@ public:
 
 	/** Updates materials used in material stats */
 	virtual void RefreshStatsMaterials() {};
+
+	/** Start/Stop Previewing the specified material graph node */
+	virtual void PreviewNode(UMaterialGraphNode& InGraphNode) {};
 private:
 	FMaterialEditorClosedEvent MaterialEditorClosedEvent;
 	FRegisterTabSpawnersEvent RegisterTabSpawnersEvent;

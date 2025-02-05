@@ -863,6 +863,8 @@ void SGraphNode::UpdateGraphNode()
 	TSharedRef<SOverlay> DefaultTitleAreaWidget =
 		SNew(SOverlay)
 		+SOverlay::Slot()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
 		[
 			SNew(SImage)
 			.Image( FAppStyle::GetBrush("Graph.Node.TitleGloss") )
@@ -870,7 +872,7 @@ void SGraphNode::UpdateGraphNode()
 		]
 		+SOverlay::Slot()
 		.HAlign(HAlign_Fill)
-		.VAlign(VAlign_Center)
+		.VAlign(VAlign_Fill)
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()

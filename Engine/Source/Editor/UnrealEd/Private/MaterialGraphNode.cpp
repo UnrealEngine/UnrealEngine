@@ -8,6 +8,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "IMaterialEditor.h"
 #include "ToolMenus.h"
 #include "MaterialGraph/MaterialGraphSchema.h"
 
@@ -52,6 +53,7 @@
 #include "GraphEditorSettings.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "ScopedTransaction.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "MaterialNodes/SGraphNodeMaterialBase.h"
 #include "SourceCodeNavigation.h"
 
@@ -831,6 +833,24 @@ void UMaterialGraphNode::PropagatePropertyChange()
 			CastedNode->PropagatePropertyChange();
 		}
 	}
+}
+
+void UMaterialGraphNode::ToggleNodePreview()
+{
+	if (!MaterialExpression->Material)
+	{
+		return;
+	}
+
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	IAssetEditorInstance* FoundAssetEditor = AssetEditorSubsystem->FindEditorForAsset(MaterialExpression->Material, true);
+	if (!FoundAssetEditor)
+	{
+		return;
+	}
+
+	IMaterialEditor* MaterialEditor = static_cast<IMaterialEditor*>(FoundAssetEditor);
+	MaterialEditor->PreviewNode(*this);
 }
 
 void UMaterialGraphNode::ResetMaterialExpressionOwner()

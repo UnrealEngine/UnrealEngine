@@ -127,8 +127,11 @@ protected:
 	/** Returns text to over lay over the expression preview viewport */
 	FText ExpressionPreviewOverlayText() const;
 
+	/** Called when we click to preview node button */
+	FReply OnTogglePreviewClicked();
+
 	/** Show/hide Expression Preview */
-	void OnExpressionPreviewChanged( const ECheckBoxState NewCheckedState );
+	void OnExpressionPreviewChanged(const ECheckBoxState NewCheckedState);
 
 	/** hidden == unchecked, shown == checked */
 	ECheckBoxState IsExpressionPreviewChecked() const;

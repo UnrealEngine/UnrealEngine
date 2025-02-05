@@ -812,6 +812,13 @@ private:
 	void OnConvertNamedRerouteToReroute();
 	/** Command for previewing a selected node */
 	void OnPreviewNode();
+
+	/** 
+	 *	Call to Preview a InGraphNode.
+	 *	If InGraphNode is the currently-previewed node, will stop previewing
+	 */
+	virtual void PreviewNode(UMaterialGraphNode& InGraphNode) override;
+
 	/** Command for toggling real time preview of selected node */
 	void OnToggleRealtimePreview();
 	/** Command to select nodes downstream of selected node */

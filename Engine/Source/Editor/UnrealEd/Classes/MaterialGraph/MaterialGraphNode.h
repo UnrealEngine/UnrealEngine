@@ -8,6 +8,7 @@
 #include "MaterialGraph/MaterialGraphNode_Base.h"
 #include "MaterialGraphNode.generated.h"
 
+class IMaterialEditor;
 class UEdGraphPin;
 
 UCLASS(MinimalAPI)
@@ -88,6 +89,8 @@ public:
 	static FName UNREALED_API GetShortenPinName(const FName PinName);
 
 	virtual void PropagatePropertyChange() override;
+
+	UNREALED_API void ToggleNodePreview();
 
 private:
 	/** Make sure the MaterialExpression is owned by the Material */

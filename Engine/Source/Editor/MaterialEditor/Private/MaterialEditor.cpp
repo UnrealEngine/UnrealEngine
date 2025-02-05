@@ -4986,18 +4986,21 @@ void FMaterialEditor::OnPreviewNode()
 	{
 		for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
 		{
-			UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(*NodeIt);
-			if (GraphNode)
+			if (UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(*NodeIt))
 			{
-				if (TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
-				{
-					FocusedGraphEd->NotifyGraphChanged();
-				}
-				
-				SetPreviewExpression(GraphNode->MaterialExpression);
+				PreviewNode(*GraphNode);
 			}
 		}
 	}
+}
+
+void FMaterialEditor::PreviewNode(UMaterialGraphNode& InGraphNode)
+{
+	if (TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
+	{
+		FocusedGraphEd->NotifyGraphChanged();
+	}
+	SetPreviewExpression(InGraphNode.MaterialExpression);
 }
 
 void FMaterialEditor::OnToggleRealtimePreview()
@@ -5943,6 +5946,7 @@ void FMaterialEditor::SetPreviewExpression(UMaterialExpression* NewPreviewExpres
 {
 	UMaterialExpressionFunctionOutput* FunctionOutput = Cast<UMaterialExpressionFunctionOutput>(NewPreviewExpression);
 
+	// If the NewPreviewExpression is null or the same as existing, stop previewing
 	if (!NewPreviewExpression || PreviewExpression == NewPreviewExpression)
 	{
 		if (FunctionOutput)

@@ -54,6 +54,7 @@
 #include "UObject/ObjectPtr.h"
 #include "UnrealClient.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -301,6 +302,7 @@ void FPreviewElement::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FDrawPa
 
 void SGraphNodeMaterialBase::Construct(const FArguments& InArgs, UMaterialGraphNode* InNode)
 {
+	this->TitleBorderMargin = FMargin(10.f, 5.f, 50.f, 3.f);
 	this->GraphNode = InNode;
 	this->MaterialNode = InNode;
 
@@ -552,22 +554,39 @@ void SGraphNodeMaterialBase::SetDefaultTitleAreaWidget(TSharedRef<SOverlay> Defa
 	{
 		DefaultTitleAreaWidget->AddSlot()
 		.HAlign(HAlign_Right)
-		.VAlign(VAlign_Center)
+		.VAlign(VAlign_Top)
 		.Padding(FMargin(5))
 		[
-			SNew(SCheckBox)
-			.OnCheckStateChanged( this, &SGraphNodeMaterialBase::OnExpressionPreviewChanged )
-			.IsChecked( IsExpressionPreviewChecked() )
-			.Cursor(EMouseCursor::Default)
-			.Style(FAppStyle::Get(), "Graph.Node.AdvancedView")
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
 			[
-				SNew(SHorizontalBox)
-				+SHorizontalBox::Slot()
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Center)
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
+				.OnClicked(this, &SGraphNodeMaterialBase::OnTogglePreviewClicked)
+				.Cursor(EMouseCursor::Default)
 				[
 					SNew(SImage)
-					. Image(GetExpressionPreviewArrow())
+					.Image(FAppStyle::GetBrush(TEXT("Icons.Preview")))
+				]
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SCheckBox)
+				.OnCheckStateChanged( this, &SGraphNodeMaterialBase::OnExpressionPreviewChanged )
+				.IsChecked( IsExpressionPreviewChecked() )
+				.Cursor(EMouseCursor::Default)
+				.Style(FAppStyle::Get(), "Graph.Node.AdvancedView")
+				[
+					SNew(SHorizontalBox)
+					+SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.HAlign(HAlign_Center)
+					[
+						SNew(SImage)
+						.Image(GetExpressionPreviewArrow())
+					]
 				]
 			]
 		];
@@ -672,6 +691,12 @@ EVisibility SGraphNodeMaterialBase::ExpressionPreviewVisibility() const
 	UMaterialExpression* MaterialExpression = MaterialNode->MaterialExpression;
 	const bool bShowPreview = !MaterialExpression->bHidePreviewWindow && !MaterialExpression->bCollapsed;
 	return bShowPreview ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+FReply SGraphNodeMaterialBase::OnTogglePreviewClicked()
+{
+	MaterialNode->ToggleNodePreview();
+	return FReply::Handled();
 }
 
 void SGraphNodeMaterialBase::OnExpressionPreviewChanged( const ECheckBoxState NewCheckedState )
