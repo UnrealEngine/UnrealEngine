@@ -3,6 +3,7 @@
 #pragma once 
 
 #include "Dataflow/DataflowNode.h"
+#include "Dataflow/DataflowFunctionProperty.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "SkeletalMeshImportNode.generated.h"
 
@@ -28,6 +29,10 @@ public:
 	/** The skeletal mesh to import. */
 	UPROPERTY(EditAnywhere, Category = "Skeletal Mesh Import", Meta = (DataflowInput))
 	TObjectPtr<const USkeletalMesh> SkeletalMesh;
+
+	/** Reimport the imported skeletal mesh asset. */
+	UPROPERTY(EditAnywhere, Category = "Skeletal Mesh Import", Meta = (ButtonImage = "Persona.ReimportAsset", DisplayName = "Reimport Asset"))
+	FDataflowFunctionProperty Reimport;
 
 	/** The skeletal mesh LOD to import. */
 	UPROPERTY(EditAnywhere, Category = "Skeletal Mesh Import", Meta = (ClampMin = "0", DisplayName = "LOD Index"))

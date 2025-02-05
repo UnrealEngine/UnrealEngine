@@ -43,13 +43,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Cloth Asset Import", Meta = (DataflowInput))
 	TObjectPtr<const UChaosClothAsset> ClothAsset;
 
-	/** The LOD to import into the collection. Only one LOD can be imported at a time. */
-	UPROPERTY(EditAnywhere, Category = "Cloth Asset Import", Meta = (DisplayName = "Import LOD", ClampMin = "0"))
-	int32 ImportLod = 0;
-
 	/** Reimport the imported cloth asset. */
 	UPROPERTY(EditAnywhere, Category = "Cloth Asset Import", Meta = (ButtonImage = "Persona.ReimportAsset", DisplayName = "Reimport Asset"))
 	FDataflowFunctionProperty Reimport;
+
+	/** The LOD to import into the collection. Only one LOD can be imported at a time. */
+	UPROPERTY(EditAnywhere, Category = "Cloth Asset Import", Meta = (DisplayName = "Import LOD", ClampMin = "0"))
+	int32 ImportLod = 0;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.5, "Use FDataflowFunctionProperty Reimport instead.")

@@ -3,6 +3,7 @@
 #pragma once 
 
 #include "Dataflow/DataflowNode.h"
+#include "Dataflow/DataflowFunctionProperty.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "StaticMeshImportNode.generated.h"
 
@@ -29,6 +30,10 @@ public:
 	/* The Static Mesh to import from. */
 	UPROPERTY(EditAnywhere, Category = "Static Mesh Import", Meta = (DataflowInput))
 	TObjectPtr<const UStaticMesh> StaticMesh;
+
+	/** Reimport the imported static mesh asset. */
+	UPROPERTY(EditAnywhere, Category = "Static Mesh Import", Meta = (ButtonImage = "Persona.ReimportAsset", DisplayName = "Reimport Asset", EditCondition = "!bIsLocked"))
+	FDataflowFunctionProperty Reimport;
 
 	/* Which static mesh Lod to import. */
 	UPROPERTY(EditAnywhere, Category = "Static Mesh Import", Meta = (ClampMin = "0", DisplayName = "LOD Index"))
