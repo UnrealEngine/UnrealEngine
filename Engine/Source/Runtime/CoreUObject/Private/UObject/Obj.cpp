@@ -83,6 +83,14 @@
 
 DEFINE_LOG_CATEGORY(LogObj);
 
+namespace {
+static int32 GPrematureConfigLoadErrorLevel = 0;
+static FAutoConsoleVariableRef CVarPrematureConfigLoadErrorLevel(
+	TEXT("obj.PrematureConfigLoadErrorLevel"),
+	GPrematureConfigLoadErrorLevel,
+	TEXT("Determines the level of warning issued if LoadConfig is called on an object that is not yet sufficiently initialized. 0=Warning, 1=Ensure, 2=Check"));
+}
+
 /*-----------------------------------------------------------------------------
 	Globals.
 -----------------------------------------------------------------------------*/
@@ -2770,6 +2778,28 @@ void UObject::LoadConfig(UClass* ConfigClass/*=nullptr*/, const TCHAR* InFilenam
 	{
 		return;
 	}
+
+
+#if DO_CHECK
+	// When a CDO is created before the Class is linked, it will have an empty set of properties. Among other issues, this can cause loading of config data to fail silently. 
+	if (!ConfigClass->DebugIsPropertyChainReady())
+	{
+		FString ErrorMessage = FString::Printf(TEXT("Attempting to load config data for %s before the Class has been constructed/registered/linked (likely during module loading or early startup)."), *GetName());
+		if (GPrematureConfigLoadErrorLevel == 0)
+		{
+			UE_LOG(LogObj, Warning, TEXT("%s"), *ErrorMessage);
+		}
+		else if (GPrematureConfigLoadErrorLevel == 1)
+		{
+			// Repeating the condition here just so it ends up in the output message
+			ensureAlwaysMsgf(ConfigClass->DebugIsPropertyChainReady(), TEXT("%s"), *ErrorMessage);
+		}
+		else
+		{
+			checkf(ConfigClass->DebugIsPropertyChainReady(), TEXT("%s"), *ErrorMessage);
+		}
+	}
+#endif
 
 #if !WITH_EDITOR
 	if (OutAccessedValues)
