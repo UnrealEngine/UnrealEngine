@@ -4,6 +4,7 @@
 
 #include "Dataflow/DataflowNode.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
+#include "ChaosClothAsset/ConnectableValue.h"
 #include "RemeshNode.generated.h"
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
@@ -47,6 +48,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Sim Mesh", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bRemeshSim"))
 	double SmoothingSim = 0.25;
 
+	UPROPERTY(EditAnywhere, Category = "Sim Mesh", Meta = (EditCondition = "bRemeshSim"))
+	FChaosClothAssetConnectableIStringValue DensityMapSim;
+
 	UPROPERTY(EditAnywhere, Category = "Render Mesh")
 	bool bRemeshRender = false;
 
@@ -70,6 +74,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Render Mesh", meta = (UIMin = "0", UIMax = "20", ClampMin = "0", ClampMax = "100", EditCondition = "bRemeshRender && bRemeshRenderSeams"))
 	int32 RenderSeamRemeshIterations = 1;
 
+	UPROPERTY(EditAnywhere, Category = "Render Mesh", Meta = (EditCondition = "bRemeshRender && RemeshMethodRender == EChaosClothAssetRemeshMethod::Remesh"))
+	FChaosClothAssetConnectableIStringValue DensityMapRender;
+
 	FChaosClothAssetRemeshNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
@@ -79,6 +86,7 @@ private:
 	void EmptySimSelections(const TSharedRef<FManagedArrayCollection>& ClothCollection) const;
 
 	void RemeshSimMesh(const TSharedRef<const FManagedArrayCollection>& ClothCollection,
+		const FString& DensityMapName,
 		const TSharedRef<FManagedArrayCollection>& OutClothCollection) const;
 
 	void RebuildTopologyDependentSimData(const TSharedRef<const FManagedArrayCollection>& ClothCollection,
@@ -87,5 +95,6 @@ private:
 	void EmptyRenderSelections(const TSharedRef<FManagedArrayCollection>& ClothCollection) const;
 
 	void RemeshRenderMesh(const TSharedRef<const FManagedArrayCollection>& ClothCollection,
+		const FString& DensityMapName,
 		const TSharedRef<FManagedArrayCollection>& OutClothCollection) const;
 };
