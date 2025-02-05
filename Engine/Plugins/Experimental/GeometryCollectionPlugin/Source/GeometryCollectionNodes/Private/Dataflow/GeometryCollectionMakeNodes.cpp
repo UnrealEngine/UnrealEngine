@@ -52,10 +52,14 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeLiteralIntDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeLiteralBoolDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeLiteralVectorDataflowNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeTransformDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeTransformDataflowNode_v2);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeQuaternionDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeFloatArrayDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeCollectionDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeRotatorDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBreakTransformDataflowNode);
+		// Deprecated
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeTransformDataflowNode);
 	}
 }
 
@@ -154,6 +158,49 @@ void FMakeTransformDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const
 	}
 }
 
+/* -------------------------------------------------------------------------------- */
+
+FMakeTransformDataflowNode_v2::FMakeTransformDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Translation);
+	RegisterInputConnection(&Rotation);
+	RegisterInputConnection(&Rotator) .SetCanHidePin(true) .SetPinIsHidden(true);
+	RegisterInputConnection(&Quat).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&Scale);
+	RegisterOutputConnection(&Transform);
+}
+
+void FMakeTransformDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA<FTransform>(&Transform))
+	{
+		const FVector InTranslation = GetValue(Context, &Translation);
+		const FVector InScale = GetValue(Context, &Scale);
+		FQuat OutQuat;
+		if (IsConnected(&Rotation))
+		{
+			const FVector InRotation = GetValue(Context, &Rotation);
+			OutQuat = FQuat::MakeFromEuler(InRotation);
+		}
+		else if (IsConnected(&Rotator))
+		{
+			const FRotator InRotator = GetValue(Context, &Rotator);
+			OutQuat = FQuat::MakeFromRotator(InRotator);
+		}
+		else if (IsConnected(&Quat))
+		{
+			const FQuat InQuat = GetValue(Context, &Quat);
+			OutQuat = InQuat;
+		}
+
+		FTransform OutTransform = FTransform(OutQuat, InTranslation, InScale);
+		SetValue(Context, OutTransform, &Transform);
+	}
+}
+
+/* -------------------------------------------------------------------------------- */
+
 void FMakeQuaternionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA<FQuat>(&Quaternion))
@@ -184,3 +231,64 @@ void FMakeCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, cons
 		SetValue(Context, FManagedArrayCollection(), &Collection);
 	}
 }
+
+/* -------------------------------------------------------------------------------- */
+
+FMakeRotatorDataflowNode::FMakeRotatorDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Pitch);
+	RegisterInputConnection(&Yaw);
+	RegisterInputConnection(&Roll);
+	RegisterOutputConnection(&Rotator);
+}
+
+void FMakeRotatorDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Rotator))
+	{
+		const float InPitch = GetValue(Context, &Pitch);
+		const float InYaw = GetValue(Context, &Yaw);
+		const float InRoll = GetValue(Context, &Roll);
+		SetValue(Context, FRotator(InPitch, InYaw, InRoll), &Rotator);
+	}
+}
+
+/* -------------------------------------------------------------------------------- */
+
+FBreakTransformDataflowNode::FBreakTransformDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Transform);
+	RegisterOutputConnection(&Translation);
+	RegisterOutputConnection(&Rotation);
+	RegisterOutputConnection(&Rotator);
+	RegisterOutputConnection(&Quat);
+	RegisterOutputConnection(&Scale);
+}
+
+void FBreakTransformDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Translation) ||
+		Out->IsA(&Rotation) ||
+		Out->IsA(&Rotator) ||
+		Out->IsA(&Quat) ||
+		Out->IsA(&Scale))
+	{
+		const FTransform InTransform = GetValue(Context, &Transform);
+
+		const FVector OutTranslation = InTransform.GetTranslation();
+		const FVector OutRotationAsEuler = InTransform.GetRotation().Euler();
+		const FRotator OutRotator = InTransform.GetRotation().Rotator();
+		const FQuat OutQuat = InTransform.GetRotation();
+		const FVector OutScale = InTransform.GetScale3D();
+
+		SetValue(Context, OutTranslation, &Translation);
+		SetValue(Context, OutRotationAsEuler, &Rotation);
+		SetValue(Context, OutRotator, &Rotator);
+		SetValue(Context, OutQuat, &Quat);
+		SetValue(Context, OutScale, &Scale);
+	}
+}
+
+/* -------------------------------------------------------------------------------- */

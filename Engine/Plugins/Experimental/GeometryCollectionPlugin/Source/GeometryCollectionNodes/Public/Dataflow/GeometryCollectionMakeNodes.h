@@ -44,7 +44,6 @@ public:
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
 };
 
 /**
@@ -73,7 +72,6 @@ public:
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
 };
 
 
@@ -129,7 +127,6 @@ public:
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
 };
 
 
@@ -164,7 +161,6 @@ public:
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
 };
 
 
@@ -193,7 +189,6 @@ public:
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
 };
 
 
@@ -222,7 +217,6 @@ public:
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
 };
 
 /**
@@ -250,7 +244,6 @@ public:
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
 };
 
 
@@ -288,15 +281,14 @@ public:
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
 };
 
 /**
- *
- * Description for this node
- *
+ * Make an FTransform
+ * Deprecated (5.6)
+ * Use FMakeTransformDataflowNode_v2 instead
  */
-USTRUCT()
+USTRUCT(meta = (Deprecated = "5.6"))
 struct FMakeTransformDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -326,7 +318,50 @@ public:
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
 
+/**
+*
+* Make a FTransform
+*
+*/
+USTRUCT()
+struct FMakeTransformDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeTransformDataflowNode_v2, "MakeTransform", "Generators|Transform", "")
+
+private:
+
+	/** Translation */
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput));
+	FVector Translation = FVector(0.f, 0.f, 0.f);
+
+	/** Rotation as Euler */
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput));
+	FVector Rotation = FVector(0.f, 0.f, 0.f);
+
+	/** Rotation a Rotator */
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput));
+	FRotator Rotator = FRotator(0.f, 0.f, 0.f);
+
+	/** Rotation as a quaternion */
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput));
+	FQuat Quat;
+
+	/** Scale */
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput));
+	FVector Scale = FVector(1.f, 1.f, 1.f);
+
+	/** Result transform */
+	UPROPERTY(meta = (DataflowOutput));
+	FTransform Transform = FTransform::Identity;
+
+public:
+	FMakeTransformDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
 /**
@@ -367,7 +402,6 @@ public:
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
 };
 
 /**
@@ -403,7 +437,6 @@ public:
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
 };
 
 /**
@@ -428,6 +461,81 @@ public:
 		RegisterOutputConnection(&Collection);
 	}
 
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+/**
+ *
+ * Make a Rotator
+ *
+ */
+USTRUCT()
+struct FMakeRotatorDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeRotatorDataflowNode, "MakeRotator", "Generators|Transform", "")
+
+private:
+	/** Rotation around the right axis (around Y axis), Looking up and down (0=Straight Ahead, +Up, -Down) */
+	UPROPERTY(EditAnywhere, Category = "Rotator", meta = (DataflowInput));
+	float Pitch = 0.f;
+
+	/** Rotation around the up axis (around Z axis), Turning around (0=Forward, +Right, -Left)*/
+	UPROPERTY(EditAnywhere, Category = "Rotator", meta = (DataflowInput));
+	float Yaw = 0.f;
+
+	/** Rotation around the forward axis (around X axis), Tilting your head, (0=Straight, +Clockwise, -CCW) */
+	UPROPERTY(EditAnywhere, Category = "Rotator", meta = (DataflowInput));
+	float Roll = 0.f;
+
+	/** Rotator output */
+	UPROPERTY(meta = (DataflowOutput));
+	FRotator Rotator = FRotator(0.f, 0.f, 0.f);
+
+public:
+	FMakeRotatorDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+/**
+* Break a Transform into Translation, Rotation (Euler, Rotator, Quaternion), Scale
+*/
+USTRUCT()
+struct FBreakTransformDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FBreakTransformDataflowNode, "BreakTransform", "Math|Transform", "")
+
+private:
+	/** Transform to break into components */
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput));
+	FTransform Transform;
+
+	/** Translation */
+	UPROPERTY(meta = (DataflowOutput));
+	FDataflowVectorTypes Translation;
+
+	/** Rotation as Euler */
+	UPROPERTY(meta = (DataflowOutput));
+	FVector Rotation = FVector(0.f, 0.f, 0.f);
+
+	/** Rotation as a rotator */
+	UPROPERTY(meta = (DataflowOutput));
+	FRotator Rotator = FRotator(0.f, 0.f, 0.f);
+
+	/** Rotation as a quaternion */
+	UPROPERTY(meta = (DataflowOutput));
+	FQuat Quat;
+
+	/** Scale */
+	UPROPERTY(meta = (DataflowOutput));
+	FDataflowVectorTypes Scale;
+
+public:
+	FBreakTransformDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
