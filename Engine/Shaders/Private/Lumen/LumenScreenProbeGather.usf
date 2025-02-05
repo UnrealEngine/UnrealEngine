@@ -66,6 +66,9 @@ float3 GetMaterialWorldNormal(uint2 PixelPos)
 	return ReadMaterialData(PixelPos).WorldNormal;
 }
 
+uint2 IntegrateViewMin;
+uint2 IntegrateViewSize;
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 void WriteDownsampledProbeMaterial(float2 ScreenUV, uint2 ScreenProbeAtlasCoord, FScreenProbeMaterial ProbeMaterial)
@@ -625,6 +628,11 @@ FScreenProbeIntegrateTileData UnpackScreenProbeIntegrateTileData(uint In)
 
 #ifdef ScreenProbeTileClassificationMarkCS
 
+#if INTEGRATE_DOWNSAMPLE_FACTOR != 1
+	RWTexture2D<float> RWDownsampledSceneDepth;
+	RWTexture2D<UNORM float3> RWDownsampledSceneWorldNormal;
+#endif
+
 [numthreads(INTEGRATE_TILE_SIZE, INTEGRATE_TILE_SIZE, 1)] 
 void ScreenProbeTileClassificationMarkCS(
 	uint2 GroupId : SV_GroupID,
@@ -643,14 +651,31 @@ void ScreenProbeTileClassificationMarkCS(
 
 	GroupMemoryBarrierWithGroupSync();
 
+#if SUBSTRATE_ENABLED && PERMUTATION_OVERFLOW_TILE
+	// SUBSTRATE_TODO: Implement INTEGRATION_DOWNSAMPLE_FACTOR support
 	bool bIsValid = false;
 	bool bIsAnyValid = false;
-	const FLumenMaterialCoord Coord = GetLumenMaterialCoord(DispatchThreadId, GroupId, GroupThreadId, bIsValid, bIsAnyValid, true /* bAddMinRect*/);
-	const uint3 FlattenTileCoord = uint3(uint2(Coord.SvPosition - View.ViewRectMinAndSize.xy) >> INTEGRATE_TILE_SIZE_DIV_AS_SHIFT, Coord.ClosureIndex);
+	const FLumenMaterialCoord ScreenCoord = GetLumenMaterialCoord(DispatchThreadId, GroupId, GroupThreadId, bIsValid, bIsAnyValid, true /* bAddMinRect*/);
+	const uint3 IntegrateCoord = ScreenCoord.SvPositionFlatten;
+#else
+	uint3 IntegrateCoord = uint3(IntegrateViewMin + DispatchThreadId.xy, 0);
+
+	FLumenMaterialCoord ScreenCoord;
+	ScreenCoord.ClosureIndex = 0;
+	ScreenCoord.SvPosition = IntegrateCoord.xy * INTEGRATE_DOWNSAMPLE_FACTOR + GetIntegrateCoordJitter(IntegrateCoord.xy);
+	// When downsampling fill last row and column even if jitter pushes it out of bounds
+	ScreenCoord.SvPosition.xy = min(ScreenCoord.SvPosition.xy, View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw - 1);
+	ScreenCoord.SvPositionFlatten = uint3(ScreenCoord.SvPosition.xy, ScreenCoord.ClosureIndex);
+
+	bool bIsValid = all(IntegrateCoord.xy >= IntegrateViewMin) && all(IntegrateCoord.xy < IntegrateViewMin + IntegrateViewSize);
+	bool bIsAnyValid = true;
+#endif
+
+	const uint3 FlattenTileCoord = uint3(uint2(IntegrateCoord.xy - IntegrateViewMin) >> INTEGRATE_TILE_SIZE_DIV_AS_SHIFT, ScreenCoord.ClosureIndex);
 
 	if (bIsValid)
 	{
-		const FLumenMaterialData Material = ReadMaterialData(Coord, MaxRoughnessToTrace);
+		const FLumenMaterialData Material = ReadMaterialData(ScreenCoord, MaxRoughnessToTrace);
 
 		if (IsValid(Material))
 		{
@@ -681,6 +706,14 @@ void ScreenProbeTileClassificationMarkCS(
 
 			SharedTileClassification[TileClassification] = 1;
 		}
+
+		#if INTEGRATE_DOWNSAMPLE_FACTOR != 1
+		if (IntegrateCoord.z == 0)
+		{
+			RWDownsampledSceneDepth[IntegrateCoord.xy] = Material.SceneDepth;
+			RWDownsampledSceneWorldNormal[IntegrateCoord.xy] = EncodeNormal(Material.WorldNormal);
+		}
+		#endif
 	}
 
 	GroupMemoryBarrierWithGroupSync();
@@ -704,11 +737,11 @@ void ScreenProbeTileClassificationMarkCS(
 	// Clear tiles that the integration shader won't run on
 	if (MaxTileClassification == 0xFF && bIsValid)
 	{
-		RWDiffuseIndirect[Coord.SvPositionFlatten] = 0;
-		RWRoughSpecularIndirect[Coord.SvPositionFlatten] = 0;
+		RWDiffuseIndirect[IntegrateCoord] = 0;
+		RWRoughSpecularIndirect[IntegrateCoord] = 0;
 
 		#if SUPPORT_BACKFACE_DIFFUSE
-			RWBackfaceDiffuseIndirect[Coord.SvPositionFlatten] = 0;
+			RWBackfaceDiffuseIndirect[IntegrateCoord] = 0;
 		#endif
 	}
 }
@@ -1128,16 +1161,24 @@ void ScreenProbeIntegrateCS(
 	TileData.ClosureIndex = 0;
 #endif
 
-	FLumenMaterialCoord Coord;
-	Coord.SvPosition		= TileData.Coord * INTEGRATE_TILE_SIZE + GroupThreadId + View.ViewRectMin.xy;
-	Coord.ClosureIndex 		= SUBSTRATE_ENABLED ? TileData.ClosureIndex : 0;
-	Coord.SvPositionFlatten = uint3(Coord.SvPosition, Coord.ClosureIndex);
-	FLumenMaterialData Material = ReadMaterialData(Coord, MaxRoughnessToTrace);
+	FLumenMaterialCoord ScreenCoord;
+	ScreenCoord.SvPosition = (TileData.Coord * INTEGRATE_TILE_SIZE + GroupThreadId) * INTEGRATE_DOWNSAMPLE_FACTOR + View.ViewRectMin.xy + GetIntegrateCoordJitter(TileData.Coord * INTEGRATE_TILE_SIZE + GroupThreadId);
+	// When downsampling fill last row and column even if jitter pushes it out of bounds
+	ScreenCoord.SvPosition.xy = min(ScreenCoord.SvPosition.xy, View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw - 1);
+	ScreenCoord.ClosureIndex = SUBSTRATE_ENABLED ? TileData.ClosureIndex : 0;
+	ScreenCoord.SvPositionFlatten = uint3(ScreenCoord.SvPosition, ScreenCoord.ClosureIndex);
 
+	uint3 IntegrateCoord;
+	IntegrateCoord.xy = TileData.Coord * INTEGRATE_TILE_SIZE + GroupThreadId + IntegrateViewMin;
+	IntegrateCoord.z = ScreenCoord.ClosureIndex;
+
+	if (and(all(IntegrateCoord.xy >= IntegrateViewMin), all(IntegrateCoord.xy < IntegrateViewMin + IntegrateViewSize)))
 	{
+		FLumenMaterialData Material = ReadMaterialData(ScreenCoord, MaxRoughnessToTrace);
+
 		if (IsValid(Material))
 		{
-			const float2 ScreenUV = (Coord.SvPosition + 0.5f) * View.BufferSizeAndInvSize.zw;
+			const float2 ScreenUV = (ScreenCoord.SvPosition + 0.5f) * View.BufferSizeAndInvSize.zw;
 			const float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.SceneDepth);
 			const float3 WorldPosition = TranslatedWorldPosition - DFHackToFloat(PrimaryView.PreViewTranslation);
 			const float3 WorldNormal = Material.WorldNormal;
@@ -1150,11 +1191,11 @@ void ScreenProbeIntegrateCS(
 				float EffectiveJitterWidth = FullResolutionJitterWidth * lerp(1.0f, .5f, saturate((Material.SceneDepth - 500.0f) / 500.0f));
 				//uint2 RandomSeed = Rand3DPCG16(int3(Coord.SvPosition, GENERAL_TEMPORAL_INDEX)).xy;
 				//float2 ScreenTileJitterE = Hammersley16(0, 1, RandomSeed);
-				float2 ScreenTileJitterE = BlueNoiseVec2(Coord.SvPosition, SCREEN_PROBE_JITTER_INDEX);
+				float2 ScreenTileJitterE = BlueNoiseVec2(ScreenCoord.SvPosition, SCREEN_PROBE_JITTER_INDEX);
 
 				float2 JitterNoiseOffset = (ScreenTileJitterE * 2 - 1) * ScreenProbeDownsampleFactor * EffectiveJitterWidth;
 
-				float2 JitteredScreenUV = (clamp(Coord.SvPosition + JitterNoiseOffset, View.ViewRectMin.xy, View.ViewRectMin.xy + View.ViewSizeAndInvSize.xy - 1.0f)) * View.BufferSizeAndInvSize.zw;
+				float2 JitteredScreenUV = (clamp(ScreenCoord.SvPosition + JitterNoiseOffset, View.ViewRectMin.xy, View.ViewRectMin.xy + View.ViewSizeAndInvSize.xy - 1.0f)) * View.BufferSizeAndInvSize.zw;
 				float JitteredSceneDepth = CalcSceneDepth(JitteredScreenUV);
 
 				float DepthWeight;
@@ -1176,7 +1217,7 @@ void ScreenProbeIntegrateCS(
 			FScreenProbeSample ScreenProbeSample = (FScreenProbeSample) 0;
 
 			CalculateUpsampleInterpolationWeights(
-				Coord.SvPosition,
+				ScreenCoord.SvPosition,
 				NoiseOffset,
 				WorldPosition,
 				Material.SceneDepth,
@@ -1192,7 +1233,7 @@ void ScreenProbeIntegrateCS(
 			{
 				// Pick a single best sample in a stochastic manner
 				//float RandomValue = InterleavedGradientNoise(Coord.SvPosition, GENERAL_TEMPORAL_INDEX);
-				float RandomValue = min(BlueNoiseScalar(Coord.SvPosition, SCREEN_PROBE_JITTER_INDEX), .99f);
+				float RandomValue = min(BlueNoiseScalar(ScreenCoord.SvPosition, SCREEN_PROBE_JITTER_INDEX), .99f);
 
 				float WeightSum = dot(ScreenProbeSample.Weights, 1.0f);
 				RandomValue *= WeightSum;
@@ -1233,7 +1274,7 @@ void ScreenProbeIntegrateCS(
 
 			#if SHORT_RANGE_AO 
 			{
-				float3 BentNormal = ScreenBentNormal[Coord.SvPositionFlatten].xyz * 2 - 1;
+				float3 BentNormal = ScreenBentNormal[ScreenCoord.SvPositionFlatten].xyz * 2 - 1;
 				AO = length(BentNormal);
 				UnitBentNormal = AO > 0 ? BentNormal / AO : Material.WorldNormal;
 			}
@@ -1261,7 +1302,7 @@ void ScreenProbeIntegrateCS(
 
 				for (uint PixelRayIndex = 0; PixelRayIndex < NumPixelSamples; PixelRayIndex += 1)
 				{
-					float4 E = ComputeIndirectLightingSampleE(Coord.SvPosition, PixelRayIndex, NumPixelSamples);
+					float4 E = ComputeIndirectLightingSampleE(ScreenCoord.SvPosition, PixelRayIndex, NumPixelSamples);
 
 					FBxDFSample BxDFSample = SampleBxDFWrapper(TermMask, Material, V, E);
 
@@ -1434,10 +1475,10 @@ void ScreenProbeIntegrateCS(
 			#endif
 
 			// FDiffuseIndirectCompositePS applies DiffuseColor
-			RWDiffuseIndirect[Coord.SvPositionFlatten] = float4(DiffuseIndirectOutput, EncodedAlpha);
+			RWDiffuseIndirect[IntegrateCoord] = float4(DiffuseIndirectOutput, EncodedAlpha);
 
 			#if SUPPORT_BACKFACE_DIFFUSE
-				RWBackfaceDiffuseIndirect[Coord.SvPositionFlatten] = BackfaceDiffuseLighting;
+				RWBackfaceDiffuseIndirect[IntegrateCoord] = BackfaceDiffuseLighting;
 			#endif
 
 		#if ROUGH_SPECULAR_SAMPLING_MODE == 1
@@ -1463,9 +1504,9 @@ void ScreenProbeIntegrateCS(
 
 			#if SUBSTRATE_ENABLED
 				// SUBSTRATE_TODO: Abstract this more
-				FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(Coord.SvPosition, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
+				FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(ScreenCoord.SvPosition, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
 				const FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
-				const uint OffsetAddress = UnpackClosureOffsetAtIndex(Substrate.ClosureOffsetTexture[Coord.SvPosition], Coord.ClosureIndex, SubstratePixelHeader.ClosureCount);
+				const uint OffsetAddress = UnpackClosureOffsetAtIndex(Substrate.ClosureOffsetTexture[ScreenCoord.SvPosition], ScreenCoord.ClosureIndex, SubstratePixelHeader.ClosureCount);
 				SubstrateSeekClosure(SubstrateAddressing, OffsetAddress);
 				FSubstrateBSDF BSDF = UnpackSubstrateBSDFIn(Substrate.MaterialTextureArray, SubstrateAddressing, SubstratePixelHeader);
 
@@ -1499,7 +1540,7 @@ void ScreenProbeIntegrateCS(
 
 				for (uint TracingRayIndex = 0; TracingRayIndex < NumSpecularSamples; TracingRayIndex++)
 				{
-					float4 E = ComputeIndirectLightingSampleE(Coord.SvPosition, TracingRayIndex, NumSpecularSamples);
+					float4 E = ComputeIndirectLightingSampleE(ScreenCoord.SvPosition, TracingRayIndex, NumSpecularSamples);
 				
 					E = BiasBSDFImportantSample(E);
 
@@ -1535,473 +1576,18 @@ void ScreenProbeIntegrateCS(
 			#endif
 
 				float3 OutRoughSpecularIndirect = SpecularLighting;
-				RWRoughSpecularIndirect[Coord.SvPositionFlatten] = OutRoughSpecularIndirect;
+				RWRoughSpecularIndirect[IntegrateCoord] = OutRoughSpecularIndirect;
 		}
 		else
 		{
-			RWDiffuseIndirect[Coord.SvPositionFlatten] = 0;
-			RWRoughSpecularIndirect[Coord.SvPositionFlatten] = 0;
+			RWDiffuseIndirect[IntegrateCoord] = 0;
+			RWRoughSpecularIndirect[IntegrateCoord] = 0;
 
 			#if SUPPORT_BACKFACE_DIFFUSE
-				RWBackfaceDiffuseIndirect[Coord.SvPositionFlatten] = 0;
+				RWBackfaceDiffuseIndirect[IntegrateCoord] = 0;
 			#endif
 		}
 	}
-}
-
-#endif
-
-RWTexture2DArray<float4> RWNewHistoryDiffuseIndirect;
-RWTexture2DArray<float3> RWNewHistoryBackfaceDiffuseIndirect;
-RWTexture2DArray<float3> RWNewHistoryRoughSpecularIndirect;
-RWTexture2DArray<UNORM float> RWNumHistoryFramesAccumulated;
-RWTexture2DArray<UNORM float> RWNewHistoryFastUpdateMode;
-
-Texture2DArray DiffuseIndirect;
-Texture2DArray BackfaceDiffuseIndirect;
-Texture2DArray RoughSpecularIndirect;
-Texture2DArray DiffuseIndirectHistory;
-Texture2DArray BackfaceDiffuseIndirectHistory;
-Texture2DArray RoughSpecularIndirectHistory;
-Texture2DArray HistoryNumFramesAccumulated;
-Texture2DArray FastUpdateModeHistory;
-Texture2D DiffuseIndirectDepthHistory;
-Texture2D DiffuseIndirectNormalHistory;
-
-float HistoryDistanceThreshold;
-
-float4 HistoryScreenPositionScaleBias;
-float4 HistoryUVToScreenPositionScaleBias;
-float4 HistoryUVMinMax;
-uint4 HistoryViewportMinMax;
-
-float PrevSceneColorPreExposureCorrection;
-float InvFractionOfLightingMovingForFastUpdateMode;
-float MaxFastUpdateModeAmount;
-float MaxFramesAccumulated;
-float HistoryNormalCosThreshold;
-uint  bIsSubstrateTileHistoryValid;
-
-static const int2 kOffsets3x3[8] =
-{
-	int2(-1, -1),
-	int2( 0, -1),
-	int2( 1, -1),
-	int2(-1,  0),
-	int2( 1,  0),
-	int2(-1,  1),
-	int2( 0,  1),
-	int2( 1,  1),
-};
-
-bool IsNeighborPixelValid(uint2 InNeighborScreenCoord, uint InClosureIndex, bool bDefaultValue)
-{
-	// With Substrate, we can't ensure the neighbor indirect diffuse/rough lighting values have been computed for closure index > 0. 
-	// This is because we only clear lighting data for pixel within a tile, not pixels of neighboring tiles (In FScreenProbeTileClassificationMarkCS). 
-	// The following test ensures (only used for closer index > 0), ensure we don't fetch invalid/uninitialized lighting data.
-	// Ideally this should be computed ahead of time and directly stored into LightingTexture.w to avoid this extra fetch. 
-	bool bIsValid = bDefaultValue;
-	#if SUBSTRATE_ENABLED
-	if (InClosureIndex > 0)
-	{
-		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(InNeighborScreenCoord.xy, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
-		const FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
-		bIsValid = InClosureIndex < SubstratePixelHeader.ClosureCount;
-	}
-	#endif
-	return bIsValid;
-}
-
-float3 GetFilteredNeighborhoodLighting(
-	Texture2DArray LightingTexture,
-	uint2 ScreenCoord, 
-	uint2 MinScreenCoord, 
-	uint2 MaxScreenCoord,
-	uint  InClosureIndex,
-	out bool bLightingIsValid)
-{
-	float3 FilteredLighting = 0;
-	float TotalWeight = 0;
-
-	for (uint NeighborId = 0; NeighborId < 8; NeighborId++)
-	{
-		const int2 SampleOffset = kOffsets3x3[NeighborId];
-		const uint3 NeighborScreenCoord = uint3(clamp(int2(ScreenCoord) + SampleOffset, int2(MinScreenCoord), int2(MaxScreenCoord)), InClosureIndex);
-
-		const float4 Lighting = LightingTexture[NeighborScreenCoord];
-
-		const bool bSampleLightingIsValid = IsNeighborPixelValid(NeighborScreenCoord.xy, InClosureIndex, Lighting.w > 0.0f /*DefaultValue*/);
-		if (bSampleLightingIsValid)
-		{
-			FilteredLighting += Lighting.xyz;
-			TotalWeight++;
-		}
-	}
-
-	bLightingIsValid = TotalWeight > 0;
-	return FilteredLighting /= max(TotalWeight, 1.0f);
-}
-
-float3 ClampHistory(
-	Texture2DArray LightingTexture,
-	uint2 ScreenCoord, 
-	uint2 MinScreenCoord, 
-	uint2 MaxScreenCoord,
-	float3 NewLighting,
-	float3 HistoryLighting,
-	uint InClosureIndex)
-{
-	float3 NeighborMin = NewLighting;
-	float3 NeighborMax = NewLighting;
-
-	UNROLL
-	for (uint NeighborId = 0; NeighborId < 8; NeighborId++)
-	{
-		const int2 SampleOffset = kOffsets3x3[NeighborId];
-		const uint3 NeighborScreenCoord = uint3(clamp(int2(ScreenCoord) + SampleOffset, int2(MinScreenCoord), int2(MaxScreenCoord)), InClosureIndex);
-
-		const bool bSampleLightingIsValid = IsNeighborPixelValid(NeighborScreenCoord.xy, InClosureIndex, true /*DefaultValue*/);
-		if (bSampleLightingIsValid)
-		{
-			const float3 Lighting = LightingTexture[NeighborScreenCoord].xyz;
-			NeighborMin = min(NeighborMin, Lighting.xyz);
-			NeighborMax = max(NeighborMax, Lighting.xyz);
-		}
-	}
-
-	HistoryLighting = clamp(HistoryLighting, NeighborMin, NeighborMax);
-	return HistoryLighting;
-}
-
-struct Bilinear
-{
-	float2 Origin;
-	float2 Weights;
-};
-
-Bilinear GetBilinearFilter(float2 UV, float2 TextureSize)
-{
-	Bilinear Result;
-	Result.Origin = floor(UV * TextureSize - .5f);
-	Result.Weights = frac(UV * TextureSize - .5f);
-	return Result;
-}
-
-float4 GetBilinearCustomWeights(Bilinear F, float4 CustomWeights)
-{
-	float4 Weights;
-	Weights.x = (1.0f - F.Weights.x) * (1.0f - F.Weights.y);
-	Weights.y = F.Weights.x * (1.0f - F.Weights.y);
-	Weights.z = (1.0f - F.Weights.x) * F.Weights.y;
-	Weights.w = F.Weights.x * F.Weights.y;
-	return Weights * CustomWeights;
-}
-
-float3 WeightedAverage(float3 V00, float3 V10,  float3 V01,  float3 V11, float4 Weights)
-{
-	float3 Result = V00 * Weights.x + V10 * Weights.y + V01 * Weights.z + V11 * Weights.w;
-	return Result / max(dot(Weights, 1), .00001f);
-}
-
-float WeightedAverage(float4 V, float4 Weights)
-{	
-	return dot(V, Weights) / max(dot(Weights, 1), .00001f);
-}
-
-struct FGatherUV
-{
-	float2 UV00;
-	float2 UV10;
-	float2 UV11;
-	float2 UV01;
-};
-
-FGatherUV GetGatherUV(Bilinear In, float2 InTexelSize)
-{
-	FGatherUV Out;
-	Out.UV00 = (In.Origin + .5f) * InTexelSize;
-	Out.UV10 = Out.UV00 + float2(InTexelSize.x, 0);
-	Out.UV01 = Out.UV00 + float2(0, InTexelSize.y);
-	Out.UV11 = Out.UV00 + InTexelSize;
-	return Out;
-}
-
-float3 GetHistoryNormal(float2 InUV)
-{
-	return UnpackNormalAndShadingInfo(Texture2DSampleLevel(DiffuseIndirectNormalHistory, GlobalPointClampedSampler, InUV, 0)).Normal;
-}
-
-#ifdef ScreenProbeTemporalReprojectionCS
-
-[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
-void ScreenProbeTemporalReprojectionCS( 
-	uint3 DispatchThreadId : SV_DispatchThreadID,
-	uint3 GroupId : SV_GroupID,
-	uint2 GroupThreadId : SV_GroupThreadID)
-{
-	// SUBSTRATE_TODO: Reenable overflow tile once history tracking is correct
-#if 0
-	const FLumenMaterialCoord Coord = GetLumenMaterialCoord(DispatchThreadId, GroupId, GroupThreadId);
-#else
-	FLumenMaterialCoord Coord = GetLumenMaterialCoord(DispatchThreadId.xy, DispatchThreadId.z);
-	Coord.SvPosition += View.ViewRectMinAndSize.xy;
-	Coord.SvPositionFlatten.xy += View.ViewRectMinAndSize.xy;
-#endif
-
-	const float2 ScreenUV = (Coord.SvPosition + 0.5f) * View.BufferSizeAndInvSize.zw;
-	const float2 ScreenPosition = (ScreenUV.xy - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
-
-	const float DeviceZ = SceneDepthTexture[Coord.SvPosition].x;
-	const float SceneDepth = ConvertFromDeviceZ(DeviceZ);
-	const float3 HistoryScreenPosition = GetHistoryScreenPosition(ScreenPosition, ScreenUV, DeviceZ);
-
-
-	float2 HistoryScreenUV = HistoryScreenPosition.xy * HistoryScreenPositionScaleBias.xy + HistoryScreenPositionScaleBias.wz;
-	const bool bHistoryWasOnscreen = all(HistoryScreenUV < HistoryUVMinMax.zw) && all(HistoryScreenUV > HistoryUVMinMax.xy);
-	// Avoid reading NaNs outside the valid viewport, just setting the weight to 0 is not enough
-	HistoryScreenUV = clamp(HistoryScreenUV, HistoryUVMinMax.xy, HistoryUVMinMax.zw);
-
-	const Bilinear BilinearFilterAtHistoryScreenUV = GetBilinearFilter(HistoryScreenUV, View.BufferSizeAndInvSize.xy);
-	float2 HistoryGatherUV = (BilinearFilterAtHistoryScreenUV.Origin + 1.0f) * View.BufferSizeAndInvSize.zw;
-
-
-	// Whether to disocclusion test each of the 4 neighboring texels in the history
-	// This allows for much more reliable history, especially on foliage
-#define ACCURATE_HISTORY_DISOCCLUSION 1
-#if ACCURATE_HISTORY_DISOCCLUSION
-	// History depth doesn't have overflow, and has the dimension as the view unlike other history data
-	const float2 HistoryDepthGatherUV = (BilinearFilterAtHistoryScreenUV.Origin + 1.0f) * View.BufferSizeAndInvSize.zw;
-	const float4 HistoryDepthDeviceZ = DiffuseIndirectDepthHistory.GatherRed(GlobalPointClampedSampler, HistoryDepthGatherUV).wzxy;
-	const float4 HistorySceneDepth = float4(ConvertFromDeviceZ(HistoryDepthDeviceZ.x), ConvertFromDeviceZ(HistoryDepthDeviceZ.y), ConvertFromDeviceZ(HistoryDepthDeviceZ.z), ConvertFromDeviceZ(HistoryDepthDeviceZ.w));
-#else
-	const float4 HistorySceneDepth = ConvertFromDeviceZ(Texture2DSampleLevel(DiffuseIndirectDepthHistory, GlobalBilinearClampedSampler, HistoryScreenUV, 0).x).xxxx;
-#endif
-
-	const FLumenMaterialData Material = ReadMaterialData(Coord, MaxRoughnessToTrace);
-
-	// SUBSTRATE_TODO: revisit this with more efficient history tracking
-#if SUBSTRATE_ENABLED
-	if (!Material.bIsValid)
-	{
-		RWNewHistoryDiffuseIndirect[Coord.SvPositionFlatten] = 0;
-		RWNewHistoryRoughSpecularIndirect[Coord.SvPositionFlatten] = 0;
-	#if SUPPORT_BACKFACE_DIFFUSE
-		RWNewHistoryBackfaceDiffuseIndirect[Coord.SvPositionFlatten] = 0;
-	#endif
-		return;
-	}
-#endif
-
-	const float Noise = InterleavedGradientNoise(Coord.SvPosition, View.StateFrameIndexMod8);
-	float DisocclusionDistanceThreshold = HistoryDistanceThreshold * lerp(.5f, 1.5f, Noise);
-	const float PrevSceneDepth = ConvertFromDeviceZ(HistoryScreenPosition.z);
-	FGatherUV HistoryGather  = GetGatherUV(BilinearFilterAtHistoryScreenUV, View.BufferSizeAndInvSize.zw);
-
-#if SUBSTRATE_ENABLED
-	// When Substrate is enabled: use top layer normal instead of the BSDF normal, since it is used for occlusion rejection, and needs to be stable during reprojection.
-	const float3 WorldNormal = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(Coord.SvPosition, 0))).WorldNormal;
-#else
-	const float3 WorldNormal = Material.WorldNormal;
-#endif
-
-#define PLANE_DISOCCLUSION_WEIGHTS 0
-#if PLANE_DISOCCLUSION_WEIGHTS
-	float3 PrevTranslatedPrevWorldPosition = mul(float4(GetScreenPositionForProjectionType(HistoryScreenPosition.xy,PrevSceneDepth), PrevSceneDepth, 1), View.PrevScreenToTranslatedWorld).xyz;
-	float4 PrevTranslatedPrevScenePlane = float4(WorldNormal, dot(PrevTranslatedPrevWorldPosition, WorldNormal));
-
-	float4 PlaneDistance;
-	{
-		float2 HistoryScreenPosition00 = HistoryGatherUV00 * HistoryUVToScreenPositionScaleBias.xy + HistoryUVToScreenPositionScaleBias.zw;
-		float3 PrevTranslatedHistoryWorldPosition00 = mul(float4(GetScreenPositionForProjectionType(HistoryScreenPosition00, HistorySceneDepth.x), HistorySceneDepth.x, 1), View.PrevScreenToTranslatedWorld).xyz;
-		PlaneDistance.x = abs(dot(float4(PrevTranslatedHistoryWorldPosition00, -1), PrevTranslatedPrevScenePlane));
-
-		float2 HistoryScreenPosition10 = HistoryGatherUV10.x * HistoryUVToScreenPositionScaleBias.xy + HistoryUVToScreenPositionScaleBias.zw;
-		float3 PrevTranslatedHistoryWorldPosition10 = mul(float4(GetScreenPositionForProjectionType(HistoryScreenPosition10, HistorySceneDepth.y), HistorySceneDepth.y, 1), View.PrevScreenToTranslatedWorld).xyz;
-		PlaneDistance.y = abs(dot(float4(PrevTranslatedHistoryWorldPosition10, -1), PrevTranslatedPrevScenePlane));
-
-		float2 HistoryScreenPosition01 = HistoryGatherUV01 * HistoryUVToScreenPositionScaleBias.xy + HistoryUVToScreenPositionScaleBias.zw;
-		float3 PrevTranslatedHistoryWorldPosition01 = mul(float4(GetScreenPositionForProjectionType(HistoryScreenPosition01, HistorySceneDepth.z), HistorySceneDepth.z, 1), View.PrevScreenToTranslatedWorld).xyz;
-		PlaneDistance.z = abs(dot(float4(PrevTranslatedHistoryWorldPosition01, -1), PrevTranslatedPrevScenePlane));
-
-		float2 HistoryScreenPosition11 = HistoryGatherUV11 * HistoryUVToScreenPositionScaleBias.xy + HistoryUVToScreenPositionScaleBias.zw;
-		float3 PrevTranslatedHistoryWorldPosition11 = mul(float4(GetScreenPositionForProjectionType(HistoryScreenPosition11.xy, HistorySceneDepth.w), HistorySceneDepth.w, 1), View.PrevScreenToTranslatedWorld).xyz;
-		PlaneDistance.w = abs(dot(float4(PrevTranslatedHistoryWorldPosition11, -1), PrevTranslatedPrevScenePlane));
-	}
-	
-	float4 OcclusionWeights = PlaneDistance >= PrevSceneDepth * DisocclusionDistanceThreshold ? 1 : 0;
-#else
-
-	#define EXPAND_HISTORY_DISTANCE_THRESHOLD_FOR_JITTER 1
-	#if EXPAND_HISTORY_DISTANCE_THRESHOLD_FOR_JITTER
-		const float3 TranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(ScreenPosition, SceneDepth), SceneDepth, 1), View.ScreenToTranslatedWorld).xyz;
-		const float3 V = normalize(-TranslatedWorldPosition);
-		// Raise the threshold at grazing angles to compensate for TAA jitter causing a depth mismatch dependent on the angle
-		// This also introduces some ghosting around characters, needs a better solution
-		DisocclusionDistanceThreshold /= clamp(saturate(dot(V, WorldNormal)), .1f, 1.0f); 
-	#endif
-
-	const float4 DistanceToHistoryValue = abs(HistorySceneDepth - PrevSceneDepth);
-	float4 OcclusionWeights = select(DistanceToHistoryValue >= PrevSceneDepth * DisocclusionDistanceThreshold, 1.0, 0.0);
-
-#endif
-
-	const float4 OriginalOcclusionWeights = OcclusionWeights;
-
-#if HISTORY_REJECT_BASED_ON_NORMAL
-	const float3 HistoryNormal00 = GetHistoryNormal(HistoryGather.UV00);
-	const float3 HistoryNormal10 = GetHistoryNormal(HistoryGather.UV10);
-	const float3 HistoryNormal01 = GetHistoryNormal(HistoryGather.UV01);
-	const float3 HistoryNormal11 = GetHistoryNormal(HistoryGather.UV11);
-
-	const float4 HistoryNormalWeights = select(float4(
-		dot(HistoryNormal00, WorldNormal),
-		dot(HistoryNormal10, WorldNormal),
-		dot(HistoryNormal01, WorldNormal),
-		dot(HistoryNormal11, WorldNormal)) < HistoryNormalCosThreshold, 1.0f, 0.0f);
-
-	OcclusionWeights = saturate(HistoryNormalWeights + OcclusionWeights);
-#endif
-
-	//@todo - calculate for each texel in the footprint to avoid tossing history around screen edges
-	float4 VisibilityWeights = saturate((bHistoryWasOnscreen ? 1.0f : 0.0f) - OcclusionWeights);
-
-	float4 NewDiffuseLighting = DiffuseIndirect[Coord.SvPositionFlatten];
-	bool bLightingIsValid = NewDiffuseLighting.w > 0.0f;
-	const float LightingIsMoving = abs(NewDiffuseLighting.w);
-
-	if (!bLightingIsValid)
-	{
-		// Flood fill from valid neighbors as a last ditch effort for when ScreenProbe interpolation fails
-		const uint2 MinScreenCoord = View.ViewRectMinAndSize.xy;
-		const uint2 MaxScreenCoord = View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw - 1;
-		NewDiffuseLighting.xyz = GetFilteredNeighborhoodLighting(DiffuseIndirect, Coord.SvPosition, MinScreenCoord, MaxScreenCoord, Coord.ClosureIndex, bLightingIsValid);
-	}
-
-	if (!bLightingIsValid)
-	{
-		// Flood fill failed and we have no valid lighting this frame, force history
-		VisibilityWeights = 1;
-	}
-
-	float4 FinalWeights = GetBilinearCustomWeights(BilinearFilterAtHistoryScreenUV, VisibilityWeights);
-
-	float3 HistoryDiffuseIndirect;
-	float3 HistoryRoughSpecularIndirect;
-#if ACCURATE_HISTORY_DISOCCLUSION
-	// Diffuse
-	{
-		const float4 HistoryDiffuseIndirect00 = Texture2DArraySampleLevel(DiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV00, Coord.ClosureIndex), 0).xyzw;
-		const float4 HistoryDiffuseIndirect10 = Texture2DArraySampleLevel(DiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV10, Coord.ClosureIndex), 0).xyzw;
-		const float4 HistoryDiffuseIndirect01 = Texture2DArraySampleLevel(DiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV01, Coord.ClosureIndex), 0).xyzw;
-		const float4 HistoryDiffuseIndirect11 = Texture2DArraySampleLevel(DiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV11, Coord.ClosureIndex), 0).xyzw;
-
-		#if SUBSTRATE_ENABLED
-		if (Coord.ClosureIndex > 0)
-		{
-			float4 ValidWeights = 0;
-			ValidWeights.x = all(HistoryDiffuseIndirect00.w > 0) ? 1.f : 0.f;
-			ValidWeights.y = all(HistoryDiffuseIndirect10.w > 0) ? 1.f : 0.f;
-			ValidWeights.z = all(HistoryDiffuseIndirect01.w > 0) ? 1.f : 0.f;
-			ValidWeights.w = all(HistoryDiffuseIndirect11.w > 0) ? 1.f : 0.f;
-			FinalWeights *= ValidWeights;
-		}
-		#endif
-
-		HistoryDiffuseIndirect = WeightedAverage(HistoryDiffuseIndirect00.xyz, HistoryDiffuseIndirect10.xyz, HistoryDiffuseIndirect01.xyz, HistoryDiffuseIndirect11.xyz, FinalWeights) * PrevSceneColorPreExposureCorrection;
-	}
-	// Rough specular
-	{
-		const float3 HistoryRoughSpecularIndirect00 = Texture2DArraySampleLevel(RoughSpecularIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV00, Coord.ClosureIndex), 0).xyz;
-		const float3 HistoryRoughSpecularIndirect10 = Texture2DArraySampleLevel(RoughSpecularIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV10, Coord.ClosureIndex), 0).xyz;
-		const float3 HistoryRoughSpecularIndirect01 = Texture2DArraySampleLevel(RoughSpecularIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV01, Coord.ClosureIndex), 0).xyz;
-		const float3 HistoryRoughSpecularIndirect11 = Texture2DArraySampleLevel(RoughSpecularIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV11, Coord.ClosureIndex), 0).xyz;
-
-		HistoryRoughSpecularIndirect = WeightedAverage(HistoryRoughSpecularIndirect00, HistoryRoughSpecularIndirect10, HistoryRoughSpecularIndirect01, HistoryRoughSpecularIndirect11, FinalWeights) * PrevSceneColorPreExposureCorrection;
-	}
-#else
-	HistoryDiffuseIndirect = Texture2DArraySampleLevel(DiffuseIndirectHistory, GlobalBilinearClampedSampler, float3(HistoryScreenUV, Coord.ClosureIndex), 0).xyz * PrevSceneColorPreExposureCorrection;
-	HistoryRoughSpecularIndirect = Texture2DArraySampleLevel(RoughSpecularIndirectHistory, GlobalBilinearClampedSampler, float3(HistoryScreenUV, Coord.ClosureIndex), 0).xyz * PrevSceneColorPreExposureCorrection;
-#endif
-
-	float4 NumFramesAccumulatedNeighborhood = HistoryNumFramesAccumulated.GatherRed(GlobalPointClampedSampler, float3(HistoryGatherUV, Coord.ClosureIndex)).wzxy * MaxFramesAccumulated;
-	NumFramesAccumulatedNeighborhood = min(NumFramesAccumulatedNeighborhood + 1.0f, MaxFramesAccumulated);
-	const float NumFramesAccumulated = WeightedAverage(NumFramesAccumulatedNeighborhood, FinalWeights);
-
-	float FastUpdateModeAmount = saturate(LightingIsMoving * InvFractionOfLightingMovingForFastUpdateMode);
-	FastUpdateModeAmount = saturate(min((FastUpdateModeAmount - .2f) / .8f, MaxFastUpdateModeAmount));
-
-	{
-		RWNewHistoryFastUpdateMode[Coord.SvPositionFlatten] = FastUpdateModeAmount;
-		const float FastUpdateModeHistoryValue = WeightedAverage(FastUpdateModeHistory.GatherRed(GlobalPointClampedSampler, float3(HistoryGatherUV, Coord.ClosureIndex)).wzxy, FinalWeights);
-		// Stabilizes the calculated value, and speeds up lighting change propagation around where the moving object was last frame
-		FastUpdateModeAmount = max(FastUpdateModeAmount, FastUpdateModeHistoryValue);
-	}
-	
-	float NewNumFramesAccumulated = NumFramesAccumulated;
-	NewNumFramesAccumulated = min(NewNumFramesAccumulated, (1.0f - FastUpdateModeAmount) * MaxFramesAccumulated);
-	NewNumFramesAccumulated = bHistoryWasOnscreen ? NewNumFramesAccumulated : 0;
-
-#if !ACCURATE_HISTORY_DISOCCLUSION
-	if (VisibilityWeights.x < .01f)
-	{
-		NewNumFramesAccumulated = 0;
-	}
-#endif
-
-	float3 NewRoughSpecularLighting = RoughSpecularIndirect[Coord.SvPositionFlatten].xyz;
-
-#if FAST_UPDATE_MODE_NEIGHBORHOOD_CLAMP
-	if (FastUpdateModeAmount > 0.0f)
-	{
-		const uint2 MinScreenCoord = View.ViewRectMinAndSize.xy;
-		const uint2 MaxScreenCoord = View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw - 1;
-		HistoryDiffuseIndirect = ClampHistory(DiffuseIndirect, Coord.SvPosition, MinScreenCoord, MaxScreenCoord, NewDiffuseLighting.xyz, HistoryDiffuseIndirect, Coord.ClosureIndex);
-		HistoryRoughSpecularIndirect = ClampHistory(RoughSpecularIndirect, Coord.SvPosition, MinScreenCoord, MaxScreenCoord, NewRoughSpecularLighting, HistoryRoughSpecularIndirect, Coord.ClosureIndex);
-	}
-#endif
-
-	float Alpha = 1.0f / (1.0f + NewNumFramesAccumulated);
-	float3 OutDiffuseIndirect = lerp(HistoryDiffuseIndirect, NewDiffuseLighting.xyz, Alpha);
-	float3 OutRoughSpecularIndirect = lerp(HistoryRoughSpecularIndirect, NewRoughSpecularLighting, Alpha);
-
-	// Debug visualizations
-	//OutRoughSpecularIndirect.xyz = OutDiffuseIndirect.xyz = bHistoryWasOnscreen ? (dot(VisibilityWeights, 1) > 0.0f) : 0.0f;
-	//OutRoughSpecularIndirect.xyz = OutDiffuseIndirect.xyz = FastUpdateModeAmount; 
-	//if (!bLightingIsValid) { OutRoughSpecularIndirect.xyz = OutDiffuseIndirect.xyz = float3(1, 0, 0); }
-	//OutRoughSpecularIndirect.xyz = OutDiffuseIndirect.xyz = bHistoryWasOnscreen ? saturate(HistoryNormalWeights.xyz - OriginalOcclusionWeights.xyz) : 0.0f;
-
-	OutDiffuseIndirect.rgb = -min(-OutDiffuseIndirect.rgb, 0.0f);
-	OutRoughSpecularIndirect.rgb = -min(-OutRoughSpecularIndirect.rgb, 0.0f);
-
-	RWNewHistoryDiffuseIndirect[Coord.SvPositionFlatten] = float4(OutDiffuseIndirect, 1.0f);
-	RWNewHistoryRoughSpecularIndirect[Coord.SvPositionFlatten] =
-		QuantizeForFloatRenderTarget(OutRoughSpecularIndirect, int3(Coord.SvPositionFlatten.xy, Coord.SvPositionFlatten.z + View.StateFrameIndexMod8 + 15));
-	RWNumHistoryFramesAccumulated[Coord.SvPositionFlatten] = NewNumFramesAccumulated / MaxFramesAccumulated;
-
-#if SUPPORT_BACKFACE_DIFFUSE
-	float3 OutBackfaceDiffuseIndirect = 0;
-
-	if (Material.bHasBackfaceDiffuse)
-	{
-#if ACCURATE_HISTORY_DISOCCLUSION
-		const float3 HistoryDiffuseIndirect00 = Texture2DArraySampleLevel(BackfaceDiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV00, Coord.ClosureIndex), 0).xyz;
-		const float3 HistoryDiffuseIndirect10 = Texture2DArraySampleLevel(BackfaceDiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV10, Coord.ClosureIndex), 0).xyz;
-		const float3 HistoryDiffuseIndirect01 = Texture2DArraySampleLevel(BackfaceDiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV01, Coord.ClosureIndex), 0).xyz;
-		const float3 HistoryDiffuseIndirect11 = Texture2DArraySampleLevel(BackfaceDiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV11, Coord.ClosureIndex), 0).xyz;
-
-		const float3 HistoryBackfaceDiffuseIndirect = WeightedAverage(HistoryDiffuseIndirect00, HistoryDiffuseIndirect10, HistoryDiffuseIndirect01, HistoryDiffuseIndirect11, FinalWeights) * PrevSceneColorPreExposureCorrection;
-#else
-		const float3 HistoryBackfaceDiffuseIndirect = Texture2DArraySampleLevel(BackfaceDiffuseIndirectHistory, GlobalBilinearClampedSampler, float3(HistoryScreenUV, Coord.ClosureIndex), 0).xyz * PrevSceneColorPreExposureCorrection;
-#endif
-		const float3 NewBackfaceDiffuseLighting = BackfaceDiffuseIndirect[Coord.SvPositionFlatten].xyz;
-		OutBackfaceDiffuseIndirect = lerp(HistoryBackfaceDiffuseIndirect, NewBackfaceDiffuseLighting, Alpha);
-		
-		OutBackfaceDiffuseIndirect = -min(-OutBackfaceDiffuseIndirect, 0.0);
-	}
-
-	RWNewHistoryBackfaceDiffuseIndirect[Coord.SvPositionFlatten] =
-		QuantizeForFloatRenderTarget(OutBackfaceDiffuseIndirect, int3(Coord.SvPositionFlatten.xy, Coord.SvPositionFlatten.z + View.StateFrameIndexMod8 + 15));
-#endif
 }
 
 #endif

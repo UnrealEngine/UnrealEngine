@@ -260,3 +260,26 @@ FProbeRayDistance DecodeProbeRayDistance(uint Encoded)
 	ProbeRayDistance.HitDistance = (Encoded & 0x1FFFFFFF) / PROBE_RAY_DISTANCE_ENCODE_SCALE;
 	return ProbeRayDistance;
 }
+
+uint ScreenProbeGatherStateFrameIndex;
+
+/** 
+ * 4-rooks jittering sampling pattern in the range [0, INTEGRATE_DOWNSAMPLE_FACTOR - 1]
+ */
+uint2 GetIntegrateCoordJitter(uint2 IntegrateScreenCoord)
+{
+	uint2 Jitter = 0;
+
+	#if INTEGRATE_DOWNSAMPLE_FACTOR == 2
+	{
+		uint2 CellIndex = IntegrateScreenCoord % 2;
+		uint LinearIndex = CellIndex.x + CellIndex.y * 2;
+		LinearIndex = (LinearIndex + ScreenProbeGatherStateFrameIndex) % 4;
+
+		Jitter.x = LinearIndex & 0x02 ? 1 : 0;
+		Jitter.y = LinearIndex & 0x01 ? 0 : 1;	
+	}
+	#endif
+
+	return Jitter;
+}
