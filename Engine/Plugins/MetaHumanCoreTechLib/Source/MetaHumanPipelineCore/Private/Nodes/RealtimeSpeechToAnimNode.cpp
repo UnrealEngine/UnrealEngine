@@ -212,14 +212,29 @@ bool FRealtimeSpeechToAnimNode::End(const TSharedPtr<FPipelineData>& InPipelineD
 	return true;
 }
 
+static UNNEModelData* LoadAudioModel(const FString &InPath)
+{
+	UNNEModelData* ModelData = nullptr;
+
+	for (const FString Plugin : { "/MetaHumanLiveLink/", "/MetaHumanModelData/"})
+	{		
+		ModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *(Plugin + InPath));
+
+		if (ModelData)
+		{ 
+			break;
+		}
+	}
+
+	return ModelData;
+}
+
 bool FRealtimeSpeechToAnimNode::LoadModels()
 {
 	using namespace UE::NNE;
 
-	// Where should the NNE model live! Ideally it should be in the MHA Contents directory like other models.
-	// We put it the MetaHumanLiveLink plugin to prevent increasing the size of the UEFN build until UEFN
-	// support side-loading of data.
-	UNNEModelData* ModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/MetaHumanLiveLink/RealtimeAudio/e2e-cnn-branchformer-celestial-sweep-1-92_100ms_buff-2.e2e-cnn-branchformer-celestial-sweep-1-92_100ms_buff-2"));
+	// Where should the NNE model live! For now search in a number of plugins to find it.
+	UNNEModelData* ModelData = LoadAudioModel("RealtimeAudio/e2e-cnn-branchformer-celestial-sweep-1-92_100ms_buff-2.e2e-cnn-branchformer-celestial-sweep-1-92_100ms_buff-2");
 	if (!ModelData)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load streaming speech to animation model"));

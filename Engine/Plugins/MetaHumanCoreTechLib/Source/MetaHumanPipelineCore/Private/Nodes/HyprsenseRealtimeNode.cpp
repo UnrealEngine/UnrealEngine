@@ -146,28 +146,43 @@ EHyprsenseRealtimeNodeDebugImage FHyprsenseRealtimeNode::GetDebugImage()
 	return DebugImage;
 }
 
+static UNNEModelData* LoadModel(const FString& InPath)
+{
+	UNNEModelData* ModelData = nullptr;
+
+	for (const FString Plugin : { "/MetaHumanLiveLink/", "/MetaHumanModelData/"})
+	{
+		ModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *(Plugin + InPath));
+
+		if (ModelData)
+		{
+			break;
+		}
+	}
+
+	return ModelData;
+}
+
 bool FHyprsenseRealtimeNode::LoadModels()
 {
 	using namespace UE::NNE;
 
-	UNNEModelData* FaceDetectorModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/MetaHumanLiveLink/GenericTracker/FaceDetector.FaceDetector"));
+	// Where should the NNE model live! For now search in a number of plugins to find it.
+	UNNEModelData* FaceDetectorModelData = LoadModel("GenericTracker/FaceDetector.FaceDetector");
 	if (!FaceDetectorModelData)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load face detector model"));
 		return false;
 	}
 	
-	// Where should the NNE model live! Ideally it should be in the MHA Contents directory like other models.
-	// We put it the MetaHumanLiveLink plugin to prevent increasing the size of the UEFN build until UEFN
-	// support side-loading of data.
-	UNNEModelData* HeadposeModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/MetaHumanLiveLink/RealtimeMono/landmark_v3_no_iris_head_pose_rigid_with_joints_256_20241001_fp16_keep_io.landmark_v3_no_iris_head_pose_rigid_with_joints_256_20241001_fp16_keep_io"));
+	UNNEModelData* HeadposeModelData = LoadModel("RealtimeMono/landmark_v3_no_iris_head_pose_rigid_with_joints_256_20241001_fp16_keep_io.landmark_v3_no_iris_head_pose_rigid_with_joints_256_20241001_fp16_keep_io");
 	if (!HeadposeModelData)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load headpose model"));
 		return false;
 	}
 
-	UNNEModelData* SolverModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/MetaHumanLiveLink/RealtimeMono/generic_rig_solver_v0_3_pt_2_onnx_fp16.generic_rig_solver_v0_3_pt_2_onnx_fp16"));
+	UNNEModelData* SolverModelData = LoadModel("RealtimeMono/generic_rig_solver_v0_3_pt_2_onnx_fp16.generic_rig_solver_v0_3_pt_2_onnx_fp16");
 	if (!SolverModelData)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load solver model"));
