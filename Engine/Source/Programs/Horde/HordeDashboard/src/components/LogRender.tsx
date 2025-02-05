@@ -18,6 +18,7 @@ enum TagType {
    LeaseId,
    ProjectId,
    StreamId,
+   DeviceId,
 }
 
 export type LogItem = {
@@ -182,6 +183,10 @@ const renderTags = (navigate: NavigateFunction, line: LogLine, lineNumber: numbe
             tagType = TagType.ArtifactId;
          }
 
+         if (type === "DeviceId") {
+            tagType = TagType.DeviceId
+         }
+
       }
 
       if (tagType === TagType.None || !record) {
@@ -202,6 +207,9 @@ const renderTags = (navigate: NavigateFunction, line: LogLine, lineNumber: numbe
          return <a key={key} href={url} onClick={(ev) => { ev.stopPropagation(); ev.preventDefault(); navigate(url) }}><Highlight search={search ? search : ""} className={logStyle.logLine}>{text}</Highlight></a>;
       } else if (tagType === TagType.PoolId) {
          const url = `/pools?poolid=${text}`
+         return <a key={key} href={url} onClick={(ev) => { ev.stopPropagation(); ev.preventDefault(); navigate(url) }}><Highlight search={search ? search : ""} className={logStyle.logLine}>{text}</Highlight></a>;
+      } else if (tagType === TagType.DeviceId) {
+         const url = `/audit/device/${text}`
          return <a key={key} href={url} onClick={(ev) => { ev.stopPropagation(); ev.preventDefault(); navigate(url) }}><Highlight search={search ? search : ""} className={logStyle.logLine}>{text}</Highlight></a>;
       } else if (tagType === TagType.LeaseId) {
 
