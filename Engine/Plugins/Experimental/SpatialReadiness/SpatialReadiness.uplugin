@@ -13,11 +13,6 @@
 			"Name": "PhysicsSpatialReadiness",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
-		},
-		{
-			"Name": "SpatialReadinessTests",
-			"Type": "Runtime",
-			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [
