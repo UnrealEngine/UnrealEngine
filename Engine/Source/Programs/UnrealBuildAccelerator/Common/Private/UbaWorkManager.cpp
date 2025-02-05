@@ -70,10 +70,10 @@ namespace uba
 
 						#if UBA_TRACK_WORK
 						TrackWorkScope tws(manager, work.desc);
-						work.func({tws.id});
 						#else
-						work.func({});
+						TrackWorkScope tws;
 						#endif
+						work.func({tws});
 					}
 
 					SCOPED_WRITE_LOCK(manager.m_availableWorkersLock, lock1);
@@ -177,10 +177,10 @@ namespace uba
 
 			#if UBA_TRACK_WORK
 			TrackWorkScope tws(*this, work.desc);
-			work.func({tws.id});
 			#else
-			work.func({});
+			TrackWorkScope tws;
 			#endif
+			work.func({tws});
 		}
 	}
 

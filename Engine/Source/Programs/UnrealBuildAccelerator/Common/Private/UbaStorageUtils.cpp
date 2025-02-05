@@ -78,7 +78,10 @@ namespace uba
 				workManager->AddWork(work, workerCount, TC("CalculateKey"));
 			}
 
-			work({});
+			{
+				TrackWorkScope tws;
+				work({tws});
+			}
 			rec->done.IsSet();
 
 			hasher.Update(rec->keys.data(), rec->keys.size()*sizeof(CasKey));

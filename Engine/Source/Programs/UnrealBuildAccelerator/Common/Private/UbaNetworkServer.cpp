@@ -510,7 +510,7 @@ namespace uba
 			connection.SetShouldDisconnect();
 			size = ErrorSize;
 		}
-		else if (!rec.func({&connection}, {tws.id}, mi, reader, writer))
+		else if (!rec.func({&connection}, {tws}, mi, reader, writer))
 		{
 			if (connection.SetShouldDisconnect())
 				server.m_logger.Error(TC("WORKER FUNCTION FAILED. id: %u, serviceid: %u type: %s, client: %u"), context.id, context.serviceId, rec.toString(context.messageType).data, connection.m_client->id);
@@ -583,7 +583,7 @@ namespace uba
 				lock.Leave();
 
 				TrackWorkScope tws(server, work.desc, ColorWork);
-				work.func({tws.id});
+				work.func({tws});
 			}
 
 			// Both locks needs to be taken to verify if additional work
@@ -990,7 +990,7 @@ namespace uba
 
 		TrackWorkScope tws(*this, work.desc, ColorWork);
 
-		work.func({tws.id});
+		work.func({tws});
 
 		return true;
 	}

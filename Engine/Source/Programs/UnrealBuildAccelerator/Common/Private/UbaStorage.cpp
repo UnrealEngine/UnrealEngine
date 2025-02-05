@@ -542,7 +542,10 @@ namespace uba
 
 		rec->refCount = workerCount + 1; // We need to keep refcount up 1 to make sure it is not deleted before we read rec->written
 		m_workManager->AddWork(work, workerCount-1, TC("Compress")); // We are a worker ourselves
-		work({});
+		{
+			TrackWorkScope tws;
+			work({tws});
+		}
 		rec->events[rec->workCount - 1].IsSet();
 
 		totalWritten += rec->written;
@@ -748,7 +751,10 @@ namespace uba
 			}
 
 			TimerScope ts(stats.decompressToMem);
-			work({});
+			{
+				TrackWorkScope tws;
+				work({tws});
+			}
 			rec->done.IsSet();
 			bool success = !rec->error;
 			if (!success)

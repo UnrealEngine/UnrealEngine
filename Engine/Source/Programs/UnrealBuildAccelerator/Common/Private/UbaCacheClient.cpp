@@ -698,7 +698,7 @@ namespace uba
 							TimerScope fts(cacheStats.fetchOutput);
 							if (!FetchFile(bucket, rootPaths, info, cacheStats, storageStats, casKeyOffset))
 								fetchSuccess = false;
-						}, TC(""));
+						}, AsView(TC("CacheFetchOutput")));
 					if (!fetchSuccess)
 						return false;
 				}

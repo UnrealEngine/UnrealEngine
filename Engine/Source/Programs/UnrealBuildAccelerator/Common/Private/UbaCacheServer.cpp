@@ -1030,7 +1030,7 @@ namespace uba
 					bucket.m_cacheEntryLookup.erase(key);
 
 				totalEntryCount += bucket.totalEntryCount;
-			}, TC(""), true);
+			}, AsView(TC("")), true);
 
 			// Reset deleted cas files and update it again..
 			deletedCasFiles.clear();
@@ -1242,7 +1242,7 @@ namespace uba
 			SCOPED_WRITE_LOCK(globalStatsLock, l);
 			maxCommittedMemory = Max(maxCommittedMemory, memoryBlock.writtenSize);
 
-		}, TC(""), true);
+		}, AsView(TC("")), true);
 
 		// Need to make sure all cas entries are dropped before saving cas table
 		u64 dropStartTime = GetTime();

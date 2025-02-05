@@ -388,7 +388,7 @@ namespace uba
 								w.WriteStringKey(fileNameKey);
 								w.WriteCasKey(lookupCasKey);
 							}
-						}, TC("KnownInputsLoop"), true);
+						}, AsView(TC("KnownInputsLoop")), true);
 
 					remoteProcess->m_knownInputsCount = keysIndex;
 					remoteProcess->m_knownInputsDone.Set();
@@ -947,7 +947,7 @@ namespace uba
 		reader.ReadString(fileName);
 		StringKey fileNameKey = reader.ReadStringKey();
 
-		m_server.TrackWorkHint(workContext.id, StringView(fileName).GetFileName());
+		workContext.tracker.AddHint(StringView(fileName).GetFileName());
 
 		CasKey casKey;
 		if (!StoreCasFile(casKey, fileNameKey, fileName.data))

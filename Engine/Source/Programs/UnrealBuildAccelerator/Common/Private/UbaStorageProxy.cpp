@@ -156,7 +156,7 @@ namespace uba
 				StringBuffer<> hint;
 				reader.ReadString(hint);
 
-				m_server.TrackWorkHint(workContext.id, StringView(hint).GetFileName());
+				workContext.tracker.AddHint(StringView(hint).GetFileName());
 
 				SCOPED_WRITE_LOCK(m_filesLock, filesLock);
 				auto insres = m_files.try_emplace(casKey);

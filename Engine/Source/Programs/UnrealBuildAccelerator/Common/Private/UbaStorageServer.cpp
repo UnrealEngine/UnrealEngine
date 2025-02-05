@@ -432,7 +432,7 @@ namespace uba
 				StringBuffer<> hint;
 				reader.ReadString(hint);
 
-				m_server.TrackWorkHint(workContext.id, StringView(hint).GetFileName());
+				workContext.tracker.AddHint(StringView(hint).GetFileName());
 
 				casKey = AsCompressed(casKey, m_storeCompressed);
 
