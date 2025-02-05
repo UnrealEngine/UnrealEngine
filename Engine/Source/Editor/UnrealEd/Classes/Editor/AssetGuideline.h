@@ -81,8 +81,10 @@ public:
 	static bool AreAssetGuidelinesEnabled() { return bAssetGuidelinesEnabled; }
 
 private:
-	UNREALED_API void EnableMissingGuidelines(TArray<FString> IncorrectPlugins, TArray<FIniStringValue> IncorrectProjectSettings);
-	UNREALED_API void DismissNotifications();
-	UNREALED_API void RemoveAssetGuideline();
+	[[nodiscard]] static bool TryDetectIniBranchFromFilename(const FString& Filename, FString& OutIniBranch);
+
+	void EnableMissingGuidelines(TArray<FString> IncorrectPlugins, TArray<FIniStringValue> IncorrectProjectSettings);
+	void DismissNotifications();
+	void RemoveAssetGuideline();
 #endif // WITH_EDITOR
 };
