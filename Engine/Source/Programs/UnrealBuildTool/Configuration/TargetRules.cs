@@ -1742,6 +1742,13 @@ namespace UnrealBuildTool
 		public bool bForceUnityBuild { get; set; }
 
 		/// <summary>
+		/// Whether to force generated files to be placed in a unity file even when unity files are otherwise disabled.
+		/// It is not recommended to disable this unless debugging issues with UHT file generation.
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		public bool bAlwaysUseUnityForGeneratedFiles { get; set; } = true;
+
+		/// <summary>
 		/// Whether to merge module and generated unity files for faster compilation.
 		/// </summary>
 		[Obsolete("Deprecated in UE5.3; use DisableMergingModuleAndGeneratedFilesInUnityFiles instead")]
