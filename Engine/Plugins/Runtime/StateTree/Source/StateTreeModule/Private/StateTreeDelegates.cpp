@@ -22,4 +22,8 @@ FOnRequestEditorHash OnRequestEditorHash;
 FOnTracingStateChanged OnTracingStateChanged;
 #endif // WITH_STATETREE_TRACE
 
+#if WITH_STATETREE_TRACE_DEBUGGER
+FOnTracingTimelineScrubbed OnTracingTimelineScrubbed;
+#endif // WITH_STATETREE_TRACE_DEBUGGER
+
 }; // UE::StateTree::Delegates

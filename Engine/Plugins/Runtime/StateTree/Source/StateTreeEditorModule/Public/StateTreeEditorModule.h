@@ -4,12 +4,19 @@
 
 #include "Modules/ModuleInterface.h"
 #include "Logging/LogMacros.h"
+#include "Templates/PimplPtr.h"
 #include "Toolkits/AssetEditorToolkit.h"
 
 class UStateTree;
 class UUserDefinedStruct;
 class IStateTreeEditor;
 struct FStateTreeNodeClassCache;
+
+namespace UE::StateTreeDebugger
+{
+	class FRewindDebuggerExtension;
+	class FRewindDebuggerRuntimeExtension;
+}
 
 STATETREEEDITORMODULE_API DECLARE_LOG_CATEGORY_EXTERN(LogStateTreeEditor, Log, All);
 
@@ -41,6 +48,10 @@ protected:
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
 	TSharedPtr<FExtensibilityManager> ToolBarExtensibilityManager;
 	TSharedPtr<FStateTreeNodeClassCache> NodeClassCache;
+#if WITH_STATETREE_TRACE_DEBUGGER
+	TPimplPtr<UE::StateTreeDebugger::FRewindDebuggerExtension> RewindDebuggerExtension;
+	TPimplPtr<UE::StateTreeDebugger::FRewindDebuggerRuntimeExtension> RewindDebuggerRuntimeExtension;
+#endif  // WITH_STATETREE_TRACE_DEBUGGER
 
 	FDelegateHandle OnUserDefinedStructReinstancedHandle;
 	FOnRegisterLayoutExtensions RegisterLayoutExtensions;

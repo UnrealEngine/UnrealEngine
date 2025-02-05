@@ -82,4 +82,12 @@ extern STATETREEMODULE_API FOnTracingStateChanged OnTracingStateChanged;
 
 #endif // WITH_STATETREE_TRACE
 
+#if WITH_STATETREE_TRACE_DEBUGGER
+
+/** Called by the StateTree module whenever tracing timeline is scrubbed on Rewind Debugger */
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnTracingTimelineScrubbed, const double /* InScrubTime */);
+extern STATETREEMODULE_API FOnTracingTimelineScrubbed OnTracingTimelineScrubbed;
+
+#endif // WITH_STATETREE_TRACE_DEBUGGER
+
 }; // UE::StateTree::Delegates

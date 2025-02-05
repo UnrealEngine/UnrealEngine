@@ -16,7 +16,7 @@ namespace UE::StateTreeDebugger { struct FInstanceDescriptor; }
 class FStateTreeTraceProvider : public IStateTreeTraceProvider
 {
 public:
-	static FName ProviderName;
+	STATETREEMODULE_API static FName ProviderName;
 
 	explicit FStateTreeTraceProvider(TraceServices::IAnalysisSession& InSession);
 	

@@ -33,6 +33,13 @@
 	],
 	"Plugins": [
 		{
+			"Name": "GameplayInsights",
+			"Enabled": true,
+			"TargetAllowList": [
+				"Editor"
+			]
+		},
+		{
 			"Name": "PropertyAccessEditor",
 			"Enabled": true
 		},

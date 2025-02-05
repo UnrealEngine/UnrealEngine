@@ -341,6 +341,11 @@ private:
 	 * Delegate Handle bound to UE::StateTree::Delegates::OnTracingStateChanged
 	 */
 	FDelegateHandle TracingStateChangedHandle;
+
+	/**
+	 * Delegate Handle bound to UE::StateTree::Delegates::OnTracingTimelineScrubbed
+	 */
+	FDelegateHandle TracingTimelineScrubbedHandle;
 };
 
 #endif // WITH_STATETREE_TRACE_DEBUGGER

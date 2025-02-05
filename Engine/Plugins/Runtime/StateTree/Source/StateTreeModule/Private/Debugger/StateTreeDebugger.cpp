@@ -86,12 +86,20 @@ FStateTreeDebugger::FStateTreeDebugger()
 				RequestAnalysisOfLatestTrace();
 			}
 		});
+
+	TracingTimelineScrubbedHandle = UE::StateTree::Delegates::OnTracingTimelineScrubbed.AddLambda([this](const double InScrubTime)
+		{
+			SetScrubTime(InScrubTime);
+		});
 }
 
 FStateTreeDebugger::~FStateTreeDebugger()
 {
 	UE::StateTree::Delegates::OnTracingStateChanged.Remove(TracingStateChangedHandle);
 	TracingStateChangedHandle.Reset();
+
+	UE::StateTree::Delegates::OnTracingTimelineScrubbed.Remove(TracingTimelineScrubbedHandle);
+	TracingTimelineScrubbedHandle.Reset();
 
 	StopSessionAnalysis();
 }
