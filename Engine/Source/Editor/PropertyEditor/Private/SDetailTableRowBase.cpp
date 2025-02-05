@@ -170,7 +170,7 @@ TArray<TSharedPtr<IPropertyHandle>> SDetailTableRowBase::GetPropertyHandles(cons
 		return true;
 	};
 
-	TArray<TSharedPtr<IPropertyHandle>> PropertyHandles;	
+	TArray<TSharedPtr<IPropertyHandle>> PropertyHandles;
 	if (const TSharedPtr<FDetailTreeNode> OwnerTreeNodePtr = OwnerTreeNode.Pin())
 	{
 		AppendPropertyHandles(OwnerTreeNodePtr, PropertyHandles);
@@ -179,6 +179,28 @@ TArray<TSharedPtr<IPropertyHandle>> SDetailTableRowBase::GetPropertyHandles(cons
 	PropertyHandles.Remove(nullptr);
 
 	return PropertyHandles;
+}
+
+TSharedPtr<IPropertyHandle> SDetailTableRowBase::GetPrimaryPropertyHandle() const
+{
+	if (const TSharedPtr<FDetailTreeNode> OwnerTreeNodePtr = OwnerTreeNode.Pin())
+	{
+		TSharedPtr<IPropertyHandle> PropertyHandle = OwnerTreeNodePtr->CreatePropertyHandle();
+		if (PropertyHandle.IsValid() && PropertyHandle->IsValidHandle())
+		{
+			return PropertyHandle;
+		}
+
+		// If the primary property handle can't be retrieved from the associated node, try to get it from the children
+		// This is less than ideal - the primary property handle should always be available from the node, except for category headers, etc.
+		const TArray<TSharedPtr<IPropertyHandle>> PropertyHandles = GetPropertyHandles(false);
+		if (!PropertyHandles.IsEmpty())
+		{
+			return PropertyHandles[0];
+		}
+	}
+
+	return nullptr;
 }
 
 void SDetailTableRowBase::ForceRefresh()

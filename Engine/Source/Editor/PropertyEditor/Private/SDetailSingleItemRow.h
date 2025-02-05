@@ -71,6 +71,7 @@ public:
 protected:
 	virtual void PopulateContextMenu(UToolMenu* ToolMenu) override;
 	virtual TArray<TSharedPtr<IPropertyHandle>> GetPropertyHandles(const bool bRecursive = false) const override;
+	virtual TSharedPtr<IPropertyHandle> GetPrimaryPropertyHandle() const override;
 
 private:
 	void OnCopyProperty();

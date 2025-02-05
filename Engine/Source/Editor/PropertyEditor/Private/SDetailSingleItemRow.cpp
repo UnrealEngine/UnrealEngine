@@ -1331,6 +1331,23 @@ TArray<TSharedPtr<IPropertyHandle>> SDetailSingleItemRow::GetPropertyHandles(con
 	return WidgetRow.GetPropertyHandles();
 }
 
+TSharedPtr<IPropertyHandle> SDetailSingleItemRow::GetPrimaryPropertyHandle() const
+{
+	TSharedPtr<IPropertyHandle> PrimaryPropertyHandle = SDetailTableRowBase::GetPrimaryPropertyHandle();
+	if (PrimaryPropertyHandle.IsValid())
+	{
+		return PrimaryPropertyHandle;
+	}
+
+	if (const TArray<TSharedPtr<IPropertyHandle>>& WidgetPropertyHandles = WidgetRow.GetPropertyHandles();
+		!WidgetPropertyHandles.IsEmpty())
+	{
+		return WidgetPropertyHandles[0];
+	}
+
+	return nullptr;
+}
+
 void SDetailSingleItemRow::OnCopyProperty()
 {
 	if (OwnerTreeNode.IsValid())
@@ -1855,9 +1872,10 @@ void SDetailSingleItemRow::CreateGlobalExtensionWidgets(TArray<FPropertyRowExten
 	{
 		Args.PropertyHandle = PropertyEditorHelpers::GetPropertyHandle(Customization->GetPropertyNode().ToSharedRef(), nullptr, nullptr);
 	}
-	else if (GetPropertyHandles(true).Num() && GetPropertyHandles(true)[0] && GetPropertyHandles(true)[0]->IsValidHandle())
+	else if (const TSharedPtr<IPropertyHandle> PrimaryPropertyHandle = GetPrimaryPropertyHandle();
+		PrimaryPropertyHandle.IsValid() && PrimaryPropertyHandle->IsValidHandle())
 	{
-		Args.PropertyHandle = GetPropertyHandles(true)[0];
+		Args.PropertyHandle = PrimaryPropertyHandle;
 	}
 
 	PropertyEditorModule.GetGlobalRowExtensionDelegate().Broadcast(Args, OutExtensions);
