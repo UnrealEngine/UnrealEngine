@@ -6,6 +6,7 @@
 
 #include "RayTracingBuiltInResources.h"
 #include "VulkanPipeline.h"
+#include "VulkanQuery.h"
 
 class FVulkanCommandListContext;
 class FVulkanBuffer;

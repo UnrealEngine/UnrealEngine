@@ -9,6 +9,7 @@
 #include "VulkanResources.h"
 #include "VulkanContext.h"
 #include "VulkanCommandBuffer.h"
+#include "VulkanQuery.h"
 #include "EngineGlobals.h"
 #include "RenderCore.h"
 

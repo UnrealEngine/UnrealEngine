@@ -19,6 +19,7 @@
 #include "RenderCore.h"
 #include "RHICoreNvidiaAftermath.h"
 #include "VulkanRayTracing.h"
+#include "VulkanQuery.h"
 
 FVulkanDynamicRHI*	GVulkanRHI = nullptr;
 
