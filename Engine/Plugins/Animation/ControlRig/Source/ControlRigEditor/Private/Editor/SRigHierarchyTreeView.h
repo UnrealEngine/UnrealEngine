@@ -116,6 +116,15 @@ struct CONTROLRIGEDITOR_API FRigTreeDelegates
 		bIsChangingRigHierarchy = false;
 	}
 
+	URigHierarchy* GetHierarchy()
+	{
+		if(OnGetHierarchy.IsBound())
+		{
+			return const_cast<URigHierarchy*>(OnGetHierarchy.Execute());
+		}
+		return nullptr;
+	}
+
 	const URigHierarchy* GetHierarchy() const
 	{
 		if(OnGetHierarchy.IsBound())

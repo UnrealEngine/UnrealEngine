@@ -451,4 +451,5 @@ private:
 	friend struct FControlRigGraphSchemaAction_PromoteToVariable;
 	friend class UControlRigGraphSchema;
 	friend class FControlRigBlueprintDetails;
+	friend class FRigConnectorElementDetails;
 };

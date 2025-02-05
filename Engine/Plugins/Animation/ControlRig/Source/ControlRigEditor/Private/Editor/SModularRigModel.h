@@ -92,7 +92,7 @@ private:
 	void HandleSwapClassForModules(const TArray<FString>& InPaths);
 
 	/** Resolve connector */
-	void HandleConnectorResolved(const FRigElementKey& InConnector, const FRigElementKey& InTarget);
+	void HandleConnectorResolved(const FRigElementKey& InConnector, const TArray<FRigElementKey>& InTargets);
 
 	/** UnResolve connector */
 	void HandleConnectorDisconnect(const FRigElementKey& InConnector);

@@ -131,7 +131,7 @@ void SModularRigModel::Construct(const FArguments& InArgs, TSharedRef<FControlRi
 		.DefaultLabel(FText::FromName(SModularRigTreeView::Column_Module))
 		.HAlignCell(HAlign_Left)
 		.HAlignHeader(HAlign_Left)
-		.VAlignCell(VAlign_Fill)
+		.VAlignCell(VAlign_Top)
 	);
 	HeaderRowWidget->AddColumn(
 		SHeaderRow::Column(SModularRigTreeView::Column_Tags)
@@ -139,14 +139,14 @@ void SModularRigModel::Construct(const FArguments& InArgs, TSharedRef<FControlRi
 		.HAlignCell(HAlign_Fill)
 		.HAlignHeader(HAlign_Fill)
 		.FixedWidth(16.f)
-		.VAlignCell(VAlign_Center)
+		.VAlignCell(VAlign_Top)
 	);
 	HeaderRowWidget->AddColumn(
 		SHeaderRow::Column(SModularRigTreeView::Column_Connector)
 		.DefaultLabel(FText::FromName(SModularRigTreeView::Column_Connector))
 		.HAlignCell(HAlign_Left)
 		.HAlignHeader(HAlign_Left)
-		.VAlignCell(VAlign_Center)
+		.VAlignCell(VAlign_Top)
 	);
 	HeaderRowWidget->AddColumn(
 		SHeaderRow::Column(SModularRigTreeView::Column_Buttons)
@@ -154,7 +154,7 @@ void SModularRigModel::Construct(const FArguments& InArgs, TSharedRef<FControlRi
 		.ManualWidth(60)
 		.HAlignCell(HAlign_Left)
 		.HAlignHeader(HAlign_Left)
-		.VAlignCell(VAlign_Center)
+		.VAlignCell(VAlign_Top)
 	);
 	
 	ChildSlot
@@ -1194,7 +1194,7 @@ void SModularRigModel::HandleSwapClassForModules(const TArray<FString>& InPaths)
 	SwapModulesDialog->ShowNormal();
 }
 
-void SModularRigModel::HandleConnectorResolved(const FRigElementKey& InConnector, const FRigElementKey& InTarget)
+void SModularRigModel::HandleConnectorResolved(const FRigElementKey& InConnector, const TArray<FRigElementKey>& InTargets)
 {
 	if (ControlRigBlueprint.IsValid())
 	{
@@ -1205,7 +1205,7 @@ void SModularRigModel::HandleConnectorResolved(const FRigElementKey& InConnector
 
 		if (const UModularRig* ModularRig = GetModularRig())
 		{
-			Controller->ConnectConnectorToElement(InConnector, InTarget, true, ModularRig->GetModularRigSettings().bAutoResolve);
+			Controller->ConnectConnectorToElements(InConnector, InTargets, true, ModularRig->GetModularRigSettings().bAutoResolve);
 		}
 	}
 }

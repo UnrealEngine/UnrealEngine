@@ -50,15 +50,9 @@ public:
 	FText GetRigClassPath() const;
 	TArray<FRigModuleConnector> GetConnectors() const;
 	FRigElementKeyRedirector GetConnections() const;
-	void PopulateConnectorTargetList(const FString InConnectorKey);
-	void PopulateConnectorCurrentTarget(
-		TSharedPtr<SVerticalBox> InListBox,
-		const FSlateBrush* InBrush,
-		const FSlateColor& InColor,
-		const FText& InTitle);
 
 	void OnConfigValueChanged(const FName InVariableName);
-	void OnConnectorTargetChanged(TSharedPtr<FRigTreeElement> Selection, ESelectInfo::Type SelectInfo, const FRigModuleConnector InConnector, int32 InTargetIndex);
+	bool OnConnectorTargetChanged(TArray<FRigElementKey> InTargets, FRigModuleConnector InConnector);
 	
 	struct FPerModuleInfo
 	{
@@ -146,7 +140,6 @@ protected:
 	FReply OnClearTargetsForArrayConnector(const FString InConnectorName, const TSharedRef<IPropertyUtilities> PropertyUtilities);
 
 	TArray<FPerModuleInfo> PerModuleInfos;
-	TMap<FString, TSharedPtr<SSearchableRigHierarchyTreeView>> ConnectionListBox;
 
 	/** Helper buttons. */
 	TMap<FString, TSharedPtr<SButton>> UseSelectedButton;

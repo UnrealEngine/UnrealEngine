@@ -16,7 +16,7 @@ class FModularRigTreeElement;
 DECLARE_DELEGATE_RetVal(const UModularRig*, FOnGetModularRigTreeRig);
 DECLARE_DELEGATE_OneParam(FOnModularRigTreeRequestDetailsInspection, const FString&);
 DECLARE_DELEGATE_RetVal_TwoParams(FName, FOnModularRigTreeRenameElement, const FString& /*OldPath*/, const FName& /*NewName*/);
-DECLARE_DELEGATE_TwoParams(FOnModularRigTreeResolveConnector, const FRigElementKey& /*Connector*/, const FRigElementKey& /*Target*/);
+DECLARE_DELEGATE_TwoParams(FOnModularRigTreeResolveConnector, const FRigElementKey& /*Connector*/, const TArray<FRigElementKey>& /*Targets*/);
 DECLARE_DELEGATE_OneParam(FOnModularRigTreeDisconnectConnector, const FRigElementKey& /*Connector*/);
 DECLARE_DELEGATE_RetVal_ThreeParams(bool, FOnModularRigTreeVerifyElementNameChanged, const FString& /*OldPath*/, const FName& /*NewName*/, FText& /*OutErrorMessage*/);
 
@@ -75,11 +75,11 @@ public:
 		return false;
 	}
 
-	bool HandleResolveConnector(const FRigElementKey& InConnector, const FRigElementKey& InTarget)
+	bool HandleResolveConnector(const FRigElementKey& InConnector, const TArray<FRigElementKey>& InTargets)
 	{
 		if(OnResolveConnector.IsBound())
 		{
-			OnResolveConnector.Execute(InConnector, InTarget);
+			OnResolveConnector.Execute(InConnector, InTargets);
 			return true;
 		}
 		return false;
@@ -157,15 +157,7 @@ class SModularRigModelItem : public SMultiColumnTableRow<TSharedPtr<FModularRigT
 public:
 	
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FModularRigTreeElement> InRigTreeElement, TSharedPtr<SModularRigTreeView> InTreeView, bool bPinned);
-	void PopulateConnectorTargetList(FRigElementKey InConnectorKey);
-	void PopulateConnectorCurrentTarget(
-		TSharedPtr<SVerticalBox> InListBox, 
-		const FRigElementKey& InConnectorKey,
-		const TArray<FRigElementKey>& InTargetKeys,
-		const FSlateBrush* InBrush,
-		const FSlateColor& InColor,
-		const FText& InTitle);
-	void OnConnectorTargetChanged(TSharedPtr<FRigTreeElement> Selection, ESelectInfo::Type SelectInfo, const FRigElementKey InConnectorKey);
+	bool OnConnectorTargetChanged(TArray<FRigElementKey> InTargets, const FRigElementKey InConnectorKey);
 
 	void OnNameCommitted(const FText& InText, ETextCommit::Type InCommitType) const;
 	bool OnVerifyNameChanged(const FText& InText, FText& OutErrorMessage);
@@ -184,6 +176,7 @@ private:
 
 	FText GetName(bool bUseShortName) const;
 	FText GetItemTooltip() const;
+	TArray<FRigElementKey> GetTargetKeys() const;
 
 	friend class SModularRigTreeView; 
 };

@@ -28,6 +28,8 @@
 #include "Widgets/SRigVMGraphPinEnumPicker.h"
 #include "IStructureDataProvider.h"
 #include "Editor/ControlRigEditor.h"
+#include "Editor/SRigConnectorTargetWidget.h"
+#include "ModularRigRuleManager.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigElementDetails"
 
@@ -6134,9 +6136,9 @@ void FRigConnectorElementDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 {
 	FRigTransformElementDetails::CustomizeDetails(DetailBuilder);
 	CustomizeSettings(DetailBuilder);
-	//CustomizeTransform(DetailBuilder);
 	CustomizeComponents(DetailBuilder);
-	//CustomizeMetadata(DetailBuilder);
+	CustomizeConnectorTargets(DetailBuilder);
+	CustomizeMetadata(DetailBuilder);
 }
 
 void FRigConnectorElementDetails::CustomizeSettings(IDetailLayoutBuilder& DetailBuilder)
@@ -6210,6 +6212,76 @@ void FRigConnectorElementDetails::CustomizeSettings(IDetailLayoutBuilder& Detail
 	}
 }
 
+void FRigConnectorElementDetails::CustomizeConnectorTargets(IDetailLayoutBuilder& DetailBuilder)
+{
+	if(PerElementInfos.Num() != 1)
+	{
+		return;
+	}
+
+	const bool bArrayEnabled = IsArrayEnabled();
+
+	URigHierarchy* Hierarchy = PerElementInfos[0].GetHierarchy();
+	check(Hierarchy);
+
+	FRigTreeDelegates RigTreeDelegates;
+	RigTreeDelegates.OnGetHierarchy.BindLambda([Hierarchy]()
+	{
+		return Hierarchy;
+	});
+
+	TArray<FRigElementKey> CurrentTargets;
+	if(const UControlRig* ControlRig = Hierarchy->GetTypedOuter<UControlRig>())
+	{
+		if(const FRigConnectorElement* Connector = PerElementInfos[0].Element.Get<FRigConnectorElement>())
+		{
+			const FRigElementKeyRedirector Redirector = ControlRig->GetElementKeyRedirector();
+			const FRigElementKeyRedirector::FCachedKeyArray* Cache = Redirector.Find(Connector->GetKey());
+			if(Cache && !Cache->IsEmpty())
+			{
+				for(int32 Index = 0; Index < Cache->Num(); Index++)
+				{
+					CurrentTargets.Add((*Cache)[Index].GetKey());
+				}
+			}
+		}
+	}
+
+	IDetailCategoryBuilder& TargetsCategory = DetailBuilder.EditCategory(TEXT("Targets"), LOCTEXT("Targets", "Targets"));
+	FDetailWidgetRow& TargetsRow = TargetsCategory.AddCustomRow(LOCTEXT("Targets", "Targets"));
+	
+	TSharedRef<SRigConnectorTargetWidget> ConnectorTargetWidget = SNew(SRigConnectorTargetWidget)
+	.Outer(PerElementInfos[0].WrapperObject.Get())
+	.ConnectorKey(PerElementInfos[0].Element.GetKey())
+	.IsArray(bArrayEnabled)
+	.ExpandArrayByDefault(true)
+	.Targets(CurrentTargets)
+	.OnSetTargetArray(FRigConnectorTargetWidget_SetTargetArray::CreateSP(this, &FRigConnectorElementDetails::OnTargetsChanged))
+	.RigTreeDelegates(RigTreeDelegates);
+
+	if(bArrayEnabled)
+	{
+		TargetsRow.WholeRowContent()
+		[
+			ConnectorTargetWidget
+		];
+	}
+	else
+	{
+		TargetsRow
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("Target", "Target"))
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+		]
+		.ValueContent()
+		[
+			ConnectorTargetWidget
+		];
+	}
+}
+
 TOptional<EConnectorType> FRigConnectorElementDetails::GetConnectorType() const
 {
 	TOptional<EConnectorType> Result;
@@ -6256,6 +6328,18 @@ bool FRigConnectorElementDetails::IsArrayEnabled() const
 	if(ConnectorType.Get(EConnectorType::Primary) != EConnectorType::Primary)
 	{
 		return !IsAnyConnectorImported();
+	}
+	return false;
+}
+
+bool FRigConnectorElementDetails::OnTargetsChanged(TArray<FRigElementKey> InTargets)
+{
+	if(PerElementInfos.Num() == 1)
+	{
+		if(UControlRigBlueprint* ControlRigBlueprint = PerElementInfos[0].GetBlueprint())
+		{
+			return ControlRigBlueprint->ResolveConnectorToArray(PerElementInfos[0].Element.GetKey(), InTargets, true);
+		}
 	}
 	return false;
 }

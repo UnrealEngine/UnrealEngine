@@ -868,12 +868,14 @@ public:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 
 	void CustomizeSettings(IDetailLayoutBuilder& DetailBuilder);
+	void CustomizeConnectorTargets(IDetailLayoutBuilder& DetailBuilder);
 
 private:
 
 	TOptional<EConnectorType> GetConnectorType() const;
 	TOptional<bool> GetIsConnectorArray() const;
 	bool IsArrayEnabled() const;
+	bool OnTargetsChanged(TArray<FRigElementKey> InTargets);
 
 	TSharedPtr<IPropertyHandle> ConnectorTypeHandle;
 	TSharedPtr<IPropertyHandle> IsArrayHandle;
