@@ -1377,6 +1377,9 @@ private:
 	friend class FComponentReregisterContextBase;
 	friend class FComponentRecreateRenderStateContext;
 	friend struct FActorComponentTickFunction;
+#if WITH_EDITOR
+	friend struct SkeletalMeshUCSModifiedDataCleanupHelper;
+#endif
 
 	//~ Begin Methods for Replicated Members.
 protected:

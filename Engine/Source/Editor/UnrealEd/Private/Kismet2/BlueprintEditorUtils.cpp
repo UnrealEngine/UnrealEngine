@@ -137,6 +137,8 @@
 #include "UObject/FastReferenceCollector.h"
 #include "INotifyFieldValueChanged.h"
 
+#include "Components/SkeletalMeshComponent.h"
+
 #define LOCTEXT_NAMESPACE "Blueprint"
 
 DEFINE_LOG_CATEGORY(LogBlueprintDebug);
@@ -599,6 +601,70 @@ FUCSComponentId::FUCSComponentId(const UK2Node_AddComponent* UCSNode)
 // FBlueprintEditorUtils
 
 FBlueprintEditorUtils::FOnRefreshAllNodes FBlueprintEditorUtils::OnRefreshAllNodesEvent;
+
+namespace UE::Private
+{
+bool UNREALED_API GraphContainsSetSkeletalMeshAssetNode(UEdGraph* Graph)
+{
+	struct FNodeGraphTraverser
+	{
+		TSet<UEdGraphNode*> VisitedNodes;
+		
+		bool TraverseGraph(UEdGraph* Graph)
+		{
+			bool bFoundSetSkeletalMeshCall = false;
+			for (int32 Index = 0; Index < Graph->Nodes.Num(); Index++)
+			{
+				UK2Node_CallFunction* FunctionNode = Cast<UK2Node_CallFunction>(Graph->Nodes[Index]);
+				if (FunctionNode && !VisitedNodes.Contains(FunctionNode))
+				{
+					VisitedNodes.Add(FunctionNode);
+
+					const UEdGraphNode* ResultEventNode = nullptr;
+					UEdGraph* FunctionGraph = FunctionNode->GetFunctionGraph(ResultEventNode);
+					if (FunctionGraph)
+					{
+						bFoundSetSkeletalMeshCall = TraverseGraph(FunctionGraph);
+						if (bFoundSetSkeletalMeshCall)
+						{
+							break;
+						}
+					}
+					else if (FunctionNode->FunctionReference.GetMemberName() == GET_FUNCTION_NAME_CHECKED(USkeletalMeshComponent, SetSkeletalMeshAsset))
+					{
+						bFoundSetSkeletalMeshCall = true;
+						break;
+					}
+				}
+				else
+				{
+					UK2Node_MacroInstance* MacroInstanceNode = Cast<UK2Node_MacroInstance>(Graph->Nodes[Index]);
+					if (MacroInstanceNode && !VisitedNodes.Contains(MacroInstanceNode))
+					{
+						VisitedNodes.Add(MacroInstanceNode);
+
+						UEdGraph* MacroGraph = MacroInstanceNode->GetMacroGraph();
+						if (MacroGraph)
+						{
+							bFoundSetSkeletalMeshCall = TraverseGraph(MacroGraph);
+							if (bFoundSetSkeletalMeshCall)
+							{
+								break;
+							}
+						}
+					}
+				}
+				
+			}
+
+			return bFoundSetSkeletalMeshCall;
+		}
+	};
+
+	FNodeGraphTraverser GraphTraverser;
+	return GraphTraverser.TraverseGraph(Graph);	
+}
+}
 
 void FBlueprintEditorUtils::RefreshAllNodes(UBlueprint* Blueprint)
 {
