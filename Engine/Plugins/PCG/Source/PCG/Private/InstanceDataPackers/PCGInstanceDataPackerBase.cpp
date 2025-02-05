@@ -64,10 +64,12 @@ void UPCGInstanceDataPackerBase::PackCustomDataFromAttributes(const FPCGMeshInst
 
 void UPCGInstanceDataPackerBase::PackCustomDataFromAttributes(const FPCGMeshInstanceList& InstanceList, const TArray<const FPCGMetadataAttributeBase*>& Attributes, FPCGPackedCustomData& OutPackedCustomData) const
 {
-	const UPCGPointData* PointData = InstanceList.PointData.Get();
+	const UPCGBasePointData* PointData = InstanceList.PointData.Get();
+	const TConstPCGValueRange<int64> MetadataEntryRange = PointData ? PointData->GetConstMetadataEntryValueRange() : TConstPCGValueRange<int64>();
+
 	for (const int32 Index : InstanceList.InstancesIndices)
 	{
-		const PCGMetadataEntryKey EntryKey = PointData ? PointData->GetPoints()[Index].MetadataEntry : Index;
+		const PCGMetadataEntryKey EntryKey = PointData ? MetadataEntryRange[Index] : Index;
 		for (const FPCGMetadataAttributeBase* AttributeBase : Attributes)
 		{
 			check(AttributeBase);

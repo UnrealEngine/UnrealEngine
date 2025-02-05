@@ -38,12 +38,12 @@ class UPCGMeshSelectorWeightedByCategory : public UPCGMeshSelectorBase
 	GENERATED_BODY()
 
 public:
-	virtual bool SelectInstances(
+	virtual bool SelectMeshInstances(
 		FPCGStaticMeshSpawnerContext& Context,
 		const UPCGStaticMeshSpawnerSettings* Settings,
-		const UPCGPointData* InPointData,
+		const UPCGBasePointData* InPointData,
 		TArray<FPCGMeshInstanceList>& OutMeshInstances,
-		UPCGPointData* OutPointData) const override;
+		UPCGBasePointData* OutPointData) const override;
 
 	// ~Begin UObject interface
 	virtual void PostLoad() override;

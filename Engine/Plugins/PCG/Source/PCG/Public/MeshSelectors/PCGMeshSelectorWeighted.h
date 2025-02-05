@@ -15,7 +15,7 @@ namespace PCGMeshSelectorWeighted
 		bool bUseMaterialOverrides,
 		const TArray<TSoftObjectPtr<UMaterialInterface>>& InMaterialOverrides,
 		bool bInIsLocalToWorldDeterminantNegative,
-		const UPCGPointData* InPointData);
+		const UPCGBasePointData* InPointData);
 }
 
 USTRUCT(BlueprintType)
@@ -74,12 +74,12 @@ class UPCGMeshSelectorWeighted : public UPCGMeshSelectorBase
 	GENERATED_BODY()
 
 public:
-	virtual bool SelectInstances(
+	virtual bool SelectMeshInstances(
 		FPCGStaticMeshSpawnerContext& Context,
 		const UPCGStaticMeshSpawnerSettings* Settings, 
-		const UPCGPointData* InPointData,
+		const UPCGBasePointData* InPointData,
 		TArray<FPCGMeshInstanceList>& OutMeshInstances,
-		UPCGPointData* OutPointData) const override;
+		UPCGBasePointData* OutPointData) const override;
 
 	// ~Begin UObject interface
 	virtual void PostLoad() override;

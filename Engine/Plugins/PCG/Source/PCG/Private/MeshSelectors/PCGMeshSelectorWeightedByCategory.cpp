@@ -2,11 +2,11 @@
 
 #include "MeshSelectors/PCGMeshSelectorWeightedByCategory.h"
 
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Elements/PCGStaticMeshSpawner.h"
 #include "Elements/PCGStaticMeshSpawnerContext.h"
-#include "Helpers/PCGBlueprintHelpers.h"
+#include "Helpers/PCGHelpers.h"
 #include "MeshSelectors/PCGMeshSelectorWeighted.h"
 
 #include "Engine/StaticMesh.h"
@@ -26,12 +26,12 @@ void FPCGWeightedByCategoryEntryList::ApplyDeprecation()
 }
 #endif
 
-bool UPCGMeshSelectorWeightedByCategory::SelectInstances(
+bool UPCGMeshSelectorWeightedByCategory::SelectMeshInstances(
 	FPCGStaticMeshSpawnerContext& Context,
 	const UPCGStaticMeshSpawnerSettings* Settings,
-	const UPCGPointData* InPointData,
+	const UPCGBasePointData* InPointData,
 	TArray<FPCGMeshInstanceList>& OutMeshInstances,
-	UPCGPointData* OutPointData) const
+	UPCGBasePointData* OutPointData) const
 {
 	if (!InPointData)
 	{
@@ -156,11 +156,14 @@ bool UPCGMeshSelectorWeightedByCategory::SelectInstances(
 		return true;
 	}
 
-	TArray<FPCGPoint>* OutPoints = nullptr;
 	FPCGMetadataAttribute<FString>* OutAttribute = nullptr;
+
+	FPCGPointValueRanges OutRanges;
 
 	if (OutPointData)
 	{
+		OutRanges = FPCGPointValueRanges(OutPointData);
+		
 		check(OutPointData->Metadata);
 
 		if (!OutPointData->Metadata->HasAttribute(Settings->OutAttributeName)) 
@@ -175,7 +178,6 @@ bool UPCGMeshSelectorWeightedByCategory::SelectInstances(
 			if (OutAttributeBase->GetTypeId() == PCG::Private::MetadataTypes<FString>::Id)
 			{
 				OutAttribute = static_cast<FPCGMetadataAttribute<FString>*>(OutAttributeBase);
-				OutPoints = &OutPointData->GetMutablePoints();
 			}
 			else
 			{
@@ -192,12 +194,17 @@ bool UPCGMeshSelectorWeightedByCategory::SelectInstances(
 	TMap<TSoftObjectPtr<UStaticMesh>, PCGMetadataValueKey>& MeshToValueKey = Context.MeshToValueKey;
 
 	// Assign points to entries
-	const TArray<FPCGPoint>& Points = InPointData->GetPoints();
-	while (CurrentPointIndex < Points.Num())
-	{
-		const FPCGPoint& Point = Points[CurrentPointIndex++];
+	const FConstPCGPointValueRanges InRanges(InPointData);
 
-		const PCGMetadataValueKey ValueKey = Attribute->GetValueKey(Point.MetadataEntry);
+	while (CurrentPointIndex < InPointData->GetNumPoints())
+	{
+		const int32 InPointIndex = CurrentPointIndex++;
+
+		const FTransform& InTransform = InRanges.TransformRange[InPointIndex];
+		const int64& InMetadataEntry = InRanges.MetadataEntryRange[InPointIndex];
+		const int32& InSeed = InRanges.SeedRange[InPointIndex];
+
+		const PCGMetadataValueKey ValueKey = Attribute->GetValueKey(InMetadataEntry);
 
 		// if no mesh list was processed for this attribute value, fallback to the default mesh list
 		FPCGInstancesAndWeights* InstancesAndWeights = CategoryEntryToInstancesAndWeights.Find(ValueKey);
@@ -216,7 +223,7 @@ bool UPCGMeshSelectorWeightedByCategory::SelectInstances(
 
 		const int TotalWeight = InstancesAndWeights->CumulativeWeights.Last();
 
-		FRandomStream RandomSource = UPCGBlueprintHelpers::GetRandomStreamFromPoint(Point, Settings, Context.SourceComponent.Get());
+		FRandomStream RandomSource = PCGHelpers::GetRandomStreamFromSeed(InSeed, Settings, Context.SourceComponent.Get());
 		const int RandomWeightedPick = RandomSource.RandRange(0, TotalWeight - 1);
 
 		int RandomPick = 0;
@@ -227,16 +234,24 @@ bool UPCGMeshSelectorWeightedByCategory::SelectInstances(
 
 		if(RandomPick < InstancesAndWeights->MeshInstances.Num())
 		{
-			const bool bNeedsReverseCulling = (Point.Transform.GetDeterminant() < 0);
-			FPCGMeshInstanceList& InstanceList = PCGMeshSelectorWeighted::GetInstanceList(InstancesAndWeights->MeshInstances[RandomPick], bUseAttributeMaterialOverrides, MaterialOverrideHelper.GetMaterialOverrides(Point.MetadataEntry), bNeedsReverseCulling, InPointData);
-			InstanceList.Instances.Emplace(Point.Transform);
+			const bool bNeedsReverseCulling = (InTransform.GetDeterminant() < 0);
+			FPCGMeshInstanceList& InstanceList = PCGMeshSelectorWeighted::GetInstanceList(InstancesAndWeights->MeshInstances[RandomPick], bUseAttributeMaterialOverrides, MaterialOverrideHelper.GetMaterialOverrides(InMetadataEntry), bNeedsReverseCulling, InPointData);
+			InstanceList.Instances.Emplace(InTransform);
 			InstanceList.InstancesIndices.Emplace(CurrentPointIndex - 1); // - 1 because it is already incremented.
 
 			const TSoftObjectPtr<UStaticMesh>& Mesh = InstanceList.Descriptor.StaticMesh;
 
 			if (OutPointData && OutAttribute)
 			{
-				FPCGPoint& OutPoint = OutPoints->Add_GetRef(Point);
+				OutRanges.TransformRange[Context.CurrentWriteIndex] = InTransform;
+				OutRanges.MetadataEntryRange[Context.CurrentWriteIndex] = InMetadataEntry;
+				OutRanges.SeedRange[Context.CurrentWriteIndex] = InSeed;
+
+				OutRanges.SteepnessRange[Context.CurrentWriteIndex] = InRanges.SteepnessRange[InPointIndex];
+				OutRanges.DensityRange[Context.CurrentWriteIndex] = InRanges.DensityRange[InPointIndex];
+				OutRanges.BoundsMinRange[Context.CurrentWriteIndex] = InRanges.BoundsMinRange[InPointIndex];
+				OutRanges.BoundsMaxRange[Context.CurrentWriteIndex] = InRanges.BoundsMaxRange[InPointIndex];
+				OutRanges.ColorRange[Context.CurrentWriteIndex] = InRanges.ColorRange[InPointIndex];
 
 				PCGMetadataValueKey* OutValueKey = MeshToValueKey.Find(Mesh);
 				if (!OutValueKey)
@@ -247,8 +262,10 @@ bool UPCGMeshSelectorWeightedByCategory::SelectInstances(
 
 				check(OutValueKey);
 
-				OutPointData->Metadata->InitializeOnSet(OutPoint.MetadataEntry);
-				OutAttribute->SetValueFromValueKey(OutPoint.MetadataEntry, *OutValueKey);
+				OutPointData->Metadata->InitializeOnSet(OutRanges.MetadataEntryRange[Context.CurrentWriteIndex]);
+				OutAttribute->SetValueFromValueKey(OutRanges.MetadataEntryRange[Context.CurrentWriteIndex], *OutValueKey);
+
+				++Context.CurrentWriteIndex;
 
 				if (Settings->bApplyMeshBoundsToPoints)
 				{
@@ -275,8 +292,13 @@ bool UPCGMeshSelectorWeightedByCategory::SelectInstances(
 
 	Context.CurrentPointIndex = CurrentPointIndex;
 
-	if (CurrentPointIndex == Points.Num())
+	if (CurrentPointIndex == InPointData->GetNumPoints())
 	{
+		if (OutPointData)
+		{
+			OutPointData->SetNumPoints(Context.CurrentWriteIndex);
+		}
+
 		// Collapse to OutMeshInstances
 		for (TPair<PCGMetadataValueKey, FPCGInstancesAndWeights>& Entry : CategoryEntryToInstancesAndWeights)
 		{

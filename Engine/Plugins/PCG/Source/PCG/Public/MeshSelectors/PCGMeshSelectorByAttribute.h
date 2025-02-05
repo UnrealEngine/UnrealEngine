@@ -17,12 +17,12 @@ public:
 	virtual void PostLoad() override;
 	// ~End UObject interface
 
-	virtual bool SelectInstances(
+	virtual bool SelectMeshInstances(
 		FPCGStaticMeshSpawnerContext& Context,
 		const UPCGStaticMeshSpawnerSettings* Settings,
-		const UPCGPointData* InPointData,
+		const UPCGBasePointData* InPointData,
 		TArray<FPCGMeshInstanceList>& OutMeshInstances,
-		UPCGPointData* OutPointData) const override;
+		UPCGBasePointData* OutPointData) const override;
 
 public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = MeshSelector)

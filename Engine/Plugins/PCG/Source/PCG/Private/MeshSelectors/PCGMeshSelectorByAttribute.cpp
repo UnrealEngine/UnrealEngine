@@ -2,7 +2,7 @@
 
 #include "MeshSelectors/PCGMeshSelectorByAttribute.h"
 
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Elements/PCGStaticMeshSpawner.h"
 #include "Elements/PCGStaticMeshSpawnerContext.h"
@@ -28,7 +28,7 @@ namespace PCGMeshSelectorAttribute
 		TSoftObjectPtr<UStaticMesh> Mesh,
 		const TArray<TSoftObjectPtr<UMaterialInterface>>& MaterialOverrides,
 		bool bReverseCulling,
-		const UPCGPointData* InPointData,
+		const UPCGBasePointData* InPointData,
 		const int AttributePartitionIndex = INDEX_NONE)
 	{
 		for (FPCGMeshInstanceList& InstanceList : InstanceLists)
@@ -108,12 +108,12 @@ void UPCGMeshSelectorByAttribute::PostLoad()
 	TemplateDescriptor.PostLoadFixup(this);
 }
 
-bool UPCGMeshSelectorByAttribute::SelectInstances(
+bool UPCGMeshSelectorByAttribute::SelectMeshInstances(
 	FPCGStaticMeshSpawnerContext& Context,
 	const UPCGStaticMeshSpawnerSettings* Settings,
-	const UPCGPointData* InPointData,
+	const UPCGBasePointData* InPointData,
 	TArray<FPCGMeshInstanceList>& OutMeshInstances,
-	UPCGPointData* OutPointData) const
+	UPCGBasePointData* OutPointData) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMeshSelectorByAttribute::SelectInstances);
 
@@ -160,7 +160,11 @@ bool UPCGMeshSelectorByAttribute::SelectInstances(
 	if (Context.CurrentPointIndex == 0 && OutPointData)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMeshSelectorByAttribute::SetupOutPointData);
-		OutPointData->SetPoints(InPointData->GetPoints());
+
+		const int32 NumPoints = InPointData->GetNumPoints();
+		OutPointData->SetNumPoints(NumPoints);
+		InPointData->CopyPointsTo(OutPointData, 0, 0, InPointData->GetNumPoints());
+
 		OutPointData->Metadata->DeleteAttribute(Settings->OutAttributeName);
 		OutPointData->Metadata->CopyAttribute(InPointData->Metadata, AttributeName, Settings->OutAttributeName);
 	}
@@ -235,10 +239,12 @@ bool UPCGMeshSelectorByAttribute::SelectInstances(
 
 	// Assign points to entries
 	int32 CurrentPartitionIndex = Context.CurrentPointIndex; // misnomer but we're reusing another concept from the context
-	const TArray<FPCGPoint>& Points = InPointData->GetPoints();
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMeshSelectorByAttribute::SelectEntries::PushingPointsToInstanceLists);
 
+		const TConstPCGValueRange<FTransform> InTransformRange = InPointData->GetConstTransformValueRange();
+		const TConstPCGValueRange<int64> InMetadataEntryRange = InPointData->GetConstMetadataEntryValueRange();
+				
 		// TODO: Revisit this when attribute partitioning is returned in a more optimized form
 		// The partition index is used to assign the point to the correct partition's instance
 		while(CurrentPartitionIndex < Context.AttributeOverridePartition.Num())
@@ -267,8 +273,8 @@ bool UPCGMeshSelectorByAttribute::SelectInstances(
 				int32 WriteIndex = 0;
 				for (int32 ReadIndex = 0; ReadIndex < Partition.Num(); ++ReadIndex)
 				{
-					const FPCGPoint& Point = Points[Partition[ReadIndex]];
-					if (Point.Transform.GetDeterminant() < 0)
+					const FTransform& InTransform = InTransformRange[Partition[ReadIndex]];
+					if (InTransform.GetDeterminant() < 0)
 					{
 						ReverseInstances.Add(Partition[ReadIndex]);
 					}
@@ -285,15 +291,16 @@ bool UPCGMeshSelectorByAttribute::SelectInstances(
 				Partition.SetNum(WriteIndex);
 			}
 
-			auto AddPointsToInstanceList = [&OutMeshInstances, &CurrentPartitionDescriptor, &MaterialOverrideHelper, &Points, PartitionIndex, InPointData](const TArray<int32>& PointIndices, bool bReverseTransform)
+			auto AddPointsToInstanceList = [&OutMeshInstances, &CurrentPartitionDescriptor, &MaterialOverrideHelper, &InTransformRange, &InMetadataEntryRange, PartitionIndex, InPointData](const TArray<int32>& PointIndices, bool bReverseTransform)
 			{
 				if (MaterialOverrideHelper.OverridesMaterials())
 				{
 					for (int32 PointIndex = 0; PointIndex < PointIndices.Num(); ++PointIndex)
 					{
-						const FPCGPoint& Point = Points[PointIndices[PointIndex]];
-						FPCGMeshInstanceList& InstanceList = PCGMeshSelectorAttribute::GetInstanceList(OutMeshInstances, CurrentPartitionDescriptor, CurrentPartitionDescriptor.StaticMesh, MaterialOverrideHelper.GetMaterialOverrides(Point.MetadataEntry), bReverseTransform, InPointData, PartitionIndex);
-						InstanceList.Instances.Emplace(Point.Transform);
+						const FTransform& InTransform = InTransformRange[PointIndices[PointIndex]];
+						const int64& InMetadataEntry = InMetadataEntryRange[PointIndices[PointIndex]];
+						FPCGMeshInstanceList& InstanceList = PCGMeshSelectorAttribute::GetInstanceList(OutMeshInstances, CurrentPartitionDescriptor, CurrentPartitionDescriptor.StaticMesh, MaterialOverrideHelper.GetMaterialOverrides(InMetadataEntry), bReverseTransform, InPointData, PartitionIndex);
+						InstanceList.Instances.Emplace(InTransform);
 						InstanceList.InstancesIndices.Emplace(PointIndices[PointIndex]);
 					}
 				}
@@ -309,8 +316,8 @@ bool UPCGMeshSelectorByAttribute::SelectInstances(
 
 					for(int32 PointIndex = 0; PointIndex < PointIndices.Num(); ++PointIndex)
 					{
-						const FPCGPoint& Point = Points[PointIndices[PointIndex]];
-						InstanceList.Instances[InstanceOffset + PointIndex] = Point.Transform;
+						const FTransform& InTransform = InTransformRange[PointIndices[PointIndex]];
+						InstanceList.Instances[InstanceOffset + PointIndex] = InTransform;
 					}
 				}
 			};

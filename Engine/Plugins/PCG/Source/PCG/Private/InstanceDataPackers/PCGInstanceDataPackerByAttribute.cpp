@@ -49,12 +49,12 @@ void UPCGInstanceDataPackerByAttribute::PackInstances_Implementation(FPCGContext
 	{
 		TUniquePtr<const IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InSpatialData, Selector);
 		TUniquePtr<const IPCGAttributeAccessorKeys> Keys;
-		const UPCGPointData* PointData = InstanceList.PointData.Get();
+		const UPCGBasePointData* PointData = InstanceList.PointData.Get();
 		TArray<const PCGMetadataEntryKey> ExtractedKeys;
 		
 		if (InSpatialData == PointData)
 		{
-			Keys = MakeUnique<const FPCGAttributeAccessorKeysPointsSubset>(PointData->GetPoints(), InstanceList.InstancesIndices);
+			Keys = MakeUnique<const FPCGAttributeAccessorKeysPointsSubset>(PointData, InstanceList.InstancesIndices);
 		}
 		else
 		{

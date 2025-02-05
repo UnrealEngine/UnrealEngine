@@ -49,7 +49,7 @@ struct FPCGMeshInstanceList
 	int64 AttributePartitionIndex;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
-	TWeakObjectPtr<const UPCGPointData> PointData;
+	TWeakObjectPtr<const UPCGBasePointData> PointData;
 	
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	TArray<int32> InstancesIndices;
@@ -67,10 +67,18 @@ class PCG_API UPCGMeshSelectorBase : public UObject
 	GENERATED_BODY()
 
 public:
+	UE_DEPRECATED(5.6, "Call / Override SelectMeshInstances with UPCGBasePointData parameter")
 	virtual bool SelectInstances(
 		FPCGStaticMeshSpawnerContext& Context,
 		const UPCGStaticMeshSpawnerSettings* Settings,
 		const UPCGPointData* InPointData,
 		TArray<FPCGMeshInstanceList>& OutMeshInstances,
-		UPCGPointData* OutPointData) const PURE_VIRTUAL(UPCGMeshSelectorBase::SelectInstances, return true;);
+		UPCGPointData* OutPointData) const { return true; }
+
+	virtual bool SelectMeshInstances(
+		FPCGStaticMeshSpawnerContext& Context,
+		const UPCGStaticMeshSpawnerSettings* Settings,
+		const UPCGBasePointData* InPointData,
+		TArray<FPCGMeshInstanceList>& OutMeshInstances,
+		UPCGBasePointData* OutPointData) const;
 };
