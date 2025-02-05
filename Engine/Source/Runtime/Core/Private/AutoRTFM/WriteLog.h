@@ -351,7 +351,7 @@ namespace AutoRTFM
 				Block->Free();
 				Block = Next;
 			}
-			new(HeadBlockMemory) FBlock(HeadBlockSize - sizeof(FBlock));
+			new (HeadBlockMemory) FBlock(HeadBlockSize - sizeof(FBlock));
 			HeadBlock = reinterpret_cast<FBlock*>(HeadBlockMemory);
 			TailBlock = reinterpret_cast<FBlock*>(HeadBlockMemory);
 			NumEntries = 0;

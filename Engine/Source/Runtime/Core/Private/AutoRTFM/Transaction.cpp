@@ -21,7 +21,7 @@
 namespace AutoRTFM
 {
 	
-void FTransaction::Ressurect(FContext* const InContext)
+void FTransaction::Resurrect(FContext* const InContext)
 {
 	ASSERT(Context == InContext)
 	Parent = nullptr;
@@ -51,7 +51,7 @@ FTransaction::FTransaction(FContext* Context)
 	, CommitTasks(Context->GetTaskPool())
 	, AbortTasks(Context->GetTaskPool())
 {
-	Ressurect(Context);
+	Resurrect(Context);
 }
 
 FTransaction::~FTransaction()

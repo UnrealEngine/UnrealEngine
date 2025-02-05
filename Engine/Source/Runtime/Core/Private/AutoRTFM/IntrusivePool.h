@@ -28,7 +28,7 @@ public:
 	}
 
 	// Acquires a new Item from the pool. If the item was previously returned
-	// to the pool, we'll call `Ressurect` on it with `Arguments`. Otherwise
+	// to the pool, we'll call `Resurrect` on it with `Arguments`. Otherwise
 	// create a new item with `Arguments`.
 	template<typename ... ArgumentTypes>
 	FItem* Take(ArgumentTypes&& ... Arguments)
@@ -41,7 +41,7 @@ public:
 			Item = FreeList;
 			FreeList = *(FreeList->GetIntrusiveAddress());
 			
-			Item->Ressurect(std::forward<ArgumentTypes>(Arguments)...);
+			Item->Resurrect(std::forward<ArgumentTypes>(Arguments)...);
 		}
 		else
 		{

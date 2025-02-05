@@ -22,7 +22,7 @@ class FTransaction final
 {
 	friend class TIntrusivePool<FTransaction, 16>;
 
-	void Ressurect(FContext* const InContext);
+	void Resurrect(FContext* const InContext);
 	void Suppress();
 	FTransaction** GetIntrusiveAddress();
 
