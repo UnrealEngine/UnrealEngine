@@ -12,6 +12,7 @@
 	"SupportURL": "",
 	"EngineVersion": "",
 	"CanContainContent": true,
+	"IsExperimentalVersion" : true,
 	"Installed": true,
 	"Modules": [
 		{
