@@ -193,6 +193,9 @@ void UProductionSettings::PostEditChangeProperty(struct FPropertyChangedEvent& P
 			// Make sure the production name is unique
 			const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.MemberProperty->GetFName().ToString());
 			Productions[ArrayIndex].ProductionName = GetUniqueProductionName();
+
+			// Reset the active production pointer, in case the array was reallocated
+			ActiveProduction = Productions.FindByPredicate([this](const FCinematicProduction& Other) { return Other.ProductionName == ActiveProductionName; });
 		}
 		else
 		{
@@ -242,6 +245,9 @@ void UProductionSettings::OnLevelSequenceSettingChanged(UObject* Object, struct 
 void UProductionSettings::AddProduction()
 {
 	const int32 ArrayIndex = Productions.Add(FCinematicProduction());
+
+	// Reset the active production pointer, in case the array was reallocated
+	ActiveProduction = Productions.FindByPredicate([this](const FCinematicProduction& Other) { return Other.ProductionName == ActiveProductionName; });
 
 	TryUpdateDefaultConfigFile();
 

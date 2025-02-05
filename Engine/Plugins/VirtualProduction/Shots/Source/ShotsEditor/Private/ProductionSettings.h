@@ -22,7 +22,7 @@ enum class ESubsequencePriority : uint8
 /**
  * Collection of production settings to override the project/editor behavior
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FCinematicProduction
 {
 	GENERATED_BODY()
@@ -30,19 +30,19 @@ struct FCinematicProduction
 public:
 	FCinematicProduction();
 
-	UPROPERTY(config, EditAnywhere, Category = "Default")
+	UPROPERTY(config, EditAnywhere, BlueprintReadOnly, Category = "Default")
 	FString ProductionName;
 
 	/** The default frame rate to set for new Level Sequences */
-	UPROPERTY(config, EditAnywhere, Category = "Default")
+	UPROPERTY(config, EditAnywhere, BlueprintReadOnly, Category = "Default")
 	FFrameRate DefaultDisplayRate;
 
 	/** The default frame number (using the default frame rate) that new Level Sequences should start at */
-	UPROPERTY(config, EditAnywhere, Category = "Default")
+	UPROPERTY(config, EditAnywhere, BlueprintReadOnly, Category = "Default")
 	int32 DefaultStartFrame;
 
 	/** Controls whether subsequences override parent sequences, or vice versa */
-	UPROPERTY(config, EditAnywhere, Category = "Default")
+	UPROPERTY(config, EditAnywhere, BlueprintReadOnly, Category = "Default")
 	ESubsequencePriority SubsequencePriority = ESubsequencePriority::BottomUp;
 
 	/** Unique ID of the production */
