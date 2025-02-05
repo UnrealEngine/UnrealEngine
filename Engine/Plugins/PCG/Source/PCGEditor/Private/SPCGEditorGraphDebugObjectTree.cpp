@@ -508,7 +508,7 @@ void SPCGEditorGraphDebugObjectTree::Tick(const FGeometry& AllottedGeometry, con
 {
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
-	if (bNeedsRefresh)
+	if (bNeedsRefresh && InCurrentTime >= NextRefreshTime)
 	{
 		// Updating the tree while the inspected component is generating can be bad as the selection can
 		// be lost. Don't change the tree if we're inspecting something that is generating.
@@ -517,6 +517,9 @@ void SPCGEditorGraphDebugObjectTree::Tick(const FGeometry& AllottedGeometry, con
 		{
 			bNeedsRefresh = false;
 			RefreshTree();
+
+			constexpr double RefreshCooldownTime = 0.25f;
+			NextRefreshTime = InCurrentTime + RefreshCooldownTime;
 		}
 	}
 
@@ -524,6 +527,11 @@ void SPCGEditorGraphDebugObjectTree::Tick(const FGeometry& AllottedGeometry, con
 	{
 		UpdateIsSetDebugObjectFromSelectionEnabled();
 	}
+}
+
+void SPCGEditorGraphDebugObjectTree::RequestRefresh()
+{
+	bNeedsRefresh = true;
 }
 
 void SPCGEditorGraphDebugObjectTree::OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap)

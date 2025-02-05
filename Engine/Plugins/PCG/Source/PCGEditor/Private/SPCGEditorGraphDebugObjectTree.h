@@ -265,7 +265,7 @@ public:
 
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
-	void RequestRefresh() { bNeedsRefresh = true; };
+	void RequestRefresh();
 
 	void SetNodeBeingInspected(const UPCGNode* InPCGNode);
 
@@ -333,6 +333,8 @@ private:
 	TArray<FPCGEditorGraphDebugObjectItemPtr> AllGraphItems;
 
 	bool bNeedsRefresh = false;
+
+	double NextRefreshTime = 0.0;
 
 	/** Latest value for IsSetDebugObjectFromSelectionButtonEnabled */
 	TOptional<bool> IsSetDebugObjectFromSelectionEnabled;
