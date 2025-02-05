@@ -53,3 +53,11 @@ void LoadAndIncrementOffset(inout float4 Value, ByteAddressBuffer InBuffer, inou
 	LoadAndIncrementOffset(UintValue, InBuffer, Offset);
 	Value = asfloat(UintValue);
 }
+
+void LoadAndIncrementOffset(inout float4x4 Value, ByteAddressBuffer InBuffer, inout uint Offset)
+{	
+	LoadAndIncrementOffset(Value[0], InBuffer, Offset);
+	LoadAndIncrementOffset(Value[1], InBuffer, Offset);
+	LoadAndIncrementOffset(Value[2], InBuffer, Offset);
+	LoadAndIncrementOffset(Value[3], InBuffer, Offset);
+}
