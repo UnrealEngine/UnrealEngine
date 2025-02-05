@@ -119,6 +119,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Graphs, meta = (DisplayName = "Use Grids In The Material And Blueprint Editor"))
 	uint32 bUseGrid : 1;
 
+	/** Whether grid lines should be anti-aliased */
+	UPROPERTY(EditAnywhere, config, Category = Graphs, meta = (DisplayName = "Grid Anti-Alias"))
+	uint32 bAntiAliasGrid : 1;
+
 	/** The color used to represent regular grid lines */
 	UPROPERTY(EditAnywhere, config, Category = Graphs, meta = (DisplayName = "Grid Regular Color"))
 	FLinearColor RegularColor;

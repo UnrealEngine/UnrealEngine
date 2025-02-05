@@ -44,6 +44,7 @@ UEditorStyleSettings::UEditorStyleSettings( const FObjectInitializer& ObjectInit
 	bEnableColorizedEditorTabs = true;
 	
 	bUseGrid = true;
+	bAntiAliasGrid = true;
 
 	RegularColor = FLinearColor(0.024f, 0.024, 0.024f);
 	RuleColor = FLinearColor(0.010f, 0.010f, 0.010f);

@@ -1345,7 +1345,7 @@ inline float FancyMod(float Value, float Size)
 
 void SNodePanel::PaintBackgroundAsLines(const FSlateBrush* BackgroundImage, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32& DrawLayerId) const
 {
-	const bool bAntialias = false;
+	const bool bAntialias = GetDefault<UEditorStyleSettings>()->bAntiAliasGrid;
 
 	const int32 RulePeriod = (int32)FAppStyle::GetFloat("Graph.Panel.GridRulePeriod");
 	check(RulePeriod > 0);
