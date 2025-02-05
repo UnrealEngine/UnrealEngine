@@ -56,7 +56,7 @@ namespace UE::NNERuntimeORT::Private
 			Config.IntraOpNumThreads = ThreadingOptions.IntraOpNumThreads;
 			Config.InterOpNumThreads = ThreadingOptions.InterOpNumThreads;
 
-			Environment.CreateOrtEnv(Config);
+			Environment.Configure(Config);
 		}
 	} // EnvironmentHelper
 } // namespace UE::NNERuntimeRDG::Private

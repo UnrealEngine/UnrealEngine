@@ -3,6 +3,7 @@
 #pragma once
 
 #include "NNEOnnxruntime.h"
+#include "HAL/CriticalSection.h"
 
 namespace UE::NNERuntimeORT::Private
 {
@@ -21,15 +22,19 @@ public:
 	
 	~FEnvironment() = default;
 
-	void CreateOrtEnv(const FConfig& InConfig);
+	void Configure(const FConfig& InConfig);
 
 	const Ort::Env& GetOrtEnv() const;
 
 	FConfig GetConfig() const { return Config; }
 
 private:
+	void CreateOrtEnv() const;
+
 	FConfig Config{};
-	Ort::Env OrtEnvironment{nullptr};
+	mutable Ort::Env OrtEnvironment{nullptr};
+
+	mutable FCriticalSection CriticalSection;
 };
 
 } // UE::NNERuntimeORT::Private
