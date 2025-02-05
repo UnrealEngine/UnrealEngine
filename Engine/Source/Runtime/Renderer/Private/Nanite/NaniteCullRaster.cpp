@@ -5407,7 +5407,7 @@ FBinningData FRenderer::AddPass_Rasterize(
 		TotalPrevDrawClustersBuffer = DummyBuffer8;
 	}
 
-	const int32 PSOCollectorIndex = FPSOCollectorCreateManager::GetIndex(EShadingPath::Deferred, TEXT("NaniteMesh"));
+	const int32 PSOCollectorIndex = FPSOCollectorCreateManager::GetIndex(EShadingPath::Deferred, TEXT("NaniteRaster"));
 
 	const auto CreatePassParameters = [&](const FBinningData& BinningData, bool bPatches)
 	{

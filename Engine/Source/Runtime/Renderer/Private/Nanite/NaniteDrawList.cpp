@@ -18,12 +18,14 @@ static FAutoConsoleVariableRef CVarNaniteAllowProgrammableDistances(
 	ECVF_ReadOnly
 );
 
-static const TCHAR* NanitePSOCollectorName = TEXT("NaniteMesh");
+static const TCHAR* NaniteRasterPSOCollectorName = TEXT("NaniteRaster");
+static const TCHAR* NaniteShadingPSOCollectorName = TEXT("NaniteShading");
+static const TCHAR* NaniteLumenCardPSOCollectorName = TEXT("NaniteLumenCard");
 
-class FNanitePSOCollector : public IPSOCollector
+class FNaniteBasePSOCollector : public IPSOCollector
 {
 public:
-	FNanitePSOCollector(ERHIFeatureLevel::Type InFeatureLevel) : 
+	FNaniteBasePSOCollector(const TCHAR* NanitePSOCollectorName, ERHIFeatureLevel::Type InFeatureLevel) :
 		IPSOCollector(FPSOCollectorCreateManager::GetIndex(GetFeatureLevelShadingPath(InFeatureLevel), NanitePSOCollectorName)),
 		FeatureLevel(InFeatureLevel)
 	{
@@ -37,12 +39,20 @@ public:
 		TArray<FPSOPrecacheData>& PSOInitializers
 	) override final;
 
-private:
+protected:
+
+	virtual void CollectNanitePSOInitializers(
+		const FSceneTexturesConfig& SceneTexturesConfig,
+		const FPSOPrecacheVertexFactoryData& VertexFactoryData,
+		const FMaterial& Material,
+		const FPSOPrecacheParams& PreCacheParams,
+		EShaderPlatform ShaderPlatform,
+		TArray<FPSOPrecacheData>& PSOInitializers) = 0;
 
 	ERHIFeatureLevel::Type FeatureLevel;
 };
 
-void FNanitePSOCollector::CollectPSOInitializers(
+void FNaniteBasePSOCollector::CollectPSOInitializers(
 	const FSceneTexturesConfig& SceneTexturesConfig,
 	const FMaterial& Material,
 	const FPSOPrecacheVertexFactoryData& VertexFactoryData,
@@ -75,23 +85,110 @@ void FNanitePSOCollector::CollectPSOInitializers(
 	FPSOPrecacheVertexFactoryData NaniteVertexFactoryData = VertexFactoryData;
 	NaniteVertexFactoryData.CustomDefaultVertexDeclaration = nullptr;
 
-	Nanite::CollectBasePassShadingPSOInitializers(SceneTexturesConfig, NaniteVertexFactoryData, Material, PreCacheParams, FeatureLevel, ShaderPlatform, PSOCollectorIndex, PSOInitializers);
-	Nanite::CollectRasterPSOInitializers(SceneTexturesConfig, Material, PreCacheParams, ShaderPlatform, PSOCollectorIndex, PSOInitializers);
-	Nanite::CollectLumenCardPSOInitializers(SceneTexturesConfig, NaniteVertexFactoryData, Material, PreCacheParams, FeatureLevel, ShaderPlatform, PSOCollectorIndex, PSOInitializers);
+	CollectNanitePSOInitializers(SceneTexturesConfig, NaniteVertexFactoryData, Material, PreCacheParams, ShaderPlatform, PSOInitializers);
 }
 
-IPSOCollector* CreateNanitePSOCollector(ERHIFeatureLevel::Type FeatureLevel)
+class FNaniteRasterPSOCollector : public FNaniteBasePSOCollector
+{
+public:
+
+	FNaniteRasterPSOCollector(ERHIFeatureLevel::Type InFeatureLevel) : FNaniteBasePSOCollector(NaniteRasterPSOCollectorName, InFeatureLevel)
+	{
+	}
+
+private:
+	virtual void CollectNanitePSOInitializers(
+		const FSceneTexturesConfig& SceneTexturesConfig,
+		const FPSOPrecacheVertexFactoryData& VertexFactoryData,
+		const FMaterial& Material,
+		const FPSOPrecacheParams& PreCacheParams,
+		EShaderPlatform ShaderPlatform,
+		TArray<FPSOPrecacheData>& PSOInitializers) override
+	{
+		Nanite::CollectRasterPSOInitializers(SceneTexturesConfig, Material, PreCacheParams, ShaderPlatform, PSOCollectorIndex, PSOInitializers);
+	}
+};
+
+class FNaniteShadingPSOCollector : public FNaniteBasePSOCollector
+{
+public:
+
+	FNaniteShadingPSOCollector(ERHIFeatureLevel::Type InFeatureLevel) : FNaniteBasePSOCollector(NaniteShadingPSOCollectorName, InFeatureLevel)
+	{
+	}
+
+private:
+	virtual void CollectNanitePSOInitializers(
+		const FSceneTexturesConfig& SceneTexturesConfig,
+		const FPSOPrecacheVertexFactoryData& VertexFactoryData,
+		const FMaterial& Material,
+		const FPSOPrecacheParams& PreCacheParams,
+		EShaderPlatform ShaderPlatform,
+		TArray<FPSOPrecacheData>& PSOInitializers) override
+	{
+		Nanite::CollectBasePassShadingPSOInitializers(SceneTexturesConfig, VertexFactoryData, Material, PreCacheParams, FeatureLevel, ShaderPlatform, PSOCollectorIndex, PSOInitializers);
+	}
+};
+
+class FNaniteLumenCardPSOCollector : public FNaniteBasePSOCollector
+{
+public:
+
+	FNaniteLumenCardPSOCollector(ERHIFeatureLevel::Type InFeatureLevel) : FNaniteBasePSOCollector(NaniteLumenCardPSOCollectorName, InFeatureLevel)
+	{
+	}
+
+private:
+	virtual void CollectNanitePSOInitializers(
+		const FSceneTexturesConfig& SceneTexturesConfig,
+		const FPSOPrecacheVertexFactoryData& VertexFactoryData,
+		const FMaterial& Material,
+		const FPSOPrecacheParams& PreCacheParams,
+		EShaderPlatform ShaderPlatform,
+		TArray<FPSOPrecacheData>& PSOInitializers) override
+	{
+		Nanite::CollectLumenCardPSOInitializers(SceneTexturesConfig, VertexFactoryData, Material, PreCacheParams, FeatureLevel, ShaderPlatform, PSOCollectorIndex, PSOInitializers);
+	}
+};
+
+IPSOCollector* CreateNaniteRasterPSOCollector(ERHIFeatureLevel::Type FeatureLevel)
 {
 	if (DoesPlatformSupportNanite(GetFeatureLevelShaderPlatform(FeatureLevel)))
 	{
-		return new FNanitePSOCollector(FeatureLevel);
+		return new FNaniteRasterPSOCollector(FeatureLevel);
 	}
 	else
 	{
 		return nullptr;
 	}
 }
-FRegisterPSOCollectorCreateFunction RegisterNanitePSOCollector(&CreateNanitePSOCollector, EShadingPath::Deferred, NanitePSOCollectorName);
+FRegisterPSOCollectorCreateFunction RegisterNaniteRasterPSOCollector(&CreateNaniteRasterPSOCollector, EShadingPath::Deferred, NaniteRasterPSOCollectorName);
+
+IPSOCollector* CreateNaniteShadingPSOCollector(ERHIFeatureLevel::Type FeatureLevel)
+{
+	if (DoesPlatformSupportNanite(GetFeatureLevelShaderPlatform(FeatureLevel)))
+	{
+		return new FNaniteShadingPSOCollector(FeatureLevel);
+	}
+	else
+	{
+		return nullptr;
+	}
+}
+FRegisterPSOCollectorCreateFunction RegisterNaniteShadererPSOCollector(&CreateNaniteShadingPSOCollector, EShadingPath::Deferred, NaniteShadingPSOCollectorName);
+
+IPSOCollector* CreateNaniteLumenCardPSOCollector(ERHIFeatureLevel::Type FeatureLevel)
+{
+	if (DoesPlatformSupportNanite(GetFeatureLevelShaderPlatform(FeatureLevel)))
+	{
+		return new FNaniteLumenCardPSOCollector(FeatureLevel);
+	}
+	else
+	{
+		return nullptr;
+	}
+}
+FRegisterPSOCollectorCreateFunction RegisterNaniteLumenCardPSOCollector(&CreateNaniteLumenCardPSOCollector, EShadingPath::Deferred, NaniteLumenCardPSOCollectorName);
 
 FNaniteMaterialSlot& FNaniteMaterialListContext::GetMaterialSlotForWrite(FPrimitiveSceneInfo& PrimitiveSceneInfo, ENaniteMeshPass::Type MeshPass, uint8 SectionIndex)
 {	
