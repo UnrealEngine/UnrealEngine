@@ -740,8 +740,9 @@ namespace UE::UsdInfoCache::Private
 			TArray<pxr::UsdPrim> Children;
 			for (pxr::UsdPrim Child : UsdPrim.GetFilteredChildren(pxr::UsdTraverseInstanceProxies(pxr::UsdPrimAllPrimsPredicate)))
 			{
-				// We don't care about non-xformable prims (materials, stuff we don't have schema translators for, etc.)
-				if (Child.IsA<pxr::UsdGeomXformable>())
+				// We don't care about non-GeomImagable prims 
+				// (materials, etc., stuff we don't have schema translators for will be skipped and default to bCanBeCollapsed=true)
+				if (Child.IsA<pxr::UsdGeomImageable>())
 				{
 					Children.Emplace(Child);
 				}
