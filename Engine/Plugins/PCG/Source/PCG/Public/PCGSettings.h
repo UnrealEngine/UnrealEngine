@@ -21,7 +21,9 @@ class UPCGGraph;
 class UPCGNode;
 class UPCGSettings;
 struct FPCGGPUCompilationContext;
+struct FPCGKernelEdge;
 struct FPCGPinProperties;
+struct FPCGPinReference;
 struct FPropertyChangedEvent;
 
 using FPCGSettingsAndCulling = TPair<TSoftObjectPtr<const UPCGSettings>, bool>;
@@ -509,7 +511,10 @@ public:
 	virtual bool ShouldExecuteOnGPU() const { return bExecuteOnGPU; }
 
 #if WITH_EDITOR
-	virtual UPCGComputeKernel* CreateKernel(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter) const { return nullptr; }
+	/** [EXPERIMENTAL] Create the GPU kernels and kernel edges that should execute for this node.
+	* Note: This API function is subject to change without deprecation.
+	*/
+	virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const {};
 
 	// TODO - should also move to kernel, but needs flow to be shuffled in the GPU graph compiler.
 	/** [EXPERIMENTAL] Whether compute graphs should be split at the output of this node. Useful for reading back runtime statistics or diagnostic info before continuing.

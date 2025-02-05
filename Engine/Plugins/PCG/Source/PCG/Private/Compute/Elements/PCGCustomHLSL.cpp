@@ -324,12 +324,22 @@ bool UPCGCustomHLSLSettings::IsShaderTextReadOnly() const
 	return false;
 }
 
-UPCGComputeKernel* UPCGCustomHLSLSettings::CreateKernel(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter) const
+void UPCGCustomHLSLSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
 {
 	UPCGCustomHLSLKernel* Kernel = InOutContext.NewObject_AnyThread<UPCGCustomHLSLKernel>(InObjectOuter);
 	Kernel->Initialize(this, bDumpDataDescriptions);
+	OutKernels.Add(Kernel);
 
-	return Kernel;
+	// Connect node pins to kernel pins
+	for (const FPCGPinProperties& Pin : InputPins)
+	{
+		OutEdges.Emplace(FPCGPinReference(Pin.Label), FPCGPinReference(Kernel, Pin.Label));
+	}
+
+	for (const FPCGPinPropertiesGPU& Pin : OutputPins)
+	{
+		OutEdges.Emplace(FPCGPinReference(Kernel, Pin.Label), FPCGPinReference(Pin.Label));
+	}
 }
 #endif // WITH_EDITOR
 

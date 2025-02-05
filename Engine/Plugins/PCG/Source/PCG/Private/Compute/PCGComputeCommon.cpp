@@ -175,3 +175,8 @@ namespace PCGComputeHelpers
 		return FString::Format(TEXT("{0}_DataResolver"), { *InPinLabel.ToString() });
 	}
 }
+
+uint32 GetTypeHash(const FPCGPinReference& In)
+{
+	return HashCombine(/*GetTypeHash(In.TaskId),*/ PointerHash(In.Kernel), GetTypeHash(In.Label));
+}

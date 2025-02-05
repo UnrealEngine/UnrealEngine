@@ -21,11 +21,11 @@ public:
 #if WITH_EDITOR
 	virtual bool SplitGraphAtOutput() const override { return true; }
 	virtual bool DisplayExecuteOnGPUSetting() const override { return true; }
+	virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const override;
 	virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("AttributePartition")); }
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGMetadataPartitionSettings", "NodeTitle", "Attribute Partition"); }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Metadata; }
-	UPCGComputeKernel* CreateKernel(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter) const override;
 #endif
 	virtual bool HasDynamicPins() const override { return true; }
 	virtual FString GetAdditionalTitleInformation() const override;

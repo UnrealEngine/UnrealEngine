@@ -22,12 +22,16 @@ FText UPCGCopyPointsSettings::GetNodeTooltipText() const
 	return LOCTEXT("NodeTooltip", "For each point pair from the source and the target, create a copy, inheriting properties & attributes depending on the node settings.");
 }
 
-UPCGComputeKernel* UPCGCopyPointsSettings::CreateKernel(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter) const
+void UPCGCopyPointsSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
 {
 	UPCGCopyPointsKernel* Kernel = InOutContext.NewObject_AnyThread<UPCGCopyPointsKernel>(InObjectOuter);
 	Kernel->Initialize(this, bDumpDataDescriptions);
+	OutKernels.Add(Kernel);
 
-	return Kernel;
+	// Connect node pins to kernel pins
+	OutEdges.Emplace(FPCGPinReference(PCGCopyPointsConstants::SourcePointsLabel), FPCGPinReference(Kernel, PCGCopyPointsConstants::SourcePointsLabel));
+	OutEdges.Emplace(FPCGPinReference(PCGCopyPointsConstants::TargetPointsLabel), FPCGPinReference(Kernel, PCGCopyPointsConstants::TargetPointsLabel));
+	OutEdges.Emplace(FPCGPinReference(Kernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(PCGPinConstants::DefaultOutputLabel));
 }
 #endif
 

@@ -140,9 +140,6 @@ struct FPCGGraphTask
 	FPCGContext* Context = nullptr;
 	TSharedPtr<const FPCGStackContext> StackContext;
 
-	/** Kernel for GPU execution if this task supports it. */
-	const UPCGComputeKernel* Kernel = nullptr;
-
 	// Whether SetupTask has been called on this task
 	bool bHasDoneSetup = false;
 	// BuildTaskInput will initialize this Collection which will later be used by PrepareForExecute

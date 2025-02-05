@@ -7,6 +7,7 @@
 class FPCGGraphCompiler;
 class UPCGComputeDataInterface;
 class UPCGComputeGraph;
+class UPCGComputeKernel;
 class UPCGGraph;
 struct FPCGGraphTask;
 struct FPCGGPUCompilationContext;
@@ -39,6 +40,13 @@ private:
 		const TSet<FPCGTaskId>& InGPUCompatibleTaskIds,
 		TArray<TSet<FPCGTaskId>>& OutNodeSubsetsToConvertToCFGraph);
 	
+	/** Create a separate task for each GPU kernel emitted by each GPU node. */
+	static void ExpandGPUNodeKernelsToTasks(
+		FPCGGPUCompilationContext& InOutContext,
+		TSet<FPCGTaskId>& InOutGPUCompatibleTaskIds,
+		TArray<FPCGGraphTask>& InOutCompiledTasks,
+		TMap<FPCGTaskId, UPCGComputeKernel*>& OutTaskIdToKernel);
+
 	/** For GPU node inputs that have multiple incident edges, bundle them into a single edge. This is to avoid an inefficient
 	* gather operation on the GPU, and allows data interfaces to pick their data from the compute graph element input data collection
 	* using unique virtual input pin labels. */
@@ -71,12 +79,14 @@ private:
 		const TArray<FPCGTaskId>& InComputeElementTasks,
 		const FTaskToSuccessors& InTaskSuccessors,
 		TArray<FPCGGraphTask>& InOutCompiledTasks,
-		const FOriginalToVirtualPin& InOriginalToVirtualPin);
+		const FOriginalToVirtualPin& InOriginalToVirtualPin,
+		TMap<FPCGTaskId, UPCGComputeKernel*>& InTaskIdToKernel);
 
 	/** Collates data for the compute graph which is statically known. */
 	static void BuildComputeGraphStaticData(
 		const TArray<FPCGGraphTask>& InCompiledTasks,
 		const TSet<FPCGTaskId>& InCollapsedTasks,
+		const TMap<FPCGTaskId, UPCGComputeKernel*>& InTaskIdToKernel,
 		UPCGComputeGraph* InOutComputeGraph);
 
 	/** Creates and configures all data interfaces for the graph. */
@@ -87,7 +97,8 @@ private:
 		const TArray<FPCGTaskId>& InComputeElementTasks,
 		const FTaskToSuccessors& InTaskSuccessors,
 		const FOriginalToVirtualPin& InOriginalToVirtualPin,
-		UPCGComputeGraph* InOutComputeGraph, // In
+		const TMap<FPCGTaskId, UPCGComputeKernel*>& InTaskIdToKernel,
+		UPCGComputeGraph* InOutComputeGraph,
 		FPinToDataInterface& InOutPinToDataInterface);
 
 	/** Builds the compute graph from the input tasks and data interfaces. */
@@ -99,6 +110,7 @@ private:
 		const FTaskToSuccessors& InTaskSuccessors,
 		const FOriginalToVirtualPin& InOriginalToVirtualPin,
 		const FPinToDataInterface& InOutputPinToDataInterface,
+		const TMap<FPCGTaskId, UPCGComputeKernel*>& InTaskIdToKernel,
 		UPCGComputeGraph* InOutComputeGraph);
 };
 #endif // WITH_EDITOR

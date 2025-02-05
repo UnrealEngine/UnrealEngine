@@ -6,6 +6,7 @@
 
 #include "PCGComputeCommon.generated.h"
 
+class UPCGComputeKernel;
 class UPCGData;
 class UPCGDataBinding;
 class UPCGSettings;
@@ -123,3 +124,51 @@ namespace PCGComputeHelpers
 	/** Produces the data interface name of a data label resolver. */
 	FString GetDataLabelResolverName(FName InPinLabel);
 }
+
+/** A by-label reference to a pin, used for wiring kernels within a node. */
+struct FPCGPinReference
+{
+	/** Reference a pin by label only, used for referencing node pins. */
+	explicit FPCGPinReference(FName InLabel)
+		: Kernel(nullptr)
+		, Label(InLabel)
+	{
+	}
+
+	/** Reference a pin by kernel and label. */
+	explicit FPCGPinReference(const UPCGComputeKernel* InKernel, FName InLabel)
+		: Kernel(InKernel)
+		, Label(InLabel)
+	{
+	}
+
+	bool operator==(const FPCGPinReference& Other) const
+	{
+		return Label == Other.Label
+			&& Kernel == Other.Kernel;
+	}
+
+	/** Associated kernel. If null then compiler will look for pin on owning node. */
+	const UPCGComputeKernel* Kernel = nullptr;
+
+	/** Pin label. */
+	FName Label;
+};
+
+uint32 GetTypeHash(const FPCGPinReference& In);
+
+/** A connection for wiring kernels within a node. */
+struct FPCGKernelEdge
+{
+	FPCGKernelEdge(const FPCGPinReference& InUpstreamPin, const FPCGPinReference& InDownstreamPin)
+		: UpstreamPin(InUpstreamPin)
+		, DownstreamPin(InDownstreamPin)
+	{
+	}
+
+	bool IsConnectedToNodeInput() const { return UpstreamPin.Kernel == nullptr; }
+	bool IsConnectedToNodeOutput() const { return DownstreamPin.Kernel == nullptr; }
+
+	FPCGPinReference UpstreamPin;
+	FPCGPinReference DownstreamPin;
+};

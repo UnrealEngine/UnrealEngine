@@ -846,7 +846,7 @@ void FPCGGraphCompiler::CullTasksStaticInactive(TArray<FPCGGraphTask>& InOutComp
 	CullTasks(InOutCompiledTasks, /*bAddPassthroughWires=*/false, ShouldCull);
 }
 
-void FPCGGraphCompiler::CullTasks(TArray<FPCGGraphTask>& InOutCompiledTasks, bool bAddPassthroughWires, TFunctionRef<bool(const FPCGGraphTask&)> CullTask)
+void FPCGGraphCompiler::CullTasks(TArray<FPCGGraphTask>& InOutCompiledTasks, bool bAddPassthroughWires, TFunctionRef<bool(const FPCGGraphTask&)> CullTask, TArray<FPCGTaskId>* OutOptionalOldIdToNewIdMap)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCompiler::CullTasks);
 
@@ -856,14 +856,14 @@ void FPCGGraphCompiler::CullTasks(TArray<FPCGGraphTask>& InOutCompiledTasks, boo
 		return;
 	}
 
-	TArray<FPCGTaskId> TaskRemapping;
-	TaskRemapping.SetNumUninitialized(InOutCompiledTasks.Num());
+	TArray<FPCGTaskId> OldIdToNewId;
+	OldIdToNewId.SetNumUninitialized(InOutCompiledTasks.Num());
 
 	// Mark culled tasks by remapping to INDEX_NONE. First task is input task and is never culled.
-	TaskRemapping[0] = 0;
+	OldIdToNewId[0] = 0;
 	for (int TaskIndex = 1; TaskIndex < InOutCompiledTasks.Num(); ++TaskIndex)
 	{
-		TaskRemapping[TaskIndex] = CullTask(InOutCompiledTasks[TaskIndex]) ? InvalidPCGTaskId : 0;
+		OldIdToNewId[TaskIndex] = CullTask(InOutCompiledTasks[TaskIndex]) ? InvalidPCGTaskId : 0;
 	}
 
 	// Optionally add wires that bypass culled nodes.
@@ -883,7 +883,7 @@ void FPCGGraphCompiler::CullTasks(TArray<FPCGGraphTask>& InOutCompiledTasks, boo
 				const FPCGTaskId InputTaskId = Task.Inputs[InputIndex].TaskId;
 
 				// Is node culled?
-				if (TaskRemapping[InputTaskId] == InvalidPCGTaskId)
+				if (OldIdToNewId[InputTaskId] == InvalidPCGTaskId)
 				{
 					const FPCGGraphTask& CulledInputTask = InOutCompiledTasks[InputTaskId];
 					if (CulledInputTask.Node && CulledInputTask.Node->GetInputPins().Num() > 1)
@@ -916,7 +916,7 @@ void FPCGGraphCompiler::CullTasks(TArray<FPCGGraphTask>& InOutCompiledTasks, boo
 	while (ReadIndex < InOutCompiledTasks.Num())
 	{
 		// If not culled, then move the task to it's final remapped position in the task array.
-		if (TaskRemapping[ReadIndex] != InvalidPCGTaskId)
+		if (OldIdToNewId[ReadIndex] != InvalidPCGTaskId)
 		{
 			if (WriteIndex != ReadIndex)
 			{
@@ -924,7 +924,7 @@ void FPCGGraphCompiler::CullTasks(TArray<FPCGGraphTask>& InOutCompiledTasks, boo
 				InOutCompiledTasks[WriteIndex].NodeId = WriteIndex;
 			}
 
-			TaskRemapping[ReadIndex] = WriteIndex;
+			OldIdToNewId[ReadIndex] = WriteIndex;
 			++WriteIndex;
 		}
 
@@ -939,7 +939,7 @@ void FPCGGraphCompiler::CullTasks(TArray<FPCGGraphTask>& InOutCompiledTasks, boo
 		for (int InputIndex = Task.Inputs.Num() - 1; InputIndex >= 0; --InputIndex)
 		{
 			const FPCGTaskId InputTaskId = Task.Inputs[InputIndex].TaskId;
-			const FPCGTaskId Remap = TaskRemapping[InputTaskId];
+			const FPCGTaskId Remap = OldIdToNewId[InputTaskId];
 			if (Remap != InvalidPCGTaskId)
 			{
 				Task.Inputs[InputIndex].TaskId = Remap;
@@ -953,13 +953,19 @@ void FPCGGraphCompiler::CullTasks(TArray<FPCGGraphTask>& InOutCompiledTasks, boo
 		// Remap parent ID if there tasks is in a child scope.
 		if (Task.ParentId != InvalidPCGTaskId)
 		{
-			const FPCGTaskId RemappedParentId = TaskRemapping[Task.ParentId];
+			const FPCGTaskId RemappedParentId = OldIdToNewId[Task.ParentId];
 			// Parent task should not have been culled.
 			ensure(RemappedParentId != InvalidPCGTaskId);
 
 			// Write the remapped ID - even if it's invalid/INDEX_NONE. Hanging parent IDs can cause issues elsewhere.
 			Task.ParentId = RemappedParentId;
 		}
+	}
+
+	// Return the mapping if caller requested it.
+	if (OutOptionalOldIdToNewIdMap)
+	{
+		*OutOptionalOldIdToNewIdMap = MoveTemp(OldIdToNewId);
 	}
 }
 

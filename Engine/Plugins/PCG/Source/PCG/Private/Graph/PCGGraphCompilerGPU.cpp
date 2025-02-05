@@ -8,6 +8,7 @@
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGComputeKernel.h"
 #include "Compute/PCGComputeKernelSource.h"
+#include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/DataInterfaces/PCGComputeDataInterface.h"
 #include "Compute/DataInterfaces/PCGCustomKernelDataInterface.h"
 #include "Compute/DataInterfaces/PCGDataCollectionDataInterface.h"
@@ -222,6 +223,244 @@ void FPCGGraphCompilerGPU::CollectGPUNodeSubsets(
 			}
 
 			OutNodeSubsetsToConvertToCFGraph.Add(MoveTemp(GPUNodeSubset));
+		}
+	}
+}
+
+void FPCGGraphCompilerGPU::ExpandGPUNodeKernelsToTasks(
+	FPCGGPUCompilationContext& InOutContext,
+	TSet<FPCGTaskId>& InOutGPUCompatibleTaskIds,
+	TArray<FPCGGraphTask>& InOutCompiledTasks,
+	TMap<FPCGTaskId, UPCGComputeKernel*>& OutTaskIdToKernel)
+{
+	const int NumTasksBefore = InOutCompiledTasks.Num();
+
+	// Build successors map, only for nodes that are downstream from one or more of the relevant GPU tasks.
+	FTaskToSuccessors TaskSuccessors;
+	TaskSuccessors.Reserve(InOutCompiledTasks.Num());
+	for (FPCGTaskId TaskId = 0; TaskId < InOutCompiledTasks.Num(); ++TaskId)
+	{
+		for (const FPCGGraphTaskInput& TaskInput : InOutCompiledTasks[TaskId].Inputs)
+		{
+			if (InOutGPUCompatibleTaskIds.Contains(TaskInput.TaskId))
+			{
+				TaskSuccessors.FindOrAdd(TaskInput.TaskId).AddUnique(TaskId);
+			}
+		}
+	}
+
+	// Local to loop body, but hoisted for performance.
+	TArray<UPCGComputeKernel*> NodeKernels;
+	TArray<FPCGKernelEdge> NodeKernelEdges;
+	TMap<const UPCGComputeKernel*, FPCGTaskId> KernelToTaskId;
+	TArray<FPCGPinProperties> KernelInputs;
+	TArray<FPCGPinPropertiesGPU> UpstreamKernelOutputs;
+
+	KernelToTaskId.Reserve(InOutGPUCompatibleTaskIds.Num());
+	OutTaskIdToKernel.Reserve(InOutGPUCompatibleTaskIds.Num());
+
+	// Process one GPU task at a time.
+	for (FPCGTaskId TaskId : InOutGPUCompatibleTaskIds)
+	{
+		const UPCGSettings* Settings = InOutCompiledTasks[TaskId].Node ? InOutCompiledTasks[TaskId].Node->GetSettings() : nullptr;
+		if (!ensure(Settings))
+		{
+			continue;
+		}
+
+		NodeKernels.Reset();
+		NodeKernelEdges.Reset();
+		Settings->CreateKernels(InOutContext, GetTransientPackage(), NodeKernels, NodeKernelEdges);
+
+		ensureMsgf(NodeKernels.Remove(nullptr) == 0, TEXT("Settings '%s' returned one or more null kernels."), *Settings->GetName());
+
+		if (NodeKernels.IsEmpty())
+		{
+			ensureMsgf(false, TEXT("PCG GPU compiler: Settings '%s' did not emit any kernels, check implementation of UPCGSettings::CreateKernels()."), *Settings->GetName());
+			continue;
+		}
+
+		if (NodeKernelEdges.IsEmpty())
+		{
+			continue;
+		}
+
+		KernelToTaskId.Reset();
+
+		// Create a new task for each kernel emitted by the node.
+		while (!NodeKernels.IsEmpty())
+		{
+			// Find a kernel that is ready to process (does not depend on another kernel in this node).
+			// Number of kernels is likely to be small so brute force loop over them.
+			int ReadyKernelIndex = 0;
+
+			for (int Index = 0; Index < NodeKernels.Num(); ++Index)
+			{
+				// Look for an edge connected to an upstream kernel that is yet to be processed.
+				const FPCGKernelEdge* BlockingEdge = NodeKernelEdges.FindByPredicate([Index, &NodeKernels, &KernelToTaskId](const FPCGKernelEdge& InEdge)
+				{
+					const UPCGComputeKernel* UpstreamKernel = InEdge.UpstreamPin.Kernel;
+					return InEdge.DownstreamPin.Kernel == NodeKernels[Index] && UpstreamKernel && !KernelToTaskId.Contains(UpstreamKernel);
+				});
+
+				if (!BlockingEdge)
+				{
+					// No pending kernels, ready to execute this one.
+					ReadyKernelIndex = Index;
+					break;
+				}
+			}
+
+			if (ReadyKernelIndex == INDEX_NONE)
+			{
+				ensureMsgf(false, TEXT("Compilation did not make progress, %d kernels were not processed."), NodeKernels.Num());
+				break;
+			}
+
+			UPCGComputeKernel* Kernel = NodeKernels[ReadyKernelIndex];
+
+			// Create a new task for this kernel.
+			FPCGTaskId NewKernelTaskId = InOutCompiledTasks.Num();
+
+			FPCGGraphTask TaskCopy = InOutCompiledTasks[TaskId];
+			TaskCopy.NodeId = NewKernelTaskId;
+			TaskCopy.Inputs.Reset();
+
+			FPCGGraphTask& NewKernelTask = InOutCompiledTasks.Add_GetRef(MoveTemp(TaskCopy));
+
+			// Update maps.
+			KernelToTaskId.Add(Kernel, NewKernelTaskId);
+			OutTaskIdToKernel.Add(NewKernelTaskId, Kernel);
+
+			// Get kernel inputs in preparation for wiring.
+			KernelInputs.Reset();
+			Kernel->GetInputPins(KernelInputs);
+
+			// Wire inputs
+			for (const FPCGPinProperties& KernelInputProps : KernelInputs)
+			{
+				const FPCGKernelEdge* Edge = NodeKernelEdges.FindByPredicate([Kernel, &KernelInputProps](const FPCGKernelEdge& Edge)
+				{
+					return Edge.DownstreamPin.Kernel == Kernel && Edge.DownstreamPin.Label == KernelInputProps.Label;
+				});
+
+				if (!Edge)
+				{
+					continue;
+				}
+
+				if (const UPCGComputeKernel* UpstreamKernel = Edge->UpstreamPin.Kernel)
+				{
+					// Connection from an upstream kernel from this node.
+					const FPCGTaskId UpstreamTaskId = KernelToTaskId[UpstreamKernel];
+
+					FPCGGraphTaskInput& TaskInput = NewKernelTask.Inputs.AddDefaulted_GetRef();
+					TaskInput.TaskId = UpstreamTaskId;
+					TaskInput.bProvideData = true;
+					TaskInput.DownstreamPin = KernelInputProps;
+
+					// Look for output pin of upstream kernel in order to set the input upstream pin properties.
+					UpstreamKernelOutputs.Reset();
+					Kernel->GetOutputPins(UpstreamKernelOutputs);
+
+					const FPCGPinPropertiesGPU* UpstreamOutput = UpstreamKernelOutputs.FindByPredicate([Edge](const FPCGPinPropertiesGPU& InUpstreamOutput)
+					{
+						return InUpstreamOutput.Label == Edge->UpstreamPin.Label;
+					});
+
+					if (ensure(UpstreamOutput))
+					{
+						TaskInput.UpstreamPin = *UpstreamOutput;
+					}
+				}
+				// Edge from an upstream node/task. Correlates to an input for the original node task.
+				else
+				{
+					check(Edge->IsConnectedToNodeInput());
+					const FName NodePinLabel = Edge->UpstreamPin.Label;
+
+					const FPCGGraphTaskInput* OriginalTaskInput = InOutCompiledTasks[TaskId].Inputs.FindByPredicate([NodePinLabel, &KernelInputProps](const FPCGGraphTaskInput& TaskInput)
+					{
+						return TaskInput.DownstreamPin && TaskInput.DownstreamPin->Label == NodePinLabel;
+					});
+
+					if (ensure(OriginalTaskInput))
+					{
+						// Match - add a new input wire to the new task.
+						FPCGGraphTaskInput& NewTaskInput = NewKernelTask.Inputs.Add_GetRef(*OriginalTaskInput);
+
+						// Update the pin properties with those specified by the kernel.
+						NewTaskInput.DownstreamPin = KernelInputProps;
+					}
+				}
+			}
+
+			NodeKernels.RemoveAt(ReadyKernelIndex);
+		}
+
+		// Now rewire all tasks downstream of the original task to the appropriate kernel outputs.
+		if (const TArray<FPCGTaskId>* Successors = TaskSuccessors.Find(TaskId))
+		{
+			for (FPCGTaskId SuccessorTaskId : *Successors)
+			{
+				for (FPCGGraphTaskInput& Input : InOutCompiledTasks[SuccessorTaskId].Inputs)
+				{
+					if (Input.TaskId == TaskId && Input.UpstreamPin)
+					{
+						// Outgoing edge. Rewire to appropriate kernel.
+						for (FPCGKernelEdge& Edge : NodeKernelEdges)
+						{
+							if (Edge.IsConnectedToNodeOutput() && Edge.DownstreamPin.Label == Input.UpstreamPin->Label && ensure(Edge.UpstreamPin.Kernel))
+							{
+								Input.TaskId = KernelToTaskId[Edge.UpstreamPin.Kernel];
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	const int NumTasksAfter = InOutCompiledTasks.Num();
+
+	TArray<FPCGTaskId> OldIdToNewId;
+
+	// All the original GPU tasks have now been replaced with a task for each kernel. Remove them without rewiring.
+	FPCGGraphCompiler::CullTasks(
+		InOutCompiledTasks,
+		/*bAddPassthroughWires=*/false,
+		[&InOutGPUCompatibleTaskIds](const FPCGGraphTask& InTask)
+		{
+			return InOutGPUCompatibleTaskIds.Contains(InTask.NodeId);
+		},
+		&OldIdToNewId);
+
+	check(OldIdToNewId.Num() == NumTasksAfter);
+
+	// Refresh GPU compatible task IDs to reflect shifted indices after culling.
+	{
+		InOutGPUCompatibleTaskIds.Reset();
+
+		for (FPCGTaskId OldGPUTaskId = NumTasksBefore; OldGPUTaskId < NumTasksAfter; ++OldGPUTaskId)
+		{
+			const FPCGTaskId RemappedId = OldIdToNewId[OldGPUTaskId];
+			check(RemappedId != INDEX_NONE);
+
+			InOutGPUCompatibleTaskIds.Add(RemappedId);
+		}
+	}
+
+	// Remap task IDs of the task->kernel map to reflect shifted indices after culling.
+	{
+		TMap<FPCGTaskId, UPCGComputeKernel*> TaskIdToKernelBeforeCull = MoveTemp(OutTaskIdToKernel);
+		OutTaskIdToKernel.Reset();
+
+		for (TPair<FPCGTaskId, UPCGComputeKernel*>& Entry : TaskIdToKernelBeforeCull)
+		{
+			const FPCGTaskId RemappedId = OldIdToNewId[Entry.Key];
+			check(RemappedId != INDEX_NONE);
+
+			OutTaskIdToKernel.Add(RemappedId, Entry.Value);
 		}
 	}
 }
@@ -480,7 +719,8 @@ void FPCGGraphCompilerGPU::BuildComputeGraphTask(
 	const TArray<FPCGTaskId>& InComputeElementTasks,
 	const FTaskToSuccessors& InTaskSuccessors,
 	TArray<FPCGGraphTask>& InOutCompiledTasks,
-	const FOriginalToVirtualPin& InOriginalToVirtualPin)
+	const FOriginalToVirtualPin& InOriginalToVirtualPin,
+	TMap<FPCGTaskId, UPCGComputeKernel*>& InTaskIdToKernel)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCompilerGPU::BuildComputeGraphTask);
 
@@ -505,25 +745,37 @@ void FPCGGraphCompilerGPU::BuildComputeGraphTask(
 		// But execution code requires it currently.
 		ComputeGraph->Bindings.Add(UPCGDataBinding::StaticClass());
 
-		for (FPCGTaskId TaskId : InCollapsedTasks)
-		{
-			if (const UPCGSettings* Settings = InOutCompiledTasks[TaskId].Node ? InOutCompiledTasks[TaskId].Node->GetSettings() : nullptr)
-			{
-				InOutCompiledTasks[TaskId].Kernel = Settings->CreateKernel(InOutContext, ComputeGraph);
-			}
-		}
+		BuildComputeGraphStaticData(InOutCompiledTasks, InCollapsedTasks, InTaskIdToKernel, ComputeGraph);
 
 		FPinToDataInterface OutputPinDataInterfaces;
 
-		BuildComputeGraphStaticData(InOutCompiledTasks, InCollapsedTasks, ComputeGraph);
+		CreateDataInterfaces(InOutContext, InOutCompiledTasks, InCollapsedTasks, InComputeElementTasks, InTaskSuccessors, InOriginalToVirtualPin, InTaskIdToKernel, ComputeGraph, OutputPinDataInterfaces);
 
-		CreateDataInterfaces(InOutContext, InOutCompiledTasks, InCollapsedTasks, InComputeElementTasks, InTaskSuccessors, InOriginalToVirtualPin, ComputeGraph, OutputPinDataInterfaces);
-
-		CompileComputeGraph(InOutContext, InOutCompiledTasks, InCollapsedTasks, InComputeElementTasks, InTaskSuccessors, InOriginalToVirtualPin, OutputPinDataInterfaces, ComputeGraph);
+		CompileComputeGraph(InOutContext, InOutCompiledTasks, InCollapsedTasks, InComputeElementTasks, InTaskSuccessors, InOriginalToVirtualPin, OutputPinDataInterfaces, InTaskIdToKernel, ComputeGraph);
 
 		// Remove empty strings (at execution time empty string is placed in table slot 0).
 		// NOTE: This can scramble order but order is not important at this stage (key values created at execution time in data binding).
 		ComputeGraph->StringTable.RemoveAllSwap([](const FString& InString) { return InString.IsEmpty(); });
+
+		for (FPCGTaskId TaskId : InCollapsedTasks)
+		{
+			// Re-outer kernels to compute graph.
+			InTaskIdToKernel[TaskId]->Rename(nullptr, ComputeGraph);
+		}
+	}
+	else
+	{
+		// Compute graph obtained from cache, it will have its own kernels, so garbage the kernels we created.
+		// todo_pcg: Pretty wasteful to create kernel objects and then throw them away, even if only happens on first graph compilation.
+		// We could probably defer creation of these objects until they're really needed by storing "createinfo" data. Or possibly the caching
+		// of compute graphs could be done per pcg-graph, rather than per-compute-graph, and we could avoid doing any GPU compilation work if already cached.
+		for (TPair<FPCGTaskId, UPCGComputeKernel*> TaskIdAndKernel : InTaskIdToKernel)
+		{
+			if (ensure(TaskIdAndKernel.Value))
+			{
+				TaskIdAndKernel.Value->MarkAsGarbage();
+			}
+		}
 	}
 
 	const int32 ComputeGraphIndex = InOutContext.AddCompiledComputeGraph(ComputeGraph);
@@ -553,17 +805,14 @@ void FPCGGraphCompilerGPU::BuildComputeGraphTask(
 void FPCGGraphCompilerGPU::BuildComputeGraphStaticData(
 	const TArray<FPCGGraphTask>& InCompiledTasks,
 	const TSet<FPCGTaskId>& InCollapsedTasks,
+	const TMap<FPCGTaskId, UPCGComputeKernel*>& InTaskIdToKernel,
 	UPCGComputeGraph* InOutComputeGraph)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCompilerGPU::BuildComputeGraphStaticData);
 
 	for (FPCGTaskId TaskId : InCollapsedTasks)
 	{
-		// TODO: The kernel being used here is a duplicate of the actual kernel that will be created during compute graph creation.
-		// This is okay for now because the functions just pass through data from the Settings at the moment, which doesn't require a fully initialized kernel.
-		const UPCGComputeKernel* Kernel = InCompiledTasks[TaskId].Kernel;
-
-		if (ensure(Kernel))
+		if (const UPCGComputeKernel* Kernel = InTaskIdToKernel[TaskId]; ensure(Kernel))
 		{
 			// Record attributes.
 			TArray<FPCGKernelAttributeKey> AttributeKeys;
@@ -587,6 +836,7 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 	const TArray<FPCGTaskId>& InComputeElementTasks,
 	const FTaskToSuccessors& InTaskSuccessors,
 	const FOriginalToVirtualPin& InOriginalToVirtualPin,
+	const TMap<FPCGTaskId, UPCGComputeKernel*>& InTaskIdToKernel,
 	UPCGComputeGraph* InOutComputeGraph,
 	FPinToDataInterface& InOutPinToDataInterface)
 {
@@ -594,12 +844,16 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 
 	// Create data interfaces which allow kernels to read or write data. Each data interface is associated with a node output pin.
 	// For CPU->GPU edges, an upload data interface is created. For GPU->CPU edges, a readback data interface is created.
-	auto CreateOutputDataInterface = [&InOutContext, &InCollapsedTasks, &InCompiledTasks, InOutComputeGraph](FPCGTaskId InProducerTaskId, bool bRequiresExport, const FPCGPinProperties& InOutputPinProperties) -> UPCGComputeDataInterface*
+	auto CreateOutputDataInterface = [&InOutContext, &InCollapsedTasks, &InCompiledTasks, &InTaskIdToKernel, InOutComputeGraph](FPCGTaskId InProducerTaskId, bool bRequiresExport, const FPCGPinProperties& InOutputPinProperties) -> UPCGComputeDataInterface*
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(CreateDataInterface);
 
 		// The kernel that produced this data, if any (otherwise could be CPU node or a node from a different compute graph).
-		const UPCGComputeKernel* ProducerKernel = InCompiledTasks[InProducerTaskId].Kernel;
+		const UPCGComputeKernel* ProducerKernel = nullptr;
+		if (UPCGComputeKernel* const* FoundKernel = InTaskIdToKernel.Find(InProducerTaskId))
+		{
+			ProducerKernel = *FoundKernel;
+		}
 
 		const bool bUpstreamIsGPUTask = InCollapsedTasks.Contains(InProducerTaskId);
 
@@ -797,6 +1051,7 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 	const FTaskToSuccessors& InTaskSuccessors,
 	const FOriginalToVirtualPin& InOriginalToVirtualPin,
 	const FPinToDataInterface& InOutputPinToDataInterface,
+	const TMap<FPCGTaskId, UPCGComputeKernel*>& InTaskIdToKernel,
 	UPCGComputeGraph* InOutComputeGraph)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCompilerGPU::CompileComputeGraph);
@@ -884,11 +1139,11 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 		FKernelWithDataBindings KernelWithBindings;
 
 		const int32 KernelIndex = InOutComputeGraph->KernelInvocations.Num();
-		KernelWithBindings.Kernel = Settings->CreateKernel(InOutContext, /*InObjectOuter=*/InOutComputeGraph);
+		KernelWithBindings.Kernel = InTaskIdToKernel[TaskId];
 		check(KernelWithBindings.Kernel);
 		KernelWithBindings.Kernel->SetKernelIndex(KernelIndex);
 
-		InOutComputeGraph->KernelInvocations.Add(Cast<UComputeKernel>(KernelWithBindings.Kernel));
+		InOutComputeGraph->KernelInvocations.Add(KernelWithBindings.Kernel);
 
 		if (const UPCGStaticMeshSpawnerKernel* SMSpawnerKernel = Cast<UPCGStaticMeshSpawnerKernel>(KernelWithBindings.Kernel))
 		{
@@ -1352,6 +1607,11 @@ void FPCGGraphCompilerGPU::CreateGPUNodes(FPCGGraphCompiler& InOutCompiler, UPCG
 	// before passing to GPU.
 	CreateGatherTasksAtGPUInputs(InGraph, GPUCompatibleTaskIds, InOutCompiledTasks);
 
+	TMap<FPCGTaskId, UPCGComputeKernel*> TaskIdToKernel;
+
+	// Create one or more kernel objects for each GPU node. A graph task will be created for each.
+	ExpandGPUNodeKernelsToTasks(Context, GPUCompatibleTaskIds, InOutCompiledTasks, TaskIdToKernel);
+
 	FTaskToSuccessors TaskSuccessors;
 	TaskSuccessors.Reserve(InOutCompiledTasks.Num());
 	for (FPCGTaskId TaskId = 0; TaskId < InOutCompiledTasks.Num(); ++TaskId)
@@ -1427,7 +1687,8 @@ void FPCGGraphCompilerGPU::CreateGPUNodes(FPCGGraphCompiler& InOutCompiler, UPCG
 			ComputeElementTasks,
 			TaskSuccessors,
 			InOutCompiledTasks,
-			OriginalToVirtualPin[ComputeGraphIndex]);
+			OriginalToVirtualPin[ComputeGraphIndex],
+			TaskIdToKernel);
 	}
 
 	{
