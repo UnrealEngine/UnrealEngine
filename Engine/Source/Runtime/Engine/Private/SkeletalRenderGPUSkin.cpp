@@ -1113,16 +1113,15 @@ void FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry_Internal(
 		{
 
 			FBufferRHIRef IndexBufferRHI = LODModel.MultiSizeIndexContainer.GetIndexBuffer()->IndexBufferRHI;
+			uint32 VertexBufferNumVertices = LODModel.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
 			uint32 VertexBufferStride = LODModel.StaticVertexBuffers.PositionVertexBuffer.GetStride();
 			
 			//#dxr_todo: do we need support for separate sections in FRayTracingGeometryData?
 			uint32 TotalNumTriangles = 0;
-			uint32 TotalNumVertices = 0;
 			for (int32 SectionIndex = 0; SectionIndex < LODModel.RenderSections.Num(); SectionIndex++)
 			{
 				const FSkelMeshRenderSection& Section = LODModel.RenderSections[SectionIndex];
 				TotalNumTriangles += Section.NumTriangles;
-				TotalNumVertices += Section.GetNumVertices();
 			}
 
 			FRayTracingGeometryInitializer Initializer;
@@ -1158,7 +1157,7 @@ void FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry_Internal(
 				Segment.VertexBufferElementType = VET_Float3;
 				Segment.VertexBufferStride = VertexBufferStride;
 				Segment.VertexBufferOffset = 0;
-				Segment.MaxVertices = TotalNumVertices;
+				Segment.MaxVertices = VertexBufferNumVertices;
 				Segment.FirstPrimitive = Section.BaseIndex / 3;
 				Segment.NumPrimitives = Section.NumTriangles;
 
