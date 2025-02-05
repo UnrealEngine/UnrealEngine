@@ -3999,29 +3999,18 @@ public:
 }
 
 static void RoundtripText(
-	TConstArrayView<FName> Names,
-	FMemoryView SchemasView,
-	FReadBatchId Batch,
+	const FBatchIds& BatchIds,
 	TConstArrayView<FStructView> Objects,
-	TConstArrayView<FInstance> Instances)
+	TConstArrayView<FInstance> Instances,
+	ESchemaFormat Format)
 {
 	check(Objects.Num() == Instances.Num());
-	ESchemaFormat Format = Names.IsEmpty() ? ESchemaFormat::InMemoryNames : ESchemaFormat::StableNames;
 
 	// Print yaml
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Printing to PlainProps text using {Format}...", ToString(Format));
 	TUtf8StringBuilder<256> Yaml;
 	Yaml.Reserve(INT_MAX);
-	if (Format == ESchemaFormat::InMemoryNames)
-	{
-		FMemoryBatchIds Ids(Batch, GUE.Names);
-		PrintYamlBatch(Yaml, Ids, Objects);
-	}
-	else
-	{
-		FStableNameBatchIds Ids(Batch, Names);
-		PrintYamlBatch(Yaml, Ids, Objects);
-	}
+	PrintYamlBatch(Yaml, BatchIds, Objects);
 	FUtf8StringView YamlView = Yaml.ToView();
 
 	// Write to file
@@ -4042,10 +4031,9 @@ static void RoundtripText(
 	if (Format == ESchemaFormat::StableNames)
 	{
 		UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing PlainProps parsed objects using {Format}...", ToString(Format));
-		FStableNameBatchIds Ids(Batch, Names);
 
 		// Diff schemas
-		check(!DiffSchemas(Batch, ParsedBatch));
+		check(!DiffSchemas(BatchIds.GetBatchId(), ParsedBatch));
 
 		// Diff objects
 		check(Objects.Num() == ParsedObjects.Num());
@@ -4059,7 +4047,7 @@ static void RoundtripText(
 			FReadDiffPath DiffPath;
 			if (DiffStruct(In, Parsed, DiffPath))
 			{
-				PrintDiff(Diffs, Ids, DiffPath);
+				PrintDiff(Diffs, BatchIds, DiffPath);
 				Diffs.Append(" in ");
 				Diffs.Append(Instances[I].PathName);
 				Diffs.Append("\n");
@@ -4078,25 +4066,26 @@ static void RoundtripText(
 class FBatchTextRoundtripper
 {
 public:
-	FBatchTextRoundtripper(FMemoryView Data, ESchemaFormat Format)
+	FBatchTextRoundtripper(FMemoryView Data, ESchemaFormat InFormat) : Format(InFormat)
 	{
 		FByteReader It(Data);
 
 		// Read FNames when using Stable Names
+		TConstArrayView<FName> Names;
 		if (Format == ESchemaFormat::StableNames)
 		{
 			verify(It.Grab<uint32>() == Magics[0]);
-			Ids = GrabNumAndArray<FName>(It);
+			Names = GrabNumAndArray<FName>(It);
 		}
 		
 		// Read and mount schemas
 		check(It.Grab<uint32>() == Magics[1]);
 		It.SkipAlignmentPadding<uint32>();
 		const uint32 SchemasSize = It.Grab<uint32>();
-		SavedSchemasView = It.GrabSlice(SchemasSize);
+		FMemoryView SavedSchemasView = It.GrabSlice(SchemasSize);
 		const FSchemaBatch* SavedSchemas = ValidateSchemas(SavedSchemasView);
 		check(It.Grab<uint32>() == Magics[2]);
-		Batch = MountReadSchemas(SavedSchemas);
+		FReadBatchId Batch = MountReadSchemas(SavedSchemas);
 		
 		// Read objects
 		while (uint64 NumBytes = It.GrabVarIntU())
@@ -4109,23 +4098,32 @@ public:
 		
 		check(It.Grab<uint32>() == Magics[4]);
 		check(!Objects.IsEmpty());
+
+		// Create BatchIds 
+		if (Format == ESchemaFormat::StableNames)
+		{
+			BatchIds = MakeUnique<FStableNameBatchIds>(Batch, Names);
+		}
+		else
+		{
+			BatchIds = MakeUnique<FMemoryBatchIds>(Batch, GUE.Names);
+		}
 	}
 
 	~FBatchTextRoundtripper()
 	{
-		UnmountReadSchemas(Batch);
+		UnmountReadSchemas(BatchIds->GetBatchId());
 	}
 
 	void RoundtripText(TConstArrayView<FInstance> Instances) const
 	{
-		PlainProps::UE::RoundtripText(Ids, SavedSchemasView, Batch, Objects, Instances);
+		PlainProps::UE::RoundtripText(*BatchIds, Objects, Instances, Format);
 	}
 
 private:
-	FMemoryView					SavedSchemasView;
-	FReadBatchId				Batch;
-	TConstArrayView<FName>		Ids;
 	TArray<FStructView>			Objects;
+	TUniquePtr<FBatchIds>		BatchIds;
+	ESchemaFormat				Format;
 	
 	template<typename T>
 	static TConstArrayView<T> GrabNumAndArray(/* in-out */ FByteReader& It)

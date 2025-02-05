@@ -305,11 +305,11 @@ private:
 	TArray<const char*> Names;
 };
 
-class FTestBatchNames final : public FStableBatchIds
+class FTestBatchIds final : public FStableBatchIds
 {
 	const FTestNameReader& Names;
 public:
-	FTestBatchNames(const FTestNameReader& InNames, FReadBatchId Batch) : FStableBatchIds(Batch), Names(InNames) {}
+	FTestBatchIds(const FTestNameReader& InNames, FReadBatchId Batch) : FStableBatchIds(Batch), Names(InNames) {}
 	
 	using FStableBatchIds::AppendString;
 	virtual uint32 NumNames() const override { return Names.NumNames(); }
@@ -339,12 +339,11 @@ public:
 	return Batch;
 }
 
-static void RoundtripText(const FTestNameReader& Names, FReadBatchId Batch, TConstArrayView<FStructView> Objects)
+static void RoundtripText(const FBatchIds& BatchIds, TConstArrayView<FStructView> Objects)
 {
 	// Print yaml
 	TUtf8StringBuilder<4096> Yaml;
-	FTestBatchNames BatchNames(Names, Batch);
-	PrintYamlBatch(Yaml, BatchNames, Objects);
+	PrintYamlBatch(Yaml, BatchIds, Objects);
 	FUtf8StringView YamlView = Yaml.ToView();
 
 	// Log yaml
@@ -357,7 +356,7 @@ static void RoundtripText(const FTestNameReader& Names, FReadBatchId Batch, TCon
 	FReadBatchId ParsedBatch = ParseBatch(Data, ParsedObjects, YamlView);
 
 	// Diff schemas
-	CHECK_FALSE(DiffSchemas(Batch, ParsedBatch));
+	CHECK_FALSE(DiffSchemas(BatchIds.GetBatchId(), ParsedBatch));
 
 	// Diff objects
 	CHECK(Objects.Num() == ParsedObjects.Num());
@@ -370,7 +369,7 @@ static void RoundtripText(const FTestNameReader& Names, FReadBatchId Batch, TCon
 		if (DiffStruct(In, Parsed, DiffPath))
 		{
 			TUtf8StringBuilder<256> Diff;
-			PrintDiff(Diff, BatchNames, DiffPath);
+			PrintDiff(Diff, BatchIds, DiffPath);
 			FAIL_CHECK(FString::Printf(TEXT("Diff in '%s' in Objects[%d]"), *Print(Diff.ToString()), I));
 		}
 	}
@@ -410,11 +409,13 @@ public:
 		
 		CHECK(It.Grab<uint32>() == TestMagics[4]);
 		CHECK(!Objects.IsEmpty());
+
+		BatchIds.Emplace(Names, Batch);
 	}
 
 	void RoundtripText()
 	{
-		PlainProps::RoundtripText(Names, Objects[0].Schema.Batch, Objects);
+		PlainProps::RoundtripText(BatchIds.GetValue(), Objects);
 	}
 
 	~FTestBatchReader()
@@ -424,9 +425,11 @@ public:
 
 	TConstArrayView<FStructView>		GetObjects() const { return Objects; }
 	const FTestNameReader&				GetNames() const { return Names; }
+	const FTestBatchIds&				GetBatchIds() const { return BatchIds.GetValue(); }
 	
 private:
 	FTestNameReader Names;
+	TOptional<FTestBatchIds> BatchIds;
 	TArray<FStructView> Objects;
 };
 

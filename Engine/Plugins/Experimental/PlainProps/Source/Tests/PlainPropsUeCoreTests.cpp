@@ -266,36 +266,6 @@ TArray64<uint8> FBatchSaver::Write(TArray<FStructId>* OutMemoryIds) const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-//class FSchemaBatchIds : public FIds
-//{
-//public:
-//	FSchemaBatchIds(const FSchemaBatch& InSchemas) : Schemas(InSchemas) {}
-//
-//	virtual uint32				NumEnums() const override final						{ return Schemas.NumSchemas - Schemas.NumStructSchemas; }
-//	virtual uint32				NumStructs() const override final					{ return Schemas.NumStructSchemas; }
-//
-//	virtual FType				Resolve(FEnumSchemaId Id) const override final		{ return ResolveEnumSchema(Schemas, Id).Type; }
-//	virtual FType				Resolve(FStructSchemaId Id) const override final	{ return ResolveStructSchema(Schemas, Id).Type; }
-//
-//protected:
-//	const FSchemaBatch& Schemas;
-//};
-//
-//class FMemoryBatchIds final : public FSchemaBatchIds
-//{
-//public:
-//	using FSchemaBatchIds::FSchemaBatchIds;
-//	using FSchemaBatchIds::Resolve;
-//
-//	virtual uint32				NumNames() const override final						{ return GNames.NumNames(); }
-//	virtual uint32				NumNestedScopes() const override final				{ return GNames.NumNestedScopes(); }
-//	virtual uint32				NumParametricTypes() const override final			{ return GNames.NumParametricTypes(); }
-//
-//	virtual FNestedScope		Resolve(FNestedScopeId Id) const override			{ return GNames.Resolve(Id); }
-//	virtual FParametricTypeView	Resolve(FParametricTypeId Id) const override		{ return GNames.Resolve(Id); }
-//	virtual void				AppendString(FUtf8Builder& Out, FNameId Name) const override { GNames.ResolveName(Name).AppendString(Out); }
-//};
-
 class FStableNameBatchIds final : public FStableBatchIds
 {
 	TConstArrayView<FName> Names;
@@ -307,14 +277,14 @@ public:
 	virtual void				AppendString(FUtf8Builder& Out, FNameId Name) const override { Names[Name.Idx].AppendString(Out); }
 };
 
-class FLoadBatchNames final : public FBatchIds
+class FTranslationBatchIds final : public FBatchIds
 {
-	const FIdBinding& Binding;
+	FIdBinding Binding;
 public:
 	using FBatchIds::Resolve;
 	using FBatchIds::AppendString;
 
-	FLoadBatchNames(const FIdBinding& InBinding, FReadBatchId Batch) : FBatchIds(Batch), Binding(InBinding) {}
+	FTranslationBatchIds(FReadBatchId Batch, FIdBinding&& InBinding) : FBatchIds(Batch), Binding(InBinding) {}
 
 	virtual uint32				NumNames() const override												{ return GNames.NumNames(); }
 	virtual void				AppendString(FUtf8Builder& Out, FNameId Name) const override			{ PlainProps::AppendString(Out, GNames.ResolveName(Name)); }
@@ -327,29 +297,11 @@ public:
 	virtual FParametricTypeView	Resolve(FParametricTypeId Id) const override		{ return GNames.Resolve(Binding.Remap(Id)); }
 };
 
-static void RoundtripText(TConstArrayView<FName> Names, const FSchemaBatch& Schemas, TArray<FStructView>&& Objects)
+static void RoundtripText(const FBatchIds& BatchIds, TConstArrayView<FStructView> Objects, ESchemaFormat Format)
 {
-	ESchemaFormat Format = Names.IsEmpty() ? ESchemaFormat::InMemoryNames : ESchemaFormat::StableNames;
-
-	// Mount input schemas and update copy of objects array accordingly
-	FReadBatchId Batch = MountReadSchemas(&Schemas);
-	for (FStructView& Struct : Objects)
-	{
-		Struct.Schema.Batch = Batch;
-	}
-
 	// Print yaml
 	TUtf8StringBuilder<4096> Yaml;
-	if (Format == ESchemaFormat::InMemoryNames)
-	{
-		FMemoryBatchIds Ids(Batch, GNames);
-		PrintYamlBatch(Yaml, Ids, Objects);
-	}
-	else
-	{
-		FStableNameBatchIds Ids(Batch, Names);
-		PrintYamlBatch(Yaml, Ids, Objects);
-	}
+	PrintYamlBatch(Yaml, BatchIds, Objects);
 	FUtf8StringView YamlView = Yaml.ToView();
 
 	// Log yaml
@@ -365,10 +317,8 @@ static void RoundtripText(TConstArrayView<FName> Names, const FSchemaBatch& Sche
 
 	if (Format == ESchemaFormat::StableNames)
 	{
-		FStableNameBatchIds Ids(Batch, Names);
-
 		// Diff schemas
-		CHECK_FALSE(DiffSchemas(Batch, ParsedBatch));
+		CHECK_FALSE(DiffSchemas(BatchIds.GetBatchId(), ParsedBatch));
 
 		// Diff objects
 		CHECK(Objects.Num() == ParsedObjects.Num());
@@ -381,24 +331,22 @@ static void RoundtripText(TConstArrayView<FName> Names, const FSchemaBatch& Sche
 			if (DiffStruct(In, Parsed, DiffPath))
 			{
 				TUtf8StringBuilder<256> Diff;
-				PrintDiff(Diff, Ids, DiffPath);
+				PrintDiff(Diff, BatchIds, DiffPath);
 				FAIL_CHECK(FString::Printf(TEXT("Diff in '%s' in Objects[%d]"), *Print(Diff.ToString()), I));
 			}
 		}
 	}
 
-	// Unmount input schemas and parsed schemas
-	UnmountReadSchemas(Batch);
+	// Unmount parsed schemas
 	UnmountReadSchemas(ParsedBatch);
 }
 
-static void PrintLoadStruct(const FIdBinding& Binding, FStructView StructView, int32 LoadIdx)
+static void PrintLoadStruct(const FBatchIds& BatchIds, FStructView StructView, int32 LoadIdx)
 {
 	TUtf8StringBuilder<4096> YamlString;
 	{
 		FYamlBuilderPtr YamlBuilder = MakeYamlBuilder(YamlString);
-		FLoadBatchNames Ids(Binding, StructView.Schema.Batch);
-		FBatchPrinter Printer(*YamlBuilder, Ids);
+		FBatchPrinter Printer(*YamlBuilder, BatchIds);
 		Printer.PrintObjects({StructView});
 	}
 	FUtf8StringView YamlView = YamlString.ToView();
@@ -413,14 +361,13 @@ class FBatchLoader
 public:
 	FBatchLoader(FMemoryView Data, const FCustomBindings& Underlay, TConstArrayView<FStructId> InRuntimeIds)
 	: Customs(Underlay)
+	, Format(InRuntimeIds.IsEmpty() ? ESchemaFormat::StableNames : ESchemaFormat::InMemoryNames)
 	{
-		ESchemaFormat Format = InRuntimeIds.IsEmpty() ? ESchemaFormat::StableNames : ESchemaFormat::InMemoryNames;
-
 		// Read ids
 		FByteReader It(Data);
 		CHECK(It.Grab<uint32>() == Magics[0]);
-		Ids = GrabNumAndArray<FName>(It);
-		CHECK(Ids.IsEmpty() != InRuntimeIds.IsEmpty());
+		Names = GrabNumAndArray<FName>(It);
+		CHECK(Names.IsEmpty() != InRuntimeIds.IsEmpty());
 		
 		// Read schemas
 		CHECK(It.Grab<uint32>() == Magics[1]);
@@ -436,12 +383,9 @@ public:
 		if (InRuntimeIds.IsEmpty())
 		{
 			// Bind saved ids to runtime ids, make new schemas with new ids and mount them
-			RuntimeIds.Emplace(GNames, Ids, *SavedSchemas);
-			const FSchemaBatch* LoadSchemas = CreateTranslatedSchemas(*SavedSchemas, RuntimeIds->Translation);
-			Batch = MountReadSchemas(LoadSchemas);
-
-			// Store mappings required for structs printing of untranslated scopes and parametric types
-			IdBinding.Emplace(RuntimeIds->Translation);
+			RuntimeIds.Emplace(GNames, Names, *SavedSchemas);
+			TranslatedSchemas = CreateTranslatedSchemas(*SavedSchemas, RuntimeIds->Translation);
+			Batch = MountReadSchemas(TranslatedSchemas);
 		}
 		else
 		{
@@ -465,30 +409,57 @@ public:
 		CHECK(!Objects.IsEmpty());
 
 		// Read names and bind custom loader
-		Names.Names.Append(GrabNumAndArray<FName>(It));
-		Customs.BindStruct(Names.Declaration.Id, Names, GTypes.Get(Names.Declaration.Id), {});
+		NameBinding.Names.Append(GrabNumAndArray<FName>(It));
+		Customs.BindStruct(NameBinding.Declaration.Id, NameBinding, GTypes.Get(NameBinding.Declaration.Id), {});
 		CHECK(It.Grab<uint32>() == Magics[5]);
 
 		// Finally create load plans
 		TConstArrayView<FStructId> LoadStructIds = RuntimeIds ? RuntimeIds->Translation.GetStructIds(SavedSchemas->NumStructSchemas) : InRuntimeIds;
 		Plans = CreateLoadPlans(Batch, GTypes, Customs, GSchemas, LoadStructIds, Format);
 
+		// Create BatchIds for the loading phase
+		if (RuntimeIds)
+		{
+			LoadBatchIds = MakeUnique<FTranslationBatchIds>(Batch, MoveTemp(RuntimeIds->Translation));
+		}
+		else
+		{
+			LoadBatchIds = MakeUnique<FMemoryBatchIds>(Batch, GNames);
+		}
 	}
 
 	~FBatchLoader()
 	{
 		CHECK(LoadIdx == Objects.Num()); // Test should load all saved objects
 		Plans.Reset();
-		const FSchemaBatch* LoadSchemas = UnmountReadSchemas(Objects[0].Schema.Batch);
-		if (IdBinding)
+		UnmountReadSchemas(Objects[0].Schema.Batch);
+		if (TranslatedSchemas)
 		{
-			DestroyTranslatedSchemas(LoadSchemas);
+			DestroyTranslatedSchemas(TranslatedSchemas);
 		}
 	}
 
 	void RoundtripText() const
 	{
-		PlainProps::UE::Test::RoundtripText(Ids, *SavedSchemas, CopyTemp(Objects));
+		if (Format == ESchemaFormat::StableNames)
+		{
+			// Mount and use the saved schemas rather than the translated load schemas
+			// in order to verify that text roundtripping creates identical serialized ids.
+			FReadBatchId Batch = MountReadSchemas(SavedSchemas);
+			TArray<FStructView> StableObjects(Objects);
+			for (FStructView& Struct : StableObjects)
+			{
+				Struct.Schema.Batch = Batch;
+			}
+
+			FStableNameBatchIds StableBatchIds(Batch, Names);
+			PlainProps::UE::Test::RoundtripText(StableBatchIds, StableObjects, Format);
+			UnmountReadSchemas(Batch);
+		}
+		else
+		{
+			PlainProps::UE::Test::RoundtripText(*LoadBatchIds, Objects, Format);
+		}
 	}
 
 	template<class T>
@@ -511,32 +482,32 @@ public:
 	void LoadInto(T& Out)
 	{
 		FStructView In = Objects[LoadIdx];
-		if (IdBinding)
-		{
-			PrintLoadStruct(IdBinding.GetValue(), In, LoadIdx);
-		}
+		PrintLoadStruct(*LoadBatchIds, In, LoadIdx);
 		LoadStruct(&Out, In.Values, In.Schema.Id, *Plans);
 		++LoadIdx;
 	}
 
+	const FBatchIds&			GetBatchIds() { return *LoadBatchIds; }
+
 private:
 	const FSchemaBatch*			SavedSchemas;
-	TConstArrayView<FName>		Ids;
-	FNameBinding				Names;
-	TOptional<FIdBinding>		IdBinding;
+	const FSchemaBatch*			TranslatedSchemas = nullptr;
+	TConstArrayView<FName>		Names;
+	FNameBinding				NameBinding;
+	TUniquePtr<FBatchIds>		LoadBatchIds;
 	FCustomBindingsOverlay		Customs;
 	FLoadBatchPtr				Plans;
 	TArray<FStructView>			Objects;
 	int32						LoadIdx = 0;
+	ESchemaFormat				Format;
 };
-
 
 static void Run(void (*Save)(FBatchSaver&), void (*Load)(FBatchLoader&), const FCustomBindings& Customs = GCustoms)
 {
 	for (ESchemaFormat Format : {ESchemaFormat::StableNames, ESchemaFormat::InMemoryNames})
 	{
 		TArray64<uint8> Data;
-		TArray<FStructId>	RuntimeIds;
+		TArray<FStructId> RuntimeIds;
 		{
 			FBatchSaver Batch(Customs);
 			Save(Batch);
