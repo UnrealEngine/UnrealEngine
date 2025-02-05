@@ -86,7 +86,7 @@ TOptional<FText> FWindowsJpegDecoder::Decode(uint8* InData, uint32 InSize, TArra
 
 	WICPixelFormatGUID PixelFormat;
 	Result = Bitmap->GetPixelFormat(&PixelFormat);
-	WINJD_CHECK_AND_RETURN_ERROR_MESSAGE(Result, LOCTEXT("Decode_FailedObtainData", "Failed to obtain the pixel format"));
+	WINJD_CHECK_AND_RETURN_ERROR_MESSAGE(Result, LOCTEXT("Decode_FailedObtainPixelFormat", "Failed to obtain the pixel format"));
 
 	OutPixelFormat = ConvertPixelFormat(PixelFormat);
 

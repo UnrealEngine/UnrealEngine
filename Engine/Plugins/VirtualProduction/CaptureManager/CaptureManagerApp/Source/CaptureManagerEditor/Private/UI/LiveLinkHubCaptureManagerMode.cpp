@@ -50,10 +50,6 @@ namespace UE::CaptureManager
 	}
 }
 
-const FText FLiveLinkHubCaptureManagerMode::TakeBrowserTabName = LOCTEXT("TakeBrowserTabLabel", "Take Browser");
-const FText FLiveLinkHubCaptureManagerMode::JobsListTabName = LOCTEXT("JobsListTabLabel", "Jobs");
-const FText FLiveLinkHubCaptureManagerMode::JobDetailsTabName = LOCTEXT("JobDetailsTabLabel", "Job Details");
-
 struct FTakeBrowserTabSummoner : public FWorkflowTabFactory
 {
 public:

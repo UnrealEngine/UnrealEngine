@@ -66,11 +66,6 @@ private:
 
 	TSharedPtr<class FCaptureManagerPanelController> PanelController;
 
-	static const FText CaptureSourcesTabName;
-	static const FText TakeBrowserTabName;
-	static const FText JobsListTabName;
-	static const FText JobDetailsTabName;
-
 	/** Set of spawnable tabs in the mode */
 	FWorkflowAllowedTabSet TabFactories;
 	
