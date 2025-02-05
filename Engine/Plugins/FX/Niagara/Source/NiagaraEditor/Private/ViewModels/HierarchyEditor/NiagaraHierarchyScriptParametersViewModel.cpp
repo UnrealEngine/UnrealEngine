@@ -11,10 +11,58 @@
 
 #define LOCTEXT_NAMESPACE "NiagaraScriptParameterHierarchyEditor"
 
-void UNiagaraHierarchyScriptParameter::Initialize(UNiagaraScriptVariable& InParameterScriptVariable)
+void UNiagaraHierarchyScriptParameter::Initialize(const UNiagaraScriptVariable& InParameterScriptVariable)
 {
-	ParameterScriptVariable = &InParameterScriptVariable;
 	SetIdentity(FHierarchyElementIdentity({InParameterScriptVariable.Metadata.GetVariableGuid()}, {}));
+}
+
+bool UNiagaraHierarchyScriptParameter::IsValid() const
+{
+	return GetScriptVariable() != nullptr;
+}
+
+FString UNiagaraHierarchyScriptParameter::ToString() const
+{
+	TOptional<FNiagaraVariable> Variable = GetVariable();
+
+	if(Variable.IsSet())
+	{
+		return Variable.GetValue().GetName().ToString();
+	}
+	
+	return TEXT("Invalid"); 
+}
+
+FText UNiagaraHierarchyScriptParameter::GetTooltip() const
+{
+	if(UNiagaraScriptVariable* ScriptVariable = GetScriptVariable())
+	{
+		return ScriptVariable->Metadata.Description; 
+	}
+
+	return FText::GetEmpty();
+}
+
+UNiagaraScriptVariable* UNiagaraHierarchyScriptParameter::GetScriptVariable() const
+{
+	UNiagaraGraph* OwningGraph = GetTypedOuter<UNiagaraGraph>();
+	if(ensureMsgf(OwningGraph != nullptr, TEXT("When retrieving the script variable matching this hierarchy parameter, there should always be an owning graph")))
+	{
+		// If the script variable does not exist, this is an indicator it has been deleted and this hierarchy parameter should be deleted
+		return OwningGraph->GetScriptVariable(GetPersistentIdentity().Guids[0]);
+	}
+
+	return nullptr;
+}
+
+TOptional<FNiagaraVariable> UNiagaraHierarchyScriptParameter::GetVariable() const
+{
+	if(UNiagaraScriptVariable* ScriptVariable = GetScriptVariable())
+	{
+		return ScriptVariable->Variable;
+	}
+	
+	return TOptional<FNiagaraVariable>(); 
 }
 
 void UNiagaraHierarchyScriptParametersViewModel::Initialize(TSharedRef<FNiagaraScriptViewModel> InScriptViewModel)
@@ -54,6 +102,18 @@ UHierarchyRoot* UNiagaraHierarchyScriptParametersViewModel::GetHierarchyRoot() c
 	return Cast<UNiagaraScriptSource>(ScriptData->GetSource())->NodeGraph->GetScriptParameterHierarchyRoot();
 }
 
+UObject* UNiagaraHierarchyScriptParametersViewModel::GetOuterForSourceRoot() const
+{
+	// The graph always needs to be valid as the outer
+	if(UNiagaraGraph* Graph = Cast<UNiagaraScriptSource>(ScriptViewModelWeak.Pin()->GetStandaloneScript().GetScriptData()->GetSource())->NodeGraph)
+	{
+		return Graph;
+	}
+
+	checkNoEntry();
+	return nullptr;
+}
+
 TSubclassOf<UHierarchyCategory> UNiagaraHierarchyScriptParametersViewModel::GetCategoryDataClass() const
 {
 	return UNiagaraHierarchyScriptCategory::StaticClass();
@@ -90,9 +150,8 @@ void UNiagaraHierarchyScriptParametersViewModel::PrepareSourceItems(UHierarchyRo
 		}
 		
 		UNiagaraScriptVariable* ScriptVariable = ScriptVariablePair.Value;
-
-		// since the source items are transient we need to create them here and keep them around until the end of the tool's lifetime
-		UNiagaraHierarchyScriptParameter* ScriptParameterHierarchyObject = NewObject<UNiagaraHierarchyScriptParameter>(SourceRoot);
+		
+		UNiagaraHierarchyScriptParameter* ScriptParameterHierarchyObject = NewObject<UNiagaraHierarchyScriptParameter>(SourceRoot, NAME_None, RF_Transient);
 		ScriptParameterHierarchyObject->Initialize(*ScriptVariable);
 		SourceRoot->GetChildrenMutable().Add(ScriptParameterHierarchyObject);
 	}
@@ -135,8 +194,8 @@ void UNiagaraHierarchyScriptParametersViewModel::FinalizeInternal()
 	}
 }
 
-void UNiagaraHierarchyScriptParametersViewModel::OnParametersChanged(TOptional<UNiagaraGraph::FParametersChangedData> ParametersChangedData)
-{
+void UNiagaraHierarchyScriptParametersViewModel::OnParametersChanged(TOptional<TInstancedStruct<FNiagaraParametersChangedData>> ParametersChangedData)
+{	
 	ForceFullRefresh();
 }
 
@@ -144,7 +203,11 @@ TSharedRef<SWidget> FNiagaraHierarchyScriptParameterDragDropOp::CreateCustomDeco
 {
 	if(const UNiagaraHierarchyScriptParameter* ScriptParameter = Cast<UNiagaraHierarchyScriptParameter>(DraggedElement.Pin()->GetData()))
 	{
-		return FNiagaraParameterUtilities::GetParameterWidget(ScriptParameter->GetVariable(), false, false);
+		TOptional<FNiagaraVariable> Variable = ScriptParameter->GetVariable();
+		if(Variable.IsSet())
+		{
+			return FNiagaraParameterUtilities::GetParameterWidget(Variable.GetValue(), false, false);
+		}
 	}
 
 	return SNullWidget::NullWidget;
@@ -152,19 +215,13 @@ TSharedRef<SWidget> FNiagaraHierarchyScriptParameterDragDropOp::CreateCustomDeco
 
 bool FNiagaraHierarchyScriptParameterViewModel::DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const
 {
-	// During undo/redo it's possible the script variable becomes nullptr. If so, there is no need for this view model either
-	if(Cast<UNiagaraHierarchyScriptParameter>(GetDataMutable())->GetScriptVariable() == nullptr)
-	{
-		return false;
-	}
-	
-	const UNiagaraHierarchyScriptParameterRefreshContext* RefreshContext = CastChecked<UNiagaraHierarchyScriptParameterRefreshContext>(Context);
-	if(RefreshContext->GetNiagaraGraph()->GetAllMetaData().Contains(Cast<UNiagaraHierarchyScriptParameter>(GetDataMutable())->GetVariable()) == false)
-	{
-		return false;
-	}
-
+	// GetScriptVariable checks the owning graph if it still exists
 	const UNiagaraScriptVariable* ScriptVariable = Cast<UNiagaraHierarchyScriptParameter>(GetDataMutable())->GetScriptVariable();
+	
+	if(ScriptVariable == nullptr)
+	{
+		return false;
+	}	
 
 	// We make sure that the variable not only still exists but also qualifies for the hierarchy (namespace can change for example)
 	if(ScriptVariable->GetIsStaticSwitch() == false && ScriptVariable->Variable.IsInNameSpace(FNiagaraConstants::ModuleNamespace) == false)

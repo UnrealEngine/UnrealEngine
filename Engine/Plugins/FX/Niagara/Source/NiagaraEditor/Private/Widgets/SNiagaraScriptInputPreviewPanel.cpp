@@ -108,7 +108,8 @@ void SNiagaraScriptInputPreviewPanel::Refresh()
 		// We construct a transient list of script parameters for all the leftover parameters
 		for(UNiagaraScriptVariable* LeftoverScriptVariable : AllInputScriptVariables)
 		{
-			UNiagaraHierarchyScriptParameter* LeftoverTransientScriptParameter = NewObject<UNiagaraHierarchyScriptParameter>();
+			// They need to have an outer that has the graph as the outer to properly function, so we create transient script parameters under the hierarchy root
+			UNiagaraHierarchyScriptParameter* LeftoverTransientScriptParameter = NewObject<UNiagaraHierarchyScriptParameter>(Root.Get(), NAME_None, RF_Transient);
 			LeftoverTransientScriptParameter->Initialize(*LeftoverScriptVariable);
 			TransientLeftoverParameters.Add(LeftoverTransientScriptParameter);
 		}
@@ -140,14 +141,13 @@ TSharedRef<ITableRow> SNiagaraScriptInputPreviewPanel::OnGenerateRow(UHierarchyE
 			.TextStyle(&FNiagaraEditorStyle::Get().GetWidgetStyle<FTextBlockStyle>("NiagaraEditor.Parameters.HeaderText"))
 		];
 	}
-	else if(UNiagaraHierarchyScriptParameter* ScriptParameter = Cast<UNiagaraHierarchyScriptParameter>(Item))
+	else if(UNiagaraHierarchyScriptParameter* HierarchyScriptParameter = Cast<UNiagaraHierarchyScriptParameter>(Item))
 	{
-		TWeakObjectPtr<UHierarchyElement> WeakItem = ScriptParameter;
 		TableRow = SNew(STableRow<UHierarchyElement*>, TableViewBase)
-		.ToolTipText_UObject(ScriptParameter, &UNiagaraHierarchyScriptParameter::GetTooltip)
+		.ToolTipText_UObject(HierarchyScriptParameter, &UNiagaraHierarchyScriptParameter::GetTooltip)
 		.Padding(FMargin(0.f, 2.f))
 		[
-			FNiagaraParameterUtilities::GetParameterWidget(ScriptParameter->GetVariable(), true, false)
+			FNiagaraParameterUtilities::GetParameterWidget(HierarchyScriptParameter->GetVariable().Get(FNiagaraVariable()), true, false)
 		];
 	}
 
@@ -358,7 +358,7 @@ void SNiagaraScriptInputPreviewPanel::RemoveDelegates()
 	}
 }
 
-void SNiagaraScriptInputPreviewPanel::OnParametersChanged(TOptional<UNiagaraGraph::FParametersChangedData> ParametersChangedData)
+void SNiagaraScriptInputPreviewPanel::OnParametersChanged(TOptional<TInstancedStruct<FNiagaraParametersChangedData>> ParametersChangedData)
 {
 	Refresh();
 }

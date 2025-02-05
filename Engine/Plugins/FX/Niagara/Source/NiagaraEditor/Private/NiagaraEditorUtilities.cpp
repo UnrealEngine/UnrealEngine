@@ -4188,6 +4188,13 @@ bool FNiagaraParameterUtilities::TestCanRenameWithMessage(FName ParameterName, F
 
 TSharedRef<SWidget> FNiagaraParameterUtilities::GetParameterWidget(FNiagaraVariable Variable, bool bAddTypeIcon, bool bShowValue)
 {
+	if(Variable.IsValid() == false)
+	{
+		return SNew(STextBlock)
+			.Text(LOCTEXT("InvalidParameterWidgetName", "Invalid Parameter"))
+			.ToolTipText(LOCTEXT("InvalidParameterWidgetTooltip", "This parameter is invalid. If there is a source, check where it might be coming from."));
+	}
+	
 	FNiagaraTypeDefinition Type = Variable.GetType();
 	const FLinearColor TypeColor = UEdGraphSchema_Niagara::GetTypeColor(Type);
 	TSharedPtr<INiagaraEditorTypeUtilities> TypeUtilities = FNiagaraEditorModule::Get().GetTypeUtilities(Type);
@@ -4724,7 +4731,7 @@ TSharedRef<SWidget> FNiagaraEditorUtilities::HierarchyEditor::Scripts::GenerateR
 		WidgetOptions.bShowEditConditionIcon = true;
 		WidgetOptions.bShowVisibilityConditionIcon = true;
 		WidgetOptions.bShowAdvanced = true;
-		TSharedRef<SWidget> ParameterWidget = FNiagaraParameterUtilities::GetParameterWidget(ScriptParameter->GetVariable(), ScriptParameter->GetScriptVariable()->Metadata, WidgetOptions);
+		TSharedRef<SWidget> ParameterWidget = FNiagaraParameterUtilities::GetParameterWidget(ScriptParameter->GetVariable().Get(FNiagaraVariable()), ScriptParameter->GetScriptVariable()->Metadata, WidgetOptions);
 		const UNiagaraScriptVariable* ScriptVariable = ScriptParameter->GetScriptVariable();
 
 		ParameterWidget->SetToolTipText(TAttribute<FText>::CreateLambda([ScriptVariable]()

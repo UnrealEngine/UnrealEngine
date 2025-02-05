@@ -31,16 +31,15 @@ class UNiagaraHierarchyScriptParameter : public UHierarchyItem
 	GENERATED_BODY()
 
 public:
-	void Initialize(UNiagaraScriptVariable& InParameterScriptVariable);
+	void Initialize(const UNiagaraScriptVariable& InParameterScriptVariable);
 
-	virtual FString ToString() const override { return GetVariable().GetName().ToString(); }
-	FText GetTooltip() const { return ParameterScriptVariable->Metadata.Description; }
+	bool IsValid() const;
 	
-	UNiagaraScriptVariable* GetScriptVariable() const { return ParameterScriptVariable; }
-	FNiagaraVariable GetVariable() const { return ParameterScriptVariable->Variable; }
-private:
-	UPROPERTY()
-	TObjectPtr<UNiagaraScriptVariable> ParameterScriptVariable;
+	virtual FString ToString() const override;
+	FText GetTooltip() const;
+	
+	UNiagaraScriptVariable* GetScriptVariable() const;
+	TOptional<FNiagaraVariable> GetVariable() const;
 };
 
 /** The category class used for the script hierarchy editor. It lets us add additional data later on. */
@@ -63,6 +62,8 @@ public:
 
 	/** UHierarchyViewModelBase */
 	virtual UHierarchyRoot* GetHierarchyRoot() const override;
+	/** We set the outer for the source root to the graph, so that both source & hierarchy items have the same outer. */
+	virtual UObject* GetOuterForSourceRoot() const override;
 	virtual TSubclassOf<UHierarchyCategory> GetCategoryDataClass() const override;
 	virtual TSharedPtr<FHierarchyElementViewModel> CreateCustomViewModelForElement(UHierarchyElement* Element, TSharedPtr<FHierarchyElementViewModel> Parent) override;
 	virtual void PrepareSourceItems(UHierarchyRoot* SourceRoot, TSharedPtr<FHierarchyRootViewModel> SourceRootViewModel) override;
@@ -71,7 +72,7 @@ public:
 	virtual bool SupportsDetailsPanel() override { return true; }
 	virtual void FinalizeInternal() override;
 private:
-	void OnParametersChanged(TOptional<UNiagaraGraph::FParametersChangedData> ParametersChangedData);
+	void OnParametersChanged(TOptional<TInstancedStruct<FNiagaraParametersChangedData>> ParametersChangedData);
 private:
 	TWeakPtr<FNiagaraScriptViewModel> ScriptViewModelWeak;
 };

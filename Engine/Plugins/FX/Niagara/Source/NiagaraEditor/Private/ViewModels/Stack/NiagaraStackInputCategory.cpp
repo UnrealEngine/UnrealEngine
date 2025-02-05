@@ -222,7 +222,14 @@ void UNiagaraStackScriptHierarchyCategory::RefreshChildrenInternal(const TArray<
 	{
 		if(const UNiagaraHierarchyScriptParameter* HierarchyParameter = Cast<UNiagaraHierarchyScriptParameter>(ChildHierarchyItem))
 		{
-			FNiagaraVariable InputVariable = HierarchyParameter->GetVariable();
+			TOptional<FNiagaraVariable> InputVariableCandidate = HierarchyParameter->GetVariable();
+
+			if(InputVariableCandidate.IsSet() == false)
+			{
+				continue;
+			}
+
+			FNiagaraVariable InputVariable = InputVariableCandidate.GetValue();
 			
 			if(ScriptInstanceData.UsedInputs.Contains(InputVariable) == false)
 			{
@@ -231,7 +238,7 @@ void UNiagaraStackScriptHierarchyCategory::RefreshChildrenInternal(const TArray<
 			
 			UNiagaraStackFunctionInput* InputChild = FindCurrentChildOfTypeByPredicate<UNiagaraStackFunctionInput>(CurrentChildren, [&](UNiagaraStackFunctionInput* CurrentInput) 
 			{ 
-				return CurrentInput->GetInputParameterHandle() == FNiagaraParameterHandle(InputVariable.GetName()) && CurrentInput->GetInputType() == HierarchyParameter->GetVariable().GetType() && &CurrentInput->GetInputFunctionCallNode() == OwningFunctionCallNode.Get();
+				return CurrentInput->GetInputParameterHandle() == FNiagaraParameterHandle(InputVariable.GetName()) && CurrentInput->GetInputType() == InputVariable.GetType() && &CurrentInput->GetInputFunctionCallNode() == OwningFunctionCallNode.Get();
 			});
 
 			if (InputChild == nullptr)

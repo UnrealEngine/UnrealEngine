@@ -5,6 +5,7 @@
 #include "EdGraphSchema_Niagara.h"
 #include "NiagaraClipboard.h"
 #include "NiagaraScriptSource.h"
+#include "Logging/StructuredLog.h"
 #include "ViewModels/NiagaraEmitterViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "ViewModels/Stack/NiagaraStackFunctionInput.h"
@@ -175,18 +176,28 @@ void UNiagaraStackScriptHierarchyRoot::RefreshChildrenInternal(const TArray<UNia
 	}
 	
 	RefreshInstanceData();
-
+	
 	// First we determine the inputs that the hierarchy _does not_ take care of. We add them at the end.
 	TArray<UNiagaraHierarchyScriptParameter*> AllScriptParametersInHierarchy;
 	TSet<FNiagaraVariable> AllNiagaraVariablesInHierarchy;
 	TSet<FNiagaraVariable> LeftoverInputs;
 	GetScriptParameterHierarchyRoot()->GetChildrenOfType(AllScriptParametersInHierarchy, true);
+	
 	AllNiagaraVariablesInHierarchy.Reserve(AllScriptParametersInHierarchy.Num());
-	Algo::Transform(AllScriptParametersInHierarchy, AllNiagaraVariablesInHierarchy, [](UNiagaraHierarchyScriptParameter* ScriptParameter)
+	Algo::Transform(AllScriptParametersInHierarchy, AllNiagaraVariablesInHierarchy, [this](UNiagaraHierarchyScriptParameter* ScriptParameter)
 	{
-		return ScriptParameter->GetVariable();
+		if(UNiagaraScriptVariable* ScriptVariable = ScriptParameter->GetScriptVariable())
+		{
+			return ScriptVariable->Variable;
+		}
+
+		UE_LOGFMT(LogNiagaraEditor, Verbose, "Invalid hierarchy script parameter encountered. A refresh to the hierarchy script data of script {0} should fix this. Skipping for now.", OwningFunctionCallNode->FunctionScript->GetPathName());
+		return FNiagaraVariable();		
 	});
 
+	// This should generally not happen but we remove the invalid variable just in case
+	AllNiagaraVariablesInHierarchy.Remove(FNiagaraVariable());
+	
 	for(const FNiagaraVariable& UsedInput : ScriptInstanceData.UsedInputs)
 	{		
 		if(AllNiagaraVariablesInHierarchy.Contains(UsedInput) == false)
@@ -199,7 +210,14 @@ void UNiagaraStackScriptHierarchyRoot::RefreshChildrenInternal(const TArray<UNia
 	{
 		if(const UNiagaraHierarchyScriptParameter* HierarchyParameter = Cast<UNiagaraHierarchyScriptParameter>(ChildHierarchyItem))
 		{
-			FNiagaraVariable InputVariable = HierarchyParameter->GetVariable();
+			TOptional<FNiagaraVariable> InputVariableCandidate = HierarchyParameter->GetVariable();
+
+			if(InputVariableCandidate.IsSet() == false)
+			{
+				continue;
+			}
+
+			FNiagaraVariable InputVariable = InputVariableCandidate.GetValue();
 
 			// If an input isn't used at all (such as when a parameter exists on a loose map get node, or on no node), we skip it
 			if(ScriptInstanceData.UsedInputs.Contains(InputVariable) == false)

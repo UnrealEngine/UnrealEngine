@@ -8,6 +8,7 @@
 #include "NiagaraScript.h"
 #include "NiagaraScriptVariable.h"
 #include "NiagaraVariableMetaData.h"
+#include "StructUtils/InstancedStruct.h"
 #include "NiagaraGraph.generated.h"
 
 class UNiagaraNodeStaticSwitch;
@@ -179,18 +180,39 @@ struct FNiagaraFindInputNodeOptions
 	FGuid TargetScriptUsageId;
 };
 
+USTRUCT()
+struct FNiagaraParametersChangedData
+{
+	GENERATED_BODY()
+};
+
+USTRUCT()
+struct FNiagaraParameterCreatedData : public FNiagaraParametersChangedData
+{
+	GENERATED_BODY()
+
+	FNiagaraParameterCreatedData() = default;
+	explicit FNiagaraParameterCreatedData(UNiagaraScriptVariable* ScriptVariable) : NewScriptVariable(ScriptVariable) { }
+	
+	TWeakObjectPtr<const UNiagaraScriptVariable> NewScriptVariable;
+};
+
+USTRUCT()
+struct FNiagaraParameterRenamedData : public FNiagaraParametersChangedData
+{
+	GENERATED_BODY()
+	
+	TWeakObjectPtr<const UNiagaraScriptVariable> OldScriptVariable;
+	TWeakObjectPtr<const UNiagaraScriptVariable> NewScriptVariable;
+};
+
 UCLASS(MinimalAPI)
 class UNiagaraGraph : public UEdGraph
 {
 	GENERATED_BODY()
 
-public:
-	struct FParametersChangedData
-	{
-		const UNiagaraScriptVariable* ChangedParameter;
-	};
-	
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnParametersChanged, TOptional<FParametersChangedData>)
+public:		
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnParametersChanged, TOptional<TInstancedStruct<FNiagaraParametersChangedData>> ParametersChangedData)
 	DECLARE_MULTICAST_DELEGATE(FOnDataInterfaceChanged);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSubObjectSelectionChanged, const UObject*);
 	DECLARE_DELEGATE_RetVal_OneParam(TArray<UNiagaraParameterDefinitions*> /*AvailableParameterDefinitions*/, FOnGetParameterDefinitionsForDetailsCustomization, bool /*bSkipSubscribedParameterDefinitions*/)

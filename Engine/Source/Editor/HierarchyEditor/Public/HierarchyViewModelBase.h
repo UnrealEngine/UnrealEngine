@@ -12,6 +12,8 @@
 #include "TickableEditorObject.h"
 #include "Engine/TimerHandle.h"
 #include "Templates/SubclassOf.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
 #include "HierarchyViewModelBase.generated.h"
 
 /** HIERARCHY EDITOR
@@ -458,6 +460,8 @@ public:
 public:
 	/** The hierarchy root the widget is editing. This should point to persistent data stored somewhere else as the serialized root of the hierarchy. */
 	virtual UHierarchyRoot* GetHierarchyRoot() const PURE_VIRTUAL(UHierarchyViewModelBase::GetHierarchyRoot, return nullptr;);
+	/** The outer for the transient source root creation can be overridden. */
+	virtual UObject* GetOuterForSourceRoot() const { return GetTransientPackage(); }
 	/** Prepares the items we want to create a hierarchy for. Primary purpose is to add children to the source root to gather the items to display in the source panel.
 	 * The root view model is also given as a way to forcefully sync view models to access additional functionality, if needed */
 	virtual void PrepareSourceItems(UHierarchyRoot* SourceRoot, TSharedPtr<FHierarchyRootViewModel> SourceRootViewModel) PURE_VIRTUAL(UHierarchyViewModelBase::PrepareSourceItems,);
