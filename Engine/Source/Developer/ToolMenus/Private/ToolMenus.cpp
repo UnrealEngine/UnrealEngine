@@ -2050,10 +2050,16 @@ void UToolMenus::PopulateToolBarBuilder(FToolBarBuilder& ToolBarBuilder, UToolMe
 		// previous alignment group.
 		if (bIsMiddleOrLast && NumAddedSections > 0)
 		{
+			static constexpr float AlmostZero = 0.1f; // Using 0.0f results in different behavior, so we just use a small, sub-1 pixel value.
+
 			FMenuEntryStyleParams StyleParams;
+
 			StyleParams.HorizontalAlignment = HAlign_Right;
 			StyleParams.SizeRule = FSizeParam::ESizeRule::SizeRule_StretchContent;
-			StyleParams.MinSize = 0.5f;
+			StyleParams.FillSize = 1.0f;
+			StyleParams.FillSizeMin = AlmostZero; // Allow the spacer to shrink to nothing if another widget needs the space.
+			StyleParams.MinimumSize = AlmostZero;
+			StyleParams.DesiredWidthOverride = StyleParams.DesiredHeightOverride = AlmostZero;
 
 			FMenuEntryResizeParams ResizeParams;
 			// Never show spacers in overflow menus.

@@ -58,14 +58,16 @@ bool FWidgetBlock::GetAlignmentOverrides(FMenuEntryStyleParams& OutAlignmentPara
 	if (StyleParams.SizeRule.IsSet())
 	{
 		OutAlignmentParameters.SizeRule = StyleParams.SizeRule;
+		OutAlignmentParameters.FillSize = StyleParams.FillSize;
+		OutAlignmentParameters.FillSizeMin = StyleParams.FillSizeMin;
 	}
 	else if (StyleParams.HorizontalAlignment == HAlign_Fill)
 	{
 		OutAlignmentParameters.SizeRule = FSizeParam::ESizeRule::SizeRule_Auto;
 	}
 
-	OutAlignmentParameters.MinSize = StyleParams.MinSize;
-	OutAlignmentParameters.MaxSize = StyleParams.MaxSize;
+	OutAlignmentParameters.MinimumSize = StyleParams.MinimumSize;
+	OutAlignmentParameters.MaximumSize = StyleParams.MaximumSize;
 
 	return true;
 }

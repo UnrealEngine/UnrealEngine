@@ -840,14 +840,10 @@ void SMultiBoxWidget::AddBlockWidget(const FMultiBlock& Block, TSharedPtr<SHoriz
 
 				FinalMultiBoxWidgets.Add(FinalWidgetWithHook.ToSharedPtr(), BlockRef.ToSharedPtr());
 
+				NewSlot.AutoWidth();
+
 				if (bOverride)
 				{
-					if (StyleParams.SizeRule.IsSet()
-						&& StyleParams.SizeRule.GetValue() == FSizeParam::SizeRule_Auto)
-					{
-						NewSlot.AutoWidth();
-					}
-
 					NewSlot
 					.HAlign(StyleParams.HorizontalAlignment)
 					.VAlign(StyleParams.VerticalAlignment.Get(VAlign_Fill));
@@ -857,27 +853,25 @@ void SMultiBoxWidget::AddBlockWidget(const FMultiBlock& Block, TSharedPtr<SHoriz
 						FSizeParam::ESizeRule SizeRule = StyleParams.SizeRule.GetValue();
 						if (SizeRule == FSizeParam::SizeRule_Stretch)
 						{
-							NewSlot.FillWidth(1.0f);
+							NewSlot.FillWidth(StyleParams.FillSize.Get(1.0f));
 						}
 						else if (SizeRule == FSizeParam::SizeRule_StretchContent)
 						{
-							NewSlot.FillContentWidth(1.0f);
+							NewSlot.FillContentWidth(
+								StyleParams.FillSize.Get(1.0f),
+								StyleParams.FillSizeMin.Get(StyleParams.FillSize.Get(1.0f)));
 						}
 					}
 
-					if (StyleParams.MinSize.IsSet())
+					if (StyleParams.MinimumSize.IsSet() || StyleParams.MinimumSize.IsBound())
 					{
-						NewSlot.MinWidth(StyleParams.MinSize.GetValue());
+						NewSlot.MinWidth(StyleParams.MinimumSize);
 					}
 
-					if (StyleParams.MaxSize.IsSet())
+					if (StyleParams.MaximumSize.IsSet() || StyleParams.MaximumSize.IsBound())
 					{
-						NewSlot.MaxWidth(StyleParams.MaxSize.GetValue());
+						NewSlot.MaxWidth(StyleParams.MaximumSize);
 					}
-				}
-				else
-				{
-					NewSlot.AutoWidth();
 				}
 			}
 		}

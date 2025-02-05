@@ -25,7 +25,7 @@ public:
 	 * @param	InStyleParams				Optional additional style parameters. @see FMenuEntryStyleParams
 	 * @param	InIcon						Optional icon to be shown to the left of the label/content
 	 */
-	FWidgetBlock(TSharedRef<SWidget> InContent, const FText& InLabel, const TAttribute<FText>& InToolTipText = FText(), const FMenuEntryStyleParams& InStyleParams = {}, const TAttribute<FSlateIcon>& InIcon = TAttribute<FSlateIcon>());
+	FWidgetBlock(TSharedRef<SWidget> InContent, const FText& InLabel, const TAttribute<FText>& InToolTipText = FText(), const FMenuEntryStyleParams& InStyleParams = FMenuEntryStyleParams(), const TAttribute<FSlateIcon>& InIcon = TAttribute<FSlateIcon>());
 
 	/** FMultiBlock interface */
 	virtual void CreateMenuEntry(class FMenuBuilder& MenuBuilder) const override;

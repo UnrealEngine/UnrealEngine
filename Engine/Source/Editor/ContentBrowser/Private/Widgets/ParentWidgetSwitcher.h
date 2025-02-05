@@ -43,6 +43,12 @@ namespace UE::Editor::ContentBrowser::Private
 			return true;
 	    }
 
+		TSharedPtr<SWidget> GetParentWidget() const
+		{
+			check(ParentWidgets.IsValidIndex(CurrentSubjectWidgetParentIdx));
+			return ParentWidgets[CurrentSubjectWidgetParentIdx];
+		}
+
 	protected:
 		virtual int32 GetParentIndex() const = 0;
 

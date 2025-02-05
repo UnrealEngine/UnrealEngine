@@ -740,8 +740,8 @@ void FToolBarBuilder::AddWidgetInternal(
 	TSharedRef<SWidget> ChildWidget = InWidget;
 	InWidget =
 		SNew( SBox )
-		.WidthOverride(InStyleParams.DesiredWidth)
-		.HeightOverride(InStyleParams.DesiredHeight)
+		.WidthOverride(InStyleParams.DesiredWidthOverride)
+		.HeightOverride(InStyleParams.DesiredHeightOverride)
 		.AddMetaData<FTagMetaData>(FTagMetaData(InTutorialHighlightName))
 		[
 			ChildWidget

@@ -110,9 +110,9 @@ FDelayedAutoRegisterHelper SContentBrowser::NavigationBarMenuRegistration(
 									FText::GetEmpty()));
 
 						PathBoxEntry.WidgetData.StyleParams.SizeRule = FSizeParam::SizeRule_StretchContent;
-						PathBoxEntry.WidgetData.StyleParams.MinSize = NavigationPathMinWidth;
-						PathBoxEntry.WidgetData.StyleParams.MaxSize = NavigationPathMaxWidth;
-						PathBoxEntry.WidgetData.StyleParams.DesiredWidth = NavigationPathMaxWidth;
+						PathBoxEntry.WidgetData.StyleParams.MinimumSize = NavigationPathMinWidth;
+						PathBoxEntry.WidgetData.StyleParams.MaximumSize = NavigationPathMaxWidth;
+						PathBoxEntry.WidgetData.StyleParams.DesiredWidthOverride = NavigationPathMaxWidth;
 					}
 				}
 			}));
@@ -383,9 +383,9 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
                                     FText::GetEmpty()));
 
                             SearchBoxEntry.WidgetData.StyleParams.SizeRule = FSizeParam::SizeRule_StretchContent;
-                            SearchBoxEntry.WidgetData.StyleParams.MinSize = SearchBoxMinWidth;
-                            SearchBoxEntry.WidgetData.StyleParams.MaxSize = SearchBoxMaxWidth;
-                            SearchBoxEntry.WidgetData.StyleParams.DesiredWidth = SearchBoxMaxWidth;
+                            SearchBoxEntry.WidgetData.StyleParams.MinimumSize = SearchBoxMinWidth;
+                            SearchBoxEntry.WidgetData.StyleParams.MaximumSize = SearchBoxMaxWidth;
+                            SearchBoxEntry.WidgetData.StyleParams.DesiredWidthOverride = SearchBoxMaxWidth;
                         }
                     }
                 }));

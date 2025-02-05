@@ -142,7 +142,14 @@ namespace EMultiBlockLocation
 /** Contains various Style parameters and overrides. Not all are applicable to a given entry */
 struct FMenuEntryStyleParams
 {
+	// Workaround for clang deprecation warnings for deprecated members
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FMenuEntryStyleParams() = default;
+	FMenuEntryStyleParams(FMenuEntryStyleParams&&) = default;
+	FMenuEntryStyleParams(const FMenuEntryStyleParams&) = default;
+	FMenuEntryStyleParams& operator=(FMenuEntryStyleParams&&) = default;
+	FMenuEntryStyleParams& operator=(const FMenuEntryStyleParams&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** If true, removes the padding from the left of the widget that lines it up with other menu items */
 	bool bNoIndent = false;
@@ -157,16 +164,38 @@ struct FMenuEntryStyleParams
 	TOptional<FSizeParam::ESizeRule> SizeRule;
 
 	/** (Optionally) override the minimum size. This will apply to the width or height, depending on the menu orientation */
+	UE_DEPRECATED(5.6, "Use MinimumSize instead")
 	TOptional<float> MinSize;
 
 	/** (Optionally) override the maximum size. This will apply to the width or height, depending on the menu orientation */
+	UE_DEPRECATED(5.6, "Use MaximumSize instead")
 	TOptional<float> MaxSize;
 
 	/** (Optionally) set the desired width override */
+	UE_DEPRECATED(5.6, "Use DesiredWidthOverride instead")
 	TOptional<float> DesiredWidth;
 
 	/** (Optionally) set the desired height override */
+	UE_DEPRECATED(5.6, "Use DesiredHeightOverride instead")
 	TOptional<float> DesiredHeight;
+
+	/** (Optionally) override the fill proportion when the SizeRule is Stretch or StretchContent, defaults to 1.0f */
+	TOptional<float> FillSize;
+
+	/** (Optionally) override the minimum fill proportion when the SizeRule is StretchContent, defaults to FillSize/1.0f */
+	TOptional<float> FillSizeMin;
+
+	/** (Optionally) override the minimum size. This will apply to the width or height, depending on the menu orientation */
+	TAttribute<float> MinimumSize;
+
+	/** (Optionally) override the maximum size. This will apply to the width or height, depending on the menu orientation */
+	TAttribute<float> MaximumSize;
+
+	/** (Optionally) set the desired width override */
+	TAttribute<FOptionalSize> DesiredWidthOverride;
+
+	/** (Optionally) set the desired height override */
+	TAttribute<FOptionalSize> DesiredHeightOverride;
 };
 
 struct FMenuEntryResizeParams
