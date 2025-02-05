@@ -197,8 +197,8 @@ private:
 	const FSlateBrush* GetFilterBadgeIcon() const;
 	TSharedRef<SWidget> OnGenerateFilterMenu();
 	TSharedRef<SWidget> OnGenerateAdditionalOperationsMenu();
-	TSharedRef<SWidget> OnGenerateDataWidget(TSharedPtr<FName> InItem) const;
-	void OnSelectionChanged(TSharedPtr<FName> Item, ESelectInfo::Type SelectInfo);
+	TSharedRef<SWidget> OnGenerateDataWidget(TSharedPtr<FString> InItem) const;
+	void OnSelectionChanged(TSharedPtr<FString> Item, ESelectInfo::Type SelectInfo);
 	FText OnGenerateSelectedDataText() const;
 	int32 GetSelectedDataIndex() const;
 
@@ -265,8 +265,8 @@ private:
 	TSharedPtr<SComboBox<TSharedPtr<FPinComboBoxItem>>> PinComboBox;
 	TArray<TSharedPtr<FPinComboBoxItem>> PinComboBoxItems;
 
-	TSharedPtr<SComboBox<TSharedPtr<FName>>> DataComboBox;
-	TArray<TSharedPtr<FName>> DataComboBoxItems;
+	TSharedPtr<SComboBox<TSharedPtr<FString>>> DataComboBox;
+	TArray<TSharedPtr<FString>> DataComboBoxItems;
 
 	TSharedPtr<STextBlock> NodeNameTextBlock;
 	TSharedPtr<STextBlock> InfoTextBlock;
