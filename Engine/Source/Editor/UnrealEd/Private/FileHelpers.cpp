@@ -4216,7 +4216,13 @@ FEditorFileUtils::EPromptReturnCode InternalPromptForCheckoutAndSave(const TArra
 	PackagesToSave.Reserve(FinalSaveList.Num());
 
 	{
-		FScopedSlowTask SlowTask(static_cast<float>(FinalSaveList.Num() * 2), NSLOCTEXT("UnrealEd", "SavingPackages", "Saving packages..."));
+		auto SaveOperation = ISourceControlOperation::Create<FSave>();
+		bool bCanSaveToRevisionControl = 
+			ISourceControlModule::Get().IsEnabled() &&
+			ISourceControlModule::Get().GetProvider().IsAvailable() &&
+			ISourceControlModule::Get().GetProvider().CanExecuteOperation(SaveOperation);
+
+		FScopedSlowTask SlowTask(static_cast<float>(FinalSaveList.Num() * (bCanSaveToRevisionControl ? 3 : 2)), NSLOCTEXT("UnrealEd", "SavingPackages", "Saving packages..."));
 		SlowTask.MakeDialog();
 
 		UWorld* ActorsWorld = nullptr;
@@ -4305,6 +4311,14 @@ FEditorFileUtils::EPromptReturnCode InternalPromptForCheckoutAndSave(const TArra
 		if (ActorsWorld)
 		{
 			FEditorDelegates::PostSaveExternalActors.Broadcast(ActorsWorld);
+		}
+
+		if (bCanSaveToRevisionControl)
+		{
+			FText SavingRevisionControlText = NSLOCTEXT("UnrealEd", "SavingRevisionControl", "Saving to Revision Control");
+			SlowTask.EnterProgressFrame(PackagesToSave.Num() + PackagesToClean.Num(), SavingRevisionControlText);
+
+			ISourceControlModule::Get().GetProvider().Execute(SaveOperation, USourceControlHelpers::PackageFilenames(PackagesToSave), EConcurrency::Synchronous);
 		}
 	}
 

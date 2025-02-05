@@ -1544,4 +1544,22 @@ private:
 	TArray<FileInfo> Files;
 };
 
+/**
+ * This operation will save files into revision control without actually doing a check-in
+ */
+class FSave : public FSourceControlOperationBase
+{
+public:
+	// ISourceControlOperation interface
+	virtual FName GetName() const override
+	{
+		return "Save";
+	}
+
+	virtual FText GetInProgressString() const override
+	{
+		return LOCTEXT("SourceControl_Save", "Saving file(s) into Revision Control...");
+	}
+};
+
 #undef LOCTEXT_NAMESPACE
