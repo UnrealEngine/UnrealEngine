@@ -66,6 +66,10 @@
 		{
 			"Name": "MetaHumanCoreTech",
 			"Enabled": true
+		},
+		{
+			"Name": "NNERuntimeORT",
+			"Enabled": true
 		}
 	]
 }

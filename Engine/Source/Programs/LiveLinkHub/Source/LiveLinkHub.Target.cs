@@ -77,6 +77,7 @@ public class LiveLinkHubTarget : TargetRules
 			EnablePlugins.AddRange(new string[]
 			{
 				"MetaHumanLiveLink",
+				"MetaHumanModelData",
 				"WmfMedia"
 			});
 		}
