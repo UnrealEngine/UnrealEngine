@@ -17,9 +17,6 @@ namespace UE::IoStore
  */
 void LatencyTest(FAnsiStringView Url, FStringView Path, uint32 TimeoutMs, TArrayView<int32> OutResults);
 
-/** Convenience overload for the ansi version of LatencyTest */
-void LatencyTest(FStringView Url, FStringView Path, uint32 TimeoutMs, TArrayView<int32> OutResults);
-
 /**
  * An easy way to test if a valid connection can be made to a CDN or not. Instead of returning the latency to the CDN this
  * function returns if the CDN can be contacted at all.

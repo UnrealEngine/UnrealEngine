@@ -93,12 +93,6 @@ void LatencyTest(FAnsiStringView InUrl, FStringView InPath, uint32 TimeOutMs, TA
 	}
 }
 
-void LatencyTest(FStringView InUrl, FStringView InPath, uint32 InTimeOutMs, TArrayView<int32> OutResults)
-{
-	auto AnsiUrl = StringCast<ANSICHAR>(InUrl.GetData(), InUrl.Len());
-	LatencyTest(AnsiUrl, InPath, InTimeOutMs, OutResults);
-}
-
 bool ConnectionTest(FAnsiStringView Url, FStringView Path, uint32 TimeoutMs)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::ConnectionTest);
