@@ -105,7 +105,6 @@ TArray<FControlRigSequencerBindingProxy> UControlRigSequencerEditorLibrary::GetC
 static TArray<UObject*> GetBoundObjects(UWorld* World, ULevelSequence* LevelSequence, const FMovieSceneBindingProxy& Binding, ULevelSequencePlayer** OutPlayer, ALevelSequenceActor** OutActor)
 {
 	FMovieSceneSequencePlaybackSettings Settings;
-	FLevelSequenceCameraSettings CameraSettings;
 
 	ULevelSequencePlayer* Player = ULevelSequencePlayer::CreateLevelSequencePlayer(World, LevelSequence, Settings, *OutActor);
 	*OutPlayer = Player;
@@ -413,7 +412,7 @@ bool UControlRigSequencerEditorLibrary::TweenControlRig(ULevelSequence* LevelSeq
 		
 		// TODO UE-240486: This has unnecessary dynamic memory allocation overhead until UE-240486 is addressed.
 		const FBuiltInTweenFunctionContainer TweenFunctionContainer; 
-		FControlRigTweenModel BlendTool(WeakSequencer, TweenFunctionContainer.GetBlendFunction(EBlendFunction::ControlsToTween).ToSharedRef());
+		FControlRigTweenModel BlendTool(WeakSequencer, *TweenFunctionContainer.GetBlendFunction(EBlendFunction::ControlsToTween));
 		BlendTool.StartBlendOperationWithControlRigs({ ControlRig });
 		BlendTool.BlendValues(TweenValue);
 		BlendTool.StopBlendOperation();
@@ -457,7 +456,7 @@ bool UControlRigSequencerEditorLibrary::BlendValuesOnSelected(ULevelSequence* Le
 			const FBuiltInTweenFunctionContainer TweenFunctionContainer;
 			const EBlendFunction BlendFunction = SequencerLibraryDetail::ConvertBlendFunction(BlendOperation);
 			FControlRigTweenModel BlendTool(WeakSequencer, WeakMode,
-				TweenFunctionContainer.GetBlendFunction(BlendFunction).ToSharedRef()
+				*TweenFunctionContainer.GetBlendFunction(BlendFunction)
 				);
 			return BlendTool.BlendSingle(BlendValue);
 		}
@@ -1213,7 +1212,6 @@ bool UControlRigSequencerEditorLibrary::BakeToControlRig(UWorld* World, ULevelSe
 
 	ALevelSequenceActor* OutActor = nullptr;
 	FMovieSceneSequencePlaybackSettings Settings;
-	FLevelSequenceCameraSettings CameraSettings;
 	FMovieSceneSequenceIDRef Template = MovieSceneSequenceID::Root;
 	FMovieSceneSequenceTransform RootToLocalTransform;
 	IMovieScenePlayer* Player = nullptr;
@@ -1513,7 +1511,6 @@ static bool GetControlRigValues(UWorld* World, ULevelSequence* LevelSequence, UC
 	{
 		ALevelSequenceActor* OutActor = nullptr;
 		FMovieSceneSequencePlaybackSettings Settings;
-		FLevelSequenceCameraSettings CameraSettings;
 		FMovieSceneSequenceIDRef Template = MovieSceneSequenceID::Root;
 		FMovieSceneSequenceTransform RootToLocalTransform;
 		ULevelSequencePlayer* Player = ULevelSequencePlayer::CreateLevelSequencePlayer(World, LevelSequence, Settings, OutActor);
@@ -2726,7 +2723,6 @@ bool UControlRigSequencerEditorLibrary::ImportFBXToControlRigTrack(UWorld* World
 	bool bValid = false;
 	ALevelSequenceActor* OutActor;
 	FMovieSceneSequencePlaybackSettings Settings;
-	FLevelSequenceCameraSettings CameraSettings;
 	ULevelSequencePlayer* Player = ULevelSequencePlayer::CreateLevelSequencePlayer(World, Sequence, Settings, OutActor);
 
 	INodeAndChannelMappings* ChannelMapping = Cast<INodeAndChannelMappings>(InTrack);

@@ -8,7 +8,7 @@ namespace UE::CurveEditorTools
 {
 FContextAwareTweeningModel::FContextAwareTweeningModel(
 	TWeakPtr<FCurveEditor> InWeakCurveEditor,
-	const TSharedRef<TweeningUtilsEditor::ITweenFunction>& InTweenFunction
+	const TweeningUtilsEditor::ITweenFunction& InTweenFunction
 	)
 	: FFunctionBasedTweenModel(InTweenFunction)
 	, CurveEditor(InWeakCurveEditor)
@@ -26,7 +26,7 @@ void FContextAwareTweeningModel::SetScaleMode(TweeningUtilsEditor::ETweenScaleMo
 	}
 }
 
-void FContextAwareTweeningModel::SetTweenFunction(const TSharedRef<TweeningUtilsEditor::ITweenFunction>& InTweenFunction)
+void FContextAwareTweeningModel::SetTweenFunction(const TweeningUtilsEditor::ITweenFunction& InTweenFunction)
 {
 	Super::SetTweenFunction(InTweenFunction);
 	SelectionBasedModel.SetTweenFunction(InTweenFunction);

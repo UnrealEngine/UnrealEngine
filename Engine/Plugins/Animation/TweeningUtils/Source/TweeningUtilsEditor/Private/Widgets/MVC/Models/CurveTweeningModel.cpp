@@ -7,7 +7,7 @@
 
 namespace UE::TweeningUtilsEditor
 {
-FCurveTweenModel::FCurveTweenModel(TWeakPtr<FCurveEditor> InWeakCurveEditor, const TSharedRef<ITweenFunction>& InTweenFunction)
+FCurveTweenModel::FCurveTweenModel(TWeakPtr<FCurveEditor> InWeakCurveEditor, const ITweenFunction& InTweenFunction)
 	: FFunctionBasedTweenModel(InTweenFunction)
 	, WeakCurveEditor(InWeakCurveEditor)
 {}
@@ -42,7 +42,7 @@ void FCurveTweenModel::BlendValues(float InNormalizedValue)
 	const float ScaledBlendValue = ScaleBlendValue(InNormalizedValue); 
 	TweeningUtilsEditor::BlendCurves(ScaledBlendValue, *CurveEditor, ContiguousKeySelection, [this](const FKeyBlendInfo& InBlendInfo)
 	{
-		return GetTweenFunction()->Blend(InBlendInfo);
+		return GetTweenFunction().Blend(InBlendInfo);
 	});
 }
 }

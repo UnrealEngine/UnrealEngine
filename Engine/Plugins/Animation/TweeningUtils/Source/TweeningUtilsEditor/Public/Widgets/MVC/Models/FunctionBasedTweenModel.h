@@ -2,8 +2,7 @@
 
 #pragma once
 
-#include "Math/ContiguousKeyMapping.h"
-#include "Templates/SharedPointer.h"
+#include "HAL/Platform.h"
 #include "TweenModel.h"
 
 class FCurveEditor;
@@ -17,15 +16,16 @@ class FFunctionBasedTweenModel : public FTweenModel
 {
 public:
 
-	explicit FFunctionBasedTweenModel(const TSharedRef<ITweenFunction>& InInitialFunction) : TweenFunction(InInitialFunction) {}
+	explicit FFunctionBasedTweenModel(const ITweenFunction& InInitialFunction UE_LIFETIMEBOUND) : TweenFunction(&InInitialFunction) {}
 
-	virtual void SetTweenFunction(const TSharedRef<ITweenFunction>& InTweenFunction) { TweenFunction = InTweenFunction; }
-	const TSharedRef<ITweenFunction>& GetTweenFunction() const { return TweenFunction; }
+	/** Sets the tween function. You are responsible to make sure it outlives this model. */
+	virtual void SetTweenFunction(const ITweenFunction& InTweenFunction UE_LIFETIMEBOUND) { TweenFunction = &InTweenFunction; }
+	const ITweenFunction& GetTweenFunction() const { return *TweenFunction; }
 	
 private:
 
-	/** The tween function the sub-class will use for blending. */
-	TSharedRef<ITweenFunction> TweenFunction;
+	/** The tween function the sub-class will use for blending. You are responsible to make sure it outlives this model. */
+	const ITweenFunction* TweenFunction;
 };
 }
 

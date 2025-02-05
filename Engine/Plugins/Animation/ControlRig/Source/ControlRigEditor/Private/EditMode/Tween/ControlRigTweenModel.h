@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ControlRigObjectSelection.h"
+#include "Math/ContiguousKeyMapping.h"
 #include "Misc/Attribute.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/MVC/Models/FunctionBasedTweenModel.h"
@@ -25,14 +26,14 @@ public:
 	
 	explicit FControlRigTweenModel(
 		TAttribute<TWeakPtr<ISequencer>> InSequencerAttr, TWeakPtr<FControlRigEditMode> InControlRigMode,
-		const TSharedRef<TweeningUtilsEditor::ITweenFunction>& InInitialFunction
+		const TweeningUtilsEditor::ITweenFunction& InInitialFunction
 		)
 		: FFunctionBasedTweenModel(InInitialFunction)
 		, SequencerAttr(MoveTemp(InSequencerAttr))
 		, ControlRigMode(MoveTemp(InControlRigMode))
 	{}
 	explicit FControlRigTweenModel(
-		TAttribute<TWeakPtr<ISequencer>> InSequencerAttr, const TSharedRef<TweeningUtilsEditor::ITweenFunction>& InInitialFunction
+		TAttribute<TWeakPtr<ISequencer>> InSequencerAttr, const TweeningUtilsEditor::ITweenFunction& InInitialFunction
 		)
 		: FFunctionBasedTweenModel(InInitialFunction)
 		, SequencerAttr(MoveTemp(InSequencerAttr))

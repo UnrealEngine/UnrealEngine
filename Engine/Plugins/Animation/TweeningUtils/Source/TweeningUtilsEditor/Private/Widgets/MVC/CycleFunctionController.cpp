@@ -44,7 +44,7 @@ void FCycleFunctionController::CycleToNextFunction()
 	if (ensure(TweenFunctions->IsValidIndex(Index)))
 	{
 		const int32 NextIndex = TweenFunctions->IsValidIndex(Index + 1) ? Index + 1 : 0;
-		TweenModel->SetTweenFunction(TweenFunctions->GetFunction(NextIndex).ToSharedRef());
+		TweenModel->SetTweenFunction(*TweenFunctions->GetFunction(NextIndex));
 	}
 }
 }

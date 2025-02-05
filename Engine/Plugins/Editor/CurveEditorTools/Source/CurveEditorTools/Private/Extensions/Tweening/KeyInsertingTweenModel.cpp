@@ -9,7 +9,7 @@
 namespace UE::CurveEditorTools
 {
 FKeyInsertingTweenModel::FKeyInsertingTweenModel(
-	TWeakPtr<FCurveEditor> InWeakCurveEditor, const TSharedRef<TweeningUtilsEditor::ITweenFunction>& InInitialFunction
+	TWeakPtr<FCurveEditor> InWeakCurveEditor, const TweeningUtilsEditor::ITweenFunction& InInitialFunction
 	)
 	: FCurveTweenModel(MoveTemp(InWeakCurveEditor), InInitialFunction)
 {}

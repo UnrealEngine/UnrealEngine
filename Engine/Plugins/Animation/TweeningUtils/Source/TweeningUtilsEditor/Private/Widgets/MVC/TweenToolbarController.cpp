@@ -30,7 +30,7 @@ public:
 		const FVector2D Icon20x20(20.0f, 20.0f);
 		FSlateBrush* BaseBrush = new IMAGE_BRUSH_SVG("Icons/OvershootMode", Icon20x20);
 		Set(TEXT("OvershootMode"), BaseBrush);
-		InTweenFunctions.ForEachFunction([this, &InTweenFunctions, &BaseBrush](const TSharedRef<ITweenFunction>& Function) 
+		InTweenFunctions.ForEachFunction([this, &InTweenFunctions, &BaseBrush](const ITweenFunction& Function) 
 		{
 			FSlateBrush* Brush = new FSlateBrush(*BaseBrush);
 			Brush->TintColor = InTweenFunctions.GetColorForFunction(Function);
@@ -46,7 +46,7 @@ public:
 	}
 
 	static FString GetOvershootButtonStyleName(
-		const ITweenFunctionContainer& InTweenFunctions, const TSharedRef<ITweenFunction>& InFunction
+		const ITweenFunctionContainer& InTweenFunctions, const ITweenFunction& InFunction
 		)
 	{
 		return InTweenFunctions.GetFunctionIdentifier(InFunction);
@@ -64,14 +64,14 @@ FTweenToolbarController::FTweenToolbarController(
 	, OverrideStyle(MakePimpl<FOvershootButtonStyleHack>(*InTweenFunctions))
 {
 	// Function changing commands
-	TweenFunctions->ForEachFunction([this](const TSharedRef<ITweenFunction>& InFunction)
+	TweenFunctions->ForEachFunction([this](const ITweenFunction& InFunction)
 	{
 		CommandList->MapAction(TweenFunctions->GetCommandForFunction(
 			InFunction),
 			FUIAction(
-			   FExecuteAction::CreateRaw(this, &FTweenToolbarController::SetBlendFunction, InFunction.ToSharedPtr()),
+			   FExecuteAction::CreateRaw(this, &FTweenToolbarController::SetBlendFunction, &InFunction),
 			   {},
-			   FIsActionChecked::CreateRaw(this, &FTweenToolbarController::IsBlendFunctionSelected, InFunction.ToSharedPtr())
+			   FIsActionChecked::CreateRaw(this, &FTweenToolbarController::IsBlendFunctionSelected, &InFunction)
 			)
 		);
 	});
@@ -88,7 +88,7 @@ FTweenToolbarController::FTweenToolbarController(
 FTweenToolbarController::~FTweenToolbarController()
 {
 	// Function changing commands
-	TweenFunctions->ForEachFunction([this](const TSharedRef<ITweenFunction>& InFunction)
+	TweenFunctions->ForEachFunction([this](const ITweenFunction& InFunction)
 	{
 		CommandList->UnmapAction(TweenFunctions->GetCommandForFunction(InFunction));
 	});
@@ -125,7 +125,7 @@ TSharedRef<SWidget> FTweenToolbarController::MakeTweenModeMenu() const
 {
 	FMenuBuilder MenuBuilder(true, CommandList);
 
-	TweenFunctions->ForEachFunction([this, &MenuBuilder](const TSharedRef<ITweenFunction>& InFunction)
+	TweenFunctions->ForEachFunction([this, &MenuBuilder](const ITweenFunction& InFunction)
 	{
 		MenuBuilder.AddMenuEntry(TweenFunctions->GetCommandForFunction(InFunction));
 	});
@@ -148,16 +148,15 @@ FSlateIcon FTweenToolbarController::GetIconForComboBox() const
 	return TweenFunctions->GetCommandForFunction(TweenModel->GetTweenFunction())->GetIcon();
 }
 
-void FTweenToolbarController::SetBlendFunction(TSharedPtr<ITweenFunction> InFunction) const
+void FTweenToolbarController::SetBlendFunction(const ITweenFunction* InFunction) const
 {
-	const TSharedRef<ITweenFunction> FunctionRef = InFunction.ToSharedRef();
-	TweenModel->SetTweenFunction(FunctionRef);
-	OnTweenFunctionChangedDelegate.Broadcast(FunctionRef);
+	TweenModel->SetTweenFunction(*InFunction);
+	OnTweenFunctionChangedDelegate.Broadcast(*InFunction);
 }
 
-bool FTweenToolbarController::IsBlendFunctionSelected(TSharedPtr<ITweenFunction> InFunction) const
+bool FTweenToolbarController::IsBlendFunctionSelected(const ITweenFunction* InFunction) const
 {
-	return TweenModel->GetTweenFunction() == InFunction;
+	return &TweenModel->GetTweenFunction() == InFunction;
 }
 
 void FTweenToolbarController::ToggleOvershootMode() const

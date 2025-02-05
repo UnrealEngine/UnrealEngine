@@ -63,7 +63,7 @@ public:
 	 */
 	void AddToToolbar(FToolBarBuilder& ToolbarBuilder, FMakeWidgetArgs InArgs = {}) const;
 
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnTweenFunctionChanged, const TSharedRef<ITweenFunction>&);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnTweenFunctionChanged, const ITweenFunction&);
 	/** Invoked when the tween function is changed by this controller. */
 	FOnTweenFunctionChanged& OnTweenFunctionChanged() { return OnTweenFunctionChangedDelegate; }
 
@@ -88,8 +88,8 @@ private:
 	FText GetToolTipForComboBox() const;
 	FSlateIcon GetIconForComboBox() const;
 	
-	void SetBlendFunction(TSharedPtr<ITweenFunction> InFunction) const;
-	bool IsBlendFunctionSelected(TSharedPtr<ITweenFunction> InFunction) const;
+	void SetBlendFunction(const ITweenFunction* InFunction) const;
+	bool IsBlendFunctionSelected(const ITweenFunction* InFunction) const;
 	
 	void ToggleOvershootMode() const;
 	bool IsOvershootModeEnabled() const;

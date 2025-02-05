@@ -64,12 +64,10 @@ bool FTweenEditorExtension::InitControllers(TSharedRef<FUICommandList> InCommand
 	{
 		using namespace TweeningUtilsEditor;
 
-		const TSharedPtr<ITweenFunction> PreferredFunction = BlendFunctionContainer->FindFunctionByIdentifier(
+		const ITweenFunction* PreferredFunction = BlendFunctionContainer->FindFunctionByIdentifier(
 			UCurveEditorToolsUserSettings::Get()->GetPreferredTweenFunction()
 			);
-		const TSharedRef<ITweenFunction> InitialFunction = PreferredFunction
-			? PreferredFunction.ToSharedRef() : BlendFunctionContainer->GetFunction(0).ToSharedRef();
-
+		const ITweenFunction& InitialFunction = PreferredFunction ? *PreferredFunction : *BlendFunctionContainer->GetFunction(0);
 		
 		using FModel = TEditorTweenModel<FContextAwareTweeningModel>;
 		const TSharedRef<FModel> TweenModel = MakeShared<FModel>(
@@ -84,7 +82,7 @@ bool FTweenEditorExtension::InitControllers(TSharedRef<FUICommandList> InCommand
 	return false;
 }
 
-void FTweenEditorExtension::OnTweenFunctionSelected(const TSharedRef<TweeningUtilsEditor::ITweenFunction>& InFunction) const
+void FTweenEditorExtension::OnTweenFunctionSelected(const TweeningUtilsEditor::ITweenFunction& InFunction) const
 {
 	const FString& FunctionConfigId = BlendFunctionContainer->GetFunctionIdentifier(InFunction);
 	UCurveEditorToolsUserSettings::Get()->SetPreferredTweenFunction(FunctionConfigId);

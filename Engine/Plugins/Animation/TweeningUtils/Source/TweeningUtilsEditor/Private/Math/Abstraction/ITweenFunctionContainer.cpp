@@ -8,11 +8,11 @@
 
 namespace UE::TweeningUtilsEditor
 {
-int32 ITweenFunctionContainer::IndexOf(const TSharedRef<ITweenFunction>& InFunction) const
+int32 ITweenFunctionContainer::IndexOf(const ITweenFunction& InFunction) const
 {
 	for (int32 Index = 0; Index < NumFunctions(); ++Index)
 	{
-		if (GetFunction(Index) == InFunction)
+		if (GetFunction(Index) == &InFunction)
 		{
 			return Index;
 		}
@@ -20,12 +20,12 @@ int32 ITweenFunctionContainer::IndexOf(const TSharedRef<ITweenFunction>& InFunct
 	return INDEX_NONE;
 }
 
-TSharedPtr<ITweenFunction> ITweenFunctionContainer::FindFunctionByIdentifier(const FString& InIdentifier) const
+const ITweenFunction* ITweenFunctionContainer::FindFunctionByIdentifier(const FString& InIdentifier) const
 {
 	for (int32 Index = 0; Index < NumFunctions(); ++Index)
 	{
-		const TSharedPtr<ITweenFunction> Function = GetFunction(Index);
-		if (GetFunctionIdentifier(Function.ToSharedRef()) == InIdentifier)
+		const ITweenFunction* Function = GetFunction(Index);
+		if (Function && GetFunctionIdentifier(*Function) == InIdentifier)
 		{
 			return Function;
 		}

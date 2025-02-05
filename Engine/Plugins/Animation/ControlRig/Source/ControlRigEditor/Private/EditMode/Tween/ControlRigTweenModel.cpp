@@ -71,7 +71,7 @@ bool FControlRigTweenModel::DoBlend(float InNormalizedValue)
 	{
 		return TweeningUtilsEditor::BlendCurves(ScaledBlendValue, *CurveEditor, KeySelection, [this](const TweeningUtilsEditor::FKeyBlendInfo& InBlendInfo)
 		{
-			return GetTweenFunction()->Blend(InBlendInfo);
+			return GetTweenFunction().Blend(InBlendInfo);
 		});
 	}
 
@@ -104,7 +104,7 @@ bool FControlRigTweenModel::DoBlend(float InNormalizedValue)
 					const double CurrentTime = TickResolution.AsSeconds(FFrameTime(ObjectChannels.KeyBounds[Index].CurrentFrame));
 					BlendStruct.SetValues(PreviousTime, PreviousValue, CurrentTime, CurrentValue,
 						NextTime, NextValue, ScaledBlendValue, CurrentValue, CurrentValue, CurrentIndex);
-					const double NewValue = GetTweenFunction()->Blend(BlendStruct);
+					const double NewValue = GetTweenFunction().Blend(BlendStruct);
 					using namespace UE::MovieScene;
 					if (ObjectChannels.KeyBounds[Index].FloatChannel)
 					{

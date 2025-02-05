@@ -30,12 +30,12 @@ public:
 	 */
 	explicit FContextAwareTweeningModel(
 		TWeakPtr<FCurveEditor> InWeakCurveEditor,
-		const TSharedRef<TweeningUtilsEditor::ITweenFunction>& InInitialTweenFunction
+		const TweeningUtilsEditor::ITweenFunction& InInitialTweenFunction
 		);
 
 	//~ Begin FTweenModel Interface
 	virtual void SetScaleMode(TweeningUtilsEditor::ETweenScaleMode InMode) override;
-	virtual void SetTweenFunction(const TSharedRef<TweeningUtilsEditor::ITweenFunction>& InTweenFunction) override;
+	virtual void SetTweenFunction(const TweeningUtilsEditor::ITweenFunction& InTweenFunction) override;
 	virtual void StartBlendOperation() override;
 	virtual void StopBlendOperation() override;
 	virtual void BlendValues(float InNormalizedValue) override;

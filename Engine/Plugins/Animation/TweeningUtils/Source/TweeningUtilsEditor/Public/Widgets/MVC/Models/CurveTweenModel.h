@@ -15,7 +15,7 @@ class TWEENINGUTILSEDITOR_API FCurveTweenModel : public FFunctionBasedTweenModel
 {
 public:
 
-	explicit FCurveTweenModel(TWeakPtr<FCurveEditor> InWeakCurveEditor, const TSharedRef<ITweenFunction>& InTweenFunction);
+	explicit FCurveTweenModel(TWeakPtr<FCurveEditor> InWeakCurveEditor, const ITweenFunction& InTweenFunction);
 
 	/** @return Whether it makes sense to call StartBlendOperation, etc. */
 	bool HasAnythingToBlend() const;

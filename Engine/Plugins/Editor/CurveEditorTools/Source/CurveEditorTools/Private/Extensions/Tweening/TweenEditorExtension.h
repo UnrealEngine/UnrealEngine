@@ -43,7 +43,7 @@ private:
 	bool InitControllers(TSharedRef<FUICommandList> InCommandList);
 	
 	/** Invoked when the combo button selects a tween function. */
-	void OnTweenFunctionSelected(const TSharedRef<TweeningUtilsEditor::ITweenFunction>& Shared) const;
+	void OnTweenFunctionSelected(const TweeningUtilsEditor::ITweenFunction& InFunction) const;
 };
 }
 

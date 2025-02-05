@@ -16,7 +16,7 @@ public:
 	
 	explicit FKeyInsertingTweenModel(
 		TWeakPtr<FCurveEditor> InWeakCurveEditor,
-		const TSharedRef<TweeningUtilsEditor::ITweenFunction>& InInitialFunction
+		const TweeningUtilsEditor::ITweenFunction& InInitialFunction
 		);
 
 	//~ Begin FTweenModel

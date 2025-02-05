@@ -28,7 +28,7 @@ static TSharedRef<FControlRigTweenModel> MakeTweenModel(
 	// TODO UE-240484: Read preferred function from config
 	return MakeShared<FModel>(
 		MoveTemp(CurveEditorAttr),	// TTangentFlatteningTweenProxy arg
-		MoveTemp(InSequencerAttr), InOwningEditMode, InFunctions.GetFunction(0).ToSharedRef()
+		MoveTemp(InSequencerAttr), InOwningEditMode, *InFunctions.GetFunction(0)
 		);
 }
 }
