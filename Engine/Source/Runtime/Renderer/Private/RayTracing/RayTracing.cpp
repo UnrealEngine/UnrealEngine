@@ -171,6 +171,11 @@ namespace RayTracing
 			bTranslucentGeometry = true;
 		}
 
+		if (ViewFamily.EngineShowFlags.RayTracingDebug)
+		{
+			bTranslucentGeometry = true; // could check r.RayTracing.Visualize.OpaqueOnly, but not critical as this is only for debugging purposes
+		}
+
 		if (ViewFamily.EngineShowFlags.PathTracing
 			&& FDataDrivenShaderPlatformInfo::GetSupportsPathTracing(Scene.GetShaderPlatform()))
 		{

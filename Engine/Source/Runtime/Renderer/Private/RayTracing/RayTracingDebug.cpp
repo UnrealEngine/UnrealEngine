@@ -44,7 +44,10 @@ TAutoConsoleVariable<int32> CVarRayTracingVisualizePickerDomain(
 	0,
 	TEXT("Changes the picker domain to highlight:\n")
 	TEXT("0 - Triangles (default)\n")
-	TEXT("1 - Instances\n"),
+	TEXT("1 - Instances\n")
+	TEXT("2 - Segment\n")
+	TEXT("3 - Flags\n")
+	TEXT("4 - Mask\n"),
 	ECVF_RenderThreadSafe
 );
 
@@ -171,12 +174,12 @@ class FRayTracingDebugRGS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(uint32, VisualizationMode)
 		SHADER_PARAMETER(uint32, PickerDomain)
-		SHADER_PARAMETER(int32, ShouldUsePreExposure)
+		SHADER_PARAMETER(uint32, ShouldUsePreExposure)
 		SHADER_PARAMETER(float, TimingScale)
 		SHADER_PARAMETER(float, MaxTraceDistance)
 		SHADER_PARAMETER(float, FarFieldMaxTraceDistance)
 		SHADER_PARAMETER(FVector3f, FarFieldReferencePos)
-		SHADER_PARAMETER(int32, OpaqueOnly)
+		SHADER_PARAMETER(uint32, OpaqueOnly)
 		SHADER_PARAMETER(float, TriangleHitCountMaxThreshold)
 		SHADER_PARAMETER(float, TriangleHitCountPerInstanceMaxThreshold)
 		SHADER_PARAMETER(uint32, TopKMostHitInstances)
@@ -185,6 +188,7 @@ class FRayTracingDebugRGS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, Output)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, OutputDepth)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, InstancesDebugData)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, InstanceBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FRayTracingPickingFeedback>, PickingBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, TopKHitStats)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
@@ -1572,6 +1576,11 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 	{
 		InstanceDebugBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32));
 	}
+	FRDGBufferRef InstanceBuffer = RayTracingScene.GetInstanceBuffer(ERayTracingSceneLayer::Base);
+	if (InstanceBuffer == nullptr)
+	{
+		InstanceBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32));
+	}
 
 	const bool bRequiresDebugCHS = RequiresRayTracingDebugCHS(DebugVisualizationMode);
 
@@ -1667,6 +1676,7 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 	}
 	
 	RayGenParameters->InstancesDebugData = GraphBuilder.CreateSRV(InstanceDebugBuffer);
+	RayGenParameters->InstanceBuffer = GraphBuilder.CreateSRV(InstanceBuffer);
 	RayGenParameters->PickingBuffer = GraphBuilder.CreateSRV(PickingBuffer);
 	RayGenParameters->TLAS = RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base);
 	RayGenParameters->ViewUniformBuffer = View.ViewUniformBuffer;
@@ -1735,13 +1745,21 @@ void FDeferredShadingSceneRenderer::RayTracingDisplayPicking(const FRayTracingPi
 		Writer.DrawLine(FText::FromString(TEXT("Domain [Instance]")), 10, FColor::Yellow);
 		break;
 
+	case RAY_TRACING_DEBUG_PICKER_DOMAIN_FLAGS:
+		Writer.DrawLine(FText::FromString(TEXT("Domain [Flags]")), 10, FColor::Yellow);
+		break;
+
+	case RAY_TRACING_DEBUG_PICKER_DOMAIN_MASK:
+		Writer.DrawLine(FText::FromString(TEXT("Domain [Mask]")), 10, FColor::Yellow);
+		break;
+
 	default:
 		break; // Invalid picking domain
 	}
 
 	Writer.EmptyLine();
 
-	Writer.DrawLine(FText::FromString(TEXT("(Use r.RayTracing.Debug.PickerDomain to change domain)")), 10, FColor::Yellow);
+	Writer.DrawLine(FText::FromString(TEXT("(Use r.RayTracing.Visualize.PickerDomain to change domain)")), 10, FColor::Yellow);
 
 	Writer.EmptyLine();
 
@@ -1777,6 +1795,15 @@ void FDeferredShadingSceneRenderer::RayTracingDisplayPicking(const FRayTracingPi
 		const FRayTracingGeometryInitializer& Initializer = Geometry->GetInitializer();
 		Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Name: %s"), *Initializer.DebugName.ToString())), 10, FColor::Yellow);
 		Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Num Segments: %d"), Initializer.Segments.Num())), 10, FColor::Yellow);
+		if (PickingFeedback.GeometryIndex < uint32(Initializer.Segments.Num()))
+		{
+			const FRayTracingGeometrySegment& Segment = Initializer.Segments[PickingFeedback.GeometryIndex];
+			Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Segment %d Primitive Count: %u"), PickingFeedback.GeometryIndex, Segment.NumPrimitives)), 10, FColor::Yellow);
+		}
+		else
+		{
+			Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Segment %d UNKNOWN"), PickingFeedback.GeometryIndex)), 10, FColor::Yellow);
+		}
 		Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Total Primitive Count: %u"), Initializer.TotalPrimitiveCount)), 10, FColor::Yellow);
 		Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Fast Build: %d"), Initializer.bFastBuild)), 10, FColor::Yellow);
 		Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Allow Update: %d"), Initializer.bAllowUpdate)), 10, FColor::Yellow);
@@ -1802,6 +1829,39 @@ void FDeferredShadingSceneRenderer::RayTracingDisplayPicking(const FRayTracingPi
 
 	Writer.DrawLine(FText::FromString(FString::Printf(TEXT("InstanceId: %u"), PickingFeedback.InstanceId)), 10, FColor::Yellow);
 	Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Mask: %u"), PickingFeedback.Mask)), 10, FColor::Yellow);
+	if (PickingFeedback.Mask & RAY_TRACING_MASK_OPAQUE)
+	{
+		Writer.DrawLine(FText::FromString(TEXT("   RAY_TRACING_MASK_OPAQUE")), 10, FColor::Yellow);
+	}
+	if (PickingFeedback.Mask & RAY_TRACING_MASK_TRANSLUCENT)
+	{
+		Writer.DrawLine(FText::FromString(TEXT("   RAY_TRACING_MASK_TRANSLUCENT")), 10, FColor::Yellow);
+	}
+	if (PickingFeedback.Mask & RAY_TRACING_MASK_OPAQUE_SHADOW)
+	{
+		Writer.DrawLine(FText::FromString(TEXT("   RAY_TRACING_MASK_OPAQUE_SHADOW")), 10, FColor::Yellow);
+	}
+	if (PickingFeedback.Mask & RAY_TRACING_MASK_TRANSLUCENT_SHADOW)
+	{
+		Writer.DrawLine(FText::FromString(TEXT("   RAY_TRACING_MASK_TRANSLUCENT_SHADOW")), 10, FColor::Yellow);
+	}
+	if (PickingFeedback.Mask & RAY_TRACING_MASK_THIN_SHADOW)
+	{
+		Writer.DrawLine(FText::FromString(TEXT("   RAY_TRACING_MASK_THIN_SHADOW")), 10, FColor::Yellow);
+	}
+	if (PickingFeedback.Mask & RAY_TRACING_MASK_FAR_FIELD)
+	{
+		Writer.DrawLine(FText::FromString(TEXT("   RAY_TRACING_MASK_FAR_FIELD")), 10, FColor::Yellow);
+	}
+	if (PickingFeedback.Mask & RAY_TRACING_MASK_HAIR_STRANDS)
+	{
+		Writer.DrawLine(FText::FromString(TEXT("   RAY_TRACING_MASK_HAIR_STRANDS")), 10, FColor::Yellow);
+	}
+	if (PickingFeedback.Mask & RAY_TRACING_MASK_OPAQUE_FP_WORLD_SPACE)
+	{
+		Writer.DrawLine(FText::FromString(TEXT("   RAY_TRACING_MASK_OPAQUE_FP_WORLD_SPACE")), 10, FColor::Yellow);
+	}
+
 	Writer.DrawLine(FText::FromString(FString::Printf(TEXT("ContributionToHitGroup: %u"), PickingFeedback.InstanceContributionToHitGroupIndex)), 10, FColor::Yellow);
 	{
 		const ERayTracingInstanceFlags Flags = (ERayTracingInstanceFlags)PickingFeedback.Flags;

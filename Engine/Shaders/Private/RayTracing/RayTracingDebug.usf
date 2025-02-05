@@ -44,6 +44,7 @@ uint TopKMostHitInstances;
 uint NumTotalInstances;
 
 StructuredBuffer<FRayTracingInstanceDebugData> InstancesDebugData;
+StructuredBuffer<FPlatformRayTracingInstanceDescriptor> InstanceBuffer;
 StructuredBuffer<FRayTracingPickingFeedback> PickingBuffer;
 
 #if USE_DEBUG_CHS == 0 // add functions that require shaded payload
@@ -228,7 +229,8 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 	if (Payload.IsHit())
 	{
 		const float3 InstanceColor = IntToColor(Payload.InstanceHash);
-		const float3 TriangleColor = IntToColor(MurmurMix(Payload.InstanceHash + Payload.TriangleIndex));
+		const float3 GeometryColor = IntToColor(Payload.InstanceHash + Payload.GeometryIndex);
+		const float3 TriangleColor = IntToColor(Payload.InstanceHash + Payload.TriangleIndex);
 
 		switch (VisualizationMode)
 		{
@@ -269,24 +271,34 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 			const bool bSameSegment = (PickingBuffer[0].GeometryIndex == Payload.GeometryIndex);
 			const bool bSameInstance = (PickingBuffer[0].InstanceIndex == Payload.InstanceIndex);
 
+			FPlatformRayTracingInstanceDescriptor InstanceDescriptor = InstanceBuffer[Payload.InstanceIndex];
+			uint Flags = TranslateRayTracingPlatformInstanceFlags(GetRayTracingInstanceDescriptorFlags(InstanceDescriptor));
+			uint Mask = GetRayTracingInstanceDescriptorMask(InstanceDescriptor);
+
 			switch (PickerDomain)
 			{
 			case RAY_TRACING_DEBUG_PICKER_DOMAIN_TRIANGLE:
 				Result.rgb = bSameInstance ? (bSameSegment && bSameTriangle ? PickedColor : TriangleColor * BrighterColorScale) : TriangleColor * ColorScale;
 				break;				
 			case RAY_TRACING_DEBUG_PICKER_DOMAIN_SEGMENT:
-				Result.rgb = bSameInstance ? (bSameSegment ? PickedColor : InstanceColor * BrighterColorScale) : InstanceColor * ColorScale; // TODO
+				Result.rgb = bSameInstance ? (bSameSegment ? PickedColor : GeometryColor * BrighterColorScale) : GeometryColor * ColorScale;
 				break;
 			case RAY_TRACING_DEBUG_PICKER_DOMAIN_INSTANCE:
 				Result.rgb = bSameInstance ? PickedColor : InstanceColor * ColorScale;
+				break;
+			case RAY_TRACING_DEBUG_PICKER_DOMAIN_FLAGS:
+				Result.rgb = (PickingBuffer[0].Flags == Flags ? BrighterColorScale : ColorScale) * IntToColor(Flags + 1);
+				break;
+			case RAY_TRACING_DEBUG_PICKER_DOMAIN_MASK:
+				Result.rgb = (PickingBuffer[0].Mask == Mask ? BrighterColorScale : ColorScale) * IntToColor(Mask);
 				break;
 			}
 		}
 
 		// apply some shading based on the primitive normal (map dot product result from [0,1] to [0.75,1] unless we are showing instance heatmap then just use [0,1]).
 		const float FakeLighting = dot(Payload.WorldNormal, normalize(float3(1.0f, 1.0f, 1.0f)));
-		const float FakeLightingScale = (VisualizationMode == RAY_TRACING_DEBUG_VIZ_INSTANCE_OVERLAP) ? 0.5f : 0.125f;
-		const float FakeLightingBias = (VisualizationMode == RAY_TRACING_DEBUG_VIZ_INSTANCE_OVERLAP) ? 0.5f : 0.875f;
+		const float FakeLightingScale = (VisualizationMode == RAY_TRACING_DEBUG_VIZ_INSTANCE_OVERLAP) ? 0.5f : 0.3f;
+		const float FakeLightingBias = (VisualizationMode == RAY_TRACING_DEBUG_VIZ_INSTANCE_OVERLAP) ? 0.5f : 0.7f;
 		const int NoFakeLighting = (VisualizationMode == RAY_TRACING_DEBUG_VIZ_TRIANGLE_HITCOUNT) || (VisualizationMode == RAY_TRACING_DEBUG_VIZ_HITCOUNT_PER_INSTANCE);
 
 		if (!NoFakeLighting)
