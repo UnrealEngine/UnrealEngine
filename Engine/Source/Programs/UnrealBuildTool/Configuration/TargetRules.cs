@@ -2015,9 +2015,8 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether to add additional information to the unity files, such as '_of_X' in the file name. Not recommended.
 		/// </summary>
-		[CommandLine("-DetailedUnityFiles", Value = "true")]
-		[CommandLine("-NoDetailedUnityFiles", Value = "false")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
+		[Obsolete("Deprecated in UE5.6")]
 		public bool bDetailedUnityFiles { get; set; }
 
 		/// <summary>

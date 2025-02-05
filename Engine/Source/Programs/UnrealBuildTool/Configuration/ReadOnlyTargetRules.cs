@@ -398,6 +398,7 @@ namespace UnrealBuildTool
 
 		public bool bStressTestUnity => Inner.bStressTestUnity;
 
+		[Obsolete("Deprecated in UE5.6")]
 		public bool bDetailedUnityFiles => Inner.bDetailedUnityFiles;
 
 		[Obsolete("Deprecated in UE5.4 - Replace with ReadOnlyTargetRules.DebugInfo")]
