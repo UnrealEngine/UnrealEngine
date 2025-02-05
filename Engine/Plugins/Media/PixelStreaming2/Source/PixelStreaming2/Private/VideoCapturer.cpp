@@ -170,7 +170,14 @@ namespace UE::PixelStreaming2
 						}
 					}
 				case PixelCaptureBufferFormat::FORMAT_I420:
-					return FPixelCaptureCapturerRHIToI420CPU::Create(FinalScale);
+					if (UPixelStreaming2PluginSettings::CVarUseMediaCapture.GetValueOnAnyThread())
+					{
+						return FPixelCaptureCapturerMediaCapture::Create(FinalScale, FinalFormat);
+					}
+					else
+					{
+						return FPixelCaptureCapturerRHIToI420CPU::Create(FinalScale);
+					}
 				default:
 					UE_LOGFMT(LogPixelStreaming2, Error, "Unsupported final format ({0}) for RHI input format", FinalFormat);
 					return nullptr;
