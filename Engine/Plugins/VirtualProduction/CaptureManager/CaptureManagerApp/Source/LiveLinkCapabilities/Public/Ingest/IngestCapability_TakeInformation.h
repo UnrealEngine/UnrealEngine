@@ -11,23 +11,30 @@ namespace UE::CaptureManager
 using FTakeId = int32;
 }
 
-UCLASS()
-class LIVELINKCAPABILITIES_API UIngestCapability_TakeInformation : public UObject
+UCLASS(BlueprintType)
+class LIVELINKCAPABILITIES_API UIngestCapability_TakeInformation 
+	: public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = TakeInfo)
 	FString DeviceName;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = TakeInfo)
 	FString SlateName;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = TakeInfo)
 	int32 TakeNumber = -1;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = TakeInfo)
 	FDateTime DateTime;
+
+	UFUNCTION(BlueprintCallable, Category = TakeInfo)
+	FString GetDateTimeString() const
+	{
+		return DateTime.ToIso8601();
+	}
 };
 

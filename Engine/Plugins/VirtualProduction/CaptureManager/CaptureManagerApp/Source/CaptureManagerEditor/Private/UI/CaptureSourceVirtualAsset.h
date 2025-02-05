@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #pragma once
 
-#include "CaptureSourceManager.h"
+#include "Misc/Guid.h"
 
 #include "CaptureSourceVirtualAsset.generated.h"
 

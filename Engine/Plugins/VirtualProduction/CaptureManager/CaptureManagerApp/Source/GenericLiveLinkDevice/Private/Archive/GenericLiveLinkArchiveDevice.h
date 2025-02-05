@@ -19,7 +19,7 @@
 #include "GenericLiveLinkArchiveDevice.generated.h"
 
 
-UCLASS()
+UCLASS(BlueprintType)
 class UGenericLiveLinkArchiveDeviceSettings : public ULiveLinkDeviceSettings
 {
 	GENERATED_BODY()
@@ -33,7 +33,7 @@ public:
 };
 
 
-UCLASS()
+UCLASS(BlueprintType)
 class UGenericLiveLinkArchiveDevice : public ULiveLinkDevice
 	, public ILiveLinkDeviceCapability_Ingest
 	, public ILiveLinkDeviceCapability_Connection
@@ -41,6 +41,7 @@ class UGenericLiveLinkArchiveDevice : public ULiveLinkDevice
 	GENERATED_BODY()
 
 public:
+	UFUNCTION(BlueprintCallable, Category = "GenericArchiveDeviceSettings")
 	const UGenericLiveLinkArchiveDeviceSettings* GetSettings() const;
 
 	//~ Begin ULiveLinkDevice interface

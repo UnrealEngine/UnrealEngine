@@ -24,46 +24,46 @@ enum class EIngestCapability_ImagePixelFormat
 	Default = U8_RGB	UMETA(DisplayName = "Default (U8_RGB)")
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct LIVELINKCAPABILITIES_API FIngestCapability_VideoOptions
 {
 	GENERATED_USTRUCT_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Live Link Device|Ingest")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Device|Ingest")
 	FString FileNamePrefix;
 
-	UPROPERTY(EditAnywhere, Category = "Live Link Device|Ingest")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Device|Ingest")
 	FString Format;
 
-	UPROPERTY(EditAnywhere, Category = "Live Link Device|Ingest")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Device|Ingest")
 	EIngestCapability_ImagePixelFormat PixelFormat;
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct LIVELINKCAPABILITIES_API FIngestCapability_AudioOptions
 {
 	GENERATED_USTRUCT_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Live Link Device|Ingest")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Device|Ingest")
 	FString FileNamePrefix;
 
-	UPROPERTY(EditAnywhere, Category = "Live Link Device|Ingest")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Device|Ingest")
 	FString Format;
 };
 
-UCLASS()
+UCLASS(BlueprintType)
 class LIVELINKCAPABILITIES_API UIngestCapability_Options : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	UPROPERTY(EditAnywhere, Category = "Live Link Device|Ingest")
-	FString Location;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Device|Ingest")
+	FString WorkingDirectory;
 
-	UPROPERTY(EditAnywhere, Category = "Live Link Device|Ingest")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Device|Ingest")
 	FIngestCapability_VideoOptions Video;
 
-	UPROPERTY(EditAnywhere, Category = "Live Link Device|Ingest")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Device|Ingest")
 	FIngestCapability_AudioOptions Audio;
 };

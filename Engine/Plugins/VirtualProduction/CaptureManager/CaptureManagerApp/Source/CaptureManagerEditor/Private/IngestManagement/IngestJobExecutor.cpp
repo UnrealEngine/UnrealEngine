@@ -201,7 +201,7 @@ UIngestCapability_ProcessHandle* FIngestJobExecutor::RunIngest(FIngestJob& InJob
 	const FIngestJob::FSettings Settings = InJob.GetSettings();
 
 	UIngestCapability_Options* IngestOptions = NewObject<UIngestCapability_Options>();
-	IngestOptions->Location = Settings.LocalWorkFolder;
+	IngestOptions->WorkingDirectory = Settings.LocalWorkFolder;
 	FIngestCapability_VideoOptions VideoOptions;
 	VideoOptions.FileNamePrefix = Settings.VideoSettings.FileNamePrefix;
 	VideoOptions.Format = Settings.VideoSettings.Format;

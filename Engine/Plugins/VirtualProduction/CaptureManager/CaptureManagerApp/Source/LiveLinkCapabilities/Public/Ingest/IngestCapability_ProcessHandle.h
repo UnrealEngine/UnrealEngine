@@ -46,26 +46,30 @@ DECLARE_DYNAMIC_DELEGATE_TwoParams(FProcessProgressReporter, int32, TakeIdentifi
 using FIngestProcessProgressReporter = UE::CaptureManager::TManagedDelegate<int32, double>;
 using FIngestProcessFinishReporter = UE::CaptureManager::TManagedDelegate<int32, TValueOrError<void, FIngestCapability_Error>>;
 
-UCLASS()
+UCLASS(BlueprintType)
 class LIVELINKCAPABILITIES_API UIngestCapability_ProcessResult : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Live Link Device|Ingest")
 	FText Message;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Live Link Device|Ingest")
 	int32 Code = 0;
 
+	UFUNCTION(BlueprintCallable, Category = "Live Link Device|Ingest")
 	bool IsValid() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Live Link Device|Ingest")
 	bool IsError() const;
 
-	static UIngestCapability_ProcessResult* Create(int32 InCode = 0, FText InMessage = FText());
+	static UIngestCapability_ProcessResult* Success();
+	static UIngestCapability_ProcessResult* Error(FText InMessage, int32 InCode = -1);
 };
 
-UCLASS()
+UCLASS(BlueprintType)
 class LIVELINKCAPABILITIES_API UIngestCapability_ProcessHandle : public UObject
 {
 	GENERATED_BODY()

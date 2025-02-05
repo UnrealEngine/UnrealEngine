@@ -46,18 +46,6 @@ void UGenericLiveLinkArchiveDevice::OnDeviceAdded(const FGuid InDeviceGuid, ULiv
 	DeviceGuid = InDeviceGuid;
 
 	CommunicationManager = UE::CaptureManager::Private::GetCommunicationManager();
-
-	UGenericLiveLinkArchiveDeviceSettings* ConfiguredSettings = CastChecked<UGenericLiveLinkArchiveDeviceSettings>(InSettings);
-	FString Path = ConfiguredSettings->StoragePath.Path;
-
-	if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
-	{
-		SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Connected);
-	}
-	else
-	{
-		SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Disconnected);
-	}
 }
 
 void UGenericLiveLinkArchiveDevice::OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
@@ -154,7 +142,7 @@ void UGenericLiveLinkArchiveDevice::RunIngestTakeAsync(int32 InTakeId, const UIn
 
 		FString TakeName = TakeMetadata.Slate + TEXT("_") + FString::FromInt(TakeMetadata.TakeNumber);
 
-		const FString TakeConversionDirectory = IngestOptions->Location;
+		const FString TakeConversionDirectory = IngestOptions->WorkingDirectory;
 		const FString StoragePath = GetSettings()->StoragePath.Path;
 
 		FGuid TakeUploadId = FGuid::NewGuid();
@@ -251,7 +239,7 @@ void UGenericLiveLinkArchiveDevice::CancelIngest(int32 InTakeId)
 
 			const FContext& Context = FoundContext->Value;
 
-			const FString TakeDirectory = FPaths::Combine(Context.IngestOptions->Location,
+			const FString TakeDirectory = FPaths::Combine(Context.IngestOptions->WorkingDirectory,
 														  Context.TakeName + TEXT("_") + FoundContext->Key.ToString());
 			IFileManager::Get().DeleteDirectory(*TakeDirectory, false, true);
 
@@ -290,11 +278,21 @@ bool UGenericLiveLinkArchiveDevice::SetHardwareId_Implementation(const FString& 
 
 bool UGenericLiveLinkArchiveDevice::Connect_Implementation()
 {
-	return true;
+	const UGenericLiveLinkArchiveDeviceSettings* DeviceSettings = GetSettings();
+	FString Path = DeviceSettings->StoragePath.Path;
+
+	if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
+	{
+		SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Connected);
+		return true;
+	}
+	
+	return false;
 }
 
 bool UGenericLiveLinkArchiveDevice::Disconnect_Implementation()
 {
+	SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Disconnected);
 	return true;
 }
 
@@ -369,7 +367,7 @@ void UGenericLiveLinkArchiveDevice::UploadTakeFinished(const FGuid& InTakeUpload
 		const bool bShouldCleanConversionDirectory = GetDefault<UCaptureManagerSettings>()->bShouldCleanConversionDirectory;
 		if (bShouldCleanConversionDirectory)
 		{
-			const FString ConversionDirectory = FPaths::Combine(Context->IngestOptions->Location,
+			const FString ConversionDirectory = FPaths::Combine(Context->IngestOptions->WorkingDirectory,
 																Context->TakeName + TEXT("_") + InTakeUploadId.ToString());
 			IFileManager::Get().DeleteDirectory(*ConversionDirectory, false, true);
 		}

@@ -18,10 +18,6 @@
 
 #include "Utils/GenericLiveLinkDeviceUtility.h"
 
-UGenericLiveLinkCPSDeviceSettings* UGenericLiveLinkCPSDevice::GetSettings()
-{
-	return CastChecked<UGenericLiveLinkCPSDeviceSettings>(Settings);
-}
 const UGenericLiveLinkCPSDeviceSettings* UGenericLiveLinkCPSDevice::GetSettings() const
 {
 	return CastChecked<UGenericLiveLinkCPSDeviceSettings>(Settings);
@@ -174,7 +170,7 @@ void UGenericLiveLinkCPSDevice::CancelIngest(int32 InTakeId)
 
 			const FContext& Context = FoundContext->Value;
 
-			const FString TakeDirectory = FPaths::Combine(Context.IngestOptions->Location,
+			const FString TakeDirectory = FPaths::Combine(Context.IngestOptions->WorkingDirectory,
 														  Context.TakeName + TEXT("_") + FoundContext->Key.ToString());
 			IFileManager::Get().DeleteDirectory(*TakeDirectory, false, true);
 
@@ -219,7 +215,7 @@ bool UGenericLiveLinkCPSDevice::SetHardwareId_Implementation(const FString& Hard
 
 bool UGenericLiveLinkCPSDevice::Connect_Implementation()
 {
-	UGenericLiveLinkCPSDeviceSettings* DeviceSettings = GetSettings();
+	const UGenericLiveLinkCPSDeviceSettings* DeviceSettings = GetSettings();
 
 	using namespace UE::CaptureManager;
 
@@ -467,7 +463,7 @@ void UGenericLiveLinkCPSDevice::ConvertData(const FString& InTakeName,
 		return;
 	}
 
-	const FString TakeConversionDirectory = InIngestOptions->Location;
+	const FString TakeConversionDirectory = InIngestOptions->WorkingDirectory;
 	FGuid TakeUploadId = FGuid::NewGuid();
 
 	FCaptureDataConverterParams Params;
@@ -590,7 +586,7 @@ void UGenericLiveLinkCPSDevice::UploadTakeFinished(const FGuid& InTakeUploadId, 
 		const bool bShouldCleanConversionDirectory = GetDefault<UCaptureManagerSettings>()->bShouldCleanConversionDirectory;
 		if (bShouldCleanConversionDirectory)
 		{
-			const FString ConversionDirectory = FPaths::Combine(Context->IngestOptions->Location,
+			const FString ConversionDirectory = FPaths::Combine(Context->IngestOptions->WorkingDirectory,
 																Context->TakeName + TEXT("_") + InTakeUploadId.ToString());
 			IFileManager::Get().DeleteDirectory(*ConversionDirectory, false, true);
 		}

@@ -2,7 +2,6 @@
 
 #include "CaptureManagerPanelController.h"
 
-#include "CaptureSourceFrameworkModule.h"
 #include "TakesView.h"
 #include "SIngestJobProcessor.h"
 
@@ -10,7 +9,6 @@
 
 #include "IDetailsView.h"
 #include "PropertyEditorModule.h"
-#include "CaptureSourceObject.h"
 #include "Serialization/BufferArchive.h"
 
 #include "Misc/FileHelper.h"

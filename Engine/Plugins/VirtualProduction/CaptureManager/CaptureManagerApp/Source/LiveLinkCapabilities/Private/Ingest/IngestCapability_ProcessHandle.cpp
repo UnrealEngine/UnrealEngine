@@ -55,13 +55,17 @@ bool UIngestCapability_ProcessResult::IsError() const
 	return !IsValid();
 }
 
-UIngestCapability_ProcessResult* UIngestCapability_ProcessResult::Create(int32 InCode, FText InMessage)
+UIngestCapability_ProcessResult* UIngestCapability_ProcessResult::Success()
 {
-	UIngestCapability_ProcessResult* Result =
-		NewObject<UIngestCapability_ProcessResult>();
+	return NewObject<UIngestCapability_ProcessResult>();
+}
 
-	Result->Code = InCode;
+UIngestCapability_ProcessResult* UIngestCapability_ProcessResult::Error(FText InMessage, int32 InCode)
+{
+	UIngestCapability_ProcessResult* Result = NewObject<UIngestCapability_ProcessResult>();
+
 	Result->Message = InMessage;
-
+	Result->Code = InCode;
+	
 	return Result;
 }

@@ -2,8 +2,13 @@
 
 #pragma once
 
-#include "CaptureSourceCapabilityProperty.h"
 #include "LiveLinkHubScriptStatus.h"
+
+#include "Ingest/IngestCapability_TakeInformation.h"
+#include "Ingest/IngestCapability_ProcessHandle.h"
+#include "Ingest/IngestCapability_Options.h"
+
+#include "LiveLinkDevice.h"
 
 #include "ULiveLinkHubCaptureDevice.generated.h"
 
@@ -12,14 +17,8 @@ struct FLiveLinkHubTakeMetadata
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Metadata)
-	FString SlateName;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Metadata)
-	int32 TakeNumber = 1;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Metadata)
-	FString DateTime;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Metadata)
+	TObjectPtr<UIngestCapability_TakeInformation> Metadata;
 
 	UPROPERTY()
 	int32 TakeId = 0;
@@ -35,38 +34,27 @@ struct FLiveLinkHubFetchTakesResult
 	GENERATED_BODY()
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Result)
-	FLiveLinkHubScriptStatus Status;
+	TObjectPtr<UIngestCapability_ProcessResult> Status;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Result)
 	TArray<FLiveLinkHubTakeMetadata> Takes;
 };
 
-USTRUCT(BlueprintType)
-struct FLiveLinkHubConversionSettings
+UCLASS()
+class ULiveLinkHubCaptureDeviceFactory : public UObject
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = General)
-	FString WorkingDirectory;
+public:
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Audio)
-	FString AudioFormat;
+	UFUNCTION(BlueprintCallable, Category = "Ingest | Creator")
+	ULiveLinkHubCaptureDevice* CreateArchiveDevice(FString InName, FString InStoragePath);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Audio)
-	FString AudioFileNamePrefix;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Video)
-	FString VideoFormat;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Video)
-	FString VideoFileNamePrefix;
-
-	// TODO: Make enum visible to python, or map python enum to c++ enum
-	// UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Video)
-	// int32 PixelFormat = 0;
+	UFUNCTION(BlueprintCallable, Category = "Ingest | Creator")
+	ULiveLinkHubCaptureDevice* CreateNetworkDevice(FString InName, FString InIPAddress, int32 InPort);
 };
 
-UCLASS(Abstract)
+UCLASS()
 class ULiveLinkHubCaptureDevice : public UObject
 {
 	GENERATED_BODY()
@@ -75,28 +63,26 @@ public:
 	ULiveLinkHubCaptureDevice();
 	~ULiveLinkHubCaptureDevice();
 
-	UFUNCTION(BlueprintCallable, Category = Control)
-	FLiveLinkHubScriptStatus Start(int32 InTimeoutSeconds);
+	UFUNCTION(BlueprintCallable, Category = Ingest)
+	UIngestCapability_ProcessResult* Start(int32 InTimeoutSeconds);
 
-	UFUNCTION(BlueprintCallable, Category = Control)
-	FLiveLinkHubScriptStatus Stop();
+	UFUNCTION(BlueprintCallable, Category = Ingest)
+	UIngestCapability_ProcessResult* Stop();
 
-	UFUNCTION(BlueprintCallable, Category = Control)
-	FLiveLinkHubScriptStatus ImportTake(const FLiveLinkHubTakeMetadata& InTake, const FLiveLinkHubConversionSettings& InConversionSettings) const;
+	UFUNCTION(BlueprintCallable, Category = Ingest)
+	UIngestCapability_ProcessResult* ImportTake(const FLiveLinkHubTakeMetadata& InTake, const UIngestCapability_Options* InConversionSettings) const;
 
-	UFUNCTION(BlueprintCallable, Category = Control)
+	UFUNCTION(BlueprintCallable, Category = Ingest)
 	FLiveLinkHubFetchTakesResult FetchTakes() const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Info)
 	FString Name;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Info)
-	FString FactoryId;
-
 private:
+
 	struct FImpl;
 	TPimplPtr<FImpl> ImplPtr;
 
-	virtual TMap<FString, FPropertyValue> GetCreationParameters() PURE_VIRTUAL(ULiveLinkHubCaptureDevice::GetCreationParameters, return {}; );
+	friend ULiveLinkHubCaptureDeviceFactory;
 };
 

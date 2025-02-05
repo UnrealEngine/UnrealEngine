@@ -68,7 +68,9 @@ UIngestCapability_TakeInformation* ILiveLinkDeviceCapability_Ingest::GetTakeInfo
 
 	FTakeMetadata TakeMetadata = TakeMetadataOpt.GetValue();
 
-	UIngestCapability_TakeInformation* TakeInformation = NewObject<UIngestCapability_TakeInformation>();
+	UIngestCapability_TakeInformation* TakeInformation = 
+		NewObject<UIngestCapability_TakeInformation>();
+
 	TakeInformation->SlateName = TakeMetadata.Slate;
 	TakeInformation->TakeNumber = TakeMetadata.TakeNumber;
 
@@ -114,7 +116,7 @@ void ILiveLinkDeviceCapability_Ingest::ExecuteProcessFinishedReporter(int32 InTa
 	Lock.Unlock();
 
 	UIngestCapability_ProcessResult* Result =
-		UIngestCapability_ProcessResult::Create();
+		UIngestCapability_ProcessResult::Success();
 
 	if (InMaybeError.HasError())
 	{

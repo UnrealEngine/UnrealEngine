@@ -23,7 +23,7 @@
 #include "GenericLiveLinkCPSDevice.generated.h"
 
 
-UCLASS()
+UCLASS(BlueprintType)
 class UGenericLiveLinkCPSDeviceSettings : public ULiveLinkDeviceSettings
 {
 	GENERATED_BODY()
@@ -43,7 +43,7 @@ public:
 };
 
 
-UCLASS()
+UCLASS(BlueprintType)
 class UGenericLiveLinkCPSDevice : public ULiveLinkDevice
 	, public ILiveLinkDeviceCapability_Ingest
 	, public ILiveLinkDeviceCapability_Connection
@@ -52,7 +52,7 @@ class UGenericLiveLinkCPSDevice : public ULiveLinkDevice
 	GENERATED_BODY()
 
 public:
-	UGenericLiveLinkCPSDeviceSettings* GetSettings();
+	UFUNCTION(BlueprintCallable, Category = "GenericCPSDeviceSettings")
 	const UGenericLiveLinkCPSDeviceSettings* GetSettings() const;
 
 	//~ Begin ULiveLinkDevice interface

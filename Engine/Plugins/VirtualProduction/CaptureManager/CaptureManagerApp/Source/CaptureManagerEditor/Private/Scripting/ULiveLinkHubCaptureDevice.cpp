@@ -2,9 +2,14 @@
 
 #include "ULiveLinkHubCaptureDevice.h"
 
-#include "CaptureSourceFrameworkModule.h"
+#include "LiveLinkDeviceCapability_Connection.h"
+#include "Ingest/LiveLinkDeviceCapability_Ingest.h"
 
-#include "Capabilities/IngestCapability.h"
+#include "GenericLiveLinkDeviceHelper.h"
+
+#include "Engine/Engine.h"
+
+#include "LiveLinkDeviceSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "LiveLinkHubScriptedIngest"
 
@@ -20,7 +25,7 @@ struct ULiveLinkHubCaptureDevice::FImpl
 {
 	struct FSession
 	{
-		explicit FSession(UE::CaptureManager::FCaptureSourceId InCaptureSourceId);
+		explicit FSession(const TObjectPtr<ULiveLinkDevice> InDevice);
 
 		// This session ID is used to verify that any take objects we have returned to the user still belong to the 
 		// current start/stop session. This should prevent issues where take IDs have changed after a start/stop call 
@@ -29,200 +34,172 @@ struct ULiveLinkHubCaptureDevice::FImpl
 		// may now have a different take ID.
 		const FGuid Id;
 
-		const UE::CaptureManager::FCaptureSourceId CaptureSourceId;
+		FGuid CaptureDeviceId;
 	};
-
-	static UE::CaptureManager::FCaptureSourceManager& GetCaptureSourceManager();
 
 	FImpl();
 
-	FLiveLinkHubScriptStatus ImportTake(const FLiveLinkHubTakeMetadata& InTake, const FLiveLinkHubConversionSettings& InConversionSettings) const;
-	FLiveLinkHubScriptStatus FetchTakes(TArray<FLiveLinkHubTakeMetadata>& OutTakes) const;
+	TObjectPtr<UIngestCapability_ProcessResult> ImportTake(const FLiveLinkHubTakeMetadata& InTake, 
+														   const TObjectPtr<const UIngestCapability_Options> InConversionSettings) const;
+	TObjectPtr<UIngestCapability_ProcessResult> FetchTakes(TArray<FLiveLinkHubTakeMetadata>& OutTakes) const;
 
-	FLiveLinkHubScriptStatus Start(const int32 InTimeoutSeconds, TMap<FString, FPropertyValue> InParamValues, const FString& InFactoryId, const FString& InName);
-	FLiveLinkHubScriptStatus Stop();
+	TObjectPtr<UIngestCapability_ProcessResult> Start(const int32 InTimeoutSeconds);
+	TObjectPtr<UIngestCapability_ProcessResult> Stop();
 
-	bool StartCaptureSource(UE::CaptureManager::FCaptureSourceId InCaptureSourceId, int32 InTimeoutSeconds);
-	void StopCaptureSource(UE::CaptureManager::FCaptureSourceId InCaptureSourceId);
+	bool StartCaptureDevice(int32 InTimeoutSeconds);
+	void StopCaptureDevice();
+	void RemoveDevice();
 
 	TOptional<FSession> Session;
-	UE::CaptureManager::FCaptureSourceManager& CaptureSourceManager;
+
+	TObjectPtr<ULiveLinkDevice> BackgroundDevice;
 };
 
-ULiveLinkHubCaptureDevice::FImpl::FSession::FSession(const UE::CaptureManager::FCaptureSourceId InCaptureSourceId) :
-	Id(FGuid::NewGuid()),
-	CaptureSourceId(InCaptureSourceId)
+ULiveLinkHubCaptureDevice::FImpl::FSession::FSession(const TObjectPtr<ULiveLinkDevice> InDevice) :
+	Id(FGuid::NewGuid())
+{
+	ULiveLinkDeviceSubsystem* Subsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>();
+
+	const FGuid* MaybeDevice = Subsystem->GetDeviceMap().FindKey(InDevice);
+	check(MaybeDevice);
+
+	CaptureDeviceId = *MaybeDevice;
+}
+
+ULiveLinkHubCaptureDevice::FImpl::FImpl()
 {
 }
 
-UE::CaptureManager::FCaptureSourceManager& ULiveLinkHubCaptureDevice::FImpl::GetCaptureSourceManager()
+TObjectPtr<UIngestCapability_ProcessResult> ULiveLinkHubCaptureDevice::FImpl::Start(const int32 InTimeoutSeconds)
 {
-	using namespace  UE::CaptureManager;
-
-	FCaptureSourceFrameworkModule& CaptureSourceModule = FModuleManager::LoadModuleChecked<FCaptureSourceFrameworkModule>("CaptureSourceFramework");
-	return CaptureSourceModule.GetCaptureSourceManager();
-}
-
-ULiveLinkHubCaptureDevice::FImpl::FImpl() :
-	CaptureSourceManager(GetCaptureSourceManager())
-{
-}
-
-FLiveLinkHubScriptStatus ULiveLinkHubCaptureDevice::FImpl::Start(const int32 InTimeoutSeconds, TMap<FString, FPropertyValue> InParamValues, const FString& InFactoryId, const FString& InName)
-{
-	using namespace  UE::CaptureManager;
+	using namespace UE::CaptureManager;
 
 	if (Session)
 	{
-		return FLiveLinkHubScriptStatus::Success();
+		return UIngestCapability_ProcessResult::Success();
 	}
 
-	FCaptureSourceManager::FCaptureSourceResult CaptureSourceId = CaptureSourceManager.CreateCaptureSource(InFactoryId, InName, MoveTemp(InParamValues));
-
-	if (CaptureSourceId.HasError())
-	{
-		return FLiveLinkHubScriptStatus::Error(FText::Format(FailedToCreateCaptureSourceFormatText, FText::FromString(CaptureSourceId.GetError().GetMessage())));
-	}
-
-	const bool bIsStarted = StartCaptureSource(CaptureSourceId.GetValue(), InTimeoutSeconds);
+	const bool bIsStarted = StartCaptureDevice(InTimeoutSeconds);
 
 	if (bIsStarted)
 	{
-		Session = FSession(CaptureSourceId.StealValue());
-		return FLiveLinkHubScriptStatus::Success();
+		Session = FSession(BackgroundDevice);
+		return UIngestCapability_ProcessResult::Success();
 	}
-	else
-	{
-		return FLiveLinkHubScriptStatus::Error(StartTimedOutText);
-	}
+
+	return UIngestCapability_ProcessResult::Error(StartTimedOutText);
 }
 
-bool ULiveLinkHubCaptureDevice::FImpl::StartCaptureSource(const UE::CaptureManager::FCaptureSourceId InCaptureSourceId, const int32 InTimeoutSeconds)
+bool ULiveLinkHubCaptureDevice::FImpl::StartCaptureDevice(const int32 InTimeoutSeconds)
 {
-	using namespace UE;
 	using namespace UE::CaptureManager;
 
-	FCaptureSourceHandle CaptureSourceHandle = CaptureSourceManager.GetCaptureSource(InCaptureSourceId);
 	FEventRef ReachableEvent;
 
-	TManagedDelegate<TSharedPtr<const FCaptureEvent>> OnReachableEvent(
-		[&ReachableEvent](const TSharedPtr<const FCaptureEvent> CaptureEvent)
-		{
-			if (CaptureEvent)
-			{
-				TSharedPtr<const FReachableEvent> Event = StaticCastSharedPtr<const FReachableEvent>(CaptureEvent);
-				if (Event->bIsReachable)
-				{
-					ReachableEvent->Trigger();
-				}
-			}
-		},
-		EDelegateExecutionThread::InternalThread
-	);
-
-	CaptureSourceHandle.SubscribeToEvent(FReachableEvent::Name, MoveTemp(OnReachableEvent));
-
-	ON_SCOPE_EXIT
+	UConnectionDelegate* ConnectionDelegate = ILiveLinkDeviceCapability_Connection::Execute_GetConnectionDelegate(BackgroundDevice);
+	FDelegateHandle DelegateHandle = 
+		ConnectionDelegate->ConnectionChanged.AddLambda([&ReachableEvent](ELiveLinkDeviceConnectionStatus InEvent)
 	{
-		CaptureSourceHandle.UnsubscribeAll();
-	};
+		if (InEvent == ELiveLinkDeviceConnectionStatus::Connected)
+		{
+			ReachableEvent->Trigger();
+		}
+	});
 
 	AsyncTask(
 		ENamedThreads::AnyThread,
-		[&CaptureSourceHandle]()
+		[this]()
 		{
-			CaptureSourceHandle.Start();
+			ILiveLinkDeviceCapability_Connection::Execute_Connect(BackgroundDevice);
 		}
 	);
 
-	return ReachableEvent->Wait(FTimespan::FromSeconds(InTimeoutSeconds));
+	bool bResult = ReachableEvent->Wait(FTimespan::FromSeconds(InTimeoutSeconds));
+
+	ConnectionDelegate->ConnectionChanged.Remove(DelegateHandle);
+
+	return bResult;
 }
 
-FLiveLinkHubScriptStatus ULiveLinkHubCaptureDevice::FImpl::Stop()
+TObjectPtr<UIngestCapability_ProcessResult> ULiveLinkHubCaptureDevice::FImpl::Stop()
 {
-	using namespace  UE::CaptureManager;
+	using namespace UE::CaptureManager;
 
 	if (!Session)
 	{
-		return FLiveLinkHubScriptStatus::Success();
+		return UIngestCapability_ProcessResult::Success();
 	}
 
-	StopCaptureSource(Session->CaptureSourceId);
-	CaptureSourceManager.RemoveCaptureSource(Session->CaptureSourceId);
+	StopCaptureDevice();
+	RemoveDevice();
 	Session.Reset();
 
-	return FLiveLinkHubScriptStatus::Success();
+	return UIngestCapability_ProcessResult::Success();
 }
 
-void ULiveLinkHubCaptureDevice::FImpl::StopCaptureSource(const UE::CaptureManager::FCaptureSourceId InCaptureSourceId)
+void ULiveLinkHubCaptureDevice::FImpl::StopCaptureDevice()
 {
-	using namespace  UE::CaptureManager;
+	using namespace UE::CaptureManager;
 
-	FCaptureSourceHandle CaptureSourceHandle = CaptureSourceManager.GetCaptureSource(InCaptureSourceId);
 	FEventRef UnreachableEvent;
 
-	TManagedDelegate<TSharedPtr<const FCaptureEvent>> OnReachableEvent(
-		[&UnreachableEvent](const TSharedPtr<const FCaptureEvent> CaptureEvent)
+	auto OnReachableEvent = [&UnreachableEvent](ELiveLinkDeviceConnectionStatus InEvent)
 		{
-			if (CaptureEvent)
+			if (InEvent == ELiveLinkDeviceConnectionStatus::Disconnected)
 			{
-				TSharedPtr<const FReachableEvent> Event = StaticCastSharedPtr<const FReachableEvent>(CaptureEvent);
-				if (!Event->bIsReachable)
-				{
-					UnreachableEvent->Trigger();
-					return;
-				}
+				UnreachableEvent->Trigger();
+				return;
 			}
-		},
-		EDelegateExecutionThread::InternalThread
-	);
+		};
 
-	CaptureSourceHandle.SubscribeToEvent(FReachableEvent::Name, MoveTemp(OnReachableEvent));
-
-	ON_SCOPE_EXIT
-	{
-		CaptureSourceHandle.UnsubscribeAll();
-	};
+	UConnectionDelegate* ConnectionDelegate = ILiveLinkDeviceCapability_Connection::Execute_GetConnectionDelegate(BackgroundDevice);
+	FDelegateHandle DelegateHandle = ConnectionDelegate->ConnectionChanged.AddLambda(MoveTemp(OnReachableEvent));
 
 	AsyncTask(
 		ENamedThreads::AnyThread,
-		[&CaptureSourceHandle]()
+		[this]()
 		{
-			CaptureSourceHandle.Stop();
+			ILiveLinkDeviceCapability_Connection::Execute_Disconnect(BackgroundDevice);
 		}
 	);
 
 	UnreachableEvent->Wait();
+
+	ConnectionDelegate->ConnectionChanged.Remove(DelegateHandle);
 }
 
-FLiveLinkHubScriptStatus ULiveLinkHubCaptureDevice::FImpl::ImportTake(const FLiveLinkHubTakeMetadata& InTake, const FLiveLinkHubConversionSettings& InConversionSettings) const
+void ULiveLinkHubCaptureDevice::FImpl::RemoveDevice()
 {
-	using namespace  UE::CaptureManager;
+	ULiveLinkDeviceSubsystem* Subsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>();
+	Subsystem->RemoveDevice(BackgroundDevice);
+}
+
+TObjectPtr<UIngestCapability_ProcessResult> ULiveLinkHubCaptureDevice::FImpl::ImportTake(const FLiveLinkHubTakeMetadata& InTake, 
+																						 const TObjectPtr<const UIngestCapability_Options> InConversionSettings) const
+{
+	using namespace UE::CaptureManager;
 
 	if (!Session)
 	{
-		return FLiveLinkHubScriptStatus::Error(NoSessionText);
+		return UIngestCapability_ProcessResult::Error(NoSessionText);
 	}
 
 	if (InTake.SessionId != Session->Id)
 	{
-		return FLiveLinkHubScriptStatus::Error(InvalidTakeSessionIdText);
+		return UIngestCapability_ProcessResult::Error(InvalidTakeSessionIdText);
 	}
 
-	FCaptureSourceHandle CaptureSourceHandle = CaptureSourceManager.GetCaptureSource(Session->CaptureSourceId);
-	FIngestCapability* IngestCapability = CaptureSourceHandle.GetCapability<FIngestCapability>(FIngestCapability::Name);
-
-	if (!IngestCapability)
+	if (!BackgroundDevice->Implements<ULiveLinkDeviceCapability_Ingest>())
 	{
-		return FLiveLinkHubScriptStatus::Error(IngestNotSupportedText);
+		return UIngestCapability_ProcessResult::Error(IngestNotSupportedText);
 	}
 
 	FEventRef ImportCompleteEvent;
 	bool bImportSuccess = false;
 	FText ErrorMessage;
 
-	TManagedDelegate<FTakeId, TValueOrError<void, FIngestCapabilityError>> OnImportFinished(
-		[&ImportCompleteEvent, &bImportSuccess, &ErrorMessage](FTakeId InTakeId, TValueOrError<void, FIngestCapabilityError> InImportResult)
+	TManagedDelegate<FTakeId, TValueOrError<void, FIngestCapability_Error>> OnIngestFinished(
+		[&ImportCompleteEvent, &bImportSuccess, &ErrorMessage](FTakeId InTakeId, TValueOrError<void, FIngestCapability_Error> InImportResult)
 		{
 			if (InImportResult.HasValue())
 			{
@@ -238,38 +215,24 @@ FLiveLinkHubScriptStatus ULiveLinkHubCaptureDevice::FImpl::ImportTake(const FLiv
 		EDelegateExecutionThread::InternalThread
 	);
 
-	FIngestOptions::FAudio AudioOptions =
-	{
-		.FileNamePrefix = InConversionSettings.AudioFileNamePrefix,
-		.Format = InConversionSettings.AudioFormat
-	};
+	UIngestCapability_ProcessHandle* ProcessHandle =
+		ILiveLinkDeviceCapability_Ingest::Execute_PrepareIngestProcess(BackgroundDevice, InTake.TakeId);
+	check(ProcessHandle);
 
-	FIngestOptions::FVideo VideoOptions = 
-	{
-		.FileNamePrefix = InConversionSettings.VideoFileNamePrefix,
-		.Format = InConversionSettings.VideoFormat,
-		.PixelFormat = UE::CaptureManager::EImagePixelFormat::Default
-	};
+	ProcessHandle->ProcessFinishedReporter = MoveTemp(OnIngestFinished);
+	ProcessHandle->Run(InConversionSettings);
 
-	FIngestOptions Options =
-	{
-		.Location = InConversionSettings.WorkingDirectory,
-		.Video = VideoOptions,
-		.Audio = AudioOptions
-	};
-
-	IngestCapability->ImportTakeAsync(InTake.TakeId, MoveTemp(Options), OnImportFinished, TManagedDelegate<FTakeId, double>());
 	ImportCompleteEvent->Wait();
 
 	if (bImportSuccess)
 	{
-		return FLiveLinkHubScriptStatus::Success();
+		return UIngestCapability_ProcessResult::Success();
 	}
 
-	return FLiveLinkHubScriptStatus::Error(ErrorMessage);
+	return UIngestCapability_ProcessResult::Error(ErrorMessage);
 }
 
-FLiveLinkHubScriptStatus ULiveLinkHubCaptureDevice::FImpl::FetchTakes(TArray<FLiveLinkHubTakeMetadata>& OutTakes) const
+TObjectPtr<UIngestCapability_ProcessResult> ULiveLinkHubCaptureDevice::FImpl::FetchTakes(TArray<FLiveLinkHubTakeMetadata>& OutTakes) const
 {
 	using namespace  UE::CaptureManager;
 
@@ -281,40 +244,30 @@ FLiveLinkHubScriptStatus ULiveLinkHubCaptureDevice::FImpl::FetchTakes(TArray<FLi
 
 	if (!Session)
 	{
-		return FLiveLinkHubScriptStatus::Error(NoSessionText);
+		return UIngestCapability_ProcessResult::Error(NoSessionText);
 	}
 
-	FCaptureSourceHandle CaptureSourceHandle = CaptureSourceManager.GetCaptureSource(Session->CaptureSourceId);
-	FIngestCapability* IngestCapability = CaptureSourceHandle.GetCapability<FIngestCapability>(FIngestCapability::Name);
-
-	if (!IngestCapability)
+	if (!BackgroundDevice->Implements<ULiveLinkDeviceCapability_Ingest>())
 	{
-		return FLiveLinkHubScriptStatus::Error(IngestNotSupportedText);
+		return UIngestCapability_ProcessResult::Error(IngestNotSupportedText);
 	}
 
 	FEventRef TakeListUpdatedEvent;
 	TArray<FLiveLinkHubTakeMetadata> Takes;
 
 	TManagedDelegate<TArray<FTakeId>> OnTakesListUpdated(
-		[SessionId = Session->Id, IngestCapability, &Takes, &TakeListUpdatedEvent](const TArray<FTakeId>& InTakeIds)
+		[SessionId = Session->Id, Device = BackgroundDevice, &Takes, &TakeListUpdatedEvent](const TArray<FTakeId>& InTakeIds)
 		{
 			for (const FTakeId& TakeId : InTakeIds)
 			{
-				TOptional<FTakeMetadata> TakeMetadataOpt = IngestCapability->GetTakeMetadata(TakeId);
+				UIngestCapability_TakeInformation* Metadata =  ILiveLinkDeviceCapability_Ingest::Execute_GetTakeInformation(Device, TakeId);
 
-				if (TakeMetadataOpt.IsSet())
-				{
-					const FTakeMetadata TakeMetadata = MoveTemp(TakeMetadataOpt.GetValue());
+				FLiveLinkHubTakeMetadata Take;
+				Take.TakeId = TakeId;
+				Take.SessionId = SessionId;
+				Take.Metadata = Metadata;
 
-					FLiveLinkHubTakeMetadata Take;
-					Take.SlateName = TakeMetadata.Slate;
-					Take.TakeNumber = TakeMetadata.TakeNumber;
-					Take.TakeId = TakeId;
-					Take.SessionId = SessionId;
-					Take.DateTime = TakeMetadata.DateTime.Get(FDateTime()).ToIso8601();
-
-					Takes.Emplace(MoveTemp(Take));
-				}
+				Takes.Emplace(MoveTemp(Take));
 			}
 
 			TakeListUpdatedEvent->Trigger();
@@ -322,11 +275,44 @@ FLiveLinkHubScriptStatus ULiveLinkHubCaptureDevice::FImpl::FetchTakes(TArray<FLi
 		EDelegateExecutionThread::InternalThread
 	);
 
-	IngestCapability->UpdateTakeListAsync(MoveTemp(OnTakesListUpdated));
+	UIngestCapability_UpdateTakeListCallback* UpdateTakeListCallback =
+		ILiveLinkDeviceCapability_Ingest::Execute_CreateUpdateTakeListCallback(BackgroundDevice);
+	check(UpdateTakeListCallback);
+
+	UpdateTakeListCallback->Callback = MoveTemp(OnTakesListUpdated);
+
+	ILiveLinkDeviceCapability_Ingest::Execute_UpdateTakeListAsync(BackgroundDevice);
 	TakeListUpdatedEvent->Wait();
 
 	OutTakes = MoveTemp(Takes);
-	return FLiveLinkHubScriptStatus::Success();
+
+	return UIngestCapability_ProcessResult::Success();
+}
+
+ULiveLinkHubCaptureDevice* ULiveLinkHubCaptureDeviceFactory::CreateArchiveDevice(FString InName, FString InStoragePath)
+{
+	UGenericLiveLinkDeviceHelper* Helper = NewObject<UGenericLiveLinkDeviceHelper>(this);
+
+	TObjectPtr<ULiveLinkDevice> BackgroundDevice = Helper->CreateArchiveDevice(MoveTemp(InName), MoveTemp(InStoragePath));
+
+	TObjectPtr<ULiveLinkHubCaptureDevice> Device = NewObject<ULiveLinkHubCaptureDevice>(this);
+	Device->Name = MoveTemp(InName);
+	Device->ImplPtr->BackgroundDevice = MoveTemp(BackgroundDevice);
+
+	return Device;
+}
+
+ULiveLinkHubCaptureDevice* ULiveLinkHubCaptureDeviceFactory::CreateNetworkDevice(FString InName, FString InIPAddress, int32 InPort)
+{
+	UGenericLiveLinkDeviceHelper* Helper = NewObject<UGenericLiveLinkDeviceHelper>(this);
+
+	TObjectPtr<ULiveLinkDevice> BackgroundDevice = Helper->CreateNetworkDevice(InName, MoveTemp(InIPAddress), InPort);
+
+	TObjectPtr<ULiveLinkHubCaptureDevice> Device = NewObject<ULiveLinkHubCaptureDevice>(this);
+	Device->Name = MoveTemp(InName);
+	Device->ImplPtr->BackgroundDevice = MoveTemp(BackgroundDevice);
+
+	return Device;
 }
 
 ULiveLinkHubCaptureDevice::ULiveLinkHubCaptureDevice() :
@@ -336,26 +322,26 @@ ULiveLinkHubCaptureDevice::ULiveLinkHubCaptureDevice() :
 
 ULiveLinkHubCaptureDevice::~ULiveLinkHubCaptureDevice() = default;
 
-FLiveLinkHubScriptStatus ULiveLinkHubCaptureDevice::Start(const int32 InTimeoutSeconds)
+UIngestCapability_ProcessResult* ULiveLinkHubCaptureDevice::Start(const int32 InTimeoutSeconds)
 {
-	TMap<FString, FPropertyValue> ParamValues = GetCreationParameters();
-	return ImplPtr->Start(InTimeoutSeconds, MoveTemp(ParamValues), FactoryId, Name);
+	return ImplPtr->Start(InTimeoutSeconds);
 }
 
-FLiveLinkHubScriptStatus ULiveLinkHubCaptureDevice::Stop()
+UIngestCapability_ProcessResult* ULiveLinkHubCaptureDevice::Stop()
 {
 	return ImplPtr->Stop();
 }
 
-FLiveLinkHubScriptStatus ULiveLinkHubCaptureDevice::ImportTake(const FLiveLinkHubTakeMetadata& InTake, const FLiveLinkHubConversionSettings& InConversionSettings) const
+UIngestCapability_ProcessResult* ULiveLinkHubCaptureDevice::ImportTake(const FLiveLinkHubTakeMetadata& InTake, const UIngestCapability_Options* InConversionSettings) const
 {
-	return ImplPtr->ImportTake(InTake, InConversionSettings);
+	TObjectPtr<const UIngestCapability_Options> ConversionSettings = InConversionSettings;
+	return ImplPtr->ImportTake(InTake, MoveTemp(ConversionSettings));
 }
 
 FLiveLinkHubFetchTakesResult ULiveLinkHubCaptureDevice::FetchTakes() const
 {
 	TArray<FLiveLinkHubTakeMetadata> Takes;
-	FLiveLinkHubScriptStatus Status = ImplPtr->FetchTakes(Takes);
+	TObjectPtr<UIngestCapability_ProcessResult> Status = ImplPtr->FetchTakes(Takes);
 
 	FLiveLinkHubFetchTakesResult Result;
 	Result.Status = MoveTemp(Status);
