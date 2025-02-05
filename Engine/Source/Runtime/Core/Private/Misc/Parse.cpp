@@ -31,27 +31,26 @@
 class ConsoleCommandLibrary
 {
 public:
-	ConsoleCommandLibrary(const FString& InPattern);
+	ConsoleCommandLibrary(FStringView InPrefix);
 
 	~ConsoleCommandLibrary();
 
-	void OnParseCommand(const TCHAR* Match)
+	void OnParseCommand(const TCHAR* Cmd)
 	{
-		// -1 to not take the "*" after the pattern into account
-		if(FCString::Strnicmp(Match, *Pattern, Pattern.Len() - 1) == 0)
+		if (FCString::Strnicmp(Cmd, Prefix.GetData(), Prefix.Len()) == 0)
 		{
-			KnownNames.Add(Match);
+			KnownNames.Add(Cmd);
 		}
 	}
 
-	const FString&		Pattern;
-	TSet<FString>		KnownNames;
+	FStringView   Prefix;
+	TSet<FString> KnownNames;
 };
 
 // 0 if gathering of names is deactivated
 ConsoleCommandLibrary* GConsoleCommandLibrary;
 
-ConsoleCommandLibrary::ConsoleCommandLibrary(const FString& InPattern) :Pattern(InPattern)
+ConsoleCommandLibrary::ConsoleCommandLibrary(FStringView InPrefix) : Prefix(InPrefix)
 {
 	// activate name gathering
 	GConsoleCommandLibrary = this;
@@ -65,14 +64,17 @@ ConsoleCommandLibrary::~ConsoleCommandLibrary()
 
 
 
-class FConsoleVariableDumpVisitor 
+class FConsoleCommandDumpVisitor
 {
 public:
-	// @param Name must not be 0
-	// @param " must not be 0
-	static void OnConsoleVariable(const TCHAR *Name, IConsoleObject* CVar,TSet<FString>* Sink)
+	/**
+	 * @param Name must not be null
+	 * @param Object must not be null
+	 * @param Sink must not be null
+	 */
+	static void OnConsoleObject(const TCHAR *Name, IConsoleObject* Object, TSet<FString>* Sink)
 	{
-		if(CVar->TestFlags(ECVF_Unregistered))
+		if (!Object->AsCommand() || Object->TestFlags(ECVF_Unregistered))
 		{
 			return;
 		}
@@ -83,18 +85,32 @@ public:
 
 bool ConsoleCommandLibrary_DumpLibrary(UWorld* InWorld, FExec& SubSystem, const FString& Pattern, FOutputDevice& Ar)
 {
-	ConsoleCommandLibrary LocalConsoleCommandLibrary(Pattern);
+	TStringBuilder<32> Prefix;
+	Prefix << FStringView(Pattern).LeftChop(1);
+	return ConsoleCommandLibrary_DumpLibrary(InWorld, SubSystem, *Prefix, Ar);
+}
 
-	FOutputDeviceNull Null;
+bool ConsoleCommandLibrary_DumpLibrary(UWorld* InWorld, FExec& SubSystem, const TCHAR* Prefix, FOutputDevice& Ar)
+{
+	// Install a global handler to scrape unregistered commands as FExec implementations call FParse::Command
+	ConsoleCommandLibrary LocalConsoleCommandLibrary(Prefix);
 
-	bool bExecuted = SubSystem.Exec( InWorld, *Pattern, Null);
-
+	// Gather unregistered commands
+	bool bExecuted = false;
 	{
-		IConsoleManager::Get().ForEachConsoleObjectThatStartsWith(
-			FConsoleObjectVisitor::CreateStatic(
-			&FConsoleVariableDumpVisitor::OnConsoleVariable,
-			&LocalConsoleCommandLibrary.KnownNames ) );
+ 		TStringBuilder<32> FakeCmd;
+		FakeCmd << Prefix << '*';
+
+		FOutputDeviceNull Null;
+		bExecuted = SubSystem.Exec(InWorld, *FakeCmd, Null);
 	}
+
+	// Gather registered commands
+	IConsoleManager::Get().ForEachConsoleObjectThatStartsWith(
+		FConsoleObjectVisitor::CreateStatic(
+			&FConsoleCommandDumpVisitor::OnConsoleObject,
+			&LocalConsoleCommandLibrary.KnownNames),
+		Prefix);
 
 	LocalConsoleCommandLibrary.KnownNames.Sort( TLess<FString>() );
 
@@ -106,7 +122,7 @@ bool ConsoleCommandLibrary_DumpLibrary(UWorld* InWorld, FExec& SubSystem, const 
 	}
 	Ar.Logf(TEXT(""));
 
-	// the pattern (e.g. Motion*) should not really trigger the execution
+	// the fake command (e.g. Motion*) should not really trigger the execution
 	if(bExecuted)
 	{
 		Ar.Logf(TEXT("ERROR: The function was supposed to only find matching commands but not have any side effect."));
@@ -118,19 +134,25 @@ bool ConsoleCommandLibrary_DumpLibrary(UWorld* InWorld, FExec& SubSystem, const 
 
 bool ConsoleCommandLibrary_DumpLibraryHTML(UWorld* InWorld, FExec& SubSystem, const FString& OutPath)
 {
-	const FString& Pattern(TEXT("*"));
-	ConsoleCommandLibrary LocalConsoleCommandLibrary(Pattern);
+	FStringView Prefix = TEXT("");
 
-	FOutputDeviceNull Null;
+	// Install a global handler to scrape unregistered commands as FExec implementations call FParse::Command
+	ConsoleCommandLibrary LocalConsoleCommandLibrary(Prefix);
 
-	bool bExecuted = SubSystem.Exec( InWorld, *LocalConsoleCommandLibrary.Pattern, Null);
-
+	// Gather unregistered commands
+	bool bExecuted = false;
 	{
-		IConsoleManager::Get().ForEachConsoleObjectThatStartsWith(
-			FConsoleObjectVisitor::CreateStatic(
-			&FConsoleVariableDumpVisitor::OnConsoleVariable,
-			&LocalConsoleCommandLibrary.KnownNames ) );
+		const TCHAR* FakeCmd = TEXT("*");
+
+		FOutputDeviceNull Null;
+		bExecuted = SubSystem.Exec(InWorld, FakeCmd, Null);
 	}
+
+	// Gather registered variables and commands
+	IConsoleManager::Get().ForEachConsoleObjectThatStartsWith(
+		FConsoleObjectVisitor::CreateStatic(
+			&FConsoleCommandDumpVisitor::OnConsoleObject,
+			&LocalConsoleCommandLibrary.KnownNames));
 
 	LocalConsoleCommandLibrary.KnownNames.Sort( TLess<FString>() );
 

@@ -526,6 +526,11 @@ public:
 		return nullptr;
 	}
 
+	virtual bool IsDeprecated() const
+	{
+		return false;
+	}
+
 private: // -----------------------------------------
 
 #if TRACK_CONSOLE_FIND_COUNT
@@ -2231,7 +2236,9 @@ enum class EShadowCVarBehavior : uint8
 };
 
 /**
- * A class that can be used to shadow a CVar, where both are valid to use. To deprecate a CVar, it's suggested to use the FAutoConsoleVariableDeprecated class below
+ * A class that can be used to shadow (alias) a CVar, where both names are valid to use.
+ * To deprecate a CVar, use FAutoConsoleVariableDeprecated.
+ * To deprecate a CCmd, use FAutoConsoleCommandDeprecated.
  * 
  * FAutoConsoleVariableShadow ShadowCVar(TEXT("r.oldname"), TEXT("r.newname"));
  * 
@@ -2240,13 +2247,12 @@ class FAutoConsoleVariableShadow
 {
 public:
 
-		/**
-		 * @param Name The name of this cvar
-		 * @param CVarToShadow The name of the existing cvar that this one will shadow
-		 * @param LookupFailureBehavior How to handle failure of looking up the CVarToShadow name - defaults to ensure
-		 * @param DeprecationMessage Optional deprecation message - defaults to empty, auto-generated.
-		 */
-		CORE_API FAutoConsoleVariableShadow(const TCHAR* Name, const TCHAR* CVarToShadow, EShadowCVarBehavior LookupFailureBehavior=EShadowCVarBehavior::Ensure, const TCHAR* DeprecationMessage = TEXT(""));
+	/**
+	 * @param Name The name of this cvar
+	 * @param CVarToShadow The name of the existing cvar that this one will shadow
+	 * @param LookupFailureBehavior How to handle failure of looking up the CVarToShadow name - defaults to ensure
+	 */
+	CORE_API FAutoConsoleVariableShadow(const TCHAR* Name, const TCHAR* CVarToShadow, EShadowCVarBehavior LookupFailureBehavior = EShadowCVarBehavior::Ensure);
 };
 
 /**

@@ -5,28 +5,29 @@ ConsoleManager.cpp: console command handling
 =============================================================================*/
 
 #include "HAL/ConsoleManager.h"
+
 #include "AutoRTFM/AutoRTFM.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "HAL/CriticalSection.h"
-#include "Stats/Stats.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
+#include "Logging/MessageLog.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigContext.h"
 #include "Misc/ConfigUtilities.h"
 #include "Misc/CoreDelegates.h"
-#include "Misc/OutputDeviceFile.h"
+#include "Misc/OutputDeviceNull.h"
 #include "Misc/Paths.h"
 #include "Misc/RemoteConfigIni.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "Modules/ModuleManager.h"
-#include "HAL/PlatformProcess.h"
 #include "ProfilingDebugging/CsvProfiler.h"
-#include "HAL/FileManager.h"
-#include "Logging/MessageLog.h"
 #include "Trace/Trace.h"
 #include "Trace/Trace.inl"
 
@@ -2759,6 +2760,8 @@ static void MultiLogf(FOutputDevice* Device, FArchive* File, const FmtType& Fmt,
 static void DumpObjects(const TMap<FString, IConsoleObject*>& ConsoleObjects, const TCHAR* Params, FOutputDevice& InAr, bool bDisplayCommands)
 {
 	bool bShowHelp = FParse::Param(Params, TEXT("showhelp"));
+	bool bShowDeprecated = FParse::Param(Params, TEXT("deprecated"));
+
 	FString CSVFilename;
 	bool bWriteToCSV = FParse::Value(Params, TEXT("-csv="), CSVFilename);
 	bWriteToCSV = bWriteToCSV || FParse::Param(Params, TEXT("csv"));
@@ -2814,6 +2817,19 @@ static void DumpObjects(const TMap<FString, IConsoleObject*>& ConsoleObjects, co
 			IConsoleVariable* CVar = Obj->AsVariable();
 			IConsoleCommand* CCmd = Obj->AsCommand();
 
+			bool bDisplay = true;
+			bDisplay &= bShowDeprecated == Obj->IsDeprecated();
+			bDisplay &= bDisplayCommands ? CCmd != nullptr : CVar != nullptr;
+			if (!bDisplay)
+			{
+				continue;
+			}
+
+			FString Annotation =
+				Obj->IsDeprecated() ? TEXT(" [DEPRECATED]") :
+				Obj->IsShadowObject() ? TEXT(" [SHADOW]") :
+				TEXT("");
+
 			// process optional help
 			FString Help;
 			if (bShowHelp)
@@ -2830,28 +2846,28 @@ static void DumpObjects(const TMap<FString, IConsoleObject*>& ConsoleObjects, co
 				}
 			}
 
-			if (bDisplayCommands && CCmd != nullptr)
+			if (CCmd != nullptr)
 			{
-				MultiLogf(Log, CSV, TEXT("%s%s"), *Key, *Help);
+				MultiLogf(Log, CSV, TEXT("%s%s%s"), *Key, *Annotation, *Help);
 			}
-			if (!bDisplayCommands && CVar != nullptr)
+			if (CVar != nullptr)
 			{
-				if (FilterSetBy.Len() > 0 && GetConsoleVariableSetByName(CVar->GetFlags()) != FilterSetBy)
+				const TCHAR* SetBy = GetConsoleVariableSetByName(CVar->GetFlags());
+				if (FilterSetBy.Len() > 0 && SetBy != FilterSetBy)
 				{
 					continue;
 				}
-				FString ShadowString;
-				if (Obj->IsShadowObject())
-				{
-					ShadowString = TEXT(" [SHADOW]");
-				}
+
+				// Don't read the value when deprecated. It will trip the UsageBehavior, which may assert.
+				FString Value = Obj->IsDeprecated() ? TEXT("") : CVar->GetString();
+
 				if (bWriteToCSV)
 				{
-					MultiLogf(Log, CSV, TEXT("%s%s,%s,%s%s"), *Key, *ShadowString, *CVar->GetString(), GetConsoleVariableSetByName(CVar->GetFlags()), *Help);
+					MultiLogf(Log, CSV, TEXT("%s%s,%s,%s%s"), *Key, *Annotation, *Value, SetBy, *Help);
 				}
 				else
 				{
-					MultiLogf(Log, CSV, TEXT("%s%s = \"%s\"      LastSetBy: %s%s"), *Key, *ShadowString, *CVar->GetString(), GetConsoleVariableSetByName(CVar->GetFlags()), *Help);
+					MultiLogf(Log, CSV, TEXT("%s%s = \"%s\"      LastSetBy: %s%s"), *Key, *Annotation, *Value, SetBy, *Help);
 				}
 			}
 		}
@@ -3881,6 +3897,36 @@ void FConsoleManager::Test()
 
 	UnregisterConsoleVariableSink_Handle(TestSinkCallbackHandle);
 
+	FConsoleManager& Manager = GetManager();
+
+	// Deprecated console variables should not assert in dump commands
+	{
+		constexpr TCHAR OldName[] = TEXT("TestVar.Old");
+		constexpr TCHAR NewName[] = TEXT("TestVar.New");
+
+		FAutoConsoleVariable NewVar(NewName, false, TEXT(""));
+		FAutoConsoleVariableDeprecated OldVar(OldName, NewName, TEXT("0.0"));
+		ON_SCOPE_EXIT { Manager.UnregisterConsoleObject(OldName, false); };
+
+		FOutputDeviceNull OutNull;
+		DumpObjects(Manager.ConsoleObjects, TEXT("-ShowHelp"), OutNull, false);
+		DumpObjects(Manager.ConsoleObjects, TEXT("-ShowHelp -Deprecated"), OutNull, false);
+	}
+
+	// Deprecated console commands should not assert in dump commands
+	{
+		constexpr TCHAR OldName[] = TEXT("TestCmd.Old");
+		constexpr TCHAR NewName[] = TEXT("TestCmd.New");
+
+		FAutoConsoleCommand NewCmd(NewName, TEXT(""), FConsoleCommandDelegate());
+		FAutoConsoleCommandDeprecated OldCmd(OldName, NewName, TEXT("0.0"));
+		ON_SCOPE_EXIT { Manager.UnregisterConsoleObject(OldName, false); };
+
+		FOutputDeviceNull OutNull;
+		DumpObjects(Manager.ConsoleObjects, TEXT("-ShowHelp"), OutNull, true);
+		DumpObjects(Manager.ConsoleObjects, TEXT("-ShowHelp -Deprecated"), OutNull, true);
+	}
+
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 }
 
@@ -3925,8 +3971,7 @@ void CreateConsoleVariables()
 		ECVF_Default);
 #endif
 
-#if	!UE_BUILD_SHIPPING
-	IConsoleManager::Get().RegisterConsoleCommand( TEXT( "DumpConsoleCommands" ), TEXT( "Dumps all console vaiables and commands and all exec that can be discovered to the log/console" ), ECVF_Default );
+#if !UE_BUILD_SHIPPING
 	IConsoleManager::Get().RegisterConsoleCommand( TEXT( "RedirectToFile" ),
 		TEXT( "Creates a file inside Project's Saved folder and outputs command result into it as well as into the log.\n" )
 		TEXT( "Usage: RedirectToFile <filepath/filename> <command> [command arguments]\n" )
@@ -3935,12 +3980,30 @@ void CreateConsoleVariables()
 		ECVF_Default );
 
 	IConsoleManager::Get().RegisterConsoleCommand(TEXT("DumpCVars"),
-		TEXT("Lists all CVars (or a subset) and their values. Can also show help, and can save to .csv.\nUsage: DumpCVars [Prefix] [-showhelp] [-csv=[path]]\nIf -csv does not have a file specified, it will create a file in the Project Logs directory"),
-		ECVF_Default);
-	IConsoleManager::Get().RegisterConsoleCommand(TEXT("DumpCCmds"),
-		TEXT("Lists all CVars (or a subset) and their values. Can also show help, and can save to .csv.\nUsage: DumpCCmds [Prefix] [-showhelp] [-csv=[path]]\nIf -csv does not have a file specified, it will create a file in the Project Logs directory"),
+		TEXT("List all console variables, their values, and how they were last modified.\n")
+		TEXT("Usage: DumpCVars [prefix] [-showhelp] [-deprecated] [-csv[=path]]\n")
+		TEXT("prefix      - Only list variables that start with this string\n")
+		TEXT("-showhelp   - Show help information for each variable\n")
+		TEXT("-deprecated - Only list deprecated variables. Values are not shown for deprecated variables.\n")
+		TEXT("-csv        - Save results to a csv file. If a file is not specified, it will be created in the Project Logs directory."),
 		ECVF_Default);
 
+	IConsoleManager::Get().RegisterConsoleCommand(TEXT("DumpCCmds"),
+		TEXT("List all registered console commands.\n")
+		TEXT("Not all commands are registered. Unregistered commands will not be listed by this command\n")
+		TEXT("Use DumpConsoleCommands if you need to list unregistered commands as well\n")
+		TEXT("Usage: DumpCCmds [prefix] [-showhelp] [-deprecated] [-csv[=path]]\n")
+		TEXT("prefix      - Only list commands that start with this string\n")
+		TEXT("-showhelp   - Show help information for each command\n")
+		TEXT("-deprecated - Only list deprecated commands\n")
+		TEXT("-csv        - Save results to a csv file. If a file is not specified, it will be created in the Project Logs directory."),
+		ECVF_Default);
+
+	IConsoleManager::Get().RegisterConsoleCommand(TEXT("DumpConsoleCommands"),
+		TEXT("List all console commands, both registered and unregistered\n")
+		TEXT("Usage: DumpConsoleCommands [prefix]\n")
+		TEXT("prefix      - Only list commands that start with this string\n"),
+		ECVF_Default);
 #endif // !UE_BUILD_SHIPPING
 
 	// testing code
@@ -4814,7 +4877,14 @@ class FConsoleObjectShadowData
 {
 protected:
 	
-	FConsoleObjectShadowData(const TCHAR* CVarToShadow, const TCHAR* InDeprecatedVersion, EShadowCVarBehavior InLookupBehavior, EShadowCVarBehavior InUsageBehavior, const TCHAR* InDeprecationMessage = nullptr)
+	FConsoleObjectShadowData(
+		const TCHAR* CVarToShadow,
+		EShadowCVarBehavior InLookupBehavior,
+		EShadowCVarBehavior InUsageBehavior,
+		bool bInIsDeprecated,
+		const TCHAR* InDeprecatedVersion,
+		const TCHAR* InDeprecationMessage = nullptr
+	)
 		: ShadowName(CVarToShadow)
 		, DeprecatedVersion(InDeprecatedVersion)
 		, DeprecationMessage(InDeprecationMessage)
@@ -4823,6 +4893,7 @@ protected:
 		, bHasLooked(false)
 		, bHasMessagedForUsage(false)
 		, bHasMessagedEditorForUsage(false)
+		, bIsDeprecated(bInIsDeprecated)
 	{
 	}
 
@@ -4983,17 +5054,24 @@ protected:
 	mutable uint8 bHasLooked : 1;
 	mutable uint8 bHasMessagedForUsage : 1;
 	mutable uint8 bHasMessagedEditorForUsage : 1;
+	uint8 bIsDeprecated : 1;
 };
 
 
 class FConsoleVariableShadow : public FConsoleObjectShadowData, public IConsoleVariable
 {
 public:
-	FConsoleVariableShadow(const TCHAR* CVarToShadow, const TCHAR* InDeprecatedVersion, EShadowCVarBehavior InLookupBehavior, EShadowCVarBehavior InUsageBehavior, const TCHAR* InDeprecationMessage)
-		: FConsoleObjectShadowData(CVarToShadow, InDeprecatedVersion, InLookupBehavior, InUsageBehavior, InDeprecationMessage)
+	FConsoleVariableShadow(
+		const TCHAR* CVarToShadow,
+		EShadowCVarBehavior InLookupBehavior,
+		EShadowCVarBehavior InUsageBehavior,
+		bool bInIsDeprecated,
+		const TCHAR* InDeprecatedVersion,
+		const TCHAR* InDeprecationMessage
+	)
+		: FConsoleObjectShadowData(CVarToShadow, InLookupBehavior, InUsageBehavior, bInIsDeprecated, InDeprecatedVersion, InDeprecationMessage)
 		, RealVariable(nullptr)
 	{
-
 	}
 
 	virtual class IConsoleVariable* AsVariable() override
@@ -5012,6 +5090,10 @@ public:
 			return RealVariable;
 		}
 		return nullptr;
+	}
+	virtual bool IsDeprecated() const override
+	{
+		return bIsDeprecated;
 	}
 
 
@@ -5281,19 +5363,30 @@ private:
 	mutable IConsoleVariable* RealVariable;
 };
 
-struct FConsoleCommandShadow : public FConsoleObjectShadowData, public IConsoleCommand
+class FConsoleCommandShadow : public FConsoleObjectShadowData, public IConsoleCommand
 {
-
-	FConsoleCommandShadow(const TCHAR* CVarToShadow, const TCHAR* InDeprecatedVersion, EShadowCVarBehavior InLookupBehavior, EShadowCVarBehavior InUsageBehavior, const TCHAR* InDeprecationMessage)
-		: FConsoleObjectShadowData(CVarToShadow, InDeprecatedVersion, InLookupBehavior, InUsageBehavior, InDeprecationMessage)
+public:
+	FConsoleCommandShadow(
+		const TCHAR* CVarToShadow,
+		EShadowCVarBehavior InLookupBehavior,
+		EShadowCVarBehavior InUsageBehavior,
+		bool bInIsDeprecated,
+		const TCHAR* InDeprecatedVersion,
+		const TCHAR* InDeprecationMessage
+	)
+		: FConsoleObjectShadowData(CVarToShadow, InLookupBehavior, InUsageBehavior, bInIsDeprecated, InDeprecatedVersion, InDeprecationMessage)
 		, RealCommand(nullptr)
 	{
-
 	}
 
 	virtual struct IConsoleCommand* AsCommand() override
 	{
 		return this;
+	}
+
+	virtual bool IsDeprecated() const override
+	{
+		return bIsDeprecated;
 	}
 
 	virtual const TCHAR* GetHelp() const override
@@ -5372,29 +5465,28 @@ protected:
 private:
 
 	mutable IConsoleCommand* RealCommand;
-
 };
 
 
 
-FAutoConsoleVariableShadow::FAutoConsoleVariableShadow(const TCHAR* Name, const TCHAR* CVarToShadow, EShadowCVarBehavior LookupFailureBehavior, const TCHAR* DeprecationMessage)
+FAutoConsoleVariableShadow::FAutoConsoleVariableShadow(const TCHAR* Name, const TCHAR* CVarToShadow, EShadowCVarBehavior LookupFailureBehavior)
 {
 #if !NO_CVARS
-	GetManager().AddShadowConsoleObject(Name, new FConsoleVariableShadow(CVarToShadow, nullptr, LookupFailureBehavior, EShadowCVarBehavior::NoMessaging, DeprecationMessage));
+	GetManager().AddShadowConsoleObject(Name, new FConsoleVariableShadow(CVarToShadow, LookupFailureBehavior, EShadowCVarBehavior::NoMessaging, false, nullptr, TEXT("")));
 #endif
 }
 
 FAutoConsoleVariableDeprecated::FAutoConsoleVariableDeprecated(const TCHAR* Name, const TCHAR* CVarToShadow, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior,  EShadowCVarBehavior LookupFailureBehavior, const TCHAR* DeprecationMessage)
 {
 #if !NO_CVARS
-	GetManager().AddShadowConsoleObject(Name, new FConsoleVariableShadow(CVarToShadow, DeprecatedAtVersion, LookupFailureBehavior, UsageBehavior, DeprecationMessage));
+	GetManager().AddShadowConsoleObject(Name, new FConsoleVariableShadow(CVarToShadow, LookupFailureBehavior, UsageBehavior, true, DeprecatedAtVersion, DeprecationMessage));
 #endif
 }
 
 FAutoConsoleCommandDeprecated::FAutoConsoleCommandDeprecated(const TCHAR* Name, const TCHAR* CVarToShadow, const TCHAR* DeprecatedAtVersion, EShadowCVarBehavior UsageBehavior, EShadowCVarBehavior LookupFailureBehavior, const TCHAR* DeprecationMessage)
 {
 #if !NO_CVARS
-	GetManager().AddShadowConsoleObject(Name, new FConsoleCommandShadow(CVarToShadow, DeprecatedAtVersion, LookupFailureBehavior, UsageBehavior, DeprecationMessage));
+	GetManager().AddShadowConsoleObject(Name, new FConsoleCommandShadow(CVarToShadow, LookupFailureBehavior, UsageBehavior, true, DeprecatedAtVersion, DeprecationMessage));
 #endif
 }
 

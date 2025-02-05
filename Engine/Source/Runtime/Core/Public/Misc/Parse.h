@@ -231,8 +231,13 @@ ENUM_CLASS_FLAGS(FParse::EGrammarBasedParseFlags);
 ENUM_CLASS_FLAGS(FParse::ELineExtendedFlags)
 
 #if !UE_BUILD_SHIPPING
+
+UE_DEPRECATED("5.6", "Use the overload that takes the entire command instead of a pattern.")
+CORE_API bool ConsoleCommandLibrary_DumpLibrary(class UWorld* InWorld, FExec& SubSystem, const FString& Cmd, FOutputDevice& Ar);
+
 /** Needed for the console command "DumpConsoleCommands" */
-CORE_API bool ConsoleCommandLibrary_DumpLibrary(class UWorld* InWorld, FExec& SubSystem, const FString& Pattern, FOutputDevice& Ar);
+CORE_API bool ConsoleCommandLibrary_DumpLibrary(class UWorld* InWorld, FExec& SubSystem, const TCHAR* Cmd, FOutputDevice& Ar);
+
 /** Needed for the console command "Help" */
 CORE_API bool ConsoleCommandLibrary_DumpLibraryHTML(class UWorld* InWorld, FExec& SubSystem, const FString& OutPath);
 #endif // !UE_BUILD_SHIPPING

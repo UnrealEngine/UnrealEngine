@@ -5839,28 +5839,31 @@ bool UEngine::HandleHotReloadCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 static void DumpHelp(UWorld* InWorld)
 {
-	UE_LOG(LogEngine, Display, TEXT("Console Help:"));
-	UE_LOG(LogEngine, Display, TEXT("============="));
-	UE_LOG(LogEngine, Display, TEXT(" "));
-	UE_LOG(LogEngine, Display, TEXT("A console variable is a engine wide key value pair. The key is a string usually starting with the subsystem prefix followed"));
-	UE_LOG(LogEngine, Display, TEXT("by '.' e.g. r.BloomQuality. The value can be of different tpe (e.g. float, int, string). A console command has no state associated with"));
-	UE_LOG(LogEngine, Display, TEXT("and gets executed immediately."));
-	UE_LOG(LogEngine, Display, TEXT(" "));
-	UE_LOG(LogEngine, Display, TEXT("Console variables can be put into ini files (e.g. ConsoleVariables.ini or BaseEngine.ini) with this syntax:"));
-	UE_LOG(LogEngine, Display, TEXT("<Console variable> = <value>"));
-	UE_LOG(LogEngine, Display, TEXT(" "));
-	UE_LOG(LogEngine, Display, TEXT("DumpConsoleCommands         Lists all console variables and commands that are registered (Some are not registered)"));
-	UE_LOG(LogEngine, Display, TEXT("<Console variable>          Get the console variable state"));
-	UE_LOG(LogEngine, Display, TEXT("<Console variable> ?        Get the console variable help text"));
-	UE_LOG(LogEngine, Display, TEXT("<Console variable> <value>  Set the console variable value"));
-	UE_LOG(LogEngine, Display, TEXT("<Console command> [Params]  Execute the console command with optional parameters"));
-
-	UE_LOG(LogEngine, Display, TEXT(" "));
-
 	FString FilePath = FPaths::ProjectSavedDir() + TEXT("ConsoleHelp.html");
 
-	UE_LOG(LogEngine, Display, TEXT("To browse console variables open this: '%s'"), *FilePath);
-	UE_LOG(LogEngine, Display, TEXT(" "));
+	UE_LOG(LogEngine, Display,
+		TEXT("Console Help:\n")
+		TEXT("=============\n")
+		TEXT("\n")
+		TEXT("A console variable is an engine wide key-value pair. The key is a string usually starting with the subsystem\n")
+		TEXT("prefix followed by '.' e.g. r.BloomQuality. Values can have different types such as float, int, or string.\n")
+		TEXT("\n")
+		TEXT("Console variables can be put into ini files (e.g. ConsoleVariables.ini or BaseEngine.ini) with this syntax:\n")
+		TEXT("<Console variable> = <value>\n")
+		TEXT("\n")
+		TEXT("A console command has no state associated with it and gets executed immediately.\n")
+		TEXT("\n")
+		TEXT("DumpCVars                   Lists all console variables\n")
+		TEXT("DumpCCmds                   Lists all registerd console commands. Not all commands are registered.\n")
+		TEXT("DumpConsoleCommands         Lists all console commands, registered and unregistered\n")
+		TEXT("\n")
+		TEXT("<Console variable>          Get the console variable value and how it was last set\n")
+		TEXT("<Console variable> ?        Get the console variable help text\n")
+		TEXT("<Console variable> <value>  Set the console variable value\n")
+		TEXT("\n")
+		TEXT("<Console command> [params]  Execute the console command with optional parameters\n")
+		TEXT("\n")
+		TEXT("To browse console variables open this file: '%s'"), *FilePath);
 
 	const bool bSuccess = ConsoleCommandLibrary_DumpLibraryHTML(InWorld, *GEngine, FilePath);
 
@@ -5901,7 +5904,7 @@ static void DumpHelp(UWorld* InWorld)
 		const FString DocTemplateFile = FPaths::Combine(FPaths::EngineDir(), "Documentation/Extras/ConsoleHelpTemplate.html");
 		if (!FPaths::FileExists(DocTemplateFile))
 		{
-				Info.SubText = NSLOCTEXT("UnrealEd", "ConsoleHelpExportFailedTip", "The template HTML file could not be found in the Engine/Documentation/Extras folder.\n\nIf you use a version control system or Unreal Game Sync (UGS), check that this folder is not excluded by your sync settings.");
+			Info.SubText = NSLOCTEXT("UnrealEd", "ConsoleHelpExportFailedTip", "The template HTML file could not be found in the Engine/Documentation/Extras folder.\n\nIf you use a version control system or Unreal Game Sync (UGS), check that this folder is not excluded by your sync settings.");
 		}
 		Info.bFireAndForget = true;
 		Info.ExpireDuration = 10.0f;
@@ -5922,7 +5925,7 @@ bool UEngine::HandleDumpConsoleCommandsCommand( const TCHAR* Cmd, FOutputDevice&
 {
 	Ar.Logf(TEXT("DumpConsoleCommands: %s*"), Cmd);
 	Ar.Logf(TEXT(""));
-	ConsoleCommandLibrary_DumpLibrary( InWorld, *GEngine, FString(Cmd) + TEXT("*"), Ar);
+	ConsoleCommandLibrary_DumpLibrary(InWorld, *GEngine, Cmd, Ar);
 	return true;
 }
 

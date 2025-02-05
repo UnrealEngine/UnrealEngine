@@ -262,7 +262,6 @@ bool FCommonCommandsExecCommandTest::RunTest(const FString& Parameters)
 
 	TArray<FString> CommandList;
 	ConsoleCommandsDump.ParseIntoArrayLines(CommandList);
-	CommandList.RemoveAt(0); // Remove the first entry as its not sorted and is something like DumpConsoleCommands:*
 
 	for ( const FString& CommonCommand : CommonCommands )
 	{
