@@ -19,7 +19,6 @@ public class DataIngestCore : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
-			"CaptureSourceFramework",
 			"CoreUObject",
 			"InputCore",
 			"PropertyEditor",

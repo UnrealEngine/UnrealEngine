@@ -16,7 +16,6 @@ public class StereoCameraMetadata : ModuleRules
 			"Engine",
 			"CaptureUtils",
 			"DataIngestCore",
-			"CaptureSourceFramework",
 			"CaptureManagerTakeMetadata",
 			"CaptureDataCore"
 		});

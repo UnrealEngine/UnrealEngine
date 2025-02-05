@@ -9,9 +9,9 @@
 #include "Async/EventSourceUtils.h"
 #include "Misc/Optional.h"
 
-#include "Capabilities/IngestCapability.h"
-
 #include "Async/CaptureTimerManager.h"
+
+#include "Ingest/IngestCapability_TakeInformation.h"
 
 namespace UE::CaptureManager
 {

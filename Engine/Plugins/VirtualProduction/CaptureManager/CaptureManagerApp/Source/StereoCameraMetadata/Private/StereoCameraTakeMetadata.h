@@ -7,7 +7,6 @@
 
 #include "Async/StopToken.h"
 
-#include "Capabilities/IngestCapability.h"
 #include "CaptureManagerTakeMetadata.h"
 
 class FStereoCameraInfo

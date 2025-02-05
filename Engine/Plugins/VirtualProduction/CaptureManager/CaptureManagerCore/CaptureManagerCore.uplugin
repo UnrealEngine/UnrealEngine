@@ -16,42 +16,30 @@
 	"IsExperimentalVersion": true,
 	"Installed": false,
 	"Hidden": true,
-	"SupportedPrograms": [ "LiveLinkHub" ],
 	"Modules": [
 		{
 			"Name": "CaptureUtils",
-			"Type": "EditorAndProgram",
-			"ProgramAllowList": [ "LiveLinkHub" ],
-			"LoadingPhase": "PreDefault"
-		},
-		{
-			"Name": "CaptureSourceFramework",
-			"Type": "EditorAndProgram",
-			"ProgramAllowList": [ "LiveLinkHub" ],
+			"Type": "Editor",
 			"LoadingPhase": "PreDefault"
 		},
 		{
 			"Name": "CaptureProtocolStack",
-			"Type": "EditorAndProgram",
-			"ProgramAllowList": [ "LiveLinkHub" ],
+			"Type": "Editor",
 			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "DataIngestCore",
-			"Type": "EditorAndProgram",
-			"ProgramAllowList": [ "LiveLinkHub" ],
+			"Type": "Editor",
 			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "LiveLinkHubCaptureMessaging",
-			"Type": "EditorAndProgram",
-			"ProgramAllowList": [ "LiveLinkHub" ],
+			"Type": "Editor",
 			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "CaptureManagerTakeMetadata",
-			"Type": "EditorAndProgram",
-			"ProgramAllowList": [ "LiveLinkHub" ],
+			"Type": "Editor",
 			"LoadingPhase": "Default"
 		}		
 	],

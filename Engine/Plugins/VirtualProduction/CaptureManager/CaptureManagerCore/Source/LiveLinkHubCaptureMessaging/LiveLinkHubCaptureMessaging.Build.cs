@@ -20,7 +20,6 @@ public class LiveLinkHubCaptureMessaging : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
-			"CaptureSourceFramework",
 			"MessagingCommon"
 		});
 	}

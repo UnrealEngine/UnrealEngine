@@ -8,7 +8,6 @@ public class LiveLinkHubDiscovery : ModuleRules
 	{
 		PrivateDependencyModuleNames.AddRange(new string[] 
 		{
-			"CaptureSourceFramework",
 			"Core",
 			"CoreUObject",
 			"CaptureUtils",
