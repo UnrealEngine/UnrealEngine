@@ -171,7 +171,7 @@ FVector3f* FGeomVertex::GetActualVertex( FPolyVertexIndex& InPVI )
 
 FRotator FGeomVertex::GetWidgetRotation() const
 {
-	return GetParentObject()->GetActualBrush()->GetActorRotation();
+	return FRotator::ZeroRotator;
 }
 
 ///////////////////////////////////////////////////////////////////////////////
