@@ -834,6 +834,18 @@ TConstArrayView<float> UPoseSearchDatabase::CalculateDynamicWeightsSqrt(TArrayVi
 	return SearchIndex.WeightsSqrt;
 }
 
+#if WITH_EDITORONLY_DATA
+void UPoseSearchDatabase::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	using namespace UE::PoseSearch;
+
+	Super::AppendToClassSchema(Context);
+	
+	Context.Update(&DatabaseIndexDerivedDataCacheKeyVersion, sizeof(DatabaseIndexDerivedDataCacheKeyVersion));
+	Context.Update(&FDevSystemGuids::Get().POSESEARCHDB_DERIVEDDATA_VER, sizeof(FDevSystemGuids::Get().POSESEARCHDB_DERIVEDDATA_VER));
+}
+#endif // WITH_EDITORONLY_DATA
+
 const UE::PoseSearch::FSearchIndex& UPoseSearchDatabase::GetSearchIndex() const
 {
 	// making sure the search index is consistent. if it fails the calling code hasn't been protected by FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex
