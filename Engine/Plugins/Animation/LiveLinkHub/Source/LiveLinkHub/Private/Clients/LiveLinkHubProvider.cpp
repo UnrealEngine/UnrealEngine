@@ -585,10 +585,13 @@ TMap<FName, FString> FLiveLinkHubProvider::GetAnnotations() const
 	// In case this is handled by the discovery manager (which doesn't directly handle LiveLinkHub messages)
 	AnnotationsCopy.Add(FLiveLinkHubMessageAnnotation::IdAnnotation, FLiveLinkHub::Get()->GetId().ToString());
 
+	// In case this is handled by the discovery manager (which doesn't directly handle LiveLinkHub messages)
+	const ELiveLinkTopologyMode Mode = FLiveLinkHub::Get()->GetTopologyMode();
+	FString TopopologyMode = StaticEnum<ELiveLinkTopologyMode>()->GetNameStringByValue(static_cast<int64>(Mode));
+	AnnotationsCopy.Add(FLiveLinkMessageAnnotation::TopologyModeAnnotation, MoveTemp(TopopologyMode));
+
 	TMap<FName, FString> BaseAnnotations = FLiveLinkProvider::GetAnnotations();
 	BaseAnnotations.Append(AnnotationsCopy);
-	// In case this is handled by the discovery manager (which doesn't directly handle LiveLinkHub messages)
-	AnnotationsCopy.Add(FLiveLinkHubMessageAnnotation::IdAnnotation, FLiveLinkHub::Get()->GetId().ToString());
 
 	return BaseAnnotations;
 }

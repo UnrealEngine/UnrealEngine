@@ -89,7 +89,18 @@ ELiveLinkTopologyMode FLiveLinkHubMessagingModule::GetHostTopologyMode() const
 
 bool FLiveLinkHubMessagingModule::OnFilterMessageBusSource(UClass* FactoryClass, TSharedPtr<struct FProviderPollResult, ESPMode::ThreadSafe> PollResult)
 {
-	return LiveLinkHubConnectionManager::ShouldAcceptConnectionFrom(InstanceInfo.TopologyMode, PollResult, InstanceInfo.Id);
+	// Only display Hub/Spoke sources in "LiveLinkHub" section of the add source dropdown.
+	bool bValidTopologyMode = false;
+	if (FactoryClass == ULiveLinkHubMessageBusSourceFactory::StaticClass())
+	{
+		bValidTopologyMode = LiveLinkHubConnectionManager::GetPollResultTopologyMode(PollResult) == ELiveLinkTopologyMode::Hub || LiveLinkHubConnectionManager::GetPollResultTopologyMode(PollResult) == ELiveLinkTopologyMode::Spoke;
+	}
+	else if (FactoryClass == ULiveLinkMessageBusSourceFactory::StaticClass())
+	{
+		bValidTopologyMode = LiveLinkHubConnectionManager::GetPollResultTopologyMode(PollResult) != ELiveLinkTopologyMode::Hub;
+	}
+
+	return bValidTopologyMode && LiveLinkHubConnectionManager::ShouldAcceptConnectionFrom(InstanceInfo.TopologyMode, PollResult, InstanceInfo.Id);
 }
 
 void FLiveLinkHubMessagingModule::HandleDiscoveryMessage(const FLiveLinkHubDiscoveryMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
