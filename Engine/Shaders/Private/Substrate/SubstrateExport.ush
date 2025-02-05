@@ -1067,8 +1067,8 @@ FExportResult SubstrateMaterialExportOut(
 					Out.CustomData.x = EncodeSubsurfaceProfile(Out.SubsurfaceProfileID).x;
 					Out.CustomData.w = 1.0f - IrisMask;	// Opacity
 
-				#if IRIS_NORMAL
 					const float3 GBufferWorldNormal = N;
+				#if IRIS_NORMAL
 					float2 WorldNormalOct = UnitVectorToOctahedron(GBufferWorldNormal);
 
 					// CausticNormal stored as octahedron
