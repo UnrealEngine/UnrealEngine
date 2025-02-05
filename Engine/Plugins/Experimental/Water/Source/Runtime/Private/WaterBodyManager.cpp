@@ -86,9 +86,9 @@ void FWaterBodyManager::RequestWaveDataRebuild()
 
 void FWaterBodyManager::ForEachWaterBodyComponent(TFunctionRef<bool(UWaterBodyComponent*)> Pred) const
 {
-	for (UWaterBodyComponent* WaterBodyComponent : WaterBodyComponents)
+	for (const TWeakObjectPtr<UWaterBodyComponent>& WaterBodyComponentPtr : WaterBodyComponents)
 	{
-		if (WaterBodyComponent)
+		if (UWaterBodyComponent* WaterBodyComponent = WaterBodyComponentPtr.Get())
 		{
 			if (!Pred(WaterBodyComponent))
 			{
@@ -108,9 +108,9 @@ void FWaterBodyManager::ForEachWaterBodyComponent(const UWorld* World, TFunction
 
 void FWaterBodyManager::ForEachWaterZone(TFunctionRef<bool(AWaterZone*)> Pred) const
 {
-	for (AWaterZone* WaterZone : WaterZones)
+	for (const TWeakObjectPtr<AWaterZone>& WaterZonePtr : WaterZones)
 	{
-		if (WaterZone)
+		if (AWaterZone* WaterZone = WaterZonePtr.Get())
 		{
 			if (!Pred(WaterZone))
 			{

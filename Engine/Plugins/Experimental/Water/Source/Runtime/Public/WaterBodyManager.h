@@ -4,9 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "Templates/SharedPointer.h"
+#include "WaterBodyComponent.h"
+#include "WaterZoneActor.h"
 
-class UWaterBodyComponent;
-class AWaterZone;
 class FWaterViewExtension;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FWaterBodyEvent, UWaterBodyComponent*);
@@ -67,10 +67,10 @@ public:
 
 private:
 	/** List of components registered to this manager. */
-	TSparseArray<UWaterBodyComponent*> WaterBodyComponents;
+	TSparseArray<TWeakObjectPtr<UWaterBodyComponent>> WaterBodyComponents;
 
 	/** List of Water zones registered to this manager. */
-	TSparseArray<AWaterZone*> WaterZones;
+	TSparseArray<TWeakObjectPtr<AWaterZone>> WaterZones;
 
 	float GlobalMaxWaveHeight = 0.0f;
 
