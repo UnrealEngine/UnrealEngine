@@ -331,6 +331,7 @@ int32 FVulkanQueue::ProcessInterruptQueue(uint64 Timeout)
 
 			for (FVulkanCommandBuffer* CommandBuffer : Payload->CommandBuffers)
 			{
+				CommandBuffer->ResolvePendingTimestampQueries();
 				CommandBuffer->ResetFenceStatus();
 			}
 

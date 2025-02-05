@@ -69,15 +69,7 @@ public:
 
 private:
 
-	/**
-	 * If results weren't available when first queried, make sure we try again.
-	 */
-	void RefreshPendingQueries(FVulkanCommandBuffer& CmdBuffer);
-
-	/**
-	 * Remove expired queries to make space for new ones
-	 */
-	void DiscardExpiredQueries(bool bNeedSpace);
+	void DiscardOldestQuery();
 
 	/**
 	 * Initializes the static variables, if necessary.
@@ -90,8 +82,7 @@ private:
 	/** Whether we are currently timing the GPU: between StartTiming() and EndTiming(). */
 	bool bIsTiming;
 	bool bEndTimestampIssued;
-	uint64 PreviousFrame = UINT64_MAX;
-	uint64 PreviousTime = 0;
+	uint64 LastTime = 0;
 	uint32 NumPendingQueries = 0;
 	TQueue<uint32> PendingQueries;
 	FVulkanTimingQueryPool* Pool = nullptr;

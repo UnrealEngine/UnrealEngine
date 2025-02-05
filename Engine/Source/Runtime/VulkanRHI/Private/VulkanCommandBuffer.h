@@ -20,6 +20,7 @@ class FVulkanRenderTargetLayout;
 class FVulkanQueue;
 class FVulkanDescriptorPoolSetContainer;
 class FVulkanGPUTiming;
+struct FVulkanTimingQueryResult;
 
 namespace VulkanRHI
 {
@@ -110,16 +111,16 @@ public:
 
 	bool AcquirePoolSetAndDescriptorsIfNeeded(const class FVulkanDescriptorSetsLayout& Layout, bool bNeedDescriptors, VkDescriptorSet* OutDescriptors);
 
-
-	struct PendingQuery
+	struct FPendingTimestampQuery
 	{
 		uint64 Index;
 		uint64 Count;
-		VkBuffer BufferHandle;
+		FVulkanTimingQueryResult* Results;
 		VkQueryPool PoolHandle;
 		bool bBlocking;
 	};
-	void AddPendingTimestampQuery(uint64 Index, uint64 Count, VkQueryPool PoolHandle, VkBuffer BufferHandle, bool bBlocking);
+	void AddPendingTimestampQuery(uint64 Index, uint64 Count, VkQueryPool PoolHandle, FVulkanTimingQueryResult* Results, bool bBlocking);
+	void ResolvePendingTimestampQueries();
 
 	// Public immutable reference to be accessed directly
 	FVulkanDevice& Device;
@@ -128,7 +129,7 @@ private:
 	VkCommandBuffer CommandBufferHandle;
 	double SubmittedTime = 0.0f;
 
-	TArray<PendingQuery> PendingTimestampQueries;
+	TArray<FPendingTimestampQuery> PendingTimestampQueries;
 
 	void ResetFenceStatus();
 

@@ -129,39 +129,42 @@ void FVulkanCommandBuffer::BeginRenderPass(const FVulkanRenderTargetLayout& Layo
 }
 
 
-void FVulkanCommandBuffer::AddPendingTimestampQuery(uint64 Index, uint64 Count, VkQueryPool PoolHandle, VkBuffer BufferHandle, bool bBlocking)
+void FVulkanCommandBuffer::AddPendingTimestampQuery(uint64 Index, uint64 Count, VkQueryPool PoolHandle, FVulkanTimingQueryResult* Results, bool bBlocking)
 {
-	PendingQuery PQ;
-	PQ.Index = Index;
-	PQ.Count = Count;
-	PQ.PoolHandle = PoolHandle;
-	PQ.BufferHandle = BufferHandle;
-	PQ.bBlocking = bBlocking;
-	PendingTimestampQueries.Add(PQ);
+	FPendingTimestampQuery PendingQuery;
+	PendingQuery.Index = Index;
+	PendingQuery.Count = Count;
+	PendingQuery.PoolHandle = PoolHandle;
+	PendingQuery.Results = Results;
+	PendingQuery.bBlocking = bBlocking;
+	PendingTimestampQueries.Add(PendingQuery);
 }
+
+
+void FVulkanCommandBuffer::ResolvePendingTimestampQueries()
+{
+	for (const FPendingTimestampQuery& PendingQuery : PendingTimestampQueries)
+	{
+		const VkQueryResultFlags BlockingQueryResultFlags = PendingQuery.bBlocking ? VK_QUERY_RESULT_WAIT_BIT : 0;
+		const VkResult Result = VulkanRHI::vkGetQueryPoolResults(
+			Device.GetInstanceHandle(),
+			PendingQuery.PoolHandle,
+			PendingQuery.Index, 
+			PendingQuery.Count, 
+			PendingQuery.Count * sizeof(FVulkanTimingQueryResult),
+			(uint64_t*)PendingQuery.Results,
+			sizeof(FVulkanTimingQueryResult),
+			VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT | BlockingQueryResultFlags);
+		VERIFYVULKANRESULT_EXPANDED(Result);
+	}
+
+	PendingTimestampQueries.Reset();
+}
+
 
 void FVulkanCommandBuffer::End()
 {
 	checkf(IsOutsideRenderPass(), TEXT("Can't End as we're inside a render pass! CmdBuffer 0x%p State=%d"), CommandBufferHandle, (int32)State);
-
-	for (PendingQuery& Query : PendingTimestampQueries)
-	{
-		const uint64 Index = Query.Index;
-		const VkBuffer BufferHandle = Query.BufferHandle;
-		const VkQueryPool PoolHandle = Query.PoolHandle;
-		const VkQueryResultFlags BlockingFlags = Query.bBlocking ?  VK_QUERY_RESULT_WAIT_BIT : VK_QUERY_RESULT_WITH_AVAILABILITY_BIT;
-		const uint32 Width = (Query.bBlocking ? 1 : 2);
-		const uint32 Stride = sizeof(uint64) * Width;
-
-		VulkanRHI::vkCmdCopyQueryPoolResults(GetHandle(), PoolHandle, Index, Query.Count, BufferHandle, Stride * Index, Stride, VK_QUERY_RESULT_64_BIT | BlockingFlags);
-		if (Query.bBlocking)
-		{
-			VulkanRHI::vkCmdResetQueryPool(GetHandle(), PoolHandle, Index, Query.Count);
-		}
-	}
-
-	PendingTimestampQueries.Reset();
-
 	VERIFYVULKANRESULT(VulkanRHI::vkEndCommandBuffer(GetHandle()));
 	State = EState::HasEnded;
 }

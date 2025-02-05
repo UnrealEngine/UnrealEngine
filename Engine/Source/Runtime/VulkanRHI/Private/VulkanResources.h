@@ -889,30 +889,34 @@ protected:
 	uint32 FrameNumber = UINT32_MAX;
 };
 
+struct FVulkanTimingQueryResult
+{
+	uint64 Value = 0;
+	uint64 Availability = 0;
+};
+
 class FVulkanTimingQueryPool : public FVulkanQueryPool
 {
 public:
-	FVulkanTimingQueryPool(FVulkanDevice& InDevice, FVulkanContextCommon* InContext, uint32 InBufferSize)
-		: FVulkanQueryPool(InDevice, InContext, InBufferSize * 2, VK_QUERY_TYPE_TIMESTAMP, false)
-		, BufferSize(InBufferSize)
+	FVulkanTimingQueryPool(FVulkanDevice& InDevice, FVulkanContextCommon* InContext, uint32 InBufferedCount)
+		: FVulkanQueryPool(InDevice, InContext, InBufferedCount * 2, VK_QUERY_TYPE_TIMESTAMP, false)
+		, BufferedCount(InBufferedCount)
 	{
-		TimestampListHandles.AddZeroed(InBufferSize * 2);
+		TimestampArray.AddDefaulted(GetMaxQueries());
 	}
 
-	uint32 CurrentTimestamp = 0;
-	uint32 NumIssuedTimestamps = 0;
-	const uint32 BufferSize;
+	virtual ~FVulkanTimingQueryPool();
 
-	struct FCmdBufferFence
+	uint32 CurrentTimestampIndex = 0;
+	uint32 NumIssuedTimestamps = 0;
+	const uint32 BufferedCount;
+
+	struct FTimestampData
 	{
 		FVulkanSyncPointRef SyncPoint;
-		uint64 FrameCount = UINT64_MAX;
-		uint32 Attempts = 0;
+		FVulkanTimingQueryResult Result;
 	};
-	TArray<FCmdBufferFence> TimestampListHandles;
-
-	VulkanRHI::FStagingBuffer* ResultsBuffer = nullptr;
-	uint64* MappedPointer = nullptr;
+	TArray<FTimestampData> TimestampArray;
 };
 
 class FVulkanRenderQuery : public FRHIRenderQuery

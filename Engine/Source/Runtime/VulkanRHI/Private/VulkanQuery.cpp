@@ -71,6 +71,15 @@ FVulkanQueryPool::~FVulkanQueryPool()
 	QueryPool = VK_NULL_HANDLE;
 }
 
+FVulkanTimingQueryPool::~FVulkanTimingQueryPool()
+{
+	for (FTimestampData& QueryData : TimestampArray)
+	{
+		checkf(!QueryData.SyncPoint.IsValid() || QueryData.SyncPoint->IsComplete(), 
+			TEXT("Vulkan Query Pool being destroyed with queries still active!"));
+	}
+}
+
 bool FVulkanOcclusionQueryPool::CanBeReused()
 {
 	const uint64 NumWords = NumUsedQueries / 64;
@@ -335,13 +344,13 @@ FRenderQueryRHIRef FVulkanDynamicRHI::RHICreateRenderQuery(ERenderQueryType Quer
 	return Query;
 }
 
-bool FVulkanDynamicRHI::RHIGetRenderQueryResult(FRHIRenderQuery* QueryRHI, uint64& OutNumPixels, bool bWait, uint32 GPUIndex)
+bool FVulkanDynamicRHI::RHIGetRenderQueryResult(FRHIRenderQuery* QueryRHI, uint64& OutQueryResult, bool bWait, uint32 GPUIndex)
 {
 	FVulkanRenderQuery* BaseQuery = ResourceCast(QueryRHI);
 
 	if (!ensureMsgf(BaseQuery->SyncPoint, TEXT("Attempt to get result data for an FRHIRenderQuery that was never used in a command list.")))
 	{
-		OutNumPixels = 0;
+		OutQueryResult = 0;
 		return false;
 	}
 
@@ -363,7 +372,7 @@ bool FVulkanDynamicRHI::RHIGetRenderQueryResult(FRHIRenderQuery* QueryRHI, uint6
 		FVulkanOcclusionQuery* Query = static_cast<FVulkanOcclusionQuery*>(BaseQuery);
 		if (Query->State == FVulkanOcclusionQuery::EState::RT_GotResults || Query->State == FVulkanOcclusionQuery::EState::FlushedFromPoolHadResults)
 		{
-			OutNumPixels = Query->Result;
+			OutQueryResult = Query->Result;
 			return true;
 		}
 
@@ -379,7 +388,7 @@ bool FVulkanDynamicRHI::RHIGetRenderQueryResult(FRHIRenderQuery* QueryRHI, uint6
 			Query->Result = Query->Pool->GetResultValue(Query->IndexInPool);
 			Query->ReleaseFromPool();
 			Query->State = FVulkanOcclusionQuery::EState::RT_GotResults;
-			OutNumPixels = Query->Result;
+			OutQueryResult = Query->Result;
 			return true;
 		}
 	}
@@ -405,23 +414,21 @@ bool FVulkanDynamicRHI::RHIGetRenderQueryResult(FRHIRenderQuery* QueryRHI, uint6
 			check(Query->Pool != nullptr);
 		}
 
-		check(Query->Pool && (Query->Pool->CurrentTimestamp < Query->Pool->BufferSize));
-		int32 TimestampIndex = Query->Pool->CurrentTimestamp;
+		check(Query->Pool && (Query->Pool->CurrentTimestampIndex < Query->Pool->BufferedCount));
+		int32 TimestampIndex = Query->Pool->CurrentTimestampIndex;
 		if (!bWait)
 		{
 			// Quickly check the most recent measurements to see if any of them has been resolved.  Do not flush these queries.
 			for (uint32 IssueIndex = 1; IssueIndex < Query->Pool->NumIssuedTimestamps; ++IssueIndex)
 			{
-				const FVulkanTimingQueryPool::FCmdBufferFence& StartQuerySyncPoint = Query->Pool->TimestampListHandles[TimestampIndex];
-				if (StartQuerySyncPoint.SyncPoint->IsComplete())
+				const FVulkanTimingQueryPool::FTimestampData& QueryData = Query->Pool->TimestampArray[TimestampIndex];
+				if (QueryData.SyncPoint->IsComplete())
 				{
-					Query->Pool->ResultsBuffer->InvalidateMappedMemory();
-					const uint64* Data = Query->Pool->MappedPointer;
-					OutNumPixels = ToMicroseconds(Data[TimestampIndex]);
+					OutQueryResult = ToMicroseconds(QueryData.Result.Value);
 					return true;
 				}
 
-				TimestampIndex = (TimestampIndex + Query->Pool->BufferSize - 1) % Query->Pool->BufferSize;
+				TimestampIndex = (TimestampIndex + Query->Pool->BufferedCount - 1) % Query->Pool->BufferedCount;
 			}
 		}
 
@@ -431,27 +438,24 @@ bool FVulkanDynamicRHI::RHIGetRenderQueryResult(FRHIRenderQuery* QueryRHI, uint6
 			// so check the oldest measurement more thoroughly.
 			// This really only happens if occlusion and frame sync event queries are disabled, otherwise those will block until the GPU catches up to 1 frame behind
 
-			const bool bBlocking = (Query->Pool->NumIssuedTimestamps == Query->Pool->BufferSize) || bWait;
+			const FVulkanTimingQueryPool::FTimestampData& QueryData = Query->Pool->TimestampArray[TimestampIndex];
+
 			{
 				FRenderThreadIdleScope IdleScope(ERenderThreadIdleTypes::WaitingForGPUQuery);
 				SCOPE_CYCLE_COUNTER(STAT_RenderQueryResultTime);
 
+				const bool bBlocking = (Query->Pool->NumIssuedTimestamps == Query->Pool->BufferedCount) || bWait;
 				if (bBlocking)
 				{
-					const FVulkanTimingQueryPool::FCmdBufferFence& StartQuerySyncPoint = Query->Pool->TimestampListHandles[TimestampIndex];
-
 					// CPU wait for query results to be ready.
-					if (!StartQuerySyncPoint.SyncPoint->IsComplete())
+					if (!QueryData.SyncPoint->IsComplete())
 					{
-						FVulkanDynamicRHI::Get().ProcessInterruptQueueUntil(StartQuerySyncPoint.SyncPoint);
+						FVulkanDynamicRHI::Get().ProcessInterruptQueueUntil(QueryData.SyncPoint);
 					}
 				}
-
-				Query->Pool->ResultsBuffer->InvalidateMappedMemory();
 			}
 
-			const uint64* Data = Query->Pool->MappedPointer;
-			OutNumPixels = ToMicroseconds(Data[TimestampIndex]);
+			OutQueryResult = ToMicroseconds(QueryData.Result.Value);
 			return true;
 		}
 	}
@@ -573,19 +577,19 @@ void FVulkanCommandListContext::RHIEndRenderQuery(FRHIRenderQuery* QueryRHI)
 		if (Query->Pool == nullptr)
 		{
 			Query->Pool = new FVulkanTimingQueryPool(Device, this, 4);
-			Query->Pool->ResultsBuffer = Device.GetStagingManager().AcquireBuffer(Query->Pool->BufferSize * sizeof(uint64), VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-			Query->Pool->MappedPointer = (uint64*)Query->Pool->ResultsBuffer->GetMappedPointer();
 		}
 
-		Query->Pool->CurrentTimestamp = (Query->Pool->CurrentTimestamp + 1) % Query->Pool->BufferSize;
-		const uint32 QueryEndIndex = Query->Pool->CurrentTimestamp;
+		Query->Pool->CurrentTimestampIndex = (Query->Pool->CurrentTimestampIndex + 1) % Query->Pool->BufferedCount;
+		const uint32 QueryEndIndex = Query->Pool->CurrentTimestampIndex;
+		FVulkanTimingQueryPool::FTimestampData& QueryData = Query->Pool->TimestampArray[QueryEndIndex];
+
 		const VkPipelineStageFlagBits QueryPipelineStage = GTimestampQueryStage ? VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
 		FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
 		VulkanRHI::vkCmdWriteTimestamp(CommandBuffer.GetHandle(), QueryPipelineStage, Query->Pool->GetHandle(), QueryEndIndex);
-		CommandBuffer.AddPendingTimestampQuery(QueryEndIndex, 1, Query->Pool->GetHandle(), Query->Pool->ResultsBuffer->GetHandle(), true);
-		Query->Pool->TimestampListHandles[QueryEndIndex].SyncPoint = GetContextSyncPoint();
-		Query->Pool->TimestampListHandles[QueryEndIndex].FrameCount = GetFrameCounter();
-		Query->Pool->NumIssuedTimestamps = FMath::Min<uint32>(Query->Pool->NumIssuedTimestamps + 1, Query->Pool->BufferSize);
+		Query->Pool->TimestampArray[QueryEndIndex].SyncPoint = GetContextSyncPoint();
+		Query->Pool->NumIssuedTimestamps = FMath::Min<uint32>(Query->Pool->NumIssuedTimestamps + 1, Query->Pool->BufferedCount);
+
+		CommandBuffer.AddPendingTimestampQuery(QueryEndIndex, 1, Query->Pool->GetHandle(), &QueryData.Result, true);
 	}
 }
 
@@ -624,7 +628,7 @@ FVulkanTimingQuery::~FVulkanTimingQuery()
 {
 	if (Pool != nullptr)
 	{
-		Pool->GetDevice().GetStagingManager().ReleaseBuffer(nullptr, Pool->ResultsBuffer);
 		delete Pool;
+		Pool = nullptr;
 	}
 }
