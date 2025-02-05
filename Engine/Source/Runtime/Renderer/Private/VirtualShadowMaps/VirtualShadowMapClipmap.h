@@ -91,6 +91,8 @@ public:
 		return WorldOrigin;
 	}
 
+	static float GetLevelRadius(float AbsoluteLevel);
+
 	// Returns the max radius the clipmap is guaranteed to cover (i.e. the radius of the last clipmap level)
 	// Note that this is not a conservative radius of the level projection, which is snapped
 	float GetMaxRadius() const;
