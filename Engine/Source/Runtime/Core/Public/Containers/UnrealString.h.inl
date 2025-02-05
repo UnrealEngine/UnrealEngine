@@ -58,6 +58,11 @@ public:
 	using ElementType   = UE_STRING_CHARTYPE;
 	using FmtCharType   = UE_STRING_PRINTF_FMT_CHARTYPE;
 
+#ifdef UE_STRING_PRINTF_FMT_CHARTYPE2
+	// Alternate formatting string type, particularly used for FUtf8String which can accept both "..." and UTF8TEXT("...") for formatting strings
+	using FmtCharType2 = UE_STRING_PRINTF_FMT_CHARTYPE2;
+#endif
+
 private:
 	/** Array holding the character data */
 	typedef TArray<ElementType, AllocatorType> DataType;
@@ -1571,6 +1576,13 @@ public:
 	{
 		return PrintfImpl((const ElementType*)Fmt.FormatString, Args...);
 	}
+#ifdef UE_STRING_PRINTF_FMT_CHARTYPE2
+	template <typename... Types>
+	[[nodiscard]] static UE_STRING_CLASS Printf(UE::Core::TCheckedFormatString<FmtCharType2, Types...> Fmt, Types... Args)
+	{
+		return PrintfImpl((const ElementType*)Fmt.FormatString, Args...);
+	}
+#endif
 
 	/**
 	 * Just like Printf, but appends the formatted text to the existing string instead.
@@ -1582,6 +1594,14 @@ public:
 		AppendfImpl(*this, (const ElementType*)Fmt.FormatString, Args...);
 		return *this;
 	}
+#ifdef UE_STRING_PRINTF_FMT_CHARTYPE2
+	template <typename... Types>
+	UE_STRING_CLASS& Appendf(UE::Core::TCheckedFormatString<FmtCharType2, Types...> Fmt, Types... Args)
+	{
+		AppendfImpl(*this, (const ElementType*)Fmt.FormatString, Args...);
+		return *this;
+	}
+#endif
 
 private:
 	static CORE_API UE_STRING_CLASS VARARGS PrintfImpl(const ElementType* Fmt, ...);
@@ -1594,7 +1614,16 @@ public:
 	 * @param InNamedArguments		A map of named arguments that match the tokens specified in InExpression
 	 * @return A string containing the formatted text
 	 */
-	[[nodiscard]] static CORE_API UE_STRING_CLASS Format(const ElementType* InFormatString, const PREPROCESSOR_JOIN(UE_STRING_CLASS, FormatNamedArguments)& InNamedArguments);
+	[[nodiscard]] static UE_STRING_CLASS Format(const FmtCharType* InFormatString, const PREPROCESSOR_JOIN(UE_STRING_CLASS, FormatNamedArguments)& InNamedArguments)
+	{
+		return FormatImpl((const ElementType*)InFormatString, InNamedArguments);
+	}
+#ifdef UE_STRING_PRINTF_FMT_CHARTYPE2
+	[[nodiscard]] static UE_STRING_CLASS Format(const FmtCharType2* InFormatString, const PREPROCESSOR_JOIN(UE_STRING_CLASS, FormatNamedArguments)& InNamedArguments)
+	{
+		return FormatImpl((const ElementType*)InFormatString, InNamedArguments);
+	}
+#endif
 
 	/**
 	 * Format the specified string using the specified arguments. Replaces instances of {0} with indices from the given array matching the index specified in the token
@@ -1602,7 +1631,21 @@ public:
 	 * @param InOrderedArguments	An array of ordered arguments that match the tokens specified in InExpression
 	 * @return A string containing the formatted text
 	 */
-	[[nodiscard]] static CORE_API UE_STRING_CLASS Format(const ElementType* InFormatString, const FStringFormatOrderedArguments& InOrderedArguments);
+	[[nodiscard]] static UE_STRING_CLASS Format(const FmtCharType* InFormatString, const FStringFormatOrderedArguments& InOrderedArguments)
+	{
+		return FormatImpl((const ElementType*)InFormatString, InOrderedArguments);
+	}
+#ifdef UE_STRING_PRINTF_FMT_CHARTYPE2
+	[[nodiscard]] static UE_STRING_CLASS Format(const FmtCharType2* InFormatString, const FStringFormatOrderedArguments& InOrderedArguments)
+	{
+		return FormatImpl((const ElementType*)InFormatString, InOrderedArguments);
+	}
+#endif
+
+private:
+	static CORE_API UE_STRING_CLASS FormatImpl(const ElementType* InFormatString, const PREPROCESSOR_JOIN(UE_STRING_CLASS, FormatNamedArguments)& InNamedArguments);
+	static CORE_API UE_STRING_CLASS FormatImpl(const ElementType* InFormatString, const FStringFormatOrderedArguments& InOrderedArguments);
+public:
 
 	/** Returns a string containing only the Ch character */
 	[[nodiscard]] static CORE_API UE_STRING_CLASS Chr( ElementType Ch );

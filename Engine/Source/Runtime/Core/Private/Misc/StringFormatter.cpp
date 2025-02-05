@@ -511,37 +511,37 @@ TStringFormatter<CharType>& GetDefaultFormatter()
 	return DefaultFormatter;
 }
 
-FAnsiString FAnsiString::Format(const ANSICHAR* InFormatString, const FAnsiStringFormatNamedArguments& InNamedArguments)
+FAnsiString FAnsiString::FormatImpl(const ANSICHAR* InFormatString, const FAnsiStringFormatNamedArguments& InNamedArguments)
 {
 	TStringFormatter<ANSICHAR>& DefaultFormatter = GetDefaultFormatter<ANSICHAR>();
 	return DefaultFormatter.Format(InFormatString, InNamedArguments);
 }
 
-FAnsiString FAnsiString::Format(const ANSICHAR* InFormatString, const FStringFormatOrderedArguments& InOrderedArguments)
+FAnsiString FAnsiString::FormatImpl(const ANSICHAR* InFormatString, const FStringFormatOrderedArguments& InOrderedArguments)
 {
 	TStringFormatter<ANSICHAR>& DefaultFormatter = GetDefaultFormatter<ANSICHAR>();
 	return DefaultFormatter.Format(InFormatString, InOrderedArguments);
 }
 
-FString FString::Format(const TCHAR* InFormatString, const FStringFormatNamedArguments& InNamedArguments)
+FString FString::FormatImpl(const TCHAR* InFormatString, const FStringFormatNamedArguments& InNamedArguments)
 {
 	TStringFormatter<TCHAR>& DefaultFormatter = GetDefaultFormatter<TCHAR>();
 	return DefaultFormatter.Format(InFormatString, InNamedArguments);
 }
 
-FString FString::Format(const TCHAR* InFormatString, const FStringFormatOrderedArguments& InOrderedArguments)
+FString FString::FormatImpl(const TCHAR* InFormatString, const FStringFormatOrderedArguments& InOrderedArguments)
 {
 	TStringFormatter<TCHAR>& DefaultFormatter = GetDefaultFormatter<TCHAR>();
 	return DefaultFormatter.Format(InFormatString, InOrderedArguments);
 }
 
-FUtf8String FUtf8String::Format(const UTF8CHAR* InFormatString, const FUtf8StringFormatNamedArguments& InNamedArguments)
+FUtf8String FUtf8String::FormatImpl(const UTF8CHAR* InFormatString, const FUtf8StringFormatNamedArguments& InNamedArguments)
 {
 	TStringFormatter<UTF8CHAR>& DefaultFormatter = GetDefaultFormatter<UTF8CHAR>();
 	return DefaultFormatter.Format(InFormatString, InNamedArguments);
 }
 
-FUtf8String FUtf8String::Format(const UTF8CHAR* InFormatString, const FStringFormatOrderedArguments& InOrderedArguments)
+FUtf8String FUtf8String::FormatImpl(const UTF8CHAR* InFormatString, const FStringFormatOrderedArguments& InOrderedArguments)
 {
 	TStringFormatter<UTF8CHAR>& DefaultFormatter = GetDefaultFormatter<UTF8CHAR>();
 	return DefaultFormatter.Format(InFormatString, InOrderedArguments);
