@@ -443,25 +443,10 @@ FRigVMPinInfo::FRigVMPinInfo(const URigVMPin* InPin, int32 InParentIndex, ERigVM
 	, bIsLazy(InPin->IsLazy() && InPin->IsRootPin())
 {
 	// this method describes the info as currently represented in the model.
-	
 	if (InPin)
 	{
-		const URigVMPin* Pin = InPin;
-		while (Pin)
-		{
-			if (const UUserDefinedStruct* UDStruct = Cast<const UUserDefinedStruct>(Pin->GetCPPTypeObject()))
-			{
-				const FString SubPinPath = InPin->GetSubPinPath(Pin);
-				if (const FProperty* StructProperty = UDStruct->FindPropertyByName(*SubPinPath))
-				{
-					Name = *UDStruct->GetAuthoredNameForField(StructProperty);
-					break;
-				}
-			}
-			Pin = Pin->GetParentPin();
-		}
-
 		CorrectExecuteTypeIndex();
+	
 		DefaultValue = InPin->GetDefaultValue();
 	
 		if(DefaultValue.IsEmpty() && (InPin->IsArray() || InPin->IsStruct()))
@@ -487,11 +472,6 @@ FRigVMPinInfo::FRigVMPinInfo(FProperty* InProperty, ERigVMPinDirection InDirecti
 	, bIsLazy(false)
 {
 	// this method describes the info as needed based on the property structure
-
-	if (const UUserDefinedStruct* UDStruct = Cast<const UUserDefinedStruct>(Property->GetOwnerStruct()))
-	{
-		Name = *UDStruct->GetAuthoredNameForField(InProperty);
-	}
 
 	if (Direction == ERigVMPinDirection::Invalid)
 	{
