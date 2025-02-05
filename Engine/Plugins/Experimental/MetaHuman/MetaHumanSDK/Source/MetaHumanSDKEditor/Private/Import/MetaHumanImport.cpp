@@ -9,6 +9,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/AssetData.h"
+#include "Editor/EditorEngine.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
@@ -18,12 +19,14 @@
 #include "Internationalization/Text.h"
 #include "JsonObjectConverter.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/FileHelper.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopedSlowTask.h"
 #include "PackageTools.h"
+#include "Subsystems/EditorAssetSubsystem.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/Linker.h"
 #include "UObject/Object.h"
@@ -32,6 +35,8 @@
 
 #define LOCTEXT_NAMESPACE "MetaHumanImport"
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanImport, Log, All)
+
+extern UNREALED_API UEditorEngine* GEditor;
 
 namespace UE::MetaHuman
 {
@@ -379,10 +384,11 @@ void FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportDescription& Import
 		}
 	}
 
+	const FInstalledMetaHuman TargetMetaHuman(ImportDescription.CharacterName, ImportPaths.DestinationCharacterFilePath, ImportPaths.DestinationCommonFilePath);
+
 	// If the user is changing the export quality level of the MetaHuman then warn them that they are doing do
 	if (!bIsNewCharacter && ImportDescription.bWarnOnQualityChange)
 	{
-		const FInstalledMetaHuman TargetMetaHuman(ImportDescription.CharacterName, ImportPaths.DestinationCharacterFilePath, ImportPaths.DestinationCommonFilePath);
 		const EMetaHumanQualityLevel SourceQualityLevel = SourceMetaHuman.GetQualityLevel();
 		const EMetaHumanQualityLevel TargetQualityLevel = TargetMetaHuman.GetQualityLevel();
 		if (SourceQualityLevel != TargetQualityLevel)
@@ -480,6 +486,27 @@ void FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportDescription& Import
 
 		// Remove Redirects
 		FCoreRedirects::RemoveRedirectList(Redirects, TEXT("MetaHumanImportTool"));
+	}
+
+	if (SourceMetaHuman.IsUEFN())
+	{
+		// Remove all graphs from the actor blueprint to ensure the MetaHuman blueprint can be validated
+		UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+
+		if (UBlueprint* Blueprint = Cast<UBlueprint>(EditorAssetSubsystem->LoadAsset(TargetMetaHuman.GetRootAsset())))
+		{
+			TArray<UEdGraph*> Graphs;
+			Blueprint->GetAllGraphs(Graphs);
+
+			FBlueprintEditorUtils::RemoveGraphs(Blueprint, Graphs);
+
+			if (!Blueprint->bBeingCompiled)
+			{
+				FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipGarbageCollection);
+			}
+
+			EditorAssetSubsystem->SaveLoadedAsset(Blueprint);
+		}
 	}
 }
 }

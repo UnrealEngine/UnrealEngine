@@ -166,12 +166,17 @@ public:
 		return Version;
 	}
 
+	bool IsUEFN() const
+	{
+		return CharacterPath.Contains(TEXT("asset_uefn"));
+	}
+
 	EMetaHumanQualityLevel GetQualityLevel() const
 	{
 		if (CharacterPath.Contains(TEXT("Tier0")))
 		{
 			// For UEFN Tier0 is High, for UE Tier0 is cinematic
-			if (!CharacterPath.Contains(TEXT("asset_uefn")))
+			if (!IsUEFN())
 			{
 				return EMetaHumanQualityLevel::Cinematic;
 			}
