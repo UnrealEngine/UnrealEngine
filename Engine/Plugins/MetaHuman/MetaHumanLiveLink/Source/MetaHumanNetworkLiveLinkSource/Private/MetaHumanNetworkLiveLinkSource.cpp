@@ -1,0 +1,348 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MetaHumanNetworkLiveLinkSource.h"
+
+#include "Async/Async.h"
+#include "Common/UdpSocketBuilder.h"
+#include "Common/UdpSocketReceiver.h"
+#include "InterpolationProcessor/LiveLinkBasicFrameInterpolateProcessor.h"
+#include "Sockets.h"
+#include "UObject/Package.h"
+
+#include "MetaHumanLiveLinkSourceTypes.h"
+#include "MetaHumanSmoothingPreProcessor.h"
+
+#include "MetaHumanNetworkLiveLinkSourcePacket.h"
+#include "MetaHumanNetworkLiveLinkSubjectSettings.h"
+
+DEFINE_LOG_CATEGORY(LogMetaHumanNetworkLiveLinkSource);
+
+#define LOCTEXT_NAMESPACE "MetaHumanNetworkLiveLinkSource"
+
+FMetaHumanNetworkLiveLinkSource::FMetaHumanNetworkLiveLinkSource(const FString& InControlHost, const uint16 InControlPort)
+	: bIsActive(false)
+	, ControlValueScalingFactor(UINT16_MAX)
+	, ControlHost(InControlHost)
+	, ControlPort(InControlPort)
+{}
+
+FMetaHumanNetworkLiveLinkSource::~FMetaHumanNetworkLiveLinkSource()
+{
+	UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Destroying Source"))
+	Stop();
+}
+
+void FMetaHumanNetworkLiveLinkSource::ReceiveClient(ILiveLinkClient* InClient, FGuid InSourceGuid)
+{
+	LiveLinkClient = InClient;
+	SourceGuid = InSourceGuid;
+	
+	const bool bInitResult = Init();
+	if (!bInitResult)
+	{
+		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Error, TEXT("Failed to initialize"));
+		return;
+	}
+
+	LiveLinkClient->OnLiveLinkSubjectAdded().AddSP(this, &FMetaHumanNetworkLiveLinkSource::SubjectAdded);
+	
+	UdpReceiver->Start();
+	Control->Start();
+	
+	bIsActive = true;
+}
+
+bool FMetaHumanNetworkLiveLinkSource::IsSourceStillValid() const
+{
+	return bIsActive;
+}
+
+bool FMetaHumanNetworkLiveLinkSource::RequestSourceShutdown()
+{
+	Stop();
+	return true;
+}
+
+FText FMetaHumanNetworkLiveLinkSource::GetSourceType() const
+{
+	return LOCTEXT("MetaHumanNetwork", "MetaHuman (Network)");
+}
+
+FText FMetaHumanNetworkLiveLinkSource::GetSourceMachineName() const
+{
+	return Control->GetServerName();
+}
+
+FText FMetaHumanNetworkLiveLinkSource::GetSourceStatus() const
+{
+	// TODO: Extend states
+	return bIsActive ? LOCTEXT("ActiveSourceStatus", "Active") : LOCTEXT("InactiveSourceStatus", "Inactive");
+}
+
+void FMetaHumanNetworkLiveLinkSource::Stop()
+{
+	if (!bIsActive)
+	{
+		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Cannot stop if not active"))
+		return;
+	}
+	
+	UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Stopping"));
+
+	bIsActive = false;
+	
+	Control.Reset();
+	UdpReceiver.Reset();
+
+	UdpSocket.Reset();
+}
+
+bool FMetaHumanNetworkLiveLinkSource::Init()
+{
+	// In reality the packets are between 1KB and 2KB
+	constexpr int32 ReceiveBufferSize = 2048;
+	
+	FSocket* Socket = FUdpSocketBuilder(TEXT("MetaHuman Network Live Link Source UDP Socket"))
+	                  .AsNonBlocking()
+	                  .AsReusable()
+	                  .WithReceiveBufferSize(ReceiveBufferSize)
+	                  .BoundToAddress(FIPv4Address::Any)
+	                  .Build();
+	
+	if (!Socket)
+	{
+		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Error, TEXT("Failed to create UDP socket"));
+		return false;
+	}
+
+	UdpSocket.Reset(Socket);
+
+	UdpReceiver = MakeUnique<FUdpSocketReceiver>(Socket, FTimespan::FromMilliseconds(100), TEXT("FMetaHumanNetworkLiveLinkSourceDataHandler-UdpSocketReceiver"));
+	UdpReceiver->OnDataReceived().BindSP(this, &FMetaHumanNetworkLiveLinkSource::OnDataReceived);
+
+	FMetaHumanNetworkLiveLinkSourceControl::FOnRemoteSubjectsReceived OnRemoteSubjectsReceivedDelegate = FMetaHumanNetworkLiveLinkSourceControl::FOnRemoteSubjectsReceived::CreateSP(this, &FMetaHumanNetworkLiveLinkSource::OnRemoteSubjectsReceived);
+	
+	Control = MakeUnique<FMetaHumanNetworkLiveLinkSourceControl>(
+		SourceGuid,
+		ControlHost,
+		ControlPort,
+		UdpSocket->GetPortNo(),
+		MoveTemp(OnRemoteSubjectsReceivedDelegate));
+
+	return true;
+}
+
+void FMetaHumanNetworkLiveLinkSource::OnDataReceived(const FArrayReaderPtr& InPayload, const FIPv4Endpoint& InEndpoint)
+{
+	UE_LOG(LogMetaHumanNetworkLiveLinkSource, VeryVerbose, TEXT("Read %lld bytes from %s"), InPayload->TotalSize(), *InEndpoint.ToString());
+
+	FMetaHumanNetworkLiveLinkSourcePacket Packet;
+	const bool bReadResult = Packet.Read(InPayload);
+
+	if (bReadResult == false)
+	{
+		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Error, TEXT("Error reading payload"));
+		return;
+	}
+
+	if (bIsActive == false)
+	{
+		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Received valid data but the source is inactive"));
+		return;
+	}
+	
+	ProcessPacket(Packet);
+}
+
+void FMetaHumanNetworkLiveLinkSource::OnRemoteSubjectsReceived(const FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubjects& InRemoteSubjects)
+{
+	RemoteSubjects = InRemoteSubjects;
+	AsyncTask(ENamedThreads::GameThread, [this]() {
+		for (const TPair<FString, FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject>& SubjectPair : RemoteSubjects)
+		{
+			const FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject& RemoteSubject = SubjectPair.Value;
+			const FLiveLinkSubjectKey& LiveLinkSubjectKey = RemoteSubject.LiveLinkSubjectKey;
+			
+			UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Received metadata for subject '%s' with %d control values."), *LiveLinkSubjectKey.SubjectName.ToString(), RemoteSubject.PropertyNames.Num())
+
+			// Check if this live link subject already exists which is the case when loading a pre-set
+			bool bLiveLinkSubjectExists = false;
+			for (const FLiveLinkSubjectKey& ExistingLiveLinkSubjectKey : LiveLinkClient->GetSubjects(true, true))
+			{
+				if (ExistingLiveLinkSubjectKey == LiveLinkSubjectKey)
+				{
+					bLiveLinkSubjectExists = true;
+					break;
+				}
+			}
+
+			if (!bLiveLinkSubjectExists)
+			{
+				// Create Live Link Subject
+				const TSubclassOf<ULiveLinkRole> Role = UMetaHumanLiveLinkSourceRole::StaticClass();
+
+				UMetaHumanNetworkLiveLinkSubjectSettings* SubjectSettings = NewObject<UMetaHumanNetworkLiveLinkSubjectSettings>(GetTransientPackage(), UMetaHumanNetworkLiveLinkSubjectSettings::StaticClass());
+				SubjectSettings->PreProcessors.Add(NewObject<UMetaHumanSmoothingPreProcessor>(SubjectSettings));
+				SubjectSettings->InterpolationProcessor = NewObject<ULiveLinkBasicFrameInterpolationProcessor>(SubjectSettings);
+				SubjectSettings->Role = Role;
+		
+				FLiveLinkSubjectPreset Preset;
+				Preset.Key = LiveLinkSubjectKey;
+				Preset.Role = Role;
+				Preset.Settings = SubjectSettings;
+				Preset.bEnabled = true;
+
+				if (!LiveLinkClient->CreateSubject(Preset))
+				{
+					UE_LOG(LogMetaHumanNetworkLiveLinkSource, Warning, TEXT("Failed to create subject"))
+				}
+			}
+			else
+			{
+				// Push static data to existing subject
+				PushStaticData(LiveLinkSubjectKey, RemoteSubject.PropertyNames);
+			}
+		}
+	});
+}
+
+void FMetaHumanNetworkLiveLinkSource::ProcessPacket(const FMetaHumanNetworkLiveLinkSourcePacket& InPacket)
+{
+	const FString SubjectId = InPacket.GetSubjectId();
+	const FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject* RemoteSubject = RemoteSubjects.Find(SubjectId);
+
+	if (RemoteSubject == nullptr)
+	{
+		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Warning, TEXT("Received packet for unknown subject id: %s"), *SubjectId);
+		return;
+	}
+
+	const FLiveLinkSubjectKey SubjectKey = RemoteSubject->LiveLinkSubjectKey;
+	const FString SubjectName = SubjectKey.SubjectName.ToString();
+	
+	// Check incoming control values count matches our static data
+	const TArray<uint16> ControlValues = InPacket.GetControlValues();
+	const uint32 ControlValueCount = ControlValues.Num();
+	const uint32 ExpectedControlValueCount = RemoteSubject->PropertyNames.Num();
+	
+	if (ControlValueCount != ExpectedControlValueCount)
+	{
+		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Warning, TEXT("Received an unexpected number of control values for subject '%s'. Received %d Expected %d"), *SubjectName, ControlValueCount, ExpectedControlValueCount);
+		Control->RestartConnection();
+		return;
+	}
+
+	// Does static data exist for this subject key?
+	// If not or if the static data is invalid, we are unable to process this packet.
+	const FLiveLinkStaticDataStruct* SubjectStaticData = LiveLinkClient->GetSubjectStaticData_AnyThread(SubjectKey);
+	if (SubjectStaticData == nullptr || !SubjectStaticData->IsValid())
+	{
+		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Packet received for subject '%s' but static data has not yet been set."), *SubjectName);
+		return;
+	}
+	
+	// Push frame data
+	FLiveLinkFrameDataStruct FrameDataStruct = FLiveLinkFrameDataStruct(FMetaHumanLiveLinkSourceFrameData::StaticStruct());
+	FMetaHumanLiveLinkSourceFrameData& FrameData = *FrameDataStruct.Cast<FMetaHumanLiveLinkSourceFrameData>();
+	FrameData.MetaData.SceneTime = InPacket.GetQualifiedFrameTime();
+	PopulatePropertyValues(InPacket.GetControlValues(), FrameData.PropertyValues);
+
+	// Pass on the provided head pose property values if enabled
+	const UMetaHumanNetworkLiveLinkSubjectSettings* SubjectSettings = Cast<UMetaHumanNetworkLiveLinkSubjectSettings>(LiveLinkClient->GetSubjectSettings(SubjectKey));
+	constexpr int32 HeadPoseValueCount = FMetaHumanNetworkLiveLinkSourcePacket::HeadPoseValueCount;
+	TArray<float> HeadPose;
+	if (SubjectSettings->bHeadPose)
+	{
+		HeadPose = InPacket.GetHeadPose();
+			
+		if (HeadPose.Num() != HeadPoseValueCount)
+		{
+			UE_LOG(LogMetaHumanNetworkLiveLinkSource, Error, TEXT("Expected %d head pose values in packet but received %d."), HeadPoseValueCount, HeadPose.Num())
+			return;
+		}
+	}
+	else
+	{
+		HeadPose.Init(0.0, HeadPoseValueCount);
+	}
+	
+	FrameData.PropertyValues.Add(1); // HeadControlSwitch
+
+	// 0 - Roll
+	// 1 - Pitch
+	// 2 - Yaw
+	// 3 - X
+	// 4 - Y
+	// 5 - Z
+	for (const float HeadPoseValue : HeadPose)
+	{
+		FrameData.PropertyValues.Add(HeadPoseValue);
+	}
+
+	FrameData.PropertyValues.Add(1); // MHFDSVersion
+	FrameData.PropertyValues.Add(1); // DisableFaceOverride
+	
+	LiveLinkClient->PushSubjectFrameData_AnyThread(SubjectKey, MoveTemp(FrameDataStruct));
+}
+
+void FMetaHumanNetworkLiveLinkSource::PopulatePropertyValues(const TArray<uint16>& InControlValues, TArray<float>& OutPropertyValues)
+{
+	OutPropertyValues.Reset(InControlValues.Num());
+	for (const uint16 ControlValue : InControlValues)
+	{
+		OutPropertyValues.Add(float(ControlValue) / ControlValueScalingFactor);
+	}
+}
+
+void FMetaHumanNetworkLiveLinkSource::SubjectAdded(FLiveLinkSubjectKey InSubjectKey)
+{
+	if (InSubjectKey.Source != SourceGuid)
+	{
+		return;
+	}
+	
+	const FString& SubjectName = InSubjectKey.SubjectName.ToString();
+	
+	const FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject* RemoteSubject = nullptr;
+	
+	for (const TPair<FString, FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject>& SubjectPair : RemoteSubjects)
+	{
+		const FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject& Subject = SubjectPair.Value;
+		if (Subject.LiveLinkSubjectKey == InSubjectKey)
+		{
+			RemoteSubject = &Subject;
+			break;
+		}
+	}
+	
+	if (RemoteSubject == nullptr)
+	{
+		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Warning, TEXT("Couldn't find remote subject for added live link subject '%s'"), *SubjectName)
+		return;
+	}
+
+	PushStaticData(InSubjectKey, RemoteSubject->PropertyNames);
+}
+
+void FMetaHumanNetworkLiveLinkSource::PushStaticData(const FLiveLinkSubjectKey& InSubjectKey, const TArray<FName> InPropertyNames)
+{
+	FLiveLinkStaticDataStruct StaticDataStruct(FMetaHumanLiveLinkSourceStaticData::StaticStruct());
+	FMetaHumanLiveLinkSourceStaticData& StaticData = *StaticDataStruct.Cast<FMetaHumanLiveLinkSourceStaticData>();
+	StaticData.PropertyNames = InPropertyNames;
+
+	// Add Head Pose Property Names
+	StaticData.PropertyNames.Add("HeadControlSwitch");
+	StaticData.PropertyNames.Add("HeadRoll");
+	StaticData.PropertyNames.Add("HeadPitch");
+	StaticData.PropertyNames.Add("HeadYaw");
+	StaticData.PropertyNames.Add("HeadTranslationX");
+	StaticData.PropertyNames.Add("HeadTranslationY");
+	StaticData.PropertyNames.Add("HeadTranslationZ");
+
+	StaticData.PropertyNames.Add("MHFDSVersion");
+	StaticData.PropertyNames.Add("DisableFaceOverride");
+		
+	LiveLinkClient->PushSubjectStaticData_AnyThread(InSubjectKey, UMetaHumanLiveLinkSourceRole::StaticClass(), MoveTemp(StaticDataStruct));
+}
+
+#undef LOCTEXT_NAMESPACE

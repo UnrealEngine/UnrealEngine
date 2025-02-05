@@ -1,0 +1,31 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0.0",
+	"FriendlyName": "MetaHuman LiveLink API examples",
+	"Description": "Example code of how to use the API to inject images and audio into the MetaHuman realtime animation processing streamed out through Live Link.",
+	"Category": "MetaHuman LiveLink",
+	"CreatedBy": "Epic Games, Inc.",
+	"CreatedByURL": "http://epicgames.com",
+	"DocsURL": "",
+	"MarketplaceURL": "",
+	"SupportURL": "",
+	"EngineVersion": "",
+	"CanContainContent": true,
+	"Installed": true,
+	"Modules": [
+		{
+			"Name": "MetaHumanLiveLinkAPIExamples",
+			"Type": "Runtime",
+			"PlatformAllowList": [ "Win64" ],
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "MetaHumanLiveLink",
+			"PlatformAllowList": [ "Win64" ],
+			"Enabled": true
+		}
+	]
+}

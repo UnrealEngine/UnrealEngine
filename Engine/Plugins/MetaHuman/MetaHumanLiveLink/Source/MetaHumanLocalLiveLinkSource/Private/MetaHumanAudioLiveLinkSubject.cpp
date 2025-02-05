@@ -1,0 +1,70 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MetaHumanAudioLiveLinkSubject.h"
+
+#include "MetaHumanPipelineMediaPlayerUENode.h"
+
+
+
+FMetaHumanAudioLiveLinkSubject::FMetaHumanAudioLiveLinkSubject(ILiveLinkClient* InLiveLinkClient, const FGuid& InSourceGuid, const FName& InSubjectName, UMetaHumanAudioLiveLinkSubjectSettings* InSettings) : FMetaHumanAudioBaseLiveLinkSubject(InLiveLinkClient, InSourceGuid, InSubjectName, InSettings)
+{
+	MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerUENode>("MediaPlayer");
+	MediaPlayer->StartTimeout = InSettings->MediaSourceCreateParams.StartTimeout;
+	MediaPlayer->FormatWaitTime = InSettings->MediaSourceCreateParams.FormatWaitTime;
+	MediaPlayer->SampleTimeout = InSettings->MediaSourceCreateParams.SampleTimeout;
+	MediaPlayer->Play("", -1, -1, InSettings->MediaSourceCreateParams.AudioURL, InSettings->MediaSourceCreateParams.AudioTrack, InSettings->MediaSourceCreateParams.AudioTrackFormat);
+
+	for (UE::MetaHuman::Pipeline::FPin& Pin : MediaPlayer->Pins)
+	{
+		Pin.Address = MediaPlayer->Name + "." + Pin.Name;
+	}
+}
+
+FMetaHumanAudioLiveLinkSubject::~FMetaHumanAudioLiveLinkSubject()
+{
+	MediaPlayer->Close();
+
+	MediaPlayer.Reset();
+}
+
+void FMetaHumanAudioLiveLinkSubject::MediaSamplerMain()
+{
+	TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> PipelineData;
+
+	MediaPlayer->bAbort = GetIsRunningPtr();
+
+	PipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
+	if (!MediaPlayer->Start(PipelineData))
+	{
+		SetError(PipelineData->GetErrorNodeMessage());
+		return;
+	}
+
+	while (IsRunning())
+	{
+		PipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
+		if (!MediaPlayer->Process(PipelineData))
+		{
+			SetError(PipelineData->GetErrorNodeMessage());
+			break;
+		}
+
+		UE::MetaHuman::Pipeline::FAudioDataType Audio = PipelineData->MoveData<UE::MetaHuman::Pipeline::FAudioDataType>(MediaPlayer->Name + ".Audio Out");
+
+		FAudioSample AudioSample;
+		AudioSample.NumChannels = Audio.NumChannels;
+		AudioSample.SampleRate = Audio.SampleRate;
+		AudioSample.NumSamples = Audio.NumSamples;
+		AudioSample.Data = MoveTemp(Audio.Data);
+		AudioSample.Time = PipelineData->GetData<double>(MediaPlayer->Name + TEXT(".Audio Sample Time Out"));
+
+		AddAudioSample(MoveTemp(AudioSample));
+	}
+
+	PipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
+	if (!MediaPlayer->End(PipelineData))
+	{
+		SetError(PipelineData->GetErrorNodeMessage());
+		return;
+	}
+}

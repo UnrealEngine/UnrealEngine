@@ -1,0 +1,42 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MetaHumanAudioBaseLiveLinkSubjectCust.h"
+#include "MetaHumanAudioBaseLiveLinkSubjectSettings.h"
+#include "MetaHumanAudioBaseLiveLinkSubjectMonitorWidget.h"
+
+#include "DetailLayoutBuilder.h"
+#include "DetailCategoryBuilder.h"
+#include "DetailWidgetRow.h"
+
+#define LOCTEXT_NAMESPACE "MetaHumanAudioBaseLiveLinkSource"
+
+
+
+TSharedRef<IDetailCustomization> FMetaHumanAudioBaseLiveLinkSubjectCustomization::MakeInstance()
+{
+	return MakeShared<FMetaHumanAudioBaseLiveLinkSubjectCustomization>();
+}
+
+void FMetaHumanAudioBaseLiveLinkSubjectCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder)
+{
+	TArray<TWeakObjectPtr<UObject>> Objects;
+	InDetailBuilder.GetObjectsBeingCustomized(Objects);
+
+	check(Objects.Num() == 1);
+	UMetaHumanAudioBaseLiveLinkSubjectSettings* Settings = Cast<UMetaHumanAudioBaseLiveLinkSubjectSettings>(Objects[0]);
+
+	IDetailCategoryBuilder& MonitorCategory = InDetailBuilder.EditCategory("Monitor", LOCTEXT("Monitor", "Monitor"), ECategoryPriority::Important);
+
+	MonitorCategory.AddCustomRow(LOCTEXT("Monitor", "Monitor"))
+		.WholeRowContent()
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SMetaHumanAudioBaseLiveLinkSubjectMonitorWidget, Settings)
+			]
+		];
+}
+
+#undef LOCTEXT_NAMESPACE
