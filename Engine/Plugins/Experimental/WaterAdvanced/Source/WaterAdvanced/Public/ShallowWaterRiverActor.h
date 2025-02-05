@@ -83,6 +83,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Shallow Water")
 	TObjectPtr<UTexture2D> BakedWaterSurfaceTexture;
 	
+	UPROPERTY(EditAnywhere, Category = "Shallow Water")
+	TObjectPtr<UTexture2D> BakedFoamTexture;
+
 	//UPROPERTY(EditAnywhere, Category = "Shallow Water")
 	//TObjectPtr<UTexture2D> SignedDistanceToSplineTexture;
 
@@ -143,6 +146,9 @@ protected:
 
 	UPROPERTY(BlueprintReadOnly, VisibleDefaultsOnly, Category = "Shallow Water")
 	TObjectPtr<UTextureRenderTarget2D> BakedWaterSurfaceRT;
+
+	UPROPERTY(BlueprintReadOnly, VisibleDefaultsOnly, Category = "Shallow Water")
+	TObjectPtr<UTextureRenderTarget2D> BakedFoamRT;
 
 	UPROPERTY(BlueprintReadOnly, VisibleDefaultsOnly, Category = "Shallow Water")
 	TObjectPtr<UBakedShallowWaterSimulationComponent> BakedSim;
