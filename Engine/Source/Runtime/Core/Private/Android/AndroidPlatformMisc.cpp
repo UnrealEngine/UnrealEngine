@@ -2331,42 +2331,45 @@ static EDeviceVulkanSupportStatus AttemptVulkanInit(void* VulkanLib)
 
 	//for now we are allowing devices without the timing extension to run with a basic CPU frame pacer.
 #if 0
-	bool bHasVKGoogleDisplayTiming = false;
+	if (FAndroidPlatformRHIFramePacer::CVarAllowFrameTimestamps.GetValueOnAnyThread() != 0)
 	{
-		TArray<VkExtensionProperties> ExtensionProps;
-		do
+		bool bHasVKGoogleDisplayTiming = false;
 		{
-			uint32 Count = 0;
-			Result = vkEnumerateDeviceExtensionProperties(PhysicalDevices[0], nullptr, &Count, nullptr);
+			TArray<VkExtensionProperties> ExtensionProps;
+			do
+			{
+				uint32 Count = 0;
+				Result = vkEnumerateDeviceExtensionProperties(PhysicalDevices[0], nullptr, &Count, nullptr);
+				check(Result >= VK_SUCCESS);
+
+				if (Count > 0)
+				{
+					ExtensionProps.Empty(Count);
+					ExtensionProps.AddUninitialized(Count);
+					Result = vkEnumerateDeviceExtensionProperties(PhysicalDevices[0], nullptr, &Count, ExtensionProps.GetData());
+					check(Result >= VK_SUCCESS);
+				}
+			} while (Result == VK_INCOMPLETE);		
 			check(Result >= VK_SUCCESS);
 
-			if (Count > 0)
+			
+			for (int32 i = 0; i < ExtensionProps.Num(); ++i)
 			{
-				ExtensionProps.Empty(Count);
-				ExtensionProps.AddUninitialized(Count);
-				Result = vkEnumerateDeviceExtensionProperties(PhysicalDevices[0], nullptr, &Count, ExtensionProps.GetData());
-				check(Result >= VK_SUCCESS);
-			}
-		} while (Result == VK_INCOMPLETE);		
-		check(Result >= VK_SUCCESS);
-
-		
-		for (int32 i = 0; i < ExtensionProps.Num(); ++i)
-		{
-			UE_LOG(LogAndroid, Log, TEXT("Checking extension: %s."), ANSI_TO_TCHAR(ExtensionProps[i].extensionName));
-			if (!FCStringAnsi::Strcmp(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME, ExtensionProps[i].extensionName))
-			{
-				bHasVKGoogleDisplayTiming = true;
-				break;
+				UE_LOG(LogAndroid, Log, TEXT("Checking extension: %s."), ANSI_TO_TCHAR(ExtensionProps[i].extensionName));
+				if (!FCStringAnsi::Strcmp(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME, ExtensionProps[i].extensionName))
+				{
+					bHasVKGoogleDisplayTiming = true;
+					break;
+				}
 			}
 		}
-	}
-	if (!bHasVKGoogleDisplayTiming)
-	{
-		vkDestroyInstance(Instance, nullptr);
+		if (!bHasVKGoogleDisplayTiming)
+		{
+			vkDestroyInstance(Instance, nullptr);
 
-		UE_LOG(LogAndroid, Log, TEXT("Vulkan not supported, cannot find VK_GOOGLE_display_timing extension."));
-		return EDeviceVulkanSupportStatus::NotSupported;
+			UE_LOG(LogAndroid, Log, TEXT("Vulkan not supported, cannot find VK_GOOGLE_display_timing extension."));
+			return EDeviceVulkanSupportStatus::NotSupported;
+		}
 	}
 #endif
 
