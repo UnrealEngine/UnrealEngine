@@ -50,36 +50,36 @@ protected:
 
 		UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-		const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+		const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 		UTEST_NOT_NULL("OutputA point data", OutPointData);
+				
+		UTEST_EQUAL("OutputA point count", OutPointData->GetNumPoints(), Parameters.ExpectedPointCount);
 
-		const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
+		const FConstPCGPointValueRanges OutRanges(OutPointData);
 
-		UTEST_EQUAL("OutputA point count", OutPoints.Num(), Parameters.ExpectedPointCount);
-
-		const FVector LocationGetter = (OutPoints[0].BoundsMax - OutPoints[0].BoundsMin) * Parameters.Direction + Parameters.PtTransform.GetLocation();
+		const FVector LocationGetter = (OutRanges.BoundsMaxRange[0] - OutRanges.BoundsMinRange[0]) * Parameters.Direction + Parameters.PtTransform.GetLocation();
 
 		if (Parameters.bCheckLocation)
 		{
-			for (int i = 0; i < OutPoints.Num(); ++i)
+			for (int i = 0; i < OutPointData->GetNumPoints(); ++i)
 			{
-				UTEST_EQUAL("Output Location", OutPoints[i].Transform.GetLocation(), LocationGetter * i);
+				UTEST_EQUAL("Output Location", OutRanges.TransformRange[i].GetLocation(), LocationGetter * i);
 			}
 		}
 		if (Parameters.bCheckRotation)
 		{
-			for (int i = 0; i < OutPoints.Num(); ++i)
+			for (int i = 0; i < OutPointData->GetNumPoints(); ++i)
 			{
-				UTEST_EQUAL("Output Rotation", OutPoints[i].Transform.GetRotation().Rotator(), Parameters.PtTransform.GetRotation().Rotator() * i);
+				UTEST_EQUAL("Output Rotation", OutRanges.TransformRange[i].GetRotation().Rotator(), Parameters.PtTransform.GetRotation().Rotator() * i);
 			}
 		}
 		if (Parameters.bCheckScale)
 		{
 			const FVector ParameterTestScale = Parameters.PtTransform.GetScale3D();
-			for (int i = 0; i < OutPoints.Num(); ++i)
+			for (int i = 0; i < OutPointData->GetNumPoints(); ++i)
 			{
-				UTEST_EQUAL("Output Scale", OutPoints[i].Transform.GetScale3D(), FVector(FMath::Pow(ParameterTestScale.X, i), FMath::Pow(ParameterTestScale.Y, i), FMath::Pow(ParameterTestScale.Z, i)));
+				UTEST_EQUAL("Output Scale", OutRanges.TransformRange[i].GetScale3D(), FVector(FMath::Pow(ParameterTestScale.X, i), FMath::Pow(ParameterTestScale.Y, i), FMath::Pow(ParameterTestScale.Z, i)));
 			}
 		}
 

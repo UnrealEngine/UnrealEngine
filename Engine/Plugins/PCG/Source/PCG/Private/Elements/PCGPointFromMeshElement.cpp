@@ -75,16 +75,16 @@ bool FPCGPointFromMeshElement::ExecuteInternal(FPCGContext* Context) const
 	}
 
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
-	UPCGPointData* OutPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
+	UPCGBasePointData* OutPointData = FPCGContext::NewPointData_AnyThread(Context);
 	Outputs.Emplace_GetRef().Data = OutPointData;
 	
-	TArray<FPCGPoint>& Points = OutPointData->GetMutablePoints();
-	FPCGPoint& Point = Points.Emplace_GetRef();
+	OutPointData->SetNumPoints(1);
 
 	// Capture StaticMesh bounds
 	const FBox StaticMeshBounds = Settings->StaticMesh->GetBoundingBox();
-	Point.BoundsMin = StaticMeshBounds.Min;
-	Point.BoundsMax = StaticMeshBounds.Max;
+
+	OutPointData->SetBoundsMin(StaticMeshBounds.Min);
+	OutPointData->SetBoundsMax(StaticMeshBounds.Max);
 
 	// Write StaticMesh path to MeshPathAttribute
 	check(OutPointData->Metadata);

@@ -7,11 +7,11 @@
 #include "PCGContext.h"
 #include "PCGData.h"
 #include "PCGGraph.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGCollisionShapeData.h"
 #include "Data/PCGIntersectionData.h"
 #include "Data/PCGLandscapeData.h"
 #include "Data/PCGLandscapeSplineData.h"
-#include "Data/PCGPointData.h"
 #include "Data/PCGPrimitiveData.h"
 #include "Data/PCGProjectionData.h"
 #include "Data/PCGSpatialData.h"
@@ -117,7 +117,7 @@ int FPCGGetDataFunctionRegistry::DefaultDataFromActor(FPCGContext* InContext, co
 	AVolume* VolumeActor = !!(InDataFilter & EPCGDataType::Volume) ? Cast<AVolume>(Actor) : nullptr;
 	if (!bParseActor && !!(InDataFilter & EPCGDataType::Point))
 	{
-		UPCGPointData* Data = FPCGContext::NewObject_AnyThread<UPCGPointData>(InContext);
+		UPCGBasePointData* Data = FPCGContext::NewPointData_AnyThread(InContext);
 		Data->InitializeFromActor(Actor, &Output.bSanitizedTagAttributeNames);
 
 		FPCGTaggedData& TaggedData = Output.Collection.TaggedData.Emplace_GetRef();

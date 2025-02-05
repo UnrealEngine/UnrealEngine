@@ -6,7 +6,7 @@
 #include "PCGGraph.h"
 #include "PCGManagedResource.h"
 #include "PCGSubsystem.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Graph/PCGStackContext.h"
 #include "Grid/PCGPartitionActor.h"
@@ -45,7 +45,7 @@ public:
 
 	bool InitializeForData(const UPCGData* InData, UPCGData* OutData)
 	{
-		if (!InData || !InData->IsA<UPCGPointData>())
+		if (!InData || !InData->IsA<UPCGBasePointData>())
 		{
 			return false;
 		}
@@ -59,23 +59,34 @@ public:
 		return SpawnAttributeAccessor.IsValid() && SpawnAttributeKeys.IsValid();
 	}
 
-	void AddToPartitionData(FPCGDataPartitionBase::Element* SelectedElement, const UPCGData* ParentData, int32 Index)
+	void Finalize(const UPCGData* InData, UPCGData* OutData)
 	{
-		// Already checked in initialize that this is a valid cast
-		const UPCGPointData* ParentPointData = static_cast<const UPCGPointData*>(ParentData);
-
-		check(SelectedElement);
-		if (!SelectedElement->PartitionData)
+		const UPCGBasePointData* InPointData = Cast<UPCGBasePointData>(InData);
+		if (!InPointData)
 		{
-			UPCGPointData* PartitionData = NewObject<UPCGPointData>();
-			PartitionData->InitializeFromData(ParentPointData);
-			SelectedElement->PartitionData = PartitionData;
+			return;
 		}
 
-		check(SelectedElement->PartitionData);
-		static_cast<UPCGPointData*>(SelectedElement->PartitionData)->GetMutablePoints().Add(ParentPointData->GetPoints()[Index]);
-	}
+		for (auto& KeyValuePair : ElementMap)
+		{
+			FPCGDataPartitionBase::Element& Element = KeyValuePair.Value;
+			
+			if (!Element.Indices.IsEmpty())
+			{
+				check(!Element.PartitionData);
 
+				UPCGBasePointData* PartitionPointData = FPCGContext::NewPointData_AnyThread(Context);
+				Element.PartitionData = PartitionPointData;
+
+				FPCGInitializeFromDataParams InitializeFromDataParams(InPointData);
+				InitializeFromDataParams.bInheritSpatialData = false;
+				
+				PartitionPointData->InitializeFromDataWithParams(InitializeFromDataParams);
+				PartitionPointData->SetPointsFrom(InPointData, Element.Indices);
+			}
+		}
+	}
+		
 	FPCGDataPartitionBase::Element* Select(int32 Index)
 	{
 		FSoftClassPath ActorPath;
@@ -540,7 +551,7 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 		}
 
 		// First, create target instance transforms
-		const UPCGPointData* PointData = SpatialData->ToPointData(Context);
+		const UPCGBasePointData* PointData = SpatialData->ToBasePointData(Context);
 
 		if (!PointData)
 		{
@@ -548,15 +559,13 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 			continue;
 		}
 
-		const TArray<FPCGPoint>& Points = PointData->GetPoints();
-
-		if (Points.IsEmpty())
+		if (PointData->GetNumPoints() == 0)
 		{
 			PCGE_LOG(Verbose, LogOnly, LOCTEXT("SkippedNoPoints", "Skipped - no points"));
 			continue;
 		}
 
-		auto SpawnOrCollapse = [this, bHasAuthority, &Context, &TargetActor, &Settings](TSubclassOf<AActor> TemplateActorClass, AActor* TemplateActor, FPCGTaggedData& Output, const UPCGPointData* PointData, UPCGPointData* OutPointData)
+		auto SpawnOrCollapse = [this, bHasAuthority, &Context, &TargetActor, &Settings](TSubclassOf<AActor> TemplateActorClass, AActor* TemplateActor, FPCGTaggedData& Output, const UPCGBasePointData* PointData, UPCGBasePointData* OutPointData)
 		{
 			const bool bSpawnedActorsRequireAuthority = (TemplateActor ? TemplateActor->GetIsReplicated() : CastChecked<AActor>(TemplateActorClass->GetDefaultObject())->GetIsReplicated());
 
@@ -570,10 +579,10 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 			}
 		};
 
-		UPCGPointData* OutPointData = nullptr;
+		UPCGBasePointData* OutPointData = nullptr;
 		if (bGenerateOutputsWithActorReference)
 		{
-			OutPointData = NewObject<UPCGPointData>();
+			OutPointData = FPCGContext::NewPointData_AnyThread(Context);
 			OutPointData->InitializeFromData(PointData);
 		}
 
@@ -585,7 +594,7 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 			int32 CurrentPointIndex = 0;
 
 			// Selection is still needed if are fully skipped in order to write to the OutPointData.
-			Selector.SelectMultiple(*Context, PointData, CurrentPointIndex, PointData->GetPoints().Num(), OutPointData);
+			Selector.SelectMultiple(*Context, PointData, CurrentPointIndex, PointData->GetNumPoints(), OutPointData);
 
 			if (!bFullySkippedDueToReuse)
 			{
@@ -594,7 +603,7 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 					FPCGTaggedData PartialInput = Input;
 					PartialInput.Data = Element.Value.PartitionData;
 
-					SpawnOrCollapse(Element.Key, nullptr, PartialInput, static_cast<UPCGPointData*>(Element.Value.PartitionData), OutPointData);
+					SpawnOrCollapse(Element.Key, nullptr, PartialInput, Cast<UPCGBasePointData>(Element.Value.PartitionData), OutPointData);
 
 					// Exception case here: if we've spawned actors but are merging the PCG inputs,
 					// normally this node is taken as a subgraph node (e.g. no need to do anything more than forwarding the inputs)
@@ -685,13 +694,13 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 	}
 }
 
-void FPCGSpawnActorElement::CollapseIntoTargetActor(FPCGSubgraphContext* Context, AActor* TargetActor, TSubclassOf<AActor> TemplateActorClass, const UPCGPointData* PointData) const
+void FPCGSpawnActorElement::CollapseIntoTargetActor(FPCGSubgraphContext* Context, AActor* TargetActor, TSubclassOf<AActor> TemplateActorClass, const UPCGBasePointData* PointData) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSpawnActorElement::ExecuteInternal::CollapseActors);
 	check(Context && TargetActor && PointData);
 
-	const TArray<FPCGPoint>& Points = PointData->GetPoints();
-	if (Points.IsEmpty())
+	const int32 NumPoints = PointData->GetNumPoints();
+	if (NumPoints == 0)
 	{
 		return;
 	}
@@ -735,6 +744,8 @@ void FPCGSpawnActorElement::CollapseIntoTargetActor(FPCGSubgraphContext* Context
 		return true;
 	});
 
+	const TConstPCGValueRange<FTransform> TransformRange = PointData->GetConstTransformValueRange();
+
 	for (const TPair<FPCGISMComponentBuilderParams, TArray<FTransform>>& ISMCBuilderTransforms : MeshDescriptorTransforms)
 	{
 		const FPCGISMComponentBuilderParams& ISMCParams = ISMCBuilderTransforms.Key;
@@ -753,14 +764,13 @@ void FPCGSpawnActorElement::CollapseIntoTargetActor(FPCGSubgraphContext* Context
 		const TArray<FTransform>& ISMCTransforms = ISMCBuilderTransforms.Value;
 
 		TArray<FTransform> Transforms;
-		Transforms.Reserve(Points.Num() * ISMCTransforms.Num());
-		for (int32 PointIndex = 0; PointIndex < Points.Num(); PointIndex++)
+		Transforms.Reserve(NumPoints * ISMCTransforms.Num());
+		for (int32 PointIndex = 0; PointIndex < NumPoints; PointIndex++)
 		{
-			const FPCGPoint& Point = Points[PointIndex];
 			for (int32 TransformIndex = 0; TransformIndex < ISMCTransforms.Num(); TransformIndex++)
 			{
 				const FTransform& Transform = ISMCTransforms[TransformIndex];
-				Transforms.Add(Transform * Point.Transform);
+				Transforms.Add(Transform * TransformRange[PointIndex]);
 			}
 		}
 
@@ -773,14 +783,13 @@ void FPCGSpawnActorElement::CollapseIntoTargetActor(FPCGSubgraphContext* Context
 	}
 }
 
-void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* TargetActor, TSubclassOf<AActor> InTemplateActorClass, AActor* InTemplateActor, FPCGTaggedData& Output, const UPCGPointData* PointData, UPCGPointData* OutPointData) const
+void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* TargetActor, TSubclassOf<AActor> InTemplateActorClass, AActor* InTemplateActor, FPCGTaggedData& Output, const UPCGBasePointData* PointData, UPCGBasePointData* OutPointData) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSpawnActorElement::ExecuteInternal::SpawnActors);
 	check(Context && TargetActor && PointData);
 	check(IsInGameThread());
 
-	const TArray<FPCGPoint>& Points = PointData->GetPoints();
-	if (Points.IsEmpty())
+	if (PointData->GetNumPoints() == 0)
 	{
 		return;
 	}
@@ -790,8 +799,9 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 
 	if (OutPointData)
 	{
-		OutPointOffset = OutPointData->GetMutablePoints().Num();
-		OutPointData->GetMutablePoints().Append(Points);
+		OutPointOffset = OutPointData->GetNumPoints();
+		OutPointData->SetNumPoints(OutPointOffset + PointData->GetNumPoints());
+		PointData->CopyPointsTo(OutPointData, 0, OutPointOffset, PointData->GetNumPoints());
 		ActorReferenceAttribute = OutPointData->MutableMetadata()->FindOrCreateAttribute<FSoftObjectPath>(PCGPointDataConstants::ActorReferenceAttribute, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false, /*bOverwriteIfTypeMismatch=*/false);
 	}
 
@@ -878,7 +888,7 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 
 		if (InputDependenciesCrc.IsValid())
 		{
-			Context->SourceComponent->ForEachManagedResource([&ReusedManagedActorsResource, &InputDependenciesCrc, &Context, NumPoints = Points.Num()](UPCGManagedResource* InResource)
+			Context->SourceComponent->ForEachManagedResource([&ReusedManagedActorsResource, &InputDependenciesCrc, &Context, NumPoints = PointData->GetNumPoints()](UPCGManagedResource* InResource)
 			{
 				if (ReusedManagedActorsResource)
 				{
@@ -909,6 +919,8 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 		// Also set to the output data the actor reference.
 		if (Settings->Option == EPCGSpawnActorOption::NoMerging)
 		{
+			TPCGValueRange<int64> MetadataEntryRange = OutPointData->GetMetadataEntryValueRange();
+
 			const TArray<TSoftObjectPtr<AActor>>& GeneratedActors = ReusedManagedActorsResource->GetConstGeneratedActors();
 			for (int32 i = 0; i < GeneratedActors.Num(); ++i)
 			{
@@ -917,9 +929,9 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 				// Write to out data the actor reference
 				if (OutPointData && ActorReferenceAttribute)
 				{
-					FPCGPoint& OutPoint = OutPointData->GetMutablePoints()[i + OutPointOffset];
-					OutPointData->Metadata->InitializeOnSet(OutPoint.MetadataEntry);
-					ActorReferenceAttribute->SetValue(OutPoint.MetadataEntry, ManagedActorPtr.ToSoftObjectPath());
+					int64& MetadataEntry = MetadataEntryRange[i + OutPointOffset];
+					OutPointData->Metadata->InitializeOnSet(MetadataEntry);
+					ActorReferenceAttribute->SetValue(MetadataEntry, ManagedActorPtr.ToSoftObjectPath());
 				}
 
 				if (bActorsHavePCGComponents)
@@ -958,13 +970,14 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 
 		bool bAllActorOverridesSucceeded = true;
 
-		for (int32 i = 0; i < Points.Num(); ++i)
-		{
-			const FPCGPoint& Point = Points[i];
+		const FConstPCGPointValueRanges ValueRanges(PointData);
+		TPCGValueRange<int64> OutMetadataEntryRange = OutPointData->GetMetadataEntryValueRange();
 
+		for (int32 i = 0; i < PointData->GetNumPoints(); ++i)
+		{
 			bAllActorOverridesSucceeded &= ActorOverrides.Apply(i);
 
-			SpawnDefaultActorParams.Transform = Point.Transform;
+			SpawnDefaultActorParams.Transform = ValueRanges.TransformRange[i];
 			AActor* GeneratedActor = UPCGActorHelpers::SpawnDefaultActor(SpawnDefaultActorParams);
 
 			if (!GeneratedActor)
@@ -974,7 +987,7 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 			}
 
 			// HACK: until UE-62747 is fixed, we have to force set the scale after spawning the actor
-			GeneratedActor->SetActorRelativeScale3D(Point.Transform.GetScale3D());
+			GeneratedActor->SetActorRelativeScale3D(ValueRanges.TransformRange[i].GetScale3D());
 			GeneratedActor->Tags.Append(NewActorTags);
 			PCGHelpers::AttachToParent(GeneratedActor, TargetActor, Settings->AttachOptions, Context, GeneratedActorsFolderPath);
 
@@ -986,7 +999,7 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 				}
 				else if (PostSpawnFunction->IsSignatureCompatibleWith(FunctionPrototypeWithPointAndMetadata))
 				{
-					TPair<FPCGPoint, const UPCGMetadata*> PointAndMetadata = { Point, PointData->ConstMetadata() };
+					TPair<FPCGPoint, const UPCGMetadata*> PointAndMetadata = { ValueRanges.GetPoint(i), PointData->ConstMetadata()};
 					GeneratedActor->ProcessEvent(PostSpawnFunction, &PointAndMetadata);
 				}
 			}
@@ -1001,9 +1014,9 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 			// Write to out data the actor reference
 			if (OutPointData && ActorReferenceAttribute)
 			{
-				FPCGPoint& OutPoint = OutPointData->GetMutablePoints()[i + OutPointOffset];
-				OutPointData->Metadata->InitializeOnSet(OutPoint.MetadataEntry);
-				ActorReferenceAttribute->SetValue(OutPoint.MetadataEntry, FSoftObjectPath(GeneratedActor));
+				int64& MetadataEntry = OutMetadataEntryRange[i + OutPointOffset];
+				OutPointData->Metadata->InitializeOnSet(MetadataEntry);
+				ActorReferenceAttribute->SetValue(MetadataEntry, FSoftObjectPath(GeneratedActor));
 			}
 		}
 
@@ -1014,7 +1027,7 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 
 		Context->SourceComponent->AddToManagedResources(ManagedActors);
 
-		PCGE_LOG(Verbose, LogOnly, FText::Format(LOCTEXT("GenerationInfo", "Generated {0} actors"), Points.Num()));
+		PCGE_LOG(Verbose, LogOnly, FText::Format(LOCTEXT("GenerationInfo", "Generated {0} actors"), PointData->GetNumPoints()));
 	}
 
 	// Setup & Generate on PCG components if needed

@@ -4,7 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGPin.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Helpers/PCGAsync.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/PCGMetadataAccessor.h"
@@ -39,92 +39,125 @@ bool FPCGDuplicatePointElement::ExecuteInternal(FPCGContext* Context) const
 
 	for (int i = 0; i < Inputs.Num(); ++i)
 	{
-		const UPCGPointData* InputPointData = Cast<UPCGPointData>(Inputs[i].Data);
+		const UPCGBasePointData* InputPointData = Cast<UPCGBasePointData>(Inputs[i].Data);
 		if (!InputPointData)
 		{
 			PCGE_LOG(Warning, GraphAndLog, LOCTEXT("InvalidInputPointData", "The input is not point data, skipped."));
 			continue;
 		}
 
-		const TArray<FPCGPoint>& InputPoints = InputPointData->GetPoints();
-
 		// Determines whether or not to include the source point in data
 		const bool bKeepSourcePoint = Settings->bOutputSourcePoint;
 		const int DuplicatesPerPoint = Iterations + (bKeepSourcePoint ? 1 : 0);
-		const int NumIterations = DuplicatesPerPoint * InputPoints.Num();
+		const int NumIterations = DuplicatesPerPoint * InputPointData->GetNumPoints();
 		const int FirstDuplicateIndex = Settings->bOutputSourcePoint ? 0 : 1;
 
 		FPCGTaggedData& Output = Outputs.Add_GetRef(Inputs[i]);
-		if (InputPoints.IsEmpty())
+		if (InputPointData->GetNumPoints() == 0)
 		{
 			Output.Data = InputPointData;
 			return true;
 		}
 
-		UPCGPointData* OutPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
-		OutPointData->InitializeFromData(InputPointData);
-		TArray<FPCGPoint>& OutputPoints = OutPointData->GetMutablePoints();
-		OutputPoints.SetNumUninitialized(NumIterations);
+		UPCGBasePointData* OutPointData = FPCGContext::NewPointData_AnyThread(Context);
+		
+		FPCGInitializeFromDataParams InitializeFromDataParams(InputPointData);
+		InitializeFromDataParams.bInheritSpatialData = false;
+
+		OutPointData->InitializeFromDataWithParams(InitializeFromDataParams);
 		Output.Data = OutPointData;
+
+		auto InitializeFunc = [NumIterations, OutPointData, InputPointData]()
+		{
+			OutPointData->SetNumPoints(NumIterations);
+			OutPointData->AllocateProperties(InputPointData->GetAllocatedProperties() | EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Seed);
+		};
 
 		const FTransform& SourceDuplicateTransform = Settings->PointTransform;
 
 		if (Settings->bDirectionAppliedInRelativeSpace)
 		{
-			auto ProcessPoint = [SourceDuplicateTransform, DuplicatesPerPoint, bKeepSourcePoint, &Direction, &InputPoints, &OutputPoints](const int32 ReadIndex, const int32 WriteIndex)
+			auto ProcessRangeFunc = [SourceDuplicateTransform, DuplicatesPerPoint, bKeepSourcePoint, &Direction, InputPointData, OutPointData](const int32 StartReadIndex, const int32 StartWriteIndex, const int32 Count)
 			{
-				const FPCGPoint& ReadPoint = InputPoints[ReadIndex];
-				TArrayView<FPCGPoint> WritePoints(OutputPoints.GetData() + WriteIndex * DuplicatesPerPoint, DuplicatesPerPoint);
+				const FConstPCGPointValueRanges InRanges(InputPointData);
+				FPCGPointValueRanges OutRanges(OutPointData, /*bAllocate=*/false);
 
-				const FTransform DuplicateAxisTransform = FTransform((ReadPoint.BoundsMax - ReadPoint.BoundsMin) * Direction);
-				const FTransform DuplicateTransform = DuplicateAxisTransform * SourceDuplicateTransform;
-				FTransform CurrentTransform = ReadPoint.Transform;
+				int32 NumWritten = 0;
 
-				int WritePointIndex = 0;
-
-				if (bKeepSourcePoint)
+				for (int32 ReadIndex = StartReadIndex; ReadIndex < StartReadIndex + Count; ++ReadIndex)
 				{
-					WritePoints[WritePointIndex++] = ReadPoint;
-				}
+					const FTransform DuplicateAxisTransform = FTransform((InRanges.BoundsMaxRange[ReadIndex] - InRanges.BoundsMinRange[ReadIndex]) * Direction);
+					const FTransform DuplicateTransform = DuplicateAxisTransform * SourceDuplicateTransform;
+					FTransform CurrentTransform = InRanges.TransformRange[ReadIndex];
 
-				while (WritePointIndex < DuplicatesPerPoint)
-				{
-					FPCGPoint& WritePoint = WritePoints[WritePointIndex++];
-					WritePoint = ReadPoint;
+					int32 LocalWriteIndex = 0;
+					if (bKeepSourcePoint)
+					{
+						const int32 WriteIndex = StartWriteIndex + NumWritten;
+						OutRanges.SetFromValueRanges(WriteIndex, InRanges, ReadIndex);
+						++LocalWriteIndex;
+					}
 
-					CurrentTransform = DuplicateTransform * CurrentTransform;
-					WritePoint.Transform = CurrentTransform;
-					WritePoint.Seed = PCGHelpers::ComputeSeedFromPosition(CurrentTransform.GetLocation());
+					while (LocalWriteIndex < DuplicatesPerPoint)
+					{
+						const int32 WriteIndex = StartWriteIndex + NumWritten + LocalWriteIndex;
+						OutRanges.SetFromValueRanges(WriteIndex, InRanges, ReadIndex);
+						
+						CurrentTransform = DuplicateTransform * CurrentTransform;
+						OutRanges.TransformRange[WriteIndex] = CurrentTransform;
+						OutRanges.SeedRange[WriteIndex] = PCGHelpers::ComputeSeedFromPosition(CurrentTransform.GetLocation());
+
+						++LocalWriteIndex;
+					}
+
+					NumWritten += LocalWriteIndex;
 				}
+				
+				check(NumWritten == Count * DuplicatesPerPoint);
+				return Count;
 			};
 
-			FPCGAsync::AsyncProcessingOneToOneEx(&Context->AsyncState, InputPoints.Num(), /*Initialize=*/[]() {}, ProcessPoint, /*bEnableTimeSlicing=*/false);
+			FPCGAsync::AsyncProcessingOneToOneRangeEx(&Context->AsyncState, InputPointData->GetNumPoints(), InitializeFunc, ProcessRangeFunc, /*bEnableTimeSlicing=*/false);
 		}
 		else
 		{
-			auto ProcessPoint = [SourceDuplicateTransform, FirstDuplicateIndex, OutPointData, InputPointData, &Direction, &InputPoints, &OutputPoints](const int32 ReadIndex, const int32 WriteIndex)
+			auto ProcessRangeFunc = [SourceDuplicateTransform, &Direction, InputPointData, OutPointData, FirstDuplicateIndex](const int32 StartReadIndex, const int32 StartWriteIndex, const int32 Count)
 			{
-				const FPCGPoint& InPoint = InputPoints[ReadIndex % InputPoints.Num()];
-				FPCGPoint& OutputPoint = OutputPoints[WriteIndex];
-				const int DuplicateIndex = FirstDuplicateIndex + ReadIndex / InputPoints.Num();
+				const FConstPCGPointValueRanges InRanges(InputPointData);
+				FPCGPointValueRanges OutRanges(OutPointData, /*bAllocate=*/false);
 
-				OutputPoint = InPoint;
+				int32 NumWritten = 0;
+				const int32 NumInputPoints = InputPointData->GetNumPoints();
 
-				if (DuplicateIndex != 0)
+				for (int32 GlobalReadIndex = StartReadIndex; GlobalReadIndex < StartReadIndex + Count; ++GlobalReadIndex)
 				{
-					const FVector DuplicateLocationOffset = ((OutputPoint.BoundsMax - OutputPoint.BoundsMin) * Direction + SourceDuplicateTransform.GetLocation()) * DuplicateIndex;
-					const FRotator DuplicateRotationOffset = SourceDuplicateTransform.Rotator() * DuplicateIndex;
-					const FVector DuplicateScaleMultiplier = FVector(
-						FMath::Pow(SourceDuplicateTransform.GetScale3D().X, DuplicateIndex), 
-						FMath::Pow(SourceDuplicateTransform.GetScale3D().Y, DuplicateIndex), 
-						FMath::Pow(SourceDuplicateTransform.GetScale3D().Z, DuplicateIndex));
+					const int32 ReadIndex = GlobalReadIndex % NumInputPoints;
+					const int32 WriteIndex = StartWriteIndex + NumWritten;
+					const int DuplicateIndex = FirstDuplicateIndex + GlobalReadIndex / NumInputPoints;
 
-					OutputPoint.Transform = FTransform(DuplicateRotationOffset, DuplicateLocationOffset, DuplicateScaleMultiplier) * InPoint.Transform;
-					OutputPoint.Seed = PCGHelpers::ComputeSeedFromPosition(OutputPoint.Transform.GetLocation());
+					OutRanges.SetFromValueRanges(WriteIndex, InRanges, ReadIndex);
+
+					if (DuplicateIndex != 0)
+					{
+						const FVector DuplicateLocationOffset = ((OutRanges.BoundsMaxRange[WriteIndex] - OutRanges.BoundsMinRange[WriteIndex]) * Direction + SourceDuplicateTransform.GetLocation()) * DuplicateIndex;
+						const FRotator DuplicateRotationOffset = SourceDuplicateTransform.Rotator() * DuplicateIndex;
+						const FVector DuplicateScaleMultiplier = FVector(
+							FMath::Pow(SourceDuplicateTransform.GetScale3D().X, DuplicateIndex),
+							FMath::Pow(SourceDuplicateTransform.GetScale3D().Y, DuplicateIndex),
+							FMath::Pow(SourceDuplicateTransform.GetScale3D().Z, DuplicateIndex));
+
+						OutRanges.TransformRange[WriteIndex] = FTransform(DuplicateRotationOffset, DuplicateLocationOffset, DuplicateScaleMultiplier) * InRanges.TransformRange[ReadIndex];
+						OutRanges.SeedRange[WriteIndex] = PCGHelpers::ComputeSeedFromPosition(OutRanges.TransformRange[WriteIndex].GetLocation());
+					}
+
+					++NumWritten;
 				}
+				
+				check(NumWritten == Count);
+				return Count;
 			};
 
-			FPCGAsync::AsyncProcessingOneToOneEx(&Context->AsyncState, NumIterations, /*Initialize=*/[]() {}, ProcessPoint, /*bEnableTimeSlicing=*/false);
+			FPCGAsync::AsyncProcessingOneToOneRangeEx(&Context->AsyncState, NumIterations, InitializeFunc, ProcessRangeFunc, /*bEnableTimeSlicing=*/false);
 		}
 	}
 

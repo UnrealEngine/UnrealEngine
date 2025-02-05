@@ -104,56 +104,102 @@ bool FPCGCreatePointsElement::ExecuteInternal(FPCGContext* Context) const
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 	FPCGTaggedData& Output = Outputs.Emplace_GetRef();
 
-	UPCGPointData* PointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
+	UPCGBasePointData* PointData = FPCGContext::NewPointData_AnyThread(Context);
 	check(PointData); 
+	PointData->SetNumPoints(PointsToLoopOn.Num());
 
-	TArray<FPCGPoint>& OutputPoints = PointData->GetMutablePoints();
+	// @todo_pcg: Could probably be optimzed by comparing the source points to find the properties that are default but this could also be expensive
+	PointData->AllocateProperties(EPCGPointNativeProperties::All);
+
 	Output.Data = PointData;
+	int32 NumWritten = 0;
 
 	if (Settings->CoordinateSpace == EPCGCoordinateSpace::World)
 	{
+		FPCGPointValueRanges OutValueRanges(PointData, /*bAllocate=*/false);
+
 		if (CullingShape)
 		{
-			OutputPoints.Reserve(PointsToLoopOn.Num());
-
 			for (const FPCGPoint& Point : PointsToLoopOn)
 			{
 				if (CullingShape->GetDensityAtPosition(Point.Transform.GetLocation()) > 0)
 				{
-					OutputPoints.Add(Point);
+					OutValueRanges.SetFromPoint(NumWritten, Point);
+					++NumWritten;
 				}
 			}
 		}
 		else
 		{
-			OutputPoints = PointsToLoopOn;
-		}
-		
-		for (FPCGPoint& Point : OutputPoints)
-		{
-			if (Point.Seed == 0)
+			for (const FPCGPoint& Point : PointsToLoopOn)
 			{
-				// If the seed is the default value, generate a new seed based on the its transform
-				Point.Seed = UPCGBlueprintHelpers::ComputeSeedFromPosition(Point.Transform.GetLocation());
+				OutValueRanges.SetFromPoint(NumWritten, Point);
+				++NumWritten;
 			}
 		}
+
+		for (int32 Index = 0; Index < NumWritten; ++Index)
+		{
+			if (OutValueRanges.SeedRange[Index] == 0)
+			{
+				// If the seed is the default value, generate a new seed based on the its transform
+				OutValueRanges.SeedRange[Index] = UPCGBlueprintHelpers::ComputeSeedFromPosition(OutValueRanges.TransformRange[Index].GetLocation());
+			}
+		}
+
+		PointData->SetNumPoints(NumWritten);
 	}
 	else
 	{
 		check(Settings->CoordinateSpace == EPCGCoordinateSpace::LocalComponent || Settings->CoordinateSpace == EPCGCoordinateSpace::OriginalComponent);
 
-		FPCGAsync::AsyncPointProcessing(Context, PointsToLoopOn.Num(), OutputPoints, [&PointsToLoopOn, &LocalTransform, CullingShape](int32 Index, FPCGPoint& OutPoint)
+		auto MoveDataRangeFunc = [PointData](int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements)
 		{
-			const FPCGPoint& InPoint = PointsToLoopOn[Index];
-			OutPoint = InPoint;
-			OutPoint.Transform *= LocalTransform;
+			PointData->MoveRange(RangeStartIndex, MoveToIndex, NumElements);
+		};
 
-			const int SeedFromPosition = UPCGBlueprintHelpers::ComputeSeedFromPosition(OutPoint.Transform.GetLocation());
-			OutPoint.Seed = (InPoint.Seed == 0 ? SeedFromPosition : PCGHelpers::ComputeSeed(InPoint.Seed, SeedFromPosition));
+		auto FinishedFunc = [PointData](int32 NumWritten)
+		{
+			PointData->SetNumPoints(NumWritten);
+		};
 
-			// Discards all points that are outside the volume
-			return !CullingShape || (CullingShape->GetDensityAtPosition(OutPoint.Transform.GetLocation()) > 0.0f);
-		});
+		auto ProcessRangeFunc = [PointData, &PointsToLoopOn, &LocalTransform, CullingShape](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
+		{
+			int32 NumWritten = 0;
+
+			FPCGPointValueRanges OutValueRanges(PointData, /*bAllocate=*/false);
+
+			for (int32 ReadIndex = StartReadIndex; ReadIndex < StartReadIndex + Count; ++ReadIndex)
+			{
+				const int32 WriteIndex = StartWriteIndex + NumWritten;
+
+				const FPCGPoint& InPoint = PointsToLoopOn[ReadIndex];
+				const FTransform OutTransform = InPoint.Transform * LocalTransform;
+				
+				if (!CullingShape || (CullingShape->GetDensityAtPosition(OutTransform.GetLocation()) > 0.0f))
+				{
+					OutValueRanges.SetFromPoint(WriteIndex, InPoint);
+					OutValueRanges.TransformRange[WriteIndex] = OutTransform;
+
+					const int SeedFromPosition = UPCGBlueprintHelpers::ComputeSeedFromPosition(OutTransform.GetLocation());
+					OutValueRanges.SeedRange[WriteIndex] = (InPoint.Seed == 0 ? SeedFromPosition : PCGHelpers::ComputeSeed(InPoint.Seed, SeedFromPosition));
+
+					++NumWritten;
+				}
+			}
+
+			return NumWritten;
+		};
+
+		FPCGAsync::AsyncProcessingRangeEx(
+			&Context->AsyncState,
+			PointsToLoopOn.Num(),
+			[](){},
+			ProcessRangeFunc,
+			MoveDataRangeFunc,
+			FinishedFunc,
+			/*bEnableTimeSlicing=*/false
+		);
 	}
 
 	return true;

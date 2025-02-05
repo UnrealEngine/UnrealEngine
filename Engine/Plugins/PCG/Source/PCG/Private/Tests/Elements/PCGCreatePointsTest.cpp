@@ -37,21 +37,21 @@ bool FPCGCreatePointsTest_Basic::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("Output point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
+	FConstPCGPointValueRanges OutRanges(OutPointData);
 
-	UTEST_EQUAL("Output point count", OutPoints.Num(), 100);
+	UTEST_EQUAL("Output point count", OutPointData->GetNumPoints(), 100);
 
-	for (int i = 0; i < OutPoints.Num(); ++i)
+	for (int i = 0; i < OutPointData->GetNumPoints(); ++i)
 	{
 		// Seed at 0 will compute a seed depending on the point position
 		static constexpr int32 SeedAtZero = 907633527;
-		UTEST_EQUAL(FString::Format(TEXT("InArray[{0}].Seed is equal to OutArray[{0}].Seed"), { i }), OutPoints[i].Seed, i == 0 ? SeedAtZero : Settings->PointsToCreate[i].Seed);
-		UTEST_EQUAL(FString::Format(TEXT("InArray[{0}].Density is equal to OutArray[{0}].Density"), { i }), OutPoints[i].Density, Settings->PointsToCreate[i].Density);
-		UTEST_EQUAL(FString::Format(TEXT("InArray[{0}].Transform is equal to OutArray[{0}].Transform"), { i }), OutPoints[i].Transform, Settings->PointsToCreate[i].Transform);
+		UTEST_EQUAL(FString::Format(TEXT("InArray[{0}].Seed is equal to OutArray[{0}].Seed"), { i }), OutRanges.SeedRange[i], i == 0 ? SeedAtZero : Settings->PointsToCreate[i].Seed);
+		UTEST_EQUAL(FString::Format(TEXT("InArray[{0}].Density is equal to OutArray[{0}].Density"), { i }), OutRanges.DensityRange[i], Settings->PointsToCreate[i].Density);
+		UTEST_EQUAL(FString::Format(TEXT("InArray[{0}].Transform is equal to OutArray[{0}].Transform"), { i }), OutRanges.TransformRange[i], Settings->PointsToCreate[i].Transform);
 	}
 
 	return true;

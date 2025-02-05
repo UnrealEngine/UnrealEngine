@@ -7,7 +7,7 @@
 #include "PCGCustomVersion.h"
 #include "PCGParamData.h"
 #include "PCGSubsystem.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Data/PCGVolumeData.h"
 #include "Elements/PCGAddComponent.h"
@@ -768,7 +768,7 @@ void FPCGDataFromActorElement::MergeActorsIntoData(FPCGContext* Context, const U
 
 	// At this point in time, the partition actors behave slightly differently, so if we are in the case where
 	// we have one or more partition actors, we'll go through the normal process and do post-processing to merge the point data instead.
-	UPCGPointData* PointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
+	UPCGBasePointData* PointData = FPCGContext::NewPointData_AnyThread(Context);
 
 	bool bHasData = false;
 	bool bAnyAttributeNameWasSanitized = false;
