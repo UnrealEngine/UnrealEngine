@@ -130,7 +130,7 @@ URigVMPin::URigVMPin()
 
 bool URigVMPin::NameEquals(const FString& InName, bool bFollowCoreRedirectors) const
 {
-	if(InName.Equals(GetName()))
+	if(InName.Equals(GetName(), ESearchCase::IgnoreCase))
 	{
 		return true;
 	}
