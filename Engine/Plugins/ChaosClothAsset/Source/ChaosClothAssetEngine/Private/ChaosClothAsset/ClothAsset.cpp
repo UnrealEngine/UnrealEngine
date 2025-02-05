@@ -155,7 +155,9 @@ UChaosClothAsset::UChaosClothAsset(const FObjectInitializer& ObjectInitializer)
 	, MeshModel(MakeShareable(new FSkeletalMeshModel()))
 #endif
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	DataflowInstance.SetDataflowTerminal(TEXT("ClothAssetTerminal"));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Setup a single LOD's Cloth Collection
 	TSharedRef<FManagedArrayCollection>& ClothCollection = GetClothCollections().Emplace_GetRef(MakeShared<FManagedArrayCollection>());
@@ -223,8 +225,10 @@ void UChaosClothAsset::PostLoad()
 #if WITH_EDITORONLY_DATA
 	if (DataflowAsset_DEPRECATED != nullptr)
 	{
-		DataflowInstance.SetDataflowAsset(DataflowAsset_DEPRECATED);
+		SetDataflow(DataflowAsset_DEPRECATED);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		DataflowInstance.SetDataflowTerminal(FName(DataflowTerminal_DEPRECATED));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		DataflowAsset_DEPRECATED = nullptr;
 		DataflowTerminal_DEPRECATED.Empty();
@@ -235,15 +239,11 @@ void UChaosClothAsset::PostLoad()
 #if WITH_EDITOR
 void UChaosClothAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UChaosClothAsset, PhysicsAsset) ||
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UChaosClothAsset, OverlayMaterial))
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UChaosClothAsset, PhysicsAsset))
 	{
 		ReregisterComponents();
 	}
 	Super::PostEditChangeProperty(PropertyChangedEvent);
-	InvalidateDataflowContents();
 }
 #endif // #if WITH_EDITOR
 

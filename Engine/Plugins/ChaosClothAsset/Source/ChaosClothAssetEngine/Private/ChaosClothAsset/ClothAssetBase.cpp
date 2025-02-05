@@ -60,7 +60,9 @@ enum class UChaosClothAssetBase::EAsyncProperties : uint32
 
 UChaosClothAssetBase::UChaosClothAssetBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	, DataflowInstance(this)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, MinQualityLevelLOD(0)
 	, DisableBelowMinLodStripping(FPerPlatformBool(false))
 	, MinLod(0)
@@ -115,8 +117,8 @@ void UChaosClothAssetBase::WriteDataflowContent(const TObjectPtr<UDataflowBaseCo
 {
 	if (const TObjectPtr<UDataflowSkeletalContent> SkeletalContent = Cast<UDataflowSkeletalContent>(DataflowContent))
 	{
-		SkeletalContent->SetDataflowAsset(DataflowInstance.GetDataflowAsset());
-		SkeletalContent->SetDataflowTerminal(DataflowInstance.GetDataflowTerminal().ToString());
+		SkeletalContent->SetDataflowAsset(GetDataflowInstance().GetDataflowAsset());
+		SkeletalContent->SetDataflowTerminal(GetDataflowInstance().GetDataflowTerminal().ToString());
 
 #if WITH_EDITORONLY_DATA
 		SkeletalContent->SetAnimationAsset(GetPreviewSceneAnimation());
@@ -134,6 +136,13 @@ void UChaosClothAssetBase::ReadDataflowContent(const TObjectPtr<UDataflowBaseCon
 		PreviewSceneSkeletalMesh = SkeletalContent->GetSkeletalMesh();
 #endif
 	}
+}
+
+const FDataflowInstance& UChaosClothAssetBase::GetDataflowInstance() const
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return DataflowInstance;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UChaosClothAssetBase::BeginDestroy()
@@ -171,6 +180,38 @@ void UChaosClothAssetBase::Serialize(FArchive& Ar)
 	}
 	Ar << GetRefSkeleton();
 }
+
+void UChaosClothAssetBase::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	bHasDataflowAsset = (GetDataflowInstance().GetDataflowAsset() != nullptr);
+#endif  // WITH_EDITORONLY_DATA
+}
+
+#if WITH_EDITOR
+void UChaosClothAssetBase::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UChaosClothAssetBase, OverlayMaterial))
+	{
+		ReregisterComponents();
+	}
+	else if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UChaosClothAssetBase, DataflowInstance) && 
+		PropertyChangedEvent.GetPropertyName() == FName(TEXT("DataflowAsset")))  // Can't use GET_MEMBER_NAME_CHECKED, because DataflowAsset is private
+	{
+		bHasDataflowAsset = (GetDataflowInstance().GetDataflowAsset() != nullptr);
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// This invalidates the IDataflowContentOwner, not the Dataflow itself
+	InvalidateDataflowContents();
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+#endif // #if WITH_EDITOR
+
 
 FSkeletalMeshLODInfo* UChaosClothAssetBase::GetLODInfo(int32 Index)
 {
@@ -287,6 +328,31 @@ void UChaosClothAssetBase::SetOverlayMaterialMaxDrawDistance(float InMaxDrawDist
 	WaitUntilAsyncPropertyReleased(EAsyncProperties::OverlayMaterialMaxDrawDistance);
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	OverlayMaterialMaxDrawDistance = InMaxDrawDistance;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void UChaosClothAssetBase::SetDataflow(UDataflow* InDataflow)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	DataflowInstance.SetDataflowAsset(InDataflow);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+#if WITH_EDITORONLY_DATA
+	bHasDataflowAsset = (GetDataflowInstance().GetDataflowAsset() != nullptr);
+#endif
+}
+
+UDataflow* UChaosClothAssetBase::GetDataflow()
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return DataflowInstance.GetDataflowAsset();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+const UDataflow* UChaosClothAssetBase::GetDataflow() const
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return DataflowInstance.GetDataflowAsset();
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 

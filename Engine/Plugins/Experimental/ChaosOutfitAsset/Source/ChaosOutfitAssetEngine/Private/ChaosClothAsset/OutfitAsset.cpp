@@ -16,7 +16,9 @@
 UChaosOutfitAsset::UChaosOutfitAsset(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	DataflowInstance.SetDataflowTerminal(TEXT("OutfitAssetTerminal"));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 UChaosOutfitAsset::UChaosOutfitAsset(FVTableHelper& Helper)

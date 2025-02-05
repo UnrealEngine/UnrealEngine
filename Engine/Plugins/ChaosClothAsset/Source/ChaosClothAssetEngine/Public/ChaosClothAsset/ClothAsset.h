@@ -134,14 +134,18 @@ public:
 	UE_DEPRECATED(5.6, "Function will be removed as the DataflowTerminal shouldn't be set by name/string.")
 	void SetDataflowTerminal(const FString& InDataflowTerminal) 
 	{ 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		DataflowInstance.SetDataflowTerminal(FName(*InDataflowTerminal));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/** Return the Dataflow graph asset associated to this cloth asset if any. */
 	UE_DEPRECATED(5.6, "Use GetDataflowInstance() instead")
 	FString GetDataflowTerminal() const 
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return DataflowInstance.GetDataflowTerminal().ToString();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	//~ Begin UChaosClothAssetBase interface
@@ -214,11 +218,11 @@ private:
 	 * This is of limited use since this USkeleton's reference skeleton might not necessarily match the one created for this asset.
 	 * Set by the Dataflow evaluation.
 	 */
-	UPROPERTY(EditAnywhere, Setter = SetSkeleton, Category = Skeleton, Meta = (EditCondition = "DataflowInstance.DataflowAsset == nullptr"))
+	UPROPERTY(EditAnywhere, Setter = SetSkeleton, Category = Skeleton, Meta = (EditCondition = "!bHasDataflowAsset"))
 	TObjectPtr<USkeleton> Skeleton;
 
 	/** Physics asset used for collision. Set by the Dataflow evaluation. */
-	UPROPERTY(EditAnywhere, Category = Collision, Meta = (EditCondition = "DataflowInstance.DataflowAsset == nullptr"))
+	UPROPERTY(EditAnywhere, Category = Collision, Meta = (EditCondition = "!bHasDataflowAsset"))
 	TObjectPtr<UPhysicsAsset> PhysicsAsset;
 
 	/** Whether to blend positions between the skinned/simulated transitions of the cloth render mesh. Only used when not overriden in Dataflow by the ProxyDefomer node. */

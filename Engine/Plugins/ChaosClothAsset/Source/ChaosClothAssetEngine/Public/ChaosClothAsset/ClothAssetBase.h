@@ -68,13 +68,17 @@ public:
 	//~ End IDataflowContentOwner interface 
 
 	//~ Begin IDataflowInstanceInterface interface
-	virtual const FDataflowInstance& GetDataflowInstance() const { return DataflowInstance; };
+	virtual const FDataflowInstance& GetDataflowInstance() const;
 	//~ End IDataflowInstanceInterface interface
 
 	//~ Begin UObject interface
 	virtual void BeginDestroy() override;
 	virtual bool IsReadyForFinishDestroy() override;
 	virtual void Serialize(FArchive& Ar) override;
+	virtual void PostLoad() override;
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
 	//~ End UObject interface
 
 	//~ Begin USkinnedAsset interface
@@ -224,22 +228,13 @@ public:
 	 * Set the Dataflow graph asset for this asset.
 	 * @param InDataflow The new dataflow asset.
 	 */
-	void SetDataflow(UDataflow* InDataflow)
-	{
-		DataflowInstance.SetDataflowAsset(InDataflow);
-	}
+	void SetDataflow(UDataflow* InDataflow);
 
 	/** Return the Dataflow graph asset associated to this asset if any. */
-	UDataflow* GetDataflow()
-	{
-		return DataflowInstance.GetDataflowAsset();
-	}
+	UDataflow* GetDataflow();
 
 	/** Return the Dataflow graph asset associated to this asset if any, const version. */
-	const UDataflow* GetDataflow() const
-	{
-		return DataflowInstance.GetDataflowAsset();
-	}
+	const UDataflow* GetDataflow() const;
 
 #if WITH_EDITORONLY_DATA
 	void SetPreviewSceneSkeletalMesh(class USkeletalMesh* Mesh);
@@ -289,11 +284,12 @@ protected:
 	virtual void FinishBuildInternal(FSkinnedAssetBuildContext& Context) override;
 #endif
 
+	UE_DEPRECATED(5.6, "This property isn't deprecated, but the proper getter and setter should be used instead in oreder to preserve correct behavior.")
 	UPROPERTY(EditAnywhere, Category = "Dataflow")
 	FDataflowInstance DataflowInstance;
 
 	/** List of materials for this cloth asset. Set by the Dataflow evaluation. */
-	UPROPERTY(EditAnywhere, Category = Materials, Meta = (EditCondition = "DataflowInstance.DataflowAsset == nullptr"))
+	UPROPERTY(EditAnywhere, Category = Materials, Meta = (EditCondition = "!bHasDataflowAsset"))
 	TArray<FSkeletalMaterial> Materials;
 
 	/** Struct containing information for each LOD level, such as materials to use, and when use the LOD. Not currently editable or customizable through the Dataflow. */
@@ -343,6 +339,12 @@ protected:
 	/** Reference skeleton created from the provided skeleton asset. */
 	UE_DEPRECATED(5.4, "This must be protected for async build, always use the accessors even internally.")
 	FReferenceSkeleton RefSkeleton;
+
+#if WITH_EDITORONLY_DATA
+	/** Property used in various edit conditions to enable property changes when this asset has no Dataflow asset. */
+	UPROPERTY(Transient)
+	bool bHasDataflowAsset = false;
+#endif
 
 	/** Bounds for this asset. */
 	FBoxSphereBounds Bounds;
