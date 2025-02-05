@@ -11,6 +11,7 @@
 #include "Channels/MovieSceneChannelProxy.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "Evaluation/MovieSceneEvaluationTemplate.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "Misc/FrameRate.h"
 #include "Logging/MessageLog.h"
 #include "MovieSceneTransformTypes.h"
@@ -40,46 +41,46 @@ struct FSubSectionEditorData
 
 	FSubSectionEditorData(EMovieSceneTransformChannel Mask, UMovieSceneSubSection* SubSection)
 	{
-		MetaData[0].SetIdentifiers("Override.Location.X", FCommonChannelData::ChannelX, LocationGroup);
+		MetaData[0].SetIdentifiers("Override.Location.X", AxisDisplayInfo::GetAxisDisplayName(EAxisList::X), LocationGroup);
 		MetaData[0].SubPropertyPath = TEXT("Location.X");
 		MetaData[0].SortOrder = 0;
 		MetaData[0].bEnabled = EnumHasAllFlags(Mask, EMovieSceneTransformChannel::TranslationX);
-		MetaData[0].Color = FCommonChannelData::RedChannelColor;
+		MetaData[0].Color = AxisDisplayInfo::GetAxisColor(EAxisList::X);
 		MetaData[0].bCanCollapseToTrack = false;
 
-		MetaData[1].SetIdentifiers("Override.Location.Y", FCommonChannelData::ChannelY, LocationGroup);
+		MetaData[1].SetIdentifiers("Override.Location.Y", AxisDisplayInfo::GetAxisDisplayName(EAxisList::Y), LocationGroup);
 		MetaData[1].SubPropertyPath = TEXT("Location.Y");
 		MetaData[1].SortOrder = 1;
 		MetaData[1].bEnabled = EnumHasAllFlags(Mask, EMovieSceneTransformChannel::TranslationY);
-		MetaData[1].Color = FCommonChannelData::GreenChannelColor;
+		MetaData[1].Color = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
 		MetaData[1].bCanCollapseToTrack = false;
 		
-		MetaData[2].SetIdentifiers("Override.Location.Z", FCommonChannelData::ChannelZ, LocationGroup);
+		MetaData[2].SetIdentifiers("Override.Location.Z", AxisDisplayInfo::GetAxisDisplayName(EAxisList::Z), LocationGroup);
 		MetaData[2].SubPropertyPath = TEXT("Location.Z");
 		MetaData[2].SortOrder = 2;
 		MetaData[2].bEnabled = EnumHasAllFlags(Mask, EMovieSceneTransformChannel::TranslationZ);
-		MetaData[2].Color = FCommonChannelData::BlueChannelColor;
+		MetaData[2].Color = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
 		MetaData[2].bCanCollapseToTrack = false;
 
-		MetaData[3].SetIdentifiers("Override.Rotation.X", FCommonChannelData::ChannelX, RotationGroup);
+		MetaData[3].SetIdentifiers("Override.Rotation.X", NSLOCTEXT("MovieSceneSubSection", "RotationX", "Roll"), RotationGroup);
 		MetaData[3].SubPropertyPath = TEXT("Rotation.X");
 		MetaData[3].SortOrder = 3;
 		MetaData[3].bEnabled = EnumHasAllFlags(Mask, EMovieSceneTransformChannel::RotationX);
-		MetaData[3].Color = FCommonChannelData::RedChannelColor;
+		MetaData[3].Color = AxisDisplayInfo::GetAxisColor(EAxisList::X);
 		MetaData[3].bCanCollapseToTrack = false;
 
-		MetaData[4].SetIdentifiers("Override.Rotation.Y", FCommonChannelData::ChannelY, RotationGroup);
+		MetaData[4].SetIdentifiers("Override.Rotation.Y", NSLOCTEXT("MovieSceneSubSection", "RotationY", "Pitch"), RotationGroup);
 		MetaData[4].SubPropertyPath = TEXT("Rotation.Y");
 		MetaData[4].SortOrder = 4;
 		MetaData[4].bEnabled = EnumHasAllFlags(Mask, EMovieSceneTransformChannel::RotationY);
-		MetaData[4].Color = FCommonChannelData::GreenChannelColor;
+		MetaData[4].Color = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
 		MetaData[4].bCanCollapseToTrack = false;
 
-		MetaData[5].SetIdentifiers("Override.Rotation.Z", FCommonChannelData::ChannelZ, RotationGroup);
+		MetaData[5].SetIdentifiers("Override.Rotation.Z", NSLOCTEXT("MovieSceneSubSection", "RotationZ", "Yaw"), RotationGroup);
 		MetaData[5].SubPropertyPath = TEXT("Rotation.Z");
 		MetaData[5].SortOrder = 5;
 		MetaData[5].bEnabled = EnumHasAllFlags(Mask, EMovieSceneTransformChannel::RotationZ);
-		MetaData[5].Color = FCommonChannelData::BlueChannelColor;
+		MetaData[5].Color = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
 		MetaData[5].bCanCollapseToTrack = false;
 
 		ExternalValues[0].OnGetExternalValue = [SubSection](UObject& InObject, FTrackInstancePropertyBindings* Bindings) { return GetValue(SubSection, 0); };

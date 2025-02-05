@@ -14,6 +14,7 @@
 #include "Rigs/FKControlRig.h"
 #include "Animation/AnimSequence.h"
 #include "Units/Execution/RigUnit_InverseExecution.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "Misc/ScopedSlowTask.h"
 #include "MovieSceneTimeHelpers.h"
 #include "Animation/AnimSequenceHelpers.h"
@@ -400,16 +401,19 @@ struct FParameterTransformChannelEditorData
 		FString TotalName = NameAsString;
 		FText TransformGroup = FText::Format(NSLOCTEXT("MovieSceneControlParameterRigSection", "MovieSceneControlParameterRigSectionGroupName", "{0}"), GroupName);
 
+		FText LocationDisplayName = NSLOCTEXT("MovieSceneControlParameterRigSection", "Location", "Location");
+		FText ScaleDisplayName = NSLOCTEXT("MovieSceneControlParameterRigSection", "Scale", "Scale");
+
 		{
 			//MetaData[0].SetIdentifiers("Location.X", FCommonChannelData::ChannelX, LocationGroup);
 			TotalName += ".Location.X";
-			MetaData[0].SetIdentifiers(FName(*TotalName), NSLOCTEXT("MovieSceneControlParameterRigSection", "Location.X", "Location.X"), TransformGroup);
+			MetaData[0].SetIdentifiers(FName(*TotalName), FText::Join(FText::FromString(TEXT(".")), LocationDisplayName, AxisDisplayInfo::GetAxisDisplayName(EAxisList::X)), TransformGroup);
 			MetaData[0].IntentName = NSLOCTEXT("MovieSceneControlParameterRigSection", "Location.X", "Location.X");
 			MetaData[0].LongIntentNameFormat = LongIntentFormatStr;
 			TotalName = NameAsString;
 
 			MetaData[0].bEnabled = bEnabledOverride && EnumHasAllFlags(Mask, EMovieSceneTransformChannel::TranslationX);
-			MetaData[0].Color = FCommonChannelData::RedChannelColor;
+			MetaData[0].Color = AxisDisplayInfo::GetAxisColor(EAxisList::X);
 			MetaData[0].SortOrder = SortStartIndex++;
 			MetaData[0].bCanCollapseToTrack = true;
 			for (const FName& PropertyMetaDataKey : PropertyMetaDataKeys)
@@ -419,13 +423,13 @@ struct FParameterTransformChannelEditorData
 
 			//MetaData[1].SetIdentifiers("Location.Y", FCommonChannelData::ChannelY, LocationGroup);
 			TotalName += ".Location.Y";
-			MetaData[1].SetIdentifiers(FName(*TotalName), NSLOCTEXT("MovieSceneControlParameterRigSection", "Location.Y", "Location.Y"), TransformGroup);
+			MetaData[1].SetIdentifiers(FName(*TotalName), FText::Join(FText::FromString(TEXT(".")), LocationDisplayName, AxisDisplayInfo::GetAxisDisplayName(EAxisList::Y)), TransformGroup);
 			MetaData[1].IntentName = NSLOCTEXT("MovieSceneControlParameterRigSection", "Location.Y", "Location.Y");
 			MetaData[1].LongIntentNameFormat = LongIntentFormatStr;
 			TotalName = NameAsString;
 
 			MetaData[1].bEnabled = bEnabledOverride && EnumHasAllFlags(Mask, EMovieSceneTransformChannel::TranslationY);
-			MetaData[1].Color = FCommonChannelData::GreenChannelColor;
+			MetaData[1].Color = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
 			MetaData[1].SortOrder = SortStartIndex++;
 			MetaData[1].bCanCollapseToTrack = true;
 			for (const FName& PropertyMetaDataKey : PropertyMetaDataKeys)
@@ -435,13 +439,13 @@ struct FParameterTransformChannelEditorData
 
 			//MetaData[2].SetIdentifiers("Location.Z", FCommonChannelData::ChannelZ, LocationGroup);
 			TotalName += ".Location.Z";
-			MetaData[2].SetIdentifiers(FName(*TotalName), NSLOCTEXT("MovieSceneControlParameterRigSection", "Location.Z", "Location.Z"), TransformGroup);
+			MetaData[2].SetIdentifiers(FName(*TotalName), FText::Join(FText::FromString(TEXT(".")), LocationDisplayName, AxisDisplayInfo::GetAxisDisplayName(EAxisList::Z)), TransformGroup);
 			MetaData[2].IntentName = NSLOCTEXT("MovieSceneControlParameterRigSection", "Location.Z", "Location.Z");
 			MetaData[2].LongIntentNameFormat = LongIntentFormatStr;
 			TotalName = NameAsString;
 
 			MetaData[2].bEnabled = bEnabledOverride && EnumHasAllFlags(Mask, EMovieSceneTransformChannel::TranslationZ);
-			MetaData[2].Color = FCommonChannelData::BlueChannelColor;
+			MetaData[2].Color = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
 			MetaData[2].SortOrder = SortStartIndex++;
 			MetaData[2].bCanCollapseToTrack = true;
 			for (const FName& PropertyMetaDataKey : PropertyMetaDataKeys)
@@ -458,7 +462,7 @@ struct FParameterTransformChannelEditorData
 			TotalName = NameAsString;
 
 			MetaData[3].bEnabled = bEnabledOverride && EnumHasAllFlags(Mask, EMovieSceneTransformChannel::RotationX);
-			MetaData[3].Color = FCommonChannelData::RedChannelColor;
+			MetaData[3].Color = AxisDisplayInfo::GetAxisColor(EAxisList::X);
 			MetaData[3].SortOrder = SortStartIndex++;
 			MetaData[3].bCanCollapseToTrack = true;
 			for (const FName& PropertyMetaDataKey : PropertyMetaDataKeys)
@@ -474,7 +478,7 @@ struct FParameterTransformChannelEditorData
 			TotalName = NameAsString;
 
 			MetaData[4].bEnabled = bEnabledOverride && EnumHasAllFlags(Mask, EMovieSceneTransformChannel::RotationY);
-			MetaData[4].Color = FCommonChannelData::GreenChannelColor;
+			MetaData[4].Color = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
 			MetaData[4].SortOrder = SortStartIndex++;
 			MetaData[4].bCanCollapseToTrack = true;
 			for (const FName& PropertyMetaDataKey : PropertyMetaDataKeys)
@@ -490,7 +494,7 @@ struct FParameterTransformChannelEditorData
 			TotalName = NameAsString;
 
 			MetaData[5].bEnabled = bEnabledOverride && EnumHasAllFlags(Mask, EMovieSceneTransformChannel::RotationZ);
-			MetaData[5].Color = FCommonChannelData::BlueChannelColor;
+			MetaData[5].Color = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
 			MetaData[5].SortOrder = SortStartIndex++;
 			MetaData[5].bCanCollapseToTrack = true;
 			for (const FName& PropertyMetaDataKey : PropertyMetaDataKeys)
@@ -501,13 +505,13 @@ struct FParameterTransformChannelEditorData
 		{
 			//MetaData[6].SetIdentifiers("Scale.X", FCommonChannelData::ChannelX, ScaleGroup);
 			TotalName += ".Scale.X";
-			MetaData[6].SetIdentifiers(FName(*TotalName), NSLOCTEXT("MovieSceneControlParameterRigSection", "Scale.X", "Scale.X"), TransformGroup);
+			MetaData[6].SetIdentifiers(FName(*TotalName), FText::Join(FText::FromString(TEXT(".")), ScaleDisplayName, AxisDisplayInfo::GetAxisDisplayName(EAxisList::X)), TransformGroup);
 			MetaData[6].IntentName = NSLOCTEXT("MovieSceneControlParameterRigSection", "Scale.X", "Scale.X");
 			MetaData[6].LongIntentNameFormat = LongIntentFormatStr;
 			TotalName = NameAsString;
 
 			MetaData[6].bEnabled = bEnabledOverride && EnumHasAllFlags(Mask, EMovieSceneTransformChannel::ScaleX);
-			MetaData[6].Color = FCommonChannelData::RedChannelColor;
+			MetaData[6].Color = AxisDisplayInfo::GetAxisColor(EAxisList::X);
 			MetaData[6].SortOrder = SortStartIndex++;
 			MetaData[6].bCanCollapseToTrack = true;
 			for (const FName& PropertyMetaDataKey : PropertyMetaDataKeys)
@@ -517,13 +521,13 @@ struct FParameterTransformChannelEditorData
 
 			//MetaData[7].SetIdentifiers("Scale.Y", FCommonChannelData::ChannelY, ScaleGroup);
 			TotalName += ".Scale.Y";
-			MetaData[7].SetIdentifiers(FName(*TotalName), NSLOCTEXT("MovieSceneControlParameterRigSection", "Scale.Y", "Scale.Y"), TransformGroup);
+			MetaData[7].SetIdentifiers(FName(*TotalName), FText::Join(FText::FromString(TEXT(".")), ScaleDisplayName, AxisDisplayInfo::GetAxisDisplayName(EAxisList::Y)), TransformGroup);
 			MetaData[7].IntentName = NSLOCTEXT("MovieSceneControlParameterRigSection", "Scale.Y", "Scale.Y");
 			MetaData[7].LongIntentNameFormat = LongIntentFormatStr;
 			TotalName = NameAsString;
 
 			MetaData[7].bEnabled = bEnabledOverride && EnumHasAllFlags(Mask, EMovieSceneTransformChannel::ScaleY);
-			MetaData[7].Color = FCommonChannelData::GreenChannelColor;
+			MetaData[7].Color = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
 			MetaData[7].SortOrder = SortStartIndex++;
 			MetaData[7].bCanCollapseToTrack = true;
 			for (const FName& PropertyMetaDataKey : PropertyMetaDataKeys)
@@ -533,13 +537,13 @@ struct FParameterTransformChannelEditorData
 
 			//MetaData[8].SetIdentifiers("Scale.Z", FCommonChannelData::ChannelZ, ScaleGroup);
 			TotalName += ".Scale.Z";
-			MetaData[8].SetIdentifiers(FName(*TotalName), NSLOCTEXT("MovieSceneControlParameterRigSection", "Scale.Z", "Scale.Z"), TransformGroup);
+			MetaData[8].SetIdentifiers(FName(*TotalName), FText::Join(FText::FromString(TEXT(".")), ScaleDisplayName, AxisDisplayInfo::GetAxisDisplayName(EAxisList::Z)), TransformGroup);
 			MetaData[8].IntentName = NSLOCTEXT("MovieSceneControlParameterRigSection", "Scale.Z", "Scale.Z");
 			MetaData[8].LongIntentNameFormat = LongIntentFormatStr;
 			TotalName = NameAsString;
 
 			MetaData[8].bEnabled = bEnabledOverride && EnumHasAllFlags(Mask, EMovieSceneTransformChannel::ScaleZ);
-			MetaData[8].Color = FCommonChannelData::BlueChannelColor;
+			MetaData[8].Color = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
 			MetaData[8].SortOrder = SortStartIndex++;
 			MetaData[8].bCanCollapseToTrack = true;
 			for (const FName& PropertyMetaDataKey : PropertyMetaDataKeys)
