@@ -445,6 +445,7 @@ ULightComponent::ULightComponent(const FObjectInitializer& ObjectInitializer)
 	ContactShadowLengthInWS = false;
 	ContactShadowCastingIntensity = 1.0f;
 	ContactShadowNonCastingIntensity = 0.0f;
+	bCastFirstPersonSelfShadow = false;
 	bAllowMegaLights = true;
 	MegaLightsShadowMethod = EMegaLightsShadowMethod::Default;
 	bUseIESBrightness = false;
@@ -760,6 +761,7 @@ void ULightComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 		PropertyName != GET_MEMBER_NAME_STRING_CHECKED(ULightComponent, ContactShadowCastingIntensity) &&
 		PropertyName != GET_MEMBER_NAME_STRING_CHECKED(ULightComponent, ContactShadowNonCastingIntensity) &&
 		PropertyName != GET_MEMBER_NAME_STRING_CHECKED(ULightComponent, ContactShadowLengthInWS) &&
+		PropertyName != GET_MEMBER_NAME_STRING_CHECKED(ULightComponent, bCastFirstPersonSelfShadow) &&
 		PropertyName != GET_MEMBER_NAME_STRING_CHECKED(ULightComponent, bEnableLightShaftBloom) &&
 		PropertyName != GET_MEMBER_NAME_STRING_CHECKED(ULightComponent, BloomScale) &&
 		PropertyName != GET_MEMBER_NAME_STRING_CHECKED(ULightComponent, BloomThreshold) &&

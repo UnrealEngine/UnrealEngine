@@ -1,0 +1,36 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "RendererInterface.h"
+#include "RenderGraphResources.h"
+
+class FLightSceneInfo;
+struct FMinimalSceneTextures;
+
+// Light independent inputs required for rendering first person self-shadow.
+struct FFirstPersonSelfShadowInputs
+{
+	struct FDownsampledTextures
+	{
+		FIntPoint Resolution = FIntPoint::ZeroValue;
+		FRDGTextureRef Normals = nullptr;
+		FRDGTextureRef DepthStencil = nullptr;
+	};
+	const FMinimalSceneTextures* SceneTextures = nullptr;
+	TArray<FDownsampledTextures, TInlineAllocator<4>> DownsampledInputs;
+};
+
+// Whether to render first person self-shadow at all.
+bool ShouldRenderFirstPersonSelfShadow(const FSceneViewFamily& ViewFamily);
+
+// Whether to render first person self-shadow for a particular light.
+bool ShouldRenderFirstPersonSelfShadowForLight(const FSceneViewFamily& ViewFamily, const FLightSceneInfo& LightSceneInfo);
+
+// Creates the required light independent inputs for RenderFirstPersonSelfShadow().
+FFirstPersonSelfShadowInputs CreateFirstPersonSelfShadowInputs(FRDGBuilder& GraphBuilder, const TArray<FViewInfo>& Views, const FMinimalSceneTextures& SceneTextures);
+
+// Renders first person self-shadow for the passed in light to the given ScreenShadowMaskTexture. Self-shadow is achieved by doing screen space shadow traces for first person pixels in the GBuffer.
+void RenderFirstPersonSelfShadow(FRDGBuilder& GraphBuilder, const TArray<FViewInfo>& Views, FRDGTextureRef ScreenShadowMaskTexture, const FFirstPersonSelfShadowInputs& Inputs, const FLightSceneInfo& LightSceneInfo);
+

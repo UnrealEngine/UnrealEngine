@@ -16,6 +16,7 @@
 #include "VirtualShadowMaps/VirtualShadowMapProjection.h"
 #include "Shadows/ShadowSceneRenderer.h"
 #include "Shadows/ScreenSpaceShadows.h"
+#include "Shadows/FirstPersonSelfShadow.h"
 #include "RenderCore.h"
 #include "TranslucentLighting.h"
 #include "MobileBasePassRendering.h"
@@ -1991,6 +1992,13 @@ FDeferredShadingSceneRenderer
  */
 bool FSceneRenderer::CheckForProjectedShadows( const FLightSceneInfo* LightSceneInfo ) const
 {
+	// First person self shadow is currently implemented as screen space shadow but serves as a standalone shadowing solution
+	// for first person primitives as they are not supported by any other shadowing method.
+	if (ShouldRenderFirstPersonSelfShadowForLight(ViewFamily, *LightSceneInfo))
+	{
+		return true;
+	}
+
 	// If light has ray-traced occlusion enabled, then it will project some shadows. No need 
 	// for doing a lookup through shadow maps data
 	const FLightOcclusionType LightOcclusionType = GetLightOcclusionType(*LightSceneInfo->Proxy, ViewFamily);

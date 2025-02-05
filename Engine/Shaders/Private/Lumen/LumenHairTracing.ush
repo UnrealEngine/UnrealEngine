@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "../Common.ush"
+#include "../HZBTracing.ush"
 
 ////////////////////////////////////////////////////////////////////////////////
 // Screen tracing 
@@ -29,7 +30,7 @@ void TraceHairScreen(
 	inout float3 OutLastVisibleScreenUV,
 	inout float OutHitTileZ)
 {
-	InternalTraceScreen(
+	TraceHZB(
 		HairStrands.HairOnlyDepthTexture,
 		HairStrands.HairOnlyDepthClosestHZBTexture,
 		HZBBaseTexelSize,
