@@ -31,6 +31,7 @@ private:
 		const TArray<FPCGGraphTask>& InCompiledTasks,
 		const TSet<FPCGTaskId>& InGPUCompatibleTaskIds,
 		const FTaskToSuccessors& InTaskSuccessors,
+		const TMap<FPCGTaskId, UPCGComputeKernel*>& InTaskIdToKernel,
 		TArray<uint32>& OutIslandIDs);
 
 	/** Outputs sets of task IDs, where each set is GPU nodes that can be compiled into a compute graph and dispatched together. */
@@ -38,6 +39,7 @@ private:
 		const TArray<FPCGGraphTask>& InCompiledTasks,
 		const FTaskToSuccessors& InTaskSuccessors,
 		const TSet<FPCGTaskId>& InGPUCompatibleTaskIds,
+		const TMap<FPCGTaskId, UPCGComputeKernel*>& InTaskIdToKernel,
 		TArray<TSet<FPCGTaskId>>& OutNodeSubsetsToConvertToCFGraph);
 	
 	/** Create a separate task for each GPU kernel emitted by each GPU node. */

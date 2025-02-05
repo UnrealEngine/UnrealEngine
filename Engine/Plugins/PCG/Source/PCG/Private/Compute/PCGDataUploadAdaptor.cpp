@@ -33,11 +33,22 @@ FPCGDataUploadAdaptor::FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, con
 	InputPinLabel = InInputPinLabel;
 	DataBinding = InDataBinding;
 
+	int NumDataForThisPin = 0;
+
 	// Are all our data items coming direct from GPU - and importantly are a complete, single data collection?
 	bool bMultipleBuffersEncountered = false;
 	TSharedPtr<const FPCGProxyForGPUDataCollection> UniqueDataCollection;
 	for (int InputDataIndex = 0; InputDataIndex < DataBinding->InputDataCollection.TaggedData.Num(); ++InputDataIndex)
 	{
+		const FName DataPin = DataBinding->InputDataCollection.TaggedData[InputDataIndex].Pin;
+
+		if (InInputPinLabel != DataPin)
+		{
+			continue;
+		}
+
+		++NumDataForThisPin;
+
 		const UPCGProxyForGPUData* DataGPU = Cast<UPCGProxyForGPUData>(DataBinding->InputDataCollection.TaggedData[InputDataIndex].Data);
 		if (!DataGPU)
 		{
@@ -69,7 +80,7 @@ FPCGDataUploadAdaptor::FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, con
 		}
 	}
 
-	if (UniqueDataCollection && UniqueDataCollection->GetDescription().DataDescs.Num() != DataBinding->InputDataCollection.TaggedData.Num())
+	if (UniqueDataCollection && UniqueDataCollection->GetDescription().DataDescs.Num() != NumDataForThisPin)
 	{
 		// We're not using all the data items from the buffer, no reuse for now.
 		// TODO: Support indirection of data items.
@@ -86,16 +97,21 @@ FPCGDataUploadAdaptor::FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, con
 }
 
 /** Do any preparation work such as data readbacks. Returns true when preparation is complete. */
-bool FPCGDataUploadAdaptor::PrepareData_GameThread(const UPCGDataBinding* InBinding)
+bool FPCGDataUploadAdaptor::PrepareData_GameThread()
 {
-	check(InBinding);
+	UPCGDataBinding* Binding = DataBinding.Get();
+	if (!ensure(Binding))
+	{
+		return true;
+	}
+
 	check(IsInGameThread());
 
 	if (ExternalBufferForReuse)
 	{
-		SourceToTargetAttributeId.Reserve(InBinding->GetAttributeIdRemap().Num());
+		SourceToTargetAttributeId.Reserve(Binding->GetAttributeIdRemap().Num());
 
-		Algo::Transform(InBinding->GetAttributeIdRemap(), SourceToTargetAttributeId, [](const TPair<UPCGDataBinding::FSourceBufferAndAttributeIndex, int32>& Remapping)
+		Algo::Transform(Binding->GetAttributeIdRemap(), SourceToTargetAttributeId, [](const TPair<UPCGDataBinding::FSourceBufferAndAttributeIndex, int32>& Remapping)
 		{
 			const int32 TargetAttributeId = PCGComputeHelpers::GetAttributeIdFromMetadataAttributeIndex(Remapping.Value);
 			const int32 SourceAttributeId = PCGComputeHelpers::GetAttributeIdFromMetadataAttributeIndex(Remapping.Key.Value);
@@ -108,12 +124,6 @@ bool FPCGDataUploadAdaptor::PrepareData_GameThread(const UPCGDataBinding* InBind
 	}
 	else
 	{
-		UPCGDataBinding* Binding = DataBinding.Get();
-		if (!Binding)
-		{
-			return true;
-		}
-
 		const uint64 BufferSize = TargetDataCollectionDesc.ComputePackedSizeBytes();
 		if (PCGComputeHelpers::IsBufferSizeTooLarge(BufferSize))
 		{
@@ -124,6 +134,11 @@ bool FPCGDataUploadAdaptor::PrepareData_GameThread(const UPCGDataBinding* InBind
 
 		for (FPCGTaggedData& TaggedData : Binding->InputDataCollection.TaggedData)
 		{
+			if (TaggedData.Pin != InputPinLabel)
+			{
+				continue;
+			}
+
 			if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(TaggedData.Data))
 			{
 				UPCGProxyForGPUData::FReadbackResult Result = Proxy->GetCPUData(/*InContext=*/nullptr);

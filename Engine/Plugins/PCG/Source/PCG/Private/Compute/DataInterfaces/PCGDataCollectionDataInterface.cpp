@@ -446,20 +446,11 @@ UComputeDataProvider* UPCGDataCollectionDataInterface::CreateDataProvider(TObjec
 	check(ProducerSettings);
 
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
-	check(Binding->Graph);
-
-	FPCGDataCollectionDesc PinDataDesc;
-	ensure(Binding->GetKernelPinDataDesc_GameThread(GraphBindingIndex, PinDataDesc));
-
-	if (PCGComputeHelpers::IsBufferSizeTooLarge(PinDataDesc.ComputePackedSizeBytes()))
-	{
-		return nullptr;
-	}
 
 	UPCGDataCollectionDataProvider* Provider = NewObject<UPCGDataCollectionDataProvider>();
 	Provider->Binding = Binding;
 	Provider->ProducerSettings = ProducerSettings;
-	Provider->PinDesc = MoveTemp(PinDataDesc);
+	Provider->GraphBindingIndex = GraphBindingIndex;
 
 	Provider->ExportMode = bRequiresExport ? EPCGExportMode::ComputeGraphOutput : EPCGExportMode::NoExport;
 
@@ -487,6 +478,26 @@ UComputeDataProvider* UPCGDataCollectionDataInterface::CreateDataProvider(TObjec
 	Provider->OutputPinLabel = OutputPinLabel;
 
 	return Provider;
+}
+
+bool UPCGDataCollectionDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataCollectionDataProvider::PrepareForExecute_GameThread);
+	check(InBinding);
+
+	if (!Super::PrepareForExecute_GameThread(InBinding))
+	{
+		return false;
+	}
+
+	ensure(Binding->GetKernelPinDataDesc_GameThread(GraphBindingIndex, PinDesc));
+
+	if (PCGComputeHelpers::IsBufferSizeTooLarge(PinDesc.ComputePackedSizeBytes()))
+	{
+		PinDesc = {};
+	}
+
+	return true;
 }
 
 FComputeDataProviderRenderProxy* UPCGDataCollectionDataProvider::GetRenderProxy()
@@ -658,7 +669,10 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 	// Initialize with an empty data collection. The kernel may not run, for example if indirect dispatch args end up being 0. This ensures
 	// there is something meaningful to readback.
 	TArray<uint32> PackedDataCollection;
-	PinDesc.WriteHeader(PackedDataCollection);
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataCollectionDataProviderProxy::AllocateResources::WriteHeader);
+		PinDesc.WriteHeader(PackedDataCollection);
+	}
 
 	GraphBuilder.QueueBufferUpload(Buffer, PackedDataCollection.GetData(), PackedDataCollection.Num() * PackedDataCollection.GetTypeSize(), ERDGInitialDataFlags::None);
 

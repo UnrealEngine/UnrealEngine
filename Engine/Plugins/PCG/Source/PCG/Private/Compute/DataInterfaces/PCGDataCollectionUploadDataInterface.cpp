@@ -26,23 +26,29 @@ UComputeDataProvider* UPCGDataCollectionUploadDataInterface::CreateDataProvider(
 
 	UPCGDataProviderDataCollectionUpload* Provider = NewObject<UPCGDataProviderDataCollectionUpload>();
 	Provider->Binding = Binding;
+	Provider->GraphBindingIndex = GraphBindingIndex;
 
 	// Pick the data items from input data collection using any of the compute graph element virtual input pin labels.
 	check(!DownstreamInputPinLabelAliases.IsEmpty());
-
-	ensure(Binding->GetKernelPinDataDesc_GameThread(GraphBindingIndex, Provider->PinDesc));
-
 	Provider->DownstreamInputPinLabels = DownstreamInputPinLabelAliases;
-
-	check(!DownstreamInputPinLabelAliases.IsEmpty());
-	Provider->DataAdaptor = MakeShared<FPCGDataUploadAdaptor>(Binding, Provider->PinDesc, DownstreamInputPinLabelAliases[0]);
 
 	return Provider;
 }
 
-bool UPCGDataProviderDataCollectionUpload::PrepareForExecute_GameThread(const UPCGDataBinding* InBinding)
+bool UPCGDataProviderDataCollectionUpload::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
 {
-	return !DataAdaptor || DataAdaptor->PrepareData_GameThread(InBinding);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataProviderDataCollectionUpload::PrepareForExecute_GameThread);
+	check(InBinding);
+
+	if (!DataAdaptor)
+	{
+		ensure(InBinding->GetKernelPinDataDesc_GameThread(GraphBindingIndex, PinDesc));
+
+		check(!DownstreamInputPinLabels.IsEmpty());
+		DataAdaptor = MakeShared<FPCGDataUploadAdaptor>(InBinding, PinDesc, DownstreamInputPinLabels[0]);
+	}
+
+	return !DataAdaptor || DataAdaptor->PrepareData_GameThread();
 }
 
 FComputeDataProviderRenderProxy* UPCGDataProviderDataCollectionUpload::GetRenderProxy()

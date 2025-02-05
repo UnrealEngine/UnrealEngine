@@ -2,10 +2,9 @@
 
 #pragma once
 
-#include "Compute/PCGDataBinding.h"
+#include "Compute/DataInterfaces/PCGComputeDataInterface.h"
 
-#include "ComputeFramework/ComputeDataInterface.h"
-#include "ComputeFramework/ComputeDataProvider.h"
+#include "Compute/PCGDataBinding.h"
 
 #include "PCGCustomKernelDataInterface.generated.h"
 
@@ -42,14 +41,21 @@ public:
 
 /** Compute Framework Data Provider for each custom compute kernel. */
 UCLASS()
-class UPCGCustomComputeKernelDataProvider : public UComputeDataProvider
+class UPCGCustomComputeKernelDataProvider : public UPCGComputeDataProvider
 {
 	GENERATED_BODY()
 
 public:
+	//~ Begin UPCGComputeDataProvider Interface
+	virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) override;
+	//~ End UPCGComputeDataProvider Interface
+
 	//~ Begin UComputeDataProvider Interface
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	//~ End UComputeDataProvider Interface
+
+	UPROPERTY()
+	TObjectPtr<const UPCGComputeKernel> Kernel = nullptr;
 
 	int32 ThreadCount = -1;
 	uint32 ThreadCountMultiplier = 0;

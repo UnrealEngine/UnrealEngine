@@ -71,6 +71,10 @@ class UPCGDataCollectionDataProvider : public UPCGComputeDataProvider
 	GENERATED_BODY()
 
 public:
+	//~ Begin UPCGComputeDataProvider Interface
+	virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) override;
+	//~ End UPCGComputeDataProvider Interface
+
 	//~ Begin UComputeDataProvider Interface
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	//~ End UComputeDataProvider Interface
@@ -91,7 +95,8 @@ public:
 
 	TWeakObjectPtr<UPCGDataBinding> Binding;
 
-	FPCGDataCollectionDesc PinDesc;
+	UPROPERTY()
+	int32 GraphBindingIndex = INDEX_NONE;
 
 	UPROPERTY()
 	EPCGExportMode ExportMode = EPCGExportMode::NoExport;
@@ -107,6 +112,9 @@ public:
 
 	UPROPERTY()
 	FName OutputPinLabelAlias;
+
+protected:
+	FPCGDataCollectionDesc PinDesc;
 
 private:
 	FOnDataExported OnDataExported;

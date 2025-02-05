@@ -2,10 +2,10 @@
 
 #pragma once
 
-#include "Compute/PCGDataBinding.h"
-
+#include "Compute/DataInterfaces/PCGComputeDataInterface.h"
 #include "ComputeFramework/ComputeDataInterface.h"
-#include "ComputeFramework/ComputeDataProvider.h"
+
+#include "Compute/PCGDataBinding.h"
 
 #include "PCGDataLabelResolverDataInterface.generated.h"
 
@@ -42,14 +42,30 @@ public:
 };
 
 UCLASS()
-class UPCGDataLabelResolverDataProvider : public UComputeDataProvider
+class UPCGDataLabelResolverDataProvider : public UPCGComputeDataProvider
 {
 	GENERATED_BODY()
 
 public:
+	//~ Begin UPCGComputeDataProvider Interface
+	virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) override;
+	//~ End UPCGComputeDataProvider Interface
+
 	//~ Begin UComputeDataProvider Interface
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	//~ End UComputeDataProvider Interface
+
+public:
+	UPROPERTY()
+	TObjectPtr<const UPCGComputeKernel> Kernel;
+
+	/** Label of the pin being resolved. */
+	UPROPERTY()
+	FName PinLabel;
+
+	/** Whether the pin is an input or output pin. */
+	UPROPERTY()
+	bool bIsInput = false;
 
 	/** Map from data ID to data index for accessing the input data collection. */
 	TArray<int32> DataIdToDataIndexMap;

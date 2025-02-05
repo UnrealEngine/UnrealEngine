@@ -83,37 +83,48 @@ void UPCGMetadataPartitionDataInterface::GetHLSL(FString& OutHLSL, FString const
 UComputeDataProvider* UPCGMetadataPartitionDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadataPartitionDataInterface::CreateDataProvider);
-	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
-	check(ProducerKernel);
-	const UPCGMetadataPartitionSettings* Settings = Cast<UPCGMetadataPartitionKernel>(ProducerKernel)->Settings;
-	check(Settings);
 
-	TObjectPtr<UPCGMetaDataPartitionDataProvider> DataProvider = NewObject<UPCGMetaDataPartitionDataProvider>();
+	UPCGMetaDataPartitionDataProvider* DataProvider = NewObject<UPCGMetaDataPartitionDataProvider>();
+	DataProvider->Kernel = ProducerKernel;
+
+	return DataProvider;
+}
+
+bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadataPartitionDataInterface::PrepareForExecute_GameThread);
+	check(InBinding);
+
+	if (!Super::PrepareForExecute_GameThread(InBinding))
+	{
+		return false;
+	}
+
+	const UPCGMetadataPartitionSettings* Settings = Cast<UPCGMetadataPartitionKernel>(Kernel)->Settings;
+	check(Settings);
 
 	if (ensure(Settings->PartitionAttributeSelectors.Num() == 1 && Settings->PartitionAttributeSelectors[0].IsBasicAttribute()))
 	{
 		FPCGDataCollectionDesc InputDataDesc;
-		ensure(Binding->GetKernelPinDataDesc_GameThread(ProducerKernel, PCGPinConstants::DefaultInputLabel, /*bIsInput*/true, InputDataDesc));
+		ensure(InBinding->GetKernelPinDataDesc_GameThread(Kernel, PCGPinConstants::DefaultInputLabel, /*bIsInput*/true, InputDataDesc));
 
-		const int32 PartitionAttributeId = Binding->GetAttributeId(Settings->PartitionAttributeSelectors[0].GetAttributeName(), EPCGKernelAttributeType::StringKey);
+		PartitionAttributeId = InBinding->GetAttributeId(Settings->PartitionAttributeSelectors[0].GetAttributeName(), EPCGKernelAttributeType::StringKey);
 		if (PartitionAttributeId != INDEX_NONE)
 		{
-			InputDataDesc.GetUniqueStringKeyValues(PartitionAttributeId, DataProvider->UniqueStringKeyValues);
+			InputDataDesc.GetUniqueStringKeyValues(PartitionAttributeId, UniqueStringKeyValues);
 		}
 
-		int32 LargestValue = INDEX_NONE;
-		for (int32 Key : DataProvider->UniqueStringKeyValues)
+		MaxAttributeValue = INDEX_NONE;
+		for (int32 Key : UniqueStringKeyValues)
 		{
-			LargestValue = FMath::Max(LargestValue, Key);
+			MaxAttributeValue = FMath::Max(MaxAttributeValue, Key);
 		}
 
-		DataProvider->NumInputData = InputDataDesc.DataDescs.Num();
-		DataProvider->PartitionAttributeId = PartitionAttributeId;
-		DataProvider->NumPartitions = DataProvider->UniqueStringKeyValues.Num();
-		DataProvider->MaxAttributeValue = LargestValue;
+		NumInputData = InputDataDesc.DataDescs.Num();
+		NumPartitions = UniqueStringKeyValues.Num();
 	}
 
-	return DataProvider;
+	return true;
 }
 
 FComputeDataProviderRenderProxy* UPCGMetaDataPartitionDataProvider::GetRenderProxy()

@@ -72,23 +72,31 @@ UComputeDataProvider* UPCGDataLabelResolverDataInterface::CreateDataProvider(TOb
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataLabelResolverDataInterface::CreateDataProvider);
 
+	UPCGDataLabelResolverDataProvider* DataProvider = NewObject<UPCGDataLabelResolverDataProvider>();
+	DataProvider->Kernel = Kernel;
+	DataProvider->PinLabel = PinLabel;
+	DataProvider->bIsInput = bIsInput;
+
+	return DataProvider;
+}
+
+bool UPCGDataLabelResolverDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataLabelResolverDataProvider::PrepareForExecute_GameThread);
+	check(InBinding);
 	check(Kernel);
 
-	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
-	const UPCGComputeGraph* ComputeGraph = Binding->Graph.Get();
+	const UPCGComputeGraph* ComputeGraph = InBinding->Graph.Get();
 	check(ComputeGraph);
 
-	const TArray<FString>& StringTable = Binding->GetStringTable();
+	const TArray<FString>& StringTable = InBinding->GetStringTable();
 
 	FPCGDataCollectionDesc PinDataDesc;
-	ensure(Binding->GetKernelPinDataDesc_GameThread(Kernel, PinLabel, bIsInput, PinDataDesc));
-
-	UPCGDataLabelResolverDataProvider* Provider = NewObject<UPCGDataLabelResolverDataProvider>();
+	ensure(InBinding->GetKernelPinDataDesc_GameThread(Kernel, PinLabel, bIsInput, PinDataDesc));
 
 	const FPCGPinDataLabels* FoundPinDataLabels = ComputeGraph->GetStaticDataLabelsTable().Find(Kernel->GetKernelIndex());
 	if (const FPCGDataLabels* FoundLabels = FoundPinDataLabels ? FoundPinDataLabels->PinToDataLabels.Find(PinLabel) : nullptr)
 	{
-		TArray<int32> DataIdToDataIndexMap;
 		DataIdToDataIndexMap.SetNumUninitialized(FoundLabels->Labels.Num());
 
 		for (int32 LabelIndex = 0; LabelIndex < FoundLabels->Labels.Num(); ++LabelIndex)
@@ -113,7 +121,7 @@ UComputeDataProvider* UPCGDataLabelResolverDataInterface::CreateDataProvider(TOb
 
 			if (DataIdToDataIndexMap[LabelIndex] == INDEX_NONE)
 			{
-				if (TSharedPtr<FPCGContextHandle> Context = Binding->ContextHandle.Pin())
+				if (TSharedPtr<FPCGContextHandle> Context = InBinding->ContextHandle.Pin())
 				{
 					PCG_KERNEL_VALIDATION_ERR(Context->GetContext(), Kernel->GetSettings(), /*bQuiet=*/false, FText::Format(
 						NSLOCTEXT("PCGDataLabelResolver", "LabelDoesNotExist", "Data label '{0}' was not present in the tags on the incoming data."),
@@ -121,11 +129,9 @@ UComputeDataProvider* UPCGDataLabelResolverDataInterface::CreateDataProvider(TOb
 				}
 			}
 		}
-
-		Provider->DataIdToDataIndexMap = MoveTemp(DataIdToDataIndexMap);
 	}
 
-	return Provider;
+	return true;
 }
 
 FComputeDataProviderRenderProxy* UPCGDataLabelResolverDataProvider::GetRenderProxy()

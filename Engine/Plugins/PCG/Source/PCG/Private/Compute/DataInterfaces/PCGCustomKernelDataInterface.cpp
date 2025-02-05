@@ -101,9 +101,8 @@ UComputeDataProvider* UPCGCustomKernelDataInterface::CreateDataProvider(TObjectP
 	check(SourceComponent);
 
 	UPCGCustomComputeKernelDataProvider* Provider = NewObject<UPCGCustomComputeKernelDataProvider>();
-	Provider->ThreadCount = Kernel->ComputeThreadCount(Binding);
+	Provider->Kernel = Kernel;
 	Provider->ThreadCountMultiplier = Kernel->GetThreadCountMultiplier();
-
 	Provider->Seed = static_cast<uint32>(Settings->GetSeed(SourceComponent));
 	Provider->SeedSettings = static_cast<uint32>(Settings->Seed);
 	Provider->SeedComponent = static_cast<uint32>(SourceComponent->Seed);
@@ -111,6 +110,12 @@ UComputeDataProvider* UPCGCustomKernelDataInterface::CreateDataProvider(TObjectP
 	Provider->SourceComponentBounds = SourceComponent->GetGridBounds();
 
 	return Provider;
+}
+
+bool UPCGCustomComputeKernelDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
+{
+	ThreadCount = Kernel->ComputeThreadCount(InBinding);
+	return true;
 }
 
 FComputeDataProviderRenderProxy* UPCGCustomComputeKernelDataProvider::GetRenderProxy()

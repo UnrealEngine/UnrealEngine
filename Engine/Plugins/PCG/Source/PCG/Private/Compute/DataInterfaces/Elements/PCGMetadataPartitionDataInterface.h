@@ -26,14 +26,22 @@ public:
 };
 
 UCLASS()
-class UPCGMetaDataPartitionDataProvider : public UComputeDataProvider
+class UPCGMetaDataPartitionDataProvider : public UPCGComputeDataProvider
 {
 	GENERATED_BODY()
 
 public:
+	//~ Begin UPCGComputeDataProvider Interface
+	virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) override;
+	//~ End UPCGComputeDataProvider Interface
+
 	//~ Begin UComputeDataProvider Interface
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	//~ End UComputeDataProvider Interface
+
+public:
+	UPROPERTY()
+	TObjectPtr<const UPCGComputeKernel> Kernel;
 
 	UPROPERTY()
 	int32 PartitionAttributeId = INDEX_NONE;

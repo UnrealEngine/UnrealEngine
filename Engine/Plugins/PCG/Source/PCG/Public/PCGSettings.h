@@ -516,12 +516,6 @@ public:
 	*/
 	virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const {};
 
-	// TODO - should also move to kernel, but needs flow to be shuffled in the GPU graph compiler.
-	/** [EXPERIMENTAL] Whether compute graphs should be split at the output of this node. Useful for reading back runtime statistics or diagnostic info before continuing.
-	* Note: This API function is subject to change without deprecation.
-	*/
-	virtual bool SplitGraphAtOutput() const { return false; }
-
 	/** [EXPERIMENTAL] Whether to display GPU execution option in node settings UI. 
 	* Note: This API function is subject to change without deprecation.
 	*/
@@ -570,30 +564,30 @@ private:
 #endif
 
 public:
-	UE_DEPRECATED(5.6, "All GPU logic now resides separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
+	UE_DEPRECATED(5.6, "All GPU logic now resides in separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
 	virtual bool IsKernelValid(FPCGContext* InContext = nullptr, bool bQuiet = true) const { return false; }
-	UE_DEPRECATED(5.6, "All GPU logic now resides separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
+	UE_DEPRECATED(5.6, "All GPU logic now resides in separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
 	virtual FString GetCookedKernelSource(const class UPCGComputeGraph* InComputeGraph) const { return FString(); }
-	UE_DEPRECATED(5.6, "All GPU logic now resides separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
+	UE_DEPRECATED(5.6, "All GPU logic now resides in separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
 	virtual void GetKernelAttributeKeys(TArray<struct FPCGKernelAttributeKey>& OutKeys) const {}
-	UE_DEPRECATED(5.6, "All GPU logic now resides separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
+	UE_DEPRECATED(5.6, "All GPU logic now resides in separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
 	virtual void AddStaticCreatedStrings(TArray<FString>& InOutStringTable) const {};
-	UE_DEPRECATED(5.6, "All GPU logic now resides separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
+	UE_DEPRECATED(5.6, "All GPU logic now resides in separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
 	virtual int ComputeKernelThreadCount(const class UPCGDataBinding* Binding) const { return 0; };
-	UE_DEPRECATED(5.6, "All GPU logic now resides separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
+	UE_DEPRECATED(5.6, "All GPU logic now resides in separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
 	bool ComputeOutputPinDataDesc(const FName& OutputPinLabel, const class UPCGDataBinding* InBinding, struct FPCGDataCollectionDesc& OutDesc) const { return false; }
-	UE_DEPRECATED(5.6, "All GPU logic now resides separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
+	UE_DEPRECATED(5.6, "All GPU logic now resides in separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
 	virtual bool ComputeOutputPinDataDesc(const UPCGPin* OutputPin, const class UPCGDataBinding* InBinding, struct FPCGDataCollectionDesc& OutDesc) const { return false; }
-	UE_DEPRECATED(5.6, "All GPU logic now resides separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
+	UE_DEPRECATED(5.6, "All GPU logic now resides in separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
 	virtual bool DoesOutputPinRequireElementCounters(const UPCGPin* OutputPin) const { return false; }
 #if WITH_EDITOR
-	UE_DEPRECATED(5.6, "All GPU logic now resides separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
+	UE_DEPRECATED(5.6, "All GPU logic now resides in separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
 	virtual void CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<class UComputeDataInterface>>& OutDataInterfaces) const {}
-	UE_DEPRECATED(5.6, "All GPU logic now resides separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
+	UE_DEPRECATED(5.6, "All GPU logic now resides in separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
 	virtual void CreateAdditionalOutputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<class UComputeDataInterface>>& OutDataInterfaces) const {}
-	UE_DEPRECATED(5.6, "All GPU logic now resides separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
+	UE_DEPRECATED(5.6, "All GPU logic now resides in separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
 	virtual void CreateAdditionalOutputDataInterfaces(TArray<TObjectPtr<class UComputeDataInterface>>& OutDataInterfaces) const {}
-	UE_DEPRECATED(5.6, "All GPU logic now resides separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
+	UE_DEPRECATED(5.6, "All GPU logic now resides in separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
 	virtual void GetDataLabels(FName InPinLabel, TArray<FString>& OutDataLabels) const {}
 #endif
 };

@@ -19,7 +19,6 @@ public:
 
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
-	virtual bool SplitGraphAtOutput() const override { return true; }
 	virtual bool DisplayExecuteOnGPUSetting() const override { return true; }
 	virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const override;
 	virtual void ApplyDeprecation(UPCGNode* InOutNode) override;

@@ -43,12 +43,13 @@ void FPCGGraphCompilerGPU::LabelConnectedGPUNodeIslands(
 	const TArray<FPCGGraphTask>& InCompiledTasks,
 	const TSet<FPCGTaskId>& InGPUCompatibleTaskIds,
 	const FTaskToSuccessors& InTaskSuccessors,
+	const TMap<FPCGTaskId, UPCGComputeKernel*>& InTaskIdToKernel,
 	TArray<uint32>& OutIslandIDs)
 {
 	OutIslandIDs.SetNumZeroed(InCompiledTasks.Num());
 
 	// Traverses task inputs and successors and assigns the given island ID to each one. Memoized via output OutIslandIDs.
-	auto FloodFillIslandID = [&InCompiledTasks, &InTaskSuccessors, &InGPUCompatibleTaskIds, &OutIslandIDs](FPCGTaskId InTaskId, int InIslandID, FPCGTaskId InTraversedFromTaskId, auto&& RecursiveCall) -> void
+	auto FloodFillIslandID = [&InCompiledTasks, &InTaskSuccessors, &InGPUCompatibleTaskIds, &OutIslandIDs, &InTaskIdToKernel](FPCGTaskId InTaskId, int InIslandID, FPCGTaskId InTraversedFromTaskId, auto&& RecursiveCall) -> void
 	{
 		check(InTaskId != InTraversedFromTaskId);
 
@@ -67,8 +68,8 @@ void FPCGGraphCompilerGPU::LabelConnectedGPUNodeIslands(
 			}
 		}
 
-		const UPCGSettings* Settings = InCompiledTasks[InTaskId].Node ? InCompiledTasks[InTaskId].Node->GetSettings() : nullptr;
-		if (!Settings || !Settings->SplitGraphAtOutput())
+		UPCGComputeKernel* const* FoundKernel = InTaskIdToKernel.Find(InTaskId);
+		if (!FoundKernel || !(*FoundKernel)->SplitGraphAtOutput())
 		{
 			if (const TArray<FPCGTaskId>* Successors = InTaskSuccessors.Find(InTaskId))
 			{
@@ -103,13 +104,14 @@ void FPCGGraphCompilerGPU::CollectGPUNodeSubsets(
 	const TArray<FPCGGraphTask>& InCompiledTasks,
 	const FTaskToSuccessors& InTaskSuccessors,
 	const TSet<FPCGTaskId>& InGPUCompatibleTaskIds,
+	const TMap<FPCGTaskId, UPCGComputeKernel*>& InTaskIdToKernel,
 	TArray<TSet<FPCGTaskId>>& OutNodeSubsetsToConvertToCFGraph)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCompilerGPU::CollectGPUNodeSubsets);
 
 	// Identifies connected sets of GPU nodes, giving each a non-zero ID value.
 	TArray<uint32> ConnectedGPUNodeIslandIDs;
-	LabelConnectedGPUNodeIslands(InCompiledTasks, InGPUCompatibleTaskIds, InTaskSuccessors, ConnectedGPUNodeIslandIDs);
+	LabelConnectedGPUNodeIslands(InCompiledTasks, InGPUCompatibleTaskIds, InTaskSuccessors, InTaskIdToKernel, ConnectedGPUNodeIslandIDs);
 
 	// For every CPU node that has one or more downstream GPU node connected, check for a GPU -> CPU -> GPU pattern where data flows
 	// from a GPU node island to the CPU and then back to the same island. For such cases, we traverse the entire tree of GPU nodes that
@@ -1615,7 +1617,7 @@ void FPCGGraphCompilerGPU::CreateGPUNodes(FPCGGraphCompiler& InOutCompiler, UPCG
 	}
 
 	TArray<TSet<FPCGTaskId>> NodeSubsetsToConvertToCFGraph;
-	CollectGPUNodeSubsets(InOutCompiledTasks, TaskSuccessors, GPUCompatibleTaskIds, NodeSubsetsToConvertToCFGraph);
+	CollectGPUNodeSubsets(InOutCompiledTasks, TaskSuccessors, GPUCompatibleTaskIds, TaskIdToKernel, NodeSubsetsToConvertToCFGraph);
 
 	const uint32 NumComputeGraphs = NodeSubsetsToConvertToCFGraph.Num();
 

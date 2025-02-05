@@ -289,6 +289,32 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		Context->bPrimitiveProxiesValidated = true;
 	}
 
+	// Allow data providers to do early readbacks, which some may use to download analysis results which feed into final data descriptions.
+	if (!Context->bDataProvidersReadbacksComplete)
+	{
+		bool bAllReady = true;
+
+		for (UComputeDataProvider* ComputeDataProvider : Context->ComputeGraphInstance.GetDataProviders())
+		{
+			if (UPCGComputeDataProvider* DataProvider = Cast<UPCGComputeDataProvider>(ComputeDataProvider))
+			{
+				if (!DataProvider->PerformPreExecuteReadbacks_GameThread(Context->DataBinding.Get()))
+				{
+					bAllReady = false;
+				}
+			}
+		}
+
+		if (!bAllReady)
+		{
+			SleepUntilNextFrame(Context);
+			return false;
+		}
+
+		Context->bDataProvidersReadbacksComplete = true;
+	}
+
+	// Prepare data providers for execution.
 	if (!Context->bDataProvidersReady)
 	{
 		bool bAllReady = true;
@@ -309,6 +335,8 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 			SleepUntilNextFrame(Context);
 			return false;
 		}
+
+		Context->bDataProvidersReady = true;
 	}
 
 	// 1. Prepare render resources. In editor, this will trigger shader compile if not compiled already.

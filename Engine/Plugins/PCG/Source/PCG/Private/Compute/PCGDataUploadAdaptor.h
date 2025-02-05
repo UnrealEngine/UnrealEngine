@@ -18,7 +18,7 @@ public:
 	FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, const FPCGDataCollectionDesc& InTargetDataCollectionDesc, FName InInputPinLabel);
 
 	/** Do any preparation work such as data readbacks. Returns true when preparation is complete. */
-	bool PrepareData_GameThread(const UPCGDataBinding* InBinding);
+	bool PrepareData_GameThread();
 
 	FRDGBufferSRVRef GetAttributeRemapBufferSRV(FRDGBuilder& InGraphBuilder);
 

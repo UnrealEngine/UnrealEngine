@@ -71,7 +71,7 @@ bool UPCGMetadataPartitionKernel::IsKernelValid(FPCGContext* InContext, bool bQu
 
 		if (!bAttributePresent)
 		{
-			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, LOCTEXT("MustProvideOnePartitionAttribute", "GPU implementation currently only supports a single partition attribute."));
+			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, LOCTEXT("PartitionAttributeMissing", "Partition attribute was not present in GPU data."));
 			return false;
 		}
 

@@ -40,6 +40,8 @@ public:
 	/** Whether all required primitive proxies have been created. */
 	bool bPrimitiveProxiesValidated = false;
 
+	bool bDataProvidersReadbacksComplete = false;
+
 	bool bDataProvidersReady = false;
 
 	/** Data providers with buffers that are passed to downstream tasks. The buffer will be created on the render thread, and then passed

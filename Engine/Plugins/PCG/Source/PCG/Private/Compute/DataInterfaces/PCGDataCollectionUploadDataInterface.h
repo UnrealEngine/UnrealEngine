@@ -34,7 +34,7 @@ public:
 	//~ End UComputeDataProvider Interface
 
 	//~ Begin UPCGComputeDataProvider Interface
-	virtual bool PrepareForExecute_GameThread(const UPCGDataBinding* InBinding) override;
+	virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) override;
 	//~ End UPCGComputeDataProvider Interface
 
 	TArray<FName> DownstreamInputPinLabels;

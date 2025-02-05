@@ -54,5 +54,9 @@ class UPCGComputeDataProvider : public UComputeDataProvider
 	GENERATED_BODY()
 
 public:
-	virtual bool PrepareForExecute_GameThread(const UPCGDataBinding* InBinding) { return true; }
+	/** Called before PrepareForExecute to allow data providers to do any readbacks and finalize data descriptions. */
+	virtual bool PerformPreExecuteReadbacks_GameThread(UPCGDataBinding* InBinding) { return true; }
+
+	/* Called prior to GetRenderProxy and execution. Any processing of data descriptions should be done here (after PerformPreExecuteReadbacks has been called). */
+	virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) { return true; }
 };

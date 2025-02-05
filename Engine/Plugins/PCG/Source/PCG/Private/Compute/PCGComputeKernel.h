@@ -46,6 +46,9 @@ public:
 
 	/** Create additional output data interfaces to marshal any required output data. */
 	virtual void CreateAdditionalOutputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const {}
+
+	/** Whether compute graphs should be split at the output of this node. Useful for reading back runtime statistics or diagnostic info before continuing. */
+	virtual bool SplitGraphAtOutput() const { return false; }
 #endif
 
 	/** Compute a description of data that will be output from pin InOutputPinLabel. */
