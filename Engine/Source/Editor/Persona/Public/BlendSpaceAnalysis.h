@@ -103,17 +103,11 @@ public:
 	float                   EndTimeFraction = 1.0f;
 };
 
-UCLASS()
-class PERSONA_API ULinearAnalysisProperties : public UAnalysisProperties
+UCLASS(Abstract)
+class PERSONA_API ULinearAnalysisPropertiesBase : public UAnalysisProperties
 {
 	GENERATED_BODY()
 public:
-	void InitializeFromCache(TObjectPtr<UCachedAnalysisProperties> Cache) override;
-	void MakeCache(TObjectPtr<UCachedAnalysisProperties>& Cache, UBlendSpace* BlendSpace) override;
-
-	/** Axis for the analysis function */
-	UPROPERTY(EditAnywhere, DisplayName = "Axis", Category = AnalysisProperties)
-	EAnalysisLinearAxis FunctionAxis = EAnalysisLinearAxis::PlusX;
 
 	/** The bone or socket used for analysis */
 	UPROPERTY(EditAnywhere, DisplayName = "Bone/Socket", Category = AnalysisProperties)
@@ -140,6 +134,20 @@ public:
 	UPROPERTY(EditAnywhere, DisplayName = "End time fraction", Category = AnalysisProperties, meta = (ClampMin = "0", ClampMax = "1"))
 	float EndTimeFraction = 1.0f;
 };
+
+UCLASS()
+class PERSONA_API ULinearAnalysisProperties : public ULinearAnalysisPropertiesBase
+{
+	GENERATED_BODY()
+public:
+	void InitializeFromCache(TObjectPtr<UCachedAnalysisProperties> Cache) override;
+	void MakeCache(TObjectPtr<UCachedAnalysisProperties>& Cache, UBlendSpace* BlendSpace) override;
+
+	/** Axis for the analysis function */
+	UPROPERTY(EditAnywhere, DisplayName = "Axis", Category = AnalysisProperties)
+	EAnalysisLinearAxis FunctionAxis = EAnalysisLinearAxis::PlusX;
+};
+
 
 UCLASS()
 class PERSONA_API UEulerAnalysisProperties : public UAnalysisProperties
@@ -260,17 +268,40 @@ void GetFrameDirs(
 /**
 * Helper to extract the component from the FVector functions
 */
-template<typename FunctionType, typename T>
+template<typename FunctionType>
 static bool CalculateComponentSampleValue(
-	double&                    Result,
-	const FunctionType&        Fn,
-	const UBlendSpace&         BlendSpace, 
-	const T*                   AnalysisProperties, 
-	const UAnimSequence&       Animation,
-	const float                RateScale)
+	double& Result,
+	const FunctionType& Fn,
+	const UBlendSpace& BlendSpace,
+	const ULinearAnalysisProperties* AnalysisProperties,
+	const UAnimSequence& Animation,
+	const float	RateScale)
+{
+	FVector Value = FVector::ZeroVector;
+	int32 ComponentIndex = (int32)AnalysisProperties->FunctionAxis;
+	if (Fn(Value, BlendSpace, AnalysisProperties, Animation, RateScale))
+	{
+		Result = Value | BlendSpaceAnalysis::GetAxisFromTM(FTransform::Identity, AnalysisProperties->FunctionAxis);
+		return true;
+	}
+	return false;
+}
+
+//======================================================================================================================
+/**
+* Helper to extract the component from the FVector functions
+*/
+template<typename FunctionType>
+static bool CalculateComponentSampleValue(
+	double& Result,
+	const FunctionType& Fn,
+	const UBlendSpace& BlendSpace,
+	const UEulerAnalysisProperties* AnalysisProperties,
+	const UAnimSequence& Animation,
+	const float RateScale)
 {
 	FVector Value;
-	int32 ComponentIndex = (int32) AnalysisProperties->FunctionAxis;
+	int32 ComponentIndex = (int32)AnalysisProperties->FunctionAxis; // Roll, Pitch, Yaw -> 0, 1, 2
 	if (Fn(Value, BlendSpace, AnalysisProperties, Animation, RateScale))
 	{
 		Result = Value[ComponentIndex];
@@ -281,14 +312,149 @@ static bool CalculateComponentSampleValue(
 
 //======================================================================================================================
 /**
-* Helper to extract the component from the FVector functions
+* Helper to extract the component from the FVector functions as a float (pass through to double version)
 */
-template<typename FunctionType, typename T>
+template<typename FunctionType>
 static bool CalculateComponentSampleValue(
 	float&               Result,
 	const FunctionType&  Fn,
 	const UBlendSpace&   BlendSpace,
-	const T*             AnalysisProperties,
+	const ULinearAnalysisProperties* AnalysisProperties,
+	const UAnimSequence& Animation,
+	const float          RateScale)
+{
+	double DoubleResult = Result;
+	bool bResult = CalculateComponentSampleValue(DoubleResult, Fn, BlendSpace, AnalysisProperties, Animation, RateScale);
+	Result = float(DoubleResult);
+	return bResult;
+}
+
+//======================================================================================================================
+/**
+* Helper to extract the component from the FVector functions as a float (pass through to double version)
+*/
+template<typename FunctionType>
+static bool CalculateComponentSampleValue(
+	float& Result,
+	const FunctionType& Fn,
+	const UBlendSpace& BlendSpace,
+	const UEulerAnalysisProperties* AnalysisProperties,
+	const UAnimSequence& Animation,
+	const float          RateScale)
+{
+	double DoubleResult = Result;
+	bool bResult = CalculateComponentSampleValue(DoubleResult, Fn, BlendSpace, AnalysisProperties, Animation, RateScale);
+	Result = float(DoubleResult);
+	return bResult;
+}
+
+//======================================================================================================================
+extern PERSONA_API bool CalculatePosition(
+	FVector&                         Result,
+	const UBlendSpace&               BlendSpace,
+	const ULinearAnalysisProperties* AnalysisProperties,
+	const UAnimSequence&             Animation,
+	const float                      RateScale);
+
+//======================================================================================================================
+extern PERSONA_API bool CalculateDeltaPosition(
+	FVector&                         Result,
+	const UBlendSpace&               BlendSpace,
+	const ULinearAnalysisProperties* AnalysisProperties,
+	const UAnimSequence&             Animation,
+	const float                      RateScale);
+
+//======================================================================================================================
+extern PERSONA_API bool CalculateVelocity(
+	FVector&             Result,
+	const UBlendSpace&   BlendSpace,
+	const ULinearAnalysisPropertiesBase* AnalysisProperties,
+	const UAnimSequence& Animation,
+	const float          RateScale);
+
+//======================================================================================================================
+extern PERSONA_API void CalculateBoneOrientation(
+	FVector&                   RollPitchYaw,
+	const UAnimSequence&       Animation, 
+	const int32                Key, 
+	const FName                BoneName, 
+	const FTransform&          BoneOffset, 
+	const UEulerAnalysisProperties* AnalysisProperties,
+	const FVector&             FrameFacingDir, 
+	const FVector&             FrameRightDir, 
+	const FVector&             FrameUpDir);
+
+//======================================================================================================================
+// Note that if a looping animation has 56 keys, then its first key is 0 and last is 55, but these will be identical poses.
+// Thus it has one fewer intervals/unique keys
+extern PERSONA_API bool CalculateOrientation(
+	FVector&                        Result,
+	const UBlendSpace&              BlendSpace,
+	const UEulerAnalysisProperties* AnalysisProperties,
+	const UAnimSequence&            Animation,
+	const float                     RateScale);
+
+//======================================================================================================================
+// Note that if a looping animation has 56 keys, then its first key is 0 and last is 55, but these will be identical poses.
+// Thus it has one fewer intervals/unique keys
+extern PERSONA_API bool CalculateDeltaOrientation(
+	FVector&                        Result,
+	const UBlendSpace&              BlendSpace,
+	const UEulerAnalysisProperties* AnalysisProperties,
+	const UAnimSequence&            Animation,
+	const float                     RateScale);
+
+//======================================================================================================================
+extern PERSONA_API bool CalculateAngularVelocity(
+	FVector&                         Result,
+	const UBlendSpace&               BlendSpace,
+	const ULinearAnalysisProperties* AnalysisProperties,
+	const UAnimSequence&             Animation,
+	const float                      RateScale);
+
+//======================================================================================================================
+extern PERSONA_API bool CalculateOrientationRate(
+	FVector&                        Result,
+	const UBlendSpace&              BlendSpace,
+	const UEulerAnalysisProperties* AnalysisProperties,
+	const UAnimSequence&            Animation,
+	const float                     RateScale);
+
+//======================================================================================================================
+/**
+* Helper to extract the component from the FVector functions
+*/
+template<typename FunctionType, typename T>
+UE_DEPRECATED(5.6, "Use function with strongly typed AnalysisProperties")
+static bool CalculateComponentSampleValue(
+	double& Result,
+	const FunctionType& Fn,
+	const UBlendSpace& BlendSpace,
+	const T* AnalysisProperties,
+	const UAnimSequence& Animation,
+	const float                RateScale)
+{
+	FVector Value;
+	int32 ComponentIndex = (int32)AnalysisProperties->FunctionAxis;
+	if (Fn(Value, BlendSpace, AnalysisProperties, Animation, RateScale))
+	{
+		Result = Value[ComponentIndex];
+		return true;
+	}
+	return false;
+}
+
+//======================================================================================================================
+/**
+* Helper to extract the component from the FVector functions as a float (pass through to double version)
+*/
+template<typename FunctionType, typename T>
+UE_DEPRECATED(5.6, "Use function with strongly typed AnalysisProperties")
+static bool CalculateComponentSampleValue(
+	float& Result,
+	const FunctionType& Fn,
+	const UBlendSpace& BlendSpace,
+	const T AnalysisProperties,
 	const UAnimSequence& Animation,
 	const float          RateScale)
 {
@@ -300,6 +466,7 @@ static bool CalculateComponentSampleValue(
 
 //======================================================================================================================
 template <typename T>
+UE_DEPRECATED(5.6, "Use function with strongly typed AnalysisProperties")
 static bool CalculatePosition(
 	FVector&                         Result,
 	const UBlendSpace&               BlendSpace,
@@ -344,6 +511,7 @@ static bool CalculatePosition(
 
 //======================================================================================================================
 template <typename T>
+UE_DEPRECATED(5.6, "Use function with strongly typed AnalysisProperties")
 static bool CalculateDeltaPosition(
 	FVector&                         Result,
 	const UBlendSpace&               BlendSpace,
@@ -388,6 +556,7 @@ static bool CalculateDeltaPosition(
 
 //======================================================================================================================
 template <typename T>
+UE_DEPRECATED(5.6, "Use function with strongly typed AnalysisProperties")
 static bool CalculateVelocity(
 	FVector&             Result,
 	const UBlendSpace&   BlendSpace,
@@ -463,6 +632,7 @@ static bool CalculateVelocity(
 
 //======================================================================================================================
 template <typename T>
+UE_DEPRECATED(5.6, "Use function with strongly typed AnalysisProperties")
 void CalculateBoneOrientation(
 	FVector&                   RollPitchYaw,
 	const UAnimSequence&       Animation, 
@@ -521,6 +691,7 @@ void CalculateBoneOrientation(
 // Note that if a looping animation has 56 keys, then its first key is 0 and last is 55, but these will be identical poses.
 // Thus it has one fewer intervals/unique keys
 template <typename T>
+UE_DEPRECATED(5.6, "Use function with strongly typed AnalysisProperties")
 static bool CalculateOrientation(
 	FVector&                        Result,
 	const UBlendSpace&              BlendSpace,
@@ -576,6 +747,7 @@ static bool CalculateOrientation(
 // Note that if a looping animation has 56 keys, then its first key is 0 and last is 55, but these will be identical poses.
 // Thus it has one fewer intervals/unique keys
 template <typename T>
+UE_DEPRECATED(5.6, "Use function with strongly typed AnalysisProperties")
 static bool CalculateDeltaOrientation(
 	FVector&                        Result,
 	const UBlendSpace&              BlendSpace,
@@ -626,6 +798,7 @@ static bool CalculateDeltaOrientation(
 
 //======================================================================================================================
 template <typename T>
+UE_DEPRECATED(5.6, "Use function with strongly typed AnalysisProperties")
 static bool CalculateAngularVelocity(
 	FVector&                         Result,
 	const UBlendSpace&               BlendSpace,
@@ -704,6 +877,7 @@ static bool CalculateAngularVelocity(
 
 //======================================================================================================================
 template <typename T>
+UE_DEPRECATED(5.6, "Use function with strongly typed AnalysisProperties")
 static bool CalculateOrientationRate(
 	FVector&                        Result,
 	const UBlendSpace&              BlendSpace,

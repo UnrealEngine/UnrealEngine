@@ -68,7 +68,8 @@ static bool CalculateRootMotionVelocity(
 	const float                          RateScale)
 {
 	FVector Velocity;
-	if (BlendSpaceAnalysis::CalculateVelocity(Velocity, BlendSpace, AnalysisProperties, Animation, RateScale))
+	// Todo: we can remove the static_cast once the templated version of BlendSpaceAnalysis::CalculateVelocity is removed in 5.8+
+	if (BlendSpaceAnalysis::CalculateVelocity(Velocity, BlendSpace, static_cast<const ULinearAnalysisPropertiesBase*>(AnalysisProperties), Animation, RateScale))
 	{
 		FTransform FrameTM;
 		FVector FrameFacingDir = BlendSpaceAnalysis::GetAxisFromTM(FrameTM, AnalysisProperties->CharacterFacingAxis);
