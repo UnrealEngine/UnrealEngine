@@ -223,86 +223,112 @@ void UPCGDataBinding::AddInputDataStringsToTable()
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataBinding::AddInputDataStringsToTable);
 	check(Graph);
 
+	// Often many data items come from a small number of buffers, so make sure we only grab strings from each buffer once.
+	TArray<TSharedPtr<const FPCGProxyForGPUDataCollection>> ProcessedBuffers;
+
 	for (const FPCGTaggedData& Data : InputDataCollection.TaggedData)
 	{
+		// GPU proxies hold a pointer to GPU buffer info which contains the string table.
 		if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(Data.Data))
 		{
 			if (TSharedPtr<const FPCGProxyForGPUDataCollection> GPUInfo = Proxy->GetGPUInfo())
 			{
-				for (const FString& String : GPUInfo->GetStringTable())
+				if (ProcessedBuffers.Contains(GPUInfo))
 				{
-					StringTable.AddUnique(String);
+					continue;
+				}
+
+				ProcessedBuffers.Add(GPUInfo);
+
+				if (GPUInfo->GetStringTable().IsEmpty())
+				{
+					continue;
+				}
+
+				if (StringTable.IsEmpty())
+				{
+					StringTable = GPUInfo->GetStringTable();
+				}
+				else
+				{
+					for (const FString& String : GPUInfo->GetStringTable())
+					{
+						StringTable.AddUnique(String);
+					}
 				}
 
 				continue;
 			}
 		}
-
-		const UPCGMetadata* Metadata = Data.Data ? Data.Data->ConstMetadata() : nullptr;
-		if (!Metadata)
+		// Non-GPU-proxy: collect strings from metadata.
+		else
 		{
-			continue;
-		}
-
-		TArray<FName> AttributeNames;
-		TArray<EPCGMetadataTypes> AttributeTypes;
-		Metadata->GetAttributes(AttributeNames, AttributeTypes);
-
-		for (int AttributeIndex = 0; AttributeIndex < AttributeNames.Num(); ++AttributeIndex)
-		{
-			const FName AttributeName = AttributeNames[AttributeIndex];
-			const EPCGKernelAttributeType AttributeType = PCGDataForGPUHelpers::GetAttributeTypeFromMetadataType(AttributeTypes[AttributeIndex]);
-
-			if (AttributeType == EPCGKernelAttributeType::StringKey || AttributeType == EPCGKernelAttributeType::Name)
+			const UPCGMetadata* Metadata = Data.Data ? Data.Data->ConstMetadata() : nullptr;
+			if (!Metadata)
 			{
-				const FPCGMetadataAttributeBase* AttributeBase = Metadata->GetConstAttribute(AttributeName);
-				if (!AttributeBase)
-				{
-					UE_LOG(LogPCG, Warning, TEXT("Attribute '%s' not found."), *AttributeName.ToString());
-					continue;
-				}
+				continue;
+			}
 
-				auto AddEntryToStringTable = [AttributeBase, &StringTable=StringTable](int64 InValueKey)
-				{
-					if (AttributeBase->GetTypeId() == PCG::Private::MetadataTypes<FSoftObjectPath>::Id)
-					{
-						StringTable.AddUnique(static_cast<const FPCGMetadataAttribute<FSoftObjectPath>*>(AttributeBase)->GetValue(InValueKey).ToString());
-					}
-					else if (AttributeBase->GetTypeId() == PCG::Private::MetadataTypes<FString>::Id)
-					{
-						StringTable.AddUnique(static_cast<const FPCGMetadataAttribute<FString>*>(AttributeBase)->GetValue(InValueKey));
-					}
-					else if (AttributeBase->GetTypeId() == PCG::Private::MetadataTypes<FSoftClassPath>::Id)
-					{
-						StringTable.AddUnique(static_cast<const FPCGMetadataAttribute<FSoftClassPath>*>(AttributeBase)->GetValue(InValueKey).ToString());
-					}
-					else if (AttributeBase->GetTypeId() == PCG::Private::MetadataTypes<FName>::Id)
-					{
-						StringTable.AddUnique(static_cast<const FPCGMetadataAttribute<FName>*>(AttributeBase)->GetValue(InValueKey).ToString());
-					}
-					else
-					{
-						checkNoEntry();
-					}
-				};
+			TArray<FName> AttributeNames;
+			TArray<EPCGMetadataTypes> AttributeTypes;
+			Metadata->GetAttributes(AttributeNames, AttributeTypes);
 
-				if (const UPCGPointData* PointData = Cast<UPCGPointData>(Data.Data))
-				{
-					for (const FPCGPoint& Point : PointData->GetPoints())
-					{
-						AddEntryToStringTable(AttributeBase->GetValueKey(Point.MetadataEntry));
-					}
-				}
-				else if (const UPCGParamData* ParamData = Cast<UPCGParamData>(Data.Data))
-				{
-					const int32 NumElements = Metadata->GetItemCountForChild();
+			for (int AttributeIndex = 0; AttributeIndex < AttributeNames.Num(); ++AttributeIndex)
+			{
+				const FName AttributeName = AttributeNames[AttributeIndex];
+				const EPCGKernelAttributeType AttributeType = PCGDataForGPUHelpers::GetAttributeTypeFromMetadataType(AttributeTypes[AttributeIndex]);
 
-					for (int64 MetadataKey = 0; MetadataKey < NumElements; ++MetadataKey)
+				if (AttributeType == EPCGKernelAttributeType::StringKey || AttributeType == EPCGKernelAttributeType::Name)
+				{
+					const FPCGMetadataAttributeBase* AttributeBase = Metadata->GetConstAttribute(AttributeName);
+					if (!AttributeBase)
 					{
-						AddEntryToStringTable(AttributeBase->GetValueKey(MetadataKey));
+						UE_LOG(LogPCG, Warning, TEXT("Attribute '%s' not found."), *AttributeName.ToString());
+						continue;
 					}
+
+					auto AddEntryToStringTable = [AttributeBase, &StringTable=StringTable](int64 InValueKey)
+					{
+						if (AttributeBase->GetTypeId() == PCG::Private::MetadataTypes<FSoftObjectPath>::Id)
+						{
+							StringTable.AddUnique(static_cast<const FPCGMetadataAttribute<FSoftObjectPath>*>(AttributeBase)->GetValue(InValueKey).ToString());
+						}
+						else if (AttributeBase->GetTypeId() == PCG::Private::MetadataTypes<FString>::Id)
+						{
+							StringTable.AddUnique(static_cast<const FPCGMetadataAttribute<FString>*>(AttributeBase)->GetValue(InValueKey));
+						}
+						else if (AttributeBase->GetTypeId() == PCG::Private::MetadataTypes<FSoftClassPath>::Id)
+						{
+							StringTable.AddUnique(static_cast<const FPCGMetadataAttribute<FSoftClassPath>*>(AttributeBase)->GetValue(InValueKey).ToString());
+						}
+						else if (AttributeBase->GetTypeId() == PCG::Private::MetadataTypes<FName>::Id)
+						{
+							StringTable.AddUnique(static_cast<const FPCGMetadataAttribute<FName>*>(AttributeBase)->GetValue(InValueKey).ToString());
+						}
+						else
+						{
+							checkNoEntry();
+						}
+					};
+
+					if (const UPCGPointData* PointData = Cast<UPCGPointData>(Data.Data))
+					{
+						for (const FPCGPoint& Point : PointData->GetPoints())
+						{
+							AddEntryToStringTable(AttributeBase->GetValueKey(Point.MetadataEntry));
+						}
+					}
+					else if (const UPCGParamData* ParamData = Cast<UPCGParamData>(Data.Data))
+					{
+						const int32 NumElements = Metadata->GetItemCountForChild();
+
+						for (int64 MetadataKey = 0; MetadataKey < NumElements; ++MetadataKey)
+						{
+							AddEntryToStringTable(AttributeBase->GetValueKey(MetadataKey));
+						}
+					}
+					else { /** TODO: More attribute types! */ }
 				}
-				else { /** TODO: More attribute types! */ }
 			}
 		}
 	}

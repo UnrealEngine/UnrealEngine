@@ -968,6 +968,9 @@ void FPCGDataCollectionDesc::WriteHeader(TArray<uint32>& OutPackedDataCollection
 
 	uint32 WriteAddressUints = 0;
 
+	// Start at end of header
+	uint32 DataStartAddressBytes = HeaderSizeBytes;
+
 	// Num data
 	OutPackedDataCollectionHeader[WriteAddressUints++] = DataDescs.Num();
 
@@ -997,31 +1000,19 @@ void FPCGDataCollectionDesc::WriteHeader(TArray<uint32>& OutPackedDataCollection
 		for (int32 AttrIndex = 0; AttrIndex < DataDesc.AttributeDescs.Num(); ++AttrIndex)
 		{
 			const FPCGKernelAttributeDesc& AttributeDesc = DataDesc.AttributeDescs[AttrIndex];
+			const int AttributeStride = PCGDataForGPUHelpers::GetAttributeTypeStrideBytes(AttributeDesc.Type);
 
 			// Scatter from attributes that are present into header which has slots for all possible attributes.
 			WriteAddressUints = (AttributeDesc.Index * ATTRIBUTE_HEADER_SIZE_BYTES + DataAttributesHeaderStartAddressBytes) >> 2;
 
 			// Data i element j: packed ID and stride
 			const uint32 AttributeId = AttributeDesc.Index;
-			const uint32 AttributeStride = PCGDataForGPUHelpers::GetAttributeTypeStrideBytes(AttributeDesc.Type);
 			const uint32 PackedIdAndStride = (AttributeId << 8) + AttributeStride;
 			OutPackedDataCollectionHeader[WriteAddressUints++] = PackedIdAndStride;
-
-			// Data i element j: data start address bytes
-			// TODO: Accumulate rather than calculate from scratch.
-			uint32 DataStartAddressBytes = HeaderSizeBytes; // Start at end of header
-			for (int32 PreviousDataIndex = 0; PreviousDataIndex < DataIndex; ++PreviousDataIndex) // Fast forward past previous data
-			{
-				for (const FPCGKernelAttributeDesc& AttrDesc : DataDescs[PreviousDataIndex].AttributeDescs)
-				{
-					DataStartAddressBytes += DataDescs[PreviousDataIndex].ElementCount * PCGDataForGPUHelpers::GetAttributeTypeStrideBytes(AttrDesc.Type);
-				}
-			}
-			for (int32 PreviousAttrIndex = 0; PreviousAttrIndex < AttrIndex; ++PreviousAttrIndex) // Fast forward past previous attributes
-			{
-				DataStartAddressBytes += DataDesc.ElementCount * PCGDataForGPUHelpers::GetAttributeTypeStrideBytes(DataDesc.AttributeDescs[PreviousAttrIndex].Type);
-			}
 			OutPackedDataCollectionHeader[WriteAddressUints++] = DataStartAddressBytes;
+
+			// Move the DataStartAddress to the beginning of the next attribute by skipping all the bytes of the current attribute.
+			DataStartAddressBytes += DataDesc.ElementCount * AttributeStride;
 		}
 
 		// After scattering in attribute headers, fast forward to end of section.
