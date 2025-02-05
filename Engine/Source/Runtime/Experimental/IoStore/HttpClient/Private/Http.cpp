@@ -18,10 +18,6 @@
 #include <Trace/Trace.h>
 #endif
 
-#include <openssl/engine.h>
-#include <openssl/err.h>
-#include <openssl/ssl.h>
-
 #include <atomic>
 
 #include "Misc.inl"
