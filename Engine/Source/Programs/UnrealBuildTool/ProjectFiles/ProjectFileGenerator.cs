@@ -437,6 +437,12 @@ namespace UnrealBuildTool
 		protected bool bPrimaryProjectNameFromFolder = false;
 
 		/// <summary>
+		/// If true, append the drive letter to the primary project name.
+		/// </summary>
+		[XmlConfigFile]
+		protected bool bPrimaryProjectNameAppendDriveLetter = false;
+
+		/// <summary>
 		/// Maps all module files that were included in generated project files, to actual project file objects.
 		/// </summary>
 		protected Dictionary<FileReference, ProjectFile> ModuleToEditorProjectFileMap = new Dictionary<FileReference, ProjectFile>();
@@ -946,6 +952,20 @@ namespace UnrealBuildTool
 					if (!String.IsNullOrEmpty(NewPrimaryProjectName))
 					{
 						PrimaryProjectName = NewPrimaryProjectName;
+					}
+				}
+			}
+
+			if (bPrimaryProjectNameAppendDriveLetter)
+			{
+				string PrimaryProjectPathString = PrimaryProjectPath.ToString();
+
+				if (PrimaryProjectPathString.Length > 2 && PrimaryProjectPathString.Substring(1, 1) == ":")
+				{
+					string NewPrimaryProjectDrive = PrimaryProjectPathString.Substring(0, 1);
+					if (!String.IsNullOrEmpty(NewPrimaryProjectDrive))
+					{
+						PrimaryProjectName += "-" + NewPrimaryProjectDrive;
 					}
 				}
 			}
