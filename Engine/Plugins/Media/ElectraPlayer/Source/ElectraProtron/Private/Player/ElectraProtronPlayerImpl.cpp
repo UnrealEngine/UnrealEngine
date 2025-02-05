@@ -145,6 +145,10 @@ uint32 FElectraProtronPlayer::FImpl::Run()
 
 						VideoDecoderThread.StartThread(open.Param, SharedPlayParams);
 						AudioDecoderThread.StartThread(open.Param, SharedPlayParams);
+
+						// Select the first video and audio track by default (if they exist).
+						SelectTrack(EMediaTrackType::Video, 0);
+						SelectTrack(EMediaTrackType::Audio, 0);
 					}
 					break;
 				}

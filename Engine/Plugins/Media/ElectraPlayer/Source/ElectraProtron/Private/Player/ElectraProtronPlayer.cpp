@@ -178,6 +178,10 @@ bool FElectraProtronPlayer::GetPlayerFeatureFlag(EFeatureFlag InWhichFeature) co
 		{
 			return true;
 		}
+		case EFeatureFlag::PlayerSelectsDefaultTracks:
+		{
+			return true;
+		}
 		default:
 		{
 			return IMediaPlayer::GetPlayerFeatureFlag(InWhichFeature);
