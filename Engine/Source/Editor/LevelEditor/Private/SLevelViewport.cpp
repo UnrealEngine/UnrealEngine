@@ -1478,6 +1478,55 @@ void SLevelViewport::BindCommands()
 	BindViewCommands( UICommandListRef );
 	BindDropCommands( UICommandListRef );
 
+	// Re-Map Perspective command so that
+	// - Perspective menu entry radial checkbox is not flagged when actors are being piloted (including cameras)
+	// - Clicking on the Perspective entry interrupts piloting
+	{
+		const TWeakPtr<SLevelViewport>& LevelViewportWeak = SharedThis(this).ToWeakPtr();
+
+		UICommandListRef.MapAction(
+			FEditorViewportCommands::Get().Perspective,
+			FExecuteAction::CreateLambda(
+				[LevelViewportWeak]()
+				{
+					if (const TSharedPtr<::SLevelViewport>& LevelViewportPinned =
+							LevelViewportWeak.Pin())
+					{
+						// If piloting, stop
+						LevelViewportPinned->OnActorUnlock();
+
+						if (const TSharedPtr<FEditorViewportClient>& ViewportClient = LevelViewportPinned->GetViewportClient())
+						{
+							// Set to perspective
+							ViewportClient->SetViewportType(LVT_Perspective);
+						}
+					}
+				}
+			),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda(
+				[LevelViewportWeak]()
+				{
+					if (const TSharedPtr<::SLevelViewport>& LevelViewportPinned =
+							LevelViewportWeak.Pin())
+					{
+						// Don't check action when piloting an actor
+						if (LevelViewportPinned->IsAnyActorLocked())
+						{
+							return false;
+						}
+
+						if (const TSharedPtr<FEditorViewportClient>& ViewportClient = LevelViewportPinned->GetViewportClient())
+						{
+							return ViewportClient->IsPerspective();
+						}
+					}
+					return false;
+				}
+			)
+		);
+	}
+
 	if ( ParentLevelEditor.IsValid() )
 	{
 		UICommandListRef.Append(ParentLevelEditor.Pin()->GetLevelEditorActions().ToSharedRef());
@@ -2886,6 +2935,11 @@ void SLevelViewport::OnActorUnlock()
 
 		// remove roll and pitch from camera when unbinding from actors
 		GEditor->RemovePerspectiveViewRotation(true, true, false);
+
+		// Move perspective camera back to pre-piloting transform
+		LevelViewportClient->SetViewLocation(CachedPerspectiveCameraTransform.GetLocation());
+		LevelViewportClient->SetViewRotation(CachedPerspectiveCameraTransform.GetRotation());
+		Invalidate();
 
 		// If we had a camera actor locked, and it was selected, then we should re-show the inset preview
 		OnPreviewSelectedCamerasChange();
@@ -4986,6 +5040,8 @@ void SLevelViewport::LockActorInternal(AActor* NewActorToLock)
 		LevelViewportClient->SetActorLock(NewActorToLock);
 		if (LevelViewportClient->IsPerspective() && LevelViewportClient->GetActiveActorLock().IsValid())
 		{
+			// Store perspective camera transform before piloting
+			CachedPerspectiveCameraTransform = LevelViewportClient->GetViewTransform();
 			LevelViewportClient->MoveCameraToLockedActor();
 		}
 	}
