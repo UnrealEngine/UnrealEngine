@@ -65,7 +65,7 @@ namespace UE::AnimNext
 
 		// When the role is set to TransitionLeader or TransitionFollower, we will not be part of a sync group until we are full weight
 		// meaning we ignore the sync group while blending in, but not while blending out
-		if (SharedData->GroupRole == EAnimGroupRole::TransitionLeader || SharedData->GroupRole == EAnimGroupRole::TransitionFollower)
+		if (SharedData->GroupRole == EAnimGroupSynchronizationRole::TransitionLeader || SharedData->GroupRole == EAnimGroupSynchronizationRole::TransitionFollower)
 		{
 			const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 

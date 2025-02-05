@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Animation/AnimationAsset.h"
 #include "TraitCore/Trait.h"
 #include "TraitInterfaces/IGroupSynchronization.h"
 #include "TraitInterfaces/IUpdate.h"
@@ -23,7 +22,7 @@ struct FAnimNextSynchronizeUsingGroupsTraitSharedData : public FAnimNextTraitSha
 
 	// The role this player can assume within the group
 	UPROPERTY(EditAnywhere, Category = "Default", meta = (Inline))
-	TEnumAsByte<EAnimGroupRole::Type> GroupRole = EAnimGroupRole::CanBeLeader;
+	EAnimGroupSynchronizationRole GroupRole = EAnimGroupSynchronizationRole::CanBeLeader;
 
 	// Whether or not to match the group sync point when joining as leader
 	// When disabled, the leader will snap the position of the group to its current position

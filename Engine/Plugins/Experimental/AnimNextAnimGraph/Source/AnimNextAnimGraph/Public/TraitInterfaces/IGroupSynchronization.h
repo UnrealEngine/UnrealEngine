@@ -3,12 +3,35 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Animation/AnimationAsset.h"
 #include "TraitCore/ITraitInterface.h"
 #include "TraitCore/TraitBinding.h"
 #include "TraitInterfaces/ITimeline.h"
 
+#include "IGroupSynchronization.generated.h"
+
 class FMarkerTickContext;
+
+UENUM(BlueprintType)
+enum class EAnimGroupSynchronizationRole : uint8
+{
+	/** This node can be the leader, as long as it has a higher blend weight than the previous best leader. */
+	CanBeLeader,
+		
+	/** This node will always be a follower (unless there are only followers, in which case the first one ticked wins). */
+	AlwaysFollower,
+
+	/** This node will always be a leader (if more than one node is AlwaysLeader, the last one ticked wins). */
+	AlwaysLeader,
+
+	/** This node will be excluded from the sync group while blending in. Once blended in it will be the sync group leader until blended out*/
+	TransitionLeader,
+
+	/** This node will be excluded from the sync group while blending in. Once blended in it will be a follower until blended out*/
+	TransitionFollower,
+
+	/** This node will always be a leader. If it fails to be ticked as a leader it will be run as ungrouped asset player (EAnimSyncMethod::DoNotSync) .*/
+	ExclusiveAlwaysLeader,
+};
 
 namespace UE::AnimNext
 {
@@ -19,7 +42,7 @@ namespace UE::AnimNext
 		FName GroupName;
 
 		// The role within the group
-		TEnumAsByte<EAnimGroupRole::Type> GroupRole = EAnimGroupRole::CanBeLeader;
+		EAnimGroupSynchronizationRole GroupRole = EAnimGroupSynchronizationRole::CanBeLeader;
 
 		// Whether or not to match the group sync point when joining as leader
 		// When disabled, the leader will snap the position of the group to its current position

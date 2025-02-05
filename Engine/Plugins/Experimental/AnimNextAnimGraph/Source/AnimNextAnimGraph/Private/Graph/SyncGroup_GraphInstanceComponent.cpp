@@ -137,8 +137,8 @@ namespace UE::AnimNext
 
 				switch (GroupMember.GroupParameters.GroupRole)
 				{
-				case EAnimGroupRole::CanBeLeader:
-				case EAnimGroupRole::TransitionLeader:
+				case EAnimGroupSynchronizationRole::CanBeLeader:
+				case EAnimGroupSynchronizationRole::TransitionLeader:
 					// Highest weight is the leader
 					if (GroupMember.TraitState.GetTotalWeight() > LeaderTotalWeight)
 					{
@@ -146,15 +146,15 @@ namespace UE::AnimNext
 						LeaderTotalWeight = GroupMember.TraitState.GetTotalWeight();
 					}
 					break;
-				case EAnimGroupRole::AlwaysLeader:
-				case EAnimGroupRole::ExclusiveAlwaysLeader:
+				case EAnimGroupSynchronizationRole::AlwaysLeader:
+				case EAnimGroupSynchronizationRole::ExclusiveAlwaysLeader:
 					// Always set the leader index
 					LeaderIndex = MemberIndex;
 					LeaderTotalWeight = 2.0f;		// Some high value
 					break;
 				default:
-				case EAnimGroupRole::AlwaysFollower:
-				case EAnimGroupRole::TransitionFollower:
+				case EAnimGroupSynchronizationRole::AlwaysFollower:
+				case EAnimGroupSynchronizationRole::TransitionFollower:
 					// Never set the leader index
 					// If we find no leader, we'll use the first index as set below
 					break;
@@ -952,7 +952,7 @@ namespace UE::AnimNext
 
 				float DeltaTime = 0.0f;
 
-				if (GroupMember.GroupParameters.GroupRole == EAnimGroupRole::ExclusiveAlwaysLeader)
+				if (GroupMember.GroupParameters.GroupRole == EAnimGroupSynchronizationRole::ExclusiveAlwaysLeader)
 				{
 					// We asked to be a leader and we weren't picked as leader
 					// We don't want to follow anyone so we tick on our own
