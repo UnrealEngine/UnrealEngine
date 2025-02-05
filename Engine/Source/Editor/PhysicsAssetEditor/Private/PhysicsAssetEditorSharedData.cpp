@@ -2502,6 +2502,7 @@ bool FPhysicsAssetEditorSharedData::ModifySelectionInternal(TFunctionRef<bool(vo
 	if (!InsideSelChange && SelectionOperation())
 	{
 		BroadcastSelectionChanged();
+		UpdateNoCollisionBodies();
 
 		++InsideSelChange;
 		BroadcastPreviewChanged();
