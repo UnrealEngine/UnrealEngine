@@ -348,6 +348,9 @@ bool IStreamedCompressedInfo::StreamCompressedData(uint8* Destination, bool bLoo
 			CurrentChunkIndex = StreamSeekBlockIndex;
 			SrcBufferDataSize = ChunkSize;
 			SrcBufferOffset = StreamSeekBlockOffset;
+			LastPCMByteSize = 0;
+			LastPCMOffset = 0;
+			bStoringEndOfFile = false;
 		}
 		else
 		{
