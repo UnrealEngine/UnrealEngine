@@ -8,7 +8,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "EdGraph/RigVMEdGraph.h"
 #include "RigVMBlueprint.h"
-#include "Editor/RigVMEditor.h"
+#include "Editor/RigVMNewEditor.h"
+#include "Editor/RigVMLegacyEditor.h"
 #include "SGraphPin.h"
 #include "Widgets/SRigVMGraphNode.h"
 #include "Widgets/Colors/SColorBlock.h"
@@ -29,7 +30,7 @@ public:
 	FRigVMFunctionArgumentGroupLayout(
 		const TWeakObjectPtr<URigVMGraph>& InGraph,
 		const TWeakInterfacePtr<IRigVMClientHost>& InRigVMClientHost,
-		const TWeakPtr<FRigVMEditor>& InEditor,
+		const TWeakPtr<FRigVMEditorBase>& InEditor,
 		bool bInputs);
 	virtual ~FRigVMFunctionArgumentGroupLayout();
 
@@ -49,7 +50,7 @@ private:
 
 	TWeakObjectPtr<URigVMGraph> GraphPtr;
 	TWeakInterfacePtr<IRigVMClientHost> WeakRigVMClientHost;
-	TWeakPtr<FRigVMEditor> RigVMEditorPtr;
+	TWeakPtr<FRigVMEditorBase> RigVMEditorPtr;
 	bool bIsInputGroup;
 	FSimpleDelegate OnRebuildChildren;
 };
@@ -62,7 +63,7 @@ public:
 		const TWeakObjectPtr<URigVMPin>& InPin,
 		const TWeakObjectPtr<URigVMGraph>& InGraph, 
 		const TWeakInterfacePtr<IRigVMClientHost>& InRigVMClientHost,
-		const TWeakPtr<FRigVMEditor>& InEditor)
+		const TWeakPtr<FRigVMEditorBase>& InEditor)
 		: PinPtr(InPin)
 		, GraphPtr(InGraph)
 		, WeakRigVMClientHost(InRigVMClientHost)
@@ -116,7 +117,7 @@ private:
 	TWeakInterfacePtr<IRigVMClientHost> WeakRigVMClientHost;
 
 	/** The editor we are editing */
-	TWeakPtr<FRigVMEditor> RigVMEditorPtr;
+	TWeakPtr<FRigVMEditorBase> RigVMEditorPtr;
 
 	/** Holds a weak pointer to the argument name widget, used for error notifications */
 	TWeakPtr<SEditableTextBox> ArgumentNameWidget;
@@ -162,16 +163,20 @@ class RIGVMEDITOR_API FRigVMGraphDetailCustomization : public IDetailCustomizati
 {
 public:
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
+#if WITH_RIGVMLEGACYEDITOR
 	static TSharedPtr<IDetailCustomization> MakeInstance(TSharedPtr<IBlueprintEditor> InBlueprintEditor, const UClass* InExpectedBlueprintClass);
+#else
+	static TSharedPtr<IDetailCustomization> MakeInstance(TSharedPtr<FRigVMEditorBase> InBlueprintEditor, const UClass* InExpectedBlueprintClass);
+#endif
 
-	FRigVMGraphDetailCustomization(TSharedPtr<FRigVMEditor> RigVMigEditor, URigVMBlueprint* RigVMBlueprint);
+	FRigVMGraphDetailCustomization(TSharedPtr<FRigVMEditorBase> RigVMigEditor, URigVMBlueprint* RigVMBlueprint);
 
 	// IDetailCustomization interface
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
 
 private:
-	/** The Blueprint editor we are embedded in */
-	TWeakPtr<FRigVMEditor> RigVMEditorPtr;
+	/** The editor we are embedded in */
+	TWeakPtr<FRigVMEditorBase> RigVMEditorPtr;
 
 	/** The graph we are editing */
 	TWeakObjectPtr<URigVMEdGraph> GraphPtr;
@@ -189,7 +194,7 @@ public:
 		URigVMGraph* Model,
 		URigVMController* Controller,
 		IRigVMClientHost* InRigVMClientHost,
-		TWeakPtr<FRigVMEditor> InEditor);
+		TWeakPtr<FRigVMEditorBase> InEditor);
 
 private:
 
@@ -254,7 +259,7 @@ private:
 	TWeakObjectPtr<URigVMController> WeakController;
 
 	/** The editor we are embedded in */
-	TWeakPtr<FRigVMEditor> RigVMEditorPtr;
+	TWeakPtr<FRigVMEditorBase> RigVMEditorPtr;
 
 	/** The asset host we are editing */
 	TWeakInterfacePtr<IRigVMClientHost> RigVMClientHost;

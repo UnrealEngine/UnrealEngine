@@ -107,6 +107,7 @@ class FBlueprintCompileReinstancer : public TSharedFromThis<FBlueprintCompileRei
 {
 protected:
 	friend struct FBlueprintCompilationManagerImpl;
+	friend struct FRigVMBlueprintCompilationManagerImpl;
 	friend struct FReinstancingJob;
 
 	static UNREALED_API TSet<TWeakObjectPtr<UBlueprint>> CompiledBlueprintsToSave;

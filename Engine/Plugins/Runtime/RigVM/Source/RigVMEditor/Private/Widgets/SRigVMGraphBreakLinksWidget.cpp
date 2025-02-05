@@ -11,10 +11,12 @@
 #include "Styling/AppStyle.h"
 #include "HAL/ConsoleManager.h"
 #include "RigVMModel/RigVMController.h"
-#include "Editor/RigVMEditor.h"
+#include "Editor/RigVMNewEditor.h"
 #include "ContentBrowserModule.h"
 #include "IContentBrowserSingleton.h"
 #include "Misc/ScopedSlowTask.h"
+#include "Widgets/Views/STableRow.h"
+#include "Widgets/Views/SListView.h"
 
 #define LOCTEXT_NAMESPACE "SRigVMGraphBreakLinksWidget"
 

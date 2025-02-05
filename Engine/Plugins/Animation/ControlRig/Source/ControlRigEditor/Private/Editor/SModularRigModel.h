@@ -7,7 +7,7 @@
 #include "Editor/SModularRigTreeView.h"
 #include "ControlRigBlueprint.h"
 #include "DragAndDrop/GraphNodeDragDropOp.h"
-#include "Editor/RigVMEditor.h"
+#include "Editor/RigVMNewEditor.h"
 #include "ControlRigDragOps.h"
 
 class SModularRigModel;
@@ -43,7 +43,7 @@ public:
 
 private:
 
-	void OnEditorClose(const FRigVMEditor* InEditor, URigVMBlueprint* InBlueprint);
+	void OnEditorClose(const FRigVMEditorBase* InEditor, URigVMBlueprint* InBlueprint);
 
 	/** Bind commands that this widget handles */
 	void BindCommands();

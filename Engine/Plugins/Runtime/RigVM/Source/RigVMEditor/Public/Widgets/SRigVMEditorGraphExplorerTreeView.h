@@ -7,7 +7,7 @@
 #include "RigVMModel/RigVMGraph.h"
 #include "Widgets/Views/STreeView.h"
 
-class FRigVMEditor;
+class FRigVMEditorBase;
 class SSearchBox;
 class SRigVMEditorGraphExplorerTreeView;
 class SRigVMEditorGraphExplorerItem;
@@ -15,28 +15,32 @@ class FRigVMEditorGraphExplorerTreeElement;
 class URigVMGraph;
 class IPinTypeSelectorFilter;
 
-enum ERigVMExplorerElementType
+namespace ERigVMExplorerElementType
 {
-	Invalid,
-	Section,
-	FunctionCategory,
-	VariableCategory,
-	Graph,
-	Event,
-	Function,
-	Variable,
-	LocalVariable
-};
+	enum Type
+	{
+		Invalid,
+		Section,
+		FunctionCategory,
+		VariableCategory,
+		Graph,
+		Event,
+		Function,
+		Variable,
+		LocalVariable
+	};
+}
 
 struct FRigVMExplorerElementKey
 {
+
 	FRigVMExplorerElementKey()
 		: Type(ERigVMExplorerElementType::Invalid), Name(FString()){}
 
-	FRigVMExplorerElementKey(const ERigVMExplorerElementType& InType, const FString& InName)
+	FRigVMExplorerElementKey(const ERigVMExplorerElementType::Type& InType, const FString& InName)
 		: Type(InType), Name(InName){}
 	
-	ERigVMExplorerElementType Type;
+	ERigVMExplorerElementType::Type Type;
 	FString Name;
 
 	friend bool operator==(const FRigVMExplorerElementKey& A, const FRigVMExplorerElementKey& B)

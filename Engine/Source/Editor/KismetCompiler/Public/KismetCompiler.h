@@ -678,6 +678,7 @@ private:
 	 * we have decided to make the compilation manager a friend:
 	 */
 	friend struct FBlueprintCompilationManagerImpl;
+	friend struct FRigVMBlueprintCompilationManagerImpl;
 };
 
 //////////////////////////////////////////////////////////////////////////

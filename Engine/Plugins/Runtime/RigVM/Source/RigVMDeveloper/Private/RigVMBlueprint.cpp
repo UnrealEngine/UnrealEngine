@@ -38,6 +38,9 @@
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "RigVMEditorModule.h"
 #include "ScopedTransaction.h"
+#if !WITH_RIGVMLEGACYEDITOR
+#include "RigVMEditor/Private/Editor/Kismet/RigVMBlueprintCompilationManager.h"
+#endif
 #endif//WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "RigVMBlueprint"
@@ -2709,8 +2712,13 @@ FName URigVMBlueprint::AddMemberVariable(const FName& InName, const FString& InC
 	FName Result = AddHostMemberVariableFromExternal(Variable, InDefaultValue);
 	if (!Result.IsNone())
 	{
+#if WITH_RIGVMLEGACYEDITOR
 		FBPCompileRequest Request(this, EBlueprintCompileOptions::None, nullptr);
 		FBlueprintCompilationManager::CompileSynchronously(Request);
+#else
+		// FRigVMBPCompileRequest Request(this, EBlueprintCompileOptions::None, nullptr);
+		// FRigVMBlueprintCompilationManager::CompileSynchronously(Request);
+#endif
 	}
 	return Result;
 }

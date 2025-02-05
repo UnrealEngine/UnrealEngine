@@ -849,7 +849,9 @@ private:
 #endif
 
 	friend class FRigVMBlueprintCompilerContext;
-	friend class FRigVMEditor;
+	friend class FRigVMLegacyEditor;
+	friend class FRigVMNewEditor;
+	friend class FRigVMEditorBase;
 	friend class FRigVMEditorModule;
 	friend class URigVMEdGraphSchema;
 	friend struct FRigVMEdGraphSchemaAction_PromoteToVariable;

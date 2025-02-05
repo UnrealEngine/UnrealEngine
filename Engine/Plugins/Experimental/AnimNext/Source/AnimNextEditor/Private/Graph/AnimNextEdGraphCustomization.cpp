@@ -29,7 +29,7 @@ void FAnimNextEdGraphCustomization::CustomizeDetails(IDetailLayoutBuilder& Detai
 	{
 		if(URigVMGraph* Model = EdGraph->GetModel())
 		{
-			TWeakPtr<FRigVMEditor> WeakEditor; // passing an empty RigVMEditor to FRigVMCollapseGraphLayout
+			TWeakPtr<FRigVMEditorBase> WeakEditor; // passing an empty RigVMEditor to FRigVMCollapseGraphLayout
 			IRigVMClientHost* RigVMClientHost = EdGraph->GetController()->GetClientHost();
 			check(RigVMClientHost);
 

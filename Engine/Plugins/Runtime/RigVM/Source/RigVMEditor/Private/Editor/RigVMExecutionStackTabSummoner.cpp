@@ -2,12 +2,12 @@
 
 #include "Editor/RigVMExecutionStackTabSummoner.h"
 #include "Widgets/SRigVMExecutionStackView.h"
-#include "Editor/RigVMEditor.h"
+#include "Editor/RigVMNewEditor.h"
 
 #define LOCTEXT_NAMESPACE "RigVMExecutionStackTabSummoner"
 
-FRigVMExecutionStackTabSummoner::FRigVMExecutionStackTabSummoner(const TSharedRef<FRigVMEditor>& InRigVMEditor)
-	: FWorkflowTabFactory(TabID, InRigVMEditor)
+FRigVMExecutionStackTabSummoner::FRigVMExecutionStackTabSummoner(const TSharedRef<FRigVMEditorBase>& InRigVMEditor)
+	: FWorkflowTabFactory(TabID, InRigVMEditor->GetHostingApp())
 	, RigVMEditor(InRigVMEditor)
 {
 	TabLabel = LOCTEXT("RigVMExecutionStackTabLabel", "Execution Stack");

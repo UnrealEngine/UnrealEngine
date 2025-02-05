@@ -77,7 +77,7 @@ public:
 
 	virtual UObject* GetOuterForHost() const override;
 
-	// FRigVMEditor interface
+	// FRigVMEditorBase interface
 	virtual UClass* GetDetailWrapperClass() const;
 	virtual void Compile() override;
 	virtual void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject) override;
@@ -110,8 +110,13 @@ public:
 
 	// BlueprintEditor interface
 	virtual FReply OnSpawnGraphNodeByShortcut(FInputChord InChord, const FVector2D& InPosition, UEdGraph* InGraph) override;
+#if WITH_RIGVMLEGACYEDITOR
 	virtual bool IsSectionVisible(NodeSectionID::Type InSectionID) const override;
-	virtual bool NewDocument_IsVisibleForType(ECreatedDocumentType GraphType) const override;
+	virtual bool NewDocument_IsVisibleForType(FBlueprintEditor::ECreatedDocumentType GraphType) const override;
+#else
+	virtual bool IsSectionVisible(RigVMNodeSectionID::Type InSectionID) const override;
+	virtual bool NewDocument_IsVisibleForType(FRigVMEditorBase::ECreatedDocumentType GraphType) const override;
+#endif
 
 	virtual void PostTransaction(bool bSuccess, const FTransaction* Transaction, bool bIsRedo) override;
 
@@ -134,6 +139,7 @@ public:
 	bool DetailViewShowsAnyRigElement() const;
 	bool DetailViewShowsRigElement(FRigElementKey InKey) const;
 	TArray<FRigElementKey> GetSelectedRigElementsFromDetailView() const;
+	TArray< TWeakObjectPtr<UObject> > GetSelectedObjectsFromDetailView() const;
 
 	void SetDetailViewForRigModules();
 	void SetDetailViewForRigModules(const TArray<FString> InKeys);
