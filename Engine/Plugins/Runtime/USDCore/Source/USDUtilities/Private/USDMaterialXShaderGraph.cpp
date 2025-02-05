@@ -112,11 +112,11 @@ void FUsdMaterialXShaderGraph::CreateSurfaceMaterial(const pxr::UsdShadeMaterial
 		return;
 	}
 
-	auto CreateShaderGraph = [this](const pxr::UsdShadeShader& SurfaceShader, mx::DocumentPtr Document) -> mx::NodePtr
+	auto CreateShaderGraph = [this](const pxr::UsdShadeShader& SurfaceShader, mx::DocumentPtr InDocument) -> mx::NodePtr
 	{
 		pxr::TfToken NodeDefTokenId;
 		SurfaceShader.GetShaderId(&NodeDefTokenId);
-		mx::NodeDefPtr NodeDef = Document->getNodeDef(NodeDefTokenId.GetString());
+		mx::NodeDefPtr NodeDef = InDocument->getNodeDef(NodeDefTokenId.GetString());
 
 		// no node definition, just return
 		if (!NodeDef)
@@ -124,7 +124,7 @@ void FUsdMaterialXShaderGraph::CreateSurfaceMaterial(const pxr::UsdShadeMaterial
 			return nullptr;
 		}
 
-		mx::NodePtr MtlxSurfaceShader = Document->addNodeInstance(NodeDef, SurfaceShader.GetPrim().GetName().GetString());
+		mx::NodePtr MtlxSurfaceShader = InDocument->addNodeInstance(NodeDef, SurfaceShader.GetPrim().GetName().GetString());
 
 		// if the shadergraph is not valid (probably caused by a missing nodedef or wrong type), just invalidate it all
 		if (!ComputeShaderGraph(MtlxSurfaceShader, SurfaceShader))
