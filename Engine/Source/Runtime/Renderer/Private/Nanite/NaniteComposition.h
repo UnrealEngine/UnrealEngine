@@ -30,7 +30,8 @@ void EmitDepthTargets(
 	bool bDrawSceneViewsInOneNanitePass,
 	FRasterResults& RasterResults,
 	FRDGTextureRef SceneDepth,
-	FRDGTextureRef VelocityBuffer
+	FRDGTextureRef VelocityBuffer,
+	FRDGTextureRef FirstStageDepthBuffer
 );
 
 FCustomDepthContext InitCustomDepthStencilContext(

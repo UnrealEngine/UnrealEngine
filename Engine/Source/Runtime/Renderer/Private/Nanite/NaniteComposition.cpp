@@ -255,7 +255,8 @@ void EmitDepthTargets(
 	bool bDrawSceneViewsInOneNanitePass,
 	FRasterResults& RasterResults,
 	FRDGTextureRef SceneDepth,
-	FRDGTextureRef VelocityBuffer
+	FRDGTextureRef VelocityBuffer,
+	FRDGTextureRef FirstStageDepthBuffer
 )
 {
 	LLM_SCOPE_BYTAG(Nanite);
@@ -445,6 +446,52 @@ void EmitDepthTargets(
 		{
 			// Resummarize HTile meta data if the RHI supports it
 			AddResummarizeHTilePass(GraphBuilder, SceneDepth);
+		}
+	}
+
+	// Also emit Nanite to first stage depth buffer, only if necessary for this frame.
+	// It is not perfect, nanite cluster will have been HZB culled against Niagara opaque meshes that are not in the FirstStage depth buffer, so there will be holes.
+	// Still an improvement for Niagara opaque particles colliding with depth buffer, and validated by artists.
+	// Only using the PS path right now until we can optimise for platforms supporting write through UAV.
+	if (FirstStageDepthBuffer)
+	{
+		FEmitSceneDepthPS::FPermutationDomain PermutationVectorPS;
+		PermutationVectorPS.Set<FEmitSceneDepthPS::FVelocityExportDim>(false);
+		PermutationVectorPS.Set<FEmitSceneDepthPS::FShadingMaskExportDim>(false);
+		PermutationVectorPS.Set<FEmitSceneDepthPS::FSkinningDim>(false);
+		auto  PixelShader = View.ShaderMap->GetShader<FEmitSceneDepthPS>(PermutationVectorPS);
+
+		auto* PassParameters = GraphBuilder.AllocParameters<FEmitSceneDepthPS::FParameters>();
+
+		PassParameters->View = View.GetShaderParameters();
+		PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
+		PassParameters->InViews = GraphBuilder.CreateSRV(RasterResults.ViewsBuffer);
+		PassParameters->VisibleClustersSWHW = GraphBuilder.CreateSRV(RasterResults.VisibleClustersSWHW);
+		PassParameters->RasterBinMeta = GraphBuilder.CreateSRV(RasterResults.RasterBinMeta);
+		PassParameters->PageConstants = RasterResults.PageConstants;
+		PassParameters->VisBuffer64 = VisBuffer64;
+		PassParameters->ClusterPageData = Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
+		PassParameters->HierarchyBuffer = Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
+		PassParameters->MeshPassIndex = ENaniteMeshPass::BasePass;
+		PassParameters->RegularMaterialRasterBinCount = Scene.NaniteRasterPipelines[ENaniteMeshPass::BasePass].GetRegularBinCount();
+		PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(FirstStageDepthBuffer, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilNop);
+
+		FPixelShaderUtils::AddFullscreenPass(
+			GraphBuilder,
+			View.ShaderMap,
+			RDG_EVENT_NAME("Emit Scene First Stage Depth"),
+			PixelShader,
+			PassParameters,
+			bDrawSceneViewsInOneNanitePass ? View.GetFamilyViewRect() : View.ViewRect,
+			TStaticBlendState<>::GetRHI(),
+			TStaticRasterizerState<>::GetRHI(),
+			TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI()
+		);
+
+		if (GRHISupportsResummarizeHTile && GNaniteResummarizeHTile != 0)
+		{
+			// Resummarize HTile meta data if the RHI supports it
+			AddResummarizeHTilePass(GraphBuilder, FirstStageDepthBuffer);
 		}
 	}
 }
