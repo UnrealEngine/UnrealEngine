@@ -11,6 +11,9 @@ namespace AxisDisplayInfo
 {
 	/**
 	 * Gets the display name to use for the given axis.
+	 * 
+	 * The return value may be driven by the config system and therefore
+	 * it should not be cached until the editor has finished loading.
 	 *
 	 * @param Axis The axis whose display name you are requesting
 	 * @return The display name corresponding to the given axis
@@ -19,6 +22,9 @@ namespace AxisDisplayInfo
 
 	/**
 	 * Gets the short display name to use for the given axis.
+	 * 
+	 * The return value may be driven by the config system and therefore
+	 * it should not be cached until the editor has finished loading.
 	 *
 	 * @param Axis The axis whose short display name you are requesting
 	 * @return The short display name corresponding to the given axis
@@ -28,6 +34,9 @@ namespace AxisDisplayInfo
 	/**
 	 * Gets the color to use for the given axis.
 	 * 
+	 * The return value may be driven by the config system and therefore
+	 * it should not be cached until the editor has finished loading.
+	 * 
 	 * @param Axis The axis whose color you are requesting
 	 * @return The color corresponding to the given axis
 	 */
@@ -35,6 +44,9 @@ namespace AxisDisplayInfo
 
 	/**
 	 * Gets whether or not the engine uses forward/right/up nomenclature for display names.
+	 * 
+	 * The return value may be driven by the config system and therefore
+	 * it should not be cached until the editor has finished loading.
 	 */
 	CORE_API bool UseForwardRightUpDisplayNames();
 };

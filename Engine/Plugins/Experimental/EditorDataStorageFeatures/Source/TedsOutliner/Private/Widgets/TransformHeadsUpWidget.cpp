@@ -7,6 +7,7 @@
 #include "Elements/Columns/TypedElementTransformColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Images/SImage.h"
@@ -81,24 +82,24 @@ public:
 		[
 			SNew(SImage)
 				.Image(FAppStyle::GetBrush("EditorViewport.ScaleMode"))
-				.ColorAndOpacity(SNumericEntryBox<double>::RedLabelBackgroundColor)
-				.ToolTipText(LOCTEXT("NegativeXScaleTooltip", "Has Negative X Scale"))
+				.ColorAndOpacity(AxisDisplayInfo::GetAxisColor(EAxisList::X))
+				.ToolTipText(FText::Format(LOCTEXT("NegativeXScaleTooltip", "Has Negative {0} Scale"), AxisDisplayInfo::GetAxisDisplayName(EAxisList::X)))
 				.Visibility_Lambda([this]() { return EnumHasAllFlags(AbnormalTransformFlags, EAbnormalTransformTypes::NegativeXScale) ? EVisibility::Visible : EVisibility::Collapsed; })
 		];
 		AddSlot().AutoWidth().Padding(IconPadding)
 		[
 			SNew(SImage)
 				.Image(FAppStyle::GetBrush("EditorViewport.ScaleMode"))
-				.ColorAndOpacity(SNumericEntryBox<double>::GreenLabelBackgroundColor)
-				.ToolTipText(LOCTEXT("NegativeYScaleTooltip", "Has Negative Y Scale"))
+				.ColorAndOpacity(AxisDisplayInfo::GetAxisColor(EAxisList::Y))
+				.ToolTipText(FText::Format(LOCTEXT("NegativeYScaleTooltip", "Has Negative {0} Scale"), AxisDisplayInfo::GetAxisDisplayName(EAxisList::Y)))
 				.Visibility_Lambda([this]() { return EnumHasAllFlags(AbnormalTransformFlags, EAbnormalTransformTypes::NegativeYScale) ? EVisibility::Visible : EVisibility::Collapsed; })
 		];
 		AddSlot().AutoWidth().Padding(IconPadding)
 		[
 			SNew(SImage)
 				.Image(FAppStyle::GetBrush("EditorViewport.ScaleMode"))
-				.ColorAndOpacity(SNumericEntryBox<double>::BlueLabelBackgroundColor)
-				.ToolTipText(LOCTEXT("NegativeZScaleTooltip", "Has Negative Z Scale"))
+				.ColorAndOpacity(AxisDisplayInfo::GetAxisColor(EAxisList::Z))
+				.ToolTipText(FText::Format(LOCTEXT("NegativeZScaleTooltip", "Has Negative {0} Scale"), AxisDisplayInfo::GetAxisDisplayName(EAxisList::Z)))
 				.Visibility_Lambda([this]() { return EnumHasAllFlags(AbnormalTransformFlags, EAbnormalTransformTypes::NegativeZScale) ? EVisibility::Visible : EVisibility::Collapsed; })
 		];
 		AddSlot().AutoWidth().Padding(IconPadding)

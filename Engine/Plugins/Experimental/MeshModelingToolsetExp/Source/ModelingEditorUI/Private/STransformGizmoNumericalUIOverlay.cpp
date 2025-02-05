@@ -9,6 +9,7 @@
 #include "Framework/Commands/UICommandInfo.h" // EUserInterfaceActionType
 #include "Framework/MultiBox/MultiBoxBuilder.h" // FMenuBuilder
 #include "InteractiveToolsContext.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "ModelingWidgets/SDraggableBox.h" // SDraggableBoxOverlay
 #include "ModelingWidgets/STickDelegateWidget.h"
 #include "Transforms/TransformGizmoDataBinder.h"
@@ -115,15 +116,10 @@ void STransformGizmoNumericalUIOverlay::OnTickWidget(const FGeometry& AllottedGe
 SNumericEntryBox<double>::FArguments STransformGizmoNumericalUIOverlay::CreateComponentBaseArgs(FVector3d& TargetVector, int ComponentIndex, TAttribute<bool> IsEnabled)
 {
 	// Can be indexed via ComponentIndex:
-	const FText Tooltips[3] {
-		LOCTEXT("X_ToolTip", "X: {0}"),
-		LOCTEXT("Y_ToolTip", "Y: {0}"),
-		LOCTEXT("Z_ToolTip", "Z: {0}")
-	};
-	const FLinearColor Colors[3] {
-		SNumericEntryBox<double>::RedLabelBackgroundColor,
-		SNumericEntryBox<double>::GreenLabelBackgroundColor,
-		SNumericEntryBox<double>::BlueLabelBackgroundColor
+	const EAxisList::Type Axes[3] {
+		EAxisList::X,
+		EAxisList::Y,
+		EAxisList::Z
 	};
 
 	SNumericEntryBox<double>::FArguments Args;
@@ -155,9 +151,9 @@ SNumericEntryBox<double>::FArguments STransformGizmoNumericalUIOverlay::CreateCo
 				DataBinderWeakPtr.Pin()->EndDataEditSequence();
 			}
 		}))
-		.ToolTipText(MakeAttributeLambda([this, &TargetVector, Tooltip = Tooltips[ComponentIndex], ComponentIndex]
+		.ToolTipText(MakeAttributeLambda([this, &TargetVector, Axis = Axes[ComponentIndex], ComponentIndex]
 		{
-			return FText::Format(Tooltip, TargetVector[ComponentIndex]);
+			return FText::Format(LOCTEXT("Component_ToolTip", "{0}: {1}"), AxisDisplayInfo::GetAxisDisplayName(Axis), TargetVector[ComponentIndex]);
 		}))
 		.IsEnabled(IsEnabled)
 
@@ -166,7 +162,7 @@ SNumericEntryBox<double>::FArguments STransformGizmoNumericalUIOverlay::CreateCo
 
 		.Label()
 		[
-			SNumericEntryBox<double>::BuildNarrowColorLabel(Colors[ComponentIndex])
+			SNumericEntryBox<double>::BuildNarrowColorLabel(AxisDisplayInfo::GetAxisColor(Axes[ComponentIndex]))
 		]
 		;
 
