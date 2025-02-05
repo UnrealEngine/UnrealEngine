@@ -58,7 +58,7 @@ void FRotatorStructCustomization::GetSortedChildren(TSharedRef<IPropertyHandle> 
 		{
 			if (bUseForwardRightUpDisplayNames)
 			{
-				ChildHandle->SetPropertyDisplayName(LOCTEXT("RollDisplayName", "Roll (was X)"));
+				ChildHandle->SetPropertyDisplayName(LOCTEXT("RollDisplayName", "Roll"));
 				ChildHandle->SetToolTipText(LOCTEXT("RollToolTip", "Roll (degrees) around Forward (was X) axis"));
 			}
 
@@ -68,7 +68,7 @@ void FRotatorStructCustomization::GetSortedChildren(TSharedRef<IPropertyHandle> 
 		{
 			if (bUseForwardRightUpDisplayNames)
 			{
-				ChildHandle->SetPropertyDisplayName(LOCTEXT("PitchDisplayName", "Pitch (was Y)"));
+				ChildHandle->SetPropertyDisplayName(LOCTEXT("PitchDisplayName", "Pitch"));
 				ChildHandle->SetToolTipText(LOCTEXT("PitchToolTip", "Pitch (degrees) around Right (was Y) axis"));
 			}
 
@@ -80,7 +80,7 @@ void FRotatorStructCustomization::GetSortedChildren(TSharedRef<IPropertyHandle> 
 
 			if (bUseForwardRightUpDisplayNames)
 			{
-				ChildHandle->SetPropertyDisplayName(LOCTEXT("YawDisplayName", "Yaw (was Z)"));
+				ChildHandle->SetPropertyDisplayName(LOCTEXT("YawDisplayName", "Yaw"));
 				ChildHandle->SetToolTipText(LOCTEXT("YawToolTip", "Yaw (degrees) around Up (was Z) axis"));
 			}
 
