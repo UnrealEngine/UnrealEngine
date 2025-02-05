@@ -269,7 +269,7 @@ public:
 	 * This is called in the game thread when the object enters/leaves LevelInstance levels.
 	 * @param bInEditingState - true if the parent actor belongs to an editing LevelInstance sublevel
 	 */
-	void SetLevelInstanceEditingState_GameThread(const bool bInEditingState);
+	ENGINE_API void SetLevelInstanceEditingState_GameThread(const bool bInEditingState);
 
 	/**
 	 * Updates hover state for the primitive proxy. This simply sends a message to the rendering thread to call SetHovered_RenderThread.
