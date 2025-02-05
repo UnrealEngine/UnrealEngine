@@ -88,7 +88,6 @@ namespace mu
 				Args.source = Source->linkedAddress;
 			}
 
-			if (Source) Args.source = Source->linkedAddress;
 			Args.minX = Min[0];
 			Args.minY = Min[1];
 			Args.sizeX = Size[0];
