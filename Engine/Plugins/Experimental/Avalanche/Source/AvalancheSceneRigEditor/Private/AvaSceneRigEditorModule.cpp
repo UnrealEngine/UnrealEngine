@@ -188,7 +188,7 @@ FSoftObjectPath FAvaSceneRigEditorModule::GetActiveSceneRig(UWorld* const InWorl
 	const UAvaSceneSettings* const SceneSettings = GetSceneSettings(InWorld);
 	if (!IsValid(SceneSettings))
 	{
-		FSoftObjectPath();
+		return FSoftObjectPath();
 	}
 
 	return SceneSettings->GetSceneRig();
