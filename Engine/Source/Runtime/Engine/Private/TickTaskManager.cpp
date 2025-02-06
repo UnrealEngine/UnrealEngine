@@ -2135,6 +2135,7 @@ FTickFunction::FTickFunction()
 	, bAllowTickBatching(false)
 	, bHighPriority(false)
 	, bRunOnAnyThread(false)
+	, bRunTransactionally(false)
 	, TickState(ETickState::Enabled)
 	, TickInterval(0.f)
 {

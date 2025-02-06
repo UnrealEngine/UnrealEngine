@@ -4,7 +4,7 @@
 
 #include "UObject/RemoteObjectTransfer.h"
 
-struct FRemoteObjectStub;
+namespace UE::RemoteObject::Handle { struct FRemoteObjectStub; }
 
 namespace UE::RemoteObject::Serialization
 {
@@ -69,7 +69,7 @@ namespace UE::RemoteObject::Serialization
 	* @return Index of an object in OutReceivedObjects that was the main object the migration request was triggered for 
 	* (usually 0 but if a migration requests a default subobject then its parent is also migrated and the return value will be > 0)
 	*/
-	int32 DeserializeObjectData(FRemoteServerId OwnerServerId, FRemoteObjectData& ObjectData, TArray<UObject*>& OutReceivedObjects);
+	int32 DeserializeObjectData(FRemoteServerId OwnerServerId, FRemoteObjectData& ObjectData, TArray<FRemoteObjectId>& OutObjectRemoteIds, TArray<UObject*>& OutReceivedObjects);
 
 	/**
 	* Finds the canonical 'root' object that is used for remote object serialization

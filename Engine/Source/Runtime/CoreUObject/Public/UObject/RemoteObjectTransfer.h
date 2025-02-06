@@ -68,14 +68,6 @@ namespace UE::RemoteObject::Transfer
 	COREUOBJECT_API void OnObjectDataDenied(FRemoteTransactionId RequestId, FRemoteObjectId ObjectId, FRemoteServerId RemoteServerId);
 
 	/**
-	* Requests remote object data to be transferred from Current Owner Server to Destination Server
-	* @param ObjectId Remote object id
-	* @param CurrentOwnerServerId Id of a remote server that is known to currently own the object
-	* @param DestinationServerId Id of a remote server that wants to own the object (may be different than the the server that sent the request)
-	*/
-	COREUOBJECT_API void RequestObjectData(FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, FRemoteServerId DestinationServerId);
-
-	/**
 	* Migrates an object to a remote server
 	* @param Object Local object to migrate
 	* @param DestinationServerId Id of a remote server to receive the object

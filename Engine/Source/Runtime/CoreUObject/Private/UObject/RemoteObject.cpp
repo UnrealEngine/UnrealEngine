@@ -342,30 +342,6 @@ UObject* ResolveObject(const FRemoteObjectStub* Stub, ERemoteReferenceType RefTy
 	return Object;
 }
 
-bool RequestObject(const FRemoteObjectStub* Stub)
-{
-	using namespace UE::RemoteObject::Transfer;
-	using namespace UE::RemoteObject::Private;
-
-	UObject* Object = StaticFindObjectFastInternal(Stub->Id);
-	bool bRemoteObject = false;
-	if (Object)
-	{
-		bRemoteObject = IsRemote(Object);
-	}
-	else
-	{
-		bRemoteObject = IsRemote(Stub->Id);
-	}
-
-	if (bRemoteObject)
-	{
-		RequestObjectData(Stub->Id, Stub->ResidentServerId, GetGlobalServerId());
-	}
-
-	return !bRemoteObject;
-}
-
 UObject* ResolveObject(UObject* Object, ERemoteReferenceType RefType /*= ERemoteReferenceType::Strong*/)
 {
 	using namespace UE::RemoteObject::Private;
@@ -380,22 +356,6 @@ UObject* ResolveObject(UObject* Object, ERemoteReferenceType RefType /*= ERemote
 		return ResolveObject(Stub, RefType);
 	}
 	return Object;
-}
-
-bool RequestObject(FRemoteObjectId ObjectId)
-{
-	using namespace UE::RemoteObject::Private;
-
-	if (IsRemote(ObjectId))
-	{
-		FRemoteObjectStub* Stub = ObjectMaps->FindRemoteObjectStub(ObjectId);
-		checkf(Stub, TEXT("Failed to find remote object stub for %s"), *ObjectId.ToString());
-		return RequestObject(Stub);
-	}
-	else
-	{
-		return true;
-	}
 }
 
 bool CanResolveObject(FRemoteObjectId ObjectId)
