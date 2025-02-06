@@ -686,12 +686,8 @@ UObject* FSoftObjectPath::ResolveObjectInternal() const
 {
 	TStringBuilder<FName::StringBufferSize> Builder;
 	Builder << *this;
-	return ResolveObjectInternal(*Builder);
-}
 
-UObject* FSoftObjectPath::ResolveObjectInternal(const TCHAR* PathString) const
-{
-	UObject* FoundObject = FindObject<UObject>(nullptr, PathString);
+	UObject* FoundObject = FindObject<UObject>(nullptr, *Builder);
 
 	if (!FoundObject && IsSubobject())
 	{

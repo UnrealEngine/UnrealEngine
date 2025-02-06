@@ -420,7 +420,6 @@ private:
 	static COREUOBJECT_API TSet<FName> PIEPackageNames;
 
 	[[nodiscard]] COREUOBJECT_API UObject* ResolveObjectInternal() const;
-	[[nodiscard]] COREUOBJECT_API UObject* ResolveObjectInternal(const TCHAR* PathString) const;
 
 	COREUOBJECT_API friend void SerializeForLog(FCbWriter& Writer, const FSoftObjectPath& Value);
 	friend struct Z_Construct_UScriptStruct_FSoftObjectPath_Statics;
