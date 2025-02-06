@@ -204,11 +204,22 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 	// If a class is compiled w/ support for dynamic references, but dynamic subobject instancing is disabled
 	// for Verse types at runtime, fall back to forcing explicit instancing flags on all reference properties.
 	// This makes it possible to patch dynamic instancing off at link time to avoid rebuilding cooked classes.
-	if (HasAnyFlags(RF_WasLoaded)
-		&& SupportsDynamicInstancedReference()
-		&& !Verse::CVarUseDynamicSubobjectInstancing.GetValueOnAnyThread())
+	if (HasAnyFlags(RF_WasLoaded))
 	{
-		DisableDynamicInstancedReferenceSupport();
+		const bool bHasDynamicInstancedReferenceSupport = SupportsDynamicInstancedReference();
+		if (Verse::CVarUseDynamicSubobjectInstancing.GetValueOnAnyThread())
+		{
+			// In this case, dynamic subobject instancing is enabled, but the (cooked) class may have been packaged
+			// with it disabled. We enable support in this case since it is an inheritable class trait (e.g. prefabs).
+			if (!bHasDynamicInstancedReferenceSupport)
+			{
+				EnableDynamicInstancedReferenceSupport();
+			}
+		}
+		else if (bHasDynamicInstancedReferenceSupport)
+		{
+			DisableDynamicInstancedReferenceSupport();
+		}
 	}
 }
 
