@@ -318,13 +318,22 @@ void FD3D12Viewport::ResizeInternal()
 		}
 	}
 
-	SetBackBufferIndex_RHIThread(0);
+	uint32 CurrentBackBufferIndex = 0;
+
+#if DXGI_MAX_SWAPCHAIN_INTERFACE >= 3
+	if (SwapChain3)
+	{
+		CurrentBackBufferIndex = SwapChain3->GetCurrentBackBufferIndex();
+	}
+#endif
+
+	SetBackBufferIndex_RHIThread(CurrentBackBufferIndex);
 
 #if D3D12RHI_USE_DUMMY_BACKBUFFER
 	// Create dummy back buffer which always reference to the actual RHI thread back buffer - can't be bound directly to D3D12
 	DummyBackBuffer_RenderThread = CreateDummyBackBufferTextures(Adapter, PixelFormat, SizeX, SizeY);
 #else
-	SetBackBufferIndex_RenderThread(0);
+	SetBackBufferIndex_RenderThread(CurrentBackBufferIndex);
 #endif
 }
 
