@@ -13,7 +13,6 @@
 #include "Graph/AnimNextGraphInstance.h"
 #include "TraitCore/NodeInstance.h"
 #include "TraitInterfaces/IGraphFactory.h"
-#include "TraitInterfaces/IPayloadFactory.h"
 
 
 namespace UE::AnimNext
@@ -120,30 +119,32 @@ namespace UE::AnimNext
 				for (int32 CurSampleIndex = 0; CurSampleIndex < BlendSamples.Num(); CurSampleIndex++)
 				{
 					const UAnimSequence* CurSequence = BlendSamples[CurSampleIndex].Animation;
-					const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, CurSequence);
+
+					FAnimNextDataInterfacePayload GraphPayload;
+
+					// Create a default 'native data interface' payload via which we expect to communicate with the graph 
+					FInstancedStruct NewPayload;
+					FAnimNextNativeDataInterface_AnimSequencePlayer& NewNativeInterface = NewPayload.InitializeAs<FAnimNextNativeDataInterface_AnimSequencePlayer>();
+					NewNativeInterface.AnimSequence = CurSequence;
+
+					// @TODO: Playrate should be normalized too.
+					NewNativeInterface.PlayRate = SharedData->GetPlayRate(Binding);
+
+					// Assume start position is normalized.
+					NewNativeInterface.StartPosition = SharedData->GetStartPosition(Binding) * CurSequence->GetPlayLength();
+					NewNativeInterface.Loop = SharedData->GetbLoop(Binding);
+
+					GraphPayload.AddNative(MoveTemp(NewPayload));
+
+					const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, CurSequence, GraphPayload);
 					if (AnimationGraph != nullptr)
 					{
 						FSampleGraphState& TargetGraphState = InstanceData->SampleGraphs[CurSampleIndex];
-						// Create a default 'native data interface' payload via which we expect to communicate with the graph 
-						FInstancedStruct NewPayload;
-						NewPayload.InitializeAs<FAnimNextNativeDataInterface_AnimSequencePlayer>();
-						FAnimNextNativeDataInterface_AnimSequencePlayer& NewNativeInterface = NewPayload.GetMutable<FAnimNextNativeDataInterface_AnimSequencePlayer>();
-						NewNativeInterface.AnimSequence = CurSequence;
-
-						// @TODO: Playrate should be normalized too.
-						NewNativeInterface.PlayRate = SharedData->GetPlayRate(Binding);
-
-						// Assume start position is normalized.
-						NewNativeInterface.StartPosition = SharedData->GetStartPosition(Binding) * CurSequence->GetPlayLength();
-						NewNativeInterface.Loop = SharedData->GetbLoop(Binding);
-
-						TargetGraphState.GraphPayload.AddNative(MoveTemp(NewPayload));
-
-						IPayloadFactory::GetPayloadForGraphWithFallback(Context, Binding, CurSequence, AnimationGraph, TargetGraphState.GraphPayload);
 
 						const FName EntryPoint = NAME_None;
 						TargetGraphState.Instance = AnimationGraph->AllocateInstance(nullptr, &Binding.GetTraitPtr().GetNodeInstance()->GetOwner(), EntryPoint);
 						TargetGraphState.ChildPtr = TargetGraphState.Instance->GetGraphRootPtr();
+						TargetGraphState.GraphPayload = MoveTemp(GraphPayload);
 
 						TargetGraphState.Instance->BindPublicVariables(TargetGraphState.GraphPayload.Get());
 					}

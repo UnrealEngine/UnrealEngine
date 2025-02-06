@@ -506,8 +506,13 @@ protected:
 	FRigVMGraphFunctionStore GraphFunctionStore;
 
 	// The native C++ struct that is used to communicate with this asset
+	UE_DEPRECATED(5.6, "This property is deprecated. Please use NativeInterfaces instead")
+	UPROPERTY(meta = (ShowDisplayNames, MetaStruct = "/Script/AnimNext.AnimNextNativeDataInterface"))
+	TObjectPtr<const UScriptStruct> NativeInterface_DEPRECATED;
+
+	// The list of native C++ structs that are used to communicate with this asset
 	UPROPERTY(EditAnywhere, Category = "Native", meta = (ShowDisplayNames, MetaStruct = "/Script/AnimNext.AnimNextNativeDataInterface"))
-	TObjectPtr<const UScriptStruct> NativeInterface;
+	TArray<TObjectPtr<const UScriptStruct>> NativeInterfaces;
 
 	UPROPERTY(EditAnywhere, Category = "User Interface")
 	FRigVMEdGraphDisplaySettings RigGraphDisplaySettings;

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MakeGraphFromChooser.h"
 
@@ -18,7 +18,7 @@ namespace UE::AnimNext
 		GENERATE_ANIM_TRAIT_IMPLEMENTATION(FMakeGraphFromChooserTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
 	#undef TRAIT_INTERFACE_ENUMERATOR
 
-	const UAnimNextAnimationGraph* FMakeGraphFromChooserTrait::GetGraphFromObject(FExecutionContext& Context, const TTraitBinding<IGraphFactory>& Binding, const UObject* InObject) const
+	const UAnimNextAnimationGraph* FMakeGraphFromChooserTrait::GetGraphFromObject(FExecutionContext& Context, const TTraitBinding<IGraphFactory>& Binding, const UObject* InObject, FAnimNextDataInterfacePayload& InOutPayload) const
 	{
 		if(InObject == nullptr)
 		{

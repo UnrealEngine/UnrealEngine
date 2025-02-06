@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Traits/SynchronizeUsingGroups.h"
+
+#include "AnimNextDataInterfacePayload.h"
 #include "Graph/SyncGroup_GraphInstanceComponent.h"
+#include "GraphInterfaces/AnimNextNativeDataInterface_SynchronizeUsingGroups.h"
 
 namespace UE::AnimNext
 {
@@ -9,12 +12,19 @@ namespace UE::AnimNext
 
 	// Trait implementation boilerplate
 	#define TRAIT_INTERFACE_ENUMERATOR(GeneratorMacro) \
+		GeneratorMacro(IGraphFactory) \
 		GeneratorMacro(IGroupSynchronization) \
 		GeneratorMacro(ITimeline) \
 		GeneratorMacro(IUpdate) \
 
 	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FSynchronizeUsingGroupsTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
 	#undef TRAIT_INTERFACE_ENUMERATOR
+
+	void FSynchronizeUsingGroupsTrait::FInstanceData::Construct(const FExecutionContext& Context, const FTraitBinding& Binding)
+	{
+		TTraitBinding<ITimeline> TimelineTrait;
+		bHasTimeline = Binding.GetStackInterface(TimelineTrait);
+	}
 
 	void FSynchronizeUsingGroupsTrait::OnBecomeRelevant(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
 	{
@@ -28,6 +38,13 @@ namespace UE::AnimNext
 	void FSynchronizeUsingGroupsTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
 	{
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+
+		if (!InstanceData->bHasTimeline)
+		{
+			// If we don't have a timeline on the trait stack, there is nothing to synchronize
+			IUpdate::PreUpdate(Context, Binding, TraitState);
+			return;
+		}
 
 		TTraitBinding<IGroupSynchronization> GroupSyncTrait;
 		Binding.GetStackInterface(GroupSyncTrait);
@@ -59,13 +76,13 @@ namespace UE::AnimNext
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 
 		FSyncGroupParameters Parameters;
-		Parameters.GroupName = SharedData->GroupName;
-		Parameters.GroupRole = SharedData->GroupRole;
-		Parameters.bMatchSyncPoint = SharedData->bMatchSyncPoint;
+		Parameters.GroupName = SharedData->GetGroupName(Binding);
+		Parameters.GroupRole = SharedData->GetGroupRole(Binding);
+		Parameters.bMatchSyncPoint = SharedData->GetbMatchSyncPoint(Binding);
 
 		// When the role is set to TransitionLeader or TransitionFollower, we will not be part of a sync group until we are full weight
 		// meaning we ignore the sync group while blending in, but not while blending out
-		if (SharedData->GroupRole == EAnimGroupSynchronizationRole::TransitionLeader || SharedData->GroupRole == EAnimGroupSynchronizationRole::TransitionFollower)
+		if (Parameters.GroupRole == EAnimGroupSynchronizationRole::TransitionLeader || Parameters.GroupRole == EAnimGroupSynchronizationRole::TransitionFollower)
 		{
 			const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
@@ -81,6 +98,11 @@ namespace UE::AnimNext
 	void FSynchronizeUsingGroupsTrait::AdvanceBy(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding, float DeltaTime) const
 	{
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+
+		if (!InstanceData->bHasTimeline)
+		{
+			return;	//  No timeline on the trait stack, nothing to synchronize
+		}
 
 		// When the group advances the timeline, we thaw it to advance
 		InstanceData->bFreezeTimeline = false;
@@ -102,5 +124,23 @@ namespace UE::AnimNext
 		}
 
 		ITimeline::AdvanceBy(Context, Binding, DeltaTime);
+	}
+
+	void FSynchronizeUsingGroupsTrait::CreatePayloadForObject(FExecutionContext& Context, const TTraitBinding<IGraphFactory>& Binding, const UObject* InObject, FAnimNextDataInterfacePayload& InOutPayload) const
+	{
+		IGraphFactory::CreatePayloadForObject(Context, Binding, InObject, InOutPayload);
+
+		TTraitBinding<IGroupSynchronization> GroupSyncTrait;
+		Binding.GetStackInterface(GroupSyncTrait);
+
+		const FSyncGroupParameters GroupParameters = GroupSyncTrait.GetGroupParameters(Context);
+
+		FInstancedStruct SyncGroupPayload;
+		auto& NativeInterface = SyncGroupPayload.InitializeAs<FAnimNextNativeDataInterface_SynchronizeUsingGroups>();
+		NativeInterface.GroupName = GroupParameters.GroupName;
+		NativeInterface.GroupRole = GroupParameters.GroupRole;
+		NativeInterface.MatchSyncPoint = GroupParameters.bMatchSyncPoint;
+
+		InOutPayload.AddNative(MoveTemp(SyncGroupPayload));
 	}
 }

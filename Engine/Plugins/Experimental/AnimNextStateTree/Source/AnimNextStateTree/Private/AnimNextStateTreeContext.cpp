@@ -25,14 +25,11 @@ bool FAnimNextStateTreeTraitContext::PushAssetOntoBlendStack(TNonNullPtr<UObject
 	}
 
 	// Get a graph to instantiate
-	const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(*Context, *Binding, InAsset);
+	const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(*Context, *Binding, InAsset, InPayload);
 	if(AnimationGraph == nullptr)
 	{
 		return false;
 	}
-
-	// Get a payload to instantiate to control the graph
-	IPayloadFactory::GetPayloadForGraphWithFallback(*Context, *Binding, InAsset, AnimationGraph, InPayload);
 
 	IBlendStack::FGraphRequest NewGraphRequest;
 	NewGraphRequest.BlendArgs = InBlendArguments;

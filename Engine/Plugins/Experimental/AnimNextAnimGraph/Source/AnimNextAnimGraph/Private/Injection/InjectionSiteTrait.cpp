@@ -12,7 +12,6 @@
 #include "Logging/StructuredLog.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "TraitInterfaces/IGraphFactory.h"
-#include "TraitInterfaces/IPayloadFactory.h"
 #include "TraitInterfaces/IBlendStack.h"
 #include "TraitInterfaces/IInertializerBlend.h"
 #include "TraitInterfaces/ISmoothBlend.h"
@@ -175,12 +174,13 @@ namespace UE::AnimNext
 				const FAnimNextInjectionRequestArgs& RequestArgs = Request->GetArgs();
 				State = EInjectionTrackerState::ActiveEvent;
 
+				BlendStackRequest.GraphPayload = MoveTemp(Request->GetMutableArgs().Payload);
+
 				BlendStackRequest.Type = IBlendStack::EGraphRequestType::Owned;
-				BlendStackRequest.AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, RequestArgs.Object);
-				if (BlendStackRequest.AnimationGraph != nullptr)
+				BlendStackRequest.AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, RequestArgs.Object, BlendStackRequest.GraphPayload);
+				if (BlendStackRequest.AnimationGraph == nullptr)
 				{
-					BlendStackRequest.GraphPayload = MoveTemp(Request->GetMutableArgs().Payload);
-					IPayloadFactory::GetPayloadForGraphWithFallback(Context, Binding, RequestArgs.Object, BlendStackRequest.AnimationGraph, BlendStackRequest.GraphPayload);
+					BlendStackRequest.GraphPayload = FAnimNextDataInterfacePayload();
 				}
 				BlendStackRequest.BindingModuleHandle = RequestArgs.BindingModuleHandle;
 				BlendStackRequest.BlendArgs = RequestArgs.BlendInSettings.Blend;
@@ -190,11 +190,12 @@ namespace UE::AnimNext
 			{
 				// Push request from a pin-value change
 				State = EInjectionTrackerState::ActivePin;
+
 				BlendStackRequest.Type = IBlendStack::EGraphRequestType::Owned;
-				BlendStackRequest.AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, Graph.Asset);
-				if (BlendStackRequest.AnimationGraph != nullptr)
+				BlendStackRequest.AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, Graph.Asset, BlendStackRequest.GraphPayload);
+				if (BlendStackRequest.AnimationGraph == nullptr)
 				{
-					IPayloadFactory::GetPayloadForGraphWithFallback(Context, Binding, Graph.Asset, BlendStackRequest.AnimationGraph, BlendStackRequest.GraphPayload);
+					BlendStackRequest.GraphPayload = FAnimNextDataInterfacePayload();
 				}
 
 				const FAnimNextInjectionBlendSettings& DefaultBlendInSettings = SharedData->GetDefaultBlendInSettings(Binding);
@@ -205,6 +206,7 @@ namespace UE::AnimNext
 			{
 				// No request, or invalid/unhandled, so push our source child
 				State = EInjectionTrackerState::ActiveSource;
+
 				BlendStackRequest.Type = IBlendStack::EGraphRequestType::Child;
 				BlendStackRequest.ChildPtr = Context.AllocateNodeInstance(Binding, SharedData->Source);
 
@@ -323,10 +325,10 @@ namespace UE::AnimNext
 						// Add a request to blend in our fallback graph using blend out time
 						IBlendStack::FGraphRequest BlendStackRequest;
 						BlendStackRequest.Type = IBlendStack::EGraphRequestType::Owned;
-						BlendStackRequest.AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, Graph.Asset);
-						if (BlendStackRequest.AnimationGraph != nullptr)
+						BlendStackRequest.AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, Graph.Asset, BlendStackRequest.GraphPayload);
+						if (BlendStackRequest.AnimationGraph == nullptr)
 						{
-							IPayloadFactory::GetPayloadForGraphWithFallback(Context, Binding, Graph.Asset, BlendStackRequest.AnimationGraph, BlendStackRequest.GraphPayload);
+							BlendStackRequest.GraphPayload = FAnimNextDataInterfacePayload();
 						}
 						BlendStackRequest.BlendArgs.BlendTime = BlendOutTime;
 						BlendStackRequest.BlendMode = TranslateBlendMode(RequestArgs.BlendOutSettings.BlendMode);

@@ -14,7 +14,6 @@
 #include "Logging/StructuredLog.h"
 #include "Module/ModuleEvents.h"
 #include "TraitInterfaces/IGraphFactory.h"
-#include "TraitInterfaces/IPayloadFactory.h"
 
 namespace UE::AnimNext
 {
@@ -172,9 +171,15 @@ namespace UE::AnimNext
 				FAnimNextInjectionRequestArgs& RequestArgs = Request->GetMutableArgs();
 				if (RequestArgs.Object)
 				{
-					AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, RequestArgs.Object);
+					Payload = MoveTemp(RequestArgs.Payload);
 
-					if (AnimationGraph != nullptr)
+					AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, RequestArgs.Object, Payload);
+
+					if (AnimationGraph == nullptr)
+					{
+						Payload = FAnimNextDataInterfacePayload();
+					}
+					else
 					{
 						// Check for re-entrancy and early-out if we are linking back to the current instance or one of its parents
 						const FName EntryPoint = AnimationGraph->DefaultEntryPoint;
@@ -189,10 +194,6 @@ namespace UE::AnimNext
 
 							OwnerGraphInstance = OwnerGraphInstance->GetParentGraphInstance();
 						}
-
-						Payload = MoveTemp(RequestArgs.Payload);
-
-						IPayloadFactory::GetPayloadForGraphWithFallback(Context, Binding, RequestArgs.Object, AnimationGraph, Payload);
 					}
 
 					BlendSettings = RequestArgs.BlendInSettings;

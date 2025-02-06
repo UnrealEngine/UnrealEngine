@@ -7,7 +7,6 @@
 #include "TraitCore/TraitBinding.h"
 #include "AlphaBlend.h"
 #include "AnimNextDataInterfacePayload.h"
-#include "IPayloadFactory.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Module/ModuleHandle.h"
 

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextAnimGraphSettings.h"
 
@@ -9,7 +9,6 @@
 #include "Logging/StructuredLog.h"
 #include "Misc/EnumerateRange.h"
 #include "Modules/ModuleManager.h"
-#include "TraitInterfaces/IPayloadFactory.h"
 
 #if WITH_EDITOR
 void UAnimNextAnimGraphSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -19,7 +18,8 @@ void UAnimNextAnimGraphSettings::PostEditChangeProperty(FPropertyChangedEvent& P
 		if( PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimNextAnimGraphSettings, AssetGraphMappings) ||
 			PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FAnimNextAssetGraphMapping, AssetType) ||
 			PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FAnimNextAssetGraphMapping, AnimationGraph) ||
-			PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FAnimNextAssetGraphMapping, Variable))
+			PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FAnimNextAssetGraphMapping, Variable) ||
+			PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FAnimNextAssetGraphMapping, RequiredDataInterfaces))
 		{
 			LoadAndRebuildMappings();
 		}
@@ -28,6 +28,12 @@ void UAnimNextAnimGraphSettings::PostEditChangeProperty(FPropertyChangedEvent& P
 #endif
 
 const UAnimNextAnimationGraph* UAnimNextAnimGraphSettings::GetGraphFromObject(const UObject* InObject) const
+{
+	FAnimNextDataInterfacePayload GraphPayload;
+	return GetGraphFromObject(InObject, GraphPayload);
+}
+
+const UAnimNextAnimationGraph* UAnimNextAnimGraphSettings::GetGraphFromObject(const UObject* InObject, const FAnimNextDataInterfacePayload& InGraphPayload) const
 {
 	check(InObject);
 	ensure(bMappingsBuiltAtLeastOnce);
@@ -59,7 +65,62 @@ const UAnimNextAnimationGraph* UAnimNextAnimGraphSettings::GetGraphFromObject(co
 		return nullptr;
 	}
 
-	return AssetGraphMappings[Index].AnimationGraph.Get();
+	TConstArrayView<FInstancedStruct> NativePayloads = InGraphPayload.GetNativePayloads();
+
+	int32 BestNumMatchedInterfaces = -1;
+	int32 BestMappingIndex = INDEX_NONE;
+
+	while (Index != INDEX_NONE)
+	{
+		const FAnimNextAssetGraphMapping& Mapping = AssetGraphMappings[Index];
+
+		bool bIsMappingValid = true;
+		int32 NumMatchedInterfaces = 0;
+
+		for (const TSoftObjectPtr<const UScriptStruct>& DataInterfacePtr : Mapping.RequiredDataInterfaces)
+		{
+			const UScriptStruct* DataInterface = DataInterfacePtr.Get();
+			if (DataInterface == nullptr)
+			{
+				continue;
+			}
+
+			bool bFoundRequiredInterface = false;
+			for (const FInstancedStruct& NativePayload : NativePayloads)
+			{
+				if (NativePayload.GetScriptStruct() == DataInterface)
+				{
+					bFoundRequiredInterface = true;
+					break;
+				}
+			}
+
+			if (bFoundRequiredInterface)
+			{
+				NumMatchedInterfaces++;
+			}
+			else
+			{
+				bIsMappingValid = false;
+				break;
+			}
+		}
+
+		// This mapping is valid, use it if its our best match
+		// If the number of interfaces matched is identical, then we'll pick the first mapping seen,
+		// which will be the last one found through the config files
+		if (bIsMappingValid && NumMatchedInterfaces > BestNumMatchedInterfaces)
+		{
+			BestNumMatchedInterfaces = NumMatchedInterfaces;
+			BestMappingIndex = Index;
+		}
+
+		// Try the next mapping for the same asset type
+		Index = Mapping.NextMappingIndex;
+	}
+
+	// Returns our best match, if one is found
+	return BestMappingIndex != INDEX_NONE ? AssetGraphMappings[BestMappingIndex].AnimationGraph.Get() : nullptr;
 }
 
 bool UAnimNextAnimGraphSettings::CanGetGraphFromAssetClass(const UClass* InClass) const
@@ -248,7 +309,31 @@ void UAnimNextAnimGraphSettings::LoadAndRebuildMappings()
 			continue;
 		}
 
-		AssetGraphMap.Add(AssetType, Mapping.GetIndex());
+		bool bAreRequiredInterfacesValid = true;
+		for (const TSoftObjectPtr<const UScriptStruct>& DataInterfacePtr : Mapping->RequiredDataInterfaces)
+		{
+			const UScriptStruct* DataInterface = DataInterfacePtr.LoadSynchronous();
+			if (DataInterface == nullptr)
+			{
+				UE_LOGFMT(LogAnimation, Error, "UAnimNextAnimGraphSettings::LoadAndRebuildMappings: Could not load required data interface class '{ClassName}'", DataInterfacePtr.ToString());
+				bAreRequiredInterfacesValid = false;
+				continue;
+			}
+		}
+
+		if (!bAreRequiredInterfacesValid)
+		{
+			continue;
+		}
+
+		// Find or add our new entry
+		int32& FirstAssetMappingIndex = AssetGraphMap.FindOrAdd(AssetType, INDEX_NONE);
+
+		// Update the next mapping index to point to our old entry (or INDEX_NONE if we are the first)
+		Mapping->NextMappingIndex = FirstAssetMappingIndex;
+
+		// Our new first mapping index is the current one
+		FirstAssetMappingIndex = Mapping.GetIndex();
 
 		// Warn if the variable is not settable in the public interface of the graph
 		if(AnimationGraph != nullptr && AssetType != nullptr && !Mapping->Variable.IsNone())

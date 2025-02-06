@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -8,6 +8,7 @@
 #include "TraitCore/TraitBinding.h"
 
 class UAnimNextAnimationGraph;
+struct FAnimNextDataInterfacePayload;
 
 namespace UE::AnimNext
 {
@@ -22,14 +23,21 @@ namespace UE::AnimNext
 
 		// Gets a graph and a set of native interfaces from an object
 		// @param	InObject				The object to manufacture a graph for (e.g. AnimSequence). If this is a UAnimNextAnimationGraph, it should be returned verbatim
-		// @return The graph to be used.
-		virtual const UAnimNextAnimationGraph* GetGraphFromObject(FExecutionContext& Context, const TTraitBinding<IGraphFactory>& Binding, const UObject* InObject) const;
+		// @param	InOutGraphPayload			Payload that can be used to communicate with a graph instance
+		// @return	The graph to be used.
+		virtual const UAnimNextAnimationGraph* GetGraphFromObject(FExecutionContext& Context, const TTraitBinding<IGraphFactory>& Binding, const UObject* InObject, FAnimNextDataInterfacePayload& InOutPayload) const;
+
+		// Creates data interface payload to bind when creating a graph for an object
+		// @param	InObject					The object (e.g. AnimSequence). If this is a UAnimNextAnimationGraph, it should be the same object as InGraph
+		// @param	InOutGraphPayload			Payload that can be used to communicate with a graph instance
+		virtual void CreatePayloadForObject(FExecutionContext& Context, const TTraitBinding<IGraphFactory>& Binding, const UObject* InObject, FAnimNextDataInterfacePayload& InOutPayload) const;
 
 		// Gets a graph and a set of native interfaces from an object
 		// Falls back to using user settings if no interface is found in the current stack, or if an interface was found but returns nullptr
 		// @param	InObject				The object to manufacture a graph for (e.g. AnimSequence). If this is a UAnimNextAnimationGraph, it should be returned verbatim
-		// @return The graph to be used.
-		static const UAnimNextAnimationGraph* GetGraphFromObjectWithFallback(FExecutionContext& Context, const FTraitBinding& InBinding, const UObject* InObject);
+		// @param	InOutGraphPayload			Payload that can be used to communicate with a graph instance
+		// @return	The graph to be used.
+		static const UAnimNextAnimationGraph* GetGraphFromObjectWithFallback(FExecutionContext& Context, const FTraitBinding& InBinding, const UObject* InObject, FAnimNextDataInterfacePayload& InOutPayload);
 
 #if WITH_EDITOR
 		virtual const FText& GetDisplayName() const override;
@@ -44,9 +52,15 @@ namespace UE::AnimNext
 	struct TTraitBinding<IGraphFactory> : FTraitBinding
 	{
 		// @see IGraphFactory::GetGraphFromObject
-		const UAnimNextAnimationGraph* GetGraphFromObject(FExecutionContext& Context, const UObject* InObject) const
+		const UAnimNextAnimationGraph* GetGraphFromObject(FExecutionContext& Context, const UObject* InObject, FAnimNextDataInterfacePayload& InOutPayload) const
 		{
-			return GetInterface()->GetGraphFromObject(Context, *this, InObject);
+			return GetInterface()->GetGraphFromObject(Context, *this, InObject, InOutPayload);
+		}
+
+		// @see IGraphFactory::CreatePayloadForObject
+		void CreatePayloadForObject(FExecutionContext& Context, const UObject* InObject, FAnimNextDataInterfacePayload& InOutPayload) const
+		{
+			GetInterface()->CreatePayloadForObject(Context, *this, InObject, InOutPayload);
 		}
 
 	protected:

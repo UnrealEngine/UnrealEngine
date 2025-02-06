@@ -177,6 +177,15 @@ void UAnimNextRigVMAssetEditorData::PostLoad()
 {
 	Super::PostLoad();
 
+	// Handle deprecation
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (NativeInterface_DEPRECATED)
+	{
+		NativeInterfaces.Add(NativeInterface_DEPRECATED);
+		NativeInterface_DEPRECATED = nullptr;
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	GraphModels.Reset();
 	
 	PostLoadExternalPackages();

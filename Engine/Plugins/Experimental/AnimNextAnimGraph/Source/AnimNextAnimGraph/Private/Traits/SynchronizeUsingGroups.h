@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "TraitCore/Trait.h"
 #include "TraitInterfaces/IGroupSynchronization.h"
+#include "TraitInterfaces/IGraphFactory.h"
 #include "TraitInterfaces/IUpdate.h"
 #include "TraitInterfaces/ITimeline.h"
 
@@ -17,17 +18,26 @@ struct FAnimNextSynchronizeUsingGroupsTraitSharedData : public FAnimNextTraitSha
 
 	// The group name
 	// If no name is provided, this trait is inactive
-	UPROPERTY(EditAnywhere, Category = "Default", meta = (Inline))
+	UPROPERTY(EditAnywhere, Category = "Default")
 	FName GroupName;
 
 	// The role this player can assume within the group
-	UPROPERTY(EditAnywhere, Category = "Default", meta = (Inline))
+	UPROPERTY(EditAnywhere, Category = "Default")
 	EAnimGroupSynchronizationRole GroupRole = EAnimGroupSynchronizationRole::CanBeLeader;
 
 	// Whether or not to match the group sync point when joining as leader
 	// When disabled, the leader will snap the position of the group to its current position
-	UPROPERTY(EditAnywhere, Category = "Default", meta = (Inline))
+	UPROPERTY(EditAnywhere, Category = "Default")
 	bool bMatchSyncPoint = true;
+
+	// Latent pin support boilerplate
+	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
+		GeneratorMacro(GroupName) \
+		GeneratorMacro(GroupRole) \
+		GeneratorMacro(bMatchSyncPoint) \
+
+	GENERATE_TRAIT_LATENT_PROPERTIES(FAnimNextSynchronizeUsingGroupsTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
+	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
 };
 
 namespace UE::AnimNext
@@ -37,7 +47,7 @@ namespace UE::AnimNext
 	 * 
 	 * A trait that synchronizes animation sequence playback using named groups.
 	 */
-	struct FSynchronizeUsingGroupsTrait : FAdditiveTrait, IUpdate, IGroupSynchronization, ITimeline
+	struct FSynchronizeUsingGroupsTrait : FAdditiveTrait, IUpdate, IGroupSynchronization, ITimeline, IGraphFactory
 	{
 		DECLARE_ANIM_TRAIT(FSynchronizeUsingGroupsTrait, FAdditiveTrait)
 
@@ -45,8 +55,11 @@ namespace UE::AnimNext
 
 		struct FInstanceData : FTraitInstanceData
 		{
+			void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
+
 			bool bFreezeTimeline = false;
 			bool bHasReachedFullWeight = false;
+			bool bHasTimeline = false;
 		};
 
 		// IUpdate impl
@@ -59,5 +72,8 @@ namespace UE::AnimNext
 
 		// ITimeline impl
 		virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, float DeltaTime) const override;
+
+		// IGraphFactory impl
+		virtual void CreatePayloadForObject(FExecutionContext& Context, const TTraitBinding<IGraphFactory>& Binding, const UObject* InObject, FAnimNextDataInterfacePayload& InOutPayload) const override;
 	};
 }

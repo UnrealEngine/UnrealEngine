@@ -14,7 +14,6 @@
 #include "TraitCore/ExecutionContext.h"
 #include "TraitInterfaces/IGraphFactory.h"
 #include "TraitInterfaces/IInertializerBlend.h"
-#include "TraitInterfaces/IPayloadFactory.h"
 
 namespace UE::AnimNext
 {
@@ -474,7 +473,8 @@ namespace UE::AnimNext
 		const UObject* DesiredObject = SharedData->GetObject(Binding);
 		if (DesiredObject != nullptr)
 		{
-			const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, DesiredObject);
+			FAnimNextDataInterfacePayload GraphPayload;
+			const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, DesiredObject, GraphPayload);
 			if (AnimationGraph != nullptr)
 			{
 				const int32 CurrentlyActiveGraphIndex = InstanceData->CurrentlyActiveGraphIndex;
@@ -482,9 +482,6 @@ namespace UE::AnimNext
 				const bool bIsEmpty = CurrentlyActiveGraphIndex == INDEX_NONE;
 				if (bForceBlend || bIsEmpty || (DesiredObject != InstanceData->ChildGraphs[CurrentlyActiveGraphIndex].Request.FactoryObject))
 				{
-					FAnimNextDataInterfacePayload GraphPayload;
-					IPayloadFactory::GetPayloadForGraphWithFallback(Context, Binding, DesiredObject, AnimationGraph, GraphPayload);
-
 					TTraitBinding<IBlendStack> BlendStackTrait;
 					Binding.GetStackInterface(BlendStackTrait);
 
@@ -509,7 +506,8 @@ namespace UE::AnimNext
 		const UObject* DesiredObject = SharedData->GetObject(Binding);
 		if (DesiredObject != nullptr)
 		{
-			const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, DesiredObject);
+			FAnimNextDataInterfacePayload GraphPayload;
+			const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, DesiredObject, GraphPayload);
 			if (AnimationGraph != nullptr)
 			{
 				TTraitBinding<IBlendStack> BlendStackTrait;
@@ -520,9 +518,6 @@ namespace UE::AnimNext
 				const bool bForceBlend = SharedData->GetbForceBlend(Binding);
 				if (bForceBlend || !ActiveGraphRequest || (DesiredObject != ActiveGraphRequest->FactoryObject))
 				{
-					FAnimNextDataInterfacePayload GraphPayload;
-					IPayloadFactory::GetPayloadForGraphWithFallback(Context, Binding, DesiredObject, AnimationGraph, GraphPayload);
-
 					IBlendStack::FGraphRequest GraphRequest;
 					GraphRequest.FactoryObject = DesiredObject;
 					GraphRequest.AnimationGraph = AnimationGraph;

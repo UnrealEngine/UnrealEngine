@@ -36,6 +36,12 @@ private:
 	// Must be an 'object' property of a compatible type to AssetType.
 	UPROPERTY(EditAnywhere, Category = "Mapping")
 	FName Variable;
+
+	UPROPERTY(EditAnywhere, Category = "Mapping")
+	TArray<TSoftObjectPtr<const UScriptStruct>> RequiredDataInterfaces;
+
+	// Index of the next mapping for this AssetType
+	int32 NextMappingIndex = INDEX_NONE;
 };
 
 UCLASS(Config=AnimNextAnimGraph, defaultconfig)
@@ -46,6 +52,9 @@ class ANIMNEXTANIMGRAPH_API UAnimNextAnimGraphSettings : public UObject
 public:
 	// Given an object, return an animation graph to instantiate and a set of native interface structs that can be used to communicate with the instance
 	const UAnimNextAnimationGraph* GetGraphFromObject(const UObject* InObject) const;
+
+	// Given an object, return an animation graph to instantiate and a set of native interface structs that can be used to communicate with the instance
+	const UAnimNextAnimationGraph* GetGraphFromObject(const UObject* InObject, const FAnimNextDataInterfacePayload& InGraphPayload) const;
 
 	// Given an asset class, return whether an animation graph can be made via GetGraphFromObject.
 	bool CanGetGraphFromAssetClass(const UClass* InClass) const;
@@ -95,6 +104,7 @@ private:
 	TArray<FAnimNextAssetGraphMapping> AssetGraphMappings;
 
 	// Map derived from AssetGraphMappings
+	// Maps an asset type (e.g. anim sequence) to the index in the mappings array for the first entry for that object
 	TMap<TObjectKey<const UClass>, int32> AssetGraphMap;
 
 	// Flag to verify correct mapping rebuild behavior during startup

@@ -270,39 +270,38 @@ namespace UE::AnimNext
 			UE::AnimNext::IBlendStack::FGraphRequest NewGraphRequest;
 			NewGraphRequest.BlendArgs = SharedData->BlendArguments;
 
-			const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, AnimationAsset);
+			// Create a default 'native data interface' payload via which we expect to communicate with the graph 
+			FInstancedStruct NewPayload;
+			// @TODO: Support asset->playload mapping in a more data-driven way
+			if (AnimationAsset->IsA<UBlendSpace>())
+			{
+				FAnimNextNativeDataInterface_BlendSpacePlayer& NewNativeInterface = NewPayload.InitializeAs<FAnimNextNativeDataInterface_BlendSpacePlayer>();
+				NewNativeInterface.BlendSpace = Cast<UBlendSpace>(AnimationAsset);
+
+
+				NewNativeInterface.XAxisSamplePoint = BlendSpaceParameters.X;
+				NewNativeInterface.YAxisSamplePoint = BlendSpaceParameters.Y;
+
+				NewNativeInterface.PlayRate = DesiredPlayRate;
+				NewNativeInterface.StartPosition = MotionMatchingState.CurrentSearchResult.AssetTime;
+				NewNativeInterface.bLoop = bLoop;
+			}
+			else
+			{
+				FAnimNextNativeDataInterface_AnimSequencePlayer& NewNativeInterface = NewPayload.InitializeAs<FAnimNextNativeDataInterface_AnimSequencePlayer>();
+				NewNativeInterface.AnimSequence = Cast<UAnimSequence>(AnimationAsset);
+				NewNativeInterface.PlayRate = DesiredPlayRate;
+				NewNativeInterface.StartPosition = MotionMatchingState.CurrentSearchResult.AssetTime;
+				NewNativeInterface.Loop = bLoop;
+			}
+
+			FAnimNextDataInterfacePayload GraphPayload;
+			GraphPayload.AddNative(MoveTemp(NewPayload));
+
+			const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, AnimationAsset, GraphPayload);
 			if(AnimationGraph != nullptr)
 			{
-				// Create a default 'native data interface' payload via which we expect to communicate with the graph 
-				FInstancedStruct NewPayload;
-				// @TODO: Support asset->playload mapping in a more data-driven way
-				if (AnimationAsset->IsA<UBlendSpace>())
-				{
-					NewPayload.InitializeAs<FAnimNextNativeDataInterface_BlendSpacePlayer>();
-					FAnimNextNativeDataInterface_BlendSpacePlayer& NewNativeInterface = NewPayload.GetMutable<FAnimNextNativeDataInterface_BlendSpacePlayer>();
-					NewNativeInterface.BlendSpace = Cast<UBlendSpace>(AnimationAsset);
-					
-					NewNativeInterface.XAxisSamplePoint = BlendSpaceParameters.X;
-					NewNativeInterface.YAxisSamplePoint = BlendSpaceParameters.Y;
-
-					NewNativeInterface.PlayRate = DesiredPlayRate;
-					NewNativeInterface.StartPosition = MotionMatchingState.CurrentSearchResult.AssetTime;
-					NewNativeInterface.bLoop = bLoop;
-				}
-				else
-				{
-					NewPayload.InitializeAs<FAnimNextNativeDataInterface_AnimSequencePlayer>();
-					FAnimNextNativeDataInterface_AnimSequencePlayer& NewNativeInterface = NewPayload.GetMutable<FAnimNextNativeDataInterface_AnimSequencePlayer>();
-					NewNativeInterface.AnimSequence = Cast<UAnimSequence>(AnimationAsset);
-					NewNativeInterface.PlayRate = DesiredPlayRate;
-					NewNativeInterface.StartPosition = MotionMatchingState.CurrentSearchResult.AssetTime;
-					NewNativeInterface.Loop = bLoop;
-				}
-
-				NewGraphRequest.GraphPayload.AddNative(MoveTemp(NewPayload));
-
-				IPayloadFactory::GetPayloadForGraphWithFallback(Context, Binding, AnimationAsset, AnimationGraph, NewGraphRequest.GraphPayload);
-
+				NewGraphRequest.GraphPayload = MoveTemp(GraphPayload);
 				NewGraphRequest.AnimationGraph = AnimationGraph;
 
 				BlendStackBinding.PushGraph(Context, MoveTemp(NewGraphRequest));

@@ -149,26 +149,56 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNext
 
 		if(ExistingIndexPtr)
 		{
+			// Found a variable of the same name/type, overwrite its value
 			StructEntryInfos[*ExistingIndexPtr].Value = Value;
 		}
 		else
 		{
+			// This is a new variable, check if it belongs to a native interface
 			const UAnimNextDataInterface_EditorData* FromInterfaceEditorData = GetEditorData<const UAnimNextDataInterface_EditorData>(InFromInterface);
 			check(FromInterfaceEditorData != nullptr);
 
-			int32 Index = StructEntryInfos.Add(
+			bool bFound = false;
+			for (const UScriptStruct* NativeInterfaceStruct : FromInterfaceEditorData->NativeInterfaces)
 			{
-				InFromInterface,
-				FromInterfaceEditorData->NativeInterface,
-				Name,
-				FAnimNextParamType(Type.GetValueType(), Type.GetContainerType(), Type.GetValueTypeObject()),
-				AccessSpecifier,
-				bInAutoBindInterface,
-				Value,
-				CPF_Edit
-			});
+				if (NativeInterfaceStruct != nullptr && NativeInterfaceStruct->FindPropertyByName(Name) != nullptr)
+				{
+					// Found it
+					int32 Index = StructEntryInfos.Add(
+						{
+							InFromInterface,
+							NativeInterfaceStruct,
+							Name,
+							FAnimNextParamType(Type.GetValueType(), Type.GetContainerType(), Type.GetValueTypeObject()),
+							AccessSpecifier,
+							bInAutoBindInterface,
+							Value,
+							CPF_Edit
+						});
 
-			EntryInfoIndexMap.Add(Name, Index);
+					EntryInfoIndexMap.Add(Name, Index);
+					bFound = true;
+					break;
+				}
+			}
+
+			if (!bFound)
+			{
+				// Legacy codepath
+				int32 Index = StructEntryInfos.Add(
+					{
+						InFromInterface,
+						nullptr,
+						Name,
+						FAnimNextParamType(Type.GetValueType(), Type.GetContainerType(), Type.GetValueTypeObject()),
+						AccessSpecifier,
+						bInAutoBindInterface,
+						Value,
+						CPF_Edit
+					});
+
+				EntryInfoIndexMap.Add(Name, Index);
+			}
 		}
 	};
 
