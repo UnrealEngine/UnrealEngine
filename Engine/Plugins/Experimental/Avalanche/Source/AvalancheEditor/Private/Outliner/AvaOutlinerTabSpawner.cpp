@@ -13,7 +13,7 @@
 
 FName FAvaOutlinerTabSpawner::GetTabID(int32 InOutlinerId)
 {
-	return *FString::Printf(TEXT("AvalancheOutliner%d"), InOutlinerId + 1);
+	return *FString::Printf(TEXT("AvaOutliner%d"), InOutlinerId + 1);
 }
 
 FAvaOutlinerTabSpawner::FAvaOutlinerTabSpawner(int32 InOutlinerId, const TSharedRef<IAvaEditor>& InEditor)

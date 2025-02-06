@@ -158,6 +158,7 @@ FAvaEditor::FAvaEditor(FAvaEditorBuilder& Initializer)
 
 FAvaEditor::~FAvaEditor()
 {
+	FAvaEditor::UnregisterTabSpawners();
 	UnbindDelegates();
 	EditorExtensions.Reset();
 	FAvaEditorExtensionTypeRegistry::Get().RemoveStaleEntries();
@@ -212,6 +213,12 @@ void FAvaEditor::InvokeTabs()
 
 	for (const FTabId& TabId : TabsToInvoke)
 	{
+		// Do not re-use the existing tabs here.
+		// Instead, invoke a whole new tab
+		if (TSharedPtr<SDockTab> Tab = TabManager->FindExistingLiveTab(TabId))
+		{
+			Tab->RequestCloseTab();
+		}
 		TabManager->TryInvokeTab(TabId);
 	}
 }
@@ -774,15 +781,11 @@ void FAvaEditor::DeactivateExtensions()
 	// and restoring back to its original value (which could well still be false)
 	TGuardValue<bool> EditorActive(bIsActive, false);
 
-	CloseTabs();
-
 	// Force deactivation
 	ForEachExtension([](const TSharedRef<IAvaEditorExtension>& InExtension)
 		{
 			InExtension->Deactivate();
 		});
-
-	UnregisterTabSpawners();
 }
 
 bool FAvaEditor::CopyToString(FString& OutCopyData) const

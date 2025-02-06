@@ -127,7 +127,7 @@ void FAvaOutlinerExtension::ExtendLevelEditorLayout(FLayoutExtender& InExtender)
 	{
 		InExtender.ExtendLayout(LevelEditorTabIds::LevelEditorSceneOutliner
 			, ELayoutExtensionPosition::Before
-			, FTabManager::FTab(FAvaOutlinerTabSpawner::GetTabID(Index), Index == 0 ? ETabState::OpenedTab : ETabState::ClosedTab));
+			, FTabManager::FTab(FAvaOutlinerTabSpawner::GetTabID(Index), ETabState::ClosedTab));
 	}
 }
 
