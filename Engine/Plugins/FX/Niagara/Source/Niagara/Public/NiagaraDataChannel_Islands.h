@@ -78,9 +78,6 @@ private:
 	
 	/** The underlying storage for this island. */
 	FNiagaraDataChannelDataPtr Data = nullptr;
-	
-	/** Publish requests from game code/BP or other Niagara Systems wishing to write data into the data channel for this island. */
-	TArray<FNiagaraDataChannelPublishRequest> PublishRequests;
 };
 
 template<>

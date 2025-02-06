@@ -1233,7 +1233,10 @@ void UNiagaraDataInterfaceDataChannelRead::GetVMExternalFunction(const FVMExtern
 		{
 			FName NDCVarName = NDCVar->GetName();
 			FNiagaraTypeDefinition NDCVarType = NDCVar->GetType();
-			if (NDCVarType == FNiagaraTypeDefinition::GetIntDef()) OutFunc = FVMExternalFunction::CreateLambda([this, NDCVarName](FVectorVMExternalFunctionContext& Context) { this->SpawnDirect<int32>(Context, NDCVarName); });
+			if (NDCVarType == FNiagaraTypeDefinition::GetIntDef()) 
+			{
+				OutFunc = FVMExternalFunction::CreateLambda([this, NDCVarName](FVectorVMExternalFunctionContext& Context) { this->SpawnDirect<int32>(Context, NDCVarName); });
+			}
 			else
 			{
 				UE_LOG(LogTemp, Display, TEXT("Failed to bind Data Interface function as this is not a valid variable type for SpawnDirect.\nDI: %s.\nReceived Name: %s\nNDC: %s"), *GetPathNameSafe(this), *BindingInfo.Name.ToString(), *GetPathNameSafe(Channel));
@@ -1842,32 +1845,6 @@ template<> FVector2f NDCValueDefault<FVector2f>() { return FVector2f(1.0f); }
 template<> FVector3f NDCValueDefault<FVector3f>() { return FVector3f(1.0f); }
 template<> FVector4f NDCValueDefault<FVector4f>() { return FVector4f(1.0f); }
 
-template <typename T> FNiagaraTypeDefinition GetTypeDef() { return FNiagaraTypeDefinition(); }
-template <typename T> FNiagaraTypeDefinition GetSimTypeDef() { return FNiagaraTypeDefinition(); }
-
-template<> FNiagaraTypeDefinition GetTypeDef<int32>() { return FNiagaraTypeDefinition::GetIntDef(); }
-template<> FNiagaraTypeDefinition GetTypeDef<double>() { return FNiagaraTypeHelper::GetDoubleDef(); }
-template<> FNiagaraTypeDefinition GetTypeDef<FVector2D>() { return FNiagaraTypeHelper::GetVector2DDef(); }
-template<> FNiagaraTypeDefinition GetTypeDef<FVector>() { return FNiagaraTypeHelper::GetVectorDef(); }
-template<> FNiagaraTypeDefinition GetTypeDef<FVector4>() { return FNiagaraTypeHelper::GetVector4Def(); }
-template<> FNiagaraTypeDefinition GetTypeDef<FNiagaraPosition>() { return FNiagaraTypeDefinition::GetPositionDef(); }
-
-template<> FNiagaraTypeDefinition GetSimTypeDef<int32>() { return FNiagaraTypeDefinition::GetIntDef(); }
-template<> FNiagaraTypeDefinition GetSimTypeDef<double>() { return FNiagaraTypeDefinition::GetFloatDef(); }
-template<> FNiagaraTypeDefinition GetSimTypeDef<FVector2D>() { return FNiagaraTypeDefinition::GetVec2Def(); }
-template<> FNiagaraTypeDefinition GetSimTypeDef<FVector>() { return FNiagaraTypeDefinition::GetVec3Def(); }
-template<> FNiagaraTypeDefinition GetSimTypeDef<FVector4>() { return FNiagaraTypeDefinition::GetVec4Def(); }
-template<> FNiagaraTypeDefinition GetSimTypeDef<FNiagaraPosition>() { return FNiagaraTypeDefinition::GetVec3Def(); }
-
-template<typename TLWCType>
-struct TLWCToSimType {};
-
-template<> struct TLWCToSimType<int32> { typedef int32 TSimType; };
-template<> struct TLWCToSimType<double> { typedef float TSimType;  };
-template<> struct TLWCToSimType<FVector2D> { typedef FVector2f TSimType; };
-template<> struct TLWCToSimType<FVector> { typedef FVector3f TSimType; };
-template<> struct TLWCToSimType<FVector4> { typedef FVector4f TSimType; };
-template<> struct TLWCToSimType<FNiagaraPosition> { typedef FVector3f TSimType; };
 
 template<typename T>
 void UNiagaraDataInterfaceDataChannelRead::SpawnDirect(FVectorVMExternalFunctionContext& Context, FName NDCVarName)
@@ -1875,7 +1852,7 @@ void UNiagaraDataInterfaceDataChannelRead::SpawnDirect(FVectorVMExternalFunction
 	//This should only be called from emitter scripts and since it has per instance data then we process them individually.
 	check(Context.GetNumInstances() == 1);
 
-	using TSimType = typename TLWCToSimType<T>::TSimType;
+	using TSimType = typename TNiagaraTypeHelper<T>::TSimType;
 	VectorVM::FUserPtrHandler<FNDIDataChannelReadInstanceData> InstData(Context);
 
 	FNDIInputParam<FNiagaraBool> InEnabled(Context);
@@ -1951,7 +1928,7 @@ void UNiagaraDataInterfaceDataChannelRead::ScaleSpawnCount(FVectorVMExternalFunc
 	//This should only be called from emitter scripts and since it has per instance data then we process them individually.
 	check(Context.GetNumInstances() == 1);
 
-	using TSimType = typename TLWCToSimType<T>::TSimType;
+	using TSimType = typename TNiagaraTypeHelper<T>::TSimType;
 	VectorVM::FUserPtrHandler<FNDIDataChannelReadInstanceData> InstData(Context);
 
 	FNDIInputParam<FNiagaraBool> InEnabled(Context);

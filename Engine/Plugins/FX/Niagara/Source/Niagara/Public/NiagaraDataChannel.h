@@ -138,6 +138,8 @@ struct FNiagaraDataChannelLayoutInfo : public TSharedFromThis<FNiagaraDataChanne
 	const FNiagaraDataSetCompiledData& GetDataSetCompiledDataGPU()const { return CompiledDataGPU; }
 	const FNiagaraDataChannelGameDataLayout& GetGameDataLayout()const { return GameDataLayout; }
 
+	/** If true, we keep our previous frame's data. Some users will prefer a frame of latency to tick dependency. */
+	bool KeepPreviousFrameData() const { return bKeepPreviousFrameData; }
 private:
 
 	/**
@@ -149,6 +151,8 @@ private:
 
 	/** Layout information for any data stored at the "Game" level. i.e. From game code/BP. AoS layout and LWC types. */
 	FNiagaraDataChannelGameDataLayout GameDataLayout;
+
+	bool bKeepPreviousFrameData = false;
 };
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnDataChannelCreated, const UNiagaraDataChannel*);
@@ -179,11 +183,12 @@ public:
 	/** Create the appropriate handler object for this data channel. */
 	NIAGARA_API virtual UNiagaraDataChannelHandler* CreateHandler(UWorld* OwningWorld) const PURE_VIRTUAL(UNiagaraDataChannel::CreateHandler, {return nullptr;} );
 	
-	const FNiagaraDataChannelLayoutInfoPtr GetLayoutInfo()const;
+	NIAGARA_API const FNiagaraDataChannelLayoutInfoPtr GetLayoutInfo()const;
 
+	//Creates a new GameData for this NDC.
 	NIAGARA_API FNiagaraDataChannelGameDataPtr CreateGameData() const;
 
-	bool IsValid() const;
+	NIAGARA_API bool IsValid() const;
 
 	#if WITH_NIAGARA_DEBUGGER
 	void SetVerboseLogging(bool bValue){ bVerboseLogging = bValue; }

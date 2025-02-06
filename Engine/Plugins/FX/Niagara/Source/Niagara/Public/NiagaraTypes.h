@@ -438,15 +438,29 @@ public:
 	These cannot be properly serialized currently so must be constructed at runtime from their Niagara Simulation types.
 	*/
 	static NIAGARA_API FNiagaraTypeDefinition GetLWCType(const FNiagaraTypeDefinition& InType);
-	
-	static NIAGARA_API FNiagaraTypeDefinition GetVector2DDef();
-	static NIAGARA_API FNiagaraTypeDefinition GetVectorDef();
-	static NIAGARA_API FNiagaraTypeDefinition GetVector4Def();
-	static NIAGARA_API FNiagaraTypeDefinition GetQuatDef();
-	static NIAGARA_API FNiagaraTypeDefinition GetDoubleDef();
+
+	static const FNiagaraTypeDefinition& GetVector2DDef() { return Vector2DDef; }
+	static const FNiagaraTypeDefinition& GetVectorDef() { return VectorDef; }
+	static const FNiagaraTypeDefinition& GetVector4Def() { return Vector4Def; }
+	static const FNiagaraTypeDefinition& GetQuatDef() { return QuatDef; }
+	static const FNiagaraTypeDefinition& GetDoubleDef() { return DoubleDef; }
 
 	static NIAGARA_API void InitLWCTypes();
-	static NIAGARA_API void RegisterLWCTypes();
+
+	//Utility functions for accessing typedefs for specific C++ types.
+
+	template <typename T, std::enable_if_t<!std::is_enum_v<T>, int> = 0>
+	static FNiagaraTypeDefinition GetTypeDef();
+	template <typename T, std::enable_if_t<!std::is_enum_v<T>, int> = 0>
+	static FNiagaraTypeDefinition GetSimTypeDef();
+
+	//Special case for any enum types to access the correct TypeDefs.
+	template <typename T, std::enable_if_t<std::is_enum_v<T>, int> = 0>
+	static FNiagaraTypeDefinition GetTypeDef() ;
+	template <typename T, std::enable_if_t<std::is_enum_v<T>, int> = 0>
+	static FNiagaraTypeDefinition GetSimTypeDef() ;
+
+
 private:
 	struct FRemapEntry
 	{
@@ -470,11 +484,11 @@ private:
 	static std::atomic<bool> RemapTableDirty;
 
 	/** LWC Counterparts to Niagara's base simulation types. */
-	static FNiagaraTypeDefinition Vector2DDef;
-	static FNiagaraTypeDefinition VectorDef;
-	static FNiagaraTypeDefinition Vector4Def;
-	static FNiagaraTypeDefinition QuatDef;
-	static FNiagaraTypeDefinition DoubleDef;
+	NIAGARA_API static FNiagaraTypeDefinition Vector2DDef;
+	NIAGARA_API static FNiagaraTypeDefinition VectorDef;
+	NIAGARA_API static FNiagaraTypeDefinition Vector4Def;
+	NIAGARA_API static FNiagaraTypeDefinition QuatDef;
+	NIAGARA_API static FNiagaraTypeDefinition DoubleDef;
 
 	static FString ConvertedSWCStructSuffix;
 };
@@ -1815,4 +1829,79 @@ struct FVersionedNiagaraEmitterWeakPtr
 {
 	return GetTypeHash(Item.Emitter);
 }
+};
+
+//////////////////////////////////////////////////////////////////////////
+//Utilities for getting the correct LWC Niagara Type Def.
+
+template <typename T, std::enable_if_t<!std::is_enum_v<T>, int>>
+FNiagaraTypeDefinition FNiagaraTypeHelper::GetTypeDef() { return FNiagaraTypeDefinition(StaticStruct<T>()); }
+
+template <typename T, std::enable_if_t<!std::is_enum_v<T>, int>>
+FNiagaraTypeDefinition FNiagaraTypeHelper::GetSimTypeDef() { return FNiagaraTypeDefinition(StaticStruct<T>()); }
+
+//Special case for any enum types to access the correct TypeDefs.
+template <typename T, std::enable_if_t<std::is_enum_v<T>, int>>
+FNiagaraTypeDefinition FNiagaraTypeHelper::GetTypeDef()
+{
+	return FNiagaraTypeDefinition(StaticEnum<T>());
+}
+
+template <typename T, std::enable_if_t<std::is_enum_v<T>, int>>
+FNiagaraTypeDefinition FNiagaraTypeHelper::GetSimTypeDef()
+{
+	return FNiagaraTypeDefinition(StaticEnum<T>());
+}
+
+template<> inline FNiagaraTypeDefinition FNiagaraTypeHelper::GetTypeDef<FNiagaraBool>() { return FNiagaraTypeDefinition::GetBoolDef(); }
+template<> inline FNiagaraTypeDefinition FNiagaraTypeHelper::GetTypeDef<bool>() { return FNiagaraTypeDefinition::GetBoolDef(); }
+template<> inline FNiagaraTypeDefinition FNiagaraTypeHelper::GetTypeDef<int32>() { return FNiagaraTypeDefinition::GetIntDef(); }
+template<> inline FNiagaraTypeDefinition FNiagaraTypeHelper::GetTypeDef<float>() { return FNiagaraTypeHelper::GetDoubleDef(); }
+template<> inline FNiagaraTypeDefinition FNiagaraTypeHelper::GetTypeDef<double>() { return FNiagaraTypeHelper::GetDoubleDef(); }
+template<> inline FNiagaraTypeDefinition FNiagaraTypeHelper::GetTypeDef<FVector2D>() { return FNiagaraTypeHelper::GetVector2DDef(); }
+template<> inline FNiagaraTypeDefinition FNiagaraTypeHelper::GetTypeDef<FVector>() { return FNiagaraTypeHelper::GetVectorDef(); }
+template<> inline FNiagaraTypeDefinition FNiagaraTypeHelper::GetTypeDef<FVector4>() { return FNiagaraTypeHelper::GetVector4Def(); }
+template<> inline FNiagaraTypeDefinition FNiagaraTypeHelper::GetTypeDef<FQuat>() { return FNiagaraTypeHelper::GetQuatDef(); }
+template<> inline FNiagaraTypeDefinition FNiagaraTypeHelper::GetTypeDef<FNiagaraPosition>() { return FNiagaraTypeDefinition::GetPositionDef(); }
+template<> inline FNiagaraTypeDefinition FNiagaraTypeHelper::GetTypeDef<FLinearColor>() { return FNiagaraTypeDefinition::GetColorDef(); }
+template<> inline FNiagaraTypeDefinition FNiagaraTypeHelper::GetTypeDef<FNiagaraID>() { return FNiagaraTypeDefinition::GetIDDef(); }
+
+//Utilities for getting the correct Niagara Sim TypeDef used internally to Niagara.
+template<> inline FNiagaraTypeDefinition FNiagaraTypeHelper::GetSimTypeDef<FNiagaraBool>() { return FNiagaraTypeDefinition::GetBoolDef(); }
+template<> inline FNiagaraTypeDefinition FNiagaraTypeHelper::GetSimTypeDef<bool>() { return FNiagaraTypeDefinition::GetBoolDef(); }
+template<> inline FNiagaraTypeDefinition FNiagaraTypeHelper::GetSimTypeDef<int32>() { return FNiagaraTypeDefinition::GetIntDef(); }
+template<> inline FNiagaraTypeDefinition FNiagaraTypeHelper::GetSimTypeDef<float>() { return FNiagaraTypeDefinition::GetFloatDef(); }
+template<> inline FNiagaraTypeDefinition FNiagaraTypeHelper::GetSimTypeDef<double>() { return FNiagaraTypeDefinition::GetFloatDef(); }
+template<> inline FNiagaraTypeDefinition FNiagaraTypeHelper::GetSimTypeDef<FVector2D>() { return FNiagaraTypeDefinition::GetVec2Def(); }
+template<> inline FNiagaraTypeDefinition FNiagaraTypeHelper::GetSimTypeDef<FVector>() { return FNiagaraTypeDefinition::GetVec3Def(); }
+template<> inline FNiagaraTypeDefinition FNiagaraTypeHelper::GetSimTypeDef<FVector4>() { return FNiagaraTypeDefinition::GetVec4Def(); }
+template<> inline FNiagaraTypeDefinition FNiagaraTypeHelper::GetSimTypeDef<FQuat>() { return FNiagaraTypeDefinition::GetQuatDef(); }
+template<> inline FNiagaraTypeDefinition FNiagaraTypeHelper::GetSimTypeDef<FNiagaraPosition>() { return FNiagaraTypeDefinition::GetVec3Def(); }
+template<> inline FNiagaraTypeDefinition FNiagaraTypeHelper::GetSimTypeDef<FLinearColor>() { return FNiagaraTypeDefinition::GetColorDef(); }
+template<> inline FNiagaraTypeDefinition FNiagaraTypeHelper::GetSimTypeDef<FNiagaraID>() { return FNiagaraTypeDefinition::GetIDDef(); }
+
+//Utils for converting to Niagara Sim or LWC Types inside template code.
+template<typename T, typename Enable = void> 
+struct TNiagaraTypeHelper{ typedef T TSimType; typedef T TLWCType; };
+
+template<> struct TNiagaraTypeHelper<bool> { typedef FNiagaraBool TSimType; typedef FNiagaraBool TLWCType; };
+template<> struct TNiagaraTypeHelper<float> { typedef float TSimType; typedef double TLWCType; };
+template<> struct TNiagaraTypeHelper<double> { typedef float TSimType; typedef double TLWCType; };
+template<> struct TNiagaraTypeHelper<FVector2D> { typedef FVector2f TSimType; typedef FVector2D TLWCType; };
+template<> struct TNiagaraTypeHelper<FVector> { typedef FVector3f TSimType; typedef FVector TLWCType; };
+template<> struct TNiagaraTypeHelper<FVector4> { typedef FVector4f TSimType; typedef FVector4 TLWCType; };
+template<> struct TNiagaraTypeHelper<FQuat> { typedef FQuat4f TSimType; typedef FQuat TLWCType; };
+
+template<> struct TNiagaraTypeHelper<FVector2f> { typedef FVector2f TSimType; typedef FVector2D TLWCType; };
+template<> struct TNiagaraTypeHelper<FVector3f> { typedef FVector3f TSimType; typedef FVector TLWCType; };
+template<> struct TNiagaraTypeHelper<FVector4f> { typedef FVector4f TSimType; typedef FVector4 TLWCType; };
+template<> struct TNiagaraTypeHelper<FQuat4f> { typedef FQuat4f TSimType; typedef FQuat TLWCType; };
+
+template<> struct TNiagaraTypeHelper<FNiagaraPosition> { typedef FVector3f TSimType; typedef FVector TLWCType; };
+
+//Always treat enums as int32s internally to Niagara for both Sim and Game.
+template<typename T> 
+struct TNiagaraTypeHelper<T, std::enable_if_t<std::is_enum_v<T>>> 
+{
+	typedef int32 TSimType; typedef int32 TLWCType; 
 };

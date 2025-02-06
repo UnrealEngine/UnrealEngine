@@ -854,8 +854,7 @@ bool UNiagaraDataInterfaceDataChannelWrite::SimCacheWriteFrame(UObject* StorageO
 
 		if (InstanceData->DataChannelData && ShouldPublish())
 		{
-			FNiagaraDataChannelGameData GameData;
-			GameData.Init(Channel->Get());
+			FNiagaraDataChannelGameData GameData(Channel->Get()->GetLayoutInfo());
 
 			if(InstanceData->DestinationData && InstanceData->DestinationData->GetNumInstances() > 0)
 			{
@@ -961,8 +960,7 @@ bool UNiagaraDataInterfaceDataChannelWrite::SimCacheReadFrame(UObject* StorageOb
 			PublishRequest.DebugSource = FString::Format(TEXT("{0} (Sim cache {1})"), {SystemInstance->GetSystem()->GetName(), GetPathNameSafe(StorageObject->GetOuter())});
 #endif
 
-			PublishRequest.GameData = MakeShared<FNiagaraDataChannelGameData>();
-			PublishRequest.GameData->Init(Channel->Get());
+			PublishRequest.GameData = MakeShared<FNiagaraDataChannelGameData>(Channel->Get()->GetLayoutInfo());
 			PublishRequest.GameData->SetNum(Frame.NumElements);
 			for (int32 i = 0; i < Frame.VariableData.Num(); i++)
 			{

@@ -109,9 +109,15 @@ struct FNiagaraDataChannelData final : public TSharedFromThis<FNiagaraDataChanne
 	//Return true if data has been written to this NDC data for the current frame.
 	bool HasData()const;
 
+	//Returns a game data buffer into which we can write Count valuse on the Game Thread.
+	FNiagaraDataChannelGameDataPtr GetGameDataForWriteGT(int32 Count, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU);
+
 private:
 
 	void CreateRenderThreadProxy(UNiagaraDataChannelHandler* Owner);
+
+	void FlushPendingGameData(int32 Index);
+	void FlushAllPendingGameData();
 
 	/** DataChannel data accessible from Game/BP. AoS Layout. LWC types. */
 	FNiagaraDataChannelGameDataPtr GameData;
@@ -152,7 +158,10 @@ private:
 	/** 
 	Track number of explicitly registered readers that spawn GPU particles from this data.
 	If we're spawning GPU particles using the CPU data (Spawn Conditional etc) then we have to send all CPU data to the GPU every frame.
-	Can possibly extend this to be a more automatic, registration based approach to shipping NDC data around rather than exmplicit flags on write.
+	Can possibly extend this to be a more automatic, registration based approach to shipping NDC data around rather than explicit flags on write.
 	*/
 	std::atomic<int32> NumGPUSpawningReaders;
+
+	//We keep a set of incoming game data for all flag combinations and accumulate data into these rather than keeping all as separate
+	TArray<FNiagaraDataChannelGameDataPtr, TInlineAllocator<8>> PendingDestGameData;
 };

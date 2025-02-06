@@ -49,6 +49,8 @@ namespace NDCCVars
 	bool AutoUploadGPUSpawnData = true;
 	static FAutoConsoleVariableRef CVarAutoUploadGPUSpawnData(TEXT("fx.Niagara.DataChannels.AutoUploadGPUSpawnData"), AutoUploadGPUSpawnData, TEXT("When true we will automatically upload any CPU NDC data to the GPU if it has been used to spawn GPU particles."), ECVF_Default);
 
+	bool EnableAccumulatedWrites = true;
+	static FAutoConsoleVariableRef CVarEnableAccumulatedWrites(TEXT("fx.Niagara.DataChannels.EnableAccumulatedWrites"), EnableAccumulatedWrites, TEXT("True if we attempt to accumulate writes into larger shared buffers."), ECVF_Default);
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -74,11 +76,14 @@ void FNiagaraDataChannelGameDataLayout::Init(TConstArrayView<FNiagaraDataChannel
 
 //////////////////////////////////////////////////////////////////////////
 
-void FNiagaraDataChannelGameData::Init(const UNiagaraDataChannel* InDataChannel)
+FNiagaraDataChannelGameData::FNiagaraDataChannelGameData(const FNiagaraDataChannelLayoutInfoPtr& InLayoutInfo)
 {
-	check(InDataChannel);
-	DataChannel = InDataChannel;
-	LayoutInfo = InDataChannel->GetLayoutInfo();
+	Init(InLayoutInfo);
+}
+
+void FNiagaraDataChannelGameData::Init(const FNiagaraDataChannelLayoutInfoPtr& InLayoutInfo)
+{
+	LayoutInfo = InLayoutInfo;
 
 	const FNiagaraDataChannelGameDataLayout& Layout = LayoutInfo->GetGameDataLayout();
 	VariableData.Empty();
@@ -93,15 +98,27 @@ void FNiagaraDataChannelGameData::Init(const UNiagaraDataChannel* InDataChannel)
 void FNiagaraDataChannelGameData::Empty()
 {
 	NumElements = 0;
+	PrevNumElements = 0;
+	MaxElements = 0;
 	for (FNiagaraDataChannelVariableBuffer& VarData : VariableData)
 	{
 		VarData.Empty();
 	}
 }
 
+void FNiagaraDataChannelGameData::Reset()
+{
+	NumElements = 0;
+	PrevNumElements = 0;
+	for (FNiagaraDataChannelVariableBuffer& VarData : VariableData)
+	{
+		VarData.Reset();
+	}
+}
+
 void FNiagaraDataChannelGameData::BeginFrame()
 {
-	bool bKeepPrevious = DataChannel->KeepPreviousFrameData();
+	bool bKeepPrevious = LayoutInfo->KeepPreviousFrameData();
 	PrevNumElements = bKeepPrevious ? NumElements : 0;
 	NumElements = 0;
 	for (FNiagaraDataChannelVariableBuffer& VarData : VariableData)
@@ -113,6 +130,7 @@ void FNiagaraDataChannelGameData::BeginFrame()
 void FNiagaraDataChannelGameData::SetNum(int32 NewNum)
 {
 	NumElements = NewNum;
+	MaxElements = FMath::Max(NewNum, MaxElements);
 	for (auto& Buffer : VariableData)
 	{
 		Buffer.SetNum(NewNum);
@@ -121,7 +139,7 @@ void FNiagaraDataChannelGameData::SetNum(int32 NewNum)
 
 void FNiagaraDataChannelGameData::Reserve(int32 NewNum)
 {
-	//NumElements = NewNum;
+	MaxElements = FMath::Max(NewNum, MaxElements);
 	for (auto& Buffer : VariableData)
 	{
 		Buffer.Reserve(NewNum);
@@ -301,7 +319,7 @@ void FNiagaraDataChannelGameData::WriteToDataSet(FNiagaraDataBuffer* DestBuffer,
 }
 void FNiagaraDataChannelGameData::AppendFromGameData(const FNiagaraDataChannelGameData& GameData)
 {
-	check(GetDataChannel() == GameData.GetDataChannel());
+	check(GetLayoutInfo() == GameData.GetLayoutInfo());
 
 	NumElements += GameData.Num();
 	TConstArrayView<FNiagaraDataChannelVariableBuffer> SrcBuffers = GameData.GetVariableBuffers();
@@ -979,6 +997,8 @@ int32 FNiagaraDataChannelData::ConsumePublishRequests(UNiagaraDataChannelHandler
 {
 	check(IsValid(Owner));
 
+	FlushAllPendingGameData();
+
 	//There should be no access on other threads at this point anyway but lock just to be safe.
 	FScopeLock Lock(&PublishCritSec);
 
@@ -1188,6 +1208,83 @@ bool FNiagaraDataChannelData::HasData()const
 	return GameData->Num() > 0 || (CPUSimData && CPUSimData->GetCurrentData()->GetNumInstances() > 0) || PublishRequestsForGPU.Num() > 0;
 }
 
+FNiagaraDataChannelGameDataPtr FNiagaraDataChannelData::GetGameDataForWriteGT(int32 Count, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU)
+{
+	//We keep an array of cached data ptrs, one for each of the most recent combinations of visible flags.
+	//This dynamic choice of sending data to Game/CPU/GPU is honestly annoying. I think I might look at removing and having only as a system wide thing on the NDC	
+	auto GetPendingBufferIdx = [](bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU)
+	{
+		uint32 PendingBufferIndex = bVisibleToGame ? 1 : 0;
+		PendingBufferIndex += (bVisibleToCPU ? 1 : 0) << 1;
+		PendingBufferIndex += (bVisibleToGPU ? 1 : 0) << 2;
+		return PendingBufferIndex;
+	};
+
+	if(PendingDestGameData.Num() == 0)
+	{
+		PendingDestGameData.SetNum(GetPendingBufferIdx(true,true,true) + 1);
+	}
+
+	//See if we have a pending game data that can accommodate the new write.
+	
+	int32 PendingIndex = GetPendingBufferIdx(bVisibleToGame, bVisibleToCPU, bVisibleToGPU);
+	FNiagaraDataChannelGameDataPtr& CachedData = PendingDestGameData[PendingIndex];
+	if(NDCCVars::EnableAccumulatedWrites)
+	{
+		if(CachedData.IsValid() && CachedData->Max() >= CachedData->Num() + Count)
+		{
+			return CachedData;
+		}
+		else
+		{
+			int32 AllocCount = FMath::Max(Count, 128);
+			FlushPendingGameData(PendingIndex);
+			PendingDestGameData[PendingIndex] = MakeShared<FNiagaraDataChannelGameData>(LayoutInfo);
+			PendingDestGameData[PendingIndex]->Reserve(AllocCount);
+			return PendingDestGameData[PendingIndex];	
+		}
+	}
+	else
+	{
+		FNiagaraDataChannelPublishRequest PublishRequest;
+		PublishRequest.bVisibleToGame = bVisibleToGame;
+		PublishRequest.bVisibleToCPUSims = bVisibleToCPU;
+		PublishRequest.bVisibleToGPUSims = bVisibleToGPU;
+		PublishRequest.GameData = MakeShared<FNiagaraDataChannelGameData>(LayoutInfo);
+#if !UE_BUILD_SHIPPING
+		PublishRequest.DebugSource = TEXT("Accumulated Pending Game Data");
+#endif
+		Publish(PublishRequest); 
+		return PublishRequest.GameData;
+	}
+}
+
+void FNiagaraDataChannelData::FlushPendingGameData(int32 Index)
+{
+	if(PendingDestGameData[Index].IsValid() && PendingDestGameData[Index]->Num() > 0)
+	{
+		FNiagaraDataChannelPublishRequest PublishRequest;
+		PublishRequest.bVisibleToGame = Index & 1;
+		PublishRequest.bVisibleToCPUSims = Index & 2;
+		PublishRequest.bVisibleToGPUSims = Index & 4;
+		PublishRequest.GameData = PendingDestGameData[Index];
+#if !UE_BUILD_SHIPPING
+		PublishRequest.DebugSource = TEXT("Accumulated Pending Game Data");
+#endif
+		Publish(PublishRequest);
+	}
+
+	PendingDestGameData[Index] = nullptr;
+}
+
+void FNiagaraDataChannelData::FlushAllPendingGameData()
+{
+	for(int32 i=0; i < PendingDestGameData.Num(); ++i)
+	{
+		FlushPendingGameData(i);
+	}
+}
+
 void FNiagaraDataChannelData::DestroyRenderThreadProxy(FNiagaraGpuComputeDispatchInterface* ComputeDispatchInterface)
 {
 	//We can leave the proxy to be destroyed by the dispatcher ( or in some edge cases perhaps a DI proxy ).
@@ -1228,6 +1325,8 @@ FNiagaraDataChannelLayoutInfo::FNiagaraDataChannelLayoutInfo(const UNiagaraDataC
 {
 	check(DataChannel);
 	GameDataLayout.Init(DataChannel->GetVariables());
+
+	bKeepPreviousFrameData = DataChannel->KeepPreviousFrameData();
 
 	CompiledData.SimTarget = ENiagaraSimTarget::CPUSim;
 	CompiledDataGPU.SimTarget = ENiagaraSimTarget::GPUComputeSim;
@@ -1400,9 +1499,7 @@ const FNiagaraDataChannelLayoutInfoPtr UNiagaraDataChannel::GetLayoutInfo()const
 
 FNiagaraDataChannelGameDataPtr UNiagaraDataChannel::CreateGameData()const
 {
-	FNiagaraDataChannelGameDataPtr NewData = MakeShared<FNiagaraDataChannelGameData>();
-	NewData->Init(this);
-	return NewData;
+	return MakeShared<FNiagaraDataChannelGameData>(GetLayoutInfo());
 }
 
 bool UNiagaraDataChannel::IsValid()const
@@ -1646,6 +1743,7 @@ void FNiagaraDataChannelDebugUtilities::LogWrite(const FNiagaraDataChannelPublis
 			Data->FrameNumber = GFrameCounter;
 		}
 		FChannelWriteRequest DebugData;
+		DebugData.Channel = DataChannel;
 		DebugData.DebugSource = WriteRequest.DebugSource;
 		DebugData.bVisibleToGame = WriteRequest.bVisibleToGame;
 		DebugData.bVisibleToCPUSims = WriteRequest.bVisibleToCPUSims;
@@ -1657,8 +1755,7 @@ void FNiagaraDataChannelDebugUtilities::LogWrite(const FNiagaraDataChannelPublis
 		}
 		else if (ensure(WriteRequest.Data))
 		{
-			DebugData.Data = MakeShared<FNiagaraDataChannelGameData>();
-			DebugData.Data->Init(DataChannel);
+			DebugData.Data = MakeShared<FNiagaraDataChannelGameData>(DataChannel->GetLayoutInfo());
 			DebugData.Data->AppendFromDataSet(WriteRequest.Data, WriteRequest.LwcTile);
 		}
 		Data->WriteRequests.Add(DebugData);
@@ -1688,8 +1785,7 @@ void FNiagaraDataChannelDebugUtilities::LogWrite(const FNiagaraDataChannelPublis
 			NumInsts = WriteRequest.Data->GetNumInstances();
 			if (NDCCVars::LogWritesToOutputLog > 1)
 			{
-				FNiagaraDataChannelGameData TempData;
-				TempData.Init(DataChannel);
+				FNiagaraDataChannelGameData TempData(DataChannel->GetLayoutInfo());
 				TempData.AppendFromDataSet(WriteRequest.Data, WriteRequest.LwcTile);
 				DataString = ToJson(&TempData);
 			}
@@ -1731,7 +1827,7 @@ void FNiagaraDataChannelDebugUtilities::DumpAllWritesToLog()
 			, Request.bVisibleToGPUSims ? TEXT("X") : TEXT(" ")
 			, *TickGroupToString(Request.TickGroup)
 			, Request.Data->Num()
-			, *GetPathNameSafe(Request.Data->GetDataChannel())
+			, *GetPathNameSafe(Request.Channel.Get())
 			, *DataString);
 		}
 		UE_LOG(LogNiagara, Log, TEXT("----------------------------------------------"));
@@ -1754,14 +1850,25 @@ FString FNiagaraDataChannelDebugUtilities::ToJson(FNiagaraDataChannelGameData* D
 	TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&JsonString);
 	JsonWriter->WriteArrayStart();
 
-	TConstArrayView<FNiagaraDataChannelVariable> ChannelVariables = Data->GetDataChannel()->GetVariables();
+	TConstArrayView<FNiagaraDataChannelVariableBuffer> VaraibleBuffers = Data->GetVariableBuffers();
+
+	const FNiagaraDataChannelGameDataLayout& GameDataLayout = Data->GetLayoutInfo()->GetGameDataLayout();
 	for (int32 i = 0; i < Data->Num(); i++)
 	{
 		TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
-		for (const FNiagaraDataChannelVariable& Var : ChannelVariables)
+		for (auto& LayoutVarPair : GameDataLayout.VariableIndices)
 		{
+			const FNiagaraVariableBase& Var = LayoutVarPair.Key;
+			int32 VarIndex = LayoutVarPair.Value;
+
 			FString VarName = Var.GetName().ToString();
-			FNiagaraDataChannelVariableBuffer* Buffer = Data->FindVariableBuffer(Var);
+			const FNiagaraDataChannelVariableBuffer* Buffer = nullptr;
+			
+			if(VaraibleBuffers.IsValidIndex(VarIndex))
+			{
+				Buffer = &VaraibleBuffers[VarIndex];
+			}
+			
 			if (Var.GetType() == FNiagaraTypeHelper::GetDoubleDef() && Buffer)
 			{
 				double Value;
