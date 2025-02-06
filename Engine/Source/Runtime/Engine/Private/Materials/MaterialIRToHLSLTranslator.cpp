@@ -296,11 +296,6 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			{
 				Printer << EndOfStatement;
 			}
-
-			if (Instr->Kind == MIR::VK_SetMaterialOutput)
-			{
-				Printer << NewLine;
-			}
         }
 
         NumLocals = OldNumLocals;
@@ -363,7 +358,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		{
 			case MIR::ScalarKind_Bool:  Printer.Buffer.Append(Constant->Boolean ? TEXT("true") : TEXT("false")); break;
 			case MIR::ScalarKind_Int:   Printer.Buffer.Appendf(TEXT("%") PRId64, Constant->Integer); break;
-			case MIR::ScalarKind_Float: Printer.Buffer.Appendf(TEXT("%.5ff"), Constant->Float); break;
+			case MIR::ScalarKind_Float: Printer.Buffer.Appendf(TEXT("%.8ff"), Constant->Float); break;
 		}
 	}
 
@@ -491,7 +486,9 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 				case MIR::UO_Floor: OpString = TEXT("floor"); break;
 				case MIR::UO_Frac: OpString = TEXT("frac"); break;
 				case MIR::UO_Length: OpString = TEXT("length"); break;
+				case MIR::UO_Saturate: OpString = TEXT("saturate"); break;
 				case MIR::UO_Sin: OpString = TEXT("sin"); break;
+				case MIR::UO_Sqrt: OpString = TEXT("sqrt"); break;
 				case MIR::UO_Tan: OpString = TEXT("tan"); break;
 				case MIR::UO_Truncate: OpString = TEXT("trunc"); break;
 				case MIR::UO_Exponential: OpString = TEXT("exp"); break;

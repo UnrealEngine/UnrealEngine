@@ -328,7 +328,9 @@ enum EOperator
 	UO_Logarithm2,
 	UO_Logarithm10,
 	UO_Round,
+	UO_Saturate,
 	UO_Sin,
+	UO_Sqrt,
 	UO_Tan,
 	UO_Truncate,
 

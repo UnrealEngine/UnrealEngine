@@ -423,7 +423,9 @@ const TCHAR* OperatorToString(EOperator Op)
 		case UO_Logarithm2: return TEXT("Logarithm2");
 		case UO_Logarithm10: return TEXT("Logarithm10");
 		case UO_Round: return TEXT("Round");
+		case UO_Saturate: return TEXT("Saturate");
 		case UO_Sin: return TEXT("Sine");
+		case UO_Sqrt: return TEXT("Sqrt");
 		case UO_Tan: return TEXT("Tangent");
 		case UO_Truncate: return TEXT("Truncate");
 

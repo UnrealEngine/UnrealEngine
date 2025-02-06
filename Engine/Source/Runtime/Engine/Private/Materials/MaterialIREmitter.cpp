@@ -821,7 +821,9 @@ static TOptional<T> FoldScalarArithmeticOperator(FEmitter* Emitter, EOperator Op
 				{
 					return FMath::RoundToDouble(A);
 				}
+			case UO_Saturate: return FMath::Min<T>(1.0f, FMath::Max<T>(0.0f, A));
 			case UO_Sin: return FMath::Sin(A);
+			case UO_Sqrt: return FMath::Sqrt(A);
 			case UO_Tan: return FMath::Tan(A);
 			case UO_Truncate:
 				if constexpr (std::is_same<T, float>::value)
@@ -947,7 +949,9 @@ static FValue* TryFoldOperatorScalar(FEmitter* Emitter, EOperator Op, FValue* A,
 		case UO_Negate:
 		case UO_Not:
 		case UO_Round:
+		case UO_Saturate:
 		case UO_Sin:
+		case UO_Sqrt:
 		case UO_Tan:
 		case UO_Truncate:
 			break;
@@ -1089,7 +1093,9 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		S[UO_Logarithm2] 			= UnaryArithmetic;
 		S[UO_Logarithm10] 			= UnaryArithmetic;
 		S[UO_Round] 				= UnaryArithmetic;
+		S[UO_Saturate]				= UnaryArithmetic;
 		S[UO_Sin] 					= UnaryArithmetic;
+		S[UO_Sqrt]					= UnaryArithmetic;
 		S[UO_Tan] 					= UnaryArithmetic;
 		S[UO_Truncate] 				= UnaryArithmetic;
 		S[BO_GreaterThan] 			= BinaryComparison;
