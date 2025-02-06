@@ -688,6 +688,7 @@ void UHeterogeneousVolumeComponent::TickComponent(float DeltaTime, ELevelTick Ti
 				FIntVector PerFrameVolumeResolution = SparseVolumeTextureFrame->GetVolumeResolution();
 				if (VolumeResolution != PerFrameVolumeResolution)
 				{
+					VolumeResolution = PerFrameVolumeResolution;
 					MarkRenderTransformDirty();
 				}
 
