@@ -53,11 +53,6 @@ bool UCustomizableObjectNodeDNAConstant::IsExperimental() const
 mu::Ptr<mu::NodeExtensionData> UCustomizableObjectNodeDNAConstant::GenerateMutableNode(FExtensionDataCompilerInterface& CompilerInterface) const
 {
 	check(IsInGameThread());
-
-	if (SkeletalMesh)
-	{
-		CompilerInterface.AddParticipatingObject(*SkeletalMesh);
-	}
 	
 	// Create node and extension data container
 	mu::Ptr<mu::NodeExtensionDataConstant> Result = new mu::NodeExtensionDataConstant();
