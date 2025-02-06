@@ -25,6 +25,8 @@ void FConfiguration::Init()
 
 	Configuration.Values.Add(TEXT("$(root)"), RootDir);
 
+	Configuration.Values.Add(TEXT("$(engine)"), RootDir + TEXT("/Engine"));
+
 	FString Changelist;
 	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4ChangeList, Changelist);
 	Configuration.Values.Add(TEXT("$(CL)"), Changelist);
