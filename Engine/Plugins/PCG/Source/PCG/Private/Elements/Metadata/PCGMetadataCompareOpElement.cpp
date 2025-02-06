@@ -10,15 +10,29 @@
 namespace PCGMetadataCompareSettings
 {
 	template <typename T>
-	bool ApplyCompare(const T& Input1, const T& Input2, EPCGMetadataCompareOperation Operation, double Tolerance)
+	bool ApplyCompare(const T& Input1, const T& Input2, EPCGMetadataCompareOperation Operation, double Tolerance = UE_DOUBLE_SMALL_NUMBER)
 	{
 		if (Operation == EPCGMetadataCompareOperation::Equal)
 		{
-			return PCG::Private::MetadataTraits<T>::Equal(Input1, Input2);
+			if constexpr (PCG::Private::MetadataTraits<T>::NeedsCompareTolerance)
+			{
+				return PCG::Private::MetadataTraits<T>::Equal(Input1, Input2, Tolerance);
+			}
+			else
+			{
+				return PCG::Private::MetadataTraits<T>::Equal(Input1, Input2);
+			}
 		}
 		else if (Operation == EPCGMetadataCompareOperation::NotEqual)
 		{
-			return !PCG::Private::MetadataTraits<T>::Equal(Input1, Input2);
+			if constexpr (PCG::Private::MetadataTraits<T>::NeedsCompareTolerance)
+			{
+				return !PCG::Private::MetadataTraits<T>::Equal(Input1, Input2, Tolerance);
+			}
+			else
+			{
+				return !PCG::Private::MetadataTraits<T>::Equal(Input1, Input2);
+			}
 		}
 
 		if constexpr (PCG::Private::MetadataTraits<T>::CanCompare)

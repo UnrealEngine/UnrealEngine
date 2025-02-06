@@ -46,7 +46,7 @@ static constexpr TBinarySignature<T> BinaryCompare[] =
 	[](const T&, const T&) { return true; }, // Select
 	PCG::Private::MetadataTraits<T>::Less,
 	PCG::Private::MetadataTraits<T>::LessOrEqual,
-	PCG::Private::MetadataTraits<T>::Equal,
+	[](const T& LHS, const T& RHS) { return PCG::Private::MetadataTraits<T>::Equal(LHS, RHS); }, // Adapter for 'Equal', as it changed from binary to ternary with tolerance
 	PCG::Private::MetadataTraits<T>::GreaterOrEqual,
 	PCG::Private::MetadataTraits<T>::Greater,
 };
