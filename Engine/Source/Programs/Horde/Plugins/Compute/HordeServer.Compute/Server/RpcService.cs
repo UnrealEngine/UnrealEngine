@@ -341,9 +341,10 @@ namespace HordeServer.Server
 					{
 						await nextRequestTask;
 					}
-					catch (OperationCanceledException)
+					catch (Exception ex) when (IsCancellationException(ex))
 					{
-						// Ignore
+						// Ignore cancellation exceptions
+						// A more advanced check is used as it's sometimes wrapped as an AggregateException
 					}
 				}
 			}
@@ -410,6 +411,16 @@ namespace HordeServer.Server
 			_agentTelemetryCollection.Add(new AgentId(request.AgentId), telemetry);
 
 			return Task.FromResult(new Empty());
+		}
+		
+		private static bool IsCancellationException(Exception ex)
+		{
+			return ex switch
+			{
+				OperationCanceledException => true,
+				AggregateException aggEx => aggEx.InnerExceptions.All(IsCancellationException),
+				_ => ex.InnerException != null && IsCancellationException(ex.InnerException)
+			};
 		}
 	}
 }
