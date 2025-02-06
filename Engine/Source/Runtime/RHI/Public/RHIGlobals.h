@@ -308,8 +308,11 @@ struct FRHIGlobals
 	/** The maximum size allowed for 2D textures in both dimensions. */
 	TRHIGlobal<int32> MaxTextureDimensions = 2048;
 
-	/** The maximum size allowed for 2D textures in both dimensions. */
-	TRHIGlobal<int64> MaxBufferDimensions = (1 << 27);
+	/** The maximum number of elements allowed for Typed Buffers. */
+	TRHIGlobal<uint64> MaxViewDimensionForTypedBuffer = (1ULL << 32);
+
+	/** The maximum size(in Bytes) for non Typed Buffers. */
+	TRHIGlobal<uint64> MaxViewSizeBytesForNonTypedBuffer = (1ULL << 32);
 
 	/** The maximum size allowed for a contant buffer. */
 	TRHIGlobal<int64> MaxConstantBufferByteSize = (1 << 27);
@@ -805,7 +808,6 @@ extern RHI_API uint32 GGPUFrameTime;
 #define GMaxShadowDepthBufferSizeX                             GRHIGlobals.MaxShadowDepthBufferSizeX
 #define GMaxShadowDepthBufferSizeY                             GRHIGlobals.MaxShadowDepthBufferSizeY
 #define GMaxTextureDimensions                                  GRHIGlobals.MaxTextureDimensions
-#define GMaxBufferDimensions                                   GRHIGlobals.MaxBufferDimensions
 #define GRHIMaxConstantBufferByteSize                          GRHIGlobals.MaxConstantBufferByteSize
 #define GMaxComputeSharedMemory                                GRHIGlobals.MaxComputeSharedMemory
 #define GMaxVolumeTextureDimensions                            GRHIGlobals.MaxVolumeTextureDimensions
@@ -900,11 +902,6 @@ extern RHI_API uint32 GGPUFrameTime;
 #define GRHISupportsBindingTexArrayPerSlice					   GRHIGlobals.SupportsBindingTexArrayPerSlice
 
 // Utility Getters
-
-inline uint64 GetMaxBufferDimension()
-{
-	return GRHIGlobals.MaxBufferDimensions;
-}
 
 inline uint64 GetMaxConstantBufferByteSize()
 {

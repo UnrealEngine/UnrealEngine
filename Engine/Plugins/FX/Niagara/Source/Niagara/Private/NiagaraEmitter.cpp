@@ -1705,10 +1705,11 @@ void FVersionedNiagaraEmitterData::CacheFromCompiledData(const FNiagaraDataSetCo
 		}
 
 		// See how many particles we can fit in a GPU buffer. This number can be quite small on some platforms.
-		const uint64 MaxBufferElements = (GNiagaraEmitterMaxGPUBufferElements > 0) ? uint64(GNiagaraEmitterMaxGPUBufferElements) : GetMaxBufferDimension();
-
+		const uint64 MaxViewDimensionForTypedBuffer = GRHIGlobals.MaxViewDimensionForTypedBuffer;
+		const uint64 MaxBufferElements = (GNiagaraEmitterMaxGPUBufferElements > 0) ? uint64(GNiagaraEmitterMaxGPUBufferElements) : MaxViewDimensionForTypedBuffer;
+		const uint64 ClampedMaxBufferElements = (int32)FMath::Min<int64>(MaxBufferElements, TNumericLimits<int32>::Max());
 		// Don't just cast the result of the division to 32-bit, since that will produce garbage if MaxNumInstances is larger than UINT_MAX. Saturate instead.
-		MaxAllocationCount = (uint32)FMath::Min(MaxBufferElements / MaxGPUBufferComponents, (uint64)UINT_MAX);
+		MaxAllocationCount = (uint32)FMath::Min(ClampedMaxBufferElements / MaxGPUBufferComponents, (uint64)UINT_MAX);
 		MaxInstanceCount = MaxAllocationCount;
 
 		if (SimTarget == ENiagaraSimTarget::GPUComputeSim)
@@ -1720,7 +1721,7 @@ void FVersionedNiagaraEmitterData::CacheFromCompiledData(const FNiagaraDataSetCo
 			if (MaxAllocationCount < NiagaraComputeMaxThreadGroupSize)
 			{
 				MaxAllocationCount = NiagaraComputeMaxThreadGroupSize;
-				check(MaxAllocationCount * MaxGPUBufferComponents <= GetMaxBufferDimension());
+				check(MaxAllocationCount * MaxGPUBufferComponents <= MaxViewDimensionForTypedBuffer);
 			}
 
 			// -1 because we need a scratch instance on the GPU

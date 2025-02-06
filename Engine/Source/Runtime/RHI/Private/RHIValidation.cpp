@@ -16,6 +16,7 @@
 #include "RHIUniformBufferUtilities.h"
 #include "Algo/BinarySearch.h"
 #include "Async/ParallelFor.h"
+#include "RHIResources.h"
 
 #if ENABLE_RHI_VALIDATION
 
@@ -982,6 +983,42 @@ void* FValidationRHI::RHILockBufferMGPU(class FRHICommandListBase& RHICmdList, F
 	LockBufferValidate(RHICmdList, Buffer, LockMode);
 
 	return RHI->RHILockBufferMGPU(RHICmdList, Buffer, GPUIndex, Offset, SizeRHI, LockMode);
+}
+
+static void ValidateViewForBufferType(const FRHIViewDesc::FBuffer::FViewInfo& ViewInfo, FRHIBuffer* Buffer)
+{
+	if (ViewInfo.BufferType == FRHIViewDesc::EBufferType::Typed)
+	{
+		const uint64 MaxViewDimensionForTypedBuffer = GRHIGlobals.MaxViewDimensionForTypedBuffer;
+		RHI_VALIDATION_CHECK(uint64(ViewInfo.NumElements) <= MaxViewDimensionForTypedBuffer, *FString::Printf(TEXT("Creating a View with Buffer Type = %s , BuferName(Pointer) = %s(%p) with Number of elements = %d which is greater than the Max Number of elements for this Type: %llu"), FRHIViewDesc::GetBufferTypeString(ViewInfo.BufferType), *Buffer->GetName().ToString(), Buffer, ViewInfo.NumElements, MaxViewDimensionForTypedBuffer));
+	}
+	else
+	{
+		const uint64 MaxViewSizeBytesForNonTypedBuffer = GRHIGlobals.MaxViewSizeBytesForNonTypedBuffer;
+		RHI_VALIDATION_CHECK(uint64(ViewInfo.SizeInBytes) <= MaxViewSizeBytesForNonTypedBuffer, *FString::Printf(TEXT("Creating a View  with Buffer Type = %s , BuferName(Pointer) = %s(%p) with Size = %d which is greater than the Max Size for this Type: %llu"), FRHIViewDesc::GetBufferTypeString(ViewInfo.BufferType), *Buffer->GetName().ToString(), Buffer, ViewInfo.SizeInBytes, MaxViewSizeBytesForNonTypedBuffer));
+	}
+} 
+
+FShaderResourceViewRHIRef FValidationRHI::RHICreateShaderResourceView(class FRHICommandListBase& RHICmdList, FRHIViewableResource* Resource, FRHIViewDesc const& ViewDesc)
+{
+	if (ViewDesc.IsBuffer())
+	{
+		FRHIBuffer* Buffer = static_cast<FRHIBuffer*>(Resource);
+		const FRHIViewDesc::FBufferSRV::FViewInfo Info = ViewDesc.Buffer.SRV.GetViewInfo(Buffer);
+		ValidateViewForBufferType(Info, Buffer);
+	}
+	return RHI->RHICreateShaderResourceView(RHICmdList, Resource, ViewDesc);
+}
+
+FUnorderedAccessViewRHIRef FValidationRHI::RHICreateUnorderedAccessView(class FRHICommandListBase& RHICmdList, FRHIViewableResource* Resource, FRHIViewDesc const& ViewDesc)
+{
+	if (ViewDesc.IsBuffer())
+	{
+		FRHIBuffer* Buffer = static_cast<FRHIBuffer*>(Resource);
+		const FRHIViewDesc::FBufferUAV::FViewInfo Info = ViewDesc.Buffer.UAV.GetViewInfo(Buffer);
+		ValidateViewForBufferType(Info, Buffer);
+	}
+	return RHI->RHICreateUnorderedAccessView(RHICmdList, Resource, ViewDesc);
 }
 
 FRHILockTextureResult FValidationRHI::RHILockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments)

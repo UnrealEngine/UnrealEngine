@@ -216,6 +216,9 @@ FD3D11DynamicRHI::FD3D11DynamicRHI(IDXGIFactory1* InDXGIFactory1, D3D_FEATURE_LE
 	GRHITransitionPrivateData_SizeInBytes = sizeof(FD3D11TransitionData);
 	GRHITransitionPrivateData_AlignInBytes = alignof(FD3D11TransitionData);
 
+	GRHIGlobals.MaxViewSizeBytesForNonTypedBuffer = 1 << 27;
+	GRHIGlobals.MaxViewDimensionForTypedBuffer = 1 << 27;
+	
 	// Initialize the constant buffers.
 	InitConstantBuffers();
 

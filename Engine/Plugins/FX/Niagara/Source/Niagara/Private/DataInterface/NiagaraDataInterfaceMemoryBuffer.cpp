@@ -255,8 +255,8 @@ namespace NDIMemoryBufferLocal
 	{
 		VectorVM::FUserPtrHandler<FNDIInstanceData_GameThread> InstanceData(Context);
 		FNDIInputParam<int32>		InNumElements(Context);
-
-		const int32 MaxElements = (int32)FMath::Min<int64>(GetMaxBufferDimension(), TNumericLimits<int32>::Max());
+		const uint64 MaxViewDimensionForTypedBuffer = GRHIGlobals.MaxViewDimensionForTypedBuffer;
+		const int32 MaxElements = (int32)FMath::Min<int64>(MaxViewDimensionForTypedBuffer, TNumericLimits<int32>::Max());
 
 		FRWScopeLock ScopeLock(InstanceData->CpuBufferGuard, SLT_Write);
 		for (int32 i = 0; i < Context.GetNumInstances(); ++i)

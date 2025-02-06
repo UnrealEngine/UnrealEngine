@@ -920,8 +920,11 @@ static void InitRHICapabilitiesForGL()
 	GMaxTextureMipCount = FMath::Min<int32>(MAX_TEXTURE_MIP_COUNT, GMaxTextureMipCount);
 	GMaxTextureDimensions = Value_GL_MAX_TEXTURE_SIZE;
 	
+	GRHIGlobals.MaxViewSizeBytesForNonTypedBuffer = 1 << 27;
 #if defined(GL_MAX_TEXTURE_BUFFER_SIZE)
-	GMaxBufferDimensions = Value_GL_MAX_TEXTURE_BUFFER_SIZE;
+	GRHIGlobals.MaxViewDimensionForTypedBuffer = Value_GL_MAX_TEXTURE_BUFFER_SIZE;
+#else
+	GRHIGlobals.MaxViewDimensionForTypedBuffer = 1 << 27;
 #endif
 
 	GMaxCubeTextureDimensions = Value_GL_MAX_CUBE_MAP_TEXTURE_SIZE;
