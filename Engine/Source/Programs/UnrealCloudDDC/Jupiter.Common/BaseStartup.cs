@@ -393,7 +393,7 @@ namespace Jupiter
 				string? assemblyName = Assembly.GetEntryAssembly()?.GetName().Name;
 				settings.SwaggerDoc("v1", info: new OpenApiInfo
 				{
-					Title = $"{assemblyName} API",
+					Title = "Unreal Cloud DDC",
 					Contact = new OpenApiContact
 					{
 						Name = "Joakim Lindqvist",

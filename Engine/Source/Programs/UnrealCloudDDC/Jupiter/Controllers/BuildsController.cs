@@ -373,6 +373,7 @@ namespace Jupiter.Controllers
 			return Ok(new SearchResult(foundResults, partialResult));
 		}
 		#endregion
+
 		#region Build parts endpoints
 		[HttpGet("{ns}/{bucket}/{buildId}/parts/{partId}.{format?}")]
 		[Produces(CustomMediaTypeNames.UnrealCompressedBuffer, MediaTypeNames.Application.Json)]
@@ -1291,6 +1292,59 @@ namespace Jupiter.Controllers
 			}
 		}
 		
+		#endregion
+
+		#region Enumeration endpoints
+
+		[HttpGet("")]
+		[ProducesDefaultResponseType]
+		public async Task<IActionResult> GetNamespacesAsync()
+		{
+			NamespaceId[] namespaces = await _refService.GetNamespacesAsync(HttpContext.RequestAborted).ToArrayAsync(HttpContext.RequestAborted);
+
+			// filter namespaces down to only the namespaces the user has access to
+			List<NamespaceId> namespacesWithAccess = new();
+			foreach (NamespaceId ns in namespaces)
+			{
+				ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.EnumerateBucket });
+				if (accessResult == null)
+				{
+					namespacesWithAccess.Add(ns);
+				}
+			}
+
+			if (!namespacesWithAccess.Any())
+			{
+				return new ForbidResult();
+			}
+
+			return Ok(new GetNamespacesResponse(namespacesWithAccess.ToArray()));
+		}
+
+		[HttpGet("{ns}")]
+		[ProducesDefaultResponseType]
+		public async Task<IActionResult> GetBucketsAsync(NamespaceId ns)
+		{
+			BucketId[] potentialBuckets = await _refService.GetBucketsAsync(ns, HttpContext.RequestAborted).ToArrayAsync(HttpContext.RequestAborted);
+
+			// filter buckets down to only the ones the user has access to
+			List<BucketId> verifiedBuckets = new();
+			foreach (BucketId bucket in potentialBuckets)
+			{
+				ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.EnumerateBucket });
+				if (accessResult == null)
+				{
+					verifiedBuckets.Add(bucket);
+				}
+			}
+			if (!verifiedBuckets.Any())
+			{
+				return new ForbidResult();
+			}
+
+			return Ok(new GetBucketsResponse(verifiedBuckets.ToArray()));
+		}
+
 		#endregion
 	}
 

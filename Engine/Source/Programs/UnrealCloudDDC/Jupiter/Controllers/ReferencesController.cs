@@ -102,6 +102,11 @@ namespace Jupiter.Controllers
 				}
 			}
 
+			if (!namespacesWithAccess.Any())
+			{
+				return new ForbidResult();
+			}
+
 			return Ok(new GetNamespacesResponse(namespacesWithAccess.ToArray()));
 		}
 
@@ -1729,6 +1734,17 @@ namespace Jupiter.Controllers
 		}
 
 		public NamespaceId[] Namespaces { get; set; }
+	}
+
+	public class GetBucketsResponse
+	{
+		[JsonConstructor]
+		public GetBucketsResponse(BucketId[] buckets)
+		{
+			Buckets = buckets;
+		}
+
+		public BucketId[] Buckets { get; set; }
 	}
 
 	public class HashMismatchException : Exception
