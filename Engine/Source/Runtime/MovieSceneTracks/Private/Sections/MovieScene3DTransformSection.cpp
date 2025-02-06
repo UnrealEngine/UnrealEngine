@@ -15,9 +15,8 @@
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "EntitySystem/MovieSceneEntityBuilder.h"
 #include "MovieSceneTracksComponentTypes.h"
-#include "Algo/AnyOf.h"
-#include "TransformConstraint.h"
-#include "TransformableHandle.h"
+#include "Transform/TransformConstraint.h"
+#include "Transform/TransformableHandle.h"
 #include "UObject/ObjectSaveContext.h"
 #include "Misc/AxisDisplayInfo.h"
 

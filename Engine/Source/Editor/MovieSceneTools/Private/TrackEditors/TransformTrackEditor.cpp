@@ -42,8 +42,9 @@
 
 #include "Editor.h"
 #include "LevelEditorViewport.h"
-#include "TransformConstraint.h"
-#include "TransformableHandle.h"
+#include "Transform/TransformConstraint.h"
+#include "Transform/TransformableHandle.h"
+#include "Transform/TransformConstraintUtil.h"
 #include "Constraints/MovieSceneConstraintChannelHelper.h"
 #include "Constraints/TransformConstraintChannelInterface.h"
 #include "Misc/TransactionObjectEvent.h"
@@ -1239,7 +1240,7 @@ FTransformData F3DTransformTrackEditor::RecomposeTransform(const FTransformData&
 		CurrentTransform *= GetTransformOrigin().Inverse();
 	}
 
-	FTransformConstraintUtils::UpdateTransformBasedOnConstraint(CurrentTransform, SceneComponent);
+	UE::TransformConstraintUtil::UpdateTransformBasedOnConstraint(CurrentTransform, SceneComponent);
 	
 	return FTransformData(CurrentTransform.GetLocation(), CurrentTransform.GetRotation().Rotator(), CurrentTransform.GetScale3D());
 }

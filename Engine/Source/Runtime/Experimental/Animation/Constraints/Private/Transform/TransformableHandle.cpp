@@ -1,14 +1,14 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 
-#include "TransformableHandle.h"
+#include "Transform/TransformableHandle.h"
 #include "ConstraintsManager.h"
 #include "Components/SceneComponent.h"
 #include "GameFramework/Actor.h"
 #include "Engine/Engine.h"
 #include "EntitySystem/MovieSceneSharedPlaybackState.h"
 #include "MovieSceneSection.h"
-#include "TransformableHandleUtils.h"
+#include "Transform/TransformableHandleUtils.h"
 #include "Channels/MovieSceneFloatChannel.h"
 #include "Channels/MovieSceneDoubleChannel.h"
 #include "Channels/MovieSceneChannelProxy.h"

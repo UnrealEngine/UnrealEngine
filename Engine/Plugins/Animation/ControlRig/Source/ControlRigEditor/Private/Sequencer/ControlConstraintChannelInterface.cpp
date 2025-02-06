@@ -10,7 +10,7 @@
 #include "LevelSequence.h"
 #include "MovieSceneToolHelpers.h"
 
-#include "TransformConstraint.h"
+#include "Transform/TransformConstraint.h"
 #include "Algo/Copy.h"
 #include "ConstraintsManager.h"
 #include "ScopedTransaction.h"

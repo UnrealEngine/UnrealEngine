@@ -119,7 +119,7 @@
 #include "EditorAnimUtils.h"
 #include "Animation/AnimSequence.h"
 
-#include "TransformableHandle.h"
+#include "Transform/TransformableHandle.h"
 #include "Constraints/ComponentConstraintChannelInterface.h"
 #include "Constraints/TransformConstraintChannelInterface.h"
 #include "Bindings/MovieSceneReplaceableDirectorBlueprintBinding.h"

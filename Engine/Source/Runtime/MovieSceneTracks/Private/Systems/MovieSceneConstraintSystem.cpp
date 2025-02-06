@@ -14,8 +14,8 @@
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "MovieSceneTracksComponentTypes.h"
 #include "Systems/MovieSceneComponentTransformSystem.h"
-#include "TransformConstraint.h"
-#include "TransformableHandle.h"
+#include "Transform/TransformConstraint.h"
+#include "Transform/TransformableHandle.h"
 #include "Sections/MovieSceneConstrainedSection.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneConstraintSystem)

@@ -5,8 +5,8 @@
 
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
 #include "MovieSceneToolHelpers.h"
-#include "TransformableHandle.h"
-#include "TransformConstraint.h"
+#include "Transform/TransformableHandle.h"
+#include "Transform/TransformConstraint.h"
 #include "Constraints/MovieSceneConstraintChannelHelper.inl"
 #include "EntitySystem/MovieSceneDecompositionQuery.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"

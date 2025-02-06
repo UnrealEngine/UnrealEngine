@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "TransformableHandle.h"
+#include "Transform/TransformableHandle.h"
 #include "Rigs/RigHierarchyDefines.h"
 
 #include "ControlRigTransformableHandle.generated.h"

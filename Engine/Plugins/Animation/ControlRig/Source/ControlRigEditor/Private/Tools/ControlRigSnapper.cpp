@@ -31,8 +31,9 @@
 #include "LevelSequenceActor.h"
 #include "Tools/BakingHelper.h"
 #include "Containers/SortedMap.h"
-#include "TransformConstraint.h"
 #include "Sequencer/ControlRigSequencerHelpers.h"
+#include "Transform/TransformConstraint.h"
+#include "Transform/TransformConstraintUtil.h"
 #include "Constraints/MovieSceneConstraintChannelHelper.inl"
 
 
@@ -291,7 +292,7 @@ struct FGuidAndActor
 				}
 				Sequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
 				Controller.EvaluateAllConstraints();
-				FTransformConstraintUtils::UpdateTransformBasedOnConstraint(CurrentTransform, SceneComponent);
+				UE::TransformConstraintUtil::UpdateTransformBasedOnConstraint(CurrentTransform, SceneComponent);
 			}
 		}
 

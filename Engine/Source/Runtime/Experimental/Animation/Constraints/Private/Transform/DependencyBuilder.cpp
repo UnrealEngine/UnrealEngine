@@ -2,10 +2,12 @@
 
 #include "Transform/DependencyBuilder.h"
 
-#include "TransformableHandle.h"
-#include "TransformableRegistry.h"
-#include "TransformConstraint.h"
 #include "ConstraintsManager.inl"
+
+#include "Transform/TransformableHandle.h"
+#include "Transform/TransformableRegistry.h"
+#include "Transform/TransformConstraint.h"
+#include "Transform/TransformConstraintUtil.h"
 
 namespace DependencyLocals
 {
@@ -245,7 +247,7 @@ bool FDependencyBuilder::BuildDependencies(UWorld* InWorld, UTickableTransformCo
 	static const TCHAR* ChildDependencyDesc = TEXT("Child Dependency");
 
 	TArray<ConstraintWeakPtr> ChildChildConstraints;
-	FTransformConstraintUtils::GetChildrenConstraints(InWorld, InConstraint, ChildChildConstraints, bIncludeTarget && !bSelf);
+	UE::TransformConstraintUtil::GetChildrenConstraints(InWorld, InConstraint, ChildChildConstraints, bIncludeTarget && !bSelf);
 	for (const ConstraintWeakPtr& ChildConstraint: ChildChildConstraints)
 	{
 		Controller.SetConstraintsDependencies(InConstraint->ConstraintID, ChildConstraint->ConstraintID);

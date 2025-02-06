@@ -12,7 +12,6 @@
 #include "SlateOptMacros.h"
 #include "LevelEditor.h"
 #include "SSocketChooser.h"
-#include "TransformConstraint.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Input/SButton.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -28,6 +27,8 @@
 #include "FrameNumberDetailsCustomization.h"
 #include "SAssetDropTarget.h"
 #include "Sequencer/ControlRigParameterTrackEditor.h"
+#include "Transform/TransformConstraint.h"
+#include "Transform/TransformConstraintUtil.h"
 
 #define LOCTEXT_NAMESPACE "SConstraintsWidget"
 
@@ -270,7 +271,7 @@ namespace UE::Private
 			{
 				FScopedTransaction Transaction(LOCTEXT("CreateConstraintKey", "Create Constraint Key"));
 				UTickableTransformConstraint* Constraint =
-					FTransformConstraintUtils::CreateAndAddFromObjects(World, Parent, InParent.Socket, Child, NAME_None, InConstraintType, true, bUseDefault);
+					UE::TransformConstraintUtil::CreateAndAddFromObjects(World, Parent, InParent.Socket, Child, NAME_None, InConstraintType, true, bUseDefault);
 
 				if (Constraint)
 				{
@@ -1153,7 +1154,7 @@ int32 FBaseConstraintListWidget::RefreshConstraintList()
 		{
 			for (const AActor* Actor : Selection)
 			{
-				FTransformConstraintUtils::GetParentConstraints(World, Actor, Constraints);
+				UE::TransformConstraintUtil::GetParentConstraints(World, Actor, Constraints);
 			}
 			
 			//remove if not active...

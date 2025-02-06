@@ -1,9 +1,9 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "TransformableRegistry.h"
+#include "Transform/TransformableRegistry.h"
 
-#include "TransformConstraint.h"
-#include "TransformableHandle.h"
+#include "Transform/TransformableHandle.h"
+#include "Transform/TransformConstraintUtil.h"
 #include "GameFramework/Actor.h"
 #include "Components/SceneComponent.h"
 #include "UObject/Class.h"
@@ -16,10 +16,7 @@ FTransformableRegistry& FTransformableRegistry::Get()
 	return Singleton;
 }
 
-void FTransformableRegistry::Register(
-	UClass* InClass,
-	CreateHandleFuncT InHandleFunc,
-	GetHashFuncT InHashFunc)
+void FTransformableRegistry::Register(UClass* InClass, CreateHandleFuncT InHandleFunc, GetHashFuncT InHashFunc)
 {
 	const FTransformableInfo Info { InHandleFunc, InHashFunc};
 	Transformables.Emplace(InClass, Info);	
@@ -73,7 +70,7 @@ void FTransformableRegistry::RegisterBaseObjects()
     {
     	if (USceneComponent* Component = Cast<USceneComponent>(InObject))
     	{
-    		return FTransformConstraintUtils::CreateHandleForSceneComponent(Component, InSocketName);
+    		return UE::TransformConstraintUtil::CreateHandleForSceneComponent(Component, InSocketName);
     	}
     	return nullptr;
     };

@@ -8,7 +8,7 @@
 #include "ControlRigComponent.h"
 #include "IControlRigObjectBinding.h"
 #include "ControlRigObjectBinding.h"
-#include "TransformableHandleUtils.h"
+#include "Transform/TransformableHandleUtils.h"
 #include "Rigs/RigHierarchyElements.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "Sections/MovieScene3DTransformSection.h"

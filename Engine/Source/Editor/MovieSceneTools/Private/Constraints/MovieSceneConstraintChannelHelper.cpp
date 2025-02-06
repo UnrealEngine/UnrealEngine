@@ -5,11 +5,12 @@
 #include "ISequencer.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
 
-#include "TransformableHandle.h"
 #include "LevelSequence.h"
 #include "MovieSceneToolHelpers.h"
 
-#include "TransformConstraint.h"
+#include "Transform/TransformableHandle.h"
+#include "Transform/TransformConstraint.h"
+#include "Transform/TransformConstraintUtil.h"
 #include "Algo/Copy.h"
 
 #include "ScopedTransaction.h"
@@ -60,7 +61,7 @@ void FCompensationEvaluator::ComputeLocalTransforms(UWorld* InWorld, const FEval
 	auto GetLastActiveConstraint = [ConstraintsMinusThis]()
 	{
 		// find last active constraint in the list that is different than the one we want to compensate for
-		const int32 LastActiveIndex = FTransformConstraintUtils::GetLastActiveConstraintIndex(ConstraintsMinusThis);
+		const int32 LastActiveIndex = UE::TransformConstraintUtil::GetLastActiveConstraintIndex(ConstraintsMinusThis);
 
 		// if found, return its parent global transform
 		return LastActiveIndex > INDEX_NONE ? Cast<UTickableTransformConstraint>(ConstraintsMinusThis[LastActiveIndex]) : nullptr;
@@ -171,7 +172,7 @@ void FCompensationEvaluator::ComputeLocalTransforms(UWorld* InWorld, const FEval
 				{
 					SpaceGlobal = LastConstraint->GetParentGlobalTransform();
 					TOptional<FTransform> Relative =
-						FTransformConstraintUtils::GetConstraintsRelativeTransform(ConstraintsMinusThis, ChildLocal, ChildGlobal);
+						UE::TransformConstraintUtil::GetConstraintsRelativeTransform(ConstraintsMinusThis, ChildLocal, ChildGlobal);
 					if (Relative)
 					{
 						ChildLocal = *Relative;
@@ -185,7 +186,7 @@ void FCompensationEvaluator::ComputeLocalTransforms(UWorld* InWorld, const FEval
 			else
 			{
 				SpaceGlobal = Constraint->GetParentGlobalTransform();
-				ChildLocal = FTransformConstraintUtils::ComputeRelativeTransform(
+				ChildLocal = UE::TransformConstraintUtil::ComputeRelativeTransform(
 					ChildLocal, ChildGlobal, SpaceGlobal, Constraint);
 			}
 		}
@@ -196,7 +197,7 @@ void FCompensationEvaluator::ComputeLocalTransforms(UWorld* InWorld, const FEval
 			if (Index == 0)
 			{
 				SpaceGlobal = Constraint->GetParentGlobalTransform();
-				ChildLocal = FTransformConstraintUtils::ComputeRelativeTransform(
+				ChildLocal = UE::TransformConstraintUtil::ComputeRelativeTransform(
 					ChildLocal, ChildGlobal, SpaceGlobal, Constraint);
 			}
 			else
@@ -205,7 +206,7 @@ void FCompensationEvaluator::ComputeLocalTransforms(UWorld* InWorld, const FEval
 				{
 					SpaceGlobal = LastConstraint->GetParentGlobalTransform();
 					TOptional<FTransform> Relative =
-						FTransformConstraintUtils::GetConstraintsRelativeTransform(ConstraintsMinusThis, ChildLocal, ChildGlobal);
+						UE::TransformConstraintUtil::GetConstraintsRelativeTransform(ConstraintsMinusThis, ChildLocal, ChildGlobal);
 					if (Relative)
 					{
 						ChildLocal = *Relative;
@@ -249,7 +250,7 @@ void FCompensationEvaluator::ComputeLocalTransformsForBaking(UWorld* InWorld, co
 	auto GetLastActiveConstraint = [ConstraintsMinusThis]()
 	{
 		// find last active constraint in the list that is different than the one we want to compensate for
-		const int32 LastActiveIndex = FTransformConstraintUtils::GetLastActiveConstraintIndex(ConstraintsMinusThis);
+		const int32 LastActiveIndex = UE::TransformConstraintUtil::GetLastActiveConstraintIndex(ConstraintsMinusThis);
 
 		// if found, return its parent global transform
 		return LastActiveIndex > INDEX_NONE ? Cast<UTickableTransformConstraint>(ConstraintsMinusThis[LastActiveIndex]) : nullptr;
@@ -341,7 +342,7 @@ void FCompensationEvaluator::ComputeLocalTransformsForBaking(UWorld* InWorld, co
 		{
 			SpaceGlobal = LastConstraint->GetParentGlobalTransform();
 			TOptional<FTransform> Relative =
-				FTransformConstraintUtils::GetConstraintsRelativeTransform(ConstraintsMinusThis, ChildLocal, ChildGlobal);
+				UE::TransformConstraintUtil::GetConstraintsRelativeTransform(ConstraintsMinusThis, ChildLocal, ChildGlobal);
 			if (Relative)
 			{
 				ChildLocal = *Relative;
@@ -383,7 +384,7 @@ void FCompensationEvaluator::ComputeLocalTransformsBeforeDeletion(UWorld* InWorl
 	auto GetLastActiveConstraint = [this, ConstraintsMinusThis]()
 	{
 		// find last active constraint in the list that is different than the on we want to compensate for
-		const int32 LastActiveIndex = FTransformConstraintUtils::GetLastActiveConstraintIndex(ConstraintsMinusThis);
+		const int32 LastActiveIndex = UE::TransformConstraintUtil::GetLastActiveConstraintIndex(ConstraintsMinusThis);
 
 		// if found, return its parent global transform
 		return LastActiveIndex > INDEX_NONE ? Cast<UTickableTransformConstraint>(ConstraintsMinusThis[LastActiveIndex]) : nullptr;
@@ -474,7 +475,7 @@ void FCompensationEvaluator::ComputeLocalTransformsBeforeDeletion(UWorld* InWorl
 		{
 			SpaceGlobal = LastConstraint->GetParentGlobalTransform();
 			TOptional<FTransform> Relative =
-				FTransformConstraintUtils::GetConstraintsRelativeTransform(Constraints, ChildLocal, ChildGlobal);
+				UE::TransformConstraintUtil::GetConstraintsRelativeTransform(Constraints, ChildLocal, ChildGlobal);
 			if(Relative)
 			{
 				ChildLocal = *Relative;
@@ -503,7 +504,7 @@ void FCompensationEvaluator::ComputeCompensation(UWorld* InWorld, const TSharedP
 	auto GetLastActiveConstraint = [this, Constraints]()
 	{
 		// find last active constraint in the list that is different than the on we want to compensate for
-		const int32 LastActiveIndex = FTransformConstraintUtils::GetLastActiveConstraintIndex(Constraints);
+		const int32 LastActiveIndex = UE::TransformConstraintUtil::GetLastActiveConstraintIndex(Constraints);
 
 		// if found, return its parent global transform
 		return LastActiveIndex > INDEX_NONE ? Cast<UTickableTransformConstraint>(Constraints[LastActiveIndex]) : nullptr;
@@ -605,7 +606,7 @@ void FCompensationEvaluator::ComputeCompensation(UWorld* InWorld, const TSharedP
 	{
 		SpaceGlobals[0] = LastConstraint->GetParentGlobalTransform();
 		TOptional<FTransform> Relative =
-			FTransformConstraintUtils::GetConstraintsRelativeTransform(Constraints, ChildLocals[0], ChildGlobals[0]);
+			UE::TransformConstraintUtil::GetConstraintsRelativeTransform(Constraints, ChildLocals[0], ChildGlobals[0]);
 		if(Relative)
 		{
 			ChildLocals[0] = *Relative;
@@ -746,7 +747,7 @@ void FCompensationEvaluator::ComputeCurrentTransforms(UWorld* InWorld)
 	auto GetLastActiveConstraint = [Constraints]()
 	{
 		// find last active constraint in the list that is different than the one we want to compensate for
-		const int32 LastActiveIndex = FTransformConstraintUtils::GetLastActiveConstraintIndex(Constraints);
+		const int32 LastActiveIndex = UE::TransformConstraintUtil::GetLastActiveConstraintIndex(Constraints);
 
 		// if found, return its parent global transform
 		return LastActiveIndex > INDEX_NONE ? Cast<UTickableTransformConstraint>(Constraints[LastActiveIndex]) : nullptr;
@@ -756,7 +757,7 @@ void FCompensationEvaluator::ComputeCurrentTransforms(UWorld* InWorld)
 	{
 		SpaceGlobals[0] = LastConstraint->GetParentGlobalTransform();
 		TOptional<FTransform> Relative =
-			FTransformConstraintUtils::GetConstraintsRelativeTransform(Constraints, ChildLocals[0], ChildGlobals[0]);
+			UE::TransformConstraintUtil::GetConstraintsRelativeTransform(Constraints, ChildLocals[0], ChildGlobals[0]);
 		if (Relative)
 		{
 			ChildLocals[0] = *Relative;

@@ -3,7 +3,7 @@
 #include "Modules/ModuleManager.h"
 #include "Modules/ModuleInterface.h"
 
-#include "TransformableRegistry.h"
+#include "Transform/TransformableRegistry.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogConstraints, Log, All);
 DEFINE_LOG_CATEGORY(LogConstraints);

@@ -2,8 +2,8 @@
 
 #include "Tools/ConstraintBaker.h"
 
-#include "TransformConstraint.h"
-#include "TransformableHandle.h"
+#include "Transform/TransformConstraint.h"
+#include "Transform/TransformableHandle.h"
 #include "ConstraintChannel.h"
 
 #include "ISequencer.h"

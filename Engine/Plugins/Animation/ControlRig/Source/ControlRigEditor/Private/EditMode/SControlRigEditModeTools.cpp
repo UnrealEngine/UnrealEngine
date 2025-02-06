@@ -37,7 +37,7 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "ScopedTransaction.h"
-#include "TransformConstraint.h"
+#include "Transform/TransformConstraint.h"
 #include "EditMode/ControlRigEditModeToolkit.h"
 #include "EditMode/SControlRigDetails.h"
 #include "Editor/Constraints/SConstraintsWidget.h"

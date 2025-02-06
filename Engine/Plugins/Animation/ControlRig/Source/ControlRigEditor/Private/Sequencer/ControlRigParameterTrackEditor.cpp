@@ -92,7 +92,8 @@
 #include "Toolkits/IToolkitHost.h"
 #include "EditMode/ControlRigEditModeSettings.h"
 #include "ControlRigSpaceChannelEditors.h"
-#include "TransformConstraint.h"
+#include "Transform/TransformConstraint.h"
+#include "Transform/TransformConstraintUtil.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Constraints/MovieSceneConstraintChannelHelper.h"
@@ -3785,6 +3786,8 @@ void FControlRigParameterTrackEditor::HandleControlModified(UControlRig* Control
 					{
 						KeyMode = ESequencerKeyMode::ManualKeyForced;
 					}
+
+					UE_LOG(LogControlRigEditor, Warning, TEXT("ADD KEY TO %s"), *ControlElement->GetName());
 					AddControlKeys(Object, ControlRig, Name, ControlElement->GetFName(), (EControlRigContextChannelToKey)Context.KeyMask, 
 						KeyMode, Context.LocalTime);
 					ControlChangedDuringUndoBracket++;
@@ -4060,7 +4063,7 @@ void FControlRigParameterTrackEditor::GetControlRigKeys(
 				if (bInConstraintSpace)
 				{
 					const uint32 ControlHash = UTransformableControlHandle::ComputeHash(InControlRig, ControlElement->GetFName());
-					TOptional<FTransform> Transform = FTransformConstraintUtils::GetRelativeTransform(InControlRig->GetWorld(), ControlHash);
+					TOptional<FTransform> Transform = UE::TransformConstraintUtil::GetRelativeTransform(InControlRig->GetWorld(), ControlHash);
 					if (Transform)
 					{
 						Translation = Transform->GetTranslation();

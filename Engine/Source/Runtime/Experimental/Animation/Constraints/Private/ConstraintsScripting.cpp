@@ -2,10 +2,11 @@
 
 
 #include "ConstraintsScripting.h"
-#include "TransformConstraint.h"
-#include "TransformableHandle.h"
 #include "ConstraintsManager.h"
-#include "TransformableRegistry.h"
+#include "Transform/TransformConstraint.h"
+#include "Transform/TransformableHandle.h"
+#include "Transform/TransformableRegistry.h"
+#include "Transform/TransformConstraintUtil.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ConstraintsScripting)
 
@@ -17,7 +18,7 @@ UConstraintsManager* UConstraintsScriptingLibrary::GetManager(UWorld* InWorld)
 UTransformableComponentHandle* UConstraintsScriptingLibrary::CreateTransformableComponentHandle(
 	UWorld* InWorld, USceneComponent* InSceneComponent, const FName& InSocketName)
 {
-	UTransformableComponentHandle* Handle = FTransformConstraintUtils::CreateHandleForSceneComponent(InSceneComponent, InSocketName);
+	UTransformableComponentHandle* Handle = UE::TransformConstraintUtil::CreateHandleForSceneComponent(InSceneComponent, InSocketName);
 	return Handle;
 }
 
@@ -52,7 +53,7 @@ UTickableTransformConstraint* UConstraintsScriptingLibrary::CreateFromType(
 	UWorld* InWorld,
 	const ETransformConstraintType InType)
 {
-	UTickableTransformConstraint* Constraint = FTransformConstraintUtils::CreateFromType(InWorld, InType);
+	UTickableTransformConstraint* Constraint = UE::TransformConstraintUtil::CreateFromType(InWorld, InType);
 	return Constraint;
 }
 
@@ -71,7 +72,7 @@ bool UConstraintsScriptingLibrary::AddConstraint(UWorld* InWorld, UTransformable
 		return false;
 	}
 	
-	const bool bAdded = FTransformConstraintUtils::AddConstraint(InWorld, InParentHandle, InChildHandle,InConstraint, bMaintainOffset);
+	const bool bAdded = UE::TransformConstraintUtil::AddConstraint(InWorld, InParentHandle, InChildHandle,InConstraint, bMaintainOffset);
 	if (!bAdded)
 	{
 		UE_LOG(LogTemp, Error, TEXT("AddConstraint: Constraint not added"));

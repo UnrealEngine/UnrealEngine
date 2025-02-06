@@ -2,8 +2,8 @@
 
 #include "CineCameraAttachMount.h"
 
-#include "TransformConstraint.h"
-#include "TransformableHandle.h"
+#include "Transform/TransformConstraint.h"
+#include "Transform/TransformConstraintUtil.h"
 
 #include "Components/BillboardComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -120,7 +120,7 @@ void ACineCameraAttachMount::CreateConstraint()
 {
 	UWorld* World = GetWorld();
 	TArray< TWeakObjectPtr<UTickableConstraint> > Constraints;
-	FTransformConstraintUtils::GetParentConstraints(World, this, Constraints);
+	UE::TransformConstraintUtil::GetParentConstraints(World, this, Constraints);
 
 	for (const TWeakObjectPtr<UTickableConstraint>& Constraint : Constraints)
 	{
@@ -133,7 +133,7 @@ void ACineCameraAttachMount::CreateConstraint()
 		return;
 	}
 
-	UTickableTransformConstraint* Constraint = FTransformConstraintUtils::CreateAndAddFromObjects(World, TargetActor.Get(), TargetSocket, this, NAME_None, ETransformConstraintType::Parent);
+	UTickableTransformConstraint* Constraint = UE::TransformConstraintUtil::CreateAndAddFromObjects(World, TargetActor.Get(), TargetSocket, this, NAME_None, ETransformConstraintType::Parent);
 	if (Constraint)
 	{
 		Constraint->bDynamicOffset = true;
@@ -148,7 +148,7 @@ UTickableParentConstraint* ACineCameraAttachMount::GetConstraint()
 {
 	UWorld* World = GetWorld();
 	TArray< TWeakObjectPtr<UTickableConstraint> > Constraints;
-	FTransformConstraintUtils::GetParentConstraints(World, this, Constraints);
+	UE::TransformConstraintUtil::GetParentConstraints(World, this, Constraints);
 	if (Constraints.Num() == 0)
 	{
 		return nullptr;

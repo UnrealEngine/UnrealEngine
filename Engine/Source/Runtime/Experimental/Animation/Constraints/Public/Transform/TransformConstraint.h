@@ -4,7 +4,7 @@
 
 #include "Constraint.h"
 #include "ConstraintsManager.h"
-#include "Evaluation/IMovieScenePlaybackCapability.h"
+
 #include "Kismet/BlueprintFunctionLibrary.h"
 
 #include "Delegates/DelegateCombinations.h"
@@ -434,31 +434,26 @@ public:
 #endif
 };
 
-/** 
- * TransformConstraintUtils
- **/
-
 struct FTransformConstraintUtils
 {
-public: 
-	/** Fills a sorted constraint array that InChild actor is the child of. */
+	UE_DEPRECATED(5.6, "This function was moved to the UE::TransformConstraintUtil namespace.")
 	static CONSTRAINTS_API void GetParentConstraints(
 		UWorld* World,
 		const AActor* InChild,
 		TArray< TWeakObjectPtr<UTickableConstraint> >& OutConstraints);
 
-	/** Create a handle for the scene component.*/
+	UE_DEPRECATED(5.6, "This function was moved to the UE::TransformConstraintUtil namespace.")
 	static CONSTRAINTS_API UTransformableComponentHandle* CreateHandleForSceneComponent(
 		USceneComponent* InSceneComponent,
 		const FName& InSocketName);
 
-	/** Creates a new transform constraint based on the InType. */
+	UE_DEPRECATED(5.6, "This function was moved to the UE::TransformConstraintUtil namespace.")
 	static CONSTRAINTS_API UTickableTransformConstraint* CreateFromType(
 		UWorld* InWorld,
 		const ETransformConstraintType InType,
 		const bool bUseDefault = false);
 
-	/** Creates respective handles and creates a new InType transform constraint. */	
+	UE_DEPRECATED(5.6, "This function was moved to the UE::TransformConstraintUtil namespace.")	
 	static CONSTRAINTS_API UTickableTransformConstraint* CreateAndAddFromObjects(
 		UWorld* InWorld,
 		UObject* InParent, const FName& InParentSocketName,
@@ -467,7 +462,7 @@ public:
 		const bool bMaintainOffset = true,
 		const bool bUseDefault = false);
 
-	/** Registers a new transform constraint within the constraints manager. */	
+	UE_DEPRECATED(5.6, "This function was moved to the UE::TransformConstraintUtil namespace.")	
 	static CONSTRAINTS_API bool AddConstraint(
 		UWorld* InWorld,
 		UTransformableHandle* InParentHandle,
@@ -476,32 +471,29 @@ public:
 		const bool bMaintainOffset = true,
 		const bool bUseDefault = false);
 
-	/** Computes the relative transform between both transform based on the constraint's InType. */
+	UE_DEPRECATED(5.6, "This function was moved to the UE::TransformConstraintUtil namespace.")
 	static CONSTRAINTS_API FTransform ComputeRelativeTransform(
 		const FTransform& InChildLocal,
 		const FTransform& InChildWorld,
 		const FTransform& InSpaceWorld,
 		const UTickableTransformConstraint* InConstraint);
 
-	/** Computes the current constraint space local transform. */
+	UE_DEPRECATED(5.6, "This function was moved to the UE::TransformConstraintUtil namespace.")
 	static CONSTRAINTS_API TOptional<FTransform> GetRelativeTransform(UWorld* InWorld, const uint32 InHandleHash);
 	static CONSTRAINTS_API TOptional<FTransform> GetConstraintsRelativeTransform(
 		const TArray< TWeakObjectPtr<UTickableConstraint> >& InConstraints,
 		const FTransform& InChildLocal, const FTransform& InChildWorld);
 
-	/** Get the last active constraint that has dynamic offset. */
+	UE_DEPRECATED(5.6, "This function was moved to the UE::TransformConstraintUtil namespace.")
 	static CONSTRAINTS_API int32 GetLastActiveConstraintIndex(const TArray< TWeakObjectPtr<UTickableConstraint> >& InConstraints);
 
-	/**
-	 * Fills a constraint array that InConstraint->ChildHandle is the parent of.
-	 * If bIncludeTarget is true, we also get the other constraints that act on the same target.
-	 */
+	UE_DEPRECATED(5.6, "This function was moved to the UE::TransformConstraintUtil namespace.")
 	static CONSTRAINTS_API void GetChildrenConstraints(
 		UWorld* World,
 		const UTickableTransformConstraint* InConstraint,
 		TArray< TWeakObjectPtr<UTickableConstraint> >& OutConstraints,
 		const bool bIncludeTarget = false);
 	
-	/** Adjust the transform on a scene component so it's effected by the constraint*/
+	UE_DEPRECATED(5.6, "This function was moved to the UE::TransformConstraintUtil namespace.")
 	static CONSTRAINTS_API void UpdateTransformBasedOnConstraint(FTransform& CurrentTransform, USceneComponent* SceneComponent);
 };

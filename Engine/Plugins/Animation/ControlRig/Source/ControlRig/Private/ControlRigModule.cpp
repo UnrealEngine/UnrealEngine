@@ -3,7 +3,7 @@
 #include "ControlRigModule.h"
 
 #include "ControlRigGizmoActor.h"
-#include "TransformableRegistry.h"
+#include "Transform/TransformableRegistry.h"
 #include "Modules/ModuleManager.h"
 #include "ILevelSequenceModule.h"
 #include "ControlRigObjectVersion.h"

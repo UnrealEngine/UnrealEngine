@@ -3,9 +3,9 @@
 #include "EditMode/ControlRigEditModeUtil.h"
 
 #include "ControlRig.h"
-#include "TransformConstraint.h"
-
 #include "Rigs/RigHierarchy.h"
+#include "Transform/TransformConstraint.h"
+#include "Transform/TransformConstraintUtil.h"
 
 namespace UE::ControlRigEditMode
 {
@@ -93,7 +93,7 @@ void FExplicitRotationInteraction::Apply(
 			FTransform LocalTransform = ControlRig->GetControlLocalTransform(ControlName);
 
 			const TOptional<FTransform> RelativeTransform =
-				FTransformConstraintUtils::GetConstraintsRelativeTransform(InConstraints, LocalTransform, WorldTransform);
+				UE::TransformConstraintUtil::GetConstraintsRelativeTransform(InConstraints, LocalTransform, WorldTransform);
 			if (ensure(RelativeTransform))
 			{
 				LocalTransform = *RelativeTransform; 

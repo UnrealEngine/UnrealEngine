@@ -45,7 +45,7 @@
 #include "Tree/SCurveEditorTree.h"
 #include "IKeyArea.h"
 #include "SequencerAddKeyOperation.h"
-#include "TransformConstraint.h"
+#include "Transform/TransformConstraint.h"
 #include "LevelEditorViewport.h"
 #include "Units/Execution/RigUnit_BeginExecution.h"
 #include "ConstraintsManager.h"
@@ -1078,7 +1078,7 @@ static bool SetConstrainedTransform(FTransform LocalTransform, UControlRig* Cont
 	{
 		return false;
 	}
-	const int32 LastActiveIndex = FTransformConstraintUtils::GetLastActiveConstraintIndex(Constraints);
+	const int32 LastActiveIndex = UE::TransformConstraintUtil::GetLastActiveConstraintIndex(Constraints);
 	const bool bNeedsConstraintPostProcess = Constraints.IsValidIndex(LastActiveIndex);
 
 	if (!bNeedsConstraintPostProcess)
@@ -1105,7 +1105,7 @@ static bool SetConstrainedTransform(FTransform LocalTransform, UControlRig* Cont
 	const FTransform WorldTransform = GlobalTransform * ToWorldTransform;
 
 	const TOptional<FTransform> RelativeTransform =
-		FTransformConstraintUtils::GetConstraintsRelativeTransform(Constraints, LocalTransform, WorldTransform);
+		UE::TransformConstraintUtil::GetConstraintsRelativeTransform(Constraints, LocalTransform, WorldTransform);
 	if (RelativeTransform)
 	{
 		LocalTransform = *RelativeTransform;

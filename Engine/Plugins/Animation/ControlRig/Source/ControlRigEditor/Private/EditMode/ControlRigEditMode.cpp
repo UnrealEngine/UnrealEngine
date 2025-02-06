@@ -60,7 +60,7 @@
 #include "EdModeInteractiveToolsContext.h"
 #include "Constraints/MovieSceneConstraintChannelHelper.h"
 #include "Editor/EditorPerProjectUserSettings.h"
-#include "TransformConstraint.h"
+#include "Transform/TransformConstraint.h"
 #include "Animation/DebugSkelMeshComponent.h"
 #include "Tools/ControlRigPose.h"
 #include "Materials/Material.h"
@@ -4991,7 +4991,7 @@ void FControlRigEditMode::SetControlShapeTransform(
 			FTransform LocalTransform = ControlRig->GetControlLocalTransform(InShapeActor->ControlName);
 
 			const TOptional<FTransform> RelativeTransform =
-				FTransformConstraintUtils::GetConstraintsRelativeTransform(Constraints, LocalTransform, WorldTransform);
+				UE::TransformConstraintUtil::GetConstraintsRelativeTransform(Constraints, LocalTransform, WorldTransform);
 			if (RelativeTransform)
 			{
 				LocalTransform = *RelativeTransform; 

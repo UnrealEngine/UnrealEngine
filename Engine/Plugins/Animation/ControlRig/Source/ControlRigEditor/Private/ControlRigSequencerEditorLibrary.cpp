@@ -38,7 +38,8 @@
 #include "ControlRigSpaceChannelEditors.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
 #include "Tools/ConstraintBaker.h"
-#include "TransformConstraint.h"
+#include "Transform/TransformConstraint.h"
+#include "Transform/TransformConstraintUtil.h"
 #include "Rigs/FKControlRig.h"
 #include "Subsystems/UnrealEditorSubsystem.h"
 #include "EditorScriptingHelpers.h"
@@ -484,14 +485,14 @@ UTickableConstraint* UControlRigSequencerEditorLibrary::AddConstraint(UWorld* Wo
 		return nullptr;
 	}
 
-	UTickableTransformConstraint* Constraint = FTransformConstraintUtils::CreateFromType(World, InType);
+	UTickableTransformConstraint* Constraint = UE::TransformConstraintUtil::CreateFromType(World, InType);
 	if (!Constraint)
 	{
 		UE_LOG(LogControlRig, Error, TEXT("AddConstraint: Can not create constraint from type"));
 		return nullptr;
 	}
 
-	if(FTransformConstraintUtils::AddConstraint(World, InParentHandle, InChildHandle, Constraint, bMaintainOffset) == false)
+	if(UE::TransformConstraintUtil::AddConstraint(World, InParentHandle, InChildHandle, Constraint, bMaintainOffset) == false)
 	{
 		UE_LOG(LogControlRig, Error, TEXT("AddConstraint: Constraint not added"));
 		Constraint->MarkAsGarbage();
