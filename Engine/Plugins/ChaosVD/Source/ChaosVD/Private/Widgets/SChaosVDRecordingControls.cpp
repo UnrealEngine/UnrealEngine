@@ -38,8 +38,10 @@ void SChaosVDRecordingControls::Construct(const FArguments& InArgs, const TShare
 		GenerateToolbarWidget()
 	];
 
+#if WITH_CHAOS_VISUAL_DEBUGGER
 	RecordingStartedHandle = FChaosVDRuntimeModule::Get().RegisterRecordingStartedCallback(FChaosVDRecordingStateChangedDelegate::FDelegate::CreateRaw(this, &SChaosVDRecordingControls::HandleRecordingStart));
 	RecordingStoppedHandle = FChaosVDRuntimeModule::Get().RegisterRecordingStopCallback(FChaosVDRecordingStateChangedDelegate::FDelegate::CreateRaw(this, &SChaosVDRecordingControls::HandleRecordingStop));
+#endif
 }
 
 TSharedRef<SWidget> SChaosVDRecordingControls::GenerateToggleRecordingStateButton(EChaosVDRecordingMode RecordingMode, const FText& StartRecordingTooltip)
@@ -223,11 +225,13 @@ bool SChaosVDRecordingControls::HasDataChannelsSupport() const
 
 SChaosVDRecordingControls::~SChaosVDRecordingControls()
 {
+#if WITH_CHAOS_VISUAL_DEBUGGER
 	if (FChaosVDRuntimeModule::IsLoaded())
 	{
 		FChaosVDRuntimeModule::Get().RemoveRecordingStartedCallback(RecordingStartedHandle);
 		FChaosVDRuntimeModule::Get().RemoveRecordingStopCallback(RecordingStoppedHandle);
 	}
+#endif
 
 	if (ConnectionAttemptNotification.IsValid())
 	{
@@ -243,6 +247,7 @@ const FSlateBrush* SChaosVDRecordingControls::GetRecordOrStopButton(EChaosVDReco
 
 void SChaosVDRecordingControls::HandleRecordingStop()
 {
+#if WITH_CHAOS_VISUAL_DEBUGGER
 	const TSharedPtr<SChaosVDMainTab> MainTabSharedPtr = MainTabWeakPtr.Pin();
 	if (!MainTabSharedPtr.IsValid())
 	{
@@ -274,6 +279,7 @@ void SChaosVDRecordingControls::HandleRecordingStop()
 			MainTabSharedPtr->GetChaosVDEngineInstance()->LoadRecording(FChaosVDRuntimeModule::Get().GetLastRecordingFileNamePath());
 		}
 	}
+#endif
 }
 
 void SChaosVDRecordingControls::HandleRecordingStart()
@@ -358,6 +364,7 @@ void SChaosVDRecordingControls::AttemptToConnectToLiveSession()
 
 FReply SChaosVDRecordingControls::ToggleRecordingState(EChaosVDRecordingMode RecordingMode)
 {
+#if WITH_CHAOS_VISUAL_DEBUGGER
 	if (!IsRecording())
 	{
 		TArray<FString, TInlineAllocator<1>> RecordingArgs;
@@ -384,6 +391,7 @@ FReply SChaosVDRecordingControls::ToggleRecordingState(EChaosVDRecordingMode Rec
 	{
 		FChaosVDRuntimeModule::Get().StopRecording();
 	}
+#endif
 
 	return FReply::Handled();
 }
@@ -507,9 +515,13 @@ FText SChaosVDRecordingControls::GetRecordingTimeText() const
 	FNumberFormattingOptions FormatOptions;
 	FormatOptions.MinimumFractionalDigits = 2;
 	FormatOptions.MaximumFractionalDigits = 2;
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
 	FText SecondsText = FText::AsNumber(FChaosVDRuntimeModule::Get().GetAccumulatedRecordingTime(), &FormatOptions);
-	
 	return FText::Format(LOCTEXT("RecordingTimer","{0} s"), SecondsText);
+#else
+	return FText::GetEmpty();
+#endif
 }
 
 void SChaosVDRecordingControls::PushConnectionAttemptNotification()

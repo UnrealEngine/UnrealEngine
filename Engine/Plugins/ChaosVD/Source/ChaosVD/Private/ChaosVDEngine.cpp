@@ -26,6 +26,8 @@ void FChaosVDEngine::Initialize()
 	// Listen for the recording stop event to clear the live session flag
 	// TODO: We do something similar for the live flag on the CVD recording instance. We should unify both and have a single place where to check the live state
 	// of a session, so we also have one single place to clear the flag
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
 	LiveSessionStoppedDelegateHandle = FChaosVDRuntimeModule::Get().RegisterRecordingStopCallback(FChaosVDRecordingStateChangedDelegate::FDelegate::CreateLambda([WeakThis = AsWeak()]()
 	{
 		if (const TSharedPtr<FChaosVDEngine> CVDEngine = WeakThis.Pin())
@@ -36,6 +38,7 @@ void FChaosVDEngine::Initialize()
 			}
 		}
 	}));
+#endif
 
 	bIsInitialized = true;
 }
@@ -68,11 +71,13 @@ void FChaosVDEngine::DeInitialize()
 	CloseActiveSessions();
 	
 	CurrentSessionDescriptors.Reset();
-
+	
+#if WITH_CHAOS_VISUAL_DEBUGGER
 	if (FChaosVDRuntimeModule::IsLoaded())
 	{
 		FChaosVDRuntimeModule::Get().RemoveRecordingStopCallback(LiveSessionStoppedDelegateHandle);
 	}
+#endif
 
 	LiveSessionStoppedDelegateHandle = FDelegateHandle();
 
