@@ -108,7 +108,7 @@ public:
 	bool IsCacheableInstance(const UPCGSettingsInterface* InSettingsInterface) const;
 
 	/** Returns true if the node can be cached (e.g. does not create artifacts & does not depend on untracked data */
-	virtual bool IsCacheable(const UPCGSettings* InSettings) const { return true; }
+	virtual bool IsCacheable(const UPCGSettings* InSettings) const;
 	
 	/** Returns true if the node outputs requires to update the output tagged data to detect if the data is used multiple times. */
 	virtual bool ShouldVerifyIfOutputsAreUsedMultipleTimes(const UPCGSettings* InSettings) const;

@@ -39,6 +39,17 @@ void UPCGDataBinding::Initialize(const UPCGComputeGraph* InComputeGraph, FPCGCon
 #endif
 }
 
+void UPCGDataBinding::ReleaseTransientResources()
+{
+	AttributeIdRemap.Reset();
+	OutputDataCollection.TaggedData.Reset();
+	InputDataCollection.TaggedData.Reset();
+	MeshSpawnersToPrimitives.Reset();
+	DataToDebug.Reset();
+	DataToInspect.Reset();
+	ContextHandle = nullptr;
+}
+
 bool UPCGDataBinding::GetKernelPinDataDesc_GameThread(const UPCGComputeKernel* InKernel, FName InPinLabel, bool bIsInput, FPCGDataCollectionDesc& OutDescription) const
 {
 	return ensure(Graph && InKernel) && GetKernelPinDataDesc_GameThread(Graph->GetBindingIndex(InKernel->GetKernelIndex(), InPinLabel, bIsInput), OutDescription);

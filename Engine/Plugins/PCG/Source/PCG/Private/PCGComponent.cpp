@@ -734,6 +734,8 @@ void UPCGComponent::PostProcessGraph(const FBox& InNewBounds, bool bInGenerated,
 					{
 						if (InData)
 						{
+							InData->MarkUsage(EPCGDataUsage::ComponentOutputData);
+
 							const_cast<UPCGData*>(InData)->Rename(nullptr, this, IsInPreviewMode() ? REN_DoNotDirty : REN_None);
 						}
 					});
@@ -1205,7 +1207,19 @@ EPCGHiGenGrid UPCGComponent::GetGenerationGrid() const
 void UPCGComponent::StoreOutputDataForPin(const FString& InResourceKey, const FPCGDataCollection& InData)
 {
 	FWriteScopeLock ScopedWriteLock(PerPinGeneratedOutputLock);
-	PerPinGeneratedOutput.FindOrAdd(InResourceKey) = InData;
+
+	InData.MarkUsage(EPCGDataUsage::ComponentPerPinOutputData);
+
+	if (FPCGDataCollection* FoundData = PerPinGeneratedOutput.Find(InResourceKey))
+	{
+		FoundData->ClearUsage(EPCGDataUsage::ComponentPerPinOutputData);
+
+		*FoundData = InData;
+	}
+	else
+	{
+		PerPinGeneratedOutput.Add(InResourceKey, InData);
+	}
 }
 
 const FPCGDataCollection* UPCGComponent::RetrieveOutputDataForPin(const FString& InResourceKey)
@@ -1217,6 +1231,12 @@ const FPCGDataCollection* UPCGComponent::RetrieveOutputDataForPin(const FString&
 void UPCGComponent::ClearPerPinGeneratedOutput()
 {
 	FWriteScopeLock ScopedWriteLock(PerPinGeneratedOutputLock);
+
+	for (TPair<FString, FPCGDataCollection>& Entry : PerPinGeneratedOutput)
+	{
+		Entry.Value.ClearUsage(EPCGDataUsage::ComponentPerPinOutputData);
+	}
+
 	PerPinGeneratedOutput.Reset();
 }
 
@@ -1634,6 +1654,8 @@ void UPCGComponent::CleanupUnusedManagedResources()
 
 void UPCGComponent::ClearGraphGeneratedOutput()
 {
+	GeneratedGraphOutput.ClearUsage(EPCGDataUsage::ComponentOutputData);
+
 	for (FPCGTaggedData& GeneratedData : GeneratedGraphOutput.TaggedData)
 	{
 		if (GeneratedData.Data && GeneratedData.Data->GetOuter() == this)
@@ -2568,6 +2590,9 @@ void UPCGComponent::StoreInspectionData(const FPCGStack* InStack, const UPCGNode
 		return;
 	}
 
+	InInputData.MarkUsage(EPCGDataUsage::ComponentInspectionData);
+	InOutputData.MarkUsage(EPCGDataUsage::ComponentInspectionData);
+
 	// Notify component that this task executed. Useful for editor visualization.
 	NotifyNodeExecuted(InNode, InStack, InTimer, bUsedCache);
 
@@ -2663,6 +2688,12 @@ void UPCGComponent::ClearInspectionData(bool bClearPerNodeExecutionData)
 {
 	{
 		FWriteScopeLock Lock(InspectionCacheLock);
+
+		for (TPair<FPCGStack, FPCGDataCollection>& Entry : InspectionCache)
+		{
+			Entry.Value.ClearUsage(EPCGDataUsage::ComponentInspectionData);
+		}
+
 		InspectionCache.Reset();
 	}
 

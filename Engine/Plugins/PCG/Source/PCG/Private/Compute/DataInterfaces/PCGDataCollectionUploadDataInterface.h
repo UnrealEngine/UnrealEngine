@@ -29,6 +29,8 @@ class UPCGDataProviderDataCollectionUpload : public UPCGDataCollectionDataProvid
 	GENERATED_BODY()
 
 public:
+	virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr) override;
+
 	//~ Begin UComputeDataProvider Interface
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	//~ End UComputeDataProvider Interface

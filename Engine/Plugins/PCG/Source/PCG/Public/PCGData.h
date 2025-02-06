@@ -21,6 +21,17 @@ class UPCGSettingsInterface;
 class UPCGSpatialData;
 struct FPCGContext;
 
+UENUM(meta = (Bitflags))
+enum class EPCGDataUsage : uint8
+{
+	None = 0,
+	GraphExecutorTaskOutput = 1 << 0,
+	ComponentOutputData = 1 << 1,
+	ComponentPerPinOutputData = 1 << 2,
+	ComponentInspectionData = 1 << 3,
+};
+ENUM_CLASS_FLAGS(EPCGDataUsage);
+
 /**
 * Base class for any "data" class in the PCG framework.
 * This is an intentionally vague base class so we can have the required
@@ -46,6 +57,11 @@ public:
 
 	/** Whether the data can be placed in the graph cache. */
 	virtual bool IsCacheable() const { return true; }
+
+	/** Whether this data is holding onto one or more transient resources. This information can be used to pro-actively release the resource when the data is no longer in use. */
+	virtual bool HoldsTransientResources() const { return false; }
+
+	virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr) {}
 
 	/** If this data is a proxy, returns the underlying data type, otherwise returns this data type. */
 	virtual EPCGDataType GetUnderlyingDataType() const { return GetDataType(); }
@@ -87,6 +103,9 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = Metadata)
 	TObjectPtr<UPCGMetadata> Metadata = nullptr;
 
+	void MarkUsage(EPCGDataUsage InUsage) const;
+	void ClearUsage(EPCGDataUsage InUsage) const;
+
 protected:
 	/** Computes Crc for this and any connected data. */
 	virtual FPCGCrc ComputeCrc(bool bFullDataCrc) const;
@@ -107,6 +126,9 @@ private:
 
 	/** Serves unique ID values to instances of this object. */
 	static inline std::atomic<uint64> UIDCounter{ 1 };
+
+	/** Usage flags to record any current usages of this data. Used to help manage lifetimes of any internal transient resources. */
+	mutable std::atomic<__underlying_type(EPCGDataUsage)> Usage{ 0 };
 };
 
 USTRUCT(BlueprintType)
@@ -245,6 +267,28 @@ struct PCG_API FPCGDataCollection
 
 	/** Strips all empty point data from the collection. */
 	int32 StripEmptyPointData();
+
+	void MarkUsage(EPCGDataUsage InUsage) const
+	{
+		for (const FPCGTaggedData& Data : TaggedData)
+		{
+			if (Data.Data)
+			{
+				Data.Data->MarkUsage(InUsage);
+			}
+		}
+	}
+
+	void ClearUsage(EPCGDataUsage InUsage) const
+	{
+		for (const FPCGTaggedData& Data : TaggedData)
+		{
+			if (Data.Data)
+			{
+				Data.Data->ClearUsage(InUsage);
+			}
+		}
+	}
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Data)
 	TArray<FPCGTaggedData> TaggedData;

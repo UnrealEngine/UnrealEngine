@@ -17,6 +17,7 @@ struct FPCGComputeGraphContext : public FPCGContext
 {
 public:
 	virtual bool IsComputeContext() const override { return true; }
+	virtual ~FPCGComputeGraphContext();
 
 protected:
 	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override;

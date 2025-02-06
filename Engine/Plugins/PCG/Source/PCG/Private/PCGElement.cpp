@@ -1001,6 +1001,11 @@ FPCGContext* IPCGElement::Initialize(const FPCGDataCollection& InputData, TWeakO
 	return Context;
 }
 
+bool IPCGElement::IsCacheable(const UPCGSettings* Settings) const
+{
+	return !Settings || !Settings->ShouldExecuteOnGPU();
+}
+
 bool IPCGElement::IsCacheableInstance(const UPCGSettingsInterface* InSettingsInterface) const
 {
 	if (InSettingsInterface)

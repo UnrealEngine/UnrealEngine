@@ -17,6 +17,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGData)
 
+#define PCG_DATA_USAGE_LOGGING
+
 UPCGData::UPCGData(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -40,6 +42,46 @@ FPCGCrc UPCGData::GetOrComputeCrc(bool bFullDataCrc) const
 	bIsFullDataCrc = bComputeFullDataCrc;
 
 	return Crc;
+}
+
+void UPCGData::MarkUsage(EPCGDataUsage InUsage) const
+{
+#ifdef PCG_DATA_USAGE_LOGGING
+	const UEnum* PCGDataUsageEnum = StaticEnum<EPCGDataUsage>();
+	UE_LOG(LogPCG, Warning, TEXT("%s: Marked usage flag %s, flags %d -> %d"),
+		*GetName(),
+		*PCGDataUsageEnum->GetNameStringByValue(static_cast<__underlying_type(EPCGDataUsage)>(InUsage)),
+		Usage.load(),
+		Usage.load() | static_cast<__underlying_type(EPCGDataUsage)>(InUsage));
+#endif
+
+	Usage |= static_cast<__underlying_type(EPCGDataUsage)>(InUsage);
+}
+
+void UPCGData::ClearUsage(EPCGDataUsage InUsage) const
+{
+#ifdef PCG_DATA_USAGE_LOGGING
+	const UEnum* PCGDataUsageEnum = StaticEnum<EPCGDataUsage>();
+	UE_LOG(LogPCG, Warning, TEXT("%s: Umarked usage flag %s, flags %d -> %d"),
+		*GetName(),
+		*PCGDataUsageEnum->GetNameStringByValue(static_cast<__underlying_type(EPCGDataUsage)>(InUsage)),
+		Usage.load(),
+		Usage.load() & ~static_cast<__underlying_type(EPCGDataUsage)>(InUsage));
+#endif
+
+	Usage &= ~static_cast<__underlying_type(EPCGDataUsage)>(InUsage);
+
+	if (Usage == static_cast<__underlying_type(EPCGDataUsage)>(EPCGDataUsage::None))
+	{
+#ifdef PCG_DATA_USAGE_LOGGING
+		UE_LOG(LogPCG, Warning, TEXT("%s: !! ReleaseTransientResources after usage unmarked !!"), *GetName());
+#endif
+
+		VisitDataNetwork([](const UPCGData* InData)
+		{
+			const_cast<UPCGData*>(InData)->ReleaseTransientResources(TEXT("Data unused"));
+		});
+	}
 }
 
 FPCGCrc UPCGData::ComputeCrc(bool bFullDataCrc) const

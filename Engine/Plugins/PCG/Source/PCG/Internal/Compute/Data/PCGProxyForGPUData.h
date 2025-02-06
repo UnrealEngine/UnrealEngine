@@ -23,7 +23,9 @@ public:
 	virtual EPCGDataType GetDataType() const override { return EPCGDataType::ProxyForGPU; }
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	virtual bool CanBeSerialized() const override { return false; }
+	virtual bool HoldsTransientResources() const override { return true; }
 	virtual bool IsCacheable() const override { return false; }
+	virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr);
 	virtual EPCGDataType GetUnderlyingDataType() const override;
 	//~End UPCGData interface
 

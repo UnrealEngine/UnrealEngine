@@ -64,6 +64,9 @@ class UPCGDataBinding : public UObject
 public:
 	void Initialize(const UPCGComputeGraph* InComputeGraph, FPCGContext* InContext);
 
+	/** Clear state and release any handles to resources such as GPU buffers. */
+	void ReleaseTransientResources();
+
 	int32 GetAttributeId(const FPCGKernelAttributeKey& InAttribute) const { return AttributeTable.GetAttributeId(InAttribute); }
 	int32 GetAttributeId(FName InName, EPCGKernelAttributeType InType) const { return AttributeTable.GetAttributeId(InName, InType); }
 

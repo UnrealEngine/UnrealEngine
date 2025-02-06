@@ -756,6 +756,8 @@ void FPCGGraphExecutor::MarkInputResults(TArrayView<const FPCGTaskId> InInputRes
 			FOutputDataInfo& OutputDataInfo = TaskOutputs[TaskId];
 			if (!OutputDataInfo.bNeedsManualClear && --OutputDataInfo.RemainingSuccessorCount == 0)
 			{
+				OutputDataInfo.DataCollection.ClearUsage(EPCGDataUsage::GraphExecutorTaskOutput);
+
 				TaskOutputs.Remove(TaskId);
 			}
 		}
@@ -1045,10 +1047,23 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 #endif // WITH_EDITOR
 
 		// If the task is a post execute, then we can safely clear the data after getting it from the results.
-		const bool bTaskIsPostExecute = (ActiveTask.Element == GraphCompiler.GetSharedTrivialPostGraphElement());
+		bool bNeedsManualClear = (ActiveTask.Element == GraphCompiler.GetSharedTrivialPostGraphElement());
+
+		if (!bNeedsManualClear)
+		{
+			for (const FPCGTaggedData& TaggedData : ActiveTask.Context->OutputData.TaggedData)
+			{
+				// Don't release any data that holds onto transient resources mid-execution. Clear these at the end.
+				if (TaggedData.Data && TaggedData.Data->HoldsTransientResources())
+				{
+					bNeedsManualClear = true;
+					break;
+				}
+			}
+		}
 
 		// Store output in data map.
-		StoreResults(ActiveTask.NodeId, ActiveTask.Context->OutputData, bTaskIsPostExecute);
+		StoreResults(ActiveTask.NodeId, ActiveTask.Context->OutputData, bNeedsManualClear);
 
 		// Book-keeping
 		QueueNextTasks(ActiveTask.NodeId);
@@ -2041,6 +2056,8 @@ void FPCGGraphExecutor::StoreResults(FPCGTaskId InTaskId, const FPCGDataCollecti
 	OutputDataInfo.DataCollection = InTaskOutput;
 	OutputDataInfo.bNeedsManualClear = bNeedsManualClear;
 
+	OutputDataInfo.DataCollection.MarkUsage(EPCGDataUsage::GraphExecutorTaskOutput);
+
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::StoreResults::Successors);
 		PCGGraphExecutor::TScopeLock ScopeLock(TasksLock);
@@ -2069,6 +2086,12 @@ void FPCGGraphExecutor::ClearResults()
 	}
 
 	PCGGraphExecutor::TScopeLock OutputLock(TaskOutputsLock);
+
+	for (const TPair<FPCGTaskId, FOutputDataInfo>& TaskOutput : TaskOutputs)
+	{
+		TaskOutput.Value.DataCollection.ClearUsage(EPCGDataUsage::GraphExecutorTaskOutput);
+	}
+
 	TaskOutputs.Reset();
 }
 

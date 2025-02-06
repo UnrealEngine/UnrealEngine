@@ -22,6 +22,24 @@
 
 #define LOCTEXT_NAMESPACE "PCGComputeGraphElement"
 
+FPCGComputeGraphContext::~FPCGComputeGraphContext()
+{
+	if (DataBinding)
+	{
+		DataBinding->ReleaseTransientResources();
+	}
+
+	for (TObjectPtr<UComputeDataProvider> Provider : ComputeGraphInstance.GetDataProviders())
+	{
+		if (UPCGComputeDataProvider* PCGDataProvider = Cast<UPCGComputeDataProvider>(Provider.Get()))
+		{
+			PCGDataProvider->ReleaseTransientResources(TEXT("~FPCGComputeGraphContext"));
+		}
+	}
+
+	ComputeGraphInstance.DestroyDataProviders();
+}
+
 void FPCGComputeGraphContext::AddExtraStructReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddPropertyReferences(FComputeGraphInstance::StaticStruct(), &ComputeGraphInstance);

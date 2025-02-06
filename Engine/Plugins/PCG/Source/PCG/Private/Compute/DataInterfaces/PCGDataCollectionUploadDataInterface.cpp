@@ -51,6 +51,15 @@ bool UPCGDataProviderDataCollectionUpload::PrepareForExecute_GameThread(UPCGData
 	return !DataAdaptor || DataAdaptor->PrepareData_GameThread();
 }
 
+void UPCGDataProviderDataCollectionUpload::ReleaseTransientResources(const TCHAR* InReason)
+{
+#ifdef PCG_DATA_USAGE_LOGGING
+	UE_LOG(LogPCG, Warning, TEXT("%s: Releasing resources due to %s"), *GetName(), InReason ? InReason : TEXT("NOREASON"));
+#endif
+
+	DataAdaptor.Reset();
+}
+
 FComputeDataProviderRenderProxy* UPCGDataProviderDataCollectionUpload::GetRenderProxy()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataProviderDataCollectionUpload::GetRenderProxy);

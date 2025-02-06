@@ -59,4 +59,7 @@ public:
 
 	/* Called prior to GetRenderProxy and execution. Any processing of data descriptions should be done here (after PerformPreExecuteReadbacks has been called). */
 	virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) { return true; }
+
+	/** Release any handles to transient resources like GPU buffers. */
+	virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr) {}
 };
