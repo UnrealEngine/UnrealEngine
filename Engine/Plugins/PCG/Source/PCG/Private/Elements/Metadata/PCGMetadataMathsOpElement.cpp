@@ -37,7 +37,8 @@ namespace PCGMetadataMathsSettings
 		}
 
 		if (PCGMetadataMathsSettings::IsBinaryOp(Operation)
-			|| Operation == EPCGMetadataMathsOperation::Lerp)
+			|| Operation == EPCGMetadataMathsOperation::Lerp
+			|| Operation == EPCGMetadataMathsOperation::MulAdd)
 		{
 			return PCGMetadataSettingsBaseConstants::DoubleInputFirstLabel;
 		}
@@ -75,6 +76,11 @@ namespace PCGMetadataMathsSettings
 		if (Operation == EPCGMetadataMathsOperation::Lerp)
 		{
 			return PCGMetadataSettingsBaseConstants::LerpRatioLabel;
+		}
+
+		if (PCGMetadataMathsSettings::IsTernaryOp(Operation))
+		{
+			return PCGMetadataSettingsBaseConstants::DoubleInputThirdLabel;
 		}
 
 		return NAME_None;
@@ -153,6 +159,8 @@ namespace PCGMetadataMathsSettings
 			return PCGMetadataMaths::Clamp(Value1, Value2, Value3);
 		case EPCGMetadataMathsOperation::Lerp:
 			return PCGMetadataMaths::Lerp(Value1, Value2, Value3);
+		case EPCGMetadataMathsOperation::MulAdd:
+			return Value1 + Value2 * Value3;
 		default:
 			return T{};
 		}

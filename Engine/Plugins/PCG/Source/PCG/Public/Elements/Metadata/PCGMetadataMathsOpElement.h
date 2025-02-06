@@ -42,6 +42,7 @@ enum class EPCGMetadataMathsOperation : uint16
 	TernaryOp = 1 << 12 UMETA(Hidden),
 	Clamp,
 	Lerp,
+	MulAdd UMETA(Tooltip = "Multiply Add (A + B * C)")
 };
 ENUM_CLASS_FLAGS(EPCGMetadataMathsOperation);
 

@@ -29,6 +29,7 @@ namespace PCGMetadataSettingsBaseConstants
 {
 	const FName DoubleInputFirstLabel = TEXT("InA");
 	const FName DoubleInputSecondLabel = TEXT("InB");
+	const FName DoubleInputThirdLabel = TEXT("InC");
 
 	const FName ClampMinLabel = TEXT("Min");
 	const FName ClampMaxLabel = TEXT("Max");
