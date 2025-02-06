@@ -561,6 +561,7 @@ protected:
 private:
 
 	void SetupProxy(const FInstancedStaticMeshSceneProxyDesc& InProxyDesc);
+	bool CanSetupInstancedMeshBatch(int32 LODIndex) const;
 
 	/** Stores a loose uniform buffer per LOD, used for static view relevance. */
 	TMap<uint32, FInstancedStaticMeshVFLooseUniformShaderParametersRef> LODLooseUniformBuffers;
