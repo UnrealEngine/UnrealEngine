@@ -1,0 +1,221 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "InterpolationPolicies.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogSpline, Log, All);
+/** 
+ * Enum for handling out-of-bounds parameter values
+ */
+enum class EOutOfBoundsHandlingMode
+{
+	Zero,       // Null out the values outside of the bounds
+	Constant,   // Choose the nearest of the first/last value
+	Cycle       // Repeat the curve indefinitely (mod of the parameter space)
+};
+
+/**
+ * Base evaluator class providing parameter mapping and bounds handling
+ */
+template<typename ValueType>
+class TBaseEvaluator
+{
+protected:
+	/** Start point in parent space */
+	float ParentStart = 0.0f;
+    
+	/** End point in parent space */
+	float ParentEnd = 1.0f;
+
+	/** How to handle parameters outside the mapped range */
+	EOutOfBoundsHandlingMode PreInfinityMode = EOutOfBoundsHandlingMode::Zero;
+	EOutOfBoundsHandlingMode PostInfinityMode = EOutOfBoundsHandlingMode::Zero;
+
+public:
+	virtual ~TBaseEvaluator() = default;
+	
+	/** Get the polynomial degree of the evaluator */
+	virtual int32 GetDegree() const{ return 1; }
+
+	/** 
+	 * Finds interpolation window at the given parameter in channel space
+	 * This class implements a default window finding implementation for two-point interpolation
+	 * @param Parameter - Parameter value in channel's local space
+	 */
+	/**  */
+	virtual TArray<const ValueType*> FindWindow(
+		TArrayView<const FStorageEntry<ValueType>> Entries,
+		float Parameter) const
+	{
+		TArray<const ValueType*> Window;
+		if (Entries.Num() < 2) return Window;
+
+		// Map parameter to parent space
+		const float ParentParam = MapToParentSpace(Parameter);
+		
+		// Handle bounds
+		if (ParentParam <= Entries[0].Parameter)
+		{
+			// Before first entry
+			Window.Add(&Entries[0].Value);
+			Window.Add(&Entries[1].Value);
+			return Window;
+		}
+		else if (ParentParam >= Entries.Last().Parameter)
+		{
+			// At or beyond last entry
+			Window.Add(&Entries[Entries.Num() - 2].Value);
+			Window.Add(&Entries.Last().Value);
+			return Window;
+		}
+        
+		// Find bracketing points
+		int32 Index = 0;
+		for (; Index < Entries.Num() - 1; ++Index)
+		{
+			if (Entries[Index + 1].Parameter > ParentParam)
+			{
+				break;
+			}
+		}
+
+		Window.Add(&Entries[Index].Value);
+		Window.Add(&Entries[Index + 1].Value);
+		return Window;
+	}
+
+	/** Default interpolation using the type's interpolation policy */
+	virtual ValueType InterpolateWindow(
+		TArrayView<const ValueType* const> Window,
+		float Parameter) const
+	{
+		const float MappedParam = MapToParentSpace(Parameter);
+		return TSplineInterpolationPolicy<ValueType>::Interpolate(Window, MappedParam);
+	}
+
+	/** Clone the evaluator */
+	virtual TUniquePtr<TBaseEvaluator<ValueType>> Clone() const
+	{
+		return MakeUnique<TBaseEvaluator<ValueType>>(*this);
+	}
+	
+	/** Convert from normalized [0,1] to parent space with bounds handling */
+	virtual float MapToParentSpace(float NormalizedParam) const
+	{
+		const float BoundedParam = HandleOutOfBounds(NormalizedParam);
+		const float Result = GetParentSpaceMapping(BoundedParam);
+
+		UE_LOG(LogSpline, VeryVerbose, TEXT("MapToParentSpace: %f -> Bounded: %f -> Result: %f"), 
+			NormalizedParam, BoundedParam, Result);
+		return Result;
+	}
+
+	/** Convert from parent space back to normalized [0,1] with bounds handling */
+	virtual float MapFromParentSpace(float ParentParam) const
+	{
+		const float LocalParam = GetNormalizedSpaceMapping(ParentParam);
+		const float Result = HandleOutOfBounds(LocalParam);
+    
+		UE_LOG(LogSpline, VeryVerbose, TEXT("MapFromParentSpace: %f -> Local: %f -> Result: %f"), 
+			ParentParam, LocalParam, Result);
+		return Result;
+	}
+
+	/** Set the mapping range in parent space */
+	void SetParentSpaceRange(float InStart, float InEnd)
+	{
+		ParentStart = InStart;
+		ParentEnd = InEnd;
+	}
+
+	// Auto-expands parameter range for parameters outside current bounds
+	void ExpandRangeToInclude(float Parameter)
+	{
+		// Expand range if parameter lies outside current bounds
+		ParentStart = FMath::Min(ParentStart, Parameter);
+		ParentEnd = FMath::Max(ParentEnd, Parameter);
+	}
+
+	/** Set Pre-Infinity handling mode when out of bounds*/ 
+	void SetPreInfinityMode(EOutOfBoundsHandlingMode InMode)
+	{
+		PreInfinityMode = InMode;
+	}
+
+	/** Set Post-Infinity handling mode when out of bounds */
+	void SetPostInfinityMode(EOutOfBoundsHandlingMode InMode)
+	{
+		PostInfinityMode = InMode;
+	}
+
+	/** Get the current post-infinity mode */
+	EOutOfBoundsHandlingMode GetPreInfinityMode() const
+	{
+		return PreInfinityMode;
+	}
+
+	/** Get the current post-infinity mode */
+	EOutOfBoundsHandlingMode GetPostInfinityMode() const
+	{
+		return PostInfinityMode;
+	}
+
+	/** Get the current parent space range */
+	void GetParentSpaceRange(float& OutStart, float& OutEnd) const
+	{
+		OutStart = ParentStart;
+		OutEnd = ParentEnd;
+	}
+	
+protected:
+	/** Override to implement specific parent space mapping */
+	virtual float GetParentSpaceMapping(float NormalizedParam) const
+	{
+		return NormalizedParam;
+	}
+
+	/** Override to implement specific normalized space mapping */
+	virtual float GetNormalizedSpaceMapping(float ParentParam) const
+	{
+		return ParentParam;
+	}
+private:
+	/** Apply out-of-bounds handling to parameter */
+	float HandleOutOfBounds(float Parameter) const
+	{
+		if (Parameter < ParentStart)
+		{
+			switch (PreInfinityMode)
+			{
+			case EOutOfBoundsHandlingMode::Zero:
+				return 0.0f;
+			case EOutOfBoundsHandlingMode::Constant:
+				return ParentStart;
+			case EOutOfBoundsHandlingMode::Cycle:
+				{
+					const float Range = ParentEnd - ParentStart;
+					return FMath::Fmod(Parameter - ParentStart, Range) + ParentStart;
+				}
+			}
+		}
+		else if (Parameter > ParentEnd)
+		{
+			switch (PostInfinityMode)
+			{
+			case EOutOfBoundsHandlingMode::Zero:
+				return 0.0f;
+			case EOutOfBoundsHandlingMode::Constant:
+				return ParentEnd;
+			case EOutOfBoundsHandlingMode::Cycle:
+				{
+					const float Range = ParentEnd - ParentStart;
+					return FMath::Fmod(Parameter - ParentStart, Range) + ParentStart;
+				}
+			}
+		}
+		
+		return Parameter;
+	}
+};
