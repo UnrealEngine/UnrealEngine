@@ -238,7 +238,7 @@ namespace PerfSummaries
 					float adjustedLineSplitDistanceThreshold = lineSplitDistanceThreshold * framesPerLineSegment;
 					float oldx = 0;
 					float oldy = 0;
-					int lastFrameIndex = 0;
+					int lastFrameIndex = -1;
 					for (int i = startFrame; i < xStat.samples.Count; i += framesPerLineSegment)
 					{
 						float x = xStat.samples[i];
