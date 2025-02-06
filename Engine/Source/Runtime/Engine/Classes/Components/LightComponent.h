@@ -134,10 +134,6 @@ class ULightComponent : public ULightComponentBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Light, AdvancedDisplay, meta = (ClampMin = 0.0, ClampMax = 1.0))
 	float ContactShadowNonCastingIntensity;
 
-	/** Whether the light is allowed to cast self shadows on first person primitives. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Light, AdvancedDisplay)
-	uint32 bCastFirstPersonSelfShadow : 1;
-
 	UPROPERTY()
 	uint32 InverseSquaredFalloff_DEPRECATED:1;
 

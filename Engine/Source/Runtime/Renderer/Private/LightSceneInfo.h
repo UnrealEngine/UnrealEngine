@@ -154,7 +154,6 @@ struct FSortedLightSetSceneInfo
 	bool bHasRectLights = false;
 	bool bHasLightFunctions = false;
 	bool bHasLightChannels = false;
-	bool bHasFirstPersonSelfShadowLights = false;
 
 	FSimpleLightArray SimpleLights;
 	TArray<FSortedLightSceneInfo, SceneRenderingAllocator> SortedLights;

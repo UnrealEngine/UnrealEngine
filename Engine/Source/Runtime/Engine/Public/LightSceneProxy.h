@@ -216,7 +216,6 @@ public:
 	inline bool CastsTranslucentShadows() const { return bCastTranslucentShadows; }
 	inline bool CastsVolumetricShadow() const { return bCastVolumetricShadow; }
 	inline bool CastsHairStrandsDeepShadow() const { return bCastHairStrandsDeepShadow; }
-	inline bool CastsFirstPersonSelfShadow() const { return bCastFirstPersonSelfShadow; }
 	inline TEnumAsByte<ECastRayTracedShadow::Type> CastsRaytracedShadow() const { return CastRaytracedShadow; }
 	inline bool AffectReflection() const { return bAffectReflection; }
 	inline bool AffectGlobalIllumination() const { return bAffectGlobalIllumination; }
@@ -459,9 +458,6 @@ protected:
 
 	/** Whether to render csm shadows for movable objects only (mobile). */
 	uint8 bUseWholeSceneCSMForMovableObjects : 1;
-
-	/** Whether to cast first person self shadows on first person primitives. */
-	uint8 bCastFirstPersonSelfShadow : 1;
 
     /** Is the light selected in the editor? */
 	uint8 bSelected : 1;

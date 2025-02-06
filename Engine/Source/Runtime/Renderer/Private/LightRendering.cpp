@@ -36,7 +36,6 @@
 #include "Materials/MaterialRenderProxy.h"
 #include "RHIResourceUtils.h"
 #include "RectLightSceneProxy.h"
-#include "Shadows/FirstPersonSelfShadow.h"
 
 #include "PSOPrecacheValidation.h"
 
@@ -1305,20 +1304,18 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 					// And also that are not directional (mostly because it doesn't make so much sense to insert them into every grid cell in the universe).
 					// In the forward case one directional light gets put into its own variables, and in the deferred case it gets a full-screen pass.
 					// Usually it'll have shadows and stuff anyway.
-					// Contact shadow are not supported. Same for first person self shadow.
+					// Contact shadow are not supported.
 					const bool bClusteredDeferredSupported =
 						(!SortedLightInfo->SortKey.Fields.bShadowed || bShadowedLightsInClustered) &&
 						(!SortedLightInfo->SortKey.Fields.bLightFunction || (bUseLightFunctionAtlas && SortedLightInfo->bIsCompatibleWithLightFunctionAtlas)) // If not compatible with the LightFunctionAtlas, light with light function materials must go the unbatched route.
 						&& LightSceneInfoCompact.LightType != LightType_Directional
 						&& LightSceneInfo->Proxy->GetContactShadowLength() == 0
-						&& !LightSceneInfo->Proxy->CastsFirstPersonSelfShadow()
 						&& !bHandledByMegaLights;
 
 					// Track feature available accross all lights
 					if (SortedLightInfo->SortKey.Fields.LightType == LightType_Rect)	{ OutSortedLights.bHasRectLights = true; }
 					if (SortedLightInfo->SortKey.Fields.bUsesLightingChannels)			{ OutSortedLights.bHasLightChannels = true; }
 					if (SortedLightInfo->SortKey.Fields.bLightFunction) 				{ OutSortedLights.bHasLightFunctions = true; }
-					if (LightSceneInfo->Proxy->CastsFirstPersonSelfShadow()) 			{ OutSortedLights.bHasFirstPersonSelfShadowLights = true; }
 
 					SortedLightInfo->SortKey.Fields.bClusteredDeferredNotSupported = !bClusteredDeferredSupported;
 
@@ -1652,12 +1649,6 @@ void FDeferredShadingSceneRenderer::RenderLights(
 
 			const bool bDirectLighting = ViewFamily.EngineShowFlags.DirectLighting;
 
-			FFirstPersonSelfShadowInputs FirstPersonSelfShadowInputs;
-			if (SortedLightSet.bHasFirstPersonSelfShadowLights && ShouldRenderFirstPersonSelfShadow(ViewFamily))
-			{
-				FirstPersonSelfShadowInputs = CreateFirstPersonSelfShadowInputs(GraphBuilder, Views, SceneTextures);
-			}
-
 			FRDGTextureRef SharedScreenShadowMaskTexture = nullptr;
 			FRDGTextureRef SharedScreenShadowMaskSubPixelTexture = nullptr;
 
@@ -1678,7 +1669,6 @@ void FDeferredShadingSceneRenderer::RenderLights(
 				const bool bDrawHairShadow = bDrawShadows && bUseHairLighting;
 				const bool bUseHairDeepShadow = bDrawShadows && bUseHairLighting && LightSceneProxy.CastsHairStrandsDeepShadow();
 				const bool bRunHairLighting = bUseHairLighting && (bIsHairPass || OcclusionType == FLightOcclusionType::Raytraced);
-				const bool bDrawFirstPersonSelfShadow = bDrawShadows && !bIsHairPass && ShouldRenderFirstPersonSelfShadowForLight(ViewFamily, LightSceneInfo);
 
 				bool bUsedShadowMaskTexture = false;
 
@@ -1710,8 +1700,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 						!bDrawPreviewIndicator &&
 						SortedLightInfo.SortKey.Fields.LightType != LightType_Directional &&
 						VisibleLightInfo.VirtualShadowMapId != INDEX_NONE &&	// Not a directional light, so no per-view clipmaps
-						VisibleLightInfo.ContainsOnlyVirtualShadowMaps() &&
-						!bDrawFirstPersonSelfShadow;
+						VisibleLightInfo.ContainsOnlyVirtualShadowMaps();
 					bElideScreenShadowMaskSubPixel = bElideScreenShadowMask && CVarHairStrandsAllowOneTransmittancePass.GetValueOnRenderThread() > 0;
 
 					if (!SharedScreenShadowMaskTexture || !SharedScreenShadowMaskSubPixelTexture)
@@ -2175,12 +2164,6 @@ void FDeferredShadingSceneRenderer::RenderLights(
 						{
 							RenderDeferredShadowProjections(GraphBuilder, SceneTextures, TranslucencyLightingVolumeTextures, &LightSceneInfo, ScreenShadowMaskTexture, nullptr);
 						}
-					}
-
-					// First person self shadow
-					if (bDrawFirstPersonSelfShadow)
-					{
-						RenderFirstPersonSelfShadow(GraphBuilder, Views, ScreenShadowMaskTexture, FirstPersonSelfShadowInputs, LightSceneInfo);
 					}
 
 					bUsedShadowMaskTexture = true;
