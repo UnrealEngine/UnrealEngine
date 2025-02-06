@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Audio/SimpleWaveWriter.h"
-#include "Audio/NumberedFileCache.h"
+#include "NumberedFileCache.h"
 #include "HAL/FileManager.h"
 #include "MetasoundBuildError.h"
 #include "MetasoundEnumRegistrationMacro.h"
@@ -52,12 +52,12 @@ namespace Metasound
 	namespace WaveWriterOperatorPrivate
 	{
 		// Need to keep this outside the template so there's only 1
-		TSharedPtr<Audio::FNumberedFileCache> GetNameCache()
+		TSharedPtr<FNumberedFileCache> GetNameCache()
 		{
 			static const TCHAR* WaveExt = TEXT(".wav");
 
 			// Build cache of numbered files (do this once only).
-			static TSharedPtr<Audio::FNumberedFileCache> NumberedFileCacheSP = MakeShared<Audio::FNumberedFileCache>(
+			static TSharedPtr<FNumberedFileCache> NumberedFileCacheSP = MakeShared<FNumberedFileCache>(
 				*FPaths::AudioCaptureDir(), WaveExt, IFileManager::Get());
 			
 			return NumberedFileCacheSP;
@@ -77,7 +77,7 @@ namespace Metasound
 		// Theoretical limit of .WAV files.
 		static_assert(NumInputChannels > 0 && NumInputChannels <= 65535, "Num Channels > 0 and <= 65535");
 
-		TWaveWriterOperator(const FOperatorSettings& InSettings, TArray<FAudioBufferReadRef>&& InAudioBuffers, FBoolReadRef&& InEnabled, const TSharedPtr<Audio::FNumberedFileCache, ESPMode::ThreadSafe>& InNumberedFileCache, FStringReadRef&& InFilenamePrefix)
+		TWaveWriterOperator(const FOperatorSettings& InSettings, TArray<FAudioBufferReadRef>&& InAudioBuffers, FBoolReadRef&& InEnabled, const TSharedPtr<FNumberedFileCache, ESPMode::ThreadSafe>& InNumberedFileCache, FStringReadRef&& InFilenamePrefix)
 			: AudioInputs{ MoveTemp(InAudioBuffers) }
 			, Enabled{ MoveTemp(InEnabled) }
 			, NumberedFileCacheSP{ InNumberedFileCache }
@@ -336,7 +336,7 @@ namespace Metasound
 		TArray<float> InterleaveBuffer;
 		FBoolReadRef Enabled;
 		TUniquePtr<Audio::FSimpleWaveWriter> Writer;
-		TSharedPtr<Audio::FNumberedFileCache, ESPMode::ThreadSafe> NumberedFileCacheSP;
+		TSharedPtr<FNumberedFileCache, ESPMode::ThreadSafe> NumberedFileCacheSP;
 		FStringReadRef FileNamePrefix;
 		float SampleRate = 0.f;
 		bool bIsEnabled = false;

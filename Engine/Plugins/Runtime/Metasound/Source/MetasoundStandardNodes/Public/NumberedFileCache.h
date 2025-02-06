@@ -7,12 +7,12 @@
 #include "Misc/ScopeLock.h"
 #include "Containers/Map.h"
 
-namespace Audio
+namespace Metasound 
 {
 	class FNumberedFileCache
 	{
 	public:
-		static const CORE_API FString Separator;
+		static const METASOUNDSTANDARDNODES_API FString Separator;
 
 		FNumberedFileCache(const FString& InRootPath, const FString& InExt, IFileManager& InFileSystem)
 			: RootPath{ InRootPath }, FileExtention{ InExt }, FileSystem {InFileSystem}
@@ -61,6 +61,7 @@ namespace Audio
 				}
 			}
 		}
+
 		FCriticalSection Cs;
 		FString RootPath;
 		FString FileExtention;

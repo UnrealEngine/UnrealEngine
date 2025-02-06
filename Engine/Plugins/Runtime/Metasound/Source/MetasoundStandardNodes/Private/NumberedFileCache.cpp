@@ -1,7 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
-#include "Audio/NumberedFileCache.h"
+#include "NumberedFileCache.h"
 
-namespace Audio
+namespace Metasound 
 {
 	const FString FNumberedFileCache::Separator{ TEXT("_") };
 } //namespace Audio
