@@ -14,7 +14,7 @@ public class NamingTokens : ModuleRules
 				"Core",
 				"EditorSubsystem"
 			}
-			);
+		);
 		
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
@@ -26,7 +26,9 @@ public class NamingTokens : ModuleRules
 				"InputCore",
 				"UnrealEd",
 				"BlueprintGraph",
+				"AssetDefinition",
+				"EngineAssetDefinitions",
 			}
-			);
+		);
 	}
 }

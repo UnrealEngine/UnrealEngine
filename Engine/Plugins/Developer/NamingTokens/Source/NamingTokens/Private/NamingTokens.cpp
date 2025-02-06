@@ -123,6 +123,11 @@ const TArray<FNamingTokenData>& UNamingTokens::GetDefaultTokens() const
 	return DefaultTokens;
 }
 
+const TArray<FNamingTokenData>& UNamingTokens::GetCustomTokens() const
+{
+	return CustomTokens;
+}
+
 FDateTime UNamingTokens::GetCurrentDateTime_Implementation() const
 {
 	return CurrentEvaluationData.CurrentDateTime;

@@ -47,6 +47,9 @@ public:
 	/** Retrieve the default tokens. */
 	const TArray<FNamingTokenData>& GetDefaultTokens() const;
 	
+	/** Retrieve the custom tokens. */
+	const TArray<FNamingTokenData>& GetCustomTokens() const;
+	
 	/** Retrieve the naming token's namespace. */
 	const FString& GetNamespace() const { return Namespace; }
 	/** The name of the namespace property. */
@@ -81,7 +84,7 @@ protected:
 	void PostEvaluate();
 	
 	/**
-	 * Called prior to evaluation. Allows consistent data to be setup for each token evaluation.
+	 * Called prior to evaluation. Allows consistent data to be set up for each token evaluation.
 	 * 
 	 * This is important if the data is temporally sensitive and could change between evaluating
 	 * multiple tokens in a string, such as a high resolution timer.
@@ -134,4 +137,6 @@ private:
 	UPROPERTY(VisibleDefaultsOnly, Transient, Category = "NamingTokens")
 	FText TestTokenResult;
 #endif
+
+	friend class UNamingTokensFactory;
 };
