@@ -583,7 +583,11 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 		if (bGenerateOutputsWithActorReference)
 		{
 			OutPointData = FPCGContext::NewPointData_AnyThread(Context);
-			OutPointData->InitializeFromData(PointData);
+
+			FPCGInitializeFromDataParams InitializeFromDataParams(PointData);
+			InitializeFromDataParams.bInheritSpatialData = false;
+
+			OutPointData->InitializeFromDataWithParams(InitializeFromDataParams);
 		}
 
 		FPCGTaggedData Output = Input;
