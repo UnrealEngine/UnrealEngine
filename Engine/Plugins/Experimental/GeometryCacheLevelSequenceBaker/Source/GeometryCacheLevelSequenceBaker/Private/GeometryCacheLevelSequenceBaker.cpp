@@ -739,19 +739,25 @@ void FGeometryCacheLevelSequenceBaker::WriteToAsset()
 		{
 			continue;
 		}
-		
-		// Copy previous frame if the component isn't visible at this frame so that
-        // frame interpolation works correctly
+
+		// Copy neighbor frames when visibility is changing such that frame interpolation works well
 		for (const FVisibilitySample& VisibilitySample : Task.VisibilitySamples)
 		{	
 			if (!VisibilitySample.bVisible)
 			{
-				if (VisibilitySample.FrameIndex > 0)
+				const int32 Previous = VisibilitySample.FrameIndex-1 ;
+				const int32 Next = VisibilitySample.FrameIndex+1 ;
+				// Copy from next if changing to visible
+				if (Task.VisibilitySamples.IsValidIndex(Next) &&
+					Task.VisibilitySamples[Next].bVisible)
 				{
-					if (Task.VisibilitySamples[VisibilitySample.FrameIndex-1].bVisible)
-					{
-						Task.GeometrySamples[VisibilitySample.FrameIndex] = Task.GeometrySamples[VisibilitySample.FrameIndex - 1];	
-					}
+					Task.GeometrySamples[VisibilitySample.FrameIndex] = Task.GeometrySamples[Next];	
+				}
+				// Copy from previous if changing to invisible
+				else if (Task.VisibilitySamples.IsValidIndex(Previous) && 
+					Task.VisibilitySamples[Previous].bVisible)
+				{
+					Task.GeometrySamples[VisibilitySample.FrameIndex] = Task.GeometrySamples[Previous];	
 				}
 			}
 		}

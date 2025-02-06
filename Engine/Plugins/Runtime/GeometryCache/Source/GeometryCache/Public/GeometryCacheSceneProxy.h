@@ -272,6 +272,7 @@ public:
 	bool bResourcesInitialized;
 
 #if RHI_RAYTRACING
+	bool bInitializedRayTracing = false;
 	FRayTracingGeometry RayTracingGeometry;
 #endif
 };
@@ -322,6 +323,10 @@ public:
 
 private:
 	void FrameUpdate(FRHICommandListBase& RHICmdList) const;
+
+#if RHI_RAYTRACING
+	void InitRayTracing(FRHICommandListBase& RHICmdList);
+#endif
 
 	void CreateMeshBatch(
 		FRHICommandListBase& RHICmdList,
@@ -407,6 +412,9 @@ private:
 
 	/** Function used to create a new track proxy at construction */
 	TFunction<FGeomCacheTrackProxy*()> CreateTrackProxy;
+#if RHI_RAYTRACING
+	FName RayTracingDebugName = NAME_None;
+#endif
 };
 
 #if !defined(GEOMETRY_CACHE_SCENE_PROXY_ISPC_ENABLED_DEFAULT)
