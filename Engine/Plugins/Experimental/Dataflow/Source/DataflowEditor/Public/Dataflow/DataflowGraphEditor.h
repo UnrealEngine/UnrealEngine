@@ -90,9 +90,6 @@ public:
 	void CreateComment();
 
 	/** */
-	void CreateVertexSelectionNode(const FString& InArray);
-
-	/** */
 	void AlignTop();
 
 	/** */
