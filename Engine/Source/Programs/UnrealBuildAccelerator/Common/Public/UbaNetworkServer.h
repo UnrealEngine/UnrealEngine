@@ -95,6 +95,7 @@ namespace uba
 		u64 GetTotalSentBytes();
 		u64 GetTotalRecvBytes();
 		Timer& GetTotalSentTimer();
+		u32 GetClientCount();
 		u32 GetConnectionCount();
 		void GetClientStats(ClientStats& out, u32 clientId);
 		void ResetTotalStats();

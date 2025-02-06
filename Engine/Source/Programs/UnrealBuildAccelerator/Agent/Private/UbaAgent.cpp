@@ -1301,9 +1301,20 @@ namespace uba
 
 				// If we are the proxy server and have external connections we lower max process count. Note that it will always have one connection which is itself
 				if (auto proxyServer = proxyNetworkServer.load())
-					if (proxyServer->GetConnectionCount() > 1)
-						sessionClient->SetMaxProcessCount(maxProcessCount - 2);
+				{
+					u32 clientCount = proxyServer->GetClientCount();
+					if (clientCount > 1) // when having a proxy the agent itself is always connected to it
+					{
+						u32 processToFree = (clientCount - 1)/3 + 1; // Always free one, and then one per three helpers.. (so 16 helpers connected will remove 6 process count)
+						u32 newProcessCount;
+						if (processToFree < maxProcessCount)
+							newProcessCount = maxProcessCount - processToFree;
+						else
+							newProcessCount = 1;
 
+						sessionClient->SetMaxProcessCount(newProcessCount);
+					}
+				}
 				// This is an estimation based on tcp limitations (ack and sliding windows).
 				// For every 15ms latency on "best ping") we increase targetConnectionCount up to maxConnectionCount
 				if (!storageClient->IsUsingProxy())

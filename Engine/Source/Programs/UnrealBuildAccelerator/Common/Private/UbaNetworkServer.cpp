@@ -904,6 +904,12 @@ namespace uba
 		return m_sendTimer;
 	}
 
+	u32 NetworkServer::GetClientCount()
+	{
+		SCOPED_READ_LOCK(m_clientsLock, lock)
+		return u32(m_clients.size());
+	}
+
 	u32 NetworkServer::GetConnectionCount()
 	{
 		SCOPED_READ_LOCK(m_connectionsLock, lock);
