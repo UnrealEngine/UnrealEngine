@@ -106,6 +106,7 @@
 #include "Froxel/Froxel.h"
 #include "ViewData.h"
 #include "SceneCulling/SceneCullingRenderer.h"
+#include "Shadows/FirstPersonSelfShadow.h"
 
 #if !UE_BUILD_SHIPPING
 #include "RenderCaptureInterface.h"
@@ -1112,6 +1113,7 @@ void FDeferredShadingSceneRenderer::CommitFinalPipelineState()
 			const bool bHasSSGI = ViewPipelineState[&FPerViewPipelineState::DiffuseIndirectMethod] == EDiffuseIndirectMethod::SSGI;
 			const bool bUseLumen = ViewPipelineState[&FPerViewPipelineState::DiffuseIndirectMethod] == EDiffuseIndirectMethod::Lumen 
 				|| ViewPipelineState[&FPerViewPipelineState::ReflectionsMethod] == EReflectionsMethod::Lumen;
+			const bool bHasFirstPersonSelfShadow = ShouldRenderFirstPersonSelfShadow(ViewFamily);
 
 			// Requires FurthestHZB
 			ViewPipelineState.Set(&FPerViewPipelineState::bFurthestHZB,
@@ -1122,7 +1124,7 @@ void FDeferredShadingSceneRenderer::CommitFinalPipelineState()
 				bHasSSGI || bUseLumen);
 
 			ViewPipelineState.Set(&FPerViewPipelineState::bClosestHZB, 
-				bHasSSGI || bUseLumen || MegaLights::IsUsingClosestHZB(ViewFamily));
+				bHasSSGI || bUseLumen || bHasFirstPersonSelfShadow || MegaLights::IsUsingClosestHZB(ViewFamily));
 		}
 	}
 
