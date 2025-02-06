@@ -307,6 +307,7 @@ void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(
 void UPoseSearchTrajectoryLibrary::UpdateHistory_WorldSpace(
 	FPoseSearchQueryTrajectory& Trajectory,
 	FVector CurrentPosition,
+	FQuat CurrentRotation,
 	const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
 	float DeltaTime)
 {
@@ -331,7 +332,7 @@ void UPoseSearchTrajectoryLibrary::UpdateHistory_WorldSpace(
 			// Note we add current frame at delta time in the future since t = 0 should be the previous frame
 			Trajectory.Samples[NumHistorySamples - 1].AccumulatedSeconds = DeltaTime;
 			Trajectory.Samples[NumHistorySamples - 1].Position = CurrentPosition;
-			Trajectory.Samples[NumHistorySamples - 1].Facing = Trajectory.Samples[NumHistorySamples].Facing;
+			Trajectory.Samples[NumHistorySamples - 1].Facing = CurrentRotation;
 		}
 		else
 		{
