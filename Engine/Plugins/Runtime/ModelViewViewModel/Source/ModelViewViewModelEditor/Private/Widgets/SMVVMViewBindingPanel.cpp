@@ -572,6 +572,11 @@ void SBindingsPanel::RegisterSettingsMenu()
 
 				if (TSharedPtr<SBindingsPanel> BindingsPanel = Context->BindingsPanel.Pin())
 				{
+					if (!BindingsPanel->BindingsList.IsValid())
+					{
+						return;
+					}
+
 					TSharedRef<SBindingsList> BindingsListRef = BindingsPanel->BindingsList.ToSharedRef();
 
 					InSection.AddMenuEntry(
