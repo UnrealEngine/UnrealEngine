@@ -8,6 +8,10 @@
 #include "MuCO/CustomizableObject_Deprecated.h"
 #include "Templates/TypeCompatibleBytes.h"
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "SkeletalMeshTypes.h"
+#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+
 #include "CustomizableObject.generated.h"
 
 class FReply;
