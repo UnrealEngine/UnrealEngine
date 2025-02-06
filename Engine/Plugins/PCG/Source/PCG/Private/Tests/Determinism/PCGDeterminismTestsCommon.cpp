@@ -926,7 +926,7 @@ namespace PCGDeterminismTests
 		{
 			return false;
 		}
-		else if (BothDataCastsToDataType<const UPCGPointData>(FirstData, SecondData))
+		else if (BothDataCastsToDataType<const UPCGBasePointData>(FirstData, SecondData))
 		{
 			return PointDataIsIdentical(FirstData, SecondData);
 		}
@@ -955,32 +955,69 @@ namespace PCGDeterminismTests
 		return false;
 	}
 
+	template<class T>
+	bool CompareProperty(const UPCGBasePointData* FirstPointData, const UPCGBasePointData* SecondPointData, EPCGPointNativeProperties Property)
+	{
+		const TConstPCGValueRange<T> FirstRange = FirstPointData->GetConstValueRange<T>(Property);
+		const TConstPCGValueRange<T> SecondRange = SecondPointData->GetConstValueRange<T>(Property);
+		check(FirstRange.Num() == SecondRange.Num());
+
+		for (int32 Index = 0; Index < FirstRange.Num(); ++Index)
+		{
+			if (!PCG::Private::MetadataTraits<T>::Equal(FirstRange[Index], SecondRange[Index]))
+			{
+				return false;
+			}
+		}
+		
+		return true;
+	}
+
 	bool PointDataIsIdentical(const UPCGData* FirstData, const UPCGData* SecondData)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PCGDeterminismTests::PointDataIsIdentical);
 
-		const UPCGPointData* FirstPointData = CastChecked<const UPCGPointData>(FirstData);
-		const UPCGPointData* SecondPointData = CastChecked<const UPCGPointData>(SecondData);
+		const UPCGBasePointData* FirstPointData = CastChecked<const UPCGBasePointData>(FirstData);
+		const UPCGBasePointData* SecondPointData = CastChecked<const UPCGBasePointData>(SecondData);
 
 		if (!SpatialBasicsAreIdentical(FirstPointData, SecondPointData))
 		{
 			return false;
 		}
-
-		const TArray<FPCGPoint>& FirstPoints = FirstPointData->GetPoints();
-		const TArray<FPCGPoint>& SecondPoints = SecondPointData->GetPoints();
-
-		if (FirstPoints.Num() != SecondPoints.Num())
+				
+		if (FirstPointData->GetNumPoints() != SecondPointData->GetNumPoints())
 		{
 			return false;
 		}
 
-		for (int32 I = 0; I < FirstPoints.Num(); ++I)
+		if (!CompareProperty<float>(FirstPointData, SecondPointData, EPCGPointNativeProperties::Steepness))
 		{
-			if (!PCGTestsCommon::PointsAreIdentical(FirstPoints[I], SecondPoints[I]))
-			{
-				return false;
-			}
+			return false;
+		}
+
+		if (!CompareProperty<float>(FirstPointData, SecondPointData, EPCGPointNativeProperties::Density))
+		{
+			return false;
+		}
+		
+		if (!CompareProperty<FVector>(FirstPointData, SecondPointData, EPCGPointNativeProperties::BoundsMin))
+		{
+			return false;
+		}
+		
+		if (!CompareProperty<FVector>(FirstPointData, SecondPointData, EPCGPointNativeProperties::BoundsMax))
+		{
+			return false;
+		}
+		
+		if (!CompareProperty<FVector4>(FirstPointData, SecondPointData, EPCGPointNativeProperties::Color))
+		{
+			return false;
+		}
+		
+		if (!CompareProperty<FTransform>(FirstPointData, SecondPointData, EPCGPointNativeProperties::Transform))
+		{
+			return false;
 		}
 
 		return true;

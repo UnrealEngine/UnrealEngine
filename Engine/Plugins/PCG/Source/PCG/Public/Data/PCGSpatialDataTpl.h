@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGPoint.h"
+#include "Data/PCGBasePointData.h"
 #include "Helpers/PCGAsync.h"
 
 #include "Algo/Transform.h"
@@ -59,6 +60,56 @@ namespace FPCGSpatialDataProcessing
 			// Shrinking can have a big impact on the performance, but without it, we can also hold a big chunk of wasted memory.
 			// Might revisit later if the performance impact is too big.
 			OutPoints.SetNum(Count);
+		};
+
+		ensure(FPCGAsync::AsyncProcessingRangeEx(AsyncState, NumIterations, Initialize, ProcessRange, MoveDataRange, Finished, /*bEnableTimeSlicing=*/false, ChunkSize, /*bAllowChunkSizeOverride=*/false));
+	}
+
+	template<int ChunkSize, typename ProcessRangeFunc>
+	void SampleBasedRangeProcessing(FPCGAsyncState* AsyncState, ProcessRangeFunc&& InProcessRange, const UPCGBasePointData* SourceData, UPCGBasePointData* TargetData, EPCGPointNativeProperties PropertiesToAllocate)
+	{
+		const int NumIterations = SourceData->GetNumPoints();
+
+		auto Initialize = [TargetData, SourceData, NumIterations, PropertiesToAllocate]()
+		{
+			TargetData->SetNumPoints(NumIterations);
+			TargetData->AllocateProperties(PropertiesToAllocate);
+		};
+
+		auto ProcessRange = [RangeFunc = MoveTemp(InProcessRange), SourceData, TargetData](int32 StartReadIndex, int32 StartWriteIndex, int32 Count) -> int32
+		{
+			ensure(Count >= 0 && Count <= ChunkSize);
+
+			TArray<TPair<FTransform, FBox>, TInlineAllocator<ChunkSize>> Samples;
+			
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSpatialDataProcessing::SamplePoints::PrepareSamples)
+				const TConstPCGValueRange<FTransform> SourceTransformRange = SourceData->GetConstTransformValueRange();
+				const TConstPCGValueRange<FVector> SourceBoundsMinRange = SourceData->GetConstBoundsMinValueRange();
+				const TConstPCGValueRange<FVector> SourceBoundsMaxRange = SourceData->GetConstBoundsMaxValueRange();
+
+				Samples.Reserve(Count);
+				for (int32 Index = 0; Index < Count; ++Index)
+				{
+					const int32 ReadIndex = StartReadIndex + Index;
+					Samples.Add(TPair<FTransform, FBox>(SourceTransformRange[ReadIndex], PCGPointHelpers::GetLocalBounds(SourceBoundsMinRange[ReadIndex], SourceBoundsMaxRange[ReadIndex])));
+				}
+			}
+
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSpatialDataProcessing::SamplePoints::RangeFunc)
+				return RangeFunc(Samples, SourceData, StartReadIndex, TargetData, StartWriteIndex);
+			}
+		};
+
+		auto MoveDataRange = [TargetData](int32 ReadIndex, int32 WriteIndex, int32 Count)
+		{
+			TargetData->MoveRange(ReadIndex, WriteIndex, Count);
+		};
+
+		auto Finished = [TargetData](int32 Count)
+		{
+			TargetData->SetNumPoints(Count);
 		};
 
 		ensure(FPCGAsync::AsyncProcessingRangeEx(AsyncState, NumIterations, Initialize, ProcessRange, MoveDataRange, Finished, /*bEnableTimeSlicing=*/false, ChunkSize, /*bAllowChunkSizeOverride=*/false));

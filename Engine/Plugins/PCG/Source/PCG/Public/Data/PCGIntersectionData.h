@@ -55,6 +55,7 @@ protected:
 public:
 	//~Begin UPCGSpatialDataWithPointCache interface
 	virtual const UPCGPointData* CreatePointData(FPCGContext* Context) const override;
+	virtual const UPCGPointArrayData* CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const override;
 	//~End UPCGSpatialDataWithPointCache interface
 
 public:
@@ -68,7 +69,8 @@ public:
 	TObjectPtr<const UPCGSpatialData> B = nullptr;
 
 protected:
-	UPCGPointData* CreateAndFilterPointData(FPCGContext* Context, const UPCGSpatialData* X, const UPCGSpatialData* Y) const;
+	UPCGBasePointData* CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const;
+	UPCGBasePointData* CreateAndFilterPointData(FPCGContext* Context, const UPCGSpatialData* X, const UPCGSpatialData* Y, TSubclassOf<UPCGBasePointData> PointDataClass) const;
 
 	UPROPERTY()
 	FBox CachedBounds = FBox(EForceInit::ForceInit);

@@ -121,9 +121,9 @@ public:
 
 	virtual const UPCGPointData* ToPointData(FPCGContext* Context, const FBox& InBounds = FBox(EForceInit::ForceInit)) const PURE_VIRTUAL(UPCGSpatialData::ToPointData, return nullptr;);
 
-	virtual const UPCGPointArrayData* ToPointArrayData(FPCGContext* Context) const;
+	virtual const UPCGPointArrayData* ToPointArrayData(FPCGContext* Context, const FBox& InBounds = FBox(EForceInit::ForceInit)) const;
 
-	const UPCGBasePointData* ToBasePointData(FPCGContext* Context) const;
+	const UPCGBasePointData* ToBasePointData(FPCGContext* Context, const FBox& InBounds = FBox(EForceInit::ForceInit)) const;
 
 	/** Sample rotation, scale and other attributes from this data at the query position. Returns true if Transform location and Bounds overlaps this data. */
 	virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const PURE_VIRTUAL(UPCGSpatialData::SamplePoint, return false;);
@@ -247,22 +247,26 @@ public:
 
 	// ~UPCGSpatialData implementation
 	virtual const UPCGPointData* ToPointData(FPCGContext* Context, const FBox& InBounds = FBox(EForceInit::ForceInit)) const override;
+	virtual const UPCGPointArrayData* ToPointArrayData(FPCGContext* Context, const FBox& InBounds = FBox(EForceInit::ForceInit)) const override;
 	// ~End UPCGSpatialData implementation
 
 protected:
+	const UPCGBasePointData* ToBasePointDataInternal(FPCGContext* Context, const FBox& InBounds, TFunctionRef<const UPCGBasePointData* (FPCGContext*, const FBox&)> CreatePointDataFunc) const;
+
 	virtual bool SupportsBoundedPointData() const { return false; }
 	virtual const UPCGPointData* CreatePointData(FPCGContext* Context) const PURE_VIRTUAL(UPCGSpatialData::CreatePointData, return nullptr;);
 	virtual const UPCGPointData* CreatePointData(FPCGContext* Context, const FBox& InBounds) const { return CreatePointData(Context); }
+	virtual const UPCGPointArrayData* CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const; 
 
 private:
 	UPROPERTY(Transient)
-	mutable TObjectPtr<const UPCGPointData> CachedPointData;
+	mutable TObjectPtr<const UPCGBasePointData> CachedPointData;
 
 	UPROPERTY(Transient)
 	mutable TArray<FBox> CachedBoundedPointDataBoxes;
 
 	UPROPERTY(Transient)
-	mutable TArray<TObjectPtr<const UPCGPointData>> CachedBoundedPointData;
+	mutable TArray<TObjectPtr<const UPCGBasePointData>> CachedBoundedPointData;
 
 	mutable FCriticalSection CacheLock;
 };

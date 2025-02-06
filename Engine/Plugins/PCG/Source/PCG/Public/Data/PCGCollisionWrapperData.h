@@ -3,7 +3,7 @@
 #pragma once
 
 #include "PCGSpatialData.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
@@ -60,10 +60,10 @@ class UPCGCollisionWrapperData : public UPCGSpatialData
 
 public:
 	/** Inititializes the collision wrapper on a point data based on the provided attribute selector */
-	PCG_API bool Initialize(const UPCGPointData* InPointData, const FPCGAttributePropertyInputSelector& InCollisionSelector, EPCGCollisionQueryFlag InCollisionQueryFlag);
+	PCG_API bool Initialize(const UPCGBasePointData* InPointData, const FPCGAttributePropertyInputSelector& InCollisionSelector, EPCGCollisionQueryFlag InCollisionQueryFlag);
 
 	/** Advanced API for async loading */
-	bool PreInitializeAndGatherMeshesEx(const UPCGPointData* InPointData, const FPCGAttributePropertyInputSelector& InCollisionSelector, EPCGCollisionQueryFlag InCollisionQueryFlag, TArray<FSoftObjectPath>& OutMeshesToLoad);
+	bool PreInitializeAndGatherMeshesEx(const UPCGBasePointData* InPointData, const FPCGAttributePropertyInputSelector& InCollisionSelector, EPCGCollisionQueryFlag InCollisionQueryFlag, TArray<FSoftObjectPath>& OutMeshesToLoad);
 	void FinalizeInitializationEx(const TArray<FSoftObjectPath>& InMeshPaths);
 
 	// ~Begin UPCGData Interface
@@ -78,6 +78,7 @@ public:
 	virtual FBox GetBounds() const override;
 	virtual FBox GetStrictBounds() const override;
 	virtual const UPCGPointData* ToPointData(FPCGContext* Context, const FBox& InBounds = FBox(EForceInit::ForceInit)) const override;
+	virtual const UPCGPointArrayData* ToPointArrayData(FPCGContext* Context, const FBox& InBounds = FBox(EForceInit::ForceInit)) const override;
 	virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
 protected:
 	virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
@@ -85,16 +86,16 @@ protected:
 
 	// For performance reasons, we keep a raw pointer to the point data in editor.
 #if WITH_EDITOR
-	inline const UPCGPointData* GetPointData() const { return RawPointData; }
+	inline const UPCGBasePointData* GetPointData() const { return RawPointData; }
 #else
-	inline const UPCGPointData* GetPointData() const { return PointData.Get(); }
+	inline const UPCGBasePointData* GetPointData() const { return PointData.Get(); }
 #endif
 
 private:
 	const PhysicsInterfaceTypes::FInlineShapeArray& GetCachedShapes(int32 EntryIndex) const;
 
 	UPROPERTY()
-	TObjectPtr<const UPCGPointData> PointData;
+	TObjectPtr<const UPCGBasePointData> PointData;
 
 	// Implementation note: in order to be able to duplicate this easily, we're keeping track of the arguments we used when calling Initialize (& derived functions)
 	UPROPERTY()
@@ -108,6 +109,6 @@ private:
 	TArray<PhysicsInterfaceTypes::FInlineShapeArray> CachedShapes;
 
 #if WITH_EDITOR
-	const UPCGPointData* RawPointData = nullptr;
+	const UPCGBasePointData* RawPointData = nullptr;
 #endif
 };

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Data/PCGVolumeData.h"
+#include "Data/PCGPointArrayData.h"
 #include "Data/PCGPointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Elements/PCGVolumeSampler.h"
@@ -142,15 +143,27 @@ const UPCGPointData* UPCGVolumeData::CreatePointData(FPCGContext* Context) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGVolumeData::CreatePointData);
 
+	return Cast<UPCGPointData>(CreateBasePointData(Context, UPCGPointData::StaticClass()));
+}
+
+const UPCGPointArrayData* UPCGVolumeData::CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGVolumeData::CreatePointArrayData);
+
+	return Cast<UPCGPointArrayData>(CreateBasePointData(Context, UPCGPointArrayData::StaticClass()));
+}
+
+const UPCGBasePointData* UPCGVolumeData::CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const
+{
 	PCGVolumeSampler::FVolumeSamplerParams SamplerParams;
 	SamplerParams.VoxelSize = VoxelSize;
 	SamplerParams.Bounds = GetBounds();
 
-	const UPCGPointData* Data = PCGVolumeSampler::SampleVolume(Context, SamplerParams, this);
+	const UPCGBasePointData* Data = PCGVolumeSampler::SampleVolume(Context, PointDataClass, SamplerParams, this);
 
 	if (Data)
 	{
-		UE_LOG(LogPCG, Verbose, TEXT("Volume extracted %d points"), Data->GetPoints().Num());
+		UE_LOG(LogPCG, Verbose, TEXT("Volume extracted %d points"), Data->GetNumPoints());
 	}
 
 	return Data;

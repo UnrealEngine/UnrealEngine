@@ -3,7 +3,7 @@
 #include "Data/PCGCollisionWrapperData.h"
 
 #include "PCGContext.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 
 #include "Components/StaticMeshComponent.h"
@@ -182,7 +182,7 @@ bool FPCGCollisionWrapper::GetShapeArray(FBodyInstance* Body, EPCGCollisionQuery
 	return false;
 }
 
-bool UPCGCollisionWrapperData::Initialize(const UPCGPointData* InPointData, const FPCGAttributePropertyInputSelector& InCollisionSelector, EPCGCollisionQueryFlag InCollisionQueryFlag)
+bool UPCGCollisionWrapperData::Initialize(const UPCGBasePointData* InPointData, const FPCGAttributePropertyInputSelector& InCollisionSelector, EPCGCollisionQueryFlag InCollisionQueryFlag)
 {
 	TArray<FSoftObjectPath> MeshesToLoad;
 	if (PreInitializeAndGatherMeshesEx(InPointData, InCollisionSelector, InCollisionQueryFlag, MeshesToLoad))
@@ -196,7 +196,7 @@ bool UPCGCollisionWrapperData::Initialize(const UPCGPointData* InPointData, cons
 	}
 }
 
-bool UPCGCollisionWrapperData::PreInitializeAndGatherMeshesEx(const UPCGPointData* InPointData, const FPCGAttributePropertyInputSelector& InCollisionSelector, EPCGCollisionQueryFlag InCollisionQueryFlag, TArray<FSoftObjectPath>& OutMeshesToLoad)
+bool UPCGCollisionWrapperData::PreInitializeAndGatherMeshesEx(const UPCGBasePointData* InPointData, const FPCGAttributePropertyInputSelector& InCollisionSelector, EPCGCollisionQueryFlag InCollisionQueryFlag, TArray<FSoftObjectPath>& OutMeshesToLoad)
 {
 	CollisionWrapper.Uninitialize();
 
@@ -290,7 +290,7 @@ void UPCGCollisionWrapperData::GetResourceSizeEx(FResourceSizeEx& CumulativeReso
 {
 	if (GetPointData())
 	{
-		const_cast<UPCGPointData*>(GetPointData())->GetResourceSizeEx(CumulativeResourceSize);
+		const_cast<UPCGBasePointData*>(GetPointData())->GetResourceSizeEx(CumulativeResourceSize);
 	}
 }
 
@@ -307,6 +307,11 @@ FBox UPCGCollisionWrapperData::GetStrictBounds() const
 const UPCGPointData* UPCGCollisionWrapperData::ToPointData(FPCGContext* Context, const FBox& InBounds) const
 {
 	return GetPointData()->ToPointData(Context, InBounds);
+}
+
+const UPCGPointArrayData* UPCGCollisionWrapperData::ToPointArrayData(FPCGContext* Context, const FBox& InBounds) const
+{
+	return GetPointData()->ToPointArrayData(Context, InBounds);
 }
 
 bool UPCGCollisionWrapperData::SamplePoint(const FTransform& InTransform, const FBox& InBounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const

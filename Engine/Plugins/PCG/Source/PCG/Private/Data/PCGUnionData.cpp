@@ -3,6 +3,7 @@
 #include "Data/PCGUnionData.h"
 
 #include "PCGContext.h"
+#include "Data/PCGPointArrayData.h"
 #include "Data/PCGPointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Helpers/PCGAsync.h"
@@ -236,6 +237,18 @@ const UPCGPointData* UPCGUnionData::CreatePointData(FPCGContext* Context) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGUnionData::CreatePointData);
 
+	return CastChecked<UPCGPointData>(CreateBasePointData(Context, UPCGPointData::StaticClass(), [](FPCGContext* InContext, const UPCGSpatialData* InSpatialData) { return InSpatialData->ToPointData(InContext); }));
+}
+
+const UPCGPointArrayData* UPCGUnionData::CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGUnionData::CreatePointArrayData);
+
+	return CastChecked<UPCGPointArrayData>(CreateBasePointData(Context, UPCGPointArrayData::StaticClass(), [](FPCGContext* InContext, const UPCGSpatialData* InSpatialData) { return InSpatialData->ToPointArrayData(InContext); }));
+}
+
+const UPCGBasePointData* UPCGUnionData::CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass, TFunctionRef<const UPCGBasePointData*(FPCGContext*, const UPCGSpatialData*)> ToPointDataFunc) const
+{
 	const bool bBinaryDensity = (DensityFunction == EPCGUnionDensityFunction::Binary);
 
 	// Trivial results
@@ -247,7 +260,7 @@ const UPCGPointData* UPCGUnionData::CreatePointData(FPCGContext* Context) const
 	else if (Data.Num() == 1 && !bBinaryDensity)
 	{
 		UE_LOG(LogPCG, Verbose, TEXT("Union is trivial"));
-		return Data[0]->ToPointData(Context);
+		return ToPointDataFunc(Context, Data[0]);
 	}
 
 	// Cache raw pointers for metadata as these are much faster to use
@@ -256,11 +269,15 @@ const UPCGPointData* UPCGUnionData::CreatePointData(FPCGContext* Context) const
 	InputMetadatas.SetNumUninitialized(Data.Num());
 	for (int32 i = 0; i < DataRawPtr.Num(); i++)
 	{
-		InputMetadatas[i] = DataRawPtr[i]->ToPointData(Context)->Metadata;
+		InputMetadatas[i] = ToPointDataFunc(Context, DataRawPtr[i])->Metadata;
 	}
 
-	UPCGPointData* PointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
-	PointData->InitializeFromData(this, InputMetadatas[0]);
+	UPCGBasePointData* PointData = FPCGContext::NewObject_AnyThread<UPCGBasePointData>(Context, GetTransientPackage(), PointDataClass);
+
+	FPCGInitializeFromDataParams InitializeFromDataParams(this);
+	InitializeFromDataParams.bInheritSpatialData = false;
+	InitializeFromDataParams.MetadataParentOverride = InputMetadatas[0];
+	PointData->InitializeFromDataWithParams(InitializeFromDataParams);
 
 	UPCGMetadata* OutMetadata = PointData->Metadata;
 	check(OutMetadata);
@@ -275,37 +292,82 @@ const UPCGPointData* UPCGUnionData::CreatePointData(FPCGContext* Context) const
 	{
 	case EPCGUnionType::LeftToRightPriority:
 	default:
-		CreateSequentialPointData(Context, DataRawPtr, InputMetadatas, PointData, OutMetadata, /*bLeftToRight=*/true);
+		CreateSequentialPointData(Context, DataRawPtr, InputMetadatas, PointData, OutMetadata, /*bLeftToRight=*/true, ToPointDataFunc);
 		break;
 
 	case EPCGUnionType::RightToLeftPriority:
-		CreateSequentialPointData(Context, DataRawPtr, InputMetadatas, PointData, OutMetadata, /*bLeftToRight=*/false);
+		CreateSequentialPointData(Context, DataRawPtr, InputMetadatas, PointData, OutMetadata, /*bLeftToRight=*/false, ToPointDataFunc);
 		break;
 
 	case EPCGUnionType::KeepAll:
 		{
-			TArray<FPCGPoint>& TargetPoints = PointData->GetMutablePoints();
+			int32 PointInputCount = 0;
+			TArray<const UPCGBasePointData*> PointInputDatas;
+			PointInputDatas.SetNumUninitialized(DataRawPtr.Num());
+			EPCGPointNativeProperties PropertiesToAllocate = EPCGPointNativeProperties::None;
+			for (int32 Index = 0; Index < PointInputDatas.Num(); ++Index)
+			{
+				PointInputDatas[Index] = ToPointDataFunc(Context, DataRawPtr[Index]);
+				PointInputCount += PointInputDatas[Index]->GetNumPoints();
+				PropertiesToAllocate |= PointInputDatas[Index]->GetAllocatedProperties();
+			}
+
+			PointData->SetNumPoints(PointInputCount);
+			PointData->AllocateProperties(PropertiesToAllocate);
+
+			int32 NumWritten = 0;
+
 			for(int32 DataIndex = 0; DataIndex < DataRawPtr.Num(); ++DataIndex)
 			{
 				const UPCGSpatialData* Datum = DataRawPtr[DataIndex];
-				const UPCGPointData* DatumPointData = Datum->ToPointData(Context);
+				const UPCGBasePointData* DatumPointData = PointInputDatas[DataIndex];
 				const UPCGMetadata* DatumPointMetadata = DatumPointData->Metadata;
 
-				int32 TargetPointOffset = TargetPoints.Num();
-				TargetPoints.Append(DatumPointData->GetPoints());
-
-				if (DataIndex > 0 && DatumPointData->GetPoints().Num() > 0)
+				const int32 DatumNumPoints = DatumPointData->GetNumPoints();
+				const int32 TargetPointOffset = NumWritten;
+				
+				if (DatumNumPoints > 0)
 				{
-					// TODO: could optimize case where there is a common parent between Data 0 and current data, for points that still point to common parent metadata.
-					TArrayView<FPCGPoint> TargetPointsSubset = MakeArrayView(&TargetPoints[TargetPointOffset], DatumPointData->GetPoints().Num());
-					for (FPCGPoint& Point : TargetPointsSubset)
-					{
-						Point.MetadataEntry = PCGInvalidEntryKey;
-					}
+					DatumPointData->CopyPointsTo(PointData, 0, TargetPointOffset, DatumNumPoints);
+					NumWritten += DatumNumPoints;
 
-					if (OutMetadata && DatumPointMetadata && DatumPointMetadata->GetAttributeCount() > 0)
+					if (DataIndex > 0)
 					{
-						OutMetadata->SetPointAttributes(MakeArrayView(DatumPointData->GetPoints()), DatumPointMetadata, TargetPointsSubset, Context);
+						TPCGValueRange<int64> TargetMetadataEntryRange = PointData->GetMetadataEntryValueRange();
+						
+						// TODO: could optimize case where there is a common parent between Data 0 and current data, for points that still point to common parent metadata.
+						for (int32 TargetIndex = TargetPointOffset; TargetIndex < TargetPointOffset + DatumNumPoints; ++TargetIndex)
+						{
+							TargetMetadataEntryRange[TargetIndex] = PCGInvalidEntryKey;
+						}
+
+						if (OutMetadata && DatumPointMetadata && DatumPointMetadata->GetAttributeCount() > 0)
+						{
+							TArray<PCGMetadataEntryKey, TInlineAllocator<256>> DatumKeys;
+							DatumKeys.SetNumUninitialized(DatumNumPoints);
+
+							const TConstPCGValueRange<int64> DatumMetadataEntryRange = DatumPointData->GetConstMetadataEntryValueRange();
+							for (int32 DatumIndex = 0; DatumIndex < DatumKeys.Num(); ++DatumIndex)
+							{
+								DatumKeys[DatumIndex] = DatumMetadataEntryRange[DatumIndex];
+							}
+
+							TArray<PCGMetadataEntryKey, TInlineAllocator<256>> TargetKeys;
+							TargetKeys.SetNumUninitialized(DatumNumPoints);
+
+							for (int32 TargetIndex = 0; TargetIndex < TargetKeys.Num(); ++TargetIndex)
+							{
+								TargetKeys[TargetIndex] = PCGInvalidEntryKey;
+							}
+
+							PointData->Metadata->SetAttributes(DatumKeys, DatumPointMetadata, TargetKeys, Context);
+
+							// Write back
+							for (int32 TargetIndex = 0; TargetIndex < TargetKeys.Num(); ++TargetIndex)
+							{
+								TargetMetadataEntryRange[TargetPointOffset + TargetIndex] = TargetKeys[TargetIndex];
+							}
+						}
 					}
 				}
 			}
@@ -313,49 +375,93 @@ const UPCGPointData* UPCGUnionData::CreatePointData(FPCGContext* Context) const
 			// Correct density for binary-style union
 			if (bBinaryDensity)
 			{
-				for (FPCGPoint& TargetPoint : TargetPoints)
+				if (EnumHasAllFlags(PointData->GetAllocatedProperties(), EPCGPointNativeProperties::Density))
 				{
-					TargetPoint.Density = ((TargetPoint.Density > 0) ? 1.0f : 0);
+					TPCGValueRange<float> DensityRange = PointData->GetDensityValueRange(/*bAllocate=*/false);
+					for (float& Density : DensityRange)
+					{
+						Density = ((Density > 0) ? 1.0f : 0);
+					}
+				}
+				else
+				{
+					PointData->SetDensity(PointData->GetDensity(0) > 0 ? 1.0f : 0);
 				}
 			}
 		}
 		break;
 	}
 
-	UE_LOG(LogPCG, Verbose, TEXT("Union generated %d points out of %d data sources"), PointData->GetPoints().Num(), Data.Num());
+	UE_LOG(LogPCG, Verbose, TEXT("Union generated %d points out of %d data sources"), PointData->GetNumPoints(), Data.Num());
 
 	return PointData;
 }
 
-void UPCGUnionData::CreateSequentialPointData(FPCGContext* Context, TArray<const UPCGSpatialData*>& InputDatas, TArray<const UPCGMetadata*>& InputMetadatas, UPCGPointData* PointData, UPCGMetadata* OutMetadata, bool bLeftToRight) const
+void UPCGUnionData::CreateSequentialPointData(FPCGContext* Context, TArray<const UPCGSpatialData*>& InputDatas, TArray<const UPCGMetadata*>& InputMetadatas, UPCGBasePointData* OutPointData, UPCGMetadata* OutMetadata, bool bLeftToRight, TFunctionRef<const UPCGBasePointData* (FPCGContext*, const UPCGSpatialData*)> ToPointDataFunc) const
 {
-	check(PointData);
-
-	TArray<FPCGPoint>& TargetPoints = PointData->GetMutablePoints();
-	TArray<FPCGPoint> SelectedDataPoints;
-
-	int32 FirstDataIndex = (bLeftToRight ? 0 : InputDatas.Num() - 1);
-	int32 LastDataIndex = (bLeftToRight ? InputDatas.Num() : -1);
-	int32 DataIndexIncrement = (bLeftToRight ? 1 : -1);
-
-	// Note: this is a O(N^2) implementation. 
-	// TODO: It is easy to implement a kind of divide & conquer algorithm here, but it will require some temporary storage.
-	for (int32 DataIndex = FirstDataIndex; DataIndex != LastDataIndex; DataIndex += DataIndexIncrement)
+	check(OutPointData);
+		
+	int32 PointInputCount = 0;
+	
+	TArray<const UPCGBasePointData*> PointInputDatas;
+	PointInputDatas.SetNumUninitialized(InputDatas.Num());
+	EPCGPointNativeProperties PropertiesToAllocate = EPCGPointNativeProperties::None;
+	for (int32 Index = 0; Index < PointInputDatas.Num(); ++Index)
 	{
-		// For each point, if it is not already "processed" by previous data,
-		// add it & compute its final density
-		const UPCGPointData* CurrentPointData = InputDatas[DataIndex]->ToPointData(Context);
-		const TArray<FPCGPoint>& Points = CurrentPointData->GetPoints();
+		PointInputDatas[Index] = ToPointDataFunc(Context, InputDatas[Index]);
+		PointInputCount += PointInputDatas[Index]->GetNumPoints();
+		PropertiesToAllocate |= PointInputDatas[Index]->GetAllocatedProperties();
+	}
+	
+	OutPointData->SetNumPoints(PointInputCount);
+	OutPointData->AllocateProperties(PropertiesToAllocate);
 
-		FPCGAsync::AsyncPointProcessing(Context, Points.Num(), SelectedDataPoints, [this, PointData, OutMetadata, &Points, &InputDatas, &InputMetadatas, DataIndex, FirstDataIndex, LastDataIndex, DataIndexIncrement](int32 Index, FPCGPoint& OutPoint)
+	struct FIndexParams
+	{
+		FIndexParams(const int32 InFirstDataIndex, const int32 InLastDataIndex, const int32 InDataIndexIncrement)
+			: FirstDataIndex(InFirstDataIndex), LastDataIndex(InLastDataIndex), DataIndexIncrement(InDataIndexIncrement), CurrentIndex(0) {}
+
+		const int32 FirstDataIndex;
+		const int32 LastDataIndex;
+		const int32 DataIndexIncrement;
+		int32 CurrentIndex;
+	};
+
+	FIndexParams IndexParams(
+		/*InFirstDataIndex=*/bLeftToRight ? 0 : InputDatas.Num() - 1,
+		/*InLastDataIndex=*/bLeftToRight ? InputDatas.Num() : -1,
+		/*InDataIndexIncrement=*/bLeftToRight ? 1 : -1);
+
+	int32 PointOffset = 0;
+
+	auto MoveDataRange = [OutPointData, &PointOffset](int32 ReadIndex, int32 WriteIndex, int32 Count)
+	{
+		OutPointData->MoveRange(ReadIndex + PointOffset, WriteIndex + PointOffset, Count);
+	};
+
+	auto Finished = [&PointOffset](int32 Count)
+	{
+		PointOffset += Count;
+	};
+		
+	auto ProcessRange = [this, &PointOffset, &PointInputDatas, &InputDatas, &InputMetadatas, OutPointData, OutMetadata](int32 StartReadIndex, int32 StartWriteIndex, int32 Count, FIndexParams& IndexParams)
+	{
+		const UPCGBasePointData* CurrentPointData = PointInputDatas[IndexParams.CurrentIndex];
+				
+		FConstPCGPointValueRanges InRanges(CurrentPointData);
+		FPCGPointValueRanges OutRanges(OutPointData, /*bAllocate=*/false);
+
+		int32 NumWritten = 0;
+
+		for (int32 ReadIndex = StartReadIndex; ReadIndex < StartReadIndex + Count; ++ReadIndex)
 		{
-			const FPCGPoint& Point = Points[Index];
+			const int32 WriteIndex = StartWriteIndex + NumWritten;
 
 			// Discard point if it is already covered by a previous data
 			bool bPointToExclude = false;
-			for (int32 PreviousDataIndex = FirstDataIndex; PreviousDataIndex != DataIndex; PreviousDataIndex += DataIndexIncrement)
+			for (int32 PreviousDataIndex = IndexParams.FirstDataIndex; PreviousDataIndex != IndexParams.CurrentIndex; PreviousDataIndex += IndexParams.DataIndexIncrement)
 			{
-				if (InputDatas[PreviousDataIndex]->GetDensityAtPosition(Point.Transform.GetLocation()) != 0)
+				if (InputDatas[PreviousDataIndex]->GetDensityAtPosition(InRanges.TransformRange[ReadIndex].GetLocation()) != 0)
 				{
 					bPointToExclude = true;
 					break;
@@ -364,67 +470,96 @@ void UPCGUnionData::CreateSequentialPointData(FPCGContext* Context, TArray<const
 
 			if (bPointToExclude)
 			{
-				return false;
+				continue;
 			}
-
-			check(PointData);
+						
 			check(OutMetadata);
+						
+			OutRanges.SetFromValueRanges(WriteIndex, InRanges, ReadIndex);
+			++NumWritten;
 
-			OutPoint = Point;
-			if (OutMetadata->GetParent() != InputMetadatas[DataIndex])
+			if (OutMetadata->GetParent() != InputMetadatas[IndexParams.CurrentIndex])
 			{
-				UPCGMetadataAccessorHelpers::InitializeMetadata(OutPoint, OutMetadata);
+				OutRanges.MetadataEntryRange[WriteIndex] = OutMetadata->AddEntry();
+								
 				// Since we can't inherit from the parent point, we'll set the values directly here
-				OutMetadata->SetPointAttributes(Point, InputMetadatas[DataIndex], OutPoint);
+				OutMetadata->SetAttributes(InRanges.MetadataEntryRange[ReadIndex], InputMetadatas[IndexParams.CurrentIndex], OutRanges.MetadataEntryRange[WriteIndex]);
 			}
 
-			if (DensityFunction == EPCGUnionDensityFunction::Binary && OutPoint.Density > 0)
+			if (DensityFunction == EPCGUnionDensityFunction::Binary && OutRanges.DensityRange[WriteIndex] > 0)
 			{
-				OutPoint.Density = 1.0f;
+				OutRanges.DensityRange[WriteIndex] = 1.0f;
 			}
 
 			// Update density & metadata based on current & following data
-			for (int32 FollowingDataIndex = DataIndex + DataIndexIncrement; FollowingDataIndex != LastDataIndex; FollowingDataIndex += DataIndexIncrement)
+			for (int32 FollowingDataIndex = IndexParams.CurrentIndex + IndexParams.DataIndexIncrement; FollowingDataIndex != IndexParams.LastDataIndex; FollowingDataIndex += IndexParams.DataIndexIncrement)
 			{
 				const UPCGMetadata* FollowingMetadata = InputMetadatas[FollowingDataIndex];
 
 				// If density is saturated and there are no metadata attributes then we can skip this data as it will not contribute.
-				if (OutPoint.Density >= 1.0f && (!FollowingMetadata || FollowingMetadata->GetAttributeCount() == 0))
+				if (OutRanges.DensityRange[WriteIndex] >= 1.0f && (!FollowingMetadata || FollowingMetadata->GetAttributeCount() == 0))
 				{
 					continue;
 				}
 
 				FPCGPoint PointInData;
-				if (InputDatas[FollowingDataIndex]->SamplePoint(OutPoint.Transform, OutPoint.GetLocalBounds(), PointInData, OutMetadata))
+
+				const FBox LocalBounds = PCGPointHelpers::GetLocalBounds(OutRanges.BoundsMinRange[WriteIndex], OutRanges.BoundsMaxRange[WriteIndex]);
+				if (InputDatas[FollowingDataIndex]->SamplePoint(OutRanges.TransformRange[WriteIndex], LocalBounds, PointInData, OutMetadata))
 				{
 					// Update density
-					PCGUnionDataMaths::UpdateDensity(OutPoint.Density, PointInData.Density, DensityFunction);
+					PCGUnionDataMaths::UpdateDensity(OutRanges.DensityRange[WriteIndex], PointInData.Density, DensityFunction);
+
+					const FVector4& InColor = InRanges.ColorRange[ReadIndex];
+					FVector4& OutColor = OutRanges.ColorRange[WriteIndex];
 
 					// Update color
-					OutPoint.Color = FVector4(
-						FMath::Max(OutPoint.Color.X, PointInData.Color.X),
-						FMath::Max(OutPoint.Color.Y, PointInData.Color.Y),
-						FMath::Max(OutPoint.Color.Z, PointInData.Color.Z),
-						FMath::Max(OutPoint.Color.W, PointInData.Color.W));
+					OutColor = FVector4(
+						FMath::Max(OutColor.X, InColor.X),
+						FMath::Max(OutColor.Y, InColor.Y),
+						FMath::Max(OutColor.Z, InColor.Z),
+						FMath::Max(OutColor.W, InColor.W));
 
-					if (OutPoint.MetadataEntry != PCGInvalidEntryKey && PointInData.MetadataEntry != PCGInvalidEntryKey)
+					if (OutRanges.MetadataEntryRange[WriteIndex] != PCGInvalidEntryKey && PointInData.MetadataEntry != PCGInvalidEntryKey)
 					{
-						OutMetadata->MergePointAttributesSubset(OutPoint, OutMetadata, OutMetadata, PointInData, OutMetadata, FollowingMetadata, OutPoint, EPCGMetadataOp::Max);
+						OutMetadata->MergeAttributesSubset(OutRanges.MetadataEntryRange[WriteIndex], OutMetadata, OutMetadata, PointInData.MetadataEntry, OutMetadata, FollowingMetadata, OutRanges.MetadataEntryRange[WriteIndex], EPCGMetadataOp::Max);
 					}
 					else if (PointInData.MetadataEntry != PCGInvalidEntryKey)
 					{
-						OutPoint.MetadataEntry = PointInData.MetadataEntry;
+						OutRanges.MetadataEntryRange[WriteIndex] = PointInData.MetadataEntry;
 					}
 				}
 			}
+		}
 
-			return true;
-		});
+		return NumWritten;
+	};
 
-		// Append current iteration results to target points
-		TargetPoints += SelectedDataPoints;
-		SelectedDataPoints.Reset();
+	// Note: this is a O(N^2) implementation. 
+	// TODO: It is easy to implement a kind of divide & conquer algorithm here, but it will require some temporary storage.
+	for (int32 DataIndex = IndexParams.FirstDataIndex; DataIndex != IndexParams.LastDataIndex; DataIndex += IndexParams.DataIndexIncrement)
+	{
+		IndexParams.CurrentIndex = DataIndex;
+
+		auto ProcessRangeCurrentIndex = [&IndexParams, &ProcessRange, &PointOffset](int32 StartReadIndex, int32 StartWriteIndex, int32 Count) -> int32
+		{
+			return ProcessRange(StartReadIndex, StartWriteIndex + PointOffset, Count, IndexParams);
+		};
+
+		const UPCGBasePointData* CurrentPointData = PointInputDatas[DataIndex];
+
+		FPCGAsync::AsyncProcessingRangeEx(
+			&Context->AsyncState,
+			CurrentPointData->GetNumPoints(),
+			[]() {},
+			ProcessRangeCurrentIndex,
+			MoveDataRange,
+			Finished,
+			/*bEnableTimeSlicing=*/false);
 	}
+
+	// Set final point count
+	OutPointData->SetNumPoints(PointOffset);
 }
 
 UPCGSpatialData* UPCGUnionData::CopyInternal(FPCGContext* Context) const

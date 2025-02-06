@@ -7,7 +7,7 @@
 #include "PCGEdge.h"
 #include "PCGGraph.h"
 #include "PCGPin.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Data/PCGUnionData.h"
 #include "Elements/PCGUnionElement.h"
@@ -164,7 +164,7 @@ bool FPCGDifferenceElement::ExecuteInternal(FPCGContext* Context) const
 		if (Difference.Data && Difference.Data->IsA<UPCGSpatialData>())
 		{
 			bDifferenceDataHasValidData = true;
-			bHasPointsInDifferences |= Difference.Data->IsA<UPCGPointData>();
+			bHasPointsInDifferences |= Difference.Data->IsA<UPCGBasePointData>();
 			break;
 		}
 	}
@@ -188,7 +188,7 @@ bool FPCGDifferenceElement::ExecuteInternal(FPCGContext* Context) const
 			continue;
 		}
 
-		bHasPointsInSource |= SourceSpatialData->IsA<UPCGPointData>();
+		bHasPointsInSource |= SourceSpatialData->IsA<UPCGBasePointData>();
 
 		UPCGDifferenceData* DifferenceData = FPCGContext::NewObject_AnyThread<UPCGDifferenceData>(Context);
 		DifferenceData->Initialize(SourceSpatialData);
@@ -212,7 +212,7 @@ bool FPCGDifferenceElement::ExecuteInternal(FPCGContext* Context) const
 		if ((Settings->Mode == EPCGDifferenceMode::Discrete || 
 			(Settings->Mode == EPCGDifferenceMode::Inferred && bHasPointsInSource && bHasPointsInDifferences)))
 		{
-			Output.Data = DifferenceData->ToPointData(Context);
+			Output.Data = DifferenceData->ToBasePointData(Context);
 		}
 	}
 

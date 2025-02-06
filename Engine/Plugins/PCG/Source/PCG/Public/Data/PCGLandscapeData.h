@@ -75,6 +75,7 @@ public:
 	virtual bool SupportsBoundedPointData() const { return true; }
 	virtual const UPCGPointData* CreatePointData(FPCGContext* Context) const override { return CreatePointData(Context, FBox(EForceInit::ForceInit)); }
 	virtual const UPCGPointData* CreatePointData(FPCGContext* Context, const FBox& InBounds) const override;
+	virtual const UPCGPointArrayData* CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const override;
 	// ~End UPCGSpatialDataWithPointCache interface
 
 	// TODO: add on property changed to clear cached data. This is used to populate the LandscapeInfos array.
@@ -88,6 +89,8 @@ protected:
 	* Note that this implicitly removes support for overlapping landscapes, which might be a future TODO
 	*/
 	const ULandscapeInfo* GetLandscapeInfo(const FVector& InPosition) const;
+
+	const UPCGBasePointData* CreateBasePointData(FPCGContext* Context, const FBox& InBounds, TSubclassOf<UPCGBasePointData> PointDataClass) const;
 
 	UPROPERTY()
 	FBox Bounds = FBox(EForceInit::ForceInit);

@@ -22,7 +22,7 @@ public:
 
 	virtual void VisitDataNetwork(TFunctionRef<void(const UPCGData*)> Action) const override;
 	virtual const UPCGPointData* ToPointData(FPCGContext* Context, const FBox& InBounds = FBox(EForceInit::ForceInit)) const override;
-	virtual const UPCGPointArrayData* ToPointArrayData(FPCGContext* Context) const override { return this; }
+	virtual const UPCGPointArrayData* ToPointArrayData(FPCGContext* Context, const FBox& InBounds = FBox(EForceInit::ForceInit)) const override { return this; }
 	virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
 	virtual void CopyPropertiesTo(UPCGBasePointData* To, int32 ReadStartIndex, int32 WriteStartIndex, int32 Count, EPCGPointNativeProperties Properties) const override;
 	virtual EPCGPointNativeProperties GetAllocatedProperties(bool bWithInheritance = true) const override;

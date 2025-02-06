@@ -22,25 +22,28 @@ UPCGSpatialData::UPCGSpatialData(const FObjectInitializer& ObjectInitializer)
 	Metadata->SetupDomain(PCGMetadataDomainID::Data, /*bIsDefault=*/true);
 }
 
-const UPCGBasePointData* UPCGSpatialData::ToBasePointData(FPCGContext* Context) const
+const UPCGBasePointData* UPCGSpatialData::ToBasePointData(FPCGContext* Context, const FBox& InBounds) const
 {
 	if (CVarPCGEnablePointArrayData.GetValueOnAnyThread())
 	{
-		return ToPointArrayData(Context);
+		return ToPointArrayData(Context, InBounds);
 	}
 	else
 	{
-		return ToPointData(Context);
+		return ToPointData(Context, InBounds);
 	}
 }
 
-const UPCGPointArrayData* UPCGSpatialData::ToPointArrayData(FPCGContext* Context) const
+const UPCGPointArrayData* UPCGSpatialData::ToPointArrayData(FPCGContext* Context, const FBox& InBounds) const
 {
 	// @todo_pcg: this is sub-optimal but until we implement this in other spatial types (including the cached types) it works.
 	if (const UPCGPointData* PointData = ToPointData(Context))
 	{
 		UPCGPointArrayData* PointArrayData = FPCGContext::NewObject_AnyThread<UPCGPointArrayData>(Context);
-		PointArrayData->InitializeFromData(PointData);
+
+		FPCGInitializeFromDataParams InitializeFromDataParams(PointData);
+		InitializeFromDataParams.bInheritSpatialData = false;
+		PointArrayData->InitializeFromDataWithParams(InitializeFromDataParams);
 
 		UPCGBasePointData::SetPoints(PointData, PointArrayData, {}, /*bCopyAll=*/true);
 
@@ -58,25 +61,25 @@ void UPCGSpatialDataWithPointCache::GetResourceSizeEx(FResourceSizeEx& Cumulativ
 
 	if (CachedPointData)
 	{
-		const_cast<UPCGPointData*>(CachedPointData.Get())->GetResourceSizeEx(CumulativeResourceSize);
+		const_cast<UPCGBasePointData*>(CachedPointData.Get())->GetResourceSizeEx(CumulativeResourceSize);
 	}
 
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(CachedBoundedPointDataBoxes.GetAllocatedSize() + CachedBoundedPointData.GetAllocatedSize());
 
-	for (const UPCGPointData* Data : CachedBoundedPointData)
+	for (const UPCGBasePointData* Data : CachedBoundedPointData)
 	{
 		if (Data)
 		{
-			const_cast<UPCGPointData*>(Data)->GetResourceSizeEx(CumulativeResourceSize);
+			const_cast<UPCGBasePointData*>(Data)->GetResourceSizeEx(CumulativeResourceSize);
 		}
 	}
 }
 
-const UPCGPointData* UPCGSpatialDataWithPointCache::ToPointData(FPCGContext* Context, const FBox& InBounds) const
+const UPCGBasePointData* UPCGSpatialDataWithPointCache::ToBasePointDataInternal(FPCGContext* Context, const FBox& InBounds, TFunctionRef<const UPCGBasePointData*(FPCGContext*, const FBox&)> CreatePointDataFunc) const
 {
 	if (InBounds.IsValid && SupportsBoundedPointData())
 	{
-		const UPCGPointData* BoundedPointData = nullptr;
+		const UPCGBasePointData* BoundedPointData = nullptr;
 		CacheLock.Lock();
 		check(CachedBoundedPointDataBoxes.Num() == CachedBoundedPointData.Num());
 		for (int CachedDataIndex = 0; CachedDataIndex < CachedBoundedPointDataBoxes.Num(); ++CachedDataIndex)
@@ -90,7 +93,7 @@ const UPCGPointData* UPCGSpatialDataWithPointCache::ToPointData(FPCGContext* Con
 
 		if (!BoundedPointData)
 		{
-			BoundedPointData = CreatePointData(Context, InBounds);
+			BoundedPointData = CreatePointDataFunc(Context, InBounds);
 			CachedBoundedPointDataBoxes.Add(InBounds);
 			CachedBoundedPointData.Add(BoundedPointData);
 		}
@@ -106,7 +109,7 @@ const UPCGPointData* UPCGSpatialDataWithPointCache::ToPointData(FPCGContext* Con
 
 			if (!CachedPointData)
 			{
-				CachedPointData = CreatePointData(Context, InBounds);
+				CachedPointData = CreatePointDataFunc(Context, InBounds);
 			}
 
 			CacheLock.Unlock();
@@ -114,6 +117,22 @@ const UPCGPointData* UPCGSpatialDataWithPointCache::ToPointData(FPCGContext* Con
 
 		return CachedPointData;
 	}
+}
+
+const UPCGPointData* UPCGSpatialDataWithPointCache::ToPointData(FPCGContext* Context, const FBox& InBounds) const
+{
+	return CastChecked<UPCGPointData>(ToBasePointDataInternal(Context, InBounds, [this](FPCGContext* InContext, const FBox& InBounds) { return CreatePointData(InContext, InBounds); }));
+}
+
+const UPCGPointArrayData* UPCGSpatialDataWithPointCache::ToPointArrayData(FPCGContext* Context, const FBox& InBounds) const
+{
+	return CastChecked<UPCGPointArrayData>(ToBasePointDataInternal(Context, InBounds, [this](FPCGContext* InContext, const FBox& InBounds) { return CreatePointArrayData(InContext, InBounds); }));
+}
+
+const UPCGPointArrayData* UPCGSpatialDataWithPointCache::CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const
+{
+	// Default implementation (not optimal, should be overloaded in sub classes)
+	return CreatePointData(Context, InBounds)->ToPointArrayData(Context);
 }
 
 void UPCGSpatialData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)

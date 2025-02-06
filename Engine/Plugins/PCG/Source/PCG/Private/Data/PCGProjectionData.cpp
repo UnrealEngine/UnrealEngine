@@ -4,6 +4,7 @@
 
 #include "PCGContext.h"
 #include "Data/PCGLandscapeSplineData.h"
+#include "Data/PCGPointArrayData.h"
 #include "Data/PCGPointData.h"
 #include "Data/PCGSplineData.h"
 #include "Data/PCGSpatialData.h"
@@ -253,16 +254,31 @@ bool UPCGProjectionData::RequiresCollapseToSample() const
 const UPCGPointData* UPCGProjectionData::CreatePointData(FPCGContext* Context) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGProjectionData::CreatePointData);
+
+	return CastChecked<UPCGPointData>(CreateBasePointData(Context, UPCGPointData::StaticClass()));
+}
+
+const UPCGPointArrayData* UPCGProjectionData::CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGProjectionData::CreatePointArrayData);
+
+	return CastChecked<UPCGPointArrayData>(CreateBasePointData(Context, UPCGPointArrayData::StaticClass()));
+}
+
+const UPCGBasePointData* UPCGProjectionData::CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const
+{
 	// TODO: add mechanism in the ToPointData so we can pass in a transform
 	// so we can forego creating the points twice if they're not used.
-	const UPCGPointData* SourcePointData = Source->ToPointData(Context);
+	const UPCGBasePointData* SourcePointData = Source->ToBasePointData(Context);
 	const UPCGMetadata* SourceMetadata = SourcePointData->Metadata;
-	const TArray<FPCGPoint>& SourcePoints = SourcePointData->GetPoints();
 
-	UPCGPointData* PointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
-
+	UPCGBasePointData* PointData = FPCGContext::NewObject_AnyThread<UPCGBasePointData>(Context, GetTransientPackage(), PointDataClass);
+	
 	// Copy metadata attributes from source point including values
-	PointData->InitializeFromData(this, SourceMetadata);
+	FPCGInitializeFromDataParams InitializeFromDataParams(this);
+	InitializeFromDataParams.MetadataParentOverride = SourceMetadata;
+	InitializeFromDataParams.bInheritSpatialData = false;
+	PointData->InitializeFromDataWithParams(InitializeFromDataParams);
 	UPCGMetadata* OutMetadata = PointData->Metadata;
 	check(OutMetadata);
 
@@ -290,56 +306,92 @@ const UPCGPointData* UPCGProjectionData::CreatePointData(FPCGContext* Context) c
 	// Add any attributes from filtered metadata to produce final list
 	OutMetadata->AddAttributes(TempTargetMetadata);
 
-	TArray<FPCGPoint>& Points = PointData->GetMutablePoints();
-
-	FPCGAsync::AsyncPointProcessing(Context, SourcePoints.Num(), Points, [this, SourceMetadata, OutMetadata, TempTargetMetadata, &SourcePoints](int32 Index, FPCGPoint& OutPoint)
+	auto InitializeFunc = [PointData, SourcePointData]()
 	{
-		const FPCGPoint& SourcePoint = SourcePoints[Index];
+		PointData->SetNumPoints(SourcePointData->GetNumPoints());
 
-		FPCGPoint PointFromTarget;
-		bool bValidProjection = true;
-		if (!Target->ProjectPoint(SourcePoint.Transform, SourcePoint.GetLocalBounds(), ProjectionParams, PointFromTarget, TempTargetMetadata))
+		// @todo_pcg: try to optimize allocations here
+		PointData->AllocateProperties(SourcePointData->GetAllocatedProperties() | EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Color | EPCGPointNativeProperties::Density);
+	};
+
+	auto MoveDataRangeFunc = [PointData](int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements)
+	{
+		PointData->MoveRange(RangeStartIndex, MoveToIndex, NumElements);
+	};
+
+	auto FinishedFunc = [PointData](int32 NumPoints)
+	{
+		PointData->SetNumPoints(NumPoints);
+	};
+
+	auto ProcessRangeFunc = [this, PointData, SourcePointData, SourceMetadata, OutMetadata, TempTargetMetadata](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
+	{
+		int32 NumWritten = 0;
+
+		const FConstPCGPointValueRanges InRanges(SourcePointData);
+		FPCGPointValueRanges OutRanges(PointData, /*bAllocate=*/false);
+
+		for (int32 ReadIndex = StartReadIndex; ReadIndex < StartReadIndex + Count; ++ReadIndex)
 		{
-			if (!bKeepZeroDensityPoints)
+			const int32 WriteIndex = StartWriteIndex + NumWritten;
+			FPCGPoint PointFromTarget;
+			bool bValidProjection = true;
+
+			const FBox LocalBounds = PCGPointHelpers::GetLocalBounds(InRanges.BoundsMinRange[ReadIndex], InRanges.BoundsMaxRange[ReadIndex]);
+			if (!Target->ProjectPoint(InRanges.TransformRange[ReadIndex], LocalBounds, ProjectionParams, PointFromTarget, TempTargetMetadata))
 			{
-				return false;
+				if (!bKeepZeroDensityPoints)
+				{
+					continue;
+				}
+				else
+				{
+					// Point is rejected, mark its density to zero, put it in a state where we won't affect the output point
+					bValidProjection = false;
+					PointFromTarget.Transform = InRanges.TransformRange[ReadIndex];
+					PointFromTarget.Color = InRanges.ColorRange[ReadIndex];
+					PointFromTarget.Density = 0;
+					PointFromTarget.MetadataEntry = PCGInvalidEntryKey;
+				}
 			}
-			else
+
+			// Merge points into a single point
+			OutRanges.SetFromValueRanges(WriteIndex, InRanges, ReadIndex);
+
+			// Apply projection result. Some of the params are already used inside ProjectPoint, so we are just applying the remaining bits that ProjectPoint() did not have access to.
+			// TODO this would be cleaner if there was a ProjectPoint that took an FPCGPoint
+			OutRanges.TransformRange[WriteIndex] = PointFromTarget.Transform;
+			
+			if (bValidProjection)
 			{
-				// Point is rejected, mark its density to zero, put it in a state where we won't affect the output point
-				bValidProjection = false;
-				PointFromTarget.Transform = SourcePoint.Transform;
-				PointFromTarget.Color = SourcePoint.Color;
-				PointFromTarget.Density = 0;
-				PointFromTarget.MetadataEntry = PCGInvalidEntryKey;
+				OutRanges.ColorRange[WriteIndex] = PCGProjectionPrivate::ApplyProjectionColorBlend(InRanges.ColorRange[ReadIndex], PointFromTarget.Color, ProjectionParams.ColorBlendMode);
 			}
+			
+			OutRanges.DensityRange[WriteIndex] *= PointFromTarget.Density;
+
+			if (OutMetadata && TempTargetMetadata && PointFromTarget.MetadataEntry != PCGInvalidEntryKey)
+			{
+				// Merge metadata to produce final attribute values
+				OutMetadata->MergeAttributesSubset(InRanges.MetadataEntryRange[ReadIndex], SourceMetadata, SourceMetadata, PointFromTarget.MetadataEntry, TempTargetMetadata, TempTargetMetadata, OutRanges.MetadataEntryRange[WriteIndex], ProjectionParams.AttributeMergeOperation);
+			}
+
+			++NumWritten;
 		}
 
-		// Merge points into a single point
-		OutPoint = SourcePoint;
+		return NumWritten;
+	};
 
-		// Apply projection result. Some of the params are already used inside ProjectPoint, so we are just applying the remaining bits that ProjectPoint() did not have access to.
-		// TODO this would be cleaner if there was a ProjectPoint that took an FPCGPoint
-		OutPoint.Transform = PointFromTarget.Transform;
+	FPCGAsync::AsyncProcessingRangeEx(
+		&Context->AsyncState,
+		SourcePointData->GetNumPoints(),
+		InitializeFunc,
+		ProcessRangeFunc,
+		MoveDataRangeFunc,
+		FinishedFunc,
+		/*bEnableTimeSlicing=*/false);
 
-		// There is no reason to project a color blend if the projection failed
-		if (bValidProjection)
-		{
-			OutPoint.Color = PCGProjectionPrivate::ApplyProjectionColorBlend(SourcePoint.Color, PointFromTarget.Color, ProjectionParams.ColorBlendMode);
-		}
 
-		OutPoint.Density *= PointFromTarget.Density;
-
-		if (OutMetadata && TempTargetMetadata && PointFromTarget.MetadataEntry != PCGInvalidEntryKey)
-		{
-			// Merge metadata to produce final attribute values
-			OutMetadata->MergePointAttributesSubset(SourcePoint, SourceMetadata, SourceMetadata, PointFromTarget, TempTargetMetadata, TempTargetMetadata, OutPoint, ProjectionParams.AttributeMergeOperation);
-		}
-
-		return true;
-	});
-
-	UE_LOG(LogPCG, Verbose, TEXT("Projection generated %d points from %d source points"), Points.Num(), SourcePoints.Num());
+	UE_LOG(LogPCG, Verbose, TEXT("Projection generated %d points from %d source points"), PointData->GetNumPoints(), SourcePointData->GetNumPoints());
 
 	return PointData;
 }

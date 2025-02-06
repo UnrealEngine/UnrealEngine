@@ -4,6 +4,7 @@
 
 #include "PCGComponent.h"
 #include "PCGSubsystem.h"
+#include "Data/PCGPointArrayData.h"
 #include "Data/PCGPointData.h"
 #include "Data/PCGSurfaceData.h"
 #include "Data/PCGVolumeData.h"
@@ -207,11 +208,17 @@ bool UPCGWorldVolumetricData::SamplePoint(const FTransform& InTransform, const F
 const UPCGPointData* UPCGWorldVolumetricData::CreatePointData(FPCGContext* Context, const FBox& InBounds) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGWorldVolumetricData::CreatePointData);
+	return Cast<UPCGPointData>(CreateBasePointData(Context, InBounds, UPCGPointData::StaticClass()));
+}
 
-	UPCGPointData* Data = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
-	Data->InitializeFromData(this);
-	TArray<FPCGPoint>& Points = Data->GetMutablePoints();
+const UPCGPointArrayData* UPCGWorldVolumetricData::CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGWorldVolumetricData::CreatePointArrayData);
+	return Cast<UPCGPointArrayData>(CreateBasePointData(Context, InBounds, UPCGPointArrayData::StaticClass()));
+}
 
+const UPCGBasePointData* UPCGWorldVolumetricData::CreateBasePointData(FPCGContext* Context, const FBox& InBounds, TSubclassOf<UPCGBasePointData> PointDataClass) const
+{		
 	FBox EffectiveBounds = Bounds;
 	if (InBounds.IsValid)
 	{
@@ -232,6 +239,12 @@ const UPCGPointData* UPCGWorldVolumetricData::CreatePointData(FPCGContext* Conte
 		{
 			UE_LOG(LogPCG, Error, TEXT("PCG World Volumetric Data cannot generate without sampling bounds. Consider using a Volume Sampler with the Unbounded option disabled."));
 		}
+
+		UPCGBasePointData* Data = FPCGContext::NewObject_AnyThread<UPCGBasePointData>(Context, GetTransientPackage(), PointDataClass);
+		
+		FPCGInitializeFromDataParams InitializeFromDataParams(this);
+		InitializeFromDataParams.bInheritSpatialData = false;
+		Data->InitializeFromDataWithParams(InitializeFromDataParams);
 		
 		return Data;
 	}
@@ -240,8 +253,8 @@ const UPCGPointData* UPCGWorldVolumetricData::CreatePointData(FPCGContext* Conte
 	SamplerParams.VoxelSize = VoxelSize;
 	SamplerParams.Bounds = EffectiveBounds;
 
-	Data = PCGVolumeSampler::SampleVolume(Context, SamplerParams, this);
-	UE_LOG(LogPCG, Verbose, TEXT("Volumetric world extracted %d points"), Data->GetPoints().Num());
+	UPCGBasePointData* Data = PCGVolumeSampler::SampleVolume(Context, PointDataClass, SamplerParams, this);
+	UE_LOG(LogPCG, Verbose, TEXT("Volumetric world extracted %d points"), Data->GetNumPoints());
 
 	return Data;
 }

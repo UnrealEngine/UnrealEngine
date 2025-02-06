@@ -4,6 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGSubsystem.h"
+#include "Data/PCGPointArrayData.h"
 #include "Data/PCGPointData.h"
 #include "Data/PCGSpatialDataTpl.h"
 #include "Data/PCGSurfaceData.h"
@@ -471,16 +472,33 @@ const UPCGPointData* UPCGLandscapeData::CreatePointData(FPCGContext* Context, co
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGLandscapeData::CreatePointData);
 
+	return Cast<UPCGPointData>(CreateBasePointData(Context, InBounds, UPCGPointData::StaticClass()));
+}
+
+const UPCGPointArrayData* UPCGLandscapeData::CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGLandscapeData::CreatePointArrayData);
+
+	return Cast<UPCGPointArrayData>(CreateBasePointData(Context, InBounds, UPCGPointArrayData::StaticClass()));
+}
+
+const UPCGBasePointData* UPCGLandscapeData::CreateBasePointData(FPCGContext* Context, const FBox& InBounds, TSubclassOf<UPCGBasePointData> PointDataClass) const
+{
 	if (LandscapeInfos.IsEmpty() || !LandscapeCache)
 	{
 		UE_LOG(LogPCG, Error, TEXT("PCG Landscape cache or Landscape info are not initialized"));
 		return nullptr;
 	}
 
-	UPCGPointData* Data = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
-	Data->InitializeFromData(this);
-	TArray<FPCGPoint>& Points = Data->GetMutablePoints();
+	UPCGBasePointData* Data = FPCGContext::NewObject_AnyThread<UPCGBasePointData>(Context, GetTransientPackage(), PointDataClass);
 
+	FPCGInitializeFromDataParams InitializeFromDataParams(this);
+	InitializeFromDataParams.bInheritSpatialData = false;
+	Data->InitializeFromDataWithParams(InitializeFromDataParams);
+
+	// @todo_pcg: try to optimize allocation of BoundsMin/BoundsMax as it currently depends on the Landscape components and should always be the same.
+	Data->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Seed | EPCGPointNativeProperties::BoundsMin | EPCGPointNativeProperties::BoundsMax);
+	
 	FBox EffectiveBounds = Bounds;
 	if (InBounds.IsValid)
 	{
@@ -494,6 +512,12 @@ const UPCGPointData* UPCGLandscapeData::CreatePointData(FPCGContext* Context, co
 	}
 
 	UPCGMetadata* OutMetadata = DataProps.bGetLayerWeights ? Data->Metadata : nullptr;
+	if (OutMetadata)
+	{
+		Data->AllocateProperties(EPCGPointNativeProperties::MetadataEntry);
+	}
+		
+	int32 NumPoints = 0;
 
 	// Most proxies we gathered will have the same landscape info, we shouldn't loop multiple times
 	// on them, unless we add the box filtering - but even then, depending on the transform we could have overlaps
@@ -525,11 +549,13 @@ const UPCGPointData* UPCGLandscapeData::CreatePointData(FPCGContext* Context, co
 		}
 
 		const int64 PointCountUpperBound = (1 + MaxX - MinX) * (1 + MaxY - MinY);
-		const int32 PointsBeforeNum = Points.Num();
+		const int32 PointsBeforeNum = NumPoints;
 		if (PointCountUpperBound > 0)
 		{
-			Points.Reserve(PointsBeforeNum + PointCountUpperBound);
+			Data->SetNumPoints(PointsBeforeNum + PointCountUpperBound);
 		}
+
+		FPCGPointValueRanges OutRanges(Data, /*bAllocate=*/false);
 
 		const int32 MinComponentX = MinX / ComponentSizeQuads;
 		const int32 MaxComponentX = MaxX / ComponentSizeQuads;
@@ -569,7 +595,7 @@ const UPCGPointData* UPCGLandscapeData::CreatePointData(FPCGContext* Context, co
 					{
 						const int32 PointIndex = LocalX + LocalY * (ComponentSizeQuads + 1);
 
-						FPCGPoint& Point = Points.Emplace_GetRef();
+						FPCGPoint Point;
 						if (DataProps.bGetHeightOnly)
 						{
 							LandscapeCacheEntry->GetPointHeightOnly(PointIndex, Point);
@@ -577,14 +603,21 @@ const UPCGPointData* UPCGLandscapeData::CreatePointData(FPCGContext* Context, co
 						else
 						{
 							LandscapeCacheEntry->GetPoint(PointIndex, Point, OutMetadata);
+							OutRanges.MetadataEntryRange[NumPoints] = Point.MetadataEntry;
 						}
+
+						OutRanges.TransformRange[NumPoints] = Point.Transform;
+						OutRanges.SeedRange[NumPoints] = Point.Seed;
+						OutRanges.BoundsMinRange[NumPoints] = Point.BoundsMin;
+						OutRanges.BoundsMaxRange[NumPoints] = Point.BoundsMax;
+						++NumPoints;
 					}
 				}
 			}
 		}
 
-		check(Points.Num() - PointsBeforeNum <= PointCountUpperBound);
-		UE_LOG(LogPCG, Verbose, TEXT("Landscape %s extracted %d of %d potential points"), *LandscapeProxy->GetFName().ToString(), Points.Num() - PointsBeforeNum, PointCountUpperBound);
+		check(NumPoints - PointsBeforeNum <= PointCountUpperBound);
+		UE_LOG(LogPCG, Verbose, TEXT("Landscape %s extracted %d of %d potential points"), *LandscapeProxy->GetFName().ToString(), NumPoints - PointsBeforeNum, PointCountUpperBound);
 	}
 
 	return Data;
