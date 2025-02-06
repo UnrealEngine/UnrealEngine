@@ -82,6 +82,7 @@
 		using PollType = UPTRINT;
 		static PollType	Poll_CreateContext()			{ return 0; }
 		static void		Poll_DestroyContext(PollType)	{}
+		static bool		Poll_Register(...)				{ return true; }
 
 #if defined(IAS_HTTP_USE_POLL)
 		template <typename... ArgTypes>
@@ -174,6 +175,7 @@ public:
 				FPoller(FPoller&& Rhs)		{ Swap(Handle, Rhs.Handle); }
 				~FPoller()					{ Poll_DestroyContext(Handle); }
 	FPoller&	operator = (FPoller&& Rhs)	{ Swap(Handle, Rhs.Handle); return *this; }
+	void		Register(SocketType Socket)	{ Poll_Register(Handle, Socket); }
 	int32		Wait(FPollFd* Polls, int32 Num, int32 TimeOutMs);
 
 private:
@@ -363,6 +365,7 @@ public:
 	bool		IsValid() const				{ return Socket != InvalidSocket; }
 	FWaitable	GetWaitable() const			{ return { Socket }; }
 	bool		Create();
+	bool		Create(FPoller& Poller);
 	void		Destroy();
 	FOutcome	Connect(uint32 Ip, uint32 Port);
 	void		Disconnect();
@@ -402,6 +405,18 @@ bool FSocket::Create()
 	Socket_SetSockOpt(Socket, IPPROTO_TCP, TCP_NODELAY, &(char&)(Yes), int32(sizeof(Yes)));
 
 	Trace(Socket, ETrace::SocketCreate);
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool FSocket::Create(FPoller& Poller)
+{
+	if (!Create())
+	{
+		return false;
+	}
+
+	Poller.Register(Socket);
 	return true;
 }
 

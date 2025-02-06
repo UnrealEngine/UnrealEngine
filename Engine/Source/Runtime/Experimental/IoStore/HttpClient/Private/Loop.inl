@@ -740,7 +740,7 @@ public:
 	void				Unwait()			{ check(bWaiting); bWaiting = false; }
 	FWaiter				GetWaiter() const;
 	bool				Tick(FTickState& State);
-	void				TickSend(FTickState& State, FHost& Host);
+	void				TickSend(FTickState& State, FHost& Host, FPoller& Poller);
 	void				Fail(FTickState& State, const char* Reason);
 
 private:
@@ -919,7 +919,7 @@ void FPeerGroup::RecvInternal(FTickState& State)
 		return;
 	}
 
-	Peer = FPeerType();
+	Peer = FHttpPeer();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -980,7 +980,7 @@ bool FPeerGroup::Tick(FTickState& State)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void FPeerGroup::TickSend(FTickState& State, FHost& Host)
+void FPeerGroup::TickSend(FTickState& State, FHost& Host, FPoller& Poller)
 {
 	// This path is only for those that are idle and have nothing to do
 	if (Send != nullptr || Recv != nullptr)
@@ -1007,7 +1007,7 @@ void FPeerGroup::TickSend(FTickState& State, FHost& Host)
 		FOutcome Outcome = FOutcome::None();
 
 		FSocket Socket;
-		if (Socket.Create())
+		if (Socket.Create(Poller))
 		{
 			Outcome = Host.Connect(Socket);
 		}
@@ -1172,7 +1172,7 @@ void FHostGroup::Tick(FTickState& State)
 				break;
 			}
 
-			Group.TickSend(State, Host);
+			Group.TickSend(State, Host, Poller);
 		}
 	}
 
