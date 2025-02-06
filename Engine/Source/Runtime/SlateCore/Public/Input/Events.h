@@ -926,7 +926,7 @@ public:
 		, PointerIndex(0)
 		, TouchpadIndex(0)
 		, Force(1.0f)
-		, bIsTouchEvent(false)
+		, bIsTouchEvent(InGestureType != EGestureEvent::None)
 		, GestureType(InGestureType)
 		, WheelOrGestureDelta(InGestureDelta)
 		, bIsDirectionInvertedFromDevice(bInIsDirectionInvertedFromDevice)
