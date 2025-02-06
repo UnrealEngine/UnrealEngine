@@ -3,12 +3,10 @@
 #include "MuCO/CustomizableObject.h"
 
 #include "Algo/Copy.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "Async/AsyncFileHandle.h"
 #include "EdGraph/EdGraph.h"
 #include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
-#include "Engine/SkeletalMeshLODSettings.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/Skeleton.h"
 #include "Engine/AssetUserData.h"
@@ -17,7 +15,6 @@
 #include "Input/Reply.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Materials/MaterialInterface.h"
-#include "Misc/DataValidation.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "MuCO/CustomizableObjectInstance.h"
@@ -29,7 +26,6 @@
 #include "MuCO/ICustomizableObjectModule.h"
 #include "MuCO/MutableProjectorTypeUtils.h"
 #include "MuCO/UnrealMutableModelDiskStreamer.h"
-#include "MuCO/UnrealPortabilityHelpers.h"
 #include "MuR/Model.h"
 #include "MuR/ModelPrivate.h"
 #include "MuR/Operations.h"
@@ -40,7 +36,6 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"
 #include "MuCO/ICustomizableObjectEditorModule.h"
-#include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "Misc/MessageDialog.h"
 
 #if WITH_EDITOR
@@ -48,7 +43,6 @@
 #include "Engine/TextureLODSettings.h"
 
 #include "DerivedDataCache.h"
-#include "DerivedDataCacheInterface.h"
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataRequestOwner.h"
 #endif
@@ -2030,28 +2024,29 @@ uint8 UCustomizableObjectPrivate::GetMinLODIndex(const FName& ComponentName) con
 {
 	uint8 MinLODIdx = 0;
 
-	// Use the Scalability quality settings to determine what the MinLOD will be used
-	if (GEngine && GEngine->UseSkeletalMeshMinLODPerQualityLevels)
+	const UModelResources* LocalModelResources = GetModelResources();
+	if (LocalModelResources)
 	{
-		if (UCustomizableObjectSystem::GetInstance() != nullptr)
+		// Use the Scalability quality settings to determine what the MinLOD will be used
+		if (GEngine && GEngine->UseSkeletalMeshMinLODPerQualityLevels)
 		{
-			// Get the quality level for the skeletal meshes for the current scalability setting. The bigger the better.
-			// Value extracted from the Scalability.ini of the current platform (if found).
-			const int32 QualityLevel = UCustomizableObjectSystem::GetInstance()->GetSkeletalMeshMinLODQualityLevel();
-			
-			// Get the MinLOD to use for the target quality level. The lower the better.
-			MinLODIdx = GetPublic()->LODSettings.MinQualityLevelLOD.GetValue(QualityLevel);
+			if (UCustomizableObjectSystem::GetInstance() != nullptr)
+			{
+				// Get the quality level for the skeletal meshes for the current scalability setting. The bigger the better.
+				// Value extracted from the Scalability.ini of the current platform (if found).
+				const int32 QualityLevel = UCustomizableObjectSystem::GetInstance()->GetSkeletalMeshMinLODQualityLevel();
+				MinLODIdx = LocalModelResources->MinQualityLevelLOD.GetValue(QualityLevel);
+			}
+		}
+		else
+		{
+			MinLODIdx = LocalModelResources->MinLOD.GetValue();
 		}
 	}
-	else
-	{
-		MinLODIdx = GetPublic()->LODSettings.MinLOD.GetValue();
-	}
-
+	
 	// Get the first lod the current platform can get generated. It represents the Min LOD mutable can generate for the current platform.
 	uint8 FirstLODAvailable = 0;
 
-	const UModelResources* LocalModelResources = GetModelResources();
 	if (LocalModelResources)
 	{
 		if (const uint8* Result = LocalModelResources->ComponentFirstLODAvailable.Find(ComponentName))

@@ -3,7 +3,6 @@
 #pragma once
 
 #include "RHIDefinitions.h"
-#include "SkeletalMeshTypes.h"
 #include "MuCO/CustomizableObjectParameterTypeDefinitions.h"
 #include "MuCO/CustomizableObjectUIData.h"
 #include "MuCO/CustomizableObject_Deprecated.h"
@@ -236,7 +235,7 @@ public:
 	FInstancedStruct VersionStruct;
 #endif
 
-	// DEPRECATED, Will be per component
+	// DEPRECATED, Will be per component UE-243403
 	UPROPERTY(EditAnywhere, Category = CustomizableObject, meta = (DisplayName = "LOD Settings"))
 	FMutableLODSettings LODSettings;
 	

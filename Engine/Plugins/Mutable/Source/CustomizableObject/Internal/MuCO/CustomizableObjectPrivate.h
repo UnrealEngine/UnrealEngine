@@ -1314,6 +1314,14 @@ public:
 	UPROPERTY()
 	TArray<FName> ComponentNamesPerObjectComponent;
 
+	/** Minimum LOD to render per Platform. */
+	UPROPERTY()
+	FPerPlatformInt MinLOD;
+
+	/** Minimum LOD to render per Quality level. */
+	UPROPERTY()
+	FPerQualityLevelInt MinQualityLevelLOD;
+	
 	UPROPERTY()
 	FString ReleaseVersion;
 
