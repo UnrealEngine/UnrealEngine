@@ -16,6 +16,7 @@
 #include "SmartObjectPropertyHelpers.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "AssetRegistry/AssetData.h"
 #endif // WITH_EDITOR
 
 #include "PropertyBindingBindableStructDescriptor.h"
@@ -75,7 +76,7 @@ EDataValidationResult USmartObjectDefinition::IsDataValid(FDataValidationContext
 
 	for (const TPair<EMessageSeverity::Type, FText>& MessagePair : ValidationMessages)
 	{
-		Context.AddMessage(MessagePair.Key, MessagePair.Value);
+		Context.AddMessage(this, MessagePair.Key, MessagePair.Value);
 	}
 	
 	return CombineDataValidationResults(Result, bValid.GetValue() ? EDataValidationResult::Valid : EDataValidationResult::Invalid);
