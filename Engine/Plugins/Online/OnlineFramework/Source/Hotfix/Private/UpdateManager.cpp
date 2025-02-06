@@ -629,7 +629,7 @@ void UUpdateManager::OnApplicationHasReactivated()
 
 	if ((Now - DeactivatedTime).GetTotalSeconds() > AppSuspendedUpdateCheckTimeSeconds)
 	{
-		StartCheck();
+		StartUpdateCheck(TEXT("ApplicationReactivated"));
 	}
 }
 
