@@ -6,7 +6,7 @@
 #include "MassEntityManager.h"
 #include "MassSignalTypes.h"
 #include "Containers/StaticArray.h"
-#include "Misc/SpinLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "MassSignalProcessorBase.generated.h"
 
 class UMassSignalSubsystem;
@@ -100,6 +100,6 @@ private:
 	/** List of all the registered signal names*/
 	TArray<FName> RegisteredSignals;
 
-	UE::FSpinLock ReceivedSignalLock;
+	FTransactionallySafeRWLock ReceivedSignalLock;
 };
 

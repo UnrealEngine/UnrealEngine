@@ -42,7 +42,7 @@ void UMassSignalProcessorBase::Execute(FMassEntityManager& EntityManager, FMassE
 	{
 		// we only need to lock the part where we change the current buffer index. Once that's done the incoming signals will end up 
 		// in the other buffer
-		UE::TScopeLock<UE::FSpinLock> ScopeLock(ReceivedSignalLock);
+		UE::TRWScopeLock Lock(ReceivedSignalLock, SLT_Write);
 		CurrentFrameBufferIndex = (CurrentFrameBufferIndex + 1) % BuffersCount;
 	}
 	
@@ -145,7 +145,7 @@ void UMassSignalProcessorBase::OnSignalReceived(FName SignalName, TConstArrayVie
 	FEntitySignalRange Range;
 	Range.SignalName = SignalName;
 
-	UE::TScopeLock<UE::FSpinLock> ScopeLock(ReceivedSignalLock);
+	UE::TRWScopeLock Lock(ReceivedSignalLock, SLT_Write);
 
 	FFrameReceivedSignals& CurrentFrameBuffer = FrameReceivedSignals[CurrentFrameBufferIndex];
 
