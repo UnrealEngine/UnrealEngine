@@ -271,7 +271,7 @@ static FAutoConsoleVariableRef CVarShaderPipelineCacheDoNotPrecompileComputePSO(
 												);
 
 // Ray tracing PSOs are recorded into the cache incorrectly due to a bug.
-bool GShaderPipelineCacheDoNotPrecompileRayTracingPSO = true;
+bool GShaderPipelineCacheDoNotPrecompileRayTracingPSO = false;
 static FAutoConsoleVariableRef CVarShaderPipelineCacheDoNotPrecompileRayTracingPSO(
 	TEXT("r.ShaderPipelineCache.DoNotPrecompileRayTracingPSO"),
 	GShaderPipelineCacheDoNotPrecompileRayTracingPSO,
