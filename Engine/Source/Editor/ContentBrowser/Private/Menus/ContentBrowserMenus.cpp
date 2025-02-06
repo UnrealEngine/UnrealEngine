@@ -109,10 +109,35 @@ FDelayedAutoRegisterHelper SContentBrowser::NavigationBarMenuRegistration(
 									ContentBrowser->LegacyContentSourceWidgets->NavigationBar.ToSharedRef(),
 									FText::GetEmpty()));
 
+						ContentBrowser->LegacyContentSourceWidgets->NavigationBarSizeSwitcher->SetSizeRange(FInt16Range(static_cast<int16>(FMath::FloorToInt(NavigationPathMaxWidth))));
+
 						PathBoxEntry.WidgetData.StyleParams.SizeRule = FSizeParam::SizeRule_StretchContent;
 						PathBoxEntry.WidgetData.StyleParams.MinimumSize = NavigationPathMinWidth;
-						PathBoxEntry.WidgetData.StyleParams.MaximumSize = NavigationPathMaxWidth;
-						PathBoxEntry.WidgetData.StyleParams.DesiredWidthOverride = NavigationPathMaxWidth;
+						PathBoxEntry.WidgetData.StyleParams.MaximumSize = TAttribute<float>::Create(
+							TAttribute<float>::FGetter::CreateSPLambda(
+								ContentBrowser,
+								[SizeSwitcher = ContentBrowser->LegacyContentSourceWidgets->NavigationBarSizeSwitcher.ToWeakPtr()]() -> float
+								{
+									if (SizeSwitcher.IsValid())
+									{
+										return SizeSwitcher.Pin()->GetDesiredSizeOverride();
+									}
+
+									return 0.0f;
+								}));
+
+						PathBoxEntry.WidgetData.StyleParams.DesiredWidthOverride = TAttribute<FOptionalSize>::Create(
+							TAttribute<FOptionalSize>::FGetter::CreateSPLambda(
+								ContentBrowser,
+								[SizeSwitcher = ContentBrowser->LegacyContentSourceWidgets->NavigationBarSizeSwitcher.ToWeakPtr()]() -> FOptionalSize
+								{
+									if (SizeSwitcher.IsValid())
+									{
+										return FOptionalSize(SizeSwitcher.Pin()->GetDesiredSizeOverride());
+									}
+
+									return FOptionalSize();
+								}));
 					}
 				}
 			}));
@@ -233,14 +258,14 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
                             .Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
                             .Text(LOCTEXT("AddAssetButton", "Add"));
 
-                        InSection.AddEntry(
-                            FToolMenuEntry::InitWidget(
-                                "NewButton",
-                                NewButton,
-                                FText::GetEmpty(),
-                                true,
-                                false
-                            ));
+                    	InSection.AddEntry(
+							FToolMenuEntry::InitWidget(
+								"NewButton",
+								NewButton,
+								FText::GetEmpty(),
+								true,
+								false
+							));
                     }
                 }
             }));
@@ -302,14 +327,14 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
                                 ];
                         }
 
-                        InSection.AddEntry(
-                            FToolMenuEntry::InitWidget(
-                                "SaveButton",
-                                SaveButton.ToSharedRef(),
-                                FText::GetEmpty(),
-                                true,
-                                false
-                            ));
+                    	InSection.AddEntry(
+							FToolMenuEntry::InitWidget(
+								"SaveButton",
+								SaveButton.ToSharedRef(),
+								FText::GetEmpty(),
+								true,
+								false
+							));
                     }
                 }
             }));
@@ -382,10 +407,36 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
                                     ContentBrowser->LegacyContentSourceWidgets->SearchBoxPtr.ToSharedRef(),
                                     FText::GetEmpty()));
 
-                            SearchBoxEntry.WidgetData.StyleParams.SizeRule = FSizeParam::SizeRule_StretchContent;
-                            SearchBoxEntry.WidgetData.StyleParams.MinimumSize = SearchBoxMinWidth;
-                            SearchBoxEntry.WidgetData.StyleParams.MaximumSize = SearchBoxMaxWidth;
-                            SearchBoxEntry.WidgetData.StyleParams.DesiredWidthOverride = SearchBoxMaxWidth;
+                        	ContentBrowser->LegacyContentSourceWidgets->SearchBoxSizeSwitcher->SetSizeRange(FInt16Range(static_cast<int16>(FMath::FloorToInt(SearchBoxMaxWidth))));
+
+							SearchBoxEntry.WidgetData.StyleParams.SizeRule = FSizeParam::SizeRule_StretchContent;
+                        	SearchBoxEntry.WidgetData.StyleParams.FillSize = 1.0f;
+							SearchBoxEntry.WidgetData.StyleParams.MinimumSize = SearchBoxMinWidth;
+							SearchBoxEntry.WidgetData.StyleParams.MaximumSize = TAttribute<float>::Create(
+								TAttribute<float>::FGetter::CreateSPLambda(
+									ContentBrowser,
+									[SizeSwitcher = ContentBrowser->LegacyContentSourceWidgets->SearchBoxSizeSwitcher.ToWeakPtr()]() -> float
+									{
+										if (SizeSwitcher.IsValid())
+										{
+											return SizeSwitcher.Pin()->GetDesiredSizeOverride();
+										}
+
+										return 0.0f;
+									}));
+
+                        	SearchBoxEntry.WidgetData.StyleParams.DesiredWidthOverride = TAttribute<FOptionalSize>::Create(
+                        		TAttribute<FOptionalSize>::FGetter::CreateSPLambda(
+                        			ContentBrowser,
+                        			[SizeSwitcher = ContentBrowser->LegacyContentSourceWidgets->SearchBoxSizeSwitcher.ToWeakPtr()]() -> FOptionalSize
+                        			{
+                        				if (SizeSwitcher.IsValid())
+                        				{
+                        					return FOptionalSize(SizeSwitcher.Pin()->GetDesiredSizeOverride());
+                        				}
+
+                        				return FOptionalSize();
+                        			}));
                         }
                     }
                 }));

@@ -53,7 +53,7 @@ namespace UE::Editor::ContentBrowser::Private
 			const int16 CurrentSubjectWidgetDesiredSize = static_cast<int16>(FMath::FloorToInt(SubjectWidget->GetDesiredSize()[Axis - 1] - UE_KINDA_SMALL_NUMBER));
 			const int16 MaxSize =
 				MaxSizeReferenceWidget.IsValid()
-				? static_cast<int16>(FMath::FloorToInt(MaxSizeReferenceWidget->GetCachedGeometry().GetLocalSize()[Axis - 1] - UE_KINDA_SMALL_NUMBER))
+				? static_cast<int16>(FMath::FloorToInt(MaxSizeReferenceWidget->GetDesiredSize()[Axis - 1] - UE_KINDA_SMALL_NUMBER))
 				: SizeRange.GetUpperBound().GetValue();
 
 			// Check if the subject or reference widget (max size) has changed

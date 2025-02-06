@@ -3380,10 +3380,26 @@ TSharedRef<SWidget> SContentBrowser::CreateLegacyAssetViewWidgets()
 			.Size(0.8f);
 		}
 
-		LegacyContentSourceWidgets->NavigationToolBarWidget = CreateNavigationToolBar(&InitConfig);
+		LegacyContentSourceWidgets->SearchBoxSizeSwitcher = MakeShared<TWidgetDesiredSizeSwitcher<EAxis::X>>(
+			LegacyContentSourceWidgets->SearchBoxPtr,
+			nullptr,
+			FInt16Range(100)); // @note: this is overridden in menu registration
+
+		TSharedRef<SWidget> ToolBarWidget = CreateToolBar(&InitConfig);
+
+		LegacyContentSourceWidgets->SearchBoxSizeSwitcher->SetMaxSizeReferenceWidget(ToolBarWidget.ToSharedPtr());
 
 		TSharedPtr<SBox> AssetViewNavigationToolBarContainer = nullptr;
 		TSharedPtr<SBox> SourceTreeAndAssetViewNavigationToolBarContainer = nullptr;
+
+		LegacyContentSourceWidgets->NavigationBarSizeSwitcher = MakeShared<TWidgetDesiredSizeSwitcher<EAxis::X>>(
+			LegacyContentSourceWidgets->NavigationBar,
+			nullptr,
+			FInt16Range(100)); // @note: this is overridden in menu registration
+
+		LegacyContentSourceWidgets->NavigationToolBarWidget = CreateNavigationToolBar(&InitConfig);
+
+		LegacyContentSourceWidgets->NavigationBarSizeSwitcher->SetMaxSizeReferenceWidget(LegacyContentSourceWidgets->NavigationToolBarWidget);
 
 		FinalWidget = 
 		SNew(SVerticalBox)
@@ -3471,7 +3487,7 @@ TSharedRef<SWidget> SContentBrowser::CreateLegacyAssetViewWidgets()
 									.VAlign(VAlign_Center)
 									.Padding(5, 0, 0, 0)
 									[
-										CreateToolBar(&InitConfig)
+										ToolBarWidget
 									]
 
 									+ SHorizontalBox::Slot()
@@ -3509,6 +3525,7 @@ TSharedRef<SWidget> SContentBrowser::CreateLegacyAssetViewWidgets()
 								.BorderImage(bIsDrawer ? FStyleDefaults::GetNoBrush() : FAppStyle::Get().GetBrush("Brushes.Panel"))
 								[
 									SAssignNew(AssetViewNavigationToolBarContainer, SBox)
+									.HAlign(HAlign_Fill)
 									.Padding(0)
 									[
 										LegacyContentSourceWidgets->NavigationToolBarWidget.ToSharedRef()

@@ -28,6 +28,7 @@
 #include "Widgets/Navigation/SBreadcrumbTrail.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/ParentWidgetSwitcher.h"
+#include "Widgets/WidgetSizeSwitcher.h"
 
 namespace UE::Editor::ContentBrowser
 {
@@ -708,7 +709,10 @@ private:
 		
 		/** The text box used to search for assets */
 		TSharedPtr<SAssetSearchBox> SearchBoxPtr;
-		
+
+		/** Handles the search box sizing within the toolbar */
+		TSharedPtr<UE::Editor::ContentBrowser::Private::TWidgetDesiredSizeSwitcher<EAxis::X>> SearchBoxSizeSwitcher;
+
 		/** Combine breadcrumb/text-box widget for showing & changing location */
 		TSharedPtr<SNavigationBar> NavigationBar;
 
@@ -731,6 +735,9 @@ private:
 		
 		/** Handles the navigation bar location switching */
 		TSharedPtr<UE::Editor::ContentBrowser::Private::TWidgetSizeParentSwitcher<Orient_Horizontal>> NavigationToolBarParentSwitcher;
+
+		/** Handles the navigation bar sizing within the navigation toolbar */
+		TSharedPtr<UE::Editor::ContentBrowser::Private::TWidgetDesiredSizeSwitcher<EAxis::X>> NavigationBarSizeSwitcher;
 
 		/** The number of fixed slots in the splitter, slots after this number are collection view slots */
 		int32 SourceTreeSplitterNumFixedSlots = 0;
