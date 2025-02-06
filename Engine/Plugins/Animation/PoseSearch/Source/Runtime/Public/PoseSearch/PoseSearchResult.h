@@ -92,6 +92,9 @@ struct FSearchResult
 			AssetTime == Other.AssetTime &&
 			bIsContinuingPoseSearch == Other.bIsContinuingPoseSearch;
 	}
+
+	// Experimental, this feature might be removed without warning, not for production use
+	static const FSearchResult DefaultSearchResult;
 };
 
 } // namespace UE::PoseSearch

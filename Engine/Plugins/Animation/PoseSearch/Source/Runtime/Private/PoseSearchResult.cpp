@@ -9,6 +9,9 @@
 namespace UE::PoseSearch
 {
 
+// Experimental, this feature might be removed without warning, not for production use
+const FSearchResult FSearchResult::DefaultSearchResult;
+
 void FSearchResult::Update(float NewAssetTime)
 {
 	if (IsValid())
