@@ -167,7 +167,7 @@ namespace PerfSummaries
 					}
 
 					// Requires capture event metricSuffix and summary metricPrefix to be something, otherwise no metric data will be written
-					if (metricPrefix.Length > 0 && capturePoint.metricSuffix.Length > 0)
+					if (rowData != null && metricPrefix.Length > 0 && capturePoint.metricSuffix.Length > 0)
 					{
 						rowData.Add(SummaryTableElement.Type.SummaryTableMetric, metricPrefix + "_" + baseStatName + "_" + capturePoint.metricSuffix, (double)value);
 					}
