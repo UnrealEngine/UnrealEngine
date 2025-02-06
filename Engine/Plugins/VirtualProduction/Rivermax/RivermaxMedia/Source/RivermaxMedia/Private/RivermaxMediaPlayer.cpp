@@ -947,11 +947,6 @@ namespace UE::RivermaxMedia
 
 		while (true)
 		{
-			if (!IsReadyToPlay())
-			{
-				return false;
-			}
-
 			// Our goal here is to wait until the expected frame is available to be used (received) unless there is a timeout
 			if (WaitConditionFunction(Sample))
 			{

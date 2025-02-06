@@ -52,13 +52,12 @@ namespace UE::RivermaxMedia
 		virtual void InitializePoolable() override {};
 		virtual void ShutdownPoolable() override 
 		{
+			// When ShutdownPoolable is called, it means that that the sample is returned back to the pool or it is done being rendered.
+			// We should never be in the state where this awaits GPU transfer while being released.
+			checkf(IsAwaitingForGPUTransfer() == false, TEXT("This Sample is still transferring data to GPU. If this hits, something went wrong."));
 			// This means that the sample is being held and managed by the Player
 			FScopeLock Lock(&StateChangeCriticalSecion);
 
-			while (IsAwaitingForGPUTransfer())
-			{
-				FPlatformProcess::SleepNoStats(0.);
-			}
 
 			// When this sample is returned back to the pool, it means that it is done rendering and is released from sample container.
 			SetReceptionState(IRivermaxSample::ESampleState::ReadyForReception);
@@ -118,7 +117,7 @@ namespace UE::RivermaxMedia
 
 	public:
 		/** Locked memory of gpu buffer when uploading */
-		void* LockedMemory = nullptr;
+		std::atomic<void*> LockedMemory = nullptr;
 
 		/** Write fence enqueued after sample conversion to know when it's ready to be reused */
 		FGPUFenceRHIRef SampleConversionFence;
