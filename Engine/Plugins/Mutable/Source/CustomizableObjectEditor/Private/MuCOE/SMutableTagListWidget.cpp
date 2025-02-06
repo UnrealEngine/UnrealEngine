@@ -44,7 +44,7 @@ void SMutableTagComboBox::Construct(const FArguments& InArgs)
 		.ButtonStyle(FAppStyle::Get(), "NoBorder")
 		.MenuButtonBrush(InArgs._MenuButtonBrush)
 		.OnSelectionChanged(InArgs._OnSelectionChanged)
-		.ForegroundColor(FSlateColor::UseSubduedForeground())
+		.ForegroundColor(FSlateColor(FLinearColor(.35f, .35f, .35f)))
 		.Content()
 		[
 			InArgs._Content.Widget
@@ -478,7 +478,7 @@ TSharedRef<ITableRow> SMutableTagListWidget::GenerateTagListItemRow(TSharedPtr<F
 						[
 							SNew(SImage)
 								.Image(FAppStyle::GetBrush(TEXT("Icons.MinusCircle")))
-								.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+								.ColorAndOpacity(FSlateColor(FLinearColor(.35f, .35f, .35f)))
 						]
 				]
 		];
