@@ -14,6 +14,10 @@ public class LiveLinkHubTarget : TargetRules
 	[CommandLine("-SingleModulePlatform")]
 	public bool bSingleModulePlatform = false;
 
+	// Whether to enable building Capture Manager plugin.
+	[CommandLine("-EnableCaptureManagerPlugin=")]
+	public bool bEnableCaptureManagerPlugin = true;
+
 	// Whether to enable building MetaHuman LiveLink plugin.
 	[CommandLine("-EnableMetaHumanLiveLinkPlugin=")]
 	public bool bEnableMetaHumanLiveLinkPlugin = false;
@@ -57,9 +61,16 @@ public class LiveLinkHubTarget : TargetRules
 			"LiveLinkExampleDevice",
 
 			"LiveLinkOpenVR",
-
-			"CaptureManagerApp"
 		});
+
+		if (bEnableCaptureManagerPlugin)
+		{
+			OptionalPlugins.AddRange(new string[]
+			{
+				"CaptureManagerApp",
+				"CaptureManagerCore"
+			});
+		}
 
 		if (bEnableMetaHumanLiveLinkPlugin)
 		{
