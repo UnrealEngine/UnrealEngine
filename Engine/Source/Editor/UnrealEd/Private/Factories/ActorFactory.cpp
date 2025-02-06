@@ -584,11 +584,11 @@ FQuat UActorFactoryStaticMesh::AlignObjectToSurfaceNormal(const FVector& InSurfa
 UActorFactoryBasicShape
 -----------------------------------------------------------------------------*/
 
-const FSoftObjectPath UActorFactoryBasicShape::BasicCube("/Engine/BasicShapes/Cube", "Cube", {});
-const FSoftObjectPath UActorFactoryBasicShape::BasicSphere("/Engine/BasicShapes/Sphere", "Sphere", {});
-const FSoftObjectPath UActorFactoryBasicShape::BasicCylinder("/Engine/BasicShapes/Cylinder", "Cylinder", {});
-const FSoftObjectPath UActorFactoryBasicShape::BasicCone("/Engine/BasicShapes/Cone", "Cone", {});
-const FSoftObjectPath UActorFactoryBasicShape::BasicPlane("/Engine/BasicShapes/Plane", "Plane", {});
+const FSoftObjectPath UActorFactoryBasicShape::BasicCube(FTopLevelAssetPath("/Engine/BasicShapes/Cube", "Cube"));
+const FSoftObjectPath UActorFactoryBasicShape::BasicSphere(FTopLevelAssetPath("/Engine/BasicShapes/Sphere", "Sphere"));
+const FSoftObjectPath UActorFactoryBasicShape::BasicCylinder(FTopLevelAssetPath("/Engine/BasicShapes/Cylinder", "Cylinder"));
+const FSoftObjectPath UActorFactoryBasicShape::BasicCone(FTopLevelAssetPath("/Engine/BasicShapes/Cone", "Cone"));
+const FSoftObjectPath UActorFactoryBasicShape::BasicPlane(FTopLevelAssetPath("/Engine/BasicShapes/Plane", "Plane"));
 
 UActorFactoryBasicShape::UActorFactoryBasicShape(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

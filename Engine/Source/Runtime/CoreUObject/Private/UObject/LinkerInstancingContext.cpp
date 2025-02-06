@@ -401,7 +401,7 @@ bool FLinkerInstancedPackageMap::FixupSoftObjectPath(FSoftObjectPath& InOutSoftO
 	{
 		if (FName LongPackageName = InOutSoftObjectPath.GetLongPackageFName(), RemappedPackage = RemapPackage(LongPackageName); RemappedPackage != LongPackageName)
 		{
-			InOutSoftObjectPath = FSoftObjectPath(RemappedPackage, InOutSoftObjectPath.GetAssetFName(), InOutSoftObjectPath.GetSubPathString());
+			InOutSoftObjectPath = FSoftObjectPath(FTopLevelAssetPath(RemappedPackage, InOutSoftObjectPath.GetAssetFName()), InOutSoftObjectPath.GetSubPathString());
 			return true;
 		}
 		else if (!GeneratedPackagesFolder.IsEmpty())

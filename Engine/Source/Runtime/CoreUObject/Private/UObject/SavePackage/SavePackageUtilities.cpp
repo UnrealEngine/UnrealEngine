@@ -801,7 +801,7 @@ void HarvestCookRuntimeDependencies(FObjectSaveContextData& Data, UObject* Harve
 			// Ignore native imports; we don't need to mark them for cooking
 			continue;
 		}
-		FSoftObjectPath PackageSoftPath(PackageName, NAME_None, FString());
+		FSoftObjectPath PackageSoftPath(FTopLevelAssetPath(PackageName, NAME_None));
 		Data.CookRuntimeDependencies.Add(MoveTemp(PackageSoftPath));
 	}
 }

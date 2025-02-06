@@ -398,7 +398,7 @@ FSoftObjectPath FAssetData::GetSoftObjectPath() const
 {
 	if (IsTopLevelAsset())
 	{
-		return FSoftObjectPath::ConstructFromPackageAsset(PackageName, AssetName);
+		return FSoftObjectPath::ConstructFromAssetPath(FTopLevelAssetPath(PackageName, AssetName));
 	}
 	else
 	{

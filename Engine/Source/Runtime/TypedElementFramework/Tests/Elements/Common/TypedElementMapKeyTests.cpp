@@ -8,7 +8,7 @@
 namespace UE::Editor::DataStorage::Tests::Private
 {
 	FName TestFName = FName("FMapKey_TestName");
-	FSoftObjectPath TestPath = FSoftObjectPath(FName("FMapKey_TestPackage"), FName("FMapKey_TestAsset"), TEXT("FMapKey_TestSubPath"));
+	FSoftObjectPath TestPath(FTopLevelAssetPath(FName("FMapKey_TestPackage"), FName("FMapKey_TestAsset")), TEXT("FMapKey_TestSubPath"));
 
 	void CopyKeyTest(const FMapKey& Original)
 	{

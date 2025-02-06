@@ -2297,7 +2297,7 @@ FDependsNode* FAssetRegistryState::ResolveRedirector(FDependsNode* InDependency,
 							return; // Already looked at this dependency node
 						}
 						const FAssetIdentifier& AssetId = InDepends->GetIdentifier();
-						FSoftObjectPath AssetPath(AssetId.PackageName, AssetId.ObjectName, FString());
+						FSoftObjectPath AssetPath(FTopLevelAssetPath(AssetId.PackageName, AssetId.ObjectName), FString());
 						if (InAllowedAssets.Contains(FCachedAssetKey(AssetPath)))
 						{
 							// This asset is in the allowed asset list, so take this as the redirect target

@@ -110,7 +110,7 @@ void UInterchangeSceneImportAsset::OnPostWorldRename(UWorld* World)
 		if(ensure(FactoryNode))
 		{
 			const FString DisplayName = FactoryNode->GetDisplayLabel();
-			const FSoftObjectPath ObjectPath{ FName(NewWorldPath), FName(NewWorldName), NewPrefix + DisplayName };
+			const FSoftObjectPath ObjectPath{ FTopLevelAssetPath(FName(NewWorldPath), FName(NewWorldName)), NewPrefix + DisplayName };
 
 			FactoryNode->SetCustomReferenceObject(ObjectPath);
 			SceneObjects.Add(ObjectPath, UniqueID);
@@ -224,7 +224,7 @@ void UInterchangeSceneImportAsset::UpdateSceneObjects()
 UObject* UInterchangeSceneImportAsset::GetSceneObject(const FString& PackageName, const FString& AssetName, const FString& SubPathString) const
 {
 #if WITH_EDITORONLY_DATA
-	const FSoftObjectPath ObjectPath(FName(PackageName), FName(AssetName), SubPathString);
+	const FSoftObjectPath ObjectPath( FTopLevelAssetPath(FName(PackageName), FName(AssetName)), SubPathString);
 	const FName ObjectSubPathBaseName = FActorSpawnUtils::GetBaseName(*SubPathString);
 
 	UObject* SceneObject = nullptr;
@@ -282,7 +282,7 @@ UObject* UInterchangeSceneImportAsset::GetSceneObject(const FString& PackageName
 const UInterchangeFactoryBaseNode* UInterchangeSceneImportAsset::GetFactoryNode(const FString& PackageName, const FString& AssetName, const FString& SubPathString) const
 {
 #if WITH_EDITORONLY_DATA
-	const FSoftObjectPath ObjectPath(FName(PackageName), FName(AssetName), SubPathString);
+	const FSoftObjectPath ObjectPath(FTopLevelAssetPath(FName(PackageName), FName(AssetName)), SubPathString);
 	return GetFactoryNode(ObjectPath);
 #else
 	return nullptr;

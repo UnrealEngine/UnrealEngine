@@ -35,17 +35,27 @@ FName FSoftObjectPath::NAME_Untracked(TEXT("Untracked"));
 /** Static methods for more meaningful construction sites. */
 FSoftObjectPath FSoftObjectPath::ConstructFromPackageAssetSubpath(FName InPackageName, FName InAssetName, const FString& InSubPathString)
 {
-	return FSoftObjectPath(InPackageName, InAssetName, InSubPathString);
+	return FSoftObjectPath(FTopLevelAssetPath(InPackageName, InAssetName), InSubPathString);
 }
 
 FSoftObjectPath FSoftObjectPath::ConstructFromPackageAssetSubpath(FName InPackageName, FName InAssetName, FString&& InSubPathString)
 {
-	return FSoftObjectPath(InPackageName, InAssetName, MoveTemp(InSubPathString));
+	return FSoftObjectPath(FTopLevelAssetPath(InPackageName, InAssetName), MoveTemp(InSubPathString));
 }
 
 FSoftObjectPath FSoftObjectPath::ConstructFromPackageAsset(FName InPackageName, FName InAssetName)
 {
-	return FSoftObjectPath(InPackageName, InAssetName, {});
+	return FSoftObjectPath(FTopLevelAssetPath(InPackageName, InAssetName), {});
+}
+
+FSoftObjectPath FSoftObjectPath::ConstructFromAssetPathAndSubpath(FTopLevelAssetPath InAssetPath, const FString& InSubPathString)
+{
+	return FSoftObjectPath(InAssetPath, InSubPathString);
+}
+
+FSoftObjectPath FSoftObjectPath::ConstructFromAssetPathAndSubpath(FTopLevelAssetPath InAssetPath, FString&& InSubPathString)
+{
+	return FSoftObjectPath(InAssetPath, MoveTemp(InSubPathString));
 }
 
 FSoftObjectPath FSoftObjectPath::ConstructFromAssetPath(FTopLevelAssetPath InAssetPath)

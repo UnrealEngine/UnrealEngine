@@ -545,7 +545,7 @@ bool FPackageReader::ReadLinkerObjects(TMap<FSoftObjectPath, FObjectData>& OutEx
 	{
 		FObjectData Data;
 		const FObjectImport& Import = ImportMap[Index];
-		Data.ClassPath = FSoftObjectPath::ConstructFromPackageAsset(Import.ClassPackage, Import.ClassName);
+		Data.ClassPath = FSoftObjectPath::ConstructFromAssetPath(FTopLevelAssetPath(Import.ClassPackage, Import.ClassName));
 		Data.bUsedInGame = ImportUsedInGame[Index];
 		OutImports.Add(ImportsPaths[Index], MoveTemp(Data));
 	}
@@ -1510,25 +1510,27 @@ void FPackageReader::ConvertLinkerTableToPaths(FName InPackageName, TArray<FObje
 			{
 				if (Index.IsExport())
 				{
-					Result = FSoftObjectPath::ConstructFromPackageAsset(InPackageName, ObjectName);
+					Result = FSoftObjectPath::ConstructFromAssetPath(FTopLevelAssetPath( InPackageName, ObjectName));
 				}
 				else
 				{
-					Result = FSoftObjectPath::ConstructFromPackageAsset(ObjectName, NAME_None);
+					Result = FSoftObjectPath::ConstructFromAssetPath(FTopLevelAssetPath(ObjectName, NAME_None));
 				}
 			}
 			else if (ParentPath.GetAssetFName().IsNone())
 			{
-				Result = FSoftObjectPath::ConstructFromPackageAsset(ParentPath.GetLongPackageFName(), ObjectName);
+				Result = FSoftObjectPath::ConstructFromAssetPath(FTopLevelAssetPath(ParentPath.GetLongPackageFName(), ObjectName));
 			}
 			else if (ParentPath.GetSubPathString().IsEmpty())
 			{
-				Result = FSoftObjectPath(ParentPath.GetLongPackageFName(), ParentPath.GetAssetFName(),
+				Result = FSoftObjectPath::ConstructFromAssetPathAndSubpath(
+					FTopLevelAssetPath(ParentPath.GetLongPackageFName(), ParentPath.GetAssetFName()),
 					ObjectName.ToString());
 			}
 			else
 			{
-				Result = FSoftObjectPath(ParentPath.GetLongPackageFName(), ParentPath.GetAssetFName(),
+				Result = FSoftObjectPath::ConstructFromAssetPathAndSubpath(
+					FTopLevelAssetPath(ParentPath.GetLongPackageFName(), ParentPath.GetAssetFName()),
 					ParentPath.GetSubPathString() + TEXT(".") + ObjectName.ToString());
 			}
 		}

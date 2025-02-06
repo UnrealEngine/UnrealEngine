@@ -233,7 +233,7 @@ void FDiagnostics::AnalyzeHiddenDependencies(UCookOnTheFlyServer& COTFS, FPackag
 		if (Resave.Realms[0].bValid)
 		{
 			FPackageReaderResults& Realm = Resave.Realms[0];
-			FSoftObjectPath PackagePath(UnsolicitedPackageName, NAME_None, FString());
+			FSoftObjectPath PackagePath(FTopLevelAssetPath(UnsolicitedPackageName, NAME_None), FString());
 			FSoftObjectPath PackageClassPath(UPackage::StaticClass());
 			bool bIsImportOfResavedPackage = false;
 			bool bIsEditorOnlyImportOfResavedPackage = false;

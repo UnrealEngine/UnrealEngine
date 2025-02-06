@@ -149,7 +149,7 @@ void UContentBrowserAliasDataSource::CompileFilter(const FName InPath, const FCo
 							{
 								if (const FAliasData* AliasData = AllAliases.Find(FContentBrowserUniqueAlias(ObjectPath, Alias)))
 								{
-									Callback(FSoftObjectPath::ConstructFromPackageAsset(AliasData->PackageName, AliasData->AssetData.AssetName));
+									Callback(FSoftObjectPath::ConstructFromAssetPath(FTopLevelAssetPath(AliasData->PackageName, AliasData->AssetData.AssetName)));
 								}
 							}
 						}

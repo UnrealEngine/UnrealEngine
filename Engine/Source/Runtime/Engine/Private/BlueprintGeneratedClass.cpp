@@ -2601,7 +2601,7 @@ void UBlueprintGeneratedClass::Serialize(FArchive& Ar)
 				// Ignore native imports; we don't need to mark them for cooking
 				continue;
 			}
-			FSoftObjectPath PackageSoftPath(PackageName, NAME_None, FString());
+			FSoftObjectPath PackageSoftPath(FTopLevelAssetPath(PackageName, NAME_None));
 			Ar << PackageSoftPath;
 		}
 	}

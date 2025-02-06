@@ -209,7 +209,7 @@ private:
 				PathBuilder << AssetNameBuilder.ToView();
 				PackageName = FName(PathBuilder.ToView());
 			}
-			ObjectPath = FSoftObjectPath(PackageName, FName(AssetNameBuilder.ToView()), {});
+			ObjectPath = FSoftObjectPath(FTopLevelAssetPath(PackageName, FName(AssetNameBuilder.ToView())));
 		}
 
 		/** The source asset for this alias */
