@@ -26,6 +26,8 @@ class UGameFeatureOptionalContentInstaller : public UObject, public IGameFeature
 
 public:
 	static GAMEFEATURES_API TMulticastDelegate<void(const FString& PluginName, const UE::GameFeatures::FResult&)> OnOptionalContentInstalled;
+	static GAMEFEATURES_API TMulticastDelegate<void()> OnOptionalContentInstallStarted;
+	static GAMEFEATURES_API TMulticastDelegate<void()> OnOptionalContentInstallFinished;
 
 public:
 	virtual void BeginDestroy() override;
@@ -37,6 +39,8 @@ public:
 	void GAMEFEATURES_API UninstallContent();
 
 	void GAMEFEATURES_API EnableCellularDownloading(bool bEnable);
+	
+	bool GAMEFEATURES_API HasOngoingInstalls() const;
 
 private:
 	bool UpdateContent(const FString& PluginName, bool bIsPredownload);

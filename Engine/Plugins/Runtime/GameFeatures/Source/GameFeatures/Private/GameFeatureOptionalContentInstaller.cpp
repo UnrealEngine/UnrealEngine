@@ -22,6 +22,8 @@ namespace GameFeatureOptionalContentInstaller
 }
 
 TMulticastDelegate<void(const FString& PluginName, const UE::GameFeatures::FResult&)> UGameFeatureOptionalContentInstaller::OnOptionalContentInstalled;
+TMulticastDelegate<void()> UGameFeatureOptionalContentInstaller::OnOptionalContentInstallStarted;
+TMulticastDelegate<void()> UGameFeatureOptionalContentInstaller::OnOptionalContentInstallFinished;
 
 void UGameFeatureOptionalContentInstaller::BeginDestroy()
 {
@@ -89,6 +91,11 @@ void UGameFeatureOptionalContentInstaller::EnableCellularDownloading(bool bEnabl
 	}
 }
 
+bool UGameFeatureOptionalContentInstaller::HasOngoingInstalls() const
+{
+	return ActiveGFPInstalls.Num() > 0;
+}
+
 bool UGameFeatureOptionalContentInstaller::UpdateContent(const FString& PluginName, bool bIsPredownload)
 {
 	TArray<FName> Bundles = GetOptionalBundlePredicate(PluginName);
@@ -145,6 +152,11 @@ bool UGameFeatureOptionalContentInstaller::UpdateContent(const FString& PluginNa
 	FInstallBundleRequestInfo& Request =  MaybeRequest.GetValue();
 	if (!Request.BundlesEnqueued.IsEmpty())
 	{
+		if (ActiveGFPInstalls.Num() == 0)
+    	{
+    		OnOptionalContentInstallStarted.Broadcast();
+    	}
+	
 		FGFPInstall& Pending = ActiveGFPInstalls.FindOrAdd(PluginName);
 
 		if (!Pending.CallbackHandle.IsValid())
@@ -240,6 +252,11 @@ void UGameFeatureOptionalContentInstaller::OnContentInstalled(FInstallBundleRequ
 		// book keeping
 		IInstallBundleManager::InstallBundleCompleteDelegate.Remove(GFPInstall.CallbackHandle);
 		ActiveGFPInstalls.Remove(PluginName);
+
+		if (ActiveGFPInstalls.Num() == 0)
+		{
+			OnOptionalContentInstallFinished.Broadcast();
+		}
 	}
 }
 
