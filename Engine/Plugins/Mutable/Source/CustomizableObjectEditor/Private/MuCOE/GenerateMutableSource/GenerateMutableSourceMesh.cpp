@@ -2284,8 +2284,6 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 		return nullptr;
 	}
 
-	GenerationContext.AddParticipatingObject(InSkeletalMesh.ToSoftObjectPath());
-
 	// Prepare the data that is needed for the core mesh conversion.
 	FMutableSourceMeshData Source;
 	Source.Mesh = InSkeletalMesh;
@@ -2339,7 +2337,6 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 				const UClass* AssetClass = Dep.GetClass(EResolveClass::Yes);
 				if (AssetClass == USkeleton::StaticClass())
 				{
-					GenerationContext.AddParticipatingObject(Dep.GetSoftObjectPath());
 					bSkeletonFound = true;
 				}
 			}
@@ -2360,8 +2357,6 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 				const UClass* AssetClass = Dep.GetClass(EResolveClass::Yes);
 				if (AssetClass->ImplementsInterface(UClothingAssetCommon::StaticClass()))
 				{
-					GenerationContext.AddParticipatingObject(Dep.GetSoftObjectPath());
-
 					TArray<FAssetData> ClothAssets;
 					{
 						TArray<FName> ClothPackageDependencies;
@@ -2376,15 +2371,6 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 							}
 						}
 						AssetRegistryModule.Get().GetAssets(ClothFilter, ClothAssets);
-					}
-
-					for (const FAssetData& ClothDep : ClothAssets)
-					{
-						const UClass* ClothAssetClass = ClothDep.GetClass(EResolveClass::Yes);
-						if (ClothAssetClass->ImplementsInterface(UPhysicsAsset::StaticClass()))
-						{
-							GenerationContext.AddParticipatingObject(ClothDep.GetSoftObjectPath());
-						}
 					}
 				}
 			}
@@ -2416,8 +2402,6 @@ TSharedPtr<mu::FMesh> ConvertStaticMeshToMutable(const UStaticMesh* StaticMesh, 
 		GenerationContext.Log(FText::FromString(Msg), CurrentNode, EMessageSeverity::Warning);
 		return nullptr;
 	}
-
-	GenerationContext.AddParticipatingObject(*StaticMesh);
 
 	TSharedPtr<mu::FMesh> MutableMesh = MakeShared<mu::FMesh>();
 
@@ -3499,7 +3483,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 		mu::NodeMeshConstantPtr MeshNode = new mu::NodeMeshConstant();
 		Result = MeshNode;
 
-		GenerationContext.LoadObject(TypedNodeSkel->SkeletalMesh, true);
+		GenerationContext.LoadObject(TypedNodeSkel->SkeletalMesh);
 		if (TypedNodeSkel->SkeletalMesh)
 		{
 			int32 LODIndexConnected = -1; // LOD which the pin is connected to
@@ -3522,8 +3506,6 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 			if (!TypedNodeSkel->AnimInstance.IsNull())
 			{
-				GenerationContext.AddParticipatingObject(TypedNodeSkel->AnimInstance);
-
 				FName SlotIndex = TypedNodeSkel->AnimBlueprintSlotName;
 				const int32 AnimInstanceIndex = GenerationContext.AnimBPAssets.AddUnique(TypedNodeSkel->AnimInstance);
 
@@ -3578,14 +3560,6 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 			if (MutableMesh)
 			{
 				MeshNode->SetValue(MutableMesh);
-
-				if (TypedNodeSkel->SkeletalMesh->GetPhysicsAsset() && 
-					MutableMesh->GetPhysicsBody() && 
-					MutableMesh->GetPhysicsBody()->GetBodyCount())
-				{
-					TSoftObjectPtr<UPhysicsAsset> PhysicsAsset = TypedNodeSkel->SkeletalMesh->GetPhysicsAsset();
-					GenerationContext.AddParticipatingObject(*PhysicsAsset);
-				}
 
 				if (GenerationContext.CompilationContext.Options.bSkinWeightProfilesEnabled && LODIndex>=0)
 				{
@@ -3709,7 +3683,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 	else if (const UCustomizableObjectNodeStaticMesh* TypedNodeStatic = Cast<UCustomizableObjectNodeStaticMesh>(Node))
 	{
-		GenerationContext.LoadObject(TypedNodeStatic->StaticMesh, true);
+		GenerationContext.LoadObject(TypedNodeStatic->StaticMesh);
 		if (TypedNodeStatic->StaticMesh == nullptr)
 		{
 			FString Msg = FString::Printf(TEXT("The UCustomizableObjectNodeStaticMesh node %s has no static mesh assigned"), *Node->GetName());

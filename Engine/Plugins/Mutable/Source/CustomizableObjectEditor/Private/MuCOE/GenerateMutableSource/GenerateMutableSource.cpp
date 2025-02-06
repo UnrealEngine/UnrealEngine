@@ -280,62 +280,7 @@ void FMutableGraphGenerationContext::Log(const FText& Message, const TArray<cons
 
 void FMutableGraphGenerationContext::Log(const FText& Message, const UObject* Context, const EMessageSeverity::Type MessageSeverity, const bool bAddBaseObjectInfo, const ELoggerSpamBin SpamBin) const
 {
-	if (!bParticipatingObjectsPass)
-	{
-		CompilationContext.Log(Message, Context, MessageSeverity, bAddBaseObjectInfo, SpamBin);
-	}
-}
-
-
-void FMutableGraphGenerationContext::AddParticipatingObject(const FSoftObjectPath& SoftPath)
-{
-	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-
-	FAssetPackageData AssetPackageData;
-	const UE::AssetRegistry::EExists Result = AssetRegistryModule.Get().TryGetAssetPackageData(SoftPath.GetLongPackageFName(), AssetPackageData);
-	if (Result != UE::AssetRegistry::EExists::Exists)
-	{
-		return;
-	}
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const FGuid PackageGuid = AssetPackageData.PackageGuid;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	AddParticipatingObjectChecked(SoftPath.GetLongPackageFName(), PackageGuid);
-}
-
-
-void FMutableGraphGenerationContext::AddParticipatingObject(const FSoftObjectPtr& SoftObject)
-{
-	AddParticipatingObject(SoftObject.ToSoftObjectPath());
-}
-
-
-void FMutableGraphGenerationContext::AddParticipatingObject(const UObject& InObject)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const FGuid PackageGuid = InObject.GetPackage()->GetGuid();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	AddParticipatingObjectChecked(InObject.GetPackage()->GetFName(), PackageGuid);
-}
-
-
-void FMutableGraphGenerationContext::AddParticipatingObjectChecked(const FName& PackageName, const FGuid& PackageGuid)
-{
-	if (bParticipatingObjectsPass)
-	{
-		ParticipatingObjects.Emplace(PackageName, PackageGuid);
-	}
-	else
-	{
-		if (!bSkipParticipatingObjectsPass)
-		{
-			FGuid* Result = ParticipatingObjects.Find(PackageName);
-			ensureAlwaysMsgf(Result, TEXT("Participating Object and Generate Source pass missatch. Asset mismatch: %s"), *PackageName.ToString());
-		}
-	}
+	CompilationContext.Log(Message, Context, MessageSeverity, bAddBaseObjectInfo, SpamBin);
 }
 
 
@@ -355,11 +300,6 @@ TSharedPtr<mu::FMesh> FMutableGraphGenerationContext::FindGeneratedMesh( const F
 
 int32 FMutableGraphGenerationContext::AddStreamedResource(UAssetUserData& AssetUserData)
 {
-	if (bParticipatingObjectsPass)
-	{
-		return INDEX_NONE;
-	}
-
 	const uint32 AssetIdentifier = AssetUserData.GetUniqueID();
 
 	// Return resource index if found.
@@ -453,11 +393,9 @@ FMutableComponentInfo* FMutableGraphGenerationContext::GetCurrentComponentInfo()
 }
 
 
-UObject* FMutableGraphGenerationContext::LoadObject(const FSoftObjectPtr& SoftObject, bool bParticipatingObjectsPassLoad)
+UObject* FMutableGraphGenerationContext::LoadObject(const FSoftObjectPtr& SoftObject)
 {
-	return bLoadObjects && (!bParticipatingObjectsPass || bParticipatingObjectsPassLoad) ?
-		MutablePrivate::LoadObject(SoftObject) :
-		nullptr;
+	return  MutablePrivate::LoadObject(SoftObject);
 }
 
 
@@ -819,8 +757,6 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 	CheckNumOutputs(*Pin, GenerationContext);
 	
 	UCustomizableObjectNode* Node = CastChecked<UCustomizableObjectNode>(Pin->GetOwningNode());
-
-	GenerationContext.AddParticipatingObject(*GetRootObject(*Node));
 	
 	const FGeneratedKey Key(reinterpret_cast<void*>(&GenerateMutableSource), *Pin, *Node, GenerationContext, true);
 	if (const FGeneratedData* Generated = GenerationContext.Generated.Find(Key))
@@ -1402,21 +1338,18 @@ void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& Generat
 		// Physics Asset
 		if (UPhysicsAsset* PhysicsAsset = RefSkeletalMesh->GetPhysicsAsset())
 		{
-			GenerationContext.AddParticipatingObject(*PhysicsAsset);
 			Data.PhysicsAsset = PhysicsAsset;
 		}
 
 		// Post ProcessAnimInstance
 		if(const TSubclassOf<UAnimInstance> PostProcessAnimInstance = RefSkeletalMesh->GetPostProcessAnimBlueprint())
 		{
-			GenerationContext.AddParticipatingObject(*PostProcessAnimInstance.Get());
 			Data.PostProcessAnimInst = PostProcessAnimInstance;
 		}
 		
 		// Shadow Physics Asset
 		if (UPhysicsAsset* PhysicsAsset = RefSkeletalMesh->GetShadowPhysicsAsset())
 		{
-			GenerationContext.AddParticipatingObject(*PhysicsAsset);
 			Data.ShadowPhysicsAsset = PhysicsAsset;
 		}
 

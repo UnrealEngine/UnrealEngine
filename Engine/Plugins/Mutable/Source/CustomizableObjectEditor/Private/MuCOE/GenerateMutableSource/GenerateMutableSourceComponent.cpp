@@ -541,9 +541,6 @@ void FirstPass(UCustomizableObjectNodeComponentMesh& Node, FMutableGraphGenerati
 	GenerationContext.CompilationContext.ReferencedSkeletons.Add(RefSkeleton);
 
 	GenerationContext.ComponentNames.Add(Node.ComponentName);
-
-	// Add reference meshes to the participating objects
-	GenerationContext.AddParticipatingObject(*RefSkeletalMesh);
 }
 
 

@@ -74,11 +74,6 @@ mu::NodeImagePtr GenerateMutableSourceGroupProjector(const int32 NodeLOD, const 
 			if (!GroupProjectionReferenceTexture)
 			{
 				GroupProjectionReferenceTexture = ProjectorTempData.CustomizableObjectNodeGroupProjectorParameter->ReferenceTexture;
-				
-				if (GroupProjectionReferenceTexture)
-				{
-					GenerationContext.AddParticipatingObject(*GroupProjectionReferenceTexture);
-				}
 			}
 
 			const bool bProjectToImage = [&]

@@ -60,7 +60,5 @@ public:
 	/** Adds a compiler log message to be displayed at the end of the compilation process */
 	void CompilerLog(const FText& InLogText, const class UCustomizableObjectNode* InNode);
 
-	void AddParticipatingObject(const UObject& Object);
-
 	FMutableGraphGenerationContext& GenerationContext;
 };

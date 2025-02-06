@@ -400,6 +400,12 @@ public:
 	/** Returns the SkeletalMesh section associated to the given skeletal mesh output pin. */
 	const FSkelMeshSection* GetDefaultSkeletalMeshSectionFor(const UEdGraphPin& MeshPin) const;
 
+	/** */
+	TArray<FName> GetEnabledRows(const UDataTable& DataTable) const;
+
+	/** */
+	static uint8* GetCellData(const FName& RowName, const UDataTable& DataTable, const FProperty& ColumnProperty);
+
 private:
 	/** Number of properties to know when the node needs an update */
 	UPROPERTY()

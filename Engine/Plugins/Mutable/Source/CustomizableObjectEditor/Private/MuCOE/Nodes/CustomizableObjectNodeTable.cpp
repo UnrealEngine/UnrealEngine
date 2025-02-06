@@ -1518,4 +1518,67 @@ int32 UCustomizableObjectNodeTable::GetDefaultSkeletalMaterialIndexFor(const UEd
 }
 
 
+uint8* UCustomizableObjectNodeTable::GetCellData(const FName& RowName, const UDataTable& DataTable, const FProperty& ColumnProperty)
+{
+	// Get Row Data
+	uint8* RowData = DataTable.FindRowUnchecked(RowName);
+
+	if (RowData)
+	{
+		return ColumnProperty.ContainerPtrToValuePtr<uint8>(RowData, 0);
+	}
+
+	return nullptr;
+}
+
+
+TArray<FName> UCustomizableObjectNodeTable::GetEnabledRows(const UDataTable& DataTable) const
+{
+	TArray<FName> RowNames;
+	const UScriptStruct* TableStruct = DataTable.GetRowStruct();
+
+	if (!TableStruct)
+	{
+		return RowNames;
+	}
+
+	TArray<FName> TableRowNames = DataTable.GetRowNames();
+	FBoolProperty* BoolProperty = nullptr;
+
+	// Sort them to avoid cooked data indeterminism problems. Rows may come from different tables and their loading order
+	// is not defined.
+	TableRowNames.Sort([](const FName& A, const FName& B) { return A.ToString() < B.ToString(); });
+
+	for (TFieldIterator<FProperty> PropertyIt(TableStruct); PropertyIt && bDisableCheckedRows; ++PropertyIt)
+	{
+		BoolProperty = CastField<FBoolProperty>(*PropertyIt);
+
+		if (BoolProperty)
+		{
+			for (const FName& RowName : TableRowNames)
+			{
+				if (uint8* CellData = GetCellData(RowName, DataTable, *BoolProperty))
+				{
+					if (!BoolProperty->GetPropertyValue(CellData))
+					{
+						RowNames.Add(RowName);
+					}
+				}
+			}
+
+			// There should be only one Bool column
+			break;
+		}
+	}
+
+	// There is no Bool column or we don't want to disable rows
+	if (!BoolProperty)
+	{
+		return TableRowNames;
+	}
+
+	return RowNames;
+}
+
+
 #undef LOCTEXT_NAMESPACE

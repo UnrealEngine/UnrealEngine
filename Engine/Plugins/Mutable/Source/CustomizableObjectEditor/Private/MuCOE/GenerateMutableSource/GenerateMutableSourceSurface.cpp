@@ -270,7 +270,6 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 		uint32 SurfaceMetadataUniqueHash = 0; // Value 0 is used as invalid hash.
 		if (TypedNodeMat->GetMaterial())
 		{
-			GenerationContext.AddParticipatingObject(*TypedNodeMat->GetMaterial());
 			GenerationContext.CurrentReferencedMaterialIndex = GenerationContext.ReferencedMaterials.AddUnique(TypedNodeMat->GetMaterial());
 
 			if (ConnectedMaterialPin)
@@ -504,8 +503,6 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 						{
 							if (ReferenceTexture)
 							{
-								GenerationContext.AddParticipatingObject(*ReferenceTexture);
-
 								// Store properties for the generated images
 								Props.TextureParameterName = ImageName;
 								Props.ImagePropertiesIndex = GenerationContext.ImageProperties.Num() - 1;

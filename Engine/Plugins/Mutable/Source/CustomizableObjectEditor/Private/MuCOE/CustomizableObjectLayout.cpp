@@ -103,7 +103,6 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 	
 	FMutableCompilationContext CompilationContext(Object, &Compiler, Options);
 	FMutableGraphGenerationContext GenerationContext(CompilationContext);
-	GenerationContext.bSkipParticipatingObjectsPass = true;
 
 	bool bOutWasEmpty = false;
 	mu::Ptr<mu::NodeLayout> LayoutNode = CreateMutableLayoutNode(GenerationContext, this, false, bOutWasEmpty );

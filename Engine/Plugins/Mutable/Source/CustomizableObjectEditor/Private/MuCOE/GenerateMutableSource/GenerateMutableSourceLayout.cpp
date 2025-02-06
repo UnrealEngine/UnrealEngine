@@ -144,8 +144,6 @@ mu::FSourceLayoutBlock ToMutable(FMutableGraphGenerationContext& GenerationConte
 
 	if (UnrealBlock.Mask)
 	{
-		GenerationContext.AddParticipatingObject(*UnrealBlock.Mask);
-
 		// In the editor the src data can be directly accessed
 		TSharedPtr<mu::FImage> MaskImage = MakeShared<mu::FImage>();
 

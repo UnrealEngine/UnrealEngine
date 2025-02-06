@@ -59,8 +59,3 @@ void FExtensionDataCompilerInterface::CompilerLog(const FText& InLogText, const 
 	GenerationContext.Log(InLogText, InNode);
 }
 
-void FExtensionDataCompilerInterface::AddParticipatingObject(const UObject& Object)
-{
-	GenerationContext.AddParticipatingObject(Object);
-}
-

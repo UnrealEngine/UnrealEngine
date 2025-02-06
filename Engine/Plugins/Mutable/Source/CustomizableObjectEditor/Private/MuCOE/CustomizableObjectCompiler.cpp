@@ -506,7 +506,6 @@ void ProcessChildObjectsRecursively(const UCustomizableObject* ParentObject, FMu
 			}
 
 			GenerationContext.GroupIdToExternalNodeMap.Add(Root->ParentObjectGroupId, Root);
-			GenerationContext.AddParticipatingObject(*ParentObject);
 
 			TArray<UCustomizableObjectNodeObjectGroup*> GroupNodes;
 			ChildObject->GetPrivate()->GetSource()->GetNodesOfClass<UCustomizableObjectNodeObjectGroup>(GroupNodes);
@@ -627,7 +626,7 @@ mu::Ptr<mu::NodeObject> GenerateMutableRoot(
 			const int32 MaxIndex = Object->GetPrivate()->GetWorkingSet().Num();
 			for (int32 i = 0; i < MaxIndex; ++i)
 			{
-				if (UCustomizableObject* WorkingSetObject = GenerationContext.LoadObject(Object->GetPrivate()->GetWorkingSet()[i], true))
+				if (UCustomizableObject* WorkingSetObject = GenerationContext.LoadObject(Object->GetPrivate()->GetWorkingSet()[i]))
 				{
 					ArrayCustomizableObject.Reset();
 
@@ -798,7 +797,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 	FMutableGraphGenerationContext GenerationContext(*CompilationContext);
 
 	// Perform a first participating objects pass
-	GenerationContext.ParticipatingObjects = ICustomizableObjectEditorModule::GetChecked().GetParticipatingObjects(CurrentObject, true, &CurrentOptions);
+	TMap<FName, FGuid> ParticipatingObjects = ICustomizableObjectEditorModule::GetChecked().GetParticipatingObjects(CurrentObject, &CurrentOptions);
 
 	// Clear Messages from previous Compilations
 	CompilationLogsContainer.ClearMessageCounters();
@@ -953,7 +952,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 
 		ModelResources->ComponentFirstLODAvailable = GenerationContext.FirstLODAvailable;
 		
-		ModelResources->ParticipatingObjects = MoveTemp(GenerationContext.ParticipatingObjects);
+		ModelResources->ParticipatingObjects = MoveTemp(ParticipatingObjects);
 		
 		if (CurrentOptions.bGatherReferences)
 		{
@@ -1222,8 +1221,6 @@ mu::Ptr<mu::Node> FCustomizableObjectCompiler::Export(UCustomizableObject* Objec
 	
 	CompilationContext = MakeShared<FMutableCompilationContext>(Object, this, CompilerOptions);
 	FMutableGraphGenerationContext GenerationContext(*CompilationContext);
-
-	GenerationContext.bSkipParticipatingObjectsPass = true;
 	
 	// Generate the mutable node expression
 	mu::NodeObjectPtr MutableRoot = GenerateMutableRoot(Object, GenerationContext);

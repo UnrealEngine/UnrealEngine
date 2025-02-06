@@ -719,24 +719,6 @@ struct FMutableGraphGenerationContext
 	 * When a Mesh Section node is found, it will compile all Group Projector nodes in the stack. */
 	TArray<TArray<UCustomizableObjectNodeGroupProjectorParameter*>> CurrentGroupProjectors;
 
-	/** See FCustomizableObjectPrivateData::ParticipatingObjects. */
-	TMap<FName, FGuid> ParticipatingObjects;
-
-	/** Participating objects.
-	* See FCustomizableObjectPrivateData::ParticipatingObjects.
-	*/
-	void AddParticipatingObject(const UObject& Object);
-
-	void AddParticipatingObject(const FSoftObjectPath& SoftPath);
-
-	void AddParticipatingObject(const FSoftObjectPtr& SoftObject);
-
-	template<typename T>
-	void AddParticipatingObject(const TSoftClassPtr<T>& SoftClass)
-	{
-		AddParticipatingObject(SoftClass.ToSoftObjectPath());
-	}
-
 	/** Message logging */
 	FString GetObjectName();
 	void Log(const FText& Message, const TArray<const UObject*>& Context, const EMessageSeverity::Type MessageSeverity = EMessageSeverity::Warning, const bool bAddBaseObjectInfo = true, const ELoggerSpamBin SpamBin = ELoggerSpamBin::ShowAll) const;
@@ -759,22 +741,18 @@ struct FMutableGraphGenerationContext
 	/** Get the reference skeletal mesh associated to the current mesh component being generated */
 	FMutableComponentInfo* GetCurrentComponentInfo();
 
-	UObject* LoadObject(const FSoftObjectPtr& SoftObject, bool bParticipatingObjectsPassLoad = false);
+	UObject* LoadObject(const FSoftObjectPtr& SoftObject);
 	
 	template<typename T>
-	T* LoadObject(const TSoftObjectPtr<T>& SoftObject, bool bParticipatingObjectsPassLoad = false)
+	T* LoadObject(const TSoftObjectPtr<T>& SoftObject)
 	{
-		return bLoadObjects && (!bParticipatingObjectsPass || bParticipatingObjectsPassLoad) ?
-			MutablePrivate::LoadObject<T>(SoftObject) :
-			nullptr;
+		return MutablePrivate::LoadObject<T>(SoftObject);
 	}
 
 	template<typename T>
-	UClass* LoadClass(const TSoftClassPtr<T>& SoftClass, bool bParticipatingObjectsPassLoad = false)
+	UClass* LoadClass(const TSoftClassPtr<T>& SoftClass)
 	{
-		return bLoadObjects && (!bParticipatingObjectsPass || bParticipatingObjectsPassLoad) ?
-			MutablePrivate::LoadClass<T>(SoftClass) :
-			nullptr;
+		return MutablePrivate::LoadClass<T>(SoftClass);
 	}
 
 	/** Only compiled components. All components types. Index is the ObjectComponentIndex. */
@@ -818,15 +796,6 @@ struct FMutableGraphGenerationContext
 	bool bEnableLODStreaming = true;
 
 	bool bPartialCompilation = false;
-
-	/** true if performing the Participating Objects pass. */
-	bool bParticipatingObjectsPass = false;
-
-	/** true if the Participating Objects have been skipped. */
-	bool bSkipParticipatingObjectsPass = false;
-
-	/** Load any Soft Object/Class Pointers. */
-	bool bLoadObjects = true;
 	
 	// Based on the last object visited.
 	ECustomizableObjectAutomaticLODStrategy CurrentAutoLODStrategy = ECustomizableObjectAutomaticLODStrategy::Manual;
@@ -902,13 +871,6 @@ struct FMutableGraphGenerationContext
 
 	/** Index of the Referenced Material being generated */
 	int32 CurrentReferencedMaterialIndex = -1;
-
-private:
-
-	/** Two operation modes:
-	 * 1. bParticipatingObjectsPass = true, add the participating object.
-	 * 2. bParticipatingObjectsPass = false, check that the participating object was discovered in the participating object pass. */
-	void AddParticipatingObjectChecked(const FName& PackageName, const FGuid& PackageGuid);
 };
 
 
