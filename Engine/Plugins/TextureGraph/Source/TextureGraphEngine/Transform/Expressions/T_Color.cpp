@@ -14,3 +14,4 @@ IMPLEMENT_GLOBAL_SHADER(FSH_HSV, "/Plugin/TextureGraph/Expressions/Expression_HS
 IMPLEMENT_GLOBAL_SHADER(FSH_RGB2HSV, "/Plugin/TextureGraph/Expressions/Expression_HSV.usf", "FSH_RGB2HSV", SF_Pixel);
 IMPLEMENT_GLOBAL_SHADER(FSH_HSV2RGB, "/Plugin/TextureGraph/Expressions/Expression_HSV.usf", "FSH_HSV2RGB", SF_Pixel);
 IMPLEMENT_GLOBAL_SHADER(FSH_ColorCorrection, "/Plugin/TextureGraph/Expressions/Expression_ColorCorrection.usf", "FSH_ColorCorrection", SF_Pixel);
+IMPLEMENT_GLOBAL_SHADER(FSH_Premult, "/Plugin/TextureGraph/Expressions/Expression_Premult.usf", "FSH_Premult", SF_Pixel);

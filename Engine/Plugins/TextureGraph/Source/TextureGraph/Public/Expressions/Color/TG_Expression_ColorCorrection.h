@@ -17,7 +17,7 @@ public:
 	TG_DECLARE_EXPRESSION(TG_Category::Adjustment);
 	virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
 
-	// The input image to be converted to grayscale
+	// The input image to be color corrected
 	UPROPERTY(meta = (TGType = "TG_Input", PinDisplayName = ""))
 	FTG_Texture							Input;
 
@@ -49,7 +49,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = NoCategory, meta = (TGType = "TG_Setting", UIMin = "0", ClampMin = "0", UIMax = "1", ClampMax = "1"))
 	float								TemperatureBrightnessNormalization = 0;
 
-	// The output image which is a single channel grayscale version of the input image 
+	// The output image 
 	UPROPERTY(EditAnywhere, Category = NoCategory, meta = (TGType = "TG_Output", PinDisplayName = ""))
 	FTG_Texture							Output;
 

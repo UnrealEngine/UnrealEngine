@@ -104,6 +104,24 @@ public:
 //////////////////////////////////////////////////////////////////////////
 /// Color correction shader
 //////////////////////////////////////////////////////////////////////////
+class TEXTUREGRAPHENGINE_API FSH_Premult : public FSH_Base
+{
+public:
+	SHADER_USE_PARAMETER_STRUCT(FSH_Premult, FSH_Base);
+	DECLARE_GLOBAL_SHADER(FSH_Premult);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT(FStandardSamplerStates, SamplerStates)
+		SHADER_PARAMETER_TEXTURE(Texture2D, Input)
+	END_SHADER_PARAMETER_STRUCT()
+
+	TEXTURE_ENGINE_DEFAULT_PERMUTATION;
+	TEXTUREGRAPH_ENGINE_DEFAULT_COMPILATION_ENV;
+};
+
+//////////////////////////////////////////////////////////////////////////
+/// Color correction shader
+//////////////////////////////////////////////////////////////////////////
 class TEXTUREGRAPHENGINE_API FSH_ColorCorrection : public FSH_Base
 {
 public:
