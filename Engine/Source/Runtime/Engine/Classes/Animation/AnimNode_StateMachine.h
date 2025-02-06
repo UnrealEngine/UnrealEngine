@@ -325,7 +325,7 @@ protected:
 		return GetRelevantAssetPlayerInterfaceFromState(Context.AnimInstanceProxy, StateInfo);
 	}
 
-	ENGINE_API void LogInertializationRequestError(const FAnimationUpdateContext& Context, int32 PreviousState, int32 NextState);
+	ENGINE_API virtual void LogInertializationRequestError(const FAnimationUpdateContext& Context, int32 PreviousState, int32 NextState);
 
 	/** Queues a new transition request, returns true if the transition request was successfully queued */
 	ENGINE_API bool RequestTransitionEvent(const FTransitionEvent& InTransitionEvent);
