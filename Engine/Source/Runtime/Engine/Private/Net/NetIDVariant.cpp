@@ -18,7 +18,7 @@ FNetIDVariant::FNetIDVariant(FNetRefHandle NetRefHandle)
 }
 #endif
 
-bool FNetIDVariant::operator==(FNetIDVariant RHS) const
+bool FNetIDVariant::operator==(const FNetIDVariant& RHS) const
 {
 	if (Variant.GetIndex() != RHS.Variant.GetIndex())
 	{
@@ -115,6 +115,21 @@ FArchive& operator<<(FArchive& Ar, FNetIDVariant& NetID)
 	}
 
 	return Ar;
+}
+
+FString FNetIDVariant::ToString() const
+{
+	if (Variant.IsType<FNetworkGUID>())
+	{
+		return Variant.Get<FNetworkGUID>().ToString();
+	}
+#if UE_WITH_IRIS
+	else if (Variant.IsType<FNetRefHandle>())
+	{
+		return Variant.Get<FNetRefHandle>().ToString();
+	}
+#endif
+	return FString(TEXT("Invalid"));
 }
 
 }

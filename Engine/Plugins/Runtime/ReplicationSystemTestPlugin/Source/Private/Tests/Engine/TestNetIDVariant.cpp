@@ -6,6 +6,21 @@
 #include "Net/NetIDVariant.h"
 #include "UObject/CoreNet.h"
 
+namespace UE::Net
+{
+
+FTestMessage& operator<<(FTestMessage& Message, const FNetIDVariant& NetID)
+{
+	return Message << *NetID.ToString();
+}
+
+FTestMessage& operator<<(FTestMessage& Message, const FNetworkGUID& NetGUID)
+{
+	return Message << *NetGUID.ToString();
+}
+
+}
+
 namespace UE::Net::Private
 {
 	UE_NET_TEST(NetIDVariant, Empty)

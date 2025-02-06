@@ -51,7 +51,10 @@ public:
 	}
 
 	/** Equality comparison */
-	bool ENGINE_API operator==(FNetIDVariant RHS) const;
+	bool ENGINE_API operator==(const FNetIDVariant& RHS) const;
+
+	/** Output to string */
+	ENGINE_API FString ToString() const;
 
 private:
 	FVariantType Variant;
