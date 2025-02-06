@@ -81,8 +81,8 @@ static FOutcome ConnectSocks4(FSocket& Socket, uint32 IpAddress, uint32 Port)
 	}
 
 	FSocks4Request Request = {
-		.Port		= htons(uint16(Port)),
-		.IpAddress	= htonl(IpAddress),
+		.Port		= Socket_HtoNs(uint16(Port)),
+		.IpAddress	= Socket_HtoNl(IpAddress),
 	};
 	if (Outcome = Socket.Send((const char*)&Request, sizeof(Request)); Outcome.IsError())
 	{
