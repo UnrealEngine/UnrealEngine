@@ -477,11 +477,11 @@ public:
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API explicit FEditLayerRendererState(const FMergeContext* InMergeContext);
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API explicit FEditLayerRendererState(const FMergeContext* InMergeContext, ILandscapeEditLayerRenderer* InRenderer);
+	LANDSCAPE_API explicit FEditLayerRendererState(const FMergeContext* InMergeContext, TScriptInterface<ILandscapeEditLayerRenderer> InRenderer);
 
 	/** Returns the edit layer renderer which this state relates to */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API ILandscapeEditLayerRenderer* GetRenderer() const { return Renderer; }
+	LANDSCAPE_API TScriptInterface<ILandscapeEditLayerRenderer> GetRenderer() const { return Renderer; }
 
 	/** Returns a mask of all target types / weightmaps supported by this renderer */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
@@ -601,7 +601,7 @@ private:
 	const FMergeContext* MergeContext = nullptr;
 
 	/** Renderer associated with this state */
-	ILandscapeEditLayerRenderer* Renderer = nullptr;
+	TScriptInterface<ILandscapeEditLayerRenderer> Renderer;
 
 	/** For debug purposes : this is the same as Renderer->GetEditLayerRendererDebugName() but having a member makes it easier to debug in the watch window */
 	FString DebugName;

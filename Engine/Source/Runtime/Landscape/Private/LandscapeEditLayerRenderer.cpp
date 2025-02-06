@@ -541,7 +541,7 @@ FEditLayerRendererState::FEditLayerRendererState(const FMergeContext* InMergeCon
 	UpdateActiveTargetTypeState();
 }
 
-FEditLayerRendererState::FEditLayerRendererState(const FMergeContext* InMergeContext, ILandscapeEditLayerRenderer* InRenderer)
+FEditLayerRendererState::FEditLayerRendererState(const FMergeContext* InMergeContext, TScriptInterface<ILandscapeEditLayerRenderer> InRenderer)
 	: MergeContext(InMergeContext)
 	, Renderer(InRenderer)
 	, DebugName(InRenderer->GetEditLayerRendererDebugName())
@@ -1231,7 +1231,7 @@ void FMergeRenderContext::Render(TFunction<void(const FOnRenderBatchTargetGroupD
 			    });
 			    SortedComponentMergeRenderInfos.Sort();
 			}
-
+			
 			switch (RenderStep.Type)
 			{
 			case FMergeRenderStep::EType::BeginRenderCommandRecorder:
@@ -1266,8 +1266,7 @@ void FMergeRenderContext::Render(TFunction<void(const FOnRenderBatchTargetGroupD
 			case FMergeRenderStep::EType::RenderLayer_Recorded:
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(RenderLayer);
-
-					ILandscapeEditLayerRenderer* Renderer = RenderStep.RendererState.GetRenderer();
+					TScriptInterface<ILandscapeEditLayerRenderer> Renderer = RenderStep.RendererState.GetRenderer();
 					check((Renderer != nullptr) && EnumHasAnyFlags(Renderer->GetRenderFlags(this), ERenderFlags::RenderMode_Mask));
 
 					// TODO[jonathan.bard] offset the world transform to account for the half-pixel offset?

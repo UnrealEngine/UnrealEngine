@@ -5424,7 +5424,7 @@ TArray<UE::Landscape::EditLayers::FEditLayerRendererState> FLandscapeLayer::GetE
 
 	check(EditLayer != nullptr);
 	// The edit layer itself might be a renderer:
-	if (ILandscapeEditLayerRenderer* AsRenderer = Cast<ILandscapeEditLayerRenderer>(EditLayer))
+	if (TScriptInterface<ILandscapeEditLayerRenderer> AsRenderer(EditLayer); AsRenderer != nullptr)
 	{
 		RendererStates.Emplace(InMergeContext, AsRenderer);
 	}
