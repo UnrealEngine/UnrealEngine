@@ -26,7 +26,6 @@
 #include "RenderGraphBuilder.h"
 #include "SceneRenderTargetParameters.h"
 
-#include "ScenePrivate.h"
 #include "SceneRendering.h"
 #include "Rendering/CustomRenderPass.h"
 
