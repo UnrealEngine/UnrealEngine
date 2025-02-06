@@ -823,9 +823,9 @@ TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(UCus
 
 				if (DataTable)
 				{
-					AddObject(TableNode->Table);
+					AddObject(DataTable);
 
-					TArray<FName> RowNames = TableNode->GetEnabledRows(*TableNode->Table);
+					TArray<FName> RowNames = TableNode->GetEnabledRows(*DataTable);
 
 					TArray<FName> ExpectedPropNames = DataTableUtils::GetStructPropertyNames(DataTable->RowStruct);
 					for (const FName& ColumnName : ExpectedPropNames)
