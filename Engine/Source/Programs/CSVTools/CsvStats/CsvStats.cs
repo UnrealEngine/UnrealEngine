@@ -2519,7 +2519,17 @@ namespace CSVStats
         }
         public Colour(Colour colourIn) { r = colourIn.r; g = colourIn.g; b = colourIn.b; alpha = colourIn.alpha; }
 
-        public string SVGString()
+		public Colour(string str)
+		{
+			string hexStr = str.TrimStart('#');
+			int hex = Convert.ToInt32(hexStr, 16);
+			r = (byte)((hex >> 16) & 0xff);
+			g = (byte)((hex >> 8) & 0xff);
+			b = (byte)((hex >> 0) & 0xff);
+			alpha = 1.0f;
+		}
+
+		public string SVGString()
         {
             return "'" + SVGStringNoQuotes() + "'";
         }

@@ -105,10 +105,11 @@ namespace CSVTools
             "       -percentile90 \n" +
             "       -percentile99 \n" +
 			"       -uniqueId <string> : unique ID for JS (needed if this is getting embedded in HTML alongside other graphs)\n" +
-			"       -nocommandlineEmbed : don't embed the commandline in the SVG" +
-			"       -lineDecimalPlaces <N> (only effective with with -fixedPointGraphs 0. Default=3)" +
-			"       -frameOffset <N> : offset used for frame display name (default 0)" +
-            "";
+			"       -nocommandlineEmbed : don't embed the commandline in the SVG\n" +
+			"       -lineDecimalPlaces <N> (only effective with with -fixedPointGraphs 0. Default=3)\n" +
+			"       -frameOffset <N> : offset used for frame display name (default 0)\n" +
+			"       -csvColors <list> : list of hex colors. Applied in order to corresponding csvs when used with a list of csv files or csvDir\n" +
+			"";
 
 		void Run(string[] args)
 		{
@@ -332,6 +333,11 @@ namespace CSVTools
 			graphParams.ignoreStats = GetListArg("ignoreStats");
 			graphParams.themeName = GetArg("theme").ToLower();
 			graphParams.colorOffset = GetIntArg("colorOffset", GetIntArg("colourOffset", 0) );
+			graphParams.csvColors = GetListArg("csvColors");
+			if(graphParams.csvColors.Count == 0)
+			{
+				graphParams.csvColors = GetListArg("csvColours");
+			}
 
 			// Events
 			graphParams.showEventNames = GetListArg("showEvents");

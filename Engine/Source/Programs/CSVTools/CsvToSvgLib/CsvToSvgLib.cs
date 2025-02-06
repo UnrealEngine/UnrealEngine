@@ -102,6 +102,7 @@ namespace CSVTools
 		public bool forceLegendSort = false;
 		public float legendAverageThreshold = -float.MaxValue;
 		public List<string> customLegendNames = new List<string>();
+		public List<string> csvColors = new List<string>();
 
 		// Process options (doesn't affect output)
 		public bool bSmoothMultithreaded = true;
@@ -498,6 +499,15 @@ namespace CSVTools
 				CsvInfo csvInfo = csvList[i];
 				FrameRange csvFrameRange;
 				CsvStats newCsvStats = ProcessCsvStats(csvInfo.stats, graphParams, out csvFrameRange);
+				Colour csvColorOverride = null;
+
+				// Do we have specific csv color overrides?
+				if(graphParams.csvColors.Count > 0)
+				{
+					int csvColorIndex = (i % graphParams.csvColors.Count);
+					// assign a color override for this CSV
+					csvColorOverride = new Colour(graphParams.csvColors[csvColorIndex]);
+				}
 
 				if ( csvFrameRange.isLimited() )
 				{
@@ -548,7 +558,7 @@ namespace CSVTools
 				SetLegend(newCsvStats, csvInfo.filename, graphParams, csvList.Count > 1, ref currentCustomLabelIndex);
 				if (!graphParams.stacked)
 				{
-					currentColorOffset = AssignColours(newCsvStats, theme, false, currentColorOffset);
+					currentColorOffset = AssignColours(newCsvStats, theme, false, currentColorOffset, csvColorOverride);
 				}
 				csvStatsList.Add(newCsvStats);
 			}
@@ -609,7 +619,7 @@ namespace CSVTools
 				if (graphParams.stacked)
 				{
 					csvStatsList[i] = StackStats(csvStatsList[i], range, graphParams.stackedUnsorted, stackTotalStat, stackTotalStatIsAutomatic);
-					AssignColours(csvStatsList[i], theme, true, graphParams.colorOffset);
+					AssignColours(csvStatsList[i], theme, true, graphParams.colorOffset, null);
 
 					// Copy the colours to the unstacked stats
 					foreach (StatSamples samples in unstackedCsvStats[i].Stats.Values)
@@ -1036,7 +1046,7 @@ namespace CSVTools
 			}
 		}
 
-		int AssignColours(CsvStats stats, Theme theme, bool reverseOrder, int inColorOffset)
+		int AssignColours(CsvStats stats, Theme theme, bool reverseOrder, int inColorOffset, Colour csvColorOverride)
 		{
 			int colorOffset = inColorOffset;
 			if (reverseOrder)
@@ -1046,21 +1056,29 @@ namespace CSVTools
 
 			foreach (StatSamples stat in stats.Stats.Values)
 			{
-				if (stat.colour.alpha == 0.0f)
+				if(csvColorOverride == null)
 				{
-					stat.colour = theme.GraphColours[colorOffset % theme.GraphColours.Length];
-				}
-				if (reverseOrder)
-				{
-					colorOffset--;
+					if (stat.colour.alpha == 0.0f)
+					{
+						stat.colour = theme.GraphColours[colorOffset % theme.GraphColours.Length];
+					}
+					if (reverseOrder)
+					{
+						colorOffset--;
+					}
+					else
+					{
+						colorOffset++;
+					}
 				}
 				else
 				{
-					colorOffset++;
+					stat.colour = csvColorOverride;
 				}
 			}
 			return colorOffset;
 		}
+
 		CsvStats StackStats(CsvStats stats, Range range, bool stackedUnsorted, string stackTotalStat, bool bStackTotalStatIsAutomatic)
 		{
 			// Find our stack total stat
