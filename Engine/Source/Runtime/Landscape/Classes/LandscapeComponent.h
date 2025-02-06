@@ -907,7 +907,7 @@ public:
 	  * [EDITOR ONLY] It will compress heightmaps to a ULandscapeTextureStorageProviderFactory when bUseCompression is true.  Ignored in non-editor builds.
 	  *    NOTE: It will NOT remove an existing one if false -- applying compression is a one-way street, and should only be used in cooked content.
 	  */
-	ULandscapeHeightmapTextureEdgeFixup* InstallOrUpdateTextureUserDatas(bool bUseEdgeFixup, bool bUseCompression = false, bool bUpdateSnapshotNow = true);
+	ULandscapeHeightmapTextureEdgeFixup* InstallOrUpdateTextureUserDatas(bool bUseEdgeFixup, bool bUseCompression = false, bool bUpdateSnapshotNow = true, int32 HeightmapCompressionMipThreshold = 32);
 
 #if WITH_EDITOR
 	/** Deletes a layer from this component if it does not contain data, calling DeleteLayerAllocation. */

@@ -12,7 +12,7 @@
 #include "ProfilingDebugging/ScopedDebugInfo.h"
 #include "Stats/StatsTrace.h"
 #include "RHIUtilities.h"
-#include "Engine/TextureMipDataProviderFactory.h"
+#include "Engine/TextureAllMipDataProviderFactory.h"
 
 #if STATS
 int64 GUITextureMemory = 0;
@@ -112,8 +112,11 @@ FStreamableTextureResource::FStreamableTextureResource(UTexture* InOwner, const 
 	SizeY = Mip0.SizeY;
 	SizeZ = Mip0.SizeZ;
 
+	UTextureAllMipDataProviderFactory* AllMipProvider = InOwner->GetAssetUserData<UTextureAllMipDataProviderFactory>();
+	const bool bNotOfflineProcessed = (AllMipProvider != nullptr) ? (!AllMipProvider->IsDataOfflineProcessed(InOwner)) : (InOwner->bNotOfflineProcessed);
+
 	MipFadeSetting = (LODGroup == TEXTUREGROUP_Lightmap || LODGroup == TEXTUREGROUP_Shadowmap) ? MipFade_Slow : MipFade_Normal;
-	CreationFlags = (InOwner->SRGB ? TexCreate_SRGB : TexCreate_None)  | (InOwner->bNotOfflineProcessed ? TexCreate_None : TexCreate_OfflineProcessed) | TexCreate_ShaderResource | (InOwner->bNoTiling ? TexCreate_NoTiling : TexCreate_None);
+	CreationFlags = (InOwner->SRGB ? TexCreate_SRGB : TexCreate_None)  | (bNotOfflineProcessed ? TexCreate_None : TexCreate_OfflineProcessed) | TexCreate_ShaderResource | (InOwner->bNoTiling ? TexCreate_NoTiling : TexCreate_None);
 
 	if (InPostInitState.MaxNumLODs > 1)
 	{

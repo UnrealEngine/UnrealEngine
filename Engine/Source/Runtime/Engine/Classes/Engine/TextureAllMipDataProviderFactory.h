@@ -52,4 +52,9 @@ public:
 	  */
 	ENGINE_API virtual FStreamableRenderResourceState GetResourcePostInitState(const UTexture* Owner, bool bAllowStreaming)
 		PURE_VIRTUAL(UTextureAllMipDataProviderFactory::GetResourcePostInitState, return FStreamableRenderResourceState(););
+
+	/**
+	  * Return whether the mip data provided by this provider is in "offline processed" format (i.e. pre-tiled specifically for the target platform)
+	  */
+	ENGINE_API virtual bool IsDataOfflineProcessed(const UTexture* Owner) { return false; }
 };

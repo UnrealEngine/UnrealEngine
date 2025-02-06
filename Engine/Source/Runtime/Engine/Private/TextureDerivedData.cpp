@@ -3057,9 +3057,19 @@ static void SerializePlatformData(
 
 		// Serialize PackedData, OptData
 		Ar << PlatformData->PackedData;
-		if (PlatformData->GetHasOptData())
+
+		// The OptData describes the cooked mips; if !bSerializeMipData then clear it,
+		// as it's describing data we aren't serializing.
+		if (bSerializeMipData)
 		{
-			Ar << PlatformData->OptData;
+			if (PlatformData->GetHasOptData())
+			{
+				Ar << PlatformData->OptData;
+			}
+		}
+		else if (Ar.IsLoading()) // !bSerializeMipData and loading - make sure to clear opt data
+		{
+			PlatformData->SetOptData(FOptTexturePlatformData{});
 		}
 
 		// Serialize PixelFormat
@@ -3188,9 +3198,18 @@ static void SerializePlatformData(
 		Ar << PixelFormatString;
 	}
 
-	if (PlatformData->GetHasOptData())
+	// The OptData describes the cooked mips; if !bSerializeMipData then clear it,
+	// as it's describing data we aren't serializing.
+	if (bSerializeMipData)
 	{
-		Ar << PlatformData->OptData;
+		if (PlatformData->GetHasOptData())
+		{
+			Ar << PlatformData->OptData;
+		}
+	}
+	else if (Ar.IsLoading()) // !bSerializeMipData and loading - make sure to clear opt data
+	{
+		PlatformData->SetOptData(FOptTexturePlatformData{});
 	}
 
 	if (PlatformData->GetHasCpuCopy())

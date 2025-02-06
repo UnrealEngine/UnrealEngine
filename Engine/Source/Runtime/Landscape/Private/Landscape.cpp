@@ -228,14 +228,23 @@ static FAutoConsoleVariable CVarAllowGrassStripping(
 	true,
 	TEXT("Enables the conditional stripping of grass data during cook.  Disabling this means the bStripGrassWhenCooked* will be ignored."));
 
-int32 GLandscapeHeightmapCompressionMode = 0;
+int32 GLandscapeHeightmapCompressionMode = 1;
 static FAutoConsoleVariableRef CVarLandscapeHeightmapCompressionMode(
 	TEXT("landscape.HeightmapCompressionMode"),
 	GLandscapeHeightmapCompressionMode,
-	TEXT("Defines whether compression is applied to landscapes.\n")
+	TEXT("Defines whether compression is applied to landscapes.  Can be defined per platform.\n")
 	TEXT(" 0: use the per-landscape setting bUseCompressedHeightmapStorage (default)\n")
 	TEXT(" 1: force enable heightmap compression on all landscapes\n")
 	TEXT(" -1: force disable heightmap compression on all landscapes\n"),
+	ECVF_Preview | ECVF_ReadOnly);
+
+int32 GLandscapeHeightmapCompressionMipThreshold = 32;
+static FAutoConsoleVariableRef CVarLandscapeHeightmapCompressionMipThreshold(
+	TEXT("landscape.HeightmapCompressionMipThreshold"),
+	GLandscapeHeightmapCompressionMipThreshold,
+	TEXT("Sets the minimum size for which heightmap mips are stored in a compressed layout.  Can be defined per platform.\n")
+	TEXT("Below this size, mips are stored in an uncompressed layout.\n")
+	TEXT("Default threshold is 32, though some slower platforms may have a higher default threshold out of the box.\n"),
 	ECVF_Preview | ECVF_ReadOnly);
 
 bool GLandscapePrioritizeDirtyRVTPages = true;
@@ -2106,7 +2115,7 @@ static void OnStaticMeshLODDistanceScaleChanged()
 
 FAutoConsoleVariableSink OnStaticMeshLODDistanceScaleChangedSink(FConsoleCommandDelegate::CreateStatic(&OnStaticMeshLODDistanceScaleChanged));
 
-ULandscapeHeightmapTextureEdgeFixup* ULandscapeComponent::InstallOrUpdateTextureUserDatas(bool bUseEdgeFixup, bool bUseCompression, bool bUpdateSnapshotNow)
+ULandscapeHeightmapTextureEdgeFixup* ULandscapeComponent::InstallOrUpdateTextureUserDatas(bool bUseEdgeFixup, bool bUseCompression, bool bUpdateSnapshotNow, int32 HeightmapCompressionMipThreshold)
 {
 	if (HeightmapTexture == nullptr)
 	{
@@ -2163,7 +2172,12 @@ ULandscapeHeightmapTextureEdgeFixup* ULandscapeComponent::InstallOrUpdateTexture
 		// Install or Update the Storage Factory [editor only]
 		if (StorageFactory == nullptr)
 		{
-			StorageFactory = ULandscapeTextureStorageProviderFactory::ApplyTo(HeightmapTexture, LandscapeGridScale);
+			StorageFactory = ULandscapeTextureStorageProviderFactory::ApplyTo(HeightmapTexture, LandscapeGridScale, HeightmapCompressionMipThreshold);
+		}
+		else
+		{
+			// since different platforms may change compression settings / thresholds, we should update the compression each time
+			StorageFactory->UpdateCompressedDataFromSource(HeightmapTexture, LandscapeGridScale, HeightmapCompressionMipThreshold);
 		}
 #endif // WITH_EDITOR
 		StorageFactory->SetupEdgeFixup(EdgeFixup);
@@ -3854,13 +3868,23 @@ void ALandscapeProxy::PreSave(FObjectPreSaveContext ObjectSaveContext)
 			CVarLandscapeHeightmapCompressionMode->GetValue(HeightmapCompressionMode);
 		}
 
+		int32 HeightmapCompressionMipThreshold = 32;
+		if (IConsoleVariable* PlatformCVar = CVarLandscapeHeightmapCompressionMipThreshold->GetPlatformValueVariable(IniPlatformName).Get())
+		{
+			PlatformCVar->GetValue(HeightmapCompressionMipThreshold);
+		}
+		else
+		{
+			CVarLandscapeHeightmapCompressionMipThreshold->GetValue(HeightmapCompressionMipThreshold);
+		}
+
 		const bool bShouldCompressHeightmap = (HeightmapCompressionMode == 0) ? bUseCompressedHeightmapStorage : (HeightmapCompressionMode > 0);
 		const bool bIsStreamingProxy = this->IsA<ALandscapeStreamingProxy>();
 		const bool bUseEdgeFixups = bIsStreamingProxy;
 		const bool bUpdateSnapshotNow = true;
 		for (ULandscapeComponent* LandscapeComponent : LandscapeComponents)
 		{
-			LandscapeComponent->InstallOrUpdateTextureUserDatas(bUseEdgeFixups, bShouldCompressHeightmap, bUpdateSnapshotNow);
+			LandscapeComponent->InstallOrUpdateTextureUserDatas(bUseEdgeFixups, bShouldCompressHeightmap, bUpdateSnapshotNow, HeightmapCompressionMipThreshold);
 		}
 	}
 #endif // WITH_EDITOR

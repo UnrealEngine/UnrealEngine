@@ -188,7 +188,8 @@ public:
 	TObjectPtr<ULandscapeHeightmapTextureEdgeFixup> EdgeFixup;
 
 	#if WITH_EDITORONLY_DATA
-	static ULandscapeTextureStorageProviderFactory* ApplyTo(UTexture2D* InTargetTexture, const FVector& InLandsapeGridScale);
+	static ULandscapeTextureStorageProviderFactory* ApplyTo(UTexture2D* InTargetTexture, const FVector& InLandsapeGridScale, int32 InHeightmapCompressionMipThreshold);
+	void UpdateCompressedDataFromSource(UTexture2D* InTargetTexture, const FVector& InLandsapeGridScale, int32 InHeightmapCompressionMipThreshold);
 	#endif // WITH_EDITORONLY_DATA
 
 	void SetupEdgeFixup(ULandscapeHeightmapTextureEdgeFixup* EdgeFixup);
@@ -199,6 +200,7 @@ public:
 
 	// decompress the mip data. Currently operates in-place (though this could be changed in the future)
 	void DecompressMip(uint8* SourceData, int64 SourceDataBytes, uint8* DestData, int64 DestDataBytes, int32 MipIndex);
+	void DecompressMipOriginalUnoptimized(uint8* SourceData, int64 SourceDataBytes, uint8* DestData, int64 DestDataBytes, int32 MipIndex);
 
 	virtual void Serialize(FArchive& Ar) override;
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
