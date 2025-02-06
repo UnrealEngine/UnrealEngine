@@ -1005,6 +1005,14 @@ bool UsdToUnreal::ConvertTransformTimeSamples(
 												: ERichCurveInterpMode::RCIM_Constant;
 
 	double LastTimeSample = TNumericLimits<double>::Lowest();
+
+	struct FHeadingHelper
+	{
+		FRotator Heading;
+		bool bHeadingSet = false;
+	};
+	FHeadingHelper HeadingHelper;
+
 	for (const double UsdTimeSample : UsdTimeSamples)
 	{
 		// We never want to evaluate the same time twice
@@ -1027,6 +1035,27 @@ bool UsdToUnreal::ConvertTransformTimeSamples(
 		FVector Location = UEValue.GetLocation();
 		FRotator Rotator = UEValue.Rotator();
 		FVector Scale = UEValue.GetScale3D();
+
+		if (HeadingHelper.bHeadingSet)
+		{
+			FMath::WindRelativeAnglesDegrees(HeadingHelper.Heading.Roll, Rotator.Roll);
+			FMath::WindRelativeAnglesDegrees(HeadingHelper.Heading.Pitch, Rotator.Pitch);
+			FMath::WindRelativeAnglesDegrees(HeadingHelper.Heading.Yaw, Rotator.Yaw);
+
+			FRotator OtherChoice = Rotator.GetEquivalentRotator().GetNormalized();
+			float FirstDiff = HeadingHelper.Heading.GetManhattanDistance(Rotator);
+			float SecondDiff = HeadingHelper.Heading.GetManhattanDistance(OtherChoice);
+			if (SecondDiff < FirstDiff)
+			{
+				Rotator = OtherChoice;
+			}
+		}
+		else
+		{
+			HeadingHelper.bHeadingSet = true;
+		}
+
+		HeadingHelper.Heading = Rotator;
 
 		LocationXValues.Emplace_GetRef(Location.X).InterpMode = InterpMode;
 		LocationYValues.Emplace_GetRef(Location.Y).InterpMode = InterpMode;
