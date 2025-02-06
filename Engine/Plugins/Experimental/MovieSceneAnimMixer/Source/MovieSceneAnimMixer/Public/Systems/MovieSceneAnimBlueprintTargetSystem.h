@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+#include "AnimNode_SequencerMixerTarget.h"
 #include "MovieSceneMixedAnimationTarget.h"
 #include "EntitySystem/MovieSceneEntitySystem.h"
 #include "Animation/AnimInstance.h"
@@ -22,6 +23,12 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimBlueprintTarget : public FMovieSce
 	FORCEINLINE friend uint32 GetTypeHash(const FMovieSceneAnimBlueprintTarget& Target)
 	{
 		return HashCombine(GetTypeHash(FMovieSceneAnimBlueprintTarget::StaticStruct()), GetTypeHash(Target.BlueprintNodeName));
+	}
+
+	FMovieSceneAnimBlueprintTarget()
+		: BlueprintNodeName(FAnimNode_SequencerMixerTarget::DefaultTargetName)
+	{
+		
 	}
 };
 

@@ -10,6 +10,14 @@
 #include "Graph/AnimNext_LODPose.h"
 #include "Components/SkeletalMeshComponent.h"
 
+
+const FName FAnimNode_SequencerMixerTarget::DefaultTargetName = FName(TEXT("DefaultTarget"));
+
+FAnimNode_SequencerMixerTarget::FAnimNode_SequencerMixerTarget()
+	: TargetName(DefaultTargetName)
+{
+}
+
 void FAnimNode_SequencerMixerTarget::Initialize_AnyThread(const FAnimationInitializeContext& Context)
 {
 	FAnimNode_Base::Initialize_AnyThread(Context);

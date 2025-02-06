@@ -11,6 +11,8 @@ struct FAnimNode_SequencerMixerTarget final : public FAnimNode_Base
 {
 	GENERATED_BODY()
 
+	static MOVIESCENEANIMMIXER_API const FName DefaultTargetName;
+
 	// The source input. This is passed through if there is no animation received from the level sequence, otherwise it's blended in.
 	UPROPERTY(EditAnywhere, EditFixedSize, BlueprintReadWrite, Category = Links)
 	FPoseLink SourcePose;
@@ -20,6 +22,7 @@ struct FAnimNode_SequencerMixerTarget final : public FAnimNode_Base
 	FName TargetName;
 
 	// FAnimNode_Base overrides
+	MOVIESCENEANIMMIXER_API FAnimNode_SequencerMixerTarget();
 	MOVIESCENEANIMMIXER_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
 	MOVIESCENEANIMMIXER_API virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
 	MOVIESCENEANIMMIXER_API virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
