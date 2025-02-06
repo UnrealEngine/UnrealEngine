@@ -8,6 +8,7 @@
 #include "Misc/ScopeRWLock.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/PropertyOptional.h"
+#include "UObject/RemoteObjectSerialization.h"
 #include "UObject/UnrealType.h"
 
 #if WITH_EDITORONLY_DATA
@@ -1000,7 +1001,7 @@ void SerializeUnversionedProperties(const UStruct* Struct, FStructuredArchive::F
 				{
 					if (It.IsNonZero())
 					{
-#if WITH_EDITOR // Skip this scope to save time in the runtime; it is only needed for reference collection in editor
+#if WITH_EDITOR || UE_WITH_REMOTEOBJECTARCHIVE_DEBUGGING// Skip this scope to save time in the runtime; it is only needed for reference collection in editor
 						FSerializedPropertyScope SerializedProperty(UnderlyingArchive, It.GetSerializer().GetProperty());
 #endif
 

@@ -6,6 +6,10 @@
 
 namespace UE::RemoteObject::Handle { struct FRemoteObjectStub; }
 
+#ifndef UE_WITH_REMOTEOBJECTARCHIVE_DEBUGGING
+#define UE_WITH_REMOTEOBJECTARCHIVE_DEBUGGING 0
+#endif
+
 namespace UE::RemoteObject::Serialization
 {
 	/**
