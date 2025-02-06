@@ -44,7 +44,9 @@ public:
 	static ENGINE_API void UpdateMaterialMask(FPhysicsMaterialMaskHandle& InHandle, const UPhysicalMaterialMask* InMaterialMask);
 
 	// Actor interface functions
-	
+
+	static ENGINE_API FPhysScene* GetCurrentSceneForComponent(UPrimitiveComponent* InComponent);
+
 	static ENGINE_API void FlushScene(FPhysScene* InScene);
 	static ENGINE_API bool IsInScene(const FPhysicsActorHandle& InActorReference);
 

@@ -2,6 +2,10 @@
 
 #include "ChaosVDRuntimeModule.h"
 
+#include "Modules/ModuleManager.h"
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+
 #include "Containers/Array.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
@@ -396,4 +400,9 @@ void FChaosVDRuntimeModule::EnableRequiredTraceChannels()
 #endif
 }
 
-#undef LOCTEXT_NAMESPACE 
+#undef LOCTEXT_NAMESPACE
+#else
+
+IMPLEMENT_MODULE(FDefaultModuleImpl, ChaosVDRuntime);
+
+#endif

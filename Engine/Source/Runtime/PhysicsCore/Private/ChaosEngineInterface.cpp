@@ -9,6 +9,10 @@
 #include "Chaos/KinematicTargets.h"
 #include "PhysicsInterfaceDeclaresCore.h"
 #include "PhysicsObjectPhysicsCoreInterface.h"
+#include "Chaos/Serialization/SerializationUtils.h"
+#include "Chaos/Serialization/SerializedDataBuffer.h"
+#include "Chaos/Serialization/SolverSerializer.h"
+#include "Physics/Experimental/PhysInterface_Chaos.h"
 
 FPhysicsDelegatesCore::FOnUpdatePhysXMaterial FPhysicsDelegatesCore::OnUpdatePhysXMaterial;
 
@@ -2087,6 +2091,101 @@ void FChaosEngineInterface::SetLocalTransform(const FPhysicsShapeHandle& InShape
 				}
 			}
 		}
+	}
+}
+
+void FChaosEngineInterface::SerializeParticleStateToBuffer(const FPhysicsActorHandle& InActorHandle, Chaos::FSerializedDataBuffer& OutSerializedData)
+{
+	if (!IsValid(InActorHandle))
+	{
+		return;
+	}
+
+	using namespace Chaos;
+
+	if (Chaos::FPBDRigidsSolver* Solver = InActorHandle->GetSolver<Chaos::FPBDRigidsSolver>())
+	{
+		if (InActorHandle->GetHandle_LowLevel())
+		{
+			Solver->GetSerializer().SerializeParticleStateToBuffer(InActorHandle->GetHandle_LowLevel(), OutSerializedData);
+		}
+		else 
+		{
+			if (FSerializedDataBufferPtr PendingDataHandle = Solver->GetSerializer().PopPendingSerializedStateForProxy(InActorHandle))
+			{
+				OutSerializedData.GetDataAsByteArrayRef().Append(PendingDataHandle->GetDataAsByteArrayRef());
+			}	
+		}
+	}
+}
+
+void FChaosEngineInterface::ApplySerializedStateToParticle(const FPhysicsActorHandle& InActorHandle, Chaos::FSerializedDataBufferPtr&& InSerializedData)
+{
+	if (!IsValid(InActorHandle))
+	{
+		return;
+	}
+
+	if (Chaos::FPBDRigidsSolver* Solver = InActorHandle->GetSolver<Chaos::FPBDRigidsSolver>())
+	{
+		Solver->GetSerializer().PushPendingSerializedStateForProxy(InActorHandle, MoveTemp(InSerializedData));
+	}
+}
+
+void FChaosEngineInterface::SerializeConstraintStateToBuffer(const FPhysicsConstraintHandle& ConstraintHandle, Chaos::FSerializedDataBuffer& OutSerializedData)
+{
+	if (!ConstraintHandle.IsValid())
+	{
+		return;
+	}
+
+	using namespace Chaos;
+
+	switch (EConstraintType Type = ConstraintHandle.Constraint->GetType())
+	{
+	case EConstraintType::NoneType:
+		break;
+	case EConstraintType::JointConstraintType:
+		{
+			if (FJointConstraintPhysicsProxy* JointProxy = ConstraintHandle.Constraint->GetProxy<FJointConstraintPhysicsProxy>())
+			{
+				if (FPBDRigidsSolver* Solver = JointProxy->GetSolver<FPBDRigidsSolver>())
+				{
+					if (JointProxy->GetHandle())
+					{
+						Solver->GetSerializer().SerializeConstraintStateToBuffer(JointProxy->GetHandle(), OutSerializedData);
+					}
+					else
+					{
+						if (FSerializedDataBufferPtr PendingData = Solver->GetSerializer().PopPendingSerializedStateForProxy(JointProxy))
+						{
+							OutSerializedData.GetDataAsByteArrayRef().Append(PendingData->GetDataAsByteArrayRef());
+						}
+					}
+				}
+			}
+		}
+		break;
+	case EConstraintType::SpringConstraintType:
+		break;
+	case EConstraintType::SuspensionConstraintType:
+		break;
+	case EConstraintType::CharacterGroundConstraintType:
+		break;
+	}
+}
+
+void FChaosEngineInterface::ApplySerializedStateToConstraint(const FPhysicsConstraintHandle& ConstraintHandle, Chaos::FSerializedDataBufferPtr&& InSerializedData)
+{
+	if (!ConstraintHandle.IsValid())
+	{
+		return;
+	}
+
+	IPhysicsProxyBase* Proxy = ConstraintHandle.Constraint->GetProxy();
+	if (Chaos::FPBDRigidsSolver* Solver = Proxy ? Proxy->GetSolver<Chaos::FPBDRigidsSolver>() : nullptr)
+	{
+		Solver->GetSerializer().PushPendingSerializedStateForProxy(Proxy, MoveTemp(InSerializedData));
 	}
 }
 

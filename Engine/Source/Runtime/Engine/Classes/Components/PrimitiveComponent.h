@@ -3152,6 +3152,17 @@ public:
 	FORCEINLINE bool IsStaticPhysics() const { return Mobility != EComponentMobility::Movable && bStaticWhenNotMoveable; }
 
 protected:
+
+	UFUNCTION()
+	void HandlePostMigrationPhysicsStateChanged(UPrimitiveComponent* ChangedComponent, EComponentPhysicsStateChange StateChange);
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	ENGINE_API virtual void MigratePhysicsState(FArchive& Ar) override;
+	
+	ENGINE_API virtual void ApplyMigratedPhysicsState() override;
+#endif
+
+protected:
 	void AddNavigationModifier(FNavigationRelevantData& OutData) const;
 };
 

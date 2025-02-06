@@ -27,6 +27,7 @@
 #include "SolverEventFilters.h"
 #include "Chaos/PBDRigidsEvolutionFwd.h"
 #include "ChaosSolversModule.h"
+#include "Chaos/Serialization/SolverSerializer.h"
 
 class FPhysInterface_Chaos;
 struct FChaosSolverConfiguration;
@@ -350,6 +351,7 @@ namespace Chaos
 
 		// Apply callbacks internally 
 		CHAOS_API virtual void ApplyCallbacks_Internal() override;
+		CHAOS_API FSolverSerializer& GetSerializer();
 
 	protected:
 
@@ -403,6 +405,8 @@ namespace Chaos
 
 		TUniquePtr<FPerSolverFieldSystem> PerSolverField;
 
+		FSolverSerializer Serializer;
+
 
 		// Physics material mirrors for the solver. These should generally stay in sync with the global material list from
 		// the game thread. This data is read only in the solver as we should never need to update it here. External threads can
@@ -427,7 +431,6 @@ namespace Chaos
 		TArray<FPendingDestroyInfo> PendingDestroyPhysicsProxy;
 		TArray<FGeometryCollectionPhysicsProxy*> PendingDestroyGeometryCollectionPhysicsProxy;
 		TArray<FClusterUnionPhysicsProxy*> PendingDestroyClusterUnionProxy;
-
 
 		CHAOS_API void ProcessSinglePushedData_Internal(FPushPhysicsData& PushData);
 		CHAOS_API virtual void ProcessPushedData_Internal(FPushPhysicsData& PushData) override;

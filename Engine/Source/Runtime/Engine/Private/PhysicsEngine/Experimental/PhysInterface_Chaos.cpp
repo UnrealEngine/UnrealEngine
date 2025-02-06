@@ -18,6 +18,7 @@
 #include "Components/PrimitiveComponent.h"
 #include "Materials/MaterialInterface.h"
 #include "PBDRigidsSolver.h"
+#include "Engine/World.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "Physics/Experimental/ChaosScopedSceneLock.h"
 #include "Physics/PhysicsFiltering.h"
@@ -195,6 +196,27 @@ void FPhysInterface_Chaos::UpdateMaterialMask(FPhysicsMaterialMaskHandle& InHand
 	}
 
 	Chaos::FPhysicalMaterialManager::Get().UpdateMaterialMask(InHandle);
+}
+
+FPhysScene* FPhysInterface_Chaos::GetCurrentSceneForComponent(UPrimitiveComponent* InComponent)
+{
+	if (!InComponent)
+	{
+		return nullptr;
+	}
+
+	FBodyInstance* BodyInstance = InComponent->GetBodyInstance();
+	if (BodyInstance && BodyInstance->GetPhysicsActorHandle())
+	{
+		return static_cast<FPhysScene*>(GetCurrentScene(BodyInstance->GetPhysicsActorHandle()));
+	}
+
+	if (UWorld* ComponentWorld = InComponent->GetWorld())
+	{
+		return ComponentWorld->GetPhysicsScene();
+	}
+
+	return nullptr;
 }
 
 bool FPhysInterface_Chaos::IsInScene(const FPhysicsActorHandle& InActorReference)

@@ -1714,13 +1714,20 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Returns true if the Chaos Visual Debugger is supported by the provided target
+		/// </summary>
+		protected bool IsChaosVisualDebuggerSupported(ReadOnlyTargetRules target)
+		{
+			return target.bCompileChaosVisualDebuggerSupport && target.Configuration != UnrealTargetConfiguration.Shipping && target.bEnableTrace;
+		}
+
+		/// <summary>
 		/// Setup this module for Chaos Visual Debugger support (Required for recording debug data that will be visualized in the Chaos Visual Debugger tool)
 		/// </summary>
 		public void SetupModuleChaosVisualDebuggerSupport(ReadOnlyTargetRules target)
 		{
 			//TODO: Emit some form of warning if CVD support is explicitly enabled, but UE Trace is disabled
-			bool bHasChaosVisualDebuggerSupport = target.bCompileChaosVisualDebuggerSupport && target.Configuration != UnrealTargetConfiguration.Shipping && target.bEnableTrace;
-			if (bHasChaosVisualDebuggerSupport)
+			if (IsChaosVisualDebuggerSupported(target))
 			{
 				PublicDependencyModuleNames.Add("ChaosVDRuntime");
 

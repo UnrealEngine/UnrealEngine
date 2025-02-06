@@ -2,13 +2,18 @@
 
 #pragma once
 
-#if WITH_CHAOS_VISUAL_DEBUGGER
 #include "Chaos/AABBTree.h"
 #include "Chaos/Collision/ContactPoint.h"
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/ShapeInstanceFwd.h"
 #include "DataWrappers/ChaosVDCollisionDataWrappers.h"
 #include "DataWrappers/ChaosVDAccelerationStructureDataWrappers.h"
+#include "Chaos/ISpatialAccelerationCollection.h"
+
+namespace Chaos
+{
+class FSolverSerializer;
+}
 
 struct FChaosVDAABBTreeDataWrapper;
 struct FChaosVDCharacterGroundConstraint;
@@ -79,16 +84,21 @@ private:
 	static void CopyCollisionMaterialToDataWrapper(const Chaos::FPBDCollisionConstraintMaterial& InCopyFrom, FChaosVDCollisionMaterial& OutCopyTo);
 
 	/** Creates and populates a FChaosVDParticleDataWrapper with the data of the provided FGeometryParticleHandle */
-	static FChaosVDParticleDataWrapper BuildParticleDataWrapperFromParticle(const Chaos::FGeometryParticleHandle* ParticleHandlePtr, const TSharedRef<Chaos::VisualDebugger::FChaosVDSerializableNameTable>& InNameTableInstance);
+	static FChaosVDParticleDataWrapper BuildParticleDataWrapperFromParticle(const Chaos::FGeometryParticleHandle* ParticleHandlePtr);
+	static FChaosVDParticleDataWrapper BuildParticleDataWrapperFromGTParticle(Chaos::FGeometryParticle& GTParticle);
 
 	/** Creates and populates a FChaosVDConstraint with the data of the provided FPBDCollisionConstraint */
 	static FChaosVDConstraint BuildConstraintDataWrapperFromConstraint(const Chaos::FPBDCollisionConstraint& InConstraint);
 
 	/** Creates and populates a FChaosVDParticlePairMidPhase with the data of the provided FParticlePairMidPhase */
 	static FChaosVDParticlePairMidPhase BuildMidPhaseDataWrapperFromMidPhase(const Chaos::FParticlePairMidPhase& InMidPhase);
-
+public:
 	/** Creates and populates a FChaosVDJointConstraint with the data of the provided FPBDJointConstraintHandle */
 	static FChaosVDJointConstraint BuildJointDataWrapper(const Chaos::FPBDJointConstraintHandle* ConstaintHanlde);
+
+	static void ApplyJointDataWrapperToHandle(Chaos::FPBDJointConstraintHandle* ConstaintHanlde, const FChaosVDJointConstraint& WrappedJointData);
+
+private:
 
 	/** Creates and populates a FChaosVDChartacterGroundConstraint with the data of the provided FCharacterGroundConstraintHandle */
 	static FChaosVDCharacterGroundConstraint BuildCharacterGroundConstraintDataWrapper(const Chaos::FCharacterGroundConstraintHandle* ConstaintHanlde);
@@ -114,6 +124,7 @@ private:
 	static void AddTreeLeaves(const TConstArrayView<Chaos::TBoundingVolume<Chaos::FAccelerationStructureHandle>>& LeavesContainer, FChaosVDAABBTreeDataWrapper& InOutAABBTreeWrapper);
 
 	friend FChaosVisualDebuggerTrace;
+	friend Chaos::FSolverSerializer;
 };
 
 template<typename LeafType>
@@ -152,5 +163,3 @@ void FChaosVDDataWrapperUtils::BuildDataWrapperFromAABBStructure(const Chaos::TA
 	
 	OutAABBTreeWrapper.MarkAsValid();
 }
-
-#endif //WITH_CHAOS_VISUAL_DEBUGGER

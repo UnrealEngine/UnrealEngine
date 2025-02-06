@@ -16,6 +16,16 @@ namespace UnrealBuildTool.Rules
 					"TraceLog"
 				}
 			);
+
+			if (IsChaosVisualDebuggerSupported(Target))
+			{
+				PublicDefinitions.Add("WITH_CHAOS_VISUAL_DEBUGGER=1");
+			}
+			else
+			{
+				PublicDefinitions.Add("WITH_CHAOS_VISUAL_DEBUGGER=0");
+			}
+
 		}
 	}
 }

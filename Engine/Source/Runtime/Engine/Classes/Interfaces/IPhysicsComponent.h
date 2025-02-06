@@ -26,6 +26,15 @@ public:
 	virtual TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects() const = 0;
 	
 	virtual Chaos::FPhysicsObjectId GetIdFromGTParticle(Chaos::FGeometryParticle* Particle) const = 0;
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+
+protected:
+	virtual void MigratePhysicsState(FArchive& Ar) = 0;
+	virtual void ApplyMigratedPhysicsState() = 0;
+public:
+
+#endif
 };
 
 template<typename TId>

@@ -20,6 +20,7 @@
 #include "ClothingSimulationInterface.h"
 #include "ClothingSimulationFactory.h"
 #include "Animation/AttributesRuntime.h"
+#include "Chaos/Serialization/SerializedDataBuffer.h"
 #if WITH_ENGINE
 #include "Engine/PoseWatchRenderData.h"
 #endif
@@ -297,6 +298,11 @@ struct FClosestPointOnPhysicsAsset
 	{
 	}
 };
+
+namespace Chaos
+{
+	struct FSerializedDataBuffer;
+}
 
 /**
  * SkeletalMeshComponent is used to create an instance of an animated SkeletalMesh asset.
@@ -1977,6 +1983,40 @@ protected:
 	 * TransformToRoot offset. Otherwise, it returns the component transform.
 	 */
 	ENGINE_API virtual FTransform GetComponentTransformFromBodyInstance(FBodyInstance* UseBI) override;
+
+private:
+	struct UE_INTERNAL FMigratedPhysicsState
+	{
+		int32 NumBodies = 0;
+		int32 NumConstraints = 0;
+
+		void ReadElementDataIntoBuffer(Chaos::FSerializedDataBuffer& TargetBuffer);
+
+		template<typename ElementType>
+		void AppendDataFromElement(ElementType& InElement)
+		{
+			DataOffsetsPerElementIndex.Emplace(MigratedStateAsBytes.GetDataAsByteArrayRef().Num());
+			InElement.SerializeState(MigratedStateAsBytes);
+		}
+
+		void Serialize(FArchive& Ar);
+
+	private:
+		int32 GetDataSizeForElementIndex(int32 ElementIndex) const;
+		int32 GetDataOffset(int32 ElementIndex) const;
+
+		Chaos::FSerializedDataBuffer MigratedStateAsBytes;
+		TArray<int32> DataOffsetsPerElementIndex;
+		int32 CurrentReadElementIndex = 0;
+	};
+
+protected:
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	ENGINE_API virtual void MigratePhysicsState(FArchive& Ar) override;
+	ENGINE_API virtual void ApplyMigratedPhysicsState() override;
+#endif
+
 	//~ End UPrimitiveComponent Interface.
 
 public:

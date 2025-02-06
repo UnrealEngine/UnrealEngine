@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-
+#if WITH_CHAOS_VISUAL_DEBUGGER
 #include "Templates/SharedPointer.h"
 #include "Modules/ModuleInterface.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
@@ -147,3 +147,4 @@ private:
 
 	static FTransactionallySafeRWLock DelegatesRWLock;
 };
+#endif

@@ -14,7 +14,8 @@
 
 namespace Chaos
 {
-	namespace Private
+
+namespace Private
 	{
 		template <typename JointSolverType>
 		class TPBDJointContainerSolver;
@@ -36,6 +37,8 @@ namespace Chaos
 
 		CHAOS_API void CalculateConstraintSpace(FVec3& OutXa, FMatrix33& OutRa, FVec3& OutXb, FMatrix33& OutRb) const;
 
+		
+
 		CHAOS_API bool IsConstraintEnabled() const;
 		CHAOS_API bool IsConstraintBroken() const;
 		CHAOS_API bool IsConstraintBreaking() const;
@@ -51,6 +54,8 @@ namespace Chaos
 
 		CHAOS_API const FPBDJointSettings& GetSettings() const;
 		const FPBDJointSettings& GetJointSettings() const { return GetSettings(); }	//needed for property macros
+	
+		void SetJointState(const class FPBDJointState& NewState);
 
 		// Note that this is the "regular" way to change any settings, but note that if it results
 		// in a change of state/mode there may be some overhead. For simple/numerical changes, it
@@ -212,6 +217,8 @@ namespace Chaos
 		CHAOS_API FConstraintContainerHandle* AddConstraint(const FParticlePair& InConstrainedParticles, const FRigidTransform3& WorldConstraintFrame);
 		CHAOS_API FConstraintContainerHandle* AddConstraint(const FParticlePair& InConstrainedParticles, const FTransformPair& ConnectorTransforms);
 		CHAOS_API FConstraintContainerHandle* AddConstraint(const FParticlePair& InConstrainedParticles, const FPBDJointSettings& InConstraintSettings);
+
+		void SetConstraintState(int32 ConstraintIndex, const FPBDJointState& InState);
 
 		/**
 		 * Remove the specified constraint.

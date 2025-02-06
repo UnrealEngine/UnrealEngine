@@ -285,6 +285,12 @@ namespace Chaos
 		return ConcreteContainer()->GetConstraintSettings(ConstraintIndex);
 	}
 
+
+	void FPBDJointConstraintHandle::SetJointState(const FPBDJointState& NewState)
+	{
+		ConcreteContainer()->SetConstraintState(ConstraintIndex, NewState);
+	}
+
 	void FPBDJointConstraintHandle::SetSettings(const FPBDJointSettings& InSettings)
 	{
 		// buffer the previous targets so plasticity can reuse them
@@ -655,7 +661,11 @@ namespace Chaos
 		return Handles.Last();
 	}
 
-	
+	void FPBDJointConstraints::SetConstraintState(int32 ConstraintIndex, const FPBDJointState& InState)
+	{
+		ConstraintStates[ConstraintIndex] = InState;
+	}
+
 	void FPBDJointConstraints::RemoveConstraint(int ConstraintIndex)
 	{
 		bJointsDirty = true;

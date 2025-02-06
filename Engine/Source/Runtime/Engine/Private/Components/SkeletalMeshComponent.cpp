@@ -56,6 +56,8 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #endif
 
+#include "Chaos/Serialization/SerializedDataBuffer.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshComponent)
 
 LLM_DEFINE_TAG(SkeletalMesh_TransformData);
@@ -3791,6 +3793,167 @@ void USkeletalMeshComponent::GetResourceSizeEx(FResourceSizeEx& CumulativeResour
 	}
 }
 
+void USkeletalMeshComponent::FMigratedPhysicsState::ReadElementDataIntoBuffer(Chaos::FSerializedDataBuffer& TargetBuffer)
+{
+	const int32 SizeToCopy = GetDataSizeForElementIndex(CurrentReadElementIndex);
+	const int32 StartPos = GetDataOffset(CurrentReadElementIndex);
+
+	TArray<uint8>& AsByteArray = MigratedStateAsBytes.GetDataAsByteArrayRef();
+
+	if (StartPos + SizeToCopy < AsByteArray.Num())
+	{
+		TargetBuffer.GetDataAsByteArrayRef().Append(&AsByteArray[StartPos], SizeToCopy);
+	}
+	
+	CurrentReadElementIndex++;
+}
+
+int32 USkeletalMeshComponent::FMigratedPhysicsState::GetDataSizeForElementIndex(int32 ElementIndex) const
+{
+	if (!DataOffsetsPerElementIndex.IsValidIndex(ElementIndex))
+	{
+		return 0;
+	}
+
+	int32 NextIndex = ElementIndex + 1;
+	return DataOffsetsPerElementIndex.IsValidIndex(NextIndex) ? DataOffsetsPerElementIndex[NextIndex] - DataOffsetsPerElementIndex[ElementIndex] : 0;
+}
+
+int32 USkeletalMeshComponent::FMigratedPhysicsState::GetDataOffset(int32 ElementIndex) const
+{
+	return DataOffsetsPerElementIndex.IsValidIndex(ElementIndex) ? DataOffsetsPerElementIndex[ElementIndex] : 0;
+}
+
+void USkeletalMeshComponent::FMigratedPhysicsState::Serialize(FArchive& Ar)
+{
+	Ar << NumBodies;
+	Ar << NumConstraints;
+	Ar << DataOffsetsPerElementIndex;
+	Ar << MigratedStateAsBytes;
+}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+
+void USkeletalMeshComponent::MigratePhysicsState(FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		Chaos::FSerializedDataBufferPtr MigratedStateData = MakeUnique<Chaos::FSerializedDataBuffer>();
+
+		Ar << (*MigratedStateData);
+
+		if (MigratedStateData->GetDataAsByteArrayRef().IsEmpty())
+		{
+			UE_LOG(LogSkeletalMesh, Warning, TEXT("Migrated an empty physics state | [%s] will use its default physics state."), *GetPathNameSafe(this))
+			return;
+		}
+
+		if (FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this))
+		{
+			PhysicsScene->PushPendingSerializedStateForObject(this, MoveTemp(MigratedStateData));
+
+			RegisterOnPhysicsCreatedDelegate(FOnSkelMeshPhysicsCreated::CreateLambda([WeakThis = TWeakObjectPtr<USkeletalMeshComponent>(this)]()
+			{
+				if (USkeletalMeshComponent* SKComponent = WeakThis.Get())
+				{
+					SKComponent->ApplyMigratedPhysicsState();
+				}
+			}));
+
+			if (HasValidPhysicsState())
+			{
+				RecreatePhysicsState();
+			}
+		}
+	}
+	else if (Ar.IsSaving())
+	{
+		if (HasValidPhysicsState())
+		{
+			FMigratedPhysicsState MigratedState;
+			MigratedState.NumBodies = Bodies.Num();
+			MigratedState.NumConstraints = Constraints.Num();
+
+			for (FBodyInstance* PhysicsBody : Bodies)
+			{
+				check(PhysicsBody);
+				MigratedState.AppendDataFromElement(*PhysicsBody);
+			}
+			
+			for (FConstraintInstance* ConstraintInstance : Constraints)
+			{
+				check(ConstraintInstance);
+				MigratedState.AppendDataFromElement(*ConstraintInstance);
+			}
+
+			// We need re-serialize the state as a chaos data buffer, so we can use it as is on de-serialization
+			Chaos::FSerializedDataBuffer MigratedStateAsBytes;
+			FMemoryWriter MigratedStateWriter(MigratedStateAsBytes.GetDataAsByteArrayRef());
+			MigratedState.Serialize(MigratedStateWriter);
+
+			Ar << MigratedStateAsBytes;
+		}
+		else
+		{
+			// This object might be being migrated before we had a chance to process a previous migration
+			FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this);
+			if (Chaos::FSerializedDataBufferPtr RawMigratedData = PhysicsScene ? PhysicsScene->PopPendingSerializedStateForObject(this) : nullptr)
+			{
+				Ar << (*RawMigratedData);
+			}
+			else
+			{
+				// We need to serialize an empty buffer as array, so we can handle this case during the load phase post migration
+				Chaos::FSerializedDataBuffer EmptyPhysicsState;
+				Ar << EmptyPhysicsState;
+			}
+		}
+	}
+}
+
+void USkeletalMeshComponent::ApplyMigratedPhysicsState()
+{
+	FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this);
+	
+	if (Chaos::FSerializedDataBufferPtr RawMigratedData = PhysicsScene ? PhysicsScene->PopPendingSerializedStateForObject(this) : nullptr)
+	{
+		FMemoryReader MultiBodyStateReader(RawMigratedData->GetDataAsByteArrayRef());
+
+		FMigratedPhysicsState MigratedState;
+		MigratedState.Serialize(MultiBodyStateReader);
+
+		const bool bIsValidMigratedState = MigratedState.NumBodies == Bodies.Num() || MigratedState.NumConstraints == Constraints.Num();
+		if (!ensure(bIsValidMigratedState))
+		{
+			return;
+		}
+
+		for (FBodyInstance* BodyInstance : Bodies)
+		{
+			Chaos::FSerializedDataBufferPtr DataBuffer = MakeUnique<Chaos::FSerializedDataBuffer>();
+			MigratedState.ReadElementDataIntoBuffer(*DataBuffer);
+
+			if (ensure(BodyInstance))
+			{
+				BodyInstance->ApplySerializedState(MoveTemp(DataBuffer));
+			}
+		}
+
+		for (FConstraintInstance* ConstraintInstance : Constraints)
+		{
+			Chaos::FSerializedDataBufferPtr DataBuffer = MakeUnique<Chaos::FSerializedDataBuffer>();
+			MigratedState.ReadElementDataIntoBuffer(*DataBuffer);
+
+			if (ensure(ConstraintInstance))
+			{
+				ConstraintInstance->ApplySerializedState(MoveTemp(DataBuffer));
+			}
+		}
+	}
+}
+
+#endif
+
 void USkeletalMeshComponent::SetAnimationMode(EAnimationMode::Type InAnimationMode, bool bForceInitAnimScriptInstance)
 {
 	if(!bEnableAnimation)
@@ -5143,7 +5306,6 @@ bool USkeletalMeshComponent::FindAttributeChecked(const FName& BoneName, const F
 
 	return bFound;
 }
-
 
 const FName& USkeletalMeshComponent::GetAnimationModePropertyNameChecked()
 {

@@ -72,6 +72,7 @@ namespace Chaos
 	template <typename T>
 	class TArrayCollectionArray;
 
+	struct FSerializedDataBuffer;
 }
 
 extern int32 GEnableKinematicDeferralStartPhysicsCondition;
@@ -165,6 +166,9 @@ public:
 	ENGINE_API void RemoveObject(Chaos::FSingleParticlePhysicsProxy* InObject);
 	ENGINE_API void RemoveObject(FGeometryCollectionPhysicsProxy* InObject);
 	ENGINE_API void RemoveObject(Chaos::FClusterUnionPhysicsProxy* InObject);
+
+	void PushPendingSerializedStateForObject(UObject* InComponent, Chaos::FSerializedDataBufferPtr&& InState);
+	Chaos::FSerializedDataBufferPtr PopPendingSerializedStateForObject(UObject* InComponent);
 
 	ENGINE_API IPhysicsReplication* GetPhysicsReplication();
 
@@ -349,6 +353,9 @@ public:
 	};
 
 private:
+	
+	TMap<UObject*, Chaos::FSerializedDataBufferPtr> PendingMigratedPhysicsStateByComponent;
+
 	TUniquePtr<FPhysicsReplicationCache> PhysicsReplicationCache;
 
 	TSet<UPrimitiveComponent*> CollisionEventRegistrations;
@@ -509,4 +516,3 @@ private:
 	friend struct ChaosInterface::FScopedSceneReadLock;
 	friend struct FScopedSceneLock_Chaos;
 };
-

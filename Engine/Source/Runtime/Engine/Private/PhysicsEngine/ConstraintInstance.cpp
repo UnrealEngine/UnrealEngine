@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PhysicsEngine/ConstraintInstance.h"
+
 #include "Engine/SkeletalMesh.h"
 #include "UObject/FrameworkObjectVersion.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -11,6 +12,7 @@
 
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ConstraintInstance)
 
@@ -711,6 +713,21 @@ const FPhysicsConstraintHandle& FConstraintInstance::GetPhysicsConstraintRef() c
 	return ConstraintHandle;
 }
 
+void FConstraintInstance::SerializeState(Chaos::FSerializedDataBuffer& OutSerializedState)
+{
+	FPhysicsCommand::ExecuteWrite(ConstraintHandle, [&OutSerializedState](const FPhysicsConstraintHandle& Constraint)
+	{
+		FChaosEngineInterface::SerializeConstraintStateToBuffer(Constraint, OutSerializedState);
+	});
+}
+
+void FConstraintInstance::ApplySerializedState(Chaos::FSerializedDataBufferPtr&& InSerializedState)
+{
+	FPhysicsCommand::ExecuteRead(ConstraintHandle, [&InSerializedState, this](const FPhysicsConstraintHandle& Constraint)
+	{
+		FChaosEngineInterface::ApplySerializedStateToConstraint(Constraint, MoveTemp(InSerializedState));
+	});
+}
 
 void FConstraintInstance::CopyConstraintGeometryFrom(const FConstraintInstance* FromInstance)
 {

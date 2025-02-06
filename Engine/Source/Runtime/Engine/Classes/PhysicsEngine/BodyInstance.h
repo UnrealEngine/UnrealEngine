@@ -78,6 +78,11 @@ struct FInitBodySpawnParams
 	FPhysicsAggregateHandle Aggregate;
 };
 
+namespace Chaos
+{
+	struct FSerializedDataBuffer;
+}
+
 namespace Chaos::Private
 {
 	// Private base class necessary to keep friend access to FBodyInstance
@@ -1452,6 +1457,14 @@ private:
 	friend struct Chaos::Private::FInitBodiesHelperBaseInternal;
 	friend class FBodyInstanceCustomizationHelper;
 	friend class FFoliageTypeCustomizationHelpers;
+
+public:
+
+	/** Serialized out the physics thread state of this body as an array of bytes */
+	void SerializeState(Chaos::FSerializedDataBuffer& OutSerializedState);
+
+	/** Deserializes the provided array of bytes representing a saved physics thread state and applies it to this body */
+	void ApplySerializedState(Chaos::FSerializedDataBufferPtr&& InSerializedState);
 
 private:
 

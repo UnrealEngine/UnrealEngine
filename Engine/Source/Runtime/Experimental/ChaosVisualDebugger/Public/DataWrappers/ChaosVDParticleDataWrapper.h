@@ -109,6 +109,18 @@ struct FChaosVDFRigidParticleControlFlags : public FChaosVDWrapperDataBase
 		bHasValidData = true;
 	}
 
+	template <typename TOther>
+	void CopyTo(TOther& Other) const
+	{
+		Other.SetGravityEnabled(bGravityEnabled);
+		Other.SetCCDEnabled(bCCDEnabled);
+		Other.SetOneWayInteractionEnabled(bOneWayInteractionEnabled);
+		Other.SetInertiaConditioningEnabled(bInertiaConditioningEnabled);
+		Other.SetGravityGroupIndex(GravityGroupIndex);
+		Other.SetMACDEnabled(bMACDEnabled);
+		Other.SetGyroscopicTorqueEnabled(bGyroscopicTorqueEnabled);
+	}
+
 	UPROPERTY(VisibleAnywhere, Category= "Particle Control Flags")
 	bool bGravityEnabled;
 	UPROPERTY(VisibleAnywhere, Category= "Particle Control Flags")
@@ -163,7 +175,7 @@ struct FChaosVDParticlePositionRotation : public FChaosVDWrapperDataBase
 	{
 		MX = Other->GetP();
 		MR = Other->GetQ();
-		
+
 		bHasValidData = true;
 	}
 
@@ -213,6 +225,13 @@ struct FChaosVDParticleVelocities : public FChaosVDWrapperDataBase
 		bHasValidData = true;
 	}
 	
+	template <typename TOther>
+	void CopyTo(TOther& Other) const
+	{
+		Other.SetV(MV);
+		Other.SetW(MW);
+	}
+	
 	UPROPERTY(VisibleAnywhere, Category= "Particle Velocities")
 	FVector MV = FVector(ForceInit);
 
@@ -250,7 +269,7 @@ struct FChaosVDParticleDynamics : public FChaosVDWrapperDataBase
 	CHAOSVDRUNTIME_API bool Serialize(FArchive& Ar);
 
 	template <typename TOther>
-	void CopyFrom(const TOther& Other)
+	void CopyFrom(TOther& Other)
 	{
 		MAcceleration = Other.Acceleration();
 		MAngularAcceleration = Other.AngularAcceleration();
@@ -258,6 +277,15 @@ struct FChaosVDParticleDynamics : public FChaosVDWrapperDataBase
 		MAngularImpulseVelocity = Other.AngularImpulseVelocity();
 
 		bHasValidData = true;
+	}
+
+	template <typename TOther>
+	void CopyTo(TOther& Other) const
+	{
+		Other.Acceleration() = MAcceleration;
+        Other.AngularAcceleration() = MAngularAcceleration;
+		Other.LinearImpulseVelocity() =  MLinearImpulseVelocity;
+        Other.AngularImpulseVelocity() = MAngularImpulseVelocity;
 	}
 
 	UPROPERTY(VisibleAnywhere, Category= "Particle Dynamics")
@@ -316,6 +344,17 @@ struct FChaosVDParticleMassProps : public FChaosVDWrapperDataBase
 		bHasValidData = true;
 	}
 	
+	template <typename TOther>
+	void CopyTo(TOther& Other) const
+	{
+		Other.SetCenterOfMass(MCenterOfMass);
+		Other.SetRotationOfMass(MRotationOfMass);
+		Other.I() = MI;
+		Other.InvI() = MInvI;
+		Other.M() = MM;
+		Other.InvM() = MInvM;
+	}
+	
 	UPROPERTY(VisibleAnywhere, Category= "Particle Mass Props")
 	FVector MCenterOfMass = FVector(ForceInit);
 
@@ -358,7 +397,7 @@ struct FChaosVDParticleDynamicMisc : public FChaosVDWrapperDataBase
 {
 	GENERATED_BODY()
 
-	FChaosVDParticleDynamicMisc(): MAngularEtherDrag(0), MMaxLinearSpeedSq(0), MMaxAngularSpeedSq(0), MInitialOverlapDepenetrationVelocity(0), MSleepThresholdMultiplier(1),
+	FChaosVDParticleDynamicMisc(): MLinearEtherDrag(0), MAngularEtherDrag(0), MMaxLinearSpeedSq(0), MMaxAngularSpeedSq(0), MInitialOverlapDepenetrationVelocity(0), MSleepThresholdMultiplier(1),
 	                               MCollisionGroup(0), MObjectState(), MSleepType(), bDisabled(false)
 	{
 	}
@@ -368,7 +407,7 @@ struct FChaosVDParticleDynamicMisc : public FChaosVDWrapperDataBase
 	template <typename TOther>
 	void CopyFrom(const TOther& Other)
 	{
-		MAngularEtherDrag = Other.LinearEtherDrag();
+		MLinearEtherDrag = Other.LinearEtherDrag();
 		MAngularEtherDrag = Other.AngularEtherDrag();
 		MMaxLinearSpeedSq = Other.MaxLinearSpeedSq();
 		MMaxAngularSpeedSq = Other.MaxAngularSpeedSq();
@@ -385,6 +424,32 @@ struct FChaosVDParticleDynamicMisc : public FChaosVDWrapperDataBase
 
 		bHasValidData = true;
 	}
+	
+	template <typename TOther, typename ControlFlagsType, typename ObjectStateType, typename SleepStateType>
+	void CopyTo(TOther& Other) const
+	{
+		Other.LinearEtherDrag() = MLinearEtherDrag;
+		Other.AngularEtherDrag() = MAngularEtherDrag;
+		Other.MaxLinearSpeedSq() = MMaxLinearSpeedSq;
+		Other.MaxAngularSpeedSq() = MMaxAngularSpeedSq;
+		Other.SetInitialOverlapDepenetrationVelocity(MInitialOverlapDepenetrationVelocity);
+		Other.SetSleepThresholdMultiplier(MSleepThresholdMultiplier);
+		Other.SetCollisionGroup(MCollisionGroup);
+		Other.SetSleepType(static_cast<SleepStateType>(MSleepType));
+		Other.SetCollisionConstraintFlags(MCollisionConstraintFlag);
+
+		ControlFlagsType ControlFlags;
+		MControlFlags.CopyTo(ControlFlags);
+
+		Other.SetControlFlags(ControlFlags);
+
+		Other.SetObjectStateLowLevel(static_cast<ObjectStateType>(MObjectState));
+		
+		Other.SetDisabled(bDisabled);
+	}
+
+	UPROPERTY(VisibleAnywhere, Category= "Particle Dynamic Misc")
+	double MLinearEtherDrag;
 
 	UPROPERTY(VisibleAnywhere, Category= "Particle Dynamic Misc")
 	double MAngularEtherDrag;
@@ -513,6 +578,12 @@ struct FChaosVDParticleCluster : public FChaosVDWrapperDataBase
 		bIsChildToParentLocked = Other.IsChildToParentLocked();
 		
 		bHasValidData = true;
+	}
+	
+	template <typename TOther>
+	void CopyTo(TOther& Other) const
+	{
+		//TODO:
 	}
 
 	UPROPERTY(VisibleAnywhere, Category= "Particle Cluster")

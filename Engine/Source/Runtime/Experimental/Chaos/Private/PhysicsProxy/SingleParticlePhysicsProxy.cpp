@@ -17,6 +17,7 @@
 #include "Chaos/PullPhysicsDataImp.h"
 #include "RewindData.h"
 #include "Chaos/DebugDrawQueue.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
 
 namespace Chaos
 {
@@ -68,81 +69,99 @@ void PushToPhysicsStateImp(const Chaos::FDirtyPropertiesManager& Manager, Chaos:
 	auto RigidHandle = bHasDynamicData ? static_cast<Chaos::FPBDRigidParticleHandle*>(Handle) : nullptr;
 	const FDirtyChaosProperties& ParticleData = Dirty.PropertyData;
 	FPBDRigidsEvolutionGBF& Evolution = *Solver.GetEvolution();
+	
+	const FParticleNonFrequentData* NewNonFrequentData = ParticleData.FindNonFrequentData(Manager, DataIdx);
 
-	if (bResimInitialized)	//todo: assumes particles are always initialized as enabled. This is not true in future versions of code, so check PushData
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (FSerializedDataBufferPtr PendingStateData = Dirty.Proxy && !Dirty.Proxy->IsInitialized() ? Solver.GetSerializer().PopPendingSerializedStateForProxy(Dirty.Proxy) : nullptr)
 	{
-		Evolution.EnableParticle(Handle);
-	}
-	// move the copied game thread data into the handle
-	{
-		auto NewXR = ParticleData.FindXR(Manager, DataIdx);
-		auto NewNonFrequentData = ParticleData.FindNonFrequentData(Manager, DataIdx);
-		auto NewDynamicMiscData = ParticleData.FindDynamicMisc(Manager, DataIdx);
-
-		if(NewXR)
+		// Currently we don't serialize collision geometry and shape data, so we need to apply it first
+		// This might change in the future
+		if (NewNonFrequentData)
 		{
-			// @todo(chaos): we need to know if this is a teleport or not and pass that on. See UE-165746
-			// For now we just set bIsTeleport to true since that's the no-impact option for SetParticleTransform
-			// (there would be issues if we report a non-teleport move for an initial-position a long way from the origin)
-			const bool bIsTeleport = true;
-			bool bWakeUp = true;
-			if (NewDynamicMiscData && NewDynamicMiscData->ObjectState() == EObjectStateType::Sleeping)
-			{
-				bWakeUp = false;
-			}
-
-			Evolution.SetParticleTransform(Handle, NewXR->X(), NewXR->R(), bIsTeleport, bWakeUp);
-		}
-
-		if(NewNonFrequentData)
-		{
-			// Geometry may have changed, we need to remove the particle and its collisions from the graph
-			Evolution.InvalidateParticle(Handle);
-
 			Handle->SetNonFrequentData(*NewNonFrequentData);
 		}
 
-		auto NewVelocities = bHasKinematicData ? ParticleData.FindVelocities(Manager, DataIdx) : nullptr;
-		if(NewVelocities)
+		Solver.GetSerializer().ApplySerializedStateToParticle(Handle, *PendingStateData);
+	}
+	else
+#endif
+	{
+		if (bResimInitialized)	//todo: assumes particles are always initialized as enabled. This is not true in future versions of code, so check PushData
 		{
-			Evolution.SetParticleVelocities(KinematicHandle, NewVelocities->V(), NewVelocities->W());
+			Evolution.EnableParticle(Handle);
 		}
-
-		auto NewKinematicTargetGT = bHasKinematicData ? ParticleData.FindKinematicTarget(Manager, DataIdx) : nullptr;
-		if (NewKinematicTargetGT)
+		// move the copied game thread data into the handle
 		{
-			Evolution.SetParticleKinematicTarget(KinematicHandle, *NewKinematicTargetGT);
-		}
+			auto NewXR = ParticleData.FindXR(Manager, DataIdx);
+			auto NewDynamicMiscData = ParticleData.FindDynamicMisc(Manager, DataIdx);
 
-		if(NewXR || NewNonFrequentData || NewVelocities || NewKinematicTargetGT)
-		{
-			// Update world-space cached state like the bounds
-			// @todo(chaos): do we need to do this here? It should be done in Integrate and ApplyKinematicTarget so only really Statics need this...
-			const bool bHasKinematicTarget = (NewKinematicTargetGT != nullptr) && (NewKinematicTargetGT->GetMode() == EKinematicTargetMode::Position);
-			const FRigidTransform3 WorldTransform = !bHasKinematicTarget ? FRigidTransform3(Handle->GetX(), Handle->GetR()) : NewKinematicTargetGT->GetTransform();
-			Handle->UpdateWorldSpaceState(WorldTransform, FVec3(0));
-
-			Evolution.DirtyParticle(*Handle);
-		}
-
-		if(bHasDynamicData)
-		{
-			if(auto NewData = ParticleData.FindMassProps(Manager,DataIdx))
+			if(NewXR)
 			{
-				RigidHandle->SetMassProps(*NewData);
+				// @todo(chaos): we need to know if this is a teleport or not and pass that on. See UE-165746
+				// For now we just set bIsTeleport to true since that's the no-impact option for SetParticleTransform
+				// (there would be issues if we report a non-teleport move for an initial-position a long way from the origin)
+				const bool bIsTeleport = true;
+				bool bWakeUp = true;
+				if (NewDynamicMiscData && NewDynamicMiscData->ObjectState() == EObjectStateType::Sleeping)
+				{
+					bWakeUp = false;
+				}
+
+				Evolution.SetParticleTransform(Handle, NewXR->X(), NewXR->R(), bIsTeleport, bWakeUp);
 			}
 
-			if(auto NewData = ParticleData.FindDynamics(Manager, DataIdx))
+			if(NewNonFrequentData)
 			{
-				RigidHandle->SetDynamics(*NewData);
-				Evolution.ResetVSmoothFromForces(*RigidHandle);
+				// Geometry may have changed, we need to remove the particle and its collisions from the graph
+				Evolution.InvalidateParticle(Handle);
+
+				Handle->SetNonFrequentData(*NewNonFrequentData);
 			}
 
-			if(NewDynamicMiscData)
+			auto NewVelocities = bHasKinematicData ? ParticleData.FindVelocities(Manager, DataIdx) : nullptr;
+			if(NewVelocities)
 			{
-				Solver.SetParticleDynamicMisc(RigidHandle, *NewDynamicMiscData);
+				Evolution.SetParticleVelocities(KinematicHandle, NewVelocities->V(), NewVelocities->W());
+			}
+			
+			auto NewKinematicTargetGT = bHasKinematicData ? ParticleData.FindKinematicTarget(Manager, DataIdx) : nullptr;
+			if (NewKinematicTargetGT)
+			{
+				Evolution.SetParticleKinematicTarget(KinematicHandle, *NewKinematicTargetGT);
+			}
+
+			if(NewXR || NewNonFrequentData || NewVelocities || NewKinematicTargetGT)
+			{
+				// Update world-space cached state like the bounds
+				// @todo(chaos): do we need to do this here? It should be done in Integrate and ApplyKinematicTarget so only really Statics need this...
+				const bool bHasKinematicTarget = (NewKinematicTargetGT != nullptr) && (NewKinematicTargetGT->GetMode() == EKinematicTargetMode::Position);
+				const FRigidTransform3 WorldTransform = !bHasKinematicTarget ? FRigidTransform3(Handle->GetX(), Handle->GetR()) : NewKinematicTargetGT->GetTransform();
+				Handle->UpdateWorldSpaceState(WorldTransform, FVec3(0));
+
+				Evolution.DirtyParticle(*Handle);
+			}
+
+			if(bHasDynamicData)
+			{
+				if(auto NewData = ParticleData.FindMassProps(Manager,DataIdx))
+				{
+					RigidHandle->SetMassProps(*NewData);
+				}
+
+				if(auto NewData = ParticleData.FindDynamics(Manager, DataIdx))
+				{
+					RigidHandle->SetDynamics(*NewData);
+					Evolution.ResetVSmoothFromForces(*RigidHandle);
+				}
+
+				if(NewDynamicMiscData )
+				{
+					Solver.SetParticleDynamicMisc(RigidHandle, *NewDynamicMiscData);
+				}
 			}
 		}
+	}
 
 		//shape properties
 		bool bUpdateCollisionData = false;
@@ -202,7 +221,6 @@ void PushToPhysicsStateImp(const Chaos::FDirtyPropertiesManager& Manager, Chaos:
 				Evolution.RemoveParticleFromAccelerationStructure(*Handle);
 			}
 		}
-	}
 }
 
 //

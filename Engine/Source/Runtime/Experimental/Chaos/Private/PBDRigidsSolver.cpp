@@ -38,6 +38,7 @@
 #include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ChaosLog.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
 
 //PRAGMA_DISABLE_OPTIMIZATION
 
@@ -664,6 +665,7 @@ namespace Chaos
 		, MCurrentLock(new FCriticalSection())
 
 		, PerSolverField(nullptr)
+		, Serializer(this)
 	{
 		UE_LOG(LogPBDRigidsSolver, Verbose, TEXT("PBDRigidsSolver::PBDRigidsSolver()"));
 		Reset();
@@ -810,6 +812,11 @@ namespace Chaos
 				MRewindCallback->ApplyCallbacks_Internal(GetCurrentFrame(), SimCallbackObjects);
 			}
 		}
+	}
+
+	FSolverSerializer& FPBDRigidsSolver::GetSerializer()
+	{
+		return Serializer;
 	}
 
 	void FPBDRigidsSolver::UnregisterObject(FSingleParticlePhysicsProxy* Proxy)
@@ -1068,6 +1075,9 @@ namespace Chaos
 				delete ConstraintProxy;
 			});
 	}
+
+
+
 
 	void FPBDRigidsSolver::RegisterObject(FSuspensionConstraint* GTConstraint)
 	{
@@ -1682,6 +1692,17 @@ namespace Chaos
 						}
 				
 						JointProxy->PushStateOnPhysicsThread(this, *Manager, DataIdx, Dirty.PropertyData);
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+						if (bIsNew)
+						{
+							
+							if (FSerializedDataBufferPtr StateBuffer = Serializer.PopPendingSerializedStateForProxy(JointProxy))
+							{
+								Serializer.ApplySerializedStateToJointConstraint(JointProxy->GetHandle(), *StateBuffer);
+							}
+						}
+#endif
 						break;
 					}
 

@@ -3421,6 +3421,22 @@ void FBodyInstance::UpdateDebugRendering()
 #endif
 }
 
+void FBodyInstance::ApplySerializedState(Chaos::FSerializedDataBufferPtr&& InSerializedState)
+{
+	FPhysicsCommand::ExecuteWrite(ActorHandle, [&InSerializedState](const FPhysicsActorHandle& Actor)
+	{
+		FChaosEngineInterface::ApplySerializedStateToParticle(Actor, MoveTemp(InSerializedState));
+	});
+}
+
+void FBodyInstance::SerializeState(Chaos::FSerializedDataBuffer& OutSerializedState)
+{
+	FPhysicsCommand::ExecuteRead(ActorHandle, [&OutSerializedState](const FPhysicsActorHandle& Actor)
+	{
+		FChaosEngineInterface::SerializeParticleStateToBuffer(Actor, OutSerializedState);
+	});
+}
+
 void FBodyInstance::UpdateDampingProperties()
 {
 	FPhysicsCommand::ExecuteWrite(GetPhysicsActor(), [&](FPhysicsActorHandle Actor)

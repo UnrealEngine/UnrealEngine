@@ -24,6 +24,11 @@ class FMaterialRenderProxy;
 class UPhysicsAsset;
 struct FReferenceSkeleton;
 
+namespace Chaos
+{
+	struct FSerializedDataBuffer;
+}
+
 UENUM()
 enum class EConstraintTransformComponentFlags : uint8
 {
@@ -325,6 +330,12 @@ public:
 
 	/** Get underlying physics engine constraint */
 	ENGINE_API const FPhysicsConstraintHandle& GetPhysicsConstraintRef() const;
+
+	/** Serialized out the physics thread state of this constraint as an array of bytes */
+	void SerializeState(Chaos::FSerializedDataBuffer& OutSerializedState);
+
+	/** Deserializes the provided array of bytes representing a saved physics thread state and applies it to this constraint */
+	void ApplySerializedState(Chaos::FSerializedDataBufferPtr&& InSerializedState);
 
 	FChaosUserData UserData;
 

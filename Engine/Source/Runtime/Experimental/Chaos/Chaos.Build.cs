@@ -20,6 +20,7 @@ namespace UnrealBuildTool.Rules
 				"TraceLog",
                 "Voronoi",
 				"GeometryCore",
+				"ChaosVDRuntime",
 				"NNE",
 				}
 			);

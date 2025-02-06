@@ -201,7 +201,8 @@ typedef uint8 FMaskFilter;
 
 namespace Chaos
 {
-	class FBVHParticles;
+struct FSerializedDataBufferHandle;
+class FBVHParticles;
 
 	template <typename T, int>
 	class TPBDRigidParticles;
@@ -227,6 +228,9 @@ namespace Chaos
 	class FSuspensionConstraint;
 
 	class FTriangleMeshImplicitObject;
+
+	struct FSerializedDataBuffer;
+	using FSerializedDataBufferPtr = TUniquePtr<FSerializedDataBuffer>;
 }
 
 struct FCollisionShape;
@@ -569,4 +573,10 @@ public:
 	static PHYSICSCORE_API void SetIsProbeShape(const FPhysicsShapeHandle& InShape,bool bIsProbeShape);
 	static PHYSICSCORE_API void SetIsQueryShape(const FPhysicsShapeHandle& InShape,bool bIsQueryShape);
 	static PHYSICSCORE_API void SetLocalTransform(const FPhysicsShapeHandle& InShape,const FTransform& NewLocalTransform);
+
+	static PHYSICSCORE_API void SerializeParticleStateToBuffer(const FPhysicsActorHandle& InActorHandle, Chaos::FSerializedDataBuffer& OutSerializedData);
+	static PHYSICSCORE_API void ApplySerializedStateToParticle(const FPhysicsActorHandle& InActorHandle, TUniquePtr<Chaos::FSerializedDataBuffer>&& InSerializedData);
+
+	static PHYSICSCORE_API void SerializeConstraintStateToBuffer(const FPhysicsConstraintHandle& ConstraintHandle, Chaos::FSerializedDataBuffer& OutSerializedData);
+	static PHYSICSCORE_API void ApplySerializedStateToConstraint(const FPhysicsConstraintHandle& ConstraintHandle, Chaos::FSerializedDataBufferPtr&& InSerializedData);
 };

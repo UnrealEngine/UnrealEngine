@@ -54,6 +54,9 @@
 #include "MaterialCachedData.h"
 #include "MaterialShared.h"
 #include "MarkActorRenderStateDirtyTask.h"
+#include "Chaos/Serialization/SerializationUtils.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
+#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 
 #if WITH_EDITOR
 #include "Engine/LODActor.h"
@@ -63,11 +66,14 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #endif // WITH_EDITOR
 
+#include "Chaos/Serialization/SerializedDataBuffer.h"
+
 #if DO_CHECK
 #include "Engine/StaticMesh.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "PrimitiveComponent"
+
 
 CSV_DEFINE_CATEGORY(PrimitiveComponent, false);
 
@@ -1234,6 +1240,8 @@ void UPrimitiveComponent::Serialize(FArchive& Ar)
 		}
 		
 		Ar << MoveIgnoreMask;
+		
+		MigratePhysicsState(Ar);
 	}
 #endif
 
@@ -1258,6 +1266,84 @@ void UPrimitiveComponent::Serialize(FArchive& Ar)
 		ExcludeForSpecificHLODLevels_DEPRECATED.Empty();
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+#endif
+}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+void UPrimitiveComponent::MigratePhysicsState(FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		Chaos::FSerializedDataBufferPtr MigratedStateDataBuffer = MakeUnique<Chaos::FSerializedDataBuffer>();
+		
+		Ar << (*MigratedStateDataBuffer);
+
+		if (MigratedStateDataBuffer->GetDataAsByteArrayRef().IsEmpty())
+		{
+			UE_LOG(LogPrimitiveComponent, Warning, TEXT("Migrated an empty physics state | [%s] will use its default physics state."), *GetPathNameSafe(this))
+			return;
+		}
+
+		if (FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this))
+		{
+			PhysicsScene->PushPendingSerializedStateForObject(this, MoveTemp(MigratedStateDataBuffer));
+
+			OnComponentPhysicsStateChanged.AddDynamic(this, &UPrimitiveComponent::HandlePostMigrationPhysicsStateChanged);
+
+			if (HasValidPhysicsState())
+			{
+				RecreatePhysicsState();
+			}
+		}
+	}
+	else if (Ar.IsSaving())
+	{
+		if (HasValidPhysicsState())
+		{
+			Chaos::FSerializedDataBuffer SerializedStateData;
+			BodyInstance.SerializeState(SerializedStateData);
+
+			Ar << SerializedStateData;
+		}
+		else
+		{
+			// This object might be being migrated before we had a chance to process a previous migration
+			FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this);
+			if (Chaos::FSerializedDataBufferPtr RawMigratedData = PhysicsScene ? PhysicsScene->PopPendingSerializedStateForObject(this) : nullptr)
+			{
+				Ar << (*RawMigratedData);
+			}
+			else
+			{
+				// We need to serialize an empty buffer as array, so we can handle this case during the load phase post migration
+				Chaos::FSerializedDataBuffer EmptyPhysicsState;
+				Ar << EmptyPhysicsState;
+			}
+		}
+	}
+}
+
+void UPrimitiveComponent::ApplyMigratedPhysicsState()
+{
+	if (ensure(HasValidPhysicsState()))
+	{
+		FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this);
+		if (Chaos::FSerializedDataBufferPtr RawMigratedData = PhysicsScene ? PhysicsScene->PopPendingSerializedStateForObject(this) : nullptr)
+		{
+			BodyInstance.ApplySerializedState(MoveTemp(RawMigratedData));
+		}
+	}
+}
+#endif
+
+void UPrimitiveComponent::HandlePostMigrationPhysicsStateChanged(UPrimitiveComponent* ChangedComponent, EComponentPhysicsStateChange StateChange)
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (StateChange == EComponentPhysicsStateChange::Created)
+	{
+		ApplyMigratedPhysicsState();
+		OnComponentPhysicsStateChanged.RemoveDynamic(this, &UPrimitiveComponent::HandlePostMigrationPhysicsStateChanged);
+	}
 #endif
 }
 
@@ -1686,6 +1772,8 @@ void UPrimitiveComponent::BeginDestroy()
 	{
 		IStreamingManager::Get().NotifyPrimitiveDetached(this);
 	}
+
+	OnComponentPhysicsStateChanged.RemoveDynamic(this, &UPrimitiveComponent::HandlePostMigrationPhysicsStateChanged);
 
 	Super::BeginDestroy();
 

@@ -31,6 +31,7 @@
 #include "Chaos/PendingSpatialData.h"
 #include "Chaos/PhysicsSolverBaseImpl.h"
 #include "Chaos/AsyncInitBodyHelper.h"
+#include "Chaos/Serialization/SerializedDataBuffer.h"
 #include "Misc/CoreMisc.h"
 
 #if WITH_EDITOR
@@ -841,6 +842,27 @@ void FPhysScene_Chaos::RemoveObject(Chaos::FClusterUnionPhysicsProxy* InObject)
 	RemoveFromComponentMaps(InObject);
 }
 
+void FPhysScene_Chaos::PushPendingSerializedStateForObject(UObject* InComponent, Chaos::FSerializedDataBufferPtr&& InState)
+{
+	if (InComponent && ensure(InState))
+	{
+		PendingMigratedPhysicsStateByComponent.Emplace(InComponent, MoveTemp(InState));
+	}
+}
+
+Chaos::FSerializedDataBufferPtr FPhysScene_Chaos::PopPendingSerializedStateForObject(UObject* InComponent)
+{
+	if (PendingMigratedPhysicsStateByComponent.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	Chaos::FSerializedDataBufferPtr FoundStateRef = nullptr;
+	PendingMigratedPhysicsStateByComponent.RemoveAndCopyValue(InComponent, FoundStateRef);
+
+	return MoveTemp(FoundStateRef);
+}
+
 IPhysicsReplication* FPhysScene_Chaos::GetPhysicsReplication()
 {
 	return PhysicsReplication.Get();
@@ -1411,9 +1433,11 @@ void FPhysScene_Chaos::CreatePhysicsReplicationCache()
 void FPhysScene_Chaos::RemoveFromComponentMaps(IPhysicsProxyBase* InObject)
 {
 	UE_CHAOS_ASYNC_INITBODY_WRITESCOPELOCK(PhysicsProxyComponentMapsLock);
-	auto* const Component = PhysicsProxyToComponentMap.Find(InObject);
+	TObjectPtr<UPrimitiveComponent>* const Component = PhysicsProxyToComponentMap.Find(InObject);
 	if (Component)
 	{
+		PendingMigratedPhysicsStateByComponent.Remove(*Component);
+
 		TArray<IPhysicsProxyBase*>* ProxyArray = ComponentToPhysicsProxyMap.Find(*Component);
 		if (ProxyArray)
 		{
