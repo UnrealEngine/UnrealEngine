@@ -83,6 +83,11 @@ namespace mu
 
 	mu::Ptr<ASTOp> ASTOpMeshMaskDiff::OptimiseSemantic(const FModelOptimizationOptions&, int32 Pass) const
 	{
+		if (!Fragment)
+		{
+			return nullptr;
+		}
+
 		mu::Ptr<ASTOp> ResultOp;
 
 		EOpType FragmentType = Fragment->GetOpType();

@@ -2475,6 +2475,10 @@ namespace mu
 					[Layout, MaskImage, ResolveOriginalMesh, LastMeshTask, PreModifiersTask, Modifier, TypedClipNode, CompilerOptions = CompilerOptions, ErrorLog = ErrorLog, ErrorContext, OriginalMeshCopy]() mutable
 					{
 						TSharedPtr<FMesh> TargetMesh = *ResolveOriginalMesh;
+						if (!TargetMesh)
+						{
+							return FMeshGenerationResult();
+						}
 						FMeshGenerationResult LastMeshResults = LastMeshTask.GetResult();
 						FMeshGenerationResult BaseResults = PreModifiersTask.GetResult();
 

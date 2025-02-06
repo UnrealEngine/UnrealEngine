@@ -1383,7 +1383,12 @@ namespace mu
 			// that whould be fixed with the general ordering design. 
 			// Actually use the MeshOp, otherwise the projector will only project to the first option if the mesh operation is a switch. 
 			Ptr<ASTOp> CurrentMeshToProjectOp = MeshResult.MeshOp;
-			//Ptr<ASTOp> CurrentMeshToProjectOp = MeshResult.BaseMeshOp;
+			if (!MeshResult.MeshOp)
+			{
+				Result.op = nullptr;
+				return;
+			}
+
 
             if (projectorResult.type == EProjectorType::Wrapping)
             {
@@ -2044,7 +2049,7 @@ namespace mu
     {
         Ptr<ASTOp> Result = at;
 
-		if (size[0] > 0 && size[1] > 0)
+		if (at && size[0] > 0 && size[1] > 0)
 		{
 			if (UE::Math::TIntVector2<int32>(at->GetImageDesc().m_size) != size)
 			{

@@ -205,6 +205,14 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 					MUTABLE_CPUPROFILER_SCOPE(LoadMeshFunc);
 					check(IsInGameThread());
 
+					// If we are shutting down, we are not allowed to try to load anything.
+					if (IsEngineExitRequested())
+					{
+						*ResolvedMesh = MakeShared<mu::FMesh>();
+						CompletionEvent.Trigger();
+						return;
+					}
+
 					// Ensure we don't pull unwanted data into the package when cooking.
 					FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 
@@ -234,7 +242,15 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 			else
 			{
 				check(!bRunImmediatlyIfPossible);
-				UCustomizableObjectSystem::GetInstance()->GetPrivate()->AddGameThreadCompileTask(MoveTemp(LoadMeshFunc));
+				
+				// Could store event here
+				//LastTask = 
+				FFunctionGraphTask::CreateAndDispatchWhenReady(LoadMeshFunc,
+					TStatId{}, 
+					nullptr, // Prerequisites
+					ENamedThreads::GameThread
+					);
+
 			}
 
 			return CompletionEvent;

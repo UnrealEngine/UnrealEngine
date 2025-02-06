@@ -824,8 +824,6 @@ public:
 	 */
 	void AddPendingLoad(UCustomizableObject*);
 
-	CUSTOMIZABLEOBJECT_API void AddGameThreadCompileTask(TFunction<void()>&& Task);
-
 #endif
 	
 	/** Mutable TaskGraph system (Mutable Thread). */
@@ -839,9 +837,6 @@ public:
 	/** List of CustomizableObjects pending to complete loading. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UCustomizableObject>> ObjectsPendingLoad;
-
-	/** */
-	TQueue< TFunction<void()>, EQueueMode::Mpsc > PendingGameThreadCompileTasks;
 
 #endif
 
