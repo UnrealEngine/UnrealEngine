@@ -4,34 +4,30 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
-#include "SpatialReadinessInterface.h"
+#include "SpatialReadinessAPI.h"
 #include "PhysicsSpatialReadinessSimCallback.h"
 #include "PhysicsSpatialReadinessSubsystem.generated.h"
 
 UCLASS()
-class UPhysicsSpatialReadinessSubsystem : public UWorldSubsystem, public ISpatialReadiness
+class UPhysicsSpatialReadinessSubsystem : public UWorldSubsystem
 {
 	GENERATED_BODY()
 
+	/* begin: UWorldSubsystem */
 protected:
-
-	// Begin: UWorldSubsystem
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
-	// End: UWorldSubsystem
+	/* end: UWorldSubsystem */
 
-	// Begin: ISpatialReadiness
-	virtual FUnreadyVolumeHandle AddUnreadyVolume(const FBox& AABB, const FString& Description) override;
-	virtual void RemoveUnreadyVolume(FUnreadyVolumeHandle Handle) override;
-	// End: ISpatialReadiness
+public:
+	FSpatialReadinessHandle AddReadinessVolume(const FBox& Bounds, const FString& Description);
 
 private:
 	bool CreateSimCallback();
 	bool DestroySimCallback();
+	Chaos::FPhysicsSolver* GetSolver();
 
 	FPhysicsSpatialReadinessSimCallback* SimCallback = nullptr;
-
-	TSparseArray<FSingleParticlePhysicsProxy*> UnreadyVolumes;
 };

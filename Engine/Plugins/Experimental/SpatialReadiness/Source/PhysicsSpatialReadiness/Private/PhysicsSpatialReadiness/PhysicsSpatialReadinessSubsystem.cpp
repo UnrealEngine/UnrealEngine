@@ -32,45 +32,33 @@ void UPhysicsSpatialReadinessSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
-FUnreadyVolumeHandle UPhysicsSpatialReadinessSubsystem::AddUnreadyVolume(const FBox& AABB, const FString& Description)
+FSpatialReadinessHandle UPhysicsSpatialReadinessSubsystem::AddReadinessVolume(const FBox& Bounds, const FString& Description)
 {
-	/*
-	* TODO:
-	* - Create geometry particle for unready volume
-	* - Add particle to list of unready particles in sim callback
-	* - Add particle to our internal array of unready particles at first free index
-	* - Return the index that the particle was stored at as the "handle" to the volume
-	*/
-	return FUnreadyVolumeHandle();
-}
+	if (ensureMsgf(SimCallback, TEXT("Attempted to add readiness volume before sim callback was initialized")))
+	{
+		return SimCallback->AddReadinessVolume(Bounds, Description);
+	}
 
-void UPhysicsSpatialReadinessSubsystem::RemoveUnreadyVolume(FUnreadyVolumeHandle Handle)
-{
-	/*
-	* TODO:
-	* - Destroy geometry particle corresponding to volume handle
-	* - Free index
-	*/
+	// It's a sad day when we've gotta debug this case
+	return FSpatialReadinessHandle();
 }
 
 bool UPhysicsSpatialReadinessSubsystem::CreateSimCallback()
 {
-	// In case we already have one, destroy it
-	DestroySimCallback();
-
-	if (SimCallback == nullptr)
+	if (SimCallback)
 	{
-		if (UWorld* World = GetWorld())
-		{
-			if (FPhysScene* PhysScene = World->GetPhysicsScene())
-			{
-				if (FPhysicsSolverBase* Solver = PhysScene->GetSolver())
-				{
-					SimCallback = Solver->CreateAndRegisterSimCallbackObject_External<FPhysicsSpatialReadinessSimCallback>();
-					return true;
-				}
-			}
-		}
+		DestroySimCallback();
+	}
+
+	if (ensureMsgf(SimCallback, TEXT("Tried and failed to destroy existing sim callback so that a new one could be created.")))
+	{
+		return false;
+	}
+
+	if (Chaos::FPhysicsSolver* Solver = GetSolver())
+	{
+		SimCallback = Solver->CreateAndRegisterSimCallbackObject_External<FPhysicsSpatialReadinessSimCallback>();
+		return true;
 	}
 
 	return false;
@@ -78,21 +66,28 @@ bool UPhysicsSpatialReadinessSubsystem::CreateSimCallback()
 
 bool UPhysicsSpatialReadinessSubsystem::DestroySimCallback()
 {
-	if (SimCallback != nullptr)
+	if (Chaos::FPhysicsSolver* Solver = GetSolver())
 	{
-		if (UWorld* World = GetWorld())
+		Solver->UnregisterAndFreeSimCallbackObject_External(SimCallback);
+		SimCallback = nullptr;
+		return true;
+	}
+
+	return false;
+}
+
+Chaos::FPhysicsSolver* UPhysicsSpatialReadinessSubsystem::GetSolver()
+{
+	if (UWorld* World = GetWorld())
+	{
+		if (FPhysScene* Scene = World->GetPhysicsScene())
 		{
-			if (FPhysScene* PhysScene = World->GetPhysicsScene())
+			if (Chaos::FPhysicsSolver* Solver = Scene->GetSolver())
 			{
-				if (FPhysicsSolverBase* Solver = PhysScene->GetSolver())
-				{
-					Solver->UnregisterAndFreeSimCallbackObject_External(SimCallback);
-					SimCallback = nullptr;
-					return true;
-				}
+				return Solver;
 			}
 		}
 	}
 
-	return false;
+	return nullptr;
 }

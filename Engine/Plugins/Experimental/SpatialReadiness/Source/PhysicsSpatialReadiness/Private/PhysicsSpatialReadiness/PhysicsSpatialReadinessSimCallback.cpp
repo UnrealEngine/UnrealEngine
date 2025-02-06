@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PhysicsSpatialReadinessSimCallback.h"
+#include "Chaos/ChaosEngineInterface.h"
+#include "SpatialReadinessHandle.h"
 
 using namespace Chaos;
 
@@ -14,4 +17,25 @@ void FPhysicsSpatialReadinessSimCallback::OnMidPhaseModification_Internal(FMidPh
 
 void FPhysicsSpatialReadinessSimCallback::OnPostIntegrate_Internal()
 {
+}
+
+FSpatialReadinessHandle FPhysicsSpatialReadinessSimCallback::AddReadinessVolume(const FBox& Bounds, const FString& Description)
+{
+	return SpatialReadiness.CreateHandle(Bounds, Description);
+}
+
+int32 FPhysicsSpatialReadinessSimCallback::AddUnreadyVolume_Internal(const FBox& Bounds, const FString& Description)
+{
+	//
+	// TODO
+	//
+
+	return INDEX_NONE;
+}
+
+void FPhysicsSpatialReadinessSimCallback::RemoveUnreadyVolume_Internal(int32 UnreadyVolumeIndex)
+{
+	//
+	// TODO
+	//
 }
