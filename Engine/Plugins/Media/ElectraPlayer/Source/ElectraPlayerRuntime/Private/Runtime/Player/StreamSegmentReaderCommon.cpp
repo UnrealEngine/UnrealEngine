@@ -1363,7 +1363,6 @@ void FStreamSegmentReaderCommon::FStreamHandler::HandleCommonMediaEnd(EHandleRes
 
 	if (InSegmentResult == EHandleResult::Failed && !HasReadBeenAborted())
 	{
-		check(bHasErrored);
 		bHasErrored = true;
 	}
 
