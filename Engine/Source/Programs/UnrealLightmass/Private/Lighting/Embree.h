@@ -210,14 +210,6 @@ namespace Lightmass
 			class FCoherentRayCache& CoherentRayCache,
 			FLightRayIntersection& Intersection) const override;
 
-		virtual void IntersectLightRays4(
-			const FLightRay* LightRays,
-			bool bFindClosestIntersection,
-			bool bCalculateTransmission,
-			bool bDirectShadowingRay,
-			FCoherentRayCache& CoherentRayCache,
-			FLightRayIntersection* ClosestIntersections) const override;
-
 		TArray<const FStaticLightingMapping*> StaticMeshInstancesToMappings;
 
 	private:

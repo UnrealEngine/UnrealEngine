@@ -2298,17 +2298,16 @@ private:
 		FStaticLightingMappingContext& MappingContext,
 		bool bDebugThisTexel) const;
 
-	void IntersectLightRays(
+	void IntersectLightRay(
 		const FStaticLightingMapping* Mapping,
 		const FFullStaticLightingVertex& Vertex,
 		float SampleRadius,
-		int32 NumRays,
-		const FVector4f* WorldPathDirections,
-		const FVector4f* TangentPathDirections,
+		const FVector4f& WorldPathDirection,
+		const FVector4f& TangentPathDirection,
 		EFinalGatherRayBiasMode RayBiasMode,
 		FStaticLightingMappingContext& MappingContext,
-		FLightRay* OutLightRays,
-		FLightRayIntersection* OutLightRayIntersections) const;
+		FLightRay& OutLightRay,
+		FLightRayIntersection& OutLightRayIntersection) const;
 
 	/** Takes a final gather sample in the given tangent space direction. */
 	FLinearColor FinalGatherSample(
