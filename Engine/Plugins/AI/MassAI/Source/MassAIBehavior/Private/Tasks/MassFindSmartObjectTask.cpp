@@ -139,6 +139,7 @@ EStateTreeRunStatus FMassFindSmartObjectTask::Tick(FStateTreeExecutionContext& C
 						*LexToString(LaneLocation->DistanceAlongLane),
 						*LexToString(LaneLocation->LaneLength));
 
+					InstanceData.LastLane = LaneLocation->LaneHandle;
 					InstanceData.SearchRequestID = MassSmartObjectHandler.FindCandidatesAsync(RequestingEntity, SOUser.UserTags, ActivityRequirements, { LaneLocation->LaneHandle, LaneLocation->DistanceAlongLane });
 				}
 			}
