@@ -74,7 +74,8 @@ void FDirectoryPlaceholderModule::StartupModule()
 
 			FToolMenuEntry& Entry = BulkOpsSection.AddDynamicEntry("CleanupDirectoryPlaceholders", FNewToolMenuSectionDelegate::CreateLambda([this](FToolMenuSection& InSection)
 				{
-					if (UContentBrowserFolderContext* Context = InSection.FindContext<UContentBrowserFolderContext>())
+					UContentBrowserFolderContext* Context = InSection.FindContext<UContentBrowserFolderContext>();
+					if (Context && Context->NumAssetPaths > 0)
 					{
 						const TArray<FString>& Paths = Context->GetSelectedPackagePaths();
 
@@ -85,10 +86,10 @@ void FDirectoryPlaceholderModule::StartupModule()
 							FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FolderClosed"),
 							FUIAction(FExecuteAction::CreateLambda([Paths]() { UDirectoryPlaceholderLibrary::CleanupPlaceholdersInPaths(Paths); }))
 						);
+
+						Entry.InsertPosition = FToolMenuInsert("Delete", EToolMenuInsertType::After);
 					}
 				}));
-
-			Entry.InsertPosition = FToolMenuInsert("Delete", EToolMenuInsertType::After);
 		}
 	}
 }
@@ -123,16 +124,13 @@ void FDirectoryPlaceholderModule::OnDirectoryChanged(const TArray<FFileChangeDat
 		{
 			const FString PackagePath = FPackageName::FilenameToLongPackageName(FileChange.Filename);
 
-			// Test if there are any placeholder assets already in the path of the new directory. If there are, we will not make a new one.
+			// Test if there are any assets already in the path of the new directory. If there are, we do not create a placeholder.
 			// Note: This could occur if the directory was just renamed, copied, or moved.
 			FAssetRegistryModule& AssetRegistryModule = FModuleManager::Get().GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 
 			TArray<FAssetData> AssetDataList;
-			constexpr bool bRecursive = false;
-			AssetRegistryModule.Get().GetAssetsByPath(*PackagePath, AssetDataList, bRecursive);
-
-			const bool bHasPlaceholders = AssetDataList.ContainsByPredicate([](const FAssetData& AssetData) { return AssetData.GetClass() == UDirectoryPlaceholder::StaticClass(); });
-			if (bHasPlaceholders)
+			constexpr bool bRecursive = true;
+			if (AssetRegistryModule.Get().HasAssets(*PackagePath, bRecursive))
 			{
 				continue;
 			}
@@ -176,12 +174,22 @@ void FDirectoryPlaceholderModule::OnDeleteFolders(const TArray<FContentBrowserIt
 
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::Get().GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 
-	// Set up a recursive asset registry filter for the paths being deleted
+	// The only place we automatically create directory placeholders is under project content ("/Game").
+	// These are also the only paths that we want to automatically delete placeholders from.
 	FARFilter Filter;
 	Filter.bRecursivePaths = true;
 	for (const FContentBrowserItemPath& Path : PathsToDelete)
 	{
-		Filter.PackagePaths.Add(Path.GetInternalPathName());
+		FString InternalPath = Path.GetInternalPathName().ToString();
+		if (InternalPath.Equals(TEXT("/Game")) || InternalPath.StartsWith(TEXT("/Game/")))
+		{
+			Filter.PackagePaths.Add(Path.GetInternalPathName());
+		}
+	}
+
+	if (Filter.PackagePaths.IsEmpty())
+	{
+		return;
 	}
 
 	// Find all of the assets in the folders being deleted

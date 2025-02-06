@@ -64,7 +64,20 @@ void UDirectoryPlaceholderLibrary::CleanupPlaceholdersInPaths(const TArray<FStri
 {
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::Get().GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 
-	TArray<FString> ValidPaths = Paths.FilterByPredicate([&AssetRegistryModule](FString Path) { return AssetRegistryModule.Get().PathExists(Path); });
+	// The asset registry will not recognize paths that start with "/All", so remove that prefix if present
+	TArray<FString> ValidPaths;
+	Algo::Transform(Paths, ValidPaths, [](FString Path) 
+		{ 
+			Path.RemoveFromStart(TEXT("/All")); 
+			return Path; 
+		});
+
+	// The only place we automatically create directory placeholders is under project content ("/Game").
+	// These are also the only paths that we want to automatically delete placeholders from.
+	ValidPaths = ValidPaths.FilterByPredicate([&AssetRegistryModule](FString Path)
+		{ 
+			return AssetRegistryModule.Get().PathExists(Path) && (Path.Equals(TEXT("/Game")) || Path.StartsWith(TEXT("/Game/")));
+		});
 
 	FScopedSlowTask Progress(ValidPaths.Num(), LOCTEXT("SlowTaskStartText", "Removing unnecessary placeholders..."));
 	Progress.MakeDialog();

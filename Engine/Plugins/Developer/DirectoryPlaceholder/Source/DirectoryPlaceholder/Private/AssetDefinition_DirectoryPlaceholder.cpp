@@ -26,4 +26,9 @@ TConstArrayView<FAssetCategoryPath> UAssetDefinition_DirectoryPlaceholder::GetAs
 	return Categories;
 }
 
+EAssetCommandResult UAssetDefinition_DirectoryPlaceholder::OpenAssets(const FAssetOpenArgs& OpenArgs) const
+{
+	return EAssetCommandResult::Unhandled;
+}
+
 #undef LOCTEXT_NAMESPACE
