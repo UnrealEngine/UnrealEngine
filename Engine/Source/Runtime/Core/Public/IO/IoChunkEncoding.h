@@ -46,8 +46,29 @@ enum class EIoDecodeFlags : uint8
 	/** Avoid operations that read from the output buffer provided. This option may use more temp scratch memory */
 	WriteOnly	= 1 << 0
 };
-
 ENUM_CLASS_FLAGS(EIoDecodeFlags);
+
+/** List of supported signature hash functions used when decoding an I/O store chunk block. */
+enum class EIoSignatureHashFunction : uint8
+{
+	Sha1
+};
+
+/** Parameters for decoding a single I/O store chunk block. */
+struct FIoChunkBlockDecodingParams
+{
+	FMemoryView					EncryptionKey;
+	FMemoryView					BlockHash;
+	FName						CompressionFormat;
+	EIoSignatureHashFunction	HashFunction = EIoSignatureHashFunction::Sha1;
+};
+
+/** Holds the result from decoding a single I/O store chunk block. */
+struct FIoChunkBlockDecodeResult
+{
+	FMutableMemoryView	DecodedBlock;
+	EIoErrorCode		ErrorCode = EIoErrorCode::Unknown;
+};
 
 /**
  * Encodes data into a set of encrypted and compressed blocks.
@@ -87,6 +108,19 @@ public:
 	static CORE_API bool Encode(const FIoChunkEncodingParams& Params, FMemoryView RawData, FIoBuffer& OutHeader, FIoBuffer& OutEncodedBlocks);
 	static CORE_API bool Decode(const FIoChunkDecodingParams& Params, FMemoryView EncodedBlocks, FMutableMemoryView OutRawData, EIoDecodeFlags Flags = EIoDecodeFlags::None);
 	static CORE_API bool Decode(FMemoryView EncodedData, FName CompressionFormat, FMemoryView EncryptionKey, FMutableMemoryView OutRawData, uint64 Offset = 0);
+	/**
+	 * Decode a single I/O store chunk block.
+	 * 
+	 * @param Params			Controls whether this function:
+	 *								- computes and verifys the block signature using the provided block hash
+	 *								- decrypts the block using the provided encryption key
+	 *								- decompress the source buffer to the destinatino buffer
+	 * @param EncodedBlock		Memory view of the encoded source buffer. Assumes the underlying size is aligned to AES block size.
+	 * @param OutDecodedBlock	Memory view of the destination buffer.
+	 *
+	 * @note This function does not copy the bytes from the encoded block unless it is compressed.
+	 */
+	static CORE_API FIoChunkBlockDecodeResult DecodeBlock(const FIoChunkBlockDecodingParams Params, FMutableMemoryView EncodedBlock, FMutableMemoryView OutDecodedBlock);
 
 	static CORE_API TIoStatusOr<FIoOffsetAndLength> GetChunkRange(uint64 TotalRawSize, uint32 RawBlockSize, TConstArrayView<uint32> EncodedBlockSize, uint64 RawOffset, uint64 RawSize);
 	static CORE_API TIoStatusOr<FIoOffsetAndLength> GetChunkRange(const FIoChunkDecodingParams& Params, uint64 RawSize);
