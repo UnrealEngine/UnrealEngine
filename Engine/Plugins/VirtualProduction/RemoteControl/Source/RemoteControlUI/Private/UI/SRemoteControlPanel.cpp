@@ -2521,7 +2521,7 @@ void SRemoteControlPanel::OpenEditorEmbeddedPreset()
 		{
 			const FSoftObjectPath RemotePreset = Preset.Get();
 			// Fix path for the editor world
-			const FSoftObjectPath EditorPresetPath = FSoftObjectPath(EditorWorldPackage->GetFName(), RemotePreset.GetAssetFName(), RemotePreset.GetSubPathString());
+			const FSoftObjectPath EditorPresetPath = FSoftObjectPath(FTopLevelAssetPath(EditorWorldPackage->GetFName(), RemotePreset.GetAssetFName()), RemotePreset.GetSubPathString());
 			OpenEmbeddedPreset(EditorPresetPath);
 		}
 	}
@@ -2536,7 +2536,7 @@ void SRemoteControlPanel::OpenPanelForEmbeddedPreset(const UWorld* InWorld)
 		{
 			FSoftObjectPath CurrentPresetSoftPath = Preset.Get();
 			// Fix path for the current selected world
-			CurrentPresetSoftPath = FSoftObjectPath(Package->GetFName(), CurrentPresetSoftPath.GetAssetFName(), CurrentPresetSoftPath.GetSubPathString());
+			CurrentPresetSoftPath = FSoftObjectPath(FTopLevelAssetPath(Package->GetFName(), CurrentPresetSoftPath.GetAssetFName()), CurrentPresetSoftPath.GetSubPathString());
 			OpenEmbeddedPreset(CurrentPresetSoftPath);
 		}
 		else if (InWorld->WorldType == EWorldType::Editor)

@@ -328,7 +328,7 @@ UObject* URemoteControlLevelDependantBinding::ResolveForWorld(const UWorld* InWo
 	{
 		const UObject* CurrentResolvedObject = ResolveForCurrentWorld(true).Get();
 		FSoftObjectPath ObjectPath = CurrentResolvedObject;
-		ObjectPath = FSoftObjectPath(WorldPackage->GetFName(), ObjectPath.GetAssetFName(), ObjectPath.GetSubPathString());
+		ObjectPath = FSoftObjectPath(FTopLevelAssetPath(WorldPackage->GetFName(), ObjectPath.GetAssetFName()), ObjectPath.GetSubPathString());
 
 		if (UObject* ResolvedObject = ObjectPath.ResolveObject())
 		{
