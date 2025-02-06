@@ -752,6 +752,9 @@ private:
 	class FLandscapeTexture2DResource* WeightmapScratchPackLayerTextureResource;
 
 	uint32 LastFlushedLayerUpdateFrame = 0;
+
+	// Counter to detect re-entrance
+	uint32 InLayerUpdateCount = 0;
 #endif
 };
 
