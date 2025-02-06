@@ -99,7 +99,7 @@ private:
 	FCachedStringStore Strings;
 	// Efficient representation of symbols
 	TPagedArray<FResolvedSymbol> SymbolCache;
-	// Lookup table to for symbols
+	// Lookup table for symbols
 	TMap<uint64, const FResolvedSymbol*> SymbolCacheLookup;
 	// Number of cached symbols that was loaded (used for stats)
 	uint32 NumCachedSymbols;
@@ -428,7 +428,7 @@ void TModuleProvider<SymbolResolverType>::LoadSymbolsFromCache(IAnalysisCache& C
 		const TCHAR* File = Strings.GetStringAtOffset(Symbol.FileOffset);
 		if (Module == nullptr || Name == nullptr || File == nullptr)
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("Found cached symbol (adress %llx) which referenced unknown string."), Symbol.Address);
+			UE_LOG(LogTraceServices, Warning, TEXT("Found cached symbol (address %llx) which referenced unknown string."), Symbol.Address);
 			continue;
 		}
 		FResolvedSymbol& Resolved = SymbolCache.EmplaceBack(ESymbolQueryResult::OK, Module, Name, File, static_cast<uint16>(Symbol.Line), EResolvedSymbolFilterStatus::Unknown);

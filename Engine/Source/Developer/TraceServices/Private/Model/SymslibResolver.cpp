@@ -848,12 +848,14 @@ void FSymslibResolver::ResolveSymbols(TArrayView<FQueuedAddress>& QueuedWork)
 		}
 		ResolveSymbolTracked(ToResolve.Address, *ToResolve.Target, StringAllocator);
 	}
-	UE_LOG(LogSymslib, VeryVerbose, TEXT("String allocator: %.02f KiB used (%.02f KiB wasted) in %d blocks"),
-		(double)((StringAllocator.BlockUsed * StringAllocator.BlockSize - StringAllocator.BlockRemaining) * sizeof(TCHAR)) / 1024.0,
-		(double)(StringAllocator.BlockRemaining * sizeof(TCHAR)) / 1024.0,
+	uint64 BytesAllocated = StringAllocator.BlockUsed * StringAllocator.BlockSize * sizeof(TCHAR);
+	uint64 BytesWasted = StringAllocator.BlockRemaining * sizeof(TCHAR);
+	UE_LOG(LogSymslib, VeryVerbose, TEXT("String allocator: %.02f KiB used (+ %.02f KiB wasted) in %d blocks"),
+		(double)(BytesAllocated - BytesWasted) / 1024.0,
+		(double)(BytesWasted) / 1024.0,
 		StringAllocator.BlockUsed);
-	SymbolBytesAllocated.fetch_add(StringAllocator.BlockUsed * StringAllocator.BlockSize * sizeof(TCHAR));
-	SymbolBytesWasted.fetch_add(StringAllocator.BlockRemaining * sizeof(TCHAR));
+	SymbolBytesAllocated.fetch_add(BytesAllocated);
+	SymbolBytesWasted.fetch_add(BytesWasted);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
