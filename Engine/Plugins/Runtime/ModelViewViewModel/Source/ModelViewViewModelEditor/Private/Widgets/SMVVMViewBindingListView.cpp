@@ -734,6 +734,18 @@ void SBindingsList::RequestNavigateToCondition(UMVVMBlueprintViewCondition* Cond
 	}
 }
 
+void SBindingsList::SetExpansion(bool InIsExpanded)
+{
+	if (TreeView.IsValid())
+	{
+		// Set expansion only to the binding widgets
+		for (const TSharedPtr<FBindingEntry>& Entry : TreeView->GetRootItems())
+		{
+			TreeView->SetItemExpansion(Entry, InIsExpanded);
+		}	
+	}
+}
+
 FReply SBindingsList::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	if (InKeyEvent.GetKey() == EKeys::Delete)

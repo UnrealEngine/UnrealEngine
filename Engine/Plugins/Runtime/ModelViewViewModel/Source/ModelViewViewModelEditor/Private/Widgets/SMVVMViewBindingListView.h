@@ -45,6 +45,8 @@ public:
 	void RequestNavigateToEvent(UMVVMBlueprintViewEvent* Event);
 	void RequestNavigateToCondition(UMVVMBlueprintViewCondition* Condition);
 
+	void SetExpansion(bool InIsExpanded);
+
 private:
 	TSharedRef<ITableRow> GenerateEntryRow(TSharedPtr<FBindingEntry> Entry, const TSharedRef<STableViewBase>& OwnerTable) const;
 	void OnSourceListSelectionChanged(TSharedPtr<FBindingEntry> Entry, ESelectInfo::Type SelectionType) const;

@@ -8,6 +8,7 @@
 #include "MVVMBlueprintView.h"
 #include "MVVMDeveloperProjectSettings.h"
 #include "MVVMEditorSubsystem.h"
+#include "MVVMViewBindingMenuContext.h"
 #include "MVVMWidgetBlueprintExtension_View.h"
 #include "WidgetBlueprintEditor.h"
 #include "MVVMBlueprintViewCondition.h"
@@ -540,10 +541,11 @@ void SBindingsPanel::HandleExtensionAdded(UBlueprintExtension* NewExtension)
 
 TSharedRef<SWidget> SBindingsPanel::GenerateSettingsMenu()
 {
-	UWidgetBlueprintToolMenuContext* WidgetBlueprintMenuContext = NewObject<UWidgetBlueprintToolMenuContext>();
-	WidgetBlueprintMenuContext->WidgetBlueprintEditor = WeakBlueprintEditor;
+	UMVVMViewBindingMenuContext* BindingMenuContext = NewObject<UMVVMViewBindingMenuContext>();
+	BindingMenuContext->WidgetBlueprintEditor = WeakBlueprintEditor;
+	BindingMenuContext->BindingsPanel = SharedThis(this);
 
-	FToolMenuContext MenuContext(WidgetBlueprintMenuContext);
+	FToolMenuContext MenuContext(BindingMenuContext);
 	return UToolMenus::Get()->GenerateWidget("MVVM.ViewBindings.Toolbar", MenuContext);
 }
 
@@ -554,7 +556,7 @@ void SBindingsPanel::RegisterSettingsMenu()
 	FToolMenuSection& Section = Menu->FindOrAddSection("Settings");
 	Section.AddDynamicEntry("Settings", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 		{
-			if (const UWidgetBlueprintToolMenuContext* Context = InSection.FindContext<UWidgetBlueprintToolMenuContext>())
+			if (const UMVVMViewBindingMenuContext* Context = InSection.FindContext<UMVVMViewBindingMenuContext>())
 			{
 				if (GetDefault<UMVVMDeveloperProjectSettings>()->bShowViewSettings)
 				{
@@ -564,6 +566,29 @@ void SBindingsPanel::RegisterSettingsMenu()
 						, LOCTEXT("ViewSettingsTooltip", "View Settings")
 						, FSlateIcon(FMVVMEditorStyle::Get().GetStyleSetName(), "BlueprintView.TabIcon")
 						, FUIAction(FExecuteAction::CreateStatic(UE::MVVM::Private::SetSelectObjectsToViewSettings, Context->WidgetBlueprintEditor))
+						, EUserInterfaceActionType::Button
+					);
+				}
+
+				if (TSharedPtr<SBindingsPanel> BindingsPanel = Context->BindingsPanel.Pin())
+				{
+					TSharedRef<SBindingsList> BindingsListRef = BindingsPanel->BindingsList.ToSharedRef();
+
+					InSection.AddMenuEntry(
+						"ExpandAllBindings"
+						, LOCTEXT("ExpandAll", "Expand All")
+						, LOCTEXT("ExpandAllTooltip", "Expand All View Bindings")
+						, FSlateIcon()
+						, FUIAction(FExecuteAction::CreateSP(BindingsListRef, &SBindingsList::SetExpansion, true))
+						, EUserInterfaceActionType::Button
+					);
+
+					InSection.AddMenuEntry(
+						"CollapseAllBindings"
+						, LOCTEXT("CollapseAll", "Collapse All")
+						, LOCTEXT("CollapseAllTooltip", "Collapse All View Bindings")
+						, FSlateIcon()
+						, FUIAction(FExecuteAction::CreateSP(BindingsListRef, &SBindingsList::SetExpansion, false))
 						, EUserInterfaceActionType::Button
 					);
 				}
