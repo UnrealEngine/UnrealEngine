@@ -6148,13 +6148,6 @@ uint32 UMaterialExpressionGetMaterialAttributes::GetOutputType(int32 OutputIndex
 
 bool UMaterialExpressionGetMaterialAttributes::IsResultSubstrateMaterial(int32 OutputIndex)
 {	
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-	if (--OutputIndex >= 0 && OutputIndex < AttributeGetTypes.Num())
-	{
-		return FMaterialAttributeDefinitionMap::GetValueType(AttributeGetTypes[OutputIndex]) == MCT_Substrate;
-	}
-#endif
-
 	if (MaterialAttributes.Expression)
 	{
 		return MaterialAttributes.Expression->IsResultSubstrateMaterial(MaterialAttributes.OutputIndex);
@@ -6164,11 +6157,7 @@ bool UMaterialExpressionGetMaterialAttributes::IsResultSubstrateMaterial(int32 O
 
 void UMaterialExpressionGetMaterialAttributes::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
-	if (MaterialAttributes.Expression
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-	&& IsResultSubstrateMaterial(OutputIndex)
-#endif
-	)
+	if (IsResultSubstrateMaterial(OutputIndex))
 	{
 		MaterialAttributes.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, MaterialAttributes.OutputIndex);
 	}
@@ -6176,11 +6165,7 @@ void UMaterialExpressionGetMaterialAttributes::GatherSubstrateMaterialInfo(FSubs
 
 FSubstrateOperator* UMaterialExpressionGetMaterialAttributes::SubstrateGenerateMaterialTopologyTree(class FMaterialCompiler* Compiler, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	if (MaterialAttributes.Expression
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-		&& IsResultSubstrateMaterial(OutputIndex)
-#endif
-	)
+	if (IsResultSubstrateMaterial(OutputIndex))
 	{
 		return MaterialAttributes.Expression->SubstrateGenerateMaterialTopologyTree(Compiler, Parent, MaterialAttributes.OutputIndex);
 	}
@@ -6508,55 +6493,50 @@ bool UMaterialExpressionSetMaterialAttributes::ConnectInputAttribute(EMaterialPr
 	}
 	return false;
 }
+#endif // ENABLE_MATERIAL_LAYER_PROTOTYPE
 
 bool UMaterialExpressionSetMaterialAttributes::GetSubstrateMaterialInputIndex(int32 OutputIndex, int32& InputIndex)
 {
-	for (InputIndex = Inputs.Num() - 1; InputIndex >= GET_SET_MA_MATERIALATTRIBUTESINDEX; InputIndex--)
+	for (InputIndex = Inputs.Num() - 1; InputIndex > GET_SET_MA_MATERIALATTRIBUTESINDEX; InputIndex--)
 	{
-		if (GetInputType(InputIndex) == MCT_Substrate)
-		{			
-			return Inputs[InputIndex].IsConnected();
-		}
-		else if (GetInputType(InputIndex) == MCT_MaterialAttributes && Inputs[InputIndex].IsConnected())
+		if (GetInputType(InputIndex) == MCT_Substrate && Inputs[InputIndex].IsConnected())
 		{
-			return Inputs[InputIndex].Expression->IsResultSubstrateMaterial(Inputs[InputIndex].OutputIndex);
+			return true;
 		}
 	}
 
+	//MA input is always in position 0
+	InputIndex = GET_SET_MA_MATERIALATTRIBUTESINDEX;
+	if(GetInputType(InputIndex) == MCT_MaterialAttributes && Inputs[InputIndex].IsConnected())
+	{
+		return Inputs[InputIndex].Expression->IsResultSubstrateMaterial(Inputs[InputIndex].OutputIndex);
+	}	
+
 	return false;
 }
-#endif // ENABLE_MATERIAL_LAYER_PROTOTYPE
 
 bool UMaterialExpressionSetMaterialAttributes::IsResultSubstrateMaterial(int32 OutputIndex)
 {
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 	int32 InputIndex = INDEX_NONE;
 	return GetSubstrateMaterialInputIndex(OutputIndex, InputIndex);
-#else
-	return false;
-#endif
 }
 
 void UMaterialExpressionSetMaterialAttributes::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 	int32 InputIndex = INDEX_NONE;
 	if(GetSubstrateMaterialInputIndex(OutputIndex, InputIndex))
 	{
 		Inputs[InputIndex].Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, Inputs[InputIndex].OutputIndex);
 	}
-#endif
 }
 
 FSubstrateOperator* UMaterialExpressionSetMaterialAttributes::SubstrateGenerateMaterialTopologyTree(FMaterialCompiler* Compiler, UMaterialExpression* Parent, int32 OutputIndex)
 {
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 	int32 InputIndex = INDEX_NONE;
 	if (GetSubstrateMaterialInputIndex(OutputIndex, InputIndex))
 	{
 		return Inputs[InputIndex].Expression->SubstrateGenerateMaterialTopologyTree(Compiler, Parent, Inputs[InputIndex].OutputIndex);
 	}
-#endif
 	return nullptr;
 }
 
@@ -14679,31 +14659,27 @@ void UMaterialFunction::LinkIntoCaller(const TArray<FFunctionExpressionInput>& C
 	// Go through all the function's input expressions and hook their inputs up to the corresponding expression in the material being compiled.
 	for (UMaterialExpression* CurrentExpression : GetExpressions())
 	{
-		UMaterialExpressionFunctionInput* InputExpression = Cast<UMaterialExpressionFunctionInput>(CurrentExpression);
-
-		if (InputExpression)
+		if(UMaterialExpressionFunctionInput* InputExpression = Cast<UMaterialExpressionFunctionInput>(CurrentExpression))
 		{
-			// Mark that we are compiling the function as used in a material
-			InputExpression->bCompilingFunctionPreview = false;
 			// Initialize for this function call
-			InputExpression->EffectivePreviewDuringCompile = InputExpression->Preview;
+			FExpressionInput* CurrentPreview = InputExpression->AddNewEffectivePreviewDuringCompile(InputExpression->Preview);
 
 			// Get the FExpressionInput which stores information about who this input node should be linked to in order to compile
 			const FExpressionInput* MatchingInput = FindInputByExpression(InputExpression, CallerInputs);
 
-			if (MatchingInput 
+			if (CurrentPreview && MatchingInput 
 				// Only change the connection if the input has a valid connection,
-				// Otherwise we will need what's connected to the Preview input if bCompilingFunctionPreview is true
+				// Otherwise we will need what's connected to the Preview input
 				&& (MatchingInput->Expression || !InputExpression->bUsePreviewValueAsDefault))
 			{
 				// Connect this input to the expression in the material that it should be connected to
-				InputExpression->EffectivePreviewDuringCompile.Expression = MatchingInput->Expression;
-				InputExpression->EffectivePreviewDuringCompile.OutputIndex = MatchingInput->OutputIndex;
-				InputExpression->EffectivePreviewDuringCompile.Mask = MatchingInput->Mask;
-				InputExpression->EffectivePreviewDuringCompile.MaskR = MatchingInput->MaskR;
-				InputExpression->EffectivePreviewDuringCompile.MaskG = MatchingInput->MaskG;
-				InputExpression->EffectivePreviewDuringCompile.MaskB = MatchingInput->MaskB;
-				InputExpression->EffectivePreviewDuringCompile.MaskA = MatchingInput->MaskA;		
+				CurrentPreview->Expression = MatchingInput->Expression;
+				CurrentPreview->OutputIndex = MatchingInput->OutputIndex;
+				CurrentPreview->Mask = MatchingInput->Mask;
+				CurrentPreview->MaskR = MatchingInput->MaskR;
+				CurrentPreview->MaskG = MatchingInput->MaskG;
+				CurrentPreview->MaskB = MatchingInput->MaskB;
+				CurrentPreview->MaskA = MatchingInput->MaskA;
 			}
 		}
 	}
@@ -14713,14 +14689,9 @@ void UMaterialFunction::UnlinkFromCaller()
 {
 	for (UMaterialExpression* CurrentExpression : GetExpressions())
 	{
-		UMaterialExpressionFunctionInput* InputExpression = Cast<UMaterialExpressionFunctionInput>(CurrentExpression);
-
-		if (InputExpression)
+		if(UMaterialExpressionFunctionInput* InputExpression = Cast<UMaterialExpressionFunctionInput>(CurrentExpression))
 		{
-			// Restore the default value
-			InputExpression->bCompilingFunctionPreview = true;
-			// Clear the reference to make stale accesses obvious
-			InputExpression->EffectivePreviewDuringCompile.Expression = nullptr;
+			InputExpression->RemoveLastEffectivePreviewDuringCompile();
 		}
 	}
 }
@@ -17101,6 +17072,17 @@ void UMaterialExpressionMaterialFunctionCall::PostEditChangeProperty(FPropertyCh
 void UMaterialExpressionMaterialFunctionCall::LinkFunctionIntoCaller(FMaterialCompiler* Compiler)
 {
 	MaterialFunction->LinkIntoCaller(FunctionInputs);
+	PushParameterOwner(Compiler);
+}
+
+void UMaterialExpressionMaterialFunctionCall::UnlinkFunctionFromCaller(FMaterialCompiler* Compiler)
+{
+	PopParameterOwner(Compiler);
+	MaterialFunction->UnlinkFromCaller();
+}
+
+void UMaterialExpressionMaterialFunctionCall::PushParameterOwner(FMaterialCompiler* Compiler)
+{
 	// Update parameter owner when stepping into layer functions.
 	// This is an optional step when we only want to march the material graph (e.g. to gather Substrate material topology)
 	if (Compiler && MaterialFunction->GetMaterialFunctionUsage() != EMaterialFunctionUsage::Default)
@@ -17109,14 +17091,13 @@ void UMaterialExpressionMaterialFunctionCall::LinkFunctionIntoCaller(FMaterialCo
 	}
 }
 
-void UMaterialExpressionMaterialFunctionCall::UnlinkFunctionFromCaller(FMaterialCompiler* Compiler)
+void UMaterialExpressionMaterialFunctionCall::PopParameterOwner(FMaterialCompiler* Compiler)
 {
 	if (Compiler && MaterialFunction->GetMaterialFunctionUsage() != EMaterialFunctionUsage::Default)
 	{
 		const FMaterialParameterInfo PoppedParameterInfo = Compiler->PopParameterOwner();
 		check(PoppedParameterInfo == FunctionParameterInfo);
 	}
-	MaterialFunction->UnlinkFromCaller();
 }
 
 int32 UMaterialExpressionMaterialFunctionCall::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
@@ -17687,7 +17668,6 @@ uint32 UMaterialExpressionMaterialFunctionCall::GetInputType(int32 InputIndex)
 UMaterialExpressionFunctionInput::UMaterialExpressionFunctionInput(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	bCompilingFunctionPreview = true;
 	InputType = FunctionInput_Vector3;
 	InputName = TEXT("In");
 
@@ -17709,6 +17689,30 @@ void UMaterialExpressionFunctionInput::PostDuplicate(bool bDuplicateForPIE)
 }
 
 #if WITH_EDITOR
+FExpressionInput* UMaterialExpressionFunctionInput::AddNewEffectivePreviewDuringCompile(FExpressionInput& InEffectivePreview)
+{
+	PushEffectivePreviewDuringCompile(new FExpressionInput(InEffectivePreview));
+	return EffectivePreviewDuringCompile.Last();
+}
+
+void UMaterialExpressionFunctionInput::PushEffectivePreviewDuringCompile(FExpressionInput* InEffectivePreview)
+{
+	EffectivePreviewDuringCompile.Push(InEffectivePreview);
+}
+
+FExpressionInput* UMaterialExpressionFunctionInput::PopEffectivePreviewDuringCompile()
+{
+	return EffectivePreviewDuringCompile.IsEmpty() ? nullptr : EffectivePreviewDuringCompile.Pop();
+}
+
+void UMaterialExpressionFunctionInput::RemoveLastEffectivePreviewDuringCompile()
+{
+	FExpressionInput* PoppedInput = PopEffectivePreviewDuringCompile();
+	if (PoppedInput)
+	{
+		delete PoppedInput;
+	}
+}
 
 void UMaterialExpressionFunctionInput::PostEditImport()
 {
@@ -17808,24 +17812,20 @@ int32 UMaterialExpressionFunctionInput::CompilePreviewValue(FMaterialCompiler* C
 			return Compiler->Constant4(PreviewValue.X, PreviewValue.Y, PreviewValue.Z, PreviewValue.W);
 		case FunctionInput_MaterialAttributes:
 		{
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 			if (AttributeID == FMaterialAttributeDefinitionMap::GetID(MP_EmissiveColor))
 			{
 				return Compiler->Constant3(PreviewValue.X, PreviewValue.Y, PreviewValue.Z);
 			}
 
 			if (!Substrate::IsSubstrateEnabled() || AttributeID != FMaterialAttributeDefinitionMap::GetID(MP_FrontMaterial))
-#endif //ENABLE_MATERIAL_LAYER_PROTOTYPE
 			{
 				return FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, AttributeID);
 			}
 		}
 		case FunctionInput_Substrate:
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 		{
 			return UMaterialExpressionSubstrateSlabBSDF::CompileDefaultSlab(Compiler, FVector3f(PreviewValue.X, PreviewValue.Y, PreviewValue.Z));
 		}
-#endif //ENABLE_MATERIAL_LAYER_PROTOTYPE
 		case FunctionInput_Texture2D:
 		case FunctionInput_TextureCube:
 		case FunctionInput_Texture2DArray:
@@ -17860,33 +17860,31 @@ int32 UMaterialExpressionFunctionInput::Compile(class FMaterialCompiler* Compile
 	check(InputType < FunctionInput_MAX);
 
 	// If we are being compiled as part of a material which calls this function
-	FExpressionInput EffectivePreviewDuringCompileTracedInput = EffectivePreviewDuringCompile.GetTracedInput();
+	FExpressionInput* LocalPreviewDuringCompile = PopEffectivePreviewDuringCompile();
 	int32 ExpressionResult = INDEX_NONE;
-	if (EffectivePreviewDuringCompileTracedInput.Expression && !bCompilingFunctionPreview)
+	if (LocalPreviewDuringCompile && LocalPreviewDuringCompile->GetTracedInput().Expression)
 	{
+		FExpressionInput EffectivePreviewDuringCompileTracedInput = LocalPreviewDuringCompile->GetTracedInput();
 		// Stay in this function if we are compiling an expression that is in the current function
 		// This can happen if bUsePreviewValueAsDefault is true and the calling material didn't override the input
 		if (bUsePreviewValueAsDefault && EffectivePreviewDuringCompileTracedInput.Expression->GetOuter() == GetOuter())
 		{
 			// Compile the function input
-			ExpressionResult = EffectivePreviewDuringCompile.Compile(Compiler);
+			ExpressionResult = EffectivePreviewDuringCompileTracedInput.Compile(Compiler);
 		}
 		else
 		{
 			// Tell the compiler that we are leaving the function
 			FMaterialFunctionCompileState* FunctionState = Compiler->PopFunction();
 
-			// Backup EffectivePreviewDuringCompile which will be modified by UnlinkFromCaller and LinkIntoCaller of any potential chained function calls to the same function
-			FExpressionInput LocalPreviewDuringCompile = EffectivePreviewDuringCompile;
-
 			// Restore the function since we are leaving it
-			FunctionState->FunctionCall->UnlinkFunctionFromCaller(Compiler);
+			FunctionState->FunctionCall->PopParameterOwner(Compiler);
 
 			// Compile the function input
-			ExpressionResult = LocalPreviewDuringCompile.Compile(Compiler);
+			ExpressionResult = EffectivePreviewDuringCompileTracedInput.Compile(Compiler);
 
 			// Link the function's inputs into the caller graph before entering
-			FunctionState->FunctionCall->LinkFunctionIntoCaller(Compiler);
+			FunctionState->FunctionCall->PushParameterOwner(Compiler);
 
 			// Tell the compiler that we are re-entering the function
 			Compiler->PushFunction(FunctionState);
@@ -17894,7 +17892,7 @@ int32 UMaterialExpressionFunctionInput::Compile(class FMaterialCompiler* Compile
 	}
 	else
 	{
-		if (bCompilingFunctionPreview || bUsePreviewValueAsDefault)
+		if (!LocalPreviewDuringCompile || bUsePreviewValueAsDefault)
 		{
 			// If we are compiling the function in a preview material, such as when editing the function,
 			// Compile the preview value or texture and output a texture object.
@@ -17904,6 +17902,11 @@ int32 UMaterialExpressionFunctionInput::Compile(class FMaterialCompiler* Compile
 		{
 			ExpressionResult = Compiler->Errorf(TEXT("Missing function input '%s'"), *InputName.ToString());
 		}
+	}
+
+	if (LocalPreviewDuringCompile)
+	{
+		PushEffectivePreviewDuringCompile(LocalPreviewDuringCompile);
 	}
 
 	if (ExpressionResult != INDEX_NONE)
@@ -17997,63 +18000,100 @@ bool UMaterialExpressionFunctionInput::IsResultMaterialAttributes(int32 OutputIn
 
 bool UMaterialExpressionFunctionInput::IsResultSubstrateMaterial(int32 OutputIndex)
 {
+	bool bResult = false;
 	if (FunctionInput_Substrate == InputType)
 	{
-		return true;
+		bResult = true;
 	}
-	else
+	else if(IsResultMaterialAttributes(OutputIndex))
 	{
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-		//This ensures the default Substrate operator is always generated for layering, reflecting the behaviour in SubstrateGenerateMaterialTopologyTree
-		return Substrate::IsSubstrateEnabled() && IsResultMaterialAttributes(OutputIndex);
-#else
-		return false;
-#endif
+		FExpressionInput* LocalPreviewDuringCompile = PopEffectivePreviewDuringCompile();
+		if (LocalPreviewDuringCompile && LocalPreviewDuringCompile->GetTracedInput().Expression)
+		{
+			bResult = LocalPreviewDuringCompile->GetTracedInput().Expression->IsResultSubstrateMaterial(LocalPreviewDuringCompile->OutputIndex);
+		}
+		else if(bUsePreviewValueAsDefault)
+		{
+			if (Preview.Expression)
+			{
+				bResult = Preview.Expression->IsResultSubstrateMaterial(Preview.OutputIndex);
+			}
+			else
+			{
+				//Ensure default values force slab generation for MA type inputs.
+				bResult = true;
+			}
+		}
+
+		if (LocalPreviewDuringCompile)
+		{
+			PushEffectivePreviewDuringCompile(LocalPreviewDuringCompile);
+		}
 	}
+	return bResult;
 }
 
 void UMaterialExpressionFunctionInput::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 	if (IsResultSubstrateMaterial(OutputIndex))
-#else
-	if (FunctionInput_Substrate == InputType)
-#endif
 	{
-		FExpressionInput EffectivePreviewDuringCompileTracedInput = EffectivePreviewDuringCompile.GetTracedInput();
-		if (EffectivePreviewDuringCompileTracedInput.GetTracedInput().Expression)
+		FExpressionInput* LocalPreviewDuringCompile = PopEffectivePreviewDuringCompile();
+		if (LocalPreviewDuringCompile && LocalPreviewDuringCompile->GetTracedInput().Expression)
 		{
-			EffectivePreviewDuringCompileTracedInput.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, EffectivePreviewDuringCompileTracedInput.OutputIndex);
+			LocalPreviewDuringCompile->GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, LocalPreviewDuringCompile->OutputIndex);
+		}
+		else if(Preview.Expression && bUsePreviewValueAsDefault)
+		{
+			Preview.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, Preview.OutputIndex);
+		}
+
+		if (LocalPreviewDuringCompile)
+		{
+			PushEffectivePreviewDuringCompile(LocalPreviewDuringCompile);
+		}
+
+		if (SubstrateMaterialInfo.IsValid())
+		{
 			return;
 		}
 	}
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 	SubstrateMaterialInfo.AddShadingModel(SSM_DefaultLit);
 	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
-#endif
 }
 
 FSubstrateOperator* UMaterialExpressionFunctionInput::SubstrateGenerateMaterialTopologyTree(class FMaterialCompiler* Compiler, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
+	FSubstrateOperator* SlabOperator = nullptr;
 	if (IsResultSubstrateMaterial(OutputIndex))
-#else
-	if (FunctionInput_Substrate == InputType)
-#endif
 	{
-		FExpressionInput EffectivePreviewDuringCompileTracedInput = EffectivePreviewDuringCompile.GetTracedInput();
-		if (EffectivePreviewDuringCompileTracedInput.GetTracedInput().Expression)
+		FExpressionInput* LocalPreviewDuringCompile = PopEffectivePreviewDuringCompile();
+		if (LocalPreviewDuringCompile && LocalPreviewDuringCompile->GetTracedInput().Expression)
 		{
-			return EffectivePreviewDuringCompileTracedInput.Expression->SubstrateGenerateMaterialTopologyTree(Compiler, Parent, EffectivePreviewDuringCompileTracedInput.OutputIndex);
+			// Backup EffectivePreviewDuringCompile which will be modified by UnlinkFromCaller and LinkIntoCaller of any potential chained function calls to the same function
+			FExpressionInput LocalPreviewTracedInput = LocalPreviewDuringCompile->GetTracedInput();
+			SlabOperator = LocalPreviewTracedInput.Expression->SubstrateGenerateMaterialTopologyTree(Compiler, Parent, LocalPreviewTracedInput.OutputIndex);
+		}
+		else if(Preview.Expression && bUsePreviewValueAsDefault)
+		{
+			SlabOperator = Preview.Expression->SubstrateGenerateMaterialTopologyTree(Compiler, Parent, Preview.OutputIndex);
+		}
+
+		if (LocalPreviewDuringCompile)
+		{
+			PushEffectivePreviewDuringCompile(LocalPreviewDuringCompile);
 		}
 	}
+
 	// If we are parsing for a material function input we always needs to return a default valid BSDF operator at least 
 	// If the material requires an input thenthe UI will forcethe user to proviced one.
 	// If this is not the case however, we need to compile a default material to compile the shader, or to preview the material function.
-	FSubstrateOperator& DefaultSlabOperator = Compiler->SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, Compiler->SubstrateTreeStackGetPathUniqueId(), this, Parent, Compiler->SubstrateTreeStackGetParentPathUniqueId());
-	DefaultSlabOperator.BSDFType = SUBSTRATE_BSDF_TYPE_SLAB;
-	DefaultSlabOperator.ThicknessIndex = Compiler->SubstrateThicknessStackGetThicknessIndex();
-	return &DefaultSlabOperator;
+	if(!SlabOperator)
+	{
+		SlabOperator = &Compiler->SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, Compiler->SubstrateTreeStackGetPathUniqueId(), this, Parent, Compiler->SubstrateTreeStackGetParentPathUniqueId());
+		SlabOperator->BSDFType = SUBSTRATE_BSDF_TYPE_SLAB;
+		SlabOperator->ThicknessIndex = Compiler->SubstrateThicknessStackGetThicknessIndex();
+	}
+	return SlabOperator;
 }
 
 uint32 UMaterialExpressionFunctionInput::GetInputType(int32 InputIndex)

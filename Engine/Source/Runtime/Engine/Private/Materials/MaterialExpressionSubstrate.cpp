@@ -885,8 +885,7 @@ int32 UMaterialExpressionSubstrateSlabBSDF::Compile(class FMaterialCompiler* Com
 	return OutputCodeChunk;
 }
 
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-int32 UMaterialExpressionSubstrateSlabBSDF::CompileDefaultSlab(FMaterialCompiler* Compiler, FVector3f DiffuseAlbedoOverride)
+int32 UMaterialExpressionSubstrateSlabBSDF::CompileDefaultSlab(FMaterialCompiler* Compiler, FVector3f EmissiveOverride)
 {
 	/**
 	 * This creates a default slab, primarily for material function previews where the input may be optional/missing.
@@ -908,7 +907,7 @@ int32 UMaterialExpressionSubstrateSlabBSDF::CompileDefaultSlab(FMaterialCompiler
 	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = SubstrateCompilationInfoCreateSharedLocalBasis(Compiler, NormalCodeChunk, TangentCodeChunk);
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 
-	int32 DiffuseAlbedoCodeChunk = Compiler->Constant3(DiffuseAlbedoOverride.X, DiffuseAlbedoOverride.Y, DiffuseAlbedoOverride.Z);
+	int32 DiffuseAlbedoCodeChunk = Compiler->Constant3(0.0f, 0.0f, 0.0f);
 	const float DefaultF0 = 0.04f;
 	int32 F0CodeChunk = Compiler->Constant3(DefaultF0, DefaultF0, DefaultF0);
 	int32 RoughnessCodeChunk = Compiler->Constant(0.5f);
@@ -936,7 +935,7 @@ int32 UMaterialExpressionSubstrateSlabBSDF::CompileDefaultSlab(FMaterialCompiler
 		SSSMFPScaleCodeChunk,
 		SSSPhaseAnisotropyCodeChunk,
 		Compiler->Constant(0.0f),
-		Compiler->Constant3(0.0f, 0.0f, 0.0f),
+		Compiler->Constant3(EmissiveOverride.X, EmissiveOverride.Y, EmissiveOverride.Z),
 		SecondRoughnessCodeChunk,
 		SecondRoughnessWeightCodeChunk,
 		Compiler->Constant(0.0f),										// SecondRoughnessAsSimpleClearCoat
@@ -953,7 +952,6 @@ int32 UMaterialExpressionSubstrateSlabBSDF::CompileDefaultSlab(FMaterialCompiler
 		Compiler->GetSubstrateSharedLocalBasisIndexMacro(NewRegisteredSharedLocalBasis),
 		(SubstrateOperator.Index != INDEX_NONE && SubstrateOperator.BSDFIndex != INDEX_NONE) && (!SubstrateOperator.bUseParameterBlending || (SubstrateOperator.bUseParameterBlending && SubstrateOperator.bRootOfParameterBlendingSubTree)) ? &SubstrateOperator : nullptr);
 }
-#endif //ENABLE_MATERIAL_LAYER_PROTOTYPE
 
 FSubstrateMaterialComplexity UMaterialExpressionSubstrateSlabBSDF::GetHighestComplexity() const
 {

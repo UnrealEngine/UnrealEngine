@@ -113,6 +113,9 @@ class UMaterialExpressionMaterialFunctionCall : public UMaterialExpression
 #if WITH_EDITOR
 	ENGINE_API void UnlinkFunctionFromCaller(FMaterialCompiler* Compiler);
 	ENGINE_API void LinkFunctionIntoCaller(FMaterialCompiler* Compiler);
+
+	ENGINE_API void PushParameterOwner(FMaterialCompiler* Compiler);
+	ENGINE_API void PopParameterOwner(FMaterialCompiler* Compiler);
 #endif
 
 	//~ Begin UMaterialExpression Interface

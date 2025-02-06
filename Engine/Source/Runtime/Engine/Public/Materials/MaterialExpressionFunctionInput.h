@@ -73,23 +73,17 @@ class UMaterialExpressionFunctionInput : public UMaterialExpression
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=MaterialExpression)
 	int32 SortPriority;
 
-	/** 
-	 * true when this expression is being compiled in a function preview, 
-	 * false when this expression is being compiled into a material that uses the function.
-	 * Only valid in Compile()
-	 */
-	UPROPERTY(transient)
-	uint32 bCompilingFunctionPreview:1;
-
-	/** The Preview input to use during compilation from another material, when bCompilingFunctionPreview is false. */
-	FExpressionInput EffectivePreviewDuringCompile;
+	UE_DEPRECATED(5.6, "bCompilingFunctionPreview has been deprecated.")
+	UPROPERTY(transient, meta = (DeprecatedProperty, DeprecationMessage = "bCompilingFunctionPreview has been removed from function inputs and has no functional usage, it has been replaced by automatic state tracking between function calls."))
+	uint32 bCompilingFunctionPreview_DEPRECATED : 1;
 
 #if WITH_EDITOR
-	/** Returns the appropriate preview expression when compiling a function or material preview. */
-	UMaterialExpression* GetEffectivePreviewExpression()
-	{
-		return bCompilingFunctionPreview ? Preview.Expression : EffectivePreviewDuringCompile.Expression;
-	}
+	/** 
+	* These create and delete new FExpression objects on the heap, but are public to allow creation and removal from external systems. 
+	* Use the corresponding pop and push to manage internal behaviour of EffectivePreviews within this class.
+	*/
+	FExpressionInput* AddNewEffectivePreviewDuringCompile(FExpressionInput& InEffectivePreview);
+	void RemoveLastEffectivePreviewDuringCompile();
 #endif
 
 	//~ Begin UObject Interface.
@@ -129,13 +123,19 @@ class UMaterialExpressionFunctionInput : public UMaterialExpression
 
 
 private:
-
 #if WITH_EDITOR
 	/** Helper function which compiles this expression for previewing. */
 	int32 CompilePreviewValue(FMaterialCompiler* Compiler);
 
 	/** Stashed data between a Pre/PostEditChange event */
 	FName InputNameBackup;
+
+	/** Cascading preview inputs to use when compiling from another material and/or function */
+	TArray<FExpressionInput*> EffectivePreviewDuringCompile;
+
+	/** Push and pop management of the effective previews should be restricted to internal functions only to avoid memory leaks. */
+	void PushEffectivePreviewDuringCompile(FExpressionInput* InEffectivePreview);
+	FExpressionInput* PopEffectivePreviewDuringCompile();
 #endif // WITH_EDITOR
 };
 
