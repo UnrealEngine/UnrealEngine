@@ -131,7 +131,8 @@ namespace AudioWidgets
 
 		const Audio::FAudioBusKey AudioBusKey = Audio::FAudioBusKey(AudioBusId);
 
-		AudioBusSubsystem->StartAudioBus(AudioBusKey, NumChannels, false);
+		const FString WaveformAudioSamplesDataProviderAudioBusName = FString::Format(TEXT("_WaveformAudioSamplesDataProvider_AudioBusId_{0}"), { AudioBusId });
+		AudioBusSubsystem->StartAudioBus(AudioBusKey, WaveformAudioSamplesDataProviderAudioBusName, NumChannels, false);
 
 		// Get an output patch for the audio bus
 		const uint32 NumFramesPerBufferToAnalyze = MixerDevice->GetNumOutputFrames();

@@ -98,14 +98,16 @@ void UAudioAnalyzer::StartAnalyzing(const Audio::FDeviceId InAudioDeviceId, UAud
 	}
 	checkf(AnalyzerFactory != nullptr, TEXT("Need to register the factory as a modular feature for the analyzer '%s'."), *GetAnalyzerFactoryName().ToString());
 
-	// Start the audio bus. This won't do anythign if the bus is already started elsewhere.
+	// Start the audio bus. This won't do anything if the bus is already started elsewhere.
 	uint32 AudioBusId = AudioBus->GetUniqueID();
 	int32 NumChannels = (int32)AudioBus->AudioBusChannels + 1;
 
 	UAudioBusSubsystem* AudioBusSubsystem = MixerDevice->GetSubsystem<UAudioBusSubsystem>();
 	check(AudioBusSubsystem);
 	Audio::FAudioBusKey AudioBusKey = Audio::FAudioBusKey(AudioBusId);
-	AudioBusSubsystem->StartAudioBus(AudioBusKey, NumChannels, false);
+
+	const FString AudioAnalyzerBusName = FString::Format(TEXT("_Analyzer_{0}_AudioBusId_{1}"), { *GetName(), AudioBusId });
+	AudioBusSubsystem->StartAudioBus(AudioBusKey, AudioAnalyzerBusName, NumChannels, false);
 
 	// Get an output patch for the audio bus
 	NumFramesPerBufferToAnalyze = MixerDevice->GetNumOutputFrames();

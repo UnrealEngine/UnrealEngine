@@ -31,6 +31,11 @@ void UAudioBusSubsystem::Deinitialize()
 
 void UAudioBusSubsystem::StartAudioBus(Audio::FAudioBusKey InAudioBusKey, int32 InNumChannels, bool bInIsAutomatic)
 {
+	StartAudioBus(InAudioBusKey, FString(), InNumChannels, bInIsAutomatic);
+}
+
+void UAudioBusSubsystem::StartAudioBus(Audio::FAudioBusKey InAudioBusKey, const FString& InAudioBusName, int32 InNumChannels, bool bInIsAutomatic)
+{
 	if (IsInGameThread())
 	{
 		if (ActiveAudioBuses_GameThread.Contains(InAudioBusKey))
@@ -45,11 +50,11 @@ void UAudioBusSubsystem::StartAudioBus(Audio::FAudioBusKey InAudioBusKey, int32 
 
 		ActiveAudioBuses_GameThread.Add(InAudioBusKey, BusData);
 
-		FAudioThread::RunCommandOnAudioThread([this, InAudioBusKey, InNumChannels, bInIsAutomatic]()
+		FAudioThread::RunCommandOnAudioThread([this, InAudioBusKey, InAudioBusName, InNumChannels, bInIsAutomatic]()
 		{
 			if (Audio::FMixerSourceManager* MixerSourceManager = GetMutableSourceManager())
 			{
-				MixerSourceManager->StartAudioBus(InAudioBusKey, InNumChannels, bInIsAutomatic);
+				MixerSourceManager->StartAudioBus(InAudioBusKey, InAudioBusName, InNumChannels, bInIsAutomatic);
 			}
 		});
 	}
@@ -58,9 +63,9 @@ void UAudioBusSubsystem::StartAudioBus(Audio::FAudioBusKey InAudioBusKey, int32 
 		// If we're not the game thread, this needs to be on the game thread, so queue up a command to execute it on the game thread
 		if (Audio::FMixerDevice* MixerDevice = GetMutableMixerDevice())
 		{
-			MixerDevice->GameThreadMPSCCommand([this, InAudioBusKey, InNumChannels, bInIsAutomatic]
+			MixerDevice->GameThreadMPSCCommand([this, InAudioBusKey, InAudioBusName, InNumChannels, bInIsAutomatic]
 			{
-				StartAudioBus(InAudioBusKey, InNumChannels, bInIsAutomatic);
+				StartAudioBus(InAudioBusKey, InAudioBusName, InNumChannels, bInIsAutomatic);
 			});
 		}
 	}
@@ -246,7 +251,7 @@ void UAudioBusSubsystem::InitDefaultAudioBuses()
 				if (UAudioBus* AudioBus = Cast<UAudioBus>(BusObject))
 				{
 					const int32 NumChannels = static_cast<int32>(AudioBus->AudioBusChannels) + 1;
-					StartAudioBus(Audio::FAudioBusKey(AudioBus->GetUniqueID()), NumChannels, false /* bInIsAutomatic */);
+					StartAudioBus(Audio::FAudioBusKey(AudioBus->GetUniqueID()), AudioBus->GetPathName(), NumChannels, false /* bInIsAutomatic */);
 
 					TStrongObjectPtr<UAudioBus>AddedBus(AudioBus);
 					DefaultAudioBuses.AddUnique(AddedBus);

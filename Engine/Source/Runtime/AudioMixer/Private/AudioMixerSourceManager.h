@@ -206,7 +206,10 @@ namespace Audio
 		void InitSource(const int32 SourceId, const FMixerSourceVoiceInitParams& InitParams);
 
 		// Creates and starts an audio bus manually.
+		UE_DEPRECATED(5.6, "Use the StartAudioBus version that requires an AudioBus name.")
 		void StartAudioBus(FAudioBusKey InAudioBusKey, int32 InNumChannels, bool bInIsAutomatic);
+
+		void StartAudioBus(FAudioBusKey InAudioBusKey, const FString& InAudioBusName, int32 InNumChannels, bool bInIsAutomatic);
 
 		// Stops an audio bus manually
 		void StopAudioBus(FAudioBusKey InAudioBusKey);

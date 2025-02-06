@@ -79,7 +79,10 @@ public:
 	//~ End USubsystem interface
 
 	// Audio bus API from FMixerDevice
+	UE_DEPRECATED(5.6, "Use the StartAudioBus version that requires an AudioBus name.")
 	AUDIOMIXER_API void StartAudioBus(Audio::FAudioBusKey InAudioBusKey, int32 InNumChannels, bool bInIsAutomatic);
+
+	AUDIOMIXER_API void StartAudioBus(Audio::FAudioBusKey InAudioBusKey, const FString& InAudioBusName, int32 InNumChannels, bool bInIsAutomatic);
 	AUDIOMIXER_API void StopAudioBus(Audio::FAudioBusKey InAudioBusKey);
 	AUDIOMIXER_API bool IsAudioBusActive(Audio::FAudioBusKey InAudioBusKey) const;
 	

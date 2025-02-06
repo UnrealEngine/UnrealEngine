@@ -217,7 +217,8 @@ bool FSubmixEffectDynamicsProcessor::UpdateKeySourcePatch()
 				const FAudioBusKey BusKey(ObjectId);
 
 				// Make sure the bus is started. (if it's started already this does nothing).
-				AudioBusSubsystem->StartAudioBus(BusKey, NumChannels, /*bInIsAutomatic=*/false);
+				const FString SubmixEffectDynamicsKeySourceAudioBusName = FString::Format(TEXT("_SubmixEffectDynamicsKeySourceId_{0}"), { ObjectId });
+				AudioBusSubsystem->StartAudioBus(BusKey, SubmixEffectDynamicsKeySourceAudioBusName, NumChannels, /*bInIsAutomatic=*/false);
 
 				// Add/Recreate a new patch to this bus
 				KeySource.Patch = AudioBusSubsystem->AddPatchOutputForAudioBus(BusKey, NumFrames, NumChannels);

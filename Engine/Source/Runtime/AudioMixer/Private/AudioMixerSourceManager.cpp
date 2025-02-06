@@ -1204,6 +1204,11 @@ namespace Audio
 
 	void FMixerSourceManager::StartAudioBus(FAudioBusKey InAudioBusKey, int32 InNumChannels, bool bInIsAutomatic)
 	{
+		StartAudioBus(InAudioBusKey, FString(), InNumChannels, bInIsAutomatic);
+	}
+
+	void FMixerSourceManager::StartAudioBus(FAudioBusKey InAudioBusKey, const FString& InAudioBusName, int32 InNumChannels, bool bInIsAutomatic)
+	{
 		if (AudioBusKeys_AudioThread.Contains(InAudioBusKey))
 		{
 			return;

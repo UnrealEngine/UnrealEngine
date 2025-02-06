@@ -167,7 +167,9 @@ namespace Metasound
 				AudioBusId = AudioBusProxy->AudioBusId;
 
 				Audio::FAudioBusKey AudioBusKey(AudioBusId);
-				AudioBusSubsystem->StartAudioBus(AudioBusKey, AudioBusChannels, false);
+
+				const FString AudioBusWriterNodeBusName = FString::Format(TEXT("_AudioBusWriterNode_AudioBusId_{0}"), { AudioBusId });
+				AudioBusSubsystem->StartAudioBus(AudioBusKey, AudioBusWriterNodeBusName, AudioBusChannels, false);
 
 				AudioBusPatchInput = AudioBusSubsystem->AddPatchInputForSoundAndAudioBus(InstanceID, AudioBusKey, BlockSizeFrames, int32(AudioBusChannels));
 				int32 NumBlocksToPush = InitialNumBlocks();

@@ -62,13 +62,13 @@ void UAudioBus::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEve
 	{
 		if (FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
 		{
-			DeviceManager->IterateOverAllDevices([BusId = GetUniqueID(), NumChannels = AudioBusChannels](Audio::FDeviceId, FAudioDevice* InDevice)
+			DeviceManager->IterateOverAllDevices([BusId = GetUniqueID(), Name = GetPathName(), NumChannels = AudioBusChannels](Audio::FDeviceId, FAudioDevice* InDevice)
 			{
 				UAudioBusSubsystem* AudioBusSubsystem = InDevice->GetSubsystem<UAudioBusSubsystem>();
 				check(AudioBusSubsystem);
 				Audio::FAudioBusKey AudioBusKey = Audio::FAudioBusKey(BusId);
 				AudioBusSubsystem->StopAudioBus(AudioBusKey);
-				AudioBusSubsystem->StartAudioBus(AudioBusKey, (int32)NumChannels + 1, false /* bInIsAutomatic */);
+				AudioBusSubsystem->StartAudioBus(AudioBusKey, Name, (int32)NumChannels + 1, false /* bInIsAutomatic */);
 			});
 		}
 	}
