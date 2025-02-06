@@ -2749,8 +2749,11 @@ FReply STraceStoreWindow::AddWatchDir_Clicked()
 		{
 			FPaths::MakePlatformFilename(SelectedDirectory);
 
+			UE_LOG(LogInsightsFrontend, Log, TEXT("[TraceStore] Adding monitored directory: \"%s\"..."), *SelectedDirectory);
+
 			UE::Trace::FStoreClient* StoreClient = TraceStoreConnection->GetStoreClient();
-			if (!StoreClient || !StoreClient->SetStoreDirectories(nullptr, { (*SelectedDirectory) }, {}))
+			if (!StoreClient ||
+				!StoreClient->SetStoreDirectories(nullptr, { (*SelectedDirectory) }, {}))
 			{
 				FMessageLog(LogListingName).Error(LOCTEXT("StoreCommunicationFail", "Failed to change settings on the store service."));
 			}
