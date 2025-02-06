@@ -19,8 +19,13 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetSkeletonDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSkeletalMeshBoneDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSkeletalMeshReferenceTransformDataflowNode);
+
+		DATAFLOW_NODE_REGISTER_GETTER_FOR_ASSET(USkeletalMesh, FGetSkeletalMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_GETTER_FOR_ASSET(USkeleton, FGetSkeletonDataflowNode);
 	}
 }
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FGetSkeletalMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -43,6 +48,20 @@ void FGetSkeletalMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, con
 	}
 }
 
+bool FGetSkeletalMeshDataflowNode::SupportsAssetProperty(UObject* Asset) const
+{
+	return (Cast<USkeletalMesh>(Asset) != nullptr);
+}
+
+void FGetSkeletalMeshDataflowNode::SetAssetProperty(UObject* Asset)
+{
+	if (USkeletalMesh* SkeletalMeshAsset = Cast<USkeletalMesh>(Asset))
+	{
+		SkeletalMesh = SkeletalMeshAsset;
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FGetSkeletonDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -64,6 +83,21 @@ void FGetSkeletonDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const F
 		}
 	}
 }
+
+bool FGetSkeletonDataflowNode::SupportsAssetProperty(UObject* Asset) const
+{
+	return (Cast<USkeleton>(Asset) != nullptr);
+}
+
+void FGetSkeletonDataflowNode::SetAssetProperty(UObject* Asset)
+{
+	if (USkeleton* SkeletonAsset = Cast<USkeleton>(Asset))
+	{
+		Skeleton = SkeletonAsset;
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FSkeletalMeshBoneDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {

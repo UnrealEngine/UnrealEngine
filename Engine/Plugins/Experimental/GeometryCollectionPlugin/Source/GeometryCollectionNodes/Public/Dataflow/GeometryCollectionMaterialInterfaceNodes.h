@@ -70,6 +70,9 @@ private:
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
+	virtual bool SupportsAssetProperty(UObject* Asset) const override;
+	virtual void SetAssetProperty(UObject* Asset) override;
+
 public:
 	FGetMaterialInterfaceAssetDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };

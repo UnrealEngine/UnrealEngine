@@ -637,6 +637,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	DATAFLOWCORE_API virtual void ValidateProperties();
 
+	// return true if the node supports a specific type of asset to be assign to it 
+	DATAFLOWCORE_API virtual bool SupportsAssetProperty(UObject* Asset) const { return false; }
+
+	// Set an asset property on this node ( called when SupportsAssetProperty returns true )
+	DATAFLOWCORE_API virtual void SetAssetProperty(UObject* Asset) {};
+
 	// Called when UPROPERTY members of the dataflow node have been changed in the editor
 	DATAFLOWCORE_API virtual void OnPropertyChanged(UE::Dataflow::FContext& Context, const FPropertyChangedEvent& InPropertyChangedEvent) {}
 
@@ -865,5 +871,8 @@ private:
 {																					\
 	::UE::Dataflow::FPinSettingsRegistry::Get().RegisterPinSettings(A, {C, T});		\
 }																					\
+
+#define DATAFLOW_NODE_REGISTER_GETTER_FOR_ASSET(ASSETTYPE, NODETYPE)	\
+	::UE::Dataflow::FNodeFactory::GetInstance()->RegisterGetterNodeForAssetType(ASSETTYPE::StaticClass()->GetFName(), #NODETYPE);
 
 }

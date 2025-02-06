@@ -57,12 +57,16 @@ namespace UE::Dataflow
 	//
 	class FNodeFactory
 	{
+	public:
 		typedef TFunction<TUniquePtr<FDataflowNode> (const FNewNodeParameters&)> FNewNodeFunction;
 
+	private:
 		// All Maps indexed by TypeName
 		TMap<FName, FNewNodeFunction > ClassMap;			// [TypeName] -> NewNodeFunction
 		TMap<FName, FFactoryParameters > ParametersMap;		// [TypeName] -> Parameters
 		TMap<FName, TArray<FName>> VersionMap;				// [TypeNameNoVersion] -> Array of TypeName(versions)
+
+		TMap<FName, FName> GetterNodesByAssetType;	// list of getter nodes that relate to a specific asset type
 
 		DATAFLOWCORE_API static FNodeFactory* Instance;
 		FNodeFactory() {};
@@ -113,6 +117,10 @@ namespace UE::Dataflow
 
 			GetInstance()->RegisterNode(FactoryParameters, CreationFunction);
 		}
+
+		DATAFLOWCORE_API void RegisterGetterNodeForAssetType(FName AssetTypeName, FName NodeTypeName);
+
+		DATAFLOWCORE_API FName GetGetterNodeFromAssetClass(const UClass& AssetClass) const;
 
 		DATAFLOWCORE_API const FFactoryParameters& GetParameters(FName InTypeName) const;
 

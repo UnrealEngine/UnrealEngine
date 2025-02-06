@@ -10,6 +10,7 @@ namespace UE::Dataflow
 	void RegisterStaticMeshNodes()
 	{
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetStaticMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_GETTER_FOR_ASSET(UStaticMesh, FGetStaticMeshDataflowNode);
 	}
 }
 
@@ -36,4 +37,16 @@ void FGetStaticMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const
 	}
 }
 
+bool FGetStaticMeshDataflowNode::SupportsAssetProperty(UObject* Asset) const
+{
+	return (Cast<UStaticMesh>(Asset) != nullptr);
+}
+
+void FGetStaticMeshDataflowNode::SetAssetProperty(UObject* Asset)
+{
+	if (UStaticMesh* StaticMeshAsset = Cast<UStaticMesh>(Asset))
+	{
+		StaticMesh = StaticMeshAsset;
+	}
+}
 

@@ -102,6 +102,29 @@ namespace UE::Dataflow
 		}
 	}
 
+	void FNodeFactory::RegisterGetterNodeForAssetType(FName AssetTypeName, FName NodeTypeName)
+	{
+		if (ensure(!GetterNodesByAssetType.Contains(AssetTypeName)))
+		{
+			GetterNodesByAssetType.Emplace(AssetTypeName, NodeTypeName);
+		}
+
+	}
+
+	FName FNodeFactory::GetGetterNodeFromAssetClass(const UClass& AssetClass) const
+	{
+		if (const FName* GetterNodeTypeName = GetterNodesByAssetType.Find(AssetClass.GetFName()))
+		{
+			return *GetterNodeTypeName;
+		}
+		// serach for compatible types up in the class hierarchy
+		if (const UClass* AssetParentClass = AssetClass.GetSuperClass())
+		{
+			return GetGetterNodeFromAssetClass(*AssetParentClass);
+		}
+		return {};
+	}
+
 	FName FNodeFactory::GetVersionFromTypeName(const FName& TypeName)
 	{
 		const FString String = TypeName.ToString();

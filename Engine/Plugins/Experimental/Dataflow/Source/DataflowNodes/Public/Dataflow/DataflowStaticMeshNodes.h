@@ -32,8 +32,10 @@ public:
 		RegisterOutputConnection(&StaticMesh);
 	}
 
-
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+	virtual bool SupportsAssetProperty(UObject* Asset) const override;
+	virtual void SetAssetProperty(UObject* Asset) override;
 };
 
 

@@ -2,6 +2,7 @@
 
 #include "Dataflow/GeometryCollectionMaterialInterfaceNodes.h"
 #include "Dataflow/DataflowCore.h"
+#include "Dataflow/DataflowObject.h"
 #include "GeometryCollection/GeometryCollection.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/Material.h"
@@ -17,6 +18,8 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSetIntoMaterialInterfaceArrayDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAddToMaterialInterfaceArrayDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAssignMaterialInterfaceToCollectionDataflowNode);
+
+		DATAFLOW_NODE_REGISTER_GETTER_FOR_ASSET(UMaterialInterface, FGetMaterialInterfaceAssetDataflowNode);
 	}
 }
 
@@ -47,6 +50,19 @@ void FGetMaterialInterfaceAssetDataflowNode::Evaluate(UE::Dataflow::FContext& Co
 	if (Out->IsA(&Material))
 	{
 		SetValue(Context, Material, &Material);
+	}
+}
+
+bool FGetMaterialInterfaceAssetDataflowNode::SupportsAssetProperty(UObject* Asset) const
+{
+	return (Cast<UMaterialInterface>(Asset) != nullptr);
+}
+
+void FGetMaterialInterfaceAssetDataflowNode::SetAssetProperty(UObject* Asset)
+{
+	if (UMaterialInterface* MaterialAsset = Cast<UMaterialInterface>(Asset))
+	{
+		Material = MaterialAsset;
 	}
 }
 
