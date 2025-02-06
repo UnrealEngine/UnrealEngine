@@ -13,9 +13,10 @@ public:
 	 * determine whether the values stored in two nodes are equal.
 	 * @param TreeNodeA node from the first user provided tree (guaranteed not to be null)
 	 * @param TreeNodeB node from the second user provided tree (guaranteed not to be null)
-	 * @param OutDifferingProperties optional output list of property paths for the properties that differs between the two nodes
 	 */
-	virtual bool AreValuesEqual(const TWeakPtr<FDetailTreeNode>& TreeNodeA, const TWeakPtr<FDetailTreeNode>& TreeNodeB, TArray<FPropertySoftPath>* OutDifferingProperties = nullptr) const;
+	virtual bool AreValuesEqual(const TWeakPtr<FDetailTreeNode>& TreeNodeA, const TWeakPtr<FDetailTreeNode>& TreeNodeB) const;
+	UE_DEPRECATED(5.6, "Output parameters wasn't generic and is no longer used.")
+	virtual bool AreValuesEqual(const TWeakPtr<FDetailTreeNode>& TreeNodeA, const TWeakPtr<FDetailTreeNode>& TreeNodeB, TArray<FPropertySoftPath>*) const final;
 
 	/**
 	 * determine whether two nodes occupy the same space in their trees
@@ -23,9 +24,10 @@ public:
 	 * should compare the values
 	 * @param TreeNodeA node from the first user provided tree (guaranteed not to be null)
 	 * @param TreeNodeB node from the second user provided tree (guaranteed not to be null)
-	 * @param OutDifferingProperties optional output list of property paths for the properties that differs between the two nodes
 	 */
-	virtual bool AreMatching(const TWeakPtr<FDetailTreeNode>& TreeNodeA, const TWeakPtr<FDetailTreeNode>& TreeNodeB, TArray<FPropertySoftPath>* OutDifferingProperties = nullptr) const;
+	virtual bool AreMatching(const TWeakPtr<FDetailTreeNode>& TreeNodeA, const TWeakPtr<FDetailTreeNode>& TreeNodeB) const;
+	UE_DEPRECATED(5.6, "Output parameters wasn't generic and is no longer used.")
+	virtual bool AreMatching(const TWeakPtr<FDetailTreeNode>& TreeNodeA, const TWeakPtr<FDetailTreeNode>& TreeNodeB, TArray<FPropertySoftPath>*) const final;
 
 	/**
 	 * retrieves an array of children nodes from the parent node

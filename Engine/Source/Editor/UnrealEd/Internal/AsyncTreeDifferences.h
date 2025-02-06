@@ -87,9 +87,14 @@ public:
 	 * @param TreeNodeB node from the second user provided tree (guaranteed not to be null)
 	 * @param OutDifferingProperties optional output list of property paths for the properties that differs between the two nodes
 	 */
-	bool AreValuesEqual(const InNodeType& TreeNodeA, const InNodeType& TreeNodeB, TArray<FPropertySoftPath>* OutDifferingProperties = nullptr) const
+	bool AreValuesEqual(const InNodeType& TreeNodeA, const InNodeType& TreeNodeB) const
 	{
 		return TreeNodeA == TreeNodeB;
+	}
+	UE_DEPRECATED(5.6, "Output parameters wasn't generic and is no longer used.")
+	bool AreValuesEqual(const InNodeType& TreeNodeA, const InNodeType& TreeNodeB, TArray<FPropertySoftPath>* OutDifferingProperties) const
+	{
+		return AreValuesEqual(TreeNodeA, TreeNodeB);
 	}
 
 	/**
@@ -100,7 +105,13 @@ public:
 	 * @param TreeNodeB node from the second user provided tree (guaranteed not to be null)
 	 * @param OutDifferingProperties optional output list of property paths for the properties that differs between the two nodes
 	 */
-	bool AreMatching(const InNodeType& TreeNodeA, const InNodeType& TreeNodeB, TArray<FPropertySoftPath>* OutDifferingProperties = nullptr) const
+	bool AreMatching(const InNodeType& TreeNodeA, const InNodeType& TreeNodeB) const
+	{
+		return TreeNodeA == TreeNodeB;
+	}
+
+	UE_DEPRECATED(5.6, "Output parameters wasn't generic and is no longer used.")
+	bool AreMatching(const InNodeType& TreeNodeA, const InNodeType& TreeNodeB, TArray<FPropertySoftPath>* OutDifferingProperties) const
 	{
 		return TreeNodeA == TreeNodeB;
 	}
@@ -148,7 +159,6 @@ struct TDiffNode
 	ValueType ValueB = NullValue;
 	
 	TArray<TUniquePtr<TDiffNode>> Children = {};
-	TArray<FPropertySoftPath> DifferingProperties;
 	const TDiffNode* Parent = nullptr;
 	ETreeDiffResult DiffResult = ETreeDiffResult::Invalid;
 
@@ -219,8 +229,6 @@ private:
 template <typename InNodeType>
 void TDiffNode<InNodeType>::SetDiffType(TUniquePtr<TTreeDiffSpecification<ValueType>>& Specification)
 {
-	DifferingProperties.Reset();
-
 	if (ValueA != NullValue && ValueB != NullValue)
 	{
 		if (Specification->ShouldInheritEqualFromChildren(ValueA, ValueB) && !Children.IsEmpty())
@@ -239,7 +247,7 @@ void TDiffNode<InNodeType>::SetDiffType(TUniquePtr<TTreeDiffSpecification<ValueT
 		}
 		else
 		{
-			if (Specification->AreValuesEqual(ValueA, ValueB, &DifferingProperties))
+			if (Specification->AreValuesEqual(ValueA, ValueB))
 			{
 				DiffResult = ETreeDiffResult::Identical;
 				return;

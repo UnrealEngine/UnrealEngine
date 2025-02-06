@@ -20,9 +20,12 @@ namespace AsyncDetailViewDiffHelpers
 }
 
 
+bool TTreeDiffSpecification<TWeakPtr<FDetailTreeNode>>::AreValuesEqual(const TWeakPtr<FDetailTreeNode>& TreeNodeA, const TWeakPtr<FDetailTreeNode>& TreeNodeB, TArray<FPropertySoftPath>*) const
+{
+	return AreValuesEqual(TreeNodeA, TreeNodeB);
+}
 
-
-bool TTreeDiffSpecification<TWeakPtr<FDetailTreeNode>>::AreValuesEqual(const TWeakPtr<FDetailTreeNode>& TreeNodeA, const TWeakPtr<FDetailTreeNode>& TreeNodeB, TArray<FPropertySoftPath>* OutDifferingProperties) const
+bool TTreeDiffSpecification<TWeakPtr<FDetailTreeNode>>::AreValuesEqual(const TWeakPtr<FDetailTreeNode>& TreeNodeA, const TWeakPtr<FDetailTreeNode>& TreeNodeB) const
 {
 	const TSharedPtr<FDetailTreeNode> PinnedTreeNodeA = TreeNodeA.Pin();
 	const TSharedPtr<FDetailTreeNode> PinnedTreeNodeB = TreeNodeB.Pin();
@@ -63,15 +66,15 @@ bool TTreeDiffSpecification<TWeakPtr<FDetailTreeNode>>::AreValuesEqual(const TWe
 		return true;
 	}
 
-	if (OutDifferingProperties)
-	{
-		return DiffUtils::Identical(*OutDifferingProperties, PropertyHandleA, PropertyHandleB, OwningObjectsA, OwningObjectsB);
-	}
-
 	return DiffUtils::Identical(PropertyHandleA, PropertyHandleB, OwningObjectsA, OwningObjectsB);
 }
 
-bool TTreeDiffSpecification<TWeakPtr<FDetailTreeNode>>::AreMatching(const TWeakPtr<FDetailTreeNode>& TreeNodeA, const TWeakPtr<FDetailTreeNode>& TreeNodeB, TArray<FPropertySoftPath>* OutDifferingProperties) const
+bool TTreeDiffSpecification<TWeakPtr<FDetailTreeNode>>::AreMatching(const TWeakPtr<FDetailTreeNode>& TreeNodeA, const TWeakPtr<FDetailTreeNode>& TreeNodeB, TArray<FPropertySoftPath>*) const
+{
+	return AreMatching(TreeNodeA, TreeNodeB);
+}
+
+bool TTreeDiffSpecification<TWeakPtr<FDetailTreeNode>>::AreMatching(const TWeakPtr<FDetailTreeNode>& TreeNodeA, const TWeakPtr<FDetailTreeNode>& TreeNodeB) const
 {
 	const TSharedPtr<FDetailTreeNode> PinnedTreeNodeA = TreeNodeA.Pin();
 	const TSharedPtr<FDetailTreeNode> PinnedTreeNodeB = TreeNodeB.Pin();
@@ -99,11 +102,6 @@ bool TTreeDiffSpecification<TWeakPtr<FDetailTreeNode>>::AreMatching(const TWeakP
 			const TArray<TWeakObjectPtr<UObject>> OwningObjectsA = AsyncDetailViewDiffHelpers::GetObjects(PinnedTreeNodeA);
 			const TArray<TWeakObjectPtr<UObject>> OwningObjectsB = AsyncDetailViewDiffHelpers::GetObjects(PinnedTreeNodeB);
 
-			if (OutDifferingProperties)
-			{
-				return DiffUtils::Identical(*OutDifferingProperties, PropertyHandleA, PropertyHandleB, OwningObjectsA, OwningObjectsB);
-			}
-
 			return DiffUtils::Identical(KeyHandleA, KeyHandleB, OwningObjectsA, OwningObjectsB);
 		}
 
@@ -114,11 +112,6 @@ bool TTreeDiffSpecification<TWeakPtr<FDetailTreeNode>>::AreMatching(const TWeakP
 			// match set elements by value
 			const TArray<TWeakObjectPtr<UObject>> OwningObjectsA = AsyncDetailViewDiffHelpers::GetObjects(PinnedTreeNodeA);
 			const TArray<TWeakObjectPtr<UObject>> OwningObjectsB = AsyncDetailViewDiffHelpers::GetObjects(PinnedTreeNodeB);
-
-			if (OutDifferingProperties)
-			{
-				return DiffUtils::Identical(*OutDifferingProperties, PropertyHandleA, PropertyHandleB, OwningObjectsA, OwningObjectsB);
-			}
 
 			return DiffUtils::Identical(PropertyHandleA, PropertyHandleB, OwningObjectsA, OwningObjectsB);
 		}
@@ -212,20 +205,10 @@ void FAsyncDetailViewDiff::GetPropertyDifferences(TArray<FSingleObjectDiffEntry>
 			return ETreeTraverseControl::Continue;
 		}
 
-		const FPropertySoftPath RootPath(PropertyPath);
-		if (Node->DifferingProperties.Num())
-		{
-			for (FPropertySoftPath& DifferingProperty : Node->DifferingProperties)
-			{
-				OutDiffEntries.Add(FSingleObjectDiffEntry(FPropertySoftPath(RootPath, DifferingProperty), PropertyDiffType));
-			}
-		}
-		else
-		{
-			OutDiffEntries.Add(FSingleObjectDiffEntry(RootPath, PropertyDiffType));
-		}
+		OutDiffEntries.Add(FSingleObjectDiffEntry(FPropertySoftPath(PropertyPath), PropertyDiffType));
 
-		return ETreeTraverseControl::SkipChildren; // only include top-most properties
+		// only include top-most properties for adds and removes
+		return (Node->DiffResult == ETreeDiffResult::DifferentValues) ? ETreeTraverseControl::Continue : ETreeTraverseControl::SkipChildren;
 	});
 }
 
