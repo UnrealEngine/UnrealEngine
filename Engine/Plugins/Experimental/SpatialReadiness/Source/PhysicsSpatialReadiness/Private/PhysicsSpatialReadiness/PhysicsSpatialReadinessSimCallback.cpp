@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PhysicsSpatialReadinessSimCallback.h"
+#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "Chaos/ChaosEngineInterface.h"
 #include "SpatialReadinessHandle.h"
 
