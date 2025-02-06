@@ -990,7 +990,8 @@ namespace UE::PixelStreaming2
 		// Check if the user has selected only H.264 on a AMD gpu and disable receiving video.
 		// WebRTC does not support using SendRecv if the encoding and decoding do not support the same codec.
 		// AMD GPUs currently have decoding disabled so WebRTC fails to create SDP codecs with SendRecv.
-		if (IsRHIDeviceAMD() && !bNegotiateCodecs && SelectedCodec == EVideoCodec::H264)
+		// TODO (Eden.Harris) RTCP-8039: This workaround won't be needed once H.264 decoding is enabled with AMD GPUs.
+		if (IsRHIDeviceAMD() && (bNegotiateCodecs || (!bNegotiateCodecs && SelectedCodec == EVideoCodec::H264)))
 		{
 			if (bReceiveBrowserVideo)
 			{
