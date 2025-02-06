@@ -166,6 +166,30 @@ AActor* ULevelEditorSubsystem::GetPilotLevelActor(FName ViewportConfigKey)
 	return LevelViewportClient.GetActiveActorLock().Get();
 }
 
+void ULevelEditorSubsystem::SetExactCameraView(bool bExactCameraView, FName ViewportConfigKey)
+{
+	TSharedPtr<SLevelViewport> LevelViewport = InternalEditorLevelLibrary::GetLevelViewport(ViewportConfigKey);
+	if (!LevelViewport.IsValid())
+	{
+		return;
+	}
+
+	FLevelEditorViewportClient& LevelViewportClient = LevelViewport->GetLevelViewportClient();
+	LevelViewportClient.bLockedCameraView = bExactCameraView;
+}
+
+bool ULevelEditorSubsystem::GetExactCameraView(FName ViewportConfigKey)
+{
+	TSharedPtr<SLevelViewport> LevelViewport = InternalEditorLevelLibrary::GetLevelViewport(ViewportConfigKey);
+	if (!LevelViewport.IsValid())
+	{
+		return false;
+	}
+
+	FLevelEditorViewportClient& LevelViewportClient = LevelViewport->GetLevelViewportClient();
+	return LevelViewportClient.bLockedCameraView;
+}
+
 void ULevelEditorSubsystem::EditorPlaySimulate()
 {
 	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
