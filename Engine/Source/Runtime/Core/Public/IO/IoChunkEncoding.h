@@ -6,6 +6,7 @@
 #include "IO/IoStatus.h"
 #include "Memory/MemoryView.h"
 #include "Misc/EnumClassFlags.h"
+#include "Templates/FunctionFwd.h"
 #include "UObject/NameTypes.h"
 
 class FIoBuffer;
@@ -126,4 +127,26 @@ public:
 	static CORE_API TIoStatusOr<FIoOffsetAndLength> GetChunkRange(const FIoChunkDecodingParams& Params, uint64 RawSize);
 	static CORE_API uint64 GetTotalEncodedSize(TConstArrayView<uint32> EncodedBlockSize);
 	static CORE_API FIoBlockHash HashBlock(FMemoryView Block);
+};
+
+/** Callback used when decoding I/O store chunk blocks asynchronously. */
+using FOnBlockDecoded = TUniqueFunction<void(FIoChunkBlockDecodeResult&&)>;
+
+/** Interface for decoding I/O store chunk blocks asynchronously. */
+class IIoChunkBlockDecoder
+{
+public:
+	virtual			~IIoChunkBlockDecoder() = default;
+	virtual void	Enqueue(FIoChunkBlockDecodingParams Params, FMutableMemoryView EncodedBlock, FMutableMemoryView OutDecodedBlock, FOnBlockDecoded&& OnCompleted) = 0;
+};
+
+/** Provides access to the chunk block decoder. */
+class FIoChunkBlockDecoder
+{
+public:
+	CORE_API static void					Set(IIoChunkBlockDecoder& Default); 
+	CORE_API static IIoChunkBlockDecoder&	Get();
+
+private:
+	static IIoChunkBlockDecoder* Default;
 };

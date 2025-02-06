@@ -468,3 +468,18 @@ FIoBlockHash FIoChunkEncoding::HashBlock(FMemoryView Block)
 	FMemory::Memcpy(&BlockHash, &Hash, sizeof(FIoBlockHash));
 	return BlockHash;
 }
+
+////////////////////////////////////////////////////////////////////////////////
+void FIoChunkBlockDecoder::Set(IIoChunkBlockDecoder& InDefault)
+{
+	check(Default == nullptr);
+	Default = &InDefault;
+}
+
+IIoChunkBlockDecoder& FIoChunkBlockDecoder::Get()
+{
+	check(Default);
+	return *Default;
+}
+
+IIoChunkBlockDecoder* FIoChunkBlockDecoder::Default = nullptr;
