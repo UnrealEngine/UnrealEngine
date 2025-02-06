@@ -11,6 +11,7 @@ void FPCGStaticMeshSpawnerContext::ResetInputIterationData()
 	CurrentOutputPointData = nullptr;
 	MaterialOverrideHelper.Reset();
 	CurrentPointIndex = 0;
+	CurrentWriteIndex = 0;
 	WeightedMeshInstances.Reset();
 	MeshToValueKey.Reset();
 	CumulativeWeights.Reset();
