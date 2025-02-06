@@ -57,6 +57,7 @@ public:
 	enum class EPlayerEvent
 	{
 		MediaBuffering = 0,
+		MediaBufferingComplete,
 		MediaClosed,
 		MediaConnecting,
 		MediaOpened,
@@ -70,9 +71,6 @@ public:
 
 		Internal_Start,
 		Internal_PurgeVideoSamplesHint = Internal_Start,
-		Internal_ResetForDiscontinuity,
-		Internal_RenderClockStart,
-		Internal_RenderClockStop,
 		Internal_VideoSamplesAvailable,
 		Internal_VideoSamplesUnavailable,
 		Internal_AudioSamplesAvailable,

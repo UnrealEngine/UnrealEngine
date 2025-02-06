@@ -3610,21 +3610,6 @@ void FMediaPlayerFacade::ReceiveMediaEvent(EMediaEvent Event)
 				break;
 			}
 
-			case EMediaEvent::Internal_ResetForDiscontinuity:
-			{
-				break;
-			}
-			case EMediaEvent::Internal_RenderClockStart:
-			{
-				UE_LOG(LogMediaUtils, VeryVerbose, TEXT("PlayerFacade: Render clock shall start"));
-				break;
-			}
-			case EMediaEvent::Internal_RenderClockStop:
-			{
-				UE_LOG(LogMediaUtils, VeryVerbose, TEXT("PlayerFacade: Render clock shall stop"));
-				break;
-			}
-
 			case EMediaEvent::Internal_VideoSamplesAvailable:
 			{
 				UE_LOG(LogMediaUtils, VeryVerbose, TEXT("PlayerFacade: Video samples ARE available"));

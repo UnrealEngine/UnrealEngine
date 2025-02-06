@@ -258,20 +258,10 @@ UEMediaError FElectraRendererAudio::Flush(const Electra::FParamDict& InOptions)
 // Begins rendering of the first sample buffer
 void FElectraRendererAudio::StartRendering(const Electra::FParamDict& InOptions)
 {
-	//UE_LOG(LogElectraPlayer, Log, TEXT("-- FElectraRendererAudio::StartRendering (NumBuffers = %d)"), NumBuffers);
-	if (TSharedPtr<FElectraPlayer, ESPMode::ThreadSafe> PinnedPlayer = Player.Pin())
-	{
-		PinnedPlayer->OnAudioRenderingStarted();
-	}
 }
 
 
 // Stops rendering of sample buffers
 void FElectraRendererAudio::StopRendering(const Electra::FParamDict& InOptions)
 {
-	//UE_LOG(LogElectraPlayer, Log, TEXT("-- FElectraRendererAudio::StopRendering (NumBuffers = %d)"), NumBuffers);
-	if (TSharedPtr<FElectraPlayer, ESPMode::ThreadSafe> PinnedPlayer = Player.Pin())
-	{
-		PinnedPlayer->OnAudioRenderingStopped();
-	}
 }

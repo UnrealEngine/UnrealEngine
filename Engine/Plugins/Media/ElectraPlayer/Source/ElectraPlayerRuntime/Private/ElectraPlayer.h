@@ -60,11 +60,6 @@ public:
 	void OnSubtitleDecoded(ISubtitleDecoderOutputPtr DecoderOutput);
 	void OnSubtitleFlush();
 
-	void OnVideoRenderingStarted();
-	void OnVideoRenderingStopped();
-	void OnAudioRenderingStarted();
-	void OnAudioRenderingStopped();
-
 	void SendAnalyticMetrics(const TSharedPtr<IAnalyticsProviderET>& AnalyticsProvider, const FGuid& InPlayerGuid);
 	void SendAnalyticMetricsPerMinute(const TSharedPtr<IAnalyticsProviderET>& AnalyticsProvider);
 	void SendPendingAnalyticMetrics(const TSharedPtr<IAnalyticsProviderET>& AnalyticsProvider);

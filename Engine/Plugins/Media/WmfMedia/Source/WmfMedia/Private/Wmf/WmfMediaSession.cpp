@@ -710,6 +710,7 @@ STDMETHODIMP FWmfMediaSession::Invoke(IMFAsyncResult* AsyncResult)
 
 	case MEBufferingStopped:
 		Status &= ~EMediaStatus::Buffering;
+		DeferredEvents.Enqueue(EMediaEvent::MediaBufferingComplete);
 		break;
 
 	case MEError:

@@ -14,6 +14,7 @@ namespace MediaUtils
 		switch (Event)
 		{
 		case EMediaEvent::MediaBuffering: return TEXT("MediaBuffering");
+		case EMediaEvent::MediaBufferingComplete: return TEXT("MediaBufferingComplete");
 		case EMediaEvent::MediaClosed: return TEXT("MediaClosed");
 		case EMediaEvent::MediaConnecting: return TEXT("MediaConnecting");
 		case EMediaEvent::MediaOpened: return TEXT("MediaOpened");
@@ -26,9 +27,6 @@ namespace MediaUtils
 		case EMediaEvent::MetadataChanged: return TEXT("MetadataChanged");
 
 		case EMediaEvent::Internal_PurgeVideoSamplesHint: return TEXT("Internal: PurgeVideoSamplesHint");
-		case EMediaEvent::Internal_ResetForDiscontinuity: return TEXT("Internal: ResetForDiscontinuity");
-		case EMediaEvent::Internal_RenderClockStart: return TEXT("Internal: RenderClockStart");
-		case EMediaEvent::Internal_RenderClockStop: return TEXT("Internal: RenderClockStop");
 		case EMediaEvent::Internal_VideoSamplesAvailable: return TEXT("Internal: VideoSamplesAvailable");
 		case EMediaEvent::Internal_VideoSamplesUnavailable: return TEXT("Internal: VideoSamplesUnavailable");
 		case EMediaEvent::Internal_AudioSamplesAvailable: return TEXT("Internal: AudioSamplesAvailable");

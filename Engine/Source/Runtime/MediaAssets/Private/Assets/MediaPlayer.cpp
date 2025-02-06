@@ -1209,6 +1209,14 @@ void UMediaPlayer::HandlePlayerMediaEvent(EMediaEvent Event)
 	case EMediaEvent::MetadataChanged:
 		OnMetadataChanged.Broadcast();
 		break;
+
+	case EMediaEvent::MediaBuffering:
+		OnBufferingStart.Broadcast();
+		break;
+
+	case EMediaEvent::MediaBufferingComplete:
+		OnBufferingCompleted.Broadcast();
+		break;
 	}
 }
 

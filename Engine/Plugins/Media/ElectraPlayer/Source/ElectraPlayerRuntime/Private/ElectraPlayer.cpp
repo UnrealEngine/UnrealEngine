@@ -767,10 +767,6 @@ void FElectraPlayer::OnVideoFlush()
 		if (PinnedAdapterDelegate.IsValid())
 		{
 			PinnedAdapterDelegate->OnVideoFlush();
-			// The event sink (player facade) needs to prepare for all new data.
-			// We tell it only here and not also in OnAudioFlush() since both flushes occur at the same time
-			// and there are always both the video and audio renderer. See OnAudioRenderingStarted()
-			PinnedAdapterDelegate->SendMediaEvent(IElectraPlayerAdapterDelegate::EPlayerEvent::Internal_ResetForDiscontinuity);
 		}
 	}
 }
@@ -828,44 +824,6 @@ void FElectraPlayer::OnSubtitleFlush()
 			PinnedAdapterDelegate->OnSubtitleFlush();
 		}
 	}
-}
-
-
-void FElectraPlayer::OnVideoRenderingStarted()
-{
-	TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe> Player = CurrentPlayer;
-	if (Player.IsValid())
-	{
-		TSharedPtr<IElectraPlayerAdapterDelegate, ESPMode::ThreadSafe> PinnedAdapterDelegate = AdapterDelegate.Pin();
-		if (PinnedAdapterDelegate.IsValid())
-		{
-			PinnedAdapterDelegate->SendMediaEvent(IElectraPlayerAdapterDelegate::EPlayerEvent::Internal_RenderClockStart);
-		}
-	}
-}
-void FElectraPlayer::OnVideoRenderingStopped()
-{
-	TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe> Player = CurrentPlayer;
-	if (Player.IsValid())
-	{
-		TSharedPtr<IElectraPlayerAdapterDelegate, ESPMode::ThreadSafe> PinnedAdapterDelegate = AdapterDelegate.Pin();
-		if (PinnedAdapterDelegate.IsValid())
-		{
-			PinnedAdapterDelegate->SendMediaEvent(IElectraPlayerAdapterDelegate::EPlayerEvent::Internal_RenderClockStop);
-		}
-	}
-}
-
-void FElectraPlayer::OnAudioRenderingStarted()
-{
-	// Note: We do nothing here because there is always a video renderer and an audio renderer and both
-	//       get started and stopped at the same time. Thus we only need to relay the event from one of them.
-}
-
-void FElectraPlayer::OnAudioRenderingStopped()
-{
-	// Note: We do nothing here because there is always a video renderer and an audio renderer and both
-	//       get started and stopped at the same time. Thus we only need to relay the event from one of them.
 }
 
 
@@ -2773,6 +2731,8 @@ void FElectraPlayer::HandlePlayerEventPrerollEnd()
 	}
 	UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] Player prerolling complete"), InstanceID);
 	Statistics.LastState = "Ready";
+
+	DeferredEvents.Enqueue(IElectraPlayerAdapterDelegate::EPlayerEvent::MediaBufferingComplete);
 
 	// Enqueue a "PrerollEnd" event.
 	static const FString kEventNameElectraPrerollEnd(TEXT("Electra.PrerollEnd"));

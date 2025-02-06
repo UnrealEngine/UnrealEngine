@@ -428,7 +428,6 @@ void FTextureMediaPlayer::OnFrame(const TArray<uint8>& TextureBuffer, FIntPoint 
 			//       being ticked the time it uses for comparison will not have advanced and nothing
 			//       will get purged.
 			MediaSamples->PurgeOutdatedVideoSamples(FMediaTimeStamp(FTimespan::MaxValue()), false, FTimespan::Zero());
-			EventSink.ReceiveMediaEvent(EMediaEvent::Internal_ResetForDiscontinuity);
 		}
 
 		FElectraTextureSampleRef TextureSample = OutputTexturePool.AcquireShared();
@@ -481,7 +480,6 @@ void FTextureMediaPlayer::OnFrame(FTextureRHIRef TextureRHIRef, TRefCountPtr<ID3
 			//       being ticked the time it uses for comparison will not have advanced and nothing
 			//       will get purged.
 			MediaSamples->PurgeOutdatedVideoSamples(FMediaTimeStamp(FTimespan::MaxValue()), false, FTimespan::Zero());
-			EventSink.ReceiveMediaEvent(EMediaEvent::Internal_ResetForDiscontinuity);
 		}
 
 		FElectraTextureSampleRef TextureSample = OutputTexturePool.AcquireShared();

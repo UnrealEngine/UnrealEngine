@@ -820,7 +820,7 @@ public:
 
 	/**
 	 * Seeks to the specified playback time as soon as possible.
-	 * 
+	 *
 	 * If the player is currently seeking, the new seek request will be queued
 	 * and executed as soon as the current one is completed. It will guarantee that
 	 * at least one sample of the previous seek makes it to the sample queue.
@@ -1090,6 +1090,24 @@ public:
 	 */
 	UPROPERTY(BlueprintAssignable, Category="Media|MediaPlayer", meta = (HideInDetailPanel))
 	FOnMediaPlayerMediaEvent OnMetadataChanged;
+
+	/**
+	 * A delegate that is invoked when the player starts buffering data.
+	 * This event is not sent by all media players.
+	 *
+	 * @see OnBufferingCompleted
+	 */
+	UPROPERTY(BlueprintAssignable, Category="Media|MediaPlayer", meta = (HideInDetailPanel))
+	FOnMediaPlayerMediaEvent OnBufferingStart;
+
+	/**
+	 * A delegate that may be invoked when the player completes buffering data.
+	 * This event should not be relied upon since not all media players support this.
+	 *
+	 * @see OnBufferingStart
+	 */
+	UPROPERTY(BlueprintAssignable, Category="Media|MediaPlayer", meta = (HideInDetailPanel))
+	FOnMediaPlayerMediaEvent OnBufferingCompleted;
 public:
 
 	/**

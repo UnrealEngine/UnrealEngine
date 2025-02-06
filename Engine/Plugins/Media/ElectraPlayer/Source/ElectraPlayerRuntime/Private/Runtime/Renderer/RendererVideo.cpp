@@ -263,10 +263,6 @@ UEMediaError FElectraRendererVideo::Flush(const Electra::FParamDict& InOptions)
  */
 void FElectraRendererVideo::StartRendering(const Electra::FParamDict& InOptions)
 {
-	if (TSharedPtr<FElectraPlayer, ESPMode::ThreadSafe> PinnedPlayer = Player.Pin())
-	{
-		PinnedPlayer->OnVideoRenderingStarted();
-	}
 }
 
 /**
@@ -274,10 +270,6 @@ void FElectraRendererVideo::StartRendering(const Electra::FParamDict& InOptions)
 */
 void FElectraRendererVideo::StopRendering(const Electra::FParamDict& InOptions)
 {
-	if (TSharedPtr<FElectraPlayer, ESPMode::ThreadSafe> PinnedPlayer = Player.Pin())
-	{
-		PinnedPlayer->OnVideoRenderingStopped();
-	}
 }
 
 /**

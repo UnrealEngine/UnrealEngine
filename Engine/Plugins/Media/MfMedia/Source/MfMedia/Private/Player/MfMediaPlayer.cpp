@@ -582,7 +582,7 @@ bool FMfMediaPlayer::Seek(const FTimespan& Time)
 		UE_LOG(LogMfMedia, Verbose, TEXT("Player %p: Invalid seek time %s (media duration is %s)"), this, *Time.ToString(), *CurrentDuration.ToString());
 		return false;
 	}
-	
+
 	UE_LOG(LogMfMedia, Verbose, TEXT("Player %p: Seeking to %s"), this, *Time.ToString());
 
 	if (!CommitTime(Time))
@@ -725,6 +725,7 @@ void FMfMediaPlayer::ReceiveSourceReaderEvent(MediaEventType Event)
 
 	case MEBufferingStopped:
 		CurrentStatus &= ~EMediaStatus::Buffering;
+		EventSink.ReceiveMediaEvent(EMediaEvent::MediaBufferingComplete);
 		break;
 
 	case MEConnectEnd:
