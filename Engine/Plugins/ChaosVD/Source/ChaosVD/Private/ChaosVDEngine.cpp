@@ -46,9 +46,11 @@ void FChaosVDEngine::CloseActiveSessions()
 	{
 		for (FChaosVDTraceSessionDescriptor& SessionDescriptor : CurrentSessionDescriptors)
 		{
+			OnSessionClosed().Broadcast(SessionDescriptor);
+
 			CVDTraceManager->CloseSession(SessionDescriptor.SessionName);
 			SessionDescriptor.bIsLiveSession = false;
-		}	
+		}
 	}
 }
 
@@ -183,6 +185,8 @@ void FChaosVDEngine::OpenSession(const FChaosVDTraceSessionDescriptor& SessionDe
 	{
 		PlaybackController->LoadChaosVDRecordingFromTraceSession(SessionDescriptor);
 	}
+
+	OnSessionOpened().Broadcast(SessionDescriptor);
 }
 
 bool FChaosVDEngine::Tick(float DeltaTime)

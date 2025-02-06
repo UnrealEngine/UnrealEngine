@@ -8,7 +8,7 @@
 #include "Framework/Docking/TabManager.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SChaosVDMainTab.h"
-#include "Widgets/SChaosVDRecordedLogBrowser.h"
+#include "Widgets/SChaosVDRecordedLogInstances.h"
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
@@ -23,7 +23,7 @@ TSharedRef<SDockTab> FChaosVDRecordedLogTab::HandleTabSpawnRequest(const FSpawnT
 	{
 		RecordedLogTab->SetContent
 		(
-			SNew(SChaosVDRecordedLogBrowser, MainTabPtr->GetChaosVDEngineInstance())
+			SNew(SChaosVDRecordedLogInstances, RecordedLogTab, MainTabPtr->GetChaosVDEngineInstance())
 		);
 	}
 	else

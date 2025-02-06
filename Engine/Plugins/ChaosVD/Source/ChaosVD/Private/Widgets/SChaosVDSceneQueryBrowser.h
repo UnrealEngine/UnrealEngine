@@ -121,7 +121,7 @@ protected:
 
 	TSharedPtr<TArray<TSharedPtr<FChaosVDSceneQueryTreeItem>>> FilteredCachedTreeItems;
 	TArray<TSharedPtr<FChaosVDSceneQueryTreeItem>> UnfilteredCachedTreeItems;
-	TMap<int32, TSharedPtr<FChaosVDSceneQueryTreeItem>> CachedTreeItemsByID;
+	TMap<uint32, TSharedPtr<FChaosVDSceneQueryTreeItem>> CachedTreeItemsByID;
 	TMap<int32, bool> CachedSolverVisibilityByID;
 
 	TMap<FName, TSharedPtr<FString>> CachedNameToStringMap;

@@ -471,3 +471,13 @@ struct TStructOpsTypeTraits<FChaosVDQueryDataWrapper> : public TStructOpsTypeTra
 		WithSerializer = true,
 	};
 };
+
+USTRUCT()
+struct FChaosVDSceneQueriesDataContainer
+{
+	GENERATED_BODY()
+
+	TMap<int32, TMap<int32, TSharedPtr<FChaosVDQueryDataWrapper>>> RecordedSceneQueriesBySolverID;
+
+	TMap<int32, TSharedPtr<FChaosVDQueryDataWrapper>> RecordedSceneQueriesByQueryID;
+};

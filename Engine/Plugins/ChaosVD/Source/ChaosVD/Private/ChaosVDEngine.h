@@ -24,6 +24,8 @@ enum class EChaosVDLoadRecordedDataMode : uint8
 	MultiSource
 };
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FSessionStateChangedDelegate, const FChaosVDTraceSessionDescriptor& InSessionDescriptor)
+
 /** Core Implementation of the visual debugger - Owns the systems that are not UI */
 class FChaosVDEngine : public FTSTickerObjectBase, public TSharedFromThis<FChaosVDEngine>
 {
@@ -67,6 +69,16 @@ public:
 
 	void OpenSession(const FChaosVDTraceSessionDescriptor& SessionDescriptor, EChaosVDLoadRecordedDataMode LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource);
 	
+	FSessionStateChangedDelegate& OnSessionOpened()
+	{
+		return OnSessionOpenedDelegate;
+	}
+
+	FSessionStateChangedDelegate& OnSessionClosed()
+	{
+		return OnSessionClosedDelegate;
+	}
+
 private:
 
 	void UpdateRecentFilesList(const FString& InFilename);
@@ -81,4 +93,7 @@ private:
 	bool bIsInitialized = false;
 
 	FDelegateHandle LiveSessionStoppedDelegateHandle;
+	
+	FSessionStateChangedDelegate OnSessionOpenedDelegate;
+	FSessionStateChangedDelegate OnSessionClosedDelegate;
 };

@@ -8,6 +8,7 @@
 #include "GameFramework/Actor.h"
 #include "ChaosVDSolverInfoActor.generated.h"
 
+class UChaosVDAdditionalGTDataRouterComponent;
 class UChaosVDGTAccelerationStructuresDataComponent;
 class UChaosVDSolverCharacterGroundConstraintDataComponent;
 class UChaosVDSolverJointConstraintDataComponent;
@@ -112,4 +113,7 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<UChaosVDSceneQueryDataComponent> SceneQueryDataComponent;
+
+	UPROPERTY()
+	TObjectPtr<UChaosVDAdditionalGTDataRouterComponent> GTDataReRouteComponent;
 };

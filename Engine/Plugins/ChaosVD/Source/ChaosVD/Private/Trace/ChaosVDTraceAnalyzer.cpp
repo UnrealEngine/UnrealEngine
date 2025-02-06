@@ -43,6 +43,42 @@ void FChaosVDTraceAnalyzer::OnAnalysisEnd()
 	OnAnalysisComplete().Broadcast();
 }
 
+void FChaosVDTraceAnalyzer::PushSimulatedSolverTrackForGTData(const UE::Trace::IAnalyzer::FOnEventContext& Context, const UE::Trace::IAnalyzer::FEventData& EventData)
+{
+	FChaosVDSolverFrameData NewFrameData;
+
+	int32 CurrentGTTrackID = ChaosVDTraceProvider->GetRemappedSolverID(ChaosVDTraceProvider->GetCurrentGameThreadTrackID());
+	if (CurrentGTTrackID == INDEX_NONE)
+	{
+		CurrentGTTrackID = ChaosVDTraceProvider->RemapSolverID(0);
+		ChaosVDTraceProvider->SetCurrentGameThreadTrackID(CurrentGTTrackID);
+	}
+
+	NewFrameData.SolverID = CurrentGTTrackID;
+	NewFrameData.FrameCycle = EventData.GetValue<uint64>("Cycle");
+	NewFrameData.bIsKeyFrame = true;
+	NewFrameData.bIsResimulated = false;
+	NewFrameData.StartTime = Context.EventTime.AsSeconds(NewFrameData.FrameCycle);
+
+	static FString GeneratedStageName = TEXT("Stage 0");
+	NewFrameData.SolverSteps.AddDefaulted_GetRef().StepName = GeneratedStageName;
+
+	NewFrameData.GetCustomData().GetOrAddDefaultData<FChaosVDGameFrameDataWrapper>()->FrameData = MakeShared<FChaosVDGameFrameData>();
+
+	NewFrameData.DebugFName = FName(TEXT("Additional Game Frame Data Track"));
+	
+	NewFrameData.AddAttributes(EChaosVDSolverFrameAttributes::HasGTDataToReRoute);
+
+	{
+		if (FChaosVDSolverFrameData* PrevFrameData = ChaosVDTraceProvider->GetCurrentSolverFrame(CurrentGTTrackID))
+		{
+			PrevFrameData->EndTime = NewFrameData.StartTime;
+		}
+	}
+					
+	ChaosVDTraceProvider->StartSolverFrame(NewFrameData.SolverID, MoveTemp(NewFrameData));
+}
+
 bool FChaosVDTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
 {
 	LLM_SCOPE_BYNAME(TEXT("Insights/FChaosVDTraceAnalyzer"));
@@ -58,11 +94,23 @@ bool FChaosVDTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEvent
 			uint8 FrameType = EventData.GetValue<uint8>("FrameType");
 			if (static_cast<ETraceFrameType>(FrameType) == TraceFrameType_Game)
 			{
-				TSharedPtr<FChaosVDGameFrameData> FrameData = MakeShared<FChaosVDGameFrameData>();
-				FrameData->FirstCycle = EventData.GetValue<uint64>("Cycle");
-				FrameData->StartTime = Context.EventTime.AsSeconds(FrameData->FirstCycle);
+				// TODO: Currently, CVD does not support multiple GT tracks -
+				// The proper long term solution is remove the concept of GT tracks altogether, and just have 
+				// a dedicated solver data track, that happens to represent GT data.
+				// Until that is done, we generate fake solver track to hold the data in multi recording/session mode
 
-				ChaosVDTraceProvider->StartGameFrame(FrameData);
+				if (ChaosVDTraceProvider->DoesOwnRecordingInstance())
+				{
+					TSharedPtr<FChaosVDGameFrameData> FrameData = MakeShared<FChaosVDGameFrameData>();
+					FrameData->FirstCycle = EventData.GetValue<uint64>("Cycle");
+					FrameData->StartTime = Context.EventTime.AsSeconds(FrameData->FirstCycle);
+
+					ChaosVDTraceProvider->StartGameFrame(FrameData);
+				}
+				else
+				{
+					PushSimulatedSolverTrackForGTData(Context, EventData);
+				}
 			}
 
 			break;

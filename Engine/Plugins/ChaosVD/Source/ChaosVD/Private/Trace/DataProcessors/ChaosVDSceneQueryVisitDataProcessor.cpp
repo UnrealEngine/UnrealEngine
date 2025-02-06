@@ -27,28 +27,31 @@ bool FChaosVDSceneQueryVisitDataProcessor::ProcessRawData(const TArray<uint8>& I
 
 	if (bSuccess)
 	{
-		if (const TSharedPtr<FChaosVDGameFrameData> CurrentFrameData = ProviderSharedPtr->GetCurrentGameFrame().Pin())
-		{	
-			if (TSharedPtr<FChaosVDQueryDataWrapper>* QueryDataPtrPtr = CurrentFrameData->RecordedSceneQueriesByQueryID.Find(VisitStepData.OwningQueryID))
+		if (TSharedPtr<FChaosVDGameFrameData> CurrentFrameData = ProviderSharedPtr->GetCurrentGameFrame().Pin())
+		{
+			if (TSharedPtr<FChaosVDSceneQueriesDataContainer> SQDataContainer = CurrentFrameData->GetCustomDataHandler().GetOrAddDefaultData<FChaosVDSceneQueriesDataContainer>())
 			{
-				TSharedPtr<FChaosVDQueryDataWrapper> QueryDataPtr = *QueryDataPtrPtr;
-				if (QueryDataPtrPtr->IsValid())
+				if (TSharedPtr<FChaosVDQueryDataWrapper>* QueryDataPtrPtr = SQDataContainer->RecordedSceneQueriesByQueryID.Find(VisitStepData.OwningQueryID))
 				{
-					//TODO: There is an existing issue where CVD is recording garbage data for the Hit Face Normalif the query is a line trace.
-					// That value is not used in line traces, so for now just clear it out until we can implement a better solution
-					// where we include any post-processing done on the hit data during the HitConversion step.
-					if (QueryDataPtr->Type == EChaosVDSceneQueryType::RayCast)
+					TSharedPtr<FChaosVDQueryDataWrapper> QueryDataPtr = *QueryDataPtrPtr;
+					if (QueryDataPtrPtr->IsValid())
 					{
-						VisitStepData.HitData.FaceNormal = FVector::ZeroVector;
-					}
+						//TODO: There is an existing issue where CVD is recording garbage data for the Hit Face Normalif the query is a line trace.
+						// That value is not used in line traces, so for now just clear it out until we can implement a better solution
+						// where we include any post-processing done on the hit data during the HitConversion step.
+						if (QueryDataPtr->Type == EChaosVDSceneQueryType::RayCast)
+						{
+							VisitStepData.HitData.FaceNormal = FVector::ZeroVector;
+						}
 
-					if (VisitStepData.HitData.HasValidData())
-					{
-						// Quick and dirty way of show the hits in the details panel. If copying this data around becomes a bottle neck we can write a customization layout for it
-						QueryDataPtr->Hits.Add(VisitStepData);
-					}
+						if (VisitStepData.HitData.HasValidData())
+						{
+							// Quick and dirty way of show the hits in the details panel. If copying this data around becomes a bottle neck we can write a customization layout for it
+							QueryDataPtr->Hits.Add(VisitStepData);
+						}
 
-					QueryDataPtr->SQVisitData.Emplace(MoveTemp(VisitStepData));
+						QueryDataPtr->SQVisitData.Emplace(MoveTemp(VisitStepData));
+					}
 				}
 			}
 		}

@@ -153,7 +153,7 @@ void SChaosVDSceneQueryBrowser::Tick(const FGeometry& AllottedGeometry, const do
 
 void SChaosVDSceneQueryBrowser::SelectSceneQuery(const TSharedPtr<const FChaosVDQueryDataWrapper>& InQuery, ESelectInfo::Type Type)
 {
-	if (TSharedPtr<FChaosVDSceneQueryTreeItem>* ItemFound = CachedTreeItemsByID.Find(InQuery->ID))
+	if (TSharedPtr<FChaosVDSceneQueryTreeItem>* ItemFound = CachedTreeItemsByID.Find(HashCombineFast(InQuery->ID, InQuery->WorldSolverID)))
 	{
 		SelectSceneQuery(*ItemFound, Type);
 	}
@@ -342,7 +342,7 @@ void SChaosVDSceneQueryBrowser::ApplySettingsChange()
 				CurrentPlaybackIndex = 0;
 				break;
 			}
-		case EChaosVDSQFrameVisualizationMode::RecordingOrder:
+		case EChaosVDSQFrameVisualizationMode::PerSolverRecordingOrder:
 			{
 
 				if (FilteredCachedTreeItems->IsValidIndex(CurrentPlaybackIndex))
@@ -386,7 +386,7 @@ void SChaosVDSceneQueryBrowser::UpdateBrowserContents()
 
 	const TMap<int32, AChaosVDSolverInfoActor*>& SolverInfoDataMap = ScenePtr->GetSolverInfoActorsMap();
 
-	for (const TPair<int32, AChaosVDSolverInfoActor*> SolverDataWithID : SolverInfoDataMap)
+	for (const TPair<int32, AChaosVDSolverInfoActor*>& SolverDataWithID : SolverInfoDataMap)
 	{
 		if (SolverDataWithID.Key)
 		{
@@ -410,15 +410,39 @@ void SChaosVDSceneQueryBrowser::UpdateBrowserContents()
 
 	ApplyFilterToData(UnfilteredCachedTreeItems, FilteredCachedTreeItems.ToSharedRef());
 
-	if (CurrentVisualizationMode == EChaosVDSQFrameVisualizationMode::RecordingOrder)
+	if (CurrentVisualizationMode == EChaosVDSQFrameVisualizationMode::PerSolverRecordingOrder)
 	{
-		// This is used to visualize queries on their recorded order when that mode is enabled.
-		// This works because the id is only a counter, and the queries are recorded in the same thread.
-		//TODO: This will no longer be the case when we add support to merge 2 CVD files. We will have to find another solution when the time comes
-		Algo::SortBy(*FilteredCachedTreeItems, [](const TSharedPtr<FChaosVDSceneQueryTreeItem>& Item)
+		// Note: Queries need to be sorted by query id but within their specific solver because query ids are created from global counters.
+		// As CVD now supports multi-file mode we can't just rely on the IDs directly as they might collide between loaded recordings (and even
+		// if they don't, the numeric value does not indicate the order of each query across recordings.
+
+		// TODO: Now that this sorting is more complex, we might need to make this post-filtering async - Jira for tracking UE-241976
+
+		FMemMark StackMarker(FMemStack::Get());
+		typedef TArray<TSharedPtr<FChaosVDSceneQueryTreeItem>, TMemStackAllocator<>> FTempQueryItemsArray;
+
+		TMap<int32, TSharedPtr<FTempQueryItemsArray>> FilteredItemsBySolverID;
+
+		for (TSharedPtr<FChaosVDSceneQueryTreeItem>& TreeItem : (*FilteredCachedTreeItems))
 		{
-			return Item->QueryID;
-		});
+			TSharedPtr<FTempQueryItemsArray>& SolverQueries = FilteredItemsBySolverID.FindOrAdd(TreeItem->OwnerSolverID);
+			if (!SolverQueries)
+			{
+				SolverQueries = MakeShared<FTempQueryItemsArray>();
+			}
+
+			SolverQueries->HeapPush(TreeItem, [](const TSharedPtr<FChaosVDSceneQueryTreeItem>& ItemA, const TSharedPtr<FChaosVDSceneQueryTreeItem>& ItemB)
+			{
+				return ItemA && ItemB && ItemA->QueryID < ItemB->QueryID;
+			});
+		}
+
+		FilteredCachedTreeItems->Reset();
+
+		for (const TPair<int32, TSharedPtr<FTempQueryItemsArray>>& SortedQueriesPerSolverWithID : FilteredItemsBySolverID)
+		{
+			FilteredCachedTreeItems->Append((*SortedQueriesPerSolverWithID.Value));
+		}
 	}
 
 	SceneQueryTreeWidgetPtr->SetExternalSourceData(FilteredCachedTreeItems);
@@ -440,7 +464,7 @@ bool SChaosVDSceneQueryBrowser::CanUpdate() const
 	TSharedPtr<FChaosVDPlaybackController> PlaybackController = ToolkitHost ? ToolkitHost->GetChaosVDEngineInstance()->GetPlaybackController() : nullptr;
 
 	if (PlaybackController)
-	{	
+	{
 		return !PlaybackController->IsPlaying();
 	}
 
@@ -518,7 +542,7 @@ TSharedRef<SWidget> SChaosVDSceneQueryBrowser::GenerateQueriesPlaybackControls()
 
 bool SChaosVDSceneQueryBrowser::GetPlaybackControlsEnabled() const
 {
-	return CurrentVisualizationMode == EChaosVDSQFrameVisualizationMode::RecordingOrder && GetCurrentMaxPlaybackQueryIndex() > 0;
+	return CurrentVisualizationMode == EChaosVDSQFrameVisualizationMode::PerSolverRecordingOrder && GetCurrentMaxPlaybackQueryIndex() > 0;
 }
 
 void SChaosVDSceneQueryBrowser::HandlePlaybackControlInput(EChaosVDPlaybackButtonsID InputID)
@@ -590,7 +614,7 @@ TSharedPtr<FChaosVDSceneQueryTreeItem> SChaosVDSceneQueryBrowser::MakeSceneQuery
 		return nullptr;
 	}
 
-	if (TSharedPtr<FChaosVDSceneQueryTreeItem>* FoundItemPtr = CachedTreeItemsByID.Find(InQueryData->ID))
+	if (TSharedPtr<FChaosVDSceneQueryTreeItem>* FoundItemPtr = CachedTreeItemsByID.Find(HashCombineFast(InQueryData->ID, InQueryData->WorldSolverID)))
 	{
 		return *FoundItemPtr;
 	}
@@ -614,7 +638,7 @@ TSharedPtr<FChaosVDSceneQueryTreeItem> SChaosVDSceneQueryBrowser::MakeSceneQuery
 		NewTreeItem->OwnerSolverName = SolverInfo->GetSolverName();
 	}
 	
-	CachedTreeItemsByID.Add(InQueryData->ID, NewTreeItem);
+	CachedTreeItemsByID.Add(HashCombineFast(InQueryData->ID, InQueryData->WorldSolverID), NewTreeItem);
 
 	return NewTreeItem;
 }

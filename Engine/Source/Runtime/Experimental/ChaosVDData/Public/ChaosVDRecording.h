@@ -20,6 +20,8 @@
 #include "DataWrappers/ChaosVDAccelerationStructureDataWrappers.h"
 #include "DataWrappers/ChaosVDDebugShapeDataWrapper.h"
 
+#include "ChaosVDRecording.generated.h"
+
 namespace Chaos::VisualDebugger
 {
 	class FChaosVDSerializableNameTable;
@@ -183,10 +185,17 @@ typedef TArray<FChaosVDFrameStageData, TInlineAllocator<16>> FChaosVDStepsContai
 
 typedef TArray<FChaosVDFrameStageData, TInlineAllocator<16>> FChaosVDFrameStagesContainer;
 
+UENUM()
+enum class EChaosVDSolverFrameAttributes : uint16
+{
+	None = 0,
+	HasGTDataToReRoute = 1 << 0,
+};
+ENUM_CLASS_FLAGS(EChaosVDSolverFrameAttributes)
+
 struct CHAOSVDDATA_API FChaosVDSolverFrameData
 {
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FChaosVDSolverFrameData() = default;
 	FChaosVDSolverFrameData(const FChaosVDSolverFrameData& Other) = default;
 	FChaosVDSolverFrameData(FChaosVDSolverFrameData&& Other) noexcept = default;
@@ -208,6 +217,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	TSet<int32> ParticlesDestroyedIDs;
 	double StartTime = -1.0;
 	double EndTime = -1.0;
+
 	TArray<TSharedPtr<FChaosVDCharacterGroundConstraint>> RecordedCharacterGroundConstraints;
 	
 	/** Calculates and returns the frame time for this recorded frame.
@@ -256,9 +266,26 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return CustomData;
 	}
+	
+	EChaosVDSolverFrameAttributes GetAttributes() const
+	{
+		return FrameAttributes;	
+	}
+	
+	void AddAttributes(EChaosVDSolverFrameAttributes NewAttributes)
+	{
+		EnumAddFlags(FrameAttributes, NewAttributes);	
+	}
+
+	void RemoveAttributes(EChaosVDSolverFrameAttributes AttributesToRemove)
+	{
+		EnumRemoveFlags(FrameAttributes, AttributesToRemove);	
+	}
 
 private:
 	FChaosVDCustomFrameData CustomData;
+	
+	EChaosVDSolverFrameAttributes FrameAttributes = EChaosVDSolverFrameAttributes::None;
 };
 
 struct FChaosVDGameFrameData
@@ -305,11 +332,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "RecordedNonSolverTransformsByID is deprecated and will be removed in a future release.")
 	TMap<FName, FChaosVDTrackedTransform> RecordedNonSolverTransformsByID;
 
+	UE_DEPRECATED(5.6, "RecordedDebugDrawBoxesBySolverID is deprecated and will be removed in a future release, use GetCustomDataContainer instead.")
 	TMap<int32, TMap<int32, TSharedPtr<FChaosVDQueryDataWrapper>>> RecordedSceneQueriesBySolverID;
 
 	UE_DEPRECATED(5.5, "RecordedSceneQueries is deprecated and will be removed in a future release, use RecordedSceneQueriesByQueryID instead.")
 	TMap<int32, TSharedPtr<FChaosVDQueryDataWrapper>> RecordedSceneQueries;
 
+	UE_DEPRECATED(5.6, "RecordedDebugDrawBoxesBySolverID is deprecated and will be removed in a future release, use GetCustomDataContainer instead.")
 	TMap<int32, TSharedPtr<FChaosVDQueryDataWrapper>> RecordedSceneQueriesByQueryID;
 
 	UE_DEPRECATED(5.6, "RecordedAABBTreesBySolverID is deprecated and will be removed in a future release, use GetCustomDataContainer instead.")
@@ -339,10 +368,12 @@ private:
 	bool bIsDirty = false;
 };
 
-struct FChaosVDSolverDataOffset
+USTRUCT()
+struct FChaosVDGameFrameDataWrapper
 {
-	double StartTimeOffset;
-	uint64 CycleNumberOffset;
+	GENERATED_BODY()
+
+	TSharedPtr<FChaosVDGameFrameData> FrameData;
 };
 
 enum class EChaosVDRecordingAttributes : uint8

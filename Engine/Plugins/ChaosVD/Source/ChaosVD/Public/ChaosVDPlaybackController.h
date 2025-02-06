@@ -50,6 +50,7 @@ struct FChaosVDTrackInfo
 	bool bTrackSyncEnabled = true;
 	bool bIsServer = false;
 	bool bHasNetworkSyncData = false;
+	bool bSupportsVisibilityChange = true;
 
 	bool operator==(const FChaosVDTrackInfo& Other) const;
 
@@ -448,8 +449,6 @@ protected:
 
 	/** Map containing all track info, by track type*/
 	TMap<EChaosVDTrackType, TrackInfoByIDMap> TrackInfoPerType;
-
-	TWeakPtr<FChaosVDTrackInfo> CachedServerTrack;
 
 	/** Ptr to the loaded recording */
 	TSharedPtr<FChaosVDRecording> LoadedRecording;

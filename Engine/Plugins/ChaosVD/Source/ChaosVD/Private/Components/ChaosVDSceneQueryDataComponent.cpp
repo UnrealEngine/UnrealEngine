@@ -29,11 +29,8 @@ void UChaosVDSceneQueryDataComponent::ClearSceneQuerySelection()
 	}
 }
 
-void UChaosVDSceneQueryDataComponent::UpdateFromNewGameFrameData(const FChaosVDGameFrameData& InGameFrameData)
+void UChaosVDSceneQueryDataComponent::ProccessSQData(const TMap<int32, TSharedPtr<FChaosVDQueryDataWrapper>>* RecordedQueriesByQueryID)
 {
-
-	const TMap<int32, TSharedPtr<FChaosVDQueryDataWrapper>>* RecordedQueriesByQueryID = InGameFrameData.RecordedSceneQueriesBySolverID.Find(SolverID);
-
 	if (!RecordedQueriesByQueryID)
 	{
 		return;
@@ -56,8 +53,20 @@ void UChaosVDSceneQueryDataComponent::UpdateFromNewGameFrameData(const FChaosVDG
 			RecordedQueries.Add(QueryData);
 		}
 	}
-	
+
 	ClearSceneQuerySelection();
+}
+
+void UChaosVDSceneQueryDataComponent::UpdateFromNewGameFrameData(const FChaosVDGameFrameData& InGameFrameData)
+{
+	const TMap<int32, TSharedPtr<FChaosVDQueryDataWrapper>>* RecordedQueriesByQueryID = nullptr;
+
+	if (TSharedPtr<FChaosVDSceneQueriesDataContainer> SQDataContainer = InGameFrameData.GetCustomDataHandler().GetData<FChaosVDSceneQueriesDataContainer>())
+	{
+		RecordedQueriesByQueryID = SQDataContainer->RecordedSceneQueriesBySolverID.Find(SolverID);
+	}
+
+	ProccessSQData(RecordedQueriesByQueryID);
 }
 
 TConstArrayView<TSharedPtr<FChaosVDQueryDataWrapper>> UChaosVDSceneQueryDataComponent::GetQueriesByType(EChaosVDSceneQueryType Type) const

@@ -124,10 +124,11 @@ int32 FChaosVDTraceProvider::RemapSolverID(int32 SolverID)
 	int32 RemappedSolverID = SolverID;
 	if (InternalRecording->HasSolverID(SolverID))
 	{
-		while (InternalRecording->HasSolverID(RemappedSolverID))
+		do
 		{
 			RemappedSolverID = FMath::RandRange(RemappedSolverID, std::numeric_limits<int32>::max());
 		}
+		while (InternalRecording->HasSolverID(RemappedSolverID));
 
 		RemappedSolversID.Emplace(SolverID, RemappedSolverID);
 	}
@@ -205,7 +206,6 @@ void FChaosVDTraceProvider::CommitProcessedGameFramesToRecording()
 
 void FChaosVDTraceProvider::StartGameFrame(const TSharedPtr<FChaosVDGameFrameData>& InFrameData)
 {
-	//TODO: Add support for game frame data when we are in multi recording mode (that is the only case where bHasRecordingOverride will be true)
 	if (!InternalRecording.IsValid() || bHasRecordingOverride)
 	{
 		return;
@@ -218,7 +218,9 @@ void FChaosVDTraceProvider::StartGameFrame(const TSharedPtr<FChaosVDGameFrameDat
 
 FChaosVDSolverFrameData* FChaosVDTraceProvider::GetCurrentSolverFrame(const int32 InSolverID)
 {
-	bool bIsInvalidSolverID = InSolverID == INDEX_NONE && !CurrentSolverFramesByID.IsEmpty();
+	// If we didn't remap any ID yet, InSolverID might be INDEX_NONE. This is expected as we can have data that was started being recorded in the
+	// middle of a frame and therefore the solver hasn't been open in CVD yet.
+	bool bIsInvalidSolverID = InSolverID == INDEX_NONE && (!CurrentSolverFramesByID.IsEmpty() && RemappedGameThreadTrackID != INDEX_NONE);
 
 	if (!ensure(!bIsInvalidSolverID))
 	{
@@ -235,7 +237,23 @@ FChaosVDSolverFrameData* FChaosVDTraceProvider::GetCurrentSolverFrame(const int3
 
 TWeakPtr<FChaosVDGameFrameData> FChaosVDTraceProvider::GetCurrentGameFrame()
 {
-	return CurrentGameFrame;
+	if (bHasRecordingOverride)
+	{
+		if (FChaosVDSolverFrameData* FrameData = GetCurrentSolverFrame(GetCurrentGameThreadTrackID()))
+		{
+			TSharedPtr<FChaosVDGameFrameDataWrapper> GTFrameDataWrapper = FrameData->GetCustomData().GetData<FChaosVDGameFrameDataWrapper>();
+			if (ensure(GTFrameDataWrapper))
+			{
+				return GTFrameDataWrapper->FrameData;
+			}
+		}
+	}
+	else if (TSharedPtr<FChaosVDGameFrameData> GTFrameData = CurrentGameFrame.Pin())
+	{
+		return GTFrameData;
+	}
+
+	return nullptr;
 }
 
 FChaosVDTraceProvider::FBinaryDataContainer& FChaosVDTraceProvider::FindOrAddUnprocessedData(const int32 DataID)

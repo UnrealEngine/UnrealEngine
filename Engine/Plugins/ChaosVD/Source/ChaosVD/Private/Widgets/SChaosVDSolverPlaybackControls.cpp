@@ -216,6 +216,11 @@ FReply SChaosVDSolverPlaybackControls::ToggleSolverSyncLink() const
 	return FReply::Handled();
 }
 
+bool SChaosVDSolverPlaybackControls::CanChangeVisibility() const
+{
+	return SolverTrackInfoRef->bSupportsVisibilityChange;
+}
+
 const FSlateBrush* SChaosVDSolverPlaybackControls::GetBrushForCurrentVisibility() const
 {
 	return bIsVisible ? SolverVisibleIconBrush : SolverHiddenIconBrush;
@@ -264,12 +269,13 @@ TSharedPtr<SWidget> SChaosVDSolverPlaybackControls::CreateVisibilityWidget()
 	return SNew(SButton)
 			.OnClicked_Raw(this, &SChaosVDSolverPlaybackControls::ToggleSolverVisibility)
 			.ToolTipText_Raw(this, &SChaosVDSolverPlaybackControls::GetVisibilityButtonToolTipText)
+			.IsEnabled_Raw(this,&SChaosVDSolverPlaybackControls::CanChangeVisibility)
 			[
 				SNew(SImage)
 				.Image_Raw(this,&SChaosVDSolverPlaybackControls::GetBrushForCurrentVisibility)
 				.DesiredSizeOverride(FVector2D(16.0f,16.0f))
 				.ColorAndOpacity(FSlateColor::UseForeground())
-			];	
+			];
 }
 
 TSharedPtr<SWidget> SChaosVDSolverPlaybackControls::CreateSyncLinkWidget()
@@ -287,6 +293,11 @@ TSharedPtr<SWidget> SChaosVDSolverPlaybackControls::CreateSyncLinkWidget()
 
 FText SChaosVDSolverPlaybackControls::GetVisibilityButtonToolTipText() const
 {
+	if (SolverTrackInfoRef->bSupportsVisibilityChange)
+	{
+		return LOCTEXT("VisibilityControlDisabledButtonToolTipText", "This track does not support visibility changes");
+	}
+
 	return bIsVisible ? LOCTEXT("HideVisibilityButtonToolTipText", "Click to hide all the visualization data corresponding to this solver track") : LOCTEXT("ShowVisibilityButtonToolTipText", "Click to show all the visualization data corresponding to this solver track");
 }
 

@@ -29,8 +29,8 @@ enum class EChaosVDSQFrameVisualizationMode : uint8
 	/** All the recorded scene queries for the current frame, that passes the visualization flag filter
 	 * will be shown */
 	AllEnabledQueries,
-	/** Scene queries will be shown one at the time, in the order they were recorded, controlled by the Scene Query browser timeline */
-	RecordingOrder
+	/** Scene queries will be shown one at the time, in the order they were recorded (per solver), controlled by the Scene Query browser timeline */
+	PerSolverRecordingOrder
 };
 
 UCLASS(config=ChaosVD, PerObjectConfig)

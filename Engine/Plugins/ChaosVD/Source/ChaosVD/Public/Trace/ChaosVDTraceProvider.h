@@ -135,7 +135,23 @@ public:
 	
 	int32 CHAOSVD_API GetRemappedSolverID(int32 SolverID);
 
+	bool DoesOwnRecordingInstance() const
+	{
+		return !bHasRecordingOverride;
+	}
+
 private:
+	
+	int32 GetCurrentGameThreadTrackID() const
+	{
+		return RemappedGameThreadTrackID;
+	}
+	
+	void SetCurrentGameThreadTrackID(int32 NewID)
+	{
+		RemappedGameThreadTrackID = NewID;
+	}
+
 	TraceServices::IAnalysisSession& Session;
 
 	TSharedPtr<FChaosVDRecording> InternalRecording;
@@ -162,6 +178,8 @@ private:
 
 	TMap<int32, int32> CurrentNetworkTickOffsets;
 	TSortedMap<int32, int32> RemappedSolversID;
+
+	int32 RemappedGameThreadTrackID = INDEX_NONE;
 
 	TSet<FString> MissingDataProcessors;
 	TSet<FString> TypesFailedToSerialize;

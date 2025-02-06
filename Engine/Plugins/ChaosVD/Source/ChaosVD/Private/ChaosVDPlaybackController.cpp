@@ -514,16 +514,27 @@ int32 FChaosVDPlaybackController::ConvertCurrentFrameToOtherTrackFrame_AssumesLo
 								const FChaosVDSolverFrameData* ToSolverFrameData = LoadedRecording->GetSolverFrameData_AssumesLocked(InToTrack->TrackID, InToTrack->CurrentFrame);
 								if (FromSolverFrameData && ToSolverFrameData)
 								{
-									if (InFromTrack->bIsServer) // Server --> Client track
+									const bool bTargetTrackIsActualSolverTrack = !EnumHasAnyFlags(ToSolverFrameData->GetAttributes(), EChaosVDSolverFrameAttributes::HasGTDataToReRoute);
+									if (bTargetTrackIsActualSolverTrack)
 									{
-										ToFrame = FromSolverFrameData->InternalFrameNumber - ToSolverFrameData->GetClampedNetworkTickOffset();
+										if (InFromTrack->bIsServer) // Server --> Client track
+										{
+											ToFrame = FromSolverFrameData->InternalFrameNumber - ToSolverFrameData->GetClampedNetworkTickOffset();
+										}
+										else // Client --> Client Track or Client --> Server Track
+										{
+											// This works for Client --> Server conversion because in that case we want to add the frame offset.
+											// As the tick offset in server tracks is 0,  the following calculation will return a negative offset, which it will result in the intended addition in the last caluclation
+											int32 FrameOffset = ToSolverFrameData->GetClampedNetworkTickOffset() - FromSolverFrameData->GetClampedNetworkTickOffset();
+											ToFrame = FromSolverFrameData->InternalFrameNumber - FrameOffset;
+										}
 									}
-									else // Client --> Client Track or Client --> Server Track
+									else
 									{
-										// This works for Client --> Server conversion because in that case we want to add the frame offset.
-										// As the tick offset in server tracks is 0,  the following calculation will return a negative offset, which it will result in the intended addition in the last caluclation
-										int32 FrameOffset = ToSolverFrameData->GetClampedNetworkTickOffset() - FromSolverFrameData->GetClampedNetworkTickOffset();
-										ToFrame = FromSolverFrameData->InternalFrameNumber - FrameOffset;
+										// This fallback is required because at the moment of implementing this, multi-file / multi-session mode, process additional GT data as
+										// a fake solver track, because CVD does not support multiple gt data tracks.
+										// This also means it needs to fallback to time-stamp based sync mode for now.
+										return LoadedRecording->GetLowestSolverFrameNumberAtCycle_AssumesLocked(InToTrack->TrackID, FromSolverFrameData->FrameCycle);
 									}
 								}
 
@@ -536,7 +547,7 @@ int32 FChaosVDPlaybackController::ConvertCurrentFrameToOtherTrackFrame_AssumesLo
 				}
 				
 				// From Solver to Game track, we can only convert a frame based on timestapms
-				// TODO: Techincally we are ignoring the requested sync mode, but the current implementation of CVD relies in this fallback as we always want to sync from solver to game tracks using the original timestamo mode
+				// TODO: Technically we are ignoring the requested sync mode, but the current implementation of CVD relies in this fallback as we always want to sync from solver to game tracks using the original timestamo mode
 				// We should investigate if it is worth coming up with a better API so this default fallback does not catch anyone using it off guard.
 				return LoadedRecording->GetLowestGameFrameAtSolverFrameNumber_AssumesLocked(InFromTrack->TrackID, InFromTrack->CurrentFrame);
 			}
@@ -1271,21 +1282,25 @@ void FChaosVDPlaybackController::UpdateSolverTracksData()
 	{
 		TSharedPtr<FChaosVDTrackInfo>& SolverTrackInfo = TrackInfoPerType[EChaosVDTrackType::Solver].FindOrAdd(SolverIDPair.Key);
 
-		if (!SolverTrackInfo.IsValid())
+		bool bIsNewTrack = !SolverTrackInfo.IsValid();
+		if (bIsNewTrack)
 		{
 			SolverTrackInfo = CreateTrackInfo();
+			// Solver frame tracks only holding GT Data, are not able to change visibility states
+			SolverTrackInfo->bSupportsVisibilityChange = !SolverIDPair.Value.IsEmpty() ? !EnumHasAnyFlags(SolverIDPair.Value[0].GetAttributes(), EChaosVDSolverFrameAttributes::HasGTDataToReRoute) : true;
 			SolverTrackInfo->CurrentFrame = 0;
 			SolverTrackInfo->CurrentStage = 0;
-		};
+		}
 		
 		SolverTrackInfo->TrackID = SolverIDPair.Key;
 		SolverTrackInfo->MaxFrames = GetTrackFramesNumber(EChaosVDTrackType::Solver, SolverIDPair.Key);
 		SolverTrackInfo->TrackName = LoadedRecording->GetSolverFName(SolverIDPair.Key);
 		SolverTrackInfo->TrackType = EChaosVDTrackType::Solver;
 		SolverTrackInfo->bIsServer = LoadedRecording->IsServerSolver_AssumesLocked(SolverIDPair.Key);
-		if (SolverTrackInfo->bIsServer)
+
+		if (bIsNewTrack)
 		{
-			CachedServerTrack = SolverTrackInfo;
+			SyncTracks(ActiveTrack, CurrentSyncMode);
 		}
 	}
 }

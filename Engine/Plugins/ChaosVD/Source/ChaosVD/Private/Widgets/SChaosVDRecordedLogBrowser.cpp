@@ -13,7 +13,6 @@
 #include "Misc/TextFilterExpressionEvaluator.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "TraceServices/Model/Log.h"
-#include "Widgets/Input/SSearchBox.h"
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
@@ -137,6 +136,12 @@ void SChaosVDRecordedLogBrowser::UpdateLogLineSelectionFromGameTrack()
 	}
 }
 
+void SChaosVDRecordedLogBrowser::SetSessionName(const FString& NewSessionName)
+{
+	CurrentSessionName = NewSessionName;
+	UpdateBrowserContents();
+}
+
 void SChaosVDRecordedLogBrowser::UpdateBrowserContents()
 {
 	TSharedPtr<FChaosVDEngine> CVDEngineInstance = EngineInstanceWeakPtr.Pin();
@@ -147,13 +152,9 @@ void SChaosVDRecordedLogBrowser::UpdateBrowserContents()
 
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = nullptr;
 
-	// TODO: Add support for multiple sessions instead of picking the first one.
-	// The easiest way to do it is have a log window per trace session open, and have the log browser receive the session name when it is opened
-
-	TArrayView<FChaosVDTraceSessionDescriptor> ActiveSessions = CVDEngineInstance->GetCurrentSessionDescriptors();
-	if (!ActiveSessions.IsEmpty())
+	if (!CurrentSessionName.IsEmpty())
 	{
-		Session = FChaosVDModule::Get().GetTraceManager()->GetSession(ActiveSessions[0].SessionName);
+		Session = FChaosVDModule::Get().GetTraceManager()->GetSession(CurrentSessionName);
 	}
 	
 	if (!Session)
@@ -445,13 +446,9 @@ void SChaosVDRecordedLogBrowser::HandleItemFocused(const TSharedPtr<FChaosVDLogV
 	}
 
 	TSharedPtr<FChaosVDEngine> CVDEngineInstance = EngineInstanceWeakPtr.Pin();
-	TSharedPtr<const TraceServices::IAnalysisSession> Session = nullptr;
-
-	TArrayView<FChaosVDTraceSessionDescriptor> ActiveSessions = CVDEngineInstance ? CVDEngineInstance->GetCurrentSessionDescriptors() : TArrayView<FChaosVDTraceSessionDescriptor>();
-	if (!ActiveSessions.IsEmpty())
-	{
-		Session = FChaosVDModule::Get().GetTraceManager()->GetSession(ActiveSessions[0].SessionName);
-	}
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = CVDEngineInstance && !CurrentSessionName.IsEmpty() ?
+																FChaosVDModule::Get().GetTraceManager()->GetSession(CurrentSessionName) :
+																nullptr;
 
 	if (!Session)
 	{
@@ -601,15 +598,10 @@ void SChaosVDRecordedLogBrowser::ProcessPendingTrackUpdates()
 	}
 
 	TSharedPtr<FChaosVDEngine> CVDEngineInstance = EngineInstanceWeakPtr.Pin();
-
-	TSharedPtr<const TraceServices::IAnalysisSession> Session = nullptr;
-	
-	TArrayView<FChaosVDTraceSessionDescriptor> ActiveSessions = CVDEngineInstance ? CVDEngineInstance->GetCurrentSessionDescriptors() : TArrayView<FChaosVDTraceSessionDescriptor>();
-	if (!ActiveSessions.IsEmpty())
-	{
-		Session = FChaosVDModule::Get().GetTraceManager()->GetSession(ActiveSessions[0].SessionName);
-	}
-
+	TSharedPtr<FChaosVDTraceManager> TraceManager = FChaosVDModule::Get().GetTraceManager();
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = CVDEngineInstance && TraceManager && !CurrentSessionName.IsEmpty() ?
+																TraceManager->GetSession(CurrentSessionName) :
+																nullptr;
 	if (!Session)
 	{
 		return;

@@ -67,6 +67,7 @@ private:
 	FReply ToggleSolverVisibility() const;
 	FReply ToggleSolverSyncLink() const;
 
+	bool CanChangeVisibility() const;
 	const FSlateBrush* GetBrushForCurrentVisibility() const;
 	const FSlateBrush* GetBrushForCurrentLinkState() const;
 
