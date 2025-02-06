@@ -119,7 +119,7 @@ namespace mu
 
 		// See if it was already generated
 		FGeneratedImageCacheKey key(Options,Untyped);
-		GeneratedImagesMap::ValueType* CachedPtr = GeneratedImages.Find(key);
+		FGeneratedImagesMap::ValueType* CachedPtr = GeneratedImages.Find(key);
 		if (CachedPtr)
 		{
 			Result = *CachedPtr;
@@ -698,9 +698,11 @@ namespace mu
         Ptr<ASTOpImageInterpolate> op = new ASTOpImageInterpolate();
 
         // Factor
-        if ( Node* Factor = node.m_pFactor.get() )
+        if ( NodeScalar* Factor = node.m_pFactor.get() )
         {
-            op->Factor = Generate_Generic(Factor, Options);
+			FScalarGenerationResult ParamResult;
+			GenerateScalar(ParamResult, Options, Factor);
+			op->Factor = ParamResult.op;
         }
         else
         {
@@ -929,10 +931,12 @@ namespace mu
 
 
         // Factor
-        if ( Node* Factor = node.m_pFactor.get() )
+        if ( NodeScalar* Factor = node.m_pFactor.get() )
         {
-            op->Factor = Generate_Generic(Factor, Options);
-        }
+			FScalarGenerationResult ParamResult;
+			GenerateScalar(ParamResult, Options, Factor);
+			op->Factor = ParamResult.op;
+		}
         else
         {
             // This argument is required
@@ -1062,10 +1066,12 @@ namespace mu
         op->Base = BaseOp;
 
         // Threshold
-        Ptr<ASTOp> ThresholdOp = 0;
-        if ( Node* pScalar = node.m_pThreshold.get() )
+        Ptr<ASTOp> ThresholdOp;
+        if ( NodeScalar* ThresholdNode = node.m_pThreshold.get() )
         {
-			ThresholdOp = Generate_Generic( pScalar, Options);
+			FScalarGenerationResult ParamResult;
+			GenerateScalar(ParamResult, Options, ThresholdNode);
+			ThresholdOp = ParamResult.op;
         }
         else
         {
@@ -1085,7 +1091,7 @@ namespace mu
 
 		MUTABLE_CPUPROFILER_SCOPE(NodeImageResize);
 
-        Ptr<ASTOp> at = 0;
+        Ptr<ASTOp> at;
 
         // Source image
         Ptr<ASTOp> base;
@@ -1158,10 +1164,12 @@ namespace mu
 		const NodeImagePlainColour::Private& node = *InNode->GetPrivate();
 
 		// Source colour
-        Ptr<ASTOp> base = 0;
+        Ptr<ASTOp> base;
         if ( node.m_pColour )
         {
-            base = Generate_Generic( node.m_pColour.get(), Options);
+			FColorGenerationResult ColorResult;
+            GenerateColor( ColorResult, Options, node.m_pColour.get() );
+			base = ColorResult.op;
         }
         else
         {
@@ -1222,8 +1230,7 @@ namespace mu
         if (node.Options.Num() == 0)
 		{
 			// No options in the switch!
-            Ptr<ASTOp> missingOp = GenerateMissingImageCode(TEXT("Switch option"), EImageFormat::RGBA_UByte, InNode->GetMessageContext(), Options);
-			Result.op = missingOp;
+			Result.op = GenerateMissingImageCode(TEXT("Switch option"), EImageFormat::RGBA_UByte, InNode->GetMessageContext(), Options);
 			return;
 		}
 
@@ -1233,7 +1240,9 @@ namespace mu
 		// Variable value
 		if ( node.m_pParameter )
 		{
-            op->variable = Generate_Generic( node.m_pParameter.get(), Options);
+			FScalarGenerationResult ParamResult;
+			GenerateScalar(ParamResult, Options, node.m_pParameter.get());
+			op->variable = ParamResult.op;
 		}
 		else
 		{
@@ -1242,14 +1251,14 @@ namespace mu
 		}
 
 		// Options
-        for ( std::size_t t=0; t< node.Options.Num(); ++t )
+        for ( int32 OptionIndex=0; OptionIndex < node.Options.Num(); ++OptionIndex)
         {
             Ptr<ASTOp> branch;
 
-            if (node.Options[t])
+            if (node.Options[OptionIndex])
             {
 				FImageGenerationResult BaseResult;
-				GenerateImage(Options, BaseResult, node.Options[t]);
+				GenerateImage(Options, BaseResult, node.Options[OptionIndex]);
 				branch = BaseResult.op;
 			}
             else
@@ -1258,7 +1267,7 @@ namespace mu
                 branch = GenerateMissingImageCode(TEXT("Switch option"), EImageFormat::RGBA_UByte, InNode->GetMessageContext(), Options);
             }
 
-            op->cases.Emplace((int16_t)t,op,branch);
+            op->cases.Emplace(int16(OptionIndex),op,branch);
         }
 
         Ptr<ASTOp> switchAt = op;
@@ -1278,8 +1287,10 @@ namespace mu
         // Condition
         if ( node.Parameter )
         {
-            op->condition = Generate_Generic( node.Parameter.get(), Options);
-        }
+			FBoolGenerationResult ParamResult;
+			GenerateBool(ParamResult, Options, node.Parameter.get());
+			op->condition = ParamResult.op;
+		}
         else
         {
             // This argument is required
@@ -1565,7 +1576,9 @@ namespace mu
 			if (node.m_pAngleFadeEnd) pPropsNode->Y = node.m_pAngleFadeEnd;
 			else pPropsNode->Y = pDefaultFade;
 
-			ImageRasterOp->angleFadeProperties = Generate_Generic(pPropsNode, Options);
+			FColorGenerationResult ParamResult;
+			GenerateColor(ParamResult, Options, pPropsNode);
+			ImageRasterOp->angleFadeProperties = ParamResult.op;
 		}
 
         // Seam correction operations
@@ -1863,92 +1876,88 @@ namespace mu
 
 	TSharedPtr<FImage> CodeGenerator::GenerateMissingImage(EImageFormat Format)
 	{
-		// Create the image node if it hasn't been created yet.
-		if (!MissingImage[SIZE_T(Format)])
+		MUTABLE_CPUPROFILER_SCOPE(GenerateMissingImage);
+
+		// Make a checkered debug image
+		const FImageSize Size(16, 16);
+
+		TSharedPtr<FImage> GeneratedImage = MakeShared<FImage>(Size[0], Size[1], 1, Format, EInitializationType::NotInitialized);
+
+		switch (Format)
 		{
-			// Make a checkered debug image
-			const FImageSize Size(16, 16);
-
-			TSharedPtr<FImage> GeneratedImage = MakeShared<FImage>(Size[0], Size[1], 1, Format, EInitializationType::NotInitialized);
-
-			switch (Format)
+		case EImageFormat::L_UByte:
+		{
+			uint8* DataPtr = GeneratedImage->GetLODData(0);
+			for (int32 P = 0; P < Size[0]*Size[1]; ++P)
 			{
-			case EImageFormat::L_UByte:
-			{
-				uint8* DataPtr = GeneratedImage->GetLODData(0);
-				for (int32 P = 0; P < Size[0]*Size[1]; ++P)
+				if ((P + P/Size[0]) % 2)
 				{
-					if ((P + P/Size[0]) % 2)
-					{
-						DataPtr[0] = 255;
-					}
-					else
-					{
-						DataPtr[0] = 64;
-					}
-
-					DataPtr++;
+					DataPtr[0] = 255;
 				}
-				break;
-			}
-			case EImageFormat::RGB_UByte:
-			{
-				uint8* DataPtr = GeneratedImage->GetLODData(0);
-				for (int32 P = 0; P < Size[0]*Size[1]; ++P)
+				else
 				{
-					if ((P + P/Size[0]) % 2)
-					{
-						DataPtr[0] = 255;
-						DataPtr[1] = 255;
-						DataPtr[2] = 64;
-					}
-					else
-					{
-						DataPtr[0] = 64;
-						DataPtr[1] = 64;
-						DataPtr[2] = 255;
-					}
-
-					DataPtr += 3;
+					DataPtr[0] = 64;
 				}
-				break;
+
+				DataPtr++;
 			}
-			case EImageFormat::BGRA_UByte:
-			case EImageFormat::RGBA_UByte:
+			break;
+		}
+		case EImageFormat::RGB_UByte:
+		{
+			uint8* DataPtr = GeneratedImage->GetLODData(0);
+			for (int32 P = 0; P < Size[0]*Size[1]; ++P)
 			{
-				uint8* DataPtr = GeneratedImage->GetLODData(0);
-				for (int32 P = 0; P < Size[0]*Size[1]; ++P)
+				if ((P + P/Size[0]) % 2)
 				{
-					if ((P + P/Size[0]) % 2)
-					{
-						DataPtr[0] = 255;
-						DataPtr[1] = 255;
-						DataPtr[2] = 64;
-						DataPtr[3] = 255;
-					}
-					else
-					{
-						DataPtr[0] = 64;
-						DataPtr[1] = 64;
-						DataPtr[2] = 255;
-						DataPtr[3] = 128;
-					}
-
-					DataPtr += 4;
+					DataPtr[0] = 255;
+					DataPtr[1] = 255;
+					DataPtr[2] = 64;
 				}
-				break;
+				else
+				{
+					DataPtr[0] = 64;
+					DataPtr[1] = 64;
+					DataPtr[2] = 255;
+				}
+
+				DataPtr += 3;
 			}
+			break;
+		}
+		case EImageFormat::BGRA_UByte:
+		case EImageFormat::RGBA_UByte:
+		{
+			uint8* DataPtr = GeneratedImage->GetLODData(0);
+			for (int32 P = 0; P < Size[0]*Size[1]; ++P)
+			{
+				if ((P + P/Size[0]) % 2)
+				{
+					DataPtr[0] = 255;
+					DataPtr[1] = 255;
+					DataPtr[2] = 64;
+					DataPtr[3] = 255;
+				}
+				else
+				{
+					DataPtr[0] = 64;
+					DataPtr[1] = 64;
+					DataPtr[2] = 255;
+					DataPtr[3] = 128;
+				}
 
-			default:
-				check( false );
-				break;
-
+				DataPtr += 4;
 			}
-
-			MissingImage[(SIZE_T)Format] = GeneratedImage;
+			break;
 		}
 
-		return MissingImage[(SIZE_T)Format];
+		default:
+			check( false );
+			break;
+
+		}
+
+		return GeneratedImage;
 	}
 
 

@@ -95,10 +95,12 @@ class Node;
 		Ptr<ASTOpSwitch> Op = new ASTOpSwitch;
 		Op->type = EOpType::ED_SWITCH;
 
-		// Variable name
+		// Variable
 		if (Switch->Parameter)
 		{
-			Op->variable = Generate_Generic(Switch->Parameter.get(), Options);
+			FScalarGenerationResult ParamResult; 
+			GenerateScalar(ParamResult, Options, Switch->Parameter.get());
+			Op->variable = ParamResult.op;
 		}
 		else
 		{

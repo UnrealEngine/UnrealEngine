@@ -342,10 +342,11 @@ namespace mu
 	{
 		Ptr<ASTOpScalarCurve> op = new ASTOpScalarCurve();
 
-		// T
-		if (Node* pA = Typed->CurveSampleValue.get())
+		if (NodeScalar* pA = Typed->CurveSampleValue.get())
 		{
-			op->time = Generate_Generic(pA, Options);
+			FScalarGenerationResult ParamResult;
+			GenerateScalar(ParamResult, Options, pA);
+			op->time = ParamResult.op;
 		}
 		else
 		{
@@ -378,9 +379,12 @@ namespace mu
 		}
 
 		// A
-		if (Node* pA = node.m_pA.get())
+		if (NodeScalar* pA = node.m_pA.get())
 		{
-			op->A = Generate_Generic(pA, Options);
+			FScalarGenerationResult ParamResult;
+			GenerateScalar(ParamResult, Options, pA);
+
+			op->A = ParamResult.op;
 		}
 		else
 		{
@@ -388,9 +392,12 @@ namespace mu
 		}
 
 		// B
-		if (Node* pB = node.m_pB.get())
+		if (NodeScalar* pB = node.m_pB.get())
 		{
-			op->B = Generate_Generic(pB, Options);
+			FScalarGenerationResult ParamResult;
+			GenerateScalar(ParamResult, Options, pB);
+
+			op->B = ParamResult.op;
 		}
 		else
 		{
@@ -412,7 +419,11 @@ namespace mu
 				NodeScalarConstantPtr pCell = new NodeScalarConstant();
 				float scalar = node.Table->GetPrivate()->Rows[row].Values[colIndex].Scalar;
 				pCell->SetValue(scalar);
-				return Generate_Generic(pCell, Options);
+
+				FScalarGenerationResult ParamResult;
+				GenerateScalar(ParamResult, Options, pCell);
+
+				return ParamResult.op;
 			});
 
 		result.op = Op;
@@ -431,9 +442,10 @@ namespace mu
 		pNode->SetValue(value);
 
 		FGenericGenerationOptions Options;
-		Ptr<ASTOp> result = Generate_Generic(pNode, Options);
+		FScalarGenerationResult ParamResult;
+		GenerateScalar(ParamResult, Options, pNode.get());
 
-		return result;
+		return ParamResult.op;
 	}
 
 }

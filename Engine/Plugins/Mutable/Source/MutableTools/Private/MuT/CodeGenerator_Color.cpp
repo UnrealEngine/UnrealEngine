@@ -199,7 +199,9 @@ namespace mu
 		// Variable value
 		if (node.Parameter)
 		{
-			op->variable = Generate_Generic(node.Parameter.get(), Options);
+			FScalarGenerationResult ParamResult;
+			GenerateScalar(ParamResult, Options, node.Parameter.get());
+			op->variable = ParamResult.op;
 		}
 		else
 		{
@@ -208,19 +210,21 @@ namespace mu
 		}
 
 		// Options
-		for (int32 t = 0; t < node.Options.Num(); ++t)
+		for (int32 OptionIndex = 0; OptionIndex < node.Options.Num(); ++OptionIndex)
 		{
 			Ptr<ASTOp> branch;
-			if (node.Options[t])
+			if (node.Options[OptionIndex])
 			{
-				branch = Generate_Generic(node.Options[t].get(), Options);
+				FColorGenerationResult ParamResult;
+				GenerateColor(ParamResult, Options, node.Options[OptionIndex].get());
+				branch = ParamResult.op;
 			}
 			else
 			{
 				// This argument is required
 				branch = GenerateMissingColourCode(TEXT("Switch option"), Typed->GetMessageContext());
 			}
-			op->cases.Emplace((int16)t, op, branch);
+			op->cases.Emplace((int16)OptionIndex, op, branch);
 		}
 
 		result.op = op;
