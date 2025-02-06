@@ -17,8 +17,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGData)
 
-#define PCG_DATA_USAGE_LOGGING
-
 UPCGData::UPCGData(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
