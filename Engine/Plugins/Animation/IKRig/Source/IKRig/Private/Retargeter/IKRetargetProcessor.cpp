@@ -2342,7 +2342,8 @@ bool FIKRetargetProcessor::InitializeOpStack(const TArray<FInstancedStruct>& Ops
 		
 		// asset instance gets reference to running editor instance
 		#if WITH_EDITOR
-		AssetOpStruct.GetPtr<FIKRetargetOpBase>()->EditorInstance = NewOp;
+		FIKRetargetOpBase* AssetOp = const_cast<FIKRetargetOpBase*>(AssetOpStruct.GetPtr<FIKRetargetOpBase>());
+		AssetOp->GetSettings()->EditorInstance = NewOp->GetSettings();
 		#endif
 	}
 

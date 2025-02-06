@@ -669,7 +669,8 @@ void FIKRetargetEditorController::RefreshDetailsView() const
 	// refresh the details panel, cannot assume tab is not closed
 	if (DetailsView.IsValid())
 	{
-		DetailsView->ForceRefresh();
+		int32 SelectedOp = OpStackView->GetSelectedItemIndex();
+		ShowDetailsForOp(SelectedOp);
 	}
 }
 
@@ -733,16 +734,24 @@ void FIKRetargetEditorController::SetDetailsObjects(const TArray<UObject*>& Deta
 
 void FIKRetargetEditorController::ShowDetailsForOp(const int32 OpIndex) const
 {
+	UIKRetargeter* Asset = AssetController->GetAsset();
+	auto MemoryProvider = [Asset, OpIndex]() -> uint8*
+	{
+		UIKRetargeterController* Controller = UIKRetargeterController::GetController(Asset);
+		if (FIKRetargetOpBase* OpToEdit = Controller->GetRetargetOpAtIndex(OpIndex))
+		{
+			return reinterpret_cast<uint8*>(OpToEdit->GetSettings());
+		}
+		
+		return nullptr;
+	};
+	
 	FInstancedStruct* InstancedStruct = AssetController->GetRetargetOpStructAtIndex(OpIndex);
-	UStructViewer* StructViewer = AssetController->GetStructViewer();
 	const FIKRetargetOpBase* OpToEdit = InstancedStruct->GetPtr<FIKRetargetOpBase>();
 	const UScriptStruct* TypeToEdit = OpToEdit->GetSettingsType();
-	auto MemoryProvider = [](FInstancedStruct& InInstancedStruct) -> uint8*
-	{
-		FIKRetargetOpBase* OpToEdit = InInstancedStruct.GetMutablePtr<FIKRetargetOpBase>();
-		return reinterpret_cast<uint8*>(OpToEdit->GetSettings());
-	};
-	StructViewer->SetStructToView(InstancedStruct, TypeToEdit, MemoryProvider, AssetController->GetAsset());
+
+	UStructViewer* StructViewer = AssetController->GetStructViewer();
+	StructViewer->SetStructToView(TypeToEdit, MemoryProvider, AssetController->GetAsset());
 	
 	constexpr bool bForceRefresh = true; // must forcibly refresh because struct viewer is a recycled UObject
 	DetailsView->SetObject(StructViewer, bForceRefresh);

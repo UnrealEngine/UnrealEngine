@@ -122,6 +122,8 @@ protected:
 	// Property to change after bone has been picked
 	TSharedPtr<IPropertyHandle> BoneNameProperty;
 
+	TArray<TWeakObjectPtr<UObject>> SelectedObjects;
+
 private:
 
 	// Bone tree widget delegates

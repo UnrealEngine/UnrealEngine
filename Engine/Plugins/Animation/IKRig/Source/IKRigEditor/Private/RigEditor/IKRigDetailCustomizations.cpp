@@ -11,12 +11,35 @@
 #include "Widgets/SWidget.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Retargeter/RetargetOps/PinBoneOp.h"
 
 #define LOCTEXT_NAMESPACE "IKRigDetailCustomizations"
 
 namespace IKRigDetailCustomizationsConstants
 {
 	static const float ItemWidth = 125.0f;
+}
+
+USkeleton* UStructViewer::GetSkeleton(bool& bInvalidSkeletonIsError, const IPropertyHandle* PropertyHandle)
+{
+	if (!StructType)
+	{
+		return nullptr;
+	}
+
+#if WITH_EDITOR
+	// NOTE: it's not ideal that we are hardcoding supported types here, but because UStruct's do not support multiple
+	// inheritance we cannot use an interface to identify skeleton providers as we normally would.
+	if (StructType->IsChildOf(FIKRetargetOpSettingsBase::StaticStruct()))
+	{
+		FName PropertyName = PropertyHandle->GetProperty()->GetFName();
+		uint8* StructMemory = StructMemoryProvider();
+		FIKRetargetOpSettingsBase* SkeletonProvider = reinterpret_cast<FIKRetargetOpSettingsBase*>(StructMemory);
+		return SkeletonProvider->GetSkeleton(PropertyName);
+	}
+#endif
+	
+	return nullptr;
 }
 
 TSharedRef<IDetailCustomization> FStructViewerCustomization::MakeInstance()

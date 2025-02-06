@@ -957,16 +957,24 @@ void FIKRigEditorController::ShowDetailsForBone(const FName BoneName) const
 
 void FIKRigEditorController::ShowDetailsForBoneSettings(const FName& BoneName, int32 SolverIndex) const
 {
+	const UIKRigDefinition* Asset = AssetController->GetAsset();
+	
+	auto MemoryProvider = [Asset, SolverIndex, BoneName]() -> uint8*
+	{
+		const UIKRigController* Controller = UIKRigController::GetController(Asset);
+		if (FIKRigSolverBase* Solver = Controller->GetSolverAtIndex(SolverIndex))
+		{
+			return reinterpret_cast<uint8*>(Solver->GetBoneSettings(BoneName));
+		}
+		
+		return nullptr;
+	};
+
 	FInstancedStruct* InstancedStruct = AssetController->GetSolverStructAtIndex(SolverIndex);
 	const UScriptStruct* TypeToEdit = InstancedStruct->GetPtr<FIKRigSolverBase>()->GetBoneSettingsType();
-	auto MemoryProvider = [BoneName](FInstancedStruct& InInstancedStruct) -> uint8*
-	{
-		FIKRigSolverBase* BaseStruct = InInstancedStruct.GetMutablePtr<FIKRigSolverBase>();
-		return reinterpret_cast<uint8*>(BaseStruct->GetBoneSettings(BoneName));
-	};
 	
 	UStructViewer* StructViewer = AssetController->GetStructViewer();
-	StructViewer->SetStructToView(InstancedStruct, TypeToEdit, MemoryProvider, AssetController->GetAsset());
+	StructViewer->SetStructToView(TypeToEdit, MemoryProvider, AssetController->GetAsset());
 	
 	ShowStructViewerInDetailsView(StructViewer);
 }
@@ -978,32 +986,48 @@ void FIKRigEditorController::ShowDetailsForGoal(const FName& GoalName) const
 
 void FIKRigEditorController::ShowDetailsForGoalSettings(const FName GoalName, const int32 SolverIndex) const
 {
-	FInstancedStruct* InstancedStruct = AssetController->GetSolverStructAtIndex(SolverIndex);
-	const UScriptStruct* TypeToEdit = InstancedStruct->GetPtr<FIKRigSolverBase>()->GetGoalSettingsType();
-	auto MemoryProvider = [GoalName](FInstancedStruct& InInstancedStruct) -> uint8*
+	const UIKRigDefinition* Asset = AssetController->GetAsset();
+	
+	auto MemoryProvider = [Asset, SolverIndex, GoalName]() -> uint8*
 	{
-		FIKRigSolverBase* BaseStruct = InInstancedStruct.GetMutablePtr<FIKRigSolverBase>();
-		return reinterpret_cast<uint8*>(BaseStruct->GetGoalSettings(GoalName));
+		const UIKRigController* Controller = UIKRigController::GetController(Asset);
+		if (FIKRigSolverBase* Solver = Controller->GetSolverAtIndex(SolverIndex))
+		{
+			return reinterpret_cast<uint8*>(Solver->GetGoalSettings(GoalName));
+		}
+		
+		return nullptr;
 	};
 	
+	FInstancedStruct* InstancedStruct = AssetController->GetSolverStructAtIndex(SolverIndex);
+	const UScriptStruct* TypeToEdit = InstancedStruct->GetPtr<FIKRigSolverBase>()->GetGoalSettingsType();
+	
 	UStructViewer* StructViewer = AssetController->GetStructViewer();
-	StructViewer->SetStructToView(InstancedStruct, TypeToEdit, MemoryProvider, AssetController->GetAsset());
+	StructViewer->SetStructToView(TypeToEdit, MemoryProvider, AssetController->GetAsset());
 	
 	ShowStructViewerInDetailsView(StructViewer);
 }
 
 void FIKRigEditorController::ShowDetailsForSolver(const int32 SolverIndex) const
 {
-	FInstancedStruct* InstancedStruct = AssetController->GetSolverStructAtIndex(SolverIndex);
-	const UScriptStruct* TypeToEdit = InstancedStruct->GetPtr<FIKRigSolverBase>()->GetSolverSettingsType();
-	auto MemoryProvider = [](FInstancedStruct& InInstancedStruct) -> uint8*
+	const UIKRigDefinition* Asset = AssetController->GetAsset();
+	
+	auto MemoryProvider = [Asset, SolverIndex]() -> uint8*
 	{
-		FIKRigSolverBase* BaseStruct = InInstancedStruct.GetMutablePtr<FIKRigSolverBase>();
-		return reinterpret_cast<uint8*>(BaseStruct->GetSolverSettings());
+		const UIKRigController* Controller = UIKRigController::GetController(Asset);
+		if (FIKRigSolverBase* Solver = Controller->GetSolverAtIndex(SolverIndex))
+		{
+			return reinterpret_cast<uint8*>(Solver->GetSolverSettings());
+		}
+		
+		return nullptr;
 	};
 	
+	FInstancedStruct* InstancedStruct = AssetController->GetSolverStructAtIndex(SolverIndex);
+	const UScriptStruct* TypeToEdit = InstancedStruct->GetPtr<FIKRigSolverBase>()->GetSolverSettingsType();
+	
 	UStructViewer* StructViewer = AssetController->GetStructViewer();
-	StructViewer->SetStructToView(InstancedStruct, TypeToEdit, MemoryProvider, AssetController->GetAsset());
+	StructViewer->SetStructToView(TypeToEdit, MemoryProvider, AssetController->GetAsset());
 	
 	ShowStructViewerInDetailsView(StructViewer);
 }

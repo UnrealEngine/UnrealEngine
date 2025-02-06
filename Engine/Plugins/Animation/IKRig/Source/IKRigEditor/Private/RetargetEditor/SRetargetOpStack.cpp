@@ -265,7 +265,7 @@ TSharedRef<SWidget> SRetargetOpStack::CreateAddNewMenuWidget()
 	MenuBuilder.BeginSection("AddNewRetargetOp", LOCTEXT("AddOperations", "Add New Retarget Op"));
 
 	// add menu option to create each retarget op type
-	const UStruct* BaseStruct = FIKRigSolverBase::StaticStruct();
+	const UStruct* BaseStruct = FIKRetargetOpBase::StaticStruct();
 	for(TObjectIterator<UStruct> StructIt; StructIt; ++StructIt)
 	{
 		UStruct* Struct = *StructIt;

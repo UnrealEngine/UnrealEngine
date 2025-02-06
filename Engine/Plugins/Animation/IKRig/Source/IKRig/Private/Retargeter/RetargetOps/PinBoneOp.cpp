@@ -5,7 +5,8 @@
 
 #include "IKRigObjectVersion.h"
 
-#define LOCTEXT_NAMESPACE "UPinBoneOp"
+#define LOCTEXT_NAMESPACE "PinBoneOp"
+
 
 void FPinBoneData::PostSerialize(const FArchive& Ar)
 {
@@ -59,6 +60,33 @@ void FPinBoneData::CachePinData(ERetargetSourceOrTarget InSkeletonToCopyFrom, co
 	// cache local transform of BoneToCopyTo in ref pose
     LocalRefPoseBoneToCopyTo = BoneToCopyToParentRefPoseGlobal.GetRelativeTransform(BoneToCopyToRefPoseGlobal);
 }
+
+#if WITH_EDITOR
+USkeleton* FIKRetargetPinBoneOpSettings::GetSkeleton(const FName InPropertyName)
+{
+	if (!EditorInstance)
+	{
+		return nullptr;
+	}
+
+	FIKRetargetPinBoneOpSettings* EditorSettings = reinterpret_cast<FIKRetargetPinBoneOpSettings*>(EditorInstance); 
+	
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FPinBoneData, BoneToCopyTo))
+	{
+		const USkeleton* Skeleton = SkeletonToCopyFrom == ERetargetSourceOrTarget::Source ? EditorSettings->TargetSkeletonAsset : EditorSettings->SourceSkeletonAsset;
+		return const_cast<USkeleton*>(Skeleton);
+	}
+
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FPinBoneData, BoneToCopyFrom))
+	{
+		const USkeleton* Skeleton = SkeletonToCopyFrom == ERetargetSourceOrTarget::Target ? EditorSettings->TargetSkeletonAsset : EditorSettings->SourceSkeletonAsset;
+		return const_cast<USkeleton*>(Skeleton);
+	}
+	
+	ensureMsgf(false, TEXT("PinBoneOp unable to get skeleton for UI widget."));
+	return nullptr;
+}
+#endif
 
 bool FIKRetargetPinBoneOp::Initialize(
 	const FIKRetargetProcessor& Processor,
@@ -114,8 +142,8 @@ bool FIKRetargetPinBoneOp::Initialize(
 	}
 
 	// record skeletons for UI bone selector widgets
-	SourceSkeletonAsset = SourceSkeleton.SkeletalMesh->GetSkeleton();
-	TargetSkeletonAsset = TargetSkeleton.SkeletalMesh->GetSkeleton();
+	Settings.SourceSkeletonAsset = SourceSkeleton.SkeletalMesh->GetSkeleton();
+	Settings.TargetSkeletonAsset = TargetSkeleton.SkeletalMesh->GetSkeleton();
 #endif
 
 	// always treat this op as "initialized", individual pins will only execute if their prerequisites are met
@@ -175,30 +203,6 @@ FIKRetargetOpSettingsBase* FIKRetargetPinBoneOp::GetSettings()
 const UScriptStruct* FIKRetargetPinBoneOp::GetSettingsType() const
 {
 	return FIKRetargetPinBoneOpSettings::StaticStruct();
-}
-
-USkeleton* FIKRetargetPinBoneOp::GetSkeleton(bool& bInvalidSkeletonIsError, const IPropertyHandle* PropertyHandle)
-{
-#if WITH_EDITOR
-	if (FIKRetargetPinBoneOp* RunningInstance = static_cast<FIKRetargetPinBoneOp*>(EditorInstance))
-	{
-		FName PropertyName = PropertyHandle->GetProperty()->GetFName();
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(FPinBoneData, BoneToCopyTo))
-		{
-			const USkeleton* Skeleton = RunningInstance->Settings.SkeletonToCopyFrom == ERetargetSourceOrTarget::Source ? RunningInstance->TargetSkeletonAsset : RunningInstance->SourceSkeletonAsset;
-			return const_cast<USkeleton*>(Skeleton);
-		}
-
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(FPinBoneData, BoneToCopyFrom))
-		{
-			const USkeleton* Skeleton = RunningInstance->Settings.SkeletonToCopyFrom == ERetargetSourceOrTarget::Target ? RunningInstance->TargetSkeletonAsset : RunningInstance->SourceSkeletonAsset;
-			return const_cast<USkeleton*>(Skeleton);
-		}
-	}
-#endif
-	
-	ensureMsgf(false, TEXT("PinBoneOp unable to get skeleton for UI widget."));
-	return nullptr;
 }
 
 FTransform FIKRetargetPinBoneOp::GetNewBoneTransform(

@@ -34,6 +34,13 @@ struct IKRIG_API FIKRetargetOpSettingsBase
 	GENERATED_BODY()
 	
 	virtual ~FIKRetargetOpSettingsBase() {};
+
+#if WITH_EDITOR
+	/** the instance of this op currently running in the editor viewport */
+	mutable FIKRetargetOpSettingsBase* EditorInstance;
+	/** allow settings to provide a skeleton for any given FBoneReference widget */
+	virtual USkeleton* GetSkeleton(const FName InPropertyName) { return nullptr; };
+#endif
 };
 
 /**
@@ -93,9 +100,7 @@ public:
 
 	/** override to display a warning message in the op stack */
 	virtual FText GetWarningMessage() const { return FText::GetEmpty(); };
-	
-	/** the instance of this op currently running in the editor viewport */
-	mutable FIKRetargetOpBase* EditorInstance;
+
 #endif
 
 private:

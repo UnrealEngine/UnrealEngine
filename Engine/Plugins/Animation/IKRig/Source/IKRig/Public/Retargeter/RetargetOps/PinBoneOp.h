@@ -7,7 +7,7 @@
 
 #include "PinBoneOp.generated.h"
 
-#define LOCTEXT_NAMESPACE "RetargetOps"
+#define LOCTEXT_NAMESPACE "PinBoneOp"
 
 UENUM()
 enum class EPinBoneType : uint8
@@ -125,10 +125,16 @@ struct IKRIG_API FIKRetargetPinBoneOpSettings : public FIKRetargetOpSettingsBase
 	// A manual offset to apply in local space
 	UPROPERTY(EditAnywhere, Category=Settings)
 	FTransform LocalOffset;
+
+#if WITH_EDITOR
+	virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
+	const USkeleton* SourceSkeletonAsset;
+	const USkeleton* TargetSkeletonAsset;
+#endif
 };
 
 USTRUCT(BlueprintType)
-struct IKRIG_API FIKRetargetPinBoneOp : public FIKRetargetOpBase, public IBoneReferenceSkeletonProvider
+struct IKRIG_API FIKRetargetPinBoneOp : public FIKRetargetOpBase
 {
 	GENERATED_BODY()
 
@@ -147,10 +153,6 @@ struct IKRIG_API FIKRetargetPinBoneOp : public FIKRetargetOpBase, public IBoneRe
 	
 	virtual const UScriptStruct* GetSettingsType() const override;
 
-	// IBoneReferenceSkeletonProvider overrides.
-	virtual USkeleton* GetSkeleton(bool& bInvalidSkeletonIsError, const IPropertyHandle* PropertyHandle) override;
-	// ~END IBoneReferenceSkeletonProvider overrides.
-
 	UPROPERTY()
 	FIKRetargetPinBoneOpSettings Settings;
 	
@@ -158,10 +160,6 @@ struct IKRIG_API FIKRetargetPinBoneOp : public FIKRetargetOpBase, public IBoneRe
 	virtual FText GetNiceName() const override { return FText(LOCTEXT("OpName", "Pin Bone")); };
 	virtual FText GetWarningMessage() const override { return Message; };
 	FText Message;
-
-private:
-	const USkeleton* SourceSkeletonAsset;
-	const USkeleton* TargetSkeletonAsset;
 #endif
 
 private:
