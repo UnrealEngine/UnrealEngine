@@ -346,7 +346,7 @@ bool FLiveLinkHubImportWorker::CreateCaptureAsset(const FString& InAssetPath, co
 		CaptureData->ImageSequences.Reset();
 		CaptureData->DepthSequences.Reset();
 		CaptureData->CameraCalibrations.Reset();
-		CaptureData->Audios.Reset();
+		CaptureData->AudioTracks.Reset();
 
 		for (const FCaptureDataAssetInfo::FImageSequence& ImageSequence : InResult.ImageSequences)
 		{
@@ -364,7 +364,7 @@ bool FLiveLinkHubImportWorker::CreateCaptureAsset(const FString& InAssetPath, co
 
 		for (const FCaptureDataAssetInfo::FAudio& Audio : InResult.Audios)
 		{
-			CaptureData->Audios.Add(Audio.Asset);
+			CaptureData->AudioTracks.Add(Audio.Asset);
 		}
 
 		for (const FCaptureDataAssetInfo::FCalibration& Calibration : InResult.Calibrations)

@@ -91,9 +91,9 @@ TValueOrError<FIngestProcessResult, FText> FIngestCaptureDataProcess::StartInges
 	IngestProcessResult.AssetsData.Add(PrepareAssetsData(IngestProcessResult.TakeIngestPackagePath, InTakeName, IngestCaptureData));
 	
 	IngestProcessResult.CaptureDataTakeInfo.Name = InTakeName;
-	if (!IngestCaptureData.Videos.IsEmpty())
+	if (!IngestCaptureData.Video.IsEmpty())
 	{
-		const FIngestCaptureData::FVideo& FirstVideo = IngestCaptureData.Videos[0];
+		const FIngestCaptureData::FVideo& FirstVideo = IngestCaptureData.Video[0];
 		if (FirstVideo.FrameRate.IsSet())
 		{
 			IngestProcessResult.CaptureDataTakeInfo.FrameRate = FirstVideo.FrameRate.GetValue();
@@ -124,11 +124,11 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 	CreateAssetData.TakeId = TakeId;
 	CreateAssetData.PackagePath = InTakeIngestDirectory;
 
-	for (int32 Index = 0; Index < InIngestCaptureData.Videos.Num(); ++Index)
+	for (int32 Index = 0; Index < InIngestCaptureData.Video.Num(); ++Index)
 	{
 		FCreateAssetsData::FImageSequenceData ImageSequenceData;
 
-		const FIngestCaptureData::FVideo& Video = InIngestCaptureData.Videos[Index];
+		const FIngestCaptureData::FVideo& Video = InIngestCaptureData.Video[Index];
 
 		FString ImageSequenceNamePrefix = GetAssetNamePrefix(Video.UserId, TEXT("Video"), Index);
 
@@ -142,9 +142,9 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 		CreateAssetData.ImageSequences.Add(ImageSequenceData);
 	}
 
-	for (int32 Index = 0; Index < InIngestCaptureData.Depths.Num(); ++Index)
+	for (int32 Index = 0; Index < InIngestCaptureData.Depth.Num(); ++Index)
 	{
-		const FIngestCaptureData::FVideo& Depth = InIngestCaptureData.Depths[Index];
+		const FIngestCaptureData::FVideo& Depth = InIngestCaptureData.Depth[Index];
 
 		FString DepthSequenceNamePrefix = GetAssetNamePrefix(Depth.UserId, TEXT("Depth"), Index);
 
@@ -158,9 +158,9 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 		CreateAssetData.DepthSequences.Add(DepthSequenceData);
 	}
 
-	for (int32 Index = 0; Index < InIngestCaptureData.Audios.Num(); ++Index)
+	for (int32 Index = 0; Index < InIngestCaptureData.Audio.Num(); ++Index)
 	{
-		const FIngestCaptureData::FAudio& Audio = InIngestCaptureData.Audios[Index];
+		const FIngestCaptureData::FAudio& Audio = InIngestCaptureData.Audio[Index];
 
 		FCreateAssetsData::FAudioData AudioData;
 
@@ -175,7 +175,7 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 		CreateAssetData.AudioClips.Add(AudioData);
 	}
 
-	for (const FIngestCaptureData::FCalibration& Calibration : InIngestCaptureData.Calibrations)
+	for (const FIngestCaptureData::FCalibration& Calibration : InIngestCaptureData.Calibration)
 	{
 		FCreateAssetsData::FCalibrationData CalibrationData;
 
@@ -191,9 +191,9 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 	
 	uint32 LastDroppedFrameIndex = 0;
 	uint32 FirstDroppedFrameIndex = 0;
-	if (!InIngestCaptureData.Videos.IsEmpty())
+	if (!InIngestCaptureData.Video.IsEmpty())
 	{
-		for (const uint32 DroppedFrameIndex : InIngestCaptureData.Videos[0].DroppedFrames)
+		for (const uint32 DroppedFrameIndex : InIngestCaptureData.Video[0].DroppedFrames)
 		{
 			if (FirstDroppedFrameIndex == 0)
 			{
@@ -222,22 +222,22 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 
 void FIngestCaptureDataProcess::ConvertPathsToFull(const FString& InTakeStoragePath, FIngestCaptureData& OutIngestCaptureData)
 {
-	for (FIngestCaptureData::FVideo& Video : OutIngestCaptureData.Videos)
+	for (FIngestCaptureData::FVideo& Video : OutIngestCaptureData.Video)
 	{
 		Video.Path = FPaths::ConvertRelativePathToFull(InTakeStoragePath, Video.Path);
 	}
 
-	for (FIngestCaptureData::FVideo& Depth : OutIngestCaptureData.Depths)
+	for (FIngestCaptureData::FVideo& Depth : OutIngestCaptureData.Depth)
 	{
 		Depth.Path = FPaths::ConvertRelativePathToFull(InTakeStoragePath, Depth.Path);
 	}
 
-	for (FIngestCaptureData::FAudio& Audio : OutIngestCaptureData.Audios)
+	for (FIngestCaptureData::FAudio& Audio : OutIngestCaptureData.Audio)
 	{
 		Audio.Path = FPaths::ConvertRelativePathToFull(InTakeStoragePath, Audio.Path);
 	}
 
-	for (FIngestCaptureData::FCalibration& Calibration : OutIngestCaptureData.Calibrations)
+	for (FIngestCaptureData::FCalibration& Calibration : OutIngestCaptureData.Calibration)
 	{
 		Calibration.Path = FPaths::ConvertRelativePathToFull(InTakeStoragePath, Calibration.Path);
 	}

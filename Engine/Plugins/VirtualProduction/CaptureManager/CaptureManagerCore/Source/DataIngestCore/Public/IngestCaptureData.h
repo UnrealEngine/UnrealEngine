@@ -49,10 +49,10 @@ struct DATAINGESTCORE_API FIngestCaptureData
 	FString Slate;
 	uint32 TakeNumber;
 	
-	TArray<FVideo> Videos;
-	TArray<FVideo> Depths;
-	TArray<FAudio> Audios;
-	TArray<FCalibration> Calibrations;
+	TArray<FVideo> Video;
+	TArray<FVideo> Depth;
+	TArray<FAudio> Audio;
+	TArray<FCalibration> Calibration;
 };
 
 namespace UE::CaptureManager::IngestCaptureData

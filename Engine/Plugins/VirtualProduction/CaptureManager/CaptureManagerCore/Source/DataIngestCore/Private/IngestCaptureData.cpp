@@ -173,7 +173,7 @@ FParseResult ParseFile(const FString& InFilePath)
 
 	// Optional
 	const TArray<TSharedPtr<FJsonValue>>* Videos;
-	if (FormatObject->TryGetArrayField(TEXT("Videos"), Videos))
+	if (FormatObject->TryGetArrayField(TEXT("Video"), Videos))
 	{
 		for (const TSharedPtr<FJsonValue>& Video : *Videos)
 		{
@@ -182,13 +182,13 @@ FParseResult ParseFile(const FString& InFilePath)
 			INGEST_CAPTURE_DATA_CHECK_AND_RETURN(Result.HasValue(), Result.StealError());
 
 			FIngestCaptureData::FVideo ParsedVideo = Result.StealValue();
-			IngestCaptureData.Videos.Emplace(MoveTemp(ParsedVideo));
+			IngestCaptureData.Video.Emplace(MoveTemp(ParsedVideo));
 		}
 	}
 
 	// Optional
 	const TArray<TSharedPtr<FJsonValue>>* Depths;
-	if (FormatObject->TryGetArrayField(TEXT("Depths"), Depths))
+	if (FormatObject->TryGetArrayField(TEXT("Depth"), Depths))
 	{
 		for (const TSharedPtr<FJsonValue>& Depth : *Depths)
 		{
@@ -197,13 +197,13 @@ FParseResult ParseFile(const FString& InFilePath)
 			INGEST_CAPTURE_DATA_CHECK_AND_RETURN(Result.HasValue(), Result.StealError());
 
 			FIngestCaptureData::FVideo ParsedDepth = Result.StealValue();
-			IngestCaptureData.Depths.Emplace(MoveTemp(ParsedDepth));
+			IngestCaptureData.Depth.Emplace(MoveTemp(ParsedDepth));
 		}
 	}
 
 	// Optional
 	const TArray<TSharedPtr<FJsonValue>>* Audios;
-	if (FormatObject->TryGetArrayField(TEXT("Audios"), Audios))
+	if (FormatObject->TryGetArrayField(TEXT("Audio"), Audios))
 	{
 		for (const TSharedPtr<FJsonValue>& Audio : *Audios)
 		{
@@ -212,12 +212,12 @@ FParseResult ParseFile(const FString& InFilePath)
 			INGEST_CAPTURE_DATA_CHECK_AND_RETURN(Result.HasValue(), Result.StealError());
 
 			FIngestCaptureData::FAudio ParsedAudio = Result.StealValue();
-			IngestCaptureData.Audios.Emplace(MoveTemp(ParsedAudio));
+			IngestCaptureData.Audio.Emplace(MoveTemp(ParsedAudio));
 		}
 	}
 
 	const TArray<TSharedPtr<FJsonValue>>* Calibrations;
-	if (FormatObject->TryGetArrayField(TEXT("Calibrations"), Calibrations))
+	if (FormatObject->TryGetArrayField(TEXT("Calibration"), Calibrations))
 	{
 		for (const TSharedPtr<FJsonValue>& Calibration : *Calibrations)
 		{
@@ -226,7 +226,7 @@ FParseResult ParseFile(const FString& InFilePath)
 			INGEST_CAPTURE_DATA_CHECK_AND_RETURN(Result.HasValue(), Result.StealError());
 
 			FIngestCaptureData::FCalibration ParsedCalibration = Result.StealValue();
-			IngestCaptureData.Calibrations.Emplace(MoveTemp(ParsedCalibration));
+			IngestCaptureData.Calibration.Emplace(MoveTemp(ParsedCalibration));
 		}
 	}
 
@@ -319,11 +319,11 @@ TOptional<FText> Serialize(const FString& InFilePath, const FString& InFileName,
 	JsonWriter->WriteValue(TEXT("Slate"), InIngestCaptureData.Slate);
 	JsonWriter->WriteValue(TEXT("TakeNumber"), InIngestCaptureData.TakeNumber);
 
-	if (!InIngestCaptureData.Videos.IsEmpty())
+	if (!InIngestCaptureData.Video.IsEmpty())
 	{
-		JsonWriter->WriteArrayStart(TEXT("Videos"));
+		JsonWriter->WriteArrayStart(TEXT("Video"));
 
-		for (const FIngestCaptureData::FVideo& Video : InIngestCaptureData.Videos)
+		for (const FIngestCaptureData::FVideo& Video : InIngestCaptureData.Video)
 		{
 			SerializeVideo(JsonWriter, Video);
 		}
@@ -331,11 +331,11 @@ TOptional<FText> Serialize(const FString& InFilePath, const FString& InFileName,
 		JsonWriter->WriteArrayEnd();
 	}
 
-	if (!InIngestCaptureData.Depths.IsEmpty())
+	if (!InIngestCaptureData.Depth.IsEmpty())
 	{
-		JsonWriter->WriteArrayStart(TEXT("Depths"));
+		JsonWriter->WriteArrayStart(TEXT("Depth"));
 
-		for (const FIngestCaptureData::FVideo& Depth : InIngestCaptureData.Depths)
+		for (const FIngestCaptureData::FVideo& Depth : InIngestCaptureData.Depth)
 		{
 			SerializeVideo(JsonWriter, Depth);
 		}
@@ -343,11 +343,11 @@ TOptional<FText> Serialize(const FString& InFilePath, const FString& InFileName,
 		JsonWriter->WriteArrayEnd();
 	}
 
-	if (!InIngestCaptureData.Audios.IsEmpty())
+	if (!InIngestCaptureData.Audio.IsEmpty())
 	{
-		JsonWriter->WriteArrayStart(TEXT("Audios"));
+		JsonWriter->WriteArrayStart(TEXT("Audio"));
 
-		for (const FIngestCaptureData::FAudio& Audio : InIngestCaptureData.Audios)
+		for (const FIngestCaptureData::FAudio& Audio : InIngestCaptureData.Audio)
 		{
 			SerializeAudio(JsonWriter, Audio);
 		}
@@ -355,11 +355,11 @@ TOptional<FText> Serialize(const FString& InFilePath, const FString& InFileName,
 		JsonWriter->WriteArrayEnd();
 	}
 
-	if (!InIngestCaptureData.Calibrations.IsEmpty())
+	if (!InIngestCaptureData.Calibration.IsEmpty())
 	{
-		JsonWriter->WriteArrayStart(TEXT("Calibrations"));
+		JsonWriter->WriteArrayStart(TEXT("Calibration"));
 
-		for (const FIngestCaptureData::FCalibration& Calibration : InIngestCaptureData.Calibrations)
+		for (const FIngestCaptureData::FCalibration& Calibration : InIngestCaptureData.Calibration)
 		{
 			SerializeCalibration(JsonWriter, Calibration);
 		}

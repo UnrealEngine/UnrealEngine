@@ -101,7 +101,7 @@ FCaptureValidationNode::FResult FCaptureValidationNode::Run()
 		
 		FPaths::MakePathRelativeTo(OutputVideoDirectory, *OutputDirectory);
 
-		IngestData.Videos.Add(Private::ConvertTakeMetadataVideoObject(OutputVideoDirectory, Video));
+		IngestData.Video.Add(Private::ConvertTakeMetadataVideoObject(OutputVideoDirectory, Video));
 	}
 
 	for (const FTakeMetadata::FVideo& Depth : TakeMetadata.Depth)
@@ -119,7 +119,7 @@ FCaptureValidationNode::FResult FCaptureValidationNode::Run()
 
 		FPaths::MakePathRelativeTo(OutputDepthDirectory, *OutputDirectory);
 
-		IngestData.Depths.Add(Private::ConvertTakeMetadataVideoObject(OutputDepthDirectory, Depth));
+		IngestData.Depth.Add(Private::ConvertTakeMetadataVideoObject(OutputDepthDirectory, Depth));
 	}
 
 	for (const FTakeMetadata::FAudio& Audio : TakeMetadata.Audio)
@@ -139,7 +139,7 @@ FCaptureValidationNode::FResult FCaptureValidationNode::Run()
 		OutputAudioDirectory = OutputAudioDirectory / FPaths::SetExtension(AudioParams.AudioFileName, AudioParams.Format);
 		FPaths::MakePathRelativeTo(OutputAudioDirectory, *OutputDirectory);
 
-		IngestData.Audios.Add(Private::ConvertTakeMetadataAudioObject(OutputAudioDirectory, Audio));
+		IngestData.Audio.Add(Private::ConvertTakeMetadataAudioObject(OutputAudioDirectory, Audio));
 	}
 
 	for (const FTakeMetadata::FCalibration& Calibration : TakeMetadata.Calibration)
@@ -157,7 +157,7 @@ FCaptureValidationNode::FResult FCaptureValidationNode::Run()
 
 		FPaths::MakePathRelativeTo(OutputCalibrationFile, *OutputDirectory);
 
-		IngestData.Calibrations.Add(Private::ConvertTakeMetadataCalibrationObject(OutputCalibrationFile, Calibration));
+		IngestData.Calibration.Add(Private::ConvertTakeMetadataCalibrationObject(OutputCalibrationFile, Calibration));
 	}
 
 	IngestData.Version = 1;

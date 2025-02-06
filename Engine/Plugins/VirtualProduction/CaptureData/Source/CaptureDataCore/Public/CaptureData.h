@@ -222,7 +222,10 @@ public:
 	TArray<TObjectPtr<class UImgMediaSource>> DepthSequences;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Capture")
-	TArray<TObjectPtr<class USoundWave>> Audios;
+	TArray<TObjectPtr<class USoundWave>> AudioTracks;
+
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Audios is deprecated. Please use AudioTracks instead."))
+	TArray<TObjectPtr<class USoundWave>> Audios_DEPRECATED;
 
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Audio is deprecated. Please use Audios instead."))
 	TObjectPtr<class USoundWave> Audio_DEPRECATED;

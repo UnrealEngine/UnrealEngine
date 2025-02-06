@@ -423,7 +423,7 @@ void UFootageCaptureData::GetFrameRanges(const FFrameRate& InTargetRate, ETimeco
 
 	if (bInIncludeAudio)
 	{
-		for (TObjectPtr<class USoundWave> Audio : Audios)
+		for (TObjectPtr<class USoundWave> Audio : AudioTracks)
 		{
 			if (Audio)
 			{
@@ -582,9 +582,9 @@ FTimecode UFootageCaptureData::GetEffectiveAudioTimecode() const
 	FTimecode Timecode;
 	bool TimecodeFromAsset = false;
 
-	if (Audios.Num() > 0)
+	if (AudioTracks.Num() > 0)
 	{
-		const USoundWave* SoundWave = Audios[0].Get();
+		const USoundWave* SoundWave = AudioTracks[0].Get();
 		check(IsValid(SoundWave));
 
 		TOptional<FTimecode> TimecodeOpt = USoundWaveTimecodeUtils::GetTimecode(SoundWave);
@@ -609,9 +609,9 @@ FFrameRate UFootageCaptureData::GetEffectiveAudioTimecodeRate() const
 	FFrameRate FrameRate;
 	bool TimecodeRateFromAsset = false;
 
-	if (Audios.Num() > 0)
+	if (AudioTracks.Num() > 0)
 	{
-		const USoundWave* SoundWave = Audios[0].Get();
+		const USoundWave* SoundWave = AudioTracks[0].Get();
 		check(IsValid(SoundWave));
 
 		TOptional<FFrameRate> FrameRateOpt = USoundWaveTimecodeUtils::GetFrameRate(SoundWave);
@@ -659,9 +659,9 @@ void UFootageCaptureData::GetDefaultTimecodeInfo(FTimecode& OutTimecode, FFrameR
 		}
 	}
 
-	if (Audios.Num() > 0)
+	if (AudioTracks.Num() > 0)
 	{
-		const USoundWave* SoundWave = Audios[0].Get();
+		const USoundWave* SoundWave = AudioTracks[0].Get();
 		check(IsValid(SoundWave));
 
 		TOptional<FTimecode> TimecodeOpt = USoundWaveTimecodeUtils::GetTimecode(SoundWave);
@@ -697,8 +697,17 @@ void UFootageCaptureData::PostLoad()
 
 	if (Audio_DEPRECATED != nullptr)
 	{
-		Audios.Add(MoveTemp(Audio_DEPRECATED));
+		AudioTracks.Add(MoveTemp(Audio_DEPRECATED));
 		Audio_DEPRECATED = nullptr;
+	}
+
+	if (!Audios_DEPRECATED.IsEmpty())
+	{
+		for (TObjectPtr<USoundWave> Audio : Audios_DEPRECATED)
+		{
+			AudioTracks.Add(MoveTemp(Audio));
+		}
+		Audios_DEPRECATED.Empty();
 	}
 
 #if WITH_EDITOR
@@ -717,9 +726,9 @@ void UFootageCaptureData::PostLoad()
 		DepthSequences.Add(MoveTemp(View.DepthSequence));
 	}
 #endif
-	if (Audios.Num() > 0 && bAudioTimecodePresent_DEPRECATED == true) 
+	if (AudioTracks.Num() > 0 && bAudioTimecodePresent_DEPRECATED == true)
 	{
-		USoundWave* SoundWave = Audios[0].Get();
+		USoundWave* SoundWave = AudioTracks[0].Get();
 		check(IsValid(SoundWave));
 
 		USoundWaveTimecodeUtils::SetTimecodeInfo(AudioTimecode_DEPRECATED, AudioTimecodeRate_DEPRECATED, SoundWave);
