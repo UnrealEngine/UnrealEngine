@@ -93,7 +93,7 @@ namespace PCGGraphExecutor
 
 	TAutoConsoleVariable<bool> CVarPassGPUDataThroughGridLinks(
 		TEXT("pcg.Graph.GPU.PassGPUDataThroughGridLinks"),
-		false,
+		true,
 		TEXT("Whether proxies for GPU data are cached in per pin output data and passed through grid links. If false data is read back to CPU."));
 
 	void ClearAsyncFlags(TSet<TObjectPtr<UObject>>& AsyncObjects)

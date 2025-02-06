@@ -151,7 +151,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 	// 3. If still compiling, try again next frame.
 	if (Context->ComputeGraph->HasKernelResourcesPendingShaderCompilation())
 	{
-		UE_LOG(LogPCG, Log, TEXT("Deferring until next frame as the kernel has pending shader compilations."));
+		UE_LOG(LogPCG, Verbose, TEXT("Deferring until next frame as the kernel has pending shader compilations."));
 		SleepUntilNextFrame(Context);
 		return false;
 	}
