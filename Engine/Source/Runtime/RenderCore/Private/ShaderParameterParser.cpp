@@ -338,6 +338,7 @@ bool FShaderParameterParser::ParseParameters(
 		EState State = EState::Scanning;
 		bool bGoToNextLine = false;
 		bool bGoToCommentClose = false;
+		bool bGoToNextCloseParen = false;
 
 		auto ResetState = [&]()
 		{
@@ -517,6 +518,15 @@ bool FShaderParameterParser::ParseParameters(
 				}
 				continue;
 			}
+			else if (bGoToNextCloseParen)
+			{
+				if (Char == ')')
+				{
+					Cursor++;
+					bGoToNextCloseParen = false;
+				}
+				continue;
+			}
 			else if (Char == '#')
 			{
 				if (RemainingSize > 6 && FCString::Strncmp(UpComing, TEXT("#line "), 6) == 0)
@@ -526,6 +536,11 @@ bool FShaderParameterParser::ParseParameters(
 				}
 
 				bGoToNextLine = true;
+				continue;
+			}
+			else if (Char == '_' && RemainingSize > 7 && FCString::Strncmp(UpComing, TEXT("_Pragma"), 7) == 0)
+			{
+				bGoToNextCloseParen = true;
 				continue;
 			}
 
