@@ -263,7 +263,23 @@ void ULightComponentBase::ValidateLightGUIDs()
 
 void ULightComponentBase::UpdateLightGUIDs()
 {
-	OriginalLightGuid = (HasStaticShadowing() ? FGuid::NewGuid() : FGuid());
+	if (HasStaticShadowing())
+	{
+#if WITH_EDITOR
+		if (IsRunningCookCommandlet())
+		{
+			OriginalLightGuid = FGuid::NewDeterministicGuid(GetFullName());
+		}
+		else
+#endif
+		{
+			OriginalLightGuid = FGuid::NewGuid();
+		}
+	}
+	else
+	{
+		OriginalLightGuid = FGuid();
+	}
 	LightGuid = (OriginalLightGuid.IsValid() && GetOwner() )? FGuid::Combine( OriginalLightGuid , FActorInstanceGuid::GetActorInstanceGuid(*GetOwner())) : FGuid();
 }
 
