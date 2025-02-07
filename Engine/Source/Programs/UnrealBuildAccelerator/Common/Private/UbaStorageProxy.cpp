@@ -204,7 +204,7 @@ namespace uba
 
 					if (!file.memory)
 					{
-						file.trackId = m_client.TrackWorkStart(AsView(TC("ProxyFetchBegin")), ColorWork);
+						file.trackId = m_client.TrackWorkStart(AsView(TC("ProxyFetch")), ColorWork);
 						m_client.TrackWorkHint(file.trackId, StringView(hint).GetFileName());
 
 						NetworkMessage msg(m_client, ServiceId, StorageMessageType_FetchBegin, writer2);
