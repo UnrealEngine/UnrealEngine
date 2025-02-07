@@ -15,6 +15,7 @@
 #	include "Windows/AllowWindowsPlatformTypes.h"
 #		include <winsock2.h>
 #		include <ws2tcpip.h>
+#		include <mswsock.h>
 #	include "Windows/HideWindowsPlatformTypes.h"
 #	else
 #		include <winsock2.h>
@@ -30,7 +31,6 @@
 
 	namespace UE::IoStore::HTTP
 	{
-		using SocketType	= SOCKET;
 		using MsgFlagType	= int;
 
 		enum {
@@ -45,6 +45,7 @@
 			return WSAPoll(Forward<ArgTypes>(Args)...);
 		}
 	} // namespace UE::IoStore::HTTP
+#	include "Overlapped.inl"
 #elif PLATFORM_APPLE | PLATFORM_UNIX | PLATFORM_ANDROID
 #	include <arpa/inet.h>
 #	include <fcntl.h>
