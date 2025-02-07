@@ -403,6 +403,11 @@ void UVerseClass::TrackDefaultInitializedProperties(void* DefaultData) const
 {
 	check(DefaultData);
 
+	if (HasAnyClassFlags(CLASS_NewerVersionExists))
+	{
+		return;
+	}
+
 	UObject* CDO = IsChildOf<UObject>() ? (UObject*)DefaultData : nullptr;
 
 	if (!CDO || !CDO->IsTemplate())
