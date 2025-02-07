@@ -96,6 +96,15 @@ namespace Jupiter
 			services.AddOptions<NamespaceSettings>().Bind(Configuration.GetSection("Namespaces")).ValidateDataAnnotations();
 
 			services.AddSingleton(typeof(INamespacePolicyResolver), typeof(NamespacePolicyResolver));
+			
+			// allow CORS from any domain to call this api as you will need a valid token anyway
+			services.AddCors(options =>
+			{
+				options.AddDefaultPolicy(policy =>
+				{
+					policy.AllowAnyOrigin();
+				});
+			});
 
 			services.AddControllers()
 				.AddMvcOptions(options =>
@@ -503,6 +512,8 @@ namespace Jupiter
 			}
 
 			app.UseRouting();
+
+			app.UseCors();
 
 			app.UseAuthentication();
 			app.UseAuthorization();

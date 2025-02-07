@@ -220,16 +220,6 @@ namespace Jupiter
 
 			services.AddSingleton<BlobStoreConsistencyCheckService>();
 			services.AddSingleton(typeof(IPeerServiceDiscovery), ServiceDiscoveryFactory);
-
-			// allow CORS from any domain to call this api as you will need a valid token anyway
-			services.AddCors(options =>
-			{
-				options.AddDefaultPolicy(policy =>
-				{
-					policy.AllowAnyOrigin();
-				});
-			});
-
 		}
 
 		private IBlockStore BlockIndexFactory(IServiceProvider provider)

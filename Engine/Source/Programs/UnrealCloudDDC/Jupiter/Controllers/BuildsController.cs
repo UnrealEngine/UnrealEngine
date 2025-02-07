@@ -1296,6 +1296,18 @@ namespace Jupiter.Controllers
 
 		#region Enumeration endpoints
 
+		// adds a empty options endpoint for endpoints we expose to a webpage to pass cors preflight
+		// this should be improved if we decide we are maintaining the admin pages
+		[HttpOptions("")]
+		[HttpOptions("{ns}")]
+		[HttpOptions("{ns}/{bucket}/search")]
+		[ProducesDefaultResponseType]
+		public async Task<IActionResult> EmptyOptionsAsync()
+		{
+			await Task.CompletedTask;
+			return NoContent();
+		}
+
 		[HttpGet("")]
 		[ProducesDefaultResponseType]
 		public async Task<IActionResult> GetNamespacesAsync()
