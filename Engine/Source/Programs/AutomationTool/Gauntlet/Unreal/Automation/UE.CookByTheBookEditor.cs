@@ -6,7 +6,6 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using UnrealBuildTool;
-using static Gauntlet.UnrealSessionInstance;
 using Log = Gauntlet.Log;
 
 namespace UE
@@ -16,13 +15,13 @@ namespace UE
 	/// </summary>
 	public class CookByTheBookEditor : UnrealTestNode<UnrealTestConfiguration>
 	{
-		private const string CookingIsStartedKey = "The cooking process is started";
-		private const string CookingCompleteKey = "The cooking process is complete";
+		private const string CookingIsStartedKey = "The cooking process is started";		
 		private const string CookingStartedPattern = "CookSettings for Memory";
 		private const string CookingInProgressPattern = @"Cooked\s+packages\s+\d+\s+Packages\s+Remain\s+\d+\s+Total\s+\d+";
 		private const string CookingCompletePattern = "Cook by the book total time in tick";
 		private string[] CookErrors;
 
+		protected const string CookingCompleteKey = "The cooking process is complete";
 		protected const string CookingInProgressKey = "The cooking process is in progress";
 		protected const string CookingContentIsPlacedCorrectlyKey = "The cooking content is placed correctly";
 		protected string BaseEditorCommandLine = @" -run=cook -log -ini:Game:[/Script/UnrealEd.ProjectPackagingSettings]:bUseZenStore=false";
@@ -68,7 +67,7 @@ namespace UE
 
 			if (Checker.PerformValidations())
 			{
-				Log.Info("The cooking process was successful, the cooking content is correct, the client was launched. Ending test");
+				Log.Info("The cooking process was successful, the cooking content is correct. Ending test");
 				CompleteTest(TestResult.Passed);
 			}
 
@@ -142,7 +141,7 @@ namespace UE
 			return EditorLogParser.GetLogLinesContaining(CookingCompletePattern).Any();
 		}
 
-		private bool IsCookedContentPlacedCorrectly()
+		protected virtual bool IsCookedContentPlacedCorrectly()
 		{
 			if (!Checker.HasValidated(CookingCompleteKey))
 			{
@@ -272,7 +271,7 @@ namespace UE
 			return ProjectPath;
 		}
 
-		private string GetSavedCookedPlatformPath()
+		protected string GetSavedCookedPlatformPath()
 		{
 			string SavedCookedPath = GetSavedCookedPath();
 			string TargetPlatformName = GetTargetPlatformName();
