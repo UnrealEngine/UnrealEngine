@@ -87,7 +87,12 @@ FD3D12Texture* GetSwapChainSurface(FD3D12Device* Parent, EPixelFormat PixelForma
 
 	FString Name = FString::Printf(TEXT("BackBuffer%d"), BackBufferIndex);
 	
+#if D3D12RHI_USE_DUMMY_BACKBUFFER
+	ETextureCreateFlags SwapchainTextureCreateFlags = ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ResolveTargetable;
+#else
 	ETextureCreateFlags SwapchainTextureCreateFlags = ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::Presentable | ETextureCreateFlags::ResolveTargetable;
+#endif
+
 #if D3D12RHI_SUPPORTS_UAV_BACKBUFFER
 	SwapchainTextureCreateFlags |= ETextureCreateFlags::UAV;
 #endif
@@ -133,7 +138,11 @@ FD3D12Texture* GetSwapChainSurface(FD3D12Device* Parent, EPixelFormat PixelForma
 				&NewTexture->ResourceLocation,
 				NewTexture,
 				PixelFormat,
-				TexCreate_RenderTargetable |  TexCreate_ShaderResource | TexCreate_Presentable,
+#if D3D12RHI_USE_DUMMY_BACKBUFFER
+				TexCreate_RenderTargetable | TexCreate_ShaderResource,
+#else
+				TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_Presentable,
+#endif
 				InitialState,
 				*Name);
 		}
