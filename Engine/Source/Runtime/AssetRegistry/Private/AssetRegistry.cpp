@@ -3492,7 +3492,8 @@ FSoftObjectPath FAssetRegistryImpl::GetRedirectedObjectPath(const FSoftObjectPat
 
 	if (!AssetData && bNeedsScanning)
 	{
-		UE::AssetRegistry::Impl::FScanPathContext Context(*EventContext, *InheritanceContext, {}, { RedirectedPath.ToString() });
+		UE::AssetRegistry::Impl::FScanPathContext Context(*EventContext, *InheritanceContext, {}, { RedirectedPath.ToString() },
+			UE::AssetRegistry::EScanFlags::IgnoreInvalidPathWarning);
 		ScanPathsSynchronous(Context);
 
 		AssetData = RetrieveAssetData();
