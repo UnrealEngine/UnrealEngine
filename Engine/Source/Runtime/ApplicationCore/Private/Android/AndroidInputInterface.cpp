@@ -1298,61 +1298,48 @@ void FAndroidInputInterface::SendControllerEvents()
 
 	for(int i = 0; i < FAndroidInputInterface::TouchInputStack.Num(); ++i)
 	{
+		// some special inputs has -1 as their device id (e.g. scrcpy inputs)
+		// use default touchscreen instead to handle their inputs
+		FInputDeviceId TouchInputDeviceId = IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
+
 		TouchInput Touch = FAndroidInputInterface::TouchInputStack[i];
-
-		FAndroidInputDeviceInfo* TouchDeviceInfo = nullptr;
-		if (Touch.DeviceId == -1) 
+		if (Touch.DeviceId >= 0)
 		{
-			// some special inputs has -1 as their device id (e.g. scrcpy inputs)
-			// use default touchscreen instead to handle their inputs
-			FInputDeviceId DefInputDeviceId = IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
-			const FString* DefInputDeviceDesc = InternalDeviceIdMappings.FindDeviceKey(DefInputDeviceId);
-			for (TPair<int32, FAndroidInputDeviceInfo>& Pair : InputDeviceInfoMap)
+			FAndroidInputDeviceInfo* TouchDeviceInfo = InputDeviceInfoMap.Find(Touch.DeviceId);
+			if (TouchDeviceInfo == nullptr)
 			{
-				if (Pair.Value.Descriptor.Equals(*DefInputDeviceDesc))
+				continue;
+			}
+
+			if (AndroidEnableInputDeviceListener && TouchDeviceInfo->DeviceState == MappingState::ToValidate)
+			{
+				TouchDeviceInfo->DeviceState = MappingState::Valid;
+
+				if (TouchDeviceInfo->IsExternal == false)
 				{
-					TouchDeviceInfo = &(Pair.Value);
-					break;
+					// It's the built-in touch screen, map it to the default input device id which is already bound to the primary user id.
+					FInputDeviceId InputDeviceId = InternalDeviceIdMappings.MapDefaultInputDevice(TouchDeviceInfo->Descriptor);
+					check(InputDeviceId != INPUTDEVICEID_NONE);
 				}
+				else
+				{
+					MapControllerToPlayer(TouchDeviceInfo->Descriptor, EInputDeviceConnectionState::Connected);
+				}
+
+				UE_LOG(LogAndroid, Log, TEXT("Touch Screen state changed to Valid, DeviceId = %d"), Touch.DeviceId);
+
+				DumpInputDevices();
 			}
-		}
-		else
-		{
-			TouchDeviceInfo = InputDeviceInfoMap.Find(Touch.DeviceId);
-		}
 
-		if (TouchDeviceInfo == nullptr)
-		{
-			continue;
-		}
+			TouchInputDeviceId = InternalDeviceIdMappings.FindDeviceId(TouchDeviceInfo->Descriptor);
 
-		if (AndroidEnableInputDeviceListener && TouchDeviceInfo->DeviceState == MappingState::ToValidate)
-		{
-			TouchDeviceInfo->DeviceState = MappingState::Valid;
-
-			if (TouchDeviceInfo->IsExternal == false)
+			if (TouchInputDeviceId == INPUTDEVICEID_NONE)
 			{
-				// It's the built-in touch screen, map it to the default input device id which is already bound to the primary user id.
-				FInputDeviceId InputDeviceId = InternalDeviceIdMappings.MapDefaultInputDevice(TouchDeviceInfo->Descriptor);
-				check(InputDeviceId != INPUTDEVICEID_NONE);
-			}
-			else
-			{
-				MapControllerToPlayer(TouchDeviceInfo->Descriptor, EInputDeviceConnectionState::Connected);
+				continue;
 			}
 
-			UE_LOG(LogAndroid, Log, TEXT("Touch Screen state changed to Valid, DeviceId = %d"), Touch.DeviceId);
-
-			DumpInputDevices();
+			FInputDeviceScope InputScope(nullptr, *(TouchDeviceInfo->Name), TouchInputDeviceId.GetId(), TouchDeviceInfo->Descriptor);
 		}
-
-		const FInputDeviceId TouchInputDeviceId = InternalDeviceIdMappings.FindDeviceId(TouchDeviceInfo->Descriptor);
-		if (TouchInputDeviceId == INPUTDEVICEID_NONE)
-		{
-			continue;
-		}
-
-		FInputDeviceScope InputScope(nullptr, *(TouchDeviceInfo->Name), TouchInputDeviceId.GetId(), TouchDeviceInfo->Descriptor);
 
 		IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
 		FPlatformUserId PlatformUserId = DeviceMapper.GetUserForInputDevice(TouchInputDeviceId);
