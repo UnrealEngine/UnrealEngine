@@ -71,12 +71,14 @@ namespace Jupiter.Controllers
 		/// <param name="moduleName">The name of the module, so Foo.pdb for instance</param>
 		/// <param name="identifier">The pdb identifier and age</param>
 		/// <param name="fileName">The specific file to fetch, either pdb or ptrs</param>
+		/// <param name="supportsRedirect">Set to true to indicate that you support getting redirected for this data</param>
 		[HttpGet("{ns}/{moduleName}/{identifier}/{fileName}", Order = 500)]
 		public async Task<IActionResult> GetAsync(
 			[FromRoute][Required] NamespaceId ns,
 			[FromRoute][Required] string moduleName,
 			[FromRoute][Required] string identifier,
-			[FromRoute][Required] string fileName)
+			[FromRoute][Required] string fileName,
+			[FromQuery] bool supportsRedirect = false)
 		{
 			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadObject });
 			if (accessResult != null)
@@ -106,7 +108,7 @@ namespace Jupiter.Controllers
 			CbObject cb = new CbObject(blobMemory);
 			IoHash payloadHash = cb["pdbPayload"].AsBinaryAttachment().Hash;
 
-			BlobContents referencedBlobContents = await _blobStore.GetObjectAsync(ns, BlobId.FromIoHash(payloadHash), storageLayers: null, supportsRedirectUri: true, bucketHint: bucket);
+			BlobContents referencedBlobContents = await _blobStore.GetObjectAsync(ns, BlobId.FromIoHash(payloadHash), storageLayers: null, supportsRedirectUri: supportsRedirect, bucketHint: bucket);
 
 			if (referencedBlobContents.RedirectUri != null)
 			{
