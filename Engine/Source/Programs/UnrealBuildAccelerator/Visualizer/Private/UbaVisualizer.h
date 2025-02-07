@@ -153,6 +153,7 @@ namespace uba
 		void Redraw(bool now);
 		void SetActiveFont(const Font& font);
 		void UpdateTheme();
+		StringBuffer<128> GetWorldTime(u64 time);
 
 		StringBuffer<256> m_namedTrace;
 		StringBuffer<256> m_fileName;
