@@ -514,8 +514,7 @@ void UMaterialExpressionLength::Build(UE::MIR::FEmitter& Emitter)
 	MIR::FValue* Value = Emitter.Input(&Input);
 	UE_MIR_CHECKPOINT();
 
-	const MIR::EOperator Op = Value->Type->AsPrimitive()->IsScalar() ? MIR::UO_Abs : MIR::UO_Length;
-	BuildUnaryArithmeticOperatorFromValue(Emitter, Op, Value);
+	BuildUnaryArithmeticOperatorFromValue(Emitter, MIR::UO_Length, Value);
 }
 
 void UMaterialExpressionRound::Build(UE::MIR::FEmitter& Emitter)
@@ -691,9 +690,7 @@ void UMaterialExpressionDistance::Build(MIR::FEmitter& Emitter)
 	MIR::FValue* DeltaValue = Emitter.EmitOperator(MIR::BO_Subtract, LhsValue, RhsValue);
 	UE_MIR_CHECKPOINT();
 
-	const bool bScalarInputs = LhsValue->Type->AsPrimitive()->IsScalar() && RhsValue->Type->AsPrimitive()->IsScalar();
-	const MIR::EOperator Op = bScalarInputs ? MIR::UO_Abs : MIR::UO_Length;
-	MIR::FValue* ResultValue = Emitter.EmitOperator(Op, DeltaValue);
+	MIR::FValue* ResultValue = Emitter.EmitOperator(MIR::UO_Length, DeltaValue);
 	UE_MIR_CHECKPOINT();
 
 	Emitter.Output(0, ResultValue);
@@ -970,6 +967,36 @@ void BuildTernaryArithmeticOperator(
 	UE_MIR_CHECKPOINT();
 
 	Emitter.Output(0, Emitter.EmitOperator(Op, ValueA, ValueB, ValueC));
+}
+
+void UMaterialExpressionClamp::Build(UE::MIR::FEmitter& Emitter)
+{
+	MIR::FValue* InputValue = Emitter.Input(&Input);
+
+	UE_MIR_CHECKPOINT();
+
+	MIR::FValue* MinValue = Emitter.DefaultInputToFloatScalar(&Min, MinDefault).Input(&Min);
+	MIR::FValue* MaxValue = Emitter.DefaultInputToFloatScalar(&Max, MaxDefault).Input(&Max);
+
+	UE_MIR_CHECKPOINT();
+
+	MIR::FValue* OutputValue = nullptr;
+	if (ClampMode == CMODE_Clamp)
+	{
+		OutputValue = Emitter.EmitOperator(MIR::TO_Clamp, InputValue, MinValue, MaxValue);
+	}
+	else if (ClampMode == CMODE_ClampMin)
+	{
+		OutputValue = Emitter.EmitOperator(MIR::BO_Max, InputValue, MinValue);
+	}
+	else if (ClampMode == CMODE_ClampMax)
+	{
+		OutputValue = Emitter.EmitOperator(MIR::BO_Min, InputValue, MaxValue);
+	}
+
+	UE_MIR_CHECKPOINT();
+
+	Emitter.Output(0, OutputValue);
 }
 
 void UMaterialExpressionLinearInterpolate::Build(UE::MIR::FEmitter& Emitter)

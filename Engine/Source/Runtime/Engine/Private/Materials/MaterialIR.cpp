@@ -168,9 +168,19 @@ bool FValue::IsFalse() const
 	return Constant && Constant->IsBool() && Constant->Boolean == false;
 }
 
-bool FValue::IsExactlyZero() const
+bool FValue::AreAllExactlyZero() const
 {
-	if (const MIR::FConstant* Constant = As<MIR::FConstant>())
+	if (const MIR::FDimensional* Dimensional = As<MIR::FDimensional>())
+	{
+		for (const MIR::FValue* Component : Dimensional->GetComponents())
+		{
+			if (!Component->AreAllExactlyZero())
+			{
+				return false;
+			}
+		}
+	}
+	else if (const MIR::FConstant* Constant = As<MIR::FConstant>())
 	{
 		return (Constant->IsInteger() && Constant->Integer == 0)
 			|| (Constant->IsFloat() && Constant->Float == 0.0f);
@@ -178,9 +188,19 @@ bool FValue::IsExactlyZero() const
 	return false;
 }
 
-bool FValue::IsNearlyZero() const
+bool FValue::AreAllNearlyZero() const
 {
-	if (const MIR::FConstant* Constant = As<MIR::FConstant>())
+	if (const MIR::FDimensional* Dimensional = As<MIR::FDimensional>())
+	{
+		for (const MIR::FValue* Component : Dimensional->GetComponents())
+		{
+			if (!Component->AreAllNearlyZero())
+			{
+				return false;
+			}
+		}
+	}
+	else if (const MIR::FConstant* Constant = As<MIR::FConstant>())
 	{
 		return (Constant->IsInteger() && Constant->Integer == 0)
 			|| (Constant->IsFloat() && FMath::IsNearlyZero(Constant->Float));
@@ -188,9 +208,19 @@ bool FValue::IsNearlyZero() const
 	return false;
 }
 
-bool FValue::IsExactlyOne() const
+bool FValue::AreAllExactlyOne() const
 {
-	if (const MIR::FConstant* Constant = As<MIR::FConstant>())
+	if (const MIR::FDimensional* Dimensional = As<MIR::FDimensional>())
+	{
+		for (const MIR::FValue* Component : Dimensional->GetComponents())
+		{
+			if (!Component->AreAllExactlyOne())
+			{
+				return false;
+			}
+		}
+	}
+	else if (const MIR::FConstant* Constant = As<MIR::FConstant>())
 	{
 		return (Constant->IsInteger() && Constant->Integer == 1)
 			|| (Constant->IsFloat() && Constant->Float == 1.0f);
@@ -198,9 +228,19 @@ bool FValue::IsExactlyOne() const
 	return false;
 }
 
-bool FValue::IsNearlyOne() const
+bool FValue::AreAllNearlyOne() const
 {
-	if (const MIR::FConstant* Constant = As<MIR::FConstant>())
+	if (const MIR::FDimensional* Dimensional = As<MIR::FDimensional>())
+	{
+		for (const MIR::FValue* Component : Dimensional->GetComponents())
+		{
+			if (!Component->AreAllNearlyOne())
+			{
+				return false;
+			}
+		}
+	}
+	else if (const MIR::FConstant* Constant = As<MIR::FConstant>())
 	{
 		return (Constant->IsInteger() && Constant->Integer == 1)
 			|| (Constant->IsFloat() && FMath::IsNearlyEqual(Constant->Float, 1.0f));
@@ -391,6 +431,11 @@ bool IsBitOperator(EOperator Op)
 	return Op == UO_Not || (Op >= BO_Or && Op <= BO_Xor);
 }
 
+bool IsUnaryOperator(EOperator Op)
+{
+	return Op >= UO_FirstUnaryOperator && Op < BO_FirstBinaryOperator;
+}
+
 bool IsBinaryOperator(EOperator Op)
 {
 	return Op >= BO_FirstBinaryOperator && Op < TO_FirstTernaryOperator;
@@ -405,57 +450,56 @@ const TCHAR* OperatorToString(EOperator Op)
 {
 	switch (Op)
 	{
-		case O_Invalid: return TEXT("Invalid");
-
-		/* Unary Arithmetic */
+		// Note: sorted alphabetically
+		case BO_Add: return TEXT("Add");
+		case BO_And: return TEXT("And");
+		case BO_Cross: return TEXT("Cross");
+		case BO_Divide: return TEXT("Divide");
+		case BO_Dot: return TEXT("Dot");
+		case BO_Equals: return TEXT("Equals");
+		case BO_Fmod: return TEXT("Fmod");
+		case BO_GreaterThan: return TEXT("GreaterThan");
+		case BO_GreaterThanOrEquals: return TEXT("GreaterThanOrEquals");
+		case BO_LessThan: return TEXT("LessThan");
+		case BO_LessThanOrEquals: return TEXT("LessThanOrEquals");
+		case BO_Max: return TEXT("Max");
+		case BO_Min: return TEXT("Min");
+		case BO_Multiply: return TEXT("Multiply");
+		case BO_NotEquals: return TEXT("NotEquals");
+		case BO_Or: return TEXT("Or");
+		case BO_Subtract: return TEXT("Subtract");
+		case BO_Xor: return TEXT("Xor");
+		case TO_Clamp: return TEXT("Clamp");
+		case TO_Lerp: return TEXT("Lerp");
+		case TO_Smoothstep: return TEXT("Smoothstep");
 		case UO_Abs: return TEXT("Abs");
-		case UO_ACos: return TEXT("Arccosine");
-		case UO_ASin: return TEXT("Arcsine");
-		case UO_ATan: return TEXT("Arctangent");
+		case UO_ACos: return TEXT("ACos");
+		case UO_ASin: return TEXT("ASin");
+		case UO_ATan: return TEXT("ATan");
 		case UO_Ceil: return TEXT("Ceil");
-		case UO_Cos: return TEXT("Cosine");
+		case UO_Cos: return TEXT("Cos");
 		case UO_Exponential: return TEXT("Exponential");
 		case UO_Exponential2: return TEXT("Exponential2");
 		case UO_Floor: return TEXT("Floor");
 		case UO_Frac: return TEXT("Frac");
 		case UO_Length: return TEXT("Length");
 		case UO_Logarithm: return TEXT("Logarithm");
-		case UO_Logarithm2: return TEXT("Logarithm2");
 		case UO_Logarithm10: return TEXT("Logarithm10");
+		case UO_Logarithm2: return TEXT("Logarithm2");
+		case UO_Negate: return TEXT("Negate");
+		case UO_Not: return TEXT("Not");
 		case UO_Round: return TEXT("Round");
 		case UO_Saturate: return TEXT("Saturate");
-		case UO_Sin: return TEXT("Sine");
+		case UO_Sin: return TEXT("Sin");
 		case UO_Sqrt: return TEXT("Sqrt");
-		case UO_Tan: return TEXT("Tangent");
+		case UO_Tan: return TEXT("Tan");
 		case UO_Truncate: return TEXT("Truncate");
 
-		/* Binary Comparisons */
-		case BO_GreaterThan: return TEXT("GreaterThan");
-		case BO_GreaterThanOrEquals: return TEXT("GreaterThanOrEquals");
-		case BO_LessThan: return TEXT("LowerThan");
-		case BO_LessThanOrEquals: return TEXT("LowerThanOrEquals");
-		case BO_Equals: return TEXT("Equals");
-		case BO_NotEquals: return TEXT("NotEquals");
-	
-		/* Binary Arithmetic */
-		case BO_Add: return TEXT("Add");
-		case BO_Fmod: return TEXT("Fmod");
-		case BO_Subtract: return TEXT("Subtract");
-		case BO_Multiply: return TEXT("Multiply");
-		case BO_Divide: return TEXT("Divide");
-		case BO_Min: return TEXT("Min");
-		case BO_Max: return TEXT("Max");
-
-		/* Binary Intrinsic Operators */
-		case BO_Dot: return TEXT("DotProduct");
-		case BO_Cross: return TEXT("CrossProduct");
-		
-		/* Ternary Arithmetic */
-		case TO_Lerp: return TEXT("Lerp");
-		case TO_Smoothstep: return TEXT("Smoothstep");
-
-		default: UE_MIR_UNREACHABLE();
+		case O_Invalid: return TEXT("Invalid");
+		case OperatorCount: UE_MIR_UNREACHABLE();
 	}
+
+	return TEXT("???");
 }
 
 } // namespace UE::MIR

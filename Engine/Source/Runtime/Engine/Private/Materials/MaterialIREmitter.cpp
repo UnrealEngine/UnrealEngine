@@ -821,7 +821,6 @@ static TOptional<T> FoldScalarArithmeticOperator(FEmitter* Emitter, EOperator Op
 				{
 					return FMath::RoundToDouble(A);
 				}
-			case UO_Saturate: return FMath::Min<T>(1.0f, FMath::Max<T>(0.0f, A));
 			case UO_Sin: return FMath::Sin(A);
 			case UO_Sqrt: return FMath::Sqrt(A);
 			case UO_Tan: return FMath::Tan(A);
@@ -837,31 +836,44 @@ static TOptional<T> FoldScalarArithmeticOperator(FEmitter* Emitter, EOperator Op
 			case BO_Fmod: return FGenericPlatformMath::Fmod(A, B);
 			case TO_Lerp: return FMath::Lerp<T>(A, B, C);
 			case TO_Smoothstep: return FMath::SmoothStep<T>(A, B, C);
+			default: break;
 		}
 	}
 
 	switch (Operator)
 	{
+		case UO_Abs: return FGenericPlatformMath::Abs<T>(A);
 		case UO_Negate: return -A;
+		case UO_Saturate: return FMath::Clamp(A, T(0), T(1));
 		case BO_Add: return A + B;
 		case BO_Subtract: return A - B;
 		case BO_Multiply: return A * B;
 		case BO_Divide: return A / B;
 		case BO_Min: return FMath::Min<T>(A, B);
 		case BO_Max: return FMath::Max<T>(A, B);
-		case UO_Abs: return FGenericPlatformMath::Abs<T>(A);
+		case TO_Clamp: return FMath::Clamp(A, B, C);
 		default: UE_MIR_UNREACHABLE();
 	}
 }
 
-static FValue* TryFoldOperatorScalar(FEmitter* Emitter, EOperator Op, FValue* A, FValue* B, FValue* C)
+// It tries to apply a known identity of specified operator, e.g. "x + 0 = x ∀ x ∈ R".
+// If it returns a value, the operation has been "folded" and the returned value is the
+// result (in the example above, it would return "x").
+// If it returns null, the end result could not be inferred, but the operator could have
+// still been changed to some other (with lower complexity). For example "clamp(x, 0, 1)"
+// will change to "saturate(x)".
+static FValue* TrySimplifyOperator(FEmitter* Emitter, EOperator& Op, FValue*& A, FValue*& B, FValue*& C)
 {
-	FPrimitiveTypePtr PrimitiveType = A->Type->AsPrimitive();
-
-	// Check whether we can fold the operation based on identies (e.g. "x + 0 = x ∀ x ∈ R").
-	// These simplifications don't requre that both lhs and rhs are constant.
 	switch (Op)
 	{
+		/* Unary Operators */
+		case UO_Length:
+			if (A->Type->AsScalar())
+			{
+				Op = UO_Abs;
+			}
+			break;
+
 		/* Binary Comparisons */
 		case BO_GreaterThan:
 		case BO_LessThan:
@@ -881,24 +893,24 @@ static FValue* TryFoldOperatorScalar(FEmitter* Emitter, EOperator Op, FValue* A,
 			}
 			break;
 
-		/* Arithmetic */
+		/* Binary Arithmetic */
 		case BO_Add:
-			if (A->IsNearlyZero())
+			if (A->AreAllNearlyZero())
 			{
 				return B;
 			}
-			else if (B->IsNearlyZero())
+			else if (B->AreAllNearlyZero())
 			{
 				return A;
 			}
 			break;
 
 		case BO_Subtract:
-			if (B->IsNearlyZero())
+			if (B->AreAllNearlyZero())
 			{
 				return A;
 			}
-			else if (A->IsNearlyZero())
+			else if (A->AreAllNearlyZero())
 			{
 				// return Emitter->EmitUnaryOperator(UO_Minus, Rhs);
 				UE_MIR_TODO();
@@ -906,58 +918,60 @@ static FValue* TryFoldOperatorScalar(FEmitter* Emitter, EOperator Op, FValue* A,
 			break;
 
 		case BO_Multiply:
-			if (A->IsNearlyZero() || B->IsNearlyOne())
+			if (A->AreAllNearlyZero() || B->AreAllNearlyOne())
 			{
 				return A;
 			}
-			else if (A->IsNearlyOne() || B->IsNearlyZero())
+			else if (A->AreAllNearlyOne() || B->AreAllNearlyZero())
 			{
 				return B;
 			}
 			break;
 
 		case BO_Divide:
-			if (A->IsNearlyZero() || B->IsNearlyOne())
+			if (A->AreAllNearlyZero() || B->AreAllNearlyOne())
 			{
 				return A;
 			}
 			break;
+		
+		case TO_Clamp:
+			if (B->AreAllNearlyZero() && C->AreAllNearlyOne())
+			{
+				Op = UO_Saturate;
+				B = nullptr;
+				C = nullptr;
+			}
+			break;
 
 		case TO_Lerp:
-			break; // todo
-
-		case TO_Smoothstep:
-			break; // todo
-
-		/* No simplifications for these operations */
-		case BO_Fmod:
-		case BO_Max:
-		case BO_Min:
-		case UO_Abs:
-		case UO_ACos:
-		case UO_ASin:
-		case UO_ATan:
-		case UO_Ceil:
-		case UO_Cos:
-		case UO_Exponential:
-		case UO_Exponential2:
-		case UO_Floor:
-		case UO_Frac:
-		case UO_Logarithm:
-		case UO_Logarithm10:
-		case UO_Logarithm2:
-		case UO_Negate:
-		case UO_Not:
-		case UO_Round:
-		case UO_Saturate:
-		case UO_Sin:
-		case UO_Sqrt:
-		case UO_Tan:
-		case UO_Truncate:
+			if (C->AreAllNearlyZero())
+			{
+				return A;
+			}
+			else if (C->AreAllNearlyOne())
+			{
+				return B;
+			}
 			break;
 
 		default:
-			UE_MIR_UNREACHABLE();
+			break;
+	}
+
+	return nullptr;
+}
+
+// Tries to fold (statically evaluate) the operator, assuming that the arguments are all scalar.
+// It returns either the result of the operator or null if it could not be folded.
+static FValue* TryFoldOperatorScalar(FEmitter* Emitter, EOperator Op, FValue* A, FValue* B, FValue* C)
+{
+	FPrimitiveTypePtr PrimitiveType = A->Type->AsPrimitive();
+
+	// Try to simplify the operator. This could potentially change Op, A, B and C.
+	if (FValue* Simplified = TrySimplifyOperator(Emitter, Op, A, B, C))
+	{
+		return Simplified;
 	}
 
 	// Verify that both lhs and rhs are constants, otherwise we cannot fold the operation.
@@ -1116,13 +1130,14 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		S[BO_Xor] 					= BinaryLogical;
 		S[BO_Dot] 					= { { OT_Arithmetic | OT_NotMatrix, OT_SameAsFirstArgument }, ORT_FirstArgumentTypeToScalar };
 		S[BO_Cross] 				= { { OT_Arithmetic | OT_Vector3, OT_SameAsFirstArgument }, ORT_FirstArgumentType };
+		S[TO_Clamp]					= TernaryArithmetic;
 		S[TO_Lerp] 					= TernaryArithmetic;
 		S[TO_Smoothstep]			= TernaryArithmetic;
 		return S;
 	} ();
 	return &Signatures[Op];
 }
-
+ 
 /// Validates that the types of the arguments are valid for specified operator.
 /// If valid, it returns the type of the result. Otherwise if it is not valid, it returns nullptr.
 static FPrimitiveTypePtr ValidateOperatorAndGetResultType(FEmitter* Emitter, EOperator Op, FValue* A, FValue* B, FValue* C)
@@ -1244,7 +1259,7 @@ static FPrimitiveTypePtr ValidateOperatorAndGetResultType(FEmitter* Emitter, EOp
 /// 	op(v, w) == [op(v_0, w_0), ..., op(v_n, w_n)]
 static bool IsComponentwiseOperator(EOperator Op)
 {
-	return Op != BO_Dot && Op != BO_Cross && Op != UO_Length;
+	return Op != BO_Dot && Op != BO_Cross;
 }
 
 /// Tries to fold the operator by applying the operator componentwise on arguments components.
@@ -1463,7 +1478,13 @@ FValue* FEmitter::EmitOperator(EOperator Op, FValue* A, FValue* B, FValue* C)
 		return FPoison::Get();
 	}
 
-	// Try folding the operator folding first.
+	// Try to apply some operator identity to simplify the operator.
+	if (FValue* Simplified = TrySimplifyOperator(this, Op, A, B, C))
+	{
+		return Simplified;
+	}
+
+	// Try folding the operator first.
 	if (FValue* FoldedValue = TryFoldOperator(this, Op, A, B, C, ResultType))
 	{
 		return FoldedValue;

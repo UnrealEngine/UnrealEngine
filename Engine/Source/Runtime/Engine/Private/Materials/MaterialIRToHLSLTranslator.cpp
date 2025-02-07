@@ -140,30 +140,30 @@ static const TCHAR* GetHLSLTypeString(EMaterialValueType Type)
 {
 	switch (Type)
 	{
-	case MCT_Float1: return TEXT("MaterialFloat");
-	case MCT_Float2: return TEXT("MaterialFloat2");
-	case MCT_Float3: return TEXT("MaterialFloat3");
-	case MCT_Float4: return TEXT("MaterialFloat4");
-	case MCT_Float: return TEXT("MaterialFloat");
-	case MCT_Texture2D: return TEXT("texture2D");
-	case MCT_TextureCube: return TEXT("textureCube");
-	case MCT_Texture2DArray: return TEXT("texture2DArray");
-	case MCT_VolumeTexture: return TEXT("volumeTexture");
-	case MCT_StaticBool: return TEXT("static bool");
-	case MCT_Bool:  return TEXT("bool");
-	case MCT_MaterialAttributes: return TEXT("FMaterialAttributes");
-	case MCT_TextureExternal: return TEXT("TextureExternal");
-	case MCT_TextureVirtual: return TEXT("TextureVirtual");
-	case MCT_VTPageTableResult: return TEXT("VTPageTableResult");
-	case MCT_ShadingModel: return TEXT("uint");
-	case MCT_UInt: return TEXT("uint");
-	case MCT_UInt1: return TEXT("uint");
-	case MCT_UInt2: return TEXT("uint2");
-	case MCT_UInt3: return TEXT("uint3");
-	case MCT_UInt4: return TEXT("uint4");
-	case MCT_Substrate: return TEXT("FSubstrateData");
-	case MCT_TextureCollection: return TEXT("FResourceCollection");
-	default: return TEXT("unknown");
+		case MCT_Float1: return TEXT("MaterialFloat");
+		case MCT_Float2: return TEXT("MaterialFloat2");
+		case MCT_Float3: return TEXT("MaterialFloat3");
+		case MCT_Float4: return TEXT("MaterialFloat4");
+		case MCT_Float: return TEXT("MaterialFloat");
+		case MCT_Texture2D: return TEXT("texture2D");
+		case MCT_TextureCube: return TEXT("textureCube");
+		case MCT_Texture2DArray: return TEXT("texture2DArray");
+		case MCT_VolumeTexture: return TEXT("volumeTexture");
+		case MCT_StaticBool: return TEXT("static bool");
+		case MCT_Bool:  return TEXT("bool");
+		case MCT_MaterialAttributes: return TEXT("FMaterialAttributes");
+		case MCT_TextureExternal: return TEXT("TextureExternal");
+		case MCT_TextureVirtual: return TEXT("TextureVirtual");
+		case MCT_VTPageTableResult: return TEXT("VTPageTableResult");
+		case MCT_ShadingModel: return TEXT("uint");
+		case MCT_UInt: return TEXT("uint");
+		case MCT_UInt1: return TEXT("uint");
+		case MCT_UInt2: return TEXT("uint2");
+		case MCT_UInt3: return TEXT("uint3");
+		case MCT_UInt4: return TEXT("uint4");
+		case MCT_Substrate: return TEXT("FSubstrateData");
+		case MCT_TextureCollection: return TEXT("FResourceCollection");
+		default: return TEXT("unknown");
 	};
 }
 
@@ -274,7 +274,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
             
 			if (Instr->NumUsers >= 1)
 			{
-                FString LocalStr = FString::Printf(TEXT("l%d"), NumLocals);
+                FString LocalStr = FString::Printf(TEXT("_%d"), NumLocals);
                 ++NumLocals;
 
                 Printer << LowerType(Instr->Type) << TEXT(" ") << LocalStr;
@@ -454,18 +454,16 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			const TCHAR* OpString;
 			switch (Operator->Op)
 			{
+				case MIR::BO_Add: OpString = TEXT(" + "); break;
+				case MIR::BO_Divide: OpString = TEXT(" / "); break;
+				case MIR::BO_Equals: OpString = TEXT("=="); break;
 				case MIR::BO_GreaterThan: OpString = TEXT(">"); break;
 				case MIR::BO_GreaterThanOrEquals: OpString = TEXT(">="); break;
 				case MIR::BO_LessThan: OpString = TEXT("<"); break;
 				case MIR::BO_LessThanOrEquals: OpString = TEXT("<="); break;
-				case MIR::BO_Equals: OpString = TEXT("=="); break;
-				case MIR::BO_NotEquals: OpString = TEXT("!="); break;
-				
-				case MIR::BO_Add: OpString = TEXT(" + "); break;
-				case MIR::BO_Subtract: OpString = TEXT(" - "); break;
 				case MIR::BO_Multiply: OpString = TEXT(" * "); break;
-				case MIR::BO_Divide: OpString = TEXT(" / "); break;
-
+				case MIR::BO_NotEquals: OpString = TEXT("!="); break;
+				case MIR::BO_Subtract: OpString = TEXT(" - "); break;
 				default: UE_MIR_UNREACHABLE();
 			}
 			Printer << OpString;
@@ -477,33 +475,34 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			const TCHAR* OpString;
 			switch (Operator->Op)
 			{
+				case MIR::TO_Clamp: OpString = TEXT("clamp"); break;
+				case MIR::BO_Cross: OpString = TEXT("cross"); break;
+				case MIR::BO_Dot: OpString = TEXT("dot"); break;
+				case MIR::BO_Fmod: OpString = TEXT("fmod"); break;
+				case MIR::BO_Max: OpString = TEXT("max"); break;
+				case MIR::BO_Min: OpString = TEXT("min"); break;
+				case MIR::TO_Lerp: OpString = TEXT("lerp"); break;
+				case MIR::TO_Smoothstep: OpString = TEXT("smoothstep"); break;
 				case MIR::UO_Abs: OpString = TEXT("abs"); break;
 				case MIR::UO_ACos: OpString = TEXT("acos"); break;
 				case MIR::UO_ASin: OpString = TEXT("asin"); break;
 				case MIR::UO_ATan: OpString = TEXT("atan"); break;
 				case MIR::UO_Ceil: OpString = TEXT("ceil"); break;
 				case MIR::UO_Cos: OpString = TEXT("cos"); break;
+				case MIR::UO_Exponential: OpString = TEXT("exp"); break;
+				case MIR::UO_Exponential2: OpString = TEXT("exp2"); break;
 				case MIR::UO_Floor: OpString = TEXT("floor"); break;
 				case MIR::UO_Frac: OpString = TEXT("frac"); break;
 				case MIR::UO_Length: OpString = TEXT("length"); break;
+				case MIR::UO_Logarithm: OpString = TEXT("log"); break;
+				case MIR::UO_Logarithm10: OpString = TEXT("log10"); break;
+				case MIR::UO_Logarithm2: OpString = TEXT("log2"); break;
+				case MIR::UO_Round: OpString = TEXT("round"); break;
 				case MIR::UO_Saturate: OpString = TEXT("saturate"); break;
 				case MIR::UO_Sin: OpString = TEXT("sin"); break;
 				case MIR::UO_Sqrt: OpString = TEXT("sqrt"); break;
 				case MIR::UO_Tan: OpString = TEXT("tan"); break;
 				case MIR::UO_Truncate: OpString = TEXT("trunc"); break;
-				case MIR::UO_Exponential: OpString = TEXT("exp"); break;
-				case MIR::UO_Exponential2: OpString = TEXT("exp2"); break;
-				case MIR::UO_Logarithm: OpString = TEXT("log"); break;
-				case MIR::UO_Logarithm2: OpString = TEXT("log2"); break;
-				case MIR::UO_Logarithm10: OpString = TEXT("log10"); break;
-				case MIR::UO_Round: OpString = TEXT("round"); break;
-				case MIR::BO_Fmod: OpString = TEXT("fmod"); break;
-				case MIR::BO_Min: OpString = TEXT("min"); break;
-				case MIR::BO_Max: OpString = TEXT("max"); break;
-				case MIR::BO_Dot: OpString = TEXT("dot"); break;
-				case MIR::BO_Cross: OpString = TEXT("cross"); break;
-				case MIR::TO_Lerp: OpString = TEXT("lerp"); break;
-				case MIR::TO_Smoothstep: OpString = TEXT("smoothstep"); break;
 				default: UE_MIR_UNREACHABLE();
 			}
 

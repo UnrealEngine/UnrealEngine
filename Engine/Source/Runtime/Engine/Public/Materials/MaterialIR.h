@@ -90,16 +90,16 @@ struct FValue
 	bool IsFalse() const;
 
 	// Returns whether this value is arithmetic and exactly zero.
-	bool IsExactlyZero() const;
+	bool AreAllExactlyZero() const;
 
 	// Returns whether this value is arithmetic and approximately zero.
-	bool IsNearlyZero() const;
+	bool AreAllNearlyZero() const;
 
 	// Returns whether this value is arithmetic and exactly one.
-	bool IsExactlyOne() const;
+	bool AreAllExactlyOne() const;
 
 	// Returns whether this value is arithmetic and approximately one.
-	bool IsNearlyOne() const;
+	bool AreAllNearlyOne() const;
 	
 	// Returns this value's textures if it has one (nullptr otherwise).
 	TOptional<TPair<UTexture*, EMaterialSamplerType>> GetTexture();
@@ -365,7 +365,8 @@ enum EOperator
 	/* Ternary Arithmetic Operators */
 	TO_FirstTernaryOperator,
 
-	TO_Lerp = TO_FirstTernaryOperator,
+	TO_Clamp = TO_FirstTernaryOperator,
+	TO_Lerp,
 	TO_Smoothstep,
 
 	OperatorCount,
@@ -378,7 +379,7 @@ bool IsComparisonOperator(EOperator Op);
 bool IsBitOperator(EOperator Op);
 
 //
-bool IsBinaryOperator(EOperator Op);
+bool IsUnaryOperator(EOperator Op);
 
 //
 bool IsBinaryOperator(EOperator Op);
