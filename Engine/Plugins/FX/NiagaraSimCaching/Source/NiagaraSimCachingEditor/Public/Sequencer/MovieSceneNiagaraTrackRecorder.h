@@ -71,6 +71,7 @@ private:
 	bool			bRecordedFirstFrame = false;
 	bool			bRecordingEnabled = false;
 	bool			bRequestFinalize = false;
+	FFrameNumber	LastRecordedFrame;
 	FFrameNumber	RecordingFrameNumber;
 	FDelegateHandle	PostEditorTickHandle;
 

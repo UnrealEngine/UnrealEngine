@@ -71,6 +71,19 @@ struct NIAGARASIMCACHING_API FMovieSceneNiagaraCacheParams : public FMovieSceneB
 	/** What should the effect do when the cache section is stretched? */
 	UPROPERTY(EditAnywhere, Category="SimCache")
 	ENiagaraSimCacheSectionStretchMode SectionStretchMode = ENiagaraSimCacheSectionStretchMode::TimeDilate;
+
+#if WITH_EDITORONLY_DATA 
+	/** True if the cache should be recorded at a rate that is slower than the sequencer play rate. */
+	UPROPERTY(EditAnywhere, Category = "Cache", meta = (InlineEditConditionToggle))
+	bool bOverrideRecordRate = false;
+
+	/** The rate at which the cache should be recorded. Will be ignored if the sequence plays at a lower rate than this number.
+	 * This option is useful if you need to play the sequence at a very high fps for simulation stability (e.g. 240fps), but then later want to play back the cache at a normal rate (e.g. 24fps).
+	 * Please note that using this option might result in rendering artifacts for things like motion blur, velocity interpolation or inconsistent grid data in fluids, due to the dropped cache frames. 
+	 */
+	UPROPERTY(EditAnywhere, Category = "Cache", meta = (EditCondition = "bOverrideRecordRate"))
+	float CacheRecordRateFPS = 24.0f;
+#endif
 };
 
 /**

@@ -203,7 +203,21 @@ void UMovieSceneNiagaraTrackRecorder::RecordSampleImpl(const FQualifiedFrameTime
 	const FFrameRate TickResolution = MovieScene->GetTickResolution();
 	RecordingFrameNumber = CurrentFrameTime.ConvertTo(TickResolution).FloorToFrame();
 
-	bRecordingEnabled = !RecordRange.IsSet() || (RecordingFrameNumber >= RecordRange->GetLowerBoundValue() && RecordingFrameNumber < RecordRange->GetUpperBoundValue());
+	bool bRecordCurrentFrame = true;
+	if (NiagaraCacheSection.IsValid() && NiagaraCacheSection->Params.bOverrideRecordRate)
+	{
+		if (LastRecordedFrame.Value > 0 && NiagaraCacheSection->Params.CacheRecordRateFPS != 0)
+		{
+			double ElapsedTime = TickResolution.AsInterval() * (RecordingFrameNumber.Value - LastRecordedFrame.Value);
+			double DesiredTime = 1.0 / NiagaraCacheSection->Params.CacheRecordRateFPS;
+			if (ElapsedTime < DesiredTime && !FMath::IsNearlyEqual(ElapsedTime,DesiredTime))
+			{
+				bRecordCurrentFrame = false;
+			}
+		}
+	}
+
+	bRecordingEnabled = bRecordCurrentFrame && (!RecordRange.IsSet() || (RecordingFrameNumber >= RecordRange->GetLowerBoundValue() && RecordingFrameNumber < RecordRange->GetUpperBoundValue()));
 }
 
 void UMovieSceneNiagaraTrackRecorder::OnRecordFrame(float DeltaSeconds)
@@ -223,6 +237,8 @@ void UMovieSceneNiagaraTrackRecorder::OnRecordFrame(float DeltaSeconds)
 
 			// Expand the section to the new length
 			NiagaraCacheSection->SetEndFrame(RecordingFrameNumber);
+			
+			LastRecordedFrame = RecordingFrameNumber;
 		}
 
 		for (const FString& Warning : FeedbackContext.Warnings)
