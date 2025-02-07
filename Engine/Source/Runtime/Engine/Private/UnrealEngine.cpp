@@ -13417,7 +13417,6 @@ DEFINE_STAT(STAT_IntentionalHitch);
 DEFINE_STAT(STAT_DeferredTickTime);
 
 /** Input stat */
-DEFINE_STAT(STAT_InputTime);
 DEFINE_STAT(STAT_InputLatencyTime);
 
 /** HUD stat */
