@@ -90,7 +90,7 @@ namespace Jupiter.FunctionalTests.Storage
 		[TestMethod]
 		public async Task GetBlobRedirectAsync()
 		{
-			HttpResponseMessage result = await HttpClient!.GetAsync(new Uri($"api/v1/s/{TestRedirectNamespaceName}/{SmallFileHash}", UriKind.Relative));
+			HttpResponseMessage result = await HttpClient!.GetAsync(new Uri($"api/v1/s/{TestRedirectNamespaceName}/{SmallFileHash}?supportsRedirect=true", UriKind.Relative));
 			Assert.AreEqual(HttpStatusCode.Redirect, result.StatusCode);
 		}
 
@@ -273,7 +273,7 @@ namespace Jupiter.FunctionalTests.Storage
 		[TestMethod]
 		public async Task GetBlobRedirectAsync()
 		{
-			HttpResponseMessage result = await HttpClient!.GetAsync(new Uri($"api/v1/s/{TestRedirectNamespaceName}/{SmallFileHash}", UriKind.Relative));
+			HttpResponseMessage result = await HttpClient!.GetAsync(new Uri($"api/v1/s/{TestRedirectNamespaceName}/{SmallFileHash}?supportsRedirect=true", UriKind.Relative));
 			Assert.AreEqual(HttpStatusCode.Redirect, result.StatusCode);
 		}
 
@@ -329,7 +329,7 @@ namespace Jupiter.FunctionalTests.Storage
 		[TestMethod]
 		public async Task GetBlobRedirectAsync()
 		{
-			HttpResponseMessage result = await HttpClient!.GetAsync(new Uri($"api/v1/s/{TestRedirectNamespaceName}/{SmallFileHash}", UriKind.Relative));
+			HttpResponseMessage result = await HttpClient!.GetAsync(new Uri($"api/v1/s/{TestRedirectNamespaceName}/{SmallFileHash}?supportsRedirect=true", UriKind.Relative));
 			Assert.AreEqual(HttpStatusCode.Redirect, result.StatusCode);
 		}
 
