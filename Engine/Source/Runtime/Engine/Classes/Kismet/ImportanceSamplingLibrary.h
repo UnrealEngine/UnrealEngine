@@ -37,7 +37,7 @@ namespace EImportanceWeight
 USTRUCT(BlueprintType, meta = (HasNativeMake = "/Script/Engine.ImportanceSamplingLibrary.MakeImportanceTexture", HasNativeBreak = "/Script/Engine.ImportanceSamplingLibrary.BreakImportanceTexture"))
 struct FImportanceTexture
 {
-	GENERATED_BODY();
+	GENERATED_BODY()
 
 	// active texture dimensions, capped to 1024 x 1024
 	UPROPERTY()
@@ -57,10 +57,14 @@ struct FImportanceTexture
 	UPROPERTY()
 	TArray<float> ConditionalCDF;
 
+	UE_DEPRECATED(5.6, "FColor TextureData has been deprecated, use LinearTextureData")
+	UPROPERTY(Transient, meta = (DeprecatedProperty, DeprecationMessage = "Please use LinearTextureData instead."))
+	TArray<FColor> TextureData_DEPRECATED;
+	
 	// packed copy of MIP level data for filtered sampling (capped to 1024x1024)
 	// local copy seems better than allocating and copying the same data temporarily for each sample
-	UPROPERTY()
-	TArray<FColor> TextureData;
+	UPROPERTY(Transient)
+	TArray<FLinearColor> LinearTextureData;
 
 	// Original texture object for Break function
 	UPROPERTY()
@@ -72,13 +76,16 @@ struct FImportanceTexture
 
 public:
 	/* Default constructor, must Initialize before use */
-	FImportanceTexture() : Size(ForceInitToZero), NumMips(0), Texture(0), Weighting(EImportanceWeight::Luminance) {}
+	FImportanceTexture();
 
 	/* Constructor with initialization */
-	FImportanceTexture(UTexture2D *SourceTexture, TEnumAsByte<EImportanceWeight::Type> WeightingFunc)
-	{
-		Initialize(SourceTexture, WeightingFunc);
-	}
+	FImportanceTexture(UTexture2D *SourceTexture, TEnumAsByte<EImportanceWeight::Type> WeightingFunc);
+
+	FImportanceTexture(const FImportanceTexture& Other);
+	FImportanceTexture(FImportanceTexture&& Other);
+	FImportanceTexture& operator=(const FImportanceTexture& Other);
+	FImportanceTexture& operator=(FImportanceTexture&& Other);
+
 
 	/* Allocate and compute PDF arrays for a texture */
 	void Initialize(UTexture2D *SourceTexture, TEnumAsByte<EImportanceWeight::Type> WeightingFunc);
