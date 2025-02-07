@@ -2882,9 +2882,10 @@ struct FGameFeatureAssetStreamContext : public FGameFeaturePluginAssetStreamHand
 	TUniqueFunction<void(float)> OnProgress;
 	UE::GameFeatures::FResult Result = MakeValue();
 	TArray<UE::IoStore::FOnDemandInstallProgress> ProgressList;
+	TArray<UE::IoStore::FOnDemandInstallRequest> InstallRequests;
 	int32 PendingInstalls = 0;
 	bool bIsComplete = false;
-	TArray<UE::IoStore::FOnDemandInstallRequest> InstallRequests;
+	bool bIsCanceled = false;
 
 	FGameFeatureAssetStreamContext(FGameFeaturePluginStreamedAssetsRef&& InAssetRef)
 		: AssetRef(MoveTemp(InAssetRef))
@@ -2909,6 +2910,7 @@ struct FGameFeatureAssetStreamContext : public FGameFeaturePluginAssetStreamHand
 
 	virtual void Cancel() override
 	{
+		bIsCanceled = true;
 		for (UE::IoStore::FOnDemandInstallRequest& Request : InstallRequests)
 		{
 			Request.Cancel();
@@ -2922,7 +2924,7 @@ struct FGameFeatureAssetStreamContext : public FGameFeaturePluginAssetStreamHand
 
 	bool IsCanceled()
 	{
-		return Algo::AnyOf(InstallRequests, [](const UE::IoStore::FOnDemandInstallRequest& R) { return R.IsCancelled(); });
+		return bIsCanceled;
 	}
 
 	void SetComplete()
@@ -3115,8 +3117,8 @@ struct FGameFeatureAssetStreamContext : public FGameFeaturePluginAssetStreamHand
 
 	void Start(TArrayView<UE::IoStore::FOnDemandInstallArgs> InstallArgList, EGameFeatureAssetStreamPriority Priority)
 	{
-		UE::IoStore::FIoStoreOnDemandModule* IoStoreOnDemandModule = FModuleManager::Get().GetModulePtr<UE::IoStore::FIoStoreOnDemandModule>(TEXT("IoStoreOnDemand"));
-		if (!IoStoreOnDemandModule)
+		UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore();
+		if (!IoStore)
 		{
 			UE::GameFeatures::FResult ErrorResult = MakeError(FString::Printf(TEXT("%.*s%s"),
 				ErrorNamespace.Len(), ErrorNamespace.GetData(), TEXT("IoStoreOnDemand.ModuleNotFound")));
@@ -3136,8 +3138,8 @@ struct FGameFeatureAssetStreamContext : public FGameFeaturePluginAssetStreamHand
 
 		PendingInstalls = InstallArgList.Num();
 		ProgressList.Empty(PendingInstalls);
+		InstallRequests.Empty(PendingInstalls);
 
-		UE::IoStore::IOnDemandIoStore& IoStore = UE::IoStore::GetOnDemandIoStore();
 		for (UE::IoStore::FOnDemandInstallArgs& InstallArgs : InstallArgList)
 		{
 			const int32 RequestIndex = ProgressList.Emplace();
@@ -3148,7 +3150,7 @@ struct FGameFeatureAssetStreamContext : public FGameFeaturePluginAssetStreamHand
 
 			// TODO: convert Priority to IOStore priority here
 
-			InstallRequests.Add(IoStore.Install(MoveTemp(InstallArgs),
+			InstallRequests.Add(IoStore->Install(MoveTemp(InstallArgs),
 				[Context = SharedThis(this), RequestIndex](const UE::IoStore::FOnDemandInstallResult& OnDemandInstallResult)
 				{
 					Context->OnInstallComplete(OnDemandInstallResult, RequestIndex);

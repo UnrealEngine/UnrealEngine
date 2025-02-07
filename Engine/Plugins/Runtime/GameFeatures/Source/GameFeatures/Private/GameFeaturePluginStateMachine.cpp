@@ -1501,8 +1501,6 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 	FTSTicker::FDelegateHandle ProgressUpdateHandle;
 	FDelegateHandle GotContentStateHandle;
 
-	UE::IoStore::FIoStoreOnDemandModule* IoStoreOnDemandModule = nullptr;
-
 	// Required for callback lifetime safety
 	struct FIoStoreOnDemandContext
 	{
@@ -1550,7 +1548,6 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 		bPluginDownloaded = false;
 		PendingBundleDownloads.Empty();
 		ProgressTracker = nullptr;
-		IoStoreOnDemandModule = nullptr;
 
 		if (IoStoreOnDemandContext)
 		{
@@ -1672,8 +1669,8 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 			return;
 		}
 
-		IoStoreOnDemandModule = FModuleManager::Get().GetModulePtr<UE::IoStore::FIoStoreOnDemandModule>(TEXT("IoStoreOnDemand"));
-		if (!IoStoreOnDemandModule && !Result.HasError())
+		UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore();
+		if (!IoStore && !Result.HasError())
 		{
 			Result = GetErrorResult(TEXT("IoStoreOnDemand.ModuleNotFound"));
 			UpdateStateMachineImmediate();
@@ -1683,7 +1680,6 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 		IoStoreOnDemandContext = MakeShared<FIoStoreOnDemandContext>();
 		IoStoreOnDemandContext->PendingInstalls = MetaData.InstallBundlesWithAssetDependencies.Num();
 
-		UE::IoStore::IOnDemandIoStore& IoStore = UE::IoStore::GetOnDemandIoStore();
 		for (const FName InstallBundle : MetaData.InstallBundlesWithAssetDependencies)
 		{
 			UE::IoStore::FOnDemandInstallArgs InstallArgs;
@@ -1698,7 +1694,7 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 
 			// This should be pretty small, so not going to worry about progress here.
 			IoStoreOnDemandContext->InstallRequests.Add(
-				IoStore.Install(MoveTemp(InstallArgs),
+				IoStore->Install(MoveTemp(InstallArgs),
 				[this, LambdaOnDemandContext = IoStoreOnDemandContext](const UE::IoStore::FOnDemandInstallResult& OnDemandInstallResult)
 				{
 					if (!LambdaOnDemandContext->bStateValid)
@@ -2838,7 +2834,6 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 		bool bStateValid = true;
 	};
 
-	UE::IoStore::FIoStoreOnDemandModule* IoStoreOnDemandModule = nullptr;
 	TSharedPtr<FIoStoreOnDemandContext> IoStoreOnDemandContext;
 
 	UE::GameFeatures::FResult Result{ MakeValue() };
@@ -2848,8 +2843,6 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 	{
 		Result = MakeValue();
 		bComplete = false;
-
-		IoStoreOnDemandModule = nullptr;
 
 		if (IoStoreOnDemandContext)
 		{
@@ -2880,8 +2873,8 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 			return;
 		}
 
-		IoStoreOnDemandModule = FModuleManager::Get().GetModulePtr<UE::IoStore::FIoStoreOnDemandModule>(TEXT("IoStoreOnDemand"));
-		if (!IoStoreOnDemandModule)
+		UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore();
+		if (!IoStore)
 		{
 			Result = GetErrorResult(TEXT("IoStoreOnDemand.ModuleNotFound"));
 			return;
@@ -2905,7 +2898,6 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 		IoStoreOnDemandContext->Progress.Reserve(MetaData.InstallBundlesWithAssetDependencies.Num());
 
 		const TArray<EStreamingAssetInstallMode>& InstallModes = MaybeInstallModes.GetValue();
-		UE::IoStore::IOnDemandIoStore& IoStore = UE::IoStore::GetOnDemandIoStore();
 		for (int i = 0; const FName InstallBundle : MetaData.InstallBundlesWithAssetDependencies)
 		{
 			IoStoreOnDemandContext->Progress.Emplace(FIoStoreOnDemandProgress{InstallBundle});
@@ -2924,7 +2916,7 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 			InstallArgs.ContentHandle = UE::GameFeatures::GFPSharedInstallTracker.AddOnDemandContentHandle(
 				InstallBundle, UE::GameFeatures::EGFPInstallLevel::AssetStream);
 
-			IoStoreOnDemandContext->InstallRequests.Add(IoStore.Install(MoveTemp(InstallArgs),
+			IoStoreOnDemandContext->InstallRequests.Add(IoStore->Install(MoveTemp(InstallArgs),
 				// On Complete
 				[this, LambdaOnDemandContext = IoStoreOnDemandContext](const UE::IoStore::FOnDemandInstallResult& OnDemandInstallResult)
 				{
