@@ -26,6 +26,9 @@ class UPCGApplyHierarchySettings : public UPCGSettings
 {
 	GENERATED_BODY()
 
+public:
+	UPCGApplyHierarchySettings();
+
 	//~Begin UPCGSettings interface
 public:
 #if WITH_EDITOR
@@ -41,11 +44,13 @@ protected:
 	//~End UPCGSettings interface
 
 public:
+	/** Attributes that constitute a unique key representing the point. All attributes must be int32 at this time. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
-	FPCGAttributePropertyInputSelector PointIndexAttribute;
+	TArray<FPCGAttributePropertyInputSelector> PointKeyAttributes;
 
+	/** Attributes that constitute a unique key representing the point's parent in the hierarchy. All attributes must be int32 at this time. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
-	FPCGAttributePropertyInputSelector ParentIndexAttribute;
+	TArray<FPCGAttributePropertyInputSelector> ParentKeyAttributes;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	FPCGAttributePropertyInputSelector HierarchyDepthAttribute;
@@ -54,13 +59,13 @@ public:
 	FPCGAttributePropertyInputSelector RelativeTransformAttribute;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
-	EPCGApplyHierarchyOption ApplyParentRotation = EPCGApplyHierarchyOption::Always;
+	EPCGApplyHierarchyOption ApplyParentRotation;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "ApplyParentRotation==EPCGApplyHierarchyOption::OptInByAttribute||ApplyParentRotation==EPCGApplyHierarchyOption::OptOutByAttribute", EditConditionHides, PCG_Overridable))
 	FPCGAttributePropertyInputSelector ApplyParentRotationAttribute;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
-	EPCGApplyHierarchyOption ApplyParentScale = EPCGApplyHierarchyOption::Always;
+	EPCGApplyHierarchyOption ApplyParentScale;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "ApplyParentScale==EPCGApplyHierarchyOption::OptInByAttribute||ApplyParentScale==EPCGApplyHierarchyOption::OptOutByAttribute", EditConditionHides, PCG_Overridable))
 	FPCGAttributePropertyInputSelector ApplyParentScaleAttribute;
@@ -77,12 +82,11 @@ namespace PCGApplyHierarchyElement
 		UPCGBasePointData* OutputData = nullptr;
 		int OutputDataIndex = INDEX_NONE;
 		
+		TArray<TUniquePtr<const IPCGAttributeAccessor>> PointIndexAccessors;
+		TArray<TUniquePtr<const IPCGAttributeAccessorKeys>> PointIndexKeys;
 
-		TUniquePtr<const IPCGAttributeAccessor> PointIndexAccessor;
-		TUniquePtr<const IPCGAttributeAccessorKeys> PointIndexKeys;
-
-		TUniquePtr<const IPCGAttributeAccessor> ParentIndexAccessor;
-		TUniquePtr<const IPCGAttributeAccessorKeys> ParentIndexKeys;
+		TArray<TUniquePtr<const IPCGAttributeAccessor>> ParentIndexAccessors;
+		TArray<TUniquePtr<const IPCGAttributeAccessorKeys>> ParentIndexKeys;
 
 		FPCGAttributePropertyInputSelector HierarchyDepthSelector;
 		TUniquePtr<const IPCGAttributeAccessor> HierarchyDepthAccessor;

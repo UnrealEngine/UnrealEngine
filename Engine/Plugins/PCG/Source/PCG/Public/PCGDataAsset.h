@@ -7,6 +7,18 @@
 
 #include "PCGDataAsset.generated.h"
 
+namespace PCGLevelToAssetConstants
+{
+	const FName MaterialAttributeName = TEXT("Material");
+	const FName MeshAttributeName = TEXT("Mesh");
+	const FName HierarchyDepthAttributeName = TEXT("HierarchyDepth");
+	const FName ActorIndexAttributeName = TEXT("ActorIndex");
+	const FName ParentIndexAttributeName = TEXT("ParentIndex");
+	const FName RelativeTransformAttributeName = TEXT("RelativeTransform");
+	const FName IgnoreParentRotationAttributeName = TEXT("IgnoreParentRotation");
+	const FName IgnoreParentScaleAttributeName = TEXT("IgnoreParentScale");
+}
+
 /** Container for PCG data exported as standalone objects */
 UCLASS(hidecategories=Object, BlueprintType, ClassGroup=(Procedural))
 class PCG_API UPCGDataAsset : public UObject

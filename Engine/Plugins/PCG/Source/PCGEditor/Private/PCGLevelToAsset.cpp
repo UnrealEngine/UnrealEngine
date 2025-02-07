@@ -181,12 +181,12 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 	FBox AllActorBounds(EForceInit::ForceInit);
 
 	// Hardcoded attributes
-	const FName MaterialAttributeName = TEXT("Material");
-	const FName MeshAttributeName = TEXT("Mesh");
-	const FName HierarchyDepthAttributeName = TEXT("HierarchyDepth");
-	const FName ActorIndexAttributeName = TEXT("ActorIndex");
-	const FName ParentIndexAttributeName = TEXT("ParentIndex");
-	const FName RelativeTransformAttributeName = TEXT("RelativeTransform");
+	const FName& MaterialAttributeName = PCGLevelToAssetConstants::MaterialAttributeName;
+	const FName& MeshAttributeName = PCGLevelToAssetConstants::MeshAttributeName;
+	const FName& HierarchyDepthAttributeName = PCGLevelToAssetConstants::HierarchyDepthAttributeName;
+	const FName& ActorIndexAttributeName = PCGLevelToAssetConstants::ActorIndexAttributeName;
+	const FName& ParentIndexAttributeName = PCGLevelToAssetConstants::ParentIndexAttributeName;
+	const FName& RelativeTransformAttributeName = PCGLevelToAssetConstants::RelativeTransformAttributeName;
 
 	// Attribute setup on the points
 	FPCGMetadataAttribute<FSoftObjectPath>* MaterialAttribute = PointMetadata->CreateAttribute<FSoftObjectPath>(MaterialAttributeName, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);

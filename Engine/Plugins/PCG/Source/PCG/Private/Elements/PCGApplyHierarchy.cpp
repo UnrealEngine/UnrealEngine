@@ -2,6 +2,7 @@
 
 #include "Elements/PCGApplyHierarchy.h"
 
+#include "PCGDataAsset.h"
 #include "Data/PCGBasePointData.h"
 #include "Helpers/PCGAsync.h"
 #include "Metadata/PCGMetadataPartitionCommon.h"
@@ -9,6 +10,18 @@
 #include "Metadata/Accessors/PCGCustomAccessor.h"
 
 #define LOCTEXT_NAMESPACE "PCGApplyHierarchyElement"
+
+UPCGApplyHierarchySettings::UPCGApplyHierarchySettings()
+{
+	PointKeyAttributes.Emplace_GetRef().SetAttributeName(PCGLevelToAssetConstants::ActorIndexAttributeName);
+	ParentKeyAttributes.Emplace_GetRef().SetAttributeName(PCGLevelToAssetConstants::ParentIndexAttributeName);
+	HierarchyDepthAttribute.SetAttributeName(PCGLevelToAssetConstants::HierarchyDepthAttributeName);
+	RelativeTransformAttribute.SetAttributeName(PCGLevelToAssetConstants::RelativeTransformAttributeName);
+	ApplyParentRotation = EPCGApplyHierarchyOption::OptOutByAttribute;
+	ApplyParentRotationAttribute.SetAttributeName(PCGLevelToAssetConstants::IgnoreParentRotationAttributeName);
+	ApplyParentScale = EPCGApplyHierarchyOption::OptOutByAttribute;
+	ApplyParentScaleAttribute.SetAttributeName(PCGLevelToAssetConstants::IgnoreParentScaleAttributeName);
+}
 
 FPCGElementPtr UPCGApplyHierarchySettings::CreateElement() const
 {
@@ -82,21 +95,60 @@ bool FPCGApplyHierarchyElement::PrepareDataInternal(FPCGContext* InContext) cons
 			return true;
 		};
 
-		const FPCGAttributePropertyInputSelector PointIndexSelector = Settings->PointIndexAttribute.CopyAndFixLast(InputData);
-		if (!PrepareAccessorAndKeys(PointIndexSelector, OutState.PointIndexAccessor, OutState.PointIndexKeys))
+		auto PrepareAccessorAndKeysArray = [PrepareAccessorAndKeys, InputData](const TArray<FPCGAttributePropertyInputSelector>& InputSelectors, TArray<TUniquePtr<const IPCGAttributeAccessor>>& OutAccessors, TArray<TUniquePtr<const IPCGAttributeAccessorKeys>>& OutAccessorKeys) -> bool
+		{
+			for (const FPCGAttributePropertyInputSelector& InputSelector : InputSelectors)
+			{
+				const FPCGAttributePropertyInputSelector Selector = InputSelector.CopyAndFixLast(InputData);
+				TUniquePtr<const IPCGAttributeAccessor> Accessor;
+				TUniquePtr<const IPCGAttributeAccessorKeys> Keys;
+
+				if (PrepareAccessorAndKeys(Selector, Accessor, Keys))
+				{
+					OutAccessors.Add(std::move(Accessor));
+					OutAccessorKeys.Add(std::move(Keys));
+				}
+				else
+				{
+					return false;
+				}
+			}
+
+			return true;
+		};
+
+		if (Settings->PointKeyAttributes.IsEmpty() || Settings->ParentKeyAttributes.IsEmpty())
+		{
+			PCGLog::LogErrorOnGraph(LOCTEXT("RequiresAtLeastOneAttribute", "Both the point key attribute and parent key attribute require valid entries to perform the Apply Hierarchy operation."));
+			return EPCGTimeSliceInitResult::NoOperation;
+		}
+
+		if (!PrepareAccessorAndKeysArray(Settings->PointKeyAttributes, OutState.PointIndexAccessors, OutState.PointIndexKeys))
 		{
 			return EPCGTimeSliceInitResult::NoOperation;
 		}
 
-		const FPCGAttributePropertyInputSelector ParentIndexSelector = Settings->ParentIndexAttribute.CopyAndFixLast(InputData);
-		if (!PrepareAccessorAndKeys(ParentIndexSelector, OutState.ParentIndexAccessor, OutState.ParentIndexKeys))
+		if (!PrepareAccessorAndKeysArray(Settings->ParentKeyAttributes, OutState.ParentIndexAccessors, OutState.ParentIndexKeys))
 		{
 			return EPCGTimeSliceInitResult::NoOperation;
 		}
 
-		if (OutState.PointIndexKeys->GetNum() != OutState.ParentIndexKeys->GetNum())
+		const int NumKeys = OutState.PointIndexKeys[0] ? OutState.PointIndexKeys[0]->GetNum() : 0;
+		bool bHasCardinalityError = (NumKeys == 0);
+
+		for (const TUniquePtr<const IPCGAttributeAccessorKeys>& PointIndexKey : OutState.PointIndexKeys)
 		{
-			PCGLog::LogErrorOnGraph(LOCTEXT("CardinalityMismatch", "Point index and Parent index properties do not have the same cardinality."), Context);
+			bHasCardinalityError |= (!PointIndexKey || PointIndexKey->GetNum() != NumKeys);
+		}
+		
+		for (const TUniquePtr<const IPCGAttributeAccessorKeys>& ParentIndexKey : OutState.ParentIndexKeys)
+		{
+			bHasCardinalityError |= (!ParentIndexKey || ParentIndexKey->GetNum() != NumKeys);
+		}
+
+		if (bHasCardinalityError)
+		{
+			PCGLog::LogErrorOnGraph(LOCTEXT("CardinalityMismatch", "Point Key and Parent Key properties do not have the same cardinality."), Context);
 			return EPCGTimeSliceInitResult::NoOperation;
 		}
 
@@ -201,43 +253,82 @@ bool FPCGApplyHierarchyElement::ExecuteInternal(FPCGContext* InContext) const
 		if (!IterState.bParentMappingDone)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FPCGApplyHierarchyElement::Execute::ParentMapping);
-			TArray<int32> PointIndices;
-			TArray<int32> ParentIndices;
+			constexpr int32 KeySize = 4;
+			TArray<TArray<int32, TInlineAllocator<KeySize>>> PointKeys;
+			TArray<TArray<int32, TInlineAllocator<KeySize>>> ParentKeys;
 
-			PointIndices.SetNumUninitialized(IterState.PointIndexKeys->GetNum());
-			ParentIndices.SetNumUninitialized(IterState.ParentIndexKeys->GetNum());
+			constexpr int32 ChunkSize = 256;
 
-			auto GetPointIndexAndParentIndex = [&IterState, &PointIndices, &ParentIndices](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
+			auto InitializePointKeysAndParentKeys = [&IterState, &PointKeys, &ParentKeys]()
 			{
-				IterState.PointIndexAccessor->GetRange<int32>(MakeArrayView(&PointIndices[StartWriteIndex], Count), StartReadIndex, *IterState.PointIndexKeys, EPCGAttributeAccessorFlags::AllowConstructible);
-				IterState.ParentIndexAccessor->GetRange<int32>(MakeArrayView(&ParentIndices[StartWriteIndex], Count), StartReadIndex, *IterState.ParentIndexKeys, EPCGAttributeAccessorFlags::AllowConstructible);
+				const int32 NumAttributes = IterState.PointIndexKeys.Num();
+				const int32 NumKeys = IterState.PointIndexKeys[0]->GetNum();
+				// Initialize and set array sizes
+				PointKeys.SetNum(NumKeys);
+				ParentKeys.SetNum(NumKeys);
+
+				for (auto& PointKeyArray : PointKeys)
+				{
+					PointKeyArray.SetNumUninitialized(NumAttributes);
+				}
+
+				for (auto& ParentKeyArray : ParentKeys)
+				{
+					ParentKeyArray.SetNumUninitialized(NumAttributes);
+				}
+			};
+
+			auto GetPointKeysAndParentKeys = [&IterState, &PointKeys, &ParentKeys](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
+			{
+				TArray<int32, TInlineAllocator<ChunkSize>> LocalArray;
+				LocalArray.SetNumUninitialized(Count);
+
+				for(int PointKeyIndex = 0; PointKeyIndex < IterState.PointIndexAccessors.Num(); ++PointKeyIndex)
+				{
+					IterState.PointIndexAccessors[PointKeyIndex]->GetRange<int32>(LocalArray, StartReadIndex, *IterState.PointIndexKeys[PointKeyIndex], EPCGAttributeAccessorFlags::AllowConstructible);
+
+					for (int32 Index = 0; Index < Count; ++Index)
+					{
+						PointKeys[StartWriteIndex + Index][PointKeyIndex] = LocalArray[Index];
+					}
+				}
+
+				for (int ParentKeyIndex = 0; ParentKeyIndex < IterState.ParentIndexAccessors.Num(); ++ParentKeyIndex)
+				{
+					IterState.ParentIndexAccessors[ParentKeyIndex]->GetRange<int32>(LocalArray, StartReadIndex, *IterState.ParentIndexKeys[ParentKeyIndex], EPCGAttributeAccessorFlags::AllowConstructible);
+
+					for (int32 Index = 0; Index < Count; ++Index)
+					{
+						ParentKeys[StartWriteIndex + Index][ParentKeyIndex] = LocalArray[Index];
+					}
+				}
+
 				return Count;
 			};
 
 			FPCGAsync::AsyncProcessingOneToOneRangeEx(
 				&Context->AsyncState,
-				PointIndices.Num(),
-				[]() {},
-				GetPointIndexAndParentIndex,
+				IterState.PointIndexKeys[0]->GetNum(),
+				InitializePointKeysAndParentKeys,
+				GetPointKeysAndParentKeys,
 				/*bEnableTimeSlicing=*/false,
-				/*ChunkSize*/256);
+				ChunkSize);
 
-			TMap<int32, int32> PointIndexToIndexMap;
-			PointIndexToIndexMap.Reserve(PointIndices.Num());
-			for (int Index = 0; Index < PointIndices.Num(); ++Index)
+			TMap<TArray<int32, TInlineAllocator<KeySize>>, int32> PointKeysToIndexMap;
+			for (int Index = 0; Index < PointKeys.Num(); ++Index)
 			{
-				PointIndexToIndexMap.Add(PointIndices[Index], Index);
+				PointKeysToIndexMap.Add(PointKeys[Index], Index);
 			}
 
 			bool bHasPointsWithInvalidParent = false;
 
-			IterState.ParentIndices.SetNumUninitialized(ParentIndices.Num());
-			for (int Index = 0; Index < ParentIndices.Num(); ++Index)
+			IterState.ParentIndices.SetNumUninitialized(ParentKeys.Num());
+			for(int Index = 0; Index < ParentKeys.Num(); ++Index)
 			{
-				const int32 OriginalParentIndex = ParentIndices[Index];
-				if (OriginalParentIndex != INDEX_NONE)
+				const TArray<int32, TInlineAllocator<KeySize>>& OriginalParentKey = ParentKeys[Index];
+				if(!OriginalParentKey.Contains(INDEX_NONE))
 				{
-					const int32* ParentIndex = PointIndexToIndexMap.Find(ParentIndices[Index]);
+					const int32* ParentIndex = PointKeysToIndexMap.Find(ParentKeys[Index]);
 					if (ParentIndex)
 					{
 						IterState.ParentIndices[Index] = *ParentIndex;
@@ -250,7 +341,7 @@ bool FPCGApplyHierarchyElement::ExecuteInternal(FPCGContext* InContext) const
 				}
 				else
 				{
-					ParentIndices[Index] = INDEX_NONE;
+					IterState.ParentIndices[Index] = INDEX_NONE;
 				}
 			}
 
@@ -516,6 +607,12 @@ bool FPCGApplyHierarchyElement::ExecuteInternal(FPCGContext* InContext) const
 					FinishedFunc,
 					/*bEnableTimeSlicing=*/false);
 			}
+		}
+
+		// Finally, if we had nothing to do, we shouldn't return any points.
+		if (IterState.HierarchyPartitionOrder.IsEmpty())
+		{
+			IterState.OutputData->SetNumPoints(0);
 		}
 
 		return true;
