@@ -235,10 +235,16 @@ void FDecompressionTools::GetBonePose(const UAnimSequence* AnimSequence, const F
 
 void FDecompressionTools::GetBonePose_Additive(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, FLODPose& OutAnimationPoseData)
 {
+	// @TODO: Implement now that we have additive, only used for 'bForceUseRawData' for now.
+	// Below exists to prevent reading garbage / warnings about non-normalized rotations
+	GetBonePose(AnimSequence, ExtractionContext, OutAnimationPoseData);
 }
 
 void FDecompressionTools::GetBonePose_AdditiveMeshRotationOnly(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, FLODPose& OutAnimationPoseData)
 {
+	// @TODO: Implement now that we have additive, only used for 'bForceUseRawData' for now.
+	// Below exists to prevent reading garbage / warnings about non-normalized rotations
+	GetBonePose(AnimSequence, ExtractionContext, OutAnimationPoseData);
 }
 
 void FDecompressionTools::GetAnimationCurves(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, FBlendedCurve& OutCurves, bool bForceUseRawData)
@@ -347,6 +353,11 @@ void FDecompressionTools::DecompressPose(FLODPose& OutAnimationPoseData,
 	if (bIsMeshSpaceAdditive)
 	{
 		AnimatedCompactRotations.Init(false, NumLODBoneIndexes);
+		OutAnimationPoseData.Flags |= ELODPoseFlags::MeshSpaceAdditive;
+	}
+	else if (DecompressionContext.GetAdditiveType() == AAT_LocalSpaceBase)
+	{
+		OutAnimationPoseData.Flags |= ELODPoseFlags::LocalSpaceAdditive;
 	}
 
 	// Optimization: assuming first index is root bone. That should always be the case in Skeletons.

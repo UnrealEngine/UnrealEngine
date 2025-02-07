@@ -100,6 +100,30 @@ namespace UE::AnimNext
 		}
 	}
 
+	void ConvertPoseLocalToMesh(const FTransformArraySoAView& Input, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap)
+	{
+		const int32 NumLODBoneIndexes = LODBoneIndexToParentLODBoneIndexMap.Num();
+
+		for (int32 LODBoneIndex = 1; LODBoneIndex < NumLODBoneIndexes; ++LODBoneIndex)
+		{
+			const FBoneIndexType ParentLODBoneIndex = LODBoneIndexToParentLODBoneIndexMap[LODBoneIndex];
+			const FQuat MeshSpaceRotation = Input[ParentLODBoneIndex].GetRotation() * Input[LODBoneIndex].GetRotation();
+			Input.Rotations[LODBoneIndex] = MeshSpaceRotation;
+		}
+	}
+
+	void ConvertPoseMeshToLocal(const FTransformArraySoAView& Input, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap)
+	{
+		const int32 NumLODBoneIndexes = LODBoneIndexToParentLODBoneIndexMap.Num();
+
+		for (int32 LODBoneIndex = NumLODBoneIndexes - 1; LODBoneIndex > 0; --LODBoneIndex)
+		{
+			const FBoneIndexType ParentLODBoneIndex = LODBoneIndexToParentLODBoneIndexMap[LODBoneIndex];
+			const FQuat LocalSpaceRotation = Input[ParentLODBoneIndex].GetRotation().Inverse() * Input[LODBoneIndex].GetRotation();
+			Input.Rotations[LODBoneIndex] = LocalSpaceRotation;
+		}
+	}
+
 	void BlendWithIdentityAndAccumulate(const FTransformArraySoAView& Base, const FTransformArraySoAConstView& Additive, const float BlendWeight)
 	{
 		const int32 NumTransforms = Base.Num();
@@ -148,6 +172,17 @@ namespace UE::AnimNext
 			VectorStoreFloat3(VectorAdd(VectorLoadFloat3_W0(&Base.Translations[TransformIndex]), BlendedTranslation), &Base.Translations[TransformIndex]);
 			VectorStoreFloat3(VectorMultiply(VectorLoadFloat3_W0(&Base.Scales3D[TransformIndex]), VectorAdd(DefaultScale, BlendedScale3D)), &Base.Scales3D[TransformIndex]);
 		}
+	}
+
+	void BlendWithIdentityAndAccumulateMesh(
+		const FTransformArraySoAView& Base, const FTransformArraySoAConstView& Additive, 
+		const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap, const float BlendWeight)
+	{
+		ConvertPoseLocalToMesh(Base, LODBoneIndexToParentLODBoneIndexMap);
+
+		BlendWithIdentityAndAccumulate(Base, Additive, BlendWeight);
+
+		ConvertPoseMeshToLocal(Base, LODBoneIndexToParentLODBoneIndexMap);
 	}
 
 	void BlendOverwriteWithScale(const FTransformArraySoAView& Dest, const FTransformArraySoAConstView& Source, const float ScaleWeight)

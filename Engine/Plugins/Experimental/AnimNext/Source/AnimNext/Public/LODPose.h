@@ -18,7 +18,9 @@ enum class ELODPoseFlags : uint8
 	Additive			= 1 << 0,
 	DisableRetargeting	= 1 << 1,
 	UseRawData			= 1 << 2,
-	UseSourceData		= 1 << 3
+	UseSourceData		= 1 << 3,
+	MeshSpaceAdditive	= 1 << 4,
+	LocalSpaceAdditive	= 1 << 5,
 };
 
 ENUM_CLASS_FLAGS(ELODPoseFlags);
@@ -177,6 +179,16 @@ struct FLODPose
 	bool IsAdditive() const
 	{
 		return (Flags & ELODPoseFlags::Additive) != ELODPoseFlags::None;
+	}
+
+	bool IsMeshSpaceAdditive() const
+	{
+		return (Flags & ELODPoseFlags::MeshSpaceAdditive) != ELODPoseFlags::None;
+	}
+
+	bool IsLocalSpaceAdditive() const
+	{
+		return (Flags & ELODPoseFlags::LocalSpaceAdditive) != ELODPoseFlags::None;
 	}
 
 	/** Disable Retargeting */

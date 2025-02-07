@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "TransformArrayView.h"
+#include "BoneIndices.h"
 
 namespace UE::AnimNext
 {
@@ -22,12 +23,28 @@ namespace UE::AnimNext
 	ANIMNEXT_API void NormalizeRotations(const FTransformArrayAoSView& Input);
 	ANIMNEXT_API void NormalizeRotations(const FTransformArraySoAView& Input);
 
+	// Convert a pose from local space to mesh space
+	ANIMNEXT_API void ConvertPoseLocalToMesh(const FTransformArrayAoSView& Input, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap);
+	ANIMNEXT_API void ConvertPoseLocalToMesh(const FTransformArraySoAView& Input, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap);
+
+	// Convert a pose from mesh space to local space
+	ANIMNEXT_API void ConvertPoseMeshToLocal(const FTransformArrayAoSView& Input, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap);
+	ANIMNEXT_API void ConvertPoseMeshToLocal(const FTransformArraySoAView& Input, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap);
+
 	// The additive transform view is blended with the additive identity using the provided blend weight
 	// We then accumulate the resulting transforms on top of the base transforms
 	// Delta = Blend(Identity, Additive, BlendWeight)
 	// Base.Accumulate(Delta);
 	ANIMNEXT_API void BlendWithIdentityAndAccumulate(const FTransformArrayAoSView& Base, const FTransformArrayAoSConstView& Additive, const float BlendWeight);
 	ANIMNEXT_API void BlendWithIdentityAndAccumulate(const FTransformArraySoAView& Base, const FTransformArraySoAConstView& Additive, const float BlendWeight);
+
+	// Performs a BlendWithIdentityAndAccumulate in mesh space, result is in local space
+	ANIMNEXT_API void BlendWithIdentityAndAccumulateMesh(
+		const FTransformArrayAoSView& Base, const FTransformArrayAoSConstView& Additive, 
+		const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap, const float BlendWeight);
+	ANIMNEXT_API void BlendWithIdentityAndAccumulateMesh(
+		const FTransformArraySoAView& Base, const FTransformArraySoAConstView& Additive, 
+		const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap, const float BlendWeight);
 
 	// The source transforms are scaled by the provided weight and the result is written in the destination
 	// Dest = Source * ScaleWeight

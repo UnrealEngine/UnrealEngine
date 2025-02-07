@@ -36,20 +36,26 @@ void FAnimNextApplyAdditiveKeyframeTask::Execute(UE::AnimNext::FEvaluationVM& VM
 		return;
 	}
 
+	if (!AdditiveKeyframe->Pose.IsAdditive())
+	{
+		// Additive must be addtive type, push reference pose if not the case
+		VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(VM.MakeReferenceKeyframe(false)));
+		return;
+	}
+
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
 	{
 		check(BaseKeyframe->Pose.GetNumBones() == AdditiveKeyframe->Pose.GetNumBones());
 
 		const FTransformArrayView BaseTransformsView = BaseKeyframe->Pose.LocalTransforms.GetView();
 
-#if 0
-		// TODO: Read the additive type from the pose itself
-		if (AdditiveType == AAT_RotationOffsetMeshSpace)
+		if (AdditiveKeyframe->Pose.IsMeshSpaceAdditive())
 		{
-			AccumulateMeshSpaceRotationAdditiveToLocalPoseInternal(BaseAnimationPoseData.GetPose(), AdditiveAnimationPoseData.GetPose(), Weight);
+			BlendWithIdentityAndAccumulateMesh(
+				BaseTransformsView, AdditiveKeyframe->Pose.LocalTransforms.GetConstView(), 
+				AdditiveKeyframe->Pose.GetLODBoneIndexToParentLODBoneIndexMap(), BlendWeight);
 		}
 		else
-#endif
 		{
 			BlendWithIdentityAndAccumulate(BaseTransformsView, AdditiveKeyframe->Pose.LocalTransforms.GetConstView(), BlendWeight);
 		}
