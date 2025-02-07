@@ -1226,11 +1226,13 @@ struct CONTROLRIG_API FRigElementParentConstraint
 	FRigTransformElement* ParentElement;
 	FRigElementWeight Weight;
 	FRigElementWeight InitialWeight;
+	FName DisplayLabel;
 	mutable FTransform Cache;
 	mutable bool bCacheIsDirty;
 		
 	FRigElementParentConstraint()
 		: ParentElement(nullptr)
+		, DisplayLabel(NAME_None)
 	{
 		Cache = FTransform::Identity;
 		bCacheIsDirty = true;
@@ -1362,12 +1364,63 @@ private:
 };
 
 USTRUCT(BlueprintType)
+struct FRigElementKeyWithLabel
+{
+	GENERATED_BODY()
+
+	FRigElementKeyWithLabel()
+		: Key()
+		, Label(NAME_None)
+	{
+	}
+	
+	explicit FRigElementKeyWithLabel(const FRigElementKey& InKey, const FName& InLabel = NAME_None)
+		: Key(InKey)
+		, Label(InLabel)
+	{
+	}
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Customization, meta=(DisplayName="Item"))
+	FRigElementKey Key;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Customization)
+	FName Label;
+
+	const FName& GetLabel() const
+	{
+		return Label.IsNone() ? Key.Name : Label;
+	}
+
+	friend uint32 GetTypeHash(const FRigElementKeyWithLabel& InKeyWithLabel)
+	{
+		return GetTypeHash(InKeyWithLabel.Key);
+	}
+
+	bool operator ==(const FRigElementKeyWithLabel& InOther) const
+	{
+		return InOther.Key == Key && InOther.Label == Label;
+	}
+
+	bool operator ==(const FRigElementKey& InOther) const
+	{
+		return InOther == Key;
+	}
+
+	friend FArchive& operator<<(FArchive& Ar, FRigElementKeyWithLabel& KeyWithLabel)
+	{
+		Ar << KeyWithLabel.Key;
+		Ar << KeyWithLabel.Label;
+		return Ar;
+	}
+};
+
+USTRUCT(BlueprintType)
 struct FRigControlElementCustomization
 {
 	GENERATED_BODY()
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Customization)
-	TArray<FRigElementKey> AvailableSpaces;
+	TArray<FRigElementKeyWithLabel> AvailableSpaces;
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Customization)
 	TArray<FRigElementKey> RemovedSpaces;
@@ -2046,7 +2099,7 @@ struct CONTROLRIG_API FRigHierarchyCopyPasteContentPerElement
 	FString Content;
 
 	UPROPERTY()
-	TArray<FRigElementKey> Parents;
+	TArray<FRigElementKeyWithLabel> Parents;
 
 	UPROPERTY()
 	TArray<FRigElementWeight> ParentWeights;

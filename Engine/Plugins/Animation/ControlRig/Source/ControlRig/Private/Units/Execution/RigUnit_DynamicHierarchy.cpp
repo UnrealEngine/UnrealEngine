@@ -70,7 +70,7 @@ FRigUnit_AddParent_Execute()
 	FRigHierarchyEnableControllerBracket EnableController(ExecuteContext.Hierarchy, true);
 	if(URigHierarchyController* Controller = ExecuteContext.Hierarchy->GetController(true))
 	{
-		Controller->AddParent(ChildElement, ParentElement, 0.f, true, false);
+		Controller->AddParent(ChildElement, ParentElement, 0.f, true, false, DisplayLabel);
 	}
 }
 
@@ -99,6 +99,37 @@ FRigUnit_SetDefaultParent_Execute()
 	if(URigHierarchyController* Controller = ExecuteContext.Hierarchy->GetController(true))
 	{
 		Controller->AddParent(ChildElement, ParentElement, 1.0f, true, true);
+	}
+}
+
+FRigUnit_AddAvailableSpaces_Execute()
+{
+	if(!FRigUnit_DynamicHierarchyBase::IsValidToRunInContext(ExecuteContext, true))
+	{
+		return;
+	}
+	
+	FRigControlElement* ControlElement = ExecuteContext.Hierarchy->Find<FRigControlElement>(Control);
+	if(ControlElement == nullptr)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_WARNING(TEXT("Control item %s does not exist."), *Control.ToString())
+		return;
+	}
+
+	FRigHierarchyEnableControllerBracket EnableController(ExecuteContext.Hierarchy, true);
+	if(URigHierarchyController* Controller = ExecuteContext.Hierarchy->GetController(true))
+	{
+		for(const FRigElementKeyWithLabel& Space : Spaces)
+		{
+			if(const FRigTransformElement* TransformElement = ExecuteContext.Hierarchy->Find<FRigTransformElement>(Space.Key))
+			{
+				(void)Controller->AddAvailableSpace(ControlElement, TransformElement, Space.Label);
+			}
+			else
+			{
+				UE_CONTROLRIG_RIGUNIT_REPORT_WARNING(TEXT("Space %s does not exist."), *Space.Key.ToString())
+			}
+		}
 	}
 }
 

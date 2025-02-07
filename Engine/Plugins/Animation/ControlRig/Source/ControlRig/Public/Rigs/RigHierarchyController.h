@@ -586,11 +586,12 @@ public:
 	 * @param InParent The key of the new parent to add
 	 * @param InWeight The initial weight to give to the parent
 	 * @param bMaintainGlobalTransform If set to true the child will stay in the same place spatially, otherwise it will maintain it's local transform (and potential move).
+	 * @param InDisplayLabel The optional display label to use for the parent constraint / space.
 	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
 	 * @return Returns true if successful.
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
-	bool AddParent(FRigElementKey InChild, FRigElementKey InParent, float InWeight = 0.f, bool bMaintainGlobalTransform = true, bool bSetupUndo = false);
+	bool AddParent(FRigElementKey InChild, FRigElementKey InParent, float InWeight = 0.f, bool bMaintainGlobalTransform = true, const FName& InDisplayLabel = NAME_None, bool bSetupUndo = false);
 
 	/**
 	* Adds a new parent to an element. For elements that allow only one parent the parent will be replaced (Same as ::SetParent).
@@ -599,9 +600,10 @@ public:
 	* @param InWeight The initial weight to give to the parent
 	* @param bMaintainGlobalTransform If set to true the child will stay in the same place spatially, otherwise it will maintain it's local transform (and potential move).
 	* @param bRemoveAllParents If set to true all parents of the child will be removed first.
+	* @param InDisplayLabel The optional display label to use for the parent constraint / space.
 	* @return Returns true if successful.
 	*/
-	bool AddParent(FRigBaseElement* InChild, FRigBaseElement* InParent, float InWeight = 0.f, bool bMaintainGlobalTransform = true, bool bRemoveAllParents = false);
+	bool AddParent(FRigBaseElement* InChild, FRigBaseElement* InParent, float InWeight = 0.f, bool bMaintainGlobalTransform = true, bool bRemoveAllParents = false, const FName& InDisplayLabel = NAME_None);
 
 	/**
 	 * Removes an existing parent from an element in the hierarchy. For elements that allow only one parent the element will be unparented (same as ::RemoveAllParents)
@@ -642,12 +644,22 @@ public:
 	 * Adds a new available space to the given control
 	 * @param InControl The control to add the available space for
 	 * @param InSpace The space to add to the available spaces list
+	 * @param InDisplayLabel The optional display label to use for this space
 	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
 	 * @param bPrintPythonCommand If set to true a python command equivalent to this call will be printed out
 	 * @return Returns true if successful.
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
-	bool AddAvailableSpace(FRigElementKey InControl, FRigElementKey InSpace, bool bSetupUndo = false, bool bPrintPythonCommand = false);
+	bool AddAvailableSpace(FRigElementKey InControl, FRigElementKey InSpace, const FName& InDisplayLabel = NAME_None, bool bSetupUndo = false, bool bPrintPythonCommand = false);
+
+	/**
+	 * Adds a new available space to the given control
+	 * @param InControlElement The control element to add the available space for
+	 * @param InSpaceElement The space element to add to the available spaces list
+	 * @param InDisplayLabel The optional display label to use for the space
+	 * @return Returns true if successful.
+	 */
+	bool AddAvailableSpace(FRigControlElement* InControlElement, const FRigTransformElement* InSpaceElement, const FName& InDisplayLabel = NAME_None);
 
 	/**
 	 * Removes an available space from the given control
@@ -671,6 +683,18 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
 	bool SetAvailableSpaceIndex(FRigElementKey InControl, FRigElementKey InSpace, int32 InIndex, bool bSetupUndo = false, bool bPrintPythonCommand = false);
+
+	/**
+	 * Updates the label on an available space
+	 * @param InControl The control to reorder the host for
+	 * @param InSpace The space to set the new index for
+	 * @param InDisplayLabel The new label of the available space
+	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
+	 * @param bPrintPythonCommand If set to true a python command equivalent to this call will be printed out
+	 * @return Returns true if successful.
+	 */
+	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
+	bool SetAvailableSpaceLabel(FRigElementKey InControl, FRigElementKey InSpace, FName InDisplayLabel, bool bSetupUndo = false, bool bPrintPythonCommand = false);
 
 	/**
 	 * Adds a new channel host to the animation channel
@@ -892,14 +916,6 @@ private:
 	bool SetParent(FRigBaseElement* InChild, FRigBaseElement* InParent, bool bMaintainGlobalTransform = true);
 
 	/**
-	 * Adds a new available space to the given control
-	 * @param InControlElement The control element to add the available space for
-	 * @param InSpaceElement The space element to add to the available spaces list
-	 * @return Returns true if successful.
-	 */
-	bool AddAvailableSpace(FRigControlElement* InControlElement, const FRigTransformElement* InSpaceElement);
-
-	/**
 	 * Removes an available space from the given control
 	 * @param InControlElement The control element to remove the available space from
 	 * @param InSpaceElement The space element to remove from the available spaces list
@@ -915,6 +931,15 @@ private:
 	 * @return Returns true if successful.
 	 */
 	bool SetAvailableSpaceIndex(FRigControlElement* InControlElement, const FRigTransformElement* InSpaceElement, int32 InIndex);
+
+	/**
+	 * Updates the label on an available space
+	 * @param InControlElement The control to reorder the host for
+	 * @param InSpaceElement The space to set the new index for
+	 * @param InDisplayLabel The new label of the available space
+	 * @return Returns true if successful.
+	 */
+	bool SetAvailableSpaceLabel(FRigControlElement* InControlElement, const FRigTransformElement* InSpaceElement, const FName& InDisplayLabel);
 
 	/**
 	 * Adds a new element to the dirty list of the given parent.

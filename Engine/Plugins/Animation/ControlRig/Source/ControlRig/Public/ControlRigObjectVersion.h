@@ -119,6 +119,9 @@ struct CONTROLRIG_API FControlRigObjectVersion
 		// Connectors to support arrays
 		RigHierarchyArrayConnectors,
 
+		// Parent constraints offering a display label
+		RigHierarchyParentContraintWithLabel,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

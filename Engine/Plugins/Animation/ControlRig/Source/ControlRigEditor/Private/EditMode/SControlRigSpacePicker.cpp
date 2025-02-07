@@ -194,7 +194,7 @@ void SControlRigSpacePicker::HandleActiveSpaceChanged(URigHierarchy* InHierarchy
 }
 
 void SControlRigSpacePicker::HandleSpaceListChanged(URigHierarchy* InHierarchy, const FRigElementKey& InControlKey,
-	const TArray<FRigElementKey>& InSpaceList)
+	const TArray<FRigElementKeyWithLabel>& InSpaceList)
 {
 	if (UControlRig* ControlRig = GetControlRig())
 	{
@@ -205,11 +205,11 @@ void SControlRigSpacePicker::HandleSpaceListChanged(URigHierarchy* InHierarchy, 
 			ControlCustomization.RemovedSpaces.Reset();
 
 			// remember  the elements which are in the asset's available list but removed by the user
-			for (const FRigElementKey& AvailableSpace : ControlElement->Settings.Customization.AvailableSpaces)
+			for (const FRigElementKeyWithLabel& AvailableSpace : ControlElement->Settings.Customization.AvailableSpaces)
 			{
-				if (!ControlCustomization.AvailableSpaces.Contains(AvailableSpace))
+				if (ControlCustomization.AvailableSpaces.FindByKey(AvailableSpace.Key) == nullptr)
 				{
-					ControlCustomization.RemovedSpaces.Add(AvailableSpace);
+					ControlCustomization.RemovedSpaces.Add(AvailableSpace.Key);
 				}
 			}
 

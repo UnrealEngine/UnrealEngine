@@ -1187,6 +1187,7 @@ void FRigMultiParentElement::Save(FArchive& Ar, const FRigHierarchySerialization
 			Ar << ParentKey;
 			Ar << ParentConstraints[ParentIndex].InitialWeight;
 			Ar << ParentConstraints[ParentIndex].Weight;
+			Ar << ParentConstraints[ParentIndex].DisplayLabel;
 		}
 	}
 }
@@ -1234,6 +1235,15 @@ void FRigMultiParentElement::Load(FArchive& Ar, const FRigHierarchySerialization
 				float Weight = 0.f;
 				Ar << Weight;
 				ParentConstraints[ParentIndex].Weight = FRigElementWeight(Weight);
+			}
+			
+			if (Ar.CustomVer(FControlRigObjectVersion::GUID) < FControlRigObjectVersion::RigHierarchyParentContraintWithLabel)
+			{
+				ParentConstraints[ParentIndex].DisplayLabel = NAME_None;
+			}
+			else
+			{
+				Ar << ParentConstraints[ParentIndex].DisplayLabel;
 			}
 
 			IndexLookup.Add(ParentKey, ParentIndex);
@@ -1547,9 +1557,20 @@ void FRigControlSettings::Load(FArchive& Ar)
 		}
 	}
 
-	if (Ar.CustomVer(FControlRigObjectVersion::GUID) >= FControlRigObjectVersion::RigHierarchyControlSpaceFavorites)
+	if (Ar.CustomVer(FControlRigObjectVersion::GUID) >= FControlRigObjectVersion::RigHierarchyParentContraintWithLabel)
 	{
 		Ar << Customization.AvailableSpaces;
+	}
+	else if (Ar.CustomVer(FControlRigObjectVersion::GUID) >= FControlRigObjectVersion::RigHierarchyControlSpaceFavorites)
+	{
+		TArray<FRigElementKey> AvailableSpaceKeys;
+		Ar << AvailableSpaceKeys;
+		Customization.AvailableSpaces.Reset();
+		Customization.AvailableSpaces.Reserve(AvailableSpaceKeys.Num());
+		for(const FRigElementKey& AvailableSpaceKey : AvailableSpaceKeys)
+		{
+			Customization.AvailableSpaces.Emplace(AvailableSpaceKey, NAME_None);
+		}
 	}
 	else
 	{

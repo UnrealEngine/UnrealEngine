@@ -26,8 +26,10 @@ struct CONTROLRIG_API FRigUnit_DynamicHierarchyBaseMutable : public FRigUnitMuta
 /**
 * Adds a new parent to an element. The weight for the new parent will be 0.0.
 * You can use the SetParentWeights node to change the parent weights later.
+*
+* If you just want to add a space to a control you can use the 'Add Spaces' node.
 */
-USTRUCT(meta=(DisplayName="Add Parent", Keywords="Children,Parent,Constraint,Space", Varying))
+USTRUCT(meta=(DisplayName="Create Parent Relationship", Keywords="Children,Parent,Constraint,Space,AddParent", Varying))
 struct CONTROLRIG_API FRigUnit_AddParent : public FRigUnit_DynamicHierarchyBaseMutable
 {
 	GENERATED_BODY()
@@ -35,6 +37,7 @@ struct CONTROLRIG_API FRigUnit_AddParent : public FRigUnit_DynamicHierarchyBaseM
 	FRigUnit_AddParent()
 	{
 		Child = Parent = FRigElementKey(NAME_None, ERigElementType::Control);
+		DisplayLabel = NAME_None;
 	}
 
 	RIGVM_METHOD()
@@ -51,6 +54,12 @@ struct CONTROLRIG_API FRigUnit_AddParent : public FRigUnit_DynamicHierarchyBaseM
 	 */
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Parent;
+
+	/*
+	 * The optional display label for the parent constraint / space
+	 */
+	UPROPERTY(meta = (Input, ExpandByDefault))
+	FName DisplayLabel;
 };
 
 /**
@@ -80,6 +89,36 @@ struct CONTROLRIG_API FRigUnit_SetDefaultParent : public FRigUnit_DynamicHierarc
 	 */
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Parent;
+};
+
+/**
+* Adds available spaces for a given control. This is used for the space switching widget.
+*/
+USTRUCT(meta=(DisplayName="Add Spaces", Keywords="Children,AddParent,Constraint,Space", Varying))
+struct CONTROLRIG_API FRigUnit_AddAvailableSpaces : public FRigUnit_DynamicHierarchyBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_AddAvailableSpaces()
+	{
+		Control = FRigElementKey(NAME_None, ERigElementType::Control);
+		Spaces = { FRigElementKeyWithLabel(FRigElementKey(NAME_None, ERigElementType::Control), NAME_None)};
+	}
+
+	RIGVM_METHOD()
+	virtual void Execute() override;
+
+	/*
+	 * The available spaces to add for a given control
+	 */
+	UPROPERTY(meta = (Input, ExpandByDefault))
+	FRigElementKey Control;
+
+	/*
+	 * The spaces to add
+	 */
+	UPROPERTY(meta = (Input, ExpandByDefault))
+	TArray<FRigElementKeyWithLabel> Spaces;
 };
 
 /**

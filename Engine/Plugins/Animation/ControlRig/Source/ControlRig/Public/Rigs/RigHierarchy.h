@@ -3356,6 +3356,14 @@ public:
 	FRigBaseElement* GetActiveParent(const FRigBaseElement* InElement) const;
 
 	/**
+	 * Returns the display label to use for the space given a parent key
+	 * @param InChildKey The key of the child element to look up the parent for
+	 * @param InParentKey The key of the parent to look up the display label for
+	 * @return The display label to use for the user interface for a given parent space
+	 */
+	FName GetDisplayLabelForParent(const FRigElementKey& InChildKey, const FRigElementKey& InParentKey) const;
+
+	/**
 	 * Sets the weight of a parent below a multi parent element
 	 * @param InChild The key of the multi parented element
 	 * @param InParent The key of the parent to look up the weight for
@@ -3522,6 +3530,8 @@ public:
 	
 	static FRigElementKey GetDefaultParentKey();
 	static FRigElementKey GetWorldSpaceReferenceKey();
+	static inline const FLazyName DefaultParentKeyLabel = TEXT("Parent");
+	static inline const FLazyName WorldSpaceKeyLabel = TEXT("World");
 
 	/**
 	 * Returns true if an element is parented to another element
@@ -5259,6 +5269,7 @@ private:
 	friend struct FRigUnit_AddParents;
 	friend struct FRigUnit_SetDefaultParent;
 	friend struct FRigUnit_SetChannelHosts;
+	friend struct FRigUnit_AddAvailableSpaces;
 
 private:
 	TGuardValue<bool> GuardIsControllerAvailable;

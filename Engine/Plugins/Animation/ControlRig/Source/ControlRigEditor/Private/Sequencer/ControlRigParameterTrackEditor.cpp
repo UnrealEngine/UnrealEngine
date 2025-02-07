@@ -3674,7 +3674,7 @@ void FControlRigParameterTrackEditor::HandleControlSelected(UControlRig* Subject
 						}
 					}
 
-					if(OtherControlElement->IsAnimationChannel() && OtherControlElement->Settings.Customization.AvailableSpaces.Contains(ControlElement->GetKey()))
+					if(OtherControlElement->IsAnimationChannel() && OtherControlElement->Settings.Customization.AvailableSpaces.FindByKey(ControlElement->GetKey()))
 					{
 						Controller->SelectElement(OtherControlElement->GetKey(), bSelected);
 						return true;

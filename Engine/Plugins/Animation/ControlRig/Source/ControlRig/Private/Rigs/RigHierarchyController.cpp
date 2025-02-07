@@ -1637,7 +1637,12 @@ FString URigHierarchyController::ExportToText(TArray<FRigElementKey> InKeys) con
 
 		FRigHierarchyCopyPasteContentPerElement PerElementData;
 		PerElementData.Key = Key;
-		PerElementData.Parents = Hierarchy->GetParents(Key);
+		const TArray<FRigElementKey> ParentKeys = Hierarchy->GetParents(Key);
+		PerElementData.Parents.Reserve(ParentKeys.Num());
+		for(const FRigElementKey& ParentKey : ParentKeys)
+		{
+			PerElementData.Parents.Emplace(ParentKey, Hierarchy->GetDisplayLabelForParent(Key, ParentKey));
+		}
 
 		if(FRigMultiParentElement* MultiParentElement = Cast<FRigMultiParentElement>(Element))
 		{
@@ -1906,9 +1911,9 @@ TArray<FRigElementKey> URigHierarchyController::ImportFromText(FString InContent
 				{
 					RemoveAllParents(ExistingElement->GetKey(), true, bSetupUndo);
 
-					for(const FRigElementKey& NewParent : PerElementData.Parents)
+					for(const FRigElementKeyWithLabel& NewParent : PerElementData.Parents)
 					{
-						AddParent(ExistingElement->GetKey(), NewParent, 0.f, true, bSetupUndo);
+						AddParent(ExistingElement->GetKey(), NewParent.Key, 0.f, true, NewParent.Label, bSetupUndo);
 					}
 				}
 				
@@ -1945,15 +1950,15 @@ TArray<FRigElementKey> URigHierarchyController::ImportFromText(FString InContent
 		FRigElementKey MappedKey = KeyMap.FindChecked(PerElementData.Key);
 		FRigBaseElement* NewElement = Hierarchy->FindChecked(MappedKey);
 
-		for(const FRigElementKey& OriginalParent : PerElementData.Parents)
+		for(const FRigElementKeyWithLabel& OriginalParent : PerElementData.Parents)
 		{
-			FRigElementKey Parent = OriginalParent;
+			FRigElementKey Parent = OriginalParent.Key;
 			if(const FRigElementKey* RemappedParent = KeyMap.Find(Parent))
 			{
 				Parent = *RemappedParent;
 			}
 
-			AddParent(NewElement->GetKey(), Parent, 0.f, true, bSetupUndo);
+			AddParent(NewElement->GetKey(), Parent, 0.f, true, OriginalParent.Label, bSetupUndo);
 		}
 		
 		for(int32 ParentIndex = 0; ParentIndex < PerElementData.ParentWeights.Num(); ParentIndex++)
@@ -2678,7 +2683,11 @@ bool URigHierarchyController::RemoveElement(FRigBaseElement* InElement)
 	{
 		if(FRigControlElement* ControlElement = Cast<FRigControlElement>(Element))
 		{
-			ControlElement->Settings.Customization.AvailableSpaces.Remove(InElement->GetKey());
+			const int32 ExistingSpaceIndex = ControlElement->Settings.Customization.AvailableSpaces.IndexOfByKey(InElement->GetKey());
+			if(ExistingSpaceIndex != INDEX_NONE)
+			{
+				ControlElement->Settings.Customization.AvailableSpaces.RemoveAt(ExistingSpaceIndex);
+			}
 			ControlElement->Settings.Customization.RemovedSpaces.Remove(InElement->GetKey());
 			ControlElement->Settings.DrivenControls.Remove(InElement->GetKey());
 		}
@@ -2932,11 +2941,11 @@ bool URigHierarchyController::RenameElement(FRigBaseElement* InElement, const FN
 
 		if(FRigControlElement* ControlElement = Cast<FRigControlElement>(Element))
 		{
-			for(FRigElementKey& Favorite : ControlElement->Settings.Customization.AvailableSpaces)
+			for(FRigElementKeyWithLabel& Favorite : ControlElement->Settings.Customization.AvailableSpaces)
 			{
-				if(Favorite == OldKey)
+				if(Favorite.Key == OldKey)
 				{
-					Favorite.Name = NewKey.Name;
+					Favorite.Key.Name = NewKey.Name;
 				}
 			}
 
@@ -3078,7 +3087,7 @@ FName URigHierarchyController::SetDisplayName(FRigControlElement* InControlEleme
 	return InControlElement->Settings.DisplayName;
 }
 
-bool URigHierarchyController::AddParent(FRigElementKey InChild, FRigElementKey InParent, float InWeight, bool bMaintainGlobalTransform, bool bSetupUndo)
+bool URigHierarchyController::AddParent(FRigElementKey InChild, FRigElementKey InParent, float InWeight, bool bMaintainGlobalTransform, const FName& InDisplayLabel, bool bSetupUndo)
 {
 	if(!IsValid())
 	{
@@ -3116,7 +3125,7 @@ bool URigHierarchyController::AddParent(FRigElementKey InChild, FRigElementKey I
 	}
 #endif
 
-	const bool bAdded = AddParent(Child, Parent, InWeight, bMaintainGlobalTransform);
+	const bool bAdded = AddParent(Child, Parent, InWeight, bMaintainGlobalTransform, false, InDisplayLabel);
 
 #if WITH_EDITOR
 	if(!bAdded && TransactionPtr.IsValid())
@@ -3129,7 +3138,7 @@ bool URigHierarchyController::AddParent(FRigElementKey InChild, FRigElementKey I
 	return bAdded;
 }
 
-bool URigHierarchyController::AddParent(FRigBaseElement* InChild, FRigBaseElement* InParent, float InWeight, bool bMaintainGlobalTransform, bool bRemoveAllParents)
+bool URigHierarchyController::AddParent(FRigBaseElement* InChild, FRigBaseElement* InParent, float InWeight, bool bMaintainGlobalTransform, bool bRemoveAllParents, const FName& InDisplayLabel)
 {
 	if(InChild == nullptr || InParent == nullptr)
 	{
@@ -3177,7 +3186,7 @@ bool URigHierarchyController::AddParent(FRigBaseElement* InChild, FRigBaseElemen
 
 		if(ChildControlElement->Settings.bRestrictSpaceSwitching)
 		{
-			if(ChildControlElement->Settings.Customization.AvailableSpaces.Contains(InParent->GetKey()))
+			if(ChildControlElement->Settings.Customization.AvailableSpaces.FindByKey(InParent->GetKey()) != nullptr)
 			{
 				return false;
 			}
@@ -3234,6 +3243,7 @@ bool URigHierarchyController::AddParent(FRigBaseElement* InChild, FRigBaseElemen
 	}
 	Constraint.InitialWeight = InWeight;
 	Constraint.Weight = InWeight;
+	Constraint.DisplayLabel = InDisplayLabel;
 
 	if(FRigSingleParentElement* SingleParentElement = Cast<FRigSingleParentElement>(InChild))
 	{
@@ -3654,7 +3664,7 @@ bool URigHierarchyController::SetParent(FRigElementKey InChild, FRigElementKey I
 	return bParentSet;
 }
 
-bool URigHierarchyController::AddAvailableSpace(FRigElementKey InControl, FRigElementKey InSpace, bool bSetupUndo, bool bPrintPythonCommand)
+bool URigHierarchyController::AddAvailableSpace(FRigElementKey InControl, FRigElementKey InSpace, const FName& InDisplayLabel, bool bSetupUndo, bool bPrintPythonCommand)
 {
 	if(!IsValid())
 	{
@@ -3700,7 +3710,7 @@ bool URigHierarchyController::AddAvailableSpace(FRigElementKey InControl, FRigEl
 	}
 #endif
 
-	const bool bSuccess = AddAvailableSpace(Control, Space);
+	const bool bSuccess = AddAvailableSpace(Control, Space, InDisplayLabel);
 
 #if WITH_EDITOR
 	if(!bSuccess && TransactionPtr.IsValid())
@@ -3714,9 +3724,10 @@ bool URigHierarchyController::AddAvailableSpace(FRigElementKey InControl, FRigEl
 		if (const UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
 		{
 			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
-				FString::Printf(TEXT("hierarchy_controller.add_available_space(%s, %s)"),
+				FString::Printf(TEXT("hierarchy_controller.add_available_space(%s, %s, '%s')"),
 				*InControl.ToPythonString(),
-				*InSpace.ToPythonString()));
+				*InSpace.ToPythonString(),
+				*InDisplayLabel.ToString()));
 		}
 	}
 #endif
@@ -3835,7 +3846,7 @@ bool URigHierarchyController::SetAvailableSpaceIndex(FRigElementKey InControl, F
 	TSharedPtr<FScopedTransaction> TransactionPtr;
 	if(bSetupUndo)
 	{
-		TransactionPtr = MakeShared<FScopedTransaction>(NSLOCTEXT("RigHierarchyController", "RemoveAvailableSpace", "Remove Available Space"));
+		TransactionPtr = MakeShared<FScopedTransaction>(NSLOCTEXT("RigHierarchyController", "SetAvailableSpaceIndex", "Reorder Available Space"));
 		Hierarchy->Modify();
 	}
 #endif
@@ -3857,6 +3868,77 @@ bool URigHierarchyController::SetAvailableSpaceIndex(FRigElementKey InControl, F
 				FString::Printf(TEXT("hierarchy_controller.set_available_space_index(%s, %s)"),
 				*InControl.ToPythonString(),
 				*InSpace.ToPythonString()));
+		}
+	}
+#endif
+
+	return bSuccess;
+}
+
+bool URigHierarchyController::SetAvailableSpaceLabel(FRigElementKey InControl, FRigElementKey InSpace, FName InDisplayLabel, bool bSetupUndo, bool bPrintPythonCommand)
+{
+	if(!IsValid())
+	{
+		return false;
+	}
+
+	URigHierarchy* Hierarchy = GetHierarchy();
+
+	FRigBaseElement* ControlBase = Hierarchy->Find(InControl);
+	if(ControlBase == nullptr)
+	{
+		ReportWarningf(TEXT("Cannot Set Available Space Label, Control '%s' not found."), *InControl.ToString());
+		return false;
+	}
+
+	FRigControlElement* Control = Cast<FRigControlElement>(ControlBase);
+	if(Control == nullptr)
+	{
+		ReportWarningf(TEXT("Cannot Set Available Space Label, '%s' is not a Control."), *InControl.ToString());
+		return false;
+	}
+
+	const FRigBaseElement* SpaceBase = Hierarchy->Find(InSpace);
+	if(SpaceBase == nullptr)
+	{
+		ReportWarningf(TEXT("Cannot Set Available Space Label, Space '%s' not found."), *InSpace.ToString());
+		return false;
+	}
+
+	const FRigTransformElement* Space = Cast<FRigTransformElement>(SpaceBase);
+	if(Space == nullptr)
+	{
+		ReportWarningf(TEXT("Cannot Set Available Space Label, '%s' is not a Transform."), *InSpace.ToString());
+		return false;
+	}
+
+#if WITH_EDITOR
+	TSharedPtr<FScopedTransaction> TransactionPtr;
+	if(bSetupUndo)
+	{
+		TransactionPtr = MakeShared<FScopedTransaction>(NSLOCTEXT("RigHierarchyController", "SetAvailableSpaceLabel", "Set Available Space Label"));
+		Hierarchy->Modify();
+	}
+#endif
+
+	const bool bSuccess = SetAvailableSpaceLabel(Control, Space, InDisplayLabel);
+
+#if WITH_EDITOR
+	if(!bSuccess && TransactionPtr.IsValid())
+	{
+		TransactionPtr->Cancel();
+	}
+	TransactionPtr.Reset();
+
+	if (bSuccess && bPrintPythonCommand && !bSuspendPythonPrinting)
+	{
+		if (const UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
+		{
+			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+				FString::Printf(TEXT("hierarchy_controller.set_available_space_label(%s, %s, '%s')"),
+				*InControl.ToPythonString(),
+				*InSpace.ToPythonString(),
+				*InDisplayLabel.ToString()));
 		}
 	}
 #endif
@@ -3920,7 +4002,7 @@ bool URigHierarchyController::AddChannelHost(FRigElementKey InChannel, FRigEleme
 		return false;
 	}
 
-	if(Channel->Settings.Customization.AvailableSpaces.Contains(Host->GetKey()))
+	if(Channel->Settings.Customization.AvailableSpaces.FindByKey(Host->GetKey()))
 	{
 		ReportWarningf(TEXT("Cannot Add Channel Host, '%s' is already a host for channel '%s'."), *InHost.ToString(), *InChannel.ToString());
 		return false;
@@ -4008,7 +4090,7 @@ bool URigHierarchyController::RemoveChannelHost(FRigElementKey InChannel, FRigEl
 		return false;
 	}
 
-	if(!Channel->Settings.Customization.AvailableSpaces.Contains(Host->GetKey()))
+	if(Channel->Settings.Customization.AvailableSpaces.FindByKey(Host->GetKey()) == nullptr)
 	{
 		ReportWarningf(TEXT("Cannot Remove Channel Host, '%s' is not a host for channel '%s'."), *InHost.ToString(), *InChannel.ToString());
 		return false;
@@ -4218,7 +4300,7 @@ bool URigHierarchyController::SetParent(FRigBaseElement* InChild, FRigBaseElemen
 	return AddParent(InChild, InParent, 1.f, bMaintainGlobalTransform, true);
 }
 
-bool URigHierarchyController::AddAvailableSpace(FRigControlElement* InControlElement, const FRigTransformElement* InSpaceElement)
+bool URigHierarchyController::AddAvailableSpace(FRigControlElement* InControlElement, const FRigTransformElement* InSpaceElement, const FName& InDisplayLabel)
 {
 	if(InControlElement == nullptr || InSpaceElement == nullptr)
 	{
@@ -4250,13 +4332,13 @@ bool URigHierarchyController::AddAvailableSpace(FRigControlElement* InControlEle
 	}
 
 	FRigControlSettings Settings = InControlElement->Settings;
-	TArray<FRigElementKey>& AvailableSpaces = Settings.Customization.AvailableSpaces;
-	if(AvailableSpaces.Contains(InSpaceElement->GetKey()))
+	TArray<FRigElementKeyWithLabel>& AvailableSpaces = Settings.Customization.AvailableSpaces;
+	if(AvailableSpaces.FindByKey(InSpaceElement->GetKey()))
 	{
 		return false;
 	}
 
-	AvailableSpaces.Add(InSpaceElement->GetKey());
+	AvailableSpaces.Emplace(InSpaceElement->GetKey(), InDisplayLabel);
 
 	GetHierarchy()->SetControlSettings(InControlElement, Settings, false, false, false);
 	return true;
@@ -4270,12 +4352,13 @@ bool URigHierarchyController::RemoveAvailableSpace(FRigControlElement* InControl
 	}
 
 	FRigControlSettings Settings = InControlElement->Settings;
-	TArray<FRigElementKey>& AvailableSpaces =Settings.Customization.AvailableSpaces;
-	const int32 NumRemoved = AvailableSpaces.Remove(InSpaceElement->GetKey());
-	if(NumRemoved == 0)
+	TArray<FRigElementKeyWithLabel>& AvailableSpaces =Settings.Customization.AvailableSpaces;
+	const int32 ExistingSpaceIndex = AvailableSpaces.IndexOfByKey(InSpaceElement->GetKey());
+	if(ExistingSpaceIndex == INDEX_NONE)
 	{
 		return false;
 	}
+	AvailableSpaces.RemoveAt(ExistingSpaceIndex);
 	
 	GetHierarchy()->SetControlSettings(InControlElement, Settings, false, false, false);
 	return true;
@@ -4289,37 +4372,85 @@ bool URigHierarchyController::SetAvailableSpaceIndex(FRigControlElement* InContr
 	}
 
 	FRigControlSettings Settings = InControlElement->Settings;
-	TArray<FRigElementKey>& AvailableSpaces = Settings.Customization.AvailableSpaces;
+	TArray<FRigElementKeyWithLabel>& AvailableSpaces = Settings.Customization.AvailableSpaces;
 
 	bool bAddedAvailableSpace = false;
-	if(!AvailableSpaces.Contains(InSpaceElement->GetKey()))
+	if(AvailableSpaces.FindByKey(InSpaceElement->GetKey()) == nullptr)
 	{
 		bAddedAvailableSpace = AddAvailableSpace(InControlElement, InSpaceElement);
 		if(!bAddedAvailableSpace)
 		{
 			return false;
 		}
+		Settings = InControlElement->Settings;
+		AvailableSpaces = Settings.Customization.AvailableSpaces;
 	}
 
-	if(AvailableSpaces.Find(InSpaceElement->GetKey()) == InIndex)
+	const int32 ExistingSpaceIndex = AvailableSpaces.IndexOfByKey(InSpaceElement->GetKey());
+	if(ExistingSpaceIndex == InIndex)
 	{
 		return bAddedAvailableSpace;
 	}
 
-	(void)AvailableSpaces.Remove(InSpaceElement->GetKey());
+	const FRigElementKeyWithLabel AvailableSpaceToMove = AvailableSpaces[ExistingSpaceIndex];
+	AvailableSpaces.RemoveAt(ExistingSpaceIndex);
+	
 	InIndex = FMath::Max(InIndex, 0);
-
 	if(InIndex >= AvailableSpaces.Num())
 	{
-		AvailableSpaces.Add(InSpaceElement->GetKey());
+		AvailableSpaces.Add(AvailableSpaceToMove);
 	}
 	else
 	{
-		AvailableSpaces.Insert(InSpaceElement->GetKey(), InIndex);
+		AvailableSpaces.Insert(AvailableSpaceToMove, InIndex);
 	}
 
 	GetHierarchy()->SetControlSettings(InControlElement, Settings, false, false, false);
 	return true;
+}
+
+bool URigHierarchyController::SetAvailableSpaceLabel(FRigControlElement* InControlElement, const FRigTransformElement* InSpaceElement, const FName& InDisplayLabel)
+{
+	if(InControlElement == nullptr || InSpaceElement == nullptr)
+	{
+		return false;
+	}
+
+	FRigControlSettings Settings = InControlElement->Settings;
+	TArray<FRigElementKeyWithLabel>& AvailableSpaces = Settings.Customization.AvailableSpaces;
+
+	// first let's see if this is an available space that's registered in the control's settings
+	if(FRigElementKeyWithLabel* AvailableSpace = AvailableSpaces.FindByKey(InSpaceElement->GetKey()))
+	{
+		if(AvailableSpace->Label.IsEqual(InDisplayLabel))
+		{
+			return false;
+		}
+		AvailableSpace->Label = InDisplayLabel;
+		GetHierarchy()->SetControlSettings(InControlElement, Settings, false, false, false);
+		return true;
+	}
+
+	// now we'll need to take a look at the parent constraints of the control
+	if(const int32* ParentConstraintIndexPtr = InControlElement->IndexLookup.Find(InSpaceElement->GetKey()))
+	{
+		if(GetHierarchy()->GetDefaultParent(InControlElement->GetKey()) == InSpaceElement->GetKey())
+		{
+			return false;
+		}
+		
+		FRigElementParentConstraint& ParentConstraint = InControlElement->ParentConstraints[*ParentConstraintIndexPtr];
+		if(ParentConstraint.DisplayLabel.IsEqual(InDisplayLabel))
+		{
+			return false;
+		}
+		ParentConstraint.DisplayLabel = InDisplayLabel;
+
+		Notify(ERigHierarchyNotification::ControlSettingChanged, InControlElement);
+		return true;
+	}
+
+	return false;
 }
 
 void URigHierarchyController::AddElementToDirty(FRigBaseElement* InParent, FRigBaseElement* InElementToAdd, int32 InHierarchyDistance) const

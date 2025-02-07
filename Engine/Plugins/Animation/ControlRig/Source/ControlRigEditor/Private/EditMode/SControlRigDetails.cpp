@@ -163,7 +163,7 @@ static TArray<UControlRigControlsProxy*> GetParentProxies(UControlRigControlsPro
 					}
 					if(const FRigControlElement* ChildControlElement = Cast<FRigControlElement>(ChildProxy->OwnerControlElement.GetElement()))
 					{
-						if(ChildControlElement->Settings.Customization.AvailableSpaces.Contains(OwnerControlElement->GetKey()))
+						if(ChildControlElement->Settings.Customization.AvailableSpaces.FindByKey(OwnerControlElement->GetKey()))
 						{
 							ParentProxies.AddUnique(Proxy);
 						}

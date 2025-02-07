@@ -3274,7 +3274,7 @@ void FControlRigEditMode::OpenSpacePickerWidget()
 		}
 		
 	})
-	.OnSpaceListChanged_Lambda([this, SelectedControls, RuntimeRig](URigHierarchy* InHierarchy, const FRigElementKey& InControlKey, const TArray<FRigElementKey>& InSpaceList)
+	.OnSpaceListChanged_Lambda([this, SelectedControls, RuntimeRig](URigHierarchy* InHierarchy, const FRigElementKey& InControlKey, const TArray<FRigElementKeyWithLabel>& InSpaceList)
 	{
 		check(SelectedControls.Contains(InControlKey));
 
@@ -3321,11 +3321,11 @@ void FControlRigEditMode::OpenSpacePickerWidget()
 				ControlCustomization.RemovedSpaces.Reset();
 
 				// remember  the elements which are in the asset's available list but removed by the user
-				for(const FRigElementKey& AvailableSpace : ControlElement->Settings.Customization.AvailableSpaces)
+				for(const FRigElementKeyWithLabel& AvailableSpace : ControlElement->Settings.Customization.AvailableSpaces)
 				{
-					if(!ControlCustomization.AvailableSpaces.Contains(AvailableSpace))
+					if(ControlCustomization.AvailableSpaces.FindByKey(AvailableSpace.Key) == nullptr)
 					{
-						ControlCustomization.RemovedSpaces.Add(AvailableSpace);
+						ControlCustomization.RemovedSpaces.Add(AvailableSpace.Key);
 					}
 				}
 
@@ -4655,7 +4655,7 @@ void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif,
 														return true;
 													}
 												}
-												if(AnimationChannelControl->Settings.Customization.AvailableSpaces.Contains(ControlElement->GetKey()))
+												if(AnimationChannelControl->Settings.Customization.AvailableSpaces.FindByKey(ControlElement->GetKey()))
 												{
 													ControlProxy->SelectProxy(ControlRig, AnimationChannelControl, bSelected);
 													return true;

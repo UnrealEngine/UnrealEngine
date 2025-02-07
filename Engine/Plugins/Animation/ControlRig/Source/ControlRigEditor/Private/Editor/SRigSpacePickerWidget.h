@@ -17,8 +17,8 @@ class IMenu;
 DECLARE_DELEGATE_RetVal_TwoParams(FRigElementKey, FRigSpacePickerGetActiveSpace, URigHierarchy*, const FRigElementKey&);
 DECLARE_DELEGATE_RetVal_TwoParams(const FRigControlElementCustomization*, FRigSpacePickerGetControlCustomization, URigHierarchy*, const FRigElementKey&);
 DECLARE_EVENT_ThreeParams(SRigSpacePickerWidget, FRigSpacePickerActiveSpaceChanged, URigHierarchy*, const FRigElementKey&, const FRigElementKey&);
-DECLARE_EVENT_ThreeParams(SRigSpacePickerWidget, FRigSpacePickerSpaceListChanged, URigHierarchy*, const FRigElementKey&, const TArray<FRigElementKey>&);
-DECLARE_DELEGATE_RetVal_TwoParams(TArray<FRigElementKey>, FRigSpacePickerGetAdditionalSpaces, URigHierarchy*, const FRigElementKey&);
+DECLARE_EVENT_ThreeParams(SRigSpacePickerWidget, FRigSpacePickerSpaceListChanged, URigHierarchy*, const FRigElementKey&, const TArray<FRigElementKeyWithLabel>&);
+DECLARE_DELEGATE_RetVal_TwoParams(TArray<FRigElementKeyWithLabel>, FRigSpacePickerGetAdditionalSpaces, URigHierarchy*, const FRigElementKey&);
 DECLARE_DELEGATE_RetVal_ThreeParams(FReply, SRigSpacePickerOnBake, URigHierarchy*, TArray<FRigElementKey> /* Controls */, FRigSpacePickerBakeSettings);
 
 /** Widget allowing picking of a space source for space switching */
@@ -87,8 +87,8 @@ public:
 	
 	const TArray<FRigElementKey>& GetControls() const { return ControlKeys; }
 	const TArray<FRigElementKey>& GetActiveSpaces() const;
-	TArray<FRigElementKey> GetDefaultSpaces() const;
-	TArray<FRigElementKey> GetSpaceList(bool bIncludeDefaultSpaces = false) const;
+	const TArray<FRigElementKeyWithLabel>& GetDefaultSpaces() const;
+	TArray<FRigElementKeyWithLabel> GetSpaceList(bool bIncludeDefaultSpaces = false) const;
 	FRigSpacePickerActiveSpaceChanged& OnActiveSpaceChanged() { return ActiveSpaceChangedEvent; }
 	FRigSpacePickerSpaceListChanged& OnSpaceListChanged() { return SpaceListChangedEvent; }
 	void RefreshContents();
@@ -143,14 +143,14 @@ private:
 
 	FSlateColor GetButtonColor(ESpacePickerType InType, FRigElementKey InKey) const;
 	FRigElementKey GetActiveSpace_Private(URigHierarchy* InHierarchy, const FRigElementKey& InControlKey) const;
-	TArray<FRigElementKey> GetCurrentParents_Private(URigHierarchy* InHierarchy, const FRigElementKey& InControlKey) const;
+	TArray<FRigElementKeyWithLabel> GetCurrentParents_Private(URigHierarchy* InHierarchy, const FRigElementKey& InControlKey) const;
 	
 	FRigSpacePickerActiveSpaceChanged ActiveSpaceChangedEvent;
 	FRigSpacePickerSpaceListChanged SpaceListChangedEvent;
 
 	TWeakObjectPtr<URigHierarchy> Hierarchy;
 	TArray<FRigElementKey> ControlKeys;
-	TArray<FRigElementKey> CurrentSpaceKeys;
+	TArray<FRigElementKeyWithLabel> CurrentSpaceKeys;
 	TArray<FRigElementKey> ActiveSpaceKeys;
 	bool bRepopulateRequired;
 
@@ -166,7 +166,7 @@ private:
 	FRigSpacePickerGetControlCustomization GetControlCustomizationDelegate;
 	FRigSpacePickerGetActiveSpace GetActiveSpaceDelegate;
 	FRigSpacePickerGetAdditionalSpaces GetAdditionalSpacesDelegate; 
-	TArray<FRigElementKey> AdditionalSpaces;
+	TArray<FRigElementKeyWithLabel> AdditionalSpaces;
 
 	TSharedPtr<SVerticalBox> TopLevelListBox;
 	TSharedPtr<SVerticalBox> ItemSpacesListBox;

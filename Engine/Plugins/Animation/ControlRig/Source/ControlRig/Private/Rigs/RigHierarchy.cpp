@@ -2859,6 +2859,51 @@ FRigBaseElement* URigHierarchy::GetActiveParent(const FRigBaseElement* InElement
 	return nullptr;
 }
 
+FName URigHierarchy::GetDisplayLabelForParent(const FRigElementKey& InChildKey, const FRigElementKey& InParentKey) const
+{
+	if(InParentKey == GetDefaultParentKey())
+	{
+		return DefaultParentKeyLabel.Resolve();
+	}
+	if(InParentKey == GetWorldSpaceReferenceKey())
+	{
+		return WorldSpaceKeyLabel.Resolve();
+	}
+
+	if(!InChildKey.IsValid() || !InParentKey.IsValid())
+	{
+		return NAME_None;
+	}
+
+	if(const FRigControlElement* ControlElement = Find<FRigControlElement>(InChildKey))
+	{
+		if(const FRigElementKeyWithLabel* AvailableSpace = ControlElement->Settings.Customization.AvailableSpaces.FindByKey(InParentKey))
+		{
+			if(!AvailableSpace->Label.IsNone())
+			{
+				return AvailableSpace->Label;
+			}
+		}
+	}
+	if(const FRigMultiParentElement* MultiParentElement = Find<FRigMultiParentElement>(InChildKey))
+	{
+		if(const int32* ParentIndexPtr = MultiParentElement->IndexLookup.Find(InParentKey))
+		{
+			if(GetDefaultParent(InChildKey) == InParentKey)
+			{
+				return DefaultParentKeyLabel.Resolve();
+			}
+			
+			const FName& Label = MultiParentElement->ParentConstraints[*ParentIndexPtr].DisplayLabel;
+			if(!Label.IsNone())
+			{
+				return Label;
+			}
+		}
+	}
+
+	return InParentKey.Name;
+}
 
 bool URigHierarchy::SetParentWeight(FRigElementKey InChild, FRigElementKey InParent, FRigElementWeight InWeight, bool bInitial, bool bAffectChildren)
 {
@@ -3360,7 +3405,7 @@ TArray<FRigControlElement*> URigHierarchy::GetAnimationChannels(const FRigContro
 			{
 				if(PotentialAnimationChannel->IsAnimationChannel())
 				{
-					if(PotentialAnimationChannel->Settings.Customization.AvailableSpaces.Contains(InElement->Key))
+					if(PotentialAnimationChannel->Settings.Customization.AvailableSpaces.FindByKey(InElement->Key))
 					{
 						return true;
 					}
