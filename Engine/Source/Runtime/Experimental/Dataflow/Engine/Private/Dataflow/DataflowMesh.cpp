@@ -5,6 +5,7 @@
 
 UDataflowMesh::UDataflowMesh(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, DynamicMesh(MakeUnique<UE::Geometry::FDynamicMesh3>())
 {
 }
 
