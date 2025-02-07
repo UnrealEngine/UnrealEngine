@@ -13,6 +13,7 @@
 #include "Materials/MaterialInterface.h"
 #include "MuCO/CustomizableObjectExtension.h"
 #include "MuCO/ICustomizableObjectModule.h"
+#include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/ICustomizableObjectEditor.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeAnimationPose.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeColorArithmeticOp.h"
@@ -32,6 +33,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeFloatVariation.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeFloatArithmeticOp.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeGroupProjectorParameter.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterialVariation.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterialSwitch.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierExtendMeshSection.h"
@@ -61,6 +63,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTexture.h"
 #include "MuCOE/Nodes/CustomizableObjectNodePassThroughTexture.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeStringConstant.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureBinarise.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureColourMap.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureFromChannels.h"
@@ -263,7 +266,11 @@ const FName UEdGraphSchema_CustomizableObject::PC_MaterialAsset("materialAsset")
 const FName UEdGraphSchema_CustomizableObject::PC_Wildcard("wildcard");
 const FName UEdGraphSchema_CustomizableObject::PC_PoseAsset("poseAsset");
 const FName UEdGraphSchema_CustomizableObject::PC_Transform("transform");
+const FName UEdGraphSchema_CustomizableObject::PC_String("string");
 
+// Add more pin types to this array if needed
+const TArray<FName> UEdGraphSchema_CustomizableObject::SupportedMacroPinTypes = { PC_Component, PC_Material, PC_Modifier, PC_Mesh, PC_Image,
+PC_PassThroughImage, PC_Projector, PC_GroupProjector, PC_Color, PC_Float, PC_Enum, PC_Stack, PC_MaterialAsset, PC_PoseAsset, PC_Transform, PC_String };
 
 // Node categories
 const FText UEdGraphSchema_CustomizableObject::NC_Experimental(FText::FromString("Experimental"));
@@ -365,6 +372,16 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 	// return true if Filter is passed.
 	const auto Filter = [bDisableFilter](UCustomizableObjectNode* TemplateNode, FGraphContextMenuBuilder& ContextMenuBuilder) -> bool
 	{
+		const UCustomizableObjectGraph* CustomizableObjectGraph = Cast<UCustomizableObjectGraph>(ContextMenuBuilder.CurrentGraph);
+
+		if (CustomizableObjectGraph && TemplateNode && CustomizableObjectGraph->IsMacro())
+		{
+			if (!TemplateNode->IsNodeSupportedInMacros())
+			{
+				return false;
+			}
+		}
+		
 		if (!ContextMenuBuilder.FromPin || bDisableFilter)
 		{
 			return true;
@@ -412,6 +429,11 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMaterialSwitch>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeCopyMaterial>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTable>(),
+
+#if	ENABLE_MUTABLE_MACROS
+			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMacroInstance>(),
+			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeStringConstant>(),
+#endif
 		};
 
 		AddNewNodeCategoryActionsFiltered(ObjectTemplateNodes, ContextMenuBuilder, TEXT("Object"), GeneralGrouping, Filter);
@@ -794,6 +816,10 @@ FLinearColor UEdGraphSchema_CustomizableObject::GetPinTypeColor(const FName& Typ
 	else if (TypeString == PC_Transform)
 	{
 		return FLinearColor(FColorList::Orange); 
+	}
+	else if (TypeString == PC_String)
+	{
+		return FLinearColor(0.700000f, 0.010000f, 0.660000f, 1.000000f); // Dark Pink
 	}
 
 	for (const FRegisteredCustomizableObjectPinType& PinType : ICustomizableObjectModule::Get().GetExtendedPinTypes())
@@ -1399,6 +1425,10 @@ FName UEdGraphSchema_CustomizableObject::GetPinCategoryName(const FName& PinCate
 	{
 		return TEXT("Transform");
 	}
+	else if (PinCategory == UEdGraphSchema_CustomizableObject::PC_String)
+	{
+		return TEXT("String");
+	}
 	else
 	{
 		for (const FRegisteredCustomizableObjectPinType& PinType : ICustomizableObjectModule::Get().GetExtendedPinTypes())
@@ -1493,6 +1523,10 @@ FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const FName&
 	else if (PinCategory == UEdGraphSchema_CustomizableObject::PC_Transform)
 	{
 		return LOCTEXT("Transform_Pin_Category", "Transform");
+	}
+	else if (PinCategory == UEdGraphSchema_CustomizableObject::PC_String)
+	{
+		return LOCTEXT("String_Pin_Category", "String");
 	}
 	else
 	{

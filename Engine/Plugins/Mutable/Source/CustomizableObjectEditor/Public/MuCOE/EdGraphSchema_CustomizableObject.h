@@ -44,6 +44,9 @@ public:
 	static const FName PC_Wildcard;
 	static const FName PC_PoseAsset;
 	static const FName PC_Transform;
+	static const FName PC_String;
+
+	static const TArray<FName> SupportedMacroPinTypes;
 
 	// Node categories
 	static const FText NC_Experimental;

@@ -8,7 +8,6 @@
 
 class UObject;
 
-
 UCLASS()
 class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectGraph : public UEdGraph
 {
@@ -34,7 +33,9 @@ public:
 	void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion);
 
 	void PostBackwardsCompatibleFixup();
-	
+
+	bool IsMacro() const;
+
 private:
 
 	// Request Node Id Update Map

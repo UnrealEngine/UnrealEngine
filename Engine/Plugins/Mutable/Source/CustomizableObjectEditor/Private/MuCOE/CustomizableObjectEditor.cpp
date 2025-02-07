@@ -444,9 +444,11 @@ void FCustomizableObjectEditor::CreateGraphEditorWidget(UEdGraph* InGraph)
 	FGraphAppearanceInfo AppearanceInfo;	
 	AppearanceInfo.CornerText = LOCTEXT("ApperanceCornerText", "MUTABLE");
 
+	// TODO(Max) Each editor has to bind its own events
 	SGraphEditor::FGraphEditorEvents InEvents;
 	InEvents.OnSelectionChanged = SGraphEditor::FOnSelectionChanged::CreateSP( this, &FCustomizableObjectEditor::OnSelectedGraphNodesChanged );
 	InEvents.OnTextCommitted = FOnNodeTextCommitted::CreateSP(this, &FCustomizableObjectEditor::OnNodeTitleCommitted);
+	InEvents.OnNodeDoubleClicked = FSingleNodeEvent::CreateSP(this, &FCustomizableObjectEditor::OnNodeDoubleClicked);// TODO(Max): Remove this once this editor starts using the new toolkit
 
 	// Make full graph editor
 	GraphEditor = SNew(SGraphEditor)
@@ -1689,6 +1691,15 @@ void FCustomizableObjectEditor::OnSelectedGraphNodesChanged(const FGraphPanelSel
 			HideGizmoProjectorNodeProjectorParameter();
 			HideGizmoProjectorNodeProjectorConstant();
 		}
+	}
+}
+
+
+void FCustomizableObjectEditor::OnNodeDoubleClicked(UEdGraphNode* Node) //TODO(Max): Remove this once this editor uses the new toolkit
+{
+	if (Node->CanJumpToDefinition())
+	{
+		Node->JumpToDefinition();
 	}
 }
 

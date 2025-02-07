@@ -6,6 +6,7 @@
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 
 class UObject;
 
@@ -177,23 +178,53 @@ void UCustomizableObjectGraph::PostDuplicate(bool bDuplicateForPIE)
 
 void UCustomizableObjectGraph::AddEssentialGraphNodes()
 {
-	// Check whether the graph has a base node and create one if it doesn't since it is required
-	bool bGraphHasBase = false;
-
-	for (const TObjectPtr<UEdGraphNode>& AuxNode : Nodes)
+	if (!IsMacro())
 	{
-		UCustomizableObjectNodeObject* CustomizableObjectNodeObject = Cast<UCustomizableObjectNodeObject>(AuxNode);
+		// Check whether the graph has a base node and create one if it doesn't since it is required
+		bool bGraphHasBase = false;
 
-		if (CustomizableObjectNodeObject && CustomizableObjectNodeObject->bIsBase)
+		for (const TObjectPtr<UEdGraphNode>& AuxNode : Nodes)
 		{
-			bGraphHasBase = true;
-			break;
+			UCustomizableObjectNodeObject* CustomizableObjectNodeObject = Cast<UCustomizableObjectNodeObject>(AuxNode);
+
+			if (CustomizableObjectNodeObject && CustomizableObjectNodeObject->bIsBase)
+			{
+				bGraphHasBase = true;
+				break;
+			}
+		}
+
+		if (!bGraphHasBase)
+		{
+			UCustomizableObjectNodeObject* NodeTemplate = NewObject<UCustomizableObjectNodeObject>();
+			FCustomizableObjectSchemaAction_NewNode::CreateNode(this, nullptr, FVector2D::ZeroVector, Cast<UEdGraphNode>(NodeTemplate));
 		}
 	}
-
-	if (!bGraphHasBase)
+	else
 	{
-		UCustomizableObjectNodeObject* NodeTemplate = NewObject<UCustomizableObjectNodeObject>();
-		FCustomizableObjectSchemaAction_NewNode::CreateNode(this, nullptr, FVector2D::ZeroVector, Cast<UEdGraphNode>(NodeTemplate));
+		UCustomizableObjectMacro* ParentMacro = Cast<UCustomizableObjectMacro>(GetOuter());
+		check(ParentMacro);
+
+		UCustomizableObjectNodeTunnel* InputNode = NewObject<UCustomizableObjectNodeTunnel>();
+		InputNode->bIsInputNode = true;
+		InputNode->ParentMacro = ParentMacro;
+
+		UCustomizableObjectNodeTunnel* OutputNode = NewObject<UCustomizableObjectNodeTunnel>();
+		OutputNode->bIsInputNode = false;
+		OutputNode->ParentMacro = ParentMacro;
+
+		FVector2D InputNodePos = FVector2D(-100.0f, 0.0f);
+		FVector2D OutputNodePos = FVector2D(100.0f, 0.0f);
+		FCustomizableObjectSchemaAction_NewNode::CreateNode(this, nullptr, InputNodePos, Cast<UEdGraphNode>(InputNode));
+		FCustomizableObjectSchemaAction_NewNode::CreateNode(this, nullptr, OutputNodePos, Cast<UEdGraphNode>(OutputNode));
 	}
+}
+
+
+bool UCustomizableObjectGraph::IsMacro() const
+{
+	UObject* Outer = GetOuter();
+	check(Outer);
+
+	return Cast<UCustomizableObjectMacro>(Outer) != nullptr;
 }

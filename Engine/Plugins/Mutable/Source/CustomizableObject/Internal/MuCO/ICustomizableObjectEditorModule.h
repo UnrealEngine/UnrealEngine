@@ -27,6 +27,7 @@ extern const FName CustomizableObjectInstanceEditorAppIdentifier;
 extern const FName CustomizableObjectPopulationEditorAppIdentifier;
 extern const FName CustomizableObjectPopulationClassEditorAppIdentifier;
 extern const FName CustomizableObjectDebuggerAppIdentifier;
+extern const FName CustomizableObjectMacroLibraryEditorAppIdentifier;
 
 /**
  * Customizable object editor module interface

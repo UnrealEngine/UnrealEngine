@@ -277,6 +277,11 @@ public:
 	{
 		return *CastChecked<T>(PinsDataId[Pin.PinId]);
 	}
+
+	/** returs true if this node can be added to a COMacro Graph */
+	virtual bool IsNodeSupportedInMacros() { return true; } 
+
+	bool IsMacroNode() const;
 	
 	UPROPERTY()
 	FPostEditChangePropertyDelegate PostEditChangePropertyDelegate;

@@ -27,6 +27,7 @@ public:
 
 	virtual UEdGraphNode* CreateCommentBox(const FVector2D& NodePos) { return nullptr; }
 
+	//TODO(Max): Keep this method
 	virtual void UpdateGraphNodeProperties() {}
 
 	// Make sure the graph editor selects a specific node
@@ -34,6 +35,7 @@ public:
 
 	virtual void ReconstructNode(UEdGraphNode* Node) {}
 
+	//TODO(Max): Keep this method
 	/** Reconstructs all child the nodes that match the given type.
 	 * @param StartNode Root node to start the graph traversal. This one also will be reconstructed.
 	 * @param NodeType Node types to reconstruct. */

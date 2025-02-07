@@ -172,6 +172,7 @@ public:
 	void DuplicateSelectedNodes();
 	bool CanDuplicateSelectedNodes() const;
 	void OnSelectedGraphNodesChanged(const FGraphPanelSelectionSet& NewSelection);
+	void OnNodeDoubleClicked(UEdGraphNode* Node); //TODO(Max): Remove this once this editor uses the new toolkit
 
 	/**
 	 * Called when a node's title is committed for a rename
