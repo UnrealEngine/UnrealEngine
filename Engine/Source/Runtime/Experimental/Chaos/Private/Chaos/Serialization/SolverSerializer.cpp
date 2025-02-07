@@ -10,6 +10,7 @@
 #include "ChaosVisualDebugger/ChaosVDDataWrapperUtils.h"
 #include "DataWrappers/ChaosVDCharacterGroundConstraintDataWrappers.h"
 #include "DataWrappers/ChaosVDJointDataWrappers.h"
+#include "Serialization/MemoryReader.h"
 
 namespace Chaos
 {

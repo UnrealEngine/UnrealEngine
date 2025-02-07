@@ -24,6 +24,10 @@ ImageUtils.cpp: Image utility functions.
 #include "DDSFile.h"
 #include "TextureResource.h"
 
+#ifdef LoadImage // Seems like some windows include is leaking through (LoadImage define can be set to LoadImageW)
+#undef LoadImage
+#endif
+
 DEFINE_LOG_CATEGORY_STATIC(LogImageUtils, Log, All);
 
 #define LOCTEXT_NAMESPACE "ImageUtils"

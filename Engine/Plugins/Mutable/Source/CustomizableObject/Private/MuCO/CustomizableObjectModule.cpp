@@ -15,12 +15,14 @@
 #include "MuCO/CustomizableObjectSystem.h"
 #include "MuCO/ICustomizableObjectModule.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectIterator.h"
 #include "GPUSkinPublicDefs.h"
 #include "Components/SkeletalMeshComponent.h"
 
 /**
  * Customizable Object module implementation (private)
  */
+
 class FCustomizableObjectModule : public ICustomizableObjectModule
 {
 public:
