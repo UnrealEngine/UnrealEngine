@@ -15,6 +15,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "MeshElementCollector.h"
+#include "SceneInterface.h"
 
 static TAutoConsoleVariable<bool> CVarDebugRenderAllowFrustumCulling(
 	TEXT("r.DebugRender.AllowFrustumCulling"), true,
@@ -48,10 +49,23 @@ void FDebugDrawDelegateHelper::RegisterDebugDrawDelegateInternal()
 	// called in multiple scenarios, most notably blueprint recompilation or changing level visibility in the editor.
 	if (State == InitializedState)
 	{
-		DebugTextDrawingDelegate = FDebugDrawDelegate::CreateRaw(this, &FDebugDrawDelegateHelper::DrawDebugLabels);
+		DebugTextDrawingDelegate = FDebugDrawDelegate::CreateRaw(this, &FDebugDrawDelegateHelper::HandleDrawDebugLabels);
 		DebugTextDrawingDelegateHandle = UDebugDrawService::Register(*ViewFlagName, DebugTextDrawingDelegate);
 		State = RegisteredState;
 	}
+}
+
+void FDebugDrawDelegateHelper::InitDelegateHelper(const FDebugRenderSceneProxy* InSceneProxy)
+{
+	check(IsInParallelGameThread() || IsInGameThread());
+
+	Texts.Reset();
+	Texts.Append(InSceneProxy->Texts);
+	ViewFlagName = InSceneProxy->ViewFlagName;
+	TextWithoutShadowDistance = InSceneProxy->TextWithoutShadowDistance;
+	State = (State == UndefinedState) ? InitializedState : State;
+	FarClippingDistance = InSceneProxy->FarClippingDistance;
+	AssociatedWorld = InSceneProxy->GetScene().GetWorld();
 }
 
 void FDebugDrawDelegateHelper::RequestRegisterDebugDrawDelegate(FRegisterComponentContext* Context)
@@ -111,10 +125,24 @@ uint32 FDebugRenderSceneProxy::GetAllocatedSize(void) const
 }
 
 
+void FDebugDrawDelegateHelper::HandleDrawDebugLabels(UCanvas* Canvas, APlayerController* PlayerController)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FDebugDrawDelegateHelper::OnDrawDebugLabels);
+
+	check (Canvas);
+
+	// Ignore if the helper's associated scene doesn't match the one associated to the canvas
+	if (Canvas->Canvas != nullptr
+		&& AssociatedWorld != Canvas->Canvas->GetScene()->GetWorld())
+	{
+		return;
+	}
+
+	DrawDebugLabels(Canvas, PlayerController);
+}
+
 void FDebugDrawDelegateHelper::DrawDebugLabels(UCanvas* Canvas, APlayerController*)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FDebugDrawDelegateHelper::DrawDebugLabels);
-
 	const FColor OldDrawColor = Canvas->DrawColor;
 	const FFontRenderInfo FontRenderInfo = Canvas->CreateFontRenderInfo(true, false);
 	const FFontRenderInfo FontRenderInfoWithShadow = Canvas->CreateFontRenderInfo(true, true);

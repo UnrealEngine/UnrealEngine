@@ -427,26 +427,7 @@ protected:
 	typedef TArray<FDebugRenderSceneProxy::FText3d> TextArray;
 
 public:
-	void InitDelegateHelper(const FDebugRenderSceneProxy* InSceneProxy)
-	{
-		check(IsInParallelGameThread() || IsInGameThread());
-
-		Texts.Reset();
-		Texts.Append(InSceneProxy->Texts);
-		ViewFlagName = InSceneProxy->ViewFlagName;
-		TextWithoutShadowDistance = InSceneProxy->TextWithoutShadowDistance;
-		State = (State == UndefinedState) ? InitializedState : State;
-		FarClippingDistance = InSceneProxy->FarClippingDistance;
-	}
-
-	UE_DEPRECATED(5.0, "This method is deprecated. Call RequestRegisterDebugDrawDelegate or override RegisterDebugDrawDelegateInternal instead.")
-	virtual void RegisterDebugDrawDelgate() final { RegisterDebugDrawDelegateInternal(); }
-	UE_DEPRECATED(5.0, "This method is deprecated. Use UnregisterDebugDrawDelegate instead.")
-	virtual void UnregisterDebugDrawDelgate() { UnregisterDebugDrawDelegate(); }
-	UE_DEPRECATED(5.0, "This method is deprecated. Use ReregisterDebugDrawDelegate instead.")
-	void ReregisterDebugDrawDelgate() { ReregisterDebugDrawDelegate(); }
-	UE_DEPRECATED(5.0, "This method is deprecated. Call RequestRegisterDebugDrawDelegate or override RegisterDebugDrawDelegateInternal instead.")
-	virtual void RegisterDebugDrawDelegate() final { RegisterDebugDrawDelegateInternal(); }
+	ENGINE_API void InitDelegateHelper(const FDebugRenderSceneProxy* InSceneProxy);
 
 	/**
 	 * Method that should be called at render state creation (i.e. CreateRenderState_Concurrent).
@@ -472,7 +453,8 @@ protected:
 	/** called to set up debug drawing delegate in UDebugDrawService if you want to draw labels */
 	ENGINE_API virtual void RegisterDebugDrawDelegateInternal();
 
-	ENGINE_API virtual void DrawDebugLabels(UCanvas* Canvas, APlayerController*);
+	ENGINE_API void HandleDrawDebugLabels(UCanvas* Canvas, APlayerController* PlayerController);
+	ENGINE_API virtual void DrawDebugLabels(UCanvas* Canvas, APlayerController* PlayerController);
 	void ResetTexts() { Texts.Reset(); }
 	const TextArray& GetTexts() const { return Texts; }
 	float GetTextWithoutShadowDistance() const {return TextWithoutShadowDistance; }
@@ -491,6 +473,12 @@ protected:
 	bool bDeferredRegister = false;
 
 private:
+	/**
+	 * Weak pointer to the associated world used when drawing labels to skip canvas from a different world.
+	 * This is required since the current implementation relies on a global delegate so multiple canvas might
+	 * be active (e.g., LevelEditor + any asset editor with viewport)
+	 */
+	TWeakObjectPtr<UWorld> AssociatedWorld;
 	TextArray Texts;
 	FString ViewFlagName;
 	float TextWithoutShadowDistance;
