@@ -12,6 +12,7 @@ public:
 	//~ Begin IAvaEditorExtension
 	virtual void ExtendToolbarMenu(UToolMenu& InMenu) override;
 	virtual void RegisterTabSpawners(const TSharedRef<IAvaEditor>& InEditor) const override;
+	virtual void ExtendLevelEditorLayout(FLayoutExtender& InExtender) const override;
 	//~ End IAvaEditorExtension
 
 private:

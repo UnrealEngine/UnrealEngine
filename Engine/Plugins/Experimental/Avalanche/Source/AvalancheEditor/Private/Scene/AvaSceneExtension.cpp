@@ -3,6 +3,8 @@
 #include "AvaSceneExtension.h"
 #include "AvaSceneSettingsTabSpawner.h"
 #include "Engine/World.h"
+#include "Framework/Docking/LayoutExtender.h"
+#include "LevelEditor.h"
 #include "Scene/AvaSceneDefaults.h"
 #include "ScopedTransaction.h"
 #include "ToolMenu.h"
@@ -27,6 +29,13 @@ void FAvaSceneExtension::ExtendToolbarMenu(UToolMenu& InMenu)
 void FAvaSceneExtension::RegisterTabSpawners(const TSharedRef<IAvaEditor>& InEditor) const
 {
 	InEditor->AddTabSpawner<FAvaSceneSettingsTabSpawner>(InEditor);
+}
+
+void FAvaSceneExtension::ExtendLevelEditorLayout(FLayoutExtender& InExtender) const
+{
+	InExtender.ExtendLayout(LevelEditorTabIds::LevelEditorSelectionDetails
+		, ELayoutExtensionPosition::After
+		, FTabManager::FTab(FAvaSceneSettingsTabSpawner::GetTabID(), ETabState::ClosedTab));
 }
 
 void FAvaSceneExtension::SpawnDefaultScene()
