@@ -97,6 +97,12 @@ public:
 
 public:
 
+	/* FRecordingMessageHandler does not support sending PlatformUserId */
+	virtual bool ShouldUsePlatformUserId() const override
+	{
+		return false;
+	}
+
 	/**
 	 * Keyboard handling
 	 */
