@@ -155,7 +155,7 @@ namespace UE::Editor::RevisionControl::Private
 	#if ENABLE_OVERLAY_DEBUG
 		if (int32 Force = CVarDebugForceColorOnAll.GetValueOnGameThread())
 		{
-			int32 Alpha = FMath::Lerp<float>(0.f, 255.f, gOverlayAlpha / 100.f);
+			uint8 Alpha = FMath::Lerp<uint8>(static_cast<uint8>(0), static_cast<uint8>(255), static_cast<float>(gOverlayAlpha) / 100.f);
 			switch(Force)
 			{
 			case 1:
@@ -176,7 +176,7 @@ namespace UE::Editor::RevisionControl::Private
 		if (!bIgnored && !bSelected)
 		{
 			// Convert CVar value from [0..100] to [0..255] range.
-			int32 Alpha = FMath::Lerp<float>(0.f, 255.f, CVarOverlayAlpha.GetValueOnGameThread() / 100.f);
+			uint8 Alpha = FMath::Lerp<uint8>(static_cast<uint8>(0), static_cast<uint8>(255), static_cast<float>(CVarOverlayAlpha.GetValueOnGameThread()) / 100.f);
 
 			// Check if the package is outdated because there is a newer version available.
 			if (SCCContext.HasColumn<FSCCNotCurrentTag>())

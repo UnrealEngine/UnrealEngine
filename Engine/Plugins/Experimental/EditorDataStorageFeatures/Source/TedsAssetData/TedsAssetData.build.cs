@@ -7,6 +7,9 @@ public class TedsAssetData : ModuleRules
 {
 	public TedsAssetData(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// Enable truncation warnings in this module
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
+
 		ShortName = "TEDSAssetD";
 
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;

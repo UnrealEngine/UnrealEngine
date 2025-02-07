@@ -7,6 +7,9 @@ public class TedsAlerts : ModuleRules
 {
 	public TedsAlerts(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// Enable truncation warnings in this module
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
+
 		ShortName = "TedsAlerts";
 
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;

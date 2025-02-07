@@ -41,13 +41,14 @@ TSharedPtr<SWidget> FAssetThumbnailWidgetConstructor::CreateWidget(IEditorDataSt
 
 	bool bIsAsset = DataStorage->HasColumns<FAssetTag>(TargetRow);
 
-	constexpr float ThumbnailSize = 64.f;
+	constexpr uint32 ThumbnailSize = 64;
+	constexpr float ThumbnailSizeAsFloat = static_cast<float>(ThumbnailSize);
 	constexpr float ThumbnailVerticalPadding = 4.f;
 
 	// Thumbnail Box container
 	const TSharedRef<SBox> ThumbnailBox = SNew(SBox)
-		.WidthOverride(ThumbnailSize)
-		.HeightOverride(ThumbnailSize + (ThumbnailVerticalPadding * 2))
+		.WidthOverride(ThumbnailSizeAsFloat)
+		.HeightOverride(ThumbnailSizeAsFloat + (ThumbnailVerticalPadding * 2.f))
 		.Padding(0.f, ThumbnailVerticalPadding);
 
 	// For assets, grab the color from the asset definition
@@ -71,7 +72,7 @@ TSharedPtr<SWidget> FAssetThumbnailWidgetConstructor::CreateWidget(IEditorDataSt
 		ThumbnailConfig.bAllowAssetSpecificThumbnailOverlay = !ThumbnailConfig.bForceGenericThumbnail;
 		ThumbnailConfig.ThumbnailLabel = EThumbnailLabel::ClassName;
 		// TODO: If Teds View items will be bound to the CB size and can change their size, this would need to be bound to that as well
-		// ThumbnailConfig.GenericThumbnailSize = 64.f;
+		// ThumbnailConfig.GenericThumbnailSize = 64;
 		// TODO: This data will need to be integrated in TEDS and later on remove this/update it to use TEDS instead to retrieve the data needed
 		// ThumbnailConfig.AssetSystemInfoProvider = nullptr;
 		ThumbnailConfig.bShowAssetChip = true;
