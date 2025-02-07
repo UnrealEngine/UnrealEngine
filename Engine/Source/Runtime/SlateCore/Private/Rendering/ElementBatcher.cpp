@@ -16,7 +16,7 @@
 #include "Widgets/SWidgetUtils.h"
 #include "Rendering/DrawElementPayloads.h"
 
-#define ENABLE_SDF_DEBUG_VISUAL (!UE_BUILD_SHIPPING && !UE_BUILD_TEST)
+#define ENABLE_SDF_DEBUG_VISUAL (!UE_BUILD_SHIPPING)
 
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(SLATECORE_API, Slate);
 
