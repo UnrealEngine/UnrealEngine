@@ -2,6 +2,7 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeFloatConstant.h"
 
+#include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/CustomizableObjectEditorStyle.h"
 #include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
@@ -24,22 +25,14 @@ UCustomizableObjectNodeFloatConstant::UCustomizableObjectNodeFloatConstant()
 }
 
 
-void UCustomizableObjectNodeFloatConstant::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	//UProperty* PropertyThatChanged = PropertyChangedEvent.Property;
-	//if ( PropertyThatChanged && PropertyThatChanged->GetName() == TEXT("NumLODs") )
-	{
-	}
-
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-}
-
-
 void UCustomizableObjectNodeFloatConstant::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
-	UEdGraphPin* ValuePin = CustomCreatePin(EGPD_Output, Schema->PC_Float, FName("Value"));
+	const FName Type = UEdGraphSchema_CustomizableObject::PC_Float;
+	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Type);
+	const FText PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Type);
+	
+	UEdGraphPin* ValuePin = CustomCreatePin(EGPD_Output, Type, PinName);
+	ValuePin->PinFriendlyName = PinFriendlyName;
 	ValuePin->bDefaultValueIsIgnored = true;
 }
 
@@ -62,6 +55,20 @@ FText UCustomizableObjectNodeFloatConstant::GetTooltipText() const
 	return LOCTEXT("Float_Constant_Tooltip", "Define a rational number that does not change at runtime.");
 }
 
+
+void UCustomizableObjectNodeFloatConstant::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::UpdatedNodesPinName2)
+	{
+		if (UEdGraphPin* Pin = FindPin(TEXT("Value")))
+		{
+			Pin->PinName = TEXT("Float");
+			Pin->PinFriendlyName = LOCTEXT("Float_Pin_Category", "Float");
+		}
+	}
+}
 
 TSharedPtr<SGraphNode> UCustomizableObjectNodeFloatConstant::CreateVisualWidget()
 {

@@ -2,6 +2,7 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeTransformParameter.h"
 
+#include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 
 
@@ -24,16 +25,19 @@ FText UCustomizableObjectNodeTransformParameter::GetNodeTitle(ENodeTitleType::Ty
 	}
 }
 
+
 FLinearColor UCustomizableObjectNodeTransformParameter::GetNodeTitleColor() const
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 	return Schema->GetPinTypeColor(Schema->PC_Transform);
 }
 
+
 FText UCustomizableObjectNodeTransformParameter::GetTooltipText() const
 {
 	return LOCTEXT("Transform_Parameter_Tooltip", "Expose a runtime modifiable transform parameter from the Customizable Object.");
 }
+
 
 void UCustomizableObjectNodeTransformParameter::OnRenameNode(const FString& NewName)
 {
@@ -43,12 +47,31 @@ void UCustomizableObjectNodeTransformParameter::OnRenameNode(const FString& NewN
 	}
 }
 
+
+void UCustomizableObjectNodeTransformParameter::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::UpdatedNodesPinName2)
+	{
+		if (UEdGraphPin* Pin = FindPin(TEXT("Value")))
+		{
+			Pin->PinName = TEXT("Transform");
+			Pin->PinFriendlyName = LOCTEXT("Transform_Pin_Category", "Transform");
+		}
+	}
+}
+
+
 void UCustomizableObjectNodeTransformParameter::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
-	UEdGraphPin* ValuePin = CustomCreatePin(EGPD_Output, Schema->PC_Transform, FName("Value"));
+	const FName Type = UEdGraphSchema_CustomizableObject::PC_Transform;
+	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Type);
+	const FText PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Type);
+	
+	UEdGraphPin* ValuePin = CustomCreatePin(EGPD_Output, Type, PinName);
 	ValuePin->bDefaultValueIsIgnored = true;
+	ValuePin->PinFriendlyName = PinFriendlyName;
 }
 
 #undef LOCTEXT_NAMESPACE

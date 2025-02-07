@@ -2,9 +2,8 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeTransformConstant.h"
 
-#include "Components/HorizontalBox.h"
+#include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/CustomizableObjectEditorStyle.h"
-#include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -22,6 +21,7 @@ void SGraphNodeTransformConstant::Construct(const FArguments& InArgs, UEdGraphNo
 
 	SCustomizableObjectNode::Construct({}, InGraphNode);
 }
+
 
 void SGraphNodeTransformConstant::SetDefaultTitleAreaWidget(TSharedRef<SOverlay> DefaultTitleAreaWidget)
 {
@@ -48,6 +48,7 @@ void SGraphNodeTransformConstant::SetDefaultTitleAreaWidget(TSharedRef<SOverlay>
 		]
 	];
 }
+
 
 void SGraphNodeTransformConstant::CreateBelowPinControls(TSharedPtr<SVerticalBox> MainBox)
 {
@@ -143,21 +144,25 @@ void SGraphNodeTransformConstant::CreateBelowPinControls(TSharedPtr<SVerticalBox
 	];
 }
 
+
 void SGraphNodeTransformConstant::OnExpressionPreviewChanged(const ECheckBoxState NewCheckedState)
 {
 	NodeTransformConstant->bCollapsed = (NewCheckedState != ECheckBoxState::Checked);
 	UpdateGraphNode();
 }
 
+
 ECheckBoxState SGraphNodeTransformConstant::IsExpressionPreviewChecked() const
 {
 	return NodeTransformConstant->bCollapsed ? ECheckBoxState::Unchecked : ECheckBoxState::Checked;
 }
 
+
 const FSlateBrush* SGraphNodeTransformConstant::GetExpressionPreviewArrow() const
 {
 	return FCustomizableObjectEditorStyle::Get().GetBrush(NodeTransformConstant->bCollapsed ? TEXT("Nodes.ArrowDown") : TEXT("Nodes.ArrowUp"));
 }
+
 
 void SGraphNodeTransformConstant::OnLocationChanged(double Value, ETextCommit::Type, EAxis::Type Axis)
 {
@@ -171,6 +176,7 @@ void SGraphNodeTransformConstant::OnLocationChanged(double Value, ETextCommit::T
 	}
 }
 
+
 void SGraphNodeTransformConstant::OnRotationChanged(double Value, ETextCommit::Type, EAxis::Type Axis)
 {
 	FRotator Rotation = NodeTransformConstant->Value.Rotator();
@@ -183,6 +189,7 @@ void SGraphNodeTransformConstant::OnRotationChanged(double Value, ETextCommit::T
 		(void)NodeTransformConstant->MarkPackageDirty();
 	}
 }
+
 
 void SGraphNodeTransformConstant::OnScaleChanged(double Value, ETextCommit::Type, EAxis::Type Axis)
 {
@@ -206,24 +213,46 @@ FText UCustomizableObjectNodeTransformConstant::GetNodeTitle(ENodeTitleType::Typ
 	return LOCTEXT("Transform_Constant", "Transform Constant");
 }
 
+
 FLinearColor UCustomizableObjectNodeTransformConstant::GetNodeTitleColor() const
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 	return Schema->GetPinTypeColor(Schema->PC_Transform);
 }
 
+
 FText UCustomizableObjectNodeTransformConstant::GetTooltipText() const
 {
 	return LOCTEXT("Transform_Constant_Tooltip", "Define a constant transform value.");
 }
 
+
 void UCustomizableObjectNodeTransformConstant::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
-	UEdGraphPin* ValuePin = CustomCreatePin(EGPD_Output, Schema->PC_Transform, FName("Value"));
+	const FName Type = UEdGraphSchema_CustomizableObject::PC_Transform;
+	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Type);
+	const FText PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Type);
+	
+	UEdGraphPin* ValuePin = CustomCreatePin(EGPD_Output, Type, PinName);
+	ValuePin->PinFriendlyName = PinFriendlyName;
 	ValuePin->bDefaultValueIsIgnored = true;
 }
+
+
+void UCustomizableObjectNodeTransformConstant::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::UpdatedNodesPinName2)
+	{
+		if (UEdGraphPin* Pin = FindPin(TEXT("Value")))
+		{
+			Pin->PinName = TEXT("Transform");
+			Pin->PinFriendlyName =  LOCTEXT("Transform_Pin_Category", "Transform");
+		}
+	}
+}
+
 
 TSharedPtr<SGraphNode> UCustomizableObjectNodeTransformConstant::CreateVisualWidget()
 {

@@ -103,7 +103,7 @@ public:
 
 	// UCustomizableObjectNode interface.
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins);
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 
 	// Own interface
 	UEdGraphPin& OutputPin() const;

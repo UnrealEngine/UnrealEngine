@@ -5,7 +5,6 @@
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCO/LoadUtils.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
-#include "MuCOE/UnrealEditorPortabilityHelpers.h"
 
 
 class UCustomizableObjectNodeRemapPins;
@@ -122,30 +121,44 @@ void UCustomizableObjectNodeGroupProjectorParameter::BackwardsCompatibleFixup(in
 	
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::GroupProjectorPinTypeAdded)
 	{
-		if (UEdGraphPin* Pin = ProjectorPin())
+		if (UEdGraphPin* Pin = FindPin(TEXT("Value")))
 		{
 			Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_GroupProjector;
 		}
 	}
-
-	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::GroupProjectorImagePinRemoved)
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::GroupProjectorImagePinRemoved)
 	{
 		ReconstructNode();
+	}
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::UpdatedNodesPinName2)
+	{
+		// Looking for the projector pin as it was renamed in the same compatibility fix but of the parent
+		if (UEdGraphPin* Pin = FindPin(TEXT("Projector")))
+		{
+			Pin->PinName = TEXT("Group Projector");
+			Pin->PinFriendlyName = LOCTEXT("Group_Projector_Pin_Category", "Group Projector");
+		}
 	}
 }
 
 
 void UCustomizableObjectNodeGroupProjectorParameter::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
-	CustomCreatePin(EGPD_Output, Schema->PC_GroupProjector, TEXT("Value"));	
+	const FName Type = UEdGraphSchema_CustomizableObject::PC_GroupProjector;
+	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Type);
+	const FText PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Type);
+	
+	UEdGraphPin* ValuePin = CustomCreatePin(EGPD_Output, Type, PinName);
+	ValuePin->bDefaultValueIsIgnored = true;
+	ValuePin->PinFriendlyName = PinFriendlyName;
 }
 
 
 UEdGraphPin& UCustomizableObjectNodeGroupProjectorParameter::OutputPin() const
 {
-	return *FindPin(TEXT("Value"));
+	const FName Type = UEdGraphSchema_CustomizableObject::PC_GroupProjector;
+	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Type);
+	return *FindPin(PinName);
 }
 
 

@@ -4,7 +4,6 @@
 
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
-#include "MuCOE/UnrealEditorPortabilityHelpers.h"
 
 class UCustomizableObjectNodeRemapPins;
 
@@ -32,11 +31,13 @@ void UCustomizableObjectNodeProjectorParameter::PostEditChangeProperty(FProperty
 
 void UCustomizableObjectNodeProjectorParameter::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
-	FString PinName = TEXT("Value");
-	UEdGraphPin* ValuePin = CustomCreatePin(EGPD_Output, Schema->PC_Projector, FName(*PinName));
+	const FName Type = UEdGraphSchema_CustomizableObject::PC_Projector;
+	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Type);
+	const FText PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Type);
+	
+	UEdGraphPin* ValuePin = CustomCreatePin(EGPD_Output, Type, PinName);
 	ValuePin->bDefaultValueIsIgnored = true;
+	ValuePin->PinFriendlyName = PinFriendlyName;
 }
 
 
@@ -48,10 +49,17 @@ void UCustomizableObjectNodeProjectorParameter::BackwardsCompatibleFixup(int32 C
 	{
 		DefaultValue.ProjectionType = ProjectionType_DEPRECATED;
 	}
-
-	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::SnapToBoneComponentIndexToName)
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::SnapToBoneComponentIndexToName)
 	{
 		ReferenceSkeletonComponent = FName(FString::FromInt(ReferenceSkeletonIndex_DEPRECATED));
+	}
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::UpdatedNodesPinName2)
+	{
+		if (UEdGraphPin* Pin = FindPin(TEXT("Value")))
+		{
+			Pin->PinName = TEXT("Projector");
+			Pin->PinFriendlyName = LOCTEXT("Projector_Pin_Category", "Projector");
+		}
 	}
 }
 

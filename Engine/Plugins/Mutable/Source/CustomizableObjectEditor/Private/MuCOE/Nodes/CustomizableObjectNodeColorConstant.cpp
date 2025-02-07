@@ -2,6 +2,7 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeColorConstant.h"
 
+#include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/CustomizableObjectEditorStyle.h"
 #include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
@@ -26,22 +27,14 @@ UCustomizableObjectNodeColorConstant::UCustomizableObjectNodeColorConstant()
 }
 
 
-void UCustomizableObjectNodeColorConstant::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	//UProperty* PropertyThatChanged = PropertyChangedEvent.Property;
-	//if ( PropertyThatChanged && PropertyThatChanged->GetName() == TEXT("NumLODs") )
-	//{
-	//}
-
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-}
-
-
 void UCustomizableObjectNodeColorConstant::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
-	UEdGraphPin* ValuePin = CustomCreatePin(EGPD_Output, Schema->PC_Color, FName("Value"));
+	const FName Type = UEdGraphSchema_CustomizableObject::PC_Color;
+	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Type);
+	const FText PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Type);
+	
+	UEdGraphPin* ValuePin = CustomCreatePin(EGPD_Output, Type, PinName);
+	ValuePin->PinFriendlyName = PinFriendlyName;
 	ValuePin->bDefaultValueIsIgnored = true;
 }
 
@@ -65,6 +58,21 @@ FText UCustomizableObjectNodeColorConstant::GetTooltipText() const
 }
 
 
+void UCustomizableObjectNodeColorConstant::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::UpdatedNodesPinName2)
+	{
+		if (UEdGraphPin* Pin = FindPin(TEXT("Value")))
+		{
+			Pin->PinName = TEXT("Color");
+			Pin->PinFriendlyName = LOCTEXT("Color_Pin_Category", "Color");;
+		}
+	}
+}
+
+
 TSharedPtr<SGraphNode> UCustomizableObjectNodeColorConstant::CreateVisualWidget()
 {
 	return SNew(SGraphNodeColorConstant, this);
@@ -82,10 +90,6 @@ void SGraphNodeColorConstant::Construct(const FArguments& InArgs, UEdGraphNode* 
 	SCustomizableObjectNode::Construct({}, InGraphNode);
 }
 
-void SGraphNodeColorConstant::UpdateGraphNode()
-{
-	SGraphNode::UpdateGraphNode();
-}
 
 void SGraphNodeColorConstant::SetDefaultTitleAreaWidget(TSharedRef<SOverlay> DefaultTitleAreaWidget)
 {

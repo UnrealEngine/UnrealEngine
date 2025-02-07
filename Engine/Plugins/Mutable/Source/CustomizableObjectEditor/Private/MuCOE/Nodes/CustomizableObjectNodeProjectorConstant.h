@@ -63,7 +63,6 @@ public:
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// Own interface
-	UEdGraphPin* ValuePin();
 
 	ECustomizableObjectProjectorType GetProjectorType() const;
 
@@ -83,7 +82,7 @@ public:
 
 	void SetProjectorScale(const FVector& Scale);
 
-	float GetProjectorAngle();
+	float GetProjectorAngle() const;
 
 	void SetProjectorAngle(float Angle);
 

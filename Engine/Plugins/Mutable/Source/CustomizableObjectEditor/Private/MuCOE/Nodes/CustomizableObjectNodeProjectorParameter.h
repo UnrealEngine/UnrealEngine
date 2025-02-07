@@ -66,10 +66,6 @@ public:
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// Own interface
-	UEdGraphPin* ProjectorPin() const
-	{
-		return FindPin(TEXT("Value"));
-	}
 
 	ECustomizableObjectProjectorType GetProjectorType() const;
 

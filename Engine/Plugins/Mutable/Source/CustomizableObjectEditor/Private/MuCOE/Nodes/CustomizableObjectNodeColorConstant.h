@@ -41,9 +41,6 @@ public:
 	// Builds the SGraphNodeFloatConstant when needed
 	void Construct(const FArguments& InArgs, UEdGraphNode* InGraphNode);
 
-	// Calls the needed functions to build the SGraphNode widgets
-	void UpdateGraphNode();
-
 	// Overriden functions to build the SGraphNode widgets
 	virtual void SetDefaultTitleAreaWidget(TSharedRef<SOverlay> DefaultTitleAreaWidget) override;
 	virtual void CreateBelowPinControls(TSharedPtr<SVerticalBox> MainBox) override;
@@ -88,22 +85,20 @@ public:
 	/**  */
 	UPROPERTY(EditAnywhere, Category=CustomizableObject, meta = (DontUpdateWhileEditing))
 	FLinearColor Value;
-
-	// UObject interface.
-	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-
+	
 	// Begin EdGraphNode interface
-	FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	FLinearColor GetNodeTitleColor() const override;
-	FText GetTooltipText() const override;
+	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	virtual FLinearColor GetNodeTitleColor() const override;
+	virtual FText GetTooltipText() const override;
 	// End EdGraphNode interface
 
 	// UCustomizableObjectNode interface
-	void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	bool IsAffectedByLOD() const override { return false; }
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	virtual bool IsAffectedByLOD() const override { return false; }
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// Creates the SGraph Node widget for the Color Editor
-	TSharedPtr<SGraphNode> CreateVisualWidget() override;
+	virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
 
 	// Determines if the Node is collapsed or not
 	bool bCollapsed;
