@@ -112,6 +112,19 @@ FGeometryCacheSceneProxy::FGeometryCacheSceneProxy(UGeometryCacheComponent* Comp
 
 	bCanSkipRedundantTransformUpdates = false;
 
+	// All tracks use the same array of materials since the MaterialIndex in FGeometryCacheMeshBatchInfo 
+	// is an index into the global material array UGeometryCache::Materials
+	TArray<UMaterialInterface*> Materials;
+	for (UMaterialInterface* Material : Component->GetMaterials())
+	{
+		if (Material == nullptr || !Material->CheckMaterialUsage_Concurrent(EMaterialUsage::MATUSAGE_GeometryCache))
+		{
+			Material = UMaterial::GetDefaultMaterial(MD_Surface);
+		}
+
+		Materials.Add(Material);
+	}	
+	
 	// Copy each section
 	const int32 NumTracks = Component->TrackSections.Num();
 	Tracks.Reserve(NumTracks);
@@ -151,28 +164,7 @@ FGeometryCacheSceneProxy::FGeometryCacheSceneProxy(UGeometryCacheComponent* Comp
 		NewSection->NextFrameMeshData = new FGeometryCacheMeshData();
 		NewSection->bNextFrameMeshDataSelected = false;
 
-		// Some basic sanity checks
-		for (FGeometryCacheMeshBatchInfo& BatchInfo : NewSection->MeshData->BatchesInfo)
-		{
-			UMaterialInterface* Material = Component->GetMaterial(BatchInfo.MaterialIndex);
-			if (Material == nullptr || !Material->CheckMaterialUsage_Concurrent(EMaterialUsage::MATUSAGE_GeometryCache))
-			{
-				Material = UMaterial::GetDefaultMaterial(MD_Surface);
-			}
-
-			NewSection->Materials.Add(Material);
-		}
-
-		if (NumTracks == 1)
-		{
-			// When there's only one track, it means there's one mesh (that might have been merged from other meshes and made up of multiple sections)
-			if (NewSection->Materials.Num() != Component->GetMaterials().Num())
-			{
-				// This means that the first frame does not contain all the materials used during the animation
-				// (eg. non-constant topology with increasing number of sections)
-				NewSection->Materials = Component->GetMaterials();
-			}
-		}
+		NewSection->Materials = Materials;
 
 		// Save ref to new section
 		Tracks.Add(NewSection);

@@ -136,6 +136,12 @@ namespace UE::GeometryCacheHelpers
 	GEOMETRYCACHE_API int32 AddTrackWriterFromSkinnedAsset(FGeometryCacheConstantTopologyWriter& Writer, const USkinnedAsset& Asset);
 
 	/**
+	 * @brief This will create a track writer and fill in the track writer's data (indices, UVs, .etc) from the skinned asset, with the option to specify a set of materials 
+	 * which typically come from a specific skeletal mesh component using this skinned asset.
+	 */
+	GEOMETRYCACHE_API int32 AddTrackWriterFromSkinnedAssetAndMaterials(FGeometryCacheConstantTopologyWriter& Writer, const USkinnedAsset& Asset, const TArray<TObjectPtr<UMaterialInterface>>& Materials);
+
+	/**
 	 * @brief This will create multiple track writers and fill in the track writer's data (indices, UVs, materials .etc) from the template geometry cache. 
 	 * The number of track writers created equals to the number of tracks in the template geometry cache. 
 	 * @return The number of track writers created.

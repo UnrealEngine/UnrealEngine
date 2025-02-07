@@ -448,6 +448,11 @@ namespace UE::GeometryCacheHelpers
 
 	int32 AddTrackWriterFromSkinnedAsset(FGeometryCacheConstantTopologyWriter& Writer, const USkinnedAsset& Asset)
 	{
+		return AddTrackWriterFromSkinnedAssetAndMaterials(Writer, Asset, {});
+	}
+
+	int32 AddTrackWriterFromSkinnedAssetAndMaterials(FGeometryCacheConstantTopologyWriter& Writer, const USkinnedAsset& Asset, const TArray<TObjectPtr<UMaterialInterface>>& Materials)
+	{
 		const FSkeletalMeshRenderData* RenderData = Asset.GetResourceForRendering();
 		constexpr int32 LODIndex = 0;
 		if (!RenderData || !RenderData->LODRenderData.IsValidIndex(LODIndex))
@@ -471,7 +476,16 @@ namespace UE::GeometryCacheHelpers
 		const int32 MaterialOffset = Writer.GetNumMaterials();
 		TrackWriter.BatchesInfo = GetBatchesInfo(LODData, MaterialOffset);
 
-		Writer.AddMaterials(GetMaterialInterfaces(Asset));
+		TArray<TObjectPtr<UMaterialInterface>> AssetMaterials = GetMaterialInterfaces(Asset);
+		if (Materials.Num() == AssetMaterials.Num())
+		{
+			Writer.AddMaterials(Materials);
+		}
+		else
+		{
+			Writer.AddMaterials(AssetMaterials);
+		}
+
 		return Writer.GetNumTracks() - 1;
 	}
 

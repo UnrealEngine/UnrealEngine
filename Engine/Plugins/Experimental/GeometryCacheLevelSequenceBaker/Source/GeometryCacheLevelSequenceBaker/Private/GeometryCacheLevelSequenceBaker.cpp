@@ -418,9 +418,7 @@ void FGeometryCacheLevelSequenceBaker::Tick(float DeltaTime)
 			WriteToAsset();
 		}
 
-		// Make sure to wait for ongoing readback callbacks to finish
-		FScopeLock BakeTaskLifeTimeLock(&CurrentBakeTaskLifeTimeCriticalSection);
-		CurrentBakeTask = nullptr;
+		EndTask();
 	}
 }
 
@@ -544,16 +542,18 @@ void FGeometryCacheLevelSequenceBaker::Gather()
 							FSlateNotificationManager::Get().AddNotification(ErrorToast);
 
 							// clear the task and abort
-							CurrentBakeTask = nullptr;
+							EndTask();
 							return;
 						}
 					}
-					else
-					{
-						ComponentInfosRef.Add(Name, {Name, SkeletalMesh});
-					}
 
-					ComponentInfosRef.Add(Name, {Name, SkeletalMesh});
+					{
+						FComponentInfo Info;
+						Info.Name = Name;
+						Info.SkeletalMeshAsset = SkeletalMesh;
+						Info.Materials = SkeletalMeshComponent->GetMaterials();
+						ComponentInfosRef.Add(Name, MoveTemp(Info));
+					}
 
 					// Try to test-run deformers on these skeletal mesh component to make sure deformer shaders are compiled and ready
 					TUniquePtr<FSkeletalMeshComponentSettingScope>& ComponentSettingScope = CurrentBakeTask->GatherStageComponentSettingScopes.
@@ -768,7 +768,7 @@ void FGeometryCacheLevelSequenceBaker::WriteToAsset()
 			Task.GeometrySamples[0] = Task.GeometrySamples[Task.VisibilitySamples[FirstVisibleFrameIndex].FrameIndex];
 		}
 
-		int32 TrackIndex = AddTrackWriterFromSkinnedAsset(Writer, *(Task.ComponentInfo.SkeletalMeshAsset));
+		int32 TrackIndex = AddTrackWriterFromSkinnedAssetAndMaterials(Writer, *(Task.ComponentInfo.SkeletalMeshAsset), Task.ComponentInfo.Materials);
 
 		FTrackWriter& TrackWriter = Writer.GetTrackWriter(TrackIndex);
 
@@ -946,5 +946,11 @@ void FGeometryCacheLevelSequenceBaker::FBakeTask::TickProgress()
 	SlowTask->TickProgress();
 }
 
+void FGeometryCacheLevelSequenceBaker::EndTask()
+{
+	// Make sure to wait for ongoing readback callbacks to finish
+	FScopeLock BakeTaskLifeTimeLock(&CurrentBakeTaskLifeTimeCriticalSection);
+	CurrentBakeTask = nullptr;
+}
 
 #undef LOCTEXT_NAMESPACE

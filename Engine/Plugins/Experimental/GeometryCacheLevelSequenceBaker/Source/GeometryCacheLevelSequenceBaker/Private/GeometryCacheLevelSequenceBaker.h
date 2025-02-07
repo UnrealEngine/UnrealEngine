@@ -13,6 +13,7 @@
 #include "GeometryCacheLevelSequenceBaker.generated.h"
 
 class UGeometryCache;
+class UMaterialInterface;
 
 UCLASS()
 class ULevelSequenceGeometryCacheBakerOption : public UObject
@@ -76,6 +77,7 @@ private:
 	{
 		FName Name;
 		USkeletalMesh* SkeletalMeshAsset;
+		TArray<TObjectPtr<UMaterialInterface>> Materials;
 	};
 	
 	struct FComponentTask
@@ -168,6 +170,8 @@ private:
 		void UpdateBakeProgress();
 		void TickProgress();
 	};
+
+	void EndTask();
 
 	FCriticalSection CurrentBakeTaskLifeTimeCriticalSection;
 	TUniquePtr<FBakeTask> CurrentBakeTask;
