@@ -66,7 +66,7 @@ FDiscoveryResponder::FDiscoveryResponder()
 	{
 		UE_LOG(
 			LogLiveLinkHubDiscoveryEditor,
-			Warning,
+			Display,
 			TEXT("Failed to determine the Host Name for the discovery responder, capture source discovery has been disabled")
 		);
 		return;
