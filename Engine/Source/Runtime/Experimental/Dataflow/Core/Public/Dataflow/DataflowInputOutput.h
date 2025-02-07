@@ -340,7 +340,7 @@ const T& FDataflowInput::GetValue(UE::Dataflow::FContext& Context, const T& Defa
 		}
 		if (!ConnectionOut->Evaluate(Context))
 		{
-			Context.SetData(ConnectionOut->CacheKey(), Property, Default, GetOwningNodeGuid(), GetOwningNodeValueHash(), ConnectionOut->GetOwningNodeTimestamp());
+			Context.SetData(ConnectionOut->CacheKey(), Property, Default, GetOwningNodeGuid(), GetOwningNodeValueHash(), GetOwningNodeTimestamp());
 		}
 		if (Context.HasData(ConnectionOut->CacheKey()))
 		{
