@@ -821,6 +821,13 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 					}
 				}
 
+				if(!bFoundVariable)
+				{
+					static const FString MissingVariableNodeMessage = TEXT("Variable Node @@ is using a missing variable. Consider recreating the node.");
+					Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, MissingVariableNodeMessage);
+					bEncounteredGraphError = true;
+				}
+
 				if(VariableDescription.CPPTypeObject && !RigVMCore::SupportsUObjects())
 				{
 					if(VariableDescription.CPPTypeObject->IsA<UClass>())
