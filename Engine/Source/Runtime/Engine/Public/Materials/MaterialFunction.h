@@ -9,6 +9,7 @@
 #include "Templates/Casts.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "StaticParameterSet.h"
+#include "MaterialDomain.h"
 #include "MaterialExpression.h"
 #include "MaterialFunction.generated.h"
 
@@ -103,6 +104,10 @@ class UMaterialFunction : public UMaterialFunctionInterface
 	/** Determines the blend mode when previewing a material function. */
 	UPROPERTY(EditAnywhere, Category = Preview, AssetRegistrySearchable)
 	TEnumAsByte<enum EBlendMode> PreviewBlendMode = BLEND_Opaque;
+
+	/** The domain to use when previewing a material function. */
+	UPROPERTY(EditAnywhere, Category = Preview, AssetRegistrySearchable)
+	TEnumAsByte<enum EMaterialDomain> PreviewMaterialDomain;
 
 	class UMaterialGraph* MaterialGraph = nullptr;
 

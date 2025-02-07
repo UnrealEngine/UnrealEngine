@@ -40,6 +40,7 @@
 #include "PropertyCustomizationHelpers.h"
 #include "Curves/CurveLinearColor.h"
 #include "IPropertyUtilities.h"
+#include "MaterialDomain.h"
 #include "Engine/Texture.h"
 #include "Materials/MaterialExpressionCurveAtlasRowParameter.h"
 #include "Curves/CurveLinearColorAtlas.h"
@@ -951,6 +952,32 @@ void FMaterialFunctionDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 			{
 				DetailLayout.HideProperty(PropertyHandle);
 			}
+		}
+	}
+
+	// Hide Thumbnail category if material function preview domain is set to UserInterface
+	{
+		TArray<TWeakObjectPtr<UObject> > Objects;
+		DetailLayout.GetObjectsBeingCustomized(Objects);
+		bool bUIMaterial = true;
+		for (TWeakObjectPtr<UObject>& Object : Objects)
+		{
+			UMaterialFunction* MaterialFunction = Cast<UMaterialFunction>(Object.Get());
+			if (MaterialFunction)
+			{
+				bUIMaterial &= MaterialFunction->PreviewMaterialDomain == MD_UI;
+			}
+			else
+			{
+				// this shouldn't happen but just in case, let all properties through
+				bUIMaterial = false;
+				break;
+			}
+		}
+
+		if (bUIMaterial)
+		{
+			DetailLayout.HideCategory(TEXT("Thumbnail"));
 		}
 	}
 }

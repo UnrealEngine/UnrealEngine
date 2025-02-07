@@ -13536,15 +13536,25 @@ UMaterialInterface* UMaterialFunction::GetPreviewMaterial()
 		//Update cached expression data to ensure function calls are populated for resolving the preview
 		PreviewMaterial->UpdateCachedExpressionData();
 
-		//Find the first output expression and use that. 
+		// Find the output with bLastPreviewed set to true preferably expression.
+		UMaterialExpressionFunctionOutput* PreviewOutput = nullptr;
 		for (UMaterialExpression* Expression : GetExpressions())
 		{
 			UMaterialExpressionFunctionOutput* Output = Cast<UMaterialExpressionFunctionOutput>(Expression);
-			if (Output)
+			if (Output && (!PreviewOutput || Output->bLastPreviewed))
 			{
-				Output->ConnectToPreviewMaterial(PreviewMaterial, 0);
+				PreviewOutput = Output;
+				if (Output->bLastPreviewed)
+				{
+					break;
+				}
 			}
 		}
+
+		// Set the chosen output as preview.
+		PreviewOutput->ConnectToPreviewMaterial(PreviewMaterial, 0);
+
+		PreviewMaterial->MaterialDomain = PreviewMaterialDomain;
 
 		//Compile the material.
 		PreviewMaterial->PreEditChange(nullptr);
