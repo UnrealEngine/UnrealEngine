@@ -2592,6 +2592,7 @@ DWORD Detoured_GetFinalPathNameByHandleW(HANDLE hFile, LPTSTR lpszFilePath, DWOR
 			// Note, this really only matters when building linux target from windows.. then there is path validation that errors if this is not properly fixed
 			g_directoryTable.GetFinalPath(buffer.Clear(), fileName);
 			VirtualizePath(buffer);
+			buffer.data[0] = ToUpper(buffer.data[0]);
 			if (dwFlags == 2)
 				buffer.Prepend(AsView(L"\\??\\"));
 			UBA_ASSERT(requiredBufferSize == buffer.count);
