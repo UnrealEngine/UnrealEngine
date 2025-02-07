@@ -36,6 +36,12 @@ namespace UbaJobProcessorOptions
         MaxTimeWithoutTasks,
         TEXT("Time to wait (in seconds) before stop processing attempts if we don't have any pending task.\n"));
 
+	static float HeartBeatInterval = 180.0f;
+	static FAutoConsoleVariableRef CVarHeartBeatInterval(
+		TEXT("r.UbaController.HeartBeatInterval"),
+		HeartBeatInterval,
+		TEXT("Time between heart beat log messages"));
+
 	static bool bAutoLaunchVisualizer = false;
 	static FAutoConsoleVariableRef CVarAutoLaunchVisualizer(
 		TEXT("r.UbaController.AutoLaunchVisualizer"),
@@ -334,6 +340,8 @@ FString GetUbaBinariesPath();
 
 void FUbaJobProcessor::StartUba()
 {
+	UE_LOG(LogUbaController, Display, TEXT("Starting up UBA/Horde connection"));
+
 	checkf(UbaServer == nullptr, TEXT("FUbaJobProcessor::StartUba() was called twice before FUbaJobProcessor::ShutDownUba()"));
 
 	FString RootDir = FString::Printf(TEXT("%s/%s/%u"), *FUbaControllerModule::GetTempDir(), TEXT("UbaControllerStorageDir"), UE::GetMultiprocessId());
@@ -441,11 +449,12 @@ uint32 FUbaJobProcessor::Run()
 {
 	bIsWorkDone = false;
 	
-	uint32 LastTimeSinceHadJobs = FPlatformTime::Cycles();	
+	double LastTimeSinceHadJobs = FPlatformTime::Seconds();
+	double LastHeartBeat = FPlatformTime::Seconds();
 
 	while (!bForceStop)
 	{
-		const float ElapsedSeconds = (FPlatformTime::Cycles() - LastTimeSinceHadJobs) * FPlatformTime::GetSecondsPerCycle();
+		const double ElapsedSeconds = (FPlatformTime::Seconds() - LastTimeSinceHadJobs);
 
 		uint32 NumQueuedJobs = 0;
 		uint32 NumActiveLocalJobs = 0;
@@ -453,6 +462,8 @@ uint32 FUbaJobProcessor::Run()
 		uint32 NumFinishedJobs = 0;
 
 		FScopeLock lock(&bShouldProcessJobsLock);
+
+		const double HeartBeatElapsedSeconds = (FPlatformTime::Seconds() - LastHeartBeat);
 
 		if (UbaScheduler)
 		{
@@ -479,7 +490,7 @@ uint32 FUbaJobProcessor::Run()
 				bShouldProcessJobs = true;
 			}
 
-			LastTimeSinceHadJobs = FPlatformTime::Cycles();
+			LastTimeSinceHadJobs = FPlatformTime::Seconds();
 		}
 
 		if (bShouldProcessJobs)
@@ -500,6 +511,13 @@ uint32 FUbaJobProcessor::Run()
 			SessionServer_SetMaxRemoteProcessCount(UbaSessionServer, MaxRemoteCoresToRequest);
 
 			UpdateStats();
+
+			if (HeartBeatElapsedSeconds > UbaJobProcessorOptions::HeartBeatInterval)
+			{
+				// only print heartbeat log messages if currently executing tasks
+				UE_LOG(LogUbaController, Display, TEXT("Task Status -- Queued: %u -- Active: %u local, %u remote -- Completed: %u"), NumQueuedJobs, NumActiveLocalJobs, NumActiveRemoteJobs, NumFinishedJobs);
+				LastHeartBeat = FPlatformTime::Seconds();
+			}
 		}
 
 		lock.Unlock();
