@@ -19,6 +19,9 @@ namespace UE::GPUTextureTransfer::Private
 		virtual ~FTextureTransferBase() {};
 
 		//~ Begin ITextureTransfer interface
+		virtual void WaitForGPU(FRHITexture* InRHITexture) override;
+		virtual void ThreadPrep() override;
+		virtual void ThreadCleanup() override;
 		virtual bool BeginSync(void* InBuffer, ETransferDirection TransferDirection) override;
 		virtual void EndSync(void* InBuffer) override;
 		virtual bool TransferTexture(void* InBuffer, FRHITexture* InRHITexture, ETransferDirection TransferDirection) override;
@@ -58,6 +61,9 @@ namespace UE::GPUTextureTransfer::Private
 			TUniquePtr<DVPSync> SystemMemorySync;
 			TUniquePtr<DVPSync> GPUMemorySync;
 			DVPBufferHandle DVPHandle = 0;
+
+			// Handle to the texture currently being transferred to this buffer.
+			DVPBufferHandle PendingTextureHandle = 0;
 		};
 
 		struct FTextureInfo

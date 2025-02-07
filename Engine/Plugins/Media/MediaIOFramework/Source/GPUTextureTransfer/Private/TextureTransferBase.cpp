@@ -99,23 +99,55 @@ namespace UE::GPUTextureTransfer::Private
 		return true;
 	}
 
+	void FTextureTransferBase::WaitForGPU(FRHITexture* InRHITexture)
+	{
+		FTextureInfo* TextureInfo = nullptr;
+		{
+			FScopeLock ScopeLock{ &CriticalSection };
+			TextureInfo = RegisteredTextures.Find(InRHITexture);	
+		}
+
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("GPUDirect::WaitForGPU (%d)"), TextureInfo->DVPHandle));
+		DVP_CALL(dvpBegin());
+		DVP_CALL(dvpMapBufferWaitDVP(TextureInfo->DVPHandle));
+		DVP_CALL(dvpEnd());
+	}
+
+	void FTextureTransferBase::ThreadPrep()
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(dvpBegin);
+		DVP_CALL(dvpBegin());
+	}
+
+	void FTextureTransferBase::ThreadCleanup()
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(dvpEnd);
+		DVP_CALL(dvpEnd());
+	}
+
 	bool FTextureTransferBase::BeginSync(void* InBuffer, ETransferDirection TransferDirection)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(BeginSync);
 		bool bSuccess = true;
 		LOG_PERF(BeginSync);
 		
-		FScopeLock ScopeLock{ &CriticalSection };
+		FExternalBufferInfo* Info = nullptr;
+		{
+			FScopeLock ScopeLock{ &CriticalSection };
+			Info = RegisteredBuffers.Find(InBuffer);
+		}
 
-		if (FExternalBufferInfo* Info = RegisteredBuffers.Find(InBuffer))
+		if (ensureAlways(Info))
 		{
 			if (Info->GPUMemorySync && Info->SystemMemorySync)
 			{
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("BeginSync Texture: %d, Buffer %d"), Info->PendingTextureHandle, Info->DVPHandle));
 				Info->GPUMemorySync->AcquireValue++;
+
 				Info->SystemMemorySync->ReleaseValue++;
 
 				if (TransferDirection == ETransferDirection::GPU_TO_CPU)
 				{
-					DVP_CALL(dvpBegin());
 					constexpr uint64 NanosecondsToWait = 500000000; // 0.5 seconds
 					DVPStatus SyncStatus = dvpSyncObjClientWaitPartial(Info->GPUMemorySync->DVPSyncObject, Info->GPUMemorySync->AcquireValue, NanosecondsToWait);
 					if (SyncStatus != DVP_STATUS_OK)
@@ -123,8 +155,6 @@ namespace UE::GPUTextureTransfer::Private
 						bSuccess = false;
 						UE_LOG(LogGPUTextureTransfer, Error, TEXT("GPU Direct failed to sync."));
 					}
-
-					DVP_CALL(dvpEnd());
 				}
 			}
 			else
@@ -140,6 +170,8 @@ namespace UE::GPUTextureTransfer::Private
 
 	void FTextureTransferBase::EndSync(void* InBuffer)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(EndSync);
+
 		FScopeLock ScopeLock{ &CriticalSection };
 		if (FExternalBufferInfo* Info = RegisteredBuffers.Find(InBuffer))
 		{
@@ -147,11 +179,15 @@ namespace UE::GPUTextureTransfer::Private
 			{
 				Info->SystemMemorySync->SetValue(Info->SystemMemorySync->ReleaseValue);
 			}
+
+			Info->PendingTextureHandle = 0;
 		}
 	}
 
 	bool FTextureTransferBase::TransferTexture(void* InBuffer, FRHITexture* InRHITexture, ETransferDirection TransferDirection)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(TransferTexture);
+
 		FScopeLock ScopeLock{ &CriticalSection };
 
 		FExternalBufferInfo* BufferInfo = RegisteredBuffers.Find(InBuffer);
@@ -171,29 +207,36 @@ namespace UE::GPUTextureTransfer::Private
 
 		if (BufferInfo->GPUMemorySync && BufferInfo->SystemMemorySync)
 		{
-			BufferInfo->GPUMemorySync->ReleaseValue++;
+			//UE_LOG(LogGPUTextureTransfer, Verbose, TEXT("Transferring texture Buffer: %d")
 
-			DVP_CALL(dvpBegin());
-			DVP_CALL(dvpMapBufferWaitDVP(TextureInfo->DVPHandle));
-			
+			BufferInfo->GPUMemorySync->ReleaseValue++;
+			BufferInfo->PendingTextureHandle = TextureInfo->DVPHandle;
+
 			DVPStatus Status = DVP_STATUS_OK;
-			if (TransferDirection == ETransferDirection::GPU_TO_CPU)
+
 			{
-				Status = dvpMemcpy2D(TextureInfo->DVPHandle, BufferInfo->SystemMemorySync->DVPSyncObject,
-					BufferInfo->SystemMemorySync->AcquireValue, DVP_TIMEOUT_IGNORED, BufferInfo->DVPHandle,
-					BufferInfo->GPUMemorySync->DVPSyncObject, BufferInfo->GPUMemorySync->ReleaseValue, 0, 0, BufferInfo->Height, BufferInfo->Width);
-			}
-			else
-			{
-				Status = dvpMemcpy2D(BufferInfo->DVPHandle, BufferInfo->SystemMemorySync->DVPSyncObject,
-					BufferInfo->SystemMemorySync->AcquireValue, DVP_TIMEOUT_IGNORED, TextureInfo->DVPHandle,
-					BufferInfo->GPUMemorySync->DVPSyncObject, BufferInfo->GPUMemorySync->ReleaseValue, 0, 0, BufferInfo->Height, BufferInfo->Width);
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("dvpMemcpy2D (%d)"), TextureInfo->DVPHandle));
+
+				if (TransferDirection == ETransferDirection::GPU_TO_CPU)
+				{
+					Status = dvpMemcpy2D(TextureInfo->DVPHandle, BufferInfo->SystemMemorySync->DVPSyncObject,
+						BufferInfo->SystemMemorySync->AcquireValue, DVP_TIMEOUT_IGNORED, BufferInfo->DVPHandle,
+						BufferInfo->GPUMemorySync->DVPSyncObject, BufferInfo->GPUMemorySync->ReleaseValue, 0, 0, BufferInfo->Height, BufferInfo->Width);
+				}
+				else
+				{
+					Status = dvpMemcpy2D(BufferInfo->DVPHandle, BufferInfo->SystemMemorySync->DVPSyncObject,
+						BufferInfo->SystemMemorySync->AcquireValue, DVP_TIMEOUT_IGNORED, TextureInfo->DVPHandle,
+						BufferInfo->GPUMemorySync->DVPSyncObject, BufferInfo->GPUMemorySync->ReleaseValue, 0, 0, BufferInfo->Height, BufferInfo->Width);
+				}
 			}
 
 			BufferInfo->SystemMemorySync->AcquireValue++;
 
-			DVP_CALL(dvpMapBufferEndDVP(TextureInfo->DVPHandle));
-			DVP_CALL(dvpEnd())
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("dvpMapBufferEndDVP (%d)"), TextureInfo->DVPHandle));
+				DVP_CALL(dvpMapBufferEndDVP(TextureInfo->DVPHandle));
+			}
 
 			if (Status != DVP_STATUS_OK)
 			{
@@ -264,9 +307,11 @@ namespace UE::GPUTextureTransfer::Private
 	void FTextureTransferBase::RegisterTexture(const FRegisterDMATextureArgs& Args)
 	{
 		FScopeLock ScopeLock{ &CriticalSection };
+
 		if (!RegisteredTextures.Contains(Args.RHITexture))
 		{
 			FTextureInfo Info;
+			TRACE_CPUPROFILER_EVENT_SCOPE(CreateGPUResource_Impl);
 			DVP_CALL(CreateGPUResource_Impl(Args, &Info));
 			RegisteredTextures.Add({ Args.RHITexture, std::move(Info) });
 		}
@@ -321,19 +366,25 @@ namespace UE::GPUTextureTransfer::Private
 
 	void FTextureTransferBase::LockTexture(FRHITexture* InRHITexture)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(TEXT("LockTexture"));
 		FScopeLock ScopeLock{ &CriticalSection };
+
 		if (FTextureInfo* TextureInfo = RegisteredTextures.Find(InRHITexture))
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("MapBufferWaitAPI_Impl (%d)"), TextureInfo->DVPHandle));
 			DVP_CALL(MapBufferWaitAPI_Impl(TextureInfo->DVPHandle));
 		}
 	}
 
 	void FTextureTransferBase::UnlockTexture(FRHITexture* InRHITexture)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(TEXT("UnlockTexture"));
 		LOG_PERF(UnlockTexture);
+
 		FScopeLock ScopeLock{ &CriticalSection };
 		if (FTextureInfo* TextureInfo = RegisteredTextures.Find(InRHITexture))
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("MapBufferEndAPI_Impl (%d)"), TextureInfo->DVPHandle));
 			DVP_CALL(MapBufferEndAPI_Impl(TextureInfo->DVPHandle));
 		}
 	}
@@ -358,11 +409,13 @@ namespace UE::GPUTextureTransfer::Private
 
 	DVPStatus FTextureTransferBase::MapBufferWaitAPI_Impl(DVPBufferHandle Handle) const
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("dvpMapBufferWaitAPI (%d)"), Handle));
 		return dvpMapBufferWaitAPI(Handle);
 	}
 
 	DVPStatus FTextureTransferBase::MapBufferEndAPI_Impl(DVPBufferHandle Handle) const
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("dvpMapBufferEndAPI (%d)"), Handle));
 		return dvpMapBufferEndAPI(Handle);
 	}
 

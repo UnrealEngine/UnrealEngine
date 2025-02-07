@@ -74,6 +74,13 @@ namespace UE::GPUTextureTransfer
 	public:
 		virtual ~ITextureTransfer() {};
 
+		/** Wait for a signal that the texture is ready to use by DVP. (Experimental) */
+		virtual void WaitForGPU(FRHITexture* InRHITexture) = 0;
+		/** Must be called called before TransferTexture on the same thread. */
+		virtual void ThreadPrep() = 0;
+		/** Must be called called after TransferTexture on the same thread. */
+		virtual void ThreadCleanup() = 0;
+
 		virtual void RegisterBuffer(const FRegisterDMABufferArgs& Args) = 0;
 		virtual void UnregisterBuffer(void* InBuffer) = 0;
 

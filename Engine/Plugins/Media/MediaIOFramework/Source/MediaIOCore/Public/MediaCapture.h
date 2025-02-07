@@ -595,6 +595,9 @@ protected:
         return TexCreate_Shared | TexCreate_RenderTargetable | TexCreate_UAV;
     }
 
+	/** When using GPUTextureTransfer, calling this will wait for a signal set by the underlying library. */
+	virtual void WaitForGPU(FRHITexture* InRHITexture) {};
+
 protected:
 	UTextureRenderTarget2D* GetTextureRenderTarget() const;
 	TSharedPtr<FSceneViewport> GetCapturingSceneViewport() const;

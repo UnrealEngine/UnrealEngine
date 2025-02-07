@@ -493,7 +493,7 @@ bool UMediaCapture::UseExperimentalScheduling() const
 bool UMediaCapture::UseAnyThreadCapture() const
 {
 	return GRHISupportsMultithreading
-		&& CVarMediaIOEnableExperimentalScheduling.GetValueOnAnyThread() 
+		&& CVarMediaIOEnableExperimentalScheduling.GetValueOnAnyThread()
 		&& CVarMediaIOScheduleOnAnyThread.GetValueOnAnyThread()
 		&& SupportsAnyThreadCapture();
 }
@@ -1200,7 +1200,10 @@ void UMediaCapture::InitializeSyncHandlers_RenderThread()
 	for (int32 Index = 0; Index < NumberOfCaptureFrame; ++Index)
 	{
 		TSharedPtr<FMediaCaptureSyncData> SyncData = MakeShared<FMediaCaptureSyncData>();
-		SyncData->RHIFence = RHICreateGPUFence(*FString::Printf(TEXT("MediaCaptureSync_%02d"), Index));
+		if (!ShouldCaptureRHIResource())
+		{
+			SyncData->RHIFence = RHICreateGPUFence(*FString::Printf(TEXT("MediaCaptureSync_%02d"), Index));
+		}
 		SyncHandlers.Add(MoveTemp(SyncData));
 	}
 
@@ -1695,4 +1698,3 @@ namespace MediaCaptureDetails
 }
 
 #undef LOCTEXT_NAMESPACE
-

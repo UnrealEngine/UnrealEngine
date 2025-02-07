@@ -57,27 +57,43 @@ void FSyncPointWatcher::ProcessPendingCapture(const FPendingCaptureData& Data)
 	{
 		FScopedDurationTimer Timer(WaitTime);
 
-		// Wait until fence has been written (shader has completed)
-		while (true)
+		if (Data.SyncHandler)
 		{
-			if (Data.SyncHandler->RHIFence->Poll())
+			// Wait until fence has been written (shader has completed)
+			while (true)
 			{
-				bWaitedForCompletion = true;
-				break;
+				if (Data.SyncHandler->RHIFence->Poll())
+				{
+					bWaitedForCompletion = true;
+					break;
+				}
+
+				if (!Data.CapturingFrame->bMediaCaptureActive)
+				{
+					bWaitedForCompletion = false;
+					break;
+				}
+
+				constexpr float SleepTimeSeconds = 50 * 1E-6;
+				FPlatformProcess::SleepNoStats(SleepTimeSeconds);
 			}
 
+			Data.SyncHandler->RHIFence->Clear();
+			Data.SyncHandler->bIsBusy = false;
+		}
+		else
+		{
+			// This is a GPUDirect copy, so use ITextureTransfer's wait method to synchronize with the GPU.
 			if (!Data.CapturingFrame->bMediaCaptureActive)
 			{
 				bWaitedForCompletion = false;
-				break;
 			}
-
-			constexpr float SleepTimeSeconds = 50 * 1E-6;
-			FPlatformProcess::SleepNoStats(SleepTimeSeconds);
+			else
+			{
+				MediaCapture->WaitForGPU(Data.CapturingFrame->GetTextureResource());
+				bWaitedForCompletion = true;
+			}
 		}
-
-		Data.SyncHandler->RHIFence->Clear();
-		Data.SyncHandler->bIsBusy = false;
 	}
 
 	if (Data.CapturingFrame->bMediaCaptureActive && bWaitedForCompletion && MediaCapture)
