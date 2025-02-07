@@ -201,16 +201,12 @@ namespace uba
 	#define CHECK_PATH(path) while (false) {}
 	#endif
 
-	struct LargeHash
+	struct BloomFilter
 	{
-		u64 a = 0;
-		u64 b = 0;
-		u64 c = 0;
-		u64 d = 0;
+		u8 bytes[128] = { 0 };
 
-		void Set(const void* data, u64 dataLen);
-		void BloomAdd(const LargeHash& lh);
-		bool BloomMiss(const LargeHash& lh) const;
+		void Add(const StringKey& key);
+		bool IsGuaranteedMiss(const StringKey& key) const;
 		bool IsEmpty() const;
 	};
 }
