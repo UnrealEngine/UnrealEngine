@@ -76,6 +76,11 @@
 			"Name": "LiveLinkCapabilities",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "IngestLiveLinkDevice",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [

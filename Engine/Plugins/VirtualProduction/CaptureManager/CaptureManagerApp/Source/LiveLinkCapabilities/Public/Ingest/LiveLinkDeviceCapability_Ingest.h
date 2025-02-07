@@ -49,7 +49,7 @@ public:
 	UIngestCapability_ProcessHandle* PrepareIngestProcess(int32 InTakeId);
 
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Live Link Device|Ingest")
-	void UpdateTakeListAsync();
+	void UpdateTakeList();
 
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Live Link Device|Ingest")
 	UIngestCapability_TakeInformation* GetTakeInformation(int32 InTakeId) const;
@@ -61,7 +61,7 @@ public:
 	UIngestCapability_UpdateTakeListCallback* CreateUpdateTakeListCallback();
 
 	UIngestCapability_ProcessHandle* PrepareIngestProcess_Implementation(int32 InTakeId);
-	virtual void UpdateTakeListAsync_Implementation() PURE_VIRTUAL(ILiveLinkDeviceCapability_Ingest::UpdateTakeListAsync_Implementation);
+	virtual void UpdateTakeList_Implementation() PURE_VIRTUAL(ILiveLinkDeviceCapability_Ingest::UpdateTakeList_Implementation);
 	UIngestCapability_TakeInformation* GetTakeInformation_Implementation(int32 InTakeId) const;
 	TArray<int32> GetTakeIdentifiers_Implementation() const;
 	UIngestCapability_UpdateTakeListCallback* CreateUpdateTakeListCallback_Implementation();
@@ -85,7 +85,7 @@ private:
 		CreateIngestProcessHandle(int32 InTakeId, ILiveLinkDeviceCapability_Ingest* InOwner);
 
 	virtual void CancelIngest(int32 InTakeId) = 0;
-	virtual void RunIngestTakeAsync(int32 InTakeId, const UIngestCapability_Options* InIngestOptions) = 0;
+	virtual void RunIngestTake(int32 InTakeId, const UIngestCapability_Options* InIngestOptions) = 0;
 
 	mutable FCriticalSection TakeMetadataMutex;
 	TMap<int32, FTakeMetadata> TakeMetadataMap;

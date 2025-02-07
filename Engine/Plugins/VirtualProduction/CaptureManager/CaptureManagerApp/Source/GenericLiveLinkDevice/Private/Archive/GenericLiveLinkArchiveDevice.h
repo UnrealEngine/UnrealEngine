@@ -10,11 +10,8 @@
 #include "Misc/Optional.h"
 
 #include "Async/TaskProgress.h"
-#include "LiveLinkHubExportManager.h"
 
-#include "CaptureDataConverter.h"
-
-#include "CaptureCommunicationManager.h"
+#include "BaseIngestLiveLinkDevice.h"
 
 #include "GenericLiveLinkArchiveDevice.generated.h"
 
@@ -34,8 +31,7 @@ public:
 
 
 UCLASS(BlueprintType)
-class UGenericLiveLinkArchiveDevice : public ULiveLinkDevice
-	, public ILiveLinkDeviceCapability_Ingest
+class UGenericLiveLinkArchiveDevice final : public UBaseIngestLiveLinkDevice
 	, public ILiveLinkDeviceCapability_Connection
 {
 	GENERATED_BODY()
@@ -50,16 +46,15 @@ public:
 	virtual EDeviceHealth GetDeviceHealth() const override;
 	virtual FText GetHealthText() const override;
 
-	virtual void OnDeviceAdded(const FGuid InDeviceGuid, ULiveLinkDeviceSettings* InSettings) override;
 	virtual void OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent) override;
 	//~ End ULiveLinkDevice interface
 
 private:
+	virtual FString GetFullTakePath(UE::CaptureManager::FTakeId InTakeId) const override;
+
 	//~ Begin ULiveLinkDeviceCapability_Ingest interface
-	virtual void UpdateTakeListAsync_Implementation() override;
-	virtual void RunIngestTakeAsync(int32 InTakeId,
-									const UIngestCapability_Options* InIngestOptions) override;
-	virtual void CancelIngest(int32 InTakeId) override;
+	virtual void RunIngestTake(int32 InTakeId, const UIngestCapability_Options* InIngestOptions) override;
+	virtual void UpdateTakeList_Implementation() override;
 	//~ End ULiveLinkDeviceCapability_Ingest interface
 
 	//~ Begin ILiveLinkDeviceCapability_Connection interface
@@ -72,34 +67,5 @@ private:
 
 	static TOptional<FTakeMetadata> ReadTake(const FString& InCurrentTakeFile);
 
-	FCaptureDataConverterResult<void> RunConversion(int32 InTakeId,
-													TStrongObjectPtr<const UIngestCapability_Options> InIngestOptions,
-													TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress,
-													FCaptureDataConverterParams& InParams);
-
-	void UploadTakeStateHandler(const FGuid& InTakeUploadId, double InProgress);
-	void UploadTakeFinished(const FGuid& InTakeUploadId, const FString& InMessage, int32 InCode);
-
-	struct FContext
-	{
-		FString TakeName;
-		int32 TakeId = INDEX_NONE;
-		TStrongObjectPtr<const UIngestCapability_Options> IngestOptions;
-		TSharedPtr<UE::CaptureManager::FTaskProgress> TaskProgress;
-		UE::CaptureManager::FTaskProgress::FTask Task;
-	};
-
-	TSharedPtr<FCommunicationManager> CommunicationManager;
-	TWeakPtr<FUploader> Uploader;
-
-	TMap<FGuid, FContext> ImportContexts;
 	TMap<int32, FString> RelativeTakePaths;
-
-	FCriticalSection Mutex;
-	TMap<int32, int32> WorkerForTake;
-
-	TMap<int32, TUniquePtr<FCaptureDataConverter>> Converters;
-	FTakeMetadataParser TakeMetadataParser;
-
-	FGuid DeviceGuid;
 };

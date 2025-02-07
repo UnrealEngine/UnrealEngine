@@ -2,7 +2,6 @@
 
 #include "GenericLiveLinkCPSDevice.h"
 
-#include "CaptureCommunicationManagerModule.h"
 #include "Settings/CaptureManagerSettings.h"
 
 #include "ILiveLinkRecordingSessionInfo.h"
@@ -15,6 +14,8 @@
 
 #include "LiveLinkFaceMetadata.h"
 #include "StereoCameraMetadataParseUtils.h"
+
+#include "HAL/FileManager.h"
 
 #include "Utils/GenericLiveLinkDeviceUtility.h"
 
@@ -47,28 +48,28 @@ void UGenericLiveLinkCPSDevice::OnDeviceAdded(const FGuid InDeviceGuid, ULiveLin
 {
 	CastChecked<UGenericLiveLinkCPSDeviceSettings>(InSettings)->ConnectAction.DeviceGuid = InDeviceGuid;
 
-	DeviceGuid = InDeviceGuid;
-
-	CommunicationManager = UE::CaptureManager::Private::GetCommunicationManager();
-
 	Super::OnDeviceAdded(InDeviceGuid, InSettings);
 }
 
 void UGenericLiveLinkCPSDevice::OnDeviceRemoved()
 {
-	RemoveAllTakes();
-
 	ILiveLinkDeviceCapability_Connection::Execute_Disconnect(this);
 
 	Super::OnDeviceRemoved();
 }
 
-void UGenericLiveLinkCPSDevice::OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
+FString UGenericLiveLinkCPSDevice::GetFullTakePath(UE::CaptureManager::FTakeId InTakeId) const
 {
-	Super::OnSettingChanged(InPropertyChangedEvent);
+	FScopeLock Lock(&DownloadedTakesMutex);
+	if (const FString* DownloadedTake = DownloadedTakes.Find(InTakeId))
+	{
+		return *DownloadedTake;
+	}
+	
+	return FString();
 }
 
-void UGenericLiveLinkCPSDevice::UpdateTakeListAsync_Implementation()
+void UGenericLiveLinkCPSDevice::UpdateTakeList_Implementation()
 {
 	using namespace UE::CaptureManager;
 
@@ -95,7 +96,7 @@ void UGenericLiveLinkCPSDevice::UpdateTakeListAsync_Implementation()
 	ExecuteUpdateTakeListCallback(Execute_GetTakeIdentifiers(this));
 }
 
-void UGenericLiveLinkCPSDevice::RunIngestTakeAsync(int32 InTakeId, const UIngestCapability_Options* InIngestOptions)
+void UGenericLiveLinkCPSDevice::RunIngestTake(int32 InTakeId, const UIngestCapability_Options* InIngestOptions)
 {
 	using namespace UE::CaptureManager;
 
@@ -132,56 +133,7 @@ void UGenericLiveLinkCPSDevice::CancelIngest(int32 InTakeId)
 {
 	Device->CancelExport(InTakeId);
 
-	if (TUniquePtr<FCaptureDataConverter>* Converter = Converters.Find(InTakeId))
-	{
-		(*Converter)->Cancel();
-	}
-
-	int32 WorkerId = INDEX_NONE;
-
-	{
-		FScopeLock Lock(&Mutex);
-		if (int32* WorkerIdElem = WorkerForTake.Find(InTakeId))
-		{
-			WorkerId = *WorkerIdElem;
-		}
-	}
-
-	if (WorkerId != INDEX_NONE)
-	{
-		if (TSharedPtr<FUploader> SharedUploader = Uploader.Pin())
-		{
-			SharedUploader->AbortUpload(WorkerId);
-		}
-		else
-		{
-			// If `UploadTakeFinished` is not called (eg. connection between LLH and UE broke), `Uploader` will be deleted, but UI will stay in state where import is in progress 99.9%.
-			// Clicking stop button at that moment will not enter if block above, as uploader does not exist, so in that case we have to manually cleanup the workspace and put UI in proper state.
-			FScopeLock Lock(&Mutex);
-
-			TMap<FGuid, FContext> FilteredMap = ImportContexts.FilterByPredicate([InTakeId](const TPair<FGuid, FContext>& Item) -> bool
-			{
-				return Item.Value.TakeId == InTakeId;
-			});
-
-			check(FilteredMap.Num() == 1);
-			TMap<FGuid, FContext>::TConstIterator FoundContext = FilteredMap.CreateConstIterator();
-			check(FoundContext);
-
-			const FContext& Context = FoundContext->Value;
-
-			const FString TakeDirectory = FPaths::Combine(Context.IngestOptions->WorkingDirectory,
-														  Context.TakeName + TEXT("_") + FoundContext->Key.ToString());
-			IFileManager::Get().DeleteDirectory(*TakeDirectory, false, true);
-
-			FString Message = TEXT("Aborted by user");
-			ExecuteProcessFinishedReporter(InTakeId, MakeError(FIngestCapability_Error::AbortedByUser, MoveTemp(Message)));
-
-			ImportContexts.Remove(FoundContext->Key);
-
-			WorkerForTake.Remove(InTakeId);
-		}
-	}
+	Super::CancelIngest(InTakeId);
 }
 
 ELiveLinkDeviceConnectionStatus UGenericLiveLinkCPSDevice::GetConnectionStatus_Implementation() const
@@ -429,7 +381,21 @@ void UGenericLiveLinkCPSDevice::OnExportFinished(UE::CaptureManager::TProtocolRe
 	if (InResult.HasValue())
 	{
 		// Blocking function
-		ConvertData(InTakeName, InTakeId, InTaskProgress, InIngestOptions);
+		TOptional<FTakeMetadata> TakeMetadata = ParseTake(InTakeName);
+		if (TakeMetadata.IsSet())
+		{
+			FScopeLock Lock(&DownloadedTakesMutex);
+			DownloadedTakes.Add(InTakeId, DownloadedTake);
+			Lock.Unlock();
+
+			UpdateTake(InTakeId, MoveTemp(TakeMetadata.GetValue()));
+			Super::IngestTake(InTakeId, InIngestOptions.Get(), InTaskProgress);
+		}
+		else
+		{
+			TValueOrError<void, FIngestCapability_Error> Result = MakeError(FIngestCapability_Error::DownloaderError, TEXT("Failed to parse the take metadata"));
+			ExecuteProcessFinishedReporter(InTakeId, MoveTemp(Result));
+		}
 	}
 	else
 	{
@@ -439,171 +405,6 @@ void UGenericLiveLinkCPSDevice::OnExportFinished(UE::CaptureManager::TProtocolRe
 	}
 
 	IFileManager::Get().DeleteDirectory(*DownloadedTake, false, true);
-}
-
-void UGenericLiveLinkCPSDevice::ConvertData(const FString& InTakeName,
-											UE::CaptureManager::FTakeId InTakeId,
-											TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress,
-											TStrongObjectPtr<const UIngestCapability_Options> InIngestOptions)
-{
-	using namespace UE::CaptureManager;
-
-	check(InTaskProgress);
-	check(InIngestOptions);
-
-	const FString DownloadedStorage = GetDefault<UCaptureManagerSettings>()->DownloadDirectory.Path;
-
-	// Take metadata stored in the capability doesn't have enough information to convert the data
-	// so we need to parse the downloaded take.json
-	TOptional<FTakeMetadata> TakeMetadata = ParseTake(InTakeName);
-
-	if (!TakeMetadata.IsSet())
-	{
-		ExecuteProcessFinishedReporter(InTakeId, MakeError(FIngestCapability_Error::InternalError, TEXT("Failed to parse the take metadata")));
-		return;
-	}
-
-	const FString TakeConversionDirectory = InIngestOptions->WorkingDirectory;
-	FGuid TakeUploadId = FGuid::NewGuid();
-
-	FCaptureDataConverterParams Params;
-	Params.TakeName = InTakeName;
-	Params.TakeMetadata = MoveTemp(TakeMetadata.GetValue());
-	Params.TakeOriginDirectory = FPaths::Combine(DownloadedStorage, InTakeName);
-	Params.TakeOutputDirectory = FPaths::Combine(TakeConversionDirectory, InTakeName + TEXT("_") + TakeUploadId.ToString());
-
-	FCaptureDataConverterResult<void> Result = RunConversion(InTakeId, InIngestOptions, InTaskProgress, Params);
-
-	Converters.Remove(InTakeId);
-
-	if (Result.HasValue())
-	{
-		if (!Uploader.IsValid())
-		{
-			Uploader = CommunicationManager->GetUploader(DeviceGuid,
-														 GetName(),
-														 FUploader::FUploadStateUpdate::CreateUObject(this, &UGenericLiveLinkCPSDevice::UploadTakeStateHandler),
-														 FUploader::FUploadFinished::CreateUObject(this, &UGenericLiveLinkCPSDevice::UploadTakeFinished));
-		}
-
-		if (TSharedPtr<FUploader> SharedUploader = Uploader.Pin())
-		{
-			FScopeLock Lock(&Mutex);
-			FTaskProgress::FTask UploadTask = InTaskProgress->StartTask();
-
-			ImportContexts.Add(TakeUploadId, { InTakeName, InTakeId, InIngestOptions, InTaskProgress, UploadTask });
-
-			int32 Worker = SharedUploader->UploadTake(TakeUploadId, Params.TakeOutputDirectory, Params.TakeMetadata);
-
-			WorkerForTake.Add(InTakeId, Worker);
-		}
-		else
-		{
-			IFileManager::Get().DeleteDirectory(*Params.TakeOutputDirectory, false, true);
-
-			FString Message = TEXT("Failed to upload take: Uploader not found");
-			ExecuteProcessFinishedReporter(InTakeId, MakeError(FIngestCapability_Error::UploaderNotFound, MoveTemp(Message)));
-		}
-	}
-	else
-	{
-		FCaptureDataConverterError Error = Result.StealError();
-
-		FText Message = FText::Join(FText::FromString(TEXT("\n\r")), Error.GetErrors());
-		ExecuteProcessFinishedReporter(InTakeId,
-									   MakeError(FIngestCapability_Error::ConversionError, Message.ToString()));
-	}
-}
-
-FCaptureDataConverterResult<void> UGenericLiveLinkCPSDevice::RunConversion(int32 InTakeId,
-																		   TStrongObjectPtr<const UIngestCapability_Options> InIngestOptions,
-																		   TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress,
-																		   FCaptureDataConverterParams& InParams)
-{
-	using namespace UE::CaptureManager;
-
-	FTaskProgress::FTask ConvertTask = InTaskProgress->StartTask();
-
-	FCaptureConvertVideoOutputParams VideoParams;
-	VideoParams.Format = InIngestOptions->Video.Format;
-	VideoParams.ImageFileName = InIngestOptions->Video.FileNamePrefix;
-	VideoParams.OutputPixelFormat = Private::ConvertPixelFormat(InIngestOptions->Video.PixelFormat);
-
-	InParams.VideoOutputParams = MoveTemp(VideoParams);
-
-	FCaptureConvertAudioOutputParams AudioParams;
-	AudioParams.Format = InIngestOptions->Audio.Format;
-	AudioParams.AudioFileName = InIngestOptions->Audio.FileNamePrefix;
-
-	InParams.AudioOutputParams = MoveTemp(AudioParams);
-
-	FCaptureConvertDepthOutputParams DepthParams;
-	DepthParams.ImageFileName = TEXT("depth");
-
-	InParams.DepthOutputParams = MoveTemp(DepthParams);
-
-	FCaptureConvertCalibrationOutputParams CalibrationParams;
-	CalibrationParams.FileName = TEXT("calibration");
-
-	InParams.CalibrationOutputParams = MoveTemp(CalibrationParams);
-
-	FCaptureDataConverter::FProgressReporter ProgressReporter =
-		FCaptureDataConverter::FProgressReporter::CreateLambda([ConvertTask](const double InProgress) mutable
-															   {
-																   ConvertTask.Update(InProgress);
-															   });
-
-	TUniquePtr<FCaptureDataConverter>& Converter = Converters.FindOrAdd(InTakeId, MakeUnique<FCaptureDataConverter>());
-	return Converter->Run(InParams, MoveTemp(ProgressReporter));
-}
-
-void UGenericLiveLinkCPSDevice::UploadTakeStateHandler(const FGuid& InTakeUploadId, double InProgress)
-{
-	if (!ensure(InTakeUploadId.IsValid()))
-	{
-		return;
-	}
-
-	FScopeLock Lock(&Mutex);
-	if (FContext* Context = ImportContexts.Find(InTakeUploadId))
-	{
-		Context->Task.Update(InProgress);
-	}
-}
-
-void UGenericLiveLinkCPSDevice::UploadTakeFinished(const FGuid& InTakeUploadId, const FString& InMessage, int32 InCode)
-{
-	using namespace UE::CaptureManager;
-
-	if (!ensure(InTakeUploadId.IsValid()))
-	{
-		return;
-	}
-
-	FScopeLock Lock(&Mutex);
-	if (const FContext* Context = ImportContexts.Find(InTakeUploadId))
-	{
-		const bool bShouldCleanConversionDirectory = GetDefault<UCaptureManagerSettings>()->bShouldCleanConversionDirectory;
-		if (bShouldCleanConversionDirectory)
-		{
-			const FString ConversionDirectory = FPaths::Combine(Context->IngestOptions->WorkingDirectory,
-																Context->TakeName + TEXT("_") + InTakeUploadId.ToString());
-			IFileManager::Get().DeleteDirectory(*ConversionDirectory, false, true);
-		}
-
-		if (InMessage.IsEmpty())
-		{
-			ExecuteProcessFinishedReporter(Context->TakeId, MakeValue());
-		}
-		else
-		{
-			ExecuteProcessFinishedReporter(Context->TakeId, MakeError(FIngestCapability_Error::UploaderError, InMessage));
-		}
-
-		ImportContexts.Remove(InTakeUploadId);
-
-		WorkerForTake.Remove(Context->TakeId);
-	}
 }
 
 TOptional<FTakeMetadata> UGenericLiveLinkCPSDevice::ParseTake(const FString& InTakeName)

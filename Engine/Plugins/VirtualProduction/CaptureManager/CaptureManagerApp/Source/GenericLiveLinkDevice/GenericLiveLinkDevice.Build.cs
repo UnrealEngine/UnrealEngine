@@ -19,16 +19,13 @@ public class GenericLiveLinkDevice : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"CaptureProtocolStack",
-			"CaptureDataConverter",
-			"CaptureCommunicationManager",
 			"Engine",
 			"Json",
+			"IngestLiveLinkDevice",
 			"LiveLinkDevice",
 			"LiveLinkCapabilities",
 			"Media",
 			"LiveLinkFaceMetadata",
-			"LiveLinkHubCaptureMessaging",
-			"LiveLinkHubExportClient",
 			"LiveLinkHub",
 			"ToolWidgets",
 			"Slate",

@@ -36,7 +36,7 @@ void UIngestCapability_ProcessHandle::Run(const UIngestCapability_Options* InIng
 {
 	if (ensure(InIngestOptions))
 	{
-		Owner->RunIngestTakeAsync(TakeId, InIngestOptions);
+		Owner->RunIngestTake(TakeId, InIngestOptions);
 	}
 }
 
