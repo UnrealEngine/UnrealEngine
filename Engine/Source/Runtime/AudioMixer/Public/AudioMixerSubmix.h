@@ -690,5 +690,6 @@ namespace Audio
 
 		// Registered audio buses
 		TMap<Audio::FAudioBusKey, Audio::FPatchInput> AudioBuses;
+		FAlignedFloatBuffer AudioBusSendBuffer;
 	};
 }
