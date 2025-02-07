@@ -24,11 +24,18 @@
 #include "Variables/AnimNextSoftFunctionPtr.h"
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "HierarchyTable.h"
+#include "Features/IModularFeatures.h"
+#include "RewindDebuggerRuntimeInterface/IRewindDebuggerRuntimeExtension.h"
+#include "RewindDebugger/RewindDebuggerAnimNextRuntime.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextModule"
 
 namespace UE::AnimNext
 {
+#if ANIMNEXT_TRACE_ENABLED
+	FRewindDebuggerAnimNextRuntime GRewindDebuggerAnimNextRuntime;
+#endif
+	
 	void FAnimNextModuleImpl::StartupModule()
 	{
 		GetMutableDefault<UAnimNextConfig>()->LoadConfig();
@@ -67,6 +74,10 @@ namespace UE::AnimNext
 
 		FRigVMRuntimeDataRegistry::Init();
 
+#if ANIMNEXT_TRACE_ENABLED
+		IModularFeatures::Get().RegisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, &GRewindDebuggerAnimNextRuntime);
+#endif
+
 		UE::UniversalObjectLocator::IUniversalObjectLocatorModule& UolModule = FModuleManager::Get().LoadModuleChecked<UE::UniversalObjectLocator::IUniversalObjectLocatorModule>("UniversalObjectLocator");
 		FDelayedAutoRegisterHelper(EDelayedRegisterRunPhase::ObjectSystemReady,
 			[&UolModule]
@@ -102,6 +113,10 @@ namespace UE::AnimNext
 
 	void FAnimNextModuleImpl::ShutdownModule()
 	{
+#if ANIMNEXT_TRACE_ENABLED
+		IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, &GRewindDebuggerAnimNextRuntime);
+#endif
+		
 		FRigVMRuntimeDataRegistry::Destroy();
 		FDataRegistry::Destroy();
 	}

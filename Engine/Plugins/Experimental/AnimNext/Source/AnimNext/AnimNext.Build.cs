@@ -14,7 +14,8 @@ namespace UnrealBuildTool.Rules
 					"RigVM",
 					"Engine",
 					"RenderCore",
-					"HierarchyTableRuntime"
+					"HierarchyTableRuntime",
+					"RewindDebuggerRuntimeInterface"
 				}
 			);
 
@@ -35,6 +36,7 @@ namespace UnrealBuildTool.Rules
 						"ToolMenus",
 						"Slate",
 						"SlateCore",
+						"TraceLog",
 						"UnrealEd"
 					}
 				);

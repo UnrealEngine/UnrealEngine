@@ -18,6 +18,7 @@
 #include "Module/ProxyVariablesContext.h"
 #include "UObject/UObjectIterator.h"
 #include "Variables/IAnimNextVariableProxyHost.h"
+#include "RewindDebugger/AnimNextTrace.h"
 
 DEFINE_STAT(STAT_AnimNext_InitializeInstance);
 
@@ -426,6 +427,8 @@ void FAnimNextModuleInstance::CopyProxyVariables()
 			PublicVariablesProxy.bIsDirty = false;
 		}
 	}
+	
+	TRACE_ANIMNEXT_MODULE_VARIABLES(this);
 }
 
 const UAnimNextModule* FAnimNextModuleInstance::GetModule() const

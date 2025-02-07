@@ -67,9 +67,22 @@
 #include "Common/GraphEditorSchemaActions.h"
 #include "EditorUtils.h"
 #include "PersonaModule.h"
+#include "Developer/TraceServices/Public/TraceServices/ModuleService.h"
+#include "Editor/RewindDebuggerInterface/Public/IRewindDebuggerExtension.h"
+#include "Editor/RewindDebuggerInterface/Public/IRewindDebuggerTrackCreator.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "RewindDebugger/RewindDebuggerAnimNext.h"
+#include "RewindDebugger/AnimNextModuleTrack.h"
+#include "RewindDebugger/AnimNextTraceModule.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextEditorModule"
+
+namespace
+{
+	FRewindDebuggerAnimNext GRewindDebuggerAnimNext;
+	UE::AnimNextEditor::FAnimNextModuleTrackCreator GAnimNextModulesTrackCreator;
+	FAnimNextTraceModule GAnimNextTraceModule;
+}
 
 namespace UE::AnimNext::Editor
 {
@@ -87,6 +100,10 @@ void FAnimNextEditorModule::StartupModule()
 		LOCTEXT("SettingsDescription", "Customize AnimNext Settings."),
 		GetMutableDefault<UAnimNextConfig>()
 	);
+	
+	IModularFeatures::Get().RegisterModularFeature(IRewindDebuggerExtension::ModularFeatureName, &GRewindDebuggerAnimNext);
+	IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GAnimNextModulesTrackCreator);
+	IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &GAnimNextTraceModule);
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
@@ -392,6 +409,10 @@ void FAnimNextEditorModule::ShutdownModule()
 		PersonaModule.UnregisterNotifyHostAsset(FTopLevelAssetPath(TEXT("/Script/AnimNext.AnimNextRigVMAsset")));
 	}
 	UnregisterAssetCompilationHandler(FTopLevelAssetPath(TEXT("/Script/AnimNext.AnimNextModule")));
+	
+	IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerExtension::ModularFeatureName, &GRewindDebuggerAnimNext);
+	IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GAnimNextModulesTrackCreator);
+	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &GAnimNextTraceModule);
 }
 
 void FAnimNextEditorModule::RegisterLocatorFragmentEditorType(FName InLocatorFragmentEditorName)

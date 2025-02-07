@@ -49,6 +49,12 @@ namespace UnrealBuildTool.Rules
 					"EditorFramework",
 					"InteractiveToolsFramework",
 					"EditorInteractiveToolsFramework",
+					"TraceAnalysis",
+					"TraceLog",
+					"TraceServices",
+					"TraceInsights",
+					"RewindDebuggerInterface",
+					"GameplayInsights",
 				}
 			);
 		}

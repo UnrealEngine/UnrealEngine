@@ -147,6 +147,7 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 	// Get tick functions for this module instance
 	ANIMNEXT_API TArrayView<UE::AnimNext::FModuleEventTickFunction> GetTickFunctions();
 
+	ANIMNEXT_API UE::AnimNext::FModuleHandle GetHandle() const { return Handle; }
 private:
 	// Setup the entry
 	void Initialize();

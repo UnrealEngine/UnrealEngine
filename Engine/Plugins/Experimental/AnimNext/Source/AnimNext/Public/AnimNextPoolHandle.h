@@ -26,6 +26,7 @@ public:
 		Index = MAX_uint32;
 		SerialNumber = 0;
 	}
+	uint64 GetUniqueId() const { return (static_cast<uint64>(Index) << 32) | static_cast<uint64>(SerialNumber);}
 
 	bool IsValid() const
 	{
