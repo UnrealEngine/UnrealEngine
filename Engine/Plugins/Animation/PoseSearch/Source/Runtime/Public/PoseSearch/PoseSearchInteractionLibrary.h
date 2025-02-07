@@ -132,8 +132,4 @@ public:
 
 	UFUNCTION(Experimental, BlueprintPure, Category = "Animation|Pose Search", meta = (BlueprintThreadSafe))
 	static FPoseSearchContinuingProperties GetMontageContinuingProperties(UAnimInstance* AnimInstance);
-
-	// @todo: make it BlueprintThreadSafe
-	UFUNCTION(Experimental, BlueprintPure, Category = "Animation|Pose Search")
-	static TArray<APawn*> GetInteractingPawns(APawn* Pawn);
 };

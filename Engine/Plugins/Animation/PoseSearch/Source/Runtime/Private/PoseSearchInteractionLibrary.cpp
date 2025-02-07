@@ -41,35 +41,3 @@ FPoseSearchContinuingProperties UPoseSearchInteractionLibrary::GetMontageContinu
 	}
 	return ContinuingProperties;
 }
-
-TArray<APawn*> UPoseSearchInteractionLibrary::GetInteractingPawns(APawn* Pawn)
-{
-	using namespace UE::PoseSearch;
-
-	TArray<APawn*> InteractingPawns;
-	if (const USkeletalMeshComponent* SkeletalMeshComponent = Pawn->GetComponentByClass<USkeletalMeshComponent>())
-	{
-		if (const UAnimInstance* AnimInstance = SkeletalMeshComponent->GetAnimInstance())
-		{
-			if (const UPoseSearchInteractionSubsystem* InteractionSubsystem = UPoseSearchInteractionSubsystem::GetSubsystem_AnyThread(AnimInstance))
-			{
-				for (const UObject* InteractingAnimContext : InteractionSubsystem->GetInteractingAnimContextsWith(AnimInstance))
-				{
-					check(InteractingAnimContext);
-					if (const UAnimInstance* InteractingAnimInstance = Cast<UAnimInstance>(InteractingAnimContext))
-					{
-						if (APawn* InteractingPawn = Cast<APawn>(InteractingAnimInstance->GetOwningActor()))
-						{
-							InteractingPawns.Add(InteractingPawn);
-						}
-					}
-					else
-					{
-						unimplemented();
-					}
-				}
-			}
-		}
-	}
-	return InteractingPawns;
-}

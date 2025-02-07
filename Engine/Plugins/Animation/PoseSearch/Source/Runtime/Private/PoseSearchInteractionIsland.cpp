@@ -7,7 +7,6 @@
 #include "DrawDebugHelpers.h"
 #include "Engine/SkeletalMesh.h"
 #include "Features/IModularFeatures.h"
-#include "GameFramework/CharacterMovementComponent.h"
 #include "PoseSearch/AnimNode_PoseSearchHistoryCollector.h"
 #include "PoseSearch/MultiAnimAsset.h"
 #include "PoseSearch/PoseSearchContext.h"
@@ -150,52 +149,30 @@ static void InitSearchResults(TArray<FInteractionSearchResult>& SearchResults, T
 	}
 }
 
-static bool FindComponentsForTickDependencies(const UObject* AnimContext, UActorComponent*& PreTickComponent, UActorComponent*& PostTickComponent)
+static UActorComponent* FindComponentForTickDependencies(const UObject* AnimContext)
 {
 	check(AnimContext);
+	
+	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
+	{
+		return AnimInstance->GetSkelMeshComponent();
+	}
+	
+	// this is the AnimNext case
+	return const_cast<UActorComponent*>(Cast<UActorComponent>(AnimContext));
+}
 
-	const AActor* Actor = GetContextOwningActor(AnimContext);
+static void AddPrerequisite(FTickFunction& TickFunction, UObject* TargetObject, FTickFunction& TargetTickFunction)
+{
+	check(TargetObject);
+	TickFunction.AddPrerequisite(TargetObject, TargetTickFunction);
 
-	FName MotionMatchingInteractionPreTag = "MotionMatchingInteractionPre";
-	if (UActorComponent* MotionMatchingInteractionPre = Actor->FindComponentByTag<UActorComponent>(MotionMatchingInteractionPreTag))
+#if ENABLE_ANIM_DEBUG
+	if (!TickFunction.GetPrerequisites().Contains(FTickPrerequisite(TargetObject, TargetTickFunction)))
 	{
-		PreTickComponent = MotionMatchingInteractionPre;
+		UE_LOG(LogPoseSearch, Error, TEXT("UE::PoseSearch::AddPrerequisite, Failed to add prerequisite from [%s] to [%s, %s]!"), *TickFunction.DiagnosticMessage(), *TargetObject->GetName(), *TargetTickFunction.DiagnosticMessage());
 	}
-	else if (UActorComponent* CharacterMovementComponent = Actor->GetComponentByClass<UCharacterMovementComponent>())
-	{
-		PreTickComponent = CharacterMovementComponent;
-	}
-	else
-	{
-		UE_LOG(LogPoseSearch, Error, TEXT("FindComponentsForTickDependencies requires AActor %s to have a UCharacterMovementComponent, or a component tagged as 'MotionMatchingInteractionPre' to work!"), *Actor->GetName());
-		PreTickComponent = nullptr;
-	}
-
-	FName MotionMatchingInteractionPostTag = "MotionMatchingInteractionPost";
-	if (UActorComponent* MotionMatchingInteractionPost = Actor->FindComponentByTag<UActorComponent>(MotionMatchingInteractionPostTag))
-	{
-		PostTickComponent = MotionMatchingInteractionPost;
-	}
-	else if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
-	{
-		// this is the UAnimInstance / AnimationBluePrint case
-		if (UActorComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
-		{
-			PostTickComponent = SkeletalMeshComponent;
-		}
-		else
-		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FindComponentsForTickDependencies requires AActor %s to have a USkeletalMeshComponent, or a component tagged as 'MotionMatchingInteractionPost' to work!"), *Actor->GetName());
-			PostTickComponent = nullptr;
-		}
-	}
-	else
-	{
-		// this is the AnimNext case
-		PostTickComponent = const_cast<UActorComponent*>(Cast<UActorComponent>(AnimContext));
-	}
-
-	return PreTickComponent && PostTickComponent;
+#endif // ENABLE_ANIM_DEBUG
 }
 
 // FInteractionSearchContextBase
@@ -495,42 +472,40 @@ IInteractionIslandDependency* FInteractionIsland::FindCustomDependency(UActorCom
 	return nullptr;
 }
 
-void FInteractionIsland::AddTickDependencies(UActorComponent* InPreTickComponent, UActorComponent* InPostTickComponent, bool bInIsMainActor)
+void FInteractionIsland::AddTickDependencies(UActorComponent* TickActorComponent, bool bInIsMainActor)
 {
-	// Add pre-tick function dependencies
-	if(IInteractionIslandDependency* IslandDependency = FindCustomDependency(InPreTickComponent))
+	if (IInteractionIslandDependency* IslandDependency = FindCustomDependency(TickActorComponent))
 	{
-		IslandDependency->AddPrerequisite(InteractionSubsystem, PreTickFunction, InPreTickComponent);
+		unimplemented();
+		//IslandDependency->AddPrerequisite(InteractionSubsystem, PreTickFunction, InPreTickComponent);
+		//if (bInIsMainActor)
+		//{
+		//	IslandDependency->AddSubsequent(InteractionSubsystem, PreTickFunction, InPostTickComponent);
+		//	IslandDependency->AddPrerequisite(InteractionSubsystem, PostTickFunction, InPostTickComponent);
+
+		//	check(!bHasTickDependencies);
+		//	bHasTickDependencies = true;
+		//}
+		//else
+		//{
+		//	IslandDependency->AddSubsequent(InteractionSubsystem, PostTickFunction, InPostTickComponent);
+		//	check(bHasTickDependencies);
+		//}
 	}
 	else
 	{
-		PreTickFunction.AddPrerequisite(InPreTickComponent, InPreTickComponent->PrimaryComponentTick);
-	}
-
-	// Add post-tick function dependencies
-	if(IInteractionIslandDependency* IslandDependency = FindCustomDependency(InPostTickComponent))
-	{
-		if(bInIsMainActor)
+		// adding to PreTickFunction all the tick dependencies TickActorComponent has, so it runs after all the tick dependencies of ALL the TickActorComponents in this FInteractionIsland
+		for (FTickPrerequisite& TickActorComponentPrerequisite : TickActorComponent->PrimaryComponentTick.GetPrerequisites())
 		{
-			IslandDependency->AddSubsequent(InteractionSubsystem, PreTickFunction, InPostTickComponent);
-			IslandDependency->AddPrerequisite(InteractionSubsystem, PostTickFunction, InPostTickComponent);
+			AddPrerequisite(PreTickFunction, TickActorComponentPrerequisite.PrerequisiteObject.Get(), *TickActorComponentPrerequisite.PrerequisiteTickFunction);
+		}
 
-			check(!bHasTickDependencies);
-			bHasTickDependencies = true;
-		}
-		else
-		{
-			IslandDependency->AddSubsequent(InteractionSubsystem, PostTickFunction, InPostTickComponent);
-			check(bHasTickDependencies);
-		}
-	}
-	else
-	{
-		if(bInIsMainActor)
+		// Add post-tick function dependencies
+		if (bInIsMainActor)
 		{
 			// it should be this island, but it's not a UObject, so we use the InteractionSubsystem
-			InPostTickComponent->PrimaryComponentTick.AddPrerequisite(InteractionSubsystem, PreTickFunction);
-			PostTickFunction.AddPrerequisite(InPostTickComponent, InPostTickComponent->PrimaryComponentTick);
+			AddPrerequisite(TickActorComponent->PrimaryComponentTick, InteractionSubsystem, PreTickFunction);
+			AddPrerequisite(PostTickFunction, TickActorComponent, TickActorComponent->PrimaryComponentTick);
 
 			check(!bHasTickDependencies);
 			bHasTickDependencies = true;
@@ -538,74 +513,10 @@ void FInteractionIsland::AddTickDependencies(UActorComponent* InPreTickComponent
 		else
 		{
 			// it should be this island, but it's not a UObject, so we use the InteractionSubsystem
-			InPostTickComponent->PrimaryComponentTick.AddPrerequisite(InteractionSubsystem, PostTickFunction);
+			AddPrerequisite(TickActorComponent->PrimaryComponentTick, InteractionSubsystem, PostTickFunction);
 			check(bHasTickDependencies);
 		}
 	}
-}
-
-void FInteractionIsland::InjectToActor(const UObject* AnimContext, bool bAddTickDependencies)
-{
-	check(IsInGameThread());
-
-	// Called by UPoseSearchInteractionSubsystem::Tick when there aren't animation jobs flying. No need to FScopeLock Lock(&Mutex);
-	if (AnimContext)
-	{
-#if ENABLE_ANIM_DEBUG
-		if (bPreTickFunctionExecuted || bPostTickFunctionExecuted)
-		{
-			if (bPreTickFunctionExecuted)
-			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::InjectToActor, unexpected FPreTickFunction::ExecuteTick run!"));
-			}
-			else
-			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::InjectToActor, unexpected FPostTickFunction::ExecuteTick run!"));
-			}
-				
-			LogTickDependencies();
-		}
-#endif // ENABLE_ANIM_DEBUG
-
-		UActorComponent* PreTickComponent = nullptr;
-		UActorComponent* PostTickComponent = nullptr;
-		if (FindComponentsForTickDependencies(AnimContext, PreTickComponent, PostTickComponent))
-		{
-			const bool bIsMainActor = IslandAnimContexts.IsEmpty();
-
-			//	tick order: 
-			//		PreTickComponents (UCharacterMovementComponent, or UCharacterMoverComponent) ->
-			//			Island.PreTickFunction ->
-			//				first injected actor PostTickComponent (USkeletalMeshComponent, or WIP UAnimNextComponent) ->
-			//					Island.PostTickFunction ->
-			//						other PostTickComponent(s)
-			PreTickComponents.AddUnique(PreTickComponent);
-			PostTickComponents.AddUnique(PostTickComponent);
-			IslandAnimContexts.AddUnique(AnimContext);
-
-			// making sure that if we add a unique PreTickComponent, we add as well a unique PostTickComponent
-			// (so we can remove them later on in a consistent fashion)
-			check(PreTickComponents.Num() == PostTickComponents.Num() && PreTickComponents.Num() == IslandAnimContexts.Num());
-
-			if (bAddTickDependencies)
-			{
-				AddTickDependencies(PreTickComponent, PostTickComponent, bIsMainActor);
-			}
-			else
-			{
-				check(!bHasTickDependencies);
-			}
-		}
-	}
-}
-
-void FInteractionIsland::AddSearchContext(const FInteractionSearchContext& SearchContext)
-{
-#if DO_CHECK
-	check(SearchContext.CheckForConsistency());
-#endif
-	check(IsInGameThread());
-	SearchContexts.Add(SearchContext);
 }
 
 void FInteractionIsland::RemoveTickDependencies(bool bValidateTickDependencies)
@@ -613,7 +524,7 @@ void FInteractionIsland::RemoveTickDependencies(bool bValidateTickDependencies)
 	// Called by UPoseSearchInteractionSubsystem::Tick when there aren't animation jobs flying. No need to FScopeLock Lock(&Mutex);
 	check(IsInGameThread());
 
-	check(PreTickComponents.Num() == PostTickComponents.Num() && PreTickComponents.Num() == IslandAnimContexts.Num());
+	check(TickActorComponents.Num() == IslandAnimContexts.Num());
 
 	if (!bHasTickDependencies)
 	{
@@ -651,48 +562,42 @@ void FInteractionIsland::RemoveTickDependencies(bool bValidateTickDependencies)
 		}
 #endif // ENABLE_ANIM_DEBUG
 
-		for (TWeakObjectPtr<UActorComponent>& PreTickComponentPtr : PreTickComponents)
+		// removing ALL the prerequisites form the PreTickFunction
+		while (!PreTickFunction.GetPrerequisites().IsEmpty())
 		{
-			if (UActorComponent* PreTickComponent = PreTickComponentPtr.Get())
-			{
-				if(IInteractionIslandDependency* IslandDependency = FindCustomDependency(PreTickComponent))
-				{
-					IslandDependency->RemovePrerequisite(InteractionSubsystem, PreTickFunction, PreTickComponent);
-				}
-				else
-				{
-					PreTickFunction.RemovePrerequisite(PreTickComponent, PreTickComponent->PrimaryComponentTick);
-				}
-			}
+			const FTickPrerequisite& PreTickFunctionPrerequisite = PreTickFunction.GetPrerequisites().Last();
+			PreTickFunction.RemovePrerequisite(PreTickFunctionPrerequisite.PrerequisiteObject.Get(), *PreTickFunctionPrerequisite.PrerequisiteTickFunction);
 		}
 
 		bool bMainActor = true;
-		for (TWeakObjectPtr<UActorComponent>& PostTickComponentPtr : PostTickComponents)
+		for (TWeakObjectPtr<UActorComponent>& TickActorComponentPtr : TickActorComponents)
 		{
-			if (UActorComponent* PostTickComponent = PostTickComponentPtr.Get())
+			if (UActorComponent* TickActorComponent = TickActorComponentPtr.Get())
 			{
-				if(IInteractionIslandDependency* IslandDependency = FindCustomDependency(PostTickComponent))
+				if(IInteractionIslandDependency* IslandDependency = FindCustomDependency(TickActorComponent))
 				{
-					if (bMainActor)
-					{
-						IslandDependency->RemoveSubsequent(InteractionSubsystem, PreTickFunction, PostTickComponent);
-						IslandDependency->RemovePrerequisite(InteractionSubsystem, PostTickFunction, PostTickComponent);
-					}
-					else
-					{
-						IslandDependency->RemoveSubsequent(InteractionSubsystem, PostTickFunction, PostTickComponent);
-					}
+					unimplemented();
+
+					//if (bMainActor)
+					//{
+					//	IslandDependency->RemoveSubsequent(InteractionSubsystem, PreTickFunction, PostTickComponent);
+					//	IslandDependency->RemovePrerequisite(InteractionSubsystem, PostTickFunction, PostTickComponent);
+					//}
+					//else
+					//{
+					//	IslandDependency->RemoveSubsequent(InteractionSubsystem, PostTickFunction, PostTickComponent);
+					//}
 				}
 				else
 				{
 					if (bMainActor)
 					{
-						PostTickComponent->PrimaryComponentTick.RemovePrerequisite(InteractionSubsystem, PreTickFunction);
-						PostTickFunction.RemovePrerequisite(PostTickComponent, PostTickComponent->PrimaryComponentTick);
+						TickActorComponent->PrimaryComponentTick.RemovePrerequisite(InteractionSubsystem, PreTickFunction);
+						PostTickFunction.RemovePrerequisite(TickActorComponent, TickActorComponent->PrimaryComponentTick);
 					}
 					else
 					{
-						PostTickComponent->PrimaryComponentTick.RemovePrerequisite(InteractionSubsystem, PostTickFunction);
+						TickActorComponent->PrimaryComponentTick.RemovePrerequisite(InteractionSubsystem, PostTickFunction);
 					}
 				}
 			}
@@ -711,14 +616,74 @@ void FInteractionIsland::RemoveTickDependencies(bool bValidateTickDependencies)
 #endif // ENABLE_ANIM_DEBUG
 }
 
+void FInteractionIsland::InjectToActor(const UObject* AnimContext, bool bAddTickDependencies)
+{
+	check(IsInGameThread());
+
+	// Called by UPoseSearchInteractionSubsystem::Tick when there aren't animation jobs flying. No need to FScopeLock Lock(&Mutex);
+	if (AnimContext)
+	{
+#if ENABLE_ANIM_DEBUG
+		if (bPreTickFunctionExecuted || bPostTickFunctionExecuted)
+		{
+			if (bPreTickFunctionExecuted)
+			{
+				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::InjectToActor, unexpected FPreTickFunction::ExecuteTick run!"));
+			}
+			else
+			{
+				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::InjectToActor, unexpected FPostTickFunction::ExecuteTick run!"));
+			}
+				
+			LogTickDependencies();
+		}
+#endif // ENABLE_ANIM_DEBUG
+
+		if (UActorComponent* TickActorComponent = FindComponentForTickDependencies(AnimContext))
+		{
+			const bool bIsMainActor = IslandAnimContexts.IsEmpty();
+
+			//	tick order: 
+			//		ALL TickActorComponents prerequisites (ultimately we're looking to have UCharacterMovementComponent or UCharacterMoverComponent ticked) ->
+			//			Island.PreTickFunction ->
+			//				first injected TickActorComponent (USkeletalMeshComponent, or UAnimNextComponent) ->
+			//					Island.PostTickFunction ->
+			//						other TickActorComponent(s)
+			TickActorComponents.AddUnique(TickActorComponent);
+			IslandAnimContexts.AddUnique(AnimContext);
+
+			// making sure that if we add a unique TickActorComponent, we add as well a unique PostTickComponent
+			// (so we can remove them later on in a consistent fashion)
+			check(TickActorComponents.Num() == IslandAnimContexts.Num());
+
+			if (bAddTickDependencies)
+			{
+				AddTickDependencies(TickActorComponent, bIsMainActor);
+			}
+			else
+			{
+				check(!bHasTickDependencies);
+			}
+		}
+	}
+}
+
+void FInteractionIsland::AddSearchContext(const FInteractionSearchContext& SearchContext)
+{
+#if DO_CHECK
+	check(SearchContext.CheckForConsistency());
+#endif
+	check(IsInGameThread());
+	SearchContexts.Add(SearchContext);
+}
+
 void FInteractionIsland::Uninitialize(bool bValidateTickDependencies)
 {
 	RemoveTickDependencies(bValidateTickDependencies);
 
 	if (IsInitialized())
 	{
-		PreTickComponents.Reset();
-		PostTickComponents.Reset();
+		TickActorComponents.Reset();
 		IslandAnimContexts.Reset();
 
 		SearchContexts.Reset();
@@ -727,7 +692,7 @@ void FInteractionIsland::Uninitialize(bool bValidateTickDependencies)
 	}
 	else
 	{
-		check(PreTickComponents.IsEmpty() && PostTickComponents.IsEmpty() && IslandAnimContexts.IsEmpty() && SearchContexts.IsEmpty() && SearchResults.IsEmpty() && !bSearchPerfomed);
+		check(TickActorComponents.IsEmpty() && IslandAnimContexts.IsEmpty() && SearchContexts.IsEmpty() && SearchResults.IsEmpty() && !bSearchPerfomed);
 	}
 }
 
@@ -766,7 +731,29 @@ bool FInteractionIsland::CanPerformSearch(const UObject* AnimContext) const
 void FInteractionIsland::LogTickDependencies() const
 {
 	const ENamedThreads::Type Type = IsInGameThread() ? ENamedThreads::GameThread : ENamedThreads::AnyThread;
-	const_cast<FPostTickFunction&>(PostTickFunction).LogTickFunction(Type, true, 1);
+
+	for (const TWeakObjectPtr<UActorComponent>& TickActorComponentPtr : TickActorComponents)
+	{
+		if (UActorComponent* TickActorComponent = TickActorComponentPtr.Get())
+		{
+			const int32 InteractionIslandIndex = InteractionSubsystem->GetInteractionIslands().IndexOfByKey(this);
+
+			UE_LOG(LogPoseSearch, Log, TEXT("============== %s (Island %d) =============="), *TickActorComponent->GetOwner()->GetName(), InteractionIslandIndex);
+			if (IInteractionIslandDependency* IslandDependency = FindCustomDependency(TickActorComponent))
+			{
+				// AnimNextComponent case
+				// @todo: figure out a better way of gathering AnimNextComponent tick function
+				UE_LOG(LogPoseSearch, Log, TEXT("tick %s"), *TickActorComponent->GetName());
+				const_cast<FPostTickFunction&>(PostTickFunction).LogTickFunction(Type, true, 1);
+			}
+			else
+			{
+				// SkeletalMeshComponent / AnimInstance case
+				TickActorComponent->PrimaryComponentTick.LogTickFunction(Type, true, 1);
+			}
+		}
+	}
+
 }
 #endif // ENABLE_ANIM_DEBUG
 

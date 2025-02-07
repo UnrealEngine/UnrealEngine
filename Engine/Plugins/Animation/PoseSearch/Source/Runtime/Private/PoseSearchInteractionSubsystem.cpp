@@ -22,6 +22,9 @@ static FAutoConsoleVariableRef CVarPoseSearchInteractionEnabled(TEXT("a.PoseSear
 
 static bool GVarPoseSearchInteractionCacheIslands = true;
 static FAutoConsoleVariableRef CVarPoseSearchInteractionCacheIslands(TEXT("a.PoseSearchInteraction.CacheIslands"), GVarPoseSearchInteractionCacheIslands, TEXT("Cache Pose Search Interaction Islands for future reuse instead of destrying them"));
+
+static bool GVarPoseSearchInteractionLoglandsTickDependencies = false;
+static FAutoConsoleVariableRef CVarPoseSearchInteractionLoglandsTickDependencies(TEXT("a.PoseSearchInteraction.LoglandsTickDependencies"), GVarPoseSearchInteractionLoglandsTickDependencies, TEXT("Log islands tick dependencies"));
 #endif // !NO_CVARS
 
 FString FInteractionAvailability::GetPoseHistoryName() const
@@ -287,6 +290,9 @@ void UPoseSearchInteractionSubsystem::RegenerateAllIslands(TConstArrayView<UE::P
 			Island.AddSearchContext(SearchContext);
 		}
 
+		// @todo: we sort SearchContextGroup.AnimContexts depending on how much any of them want 
+		//        to be the MainAnimContext, to avoid external conflicting tick dependencies
+		
 		// injecting tick dependencies between island AnimContext
 		for (const UObject* AnimContext : SearchContextGroup.AnimContexts)
 		{
@@ -300,10 +306,8 @@ bool UPoseSearchInteractionSubsystem::ValidateAllIslands() const
 {
 	using namespace UE::PoseSearch;
 
-	TSet<TWeakObjectPtr<UActorComponent>> PreTickComponents;
-	TSet<TWeakObjectPtr<UActorComponent>> PostTickComponents;
+	TSet<TWeakObjectPtr<UActorComponent>> TickActorComponents;
 
-	// @todo: validate IslandAnimContexts reference the same actors as PreTickComponents and PostTickComponents
 	typedef TSet<const UObject*> FIslandAnimContexts;
 	TArray<FIslandAnimContexts> IslandsAnimContexts;
 
@@ -313,18 +317,9 @@ bool UPoseSearchInteractionSubsystem::ValidateAllIslands() const
 	bool bAlreadyInSet = false;
 	for (const FInteractionIsland* Island : Islands)
 	{
-		for (const TWeakObjectPtr<UActorComponent>& PreTickComponent : Island->GetPreTickComponents())
+		for (const TWeakObjectPtr<UActorComponent>& TickActorComponent : Island->GetTickActorComponents())
 		{
-			PreTickComponents.Add(PreTickComponent, &bAlreadyInSet);
-			if (bAlreadyInSet)
-			{
-				return false;
-			}
-		}
-
-		for (const TWeakObjectPtr<UActorComponent>& PostTickComponent : Island->GetPostTickComponents())
-		{
-			PostTickComponents.Add(PostTickComponent, &bAlreadyInSet);
+			TickActorComponents.Add(TickActorComponent, &bAlreadyInSet);
 			if (bAlreadyInSet)
 			{
 				return false;
@@ -1095,11 +1090,15 @@ void UPoseSearchInteractionSubsystem::Tick(float DeltaSeconds)
 
 	// populating the continuing pose properties for the SearchContexts from the current Islands
 	PopulateContinuingProperties(DeltaSeconds, SearchContexts);
-	
+
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 	// drawing the current frame islands to be consistent with the search, before regenerating the islands with the newly published availabilities
 	DebugDrawIslands();
 #endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
+	
+#if ENABLE_ANIM_DEBUG
+	DebugLogTickDependencies();
+#endif // ENABLE_ANIM_DEBUG
 
 	RegenerateAllIslands(SearchContexts);
 
@@ -1245,3 +1244,24 @@ void UPoseSearchInteractionSubsystem::DebugDrawIslands() const
 	}
 }
 #endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
+
+#if ENABLE_ANIM_DEBUG
+void UPoseSearchInteractionSubsystem::DebugLogTickDependencies() const
+{
+#if !NO_CVARS
+	using namespace UE::PoseSearch;
+
+	if (GVarPoseSearchInteractionLoglandsTickDependencies)
+	{
+		UE_LOG(LogPoseSearch, Log, TEXT("=================================================================="));
+		for (const FInteractionIsland* Island : Islands)
+		{
+			if (Island->IsInitialized())
+			{
+				Island->LogTickDependencies();
+			}
+		}
+	}
+#endif // !NO_CVARS
+}
+#endif // ENABLE_ANIM_DEBUG

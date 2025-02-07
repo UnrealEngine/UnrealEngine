@@ -97,19 +97,19 @@ struct FTagToDatabases;
 //			{
 //				for each Actor[k][i]
 //				{
-//					Tick CharacterMovementComponent[k][i] in parallel
+//					Tick all the TickActorComponents prerequisites, such as CharacterMovementComponent[k][i] (or Mover) in parallel
 //				}
 // 
-//				Tick Island[k].PreTickFunction (that eventually generates the trajectories with all the updated CMCs)
+//				Tick Island[k].PreTickFunction (that eventually generates the trajectories with all the updated CMCs or Mover)
 //
-//				Tick Actor[k][0].SkeletalMeshComponent (that performs the MotionMatchInteraction queries for all the involved actors via DoSearch_AnyThread)
+//				Tick Actor[k][0].SkeletalMeshComponent (or AnimNextComponent, that performs the MotionMatchInteraction queries for all the involved actors via DoSearch_AnyThread)
 // 
-//				Tick Island[k].PostTickFunction (currently just a threading fence for the execution of all the other SkeletalMeshComponent(s))
+//				Tick Island[k].PostTickFunction (currently just a threading fence for the execution of all the other SkeletalMeshComponent(s) or AnimNextComponent(s))
 // 
 //				for each Actor[k][i]
 //				{
 //					if (i != 0)
-//						Tick SkeletalMeshComponent[k][i] (that DoSearch_AnyThread get the cached result calculated by Tick Actor[k][0].SkeletalMeshComponent) in parallel
+//						Tick SkeletalMeshComponent[k][i] (or AnimNextComponent(s) that DoSearch_AnyThread get the cached result calculated by Tick Actor[k][0].SkeletalMeshComponent) in parallel
 //				}
 //			}
 // - next frame UPoseSearchInteractionLibrary::MotionMatchInteraction_Pure(TArray<FPoseSearchInteractionAvailability> Availabilities, UObject* AnimInstance), with the context of all the published 
@@ -148,6 +148,8 @@ public:
 	// returns and array containing all the other AnimContext(s) that the input AnimContext is currently interacting with
 	TArray<const UObject*> GetInteractingAnimContextsWith(const UObject* AnimContext) const;
 
+	TConstArrayView<UE::PoseSearch::FInteractionIsland*> GetInteractionIslands() const { return Islands; }
+
 private:
 #if ENABLE_ANIM_DEBUG
 	friend struct UE::PoseSearch::FInteractionValidator;
@@ -171,6 +173,10 @@ private:
 	void DebugDrawIslands() const;
 	const UE::PoseSearch::FInteractionAvailabilities* FindAvailabilities(const UObject* AnimContext) const;
 #endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
+	
+#if ENABLE_ANIM_DEBUG
+	void DebugLogTickDependencies() const;
+#endif // ENABLE_ANIM_DEBUG
 
 	bool IsThereAnyAvailability() const;
 	void AddAvailabilities(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory);

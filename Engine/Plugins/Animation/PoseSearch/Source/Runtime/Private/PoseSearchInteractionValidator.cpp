@@ -41,7 +41,7 @@ FInteractionValidator::FInteractionValidator(const UObject* AnimContext)
 		const int32 PreviousCounter = ValidatingIsland->InteractionIslandThreadSafeCounter.Set(-1);
 		if (PreviousCounter != 0)
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("Non thread safe call! Why is there any other actor running while we schedule the MainActor? %d"), PreviousCounter);
+			UE_LOG(LogPoseSearch, Error, TEXT("Non thread safe call! Why is there any other actor running while we schedule the MainActor (%s)? %d"), *MainActor->GetName(), PreviousCounter);
 			ValidatingIsland->LogTickDependencies();
 		}
 	}
@@ -51,7 +51,7 @@ FInteractionValidator::FInteractionValidator(const UObject* AnimContext)
 		const int32 PreviousCounter = ValidatingIsland->InteractionIslandThreadSafeCounter.Add(1);
 		if (PreviousCounter < 0)
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("Non thread safe call! The MainActor is running! Nobody else in the same island should be running! %d"), PreviousCounter);
+			UE_LOG(LogPoseSearch, Error, TEXT("Non thread safe call! The MainActor (%s) is running! Nobody else (%s) in the same island should be running! %d"), *MainActor->GetName(), *Actor->GetName(),  PreviousCounter);
 			ValidatingIsland->LogTickDependencies();
 		}
 	}
@@ -115,7 +115,7 @@ FInteractionValidator::~FInteractionValidator()
 		const int32 PreviousCounter = Island->InteractionIslandThreadSafeCounter.Set(0);
 		if (PreviousCounter >= 0)
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("Non thread safe call! Why was there some other actor running while we ended the scheduling the MainActor? %d"), PreviousCounter);
+			UE_LOG(LogPoseSearch, Error, TEXT("Non thread safe call! Why was there some other actor running while we ended the scheduling the MainActor (%s)? %d"), *MainActor->GetName(), PreviousCounter);
 		}
 	}
 	else
@@ -124,7 +124,7 @@ FInteractionValidator::~FInteractionValidator()
 		const int32 PreviousCounter = Island->InteractionIslandThreadSafeCounter.Add(-1);
 		if (PreviousCounter <= 0)
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("Non thread safe call! The MainActor is running! Nobody else in the same island should be running! %d"), PreviousCounter);
+			UE_LOG(LogPoseSearch, Error, TEXT("Non thread safe call! The MainActor (%s) is running! Nobody else (%s) in the same island should be running! %d"), *MainActor->GetName(), *Actor->GetName(), PreviousCounter);
 		}
 	}
 }

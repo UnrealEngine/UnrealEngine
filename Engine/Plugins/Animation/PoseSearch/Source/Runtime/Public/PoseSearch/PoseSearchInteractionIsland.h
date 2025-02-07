@@ -7,7 +7,6 @@
 
 struct FPoseSearchInteractionBlueprintResult;
 struct FPoseSearchContinuingProperties;
-class UCharacterMovementComponent;
 class UMultiAnimAsset;
 class UPoseSearchInteractionSubsystem;
 
@@ -77,8 +76,8 @@ struct FInteractionSearchResult : public FSearchResult
 };
 
 // Experimental, this feature might be removed without warning, not for production use
-// FInteractionIsland contains ticks functions injected between the interacting actors PreTickComponent (UCharacterMovementComponent, or UCharacterMoverComponent)
-// and PostTickComponent (USkeletalMeshComponent, or WIP UAnimNextComponent)
+// FInteractionIsland contains ticks functions injected between the interacting actors TickActorComponents (UCharacterMovementComponent, or UCharacterMoverComponent)
+// and PostTickComponent (USkeletalMeshComponent, or UAnimNextComponent)
 // to create a execution threading fence to be able to perform motion matching searches between the involved characters in a thread safe manner.
 // Look at UPoseSearchInteractionSubsystem "Execution model and threading details" for additional information
 struct FInteractionIsland
@@ -90,8 +89,7 @@ struct FInteractionIsland
 
 	bool DoSearch_AnyThread(const UObject* AnimContext, const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchInteractionBlueprintResult& Result);
 
-	const TArray<TWeakObjectPtr<UActorComponent>>& GetPreTickComponents() const { return PreTickComponents; }
-	const TArray<TWeakObjectPtr<UActorComponent>>& GetPostTickComponents() const { return PostTickComponents; }
+	const TArray<TWeakObjectPtr<UActorComponent>>& GetTickActorComponents() const { return TickActorComponents; }
 	const TArray<TWeakObjectPtr<const UObject>>& GetIslandAnimContexts() const { return IslandAnimContexts; }
 	const TArray<FInteractionSearchContext>& GetSearchContexts() const { return SearchContexts; }
 	const TArray<FInteractionSearchResult>& GetSearchResults() const { return SearchResults; }
@@ -104,9 +102,13 @@ struct FInteractionIsland
 
 	bool HasTickDependencies() const;
 	void InjectToActor(const UObject* AnimContext, bool bAddTickDependencies);
+	
+#if ENABLE_ANIM_DEBUG
+	void LogTickDependencies() const;
+#endif // ENABLE_ANIM_DEBUG
 
 private:
-	void AddTickDependencies(UActorComponent* InPreTickComponent, UActorComponent* InPostTickComponent, bool bInIsMainActor);
+	void AddTickDependencies(UActorComponent* TickActorComponent, bool bInIsMainActor);
 	void RemoveTickDependencies(bool bValidateTickDependencies);
 	IInteractionIslandDependency* FindCustomDependency(UActorComponent* InTickComponent) const;
 
@@ -115,10 +117,6 @@ private:
 	const AActor* GetMainActor() const;
 	bool CanPerformSearch(const UObject* AnimContext) const;
 
-#if ENABLE_ANIM_DEBUG
-	void LogTickDependencies() const;
-#endif // ENABLE_ANIM_DEBUG
-	
 	struct FPreTickFunction : public FTickFunction
 	{
 		virtual void ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
@@ -136,8 +134,7 @@ private:
 	FPostTickFunction PostTickFunction;
 	bool bHasTickDependencies = false;
 
-	TArray<TWeakObjectPtr<UActorComponent>> PreTickComponents;
-	TArray<TWeakObjectPtr<UActorComponent>> PostTickComponents;
+	TArray<TWeakObjectPtr<UActorComponent>> TickActorComponents;
 	// all the AnimContext in this island. Each SearchContexts will contain a subset of IslandAnimContexts 
 	TArray<TWeakObjectPtr<const UObject>> IslandAnimContexts;
 
