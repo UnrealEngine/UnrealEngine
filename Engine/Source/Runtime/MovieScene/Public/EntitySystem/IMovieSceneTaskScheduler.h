@@ -53,6 +53,7 @@ struct FTaskParams
 		bSerialTasks = false;
 		bForcePropagateDownstream = false;
 		bForceConsumeUpstream = false;
+		bForcePrePostTask = false;
 	}
 
 	explicit FTaskParams(const TCHAR* InDebugName, const TStatId& InStatId = TStatId())
@@ -66,6 +67,7 @@ struct FTaskParams
 		bSerialTasks = false;
 		bForcePropagateDownstream = false;
 		bForceConsumeUpstream = false;
+		bForcePrePostTask = false;
 	}
 
 	/**
