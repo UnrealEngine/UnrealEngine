@@ -212,7 +212,11 @@ Texture2D<uint> LightingChannelsTexture;
 
 bool HasDistanceFieldRepresentation(float2 ScreenUV)
 {
+#if USE_DISTANCE_FIELD_REPRESENTATION_BIT
 	return (LightingChannelsTexture[(int2)(ScreenUV * View.BufferSizeAndInvSize.xy)] & (1 << LIGHTING_CHANNELS_TEXTURE_DISTANCE_FIELD_REPRESENTATION_BIT)) != 0;
+#else
+	return true;
+#endif
 }
 
 float GetScreenTraceDepthThresholdScale(float2 ScreenUV)

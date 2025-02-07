@@ -3366,11 +3366,11 @@ FRDGTextureRef FDeferredShadingSceneRenderer::CopyStencilToLightingChannelTextur
 
 	for (int32 ViewIndex = 0, ViewCount = Views.Num(); ViewIndex < ViewCount; ++ViewIndex)
 	{
-		bNeedToCopyStencilToTexture = bNeedToCopyStencilToTexture 
-			|| Views[ViewIndex].bUsesLightingChannels
-			// Lumen uses a bit in stencil
-			|| GetViewPipelineState(Views[ViewIndex]).DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen
-			|| GetViewPipelineState(Views[ViewIndex]).ReflectionsMethod == EReflectionsMethod::Lumen;
+		if (Views[ViewIndex].bUsesLightingChannels
+			|| (GetViewPipelineState(Views[ViewIndex]).DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen && Lumen::IsUsingDistanceFieldRepresentationBit(Views[ViewIndex])))
+		{
+			bNeedToCopyStencilToTexture = true;
+		}
 	}
 
 	FRDGTextureRef LightingChannelsTexture = nullptr;

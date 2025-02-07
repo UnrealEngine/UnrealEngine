@@ -149,6 +149,11 @@ namespace Lumen
 	}
 }
 
+bool Lumen::IsUsingDistanceFieldRepresentationBit(const FViewInfo& View)
+{
+	return !Lumen::UseHardwareRayTracedScreenProbeGather(*View.Family);
+}
+
 bool Lumen::ShouldHandleSkyLight(const FScene* Scene, const FSceneViewFamily& ViewFamily)
 {
 	return Scene->SkyLight

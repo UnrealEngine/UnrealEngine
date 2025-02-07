@@ -93,6 +93,7 @@ namespace Lumen
 	bool UseHeightfieldTracingForVoxelLighting(const FLumenSceneData& LumenSceneData);
 	int32 GetHeightfieldMaxTracingSteps();
 	bool IsUsingGlobalSDF(const FSceneViewFamily& ViewFamily);
+	bool IsUsingDistanceFieldRepresentationBit(const FViewInfo& View);
 
 	// Hardware ray tracing
 	bool AnyLumenHardwareRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View);

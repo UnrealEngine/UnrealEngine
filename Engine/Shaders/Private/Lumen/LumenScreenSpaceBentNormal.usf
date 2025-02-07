@@ -11,6 +11,7 @@
 #define IS_SSGI_SHADER 1
 #include "LumenScreenTracing.ush"
 #include "LumenHairTracing.ush"
+#include "LumenScreenProbeCommon.ush"
 
 #ifndef THREADGROUP_SIZE
 #define THREADGROUP_SIZE 1
@@ -18,28 +19,11 @@
 
 RWTexture2DArray<UNORM float4> RWScreenBentNormal;
 float SlopeCompareToleranceScale;
-float ScreenTraceNoFallbackThicknessScale;
 float MaxScreenTraceFraction;
 
 Texture2D FurthestHZBTexture;
 #define FurthestHZBTextureSampler GlobalPointClampedSampler
 float4 HZBUvFactorAndInvFactor;
-
-Texture2D<uint> LightingChannelsTexture;
-
-bool HasDistanceFieldRepresentation(float2 ScreenUV)
-{
-	return (LightingChannelsTexture[(int2)(ScreenUV * View.BufferSizeAndInvSize.xy)] & (1 << LIGHTING_CHANNELS_TEXTURE_DISTANCE_FIELD_REPRESENTATION_BIT)) != 0;
-}
-
-float GetScreenTraceDepthThresholdScale(float2 ScreenUV)
-{
-	if (HasDistanceFieldRepresentation(ScreenUV))
-	{
-		return View.ProjectionDepthThicknessScale;
-	}
-	return ScreenTraceNoFallbackThicknessScale;
-}
 
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
 void ScreenSpaceShortRangeAOCS(
