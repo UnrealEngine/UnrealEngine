@@ -263,7 +263,7 @@ public:
 
 		int32 NumberProcessed = 0;
 
-		while(true)
+		while (true)
 		{
 			TArray<FShaderCompileJob> SingleJobs;
 			TArray<FShaderPipelineCompileJob> PipelineJobs;
@@ -273,8 +273,8 @@ public:
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(ReadInput);
 
-				FArchive* InputFilePtr = OpenInputFile();
-				if(!InputFilePtr)
+				TUniquePtr<FArchive> InputFilePtr = TUniquePtr<FArchive>(OpenInputFile());
+				if (!InputFilePtr)
 				{
 					break;
 				}
@@ -286,13 +286,10 @@ public:
 
 				UE_LOG(LogShaders, Log, TEXT("Processing shader"));
 
-				ProcessInputFromArchive(InputFilePtr, SingleJobs, PipelineJobs, PipelineJobNames);
+				ProcessInputFromArchive(InputFilePtr.Get(), SingleJobs, PipelineJobs, PipelineJobNames);
 
 				GLastCompileTime = FPlatformTime::Seconds();
 				GWorkerDiagnostics.BatchProcessTime = GLastCompileTime - BatchProcessStartTime;
-
-				// Close the input file.
-				delete InputFilePtr;
 			}
 
 			// Prepare for output
@@ -301,15 +298,16 @@ public:
 				// write to in-memory bytestream instead for debugging purposes
 				TArray<uint8> MemBlock;
 				FMemoryWriter MemWriter(MemBlock);
-				WriteToOutputArchive(&MemWriter, SingleJobs, PipelineJobs, PipelineJobNames);
+				WriteToOutputArchive(MemWriter, SingleJobs, PipelineJobs, PipelineJobNames);
 			}
 			else
 			{
-				FArchive* OutputFilePtr = CreateOutputArchive();
-				check(OutputFilePtr);
-				WriteToOutputArchive(OutputFilePtr, SingleJobs, PipelineJobs, PipelineJobNames);
-				// Close the output file.
-				delete OutputFilePtr;
+				// Write worker output file
+				{
+					TUniquePtr<FArchive> OutputFilePtr = TUniquePtr<FArchive>(CreateOutputArchive());
+					check(OutputFilePtr);
+					WriteToOutputArchive(*OutputFilePtr, SingleJobs, PipelineJobs, PipelineJobNames);
+				}
 
 				// Change the output file name to requested one
 				IFileManager::Get().Move(*OutputFilePath, *TempFilePath);
@@ -801,11 +799,10 @@ private:
 		return OutputFilePtr;
 	}
 
-	void WriteToOutputArchive(FArchive* OutputFilePtr, TArray<FShaderCompileJob>& SingleJobs, TArray<FShaderPipelineCompileJob>& PipelineJobs, TArray<FString>& PipelineNames)
+	void WriteToOutputArchive(FArchive& OutputFile, TArray<FShaderCompileJob>& SingleJobs, TArray<FShaderPipelineCompileJob>& PipelineJobs, TArray<FString>& PipelineNames)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(WriteToOutputArchive);
 
-		FArchive& OutputFile = *OutputFilePtr;
 		int64 FileSizePosition = 0;
 		if (FSCWErrorCode::IsSet())
 		{
@@ -1271,32 +1268,30 @@ static int32 GuardedMainWrapper(int32 ArgC, TCHAR* ArgV[], FString& CrashOutputF
 			// Put app into critical error mode to allow dumping logs from memory to disk
 			GIsCriticalError = true;
 
-			FArchive& OutputFile = *IFileManager::Get().CreateFileWriter(*CrashOutputFile, FILEWRITE_EvenIfReadOnly);
-
-			if (GWorkerDiagnostics.ErrorCode == FSCWErrorCode::Success)
+			if (TUniquePtr<FArchive> OutputFile = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*CrashOutputFile, FILEWRITE_EvenIfReadOnly)))
 			{
-				if (FSCWErrorCode::IsSet())
+				if (GWorkerDiagnostics.ErrorCode == FSCWErrorCode::Success)
 				{
-					// Use the value set inside the shader format
-					GWorkerDiagnostics.ErrorCode = FSCWErrorCode::Get();
+					if (FSCWErrorCode::IsSet())
+					{
+						// Use the value set inside the shader format
+						GWorkerDiagnostics.ErrorCode = FSCWErrorCode::Get();
+					}
+					else
+					{
+						// Something else failed before we could set the error code, so mark it as a General Crash
+						GWorkerDiagnostics.ErrorCode = FSCWErrorCode::GeneralCrash;
+					}
 				}
-				else
-				{
-					// Something else failed before we could set the error code, so mark it as a General Crash
-					GWorkerDiagnostics.ErrorCode = FSCWErrorCode::GeneralCrash;
-				}
+
+				int64 FileSizePosition = WriteOutputFileHeader(*OutputFile, ExceptionCallStack.Len(), *ExceptionCallStack, ExceptionMsg.Len(), *ExceptionMsg);
+
+				int32 NumBatches = 0;
+				*OutputFile << NumBatches;
+				*OutputFile << NumBatches;
+
+				UpdateFileSize(*OutputFile, FileSizePosition);
 			}
-
-			int64 FileSizePosition = WriteOutputFileHeader(OutputFile, ExceptionCallStack.Len(), *ExceptionCallStack, ExceptionMsg.Len(), *ExceptionMsg);
-
-			int32 NumBatches = 0;
-			OutputFile << NumBatches;
-			OutputFile << NumBatches;
-
-			UpdateFileSize(OutputFile, FileSizePosition);
-
-			// Close the output file.
-			delete &OutputFile;
 
 			if (IsUsingXGE())
 			{

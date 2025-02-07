@@ -245,9 +245,9 @@ void FUbaControllerModule::InitializeController()
 			IFileManager::Get().MakeDirectory(*WorkingDirectory, true);
 
 			// Pre-create the directories so we don't have to explicitly register them to uba later
-			for (int32 It = 0; It != UbaControllerModule::SubFolderCount; ++It)
+			for (int32 FolderIndex = 0; FolderIndex < UbaControllerModule::SubFolderCount; ++FolderIndex)
 			{
-				IFileManager::Get().MakeDirectory(*FString::Printf(TEXT("%s/%d"), *WorkingDirectory, It));
+				IFileManager::Get().MakeDirectory(*FPaths::Combine(WorkingDirectory, FString::FromInt(FolderIndex)));
 			}
 
 			if (UbaControllerModule::bDumpTraceFiles)
@@ -274,9 +274,9 @@ bool FUbaControllerModule::SupportsLocalWorkers()
 FString FUbaControllerModule::CreateUniqueFilePath()
 {
 	check(bSupported);
-	int32 ID = NextFileID++;
-	int32 FolderID = ID % UbaControllerModule::SubFolderCount; // We use sub folders to be nicer to file system (we can end up with 20000 files in one folder otherwise)
-	return FString::Printf(TEXT("%s/%d/%d.uba"), *WorkingDirectory, FolderID, ID);
+	const int32 FileID = NextFileID++;
+	const int32 FolderID = FileID % UbaControllerModule::SubFolderCount; // We use sub folders to be nicer to file system (we can end up with 20000 files in one folder otherwise)
+	return FPaths::Combine(WorkingDirectory, FString::FromInt(FolderID), FString::Printf(TEXT("%d.uba"), FileID));
 }
 
 TFuture<FDistributedBuildTaskResult> FUbaControllerModule::EnqueueTask(const FTaskCommandData& CommandData)

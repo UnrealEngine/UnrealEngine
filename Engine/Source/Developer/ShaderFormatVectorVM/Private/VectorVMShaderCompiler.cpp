@@ -83,15 +83,26 @@ bool CompileVectorVMShader(
 
 		VMCompilationOutput.Errors = Converted.GetData();
 
-		UE_LOG(LogVectorVMShaderCompiler, Warning, TEXT("Warnings while processing %s"), *Input.DebugGroupName);
-
-		PreprocessOutput.ForEachLine
-		(
-			[](FAnsiStringView Line, int32 LineIndex)
+		// Dump preprocessed and generated source to debug info folder (or artifacts)
+		FString VectorVMPreprocessedLines;
+		PreprocessOutput.ForEachLine(
+			[&VectorVMPreprocessedLines](FAnsiStringView Line, int32 LineIndex)
 			{
-				UE_LOG(LogVectorVMShaderCompiler, Display, TEXT("/*%d*/%.*hs"), LineIndex, Line.Len(), Line.GetData());
+				VectorVMPreprocessedLines.Appendf(TEXT("/*%d*/%.*hs"), LineIndex, Line.Len(), Line.GetData());
 			}
 		);
+		const FString DebugInfoPath = Input.GetOrCreateShaderDebugInfoPath();
+		FFileHelper::SaveStringToFile(VectorVMPreprocessedLines, *FPaths::Combine(DebugInfoPath, TEXT("VectorVMPreprocessOutput.txt")));
+
+		if (ShaderSource)
+		{
+			FFileHelper::SaveStringToFile(ANSI_TO_TCHAR(ShaderSource), *FPaths::Combine(DebugInfoPath, TEXT("VectorVMShaderOutput.usf")));
+		}
+
+		UE_LOG(LogVectorVMShaderCompiler, Warning, TEXT("Warnings while processing %s"), *Input.DebugGroupName);
+		UE_LOG(LogVectorVMShaderCompiler, Warning, TEXT("%s"), *VMCompilationOutput.Errors);
+
+		free(ErrorLog);
 	}
 	else
 	{
@@ -100,13 +111,7 @@ bool CompileVectorVMShader(
 
 	if (ShaderSource)
 	{
-		UE_LOG(LogVectorVMShaderCompiler, Warning, TEXT("%hs"), (const char*)ShaderSource);
 		free(ShaderSource);
-	}
-	if (VMCompilationOutput.Errors.Len() != 0)
-	{
-		UE_LOG(LogVectorVMShaderCompiler, Warning, TEXT("%s"), *VMCompilationOutput.Errors);
-		free(ErrorLog);
 	}
 
 	return bResult;

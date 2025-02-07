@@ -290,15 +290,14 @@ void FUbaJobProcessor::RunTaskWithUba(FDistributedBuildTask* Task)
 	Info->OutputFile = Data.OutputFileName;
 	Info->Task = Task;
 
-	static auto ExitedFunc = [](void* userData, const uba::ProcessHandle& ph)
+	static auto ExitedFunc = [](void* UserData, const uba::ProcessHandle& Process)
 		{
-			uint32 logLineIndex = 0;
-			while (const uba::tchar* line = ProcessHandle_GetLogLine(&ph, logLineIndex++))
+			for (uint32 LogLineIndex = 0; const uba::tchar* LogLine = ProcessHandle_GetLogLine(&Process, LogLineIndex); ++LogLineIndex)
 			{
-				UE_LOG(LogUbaController, Display, TEXT("%s"), UBASTRING_TO_TCHAR(line));
+				UE_LOG(LogUbaController, Display, TEXT("%s"), UBASTRING_TO_TCHAR(LogLine));
 			}
 
-			if (auto Info = (ExitedInfo*)userData) // It can be null if custom message has already handled all of them
+			if (ExitedInfo* Info = static_cast<ExitedInfo*>(UserData)) // It can be null if custom message has already handled all of them
 			{
 				IFileManager::Get().Delete(*Info->InputFile);
 				SessionServer_RegisterDeleteFile(Info->Processor->UbaSessionServer, TCHAR_TO_UBASTRING(*Info->InputFile));
@@ -587,8 +586,48 @@ bool FUbaJobProcessor::ProcessOutputFile(FDistributedBuildTask* CompileTask)
 	}
 	else
 	{
-		const FString OutputFileName = CompileTask != nullptr ? *CompileTask->CommandData.OutputFileName : TEXT("Invalid CompileTask, cannot retrieve name");
-		UE_LOG(LogUbaController, Error, TEXT("Output File [%s] is invalid or does not exist"), *OutputFileName);
+		// Error: Output file was expected but is missing or invalid. Print some diagnostics about disk space and the folder content.
+		if (CompileTask != nullptr)
+		{
+			TStringBuilder<1024> DiagnosticsInfo;
+
+			// Append diagnostics about output directory
+			const FString OutputFileDirectory = FPaths::GetPath(CompileTask->CommandData.OutputFileName);
+			if (FPaths::DirectoryExists(OutputFileDirectory))
+			{
+				int32 NumFilesInDirectory = 0;
+				IFileManager::Get().IterateDirectory(
+					*OutputFileDirectory,
+					[&NumFilesInDirectory](const TCHAR* InName, bool bIsDirectory) -> bool
+					{
+						if (!bIsDirectory)
+						{
+							++NumFilesInDirectory;
+						}
+						return true;
+					}
+				);
+				DiagnosticsInfo.Appendf(TEXT("\n - Directory \"%s\" exists and contains %d file(s)"), *OutputFileDirectory, NumFilesInDirectory);
+			}
+			else
+			{
+				DiagnosticsInfo.Appendf(TEXT("\n - Directory \"%s\" does not exist"), *OutputFileDirectory);
+			}
+
+			// Append diagnostics about disk space
+			uint64 TotalNumberOfBytes = 0;
+			uint64 NumberOfFreeBytes = 0;
+			if (FPlatformMisc::GetDiskTotalAndFreeSpace(OutputFileDirectory, TotalNumberOfBytes, NumberOfFreeBytes))
+			{
+				DiagnosticsInfo.Appendf(TEXT("\n - Disk space: %lld MiB, free %lld MiB"), (long long int)TotalNumberOfBytes >> 20, (long long int)NumberOfFreeBytes >> 20);
+			}
+
+			UE_LOG(LogUbaController, Error, TEXT("Output File [%s] is invalid or does not exist%s"), *CompileTask->CommandData.OutputFileName, *DiagnosticsInfo);
+		}
+		else
+		{
+			UE_LOG(LogUbaController, Error, TEXT("Invalid CompileTask, cannot retrieve name"));
+		}
 		return false;
 	}
 
