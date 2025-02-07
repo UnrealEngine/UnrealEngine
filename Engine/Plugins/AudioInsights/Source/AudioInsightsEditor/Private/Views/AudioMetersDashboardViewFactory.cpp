@@ -41,9 +41,9 @@ namespace UE::Audio::Insights
 			OnSubmixItemCheckedHandle = FSubmixesDashboardViewFactory::OnSubmixItemChecked.AddSP(this, &FAudioMetersDashboardViewFactory::HandleOnSubmixItemChecked);
 		}
 
-		if (!OnAudioBusAssetCheckedHandle.IsValid())
+		if (!OnAudioBusItemCheckedHandle.IsValid())
 		{
-			OnAudioBusAssetCheckedHandle = FAudioBusesDashboardViewFactory::OnAudioBusAssetChecked.AddSP(this, &FAudioMetersDashboardViewFactory::HandleOnAudioBusAssetChecked);
+			OnAudioBusItemCheckedHandle = FAudioBusesDashboardViewFactory::OnAudioBusItemChecked.AddSP(this, &FAudioMetersDashboardViewFactory::HandleOnAudioBusItemChecked);
 		}
 
 		if (!OnSubmixDeactivatedHandle.IsValid())
@@ -51,9 +51,14 @@ namespace UE::Audio::Insights
 			OnSubmixDeactivatedHandle = FSoundSubmixProvider::OnSubmixDeactivated.AddSP(this, &FAudioMetersDashboardViewFactory::HandleOnAssetRemoved);
 		}
 
-		if (!OnAudioBusAssetRemovedHandle.IsValid())
+		if (!OnAudioBusDeactivatedHandle.IsValid())
 		{
-			OnAudioBusAssetRemovedHandle = FAudioBusProvider::OnAudioBusAssetRemoved.AddSP(this, &FAudioMetersDashboardViewFactory::HandleOnAssetRemoved);
+			OnAudioBusDeactivatedHandle = FAudioBusProvider::OnAudioBusDeactivated.AddSP(this, &FAudioMetersDashboardViewFactory::HandleOnAssetRemoved);
+		}
+
+		if (!OnAudioDeviceDestroyedHandle.IsValid())
+		{
+			OnAudioDeviceDestroyedHandle = FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.AddSP(this, &FAudioMetersDashboardViewFactory::HandleOnAudioDeviceDestroyed);
 		}
 		
 		if (!MeterViewsScrollBox.IsValid())
@@ -104,7 +109,7 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	void FAudioMetersDashboardViewFactory::HandleOnAudioBusAssetChecked(const bool bInIsChecked, const TWeakObjectPtr<UAudioBus> InAudioBus)
+	void FAudioMetersDashboardViewFactory::HandleOnAudioBusItemChecked(const bool bInIsChecked, const TWeakObjectPtr<UAudioBus> InAudioBus)
 	{
 		if (!InAudioBus.IsValid())
 		{
@@ -152,6 +157,21 @@ namespace UE::Audio::Insights
 			AudioMeterViewsContainer->RemoveSlot(AudioMeterViews[AssetUniqueId]->GetWidget());
 			AudioMeterViews.Remove(AssetUniqueId);
 		}
+
+		if (MeterViewsScrollBox.IsValid())
+		{
+			MeterViewsScrollBox->Invalidate(EInvalidateWidget::Layout);
+		}
+	}
+
+	void FAudioMetersDashboardViewFactory::HandleOnAudioDeviceDestroyed(::Audio::FDeviceId InAudioDeviceId)
+	{
+		for (const auto& [AssetUniqueId, AudioMeterView] : AudioMeterViews)
+		{
+			AudioMeterViewsContainer->RemoveSlot(AudioMeterView->GetWidget());
+		}
+
+		AudioMeterViews.Empty();
 
 		if (MeterViewsScrollBox.IsValid())
 		{

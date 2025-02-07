@@ -2,8 +2,8 @@
 #pragma once
 
 #include "Delegates/Delegate.h"
+#include "Messages/AudioBusMessages.h"
 #include "UObject/NameTypes.h"
-#include "Views/AudioBusAssetDashboardEntry.h"
 
 namespace UE::Audio::Insights
 {
@@ -11,36 +11,18 @@ namespace UE::Audio::Insights
 	{
 	public:
 		FAudioBusProvider();
-		virtual ~FAudioBusProvider();
+		virtual ~FAudioBusProvider() = default;
 
 		static FName GetName_Static();
 
 		virtual UE::Trace::IAnalyzer* ConstructAnalyzer(TraceServices::IAnalysisSession& InSession) override;
-		
-		DECLARE_MULTICAST_DELEGATE_OneParam(FOnAudioBusAssetAdded, const TWeakObjectPtr<UObject> /*Asset*/);
-		inline static FOnAudioBusAssetAdded OnAudioBusAssetAdded;
 
-		DECLARE_MULTICAST_DELEGATE_OneParam(FOnAudioBusAssetRemoved, const TWeakObjectPtr<UObject> /*Asset*/);
-		inline static FOnAudioBusAssetRemoved OnAudioBusAssetRemoved;
-
-		DECLARE_MULTICAST_DELEGATE(FOnAudioBusAssetListUpdated);
-		inline static FOnAudioBusAssetListUpdated OnAudioBusAssetListUpdated;
+		DECLARE_MULTICAST_DELEGATE_OneParam(FOnAudioBusDeactivated, const TWeakObjectPtr<UObject> /*AudioBus*/);
+		inline static FOnAudioBusDeactivated OnAudioBusDeactivated;
 
 	private:
-		void OnAssetAdded(const FAssetData& InAssetData);
-		void OnAssetRemoved(const FAssetData& InAssetData);
-		void OnFilesLoaded();
-		void OnActiveAudioDeviceChanged();
-
-		void AddAudioBusAsset(const FAssetData& InAssetData);
-		void RemoveAudioBusAsset(const FAssetData& InAssetData);
-
-		void UpdateAudioBusAssetNames();
-
 		virtual bool ProcessMessages() override;
 
-		bool bAreFilesLoaded = false;
-
-		TArray<TSharedPtr<FAudioBusAssetDashboardEntry>> AudioBusDataViewEntries;
+		FAudioBusMessages TraceMessages;
 	};
 } // namespace UE::Audio::Insights

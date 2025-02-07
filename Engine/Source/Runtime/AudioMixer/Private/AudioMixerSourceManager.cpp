@@ -183,6 +183,7 @@ DEFINE_STAT(STAT_AudioMixerSourceManagerUpdate);
 DEFINE_STAT(STAT_AudioMixerSourceOutputBuffers);
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
+// Mixer Source messages
 UE_TRACE_EVENT_BEGIN(Audio, MixerSourceVolume)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
@@ -218,6 +219,27 @@ UE_TRACE_EVENT_BEGIN(Audio, MixerSourceEnvelope)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
 	UE_TRACE_EVENT_FIELD(float, Envelope)
 UE_TRACE_EVENT_END()
+
+// Audio Bus messages
+UE_TRACE_EVENT_BEGIN(Audio, AudioBusActivate)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint32, AudioBusId)
+	UE_TRACE_EVENT_FIELD(double, Timestamp)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Audio, AudioBusDeactivate)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint32, AudioBusId)
+	UE_TRACE_EVENT_FIELD(double, Timestamp)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Audio, AudioBusHasActivity)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint32, AudioBusId)
+	UE_TRACE_EVENT_FIELD(double, Timestamp)
+	UE_TRACE_EVENT_FIELD(bool, HasActivity)
+UE_TRACE_EVENT_END()
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 
@@ -240,6 +262,45 @@ namespace Audio
 	{
 		return FMath::Clamp(CommandBufferInitialCapacityCvar, 0, 10000);
 	}
+
+	bool IsAudioBufferSilent(const float* AudioBuffer, const int32 NumSamples)
+	{
+		bool bIsSilent = true;
+
+		int32 Index = 0;
+
+#if PLATFORM_ENABLE_VECTORINTRINSICS
+		const int32 SimdNum = NumSamples & 0xFFFFFFF0;
+		for (; Index < SimdNum; Index += 16)
+		{
+			const VectorRegister4x4Float Samples = VectorLoad16(&AudioBuffer[Index]);
+
+			if (VectorAnyGreaterThan(VectorAbs(Samples.val[0]), GlobalVectorConstants::SmallNumber) ||
+			    VectorAnyGreaterThan(VectorAbs(Samples.val[1]), GlobalVectorConstants::SmallNumber) ||
+			    VectorAnyGreaterThan(VectorAbs(Samples.val[2]), GlobalVectorConstants::SmallNumber) ||
+			    VectorAnyGreaterThan(VectorAbs(Samples.val[3]), GlobalVectorConstants::SmallNumber))
+			{
+				bIsSilent = false;
+				Index = INT_MAX;
+				break;
+			}
+		}
+#endif
+
+		// Finish to the end of the buffer or check each sample if vector intrinsics are disabled
+		for (; Index < NumSamples; ++Index)
+		{
+			// As soon as we hit a non-silent sample, we're not silent
+			if (FMath::Abs(AudioBuffer[Index]) > SMALL_NUMBER)
+			{
+				bIsSilent = false;
+				break;
+			}
+		}
+
+		return bIsSilent;
+	}
+
 	/*************************************************************************
 	* FMixerSourceManager
 	**************************************************************************/
@@ -1216,6 +1277,14 @@ namespace Audio
 
 		AudioBusKeys_AudioThread.Add(InAudioBusKey);
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		UE_TRACE_LOG(Audio, AudioBusActivate, AudioChannel)
+			<< AudioBusActivate.DeviceId(MixerDevice->DeviceID)
+			<< AudioBusActivate.AudioBusId(InAudioBusKey.ObjectId)
+			<< AudioBusActivate.Timestamp(FPlatformTime::Cycles64())
+			<< AudioBusActivate.Name(*InAudioBusName);
+#endif
+
 		AudioMixerThreadCommand([this, InAudioBusKey, InNumChannels, bInIsAutomatic]()
 		{
 			// If this audio bus id already exists, set it to not be automatic and return it
@@ -1244,6 +1313,13 @@ namespace Audio
 		}
 
 		AudioBusKeys_AudioThread.Remove(InAudioBusKey);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		UE_TRACE_LOG(Audio, AudioBusDeactivate, AudioChannel)
+			<< AudioBusDeactivate.DeviceId(MixerDevice->DeviceID)
+			<< AudioBusDeactivate.AudioBusId(InAudioBusKey.ObjectId)
+			<< AudioBusDeactivate.Timestamp(FPlatformTime::Cycles64());
+#endif
 
 		AudioMixerThreadCommand([this, InAudioBusKey]()
 		{
@@ -2423,10 +2499,22 @@ namespace Audio
 		RenderThreadPhase = ESourceManagerRenderThreadPhase::UpdateBusses;
 
 		// Update the bus states post mixing. This flips the current/previous buffer indices.
-		for (auto& Entry : AudioBuses)
+		for (auto& [AudioBusKey, AudioBus] : AudioBuses)
 		{
-			TSharedPtr<FMixerAudioBus>& AudioBus = Entry.Value;
 			AudioBus->Update();
+			
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			const float* AudioBuffer = AudioBus->GetCurrentBusBuffer();
+			const int32 NumSamples   = AudioBus->NumChannels * AudioBus->NumFrames;
+
+			const bool bIsAudioBufferSilent = IsAudioBufferSilent(AudioBuffer, NumSamples);
+
+			UE_TRACE_LOG(Audio, AudioBusHasActivity, AudioChannel)
+				<< AudioBusHasActivity.DeviceId(MixerDevice->DeviceID)
+				<< AudioBusHasActivity.AudioBusId(AudioBusKey.ObjectId)
+				<< AudioBusHasActivity.Timestamp(FPlatformTime::Cycles64())
+				<< AudioBusHasActivity.HasActivity(!bIsAudioBufferSilent);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 		}
 	}
 

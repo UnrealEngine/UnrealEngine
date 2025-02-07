@@ -3,10 +3,8 @@
 
 #include "Delegates/Delegate.h"
 #include "Templates/SharedPointer.h"
-#include "Views/AudioBusAssetDashboardEntry.h"
-#include "Views/AudioBusAssetDashboardEntry.h"
+#include "Messages/AudioBusMessages.h"
 #include "Views/TableDashboardViewFactory.h"
-#include "Widgets/Input/SCheckBox.h"
 
 class UAudioBus;
 
@@ -16,7 +14,7 @@ namespace UE::Audio::Insights
 	{
 	public:
 		FAudioBusesDashboardViewFactory();
-		virtual ~FAudioBusesDashboardViewFactory();
+		virtual ~FAudioBusesDashboardViewFactory() = default;
 
 		virtual FName GetName() const override;
 		virtual FText GetDisplayName() const override;
@@ -24,20 +22,34 @@ namespace UE::Audio::Insights
 		virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
 		virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
 
-		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAudioBusAssetChecked, const bool /*bIsChecked*/, const TWeakObjectPtr<UAudioBus> /*AudioBus*/);
-		inline static FOnAudioBusAssetChecked OnAudioBusAssetChecked;
+		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAudioBusItemChecked, const bool /*bIsChecked*/, const TWeakObjectPtr<UAudioBus> /*AudioBus*/);
+		inline static FOnAudioBusItemChecked OnAudioBusItemChecked;
 
-	protected:
+	private:
+		enum class EAudioBusTypeComboboxSelection : uint8
+		{
+			AssetBased,
+			CodeGenerated,
+			All
+		};
+
+		TSharedRef<SWidget> MakeAudioBusTypeFilterWidget();
+
 		virtual TSharedRef<SWidget> GenerateWidgetForColumn(TSharedRef<IDashboardDataViewEntry> InRowData, const FName& InColumnName) override;
 		virtual void ProcessEntries(FTraceTableDashboardViewFactory::EProcessReason Reason) override;
 		virtual const TMap<FName, FTraceTableDashboardViewFactory::FColumnData>& GetColumns() const override;
 
 		virtual void SortTable() override;
 
-		void RequestListRefresh();
+		void FilterByAudioBusName();
+		void FilterByAudioBusType();
 
-		void HandleOnAudioBusAssetListUpdated(const TWeakObjectPtr<UObject> InAsset);
+		void HandleOnAudioDeviceDestroyed(::Audio::FDeviceId InAudioDeviceId);
 
 		TMap<const TWeakObjectPtr<UAudioBus>, bool> AudioBusCheckboxCheckedStates;
+
+		using FComboboxSelectionItem = TPair<EAudioBusTypeComboboxSelection, FText>;
+		TArray<TSharedPtr<FComboboxSelectionItem>> AudioBusTypes;
+		TSharedPtr<FComboboxSelectionItem> SelectedAudioBusType;
 	};
 } // namespace UE::Audio::Insights
