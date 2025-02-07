@@ -137,6 +137,9 @@ public:
 	 */
 	SLATE_API void ClearChildren();
 
+	/** @return the number of slots. */
+	int32 NumSlots() const { return Children.Num(); }
+
 public:
 
 	//~ SWidget overrides

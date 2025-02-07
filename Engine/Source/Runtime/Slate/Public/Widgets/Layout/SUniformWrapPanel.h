@@ -138,6 +138,9 @@ public:
 	/** Removes all slots from the panel */
 	SLATE_API void ClearChildren();
 
+	/** @return the number of slots. */
+	int32 NumSlots() const { return Children.Num(); }
+
 protected:
 	// Begin SWidget overrides.
 	SLATE_API virtual FVector2D ComputeDesiredSize(float) const override;
