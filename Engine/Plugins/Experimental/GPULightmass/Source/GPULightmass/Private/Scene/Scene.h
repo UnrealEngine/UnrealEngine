@@ -87,6 +87,7 @@ struct FCachedRayTracingSceneData
 	TRefCountPtr<FRDGPooledBuffer> GPUSceneLightmapDataBuffer;
 	TRefCountPtr<FRDGPooledBuffer> GPUSceneInstanceDataBuffer;
 	int							   GPUSceneInstanceDataSOAStride;
+	int32						   GPUSceneNumInstances;
 	TRefCountPtr<FRDGPooledBuffer> GPUSceneInstancePayloadDataBuffer;
 	TRefCountPtr<FRDGPooledBuffer> GPUSceneLightDataBuffer;
 

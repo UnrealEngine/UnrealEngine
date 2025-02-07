@@ -23,7 +23,9 @@ DECLARE_UNIFORM_BUFFER_STRUCT(FGPUSceneWriterUniformParameters, RENDERER_API)
 
 // Parameter sub struct that is common to all parameter use-cases
 BEGIN_SHADER_PARAMETER_STRUCT(FGPUSceneCommonParameters, RENDERER_API)
-	SHADER_PARAMETER(uint32, GPUSceneInstanceDataSOAStride)
+	SHADER_PARAMETER(uint32, GPUSceneInstanceDataTileSizeLog2)
+	SHADER_PARAMETER(uint32, GPUSceneInstanceDataTileSizeMask)
+	SHADER_PARAMETER(uint32, GPUSceneInstanceDataTileStride)
 	SHADER_PARAMETER(uint32, GPUSceneFrameNumber)
 	SHADER_PARAMETER(int32, GPUSceneMaxAllocatedInstanceId)
 	SHADER_PARAMETER(int32, GPUSceneMaxPersistentPrimitiveIndex)

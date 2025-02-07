@@ -366,7 +366,16 @@ private:
 	 */
 	TRDGUniformBufferRef<FGPUSceneWriterUniformParameters> GetWriteParameters(FRDGBuilder& GraphBuilder, FGPUSceneWriterParameters* LegacyParameters = nullptr);
 
-	uint32                         InstanceSceneDataSOAStride;	// Distance between arrays in float4s
+	// set to true if the requested (cvar) tile size is >0, otherwise the tile size is re-derived from the instance count
+	bool bUseTiledInstanceDataLayout = true;
+
+	// log2(TileSize) in number of instances, thus the tile-size in memory is #float4s per instance * tilesize
+	int32 InstanceDataTileSizeLog2 = -1;
+
+	uint32 GetInstanceDataTileSizeLog2() const { return InstanceDataTileSizeLog2; }
+	uint32 GetInstanceDataTileSize() const { return 1u << InstanceDataTileSizeLog2; }
+	uint32 GetInstanceDataTileSizeMask() const;
+	uint32 GetInstanceDataTileStride() const;
 
 	static constexpr int32 InitialBufferSize = 256;
 
@@ -455,8 +464,7 @@ private:
 
 	ERHIFeatureLevel::Type FeatureLevel;
 
-	template<typename FUploadDataSourceAdapter>
-	FRegisteredBuffers UpdateBufferAllocations(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUB, const FUploadDataSourceAdapter& UploadDataSourceAdapter);
+	FRegisteredBuffers UpdateBufferAllocations(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUB);
 
 	/**
 	 * Register the external buffers with the graphbuilder.

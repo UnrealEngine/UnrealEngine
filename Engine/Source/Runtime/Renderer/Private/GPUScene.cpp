@@ -34,7 +34,7 @@
 
 // Useful for debugging
 #define FORCEINLINE_GPUSCENE FORCEINLINE
-//#define FORCEINLINE_GPUSCENE
+//#define FORCEINLINE_GPUSCENE FORCENOINLINE
 
 static_assert(
 	sizeof(FLightSceneData) == SIZEOF_LIGHT_SCENE_DATA,
@@ -59,10 +59,12 @@ static void ConstructDefault(FGPUSceneResourceParameters& GPUScene, FRDGBuilder&
 	FRDGBufferRef DummyBufferLight = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FLightSceneData));
 	GPUScene.GPUSceneLightData = GraphBuilder.CreateSRV(DummyBufferLight);
 	GPUScene.CommonParameters.GPUSceneFrameNumber = 0u;
-	GPUScene.CommonParameters.GPUSceneInstanceDataSOAStride = 0u;
 	GPUScene.CommonParameters.GPUSceneMaxAllocatedInstanceId = 0;
 	GPUScene.CommonParameters.GPUSceneMaxPersistentPrimitiveIndex = 0;
 	GPUScene.CommonParameters.GPUSceneNumLightmapDataItems = 0;
+	GPUScene.CommonParameters.GPUSceneInstanceDataTileSizeLog2 = 0u;
+	GPUScene.CommonParameters.GPUSceneInstanceDataTileSizeMask = 0u;
+	GPUScene.CommonParameters.GPUSceneInstanceDataTileStride = 0u;
 }
 
 IMPLEMENT_SCENE_UB_STRUCT(FGPUSceneResourceParameters, GPUScene, ConstructDefault);
@@ -128,6 +130,15 @@ static TAutoConsoleVariable<int32> CVarGPUSceneLightsAsyncSetup(
 	TEXT("r.GPUScene.Lights.AsyncSetup"),
 	1,
 	TEXT("Whether to run GPU Scene Lights setup in an async task."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarGPUSceneInstanceDataTileSizeLog2(
+	TEXT("r.GPUScene.InstanceDataTileSizeLog2"),
+	-1,
+	TEXT("Log2 of tile size used for the instance data in number of instances. \n")
+	TEXT("  <0 (default) indicates no tiling and disables reserved resources. \n")
+	TEXT("  >0 will use the given tile-size and attempt to use reserved resources, but falls back to a regular buffer if not available."),
 	ECVF_RenderThreadSafe
 );
 
@@ -437,12 +448,12 @@ struct FUploadDataSourceAdapterScenePrimitives
 	/**
 	 * Return the number of primitives to upload N, GetPrimitiveInfoHeader/GetPrimitiveShaderData will be called with ItemIndex in [0,N).
 	 */
-	FORCEINLINE int32 NumPrimitivesToUpload() const 
+	FORCEINLINE_GPUSCENE int32 NumPrimitivesToUpload() const 
 	{ 
 		return PrimitivesToUpdate.Num(); 
 	}
 
-	FORCEINLINE TArrayView<const uint32> GetItemPrimitiveIds() const
+	FORCEINLINE_GPUSCENE TArrayView<const uint32> GetItemPrimitiveIds() const
 	{
 		return TArrayView<const uint32>(reinterpret_cast<const uint32 *>(PrimitivesToUpdate.GetData()), PrimitivesToUpdate.Num());
 	}
@@ -478,7 +489,7 @@ struct FUploadDataSourceAdapterScenePrimitives
 		}
 	}
 
-	FORCEINLINE uint32 PackFlags(FInstanceDataFlags Flags) const
+	FORCEINLINE_GPUSCENE uint32 PackFlags(FInstanceDataFlags Flags) const
 	{
 		uint32 PackedFlags = 0x0;
 		PackedFlags |= Flags.bHasPerInstanceRandom				? INSTANCE_SCENE_DATA_FLAG_HAS_RANDOM              : 0u;
@@ -646,7 +657,6 @@ FGPUScene::FGPUScene(FScene &InScene)
 	: bUpdateAllPrimitives(false)
 	, InstancePayloadDataAllocator(CVarGPUSceneUseGrowOnlyAllocationPolicy.GetValueOnAnyThread() != 0)
 	, LightmapDataAllocator(CVarGPUSceneUseGrowOnlyAllocationPolicy.GetValueOnAnyThread() != 0)
-	, InstanceSceneDataSOAStride(0)
 	, LightDataBuffer(InitialBufferSize, TEXT("GPUScene.LightData"))
 	, Scene(InScene)
 	, InstanceSceneDataAllocator(CVarGPUSceneUseGrowOnlyAllocationPolicy.GetValueOnAnyThread() != 0)
@@ -654,14 +664,14 @@ FGPUScene::FGPUScene(FScene &InScene)
 #if !UE_BUILD_SHIPPING
 	ScreenMessageDelegate = FRendererOnScreenNotification::Get().AddLambda([this](TMultiMap<FCoreDelegates::EOnScreenMessageSeverity, FText >& OutMessages)
 	{
-		if (InstanceSceneDataSOAStride < MaxInstancesDuringPrevUpdate)
+		if (MaxInstancesDuringPrevUpdate >= MAX_INSTANCE_ID)
 		{
 			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("GPU-Scene Instance data overflow detected, reduce instance count to avoid rendering artifacts"))));
-			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("  Max allocated ID %d, instance buffer size: %dM"), MaxInstancesDuringPrevUpdate, InstanceSceneDataSOAStride >> 20)));
+			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("  Max allocated ID %d, max instance buffer size: %dM"), MaxInstancesDuringPrevUpdate, MAX_INSTANCE_ID >> 20)));
 			if (!bLoggedInstanceOverflow )
 			{
 				UE_LOG(LogRenderer, Warning, TEXT("GPU-Scene Instance data overflow detected, reduce instance count to avoid rendering artifacts.\n")
-					TEXT(" Max allocated ID %d (%0.3fM), instance buffer size: %dM"), MaxInstancesDuringPrevUpdate, double(MaxInstancesDuringPrevUpdate) / (1024.0 * 1024.0),  InstanceSceneDataSOAStride >> 20);
+					TEXT(" Max allocated ID %d (%0.3fM), instance buffer size: %dM"), MaxInstancesDuringPrevUpdate, double(MaxInstancesDuringPrevUpdate) / (1024.0 * 1024.0),  MAX_INSTANCE_ID >> 20);
 				bLoggedInstanceOverflow = true;
 			}
 		}
@@ -873,6 +883,38 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& S
 	MaxInstancesDuringPrevUpdate = uint32(InstanceSceneDataAllocator.GetMaxSize());
 #endif // UE_BUILD_SHIPPING
 
+	bool bPrevUseTiledInstanceDataLayout = bUseTiledInstanceDataLayout;
+	bUseTiledInstanceDataLayout = CVarGPUSceneInstanceDataTileSizeLog2.GetValueOnRenderThread() >= 0;
+	int32 NewTileSizeLog2 = FMath::Max(0, CVarGPUSceneInstanceDataTileSizeLog2.GetValueOnRenderThread());
+	// if it toggled tiled<->SOA OR the tile size changed, reupload everything 
+	if (bPrevUseTiledInstanceDataLayout != bUseTiledInstanceDataLayout)
+	{
+		// reallocate the buffer on switch to/from reserved.
+		// Alywas drop the old buffer - this simplifies the logic here and the tile mode should only be changed as a testing thing anyway, probably make read only before submit.
+		InstanceSceneDataBuffer.SafeRelease();
+
+		// Trigger full upload, the tile size has changed!
+		bUpdateAllPrimitives = true;
+	}
+	
+	// if the tile size changed we need to do a full reupload. 
+	if (bUseTiledInstanceDataLayout && (NewTileSizeLog2 != InstanceDataTileSizeLog2))
+	{
+		InstanceDataTileSizeLog2 = NewTileSizeLog2;
+		bUpdateAllPrimitives = true;
+	}
+
+	const bool bUseReservedResources = bUseTiledInstanceDataLayout && GRHIGlobals.ReservedResources.Supported;
+	// For the reserved case, we reserve a "max-sized" buffer up front, otherwise leave it to the resize.
+	if (bUseReservedResources && !InstanceSceneDataBuffer.IsValid())
+	{
+		// allocate ~2GB of address space
+		const uint64 MaxSizeInBytes = uint64(2048) << 20;
+		FRDGBufferDesc InstanceDataBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FVector4f), uint32(MaxSizeInBytes / sizeof(FVector4f)));
+		InstanceDataBufferDesc.Usage |= EBufferUsageFlags::ReservedResource;
+		InstanceSceneDataBuffer = AllocatePooledBuffer(InstanceDataBufferDesc, TEXT("GPUScene.InstanceSceneData"));
+	}
+
 	if ((CVarGPUSceneUploadEveryFrame.GetValueOnRenderThread() != 0) || bUpdateAllPrimitives)
 	{
 		PrimitivesToUpdate.Reset();
@@ -921,7 +963,7 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& S
 
 	FUploadDataSourceAdapterScenePrimitives& Adapter = *GraphBuilder.AllocObject<FUploadDataSourceAdapterScenePrimitives>(Scene, SceneFrameNumber, MoveTemp(PrimitivesToUpdate), MoveTemp(PrimitiveDirtyState));
 	
-	FRegisteredBuffers BufferState = UpdateBufferAllocations(GraphBuilder, SceneUB, Adapter);
+	FRegisteredBuffers BufferState = UpdateBufferAllocations(GraphBuilder, SceneUB);
 
 	// Run a pass that clears (Sets ID to invalid) any instances that need it
 	AddClearInstancesPass(GraphBuilder, Scene.InstanceCullingOcclusionQueryRenderer);
@@ -963,8 +1005,7 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& S
 	}
 }
 
-template<typename FUploadDataSourceAdapter>
-FGPUScene::FRegisteredBuffers FGPUScene::UpdateBufferAllocations(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUB, const FUploadDataSourceAdapter& UploadDataSourceAdapter)
+FGPUScene::FRegisteredBuffers FGPUScene::UpdateBufferAllocations(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUB)
 {
 	LLM_SCOPE_BYTAG(GPUScene);
 
@@ -977,15 +1018,34 @@ FGPUScene::FRegisteredBuffers FGPUScene::UpdateBufferAllocations(FRDGBuilder& Gr
 	const uint32 SizeReserve = FMath::RoundUpToPowerOfTwo(FMath::Max(DynamicPrimitivesOffset, InitialBufferSize));
 	BufferState.PrimitiveBuffer = ResizeStructuredBufferIfNeeded(GraphBuilder, PrimitiveBuffer, SizeReserve * sizeof(FPrimitiveSceneShaderData::Data), TEXT("GPUScene.PrimitiveData"));
 
-	// Clamp buffer to be smaller than the MAX_INSTANCE_ID.
-	const uint32 InstanceSceneDataSizeReserve = FMath::Min(MAX_INSTANCE_ID, FMath::RoundUpToPowerOfTwo(FMath::Max(InstanceSceneDataAllocator.GetMaxSize(), InitialBufferSize)));
+	// clamped instance count / high watermark (any overflowing will not render!)
+	const uint32 ClampedMaxInstanceId = FMath::Min(MAX_INSTANCE_ID, uint32(FMath::Max(InstanceSceneDataAllocator.GetMaxSize(), InitialBufferSize)));
 
-	FResizeResourceSOAParams ResizeParams;
-	ResizeParams.NumBytes = InstanceSceneDataSizeReserve * FInstanceSceneShaderData::GetEffectiveNumBytes();
-	ResizeParams.NumArrays = FInstanceSceneShaderData::GetDataStrideInFloat4s();
+	// emulate the old functioning, deriving the stride from the instance count
+	if (!bUseTiledInstanceDataLayout)
+	{
+		// Round to next POT
+		const uint32 InstanceSceneDataSizeReserve = FMath::RoundUpToPowerOfTwo(ClampedMaxInstanceId);
 
-	BufferState.InstanceSceneDataBuffer = ResizeStructuredBufferSOAIfNeeded(GraphBuilder, InstanceSceneDataBuffer, ResizeParams, TEXT("GPUScene.InstanceSceneData"));
-	InstanceSceneDataSOAStride = InstanceSceneDataSizeReserve;
+		FResizeResourceSOAParams ResizeParams;
+		ResizeParams.NumBytes = InstanceSceneDataSizeReserve * FInstanceSceneShaderData::GetEffectiveNumBytes();
+		ResizeParams.NumArrays = FInstanceSceneShaderData::GetDataStrideInFloat4s();
+
+		BufferState.InstanceSceneDataBuffer = ResizeStructuredBufferSOAIfNeeded(GraphBuilder, InstanceSceneDataBuffer, ResizeParams, TEXT("GPUScene.InstanceSceneData"));
+		check(FMath::IsPowerOfTwo(InstanceSceneDataSizeReserve));
+		InstanceDataTileSizeLog2 = FMath::FloorLog2(InstanceSceneDataSizeReserve);
+	}
+	else
+	{
+		// Figure out the size required for the buffer when rounded to number of tiles.
+		const uint32 TileSizeInBytes = sizeof(FVector4f) * GetInstanceDataTileStride();
+		const uint32 NumTiles = FMath::DivideAndRoundUp(ClampedMaxInstanceId, GetInstanceDataTileSize());
+
+		// Grow/shrink in 16MB chunks to reduce the number of page table updates or resizes
+		const uint32 AllocationStrideInBytes = 16u << 20;
+		const uint32 InstanceSceneDataSizeReserve = FMath::DivideAndRoundUp(NumTiles * TileSizeInBytes, AllocationStrideInBytes) * AllocationStrideInBytes;
+		BufferState.InstanceSceneDataBuffer = ResizeStructuredBufferIfNeeded(GraphBuilder, InstanceSceneDataBuffer, InstanceSceneDataSizeReserve, TEXT("GPUScene.InstanceSceneData"));
+	}
 
 	const uint32 PayloadFloat4Count = FMath::Max(InstancePayloadDataAllocator.GetMaxSize(), InitialBufferSize);
 	const uint32 InstancePayloadDataSizeReserve = FMath::RoundUpToPowerOfTwo(PayloadFloat4Count * sizeof(FVector4f));
@@ -996,7 +1056,10 @@ FGPUScene::FRegisteredBuffers FGPUScene::UpdateBufferAllocations(FRDGBuilder& Gr
 
 	BufferState.LightDataBuffer = GraphBuilder.RegisterExternalBuffer(LightDataBuffer.GetPooledBuffer());
 
-	CommonParameters.GPUSceneInstanceDataSOAStride = InstanceSceneDataSOAStride;
+	// Set up with no tiling, i.e, behaves as before.
+	CommonParameters.GPUSceneInstanceDataTileSizeLog2 = GetInstanceDataTileSizeLog2();
+	CommonParameters.GPUSceneInstanceDataTileSizeMask =  GetInstanceDataTileSizeMask();
+	CommonParameters.GPUSceneInstanceDataTileStride = GetInstanceDataTileStride();
 	CommonParameters.GPUSceneFrameNumber = GetSceneFrameNumber();
 	CommonParameters.GPUSceneMaxAllocatedInstanceId = InstanceSceneDataAllocator.GetMaxSize();
 	CommonParameters.GPUSceneMaxPersistentPrimitiveIndex = Scene.GetMaxPersistentPrimitiveIndex();
@@ -1125,6 +1188,35 @@ struct FInstanceBatcher
 	}
 };
 
+namespace
+{
+	struct FGPUSceneUploadTaskContext
+	{
+		TArray<FPrimitiveUploadInfoHeader, FSceneRenderingArrayAllocator> PrimitiveUploadInfos;
+
+		FRDGScatterUploader* PrimitiveUploader = nullptr;
+		FRDGScatterUploader* InstancePayloadUploader = nullptr;
+		FRDGScatterUploader* InstanceSceneUploader = nullptr;
+		FRDGScatterUploader* LightmapUploader = nullptr;
+
+		int32 NumPrimitiveDataUploads = 0;
+		int32 NumLightmapDataUploads = 0;
+		int32 NumInstanceSceneDataUploads = 0;
+		int32 NumInstancePayloadDataUploads = 0; // Count of float4s
+		uint32 InstanceDataTileSizeLog2 = 0u;
+		uint32 InstanceDataTileSizeMask = 0u;
+		uint32 InstanceDataTileStride = 0u;
+
+		FORCEINLINE_GPUSCENE uint32 CalcInstanceDataIndex(uint32 InstanceId, uint32 ArrayIndex)
+		{
+			uint32 TileId = InstanceId >> InstanceDataTileSizeLog2;
+			uint32 IdInTile = InstanceId & InstanceDataTileSizeMask;
+			return InstanceDataTileStride * TileId + (ArrayIndex << InstanceDataTileSizeLog2) + IdInTile;
+		}
+	};
+
+};
+
 template<typename FUploadDataSourceAdapter>
 void FGPUScene::UploadGeneral(FRDGBuilder& GraphBuilder, const FRegisteredBuffers &BufferState, FRDGExternalAccessQueue* ExternalAccessQueue, const FUploadDataSourceAdapter& UploadDataSourceAdapter, const UE::Tasks::FTask& PrerequisiteTask)
 {
@@ -1140,34 +1232,18 @@ void FGPUScene::UploadGeneral(FRDGBuilder& GraphBuilder, const FRegisteredBuffer
 	}
 
 	const bool bExecuteInParallel = CVarGPUSceneParallelUpdate.GetValueOnRenderThread() != 0 && FApp::ShouldUseThreadingForPerformance();
-	const bool bNaniteEnabled = DoesPlatformSupportNanite(GMaxRHIShaderPlatform);
 
 	SCOPED_NAMED_EVENT(UpdateGPUScene, FColor::Green);
 
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
 	RDG_EVENT_SCOPE(GraphBuilder, "UpdateGPUScene NumPrimitiveDataUploads %u", NumPrimitiveDataUploads);
 
-	struct FTaskContext
-	{
-		TArray<FPrimitiveUploadInfoHeader, FSceneRenderingArrayAllocator> PrimitiveUploadInfos;
-
-		FRDGScatterUploader* PrimitiveUploader = nullptr;
-		FRDGScatterUploader* InstancePayloadUploader = nullptr;
-		FRDGScatterUploader* InstanceSceneUploader = nullptr;
-		FRDGScatterUploader* LightmapUploader = nullptr;
-
-		int32 NumPrimitiveDataUploads = 0;
-		int32 NumLightmapDataUploads = 0;
-		int32 NumInstanceSceneDataUploads = 0;
-		int32 NumInstancePayloadDataUploads = 0; // Count of float4s
-
-		uint32 InstanceSceneDataSOAStride = 1;
-	};
-
-	FTaskContext& TaskContext = *GraphBuilder.AllocObject<FTaskContext>();
+	FGPUSceneUploadTaskContext& TaskContext = *GraphBuilder.AllocObject<FGPUSceneUploadTaskContext>();
 
 	TaskContext.NumPrimitiveDataUploads = NumPrimitiveDataUploads;
-	TaskContext.InstanceSceneDataSOAStride = InstanceSceneDataSOAStride;
+	TaskContext.InstanceDataTileSizeLog2 = GetInstanceDataTileSizeLog2();
+	TaskContext.InstanceDataTileSizeMask = GetInstanceDataTileSizeMask();
+	TaskContext.InstanceDataTileStride   = GetInstanceDataTileStride();
 	TaskContext.PrimitiveUploadInfos.SetNumUninitialized(NumPrimitiveDataUploads);
 
 	for (int32 ItemIndex = 0; ItemIndex < NumPrimitiveDataUploads; ++ItemIndex)
@@ -1197,7 +1273,7 @@ void FGPUScene::UploadGeneral(FRDGBuilder& GraphBuilder, const FRegisteredBuffer
 		TaskContext.LightmapUploader = LightmapUploadBuffer.Begin(GraphBuilder, BufferState.LightmapDataBuffer, TaskContext.NumLightmapDataUploads, sizeof(FLightmapSceneShaderData::Data), TEXT("LightmapUploadBuffer"));
 	}
 
-	GraphBuilder.AddCommandListSetupTask([&TaskContext, &UploadDataSourceAdapter, bNaniteEnabled, bExecuteInParallel, FeatureLevel = FeatureLevel](FRHICommandListBase& RHICmdList)
+	GraphBuilder.AddCommandListSetupTask([&TaskContext, &UploadDataSourceAdapter, bExecuteInParallel, FeatureLevel = FeatureLevel](FRHICommandListBase& RHICmdList)
 	{
 		SCOPED_NAMED_EVENT(UpdateGPUScene_Primitives, FColor::Green);
 
@@ -1316,12 +1392,12 @@ void FGPUScene::UploadGeneral(FRDGBuilder& GraphBuilder, const FRegisteredBuffer
 								!UploadInfo.bIsPrimitiveForceHidden
 							);
 						}
-						// RefIndex* BufferState.InstanceSceneDataSOAStride + UploadInfo.InstanceSceneDataOffset + InstanceIndex
 						const uint32 UploadInstanceItemOffset = (PrimitiveItemInfo.InstanceSceneDataUploadOffset + InstanceIndex) * InstanceDataStrideInFloat4s;
 
 						for (uint32 RefIndex = 0; RefIndex < InstanceDataStrideInFloat4s; ++RefIndex)
 						{
-							FVector4f* DstVector = static_cast<FVector4f*>(TaskContext.InstanceSceneUploader->Set_GetRef(UploadInstanceItemOffset + RefIndex, RefIndex * TaskContext.InstanceSceneDataSOAStride + UploadInfo.InstanceSceneDataOffset + InstanceIndex));
+							uint32 ScatterOffset = TaskContext.CalcInstanceDataIndex(UploadInfo.InstanceSceneDataOffset + InstanceIndex, RefIndex);
+							FVector4f* DstVector = static_cast<FVector4f*>(TaskContext.InstanceSceneUploader->Set_GetRef(UploadInstanceItemOffset + RefIndex, ScatterOffset));
 							*DstVector = InstanceSceneData.Data[RefIndex];
 						}
 
@@ -1685,7 +1761,7 @@ void FGPUScene::UploadDynamicPrimitiveShaderDataForViewInternal(FRDGBuilder& Gra
 			Collector.UploadData->InstancePayloadDataOffset,
 			SceneFrameNumber);
 
-		FRegisteredBuffers BufferState = UpdateBufferAllocations(GraphBuilder, View.GetSceneUniforms(), UploadAdapter);
+		FRegisteredBuffers BufferState = UpdateBufferAllocations(GraphBuilder, View.GetSceneUniforms());
 
 		// Run a pass that clears (Sets ID to invalid) any instances that need it.
 		AddClearInstancesPass(GraphBuilder, Scene.InstanceCullingOcclusionQueryRenderer);
@@ -2282,7 +2358,8 @@ TRDGUniformBufferRef<FGPUSceneWriterUniformParameters> FGPUScene::GetWriteParame
 
 	if (LegacyParameters != nullptr)
 	{
-		LegacyParameters->GPUSceneInstanceSceneDataSOAStride = UBParams->CommonParameters.GPUSceneInstanceDataSOAStride;
+		// Note, this is only correct if the tiling is disabled, but the parameter is only there because it is exposed in public API (and that only an accident, really), it is not used internally.
+		LegacyParameters->GPUSceneInstanceSceneDataSOAStride = 1u << InstanceDataTileSizeLog2;
 		LegacyParameters->GPUSceneNumAllocatedInstances = UBParams->CommonParameters.GPUSceneMaxAllocatedInstanceId;
 		LegacyParameters->GPUSceneNumAllocatedPrimitives = UBParams->CommonParameters.GPUSceneMaxPersistentPrimitiveIndex;
 		LegacyParameters->GPUSceneInstanceSceneDataRW = UBParams->GPUSceneInstanceSceneDataRW;
@@ -2296,6 +2373,16 @@ TRDGUniformBufferRef<FGPUSceneWriterUniformParameters> FGPUScene::GetWriteParame
 #endif
 	}
 	return Result;
+}
+
+uint32 FGPUScene::GetInstanceDataTileSizeMask() const 
+{ 
+	return (1u << InstanceDataTileSizeLog2) - 1u; 
+}
+
+uint32 FGPUScene::GetInstanceDataTileStride() const 
+{ 
+	return FInstanceSceneShaderData::GetDataStrideInFloat4s() << InstanceDataTileSizeLog2; 
 }
 
 class FGPUSceneSetInstancePrimitiveIdCS : public FGlobalShader

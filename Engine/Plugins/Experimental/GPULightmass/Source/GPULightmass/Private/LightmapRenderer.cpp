@@ -576,28 +576,37 @@ void FCachedRayTracingSceneData::SetupViewAndSceneUniformBufferFromSceneRenderSt
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(InstanceSceneData);
 
-			TArray<FVector4f> InstanceSceneDataSOA;
-			InstanceSceneDataSOA.AddZeroed(FInstanceSceneShaderData::GetDataStrideInFloat4s() * InstanceSceneData.Num());
-			for (uint32 ArrayIndex = 0; ArrayIndex < FInstanceSceneShaderData::GetDataStrideInFloat4s(); ArrayIndex++)
+			GPUSceneNumInstances = InstanceSceneData.Num();
+			GPUSceneInstanceDataSOAStride = FMath::Max(1u, FMath::RoundUpToPowerOfTwo(InstanceSceneData.Num()));
+
+			FRDGBufferRef RDGInstanceSceneDataBuffer = nullptr;
 			{
-				for (int32 DataIndex = 0; DataIndex < InstanceSceneData.Num(); DataIndex++)
+				TArray<FVector4f> InstanceSceneDataSOA;
+				InstanceSceneDataSOA.AddZeroed(FInstanceSceneShaderData::GetDataStrideInFloat4s() * GPUSceneInstanceDataSOAStride);
+				for (uint32 ArrayIndex = 0; ArrayIndex < FInstanceSceneShaderData::GetDataStrideInFloat4s(); ArrayIndex++)
 				{
-					InstanceSceneDataSOA[ArrayIndex * InstanceSceneData.Num() + DataIndex] = InstanceSceneData[DataIndex].Data[ArrayIndex];
+					for (int32 DataIndex = 0; DataIndex < InstanceSceneData.Num(); DataIndex++)
+					{
+						InstanceSceneDataSOA[ArrayIndex * GPUSceneInstanceDataSOAStride + DataIndex] = InstanceSceneData[DataIndex].Data[ArrayIndex];
+					}
 				}
-			}
 
-			if (InstanceSceneDataSOA.Num() == 0)
-			{
-				InstanceSceneDataSOA.AddZeroed(FInstanceSceneShaderData::GetDataStrideInFloat4s());
-			}
+				if (InstanceSceneDataSOA.Num() == 0)
+				{
+					InstanceSceneDataSOA.AddZeroed(FInstanceSceneShaderData::GetDataStrideInFloat4s());
+				}
 
-			FRDGBufferRef RDGInstanceSceneDataBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("InstanceSceneDataBuffer"), InstanceSceneDataSOA);
+				RDGInstanceSceneDataBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("InstanceSceneDataBuffer"), MoveTemp(InstanceSceneDataSOA));
+			}
 			GPUSceneInstanceDataBuffer = GraphBuilder.ConvertToExternalBuffer(RDGInstanceSceneDataBuffer);
 			GPUScene.GPUSceneInstanceSceneData = GraphBuilder.CreateSRV(RDGInstanceSceneDataBuffer);
-			GPUSceneInstanceDataSOAStride = InstanceSceneData.Num();
-			GPUScene.CommonParameters.GPUSceneInstanceDataSOAStride = GPUSceneInstanceDataSOAStride;
+
+			check(FMath::IsPowerOfTwo(GPUSceneInstanceDataSOAStride));
+			GPUScene.CommonParameters.GPUSceneInstanceDataTileSizeLog2 = FMath::FloorLog2(GPUSceneInstanceDataSOAStride);
+			GPUScene.CommonParameters.GPUSceneInstanceDataTileSizeMask = (1u << GPUScene.CommonParameters.GPUSceneInstanceDataTileSizeLog2) - 1u;
+			GPUScene.CommonParameters.GPUSceneInstanceDataTileStride = FInstanceSceneShaderData::GetDataStrideInFloat4s() << GPUScene.CommonParameters.GPUSceneInstanceDataTileSizeLog2;
 			GPUScene.CommonParameters.GPUSceneFrameNumber = 0u;
-			GPUScene.CommonParameters.GPUSceneMaxAllocatedInstanceId = InstanceSceneData.Num();
+			GPUScene.CommonParameters.GPUSceneMaxAllocatedInstanceId = GPUSceneNumInstances;
 			GPUScene.CommonParameters.GPUSceneMaxPersistentPrimitiveIndex = 0;
 		}
 
@@ -816,9 +825,13 @@ void FCachedRayTracingSceneData::RestoreCachedBuffers(FRDGBuilder& GraphBuilder,
 
 	check(GPUSceneInstanceDataBuffer.IsValid())
 	GPUScene.GPUSceneInstanceSceneData = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(GPUSceneInstanceDataBuffer));
-	GPUScene.CommonParameters.GPUSceneInstanceDataSOAStride = GPUSceneInstanceDataSOAStride;
+
+	check(FMath::IsPowerOfTwo(GPUSceneInstanceDataSOAStride));
+	GPUScene.CommonParameters.GPUSceneInstanceDataTileSizeLog2 = FMath::FloorLog2(GPUSceneInstanceDataSOAStride);
+	GPUScene.CommonParameters.GPUSceneInstanceDataTileSizeMask = (1u << GPUScene.CommonParameters.GPUSceneInstanceDataTileSizeLog2) - 1u;
+	GPUScene.CommonParameters.GPUSceneInstanceDataTileStride = FInstanceSceneShaderData::GetDataStrideInFloat4s() << GPUScene.CommonParameters.GPUSceneInstanceDataTileSizeLog2;
 	GPUScene.CommonParameters.GPUSceneFrameNumber = 0u;
-	GPUScene.CommonParameters.GPUSceneMaxAllocatedInstanceId = GPUSceneInstanceDataSOAStride;
+	GPUScene.CommonParameters.GPUSceneMaxAllocatedInstanceId = GPUSceneNumInstances;
 	GPUScene.CommonParameters.GPUSceneMaxPersistentPrimitiveIndex = 0;
 
 	check(GPUSceneInstancePayloadDataBuffer.IsValid())
@@ -2189,7 +2202,7 @@ void FLightmapRenderer::Finalize(FRDGBuilder& GraphBuilder)
 			TRACE_CPUPROFILER_EVENT_SCOPE(InstanceIdsIdentityBuffer);
 
 			TArray<uint32, SceneRenderingAllocator> InstanceIdsIdentity;
-			for (uint32 Index = 0U; Index < FMath::Max(1U, SceneUniforms.Get(SceneUB::GPUScene).CommonParameters.GPUSceneInstanceDataSOAStride); ++Index)
+			for (uint32 Index = 0U; Index < FMath::Max(1U, uint32(Scene->CachedRayTracingScene->GPUSceneInstanceDataSOAStride)); ++Index)
 			{
 				InstanceIdsIdentity.Add(Index);
 			}

@@ -590,7 +590,10 @@ StructuredBuffer<float4> GPUSceneInstanceSceneData;
 StructuredBuffer<float4> GPUSceneInstancePayloadData;
 uint GPUSceneFrameNumber;
 uint GPUSceneMaxPersistentPrimitiveIndex;
-uint GPUSceneInstanceDataSOAStride;
+uint GPUSceneInstanceDataTileSizeLog2;
+uint GPUSceneInstanceDataTileSizeMask;
+uint GPUSceneInstanceDataTileStride;
+
 uint GPUSceneMaxAllocatedInstanceId;
 uint GPUSceneNumLightmapDataItems;
 #elif USE_GPU_SCENE_DATA_RW
@@ -598,7 +601,9 @@ uint GPUSceneNumLightmapDataItems;
 RWStructuredBuffer<float4> GPUSceneInstanceSceneDataRW;
 RWStructuredBuffer<float4> GPUSceneInstancePayloadDataRW;
 uint GPUSceneFrameNumber;
-uint GPUSceneInstanceDataSOAStride;
+uint GPUSceneInstanceDataTileSizeLog2;
+uint GPUSceneInstanceDataTileSizeMask;
+uint GPUSceneInstanceDataTileStride;
 uint GPUSceneMaxPersistentPrimitiveIndex;
 uint GPUSceneMaxAllocatedInstanceId;
 uint GPUSceneNumLightmapDataItems;
@@ -613,8 +618,12 @@ struct FSceneData
 	/** Upper bound that includes all the IDs of ALL allocated instances (scene & dynamic). This is always >= the number of instances in the scene as there may be holes. */
 	uint MaxAllocatedInstanceId;
 
-	uint InstanceDataSOAStride;
 	uint NumLightmapDataItems;
+
+	// implementation details, use at own risk
+	uint InstanceDataTileSizeLog2;
+	uint InstanceDataTileSizeMask;
+	uint InstanceDataTileStride;
 };
 
 FSceneData GetSceneData()
@@ -622,7 +631,9 @@ FSceneData GetSceneData()
 	FSceneData SceneData;
 #if USE_GLOBAL_GPU_SCENE_DATA
 	SceneData.FrameNumber = GPUSceneFrameNumber;
-	SceneData.InstanceDataSOAStride = GPUSceneInstanceDataSOAStride;
+	SceneData.InstanceDataTileSizeLog2 = GPUSceneInstanceDataTileSizeLog2;
+	SceneData.InstanceDataTileSizeMask = GPUSceneInstanceDataTileSizeMask;
+	SceneData.InstanceDataTileStride = GPUSceneInstanceDataTileStride;
 	SceneData.MaxPersistentPrimitiveIndex = GPUSceneMaxPersistentPrimitiveIndex;
 	SceneData.MaxAllocatedInstanceId = GPUSceneMaxAllocatedInstanceId;
 	SceneData.NumLightmapDataItems = GPUSceneNumLightmapDataItems;
@@ -630,13 +641,17 @@ FSceneData GetSceneData()
 
 #if ENABLE_SCENE_DATA_DX11_UB_ERROR_WORKAROUND
 	SceneData.FrameNumber = GPUSceneFrameNumber;
-	SceneData.InstanceDataSOAStride = GPUSceneInstanceDataSOAStride;
+	SceneData.InstanceDataTileSizeLog2 = GPUSceneInstanceDataTileSizeLog2;
+	SceneData.InstanceDataTileSizeMask = GPUSceneInstanceDataTileSizeMask;
+	SceneData.InstanceDataTileStride = GPUSceneInstanceDataTileStride;
 	SceneData.MaxPersistentPrimitiveIndex = GPUSceneMaxPersistentPrimitiveIndex;
 	SceneData.MaxAllocatedInstanceId = GPUSceneMaxAllocatedInstanceId;
 	SceneData.NumLightmapDataItems = GPUSceneNumLightmapDataItems;
 #else
 	SceneData.FrameNumber = GPUSceneWriter.GPUSceneFrameNumber;
-	SceneData.InstanceDataSOAStride = GPUSceneWriter.GPUSceneInstanceDataSOAStride;
+	SceneData.InstanceDataTileSizeLog2 = GPUSceneWriter.InstanceDataTileSizeLog2;
+	SceneData.InstanceDataTileSizeMask = GPUSceneWriter.InstanceDataTileSizeMask;
+	SceneData.InstanceDataTileStride = GPUSceneWriter.InstanceDataTileStride;
 	SceneData.MaxPersistentPrimitiveIndex = GPUSceneWriter.GPUSceneMaxPersistentPrimitiveIndex;
 	SceneData.MaxAllocatedInstanceId = GPUSceneWriter.GPUSceneMaxAllocatedInstanceId;
 	SceneData.NumLightmapDataItems = GPUSceneWriter.GPUSceneNumLightmapDataItems;
@@ -644,7 +659,9 @@ FSceneData GetSceneData()
 
 #else
 	SceneData.FrameNumber = Scene.GPUScene.GPUSceneFrameNumber;
-	SceneData.InstanceDataSOAStride = Scene.GPUScene.GPUSceneInstanceDataSOAStride;
+	SceneData.InstanceDataTileSizeLog2 = Scene.GPUScene.GPUSceneInstanceDataTileSizeLog2;
+	SceneData.InstanceDataTileSizeMask = Scene.GPUScene.GPUSceneInstanceDataTileSizeMask;
+	SceneData.InstanceDataTileStride = Scene.GPUScene.GPUSceneInstanceDataTileStride;
 	SceneData.MaxPersistentPrimitiveIndex = Scene.GPUScene.GPUSceneMaxPersistentPrimitiveIndex;
 	SceneData.MaxAllocatedInstanceId = Scene.GPUScene.GPUSceneMaxAllocatedInstanceId;
 	SceneData.NumLightmapDataItems = Scene.GPUScene.GPUSceneNumLightmapDataItems;
@@ -658,19 +675,14 @@ uint GetGPUSceneFrameNumber()
 }
 
 /**
- * Function to calculate the instance data index in the instance data buffer given the instance ID and array index.
- */
-uint CalcInstanceDataIndex(uint InstanceId, uint ArrayIndex, uint InstanceDataSOAStride)
-{
-	return InstanceDataSOAStride * ArrayIndex + InstanceId;
-}
-
-/**
  * Function to calculate the instance data index in the instance data buffer given the instance ID and array index
  */
 uint CalcInstanceDataIndex(uint InstanceId, uint ArrayIndex)
 {
-	return CalcInstanceDataIndex(InstanceId, ArrayIndex, GetSceneData().InstanceDataSOAStride);
+	FSceneData SceneData = GetSceneData();
+	uint TileId = InstanceId >> SceneData.InstanceDataTileSizeLog2;
+	uint IdInTile = InstanceId & SceneData.InstanceDataTileSizeMask;
+	return SceneData.InstanceDataTileStride * TileId + (ArrayIndex << SceneData.InstanceDataTileSizeLog2) + IdInTile;
 }
 
 float4 LoadInstanceSceneDataElement(uint Index)
