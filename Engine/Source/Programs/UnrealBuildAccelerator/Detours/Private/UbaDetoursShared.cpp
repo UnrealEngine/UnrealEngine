@@ -241,7 +241,7 @@ namespace uba
 			VfsEntry& entry = g_vfsEntries[i];
 			if (!path.StartsWith(entry.vfs.data))
 				continue;
-			StringBuffer<> temp2(path.data + entry.vfs.count);
+			StringBuffer<MaxPath> temp2(path.data + entry.vfs.count);
 			path.Clear().Append(entry.local).Append(temp2);
 			return true;
 		}
@@ -257,7 +257,7 @@ namespace uba
 			VfsEntry& entry = g_vfsEntries[i];
 			if (path.count < entry.local.count || !path.StartsWith(entry.local.data))
 				continue;
-			StringBuffer<> temp2(path.data + entry.local.count);
+			StringBuffer<MaxPath> temp2(path.data + entry.local.count);
 			path.Clear().Append(entry.vfs).Append(temp2);
 			return true;
 		}
@@ -404,7 +404,7 @@ namespace uba
 
 	const tchar* Shared_GetFileAttributes(FileAttributes& outAttr, const tchar* fileName, bool checkIfDir)
 	{
-		StringBuffer<> fileNameForKey;
+		StringBuffer<MaxPath> fileNameForKey;
 		fileNameForKey.Append(fileName);
 		if (CaseInsensitiveFs)
 			fileNameForKey.MakeLower();

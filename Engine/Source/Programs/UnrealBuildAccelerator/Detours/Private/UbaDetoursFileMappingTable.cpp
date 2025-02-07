@@ -224,7 +224,7 @@ namespace uba
 	u32 Rpc_GetEntryOffset(const StringKey& entryNameKey, const tchar* entryName, u64 entryNameLen, bool checkIfDir)
 	{
 		u32 dirTableOffset = ~u32(0);
-		StringBuffer<> entryNameForKey;
+		StringBuffer<MaxPath> entryNameForKey;
 		entryNameForKey.Append(entryName, entryNameLen);
 		if (CaseInsensitiveFs)
 			entryNameForKey.MakeLower();
