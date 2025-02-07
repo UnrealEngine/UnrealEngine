@@ -248,6 +248,11 @@ TObjectPtr<UCommonInputActionDomain> UCommonActivatableWidget::GetCalculatedActi
 	return nullptr;
 }
 
+void UCommonActivatableWidget::ResetCalculatedActionDomainCache()
+{
+	CalculatedActionDomainCache.Reset();
+}
+
 TSharedRef<SWidget> UCommonActivatableWidget::RebuildWidget()
 {
 	// Note: the scoped builder guards against design-time so we don't need to here (as it'd make the scoped lifetime more awkward to leverage)

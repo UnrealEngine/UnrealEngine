@@ -118,6 +118,12 @@ public:
 	 */
 	TObjectPtr<UCommonInputActionDomain> GetCalculatedActionDomain();
 
+	/**
+	 * Reset the Action Domain cached by GetCalculatedActionDomain()
+	 * Call this when updating this widget or a parent widget's action domain
+	 */
+	void ResetCalculatedActionDomainCache();
+
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void OnWidgetRebuilt() override;
