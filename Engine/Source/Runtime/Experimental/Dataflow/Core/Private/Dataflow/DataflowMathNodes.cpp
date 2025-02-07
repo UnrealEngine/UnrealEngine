@@ -24,8 +24,8 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMathInverseSquareRootNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMathLogNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMathLogXNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMathMaximumNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMathMinimumNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMathMinimumNode_v2);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMathMaximumNode_v2);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMathMultiplyNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMathNegateNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMathOneMinusNode);
@@ -48,6 +48,10 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMathArcTan2Node)
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMathDegToRadNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMathRadToDegNode);
+
+		// Deprecated
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMathMinimumNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMathMaximumNode);
 	}
 }
 
@@ -179,6 +183,117 @@ double FDataflowMathMinimumNode::ComputeResult(UE::Dataflow::FContext& Context, 
 
 //-----------------------------------------------------------------------------------------------
 
+FDataflowMathMinimumNode_v2::FDataflowMathMinimumNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterOutputConnection(&Result);
+
+	// Add initial variable inputs
+	for (int32 Index = 0; Index < NumInitialVariableInputs; ++Index)
+	{
+		AddPins();
+	}
+}
+
+void FDataflowMathMinimumNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Result))
+	{
+		double MinValue = std::numeric_limits<double>::max();
+		for (int32 Idx = 0; Idx < Inputs.Num(); ++Idx)
+		{
+			const double InputValue = GetValue(Context, GetConnectionReference(Idx));
+			MinValue = FMath::Min(InputValue, MinValue);
+		}
+
+		SetValue(Context, MinValue, &Result);
+	}
+}
+
+bool FDataflowMathMinimumNode_v2::CanAddPin() const
+{
+	return true;
+}
+
+bool FDataflowMathMinimumNode_v2::CanRemovePin() const
+{
+	return Inputs.Num() > 0;
+}
+
+UE::Dataflow::TConnectionReference<FDataflowNumericTypes> FDataflowMathMinimumNode_v2::GetConnectionReference(int32 Index) const
+{
+	return { &Inputs[Index], Index, &Inputs };
+}
+
+TArray<UE::Dataflow::FPin> FDataflowMathMinimumNode_v2::AddPins()
+{
+	const int32 Index = Inputs.AddDefaulted();
+	const FDataflowInput& Input = RegisterInputArrayConnection(GetConnectionReference(Index));
+	return { { UE::Dataflow::FPin::EDirection::INPUT, Input.GetType(), Input.GetName() } };
+}
+
+TArray<UE::Dataflow::FPin> FDataflowMathMinimumNode_v2::GetPinsToRemove() const
+{
+	const int32 Index = (Inputs.Num() - 1);
+	check(Inputs.IsValidIndex(Index));
+	if (const FDataflowInput* const Input = FindInput(GetConnectionReference(Index)))
+	{
+		return { { UE::Dataflow::FPin::EDirection::INPUT, Input->GetType(), Input->GetName() } };
+	}
+	return Super::GetPinsToRemove();
+}
+
+void FDataflowMathMinimumNode_v2::OnPinRemoved(const UE::Dataflow::FPin& Pin)
+{
+	const int32 Index = Inputs.Num() - 1;
+	check(Inputs.IsValidIndex(Index));
+#if DO_CHECK
+	const FDataflowInput* const Input = FindInput(GetConnectionReference(Index));
+	check(Input);
+	check(Input->GetName() == Pin.Name);
+	check(Input->GetType() == Pin.Type);
+#endif
+	Inputs.SetNum(Index);
+
+	return Super::OnPinRemoved(Pin);
+}
+
+void FDataflowMathMinimumNode_v2::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		check(Inputs.Num() >= 0);
+		// register new elements from the array as inputs
+		for (int32 Index = 0; Index < Inputs.Num(); ++Index)
+		{
+			FindOrRegisterInputArrayConnection(GetConnectionReference(Index));
+		}
+		if (Ar.IsTransacting())
+		{
+			// if we have more inputs than materials then we need to unregister the inputs 
+			const int32 NumVariableInputs = (GetNumInputs() - NumOtherInputs);
+			const int32 NumInputs = Inputs.Num();
+			if (NumVariableInputs > NumInputs)
+			{
+				// Inputs have been removed.
+				// Temporarily expand Collections so we can get connection references.
+				Inputs.SetNum(NumVariableInputs);
+				for (int32 Index = NumInputs; Index < Inputs.Num(); ++Index)
+				{
+					UnregisterInputConnection(GetConnectionReference(Index));
+				}
+				Inputs.SetNum(NumInputs);
+			}
+		}
+		else
+		{
+			ensureAlways(Inputs.Num() + NumOtherInputs == GetNumInputs());
+		}
+	}
+}
+
+//-----------------------------------------------------------------------------------------------
+
 FDataflowMathMaximumNode::FDataflowMathMaximumNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowMathTwoInputsOperatorNode(InParam, InGuid)
 {
@@ -188,6 +303,117 @@ FDataflowMathMaximumNode::FDataflowMathMaximumNode(const UE::Dataflow::FNodePara
 double FDataflowMathMaximumNode::ComputeResult(UE::Dataflow::FContext& Context, double InA, double InB) const
 {
 	return FMath::Max(InA, InB);
+}
+
+//-----------------------------------------------------------------------------------------------
+
+FDataflowMathMaximumNode_v2::FDataflowMathMaximumNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterOutputConnection(&Result);
+
+	// Add initial variable inputs
+	for (int32 Index = 0; Index < NumInitialVariableInputs; ++Index)
+	{
+		AddPins();
+	}
+}
+
+void FDataflowMathMaximumNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Result))
+	{
+		double MaxValue = std::numeric_limits<double>::min();
+		for (int32 Idx = 0; Idx < Inputs.Num(); ++Idx)
+		{
+			const double InputValue = GetValue(Context, GetConnectionReference(Idx));
+			MaxValue = FMath::Max(InputValue, MaxValue);
+		}
+
+		SetValue(Context, MaxValue, &Result);
+	}
+}
+
+bool FDataflowMathMaximumNode_v2::CanAddPin() const
+{
+	return true;
+}
+
+bool FDataflowMathMaximumNode_v2::CanRemovePin() const
+{
+	return Inputs.Num() > 0;
+}
+
+UE::Dataflow::TConnectionReference<FDataflowNumericTypes> FDataflowMathMaximumNode_v2::GetConnectionReference(int32 Index) const
+{
+	return { &Inputs[Index], Index, &Inputs };
+}
+
+TArray<UE::Dataflow::FPin> FDataflowMathMaximumNode_v2::AddPins()
+{
+	const int32 Index = Inputs.AddDefaulted();
+	const FDataflowInput& Input = RegisterInputArrayConnection(GetConnectionReference(Index));
+	return { { UE::Dataflow::FPin::EDirection::INPUT, Input.GetType(), Input.GetName() } };
+}
+
+TArray<UE::Dataflow::FPin> FDataflowMathMaximumNode_v2::GetPinsToRemove() const
+{
+	const int32 Index = (Inputs.Num() - 1);
+	check(Inputs.IsValidIndex(Index));
+	if (const FDataflowInput* const Input = FindInput(GetConnectionReference(Index)))
+	{
+		return { { UE::Dataflow::FPin::EDirection::INPUT, Input->GetType(), Input->GetName() } };
+	}
+	return Super::GetPinsToRemove();
+}
+
+void FDataflowMathMaximumNode_v2::OnPinRemoved(const UE::Dataflow::FPin& Pin)
+{
+	const int32 Index = Inputs.Num() - 1;
+	check(Inputs.IsValidIndex(Index));
+#if DO_CHECK
+	const FDataflowInput* const Input = FindInput(GetConnectionReference(Index));
+	check(Input);
+	check(Input->GetName() == Pin.Name);
+	check(Input->GetType() == Pin.Type);
+#endif
+	Inputs.SetNum(Index);
+
+	return Super::OnPinRemoved(Pin);
+}
+
+void FDataflowMathMaximumNode_v2::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		check(Inputs.Num() >= 0);
+		// register new elements from the array as inputs
+		for (int32 Index = 0; Index < Inputs.Num(); ++Index)
+		{
+			FindOrRegisterInputArrayConnection(GetConnectionReference(Index));
+		}
+		if (Ar.IsTransacting())
+		{
+			// if we have more inputs than materials then we need to unregister the inputs 
+			const int32 NumVariableInputs = (GetNumInputs() - NumOtherInputs);
+			const int32 NumInputs = Inputs.Num();
+			if (NumVariableInputs > NumInputs)
+			{
+				// Inputs have been removed.
+				// Temporarily expand Collections so we can get connection references.
+				Inputs.SetNum(NumVariableInputs);
+				for (int32 Index = NumInputs; Index < Inputs.Num(); ++Index)
+				{
+					UnregisterInputConnection(GetConnectionReference(Index));
+				}
+				Inputs.SetNum(NumInputs);
+			}
+		}
+		else
+		{
+			ensureAlways(Inputs.Num() + NumOtherInputs == GetNumInputs());
+		}
+	}
 }
 
 //-----------------------------------------------------------------------------------------------

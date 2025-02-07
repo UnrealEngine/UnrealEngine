@@ -594,7 +594,7 @@ public:
 *
 *
 */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FMin3DataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -630,7 +630,7 @@ public:
 *
 *
 */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FMax3DataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -1248,7 +1248,7 @@ public:
 *
 *
 */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FScaleVectorDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -1280,7 +1280,7 @@ public:
 *
 *
 */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FDotProductDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -1312,7 +1312,7 @@ public:
 *
 *
 */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FCrossProductDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -1344,7 +1344,7 @@ public:
 *
 *
 */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FNormalizeDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -1376,7 +1376,7 @@ public:
 *
 *
 */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FLengthDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -1404,7 +1404,7 @@ public:
 *
 *
 */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FDistanceDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()

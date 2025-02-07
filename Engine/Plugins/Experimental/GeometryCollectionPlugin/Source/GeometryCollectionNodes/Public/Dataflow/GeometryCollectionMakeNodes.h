@@ -20,11 +20,10 @@ namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
 #endif
 
 /**
- *
- * Description for this node
- *
+ * Make a literal string
+ * Deprecated (5.6)
  */
-USTRUCT()
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FMakeLiteralStringDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -47,8 +46,30 @@ public:
 };
 
 /**
+ * Make a literal string
+ */
+USTRUCT()
+struct FMakeLiteralStringDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeLiteralStringDataflowNode_v2, "MakeLiteralString", "Utilities|String", "")
+
+public:
+	UPROPERTY(EditAnywhere, Category = "String", meta = (DataflowOutput));
+	FString String;
+
+	FMakeLiteralStringDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+		: FDataflowNode(InParam, InGuid)
+	{
+		RegisterOutputConnection(&String);
+	}
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+/**
  *
- * Description for this node
+ * Make a points array from specified points
  *
  */
 USTRUCT()
@@ -86,9 +107,7 @@ enum class EMakeBoxDataTypeEnum : uint8
 };
 
 /**
- *
- * Description for this node
- *
+ * Make a box
  */
 USTRUCT()
 struct FMakeBoxDataflowNode : public FDataflowNode
@@ -163,13 +182,11 @@ public:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
-
 /**
- *
- * Description for this node
- *
+ * Make a float value
+ * Deprecated (5.6)
  */
-USTRUCT()
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FMakeLiteralFloatDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -191,13 +208,55 @@ public:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
+/**
+ * Make a float value
+ */
+USTRUCT()
+struct FMakeLiteralFloatDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeLiteralFloatDataflowNode_v2, "MakeLiteralFloat", "Math|Float", "")
+
+public:
+	UPROPERTY(EditAnywhere, Category = "Float", meta = (DataflowOutput));
+	float Float = 0.f;
+
+	FMakeLiteralFloatDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+		: FDataflowNode(InParam, InGuid)
+	{
+		RegisterOutputConnection(&Float);
+	}
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
 
 /**
  *
- * Description for this node
+ * Make a double value
  *
  */
 USTRUCT()
+struct FMakeLiteralDoubleDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeLiteralDoubleDataflowNode, "MakeLiteralDouble", "Math|Double", "")
+
+private:
+	UPROPERTY(EditAnywhere, Category = "Double", meta = (DataflowOutput));
+	double Double = 0.0;
+
+public:
+	FMakeLiteralDoubleDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+/**
+ * Make an integer value
+ * Deprecated (5.6)
+ */
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FMakeLiteralIntDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -220,11 +279,32 @@ public:
 };
 
 /**
- *
- * Description for this node
- *
+ * Make an integer value
  */
 USTRUCT()
+struct FMakeLiteralIntDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeLiteralIntDataflowNode_v2, "MakeLiteralInt", "Math|Int", "")
+
+public:
+	UPROPERTY(EditAnywhere, Category = "Int", meta = (DataflowOutput));
+	int32 Int = 0;
+
+	FMakeLiteralIntDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+		: FDataflowNode(InParam, InGuid)
+	{
+		RegisterOutputConnection(&Int);
+	}
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+/**
+ * Make a bool value
+ * Deprecated(5.6)
+ */
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FMakeLiteralBoolDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -238,6 +318,28 @@ public:
 	bool Bool = false;
 
 	FMakeLiteralBoolDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+		: FDataflowNode(InParam, InGuid)
+	{
+		RegisterOutputConnection(&Bool);
+	}
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+/**
+ * Make a bool value
+ */
+USTRUCT()
+struct FMakeLiteralBoolDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeLiteralBoolDataflowNode_v2, "MakeLiteralBool", "Math|Boolean", "")
+
+public:
+	UPROPERTY(EditAnywhere, Category = "Bool", meta = (DataflowOutput));
+	bool Bool = false;
+
+	FMakeLiteralBoolDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
 		: FDataflowNode(InParam, InGuid)
 	{
 		RegisterOutputConnection(&Bool);

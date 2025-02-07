@@ -196,6 +196,6 @@ FDataflowPrintNode::FDataflowPrintNode(const UE::Dataflow::FNodeParameters& InPa
 
 void FDataflowPrintNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	const FString InValue = GetValue(Context, &Value);
-	UE_LOG(LogTemp, Warning, TEXT("[Dataflow Print] %s"), *InValue);
+	const FString InValue = "Result=" + GetValue(Context, &Value);
+	Context.Info(InValue, this, nullptr);
 }
