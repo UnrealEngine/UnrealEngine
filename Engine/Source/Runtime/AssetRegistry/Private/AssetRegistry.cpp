@@ -233,7 +233,7 @@ EEditorGameScanMode GetEditorGameScanMode()
 	}
 	else if (EditorGameScansAR.Equals(TEXT("True"), ESearchCase::IgnoreCase))
 	{
-		Result = EEditorGameScanMode::Async;
+		Result = EEditorGameScanMode::Sync;
 	}
 	else
 	{
