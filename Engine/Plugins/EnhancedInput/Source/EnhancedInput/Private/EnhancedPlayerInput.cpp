@@ -792,11 +792,6 @@ void UEnhancedPlayerInput::EvaluateInputDelegates(const TArray<UInputComponent*>
 	Super::EvaluateInputDelegates(InputComponentStack, DeltaTime, bGamePaused, KeysWithEvents);
 }
 
-void UEnhancedPlayerInput::ProcessInputStack(const TArray<UInputComponent*>& InputComponentStack, const float DeltaTime, const bool bGamePaused)
-{
-	Super::ProcessInputStack(InputComponentStack, DeltaTime, bGamePaused);
-}
-
 void UEnhancedPlayerInput::FlushPressedKeys()
 {
 	Super::FlushPressedKeys();
