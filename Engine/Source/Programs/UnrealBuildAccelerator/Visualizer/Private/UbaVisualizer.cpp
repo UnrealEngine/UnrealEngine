@@ -1232,7 +1232,9 @@ namespace uba
 						int sendY = graphBaseY;
 						int recvY = graphBaseY;
 						int cpuY = graphBaseY - int(cpuLoad*(GraphHeight-2));
-						int memY = graphBaseY - int(double(session.memTotal - update.memAvail)*double(GraphHeight - 2)/double(session.memTotal));
+						int memY = 0;
+						if (update.memAvail && session.memTotal)
+							memY = graphBaseY - int(double(session.memTotal - update.memAvail)*double(GraphHeight - 2)/double(session.memTotal));
 
 						double duration = TimeToS(update.time - prevTime);
 						if (update.time == 0)
@@ -1241,11 +1243,18 @@ namespace uba
 							isFirstUpdate = true;
 
 						double sendInvScaleY = duration * sendScale;
-						if (sendInvScaleY != 0)
+						if (sendInvScaleY != 0 && prevSend)
 							sendY = graphBaseY - int(double(updateSend - prevSend) / sendInvScaleY);
+						if (prevSendY <= 0)
+							prevSendY = sendY;
 						double recvInvScaleY = duration * recvScale;
-						if (recvInvScaleY != 0)
+						if (recvInvScaleY != 0 && prevRecv)
 							recvY = graphBaseY - int(double(updateRecv - prevRecv) / recvInvScaleY) - 1;
+						if (prevRecvY <= 0)
+							prevRecvY = recvY;
+
+						if (prevMemY <= 0)
+							prevMemY = memY;
 
 						if (!isFirstUpdate && x > clientRect.left && prevX <= clientRect.right)
 						{
@@ -1544,23 +1553,6 @@ namespace uba
 
 							u64 stop = work.stop;
 
-							bool done = stop != ~u64(0);
-							if (done)
-							{
-								auto insres = m_coloredBrushes.try_emplace(work.color);
-								if (insres.second)
-								{
-									auto c = (u8*)&work.color;
-									insres.first->second = CreateSolidBrush(RGB(c[2], c[1], c[0]));
-								}
-								brush = insres.first->second;
-							}
-							else
-							{
-								stop = playTime;
-								brush = m_processBrushes[0].inProgress;
-							}
-
 							float stopTime = TimeToS(stop);
 							if ((stopTime - startTime) * scaleX < 0.05f)
 								continue;
@@ -1576,11 +1568,32 @@ namespace uba
 
 							rect.right = Max(int(rect.right), left + 1);
 
+							Color color = work.color;
 							bool selected = m_workSelected && m_workTrack == trackIndex && m_workIndex == workIndex;
 							if (selected)
 							{
 								selectedWork = work;
 								work.bitmapDirty = true;
+								auto c = (u8*)&color;
+								for (u32 j=0; j!=3; ++j)
+									c[j] = u8(Min(int(c[j]) + 40, 255));
+							}
+
+							bool done = stop != ~u64(0);
+							if (done)
+							{
+								auto insres = m_coloredBrushes.try_emplace(color);
+								if (insres.second)
+								{
+									auto c = (u8*)&color;
+									insres.first->second = CreateSolidBrush(RGB(c[2], c[1], c[0]));
+								}
+								brush = insres.first->second;
+							}
+							else
+							{
+								stop = playTime;
+								brush = m_processBrushes[0].inProgress;
 							}
 
 							--rect.top;
@@ -1594,7 +1607,7 @@ namespace uba
 							int processWidth = rect.right - rect.left;
 							if (shouldDrawText && m_config.ShowProcessText && processWidth > 3)
 							{
-								if (work.bitmapDirty)
+								if (!work.bitmap || work.bitmapDirty)
 								{
 									if (!work.bitmap)
 									{
@@ -1620,7 +1633,13 @@ namespace uba
 
 									FillRect(textDC, &rect2, brush);
 									ExtTextOutW(textDC, rect2.left, rect2.top, ETO_CLIPPED, &rect2, work.description, int(wcslen(work.description)), NULL);
-									work.bitmapDirty = false;
+									if (!selected)
+										work.bitmapDirty = false;
+								}
+								else if (lastSelectedBitmap != work.bitmap)
+								{
+									SelectObject(textDC, work.bitmap);
+									lastSelectedBitmap = work.bitmap;
 								}
 
 								int width = Min(processWidth, 256);
@@ -3120,7 +3139,13 @@ namespace uba
 			{
 				m_trace.ReadFile(m_traceView, m_fileName.data, m_replay != 0);
 				m_traceView.finished = m_replay == 0;
-				PostNewTitle(GetTitlePrefix(title).Appendf(L"%s (v%u)", m_fileName.data, m_traceView.version));
+
+				time_t rawtime = m_traceView.traceSystemStartTimeUs / 1'000'000;
+				struct tm timeinfo;
+				localtime_s(&timeinfo, &rawtime);
+				wchar_t buffer[80];
+				wcsftime(buffer, sizeof_array(buffer), L"%Y-%m-%d %H:%M:%S", &timeinfo);
+				PostNewTitle(GetTitlePrefix(title).Appendf(L"%s (v%u) - %s", m_fileName.data, m_traceView.version, buffer));
 			}
 			else
 			{

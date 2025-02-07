@@ -149,6 +149,7 @@ namespace uba
 		Map<u64, StatusUpdate> statusMap;
 		Map<u32, CacheWrite> cacheWrites;
 		u64 realStartTime = 0;
+		u64 traceSystemStartTimeUs = 0;
 		u64 startTime = 0;
 		u64 frequency = 0;
 		u32 totalProcessActiveCount = 0;

@@ -120,6 +120,8 @@ namespace uba
 		else if (traceSystemStartTimeUs)
 			out.startTime = GetTime() - UsToTime(GetSystemTimeUs() - traceSystemStartTimeUs);
 
+		out.traceSystemStartTimeUs = traceSystemStartTimeUs;
+
 		m_memoryPos += reader.GetPosition();
 		out.finished = false;
 
@@ -139,13 +141,17 @@ namespace uba
 
 	bool TraceReader::UpdateReadFile(TraceView& out, u64 maxTime, bool& outChanged)
 	{
+		bool res = true;
 		BinaryReader traceReader(m_memoryPos);
 		u64 left = u64(m_memoryEnd - m_memoryPos);
 		while (traceReader.GetPosition() < left)
 		{
 			u64 pos = traceReader.GetPosition();
 			if (!ReadTrace(out, traceReader, maxTime))
-				return false;
+			{
+				res = false;
+				break;
+			}
 			if (pos == traceReader.GetPosition())
 			{
 				if (!traceReader.GetLeft())
@@ -155,7 +161,7 @@ namespace uba
 		}
 		outChanged = traceReader.GetPosition() != 0 || !m_activeProcesses.empty();
 		m_memoryPos += traceReader.GetPosition();
-		return true;
+		return res;
 	}
 
 
@@ -333,7 +339,10 @@ namespace uba
 		while (lastPos != toRead)
 		{
 			if (!ReadTrace(out, traceReader, maxTime))
+			{
+				m_memoryPos += lastPos;
 				return false;
+			}
 			u64 pos = traceReader.GetPosition();
 			if (pos == lastPos)
 				break;
@@ -497,9 +506,11 @@ namespace uba
 			session.memTotal = memTotal;
 			session.updates.push_back({time, totalSend, totalRecv, lastPing, memAvail, cpuLoad, connectionCount});
 			
-			session.highestSendPerS = Max(session.highestSendPerS, float(totalSend - session.prevSend)/TimeToS(time - session.prevUpdateTime));
-			session.highestRecvPerS = Max(session.highestRecvPerS, float(totalRecv - session.prevRecv)/TimeToS(time - session.prevUpdateTime));
-
+			if (session.prevUpdateTime)
+			{
+				session.highestSendPerS = Max(session.highestSendPerS, float(totalSend - session.prevSend)/TimeToS(time - session.prevUpdateTime));
+				session.highestRecvPerS = Max(session.highestRecvPerS, float(totalRecv - session.prevRecv)/TimeToS(time - session.prevUpdateTime));
+			}
 			break;
 		}
 		case TraceType_SessionDisconnect:
