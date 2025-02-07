@@ -258,7 +258,7 @@ namespace UE::Editor::DataStorage
 			// Skip rows with an invalid handle as those are already freed.
 			if (*Front != InvalidRowHandle && !DataStorage.IsRowAvailableUnsafe(*Front))
 			{
-				Result.Add(Front - Begin);
+				Result.Add(static_cast<int32>(Front - Begin));
 			}
 		}
 
@@ -317,11 +317,11 @@ namespace UE::Editor::DataStorage
 	{
 		if (RemainingFrameTime >= FCleanUpInfo::JobGrowthThreshold)
 		{
-			CleanUpInfo.MaxNumJobs *= FCleanUpInfo::JobGrowthFactor;
+			CleanUpInfo.MaxNumJobs = FMath::RoundToInt32(static_cast<float>(CleanUpInfo.MaxNumJobs) * FCleanUpInfo::JobGrowthFactor);
 		}
 		else if (RemainingFrameTime <= FCleanUpInfo::JobShrinkThreshold)
 		{
-			CleanUpInfo.MaxNumJobs *= FCleanUpInfo::JobShrinkFactor;
+			CleanUpInfo.MaxNumJobs = FMath::RoundToInt32(static_cast<float>(CleanUpInfo.MaxNumJobs) * FCleanUpInfo::JobShrinkFactor);
 		}
 
 		CleanUpInfo.MaxNumJobs = FMath::Clamp(CleanUpInfo.MaxNumJobs, FCleanUpInfo::MinJobCount, FCleanUpInfo::MaxJobCount);
@@ -332,14 +332,14 @@ namespace UE::Editor::DataStorage
 		if (CleanUpInfo.BatchWentOverTime.load() >= FCleanUpInfo::BatchShrinkThreshold)
 		{
 			// The batch size was too big to complete in the allotted time so take a sizable chunk off.
-			CleanUpInfo.BatchSize *= FCleanUpInfo::BatchShrinkFactor;
+			CleanUpInfo.BatchSize = FMath::RoundToInt32(static_cast<float>(CleanUpInfo.BatchSize) * FCleanUpInfo::BatchShrinkFactor);
 		}
 		// Check if more than the minimum percentage of jobs took less time than currently allocated.
 		else if (CleanUpInfo.BatchWentUnderTime.load() >= 
-			static_cast<uint32>(FMath::RoundToInt32(JobCount * FCleanUpInfo::BatchIncreaseThreshold)))
+			static_cast<uint32>(FMath::RoundToInt32(static_cast<float>(JobCount) * FCleanUpInfo::BatchIncreaseThreshold)))
 		{
 			// The batch size fitted within the allotted time so slightly increase it.
-			CleanUpInfo.BatchSize *= FCleanUpInfo::BatchGrowthFactor;
+			CleanUpInfo.BatchSize = FMath::RoundToInt32(static_cast<float>(CleanUpInfo.BatchSize) * FCleanUpInfo::BatchGrowthFactor);
 		}
 		// Clamp the job batch size within reasonable sizes to avoid extremes.
 		CleanUpInfo.BatchSize = FMath::Clamp(CleanUpInfo.BatchSize, FCleanUpInfo::MinBatchSize, FCleanUpInfo::MaxBatchSize);

@@ -108,7 +108,7 @@ namespace UE::Editor::DataStorage::Private
 				
 					// Parse the color
 					FColor Color = FColor::FromHex(Args[0]);
-					Color.A = FMath::Clamp(Color.A, 0, 128);
+					Color.A = FMath::Clamp<uint8>(Color.A, 0, 128);
 
 					TArray<RowHandle> RowHandles;
 				

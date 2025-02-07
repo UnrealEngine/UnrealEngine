@@ -27,7 +27,7 @@ namespace UE::Editor::DataStorage
 	public:
 		FScratchBuffer();
 	
-		void* Allocate(size_t Size, size_t Alignment);
+		void* Allocate(SIZE_T Size, uint32 Alignment);
 		template<typename T, typename... ArgTypes>
 		T* Emplace(ArgTypes... Args);
 		template<typename T, typename... ArgTypes>

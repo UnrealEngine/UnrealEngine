@@ -320,7 +320,7 @@ static FAutoConsoleCommand CVarAddToDynamicColumn(
 		const uint64 RowAsU64 = FCString::Strtoui64(*Args[0], nullptr, 10);
 		const RowHandle Row = RowAsU64;
 		const FName TagId = FName(*Args[1]);
-		const uint64 Value = FCString::Strtoui64(*Args[2], nullptr, 10);
+		const int32 Value = FCString::Strtoi(*Args[2], nullptr, 10);
 		const uint64 MethodId = Args.Num() >= 4 ? FCString::Strtoui64(*Args[3], nullptr, 10) : 0;
 
 		// Two methods

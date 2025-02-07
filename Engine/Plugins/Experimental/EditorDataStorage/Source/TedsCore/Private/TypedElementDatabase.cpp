@@ -55,11 +55,11 @@ FAutoConsoleCommandWithOutputDevice PrintSupportedColumnsConsoleCommand(
 					int32 StructureSize = It->GetStructureSize();
 					if (StructureSize >= 1024 * 1024)
 					{
-						Output.Logf(TEXT("    [%6.2f mib] %s"), StructureSize / (1024.0f * 1024.0f), *It->GetFullName());
+						Output.Logf(TEXT("    [%6.2f mib] %s"), static_cast<float>(StructureSize) / (1024.0f * 1024.0f), *It->GetFullName());
 					}
 					else if (StructureSize >= 1024)
 					{
-						Output.Logf(TEXT("    [%6.2f kib] %s"), StructureSize / 1024.0f, *It->GetFullName());
+						Output.Logf(TEXT("    [%6.2f kib] %s"), static_cast<float>(StructureSize) / 1024.0f, *It->GetFullName());
 					}
 					else
 					{
@@ -97,6 +97,12 @@ namespace UE::Editor::DataStorage::Private
 			}
 		}
 		return Result;
+	}
+	
+	constexpr int32 ConvertTableHandleToIndex(const TableHandle InTableHandle)
+	{
+		ensure(InTableHandle == InvalidTableHandle || (InTableHandle <= static_cast<TableHandle>(std::numeric_limits<int32>::max()) && InTableHandle >= 0));
+		return static_cast<int32>(InTableHandle);
 	}
 } // namespace UE::Editor::DataStorage::Private
 
@@ -289,13 +295,14 @@ UE::Editor::DataStorage::TableHandle UEditorDataStorage::RegisterTable(UE::Edito
 {
 	using namespace UE::Editor::DataStorage;
 
-	if (ActiveEditorEntityManager && SourceTable < Tables.Num() && !TableNameLookup.Contains(Name))
+	const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(SourceTable);
+	if (ActiveEditorEntityManager && TableHandleAsIndex < Tables.Num() && !TableNameLookup.Contains(Name))
 	{
 		TableHandle Result = Tables.Num();
 		FMassArchetypeCreationParams ArchetypeCreationParams;
 		ArchetypeCreationParams.DebugName = Name;
 		ArchetypeCreationParams.ChunkMemorySize = GetTableChunkSize(Name);
-		Tables.Add(ActiveEditorEntityManager->CreateArchetype(Tables[SourceTable], ColumnList, ArchetypeCreationParams));
+		Tables.Add(ActiveEditorEntityManager->CreateArchetype(Tables[TableHandleAsIndex], ColumnList, ArchetypeCreationParams));
 		if (Name.IsValid())
 		{
 			TableNameLookup.Add(Name, Result);
@@ -346,9 +353,12 @@ void UEditorDataStorage::BatchReserveRows(TArrayView<RowHandle> ReservedRows)
 
 UE::Editor::DataStorage::RowHandle UEditorDataStorage::AddRow(TableHandle Table)
 {
-	checkf(Table < Tables.Num(), TEXT("Attempting to add a row to a non-existing table."));
+	using namespace UE::Editor::DataStorage;
+
+	const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(Table);
+	checkf(TableHandleAsIndex < Tables.Num(), TEXT("Attempting to add a row to a non-existing table."));
 	return ActiveEditorEntityManager 
-		? ActiveEditorEntityManager->CreateEntity(Tables[Table]).AsNumber() 
+		? ActiveEditorEntityManager->CreateEntity(Tables[TableHandleAsIndex]).AsNumber()
 		: UE::Editor::DataStorage::InvalidRowHandle;
 }
 
@@ -360,12 +370,13 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorage::AddRow(TableHandle Table,
 	OnCreated.CheckCallable();
 	if (ActiveEditorEntityManager)
 	{
-		checkf(Table < Tables.Num(), TEXT("Attempting to a row to a non-existing table."));
+		const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(Table);
+		checkf(TableHandleAsIndex < Tables.Num(), TEXT("Attempting to a row to a non-existing table."));
 
 		TArray<FMassEntityHandle> Entity;
 		Entity.Reserve(1);
 		TSharedRef<FMassEntityManager::FEntityCreationContext> Context =
-			ActiveEditorEntityManager->BatchCreateEntities(Tables[Table], 1, Entity);
+			ActiveEditorEntityManager->BatchCreateEntities(Tables[TableHandleAsIndex], 1, Entity);
 
 		checkf(!Entity.IsEmpty(), TEXT("Add row tried to create a new row but none were provided by the backend."));
 		RowHandle Result = Entity[0].AsNumber();
@@ -377,11 +388,14 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorage::AddRow(TableHandle Table,
 
 bool UEditorDataStorage::AddRow(RowHandle ReservedRow, TableHandle Table)
 {
+	using namespace UE::Editor::DataStorage;
+
+	const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(Table);
 	checkf(!IsRowAssigned(ReservedRow), TEXT("Attempting to assign a table to row that already has a table assigned."));
-	checkf(Table < Tables.Num(), TEXT("Attempting to add a row to a non-existing table."));
+	checkf(TableHandleAsIndex < Tables.Num(), TEXT("Attempting to add a row to a non-existing table."));
 	if (ActiveEditorEntityManager)
 	{
-		ActiveEditorEntityManager->BuildEntity(FMassEntityHandle::FromNumber(ReservedRow), Tables[Table]);
+		ActiveEditorEntityManager->BuildEntity(FMassEntityHandle::FromNumber(ReservedRow), Tables[TableHandleAsIndex]);
 		return true;
 	}
 	else
@@ -393,13 +407,16 @@ bool UEditorDataStorage::AddRow(RowHandle ReservedRow, TableHandle Table)
 bool UEditorDataStorage::AddRow(RowHandle ReservedRow, TableHandle Table,
 	RowCreationCallbackRef OnCreated)
 {
+	using namespace UE::Editor::DataStorage;
+
 	OnCreated.CheckCallable();
 	if (ActiveEditorEntityManager)
 	{
-		checkf(Table < Tables.Num(), TEXT("Attempting to add a row to a non-existing table."));
+		const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(Table);
+		checkf(TableHandleAsIndex < Tables.Num(), TEXT("Attempting to add a row to a non-existing table."));
 		
 		TSharedRef<FMassEntityManager::FEntityCreationContext> Context =
-			ActiveEditorEntityManager->BatchCreateReservedEntities(Tables[Table], { FMassEntityHandle::FromNumber(ReservedRow) });
+			ActiveEditorEntityManager->BatchCreateReservedEntities(Tables[TableHandleAsIndex], { FMassEntityHandle::FromNumber(ReservedRow) });
 
 		OnCreated(ReservedRow);
 		return true;
@@ -410,15 +427,18 @@ bool UEditorDataStorage::AddRow(RowHandle ReservedRow, TableHandle Table,
 bool UEditorDataStorage::BatchAddRow(
 	TableHandle Table, int32 Count, RowCreationCallbackRef OnCreated)
 {
+	using namespace UE::Editor::DataStorage;
+
 	OnCreated.CheckCallable();
 	if (ActiveEditorEntityManager)
 	{
-		checkf(Table < Tables.Num(), TEXT("Attempting to add multiple rows to a non-existing table."));
+		const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(Table);
+		checkf(TableHandleAsIndex < Tables.Num(), TEXT("Attempting to add multiple rows to a non-existing table."));
 	
 		TArray<FMassEntityHandle> Entities;
 		Entities.Reserve(Count);
 		TSharedRef<FMassEntityManager::FEntityCreationContext> Context = 
-			ActiveEditorEntityManager->BatchCreateEntities(Tables[Table], Count, Entities);
+			ActiveEditorEntityManager->BatchCreateEntities(Tables[TableHandleAsIndex], Count, Entities);
 		
 		for (FMassEntityHandle Entity : Entities)
 		{
@@ -439,10 +459,11 @@ bool UEditorDataStorage::BatchAddRow(TableHandle Table,
 	OnCreated.CheckCallable();
 	if (ActiveEditorEntityManager)
 	{
-		checkf(Table < Tables.Num(), TEXT("Attempting to add multiple rows to a non-existing table."));
+		const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(Table);
+		checkf(TableHandleAsIndex < Tables.Num(), TEXT("Attempting to add multiple rows to a non-existing table."));
 	
 		TSharedRef<FMassEntityManager::FEntityCreationContext> Context =
-			ActiveEditorEntityManager->BatchCreateReservedEntities(Tables[Table], RowsToMassEntitiesConversion(ReservedHandles));
+			ActiveEditorEntityManager->BatchCreateReservedEntities(Tables[TableHandleAsIndex], RowsToMassEntitiesConversion(ReservedHandles));
 
 		for (RowHandle Entity : ReservedHandles)
 		{
@@ -1284,10 +1305,12 @@ TSharedPtr<const UE::Editor::DataStorage::FEnvironment> UEditorDataStorage::GetE
 
 FMassArchetypeHandle UEditorDataStorage::LookupArchetype(UE::Editor::DataStorage::TableHandle InTableHandle) const
 {
-	const uint32 TableIndex = InTableHandle;
-	if (Tables.IsValidIndex(TableIndex))
+	using namespace UE::Editor::DataStorage;
+
+	const int32 TableHandleAsIndex = Private::ConvertTableHandleToIndex(InTableHandle);
+	if (Tables.IsValidIndex(TableHandleAsIndex))
 	{
-		return Tables[TableIndex];
+		return Tables[TableHandleAsIndex];
 	}
 	return FMassArchetypeHandle();
 }
