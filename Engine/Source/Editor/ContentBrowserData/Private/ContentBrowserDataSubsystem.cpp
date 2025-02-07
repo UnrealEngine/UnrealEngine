@@ -206,6 +206,7 @@ void UContentBrowserDataSubsystem::Deinitialize()
 
 	FPackageName::OnContentPathMounted().RemoveAll(this);
 
+	DeactivateAllDataSources();
 	ActiveDataSources.Reset();
 	AvailableDataSources.Reset();
 	ActiveDataSourcesDiscoveringContent.Reset();
