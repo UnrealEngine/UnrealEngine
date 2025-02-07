@@ -72,6 +72,7 @@ struct FAsyncLoadingThreadSettings
 {
 	bool bAsyncLoadingThreadEnabled;
 	bool bAsyncPostLoadEnabled;
+	bool bLooseFileLoadingEnabled;
 
 	FAsyncLoadingThreadSettings();
 

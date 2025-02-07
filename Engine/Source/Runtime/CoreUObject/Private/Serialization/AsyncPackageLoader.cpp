@@ -132,6 +132,7 @@ const FName PrestreamPackageClassNameLoad = FName("PrestreamPackage");
 FAsyncLoadingThreadSettings::FAsyncLoadingThreadSettings()
 	: bAsyncLoadingThreadEnabled(false)
 	, bAsyncPostLoadEnabled(false)
+	, bLooseFileLoadingEnabled(!!WITH_EDITOR)
 {
 #if THREADSAFE_UOBJECTS
 	check(GConfig);
@@ -166,6 +167,12 @@ FAsyncLoadingThreadSettings::FAsyncLoadingThreadSettings()
 	bCommandLineDisable = FParse::Param(FCommandLine::Get(), TEXT("NoAsyncPostLoad"));
 	bCommandLineEnable = FParse::Param(FCommandLine::Get(), TEXT("AsyncPostLoad"));
 	bAsyncPostLoadEnabled = bCommandLineEnable || (bConfigValue && FApp::ShouldUseThreadingForPerformance() && !bCommandLineDisable);
+
+	// By default the editor will look for uncooked files on disk and attempt to load them first
+	bConfigValue = !!WITH_EDITOR;
+	GConfig->GetBool(SectionName, TEXT("s.LooseFileLoadingEnabled"), bConfigValue, GEngineIni);
+	bCommandLineEnable = FParse::Param(FCommandLine::Get(), TEXT("loosefileloading"));
+	bLooseFileLoadingEnabled = bConfigValue || bCommandLineEnable;
 #endif
 }
 
