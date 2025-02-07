@@ -167,6 +167,11 @@ namespace uba
 			return false;
 		}
 
+		virtual bool SupportsIncludeCrawler() const
+		{
+			return false;
+		}
+
 		u32 index = ~0u;
 	};
 

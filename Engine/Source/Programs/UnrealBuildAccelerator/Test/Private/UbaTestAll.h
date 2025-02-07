@@ -69,6 +69,7 @@ namespace uba
 		UBA_TEST(TestStdOutLocal) \
 		UBA_TEST(TestStdOutViaCmd) \
 		UBA_TEST(TestVolumeCache) \
+		UBA_TEST(TestIncludeCrawler) \
 
 
 #define UBA_LINUX_TESTS \

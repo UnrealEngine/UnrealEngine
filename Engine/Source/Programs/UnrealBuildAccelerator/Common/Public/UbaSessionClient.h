@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "UbaIncludeCrawler.h"
 #include "UbaNetwork.h"
 #include "UbaSession.h"
 
@@ -12,6 +13,8 @@ namespace uba
 	struct SessionClientCreateInfo : SessionCreateInfo
 	{
 		SessionClientCreateInfo(Storage& s, NetworkClient& c, LogWriter& writer = g_consoleLogWriter) : SessionCreateInfo(s, writer), client(c) {}
+
+		void Apply(const Config& config);
 
 		NetworkClient& client;
 		StringBuffer<128> name;
@@ -26,6 +29,7 @@ namespace uba
 		bool killRandom = false;
 		bool useStorage = true;
 		bool downloadDetoursLib = true;
+		bool useIncludeCrawler = true;	// IncludeCrawler will go wide and try to prefetch all headers and source files needed by the build
 		Function<void(const ProcessHandle&)> processFinished;
 	};
 
@@ -77,7 +81,8 @@ namespace uba
 		struct InternalProcessStartInfo;
 		struct ModuleInfo;
 
-		bool GetCasKeyForFile(CasKey& out, u32 processId, const StringBufferBase& fileName, const StringKey& fileNameKey);
+		bool CreateFileForRead(CreateFileResponse& out, const StringView& fileName, const StringKey& fileNameKey, u32 processId, const ApplicationRules& rules);
+		bool GetCasKeyForFile(CasKey& out, u32 processId, const StringView& fileName, const StringKey& fileNameKey);
 		bool ReadModules(List<ModuleInfo>& outModules, u32 processId, const tchar* application);
 		bool EnsureBinaryFile(StringBufferBase& out, StringBufferBase& outVirtual, u32 processId, const StringBufferBase& fileName, const StringKey& fileNameKey, const tchar* applicationDir, const u8* loaderPaths, u32 loaderPathsSize);
 		bool WriteBinFile(StringBufferBase& out, const tchar* binaryName, const CasKey& casKey, const KeyToString& applicationDir, u32 fileAttributes);
@@ -99,6 +104,9 @@ namespace uba
 		void SendLogFileToServer(ProcessImpl& pi);
 		void GetLogFileName(StringBufferBase& out, const tchar* logFile, const tchar* arguments, u32 processId);
 		u32 WriteLogLines(BinaryWriter& writer, ProcessImpl& process);
+		void RunIncludeCrawler(ProcessImpl& process);
+		bool ParseDirectoryTable();
+		bool EntryExists(const StringView& path, u32& outTableOffset);
 
 		void ThreadCreateProcessLoop();
 
@@ -124,10 +132,12 @@ namespace uba
 		bool m_shouldSendLogToServer = false;
 		bool m_shouldSendTraceToServer = false;
 		bool m_remoteExecutionEnabled = true;
+		bool m_useIncludeCrawler = false;
 		
 		Atomic<const tchar*> m_terminationReason;
 		Atomic<u64> m_terminationTime;
 		Atomic<u32> m_maxProcessCount;
+		Atomic<float> m_cpuUsage;
 
 		struct ApplicationEnvironment { ReaderWriterLock lock; TString virtualApplication; TString realApplication; };
 		ReaderWriterLock m_handledApplicationEnvironmentsLock;
@@ -165,7 +175,16 @@ namespace uba
 		u64 m_lastPing = 0;
 		u64 m_lastPingSendTime = 0;
 
+		Atomic<u64> m_memAvail;
+		Atomic<u64> m_memTotal;
+
 		UnorderedMap<CasKey, Vector<u8>> m_hostRunCache;
 		ReaderWriterLock m_hostRunCacheLock;
+
+		IncludeCrawler m_includeCrawler;
+		u32 m_dirtableParsedPosition = 0;
+		ReaderWriterLock m_dirVisitedLock;
+		struct DirVisitedEntry { ReaderWriterLock lock; bool handled = false; };
+		UnorderedMap<StringKey, DirVisitedEntry> m_dirVisited;
 	};
 }

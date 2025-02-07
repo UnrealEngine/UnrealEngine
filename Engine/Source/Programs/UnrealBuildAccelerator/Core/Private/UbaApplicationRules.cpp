@@ -115,10 +115,15 @@ namespace uba
 			return fileName.EndsWith(TC(".obj"));
 		}
 
-		virtual bool ShouldDevirtualizeFile(const StringView& fileName, bool& outEscapeSpaces) const
+		virtual bool ShouldDevirtualizeFile(const StringView& fileName, bool& outEscapeSpaces) const override
 		{
 			outEscapeSpaces = false;
 			return fileName.EndsWith(TC(".dep.json"));
+		}
+
+		virtual bool SupportsIncludeCrawler() const override
+		{
+			return true;
 		}
 	};
 
@@ -280,20 +285,25 @@ namespace uba
 			return true;
 		}
 
-		virtual bool StoreFileCompressed(const StringView& fileName) const
+		virtual bool StoreFileCompressed(const StringView& fileName) const override
 		{
 			return IsCompressedObjFile(fileName) || fileName.EndsWith(TC(".o"));
 		}
 
-		virtual bool ShouldExtractSymbols(const StringView& fileName) const
+		virtual bool ShouldExtractSymbols(const StringView& fileName) const override
 		{
 			return fileName.EndsWith(TC(".obj")) || fileName.EndsWith(TC(".o"));
 		}
 
-		virtual bool ShouldDevirtualizeFile(const StringView& fileName, bool& outEscapeSpaces) const
+		virtual bool ShouldDevirtualizeFile(const StringView& fileName, bool& outEscapeSpaces) const override
 		{
 			outEscapeSpaces = true;
 			return fileName.EndsWith(TC(".d"));
+		}
+
+		virtual bool SupportsIncludeCrawler() const override
+		{
+			return true;
 		}
 	};
 
@@ -494,17 +504,17 @@ namespace uba
 			return true;
 		}
 
-		virtual bool StoreFileCompressed(const StringView& fileName) const
+		virtual bool StoreFileCompressed(const StringView& fileName) const override
 		{
 			return fileName.EndsWith(TC(".obj"));
 		}
 
-		virtual bool ShouldExtractSymbols(const StringView& fileName) const
+		virtual bool ShouldExtractSymbols(const StringView& fileName) const override
 		{
 			return fileName.EndsWith(TC(".obj")) || fileName.EndsWith(TC(".o"));
 		}
 
-		virtual bool ShouldDevirtualizeFile(const StringView& fileName, bool& outEscapeSpaces) const
+		virtual bool ShouldDevirtualizeFile(const StringView& fileName, bool& outEscapeSpaces) const override
 		{
 			return fileName.EndsWith(TC(".ispc.txt"));
 		}
@@ -560,7 +570,7 @@ namespace uba
 			return file.Contains(TC(".uba."));
 		}
 
-		virtual bool AllowDetach() const
+		virtual bool AllowDetach() const override
 		{
 			return true;
 		}
@@ -574,7 +584,7 @@ namespace uba
 				|| fileName.EndsWith(TC(".exp"));
 		}
 
-		virtual bool StoreFileCompressed(const StringView& fileName) const
+		virtual bool StoreFileCompressed(const StringView& fileName) const override
 		{
 			return fileName.EndsWith(TC(".obj")); // Extra obj file for msvc
 		}

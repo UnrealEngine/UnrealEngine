@@ -2,6 +2,7 @@
 
 #include "UbaSessionClient.h"
 #include "UbaApplicationRules.h"
+#include "UbaConfig.h"
 #include "UbaNetworkClient.h"
 #include "UbaNetworkMessage.h"
 #include "UbaProcess.h"
@@ -15,6 +16,17 @@
 
 namespace uba
 {
+	void SessionClientCreateInfo::Apply(const Config& config)
+	{
+		SessionCreateInfo::Apply(config);
+
+		if (const ConfigTable* table = config.GetTable(TC("Session")))
+		{
+			table->GetValueAsBool(useIncludeCrawler, TC("UseIncludeCrawler"));
+		}
+	}
+
+
 	struct SessionClient::ModuleInfo
 	{
 		ModuleInfo(const tchar* n, const CasKey& c, u32 a) : name(n), casKey(c), attributes(a), done(true) {}
@@ -32,6 +44,7 @@ namespace uba
 	,	m_waitToSendEvent(false)
 	,	m_loop(true)
 	,	m_allowSpawn(true)
+	,	m_includeCrawler(m_logger, m_client)
 	{
 		m_maxProcessCount = info.maxProcessCount;
 		m_dedicated = info.dedicated;
@@ -44,6 +57,8 @@ namespace uba
 		m_memWaitLoadPercent = info.memWaitLoadPercent;
 		m_memKillLoadPercent = info.memKillLoadPercent;
 		m_processFinished = info.processFinished;
+
+		m_useIncludeCrawler = info.useIncludeCrawler;
 
 		m_processIdCounter = ~0u / 2; // We set this value to a very high value.. because it will be used by child processes and we don't want id from server and child process id to collide
 
@@ -64,6 +79,65 @@ namespace uba
 		m_nameToHashTableMem.Init(NameToHashMemSize);
 
 		Create(info);
+
+
+
+		if (m_useIncludeCrawler)
+			m_includeCrawler.Init([this](const StringView& fileName, u32& outAttr) // FileExists
+				{
+					u32 tableOffset = 0;
+					if (!EntryExists(fileName, tableOffset))
+						return false;
+					if ((tableOffset & 0x80000000) != 0)
+						return false;
+					BinaryReader reader(m_directoryTableMem, tableOffset, m_directoryTableMemPos);
+					reader.SkipString();
+					outAttr = reader.ReadFileAttributes();
+					return true;
+				},
+			[this](const StringView& path, const IncludeCrawler::FileFunc& fileFunc) // TraverseFilesFunc
+				{
+					u32 tableOffset = 0;
+					if (!EntryExists(path, tableOffset))
+						return;
+					if ((tableOffset & 0x80000000) == 0)
+						return;
+					tableOffset &= ~0x80000000;
+
+					// This is not entirely correct since files could be added while uba is running.. but since this is only used for includes that
+					// we know are created before uba started we're good.. and there should be no new files added to those dirs causing table offset to be chained
+					BinaryReader reader(m_directoryTableMem, tableOffset, m_directoryTableMemPos);
+					while (true)
+					{
+						u32 prevTableOffset = u32(reader.Read7BitEncoded());
+						if (!prevTableOffset)
+							break;
+						reader.SetPosition(prevTableOffset);
+					}
+
+					u32 dirAttr = reader.ReadFileAttributes();
+					if (!dirAttr)
+						return;
+					reader.ReadVolumeSerial();
+					reader.ReadFileIndex();
+					u64 itemCount = reader.Read7BitEncoded();
+					while (itemCount--)
+					{
+						StringBuffer<> fileName;
+						reader.ReadString(fileName);
+						if (CaseInsensitiveFs)
+							fileName.MakeLower();
+						u32 attr = reader.ReadFileAttributes();
+						bool isDir = IsDirectory(attr);
+						fileFunc(fileName, isDir);
+						reader.ReadVolumeSerial();
+						reader.ReadFileIndex();
+						if (isDir)
+							continue;
+						reader.ReadFileTime();
+						reader.ReadFileSize();
+					}
+				});
 	}
 
 	SessionClient::~SessionClient()
@@ -142,7 +216,7 @@ namespace uba
 		return res;
 	}
 
-	bool SessionClient::GetCasKeyForFile(CasKey& out, u32 processId, const StringBufferBase& fileName, const StringKey& fileNameKey)
+	bool SessionClient::GetCasKeyForFile(CasKey& out, u32 processId, const StringView& fileName, const StringKey& fileNameKey)
 	{
 		TimerScope waitTimer(Stats().waitGetFileMsg);
 		SCOPED_WRITE_LOCK(m_nameToHashLookupLock, lock);
@@ -282,39 +356,30 @@ namespace uba
 		KeyToString keyStr(ToStringKeyLower(applicationDir));
 
 		Atomic<bool> success = true;
-		Atomic<u32> handledCount;
 
-		for (auto& m : modules)
-		{
-			m_client.AddWork([&handledCount, &m, this, &success, &keyStr](const WorkContext&)
+		m_client.ParallelFor(u32(modules.size()), modules, [&](auto& it)
+			{
+				auto& m = *it;
+				TrackWorkScope tws(m_client, AsView(TC("FetchModule")), ColorWork);
+				tws.AddHint(m.name);
+
+				auto g = MakeGuard([&]() { m.done.Set(); });
+				CasKey newCasKey;
+				bool storeUncompressed = true;
+				u64 fileSize;
+				const tchar* moduleName = m.name.c_str();
+				if (!RetrieveCasFile(newCasKey, fileSize, m.casKey, moduleName, storeUncompressed))
 				{
-					++handledCount;
-					auto g = MakeGuard([&]() { m.done.Set(); });
-					CasKey newCasKey;
-					bool storeUncompressed = true;
-					u64 fileSize;
-					const tchar* moduleName = m.name.c_str();
-					if (!RetrieveCasFile(newCasKey, fileSize, m.casKey, moduleName, storeUncompressed))
-					{
-						m_logger.Error(TC("Casfile not found for %s (%s)"), moduleName, CasKeyString(m.casKey).str);
-						success = false;
-						return;
-					}
-					if (const tchar* lastSeparator = TStrrchr(moduleName, PathSeparator))
-						moduleName = lastSeparator + 1;
-					StringBuffer<MaxPath> temp;
-					if (!WriteBinFile(temp, moduleName, newCasKey, keyStr, m.attributes))
-						success = false;
-				}, 1, TC("EnsureApp"));
-		}
-
-		while (handledCount < modules.size())
-			m_client.DoWork();
-
-		// Wait for all to be done
-		for (auto& m : modules)
-			if (!m.done.IsSet(10 * 60 * 1000)) // 10 minutes is a very long time
-				return m_logger.Error(TC("Timed out while waiting for application cas files to be downloaded"));
+					m_logger.Error(TC("Casfile not found for %s (%s)"), moduleName, CasKeyString(m.casKey).str);
+					success = false;
+					return;
+				}
+				if (const tchar* lastSeparator = TStrrchr(moduleName, PathSeparator))
+					moduleName = lastSeparator + 1;
+				StringBuffer<MaxPath> temp;
+				if (!WriteBinFile(temp, moduleName, newCasKey, keyStr, m.attributes))
+					success = false;
+			}, AsView(TC("FetchModule")), true);
 
 		if (!success)
 			return false;
@@ -334,6 +399,8 @@ namespace uba
 
 	bool SessionClient::ReadModules(List<ModuleInfo>& outModules, u32 processId, const tchar* application)
 	{
+		TrackWorkScope tws(m_client, AsView(TC("ReadModules")), ColorWork);
+
 		StackBinaryReader<16*1024> reader;
 		{
 			StackBinaryWriter<256> writer;
@@ -438,24 +505,29 @@ namespace uba
 		}
 		#endif
 
-
-
 		if (RootsHandle rootsHandle = process.GetStartInfo().rootsHandle)
 			if (!SendRootsHandle(rootsHandle))
 				return false;
+
+		RunIncludeCrawler(process);
+
 		return true;
 	}
 
 	bool SessionClient::CreateFile(CreateFileResponse& out, const CreateFileMessage& msg)
 	{
-		const StringBufferBase& fileName = msg.fileName;
-		StringKey fileNameKey = msg.fileNameKey;
-
 		if ((msg.access & FileAccess_Write) != 0)
 			return Session::CreateFile(out, msg);
-	
+
+		TrackWorkScope tws(m_client, AsView(TC("CreateFile")), ColorWork);
+		tws.AddHint(msg.fileName);
+		return CreateFileForRead(out, msg.fileName, msg.fileNameKey, msg.process.m_id, *msg.process.m_startInfo.rules);
+	}
+
+	bool SessionClient::CreateFileForRead(CreateFileResponse& out, const StringView& fileName, const StringKey& fileNameKey, u32 processId, const ApplicationRules& rules)
+	{
 		CasKey casKey;
-		if (!GetCasKeyForFile(casKey, msg.process.m_id, fileName, fileNameKey))
+		if (!GetCasKeyForFile(casKey, processId, fileName, fileNameKey))
 			return false;
 
 		// Not finding a file is a valid path. Some applications try with a path and if fails try another path
@@ -497,7 +569,7 @@ namespace uba
 				if (m_useStorage || memoryMapAlignment == 0)
 				{
 					bool storeUncompressed = memoryMapAlignment == 0;
-					bool allowProxy = msg.process.m_startInfo.rules->AllowStorageProxy(fileName);
+					bool allowProxy = rules.AllowStorageProxy(fileName);
 					if (!RetrieveCasFile(newCasKey, fileSize, casKey, fileName.data, storeUncompressed, allowProxy))
 						return m_logger.Error(TC("Error retrieving cas entry %s (%s)"), CasKeyString(casKey).str, fileName.data);
 
@@ -528,7 +600,7 @@ namespace uba
 						casKey = AsCompressed(casKey, false);
 						entry.handled = true;
 						Storage::RetrieveResult result;
-						bool allowProxy = msg.process.m_startInfo.rules->AllowStorageProxy(fileName);
+						bool allowProxy = rules.AllowStorageProxy(fileName);
 						if (!m_storage.RetrieveCasFile(result, casKey, fileName.data, &m_fileMappingBuffer, memoryMapAlignment, allowProxy))
 							return m_logger.Error(TC("Error retrieving cas entry %s (%s)"), CasKeyString(casKey).str, fileName.data);
 						entry.success = true;
@@ -578,7 +650,7 @@ namespace uba
 					fileSize = map.size;
 					newName.Clear().Append(map.name);
 				}
-				else if (!IsRarelyRead(msg.process, fileName))
+				else if (!rules.IsRarelyRead(fileName))
 				{
 					AddFileMapping(fileNameKey, fileName.data, newName.data, fileSize);
 				}
@@ -913,6 +985,7 @@ namespace uba
 
 	bool SessionClient::GetListDirectoryInfo(ListDirectoryResponse& out, const StringView& dirName, const StringKey& dirKey)
 	{
+		TrackWorkScope tws(m_client, AsView(TC("GetListDir")), ColorWork);
 		StackBinaryWriter<1024> writer;
 		NetworkMessage msg(m_client, ServiceId, SessionMessageType_ListDirectory, writer);
 		writer.WriteU32(m_sessionId);
@@ -1312,6 +1385,7 @@ namespace uba
 		StackBinaryReader<SendMaxSize> reader;
 
 		{
+			TrackWorkScope tws(m_client, AsView(TC("RequestProcesses")), ColorWork);
 			StackBinaryWriter<32> writer;
 			NetworkMessage msg(m_client, ServiceId, SessionMessageType_ProcessAvailable, writer);
 			writer.WriteU32(m_sessionId);
@@ -1362,6 +1436,7 @@ namespace uba
 
 				m_client.AddWork([knownInputKey, allowProxy, this](const WorkContext&)
 					{
+						TrackWorkScope tws(m_client, StringBuffer<>().Appendf(TC("KnownInput")), ColorWork);
 						Storage::RetrieveResult result;
 						bool res = m_storage.RetrieveCasFile(result, knownInputKey, TC("KnownInput"), nullptr, 1, allowProxy);
 						(void)res;
@@ -1453,6 +1528,7 @@ namespace uba
 
 	bool SessionClient::SendUpdateDirectoryTable(StackBinaryReader<SendMaxSize>& reader)
 	{
+		TrackWorkScope tws(m_client, AsView(TC("UpdateDir")), ColorWork);
 		UBA_ASSERT(reader.GetPosition() == 0);
 		StackBinaryWriter<32> writer;
 		NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetDirectoriesFromServer, writer);
@@ -1464,6 +1540,7 @@ namespace uba
 
 	bool SessionClient::SendUpdateNameToHashTable(StackBinaryReader<SendMaxSize>& reader)
 	{
+		TrackWorkScope tws(m_client, AsView(TC("UpdateHashTable")), ColorWork);
 		StackBinaryWriter<32> writer;
 		NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetNameToHashFromServer, writer);
 		writer.WriteU32(~u32(0));
@@ -1483,6 +1560,7 @@ namespace uba
 			return;
 
 		float cpuLoad = UpdateCpuLoad();
+		m_cpuUsage = cpuLoad;
 
 		StackBinaryWriter<128> writer;
 		NetworkMessage msg(m_client, ServiceId, SessionMessageType_Ping, writer);
@@ -1590,6 +1668,19 @@ namespace uba
 
 	void SessionClient::ThreadCreateProcessLoop()
 	{
+		// Ask for dir and hash table straight away to minimize latency
+		m_client.AddWork([this](const WorkContext&)
+			{
+				StackBinaryReader<SendMaxSize> reader;
+				SendUpdateDirectoryTable(reader);
+			}, 1, TC("InitGetDirTable"), ColorWork);
+		m_client.AddWork([this](const WorkContext&)
+			{
+				StackBinaryReader<SendMaxSize> reader;
+				SendUpdateNameToHashTable(reader);
+			}, 1, TC("InitGetHashTable"), ColorWork);
+
+
 		struct ProcessRec
 		{
 			ProcessRec(ProcessImpl* impl) : handle(impl) {}
@@ -1609,6 +1700,8 @@ namespace uba
 		u64 memAvail;
 		u64 memTotal;
 		GetMemoryInfo(memAvail, memTotal);
+		m_memAvail = memAvail;
+		m_memTotal = memTotal;
 
 		SendPing(memAvail, memTotal);
 
@@ -1661,6 +1754,7 @@ namespace uba
 			}
 		};
 
+		Vector<InternalProcessStartInfo> startInfos;
 
 		while (m_loop)
 		{
@@ -1670,6 +1764,9 @@ namespace uba
 			FlushDeadProcesses();
 
 			GetMemoryInfo(memAvail, memTotal);
+			m_memAvail = memAvail;
+			m_memTotal = memTotal;
+
 			if (memAvail < memRequiredFree)
 			{
 				for (auto it = activeProcesses.rbegin(); it != activeProcesses.rend(); ++it)
@@ -1707,8 +1804,11 @@ namespace uba
 				}
 
 				if (!firstCall)
+				{
 					GetMemoryInfo(memAvail, memTotal);
-
+					m_memAvail = memAvail;
+					m_memTotal = memTotal;
+				}
 				if (memAvail < memRequiredToSpawn)
 				{
 					if (waitForMemoryPressureStartTime == 0)
@@ -1730,7 +1830,8 @@ namespace uba
 					availableWeight = Min(availableWeight, 1.0f);
 				}
 
-				Vector<InternalProcessStartInfo> startInfos;
+				startInfos.clear();
+
 				if (!SendProcessAvailable(startInfos, availableWeight))
 				{
 					m_loop = false;
@@ -1990,6 +2091,128 @@ namespace uba
 			++logLineCount;
 		}
 		return logLineCount;
+	}
+
+	void SessionClient::RunIncludeCrawler(ProcessImpl& process)
+	{
+		if (!m_useIncludeCrawler)
+			return;
+
+		auto& startInfo = process.GetStartInfo();
+		if (!startInfo.rules->SupportsIncludeCrawler())
+			return;
+
+		const tchar* at = TStrchr(startInfo.arguments, '@');
+		if (!at)
+			return;
+
+		auto CreateFileFunc = [this, processId = process.GetId(), rules = startInfo.rules](const StringView& fileName, const IncludeCrawler::AccessFileFunc& func)
+			{
+				CreateFileResponse out;
+				{
+					TrackWorkScope tws(m_client, AsView(TC("CrawlFile")), ColorWork);
+					tws.AddHint(fileName);
+
+					if (!CreateFileForRead(out, fileName, ToStringKey(fileName), processId, *rules))
+						return false;
+				}
+
+				if (out.fileName[0] == '^')
+				{
+					MappedView view = m_fileMappingBuffer.MapView(out.fileName, out.size, fileName.data);
+					if (view.memory)
+					{
+						bool res = func(view.memory, out.size);
+						m_fileMappingBuffer.UnmapView(view, fileName.data);
+						return res;
+					}
+					else
+						m_logger.Warning(TC("Failed to open %s"), out.fileName.data);
+				}
+				else
+				{
+					FileAccessor fa(m_logger, out.fileName.data);
+					if (fa.OpenMemoryRead(0, false))
+						return func(fa.GetData(), fa.GetSize());
+					else
+						m_logger.Warning(TC("Failed to open %s"), out.fileName.data);
+				}
+				return true;
+			};
+
+		auto DevirtualizePathFunc = [this, rootsHandle = startInfo.rootsHandle](StringBufferBase& inOut)
+			{
+				return DevirtualizePath(inOut, rootsHandle);
+			};
+
+		m_includeCrawler.Add(at + 1, startInfo.workingDir, CreateFileFunc, DevirtualizePathFunc, startInfo.application, startInfo.rules);
+	}
+
+	bool SessionClient::ParseDirectoryTable()
+	{
+		SCOPED_WRITE_LOCK(m_directoryTable.m_lookupLock, lock);
+		SCOPED_READ_LOCK(m_directoryTable.m_memoryLock, lock2);
+		u32 newMemPosition = m_directoryTable.m_memorySize;
+		lock2.Leave();
+		if (newMemPosition == m_dirtableParsedPosition)
+			return false;
+		m_directoryTable.ParseDirectoryTableNoLock(m_dirtableParsedPosition, newMemPosition);
+		m_dirtableParsedPosition = newMemPosition;
+		return true;
+	}
+
+	bool SessionClient::EntryExists(const StringView& path, u32& outTableOffset)
+	{
+		StringKey key;
+		if (path.data[path.count - 1] == PathSeparator)
+			key = ToStringKey(path.data, path.count - 1);
+		else
+			key = ToStringKey(path);
+
+		u32 tableOffset = 0;
+		DirectoryTable::Exists exists = m_directoryTable.EntryExists(key, path, true, &tableOffset);
+		if (exists == DirectoryTable::Exists_Maybe)
+		{
+			if (ParseDirectoryTable())
+			{
+				exists = m_directoryTable.EntryExists(key, path, true, &tableOffset);
+			}
+
+			if (exists == DirectoryTable::Exists_Maybe)
+			{
+				StringBuffer<> dirName;
+				if (const tchar* lastSeparator = TStrrchr(path.data, PathSeparator))
+					dirName.Append(path.data, lastSeparator - path.data);
+				
+				StringKey dirKey = ToStringKey(dirName);
+
+				{	// Optimization to reduce number of messages
+					SCOPED_WRITE_LOCK(m_dirVisitedLock, l);
+					DirVisitedEntry& entry = m_dirVisited[dirKey];
+					l.Leave();
+				
+					SCOPED_WRITE_LOCK(entry.lock, l2);
+					if (!entry.handled)
+					{
+						ListDirectoryResponse out;
+						if (!GetListDirectoryInfo(out, dirName, dirKey))
+							return false;
+						ParseDirectoryTable();
+						entry.handled = true;
+					}
+				}
+
+				exists = m_directoryTable.EntryExists(key, path, true, &tableOffset);
+			}
+		}
+		if (exists == DirectoryTable::Exists_No)
+			return false;
+
+		UBA_ASSERT(exists != DirectoryTable::Exists_Maybe);
+
+		outTableOffset = tableOffset;
+
+		return true;
 	}
 
 	bool SessionClient::AllocFailed(Process& process, const tchar* allocType, u32 error)
@@ -2352,7 +2575,6 @@ namespace uba
 
 	void SessionClient::TraceSessionUpdate()
 	{
-		float cpuLoad = 0.0f;//UpdateCpuLoad();
 		u64 send;
 		u64 recv;
 		if (auto backend = m_client.GetFirstConnectionBackend())
@@ -2364,10 +2586,8 @@ namespace uba
 			recv = m_client.GetTotalRecvBytes();
 			send = m_client.GetTotalSentBytes();
 		}
-		u64 memAvail = 0;//m_memAvail;
-		u64 memTotal = 0;//m_memTotal;
 
 		// send and recv are swapped on purpose because that is how visualizer is visualizing 
-		m_trace.SessionUpdate(0, 0, send, recv, 0, memAvail, memTotal, cpuLoad);
+		m_trace.SessionUpdate(0, 0, send, recv, m_lastPing, m_memAvail, m_memTotal, m_cpuUsage);
 	}
 }
