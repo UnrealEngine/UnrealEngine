@@ -236,7 +236,7 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::AttachTiles(ARecastNavMesh& NavMesh
 			{
 				if (TileData.TileRawData->RawData == nullptr)
 				{
-					UE_LOG(LogNavigation, Warning, TEXT("Null rawdata. This can be caused by the reuse of unloaded sublevels. 's.ForceGCAfterLevelStreamedOut 1' can be used until this gets fixed."));
+					UE_LOG(LogNavigation, Warning, TEXT("Null rawdata. This can be caused by the reuse of unloaded sublevels. 'LevelStreaming.ShouldReuseUnloadedButStillAroundLevels 0' can be used until this gets fixed."));
 					continue;
 				}
 				
@@ -374,7 +374,10 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::DetachTiles(ARecastNavMesh& NavMesh
 		}
 
 		TArray<const dtMeshTile*> ExtraMeshTiles;
-		const bool bIsDynamic = NavMesh.SupportsRuntimeGeneration();
+		check(NavMesh.GetWorld());
+		const bool bIsGameWorld = NavMesh.GetWorld()->IsGameWorld();
+		// Whether the navmesh is fully dynamic and supports rebuild from geometry. This allows for Dynamic Modifiers Only navmesh to take ownership of tiles on every layer when at the same XY location
+		const bool bIsDynamic = bIsGameWorld && NavMesh.GetRuntimeGenerationMode() == ERuntimeGenerationType::Dynamic;
 		
 		for (FRecastTileData& TileData : Tiles)
 		{
