@@ -83,17 +83,34 @@ namespace UE::StructUtils::Private
 	{
 		FPropertyBagContainerTypes ContainerTypes;
 
-		while (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InSourceProperty))
+		while (InSourceProperty)
 		{
-			if (ContainerTypes.Add(EPropertyBagContainerType::Array))
+			if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InSourceProperty))
 			{
-				InSourceProperty = CastField<FArrayProperty>(ArrayProperty->Inner);
+				if (ContainerTypes.Add(EPropertyBagContainerType::Array))
+				{
+					InSourceProperty = ArrayProperty->Inner;
+					continue;
+				}
+				else // we reached the nested containers limit
+				{
+					ContainerTypes.Reset();
+				}
 			}
-			else // we reached the nested containers limit
+			if (const FSetProperty* SetProperty = CastField<FSetProperty>(InSourceProperty))
 			{
-				ContainerTypes.Reset();
-				break;
+				if (ContainerTypes.Add(EPropertyBagContainerType::Set))
+				{
+					InSourceProperty = SetProperty->ElementProp;
+					continue;
+				}
+				else // we reached the nested containers limit
+				{
+					ContainerTypes.Reset();
+				}
 			}
+			
+			InSourceProperty = nullptr;
 		}
 
 		return ContainerTypes;
@@ -178,6 +195,11 @@ namespace UE::StructUtils::Private
 			return GetValueTypeFromProperty(ArrayProperty->Inner);	
 		}
 
+		if (const FSetProperty* SetProperty = CastField<FSetProperty>(InSourceProperty))
+		{
+			return GetValueTypeFromProperty(SetProperty->ElementProp);
+		}
+
 		return EPropertyBagPropertyType::None;
 	}
 
@@ -221,6 +243,11 @@ namespace UE::StructUtils::Private
 		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InSourceProperty))
 		{
 			return GetValueTypeObjectFromProperty(ArrayProperty->Inner);
+		}
+
+		if (const FSetProperty* SetProperty = CastField<FSetProperty>(InSourceProperty))
+		{
+			return GetValueTypeObjectFromProperty(SetProperty->ElementProp);
 		}
 
 		return nullptr;
