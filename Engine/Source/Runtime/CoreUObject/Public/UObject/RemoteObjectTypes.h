@@ -20,6 +20,10 @@ struct FRemoteServerId
 	{
 		checkf(Id < (1 << 10), TEXT("Remote server id can only be a 10-bit value, got: %u"), Id);
 	}
+	uint32 GetIdNumber() const
+	{
+		return Id;
+	}
 	FString ToString() const
 	{
 		return FString::FromInt(Id);
@@ -114,6 +118,11 @@ public:
 		return *this != FRemoteObjectId();
 	}
 
+	FORCEINLINE uint64 GetIdNumber() const
+	{
+		return Id;
+	}
+	
 	FORCEINLINE FRemoteServerId GetServerId() const
 	{
 		return FRemoteServerId(ServerId);

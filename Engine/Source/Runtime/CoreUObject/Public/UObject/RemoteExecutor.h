@@ -26,6 +26,10 @@ struct FRemoteTransactionId
 	bool operator==(const FRemoteTransactionId& Rhs) const { return Id == Rhs.Id; }
 	bool operator!=(const FRemoteTransactionId& Rhs) const { return Id != Rhs.Id; }
 
+	uint32 GetIdNumber() const
+	{
+		return Id;
+	}
 	bool IsValid() const
 	{
 		return Id != 0;
