@@ -103,6 +103,8 @@ namespace Jupiter
 				options.AddDefaultPolicy(policy =>
 				{
 					policy.AllowAnyOrigin();
+					policy.AllowAnyHeader();
+					policy.AllowAnyMethod();
 				});
 			});
 
