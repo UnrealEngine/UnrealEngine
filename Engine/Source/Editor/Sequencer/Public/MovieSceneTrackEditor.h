@@ -165,7 +165,7 @@ public:
 	}
 
 	/** @return The sequencer bound to this handler */
-	const TSharedPtr<ISequencer> GetSequencer() const;
+	TSharedPtr<ISequencer> GetSequencer() const;
 
 public:
 
@@ -208,7 +208,7 @@ protected:
 private:
 
 	/** The sequencer bound to this handler.  Used to access movie scene and time info during auto-key */
-	TWeakPtr<ISequencer> Sequencer;
+	TWeakPtr<ISequencer> WeakSequencerPtr;
 
 	/** The key time to use during a multi key operation. Only used if bKeying is true */
 	static TOptional<FFrameNumber> NextKeyTime;

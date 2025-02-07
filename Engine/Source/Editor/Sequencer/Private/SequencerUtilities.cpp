@@ -311,8 +311,8 @@ void FSequencerUtilities::PopulateMenu_CreateNewSection(FMenuBuilder& MenuBuilde
 	
 	auto CreateNewSection = [Track, InSequencer, RowIndex](EMovieSceneBlendType BlendType)
 	{
-		TSharedPtr<ISequencer> Sequencer = InSequencer.Pin();
-		if (!Sequencer.IsValid())
+		TSharedPtr<ISequencer> Sequencer = InSequencer.IsValid() ? InSequencer.Pin() : nullptr;
+		if (!Sequencer)
 		{
 			return;
 		}
