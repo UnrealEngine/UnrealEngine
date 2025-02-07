@@ -229,7 +229,7 @@ public:
 		}
 		return true;
 	}
-
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bool CompressBaseImageTiled(
 		const FImage* Images,
 		uint32 NumImages,
@@ -283,6 +283,7 @@ public:
 
 		return GetBaseFormatObject(BuildSettings.TextureFormatName)->ReleaseTiling(BuildSettings, TilerSettings);
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
 	virtual FCbObject ExportGlobalFormatConfig(const FTextureBuildSettings& BuildSettings) const override

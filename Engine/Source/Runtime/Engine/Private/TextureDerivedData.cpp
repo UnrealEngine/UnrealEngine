@@ -990,10 +990,12 @@ static void FinalizeBuildSettingsForLayer(
 
 			// Shared linear encoding can only work if the base texture format does not expect to
 			// do the tiling itself (SupportsTiling == false).
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (ChildTextureFormat && OutSettings.BaseTextureFormat->SupportsTiling() == false)
 			{
 				OutSettings.Tiler = ChildTextureFormat->GetTiler();
 			}
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
