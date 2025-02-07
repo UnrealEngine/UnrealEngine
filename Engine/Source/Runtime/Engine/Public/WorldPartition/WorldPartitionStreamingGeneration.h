@@ -75,6 +75,7 @@ public:
 	ENGINE_API void SetForcedNonSpatiallyLoaded();
 	ENGINE_API void SetForcedNoRuntimeGrid();
 	ENGINE_API void SetForcedNoDataLayers();
+	ENGINE_API void SetRuntimeGrid(FName InRuntimeGrid);
 	ENGINE_API void SetRuntimeDataLayerInstanceNames(const FDataLayerInstanceNames& InRuntimeDataLayerInstanceNames);
 	ENGINE_API void SetRuntimeReferences(const TArray<FGuid>& InRuntimeReferences);
 	ENGINE_API void SetEditorReferences(const TArray<FGuid>& InEditorReferences);
@@ -114,6 +115,7 @@ private:
 	// Used by GetDataLayerInstanceNames() to avoid returning a copy
 	mutable FDataLayerInstanceNames LastReturnedDataLayerInstanceNames; 
 
+	TOptional<FName> ResolvedRuntimeGrid;
 	TOptional<FDataLayerInstanceNames> ResolvedDataLayerInstanceNames;
 	TOptional<FDataLayerInstanceNames> RuntimeDataLayerInstanceNames;
 	TOptional<TArray<FGuid>> RuntimeReferences;

@@ -1689,6 +1689,11 @@ void UWorldPartitionRuntimeSpatialHash::FlushStreamingContent()
 	StreamingGrids.Empty();
 }
 
+FName UWorldPartitionRuntimeSpatialHash::GetDefaultGrid() const
+{
+	return Grids.Num() ? Grids[0].GridName : NAME_None;
+}
+
 bool UWorldPartitionRuntimeSpatialHash::IsValidGrid(FName GridName, const UClass* ActorClass) const
 {
 	// We always consider grids from auto-generated HLODs to be valid

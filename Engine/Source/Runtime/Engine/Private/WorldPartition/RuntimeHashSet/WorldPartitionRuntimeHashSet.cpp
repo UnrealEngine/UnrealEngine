@@ -296,6 +296,11 @@ void UWorldPartitionRuntimeHashSet::FlushStreamingContent()
 	UpdateRuntimeDataGridMap();
 }
 
+FName UWorldPartitionRuntimeHashSet::GetDefaultGrid() const
+{
+	return RuntimePartitions.Num() ? RuntimePartitions[0].Name : NAME_None;
+}
+
 bool UWorldPartitionRuntimeHashSet::IsValidGrid(FName GridName, const UClass* ActorClass) const
 {
 	return GridName.IsNone() || !!ResolveRuntimePartition(GridName);
