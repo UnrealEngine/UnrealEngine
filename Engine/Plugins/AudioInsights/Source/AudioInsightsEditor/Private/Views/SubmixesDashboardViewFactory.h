@@ -38,6 +38,8 @@ namespace UE::Audio::Insights
 
 		virtual void OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo) override;
 
+		void HandleOnAudioDeviceDestroyed(::Audio::FDeviceId InAudioDeviceId);
+
 		TMap<const TWeakObjectPtr<USoundSubmix>, bool> SubmixCheckboxCheckedStates;
 	};
 } // namespace UE::Audio::Insights

@@ -102,11 +102,16 @@ namespace UE::Audio::Insights
 				.AutoWidth()
 				[
 					SNew(SCheckBox)
+					.IsChecked_Lambda([this, SoundSubmix]()
+					{
+						const bool* FoundSubmixCheckedState = SubmixCheckboxCheckedStates.Find(SoundSubmix);
+						return FoundSubmixCheckedState && *FoundSubmixCheckedState == true ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
 					.OnCheckStateChanged_Lambda([this, SoundSubmix](ECheckBoxState NewState)
 					{
-						if (bool* FoundSubmix = SubmixCheckboxCheckedStates.Find(SoundSubmix))
+						if (bool* FoundSubmixCheckedState = SubmixCheckboxCheckedStates.Find(SoundSubmix))
 						{
-							(*FoundSubmix) = NewState == ECheckBoxState::Checked;
+							*FoundSubmixCheckedState = NewState == ECheckBoxState::Checked;
 						}
 
 						OnSubmixItemChecked.Broadcast(NewState == ECheckBoxState::Checked, SoundSubmix);
@@ -174,6 +179,8 @@ namespace UE::Audio::Insights
 	{
 		if (!DashboardWidget.IsValid())
 		{
+			FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.AddSP(this, &FSubmixesDashboardViewFactory::HandleOnAudioDeviceDestroyed);
+
 			DashboardWidget = FTraceTableDashboardViewFactory::MakeWidget(OwnerTab, SpawnTabArgs);
 
 			if (FilteredEntriesListView.IsValid())
@@ -281,6 +288,11 @@ namespace UE::Audio::Insights
 				OnSubmixSelectionChanged.Broadcast(SoundSubmixWeakObjectPtr);
 			}
 		}
+	}
+
+	void FSubmixesDashboardViewFactory::HandleOnAudioDeviceDestroyed(::Audio::FDeviceId InAudioDeviceId)
+	{
+		SubmixCheckboxCheckedStates.Empty();
 	}
 } // namespace UE::Audio::Insights
 #undef LOCTEXT_NAMESPACE
