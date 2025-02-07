@@ -5144,7 +5144,7 @@ void UAnimSequence::CacheDerivedDataForPlatform(const ITargetPlatform* TargetPla
 {
 	const FIoHash KeyHash = BeginCacheDerivedData(TargetPlatform);
 	EndCacheDerivedData(KeyHash);
-	check(HasCompressedDataForHash(KeyHash));
+	check(KeyHash.IsZero() || HasCompressedDataForHash(KeyHash));
 }
 
 FFrameRate UAnimSequence::GetTargetSamplingFrameRate(const ITargetPlatform* InPlatform) const
