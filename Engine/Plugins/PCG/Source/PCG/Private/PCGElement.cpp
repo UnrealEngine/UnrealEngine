@@ -449,7 +449,9 @@ bool IPCGElement::ConvertInputsIfNeeded(FPCGContext* Context) const
 
 		if (bDataWasConverted && CVarPCGEnablePointArrayDataToPointDataConversionWarnings.GetValueOnAnyThread())
 		{
-			PCGE_LOG(Warning, GraphAndLog, FText::Format(LOCTEXT("UnsupportedPointArrayData", "ToPointData was called on inputs of node '{0}'. Consider implementing support for UPCGBasePointData (IPCGElement::SupportsBasePointDataInputs)."), FText::FromString(Context->GetOriginalSettings<UPCGSettings>()->GetName())));
+			const UPCGSettings* Settings = Context->GetOriginalSettings<UPCGSettings>();
+			const FText SettingsName = Settings ? FText::FromString(Settings->GetName()) : LOCTEXT("UnknownSettings", "Unknown");
+			PCGE_LOG(Warning, GraphAndLog, FText::Format(LOCTEXT("UnsupportedPointArrayData", "ToPointData was called on inputs of node '{0}'. Consider implementing support for UPCGBasePointData (IPCGElement::SupportsBasePointDataInputs)."), SettingsName));
 		}
 	}
 
