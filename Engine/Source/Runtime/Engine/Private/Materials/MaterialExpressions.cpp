@@ -21457,7 +21457,12 @@ void UMaterialExpressionSkyAtmosphereLightDiskLuminance::GetCaption(TArray<FStri
 #if WITH_EDITOR
 int32 UMaterialExpressionSkyAtmosphereViewLuminance::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	return Compiler->SkyAtmosphereViewLuminance();
+	int32 WorldDirectionCodeChunk = INDEX_NONE;
+	if (WorldDirection.GetTracedInput().Expression)
+	{
+		WorldDirectionCodeChunk = WorldDirection.Compile(Compiler);
+	}
+	return Compiler->SkyAtmosphereViewLuminance(WorldDirectionCodeChunk);
 }
 
 void UMaterialExpressionSkyAtmosphereViewLuminance::GetCaption(TArray<FString>& OutCaptions) const
