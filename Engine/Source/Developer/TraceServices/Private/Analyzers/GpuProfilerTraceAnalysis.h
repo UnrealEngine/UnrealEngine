@@ -53,6 +53,20 @@ private:
 		double LastTime = 0.0f;
 	};
 
+	struct FErrorData
+	{
+		const uint32 NumMaxErrors = 100;
+
+		uint32 NumInterleavedEvents = 0;
+		uint32 NumInterleavedAndReversedEvents = 0;
+		uint32 NumMismatchedEvents = 0;
+		uint32 NumNegativeDurationEvents = 0;
+
+		double InterleavedEventsMaxDelta = 0.0f;
+		double InterleavedAndReversedEventsMaxDelta = 0.0f;
+		double NegativeDurationEventsMaxDelta = 0.0f;
+	};
+
 public:
 	FGpuProfilerAnalyzer(FAnalysisSession& Session, FTimingProfilerProvider& TimingProfilerProvider, IEditableCounterProvider& EditableCounterProvider);
 	virtual void OnAnalysisBegin(const FOnAnalysisContext& Context) override;
@@ -82,6 +96,7 @@ private:
 	TMap<FString, uint32> BreadcrumbMap; // breadcrumb name --> GPU timer id
 	TMap<uint32, const TCHAR*> TimerMap; // GPU timer id --> persistent timer name
 	TMap<uint32, FQueue> Queues; // QueueId --> FQueue
+	FErrorData ErrorData;
 
 	//////////////////////////////////////////////////
 	// The Old GPU Profiler
