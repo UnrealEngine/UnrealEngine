@@ -4194,6 +4194,13 @@ namespace AutomationScripts
 					AdditionalArgs += " -FallbackOrdering="+FallbackOrdering;
 				}
 
+				bool bAlphaSortClusterPackageLists = false;
+				if (PlatformGameConfig.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bAlphaSortClusterPackageLists", out bAlphaSortClusterPackageLists) && bAlphaSortClusterPackageLists )
+				{	
+					AdditionalArgs += " -AlphaSortClusterPackageLists";
+				}
+				
+
 				AdditionalArgs += " " + Params.AdditionalIoStoreOptions;
 
 				RunIoStore(Params, SC, IoStoreCommandsFileName, FinalOrderFiles, AdditionalArgs);

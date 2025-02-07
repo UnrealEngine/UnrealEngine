@@ -1073,6 +1073,7 @@ enum class EFallbackOrderMode
 struct FIoStoreOrderingOptions
 {
 	bool bClusterByOrderFilePriority = false;
+	bool bAlphaSortClusterPackageLists = false;
 
 	EFallbackOrderMode FallbackOrderMode = EFallbackOrderMode::LoadOrder;
 };
@@ -1624,13 +1625,16 @@ static void AssignPackagesDiskOrder(
 			});	
 	}
 
-
 	for (FCluster* Cluster : Clusters)
 	{
-		Algo::Sort(Cluster->Packages, [](const FCookedPackage* A, const FCookedPackage* B)
+		if (OrderingOptions.bAlphaSortClusterPackageLists)
 		{
-			return A->LoadOrder < B->LoadOrder;
-		});
+			Algo::SortBy(Cluster->Packages, [](const FCookedPackage* Package) { return Package->PackageName; }, FNameLexicalLess());
+		}
+		else
+		{
+			Algo::Sort(Cluster->Packages, [](const FCookedPackage* A, const FCookedPackage* B) { return A->LoadOrder < B->LoadOrder; });
+		}
 	}
 
 	uint64 LayoutIndex = 0;
@@ -9269,6 +9273,7 @@ static bool ParseOrderFileArguments(FIoStoreArguments& Arguments)
 	}
 
 	Arguments.OrderingOptions.bClusterByOrderFilePriority = !FParse::Param(FCommandLine::Get(), TEXT("DoNotClusterByOrderPriority"));
+	Arguments.OrderingOptions.bAlphaSortClusterPackageLists = FParse::Param(FCommandLine::Get(), TEXT("AlphaSortClusterPackageLists"));
 
 	FString FallbackOrderStr;
 	if (FParse::Value(FCommandLine::Get(), TEXT("-FallbackOrdering="), FallbackOrderStr))
