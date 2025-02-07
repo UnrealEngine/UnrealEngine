@@ -244,9 +244,16 @@ struct FVariableRateSeekTable : public FStreamedAudioChunkSeekTable::ISeekTableI
 	uint32 FindOffset(uint32 InTimeInAudioFrames) const override
 	{
 		check(Offsets.Num() == Times.Num());
-		if (const int32 Index = Algo::UpperBound(Times, InTimeInAudioFrames); Offsets.IsValidIndex(Index))
+		const int32 Index = Algo::LowerBound(Times, InTimeInAudioFrames);
+		if (Offsets.IsValidIndex(Index))
 		{
-			return Offsets[Index];
+			// Minor hack here. RADA is the only customer of this currently and needs
+			// the one block behind the one we've found. 
+			if (Index > 0)
+			{
+				return Offsets[Index-1];
+			}
+			return Offsets[0];
 		}
 		return INDEX_NONE;
 	}
