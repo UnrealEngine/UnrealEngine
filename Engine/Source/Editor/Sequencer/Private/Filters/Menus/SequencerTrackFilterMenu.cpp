@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SequencerTrackFilterMenu.h"
 #include "Filters/SequencerFilterBar.h"
@@ -366,9 +366,12 @@ void FSequencerTrackFilterMenu::FillFiltersMenuCategory(FToolMenuSection& InOutS
 
 	for (const TSharedRef<FSequencerTrackFilter>& Filter : FilterBar->GetCommonFilters())
 	{
-		if (!FocusedSequence->IsFilterSupported(Filter->GetName())
-			|| Filter->GetCategory() != InMenuCategory
-			|| !Filter->SupportsSequence(FocusedSequence))
+		if (Filter->GetCategory() != InMenuCategory)
+		{
+			continue;
+		}
+
+		if (!FocusedSequence->IsFilterSupported(Filter->GetName()) && !Filter->SupportsSequence(FocusedSequence))
 		{
 			continue;
 		}
