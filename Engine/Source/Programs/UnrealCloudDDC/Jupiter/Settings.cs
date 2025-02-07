@@ -210,7 +210,7 @@ namespace Jupiter
 
 		public bool? UseArnRegion { get; set; } = null;
 		public bool UseMultiPartUpload { get; set; } = true;
-		public bool UseMultiPartDownload { get; set; } = false;
+		public bool UseMultiPartDownload { get; set; } = true;
 
 		/// <summary>
 		/// Allows you to override S3 behavior with chunk encoding, this needs to be set to false for uploads against GCS
