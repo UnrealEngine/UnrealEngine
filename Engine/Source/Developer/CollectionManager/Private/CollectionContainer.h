@@ -16,16 +16,58 @@ enum class ECollectionCacheFlags;
 class FCollectionContainerCache;
 class FCollectionManager;
 
+UE_INTERNAL class FCollectionRecursiveRwLock
+{
+	struct FThreadLockDepths
+	{
+		FThreadLockDepths(void* TlsSlotValue);
+
+		void* GetTlsSlotValue();
+
+#if PLATFORM_64BITS
+		static_assert(sizeof(UPTRINT) == sizeof(uint64), "Expected pointer size to be 64 bits");
+
+		using HalfUPtrInt = uint32;
+#else
+		static_assert(sizeof(UPTRINT) == sizeof(uint32), "Expected pointer size to be 32 bits");
+
+		using HalfUPtrInt = uint16;
+#endif
+
+		HalfUPtrInt ThreadReadDepth = 0;
+		HalfUPtrInt ThreadWriteDepth = 0;
+	};
+
+public:
+	FCollectionRecursiveRwLock();
+	~FCollectionRecursiveRwLock();
+
+	void ReadLock();
+	void WriteLock();
+
+	void ReadUnlock();
+	void WriteUnlock();
+
+	// Promote the lock from read to write, possibly being interrupted by another writer in between.
+	// Returns false if the lock cannot be promoted, which can happen if the thread already holds a read
+	// lock then reenters and tries to promote to a write lock.
+	[[nodiscard]] bool PromoteInterruptible();
+
+private:
+	FRWLock RwLock;
+	uint32 TlsSlot;
+};
+
 // Objects wrapping locks to read, write, or begin-reading-then-write (for cache updates) internal state. 
 // Used as internal function parameters to show what lock type must be held to perform the operation and prevent 
 // recursive lock acquisition
 // Functions taking Lock/Lock_Read need to be able to read data but not update caches
-class FCollectionLock;
-class FCollectionLock_Read;
+class FCollectionScopeLock;
+class FCollectionScopeLock_Read;
 // Functions taking Lock_RW may need to promote the lock to a write state to update caches
-class FCollectionLock_RW;
+class FCollectionScopeLock_RW;
 // Functions taking Lock_Write have exclusive access and can update collections as well as update caches
-class FCollectionLock_Write;
+class FCollectionScopeLock_Write;
 
 class FCollectionContainer final : public ICollectionContainer
 {
@@ -84,7 +126,11 @@ public:
 	virtual bool IsObjectInCollection(const FSoftObjectPath& ObjectPath, FName CollectionName, ECollectionShareType::Type ShareType, ECollectionRecursionFlags::Flags RecursionMode = ECollectionRecursionFlags::Self, FText* OutError = nullptr) const override;
 	virtual bool IsValidParentCollection(FName CollectionName, ECollectionShareType::Type ShareType, FName ParentCollectionName, ECollectionShareType::Type ParentShareType, FText* OutError) const override;
 
-	void UpdateCaches(ECollectionCacheFlags ToUpdate);
+	/*
+	* Returns false if the collection container's internal lock cannot be promoted preventing the cache from updating,
+	* which can happen if the thread already holds a read lock then reenters and tries to promote to a write lock.
+	*/
+	bool UpdateCaches(ECollectionCacheFlags ToUpdate);
 
 	void HandleFixupRedirectors(ICollectionRedirectorFollower& InRedirectorFollower);
 	bool HandleRedirectorsDeleted(TConstArrayView<FSoftObjectPath> ObjectPaths, FText* OutError);
@@ -139,23 +185,23 @@ private:
 	/** Returns the read-only bit mask for the specified share type. */
 	static uint8 GetReadOnlyMask(ECollectionShareType::Type ShareType);
 
-	bool IsReadOnly(FCollectionLock& InGuard, ECollectionShareType::Type ShareType) const;
+	bool IsReadOnly(FCollectionScopeLock& InGuard, ECollectionShareType::Type ShareType) const;
 
 	/** Returns whether the collection container is in a valid state for writing */
-	bool ValidateWritable(FCollectionLock& InGuard, ECollectionShareType::Type ShareType, FText* OutError) const;
+	bool ValidateWritable(FCollectionScopeLock& InGuard, ECollectionShareType::Type ShareType, FText* OutError) const;
 
 	/** Adds a collection to the lookup maps */
-	bool AddCollection(FCollectionLock_Write& InGuard, const TSharedRef<FCollection>& CollectionRef, ECollectionShareType::Type ShareType);
+	bool AddCollection(FCollectionScopeLock_Write& InGuard, const TSharedRef<FCollection>& CollectionRef, ECollectionShareType::Type ShareType);
 
 	/** Removes a collection from the lookup maps */
-	bool RemoveCollection(FCollectionLock_Write& InGuard, const TSharedRef<FCollection>& CollectionRef, ECollectionShareType::Type ShareType);
+	bool RemoveCollection(FCollectionScopeLock_Write& InGuard, const TSharedRef<FCollection>& CollectionRef, ECollectionShareType::Type ShareType);
 
 	/** Removes an object from any collections that contain it */
-	void RemoveObjectFromCollections(FCollectionLock_Write& InGuard, const FSoftObjectPath& ObjectPath, TArray<FCollectionNameType>& OutUpdatedCollections);
+	void RemoveObjectFromCollections(FCollectionScopeLock_Write& InGuard, const FSoftObjectPath& ObjectPath, TArray<FCollectionNameType>& OutUpdatedCollections);
 
 	/** Replaces an object with another in any collections that contain it */
 	void ReplaceObjectInCollections(
-		FCollectionLock_Write& InGuard, const FSoftObjectPath& OldObjectPath, const FSoftObjectPath& NewObjectPath,
+		FCollectionScopeLock_Write& InGuard, const FSoftObjectPath& OldObjectPath, const FSoftObjectPath& NewObjectPath,
 		TArray<FCollectionNameType>& OutUpdatedCollections);
 
 	/** Internal common functionality for saving a collection
@@ -163,26 +209,26 @@ private:
 	 * bForceCommitToRevisionControl will ensure that it is committed after save.  If this is false, then the collection
 	 * will be left as a modified file which can be advantageous for slow source control servers.
 	 */
-	bool InternalSaveCollection(FCollectionLock_Write&, const TSharedRef<FCollection>& CollectionRef, FText* OutError, bool bForceCommitToRevisionControl);
+	bool InternalSaveCollection(FCollectionScopeLock_Write&, const TSharedRef<FCollection>& CollectionRef, FText* OutError, bool bForceCommitToRevisionControl);
 
 	/* 
 	 * Internal version of IsValidParentCollection to avoid taking lock recursively.
 	 * Cache must be updated for recursion before calling.
 	 */
-	bool IsValidParentCollection_Locked(FCollectionLock& InGuard, FName CollectionName, ECollectionShareType::Type ShareType, FName ParentCollectionName, ECollectionShareType::Type ParentShareType, FText* OutError) const;
+	bool IsValidParentCollection_Locked(FCollectionScopeLock& InGuard, FName CollectionName, ECollectionShareType::Type ShareType, FName ParentCollectionName, ECollectionShareType::Type ParentShareType, FText* OutError) const;
 
 	/** 
 	 * Check if the given collection exists.
 	 * Using the public API function risks acquiring the lock recursively.
 	 */
-	bool CollectionExists_Locked(FCollectionLock& InGuard, FName CollectionName, ECollectionShareType::Type ShareType) const;
+	bool CollectionExists_Locked(FCollectionScopeLock& InGuard, FName CollectionName, ECollectionShareType::Type ShareType) const;
 
 private:
 	/** The extension used for collection files */
 	static FStringView CollectionExtension;
 
 	/** Required for updating caches as well as write operations to collections */
-	mutable FRWLock Lock;
+	mutable FCollectionRecursiveRwLock Lock;
 
 	/** The collection managed that is managing this collection container.
 	  * Null if this collection container has been removed from the collection manager.
