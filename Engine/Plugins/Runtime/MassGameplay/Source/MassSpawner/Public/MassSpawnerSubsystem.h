@@ -11,6 +11,7 @@
 #include "MassSpawnerSubsystem.generated.h"
 
 struct FMassEntityManager;
+struct FEntityCreationContext;
 struct FMassEntityTemplate;
 struct FInstancedStruct;
 struct FStructView;
@@ -30,10 +31,11 @@ public:
 	 *  @param EntityTemplate template to use for spawning entities
 	 *  @param NumberToSpawn number of entities to spawn
 	 *  @param OutEntities where the IDs of created entities get added. Note that the contents of OutEntities get overridden by the function.
-	 *  @return true if spawning was successful, false otherwise. In case of failure see logs for more details. */
-	void SpawnEntities(const FMassEntityTemplate& EntityTemplate, const uint32 NumberToSpawn, TArray<FMassEntityHandle>& OutEntities);
+	 *  @return shared pointer to the entity creation context, that, one released, will cause all the accumulated observers and commands executed
+	 */ 
+	TSharedPtr<FMassEntityManager::FEntityCreationContext> SpawnEntities(const FMassEntityTemplate& EntityTemplate, const uint32 NumberToSpawn, TArray<FMassEntityHandle>& OutEntities);
 
-	void SpawnEntities(FMassEntityTemplateID TemplateID, const uint32 NumberToSpawn, FConstStructView SpawnData, TSubclassOf<UMassProcessor> InitializerClass, TArray<FMassEntityHandle>& OutEntities);
+	TSharedPtr<FMassEntityManager::FEntityCreationContext> SpawnEntities(FMassEntityTemplateID TemplateID, const uint32 NumberToSpawn, FConstStructView SpawnData, TSubclassOf<UMassProcessor> InitializerClass, TArray<FMassEntityHandle>& OutEntities);
 
 	void DestroyEntities(TConstArrayView<FMassEntityHandle> Entities);
 
@@ -54,7 +56,7 @@ protected:
 	virtual void Deinitialize() override;
 	// UWorldSubsystem END
 
-	void DoSpawning(const FMassEntityTemplate& EntityTemplate, const int32 NumToSpawn, FConstStructView SpawnData, TSubclassOf<UMassProcessor> InitializerClass, TArray<FMassEntityHandle>& OutEntities);
+	TSharedPtr<FMassEntityManager::FEntityCreationContext> DoSpawning(const FMassEntityTemplate& EntityTemplate, const int32 NumToSpawn, FConstStructView SpawnData, TSubclassOf<UMassProcessor> InitializerClass, TArray<FMassEntityHandle>& OutEntities);
 
 	UMassProcessor* GetSpawnDataInitializer(TSubclassOf<UMassProcessor> InitializerClass);
 

@@ -16,7 +16,6 @@
 #include "Engine/NetDriver.h"
 #include "MassEntityUtils.h"
 
-
 namespace FMassAgentSubsystemHelper
 {
 
@@ -305,40 +304,45 @@ void UMassAgentSubsystem::HandlePendingInitialization()
 	check(SimulationSystem);
 	check(SimulationSystem->IsDuringMassProcessing() == false);
 
-	for (TTuple<FMassEntityTemplateID, FMassAgentInitializationQueue>& Data : PendingAgentEntities)
 	{
-		const FMassEntityTemplateID EntityTemplateID = Data.Get<0>();
-		const TSharedRef<FMassEntityTemplate>* EntityTemplatePtr = SpawnerSystem->GetTemplateRegistryInstance().FindTemplateFromTemplateID(EntityTemplateID);
-		check(EntityTemplatePtr);
-		const FMassEntityTemplate& EntityTemplate = EntityTemplatePtr->Get();
-		
-		TArray<TObjectPtr<UMassAgentComponent>>& AgentComponents = Data.Get<1>().AgentComponents;
-		const int32 NewEntityCount = AgentComponents.Num();
-		
-		if (NewEntityCount <= 0)
-		{
-			// this case is perfectly fine, all agents registered and unregistered before we processed the queue
-			continue;
-		}
-		
-		TArray<FMassEntityHandle> Entities;
-		SpawnerSystem->SpawnEntities(EntityTemplate, NewEntityCount, Entities);
-		check(Entities.Num() == NewEntityCount);
+		// this block is scoped so that CreationContext gets released by the end
+		TSharedPtr<FMassEntityManager::FEntityCreationContext> CreationContext;
 
-		if (EntityTemplate.GetObjectFragmentInitializers().Num())
+		for (TTuple<FMassEntityTemplateID, FMassAgentInitializationQueue>& Data : PendingAgentEntities)
 		{
-			const TConstArrayView<FMassEntityTemplateData::FObjectFragmentInitializerFunction> ObjectFragmentInitializers = EntityTemplate.GetObjectFragmentInitializers();
+			const FMassEntityTemplateID EntityTemplateID = Data.Get<0>();
+			const TSharedRef<FMassEntityTemplate>* EntityTemplatePtr = SpawnerSystem->GetTemplateRegistryInstance().FindTemplateFromTemplateID(EntityTemplateID);
+			check(EntityTemplatePtr);
+			const FMassEntityTemplate& EntityTemplate = EntityTemplatePtr->Get();
+		
+			TArray<TObjectPtr<UMassAgentComponent>>& AgentComponents = Data.Get<1>().AgentComponents;
+			const int32 NewEntityCount = AgentComponents.Num();
+		
+			if (NewEntityCount <= 0)
+			{
+				// this case is perfectly fine, all agents registered and unregistered before we processed the queue
+				continue;
+			}
+		
+			TArray<FMassEntityHandle> Entities;
+			CreationContext = SpawnerSystem->SpawnEntities(EntityTemplate, NewEntityCount, Entities);
+			check(Entities.Num() == NewEntityCount);
+
+			if (EntityTemplate.GetObjectFragmentInitializers().Num())
+			{
+				const TConstArrayView<FMassEntityTemplateData::FObjectFragmentInitializerFunction> ObjectFragmentInitializers = EntityTemplate.GetObjectFragmentInitializers();
+
+				for (int AgentIndex = 0; AgentIndex < Entities.Num(); ++AgentIndex)
+				{
+					FMassEntityView EntityView(EntityTemplate.GetArchetype(), Entities[AgentIndex]);
+					FMassAgentSubsystemHelper::InitializeAgentComponentFragments(*AgentComponents[AgentIndex], EntityView, EMassTranslationDirection::ActorToMass, ObjectFragmentInitializers);
+				}
+			}
 
 			for (int AgentIndex = 0; AgentIndex < Entities.Num(); ++AgentIndex)
-			{
-				FMassEntityView EntityView(EntityTemplate.GetArchetype(), Entities[AgentIndex]);
-				FMassAgentSubsystemHelper::InitializeAgentComponentFragments(*AgentComponents[AgentIndex], EntityView, EMassTranslationDirection::ActorToMass, ObjectFragmentInitializers);
+			{		
+				AgentComponents[AgentIndex]->SetEntityHandle(Entities[AgentIndex]);
 			}
-		}
-
-		for (int AgentIndex = 0; AgentIndex < Entities.Num(); ++AgentIndex)
-		{		
-			AgentComponents[AgentIndex]->SetEntityHandle(Entities[AgentIndex]);
 		}
 	}
 
