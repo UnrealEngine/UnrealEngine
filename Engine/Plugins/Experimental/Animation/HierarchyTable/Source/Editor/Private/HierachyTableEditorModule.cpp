@@ -3,12 +3,20 @@
 #include "HierarchyTableEditorModule.h"
 #include "Modules/ModuleManager.h"
 #include "DefaultHierarchyTableType.h"
+#include "HierarchyTableDefaultTypes.h"
 #include "DefaultHierarchyTableTypeHandler.h"
+#include "FloatColumn.h"
 
 void FHierarchyTableEditorModule::StartupModule()
 {
 	BuiltinTableTypes.Add(FHierarchyTable_TableType_Default::StaticStruct());
 	RegisterTableType(FHierarchyTable_TableType_Default::StaticStruct(), UHierarchyTable_TableTypeHandler_Default::StaticClass());
+
+	BuiltinElementTypes.Add(FHierarchyTable_ElementType_Float::StaticStruct());
+	RegisterElementTypeEditorColumns(FHierarchyTable_ElementType_Float::StaticStruct(),
+		{	
+			MakeShared<FHierarchyTableColumn_Float>(),
+		});
 }
 
 void FHierarchyTableEditorModule::ShutdownModule()
@@ -18,6 +26,14 @@ void FHierarchyTableEditorModule::ShutdownModule()
 		if (const UScriptStruct* StructPtr = WeakPtr.Get())
 		{
 			UnregisterTableType(StructPtr);
+		}
+	}
+
+	for (TWeakObjectPtr<UScriptStruct> WeakPtr : BuiltinElementTypes)
+	{
+		if (const UScriptStruct* StructPtr = WeakPtr.Get())
+		{
+			UnregisterElementTypeEditorColumns(StructPtr);
 		}
 	}
 }

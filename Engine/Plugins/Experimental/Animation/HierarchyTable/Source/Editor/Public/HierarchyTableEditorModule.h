@@ -34,6 +34,8 @@ public:
 private:
 	TArray<TWeakObjectPtr<UScriptStruct>> BuiltinTableTypes;
 
+	TArray<TWeakObjectPtr<UScriptStruct>> BuiltinElementTypes;
+
 	TMap<TObjectKey<UScriptStruct>, const UClass*> TableHandlers;
 
 	TMap<TObjectKey<UScriptStruct>, TArray<TSharedPtr<IHierarchyTableColumn>>> EditorColumns;
