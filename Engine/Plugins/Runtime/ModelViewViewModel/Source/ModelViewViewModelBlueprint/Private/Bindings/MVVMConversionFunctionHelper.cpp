@@ -597,7 +597,13 @@ namespace NamedNodes
 				}
 				else
 				{
-					ensure(false);
+					const TArrayView<const FMVVMBlueprintFieldPath> FieldPaths = PropertyPath.GetFieldPaths();
+					FName FunctionName;
+					if (FieldPaths.IsValidIndex(Index))
+					{
+						FunctionName = FieldPaths[Index].GetRawFieldName();
+					} 
+					ensureMsgf(false, TEXT("A function in path couldn't be resolved. Blueprint: %s Function: %s"), *Blueprint->GetName(), *FunctionName.ToString());
 					return MakeError();
 				}
 			}
