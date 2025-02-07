@@ -283,6 +283,9 @@ void FCollisionResponse::UpdateArrayFromResponseContainer()
 			}
 		}
 	}
+
+	// Shrink array as its slack memory might not be used and might be wasted over time.
+	ResponseArray.Shrink();
 }
 
 #endif // WITH_EDITOR
