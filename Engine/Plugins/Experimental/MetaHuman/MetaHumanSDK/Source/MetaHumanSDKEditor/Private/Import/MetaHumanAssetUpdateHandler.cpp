@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Import/MetaHumanAssetUpdateHandler.h"
 
+#include "MetaHumanAssetReport.h"
 #include "MetaHumanSDKEditor.h"
 #include "Import/MetaHumanImport.h"
 
@@ -34,18 +35,29 @@ public:
 
 	virtual void Tick(float DeltaTime) override
 	{
-		FMetaHumanImportDescription Item;
+		TPair<FMetaHumanImportDescription, TSharedPtr<TPromise<TStrongObjectPtr<UMetaHumanAssetReport>>>> Item;
 		ImportQueue.Dequeue(Item);
-		FMetaHumanImport::Get()->ImportMetaHuman(Item);
+		Item.Value->SetValue(TStrongObjectPtr<UMetaHumanAssetReport>(FMetaHumanImport::Get()->ImportMetaHuman(Item.Key)));
+	}
+
+	virtual ~FMetaHumanAssetUpdateHandlerImpl() override
+	{
+		while (!ImportQueue.IsEmpty())
+		{
+			// Complete any pending operations with a null value
+			TPair<FMetaHumanImportDescription, TSharedPtr<TPromise<TStrongObjectPtr<UMetaHumanAssetReport>>>> Item;
+			ImportQueue.Dequeue(Item);
+			Item.Value->SetValue(nullptr);
+		}
 	}
 
 	// Queue of operations to process
-	TQueue<FMetaHumanImportDescription> ImportQueue;
+	TQueue<TPair<FMetaHumanImportDescription, TSharedPtr<TPromise<TStrongObjectPtr<UMetaHumanAssetReport>>>>> ImportQueue;
 };
 
 TUniquePtr<FMetaHumanAssetUpdateHandlerImpl> FMetaHumanAssetUpdateHandler::Instance;
 
-void FMetaHumanAssetUpdateHandler::Enqueue(const FMetaHumanImportDescription& ImportDescription)
+TFuture<TStrongObjectPtr<UMetaHumanAssetReport>> FMetaHumanAssetUpdateHandler::Enqueue(const FMetaHumanImportDescription& ImportDescription)
 {
 	if (!Instance.IsValid())
 	{
@@ -54,7 +66,10 @@ void FMetaHumanAssetUpdateHandler::Enqueue(const FMetaHumanImportDescription& Im
 	}
 
 	UE_LOGFMT(LogMetaHumanSDK, Verbose, "FMetaHumanAssetUpdateHandler: Enqueuing import of {0}", ImportDescription.CharacterName);
-	Instance->ImportQueue.Enqueue(ImportDescription);
+	TSharedPtr<TPromise<TStrongObjectPtr<UMetaHumanAssetReport>>> Promise = MakeShared<TPromise<TStrongObjectPtr<UMetaHumanAssetReport>>>();
+	TFuture<TStrongObjectPtr<UMetaHumanAssetReport>> Future = Promise->GetFuture();
+	Instance->ImportQueue.Enqueue({ImportDescription, Promise});
+	return Future;
 }
 
 void FMetaHumanAssetUpdateHandler::Shutdown()

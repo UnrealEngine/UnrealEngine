@@ -36,6 +36,7 @@ public class MetaHumanSDKEditor : ModuleRules
 			{
 				"ApplicationCore",
 				"CoreUObject",
+				"ContentBrowser",
 				"EditorScriptingUtilities",
 				"Engine",
 				"HTTP",

@@ -3,24 +3,26 @@
 #include "Import/MetaHumanImport.h"
 
 #include "Import/MetaHumanImportUI.h"
+#include "MetaHumanAssetReport.h"
 #include "MetaHumanTypes.h"
 #include "MetaHumanSDKSettings.h"
 #include "ProjectUtilities/MetaHumanProjectUtilities.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/AssetData.h"
+#include "ContentBrowserModule.h"
 #include "Editor/EditorEngine.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
-#include "Interfaces/IPluginManager.h"
-#include "Interfaces/IProjectManager.h"
+#include "IContentBrowserSingleton.h"
 #include "Internationalization/Text.h"
 #include "JsonObjectConverter.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/FileHelper.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/Paths.h"
@@ -255,9 +257,14 @@ void FMetaHumanImport::SetBulkImportHandler(IMetaHumanBulkImportHandler* Handler
 	BulkImportHandler = Handler;
 }
 
-void FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportDescription& ImportDescription)
+UMetaHumanAssetReport* FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportDescription& ImportDescription)
 {
 	using namespace UE::MetaHuman::Private;
+
+	TStrongObjectPtr Report(NewObject<UMetaHumanAssetReport>());
+	Report->SetSubject(ImportDescription.CharacterName);
+	FFormatNamedArguments Args;
+	Args.Add(TEXT("MetaHumanName"), FText::FromString(ImportDescription.CharacterName));
 
 	// Determine the source and destination paths. There are two ways they can be updated from the standard /Game/MetaHumans
 	// location. In UEFN we can request that instead of installing to /Game we install to the content folder of the
@@ -287,12 +294,15 @@ void FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportDescription& Import
 		}
 	}
 
+	Args.Add(TEXT("DestinationCommonAssetPath"), FText::FromString(DestinationCommonAssetPath));
+	Args.Add(TEXT("CharactersRootImportPath"), FText::FromString(CharactersRootImportPath));
 	// Check we are trying to import to a valid content root
 	if (!(FPackageName::IsValidPath(DestinationCommonAssetPath) && FPackageName::IsValidPath(CharactersRootImportPath)))
 	{
-		FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok, LOCTEXT("InvalidImportRootError", "Attempting to import to an invalid root location. Please check your Import Paths in the MetaHuman SDK Project Settings."));
-		UE_LOG(LogMetaHumanImport, Error, TEXT("Invalid import root. Common files import root: \"%s\", character files import root: \"%s\""), *DestinationCommonAssetPath, *CharactersRootImportPath);
-		return;
+		FText ErrorMessage = FText::Format(LOCTEXT("InvalidImportRootError", "Attempting to import to an invalid root location. Please check your Import Paths in the MetaHuman SDK Project Settings.\n Common files import root: \"{DestinationCommonAssetPath}\", character files import root: \"{CharactersRootImportPath}\""), Args);
+		FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok, ErrorMessage);
+		Report->AddError({ErrorMessage});
+		return Report.Get();
 	}
 
 	// Calculate whether we need to fixup references in the assets after importing (which we need to do if the asset
@@ -301,7 +311,8 @@ void FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportDescription& Import
 
 	// This is the location we are installing the character to
 	FString DestinationCharacterAssetPath{CharactersRootImportPath / ImportDescription.CharacterName};
-	UE_LOG(LogMetaHumanImport, Display, TEXT("Importing MetaHuman: %s to %s"), *ImportDescription.CharacterName, *DestinationCharacterAssetPath);
+	Args.Add(TEXT("ImportCharacterPath"), FText::FromString(ImportDescription.CharacterPath));
+	Report->AddVerbose({FText::Format(LOCTEXT("ImportOperationSummary", "Importing {MetaHumanName} from {ImportCharacterPath} to \"{DestinationCommonAssetPath}\", and \"{CharactersRootImportPath}\""), Args)});
 
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 
@@ -310,11 +321,14 @@ void FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportDescription& Import
 
 	// sanitize our import destination
 	const int MaxImportPathLength = FPlatformMisc::GetMaxPathLength() - 100; // longest asset path in a MetaHuman ~100 chars
+	Args.Add(TEXT("DestinationCharacterFilePath"), FText::FromString(ImportPaths.DestinationCharacterFilePath));
+	Args.Add(TEXT("MaxImportPathLength"), MaxImportPathLength);
 	if (ImportPaths.DestinationCharacterFilePath.Len() > MaxImportPathLength)
 	{
-		FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok, LOCTEXT("ImportPathLengthError", "The requested import path is too long. Please set the Import Path in the MetaHuman SDK Project Settings to a shorter path, or move your project to a file location with a shorter path."));
-		UE_LOG(LogMetaHumanImport, Error, TEXT("Import path \"%s\", exceeds maximum length of %d"), *ImportPaths.DestinationCharacterFilePath, MaxImportPathLength);
-		return;
+		FText ErrorMessage = FText::Format(LOCTEXT("ImportPathLengthError", "The requested import path {DestinationCharacterFilePath} is longer than {MaxImportPathLength} characters. Please set the Import Path in the MetaHuman SDK Project Settings to a shorter path, or move your project to a file location with a shorter path."), Args);
+		FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok, ErrorMessage);
+		Report->AddError({ErrorMessage});
+		return Report.Get();
 	}
 
 	// Determine what other MetaHumans are installed and if any are incompatible
@@ -332,10 +346,17 @@ void FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportDescription& Import
 	const FString SourceAssetVersionFilePath = ImportPaths.SourceRootFilePath / TEXT("MHAssetVersions.txt");
 	if (!FileManager.FileExists(*SourceAssetVersionFilePath))
 	{
-		FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok, LOCTEXT("CorruptedDownloadError", "The downloaded MetaHuman is corrupted and can not be imported. Please re-generate and re-download the MetaHuman and try again."));
-		return;
+		FText ErrorMessage = LOCTEXT("CorruptedDownloadError", "The downloaded MetaHuman is corrupted and can not be imported. Please re-generate and re-download the MetaHuman and try again.");
+		FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok, ErrorMessage);
+		Report->AddError({ErrorMessage});
+		return Report.Get();
 	}
 	const FAssetOperationPaths AssetOperations = DetermineAssetOperations(ParseVersionInfo(SourceAssetVersionFilePath), ImportPaths, ImportDescription.bForceUpdate);
+
+	Args.Add(TEXT("NumAddOperations"), AssetOperations.Add.Num());
+	Args.Add(TEXT("NumUpdateOperations"), AssetOperations.Replace.Num() + AssetOperations.Update.Num());
+	Args.Add(TEXT("NumSkipOperations"), AssetOperations.Skip.Num());
+	Report->AddVerbose({FText::Format(LOCTEXT("AssetOperationsSummary", "Importing {MetaHumanName} with {NumAddOperations} new files added, {NumUpdateOperations} existing files updated, and {NumSkipOperations} files skipped based on the version of the assets present in the project."), Args)});
 
 	// If we are updating common files, have incompatible characters and are not updating all of them, then ask the user if they want to continue.
 	if (IncompatibleCharacters.Num() > 0 && !ImportDescription.bIsBatchImport && !AssetOperations.Update.IsEmpty())
@@ -344,7 +365,7 @@ void FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportDescription& Import
 		{
 			if (!AutomationHandler->ShouldContinueWithBreakingMetaHumans(IncompatibleCharacters.Array(), AssetOperations.Update))
 			{
-				return;
+				return Report.Get();
 			}
 		}
 		else
@@ -360,7 +381,8 @@ void FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportDescription& Import
 			EImportOperationUserResponse Response = DisplayUpgradeWarning(SourceMetaHuman, IncompatibleCharacters, InstalledMetaHumans, AvailableMetaHumans, AssetOperations);
 			if (Response == EImportOperationUserResponse::Cancel)
 			{
-				return;
+				Report->AddError({LOCTEXT("OperationCancelled", "The import operation was cancelled by the user")});
+				return Report.Get();
 			}
 
 			if (Response == EImportOperationUserResponse::BulkImport && BulkImportHandler)
@@ -379,7 +401,8 @@ void FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportDescription& Import
 					}
 				}
 				BulkImportHandler->DoBulkImport(ImportIds);
-				return;
+				Report->AddWarning({LOCTEXT("OperationReplacedWithBulkImport", "The import operation was replaced with a bulk import to update all MetaHumans in the scene")});
+				return Report.Get();
 			}
 		}
 	}
@@ -396,7 +419,8 @@ void FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportDescription& Import
 			const bool bContinue = DisplayQualityLevelChangeWarning(SourceQualityLevel, TargetQualityLevel);
 			if (!bContinue)
 			{
-				return;
+				Report->AddError({LOCTEXT("OperationCancelled", "The import operation was cancelled by the user")});
+				return Report.Get();
 			}
 		}
 	}
@@ -415,6 +439,7 @@ void FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportDescription& Import
 	TArray<FCoreRedirect> Redirects;
 	if (bRequiresReferenceFixup)
 	{
+		Report->AddVerbose({LOCTEXT("ReferenceFixupMessage", "The MetaHuman import project path differs from the imported assets' original location and so references were updated to the new asset paths.")});
 		const FString AssetExtension = LexToString(EPackageExtension::Asset);
 		for (const FString& AssetFilePath : TouchedAssets)
 		{
@@ -508,6 +533,12 @@ void FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportDescription& Import
 			EditorAssetSubsystem->SaveLoadedAsset(Blueprint);
 		}
 	}
+
+	Report->AddInfo({FText::Format(LOCTEXT("Import complete", "{MetaHumanName} has been imported successfully."), Args), LoadObject<UObject>(nullptr, *ImportPaths.DestinationCharacterAssetPath)});
+
+	IContentBrowserSingleton::Get().SyncBrowserToFolders(TArray{ImportPaths.DestinationCharacterAssetPath});
+
+	return Report.Get();
 }
 }
 

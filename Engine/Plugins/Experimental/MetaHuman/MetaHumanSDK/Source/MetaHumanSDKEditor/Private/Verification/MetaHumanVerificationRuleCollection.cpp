@@ -2,7 +2,7 @@
 
 #include "Verification/MetaHumanVerificationRuleCollection.h"
 
-#include "Verification/MetaHumanVerificationReport.h"
+#include "MetaHumanAssetReport.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanVerificationRuleCollection"
 
@@ -12,7 +12,7 @@ void UMetaHumanVerificationRuleCollection::AddVerificationRule(UMetaHumanVerific
 	Rules.Add(Rule);
 }
 
-void UMetaHumanVerificationRuleCollection::ApplyAllRules(UObject* Target, UMetaHumanVerificationReport* OutReport) const
+void UMetaHumanVerificationRuleCollection::ApplyAllRules(UObject* Target, UMetaHumanAssetReport* OutReport) const
 {
 	check(Target);
 	check(OutReport);

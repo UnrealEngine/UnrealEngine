@@ -14,5 +14,5 @@ class METAHUMANSDKEDITOR_API UVerifyObjectValid : public UMetaHumanVerificationR
 
 public:
 	// UMetaHumanVerificationRuleBase overrides
-	virtual void Verify_Implementation(UObject* ToVerify, UMetaHumanVerificationReport* OutReport) const override;
+	virtual void Verify_Implementation(UObject* ToVerify, UMetaHumanAssetReport* OutReport) const override;
 };

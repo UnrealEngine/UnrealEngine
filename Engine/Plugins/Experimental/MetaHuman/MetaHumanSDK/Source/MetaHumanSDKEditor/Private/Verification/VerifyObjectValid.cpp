@@ -2,22 +2,29 @@
 
 #include "Verification/VerifyObjectValid.h"
 
-#include "Verification/MetaHumanVerificationReport.h"
+#include "MetaHumanAssetReport.h"
 
 #define LOCTEXT_NAMESPACE "VerifyObjectValid"
 
-void UVerifyObjectValid::Verify_Implementation(UObject* ToVerify, UMetaHumanVerificationReport* OutReport) const
+void UVerifyObjectValid::Verify_Implementation(UObject* ToVerify, UMetaHumanAssetReport* OutReport) const
 {
 	check(ToVerify);
 	check(OutReport);
 
 	FFormatNamedArguments Args;
 	Args.Add(TEXT("AssetName"), FText::FromString(ToVerify->GetName()));
+	FMetaHumanAssetReportItem Item;
+	Item.ProjectItem = ToVerify;
 	if (!ToVerify->IsAsset())
 	{
-		OutReport->AddError(FText::Format(LOCTEXT("ObjectNotAnAsset", "The UObject {AssetName} is not an asset"), Args));
+		Item.Message = FText::Format(LOCTEXT("ObjectNotAnAsset", "The UObject {AssetName} is not an asset"), Args);
+		OutReport->AddError(Item);
 	}
-	OutReport->AddInfo(FText::Format(LOCTEXT("ObjectIsAnAsset", "The UObject {AssetName} seems to be an asset!"), Args));
+	else
+	{
+		Item.Message = FText::Format(LOCTEXT("ObjectIsAnAsset", "Verifying the asset {AssetName}"), Args);
+		OutReport->AddVerbose(Item);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

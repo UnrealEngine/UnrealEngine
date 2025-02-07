@@ -5,6 +5,8 @@
 #include "Containers/Array.h"
 #include "Templates/SharedPointer.h"
 
+class UMetaHumanAssetReport;
+
 namespace UE::MetaHuman
 {
 /**
@@ -83,7 +85,7 @@ public:
 	 *
 	 * @param ImportDescription the parameters for the import
 	 */
-	void ImportMetaHuman(const FMetaHumanImportDescription& ImportDescription);
+	UMetaHumanAssetReport* ImportMetaHuman(const FMetaHumanImportDescription& ImportDescription);
 
 	/**
 	 *

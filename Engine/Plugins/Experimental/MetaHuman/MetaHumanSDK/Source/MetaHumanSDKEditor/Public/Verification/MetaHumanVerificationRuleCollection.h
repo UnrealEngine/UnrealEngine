@@ -4,7 +4,7 @@
 #include "UObject/Object.h"
 #include "MetaHumanVerificationRuleCollection.generated.h"
 
-class UMetaHumanVerificationReport;
+class UMetaHumanAssetReport;
 
 /**
  * A Rule which can be part of a MetaHuman verification test suite
@@ -22,9 +22,9 @@ public:
 	 * @param OutReport The report which should be updated with the results of the test
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = " MetaHuman SDK | Verification ")
-	void Verify(UObject* ToVerify, UMetaHumanVerificationReport* OutReport);
+	void Verify(UObject* ToVerify, UMetaHumanAssetReport* OutReport);
 
-	virtual void Verify_Implementation(UObject* ToVerify, UMetaHumanVerificationReport* OutReport) const PURE_VIRTUAL(UMetaHumanVerificationRuleBase::Verify_Implementation,);
+	virtual void Verify_Implementation(UObject* ToVerify, UMetaHumanAssetReport* OutReport) const PURE_VIRTUAL(UMetaHumanVerificationRuleBase::Verify_Implementation,);
 };
 
 /**
@@ -48,7 +48,7 @@ public:
 	 * @param OutReport The report which should be updated with the results of the tests
 	 */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman SDK | Verification ")
-	void ApplyAllRules(UObject* Target, UMetaHumanVerificationReport* OutReport) const;
+	void ApplyAllRules(UObject* Target, UMetaHumanAssetReport* OutReport) const;
 
 private:
 	UPROPERTY()
