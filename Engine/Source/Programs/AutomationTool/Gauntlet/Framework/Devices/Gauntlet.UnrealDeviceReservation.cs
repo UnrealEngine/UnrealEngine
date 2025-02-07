@@ -114,8 +114,6 @@ namespace Gauntlet
 
 				if (LostDevices.Count() > 0)
 				{
-					Log.Info("Lost connection to devices {0} for client(s). ", string.Join(", ", LostDevices));
-
 					// mark these as problems. Could be something grabbed them before us, could be that they are
 					// unresponsive in some way
 					LostDevices.ToList().ForEach(D => MarkProblemDevice(D, "Agent lost connection to device."));

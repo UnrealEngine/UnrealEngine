@@ -1155,7 +1155,6 @@ namespace Gauntlet
 				if (Ex is DeviceException)
 				{
 					ReportDeviceError(Def.Name, WarningMessage);
-					Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, WarningMessage);
 				}
 				else
 				{

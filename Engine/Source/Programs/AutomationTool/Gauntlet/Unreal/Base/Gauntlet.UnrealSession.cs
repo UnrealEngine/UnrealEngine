@@ -1396,7 +1396,6 @@ namespace Gauntlet
 							// Warn, ignore the device, and do not continue
 							if (Ex is DeviceException)
 							{
-								Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, ErrorMessage);
 								UnrealDeviceReservation.MarkProblemDevice(Device, ErrorMessage);
 							}
 							else
@@ -1710,13 +1709,9 @@ namespace Gauntlet
 						Log.Error(EventType, "Device {DeviceName} {Message}", Device.Name, Message);
 						throw;
 					}
-					else if (Ex is DeviceException)
+					else if (Ex is DeviceException && !IsHostPlatform)
 					{
-						if (!IsHostPlatform)
-						{
-							UnrealDeviceReservation.MarkProblemDevice(Device, Message);
-						}
-						Log.Info(EventType, "Device {DeviceName} {Message}", Device.Name, Message);
+						UnrealDeviceReservation.MarkProblemDevice(Device, Message);
 					}
 					else
 					{
@@ -1787,7 +1782,6 @@ namespace Gauntlet
 					string WarningMessage = $"Encountered {Ex.GetType()} when attempting to run install {Ex.Message}";
 					if (Ex is DeviceException)
 					{
-						Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Device {DeviceName} {Message}", Install.Device.Name, WarningMessage);
 						UnrealDeviceReservation.MarkProblemDevice(Install.Device, WarningMessage);
 					}
 					else
