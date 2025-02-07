@@ -265,7 +265,10 @@ namespace BlackmagicDesign
 				return false;
 			}
 
-			TextureTransfer = FGPUTextureTransferModule::Get().GetTextureTransfer();
+			if (FGPUTextureTransferModule::Get().IsEnabled() && FGPUTextureTransferModule::Get().IsInitialized())
+			{
+				TextureTransfer = FGPUTextureTransferModule::Get().GetTextureTransfer();
+			}
 
 			if (ChannelOptions.bOutputAudio)
 			{
@@ -645,6 +648,10 @@ namespace BlackmagicDesign
 
 		void FOutputChannel::VideoThread_ScheduleVideo()
 		{
+			if (TextureTransfer)
+			{
+				TextureTransfer->ThreadPrep();
+			}
 			while (true)
 			{
 				if (!bScheduleVideoActive)
@@ -674,6 +681,11 @@ namespace BlackmagicDesign
 						ScheduleOutputFrame(OutputFrameToSchedule);
 					}
 				}
+			}
+
+			if (TextureTransfer)
+			{
+				TextureTransfer->ThreadCleanup();
 			}
 		}
 
@@ -1332,6 +1344,7 @@ namespace BlackmagicDesign
 			
 			if (!bRegisteredDMABuffers)
 			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(BlackmagicOutputChannel::RegisterGPUDirectBuffer);
 				for (FOutputFrame* Frame : AllFrames)
 				{
 					void* Buffer = nullptr;
@@ -1354,6 +1367,7 @@ namespace BlackmagicDesign
 			{
 				UE::GPUTextureTransfer::ETransferDirection Direction = UE::GPUTextureTransfer::ETransferDirection::GPU_TO_CPU;
 				
+				TRACE_CPUPROFILER_EVENT_SCOPE(BlackmagicOutputChannel::TransferTexture);
 				TextureTransfer->TransferTexture(DestinationBuffer, InFrame.RHITexture, Direction);
 				AvailableWritingFrame->bVideoLineFilled = true;
 				AvailableWritingFrame->bVideoF2LineFilled = true;

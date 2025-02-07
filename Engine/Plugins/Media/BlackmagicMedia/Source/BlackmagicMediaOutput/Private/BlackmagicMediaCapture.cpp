@@ -635,6 +635,14 @@ const FMatrix& UBlackmagicMediaCapture::GetRGBToYUVConversionMatrix() const
 	return Super::GetRGBToYUVConversionMatrix();
 }
 
+void UBlackmagicMediaCapture::WaitForGPU(FRHITexture* InRHITexture)
+{
+	if (TextureTransfer)
+	{
+		TextureTransfer->WaitForGPU(InRHITexture);
+	}
+}
+
 bool UBlackmagicMediaCapture::InitBlackmagic(UBlackmagicMediaOutput* InBlackmagicMediaOutput)
 {
 	check(InBlackmagicMediaOutput);
@@ -807,8 +815,7 @@ void UBlackmagicMediaCapture::UnlockDMATexture_RenderThread(FTextureRHIRef InTex
 
 bool UBlackmagicMediaCapture::SupportsAnyThreadCapture() const
 {
-	// AnyThread is not supported with GPUDirect since calling dvpMapBufferEnd on a different thread will crash.
-	return !ShouldCaptureRHIResource();
+	return true;
 }
 
 void UBlackmagicMediaCapture::OnFrameCaptured_RenderingThread(const FCaptureBaseData& InBaseData, TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData, void* InBuffer, int32 Width, int32 Height, int32 BytesPerRow)

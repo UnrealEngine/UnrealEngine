@@ -1126,6 +1126,11 @@ namespace AJA
 			uint32_t CurrentOutFrame = 0;
 			CurrentOutFrame ^= 1;
 
+			if (TextureTransfer)
+			{
+				TextureTransfer->ThreadPrep();
+			}
+
 			bool bRunning = true;
 			while (bRunning && !bStopRequested)
 			{
@@ -1293,6 +1298,11 @@ namespace AJA
 				{
 					GetOptions().CallbackInterface->OnCompletion(bRunning);
 				}
+			}
+
+			if (TextureTransfer)
+			{
+				TextureTransfer->ThreadCleanup();
 			}
 		}
 

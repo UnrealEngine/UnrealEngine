@@ -59,6 +59,8 @@ protected:
 	virtual void UnlockDMATexture_RenderThread(FTextureRHIRef InTexture) override;
 	virtual bool SupportsAnyThreadCapture() const override;
 	virtual const FMatrix& GetRGBToYUVConversionMatrix() const override;
+	virtual void WaitForGPU(FRHITexture* InRHITexture) override;
+
 
 private:
 	struct FBlackmagicOutputCallback;
