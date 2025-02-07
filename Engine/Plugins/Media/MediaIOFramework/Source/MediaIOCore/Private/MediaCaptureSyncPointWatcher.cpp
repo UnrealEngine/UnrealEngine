@@ -88,7 +88,7 @@ void FSyncPointWatcher::ProcessPendingCapture(const FPendingCaptureData& Data)
 			{
 				bWaitedForCompletion = false;
 			}
-			else
+			else if (MediaCapture)
 			{
 				MediaCapture->WaitForGPU(Data.CapturingFrame->GetTextureResource());
 				bWaitedForCompletion = true;
