@@ -411,11 +411,11 @@ void UHierarchyViewModelBase::Initialize()
 
 	UToolMenus* ToolMenus = UToolMenus::Get();
 
-	FName MenuName("HierarchyMenu");
+	FName MenuName = GetContextMenuName();
 	if(!ToolMenus->IsMenuRegistered(MenuName))
 	{
 		UToolMenu* HierarchyMenu = ToolMenus->RegisterMenu(MenuName, NAME_None, EMultiBoxType::Menu);
-		HierarchyMenu->AddDynamicSection(NAME_None, FNewToolMenuDelegate::CreateUObject(this, &UHierarchyViewModelBase::GenerateDynamicContextMenu));
+		HierarchyMenu->AddDynamicSection(NAME_None, FNewToolMenuDelegate::CreateStatic(&UHierarchyViewModelBase::GenerateDynamicContextMenu));
 	}
 	
 	SetupCommands();
@@ -667,6 +667,11 @@ bool UHierarchyViewModelBase::ToolMenuCanNavigateTo(const FToolMenuContext& Cont
 const TArray<TSharedPtr<FHierarchyElementViewModel>>& UHierarchyViewModelBase::GetHierarchyItems() const
 {
 	return HierarchyRootViewModel->GetFilteredChildren();
+}
+
+FName UHierarchyViewModelBase::GetContextMenuName() const
+{
+	return FName(FString(TEXT("HierarchyEditor.") + GetClass()->GetName()));
 }
 
 TSharedRef<FHierarchyDragDropOp> UHierarchyViewModelBase::CreateDragDropOp(TSharedRef<FHierarchyElementViewModel> Item)
@@ -1644,23 +1649,38 @@ void UHierarchyViewModelBase::AddSection() const
 	OnHierarchyChangedDelegate.Broadcast();
 }
 
-void UHierarchyViewModelBase::GenerateDynamicContextMenu(UToolMenu* ToolMenu) const
+void UHierarchyViewModelBase::GenerateDynamicContextMenu(UToolMenu* ToolMenu)
 {
 	UHierarchyMenuContext* HierarchyMenuContext = ToolMenu->FindContext<UHierarchyMenuContext>();
 
-	if(HierarchyMenuContext == nullptr)
+	if(HierarchyMenuContext == nullptr || HierarchyMenuContext->HierarchyViewModel.IsValid() == false)
 	{
 		return;
 	}
-	
-	ToolMenu->AddMenuEntry("Dynamic", FToolMenuEntry::InitMenuEntryWithCommandList(FHierarchyEditorCommands::Get().FindInHierarchy, Commands, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Find")));
-	ToolMenu->AddMenuEntry("Dynamic", FToolMenuEntry::InitMenuEntryWithCommandList(FGenericCommands::Get().Rename, Commands));
-	ToolMenu->AddMenuEntry("Dynamic", FToolMenuEntry::InitMenuEntryWithCommandList(FGenericCommands::Get().Delete, Commands));
 
+	UHierarchyViewModelBase* HierarchyViewModel = HierarchyMenuContext->HierarchyViewModel.Get();
+	HierarchyViewModel->GenerateDynamicContextMenuInternal(ToolMenu);
+	
 	if(HierarchyMenuContext->MenuHierarchyElements.Num() == 1)
 	{
 		HierarchyMenuContext->MenuHierarchyElements[0]->AppendDynamicContextMenuForSingleElement(ToolMenu);
 	}
+}
+
+void UHierarchyViewModelBase::GenerateDynamicContextMenuInternal(UToolMenu* DynamicToolMenu) const
+{
+	UHierarchyMenuContext* HierarchyMenuContext = DynamicToolMenu->FindContext<UHierarchyMenuContext>();
+
+	if(HierarchyMenuContext == nullptr || HierarchyMenuContext->HierarchyViewModel.IsValid() == false)
+	{
+		return;
+	}
+
+	UHierarchyViewModelBase* HierarchyViewModel = HierarchyMenuContext->HierarchyViewModel.Get();
+
+	DynamicToolMenu->AddMenuEntry("Dynamic", FToolMenuEntry::InitMenuEntryWithCommandList(FHierarchyEditorCommands::Get().FindInHierarchy, HierarchyViewModel->GetCommands(), TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Find")));
+	DynamicToolMenu->AddMenuEntry("Dynamic", FToolMenuEntry::InitMenuEntryWithCommandList(FGenericCommands::Get().Rename, HierarchyViewModel->GetCommands()));
+	DynamicToolMenu->AddMenuEntry("Dynamic", FToolMenuEntry::InitMenuEntryWithCommandList(FGenericCommands::Get().Delete, HierarchyViewModel->GetCommands()));
 }
 
 UHierarchyElement* UHierarchyViewModelBase::AddElementUnderRoot(TSubclassOf<UHierarchyElement> NewChildClass, FHierarchyElementIdentity ChildIdentity)

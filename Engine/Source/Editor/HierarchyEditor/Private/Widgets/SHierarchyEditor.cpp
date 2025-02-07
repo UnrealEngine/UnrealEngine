@@ -30,12 +30,13 @@ TSharedRef<SWidget> SummonContextMenu(TArray<TSharedPtr<FHierarchyElementViewMod
 {
 	UHierarchyMenuContext* MenuContextObject = NewObject<UHierarchyMenuContext>();
 	MenuContextObject->MenuHierarchyElements = MenuHierarchyElements;
+	TWeakObjectPtr<UHierarchyViewModelBase> ViewModel = MenuHierarchyElements[0]->GetHierarchyViewModel();
+	MenuContextObject->HierarchyViewModel = ViewModel;
 
 	FToolMenuContext MenuContext(MenuContextObject);
-	TWeakObjectPtr<UHierarchyViewModelBase> ViewModel = MenuHierarchyElements[0]->GetHierarchyViewModel();
 	MenuContext.AppendCommandList(ViewModel->GetCommands());
 	
-	TSharedRef<SWidget> MenuWidget = UToolMenus::Get()->GenerateWidget("HierarchyMenu", MenuContext);
+	TSharedRef<SWidget> MenuWidget = UToolMenus::Get()->GenerateWidget(ViewModel->GetContextMenuName(), MenuContext);
 	return MenuWidget;
 }
 
@@ -751,7 +752,8 @@ void SHierarchyEditor::Construct(const FArguments& InArgs, TObjectPtr<UHierarchy
 	
 	HierarchyViewModel->GetCommands()->MapAction(FHierarchyEditorCommands::Get().FindInHierarchy,
 		FExecuteAction::CreateSP(this, &SHierarchyEditor::NavigateToMatchingHierarchyElementFromSelectedSourceElement),
-		FCanExecuteAction::CreateSP(this, &SHierarchyEditor::CanNavigateToMatchingHierarchyElementFromSelectedSourceElement));
+		FCanExecuteAction::CreateSP(this, &SHierarchyEditor::CanNavigateToMatchingHierarchyElementFromSelectedSourceElement),
+		FIsActionChecked(), FIsActionButtonVisible::CreateSP(this, &SHierarchyEditor::CanNavigateToMatchingHierarchyElementFromSelectedSourceElement));
 	
 	HierarchyViewModel->ForceFullRefresh();
 }
@@ -816,11 +818,12 @@ void SHierarchyEditor::RequestRefreshAllViewsNextFrame(bool bFullRefresh)
 FReply SHierarchyEditor::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	UHierarchyMenuContext* HierarchyMenuContext = NewObject<UHierarchyMenuContext>();
-	 
+	HierarchyMenuContext->HierarchyViewModel = HierarchyViewModel;
+	
 	FToolMenuContext Context;
 	Context.AddObject(HierarchyMenuContext);
 	
-	UToolMenus::Get()->GenerateMenu("HierarchyMenu", Context);
+	UToolMenus::Get()->GenerateMenu(HierarchyViewModel->GetContextMenuName(), Context);
 	return HierarchyViewModel->GetCommands()->ProcessCommandBindings(InKeyEvent) ? FReply::Handled() : FReply::Unhandled();
 }
 

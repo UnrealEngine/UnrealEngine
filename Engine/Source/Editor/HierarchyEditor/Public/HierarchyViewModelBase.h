@@ -419,6 +419,7 @@ class HIERARCHYEDITOR_API UHierarchyMenuContext : public UObject
 	GENERATED_BODY()
 
 public:
+	TWeakObjectPtr<class UHierarchyViewModelBase> HierarchyViewModel;
 	TArray<TSharedPtr<FHierarchyElementViewModel>> MenuHierarchyElements;
 };
 
@@ -449,6 +450,8 @@ public:
 	bool IsInitialized() const { return bIsInitialized; }
 	bool IsFinalized() const { return bIsFinalized; }
 	bool IsValid() const { return IsInitialized() && !IsFinalized(); }
+
+	FName GetContextMenuName () const;
 
 	/** Creates view model hierarchy elements. To create custom view models, override CreateCustomViewModelForElement. */
 	TSharedPtr<FHierarchyElementViewModel> CreateViewModelForElement(UHierarchyElement* Element, TSharedPtr<FHierarchyElementViewModel> Parent);
@@ -486,11 +489,10 @@ private:
 
 	/** This function is used to determine custom view models for Hierarchy Elements. Called by CreateViewModelForElement. */
 	virtual TSharedPtr<FHierarchyElementViewModel> CreateCustomViewModelForElement(UHierarchyElement* Element, TSharedPtr<FHierarchyElementViewModel> Parent) { return nullptr; }
-	/** Override this to add custom context menu options. The items to generate this for are contained in a UHierarchyMenuContext object accessible through the ToolMenu. */
-	virtual void GenerateDynamicContextMenuInternal(TArray<TSharedPtr<FHierarchyElementViewModel>> ViewModels) const {}
+	/** Override this to add custom context menu options. Defaults to common actions such as finding, renaming and deleting.
+	 * The hierarchy elements to generate this menu for are contained in a UHierarchyMenuContext object accessible through the ToolMenu. */
+	virtual void GenerateDynamicContextMenuInternal(UToolMenu* DynamicToolMenu) const;
 public:
-	virtual void GenerateDynamicContextMenu(UToolMenu* ToolMenu) const;
-
 	const UHierarchyDataRefreshContext* GetRefreshContext() const { return RefreshContext; }
 	/** Set the refresh context to easily allow Hierarchy Elements representing external data to access whether the external data still exists. */
 	void SetRefreshContext(UHierarchyDataRefreshContext* InContext) { RefreshContext = InContext; }
@@ -551,6 +553,8 @@ protected:
 private:
 	bool FilterForHierarchySection(TSharedPtr<const FHierarchyElementViewModel> ViewModel) const;
 	bool FilterForUncategorizedRootItemsInAllSection(TSharedPtr<const FHierarchyElementViewModel> ViewModel) const;
+
+	static void GenerateDynamicContextMenu(UToolMenu* ToolMenu);
 
 	void ToolMenuRequestRename(const FToolMenuContext& Context) const;
 	bool ToolMenuCanRequestRename(const FToolMenuContext& Context) const;
