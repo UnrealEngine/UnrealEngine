@@ -198,6 +198,15 @@ struct FCoreRedirectObjectName
 
 	/** Turn it back into an FString */
 	static COREUOBJECT_API FString CombineNames(FName NewName, FName NewOuter, FName NewPackage);
+
+	/** Given parent FCoreRedirectObjectName and FName of a child under it, return child's FCoreRedirectObjectName. */
+	static COREUOBJECT_API FCoreRedirectObjectName
+		AppendObjectName(const FCoreRedirectObjectName& Parent, FName ObjectName);
+	/**
+	 * Given a child FCoreRedirectObjectName, return its parent's FCoreRedirectObjectName.
+	 * If the input has no parent (empty or is package with no outer), returns an empty FCoreRedirectObjectName.
+	 */
+	static COREUOBJECT_API FCoreRedirectObjectName GetParent(const FCoreRedirectObjectName& Child);
 };
 ENUM_CLASS_FLAGS(FCoreRedirectObjectName::EMatchFlags);
 
