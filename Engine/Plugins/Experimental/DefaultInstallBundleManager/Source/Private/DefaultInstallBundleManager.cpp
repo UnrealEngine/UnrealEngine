@@ -1393,8 +1393,8 @@ void FDefaultInstallBundleManager::UpdateBundleSources(FContentReleaseRequestRef
 	// Only unmount on demand tocs if this is a full release
 	if (BundleInfo.bMountedOnDemandTocs)
 	{
-		check(IOStoreOnDemandModule);
-		const FIoStatus UnmountStatus = UE::IoStore::GetOnDemandIoStore().Unmount(Request->BundleName.ToString());
+		check(OnDemandIoStore);
+		const FIoStatus UnmountStatus = OnDemandIoStore->Unmount(Request->BundleName.ToString());
 		if (!UnmountStatus.IsOk())
 		{
 			LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Error, TEXT("Error unmounting ondemand toc for bundle '%s' : %s"), *BundleInfo.BundleNameString, *UnmountStatus.ToString());
@@ -1653,10 +1653,10 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 		return;
 	}
 
-	if (!IOStoreOnDemandModule)
+	if (!OnDemandIoStore)
 	{
-		IOStoreOnDemandModule = FModuleManager::Get().GetModulePtr<UE::IoStore::FIoStoreOnDemandModule>(TEXT("IoStoreOnDemand"));
-		if (!IOStoreOnDemandModule)
+		OnDemandIoStore = UE::IoStore::TryGetOnDemandIoStore();
+		if (!OnDemandIoStore)
 		{
 			Request->Result = EInstallBundleResult::InitializationError;
 			Request->OptionalErrorCode = TEXT("IoStoreOnDemand_Not_Found");

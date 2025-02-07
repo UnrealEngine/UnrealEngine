@@ -16,7 +16,7 @@
 enum class EPatchCheckResult : uint8;
 class IAnalyticsProviderET;
 class IInstallBundleSource;
-namespace UE::IoStore { class FIoStoreOnDemandModule; }
+namespace UE::IoStore { class IOnDemandIoStore; }
 
 class DEFAULTINSTALLBUNDLEMANAGER_API FDefaultInstallBundleManager : public IInstallBundleManager
 {
@@ -734,7 +734,7 @@ protected:
 	FTSTicker::FDelegateHandle TickHandle;
 	FDelegateHandle AsyncInit_PatchCheckHandle;
 	FDelegateHandle PatchCheckHandle;
-	UE::IoStore::FIoStoreOnDemandModule* IOStoreOnDemandModule = nullptr;
+	UE::IoStore::IOnDemandIoStore* OnDemandIoStore = nullptr;
 	FInstallBundleSourceFactoryFunction InstallBundleSourceFactory;
 
 	TMap<FName, FBundleInfo> BundleInfoMap;
