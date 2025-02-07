@@ -21,6 +21,7 @@
 #include "Insights/MemoryProfiler/Widgets/SMemAllocTableTreeView.h"
 #include "Insights/MemoryProfiler/Widgets/SMemoryProfilerWindow.h"
 #include "Insights/TimingProfiler/ViewModels/TimeMarker.h"
+#include "Insights/TimingProfiler/Widgets/STimeMarkerEditBlock.h"
 #include "Insights/Widgets/STimingView.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::MemoryProfiler::SMemInvestigationView"
@@ -298,7 +299,6 @@ TSharedRef<SWidget> SMemInvestigationView::ConstructTimeMarkerWidget(uint32 Time
 		return SNew(SBox);
 	}
 
-	FMemorySharedState& SharedState = ProfilerWindow->GetSharedState();
 	const uint32 NumTimeMarkers = ProfilerWindow->GetNumCustomTimeMarkers();
 	if (TimeMarkerIndex >= NumTimeMarkers)
 	{
@@ -306,6 +306,7 @@ TSharedRef<SWidget> SMemInvestigationView::ConstructTimeMarkerWidget(uint32 Time
 	}
 
 	using FTimeMarker = TimingProfiler::FTimeMarker;
+
 	const TSharedRef<FTimeMarker>& TimeMarker = ProfilerWindow->GetCustomTimeMarker(TimeMarkerIndex);
 	TSharedPtr<FTimeMarker> PreviousTimeMarker;
 	if (TimeMarkerIndex > 0)
@@ -313,66 +314,45 @@ TSharedRef<SWidget> SMemInvestigationView::ConstructTimeMarkerWidget(uint32 Time
 		PreviousTimeMarker = ProfilerWindow->GetCustomTimeMarker(TimeMarkerIndex - 1);
 	}
 
-	TSharedRef<SWidget> Widget = SNew(SHorizontalBox)
-		.Visibility_Lambda([TimeMarker]()
+	TSharedRef<SWidget> Widget =
+		SNew(TimingProfiler::STimeMarkerEditBlock, TimeMarker)
+		.Padding(FMargin(20.0f, 0.0f, 0.0f, 0.0f))
+		.Visibility_Lambda(
+			[TimeMarkerIndex, ProfilerWindowWeak = ProfilerWindowWeakPtr]()
 			{
-				return TimeMarker->IsVisible() ? EVisibility::Visible : EVisibility::Collapsed;
+				TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = ProfilerWindowWeak.Pin();
+				if (ProfilerWindow.IsValid())
+				{
+					FMemorySharedState& SharedState = ProfilerWindow->GetSharedState();
+					TSharedPtr<FMemoryRuleSpec> Rule = SharedState.GetCurrentMemoryRule();
+					if (Rule && TimeMarkerIndex < Rule->GetNumTimeMarkers())
+					{
+						return EVisibility::Visible;
+					}
+				}
+				return EVisibility::Collapsed;
 			})
-
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(20.0f, 1.0f, 4.0f, 1.0f)
-		[
-			SNew(STextBlock)
-			.Text(FText::FromString(TimeMarker->GetName()))
-			.ColorAndOpacity(FSlateColor(TimeMarker->GetColor()))
-			.OnDoubleClicked(this, &SMemInvestigationView::OnTimeMarkerLabelDoubleClicked, TimeMarkerIndex)
-		]
-
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(0.0f, 1.0f, 0.0f, 1.0f)
-		[
-			SNew(SEditableTextBox)
-			.MinDesiredWidth(110.0f)
-			.Text_Lambda([TimeMarker]()
+		.PreviousTimeMarker(PreviousTimeMarker)
+		.OnGetTimingView_Lambda(
+			[ProfilerWindowWeak = ProfilerWindowWeakPtr](TSharedRef<FTimeMarker> TimeMarker) -> TSharedPtr<TimingProfiler::STimingView>
+			{
+				TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = ProfilerWindowWeak.Pin();
+				if (ProfilerWindow.IsValid())
 				{
-					return FText::FromString(FString::Printf(TEXT("%.9f"), TimeMarker->GetTime()));
-				})
-			.OnTextCommitted_Lambda([this, TimeMarker](const FText& InText, ETextCommit::Type InCommitType)
+					return ProfilerWindow->GetTimingView();
+				}
+				return nullptr;
+			})
+		.OnTimeMarkerChanged_Lambda(
+			[ProfilerWindowWeak = ProfilerWindowWeakPtr](TSharedRef<FTimeMarker> TimeMarker)
+			{
+				TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = ProfilerWindowWeak.Pin();
+				if (ProfilerWindow.IsValid())
 				{
-					const double Time = FCString::Atod(*InText.ToString());
-					TimeMarker->SetTime(Time);
-					TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = GetProfilerWindow();
-					if (ProfilerWindow.IsValid())
-					{
-						ProfilerWindow->OnTimeMarkerChanged(Timing::ETimeChangedFlags::None, TimeMarker);
-					}
-				})
-		]
-
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(4.0f, 1.0f, 0.0f, 1.0f)
-		[
-			SNew(STextBlock)
-			.Text_Lambda([TimeMarker, PreviousTimeMarker]()
-				{
-					if (PreviousTimeMarker.IsValid())
-					{
-						return FText::FromString(FString::Printf(TEXT("%s (+%s)"),
-							*FormatTime(TimeMarker->GetTime(), 0.1),
-							*FormatTime(TimeMarker->GetTime() - PreviousTimeMarker->GetTime(), 0.1)));
-					}
-					else
-					{
-						return FText::FromString(FormatTime(TimeMarker->GetTime(), 0.1));
-					}
-				})
-		];
+					ProfilerWindow->OnTimeMarkerChanged(Timing::ETimeChangedFlags::None, TimeMarker);
+				}
+			})
+		;
 
 	return Widget;
 }

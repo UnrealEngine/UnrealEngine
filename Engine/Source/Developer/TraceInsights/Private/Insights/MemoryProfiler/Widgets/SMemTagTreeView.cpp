@@ -28,6 +28,7 @@
 #include "Insights/MemoryProfiler/ViewModels/MemTagTableViewPresets.h"
 #include "Insights/MemoryProfiler/Widgets/SMemoryProfilerWindow.h"
 #include "Insights/TimingProfiler/ViewModels/TimeMarker.h"
+#include "Insights/TimingProfiler/Widgets/STimeMarkerEditBlock.h"
 #include "Insights/Widgets/STimingView.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::MemoryProfiler::SMemTagTreeView"
@@ -73,9 +74,69 @@ void SMemTagTreeView::Construct(const FArguments& InArgs, TSharedPtr<SMemoryProf
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedPtr<SWidget> SMemTagTreeView::ConstructFilterToolbar()
 {
+	TSharedRef<SHorizontalBox> TopLine = SNew(SHorizontalBox)
+
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.Padding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
+	.VAlign(VAlign_Center)
+	[
+		ConstructHideAllButton()
+	]
+
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.Padding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
+	.VAlign(VAlign_Center)
+	[
+		ConstructShowAllButton()
+	]
+
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
+	.VAlign(VAlign_Center)
+	[
+		ConstructTrackHeightControls()
+	]
+
+	+ SHorizontalBox::Slot()
+	.FillWidth(1.0f)
+	[
+		SNew(SBox)
+	]
+
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+	.VAlign(VAlign_Center)
+	[
+		SNew(STextBlock)
+		.Text(LOCTEXT("TagSetText", "Tag Set:"))
+	]
+
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.Padding(4.0f, 0.0f, 6.0f, 0.0f)
+	.VAlign(VAlign_Center)
+	[
+		SNew(SComboBox<TSharedPtr<FMemoryTagSetId>>)
+		.ToolTipText(LOCTEXT("TagSetToolTip", "Select the LLM tag set."))
+		.OptionsSource(&AvailableTagSets)
+		.OnSelectionChanged(this, &SMemTagTreeView::TagSet_OnSelectionChanged)
+		.OnGenerateWidget(this, &SMemTagTreeView::TagSet_OnGenerateWidget)
+		[
+			SNew(STextBlock)
+			.Text(this, &SMemTagTreeView::TagSet_GetSelectedText)
+		]
+	];
+
+	ConstructViewPreset(TopLine);
+
+	//////////////////////////////////////////////////
+
 	FSlimHorizontalToolBarBuilder ToolbarBuilder(TSharedPtr<const FUICommandList>(), FMultiBoxCustomization::None);
 	ToolbarBuilder.SetStyle(&FInsightsStyle::Get(), "SecondaryToolbar");
-
 	ToolbarBuilder.BeginSection("Filters");
 	{
 		// Filter Trackers
@@ -85,47 +146,56 @@ TSharedPtr<SWidget> SMemTagTreeView::ConstructFilterToolbar()
 			LOCTEXT("TrackersMenuText", "Trackers"),
 			LOCTEXT("TrackersMenuToolTip", "Filter list of LLM tags by tracker."),
 			FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.Filter.ToolBar"),
-			false
-		);
-
-		// Select Tag Set
-		ToolbarBuilder.AddWidget(
-			SNew(SComboBox<TSharedPtr<FMemoryTagSetId>>)
-			.ToolTipText(LOCTEXT("TagSetToolTip", "Select the LLM tag set."))
-			.OptionsSource(&AvailableTagSets)
-			.OnSelectionChanged(this, &SMemTagTreeView::TagSet_OnSelectionChanged)
-			.OnGenerateWidget(this, &SMemTagTreeView::TagSet_OnGenerateWidget)
-			[
-				SNew(STextBlock)
-				.Text(this, &SMemTagTreeView::TagSet_GetSelectedText)
-			]);
+			false);
 	}
 	ToolbarBuilder.EndSection();
 
-	return SNew(SHorizontalBox)
+	TSharedRef<SHorizontalBox> FilterLine = SNew(SHorizontalBox)
 
 	+ SHorizontalBox::Slot()
-		.FillWidth(1.0f)
-		.VAlign(VAlign_Center)
-		[
-			ConstructSearchBox()
-		]
+	.FillWidth(1.0f)
+	.VAlign(VAlign_Center)
+	[
+		ConstructSearchBox()
+	]
 
 	+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.Padding(4.0f, 0.0f, 0.0f, 0.0f)
-		.VAlign(VAlign_Center)
-		[
-			ConstructFilterConfiguratorButton()
-		]
+	.AutoWidth()
+	.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+	.VAlign(VAlign_Center)
+	[
+		ConstructFilterConfiguratorButton()
+	]
 
 	+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.Padding(-2.0f, 0.0f, -6.0f, 0.0f)
-		.VAlign(VAlign_Center)
-		[
-			ToolbarBuilder.MakeWidget()
-		];
+	.AutoWidth()
+	.MinSize(10.0f)
+	.Padding(0.0f, 0.0f, -6.0f, 0.0f)
+	.VAlign(VAlign_Center)
+	[
+		ToolbarBuilder.MakeWidget()
+	];
+
+	//////////////////////////////////////////////////
+
+	return SNew(SVerticalBox)
+
+	+ SVerticalBox::Slot()
+	[
+		TopLine
+	]
+
+	+ SVerticalBox::Slot()
+	.AutoHeight()
+	.Padding(FMargin(0.0f, 2.0f, 0.0f, 2.0f))
+	[
+		ConstructBudgetSettingsToolbar()
+	]
+
+	+ SVerticalBox::Slot()
+	[
+		FilterLine
+	];
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
@@ -134,11 +204,7 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedPtr<SWidget> SMemTagTreeView::ConstructToolbar()
 {
-	TSharedPtr<SHorizontalBox> Box = SNew(SHorizontalBox);
-
-	ConstructViewPreset(Box);
-
-	return Box;
+	return nullptr;
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
@@ -147,22 +213,97 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedPtr<SWidget> SMemTagTreeView::ConstructExtraToolbar()
 {
-	TSharedPtr<SVerticalBox> Box = SNew(SVerticalBox)
+	return SNew(SVerticalBox)
 
 	+ SVerticalBox::Slot()
 	.AutoHeight()
 	[
-		ConstructTracksMiniToolbar()
+		ConstructTimeMarkerA()
 	]
 
 	+ SVerticalBox::Slot()
 	.AutoHeight()
-	.Padding(FMargin(0.0f, 4.0f, 0.0f, 0.0f))
 	[
-		ConstructBudgetSettingsToolbar()
+		ConstructTimeMarkerB()
 	];
+}
+END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
-	return Box;
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
+TSharedRef<SWidget> SMemTagTreeView::ConstructTimeMarkerA()
+{
+	TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = GetProfilerWindow();
+	if (!ProfilerWindow.IsValid() || ProfilerWindow->GetNumCustomTimeMarkers() < 2)
+	{
+		return SNew(SBox);
+	}
+
+	using FTimeMarker = TimingProfiler::FTimeMarker;
+	TSharedRef<FTimeMarker> TimeMarkerA = ProfilerWindow->GetCustomTimeMarker(0);
+
+	return SNew(TimingProfiler::STimeMarkerEditBlock, TimeMarkerA)
+		.Padding(FMargin(20.0f, 0.0f, 0.0f, 0.0f))
+		.OnGetTimingView_Lambda(
+			[ProfilerWindowWeak = ProfilerWindowWeakPtr](TSharedRef<FTimeMarker> TimeMarker) -> TSharedPtr<TimingProfiler::STimingView>
+			{
+				TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = ProfilerWindowWeak.Pin();
+				if (ProfilerWindow.IsValid())
+				{
+					return ProfilerWindow->GetTimingView();
+				}
+				return nullptr;
+			})
+		.OnTimeMarkerChanged_Lambda(
+			[ProfilerWindowWeak = ProfilerWindowWeakPtr](TSharedRef<FTimeMarker> TimeMarker)
+			{
+				TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = ProfilerWindowWeak.Pin();
+				if (ProfilerWindow.IsValid())
+				{
+					ProfilerWindow->OnTimeMarkerChanged(Timing::ETimeChangedFlags::None, TimeMarker);
+				}
+			});
+}
+END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
+TSharedRef<SWidget> SMemTagTreeView::ConstructTimeMarkerB()
+{
+	TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = GetProfilerWindow();
+	if (!ProfilerWindow.IsValid() || ProfilerWindow->GetNumCustomTimeMarkers() < 2)
+	{
+		return SNew(SBox);
+	}
+
+	using FTimeMarker = TimingProfiler::FTimeMarker;
+	TSharedRef<FTimeMarker> TimeMarkerA = ProfilerWindow->GetCustomTimeMarker(0);
+	TSharedRef<FTimeMarker> TimeMarkerB = ProfilerWindow->GetCustomTimeMarker(1);
+
+	return SNew(TimingProfiler::STimeMarkerEditBlock, TimeMarkerB)
+		.Padding(FMargin(20.0f, 0.0f, 0.0f, 0.0f))
+		.PreviousTimeMarker(TimeMarkerA)
+		.OnGetTimingView_Lambda(
+			[ProfilerWindowWeak = ProfilerWindowWeakPtr](TSharedRef<FTimeMarker> TimeMarker) -> TSharedPtr<TimingProfiler::STimingView>
+			{
+				TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = ProfilerWindowWeak.Pin();
+				if (ProfilerWindow.IsValid())
+				{
+					return ProfilerWindow->GetTimingView();
+				}
+				return nullptr;
+			})
+		.OnTimeMarkerChanged_Lambda(
+			[ProfilerWindowWeak = ProfilerWindowWeakPtr](TSharedRef<FTimeMarker> TimeMarker)
+			{
+				TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = ProfilerWindowWeak.Pin();
+				if (ProfilerWindow.IsValid())
+				{
+					ProfilerWindow->OnTimeMarkerChanged(Timing::ETimeChangedFlags::None, TimeMarker);
+				}
+			});
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
@@ -280,16 +421,9 @@ FText SMemTagTreeView::TagSet_GetSelectedText() const
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-TSharedRef<SWidget> SMemTagTreeView::ConstructTracksMiniToolbar()
+TSharedRef<SButton> SMemTagTreeView::ConstructHideAllButton()
 {
-	TSharedRef<SHorizontalBox> Box = SNew(SHorizontalBox)
-
-	+ SHorizontalBox::Slot()
-	.VAlign(VAlign_Center)
-	.Padding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
-	.AutoWidth()
-	[
-		SNew(SButton)
+	return SNew(SButton)
 		.ToolTipText(LOCTEXT("HideAll_ToolTip", "Remove memory graph tracks for all LLM tags."))
 		.OnClicked(this, &SMemTagTreeView::HideAllTracks_OnClicked)
 		.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
@@ -304,15 +438,16 @@ TSharedRef<SWidget> SMemTagTreeView::ConstructTracksMiniToolbar()
 				.ColorAndOpacity(FSlateColor(FLinearColor(1.0f, 0.5f, 0.5f, 1.0f)))
 				.Image(FInsightsStyle::Get().GetBrush("Icons.RemoveAllMemTagGraphs"))
 			]
-		]
-	]
+		];
+}
+END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
-	+ SHorizontalBox::Slot()
-	.VAlign(VAlign_Center)
-	.Padding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
-	.AutoWidth()
-	[
-		SNew(SButton)
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
+TSharedRef<SButton> SMemTagTreeView::ConstructShowAllButton()
+{
+	return SNew(SButton)
 		.ToolTipText(LOCTEXT("ShowAll_ToolTip", "Create memory graph tracks for all visible (filtered) LLM tags."))
 		.OnClicked(this, &SMemTagTreeView::ShowAllTracks_OnClicked)
 		.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
@@ -327,15 +462,16 @@ TSharedRef<SWidget> SMemTagTreeView::ConstructTracksMiniToolbar()
 				.ColorAndOpacity(FSlateColor(FLinearColor(0.5f, 1.0f, 0.5f, 1.0f)))
 				.Image(FInsightsStyle::Get().GetBrush("Icons.AddAllMemTagGraphs"))
 			]
-		]
-	]
+		];
+}
+END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
-	+ SHorizontalBox::Slot()
-	.VAlign(VAlign_Center)
-	.HAlign(HAlign_Right)
-	.Padding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
-	[
-		SNew(SSegmentedControl<uint32>)
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
+TSharedRef<SWidget> SMemTagTreeView::ConstructTrackHeightControls()
+{
+	return SNew(SSegmentedControl<uint32>)
 		.OnValueChanged_Lambda([this](uint32 InValue)
 			{
 				TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = GetProfilerWindow();
@@ -355,18 +491,18 @@ TSharedRef<SWidget> SMemTagTreeView::ConstructTracksMiniToolbar()
 				}
 				return (uint32)EMemoryTrackHeightMode::Medium;
 			})
+
 		+ SSegmentedControl<uint32>::Slot((uint32)EMemoryTrackHeightMode::Small)
 		.Icon(FInsightsStyle::GetBrush("Icons.SizeSmall"))
 		.ToolTip(LOCTEXT("SmallHeight_ToolTip", "Change height of LLM Tag Graph tracks to Small."))
+
 		+ SSegmentedControl<uint32>::Slot((uint32)EMemoryTrackHeightMode::Medium)
 		.Icon(FInsightsStyle::GetBrush("Icons.SizeMedium"))
 		.ToolTip(LOCTEXT("MediumHeight_ToolTip", "Change height of LLM Tag Graph tracks to Medium."))
+
 		+ SSegmentedControl<uint32>::Slot((uint32)EMemoryTrackHeightMode::Large)
 		.Icon(FInsightsStyle::GetBrush("Icons.SizeLarge"))
-		.ToolTip(LOCTEXT("LargeHeight_ToolTip", "Change height of LLM Tag Graph tracks to Large."))
-	];
-
-	return Box;
+		.ToolTip(LOCTEXT("LargeHeight_ToolTip", "Change height of LLM Tag Graph tracks to Large."));
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
@@ -933,16 +1069,16 @@ void SMemTagTreeView::UpdateStats()
 	if (ProfilerWindow.IsValid())
 	{
 		const TSharedRef<TimingProfiler::FTimeMarker>& MarkerA = ProfilerWindow->GetCustomTimeMarker(0);
-		if (TimeMarkerA != MarkerA->GetTime())
+		if (StatsTimeA != MarkerA->GetTime())
 		{
-			TimeMarkerA = MarkerA->GetTime();
+			StatsTimeA = MarkerA->GetTime();
 			bShouldUpdateStats = true;
 		}
 
 		const TSharedRef<TimingProfiler::FTimeMarker>& MarkerB = ProfilerWindow->GetCustomTimeMarker(1);
-		if (TimeMarkerB != MarkerB->GetTime())
+		if (StatsTimeB != MarkerB->GetTime())
 		{
-			TimeMarkerB = MarkerB->GetTime();
+			StatsTimeB = MarkerB->GetTime();
 			bShouldUpdateStats = true;
 		}
 
@@ -1017,7 +1153,7 @@ void SMemTagTreeView::UpdateStatsInternal()
 			FMemTagStats CurrentStats;
 
 			CurrentStats.SizeA = std::numeric_limits<int64>::max();
-			MemoryProvider->EnumerateTagSamples(MemTag->GetTrackerId(), MemTag->GetId(), TimeMarkerA, TimeMarkerA, true,
+			MemoryProvider->EnumerateTagSamples(MemTag->GetTrackerId(), MemTag->GetId(), StatsTimeA, StatsTimeA, true,
 				[&CurrentStats](double Time, double Duration, const TraceServices::FMemoryTagSample& Sample)
 				{
 					if (CurrentStats.SizeA == std::numeric_limits<int64>::max())
@@ -1035,7 +1171,7 @@ void SMemTagTreeView::UpdateStatsInternal()
 			}
 
 			CurrentStats.SizeB = std::numeric_limits<int64>::max();
-			MemoryProvider->EnumerateTagSamples(MemTag->GetTrackerId(), MemTag->GetId(), TimeMarkerB, TimeMarkerB, true,
+			MemoryProvider->EnumerateTagSamples(MemTag->GetTrackerId(), MemTag->GetId(), StatsTimeB, StatsTimeB, true,
 				[&CurrentStats](double Time, double Duration, const TraceServices::FMemoryTagSample& Sample)
 				{
 					if (CurrentStats.SizeB == std::numeric_limits<int64>::max())

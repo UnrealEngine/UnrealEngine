@@ -194,8 +194,12 @@ protected:
 	virtual void TreeView_OnSelectionChanged(FTableTreeNodePtr SelectedItem, ESelectInfo::Type SelectInfo) override;
 
 private:
-	TSharedRef<SWidget> ConstructTracksMiniToolbar();
+	TSharedRef<SButton> ConstructHideAllButton();
+	TSharedRef<SButton> ConstructShowAllButton();
+	TSharedRef<SWidget> ConstructTrackHeightControls();
 	TSharedRef<SWidget> ConstructBudgetSettingsToolbar();
+	TSharedRef<SWidget> ConstructTimeMarkerA();
+	TSharedRef<SWidget> ConstructTimeMarkerB();
 
 	void UpdateSelectionStatsText();
 	FText GetNumSelectedTagsText() const { return NumSelectedTagsText; }
@@ -361,8 +365,8 @@ private:
 	EInvestigationMode Mode = EInvestigationMode::Default;
 
 	// A, B, B-A
-	double TimeMarkerA = 0.0;
-	double TimeMarkerB = 0.0;
+	double StatsTimeA = 0.0;
+	double StatsTimeB = 0.0;
 
 	// Sample Count, Min, Max, Average
 	double StatsStartTime = 0.0;
