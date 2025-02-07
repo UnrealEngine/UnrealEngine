@@ -89,10 +89,14 @@ public:
 	// Map of animation mixers
 	TMap<FMovieSceneAnimMixerKey, FMovieSceneAnimMixer> Mixers;
 
+
 private:
 
 	virtual void OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents) override;
 	virtual void OnSchedulePersistentTasks(UE::MovieScene::IEntitySystemScheduler* TaskScheduler) override;
-	virtual void OnCleanTaggedGarbage() override;
+	virtual void OnCleanTaggedGarbage() override; 
+	
+	const TInstancedStruct<FMovieSceneMixedAnimationTarget> ResolveAnimationTarget(FObjectKey ObjectKey, const TInstancedStruct<FMovieSceneMixedAnimationTarget> InTarget);
 
+	
 };

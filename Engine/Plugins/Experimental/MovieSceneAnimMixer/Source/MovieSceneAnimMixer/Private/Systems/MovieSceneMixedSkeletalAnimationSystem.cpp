@@ -150,7 +150,8 @@ struct FGatherMixableSkeletalAnimations
 
 			// Get the bound skeletal mesh component.
 			USkeletalMeshComponent* SkeletalMeshComponent = CastChecked<USkeletalMeshComponent>(BoundObject);
-			if (!SkeletalMeshComponent || AnimParams.Animation == nullptr)
+			UAnimSequence* AnimSequence = Cast<UAnimSequence>(AnimParams.Animation);
+			if (!SkeletalMeshComponent || AnimSequence == nullptr)
 			{
 				continue;
 			}
@@ -195,14 +196,14 @@ struct FGatherMixableSkeletalAnimations
 			}
 
 			FMixedAnimSkeletalAnimationData AnimData;
-			AnimData.AnimSequence = Cast<UAnimSequence>(AnimParams.Animation);
+			AnimData.AnimSequence = AnimSequence;
 			AnimData.RootMotionOverride = RootMotionOverride;
 			AnimData.FromPosition = PreviousEvalTime;
 			AnimData.ToPosition = EvalTime;
 			AnimData.bFireNotifies = bFireNotifies && !AnimParams.bSkipAnimNotifiers && !bLooped;
 			AnimData.SwapRootBone = AnimParams.SwapRootBone;
 			// TODO: We want to allow for additive to be set on the section properties
-			AnimData.bAdditive = AnimData.AnimSequence->IsValidAdditive();
+			AnimData.bAdditive = AnimData.AnimSequence.IsValid() ? AnimData.AnimSequence->IsValidAdditive() : false;
 
 			// TODO: Need to create a mirroring task and add that if appropriate
 			// TODO: Notifies- perhaps this should be a part of the animnext side of things?

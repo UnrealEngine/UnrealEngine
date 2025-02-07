@@ -28,6 +28,11 @@
 #include "EntitySystem/MovieSceneEntityGroupingSystem.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Actor.h"
+#include "Component/AnimNextComponent.h"
+#include "Systems/MovieSceneAnimInstanceTargetSystem.h"
+#include "Systems/MovieSceneAnimNextTargetSystem.h"
+#include "Systems/MovieSceneAnimBlueprintTargetSystem.h"
+#include "AnimSubsystem_SequencerMixer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimMixerSystem)
 
@@ -94,7 +99,7 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 		FEntityTaskBuilder()
 		.ReadEntityIDs()
 		.Read(BuiltInComponents->BoundObjectKey)
-		.Read(AnimMixerComponents->Target)
+		.Write(AnimMixerComponents->Target)
 		.Read(AnimMixerComponents->Task)
 		.Read(AnimMixerComponents->Priority)
 		.ReadOptional(AnimMixerComponents->RootMotionType)
@@ -104,11 +109,13 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 		(
 			FMovieSceneEntityID EntityID,
 			FObjectKey BoundObjectKey,
-			const TInstancedStruct<FMovieSceneMixedAnimationTarget>& Target,
+			TInstancedStruct<FMovieSceneMixedAnimationTarget>& Target,
 			TSharedPtr<FAnimNextEvaluationTask> Task,
 			int32 Priority,
 			const ESwapRootBone* RootMotionType)
 			{
+				// For new entities, we 'resolve' the animation target so if 'Automatic' is picked we choose the right one automatically.
+				Target = ResolveAnimationTarget(BoundObjectKey, Target);
 				FMovieSceneAnimMixerKey Key({ BoundObjectKey, Target });
 				FMovieSceneAnimMixer* Mixer = Mixers.Find(Key);
 				if (!Mixer)
@@ -382,4 +389,50 @@ void UMovieSceneAnimMixerSystem::OnCleanTaggedGarbage()
 			{
 				Mixers.Remove(FMovieSceneAnimMixerKey({ MeshComponent.GetObject(), Target }));
 			});
+}
+
+const TInstancedStruct<FMovieSceneMixedAnimationTarget> UMovieSceneAnimMixerSystem::ResolveAnimationTarget(FObjectKey ObjectKey, const TInstancedStruct<FMovieSceneMixedAnimationTarget> InTarget)
+{
+	// If user has selected the default 'automatic' target, attempt to choose one automatically for them.
+	if (InTarget.GetScriptStruct() == FMovieSceneMixedAnimationTarget::StaticStruct())
+	{
+		if (UObject* Object = ObjectKey.ResolveObjectPtr())
+		{
+			USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(Object);
+			UAnimNextComponent* AnimNextComponent = nullptr;
+			if (!SkeletalMeshComponent)
+			{
+				if (AActor* Actor = Cast<AActor>(Object))
+				{
+					SkeletalMeshComponent = Actor->FindComponentByClass<USkeletalMeshComponent>();
+					AnimNextComponent = SkeletalMeshComponent->GetOwner()->FindComponentByClass<UAnimNextComponent>();
+				}
+			}
+			else 
+			{
+				AnimNextComponent = SkeletalMeshComponent->GetOwner()->FindComponentByClass<UAnimNextComponent>();
+			}
+
+			if (AnimNextComponent != nullptr && (!SkeletalMeshComponent || !SkeletalMeshComponent->bEnableAnimation))
+			{
+				// If we have an anim next component and the skeletal mesh component has animation disabled, default to anim next target
+				return TInstancedStruct<FMovieSceneAnimNextInjectionTarget>::Make();
+			}
+			else if (SkeletalMeshComponent)
+			{
+				if (UAnimInstance* AnimInstance = SkeletalMeshComponent->GetAnimInstance())
+				{
+					if (const FAnimSubsystem_SequencerMixer* MixerSubsystem = AnimInstance->FindSubsystem<FAnimSubsystem_SequencerMixer>())
+					{
+						// We have an anim blueprint with sequencer mixer target node(s). Create a target using the default target name.
+						return TInstancedStruct<FMovieSceneAnimBlueprintTarget>::Make();
+					}
+				}
+
+				// Fallback to using a custom anim instance as the target
+				return TInstancedStruct<FMovieSceneAnimInstanceTarget>::Make();
+			}
+		}
+	}
+	return InTarget;
 }

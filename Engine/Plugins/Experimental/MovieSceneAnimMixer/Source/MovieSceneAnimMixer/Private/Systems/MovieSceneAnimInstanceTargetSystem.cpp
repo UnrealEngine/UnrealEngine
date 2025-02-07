@@ -418,8 +418,7 @@ namespace UE::MovieScene
 				return;
 			}
 
-			USkeletalMeshComponent* SkeletalMeshComponent = CastChecked<USkeletalMeshComponent>(MeshComponent.GetObject());
-			ensureMsgf(SkeletalMeshComponent, TEXT("Attempting to apply animation to an anim instance without a valid skeletal mesh component."));
+			USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(MeshComponent.GetObject());
 
 			if (!SkeletalMeshComponent || !SkeletalMeshComponent->GetSkeletalMeshAsset())
 			{
