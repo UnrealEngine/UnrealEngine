@@ -21,12 +21,12 @@
 * One example would be to add create an Actor Component which has an endpoint. This way,
 * you could send messages directly to a single specific actor.
 */
-class FAsyncMessageBindingEndpoint final :
+class ASYNCMESSAGESYSTEM_API FAsyncMessageBindingEndpoint final :
 	public TSharedFromThis<FAsyncMessageBindingEndpoint>
 {
 public:
 
-	ASYNCMESSAGESYSTEM_API FAsyncMessageBindingEndpoint() = default;
+	FAsyncMessageBindingEndpoint() = default;
 	
 	using FMessageCallbackFunc = TFunction<void(const FAsyncMessage&)>;
 	
