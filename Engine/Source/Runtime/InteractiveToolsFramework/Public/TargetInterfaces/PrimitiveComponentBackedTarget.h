@@ -4,21 +4,24 @@
 
 #include "CoreMinimal.h"
 #include "UObject/Interface.h"
+#include "TargetInterfaces/SceneComponentBackedTarget.h"
 
 #include "PrimitiveComponentBackedTarget.generated.h"
 
 class UPrimitiveComponent;
+class UActorComponent;
 class AActor;
 
 struct FHitResult;
 
+
 UINTERFACE(MinimalAPI)
-class UPrimitiveComponentBackedTarget : public UInterface
+class UPrimitiveComponentBackedTarget : public USceneComponentBackedTarget
 {
 	GENERATED_BODY()
 };
 
-class IPrimitiveComponentBackedTarget
+class IPrimitiveComponentBackedTarget : public ISceneComponentBackedTarget
 {
 	GENERATED_BODY()
 
@@ -27,23 +30,8 @@ public:
 	/** @return the Component this is a Source for */
 	virtual UPrimitiveComponent* GetOwnerComponent() const = 0;
 
-	/** @return the Actor that owns this Component */
-	virtual AActor* GetOwnerActor() const = 0;
-
 	/**
-	 * Set the visibility of the Component associated with this Source (ie to hide during Tool usage)
-	 * @param bVisible desired visibility
-	 */
-	virtual void SetOwnerVisibility(bool bVisible) const = 0;
-
-	/**
-	 * @return the transform on this component
-	 * @todo Do we need to return a list of transforms here?
-	 */
-	virtual FTransform GetWorldTransform() const = 0;
-
-	/**
-	 * Compute ray intersection with the MeshDescription this Source is providing
+	 * Compute ray intersection with geometry this Source is providing (if any)
 	 * @param WorldRay ray in world space
 	 * @param OutHit hit test data
 	 * @return true if ray intersected Component

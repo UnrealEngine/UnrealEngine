@@ -18,6 +18,12 @@ UPrimitiveComponent* UPrimitiveComponentToolTarget::GetOwnerComponent() const
 	return IsValid() ? Component.Get() : nullptr;
 }
 
+USceneComponent* UPrimitiveComponentToolTarget::GetOwnerSceneComponent() const
+{
+	return StaticCast<USceneComponent*>(GetOwnerComponent());
+}
+
+
 AActor* UPrimitiveComponentToolTarget::GetOwnerActor() const
 {
 	return IsValid() ? Component->GetOwner() : nullptr;

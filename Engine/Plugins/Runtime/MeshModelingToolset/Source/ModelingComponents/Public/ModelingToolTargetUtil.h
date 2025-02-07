@@ -12,6 +12,7 @@ class UStaticMesh;
 class USkeletalMesh;
 class UToolTarget;
 class UPrimitiveComponent;
+class USceneComponent;
 class AActor;
 class UBodySetup;
 class IInterface_CollisionDataProvider;
@@ -43,6 +44,11 @@ MODELINGCOMPONENTS_API AActor* GetTargetActor(UToolTarget* Target);
  * @return the UPrimitiveComponent backing a ToolTarget, or nullptr if there is no such Component
  */
 MODELINGCOMPONENTS_API UPrimitiveComponent* GetTargetComponent(UToolTarget* Target);
+
+/**
+ * @return the UActorComponent backing a ToolTarget, or nullptr if there is no such Component
+ */
+MODELINGCOMPONENTS_API USceneComponent* GetTargetSceneComponent(UToolTarget* Target);
 
 /**
  * @return a human readable identifier for a ToolTarget, based on the underlying nature of it.

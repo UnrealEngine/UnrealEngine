@@ -24,6 +24,7 @@ public:
 
 	// IPrimitiveComponentBackedTarget implementation
 	INTERACTIVETOOLSFRAMEWORK_API virtual UPrimitiveComponent* GetOwnerComponent() const override;
+	INTERACTIVETOOLSFRAMEWORK_API virtual USceneComponent* GetOwnerSceneComponent() const override;
 	INTERACTIVETOOLSFRAMEWORK_API virtual AActor* GetOwnerActor() const override;
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetOwnerVisibility(bool bVisible) const override;
 	INTERACTIVETOOLSFRAMEWORK_API virtual FTransform GetWorldTransform() const override;

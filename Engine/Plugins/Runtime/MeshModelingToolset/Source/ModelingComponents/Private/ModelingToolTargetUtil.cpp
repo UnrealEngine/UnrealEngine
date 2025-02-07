@@ -47,7 +47,7 @@ namespace UE::ToolTarget::Internal
 
 AActor* UE::ToolTarget::GetTargetActor(UToolTarget* Target)
 {
-	IPrimitiveComponentBackedTarget* TargetComponent = Cast<IPrimitiveComponentBackedTarget>(Target);
+	ISceneComponentBackedTarget* TargetComponent = Cast<ISceneComponentBackedTarget>(Target);
 	if (TargetComponent)
 	{
 		return TargetComponent->GetOwnerActor();
@@ -66,6 +66,16 @@ UPrimitiveComponent* UE::ToolTarget::GetTargetComponent(UToolTarget* Target)
 	return nullptr;
 }
 
+USceneComponent* UE::ToolTarget::GetTargetSceneComponent(UToolTarget* Target)
+{
+	ISceneComponentBackedTarget* TargetComponent = Cast<ISceneComponentBackedTarget>(Target);
+	if (TargetComponent)
+	{
+		return TargetComponent->GetOwnerSceneComponent();
+	}
+	return nullptr;
+}
+
 FString UE::ToolTarget::GetHumanReadableName(UToolTarget* Target)
 {
 	IAssetBackedTarget* TargetAsset = Cast<IAssetBackedTarget>(Target);
@@ -74,10 +84,10 @@ FString UE::ToolTarget::GetHumanReadableName(UToolTarget* Target)
 		return TargetAsset->GetSourceData()->GetName();
 	}
 
-	IPrimitiveComponentBackedTarget* TargetComponent = Cast<IPrimitiveComponentBackedTarget>(Target);
+	ISceneComponentBackedTarget* TargetComponent = Cast<ISceneComponentBackedTarget>(Target);
 	if (TargetComponent)
 	{
-		return TargetComponent->GetOwnerComponent()->GetFullGroupName(false);
+		return TargetComponent->GetOwnerSceneComponent()->GetFullGroupName(false);
 	}
 
 	return FString("");
@@ -85,7 +95,7 @@ FString UE::ToolTarget::GetHumanReadableName(UToolTarget* Target)
 
 bool UE::ToolTarget::HideSourceObject(UToolTarget* Target)
 {
-	IPrimitiveComponentBackedTarget* TargetComponent = Cast<IPrimitiveComponentBackedTarget>(Target);
+	ISceneComponentBackedTarget* TargetComponent = Cast<ISceneComponentBackedTarget>(Target);
 	if (TargetComponent)
 	{
 		TargetComponent->SetOwnerVisibility(false);
@@ -97,7 +107,7 @@ bool UE::ToolTarget::HideSourceObject(UToolTarget* Target)
 
 bool UE::ToolTarget::ShowSourceObject(UToolTarget* Target)
 {
-	IPrimitiveComponentBackedTarget* TargetComponent = Cast<IPrimitiveComponentBackedTarget>(Target);
+	ISceneComponentBackedTarget* TargetComponent = Cast<ISceneComponentBackedTarget>(Target);
 	if (TargetComponent)
 	{
 		TargetComponent->SetOwnerVisibility(true);
@@ -123,7 +133,7 @@ bool UE::ToolTarget::SetSourceObjectVisible(UToolTarget* Target, bool bVisible)
 
 FTransform3d UE::ToolTarget::GetLocalToWorldTransform(UToolTarget* Target)
 {
-	IPrimitiveComponentBackedTarget* TargetComponent = Cast<IPrimitiveComponentBackedTarget>(Target);
+	ISceneComponentBackedTarget* TargetComponent = Cast<ISceneComponentBackedTarget>(Target);
 	if (TargetComponent)
 	{
 		return (FTransform3d)TargetComponent->GetWorldTransform();
@@ -587,16 +597,16 @@ bool UE::ToolTarget::ApplyIncrementalMeshEditChange(
 
 bool UE::ToolTarget::ConfigureCreateMeshObjectParams(UToolTarget* SourceTarget, FCreateMeshObjectParams& DerivedParamsOut)
 {
-	IPrimitiveComponentBackedTarget* ComponentTarget = Cast<IPrimitiveComponentBackedTarget>(SourceTarget);
+	ISceneComponentBackedTarget* ComponentTarget = Cast<ISceneComponentBackedTarget>(SourceTarget);
 	if (ComponentTarget)
 	{
-		if (Cast<UStaticMeshComponent>(ComponentTarget->GetOwnerComponent()) != nullptr)
+		if (Cast<UStaticMeshComponent>(ComponentTarget->GetOwnerSceneComponent()) != nullptr)
 		{
 			DerivedParamsOut.TypeHint = ECreateObjectTypeHint::StaticMesh;
 			return true;
 		}
 
-		if (Cast<UDynamicMeshComponent>(ComponentTarget->GetOwnerComponent()) != nullptr)
+		if (Cast<UDynamicMeshComponent>(ComponentTarget->GetOwnerSceneComponent()) != nullptr)
 		{
 			DerivedParamsOut.TypeHint = ECreateObjectTypeHint::DynamicMeshActor;
 			return true;
