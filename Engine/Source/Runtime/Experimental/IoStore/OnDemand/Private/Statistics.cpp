@@ -7,7 +7,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "IO/IoStoreOnDemand.h"
-#include "IO/OnDemandHostGroup.h"
+#include "IasHostGroup.h"
 #include "Internationalization/Internationalization.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/CoreDelegates.h"
@@ -285,22 +285,19 @@ FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
 				BackendStatusText << TEXT("IAS Backend Status: ");
 				BackendStatus.ToString(BackendStatusText);
 
-				FCoreDelegates::EOnScreenMessageSeverity Verbosity = BackendStatus.IsHttpError() ?	FCoreDelegates::EOnScreenMessageSeverity::Error :
-																									FCoreDelegates::EOnScreenMessageSeverity::Info;
-
-				Out.Add(Verbosity, FText::FromStringView(BackendStatusText.ToView()));
+				Out.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromStringView(BackendStatusText.ToView()));
 			}
 
-			for (const FOnDemandHostGroup& HostGroup : HostGroups)
+			for (const FIASHostGroup& HostGroup : HostGroups)
 			{
 				FCoreDelegates::EOnScreenMessageSeverity Verbosity = FCoreDelegates::EOnScreenMessageSeverity::Info;
 				TStringBuilder<256> Text;
-				Text << TEXT("IAS HostGroup Status: ");
+				Text << TEXT("IAS HostGroup [") << HostGroup.GetName() << TEXT("] ");
 
-				if(HostGroup.PrimaryHostIndex() != INDEX_NONE)
+				if (HostGroup.IsConnected())
 				{
-					Text << HostGroup.PrimaryHost();
-					Text << TEXT(" (") << HostGroup.PrimaryHostIndex() << TEXT("/") << HostGroup.Hosts().Num() << TEXT(")");
+					Text << HostGroup.GetPrimaryHostUrl();
+					Text << TEXT(" (") << HostGroup.GetPrimaryHostIndex() << TEXT("/") << HostGroup.GetHostUrls().Num() << TEXT(")");
 				}
 				else
 				{
@@ -384,7 +381,7 @@ FOnDemandIoBackendStats* FOnDemandIoBackendStats::Get()
 	return GStatistics;
 }
 
-void FOnDemandIoBackendStats::AddHostGroup(const FOnDemandHostGroup& NewHostGroup)
+void FOnDemandIoBackendStats::AddHostGroup(const FIASHostGroup& NewHostGroup)
 {
 	// TODO: Maybe check for duplicates?
 	HostGroups.Add(NewHostGroup);
@@ -454,7 +451,7 @@ class FAnalyticsRecording : public IAnalyticsRecording
 public:
 	FAnalyticsRecording() = delete;
 
-	FAnalyticsRecording(const TArray<FOnDemandHostGroup>& InHostGroups, const FBackendStatus& InBackendStatus)
+	FAnalyticsRecording(const TArray<FIASHostGroup>& InHostGroups, const FBackendStatus& InBackendStatus)
 		: HostGroups(InHostGroups)
 		, BackendStatus(InBackendStatus)
 	{
@@ -606,7 +603,7 @@ private:
 		FTrackedValue<FCounterAtomicInt, GCacheRejectBytes>			RejectBytes;
 	} Cache;
 
-	const TArray<FOnDemandHostGroup>& HostGroups;
+	const TArray<FIASHostGroup>& HostGroups;
 	const FBackendStatus& BackendStatus;
 	bool bRecording = true;
 };

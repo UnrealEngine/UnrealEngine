@@ -32,11 +32,7 @@ void FBackendStatus::ToString(FStringBuilderBase& Builder) const
 
 	Builder << TEXT(" | ");
 
-	if (IsHttpError())
-	{
-		Builder << TEXT("Http - Disconnected");
-	}
-	else if (IsHttpEnabled())
+	if (IsHttpEnabled())
 	{
 		Builder << TEXT("Http - Enabled");
 	}
@@ -59,7 +55,7 @@ void FBackendStatus::ToString(FStringBuilderBase& Builder) const
 
 bool FBackendStatus::IsHttpEnabled(uint8 FlagsToTest)
 {
-	constexpr uint8 HttpFlags = uint8(EFlags::HttpEnabled) | uint8(EFlags::HttpError);
+	constexpr uint8 HttpFlags = uint8(EFlags::HttpEnabled);
 	return ((FlagsToTest & HttpFlags) == uint8(EFlags::HttpEnabled)) && GIasHttpEnabled;
 }
 
@@ -106,7 +102,6 @@ FStringBuilderBase& operator<<(FStringBuilderBase& Sb, FBackendStatus::EFlags St
 
 	AppendIf(FBackendStatus::EFlags::CacheEnabled, TEXT("CacheEnabled"));
 	AppendIf(FBackendStatus::EFlags::HttpEnabled, TEXT("HttpEnabled"));
-	AppendIf(FBackendStatus::EFlags::HttpError, TEXT("HttpError"));
 	AppendIf(FBackendStatus::EFlags::HttpBulkOptionalDisabled, TEXT("HttpBulkOptionalDisabled"));
 	AppendIf(FBackendStatus::EFlags::AbandonCache, TEXT("AbandonCache"));
 

@@ -21,6 +21,7 @@
 #include "IO/IoStore.h"
 #include "IO/IoStoreOnDemand.h"
 #include "IasCache.h"
+#include "IasHostGroup.h"
 #include "LatencyTesting.h"
 #include "Logging/StructuredLog.h"
 #include "Math/NumericLimits.h"
@@ -131,20 +132,6 @@ static FAutoConsoleVariableRef CVar_IasHttpHealthCheckWaitTime(
 	TEXT("ias.HttpHealthCheckWaitTime"),
 	GIasHttpHealthCheckWaitTime,
 	TEXT("Number of milliseconds to wait before reconnecting to avaiable endpoint(s)")
-);
-
-int32 GIasHttpErrorSampleCount = 8;
-static FAutoConsoleVariableRef CVar_IasHttpErrorSampleCount(
-	TEXT("ias.HttpErrorSampleCount"),
-	GIasHttpErrorSampleCount,
-	TEXT("Number of samples for computing the moving average of failed HTTP requests")
-);
-
-float GIasHttpErrorHighWater = 0.5f;
-static FAutoConsoleVariableRef CVar_IasHttpErrorHighWater(
-	TEXT("ias.HttpErrorHighWater"),
-	GIasHttpErrorHighWater,
-	TEXT("High water mark when HTTP streaming will be disabled")
 );
 
 bool GIasHttpEnabled = true;
@@ -273,33 +260,6 @@ FAutoConsoleVariableRef CVarOnDemandBackendThreadPriority(
 	return GCompleteMaterializeTaskPriorities[FMath::Clamp(GCompleteMaterializeTaskPriority, 0, UE_ARRAY_COUNT(GCompleteMaterializeTaskPriorities) - 1)];
 }
 
-///////////////////////////////////////////////////////////////////////////////
-struct FBitWindow
-{
-	void Reset(uint32 Count)
-	{
-		Count = FMath::RoundUpToPowerOfTwo(Count);
-		Bits.SetNum(int32(Count), false);
-		Counter = 0;
-		Mask = Count - 1;
-	}
-
-	void Add(bool bValue)
-	{
-		const uint32 Idx = Counter++ & Mask;
-		Bits[Idx] = bValue;
-	}
-
-	float AvgSetBits() const
-	{
-		return float(Bits.CountSetBits()) / float(Bits.Num());
-	}
-
-private:
-	TBitArray<> Bits;
-	uint32 Counter = 0;
-	uint32 Mask = 0;
-};
 ///////////////////////////////////////////////////////////////////////////////
 FIoHash GetChunkKey(const FIoHash& ChunkHash, const FIoOffsetAndLength& Range)
 {
@@ -893,7 +853,7 @@ private:
 	void CompleteCacheRead(FChunkRequest* ChunkRequest);
 	bool CreateDefaultHostGroup();
 	bool ResolveDistributedEndpoint(const FDistributedEndpointUrl& Url, TArray<FString>& OutUrls);
-	void ProcessHttpRequests(FMultiEndpointHttpClient& HttpClient, FBitWindow& HttpErrors, int32 MaxConcurrentRequests);
+	void ProcessHttpRequests(FMultiEndpointHttpClient& HttpClient, FIASHostGroup& HostGroup, int32 MaxConcurrentRequests);
 	int32 WaitForCompleteRequestTasks(float WaitTimeSeconds, float PollTimeSeconds);
 	void DrainHttpRequests();
 	void UpdateThreadPriorityIfNeeded();
@@ -917,9 +877,7 @@ private:
 	FOnDemandIoBackendStats Stats;
 	FDistributedEndpointUrl DistributionUrl;
 	FEventRef DistributedEndpointEvent;
-
-	FOnDemandHostGroup DefaultHostGroup;
-
+	FIASHostGroup DefaultHostGroup;
 	FString EndpointTestPath;
 	EThreadPriority CurrentThreadPriority;
 
@@ -961,7 +919,7 @@ FOnDemandIoBackend::FOnDemandIoBackend(const FOnDemandEndpointConfig& Config, FO
 		FConsoleCommandDelegate::CreateLambda([this]()
 			{
 				UE_LOG(LogIas, Display, TEXT("User invoked http error via 'ias.InvokeHttpFailure'"));
-				BackendStatus.SetHttpError(true);
+				DefaultHostGroup.Disconnect();
 
 				TickBackendEvent->Trigger();
 			}),
@@ -1194,9 +1152,9 @@ void FOnDemandIoBackend::CompleteCacheRead(FChunkRequest* ChunkRequest)
 		break;
 	}
 
-	if (bWasCancelled || BackendStatus.IsHttpEnabled() == false)
+	if (bWasCancelled || (!DefaultHostGroup.IsConnected() || !BackendStatus.IsHttpEnabled()))
 	{
-		UE_CLOG(BackendStatus.IsHttpEnabled() == false, LogIas, Log, TEXT("Chunk was not found in the cache and HTTP is disabled"));
+		UE_CLOG(!DefaultHostGroup.IsConnected() || !BackendStatus.IsHttpEnabled(), LogIas, Log, TEXT("Chunk was not found in the cache and HTTP is disabled"));
 		CompleteRequest(ChunkRequest);
 		return;
 	}
@@ -1218,7 +1176,7 @@ bool FOnDemandIoBackend::Resolve(FIoRequestImpl* Request)
 
 	FChunkRequestParams RequestParams = FChunkRequestParams::Create(Request, ChunkInfo);
 
-	if (BackendStatus.IsHttpEnabled(Request->ChunkId.GetChunkType()) == false)
+	if (BackendStatus.IsHttpEnabled(Request->ChunkId.GetChunkType()) == false || !DefaultHostGroup.IsConnected())
 	{ 
 		// If the cache is not readonly the chunk may get evicted before the request is completed
 		if (BackendStatus.IsCacheReadOnly() == false || Cache->ContainsChunk(RequestParams.ChunkKey) == false)
@@ -1351,7 +1309,7 @@ TIoStatusOr<uint64> FOnDemandIoBackend::GetSizeForChunk(const FIoChunkId& ChunkI
 	FIoOffsetAndLength RequestedRange(ChunkRange.GetOffset(), FMath::Min<uint64>(ChunkInfo.RawSize(), ChunkRange.GetLength()));
 	OutAvailable = ChunkInfo.RawSize();
 
-	if (BackendStatus.IsHttpEnabled(ChunkId.GetChunkType()) == false)
+	if (!BackendStatus.IsHttpEnabled(ChunkId.GetChunkType()) || !DefaultHostGroup.IsConnected())
 	{
 		// If the cache is not readonly the chunk may get evicted before the request is resolved
 		if (BackendStatus.IsCacheReadOnly() == false)
@@ -1432,7 +1390,7 @@ bool FOnDemandIoBackend::CreateDefaultHostGroup()
 		Algo::Rotate(DefaultUrls, GIasHttpPrimaryEndpoint);
 	}
 
-	TIoStatusOr<FOnDemandHostGroup> HostResult = FOnDemandHostGroup::Create(DefaultUrls);
+	TIoStatusOr<FIASHostGroup> HostResult = FIASHostGroup::Create(FName("Default"), DefaultUrls);
 	DefaultUrls.Empty(); // No longer needed
 
 	if (!HostResult.IsOk())
@@ -1524,7 +1482,7 @@ void FOnDemandIoBackend::ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAn
 
 	Stats.ReportGeneralAnalytics(OutAnalyticsArray);
 
-	if (DefaultHostGroup.PrimaryHostIndex() != INDEX_NONE)
+	if (DefaultHostGroup.IsConnected())
 	{
 		Stats.ReportEndPointAnalytics(OutAnalyticsArray);
 	}
@@ -1551,12 +1509,12 @@ FOnDemandStreamingCacheUsage FOnDemandIoBackend::GetCacheUsage() const
 	return Usage; 
 }
 
-void FOnDemandIoBackend::ProcessHttpRequests(FMultiEndpointHttpClient& HttpClient, FBitWindow& HttpErrors, int32 MaxConcurrentRequests)
+void FOnDemandIoBackend::ProcessHttpRequests(FMultiEndpointHttpClient& HttpClient, FIASHostGroup& HostGroup, int32 MaxConcurrentRequests)
 {
 	int32 NumConcurrentRequests = 0;
 	FChunkRequest* NextChunkRequest = HttpRequests.Dequeue();
 
-	HttpClient.UpdateConnection(DefaultHostGroup);
+	HttpClient.UpdateConnection(HostGroup.GetUnderlyingHostGroup());
 
 	while (NextChunkRequest)
 	{
@@ -1575,7 +1533,7 @@ void FOnDemandIoBackend::ProcessHttpRequests(FMultiEndpointHttpClient& HttpClien
 					CompleteRequest(ChunkRequest);
 					Stats.OnHttpCancel();
 				}
-				else if (BackendStatus.IsHttpEnabled() == false)
+				else if (!HostGroup.IsConnected() || !BackendStatus.IsHttpEnabled())
 				{
 					CompleteRequest(ChunkRequest);
 					// Technically this request is being skipped because of a pre-existing error. It is not
@@ -1592,8 +1550,9 @@ void FOnDemandIoBackend::ProcessHttpRequests(FMultiEndpointHttpClient& HttpClien
 					NumConcurrentRequests++;
 
 					auto AnsiUrl = StringCast<ANSICHAR>(Url.GetData(), Url.Len());
-					HttpClient.Get(DefaultHostGroup, AnsiUrl, ChunkRequest->Params.ChunkRange,
-						[this, &NextChunkRequest, ChunkRequest, &NumConcurrentRequests, &HttpErrors]
+
+					HttpClient.Get(HostGroup.GetUnderlyingHostGroup(), AnsiUrl, ChunkRequest->Params.ChunkRange,
+						[this, &NextChunkRequest, ChunkRequest, &NumConcurrentRequests, &HostGroup]
 						(FMultiEndpointHttpClientResponse&& HttpResponse)
 						{
 							NumConcurrentRequests--;
@@ -1601,39 +1560,32 @@ void FOnDemandIoBackend::ProcessHttpRequests(FMultiEndpointHttpClient& HttpClien
 							if (HttpResponse.RetryCount > 0)
 							{
 								Stats.OnHttpRetry();
-								DefaultHostGroup.SetPrimaryHost(HttpResponse.HostIndex);
 							}
 
 							if (HttpResponse.IsOk())
 							{
-								HttpErrors.Add(false);
+								HostGroup.OnSuccessfulResponse();
+
 								ChunkRequest->Chunk = MoveTemp(HttpResponse.Body);
 								Stats.OnHttpGet(ChunkRequest->Chunk.DataSize(), HttpResponse.DurationMilliseconds);
+
+								UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, ChunkRequest]()
+									{
+										CompleteRequest(ChunkRequest);
+									}, GetRequestCompletionTaskPriority());
 							}
 							else
 							{
 								Stats.OnHttpError();
-								HttpErrors.Add(true);
 
-								DefaultHostGroup.SetPrimaryHost(HttpResponse.HostIndex);
-
-								const float Average = HttpErrors.AvgSetBits();
-								const bool bAboveHighWaterMark = Average > GIasHttpErrorHighWater;
-								UE_LOG(LogIas, Log, TEXT("%.2f%% the last %d HTTP requests failed"), Average * 100.0f, GIasHttpErrorSampleCount);
-
-								if (bAboveHighWaterMark && BackendStatus.IsHttpEnabled())
+								if (HostGroup.OnFailedResponse())
 								{
-									BackendStatus.SetHttpError(true);
-									UE_LOG(LogIas, Warning, TEXT("HTTP streaming disabled due to high water mark of %.2f of the last %d requests reached"),
-										GIasHttpErrorHighWater * 100.0f, GIasHttpErrorSampleCount);
+									// A disconnect was triggered
+									Stats.OnHttpDisconnected();
 								}
+
+								CompleteRequest(ChunkRequest);
 							}
-
-							UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, ChunkRequest]()
-								{
-									CompleteRequest(ChunkRequest);
-								}, GetRequestCompletionTaskPriority());
-
 						});
 				}
 			}
@@ -1696,14 +1648,11 @@ uint32 FOnDemandIoBackend::Run()
 		return 0;
 	}
 
-	FBitWindow HttpErrors;
-	HttpErrors.Reset(GIasHttpErrorSampleCount);
-	
 	TUniquePtr<FMultiEndpointHttpClient> HttpClient = FMultiEndpointHttpClient::Create(FMultiEndpointHttpClientConfig
 		{
 			.MaxConnectionCount = GIasHttpConnectionCount,
 			.ReceiveBufferSize = GIasHttpRecvBufKiB >= 0 ? GIasHttpRecvBufKiB << 10 : -1,
-			.MaxRetryCount = (uint32)FMath::Max(DefaultHostGroup.Hosts().Num(), GIasHttpRetryCount),
+			.MaxRetryCount = (uint32)FMath::Max(DefaultHostGroup.GetHostUrls().Num(), GIasHttpRetryCount),
 			.TimeoutMs = GIasHttpFailTimeOutMs,
 			.bEnableThreadSafetyChecks = true,
 			.bAllowChunkedTransfer = GIasHttpAllowChunkedXfer,
@@ -1717,17 +1666,14 @@ uint32 FOnDemandIoBackend::Run()
 
 	const double InitStart = FPlatformTime::Seconds();
 
-	if (ConnectionTest(DefaultHostGroup.PrimaryHost(), GetEndpointTestPath(), GIasHttpTimeOutMs))
+	if (ConnectionTest(DefaultHostGroup.GetPrimaryHostUrl(), GetEndpointTestPath(), GIasHttpTimeOutMs))
 	{
 		BackendStatus.SetHttpEnabled(true);
 		Stats.OnHttpConnected();
 	}
 	else
 	{
-		BackendStatus.SetHttpError(true);
-		HttpErrors.Reset(GIasHttpErrorSampleCount);
-
-		DefaultHostGroup.SetPrimaryHost(INDEX_NONE);
+		DefaultHostGroup.Disconnect();
 	}
 
 	const double InitTime = FPlatformTime::Seconds() - InitStart;
@@ -1737,38 +1683,13 @@ uint32 FOnDemandIoBackend::Run()
 	{
 		UpdateThreadPriorityIfNeeded();
 
-		ProcessHttpRequests(*HttpClient, HttpErrors, FMath::Min(GIasHttpConcurrentRequests, 32));
+		ProcessHttpRequests(*HttpClient, DefaultHostGroup, FMath::Min(GIasHttpConcurrentRequests, 32));
 
 		if (!bStopRequested)
 		{
-			if (BackendStatus.IsHttpError())
+			if (DefaultHostGroup.AttemptReconnection(GetEndpointTestPath(), GIasHttpTimeOutMs, bStopRequested) == FIASHostGroup::EReconnectionResult::Reconnected)
 			{
-				if (DefaultHostGroup.PrimaryHostIndex() != INDEX_NONE)
-				{
-					Stats.OnHttpDisconnected();
-
-					DefaultHostGroup.SetPrimaryHost(INDEX_NONE);
-					HttpErrors.Reset(GIasHttpErrorSampleCount);
-				}
-
-				UE_LOG(LogIas, Log, TEXT("Trying to reconnect to any available endpoint..."));
-
-				if (const int32 Idx = ConnectionTest(DefaultHostGroup.Hosts(), GetEndpointTestPath(), GIasHttpTimeOutMs, bStopRequested); Idx != INDEX_NONE)
-				{
-					Stats.OnHttpConnected();
-
-					DefaultHostGroup.SetPrimaryHost(Idx);
-					BackendStatus.SetHttpError(false);
-					UE_LOGFMT(LogIas, Log, "Successfully reconnected to '{Url}'", DefaultHostGroup.PrimaryHost());
-				}
-			}
-			else if (DefaultHostGroup.PrimaryHostIndex() != 0)
-			{
-				if (const int32 Idx = ConnectionTest(DefaultHostGroup.Hosts().Left(1), GetEndpointTestPath(), GIasHttpTimeOutMs, bStopRequested); Idx != INDEX_NONE)
-				{
-					DefaultHostGroup.SetPrimaryHost(Idx);
-					UE_LOGFMT(LogIas, Log, "Reconnected to primary host '{Url}'", DefaultHostGroup.PrimaryHost());
-				}
+				Stats.OnHttpConnected();
 			}
 
 			if (BackendStatus.ShouldAbandonCache())
@@ -1781,7 +1702,7 @@ uint32 FOnDemandIoBackend::Run()
 					Cache.Release()->Abandon(); // Will delete its self
 				}
 			}
-			TickBackendEvent->Wait(BackendStatus.IsHttpError() ? GIasHttpHealthCheckWaitTime : MAX_uint32);
+			TickBackendEvent->Wait(!DefaultHostGroup.IsConnected() ? GIasHttpHealthCheckWaitTime : MAX_uint32);
 		}
 	}
 

@@ -1,0 +1,60 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "IO/IoStatus.h"
+#include "OnDemandBackendStatus.h"
+#include "Templates/SharedPointer.h"
+
+namespace UE::IoStore
+{
+
+class FOnDemandHostGroup;
+
+class FIASHostGroup
+{
+	struct FImpl;
+	using FSharedImpl = TSharedPtr<FImpl, ESPMode::ThreadSafe>;
+
+public:
+	static TIoStatusOr<FIASHostGroup> Create(FName Name, TConstArrayView<FAnsiString> HostUrls);
+	static TIoStatusOr<FIASHostGroup> Create(FName Name, TConstArrayView<FString> HostUrls);
+
+	FIASHostGroup();
+	FIASHostGroup(FName Name, FOnDemandHostGroup&& HostGroup);
+	~FIASHostGroup() = default;
+
+	FName GetName() const;
+
+	bool IsConnected() const;
+	
+	void Connect(int32 HostIndex);
+	void Disconnect();
+
+	enum class EReconnectionResult : uint8
+	{
+		AlreadyConnected = 0,
+		Reconnected,
+		FailedToConnect,
+	};
+
+	EReconnectionResult AttemptReconnection(FStringView TestPath, uint32 TimeoutMs, std::atomic_bool& CancellationToken);
+
+	void OnSuccessfulResponse();
+	bool OnFailedResponse();
+
+	void SetPrimaryHost(int32 Index) const;
+	FAnsiStringView GetPrimaryHostUrl() const;
+	int32 GetPrimaryHostIndex() const;
+
+	const FOnDemandHostGroup& GetUnderlyingHostGroup() const;
+
+	TConstArrayView<FAnsiString> GetHostUrls() const;
+private:
+	FIASHostGroup(FSharedImpl&& Impl);
+
+	FSharedImpl Impl;
+	
+};
+
+} //namespace UE::IoStore

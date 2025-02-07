@@ -20,9 +20,8 @@ public:
 		None						= 0,
 		CacheEnabled				= 1 << 0,
 		HttpEnabled					= 1 << 1,
-		HttpError					= 1 << 2,
-		HttpBulkOptionalDisabled	= 1 << 3,
-		AbandonCache				= 1 << 4,
+		HttpBulkOptionalDisabled	= 1 << 2,
+		AbandonCache				= 1 << 3,
 
 		// When adding new values here, remember to update operator<<(FStringBuilderBase& Sb, EFlags StatusFlags) in the cpp!
 	};
@@ -33,11 +32,6 @@ public:
 	}
 
 	bool IsHttpEnabled(EIoChunkType ChunkType) const;
-
-	bool IsHttpError() const
-	{
-		return HasAnyFlags(EFlags::HttpError);
-	}
 
 	bool IsCacheEnabled() const
 	{
@@ -75,11 +69,6 @@ public:
 	void SetCacheEnabled(bool bEnabled)
 	{
 		AddOrRemoveFlags(EFlags::CacheEnabled, bEnabled, TEXT("Cache enabled"));
-	}
-
-	void SetHttpError(bool bError)
-	{
-		AddOrRemoveFlags(EFlags::HttpError, bError, TEXT("HTTP streaming error"));
 	}
 
 	void SetAbandonCache(bool bAbandon)
