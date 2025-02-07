@@ -734,6 +734,12 @@ void FIKRetargetEditorController::SetDetailsObjects(const TArray<UObject*>& Deta
 
 void FIKRetargetEditorController::ShowDetailsForOp(const int32 OpIndex) const
 {
+	if (AssetController->GetRetargetOpAtIndex(OpIndex) == nullptr)
+	{
+		DetailsView->SetObject(AssetController->GetAsset());
+		return;
+	}
+	
 	UIKRetargeter* Asset = AssetController->GetAsset();
 	auto MemoryProvider = [Asset, OpIndex]() -> uint8*
 	{
