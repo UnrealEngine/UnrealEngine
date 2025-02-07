@@ -8,6 +8,7 @@
 #include "ChaosClothAsset/ClothSimulationModel.h"
 #include "ChaosClothAsset/ClothSimulationProxy.h"
 #include "Chaos/CollectionPropertyFacade.h"
+#include "ClothingSimulationTeleportHelpers.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "HAL/IConsoleManager.h"
@@ -46,9 +47,14 @@ UChaosClothComponent::UChaosClothComponent(const FObjectInitializer& ObjectIniti
 #if WITH_EDITORONLY_DATA
 	, bSimulateInEditor(0)
 #endif
+	, TeleportDistanceThreshold(300.f)
+	, TeleportRotationThreshold(0.f)
+	, ClothTeleportDistThresholdSquared(UE::ClothingSimulation::TeleportHelpers::ComputeTeleportDistanceThresholdSquared(TeleportDistanceThreshold))
+	, ClothTeleportCosineThresholdInRad(UE::ClothingSimulation::TeleportHelpers::ComputeTeleportCosineRotationThreshold(TeleportRotationThreshold))
 	, CollisionSources(MakeUnique<UE::Chaos::ClothAsset::FCollisionSources>(this, (bool)bCollideWithEnvironment))
 {
 	PrimaryComponentTick.EndTickGroup = TG_PostPhysics;
+	PrevRootBoneMatrix = GetBoneMatrix(0);
 }
 
 UChaosClothComponent::UChaosClothComponent(FVTableHelper& Helper)
@@ -202,6 +208,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			CollisionSources->SetCollideWithEnvironment(bCollideWithEnvironment);
 		}
+		if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UChaosClothComponent, TeleportDistanceThreshold))
+		{
+			ClothTeleportDistThresholdSquared = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportDistanceThresholdSquared(TeleportDistanceThreshold);
+		}
+		if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UChaosClothComponent, TeleportRotationThreshold))
+		{
+			ClothTeleportCosineThresholdInRad = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportCosineRotationThreshold(TeleportRotationThreshold);
+		}
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -281,6 +295,11 @@ void UChaosClothComponent::TickComponent(float DeltaTime, enum ELevelTick TickTy
 	
 	// Make sure that the previous frame simulation has completed
 	HandleExistingParallelSimulation();
+
+	if (ClothSimulationProxy.IsValid())
+	{
+		UpdateClothTeleport();
+	}
 	
 	if (!SimulationAsset.DataflowAsset)
 	{
@@ -624,6 +643,29 @@ void UChaosClothComponent::StartNewParallelSimulation(float DeltaTime)
 	}
 }
 
+void UChaosClothComponent::UpdateClothTeleport()
+{
+	const FMatrix CurRootBoneMat = GetBoneMatrix(0);
+	EClothingTeleportMode TeleportMode = bTeleport ? (bReset ? EClothingTeleportMode::TeleportAndReset : EClothingTeleportMode::Teleport) : EClothingTeleportMode::None;
+	TeleportMode = UE::ClothingSimulation::TeleportHelpers::CalculateClothingTeleport(TeleportMode, CurRootBoneMat, PrevRootBoneMatrix, bReset, ClothTeleportDistThresholdSquared, ClothTeleportCosineThresholdInRad);
+
+	switch (TeleportMode)
+	{
+	default:
+	case EClothingTeleportMode::None:
+		bTeleport = false;
+		break;
+	case EClothingTeleportMode::TeleportAndReset:
+		bReset = true;
+		// fallthrough
+	case EClothingTeleportMode::Teleport:
+		bTeleport = true;
+		break;
+	}
+
+	PrevRootBoneMatrix = CurRootBoneMat;
+}
+
 void UChaosClothComponent::HandleExistingParallelSimulation()
 {
 	if (bBindToLeaderComponent)
@@ -762,3 +804,24 @@ const FDataflowSimulationProxy* UChaosClothComponent::GetSimulationProxy() const
 	return ClothSimulationProxy.Get();
 }
 
+float UChaosClothComponent::GetTeleportRotationThreshold() const
+{
+	return TeleportRotationThreshold;
+}
+
+void UChaosClothComponent::SetTeleportRotationThreshold(float Threshold)
+{
+	TeleportRotationThreshold = Threshold;
+	ClothTeleportCosineThresholdInRad = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportCosineRotationThreshold(TeleportRotationThreshold);
+}
+
+float UChaosClothComponent::GetTeleportDistanceThreshold() const
+{
+	return TeleportDistanceThreshold;
+}
+
+void UChaosClothComponent::SetTeleportDistanceThreshold(float Threshold)
+{
+	TeleportDistanceThreshold = Threshold;
+	ClothTeleportDistThresholdSquared = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportDistanceThresholdSquared(TeleportDistanceThreshold);
+}

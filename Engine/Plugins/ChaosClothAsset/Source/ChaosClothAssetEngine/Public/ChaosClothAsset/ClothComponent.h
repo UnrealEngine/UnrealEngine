@@ -207,6 +207,38 @@ public:
 	float GetClothGeometryScale() const { return ClothGeometryScale; }
 	void SetClothGeometryScale(float Scale) { ClothGeometryScale = Scale; }
 
+	/**
+	* Gets the teleportation distance threshold.
+	*
+	* @return Threshold value.
+	*/
+	UFUNCTION(BlueprintGetter, Category = ClothComponent)
+	float GetTeleportDistanceThreshold() const;
+
+	/**
+	* Sets the teleportation distance threshold.
+	*
+	* @param threshold Threshold value.
+	*/
+	UFUNCTION(BlueprintSetter, Category = ClothComponent)
+	void SetTeleportDistanceThreshold(float Threshold);
+
+	/**
+	* Gets the teleportation rotation threshold.
+	*
+	* @return Threshold in degrees.
+	*/
+	UFUNCTION(BlueprintGetter, Category = ClothComponent)
+	float GetTeleportRotationThreshold() const;
+
+	/**
+	* Sets the teleportation rotation threshold.
+	*
+	* @param threshold Threshold in degrees.
+	*/
+	UFUNCTION(BlueprintSetter, Category = ClothComponent)
+	void SetTeleportRotationThreshold(float Threshold);
+
 #if WITH_EDITOR
 	/** Update config properties from the asset. Will only update existing values.*/
 	void UpdateConfigProperties();
@@ -277,6 +309,7 @@ private:
 	bool ShouldWaitForParallelSimulationInTickComponent() const;
 	void UpdateComponentSpaceTransforms();
 	void UpdateVisibility();
+	void UpdateClothTeleport();
 
 	friend UE::Chaos::ClothAsset::FClothComponentCacheAdapter;
 
@@ -336,6 +369,31 @@ private:
 	UPROPERTY(EditAnywhere, Transient, Setter = SetAsset, BlueprintSetter = SetAsset, Getter = GetAsset, BlueprintGetter = GetAsset, Category = ClothComponent)
 	TObjectPtr<UChaosClothAssetBase> Asset;
 #endif
+
+	/**
+	* Conduct teleportation if the character's movement is greater than this threshold in 1 frame.
+	* Zero or negative values will skip the check.
+	* You can also do force teleport manually using ForceNextUpdateTeleport() / ForceNextUpdateTeleportAndReset().
+	*/
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetTeleportDistanceThreshold, BlueprintSetter = SetTeleportDistanceThreshold, Category = ClothComponent)
+	float TeleportDistanceThreshold;
+
+	/**
+	* Rotation threshold in degrees, ranging from 0 to 180.
+	* Conduct teleportation if the character's rotation is greater than this threshold in 1 frame.
+	* Zero or negative values will skip the check.
+	*/
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetTeleportRotationThreshold, BlueprintSetter = SetTeleportRotationThreshold, Category = ClothComponent)
+	float TeleportRotationThreshold;
+
+	/** Used for pre-computation using tTeleportDistanceThreshold property */
+	float ClothTeleportDistThresholdSquared;
+
+	/** Used for pre-computation using TeleportRotationThreshold property */
+	float ClothTeleportCosineThresholdInRad;
+
+	/** previous root bone matrix to compare the difference and decide to do clothing teleport  */
+	FMatrix	PrevRootBoneMatrix;
 
 	/**
 	 * Simulation properties per cloth model. 

@@ -1515,9 +1515,6 @@ private:
 	/** Used for pre-computation using tTeleportDistanceThreshold property */
 	float ClothTeleportDistThresholdSquared;
 
-	ENGINE_API void ComputeTeleportRotationThresholdInRadians();
-	ENGINE_API void ComputeTeleportDistanceThresholdInRadians();
-
 public:
 
 	/** Checked whether we have already ticked the pose this frame */
