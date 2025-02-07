@@ -338,24 +338,31 @@ bool FReplicationSystemTestNode::SendUpdate(uint32 ConnectionId, const TCHAR* De
 		BeginWriteParameters.WriteMode = EDataStreamWriteMode::PostTickDispatch;
 	}
 
-	const bool bResult = (Connection.DataStreamManager->BeginWrite(BeginWriteParameters) != UDataStream::EWriteResult::NoData) && (Connection.DataStreamManager->WriteData(Context, Record)  != UDataStream::EWriteResult::NoData);
-	if (bResult)
+	bool bWroteData = false;
+	if (Connection.DataStreamManager->BeginWrite(BeginWriteParameters) != UDataStream::EWriteResult::NoData)
 	{
-		Writer.CommitWrites();
-		Packet.BitCount = Writer.GetPosBits();
-		Packet.PacketId = PacketId++;
-		if (Desc)
+		Connection.DataStreamManager->WriteData(Context, Record);
+
+		if (Writer.GetPosBits() > 0)
 		{
-			Packet.Desc = FString(Desc);
+			Writer.CommitWrites();
+			Packet.BitCount = Writer.GetPosBits();
+			Packet.PacketId = PacketId++;
+			if (Desc)
+			{
+				Packet.Desc = FString(Desc);
+			}
+
+			Connection.WriteRecords.Enqueue(Record);
+			Connection.WrittenPackets.Enqueue(Packet);
+
+			bWroteData = true;
 		}
 
-		Connection.WriteRecords.Enqueue(Record);
-		Connection.WrittenPackets.Enqueue(Packet);
+		Connection.DataStreamManager->EndWrite();
 	}
 
-	Connection.DataStreamManager->EndWrite();
-
-	if (bResult)
+	if (bWroteData)
 	{
 		UE_NET_TRACE_FLUSH_COLLECTOR(Context.GetTraceCollector(), GetNetTraceId(), Connection.ConnectionId, ENetTracePacketType::Outgoing);
 		UE_NET_TRACE_PACKET_SEND(GetNetTraceId(), Connection.ConnectionId, Packet.PacketId, Packet.BitCount);
@@ -364,7 +371,7 @@ bool FReplicationSystemTestNode::SendUpdate(uint32 ConnectionId, const TCHAR* De
 
 	UE_NET_TRACE_DESTROY_COLLECTOR(Context.GetTraceCollector());
 
-	return bResult;
+	return bWroteData;
 }
 
 void FReplicationSystemTestNode::PostSendUpdate()

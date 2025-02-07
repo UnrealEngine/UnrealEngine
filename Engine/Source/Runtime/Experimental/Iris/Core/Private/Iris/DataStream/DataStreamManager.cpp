@@ -35,6 +35,8 @@ public:
 	void Init(const UDataStream::FInitParameters& InitParams);
 	void Deinit();
 
+	void Update(const FUpdateParameters& Params);
+
 	EWriteResult BeginWrite(const UDataStream::FBeginWriteParameters& Params);
 	UDataStream::EWriteResult WriteData(UE::Net::FNetSerializationContext& context, FDataStreamRecord const*& OutRecord);
 	void EndWrite();
@@ -78,7 +80,7 @@ private:
 	};
 
 	void InitRecordStorage();
-	void InitStream(UDataStream* Stream);
+	void InitStream(UDataStream* Stream, FName StreamName);
 	void InitStreams();
 	void DestroyStream(uint32 StreamIndex);
 	void SetStreamState(uint32 StreamIndex, EDataStreamState NewState);
@@ -121,12 +123,18 @@ UDataStreamManager::~UDataStreamManager()
 
 void UDataStreamManager::Init(const UDataStream::FInitParameters& InitParams)
 {
-	Impl->Init(InitParams);
+	UDataStream::FInitParameters Params(this, InitParams);
+	Impl->Init(Params);
 }
 
 void UDataStreamManager::Deinit()
 {
 	Impl->Deinit();
+}
+
+void UDataStreamManager::Update(const FUpdateParameters& Params)
+{
+	Impl->Update(Params);
 }
 
 UDataStream::EWriteResult UDataStreamManager::BeginWrite(const UDataStream::FBeginWriteParameters& Params)
@@ -157,6 +165,12 @@ void UDataStreamManager::ProcessPacketDeliveryStatus(UE::Net::EPacketDeliverySta
 bool UDataStreamManager::HasAcknowledgedAllReliableData() const
 {
 	return Impl->HasAcknowledgedAllReliableData();
+}
+
+bool UDataStreamManager::IsKnownStreamDefinition(const FName StreamName)
+{
+	const UDataStreamDefinitions* StreamDefinitions = GetDefault<UDataStreamDefinitions>();
+	return StreamDefinitions->FindDefinition(StreamName) != nullptr;
 }
 
 ECreateDataStreamResult UDataStreamManager::CreateStream(const FName StreamName)
@@ -249,6 +263,17 @@ void UDataStreamManager::FImpl::Deinit()
 	Streams.Reset();
 	StreamSendStatus.Reset();
 	StreamState.Reset();
+}
+
+void UDataStreamManager::FImpl::Update(const FUpdateParameters& Params)
+{
+	for (UDataStream* Stream : Streams)
+	{
+		if (IsValid(Stream))
+		{
+			Stream->Update(Params);
+		}
+	}
 }
 
 void UDataStreamManager::FImpl::DestroyStream(uint32 StreamIndex)
@@ -444,17 +469,28 @@ UDataStreamManager::EWriteResult UDataStreamManager::FImpl::WriteData(UE::Net::F
 			}
 		}
 
-		DataStreamMask |= CurrentStreamMask;
+		// Only update DataStreamMask if data was written. 
+		if (SubBitStream.GetPosBits() > 0U)
+		{
+			DataStreamMask |= CurrentStreamMask;		
+			TempStreamRecords[StreamIt] = SubRecord;
+		}
+		else
+		{
+			ensureMsgf(SubRecord == nullptr, TEXT("DataStream '%s' provided a record despite not writing any data."), ToCStr(Stream->GetFName().GetPlainNameString()));
+		}
 
 		ManagerStream.CommitSubstream(SubBitStream);
-		TempStreamRecords[StreamIt] = SubRecord;
+
 		// Set CombinedWriteResult to HasMoreData if any of the result variables is HasMoreData, otherwise take the WriteResult, which will be 'Ok'.
 		CombinedWriteResult = (CombinedWriteResult == EWriteResult::HasMoreData || WriteResult == EWriteResult::HasMoreData) ? EWriteResult::HasMoreData : WriteResult;
 	}
 
-	if ((CombinedWriteResult == EWriteResult::NoData) && !bHasStreamsWithDirtyState)
+	if (!(DataStreamMask || bHasStreamsWithDirtyState))
 	{
 		Context.GetBitStreamWriter()->DiscardSubstream(ManagerStream);
+		// Technically we could also return EWriteResult::HasMoreData
+		CombinedWriteResult = EWriteResult::NoData;
 	}
 	else
 	{
@@ -1028,7 +1064,7 @@ ECreateDataStreamResult UDataStreamManager::FImpl::CreateStreamFromDefinition(co
 	}
 
 	// Init stream
-	InitStream(Stream);
+	InitStream(Stream, Definition.DataStreamName);
 
 	return ECreateDataStreamResult::Success;
 }
@@ -1129,11 +1165,17 @@ void UDataStreamManager::FImpl::InitRecordStorage()
 	Records.Reset();
 }
 
-void UDataStreamManager::FImpl::InitStream(UDataStream* Stream)
+void UDataStreamManager::FImpl::InitStream(UDataStream* Stream, FName DataStreamName)
 {
 	if (IsValid(Stream))
 	{
-		Stream->Init(InitParameters);
+		UDataStream::FInitParameters StreamInitParameters(InitParameters);
+		StreamInitParameters.Name = DataStreamName;
+
+		Stream->Init(StreamInitParameters);
+
+		// Catch if DataStream does not call Super::Init.
+		ensureMsgf(Stream->GetDataStreamName() == DataStreamName, TEXT("DataStream %s did not call Super::Init"), *DataStreamName.ToString());
 	}
 }
 

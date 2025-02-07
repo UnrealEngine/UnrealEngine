@@ -58,3 +58,8 @@ bool UMockDataStream::HasAcknowledgedAllReliableData() const
 {
 	return true;
 }
+
+void UMockDataStream::Update(const FUpdateParameters& Params)
+{
+	++CallStatus.UpdateCallCount;
+}

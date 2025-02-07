@@ -19,6 +19,8 @@ UReplicationDataStream::~UReplicationDataStream()
 
 void UReplicationDataStream::Init(const UDataStream::FInitParameters& Params)
 {
+	Super::Init(Params);
+
 	using namespace UE::Net::Private;
 
 	UReplicationSystem* ReplicationSystem = UE::Net::GetReplicationSystem(Params.ReplicationSystemId);
@@ -45,6 +47,8 @@ void UReplicationDataStream::Init(const UDataStream::FInitParameters& Params)
 
 void UReplicationDataStream::Deinit()
 {
+	Super::Deinit();
+
 	ReplicationWriter = nullptr;
 	ReplicationReader = nullptr;
 }

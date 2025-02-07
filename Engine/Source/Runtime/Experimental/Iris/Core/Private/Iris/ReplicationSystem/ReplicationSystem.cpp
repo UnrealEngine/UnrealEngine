@@ -692,6 +692,23 @@ public:
 		Delegates.ConnectionRemovedDelegate.Broadcast(ConnectionHandle);
 	}
 
+	void UpdateDataStreams(UDataStream::FUpdateParameters& UpdateParameters)
+	{
+		IRIS_CSV_PROFILER_SCOPE(Iris, ReplicationSystem_UpdateDataStreams);
+
+		FReplicationConnections& Connections = ReplicationSystemInternal.GetConnections();
+		auto UpdateDataStreamsForConnection = [&Connections, &UpdateParameters](uint32 ConnectionId)
+		{
+			FReplicationConnection* Conn = Connections.GetConnection(ConnectionId);
+			if (UDataStreamManager* DataStreamManager = Conn->DataStreamManager.Get())
+			{
+				Conn->DataStreamManager->Update(UpdateParameters);
+			}
+		};
+		const FNetBitArray& ValidConnections = Connections.GetValidConnections();
+		ValidConnections.ForAllSetBits(UpdateDataStreamsForConnection);
+	}
+
 	void UpdateUnresolvableReferenceTracking()
 	{
 		IRIS_CSV_PROFILER_SCOPE(Iris, ReplicationSystem_UpdateUnresolvableReferenceTracking);
@@ -841,6 +858,10 @@ void UReplicationSystem::PreSendUpdate(const FSendUpdateParams& Params)
 		{
 			CollectGarbage();
 		}
+
+		// DataStream presend update, this is similar to channel tick()
+		UDataStream::FUpdateParameters DataStreamUpdateParams = { .UpdateType = UDataStream::EUpdateType::PreSendUpdate };
+		Impl->UpdateDataStreams(DataStreamUpdateParams);
 
 		if (bAllowObjectReplication)
 		{
@@ -1132,6 +1153,12 @@ bool UReplicationSystem::RegisterNetBlobHandler(UNetBlobHandler* Handler)
 {
 	UE::Net::Private::FNetBlobManager& NetBlobManager = Impl->ReplicationSystemInternal.GetNetBlobManager();
 	return NetBlobManager.RegisterNetBlobHandler(Handler);
+}
+
+/** Returns true if there exists a DataStreamDefinition for the provided Name */
+bool UReplicationSystem::IsKnownDataStreamDefinition(FName Name) const
+{
+	return UDataStreamManager::IsKnownStreamDefinition(Name);
 }
 
 UDataStream* UReplicationSystem::OpenDataStream(uint32 ConnectionId, FName Name)

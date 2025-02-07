@@ -282,10 +282,13 @@ public:
 	 * @return A pointer to the DataStream if it exists
 	 * @see UDataStreamDefinitions
 	 */
-	UDataStream* GetDataStream(uint32 ConnectionId, FName Name);
+	IRISCORE_API UDataStream* GetDataStream(uint32 ConnectionId, FName Name);
 
 	/** Const version of GetDataStream */
-	const UDataStream* GetDataStream(uint32 ConnectionId, FName Name) const;
+	IRISCORE_API const UDataStream* GetDataStream(uint32 ConnectionId, FName Name) const;
+
+	/** Returns true if there exists a DataStreamDefinition for the provided Name */
+	IRISCORE_API bool IsKnownDataStreamDefinition(FName Name) const;
 
 	/**
 	 * Request DataStream to be created/opened for the given ConnectionId. NOTE: This only applies to DataStreams that are flagged with bDynamicCreate in the DataStreamDefinition
@@ -293,14 +296,14 @@ public:
 	 * @return A pointer to the DataStream if successfully opened or already existed.
 	 * @see UDataStreamDefinitions
 	 */
-	UDataStream* OpenDataStream(uint32 ConnectionId, FName Name);
+	IRISCORE_API UDataStream* OpenDataStream(uint32 ConnectionId, FName Name);
 
 	/**
 	 * Initiate close of DataStream for the given ConnectionId. NOTE: This only applies to DataStreams that are flagged with bDynamicCreate in the DataStreamDefinition
 	 * @param Name The name of the DataStream. Names of valid DataStream are configured in UDataStreamDefinitions.
 	 * @see UDataStreamDefinitions
 	 */
-	void CloseDataStream(uint32 ConnectionId, FName Name);
+	IRISCORE_API void CloseDataStream(uint32 ConnectionId, FName Name);
 	
 	// NetBlob 
 

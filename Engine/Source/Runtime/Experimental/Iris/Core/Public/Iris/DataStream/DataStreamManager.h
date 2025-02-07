@@ -43,13 +43,15 @@ class UDataStreamManager : public UDataStream
 public:
 	IRISCORE_API virtual ~UDataStreamManager();
 
+	// UDataStream interface
+
 	/** Initializes the manager. No data stream can be created by the manager before this. */
 	virtual IRISCORE_API void Init(const FInitParameters& InitParams) override;
 
 	/** Prepare for destruction. Data streams will get ProcessPacketDeliveryStatus for outstanding packets and then marked as garbage. */
 	IRISCORE_API void Deinit();
 
-	// UDataStream interface
+	IRISCORE_API virtual void Update(const FUpdateParameters& Params) override;
 
 	/** Call BeginWrite on all active data streams. */
 	IRISCORE_API virtual EWriteResult BeginWrite(const FBeginWriteParameters& Params) override;
@@ -70,6 +72,11 @@ public:
 	IRISCORE_API virtual bool HasAcknowledgedAllReliableData() const override;
 
 	// DataStreamManager specifics
+
+	/**
+	 * Returns true of the stream of with the specified name is present in the UDataStreamDefintions
+	*/
+	IRISCORE_API static bool IsKnownStreamDefinition(const FName StreamName);
 
 	/**
 	 * Creates a DataStream that has been configured via UDataStreamDefinitions.

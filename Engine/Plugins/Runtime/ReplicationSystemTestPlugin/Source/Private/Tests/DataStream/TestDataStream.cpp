@@ -198,6 +198,24 @@ UE_NET_TEST_FIXTURE(FTestDataStream, DataStreamGetsReadDataCall)
 	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Discard, Record);
 }
 
+UE_NET_TEST_FIXTURE(FTestDataStream, DataStreamGetsUpdateCall)
+{
+	UMockDataStream::FFunctionCallSetup MockSetup = {};
+
+	UMockDataStream* Mock = CreateMockStream(&MockSetup);
+
+	FNetSerializationContext& Context = CreateDataStreamContext();
+
+	UDataStream::FUpdateParameters DataStreamUpdateParams = { .UpdateType = UDataStream::EUpdateType::PreSendUpdate };
+	DataStreamManager->Update(DataStreamUpdateParams);
+
+	// Make sure Update was called
+	{
+		const UMockDataStream::FFunctionCallStatus& CallStatus = Mock->GetFunctionCallStatus();
+		UE_NET_ASSERT_EQ(CallStatus.UpdateCallCount, 1U);		
+	}
+}
+
 // FTestDataStream implementation
 FTestDataStream::FTestDataStream()
 : FNetworkAutomationTestSuiteFixture()
@@ -597,9 +615,47 @@ UE_NET_TEST_FIXTURE(FTestDynamicCreateDataStreamFixture, TestDynamicDataStream_R
 	// Request close from client
 	ClientReplicationSystem->CloseDataStream(Client->ConnectionIdOnServer, DataStreamName);
 
-	// Verify that stream is open on both sides
+	// Verify that stream is open on server but pending close on client
 	UE_NET_ASSERT_TRUE(GetDataStreamStateOnServer() == UDataStream::EDataStreamState::Open);
 	UE_NET_ASSERT_TRUE(GetDataStreamStateOnClient() == UDataStream::EDataStreamState::PendingClose);
+
+	// Send and deliver to server
+	Client->UpdateAndSend(Server, true);
+	
+	UE_NET_ASSERT_TRUE(GetDataStreamStateOnServer() == UDataStream::EDataStreamState::PendingClose);
+	UE_NET_ASSERT_TRUE(GetDataStreamStateOnClient() == UDataStream::EDataStreamState::WaitOnCloseConfirmation);
+
+	// Double roundtrip and we should be done
+	RoundTrip();
+	RoundTrip();
+
+	// Verify that stream is invalidated
+	UE_NET_ASSERT_TRUE(GetDataStreamStateOnServer() == UDataStream::EDataStreamState::Invalid);
+	UE_NET_ASSERT_TRUE(GetDataStreamStateOnClient() == UDataStream::EDataStreamState::Invalid);	
+}
+
+// Verify that stream can be closed from client
+UE_NET_TEST_FIXTURE(FTestDynamicCreateDataStreamFixture, TestDynamicDataStream_RequestCloseOnStreamFromClient)
+{
+	UReplicationSystem* ServerReplicationSystem = Server->ReplicationSystem;
+	UReplicationSystem* ClientReplicationSystem = Client->ReplicationSystem;
+
+	UDataStream* ServerNetTokenStream = ServerReplicationSystem->OpenDataStream(Client->ConnectionIdOnServer, DataStreamName);
+
+	RoundTrip();
+	RoundTrip();
+
+	// Verify that stream is open on both sides
+	UE_NET_ASSERT_TRUE(GetDataStreamStateOnServer() == UDataStream::EDataStreamState::Open);
+	UE_NET_ASSERT_TRUE(GetDataStreamStateOnClient() == UDataStream::EDataStreamState::Open);
+
+	// Request close from client
+	UNetTokenDataStream* ClientNetTokenStream = Cast<UNetTokenDataStream>(ClientReplicationSystem->GetDataStream(Client->LocalConnectionId, DataStreamName));
+	ClientNetTokenStream->RequestClose();
+
+	// Verify that stream state
+	UE_NET_ASSERT_TRUE(ServerNetTokenStream->GetState() == UDataStream::EDataStreamState::Open);
+	UE_NET_ASSERT_TRUE(ClientNetTokenStream->GetState() == UDataStream::EDataStreamState::PendingClose);
 
 	// Send and deliver to server
 	Client->UpdateAndSend(Server, true);

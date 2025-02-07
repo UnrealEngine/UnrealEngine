@@ -18,6 +18,7 @@ public:
 		uint32 ReadDataCallCount;
 		uint32 ProcessPacketDeliveryStatusCallCount;
 		uint32 ProcessPacketDeliveryStatusMagicValue;
+		uint32 UpdateCallCount;
 	};
 
 	struct FFunctionCallSetup
@@ -40,6 +41,7 @@ protected:
 	virtual void ReadData(UE::Net::FNetSerializationContext& context) override;
 	virtual void ProcessPacketDeliveryStatus(UE::Net::EPacketDeliveryStatus Status, FDataStreamRecord const* Record) override;
 	virtual bool HasAcknowledgedAllReliableData() const override;
+	virtual void Update(const FUpdateParameters& Params) override;
 
 private:
 	struct FRecord : public FDataStreamRecord

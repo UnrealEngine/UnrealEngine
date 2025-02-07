@@ -55,6 +55,8 @@ UNetTokenDataStream::~UNetTokenDataStream()
 
 void UNetTokenDataStream::Init(const UDataStream::FInitParameters& Params)
 {
+	Super::Init(Params);
+
 	using namespace UE::Net;
 
 	ReplicationSystemId = Params.ReplicationSystemId;

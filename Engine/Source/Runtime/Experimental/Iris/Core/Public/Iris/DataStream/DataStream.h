@@ -5,6 +5,8 @@
 #include "CoreTypes.h"
 #include "DataStream.generated.h"
 
+class UDataStreamManager;
+
 namespace UE::Net
 {
 	class FNetSerializationContext;
@@ -69,6 +71,12 @@ public:
 		HasMoreData,
 	};
 
+	enum class EUpdateType : uint8
+	{
+		// Update originating from ReplicationSystem::PreSendUpdate
+		PreSendUpdate = 0,
+	};
+
 	enum class EDataStreamState : uint8
 	{
 		// Stream is invalid
@@ -89,10 +97,24 @@ public:
 
 	struct FInitParameters
 	{
+	public:
+		FInitParameters() = default;
+		FInitParameters(UDataStreamManager* InDataStreamManager, const FInitParameters& InParams)
+		{
+			*this = InParams;
+			DataStreamManager = InDataStreamManager;
+		}
+
+		UE::Net::Private::FNetExports* NetExports = nullptr;
+		FName Name;
 		uint32 ReplicationSystemId = 0U;
 		uint32 ConnectionId = 0U;
 		uint32 PacketWindowSize = 0U;
-		UE::Net::Private::FNetExports* NetExports = nullptr;
+
+	private:
+		// We only want this to be accessible from UDataStream base
+		UDataStreamManager* DataStreamManager = nullptr;
+		friend UDataStream;
 	};
 
 	struct FBeginWriteParameters
@@ -103,6 +125,11 @@ public:
 		uint32 MaxPackets = 1U;
 	};
 
+	struct FUpdateParameters
+	{
+		EUpdateType UpdateType;
+	};
+
 public:
 	IRISCORE_API virtual ~UDataStream();
 
@@ -111,6 +138,11 @@ public:
 
 	/** Called when a created stream is destroyed. */
 	IRISCORE_API virtual void Deinit();
+
+	/** 
+	 * Called to drive required updates during the ReplicationSystem update calls.
+ 	 */
+	IRISCORE_API virtual void Update(const FUpdateParameters& Params);
 
 	/**
 	 * Called before any calls to potential WriteData, if it returns EWriteData::NoData no other calls will be made.
@@ -155,6 +187,34 @@ public:
 	 * @return true if the stream has no pending reliable data for which it is waiting on an acknowledgement.
 	 */
 	IRISCORE_API virtual bool HasAcknowledgedAllReliableData() const PURE_VIRTUAL(HasAcknowledgedAllReliableData, return true;);
+
+	/**
+	 * Get name of DataStream
+	 */
+	FName GetDataStreamName() const
+	{
+		return DataStreamInitParameters.Name;
+	}
+
+	/**
+ 	 * Initiate close of DataStream. Note: This only applies to DataStreams that are flagged with bDynamicCreate in the DataStreamDefinition
+	 * @param Name The name of the DataStream. Names of valid DataStream are configured in UDataStreamDefinitions.
+	 * @see UDataStreamDefinitions
+	*/
+	IRISCORE_API void RequestClose();
+
+	/** Get the current state of the DataStream. */
+	IRISCORE_API const UDataStream::EDataStreamState GetState() const;
+
+protected:
+	/** Access init parameters. */
+	const UDataStream::FInitParameters& GetInitParameters() const
+	{
+		return DataStreamInitParameters;
+	}
+
+private:
+	FInitParameters DataStreamInitParameters;
 };
 
 const TCHAR* LexToString(const UDataStream::EDataStreamState State);
