@@ -2302,7 +2302,7 @@ namespace mu
 				}
 
 				Ptr<const NodeMeshConstant> OriginalMeshCopy = OriginalMeshNode;
-				LastMeshTask = UE::Tasks::Launch(TEXT("MutableMeshMergeModifier"),
+				LastMeshTask = UE::Tasks::Launch(TEXT("MutableMeshMorphModifier"),
 					[TargetMeshTask, LastMeshTask, PreModifiersTask, Edit, Modifier, ResolveMorphedMesh, FactorOp, CompilerOptions=CompilerOptions, OriginalMeshCopy]() mutable
 					{
 						FMeshGenerationResult LastMeshResults = LastMeshTask.GetResult();
@@ -2338,6 +2338,7 @@ namespace mu
 						{
 							MorphOp->Base = LastMeshResults.MeshOp;
 							MorphOp->Target = DiffOp;
+							MorphOp->Factor = FactorOp;
 						}
 
 						// Condition to apply the morph
