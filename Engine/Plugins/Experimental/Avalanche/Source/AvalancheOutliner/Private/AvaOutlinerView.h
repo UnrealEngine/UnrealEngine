@@ -143,6 +143,8 @@ public:
 	/** Refreshes the Items that will be at the Top Level of the Tree (e.g. Actors with no parent item) */
 	void UpdateRootVisibleItems();
 
+	void ClearRootItemSource();
+
 	/** Updates the Item Expansions in the Tree Widget based on whether the Items have the Expanded flag or not */
 	void UpdateItemExpansions();
 

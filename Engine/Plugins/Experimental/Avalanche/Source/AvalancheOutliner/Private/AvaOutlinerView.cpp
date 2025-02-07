@@ -46,6 +46,7 @@ FAvaOutlinerView::FAvaOutlinerView(FPrivateToken)
 FAvaOutlinerView::~FAvaOutlinerView()
 {
 	SaveState();
+	ClearRootItemSource();
 
 	if (UObjectInitialized())
 	{
@@ -579,6 +580,21 @@ void FAvaOutlinerView::UpdateRootVisibleItems()
 	}
 	
 	OutlinerStats->MarkCountTypeDirty(EAvaOutlinerStatCountType::VisibleItemCount);
+}
+
+void FAvaOutlinerView::ClearRootItemSource()
+{
+	RootVisibleItems.Reset();
+	ReadOnlyItems.Reset();
+	OutlinerStats->MarkCountTypeDirty(EAvaOutlinerStatCountType::VisibleItemCount);
+
+	if (OutlinerWidget.IsValid())
+	{
+		if (TSharedPtr<SAvaOutlinerTreeView> TreeView = OutlinerWidget->GetTreeView())
+		{
+			TreeView->RebuildList();	
+		}
+	}
 }
 
 void FAvaOutlinerView::UpdateItemExpansions()
