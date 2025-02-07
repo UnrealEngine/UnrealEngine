@@ -971,8 +971,11 @@ void FSequencer::Tick(float InDeltaTime)
 		SharedModelData->ReportLatentHierarchicalOperations();
 	}
 
-	UMovieSceneSignedObject::ResetImplicitScopedModifyDefer();
-
+	{
+		FViewModelHierarchyOperation Operation(GetViewModel()->GetRootSequenceModel()->GetSharedData());
+		UMovieSceneSignedObject::ResetImplicitScopedModifyDefer();
+	}
+	
 	if (bNeedsInvalidateCachedData)
 	{
 		InvalidateCachedData();
