@@ -9,15 +9,10 @@
 #include "Widgets/SCompoundWidget.h"
 
 class FAvaEaseCurveToolContextMenu;
-class FCurveEditor;
 class FText;
-class FUICommandList;
 class SAvaEaseCurveEditor;
 class SAvaEaseCurvePreset;
-class UCurveBase;
-class UToolMenu;
 struct FKeyHandle;
-struct FRichCurve;
 
 class SAvaEaseCurveTool
 	: public SCompoundWidget
@@ -36,7 +31,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<FAvaEaseCurveTool>& InEaseCurveTool);
-	
+
 	void SetTangents(const FAvaEaseCurveTangents& InTangents, EAvaEaseCurveToolOperation InOperation,
 		const bool bInSetEaseCurve, const bool bInBroadcastUpdate, const bool bInSetSequencerTangents) const;
 
@@ -49,17 +44,24 @@ public:
 protected:
 	TSharedRef<SWidget> ConstructCurveEditorPanel();
 
+	FFrameRate GetDisplayRate() const;
+	EAvaEaseCurveToolOperation GetToolOperation() const;
+	FVector2D GetEditorSize() const;
+	bool ShowEqualValueKeyError() const;
+	bool IsEaseCurveSelection() const;
+
 	void HandleEditorTangentsChanged(const FAvaEaseCurveTangents& InTangents) const;
 
 	void OnStartTangentSpinBoxChanged(const double InNewValue) const;
 	void OnStartTangentWeightSpinBoxChanged(const double InNewValue) const;
 	void OnEndTangentSpinBoxChanged(const double InNewValue) const;
 	void OnEndTangentWeightSpinBoxChanged(const double InNewValue) const;
+	void OnBeginSliderMovement();
+	void OnEndSliderMovement(const double InNewValue);
 
 	void OnPresetChanged(const TSharedPtr<FAvaEaseCurvePreset>& InPreset) const;
 	void OnQuickPresetChanged(const TSharedPtr<FAvaEaseCurvePreset>& InPreset) const;
-
-	void BindCommands();
+	bool OnGetNewPresetTangents(FAvaEaseCurveTangents& OutTangents) const;
 
 	void UndoAction();
 	void RedoAction();
@@ -72,19 +74,13 @@ protected:
 	FText GetEndText() const;
 	FText GetEndTooltipText() const;
 
-	void ResetToDefaultPresets();
-
-	void ApplyTangents();
-
 	void ResetTangentsAndNotify() const;
 
 	//~ Begin SWidget
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	//~ End SWidget
 
-	TSharedPtr<FUICommandList> CommandList;
-
-	TSharedPtr<FAvaEaseCurveTool> EaseCurveTool;
+	TWeakPtr<FAvaEaseCurveTool> EaseCurveToolWeak;
 
 	TAttribute<EAvaEaseCurveToolMode> ToolMode;
 	TAttribute<EAvaEaseCurveToolOperation> ToolOperation;

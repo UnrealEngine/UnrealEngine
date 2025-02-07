@@ -14,15 +14,15 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
-class FAvaSequencer;
 class FCurveEditor;
-class IAvaSequencer;
+class FUICommandList;
 class ISequencer;
 class SAvaEaseCurveTool;
 class SCurveEditor;
 class SCurveEditorPanel;
 class SEditableTextBox;
 class UAvaEaseCurve;
+class UAvaEaseCurveToolSettings;
 class UCurveFloat;
 class UMovieSceneSection;
 struct FAvaEaseCurveTangents;
@@ -63,7 +63,7 @@ public:
 	/** Returns true if the clipboard paste data contains tangent information. */
 	static bool TangentsFromClipboardPaste(FAvaEaseCurveTangents& OutTangents);
 
-	FAvaEaseCurveTool(const TSharedRef<FAvaSequencer>& InSequencer);
+	FAvaEaseCurveTool(const TSharedRef<ISequencer>& InSequencer);
 
 	virtual ~FAvaEaseCurveTool() override;
 
@@ -96,6 +96,7 @@ public:
 
 	void SetSequencerKeySelectionTangents(const FAvaEaseCurveTangents& InTangents, const EAvaEaseCurveToolOperation InOperation = EAvaEaseCurveToolOperation::InOut);
 
+	bool CanApplyQuickEaseToSequencerKeySelections() const;
 	void ApplyQuickEaseToSequencerKeySelections(const EAvaEaseCurveToolOperation InOperation = EAvaEaseCurveToolOperation::InOut);
 
 	/** Updates the ease curve graph view based on the active sequencer key selection. */
@@ -138,16 +139,28 @@ public:
 	virtual void PostRedo(bool bInSuccess) override;
 	//~ End FEditorUndoClient
 
+	TSharedPtr<FUICommandList> GetCommandList() const;
+
 protected:
+	void ResetToDefaultPresets();
+	void ApplyTangents();
+	void ZoomToFit() const;
+
+	void BindCommands();
+
 	/** 
 	 * Sets the internal ease curve tangents and optionally broadcasts a change event for the curve object.
 	 * Changing the internal ease curve tangents will be directly reflected in the ease curve editor graph.
 	 */
 	void SetEaseCurveTangents_Internal(const FAvaEaseCurveTangents& InTangents, const EAvaEaseCurveToolOperation InOperation, const bool bInBroadcastUpdate) const;
 
-	TWeakPtr<FAvaSequencer> AvaSequencerWeak;
+	TWeakPtr<ISequencer> SequencerWeak;
+
+	TSharedPtr<FUICommandList> CommandList;
 
 	TObjectPtr<UAvaEaseCurve> EaseCurve;
+
+	TObjectPtr<UAvaEaseCurveToolSettings> ToolSettings;
 
 	EAvaEaseCurveToolMode ToolMode = EAvaEaseCurveToolMode::DualKeyEdit;
 	EAvaEaseCurveToolOperation OperationMode = EAvaEaseCurveToolOperation::InOut;

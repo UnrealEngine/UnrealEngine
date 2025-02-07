@@ -1,7 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AvaEaseCurveKeySelection.h"
-#include "AvaSequencer.h"
 #include "Channels/MovieSceneChannel.h"
 #include "Channels/MovieSceneDoubleChannel.h"
 #include "Channels/MovieSceneFloatChannel.h"
@@ -39,7 +38,7 @@ namespace UE::Ava::EaseCurveTool::Private
 	}
 }
 
-FAvaEaseCurveKeySelection::FAvaEaseCurveKeySelection(const TSharedPtr<FAvaSequencer>& InSequencer)
+FAvaEaseCurveKeySelection::FAvaEaseCurveKeySelection(const TSharedPtr<ISequencer>& InSequencer)
 {
 	using namespace UE::Ava::EaseCurveTool::Private;
 
@@ -50,7 +49,7 @@ FAvaEaseCurveKeySelection::FAvaEaseCurveKeySelection(const TSharedPtr<FAvaSequen
 
 	TSharedPtr<FSequencerSelection> SequencerSelection;
 
-	if (const TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = InSequencer->GetSequencer()->GetViewModel())
+	if (const TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = InSequencer->GetViewModel())
 	{
 		SequencerSelection = SequencerViewModel->GetSelection();
 	}

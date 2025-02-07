@@ -8,7 +8,7 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
-#define LOCTEXT_NAMESPACE "SAvaEaseCurveTool"
+#define LOCTEXT_NAMESPACE "SAvaEaseCurveTangents"
 
 void SAvaEaseCurveTangents::Construct(const FArguments& InArgs)
 {

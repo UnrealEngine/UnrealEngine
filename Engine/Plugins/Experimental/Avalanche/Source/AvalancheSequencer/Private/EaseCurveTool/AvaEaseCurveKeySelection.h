@@ -6,7 +6,6 @@
 #include "Channels/MovieSceneChannelHandle.h"
 #include "MVVM/Selection/Selection.h"
 
-class FAvaSequencer;
 class UMovieSceneSection;
 struct FAvaEaseCurveTangents;
 enum class EAvaEaseCurveToolOperation : uint8;
@@ -29,7 +28,7 @@ public:
 	};
 
 	FAvaEaseCurveKeySelection() {}
-	FAvaEaseCurveKeySelection(const TSharedPtr<FAvaSequencer>& InSequencer);
+	FAvaEaseCurveKeySelection(const TSharedPtr<ISequencer>& InSequencer);
 
 	void ForEachEaseableKey(const bool bInIncludeEqualValueKeys
 		, const TFunctionRef<bool(const FKeyHandle& /*InKeyHandle*/, const FKeyHandle& /*InNextKeyHandle*/, const FChannelData&)>& InCallable);

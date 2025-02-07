@@ -223,7 +223,7 @@ void FAvaEaseCurveToolCommands::RegisterCommands()
 		, QuickEase
 		, TEXT("QuickEase")
 		, LOCTEXT("QuickEase_Label", "Quick Ease")
-		, LOCTEXT("QuickEase_ToolTip", "Apply the quick ease preset")
+		, LOCTEXT("QuickEase_ToolTip", "Apply the quick ease preset. This will be disabled if there is no valid quick ease preset setup.")
 		, FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Icons.BulletPoint"))
 		, EUserInterfaceActionType::Button
 		, FInputChord(EKeys::F8));
@@ -232,7 +232,7 @@ void FAvaEaseCurveToolCommands::RegisterCommands()
 		, QuickEaseIn
 		, TEXT("QuickEaseIn")
 		, LOCTEXT("QuickEaseIn_Label", "Quick Ease In")
-		, LOCTEXT("QuickEaseIn_ToolTip", "Apply the quick ease in preset")
+		, LOCTEXT("QuickEaseIn_ToolTip", "Apply the quick ease in preset. This will be disabled if there is no valid quick ease preset setup.")
 		, FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Icons.ChevronRight"))
 		, EUserInterfaceActionType::Button
 		, FInputChord(EKeys::F8, EModifierKey::Shift));
@@ -241,7 +241,7 @@ void FAvaEaseCurveToolCommands::RegisterCommands()
 		, QuickEaseOut
 		, TEXT("QuickEaseOut")
 		, LOCTEXT("QuickEaseOut_Label", "Quick Ease Out")
-		, LOCTEXT("QuickEaseOut_ToolTip", "Apply the quick ease out preset")
+		, LOCTEXT("QuickEaseOut_ToolTip", "Apply the quick ease out preset. This will be disabled if there is no valid quick ease preset setup.")
 		, FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Icons.ChevronLeft"))
 		, EUserInterfaceActionType::Button
 		, FInputChord(EKeys::F8, EModifierKey::Command | EModifierKey::Shift));

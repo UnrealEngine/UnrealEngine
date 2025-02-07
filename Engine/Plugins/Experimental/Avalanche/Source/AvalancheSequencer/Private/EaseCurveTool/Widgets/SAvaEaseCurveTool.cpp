@@ -5,7 +5,6 @@
 #include "Curves/RichCurve.h"
 #include "EaseCurveTool/AvaEaseCurvePreset.h"
 #include "EaseCurveTool/AvaEaseCurveTool.h"
-#include "EaseCurveTool/AvaEaseCurveToolCommands.h"
 #include "EaseCurveTool/AvaEaseCurveToolSettings.h"
 #include "EaseCurveTool/AvaEaseCurveSubsystem.h"
 #include "EaseCurveTool/Widgets/SAvaEaseCurveEditor.h"
@@ -14,21 +13,10 @@
 #include "Editor.h"
 #include "EngineAnalytics.h"
 #include "SAvaEaseCurveTangents.h"
-#include "Framework/Commands/GenericCommands.h"
-#include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Math/UnrealMathUtility.h"
-#include "Misc/MessageDialog.h"
-#include "Styling/AppStyle.h"
-#include "Styling/StyleColors.h"
-#include "ToolMenu.h"
-#include "ToolMenus.h"
 #include "Widgets/Images/SImage.h"
-#include "Widgets/Input/SButton.h"
-#include "Widgets/Input/SComboBox.h"
-#include "Widgets/Layout/SScrollBox.h"
-#include "Widgets/SNullWidget.h"
 
 #define LOCTEXT_NAMESPACE "SAvaEaseCurveTool"
 
@@ -37,9 +25,7 @@ void SAvaEaseCurveTool::Construct(const FArguments& InArgs, const TSharedRef<FAv
 	ToolMode = InArgs._ToolMode;
 	ToolOperation = InArgs._ToolOperation;
 
-	EaseCurveTool = InEaseCurveTool;
-
-	BindCommands();
+	EaseCurveToolWeak = InEaseCurveTool;
 
 	ChildSlot
 		[
@@ -52,11 +38,7 @@ void SAvaEaseCurveTool::Construct(const FArguments& InArgs, const TSharedRef<FAv
 				SAssignNew(CurvePresetWidget, SAvaEaseCurvePreset)
 				.OnPresetChanged(this, &SAvaEaseCurveTool::OnPresetChanged)
 				.OnQuickPresetChanged(this, &SAvaEaseCurveTool::OnQuickPresetChanged)
-				.OnGetNewPresetTangents_Lambda([this](FAvaEaseCurveTangents& OutTangents) -> bool
-					{
-						OutTangents = EaseCurveTool->GetEaseCurveTangents();
-						return true;
-					})
+				.OnGetNewPresetTangents(this, &SAvaEaseCurveTool::OnGetNewPresetTangents)
 			]
 			+ SVerticalBox::Slot()
 			.AutoHeight()
@@ -76,14 +58,8 @@ void SAvaEaseCurveTool::Construct(const FArguments& InArgs, const TSharedRef<FAv
 				.OnStartWeightChanged(this, &SAvaEaseCurveTool::OnStartTangentWeightSpinBoxChanged)
 				.OnEndTangentChanged(this, &SAvaEaseCurveTool::OnEndTangentSpinBoxChanged)
 				.OnEndWeightChanged(this, &SAvaEaseCurveTool::OnEndTangentWeightSpinBoxChanged)
-				.OnBeginSliderMovement_Lambda([this]()
-					{
-						EaseCurveTool->BeginTransaction(LOCTEXT("SliderDragStartLabel", "Ease Curve Slider Drag"));
-					})
-				.OnEndSliderMovement_Lambda([this](const float InNewValue)
-					{
-						EaseCurveTool->EndTransaction();
-					})
+				.OnBeginSliderMovement(this, &SAvaEaseCurveTool::OnBeginSliderMovement)
+				.OnEndSliderMovement(this, &SAvaEaseCurveTool::OnEndSliderMovement)
 			]
 		];
 
@@ -97,38 +73,28 @@ void SAvaEaseCurveTool::Construct(const FArguments& InArgs, const TSharedRef<FAv
 
 TSharedRef<SWidget> SAvaEaseCurveTool::ConstructCurveEditorPanel()
 {
+	const TSharedPtr<FAvaEaseCurveTool> EaseCurveTool = EaseCurveToolWeak.Pin();
+	check(EaseCurveTool.IsValid());
+
 	CurrentGraphSize = GetDefault<UAvaEaseCurveToolSettings>()->GetGraphSize();
 	
-	ContextMenu = MakeShared<FAvaEaseCurveToolContextMenu>(CommandList
+	ContextMenu = MakeShared<FAvaEaseCurveToolContextMenu>(EaseCurveTool->GetCommandList()
 		, FAvaEaseCurveToolOnGraphSizeChanged::CreateLambda([this](const int32 InNewSize)
 			{
 				CurrentGraphSize = InNewSize;
 			}));
 
-	const TSharedRef<FAvaEaseCurveTool> EaseCurveToolRef = EaseCurveTool.ToSharedRef();
-	
 	return SNew(SBorder)
 		[
 			SNew(SOverlay)
 			+ SOverlay::Slot()
 			[
 				SAssignNew(CurveEaseEditorWidget, SAvaEaseCurveEditor, EaseCurveTool->GetToolCurve())
-				.DisplayRate(EaseCurveToolRef, &FAvaEaseCurveTool::GetDisplayRate)
-				.Operation(EaseCurveToolRef, &FAvaEaseCurveTool::GetToolOperation)
-				.DesiredSize_Lambda([this]() -> FVector2D
-					{
-						return FVector2D(CurrentGraphSize);
-					})
-				// These two are lambda because the functions aren't const and the functions aren't const
-				// because there is no const ForEachEaseableKey implementation
-				.ShowEqualValueKeyError_Lambda([this]()
-					{
-						return !EaseCurveTool->HasCachedKeysToEase();
-					})
-				.IsEaseCurveSelection_Lambda([this]()
-					{
-						return EaseCurveTool->AreAllEaseCurves();
-					})
+				.DisplayRate(this, &SAvaEaseCurveTool::GetDisplayRate)
+				.Operation(this, &SAvaEaseCurveTool::GetToolOperation)
+				.DesiredSize(this, &SAvaEaseCurveTool::GetEditorSize)
+				.ShowEqualValueKeyError(this, &SAvaEaseCurveTool::ShowEqualValueKeyError)
+				.IsEaseCurveSelection(this, &SAvaEaseCurveTool::IsEaseCurveSelection)
 				.OnTangentsChanged(this, &SAvaEaseCurveTool::HandleEditorTangentsChanged)
 				.GridSnap_UObject(GetDefault<UAvaEaseCurveToolSettings>(), &UAvaEaseCurveToolSettings::GetGridSnap)
 				.GridSize_UObject(GetDefault<UAvaEaseCurveToolSettings>(), &UAvaEaseCurveToolSettings::GetGridSize)
@@ -180,6 +146,31 @@ TSharedRef<SWidget> SAvaEaseCurveTool::ConstructCurveEditorPanel()
 		];
 }
 
+FFrameRate SAvaEaseCurveTool::GetDisplayRate() const
+{
+	return EaseCurveToolWeak.IsValid() ? EaseCurveToolWeak.Pin()->GetDisplayRate() : FFrameRate();
+}
+
+EAvaEaseCurveToolOperation SAvaEaseCurveTool::GetToolOperation() const
+{
+	return EaseCurveToolWeak.IsValid() ? EaseCurveToolWeak.Pin()->GetToolOperation() : EAvaEaseCurveToolOperation::InOut;
+}
+
+FVector2D SAvaEaseCurveTool::GetEditorSize() const
+{
+	return FVector2D(CurrentGraphSize);
+}
+
+bool SAvaEaseCurveTool::ShowEqualValueKeyError() const
+{
+	return !EaseCurveToolWeak.Pin()->HasCachedKeysToEase();
+}
+
+bool SAvaEaseCurveTool::IsEaseCurveSelection() const
+{
+	return EaseCurveToolWeak.Pin()->AreAllEaseCurves();
+}
+
 void SAvaEaseCurveTool::HandleEditorTangentsChanged(const FAvaEaseCurveTangents& InTangents) const
 {
 	SetTangents(InTangents, ToolOperation.Get(), true, true, true);
@@ -187,11 +178,23 @@ void SAvaEaseCurveTool::HandleEditorTangentsChanged(const FAvaEaseCurveTangents&
 
 void SAvaEaseCurveTool::OnEditorDragStart() const
 {
+	const TSharedPtr<FAvaEaseCurveTool> EaseCurveTool = EaseCurveToolWeak.Pin();
+	if (!EaseCurveTool.IsValid())
+	{
+		return;
+	}
+
 	EaseCurveTool->BeginTransaction(LOCTEXT("EditorDragStartLabel", "Ease Curve Graph Drag"));
 }
 
 void SAvaEaseCurveTool::OnEditorDragEnd() const
 {
+	const TSharedPtr<FAvaEaseCurveTool> EaseCurveTool = EaseCurveToolWeak.Pin();
+	if (!EaseCurveTool.IsValid())
+	{
+		return;
+	}
+
 	EaseCurveTool->EndTransaction();
 
 	if (!EaseCurveTool->HasCachedKeysToEase())
@@ -209,9 +212,12 @@ void SAvaEaseCurveTool::SetTangents(const FAvaEaseCurveTangents& InTangents, EAv
 	}
 
 	// To change the graph UI tangents, we need to change the ease curve object tangents and the graph will reflect.
-	if (bInSetEaseCurve && EaseCurveTool.IsValid())
+	if (bInSetEaseCurve)
 	{
-		EaseCurveTool->SetEaseCurveTangents(InTangents, InOperation, bInBroadcastUpdate, bInSetSequencerTangents);
+        if (const TSharedPtr<FAvaEaseCurveTool> EaseCurveTool = EaseCurveToolWeak.Pin())
+        {
+        	EaseCurveTool->SetEaseCurveTangents(InTangents, InOperation, bInBroadcastUpdate, bInSetSequencerTangents);
+        }
 	}
 
 	if (GetDefault<UAvaEaseCurveToolSettings>()->GetAutoZoomToFit())
@@ -222,11 +228,21 @@ void SAvaEaseCurveTool::SetTangents(const FAvaEaseCurveTangents& InTangents, EAv
 
 FAvaEaseCurveTangents SAvaEaseCurveTool::GetTangents() const
 {
-	return EaseCurveTool->GetEaseCurveTangents();
+	if (const TSharedPtr<FAvaEaseCurveTool> EaseCurveTool = EaseCurveToolWeak.Pin())
+	{
+		return EaseCurveTool->GetEaseCurveTangents();
+	}
+	return FAvaEaseCurveTangents();
 }
 
 void SAvaEaseCurveTool::OnStartTangentSpinBoxChanged(const double InNewValue) const
 {
+	const TSharedPtr<FAvaEaseCurveTool> EaseCurveTool = EaseCurveToolWeak.Pin();
+	if (!EaseCurveTool.IsValid())
+	{
+		return;
+	}
+
 	FAvaEaseCurveTangents NewTangents = EaseCurveTool->GetEaseCurveTangents();
 	NewTangents.Start = InNewValue;
 	SetTangents(NewTangents, ToolOperation.Get(), true, true, true);
@@ -234,6 +250,12 @@ void SAvaEaseCurveTool::OnStartTangentSpinBoxChanged(const double InNewValue) co
 
 void SAvaEaseCurveTool::OnStartTangentWeightSpinBoxChanged(const double InNewValue) const
 {
+	const TSharedPtr<FAvaEaseCurveTool> EaseCurveTool = EaseCurveToolWeak.Pin();
+	if (!EaseCurveTool.IsValid())
+	{
+		return;
+	}
+
 	FAvaEaseCurveTangents NewTangents = EaseCurveTool->GetEaseCurveTangents();
 	NewTangents.StartWeight = InNewValue;
 	SetTangents(NewTangents, ToolOperation.Get(), true, true, true);
@@ -241,6 +263,12 @@ void SAvaEaseCurveTool::OnStartTangentWeightSpinBoxChanged(const double InNewVal
 
 void SAvaEaseCurveTool::OnEndTangentSpinBoxChanged(const double InNewValue) const
 {
+	const TSharedPtr<FAvaEaseCurveTool> EaseCurveTool = EaseCurveToolWeak.Pin();
+	if (!EaseCurveTool.IsValid())
+	{
+		return;
+	}
+
 	FAvaEaseCurveTangents NewTangents = EaseCurveTool->GetEaseCurveTangents();
 	NewTangents.End = InNewValue;
 	SetTangents(NewTangents, ToolOperation.Get(), true, true, true);
@@ -248,13 +276,47 @@ void SAvaEaseCurveTool::OnEndTangentSpinBoxChanged(const double InNewValue) cons
 
 void SAvaEaseCurveTool::OnEndTangentWeightSpinBoxChanged(const double InNewValue) const
 {
+	const TSharedPtr<FAvaEaseCurveTool> EaseCurveTool = EaseCurveToolWeak.Pin();
+	if (!EaseCurveTool.IsValid())
+	{
+		return;
+	}
+
 	FAvaEaseCurveTangents NewTangents = EaseCurveTool->GetEaseCurveTangents();
 	NewTangents.EndWeight = InNewValue;
 	SetTangents(NewTangents, ToolOperation.Get(), true, true, true);
 }
 
+void SAvaEaseCurveTool::OnBeginSliderMovement()
+{
+	const TSharedPtr<FAvaEaseCurveTool> EaseCurveTool = EaseCurveToolWeak.Pin();
+    if (!EaseCurveTool.IsValid())
+    {
+    	return;
+    }
+
+	EaseCurveTool->BeginTransaction(LOCTEXT("SliderDragStartLabel", "Ease Curve Slider Drag"));
+}
+
+void SAvaEaseCurveTool::OnEndSliderMovement(const double InNewValue)
+{
+	const TSharedPtr<FAvaEaseCurveTool> EaseCurveTool = EaseCurveToolWeak.Pin();
+	if (!EaseCurveTool.IsValid())
+	{
+		return;
+	}
+
+	EaseCurveTool->EndTransaction();
+}
+
 void SAvaEaseCurveTool::OnPresetChanged(const TSharedPtr<FAvaEaseCurvePreset>& InPreset) const
 {
+	const TSharedPtr<FAvaEaseCurveTool> EaseCurveTool = EaseCurveToolWeak.Pin();
+	if (!EaseCurveTool.IsValid())
+	{
+		return;
+	}
+
 	if (!EaseCurveTool->HasCachedKeysToEase())
 	{
 		ResetTangentsAndNotify();
@@ -289,138 +351,16 @@ void SAvaEaseCurveTool::OnQuickPresetChanged(const TSharedPtr<FAvaEaseCurvePrese
 	FSlateApplication::Get().SetAllUserFocus(CurveEaseEditorWidget);
 }
 
-void SAvaEaseCurveTool::BindCommands()
+bool SAvaEaseCurveTool::OnGetNewPresetTangents(FAvaEaseCurveTangents& OutTangents) const
 {
-	const FAvaEaseCurveToolCommands& EaseCurveToolCommands = FAvaEaseCurveToolCommands::Get();
+	const TSharedPtr<FAvaEaseCurveTool> EaseCurveTool = EaseCurveToolWeak.Pin();
+	if (!EaseCurveTool.IsValid())
+	{
+		return false;
+	}
 
-	const TSharedRef<FAvaEaseCurveTool> EaseCurveToolRef = EaseCurveTool.ToSharedRef();
-
-	CommandList = MakeShared<FUICommandList>();
-
-	CommandList->MapAction(FGenericCommands::Get().Undo, FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::UndoAction));
-	
-	CommandList->MapAction(FGenericCommands::Get().Redo, FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::RedoAction));
-
-	CommandList->MapAction(EaseCurveToolCommands.OpenToolSettings, FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::OpenToolSettings));
-
-	CommandList->MapAction(EaseCurveToolCommands.ResetToDefaultPresets, FExecuteAction::CreateSP(this, &SAvaEaseCurveTool::ResetToDefaultPresets));
-
-	CommandList->MapAction(EaseCurveToolCommands.Refresh, FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::UpdateEaseCurveFromSequencerKeySelections));
-	
-	CommandList->MapAction(EaseCurveToolCommands.Apply, FExecuteAction::CreateSP(this, &SAvaEaseCurveTool::ApplyTangents));
-
-	CommandList->MapAction(EaseCurveToolCommands.ZoomToFit, FExecuteAction::CreateSP(this, &SAvaEaseCurveTool::ZoomToFit));
-
-	CommandList->MapAction(EaseCurveToolCommands.ToggleGridSnap
-		, FExecuteAction::CreateUObject(GetMutableDefault<UAvaEaseCurveToolSettings>(), &UAvaEaseCurveToolSettings::ToggleGridSnap)
-		, FCanExecuteAction()
-		, FIsActionChecked::CreateUObject(GetDefault<UAvaEaseCurveToolSettings>(), &UAvaEaseCurveToolSettings::GetGridSnap));
-
-	CommandList->MapAction(EaseCurveToolCommands.ToggleAutoFlipTangents
-		, FExecuteAction::CreateUObject(GetMutableDefault<UAvaEaseCurveToolSettings>(), &UAvaEaseCurveToolSettings::ToggleAutoFlipTangents)
-		, FCanExecuteAction()
-		, FIsActionChecked::CreateUObject(GetDefault<UAvaEaseCurveToolSettings>(), &UAvaEaseCurveToolSettings::GetAutoFlipTangents));
-
-	CommandList->MapAction(EaseCurveToolCommands.ToggleAutoZoomToFit
-		, FExecuteAction::CreateUObject(GetMutableDefault<UAvaEaseCurveToolSettings>(), &UAvaEaseCurveToolSettings::ToggleAutoZoomToFit)
-		, FCanExecuteAction()
-		, FIsActionChecked::CreateUObject(GetDefault<UAvaEaseCurveToolSettings>(), &UAvaEaseCurveToolSettings::GetAutoZoomToFit));
-
-	CommandList->MapAction(EaseCurveToolCommands.SetOperationToEaseOut
-		, FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::SetToolOperation, EAvaEaseCurveToolOperation::Out)
-		, FCanExecuteAction()
-		, FIsActionChecked::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::IsToolOperation, EAvaEaseCurveToolOperation::Out));
-
-	CommandList->MapAction(EaseCurveToolCommands.SetOperationToEaseInOut
-		, FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::SetToolOperation, EAvaEaseCurveToolOperation::InOut)
-		, FCanExecuteAction()
-		, FIsActionChecked::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::IsToolOperation, EAvaEaseCurveToolOperation::InOut));
-
-	CommandList->MapAction(EaseCurveToolCommands.SetOperationToEaseIn
-		, FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::SetToolOperation, EAvaEaseCurveToolOperation::In)
-		, FCanExecuteAction()
-		, FIsActionChecked::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::IsToolOperation, EAvaEaseCurveToolOperation::In));
-
-	CommandList->MapAction(EaseCurveToolCommands.ResetTangents
-		, FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::ResetEaseCurveTangents, EAvaEaseCurveToolOperation::InOut));
-
-	CommandList->MapAction(EaseCurveToolCommands.ResetStartTangent
-		, FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::ResetEaseCurveTangents, EAvaEaseCurveToolOperation::Out));
-
-	CommandList->MapAction(EaseCurveToolCommands.ResetEndTangent
-		, FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::ResetEaseCurveTangents, EAvaEaseCurveToolOperation::In));
-
-	CommandList->MapAction(EaseCurveToolCommands.FlattenTangents
-		, FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::FlattenOrStraightenTangents, EAvaEaseCurveToolOperation::InOut, true));
-
-	CommandList->MapAction(EaseCurveToolCommands.FlattenStartTangent
-		, FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::FlattenOrStraightenTangents, EAvaEaseCurveToolOperation::Out, true));
-
-	CommandList->MapAction(EaseCurveToolCommands.FlattenEndTangent
-		, FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::FlattenOrStraightenTangents, EAvaEaseCurveToolOperation::In, true));
-
-	CommandList->MapAction(EaseCurveToolCommands.StraightenTangents
-		, FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::FlattenOrStraightenTangents, EAvaEaseCurveToolOperation::InOut, false));
-
-	CommandList->MapAction(EaseCurveToolCommands.StraightenStartTangent
-		, FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::FlattenOrStraightenTangents, EAvaEaseCurveToolOperation::Out, false));
-
-	CommandList->MapAction(EaseCurveToolCommands.StraightenEndTangent
-		, FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::FlattenOrStraightenTangents, EAvaEaseCurveToolOperation::In, false));
-
-	CommandList->MapAction(EaseCurveToolCommands.CopyTangents
-		, FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::CopyTangentsToClipboard)
-		, FCanExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::CanCopyTangentsToClipboard));
-
-	CommandList->MapAction(EaseCurveToolCommands.PasteTangents
-		, FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::PasteTangentsFromClipboard)
-		, FCanExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::CanPasteTangentsFromClipboard));
-
-	CommandList->MapAction(EaseCurveToolCommands.CreateExternalCurveAsset
-		, FExecuteAction::CreateLambda([this]()
-			{
-				EaseCurveTool->CreateCurveAsset();
-			})
-		, FCanExecuteAction());
-
-	CommandList->MapAction(EaseCurveToolCommands.SetKeyInterpConstant,
-		FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::SetKeyInterpMode, RCIM_Constant, RCTM_Auto),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::IsKeyInterpMode, RCIM_Constant, RCTM_Auto));
-
-	CommandList->MapAction(EaseCurveToolCommands.SetKeyInterpLinear,
-		FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::SetKeyInterpMode, RCIM_Linear, RCTM_Auto),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::IsKeyInterpMode, RCIM_Linear, RCTM_Auto));
-
-	CommandList->MapAction(EaseCurveToolCommands.SetKeyInterpCubicAuto,
-		FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::SetKeyInterpMode, RCIM_Cubic, RCTM_Auto),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::IsKeyInterpMode, RCIM_Cubic, RCTM_Auto));
-
-	CommandList->MapAction(EaseCurveToolCommands.SetKeyInterpCubicSmartAuto,
-		FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::SetKeyInterpMode, RCIM_Cubic, RCTM_SmartAuto),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::IsKeyInterpMode, RCIM_Cubic, RCTM_SmartAuto));
-
-	CommandList->MapAction(EaseCurveToolCommands.SetKeyInterpCubicUser,
-		FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::SetKeyInterpMode, RCIM_Cubic, RCTM_User),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::IsKeyInterpMode, RCIM_Cubic, RCTM_User));
-
-	CommandList->MapAction(EaseCurveToolCommands.SetKeyInterpCubicBreak,
-		FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::SetKeyInterpMode, RCIM_Cubic, RCTM_Break),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::IsKeyInterpMode, RCIM_Cubic, RCTM_Break));
-
-	CommandList->MapAction(EaseCurveToolCommands.QuickEase
-		, FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::ApplyQuickEaseToSequencerKeySelections, EAvaEaseCurveToolOperation::InOut));
-
-	CommandList->MapAction(EaseCurveToolCommands.QuickEaseIn
-		, FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::ApplyQuickEaseToSequencerKeySelections, EAvaEaseCurveToolOperation::In));
-
-	CommandList->MapAction(EaseCurveToolCommands.QuickEaseOut
-		, FExecuteAction::CreateSP(EaseCurveToolRef, &FAvaEaseCurveTool::ApplyQuickEaseToSequencerKeySelections, EAvaEaseCurveToolOperation::Out));
+	OutTangents = EaseCurveTool->GetEaseCurveTangents();
+	return true;
 }
 
 void SAvaEaseCurveTool::UndoAction()
@@ -458,10 +398,18 @@ FKeyHandle SAvaEaseCurveTool::GetSelectedKeyHandle() const
 
 FReply SAvaEaseCurveTool::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
-	if (CommandList->ProcessCommandBindings(InKeyEvent))
+	const TSharedPtr<FAvaEaseCurveTool> EaseCurveTool = EaseCurveToolWeak.Pin();
+	if (!EaseCurveTool.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	const TSharedPtr<FUICommandList> CommandList = EaseCurveTool->GetCommandList();
+	if (CommandList.IsValid() && CommandList->ProcessCommandBindings(InKeyEvent))
 	{
 		return FReply::Handled();
 	}
+
 	return FReply::Unhandled();
 }
 
@@ -491,24 +439,6 @@ FText SAvaEaseCurveTool::GetEndTooltipText() const
 	return (ToolMode.Get(EAvaEaseCurveToolMode::DualKeyEdit) == EAvaEaseCurveToolMode::DualKeyEdit)
 		? LOCTEXT("EndTooltipText", "End: The next key's arrive tangent")
 		: LOCTEXT("LeaveTooltipText", "Leave");
-}
-
-void SAvaEaseCurveTool::ResetToDefaultPresets()
-{
-	const FText MessageBoxTitle = LOCTEXT("ResetToDefaultPresets", "Reset To Default Presets");
-	const EAppReturnType::Type Response = FMessageDialog::Open(EAppMsgType::YesNoCancel
-		, LOCTEXT("ConfirmResetToDefaultPresets", "Are you sure you want to reset to default presets?\n\n"
-			"*CAUTION* All directories and files inside '[Project]/Config/EaseCurves' will be lost!")
-		, MessageBoxTitle);
-	if (Response == EAppReturnType::Yes)
-	{
-		UAvaEaseCurveSubsystem::Get().ResetToDefaultPresets(false);
-	}
-}
-
-void SAvaEaseCurveTool::ApplyTangents()
-{
-	EaseCurveTool->SetEaseCurveTangents(EaseCurveTool->GetEaseCurveTangents(), EaseCurveTool->GetToolOperation(), /*bInBroadcastUpdate=*/true, /*bInSetSequencerTangents=*/true);
 }
 
 void SAvaEaseCurveTool::ResetTangentsAndNotify() const
