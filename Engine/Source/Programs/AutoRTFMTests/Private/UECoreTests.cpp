@@ -2469,6 +2469,33 @@ TEST_CASE("UECore.AsyncLoading")
 		});
 	}
 
+	SECTION("FlushAsyncLoading Empty")
+	{
+		FString Name(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__));
+		int32 RequestId = LoadPackageAsync(Name);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			FlushAsyncLoading();
+		});
+	}
+
+	SECTION("FlushAsyncLoading One In One Out")
+	{
+		FString Name(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__));
+		int32 RequestId1 = LoadPackageAsync(Name);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			FString Name(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__));
+			int32 RequestId2 = LoadPackageAsync(Name);
+			TArray<int32> RequestIds;
+			RequestIds.Add(RequestId1);
+			RequestIds.Add(RequestId2);
+			FlushAsyncLoading(RequestIds);
+		});
+	}
+
 	SECTION("CompletionDelegate is called closed")
 	{
 		AutoRTFM::Testing::Abort([&]
@@ -2585,7 +2612,7 @@ TEST_CASE("UECore.AsyncLoading")
 			RequestIds.Add(LoadPackageAsync(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__), CompletionDelegate));
 
 			FlushAsyncLoading(RequestIds);
-			REQUIRE(6 == NumCompletionCallbacks);
+			REQUIRE(3 == NumCompletionCallbacks);
 		});
 	}
 
@@ -2609,7 +2636,7 @@ TEST_CASE("UECore.AsyncLoading")
 			RequestIds.Add(LoadPackageAsync(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__), CompletionDelegate));
 
 			FlushAsyncLoading(RequestIds);
-			REQUIRE(6 == NumCompletionCallbacks);
+			REQUIRE(3 == NumCompletionCallbacks);
 
 			AutoRTFM::AbortTransaction();
 		});
