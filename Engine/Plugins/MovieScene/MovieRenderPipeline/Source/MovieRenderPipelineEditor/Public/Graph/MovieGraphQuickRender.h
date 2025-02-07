@@ -62,13 +62,16 @@ private:
 	static void CachePrePieData(UWorld* InEditorWorld);
 
 	/** Handles restoring data after PIE ends. */
-	static void RestorePrePieData();
+	static void RestorePreRenderState(const UMovieGraphQuickRenderSettings& InQuickRenderSettings);
 
 	/**
-	 * Populates TemporaryLevelSequence with the current level sequence, or sets up a new level sequence for rendering (depending on the mode that
+	 * Populates RenderingLevelSequence with the current level sequence, or sets up a new level sequence for rendering (depending on the mode that
 	 * Quick Render is using).
 	 */
-	static void SetUpLevelSequenceForRender(const UMovieGraphQuickRenderSettings& InQuickRenderSettings);
+	static void SetUpRenderingLevelSequence(const UMovieGraphQuickRenderSettings& InQuickRenderSettings);
+
+	/** Populates UtilityLevelSequence with a level sequence used for utility purposes, or does nothing if no utility sequence is needed for the current mode. */
+	static void SetUpUtilityLevelSequence(const UMovieGraphQuickRenderSettings& InQuickRenderSettings);
 
 	/** Gets the first world found of the specified type. */
 	static UWorld* GetWorldOfType(EWorldType::Type WorldType);
@@ -83,8 +86,17 @@ private:
 	/** The temporary graph that is used by quick render. Usually a duplicate of a graph created outside of quick render, but will be modified by quick render. */
 	inline static TStrongObjectPtr<UMovieGraphConfig> TemporaryGraph = nullptr;
 
-	/** The level sequence that is being used by Quick Render. In some cases this may be made specifically for a quick render, in other cases it may be a level sequence that existed before. */
-	inline static TStrongObjectPtr<ULevelSequence> TemporaryLevelSequence = nullptr;
+	/**
+	 * The level sequence that is used for rendering (ie, provided directly to MRG to render from). Sometimes this will be the current level sequence
+	 * in Sequencer, and other times it may be a temporary level sequence solely for use in Quick Render. It depends on the mode that is being used.
+	 */
+	inline static TStrongObjectPtr<ULevelSequence> RenderingLevelSequence = nullptr;
+	
+	/**
+     * The level sequence that is being used by Quick Render for utility purposes. This is not directly rendered from, but may be included in another
+     * level sequence to manipulate it (for example). For most modes, this will remain unused.
+     */
+    inline static TStrongObjectPtr<ULevelSequence> UtilityLevelSequence = nullptr;
 
 	/** Any data that needed to be cached prior to starting PIE. */
 	inline static FCachedPrePieData CachedPrePieData;
