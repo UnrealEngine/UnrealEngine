@@ -68,7 +68,8 @@ FDiscoveryResponder::FDiscoveryResponder()
 			LogLiveLinkHubDiscoveryEditor,
 			Warning,
 			TEXT("Failed to determine the Host Name for the discovery responder, capture source discovery has been disabled")
-		);
+		)
+			return;
 	}
 
 	TSharedRef<FLiveLinkHubExportServer> ExportServer = GetExportServer();
