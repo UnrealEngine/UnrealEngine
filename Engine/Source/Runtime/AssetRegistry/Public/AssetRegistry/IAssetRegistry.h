@@ -1069,6 +1069,7 @@ namespace UE::AssetRegistry
 		TBitArray<> ImportUsedInGame;
 		TBitArray<> SoftPackageUsedInGame;
 		TArray<TPair<FName, EExtraDependencyFlags>> ExtraPackageDependencies;
+		int64 AssetRegistryDependencyDataSize = 0;
 	};
 	ASSETREGISTRY_API bool ReadPackageDataDependencies(FReadPackageDataDependenciesArgs& Args);
 	UE_DEPRECATED(5.5, "Use version that takes FReadPackageDataArgs")

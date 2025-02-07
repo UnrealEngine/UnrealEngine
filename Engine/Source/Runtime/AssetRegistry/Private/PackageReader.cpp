@@ -1866,6 +1866,7 @@ namespace UE::AssetRegistry
 			Args.ImportUsedInGame.Init(true, Args.NumImports);
 			Args.SoftPackageUsedInGame.Init(true, Args.NumSoftPackageReferences);
 			Args.ExtraPackageDependencies.Empty();
+			Args.AssetRegistryDependencyDataSize = 0;
 			return true;
 		}
 
@@ -1895,6 +1896,8 @@ namespace UE::AssetRegistry
 		{
 			return false;
 		}
+
+		Args.AssetRegistryDependencyDataSize = Ar.Tell() - Args.AssetRegistryDependencyDataOffset;
 		return !Ar.IsError();
 	}
 }
