@@ -286,7 +286,7 @@ namespace uba
 		}
 		if (exitCode == STILL_ACTIVE)
 			return true;
-		if (!m_gotExitMessage && exitCode != 0xC0000005 && exitCode != 0xC0000409)
+		if (!m_gotExitMessage && exitCode != EXCEPTION_ACCESS_VIOLATION && exitCode != STATUS_STACK_BUFFER_OVERRUN)
 		{
 			StringBuffer<> err;
 
@@ -541,9 +541,9 @@ namespace uba
 				break;
 			--retryCount;
 
-			if (exitCode == 0xC0000005)
+			if (exitCode == EXCEPTION_ACCESS_VIOLATION)
 				m_session.m_logger.Warning(TC("Process exited with access violation. Will do one retry."));
-			else if (exitCode == 0xC0000409)
+			else if (exitCode == STATUS_STACK_BUFFER_OVERRUN)
 				m_session.m_logger.Warning(TC("Process exited with stack buffer overflow. Will do one retry."));
 			else
 				break;

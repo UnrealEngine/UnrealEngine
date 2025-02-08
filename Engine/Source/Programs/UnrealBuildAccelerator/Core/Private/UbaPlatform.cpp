@@ -531,8 +531,8 @@ namespace uba
 	void* g_endOfCurrentLibrary;
 	LONG UbaExceptionHandler(_EXCEPTION_POINTERS* ExceptionInfo)
 	{
-		auto record = ExceptionInfo->ExceptionRecord;
-		u32 exceptionCode = record->ExceptionCode;
+		auto& record = *ExceptionInfo->ExceptionRecord;
+		u32 exceptionCode = record.ExceptionCode;
 
 		if (exceptionCode != EXCEPTION_STACK_OVERFLOW && exceptionCode != EXCEPTION_ACCESS_VIOLATION)
 			return EXCEPTION_CONTINUE_SEARCH;
@@ -547,7 +547,7 @@ namespace uba
 			g_endOfCurrentLibrary = (u8*)mi.lpBaseOfDll + mi.SizeOfImage;
 		}
 
-		if (record->ExceptionAddress < g_startOfCurrentLibrary || record->ExceptionAddress >= g_endOfCurrentLibrary)
+		if (record.ExceptionAddress < g_startOfCurrentLibrary || record.ExceptionAddress >= g_endOfCurrentLibrary)
 			return EXCEPTION_CONTINUE_SEARCH;
 
 		//CONTEXT context;
@@ -556,7 +556,11 @@ namespace uba
 		CONTEXT* contextPtr = ExceptionInfo->ContextRecord;
 
 		StringBuffer<> text;
-		text.Appendf(L"ERROR: Unhandled Exception (Code: 0x%x)", exceptionCode);
+		if (exceptionCode == EXCEPTION_ACCESS_VIOLATION)
+			text.Appendf(L"ERROR: Access violation %s at address: 0x%p", (record.ExceptionInformation[0] == 1 ? "writing" : "reading"), (void*)record.ExceptionInformation[1]);
+		else
+			text.Appendf(L"ERROR: Unhandled Exception (Code: 0x%x)", exceptionCode);
+
 		UbaAssert(text.data, nullptr, 0, nullptr, true, exceptionCode, contextPtr);
 		return EXCEPTION_EXECUTE_HANDLER;
 	}

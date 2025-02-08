@@ -796,6 +796,7 @@ namespace uba
 
 			fetcher.sizeOnDisk = localBlock.writtenSize;
 			casKey = CalculateCasKey(localBlock.memory, localBlock.writtenSize, false, nullptr, path.data);
+			casKey = AsCompressed(casKey, m_storage.StoreCompressed());
 		}
 		else
 		{
