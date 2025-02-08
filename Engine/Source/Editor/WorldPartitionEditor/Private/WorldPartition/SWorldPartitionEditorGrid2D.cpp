@@ -47,6 +47,7 @@
 #include "WorldPartition/WorldPartitionMiniMapVolume.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Misc/AxisDisplayInfo.h"
 
 #include "IAssetViewport.h"
 #include "Kismet2/DebuggerCommands.h"
@@ -1162,7 +1163,7 @@ int32 SWorldPartitionEditorGrid2D::PaintGrid(const FGeometry& AllottedGeometry, 
 		LinePoints[0] = FVector2D(ScreenWorldOrigin.X, ScreenRect.Min.Y);
 		LinePoints[1] = FVector2D(ScreenWorldOrigin.X, ScreenRect.Max.Y);
 
-		FLinearColor YAxisColor = FLinearColor::Green;
+		FLinearColor YAxisColor = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
 		YAxisColor.A = 0.4f;
 		
 		FSlateDrawElement::MakeLines(
@@ -1183,7 +1184,7 @@ int32 SWorldPartitionEditorGrid2D::PaintGrid(const FGeometry& AllottedGeometry, 
 		LinePoints[0] = FVector2D(ScreenRect.Min.X, ScreenWorldOrigin.Y);
 		LinePoints[1] = FVector2D(ScreenRect.Max.X, ScreenWorldOrigin.Y);
 
-		FLinearColor XAxisColor = FLinearColor::Red;
+		FLinearColor XAxisColor = AxisDisplayInfo::GetAxisColor(EAxisList::X);
 		XAxisColor.A = 0.4f;
 		
 		FSlateDrawElement::MakeLines(
