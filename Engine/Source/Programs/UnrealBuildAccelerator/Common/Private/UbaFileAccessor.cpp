@@ -92,19 +92,20 @@ namespace uba
 			if (m_fileHandle != InvalidFileHandle)
 			{
 				if (retryCount)
-					m_logger.Warning(TC("Had to retry %u times to open file %s for write (because is was being used%s)"), retryCount, realFileName, additionalInfo.data);
+					m_logger.Info(TC("Had to retry %u times to open file %s for write (because is was being used%s)"), retryCount, realFileName, additionalInfo.data);
 				break;
 			}
 			u32 lastError = GetLastError();
 			#if PLATFORM_WINDOWS
-			if (lastError == ERROR_SHARING_VIOLATION)
+			if (lastError == ERROR_SHARING_VIOLATION || lastError == ERROR_USER_MAPPED_FILE)
 			{
-				if (retryCount == 0)
+				// Since we have unmap of files in jobs it might be that the file is not unmapped yet, therefor we should retry
+				if (retryCount == 1)
 					GetProcessHoldingFile(additionalInfo, m_fileName);
 
-				if (retryCount < 5)
+				if (retryCount < 10)
 				{
-					Sleep(1000);
+					Sleep(500);
 					++retryCount;
 					continue;
 				}

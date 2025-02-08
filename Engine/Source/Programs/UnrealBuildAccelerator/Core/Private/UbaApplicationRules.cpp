@@ -82,6 +82,7 @@ namespace uba
 		{
 			return file.EndsWith(TC(".cpp"))
 				|| (file.EndsWith(TC(".rsp")) && !file.EndsWith(TC("Shared.rsp")))
+				|| file.EndsWith(TC(".i")) // .i is preprocessed source code (for static analysis)
 				;
 		}
 
