@@ -59,6 +59,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditAnywhere, Category = "Dataflow")
 	bool bActive = true;
 
+	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (InlineEditConditionToggle))
+	bool bOverrideColor = false;
+
+	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (EditCondition="bOverrideColor"))
+	FLinearColor OverrideColor = FLinearColor::White;
+
 	FDataflowNode()
 		: Guid(FGuid())
 		, Name("Invalid")
@@ -392,6 +398,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	const FInstancedPropertyBag& GetFrozenFroperties() const
 	{
 		return FrozenProperties;
+	}
+
+	bool IsColorOverriden() const
+	{
+		return bOverrideColor;
+	}
+
+	const FLinearColor& GetOverrideColor() const
+	{
+		return OverrideColor;
 	}
 
 	/**

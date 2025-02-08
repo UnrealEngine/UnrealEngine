@@ -636,6 +636,10 @@ FLinearColor UDataflowEdNode::GetNodeTitleColor() const
 		{
 			return UE::Dataflow::Private::FrozenTitleColor;
 		}
+		else if (DataflowNode->IsColorOverriden())
+		{
+			return DataflowNode->GetOverrideColor();
+		}
 		return UE::Dataflow::FNodeColorsRegistry::Get().GetNodeTitleColor(DataflowNode->GetCategory());
 	}
 	return FDataflowNode::DefaultNodeTitleColor;
