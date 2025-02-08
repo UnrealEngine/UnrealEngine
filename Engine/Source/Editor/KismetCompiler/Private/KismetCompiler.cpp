@@ -1752,12 +1752,6 @@ FProperty* FKismetCompilerContext::CreateUserDefinedLocalVariableForFunction(con
 		NewProperty->SetMetaData(TEXT("Category"), *Variable.Category.ToString());
 		NewProperty->RepNotifyFunc = Variable.RepNotifyFunc;
 		NewProperty->SetPropertyFlags((EPropertyFlags)Variable.PropertyFlags);
-
-		// Set metadata on property (some customizations may expose it)
-		for (const FBPVariableMetaDataEntry& Entry : Variable.MetaDataArray)
-		{
-			NewProperty->SetMetaData(Entry.DataKey, *Entry.DataValue);
-		}
 	}
 	
 	return NewProperty;
