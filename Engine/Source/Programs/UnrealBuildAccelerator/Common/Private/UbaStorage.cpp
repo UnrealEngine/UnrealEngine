@@ -158,7 +158,7 @@ namespace uba
 
 		casEntry.size = size;
 
-		UBA_ASSERT(!casEntry.mappingHandle.IsValid());
+		UBA_ASSERT(!m_casCapacityBytes || !casEntry.mappingHandle.IsValid());
 
 		if (!m_casCapacityBytes || m_overflowReported || m_manuallyHandleOverflow)
 			return;
@@ -1206,13 +1206,20 @@ namespace uba
 		m_storeCompressed = info.storeCompressed;
 		m_manuallyHandleOverflow = info.manuallyHandleOverflow;
 		m_asyncUnmapViewOfFile = info.asyncUnmapViewOfFile && m_workManager;
+		m_writeToDisk = info.writeToDisk;
+		if (!m_writeToDisk)
+			m_casCapacityBytes = 0;
+
 		m_rootDir.count = GetFullPathNameW(info.rootDir, m_rootDir.capacity, m_rootDir.data, NULL);
 		m_rootDir.Replace('/', PathSeparator).EnsureEndsWithSlash();
 
-		m_tempPath.Append(m_rootDir).Append(TC("castemp"));
-		CreateDirectory(m_tempPath.data);
-		DeleteAllFiles(m_logger, m_tempPath.data, false);
-		m_tempPath.EnsureEndsWithSlash();
+		if (m_writeToDisk)
+		{
+			m_tempPath.Append(m_rootDir).Append(TC("castemp"));
+			CreateDirectory(m_tempPath.data);
+			DeleteAllFiles(m_logger, m_tempPath.data, false);
+			m_tempPath.EnsureEndsWithSlash();
+		}
 
 		m_rootDir.Append(TC("cas")).EnsureEndsWithSlash();
 
@@ -1250,6 +1257,9 @@ namespace uba
 
 	bool StorageImpl::LoadCasTable(bool logStats, bool alwaysCheckAllFiles)
 	{
+		if (!m_writeToDisk)
+			return true;
+
 		static bool isExclusive = CheckExclusive(m_logger, m_rootDir);
 		if (!isExclusive)
 			return false;
@@ -2120,8 +2130,9 @@ namespace uba
 	bool StorageImpl::GetCasFileName(StringBufferBase& out, const CasKey& casKey)
 	{
 		out.Append(m_rootDir.data).AppendHex(((const u8*)&casKey)[0]);
-		if (!CreateDirectory(out.data))
-			return false;
+		if (m_writeToDisk)
+			if (!CreateDirectory(out.data))
+				return false;
 		out.Append(PathSeparator).Append(CasKeyString(casKey).str);
 		return true;
 	}

@@ -88,6 +88,7 @@ namespace uba
 		bool storeCompressed = true;
 		bool manuallyHandleOverflow = false;
 		bool asyncUnmapViewOfFile = true;
+		bool writeToDisk = true;
 		WorkManager* workManager = nullptr;
 	};
 
@@ -241,6 +242,7 @@ namespace uba
 		bool m_storeCompressed = false;
 		bool m_manuallyHandleOverflow = false;
 		bool m_asyncUnmapViewOfFile = true;
+		bool m_writeToDisk;
 
 
 		ExternalFileMappingsProvider m_externalFileMappingsProvider;

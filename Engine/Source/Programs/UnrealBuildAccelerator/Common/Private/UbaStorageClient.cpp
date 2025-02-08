@@ -197,11 +197,19 @@ namespace uba
 		return true;
 	}
 
-	bool StorageClient::RetrieveCasFile(RetrieveResult& out, const CasKey& casKey, const tchar* hint, FileMappingBuffer* mappingBuffer, u64 memoryMapAlignment, bool allowProxy)
+	bool StorageClient::RetrieveCasFile(RetrieveResult& out, const CasKey& casKeyTmp, const tchar* hint, FileMappingBuffer* mappingBuffer, u64 memoryMapAlignment, bool allowProxy)
 	{
+		CasKey casKey = casKeyTmp;
+
 		FileMappingType mappingType = MappedView_Transient;
 		bool shouldStore = mappingBuffer == nullptr;
 		UBA_ASSERT(AsCompressed(casKey, false) != CasKeyZero);
+
+		if (!m_writeToDisk && !mappingBuffer)
+		{
+			mappingBuffer = &m_casDataBuffer;
+			casKey = AsCompressed(casKey, true);
+		}
 
 		out.casKey = casKey;
 		out.size = InvalidValue;
@@ -476,16 +484,6 @@ namespace uba
 						return true;
 					isInitialized = true;
 
-					if (!mappingBuffer)
-					{
-						u32 extraFlags = DefaultAttributes();
-						bool useOverlap = !IsRunningWine() && isCompressed == IsCompressed(casKey) && sizeOnDisk > 1024 * 1024;
-						if (useOverlap)
-							extraFlags |= FILE_FLAG_OVERLAPPED;
-						if (!destinationFile.CreateWrite(false, extraFlags, sizeOnDisk, m_tempPath.data))
-							return false;
-					}
-
 					if (mappingBuffer)
 					{
 						UBA_ASSERT(!writeMem || mappedView.size == sizeOnDisk);
@@ -496,6 +494,15 @@ namespace uba
 							if (!writeMem)
 								return false;
 						}
+					}
+					else
+					{
+						u32 extraFlags = DefaultAttributes();
+						bool useOverlap = !IsRunningWine() && isCompressed == IsCompressed(casKey) && sizeOnDisk > 1024 * 1024;
+						if (useOverlap)
+							extraFlags |= FILE_FLAG_OVERLAPPED;
+						if (!destinationFile.CreateWrite(false, extraFlags, sizeOnDisk, m_tempPath.data))
+							return false;
 					}
 					writePos = writeMem;
 					return true;

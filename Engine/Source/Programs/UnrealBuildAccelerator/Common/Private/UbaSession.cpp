@@ -1071,6 +1071,12 @@ namespace uba
 			applicationDir = temp2;
 			applicationDirEnd = temp2 + applicationDirLen;
 		}
+		else
+		{
+			#if PLATFORM_WINDOWS
+			attr = DefaultAttributes();
+			#endif
+		}
 
 		FixPath(applicationName, nullptr, 0, temp3.Clear());
 

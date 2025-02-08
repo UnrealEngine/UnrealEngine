@@ -538,7 +538,8 @@ namespace uba
 			}
 			else if (name.Equals(TC("-nostore")))
 			{
-				useStorage = false;
+				if (IsWindows) // Only supported on windows atm.
+					useStorage = false;
 			}
 			else if (name.Equals(TC("-nohandler")))
 			{
@@ -807,7 +808,7 @@ namespace uba
 
 		u64 storageCapacity = u64(storageCapacityGb)*1000*1000*1000;
 
-		if (command.empty())
+		if (command.empty() && useStorage)
 		{
 			// Create a uba storage quickly just to fix non-graceful shutdowns
 			StorageCreateInfo info(g_rootDir.data, logWriter);
@@ -1140,6 +1141,7 @@ namespace uba
 			storageInfo.startProxyUserData = &startProxy;
 			storageInfo.zone = zone.data;
 			storageInfo.proxyPort = proxyPort;
+			storageInfo.writeToDisk = useStorage;
 
 			storageClient = new StorageClient(storageInfo);
 			auto bscsg = MakeGuard([&]() { delete storageClient; });
