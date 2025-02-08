@@ -374,6 +374,9 @@ private:
 
 	bool bPreloadedBinaries = false;
 
+	/** Track discovered plugin file paths to avoid treating disabled plugins as new */
+	TSet<FString> PreviouslyDiscoveredPlugins;
+
 	/** List of additional directory paths to search for plugins within */
 	TSet<FExternalPluginPath> ExternalPluginSources;
 
