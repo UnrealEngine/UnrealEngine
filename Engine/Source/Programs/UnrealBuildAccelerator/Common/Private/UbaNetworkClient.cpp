@@ -240,7 +240,8 @@ namespace uba
 		SCOPED_READ_LOCK(client.m_activeMessagesLock, lock);
 		if (!connection.connected)
 			return false;
-		UBA_ASSERTF(messageId < client.m_activeMessages.size(), TC("Message id %u is higher than max %u"), messageId, u32(client.m_activeMessages.size()));
+		if (messageId >= client.m_activeMessages.size())
+			return client.m_logger.Error(TC("Message id %u is higher than max %u"), messageId, u32(client.m_activeMessages.size()));
 		NetworkMessage* msg = client.m_activeMessages[messageId];
 		lock.Leave();
 
@@ -255,14 +256,24 @@ namespace uba
 			msg->Done();
 			return true;
 		}
-		else if (!messageSize)
+		
+		if (!messageSize)
 		{
 			++client.m_recvCount;
 			msg->Done();
 			return true;
 		}
 
-		UBA_ASSERTF(messageSize <= msg->m_responseCapacity, TC("Message size is %u but reader capacity is only %u"), messageSize, msg->m_responseCapacity);
+		if (messageSize > msg->m_responseCapacity)
+		{
+			u8 serviceIdAndMessageType = msg->m_sendWriter->GetData()[0];
+			u8 serviceId = serviceIdAndMessageType >> 6;
+			u8 messageType = serviceIdAndMessageType & 0b111111;
+			client.m_logger.Error(TC("Message size is %u but reader capacity is only %u (serviceId %u, messageType %u)"), messageSize, msg->m_responseCapacity, u32(serviceId), u32(messageType));
+			msg->m_error = 1;
+			msg->Done();
+			return false;
+		}
 
 		msg->m_responseSize = messageSize;
 
@@ -619,13 +630,6 @@ namespace uba
 			}
 		}
 		return !message.m_error;
-	}
-
-	void NetworkClient::ReturnMessageId(u16 id)
-	{
-		SCOPED_WRITE_LOCK(m_activeMessagesLock, lock);
-		m_availableMessageIds.push_back(id);
-		m_activeMessages[id] = nullptr;
 	}
 
 	const tchar* NetworkClient::SetGetPrefix(const tchar* originalPrefix)

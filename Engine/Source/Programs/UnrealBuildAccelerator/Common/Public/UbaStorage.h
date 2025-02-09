@@ -258,9 +258,10 @@ namespace uba
 		FileMappingBuffer m_casDataBuffer;
 
 		ReaderWriterLock m_deferredCasCreationLookupLock;
-		struct DeferedCasCreation { StringKey fileNameKey; TString fileName; bool fileIsCompressed; };
+		using NameToCas = UnorderedMap<StringKey, CasKey>;
+		struct DeferedCasCreation { StringKey fileNameKey; TString fileName; bool fileIsCompressed; List<NameToCas::iterator> names; };
 		UnorderedMap<CasKey, DeferedCasCreation> m_deferredCasCreationLookup;
-		UnorderedMap<StringKey, CasKey> m_deferredCasCreationLookupByName;
+		NameToCas m_deferredCasCreationLookupByName;
 
 		DirectoryCache m_dirCache;
 

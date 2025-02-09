@@ -958,9 +958,12 @@ namespace uba
 				DeferedCasCreation& dcc = res.first->second;
 				dcc.fileName = fileName;
 				dcc.fileIsCompressed = fileIsCompressed;
-				auto res2 = m_deferredCasCreationLookupByName.try_emplace(fileNameKey, casKey);
-				UBA_ASSERTF(res2.second, TC("%s - existing: %s added: %s"), dcc.fileName.c_str(), CasKeyString(res2.first->second).str, CasKeyString(casKey).str); (void)res2;
 			}
+			auto res2 = m_deferredCasCreationLookupByName.try_emplace(fileNameKey, casKey);
+			if (res2.second)
+				res.first->second.names.push_back(res2.first);
+			else if (res2.first->second != casKey)
+				return m_logger.Error(TC("Same file %s is registered with different caskey (%s vs %s)"), fileName, CasKeyString(res2.first->second).str, CasKeyString(casKey).str);
 			return true;
 		}
 
@@ -1488,7 +1491,7 @@ namespace uba
 			for (auto& pair : m_fileTableLookup)
 			{
 				FileEntry& fileEntry = pair.second;
-				SCOPED_READ_LOCK(fileEntry.lock, entryLock); // TODO: Remove this? tsan complains about it
+				//SCOPED_READ_LOCK(fileEntry.lock, entryLock); // TODO: Remove this? tsan complains about it
 				if (fileEntry.casKey == CasKeyZero || fileEntry.lastWritten == 0)
 					continue;
 				writer.WriteStringKey(pair.first);
@@ -2089,7 +2092,8 @@ namespace uba
 		StringKey fileNameKey = findIt->second.fileNameKey;
 		StringBuffer<> deferredCreation(findIt->second.fileName);
 		bool fileIsCompressed = findIt->second.fileIsCompressed;
-		m_deferredCasCreationLookupByName.erase(fileNameKey);
+		for (auto& it2 : findIt->second.names)
+			m_deferredCasCreationLookupByName.erase(it2);
 		m_deferredCasCreationLookup.erase(findIt);
 
 		if (casEntry.beingWritten)
@@ -2587,8 +2591,9 @@ namespace uba
 		auto findIt = m_deferredCasCreationLookupByName.find(fileNameKey);
 		if (findIt == m_deferredCasCreationLookupByName.end())
 			return;
+		CasKey key = findIt->second;
 		deferredLock.Leave();
-		HasCasFile(findIt->second);
+		HasCasFile(key);
 	}
 	/*
 	void StorageImpl::PushStats(StorageStats* stats)

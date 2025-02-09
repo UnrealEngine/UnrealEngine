@@ -1574,11 +1574,12 @@ namespace uba
 		if (!msg.Send(reader, m_stats.pingMsg))
 			m_loop = false;
 		u64 newTime = GetTime();
-		m_lastPing = newTime - time;
+		u64 lastPing = newTime - time;
+		m_lastPing = lastPing;
 		m_lastPingSendTime = newTime;
 
-		if (m_lastPing < m_bestPing || m_bestPing == 0)
-			m_bestPing = m_lastPing;
+		if (lastPing < m_bestPing || m_bestPing == 0)
+			m_bestPing = lastPing;
 
 		m_storage.Ping();
 

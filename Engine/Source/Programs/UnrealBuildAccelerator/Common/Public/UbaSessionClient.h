@@ -172,7 +172,7 @@ namespace uba
 		SessionSummaryStats m_stats;
 
 		Atomic<u64> m_bestPing;
-		u64 m_lastPing = 0;
+		Atomic<u64> m_lastPing;
 		u64 m_lastPingSendTime = 0;
 
 		Atomic<u64> m_memAvail;
