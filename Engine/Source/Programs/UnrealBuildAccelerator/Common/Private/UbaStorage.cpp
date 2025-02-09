@@ -2078,7 +2078,7 @@ namespace uba
 		deferredLock.Leave();
 		WriteResult res;
 		if (!WriteCasFile(res, deferredCreation.data, fileIsCompressed, casKey))
-			return false;
+			return m_logger.Error(TC("Failed to write deferred cas %s (%s)"), CasKeyString(casKey), deferredCreation.data);
 
 		casEntry.exists = true;
 		entryLock.Leave();
