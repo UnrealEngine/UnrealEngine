@@ -60,9 +60,6 @@ public:
 	TArray<TObjectPtr<UDataflowBaseContent>>& GetTerminalContents() { return TerminalContents; }
 	const TArray<TObjectPtr<UDataflowBaseContent>>& GetTerminalContents() const { return TerminalContents; }
 
-	/** Check if the terminals contents has changed or not */
-	bool HasTerminalsDirty() const { return bHasTerminalsDirty; }
-
 private :
 
 	friend class FDataflowEditorToolkit;
@@ -85,9 +82,6 @@ private :
 	/** List of dataflow contents available in the graph and coming from all the terminal nodes */
 	UPROPERTY()
 	TArray<TObjectPtr<UDataflowBaseContent>> TerminalContents;
-
-	/** Boolean to know when the terminals has been changed or not */
-	bool bHasTerminalsDirty = false;
 };
 
 DECLARE_LOG_CATEGORY_EXTERN(LogDataflowEditor, Log, All);

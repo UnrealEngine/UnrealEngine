@@ -99,14 +99,12 @@ void UDataflowEditor::RemoveTerminalContents(const TSharedPtr<UE::Dataflow::FGra
 			else
 			{
 				TerminalContents.RemoveAt(ContentIndex);
-				bHasTerminalsDirty = true;
 			}
 		}
 		else
 		{
 			// Removal of all the contents with invalid nodes
 			TerminalContents.RemoveAt(ContentIndex);
-			bHasTerminalsDirty = true;
 		}
 	}
 }
@@ -128,12 +126,10 @@ void UDataflowEditor::AddTerminalContents(const TSharedPtr<UE::Dataflow::FGraph>
 					(*TerminalContent)->SetDataflowContext(EditorContent->GetDataflowContext());
 					
 					(*TerminalContent)->SetLastModifiedTimestamp(EditorContent->GetLastModifiedTimestamp());
-					bHasTerminalsDirty = true;
 				}
 				if(TerminalNode->GetTerminalAsset() != (*TerminalContent)->GetTerminalAsset())
 				{
 					(*TerminalContent)->SetTerminalAsset(TerminalNode->GetTerminalAsset());
-					bHasTerminalsDirty = true;
 				}
 			}
 		}
@@ -142,8 +138,6 @@ void UDataflowEditor::AddTerminalContents(const TSharedPtr<UE::Dataflow::FGraph>
 
 void UDataflowEditor::UpdateTerminalContents(const UE::Dataflow::FTimestamp TimeStamp)
 {
-	bHasTerminalsDirty = false;
-	
 	// update of the terminal contents only if no terminal asset on the main editor content
 	if(EditorContent && !EditorContent->GetTerminalAsset() && EditorContent->GetDataflowAsset())
 	{
