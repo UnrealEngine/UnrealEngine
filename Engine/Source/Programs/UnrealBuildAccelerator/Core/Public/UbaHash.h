@@ -172,7 +172,7 @@ namespace uba
 
 	struct CasKeyString : StringView
 	{
-		CasKeyString(const CasKey& g) : StringView(str, 40) { ToString(str, 41, g); }
+		CasKeyString(const CasKey& g) : StringView(str, 40) { uba::ToString(str, 41, g); }
 		tchar str[41];
 	};
 

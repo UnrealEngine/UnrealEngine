@@ -72,7 +72,6 @@ namespace uba
 	using Allocator = std::allocator<Type>;
 	#endif
 
-	//using WString = std::basic_string<tchar, std::char_traits<tchar>, Allocator<tchar>>;
 	using TString = std::basic_string<tchar, std::char_traits<tchar>, Allocator<tchar>>;
 
 	template<class T> using Function = std::function<T>;

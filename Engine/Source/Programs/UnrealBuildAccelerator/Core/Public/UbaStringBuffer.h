@@ -73,6 +73,8 @@ namespace uba
 		bool Parse(float& out);
 		u32 Parse(char* out, u64 outCapacity); // Note, return value contains length + null termination.. zero if failed
 
+		TString ToString() const { return TString(data, data + count); }
+
 		u32 count;
 		u32 capacity;
 		tchar data[1];
@@ -112,6 +114,8 @@ namespace uba
 		bool Contains(const tchar* str, bool ignoreCase = true) const { return uba::Contains(data, str, ignoreCase); }
 		bool Equals(const tchar* str, bool ignoreCase = true) const { return uba::Equals(data, str, ignoreCase); }
 		StringView GetFileName() const { const tchar* str = uba::GetFileName(data); return StringView(str, count - u32(str - data)); }
+
+		TString ToString() const { return TString(data, data + count); }
 
 		const tchar* data;
 		u32 count;

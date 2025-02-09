@@ -29,7 +29,7 @@ namespace uba
 		bool killRandom = false;
 		bool useStorage = true;
 		bool downloadDetoursLib = true;
-		bool useIncludeCrawler = true;	// IncludeCrawler will go wide and try to prefetch all headers and source files needed by the build
+		bool useIncludeCrawler = false;	// IncludeCrawler will go wide and try to prefetch all headers and source files needed by the build
 		Function<void(const ProcessHandle&)> processFinished;
 	};
 
