@@ -780,6 +780,27 @@ namespace uba
 				lookupLock.Leave();
 
 				SCOPED_WRITE_LOCK(casEntry.lock, entryLock);
+
+				{
+					// Check if there is a deferred creation of this file, if there is we can just as well just use the local file
+					SCOPED_WRITE_LOCK(m_deferredCasCreationLookupLock, deferredLock);
+					auto findIt = m_deferredCasCreationLookup.find(casKey);
+					if (findIt != m_deferredCasCreationLookup.end())
+					{
+						deferredLock.Leave();
+						entryLock.Leave();
+						if (HasCasFile(casKey))
+						{
+							writer.WriteU16(u16(~0));
+							writer.WriteBool(m_traceStore);
+							m_logger.Detail(TC("Client %u Store request of %s which already exists in casdb (was in deferred list) (%s)"), connectionInfo.GetId(), CasKeyString(casKey).str, hint.data);
+							return true;
+						}
+						entryLock.Enter();
+					}
+				}
+
+
 				if (!casEntry.verified)
 				{
 					if (bool exists = casEntry.exists)

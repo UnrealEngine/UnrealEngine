@@ -557,7 +557,7 @@ namespace uba
 
 		StringBuffer<> text;
 		if (exceptionCode == EXCEPTION_ACCESS_VIOLATION)
-			text.Appendf(L"ERROR: Access violation %s at address: 0x%p", (record.ExceptionInformation[0] == 1 ? "writing" : "reading"), (void*)record.ExceptionInformation[1]);
+			text.Appendf(L"ERROR: Access violation %s at address: 0x%p", (record.ExceptionInformation[0] == 1 ? L"writing" : L"reading"), (void*)record.ExceptionInformation[1]);
 		else
 			text.Appendf(L"ERROR: Unhandled Exception (Code: 0x%x)", exceptionCode);
 

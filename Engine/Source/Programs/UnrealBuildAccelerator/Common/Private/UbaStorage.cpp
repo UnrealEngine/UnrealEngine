@@ -2069,12 +2069,16 @@ namespace uba
 		auto findIt = m_deferredCasCreationLookup.find(casKey);
 		if (findIt == m_deferredCasCreationLookup.end())
 			return false;
-		casEntry.verified = true;
 		StringKey fileNameKey = findIt->second.fileNameKey;
 		StringBuffer<> deferredCreation(findIt->second.fileName);
 		bool fileIsCompressed = findIt->second.fileIsCompressed;
 		m_deferredCasCreationLookupByName.erase(fileNameKey);
 		m_deferredCasCreationLookup.erase(findIt);
+
+		if (casEntry.beingWritten)
+			m_logger.Warning(TC("Deferred cas %s is being written from network. This should never happen (%s)"), CasKeyString(casKey), deferredCreation.data);
+
+		casEntry.verified = true;
 		deferredLock.Leave();
 		WriteResult res;
 		if (!WriteCasFile(res, deferredCreation.data, fileIsCompressed, casKey))
