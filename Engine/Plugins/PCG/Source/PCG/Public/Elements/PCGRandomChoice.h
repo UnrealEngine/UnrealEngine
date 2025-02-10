@@ -55,6 +55,18 @@ public:
 	// By default, we output discarded entries. If you don't need them, disable this option.
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	bool bOutputDiscardedEntries = true;
+
+	/** Use an attribute as a source for generating the seed, i.e. similar to or replacing the $Seed property on points. Mostly useful for attribute sets as points have this unique seed by default. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	bool bHasCustomSeedSource = false;
+
+	/** Attribute to generate the selection seed from. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bHasCustomSeedSource", EditConditionHides, PCG_Overridable))
+	FPCGAttributePropertyInputSelector CustomSeedSource;
+
+	/** Controls whether only the first element's attribute will be used to generate the selection seed. Otherwise, all values will be used to compute it. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bHasCustomSeedSource", EditConditionHides, PCG_Overridable))
+	bool bUseFirstAttributeOnly = true;
 };
 
 class FPCGRandomChoiceElement : public IPCGElement

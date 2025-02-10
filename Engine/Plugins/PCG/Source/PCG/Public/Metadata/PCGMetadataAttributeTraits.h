@@ -419,6 +419,17 @@ namespace PCG
 			}
 		};
 
+		template<typename T>
+		struct DefaultHashTraits
+		{
+			enum { CanHash = true };
+
+			static uint32 Hash(const T& A)
+			{
+				return GetTypeHash(A);
+			}
+		};
+
 		/** "Find Nearest" trait support driven by less/less or equal operation, used for types that do not support distance computation */
 		template<typename Traits, typename T>
 		struct CompareBasedFindNearestTraits
@@ -497,7 +508,7 @@ namespace PCG
 		};
 
 		template<typename T>
-		struct MetadataTraits : DefaultOperationTraits<T>, DefaultWeightedSumTraits<T>, DefaultMinMaxTraits<T>, DefaultCompareTraits<T>, LexToStringTraits<T>, DefaultScalarDistanceTraits<T>
+		struct MetadataTraits : DefaultOperationTraits<T>, DefaultWeightedSumTraits<T>, DefaultMinMaxTraits<T>, DefaultCompareTraits<T>, DefaultHashTraits<T>, LexToStringTraits<T>, DefaultScalarDistanceTraits<T>
 		{
 			enum { CompressData = false };
 			enum { CanSearchString = false };
@@ -505,7 +516,7 @@ namespace PCG
 		};
 
 		template<>
-		struct MetadataTraits<int32> : DefaultOperationTraits<int32>, DefaultWeightedSumTraits<int32>, DefaultMinMaxTraits<int32>, DefaultCompareTraits<int32>, LexToStringTraits<int32>, DefaultScalarDistanceTraits<int32>
+		struct MetadataTraits<int32> : DefaultOperationTraits<int32>, DefaultWeightedSumTraits<int32>, DefaultMinMaxTraits<int32>, DefaultCompareTraits<int32>, DefaultHashTraits<int32>, LexToStringTraits<int32>, DefaultScalarDistanceTraits<int32>
 		{
 			enum { CompressData = false };
 			enum { CanSearchString = false };
@@ -521,7 +532,7 @@ namespace PCG
 		};
 
 		template<>
-		struct MetadataTraits<int64> : DefaultOperationTraits<int64>, DefaultWeightedSumTraits<int64>, DefaultMinMaxTraits<int64>, DefaultCompareTraits<int64>, LexToStringTraits<int64>, DefaultScalarDistanceTraits<int64>
+		struct MetadataTraits<int64> : DefaultOperationTraits<int64>, DefaultWeightedSumTraits<int64>, DefaultMinMaxTraits<int64>, DefaultCompareTraits<int64>, DefaultHashTraits<int64>, LexToStringTraits<int64>, DefaultScalarDistanceTraits<int64>
 		{
 			enum { CompressData = false };
 			enum { CanSearchString = false };
@@ -536,7 +547,7 @@ namespace PCG
 		};
 
 		template<>
-		struct MetadataTraits<float> : DefaultOperationTraits<float>, DefaultWeightedSumTraits<float>, DefaultMinMaxTraits<float>, DefaultCompareTraits<float>, LexToStringTraits<float>, DefaultScalarDistanceTraits<float>
+		struct MetadataTraits<float> : DefaultOperationTraits<float>, DefaultWeightedSumTraits<float>, DefaultMinMaxTraits<float>, DefaultCompareTraits<float>, DefaultHashTraits<float>, LexToStringTraits<float>, DefaultScalarDistanceTraits<float>
 		{
 			enum { CompressData = false };
 			enum { CanSearchString = false };
@@ -557,7 +568,7 @@ namespace PCG
 		};
 
 		template<>
-		struct MetadataTraits<double> : DefaultOperationTraits<double>, DefaultWeightedSumTraits<double>, DefaultMinMaxTraits<double>, DefaultCompareTraits<double>, LexToStringTraits<double>, DefaultScalarDistanceTraits<double>
+		struct MetadataTraits<double> : DefaultOperationTraits<double>, DefaultWeightedSumTraits<double>, DefaultMinMaxTraits<double>, DefaultCompareTraits<double>, DefaultHashTraits<double>, LexToStringTraits<double>, DefaultScalarDistanceTraits<double>
 		{
 			enum { CompressData = false };
 			enum { CanSearchString = false };
@@ -578,7 +589,7 @@ namespace PCG
 		};
 
 		template<>
-		struct MetadataTraits<bool> : LexToStringTraits<bool>
+		struct MetadataTraits<bool> : LexToStringTraits<bool>, DefaultHashTraits<bool>
 		{
 			enum { CompressData = false };
 			enum { CanMinMax = true };
@@ -693,7 +704,7 @@ namespace PCG
 		};
 
 		template<>
-		struct MetadataTraits<FVector2D> : VectorTraits<FVector2D>
+		struct MetadataTraits<FVector2D> : VectorTraits<FVector2D>, DefaultHashTraits<FVector2D>
 		{
 			static bool Equal(const FVector2D& A, const FVector2D& B, const FVector2D::FReal Tolerance = UE_DOUBLE_SMALL_NUMBER)
 			{
@@ -740,7 +751,7 @@ namespace PCG
 		};
 
 		template<>
-		struct MetadataTraits<FVector> : VectorTraits<FVector>
+		struct MetadataTraits<FVector> : VectorTraits<FVector>, DefaultHashTraits<FVector>
 		{
 			static bool Equal(const FVector& A, const FVector& B, const FVector::FReal Tolerance = UE_DOUBLE_SMALL_NUMBER)
 			{
@@ -787,7 +798,7 @@ namespace PCG
 		};
 		
 		template<>
-		struct MetadataTraits<FVector4> : VectorTraits<FVector4>
+		struct MetadataTraits<FVector4> : VectorTraits<FVector4>, DefaultHashTraits<FVector4>
 		{
 			static bool Equal(const FVector4& A, const FVector4& B, const FVector4::FReal Tolerance = UE_DOUBLE_SMALL_NUMBER)
 			{
@@ -835,7 +846,7 @@ namespace PCG
 
 		// Quaternion
 		template<>
-		struct MetadataTraits<FQuat> : DefaultStringTraits<FQuat>, DistanceBasedFindNearestTraits<MetadataTraits<FQuat>, FQuat>
+		struct MetadataTraits<FQuat> : DefaultStringTraits<FQuat>, DistanceBasedFindNearestTraits<MetadataTraits<FQuat>, FQuat>, DefaultHashTraits<FQuat>
 		{
 			enum { CompressData = false };
 			enum { CanMinMax = false };
@@ -911,7 +922,7 @@ namespace PCG
 
 		// Rotator
 		template<>
-		struct MetadataTraits<FRotator> : DefaultStringTraits<FRotator>, DistanceBasedFindNearestTraits<MetadataTraits<FRotator>, FRotator>
+		struct MetadataTraits<FRotator> : DefaultStringTraits<FRotator>, DistanceBasedFindNearestTraits<MetadataTraits<FRotator>, FRotator>, DefaultHashTraits<FRotator>
 		{
 			enum { CompressData = false };
 			enum { CanMinMax = false };
@@ -978,11 +989,16 @@ namespace PCG
 				bOutSuccess = FDefaultValueHelper::ParseRotator(InValue, OutValue);
 				return bOutSuccess ? OutValue : FRotator::ZeroRotator;
 			}
+
+			static uint32 Hash(const FRotator& A)
+			{
+				return GetTypeHash(FVector(A.Pitch, A.Yaw, A.Roll));
+			}
 		};
 
 		// Transform
 		template<>
-		struct MetadataTraits<FTransform> : DefaultStringTraits<FTransform>
+		struct MetadataTraits<FTransform> : DefaultStringTraits<FTransform>, DefaultHashTraits<FTransform>
 		{
 			enum { CompressData = false };
 			enum { CanMinMax = false };
@@ -1050,7 +1066,7 @@ namespace PCG
 
 		// Strings
 		template<>
-		struct MetadataTraits<FString> : DefaultCompareTraits<FString>, DefaultStringTraits<FString>, CompareBasedFindNearestTraits<MetadataTraits<FString>, FString>
+		struct MetadataTraits<FString> : DefaultCompareTraits<FString>, DefaultStringTraits<FString>, CompareBasedFindNearestTraits<MetadataTraits<FString>, FString>, DefaultHashTraits<FString>
 		{
 			enum { CompressData = true };
 			enum { CanMinMax = false };
@@ -1087,7 +1103,7 @@ namespace PCG
 		};
 
 		template<>
-		struct MetadataTraits<FName> : DefaultStringTraits<FName>, CompareBasedFindNearestTraits<MetadataTraits<FName>, FName>
+		struct MetadataTraits<FName> : DefaultStringTraits<FName>, CompareBasedFindNearestTraits<MetadataTraits<FName>, FName>, DefaultHashTraits<FName>
 		{
 			enum { CompressData = false };
 			enum { CanMinMax = false };
@@ -1187,7 +1203,7 @@ namespace PCG
 				return A.ToString() <= B.ToString();
 			}
 
-			static bool GreaterOrEqual(const FSoftObjectPath& A, const FSoftObjectPath& B)
+			static bool GreaterOrEqual(const T& A, const T& B)
 			{
 				return A.ToString() >= B.ToString();
 			}
@@ -1195,13 +1211,13 @@ namespace PCG
 
 		// Soft object paths
 		template<>
-		struct MetadataTraits<FSoftObjectPath> : SoftObjectPathTraits<FSoftObjectPath>, DefaultStringTraits<FSoftObjectPath>
+		struct MetadataTraits<FSoftObjectPath> : SoftObjectPathTraits<FSoftObjectPath>, DefaultStringTraits<FSoftObjectPath>, DefaultHashTraits<FSoftObjectPath>
 		{
 		};
 
 		// Soft class paths
 		template<>
-		struct MetadataTraits<FSoftClassPath> : SoftObjectPathTraits<FSoftClassPath>, DefaultStringTraits<FSoftClassPath>
+		struct MetadataTraits<FSoftClassPath> : SoftObjectPathTraits<FSoftClassPath>, DefaultStringTraits<FSoftClassPath>, DefaultHashTraits<FSoftClassPath>
 		{
 		};
 

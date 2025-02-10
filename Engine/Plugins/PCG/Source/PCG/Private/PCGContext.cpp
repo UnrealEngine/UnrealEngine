@@ -97,7 +97,7 @@ int FPCGContext::GetSeed() const
 	}
 	else
 	{
-		return 42;
+		return PCGValueConstants::DefaultSeed;
 	}
 }
 

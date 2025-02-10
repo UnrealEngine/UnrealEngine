@@ -6,7 +6,9 @@
 #include "PCGParamData.h"
 #include "PCGPin.h"
 #include "Data/PCGPointData.h"
+#include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Helpers/PCGHelpers.h"
+#include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
 #define LOCTEXT_NAMESPACE "PCGRandomChoiceElement"
 
@@ -124,8 +126,8 @@ bool FPCGRandomChoiceElement::ExecuteInternal(FPCGContext* Context) const
 			NumElements = InPoints.Num();
 			ChooseFunc = &PCGRandomChoice::ChoosePointData;
 
-			// Combine the seed with the first point so that multiple data produces different results.
-			if (!InPoints.IsEmpty())
+			// By default, combine the seed with the first point's seed so that multiple data produces different results.
+			if (!Settings->bHasCustomSeedSource && !InPoints.IsEmpty())
 			{
 				Seed = PCGHelpers::ComputeSeed(Seed, InPoints[0].Seed);
 			}
@@ -139,6 +141,30 @@ bool FPCGRandomChoiceElement::ExecuteInternal(FPCGContext* Context) const
 		{
 			PCGE_LOG(Verbose, GraphAndLog, FText::Format(LOCTEXT("InvalidData", "Input {0} is not a supported data"), i));
 			continue;
+		}
+
+		if (NumElements > 0 && Settings->bHasCustomSeedSource)
+		{
+			FPCGAttributePropertyInputSelector SeedSelector = Settings->CustomSeedSource.CopyAndFixLast(CurrentInput.Data);
+			const TUniquePtr<const IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(CurrentInput.Data, SeedSelector);
+			const TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(CurrentInput.Data, SeedSelector);
+			if (!Accessor || !Keys)
+			{
+				PCGLog::Metadata::LogFailToCreateAccessorError(SeedSelector, Context);
+				continue;
+			}
+
+			PCGMetadataAttribute::CallbackWithRightType(Accessor->GetUnderlyingType(), [&Accessor, &Keys, &Seed, Settings]<typename T>(const T&)
+			{
+				PCGMetadataElementCommon::ApplyOnAccessor<T>(*Keys, *Accessor, [&Seed](const T& Value, int32)
+				{
+					const uint32 Hash = PCG::Private::MetadataTraits<T>::Hash(Value);
+					Seed = HashCombineFast(Seed, Hash);
+				},
+				EPCGAttributeAccessorFlags::StrictType,
+				PCGMetadataElementCommon::DefaultChunkSize,
+				/*Count=*/Settings->bUseFirstAttributeOnly ? 1 : /*UseAllKeys*/-1);
+			});
 		}
 
 		check(ChooseFunc);
