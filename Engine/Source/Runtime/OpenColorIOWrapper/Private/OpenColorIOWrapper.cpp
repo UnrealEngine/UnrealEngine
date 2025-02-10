@@ -174,6 +174,7 @@ FOpenColorIOWrapperConfig::FOpenColorIOWrapperConfig(FStringView InFilePath, EAd
 					ColorSpaceRcPtr WorkingCS = InterchangeCS->createEditableCopy();
 					WorkingCS->setName(AnsiWorkingColorSpaceName.Get());
 					WorkingCS->setFamily("UE");
+					WorkingCS->setDescription("The global engine working color space, as defined in project settings (defaults to sRGB/Rec.709).");
 					WorkingCS->clearAliases();
 
 					ConfigRcPtr NewConfigCopy = NewConfig->createEditableCopy();
@@ -245,6 +246,21 @@ FString FOpenColorIOWrapperConfig::GetColorSpaceFamilyName(const TCHAR* InColorS
 	return {};
 }
 
+FString FOpenColorIOWrapperConfig::GetColorSpaceDescription(const TCHAR* InColorSpaceName) const
+{
+	if (IsValid())
+	{
+		OCIO_NAMESPACE::ConstColorSpaceRcPtr ColorSpace = Pimpl->Config->getColorSpace(StringCast<ANSICHAR>(InColorSpaceName).Get());
+
+		if (ColorSpace != nullptr)
+		{
+			return StringCast<TCHAR>(ColorSpace->getDescription()).Get();
+		}
+	}
+
+	return {};
+}
+
 int32 FOpenColorIOWrapperConfig::GetNumDisplays() const
 {
 	if (IsValid())
@@ -296,6 +312,25 @@ FString FOpenColorIOWrapperConfig::GetDisplayViewTransformName(const TCHAR* InDi
 		const char* TransformName = Pimpl->Config->getDisplayViewTransformName(StringCast<ANSICHAR>(InDisplayName).Get(), StringCast<ANSICHAR>(InViewName).Get());
 
 		return StringCast<TCHAR>(TransformName).Get();
+	}
+
+	return {};
+}
+
+FString FOpenColorIOWrapperConfig::GetDisplayViewTransformDescription(const TCHAR* InDisplayName, const TCHAR* InViewName) const
+{
+	if (IsValid())
+	{
+		const char* TransformName = Pimpl->Config->getDisplayViewTransformName(StringCast<ANSICHAR>(InDisplayName).Get(), StringCast<ANSICHAR>(InViewName).Get());
+
+		OCIO_NAMESPACE::ConstViewTransformRcPtr ViewTransform = Pimpl->Config->getViewTransform(TransformName);
+		
+		if (ViewTransform != nullptr)
+		{
+			const char* TransformDescription = ViewTransform->getDescription();
+
+			return StringCast<TCHAR>(TransformDescription).Get();
+		}
 	}
 
 	return {};
