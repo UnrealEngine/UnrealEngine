@@ -261,27 +261,39 @@ PCGUtils::FCallTreeInfo PCGUtils::FExtraCapture::CalculateCallTreeInfo(const UPC
 	return RootInfo;
 }
 
-PCGUtils::FScopedCall::FScopedCall(const IPCGElement& InOwner, FPCGContext* InContext)
+PCGUtils::FScopedCall::FScopedCall(const IPCGElement& InOwner, FPCGContext* InContext, FScopedCallOutputDevice& InOutputDevice)
 	: Owner(InOwner)
 	, Context(InContext)
 	, Phase(InContext->CurrentPhase)
-	, ThreadID(FPlatformTLS::GetCurrentThreadId())
+	, OutputDevice(InOutputDevice)
 {
 	StartTime = FPlatformTime::Seconds();
 
-	GLog->AddOutputDevice(this);
+	check(!OutputDevice.ScopedCall);
+	OutputDevice.ScopedCall = this;
 }
 
 PCGUtils::FScopedCall::~FScopedCall()
 {
-	GLog->RemoveOutputDevice(this);
 	if (Context && Context->SourceComponent.IsValid())
 	{
 		Context->SourceComponent->ExtraCapture.Update(*this);
 	}
+	OutputDevice.ScopedCall = nullptr;
 }
 
-void PCGUtils::FScopedCall::Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category)
+PCGUtils::FScopedCallOutputDevice::FScopedCallOutputDevice()
+	: ThreadID(FPlatformTLS::GetCurrentThreadId())
+{
+	GLog->AddOutputDevice(this);
+}
+
+PCGUtils::FScopedCallOutputDevice::~FScopedCallOutputDevice()
+{
+	GLog->RemoveOutputDevice(this);
+}
+
+void PCGUtils::FScopedCallOutputDevice::Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category)
 {
 	// TODO: this thread id check will also filter out messages spawned from threads spawned inside of nodes. To improve that,
 	// perhaps set at TLS bit on things from here and inside of PCGAsync spawned jobs. If this was done, CapturedMessages below also will
@@ -295,7 +307,10 @@ void PCGUtils::FScopedCall::Serialize(const TCHAR* V, ELogVerbosity::Type Verbos
 	// this is a dumb counter just so messages can be sorted in a similar order as when they were logged
 	static volatile int32 MessageCounter = 0;
 
-	CapturedMessages.Add(PCGUtils::FCapturedMessage{ MessageCounter++, Category, V, Verbosity });
+	if (ScopedCall)
+	{
+		ScopedCall->CapturedMessages.Add(PCGUtils::FCapturedMessage{ MessageCounter++, Category, V, Verbosity });
+	}
 }
 
 #endif // WITH_EDITOR

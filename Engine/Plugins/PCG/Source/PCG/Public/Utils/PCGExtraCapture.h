@@ -56,23 +56,35 @@ namespace PCGUtils
 		TArray<FCallTreeInfo> Children;
 	};
 
-	struct FScopedCall : public FOutputDevice
-	{
-		FScopedCall(const IPCGElement& InOwner, FPCGContext* InContext);
-		virtual ~FScopedCall();
+	struct FScopedCall;
 
-		const IPCGElement& Owner;
-		FPCGContext* Context;
-		double StartTime;
-		EPCGExecutionPhase Phase;
-		const uint32 ThreadID;
-		TArray<FCapturedMessage> CapturedMessages;
+	struct FScopedCallOutputDevice : public FOutputDevice
+	{
+		FScopedCallOutputDevice();
+		virtual ~FScopedCallOutputDevice();
 
 		// FOutputDevice
 		virtual bool IsMemoryOnly() const override { return true; }
 		virtual bool CanBeUsedOnMultipleThreads() const override { return true; }
 		virtual bool CanBeUsedOnAnyThread() const override { return true; }
 		virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override;
+
+		FScopedCall* ScopedCall = nullptr;
+		const uint32 ThreadID;
+	};
+
+	struct FScopedCall
+	{
+		FScopedCall(const IPCGElement& InOwner, FPCGContext* InContext, FScopedCallOutputDevice& InOutputDevice);
+		virtual ~FScopedCall();
+
+		const IPCGElement& Owner;
+		FPCGContext* Context;
+		double StartTime;
+		EPCGExecutionPhase Phase;
+		TArray<FCapturedMessage> CapturedMessages;
+
+		FScopedCallOutputDevice& OutputDevice;
 	};
 
 	class PCG_API FExtraCapture
@@ -93,9 +105,13 @@ namespace PCGUtils
 		mutable FCriticalSection Lock;
 	};
 #else
+	struct FScopedCallOutputDevice
+	{
+	};
+
 	struct FScopedCall
 	{
-		FScopedCall(const IPCGElement& InOwner, FPCGContext* InContext) {}
+		FScopedCall(const IPCGElement& InOwner, FPCGContext* InContext, FScopedCallOutputDevice& InOutputDevice) {}
 	};
 #endif // WITH_EDITOR
 }
