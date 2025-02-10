@@ -4741,7 +4741,7 @@ void UCustomizableObjectSystemPrivate::OnMutableEnabledChanged(IConsoleVariable*
 
 		if (!SystemPrivate->TickWarningsDelegateHandle.IsValid())
 		{
-			SystemPrivate->TickWarningsDelegateHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&TickWarnings), OnScreenWarningsTickerTime);
+			// SystemPrivate->TickWarningsDelegateHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&TickWarnings), OnScreenWarningsTickerTime); // TODO GMT Temporally disabled due to performance
 		}
 #endif // !UE_SERVER
 	}
