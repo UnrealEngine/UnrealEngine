@@ -657,6 +657,7 @@ public class DeploymentContext //: ProjectParams
 			"editorsettings.ini",
 			"editorusersettings.ini",
 			"lightmass.ini",
+			"materialexpressions.ini",
 			"pakfilerules.ini",
 			"sourcecontrolsettings.ini"
 		};
