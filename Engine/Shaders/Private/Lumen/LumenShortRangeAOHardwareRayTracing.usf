@@ -139,7 +139,7 @@ RAY_TRACING_ENTRY_RAYGEN(LumenShortRangeAOHardwareRayTracing)
 			//BentNormal = Material.WorldNormal;
 
 			#if OUTPUT_BENT_NORMAL
-				RWShortRangeAO[ShortRangeAOCoord] = PackShortRangeAO(BentNormal);
+				RWShortRangeAO[ShortRangeAOCoord] = PackScreenBentNormal(BentNormal);
 			#else
 				RWShortRangeAO[ShortRangeAOCoord] = AmbientOcclusion;
 			#endif

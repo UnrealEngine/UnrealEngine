@@ -1259,7 +1259,7 @@ void ScreenProbeIntegrateCS(
 
 			#if SHORT_RANGE_AO 
 			{
-				float3 BentNormal = UnpackShortRangeAO(ShortRangeAOTexture[ScreenCoord.SvPositionFlatten]);
+				float3 BentNormal = UnpackScreenBentNormal(ShortRangeAOTexture[ScreenCoord.SvPositionFlatten]);
 				AO = length(BentNormal);
 				UnitBentNormal = AO > 0 ? BentNormal / AO : Material.WorldNormal;
 			}

@@ -13,11 +13,38 @@
 #include "../StochasticLighting/StochasticLightingCommon.ush"
 
 #if SHORT_RANGE_AO_MODE == 2
-	typedef uint TShortRangeAOPacked;
-	typedef float3 TShortRangeAO;
+
+// Denoise direction and AO separately for higher quality
+typedef uint TShortRangeAOPacked;
+typedef float4 TShortRangeAO;
+
+uint PackSharedShortRangeAO(float4 BentNormalAndAO)
+{
+	float3 BentNormal = normalize(BentNormalAndAO.xyz) * BentNormalAndAO.w;
+	return PackRGB111110(BentNormal * 0.5f + 0.5f);
+}
+
+float4 UnpackSharedShortRangeAO(uint PackedBentNormalAndAO)
+{
+	float3 BentNormal = UnpackRGB111110(PackedBentNormalAndAO) * 2.0f - 1.0f;
+	return float4(normalize(BentNormal.xyz), length(BentNormal.xyz));
+}
+
 #else
-	typedef UNORM float TShortRangeAOPacked;
-	typedef float TShortRangeAO;
+
+typedef UNORM float TShortRangeAOPacked;
+typedef float TShortRangeAO;
+
+float PackSharedShortRangeAO(float AmbientOcclusion)
+{
+	return AmbientOcclusion;
+}
+
+float  UnpackSharedShortRangeAO(float AmbientOcclusion)
+{
+	return AmbientOcclusion;
+}
+
 #endif
 
 RWTexture2DArray<float4> RWNewHistoryDiffuseIndirect;
@@ -179,6 +206,12 @@ float4 GetBilinearCustomWeights(Bilinear F, float4 CustomWeights)
 	return Weights * CustomWeights;
 }
 
+float4 WeightedAverage(float4 V00, float4 V10,  float4 V01,  float4 V11, float4 Weights)
+{
+	float4 Result = V00 * Weights.x + V10 * Weights.y + V01 * Weights.z + V11 * Weights.w;
+	return Result / max(dot(Weights, 1), .00001f);
+}
+
 float3 WeightedAverage(float3 V00, float3 V10,  float3 V01,  float3 V11, float4 Weights)
 {
 	float3 Result = V00 * Weights.x + V10 * Weights.y + V01 * Weights.z + V11 * Weights.w;
@@ -249,11 +282,7 @@ FShortRangeAONeighborhood GetShortRangeAONeighborhood(uint2 SharedCoord, TShortR
 
 			if (!bCenter && all(NeigborSharedCoord >= 0) && all(NeigborSharedCoord < SHARED_TILE_SIZE))
 			{
-#if SHORT_RANGE_AO_MODE == 2
-				TShortRangeAO NeigborAO = UnpackShortRangeAO(SharedShortRangeAO[NeigborSharedCoord.x][NeigborSharedCoord.y]);
-#else
-				TShortRangeAO NeigborAO = SharedShortRangeAO[NeigborSharedCoord.x][NeigborSharedCoord.y];
-#endif
+				TShortRangeAO NeigborAO = UnpackSharedShortRangeAO(SharedShortRangeAO[NeigborSharedCoord.x][NeigborSharedCoord.y]);
 				AOSum += NeigborAO;
 				AOSqSum += Pow2(NeigborAO);
 				WeightSum += 1.0f;
@@ -539,10 +568,8 @@ void ScreenProbeTemporalReprojectionCS(
 	//@todo - calculate for each texel in the footprint to avoid tossing history around screen edges
 	float4 VisibilityWeights = saturate((bHistoryWasOnscreen ? 1.0f : 0.0f) - OcclusionWeights);
 
-#if SHORT_RANGE_AO_MODE == 2
-	TShortRangeAO NewShortRangeAO = UnpackShortRangeAO(SharedShortRangeAO[ShortRangeAOSharedCoord.x][ShortRangeAOSharedCoord.y]);
-#elif SHORT_RANGE_AO_MODE == 1
-	TShortRangeAO NewShortRangeAO = SharedShortRangeAO[ShortRangeAOSharedCoord.x][ShortRangeAOSharedCoord.y];
+#if SHORT_RANGE_AO_MODE
+	TShortRangeAO NewShortRangeAO = UnpackSharedShortRangeAO(SharedShortRangeAO[ShortRangeAOSharedCoord.x][ShortRangeAOSharedCoord.y]);
 #endif
 	float4 NewDiffuseLighting = DiffuseIndirect[IntegrateCoord];
 	float3 NewRoughSpecularLighting = RoughSpecularIndirect[IntegrateCoord].xyz;
@@ -620,10 +647,10 @@ void ScreenProbeTemporalReprojectionCS(
 
 #if SHORT_RANGE_AO_MODE == 2
 		uint4 HistoryShortRangeAOGather4 = ShortRangeAOHistory.GatherRed(GlobalPointClampedSampler, float3(HistoryGatherUV, ScreenCoord.ClosureIndex)).wzxy;
-		const TShortRangeAO HistoryShortRangeAO00 = UnpackShortRangeAO(HistoryShortRangeAOGather4.x);
-		const TShortRangeAO HistoryShortRangeAO10 = UnpackShortRangeAO(HistoryShortRangeAOGather4.y);
-		const TShortRangeAO HistoryShortRangeAO01 = UnpackShortRangeAO(HistoryShortRangeAOGather4.z);
-		const TShortRangeAO HistoryShortRangeAO11 = UnpackShortRangeAO(HistoryShortRangeAOGather4.w);
+		const TShortRangeAO HistoryShortRangeAO00 = UnpackSharedShortRangeAO(HistoryShortRangeAOGather4.x);
+		const TShortRangeAO HistoryShortRangeAO10 = UnpackSharedShortRangeAO(HistoryShortRangeAOGather4.y);
+		const TShortRangeAO HistoryShortRangeAO01 = UnpackSharedShortRangeAO(HistoryShortRangeAOGather4.z);
+		const TShortRangeAO HistoryShortRangeAO11 = UnpackSharedShortRangeAO(HistoryShortRangeAOGather4.w);
 		HistoryShortRangeAO = WeightedAverage(HistoryShortRangeAO00, HistoryShortRangeAO10, HistoryShortRangeAO01, HistoryShortRangeAO11, FinalWeights);
 #else
 		float4 HistoryShortRangeAOGather4 = ShortRangeAOHistory.GatherRed(GlobalPointClampedSampler, float3(HistoryGatherUV, ScreenCoord.ClosureIndex)).wzxy;
@@ -717,10 +744,8 @@ void ScreenProbeTemporalReprojectionCS(
 		QuantizeForFloatRenderTarget(OutRoughSpecularIndirect, int3(ScreenCoord.SvPositionFlatten.xy, ScreenCoord.SvPositionFlatten.z + View.StateFrameIndexMod8 + 15));
 	RWNumHistoryFramesAccumulated[ScreenCoord.SvPositionFlatten] = NewNumFramesAccumulated / MaxFramesAccumulated;
 	RWNewHistoryFastUpdateMode[ScreenCoord.SvPositionFlatten] = OutFastUpdateModeAmount;
-#if SHORT_RANGE_AO_MODE == 2
-	RWNewHistoryShortRangeAO[ScreenCoord.SvPositionFlatten] = PackShortRangeAO(OutShortRangeAO);
-#elif SHORT_RANGE_AO_MODE == 1
-	RWNewHistoryShortRangeAO[ScreenCoord.SvPositionFlatten] = OutShortRangeAO;
+#if SHORT_RANGE_AO_MODE
+	RWNewHistoryShortRangeAO[ScreenCoord.SvPositionFlatten] = PackSharedShortRangeAO(OutShortRangeAO);
 #endif
 #if SUPPORT_BACKFACE_DIFFUSE
 	RWNewHistoryBackfaceDiffuseIndirect[ScreenCoord.SvPositionFlatten] =

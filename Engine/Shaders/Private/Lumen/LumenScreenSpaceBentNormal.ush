@@ -51,12 +51,12 @@ float CalculateSpecularOcclusion(float3 N, float Roughness, float AO, float3 V, 
 	return SpecularOcclusion;
 }
 
-uint PackShortRangeAO(float3 BentNormal)
+uint PackScreenBentNormal(float3 BentNormal)
 {
 	return PackRGB111110(BentNormal * 0.5f + 0.5f);
 }
 
-float3 UnpackShortRangeAO(uint PackedBentNormal)
+float3 UnpackScreenBentNormal(uint PackedBentNormal)
 {
 	return UnpackRGB111110(PackedBentNormal) * 2.0f - 1.0f;
 }
