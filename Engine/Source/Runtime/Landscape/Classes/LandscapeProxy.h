@@ -960,7 +960,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Because bHasLayersContent can be stomped by the FixupSharedData copying layers over from the parent LandscapeActor,
 	  * we preserve the initial state of bHasLayersContent until we get to registration and can apply upgrade steps
 	  **/
-	bool bHadLayersContentAtPostLoadTime = false;
+	TOptional<bool> HadLayersContentAtPostLoadTime;
 
 	/** Enable compressed heightmap texture storage. */
 	UPROPERTY(EditAnywhere, Category = Landscape, AdvancedDisplay, meta = (LandscapeInherited))

@@ -2921,12 +2921,6 @@ void ULandscapeInfo::Serialize(FArchive& Ar)
 	}
 }
 
-void ALandscape::PostInitProperties()
-{
-	Super::PostInitProperties();
-}
-
-
 void ALandscape::PostLoad()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ALandscape::PostLoad);
@@ -4203,7 +4197,8 @@ void ALandscapeProxy::PostLoad()
 #endif // WITH_EDITOR
 
 	// save the load time state of layers content before doing anything else (specifically FixupSharedData can stomp it)
-	bHadLayersContentAtPostLoadTime = bHasLayersContent;
+	check(!HadLayersContentAtPostLoadTime.IsSet());
+	HadLayersContentAtPostLoadTime = bHasLayersContent;
 
 	Super::PostLoad();
 
@@ -5704,13 +5699,16 @@ void ULandscapeInfo::RegisterLandscapeActorWithProxyInternal(ALandscapeProxy* Pr
 
 		Proxy->UpdateCachedHasLayersContent(true);
 
-		bool bHasLayersContentBefore = Proxy->bHadLayersContentAtPostLoadTime;
-		check(Proxy->WeightmapFixupVersion == Proxy->CurrentVersion);
-		const bool bNeedOldDataMigration = !bHasLayersContentBefore && CanHaveLayersContent();
-		if (bNeedOldDataMigration && LandscapeActor->HasLayersContent())
+		if (Proxy->HadLayersContentAtPostLoadTime.IsSet())
 		{
-			LandscapeActor->CopyOldDataToDefaultLayer(Proxy);
-			Proxy->bHadLayersContentAtPostLoadTime = false;
+			bool bHasLayersContentBefore = Proxy->HadLayersContentAtPostLoadTime.GetValue();
+			check(Proxy->WeightmapFixupVersion == Proxy->CurrentVersion);
+			const bool bNeedOldDataMigration = !bHasLayersContentBefore && CanHaveLayersContent();
+			if (bNeedOldDataMigration && LandscapeActor->HasLayersContent())
+			{
+				LandscapeActor->CopyOldDataToDefaultLayer(Proxy);
+				Proxy->HadLayersContentAtPostLoadTime = false;
+			}
 		}
 	}
 #endif // WITH_EDITOR
