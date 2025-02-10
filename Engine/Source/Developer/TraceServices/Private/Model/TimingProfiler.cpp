@@ -305,6 +305,79 @@ void FTimingProfilerProvider::EnumerateGpuWaitFences(uint32 QueueId, double Star
 	}
 }
 
+void FTimingProfilerProvider::EnumerateGpuFences(uint32 QueueId, double StartTime, double EndTime, EnumerateGpuFencesCallback Callback) const
+{
+	Session.ReadAccessCheck();
+
+	const uint32* FoundQueueIndex = GpuQueueIdToQueueIndexMap.Find(QueueId);
+	if (FoundQueueIndex == nullptr)
+	{
+		return;
+	}
+
+	const FGpuQueueData& Data = GpuQueueData[*FoundQueueIndex];
+	const TArray<FGpuSignalFence>& SignalArray = Data.SignalFenceArray;
+	const TArray<FGpuWaitFence>& WaitArray = Data.WaitFenceArray;
+
+	int32 SignalFenceIndex = Algo::LowerBoundBy(SignalArray, StartTime,
+		[](const FGpuSignalFence& Fence) { return Fence.Timestamp; });
+
+	int32 WaitFenceIndex = Algo::LowerBoundBy(WaitArray, StartTime,
+		[](const FGpuWaitFence& Fence) { return Fence.Timestamp; });
+
+	FGpuFenceWrapper Wrapper;
+
+	while (true)
+	{
+		const FGpuSignalFence* SignalFence = nullptr;
+		const FGpuWaitFence* WaitFence = nullptr;
+
+		if (SignalFenceIndex < SignalArray.Num() && SignalArray[SignalFenceIndex].Timestamp <= EndTime)
+		{
+			SignalFence = &SignalArray[SignalFenceIndex];
+		}
+
+		if (WaitFenceIndex < WaitArray.Num() && WaitArray[WaitFenceIndex].Timestamp <= EndTime)
+		{
+			WaitFence = &WaitArray[WaitFenceIndex];
+		}
+
+		if (SignalFence && WaitFence)
+		{
+			if (SignalFence->Timestamp <= WaitFence->Timestamp)
+			{
+				Wrapper.FenceType = EGpuFenceType::SignalFence;
+				Wrapper.Fence.Set<const FGpuSignalFence*>(SignalFence);
+				++SignalFenceIndex;
+			}
+			else
+			{
+				Wrapper.FenceType = EGpuFenceType::WaitFence;
+				Wrapper.Fence.Set<const FGpuWaitFence*>(WaitFence);
+				++WaitFenceIndex;
+			}
+		}
+		else if (SignalFence)
+		{
+			Wrapper.FenceType = EGpuFenceType::SignalFence;
+			Wrapper.Fence.Set<const FGpuSignalFence*>(SignalFence);
+			++SignalFenceIndex;
+		}
+		else if (WaitFence)
+		{
+			Wrapper.FenceType = EGpuFenceType::WaitFence;
+			Wrapper.Fence.Set<const FGpuWaitFence*>(WaitFence);
+			++WaitFenceIndex;
+		}
+		else
+		{
+			break;
+		}
+
+		Callback(Wrapper);
+	}
+}
+
 void FTimingProfilerProvider::EnumerateResolvedGpuFences(uint32 QueueId, double StartTime, double EndTime, EnumerateResolvedGpuFencesCallback Callback) const
 {
 	Session.ReadAccessCheck();

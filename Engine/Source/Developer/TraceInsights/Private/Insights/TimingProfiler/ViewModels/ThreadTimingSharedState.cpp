@@ -385,6 +385,11 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 						TSharedRef<FGpuQueueWorkTimingTrack> WorkTrack = MakeShared<FGpuQueueWorkTimingTrack>(*this, WorkTrackName, QueueInfo.WorkTimelineIndex, QueueInfo.Id);
 						WorkTrack->SetParentTrack(Track);
 						Track->AddChildTrack(WorkTrack);
+
+						const FString FencesTrackName = FString::Printf(TEXT("GPU%u - %s %u - Fences"), QueueInfo.GPU, QueueInfo.Name, QueueInfo.Index);
+						TSharedRef<FGpuFencesTimingTrack> FencesTrack = MakeShared<FGpuFencesTimingTrack>(*this, WorkTrackName, QueueInfo.WorkTimelineIndex, QueueInfo.Id);
+						FencesTrack->SetParentTrack(Track);
+						Track->AddChildTrack(FencesTrack);
 					}
 				}
 				else

@@ -143,6 +143,18 @@ struct FGpuWaitFence
 	uint32 QueueToWaitForId = 0;
 };
 
+enum EGpuFenceType : uint8
+{
+	SignalFence = 0,
+	WaitFence = 1,
+};
+
+struct FGpuFenceWrapper
+{
+	EGpuFenceType FenceType;
+	TVariant<const FGpuSignalFence*, const FGpuWaitFence*> Fence;
+};
+
 struct FGpuQueueInfo
 {
 	uint32 Id = 0;
@@ -167,6 +179,7 @@ public:
 	typedef ITimeline<FTimingProfilerEvent> Timeline;
 	typedef TFunctionRef<EEnumerateResult(const FGpuSignalFence&)> EnumerateGpuSignalFencesCallback;
 	typedef TFunctionRef<EEnumerateResult(const FGpuWaitFence&)> EnumerateGpuWaitFencesCallback;
+	typedef TFunctionRef<EEnumerateResult(const FGpuFenceWrapper&)> EnumerateGpuFencesCallback;
 	typedef TFunctionRef<EEnumerateResult(uint32 /*SignalFenceQueueId*/, const FGpuSignalFence& /*SignalFence*/, uint32 /*WaitFenceQueueId*/, const FGpuWaitFence& /*WaitFence*/)> EnumerateResolvedGpuFencesCallback;
 
 	virtual ~ITimingProfilerProvider() = default;
@@ -179,6 +192,7 @@ public:
 
 	virtual void EnumerateGpuSignalFences(uint32 QueueId, double StartTime, double EndTime, EnumerateGpuSignalFencesCallback Callback) const {}
 	virtual void EnumerateGpuWaitFences(uint32 QueueId, double StartTime, double EndTime, EnumerateGpuWaitFencesCallback Callback) const {}
+	virtual void EnumerateGpuFences(uint32 QueueId, double StartTime, double EndTime, EnumerateGpuFencesCallback Callback) const {}
 	virtual void EnumerateResolvedGpuFences(uint32 QueueId, double StartTime, double EndTime, EnumerateResolvedGpuFencesCallback Callback) const {}
 
 	virtual bool ReadTimeline(uint32 Index, TFunctionRef<void(const Timeline&)> Callback) const = 0;

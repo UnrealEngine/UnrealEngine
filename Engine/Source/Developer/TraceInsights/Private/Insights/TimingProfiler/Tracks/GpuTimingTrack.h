@@ -7,6 +7,8 @@
 // TraceInsights
 #include "Insights/TimingProfiler/Tracks/ThreadTimingTrackPrivate.h"
 
+class FSlateFontMeasure;
+
 namespace UE::Insights::TimingProfiler
 {
 
@@ -64,5 +66,89 @@ private:
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FGpuFenceTimeMarkerBoxInfo
+{
+	float X;
+	float W;
+	FLinearColor Color;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FGpuFenceTextInfo
+{
+	float X;
+	FLinearColor Color;
+	FString Text;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FGpuFencesTimingTrack : public FThreadTimingTrackImpl
+{
+	friend class FGpuFencesTrackBuilder;
+	INSIGHTS_DECLARE_RTTI(FGpuFencesTimingTrack, FThreadTimingTrackImpl)
+
+public:
+	explicit FGpuFencesTimingTrack(FThreadTimingSharedState& InSharedState, const FString& InName, uint32 InTimelineIndex, uint32 InQueueId);
+
+	uint32 GetQueueId() const { return GetThreadId(); }
+
+	virtual void Reset() override;
+	virtual void PreUpdate(const ITimingTrackUpdateContext& Context) override;
+
+	virtual void Draw(const ITimingTrackDrawContext& Context) const override;
+	virtual void PostDraw(const ITimingTrackDrawContext& Context) const override;
+	virtual void BuildDrawState(ITimingEventsTrackDrawStateBuilder& Builder, const ITimingTrackUpdateContext& Context) override {};
+	virtual void BuildFilteredDrawState(ITimingEventsTrackDrawStateBuilder& Builder, const ITimingTrackUpdateContext& Context) override {}
+	virtual const TSharedPtr<const ITimingEvent> GetEvent(float InPosX, float InPosY, const FTimingTrackViewport& Viewport) const override { return nullptr; };
+
+private:
+	void ResetCache();
+
+private:
+	TArray<FGpuFenceTimeMarkerBoxInfo> TimeMarkerBoxes;
+	TArray<FGpuFenceTextInfo> TimeMarkerTexts;
+
+	const FSlateBrush* WhiteBrush;
+	const FSlateFontInfo Font;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FGpuFencesTrackBuilder
+{
+public:
+	explicit FGpuFencesTrackBuilder(FGpuFencesTimingTrack& InTrack, const FTimingTrackViewport& InViewport, float InFontScale);
+
+	/**
+	 * Non-copyable
+	 */
+	FGpuFencesTrackBuilder(const FGpuFencesTrackBuilder&) = delete;
+	FGpuFencesTrackBuilder& operator=(const FGpuFencesTrackBuilder&) = delete;
+
+	const FTimingTrackViewport& GetViewport() { return Viewport; }
+
+	void AddFence(double Timestamp, TraceServices::EGpuFenceType Type, const TCHAR* Text);
+	void Flush();
+
+private:
+	void Flush(float AvailableTextW);
+	void AddTimeMarker(const float X, TraceServices::EGpuFenceType Type, const TCHAR* Message);
+
+private:
+	FGpuFencesTimingTrack& Track;
+	const FTimingTrackViewport& Viewport;
+
+	const TSharedRef<FSlateFontMeasure> FontMeasureService;
+	const FSlateFontInfo Font;
+	float FontScale;
+
+	float LastX1;
+	float LastX2;
+	TraceServices::EGpuFenceType LastType;
+	FString LastMessage;
+};
 
 } // namespace UE::Insights::TimingProfiler
