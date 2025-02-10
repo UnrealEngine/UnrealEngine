@@ -36,6 +36,7 @@
 #include "Materials/MaterialExpressionVolumetricAdvancedMaterialOutput.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialExpressionFirstPersonOutput.h"
+#include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialSourceTemplate.h"
 #include "Materials/SubstrateMaterial.h"
 #include "StringTemplate.h"
@@ -3831,6 +3832,25 @@ int32 FHLSLMaterialTranslator::AddCodeChunkWithHash(uint64 BaseHash, EMaterialVa
 	return AddCodeChunkInner(Hash, FormattedCode, Type, EDerivativeStatus::NotAware, false);
 }
 
+int32 FHLSLMaterialTranslator::AddExternalCodeChunk(const FName& InExternalCodeIdentifier)
+{
+	if (const FMaterialExternalCodeDeclaration* ExternalCodeDeclaration = MaterialExternalCodeRegistry::Get().FindExternalCode(InExternalCodeIdentifier))
+	{
+		return AddExternalCodeChunk(*ExternalCodeDeclaration);
+	}
+	return Errorf(TEXT("External code identifier '%s' not found"), *InExternalCodeIdentifier.ToString());
+}
+
+int32 FHLSLMaterialTranslator::AddExternalCodeChunk(const FMaterialExternalCodeDeclaration& InExternalCode)
+{
+	if (((int32)InExternalCode.ShaderFrequency & (1 << (int32)ShaderFrequency)) == 0)
+	{
+		FName ShaderFrequencyName = StaticEnum<EMaterialShaderFrequency>()->GetNameByValue(1ull << (int32)ShaderFrequency);
+		return Errorf(TEXT("External code identifier '%s' is not available in the %s shader."), *InExternalCode.Name.ToString(), *ShaderFrequencyName.ToString());
+	}
+	return AddCodeChunkInner(InExternalCode.GetReturnTypeValue(), InExternalCode.Derivative, InExternalCode.bIsInlined, TEXT("%s"), *InExternalCode.Definition);
+}
+
 int32 FHLSLMaterialTranslator::AddUniformExpressionInner(uint64 Hash, FMaterialUniformExpression* UniformExpression, EMaterialValueType Type, const TCHAR* FormattedCode)
 {
 	check(bAllowCodeChunkGeneration);
@@ -5372,7 +5392,7 @@ int32 FHLSLMaterialTranslator::ViewProperty(EMaterialExposedViewProperty Propert
 
 int32 FHLSLMaterialTranslator::IsOrthographic()
 {
-	return AddInlinedCodeChunkZeroDeriv(MCT_Float, TEXT("IsOrthoProjectionFloat()"));
+	return AddExternalCodeChunk(TEXT("IsOrthographic"));
 }
 
 
@@ -5981,15 +6001,11 @@ int32 FHLSLMaterialTranslator::Abs(int32 X)
 
 int32 FHLSLMaterialTranslator::ReflectionVector()
 {
-	if (ShaderFrequency != SF_Pixel && ShaderFrequency != SF_Compute)
-	{
-		return NonPixelShaderExpressionError();
-	}
 	if (ShaderFrequency != SF_Vertex)
 	{
 		bUsesTransformVector = true;
 	}
-	return AddInlinedCodeChunk(MCT_Float3,TEXT("Parameters.ReflectionVector"));
+	return AddExternalCodeChunk(TEXT("ReflectionVector"));
 }
 
 int32 FHLSLMaterialTranslator::ReflectionAboutCustomWorldNormal(int32 CustomWorldNormal, int32 bNormalizeCustomWorldNormal)
@@ -6016,30 +6032,20 @@ int32 FHLSLMaterialTranslator::ReflectionAboutCustomWorldNormal(int32 CustomWorl
 
 int32 FHLSLMaterialTranslator::CameraVector()
 {
-	if (ShaderFrequency != SF_Pixel && ShaderFrequency != SF_Compute)
-	{
-		return NonPixelShaderExpressionError();
-	}
 	if (ShaderFrequency != SF_Vertex)
 	{
 		bUsesTransformVector = true;
 	}
-	return AddInlinedCodeChunk(MCT_Float3,TEXT("Parameters.CameraVector"));
+	return AddExternalCodeChunk(TEXT("CameraVector"));
 }
 
 int32 FHLSLMaterialTranslator::LightVector()
 {
-	if (ShaderFrequency != SF_Pixel && ShaderFrequency != SF_Compute)
-	{
-		return NonPixelShaderExpressionError();
-	}
-
 	if (!Material->IsLightFunction() && !Material->IsDeferredDecal())
 	{
 		return Errorf(TEXT("LightVector can only be used in LightFunction or DeferredDecal materials"));
 	}
-
-	return AddInlinedCodeChunk(MCT_Float3,TEXT("Parameters.LightVector"));
+	return AddExternalCodeChunk(TEXT("LightVector"));
 }
 
 int32 FHLSLMaterialTranslator::GetViewportUV()
@@ -6082,12 +6088,7 @@ int32 FHLSLMaterialTranslator::GetPixelPosition()
 
 int32 FHLSLMaterialTranslator::ParticleMacroUV()
 {
-	if (ShaderFrequency != SF_Pixel && ShaderFrequency != SF_Compute)
-	{
-		return NonPixelShaderExpressionError();
-	}
-
-	return AddCodeChunk(MCT_Float2,TEXT("GetParticleMacroUV(Parameters)"));
+	return AddExternalCodeChunk(TEXT("ParticleMacroUV"));
 }
 
 int32 FHLSLMaterialTranslator::ParticleSubUV(int32 TextureIndex, EMaterialSamplerType SamplerType, int32 MipValue0Index, int32 MipValue1Index, ETextureMipValueMode MipValueMode, bool bBlend)
@@ -6154,12 +6155,8 @@ int32 FHLSLMaterialTranslator::ParticleSubUVProperty(int32 PropertyIndex)
 
 int32 FHLSLMaterialTranslator::ParticleColor()
 {
-	if (ShaderFrequency != SF_Vertex && ShaderFrequency != SF_Pixel && ShaderFrequency != SF_Compute)
-	{
-		return NonVertexOrPixelShaderExpressionError();
-	}
 	bUsesParticleColor |= (ShaderFrequency != SF_Vertex);
-	return AddInlinedCodeChunkZeroDeriv(MCT_Float4,TEXT("Parameters.Particle.Color"));
+	return AddExternalCodeChunk(TEXT("ParticleColor"));
 }
 
 int32 FHLSLMaterialTranslator::ParticlePosition(EPositionOrigin OriginType)
@@ -6192,12 +6189,8 @@ int32 FHLSLMaterialTranslator::ParticlePosition(EPositionOrigin OriginType)
 
 int32 FHLSLMaterialTranslator::ParticleRadius()
 {
-	if (ShaderFrequency != SF_Vertex && ShaderFrequency != SF_Pixel && ShaderFrequency != SF_Compute)
-	{
-		return NonVertexOrPixelShaderExpressionError();
-	}
 	bNeedsParticlePosition = true;
-	return AddInlinedCodeChunkZeroDeriv(MCT_Float,TEXT("max(Parameters.Particle.TranslatedWorldPositionAndSize.w, .001f)"));
+	return AddExternalCodeChunk(TEXT("ParticleRadius"));
 }
 
 int32 FHLSLMaterialTranslator::SphericalParticleOpacity(int32 Density)
@@ -6221,85 +6214,52 @@ int32 FHLSLMaterialTranslator::SphericalParticleOpacity(int32 Density)
 
 int32 FHLSLMaterialTranslator::ParticleRelativeTime()
 {
-	if (ShaderFrequency != SF_Vertex && ShaderFrequency != SF_Pixel && ShaderFrequency != SF_Compute)
-	{
-		return NonVertexOrPixelShaderExpressionError();
-	}
 	bNeedsParticleTime = true;
-	return AddInlinedCodeChunkZeroDeriv(MCT_Float,TEXT("Parameters.Particle.RelativeTime"));
+	return AddExternalCodeChunk(TEXT("ParticleRelativeTime"));
 }
 
 int32 FHLSLMaterialTranslator::ParticleMotionBlurFade()
 {
-	if (ShaderFrequency != SF_Vertex && ShaderFrequency != SF_Pixel && ShaderFrequency != SF_Compute)
-	{
-		return NonVertexOrPixelShaderExpressionError();
-	}
 	bUsesParticleMotionBlur = true;
-	return AddInlinedCodeChunkZeroDeriv(MCT_Float,TEXT("Parameters.Particle.MotionBlurFade"));
+	return AddExternalCodeChunk(TEXT("ParticleMotionBlurFade"));
 }
 
 int32 FHLSLMaterialTranslator::ParticleRandom()
 {
-	if (ShaderFrequency != SF_Vertex && ShaderFrequency != SF_Pixel && ShaderFrequency != SF_Compute)
-	{
-		return NonVertexOrPixelShaderExpressionError();
-	}
 	bNeedsParticleRandom = true;
-	return AddInlinedCodeChunkZeroDeriv(MCT_Float,TEXT("Parameters.Particle.Random"));
+	return AddExternalCodeChunk(TEXT("ParticleRandom"));
 }
 
 
 int32 FHLSLMaterialTranslator::ParticleDirection()
 {
-	if (ShaderFrequency != SF_Vertex && ShaderFrequency != SF_Pixel && ShaderFrequency != SF_Compute)
-	{
-		return NonVertexOrPixelShaderExpressionError();
-	}
 	bNeedsParticleVelocity = true;
-	return AddInlinedCodeChunkZeroDeriv(MCT_Float3,TEXT("Parameters.Particle.Velocity.xyz"));
+	return AddExternalCodeChunk(TEXT("ParticleDirection"));
 }
 
 int32 FHLSLMaterialTranslator::ParticleSpeed()
 {
-	if (ShaderFrequency != SF_Vertex && ShaderFrequency != SF_Pixel && ShaderFrequency != SF_Compute)
-	{
-		return NonVertexOrPixelShaderExpressionError();
-	}
 	bNeedsParticleVelocity = true;
-	return AddInlinedCodeChunkZeroDeriv(MCT_Float,TEXT("Parameters.Particle.Velocity.w"));
+	return AddExternalCodeChunk(TEXT("ParticleSpeed"));
 }
 
 int32 FHLSLMaterialTranslator::ParticleSize()
 {
-	if (ShaderFrequency != SF_Vertex && ShaderFrequency != SF_Pixel && ShaderFrequency != SF_Compute)
-	{
-		return NonVertexOrPixelShaderExpressionError();
-	}
 	bNeedsParticleSize = true;
-	return AddInlinedCodeChunkZeroDeriv(MCT_Float2,TEXT("Parameters.Particle.Size"));
+	return AddExternalCodeChunk(TEXT("ParticleSize"));
 }
 
 int32 FHLSLMaterialTranslator::ParticleSpriteRotation()
 {
-	if (ShaderFrequency != SF_Vertex && ShaderFrequency != SF_Pixel && ShaderFrequency != SF_Compute)
-	{
-		return NonVertexOrPixelShaderExpressionError();
-	}
 	bNeedsParticleSpriteRotation = true;
-	return AddInlinedCodeChunkZeroDeriv(MCT_Float2, TEXT("float2(Parameters.Particle.SpriteRotation, Parameters.Particle.SpriteRotation * 57.2957795131f)"));
+	return AddExternalCodeChunk(TEXT("ParticleSpriteRotation"));
 }
 
 int32 FHLSLMaterialTranslator::LocalPosition(EPositionIncludedOffsets IncludedOffsets, ELocalPositionOrigin OriginType)
 {
 	if (OriginType == ELocalPositionOrigin::InstancePreSkinning)
 	{
-		if (ShaderFrequency != SF_Vertex)
-		{
-			return Errorf(TEXT("Pre-skinned position is only available in the vertex shader, pass through custom interpolators if needed."));
-		}
-
-		return AddInlinedCodeChunk(MCT_Float3,TEXT("Parameters.PreSkinnedPosition"));
+		return AddExternalCodeChunk(TEXT("PreSkinnedPosition"));
 	}
 
 	// If compiling for the previous frame in the vertex shader
@@ -9042,13 +9002,14 @@ int32 FHLSLMaterialTranslator::StaticTerrainLayerWeight(FName LayerName,int32 De
 	}
 }
 
+int32 FHLSLMaterialTranslator::ExternalCode(const FMaterialExternalCodeDeclaration& InExternalCode)
+{
+	return AddExternalCodeChunk(InExternalCode);
+}
+
 int32 FHLSLMaterialTranslator::FontSignedDistanceData()
 {
-	if (ShaderFrequency != SF_Pixel)
-	{
-		return Errorf(TEXT("Font Signed Distance node is only available in pixel shader input."));
-	}
-	return AddCodeChunk(MCT_Float4, TEXT("GetFontSignedDistanceData(Parameters)"));
+	return AddExternalCodeChunk(TEXT("FontSignedDistanceData"));
 }
 
 int32 FHLSLMaterialTranslator::VertexColor()
@@ -9069,12 +9030,12 @@ int32 FHLSLMaterialTranslator::VertexColor()
 
 int32 FHLSLMaterialTranslator::MeshPaintTextureCoordinateIndex()
 {
-	return AddInlinedCodeChunkZeroDeriv(MCT_Float, TEXT("GetMeshPaintTextureCoordinateIndex(GetPrimitiveData(Parameters))"));
+	return AddExternalCodeChunk(TEXT("MeshPaintTextureCoordinateIndex"));
 }
 
 int32 FHLSLMaterialTranslator::MeshPaintTextureDescriptor()
 {
-	return AddInlinedCodeChunkZeroDeriv(MCT_TextureMeshPaint, TEXT("GetMeshPaintTextureDescriptor(GetPrimitiveData(Parameters))"));
+	return AddExternalCodeChunk(TEXT("MeshPaintTextureDescriptor"));
 }
 
 int32 FHLSLMaterialTranslator::MeshPaintTextureReplace(int32 Invalid, int32 Valid)
@@ -9084,22 +9045,12 @@ int32 FHLSLMaterialTranslator::MeshPaintTextureReplace(int32 Invalid, int32 Vali
 
 int32 FHLSLMaterialTranslator::PreSkinnedPosition()
 {
-	if (ShaderFrequency != SF_Vertex)
-	{
-		return Errorf(TEXT("Pre-skinned position is only available in the vertex shader, pass through custom interpolators if needed."));
-	}
-
-	return AddInlinedCodeChunk(MCT_Float3,TEXT("Parameters.PreSkinnedPosition"));
+	return AddExternalCodeChunk(TEXT("PreSkinnedPosition"));
 }
 
 int32 FHLSLMaterialTranslator::PreSkinnedNormal()
 {
-	if (ShaderFrequency != SF_Vertex)
-	{
-		return Errorf(TEXT("Pre-skinned normal is only available in the vertex shader, pass through custom interpolators if needed."));
-	}
-
-	return AddInlinedCodeChunk(MCT_Float3,TEXT("Parameters.PreSkinnedNormal"));
+	return AddExternalCodeChunk(TEXT("PreSkinnedNormal"));
 }
 
 int32 FHLSLMaterialTranslator::VertexInterpolator(uint32 InterpolatorIndex)
@@ -15867,14 +15818,9 @@ int32 FHLSLMaterialTranslator::SpeedTree(int32 GeometryArg, int32 WindArg, int32
 /**Experimental access to the EyeAdaptation RT for Post Process materials. Can be one frame behind depending on the value of BlendableLocation. */
 int32 FHLSLMaterialTranslator::EyeAdaptation()
 {
-	if( ShaderFrequency != SF_Pixel )
-	{
-		return NonPixelShaderExpressionError();
-	}
-
 	MaterialCompilationOutput.bUsesEyeAdaptation = true;
 
-	return AddInlinedCodeChunkZeroDeriv(MCT_Float, TEXT("EyeAdaptationLookup()"));
+	return AddExternalCodeChunk(TEXT("EyeAdaptation"));
 }
 
 /**Experimental access to the EyeAdaptation RT for applying an inverse. */

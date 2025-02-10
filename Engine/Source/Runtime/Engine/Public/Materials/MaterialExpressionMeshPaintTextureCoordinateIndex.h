@@ -2,12 +2,12 @@
 
 #pragma once
 
-#include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionExternalCodeBase.h"
 
 #include "MaterialExpressionMeshPaintTextureCoordinateIndex.generated.h"
 
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
-class UMaterialExpressionMeshPaintTextureCoordinateIndex : public UMaterialExpression
+class UMaterialExpressionMeshPaintTextureCoordinateIndex : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_UCLASS_BODY()
 
@@ -15,7 +15,6 @@ class UMaterialExpressionMeshPaintTextureCoordinateIndex : public UMaterialExpre
 #if WITH_EDITOR
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual void GetExpressionToolTip(TArray<FString>& OutToolTip) override;
-	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 #endif
 	//~ End UMaterialExpression Interface
 };

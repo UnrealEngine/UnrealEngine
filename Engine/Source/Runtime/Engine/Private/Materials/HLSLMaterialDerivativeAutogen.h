@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "MaterialShared.h"
 
-#if WITH_EDITORONLY_DATA
+#include "HLSLMaterialDerivativeAutogen.generated.h"
 
 class FHLSLMaterialTranslator;
 
@@ -16,13 +16,16 @@ class FHLSLMaterialTranslator;
 * Zero		- This node is aware of partial derivatives, and knows that it's value is zero, as is the case for uniform parameters.
 * Valid		- This node is aware of partial derivatives, and knows that it has a calculated value.
 **/
-enum class EDerivativeStatus
+UENUM()
+enum class EDerivativeStatus : uint8
 {
 	NotAware,
 	NotValid,
 	Zero,
 	Valid,
 };
+
+#if WITH_EDITORONLY_DATA
 
 inline bool IsDerivativeValid(EDerivativeStatus Status)
 {

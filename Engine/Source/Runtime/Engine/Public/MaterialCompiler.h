@@ -33,6 +33,7 @@ class UTexture;
 class UTextureCollection;
 struct FMaterialParameterInfo;
 class USparseVolumeTexture;
+struct FMaterialExternalCodeDeclaration;
 
 enum EMaterialForceCastFlags
 {
@@ -482,6 +483,8 @@ public:
 	// Feedback the instanced material layers data after the UMaterialExpressionMaterialAttributeLayers is assembled
 	virtual void FeedbackMaterialLayersInstancedGraphFromCompilation(const FMaterialLayersFunctions* InLayers) {} // TODO: SHould be pure virtual
 
+	/** Adds code to the material that is defined by an external function definition. */
+	virtual int32 ExternalCode(const FMaterialExternalCodeDeclaration& InExternalCode) = 0;
 
 	virtual int32 VertexColor() = 0;
 	virtual int32 MeshPaintTextureCoordinateIndex() = 0;
@@ -1069,6 +1072,8 @@ public:
 	virtual const FMaterialLayersFunctions* GetMaterialLayers() override { return Compiler->GetMaterialLayers(); }
 	virtual bool GetStaticBoolValue(int32 BoolIndex, bool& bSucceeded) override { return Compiler->GetStaticBoolValue(BoolIndex, bSucceeded); }
 	virtual int32 StaticTerrainLayerWeight(FName ParameterName, int32 Default, bool bTextureArray = false) override { return Compiler->StaticTerrainLayerWeight(ParameterName, Default, bTextureArray); }
+
+	virtual int32 ExternalCode(const FMaterialExternalCodeDeclaration& InExternalCode) override { return Compiler->ExternalCode(InExternalCode); }
 
 	virtual int32 FontSignedDistanceData() override { return Compiler->FontSignedDistanceData(); }
 
