@@ -611,9 +611,9 @@ namespace UE::PixelStreaming
 		}
 	}
 
-	double FStats::AddTimeStat(uint64 Cycles1, const FString& Label)
+	double FStats::AddTimeStat(uint64 Millis, const FString& Label)
 	{
-		const double DeltaMs = FPlatformTime::ToMilliseconds64(Cycles1);
+		const double	DeltaMs = Millis;
 		const FStatData TimeData{ FName(*Label), DeltaMs, 2, true };
 		StoreApplicationStat(TimeData);
 		return DeltaMs;
