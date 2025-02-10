@@ -80,6 +80,7 @@ public:
 	/** Draw flag types */
 	enum EDrawElements
 	{
+		OriginAxis				= 0x010,
 		Bounds					= 0x020,
 		InstructionCounts		= 0x040,
 		ParticleCounts			= 0x080,

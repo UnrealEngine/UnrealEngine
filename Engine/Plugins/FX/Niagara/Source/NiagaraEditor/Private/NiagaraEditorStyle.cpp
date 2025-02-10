@@ -405,6 +405,7 @@ void FNiagaraEditorStyle::InitSelectedEmitter()
 
 void FNiagaraEditorStyle::InitToolbarIcons()
 {
+	Set("NiagaraEditor.ToggleOriginAxis", new IMAGE_BRUSH_SVG("Icons/OriginAxis_16", Icon16x16));
 	Set("NiagaraEditor.ApplyScratchPadChanges", new IMAGE_BRUSH_SVG("Icons/Commands/ApplyScratch", Icon40x40));
 	Set("NiagaraEditor.OverviewNode.IsolatedColor", FLinearColor::Yellow);
 	Set("NiagaraEditor.OverviewNode.NotIsolatedColor", FLinearColor::Transparent);

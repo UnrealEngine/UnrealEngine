@@ -1,9 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraSystemEditorViewportToolbarSections.h"
 
 #include "EditorViewportCommands.h"
 #include "NiagaraEditorCommands.h"
+#include "NiagaraEditorStyle.h"
 #include "SNiagaraSystemViewport.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
@@ -120,6 +121,7 @@ void UE::NiagaraSystemEditor::FillSettingsSubmenu(UToolMenu* InMenu)
 
 	AddMotionSettingsToSection(ViewportControlsSection);
 }
+
 void UE::NiagaraSystemEditor::AddMotionSettingsToSection(FToolMenuSection& InSection)
 {
 	InSection.AddSubMenu(
@@ -194,6 +196,17 @@ void UE::NiagaraSystemEditor::ExtendPreviewSceneSettingsSubmenu(FName InSubmenuN
 	);
 
 	UE::NiagaraSystemEditor::AddMotionSettingsToSection(PreviewControlsSection);
+
+	//Adds toggle origin axis to menu
+	FToolMenuSection& ProfileOptionsSection = Submenu->FindOrAddSection(
+		"AssetViewerProfileOptionsSection", LOCTEXT("AssetViewerProfileOptionsSectionLabel", "Preview Scene Options")
+	);
+	ProfileOptionsSection.AddMenuEntry(
+		FNiagaraEditorCommands::Get().ToggleOriginAxis, 
+		TAttribute<FText>(), 
+		TAttribute<FText>(),
+		FSlateIcon(FNiagaraEditorStyle::Get().GetStyleSetName(), "NiagaraEditor.ToggleOriginAxis")
+	);
 }
 
 #undef LOCTEXT_NAMESPACE

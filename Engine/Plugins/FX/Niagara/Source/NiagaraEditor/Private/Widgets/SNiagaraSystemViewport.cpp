@@ -42,6 +42,8 @@
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Layout/SBox.h"
+#include "Components/LineBatchComponent.h"
+
 
 #define LOCTEXT_NAMESPACE "SNiagaraSystemViewport"
 
@@ -306,6 +308,24 @@ void FNiagaraSystemViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 		{
 			UFont* TinyFont = GEngine->GetTinyFont();
 			DrawStatelessInfo(Component, InViewport, Canvas, TinyFont, TinyFont->GetMaxCharHeight() * 1.1f);
+		}
+		if (NiagaraViewport->GetDrawElement(SNiagaraSystemViewport::EDrawElements::OriginAxis) && Component)
+		{
+			UWorld* World = Component->GetWorld();
+			ULineBatchComponent* LineBatcher = World->GetLineBatcher(UWorld::ELineBatcherType::World);
+
+			const FVector XAxis(1, 0, 0);
+			const FVector YAxis(0, 1, 0);
+			const FVector ZAxis(0, 0, 1);
+
+			FMatrix ArrowMatrix = FMatrix(XAxis, YAxis, ZAxis, FVector::ZeroVector);
+			LineBatcher->DrawDirectionalArrow(ArrowMatrix, FColorList::Red, 50.f, 4.0f, SDPG_World);
+
+			ArrowMatrix = FMatrix(YAxis, ZAxis, XAxis, FVector::ZeroVector);
+			LineBatcher->DrawDirectionalArrow(ArrowMatrix, FColorList::Green, 50.f, 4.0f, SDPG_World);
+
+			ArrowMatrix = FMatrix(ZAxis, XAxis, YAxis, FVector::ZeroVector);
+			LineBatcher->DrawDirectionalArrow(ArrowMatrix, FColorList::Blue, 50.f, 4.0f, SDPG_World);
 		}
 	}
 
@@ -1049,6 +1069,17 @@ void SNiagaraSystemViewport::BindCommands()
 		FExecuteAction::CreateSP( this, &SNiagaraSystemViewport::TogglePreviewGrid ),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP( this, &SNiagaraSystemViewport::IsTogglePreviewGridChecked )
+	);
+
+	CommandList->MapAction(
+		Commands.ToggleOriginAxis,		
+		FExecuteAction::CreateLambda([Viewport = this]()
+		{
+			Viewport->ToggleDrawElement(EDrawElements::OriginAxis);
+			Viewport->RefreshViewport();
+		}),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda([Viewport = this]() -> bool { return Viewport->GetDrawElement(EDrawElements::OriginAxis); })
 	);
 
 	CommandList->MapAction(
