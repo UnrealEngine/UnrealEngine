@@ -56,13 +56,13 @@ static void PublishDoneEvent(TSharedPtr<FLiveLinkHubImportWorker::FEditorMesseng
 }
 
 FLiveLinkHubImportWorker::FLiveLinkHubImportWorker(TWeakPtr<FEditorMessenger> InEditorMessenger)
-	: ExportServer(FModuleManager::LoadModuleChecked<FLiveLinkHubExportServerModule>("LiveLinkHubExportServer").GetExportServer())
-	, Messenger(MoveTemp(InEditorMessenger))
+	: Messenger(MoveTemp(InEditorMessenger))
 {
 	TSharedPtr<FEditorMessenger> SharedMessenger = Messenger.Pin();
 
-	ExportServer->RegisterFileDownloadHandler(SharedMessenger->GetAddress().ToString(),
-		FLiveLinkHubExportServer::FFileDataHandler::CreateRaw(this, &FLiveLinkHubImportWorker::HandleTakeDownload));
+	FLiveLinkHubExportServerModule& Module = FModuleManager::LoadModuleChecked<FLiveLinkHubExportServerModule>("LiveLinkHubExportServer");
+	Module.RegisterExportServerHandler(SharedMessenger->GetAddress().ToString(),
+									   FLiveLinkHubExportServer::FFileDataHandler::CreateRaw(this, &FLiveLinkHubImportWorker::HandleTakeDownload));
 }
 
 FLiveLinkHubImportWorker::~FLiveLinkHubImportWorker()
@@ -70,7 +70,8 @@ FLiveLinkHubImportWorker::~FLiveLinkHubImportWorker()
 	TSharedPtr<FEditorMessenger> SharedMessenger = Messenger.Pin();
 	if (SharedMessenger.IsValid())
 	{
-		ExportServer->UnregisterFileDownloadHandler(SharedMessenger->GetAddress().ToString());
+		FLiveLinkHubExportServerModule& Module = FModuleManager::LoadModuleChecked<FLiveLinkHubExportServerModule>("LiveLinkHubExportServer");
+		Module.UnregisterExportServerHandler(SharedMessenger->GetAddress().ToString());
 	}
 }
 

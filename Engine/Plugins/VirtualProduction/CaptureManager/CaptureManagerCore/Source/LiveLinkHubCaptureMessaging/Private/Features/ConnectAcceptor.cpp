@@ -32,6 +32,24 @@ void FConnectAcceptor::SetConnectionHandler(FConnectAccepted InConnectHandler, F
 	ConnectionLostHandler = InConnectionLostHandler;
 }
 
+void FConnectAcceptor::Disconnect()
+{
+	if (bConnected)
+	{
+		bConnected = false;
+		TimerManager->RemoveTimer(ClientActivity);
+
+		LastPingRequest = 0.0f;
+
+		ConnectionLostHandler.ExecuteIfBound(Address);
+	}
+}
+
+bool FConnectAcceptor::IsConnected() const
+{
+	return bConnected;
+}
+
 void FConnectAcceptor::Initialize(FMessageEndpointBuilder& InBuilder)
 {
 	InBuilder.Handling<FConnectRequest>(this, &FConnectAcceptor::ConnectRequestHandler)
@@ -48,10 +66,13 @@ void FConnectAcceptor::ConnectRequestHandler(const FConnectRequest& InRequest, c
 	{
 		Response = ConnectHandler.Execute(InRequest, InContext->GetSender());
 
-		LastPingRequest = FPlatformTime::Seconds();
+		if (Response->Status == EStatus::Ok)
+		{
+			LastPingRequest = FPlatformTime::Seconds();
 
-		static const float CheckConnectionActivityInterval = 5.0f;
-		ClientActivity = TimerManager->AddTimer(FTimerDelegate::CreateRaw(this, &FConnectAcceptor::CheckConnectionActivity), CheckConnectionActivityInterval, true);
+			static const float CheckConnectionActivityInterval = 5.0f;
+			ClientActivity = TimerManager->AddTimer(FTimerDelegate::CreateRaw(this, &FConnectAcceptor::CheckConnectionActivity), CheckConnectionActivityInterval, true);
+		}
 	}
 	else
 	{
@@ -92,11 +113,6 @@ void FConnectAcceptor::CheckConnectionActivity()
 	double CurrentTime = FPlatformTime::Seconds();
 	if (CurrentTime - LastPingRequest >= InactivityTimeout)
 	{
-		bConnected = false;
-		TimerManager->RemoveTimer(ClientActivity);
-
-		LastPingRequest = 0.0f;
-
-		ConnectionLostHandler.ExecuteIfBound(Address);
+		Disconnect();
 	}
 }

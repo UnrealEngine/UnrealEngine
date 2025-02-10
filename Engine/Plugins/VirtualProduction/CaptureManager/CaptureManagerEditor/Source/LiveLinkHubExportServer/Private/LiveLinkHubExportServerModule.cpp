@@ -5,18 +5,43 @@
 void FLiveLinkHubExportServerModule::StartupModule()
 {
 	ExportServer = MakeShared<FLiveLinkHubExportServer>();
-
-	ExportServer->Start();
 }
 
 void FLiveLinkHubExportServerModule::ShutdownModule()
 {
-	ExportServer->Stop();
+	ExportServer = nullptr;
 }
 
-TSharedRef<FLiveLinkHubExportServer> FLiveLinkHubExportServerModule::GetExportServer()
+bool FLiveLinkHubExportServerModule::StartExportServer(uint16 InPort)
 {
-	return ExportServer.ToSharedRef();
+	return ExportServer->Start(InPort);
 }
+
+bool FLiveLinkHubExportServerModule::StopExportServer()
+{
+	return ExportServer->Stop();
+}
+
+bool FLiveLinkHubExportServerModule::IsExportServerRunning() const
+{
+	return ExportServer->IsRunning();
+}
+
+TValueOrError<FLiveLinkHubExportServer::FServerInfo, FLiveLinkHubExportServer::EServerError> FLiveLinkHubExportServerModule::GetExportServerInfo() const
+{
+	return ExportServer->GetServerInfo();
+}
+
+void FLiveLinkHubExportServerModule::RegisterExportServerHandler(FString InClientId, 
+																 FLiveLinkHubExportServer::FFileDataHandler InFileDataHandler)
+{
+	ExportServer->RegisterFileDownloadHandler(MoveTemp(InClientId), MoveTemp(InFileDataHandler));
+}
+
+void FLiveLinkHubExportServerModule::UnregisterExportServerHandler(FString InClientId)
+{
+	ExportServer->UnregisterFileDownloadHandler(MoveTemp(InClientId));
+}
+
 
 IMPLEMENT_MODULE(FLiveLinkHubExportServerModule, LiveLinkHubExportServer)

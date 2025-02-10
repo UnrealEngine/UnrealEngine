@@ -20,5 +20,8 @@ private:
 	void PostEngineInit();
 	void EnginePreExit();
 
+	bool CheckExportServerAvailability(float InDelay);
+
 	TSharedPtr<FLiveLinkHubWorkerManager> Manager;
+	FTSTicker::FDelegateHandle Delegate;
 };

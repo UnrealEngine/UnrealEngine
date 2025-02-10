@@ -73,7 +73,6 @@ private:
 	FCriticalSection ExportMutex;
 	TMap<FGuid, FTakeFileContext> TakeFilesContext;
 
-	TSharedRef<FLiveLinkHubExportServer> ExportServer;
 	TWeakPtr<FEditorMessenger> Messenger;
 
 	FString DataStorage;

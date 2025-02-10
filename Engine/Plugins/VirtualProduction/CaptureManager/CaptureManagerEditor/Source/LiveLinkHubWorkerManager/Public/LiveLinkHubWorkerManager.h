@@ -12,6 +12,8 @@ public:
 	FLiveLinkHubWorkerManager();
 	~FLiveLinkHubWorkerManager();
 
+	void Disconnect();
+	bool IsConnected() const;
 	void SendDiscoveryResponse(FDiscoveryResponse* Response, FMessageAddress Receiver);
 
 private:

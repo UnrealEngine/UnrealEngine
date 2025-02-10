@@ -14,7 +14,14 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 
-	TSharedRef<FLiveLinkHubExportServer> GetExportServer();
+	bool StartExportServer(uint16 InPort);
+	bool StopExportServer();
+	bool IsExportServerRunning() const;
+
+	TValueOrError<FLiveLinkHubExportServer::FServerInfo, FLiveLinkHubExportServer::EServerError> GetExportServerInfo() const;
+
+	void RegisterExportServerHandler(FString InClientId, FLiveLinkHubExportServer::FFileDataHandler InFileDataHandler);
+	void UnregisterExportServerHandler(FString InClientId);
 
 private:
 

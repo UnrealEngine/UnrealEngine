@@ -57,6 +57,19 @@ void FConnectStarter::Connect(FConnectHandler InConnectHandler)
 	Endpoint->Send(Request, Address);
 }
 
+void FConnectStarter::Disconnect()
+{
+	bConnected = false;
+
+	{
+		FScopeLock Lock(&Mutex);
+		Contexts.Empty();
+	}
+
+	TimerManager->RemoveTimer(KeepAlive);
+	Handler.ExecuteIfBound();
+}
+
 void FConnectStarter::SetDisconnectHandler(FDisconnectHandler InHandler)
 {
 	Handler = MoveTemp(InHandler);

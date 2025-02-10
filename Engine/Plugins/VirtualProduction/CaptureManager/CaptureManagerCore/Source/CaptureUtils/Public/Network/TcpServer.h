@@ -66,6 +66,8 @@ public:
 	TProtocolResult<uint16> Start(const uint16 InListenPort = AnyPort);
 	TProtocolResult<void> Stop();
 
+	bool IsRunning() const;
+
 	TProtocolResult<void> SendMessage(const TArray<uint8>& InMessage, const FString& InEndpoint);
 
 	void DisconnectClient(const FString& InEndpoint);
@@ -84,7 +86,7 @@ private:
 	FConnectionHandler OnConnectionHandler;
 	FRWLock Mutex;
 
-	bool bRunning;
+	std::atomic_bool bRunning;
 };
 
 class CAPTUREUTILS_API FTcpConnectionReader final : public ITcpSocketReader

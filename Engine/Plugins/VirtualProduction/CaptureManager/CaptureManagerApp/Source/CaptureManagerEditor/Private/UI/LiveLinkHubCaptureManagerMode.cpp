@@ -226,7 +226,7 @@ void FLiveLinkHubCaptureManagerMode::RegisterTabFactories(TSharedPtr<FTabManager
 }
 
 void FLiveLinkHubCaptureManagerMode::OnTick(TSharedRef<UE::CaptureManager::FDiscoveryRequester> InDiscoveryRequester,
-											 TSharedRef<FCommunicationManager> InCommunicationManager)
+											TSharedRef<FCommunicationManager> InCommunicationManager)
 {
 	using namespace UE::CaptureManager;
 

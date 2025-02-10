@@ -4,6 +4,8 @@
 
 #include "LiveLinkHubWorkerLog.h"
 
+#include "LiveLinkHubExportServerModule.h"
+
 DEFINE_LOG_CATEGORY(LogLiveLinkHubWorkerManager);
 
 FLiveLinkHubWorkerManager::FLiveLinkHubWorkerManager()
@@ -20,6 +22,16 @@ FLiveLinkHubWorkerManager::~FLiveLinkHubWorkerManager()
 {
 	FScopeLock Lock(&Mutex);
 	Workers.Empty();
+}
+
+void FLiveLinkHubWorkerManager::Disconnect()
+{
+	Messenger->Disconnect();
+}
+
+bool FLiveLinkHubWorkerManager::IsConnected() const 
+{
+	return Messenger->IsConnected();
 }
 
 // Has to be sent from this Messenger because the FMessageBridge on LLH side requires a message to register the remote
@@ -49,13 +61,28 @@ void FLiveLinkHubWorkerManager::RemoveWorker(FMessageAddress InServer)
 
 FConnectResponse* FLiveLinkHubWorkerManager::ConnectAccepted(const FConnectRequest& InRequest, const FMessageAddress& InAddress)
 {
-	UE_LOG(LogLiveLinkHubWorkerManager, Display, TEXT("Connection accepted from: %s"), *InAddress.ToString());
+	FLiveLinkHubExportServerModule& LiveLinkHubExportServerModule = 
+		FModuleManager::LoadModuleChecked<FLiveLinkHubExportServerModule>("LiveLinkHubExportServer");
 
-	Messenger->SetAddress(InAddress);
+	FConnectResponse* Response = FMessageEndpoint::MakeMessage<FConnectResponse>();
 
-	AddWorker(InAddress);
+	if (LiveLinkHubExportServerModule.IsExportServerRunning())
+	{
+		UE_LOG(LogLiveLinkHubWorkerManager, Display, TEXT("Connection accepted from: %s"), *InAddress.ToString());
 
-	return FMessageEndpoint::MakeMessage<FConnectResponse>();
+		Messenger->SetAddress(InAddress);
+
+		AddWorker(InAddress);
+
+		Response->Status = EStatus::Ok;
+	}
+	else
+	{
+		Response->Status = EStatus::InternalError;
+		Response->Message = TEXT("Export server is offline.");
+	}
+
+	return Response;
 }
 
 void FLiveLinkHubWorkerManager::ConnectionLost(const FMessageAddress& InAddress)

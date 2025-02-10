@@ -30,11 +30,13 @@ public:
 	};
 
 	FLiveLinkHubExportServer();
-	explicit FLiveLinkHubExportServer(uint16 InPort);
 	~FLiveLinkHubExportServer();
 
-	void Start();
-	void Stop();
+	bool Start();
+	bool Start(uint16 InPort);
+	bool Stop();
+
+	bool IsRunning() const;
 
 	TValueOrError<FServerInfo, EServerError> GetServerInfo() const;
 
@@ -49,7 +51,6 @@ private:
 	bool HandleFileData(TSharedPtr<UE::CaptureManager::FTcpClientHandler> InClient, FUploadDataHeader Header);
 
 	TSharedPtr<UE::CaptureManager::FTcpServer> TcpServer;
-	uint16 DesiredPort;
 
 	FCriticalSection Mutex;
 	FCriticalSection HandlersMutex;

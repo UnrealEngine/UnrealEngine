@@ -24,6 +24,7 @@ public:
 	virtual ~FConnectStarter() override;
 
 	void Connect(FConnectHandler InConnectHandler);
+	void Disconnect();
 	void SetDisconnectHandler(FDisconnectHandler InHandler);
 
 	bool IsConnected() const;

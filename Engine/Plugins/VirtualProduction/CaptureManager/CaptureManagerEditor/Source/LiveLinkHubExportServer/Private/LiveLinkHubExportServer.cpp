@@ -31,44 +31,55 @@ private:
 	std::atomic_bool bIsRunning;
 };
 
-FLiveLinkHubExportServer::FLiveLinkHubExportServer():
-	FLiveLinkHubExportServer(UE::CaptureManager::Private::DefaultExportServerPort)
-{
-}
-
-FLiveLinkHubExportServer::FLiveLinkHubExportServer(const uint16 InPort)
+FLiveLinkHubExportServer::FLiveLinkHubExportServer()
 	: TcpServer(MakeShared<UE::CaptureManager::FTcpServer>(UE::CaptureManager::Private::MaxNumberOfClients))
-	, DesiredPort(InPort)
 {
 	TcpServer->SetConnectionHandler(UE::CaptureManager::FTcpServer::FConnectionHandler::CreateRaw(this, &FLiveLinkHubExportServer::OnConnectionChanged));
 }
 
 FLiveLinkHubExportServer::~FLiveLinkHubExportServer() = default;
 
-void FLiveLinkHubExportServer::Start()
+bool FLiveLinkHubExportServer::Start()
+{
+	return Start(UE::CaptureManager::Private::DefaultExportServerPort);
+}
+
+bool FLiveLinkHubExportServer::Start(uint16 InPort)
 {
 	using namespace UE::CaptureManager;
 
-	TProtocolResult<uint16> SuccessPort = TcpServer->Start(DesiredPort);
+	TProtocolResult<uint16> SuccessPort = TcpServer->Start(InPort);
 
 	if (SuccessPort.HasValue())
 	{
-		UE_LOG(LogLiveLinkHubExportServer, Display, TEXT("LiveLink Hub export server running on port %d"), SuccessPort.GetValue());
+		UE_LOG(LogLiveLinkHubExportServer, Display, TEXT("LiveLink Hub ingest server running on port %d"), SuccessPort.GetValue());
 	}
-	else
-	{
-		UE_LOG(LogLiveLinkHubExportServer, Error, TEXT("Failed to start the LiveLink Hub export server"));
-	}
+
+	return SuccessPort.HasValue();
 }
 
-void FLiveLinkHubExportServer::Stop()
+bool FLiveLinkHubExportServer::Stop()
 {
-	TcpServer->Stop();
+	using namespace UE::CaptureManager;
+
+	TProtocolResult<void> StopResult = TcpServer->Stop();
+
+	if (StopResult.HasValue())
+	{
+		UE_LOG(LogLiveLinkHubExportServer, Display, TEXT("LiveLink Hub ingest server stopped"));
+	}
+
+	return StopResult.HasValue();
+}
+
+bool FLiveLinkHubExportServer::IsRunning() const
+{
+	return (TcpServer && TcpServer->IsRunning());
 }
 
 TValueOrError<FLiveLinkHubExportServer::FServerInfo, FLiveLinkHubExportServer::EServerError> FLiveLinkHubExportServer::GetServerInfo() const
 {
-	if (!TcpServer)
+	if (!(TcpServer && TcpServer->IsRunning()))
 	{
 		return MakeError(EServerError::NotRunning);
 	}

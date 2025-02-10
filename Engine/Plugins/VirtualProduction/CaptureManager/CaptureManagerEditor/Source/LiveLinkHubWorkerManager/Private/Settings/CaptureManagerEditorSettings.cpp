@@ -7,6 +7,8 @@
 #include "ContentBrowserItemPath.h"
 #include "IContentBrowserSingleton.h"
 
+#include "LiveLinkHubExportServerModule.h"
+
 namespace UE::CaptureManager::Private
 {
 constexpr FStringView DefaultUploadDirectory = TEXTVIEW("CaptureManagerUpload"); 
@@ -15,6 +17,19 @@ constexpr FStringView DefaultImportDirectory = TEXTVIEW("CaptureManagerImports")
 
 void UCaptureManagerEditorSettings::Initialize()
 {
+	FLiveLinkHubExportServerModule& LiveLinkHubExportServerModule =
+		FModuleManager::LoadModuleChecked<FLiveLinkHubExportServerModule>("LiveLinkHubExportServer");
+
+	if (bEnableIngestServer)
+	{
+		bool bResult = LiveLinkHubExportServerModule.StartExportServer(IngestServerPort);
+
+		if (!bResult)
+		{
+			bEnableIngestServer = !bEnableIngestServer;
+		}
+	}
+	
 	InitializeValuesIfNotSet();
 }
 
@@ -23,6 +38,27 @@ void UCaptureManagerEditorSettings::PostEditChangeProperty(struct FPropertyChang
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
 
 	InitializeValuesIfNotSet();
+
+	if (GET_MEMBER_NAME_CHECKED(UCaptureManagerEditorSettings, bEnableIngestServer) == InPropertyChangedEvent.GetPropertyName())
+	{
+		FLiveLinkHubExportServerModule& LiveLinkHubExportServerModule =
+			FModuleManager::LoadModuleChecked<FLiveLinkHubExportServerModule>("LiveLinkHubExportServer");
+
+		bool bResult = true;
+		if (bEnableIngestServer)
+		{
+			bResult = LiveLinkHubExportServerModule.StartExportServer(IngestServerPort);
+		}
+		else
+		{
+			bResult = LiveLinkHubExportServerModule.StopExportServer();
+		}
+
+		if (!bResult)
+		{
+			bEnableIngestServer = !bEnableIngestServer;
+		}
+	}
 }
 
 void UCaptureManagerEditorSettings::ResetImportDirectory()

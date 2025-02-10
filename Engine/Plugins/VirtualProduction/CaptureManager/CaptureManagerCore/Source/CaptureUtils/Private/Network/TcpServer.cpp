@@ -205,6 +205,11 @@ TProtocolResult<void> FTcpServer::Stop()
 	return ResultOk;
 }
 
+bool FTcpServer::IsRunning() const
+{
+	return bRunning;
+}
+
 TProtocolResult<void> FTcpServer::SendMessage(const TArray<uint8>& InMessage, const FString& InEndpoint)
 {
 	FRWScopeLock Lock(Mutex, FRWScopeLockType::SLT_ReadOnly);

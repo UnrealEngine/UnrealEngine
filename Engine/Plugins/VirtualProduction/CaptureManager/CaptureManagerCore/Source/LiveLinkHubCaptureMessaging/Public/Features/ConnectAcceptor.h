@@ -23,6 +23,8 @@ public:
 
 	void SetConnectionHandler(FConnectAccepted InConnectHandler,
 							  FConnectionLostHandler InConnectionLostHandler);
+	void Disconnect();
+	bool IsConnected() const;
 
 protected:
 

@@ -23,7 +23,7 @@ public:
 
 private:
 
-	static TSharedRef<FLiveLinkHubExportServer> GetExportServer();
+	static TValueOrError<FLiveLinkHubExportServer::FServerInfo, FLiveLinkHubExportServer::EServerError> GetExportServerInfo();
 	static TSharedRef<FLiveLinkHubWorkerManager> GetWorkerManager();
 
 	void HandleDiscoveryRequest(
@@ -35,8 +35,6 @@ private:
 
 	TSharedRef<FLiveLinkHubWorkerManager> Manager;
 
-	FString ExportIpAddress;
-	uint16 ExportPort = 0;
 	FString HostName;
 
 	TSharedPtr<FMessageEndpoint> MessageEndpoint;

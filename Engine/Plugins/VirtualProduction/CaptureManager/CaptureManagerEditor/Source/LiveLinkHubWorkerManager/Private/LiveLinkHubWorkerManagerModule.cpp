@@ -2,6 +2,8 @@
 
 #include "LiveLinkHubWorkerManagerModule.h"
 
+#include "LiveLinkHubExportServerModule.h"
+
 #include "ISettingsModule.h"
 #include "Settings/CaptureManagerEditorSettings.h"
 #include "Misc/CoreDelegates.h"
@@ -14,6 +16,10 @@ void FLiveLinkHubWorkerManagerModule::StartupModule()
 
 	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FLiveLinkHubWorkerManagerModule::PostEngineInit);
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FLiveLinkHubWorkerManagerModule::EnginePreExit);
+
+	static constexpr float DisconnectAfterDelaySeconds = 1.0f;
+	FTSTicker::GetCoreTicker()
+		.AddTicker(FTickerDelegate::CreateRaw(this, &FLiveLinkHubWorkerManagerModule::CheckExportServerAvailability), DisconnectAfterDelaySeconds);
 }
 
 void FLiveLinkHubWorkerManagerModule::ShutdownModule()
@@ -47,6 +53,22 @@ void FLiveLinkHubWorkerManagerModule::EnginePreExit()
 	{
 		SettingsModule->UnregisterSettings("Project", "Plugins", "Capture Manager");
 	}
+}
+
+bool FLiveLinkHubWorkerManagerModule::CheckExportServerAvailability(float InDelay)
+{
+	FLiveLinkHubExportServerModule& LiveLinkHubExportServerModule = 
+		FModuleManager::LoadModuleChecked<FLiveLinkHubExportServerModule>("LiveLinkHubExportServer");
+
+	if (!LiveLinkHubExportServerModule.IsExportServerRunning())
+	{
+		if (Manager && Manager->IsConnected())
+		{
+			Manager->Disconnect();
+		}
+	}
+
+	return true;
 }
 
 IMPLEMENT_MODULE(FLiveLinkHubWorkerManagerModule, LiveLinkHubWorkerManager);

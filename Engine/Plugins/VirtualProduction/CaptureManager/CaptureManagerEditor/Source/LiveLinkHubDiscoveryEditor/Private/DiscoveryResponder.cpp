@@ -40,10 +40,10 @@ static FString GetExportServerErrorMessage(const FLiveLinkHubExportServer::EServ
 namespace UE::CaptureManager
 {
 
-TSharedRef<FLiveLinkHubExportServer> FDiscoveryResponder::GetExportServer()
+TValueOrError<FLiveLinkHubExportServer::FServerInfo, FLiveLinkHubExportServer::EServerError> FDiscoveryResponder::GetExportServerInfo()
 {
 	FLiveLinkHubExportServerModule& LiveLinkHubExportServerModule = FModuleManager::LoadModuleChecked<FLiveLinkHubExportServerModule>("LiveLinkHubExportServer");
-	return LiveLinkHubExportServerModule.GetExportServer();
+	return LiveLinkHubExportServerModule.GetExportServerInfo();
 }
 
 TSharedRef<FLiveLinkHubWorkerManager> FDiscoveryResponder::GetWorkerManager()
@@ -62,31 +62,16 @@ FDiscoveryResponder::FDiscoveryResponder()
 
 	TOptional<FString> HostNameOpt = GetLocalIpAddress();
 
-	if (!HostNameOpt.IsSet())
+	if (HostNameOpt.IsSet())
 	{
-		UE_LOG(
-			LogLiveLinkHubDiscoveryEditor,
-			Display,
-			TEXT("Failed to determine the Host Name for the discovery responder, capture source discovery has been disabled")
-		);
-		return;
-	}
-
-	TSharedRef<FLiveLinkHubExportServer> ExportServer = GetExportServer();
-	TValueOrError<FServerInfo, EServerError> ServerInfo = ExportServer->GetServerInfo();
-
-	if (ServerInfo.HasValue())
-	{
-		ExportIpAddress = ServerInfo.GetValue().IPAddress;
-		ExportPort = ServerInfo.GetValue().Port;
+		HostName = MoveTemp(HostNameOpt.GetValue());
 	}
 	else
 	{
 		UE_LOG(
 			LogLiveLinkHubDiscoveryEditor,
-			Warning,
-			TEXT("Failed to get export server information: %s"),
-			*Private::GetExportServerErrorMessage(ServerInfo.GetError())
+			Display,
+			TEXT("Failed to determine the Host Name for the discovery responder, responding to the LLH discovery messages has been disabled")
 		);
 	}
 
@@ -94,8 +79,6 @@ FDiscoveryResponder::FDiscoveryResponder()
 		.Handling<FDiscoveryRequest>(this, &FDiscoveryResponder::HandleDiscoveryRequest)
 		.ReceivingOnAnyThread()
 		;
-
-	HostName = MoveTemp(HostNameOpt.GetValue());
 
 	MessageEndpoint->Subscribe<FDiscoveryRequest>();
 
@@ -124,9 +107,30 @@ void FDiscoveryResponder::HandleDiscoveryRequest(
 		return;
 	}
 
+	using FServerInfo = FLiveLinkHubExportServer::FServerInfo;
+	using EServerError = FLiveLinkHubExportServer::EServerError;
+
+	TValueOrError<FServerInfo, EServerError> Info = GetExportServerInfo();
+	if (Info.HasError())
+	{
+		return;
+	}
+
+	if (HostName.IsEmpty())
+	{
+		TOptional<FString> HostNameOpt = GetLocalIpAddress();
+
+		if (!HostNameOpt.IsSet())
+		{
+			return;
+		}
+
+		HostName = MoveTemp(HostNameOpt.GetValue());
+	}
+	
 	FDiscoveryResponse* Response = FMessageEndpoint::MakeMessage<FDiscoveryResponse>();
-	Response->ExportPort = ExportPort;
-	Response->IPAddress = ExportIpAddress;
+	Response->ExportPort = Info.GetValue().Port;
+	Response->IPAddress = Info.GetValue().IPAddress;
 	Response->HostName = HostName;
 
 	Manager->SendDiscoveryResponse(Response, InContext->GetSender());
