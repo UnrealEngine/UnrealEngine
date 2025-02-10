@@ -962,6 +962,7 @@ void FEOSSDKManager::OnNetworkConnectionStatusChanged(ENetworkConnectionStatus L
 	for (const TPair<EOS_HPlatform, IEOSPlatformHandleWeakPtr>& Entry : ActivePlatforms)
 	{
 		EOS_Platform_SetNetworkStatus(Entry.Key, NewNetworkStatus);
+		OnNetworkStatusChanged.Broadcast(OldNetworkStatus, NewNetworkStatus);
 	}
 }
 
@@ -1169,6 +1170,30 @@ bool FEOSSDKManager::Exec_Runtime(class UWorld* InWorld, const TCHAR* Cmd, FOutp
 	if (FParse::Command(&Cmd, TEXT("INFO")))
 	{
 		LogInfo();
+	}
+	else if (FParse::Command(&Cmd, TEXT("DISABLENETWORK")))
+	{
+		for (const TPair<EOS_HPlatform, IEOSPlatformHandleWeakPtr>& Entry : ActivePlatforms)
+		{
+			EOS_ENetworkStatus CurrentStatus = EOS_Platform_GetNetworkStatus(Entry.Key);
+
+			if (CurrentStatus == EOS_ENetworkStatus::EOS_NS_Online)
+			{
+				OnNetworkConnectionStatusChanged(ENetworkConnectionStatus::Connected, ENetworkConnectionStatus::Local); 
+			}
+		}
+	}
+	else if (FParse::Command(&Cmd, TEXT("ENABLENETWORK")))
+	{
+		for (const TPair<EOS_HPlatform, IEOSPlatformHandleWeakPtr>& Entry : ActivePlatforms)
+		{
+			EOS_ENetworkStatus CurrentStatus = EOS_Platform_GetNetworkStatus(Entry.Key);
+
+			if (CurrentStatus == EOS_ENetworkStatus::EOS_NS_Offline)
+			{
+				OnNetworkConnectionStatusChanged(ENetworkConnectionStatus::Local, ENetworkConnectionStatus::Connected);
+			}
+		}
 	}
 	else
 	{

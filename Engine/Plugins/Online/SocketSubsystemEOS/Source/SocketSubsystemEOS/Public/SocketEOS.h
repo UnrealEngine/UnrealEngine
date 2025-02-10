@@ -12,6 +12,7 @@ class FSocketSubsystemEOS;
 
 #if WITH_EOS_SDK
 	#include "eos_p2p_types.h"
+	#include "eos_types.h"
 #endif
 
 class FSocketEOS
@@ -70,6 +71,10 @@ public:
 	void RegisterClosedNotification();
 
 private:
+
+	/** Rebind connection request handler when network goes from offline to online, and cleanup objects when network goes from online to offline */
+	void OnNetworkStatusChanged(EOS_ENetworkStatus OldNetworkStatus, EOS_ENetworkStatus NewNetworkStatus);
+
 	/** Used to track our aliveness and make it possible to use the callback interface */
 	TSharedPtr<FCallbackBase> CallbackAliveTracker;
 

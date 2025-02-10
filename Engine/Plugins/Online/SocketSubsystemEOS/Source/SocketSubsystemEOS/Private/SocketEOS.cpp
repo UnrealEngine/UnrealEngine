@@ -32,6 +32,7 @@ FSocketEOS::FSocketEOS(FSocketSubsystemEOS& InSocketSubsystem, const FString& In
 			PacketReliability = PacketReliabilityType;
 		}
 	}
+	IEOSSDKManager::Get()->OnNetworkStatusChanged.AddRaw(this, &FSocketEOS::OnNetworkStatusChanged);
 #endif
 }
 
@@ -52,6 +53,30 @@ bool FSocketEOS::Shutdown(ESocketShutdownMode Mode)
 	SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EOPNOTSUPP);
 	return false;
 }
+
+#if WITH_EOS_SDK
+void FSocketEOS::OnNetworkStatusChanged(EOS_ENetworkStatus OldNetworkStatus, EOS_ENetworkStatus NewNetworkStatus)
+{
+	// Only needed if we are listening on a socket, otherwise nothing needs to be done
+	if (bIsListening)
+	{
+		// Network status changes from an offline state to online - need to rebind P2P connection request notification 
+		if (OldNetworkStatus != EOS_ENetworkStatus::EOS_NS_Online && NewNetworkStatus == EOS_ENetworkStatus::EOS_NS_Online)
+		{
+			Listen(0);
+		}
+		// Network status changes from online to another state - clean up what was set on Listen()
+		else if (OldNetworkStatus == EOS_ENetworkStatus::EOS_NS_Online && NewNetworkStatus != EOS_ENetworkStatus::EOS_NS_Online)
+		{
+			// This is a special case where the P2P interface in the EOS SDK unbinds notifiers for us. We need to cleanup bound functions and notification Ids
+			ConnectNotifyId = EOS_INVALID_NOTIFICATIONID;
+			ClosedNotifyId = EOS_INVALID_NOTIFICATIONID;
+			ConnectNotifyCallback = nullptr;
+			ClosedNotifyCallback = nullptr;
+		}
+	}	
+}
+#endif
 
 bool FSocketEOS::Close()
 {
