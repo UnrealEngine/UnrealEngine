@@ -27,7 +27,7 @@ class UGameFeatureOptionalContentInstaller : public UObject, public IGameFeature
 public:
 	static GAMEFEATURES_API TMulticastDelegate<void(const FString& PluginName, const UE::GameFeatures::FResult&)> OnOptionalContentInstalled;
 	static GAMEFEATURES_API TMulticastDelegate<void()> OnOptionalContentInstallStarted;
-	static GAMEFEATURES_API TMulticastDelegate<void()> OnOptionalContentInstallFinished;
+	static GAMEFEATURES_API TMulticastDelegate<void(const bool bInstallSuccessful)> OnOptionalContentInstallFinished;
 
 public:
 	virtual void BeginDestroy() override;

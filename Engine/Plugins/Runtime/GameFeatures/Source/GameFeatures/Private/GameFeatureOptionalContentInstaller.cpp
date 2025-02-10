@@ -23,7 +23,7 @@ namespace GameFeatureOptionalContentInstaller
 
 TMulticastDelegate<void(const FString& PluginName, const UE::GameFeatures::FResult&)> UGameFeatureOptionalContentInstaller::OnOptionalContentInstalled;
 TMulticastDelegate<void()> UGameFeatureOptionalContentInstaller::OnOptionalContentInstallStarted;
-TMulticastDelegate<void()> UGameFeatureOptionalContentInstaller::OnOptionalContentInstallFinished;
+TMulticastDelegate<void(const bool bInstallSuccessful)> UGameFeatureOptionalContentInstaller::OnOptionalContentInstallFinished;
 
 void UGameFeatureOptionalContentInstaller::BeginDestroy()
 {
@@ -255,7 +255,8 @@ void UGameFeatureOptionalContentInstaller::OnContentInstalled(FInstallBundleRequ
 
 		if (ActiveGFPInstalls.Num() == 0)
 		{
-			OnOptionalContentInstallFinished.Broadcast();
+			const bool bInstallSuccessful = RelevantGFPs.Num() > 0;
+			OnOptionalContentInstallFinished.Broadcast(bInstallSuccessful);
 		}
 	}
 }
