@@ -119,15 +119,6 @@ struct FWindowsPlatformMisc
 	static CORE_API EProcessDiagnosticFlags GetProcessDiagnostics();
 #endif
 
-#if STATS || ENABLE_STATNAMEDEVENTS
-	static CORE_API void BeginNamedEventFrame();
-	static CORE_API void BeginNamedEvent(const struct FColor& Color, const TCHAR* Text);
-	static CORE_API void BeginNamedEvent(const struct FColor& Color, const ANSICHAR* Text);
-	static CORE_API void EndNamedEvent();
-	static CORE_API void CustomNamedStat(const TCHAR* Text, float Value, const TCHAR* Graph, const TCHAR* Unit);
-	static CORE_API void CustomNamedStat(const ANSICHAR* Text, float Value, const ANSICHAR* Graph, const ANSICHAR* Unit);
-#endif
-
 	FORCEINLINE static void MemoryBarrier() 
 	{
 #if PLATFORM_CPU_X86_FAMILY

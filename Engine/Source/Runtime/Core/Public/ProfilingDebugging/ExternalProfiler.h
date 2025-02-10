@@ -6,11 +6,8 @@
 #include "CoreTypes.h"
 #include "Features/IModularFeature.h"
 #include "Misc/Build.h"
+#include "ProfilingDebugging/ExternalProfilerConfig.h"
 #include "UObject/NameTypes.h"
-
-#ifndef UE_EXTERNAL_PROFILING_ENABLED
-#define UE_EXTERNAL_PROFILING_ENABLED (!UE_BUILD_SHIPPING)
-#endif
 
 #if UE_EXTERNAL_PROFILING_ENABLED
 

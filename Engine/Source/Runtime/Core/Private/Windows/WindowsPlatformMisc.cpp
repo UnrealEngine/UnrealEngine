@@ -1263,61 +1263,6 @@ EProcessDiagnosticFlags FWindowsPlatformMisc::GetProcessDiagnostics()
 }
 #endif //!UE_BUILD_SHIPPING
 
-#if STATS || ENABLE_STATNAMEDEVENTS
-void FWindowsPlatformMisc::CustomNamedStat(const TCHAR* Text, float Value, const TCHAR* Graph, const TCHAR* Unit)
-{
-	FRAMEPRO_DYNAMIC_CUSTOM_STAT(TCHAR_TO_WCHAR(Text), Value, TCHAR_TO_WCHAR(Graph), TCHAR_TO_WCHAR(Unit), FRAMEPRO_COLOUR(255,255,255));
-}
-
-void FWindowsPlatformMisc::CustomNamedStat(const ANSICHAR* Text, float Value, const ANSICHAR* Graph, const ANSICHAR* Unit)
-{
-	FRAMEPRO_DYNAMIC_CUSTOM_STAT(Text, Value, Graph, Unit, FRAMEPRO_COLOUR(255,255,255));
-}
-
-void FWindowsPlatformMisc::BeginNamedEventFrame()
-{
-	FGenericPlatformMisc::TickStatNamedEvents();
-
-#if FRAMEPRO_ENABLED
-	FFrameProProfiler::FrameStart();
-#endif
-}
-
-void FWindowsPlatformMisc::BeginNamedEvent(const struct FColor& Color, const TCHAR* Text)
-{
-	FGenericPlatformMisc::StatNamedEvent(Text);
-
-#if FRAMEPRO_ENABLED
-	FFrameProProfiler::PushEvent(Text);
-#endif
-#if UE_EXTERNAL_PROFILING_ENABLED
-	FExternalProfilerTrace::StartScopedEvent(Color, Text);
-#endif
-}
-
-void FWindowsPlatformMisc::BeginNamedEvent(const struct FColor& Color, const ANSICHAR* Text)
-{
-	FGenericPlatformMisc::StatNamedEvent(Text);
-
-#if FRAMEPRO_ENABLED
-	FFrameProProfiler::PushEvent(Text);
-#endif
-#if UE_EXTERNAL_PROFILING_ENABLED
-	FExternalProfilerTrace::StartScopedEvent(Color, Text);
-#endif
-}
-
-void FWindowsPlatformMisc::EndNamedEvent()
-{
-#if FRAMEPRO_ENABLED
-	FFrameProProfiler::PopEvent();
-#endif
-#if UE_EXTERNAL_PROFILING_ENABLED
-	FExternalProfilerTrace::EndScopedEvent();
-#endif
-}
-#endif // STATS || ENABLE_STATNAMEDEVENTS
-
 bool FWindowsPlatformMisc::IsRemoteSession()
 {
 	return ::GetSystemMetrics(SM_REMOTESESSION) != 0;

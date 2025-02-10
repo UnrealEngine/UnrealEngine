@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Misc/Build.h"
+
 // Whether to allow the CSV profiler in shipping builds.
 // Enable in a .Target.cs file if required.
 #ifndef CSV_PROFILER_ENABLE_IN_SHIPPING

@@ -28,16 +28,10 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 #define FRAMEPRO_H_INCLUDED
 
 //------------------------------------------------------------------------
-#ifndef FRAMEPRO_ENABLED
-	// *** enable/disable FramePro here
-	//@EPIC BEGIN: Only enable for engine / game, not external tools
-	#ifdef __UNREAL__
-		#define FRAMEPRO_ENABLED 0
-	#else
-		#define FRAMEPRO_ENABLED 1
-	#endif
-	//@EPIC END
-#endif
+// *** enable/disable FramePro here
+//@EPIC BEGIN: Enable through minimal config file, and enable for engine / game, not external tools
+#include "FramePro/FrameProConfig.h"
+//@EPIC END
 
 //------------------------------------------------------------------------
 // Scroll down for detailed documentation on all of these macros.

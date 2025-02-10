@@ -43,6 +43,7 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Misc/CoreDelegates.h"
 #include "AutoRTFM/AutoRTFM.h"
+#include "FramePro/FrameProProfiler.h"
 
 #if UE_ENABLE_ICU
 	THIRD_PARTY_INCLUDES_START
@@ -69,7 +70,6 @@ static std::atomic<uint32> GNamedEventMarkers(0L);
 #endif
 
 
-#define LOG_NAMED_EVENTS 0
 #if LOG_NAMED_EVENTS
 struct FNameEventEntry
 {
@@ -777,10 +777,24 @@ void FGenericPlatformMisc::LogNameEventStatsInit()
 #endif
 }
 
+#if ENABLE_GENERIC_NAMED_EVENTS
+
+void FGenericPlatformMisc::BeginNamedEventFrame()
+{
+	FGenericPlatformMisc::TickStatNamedEvents();
+#if FRAMEPRO_ENABLED
+	FFrameProProfiler::FrameStart();
+#endif
+}
+
 void FGenericPlatformMisc::BeginNamedEvent(const struct FColor& Color, const ANSICHAR* Text)
 {
 #if UE_EXTERNAL_PROFILING_ENABLED
 	FExternalProfilerTrace::StartScopedEvent(Color, Text);
+#endif
+	StatNamedEvent(Text);
+#if FRAMEPRO_ENABLED
+	FFrameProProfiler::PushEvent(Text);
 #endif
 }
 
@@ -789,6 +803,10 @@ void FGenericPlatformMisc::BeginNamedEvent(const struct FColor& Color, const TCH
 #if UE_EXTERNAL_PROFILING_ENABLED
 	FExternalProfilerTrace::StartScopedEvent(Color, Text);
 #endif
+	StatNamedEvent(Text);
+#if FRAMEPRO_ENABLED
+	FFrameProProfiler::PushEvent(Text);
+#endif
 }
 
 void FGenericPlatformMisc::EndNamedEvent()
@@ -796,7 +814,22 @@ void FGenericPlatformMisc::EndNamedEvent()
 #if UE_EXTERNAL_PROFILING_ENABLED
 	FExternalProfilerTrace::EndScopedEvent();
 #endif
+#if FRAMEPRO_ENABLED
+	FFrameProProfiler::PopEvent();
+#endif
 }
+
+void FGenericPlatformMisc::CustomNamedStat(const TCHAR* Text, float Value, const TCHAR* Graph, const TCHAR* Unit)
+{
+	FRAMEPRO_DYNAMIC_CUSTOM_STAT(TCHAR_TO_WCHAR(Text), Value, TCHAR_TO_WCHAR(Graph), TCHAR_TO_WCHAR(Unit), FRAMEPRO_COLOUR(255,255,255) );
+}
+
+void FGenericPlatformMisc::CustomNamedStat(const ANSICHAR* Text, float Value, const ANSICHAR* Graph, const ANSICHAR* Unit)
+{
+	FRAMEPRO_DYNAMIC_CUSTOM_STAT(Text, Value, Graph, Unit, FRAMEPRO_COLOUR(255,255,255));
+}
+
+#endif // ENABLE_GENERIC_NAMED_EVENTS
 
 bool FGenericPlatformMisc::SetStoredValues(const FString& InStoreId, const FString& InSectionName, const TMap<FString, FString>& InKeyValues)
 {

@@ -5,10 +5,13 @@
 #include "Containers/StringFwd.h"
 #include "CoreFwd.h"
 #include "CoreTypes.h"
+#include "FramePro/FrameProConfig.h"
 #include "HAL/PlatformCrt.h"
 #include "Math/NumericLimits.h"
 #include "Misc/CompressionFlags.h"
 #include "Misc/EnumClassFlags.h"
+#include "ProfilingDebugging/CsvProfilerConfig.h"
+#include "ProfilingDebugging/ExternalProfilerConfig.h"
 
 #if PLATFORM_CPU_X86_FAMILY
 #include <xmmintrin.h> // _mm_prefetch
@@ -43,6 +46,11 @@ class TDelegate;
 #else
 #define UE_DEBUG_BREAK() ((void)(FPlatformMisc::IsDebuggerPresent() && ([] () { UE_DEBUG_BREAK_IMPL(); } (), 1)))
 #endif
+
+// Enable this manually for debugging
+#define LOG_NAMED_EVENTS 0
+
+#define ENABLE_GENERIC_NAMED_EVENTS ((UE_EXTERNAL_PROFILING_ENABLED) || (STATS) || (ENABLE_STATNAMEDEVENTS) || ((CSV_PROFILER_STATS) && !UE_BUILD_SHIPPING) || (LOG_NAMED_EVENTS) || (FRAMEPRO_ENABLED))
 
 /**
  * Available build configurations. Mirorred from UnrealTargetConfiguration.
@@ -874,11 +882,38 @@ struct FGenericPlatformMisc
 
 public:
 
-	/**
-	 * Platform specific function for adding a named event that can be viewed in external tool
-	 */
+#if ENABLE_GENERIC_NAMED_EVENTS
+	/** Indicates the start of a frame for named events, both generic and platform-specific. */
+	static CORE_API void BeginNamedEventFrame();
+	/** Add a named event that can be viewed in external tool, both generic and platform-specific. */
 	static CORE_API void BeginNamedEvent(const struct FColor& Color, const TCHAR* Text);
 	static CORE_API void BeginNamedEvent(const struct FColor& Color, const ANSICHAR* Text);
+	/** Close a named event that can be viewed in external tool, both generic and platform-specific. */
+	static CORE_API void EndNamedEvent();
+	/** Set the value for a named custom stat that can be viewed in external tool, both generic and platform-specific. */
+	static CORE_API void CustomNamedStat(const TCHAR* Text, float Value, const TCHAR* Graph, const TCHAR* Unit);
+	static CORE_API void CustomNamedStat(const ANSICHAR* Text, float Value, const ANSICHAR* Graph, const ANSICHAR* Unit);
+#else
+	FORCEINLINE static void BeginNamedEventFrame()
+	{
+	}
+	FORCEINLINE static void BeginNamedEvent(const struct FColor& Color, const TCHAR* Text)
+	{
+	}
+	FORCEINLINE static void BeginNamedEvent(const struct FColor& Color, const ANSICHAR* Text)
+	{
+	}
+	FORCEINLINE static void EndNamedEvent()
+	{
+	}
+	FORCEINLINE static void CustomNamedStat(const TCHAR* Text, float Value, const TCHAR* Graph, const TCHAR* Unit)
+	{
+	}
+	FORCEINLINE static void CustomNamedStat(const ANSICHAR* Text, float Value, const ANSICHAR* Graph, const ANSICHAR* Unit)
+	{
+	}
+#endif
+
 
 	/**
 	 * Stats logging for named event 
@@ -889,25 +924,11 @@ public:
 	static CORE_API void LogNameEventStatsInit();
 
 	/**
-	 * Platform specific function for closing a named event that can be viewed in external tool
-	 */
-	static CORE_API void EndNamedEvent();
-
-	/** Platform specific function for adding a named custom stat that can be viewed in external tool */
-	static void CustomNamedStat(const TCHAR* Text, float Value, const TCHAR* Graph, const TCHAR* Unit) {}
-	static void CustomNamedStat(const ANSICHAR* Text, float Value, const ANSICHAR* Graph, const ANSICHAR* Unit) {}
-
-	/**
 	 * Profiler enter background events. These are for timing backgrounding. Some platforms have a timeout for this
 	 */
 	static void BeginEnterBackgroundEvent(const TCHAR* Text) {}
 	static void EndEnterBackgroundEvent() {}
 
-
-	/** Indicates the start of a frame for named events */
-	FORCEINLINE static void BeginNamedEventFrame()
-	{
-	}
 
 	/**
 	 * Platform specific function for initializing storage of tagged memory buffers

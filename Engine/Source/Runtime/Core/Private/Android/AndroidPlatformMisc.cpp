@@ -2705,13 +2705,6 @@ bool FAndroidMisc::IsDebuggerPresent()
 
 #if STATS || ENABLE_STATNAMEDEVENTS
 
-void FAndroidMisc::BeginNamedEventFrame()
-{
-#if FRAMEPRO_ENABLED
-	FFrameProProfiler::FrameStart();
-#endif // FRAMEPRO_ENABLED
-}
-
 static void WriteTraceMarkerEvent(const ANSICHAR* Text, int32 TraceMarkerFileDescriptor)
 {
 	if (bUseNativeSystrace)
@@ -2730,36 +2723,19 @@ static void WriteTraceMarkerEvent(const ANSICHAR* Text, int32 TraceMarkerFileDes
 
 void FAndroidMisc::BeginNamedEvent(const struct FColor& Color, const TCHAR* Text)
 {
-#if FRAMEPRO_ENABLED
-	FFrameProProfiler::PushEvent(Text);
-#endif // FRAMEPRO_ENABLED
+	FGenericPlatformMisc::BeginNamedEvent(Color, Text);
 	if (bUseNativeSystrace ? !ATrace_isEnabled() : TraceMarkerFileDescriptor == -1)
 	{
 		return;
 	}
 
 	const int MAX_TRACE_MESSAGE_LENGTH = 256;
-
-	// not static since may be called by different threads
-	ANSICHAR TextBuffer[MAX_TRACE_MESSAGE_LENGTH];
-
-	const TCHAR* SourcePtr = Text;
-	ANSICHAR* WritePtr = TextBuffer;
-	int32 RemainingSpace = MAX_TRACE_MESSAGE_LENGTH;
-	while (*SourcePtr && --RemainingSpace > 0)
-	{
-		*WritePtr++ = static_cast<ANSICHAR>(*SourcePtr++);
-	}
-	*WritePtr = '\0';
-
-	WriteTraceMarkerEvent(TextBuffer, TraceMarkerFileDescriptor);
+	WriteTraceMarkerEvent(StringCast<ANSICHAR, MAX_TRACE_MESSAGE_LENGTH>(Text).Get(), TraceMarkerFileDescriptor);
 }
 
 void FAndroidMisc::BeginNamedEvent(const struct FColor& Color, const ANSICHAR* Text)
 {
-#if FRAMEPRO_ENABLED
-	FFrameProProfiler::PushEvent(Text);
-#endif // FRAMEPRO_ENABLED
+	FGenericPlatformMisc::BeginNamedEvent(Color, Text);
 	if (bUseNativeSystrace ? !ATrace_isEnabled() : TraceMarkerFileDescriptor == -1)
 	{
 		return;
@@ -2770,9 +2746,7 @@ void FAndroidMisc::BeginNamedEvent(const struct FColor& Color, const ANSICHAR* T
 
 void FAndroidMisc::EndNamedEvent()
 {
-#if FRAMEPRO_ENABLED
-	FFrameProProfiler::PopEvent();
-#endif // FRAMEPRO_ENABLED
+	FGenericPlatformMisc::EndNamedEvent();
 	if (bUseNativeSystrace ? !ATrace_isEnabled() : TraceMarkerFileDescriptor == -1)
 	{
 		return;
@@ -2787,16 +2761,6 @@ void FAndroidMisc::EndNamedEvent()
 		const ANSICHAR EventTerminatorChar = 'E';
 		write(TraceMarkerFileDescriptor, &EventTerminatorChar, 1);
 	}
-}
-
-void FAndroidMisc::CustomNamedStat(const TCHAR* Text, float Value, const TCHAR* Graph, const TCHAR* Unit)
-{
-	FRAMEPRO_DYNAMIC_CUSTOM_STAT(TCHAR_TO_WCHAR(Text), Value, TCHAR_TO_WCHAR(Graph), TCHAR_TO_WCHAR(Unit), FRAMEPRO_COLOUR(255,255,255) );
-}
-
-void FAndroidMisc::CustomNamedStat(const ANSICHAR* Text, float Value, const ANSICHAR* Graph, const ANSICHAR* Unit)
-{
-	FRAMEPRO_DYNAMIC_CUSTOM_STAT(Text, Value, Graph, Unit, FRAMEPRO_COLOUR(255,255,255));
 }
 
 #endif // STATS || ENABLE_STATNAMEDEVENTS
