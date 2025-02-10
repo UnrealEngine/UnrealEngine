@@ -1,12 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-
 #pragma once
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Materials/MaterialInstance.h"
 #include "MaterialInstanceDynamic.generated.h"
+
+class UTexture;
+class UTextureCollection;
 
 UCLASS(hidecategories=Object, collapsecategories, BlueprintType, MinimalAPI)
 class UMaterialInstanceDynamic : public UMaterialInstance
@@ -85,6 +87,22 @@ class UMaterialInstanceDynamic : public UMaterialInstance
 	/** Get the current MID texture parameter value, using MPI (to allow access to layer parameters) */
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Get Texture Parameter Value By Info", ScriptName = "GetTextureParameterValueByInfo"), Category = "Rendering|Material")
 	ENGINE_API class UTexture* K2_GetTextureParameterValueByInfo(const FMaterialParameterInfo& ParameterInfo);
+
+	/** Set an MID texture collection parameter value */
+	UFUNCTION(BlueprintCallable, Category="Rendering|Material")
+	ENGINE_API void SetTextureCollectionParameterValue(FName ParameterName, UTextureCollection* Value);
+
+	/** Set an MID texture collection parameter value using MPI (to allow access to layer parameters) */
+	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
+	ENGINE_API void SetTextureCollectionParameterValueByInfo(const FMaterialParameterInfo& ParameterInfo, UTextureCollection* Value);
+
+	/** Get the current MID texture collection parameter value, using MPI (to allow access to layer parameters) */
+	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Get Texture Collection Parameter Value By Info", ScriptName = "GetTextureCollectionParameterValueByInfo"), Category = "Rendering|Material")
+	ENGINE_API UTextureCollection* K2_GetTextureCollectionParameterValueByInfo(const FMaterialParameterInfo& ParameterInfo);
+
+	/** Get the current MID texture collection parameter value */
+	UFUNCTION(BlueprintCallable, meta=(DisplayName = "Get Texture Collection Parameter Value", ScriptName = "GetTextureCollectionParameterValue"), Category="Rendering|Material")
+	ENGINE_API UTextureCollection* K2_GetTextureCollectionParameterValue(FName ParameterName);
 
 	/** Set an MID vector parameter value */
 	UFUNCTION(BlueprintCallable, meta=(Keywords = "SetColorParameterValue"), Category="Rendering|Material")

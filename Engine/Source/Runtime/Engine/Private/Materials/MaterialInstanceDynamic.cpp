@@ -10,6 +10,7 @@
 #include "UObject/Package.h"
 #include "Materials/MaterialInstanceSupport.h"
 #include "Engine/Texture.h"
+#include "Engine/TextureCollection.h"
 #include "Misc/RuntimeErrors.h"
 #include "ObjectCacheEventSink.h"
 
@@ -273,6 +274,30 @@ UTexture* UMaterialInstanceDynamic::K2_GetTextureParameterValueByInfo(const FMat
 	UTexture* Result = NULL;
 	Super::GetTextureParameterValue(ParameterInfo, Result);
 	return Result;
+}
+
+void UMaterialInstanceDynamic::SetTextureCollectionParameterValueByInfo(const FMaterialParameterInfo& ParameterInfo, UTextureCollection* Value)
+{
+	SetTextureCollectionParameterValueInternal(ParameterInfo, Value);
+}
+
+void UMaterialInstanceDynamic::SetTextureCollectionParameterValue(FName ParameterName, UTextureCollection* Value)
+{
+	FMaterialParameterInfo ParameterInfo(ParameterName);
+	SetTextureCollectionParameterValueByInfo(ParameterInfo, Value);
+}
+
+UTextureCollection* UMaterialInstanceDynamic::K2_GetTextureCollectionParameterValueByInfo(const FMaterialParameterInfo& ParameterInfo)
+{
+	UTextureCollection* Result = NULL;
+	Super::GetTextureCollectionParameterValue(ParameterInfo, Result);
+	return Result;
+}
+
+UTextureCollection* UMaterialInstanceDynamic::K2_GetTextureCollectionParameterValue(FName ParameterName)
+{
+	FMaterialParameterInfo ParameterInfo(ParameterName);
+	return K2_GetTextureCollectionParameterValueByInfo(ParameterInfo);
 }
 
 void UMaterialInstanceDynamic::SetFontParameterValue(const FMaterialParameterInfo& ParameterInfo,class UFont* FontValue,int32 FontPage)
