@@ -1426,7 +1426,7 @@ BOOL Detoured_CopyFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, LPP
 		return res;
 
 	bool deleteOnClose = res == false; // If failing to copy we set deleteOnClose
-	Rpc_UpdateCloseHandle(newToName.data, closeId, deleteOnClose, L"", 0, 0, true);
+	Rpc_UpdateCloseHandle(newToName.data, closeId, deleteOnClose, L"", {}, 0, true);
 
 	return res;
 }
@@ -1483,7 +1483,7 @@ BOOL Detoured_CreateHardLinkW(LPCWSTR lpFileName, LPCWSTR lpExistingFileName, LP
 
 	// We need to report the new file that has been added (and we must do it _after_ it has been copied
 	if (closeId)
-		Rpc_UpdateCloseHandle(newToName.data, closeId, false, L"", 0, 0, true);
+		Rpc_UpdateCloseHandle(newToName.data, closeId, false, L"", {}, 0, true);
 
 	return res;
 }

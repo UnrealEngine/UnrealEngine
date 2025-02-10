@@ -563,7 +563,7 @@ void Shared_close(int fd, const TrueClose& trueClose)
 	if (--fo->refCount)
 		return;
 
-	u64 mappingHandle = 0;
+	FileMappingHandle mappingHandle;
 	u64 mappingWritten = 0;
 	FileInfo& fi = *fo->fileInfo;
 	const tchar* path = fi.name;
@@ -2676,7 +2676,7 @@ namespace uba
 				if (!fo->closeId)
 					continue;
 				TRUE_WRAPPER(close)(kv.first);
-				u64 mappingHandle = 0;
+				FileMappingHandle mappingHandle;
 				u64 mappingWritten = 0;
 				FileInfo& fi = *fo->fileInfo;
 				const tchar* path = fi.name;

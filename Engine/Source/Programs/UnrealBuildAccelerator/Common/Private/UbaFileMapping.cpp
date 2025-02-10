@@ -65,7 +65,7 @@ namespace uba
 	{
 		ExtendedTimerScope ts(KernelStats::GetCurrent().createFileMapping);
 #if PLATFORM_WINDOWS
-		return { InternalCreateFileMappingW(logger, INVALID_HANDLE_VALUE, flProtect, (DWORD)ToHigh(maxSize), ToLow(maxSize), name, hint) };
+		return { 0, InternalCreateFileMappingW(logger, INVALID_HANDLE_VALUE, flProtect, (DWORD)ToHigh(maxSize), ToLow(maxSize), name, hint) };
 #else
 		UBA_ASSERT(!name);
 		UBA_ASSERT((flProtect & (~u32(PAGE_READWRITE | SEC_RESERVE))) == 0);
@@ -198,7 +198,7 @@ namespace uba
 	{
 		ExtendedTimerScope ts(KernelStats::GetCurrent().createFileMapping);
 #if PLATFORM_WINDOWS
-		return { InternalCreateFileMappingW(logger, asHANDLE(file), protect, (DWORD)ToHigh(maxSize), ToLow(maxSize), NULL, hint) };
+		return { 0, InternalCreateFileMappingW(logger, asHANDLE(file), protect, (DWORD)ToHigh(maxSize), ToLow(maxSize), NULL, hint) };
 #else
 		FileMappingHandle h;
 		int fd = asFileDescriptor(file);
@@ -236,7 +236,7 @@ namespace uba
 	{
 		ExtendedTimerScope ts(KernelStats::GetCurrent().mapViewOfFile);
 #if PLATFORM_WINDOWS
-		u8* res = (u8*)::MapViewOfFile(fileMappingObject.handle, desiredAccess, (DWORD)ToHigh(offset), ToLow(offset), bytesToMap);
+		u8* res = (u8*)::MapViewOfFile(fileMappingObject.mh, desiredAccess, (DWORD)ToHigh(offset), ToLow(offset), bytesToMap);
 		if (!res)
 			return nullptr;
 #else
@@ -324,7 +324,9 @@ namespace uba
 		#endif
 
 #if PLATFORM_WINDOWS
-		return CloseHandle(h.handle);
+		if (h.fh)
+			CloseHandle(h.fh);
+		return CloseHandle(h.mh);
 #else
 		if (h.shmFd == -1)
 			return true;
@@ -350,11 +352,14 @@ namespace uba
 #endif
 	}
 
-	bool DuplicateFileMapping(Logger& logger, ProcHandle hSourceProcessHandle, FileMappingHandle hSourceHandle, ProcHandle hTargetProcessHandle, FileMappingHandle* lpTargetHandle, u32 dwDesiredAccess, bool bInheritHandle, u32 dwOptions, const tchar* hint)
+	bool DuplicateFileMapping(Logger& logger, ProcHandle sourceProcessHandle, FileMappingHandle source, ProcHandle targetProcessHandle, FileMappingHandle& targetHandle, u32 dwDesiredAccess, bool bInheritHandle, u32 dwOptions, const tchar* hint)
 	{
 #if PLATFORM_WINDOWS
-		if (!DuplicateHandle((HANDLE)hSourceProcessHandle, hSourceHandle.handle, (HANDLE)hTargetProcessHandle, &lpTargetHandle->handle, dwDesiredAccess, bInheritHandle, dwOptions))
+		if (!DuplicateHandle((HANDLE)sourceProcessHandle, source.mh, (HANDLE)targetProcessHandle, &targetHandle.mh, dwDesiredAccess, bInheritHandle, dwOptions))
 			return false;
+		if (source.fh)
+			if (!DuplicateHandle((HANDLE)sourceProcessHandle, source.fh, (HANDLE)targetProcessHandle, &targetHandle.fh, dwDesiredAccess, bInheritHandle, dwOptions))
+				return false;
 #else
 		UBA_ASSERT(false);
 		if (true)
@@ -364,9 +369,9 @@ namespace uba
 		#if UBA_DEBUG_FILE_MAPPING
 		{
 			SCOPED_WRITE_LOCK(g_fileMappingsLock, lock);
-			auto insres = g_fileMappings.try_emplace(lpTargetHandle->handle, hint);(void)insres;
+			auto insres = g_fileMappings.try_emplace(targetHandle.mh, hint);(void)insres;
 			UBA_ASSERT(insres.second);
-			//logger.Info(TC("FILEMAPPING DUPLI: %s %llu (%llu)"), hint, lpTargetHandle->handle, g_fileMappings.size());
+			//logger.Info(TC("FILEMAPPING DUPLI: %s %llu (%llu)"), hint, targetHandle.mh, g_fileMappings.size());
 		}
 		#endif
 
@@ -623,7 +628,7 @@ namespace uba
 			return {};
 
 		FileMappingHandle h;
-		h.handle = (HANDLE)StringToValue(handleStr, handleStrEnd - handleStr);
+		h.mh = (HANDLE)StringToValue(handleStr, handleStrEnd - handleStr);
 		const tchar* mappingOffsetStr = handleStrEnd + 1;
 		u64 mappingOffset = StringToValue(mappingOffsetStr, wcslen(mappingOffsetStr));
 		

@@ -141,6 +141,15 @@ namespace uba
 	#define TStrcat_s wcscat_s
 	#define TStrdup _wcsdup
 	#define UBA_NOINLINE __declspec(noinline)
+	struct FileMappingHandle
+	{
+		bool operator==(const FileMappingHandle& o) const { return mh == o.mh; }
+		bool IsValid() const { return mh != 0; }
+		u64 ToU64() const { return u64(fh) | (u64(mh) << 32); }
+		static FileMappingHandle FromU64(u64 v) { return { (HANDLE)(v & ~0u), (HANDLE)(v >> 32) }; }
+		HANDLE fh = 0;
+		HANDLE mh = 0;
+	};
 #else
 	inline constexpr tchar PathSeparator = '/';
 	inline constexpr tchar NonPathSeparator = '\\';
@@ -172,5 +181,17 @@ namespace uba
 	#define UBA_NOINLINE
     #define ERROR_SUCCESS 0
 	#define DUPLICATE_SAME_ACCESS 0
+	struct FileMappingHandle
+	{
+		FileMappingHandle(int shmFd_ = -1, int lockFd_ = -1, u64 uid_ = ~u64(0)) : shmFd(shmFd_), lockFd(lockFd_), uid(uid_) {};
+		FileMappingHandle(const FileMappingHandle& o) { shmFd = o.shmFd; uid = o.uid; lockFd = o.lockFd; }
+		bool operator==(const FileMappingHandle& o) const { return shmFd == o.shmFd; }
+		bool IsValid() const { return shmFd != -1; }
+		u64 ToU64() const { return uid; }
+		static FileMappingHandle FromU64(u64 v) { UBA_ASSERT(false); return FileMappingHandle(-1, -1, v); }
+		int shmFd;
+		int lockFd;
+		u64 uid;
+	};
 #endif // PLATFORM_WINDOWS
 }

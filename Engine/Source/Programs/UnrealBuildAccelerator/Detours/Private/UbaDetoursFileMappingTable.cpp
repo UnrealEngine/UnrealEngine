@@ -118,7 +118,7 @@ namespace uba
 		return tableOffset;
 	}
 
-	void Rpc_UpdateCloseHandle(const tchar* handleName, u32 closeId, bool deleteOnClose, const tchar* newName, u64 mappingHandle, u64 mappingWritten, bool success)
+	void Rpc_UpdateCloseHandle(const tchar* handleName, u32 closeId, bool deleteOnClose, const tchar* newName, const FileMappingHandle& mappingHandle, u64 mappingWritten, bool success)
 	{
 		u32 directoryTableSize;
 		{
@@ -131,7 +131,7 @@ namespace uba
 			//writer.WriteU32(attributes); // TODO THIS
 			writer.WriteBool(deleteOnClose);
 			writer.WriteBool(success);
-			writer.WriteU64(u64(mappingHandle));
+			writer.WriteU64(mappingHandle.ToU64());
 			writer.WriteU64(mappingWritten);
 			if (*newName)
 			{

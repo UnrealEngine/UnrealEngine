@@ -821,7 +821,7 @@ namespace uba
 		msg.attributes = DefaultAttributes(); // reader.ReadFileAttributes(); TODO
 		msg.deleteOnClose = reader.ReadBool();
 		msg.success = reader.ReadBool();
-		msg.mappingHandle = reader.ReadU64();
+		msg.mappingHandle = FileMappingHandle::FromU64(reader.ReadU64());
 		msg.mappingWritten = reader.ReadU64();
 		msg.newNameKey = reader.ReadStringKey();
 		if (msg.newNameKey != StringKeyZero)
@@ -1335,13 +1335,11 @@ namespace uba
 		StringKey key = reader.ReadStringKey();
 		StringBuffer<> fileName;
 		reader.ReadString(fileName);
-		u64 mappingHandle = reader.ReadU64();
+		FileMappingHandle mappingHandle = FileMappingHandle::FromU64(reader.ReadU64());
 		u64 mappingHandleSize = reader.ReadU64();
 
-		FileMappingHandle source;
-		source.FromU64(mappingHandle);
 		FileMappingHandle newHandle;
-		if (!DuplicateFileMapping(m_session.m_logger, nativeProcessHandle, source, GetCurrentProcessHandle(), &newHandle, 0, false, DUPLICATE_SAME_ACCESS, fileName.data))
+		if (!DuplicateFileMapping(m_session.m_logger, nativeProcessHandle, mappingHandle, GetCurrentProcessHandle(), newHandle, 0, false, DUPLICATE_SAME_ACCESS, fileName.data))
 		{
 			m_session.m_logger.Error(TC("Failed to duplicate handle for temp file (%s)"), fileName.data);
 			return true;
@@ -1694,7 +1692,7 @@ namespace uba
 			payload.cancelEvent = m_cancelEvent.GetHandle();
 			payload.writeEvent = m_writeEvent.GetHandle();
 			payload.readEvent = m_readEvent.GetHandle();
-			payload.communicationHandle = communicationHandle.handle;
+			payload.communicationHandle = communicationHandle.mh;
 			payload.communicationOffset = communicationOffset;
 			payload.rulesIndex = m_startInfo.rules->index;
 			payload.version = ProcessMessageVersion;

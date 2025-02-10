@@ -11,16 +11,7 @@ namespace uba
 	class Logger;
 	class WorkManager;
 
-#if PLATFORM_WINDOWS
-	struct FileMappingHandle
-	{
-		HANDLE handle = 0;
-		bool operator==(const FileMappingHandle& o) const { return handle == o.handle; }
-		bool IsValid() const { return handle != 0; }
-		u64 ToU64() const { return u64(handle); }
-		void FromU64(u64 v) { handle = (HANDLE)v; }
-	};
-#else
+#if !PLATFORM_WINDOWS
 	inline constexpr u32 FILE_MAP_WRITE = 0x0002;
 	inline constexpr u32 FILE_MAP_READ = 0x0004;
 	inline constexpr u32 FILE_MAP_ALL_ACCESS = FILE_MAP_WRITE | FILE_MAP_READ;
@@ -32,19 +23,6 @@ namespace uba
 	#else
 	inline constexpr u32 SHM_MAX_FILENAME = 38;
 	#endif
-
-	struct FileMappingHandle
-	{
-		FileMappingHandle(int shmFd_ = -1, int lockFd_ = -1, u64 uid_ = ~u64(0)) : shmFd(shmFd_), lockFd(lockFd_), uid(uid_) {};
-		FileMappingHandle(const FileMappingHandle& o) { shmFd = o.shmFd; uid = o.uid; lockFd = o.lockFd; }
-		int shmFd;
-		int lockFd;
-		u64 uid;
-		bool operator==(const FileMappingHandle& o) const { return shmFd == o.shmFd; }
-		bool IsValid() const { return shmFd != -1; }
-		u64 ToU64() const { return uid; }
-		void FromU64(u64 v) { UBA_ASSERT(false); uid = v; }
-	};
 #endif
 
 	FileMappingHandle CreateMemoryMappingW(Logger& logger, u32 flProtect, u64 maxSize, const tchar* name, const tchar* hint);
@@ -53,7 +31,7 @@ namespace uba
 	bool MapViewCommit(void* address, u64 size);
 	bool UnmapViewOfFile(Logger& logger, const void* lpBaseAddress, u64 bytesToUnmap, const tchar* hint);
 	bool CloseFileMapping(Logger& logger, FileMappingHandle h, const tchar* hint);
-	bool DuplicateFileMapping(Logger& logger, ProcHandle hSourceProcessHandle, FileMappingHandle hSourceHandle, ProcHandle hTargetProcessHandle, FileMappingHandle* lpTargetHandle, u32 dwDesiredAccess, bool bInheritHandle, u32 dwOptions, const tchar* hint);
+	bool DuplicateFileMapping(Logger& logger, ProcHandle sourceProcessHandle, FileMappingHandle sourceHandle, ProcHandle targetProcessHandle, FileMappingHandle& targetHandle, u32 dwDesiredAccess, bool bInheritHandle, u32 dwOptions, const tchar* hint);
 	void MapMemoryCopy(void* dest, const void* source, u64 size);
 
 	struct MappedView

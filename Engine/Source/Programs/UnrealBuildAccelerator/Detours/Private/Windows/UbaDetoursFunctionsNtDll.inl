@@ -1102,7 +1102,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			UBA_ASSERT(handleStrEnd);
 			return STATUS_UNSUCCESSFUL;
 		}
-		HANDLE mappingHandle = (HANDLE)StringToValue(handleStr, handleStrEnd - handleStr);
+		HANDLE mappingHandle = FileMappingHandle::FromU64(StringToValue(handleStr, handleStrEnd - handleStr)).mh;
 		const wchar_t* mappingOffsetStr = handleStrEnd + 1;
 		u64 mappingOffset = StringToValue(mappingOffsetStr, wcslen(mappingOffsetStr));
 		info.trueFileMapOffset = mappingOffset;
@@ -1149,21 +1149,22 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 					writer.WriteString(fileNameLower);
 					writer.Flush();
 					BinaryReader reader;
-					u64 mappingHandle = reader.ReadU64();
+					FileMappingHandle mappingHandle = FileMappingHandle::FromU64(reader.ReadU64());
 					u64 mappingHandleSize = reader.ReadU64();
 					pcs.Leave();
-					if (mappingHandle)
+					if (mappingHandle.IsValid())
 					{
 						info.memoryFile = new MemoryFile(nullptr, false);
 						MemoryFile& mf = *info.memoryFile;
-						True_DuplicateHandle(g_hostProcess, (HANDLE)mappingHandle, GetCurrentProcess(), &mf.mappingHandle, 0, FALSE, DUPLICATE_SAME_ACCESS);
-						UBA_ASSERTF(mf.mappingHandle, L"DuplicateHandle failed when opening temp file %ls (%u)", fileName.data, GetLastError());
+						HANDLE newHandle = 0;
+						True_DuplicateHandle(g_hostProcess, mappingHandle.mh, GetCurrentProcess(), &newHandle, 0, FALSE, DUPLICATE_SAME_ACCESS);
+						UBA_ASSERTF(newHandle, L"DuplicateHandle failed when opening temp file %ls (%u)", fileName.data, GetLastError());
 						mf.writtenSize = mappingHandleSize;
 						TimerScope ts2(g_kernelStats.mapViewOfFile);
-						mf.baseAddress = (u8*)True_MapViewOfFile(mf.mappingHandle, FILE_MAP_READ | FILE_MAP_ALL_ACCESS, 0, 0, mappingHandleSize);
+						mf.baseAddress = (u8*)True_MapViewOfFile(newHandle, FILE_MAP_READ | FILE_MAP_ALL_ACCESS, 0, 0, mappingHandleSize);
 						UBA_ASSERTF(mf.baseAddress, L"MapViewOfFile failed when opening temp file %ls (%u)", fileName.data, GetLastError());
-						//mf.committedSize = mappingHandleSize;
 						mf.reserveSize = FileTypeMaxSize(fileName, isSystemOrTempFile);
+						mf.mappingHandle.mh = newHandle;
 					}
 					else if (isWrite)
 					{
@@ -1265,7 +1266,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		if (closeId)
 		{
 			info.lastDesiredAccess = lastDesiredAccess;
-			Rpc_UpdateCloseHandle(L"", closeId, false, L"", 0, 0, false);
+			Rpc_UpdateCloseHandle(L"", closeId, false, L"", {}, 0, false);
 		}
 		DEBUG_LOG_TRUE(funcName, L"%ls (%ls) (%ls) -> %ls", isWriteStr, lpFileName, (fileName.data != lpFileName ? fileName.data : L""), ToString(res).data);
 		return res;
@@ -1401,25 +1402,25 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 		return res;
 	}
 
-	HANDLE mappingHandle = 0;
+	FileMappingHandle mappingHandle;
 	u64 mappingWritten = 0;
 	FileInfo& fi = *fo->fileInfo;
 	const wchar_t* path = fi.name;
 	wchar_t temp[512];
-	if (fi.memoryFile)
+	if (MemoryFile* mf = fi.memoryFile)
 	{
 		if (IsWrite(fo->desiredAccess, 0))
 		{
 			// TODO: There are race conditions in this code. There could be other file handles accessing the same piece of memory (allthough unlikely)
-			u64 alignedWritten = AlignUp(fi.memoryFile->writtenSize, 64 * 1024);
-			if (alignedWritten < fi.memoryFile->committedSize)
+			u64 alignedWritten = AlignUp(mf->writtenSize, 64 * 1024);
+			if (alignedWritten < mf->committedSize)
 			{
-				u64 decommitSize = u64(fi.memoryFile->committedSize - alignedWritten);
-				if (fi.memoryFile->isLocalOnly)
+				u64 decommitSize = u64(mf->committedSize - alignedWritten);
+				if (mf->isLocalOnly)
 				{
 #pragma warning(push)
 #pragma warning(disable:6250)
-					if (!::VirtualFree(fi.memoryFile->baseAddress + alignedWritten, decommitSize, MEM_DECOMMIT))
+					if (!::VirtualFree(mf->baseAddress + alignedWritten, decommitSize, MEM_DECOMMIT))
 						ToInvestigate(L"Failed to decommit memory (%u)", GetLastError());
 #pragma warning(pop)
 				}
@@ -1427,25 +1428,25 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 				{
 					// Speculative change. According to stackoverflow (I know) this can hint the system that this memory is not needed anymore.
 					// Building UnrealEditor and friends put huge pressure on committed space and anything that can reduce that is valuable
-					if (!::VirtualUnlock(fi.memoryFile->baseAddress + alignedWritten, decommitSize))
+					if (!::VirtualUnlock(mf->baseAddress + alignedWritten, decommitSize))
 						if (GetLastError() != ERROR_NOT_LOCKED)
 							ToInvestigate(L"Failed to unlock memory (%u)", GetLastError());
 				}
-				fi.memoryFile->committedSize = alignedWritten;
+				mf->committedSize = alignedWritten;
 			}
 		}
 
-		mappingHandle = fi.memoryFile->mappingHandle;
-		mappingWritten = fi.memoryFile->writtenSize;
+		mappingHandle = mf->mappingHandle;
+		mappingWritten = mf->writtenSize;
 
 		u32 orginalNameLen = TStrlen(fi.originalName);
 		if (IsOutputFile(StringView(fi.originalName, orginalNameLen), IsWrite(fo->desiredAccess, 0), fo->deleteOnClose) && !g_rules->IsThrowAway(StringView(fi.originalName, orginalNameLen), g_runningRemote))
 		{
 			// Need to report this file to host so it can be tracked in directory table
-			if (!fi.memoryFile->isReported)
+			if (!mf->isReported)
 			{
 				path = temp;
-				fi.memoryFile->isReported = true;
+				mf->isReported = true;
 				const wchar_t* fileName = fi.originalName;
 				if (!fo->newName.empty())
 					fileName = fo->newName.c_str();
@@ -1479,11 +1480,10 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 				fo->ownsFileInfo = false;
 				fo->newName.clear();
 			}
-
 		}
 		else if (NeedsSharedMemory(fi.originalName) && IsWrite(fo->desiredAccess, 0))
 		{
-			UBA_ASSERT(!fi.memoryFile->isLocalOnly);
+			UBA_ASSERT(!mf->isLocalOnly);
 			StringBuffer<> fixedName;
 			FixPath(fixedName, path);
 
@@ -1493,7 +1493,7 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 			writer.WriteByte(MessageType_CreateTempFile);
 			writer.WriteStringKey(ToStringKeyLower(fixedName));
 			writer.WriteString(fixedName);
-			writer.WriteU64((u64)mappingHandle);
+			writer.WriteU64(mappingHandle.ToU64());
 			writer.WriteU64(mappingWritten);
 			writer.Flush();
 			BinaryReader reader;
@@ -1506,7 +1506,7 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 
 	if (fo->closeId)
 	{
-		Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), (u64)mappingHandle, mappingWritten, true);
+		Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), mappingHandle, mappingWritten, true);
 	}
 	else
 	{

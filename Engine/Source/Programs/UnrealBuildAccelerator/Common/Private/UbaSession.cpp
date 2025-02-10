@@ -2353,11 +2353,11 @@ namespace uba
 			{
 				if (writtenFile.name != msgName)
 				{
-					UBA_ASSERT(msg.mappingHandle == 0 && !writtenFile.mappingHandle.IsValid());
+					UBA_ASSERT(!msg.mappingHandle.IsValid() && !writtenFile.mappingHandle.IsValid());
 					writtenFile.name = msgName;
 				}
 
-				if (!msg.mappingHandle || msg.mappingHandle == writtenFile.originalMappingHandle)
+				if (!msg.mappingHandle.IsValid() || msg.mappingHandle == writtenFile.originalMappingHandle)
 				{
 					if (msg.mappingWritten)
 					{
@@ -2381,7 +2381,7 @@ namespace uba
 			if (!m_runningRemote && HasVfs(startInfo.rootsHandle)) // For posix we write the dependency file directly to disk so we need to update it if vfs is enabled
 			{
 				bool escapeSpaces;
-				if (!msg.mappingHandle && startInfo.rules->ShouldDevirtualizeFile(file.name, escapeSpaces))
+				if (!msg.mappingHandle.IsValid() && startInfo.rules->ShouldDevirtualizeFile(file.name, escapeSpaces))
 				{
 					// TODO: On linux we don't use file mappings for outputs yet.. so we have to open the file and change it
 					FileAccessor readFile(m_logger, name);
@@ -2410,13 +2410,10 @@ namespace uba
 			{
 				writtenFile.name = msgName;
 				FileMappingHandle mappingHandle;
-				if (msg.mappingHandle)
-				{
-					FileMappingHandle source;
-					source.FromU64(msg.mappingHandle);
-					if (!DuplicateFileMapping(m_logger, msg.process.m_nativeProcessHandle, source, GetCurrentProcessHandle(), &mappingHandle, FILE_MAP_READ, false, 0, msgName))
+				if (msg.mappingHandle.IsValid())
+					if (!DuplicateFileMapping(m_logger, msg.process.m_nativeProcessHandle, msg.mappingHandle, GetCurrentProcessHandle(), mappingHandle, FILE_MAP_READ, false, 0, msgName))
 						return m_logger.Error(TC("Failed to duplicate file mapping handle for %s"), name);
-				}
+
 				writtenFile.key = key;
 				writtenFile.mappingHandle = mappingHandle;
 				writtenFile.mappingWritten = msg.mappingWritten;
@@ -3393,14 +3390,12 @@ namespace uba
 
 	bool Session::ExtractSymbolsFromObjectFile(const CloseFileMessage& msg, const tchar* fileName, u64 fileSize)
 	{
-		if (!msg.mappingHandle)
+		if (!msg.mappingHandle.IsValid())
 			return m_logger.Error(TC("Can't extract symbols from obj file that is written directly to disk (%s writing %s)"), msg.process.m_startInfo.application, fileName);
 
-		FileMappingHandle source;
-		source.FromU64(msg.mappingHandle);
 		FileMappingHandle objectFileMappingHandle;
 
-		if (!DuplicateFileMapping(m_logger, msg.process.m_nativeProcessHandle, source, GetCurrentProcessHandle(), &objectFileMappingHandle, FILE_MAP_ALL_ACCESS, false, 0, fileName))
+		if (!DuplicateFileMapping(m_logger, msg.process.m_nativeProcessHandle, msg.mappingHandle, GetCurrentProcessHandle(), objectFileMappingHandle, FILE_MAP_ALL_ACCESS, false, 0, fileName))
 			return m_logger.Error(TC("Failed to duplicate file mapping handle for %s"), fileName);
 		auto ofmh = MakeGuard([&]() { CloseFileMapping(m_logger, objectFileMappingHandle, fileName); });
 

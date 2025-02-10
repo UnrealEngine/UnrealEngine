@@ -858,7 +858,7 @@ namespace uba
 		if (keepMappingInMemory && isPersistentMapping && !localFile.casEntry.mappingHandle.IsValid())
 		{
 			FileMappingHandle mappingHandle2;
-			if (DuplicateFileMapping(m_logger, GetCurrentProcessHandle(), mappingHandle, GetCurrentProcessHandle(), &mappingHandle2, FILE_MAP_READ, false, 0, fileName))
+			if (DuplicateFileMapping(m_logger, GetCurrentProcessHandle(), mappingHandle, GetCurrentProcessHandle(), mappingHandle2, FILE_MAP_READ, false, 0, fileName))
 			{
 				localFile.casEntry.mappingHandle = mappingHandle2;
 				localFile.casEntry.size = fileSize;

@@ -245,6 +245,66 @@ const wchar_t* HandleToName(const DetouredHandle& dh)
 
 BlockAllocator<FileObject>& g_fileObjectAllocator = *new BlockAllocator<FileObject>(g_memoryBlock);
 
+MemoryFile::MemoryFile(u8* data, bool localOnly)
+:	baseAddress(data)
+,	isLocalOnly(localOnly)
+{
+}
+
+MemoryFile::MemoryFile(bool localOnly, u64 reserveSize_, bool isThrowAway_)
+:	isLocalOnly(localOnly)
+,	isThrowAway(isThrowAway_)
+{
+	if (!isThrowAway)
+		Reserve(reserveSize_);
+}
+
+void MemoryFile::Reserve(u64 reserveSize_)
+{
+	UBA_ASSERT(!isThrowAway);
+	reserveSize = reserveSize_;
+	if (isLocalOnly)
+	{
+		baseAddress = (u8*)VirtualAlloc(NULL, reserveSize, MEM_RESERVE, PAGE_READWRITE);
+		if (!baseAddress)
+			FatalError(1354, L"VirtualAlloc failed trying to reserve %llu. (Error code: %u)", reserveSize, GetLastError());
+		mappedSize = reserveSize;
+	}
+	else
+	{
+		HANDLE handle;
+		{
+			mappedSize = 32 * 1024 * 1024;
+			TimerScope ts(g_kernelStats.createFileMapping);
+			handle = True_CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE | SEC_RESERVE, ToHigh(reserveSize), ToLow(reserveSize), NULL);
+			if (!handle)
+				FatalError(1348, L"CreateFileMappingW failed trying to reserve %llu. (Error code: %u)", reserveSize, GetLastError());
+		}
+		TimerScope ts(g_kernelStats.mapViewOfFile);
+		baseAddress = (u8*)True_MapViewOfFile(handle, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, mappedSize);
+		if (!baseAddress)
+			FatalError(1353, L"MapViewOfFile failed trying to map %llu. ReservedSize: %llu (Error code: %u)", mappedSize, reserveSize, GetLastError());
+		mappingHandle = { 0, handle };
+	}
+}
+
+void MemoryFile::Unreserve()
+{
+	if (isLocalOnly)
+	{
+		VirtualFree(baseAddress, 0, MEM_RELEASE);
+	}
+	else
+	{
+		True_UnmapViewOfFile(baseAddress);
+		CloseHandle(mappingHandle.mh);
+		UBA_ASSERT(!mappingHandle.fh);
+		mappingHandle.mh = 0;
+	}
+	baseAddress = nullptr;
+	committedSize = 0;
+}
+
 void MemoryFile::Write(DetouredHandle& handle, LPCVOID lpBuffer, u64 nNumberOfBytesToWrite)
 {
 	u64 newPos = handle.pos + nNumberOfBytesToWrite;
@@ -305,7 +365,7 @@ void MemoryFile::Remap(const DetouredHandle& handle, u64 size)
 	True_UnmapViewOfFile(baseAddress);
 	mappedSize = Min(reserveSize, AlignUp(Max(size, mappedSize * 4), g_pageSize));
 	TimerScope ts(g_kernelStats.mapViewOfFile);
-	baseAddress = (u8*)True_MapViewOfFile(mappingHandle, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, mappedSize);
+	baseAddress = (u8*)True_MapViewOfFile(mappingHandle.mh, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, mappedSize);
 	if (!baseAddress)
 		FatalError(1347, L"MapViewOfFile failed trying to map %llu for %ls. ReservedSize: %llu (Error code: %u)", mappedSize, HandleToName(handle), reserveSize, GetLastError());
 }
@@ -467,7 +527,8 @@ void CloseCaches()
 		if (info.memoryFile && !info.memoryFile->isLocalOnly)
 		{
 			UnmapViewOfFile(info.memoryFile->baseAddress);
-			CloseHandle(info.memoryFile->mappingHandle);
+			CloseHandle(info.memoryFile->mappingHandle.mh);
+			UBA_ASSERT(!info.memoryFile->mappingHandle.fh);
 		}
 		//if (info.memoryFile && info.memoryFile != &g_emptyMemoryFile)
 		//	delete info.memoryFile;
@@ -868,10 +929,10 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		reader.ReadString(applicationBuffer);
 		reader.ReadString(workingDirBuffer);
 
-		directoryTableHandle = (HANDLE)reader.ReadU64();
+		directoryTableHandle = FileMappingHandle::FromU64(reader.ReadU64()).mh;
 		directoryTableSize = reader.ReadU32();
 		directoryTableCount = reader.ReadU32();
-		mappedFileTableHandle = (HANDLE)reader.ReadU64();
+		mappedFileTableHandle = FileMappingHandle::FromU64(reader.ReadU64()).mh;
 		mappedFileTableSize = reader.ReadU32();
 		mappedFileTableCount = reader.ReadU32();
 

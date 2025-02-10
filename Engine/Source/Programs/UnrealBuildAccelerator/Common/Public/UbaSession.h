@@ -365,7 +365,7 @@ namespace uba
 		u32 attributes = 0;
 		bool deleteOnClose = false;
 		bool success = true;
-		u64 mappingHandle = 0;
+		FileMappingHandle mappingHandle;
 		u64 mappingWritten = 0;
 	};
 
@@ -512,7 +512,7 @@ namespace uba
 		TString name;
 		FileMappingHandle mappingHandle;
 		u64 mappingWritten = 0;
-		u64 originalMappingHandle = 0;
+		FileMappingHandle originalMappingHandle;
 		u64 lastWriteTime = 0;
 		u32 attributes = 0;
 	};
