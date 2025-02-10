@@ -89,6 +89,15 @@ void UTextureCollection::PostLoad()
 
 	if (!IsTemplate())
 	{
+		// Make sure all referenced textures are PostLoad-ed before we start accessing them in UpdateResource()
+		for (UTexture* Texture : this->Textures)
+		{
+			if (Texture)
+			{
+				Texture->ConditionalPostLoad();
+			}
+		}
+
 		UpdateResource();
 	}
 }
