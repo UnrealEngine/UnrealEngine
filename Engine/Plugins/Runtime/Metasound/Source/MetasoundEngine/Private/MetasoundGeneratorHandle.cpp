@@ -67,12 +67,12 @@ namespace Metasound
 			}
 			
 			// Listen for the source creating a new generator
-			Handle->GeneratorCreatedDelegateHandle = Source->OnGeneratorInstanceCreated.AddSP(
+			Handle->GeneratorCreatedDelegateHandle = Source->OnGeneratorInstanceInfoCreated.AddSP(
 				Handle,
 				&FMetasoundGeneratorHandle::HandleGeneratorCreated);
 
 			// Listen for the generator being destroyed
-			Handle->GeneratorDestroyedDelegateHandle = Source->OnGeneratorInstanceDestroyed.AddSP(
+			Handle->GeneratorDestroyedDelegateHandle = Source->OnGeneratorInstanceInfoDestroyed.AddSP(
 				Handle,
 				&FMetasoundGeneratorHandle::HandleGeneratorDestroyed);
 
@@ -598,19 +598,15 @@ namespace Metasound
 		}		
 	}
 
-	void FMetasoundGeneratorHandle::HandleGeneratorCreated(
-		const uint64 InAudioComponentId,
-		TSharedPtr<FMetasoundGenerator> InGenerator)
+	void FMetasoundGeneratorHandle::HandleGeneratorCreated(const FGeneratorInstanceInfo& GeneratorInfo)
 	{
 		METASOUND_LLM_SCOPE;
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetasoundGeneratorHandle::HandleGeneratorCreated);
-		
-		check(InAudioComponentId != INDEX_NONE);
 					
-		if (InAudioComponentId == GetAudioComponentId())
+		if (GeneratorInfo.AudioComponentID == GetAudioComponentId())
 		{
 			// Set the generator on the game thread. We grab a weak pointer in case this gets destroyed while we wait.
-			ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakThis = AsWeak(), WeakGenerator = InGenerator.ToWeakPtr()]()
+			ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakThis = AsWeak(), WeakGenerator = GeneratorInfo.Generator]()
 			{
 				if (const TSharedPtr<FMetasoundGeneratorHandle> PinnedThis = WeakThis.Pin())
 				{
@@ -620,16 +616,12 @@ namespace Metasound
 		}
 	}
 
-	void FMetasoundGeneratorHandle::HandleGeneratorDestroyed(
-		const uint64 InAudioComponentId,
-		TSharedPtr<FMetasoundGenerator>)
+	void FMetasoundGeneratorHandle::HandleGeneratorDestroyed(const FGeneratorInstanceInfo& GeneratorInfo)
 	{
 		METASOUND_LLM_SCOPE;
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetasoundGeneratorHandle::HandleGeneratorDestroyed);
-		
-		check(InAudioComponentId != INDEX_NONE);
 
-		if (InAudioComponentId == GetAudioComponentId())
+		if (GeneratorInfo.AudioComponentID == GetAudioComponentId())
 		{
 			// Unset the generator on the game thread. We grab a weak pointer in case this gets destroyed while we wait.
 			ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakThis = AsWeak()]()

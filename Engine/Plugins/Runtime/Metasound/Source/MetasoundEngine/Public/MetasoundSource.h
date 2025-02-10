@@ -62,11 +62,20 @@ namespace Metasound
 		using FCookedQualitySettings = FMetaSoundQualitySettings;
 	} // namespace SourcePrivate
 
+	struct FGeneratorInstanceInfo
+	{
+		uint64 AudioComponentID;
+		uint64 InstanceID;
+		TWeakPtr<FMetasoundGenerator> Generator;
+	};
 } // namespace Metasound
 
 
+UE_DEPRECATED(5.6, "Use FGeneratorInstanceInfoDelegate instead.")
 DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnGeneratorInstanceCreated, uint64, TSharedPtr<Metasound::FMetasoundGenerator>);
+UE_DEPRECATED(5.6, "Use FGeneratorInstanceInfoDelegate instead.")
 DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnGeneratorInstanceDestroyed, uint64, TSharedPtr<Metasound::FMetasoundGenerator>);
+DECLARE_TS_MULTICAST_DELEGATE_OneParam(FGeneratorInstanceInfoDelegate, const Metasound::FGeneratorInstanceInfo&);
 
 /**
  * This Metasound type can be played as an audio source.
@@ -272,11 +281,32 @@ public:
 	virtual bool IsOneShot() const override;
 	virtual bool EnableSubmixSendsOnPreview() const override { return true; }
 
+	/**
+	 * Attempt to get a generator for a given AudioComponentID.
+	 * You should only pass a valid AudioComponentID.
+	 * If the ID is set to INDEX_NONE, e.g. from using FAudioDevice::PlaySoundAtLocation, use GetGeneratorForInstanceID instead.
+	 * @param ComponentId The ID of the AudioComponent you want the generator from.
+	 * @return A generator if it exists. A null weak pointer otherwise.
+	 */
 	TWeakPtr<Metasound::FMetasoundGenerator> GetGeneratorForAudioComponent(uint64 ComponentId) const;
+
+	/**
+	 * Attempt to get a generator for a given InstanceID.
+	 * Use Audio::GetTransmitterID to construct an appropriate InstanceID.
+	 * @param InstanceId The hash of the ComponentID, WaveInstanceHash and the ActiveSound Play Order
+	 * @return A generator if it exists. A null weak pointer otherwise.
+	 */
+	TWeakPtr<Metasound::FMetasoundGenerator> GetGeneratorForInstanceID(uint64 InstanceId) const;
 	bool IsDynamic() const;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "Use OnGeneratorInstanceInfoCreated instead.")
 	FOnGeneratorInstanceCreated OnGeneratorInstanceCreated;
+	UE_DEPRECATED(5.6, "Use OnGeneratorInstanceInfoDestroyed instead.")
 	FOnGeneratorInstanceDestroyed OnGeneratorInstanceDestroyed;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	FGeneratorInstanceInfoDelegate OnGeneratorInstanceInfoCreated;
+	FGeneratorInstanceInfoDelegate OnGeneratorInstanceInfoDestroyed;
 	Metasound::FOperatorSettings GetOperatorSettings(Metasound::FSampleRate InDeviceSampleRate) const;
 
 	virtual const FMetasoundFrontendDocument& GetConstDocument() const override;
@@ -333,8 +363,8 @@ private:
 	Metasound::FMetasoundEnvironment CreateEnvironment(const Audio::FParameterTransmitterInitParams& InParams) const;
 
 	mutable FCriticalSection GeneratorMapCriticalSection;
-	TSortedMap<uint64, TWeakPtr<Metasound::FMetasoundGenerator>> Generators;
-	void TrackGenerator(uint64 Id, TSharedPtr<Metasound::FMetasoundGenerator> Generator);
+	TArray<Metasound::FGeneratorInstanceInfo> Generators;
+	void TrackGenerator(Metasound::FGeneratorInstanceInfo&& GeneratorInfo);
 	void ForgetGenerator(ISoundGeneratorPtr Generator);
 
 	static FRuntimeInput CreateRuntimeInput(const Metasound::Frontend::IDataTypeRegistry& Registry, const FMetasoundFrontendClassInput& Input, bool bCreateUObjectProxies);

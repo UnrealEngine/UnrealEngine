@@ -20,6 +20,7 @@ namespace Metasound
 {
 	class FMetasoundGenerator;
 	struct FVertexInterfaceChange;
+	struct FGeneratorInstanceInfo;
 }
 
 DECLARE_DYNAMIC_DELEGATE_TwoParams(FOnMetasoundOutputValueChanged, FName, OutputName, const FMetaSoundOutput&, Output);
@@ -250,10 +251,10 @@ namespace Metasound
 		/**
 		 * Delegate management
 		 */
-		void HandleGeneratorCreated(uint64 InAudioComponentId, TSharedPtr<FMetasoundGenerator> Generator);
+		void HandleGeneratorCreated(const FGeneratorInstanceInfo& GeneratorInfo);
 		FDelegateHandle GeneratorCreatedDelegateHandle;
 
-		void HandleGeneratorDestroyed(uint64 InAudioComponentId, TSharedPtr<FMetasoundGenerator> Generator);
+		void HandleGeneratorDestroyed(const FGeneratorInstanceInfo& GeneratorInfo);
 		FDelegateHandle GeneratorDestroyedDelegateHandle;
 
 		void HandleGeneratorGraphSet();

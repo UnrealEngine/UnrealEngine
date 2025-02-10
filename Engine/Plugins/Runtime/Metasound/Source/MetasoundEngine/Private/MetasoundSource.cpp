@@ -1100,7 +1100,8 @@ ISoundGeneratorPtr UMetaSoundSource::CreateSoundGenerator(const FSoundGeneratorI
 
 	if (Generator.IsValid())
 	{
-		TrackGenerator(InParams.AudioComponentId, Generator);
+		FGeneratorInstanceInfo Info = FGeneratorInstanceInfo(InParams.AudioComponentId, InParams.InstanceID, Generator);
+		TrackGenerator(MoveTemp(Info));
 	}
 
 	return ISoundGeneratorPtr(Generator);
@@ -1598,11 +1599,14 @@ const TArray<Metasound::FVertexName>& UMetaSoundSource::GetOutputAudioChannelOrd
 	}
 }
 
-void UMetaSoundSource::TrackGenerator(uint64 Id, TSharedPtr<Metasound::FMetasoundGenerator> Generator)
+void UMetaSoundSource::TrackGenerator(Metasound::FGeneratorInstanceInfo&& GeneratorInfo)
 {
 	FScopeLock GeneratorMapLock(&GeneratorMapCriticalSection);
-	Generators.Add(Id, Generator);
-	OnGeneratorInstanceCreated.Broadcast(Id, Generator);
+	Generators.Add(MoveTemp(GeneratorInfo));
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	OnGeneratorInstanceCreated.Broadcast(Generators.Last().AudioComponentID, Generators.Last().Generator.Pin());
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	OnGeneratorInstanceInfoCreated.Broadcast(Generators.Last());
 }
 
 void UMetaSoundSource::ForgetGenerator(ISoundGeneratorPtr Generator)
@@ -1610,29 +1614,50 @@ void UMetaSoundSource::ForgetGenerator(ISoundGeneratorPtr Generator)
 	using namespace Metasound;
 	FMetasoundGenerator* AsMetasoundGenerator = static_cast<FMetasoundGenerator*>(Generator.Get());
 	FScopeLock GeneratorMapLock(&GeneratorMapCriticalSection);
-	for (auto It = Generators.begin(); It != Generators.end(); ++It)
+	const uint32 Index = Generators.IndexOfByPredicate([AsMetasoundGenerator](const FGeneratorInstanceInfo& GeneratorInfo)
 	{
-		if ((*It).Value.HasSameObject(AsMetasoundGenerator))
-		{
-			OnGeneratorInstanceDestroyed.Broadcast((*It).Key, StaticCastSharedPtr<Metasound::FMetasoundGenerator>(Generator));
-			Generators.Remove((*It).Key);
-			return;
-		}
+		return GeneratorInfo.Generator.HasSameObject(AsMetasoundGenerator);
+	});
+	if (Index != INDEX_NONE)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		OnGeneratorInstanceDestroyed.Broadcast(Generators[Index].AudioComponentID, Generators[Index].Generator.Pin());
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		OnGeneratorInstanceInfoDestroyed.Broadcast(Generators[Index]);
+		Generators.RemoveAtSwap(Index);
 	}
 }
 
 TWeakPtr<Metasound::FMetasoundGenerator> UMetaSoundSource::GetGeneratorForAudioComponent(uint64 ComponentId) const
 {
 	using namespace Metasound;
+	check(ComponentId != INDEX_NONE)
 	FScopeLock GeneratorMapLock(&GeneratorMapCriticalSection);
-	const TWeakPtr<FMetasoundGenerator>* Result = Generators.Find(ComponentId);
-	if (!Result)
+	const FGeneratorInstanceInfo* GeneratorInfo = Generators.FindByPredicate([ComponentId](const FGeneratorInstanceInfo& Info)
 	{
-		return TWeakPtr<FMetasoundGenerator>(nullptr);
+		return Info.AudioComponentID == ComponentId;
+	});
+	if (GeneratorInfo != nullptr)
+	{
+		return GeneratorInfo->Generator;
 	}
-	return *Result;
+	return TWeakPtr<FMetasoundGenerator>(nullptr);
 }
 
+TWeakPtr<Metasound::FMetasoundGenerator> UMetaSoundSource::GetGeneratorForInstanceID(uint64 InstanceId) const
+{
+	using namespace Metasound;
+	FScopeLock GeneratorMapLock(&GeneratorMapCriticalSection);
+	const FGeneratorInstanceInfo* GeneratorInfo = Generators.FindByPredicate([InstanceId](const FGeneratorInstanceInfo& Info)
+	{
+		return Info.InstanceID == InstanceId;
+	});
+	if (GeneratorInfo != nullptr)
+	{
+		return GeneratorInfo->Generator;
+	}
+	return TWeakPtr<FMetasoundGenerator>(nullptr);
+}
 
 bool UMetaSoundSource::IsDynamic() const
 {
