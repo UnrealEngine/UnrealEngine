@@ -54,7 +54,7 @@ TConstArrayView<const UScriptStruct*> FTypedElementWidgetConstructor::GetAdditio
 }
 
 FString FTypedElementWidgetConstructor::CreateWidgetDisplayName(
-	IEditorDataStorageProvider* DataStorage, RowHandle Row) const
+	IEditorDataStorageProvider* DataStorage, UE::Editor::DataStorage::RowHandle Row) const
 {
 	switch (MatchedColumnTypes.Num())
 	{
@@ -106,7 +106,7 @@ FString FTypedElementWidgetConstructor::CreateWidgetDisplayName(
 }
 
 TSharedPtr<SWidget> FTypedElementWidgetConstructor::ConstructFinalWidget(
-	RowHandle Row,
+	UE::Editor::DataStorage::RowHandle Row,
 	IEditorDataStorageProvider* DataStorage,
 	IEditorDataStorageUiProvider* DataStorageUi,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
@@ -151,7 +151,7 @@ TSharedPtr<SWidget> FTypedElementWidgetConstructor::ConstructFinalWidget(
 }
 
 TSharedPtr<SWidget> FTypedElementWidgetConstructor::Construct(
-	RowHandle Row,
+	UE::Editor::DataStorage::RowHandle Row,
 	IEditorDataStorageProvider* DataStorage,
 	IEditorDataStorageUiProvider* DataStorageUi,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
@@ -189,7 +189,7 @@ TSharedPtr<SWidget> FTypedElementWidgetConstructor::CreateWidget(
 	return CreateWidget(Arguments);
 }
 
-bool FTypedElementWidgetConstructor::SetColumns(IEditorDataStorageProvider* DataStorage, RowHandle Row)
+bool FTypedElementWidgetConstructor::SetColumns(IEditorDataStorageProvider* DataStorage, UE::Editor::DataStorage::RowHandle Row)
 {
 	return true;
 }
@@ -214,13 +214,13 @@ FString FTypedElementWidgetConstructor::DescribeColumnType(const UScriptStruct* 
 bool FTypedElementWidgetConstructor::FinalizeWidget(
 	IEditorDataStorageProvider* DataStorage,
 	IEditorDataStorageUiProvider* DataStorageUi,
-	RowHandle Row,
+	UE::Editor::DataStorage::RowHandle Row,
 	const TSharedPtr<SWidget>& Widget)
 {
 	return true;
 }
 
-void FTypedElementWidgetConstructor::AddDefaultWidgetColumns(RowHandle Row, IEditorDataStorageProvider* DataStorage) const
+void FTypedElementWidgetConstructor::AddDefaultWidgetColumns(UE::Editor::DataStorage::RowHandle Row, IEditorDataStorageProvider* DataStorage) const
 {
 	const FString WidgetLabel(CreateWidgetDisplayName(DataStorage, Row));
 	DataStorage->AddColumn(Row, FTypedElementLabelColumn{.Label = WidgetLabel} );
@@ -239,7 +239,8 @@ void FTypedElementWidgetConstructor::AddDefaultWidgetColumns(RowHandle Row, IEdi
 	}
 }
 
-FTypedElementWidgetConstructor::RowHandle FTypedElementWidgetConstructor::GetTargetRow(IEditorDataStorageProvider* DataStorage, RowHandle WidgetRow) const
+UE::Editor::DataStorage::RowHandle FTypedElementWidgetConstructor::GetTargetRow(
+	IEditorDataStorageProvider* DataStorage, UE::Editor::DataStorage::RowHandle WidgetRow) const
 {
 	using namespace UE::Editor::DataStorage;
 	RowHandle TargetRow = InvalidRowHandle;
@@ -267,7 +268,7 @@ TSharedPtr<SWidget> FSimpleWidgetConstructor::CreateWidget(IEditorDataStoragePro
 	return nullptr;
 }
 
-bool FSimpleWidgetConstructor::SetColumns(IEditorDataStorageProvider* DataStorage, RowHandle Row)
+bool FSimpleWidgetConstructor::SetColumns(IEditorDataStorageProvider* DataStorage, UE::Editor::DataStorage::RowHandle Row)
 {
 	return FTypedElementWidgetConstructor::SetColumns(DataStorage, Row);
 }
@@ -279,13 +280,13 @@ TSharedPtr<SWidget> FSimpleWidgetConstructor::CreateWidget(const UE::Editor::Dat
 }
 
 bool FSimpleWidgetConstructor::FinalizeWidget(IEditorDataStorageProvider* DataStorage, IEditorDataStorageUiProvider* DataStorageUi,
-	RowHandle Row, const TSharedPtr<SWidget>& Widget)
+	UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget)
 {
 	// This function is not needed anymore and only exists so derived classes cannot derive from it anymore
 	return true;
 }
 
-TSharedPtr<SWidget> FSimpleWidgetConstructor::Construct(RowHandle WidgetRow, IEditorDataStorageProvider* DataStorage,
+TSharedPtr<SWidget> FSimpleWidgetConstructor::Construct(UE::Editor::DataStorage::RowHandle WidgetRow, IEditorDataStorageProvider* DataStorage,
 	IEditorDataStorageUiProvider* DataStorageUi, const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	const UE::Editor::DataStorage::RowHandle TargetRow = GetTargetRow(DataStorage, WidgetRow);

@@ -40,7 +40,7 @@ public:
 		IEditorDataStorageProvider* DataStorage, UE::Editor::DataStorage::RowHandle Row) const override;
 
 	virtual TSharedPtr<SWidget> ConstructFinalWidget(
-		RowHandle Row, /** The row the widget will be stored in. */
+		UE::Editor::DataStorage::RowHandle Row, /** The row the widget will be stored in. */
 		IEditorDataStorageProvider* DataStorage,
 		IEditorDataStorageUiProvider* DataStorageUi,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;

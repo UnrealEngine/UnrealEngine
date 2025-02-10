@@ -36,7 +36,7 @@ public:
 	virtual TSharedPtr<SWidget> CreateWidget(
 		IEditorDataStorageProvider* DataStorage,
 		IEditorDataStorageUiProvider* DataStorageUi,
-		RowHandle TargetRow,
-		RowHandle WidgetRow, 
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow, 
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 };

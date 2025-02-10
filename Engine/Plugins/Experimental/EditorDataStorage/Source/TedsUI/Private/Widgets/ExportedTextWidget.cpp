@@ -163,8 +163,8 @@ FString FExportedTextWidgetConstructor::CreateWidgetDisplayName(IEditorDataStora
 	}
 }
 
-TSharedPtr<SWidget> FExportedTextWidgetConstructor::ConstructFinalWidget(RowHandle Row, IEditorDataStorageProvider* DataStorage,
-	IEditorDataStorageUiProvider* DataStorageUi, const UE::Editor::DataStorage::FMetaDataView& Arguments)
+TSharedPtr<SWidget> FExportedTextWidgetConstructor::ConstructFinalWidget(UE::Editor::DataStorage::RowHandle Row, 
+	IEditorDataStorageProvider* DataStorage, IEditorDataStorageUiProvider* DataStorageUi, const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	FTypedElementScriptStructTypeInfoColumn& TypeInfoColumn = *DataStorage->GetColumn<FTypedElementScriptStructTypeInfoColumn>(Row);
 
