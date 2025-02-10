@@ -31,12 +31,12 @@ FText UK2Node_PlayMontageOnMoverActor::GetMenuCategory() const
 	return LOCTEXT("PlayMontageCategory", "Animation|Montage");
 }
 
+static const FName NAME_OnNotifyBegin = "OnNotifyBegin";
+static const FName NAME_OnNotifyEnd = "OnNotifyEnd";
+
 void UK2Node_PlayMontageOnMoverActor::GetPinHoverText(const UEdGraphPin& Pin, FString& HoverTextOut) const
 {
 	Super::GetPinHoverText(Pin, HoverTextOut);
-
-	static const FName NAME_OnNotifyBegin = FName(TEXT("OnNotifyBegin"));
-	static const FName NAME_OnNotifyEnd = FName(TEXT("OnNotifyEnd"));
 
 	if (Pin.PinName == NAME_OnNotifyBegin)
 	{

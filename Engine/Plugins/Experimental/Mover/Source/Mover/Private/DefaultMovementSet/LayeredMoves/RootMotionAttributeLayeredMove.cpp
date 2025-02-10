@@ -27,6 +27,11 @@ FAutoConsoleVariable CVarDisableRootMotionAttrContributions(
 
 #endif	// !UE_BUILD_SHIPPING
 
+
+static const FName RootMotionAttributeName = "RootMotionDelta";
+static const UE::Anim::FAttributeId RootMotionAttributeId = { RootMotionAttributeName, FCompactPoseBoneIndex(0) };
+
+
 FLayeredMove_RootMotionAttribute::FLayeredMove_RootMotionAttribute()
 {
 	DurationMs = -1.f;
@@ -62,8 +67,6 @@ bool FLayeredMove_RootMotionAttribute::GenerateMove(const FMoverTickStartData& S
 		if (Mesh)
 		{
 			// TODO: support options for different interpretations, such as velocity
-			static const FName RootMotionAttributeName = "RootMotionDelta";
-			static const UE::Anim::FAttributeId RootMotionAttributeId = { RootMotionAttributeName, FCompactPoseBoneIndex(0) };
 
 			if (const FTransformAnimationAttribute* RootMotionAttribute = Mesh->GetCustomAttributes().Find<FTransformAnimationAttribute>(RootMotionAttributeId))
 			{
