@@ -337,7 +337,12 @@ namespace UE::MLDeformer
 
 		// Tell the editor we use this model now.
 		TSharedPtr<FMLDeformerEditorModel> NewModel = TSharedPtr<FMLDeformerEditorModel>(EditorModel);
-		NewModel->CopyBaseSettingsFromModel(ActiveModel.Get());
+
+		if (ActiveModel)
+		{
+			NewModel->CopyBaseSettingsFromModel(ActiveModel.Get());
+		}
+
 		NewModel->GetModel()->InitVertexMap();
 		NewModel->GetModel()->InitGPUData();
 
