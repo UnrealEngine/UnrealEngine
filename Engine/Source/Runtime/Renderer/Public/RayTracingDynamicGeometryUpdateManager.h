@@ -71,11 +71,8 @@ public:
 	UE_DEPRECATED(5.5, "Use AddDynamicGeometryUpdatePass instead which allocates scratch buffer internally.")
 	RENDERER_API uint32 ComputeScratchBufferSize();
 
+	RENDERER_API void Update(const FViewInfo& View);
 private:
-
-	// Prepares DispatchCommands and BuildParams and returns the number of bytes needed for scratch buffer
-	uint32 Update();
-
 	FCriticalSection RTGeometriesToUpdateCS;
 	TMap<FRayTracingGeometry*, EAccelerationStructureBuildMode> RTGeometriesToUpdate;
 
@@ -107,6 +104,8 @@ private:
 	// Generation ID when the shared vertex buffers have been reset. The current generation ID is stored in the FRayTracingGeometry to keep track
 	// if the vertex buffer data is still valid for that frame - validated before generation the TLAS
 	int64 SharedBufferGenerationID = 0;
+
+	uint32 ScratchBufferSize = 0;
 };
 
 UE_DEPRECATED(5.6, "Use FRayTracingDynamicGeometryUpdateManager instead of FRayTracingDynamicGeometryCollection");

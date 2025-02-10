@@ -886,6 +886,8 @@ bool FDeferredShadingSceneRenderer::DispatchRayTracingWorldUpdates(FRDGBuilder& 
 	FRayTracingDynamicGeometryUpdateManager* DynamicGeometryUpdateManager = (FRayTracingDynamicGeometryUpdateManager*)Scene->GetRayTracingDynamicGeometryUpdateManager();
 	DynamicGeometryUpdateManager->AddDynamicGeometryUpdatePass(ReferenceView, GraphBuilder, ComputePassFlags, ResourceAccessPipelines, OutDynamicGeometryScratchBuffer);
 
+	((FRayTracingGeometryManager*)GRayTracingGeometryManager)->ResetVisibleGeometries();
+
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, RayTracingScene, "RayTracingScene");
 		RDG_GPU_STAT_SCOPE(GraphBuilder, RayTracingScene);
@@ -1722,7 +1724,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 #if RHI_RAYTRACING
 		// Prepare the scene for rendering this frame.
 		RayTracingScene.Reset(IsRayTracingInstanceDebugDataEnabled(ReferenceView)); // Resets the internal arrays, but does not release any resources.
-		
+
 		if (ViewFamily.EngineShowFlags.PathTracing)
 		{
 			if (ShouldPrepareRayTracingDecals(*Scene, ViewFamily))
@@ -3511,6 +3513,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		// After AddPostProcessingPasses in case of Lumen Visualizations writing to feedback
 		FinishGatheringLumenSurfaceCacheFeedback(GraphBuilder, Views[0], LumenFrameTemporaries);
+
+#if RHI_RAYTRACING
+		RayTracingScene.FinishTracingFeedback(GraphBuilder);
+#endif
 
 		if (ViewFamily.bResolveScene && ViewFamilyTexture)
 		{

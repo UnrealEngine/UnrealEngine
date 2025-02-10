@@ -78,6 +78,10 @@ float3 CalcPrevTranslatedWorldPositionFromGPUSceneInstanceIndex(float3 Translate
 	#define SURFACE_CACHE_ALPHA_MASKING 0
 #endif
 
+#ifndef ENABLE_TRACING_FEEDBACK
+	#define ENABLE_TRACING_FEEDBACK 0
+#endif
+
 // Helper macro to set common entry point for passes that have both inline (CS) and non-inline (RGS) version.
 // Given "name" it will create "nameCS" entry point for compute and "nameRGS" for raygen shader.
 #if LUMEN_HARDWARE_INLINE_RAYTRACING
@@ -131,6 +135,7 @@ struct FRayTracedLightingContext
 #if LUMEN_HARDWARE_INLINE_RAYTRACING
 	StructuredBuffer<FHitGroupRootConstants> HitGroupData;
 	StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata;
+	RWStructuredBuffer<uint> RWInstanceHitCountBuffer;
 #endif // LUMEN_HARDWARE_INLINE_RAYTRACING
 
 	FRayCone RayCone;
@@ -477,6 +482,9 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 			uint bIsAlphaMasked = (HitData.UserData >> 28) & 0x1;
 			Payload.SetIsAlphaMasked(bIsAlphaMasked);
 
+			uint bIsDynamicGeometry = (HitData.UserData >> 27) & 0x1;
+			Payload.SetIsDynamicGeometry(bIsDynamicGeometry);
+
 			Payload.SetFrontFace(TraceResult.bIsFrontFace);
 
 #if PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
@@ -494,6 +502,13 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 			float3 WorldNormal = TraceResult.WorldGeometryNormal;
 #endif // PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
 			Payload.SetWorldNormal(WorldNormal);
+
+#if ENABLE_TRACING_FEEDBACK
+			if (Payload.IsDynamicGeometry())
+			{
+				Context.RWInstanceHitCountBuffer[TraceResult.InstanceIndex] = 1;
+			}			
+#endif
 
 			MinimalRayResult.Bookmark.PackedData = TraceResult.Bookmark;
 		}

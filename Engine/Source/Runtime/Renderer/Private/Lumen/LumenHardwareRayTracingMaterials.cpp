@@ -127,9 +127,11 @@ void FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingUniformBuffer(FV
 	View.LumenHardwareRayTracingUniformBuffer = TUniformBufferRef<FLumenHardwareRayTracingUniformBufferParameters>::CreateUniformBufferImmediate(LumenHardwareRayTracingUniformBufferParameters, UniformBuffer_SingleFrame);
 }
 
-uint32 CalculateLumenHardwareRayTracingUserData(const FRayTracingMeshCommand& MeshCommand)
+uint32 CalculateLumenHardwareRayTracingUserData(const FRayTracingShaderBindingData& RTShaderBinding, const FRayTracingMeshCommand& MeshCommand)
 {
+	const bool bDynamicGeometry = RTShaderBinding.RayTracingGeometry->GetInitializer().bAllowUpdate;
 	return (MeshCommand.MaterialShaderIndex & LUMEN_MATERIAL_SHADER_INDEX_MASK)
+		| (((bDynamicGeometry != 0) & 0x01) << 27)
 		| (((MeshCommand.bAlphaMasked != 0) & 0x01) << 28)
 		| (((MeshCommand.bCastRayTracedShadows != 0) & 0x01) << 29)
 		| (((MeshCommand.bTwoSided != 0) & 0x01) << 30)
@@ -175,7 +177,7 @@ void FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGroupBuffer(F
 						// Only store hit group data for single shader slot for lightwight SBT
 						// NOTE: InstanceContributionToHitGroupIndex stored in instance data is also divided by RAY_TRACING_NUM_SHADER_SLOTS in the shader
 						const uint32 HitGroupIndex = RTShaderBinding.SBTRecordIndex / RAY_TRACING_NUM_SHADER_SLOTS;
-						HitGroupData[HitGroupIndex].UserData = CalculateLumenHardwareRayTracingUserData(MeshCommand);
+						HitGroupData[HitGroupIndex].UserData = CalculateLumenHardwareRayTracingUserData(RTShaderBinding, MeshCommand);
 					}
 				});
 		}
@@ -368,7 +370,7 @@ void FDeferredShadingSceneRenderer::SetupLumenHardwareRaytracingHitGroupBindings
 							Binding.RecordIndex = RTShaderBindingData.SBTRecordIndex + SlotIndex;
 							Binding.Geometry = RTShaderBindingData.RayTracingGeometry;
 							Binding.SegmentIndex = MeshCommand.GeometrySegmentIndex;
-							Binding.UserData = CalculateLumenHardwareRayTracingUserData(MeshCommand);
+							Binding.UserData = CalculateLumenHardwareRayTracingUserData(RTShaderBindingData, MeshCommand);
 							Binding.BindingType = RTShaderBindingData.BindingType;
 
 							if (bRequiresShaderBindings)

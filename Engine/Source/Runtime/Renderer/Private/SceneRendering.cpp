@@ -1089,6 +1089,20 @@ FRDGBufferSRVRef FViewInfo::GetRayTracingSceneLayerViewChecked(ERayTracingSceneL
 	checkf(Result, TEXT("Ray tracing scene SRV is expected to be created at this point."));
 	return Result;
 }
+
+FRDGBufferUAVRef FViewInfo::GetRayTracingInstanceHitCountUAV(FRDGBuilder& GraphBuilder) const
+{
+	check(Family);
+	if (Family->Scene)
+	{
+		if (FScene* Scene = Family->Scene->GetRenderScene())
+		{
+			return Scene->RayTracingScene.GetInstanceHitCountBufferUAV(ERayTracingSceneLayer::Base);
+		}
+	}	
+	return nullptr;
+}
+
 #endif // RHI_RAYTRACING
 
 #if DO_CHECK || USING_CODE_ANALYSIS

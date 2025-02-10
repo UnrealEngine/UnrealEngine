@@ -883,7 +883,7 @@ namespace RayTracing
 						RayTracingScene.NumSegments += Instance.GetMaterials().Num();
 
 						RayTracingInstance.InstanceContributionToHitGroupIndex = SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingSceneLayer::Base);
-						RayTracingScene.AddInstance(RayTracingInstance, ERayTracingSceneLayer::Base, SceneProxy, true);
+						RayTracingScene.AddInstance(RayTracingInstance, ERayTracingSceneLayer::Base, SceneProxy, true, Geometry->GetGeometryHandle());
 					}
 
 					if (bNeedDecalInstance)
@@ -892,7 +892,7 @@ namespace RayTracing
 
 						FRayTracingGeometryInstance DecalRayTracingInstance = RayTracingInstance;
 						DecalRayTracingInstance.InstanceContributionToHitGroupIndex = SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingSceneLayer::Decals);
-						RayTracingScene.AddInstance(MoveTemp(DecalRayTracingInstance), ERayTracingSceneLayer::Decals, SceneProxy, true);
+						RayTracingScene.AddInstance(MoveTemp(DecalRayTracingInstance), ERayTracingSceneLayer::Decals, SceneProxy, true, Geometry->GetGeometryHandle());
 					}
 
 					if (bParallelMeshBatchSetup)
@@ -1537,7 +1537,7 @@ namespace RayTracing
 				{
 					RayTracingScene.NumSegments += SegmentCount;
 					RayTracingInstance.InstanceContributionToHitGroupIndex = RTLODData.SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingSceneLayer::Base);
-					InstanceBatch.InstanceHandle = RayTracingScene.AddInstance(RayTracingInstance, ERayTracingSceneLayer::Base, SceneProxy, false);
+					InstanceBatch.InstanceHandle = RayTracingScene.AddInstance(RayTracingInstance, ERayTracingSceneLayer::Base, SceneProxy, false, RelevantPrimitive.RayTracingGeometry->GetGeometryHandle());
 				}
 
 				InstanceBatch.DecalInstanceHandle = FRayTracingScene::INVALID_INSTANCE_HANDLE;
@@ -1546,7 +1546,7 @@ namespace RayTracing
 					RayTracingScene.NumSegments += SegmentCount;
 					FRayTracingGeometryInstance DecalRayTracingInstance = RayTracingInstance;
 					DecalRayTracingInstance.InstanceContributionToHitGroupIndex = RTLODData.SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingSceneLayer::Decals);
-					InstanceBatch.DecalInstanceHandle = RayTracingScene.AddInstance(MoveTemp(DecalRayTracingInstance), ERayTracingSceneLayer::Decals, SceneProxy, false);
+					InstanceBatch.DecalInstanceHandle = RayTracingScene.AddInstance(MoveTemp(DecalRayTracingInstance), ERayTracingSceneLayer::Decals, SceneProxy, false, RelevantPrimitive.RayTracingGeometry->GetGeometryHandle());
 				}
 
 				for (int32 CommandIndex : RTLODData.CachedMeshCommandIndices)
@@ -1646,8 +1646,10 @@ namespace RayTracing
 					FRayTracingGeometryInstance RayTracingInstance = *RelevantPrimitive.CachedRayTracingInstance;
 					RayTracingInstance.InstanceContributionToHitGroupIndex = RTLODData.SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingSceneLayer::Base);
 					AddDebugRayTracingInstanceFlags(RayTracingInstance.Flags);
-
-					RayTracingScene.SetInstance(CachedStaticInstanceRange, InstanceIndexInRange, MoveTemp(RayTracingInstance), SceneProxy, false);
+					
+					// TODO: verify this
+					const int32 GeometryHandle = RelevantPrimitive.RayTracingGeometry->GetGeometryHandle();
+					RayTracingScene.SetInstance(CachedStaticInstanceRange, InstanceIndexInRange, MoveTemp(RayTracingInstance), SceneProxy, false, GeometryHandle);
 				}
 
 				if (bNeedDecalInstance)
@@ -1658,7 +1660,9 @@ namespace RayTracing
 					DecalRayTracingInstance.InstanceContributionToHitGroupIndex = RTLODData.SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingSceneLayer::Decals);
 					AddDebugRayTracingInstanceFlags(DecalRayTracingInstance.Flags);
 
-					RayTracingScene.SetInstance(CachedStaticDecalInstanceRange, DecalInstanceIndexInRange, MoveTemp(DecalRayTracingInstance), SceneProxy, false);
+					// TODO: verify this
+					const int32 GeometryHandle = RelevantPrimitive.RayTracingGeometry->GetGeometryHandle();
+					RayTracingScene.SetInstance(CachedStaticDecalInstanceRange, DecalInstanceIndexInRange, MoveTemp(DecalRayTracingInstance), SceneProxy, false, GeometryHandle);
 				}
 
 				if (RelevantPrimitive.RelativeVisibleShaderBindingsOffset != INDEX_NONE)

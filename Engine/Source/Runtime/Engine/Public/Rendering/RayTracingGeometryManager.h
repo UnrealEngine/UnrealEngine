@@ -55,6 +55,10 @@ public:
 	ENGINE_API bool IsGeometryGroupReferenced(RayTracing::FGeometryGroupHandle GeometryGroup) const;
 #endif
 
+	ENGINE_API virtual bool IsGeometryVisible(FGeometryHandle GeometryHandle) const override;
+	ENGINE_API virtual void AddVisibleGeometry(FGeometryHandle GeometryHandle) override;
+	ENGINE_API void ResetVisibleGeometries(); // TODO: Temp - is it needed?
+
 private:
 
 	struct FBuildRequest
@@ -188,6 +192,9 @@ private:
 	TArray<FStreamingRequest> StreamingRequests;
 	int32 NumStreamingRequests = 0;
 	int32 NextStreamingRequestIndex = 0;
+
+	// Feedback
+	TSet<int32> VisibleGeometryHandles;
 
 	bool bRenderedFrame = false;
 };

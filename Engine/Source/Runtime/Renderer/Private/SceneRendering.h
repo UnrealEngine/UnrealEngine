@@ -1531,6 +1531,8 @@ public:
 	FRHIRayTracingScene* GetRayTracingSceneChecked(ERayTracingSceneLayer Layer) const; // Soft-deprecated method, use FScene.RayTracingScene instead.
 	FRDGBufferSRVRef GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer Layer) const; // Soft-deprecated method, use FScene.RayTracingScene instead.
 
+	FRDGBufferUAVRef GetRayTracingInstanceHitCountUAV(FRDGBuilder& GraphBuilder) const;
+
 	// Primary pipeline state object to be used with the ray tracing scene for this view.
 	// Material shaders are only available when using this pipeline.
 	FRayTracingPipelineState* RayTracingMaterialPipeline = nullptr;
@@ -1565,6 +1567,7 @@ public:
 
 	bool bHasAnyRayTracingPass = false;
 	bool bHasRayTracingShadows = false;
+	bool bRayTracingFeedbackEnabled = false;
 #endif // RHI_RAYTRACING
 
 	/**

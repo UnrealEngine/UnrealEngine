@@ -29,6 +29,7 @@ RaytracingAccelerationStructure TLAS;
 #if LUMEN_HARDWARE_INLINE_RAYTRACING
 	StructuredBuffer<FHitGroupRootConstants> HitGroupData;
 	StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata;
+	RWStructuredBuffer<uint> RWInstanceHitCountBuffer;
 #endif // LUMEN_HARDWARE_INLINE_RAYTRACING
 
 float MinTraceDistance;
@@ -106,6 +107,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRadiosityHardwareRayTracing)
 #if LUMEN_HARDWARE_INLINE_RAYTRACING
 				Context.HitGroupData = HitGroupData;
 				Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
+				Context.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
 #endif
 
 				Ray.TMax = MaxTraceDistance;

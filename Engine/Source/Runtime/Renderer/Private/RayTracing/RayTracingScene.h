@@ -85,11 +85,11 @@ public:
 	FRayTracingScene();
 	~FRayTracingScene();
 
-	FInstanceHandle AddInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer Layer, const FPrimitiveSceneProxy* Proxy = nullptr, bool bDynamic = false);
+	FInstanceHandle AddInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer Layer, const FPrimitiveSceneProxy* Proxy = nullptr, bool bDynamic = false, int32 GeometryHandle = INDEX_NONE);
 
 	FInstanceRange AllocateInstanceRangeUninitialized(uint32 NumInstances, ERayTracingSceneLayer Layer);
 
-	void SetInstance(FInstanceRange InstanceRange, uint32 InstanceIndexInRange, FRayTracingGeometryInstance Instance, const FPrimitiveSceneProxy* Proxy = nullptr, bool bDynamic = false);
+	void SetInstance(FInstanceRange InstanceRange, uint32 InstanceIndexInRange, FRayTracingGeometryInstance Instance, const FPrimitiveSceneProxy* Proxy = nullptr, bool bDynamic = false, int32 GeometryHandle = INDEX_NONE);
 
 	// Allocates RayTracingSceneRHI and builds various metadata required to create the final scene.
 	// Note: Calling this method is optional as Create() will do it if necessary. However applications may call it on async tasks to improve performance.
@@ -100,6 +100,8 @@ public:
 	void Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FGPUScene* GPUScene, ERDGPassFlags ComputePassFlags);
 
 	void Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags, FRDGBufferRef DynamicGeometryScratchBuffer);
+
+	void FinishTracingFeedback(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute);
 
 	// Resets the instance list and reserves memory for this frame.
 	void Reset(bool bInstanceDebugDataEnabled);
@@ -129,6 +131,9 @@ public:
 
 	// Returns RDG view of a layer. Can only be used on valid ray tracing scene.
 	RENDERER_API FRDGBufferSRVRef GetLayerView(ERayTracingSceneLayer Layer) const;
+
+	// Feedback	
+	RENDERER_API FRDGBufferUAVRef GetInstanceHitCountBufferUAV(ERayTracingSceneLayer Layer) const;
 
 	FRDGBufferRef GetInstanceBuffer(ERayTracingSceneLayer Layer) const { return Layers[uint8(Layer)].InstanceBuffer; }
 
@@ -161,11 +166,13 @@ public:
 	TArray<const FRayTracingGeometry*> GeometriesToBuild;
 
 	bool bNeedsDebugInstanceGPUSceneIndexBuffer = false;
+	bool bTracingFeedbackEnabled = false;
 
 	// Used for transforming to translated world space in which TLAS was built.
 	FVector PreViewTranslation {};
 private:
 	void ReleaseReadbackBuffers();
+	void ReleaseFeedbackReadbackBuffers();
 
 	struct FLayer
 	{
@@ -175,6 +182,13 @@ private:
 
 		FRDGBufferRef InstanceBuffer;
 		FRDGBufferRef BuildScratchBuffer;
+
+		// Feedback		
+		FRDGBufferRef InstanceHitCountBuffer;
+		FRDGBufferUAVRef InstanceHitCountBufferUAV;
+		FRDGBufferRef AccelerationStructureIndexBuffer;
+		FRDGBufferRef GeometryHandleBuffer;
+		TArray<int32> GeometryHandles;
 
 		TRefCountPtr<FRDGPooledBuffer> RayTracingScenePooledBuffer;
 		FRDGBufferRef RayTracingSceneBufferRDG;
@@ -213,9 +227,19 @@ private:
 	bool bInitializationDataBuilt = false;
 	bool bUsedThisFrame = false;
 
-#if STATS
+	struct FFeedbackReadbackData
+	{
+		FRHIGPUBufferReadback* GeometryHandleReadbackBuffer;
+		FRHIGPUBufferReadback* GeometryCountReadbackBuffer;		
+	};
+
 	const uint32 MaxReadbackBuffers = 4;
 
+	TArray<FFeedbackReadbackData> FeedbackReadback;
+	uint32 FeedbackReadbackWriteIndex = 0;
+	uint32 FeedbackReadbackNumPending = 0;
+
+#if STATS
 	TArray<FRHIGPUBufferReadback*> StatsReadbackBuffers;
 	uint32 StatsReadbackBuffersWriteIndex = 0;
 	uint32 StatsReadbackBuffersNumPending = 0;

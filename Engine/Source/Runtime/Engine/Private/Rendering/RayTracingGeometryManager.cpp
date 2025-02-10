@@ -1255,6 +1255,23 @@ void FRayTracingGeometryManager::AddReferencedGeometryGroups(const TSet<RayTraci
 	}
 }
 
+bool FRayTracingGeometryManager::IsGeometryVisible(FGeometryHandle GeometryHandle) const
+{
+	return VisibleGeometryHandles.Contains(GeometryHandle);
+}
+
+
+void FRayTracingGeometryManager::AddVisibleGeometry(FGeometryHandle GeometryHandle)
+{
+	VisibleGeometryHandles.Add(GeometryHandle);
+}
+
+void FRayTracingGeometryManager::ResetVisibleGeometries()
+{
+	// Reset the previous frame handles
+	VisibleGeometryHandles.Empty(VisibleGeometryHandles.Num());
+}
+
 #if DO_CHECK
 bool FRayTracingGeometryManager::IsGeometryReferenced(const FRayTracingGeometry* Geometry) const
 {

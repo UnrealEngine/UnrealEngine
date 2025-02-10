@@ -15,6 +15,11 @@
 #include "LumenVisualize.ush"
 
 #if LUMEN_HARDWARE_RAYTRACING || LUMEN_HARDWARE_INLINE_RAYTRACING
+
+#ifdef ENABLE_TRACING_FEEDBACK
+#undef ENABLE_TRACING_FEEDBACK
+#endif
+
 #include "LumenHardwareRayTracingCommon.ush"
 #endif
 

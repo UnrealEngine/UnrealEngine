@@ -61,6 +61,9 @@ public:
 
 	RENDERCORE_API virtual void PreRender() = 0;
 	RENDERCORE_API virtual void Tick(FRHICommandList& RHICmdList) = 0;
+
+	RENDERCORE_API virtual bool IsGeometryVisible(FGeometryHandle GeometryHandle) const = 0;
+	RENDERCORE_API virtual void AddVisibleGeometry(FGeometryHandle GeometryHandle) = 0;
 };
 
 extern RENDERCORE_API IRayTracingGeometryManager* GRayTracingGeometryManager;

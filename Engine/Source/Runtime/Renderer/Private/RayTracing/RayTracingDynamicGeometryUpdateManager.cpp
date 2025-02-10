@@ -9,6 +9,7 @@
 #include "RenderGraphBuilder.h"
 #include "PSOPrecacheMaterial.h"
 #include "PSOPrecacheValidation.h"
+#include "Rendering/RayTracingGeometryManager.h"
 
 #if RHI_RAYTRACING
 
@@ -18,6 +19,7 @@ DECLARE_GPU_STAT(RayTracingDynamicGeometry);
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("Ray tracing dynamic build primitives"), STAT_RayTracingDynamicBuildPrimitives, STATGROUP_SceneRendering);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Ray tracing dynamic update primitives"), STAT_RayTracingDynamicUpdatePrimitives, STATGROUP_SceneRendering);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Ray tracing dynamic skipped primitives"), STAT_RayTracingDynamicSkippedPrimitives, STATGROUP_SceneRendering);
 
 static int32 GRTDynGeomSharedVertexBufferSizeInMB = 4;
 static FAutoConsoleVariableRef CVarRTDynGeomSharedVertexBufferSizeInMB(
@@ -208,6 +210,8 @@ void FRayTracingDynamicGeometryUpdateManager::Clear()
 
 	DynamicGeometryBuilds.Empty(DynamicGeometryBuilds.Max());
 	DynamicGeometryUpdates.Empty(DynamicGeometryUpdates.Max());
+
+	ScratchBufferSize = 0;
 }
 
 int64 FRayTracingDynamicGeometryUpdateManager::BeginUpdate()
@@ -525,7 +529,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingDynamicGeometryUpdatePassParams, )
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 END_SHADER_PARAMETER_STRUCT()
 
-uint32 FRayTracingDynamicGeometryUpdateManager::Update()
+void FRayTracingDynamicGeometryUpdateManager::Update(const FViewInfo& View)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRayTracingDynamicGeometryUpdateManager::Update);
 
@@ -563,7 +567,7 @@ uint32 FRayTracingDynamicGeometryUpdateManager::Update()
 	const int32 TotalNumGeometryBuilds = DynamicGeometryBuilds.Num() + DynamicGeometryUpdates.Num();
 	if (TotalNumGeometryBuilds == 0)
 	{
-		return 0;
+		return;
 	}
 
 	checkf(DispatchCommands.IsEmpty(), TEXT("DispatchCommands is not empty. Previous frame updates were not dispatched."));
@@ -612,6 +616,12 @@ uint32 FRayTracingDynamicGeometryUpdateManager::Update()
 		{
 			FRHIRayTracingGeometry* RayTracingGeometry = Update.Geometry->GetRHI();
 
+			if (View.bRayTracingFeedbackEnabled && !GRayTracingGeometryManager->IsGeometryVisible(Update.Geometry->GetGeometryHandle()))
+			{
+				INC_DWORD_STAT_BY(STAT_RayTracingDynamicSkippedPrimitives, Update.Geometry->Initializer.TotalPrimitiveCount);
+				continue;
+			}
+
 			Update.Geometry->LastUpdatedFrame = GFrameCounterRenderThread;
 
 			NumUpdatedPrimitives += Update.Geometry->Initializer.TotalPrimitiveCount;
@@ -642,6 +652,12 @@ uint32 FRayTracingDynamicGeometryUpdateManager::Update()
 		{
 			FRHIRayTracingGeometry* RayTracingGeometry = Update.Geometry->GetRHI();
 
+			if (View.bRayTracingFeedbackEnabled && !GRayTracingGeometryManager->IsGeometryVisible(Update.Geometry->GetGeometryHandle()))
+			{
+				INC_DWORD_STAT_BY(STAT_RayTracingDynamicSkippedPrimitives, Update.Geometry->Initializer.TotalPrimitiveCount);
+				continue;
+			}
+
 			Update.Geometry->LastUpdatedFrame = GFrameCounterRenderThread;
 
 			NumUpdatedPrimitives += Update.Geometry->Initializer.TotalPrimitiveCount;
@@ -670,7 +686,7 @@ uint32 FRayTracingDynamicGeometryUpdateManager::Update()
 	INC_DWORD_STAT_BY(STAT_RayTracingDynamicUpdatePrimitives, NumUpdatedPrimitives);
 	INC_DWORD_STAT_BY(STAT_RayTracingDynamicBuildPrimitives, NumBuildPrimitives);
 
-	return BLASScratchSize;
+	ScratchBufferSize = BLASScratchSize;
 }
 
 void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryUpdatePass(const FViewInfo& View, FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags, ERHIPipeline ResourceAccessPipelines, FRDGBufferRef& OutDynamicGeometryScratchBuffer)
@@ -679,8 +695,10 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryUpdatePass(const
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, RayTracingDynamicGeometry, "RayTracingDynamicGeometry");
 	RDG_GPU_STAT_SCOPE(GraphBuilder, RayTracingDynamicGeometry);
 
+	Update(View);
+
 	const uint32 ScratchAlignment = GRHIRayTracingScratchBufferAlignment;
-	const uint32 BLASScratchSize = Update();
+	const uint32 BLASScratchSize = ScratchBufferSize;
 
 	if (BLASScratchSize > 0)
 	{
@@ -848,7 +866,7 @@ void FRayTracingDynamicGeometryUpdateManager::EndUpdate()
 
 uint32 FRayTracingDynamicGeometryUpdateManager::ComputeScratchBufferSize()
 {	
-	return Update();
+	return ScratchBufferSize;
 }
 
 #undef USE_RAY_TRACING_DYNAMIC_GEOMETRY_PARALLEL_COMMAND_LISTS

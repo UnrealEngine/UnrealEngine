@@ -150,6 +150,8 @@ public:
 
 	RENDERCORE_API virtual void InitResource(FRHICommandListBase& RHICmdList) override;
 	RENDERCORE_API virtual void ReleaseResource() override;
+
+	RENDERCORE_API int32 GetGeometryHandle() const { return RayTracingGeometryHandle; }
 protected:
 	RENDERCORE_API void RemoveBuildRequest();
 

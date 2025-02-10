@@ -46,6 +46,7 @@ RaytracingAccelerationStructure TLAS;
 #if LUMEN_HARDWARE_INLINE_RAYTRACING
 	StructuredBuffer<FHitGroupRootConstants> HitGroupData;
 	StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata;
+	RWStructuredBuffer<uint> RWInstanceHitCountBuffer;
 #endif // LUMEN_HARDWARE_INLINE_RAYTRACING
 
 uint HitLightingShadowMode;
@@ -127,6 +128,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenScreenProbeGatherHardwareRayTracing)
 		{
 			Context.HitGroupData = HitGroupData;
 			Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
+			Context.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
 		}
 		#endif
 

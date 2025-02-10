@@ -33,6 +33,7 @@ float3 FarFieldReferencePos;
 #if LUMEN_HARDWARE_INLINE_RAYTRACING
 	StructuredBuffer<FHitGroupRootConstants> HitGroupData;
 	StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata;
+	RWStructuredBuffer<uint> RWInstanceHitCountBuffer;
 #endif
 
 RWTexture2D<uint> RWLightSamples;
@@ -105,6 +106,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 #if LUMEN_HARDWARE_INLINE_RAYTRACING
 		LightingContext.HitGroupData = HitGroupData;
 		LightingContext.RayTracingSceneMetadata = RayTracingSceneMetadata;
+		LightingContext.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
 #endif // LUMEN_HARDWARE_INLINE_RAYTRACING
 
 		LightingContext.InstanceMask = RAY_TRACING_MASK_OPAQUE_SHADOW;

@@ -76,9 +76,20 @@ struct FLumenMinimalPayload : FMinimalPayload
 		return bIsTwoSided;
 	}
 
+	void SetIsDynamicGeometry(uint bIsDynamicGoeometry)
+	{
+		PackedData[MATERIAL_INDEX] = (PackedData[MATERIAL_INDEX] & 0xFBFFFFFF) | ((bIsDynamicGoeometry ? 1u : 0u) << 26);
+	}
+
+	uint IsDynamicGeometry()
+	{
+		uint bIsDynamicGeometry = (PackedData[MATERIAL_INDEX] >> 26) & 0x1;
+		return bIsDynamicGeometry;
+	}
+
 	void SetMaterialShaderIndex(uint MaterialShaderIndex)
 	{
-		PackedData[MATERIAL_INDEX] = (PackedData[MATERIAL_INDEX] & 0xFF000000) | (MaterialShaderIndex & LUMEN_MATERIAL_SHADER_INDEX_MASK);
+		PackedData[MATERIAL_INDEX] = (PackedData[MATERIAL_INDEX] & 0xFF800000) | (MaterialShaderIndex & LUMEN_MATERIAL_SHADER_INDEX_MASK);
 	}
 
 	uint GetMaterialShaderIndex()

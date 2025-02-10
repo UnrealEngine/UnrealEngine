@@ -101,6 +101,7 @@ extern float GetRayTracingCullingRadius();
 extern bool IsRayTracingInstanceDebugDataEnabled(const FViewInfo& View);
 extern bool IsRayTracingInstanceOverlapEnabled(const FViewInfo& View);
 extern bool RaytracingDebugViewModeNeedsTonemapping(const FSceneView& View);
+extern bool IsRayTracingFeedbackEnabled(const FSceneViewFamily& ViewFamily);
 
 extern bool CanUseRayTracingAMDHitToken();
 
@@ -185,6 +186,11 @@ FORCEINLINE bool IsRayTracingInstanceDebugDataEnabled(const FViewInfo& View)
 }
 
 FORCEINLINE bool IsRayTracingInstanceOverlapEnabled(const FViewInfo& View)
+{
+	return false;
+}
+
+FORCEINLINE bool IsRayTracingFeedbackEnabled(const FSceneViewFamily& ViewFamily)
 {
 	return false;
 }
