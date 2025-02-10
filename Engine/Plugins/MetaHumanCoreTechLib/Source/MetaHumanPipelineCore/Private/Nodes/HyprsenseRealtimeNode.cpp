@@ -182,7 +182,11 @@ bool FHyprsenseRealtimeNode::LoadModels()
 		return false;
 	}
 
-	UNNEModelData* SolverModelData = LoadModel("RealtimeMono/generic_rig_solver_v0_3_pt_2_onnx_fp16.generic_rig_solver_v0_3_pt_2_onnx_fp16");
+	UNNEModelData* SolverModelData = LoadModel("RealtimeMono/generic_rig_solver_v0_4_pt_onnx_fp16.generic_rig_solver_v0_4_pt_onnx_fp16");
+	if (!SolverModelData) // Temp measure to load old model if new one is not available so we dont have to sent new models constantly to HMC partners
+	{
+		SolverModelData = LoadModel("RealtimeMono/generic_rig_solver_v0_3_pt_2_onnx_fp16.generic_rig_solver_v0_3_pt_2_onnx_fp16");
+	}
 	if (!SolverModelData)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load solver model"));
