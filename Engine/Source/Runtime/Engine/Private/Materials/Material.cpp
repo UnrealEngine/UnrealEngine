@@ -1593,6 +1593,13 @@ bool UMaterial::SetTextureParameterValueEditorOnly(FName ParameterName, class UT
 	return SetParameterValueEditorOnly(ParameterName, Meta);
 }
 
+bool UMaterial::SetTextureCollectionParameterValueEditorOnly(FName ParameterName, class UTextureCollection* InValue)
+{
+	FMaterialParameterMetadata Meta;
+	Meta.Value = InValue;
+	return SetParameterValueEditorOnly(ParameterName, Meta);
+}
+
 bool UMaterial::SetRuntimeVirtualTextureParameterValueEditorOnly(FName ParameterName, class URuntimeVirtualTexture* InValue)
 {
 	FMaterialParameterMetadata Meta;

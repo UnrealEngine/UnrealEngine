@@ -53,6 +53,13 @@ UTexture* UMaterialInstanceConstant::K2_GetTextureParameterValue(FName Parameter
 	return Result;
 }
 
+UTextureCollection* UMaterialInstanceConstant::K2_GetTextureCollectionParameterValue(FName ParameterName)
+{
+	UTextureCollection* Result = NULL;
+	Super::GetTextureCollectionParameterValue(ParameterName, Result);
+	return Result;
+}
+
 UPhysicalMaterialMask* UMaterialInstanceConstant::GetPhysicalMaterialMask() const
 {
 	return PhysMaterialMask;
@@ -124,6 +131,12 @@ void UMaterialInstanceConstant::SetTextureParameterValueEditorOnly(const FMateri
 {
 	check(GIsEditor || IsRunningCommandlet());
 	SetTextureParameterValueInternal(ParameterInfo,Value);
+}
+
+void UMaterialInstanceConstant::SetTextureCollectionParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, UTextureCollection* Value)
+{
+	check(GIsEditor || IsRunningCommandlet());
+	SetTextureCollectionParameterValueInternal(ParameterInfo,Value);
 }
 
 void UMaterialInstanceConstant::SetRuntimeVirtualTextureParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, URuntimeVirtualTexture* Value)
