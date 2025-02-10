@@ -5513,6 +5513,7 @@ void InitUObject()
 	// Object initialization.
 	StaticUObjectInit();
 
+	FOverridableManager::Create();
 #if WITH_EDITORONLY_DATA
 	UE::FPropertyBagRepository::Get();
 #endif

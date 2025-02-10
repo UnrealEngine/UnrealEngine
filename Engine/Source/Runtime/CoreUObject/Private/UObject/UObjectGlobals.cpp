@@ -205,6 +205,7 @@ FCoreUObjectDelegates::FOnObjectModified FCoreUObjectDelegates::OnObjectModified
 FCoreUObjectDelegates::FOnObjectTransacted FCoreUObjectDelegates::OnObjectTransacted;
 FCoreUObjectDelegates::FOnObjectsReplaced FCoreUObjectDelegates::OnObjectsReplaced;
 FCoreUObjectDelegates::FOnObjectsReplaced FCoreUObjectDelegates::OnObjectsReinstanced;
+FCoreUObjectDelegates::FOnVerseDeadReferences FCoreUObjectDelegates::OnVerseDeadObjectReferences;
 FCoreUObjectDelegates::FOnObjectPostCDOCompiled FCoreUObjectDelegates::OnObjectPostCDOCompiled;
 FCoreUObjectDelegates::FOnAssetLoaded FCoreUObjectDelegates::OnAssetLoaded;
 FCoreUObjectDelegates::FOnObjectConstructed FCoreUObjectDelegates::OnObjectConstructed;
@@ -3924,7 +3925,10 @@ void UObject::PostInitProperties()
 #endif
 
 	GetClass()->CreatePersistentUberGraphFrame(this, true);
-	FOverridableManager::Get().ClearOverrides(*this);
+	if (FOverridableManager* Manager = FOverridableManager::TryGet())
+	{
+		Manager->ClearOverrides(*this);
+	}
 }
 
 // Construct the UObject in the open with memory validation disabled as UObjects can be 
@@ -4494,7 +4498,10 @@ void FObjectInitializer::InitProperties(UObject* Obj, UClass* DefaultsClass, UOb
 
 	check(DefaultsClass && Obj);
 
-	FOverridableManager::Get().InheritEnabledFrom(*Obj, DefaultData);
+	if (FOverridableManager* Manager = FOverridableManager::TryGet())
+	{
+		Manager->InheritEnabledFrom(*Obj, DefaultData);
+	}
 
 	UClass* Class = Obj->GetClass();
 

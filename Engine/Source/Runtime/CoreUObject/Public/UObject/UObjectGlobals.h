@@ -3175,6 +3175,12 @@ struct FCoreUObjectDelegates
 	static COREUOBJECT_API FOnObjectsReinstanced OnObjectsReinstanced;
 
 	/**
+	 * Called when verse found instances of object that their classes is now dead (renamed or deleted)
+	 */
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnVerseDeadReferences, const TSet<UClass*>& /*DeadClasses*/, const TSet<UObject*>& /*ActiveInstances*/, const TSet<UObject*>& /*TemplateInstances*/);
+	static COREUOBJECT_API FOnVerseDeadReferences OnVerseDeadObjectReferences;
+
+	/**
 	 * Called after the Blueprint compiler has finished generating the Class Default Object (CDO) for a class. This can only happen in the editor.
 	 * This is called when the CDO and its associated class structure have been fully generated and populated, and allows the assignment of cached/derived data,
 	 * eg) caching the name/count of properties of a certain type, or inspecting the properties on the class and using their meta-data and CDO default values to derive game data.

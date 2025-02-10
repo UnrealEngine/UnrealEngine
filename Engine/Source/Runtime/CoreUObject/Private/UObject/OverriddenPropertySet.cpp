@@ -353,6 +353,23 @@ void FOverriddenPropertyNodeID::HandleObjectsReInstantiated(const TMap<UObject*,
 	}
 }
 
+void FOverriddenPropertyNodeID::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedObject(Object);
+}
+
+void FOverriddenPropertyNodeID::HandleDeadObjectReferences(const TSet<UObject*>& ActiveInstances, const TSet<UObject*>& TemplateInstances)
+{
+	if (!Object)
+	{
+		return;
+	}
+
+	if (ActiveInstances.Find(Object) || TemplateInstances.Find(Object) )
+	{
+		Object = nullptr;
+	}
+}
 
 void FOverriddenPropertySet::RestoreOverriddenState(const FOverriddenPropertySet& FromOverriddenProperties)
 {
@@ -1503,6 +1520,32 @@ void FOverriddenPropertySet::HandleObjectsReInstantiated(const TMap<UObject*, UO
 		{
 			Pair.Key.HandleObjectsReInstantiated(Map);
 			Pair.Value.HandleObjectsReInstantiated(Map);
+		}
+	}
+}
+
+void FOverriddenPropertySet::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	for (FOverriddenPropertyNode& Node : OverriddenPropertyNodes)
+	{
+		Node.NodeID.AddReferencedObjects(Collector);
+		for (auto& Pair : Node.SubPropertyNodeKeys)
+		{
+			Pair.Key.AddReferencedObjects(Collector);
+			Pair.Value.AddReferencedObjects(Collector);
+		}
+	}
+}
+
+void FOverriddenPropertySet::HandleDeadObjectReferences(const TSet<UObject*>& ActiveInstances, const TSet<UObject*>& TemplateInstances)
+{
+	for (FOverriddenPropertyNode& Node : OverriddenPropertyNodes)
+	{
+		Node.NodeID.HandleDeadObjectReferences(ActiveInstances, TemplateInstances);
+		for (auto& Pair : Node.SubPropertyNodeKeys)
+		{
+			Pair.Key.HandleDeadObjectReferences(ActiveInstances, TemplateInstances);
+			Pair.Value.HandleDeadObjectReferences(ActiveInstances, TemplateInstances);
 		}
 	}
 }

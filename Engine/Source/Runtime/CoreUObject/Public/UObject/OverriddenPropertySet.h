@@ -236,6 +236,8 @@ struct FOverriddenPropertyNodeID
 	}
 
 	void HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map);
+	void HandleDeadObjectReferences(const TSet<UObject*>& ActiveInstances, const TSet<UObject*>& TemplateInstances);
+	void AddReferencedObjects(FReferenceCollector& Collector);
 
 	friend uint32 GetTypeHash(const FOverriddenPropertyNodeID& NodeID)
 	{
@@ -411,6 +413,8 @@ public:
 	 * Resets all overrides of the object */
 	void Reset();
 	void HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map);
+	void HandleDeadObjectReferences(const TSet<UObject*>& ActiveInstances, const TSet<UObject*>& TemplateInstances);
+	void AddReferencedObjects(FReferenceCollector& Collector);
 
 	/* return whether this object is considered added or not */
 	bool WasAdded() const

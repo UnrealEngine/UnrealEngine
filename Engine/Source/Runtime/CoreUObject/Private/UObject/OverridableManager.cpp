@@ -9,11 +9,14 @@
  * Overridable serialization is experimental, not supported and use at your own risk *
  *************************************************************************************
  */
- 
-FOverridableManager& FOverridableManager::Get()
+ FOverridableManager* FOverridableManager::OverridableManager = nullptr;
+
+void FOverridableManager::Create()
 {
-	static FOverridableManager OverridableManager;
-	return OverridableManager;
+	if (!OverridableManager)
+	{
+		OverridableManager = new FOverridableManager();
+	}
 }
 
 bool FOverridableManager::IsEnabled(const UObject& Object)
@@ -390,6 +393,7 @@ FOverridableManager::FOverridableManager()
 {
 #if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectsReinstanced.AddRaw(this, &FOverridableManager::HandleObjectsReInstantiated);
+	FCoreUObjectDelegates::OnVerseDeadObjectReferences.AddRaw(this, &FOverridableManager::HandleDeadObjectReferences);
 #endif
 }
 
@@ -402,6 +406,34 @@ void FOverridableManager::HandleObjectsReInstantiated(const TMap<UObject*, UObje
 		if( FOverriddenPropertySet* OverriddenProperties = Pair.Value.OverriddenProperties.Get())
 		{
 			OverriddenProperties->HandleObjectsReInstantiated(OldToNewInstanceMap);
+		}
+	}
+#endif // WITH_EDITORONLY_DATA
+}
+
+void FOverridableManager::AddReferencedObjects(FReferenceCollector& Collector)
+{
+#if WITH_EDITORONLY_DATA
+	const TMap<const UObjectBase *, FOverriddenPropertyAnnotation>& AnnotationMap = OverriddenObjectAnnotations.GetAnnotationMap();
+	for (const auto& Pair : AnnotationMap)
+	{
+		if( FOverriddenPropertySet* OverriddenProperties = Pair.Value.OverriddenProperties.Get())
+		{
+			OverriddenProperties->AddReferencedObjects(Collector);
+		}
+	}
+#endif // WITH_EDITORONLY_DATA
+}
+
+void FOverridableManager::HandleDeadObjectReferences(const TSet<UClass*>& DeadClasses, const TSet<UObject*>& ActiveInstances, const TSet<UObject*>& TemplateInstances)
+{
+#if WITH_EDITORONLY_DATA
+	const TMap<const UObjectBase *, FOverriddenPropertyAnnotation>& AnnotationMap = OverriddenObjectAnnotations.GetAnnotationMap();
+	for (const auto& Pair : AnnotationMap)
+	{
+		if( FOverriddenPropertySet* OverriddenProperties = Pair.Value.OverriddenProperties.Get())
+		{
+			OverriddenProperties->HandleDeadObjectReferences(ActiveInstances, TemplateInstances);
 		}
 	}
 #endif // WITH_EDITORONLY_DATA

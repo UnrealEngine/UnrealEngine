@@ -104,12 +104,28 @@ struct FOverrideManagerCapabilityInterface;
  * Overridable serialization is experimental, not supported and use at your own risk *
  *************************************************************************************
  */
-class FOverridableManager
+class FOverridableManager : public FGCObject
 {
 public:
 	/**
+	 * @return the instance managing the overridability */
+	static FOverridableManager& Get()
+	{
+		checkf(OverridableManager, TEXT("Expected the overridable manager to be created."))
+		return *OverridableManager;
+	}
+
+	/**
+	 * @return the instance managing the overridability if available
+	 * @note it is not available only during initialization time */
+	static FOverridableManager* TryGet()
+	{
+		return OverridableManager;
+	}
+
+	/**
 	 * @return the static instance managing the overridability */
-	COREUOBJECT_API static FOverridableManager& Get();
+	COREUOBJECT_API static void Create();
 
 	/**
 	 * Lookup if the for the specified object has overridable serialization enabled
@@ -318,9 +334,21 @@ public:
 
 
 	void HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& OldToNewInstanceMap);
+	void HandleDeadObjectReferences(const TSet<UClass*>& DeadClasses, const TSet<UObject*>& ActiveInstances, const TSet<UObject*>& TemplateInstances);
+
+	// FSerializableObject interface
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	virtual FString GetReferencerName() const override
+	{
+		return TEXT("FOverridableManager");
+	}
+	// End of FSerializableObject interface
+
 
 protected:
 	FOverridableManager();
+
+	COREUOBJECT_API static FOverridableManager* OverridableManager;
 
 #if WITH_EDITORONLY_DATA
 	FOverriddenPropertyAnnotations OverriddenObjectAnnotations;
