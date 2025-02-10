@@ -103,6 +103,9 @@ namespace UE::Editor::DataStorage
 		virtual const UScriptStruct* FindDynamicColumnType(const FDynamicColumnDescription& Description) const = 0;
 		template<TDynamicColumnTemplate TemplateType>
 		const UScriptStruct* FindDynamicColumnType(const FName& Identifier) const;
+
+		/** Returns the amount of time now and the last update in seconds. */
+		virtual float GetDeltaTimeSeconds() const = 0;
 	};
 
 	struct ICommonQueryWithEnvironmentContext : public ICommonQueryContext
