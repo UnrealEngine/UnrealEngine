@@ -8,7 +8,6 @@
 #include "Widgets/SPanel.h"
 #include "Layout/Children.h"
 
-struct FTimeToPixel;
 struct FGeometry;
 
 class FPaintArgs;
@@ -18,9 +17,9 @@ namespace UE::Sequencer
 {
 
 class STrackLane;
+class STrackAreaView;
 class ITrackLaneWidget;
-
-DECLARE_DELEGATE_RetVal_OneParam(FTimeToPixel, FGetTimeToPixel, const FGeometry&);
+class ITrackLaneWidgetSpace;
 
 /**
  * 
@@ -31,15 +30,18 @@ class SEQUENCERCORE_API SCompoundTrackLaneView
 public:
 
 	SLATE_BEGIN_ARGS(SCompoundTrackLaneView){}
-
-		SLATE_ARGUMENT(FGetTimeToPixel, TimeToPixel)
-
 	SLATE_END_ARGS()
 
 	SCompoundTrackLaneView();
 	~SCompoundTrackLaneView();
 
-	void Construct(const FArguments& InArgs);
+	UE_DEPRECATED(5.6, "Please use the TSharedPtr<ITrackLaneWidgetSpace> overload")
+	void Construct(const FArguments& InArgs)
+	{
+		Construct(InArgs, nullptr);
+	}
+
+	void Construct(const FArguments& InArgs, TSharedPtr<ITrackLaneWidgetSpace> InTrackLaneWidgetSpace);
 
 	void AddWeakWidget(TSharedPtr<ITrackLaneWidget> InWidget, TWeakPtr<STrackLane> InOwningLane);
 	void AddStrongWidget(TSharedPtr<ITrackLaneWidget> InWidget, TWeakPtr<STrackLane> InOwningLane);
@@ -72,7 +74,7 @@ private:
 	/** All the widgets in the panel */
 	TPanelChildren<FSlot> Children;
 
-	FGetTimeToPixel TimeToPixelDelegate;
+	TWeakPtr<ITrackLaneWidgetSpace> WeakTrackLaneWidgetSpace;
 };
 
 } // namespace UE::Sequencer

@@ -6,29 +6,33 @@
 #include "Layout/Geometry.h"
 #include "Misc/FrameRate.h"
 
-//TODO: Move to UE::Sequencer namespace
+namespace UE::Sequencer
+{
+
+struct INonLinearTimeTransform
+{
+	virtual ~INonLinearTimeTransform()
+	{
+	}
+
+	virtual double SourceToView(double Seconds) const = 0;
+	virtual double ViewToSource(double Source) const = 0;
+};
+
+
 
 /**
  * Utility for converting time units to slate pixel units and vice versa
  */
-struct FTimeToPixel
+struct FTimeToPixelSpace
 {
 public:
 
-	FTimeToPixel( const FGeometry& AllottedGeometry, const TRange<double>& InLocalViewRange, const FFrameRate& InTickResolution )
-		: FTimeToPixel(AllottedGeometry.GetLocalSize().X, InLocalViewRange, InTickResolution)
-	{}
+	SEQUENCERCORE_API FTimeToPixelSpace( const FGeometry& AllottedGeometry, const TRange<double>& InLocalViewRange, const FFrameRate& InTickResolution );
 
-	FTimeToPixel( float WidthPx, const TRange<double>& InLocalViewRange, const FFrameRate& InTickResolution )
-		: ViewRangeStartSeconds( InLocalViewRange.GetLowerBoundValue() )
-		, TickResolution( InTickResolution )
-	{
-		ensureMsgf(WidthPx >= 0, TEXT("Got negative pixel width!"));
-		const double VisibleWidth = InLocalViewRange.Size<double>();
+	SEQUENCERCORE_API FTimeToPixelSpace( float WidthPx, const TRange<double>& InLocalViewRange, const FFrameRate& InTickResolution );
 
-		const float MaxPixelsPerSecond = 1000.f;
-		PixelsPerSecond = VisibleWidth > 0 ? static_cast<float>(WidthPx / VisibleWidth) : MaxPixelsPerSecond;
-	}
+	SEQUENCERCORE_API FTimeToPixelSpace CreateNonLinear(TSharedPtr<INonLinearTimeTransform> InNonLinearTransform) const;
 
 	/**
 	 * Converts a time to a pixel point relative to the geometry of a widget (passed into the constructor)
@@ -36,10 +40,7 @@ public:
 	 * @param Time	The time to convert
 	 * @return The pixel equivalent of the time
 	 */
-	float SecondsToPixel( double Time ) const
-	{
-		return static_cast<float>((Time - ViewRangeStartSeconds) * PixelsPerSecond);
-	}
+	SEQUENCERCORE_API float SecondsToPixel( double Time ) const;
 
 	/**
 	 * Converts a time delta to a pixel delta
@@ -47,10 +48,7 @@ public:
 	 * @param TimeDelta  The time delta to convert
 	 * @return           The pixel equivalent of the delta time
 	 */
-	float SecondsDeltaToPixel( double TimeDelta ) const
-	{
-		return static_cast<float>(TimeDelta * PixelsPerSecond);
-	}
+	SEQUENCERCORE_API float SecondsDeltaToPixel( double TimeDelta ) const;
 
 	/**
 	 * Converts a pixel value to time 
@@ -58,10 +56,7 @@ public:
 	 * @param PixelX The x value of a pixel coordinate relative to the geometry that was passed into the constructor.
 	 * @return The time where the pixel is located
 	 */
-	double PixelToSeconds( float PixelX ) const
-	{
-		return (PixelX/PixelsPerSecond) + ViewRangeStartSeconds;
-	}
+	SEQUENCERCORE_API double PixelToSeconds( float PixelX ) const;
 
 	/**
 	 * Converts a frame time to a pixel point relative to the geometry of a widget (passed into the constructor)
@@ -69,10 +64,7 @@ public:
 	 * @param Time The time to convert
 	 * @return The pixel equivalent of the frame time
 	 */
-	float FrameToPixel( const FFrameTime& Time ) const
-	{
-		return static_cast<float>((Time / TickResolution - ViewRangeStartSeconds) * PixelsPerSecond);
-	}
+	SEQUENCERCORE_API float FrameToPixel( const FFrameTime& Time ) const;
 
 	/**
 	 * Converts a frame delta value to pixel delta
@@ -80,10 +72,7 @@ public:
 	 * @param TimeDelta   The time delta to convert
 	 * @return            The pixel equivalent of the delta time
 	 */
-	float FrameDeltaToPixel( const FFrameTime& TimeDelta) const
-	{
-		return static_cast<float>((TimeDelta / TickResolution) * PixelsPerSecond);
-	}
+	SEQUENCERCORE_API float FrameDeltaToPixel( const FFrameTime& TimeDelta) const;
 
 	/**
 	 * Converts a pixel value to frame time 
@@ -91,10 +80,7 @@ public:
 	 * @param PixelX The x value of a pixel coordinate relative to the geometry that was passed into the constructor.
 	 * @return The frame time where the pixel is located
 	 */
-	FFrameTime PixelToFrame( float PixelX ) const
-	{
-		return ( PixelX / PixelsPerSecond + ViewRangeStartSeconds ) * TickResolution;
-	}
+	SEQUENCERCORE_API FFrameTime PixelToFrame( float PixelX ) const;
 
 	/**
 	 * Converts a pixel delta value to delta frame time 
@@ -102,10 +88,7 @@ public:
 	 * @param PixelDelta The delta value in pixel space
 	 * @return The equivalent delta frame time
 	 */
-	FFrameTime PixelDeltaToFrame( float PixelDelta ) const
-	{
-		return ( PixelDelta / PixelsPerSecond ) * TickResolution;
-	}
+	SEQUENCERCORE_API FFrameTime PixelDeltaToFrame( float PixelDelta ) const;
 
 	/**
 	 * Converts a pixel delta value to delta seconds time 
@@ -113,37 +96,75 @@ public:
 	 * @param PixelDelta The delta value in pixel space
 	 * @return The equivalent delta time in seconds
 	 */
-	double PixelDeltaToSeconds( float PixelDelta ) const
-	{
-		return ( PixelDelta / PixelsPerSecond );
-	}
+	SEQUENCERCORE_API double PixelDeltaToSeconds( float PixelDelta ) const;
 
 	/**
 	 * Retrieve the tick resolution of the current sequence
 	 */
-	FFrameRate GetTickResolution() const
+	SEQUENCERCORE_API FFrameRate GetTickResolution() const;
+
+	/**
+	 * Make this converter relative to the specified time (ie, such that pixel 0 == FrameAmount)
+	 */
+	SEQUENCERCORE_API FTimeToPixelSpace RelativeTo(const FFrameTime& FrameZero) const;
+
+	TSharedPtr<INonLinearTimeTransform> NonLinearTransform;
+
+protected:
+	FTimeToPixelSpace(){}
+
+	/** The tick resolution of the current timeline */
+	FFrameRate TickResolution;
+	/** The number of pixels in the view range */
+	float PixelsPerSecond;
+	float PixelOffset;
+};
+
+
+
+} // namespace UE::Sequencer
+
+
+/**
+ * Utility for converting time units to slate pixel units and vice versa
+ * This class will eventually be deprecated in favor of UE::Sequencer::FTimeToPixelSpace
+ */
+struct FTimeToPixel : UE::Sequencer::FTimeToPixelSpace
+{
+public:
+
+	FTimeToPixel() = delete;
+
+	FTimeToPixel( const FGeometry& AllottedGeometry, const TRange<double>& InLocalViewRange, const FFrameRate& InTickResolution )
+		: UE::Sequencer::FTimeToPixelSpace(AllottedGeometry.GetLocalSize().X, InLocalViewRange, InTickResolution)
 	{
-		return TickResolution;
+	}
+
+	FTimeToPixel( float WidthPx, const TRange<double>& InLocalViewRange, const FFrameRate& InTickResolution )
+		: UE::Sequencer::FTimeToPixelSpace(WidthPx, InLocalViewRange, InTickResolution)
+	{
+	}
+
+	FTimeToPixel(const UE::Sequencer::FTimeToPixelSpace& InOther)
+		: UE::Sequencer::FTimeToPixelSpace(InOther)
+	{
+	}
+
+	FTimeToPixel CreateNonLinear(TSharedPtr<UE::Sequencer::INonLinearTimeTransform> InNonLinearTransform) const
+	{
+		FTimeToPixel Copy = *this;
+		Copy.NonLinearTransform = InNonLinearTransform;
+		return Copy;
+	}
+
+	FTimeToPixel& operator=(const UE::Sequencer::FTimeToPixelSpace& InOther)
+	{
+		static_cast<UE::Sequencer::FTimeToPixelSpace&>(*this) = InOther;
+		return *this;
 	}
 
 	/**
 	 * Make this converter relative to the specified time (ie, such that pixel 0 == FrameAmount)
 	 */
-	FTimeToPixel RelativeTo(const FFrameTime& FrameZero) const
-	{
-		FTimeToPixel Copy = *this;
-		Copy.ViewRangeStartSeconds = FrameZero / TickResolution;
-		return Copy;
-	}
-
-private:
-	FTimeToPixel(){}
-
-	/** time range of the sequencer in seconds */
-	double ViewRangeStartSeconds;
-	/** The tick resolution of the current timeline */
-	FFrameRate TickResolution;
-	/** The number of pixels in the view range */
-	float PixelsPerSecond;
-
+	SEQUENCERCORE_API FTimeToPixel RelativeTo(const FFrameTime& FrameZero) const;
 };

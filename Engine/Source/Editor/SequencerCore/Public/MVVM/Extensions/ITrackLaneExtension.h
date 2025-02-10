@@ -24,8 +24,10 @@ namespace Sequencer
 
 class FViewModel;
 class STrackLane;
+class STrackAreaView;
 class FEditorViewModel;
 struct FTrackLaneScreenAlignment;
+struct INonLinearTimeTransform;
 
 struct SEQUENCERCORE_API FTrackLaneVerticalArrangement
 {
@@ -52,19 +54,20 @@ struct SEQUENCERCORE_API FTrackLaneVirtualAlignment
 {
 	TRange<FFrameNumber> Range;
 	FTrackLaneVerticalAlignment VerticalAlignment;
+	FGuid ViewSpaceID;
 
 	bool IsVisible() const
 	{
 		return !Range.IsEmpty();
 	}
 
-	static FTrackLaneVirtualAlignment Fixed(const TRange<FFrameNumber>& InRange, float InFixedHeight, EVerticalAlignment InVAlign = VAlign_Center)
+	static FTrackLaneVirtualAlignment Fixed(const TRange<FFrameNumber>& InRange, float InFixedHeight, EVerticalAlignment InVAlign = VAlign_Center, const FGuid& InViewSpaceID = FGuid())
 	{
-		return FTrackLaneVirtualAlignment { InRange, { InFixedHeight, 0.f, InVAlign, FTrackLaneVerticalAlignment::ESizeMode::Fixed } };
+		return FTrackLaneVirtualAlignment { InRange, { InFixedHeight, 0.f, InVAlign, FTrackLaneVerticalAlignment::ESizeMode::Fixed }, InViewSpaceID };
 	}
-	static FTrackLaneVirtualAlignment Proportional(const TRange<FFrameNumber>& InRange, float InStretchFactor, EVerticalAlignment InVAlign = VAlign_Center)
+	static FTrackLaneVirtualAlignment Proportional(const TRange<FFrameNumber>& InRange, float InStretchFactor, EVerticalAlignment InVAlign = VAlign_Center, const FGuid& InViewSpaceID = FGuid())
 	{
-		return FTrackLaneVirtualAlignment { InRange, { InStretchFactor, 0.f, InVAlign, FTrackLaneVerticalAlignment::ESizeMode::Proportional } };
+		return FTrackLaneVirtualAlignment { InRange, { InStretchFactor, 0.f, InVAlign, FTrackLaneVerticalAlignment::ESizeMode::Proportional }, InViewSpaceID };
 	}
 
 	TOptional<FFrameNumber> GetFiniteLength() const;
@@ -74,8 +77,20 @@ struct SEQUENCERCORE_API FTrackLaneVirtualAlignment
 
 struct SEQUENCERCORE_API FTrackLaneScreenAlignment
 {
-	float LeftPosPx = 0.f;
-	float WidthPx = 0.f;
+	FTrackLaneScreenAlignment()
+		: LeftPosPx(0.f)
+		, WidthPx(0.f)
+	{
+	}
+
+	FTrackLaneScreenAlignment(float InLeftPosPx, float InWidthPx, FTrackLaneVerticalAlignment InVerticalAlignment)
+		: LeftPosPx(InLeftPosPx), WidthPx(InWidthPx), VerticalAlignment(InVerticalAlignment)
+	{
+	}
+
+	TSharedPtr<INonLinearTimeTransform> NonLinearTransform;
+	float LeftPosPx;
+	float WidthPx;
 	FTrackLaneVerticalAlignment VerticalAlignment;
 
 	bool IsVisible() const
@@ -90,6 +105,13 @@ struct SEQUENCERCORE_API FArrangedVirtualEntity
 {
 	TRange<FFrameNumber> Range;
 	float VirtualTop, VirtualBottom;
+};
+
+/** Interface used for laying out track lane widgets in screen space */
+class SEQUENCERCORE_API ITrackLaneWidgetSpace
+{
+public:
+	virtual FTimeToPixel GetScreenSpace(const FGuid& ViewSpaceID = FGuid()) const = 0;
 };
 
 /** Base interface for track-area lanes */
@@ -111,7 +133,12 @@ public:
 	/**
 	 * Arrange this widget within its parent slot
 	 */
-	virtual FTrackLaneScreenAlignment GetAlignment(const FTimeToPixel& TimeToPixel, const FGeometry& InParentGeometry) const = 0;
+	UE_DEPRECATED(5.6, "Please use the ITrackLaneWidgetSpace overload")
+	virtual FTrackLaneScreenAlignment GetAlignment(const FTimeToPixel& TimeToPixel, const FGeometry& InParentGeometry) const
+	{
+		return FTrackLaneScreenAlignment();
+	}
+	virtual FTrackLaneScreenAlignment GetAlignment(const ITrackLaneWidgetSpace& ScreenSpace, const FGeometry& InParentGeometry) const;
 
 	/**
 	 * Gets this widget's overlap priority

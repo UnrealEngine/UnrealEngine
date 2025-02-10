@@ -182,7 +182,7 @@ struct STimeWarpScrubber : public SLeafWidget
 
 		TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 
-		if (Sequencer && TimeWarpTrack && TimeWarpTrack->bIsActiveTimeWarp)
+		if (Sequencer && TimeWarpTrack && TimeWarpTrack->IsTimeWarpActive())
 		{
 			FLinearColor TimeWarpColor = FStyleColors::AccentOrange.GetSpecifiedColor();
 			if (IsDirectlyHovered())
@@ -243,7 +243,7 @@ struct STimeWarpScrubber : public SLeafWidget
 		UMovieSceneTimeWarpTrack*   TimeWarpTrack   = TimeWarpSection ? TimeWarpSection->GetTypedOuter<UMovieSceneTimeWarpTrack>() : nullptr;
 
 		const bool bIsVisible = (Sequencer && Sequencer->GetSequencerSettings()->GetTimeWarpDisplayMode() == ESequencerTimeWarpDisplay::Both)
-			&& TimeWarpTrack && TimeWarpTrack->bIsActiveTimeWarp;
+			&& TimeWarpTrack && TimeWarpTrack->IsTimeWarpActive();
 
 		return bIsVisible ? EVisibility::Visible : EVisibility::Collapsed;
 	}
@@ -299,7 +299,7 @@ UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(FTimeWarpTrackExtension)
 bool FTimeWarpTrackModel::IsActiveTimeWarp() const
 {
 	UMovieSceneTimeWarpTrack* Track = Cast<UMovieSceneTimeWarpTrack>(GetTrack());
-	return Track && Track->bIsActiveTimeWarp;
+	return Track && Track->IsTimeWarpActive();
 }
 
 void FTimeWarpTrackModel::OnConstruct()

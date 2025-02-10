@@ -6,6 +6,7 @@
 #include "MVVM/ViewModels/OutlinerViewModel.h"
 #include "MVVM/ViewModels/TrackAreaViewModel.h"
 #include "MVVM/Selection/SequencerCoreSelection.h"
+#include "MVVM/SharedViewModelData.h"
 #include "Scripting/SequencerScriptingLayer.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/TypeHash.h"
@@ -57,6 +58,7 @@ void FEditorViewModel::InitializeEditor()
 
 	ScriptingLayer.Reset(Scripting);
 
+	SetSharedData(MakeShared<FSharedViewModelData>());
 	InitializeEditorImpl();
 }
 

@@ -31,6 +31,7 @@
 #include "CommonFrameRates.h"
 #include "Sequencer.h"
 #include "Modules/ModuleManager.h"
+#include "Decorations/MovieSceneScalingAnchors.h"
 #include "MovieSceneSequence.h"
 #include "MovieScene.h"
 #include "Compilation/MovieSceneCompiledDataManager.h"
@@ -334,6 +335,56 @@ void FSequencerTimeSliderController::DrawLinearTicks(FSlateWindowElementList& Ou
 			);
 		}
 	}
+}
+
+int32 FSequencerTimeSliderController::DrawScalingAnchors(const FGeometry& AllottedGeometry, const FScrubRangeToScreen& RangeToScreen, FSlateWindowElementList& OutDrawElements, int32 LayerId, const ESlateDrawEffect& DrawEffects) const
+{
+	UMovieSceneScalingAnchors* Anchors = WeakSequencer.Pin()->GetFocusedMovieSceneSequence()->GetMovieScene()->FindDecoration<UMovieSceneScalingAnchors>();
+	if (!Anchors || !WeakSequencer.Pin()->GetSequencerSettings()->GetShowScalingAnchors())
+	{
+		return LayerId;
+	}
+
+	TArray<FVector2f> LinePoints;
+	for (const TPair<FGuid, FMovieSceneScalingAnchor>& Pair : Anchors->GetCurrentAnchors())
+	{
+		const double StartSeconds = Pair.Value.Position / GetTickResolution();
+		const float  StartLinePos = RangeToScreen.InputToLocalX(StartSeconds);
+
+		LinePoints.Reset(2);
+		LinePoints.Emplace(FVector2f(StartLinePos, 0.0f));
+		LinePoints.Emplace(FVector2f(StartLinePos, FMath::FloorToFloat(AllottedGeometry.Size.Y)));
+
+		FSlateDrawElement::MakeDashedLines(
+			OutDrawElements,
+			LayerId,
+			AllottedGeometry.ToPaintGeometry(),
+			MoveTemp(LinePoints),
+			DrawEffects,
+			FLinearColor::Yellow.CopyWithNewOpacity(0.25f)
+		);
+
+		if (Pair.Value.Duration > 0)
+		{
+			const double EndSeconds = (Pair.Value.Position + Pair.Value.Duration) / GetTickResolution();
+			const float  EndLinePos = RangeToScreen.InputToLocalX(EndSeconds);
+
+			LinePoints.Reset(2);
+			LinePoints.Emplace(FVector2f(EndLinePos, 0.0f));
+			LinePoints.Emplace(FVector2f(EndLinePos, FMath::FloorToFloat(AllottedGeometry.Size.Y)));
+
+			FSlateDrawElement::MakeDashedLines(
+				OutDrawElements,
+				LayerId,
+				AllottedGeometry.ToPaintGeometry(),
+				MoveTemp(LinePoints),
+				DrawEffects,
+				FLinearColor::Yellow.CopyWithNewOpacity(0.25f)
+			);
+		}
+	}
+
+	return LayerId + 1;
 }
 
 int32 FSequencerTimeSliderController::DrawMarkedFrames( const FGeometry& AllottedGeometry, const FScrubRangeToScreen& RangeToScreen, FSlateWindowElementList& OutDrawElements, int32 LayerId, const ESlateDrawEffect& DrawEffects, const FWidgetStyle& InWidgetStyle, bool bDrawLabels ) const
@@ -1493,6 +1544,8 @@ int32 FSequencerTimeSliderController::OnPaintViewArea( const FGeometry& Allotted
 	{
 		LayerId = DrawMarkedFrames(AllottedGeometry, RangeToScreen, OutDrawElements, LayerId, DrawEffects, FWidgetStyle(), false);
 	}
+
+	LayerId = DrawScalingAnchors(AllottedGeometry, RangeToScreen, OutDrawElements, LayerId, DrawEffects);
 
 	LayerId = DrawVerticalFrames(AllottedGeometry, RangeToScreen, OutDrawElements, LayerId, DrawEffects);
 

@@ -40,6 +40,9 @@ private:
 	/** Add edit menu for trim and split */
 	void AddEditMenu(FMenuBuilder& MenuBuilder);
 
+	void AddScalingMenu(FMenuBuilder& MenuBuilder);
+	bool SelectionSupportsScaling() const;
+
 	/** Add the Order sub-menu. */
 	void AddOrderMenu(FMenuBuilder& MenuBuilder);
 

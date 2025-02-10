@@ -49,8 +49,8 @@ const UE::MovieScene::FPiecewiseCurve& UMovieScenePlayRateCurve::GetTimeWarpCurv
 
 		IntegratedTimeWarp = PlayRate.AsPiecewiseCurve().Integral();
 
-		FFrameTime IntegralStartTime;
-		if (!Section)
+		FFrameTime IntegralStartTime = PlaybackStartFrame;
+		if (!bManualPlaybackStart && MovieScene && !Section)
 		{
 			IntegralStartTime = MovieScene->GetPlaybackRange().GetLowerBoundValue();
 		}

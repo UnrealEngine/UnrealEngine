@@ -168,6 +168,43 @@ void FMovieSceneTimeWarpVariant::ScaleBy(double ScaleFactor)
 	}
 }
 
+
+FFrameTime FMovieSceneTimeWarpVariant::RemapTime(FFrameTime InTime) const
+{
+	switch(GetType())
+	{
+	case EMovieSceneTimeWarpType::FixedPlayRate:
+		return InTime * AsFixedPlayRate();
+
+	case EMovieSceneTimeWarpType::Custom:
+		if (UMovieSceneTimeWarpGetter* Custom = AsCustom())
+		{
+			return Custom->RemapTime(InTime);
+		}
+		return InTime;
+
+	case EMovieSceneTimeWarpType::FixedTime:
+		return AsFixedTime().FrameNumber;
+
+	case EMovieSceneTimeWarpType::FrameRate:
+		return ConvertFrameTime(InTime, FFrameRate(1, 1), AsFrameRate().GetFrameRate());
+
+	case EMovieSceneTimeWarpType::Loop:
+		return AsLoop().LoopTime(InTime);
+
+	case EMovieSceneTimeWarpType::Clamp:
+		return AsClamp().Clamp(InTime);
+
+	case EMovieSceneTimeWarpType::LoopFloat:
+		return AsLoopFloat().LoopTime(InTime);
+
+	case EMovieSceneTimeWarpType::ClampFloat:
+		return AsClampFloat().Clamp(InTime);
+	}
+
+	return InTime;
+}
+
 bool FMovieSceneTimeWarpVariant::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);

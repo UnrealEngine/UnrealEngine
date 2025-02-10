@@ -2,10 +2,9 @@
 
 #include "MVVM/Views/SCompoundTrackLaneView.h"
 #include "MVVM/Views/STrackLane.h"
+#include "MVVM/Views/STrackAreaView.h"
 #include "MVVM/Extensions/ITrackLaneExtension.h"
 #include "Widgets/SWeakWidget.h"
-
-#include "TimeToPixel.h"
 
 namespace UE::Sequencer
 {
@@ -28,14 +27,11 @@ SCompoundTrackLaneView::~SCompoundTrackLaneView()
 {
 }
 
-void SCompoundTrackLaneView::Construct(const FArguments& InArgs)
+void SCompoundTrackLaneView::Construct(const FArguments& InArgs, TSharedPtr<ITrackLaneWidgetSpace> InTrackLaneWidgetSpace)
 {
-	TimeToPixelDelegate = InArgs._TimeToPixel;
-
-	// Has to be bound dynamically (otherwise it wouldn't update when section ranges change)
-	check(TimeToPixelDelegate.IsBound());
-
 	SetClipping(EWidgetClipping::ClipToBounds);
+
+	WeakTrackLaneWidgetSpace = InTrackLaneWidgetSpace;
 }
 
 void SCompoundTrackLaneView::AddWeakWidget(TSharedPtr<ITrackLaneWidget> InWidget, TWeakPtr<STrackLane> InOwningLane)
@@ -56,7 +52,11 @@ void SCompoundTrackLaneView::AddStrongWidget(TSharedPtr<ITrackLaneWidget> InWidg
 
 void SCompoundTrackLaneView::OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const
 {
-	FTimeToPixel TimeToPixel = TimeToPixelDelegate.Execute(AllottedGeometry);
+	TSharedPtr<ITrackLaneWidgetSpace> WidgetSpace = WeakTrackLaneWidgetSpace.Pin();
+	if (!WidgetSpace)
+	{
+		return;
+	}
 
 	for (int32 WidgetIndex = 0; WidgetIndex < Children.Num(); ++WidgetIndex)
 	{
@@ -85,7 +85,7 @@ void SCompoundTrackLaneView::OnArrangeChildren(const FGeometry& AllottedGeometry
 				);
 			}
 
-			FTrackLaneScreenAlignment ScreenAlignment = Interface->GetAlignment(TimeToPixel, LaneGeometry);
+			FTrackLaneScreenAlignment ScreenAlignment = Interface->GetAlignment(*WidgetSpace, LaneGeometry);
 			if (ScreenAlignment.IsVisible())
 			{
 				FArrangedWidget ArrangedWidget = ScreenAlignment.ArrangeWidget(Widget, LaneGeometry);

@@ -42,6 +42,7 @@ class IMovieSceneEasingFunction;
 class IMovieScenePlayer;
 class UMovieSceneEntitySystemLinker;
 class UObject;
+class UMovieSceneTrack;
 enum class ECookOptimizationFlags;
 struct FEasingComponentData;
 struct FFrame;
@@ -681,6 +682,9 @@ public:
 	/** Get the object associated with this section */
 	MOVIESCENE_API virtual UObject* GetSourceObject() const { return nullptr; }
 
+	void OnAddedToTrack(UMovieSceneTrack* Track);
+	void OnRemovedFromTrack();
+
 #if WITH_EDITOR
 	MOVIESCENE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
@@ -722,6 +726,13 @@ protected:
 
 	MOVIESCENE_API virtual void OnDecorationAdded(UObject* NewDecoration) override;
 	MOVIESCENE_API virtual void OnDecorationRemoved(UObject* NewDecoration) override;
+
+	virtual void OnAddedToTrackImpl(UMovieSceneTrack* Track)
+	{
+	}
+	virtual void OnRemovedFromTrackImpl()
+	{
+	}
 
 	virtual void OnMoved(int32 DeltaTime) {}
 	virtual void OnDilated(float DilationFactor, FFrameNumber Origin) {}

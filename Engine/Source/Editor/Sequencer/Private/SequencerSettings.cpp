@@ -72,6 +72,7 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	bShowTickLines = true;
 	bShowSequencerToolbar = true;
 	bShowMarkedFrames = true;
+	bShowScalingAnchors = true;
 	ViewDensity = "Relaxed";
 	AssetBrowserWidth = 500.f;
 	AssetBrowserHeight = 300.f;
@@ -708,6 +709,20 @@ void USequencerSettings::SetShowMarkedFrames(bool bInShowMarkedFrames)
 	if (bShowMarkedFrames != bInShowMarkedFrames)
 	{
 		bShowMarkedFrames = bInShowMarkedFrames;
+		SaveConfig();
+	}
+}
+
+bool USequencerSettings::GetShowScalingAnchors() const
+{
+	return bShowScalingAnchors;
+}
+
+void USequencerSettings::SetShowScalingAnchors(bool bInShowScalingAnchors)
+{
+	if (bShowScalingAnchors != bInShowScalingAnchors)
+	{
+		bShowScalingAnchors = bInShowScalingAnchors;
 		SaveConfig();
 	}
 }

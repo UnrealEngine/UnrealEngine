@@ -22,6 +22,7 @@ namespace Sequencer
 {
 
 class FEditorViewModel;
+class FTrackAreaViewSpace;
 class ISequencerEditTool;
 struct ITrackAreaHotspot;
 
@@ -39,6 +40,11 @@ public:
 
 public:
 
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FViewSpaceEvent, const FGuid&, TSharedPtr<FTrackAreaViewSpace>)
+
+	FViewSpaceEvent OnViewSpaceAdded;
+	FViewSpaceEvent OnViewSpaceRemoved;
+
 	/** Get the editor view-model provided by the creation context */
 	TSharedPtr<FEditorViewModel> GetEditor() const;
 
@@ -49,6 +55,8 @@ public:
 	virtual FFrameRate GetTickResolution() const;
 	/** Gets the current view range of this track area */
 	virtual TRange<double> GetViewRange() const;
+
+	virtual void OnConstruct() override;
 
 	/** Get the current active hotspot */
 	TSharedPtr<ITrackAreaHotspot> GetHotspot() const;
@@ -78,7 +86,18 @@ public:
 	void LockEditTool();
 	void UnlockEditTool();
 
+	void AddViewSpace(const FGuid& ID, TSharedPtr<FTrackAreaViewSpace> ViewSpace);
+	void RemoveViewSpace(const FGuid& ID);
+
+	TSharedPtr<FTrackAreaViewSpace> FindViewSpace(const FGuid& InID) const;
+
 protected:
+
+	void UpdateViewSpaces();
+
+protected:
+
+	TMap<FGuid, TSharedPtr<FTrackAreaViewSpace>> ViewSpaces;
 
 	/** The current hotspot that can be set from anywhere to initiate drags */
 	TArray<TSharedPtr<ITrackAreaHotspot>> HotspotStack;

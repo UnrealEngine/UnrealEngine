@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tracks/MovieSceneAudioTrack.h"
+#include "Decorations/MovieSceneSectionAnchorsDecoration.h"
 #include "Audio.h"
 #include "Sound/SoundWave.h"
 #include "MovieScene.h"
@@ -75,6 +76,12 @@ void UMovieSceneAudioTrack::RemoveSectionAt(int32 SectionIndex)
 bool UMovieSceneAudioTrack::IsEmpty() const
 {
 	return AudioSections.Num() == 0;
+}
+
+
+void UMovieSceneAudioTrack::GetCompatibleUserDecorationsImpl(TSet<UClass*>& OutClasses) const
+{
+	OutClasses.Add(UMovieSceneSectionAnchorsDecoration::StaticClass());
 }
 
 

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Sections/MovieSceneAudioSection.h"
+#include "Decorations/MovieSceneLanguagePreviewDecoration.h"
+#include "Decorations/MovieSceneSectionAnchorsDecoration.h"
 #include "Tracks/MovieSceneAudioTrack.h"
 #include "Sound/SoundBase.h"
 #include "UObject/SequencerObjectVersion.h"
@@ -10,6 +12,7 @@
 #include "MovieSceneCommonHelpers.h"
 #include "Misc/FrameRate.h"
 #include "Misc/GeneratedTypeName.h"
+#include "Misc/PackageName.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "MovieSceneTracksComponentTypes.h"
 
@@ -147,6 +150,71 @@ EMovieSceneChannelProxyType  UMovieSceneAudioSection::CacheChannelProxy()
 	ChannelProxy = MakeShared<FMovieSceneChannelProxy>(MoveTemp(Channels));
 
 	return EMovieSceneChannelProxyType::Dynamic;
+}
+
+USoundBase* UMovieSceneAudioSection::GetPlaybackSound() const
+{
+	if (!Sound)
+	{
+		return nullptr;
+	}
+
+#if WITH_EDITORONLY_DATA
+
+	// Handle custom language preview if necessary
+	UMovieSceneLanguagePreviewDecoration* PreviewLanguage = GetTypedOuter<UMovieScene>()->FindDecoration<UMovieSceneLanguagePreviewDecoration>();
+	if (PreviewLanguage && PreviewLanguage->PreviewLanguage.Len() != 0)
+	{
+		FString LocalizedPackageName = FPackageName::GetLocalizedPackagePath(Sound->GetOutermost()->GetPathName(), PreviewLanguage->PreviewLanguage);
+		if (LocalizedPackageName.Len() != 0)
+		{
+			// Attempt to load the localized asset
+			USoundBase* LocalizedSound = LoadObject<USoundBase>(nullptr, *FString(LocalizedPackageName + TEXT(".") + Sound->GetName()));
+			if (LocalizedSound)
+			{
+				return LocalizedSound;
+			}
+		}
+	}
+
+#endif
+
+	// Sound will have already been localized if we're in game by package-level localization
+	return Sound;
+}
+
+void UMovieSceneAudioSection::PopulateInitialAnchors(TMap<FGuid, FMovieSceneScalingAnchor>& OutAnchors)
+{
+	UMovieSceneSectionAnchorsDecoration* Decoration = FindDecoration<UMovieSceneSectionAnchorsDecoration>();
+	if (Decoration && HasStartFrame() && HasEndFrame())
+	{
+		FFrameNumber StartTime = GetInclusiveStartFrame();
+		OutAnchors.Add(Decoration->StartAnchor, FMovieSceneScalingAnchor{ StartTime, (GetExclusiveEndFrame() - StartTime).Value });
+	}
+}
+
+void UMovieSceneAudioSection::PopulateAnchors(TMap<FGuid, FMovieSceneScalingAnchor>& OutAnchors)
+{
+	UMovieSceneSectionAnchorsDecoration* Decoration = FindDecoration<UMovieSceneSectionAnchorsDecoration>();
+	if (Decoration && HasStartFrame() && HasEndFrame())
+	{
+		USoundBase* ReferenceSound = GetSound();
+		USoundBase* PlaybackSound  = GetPlaybackSound();
+
+		if (PlaybackSound && ReferenceSound && ReferenceSound != PlaybackSound)
+		{
+			const UMovieScene* MovieScene = GetTypedOuter<UMovieScene>();
+			const float ReferenceDuration = MovieSceneHelpers::GetSoundDuration(ReferenceSound);
+			const float PlaybackDuration  = MovieSceneHelpers::GetSoundDuration(PlaybackSound);
+
+			FFrameNumber StartTime = GetInclusiveStartFrame();
+			FFrameNumber EndTime   = GetExclusiveEndFrame();
+
+			int32 SectionLength = FMath::CeilToInt32((EndTime.Value - StartTime.Value) * double(PlaybackDuration / ReferenceDuration));
+
+			OutAnchors.Add(Decoration->StartAnchor, FMovieSceneScalingAnchor{ StartTime, SectionLength });
+		}
+	}
 }
 
 UObject* UMovieSceneAudioSection::GetSourceObject() const

@@ -26,7 +26,7 @@ public:
 
 	/*~ ITrackLaneWidget */
 	virtual TSharedRef<const SWidget> AsWidget() const;
-	virtual FTrackLaneScreenAlignment GetAlignment(const FTimeToPixel& InTimeToPixel, const FGeometry& InParentGeometry) const;
+	virtual FTrackLaneScreenAlignment GetAlignment(const ITrackLaneWidgetSpace& InScreenSpace, const FGeometry& InParentGeometry) const;
 
 	FTimeToPixel GetRelativeTimeToPixel() const;
 

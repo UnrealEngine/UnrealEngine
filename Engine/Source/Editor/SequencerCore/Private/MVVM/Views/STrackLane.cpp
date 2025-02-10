@@ -212,6 +212,8 @@ void STrackLane::RecreateWidgets()
 
 void STrackLane::OnArrangeChildren( const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren ) const
 {
+	TSharedPtr<STrackAreaView> TrackAreaView = WeakTrackAreaView.Pin();
+
 	for (int32 WidgetIndex = 0; WidgetIndex < Children.Num(); ++WidgetIndex)
 	{
 		const FSlot&        Slot   = Children[WidgetIndex];
@@ -220,7 +222,7 @@ void STrackLane::OnArrangeChildren( const FGeometry& AllottedGeometry, FArranged
 		EVisibility WidgetVisibility = Widget->GetVisibility();
 		if (ArrangedChildren.Accepts(WidgetVisibility))
 		{
-			FTrackLaneScreenAlignment ScreenAlignment = Slot.Interface->GetAlignment(*TimeToPixel, AllottedGeometry);
+			FTrackLaneScreenAlignment ScreenAlignment = Slot.Interface->GetAlignment(*TrackAreaView, AllottedGeometry);
 			if (ScreenAlignment.IsVisible())
 			{
 				FArrangedWidget ArrangedWidget = ScreenAlignment.ArrangeWidget(Widget, AllottedGeometry);

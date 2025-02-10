@@ -369,6 +369,11 @@ public:
 	/** Set whether to show marked frames */
 	void SetShowMarkedFrames(bool bShowMarkedFrames);
 
+	/** @return true if showing scaling anchors */
+	bool GetShowScalingAnchors() const;
+	/** Set whether to show scaling anchors */
+	void SetShowScalingAnchors(bool bShowScalingAnchors);
+
 	/** @return Whether the given channel has curve extents */
 	bool HasKeyAreaCurveExtents(const FString& ChannelName) const;
 	/** @ Remove curve extents for the given channel */
@@ -735,6 +740,10 @@ protected:
 	/** Enable or disable showing marked frames */
 	UPROPERTY(config, EditAnywhere, Category = Timeline)
 	bool bShowMarkedFrames;
+
+	/** Enable or disable showing scaling anchors */
+	UPROPERTY(config, EditAnywhere, Category = Timeline)
+	bool bShowScalingAnchors;
 
 	/** The key area curve extents, stored per channel name */
 	UPROPERTY(config, EditAnywhere, Category = Timeline)

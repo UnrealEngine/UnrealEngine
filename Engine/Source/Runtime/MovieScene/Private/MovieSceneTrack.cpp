@@ -13,6 +13,8 @@
 #include "Compilation/IMovieSceneTemplateGenerator.h"
 
 #include "Decorations/IMovieSceneTrackDecoration.h"
+#include "Decorations/IMovieSceneSectionDecoration.h"
+#include "Decorations/IMovieSceneLifetimeDecoration.h"
 
 #include "Evaluation/MovieSceneEvaluationTrack.h"
 #include "Evaluation/MovieSceneEvaluationTemplate.h"
@@ -93,14 +95,80 @@ void UMovieSceneTrack::PostLoad()
 	}
 }
 
+void UMovieSceneTrack::AddSection(FSectionParameter Section)
+{
+	CallAddSection(*Section.Section);
+	Section.Section->OnAddedToTrack(this);
+}
+
+void UMovieSceneTrack::RemoveSection(FSectionParameter Section)
+{
+	CallRemoveSection(*Section.Section);
+	Section.Section->OnRemovedFromTrack();
+}
+
+void UMovieSceneTrack::RemoveSectionAt(FSectionIndexParameter SectionIndex)
+{
+	const TArray<UMovieSceneSection*>& Sections = GetAllSections();
+	if (Sections.IsValidIndex(SectionIndex.SectionIndex))
+	{
+		UMovieSceneSection* Section = Sections[SectionIndex.SectionIndex];
+		CallRemoveSectionAt(SectionIndex.SectionIndex);
+		Section->OnRemovedFromTrack();
+	}
+}
+
 void UMovieSceneTrack::OnAddedToMovieScene(UMovieScene* MovieScene)
 {
 	OnAddedToMovieSceneImpl(MovieScene);
+
+	// If this is being renamed into a movie scene structure, simulate re-addition of the
+	//    decorations to ensure any external references within the MovieScene are updated.
+	for (UObject* Decoration : GetDecorations())
+	{
+		if (IMovieSceneLifetimeDecoration* Lifetime = Cast<IMovieSceneLifetimeDecoration>(Decoration))
+		{
+			Lifetime->OnReconstruct(MovieScene);
+		}
+	}
+
+	for (UMovieSceneSection* Section : GetAllSections())
+	{
+		for (UObject* Decoration : Section->GetDecorations())
+		{
+			if (IMovieSceneLifetimeDecoration* Lifetime = Cast<IMovieSceneLifetimeDecoration>(Decoration))
+			{
+				Lifetime->OnReconstruct(MovieScene);
+			}
+		}
+	}
 }
 
 void UMovieSceneTrack::OnRemovedFromMovieScene()
 {
 	OnRemovedFromMovieSceneImpl();
+
+	if (UMovieScene* MovieScene = GetTypedOuter<UMovieScene>())
+	{
+		for (UObject* Decoration : GetDecorations())
+		{
+			if (IMovieSceneLifetimeDecoration* Lifetime = Cast<IMovieSceneLifetimeDecoration>(Decoration))
+			{
+				Lifetime->OnDestroy(MovieScene);
+			}
+		}
+
+		for (UMovieSceneSection* Section : GetAllSections())
+		{
+			for (UObject* Decoration : Section->GetDecorations())
+			{
+				if (IMovieSceneLifetimeDecoration* Lifetime = Cast<IMovieSceneLifetimeDecoration>(Decoration))
+				{
+					Lifetime->OnDestroy(MovieScene);
+				}
+			}
+		}
+	}
 }
 
 void UMovieSceneTrack::OnDecorationAdded(UObject* NewDecoration)

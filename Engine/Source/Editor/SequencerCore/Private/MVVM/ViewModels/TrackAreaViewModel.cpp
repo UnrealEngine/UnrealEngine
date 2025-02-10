@@ -4,7 +4,10 @@
 
 #include "HAL/PlatformCrt.h"
 #include "ISequencerEditTool.h"
+#include "MVVM/Extensions/ITrackAreaViewSpaceProviderExtension.h"
+#include "MVVM/SharedViewModelData.h"
 #include "MVVM/ViewModels/EditorViewModel.h"
+#include "MVVM/ViewModels/ViewModelIterators.h"
 #include "MVVM/Views/ITrackAreaHotspot.h"
 #include "Misc/FrameRate.h"
 #include "Templates/UnrealTemplate.h"
@@ -24,6 +27,11 @@ FTrackAreaViewModel::~FTrackAreaViewModel()
 {
 }
 
+void FTrackAreaViewModel::OnConstruct()
+{
+	UpdateViewSpaces();
+}
+
 TSharedPtr<FEditorViewModel> FTrackAreaViewModel::GetEditor() const
 {
 	if (TSharedPtr<FViewModel> Parent = GetParent())
@@ -31,6 +39,23 @@ TSharedPtr<FEditorViewModel> FTrackAreaViewModel::GetEditor() const
 		return Parent->CastThisSharedChecked<FEditorViewModel>();
 	}
 	return nullptr;
+}
+
+void FTrackAreaViewModel::UpdateViewSpaces()
+{
+	ViewSpaces.Empty();
+
+	FViewModelPtr RootModel = GetEditor()->GetRootModel();
+	FSimpleMulticastDelegate& Event = RootModel->GetSharedData()->SubscribeToHierarchyChanged(RootModel);
+	if (!Event.IsBoundToObject(this))
+	{
+		Event.AddSP(this, &FTrackAreaViewModel::UpdateViewSpaces);
+	}
+
+	for (TViewModelPtr<ITrackAreaViewSpaceProviderExtension> ViewSpace : RootModel->GetChildrenOfType<ITrackAreaViewSpaceProviderExtension>())
+	{
+		ViewSpace->UpdateViewSpaces(*this);
+	}
 }
 
 void FTrackAreaViewModel::AddEditTool(TSharedPtr<ISequencerEditTool> InNewTool)
@@ -179,6 +204,31 @@ void FTrackAreaViewModel::LockEditTool()
 void FTrackAreaViewModel::UnlockEditTool()
 {
 	bEditToolLocked = false;
+}
+
+void FTrackAreaViewModel::AddViewSpace(const FGuid& InID, TSharedPtr<FTrackAreaViewSpace> ViewSpace)
+{
+	TSharedPtr<FTrackAreaViewSpace> Existing = ViewSpaces.FindRef(InID);
+	if (Existing != ViewSpace)
+	{
+		ViewSpaces.Add(InID, ViewSpace);
+		OnViewSpaceAdded.Broadcast(InID, ViewSpace);
+	}
+}
+
+void FTrackAreaViewModel::RemoveViewSpace(const FGuid& InID)
+{
+	TSharedPtr<FTrackAreaViewSpace> Existing = ViewSpaces.FindRef(InID);
+	if (Existing)
+	{
+		ViewSpaces.Remove(InID);
+		OnViewSpaceRemoved.Broadcast(InID, Existing);
+	}
+}
+
+TSharedPtr<FTrackAreaViewSpace> FTrackAreaViewModel::FindViewSpace(const FGuid& InID) const
+{
+	return ViewSpaces.FindRef(InID);
 }
 
 } // namespace Sequencer

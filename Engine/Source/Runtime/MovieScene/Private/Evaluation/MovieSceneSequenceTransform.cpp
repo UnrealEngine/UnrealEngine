@@ -863,6 +863,23 @@ void FMovieSceneSequenceTransform::Add(FMovieSceneTimeTransform InTransform)
 	}
 }
 
+void FMovieSceneSequenceTransform::Add(FMovieSceneNestedSequenceTransform InTransform)
+{
+	if (InTransform.IsIdentity())
+	{
+		return;
+	}
+
+	if (IsLinear() && InTransform.IsLinear())
+	{
+		LinearTransform = InTransform.AsLinear() * LinearTransform;
+	}
+	else
+	{
+		NestedTransforms.Emplace(MoveTemp(InTransform));
+	}
+}
+
 void FMovieSceneSequenceTransform::Add(FFrameTime InOffset, FMovieSceneTimeWarpVariant&& InTimeWarp)
 {
 	if (InTimeWarp.GetType() == EMovieSceneTimeWarpType::FixedPlayRate)

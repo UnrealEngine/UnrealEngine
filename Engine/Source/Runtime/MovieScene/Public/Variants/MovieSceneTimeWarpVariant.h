@@ -205,45 +205,6 @@ public:
 	MOVIESCENE_API FFrameTime RemapTime(FFrameTime InTime) const;
 
 
-	/**
-	 * Given a continuous input range, compute the hull of warped times that are contained.
-	 * eg: for looping time-warps and an input range with size > loop duration, this function will return the full loop range
-	 */
-	MOVIESCENE_API TRange<FFrameTime> ComputeTraversedHull(const TRange<FFrameTime>& Range) const;
-
-
-	/**
-	 * Attempt to transform a time-warped time into its corresponding non-time-warped time.
-	 * @note: this operation can fail for warped times that have no representation in the non-time-warped space
-	 * 
-	 * @param WarpedTime         The time-warped time to remap
-	 * @param UnwarpedTimeHint   A time 'hint' in the unwarped space to serve as a guide where there may be more than one solution.
-	 *                           For example; consider a looping or cycling warp with duration 10, calling this function with InValue=3.
-	 *                           There are an infinite number of unwarped times that can result in frame 3 (ie, every frame where %3==0). If we want to get the time that resulted in this
-	 *                           from the 10th loop, we could pass the middle frame of that loop as the hint (ie, frame 95). The result would be the closest frame to frame 95 that warps
-	 *                           to frame 3.
-	 * @param Params             Parameter structure to control the inverse algorithm, eg limiting it to only searching one direction, ignoring clamping and cycles etc.
-	 * @return The resulting unwarped frame time, or nothing if the time does not map to an unwarped time.
-	 */
-	MOVIESCENE_API TOptional<FFrameTime> InverseRemapTimeCycled(FFrameTime WarpedTime, FFrameTime UnwarpedTimeHint, const UE::MovieScene::FInverseTransformTimeParams& Params) const;
-
-
-	/**
-	 * Attempt to transform a time-warped time into its corresponding non-time-warped time within a specified unwarped range.
-	 * @note: this operation can fail for warped times that have no representation in the non-time-warped space
-	 * 
-	 * @param InValue      The time-warped time to remap
-	 * @param InTimeHint   A time 'hint' in the unwarped space to serve as a guide where there may be more than one solution.
-	 *                     For example; consider a looping or cycling warp with duration 10, calling this function with InValue=3.
-	 *                     There are an infinite number of unwarped times that can result in frame 3 (ie, every frame where %3==0). If we want to get the time that resulted in this
-	 *                     from the 10th loop, we could pass the middle frame of that loop as the hint (ie, frame 95). The result would be the closest frame to frame 95 that warps
-	 *                     to frame 3.
-	 * @param Params       Parameter structure to control the inverse algorithm, eg limiting it to only searching one direction, ignoring clamping and cycles etc.
-	 * @return The resulting unwarped frame time, or nothing if the time does not map to an unwarped time.
-	 */
-	MOVIESCENE_API bool InverseRemapTimeWithinRange(FFrameTime InTime, FFrameTime UnwarpedRangeStart, FFrameTime UnwarpedRangeEnd, const TFunctionRef<bool(FFrameTime)>& VisitorCallback) const;
-
-
 public:
 
 

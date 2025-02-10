@@ -172,6 +172,11 @@ EViewDependentCacheFlags FChannelViewKeyCachedState::CompareTo(const FChannelVie
 		}
 	}
 
+	if (Other.NonLinearTransform.Pin() != NonLinearTransform.Pin())
+	{
+		Flags |= EViewDependentCacheFlags::ViewChanged;
+	}
+
 	if (ValidPlayRangeMin != Other.ValidPlayRangeMin || ValidPlayRangeMax != Other.ValidPlayRangeMax)
 	{
 		// The valid key ranges for the data has changed
@@ -524,6 +529,7 @@ int32 SChannelView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 	FChannelViewKeyCachedState NewCachedState(VisibleRange, TrackArea->GetHotspot(), Model, Sequencer.Get());
 	NewCachedState.bIsChannelHovered = IsHovered();
 	NewCachedState.KeySizePx = SectionInterface->GetKeySize();
+	NewCachedState.NonLinearTransform = RelativeTimeToPixel.NonLinearTransform;
 
 	FKeyBatchParameters Params(RelativeTimeToPixel);
 	Params.CacheState = KeyRendererCache.IsSet() ? NewCachedState.CompareTo(KeyRendererCache.GetValue()) : EViewDependentCacheFlags::All;

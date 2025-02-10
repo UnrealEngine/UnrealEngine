@@ -61,6 +61,7 @@ public class MovieSceneTools : ModuleRules
 				"RenderCore",
 				"RHI",
 				"SequenceRecorder",
+				"SequencerCore",
 				"TimeManagement",
 				"ToolWidgets",
                 "AnimationCore",

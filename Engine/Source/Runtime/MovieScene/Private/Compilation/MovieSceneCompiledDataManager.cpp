@@ -11,9 +11,8 @@
 #include "MovieSceneSequence.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Tracks/MovieSceneSubTrack.h"
-#include "Tracks/MovieSceneTimeWarpTrack.h"
-#include "Channels/MovieSceneTimeWarpChannel.h"
 #include "Decorations/IMovieSceneDecoration.h"
+#include "Decorations/MovieSceneTimeWarpDecoration.h"
 #include "IMovieSceneModule.h"
 #include "MovieSceneTimeHelpers.h"
 #include "MovieSceneTransformTypes.h"
@@ -1643,31 +1642,16 @@ bool UMovieSceneCompiledDataManager::CompileHierarchy(UMovieSceneSequence* Seque
 
 	if (Params.SequenceID == MovieSceneSequenceID::Root)
 	{
-		UMovieScene* MovieScene = Sequence->GetMovieScene();
-
-		// Generate time warp transforms before any sub sequences
-		for (UMovieSceneTrack* Track : MovieScene->GetTracks())
+		UMovieSceneTimeWarpDecoration* TimeWarp = Sequence->GetMovieScene()->FindDecoration<UMovieSceneTimeWarpDecoration>();
+		if (TimeWarp)
 		{
-			UMovieSceneTimeWarpTrack* TimeWarpTrack = Cast<UMovieSceneTimeWarpTrack>(Track);
-			if (!TimeWarpTrack)
+			FMovieSceneSequenceTransform TimeWarpTransform = TimeWarp->GenerateTransform();
+
+			// Don't do anything for identity transforms
+			if (!TimeWarpTransform.IsIdentity())
 			{
-				continue;
-			}
-
-			TimeWarpTrack->bIsActiveTimeWarp = false;
-
-			if (!bContainsTimeWarp && !TimeWarpTrack->IsEvalDisabled())
-			{
-				FMovieSceneNestedSequenceTransform TimeWarpTransform = TimeWarpTrack->GenerateTransform();
-
-				// Don't do anything for identity transforms
-				if (!TimeWarpTransform.IsIdentity())
-				{
-					InOutHierarchy->SetRootTransform(FMovieSceneSequenceTransform(MoveTemp(TimeWarpTransform)));
-					bContainsTimeWarp = true;
-
-					TimeWarpTrack->bIsActiveTimeWarp = true;
-				}
+				InOutHierarchy->SetRootTransform(FMovieSceneSequenceTransform(MoveTemp(TimeWarpTransform)));
+				bContainsTimeWarp = true;
 			}
 		}
 	}

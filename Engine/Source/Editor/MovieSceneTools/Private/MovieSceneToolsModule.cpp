@@ -5,6 +5,7 @@
 #include "Editor.h"
 #include "Modules/ModuleManager.h"
 #include "Curves/RichCurve.h"
+#include "ISequencerCoreModule.h"
 #include "ISequencerModule.h"
 #include "ICurveEditorModule.h"
 #include "MovieSceneToolsProjectSettingsCustomization.h"
@@ -63,6 +64,9 @@
 #include "MVVM/ViewModels/CameraCutTrackModel.h"
 #include "MVVM/ViewModels/CinematicShotTrackModel.h"
 #include "MVVM/ViewModels/BindingLifetimeTrackModel.h"
+#include "MVVM/ViewModels/ScalingAnchorsModel.h"
+
+#include "Decorations/MovieSceneScalingAnchors.h"
 
 #include "MovieSceneBuiltInEasingFunctionCustomization.h"
 #include "MovieSceneAlphaBlendOptionCustomization.h"
@@ -262,6 +266,9 @@ void FMovieSceneToolsModule::StartupModule()
 				return SNew(SCurveEditorKeyBarView, WeakCurveEditor);
 			}
 		));
+
+		ISequencerCoreModule& SequencerCoreModule = FModuleManager::Get().LoadModuleChecked<ISequencerCoreModule>("SequencerCore");
+		SequencerCoreModule.RegisterModelType(UMovieSceneScalingAnchors::StaticClass(), FScalingAnchorsModel::ID);
 	}
 
 	FixupDynamicBindingPayloadParameterNameHandle = UMovieScene::FixupDynamicBindingPayloadParameterNameEvent.AddStatic(FixupPayloadParameterNameForDynamicBinding);

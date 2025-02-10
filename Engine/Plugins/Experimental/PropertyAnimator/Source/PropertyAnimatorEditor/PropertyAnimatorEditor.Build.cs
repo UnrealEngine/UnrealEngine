@@ -28,6 +28,7 @@ public class PropertyAnimatorEditor : ModuleRules
                 "PropertyAnimatorCore",
                 "PropertyAnimatorCoreEditor",
                 "Sequencer",
+                "SequencerCore",
                 "Slate",
                 "SlateCore",
                 "ToolMenus",

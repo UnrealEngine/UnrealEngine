@@ -18,6 +18,7 @@
 #include "MVVM/Extensions/IOutlinerExtension.h"
 #include "MVVM/ViewModels/OutlinerViewModel.h"
 #include "MVVM/ViewModels/TrackAreaViewModel.h"
+#include "MVVM/ViewModels/TrackAreaViewSpace.h"
 #include "MVVM/Views/ITrackAreaHotspot.h"
 #include "MVVM/Views/SOutlinerView.h"
 #include "MVVM/Views/STrackLane.h"
@@ -84,6 +85,9 @@ void STrackAreaView::Construct(const FArguments& InArgs, TWeakPtr<FTrackAreaView
 	TSharedPtr<FTrackAreaViewModel> ViewModel = WeakViewModel.Pin();
 	check(ViewModel);
 
+	ViewModel->OnViewSpaceAdded.AddSP(this, &STrackAreaView::HandleViewSpaceAdded);
+	ViewModel->OnViewSpaceRemoved.AddSP(this, &STrackAreaView::HandleViewSpaceRemoved);
+
 	InputStack.OnBeginCapture.AddSP(ViewModel.Get(), &FTrackAreaViewModel::LockEditTool);
 	InputStack.OnEndCapture.AddSP(ViewModel.Get(), &FTrackAreaViewModel::UnlockEditTool);
 
@@ -103,9 +107,32 @@ TSharedPtr<FTrackAreaViewModel> STrackAreaView::GetViewModel() const
 	return WeakViewModel.Pin();
 }
 
-TSharedPtr<FTimeToPixel> STrackAreaView::GetTimeToPixel() const
+TSharedPtr<FTimeToPixel> STrackAreaView::GetFallbackTimeToPixel() const
 {
 	return TimeToPixel;
+}
+
+TSharedPtr<FTimeToPixel> STrackAreaView::GetTimeToPixel(const FGuid& InViewSpaceID) const
+{
+	TSharedPtr<FTimeToPixel> Result = ViewSpaceTimeToPixel.FindRef(InViewSpaceID);
+	return Result ? Result : TimeToPixel;
+}
+
+FTimeToPixel STrackAreaView::GetScreenSpace(const FGuid& InViewSpaceID) const
+{
+	return *GetTimeToPixel(InViewSpaceID);
+}
+
+void STrackAreaView::HandleViewSpaceAdded(const FGuid& InID, TSharedPtr<FTrackAreaViewSpace> ViewSpace)
+{
+	TSharedPtr<FTimeToPixel> TTP = MakeShared<FTimeToPixel>(TimeToPixel->CreateNonLinear(ViewSpace));
+	ensure(TTP->NonLinearTransform);
+	ViewSpaceTimeToPixel.Add(InID, TTP);
+}
+
+void STrackAreaView::HandleViewSpaceRemoved(const FGuid& InID, TSharedPtr<FTrackAreaViewSpace> ViewSpace)
+{
+	ViewSpaceTimeToPixel.Remove(InID);
 }
 
 FLinearColor STrackAreaView::BlendDefaultTrackColor(FLinearColor InColor)
@@ -151,6 +178,11 @@ void STrackAreaView::OnArrangeChildren( const FGeometry& AllottedGeometry, FArra
 	}
 
 	*const_cast<STrackAreaView*>(this)->TimeToPixel = FTimeToPixel(TrackArea->GetTimeToPixel(AllottedGeometry.GetLocalSize().X));
+
+	for (TPair<FGuid, TSharedPtr<FTimeToPixel>>& Pair : ViewSpaceTimeToPixel)
+	{
+		*Pair.Value = TimeToPixel->CreateNonLinear(Pair.Value->NonLinearTransform);
+	}
 
 	for (int32 ChildIndex = 0; ChildIndex < Children.Num(); ++ChildIndex)
 	{
@@ -220,7 +252,11 @@ int32 STrackAreaView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedG
 	}
 
 	// Reassign the time <-> pixel space for this frame
-	*GetTimeToPixel() = TrackArea->GetTimeToPixel(AllottedGeometry.GetLocalSize().X);
+	*TimeToPixel = TrackArea->GetTimeToPixel(AllottedGeometry.GetLocalSize().X);
+	for (TPair<FGuid, TSharedPtr<FTimeToPixel>>& Pair : ViewSpaceTimeToPixel)
+	{
+		*Pair.Value = TimeToPixel->CreateNonLinear(Pair.Value->NonLinearTransform);
+	}
 
 	// TODO: TrackEditors are drawn in subclass, maybe should be done in viewmodel?
 

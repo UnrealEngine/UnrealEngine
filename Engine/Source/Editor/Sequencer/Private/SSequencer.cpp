@@ -222,12 +222,12 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 	{
 		TimeSliderArgs.ViewRange = InArgs._ViewRange;
 		TimeSliderArgs.ClampRange = InArgs._ClampRange;
-		TimeSliderArgs.PlaybackRange = InArgs._PlaybackRange;
+		TimeSliderArgs.PlaybackRange = MakeAttributeSP(this, &SSequencer::GetViewSpacePlaybackRange, InArgs._PlaybackRange);
 		TimeSliderArgs.TimeBounds = InArgs._TimeBounds;
 		TimeSliderArgs.DisplayRate = TAttribute<FFrameRate>(InSequencer, &FSequencer::GetFocusedDisplayRate);
 		TimeSliderArgs.TickResolution = TAttribute<FFrameRate>(InSequencer, &FSequencer::GetFocusedTickResolution);
 		TimeSliderArgs.SelectionRange = InArgs._SelectionRange;
-		TimeSliderArgs.OnPlaybackRangeChanged = InArgs._OnPlaybackRangeChanged;
+		TimeSliderArgs.OnPlaybackRangeChanged = FOnFrameRangeChanged::CreateSP(this, &SSequencer::OnViewSpacePlaybackRangeChanged, InArgs._OnPlaybackRangeChanged);
 		TimeSliderArgs.OnPlaybackRangeBeginDrag = OnPlaybackRangeBeginDrag;
 		TimeSliderArgs.OnPlaybackRangeEndDrag = OnPlaybackRangeEndDrag;
 		TimeSliderArgs.OnSelectionRangeChanged = InArgs._OnSelectionRangeChanged;
@@ -1166,6 +1166,34 @@ void SSequencer::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEv
 
 /* SSequencer implementation
  *****************************************************************************/
+
+TRange<FFrameNumber> SSequencer::GetViewSpacePlaybackRange(TAttribute<TRange<FFrameNumber>> RangeAttribute) const
+{
+	TRange<FFrameNumber> Range = RangeAttribute.Get();
+
+	TSharedPtr<FTimeToPixel> TimeToPixel = TrackArea->GetTimeToPixel();
+	if (TimeToPixel->NonLinearTransform)
+	{
+		double       EndSeconds = Range.GetUpperBoundValue() / TimeToPixel->GetTickResolution();
+		FFrameNumber EndFrame   = (TimeToPixel->NonLinearTransform->SourceToView(EndSeconds) * TimeToPixel->GetTickResolution()).RoundToFrame();
+		Range.SetUpperBoundValue(EndFrame);
+	}
+
+	return Range;
+}
+
+void SSequencer::OnViewSpacePlaybackRangeChanged(TRange<FFrameNumber> NewRange, FOnFrameRangeChanged OnPlaybackRangeChanged)
+{
+	TSharedPtr<FTimeToPixel> TimeToPixel = TrackArea->GetTimeToPixel();
+	if (TimeToPixel->NonLinearTransform)
+	{
+		double       EndSeconds = NewRange.GetUpperBoundValue() / TimeToPixel->GetTickResolution();
+		FFrameNumber EndFrame   = (TimeToPixel->NonLinearTransform->ViewToSource(EndSeconds) * TimeToPixel->GetTickResolution()).RoundToFrame();
+		NewRange.SetUpperBoundValue(EndFrame);
+	}
+
+	OnPlaybackRangeChanged.ExecuteIfBound(NewRange);
+}
 
 void SSequencer::UpdateOutlinerViewColumns()
 {

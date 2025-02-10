@@ -39,18 +39,28 @@ public:
 
 	MOVIESCENE_API const UE::MovieScene::FPiecewiseCurve& GetTimeWarpCurve() const;
 
-private:
+protected:
 
 	void InvalidateTimeWarp();
 
-private:
+public:
 
 	/** Curve defined in play-rate space. Does not support cycling. */
 	UPROPERTY(EditAnywhere, Category="TimeWarp")
 	FMovieSceneTimeWarpChannel PlayRate;
 
+	UPROPERTY(EditAnywhere, Category="TimeWarp")
+	FFrameNumber PlaybackStartFrame;
+
+	UPROPERTY(EditAnywhere, Category="TimeWarp")
+	bool bManualPlaybackStart = false;
+
+private:
+
 	/** Curve defined in time-warp space as an integral of the PlayRate curve */
 	mutable UE::MovieScene::FPiecewiseCurve IntegratedTimeWarp;
+
+public:
 
 	/** false when IntegratedTimeWarp needs to be udpated */
 	mutable bool bUpToDate = false;

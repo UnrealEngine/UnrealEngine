@@ -13,6 +13,7 @@
 #include "MovieSceneTrackEditor.h"
 #include "IContentBrowserSingleton.h"
 #include "Containers/Map.h"
+#include "TimeToPixel.h"
 
 struct FAssetData;
 class FAudioThumbnail;
@@ -57,7 +58,7 @@ public:
 	virtual void OnRelease() override;
 	virtual void BuildAddTrackMenu(FMenuBuilder& MenuBuilder) override;
 	virtual void BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass) override;
-	virtual TSharedPtr<SWidget> BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params) override;
+	virtual TSharedPtr<SWidget> BuildOutlinerColumnWidget(const FBuildColumnWidgetParams& Params, const FName& ColumnName) override;
 	virtual bool HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid) override;
 	virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
 	virtual bool SupportsType(TSubclassOf<UMovieSceneTrack> Type) const override;
@@ -163,6 +164,8 @@ private:
 
 	/** The section we are visualizing. */
 	UMovieSceneSection& Section;
+
+	mutable TOptional<FTimeToPixel> TimeToPixel;
 
 	/** The waveform thumbnail render object. */
 	TSharedPtr<class FAudioThumbnail> WaveformThumbnail;

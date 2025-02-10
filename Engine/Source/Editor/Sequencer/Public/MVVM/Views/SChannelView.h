@@ -31,7 +31,8 @@ struct FChannelViewKeyCachedState
 	TWeakPtr<ITrackAreaHotspot> WeakHotspot;
 	/** DO NOT DEREFERENCE. Raw ptr to the last used hotspot. Only used to differentiate an expired hotspot from an explicitly null one. */
 	ITrackAreaHotspot* RawHotspotDoNotUse = nullptr;
-
+	/** Weak ptr to the last used non-linear transform for rendering these keys */
+	TWeakPtr<INonLinearTimeTransform> NonLinearTransform;
 	/** The min/max tick value relating to the FMovieSceneSubSequenceData::ValidPlayRange bounds, or the current playback range */
 	FFrameNumber ValidPlayRangeMin, ValidPlayRangeMax;
 

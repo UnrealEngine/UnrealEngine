@@ -53,11 +53,11 @@ namespace UE
 			return AsShared();
 		}
 
-		FTrackLaneScreenAlignment SSequencerBindingLifetimeOverlay::GetAlignment(const FTimeToPixel& InTimeToPixel, const FGeometry& InParentGeometry) const
+		FTrackLaneScreenAlignment SSequencerBindingLifetimeOverlay::GetAlignment(const ITrackLaneWidgetSpace& InScreenSpace, const FGeometry& InParentGeometry) const
 		{
 			if (TSharedPtr<FBindingLifetimeOverlayModel> BindingLifetimeOverlayModel = GetBindingLifetimeOverlayModel())
 			{
-				return BindingLifetimeOverlayModel->ArrangeVirtualTrackLaneView().ToScreen(InTimeToPixel, InParentGeometry);
+				return BindingLifetimeOverlayModel->ArrangeVirtualTrackLaneView().ToScreen(InScreenSpace.GetScreenSpace(), InParentGeometry);
 			}
 			return FTrackLaneScreenAlignment{};
 		}

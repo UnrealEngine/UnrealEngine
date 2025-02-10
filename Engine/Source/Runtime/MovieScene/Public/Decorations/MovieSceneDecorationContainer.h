@@ -89,6 +89,14 @@ public:
 		RemoveDecoration(DecorationType::StaticClass());
 	}
 
+	/**
+	 * Remove any null decoration ptrs
+	 */
+	void RemoveNulls()
+	{
+		Decorations.Remove(nullptr);
+	}
+
 protected:
 
 	UPROPERTY()
@@ -166,6 +174,14 @@ public:
 		return RemoveDecoration(DecorationType::StaticClass());
 	}
 
+	/**
+	 * Retrieve the list of compatible decorations for this object
+	 */
+	void GetCompatibleUserDecorations(TSet<UClass*>& OutClasses) const
+	{
+		GetCompatibleUserDecorationsImpl(OutClasses);
+	}
+
 protected:
 
 	virtual void OnDecorationAdded(UObject* Decoration)
@@ -173,6 +189,13 @@ protected:
 
 	virtual void OnDecorationRemoved(UObject* Decoration)
 	{}
+
+	virtual void GetCompatibleUserDecorationsImpl(TSet<UClass*>& OutClasses) const
+	{}
+
+protected:
+
+	MOVIESCENE_API virtual void Serialize(FArchive& Ar) override;
 
 protected:
 

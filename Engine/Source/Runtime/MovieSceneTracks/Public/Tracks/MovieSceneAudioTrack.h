@@ -53,6 +53,8 @@ public:
 	MOVIESCENETRACKS_API virtual bool SupportsMultipleRows() const override;
 	MOVIESCENETRACKS_API virtual UMovieSceneSection* CreateNewSection() override;
 
+	MOVIESCENETRACKS_API virtual void GetCompatibleUserDecorationsImpl(TSet<UClass*>& OutClasses) const override;
+
 	// ~UObject interface
 	MOVIESCENETRACKS_API virtual void PostRename(UObject* OldOuter, const FName OldName) override;
 

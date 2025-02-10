@@ -94,6 +94,14 @@ FArrangedWidget FTrackLaneScreenAlignment::ArrangeWidget(TSharedRef<SWidget> InW
 	);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+FTrackLaneScreenAlignment ITrackLaneWidget::GetAlignment(const ITrackLaneWidgetSpace& ScreenSpace, const FGeometry& InParentGeometry) const
+{
+	ensureMsgf(false, TEXT("FTrackLaneScreenAlignment GetAlignment(const FTimeToPixel&, const FGeometry&) is deprecated. Please update your code to override the new method"));
+	return GetAlignment(ScreenSpace.GetScreenSpace(), InParentGeometry);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 } // namespace Sequencer
 } // namespace UE
 

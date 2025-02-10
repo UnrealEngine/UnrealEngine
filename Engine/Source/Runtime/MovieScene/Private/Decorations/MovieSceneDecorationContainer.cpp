@@ -46,7 +46,7 @@ UObject* FMovieSceneDecorationContainer::GetOrCreateDecoration(const TSubclassOf
 	UObject* Found = FindDecoration(InClass);
 	if (!Found)
 	{
-		Found = NewObject<UObject>(Outer, InClass);
+		Found = NewObject<UObject>(Outer, InClass, NAME_None, RF_Transactional);
 		Decorations.Add(Found);
 		Event(Found);
 	}
@@ -71,6 +71,14 @@ void FMovieSceneDecorationContainer::RemoveDecoration(const TSubclassOf<UObject>
 TArrayView<const TObjectPtr<UObject>> FMovieSceneDecorationContainer::GetDecorations() const
 {
 	return Decorations;
+}
+
+void UMovieSceneDecorationContainerObject::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	// Remove null decorations for safety
+	Decorations.RemoveNulls();
 }
 
 void UMovieSceneDecorationContainerObject::AddDecoration(UObject* InDecoration)

@@ -762,6 +762,13 @@ public:
 	MOVIESCENE_API void Add(FMovieSceneTimeTransform InTransform);
 
 
+
+	/**
+	 * Add the specified nested transform to the end of this transform stack (ie, applying it last). Does nothing if the supplied transform is an identity.
+	 */
+	MOVIESCENE_API void Add(FMovieSceneNestedSequenceTransform InTransform);
+
+
 	/**
 	 * Add the specified warping transform to the end of this transform stack with an offset (ie, applying it last)
 	 */

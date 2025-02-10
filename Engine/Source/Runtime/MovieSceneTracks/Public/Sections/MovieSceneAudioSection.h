@@ -8,6 +8,7 @@
 #include "Channels/MovieSceneIntegerChannel.h"
 #include "Channels/MovieSceneStringChannel.h"
 #include "Components/AudioComponent.h"
+#include "Decorations/MovieSceneScalingAnchors.h"
 #include "CoreMinimal.h"
 #include "EntitySystem/IMovieSceneEntityProvider.h"
 #include "MovieSceneSection.h"
@@ -26,6 +27,7 @@ UCLASS(MinimalAPI)
 class UMovieSceneAudioSection
 	: public UMovieSceneSection
 	, public IMovieSceneEntityProvider
+	, public IMovieSceneScalingDriver
 {
 	GENERATED_UCLASS_BODY()
 
@@ -38,6 +40,10 @@ public:
 	/** Gets the sound for this section */
 	UFUNCTION(BlueprintPure, Category = "Sequencer|Section")
 	class USoundBase* GetSound() const {return Sound;}
+
+	/** Gets the sound that this section should use for playback, taking into account localization concerns */
+	UFUNCTION(BlueprintPure, Category = "Sequencer|Section")
+	MOVIESCENETRACKS_API USoundBase* GetPlaybackSound() const;
 
 	/** Set the offset into the beginning of the audio clip */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
@@ -195,6 +201,10 @@ public:
 	//~ IMovieSceneEntityProvider interface
 	MOVIESCENETRACKS_API virtual bool PopulateEvaluationFieldImpl(const TRange<FFrameNumber>& EffectiveRange, const FMovieSceneEvaluationFieldEntityMetaData& InMetaData, FMovieSceneEntityComponentFieldBuilder* OutFieldBuilder) override;
 	MOVIESCENETRACKS_API virtual void ImportEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity) override;
+
+	//~ IMovieSceneScalingDriver interface
+	MOVIESCENETRACKS_API virtual void PopulateInitialAnchors(TMap<FGuid, FMovieSceneScalingAnchor>& OutAnchors) override;
+	MOVIESCENETRACKS_API virtual void PopulateAnchors(TMap<FGuid, FMovieSceneScalingAnchor>& OutAnchors) override;
 
 private:
 

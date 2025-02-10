@@ -13,6 +13,8 @@
 #include "GameFramework/WorldSettings.h"
 #include "IMovieScenePlayer.h"
 #include "MovieScene.h"
+#include "Decorations/MovieSceneScalingAnchors.h"
+#include "Decorations/MovieSceneSectionAnchorsDecoration.h"
 #include "MovieSceneTracksComponentTypes.h"
 #include "Sections/MovieSceneAudioSection.h"
 #include "Sound/SoundAttenuation.h"
@@ -515,7 +517,26 @@ private:
 		}
 
 		FFrameNumber SectionStartFrame = (AudioSection.HasStartFrame() ? AudioSection.GetInclusiveStartFrame() : 0);
-		float SectionStartTimeSeconds = SectionStartFrame / AudioSection.GetTypedOuter<UMovieScene>()->GetTickResolution();
+		
+		// If this audio seciton is a scaling driver (ie, it has the section anchors decoration),
+		//     we need to 'undo' the scaling from the evaluation time and use the scaled section start time
+		FFrameTime EvalTime = Context.GetTime();
+		UMovieSceneSectionAnchorsDecoration* AnchorsDecoration = AudioSection.FindDecoration<UMovieSceneSectionAnchorsDecoration>();
+		if (AnchorsDecoration)
+		{
+			UMovieSceneScalingAnchors* ScalingAnchors = AudioSection.GetTypedOuter<UMovieScene>()->FindDecoration<UMovieSceneScalingAnchors>();
+			if (const FMovieSceneScalingAnchor* AnchoredStart = ScalingAnchors->GetCurrentAnchors().Find(AnchorsDecoration->StartAnchor))
+			{
+				SectionStartFrame = AnchoredStart->Position;
+				TOptional<FFrameTime> UnwarpedTime = ScalingAnchors->InverseRemapTimeCycled(EvalTime, EvalTime, FInverseTransformTimeParams());
+				if (UnwarpedTime.IsSet())
+				{
+					EvalTime = UnwarpedTime.GetValue();
+				}
+			}
+		}
+
+		float SectionStartTimeSeconds = SectionStartFrame / Context.GetFrameRate();
 
 		float InverseTimeDilation = 1.0f;
 		const bool bUseTimeDilationToAdjustment = (bUseTimeDilationToAdjustPlayDurationCVar && WorldSettings);
@@ -533,9 +554,9 @@ private:
 		}
 
 		const FFrameNumber AudioStartOffset = AudioSection.GetStartOffset();
-		USoundBase* Sound = AudioSection.GetSound();
+		USoundBase* Sound = AudioSection.GetPlaybackSound();
 
-		float AudioTime = (Context.GetTime() / Context.GetFrameRate()) * InverseTimeDilation
+		float AudioTime = (EvalTime / Context.GetFrameRate()) * InverseTimeDilation
 			- SectionStartTimeSeconds 
 			+ (float)Context.GetFrameRate().AsSeconds(AudioStartOffset);
 
@@ -548,13 +569,13 @@ private:
 				{
 					// Store current audio time and current context time
 					EvaluationData.LastAudioTime = AudioTime;
-					EvaluationData.LastContextTime = Context.GetTime() / Context.GetFrameRate();
+					EvaluationData.LastContextTime = EvalTime / Context.GetFrameRate();
 				}
 				else
 				{
 					// Get previous AudioTime
 					AudioTime = (EvaluationData.LastAudioTime.GetValue() < AudioTime) ? EvaluationData.LastAudioTime.GetValue() : AudioTime;
-					float CurrContextTime = (Context.GetTime() / Context.GetFrameRate());
+					float CurrContextTime = (EvalTime / Context.GetFrameRate());
 					float PrevContextTime = EvaluationData.LastContextTime.GetValue();
 					PrevContextTime = (PrevContextTime < CurrContextTime) ? PrevContextTime : CurrContextTime;
 
@@ -680,7 +701,7 @@ private:
 
 			if (AudioTime >= 0.f)
 			{
-				UE_LOG(LogMovieScene, Verbose, TEXT("Audio Component Play at Local Time: %6.2f CurrentTime: %6.2f(s) SectionStart: %6.2f(s), SoundDur: %6.2f OffsetIntoClip: %6.2f Component: %s Sound: %s"), AudioTime, (Context.GetTime() / Context.GetFrameRate()), SectionStartTimeSeconds, AudioComponent.Sound ? AudioComponent.Sound->GetDuration() : 0.0f, (float)Context.GetFrameRate().AsSeconds(AudioStartOffset), *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound));
+				UE_LOG(LogMovieScene, Verbose, TEXT("Audio Component Play at Local Time: %6.2f CurrentTime: %6.2f(s) SectionStart: %6.2f(s), SoundDur: %6.2f OffsetIntoClip: %6.2f Component: %s Sound: %s"), AudioTime, (EvalTime / Context.GetFrameRate()), SectionStartTimeSeconds, AudioComponent.Sound ? AudioComponent.Sound->GetDuration() : 0.0f, (float)Context.GetFrameRate().AsSeconds(AudioStartOffset), *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound));
 				AudioComponent.Play(AudioTime);
 
 				// Keep track of when we asked this audio clip to play (in game time) so that we can figure 

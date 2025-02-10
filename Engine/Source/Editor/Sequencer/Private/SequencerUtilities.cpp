@@ -201,12 +201,15 @@ void FSequencerUtilities::PopulateTimeWarpSubMenu(FMenuBuilder& MenuBuilder, TFu
 		const UClass* IconClass = FClassIconFinder::GetIconClassForAssetData(AssetData);
 		const UClass* Class     = Cast<const UClass>(AssetData.FastGetAsset());
 
-		MenuBuilder.AddMenuEntry(
-			Class ? Class->GetDisplayNameText() : FText::FromName(ClassPath.GetAssetName()),
-			Class ? Class->GetToolTipText()     : FText(),
-			FSlateIconFinder::FindIconForClass(IconClass),
-			FUIAction(FExecuteAction::CreateLambda(HandleTimeWarpSelection, ClassPath))
-		);
+		if (!Class->HasMetaData("Hidden"))
+		{
+			MenuBuilder.AddMenuEntry(
+				Class ? Class->GetDisplayNameText() : FText::FromName(ClassPath.GetAssetName()),
+				Class ? Class->GetToolTipText()     : FText(),
+				FSlateIconFinder::FindIconForClass(IconClass),
+				FUIAction(FExecuteAction::CreateLambda(HandleTimeWarpSelection, ClassPath))
+			);
+		}
 	}
 
 	MenuBuilder.EndSection();

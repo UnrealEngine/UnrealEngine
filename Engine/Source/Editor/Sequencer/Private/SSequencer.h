@@ -456,6 +456,9 @@ public:
 
 private:
 
+	TRange<FFrameNumber> GetViewSpacePlaybackRange(TAttribute<TRange<FFrameNumber>> Range) const;
+	void OnViewSpacePlaybackRangeChanged(TRange<FFrameNumber> NewRange, FOnFrameRangeChanged OnPlaybackRangeChanged);
+
 	/**
 	 * Called when any outliner column's visibily is modified.
 	 * Updates SequencerSettings and visible outliner columns in Outliner View.

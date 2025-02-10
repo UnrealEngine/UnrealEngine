@@ -46,7 +46,7 @@ namespace UE
 
 			/*~ ITrackLaneWidget interface */
 			TSharedRef<const SWidget> AsWidget() const override;
-			FTrackLaneScreenAlignment GetAlignment(const FTimeToPixel& TimeToPixel, const FGeometry& InParentGeometry) const override;
+			FTrackLaneScreenAlignment GetAlignment(const ITrackLaneWidgetSpace& ScreenSpace, const FGeometry& InParentGeometry) const override;
 			int32 GetOverlapPriority() const override;
 
 			/*~ SCompoundWidget interface */

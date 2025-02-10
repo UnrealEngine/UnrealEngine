@@ -63,17 +63,6 @@ struct FEasingCurvePoint
 	FLinearColor Color;
 };
 
-FTimeToPixel ConstructTimeConverterForSection(const FGeometry& InSectionGeometry, const UMovieSceneSection& InSection, FSequencer& InSequencer)
-{
-	TRange<double> ViewRange       = InSequencer.GetViewRange();
-
-	FFrameRate     TickResolution  = InSection.GetTypedOuter<UMovieScene>()->GetTickResolution();
-	double         LowerTime       = InSection.HasStartFrame() ? InSection.GetInclusiveStartFrame() / TickResolution : ViewRange.GetLowerBoundValue();
-	double         UpperTime       = InSection.HasEndFrame()   ? InSection.GetExclusiveEndFrame()   / TickResolution : ViewRange.GetUpperBoundValue();
-
-	return FTimeToPixel(InSectionGeometry, TRange<double>(LowerTime, UpperTime), TickResolution);
-}
-
 static bool IsSectionToKey(const UMovieSceneTrack* Track, UMovieSceneSection* SectionObject)
 {
 	if (const IMovieSceneSectionsToKey* MultipleSectionsToKey = Cast<IMovieSceneSectionsToKey>(Track))
@@ -874,10 +863,7 @@ void SSequencerSection::Construct( const FArguments& InArgs, TSharedPtr<FSequenc
 
 		+ SOverlay::Slot(FCreateSectionViewWidgetParams::CompoundTrackLaneViewOrder)
 		[
-			SAssignNew(ChildLaneWidgets, SCompoundTrackLaneView)
-			.TimeToPixel(FGetTimeToPixel::CreateLambda([this](const FGeometry& AllottedGeometry){
-				return *this->TimeToPixel;
-			}))
+			SAssignNew(ChildLaneWidgets, SCompoundTrackLaneView, SharedThis(this))
 		]
 
 		+ SOverlay::Slot(FCreateSectionViewWidgetParams::ChannelViewOrder)
@@ -1036,7 +1022,7 @@ void SSequencerSection::ReportParentGeometry(const FGeometry& InParentGeometry)
 	ParentGeometry = InParentGeometry;
 }
 
-FTrackLaneScreenAlignment SSequencerSection::GetAlignment(const FTimeToPixel& InTimeToPixel, const FGeometry& InParentGeometry) const
+FTrackLaneScreenAlignment SSequencerSection::GetAlignment(const ITrackLaneWidgetSpace& InScreenSpace, const FGeometry& InParentGeometry) const
 {
 	using namespace UE::MovieScene;
 	TSharedPtr<FSectionModel> SectionModel = WeakSectionModel.Pin();
@@ -1046,7 +1032,7 @@ FTrackLaneScreenAlignment SSequencerSection::GetAlignment(const FTimeToPixel& In
 	}
 
 	FTrackLaneVirtualAlignment VirtualAlignment = SectionModel->ArrangeVirtualTrackLaneView();
-	FTrackLaneScreenAlignment  ScreenAlignment  = VirtualAlignment.ToScreen(InTimeToPixel, InParentGeometry);
+	FTrackLaneScreenAlignment  ScreenAlignment  = VirtualAlignment.ToScreen(InScreenSpace.GetScreenSpace(VirtualAlignment.ViewSpaceID), InParentGeometry);
 
 	if (TOptional<FFrameNumber> FiniteLength = VirtualAlignment.GetFiniteLength())
 	{
@@ -1416,7 +1402,6 @@ int32 SSequencerSection::OnPaint( const FPaintArgs& Args, const FGeometry& Allot
 	const ESlateDrawEffect DrawEffects = bEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
 
 	FGeometry SectionGeometry = MakeHandlesGeometry(AllottedGeometry);
-	*TimeToPixel = ConstructTimeConverterForSection(SectionGeometry, *SectionObject, GetSequencer()); 
 
 	FSequencerSectionPainterImpl Painter(GetSequencer(), TrackAreaViewModel, SectionModel, OutDrawElements, SectionGeometry, *this);
 
@@ -1902,10 +1887,11 @@ void SSequencerSection::DrawSectionHandles( const FGeometry& AllottedGeometry, F
 
 void SSequencerSection::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
-	UMovieSceneSection*    Section      = SectionInterface->GetSectionObject();
-	TSharedPtr<FSequencer> SequencerPtr = Sequencer.Pin();
+	UMovieSceneSection*       Section      = SectionInterface->GetSectionObject();
+	TSharedPtr<FSequencer>    SequencerPtr = Sequencer.Pin();
+	TSharedPtr<FSectionModel> SectionModel = WeakSectionModel.Pin();
 
-	if (!Section || !SequencerPtr)
+	if (!Section || !SequencerPtr || !SectionModel)
 	{
 		return;
 	}
@@ -1930,12 +1916,23 @@ void SSequencerSection::Tick( const FGeometry& AllottedGeometry, const double In
 		}
 
 		FGeometry SectionGeometry = MakeSectionGeometryWithoutHandles(AllottedGeometry);
-		*TimeToPixel = ConstructTimeConverterForSection(SectionGeometry, *Section, *SequencerPtr);
+
+		FTrackLaneVirtualAlignment VirtualAlignment = SectionModel->ArrangeVirtualTrackLaneView();
+		*TimeToPixel = *WeakOwningTrackLane.Pin()->GetTrackAreaView()->GetTimeToPixel(VirtualAlignment.ViewSpaceID);
+		if (Section->HasStartFrame())
+		{
+			*TimeToPixel = TimeToPixel->RelativeTo(Section->GetInclusiveStartFrame());
+		}
 		SectionInterface->Tick(SectionGeometry, ParentGeometry, InCurrentTime, InDeltaTime);
 	}
 	else
 	{
-		*TimeToPixel = ConstructTimeConverterForSection(AllottedGeometry, *Section, *SequencerPtr);
+		FTrackLaneVirtualAlignment VirtualAlignment = SectionModel->ArrangeVirtualTrackLaneView();
+		*TimeToPixel = *WeakOwningTrackLane.Pin()->GetTrackAreaView()->GetTimeToPixel(VirtualAlignment.ViewSpaceID);
+		if (Section->HasStartFrame())
+		{
+			*TimeToPixel = TimeToPixel->RelativeTo(Section->GetInclusiveStartFrame());
+		}
 	}
 }
 
@@ -1956,6 +1953,33 @@ TSharedRef<FTimeToPixel> SSequencerSection::GetTimeToPixel() const
 {
 	return TimeToPixel.ToSharedRef();
 }
+
+FTimeToPixel SSequencerSection::GetScreenSpace(const FGuid& ViewSpaceID) const
+{
+	using namespace UE::MovieScene;
+
+	TSharedPtr<STrackLane>     TrackLane = WeakOwningTrackLane.Pin();
+	TSharedPtr<STrackAreaView> TrackArea = TrackLane ? TrackLane->GetTrackAreaView() : nullptr;
+	if (TrackArea)
+	{
+		TSharedPtr<FTimeToPixel> Space = TrackArea->GetTimeToPixel(ViewSpaceID);
+
+		TSharedPtr<FSectionModel> Section = WeakSectionModel.Pin();
+		if (Section)
+		{
+			TRange<FFrameNumber> Range = Section->GetRange();
+			if (Range.GetLowerBound().IsClosed())
+			{
+				return Space->RelativeTo(DiscreteInclusiveLower(Range));
+			}
+		}
+
+		return *Space;
+	}
+
+	return *TimeToPixel;
+}
+
 
 FReply SSequencerSection::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {

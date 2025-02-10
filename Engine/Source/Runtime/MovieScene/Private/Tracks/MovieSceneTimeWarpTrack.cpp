@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tracks/MovieSceneTimeWarpTrack.h"
+#include "Evaluation/MovieSceneSequenceTransform.h"
+#include "MovieScene.h"
 #include "Sections/MovieSceneTimeWarpSection.h"
 #include "Variants/MovieSceneTimeWarpGetter.h"
-#include "Evaluation/MovieSceneSequenceTransform.h"
+#include "Decorations/IMovieSceneDecoration.h"
 
 
 UMovieSceneTimeWarpTrack::UMovieSceneTimeWarpTrack(const FObjectInitializer& ObjectInitializer)
@@ -27,11 +29,49 @@ UMovieSceneSection* UMovieSceneTimeWarpTrack::CreateNewSection()
 	return NewObject<UMovieSceneTimeWarpSection>(this, NAME_None, RF_Transactional);
 }
 
+void UMovieSceneTimeWarpTrack::OnAddedToMovieSceneImpl(UMovieScene* InMovieScene)
+{
+	UMovieSceneTimeWarpDecoration* TimeWarp = InMovieScene->GetOrCreateDecoration<UMovieSceneTimeWarpDecoration>();
+	TimeWarp->AddTimeWarpSource(this);
+}
+
+void UMovieSceneTimeWarpTrack::OnRemovedFromMovieSceneImpl()
+{
+	if (UMovieSceneTimeWarpDecoration* TimeWarp = GetTypedOuter<UMovieScene>()->FindDecoration<UMovieSceneTimeWarpDecoration>())
+	{
+		TimeWarp->RemoveTimeWarpSource(this);
+	}
+}
+
+FMovieSceneNestedSequenceTransform UMovieSceneTimeWarpTrack::GenerateTimeWarpTransform()
+{
+	return GenerateTransform();
+}
+
+bool UMovieSceneTimeWarpTrack::IsTimeWarpActive() const
+{
+	return bIsActiveTimeWarp && !IsEvalDisabled();
+}
+
+void UMovieSceneTimeWarpTrack::SetIsTimeWarpActive(bool bInActive)
+{
+	bIsActiveTimeWarp = bInActive;
+}
+
+int32 UMovieSceneTimeWarpTrack::GetTimeWarpSortOrder() const
+{
+#if WITH_EDITORONLY_DATA
+	return GetSortingOrder();
+#else
+	return 0;
+#endif
+}
+
 FMovieSceneNestedSequenceTransform UMovieSceneTimeWarpTrack::GenerateTransform() const
 {
 	for (UMovieSceneSection* Section : GetAllSections())
 	{
-		UMovieSceneTimeWarpSection* TimeWarpSection = CastChecked<UMovieSceneTimeWarpSection>(Section);
+		UMovieSceneTimeWarpSection* TimeWarpSection = Cast<UMovieSceneTimeWarpSection>(Section);
 		if (TimeWarpSection && TimeWarpSection->IsActive() && !this->IsRowEvalDisabled(TimeWarpSection->GetRowIndex()))
 		{
 			return TimeWarpSection->GenerateTransform();
@@ -53,7 +93,6 @@ bool UMovieSceneTimeWarpTrack::HasSection(const UMovieSceneSection& Section) con
 
 void UMovieSceneTimeWarpTrack::AddSection(UMovieSceneSection& Section)
 {
-	check(Section.IsA<UMovieSceneTimeWarpSection>());
 	Sections.AddUnique(&Section);
 }
 
@@ -82,8 +121,8 @@ FText UMovieSceneTimeWarpTrack::GetDisplayName() const
 {
 	for (UMovieSceneSection* Section : Sections)
 	{
-		UMovieSceneTimeWarpSection* TimeWarpSection = CastChecked<UMovieSceneTimeWarpSection>(Section);
-		UMovieSceneTimeWarpGetter* Custom = TimeWarpSection->TimeWarp.GetType() == EMovieSceneTimeWarpType::Custom ? TimeWarpSection->TimeWarp.AsCustom() : nullptr;
+		UMovieSceneTimeWarpSection* TimeWarpSection = Cast<UMovieSceneTimeWarpSection>(Section);
+		UMovieSceneTimeWarpGetter* Custom = (TimeWarpSection && TimeWarpSection->TimeWarp.GetType() == EMovieSceneTimeWarpType::Custom) ? TimeWarpSection->TimeWarp.AsCustom() : nullptr;
 
 		if (Custom)
 		{

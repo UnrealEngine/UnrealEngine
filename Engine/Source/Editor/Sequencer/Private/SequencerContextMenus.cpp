@@ -3,6 +3,7 @@
 #include "SequencerContextMenus.h"
 #include "Modules/ModuleManager.h"
 #include "Styling/AppStyle.h"
+#include "Decorations/MovieSceneSectionAnchorsDecoration.h"
 #include "SequencerCommonHelpers.h"
 #include "SequencerCommands.h"
 #include "SSequencer.h"
@@ -403,6 +404,14 @@ void FSectionContextMenu::PopulateMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FEx
 			);
 		}
 
+		if (SelectionSupportsScaling())
+		{
+			MenuBuilder.AddSubMenu(
+				LOCTEXT("ScalingSection", "Scaling"),
+				LOCTEXT("ScalingSectionTooltip", "Options for scaling this section"),
+				FNewMenuDelegate::CreateLambda([=](FMenuBuilder& InMenuBuilder) { Shared->AddScalingMenu(InMenuBuilder); }));
+		}
+
 		MenuBuilder.AddSubMenu(
 			LOCTEXT("EditSection", "Edit"),
 			LOCTEXT("EditSectionTooltip", "Edit section"),
@@ -498,6 +507,98 @@ void FSectionContextMenu::PopulateMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FEx
 	MenuBuilder.EndSection(); // SequencerSections
 }
 
+bool FSectionContextMenu::SelectionSupportsScaling() const
+{
+	TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer)
+	{
+		return false;
+	}
+
+	TSet<UClass*> CompatibleDecorations;
+	for (UMovieSceneSection* Section : Sequencer->GetViewModel()->GetSelection()->GetSelectedSections())
+	{
+		if (Section)
+		{
+			if (Cast<IMovieSceneScalingDriver>(Section))
+			{
+				return true;
+			}
+
+			Section->GetCompatibleUserDecorations(CompatibleDecorations);
+		}
+	}
+
+	return CompatibleDecorations.Contains(UMovieSceneSectionAnchorsDecoration::StaticClass());
+}
+
+void FSectionContextMenu::AddScalingMenu(FMenuBuilder& MenuBuilder)
+{
+	// Copy a reference to the context menu by value into each lambda handler to ensure the type stays alive until the menu is closed
+	TSharedRef<FSectionContextMenu> Shared = AsShared();
+
+	auto GetScalingDriverCheckState = [Shared]
+	{
+		TOptional<ECheckBoxState> CheckState;
+		TSharedPtr<FSequencer> Sequencer = Shared->WeakSequencer.Pin();
+		if (Sequencer)
+		{
+			for (UMovieSceneSection* Section : Sequencer->GetViewModel()->GetSelection()->GetSelectedSections())
+			{
+				ECheckBoxState ThisCheckState = (Section && Section->FindDecoration<UMovieSceneSectionAnchorsDecoration>() != nullptr)
+					? ECheckBoxState::Checked
+					: ECheckBoxState::Unchecked;
+
+				if (!CheckState.IsSet())
+				{
+					CheckState = ThisCheckState;
+				}
+				else if (CheckState.GetValue() != ThisCheckState)
+				{
+					return ECheckBoxState::Undetermined;
+				}
+			}
+		}
+		return CheckState.Get(ECheckBoxState::Unchecked);
+	};
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("ScalingDriver", "Scaling Driver"),
+		LOCTEXT("ScalingDriverTooltip", "Defines whether this section will rescale the sequence based on its start/end times when being played back."),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([Shared, GetScalingDriverCheckState]
+			{
+				TSharedPtr<FSequencer> Sequencer = Shared->WeakSequencer.Pin();
+				if (Sequencer)
+				{
+					ECheckBoxState State = GetScalingDriverCheckState();
+					FScopedTransaction Transaction(LOCTEXT("ToggleScaling", "Toggle Scaling"));
+
+					for (UMovieSceneSection* Section : Sequencer->GetViewModel()->GetSelection()->GetSelectedSections())
+					{
+						if (Section)
+						{
+							Section->Modify();
+							if (State == ECheckBoxState::Checked)
+							{
+								Section->RemoveDecoration<UMovieSceneSectionAnchorsDecoration>();
+							}
+							else
+							{
+								Section->GetOrCreateDecoration<UMovieSceneSectionAnchorsDecoration>();
+							}
+						}
+					}
+				}
+			}),
+			FCanExecuteAction(),
+			FGetActionCheckState::CreateLambda(GetScalingDriverCheckState)
+		),
+		NAME_None,
+		EUserInterfaceActionType::ToggleButton
+	);
+}
 
 void FSectionContextMenu::AddEditMenu(FMenuBuilder& MenuBuilder)
 {

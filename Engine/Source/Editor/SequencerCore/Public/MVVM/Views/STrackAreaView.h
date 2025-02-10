@@ -13,6 +13,7 @@
 #include "MVVM/ViewModelPtr.h"
 #include "MVVM/ViewModels/ViewModel.h"
 #include "MVVM/Views/SequencerInputHandlerStack.h"
+#include "MVVM/Extensions/ITrackLaneExtension.h"
 #include "Math/Color.h"
 #include "Math/Vector2D.h"
 #include "Misc/Optional.h"
@@ -42,6 +43,7 @@ namespace Sequencer
 {
 
 class FTrackAreaViewModel;
+class FTrackAreaViewSpace;
 class FViewModel;
 class IOutlinerExtension;
 class SOutlinerView;
@@ -74,6 +76,7 @@ struct FTrackAreaViewLayers
  */
 class SEQUENCERCORE_API STrackAreaView
 	: public SPanel
+	, public ITrackLaneWidgetSpace
 {
 public:
 
@@ -93,7 +96,8 @@ public:
 	
 	void SetVirtualPosition(float InVirtualTop);
 
-	TSharedPtr<FTimeToPixel> GetTimeToPixel() const;
+	TSharedPtr<FTimeToPixel> GetFallbackTimeToPixel() const;
+	TSharedPtr<FTimeToPixel> GetTimeToPixel(const FGuid& InViewSpaceID = FGuid()) const;
 
 public:
 
@@ -145,6 +149,10 @@ public:
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
+	/*~ Begin ITrackLaneWidgetSpace Interface */
+	virtual FTimeToPixel GetScreenSpace(const FGuid& InViewSpaceID = FGuid()) const override;
+	/*~ End ITrackLaneWidgetSpace Interface */
+
 protected:
 
 	virtual void OnResized(const FVector2D& OldSize, const FVector2D& NewSize){}
@@ -152,8 +160,10 @@ protected:
 	/** Update any hover state required for the track area */
 	virtual void UpdateHoverStates( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent );
 
-protected:
+private:
 
+	void HandleViewSpaceAdded(const FGuid& InID, TSharedPtr<FTrackAreaViewSpace> ViewSpace);
+	void HandleViewSpaceRemoved(const FGuid& InID, TSharedPtr<FTrackAreaViewSpace> ViewSpace);
 
 private:
 
@@ -181,6 +191,7 @@ protected:
 	TWeakViewModelPtr<IOutlinerExtension> WeakDroppedItem;
 
 	mutable TSharedPtr<FTimeToPixel> TimeToPixel;
+	mutable TMap<FGuid, TSharedPtr<FTimeToPixel>> ViewSpaceTimeToPixel;
 
 	float VirtualTop;
 

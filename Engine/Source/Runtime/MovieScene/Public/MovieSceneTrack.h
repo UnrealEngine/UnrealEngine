@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Compilation/MovieSceneSegmentCompiler.h"
+#include "IMovieSceneTrackVirtualAPI.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "CoreMinimal.h"
@@ -181,12 +182,27 @@ struct MOVIESCENE_API FMovieSceneTrackRowMetadata
 	FMovieSceneConditionContainer ConditionContainer;
 };
 
+
+// Disable some VS warnings that are emitted by Add/RemoveSection functions hiding the
+//    private virtual methods in IMovieSceneTrackVirtualAPI
+#if PLATFORM_COMPILER_CLANG
+	#pragma clang diagnostic push
+	#pragma clang diagnostic ignored "-Woverloaded-virtual"
+#elif PLATFORM_MICROSOFT
+	#pragma warning(push)
+	#pragma warning(disable:4263)
+	#pragma warning(disable:4264)
+#else
+	static_assert(false, "Unexpected compiler detected");
+#endif
+
 /**
  * Base class for a track in a Movie Scene
  */
 UCLASS(abstract, DefaultToInstanced, MinimalAPI, BlueprintType)
 class UMovieSceneTrack
 	: public UMovieSceneDecorationContainerObject
+	, public IMovieSceneTrackVirtualAPI
 {
 	GENERATED_BODY()
 
@@ -436,13 +452,40 @@ public:
 	 */
 	virtual bool SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const PURE_VIRTUAL(UMovieSceneTrack::SupportsType, return false;);
 
+	// Parameter structs that only exist to differentiate overloads from IMovieSceneTrackVirtualAPI
+	struct FSectionParameter
+	{
+		FSectionParameter(UMovieSceneSection& InSection) : Section(&InSection) {};
+		UMovieSceneSection* Section;
+	};
+	struct FSectionIndexParameter
+	{
+		FSectionIndexParameter(int32 InSectionIndex) : SectionIndex(InSectionIndex) {};
+		int32 SectionIndex;
+	};
+
 	/**
 	 * Add a section to this track.
 	 *
 	 * @param Section The section to add.
 	 */
-	virtual void AddSection(UMovieSceneSection& Section) PURE_VIRTUAL(UMovieSceneTrack::AddSection,);
+	MOVIESCENE_API void AddSection(FSectionParameter Section);
 
+	/**
+	 * Removes a section from this track.
+	 *
+	 * @param Section The section to remove.
+	 */
+	MOVIESCENE_API void RemoveSection(FSectionParameter Section);
+
+	/**
+	 * Removes a section from this track at a particular index
+	 *
+	 * @param SectionIndex The section index to remove.
+	 */
+	MOVIESCENE_API void RemoveSectionAt(FSectionIndexParameter SectionIndex);
+
+public:
 	/**
 	 * Generates a new section suitable for use with this track.
 	 *
@@ -464,20 +507,6 @@ public:
 	 * @return True if the section is in this track.
 	 */
 	virtual bool HasSection(const UMovieSceneSection& Section) const PURE_VIRTUAL(UMovieSceneTrack::HasSection, return false;);
-
-	/**
-	 * Removes a section from this track.
-	 *
-	 * @param Section The section to remove.
-	 */
-	virtual void RemoveSection(UMovieSceneSection& Section) PURE_VIRTUAL(UMovieSceneTrack::RemoveSection, );
-
-	/**
-	 * Removes a section from this track at a particular index
-	 *
-	 * @param SectionIndex The section index to remove.
-	 */
-	virtual void RemoveSectionAt(int32 SectionIndex) PURE_VIRTUAL(UMovieSceneTrack::RemoveSectionAt, );
 
 #if WITH_EDITOR
 
@@ -623,3 +652,9 @@ public:
 
 	#endif
 };
+
+#if PLATFORM_COMPILER_CLANG
+	#pragma clang diagnostic pop
+#elif PLATFORM_MICROSOFT
+	#pragma warning(pop)
+#endif

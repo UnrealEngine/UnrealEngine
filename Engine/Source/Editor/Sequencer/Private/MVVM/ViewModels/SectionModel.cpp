@@ -5,6 +5,7 @@
 #include "MVVM/ViewModels/ViewModelIterators.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/Extensions/ITrackExtension.h"
+#include "MVVM/Extensions/IViewSpaceClientExtension.h"
 #include "IKeyArea.h"
 #include "Sequencer.h"
 #include "SSequencerSection.h"
@@ -127,7 +128,11 @@ FTrackLaneVirtualAlignment FSectionModel::ArrangeVirtualTrackLaneView() const
 {
 	using namespace UE::MovieScene;
 
-	return FTrackLaneVirtualAlignment::Proportional(SectionRange, 1.f);
+	// Use CastThisShared to ensure that we cast both native and dynamic extensions
+	TSharedPtr<const IViewSpaceClientExtension> ViewSpaceClient = CastThisShared<const IViewSpaceClientExtension>();
+
+	FGuid ViewSpaceID = ViewSpaceClient ? ViewSpaceClient->GetViewSpaceID() : FGuid();
+	return FTrackLaneVirtualAlignment::Proportional(SectionRange, 1.f, VAlign_Center, ViewSpaceID);
 }
 
 TRange<FFrameNumber> FSectionModel::GetLayerBarRange() const

@@ -293,11 +293,11 @@ TSharedRef<const SWidget> SSequencerLayerBar::AsWidget() const
 	return AsShared();
 }
 
-FTrackLaneScreenAlignment SSequencerLayerBar::GetAlignment(const FTimeToPixel& InTimeToPixel, const FGeometry& InParentGeometry) const
+FTrackLaneScreenAlignment SSequencerLayerBar::GetAlignment(const ITrackLaneWidgetSpace& InScreenSpace, const FGeometry& InParentGeometry) const
 {
 	if (TSharedPtr<FLayerBarModel> LayerBar = WeakLayerBar.Pin())
 	{
-		return LayerBar->ArrangeVirtualTrackLaneView().ToScreen(InTimeToPixel, InParentGeometry);
+		return LayerBar->ArrangeVirtualTrackLaneView().ToScreen(InScreenSpace.GetScreenSpace(), InParentGeometry);
 	}
 	return FTrackLaneScreenAlignment{};
 }
