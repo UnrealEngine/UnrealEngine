@@ -40,7 +40,7 @@ FName UFKControlRig::GetControlName(const FName& InName, const ERigElementType& 
 			}
 			else
 			{
-				static thread_local FString ScratchString;
+				UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(FString, ScratchString);
 
 				// ToString performs ScratchString.Reset() internally
 				InName.ToString(ScratchString);
@@ -84,7 +84,7 @@ FName UFKControlRig::GetControlTargetName(const FName& InName, const ERigElement
 		}
 		else
 		{
-			static thread_local FString ScratchString;
+			UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(FString, ScratchString);
 			
 			// ToString performs ScratchString.Reset() internally
 			InName.ToString(ScratchString);
