@@ -1,0 +1,320 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SProductionWizard.h"
+
+#include "ProductionSettings.h"
+#include "ShotsEditorStyle.h"
+#include "UI/SProductionListPanel.h"
+#include "UI/SSequencerSettingsPanel.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SSeparator.h"
+#include "Widgets/Layout/SSplitter.h"
+#include "Widgets/SBoxPanel.h"
+
+#define LOCTEXT_NAMESPACE "SProductionWizard"
+
+void SProductionWizard::Construct(const FArguments& InArgs)
+{
+	ChildSlot
+		[
+			SNew(SBorder)
+				.Padding(0.f)
+				.BorderImage(FShotsEditorStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
+				[
+					SNew(SVerticalBox)
+
+					+ SVerticalBox::Slot()
+						[
+							SNew(SSplitter)
+								.Orientation(Orient_Horizontal)
+								.PhysicalSplitterHandleSize(2.0f)
+
+							+ SSplitter::Slot()
+								.Value(0.25f)
+								.MinSize(192.0f)
+								.Expose(MenuPanelSlot)
+
+							+ SSplitter::Slot()
+								.Value(0.75f)
+								.Expose(ContentPanelSlot)
+						]
+
+					+ SVerticalBox::Slot()
+						.AutoHeight()
+						[
+							SNew(SSeparator)
+								.Orientation(Orient_Horizontal)
+								.Thickness(2.0f)
+						]
+
+					+ SVerticalBox::Slot()
+						.AutoHeight()
+						[
+							MakeButtonsPanel()
+						]
+				]
+		];
+
+	MenuPanelSlot->AttachWidget(MakeMenuPanel());
+}
+
+TSharedRef<SWidget> SProductionWizard::MakeButtonsPanel()
+{
+	return SNew(SBorder)
+		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
+		.Padding(16.0f)
+		.HAlign(HAlign_Right)
+		[
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+				.MinWidth(118.0f)
+				.MaxWidth(118.0f)
+				.VAlign(VAlign_Center)
+				.Padding(0.0f, 0.0f, 8.0f, 0.0f)
+				[
+					SNew(SButton)
+						.Text(LOCTEXT("BackButton", "Back"))
+						.HAlign(HAlign_Center)
+				]
+
+			+ SHorizontalBox::Slot()
+				.MinWidth(118.0f)
+				.MaxWidth(118.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SButton)
+						.Text(LOCTEXT("NextButton", "Next"))
+						.HAlign(HAlign_Center)
+				]
+		];
+}
+
+TSharedRef<SWidget> SProductionWizard::MakeMenuPanel()
+{
+	// Build the Revision Control menu entry, including its content panel
+	TSharedPtr<FProductionWizardMenuEntry> RevisionControlMenuEntry = MakeShared<FProductionWizardMenuEntry>();
+	RevisionControlMenuEntry->Label = LOCTEXT("RevisionControlMenuLabel", "Revision Control");
+	RevisionControlMenuEntry->Icon = FSlateIcon(FShotsEditorStyle::StyleName, "Icons.RevisionControl");
+	RevisionControlMenuEntry->Panel = MakeRevisionControlPanel();
+
+	// Build the Productions menu entry, including its content panel
+	TSharedPtr<FProductionWizardMenuEntry> ProductionMenuEntry = MakeShared<FProductionWizardMenuEntry>();
+	ProductionMenuEntry->Label = LOCTEXT("ProductionsMenuLabel", "Productions");
+	ProductionMenuEntry->Icon = FSlateIcon(FShotsEditorStyle::StyleName, "Icons.Productions");
+	ProductionMenuEntry->Panel = SNew(SProductionListPanel);
+
+	UserMenuEntries.Add(MoveTemp(RevisionControlMenuEntry));
+	UserMenuEntries.Add(MoveTemp(ProductionMenuEntry));
+
+	// Build the Sequencer Settings menu entry, including its content panel
+	TSharedPtr<FProductionWizardMenuEntry> SequencerSettingsMenuEntry = MakeShared<FProductionWizardMenuEntry>();
+	SequencerSettingsMenuEntry->Label = LOCTEXT("SequencerSettingsMenuLabel", "Sequencer Settings");
+	SequencerSettingsMenuEntry->Icon = FSlateIcon(FShotsEditorStyle::StyleName, "Icons.Sequencer");
+	SequencerSettingsMenuEntry->Panel = SNew(SSequencerSettingsPanel);
+
+	// Build the Naming Tokens menu entry, including its content panel
+	TSharedPtr<FProductionWizardMenuEntry> NamingTokensMenuEntry = MakeShared<FProductionWizardMenuEntry>();
+	NamingTokensMenuEntry->Label = LOCTEXT("NamingTokensMenuLabel", "Naming Tokens");
+	NamingTokensMenuEntry->Icon = FSlateIcon(FShotsEditorStyle::StyleName, "Icons.NamingTokens");
+	NamingTokensMenuEntry->Panel = MakeNamingTokensPanel();
+
+	// Build the Asset Naming menu entry, including its content panel
+	TSharedPtr<FProductionWizardMenuEntry> AssetNamingMenuEntry = MakeShared<FProductionWizardMenuEntry>();
+	AssetNamingMenuEntry->Label = LOCTEXT("AssetNamingMenuLabel", "Asset Naming");
+	AssetNamingMenuEntry->Icon = FSlateIcon(FShotsEditorStyle::StyleName, "Icons.AssetNaming");
+	AssetNamingMenuEntry->Panel = MakeAssetNamingPanel();
+
+	// Build the Folder Hierarchy menu entry, including its content panel
+	TSharedPtr<FProductionWizardMenuEntry> FolderHierarchyMenuEntry = MakeShared<FProductionWizardMenuEntry>();
+	FolderHierarchyMenuEntry->Label = LOCTEXT("FolderHierarchyMenuLabel", "Folder Hierarchy");
+	FolderHierarchyMenuEntry->Icon = FSlateIcon(FShotsEditorStyle::StyleName, "Icons.Folder");
+	FolderHierarchyMenuEntry->Panel = MakeFolderHierarchyPanel();
+
+	ProductionMenuEntries.Add(SequencerSettingsMenuEntry);
+	ProductionMenuEntries.Add(NamingTokensMenuEntry);
+	ProductionMenuEntries.Add(AssetNamingMenuEntry);
+	ProductionMenuEntries.Add(FolderHierarchyMenuEntry);
+
+	// Construct the list view for the user menu entries
+	UserMenuListView = SNew(SListView<TSharedPtr<FProductionWizardMenuEntry>>)
+		.ListItemsSource(&UserMenuEntries)
+		.OnGenerateRow(this, &SProductionWizard::OnGenerateMenuRow)
+		.OnSelectionChanged(this, &SProductionWizard::OnUserMenuSelectionChanged);
+
+	// Construct the list view for the production menu entries
+	ProductionMenuListView = SNew(SListView<TSharedPtr<FProductionWizardMenuEntry>>)
+		.ListItemsSource(&ProductionMenuEntries)
+		.OnGenerateRow(this, &SProductionWizard::OnGenerateMenuRow)
+		.OnSelectionChanged(this, &SProductionWizard::OnProductionMenuSelectionChanged);
+
+	// The initial selection upon opening the wizard is the first user menu entry (revision control)
+	UserMenuListView->SetSelection(UserMenuEntries[0]);
+	ContentPanelSlot->AttachWidget(UserMenuEntries[0]->Panel.ToSharedRef());
+
+	return SNew(SBorder)
+		.BorderImage(FShotsEditorStyle::Get().GetBrush("ProductionWizard.RecessedBackground"))
+		.Padding(16.0f)
+		[
+			SNew(SVerticalBox)
+
+			+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0.0f, 0.0f, 0.0f, 8.0f)
+				[
+					SNew(STextBlock)
+						.Text(LOCTEXT("UserSetupMenuGroup", "User Setup"))
+						.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
+				]
+
+			+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0.0f, 0.0f, 0.0f, 8.0f)
+				[
+					UserMenuListView.ToSharedRef()
+				]
+
+			+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0.0f, 0.0f, 0.0f, 8.0f)
+				[
+					SNew(STextBlock)
+						.Text(LOCTEXT("ProductionSettingsMenuGroup", "Production Settings"))
+						.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
+				]
+
+			+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					ProductionMenuListView.ToSharedRef()
+				]
+		];
+}
+
+TSharedRef<ITableRow> SProductionWizard::OnGenerateMenuRow(TSharedPtr<FProductionWizardMenuEntry> MenuEntry, const TSharedRef<STableViewBase>& OwnerTable)
+{
+	return SNew(STableRow<TSharedPtr<FProductionWizardMenuEntry>>, OwnerTable)
+		.ShowSelection(true)
+		.Padding(FMargin(4.0f, 4.0f, 0.0f, 4.0f))
+		.Content()
+		[
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+				[
+					SNew(SImage).Image(MenuEntry->Icon.GetIcon())
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					SNew(STextBlock).Text(MenuEntry->Label)
+				]
+		];
+}
+
+void SProductionWizard::OnUserMenuSelectionChanged(TSharedPtr<FProductionWizardMenuEntry> SelectedEntry, ESelectInfo::Type SelectInfo)
+{
+	if (SelectInfo != ESelectInfo::Direct)
+	{
+		check((SelectedEntry->Panel));
+
+		ProductionMenuListView->ClearSelection();
+		ContentPanelSlot->AttachWidget(SelectedEntry->Panel.ToSharedRef());
+	}
+}
+
+void SProductionWizard::OnProductionMenuSelectionChanged(TSharedPtr<FProductionWizardMenuEntry> SelectedEntry, ESelectInfo::Type SelectInfo)
+{
+	if (SelectInfo != ESelectInfo::Direct)
+	{
+		check((SelectedEntry->Panel));
+
+		UserMenuListView->ClearSelection();
+		ContentPanelSlot->AttachWidget(SelectedEntry->Panel.ToSharedRef());
+	}
+}
+
+TSharedRef<SWidget> SProductionWizard::MakeRevisionControlPanel()
+{
+	// TODO: Fill in this stubbed out panel
+	return SNew(SVerticalBox)
+
+	+ SVerticalBox::Slot()
+		.FillHeight(1.0f)
+		.HAlign(HAlign_Center)
+		[
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock).Text(LOCTEXT("RevisionControlPanel", "REVISION CONTROL PANEL"))
+				]
+		];
+}
+
+TSharedRef<SWidget> SProductionWizard::MakeNamingTokensPanel()
+{
+	// TODO: Fill in this stubbed out panel
+	return SNew(SVerticalBox)
+
+	+ SVerticalBox::Slot()
+		.FillHeight(1.0f)
+		.HAlign(HAlign_Center)
+		[
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock).Text(LOCTEXT("NamingTokensPanel", "NAMING TOKENS PANEL"))
+				]
+		];
+}
+
+TSharedRef<SWidget> SProductionWizard::MakeAssetNamingPanel()
+{
+	// TODO: Fill in this stubbed out panel
+	return SNew(SVerticalBox)
+
+	+ SVerticalBox::Slot()
+		.FillHeight(1.0f)
+		.HAlign(HAlign_Center)
+		[
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock).Text(LOCTEXT("AssetNamingPanel", "ASSET NAMING PANEL"))
+				]
+		];
+}
+
+TSharedRef<SWidget> SProductionWizard::MakeFolderHierarchyPanel()
+{
+	// TODO: Fill in this stubbed out panel
+	return SNew(SVerticalBox)
+
+	+ SVerticalBox::Slot()
+		.FillHeight(1.0f)
+		.HAlign(HAlign_Center)
+		[
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock).Text(LOCTEXT("FolderHierarchyPanel", "FOLDER HIERARCHY PANEL"))
+				]
+		];
+}
+
+#undef LOCTEXT_NAMESPACE
