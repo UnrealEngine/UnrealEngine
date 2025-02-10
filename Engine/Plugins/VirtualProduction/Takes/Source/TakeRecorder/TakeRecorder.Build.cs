@@ -46,6 +46,7 @@ public class TakeRecorder : ModuleRules
                 "TakeTrackRecorders",
                 "SerializedRecorderInterface",
                 "Sequencer",
+				"TraceLog"
             }
         );
     }

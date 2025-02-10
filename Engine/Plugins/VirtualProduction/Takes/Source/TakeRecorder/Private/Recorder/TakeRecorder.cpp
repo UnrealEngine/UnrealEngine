@@ -24,6 +24,7 @@
 #include "TakePreset.h"
 #include "TakeRecorderOverlayWidget.h"
 #include "TakeRecorderSources.h"
+#include "TakeRecorderTracing.h"
 #include "TakesUtils.h"
 #include "Tickable.h"
 #include "Stats/Stats.h"
@@ -435,6 +436,7 @@ FTakeRecorderParameters AccumulateParamsOverride(const FTakeRecorderParameters& 
 
 bool UTakeRecorder::Initialize ( ULevelSequence* LevelSequenceBase, UTakeRecorderSources* Sources, UTakeMetaData* MetaData, const FTakeRecorderParameters& InParameters, FText* OutError )
 {
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorder_Initialize);
 	FGCObjectScopeGuard GCGuard(this);
 
 	if (GetActiveRecorder())
@@ -757,6 +759,7 @@ FQualifiedFrameTime UTakeRecorder::GetRecordTime() const
 
 void UTakeRecorder::InternalTick(float DeltaTime)
 {
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorder_InternalTick);
 	using namespace UE::MovieScene;
 
 	FScopedSignedObjectModifyDefer FlushOnTick(true);
@@ -797,6 +800,8 @@ void UTakeRecorder::InternalTick(float DeltaTime)
 
 void UTakeRecorder::PreRecord()
 {
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorder_PreRecord);
+	
 	State = ETakeRecorderState::PreRecord;
 
 	UTakeRecorderSources* Sources = SequenceAsset->FindMetaData<UTakeRecorderSources>();
@@ -900,6 +905,7 @@ void UTakeRecorder::PreRecord()
 
 void UTakeRecorder::Start()
 {
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorder_Start);
 	using namespace UE::MovieScene;
 
 	FTimecode Timecode = FApp::GetTimecode();
@@ -967,6 +973,8 @@ void UTakeRecorder::Start()
 
 	if (!Parameters.bDisableRecordingAndSave)
 	{
+		SCOPED_TAKERECORDER_TRACE(UTakeRecorder_StartRecordingSources);
+		
 		FQualifiedFrameTime RecordTime = GetRecordTime();
 
 		Sources->StartRecording(SequenceAsset, RecordTime, Parameters.User.bAutoSerialize ? &ManifestSerializer : nullptr);
@@ -1009,6 +1017,7 @@ void UTakeRecorder::Cancel()
 
 void UTakeRecorder::StopInternal(const bool bCancelled)
 {
+	SCOPED_TAKERECORDER_TRACE(UTakeRecorder_StopInternal);
 	static bool bStoppedRecording = false;
 
 	if (bStoppedRecording)
