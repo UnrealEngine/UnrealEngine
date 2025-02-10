@@ -78,6 +78,7 @@ namespace PhysicsReplicationCVars
 
 bool FNetworkPhysicsRewindDataProxy::NetSerializeBase(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess, TUniqueFunction<TUniquePtr<Chaos::FBaseRewindHistory> ()> CreateHistoryFunction , TUniqueFunction<FNetworkPhysicsData* (const int32)> GetDeltaSourceData)
 {
+	bDeltaSerializationIssue = false;
 	Ar << Owner;
 
 	bool bHasData = History.IsValid();
@@ -130,7 +131,7 @@ bool FNetworkPhysicsRewindDataProxy::NetSerializeBase(FArchive& Ar, class UPacka
 								else
 								{
 #if DEBUG_NETWORK_PHYSICS
-									UE_LOG(LogChaos, Warning, TEXT("DEBUGGING - Delta Serialization ISSUE, did not find delta source with frame: %d"), DeltaSourceFrame);
+									UE_LOG(LogChaos, Warning, TEXT("Delta Serialization ISSUE, did not find delta source with frame: %d"), DeltaSourceFrame);
 #endif
 									bDeltaSerializationIssue = true;
 									NetData->SetDeltaSourceData(GetDeltaSourceData(/*Default*/ -2));
