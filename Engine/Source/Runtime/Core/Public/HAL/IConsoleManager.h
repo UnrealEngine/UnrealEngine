@@ -1098,7 +1098,7 @@ struct IConsoleManager
 
 	/**
 	 * Lookup the name of a console object by its pointer 
-	 * @param Object to lookup
+	 * @param Object to lookup. Must not be null.
 	 * @return Name of the object, or an empty string if the object can't be found
 	 */
 	virtual FString FindConsoleObjectName(const IConsoleObject* Obj) const = 0;
