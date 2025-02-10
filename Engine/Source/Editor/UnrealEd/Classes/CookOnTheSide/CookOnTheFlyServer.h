@@ -672,7 +672,9 @@ public:
 	UNREALED_API virtual TArray<UE::Cook::FInstigator> GetInstigatorChain(FName PackageName) override;
 	UNREALED_API virtual UE::Cook::ECookType GetCookType() override;
 	UNREALED_API virtual UE::Cook::ECookingDLC GetCookingDLC() override;
+	UNREALED_API virtual FString GetDLCName() override;
 	UNREALED_API virtual UE::Cook::EProcessType GetProcessType() override;
+	UNREALED_API virtual UE::Cook::ECookValidationOptions GetCookValidationOptions() override;
 	UNREALED_API virtual bool IsIterative() override;
 	UNREALED_API virtual TArray<const ITargetPlatform*> GetSessionPlatforms() override;
 	UNREALED_API virtual FString GetCookOutputFolder(const ITargetPlatform* TargetPlatform) override;

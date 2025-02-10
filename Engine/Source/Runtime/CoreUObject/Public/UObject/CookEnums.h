@@ -3,6 +3,7 @@
 #pragma once
 
 #include "HAL/PlatformMath.h"
+#include "Misc/EnumClassFlags.h"
 
 namespace UE::Cook
 {
@@ -53,6 +54,20 @@ enum class ECookResult : uint8
 	Count,
 	NumBits = FPlatformMath::ConstExprCeilLogTwo(ECookResult::Count),
 };
+
+/** Validation options used when cooking (@see ECookByTheBookOptions for the validation flags used when initializing the cooker) */
+enum class ECookValidationOptions
+{
+	/** No flags */
+	None = 0,
+	/** Run asset validation (EditorValidatorSubsystem) on assets loaded during cook */
+	RunAssetValidation = 1<<0,
+	/** Run map validation (MapCheck) on maps loaded during cook */
+	RunMapValidation = 1<<1,
+	/** Consider validation errors (from RunAssetValidation or RunMapValidation) as fatal (preventing the package from being cooked) */
+	ValidationErrorsAreFatal = 1<<2,
+};
+ENUM_CLASS_FLAGS(ECookValidationOptions);
 
 }
 

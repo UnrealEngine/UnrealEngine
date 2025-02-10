@@ -212,10 +212,14 @@ public:
 
 	/** The type (e.g. CookByTheBook) of the running cook. This function will not return ECookType::Unknown. */
 	virtual UE::Cook::ECookType GetCookType() = 0;
-	/** Whether dlc is being cooked (e.g. via "-dlcname=<PluginName>"). This function will not return ECookingDLC::Unknown. */
+	/** Whether DLC is being cooked (e.g. via "-dlcname=<PluginName>"). This function will not return ECookingDLC::Unknown. */
 	virtual UE::Cook::ECookingDLC GetCookingDLC() = 0;
+	/** When DLC is being cooked (@see GetCookingDLC), this will return the name of the DLC plugin. */
+	virtual FString GetDLCName() = 0;
 	/** The role the current process plays in its MPCook session, or EProcessType::SingleProcess if it is running standalone. */
 	virtual UE::Cook::EProcessType GetProcessType() = 0;
+	/** Get the validation options used by the running cook, if any. */
+	virtual UE::Cook::ECookValidationOptions GetCookValidationOptions() = 0;
 	/**
 	 * Returns true if the cooker is cooking after a previous cook session and is cooking only the changed files.
 	 * Returns false if the cooker is doing a recook of all packages discovered in the session.

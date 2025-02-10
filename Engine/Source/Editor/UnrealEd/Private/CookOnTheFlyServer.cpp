@@ -6487,6 +6487,11 @@ UE::Cook::ECookingDLC UCookOnTheFlyServer::GetCookingDLC()
 	return IsCookingDLC() ? ECookingDLC::Yes : ECookingDLC::No;
 }
 
+FString UCookOnTheFlyServer::GetDLCName()
+{
+	return CookByTheBookOptions->DlcName;
+}
+
 UE::Cook::EProcessType UCookOnTheFlyServer::GetProcessType()
 {
 	using namespace UE::Cook;
@@ -6502,6 +6507,25 @@ UE::Cook::EProcessType UCookOnTheFlyServer::GetProcessType()
 	{
 		return EProcessType::SingleProcess;
 	}
+}
+
+UE::Cook::ECookValidationOptions UCookOnTheFlyServer::GetCookValidationOptions()
+{
+	using namespace UE::Cook;
+	ECookValidationOptions ValidationOptions = ECookValidationOptions::None;
+	if (EnumHasAnyFlags(CookByTheBookOptions->StartupOptions, ECookByTheBookOptions::RunAssetValidation))
+	{
+		ValidationOptions |= ECookValidationOptions::RunAssetValidation;
+	}
+	if (EnumHasAnyFlags(CookByTheBookOptions->StartupOptions, ECookByTheBookOptions::RunMapValidation))
+	{
+		ValidationOptions |= ECookValidationOptions::RunMapValidation;
+	}
+	if (EnumHasAnyFlags(CookByTheBookOptions->StartupOptions, ECookByTheBookOptions::ValidationErrorsAreFatal))
+	{
+		ValidationOptions |= ECookValidationOptions::ValidationErrorsAreFatal;
+	}
+	return ValidationOptions;
 }
 
 bool UCookOnTheFlyServer::IsIterative()
