@@ -1327,7 +1327,11 @@ static const bool IsValidScope(FScopeId Scope, const FIds& Ids)
 	{
 		return Scope.AsFlat().Name.Idx < Ids.NumNames();
 	}
-	return Scope.AsNested().Idx < Ids.NumNestedScopes();
+	else if (Scope)
+	{
+		return Scope.AsNested().Idx < Ids.NumNestedScopes();
+	}
+	return !Scope; // Unscoped
 }
 
 FString FDebugIds::Print(FScopeId Scope) const
