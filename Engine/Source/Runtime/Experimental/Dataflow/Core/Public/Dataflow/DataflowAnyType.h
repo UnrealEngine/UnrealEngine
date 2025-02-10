@@ -59,7 +59,7 @@ struct FDataflowVectorTypes : public FDataflowAnyType
 	FVector4 Value = FVector4(0, 0, 0, 0);
 };
 
-/** String types (FString or FName) */
+/** String types (FString or FName or FText) */
 USTRUCT()
 struct FDataflowStringTypes : public FDataflowAnyType
 {
@@ -203,6 +203,19 @@ struct FDataflowTransformArrayTypes : public FDataflowAnyType
 	
 	UPROPERTY(EditAnywhere, Category = Value)
 	TArray<FTransform> Value;
+};
+
+/** Rotation types */
+USTRUCT()
+struct FDataflowRotationTypes : public FDataflowAnyType
+{
+	using FPolicyType = FDataflowRotationTypePolicy;
+	using FStorageType = FRotator;
+
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY()
+	FRotator Value;
 };
 
 namespace UE::Dataflow

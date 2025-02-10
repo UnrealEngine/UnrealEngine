@@ -57,6 +57,7 @@ UE_DATAFLOW_POLICY_DECLARE_TYPENAME(int64)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(float)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(double)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FName)
+UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FText)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FString)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(TObjectPtr<UObject>)
 
@@ -223,7 +224,7 @@ struct FDataflowVectorArrayPolicy:
 };
 
 struct FDataflowStringTypePolicy :
-	public TDataflowMultiTypePolicy<FString, FName>
+	public TDataflowMultiTypePolicy<FString, FName, FText>
 {
 };
 
@@ -234,6 +235,11 @@ struct FDataflowSelectionTypePolicy :
 
 struct FDataflowStringArrayPolicy :
 	public TDataflowMultiTypePolicy<TArray<FString>, TArray<FName>>
+{
+};
+
+struct FDataflowRotationTypePolicy :
+	public TDataflowMultiTypePolicy<FVector, FQuat, FRotator>
 {
 };
 
@@ -370,6 +376,10 @@ struct FDataflowConverter<FString>
 		{
 			To = From.ToString();
 		}
+		else if constexpr (std::is_same_v<TFromType, FText>)
+		{
+			To = From.ToString();
+		}
 		else if constexpr (std::is_same_v<TFromType, bool>)
 		{
 			To = FString((From == true) ? "True" : "False");
@@ -394,6 +404,10 @@ struct FDataflowConverter<FString>
 		if constexpr (std::is_same_v<TToType, FName>)
 		{
 			To = FName(From);
+		}
+		else if constexpr (std::is_same_v<TToType, FText>)
+		{
+			To = FText::FromString(From);
 		}
 		else if constexpr (std::is_same_v<TToType, bool>)
 		{
@@ -558,6 +572,44 @@ struct FDataflowConverter<TArray<ArrayType>>
 		for (int32 ArrayIndex = 0; ArrayIndex < From.Num(); ++ArrayIndex)
 		{
 			FDataflowConverter<ArrayType>::To(From[ArrayIndex], To[ArrayIndex]);
+		}
+	}
+};
+
+template <>
+struct FDataflowConverter<FRotator>
+{
+	template <typename TFromType>
+	static void From(const TFromType& From, FRotator& To)
+	{
+		if constexpr (std::is_same_v<TFromType, FQuat>)
+		{
+			To = FRotator(From);
+		}
+		else if constexpr (std::is_same_v<TFromType, FVector>)
+		{
+			To = FRotator::MakeFromEuler(From);
+		}
+		else
+		{
+			To = From;
+		}
+	}
+
+	template <typename TToType>
+	static void To(const FRotator& From, TToType& To)
+	{
+		if constexpr (std::is_same_v<TToType, FQuat>)
+		{
+			To = FQuat::MakeFromRotator(From);
+		}
+		else if constexpr (std::is_same_v<TToType, FVector>)
+		{
+			To = FQuat::MakeFromRotator(From).Euler();
+		}
+		else
+		{
+			To = From;
 		}
 	}
 };

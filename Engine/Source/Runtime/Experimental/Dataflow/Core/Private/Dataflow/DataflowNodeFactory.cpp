@@ -7,6 +7,7 @@
 #include "Dataflow/DataflowImageNodes.h"
 #include "Dataflow/DataflowMathNodes.h"
 #include "Dataflow/DataflowVectorNodes.h"
+#include "Dataflow/DataflowConvertNodes.h"
 #include "Misc/MessageDialog.h"
 #include "Logging/LogMacros.h"
 #include "Dataflow/DataflowCoreNodeAndPinTypeColors.h"
@@ -28,6 +29,7 @@ namespace UE::Dataflow
 		RegisterDataflowMathNodes();
 		RegisterDataflowVectorNodes();
 		RegisterDataflowImageNodes();
+		RegisterDataflowConvertNodes();
 	}
 
 	TSharedPtr<FDataflowNode> FNodeFactory::NewNodeFromRegisteredType(FGraph& Graph, const FNewNodeParameters& Param)

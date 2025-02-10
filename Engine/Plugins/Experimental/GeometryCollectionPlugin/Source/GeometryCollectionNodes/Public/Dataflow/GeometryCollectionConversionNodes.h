@@ -18,7 +18,7 @@ namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
  * Description for this node
  *
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FVectorToStringDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -47,7 +47,7 @@ public:
  * Description for this node
  *
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FFloatToStringDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -76,7 +76,7 @@ public:
  * Converts an Int to a String
  *
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FIntToStringDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -105,7 +105,7 @@ public:
  * Converts a Bool to a String in a form of ("true", "false")
  *
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FBoolToStringDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -134,7 +134,7 @@ public:
  * Converts an Int to a Float
  *
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FIntToFloatDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -162,7 +162,7 @@ public:
  * Converts an Int to a Double
  *
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FIntToDoubleDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -190,7 +190,7 @@ public:
  * Converts an Float to a Double
  *
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FFloatToDoubleDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -231,7 +231,7 @@ enum class EFloatToIntFunctionEnum : uint8
  * Converts a Float to Int using the specified method
  *
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FFloatToIntDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -266,7 +266,7 @@ public:
  * Converts an Int to a Bool
  *
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FIntToBoolDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -295,7 +295,7 @@ public:
  * Converts a Bool to an Int
  *
  */
-USTRUCT(meta = (DataflowGeometryCollection))
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FBoolToIntDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
