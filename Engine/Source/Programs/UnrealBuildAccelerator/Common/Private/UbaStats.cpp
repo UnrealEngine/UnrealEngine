@@ -47,6 +47,13 @@ namespace uba
 			if (detoursMemory)
 				logger.Info(TC("  DetoursMem                  %9s"), BytesToText(detoursMemory).str);
 		}
+		if (iopsRead)
+			logger.Info(TC("  IopsRead                    %9llu"), iopsRead.load());
+		if (iopsWrite)
+			logger.Info(TC("  IopsWrite                   %9llu"), iopsWrite.load());
+		if (iopsOther)
+			logger.Info(TC("  IopsOther                   %9llu"), iopsOther.load());
+
 		if (peakMemory)
 			logger.Info(TC("  PeakMem                     %9s"), BytesToText(peakMemory).str);
 		if (cpuTime)
@@ -98,6 +105,12 @@ namespace uba
 			cpuTime = reader.Read7BitEncoded();
 			detoursMemory = reader.Read7BitEncoded();
 			peakMemory = reader.Read7BitEncoded();
+			if (version >= 39)
+			{
+				iopsRead = reader.Read7BitEncoded();
+				iopsWrite = reader.Read7BitEncoded();
+				iopsOther = reader.Read7BitEncoded();
+			}
 			hostTotalTime = reader.Read7BitEncoded();
 		}
 		else
@@ -125,6 +138,9 @@ namespace uba
 		cpuTime += other.cpuTime;
 		detoursMemory = Max(detoursMemory, other.detoursMemory);
 		peakMemory = Max(peakMemory, other.peakMemory);
+		iopsRead += other.iopsRead;
+		iopsWrite += other.iopsWrite;
+		iopsOther += other.iopsOther;
 		hostTotalTime += other.hostTotalTime;
 	}
 

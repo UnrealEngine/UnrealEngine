@@ -2026,7 +2026,18 @@ namespace uba
 
 #if PLATFORM_WINDOWS
 
-		auto closeHandleGuard = MakeGuard([&]() { CloseHandle((HANDLE)handle); });
+		auto closeHandleGuard = MakeGuard([&]()
+			{
+				IO_COUNTERS ioCounters;
+				if (GetProcessIoCounters((HANDLE)handle, &ioCounters))
+				{
+					m_processStats.iopsRead = ioCounters.ReadOperationCount;
+					m_processStats.iopsWrite = ioCounters.WriteOperationCount;
+					m_processStats.iopsOther = ioCounters.OtherOperationCount;
+				}
+
+				CloseHandle((HANDLE)handle);
+			});
 
 		PROCESS_MEMORY_COUNTERS mem;
 		if (GetProcessMemoryInfo((HANDLE)handle, &mem, sizeof(mem)))

@@ -67,6 +67,10 @@ namespace uba
 		AtomicU64 detoursMemory;
 		AtomicU64 peakMemory;
 
+		AtomicU64 iopsRead;
+		AtomicU64 iopsWrite;
+		AtomicU64 iopsOther;
+
 		AtomicU64 hostTotalTime;
 
 		void Print(Logger& logger, u64 frequency = GetFrequency());
@@ -97,6 +101,9 @@ namespace uba
 			writer.Write7BitEncoded(cpuTime);
 			writer.Write7BitEncoded(detoursMemory);
 			writer.Write7BitEncoded(peakMemory);
+			writer.Write7BitEncoded(iopsRead);
+			writer.Write7BitEncoded(iopsWrite);
+			writer.Write7BitEncoded(iopsOther);
 			writer.Write7BitEncoded(hostTotalTime);
 		}
 	};
