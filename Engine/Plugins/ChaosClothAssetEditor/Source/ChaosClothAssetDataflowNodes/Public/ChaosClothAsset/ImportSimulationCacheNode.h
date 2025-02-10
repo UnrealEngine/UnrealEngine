@@ -47,7 +47,16 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Import Simulation Cache")
 	int32 ParticleOffset = 0;
 
-	/** Recalculate Normals based on imported positions. */
+	/** Update simulation mesh from cache. */
 	UPROPERTY(EditAnywhere, Category = "Import Simulation Cache")
+	bool bUpdateSimulationMesh = true;
+
+	/** Recalculate simulation normals based on imported positions. */
+	UPROPERTY(EditAnywhere, Category = "Import Simulation Cache", Meta = (EditCondition = "bUpdateSimulationMesh"))
 	bool bRecalculateNormals = true;
+
+	/** Update render mesh from cache via proxy deformer data. */
+	UPROPERTY(EditAnywhere, Category = "Import Simulation Cache")
+	bool bUpdateRenderMesh = false;
+
 };
