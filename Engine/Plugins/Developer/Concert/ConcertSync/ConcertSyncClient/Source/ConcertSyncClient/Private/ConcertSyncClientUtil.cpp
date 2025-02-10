@@ -679,7 +679,8 @@ void HotReloadPackages(TArrayView<const FName> InPackageNames)
 			{
 				bAddPersistentLevel = ShouldReloadPersistentLevel(ExistingPackage);
 			}
-			else
+
+			if (!ExistingPackage->ContainsMap() || ExistingPackage->IsDirty())
 			{
 				ExistingPackages.Add(ExistingPackage);
 			}
