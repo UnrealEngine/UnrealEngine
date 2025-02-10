@@ -819,10 +819,16 @@ namespace Metasound::EngineTest{
 
 					if (const Frontend::IDataTypeRegistryEntry* DataTypeEntry = DataTypeRegistry.FindDataTypeRegistryEntry(UnderlyingDataTypeName))
 					{
+						TSharedPtr<const FNodeClassMetadata> VariableNodeMetadata = DataTypeEntry->GetVariableClassMetadata();
+						if (!VariableNodeMetadata)
+						{
+							continue;
+						}
+
 						// Create a variable node for the underlying data type
-						FVariableNodeConstructorParams Params;
-						Params.Literal = DataTypeRegistry.CreateDefaultLiteral(UnderlyingDataTypeName);
-						TUniquePtr<INode> VariableNode = DataTypeEntry->CreateVariableNode(MoveTemp(Params));
+						TUniquePtr<INode> VariableNode = DataTypeEntry->CreateVariableNode(
+							DataTypeRegistry.CreateDefaultLiteral(UnderlyingDataTypeName),
+							FNodeData{"VariableNodeName", FGuid::NewGuid(), VariableNodeMetadata->DefaultInterface});
 
 						if (VariableNode.IsValid())
 						{

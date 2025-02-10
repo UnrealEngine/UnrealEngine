@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Internationalization/Text.h"
+#include "MetasoundBasicNode.h"
 #include "MetasoundBuildError.h"
 #include "MetasoundBuilderInterface.h"
 #include "MetasoundExecutableOperator.h"
@@ -18,6 +19,11 @@
 
 namespace Metasound
 {
+	namespace OutputNodePrivate
+	{
+		class FOutputOperatorFactory;
+	}
+
 	/** FMissingOutputNodeInputReferenceError
 	 *
 	 * Caused by Output not being able to generate an IOperator instance due to
@@ -45,81 +51,33 @@ namespace Metasound
 		virtual ~FMissingOutputNodeInputReferenceError() = default;
 	};
 
-	namespace OutputNodePrivate
+	class METASOUNDFRONTEND_API FOutputNode : public FBasicNode
 	{
-		class METASOUNDFRONTEND_API FOutputOperator : public FNoOpOperator
-		{
-			public:
-				FOutputOperator(const FVertexName& InVertexName, const FAnyDataReference& InDataReference);
-				virtual ~FOutputOperator() = default;
+	public:
+		FOutputNode(const FVertexName& InVertexName, FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata);
 
-				virtual FDataReferenceCollection GetInputs() const override;
-				virtual FDataReferenceCollection GetOutputs() const override;
-				virtual void BindInputs(FInputVertexInterfaceData& InVertexData) override;
-				virtual void BindOutputs(FOutputVertexInterfaceData& InVertexData) override;
+		static FName GetVariantName(EVertexAccessType InVertexAccessType);
+		static FNodeClassMetadata CreateNodeClassMetadata(const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccessType);
+		static FVertexInterface CreateVertexInterface(const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccessType);
 
-			private:
-				FVertexName VertexName;
-				FAnyDataReference DataReference;
-		};
+		virtual TSharedRef<IOperatorFactory, ESPMode::ThreadSafe> GetDefaultOperatorFactory() const override;
 
-		class METASOUNDFRONTEND_API FOutputNode : public FNode
-		{
-		private:
-			class FOutputOperatorFactory : public IOperatorFactory
-			{
-			public:
-
-				FOutputOperatorFactory(const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccessType);
-				virtual TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults) override;
-
-			private:
-
-				FVertexName VertexName;
-				FName DataTypeName;
-				EVertexAccessType VertexAccessType;
-			};
-
-			static FName GetVariantName(EVertexAccessType InVertexAccessType);
-			static FVertexInterface GetVertexInterface(const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccessType);
-			static FNodeClassMetadata GetNodeInfo(const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccessType);
-
-			public:
-				FOutputNode(const FName& InInstanceName, const FGuid& InInstanceID, const FVertexName& InVertexName, const FName& InDataType, EVertexAccessType InVertexAccessType);
-
-				/** Return the current vertex interface. */
-				virtual const FVertexInterface& GetVertexInterface() const override;
-
-				/** Set the vertex interface. If the vertex was successfully changed, returns true. 
-				 *
-				 * @param InInterface - New interface for node. 
-				 *
-				 * @return True on success, false otherwise.
-				 */
-				virtual bool SetVertexInterface(const FVertexInterface& InInterface) override;
-
-				/** Expresses whether a specific vertex interface is supported.
-				 *
-				 * @param InInterface - New interface. 
-				 *
-				 * @return True if the interface is supported, false otherwise. 
-				 */
-				virtual bool IsVertexInterfaceSupported(const FVertexInterface& InInterface) const;
-
-				virtual TSharedRef<IOperatorFactory, ESPMode::ThreadSafe> GetDefaultOperatorFactory() const override;
-
-			private:
-				TSharedRef<FOutputOperatorFactory, ESPMode::ThreadSafe> Factory;
-		};
-	}
+	private:
+		TSharedRef<OutputNodePrivate::FOutputOperatorFactory, ESPMode::ThreadSafe> Factory;
+	};
 
 	/** Output nodes are used to expose graph data to external entities. */
 	template<typename DataType, EVertexAccessType VertexAccess=EVertexAccessType::Reference>
-	class TOutputNode : public OutputNodePrivate::FOutputNode
+	class TOutputNode : public FOutputNode
 	{
 	public:
 		TOutputNode(const FVertexName& InInstanceName, const FGuid& InInstanceID, const FVertexName& InVertexName)
-		:	FOutputNode(InInstanceName, InInstanceID, InVertexName, GetMetasoundDataTypeName<DataType>(), VertexAccess)
+		:	TOutputNode(InVertexName, FNodeData{InInstanceName, InInstanceID, FOutputNode::CreateVertexInterface(InVertexName, GetMetasoundDataTypeName<DataType>(), VertexAccess)}, MakeShared<FNodeClassMetadata>(FOutputNode::CreateNodeClassMetadata(InVertexName, GetMetasoundDataTypeName<DataType>(), VertexAccess)))
+		{
+		}
+
+		TOutputNode(const FVertexName& InVertexName, FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata)
+		:	FOutputNode(InVertexName, MoveTemp(InNodeData), MoveTemp(InClassMetadata))
 		{
 		}
 	};

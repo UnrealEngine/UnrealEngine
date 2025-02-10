@@ -136,6 +136,21 @@ namespace Metasound
 			}
 		};
 
+		template<typename DataType>
+		struct TFactoryFacade<TDataValueReference<DataType>>
+		{
+			static TDataValueReference<DataType> CreateWithLiteral(const FOperatorSettings& InSettings, const FLiteral& InLiteral)
+			{
+				return TDataValueReferenceLiteralFactory<DataType>::CreateExplicitArgs(InSettings, InLiteral);
+			}
+
+			template<typename ... ArgTypes>
+			static TDataValueReference<DataType> CreateWithArgs(ArgTypes&&... Args)
+			{
+				return TDataValueReference<DataType>::CreateNew(Forward<ArgTypes>(Args)...);
+			}
+		};
+
 		template<typename T>
 		struct TTriggerDeprecatedBindAPIWarning
 		{
@@ -774,6 +789,16 @@ namespace Metasound
 			return Binding->GetOrCreateDefaultAs<DataType>(InSettings);
 		}
 
+		/**  Gets the value of the bound data reference if it exists. Otherwise
+		 * create and return a value by constructing one using the Vertex's 
+		 * default literal. */
+		template<typename DataType>
+		TDataValueReference<DataType> GetOrCreateDefaultDataValueReference(const FVertexName& InVertexName, const FOperatorSettings& InSettings) const
+		{
+			const FInputBinding* Binding = FindChecked(InVertexName);
+			return Binding->GetOrCreateDefaultAs<TDataValueReference<DataType>>(InSettings);
+		}
+
 		/** Get data read reference assuming data is bound and read or write accessible. */
 		template<typename DataType> 
 		TDataReadReference<DataType> GetDataReadReference(const FVertexName& InVertexName) const
@@ -845,7 +870,7 @@ namespace Metasound
 				UE_LOG(LogMetaSound, Warning, TEXT("Failed find vertex with name '%s'. Cannot check for existing bound data."), *InVertexName.ToString());
 			}
 
-			return TDataWriteReferenceLiteralFactory<DataType>::CreateAny(InSettings, FLiteral::CreateInvalid());
+			return TDataWriteReferenceLiteralFactory<DataType>::CreateExplicitArgs(InSettings, FLiteral::CreateInvalid());
 		}
 
 		/** Get the bound data write reference if it exists. Otherwise create and 

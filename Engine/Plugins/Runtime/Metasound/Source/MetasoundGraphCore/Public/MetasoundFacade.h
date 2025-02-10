@@ -149,13 +149,20 @@ namespace Metasound
 	class TNodeFacade : public FNodeFacade
 	{
 	public:
+		TNodeFacade(const FName& InNodeName, const FGuid& InNodeID)
+		: TNodeFacade(FNodeInitData{InNodeName, InNodeID})
+		{
+		}
+
 		TNodeFacade(const FNodeInitData& InInitData)
 			: FNodeFacade(FNodeData(InInitData.InstanceName, InInitData.InstanceID, OperatorType::GetNodeInfo().DefaultInterface), MakeShared<FNodeClassMetadata>(OperatorType::GetNodeInfo()), TFacadeOperatorClass<OperatorType>())
-		{}
+		{
+		}
 
 		TNodeFacade(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata)
 			: FNodeFacade(MoveTemp(InNodeData), MoveTemp(InClassMetadata), TFacadeOperatorClass<OperatorType>())
-		{}
+		{
+		}
 
 		static FNodeClassMetadata CreateNodeClassMetadata()
 		{

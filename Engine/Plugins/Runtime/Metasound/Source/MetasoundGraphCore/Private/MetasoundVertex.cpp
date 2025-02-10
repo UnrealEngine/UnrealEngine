@@ -416,6 +416,12 @@ namespace Metasound
 		return InLHS.VertexName.FastLess(InRHS.VertexName);
 	}
 
+	FInputVertexInterface::FInputVertexInterface(TArray<FInputDataVertex> InVertices, TArray<VertexPrivate::FSubInterfaceLayout> InSubInterfaces)
+	: TVertexInterfaceImpl<FInputDataVertex>(MoveTemp(InVertices))
+	, SubInterfaces(MoveTemp(InSubInterfaces))
+	{
+	}
+
 	void FInputVertexInterface::ForEachSubInterfaceInstance(const FName& InSubInterfaceName, TFunctionRef<void (TConstArrayView<FInputDataVertex>)> Callable) const
 	{
 		using namespace VertexPrivate;
@@ -456,6 +462,12 @@ namespace Metasound
 		return SubInterfaces.FindByPredicate(VertexPrivate::FEqualSubInterfaceName(InName));
 	}
 
+	FOutputVertexInterface::FOutputVertexInterface(TArray<FOutputDataVertex> InVertices, TArray<VertexPrivate::FSubInterfaceLayout> InSubInterfaces)
+	: TVertexInterfaceImpl<FOutputDataVertex>(MoveTemp(InVertices))
+	, SubInterfaces(MoveTemp(InSubInterfaces))
+	{
+	}
+
 	void FOutputVertexInterface::ForEachSubInterfaceInstance(const FName& InSubInterfaceName, TFunctionRef<void (TConstArrayView<FOutputDataVertex>)> Callable) const
 	{
 		using namespace VertexPrivate;
@@ -494,6 +506,10 @@ namespace Metasound
 		return SubInterfaces.FindByPredicate(VertexPrivate::FEqualSubInterfaceName(InName));
 	}
 
+	FEnvironmentVertexInterface::FEnvironmentVertexInterface(TArray<FEnvironmentVertex> InVertices)
+	: TVertexInterfaceImpl<FEnvironmentVertex>(MoveTemp(InVertices))
+	{
+	}
 
 	FVertexInterface::FVertexInterface(const FInputVertexInterface& InInputs, const FOutputVertexInterface& InOutputs)
 	:	InputInterface(InInputs)
@@ -501,10 +517,10 @@ namespace Metasound
 	{
 	}
 
-	FVertexInterface::FVertexInterface(const FInputVertexInterface& InInputs, const FOutputVertexInterface& InOutputs, const FEnvironmentVertexInterface& InEnvironmentVariables)
-	:	InputInterface(InInputs)
-	,	OutputInterface(InOutputs)
-	,	EnvironmentInterface(InEnvironmentVariables)
+	FVertexInterface::FVertexInterface(FInputVertexInterface InInputs, FOutputVertexInterface InOutputs, FEnvironmentVertexInterface InEnvironmentVariables)
+	:	InputInterface(MoveTemp(InInputs))
+	,	OutputInterface(MoveTemp(InOutputs))
+	,	EnvironmentInterface(MoveTemp(InEnvironmentVariables))
 	{
 	}
 

@@ -162,6 +162,12 @@ namespace Metasound
 		{
 			return Literal;
 		}
+		
+		/** Set the default literal for this vertex */
+		void SetDefaultLiteral(const FLiteral& InLiteral)
+		{
+			Literal = InLiteral;
+		}
 
 		friend bool METASOUNDGRAPHCORE_API operator==(const FInputDataVertex& InLHS, const FInputDataVertex& InRHS);
 		friend bool METASOUNDGRAPHCORE_API operator!=(const FInputDataVertex& InLHS, const FInputDataVertex& InRHS);
@@ -307,6 +313,12 @@ namespace Metasound
 		using RangedForConstIteratorType = typename TArray<VertexType>::RangedForConstIteratorType;
 
 		TVertexInterfaceImpl() = default;
+
+		/** Construct with prebuilt array of vertices. */
+		explicit TVertexInterfaceImpl(TArray<VertexType> InVertices)
+		: Vertices(MoveTemp(InVertices))
+		{
+		}
 		
 		/** TVertexInterfaceImpl constructor with variadic list of vertex
 		 * models.
@@ -398,6 +410,18 @@ namespace Metasound
 		int32 Num() const
 		{
 			return Vertices.Num();
+		}
+
+		/** Return a vertex at an index. */
+		const VertexType& At(int32 InIndex) const
+		{
+			return Vertices[InIndex];
+		}
+		
+		/** Return a vertex at an index. */
+		VertexType& At(int32 InIndex)
+		{
+			return Vertices[InIndex];
 		}
 
 		/** Compare whether two vertex groups are equal. */
@@ -622,6 +646,8 @@ namespace Metasound
 			InterfaceBuilder.Build(Forward<ArgTypes>(InArgs)...);
 		}
 
+		explicit FInputVertexInterface(TArray<FInputDataVertex> InVertices, TArray<VertexPrivate::FSubInterfaceLayout> InSubInterfaces);
+
 		/** Iterate through all repetitions of a sub interface. */
 		void ForEachSubInterfaceInstance(const FName& InSubInterfaceName, TFunctionRef<void (TConstArrayView<FInputDataVertex>)> Callable) const;
 		/** Iterate through all repetitions of a sub interface. */
@@ -662,6 +688,8 @@ namespace Metasound
 			InterfaceBuilder.Build(Forward<ArgTypes>(InArgs)...);
 		}
 
+		explicit FOutputVertexInterface(TArray<FOutputDataVertex> InVertices, TArray<VertexPrivate::FSubInterfaceLayout> InSubInterfaces);
+
 		/** Iterate through all repetitions of a sub interface. */
 		void ForEachSubInterfaceInstance(const FName& InSubInterfaceName, TFunctionRef<void (TConstArrayView<FOutputDataVertex>)> Callable) const;
 		/** Iterate through all repetitions of a sub interface. */
@@ -690,6 +718,8 @@ namespace Metasound
 			VertexPrivate::FEnvironmentDeclarationBuilder InterfaceBuilder(Vertices);
 			InterfaceBuilder.Build(Forward<ArgTypes>(InArgs)...);
 		}
+
+		explicit FEnvironmentVertexInterface(TArray<FEnvironmentVertex> InVertices);
 	};
 
 	/** FVertexInterface provides access to a collection of input and output vertex
@@ -706,7 +736,7 @@ namespace Metasound
 			FVertexInterface(const FInputVertexInterface& InInputs, const FOutputVertexInterface& InOutputs);
 
 			/** Construct with input, output and environment interface. */
-			FVertexInterface(const FInputVertexInterface& InInputs, const FOutputVertexInterface& InOutputs, const FEnvironmentVertexInterface& InEnvironmentVariables);
+			FVertexInterface(FInputVertexInterface InInputs, FOutputVertexInterface InOutputs, FEnvironmentVertexInterface InEnvironmentVariables);
 
 			/** Return the input interface. */
 			const FInputVertexInterface& GetInputInterface() const;

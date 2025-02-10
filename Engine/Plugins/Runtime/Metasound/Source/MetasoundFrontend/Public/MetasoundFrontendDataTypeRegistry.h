@@ -13,6 +13,13 @@
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
 
+// In UE 5.6, registered node are expected to support the constructor signature Constructor(FNodeData, TSharedRef<const FNodeClassMetadata>)
+// Because there are many existing nodes, it may take time to update them. For convenience, the deprecations related to this change are
+// configurable via a preprocessor macro so that the deprecation warnings do not drown out other compiler errors and warnings.
+#ifndef UE_METASOUND_ENABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
+#define UE_METASOUND_ENABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS (0)
+#endif
+
 
 namespace Metasound
 {
@@ -150,8 +157,14 @@ namespace Metasound
 			/** Return an FMetasoundFrontendClass representing an input node of the data type. */
 			virtual const FMetasoundFrontendClass& GetFrontendInputClass() const = 0;
 
+			/** Return an FNodeClassMetadata representing an input node of the data type. */
+			virtual TSharedPtr<const FNodeClassMetadata> GetInputClassMetadata() const = 0;
+
 			/** Return an FMetasoundFrontendClass representing an input node of the data type. */
 			virtual const FMetasoundFrontendClass& GetFrontendConstructorInputClass() const = 0;
+
+			/** Return an FNodeClassMetadata representing an input node of the data type. */
+			virtual TSharedPtr<const FNodeClassMetadata> GetConstructorInputClassMetadata() const = 0;
 
 			/** Return an FMetasoundFrontendClass representing a variable node of the data type. */
 			virtual const FMetasoundFrontendClass& GetFrontendLiteralClass() const = 0;
@@ -159,37 +172,73 @@ namespace Metasound
 			/** Return an FMetasoundFrontendClass representing an output node of the data type. */
 			virtual const FMetasoundFrontendClass& GetFrontendOutputClass() const = 0;
 
+			/** Return an FNodeClassMetadata representing an output node of the data type. */
+			virtual TSharedPtr<const FNodeClassMetadata> GetOutputClassMetadata() const = 0;
+
 			/** Return an FMetasoundFrontendClass representing an input node of the data type. */
 			virtual const FMetasoundFrontendClass& GetFrontendConstructorOutputClass() const = 0;
+
+			/** Return an FNodeClassMetadata representing an input node of the data type. */
+			virtual TSharedPtr<const FNodeClassMetadata> GetConstructorOutputClassMetadata() const = 0;
 
 			/** Return an FMetasoundFrontendClass representing an init variable node of the data type. */
 			virtual const FMetasoundFrontendClass& GetFrontendVariableClass() const = 0;
 
+			/** Return an FNodeClassMetadata representing an init variable node of the data type. */
+			virtual TSharedPtr<const FNodeClassMetadata> GetVariableClassMetadata() const = 0;
+
 			/** Return an FMetasoundFrontendClass representing an set variable node of the data type. */
 			virtual const FMetasoundFrontendClass& GetFrontendVariableMutatorClass() const = 0;
+
+			/** Return an FNodeClassMetadata representing an set variable node of the data type. */
+			virtual TSharedPtr<const FNodeClassMetadata> GetVariableMutatorClassMetadata() const = 0;
 
 			/** Return an FMetasoundFrontendClass representing an get variable node of the data type. */
 			virtual const FMetasoundFrontendClass& GetFrontendVariableAccessorClass() const = 0;
 
+			/** Return an FNodeClassMetadata representing an get variable node of the data type. */
+			virtual TSharedPtr<const FNodeClassMetadata> GetVariableAccessorClassMetadata() const = 0;
+
 			/** Return an FMetasoundFrontendClass representing an get delayed variable node of the data type. */
 			virtual const FMetasoundFrontendClass& GetFrontendVariableDeferredAccessorClass() const = 0;
 
+			/** Return an FNodeClassMetadata representing an get delayed variable node of the data type. */
+			virtual TSharedPtr<const FNodeClassMetadata> GetVariableDeferredAccessorClassMetadata() const = 0;
+
 			/** Create an input node */
+			UE_DEPRECATED(5.6, "Create input nodes with FNodeData")
 			virtual TUniquePtr<INode> CreateInputNode(FInputNodeConstructorParams&&) const = 0;
 
 			/** Create an input node */
+			virtual TUniquePtr<INode> CreateInputNode(FNodeData InNodeData) const = 0;
+
+			/** Create an constructor input node */
+			UE_DEPRECATED(5.6, "Create constructor input nodes with FNodeData")
 			virtual TUniquePtr<INode> CreateConstructorInputNode(FInputNodeConstructorParams&&) const = 0;
 
+			/** Create a constructor input node */
+			virtual TUniquePtr<INode> CreateConstructorInputNode(FNodeData InNodeData) const = 0;
+
 			/** Create an output node */
+			UE_DEPRECATED(5.6, "Create output nodes with FNodeData")
 			virtual TUniquePtr<INode> CreateOutputNode(FOutputNodeConstructorParams&&) const = 0;
 
 			/** Create an output node */
+			virtual TUniquePtr<INode> CreateOutputNode(FNodeData InNodeData) const = 0;
+
+			/** Create an output node */
+			UE_DEPRECATED(5.6, "Create constructor output nodes with FNodeData")
 			virtual TUniquePtr<INode> CreateConstructorOutputNode(FOutputNodeConstructorParams&&) const = 0;
-			
+
+			/** Create a constructor output node */
+			virtual TUniquePtr<INode> CreateConstructorOutputNode(FNodeData InNodeData) const = 0;
+
 			/** Create a variable node */
+			UE_DEPRECATED(5.6, "Direct creation of literal nodes will no longer be supported")
 			virtual TUniquePtr<INode> CreateLiteralNode(FLiteralNodeConstructorParams&&) const = 0;
 
 			/** Create a receive node for this data type. */
+			UE_DEPRECATED(5.6, "Direct creation of receive nodes will no longer be supported")
 			virtual TUniquePtr<INode> CreateReceiveNode(const FNodeInitData&) const = 0;
 
 			/* Get function that should be used when a parameter pack contains a setting this data type. */ 
@@ -202,16 +251,35 @@ namespace Metasound
 			 *
 			 *  @param InInitParams - Contains a literal used to create the variable.
 			 */
+			UE_DEPRECATED(5.6, "Create variable nodes with FNodeData")
 			virtual TUniquePtr<INode> CreateVariableNode(FVariableNodeConstructorParams&& InInitParams) const = 0;
 
+			/** Create a init variable node for this data type. 
+			 *
+			 *  @param InInitValue - A literal used to create the variable.
+			 */
+			virtual TUniquePtr<INode> CreateVariableNode(FLiteral InInitValue, FNodeData) const = 0;
+
 			/** Create a set variable node for this data type. */
+			UE_DEPRECATED(5.6, "Create variable mutator nodes with FNodeData")
 			virtual TUniquePtr<INode> CreateVariableMutatorNode(const FNodeInitData&) const = 0;
 
+			/** Create a set variable node for this data type. */
+			virtual TUniquePtr<INode> CreateVariableMutatorNode(FNodeData) const = 0;
+
 			/** Create a get variable node for this data type. */
+			UE_DEPRECATED(5.6, "Create variable accessor nodes with FNodeData")
 			virtual TUniquePtr<INode> CreateVariableAccessorNode(const FNodeInitData&) const = 0;
 
+			/** Create a get variable node for this data type. */
+			virtual TUniquePtr<INode> CreateVariableAccessorNode(FNodeData) const = 0;
+
 			/** Create a get delayed variable node for this data type. */
+			UE_DEPRECATED(5.6, "Create variable deferred accessor nodes with FNodeData")
 			virtual TUniquePtr<INode> CreateVariableDeferredAccessorNode(const FNodeInitData&) const = 0;
+
+			/** Create a get delayed variable node for this data type. */
+			virtual TUniquePtr<INode> CreateVariableDeferredAccessorNode(FNodeData) const = 0;
 			
 			/** Create a data reference from a literal. */
 			virtual TOptional<FAnyDataReference> CreateDataReference(EDataReferenceAccessType InAccessType, const FLiteral& InLiteral, const FOperatorSettings& InOperatorSettings) const = 0;
@@ -225,8 +293,8 @@ namespace Metasound
 			virtual TSharedPtr<IDataChannel, ESPMode::ThreadSafe> CreateDataChannel(const FOperatorSettings&) const = 0;
 
 			/** Clone this registry entry. */
-			virtual TUniquePtr<IDataTypeRegistryEntry> Clone() const = 0;
-
+			UE_DEPRECATED(5.6, "Cloning is not required for IDataTypeRegistryEntries")
+			virtual TUniquePtr<IDataTypeRegistryEntry> Clone() const { return nullptr; }
 		};
 
 		class METASOUNDFRONTEND_API IDataTypeRegistry
@@ -316,17 +384,71 @@ namespace Metasound
 			/** Return an FMetasoundFrontendClass representing an get delayed variable node of the data type. */
 			virtual bool GetFrontendVariableDeferredAccessorClass(const FName& InDataType, FMetasoundFrontendClass& OutClass) const = 0;
 
-			// Create a new instance of a C++ implemented node from the registry.
+			/** Below are class metadata accessor for the special nodes related to
+			 * a data type. */
+
+			virtual TSharedPtr<const FNodeClassMetadata> GetInputClassMetadata(const FName& InDataType) const = 0;
+			virtual TSharedPtr<const FNodeClassMetadata> GetConstructorInputClassMetadata(const FName& InDataType) const = 0;
+			virtual TSharedPtr<const FNodeClassMetadata> GetOutputClassMetadata(const FName& InDataType) const = 0;
+			virtual TSharedPtr<const FNodeClassMetadata> GetConstructorOutputClassMetadata(const FName& InDataType) const = 0;
+			virtual TSharedPtr<const FNodeClassMetadata> GetVariableClassMetadata(const FName& InDataType) const = 0;
+			virtual TSharedPtr<const FNodeClassMetadata> GetVariableMutatorClassMetadata(const FName& InDataType) const = 0;
+			virtual TSharedPtr<const FNodeClassMetadata> GetVariableAccessorClassMetadata(const FName& InDataType) const = 0;
+			virtual TSharedPtr<const FNodeClassMetadata> GetVariableDeferredAccessorClassMetadata(const FName& InDataType) const = 0;
+
+			/** Below are node creation methods for creation special nodes related to 
+			 * an individual data type. These nodes power core features of metasounds
+			 * such as Inputs, Outputs, and Variables. 
+			 */
+
+#if UE_METASOUND_ENABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
+			UE_DEPRECATED(5.6, "Create input nodes with FNodeData")
+#endif
 			virtual TUniquePtr<INode> CreateInputNode(const FName& InInputType, FInputNodeConstructorParams&& InParams) const = 0;
+			virtual TUniquePtr<INode> CreateInputNode(const FName& InInputType, FNodeData InNodeData) const = 0;
+#if UE_METASOUND_ENABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
+			UE_DEPRECATED(5.6, "Create constructor input nodes with FNodeData")
+#endif
 			virtual TUniquePtr<INode> CreateConstructorInputNode(const FName& InInputType, FInputNodeConstructorParams&& InParams) const = 0;
+			virtual TUniquePtr<INode> CreateConstructorInputNode(const FName& InInputType, FNodeData InNodeData) const = 0;
+#if UE_METASOUND_ENABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
+			UE_DEPRECATED(5.6, "Direct creation of literal nodes will no longer be supported")
+#endif
 			virtual TUniquePtr<INode> CreateLiteralNode(const FName& InLiteralType, FLiteralNodeConstructorParams&& InParams) const = 0;
-			virtual TUniquePtr<INode> CreateOutputNode(const FName& InOutputType, FOutputNodeConstructorParams&& InParams) const = 0;
-			virtual TUniquePtr<INode> CreateConstructorOutputNode(const FName& InOutputType, FOutputNodeConstructorParams&& InParams) const = 0;
+#if UE_METASOUND_ENABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
+			UE_DEPRECATED(5.6, "Create output nodes with FNodeData")
+#endif
+			virtual TUniquePtr<INode> CreateOutputNode(const FName& InDataTypeName, FOutputNodeConstructorParams&& InParams) const = 0;
+			virtual TUniquePtr<INode> CreateOutputNode(const FName& InDataTypeName, FNodeData InNodeData) const = 0;
+#if UE_METASOUND_ENABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
+			UE_DEPRECATED(5.6, "Create output nodes with FNodeData")
+#endif
+			virtual TUniquePtr<INode> CreateConstructorOutputNode(const FName& InDataTypeName, FOutputNodeConstructorParams&& InParams) const = 0;
+			virtual TUniquePtr<INode> CreateConstructorOutputNode(const FName& InDataTypeName, FNodeData InNodeData) const = 0;
+#if UE_METASOUND_ENABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
+			UE_DEPRECATED(5.6, "Direct creation of receive nodes will no longer be supported")
+#endif
 			virtual TUniquePtr<INode> CreateReceiveNode(const FName& InDataType, const FNodeInitData&) const = 0;
+#if UE_METASOUND_ENABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
+			UE_DEPRECATED(5.6, "Create Variable Node with FNodeData")
+#endif
 			virtual TUniquePtr<INode> CreateVariableNode(const FName& InDataType, FVariableNodeConstructorParams&& InParams) const = 0;
+			virtual TUniquePtr<INode> CreateVariableNode(const FName& InDataType, FLiteral InLiteral, FNodeData InNodeData) const = 0;
+#if UE_METASOUND_ENABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
+			UE_DEPRECATED(5.6, "Create variable mutator nodes with FNodeData")
+#endif
 			virtual TUniquePtr<INode> CreateVariableMutatorNode(const FName& InDataType, const FNodeInitData& InParams) const = 0;
+			virtual TUniquePtr<INode> CreateVariableMutatorNode(const FName& InDataType, FNodeData InNodeData) const = 0;
+#if UE_METASOUND_ENABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
+			UE_DEPRECATED(5.6, "Create variable accessor nodes with FNodeData")
+#endif
 			virtual TUniquePtr<INode> CreateVariableAccessorNode(const FName& InDataType, const FNodeInitData& InParams) const = 0;
+			virtual TUniquePtr<INode> CreateVariableAccessorNode(const FName& InDataType, FNodeData InNodeData) const = 0;
+#if UE_METASOUND_ENABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
+			UE_DEPRECATED(5.6, "Create variable deferred accessor nodes with FNodeData")
+#endif
 			virtual TUniquePtr<INode> CreateVariableDeferredAccessorNode(const FName& InDataType, const FNodeInitData& InParams) const = 0;
+			virtual TUniquePtr<INode> CreateVariableDeferredAccessorNode(const FName& InDataType, FNodeData InNodeData) const = 0;
 		};
 
 		/** Create data references for all inputs on the FInputVertexInterfaceData 

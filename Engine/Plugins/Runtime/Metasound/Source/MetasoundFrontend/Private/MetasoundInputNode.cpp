@@ -73,9 +73,16 @@ namespace Metasound
 	}
 
 
-	FVertexInterface FInputNode::CreateDefaultVertexInterface(const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccess)
+	FVertexInterface FInputNode::CreateDefaultVertexInterface(const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccess, const FLiteral* InDefaultLiteral)
 	{
-		return CreateVertexInterface(InVertexName, InDataTypeName, InVertexAccess, FLiteral());
+		if (InDefaultLiteral)
+		{
+			return CreateVertexInterface(InVertexName, InDataTypeName, InVertexAccess, *InDefaultLiteral);
+		}
+		else
+		{
+			return CreateVertexInterface(InVertexName, InDataTypeName, InVertexAccess, FLiteral());
+		}
 	}
 
 	FText FInputNode::GetInputDescription()
@@ -84,6 +91,11 @@ namespace Metasound
 	}
 
 	FNodeClassMetadata FInputNode::GetNodeMetadata(const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccess)
+	{
+		return CreateNodeClassMetadata(InVertexName, InDataTypeName, InVertexAccess);
+	}
+
+	FNodeClassMetadata FInputNode::CreateNodeClassMetadata(const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccess)
 	{
 		FNodeClassMetadata Info;
 
@@ -99,31 +111,21 @@ namespace Metasound
 	}
 
 	FInputNode::FInputNode(FInputNodeConstructorParams&& InParams, const FName& InDataTypeName, EVertexAccessType InVertexAccess, FOperatorFactorySharedRef InFactory)
-	: FNode(InParams.NodeName, InParams.InstanceID, GetNodeMetadata(InParams.VertexName, InDataTypeName, InVertexAccess))
-	, VertexName(InParams.VertexName)
-	, Interface(CreateVertexInterface(InParams.VertexName, InDataTypeName, InVertexAccess, InParams.InitParam))
-	, Factory(InFactory)
+	: FInputNode(MoveTemp(InFactory), FNodeData{InParams.NodeName, InParams.InstanceID, CreateVertexInterface(InParams.VertexName, InDataTypeName, InVertexAccess, InParams.InitParam)}, MakeShared<const FNodeClassMetadata>(CreateNodeClassMetadata(InParams.VertexName, InDataTypeName, InVertexAccess)))
+	{
+	}
+
+	FInputNode::FInputNode(FOperatorFactorySharedRef InFactory, FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata)
+	: FBasicNode(MoveTemp(InNodeData), MoveTemp(InClassMetadata))
+	, Factory(MoveTemp(InFactory))
 	{
 	}
 
 	const FVertexName& FInputNode::GetVertexName() const
 	{
-		return VertexName;
-	}
-
-	const FVertexInterface& FInputNode::GetVertexInterface() const
-	{
-		return Interface;
-	}
-
-	bool FInputNode::SetVertexInterface(const FVertexInterface& InInterface)
-	{
-		return Interface == InInterface;
-	}
-
-	bool FInputNode::IsVertexInterfaceSupported(const FVertexInterface& InInterface) const
-	{
-		return Interface == InInterface;
+		const FInputVertexInterface& Inputs = GetVertexInterface().GetInputInterface();
+		check(Inputs.Num() == 1);
+		return Inputs.At(0).VertexName;
 	}
 
 	TSharedRef<IOperatorFactory, ESPMode::ThreadSafe> FInputNode::GetDefaultOperatorFactory() const

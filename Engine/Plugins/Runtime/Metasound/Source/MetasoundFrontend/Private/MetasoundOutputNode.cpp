@@ -12,22 +12,35 @@ namespace Metasound
 		static const FLazyName ValueVertexAccessVariantName("Constructor");
 		static const FLazyName ReferenceVertexAccessVariantName("");
 
+		class FOutputOperator : public FNoOpOperator
+		{
+			public:
+				FOutputOperator(const FVertexName& InVertexName, const FAnyDataReference& InDataReference);
+				virtual ~FOutputOperator() = default;
+
+				virtual void BindInputs(FInputVertexInterfaceData& InVertexData) override;
+				virtual void BindOutputs(FOutputVertexInterfaceData& InVertexData) override;
+
+			private:
+				FVertexName VertexName;
+				FAnyDataReference DataReference;
+		};
+
+		class FOutputOperatorFactory : public IOperatorFactory
+		{
+		public:
+
+			FOutputOperatorFactory(const FVertexName& InVertexName);
+			virtual TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults) override;
+
+		private:
+			FVertexName VertexName;
+		};
+
 		FOutputOperator::FOutputOperator(const FVertexName& InVertexName, const FAnyDataReference& InDataReference)
 		: VertexName(InVertexName)
 		, DataReference(InDataReference)
 		{
-		}
-
-		FDataReferenceCollection FOutputOperator::GetInputs() const
-		{
-			// Slated for deprecation
-			return {};
-		}
-
-		FDataReferenceCollection FOutputOperator::GetOutputs() const
-		{
-			// Slated for deprecation
-			return {};
 		}
 
 		void FOutputOperator::BindInputs(FInputVertexInterfaceData& InVertexData) 
@@ -40,33 +53,40 @@ namespace Metasound
 			InVertexData.BindVertex(VertexName, DataReference);
 		}
 
-		FOutputNode::FOutputOperatorFactory::FOutputOperatorFactory(const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccessType)
+		FOutputOperatorFactory::FOutputOperatorFactory(const FVertexName& InVertexName)
 		: VertexName(InVertexName)
-		, DataTypeName(InDataTypeName)
-		, VertexAccessType(InVertexAccessType)
 		{
 		}
 
-		TUniquePtr<IOperator> FOutputNode::FOutputOperatorFactory::CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults)
+		TUniquePtr<IOperator> FOutputOperatorFactory::CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults)
 		{
 			using namespace OutputNodePrivate;
 
-			const FOutputNode& OutputNode = static_cast<const FOutputNode&>(InParams.Node);
+			const FInputDataVertex& Vertex = InParams.InputData.GetVertex(VertexName);
 
 			// Use data reference if it is passed in. 
 			if (const FAnyDataReference* Ref = InParams.InputData.FindDataReference(VertexName))
 			{
-				checkf(Ref->GetDataTypeName() == DataTypeName, TEXT("Mismatched data type names on output node (%s). Expected (%s), received (%s)."), *VertexName.ToString(), *DataTypeName.ToString(), *(Ref->GetDataTypeName().ToString()));
+				checkf(Ref->GetDataTypeName() == Vertex.DataTypeName, TEXT("Mismatched data type names on output node (%s). Expected (%s), received (%s)."), *VertexName.ToString(), *Vertex.DataTypeName.ToString(), *(Ref->GetDataTypeName().ToString()));
 				return MakeUnique<FOutputOperator>(VertexName, *Ref);
 			}
 			else 
 			{
 				// Make data reference if none are passed in. 
 				Frontend::IDataTypeRegistry& DataTypeRegistry = Frontend::IDataTypeRegistry::Get();
-				if (const Frontend::IDataTypeRegistryEntry* Entry = DataTypeRegistry.FindDataTypeRegistryEntry(DataTypeName))
+
+				if (const Frontend::IDataTypeRegistryEntry* Entry = DataTypeRegistry.FindDataTypeRegistryEntry(Vertex.DataTypeName))
 				{
-					FLiteral DefaultLiteral = DataTypeRegistry.CreateDefaultLiteral(DataTypeName);
-					TOptional<FAnyDataReference> DataReference = Entry->CreateDataReference(EDataReferenceAccessType::Value, DefaultLiteral, InParams.OperatorSettings);
+					FLiteral Literal = Vertex.GetDefaultLiteral();
+					if (!Literal.IsValid())
+					{
+						// If the literal on the interface is invalid, fallback to using
+						// the default literal for the data type
+						Literal = DataTypeRegistry.CreateDefaultLiteral(Vertex.DataTypeName);
+					}
+
+					// Make a EDataReferenceAccessType::Value reference because this data is not going to be mutated by anything.
+					TOptional<FAnyDataReference> DataReference = Entry->CreateDataReference(EDataReferenceAccessType::Value, Literal, InParams.OperatorSettings);
 					if (DataReference.IsSet())
 					{
 						return MakeUnique<FOutputOperator>(VertexName, *DataReference);
@@ -78,73 +98,61 @@ namespace Metasound
 			OutResults.Errors.Emplace(MakeUnique<FMissingOutputNodeInputReferenceError>(InParams.Node));
 			return TUniquePtr<IOperator>(nullptr);
 		}
+	} // namespace OutputNodePrivate
 
-		FName FOutputNode::GetVariantName(EVertexAccessType InVertexAccessType)
+
+	FName FOutputNode::GetVariantName(EVertexAccessType InVertexAccessType)
+	{
+		using namespace OutputNodePrivate;
+
+		if (EVertexAccessType::Value == InVertexAccessType)
 		{
-			if (EVertexAccessType::Value == InVertexAccessType)
-			{
-				return ValueVertexAccessVariantName;
-			}
-			else
-			{
-				return ReferenceVertexAccessVariantName;
-			}
+			return ValueVertexAccessVariantName;
 		}
-
-		FVertexInterface FOutputNode::GetVertexInterface(const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccessType)
+		else
 		{
-			static const FText VertexDescription = METASOUND_LOCTEXT("Metasound_OutputVertexDescription", "Output from the parent Metasound graph.");
-
-			return FVertexInterface(
-				FInputVertexInterface(
-					FInputDataVertex(InVertexName, InDataTypeName, FDataVertexMetadata{VertexDescription}, InVertexAccessType)
-				),
-				FOutputVertexInterface(
-					FOutputDataVertex(InVertexName, InDataTypeName, FDataVertexMetadata{VertexDescription}, InVertexAccessType)
-				)
-			);
+			return ReferenceVertexAccessVariantName;
 		}
+	}
 
-		FNodeClassMetadata FOutputNode::GetNodeInfo(const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccessType)
-		{
-			FNodeClassMetadata Info;
+	FVertexInterface FOutputNode::CreateVertexInterface(const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccessType)
+	{
+		static const FText VertexDescription = METASOUND_LOCTEXT("Metasound_OutputVertexDescription", "Output from the parent Metasound graph.");
 
-			Info.ClassName = { "Output", InDataTypeName, GetVariantName(InVertexAccessType)};
-			Info.MajorVersion = 1;
-			Info.MinorVersion = 0;
-			Info.Description = METASOUND_LOCTEXT("Metasound_OutputNodeDescription", "Output from the parent Metasound graph.");
-			Info.Author = PluginAuthor;
-			Info.PromptIfMissing = PluginNodeMissingPrompt;
-			Info.DefaultInterface = GetVertexInterface(InVertexName, InDataTypeName, InVertexAccessType);
+		return FVertexInterface(
+			FInputVertexInterface(
+				FInputDataVertex(InVertexName, InDataTypeName, FDataVertexMetadata{VertexDescription}, InVertexAccessType)
+			),
+			FOutputVertexInterface(
+				FOutputDataVertex(InVertexName, InDataTypeName, FDataVertexMetadata{VertexDescription}, InVertexAccessType)
+			)
+		);
+	}
 
-			return Info;
-		}
+	FNodeClassMetadata FOutputNode::CreateNodeClassMetadata(const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccessType)
+	{
+		FNodeClassMetadata Info;
 
-		FOutputNode::FOutputNode(const FName& InInstanceName, const FGuid& InInstanceID, const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccessType)
-		:	FNode(InInstanceName, InInstanceID, GetNodeInfo(InVertexName, InDataTypeName, InVertexAccessType))
-		,	Factory(MakeShared<FOutputOperatorFactory, ESPMode::ThreadSafe>(InVertexName, InDataTypeName, InVertexAccessType))
-		{
-		}
+		Info.ClassName = { "Output", InDataTypeName, GetVariantName(InVertexAccessType)};
+		Info.MajorVersion = 1;
+		Info.MinorVersion = 0;
+		Info.Description = METASOUND_LOCTEXT("Metasound_OutputNodeDescription", "Output from the parent Metasound graph.");
+		Info.Author = PluginAuthor;
+		Info.PromptIfMissing = PluginNodeMissingPrompt;
+		Info.DefaultInterface = CreateVertexInterface(InVertexName, InDataTypeName, InVertexAccessType);
 
-		const FVertexInterface& FOutputNode::GetVertexInterface() const
-		{
-			return GetMetadata().DefaultInterface;
-		}
+		return Info;
+	}
 
-		bool FOutputNode::SetVertexInterface(const FVertexInterface& InInterface)
-		{
-			return GetVertexInterface() == InInterface;
-		}
+	FOutputNode::FOutputNode(const FVertexName& InVertexName, FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata)
+	: FBasicNode(MoveTemp(InNodeData), MoveTemp(InClassMetadata))
+	, Factory(MakeShared<OutputNodePrivate::FOutputOperatorFactory, ESPMode::ThreadSafe>(InVertexName))
+	{
+	}
 
-		bool FOutputNode::IsVertexInterfaceSupported(const FVertexInterface& InInterface) const 
-		{
-			return GetVertexInterface() == InInterface;
-		}
-
-		TSharedRef<IOperatorFactory, ESPMode::ThreadSafe> FOutputNode::GetDefaultOperatorFactory() const
-		{
-			return Factory;
-		}
+	TSharedRef<IOperatorFactory, ESPMode::ThreadSafe> FOutputNode::GetDefaultOperatorFactory() const
+	{
+		return Factory;
 	}
 }
 
