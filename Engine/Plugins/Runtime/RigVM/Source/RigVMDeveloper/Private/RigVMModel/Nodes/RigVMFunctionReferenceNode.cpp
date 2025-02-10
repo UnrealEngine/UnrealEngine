@@ -327,8 +327,12 @@ TArray<FString> URigVMFunctionReferenceNode::GetPinCategories() const
 	const FRigVMNodeLayout* Layout = &ReferencedFunctionHeader.Layout;
 	if(IsReferencedNodeLoaded())
 	{
-		ReferenceLayout = LoadReferencedNode()->GetNodeLayout();
-		Layout = &ReferenceLayout;
+		URigVMLibraryNode* ReferencedNode = LoadReferencedNode();
+		if (ensure(ReferencedNode))
+		{
+			ReferenceLayout = LoadReferencedNode()->GetNodeLayout();
+			Layout = &ReferenceLayout;
+		}
 	}
 	TArray<FString> TransientPinCategories;
 	for(const FRigVMPinCategory& Category : Layout->Categories)
@@ -341,8 +345,12 @@ TArray<FString> URigVMFunctionReferenceNode::GetPinCategories() const
 FRigVMNodeLayout URigVMFunctionReferenceNode::GetNodeLayout(bool bIncludeEmptyCategories) const
 {
 	if(IsReferencedNodeLoaded())
-	{
-		return LoadReferencedNode()->GetNodeLayout(bIncludeEmptyCategories);
+	{	
+		URigVMLibraryNode* ReferencedNode = LoadReferencedNode();
+		if (ensure(ReferencedNode))
+		{ 
+			return ReferencedNode->GetNodeLayout(bIncludeEmptyCategories); 
+		}
 	}
 	return ReferencedFunctionHeader.Layout;
 }

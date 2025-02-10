@@ -3133,87 +3133,97 @@ bool URigVMCompiler::TraverseAssign(const FRigVMAssignExprAST* InExpr, FRigVMCom
 
 	FRigVMOperand Source = WorkData.ExprToOperand.FindChecked(GetSourceVarExpr(SourceExpr));
 
+	const FRigVMVarExprAST* TargetExpr = InExpr->GetFirstParentOfType(FRigVMVarExprAST::EType::Var)->To<FRigVMVarExprAST>();
+	TargetExpr = GetSourceVarExpr(TargetExpr);
+
+	// We cannot wait for the target var expr to be created, we need it now to setup the register offset
+	const FRigVMVarExprAST* VarExpr = GetSourceVarExpr(TargetExpr);
+	if (WorkData.bSetupMemory)
+	{
+		if (!WorkData.ExprToOperand.Contains(VarExpr))
+		{
+			FindOrAddRegister(VarExpr, WorkData);
+		}
+	}
+	
+	FRigVMOperand Target = WorkData.ExprToOperand.FindChecked(VarExpr);
+	if(Target == Source)
+	{
+		return true;
+	}
+	
+	// if this is a copy - we should check if operands need offsets
+	if (InExpr->GetType() == FRigVMExprAST::EType::Copy)
+	{
+		struct Local
+		{
+			static void SetupRegisterOffset(URigVM* VM, const FRigVMASTLinkDescription& InLink, URigVMPin* Pin,
+				FRigVMOperand& Operand, const FRigVMVarExprAST* VarExpr, bool bSource, FRigVMCompilerWorkData& WorkData)
+			{
+				const bool bHasTargetSegmentPath = !bSource && !InLink.SegmentPath.IsEmpty();
+				
+				URigVMPin* RootPin = Pin->GetRootPin();
+				if (Pin == RootPin && !bHasTargetSegmentPath)
+				{
+					return;
+				}
+
+				if(Pin->IsProgrammaticPin())
+				{
+					return;
+				}
+
+				FString SegmentPath = Pin->GetSegmentPath(false);
+				if(bHasTargetSegmentPath)
+				{
+					if(SegmentPath.IsEmpty())
+					{
+						SegmentPath = InLink.SegmentPath;
+					}
+					else
+					{
+						SegmentPath = URigVMPin::JoinPinPath(SegmentPath, InLink.SegmentPath);
+					}
+				}
+
+				// for fixed array pins we create a register for each array element
+				// thus we do not need to setup a registeroffset for the array element.
+				if (RootPin->IsFixedSizeArray())
+				{
+					if (Pin->GetParentPin() == RootPin)
+					{
+						return;
+					}
+
+					// if the pin is a sub pin of a case of a fixed array
+					// we'll need to re-adjust the root pin to the case pin (for example: Values.0)
+					TArray<FString> SegmentPathPaths;
+					if(ensure(URigVMPin::SplitPinPath(SegmentPath, SegmentPathPaths)))
+					{
+						RootPin = RootPin->FindSubPin(SegmentPathPaths[0]);
+
+						SegmentPathPaths.RemoveAt(0);
+						ensure(SegmentPathPaths.Num() > 0);
+						SegmentPath = URigVMPin::JoinPinPath(SegmentPathPaths);
+					}
+					else
+					{
+						return;
+					}
+				}
+
+				const int32 PropertyPathIndex = WorkData.FindOrAddPropertyPath(Operand, RootPin->GetCPPType(), SegmentPath);
+				Operand = FRigVMOperand(Operand.GetMemoryType(), Operand.GetRegisterIndex(), PropertyPathIndex);
+			}
+		};
+
+		const FRigVMASTLinkDescription& Link = InExpr->GetLink();
+		Local::SetupRegisterOffset(WorkData.VM, Link, InExpr->GetSourcePin(), Source, SourceExpr, true, WorkData);
+		Local::SetupRegisterOffset(WorkData.VM, Link, InExpr->GetTargetPin(), Target, TargetExpr, false, WorkData);
+	}
+	
 	if (!WorkData.bSetupMemory)
 	{
-		const FRigVMVarExprAST* TargetExpr = InExpr->GetFirstParentOfType(FRigVMVarExprAST::EType::Var)->To<FRigVMVarExprAST>();
-		TargetExpr = GetSourceVarExpr(TargetExpr);
-		
-		FRigVMOperand Target = WorkData.ExprToOperand.FindChecked(GetSourceVarExpr(TargetExpr));
-		if(Target == Source)
-		{
-			return true;
-		}
-		
-		// if this is a copy - we should check if operands need offsets
-		if (InExpr->GetType() == FRigVMExprAST::EType::Copy)
-		{
-			struct Local
-			{
-				static void SetupRegisterOffset(URigVM* VM, const FRigVMASTLinkDescription& InLink, URigVMPin* Pin,
-					FRigVMOperand& Operand, const FRigVMVarExprAST* VarExpr, bool bSource, FRigVMCompilerWorkData& WorkData)
-				{
-					const bool bHasTargetSegmentPath = !bSource && !InLink.SegmentPath.IsEmpty();
-					
-					URigVMPin* RootPin = Pin->GetRootPin();
-					if (Pin == RootPin && !bHasTargetSegmentPath)
-					{
-						return;
-					}
-
-					if(Pin->IsProgrammaticPin())
-					{
-						return;
-					}
-
-					FString SegmentPath = Pin->GetSegmentPath(false);
-					if(bHasTargetSegmentPath)
-					{
-						if(SegmentPath.IsEmpty())
-						{
-							SegmentPath = InLink.SegmentPath;
-						}
-						else
-						{
-							SegmentPath = URigVMPin::JoinPinPath(SegmentPath, InLink.SegmentPath);
-						}
-					}
-
-					// for fixed array pins we create a register for each array element
-					// thus we do not need to setup a registeroffset for the array element.
-					if (RootPin->IsFixedSizeArray())
-					{
-						if (Pin->GetParentPin() == RootPin)
-						{
-							return;
-						}
-
-						// if the pin is a sub pin of a case of a fixed array
-						// we'll need to re-adjust the root pin to the case pin (for example: Values.0)
-						TArray<FString> SegmentPathPaths;
-						if(ensure(URigVMPin::SplitPinPath(SegmentPath, SegmentPathPaths)))
-						{
-							RootPin = RootPin->FindSubPin(SegmentPathPaths[0]);
-
-							SegmentPathPaths.RemoveAt(0);
-							ensure(SegmentPathPaths.Num() > 0);
-							SegmentPath = URigVMPin::JoinPinPath(SegmentPathPaths);
-						}
-						else
-						{
-							return;
-						}
-					}
-
-					const int32 PropertyPathIndex = WorkData.FindOrAddPropertyPath(Operand, RootPin->GetCPPType(), SegmentPath);
-					Operand = FRigVMOperand(Operand.GetMemoryType(), Operand.GetRegisterIndex(), PropertyPathIndex);
-				}
-			};
-
-			const FRigVMASTLinkDescription& Link = InExpr->GetLink();
-			Local::SetupRegisterOffset(WorkData.VM, Link, InExpr->GetSourcePin(), Source, SourceExpr, true, WorkData);
-			Local::SetupRegisterOffset(WorkData.VM, Link, InExpr->GetTargetPin(), Target, TargetExpr, false, WorkData);
-		}
-
 		FRigVMCopyOp CopyOp = WorkData.VM->GetCopyOpForOperands(Source, Target);
 		if(CopyOp.IsValid())
 		{

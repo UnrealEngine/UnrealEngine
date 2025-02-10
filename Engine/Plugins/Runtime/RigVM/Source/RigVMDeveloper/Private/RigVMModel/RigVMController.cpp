@@ -445,6 +445,21 @@ FRigVMPinInfo::FRigVMPinInfo(const URigVMPin* InPin, int32 InParentIndex, ERigVM
 	// this method describes the info as currently represented in the model.
 	if (InPin)
 	{
+		const URigVMPin* Pin = InPin;
+		while (Pin)
+		{
+			if (const UUserDefinedStruct* UDStruct = Cast<const UUserDefinedStruct>(Pin->GetCPPTypeObject()))
+			{
+				const FString SubPinPath = InPin->GetSubPinPath(Pin);
+				if (const FProperty* StructProperty = UDStruct->FindPropertyByName(*SubPinPath))
+				{
+					Name = *UDStruct->GetAuthoredNameForField(StructProperty);
+					break;
+				}
+			}
+			Pin = Pin->GetParentPin();
+		}
+
 		CorrectExecuteTypeIndex();
 	
 		DefaultValue = InPin->GetDefaultValue();
@@ -472,6 +487,11 @@ FRigVMPinInfo::FRigVMPinInfo(FProperty* InProperty, ERigVMPinDirection InDirecti
 	, bIsLazy(false)
 {
 	// this method describes the info as needed based on the property structure
+
+	if (const UUserDefinedStruct* UDStruct = Cast<const UUserDefinedStruct>(Property->GetOwnerStruct()))
+	{
+		Name = *UDStruct->GetAuthoredNameForField(InProperty);
+	}
 
 	if (Direction == ERigVMPinDirection::Invalid)
 	{
@@ -23083,6 +23103,56 @@ FRigVMClientPatchResult URigVMController::PatchPinDefaultValues()
 	}
 	return Result;
 
+}
+
+FRigVMClientPatchResult URigVMController::PatchUserDefinedStructPinNames()
+{
+	FRigVMClientPatchResult Result;
+	if (const URigVMGraph* Graph = GetGraph())
+	{
+		for (const URigVMNode* Node : Graph->GetNodes())
+		{
+			for (URigVMPin* Pin : Node->GetAllPinsRecursively())
+			{
+				if (UUserDefinedStruct* UDStruct = Cast<UUserDefinedStruct>(Pin->GetCPPTypeObject()))
+				{
+					for (URigVMPin* SubPin : Pin->GetSubPins())
+					{
+						FString SubPinPath = SubPin->GetSubPinPath(Pin);
+						if (const FProperty* StructSubProperty = UDStruct->FindPropertyByName(*SubPinPath))
+						{
+							FString NewNameSubPin = *UDStruct->GetAuthoredNameForField(StructSubProperty);
+							if (!NewNameSubPin.Equals(SubPin->GetName(), ESearchCase::IgnoreCase))
+							{
+								Result.bChangedContent = true;
+
+								// We are going to rename the pin, so we need to modify the link paths
+								// First we will find the link pins, then rename, then udpate the link paths from the link pins
+								for (URigVMLink* Link : SubPin->GetSourceLinks(true))
+								{
+									Link->UpdatePinPointers();
+								}
+								for (URigVMLink* Link : SubPin->GetTargetLinks(true))
+								{
+									Link->UpdatePinPointers();
+								}
+								SubPin->Rename(*NewNameSubPin, nullptr);
+								for (URigVMLink* Link : SubPin->GetSourceLinks(true))
+								{
+									Link->UpdatePinPaths();
+								}
+								for (URigVMLink* Link : SubPin->GetTargetLinks(true))
+								{
+									Link->UpdatePinPaths();
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return Result;
 }
 
 ERigVMPinDefaultValueType URigVMController::GetDefaultValueType(const URigVMPin* InPin, const FString& InDefaultValue) const

@@ -1498,6 +1498,7 @@ protected:
 	FRigVMClientPatchResult PatchExecutePins();
 	FRigVMClientPatchResult PatchLazyPins();
 	FRigVMClientPatchResult PatchPinDefaultValues();
+	FRigVMClientPatchResult PatchUserDefinedStructPinNames();
 
 	ERigVMPinDefaultValueType GetDefaultValueType(const URigVMPin* InPin, const FString& InDefaultValue) const;
 
