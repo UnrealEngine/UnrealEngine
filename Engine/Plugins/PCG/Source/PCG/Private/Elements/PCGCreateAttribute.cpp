@@ -340,7 +340,7 @@ bool UPCGCreateAttributeSetSettings::ConvertNode(const FPCGPreconfiguredInfo& Co
 					PropertyName.SetNumber(NameIteration);
 				}
 
-				FPropertyBagPropertyDesc PropertyDesc = PCGPropertyHelpers::GetPropertyBagDescWithMetadataType(PropertyName, AttributeTypes.Type);
+				FPropertyBagPropertyDesc PropertyDesc = PCGPropertyHelpers::CreatePropertyBagDescWithMetadataType(PropertyName, AttributeTypes.Type);
 				Graph->AddUserParameters({PropertyDesc});
 				const FPropertyBagPropertyDesc* Desc = UserParametersStruct->FindPropertyDescByName(PropertyName);
 				check(Desc);

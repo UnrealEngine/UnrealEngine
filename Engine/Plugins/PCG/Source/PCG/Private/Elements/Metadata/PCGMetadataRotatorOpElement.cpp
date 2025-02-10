@@ -38,7 +38,7 @@ namespace PCGMetadataRotatorSettings
 		return Operation == EPCGMetadataRotatorOperation::Lerp;
 	}
 
-	inline constexpr bool IsTransfromOp(EPCGMetadataRotatorOperation Operation)
+	inline constexpr bool IsTransformOp(EPCGMetadataRotatorOperation Operation)
 	{
 		return (uint16)Operation >= (uint16)EPCGMetadataRotatorOperation::TransformOp;
 	}
@@ -127,7 +127,7 @@ FName UPCGMetadataRotatorSettings::GetInputPinLabel(uint32 Index) const
 	switch (Index)
 	{
 	case 0:
-		if (!PCGMetadataRotatorSettings::IsUnaryOp(Operation) && !PCGMetadataRotatorSettings::IsTransfromOp(Operation))
+		if (!PCGMetadataRotatorSettings::IsUnaryOp(Operation) && !PCGMetadataRotatorSettings::IsTransformOp(Operation))
 		{
 			return PCGMetadataSettingsBaseConstants::DoubleInputFirstLabel;
 		}
@@ -136,7 +136,7 @@ FName UPCGMetadataRotatorSettings::GetInputPinLabel(uint32 Index) const
 			return PCGPinConstants::DefaultInputLabel;
 		}
 	case 1:
-		return PCGMetadataRotatorSettings::IsTransfromOp(Operation) ? PCGMetadataSettingsBaseConstants::TransformLabel : PCGMetadataSettingsBaseConstants::DoubleInputSecondLabel;
+		return PCGMetadataRotatorSettings::IsTransformOp(Operation) ? PCGMetadataSettingsBaseConstants::TransformLabel : PCGMetadataSettingsBaseConstants::DoubleInputSecondLabel;
 	case 2:
 		return PCGMetadataSettingsBaseConstants::LerpRatioLabel;
 	default:
@@ -167,7 +167,7 @@ bool UPCGMetadataRotatorSettings::IsSupportedInputType(uint16 TypeId, uint32 Inp
 		bHasSpecialRequirement = true;
 		return PCG::Private::IsOfTypes<float, double>(TypeId);
 	}
-	else if (InputIndex == 1 && PCGMetadataRotatorSettings::IsTransfromOp(Operation))
+	else if (InputIndex == 1 && PCGMetadataRotatorSettings::IsTransformOp(Operation))
 	{
 		bHasSpecialRequirement = true;
 		return PCG::Private::IsOfTypes<FTransform>(TypeId);
@@ -234,6 +234,34 @@ void UPCGMetadataRotatorSettings::ApplyPreconfiguredSettings(const FPCGPreConfig
 	}
 }
 
+bool UPCGMetadataRotatorSettings::IsPinDefaultValueMetadataTypeValid(FName PinLabel, const EPCGMetadataTypes DataType) const
+{
+	return DataType == EPCGMetadataTypes::Rotator
+		|| DataType == EPCGMetadataTypes::Vector;
+}
+
+EPCGMetadataTypes UPCGMetadataRotatorSettings::GetPinInitialDefaultValueType(const FName PinLabel) const
+{
+	if (PinLabel == PCGPinConstants::DefaultInputLabel
+		|| PinLabel == PCGMetadataSettingsBaseConstants::DoubleInputFirstLabel
+		|| PinLabel == PCGMetadataSettingsBaseConstants::DoubleInputSecondLabel)
+	{
+		return EPCGMetadataTypes::Rotator;
+	}
+	else if (PinLabel == PCGMetadataSettingsBaseConstants::TransformLabel)
+	{
+		return EPCGMetadataTypes::Transform;
+	}
+	else if (PinLabel == PCGMetadataSettingsBaseConstants::LerpRatioLabel)
+	{
+		return EPCGMetadataTypes::Double;
+	}
+	else
+	{
+		return EPCGMetadataTypes::Unknown;
+	}
+}
+
 FPCGElementPtr UPCGMetadataRotatorSettings::CreateElement() const
 {
 	return MakeShared<FPCGMetadataRotatorElement>();
@@ -254,7 +282,7 @@ bool FPCGMetadataRotatorElement::DoOperation(PCGMetadataOps::FOperationData& Ope
 		}
 		else
 		{
-			if (PCGMetadataRotatorSettings::IsTransfromOp(Operation))
+			if (PCGMetadataRotatorSettings::IsTransformOp(Operation))
 			{
 				return DoBinaryOp<AttributeType, FTransform>(OperationData, [Operation](const AttributeType& Value, const FTransform& Transform)->AttributeType {
 					return PCGMetadataRotatorSettings::ApplyTransformOperation(Value, Transform, Operation);

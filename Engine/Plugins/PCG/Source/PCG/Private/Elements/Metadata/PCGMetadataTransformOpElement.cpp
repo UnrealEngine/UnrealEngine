@@ -197,6 +197,24 @@ void UPCGMetadataTransformSettings::ApplyPreconfiguredSettings(const FPCGPreConf
 	}
 }
 
+bool UPCGMetadataTransformSettings::IsPinDefaultValueEnabled(const FName PinLabel) const
+{
+	// @todo_pcg: Add transforms when they are supported.
+	return PinLabel == PCGMetadataSettingsBaseConstants::LerpRatioLabel && Super::IsPinDefaultValueEnabled(PinLabel);
+}
+
+EPCGMetadataTypes UPCGMetadataTransformSettings::GetPinDefaultValueType(const FName PinLabel) const
+{
+	if (PinLabel == PCGMetadataSettingsBaseConstants::LerpRatioLabel)
+	{
+		return EPCGMetadataTypes::Double;
+	}
+	else
+	{
+		return EPCGMetadataTypes::Transform;
+	}
+}
+
 FPCGElementPtr UPCGMetadataTransformSettings::CreateElement() const
 {
 	return MakeShared<FPCGMetadataTransformElement>();

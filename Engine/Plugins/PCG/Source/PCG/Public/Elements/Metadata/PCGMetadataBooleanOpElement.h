@@ -46,6 +46,13 @@ public:
 	virtual uint16 GetOutputType(uint16 InputTypeId) const override;
 	//~End UPCGMetadataSettingsBase interface
 
+	//~Begin IPCGSettingsDefaultValueProvider interface
+#if WITH_EDITOR
+	virtual FString GetPinInitialDefaultValueString(FName PinLabel) const override { return PCG::Private::MetadataTraits<bool>::ZeroValueString(); }
+#endif // WITH_EDITOR
+	virtual EPCGMetadataTypes GetPinInitialDefaultValueType(FName PinLabel) const override { return EPCGMetadataTypes::Boolean; }
+	//~End IPCGSettingsDefaultValueProvider interface
+
 protected:
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR

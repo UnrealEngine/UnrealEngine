@@ -15,6 +15,9 @@ class UPCGMetadataBreakTransformSettings : public UPCGMetadataSettingsBase
 public:
 	// ~Begin UObject interface
 	virtual void PostLoad() override;
+#if WITH_EDITOR
+	virtual bool CanEditChange(const FProperty* InProperty) const override;
+#endif // WITH_EDITOR
 	// ~End UObject interface
 	// 
 	//~Begin UPCGSettings interface
@@ -22,7 +25,6 @@ public:
 	virtual FName GetDefaultNodeName() const override;
 	virtual FText GetDefaultNodeTitle() const override;
 #endif
-	
 
 	virtual FPCGAttributePropertyInputSelector GetInputSource(uint32 Index) const override;
 
@@ -38,6 +40,13 @@ public:
 protected:
 	virtual FPCGElementPtr CreateElement() const override;
 	//~End UPCGSettings interface
+
+	//~Begin IPCGSettingsDefaultValueProvider interface
+#if WITH_EDITOR
+	virtual FString GetPinInitialDefaultValueString(FName PinLabel) const override { return PCG::Private::MetadataTraits<FTransform>::ZeroValueString(); }
+#endif // WITH_EDITOR
+	virtual EPCGMetadataTypes GetPinInitialDefaultValueType(FName PinLabel) const override { return EPCGMetadataTypes::Transform; }
+	//~End IPCGSettingsDefaultValueProvider interface
 
 public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Input, meta = (PCG_Overridable))

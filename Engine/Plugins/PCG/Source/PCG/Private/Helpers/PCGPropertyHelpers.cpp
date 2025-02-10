@@ -232,7 +232,7 @@ EPCGMetadataTypes PCGPropertyHelpers::GetMetadataTypeFromProperty(const FPropert
 	return PropertyAccessor.IsValid() ? EPCGMetadataTypes(PropertyAccessor->GetUnderlyingType()) : EPCGMetadataTypes::Unknown;
 }
 
-FPropertyBagPropertyDesc PCGPropertyHelpers::GetPropertyBagDescWithMetadataType(const FName InPropertyName, const EPCGMetadataTypes Type)
+FPropertyBagPropertyDesc PCGPropertyHelpers::CreatePropertyBagDescWithMetadataType(const FName InPropertyName, const EPCGMetadataTypes Type)
 {
 	EPropertyBagPropertyType ValueType = EPropertyBagPropertyType::Struct;
 	const UObject* ValueTypeObject = nullptr;

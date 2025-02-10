@@ -44,18 +44,17 @@ class UPCGMetadataMakeVectorSettings : public UPCGMetadataSettingsBase
 public:
 	// ~Begin UObject interface
 	virtual void PostLoad() override;
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif // WITH_EDITOR
 	// ~End UObject interface
 
 #if WITH_EDITOR
 	//~Begin UPCGSettings interface
 	virtual FName GetDefaultNodeName() const override;
 	virtual FText GetDefaultNodeTitle() const override;
+	virtual void ApplyDeprecationBeforeUpdatePins(UPCGNode* InOutNode, TArray<TObjectPtr<UPCGPin>>& InputPins, TArray<TObjectPtr<UPCGPin>>& OutputPins) override;
 #endif
-	virtual bool DoesInputSupportDefaultValue(uint32 Index) const override;
-	virtual UPCGParamData* CreateDefaultValueParam(FPCGContext* Context, uint32 Index) const override;
-#if WITH_EDITOR
-	virtual FString GetDefaultValueString(uint32 Index) const override;
-#endif // WITH_EDITOR
 	//~End UPCGSettings interface
 
 	//~Begin UPCGMetadataSettingsBase interface
@@ -66,15 +65,19 @@ public:
 
 	virtual bool IsSupportedInputType(uint16 TypeId, uint32 InputIndex, bool& bHasSpecialRequirement) const override;
 	virtual uint16 GetOutputType(uint16 InputTypeId) const override;
-
-	/** If the primary pin is required and missing, some operations can be bypassed. Some, like Make Vector, can replace missing pins with default values. */
-	virtual bool IsPrimaryInputPinRequired() const override { return false; }
 	//~End UPCGMetadataSettingsBase interface
 
 protected:
 	//~Begin UPCGSettings interface
 	virtual FPCGElementPtr CreateElement() const override;
 	//~End UPCGSettings interface
+
+	//~Begin IPCGSettingsDefaultValueProvider interface
+#if WITH_EDITOR
+	virtual FString GetPinInitialDefaultValueString(FName PinLabel) const override;
+#endif // WITH_EDITOR
+	virtual EPCGMetadataTypes GetPinInitialDefaultValueType(FName PinLabel) const override;
+	//~End IPCGSettingsDefaultValueProvider interface
 
 public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Input, meta = (PCG_Overridable))

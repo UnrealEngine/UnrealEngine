@@ -69,4 +69,35 @@ namespace PCGMetadataHelpers
 	PCG_API void SetPointAttributes(FPCGMetadataDomain* InOutMetadata, const TArrayView<const FPCGPoint>& InPoints, const FPCGMetadataDomain* InMetadata, const TArrayView<FPCGPoint>& OutPoints, FPCGContext* OptionalContext = nullptr);
 
 	PCG_API void ComputePointWeightedAttribute(FPCGMetadataDomain* InOutMetadata, FPCGPoint& OutPoint, const TArrayView<TPair<const FPCGPoint*, float>>& InWeightedPoints, const FPCGMetadataDomain* InMetadata);
+
+	// [EXPERIMENTAL] - This function may be renamed or deprecated in the future once it is decoupled with default values.
+	/** Helper that checks that Type is supported by default values. */
+	inline bool MetadataTypeSupportsDefaultValues(const EPCGMetadataTypes Type)
+	{
+		switch (Type)
+		{
+			case EPCGMetadataTypes::Double:    // fall-through
+			case EPCGMetadataTypes::Integer32: // fall-through
+			case EPCGMetadataTypes::Integer64: // fall-through
+			case EPCGMetadataTypes::Vector:    // fall-through
+			case EPCGMetadataTypes::Vector2:   // fall-through
+			case EPCGMetadataTypes::Vector4:   // fall-through
+			case EPCGMetadataTypes::String:    // fall-through
+			case EPCGMetadataTypes::Name:      // fall-through
+			case EPCGMetadataTypes::Boolean:   // fall-through
+			case EPCGMetadataTypes::Rotator:
+				return true;
+			// @todo_pcg: Enable the rest once they're supported in the UI
+			case EPCGMetadataTypes::Quaternion:     // fall-through
+			case EPCGMetadataTypes::Transform:      // fall-through
+			case EPCGMetadataTypes::SoftObjectPath: // fall-through
+			case EPCGMetadataTypes::SoftClassPath:  // fall-through
+			// This is automatically converted in the accessor to a Double
+			case EPCGMetadataTypes::Float: // fall-through
+			// Anything else is not valid.
+			case EPCGMetadataTypes::Unknown: // fall-through
+			default:
+				return false;
+		}
+	}
 }

@@ -349,6 +349,8 @@ namespace PCG
 				bOutSuccess = true;
 				return T(InString);
 			}
+
+			static FString ZeroValueString();
 		};
 
 		template<typename T>
@@ -358,6 +360,8 @@ namespace PCG
 			{
 				return LexToString(A);
 			}
+
+			static FString ZeroValueString();
 		};
 
 		template<typename T>
@@ -1320,6 +1324,25 @@ namespace PCG
 					return false;
 				}
 			}
+		}
+
+		template <typename T>
+		inline FString DefaultStringTraits<T>::ZeroValueString()
+		{
+			if constexpr (std::is_same_v<T, FString>)
+			{
+				return FString();
+			}
+			else
+			{
+				return MetadataTraits<T>::ZeroValue().ToString();
+			}
+		}
+
+		template <typename T>
+		inline FString LexToStringTraits<T>::ZeroValueString()
+		{
+			return LexToString(MetadataTraits<T>::ZeroValue());
 		}
 	}
 }

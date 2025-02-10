@@ -43,18 +43,15 @@ class UPCGMetadataMakeRotatorSettings : public UPCGMetadataSettingsBase
 
 public:
 #if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~Begin UPCGSettings interface
 	virtual FName GetDefaultNodeName() const override;
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual TArray<FPCGPreConfiguredSettingsInfo> GetPreconfiguredInfo() const override;
 	virtual bool OnlyExposePreconfiguredSettings() const override { return true; }
+	virtual void ApplyDeprecationBeforeUpdatePins(UPCGNode* InOutNode, TArray<TObjectPtr<UPCGPin>>& InputPins, TArray<TObjectPtr<UPCGPin>>& OutputPins) override;
 #endif
 	virtual void ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfiguredInfo) override;
-	virtual bool DoesInputSupportDefaultValue(uint32 Index) const override;
-	virtual UPCGParamData* CreateDefaultValueParam(FPCGContext* Context, uint32 Index) const override;
-#if WITH_EDITOR
-	virtual FString GetDefaultValueString(uint32 Index) const override;
-#endif // WITH_EDITOR
 	//~End UPCGSettings interface
 
 	virtual FPCGAttributePropertyInputSelector GetInputSource(uint32 Index) const override;
@@ -69,6 +66,12 @@ protected:
 	//~Begin UPCGSettings interface
 	virtual FPCGElementPtr CreateElement() const override;
 	//~End UPCGSettings interface
+
+	//~Begin IPCGSettingsDefaultValueProvider interface
+#if WITH_EDITOR
+	virtual FString GetPinInitialDefaultValueString(FName PinLabel) const override;
+#endif // WITH_EDITOR
+	//~End IPCGSettingsDefaultValueProvider interface
 
 public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Input, meta = (PCG_Overridable))

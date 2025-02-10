@@ -6,6 +6,7 @@
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMetadataMakeTransform)
 
@@ -119,68 +120,77 @@ FText UPCGMetadataMakeTransformSettings::GetDefaultNodeTitle() const
 {
 	return NSLOCTEXT("PCGMetadataMakeTransformSettings", "NodeTitle", "Make Transform Attribute");
 }
-#endif // WITH_EDITOR
 
-bool UPCGMetadataMakeTransformSettings::DoesInputSupportDefaultValue(uint32 Index) const
+void UPCGMetadataMakeTransformSettings::ApplyDeprecationBeforeUpdatePins(UPCGNode* InOutNode, TArray<TObjectPtr<UPCGPin>>& InputPins, TArray<TObjectPtr<UPCGPin>>& OutputPins)
 {
-	return true;
-}
+	Super::ApplyDeprecationBeforeUpdatePins(InOutNode, InputPins, OutputPins);
 
-UPCGParamData* UPCGMetadataMakeTransformSettings::CreateDefaultValueParam(FPCGContext* Context, uint32 Index) const
-{
-	switch (Index)
+	// Supported default values on all pins
+	if (this != GetClass()->GetDefaultObject()
+		&& GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::PCGInlineConstantDefaultValues)
 	{
-	case 0:
-	{
-		// Location -> Default is Zero vector
-		UPCGParamData* NewParamData = FPCGContext::NewObject_AnyThread<UPCGParamData>(Context);
-		NewParamData->Metadata->CreateAttribute<FVector>(NAME_None, FVector::ZeroVector, /*bAllowsInterpolation=*/ true, /*bOverrideParent=*/ false);
-		return NewParamData;
-	}
-	case 1:
-	{
-		// Rotation -> Default is Zero rotator
-		UPCGParamData* NewParamData = FPCGContext::NewObject_AnyThread<UPCGParamData>(Context);
-		NewParamData->Metadata->CreateAttribute<FRotator>(NAME_None, FRotator::ZeroRotator, /*bAllowsInterpolation=*/ true, /*bOverrideParent=*/ false);
-		return NewParamData;
-	}
-	case 2:
-	{
-		// Scale -> Default is Vector (1, 1, 1)
-		UPCGParamData* NewParamData = FPCGContext::NewObject_AnyThread<UPCGParamData>(Context);
-		NewParamData->Metadata->CreateAttribute<FVector>(NAME_None, FVector::OneVector, /*bAllowsInterpolation=*/ true, /*bOverrideParent=*/ false);
-		return NewParamData;
-	}
-	default:
-		return nullptr;
+		for (const UPCGPin* Pin : InputPins)
+		{
+			if (IsPinDefaultValueEnabled(Pin->Properties.Label) && !Pin->IsConnected())
+			{
+				SetPinDefaultValueIsActivated(Pin->Properties.Label, /*bIsActivated=*/true, /*bDirtySettings=*/false);
+			}
+		}
 	}
 }
 
-#if WITH_EDITOR
-FString UPCGMetadataMakeTransformSettings::GetDefaultValueString(uint32 Index) const
+FString UPCGMetadataMakeTransformSettings::GetPinInitialDefaultValueString(const FName PinLabel) const
 {
-	switch (Index)
-	{
-	case 0:
+	if (PinLabel == PCGMetadataTransformConstants::Translation)
 	{
 		// Location -> Default is Zero vector
-		return FVector::ZeroVector.ToString();
+		return PCG::Private::MetadataTraits<FVector>::ZeroValueString();
 	}
-	case 1:
+	else if (PinLabel == PCGMetadataTransformConstants::Rotation)
 	{
 		// Rotation -> Default is Zero rotator
-		return FRotator::ZeroRotator.ToString();
+		return PCG::Private::MetadataTraits<FRotator>::ZeroValueString();
 	}
-	case 2:
+	else if (PinLabel == PCGMetadataTransformConstants::Scale)
 	{
 		// Scale -> Default is Vector (1, 1, 1)
 		return FVector::OneVector.ToString();
 	}
-	default:
+	else
+	{
 		return FString();
 	}
 }
 #endif // WITH_EDITOR
+
+EPCGMetadataTypes UPCGMetadataMakeTransformSettings::GetPinInitialDefaultValueType(const FName PinLabel) const
+{
+	if (PinLabel == PCGMetadataTransformConstants::Translation
+		|| PinLabel == PCGMetadataTransformConstants::Scale)
+	{
+		return EPCGMetadataTypes::Vector;
+	}
+	else if (PinLabel == PCGMetadataTransformConstants::Rotation)
+	{
+		return EPCGMetadataTypes::Rotator;
+	}
+	else
+	{
+		return EPCGMetadataTypes::Unknown;
+	}
+}
+
+bool UPCGMetadataMakeTransformSettings::CreateInitialDefaultValueAttribute(const FName PinLabel, UPCGMetadata* OutMetadata) const
+{
+	if (PinLabel == PCGMetadataTransformConstants::Scale)
+	{
+		return nullptr != OutMetadata->CreateAttribute(NAME_None, FVector::OneVector, /*bAllowsInterpolation=*/true, /*bOverrideParent=*/false);
+	}
+	else
+	{
+		return Super::CreateInitialDefaultValueAttribute(PinLabel, OutMetadata);
+	}
+}
 
 FPCGElementPtr UPCGMetadataMakeTransformSettings::CreateElement() const
 {

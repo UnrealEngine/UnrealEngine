@@ -5,6 +5,7 @@
 #include "PCGParamData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Metadata/PCGMetadata.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #define LOCTEXT_NAMESPACE "PCGMetadataMakeRotatorSettings"
 
@@ -95,6 +96,17 @@ uint16 UPCGMetadataMakeRotatorSettings::GetOutputType(uint16 InputTypeId) const
 }
 
 #if WITH_EDITOR
+void UPCGMetadataMakeRotatorSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.Property->GetName() == GET_MEMBER_NAME_CHECKED(UPCGMetadataMakeRotatorSettings, Operation))
+	{
+		// @todo_pcg: It doesn't need to be reset in most cases.
+		ResetDefaultValues();
+	}
+}
+
 FName UPCGMetadataMakeRotatorSettings::GetDefaultNodeName() const
 {
 	return TEXT("MakeRotatorAttribute");
@@ -108,6 +120,49 @@ FText UPCGMetadataMakeRotatorSettings::GetDefaultNodeTitle() const
 TArray<FPCGPreConfiguredSettingsInfo> UPCGMetadataMakeRotatorSettings::GetPreconfiguredInfo() const
 {
 	return FPCGPreConfiguredSettingsInfo::PopulateFromEnum<EPCGMetadataMakeRotatorOp>();
+}
+
+void UPCGMetadataMakeRotatorSettings::ApplyDeprecationBeforeUpdatePins(UPCGNode* InOutNode, TArray<TObjectPtr<UPCGPin>>& InputPins, TArray<TObjectPtr<UPCGPin>>& OutputPins)
+{
+	Super::ApplyDeprecationBeforeUpdatePins(InOutNode, InputPins, OutputPins);
+
+	// Supported default values on Make Rot From Angles
+	if (InOutNode
+		&& Operation == EPCGMetadataMakeRotatorOp::MakeRotFromAngles
+		&& GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::PCGInlineConstantDefaultValues)
+	{
+		for (const UPCGPin* Pin : InputPins)
+		{
+			if (IsPinDefaultValueEnabled(Pin->Properties.Label) && !Pin->IsConnected())
+			{
+				SetPinDefaultValueIsActivated(Pin->Properties.Label, /*bIsActivated=*/true, /*bDirtySettings=*/false);
+			}
+		}
+	}
+}
+
+FString UPCGMetadataMakeRotatorSettings::GetPinInitialDefaultValueString(FName PinLabel) const
+{
+	switch (Operation)
+	{
+		case EPCGMetadataMakeRotatorOp::MakeRotFromX: // fall-through
+		case EPCGMetadataMakeRotatorOp::MakeRotFromY: // fall-through
+		case EPCGMetadataMakeRotatorOp::MakeRotFromZ: // fall-through
+		case EPCGMetadataMakeRotatorOp::MakeRotFromAngles:
+			return PCG::Private::MetadataTraits<double>::ZeroValueString();
+		case EPCGMetadataMakeRotatorOp::MakeRotFromXY: // fall-through
+		case EPCGMetadataMakeRotatorOp::MakeRotFromYX: // fall-through
+		case EPCGMetadataMakeRotatorOp::MakeRotFromXZ: // fall-through
+		case EPCGMetadataMakeRotatorOp::MakeRotFromZX: // fall-through
+		case EPCGMetadataMakeRotatorOp::MakeRotFromYZ: // fall-through
+		case EPCGMetadataMakeRotatorOp::MakeRotFromZY:
+			return PCG::Private::MetadataTraits<FVector2D>::ZeroValueString();
+		case EPCGMetadataMakeRotatorOp::MakeRotFromAxes:
+			return PCG::Private::MetadataTraits<FVector>::ZeroValueString();
+		default:
+			checkNoEntry();
+			return FString();
+	}
 }
 #endif // WITH_EDITOR
 
@@ -126,30 +181,6 @@ FPCGElementPtr UPCGMetadataMakeRotatorSettings::CreateElement() const
 {
 	return MakeShared<FPCGMetadataMakeRotatorElement>();
 }
-
-bool UPCGMetadataMakeRotatorSettings::DoesInputSupportDefaultValue(uint32 Index) const
-{
-	return Operation == EPCGMetadataMakeRotatorOp::MakeRotFromAngles;
-}
-
-UPCGParamData* UPCGMetadataMakeRotatorSettings::CreateDefaultValueParam(FPCGContext* Context, uint32 Index) const
-{
-	if (Operation != EPCGMetadataMakeRotatorOp::MakeRotFromAngles)
-	{
-		return nullptr;
-	}
-
-	UPCGParamData* NewParamData = FPCGContext::NewObject_AnyThread<UPCGParamData>(Context);
-	NewParamData->Metadata->CreateAttribute<double>(NAME_None, 0, /*bAllowsInterpolation=*/ true, /*bOverrideParent=*/ false);
-	return NewParamData;
-}
-
-#if WITH_EDITOR
-FString UPCGMetadataMakeRotatorSettings::GetDefaultValueString(uint32 Index) const
-{
-	return (Operation == EPCGMetadataMakeRotatorOp::MakeRotFromAngles ? FString::Printf(TEXT("%f"), 0.0) : FString());
-}
-#endif // WITH_EDITOR
 
 bool FPCGMetadataMakeRotatorElement::DoOperation(PCGMetadataOps::FOperationData& OperationData) const
 {

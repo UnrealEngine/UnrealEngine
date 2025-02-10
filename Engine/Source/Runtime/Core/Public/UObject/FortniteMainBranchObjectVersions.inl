@@ -571,5 +571,8 @@ FORTNITE_MAIN_VERSION(SceneCaptureDefaultSettings, 185)
 // Add Cloth Asset Base class serialization
 FORTNITE_MAIN_VERSION(AddClothAssetBase, 186)
 
+// Add inline constant default values to the PCG graph nodes.
+FORTNITE_MAIN_VERSION(PCGInlineConstantDefaultValues, 187)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

@@ -87,6 +87,26 @@ void UPCGMetadataBreakVectorSettings::PostLoad()
 #endif // WITH_EDITOR
 }
 
+#if WITH_EDITOR
+  bool UPCGMetadataBreakVectorSettings::CanEditChange(const FProperty* InProperty) const
+{
+	if (!InProperty || !UPCGSettings::CanEditChange(InProperty))
+	{
+		return false;
+	}
+
+	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGMetadataBreakVectorSettings, InputSource))
+	{
+		if (const UPCGNode* Node = Cast<UPCGNode>(GetOuter()))
+		{
+			return Node->IsInputPinConnected(PCGPinConstants::DefaultInputLabel);
+		}
+	}
+
+	return false;
+}
+#endif // WITH_EDITOR
+
 FPCGAttributePropertyInputSelector UPCGMetadataBreakVectorSettings::GetInputSource(uint32 Index) const
 {
 	return InputSource;

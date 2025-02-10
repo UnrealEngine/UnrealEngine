@@ -63,6 +63,11 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
 	//~End UPCGSettings interface
 
+	//~Begin IPCGSettingsDefaultValueProvider interface
+	virtual bool IsPinDefaultValueEnabled(FName PinLabel) const override;
+	virtual EPCGMetadataTypes GetPinInitialDefaultValueType(FName PinLabel) const override { return EPCGMetadataTypes::Vector; }
+	//~End IPCGSettingsDefaultValueProvider interface
+
 public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	EPCGMetadataVectorOperation Operation = EPCGMetadataVectorOperation::Cross;

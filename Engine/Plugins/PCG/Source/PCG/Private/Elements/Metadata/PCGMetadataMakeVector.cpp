@@ -5,6 +5,7 @@
 #include "PCGParamData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Metadata/PCGMetadata.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMetadataMakeVector)
 
@@ -76,6 +77,21 @@ void UPCGMetadataMakeVectorSettings::PostLoad()
 	}
 #endif // WITH_EDITOR
 }
+
+#if WITH_EDITOR
+void UPCGMetadataMakeVectorSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.Property->GetName() == GET_MEMBER_NAME_CHECKED(UPCGMetadataMakeVectorSettings, MakeVector3Op)
+		|| PropertyChangedEvent.Property->GetName() == GET_MEMBER_NAME_CHECKED(UPCGMetadataMakeVectorSettings, MakeVector4Op)
+		|| PropertyChangedEvent.Property->GetName() == GET_MEMBER_NAME_CHECKED(UPCGMetadataMakeVectorSettings, OutputType))
+	{
+		// @todo_pcg: It doesn't need to be reset in most cases.
+		ResetDefaultValues();
+	}
+}
+#endif // WITH_EDITOR
 
 FName UPCGMetadataMakeVectorSettings::GetInputPinLabel(uint32 Index) const
 {
@@ -194,56 +210,56 @@ FText UPCGMetadataMakeVectorSettings::GetDefaultNodeTitle() const
 {
 	return NSLOCTEXT("PCGMetadataMakeVectorSettings", "NodeTitle", "Make Vector Attribute");
 }
-#endif // WITH_EDITOR
 
-bool UPCGMetadataMakeVectorSettings::DoesInputSupportDefaultValue(uint32 Index) const
+void UPCGMetadataMakeVectorSettings::ApplyDeprecationBeforeUpdatePins(UPCGNode* InOutNode, TArray<TObjectPtr<UPCGPin>>& InputPins, TArray<TObjectPtr<UPCGPin>>& OutputPins)
 {
-	return true;
+	Super::ApplyDeprecationBeforeUpdatePins(InOutNode, InputPins, OutputPins);
+
+	// Supported default values on all pins
+	if (InOutNode && GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::PCGInlineConstantDefaultValues)
+	{
+		for (const UPCGPin* Pin : InputPins)
+		{
+			if (IsPinDefaultValueEnabled(Pin->Properties.Label) && !Pin->IsConnected())
+			{
+				SetPinDefaultValueIsActivated(Pin->Properties.Label, /*bIsActivated=*/true, /*bDirtySettings=*/false);
+			}
+		}
+	}
 }
 
-UPCGParamData* UPCGMetadataMakeVectorSettings::CreateDefaultValueParam(FPCGContext* Context, uint32 Index) const
+FString UPCGMetadataMakeVectorSettings::GetPinInitialDefaultValueString(const FName PinLabel) const
 {
-	// Use labels since the logic is already done there.
-	FName Label = GetInputPinLabel(Index);
-
-	UPCGParamData* NewParamData = FPCGContext::NewObject_AnyThread<UPCGParamData>(Context);
-
-	if (Label == PCGMetadataMakeVectorConstants::XYZLabel)
+	if (PinLabel == PCGMetadataMakeVectorConstants::XYZLabel)
 	{
-		NewParamData->Metadata->CreateAttribute<FVector>(NAME_None, FVector::ZeroVector, /*bAllowsInterpolation=*/ true, /*bOverrideParent=*/ false);
+		return PCG::Private::MetadataTraits<FVector>::ZeroValueString();
 	}
-	else if (Label == PCGMetadataMakeVectorConstants::XYLabel || Label == PCGMetadataMakeVectorConstants::ZWLabel)
+	else if (PinLabel == PCGMetadataMakeVectorConstants::XYLabel || PinLabel == PCGMetadataMakeVectorConstants::ZWLabel)
 	{
-		NewParamData->Metadata->CreateAttribute<FVector2D>(NAME_None, FVector2D::ZeroVector, /*bAllowsInterpolation=*/ true, /*bOverrideParent=*/ false);
+		return PCG::Private::MetadataTraits<FVector2D>::ZeroValueString();
 	}
 	else
 	{
-		NewParamData->Metadata->CreateAttribute<double>(NAME_None, 0, /*bAllowsInterpolation=*/ true, /*bOverrideParent=*/ false);
-	}
-	
-	return NewParamData;
-}
-
-#if WITH_EDITOR
-FString UPCGMetadataMakeVectorSettings::GetDefaultValueString(uint32 Index) const
-{
-	// Use labels since the logic is already done there.
-	FName Label = GetInputPinLabel(Index);
-
-	if (Label == PCGMetadataMakeVectorConstants::XYZLabel)
-	{
-		return FVector::ZeroVector.ToString();
-	}
-	else if (Label == PCGMetadataMakeVectorConstants::XYLabel || Label == PCGMetadataMakeVectorConstants::ZWLabel)
-	{
-		return FVector2D::ZeroVector.ToString();
-	}
-	else
-	{
-		return FString::Printf(TEXT("%f"), 0.0);
+		return PCG::Private::MetadataTraits<double>::ZeroValueString();
 	}
 }
 #endif // WITH_EDITOR
+
+EPCGMetadataTypes UPCGMetadataMakeVectorSettings::GetPinInitialDefaultValueType(FName PinLabel) const
+{
+	if (PinLabel == PCGMetadataMakeVectorConstants::XYZLabel)
+	{
+		return EPCGMetadataTypes::Vector;
+	}
+	else if (PinLabel == PCGMetadataMakeVectorConstants::XYLabel || PinLabel == PCGMetadataMakeVectorConstants::ZWLabel)
+	{
+		return EPCGMetadataTypes::Vector2;
+	}
+	else
+	{
+		return EPCGMetadataTypes::Double;
+	}
+}
 
 FPCGElementPtr UPCGMetadataMakeVectorSettings::CreateElement() const
 {

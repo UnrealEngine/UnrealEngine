@@ -359,6 +359,17 @@ void UPCGMetadataVectorSettings::ApplyPreconfiguredSettings(const FPCGPreConfigu
 	}
 }
 
+bool UPCGMetadataVectorSettings::IsPinDefaultValueEnabled(const FName PinLabel) const
+{
+	// @todo_pcg: Remove this when transforms are enabled.
+	if (PCGMetadataVectorSettings::IsTransformOp(Operation) && PinLabel == GetInputPinLabel(1))
+	{
+		return false;
+	}
+
+	return Super::IsPinDefaultValueEnabled(PinLabel);
+}
+
 FPCGElementPtr UPCGMetadataVectorSettings::CreateElement() const
 {
 	return MakeShared<FPCGMetadataVectorElement>();

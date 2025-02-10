@@ -52,7 +52,7 @@ namespace PCGPropertyHelpers
 	 * @param Type - The PCG metadata type.
 	 * @returns The property bag property type.
 	 */
-	PCG_API FPropertyBagPropertyDesc GetPropertyBagDescWithMetadataType(FName InPropertyName, EPCGMetadataTypes Type);
+	PCG_API FPropertyBagPropertyDesc CreatePropertyBagDescWithMetadataType(FName InPropertyName, EPCGMetadataTypes Type);
 
 	struct FExtractorParameters
 	{
@@ -180,7 +180,7 @@ inline bool PCGPropertyHelpers::SetPropertyValueFromCallback(ObjectType* InObjec
 	{
 		using Type = decltype(Dummy);
 		Type Value{};
-		FPCGAttributeAccessorKeysSingleObjectPtr<ObjectType> Key(InObject);
+		FPCGAttributeAccessorKeysSingleObjectPtr<std::remove_const_t<ObjectType>> Key(InObject);
 
 		if (InFunc(Value))
 		{

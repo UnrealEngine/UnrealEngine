@@ -58,6 +58,10 @@ public:
 	virtual bool IsSupportedInputType(uint16 TypeId, uint32 InputIndex, bool& bHasSpecialRequirement) const override;
 	//~End UPCGMetadataSettingsBase interface
 
+	//~Begin IPCGSettingsDefaultValueProvider interface
+	virtual bool IsPinDefaultValueEnabled(FName PinLabel) const override;
+	virtual EPCGMetadataTypes GetPinDefaultValueType(FName PinLabel) const override;
+	//~End IPCGSettingsDefaultValueProvider interface
 protected:
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
