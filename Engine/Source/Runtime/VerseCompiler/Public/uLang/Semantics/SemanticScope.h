@@ -59,6 +59,8 @@ struct SResolvedDefinition
  */
 using SResolvedDefinitionArray = TArrayG<SResolvedDefinition, TInlineElementAllocator<1>>;
 
+enum class EPathMode : uint8_t { Default, PrefixSeparator, PackageRelative, PackageRelativeWithRoot };
+
 /**
  * A nested scope - program, module or class
  */
@@ -98,7 +100,7 @@ public:
     ULANG_FORCEINLINE EKind GetKind() const { return _Kind; }
     ULANG_FORCEINLINE CScope* GetParentScope() const { return _Parent; }
     const CScope* GetScopeOfKind(EKind Kind) const;
-    enum class EPathMode : uint8_t { Default, PrefixSeparator, PackageRelative, PackageRelativeWithRoot };
+    using EPathMode = uLang::EPathMode;
     CUTF8String GetScopePath(uLang::UTF8Char SeparatorChar = '.', EPathMode Mode = EPathMode::Default) const;
     const CModule* GetModule() const;
     CModule* GetModule();

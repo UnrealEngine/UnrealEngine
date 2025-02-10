@@ -19,4 +19,5 @@ extern COREUOBJECT_API FRandomStream RandomUObjectProbability;
 #endif // WITH_VERSE_VM
 
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarUseDynamicSubobjectInstancing;
+extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarEnableAssetClassRedirectors;
 } // namespace Verse

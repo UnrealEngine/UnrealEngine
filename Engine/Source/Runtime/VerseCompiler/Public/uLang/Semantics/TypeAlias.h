@@ -12,6 +12,7 @@
 namespace uLang
 {
 class CTypeAlias;
+enum class EPathMode : uint8_t;
 
 /** Encodes a type alias as a non-normal CTypeBase. */
 class CAliasType : public CTypeBase
@@ -106,6 +107,16 @@ public:
     CExprTypeAliasDefinition* GetIrNode(bool bForce = false) const { return static_cast<CExprTypeAliasDefinition*>(CDefinition::GetIrNode(bForce)); }
 
     virtual bool IsPersistenceCompatConstraint() const override { return false; }
+
+    CUTF8String GetPath(const uLang::UTF8Char SeparatorChar, const uLang::EPathMode Mode) const
+    {
+        CUTF8String EnclosingScopePath = _EnclosingScope.GetScopePath(SeparatorChar, Mode);
+        if (EnclosingScopePath.IsEmpty())
+        {
+            return AsNameStringView();
+        }
+        return CUTF8String("%s%c%s", *EnclosingScopePath, SeparatorChar, AsNameCString());
+    }
 
 private:
 
