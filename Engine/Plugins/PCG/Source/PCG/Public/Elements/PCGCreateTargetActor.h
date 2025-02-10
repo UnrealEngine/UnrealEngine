@@ -4,6 +4,7 @@
 
 #include "PCGSettings.h"
 #include "Helpers/PCGDataLayerHelpers.h"
+#include "Helpers/PCGHLODHelpers.h"
 #include "Metadata/PCGObjectPropertyOverride.h"
 
 #include "WorldPartition/DataLayer/DataLayerAsset.h"
@@ -82,8 +83,11 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	TArray<FName> PostProcessFunctionNames;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Streaming, meta = (PCG_Overridable))
 	FPCGDataLayerSettings DataLayerSettings;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Streaming, DisplayName = "HLOD Settings", meta = (PCG_Overridable))
+	FPCGHLODSettings HLODSettings;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Advanced")
 	bool bDeleteActorsBeforeGeneration = false;

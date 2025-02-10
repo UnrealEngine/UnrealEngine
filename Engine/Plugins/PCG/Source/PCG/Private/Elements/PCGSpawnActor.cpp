@@ -24,6 +24,11 @@
 #include "ISMPartition/ISMComponentDescriptor.h"
 #include "UObject/Package.h"
 
+#if WITH_EDITOR
+#include "Misc/Crc.h"
+#include "WorldPartition/HLOD/HLODLayer.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSpawnActor)
 
 #define LOCTEXT_NAMESPACE "PCGSpawnActorElement"
@@ -859,6 +864,9 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 #if WITH_EDITOR
 	int32 DataLayerCrc;
 	SpawnDefaultActorParams.DataLayerInstances = PCGDataLayerHelpers::GetDataLayerInstancesAndCrc(Context, Settings->DataLayerSettings, TargetActor, DataLayerCrc);
+
+	int32 HLODLayerCrc;
+	SpawnDefaultActorParams.HLODLayer = PCGHLODHelpers::GetHLODLayerAndCrc(Context, Settings->HLODSettings, TargetActor, TemplateActor, HLODLayerCrc);
 #endif
 
 	const bool bForceCallGenerate = (Settings->GenerationTrigger == EPCGSpawnActorGenerationTrigger::ForceGenerate);
@@ -887,6 +895,11 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 		if (DataLayerCrc != 0)
 		{
 			InputDependenciesCrc.Combine(DataLayerCrc);
+		}
+
+		if (HLODLayerCrc != 0)
+		{
+			InputDependenciesCrc.Combine(HLODLayerCrc);
 		}
 #endif
 

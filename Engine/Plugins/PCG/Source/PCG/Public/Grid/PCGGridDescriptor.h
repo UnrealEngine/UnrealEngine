@@ -8,6 +8,7 @@
 #include "Misc/Optional.h"
 #include "UObject/SoftObjectPtr.h"
 #include "WorldPartition/DataLayer/DataLayerAsset.h"
+#include "WorldPartition/HLOD/HLODLayer.h"
 
 #include "PCGGridDescriptor.generated.h"
 
@@ -35,6 +36,9 @@ private:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TArray<TSoftObjectPtr<UDataLayerAsset>> DataLayerAssets;
+
+	UPROPERTY()
+	TSoftObjectPtr<UHLODLayer> HLODLayer;
 #endif // WITH_EDITORONLY_DATA
 		
 	// Some descriptor properties do not exist in non editor builds / game worlds. This is the hash that represents those editor only properties.
@@ -62,6 +66,9 @@ public:
 	const TArray<TSoftObjectPtr<UDataLayerAsset>>& GetDataLayerAssets() const { return DataLayerAssets; }
 
 	void GetDataLayerAssets(TArray<TSoftObjectPtr<UDataLayerAsset>>& OutDataLayerAssets, const UExternalDataLayerAsset*& OutExternalDataLayerAsset) const;
+
+	FPCGGridDescriptor& SetHLODLayer(const TSoftObjectPtr<UHLODLayer>& InHLODLayer) { check(!Hash.IsSet()); HLODLayer = InHLODLayer; return *this; }
+	const TSoftObjectPtr<UHLODLayer>& GetHLODLayer() const { return HLODLayer; }
 #endif // WITH_EDITOR
 
 	bool operator==(const FPCGGridDescriptor& Other) const;

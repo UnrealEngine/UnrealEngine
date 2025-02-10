@@ -218,6 +218,7 @@ FPCGGridDescriptor UPCGComponent::GetGridDescriptorInternal(uint32 GridSize, boo
 	else
 	{
 		PCGGridDescriptor.SetDataLayerAssets(GetOwner()->GetDataLayerAssets());
+		PCGGridDescriptor.SetHLODLayer(GetOwner()->GetHLODLayer());
 	}
 #else
 	PCGGridDescriptor.SetRuntimeHash(RuntimeGridDescriptorHash);
@@ -1123,6 +1124,7 @@ AActor* UPCGComponent::ClearPCGLink(UClass* TemplateActorClass)
 
 #if WITH_EDITOR
 	SpawnDefaultActorParams.DataLayerInstances = GetOwner()->GetDataLayerInstances();
+	SpawnDefaultActorParams.HLODLayer = GetOwner()->GetHLODLayer();
 #endif
 
 	// First create a new actor that will be the new owner of all the resources
@@ -1319,6 +1321,7 @@ bool UPCGComponent::MoveResourcesToNewActor(AActor* InNewActor, bool bCreateChil
 
 #if WITH_EDITOR
 		SpawnDefaultActorParams.DataLayerInstances = Owner->GetDataLayerInstances();
+		SpawnDefaultActorParams.HLODLayer = Owner->GetHLODLayer();
 #endif
 
 		NewActor = UPCGActorHelpers::SpawnDefaultActor(SpawnDefaultActorParams);

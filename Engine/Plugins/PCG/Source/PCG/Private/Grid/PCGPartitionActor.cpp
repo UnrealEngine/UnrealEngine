@@ -341,6 +341,7 @@ FPCGGridDescriptor APCGPartitionActor::GetGridDescriptor() const
 	else
 	{
 		GridDescriptor.SetDataLayerAssets(GetDataLayerAssets());
+		GridDescriptor.SetHLODLayer(GetHLODLayer());
 	}
 #else
 	GridDescriptor.SetRuntimeHash(RuntimeGridDescriptorHash);
@@ -641,6 +642,8 @@ void APCGPartitionActor::PostCreation(const FPCGGridDescriptor& GridDescriptor)
 		ensure(ExternalDataLayerAsset == DescriptorExternalDataLayerAsset);
 
 		DataLayerAssets = DescriptorDataLayerAssets;
+
+		SetHLODLayer(GridDescriptor.GetHLODLayer().LoadSynchronous());
 	}
 
 	// Set only once upon creation, can't change for a Partition Actor

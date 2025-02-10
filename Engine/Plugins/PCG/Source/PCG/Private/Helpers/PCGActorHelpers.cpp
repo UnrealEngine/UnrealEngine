@@ -741,6 +741,8 @@ AActor* UPCGActorHelpers::SpawnDefaultActor(const FSpawnDefaultActorParams& Para
 #if WITH_EDITOR
 	if (!Params.World->IsGameWorld())
 	{
+		NewActor->SetHLODLayer(Params.HLODLayer);
+
 		// Add remaining DataLayers (except External which was done on spawn)
 		for (const UDataLayerInstance* DataLayerInstance : Params.DataLayerInstances)
 		{

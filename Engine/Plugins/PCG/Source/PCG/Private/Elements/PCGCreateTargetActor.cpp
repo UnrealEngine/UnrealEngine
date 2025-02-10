@@ -24,6 +24,7 @@
 
 #if WITH_EDITOR
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
+#include "WorldPartition/HLOD/HLODLayer.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCreateTargetActor)
@@ -91,6 +92,12 @@ namespace PCGCreateTargetActor
 		{
 			UDataLayerInstance* NonConstDataLayerInstance = const_cast<UDataLayerInstance*>(DataLayerInstance);
 			Ar << NonConstDataLayerInstance;
+		}
+
+		if (InParams.HLODLayer)
+		{
+			UHLODLayer* HLODLayer = InParams.HLODLayer;
+			Ar << HLODLayer;
 		}
 #endif
 		
@@ -386,6 +393,9 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 #if WITH_EDITOR
 	int32 DataLayerCrc;
 	SpawnDefaultActorParams.DataLayerInstances = PCGDataLayerHelpers::GetDataLayerInstancesAndCrc(Context, Settings->DataLayerSettings, TargetActor, DataLayerCrc);
+
+	int32 HLODLayerCrc;
+	SpawnDefaultActorParams.HLODLayer = PCGHLODHelpers::GetHLODLayerAndCrc(Context, Settings->HLODSettings, TargetActor, TemplateActor, HLODLayerCrc);
 #endif
 
 	UPCGManagedActors* ReusableResource = nullptr;
@@ -405,6 +415,11 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 			if (DataLayerCrc != 0)
 			{
 				Context->DependenciesCrc.Combine(DataLayerCrc);
+			}
+
+			if (HLODLayerCrc != 0)
+			{
+				Context->DependenciesCrc.Combine(HLODLayerCrc);
 			}
 #endif
 		}

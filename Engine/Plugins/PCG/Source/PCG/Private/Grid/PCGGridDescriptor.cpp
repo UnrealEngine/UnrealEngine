@@ -7,15 +7,22 @@
 #include "Serialization/ArchiveCrc32.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
+#include "WorldPartition/HLOD/HLODLayer.h"
 
 namespace PCGGridDescriptor
 {
-	void Serialize(FArchive& Ar, const TArray<TSoftObjectPtr<UDataLayerAsset>>& InDataLayerAssets)
+	void Serialize(FArchive& Ar, const TArray<TSoftObjectPtr<UDataLayerAsset>>& InDataLayerAssets, TSoftObjectPtr<UHLODLayer> InHLODLayer)
 	{
 		for (const TSoftObjectPtr<UDataLayerAsset>& DataLayerAsset : InDataLayerAssets)
 		{
 			FString DataLayerAssetString = DataLayerAsset.ToString();
 			Ar << DataLayerAssetString;
+		}
+
+		if (!InHLODLayer.IsNull())
+		{
+			FString HLODAssetString = InHLODLayer.ToString();
+			Ar << HLODAssetString;
 		}
 	}
 }
@@ -26,7 +33,7 @@ bool FPCGGridDescriptor::operator==(const FPCGGridDescriptor& Other) const
 	if (GridSize == Other.GridSize && bIs2DGrid == Other.bIs2DGrid && bIsRuntime == Other.bIsRuntime && RuntimeHash == Other.RuntimeHash)
 	{
 #if WITH_EDITORONLY_DATA
-		return DataLayerAssets == Other.DataLayerAssets;
+		return DataLayerAssets == Other.DataLayerAssets && HLODLayer == Other.HLODLayer;
 #else
 		return true;
 #endif
@@ -45,7 +52,7 @@ uint32 FPCGGridDescriptor::ComputeHash() const
 
 #if WITH_EDITORONLY_DATA	
 	// Hashing of Editor only properties
-	PCGGridDescriptor::Serialize(Ar, DataLayerAssets);
+	PCGGridDescriptor::Serialize(Ar, DataLayerAssets, HLODLayer);
 #endif
 
 	return Ar.GetCrc();
@@ -60,7 +67,7 @@ uint32 FPCGGridDescriptor::GetRuntimeHash() const
 	}
 
 	FArchiveCrc32 Ar;
-	PCGGridDescriptor::Serialize(Ar, DataLayerAssets);
+	PCGGridDescriptor::Serialize(Ar, DataLayerAssets, HLODLayer);
 	return Ar.GetCrc();
 }
 
@@ -130,11 +137,8 @@ FString FPCGGridDescriptor::GetPartitionActorName(const FIntVector& GridCoords) 
 	// For Data Layer Instances, build a hash to add as a suffix
 	{
 		FArchiveCrc32 Ar;
-		if (DataLayerAssets.Num() > 0)
-		{
-			PCGGridDescriptor::Serialize(Ar, DataLayerAssets);
-		}
-
+		PCGGridDescriptor::Serialize(Ar, DataLayerAssets, HLODLayer);
+		
 		uint32 NameHash = Ar.GetCrc();
 		if (NameHash != 0)
 		{

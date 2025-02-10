@@ -20,6 +20,7 @@ class AActor;
 struct FPCGContext;
 class UActorComponent;
 class UDataLayerInstance;
+class UHLODLayer;
 class UInstancedStaticMeshComponent;
 class UInstancedSkinnedMeshComponent;
 class ULevel;
@@ -212,6 +213,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		AActor* Parent = nullptr;
 		bool bForceStaticMobility = true;
 #if WITH_EDITOR
+		UHLODLayer* HLODLayer = nullptr;
 		TArray<const UDataLayerInstance*> DataLayerInstances;
 #endif
 	};

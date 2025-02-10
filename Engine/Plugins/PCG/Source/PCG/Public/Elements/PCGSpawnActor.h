@@ -4,6 +4,7 @@
 
 #include "PCGSubgraph.h"
 #include "Helpers/PCGDataLayerHelpers.h"
+#include "Helpers/PCGHLODHelpers.h"
 #include "Metadata/PCGObjectPropertyOverride.h"
 
 #include "PCGSpawnActor.generated.h"
@@ -92,8 +93,11 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Advanced")
 	bool bDeleteActorsBeforeGeneration = false;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Streaming, meta = (PCG_Overridable))
 	FPCGDataLayerSettings DataLayerSettings;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Streaming, DisplayName = "HLOD Settings", meta = (PCG_Overridable))
+	FPCGHLODSettings HLODSettings;
 
 protected:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (OnlyPlaceable, DisallowCreateNew))

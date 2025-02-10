@@ -24,7 +24,8 @@ FPCGGridDescriptor FPCGPartitionActorDesc::GetGridDescriptor(const FWorldPartiti
 	FPCGGridDescriptor GridDescriptor = FPCGGridDescriptor()
 		.SetGridSize(GridSize)
 		.SetIs2DGrid(bUse2DGrid)
-		.SetIsRuntime(false);
+		.SetIsRuntime(false)
+		.SetHLODLayer(TSoftObjectPtr<UHLODLayer>(GetHLODLayer()));
 
 	if (IsUsingDataLayerAsset())
 	{
