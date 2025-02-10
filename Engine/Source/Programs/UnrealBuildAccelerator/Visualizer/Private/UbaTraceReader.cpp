@@ -95,7 +95,7 @@ namespace uba
 		m_memoryPos = m_memoryBegin;
 		m_memoryEnd = m_memoryBegin + fileSize;
 
-		BinaryReader reader(m_memoryBegin);
+		BinaryReader reader(m_memoryBegin, 0, fileSize);
 
 		u32 traceSize = reader.ReadU32(); (void)traceSize;
 		u32 version = reader.ReadU32();
@@ -142,9 +142,8 @@ namespace uba
 	bool TraceReader::UpdateReadFile(TraceView& out, u64 maxTime, bool& outChanged)
 	{
 		bool res = true;
-		BinaryReader traceReader(m_memoryPos);
-		u64 left = u64(m_memoryEnd - m_memoryPos);
-		while (traceReader.GetPosition() < left)
+		BinaryReader traceReader(m_memoryPos, 0, m_memoryEnd - m_memoryPos);
+		while (traceReader.GetLeft())
 		{
 			u64 pos = traceReader.GetPosition();
 			if (!ReadTrace(out, traceReader, maxTime))
@@ -153,12 +152,9 @@ namespace uba
 				break;
 			}
 			if (pos == traceReader.GetPosition())
-			{
-				if (!traceReader.GetLeft())
-					out.finished = true;
 				break;
-			}
 		}
+		out.finished = !traceReader.GetLeft();
 		outChanged = traceReader.GetPosition() != 0 || !m_activeProcesses.empty();
 		m_memoryPos += traceReader.GetPosition();
 		return res;
@@ -234,7 +230,7 @@ namespace uba
 
 		if (*namedTrace && m_namedTrace != namedTrace)
 		{
-			m_memoryHandle.handle = ::OpenFileMappingW(PAGE_READWRITE, false, namedTrace);
+			m_memoryHandle.mh = ::OpenFileMappingW(PAGE_READWRITE, false, namedTrace);
 			if (!m_memoryHandle.IsValid())
 			{
 				if (!silentFail)
@@ -383,9 +379,11 @@ namespace uba
 		case TraceType_SessionAdded:
 		{
 			StringBuffer<128> sessionName;
-			reader.ReadString(sessionName);
+			if (!reader.TryReadString(sessionName))
+				return false;
 			StringBuffer<> sessionInfo;
-			reader.ReadString(sessionInfo);
+			if (!reader.TryReadString(sessionInfo))
+				return false;
 			Guid clientUid = ReadClientId(out, reader);
 			u32 sessionIndex = reader.ReadU32();
 
@@ -801,7 +799,9 @@ namespace uba
 		case TraceType_FileFetchLight:
 		{
 			Guid clientUid = ReadClientId(out, reader);
-			u64 fileSize = reader.Read7BitEncoded();
+			u64 fileSize;
+			if (!reader.TryRead7BitEncoded(fileSize))
+				return false;
 			if (auto session = GetSession(out, clientUid))
 			{
 				session->fetchedFiles.push_back({ CasKeyZero, fileSize, L"", time, time });

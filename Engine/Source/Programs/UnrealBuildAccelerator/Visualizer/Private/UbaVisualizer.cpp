@@ -910,6 +910,51 @@ namespace uba
 	{
 		u64 playTime = GetPlayTime();
 
+		SetBkMode(hdc, TRANSPARENT);
+		SetTextColor(hdc, m_textColor);
+		SetBkColor(hdc, m_config.DarkMode ? RGB(70, 70, 70) : RGB(180, 180, 180));
+
+		auto DrawCenteredText = [&](const StringBuffer<>* lines, u32 lineCount, bool drawBackground)
+			{
+				for (u32 i=0; i!=lineCount; ++i)
+				{
+					RECT rect = { 0, 0, 0, 0 };
+					DrawTextW(hdc, lines[i].data, lines[i].count, &rect, DT_SINGLELINE|DT_NOCLIP|DT_CALCRECT);
+					int top = (clientRect.bottom - rect.bottom)/2 + i*20;
+					rect.left = (clientRect.right - rect.right)/2;
+					rect.right = (clientRect.right + rect.right)/2;
+					rect.bottom = top + (rect.bottom - rect.top);
+					rect.top = top;
+
+					if (drawBackground)
+					{
+						RECT fillRect = rect;
+						InflateRect(&fillRect, 4, 2);
+						FillRect(hdc, &fillRect, m_tooltipBackgroundBrush);
+					}
+					DrawTextW(hdc, lines[i].data, lines[i].count, &rect, DT_SINGLELINE|DT_NOCLIP);
+				}
+			};
+
+
+		if (m_traceView.sessions.empty() && !m_parentHwnd)
+		{
+			StringBuffer<> str[2];
+			str[1].Append(TC("Click here to open trace file"));
+			if (m_listenChannel.count)
+			{
+				str[0].Appendf(TC("Listening for new sessions on channel '%s'"), m_listenChannel.data);
+				str[1].Append(TC(" instead"));
+			}
+			else
+				str[0].Append(TC("No trace active"));
+
+			SetActiveFont(m_popupFont);
+			DrawCenteredText(str, 2, false);
+			return;
+		}
+
+
 		int posY = int(m_scrollPosY);
 		float scaleX = 50.0f*m_zoomValue*m_horizontalScaleValue;
 
@@ -921,15 +966,11 @@ namespace uba
 			progressRect.bottom -= m_defaultFont.height + 10;
 		}
 
-		SetBkMode(hdc, TRANSPARENT);
-		SetTextColor(hdc, m_textColor);
-
 		HDC textDC = CreateCompatibleDC(hdc);
 		SetTextColor(textDC, m_textColor);
 		SelectObject(textDC, m_processFont.handle);
 		SelectObject(textDC, GetStockObject(NULL_BRUSH));
 		SetBkMode(textDC, TRANSPARENT);
-		SetBkColor(hdc, m_config.DarkMode ? RGB(70, 70, 70) : RGB(180, 180, 180));
 
 		//TEXTMETRIC metric;
 		//GetTextMetrics(textDC, &metric);
@@ -1711,24 +1752,8 @@ namespace uba
 			str[0].Append(TC("Box Filter: ")).Append(m_filterString);
 			str[1].Appendf(TC("Box Count: %u"), visibleBoxes);
 
-			for (u32 i=0; i!=2; ++i)
-			{
-				SetActiveFont(m_popupFont);
-				RECT rect = { 0, 0, 0, 0 };
-				DrawTextW(hdc, str[i].data, str[i].count, &rect, DT_SINGLELINE|DT_NOCLIP|DT_CALCRECT);
-				int top = (progressRect.bottom - rect.bottom)/2 + i*20;
-				rect.left = (progressRect.right - rect.right)/2;
-				rect.right = (progressRect.right + rect.right)/2;
-				rect.bottom = top + (rect.bottom - rect.top);
-				rect.top = top;
-
-				RECT fillRect = rect;
-				InflateRect(&fillRect, 4, 2);
-				FillRect(hdc, &fillRect, m_tooltipBackgroundBrush);
-				DrawTextW(hdc, str[i].data, str[i].count, &rect, DT_SINGLELINE|DT_NOCLIP);
-
-
-			}
+			SetActiveFont(m_popupFont);
+			DrawCenteredText(str, 2, true);
 		}
 
 		if (m_config.showCursorLine && m_mouseOverWindow)
@@ -3460,6 +3485,36 @@ namespace uba
 
 		case WM_LBUTTONDOWN:
 		{
+			if (m_traceView.sessions.empty())
+			{
+				RECT r;
+				GetClientRect(hWnd, &r);
+				int centerHrz = r.right/2;
+				int centerVrt = r.bottom/2;
+				r = { centerHrz, centerVrt, centerHrz, centerVrt };
+				InflateRect(&r, 200, 50);
+				POINTS p = MAKEPOINTS(lParam);
+				if (PtInRect(&r, { p.x, p.y }))
+				{
+					OPENFILENAME ofn;
+					tchar szFile[MAX_PATH] = TC("");
+					ZeroMemory(&ofn, sizeof(ofn));
+					ofn.lStructSize = sizeof(ofn);
+					ofn.hwndOwner = m_hwnd;
+					ofn.lpstrFilter = L"Uba Files\0*.uba\0All Files\0*.*\0";
+					ofn.lpstrFile = szFile;
+					ofn.nMaxFile = MAX_PATH;
+					ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+
+					if (GetOpenFileName(&ofn))
+					{
+						m_fileName.Append(szFile);
+						PostNewTrace(0, false);
+					}
+				}
+				break;
+			}
+
 			if (m_buttonSelected != ~0u)
 			{
 				bool* values = &m_config.showProgress;

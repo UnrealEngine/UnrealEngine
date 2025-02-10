@@ -470,7 +470,7 @@ namespace uba
 		bool hasMoreBytes;
 		do
 		{
-			if (m_pos == m_end)
+			if (m_pos >= m_end)
 				return false;
 			u8 value = *m_pos++;
 			hasMoreBytes = value & 0x80;
@@ -484,7 +484,41 @@ namespace uba
 	bool BinaryReader::TryReadString(StringBufferBase& out)
 	{
 		#if PLATFORM_WINDOWS
-		ReadString(out); // TODO: Implement secure read
+		u64 charLen;
+		if (!TryRead7BitEncoded(charLen))
+			return false;
+		tchar* it = out.data + out.count;
+		u64 left = charLen;
+		while (left--)
+		{
+			if (m_pos >= m_end)
+				return false;
+			u8 a = *m_pos++;
+			if (a <= 127)
+			{
+				*it++ = a;
+				continue;
+			}
+			if (m_pos >= m_end)
+				return false;
+			u8 b = *m_pos++;
+			if (a >= 192 && a <= 223)
+			{
+				*it++ = (a-192)*64 + (b-128);
+				continue;
+			}
+			if (m_pos >= m_end)
+				return false;
+			u8 c = *m_pos++;
+			if (a >= 224 && a <= 239)
+			{
+				*it++ = (a-224)*4096 + (b-128)*64 + (c-128);
+				continue;
+			}
+			return false;
+		}
+		*it = 0;
+		out.count = u32(it - out.data);
 		#else
 		u64 charLen;
 		if (!TryRead7BitEncoded(charLen))
