@@ -34830,6 +34830,7 @@
     <File Name="Engine/Build/Android/Java/JavaLibs/downloader_library/project.properties" Hash="992d57592320d91ce3c14c9f2f384c304d824ae4" />
     <File Name="Engine/Build/Android/Java/JavaLibs/downloader_library/res/drawable-hdpi/notify_panel_notification_icon_bg.png" Hash="58dcc555d077d5c27b8a92fc03b584da346df81d" />
     <File Name="Engine/Build/Android/Java/JavaLibs/downloader_library/res/drawable-mdpi/notify_panel_notification_icon_bg.png" Hash="cddd6d00482469b043c8d10c618f048fe4fe90ab" />
+    <File Name="Engine/Build/Android/Java/gradle/.aiexclude" Hash="b462aee1c6c401b3c709a746e9400677c2ffbeb2" />
     <File Name="Engine/Build/Android/Java/gradle/app/build.gradle" Hash="06cc1b317f7ab438fbd04bef30338953f92f0229" />
     <File Name="Engine/Build/Android/Java/gradle/build.gradle" Hash="4d2d38389c7d455044e117005cbd41732b26f395" />
     <File Name="Engine/Build/Android/Java/gradle/gradle/wrapper/gradle-wrapper.jar" Hash="636cf935a0fd1451657a4112974b3500cce3ab84" />
