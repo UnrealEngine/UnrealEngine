@@ -25,9 +25,14 @@
 
 #define LOCTEXT_NAMESPACE "FPCGModule"
 
+namespace PCGModule
+{
+	FPCGModule* PCGModulePtr = nullptr;
+}
+
 FPCGModule& FPCGModule::GetPCGModuleChecked()
 {
-	return FModuleManager::GetModuleChecked<FPCGModule>(TEXT("PCG"));
+	return PCGModule::PCGModulePtr ? *PCGModule::PCGModulePtr : FModuleManager::GetModuleChecked<FPCGModule>(TEXT("PCG"));
 }
 
 bool FPCGModule::IsPCGModuleLoaded()
@@ -48,6 +53,10 @@ void FPCGModule::StartupModule()
 	AddShaderSourceDirectoryMapping(TEXT("/Plugin/PCG"), PluginShaderDir);
 #endif // WITH_EDITOR
 
+	// Cache for fast access
+	check(!PCGModule::PCGModulePtr);
+	PCGModule::PCGModulePtr = this;
+
 	// Registering accessor methods
 	AttributeAccessorFactory.RegisterDefaultMethods();
 	AttributeAccessorFactory.RegisterMethods<UPCGBasePointData>(UPCGBasePointData::GetPointAccessorMethods());
@@ -62,6 +71,8 @@ void FPCGModule::StartupModule()
 void FPCGModule::ShutdownModule()
 {
 	FCoreDelegates::OnPreExit.RemoveAll(this);
+
+	PCGModule::PCGModulePtr = nullptr;
 }
 
 void FPCGModule::PreExit()

@@ -303,6 +303,7 @@ void UPCGMetadata::Serialize(FArchive& InArchive)
 
 void UPCGMetadata::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadata::AddToCrc);
 	const UPCGData* Data = Cast<UPCGData>(GetOuter());
 	check(Data);
 	
