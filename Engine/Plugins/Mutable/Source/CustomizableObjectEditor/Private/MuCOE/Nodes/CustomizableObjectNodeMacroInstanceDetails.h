@@ -44,6 +44,3 @@ private:
 	TSharedPtr<FMacroSelectorItem> SelectedSource;
 
 };
-
-
-#undef LOCTEXT_NAMESPACE

@@ -555,7 +555,7 @@ void FCustomizableObjectGraphEditorToolkit::CreateGraphEditorWidget(UEdGraph* In
 
 	// Create the appearance info
 	FGraphAppearanceInfo AppearanceInfo;
-	AppearanceInfo.CornerText = CustomizableObjectGraph->IsMacro() ? LOCTEXT("ApperanceCornerText", "MUTABLE MACRO") : LOCTEXT("ApperanceCornerText", "MUTABLE");
+	AppearanceInfo.CornerText = CustomizableObjectGraph->IsMacro() ? LOCTEXT("ApperanceCornerMacroText", "MUTABLE MACRO") : LOCTEXT("ApperanceCornerText", "MUTABLE");
 
 	// Add toolkit common events
 	InEvents.OnTextCommitted = FOnNodeTextCommitted::CreateSP(this, &FCustomizableObjectGraphEditorToolkit::OnNodeTitleCommitted);
