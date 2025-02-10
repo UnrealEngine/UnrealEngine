@@ -154,6 +154,12 @@ struct FShadingOcclusion
 	float3 DiffuseOcclusion;
 };
 
+#if DIM_SCREEN_BENT_NORMAL_MODE == 2
+	Texture2DArray<uint> ShortRangeAOTexture;
+#else
+	Texture2DArray<UNORM float> ShortRangeAOTexture;
+#endif
+
 FShadingOcclusion GetShadingOcclusion(uint2 InPixelPos, uint InBSDFIndex, float3 V, float3 N, float Roughness, float3 DiffuseColor, float InAO)
 {
 	FShadingOcclusion Out = (FShadingOcclusion)0;
@@ -161,10 +167,14 @@ FShadingOcclusion GetShadingOcclusion(uint2 InPixelPos, uint InBSDFIndex, float3
 	Out.DiffuseOcclusion = 1;
 
 #if DIM_APPLY_DIFFUSE_INDIRECT == DIM_APPLY_DIFFUSE_INDIRECT_SCREEN_PROBE_GATHER
-
-  #if DIM_SCREEN_BENT_NORMAL
-	const float3 BentNormal = ScreenBentNormal[uint3(InPixelPos, InBSDFIndex)].xyz * 2 - 1;
+  #if DIM_SCREEN_BENT_NORMAL_MODE == 2
+	const float3 BentNormal = UnpackShortRangeAO(ShortRangeAOTexture[uint3(InPixelPos, InBSDFIndex)]);
 	const float AO = length(BentNormal);
+	Out.SpecularOcclusion = CalculateSpecularOcclusion(N, Roughness, AO, V, BentNormal);
+	Out.DiffuseOcclusion = DistantIlluminationRescale(min(DiffuseColor, LumenMaxAOMultibounceAlbedo), AO);
+  #elif DIM_SCREEN_BENT_NORMAL_MODE == 1
+	const float3 BentNormal = N;
+	const float AO = ShortRangeAOTexture[uint3(InPixelPos, InBSDFIndex)];
 	Out.SpecularOcclusion = CalculateSpecularOcclusion(N, Roughness, AO, V, BentNormal);
 	Out.DiffuseOcclusion = DistantIlluminationRescale(min(DiffuseColor, LumenMaxAOMultibounceAlbedo), AO);
   #else

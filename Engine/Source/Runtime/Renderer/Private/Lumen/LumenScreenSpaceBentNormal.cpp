@@ -1,9 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-	LumenScreenSpaceBentNormal.cpp
-=============================================================================*/
-
 #include "LumenScreenProbeGather.h"
 #include "RendererPrivate.h"
 #include "ScenePrivate.h"
@@ -11,6 +7,35 @@
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
 #include "PixelShaderUtils.h"
+#include "LumenShortRangeAO.h"
+
+static TAutoConsoleVariable<int32> CVarLumenShortRangeAODownsampleFactor(
+	TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.DownsampleFactor"),
+	2,
+	TEXT("Downsampling factor for ShortRangeAO."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarLumenShortRangeAOTemporal(
+	TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.Temporal"),
+	1,
+	TEXT("Whether to run temporal accumulation on Short Range AO"),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarLumenShortRangeAOBentNormal(
+	TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.BentNormal"),
+	1,
+	TEXT("Whether to use bent normal or just scalar AO. Scalar AO is slightly faster, but bent normal improves specular occlusion."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenShortRangeAOTemporalNeighborhoodClampScale(
+	TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.Temporal.NeighborhoodClampScale"),
+	1.0f,
+	TEXT("Scales how permissive is neighborhood clamp. Higher values increase ghosting, but reduce noise and instability. Values <= 0 will disable neighborhood clamp."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
 
 float GLumenShortRangeAOSlopeCompareToleranceScale = .5f;
 FAutoConsoleVariableRef CVarLumenShortRangeAOSlopeCompareToleranceScale(
@@ -52,19 +77,72 @@ FAutoConsoleVariableRef GVarShortRangeAOHairStrandsScreenTrace(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarLumenShortRangeAOApplyDuringIntegration(
+	TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.ApplyDuringIntegration"),
+	0,
+	TEXT("Whether Screen Space Bent Normal should be applied during BRDF integration, which has higher quality but is before the temporal filter so causes streaking on moving objects."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+namespace LumenShortRangeAO
+{
+	bool ShouldApplyDuringIntegration()
+	{
+		return CVarLumenShortRangeAOApplyDuringIntegration.GetValueOnRenderThread() != 0;
+	}
+
+	bool UseBentNormal()
+	{
+		return ShouldApplyDuringIntegration() || CVarLumenShortRangeAOBentNormal.GetValueOnRenderThread() != 0;
+	}
+
+	EPixelFormat GetTextureFormat()
+	{
+		return LumenShortRangeAO::UseBentNormal() ? PF_R32_UINT : PF_R8;
+	}
+
+	uint32 GetDownsampleFactor()
+	{
+		// SUBSTRATE_TODO: Implement DownsampleFactor support
+		if (Substrate::IsSubstrateEnabled()
+			|| ShouldApplyDuringIntegration()
+			|| !UseTemporal())
+		{
+			return 1;
+		}
+
+		return FMath::Clamp(CVarLumenShortRangeAODownsampleFactor.GetValueOnRenderThread(), 1, 2);
+	}
+
+	bool UseTemporal()
+	{
+		return CVarLumenShortRangeAOTemporal.GetValueOnRenderThread() != 0;
+	}
+
+	float GetTemporalNeighborhoodClampScale()
+	{
+		return CVarLumenShortRangeAOTemporalNeighborhoodClampScale.GetValueOnRenderThread();
+	}
+}
+
 class FScreenSpaceShortRangeAOCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FScreenSpaceShortRangeAOCS)
 	SHADER_USE_PARAMETER_STRUCT(FScreenSpaceShortRangeAOCS, FGlobalShader)
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWScreenBentNormal)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, RWShortRangeAO)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDownsampledSceneDepth)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float3>, RWDownsampledSceneWorldNormal)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightingChannelsTexture)
 		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
+		SHADER_PARAMETER(uint32, ScreenProbeGatherStateFrameIndex)
+		SHADER_PARAMETER(FIntPoint, ShortRangeAOViewMin)
+		SHADER_PARAMETER(FIntPoint, ShortRangeAOViewSize)
 		SHADER_PARAMETER(FVector4f, HZBUvFactorAndInvFactor)
 		SHADER_PARAMETER(float, SlopeCompareToleranceScale)
 		SHADER_PARAMETER(float, MaxScreenTraceFraction)
@@ -80,16 +158,29 @@ class FScreenSpaceShortRangeAOCS : public FGlobalShader
 	class FOverflow : SHADER_PERMUTATION_BOOL("PERMUTATION_OVERFLOW_TILE"); 
 	class FHairStrandsScreen : SHADER_PERMUTATION_BOOL("USE_HAIRSTRANDS_SCREEN");
 	class FHairStrandsVoxel : SHADER_PERMUTATION_BOOL("USE_HAIRSTRANDS_VOXEL");
+	class FOutputBentNormal : SHADER_PERMUTATION_BOOL("OUTPUT_BENT_NORMAL");
+	class FDownsampleFactor : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR", 1, 2);
 	class FUseDistanceFieldRepresentationBit : SHADER_PERMUTATION_BOOL("USE_DISTANCE_FIELD_REPRESENTATION_BIT");
-	using FPermutationDomain = TShaderPermutationDomain<FNumPixelRays, FOverflow, FHairStrandsScreen, FHairStrandsVoxel, FUseDistanceFieldRepresentationBit>;
+	using FPermutationDomain = TShaderPermutationDomain<FNumPixelRays, FOverflow, FHairStrandsScreen, FHairStrandsVoxel, FOutputBentNormal, FDownsampleFactor, FUseDistanceFieldRepresentationBit>;
+
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		if (!Substrate::IsSubstrateEnabled())
+		{
+			PermutationVector.Set<FOverflow>(false);
+		}
+
+		return PermutationVector;
+	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		if (PermutationVector.Get<FOverflow>() && !Substrate::IsSubstrateEnabled())
+		if (RemapPermutation(PermutationVector) != PermutationVector)
 		{
 			return false;
 		}
+
 		return DoesPlatformSupportLumenGI(Parameters.Platform);
 	}
 
@@ -121,15 +212,33 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 	float ScreenTraceNoFallbackThicknessScale,
 	ERDGPassFlags ComputePassFlags)
 {
-	FLumenScreenSpaceBentNormalParameters OutParameters;
-
 	const FSceneTextureParameters& SceneTextureParameters = GetSceneTextureParameters(GraphBuilder, SceneTextures);
 
 	// When Substrate is enabled, increase the resolution for multi-layer tile overflowing (tile containing multi-BSDF data)
-	FIntPoint BentNormalResolution = Substrate::GetSubstrateTextureResolution(View, View.GetSceneTexturesConfig().Extent);
+	const int32 DownsampleFactor = LumenShortRangeAO::GetDownsampleFactor();
+	FIntPoint ShortRangeAOBufferSize = Substrate::GetSubstrateTextureResolution(View, FIntPoint::DivideAndRoundUp(View.GetSceneTexturesConfig().Extent, DownsampleFactor));
+	FIntPoint ShortRangeAOViewMin = FIntPoint::DivideAndRoundUp(View.ViewRect.Min, DownsampleFactor);
+	FIntPoint ShortRangeAOViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), DownsampleFactor);
 	const uint32 ClosureCount = Substrate::GetSubstrateMaxClosureCount(View);
-	FRDGTextureDesc ScreenBentNormalDesc(FRDGTextureDesc::Create2DArray(BentNormalResolution, PF_A2B10G10R10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount));
-	FRDGTextureRef ScreenBentNormal = GraphBuilder.CreateTexture(ScreenBentNormalDesc, TEXT("Lumen.ScreenProbeGather.ScreenBentNormal"));
+
+	FLumenScreenSpaceBentNormalParameters OutParameters;
+	OutParameters.ShortRangeAOViewMin = ShortRangeAOViewMin;
+	OutParameters.ShortRangeAOViewSize = ShortRangeAOViewSize;
+
+	FRDGTextureRef ShortRangeAO = GraphBuilder.CreateTexture(
+		FRDGTextureDesc::Create2DArray(ShortRangeAOBufferSize, LumenShortRangeAO::GetTextureFormat(), FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount),
+		TEXT("Lumen.ScreenProbeGather.ShortRangeAO"));
+
+	if (LumenShortRangeAO::GetDownsampleFactor() != 1)
+	{
+		OutParameters.DownsampledSceneDepth = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(ShortRangeAOBufferSize, PF_R32_FLOAT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			TEXT("Lumen.ScreenProbeGather.DownsampledSceneDepth"));
+
+		OutParameters.DownsampledSceneWorldNormal = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(ShortRangeAOBufferSize, PF_A2B10G10R10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			TEXT("Lumen.ScreenProbeGather.DownsampledSceneWorldNormal"));
+	}
 
 	int32 NumPixelRays = 4;
 
@@ -147,22 +256,27 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 		RenderHardwareRayTracingShortRangeAO(
 			GraphBuilder,
 			Scene,
+			SceneTextures,
 			SceneTextureParameters,
+			OutParameters,
 			BlueNoise,
 			MaxScreenTraceFraction,
 			View,
-			ScreenBentNormal,
+			ShortRangeAO,
 			NumPixelRays);
 	}
 	else
 	{
 		const bool bNeedTraceHairVoxel = HairStrands::HasViewHairStrandsVoxelData(View) && GLumenShortRangeAOHairStrandsVoxelTrace > 0;
 		const bool bNeedTraceHairScreen = HairStrands::HasViewHairStrandsData(View) && GLumenShortRangeAOHairStrandsScreenTrace > 0;
+		const bool bUseHardwareRayTracing = Lumen::UseHardwareRayTracedScreenProbeGather(*View.Family);
 		
 		auto ScreenSpaceShortRangeAO = [&](bool bOverflow)
 		{
 			FScreenSpaceShortRangeAOCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenSpaceShortRangeAOCS::FParameters>();
-			PassParameters->RWScreenBentNormal = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ScreenBentNormal));
+			PassParameters->RWShortRangeAO = GraphBuilder.CreateUAV(ShortRangeAO);
+			PassParameters->RWDownsampledSceneDepth = OutParameters.DownsampledSceneDepth ? GraphBuilder.CreateUAV(OutParameters.DownsampledSceneDepth) : nullptr;
+			PassParameters->RWDownsampledSceneWorldNormal = OutParameters.DownsampledSceneWorldNormal ? GraphBuilder.CreateUAV(OutParameters.DownsampledSceneWorldNormal) : nullptr;
 			PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
 			PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 			PassParameters->SceneTextures = SceneTextureParameters;
@@ -177,6 +291,9 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 			PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 			PassParameters->LightingChannelsTexture = LightingChannelsTexture;
 			PassParameters->BlueNoise = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
+			PassParameters->ScreenProbeGatherStateFrameIndex = LumenScreenProbeGather::GetStateFrameIndex(View.ViewState);
+			PassParameters->ShortRangeAOViewMin = ShortRangeAOViewMin;
+			PassParameters->ShortRangeAOViewSize = ShortRangeAOViewSize;
 
 			const FVector2D ViewportUVToHZBBufferUV(
 				float(View.ViewRect.Width()) / float(2 * View.HZBMipmap0Size.X),
@@ -204,11 +321,14 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 			}
 
 			FScreenSpaceShortRangeAOCS::FPermutationDomain PermutationVector;
-			PermutationVector.Set< FScreenSpaceShortRangeAOCS::FNumPixelRays >(NumPixelRays);
-			PermutationVector.Set< FScreenSpaceShortRangeAOCS::FOverflow>(bOverflow);
-			PermutationVector.Set< FScreenSpaceShortRangeAOCS::FHairStrandsScreen>(bNeedTraceHairScreen);
-			PermutationVector.Set< FScreenSpaceShortRangeAOCS::FHairStrandsVoxel>(bNeedTraceHairVoxel);
+			PermutationVector.Set<FScreenSpaceShortRangeAOCS::FNumPixelRays >(NumPixelRays);
+			PermutationVector.Set<FScreenSpaceShortRangeAOCS::FOverflow>(bOverflow);
+			PermutationVector.Set<FScreenSpaceShortRangeAOCS::FHairStrandsScreen>(bNeedTraceHairScreen);
+			PermutationVector.Set<FScreenSpaceShortRangeAOCS::FHairStrandsVoxel>(bNeedTraceHairVoxel);
+			PermutationVector.Set<FScreenSpaceShortRangeAOCS::FOutputBentNormal>(LumenShortRangeAO::UseBentNormal() ? 1 : 0);
+			PermutationVector.Set<FScreenSpaceShortRangeAOCS::FDownsampleFactor>(DownsampleFactor);
 			PermutationVector.Set<FScreenSpaceShortRangeAOCS::FUseDistanceFieldRepresentationBit>(Lumen::IsUsingDistanceFieldRepresentationBit(View));
+			PermutationVector = FScreenSpaceShortRangeAOCS::RemapPermutation(PermutationVector);
 			auto ComputeShader = View.ShaderMap->GetShader<FScreenSpaceShortRangeAOCS>(PermutationVector);
 
 			if (bOverflow)
@@ -216,7 +336,7 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 				PassParameters->TileIndirectBuffer = View.SubstrateViewData.ClosureTileDispatchIndirectBuffer;
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("ShortRangeAO_ScreenSpace(Rays=%u, Overflow)", NumPixelRays),
+					RDG_EVENT_NAME("ShortRangeAO_ScreenSpace(Rays=%u, DownsampleFactor:%d, BentNormal:%d, Overflow)", NumPixelRays, DownsampleFactor, LumenShortRangeAO::UseBentNormal()),
 					ComputePassFlags,
 					ComputeShader,
 					PassParameters,
@@ -227,11 +347,11 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 			{
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("ShortRangeAO_ScreenSpace(Rays=%u)", NumPixelRays),
+					RDG_EVENT_NAME("ShortRangeAO_ScreenSpace(Rays=%u, DownsampleFactor:%d, BentNormal:%d)", NumPixelRays, DownsampleFactor, LumenShortRangeAO::UseBentNormal()),
 					ComputePassFlags,
 					ComputeShader,
 					PassParameters,
-					FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FScreenSpaceShortRangeAOCS::GetGroupSize()));
+					FComputeShaderUtils::GetGroupCount(ShortRangeAOViewSize, FScreenSpaceShortRangeAOCS::GetGroupSize()));
 			}
 		};
 
@@ -242,7 +362,7 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 		}
 	}
 
-	OutParameters.ScreenBentNormal = ScreenBentNormal;
-	OutParameters.UseShortRangeAO = 1;
+	OutParameters.ShortRangeAOTexture = ShortRangeAO;
+	OutParameters.ShortRangeAOMode = LumenShortRangeAO::UseBentNormal() ? 2 : 1;
 	return OutParameters;
 }

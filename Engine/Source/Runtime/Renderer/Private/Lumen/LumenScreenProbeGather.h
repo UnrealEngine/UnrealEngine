@@ -10,6 +10,7 @@
 class FLumenScreenSpaceBentNormalParameters;
 class FViewInfo;
 struct FEngineShowFlags;
+class FSceneViewState;
 enum class ERDGPassFlags : uint16;
 
 namespace LumenRadianceCache
@@ -40,6 +41,7 @@ namespace LumenScreenProbeGather
 	bool UseRejectBasedOnNormal();
 	EScreenProbeIrradianceFormat GetScreenProbeIrradianceFormat(const FEngineShowFlags& ShowFlags);
 	bool UseHitLighting(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod);
+	uint32 GetStateFrameIndex(const FSceneViewState* ViewState);
 
 	// Must match LumenScreenProbeCommon.ush
 	constexpr uint32 IrradianceProbeRes = 6;
@@ -131,7 +133,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FScreenProbeIntegrateParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float3>, DownsampledSceneWorldNormal)
 	SHADER_PARAMETER(FIntPoint, IntegrateViewMin)
 	SHADER_PARAMETER(FIntPoint, IntegrateViewSize)
-	SHADER_PARAMETER(FVector2f, IntegrateBufferInvSize)
+	SHADER_PARAMETER(FVector2f, DownsampledBufferInvSize)
 	SHADER_PARAMETER(uint32, ScreenProbeGatherStateFrameIndex)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -200,11 +202,13 @@ void RenderHardwareRayTracingScreenProbe(
 extern void RenderHardwareRayTracingShortRangeAO(
 	FRDGBuilder& GraphBuilder,
 	const FScene* Scene,
-	const FSceneTextureParameters& SceneTextures,
+	const FSceneTextures& SceneTextures,
+	const FSceneTextureParameters& SceneTextureParameters,
+	const FLumenScreenSpaceBentNormalParameters& BentNormalParameters,
 	const FBlueNoise& BlueNoise,
 	float MaxScreenTraceFraction,
 	const FViewInfo& View,
-	FRDGTextureRef ScreenBentNormal,
+	FRDGTextureRef ShortRangeAO,
 	uint32 NumPixelRays);
 
 extern void FilterScreenProbes(

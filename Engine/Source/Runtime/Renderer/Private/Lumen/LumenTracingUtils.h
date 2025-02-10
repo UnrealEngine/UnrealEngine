@@ -141,8 +141,12 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenHZBScreenTraceParameters, )
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenScreenSpaceBentNormalParameters, )
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, ScreenBentNormal)
-	SHADER_PARAMETER(uint32, UseShortRangeAO)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float>, ShortRangeAOTexture)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DownsampledSceneDepth)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DownsampledSceneWorldNormal)
+	SHADER_PARAMETER(FIntPoint, ShortRangeAOViewMin)
+	SHADER_PARAMETER(FIntPoint, ShortRangeAOViewSize)
+	SHADER_PARAMETER(uint32, ShortRangeAOMode)
 END_SHADER_PARAMETER_STRUCT()
 
 extern void CullHeightfieldObjectsForView(

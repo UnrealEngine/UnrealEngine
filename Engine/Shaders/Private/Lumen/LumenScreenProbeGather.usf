@@ -35,6 +35,7 @@ RWTexture2D<uint> RWScreenProbeSceneDepth;
 RWTexture2D<uint> RWScreenProbeWorldSpeed;
 RWTexture2D<UNORM float2> RWScreenProbeWorldNormal;
 RWTexture2D<float4> RWScreenProbeTranslatedWorldPosition;
+Texture2DArray<uint> ShortRangeAOTexture;
 
 uint bSupportsHairScreenTraces;
 
@@ -628,7 +629,7 @@ FScreenProbeIntegrateTileData UnpackScreenProbeIntegrateTileData(uint In)
 
 #ifdef ScreenProbeTileClassificationMarkCS
 
-#if INTEGRATE_DOWNSAMPLE_FACTOR != 1
+#if OUTPUT_DOWNSAMPLED_DEPTH
 	RWTexture2D<float> RWDownsampledSceneDepth;
 	RWTexture2D<UNORM float3> RWDownsampledSceneWorldNormal;
 #endif
@@ -651,31 +652,13 @@ void ScreenProbeTileClassificationMarkCS(
 
 	GroupMemoryBarrierWithGroupSync();
 
-#if SUBSTRATE_ENABLED && PERMUTATION_OVERFLOW_TILE
-	// SUBSTRATE_TODO: Implement INTEGRATION_DOWNSAMPLE_FACTOR support
-	bool bIsValid = false;
-	bool bIsAnyValid = false;
-	const FLumenMaterialCoord ScreenCoord = GetLumenMaterialCoord(DispatchThreadId, GroupId, GroupThreadId, bIsValid, bIsAnyValid, true /* bAddMinRect*/);
-	const uint3 IntegrateCoord = ScreenCoord.SvPositionFlatten;
-#else
-	uint3 IntegrateCoord = uint3(IntegrateViewMin + DispatchThreadId.xy, 0);
+	const FLumenMaterialCoord Coord = GetLumenMaterialCoordDownsampled(DispatchThreadId, GroupId, GroupThreadId, INTEGRATE_DOWNSAMPLE_FACTOR, IntegrateViewMin, IntegrateViewSize);
+	const uint3 IntegrateCoord = Coord.DownsampledCoord;
+	const uint3 FlattenTileCoord = uint3(uint2(IntegrateCoord.xy - IntegrateViewMin) >> INTEGRATE_TILE_SIZE_DIV_AS_SHIFT, Coord.ClosureIndex);
 
-	FLumenMaterialCoord ScreenCoord;
-	ScreenCoord.ClosureIndex = 0;
-	ScreenCoord.SvPosition = IntegrateCoord.xy * INTEGRATE_DOWNSAMPLE_FACTOR + GetIntegrateCoordJitter(IntegrateCoord.xy);
-	// When downsampling fill last row and column even if jitter pushes it out of bounds
-	ScreenCoord.SvPosition.xy = min(ScreenCoord.SvPosition.xy, View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw - 1);
-	ScreenCoord.SvPositionFlatten = uint3(ScreenCoord.SvPosition.xy, ScreenCoord.ClosureIndex);
-
-	bool bIsValid = all(IntegrateCoord.xy >= IntegrateViewMin) && all(IntegrateCoord.xy < IntegrateViewMin + IntegrateViewSize);
-	bool bIsAnyValid = true;
-#endif
-
-	const uint3 FlattenTileCoord = uint3(uint2(IntegrateCoord.xy - IntegrateViewMin) >> INTEGRATE_TILE_SIZE_DIV_AS_SHIFT, ScreenCoord.ClosureIndex);
-
-	if (bIsValid)
+	if (Coord.bIsValid)
 	{
-		const FLumenMaterialData Material = ReadMaterialData(ScreenCoord, MaxRoughnessToTrace);
+		const FLumenMaterialData Material = ReadMaterialData(Coord, MaxRoughnessToTrace);
 
 		if (IsValid(Material))
 		{
@@ -707,11 +690,13 @@ void ScreenProbeTileClassificationMarkCS(
 			SharedTileClassification[TileClassification] = 1;
 		}
 
-		#if INTEGRATE_DOWNSAMPLE_FACTOR != 1
-		if (IntegrateCoord.z == 0)
+		#if OUTPUT_DOWNSAMPLED_DEPTH && INTEGRATE_DOWNSAMPLE_FACTOR != 1
 		{
-			RWDownsampledSceneDepth[IntegrateCoord.xy] = Material.SceneDepth;
-			RWDownsampledSceneWorldNormal[IntegrateCoord.xy] = EncodeNormal(Material.WorldNormal);
+			if (IntegrateCoord.z == 0)
+			{
+				RWDownsampledSceneDepth[IntegrateCoord.xy] = Material.SceneDepth;
+				RWDownsampledSceneWorldNormal[IntegrateCoord.xy] = EncodeNormal(Material.WorldNormal);
+			}
 		}
 		#endif
 	}
@@ -729,13 +714,13 @@ void ScreenProbeTileClassificationMarkCS(
 		}
 	}
 
-	if (all(GroupThreadId == 0) && bIsAnyValid)
+	if (all(GroupThreadId == 0) && Coord.bIsAnyValid)
 	{
 		RWTileClassificationModes[FlattenTileCoord] = MaxTileClassification;
 	}
 
 	// Clear tiles that the integration shader won't run on
-	if (MaxTileClassification == 0xFF && bIsValid)
+	if (MaxTileClassification == 0xFF && Coord.bIsValid)
 	{
 		RWDiffuseIndirect[IntegrateCoord] = 0;
 		RWRoughSpecularIndirect[IntegrateCoord] = 0;
@@ -1162,7 +1147,7 @@ void ScreenProbeIntegrateCS(
 #endif
 
 	FLumenMaterialCoord ScreenCoord;
-	ScreenCoord.SvPosition = (TileData.Coord * INTEGRATE_TILE_SIZE + GroupThreadId) * INTEGRATE_DOWNSAMPLE_FACTOR + View.ViewRectMin.xy + GetIntegrateCoordJitter(TileData.Coord * INTEGRATE_TILE_SIZE + GroupThreadId);
+	ScreenCoord.SvPosition = (TileData.Coord * INTEGRATE_TILE_SIZE + GroupThreadId) * INTEGRATE_DOWNSAMPLE_FACTOR + View.ViewRectMin.xy + GetDownsampledCoordJitter(TileData.Coord * INTEGRATE_TILE_SIZE + GroupThreadId, INTEGRATE_DOWNSAMPLE_FACTOR);
 	// When downsampling fill last row and column even if jitter pushes it out of bounds
 	ScreenCoord.SvPosition.xy = min(ScreenCoord.SvPosition.xy, View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw - 1);
 	ScreenCoord.ClosureIndex = SUBSTRATE_ENABLED ? TileData.ClosureIndex : 0;
@@ -1274,7 +1259,7 @@ void ScreenProbeIntegrateCS(
 
 			#if SHORT_RANGE_AO 
 			{
-				float3 BentNormal = ScreenBentNormal[ScreenCoord.SvPositionFlatten].xyz * 2 - 1;
+				float3 BentNormal = UnpackShortRangeAO(ShortRangeAOTexture[ScreenCoord.SvPositionFlatten]);
 				AO = length(BentNormal);
 				UnitBentNormal = AO > 0 ? BentNormal / AO : Material.WorldNormal;
 			}
