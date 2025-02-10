@@ -1048,7 +1048,6 @@ static void LocalSetControlRigWorldTransforms(ULevelSequence* LevelSequence,UCon
 					ConvertFramesToTickResolution(LevelSequence->GetMovieScene(), InFrames, TimeUnit, Frames);
 
 					UMovieScene* MovieScene = WeakSequencer.Pin().Get()->GetFocusedMovieSceneSequence()->GetMovieScene();
-					MovieScene->Modify();
 					FFrameRate TickResolution = MovieScene->GetTickResolution();
 					FRigControlModifiedContext Context;
 					Context.SetKey = SetKey;
