@@ -13,6 +13,6 @@ class PCGEDITOR_API IPCGLandscapeDataVisualization : public IPCGSpatialDataVisua
 {
 public:
 	// ~Begin IPCGSpatialDataVisualization interface
-	virtual const UPCGPointData* CollapseToDebugPointData(FPCGContext* Context, const UPCGData* Data) const override;
+	virtual const UPCGBasePointData* CollapseToDebugBasePointData(FPCGContext* Context, const UPCGData* Data) const override;
 	// ~End IPCGSpatialDataVisualization interface
 };

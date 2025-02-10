@@ -221,6 +221,8 @@ public:
 	virtual bool IsClassSupported(const UStruct* InClass) const override;
 
 protected:
+	virtual bool GetKeyIndices(int32 InStart, int32 InCount, TArray<int32>& OutKeyIndices, bool& bOutContiguous) const override;
+
 	virtual bool GetPointKeys(int32 InStart, TArrayView<FPCGPoint*> OutPoints) override;
 	virtual bool GetPointKeys(int32 InStart, TArrayView<const FPCGPoint*> OutPoints) const override;
 

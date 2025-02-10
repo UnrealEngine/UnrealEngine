@@ -2,6 +2,7 @@
 
 #include "DataVisualizations/PCGSplineDataVisualization.h"
 
+#include "PCGContext.h"
 #include "Data/PCGPointData.h"
 #include "Data/PCGSplineData.h"
 #include "Data/PCGSplineStruct.h"
@@ -52,23 +53,27 @@ FPCGTableVisualizerInfo IPCGSplineDataVisualization::GetTableVisualizerInfo(cons
 	return Info;
 }
 
-const UPCGPointData* IPCGSplineDataVisualization::CollapseToDebugPointData(FPCGContext* Context, const UPCGData* Data) const
+const UPCGBasePointData* IPCGSplineDataVisualization::CollapseToDebugBasePointData(FPCGContext* Context, const UPCGData* Data) const
 {
 	if (const UPCGSplineData* SplineData = Cast<UPCGSplineData>(Data))
 	{
-		UPCGPointData* PointData = NewObject<UPCGPointData>();
+		UPCGBasePointData* PointData = FPCGContext::NewPointData_AnyThread(Context);
 		PointData->InitializeFromData(SplineData);
-		TArray<FPCGPoint>& Points = PointData->GetMutablePoints();
 
 		const int32 NumControlPoints = SplineData->SplineStruct.GetSplinePointsPosition().Points.Num();
 		TConstArrayView<PCGMetadataEntryKey> EntryKeys = SplineData->SplineStruct.GetConstControlPointsEntryKeys();
 
+		PointData->SetNumPoints(NumControlPoints);
+		PointData->SetExtents(PCGSplineDataVisualizationConstants::HalfExtents);
+		PointData->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::MetadataEntry);
+
+		TPCGValueRange<FTransform> TransformRange = PointData->GetTransformValueRange(/*bAllocate=*/false);
+		TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange(/*bAllocate=*/false);
+
 		for (int ControlPointIndex = 0; ControlPointIndex < NumControlPoints; ++ControlPointIndex)
 		{
-			FPCGPoint& Point = Points.Emplace_GetRef();
-			Point.Transform = SplineData->SplineStruct.GetTransformAtSplineInputKey(ControlPointIndex, ESplineCoordinateSpace::World);
-			Point.SetExtents(PCGSplineDataVisualizationConstants::HalfExtents);
-			Point.MetadataEntry = EntryKeys.IsValidIndex(ControlPointIndex) ? EntryKeys[ControlPointIndex] : PCGInvalidEntryKey;
+			TransformRange[ControlPointIndex] = SplineData->SplineStruct.GetTransformAtSplineInputKey(ControlPointIndex, ESplineCoordinateSpace::World);
+			MetadataEntryRange[ControlPointIndex] = EntryKeys.IsValidIndex(ControlPointIndex) ? EntryKeys[ControlPointIndex] : PCGInvalidEntryKey;
 		}
 
 		return PointData;

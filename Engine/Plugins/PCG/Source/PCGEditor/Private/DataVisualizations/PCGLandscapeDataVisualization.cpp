@@ -4,10 +4,10 @@
 
 #include "PCGEditorSettings.h"
 #include "Data/PCGLandscapeData.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Elements/PCGSurfaceSampler.h"
 
-const UPCGPointData* IPCGLandscapeDataVisualization::CollapseToDebugPointData(FPCGContext* Context, const UPCGData* Data) const
+const UPCGBasePointData* IPCGLandscapeDataVisualization::CollapseToDebugBasePointData(FPCGContext* Context, const UPCGData* Data) const
 {
 	const UPCGLandscapeData* LandscapeData = Cast<UPCGLandscapeData>(Data);
 	
@@ -30,5 +30,5 @@ const UPCGPointData* IPCGLandscapeDataVisualization::CollapseToDebugPointData(FP
 		.bApplyDensityToPoints = false
 	};
 	
-	return PCGSurfaceSampler::SampleSurface(Context, LandscapeData, nullptr, Bounds, SamplerParams);
+	return PCGSurfaceSampler::SampleSurface(Context, SamplerParams, LandscapeData, nullptr, Bounds);
 }

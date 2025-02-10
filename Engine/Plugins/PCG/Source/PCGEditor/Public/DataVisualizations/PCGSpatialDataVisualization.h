@@ -7,6 +7,7 @@
 
 class AActor;
 class UPCGData;
+class UPCGBasePointData;
 class UPCGPointData;
 struct FPCGContext;
 
@@ -19,5 +20,8 @@ public:
 	virtual FPCGTableVisualizerInfo GetTableVisualizerInfo(const UPCGData* Data) const override;
 	// ~End IPCGDataVisualization interface
 
+	UE_DEPRECATED(5.6, "Implement CollapseToDebugBasePointData instead")
 	virtual const UPCGPointData* CollapseToDebugPointData(FPCGContext* Context, const UPCGData* Data) const;
+
+	virtual const UPCGBasePointData* CollapseToDebugBasePointData(FPCGContext* Context, const UPCGData* Data) const;
 };

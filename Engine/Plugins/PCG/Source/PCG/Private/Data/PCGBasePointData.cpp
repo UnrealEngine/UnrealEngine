@@ -12,6 +12,7 @@
 #include "Metadata/Accessors/IPCGAttributeAccessorTpl.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
+#include "Metadata/Accessors/PCGCustomAccessor.h"
 
 #include "GameFramework/Actor.h"
 #include "Serialization/ArchiveCrc32.h"
@@ -138,304 +139,6 @@ namespace PCGPointHelpers
 
 namespace PCGBasePointData
 {
-	class FPCGAttributeAccessorKeysPointIndices : public IPCGAttributeAccessorKeys
-	{
-	public:
-		FPCGAttributeAccessorKeysPointIndices(UPCGBasePointData* InPointData)
-			: IPCGAttributeAccessorKeys(/*bInReadOnly=*/false)
-			, PointData(InPointData)
-		{}
-
-		FPCGAttributeAccessorKeysPointIndices(const UPCGBasePointData* InPointData)
-			: IPCGAttributeAccessorKeys(/*bInReadOnly=*/true)
-			, PointData(const_cast<UPCGBasePointData*>(InPointData))
-		{}
-
-		virtual bool GetKeyIndices(int32 InStart, int32 InCount, TArray<int32>& OutKeyIndices, bool& bOutContiguous) const override
-		{
-			if (PointData->GetNumPoints() == 0)
-			{
-				return false;
-			}
-
-			// Optimization (avoid allocating indices memory)
-			if (InStart + InCount <= PointData->GetNumPoints())
-			{
-				bOutContiguous = true;
-				return true;
-			}
-
-			OutKeyIndices.SetNumUninitialized(InCount);
-			for (int32 Index = 0; Index < InCount; ++Index)
-			{
-				OutKeyIndices[Index] = (InStart + Index) % PointData->GetNumPoints();
-			}
-
-			return true;
-		}
-
-		virtual int32 GetNum() const override
-		{
-			return PointData ? PointData->GetNumPoints() : 0;
-		}
-
-	protected:
-		virtual bool GetMetadataEntryKeys(int32 InStart, TArrayView<PCGMetadataEntryKey*> OutEntryKeys) override
-		{
-			if (!PointData || PointData->GetNumPoints() == 0)
-			{
-				return false;
-			}
-
-			TPCGValueRange<int64> MetadataEntryKeys = PointData->GetMetadataEntryValueRange();
-
-			for (int32 Index = 0; Index < OutEntryKeys.Num(); ++Index)
-			{
-				int32 EntryIndex = (InStart + Index) % MetadataEntryKeys.Num();
-				OutEntryKeys[Index] = &MetadataEntryKeys[EntryIndex];
-			}
-
-			return true;
-		}
-
-		virtual bool GetMetadataEntryKeys(int32 InStart, TArrayView<const PCGMetadataEntryKey*> OutEntryKeys) const override
-		{
-			if (!PointData || PointData->GetNumPoints() == 0)
-			{
-				return false;
-			}
-
-			const TConstPCGValueRange<int64> MetadataEntryKeys = PointData->GetConstMetadataEntryValueRange();
-
-			for (int32 Index = 0; Index < OutEntryKeys.Num(); ++Index)
-			{
-				int32 EntryIndex = (InStart + Index) % MetadataEntryKeys.Num();
-				OutEntryKeys[Index] = &MetadataEntryKeys[EntryIndex];
-			}
-
-			return true;
-		}
-
-	private:
-		UPCGBasePointData* PointData = nullptr;
-	};
-
-	template<typename T> 
-	bool GetRange(TArrayView<T> OutValues, int32 StartIndex, const IPCGAttributeAccessorKeys& Keys, const auto& Range)
-	{
-		TArray<int32> KeyIndices;
-		bool bContiguous = false;
-		if (!Keys.GetKeyIndices(StartIndex, OutValues.Num(), KeyIndices, bContiguous))
-		{
-			return false;
-		}
-
-		if (bContiguous)
-		{
-			for (int32 OutIndex = 0; OutIndex < OutValues.Num(); ++OutIndex)
-			{
-				OutValues[OutIndex] = static_cast<T>(Range[StartIndex + OutIndex]);
-			}
-		}
-		else
-		{
-			for (int32 OutIndex = 0; OutIndex < OutValues.Num(); ++OutIndex)
-			{
-				OutValues[OutIndex] = static_cast<T>(Range[KeyIndices[OutIndex]]);
-			}
-		}
-
-		return true;
-	}
-
-	template <typename T, typename R = T>
-	class FPCGNativePointPropertyConstAccessor : public IPCGAttributeAccessorT<FPCGNativePointPropertyConstAccessor<T,R>>
-	{
-	public:
-		using Type = T;
-		using Super = IPCGAttributeAccessorT<FPCGNativePointPropertyConstAccessor<T,R>>;
-
-		FPCGNativePointPropertyConstAccessor(const UPCGBasePointData* InPointData, EPCGPointNativeProperties InNativeProperty)
-			: Super(/*bReadOnly=*/true)
-		{
-			ValueRange = InPointData->GetConstValueRange<R>(InNativeProperty);
-		}
-
-		FPCGNativePointPropertyConstAccessor(UPCGBasePointData* InPointData, EPCGPointNativeProperties InNativeProperty)
-			: Super(/*bReadOnly=*/true)
-		{
-			ValueRange = InPointData->GetConstValueRange<R>(InNativeProperty);
-		}
-				
-		bool GetRangeImpl(TArrayView<T> OutValues, int32 StartIndex, const IPCGAttributeAccessorKeys& Keys) const
-		{
-			return PCGBasePointData::GetRange(OutValues, StartIndex, Keys, ValueRange);
-		}
-
-		bool SetRangeImpl(TArrayView<const T> InValues, int32 StartIndex, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags)
-		{
-			return false;
-		}
-
-	private:
-		TConstPCGValueRange<R> ValueRange;
-	};
-
-	template <typename T, typename R = T>
-	class FPCGNativePointPropertyAccessor : public IPCGAttributeAccessorT<FPCGNativePointPropertyAccessor<T, R>>
-	{
-	public:
-		using Type = T;
-		using Super = IPCGAttributeAccessorT<FPCGNativePointPropertyAccessor<T, R>>;
-
-		FPCGNativePointPropertyAccessor(const UPCGBasePointData* InPointData, EPCGPointNativeProperties InNativeProperty)
-			: Super(/*bReadOnly=*/false)
-		{
-			ValueRange = const_cast<UPCGBasePointData*>(InPointData)->GetValueRange<R>(InNativeProperty, /*bAllocate=*/ true);
-		}
-
-		FPCGNativePointPropertyAccessor(UPCGBasePointData* InPointData, EPCGPointNativeProperties InNativeProperty)
-			: Super(/*bReadOnly=*/false)
-		{
-			ValueRange = InPointData->GetValueRange<R>(InNativeProperty, /*bAllocate=*/true);
-		}
-
-		bool GetRangeImpl(TArrayView<T> OutValues, int32 StartIndex, const IPCGAttributeAccessorKeys& Keys) const
-		{
-			return PCGBasePointData::GetRange<T>(OutValues, StartIndex, Keys, ValueRange);
-		}
-
-		bool SetRangeImpl(TArrayView<const T> InValues, int32 StartIndex, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags)
-		{
-			if (Keys.IsReadOnly())
-			{
-				return false;
-			}
-
-			TArray<int32> KeyIndices;
-			bool bContiguous = false;
-			if (!Keys.GetKeyIndices(StartIndex, InValues.Num(), KeyIndices, bContiguous))
-			{
-				return false;
-			}
-
-			if (bContiguous)
-			{
-				for (int32 InIndex = 0; InIndex < InValues.Num(); ++InIndex)
-				{
-					ValueRange[StartIndex + InIndex] = (R)InValues[InIndex];
-				}
-			}
-			else
-			{
-				for (int32 InIndex = 0; InIndex < InValues.Num(); ++InIndex)
-				{
-					ValueRange[KeyIndices[InIndex]] = (R)InValues[InIndex];
-				}
-			}
-
-			return true;
-		}
-
-	private:
-		TPCGValueRange<R> ValueRange;
-	};
-
-	template <typename T, typename... Args>
-	using FPointCustomPropertyGetter = TFunction<bool(int32, T&, Args...)>;
-
-	template <typename T, typename... Args>
-	using FPointCustomPropertySetter = TFunction<bool(int32, const T&, Args...)>;
-
-	template <typename T, typename... Args>
-	class FPCGCustomPointPropertyAccessor : public IPCGAttributeAccessorT<FPCGCustomPointPropertyAccessor<T, Args...>>
-	{
-	public:
-		using Type = T;
-		using Super = IPCGAttributeAccessorT<FPCGCustomPointPropertyAccessor<T, Args...>>;
-
-		FPCGCustomPointPropertyAccessor(const UPCGBasePointData* InPointData, const FPointCustomPropertyGetter<T, Args...>& InGetter, const FPointCustomPropertySetter<T, Args...>& InSetter, Args&& ...InValueRanges)
-			: Super(/*bInReadOnly=*/ false)
-			, PointData(const_cast<UPCGBasePointData*>(InPointData))
-			, Getter(InGetter)
-			, Setter(InSetter)
-			, ValueRanges(std::forward<Args>(InValueRanges)...)
-		{
-		}
-
-		FPCGCustomPointPropertyAccessor(const UPCGBasePointData* InPointData, const FPointCustomPropertyGetter<T, Args...>& InGetter, Args&& ...InValueRanges)
-			: Super(/*bInReadOnly=*/ true)
-			, PointData(const_cast<UPCGBasePointData*>(InPointData))
-			, Getter(InGetter)
-			, ValueRanges(std::forward<Args>(InValueRanges)...)
-		{}
-
-		bool GetRangeImpl(TArrayView<T> OutValues, int32 StartIndex, const IPCGAttributeAccessorKeys& Keys) const
-		{
-			TArray<int32> KeyIndices;
-			bool bContiguous = false;
-			if (!Keys.GetKeyIndices(StartIndex, OutValues.Num(), KeyIndices, bContiguous))
-			{
-				return false;
-			}
-
-			if (bContiguous)
-			{
-				for (int32 OutIndex = 0; OutIndex < OutValues.Num(); ++OutIndex)
-				{
-					ValueRanges.ApplyAfter(Getter, StartIndex + OutIndex, OutValues[OutIndex]);
-				}
-			}
-			else
-			{
-				for (int32 OutIndex = 0; OutIndex < OutValues.Num(); ++OutIndex)
-				{
-					ValueRanges.ApplyAfter(Getter, KeyIndices[OutIndex], OutValues[OutIndex]);
-				}
-			}
-
-			return true;
-		}
-
-		bool SetRangeImpl(TArrayView<const T> InValues, int32 StartIndex, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags)
-		{
-			if (Keys.IsReadOnly())
-			{
-				return false;
-			}
-
-			TArray<int32> KeyIndices;
-			bool bContiguous = false;
-			if (!Keys.GetKeyIndices(StartIndex, InValues.Num(), KeyIndices, bContiguous))
-			{
-				return false;
-			}
-
-			if (bContiguous)
-			{
-				for (int32 InIndex = 0; InIndex < InValues.Num(); ++InIndex)
-				{
-					ValueRanges.ApplyAfter(Setter, StartIndex + InIndex, InValues[InIndex]);
-				}
-			}
-			else
-			{
-				for (int32 InIndex = 0; InIndex < InValues.Num(); ++InIndex)
-				{
-					ValueRanges.ApplyAfter(Setter, KeyIndices[InIndex], InValues[InIndex]);
-				}
-			}
-
-			return true;
-		}
-
-	private:
-		UPCGBasePointData* PointData = nullptr;
-		FPointCustomPropertyGetter<T, Args...> Getter;
-		FPointCustomPropertySetter<T, Args...> Setter;
-		TTuple<Args...> ValueRanges;
-	};
-
 	TUniquePtr<IPCGAttributeAccessor> CreatePropertyAccessor(UPCGBasePointData* PointData, EPCGPointNativeProperties NativeProperty, bool bQuiet)
 	{
 		switch (NativeProperty)
@@ -453,6 +156,8 @@ namespace PCGBasePointData
 			return MakeUnique<FPCGNativePointPropertyAccessor<FVector4>>(PointData, NativeProperty);
 		case EPCGPointNativeProperties::Seed:
 			return MakeUnique<FPCGNativePointPropertyAccessor<int32>>(PointData, NativeProperty);
+		case EPCGPointNativeProperties::MetadataEntry:
+			return MakeUnique<FPCGNativePointPropertyAccessor<int64>>(PointData, NativeProperty);
 		default:
 			UE_LOG(LogPCG, Error, TEXT("EPCGPointNativeProperty value '%d' does not exist."), NativeProperty);
 			return TUniquePtr<IPCGAttributeAccessor>();
@@ -476,6 +181,8 @@ namespace PCGBasePointData
 			return MakeUnique<FPCGNativePointPropertyConstAccessor<FVector4>>(PointData, NativeProperty);
 		case EPCGPointNativeProperties::Seed:
 			return MakeUnique<FPCGNativePointPropertyConstAccessor<int32>>(PointData, NativeProperty);
+		case EPCGPointNativeProperties::MetadataEntry:
+			return MakeUnique<FPCGNativePointPropertyConstAccessor<int64>>(PointData, NativeProperty);
 		default:
 			UE_LOG(LogPCG, Error, TEXT("EPCGPointNativeProperty value '%d' does not exist."), NativeProperty);
 			return TUniquePtr<IPCGAttributeAccessor>();
@@ -739,13 +446,13 @@ FPCGAttributeAccessorMethods UPCGBasePointData::GetPointAccessorMethods()
 	auto CreateAccessorKeysFunc = [](UPCGData* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet)
 	{
 		UPCGBasePointData* PointData = CastChecked<UPCGBasePointData>(InData);
-		return MakeUnique<PCGBasePointData::FPCGAttributeAccessorKeysPointIndices>(PointData);
+		return MakeUnique<FPCGAttributeAccessorKeysPointIndices>(PointData);
 	};
 
 	auto CreateConstAccessorKeysFunc = [](const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet) -> TUniquePtr<const IPCGAttributeAccessorKeys>
 	{
 		const UPCGBasePointData* PointData = CastChecked<UPCGBasePointData>(InData);
-		return MakeUnique<const PCGBasePointData::FPCGAttributeAccessorKeysPointIndices>(PointData);
+		return MakeUnique<const FPCGAttributeAccessorKeysPointIndices>(PointData);
 	};
 
 	FPCGAttributeAccessorMethods Methods

@@ -128,6 +128,29 @@ bool FPCGAttributeAccessorKeysPoints::IsClassSupported(const UStruct* InClass) c
 	return PCGAttributeAccessorKeys::IsClassSupported<FPCGPoint>(InClass);
 }
 
+bool FPCGAttributeAccessorKeysPoints::GetKeyIndices(int32 InStart, int32 InCount, TArray<int32>& OutKeyIndices, bool& bOutContiguous) const
+{
+	if (Points.IsEmpty())
+	{
+		return false;
+	}
+
+	// Optimization (avoid allocating indices memory)
+	if (InStart + InCount <= Points.Num())
+	{
+		bOutContiguous = true;
+		return true;
+	}
+
+	OutKeyIndices.SetNumUninitialized(InCount);
+	for (int32 Index = 0; Index < InCount; ++Index)
+	{
+		OutKeyIndices[Index] = (InStart + Index) % Points.Num();
+	}
+
+	return true;
+}
+
 bool FPCGAttributeAccessorKeysPoints::GetPointKeys(int32 InStart, TArrayView<FPCGPoint*> OutPoints)
 {
 	return PCGAttributeAccessorKeys::GetKeys(Points, InStart, OutPoints, [](FPCGPoint& Point) -> FPCGPoint* { return &Point; });

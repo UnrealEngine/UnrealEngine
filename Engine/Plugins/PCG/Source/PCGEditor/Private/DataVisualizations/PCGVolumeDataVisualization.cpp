@@ -4,7 +4,7 @@
 
 #include "Data/PCGCollisionShapeData.h"
 #include "Data/PCGCollisionWrapperData.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGPrimitiveData.h"
 #include "Data/PCGSpatialData.h"
 #include "Data/PCGVolumeData.h"
@@ -12,7 +12,7 @@
 
 #include "PCGEditorSettings.h"
 
-const UPCGPointData* IPCGPrimitiveDataVisualization::CollapseToDebugPointData(FPCGContext* Context, const UPCGData* Data) const
+const UPCGBasePointData* IPCGPrimitiveDataVisualization::CollapseToDebugBasePointData(FPCGContext* Context, const UPCGData* Data) const
 {
 	const UPCGSpatialData* SpatialData = Cast<UPCGSpatialData>(Data);
 	
@@ -36,8 +36,7 @@ const UPCGPointData* IPCGPrimitiveDataVisualization::CollapseToDebugPointData(FP
 		SamplerParams.VoxelSize = FVector(VoxelSize, VoxelSize, VoxelSize);
 		SamplerParams.Bounds = Bounds;
 
-		// @todo_pcg: convert IPCGPrimitiveDataVisualization to support UPCGBasePointData
-		return Cast<UPCGPointData>(PCGVolumeSampler::SampleVolume(Context, UPCGPointData::StaticClass(), SamplerParams, SpatialData));
+		return PCGVolumeSampler::SampleVolume(Context, SpatialData, SamplerParams);
 	}
 	else
 	{
