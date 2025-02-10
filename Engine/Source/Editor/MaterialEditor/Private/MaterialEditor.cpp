@@ -129,7 +129,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Logging/TokenizedMessage.h"
 #include "EdGraphUtilities.h"
-#include "SNodePanel.h"
+#include "SGraphPanel.h"
 #include "MaterialEditorUtilities.h"
 #include "SMaterialPalette.h"
 #include "FindInMaterial.h"
@@ -4989,19 +4989,30 @@ void FMaterialEditor::OnPreviewNode()
 		{
 			if (UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(*NodeIt))
 			{
-				PreviewNode(*GraphNode);
+				PreviewNode(GraphNode);
 			}
 		}
 	}
 }
 
-void FMaterialEditor::PreviewNode(UMaterialGraphNode& InGraphNode)
+void FMaterialEditor::OnPreviewHoveredNode()
 {
+	if (TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
+	{
+		if (SGraphPanel* GraphPanel = FocusedGraphEd->GetGraphPanel())
+		{
+			PreviewNode(Cast<UMaterialGraphNode>(GraphPanel->GetCurrentHoveredNode()));
+		}
+	}
+}
+
+void FMaterialEditor::PreviewNode(UMaterialGraphNode* InGraphNode)
+{  
 	if (TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
 	{
 		FocusedGraphEd->NotifyGraphChanged();
 	}
-	SetPreviewExpression(InGraphNode.MaterialExpression);
+	SetPreviewExpression(InGraphNode ? InGraphNode->MaterialExpression : nullptr);
 }
 
 void FMaterialEditor::OnToggleRealtimePreview()
@@ -5955,15 +5966,22 @@ void FMaterialEditor::SetPreviewExpression(UMaterialExpression* NewPreviewExpres
 			FunctionOutput->bLastPreviewed = false;
 		}
 		// If we are already previewing the selected expression toggle previewing off
-		PreviewExpression = NULL;
-		ExpressionPreviewMaterial->GetExpressionCollection().Empty();
-		SetPreviewMaterial( Material );
+		PreviewExpression = nullptr;
+
+		if (ExpressionPreviewMaterial)
+		{
+			ExpressionPreviewMaterial->GetExpressionCollection().Empty();
+		}
+		
+		// Set Preview Material to the material we're working on
+		SetPreviewMaterial(Material);
+		
 		// Recompile the preview material to get changes that might have been made during previewing
 		UpdatePreviewMaterial();
 	}
 	else
 	{
-		if( ExpressionPreviewMaterial == NULL )
+		if (ExpressionPreviewMaterial == nullptr)
 		{
 			// Create the expression preview material if it hasnt already been created
 			ExpressionPreviewMaterial = NewObject<UPreviewMaterial>(GetTransientPackage(), NAME_None, RF_Public);
@@ -7876,6 +7894,10 @@ TSharedRef<SGraphEditor> FMaterialEditor::CreateGraphEditorWidget(TSharedRef<cla
 		GraphEditorCommands->MapAction( FMaterialEditorCommands::Get().StartPreviewNode,
 			FExecuteAction::CreateSP(this, &FMaterialEditor::OnPreviewNode)
 			);
+
+		GraphEditorCommands->MapAction( FMaterialEditorCommands::Get().PreviewHoveredNode,
+			FExecuteAction::CreateSP(this, &FMaterialEditor::OnPreviewHoveredNode)
+		);
 
 		GraphEditorCommands->MapAction( FMaterialEditorCommands::Get().EnableRealtimePreviewNode,
 			FExecuteAction::CreateSP(this, &FMaterialEditor::OnToggleRealtimePreview)

@@ -850,7 +850,7 @@ void UMaterialGraphNode::ToggleNodePreview()
 	}
 
 	IMaterialEditor* MaterialEditor = static_cast<IMaterialEditor*>(FoundAssetEditor);
-	MaterialEditor->PreviewNode(*this);
+	MaterialEditor->PreviewNode(this);
 }
 
 void UMaterialGraphNode::ResetMaterialExpressionOwner()

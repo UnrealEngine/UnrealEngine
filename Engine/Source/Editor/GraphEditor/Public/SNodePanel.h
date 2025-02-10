@@ -430,6 +430,34 @@ public:
 
 		typedef TSet<TWeakPtr<SNodePanel::SNode>> FNodeSet;
 
+		//~ Begin SWidget Interface
+		virtual void OnMouseEnter(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override
+		{
+			SPanel::OnMouseEnter(InGeometry, InMouseEvent);
+
+			if (TSharedPtr<SNodePanel> ParentPanel = GetParentPanel())
+			{
+				ParentPanel->SetCurrentHoveredNode(GetObjectBeingDisplayed());
+			}
+		}
+
+		virtual void OnMouseLeave(const FPointerEvent& InMouseEvent) override
+		{
+			SPanel::OnMouseLeave(InMouseEvent);
+
+			if (TSharedPtr<SNodePanel> ParentPanel = GetParentPanel())
+			{
+				UObject* PreviousHoveredNode = ParentPanel->GetCurrentHoveredNode();
+				
+				// Only unset the current hovered node on mouse leave if its this node
+				if (PreviousHoveredNode == GetObjectBeingDisplayed())
+				{
+					ParentPanel->SetCurrentHoveredNode(nullptr);
+				}
+			}
+		}
+		//~ End SWidget Interface
+
 		// SPanel Interface
 		virtual FChildren* GetChildren() override
 		{
@@ -986,6 +1014,9 @@ public:
 		ZoomLevel = PreviousZoomLevel = ZoomLevels->GetNearestZoomLevel(OldZoomAmount);
 		PostChangedZoom();
 	}
+
+	void SetCurrentHoveredNode(UObject* InNode) { CurrentHoveredNode = InNode; }
+	UObject* GetCurrentHoveredNode() { return CurrentHoveredNode; }
 	
 protected:
 	
@@ -1037,7 +1068,11 @@ protected:
 public:
 	/** Nodes selected in this instance of the editor; the selection is per-instance of the GraphEditor */
 	FGraphSelectionManager SelectionManager;
+
 protected:
+	/** The currently hovered SNode's UObject */
+	TObjectPtr<class UObject> CurrentHoveredNode;
+
 	/** A pending marquee operation if it's active */
 	FMarqueeOperation Marquee;
 

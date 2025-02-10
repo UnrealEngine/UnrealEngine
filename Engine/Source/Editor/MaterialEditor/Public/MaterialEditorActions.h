@@ -146,8 +146,11 @@ public:
 	/** Stops a node from being previewed in the viewport */
 	TSharedPtr< FUICommandInfo > StopPreviewNode;
 	
-	/** Makes a new be previewed in the viewport */
+	/** Makes the selected node be previewed in the viewport */
 	TSharedPtr< FUICommandInfo > StartPreviewNode;
+
+	/** Previews the currently-hovered node */
+	TSharedPtr< FUICommandInfo > PreviewHoveredNode;
 	
 	/** Enables realtime previewing of this node */
 	TSharedPtr< FUICommandInfo > EnableRealtimePreviewNode;

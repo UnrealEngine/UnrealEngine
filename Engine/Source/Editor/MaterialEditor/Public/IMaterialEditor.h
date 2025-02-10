@@ -165,7 +165,7 @@ public:
 	virtual void RefreshStatsMaterials() {};
 
 	/** Start/Stop Previewing the specified material graph node */
-	virtual void PreviewNode(UMaterialGraphNode& InGraphNode) {};
+	virtual void PreviewNode(UMaterialGraphNode* InGraphNode) {};
 private:
 	FMaterialEditorClosedEvent MaterialEditorClosedEvent;
 	FRegisterTabSpawnersEvent RegisterTabSpawnersEvent;
