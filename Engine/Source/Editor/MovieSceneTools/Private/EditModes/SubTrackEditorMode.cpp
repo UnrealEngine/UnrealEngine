@@ -42,7 +42,7 @@ void FSubTrackEditorMode::Initialize()
 
 bool FSubTrackEditorMode::InputDelta(FEditorViewportClient* InViewportClient, FViewport* InViewport, FVector& InDrag, FRotator& InRot, FVector& InScale)
 {
-	if(AreAnyActorsSelected() || (InDrag.IsNearlyZero() && InRot.IsNearlyZero()))
+	if(!bIsTracking || AreAnyActorsSelected() || (InDrag.IsNearlyZero() && InRot.IsNearlyZero()))
 	{
 		return false;
 	}
