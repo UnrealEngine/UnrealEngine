@@ -57,16 +57,6 @@ bool FValue::IsA(EValueKind InKind) const
 	return Kind == InKind;
 }
 
-FInstruction* FValue::AsInstruction()
-{
-	return this && (Kind > VK_InstructionBegin && Kind < VK_InstructionEnd) ? static_cast<FInstruction*>(this) : nullptr;
-}
-
-const FInstruction* FValue::AsInstruction() const
-{
-	return const_cast<FValue*>(this)->AsInstruction();
-}
-
 bool FValue::IsPoison() const
 {
 	return Kind == VK_Poison;
@@ -261,6 +251,16 @@ TOptional<TPair<UTexture*, EMaterialSamplerType>> FValue::GetTexture()
 		return FPair{ UniformParameter->Metadata.Value.Texture, UniformParameter->SamplerType };
 	}
 	return {};
+}
+
+FInstruction* AsInstruction(FValue* Value)
+{
+	return Value && (Value->Kind > VK_InstructionBegin && Value->Kind < VK_InstructionEnd) ? static_cast<FInstruction*>(Value) : nullptr;
+}
+
+const FInstruction* AsInstruction(const FValue* Value)
+{
+	return AsInstruction(const_cast<FValue*>(Value));
 }
 
 FPoison* FPoison::Get()

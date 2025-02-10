@@ -345,7 +345,7 @@ struct FMaterialIRModuleBuilderImpl
 				}
 
 				// This value is used. If it hasn't been analyzed yet, analyze it now.
-				MIR::FInstruction* Use = UseValue->AsInstruction();
+				MIR::FInstruction* Use = MIR::AsInstruction(UseValue);
 				if (!Use)
 				{
 					if (!(UseValue->Flags & MIR::VF_Analyzed))
@@ -374,7 +374,7 @@ struct FMaterialIRModuleBuilderImpl
 
 			for (MIR::FValue* UseValue : Instr->GetUses())
 			{
-				if (MIR::FInstruction* UseAsInstruction = UseValue->AsInstruction())
+				if (MIR::FInstruction* UseAsInstruction = MIR::AsInstruction(UseValue))
 				{
 					UseAsInstruction->NumUsers += 1;
 				}
@@ -416,7 +416,7 @@ struct FMaterialIRModuleBuilderImpl
 			for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
 			{
 				MIR::FValue* Use = Uses[UseIndex];
-				MIR::FInstruction* UseInstr = Use->AsInstruction();
+				MIR::FInstruction* UseInstr = MIR::AsInstruction(Use);
 				if (!UseInstr)
 				{
 					continue;

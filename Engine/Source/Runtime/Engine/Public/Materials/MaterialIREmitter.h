@@ -156,7 +156,7 @@ public:
 
 	/* Instructions */
 
-	FSetMaterialOutput* EmitSetMaterialOutput(EMaterialProperty InProperty, FValue* InArgValue);
+	FSetMaterialOutput* EmitSetMaterialOutput(EMaterialProperty InProperty, FValue* Arg);
 	FValue* EmitOperator(EOperator Operator, FValue* A, FValue* B = nullptr, FValue* C = nullptr);
 	FValue* EmitBranch(FValue* Condition, FValue* True, FValue* False);
 	FValue* EmitConstruct(FTypePtr Type, FValue* Initializer);
@@ -164,7 +164,8 @@ public:
 
 	/* Types */
 
-	FPrimitiveTypePtr GetCommonPrimitiveType(FPrimitiveTypePtr A, FPrimitiveTypePtr B);
+	FTypePtr TryGetCommonType(FTypePtr A, FTypePtr B);
+	FTypePtr GetCommonType(FTypePtr A, FTypePtr B);
 
 	/* Error reporting */
 

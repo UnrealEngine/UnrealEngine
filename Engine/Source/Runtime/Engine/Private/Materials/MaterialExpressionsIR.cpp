@@ -600,15 +600,6 @@ static void BuildBinaryOperatorFromValue(
 	MIR::FValue* LhsValue,
 	MIR::FValue* RhsValue)
 {
-	// Determine operation input/output type by looking at the first connected input and picking float1 otherwise.
-	MIR::FTypePtr ResultType = Emitter.GetCommonPrimitiveType(LhsValue->Type->AsPrimitive(), RhsValue->Type->AsPrimitive());
-
-	// Convert operand values to determined result type. 
-	LhsValue = Emitter.EmitConstruct(ResultType, LhsValue);
-	RhsValue = Emitter.EmitConstruct(ResultType, RhsValue);
-
-	UE_MIR_CHECKPOINT();
-
 	// Finally emit the binary operator.
 	MIR::FValue* Value = Emitter.EmitOperator(Op, LhsValue, RhsValue);
 
@@ -785,6 +776,14 @@ void UMaterialExpressionIfThenElse::Build(MIR::FEmitter& Emitter)
 	Emitter.Output(0, OutputValue);
 }
 
+static MIR::FValue* EmitAlmostEquals(MIR::FEmitter& Emitter, MIR::FValue* A, MIR::FValue* B, float Threshold)
+{
+	return Emitter.EmitOperator(
+		MIR::BO_LessThanOrEquals, 
+		Emitter.EmitOperator(MIR::UO_Abs, Emitter.EmitOperator(MIR::BO_Subtract, A, B)),
+		Emitter.EmitConstantFloatScalar(Threshold));
+}
+
 void UMaterialExpressionIf::Build(MIR::FEmitter& Emitter)
 {
 	// Create default values flowing into disconnected inputs
@@ -794,8 +793,6 @@ void UMaterialExpressionIf::Build(MIR::FEmitter& Emitter)
 	Emitter.DefaultInputToFloatScalarZero(&AEqualsB);
 	Emitter.DefaultInputToFloatScalarZero(&ALessThanB);
 
-	UE_MIR_CHECKPOINT();
-
 	// Get input values and check their types are what we expect.
 	MIR::FValue* AValue = Emitter.InputScalar(&A);
 	MIR::FValue* BValue = Emitter.InputScalar(&B);
@@ -803,33 +800,9 @@ void UMaterialExpressionIf::Build(MIR::FEmitter& Emitter)
 	MIR::FValue* AEqualsBValue = Emitter.InputPrimitive(&AEqualsB);
 	MIR::FValue* ALessThanBValue = Emitter.InputPrimitive(&ALessThanB);
 
-	UE_MIR_CHECKPOINT();
-
-	// Get the primitive common type between the conditional arguments (e.g. if inputs are int and float, it will return float).
-	MIR::FPrimitiveTypePtr ConditionArgsType = Emitter.GetCommonPrimitiveType(AValue->Type->AsPrimitive(), BValue->Type->AsPrimitive());
-
-	UE_MIR_CHECKPOINT();
-
-	// Convert both conditional argument values to the common type. This is expected to work as the common type could be found.
-	AValue = Emitter.EmitConstruct(ConditionArgsType, AValue);
-	BValue = Emitter.EmitConstruct(ConditionArgsType, BValue);
-
-	// Now determine the output type by taking the common primitive type between result values.
-	MIR::FPrimitiveTypePtr OutputType = Emitter.GetCommonPrimitiveType(AGreaterThanBValue->Type->AsPrimitive(), AEqualsBValue->Type->AsPrimitive());
-	OutputType = Emitter.GetCommonPrimitiveType(OutputType, ALessThanBValue->Type->AsPrimitive());
-
-	UE_MIR_CHECKPOINT();
-
-	// Convert result values to the common result type.
-	AGreaterThanBValue = Emitter.EmitConstruct(OutputType, AGreaterThanBValue);
-	AEqualsBValue = Emitter.EmitConstruct(OutputType, AEqualsBValue);
-	ALessThanBValue = Emitter.EmitConstruct(OutputType, ALessThanBValue);
-
-	UE_MIR_CHECKPOINT();
-
 	// Emit the comparison expressions.
 	MIR::FValue* ALessThanBConditionValue = Emitter.EmitOperator(MIR::BO_LessThan, AValue, BValue);
-	MIR::FValue* AEqualsBConditionValue = Emitter.EmitOperator(MIR::BO_Equals, AValue, BValue);
+	MIR::FValue* AEqualsBConditionValue = EmitAlmostEquals(Emitter, AValue, BValue, EqualsThreshold);
 
 	// And finally emit the full conditional expression.
 	MIR::FValue* OutputValue = Emitter.EmitBranch(AEqualsBConditionValue, AEqualsBValue, AGreaterThanBValue);
@@ -862,10 +835,12 @@ static void BuildTextureSampleExpression(MIR::FValue* Texture, UMaterialExpressi
 
 void UMaterialExpressionTextureSample::Build(UE::MIR::FEmitter& Emitter)
 {
-	MIR::FValue* TextureValue = Emitter.TryInput(&TextureObject) ? Emitter.InputTexture(&TextureObject) : nullptr;
-	UE_MIR_CHECKPOINT();
-
-	if (!TextureValue)
+	MIR::FValue* TextureValue = Emitter.TryInput(&TextureObject);
+	if (TextureValue)
+	{
+		TextureValue = Emitter.InputTexture(&TextureObject);
+	}
+	else
 	{
 		if (!Texture)
 		{
@@ -875,6 +850,8 @@ void UMaterialExpressionTextureSample::Build(UE::MIR::FEmitter& Emitter)
 
 		TextureValue = Emitter.EmitTextureObject(Texture.Get(), SamplerType);
 	}
+
+	UE_MIR_CHECKPOINT();
 
 	if (TextureValue && TextureValue->GetTexture()->Get<EMaterialSamplerType>() != SAMPLERTYPE_Color)
 	{
@@ -953,18 +930,9 @@ void BuildTernaryArithmeticOperator(
 	Emitter.DefaultInputToFloatScalar(B, ConstB);
 	Emitter.DefaultInputToFloatScalar(C, ConstC);
 
-	UE_MIR_CHECKPOINT();
-
 	MIR::FValue* ValueA = Emitter.InputPrimitive(A);
 	MIR::FValue* ValueB = Emitter.Input(B);
 	MIR::FValue* ValueC = Emitter.Input(C);
-
-	UE_MIR_CHECKPOINT();
-
-	ValueB = Emitter.EmitConstruct(ValueA->Type, ValueB);
-	ValueC = Emitter.EmitConstruct(ValueA->Type, ValueC);
-
-	UE_MIR_CHECKPOINT();
 
 	Emitter.Output(0, Emitter.EmitOperator(Op, ValueA, ValueB, ValueC));
 }
@@ -972,13 +940,8 @@ void BuildTernaryArithmeticOperator(
 void UMaterialExpressionClamp::Build(UE::MIR::FEmitter& Emitter)
 {
 	MIR::FValue* InputValue = Emitter.Input(&Input);
-
-	UE_MIR_CHECKPOINT();
-
 	MIR::FValue* MinValue = Emitter.DefaultInputToFloatScalar(&Min, MinDefault).Input(&Min);
 	MIR::FValue* MaxValue = Emitter.DefaultInputToFloatScalar(&Max, MaxDefault).Input(&Max);
-
-	UE_MIR_CHECKPOINT();
 
 	MIR::FValue* OutputValue = nullptr;
 	if (ClampMode == CMODE_Clamp)
@@ -993,8 +956,6 @@ void UMaterialExpressionClamp::Build(UE::MIR::FEmitter& Emitter)
 	{
 		OutputValue = Emitter.EmitOperator(MIR::BO_Min, InputValue, MaxValue);
 	}
-
-	UE_MIR_CHECKPOINT();
 
 	Emitter.Output(0, OutputValue);
 }

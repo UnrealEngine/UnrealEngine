@@ -59,12 +59,6 @@ struct FValue
 	// Returns whether this value is of specified kind.
 	bool IsA(EValueKind InKind) const;
 
-	// Tries to cast this value to an instruction and returns it (nullptr otherwise).
-	FInstruction* AsInstruction();
-
-	// Tries to cast this value to an instruction and returns it (nullptr otherwise).
-	const FInstruction* AsInstruction() const;
-
 	// Returns the array of this value's uses. An use is another value referenced by this one (e.g. the operands of a binary expression).
 	TArrayView<const FValue*> GetUses() const;
 
@@ -106,12 +100,36 @@ struct FValue
 
 	// Tries to cast this value to specified type T and returns the casted pointer, if possible (nullptr otherwise).
 	template <typename T>
-	T* As() { return this && IsA(T::TypeKind) ? static_cast<T*>(this) : nullptr; }
+	T* As() { return IsA(T::TypeKind) ? static_cast<T*>(this) : nullptr; }
 
 	// Tries to cast this value to specified type T and returns the casted pointer, if possible (nullptr otherwise).
 	template <typename T>
-	const T* As() const { return this && IsA(T::TypeKind) ? static_cast<const T*>(this) : nullptr; }
+	const T* As() const { return IsA(T::TypeKind) ? static_cast<const T*>(this) : nullptr; }
 };
+
+// If specified value is not null, it tries to cast this value T and returns it.
+// Otherwise, it returns null.
+template <typename T>
+T* As(FValue* Value)
+{
+	return Value && Value->IsA(T::TypeKind) ? static_cast<T*>(Value) : nullptr;
+}
+
+// If specified value is not null, it tries to cast this value T and returns it.
+// Otherwise, it returns null.
+template <typename T>
+const T* As(const FValue* Value)
+{
+	return Value && Value->IsA(T::TypeKind) ? static_cast<const T*>(Value) : nullptr;
+}
+
+// If specified value is not null, it tries to cast this value to an instruction and returns it.
+// Otherwise, it returns null.
+FInstruction* AsInstruction(FValue* Value);
+
+// If specified value is not null, it tries to cast this value to an instruction and returns it.
+// Otherwise, it returns null.
+const FInstruction* AsInstruction(const FValue* Value);
 
 template <EValueKind TTypeKind>
 struct TValue : FValue
@@ -119,6 +137,10 @@ struct TValue : FValue
 	static constexpr EValueKind TypeKind = TTypeKind;
 };
 
+// A poison value represents an invalid value. It is produced by the emitter when an
+// invalid operation is performed. Poison values can be passed as arguments to other operations,
+// but they are "contagious": any instruction emitted with a poison value as an argument
+// will itself produce a poison value.
 struct FPoison : TValue<VK_Poison>
 {
 	static FPoison* Get();
@@ -434,6 +456,27 @@ struct FTextureSample : TInstruction<VK_TextureSample>
 	EMaterialSamplerType SamplerType;
 	// TODO: TexCoordDerivatives;
 };
+
+// --- Helper functions ---
+
+static inline bool IsAnyNonNullAPoison()
+{
+	return false;
+}
+
+/// Returns whether there is a poison in the values specified, which could be null.
+template <typename... TTail>
+bool IsAnyNonNullAPoison(const FValue* Head, TTail... Tail)
+{
+	if (Head && Head->IsPoison())
+	{
+		return true;
+	}
+	else
+	{
+		return IsAnyNonNullAPoison(Tail...);
+	}
+}
 
 } // namespace UE::MIR
 #endif

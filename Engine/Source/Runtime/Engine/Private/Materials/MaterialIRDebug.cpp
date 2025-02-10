@@ -125,7 +125,7 @@ void DebugDumpIRUseGraph(const FMaterialIRModule& Module)
 		// End the node declaration
 		Content.Append(TEXT(">]\n"));
 
-		const FInstruction* Instr = Value->AsInstruction();
+		const FInstruction* Instr = AsInstruction(Value);
 		if (DumpInstructionSequence && Instr && Instr->Next)
 		{
 			Content.Appendf(TEXT("\"%p\" -> \"%p\" [color=\"red\"]\n"), Instr, Instr->Next);
@@ -155,7 +155,7 @@ void DebugDumpIRUseGraph(const FMaterialIRModule& Module)
 
 			if (DumpInstructionSequence && Instr)
 			{
-				const FInstruction* UseInstr = Use->AsInstruction();
+				const FInstruction* UseInstr = AsInstruction(Use);
 				if (UseInstr && UseInstr->Block != Instr->Block)
 				{
 					Content.Appendf(TEXT("\"%p\" -> \"%p\" [color=\"red\", style=\"dashed\"]\n"), UseInstr, Instr);

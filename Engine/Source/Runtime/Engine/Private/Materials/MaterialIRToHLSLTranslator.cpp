@@ -305,7 +305,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 	
 	ENoOp LowerValue(MIR::FValue* InValue)
 	{
-		if (MIR::FInstruction* Instr = InValue->AsInstruction())
+		if (MIR::FInstruction* Instr = MIR::AsInstruction(InValue))
 		{
 			if (Instr->NumUsers <= 1 && IsFoldable(Instr))
 			{
