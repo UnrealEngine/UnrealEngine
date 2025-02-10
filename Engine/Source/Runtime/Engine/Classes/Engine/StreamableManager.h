@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Containers/ArrayView.h"
+#include "IO/IoStoreOnDemand.h"
 #include "Math/NumericLimits.h"
 #include "Misc/PackageAccessTracking.h"
 #include "Misc/SourceLocation.h"
@@ -26,16 +27,101 @@ enum class EStreamableErrorType : uint8
 	DownloadError,
 };
 
+ENGINE_API const TCHAR* LexToString(EStreamableErrorType ErrorType);
+
 struct FStreamableError
 {
+	FStreamableError(EStreamableErrorType InErrorType, FString InErrorMessage)
+		: ErrorMessage(MoveTemp(InErrorMessage))
+		, ErrorType(InErrorType)
+	{}
+
+	FString ErrorMessage; // TODO: Can this just be a TCHAR* or string view ?
 	EStreamableErrorType ErrorType = EStreamableErrorType::Unknown;
-	FString ErrorMessage;
 };
+
+ENGINE_API FString LexToString(const FStreamableError Error);
 
 /** Defines FStreamableDelegate delegate interface */
 using FStreamableDelegate = TDelegate<void()>;
 using FStreamableDelegateWithHandle = TDelegate<void(TSharedPtr<struct FStreamableHandle>)>;
 using FStreamableUpdateDelegate = TDelegate<void(TSharedRef<struct FStreamableHandle>)>;
+
+namespace UE::StreamableManager::Private
+{
+	// Default priority for all async loads
+	static constexpr TAsyncLoadPriority DefaultAsyncLoadPriority = 0;
+	// Priority to try and load immediately
+	static constexpr TAsyncLoadPriority AsyncLoadHighPriority = 100;
+
+	inline FStreamableDelegateWithHandle WrapDelegate(const FStreamableDelegate& InDelegate)
+	{
+		if (InDelegate.IsBound())
+		{
+			return FStreamableDelegateWithHandle::CreateLambda(
+				[InDelegate](TSharedPtr<FStreamableHandle>)
+				{
+					// Delegates may get tick delayed so may not be safe to call if bound to a GC'd object
+					InDelegate.ExecuteIfBound();
+				});
+		}
+
+		return FStreamableDelegateWithHandle();
+	}
+
+	inline FStreamableDelegateWithHandle WrapDelegate(FStreamableDelegate&& InDelegate)
+	{
+		if (InDelegate.IsBound())
+		{
+			return FStreamableDelegateWithHandle::CreateLambda(
+				[InDelegate = MoveTemp(InDelegate)](TSharedPtr<FStreamableHandle>)
+				{
+					// Delegates may get tick delayed so may not be safe to call if bound to a GC'd object
+					InDelegate.ExecuteIfBound();
+				});
+		}
+
+		return FStreamableDelegateWithHandle();
+	}
+
+	template<class> inline constexpr bool always_false_v = false;
+
+	struct FDownloadContext;
+}
+
+/** Handle that pins downloaded packages in the local cache, may be shared between requests */
+struct FStreamableDownloadCachePin
+{
+	ENGINE_API FStreamableDownloadCachePin();
+	ENGINE_API ~FStreamableDownloadCachePin();
+
+	template<typename DebugNameType = UE::FSourceLocation>
+	static FStreamableDownloadCachePin Create(DebugNameType&& DebugNameOrLocation)
+	{
+		FStreamableDownloadCachePin Result;
+		if constexpr (std::is_same_v<std::decay_t<DebugNameType>, UE::FSourceLocation>)
+		{
+			Result.ContentHandle = UE::IoStore::FOnDemandContentHandle::Create(
+				UE::SourceLocation::ToFileAndLineString(DebugNameOrLocation));
+		}
+		else
+		{
+			Result.ContentHandle = UE::IoStore::FOnDemandContentHandle::Create(
+				Forward<DebugNameType>(DebugNameOrLocation));
+		}
+
+		return Result;
+	}
+
+	ENGINE_API FString GetDebugName() const;
+
+	ENGINE_API void Release();
+	ENGINE_API bool IsValid() const;
+	operator bool() const { return IsValid(); }
+private:
+	UE::IoStore::FOnDemandContentHandle ContentHandle;
+	friend struct UE::StreamableManager::Private::FDownloadContext;
+};
 
 #if WITH_EDITOR
 enum class ECookLoadType : uint8;
@@ -147,14 +233,22 @@ struct FStreamableHandle : public TSharedFromThis<FStreamableHandle>
 		return bIsCombinedHandle;
 	}
 
+	/** True if an error occured */
 	bool HasError() const
 	{
 		return Error.IsSet();
 	}
 
+	/** Get error details */
 	const TOptional<FStreamableError>& GetError() const
 	{
 		return Error;
+	}
+
+	/** Get download cache pin */
+	FStreamableDownloadCachePin GetDownloadCachePin() const
+	{
+		return DownloadCachePin;
 	}
 
 	/** Returns true if we've done all the loading we can now, ie all handles are either completed or stalled */
@@ -226,7 +320,7 @@ struct FStreamableHandle : public TSharedFromThis<FStreamableHandle>
 	ENGINE_API bool BindCancelDelegate(FStreamableDelegateWithHandle NewDelegate);
 	ENGINE_API bool BindCancelDelegate(FStreamableDelegate NewDelegate);
 
-	/** Bind delegate that is called periodically as delegate updates, only works if loading is in progress. This will overwrite any already bound delegate! */
+	/** Bind delegate that is called periodically as request updates, only works if loading is in progress. This will overwrite any already bound delegate! */
 	ENGINE_API bool BindUpdateDelegate(FStreamableUpdateDelegate NewDelegate);
 
 	/**
@@ -430,6 +524,7 @@ public:
 private:
 	friend struct FStreamableManager;
 	friend struct FStreamable;
+	friend struct UE::StreamableManager::Private::FDownloadContext;
 
 	/** Called from self as part of SetDebugNameIfEmptyOrDefault */
 	bool IsHandleNameEmptyOrDefault() const;
@@ -459,26 +554,6 @@ private:
 	void SetError(FStreamableError&& Error);
 	void SetErrorOnParents(const FStreamableError& Error);
 
-	TOptional<FStreamableError> Error;
-
-	/** True if this request has finished loading. It may still be active, or it may have been released */
-	bool bLoadCompleted;
-
-	/** True if this request was released, which will stop it from keeping hard GC references */
-	bool bReleased;
-
-	/** True if this request was explicitly canceled, which stops it from calling the completion delegate and immediately releases it */
-	bool bCanceled;
-
-	/** True if this handle has been created but not yet actually requested. This handle is probably waiting for a resource like a chunk to be available */
-	bool bStalled;
-
-	/** If true, this handle will be released when it finishes loading */
-	bool bReleaseWhenLoaded;
-
-	/** If true, this handle will be released when it finishes loading */
-	bool bIsCombinedHandle;
-
 	/** Delegate to call when streaming is completed */
 	FStreamableDelegateWithHandle CompleteDelegate;
 
@@ -490,6 +565,15 @@ private:
 
 	/** Name of this handle, passed in by caller to help in debugging */
 	FString DebugName;
+
+	/** Error details in case of an error */
+	TOptional<FStreamableError> Error;
+
+	/** Handle that holds packages in the download cache */
+	FStreamableDownloadCachePin DownloadCachePin;
+
+	/** Download book-keeping, released when download finishes */
+	TUniquePtr<UE::StreamableManager::Private::FDownloadContext> DownloadContext;
 
 	/** The async priority for this request */
 	TAsyncLoadPriority Priority;
@@ -526,6 +610,24 @@ private:
 #if WITH_EDITOR
 	ECookLoadType CookLoadType;
 #endif
+
+	/** True if this request has finished loading. It may still be active, or it may have been released */
+	bool bLoadCompleted;
+
+	/** True if this request was released, which will stop it from keeping hard GC references */
+	bool bReleased;
+
+	/** True if this request was explicitly canceled, which stops it from calling the completion delegate and immediately releases it */
+	bool bCanceled;
+
+	/** True if this handle has been created but not yet actually requested. This handle is probably waiting for a resource like a chunk to be available */
+	bool bStalled;
+
+	/** If true, this handle will be released when it finishes loading */
+	bool bReleaseWhenLoaded;
+
+	/** If true, this handle will be released when it finishes loading */
+	bool bIsCombinedHandle;
 };
 
 enum class EStreamableManagerCombinedHandleOptions : uint8 
@@ -541,13 +643,61 @@ enum class EStreamableManagerCombinedHandleOptions : uint8
 
 ENUM_CLASS_FLAGS(EStreamableManagerCombinedHandleOptions);
 
-/** A native class for managing streaming assets in and keeping them in memory. AssetManager is the global singleton version of this with blueprint access */
-struct FStreamableManager : public FGCObject
+namespace UE::StreamableManager
 {
 	// Default priority for all async loads
 	static constexpr TAsyncLoadPriority DefaultAsyncLoadPriority = 0;
 	// Priority to try and load immediately
 	static constexpr TAsyncLoadPriority AsyncLoadHighPriority = 100;
+}
+
+enum class EStreamableDownloadPriority : uint8
+{
+	/** Below normal priority. */
+	Low,
+	/** Normal priority. */
+	Normal,
+	/** Above normal priority. */
+	High
+};
+
+/** Parameters for an async load */
+struct FStreamableAsyncLoadParams
+{
+	/** Assets to load off disk */
+	TArray<FSoftObjectPath> TargetsToStream;
+	/** [optional] Delegate to call when load finishes. Will be called on the next tick if asset is already loaded, or many seconds later */
+	FStreamableDelegateWithHandle OnComplete;
+	/** [optional] Delegate to call when the load is canceled. Will be called on the next tick or many seconds later */
+	FStreamableDelegateWithHandle OnCancel;
+	/** [optional] delegate that is called periodically as request updates */
+	FStreamableUpdateDelegate OnUpdate;
+	/** [optional] Priority to pass to the streaming system, higher priority will be loaded first */
+	TAsyncLoadPriority Priority = UE::StreamableManager::Private::DefaultAsyncLoadPriority;
+	/** [optional] If true, the manager will keep the streamable handle active until explicitly released */
+	bool bManageActiveHandle = false;
+	/** [optional] If true, the handle will start in a stalled state and will not attempt to actually async load until StartStalledHandle is called on it */
+	bool bStartStalled = false;
+};
+
+/** Additional parameters for downloading packages */
+struct FStreamableDownloadParams
+{
+	/** Handle to keep packages in the local cache. If no cache pin is provided, a new one will be created. */
+	FStreamableDownloadCachePin CachePin;
+	/** Download priority */
+	EStreamableDownloadPriority Priority = EStreamableDownloadPriority::Normal;
+	/** If set, any soft references will also be installed */
+	bool bInstallSoftReferences = false;
+};
+
+/** A native class for managing streaming assets in and keeping them in memory. AssetManager is the global singleton version of this with blueprint access */
+struct FStreamableManager : public FGCObject
+{
+	// Default priority for all async loads
+	static constexpr TAsyncLoadPriority DefaultAsyncLoadPriority = UE::StreamableManager::Private::DefaultAsyncLoadPriority;
+	// Priority to try and load immediately
+	static constexpr TAsyncLoadPriority AsyncLoadHighPriority = UE::StreamableManager::Private::AsyncLoadHighPriority;
 
 	/** 
 	 * This is the primary streamable operation. Requests streaming of one or more target objects. When complete, a delegate function is called. Returns a Streamable Handle.
@@ -566,6 +716,31 @@ struct FStreamableManager : public FGCObject
 		TAsyncLoadPriority Priority = DefaultAsyncLoadPriority,
 		bool bManageActiveHandle = false,
 		bool bStartStalled = false,
+		DebugNameType&& DebugNameOrLocation = UE::FSourceLocation::Current());
+
+	/** 
+	 * This is the primary streamable operation. Requests streaming of one or more target objects. When complete, a delegate function is called. Returns a Streamable Handle.
+	 *
+	 * @param Params				Load Parameters
+	 * @param DebugName				[optional] Name of this handle, either FString or anything that can construct FString, will be reported in debug tools, will report Source Location if DebugName is not specified explicitly
+	 */ 
+	template< typename DebugNameType = UE::FSourceLocation >
+	TSharedPtr<FStreamableHandle> RequestAsyncLoad(
+		FStreamableAsyncLoadParams&& Params,
+		DebugNameType&& DebugNameOrLocation = UE::FSourceLocation::Current());
+
+	/** 
+	 * This is the primary streamable operation. Requests streaming of one or more target objects. When complete, a delegate function is called. Returns a Streamable Handle.
+	 * This overload will download packages if needed.
+	 *
+	 * @param Params				Load Parameters
+	 * @param DownloadParams		Additional Parameters to control downloading
+	 * @param DebugName				[optional] Name of this handle, either FString or anything that can construct FString, will be reported in debug tools, will report Source Location if DebugName is not specified explicitly
+	 */ 
+	template< typename DebugNameType = UE::FSourceLocation >
+	TSharedPtr<FStreamableHandle> RequestAsyncLoad(
+		FStreamableAsyncLoadParams&& LoadParams,
+		FStreamableDownloadParams&& DownloadParams,
 		DebugNameType&& DebugNameOrLocation = UE::FSourceLocation::Current());
 
 	/** 
@@ -663,6 +838,7 @@ struct FStreamableManager : public FGCObject
 	FStreamableManager& operator=(const FStreamableManager&) = delete;
 private:
 	friend FStreamableHandle;
+	friend UE::StreamableManager::Private::FDownloadContext;
 
 	void RemoveReferencedAsset(const FSoftObjectPath& Target, TSharedRef<FStreamableHandle> Handle);
 	void StartHandleRequests(TSharedRef<FStreamableHandle> Handle);
@@ -678,7 +854,7 @@ private:
 	void AsyncLoadCallback(FSoftObjectPath Request, UPackage* Package, EAsyncLoadingResult::Type Result);
 
 	ENGINE_API static bool ShouldStripDebugName();
-	ENGINE_API TSharedPtr<FStreamableHandle> RequestAsyncLoadInternal(TArray<FSoftObjectPath>&& TargetsToStream, FStreamableDelegateWithHandle&& DelegateToCall, TAsyncLoadPriority Priority, bool bManageActiveHandle, bool bStartStalled, FString&& DebugName);
+	ENGINE_API TSharedPtr<FStreamableHandle> RequestAsyncLoadInternal(FStreamableAsyncLoadParams&& Params, FStreamableDownloadParams&& DownloadParams, FString&& DebugName);
 	ENGINE_API TSharedPtr<FStreamableHandle> RequestSyncLoadInternal(TArray<FSoftObjectPath>&& TargetsToStream, bool bManageActiveHandle, FString&& DebugName);
 
 	/** Map of paths to streamable objects, this will be the post-redirector name */
@@ -750,41 +926,6 @@ void FStreamableHandle::ForEachLoadedAsset(CallableT Callable) const
 	}
 }
 
-namespace UE::StreamableManager::Private
-{
-	inline FStreamableDelegateWithHandle WrapDelegate(const FStreamableDelegate& InDelegate)
-	{
-		if (InDelegate.IsBound())
-		{
-			return FStreamableDelegateWithHandle::CreateLambda(
-				[InDelegate](TSharedPtr<FStreamableHandle>)
-				{
-					// Delegates may get tick delayed so may not be safe to call if bound to a GC'd object
-					InDelegate.ExecuteIfBound();
-				});
-		}
-
-		return FStreamableDelegateWithHandle();
-	}
-
-	inline FStreamableDelegateWithHandle WrapDelegate(FStreamableDelegate&& InDelegate)
-	{
-		if (InDelegate.IsBound())
-		{
-			return FStreamableDelegateWithHandle::CreateLambda(
-				[InDelegate = MoveTemp(InDelegate)](TSharedPtr<FStreamableHandle>)
-				{
-					// Delegates may get tick delayed so may not be safe to call if bound to a GC'd object
-					InDelegate.ExecuteIfBound();
-				});
-		}
-
-		return FStreamableDelegateWithHandle();
-	}
-
-	template<class> inline constexpr bool always_false_v = false;
-}
-
 template< typename PathContainerType, typename FuncType, typename DebugNameType >
 TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(
 	PathContainerType&& TargetsToStream,
@@ -794,23 +935,25 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(
 	bool bStartStalled,
 	DebugNameType&& DebugNameOrLocation)
 {
-	FStreamableDelegateWithHandle DelegateToCall;
+	FStreamableAsyncLoadParams Params;
+	Params.TargetsToStream = TArray<FSoftObjectPath>{ Forward<PathContainerType>(TargetsToStream) };
+
 	if constexpr (std::is_constructible_v<FStreamableDelegateWithHandle, FuncType>)
 	{
-		DelegateToCall = FStreamableDelegateWithHandle(Forward<FuncType>(Callback));
+		Params.OnComplete = FStreamableDelegateWithHandle(Forward<FuncType>(Callback));
 	}
 	else if constexpr (std::is_constructible_v<FStreamableDelegate, FuncType>)
 	{
-		DelegateToCall = UE::StreamableManager::Private::WrapDelegate(
+		Params.OnComplete = UE::StreamableManager::Private::WrapDelegate(
 			FStreamableDelegate(Forward<FuncType>(Callback)));
 	}
 	else if constexpr (std::is_invocable_v<FuncType, TSharedPtr<FStreamableHandle>>)
 	{
-		DelegateToCall = FStreamableDelegateWithHandle::CreateLambda(Forward<FuncType>(Callback));
+		Params.OnComplete = FStreamableDelegateWithHandle::CreateLambda(Forward<FuncType>(Callback));
 	}
 	else if constexpr (std::is_invocable_v<FuncType>)
 	{
-		DelegateToCall = UE::StreamableManager::Private::WrapDelegate(
+		Params.OnComplete = UE::StreamableManager::Private::WrapDelegate(
 			FStreamableDelegate::CreateLambda(Forward<FuncType>(Callback)));
 	}
 	else
@@ -819,24 +962,70 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(
 		static_assert(UE::StreamableManager::Private::always_false_v<FuncType>, "Cannot bind callback");
 	}
 
+	Params.Priority = Priority;
+	Params.bManageActiveHandle = bManageActiveHandle;
+	Params.bStartStalled = bStartStalled;
+
 	if constexpr (std::is_same_v<std::decay_t<DebugNameType>, UE::FSourceLocation>)
 	{
 		return RequestAsyncLoadInternal(
-			TArray<FSoftObjectPath>{ Forward<PathContainerType>(TargetsToStream) },
-			MoveTemp(DelegateToCall),
-			Priority,
-			bManageActiveHandle,
-			bStartStalled,
+			MoveTemp(Params),
+			FStreamableDownloadParams(),
 			ShouldStripDebugName() ? FString() : UE::SourceLocation::ToFileAndLineString(DebugNameOrLocation));
 	}
 	else
 	{
 		return RequestAsyncLoadInternal(
-			TArray<FSoftObjectPath>{ Forward<PathContainerType>(TargetsToStream) },
-			MoveTemp(DelegateToCall),
-			Priority,
-			bManageActiveHandle,
-			bStartStalled,
+			MoveTemp(Params),
+			FStreamableDownloadParams(),
+			ShouldStripDebugName() ? FString() : FString{ Forward<DebugNameType>(DebugNameOrLocation) });
+	}
+}
+
+template< typename DebugNameType>
+TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(
+	FStreamableAsyncLoadParams&& Params,
+	DebugNameType&& DebugNameOrLocation)
+{
+	if constexpr (std::is_same_v<std::decay_t<DebugNameType>, UE::FSourceLocation>)
+	{
+		return RequestAsyncLoadInternal(
+			MoveTemp(Params),
+			FStreamableDownloadParams(),
+			ShouldStripDebugName() ? FString() : UE::SourceLocation::ToFileAndLineString(DebugNameOrLocation));
+	}
+	else
+	{
+		return RequestAsyncLoadInternal(
+			MoveTemp(Params),
+			FStreamableDownloadParams(),
+			ShouldStripDebugName() ? FString() : FString{ Forward<DebugNameType>(DebugNameOrLocation) });
+	}
+}
+
+template< typename DebugNameType >
+TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(
+	FStreamableAsyncLoadParams&& LoadParams,
+	FStreamableDownloadParams&& DownloadParams,
+	DebugNameType&& DebugNameOrLocation)
+{
+	if (!DownloadParams.CachePin)
+	{
+		DownloadParams.CachePin = FStreamableDownloadCachePin::Create(Forward<DebugNameType>(DebugNameOrLocation));
+	}
+
+	if constexpr (std::is_same_v<std::decay_t<DebugNameType>, UE::FSourceLocation>)
+	{
+		return RequestAsyncLoadInternal(
+			MoveTemp(LoadParams),
+			MoveTemp(DownloadParams),
+			ShouldStripDebugName() ? FString() : UE::SourceLocation::ToFileAndLineString(DebugNameOrLocation));
+	}
+	else
+	{
+		return RequestAsyncLoadInternal(
+			MoveTemp(LoadParams),
+			MoveTemp(DownloadParams),
 			ShouldStripDebugName() ? FString() : FString{ Forward<DebugNameType>(DebugNameOrLocation) });
 	}
 }

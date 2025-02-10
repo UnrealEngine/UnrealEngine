@@ -64,6 +64,11 @@ bool FIoStatus::operator==(const FIoStatus& Other) const
 
 FString FIoStatus::ToString() const
 {
+	if (ErrorMessage[0] == TEXT('\0'))
+	{
+		return FString::Format(TEXT("({0})"), { GetIoErrorText(ErrorCode) });
+	}
+
 	return FString::Format(TEXT("{0} ({1})"), { ErrorMessage, GetIoErrorText(ErrorCode) });
 }
 

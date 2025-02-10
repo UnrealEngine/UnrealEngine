@@ -22,6 +22,7 @@ public class Engine : ModuleRules
 				"AudioMixer", 
 				"AudioMixerCore",
 				"InputCore",
+				"IoStoreOnDemand",
 				"MovieSceneCapture", 
 				"PacketHandler", 
 				"Renderer",
@@ -167,6 +168,7 @@ public class Engine : ModuleRules
 				"Icmp",
 				"UniversalObjectLocator",
 				"XmlParser",
+				"IoStoreOnDemand",
 			}
 		);
 
