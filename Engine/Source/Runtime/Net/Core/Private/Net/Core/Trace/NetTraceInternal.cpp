@@ -219,7 +219,7 @@ void FNetTrace::DestroyTraceCollector(FNetTraceCollector* Collector)
 	}
 }
 
-void FNetTrace::FoldTraceCollector(FNetTraceCollector* DstCollector, const FNetTraceCollector* SrcCollector, uint32 Offset)
+void FNetTrace::FoldTraceCollector(FNetTraceCollector* DstCollector, const FNetTraceCollector* SrcCollector, uint32 Offset, uint32 LevelOffset)
 {
 	if (DstCollector && SrcCollector && DstCollector != SrcCollector)
 	{
@@ -227,7 +227,7 @@ void FNetTrace::FoldTraceCollector(FNetTraceCollector* DstCollector, const FNetT
 		check(SrcCollector->BunchEventCount == 0 && SrcCollector->CurrentNestingLevel == 0);
 
 		// When we fold non-bunch events we inject them at the current level
-		const uint32 Level = DstCollector->CurrentNestingLevel;		
+		const uint32 Level = DstCollector->CurrentNestingLevel + LevelOffset;
 		
 		// Make sure that the events fit
 		if (SrcCollector->EventCount + DstCollector->EventCount > (uint32)DstCollector->Events.Num())

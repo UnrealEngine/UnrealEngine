@@ -14,47 +14,36 @@ namespace UE
 
 bool UIrisObjectReferencePackageMap::SerializeObject(FArchive& Ar, UClass* InClass, UObject*& Obj, FNetworkGUID* OutNetGUID)
 {
-	if (!PackageMapExports)
+	UE::Net::FIrisPackageMapExports* PackageMapExports = Ar.IsSaving() ? PackageMapExportsForWriting : PackageMapExportsForReading;
+
+	if (!ensure(PackageMapExports))
 	{
 		return false;
 	}
 
-	constexpr uint8 MaxNumReferences = 255U;
 	UE::Net::FIrisPackageMapExports::FObjectReferenceArray* References = &PackageMapExports->References;
 
 	if (Ar.IsSaving())
 	{
-		int32 Index = MaxNumReferences;
-		if (!References->Find(Obj, Index) && References->Num() < MaxNumReferences)
+		int32 Index;
+		if (!References->Find(Obj, Index))
 		{
 			Index = References->Add(Obj);
 		}
-
-		if (References->IsValidIndex(Index))
-		{
-			uint8 IndexByte = static_cast<uint8>(Index);
-			Ar << IndexByte;
-		}
-		else
-		{
-			ensureMsgf(false, TEXT("UIrisObjectReferencePackageMap::SerializeObject, failed to serialize object reference with Index %u (%s). A Maximum of %u references are currently supported by this PackageMap"),
-				Index, *GetNameSafe(Obj), MaxNumReferences);
-			uint8 IndexByte = MaxNumReferences;
-			Ar << IndexByte;
-			return false;
-		}
+		uint32 IndexToWrite = static_cast<uint32>(Index);
+		Ar.SerializeIntPacked(IndexToWrite);
 	}
 	else
 	{
-		uint8 IndexByte = MaxNumReferences;
-		Ar << IndexByte;
-		if (References->IsValidIndex(IndexByte) && IndexByte < MaxNumReferences)
+		uint32 ReadIndex;
+		Ar.SerializeIntPacked(ReadIndex);
+		if (References->IsValidIndex(ReadIndex))
 		{
-			Obj = (*References)[IndexByte];
+			Obj = (*References)[ReadIndex];
 		}
 		else
 		{
-			ensureMsgf(false, TEXT("UIrisObjectReferencePackageMap::SerializeObject, failed to read object reference index %u is out of bounds. Current ObjectReference num: %u"), IndexByte, References->Num());
+			ensureMsgf(false, TEXT("UIrisObjectReferencePackageMap::SerializeObject, failed to read object reference index %u is out of bounds. Current ObjectReference num: %u"), ReadIndex, References->Num());
 			return false;
 		}
 	}
@@ -66,47 +55,40 @@ bool UIrisObjectReferencePackageMap::SerializeName(FArchive& Ar, FName& InName)
 {
 	using namespace UE::Net;
 
-	if (!(PackageMapExports && bEnableIrisPackageMapNameExports))
+	UE::Net::FIrisPackageMapExports* PackageMapExports = Ar.IsSaving() ? PackageMapExportsForWriting : PackageMapExportsForReading;
+
+	if (!bEnableIrisPackageMapNameExports)
 	{
 		return Super::SerializeName(Ar, InName);
 	}
 
-	FIrisPackageMapExports::FNameArray* Names = &PackageMapExports->Names;
-	constexpr uint8 MaxNumNames = 255U;
+	if (!ensure(PackageMapExports))
+	{
+		return false;
+	}
 
+	FIrisPackageMapExports::FNameArray* Names = &PackageMapExports->Names;
 	if (Ar.IsSaving())
 	{
-		int32 Index = MaxNumNames;
-		if (!Names->Find(InName, Index) && Names->Num() < MaxNumNames)
+		int32 Index;
+		if (!Names->Find(InName, Index))
 		{
 			Index = Names->Add(InName);
 		}
-
-		if (Names->IsValidIndex(Index))
-		{
-			uint8 IndexByte = static_cast<uint8>(Index);
-			Ar << IndexByte;
-		}
-		else
-		{
-			ensureMsgf(false, TEXT("UIrisObjectReferencePackageMap::SerializeName, failed to serialize name with Index %u (%s). A Maximum of %u name are currently supported by this PackageMap"),
-				Index, *InName.ToString(), MaxNumNames);
-			uint8 IndexByte = MaxNumNames;
-			Ar << IndexByte;
-			return false;
-		}
+		uint32 IndexToWrite = static_cast<uint32>(Index);
+		Ar.SerializeIntPacked(IndexToWrite);
 	}
 	else
 	{
-		uint8 IndexByte = MaxNumNames;
-		Ar << IndexByte;
-		if (Names->IsValidIndex(IndexByte) && IndexByte < MaxNumNames)
+		uint32 ReadIndex;
+		Ar.SerializeIntPacked(ReadIndex);
+		if (Names->IsValidIndex(ReadIndex))
 		{
-			InName = (*Names)[IndexByte];
+			InName = (*Names)[ReadIndex];
 		}
 		else
 		{
-			ensureMsgf(false, TEXT("UIrisObjectReferencePackageMap::SerializeName, failed to read name index %u is out of bounds. Current Name num: %u"), IndexByte, Names->Num());
+			ensureMsgf(false, TEXT("UIrisObjectReferencePackageMap::SerializeName, failed to read name index %u is out of bounds. Current Name num: %u"), ReadIndex, Names->Num());
 			return false;
 		}
 	}
@@ -116,16 +98,66 @@ bool UIrisObjectReferencePackageMap::SerializeName(FArchive& Ar, FName& InName)
 
 void UIrisObjectReferencePackageMap::InitForRead(const UE::Net::FIrisPackageMapExports* InPackageMapExports, const UE::Net::FNetTokenResolveContext& InNetTokenResolveContext)
 { 
-	PackageMapExports = const_cast<UE::Net::FIrisPackageMapExports*>(InPackageMapExports);
+	PackageMapExportsForReading = const_cast<UE::Net::FIrisPackageMapExports*>(InPackageMapExports);
 	NetTokenResolveContext = InNetTokenResolveContext;
 }
 
 void UIrisObjectReferencePackageMap::InitForWrite(UE::Net::FIrisPackageMapExports* InPackageMapExports)
 {
-	PackageMapExports = InPackageMapExports;
-	if (ensureMsgf(PackageMapExports, TEXT("UIrisObjectReferencePackageMap requires valid PackageMapExports to capture exports.")))
+	PackageMapExportsForWriting = InPackageMapExports;
+	if (ensureMsgf(PackageMapExportsForWriting, TEXT("UIrisObjectReferencePackageMap requires valid PackageMapExports to capture exports.")))
 	{
-		PackageMapExports->Reset();
+		PackageMapExportsForWriting->Reset();
 	}
 }
+
+namespace UE::Net
+{
+
+FIrisObjectReferencePackageMapReadScope::FIrisObjectReferencePackageMapReadScope(UIrisObjectReferencePackageMap* InPackageMap, const UE::Net::FIrisPackageMapExports* PackageMapExports, const UE::Net::FNetTokenResolveContext* NetTokenResolveContext)
+: PackageMap(InPackageMap)
+{
+	if (PackageMap)
+	{
+		PackageMap->InitForRead(PackageMapExports, *NetTokenResolveContext);
+	}
+}
+
+FIrisObjectReferencePackageMapReadScope::~FIrisObjectReferencePackageMapReadScope()
+{
+	if (PackageMap)
+	{
+		PackageMap->PackageMapExportsForReading = nullptr;
+	}
+}
+
+FIrisObjectReferencePackageMapWriteScope::FIrisObjectReferencePackageMapWriteScope(UIrisObjectReferencePackageMap* InPackageMap, UE::Net::FIrisPackageMapExports* PackageMapExports)
+: PackageMap(InPackageMap)
+{
+	if (!PackageMap)
+	{
+		return;
+	}
+
+	if (PackageMapExports && ensureMsgf(PackageMap->PackageMapExportsForReading != PackageMapExports, TEXT("FIrisObjectReferencePackageMapWriteScope cannot read and write from the same FIrisPackageMapExports as we are reading from.")))
+	{
+		PackageMapExports->Reset();
+		PackageMap->PackageMapExportsForWriting = PackageMapExports;
+	}
+	else
+	{
+		PackageMap->PackageMapExportsForWriting = nullptr;
+	}
+}
+
+FIrisObjectReferencePackageMapWriteScope::~FIrisObjectReferencePackageMapWriteScope()
+{
+	if (PackageMap)
+	{
+		PackageMap->PackageMapExportsForWriting = nullptr;
+	}
+}
+
+} // UE::Net
+
 

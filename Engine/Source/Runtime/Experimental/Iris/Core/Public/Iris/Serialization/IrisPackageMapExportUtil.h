@@ -49,16 +49,17 @@ struct FIrisPackageMapExportsUtil
 	typedef FIrisPackageMapExportsQuantizedType QuantizedType;
 
 	// We need some sort of limit here.
-	static constexpr uint32 MaxExports = 128U;
+	static constexpr uint32 MaxExports = 65536U;
 
 	// Matches NetSerializer functions
 	IRISCORE_API static void Serialize(FNetSerializationContext& Context, const QuantizedType& Value);
 	IRISCORE_API static void Deserialize(FNetSerializationContext& Context, QuantizedType& Value);
-	IRISCORE_API static void Quantize(FNetSerializationContext& Context, const UE::Net::FIrisPackageMapExports& PackageMapExport, TArrayView<const UE::Net::FNetToken> NetTokensPendingExport, QuantizedType& Target);
+	IRISCORE_API static void Quantize(FNetSerializationContext& Context, const UE::Net::FIrisPackageMapExports& PackageMapExports, TArrayView<const UE::Net::FNetToken> NetTokensPendingExport, QuantizedType& Target);
 	IRISCORE_API static void Dequantize(FNetSerializationContext& Context, const QuantizedType& Source, UE::Net::FIrisPackageMapExports& PackageMapExports);
 	IRISCORE_API static bool IsEqual(FNetSerializationContext& Context, const QuantizedType& Value0, const QuantizedType& Value1);
 	IRISCORE_API static void CloneDynamicState(FNetSerializationContext& Context, QuantizedType& Target, const QuantizedType& Source);
 	IRISCORE_API static void FreeDynamicState(FNetSerializationContext& Context, QuantizedType& Value);
+	IRISCORE_API static void FreeDynamicState(QuantizedType& Value);
 	IRISCORE_API static void CollectNetReferences(FNetSerializationContext& Context, const QuantizedType& Value, const FNetSerializerChangeMaskParam& ChangeMaskInfo, FNetReferenceCollector& Collector);
 	IRISCORE_API static bool Validate(FNetSerializationContext&, const QuantizedType& Value);
 

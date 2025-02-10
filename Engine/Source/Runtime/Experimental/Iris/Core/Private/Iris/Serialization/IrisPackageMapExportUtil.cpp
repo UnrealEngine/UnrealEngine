@@ -10,6 +10,7 @@
 #include "Iris/Serialization/NetReferenceCollector.h"
 #include "Iris/Serialization/NetSerializerArrayStorage.h"
 #include "Iris/Serialization/IrisObjectReferencePackageMap.h"
+#include "Iris/Serialization/InternalNetSerializationContext.h"
 #include "Net/Core/NetToken/NetToken.h"
 #include "Net/Core/Trace/NetTrace.h"
 #include "NetExportContext.h"
@@ -202,6 +203,18 @@ void FIrisPackageMapExportsUtil::Quantize(FNetSerializationContext& Context, con
 			TargetTokens[Index] = NetTokensPendingExport[Index];
 		}
 	}
+}
+
+void FIrisPackageMapExportsUtil::FreeDynamicState(QuantizedType& Value)
+{
+	FNetSerializationContext Context;
+	Private::FInternalNetSerializationContext InternalContext;
+	Context.SetInternalContext(&InternalContext);
+
+	// Clear all info
+	Value.ObjectReferenceStorage.Free(Context);
+	Value.NameStorage.Free(Context);
+	Value.NetTokenStorage.Free(Context);
 }
 
 void FIrisPackageMapExportsUtil::Dequantize(FNetSerializationContext& Context, const QuantizedType& Source, UE::Net::FIrisPackageMapExports& PackageMapExports)

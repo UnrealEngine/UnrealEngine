@@ -520,7 +520,7 @@ void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 	{
 		bool bLogRpc = true;
 
-		// Suppress spammy engine RPCs. This could be made a configable list in the future.
+		// Suppress spammy engine RPCs. This could be made a configurable list in the future.
 		const FString& FunctionName = Function->GetName();
 		if (   FunctionName.Contains(TEXT("ServerUpdateCamera"))
 			|| FunctionName.Contains(TEXT("ClientAckGoodMove"))

@@ -8,15 +8,24 @@
 
 // Forward declarations
 class FNetworkGUID;
+class UIrisObjectReferencePackageMap;
 
 namespace UE::Net
 {
+	class FIrisObjectReferencePackageMapWriteScope;
+	class FIrisObjectReferencePackageMapReadScope;
+
 	// In order to properly capture exported data when calling in to old style NetSerialize methods
 	// we need to capture and inject certain types.
 	struct FIrisPackageMapExports
 	{
 		typedef TArray<TObjectPtr<UObject>, TInlineAllocator<4>> FObjectReferenceArray;
 		typedef TArray<FName, TInlineAllocator<4>> FNameArray;
+
+		bool IsEmpty() const
+		{
+			return References.IsEmpty() && Names.IsEmpty();
+		}
 
 		void Reset()
 		{
@@ -26,6 +35,30 @@ namespace UE::Net
 
 		FObjectReferenceArray References;
 		FNameArray Names;
+	};
+
+	// Scope that calls InitForRead on target PackageMap and invalidates set PackageMapExports on scope exit.
+	class FIrisObjectReferencePackageMapReadScope
+	{
+	public:
+		IRISCORE_API FIrisObjectReferencePackageMapReadScope(UIrisObjectReferencePackageMap* PackageMap, const UE::Net::FIrisPackageMapExports* PackageMapExports, const UE::Net::FNetTokenResolveContext* NetTokenResolveContext);
+		IRISCORE_API ~FIrisObjectReferencePackageMapReadScope();
+		UIrisObjectReferencePackageMap* GetPackageMap() { return PackageMap; }
+
+	private:
+		UIrisObjectReferencePackageMap* PackageMap = nullptr;
+	};
+
+	// Scope that calls InitForWrite on target PackageMap and invalidates set PackageMapExports on scope exit.
+	class FIrisObjectReferencePackageMapWriteScope
+	{
+	public:
+		IRISCORE_API FIrisObjectReferencePackageMapWriteScope(UIrisObjectReferencePackageMap* PackageMap, UE::Net::FIrisPackageMapExports* PackageMapExports);
+		IRISCORE_API ~FIrisObjectReferencePackageMapWriteScope();
+		UIrisObjectReferencePackageMap* GetPackageMap() { return PackageMap; }
+
+	private:
+		UIrisObjectReferencePackageMap* PackageMap = nullptr;
 	};
 }
 
@@ -46,15 +79,19 @@ public:
 	// Override SerializeName in order to be able to capture name and serialize them with iris instead.
 	virtual bool SerializeName(FArchive& Ar, FName& InName);
 
+	virtual const UE::Net::FNetTokenResolveContext* GetNetTokenResolveContext() const  override { return &NetTokenResolveContext; }
+
 	// Init for read, we need to set the exports from which we are going to read our data.
 	IRISCORE_API void InitForRead(const UE::Net::FIrisPackageMapExports* PackageMapExports, const UE::Net::FNetTokenResolveContext& InNetTokenResolveContext);
 
 	// Init for write, all captured exports will be serialized as in index and added to the PackageMapExports for later export using iris.
 	IRISCORE_API void InitForWrite(UE::Net::FIrisPackageMapExports* PackageMapExports);
 
-	virtual const UE::Net::FNetTokenResolveContext* GetNetTokenResolveContext() const  override { return &NetTokenResolveContext; }
+private:
+	friend UE::Net::FIrisObjectReferencePackageMapReadScope;
+	friend UE::Net::FIrisObjectReferencePackageMapWriteScope;
 
-protected:
-	UE::Net::FIrisPackageMapExports* PackageMapExports = nullptr;
+	UE::Net::FIrisPackageMapExports* PackageMapExportsForReading = nullptr;
+	UE::Net::FIrisPackageMapExports* PackageMapExportsForWriting = nullptr;
 	UE::Net::FNetTokenResolveContext NetTokenResolveContext;
 };
