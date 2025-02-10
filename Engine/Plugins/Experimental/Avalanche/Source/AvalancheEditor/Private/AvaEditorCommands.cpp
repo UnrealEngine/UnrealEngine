@@ -322,6 +322,12 @@ void FAvaEditorCommands::RegisterToolsCommands()
 		, EUserInterfaceActionType::ToggleButton
 		, FInputChord());
 
+	UI_COMMAND(CycloramaTool
+		, "Cyclorama"
+		, "Create a cyclorama actor in the viewport."
+		, EUserInterfaceActionType::ToggleButton
+		, FInputChord());
+
 	FUICommandInfo::MakeCommandInfo(AsShared()
 		, MediaPlateTool
 		, TEXT("MediaPlateTool")

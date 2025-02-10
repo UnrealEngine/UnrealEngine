@@ -75,6 +75,7 @@ public:
 	TSharedPtr<FUICommandInfo> CylinderTool;
 	TSharedPtr<FUICommandInfo> ConeTool;
 	TSharedPtr<FUICommandInfo> PlaneTool;
+	TSharedPtr<FUICommandInfo> CycloramaTool;
 
 	TSharedPtr<FUICommandInfo> MediaPlateTool;
 

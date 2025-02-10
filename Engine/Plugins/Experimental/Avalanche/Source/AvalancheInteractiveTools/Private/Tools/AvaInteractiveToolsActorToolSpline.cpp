@@ -11,14 +11,12 @@ UAvaInteractiveToolsActorToolSpline::UAvaInteractiveToolsActorToolSpline()
 	ActorClass = AAvaSplineActor::StaticClass();
 }
 
-FName UAvaInteractiveToolsActorToolSpline::GetCategoryName()
+void UAvaInteractiveToolsActorToolSpline::OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule)
 {
-	return FAvalancheInteractiveToolsModule::CategoryNameActor;
-}
+	Super::OnRegisterTool(InAITModule);
 
-FAvaInteractiveToolsToolParameters UAvaInteractiveToolsActorToolSpline::GetToolParameters() const
-{
-	return {
+	FAvaInteractiveToolsToolParameters ToolParameters =
+	{
 		FAvaInteractiveToolsCommands::Get().Tool_Actor_Spline,
 		TEXT("Spline Actor Tool"),
 		5000,
@@ -29,4 +27,6 @@ FAvaInteractiveToolsToolParameters UAvaInteractiveToolsActorToolSpline::GetToolP
 			}),
 		ActorClass
 	};
+
+	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryNameActor, MoveTemp(ToolParameters));
 }

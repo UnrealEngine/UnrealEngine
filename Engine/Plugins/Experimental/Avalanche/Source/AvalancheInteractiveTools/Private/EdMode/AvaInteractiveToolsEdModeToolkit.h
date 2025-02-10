@@ -4,23 +4,29 @@
 
 #include "Toolkits/BaseToolkit.h"
 
+class UObject;
+struct FPropertyChangedEvent;
+
 class FAvaInteractiveToolsEdModeToolkit : public FModeToolkit
 {
 public:
 	FAvaInteractiveToolsEdModeToolkit();
 	virtual ~FAvaInteractiveToolsEdModeToolkit() override;
 
+	void SetViewportToolbarVisibility(bool bInShow);
+	bool GetViewportToolbarVisibility() const
+	{
+		return bViewportToolbarVisible;
+	}
+
+protected:
 	//~ Begin IToolkit
 	virtual FName GetToolkitFName() const override;
 	virtual FText GetBaseToolkitName() const override;
-	virtual TSharedPtr<class SWidget> GetInlineContent() const override;
 	//~ End IToolkit
 
 	//~ Begin FModeToolkit
 	virtual void Init(const TSharedPtr<IToolkitHost>& InitToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode) override;
-	virtual void GetToolPaletteNames(TArray<FName>& InPaletteName) const override;
-	virtual FText GetToolPaletteDisplayName(FName InPaletteName) const override;
-	virtual void OnToolPaletteChanged(FName InPaletteName) override;
 	virtual bool HasIntegratedToolPalettes() const override { return false; }
 	virtual bool HasExclusiveToolPalettes() const override { return false; }
 	virtual void OnToolStarted(UInteractiveToolManager* InManager, UInteractiveTool* InTool) override;
@@ -28,16 +34,17 @@ public:
 	virtual void InvokeUI() override;
 	//~ End FModeToolkit
 
-protected:
 	//~ Begin FModeToolkit
 	virtual void RequestModeUITabs() override;
 	//~ End FModeToolkit
 
 private:
-	TSharedPtr<SWidget> ToolkitWidget;
+	/** Creates an viewport overlay toolbar */
+	void MakeViewportOverlayToolbar();
 
-	/** A utility function to register the tool palettes with the ToolkitBuilder */
-	void RegisterPalettes();
+	void OnSettingsChanged(UObject* InSettings, FPropertyChangedEvent& InEvent);
+	void OnViewportChanged(TSharedPtr<IAssetViewport> InOldViewport, TSharedPtr<IAssetViewport> InNewViewport);
 
-	FText GetToolWarningText() const;
+	TSharedPtr<SWidget> ViewportToolbarWidget;
+	bool bViewportToolbarVisible = true;
 };

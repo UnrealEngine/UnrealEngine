@@ -11,14 +11,12 @@ UAvaShapesEditorShapeToolTorus::UAvaShapesEditorShapeToolTorus()
 	ShapeClass = UAvaShapeTorusDynamicMesh::StaticClass();
 }
 
-FName UAvaShapesEditorShapeToolTorus::GetCategoryName()
+void UAvaShapesEditorShapeToolTorus::OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule)
 {
-	return IAvalancheInteractiveToolsModule::CategoryName3D;
-}
+	Super::OnRegisterTool(InAITModule);
 
-FAvaInteractiveToolsToolParameters UAvaShapesEditorShapeToolTorus::GetToolParameters() const
-{
-	return {
+	FAvaInteractiveToolsToolParameters ToolParameters = 
+	{
 		FAvaShapesEditorCommands::Get().Tool_Shape_Torus,
 		TEXT("Parametric Torus Tool"),
 		4000,
@@ -30,6 +28,8 @@ FAvaInteractiveToolsToolParameters UAvaShapesEditorShapeToolTorus::GetToolParame
 		nullptr,
 		CreateFactory<UAvaShapeTorusDynamicMesh>()
 	};
+	
+	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName3D, MoveTemp(ToolParameters));
 }
 
 void UAvaShapesEditorShapeToolTorus::InitShape(UAvaShapeDynamicMeshBase* InShape) const

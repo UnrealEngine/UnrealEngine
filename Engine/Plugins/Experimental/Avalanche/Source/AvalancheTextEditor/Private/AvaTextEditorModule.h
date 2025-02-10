@@ -27,8 +27,6 @@ private:
 
 	void PostEngineInit();
 
-	void RegisterTools(IAvalancheInteractiveToolsModule* InModule);
-
 	void RegisterComponentVisualizers();
 
 	void RegisterCustomLayouts();

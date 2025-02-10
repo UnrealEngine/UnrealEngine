@@ -5,18 +5,19 @@
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "Editor.h"
+#include "Misc/Optional.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Templates/SharedPointer.h"
-#include "Tools/AvaInteractiveToolsToolPresetBase.h"
+#include "Textures/SlateIcon.h"
 
 class FName;
 class FUICommandInfo;
+class FText;
 class IAvalancheInteractiveToolsModule;
 class UEdMode;
 class UInteractiveToolBuilder;
 enum class EToolsContextScope;
-struct FSlateIcon;
 
 DECLARE_DELEGATE_RetVal_OneParam(UInteractiveToolBuilder*, FAvalancheInteractiveToolsCreateBuilder, UEdMode*)
 
@@ -28,7 +29,9 @@ struct FAvaInteractiveToolsToolParameters
 	FAvalancheInteractiveToolsCreateBuilder CreateBuilder;
 	TSubclassOf<AActor> FactoryClass = nullptr;
 	TObjectPtr<UActorFactory> Factory = nullptr;
-	TMap<FName, TSharedRef<FAvaInteractiveToolsToolPresetBase>> Presets;
+	TOptional<FText> Label;
+	TOptional<FText> Tooltip;
+	TOptional<FSlateIcon> Icon;
 };
 
 namespace UE::AvaInteractiveTools
@@ -45,6 +48,8 @@ public:
 	static const inline FName CategoryName2D = FName(TEXT("AvaTools2D"));
 	static const inline FName CategoryName3D = FName(TEXT("AvaTools3D"));
 	static const inline FName CategoryNameActor = FName(TEXT("AvaToolsActor"));
+	static const inline FName CategoryNameCloner = FName(TEXT("AvaToolsCloner"));
+	static const inline FName CategoryNameEffector = FName(TEXT("AvaToolsEffector"));
 
 	static IAvalancheInteractiveToolsModule& Get()
 	{
@@ -67,6 +72,14 @@ public:
 	virtual void RegisterTool(FName InCategory, FAvaInteractiveToolsToolParameters&& InToolParams) = 0;
 
 	virtual const TArray<FAvaInteractiveToolsToolParameters>* GetTools(FName InCategory) = 0;
+	
+	virtual const FAvaInteractiveToolsToolParameters* GetTool(const FString& InToolIdentifier) = 0;
+
+	virtual FName GetToolCategory(const FString& InToolIdentifier) = 0;
 
 	virtual bool HasActiveTool() const = 0;
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FToolEvent, const FString& /** ToolIdentifier */)
+	virtual FToolEvent::RegistrationType& OnToolActivation() = 0;
+	virtual FToolEvent::RegistrationType& OnToolDeactivation() = 0;
 };

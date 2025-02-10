@@ -40,6 +40,16 @@ bool UCEClonerLibrary::GetClonerLayoutName(TSubclassOf<UCEClonerLayoutBase> InLa
 	return !OutLayoutName.IsNone();
 }
 
+bool UCEClonerLibrary::GetClonerLayoutNames(TSet<FName>& OutLayoutNames)
+{
+	if (const UCEClonerSubsystem* ClonerSubsystem = UCEClonerSubsystem::Get())
+	{
+		OutLayoutNames = ClonerSubsystem->GetLayoutNames();
+	}
+
+	return !OutLayoutNames.IsEmpty();
+}
+
 bool UCEClonerLibrary::GetClonerLayoutClass(FName InLayoutName, TSubclassOf<UCEClonerLayoutBase>& OutLayoutClass)
 {
 	if (const UCEClonerSubsystem* ClonerSubsystem = UCEClonerSubsystem::Get())

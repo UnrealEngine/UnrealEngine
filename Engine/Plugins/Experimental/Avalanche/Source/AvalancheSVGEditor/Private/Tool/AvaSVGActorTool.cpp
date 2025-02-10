@@ -5,6 +5,7 @@
 #include "Builders/AvaInteractiveToolsToolBuilder.h"
 #include "Factories/SVGActorFactory.h"
 #include "SVGActor.h"
+#include "SVGImporter.h"
 #include "SVGImporterEditorCommands.h"
 
 UAvaSVGActorTool::UAvaSVGActorTool()
@@ -12,14 +13,15 @@ UAvaSVGActorTool::UAvaSVGActorTool()
 	ActorClass = ASVGActor::StaticClass();
 }
 
-FName UAvaSVGActorTool::GetCategoryName()
+void UAvaSVGActorTool::OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule)
 {
-	return IAvalancheInteractiveToolsModule::CategoryNameActor;
-}
+	Super::OnRegisterTool(InAITModule);
 
-FAvaInteractiveToolsToolParameters UAvaSVGActorTool::GetToolParameters() const
-{
-	return {
+	// Load svg module
+	FSVGImporterModule::Get();
+
+	FAvaInteractiveToolsToolParameters ToolParameters =
+	{
 		FSVGImporterEditorCommands::GetExternal().SpawnSVGActor,
 		TEXT("SVG Actor Tool"),
 		6000,
@@ -31,4 +33,6 @@ FAvaInteractiveToolsToolParameters UAvaSVGActorTool::GetToolParameters() const
 		ActorClass,
 		CreateActorFactory<USVGActorFactory>()
 	};
+
+	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryNameActor, MoveTemp(ToolParameters));
 }

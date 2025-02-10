@@ -2,33 +2,56 @@
 
 #include "AvaEffectorActorTool.h"
 #include "AvaEffectorsEditorCommands.h"
-#include "AvaInteractiveToolsSettings.h"
 #include "Builders/AvaInteractiveToolsToolBuilder.h"
 #include "Effector/CEEffectorActor.h"
 #include "Effector/CEEffectorActorFactory.h"
+#include "Effector/CEEffectorComponent.h"
 
 UAvaEffectorActorTool::UAvaEffectorActorTool()
 {
 	ActorClass = ACEEffectorActor::StaticClass();
 }
 
-FName UAvaEffectorActorTool::GetCategoryName()
+void UAvaEffectorActorTool::OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule)
 {
-	return IAvalancheInteractiveToolsModule::CategoryNameActor;
+	Super::OnRegisterTool(InAITModule);
+
+	// Register commands here, subsystem is init
+	FAvaEffectorsEditorCommands::Register();
+
+	const FString ToolIdentifier = TEXT("Effector Actor Tool ");
+	for (const TPair<FName, TSharedPtr<FUICommandInfo>>& EffectorCommandPair : FAvaEffectorsEditorCommands::Get().Tool_Actor_Effectors)
+	{
+		FAvaInteractiveToolsToolParameters ToolParameters =
+		{
+			EffectorCommandPair.Value,
+			ToolIdentifier + EffectorCommandPair.Key.ToString(),
+			4000,
+			FAvalancheInteractiveToolsCreateBuilder::CreateLambda(
+				[](UEdMode* InEdMode)
+				{
+					return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaEffectorActorTool>(InEdMode);
+				}),
+			ActorClass,
+			CreateActorFactory<UCEEffectorActorFactory>(),
+			FText::FromString(EffectorCommandPair.Key.ToString()),
+		};
+
+		InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryNameEffector, MoveTemp(ToolParameters));
+	}
 }
 
-FAvaInteractiveToolsToolParameters UAvaEffectorActorTool::GetToolParameters() const
+void UAvaEffectorActorTool::OnActorSpawned(AActor* InActor)
 {
-	return {
-		FAvaEffectorsEditorCommands::Get().Tool_Actor_Effector,
-		TEXT("Effector Actor Tool"),
-		4000,
-		FAvalancheInteractiveToolsCreateBuilder::CreateLambda(
-			[](UEdMode* InEdMode)
-			{
-				return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaEffectorActorTool>(InEdMode);
-			}),
-		ActorClass,
-		CreateActorFactory<UCEEffectorActorFactory>()
-	};
+	Super::OnActorSpawned(InActor);
+
+	if (const ACEEffectorActor* EffectorActor = Cast<ACEEffectorActor>(InActor))
+	{
+		const FAvaInteractiveToolsToolParameters* ActiveTool = GetActiveToolParameters();
+
+		if (ActiveTool && ActiveTool->Label.IsSet())
+		{
+			EffectorActor->GetEffectorComponent()->SetTypeName(FName(ActiveTool->Label.GetValue().ToString()));
+		}
+	}
 }

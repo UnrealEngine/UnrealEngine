@@ -19,10 +19,7 @@ void FAvaInteractiveToolsCommands::RegisterCommands()
 {
 	RegisterEdModeCommands();
 	RegisterCategoryCommands();
-	Register2DCommands();
-	Register3DCommands();
 	RegisterActorCommands();
-	RegisterLayoutCommands();
 }
 
 void FAvaInteractiveToolsCommands::RegisterEdModeCommands()
@@ -32,6 +29,20 @@ void FAvaInteractiveToolsCommands::RegisterEdModeCommands()
 		, "Cancel the active Tool"
 		, EUserInterfaceActionType::Button
 		, FInputChord(EKeys::Escape)
+	);
+
+	UI_COMMAND(ToggleViewportToolbar
+		, "Toggle Toolbar"
+		, "Toggle viewport overlay toolbar visibility"
+		, EUserInterfaceActionType::ToggleButton
+		, FInputChord(EModifierKey::Control, EKeys::T)
+	);
+	
+	UI_COMMAND(OpenViewportToolbarSettings
+		, "Toolbar Settings"
+		, "Opens editor toolbar settings"
+		, EUserInterfaceActionType::Button
+		, FInputChord()
 	);
 }
 
@@ -54,20 +65,18 @@ void FAvaInteractiveToolsCommands::RegisterCategoryCommands()
 		, "Tools for creating Actors in the viewport."
 		, EUserInterfaceActionType::ToggleButton
 		, FInputChord());
-
-	UI_COMMAND(Category_Layout
-		, "Layout Helpers"
-		, "Tools for creating Layout Helpers in the viewport."
+	
+	UI_COMMAND(Category_Cloner
+		, "Cloners"
+		, "Tools for creating cloners in the viewport."
 		, EUserInterfaceActionType::ToggleButton
 		, FInputChord());
-}
 
-void FAvaInteractiveToolsCommands::Register2DCommands()
-{
-}
-
-void FAvaInteractiveToolsCommands::Register3DCommands()
-{
+	UI_COMMAND(Category_Effector
+		, "Effectors"
+		, "Tools for creating effectors in the viewport."
+		, EUserInterfaceActionType::ToggleButton
+		, FInputChord());
 }
 
 void FAvaInteractiveToolsCommands::RegisterActorCommands()
@@ -83,10 +92,6 @@ void FAvaInteractiveToolsCommands::RegisterActorCommands()
 		, "Create a Spline Actor in the viewport."
 		, EUserInterfaceActionType::ToggleButton
 		, FInputChord());
-}
-
-void FAvaInteractiveToolsCommands::RegisterLayoutCommands()
-{
 }
 
 #undef LOCTEXT_NAMESPACE

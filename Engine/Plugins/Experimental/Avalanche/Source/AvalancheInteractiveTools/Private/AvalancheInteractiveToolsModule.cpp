@@ -3,13 +3,11 @@
 #include "AvalancheInteractiveToolsModule.h"
 #include "AvaInteractiveToolsCommands.h"
 #include "AvaInteractiveToolsDelegates.h"
-#include "AvaInteractiveToolsSettings.h"
 #include "Builders/AvaInteractiveToolsActorToolBuilder.h"
 #include "Interfaces/IPluginManager.h"
 #include "IPlacementModeModule.h"
 #include "Styling/SlateIconFinder.h"
-#include "Tools/AvaInteractiveToolsActorToolNull.h"
-#include "Tools/AvaInteractiveToolsActorToolSpline.h"
+#include "UObject/UObjectIterator.h"
 
 #define LOCTEXT_NAMESPACE "AvalancheInteractiveTools"
 
@@ -23,7 +21,6 @@ namespace UE::AvaInteractiveTools::Private
 void FAvalancheInteractiveToolsModule::StartupModule()
 {
 	FAvaInteractiveToolsCommands::Register();
-	bHasActiveTool = false;
 
 	if (IPluginManager::Get().GetLastCompletedLoadingPhase() >= ELoadingPhase::PostEngineInit)
 	{
@@ -127,9 +124,41 @@ const TArray<FAvaInteractiveToolsToolParameters>* FAvalancheInteractiveToolsModu
 	return Tools.Find(InCategory);
 }
 
+const FAvaInteractiveToolsToolParameters* FAvalancheInteractiveToolsModule::GetTool(const FString& InToolIdentifier)
+{
+	for (const TPair<FName, TArray<FAvaInteractiveToolsToolParameters>>& CategoryPair : Tools)
+	{
+		for (const FAvaInteractiveToolsToolParameters& ToolParams : CategoryPair.Value)
+		{
+			if (ToolParams.ToolIdentifier.Equals(InToolIdentifier))
+			{
+				return &ToolParams;
+			}
+		}
+	}
+
+	return nullptr;
+}
+
+FName FAvalancheInteractiveToolsModule::GetToolCategory(const FString& InToolIdentifier)
+{
+	for (const TPair<FName, TArray<FAvaInteractiveToolsToolParameters>>& CategoryPair : Tools)
+	{
+		for (const FAvaInteractiveToolsToolParameters& ToolParams : CategoryPair.Value)
+		{
+			if (ToolParams.ToolIdentifier.Equals(InToolIdentifier))
+			{
+				return CategoryPair.Key;
+			}
+		}
+	}
+
+	return NAME_None;
+}
+
 bool FAvalancheInteractiveToolsModule::HasActiveTool() const
 {
-	return bHasActiveTool;
+	return ActiveToolIdentifier.IsSet();
 }
 
 void FAvalancheInteractiveToolsModule::AddReferencedObjects(FReferenceCollector& InCollector)
@@ -152,14 +181,24 @@ FString FAvalancheInteractiveToolsModule::GetReferencerName() const
 	return ReferencerName;
 }
 
-void FAvalancheInteractiveToolsModule::OnToolActivated()
+void FAvalancheInteractiveToolsModule::OnToolActivated(const FString& InToolIdentifier)
 {
-	bHasActiveTool = true;
+	ActiveToolIdentifier = InToolIdentifier;
+	OnToolActivationDelegate.Broadcast(InToolIdentifier);
 }
 
 void FAvalancheInteractiveToolsModule::OnToolDeactivated()
 {
-	bHasActiveTool = false;
+	if (HasActiveTool())
+	{
+		OnToolDeactivationDelegate.Broadcast(ActiveToolIdentifier.GetValue());
+		ActiveToolIdentifier.Reset();
+	}
+}
+
+FString FAvalancheInteractiveToolsModule::GetActiveToolIdentifier() const
+{
+	return ActiveToolIdentifier.IsSet() ? ActiveToolIdentifier.GetValue() : FString();
 }
 
 void FAvalancheInteractiveToolsModule::OnPostEngineInit()
@@ -201,21 +240,40 @@ void FAvalancheInteractiveToolsModule::BroadcastRegisterCategories()
 
 void FAvalancheInteractiveToolsModule::RegisterDefaultCategories()
 {
-	RegisterCategory(CategoryName2D,     FAvaInteractiveToolsCommands::Get().Category_2D, 41);
-	RegisterCategory(CategoryName3D,     FAvaInteractiveToolsCommands::Get().Category_3D, 42);
-	RegisterCategory(CategoryNameActor,  FAvaInteractiveToolsCommands::Get().Category_Actor, 43);
+	RegisterCategory(CategoryName2D, FAvaInteractiveToolsCommands::Get().Category_2D, 41);
+	RegisterCategory(CategoryName3D, FAvaInteractiveToolsCommands::Get().Category_3D, 42);
+	RegisterCategory(CategoryNameActor, FAvaInteractiveToolsCommands::Get().Category_Actor, 43);
+	RegisterCategory(CategoryNameCloner, FAvaInteractiveToolsCommands::Get().Category_Cloner, 44);
+	RegisterCategory(CategoryNameEffector, FAvaInteractiveToolsCommands::Get().Category_Effector, 45);
+}
+
+void FAvalancheInteractiveToolsModule::RegisterAutoRegisterTools()
+{
+	for (const UClass* const Class : TObjectRange<UClass>())
+	{
+		if (!Class->IsChildOf(UAvaInteractiveToolsToolBase::StaticClass())
+			|| Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+		{
+			continue;
+		}
+
+		UAvaInteractiveToolsToolBase* ToolCDO = Class->GetDefaultObject<UAvaInteractiveToolsToolBase>();
+
+		if (!ToolCDO || !ToolCDO->ShouldAutoRegister())
+		{
+			continue;
+		}
+
+		ToolCDO->OnRegisterTool(this);
+
+		UE_LOG(LogAvaInteractiveTools, Log, TEXT("Tool %s auto registered"), *Class->GetName())
+	}
 }
 
 void FAvalancheInteractiveToolsModule::BroadcastRegisterTools()
 {
-	RegisterDefaultTools();
+	RegisterAutoRegisterTools();
 	FAvaInteractiveToolsDelegates::GetRegisterToolsDelegate().Broadcast(this);
-}
-
-void FAvalancheInteractiveToolsModule::RegisterDefaultTools()
-{
-	RegisterTool(CategoryNameActor, GetDefault<UAvaInteractiveToolsActorToolNull>()->GetToolParameters());
-	RegisterTool(CategoryNameActor, GetDefault<UAvaInteractiveToolsActorToolSpline>()->GetToolParameters());
 }
 
 void FAvalancheInteractiveToolsModule::OnPlacementCategoryRefreshed(FName InCategory)
@@ -279,9 +337,15 @@ void FAvalancheInteractiveToolsModule::OnPlacementCategoryRefreshed(FName InCate
 		PlaceableItem->DisplayName = Tool.UICommand->GetLabel();
 		PlaceableItem->NativeName = Tool.ToolIdentifier;
 
-		if (FSlateIconFinder::FindIcon(Tool.UICommand->GetCommandName()).IsSet())
+		const FName IconName(Tool.UICommand->GetBindingContext().ToString() + TEXT(".") + Tool.UICommand->GetCommandName().ToString());
+		if (FSlateIconFinder::FindIcon(IconName).IsSet())
 		{
-			PlaceableItem->ClassThumbnailBrushOverride = Tool.UICommand->GetCommandName();
+			PlaceableItem->ClassThumbnailBrushOverride = IconName;
+			PlaceableItem->bAlwaysUseGenericThumbnail = false;
+		}
+		else if (Tool.UICommand->GetIcon().IsSet())
+		{
+			PlaceableItem->ClassThumbnailBrushOverride = Tool.UICommand->GetIcon().GetStyleName();
 			PlaceableItem->bAlwaysUseGenericThumbnail = false;
 		}
 

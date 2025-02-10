@@ -2,6 +2,9 @@
 
 #include "AvaEffectorsEditorCommands.h"
 #include "AvaEffectorsEditorStyle.h"
+#include "Styling/SlateIconFinder.h"
+#include "Utilities/CEClonerLibrary.h"
+#include "Utilities/CEEffectorLibrary.h"
 
 #define LOCTEXT_NAMESPACE "AvaEffectorsEditorCommands"
 
@@ -17,17 +20,43 @@ FAvaEffectorsEditorCommands::FAvaEffectorsEditorCommands()
 
 void FAvaEffectorsEditorCommands::RegisterCommands()
 {
-	UI_COMMAND(Tool_Actor_Effector
-		, "Effector Actor"
-		, "Create an Effector Actor in the viewport."
-		, EUserInterfaceActionType::ToggleButton
-		, FInputChord());
+	TSet<FName> TypeNames;
+	UCEEffectorLibrary::GetEffectorTypeNames(TypeNames);
 
-	UI_COMMAND(Tool_Actor_Cloner
-		, "Cloner Actor"
-		, "Create a Cloner Actor in the viewport."
-		, EUserInterfaceActionType::ToggleButton
-		, FInputChord());
+	for (FName TypeName : TypeNames)
+	{
+		TSharedPtr<FUICommandInfo>& TypeCommand = Tool_Actor_Effectors.FindOrAdd(TypeName);
+
+		FUICommandInfo::MakeCommandInfo(
+			AsShared(),
+			TypeCommand,
+			TypeName,
+			FText::FromName(TypeName),
+			LOCTEXT("EffectorCommandTooltip", "Create a Effector Actor in the viewport."),
+			FSlateIconFinder::FindIcon(TEXT("AvaEffectorsEditor.Tool_Actor_Effector")),
+			EUserInterfaceActionType::ToggleButton,
+			FInputChord()
+		);
+	}
+
+	TSet<FName> LayoutNames;
+	UCEClonerLibrary::GetClonerLayoutNames(LayoutNames);
+
+	for (FName LayoutName : LayoutNames)
+	{
+		TSharedPtr<FUICommandInfo>& LayoutCommand = Tool_Actor_Cloners.FindOrAdd(LayoutName);
+
+		FUICommandInfo::MakeCommandInfo(
+			AsShared(),
+			LayoutCommand,
+			LayoutName,
+			FText::FromName(LayoutName),
+			LOCTEXT("ClonerCommandTooltip", "Create a Cloner Actor in the viewport."),
+			FSlateIconFinder::FindIcon(TEXT("AvaEffectorsEditor.Tool_Actor_Cloner")),
+			EUserInterfaceActionType::ToggleButton,
+			FInputChord()
+		);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

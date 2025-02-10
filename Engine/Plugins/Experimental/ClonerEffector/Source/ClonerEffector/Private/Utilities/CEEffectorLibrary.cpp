@@ -34,6 +34,14 @@ void UCEEffectorLibrary::GetEffectorTypeClasses(TSet<TSubclassOf<UCEEffectorType
 	}
 }
 
+void UCEEffectorLibrary::GetEffectorTypeNames(TSet<FName>& OutTypeNames)
+{
+	if (const UCEEffectorSubsystem* EffectorSubsystem = UCEEffectorSubsystem::Get())
+	{
+		OutTypeNames = EffectorSubsystem->GetExtensionNames<UCEEffectorTypeBase>();
+	}
+}
+
 void UCEEffectorLibrary::GetEffectorEffectClasses(TSet<TSubclassOf<UCEEffectorEffectBase>>& OutEffectClasses)
 {
 	OutEffectClasses.Empty();

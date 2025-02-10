@@ -21,7 +21,7 @@ public:
 	UAvaInteractiveToolsStaticMeshActorTool();
 
 	//~ Begin UAvaInteractiveToolsToolBase
-	virtual FAvaInteractiveToolsToolParameters GetToolParameters() const override;
+	virtual void OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule) override;
 	//~ End UAvaInteractiveToolsToolBase
 
 protected:
@@ -30,6 +30,6 @@ protected:
 
 	//~ Begin UAvaInteractiveToolsToolBase
 	virtual AActor* SpawnActor(TSubclassOf<AActor> InActorClass, EAvaViewportStatus InViewportStatus,
-		const FVector2f& InViewportPosition, bool bInPreview, FString* InActorLabelOverride = nullptr) const override;
+		const FVector2f& InViewportPosition, bool bInPreview, FString* InActorLabelOverride = nullptr) override;
 	//~ End UAvaInteractiveToolsToolBase
 };

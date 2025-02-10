@@ -14,7 +14,7 @@ public:
 	UAvaClonerActorTool();
 
 	//~ Begin UAvaInteractiveToolsToolBase
-	virtual FName GetCategoryName() override;
-	virtual FAvaInteractiveToolsToolParameters GetToolParameters() const override;
+	virtual void OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule) override;
+	virtual void OnActorSpawned(AActor* InActor) override;
 	//~ End UAvaInteractiveToolsToolBase
 };

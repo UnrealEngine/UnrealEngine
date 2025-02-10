@@ -12,40 +12,19 @@
 #include "SVGImporter.h"
 #include "SVGShapesParentActor.h"
 #include "Subsystems/ActorModifierCoreSubsystem.h"
-#include "Tool/AvaSVGActorTool.h"
 
 #define LOCTEXT_NAMESPACE "AvalancheSVGEditorModule"
 
 void FAvaSVGEditorModule::StartupModule()
 {
-	FAvaInteractiveToolsDelegates::GetRegisterToolsDelegate().AddRaw(this, &FAvaSVGEditorModule::RegisterTools);
-
 	USVGEngineSubsystem::OnSVGActorSplit().BindRaw(this, &FAvaSVGEditorModule::OnSVGActorSplit);
 	USVGEngineSubsystem::OnSVGShapesUpdated().BindRaw(this, &FAvaSVGEditorModule::OnSVGShapesUpdated);
 }
 
 void FAvaSVGEditorModule::ShutdownModule()
 {
-	FAvaInteractiveToolsDelegates::GetRegisterToolsDelegate().RemoveAll(this);
-
 	USVGEngineSubsystem::OnSVGActorSplit().Unbind();
 	USVGEngineSubsystem::OnSVGShapesUpdated().Unbind();
-}
-
-void FAvaSVGEditorModule::RegisterTools(IAvalancheInteractiveToolsModule* InModule)
-{
-	if (!InModule)
-	{
-		return;
-	}
-
-	// Load svg module
-	FSVGImporterModule::Get();
-
-	InModule->RegisterTool(
-		IAvalancheInteractiveToolsModule::Get().CategoryNameActor,
-		GetDefault<UAvaSVGActorTool>()->GetToolParameters()
-	);
 }
 
 void FAvaSVGEditorModule::OnSVGActorSplit(ASVGShapesParentActor* InSVGShapesParent)

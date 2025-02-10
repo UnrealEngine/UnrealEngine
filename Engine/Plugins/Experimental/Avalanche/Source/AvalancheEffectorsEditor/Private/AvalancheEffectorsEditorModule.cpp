@@ -3,13 +3,10 @@
 #include "AvalancheEffectorsEditorModule.h"
 #include "AvaEffectorsEditorCommands.h"
 #include "AvaEffectorsEditorStyle.h"
-#include "AvaInteractiveToolsDelegates.h"
-#include "Cloner/AvaClonerActorTool.h"
 #include "Cloner/AvaClonerActorVis.h"
 #include "Cloner/AvaClonerEditorOutlinerContextMenu.h"
 #include "Cloner/CEClonerComponent.h"
 #include "ComponentVisualizers.h"
-#include "Effector/AvaEffectorActorTool.h"
 #include "Effector/AvaEffectorActorVis.h"
 #include "Effector/AvaEffectorEditorOutlinerContextMenu.h"
 #include "Effector/CEEffectorComponent.h"
@@ -23,10 +20,6 @@ void FAvalancheEffectorsEditorModule::StartupModule()
 {
 	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FAvalancheEffectorsEditorModule::PostEngineInit);
 
-	FAvaEffectorsEditorCommands::Register();
-
-	FAvaInteractiveToolsDelegates::GetRegisterToolsDelegate().AddRaw(this, &FAvalancheEffectorsEditorModule::RegisterTools);
-
 	RegisterOutlinerItems();
 }
 
@@ -35,8 +28,6 @@ void FAvalancheEffectorsEditorModule::ShutdownModule()
 	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 
 	FAvaEffectorsEditorCommands::Unregister();
-
-	FAvaInteractiveToolsDelegates::GetRegisterToolsDelegate().RemoveAll(this);
 
 	UnregisterOutlinerItems();
 }
@@ -47,19 +38,6 @@ void FAvalancheEffectorsEditorModule::PostEngineInit()
 	{
 		RegisterComponentVisualizers();
 	}
-}
-
-void FAvalancheEffectorsEditorModule::RegisterTools(IAvalancheInteractiveToolsModule* InModule)
-{
-	InModule->RegisterTool(
-		IAvalancheInteractiveToolsModule::Get().CategoryNameActor,
-		GetDefault<UAvaEffectorActorTool>()->GetToolParameters()
-	);
-
-	InModule->RegisterTool(
-		IAvalancheInteractiveToolsModule::Get().CategoryNameActor,
-		GetDefault<UAvaClonerActorTool>()->GetToolParameters()
-	);
 }
 
 void FAvalancheEffectorsEditorModule::RegisterComponentVisualizers()

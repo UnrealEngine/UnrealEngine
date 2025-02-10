@@ -1,13 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AvaInteractiveToolsEdModeToolkit.h"
+
+#include "AvaInteractiveToolsCommands.h"
 #include "AvaInteractiveToolsEdMode.h"
-#include "AvalancheInteractiveToolsModule.h"
+#include "AvaInteractiveToolsSettings.h"
+#include "AvaInteractiveToolsStyle.h"
 #include "IAvalancheInteractiveToolsModule.h"
-#include "Toolkits/AssetEditorModeUILayer.h"
 #include "Tools/UEdMode.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/SAvaInteractiveToolsToolbarCategoryButton.h"
 
 #define LOCTEXT_NAMESPACE "AvaInteractiveToolsEdModeToolkit"
 
@@ -18,6 +21,15 @@ FAvaInteractiveToolsEdModeToolkit::FAvaInteractiveToolsEdModeToolkit()
 
 FAvaInteractiveToolsEdModeToolkit::~FAvaInteractiveToolsEdModeToolkit()
 {
+	if (ToolkitHost.IsValid())
+	{
+		GetToolkitHost()->RemoveViewportOverlayWidget(ViewportToolbarWidget.ToSharedRef());
+	}
+}
+
+void FAvaInteractiveToolsEdModeToolkit::SetViewportToolbarVisibility(bool bInShow)
+{
+	bViewportToolbarVisible = bInShow;
 }
 
 FName FAvaInteractiveToolsEdModeToolkit::GetToolkitFName() const
@@ -31,56 +43,11 @@ FText FAvaInteractiveToolsEdModeToolkit::GetBaseToolkitName() const
 	return LOCTEXT("DisplayName", "AvaInteractiveToolsEdMode Tool");
 }
 
-TSharedPtr<SWidget> FAvaInteractiveToolsEdModeToolkit::GetInlineContent() const
-{
-	return SNew(SVerticalBox)
-		+ SVerticalBox::Slot()
-		.FillHeight(1.0f)
-		.VAlign(VAlign_Fill)
-		[
-			ToolkitWidget.ToSharedRef()
-		];
-}
-
 void FAvaInteractiveToolsEdModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode)
 {
 	FModeToolkit::Init(InitToolkitHost, InOwningMode);
 
-	RegisterPalettes();
-
-	SAssignNew(ToolkitWidget, SBorder)
-		.HAlign(HAlign_Fill)
-		.Padding(0)
-		.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-		[
-			ToolkitBuilder->GenerateWidget()->AsShared()
-		];
-}
-
-void FAvaInteractiveToolsEdModeToolkit::GetToolPaletteNames(TArray<FName>& InPaletteName) const
-{
-	const TMap<FName, TSharedPtr<FUICommandInfo>>& Categories = IAvalancheInteractiveToolsModule::Get().GetCategories();
-	Categories.GetKeys(InPaletteName);
-}
-
-FText FAvaInteractiveToolsEdModeToolkit::GetToolPaletteDisplayName(FName InPaletteName) const
-{
-	const TMap<FName, TSharedPtr<FUICommandInfo>>& Categories = IAvalancheInteractiveToolsModule::Get().GetCategories();
-
-	if (const TSharedPtr<FUICommandInfo>* CommandInfo = Categories.Find(InPaletteName))
-	{
-		return CommandInfo->Get()->GetLabel();
-	}
-
-	return FText::FromName(InPaletteName);
-}
-
-void FAvaInteractiveToolsEdModeToolkit::OnToolPaletteChanged(FName InPaletteName)
-{
-	if (UAvaInteractiveToolsEdMode* AvaInteractiveToolsEdMode = Cast<UAvaInteractiveToolsEdMode>(GetScriptableEditorMode().Get()))
-	{
-		AvaInteractiveToolsEdMode->OnToolPaletteChanged(InPaletteName);
-	}
+	MakeViewportOverlayToolbar();
 }
 
 void FAvaInteractiveToolsEdModeToolkit::OnToolStarted(UInteractiveToolManager* InManager, UInteractiveTool* InTool)
@@ -95,106 +62,139 @@ void FAvaInteractiveToolsEdModeToolkit::OnToolEnded(UInteractiveToolManager* InM
 
 void FAvaInteractiveToolsEdModeToolkit::InvokeUI()
 {
-	FModeToolkit::InvokeUI();
-
-	InlineContentHolder->SetContent(GetInlineContent().ToSharedRef());
+	// Nothing
 }
 
 void FAvaInteractiveToolsEdModeToolkit::RequestModeUITabs()
 {
-	if (const TSharedPtr<FAssetEditorModeUILayer> ModeUILayerPtr = ModeUILayer.Pin())
-	{
-		PrimaryTabInfo.OnSpawnTab = FOnSpawnTab::CreateSP(SharedThis(this), &FAvaInteractiveToolsEdModeToolkit::CreatePrimaryModePanel);
-		PrimaryTabInfo.TabLabel = LOCTEXT("MotionDesignToolboxTab", "Motion Design");
-		PrimaryTabInfo.TabTooltip = LOCTEXT("MotionDesignToolboxTabTooltipText", "Opens the Motion Design tab.");
-		ModeUILayerPtr->SetModePanelInfo(UAssetEditorUISubsystem::TopLeftTabID, PrimaryTabInfo);
-
-		if (!HasIntegratedToolPalettes() && !HasToolkitBuilder())
-		{
-			ToolbarInfo.OnSpawnTab = FOnSpawnTab::CreateSP(SharedThis(this), &FAvaInteractiveToolsEdModeToolkit::MakeModeToolbarTab);
-			ToolbarInfo.TabLabel = LOCTEXT("MotionDesignToolbarTab", "Motion Design Toolbar");
-			ToolbarInfo.TabTooltip = LOCTEXT("MotionDesignToolbarTabTooltipText", "Opens the toolbar for the Motion Design toolbox.");
-			ModeUILayerPtr->SetModePanelInfo(UAssetEditorUISubsystem::VerticalToolbarID, ToolbarInfo);
-		}
-	}
+	// Nothing
 }
 
-void FAvaInteractiveToolsEdModeToolkit::RegisterPalettes()
+void FAvaInteractiveToolsEdModeToolkit::MakeViewportOverlayToolbar()
 {
-	UAvaInteractiveToolsEdMode* AvaInteractiveToolsMode = Cast<UAvaInteractiveToolsEdMode>(GetScriptableEditorMode().Get());
+	if (ViewportToolbarWidget.IsValid())
+	{
+		GetToolkitHost()->RemoveViewportOverlayWidget(ViewportToolbarWidget.ToSharedRef());
+		ViewportToolbarWidget.Reset();
+	}
 
-	ModeDetailsView->SetIsPropertyVisibleDelegate(
-		FIsPropertyVisible::CreateLambda(
-			[](const FPropertyAndParent& InPropertyAndParent) -> bool
+	UAvaInteractiveToolsSettings* Settings = UAvaInteractiveToolsSettings::Get();
+
+	if (!Settings)
+	{
+		return;
+	}
+
+	// When switching editor settings, update widget
+	Settings->OnSettingChanged().RemoveAll(this);
+	Settings->OnSettingChanged().AddSP(this, &FAvaInteractiveToolsEdModeToolkit::OnSettingsChanged);
+
+	if (Settings->ViewportToolbarPosition == EAvaInteractiveToolsViewportToolbarPosition::None)
+	{
+		return;
+	}
+
+	// When switching viewport, overlay is reset
+	GetToolkitHost()->OnActiveViewportChanged().RemoveAll(this);
+	GetToolkitHost()->OnActiveViewportChanged().AddSP(this, &FAvaInteractiveToolsEdModeToolkit::OnViewportChanged);
+
+	const TSharedRef<FUICommandList> ToolkitCommandList = GetToolkitCommands();
+
+	auto SetupToolbar = [&ToolkitCommandList, &Settings](FToolBarBuilder& InToolbarBuilder)
+	{
+		InToolbarBuilder.SetLabelVisibility(EVisibility::Collapsed);
+		InToolbarBuilder.SetStyle(&FAvaInteractiveToolsStyle::Get(), "ViewportToolbar");
+		for (const TPair<FName, TSharedPtr<FUICommandInfo>>& Category : IAvalancheInteractiveToolsModule::Get().GetCategories())
+		{
+			if (!Category.Value.IsValid())
 			{
-				static const FString Material = FString(TEXT("Material"));
-				static const FName Category = FName(TEXT("Category"));
-				const FString CategoryMeta = InPropertyAndParent.Property.GetMetaData(Category);
-				return CategoryMeta != Material;
+				continue;
 			}
-	));
 
-	ToolkitSections = MakeShared<FToolkitSections>();
-	//ToolkitSections->DetailsView = ModeDetailsView;
+			InToolbarBuilder.AddWidget(
+				SNew(SAvaInteractiveToolsToolbarCategoryButton)
+				.CommandList(ToolkitCommandList)
+				.ShowLabel(Settings->bViewportToolbarLabelEnabled)
+				.Category(Category.Key)
+			);
+		}
 
-	ToolkitSections->ToolWarningArea = SNew(STextBlock)
-		.Text(this, &FAvaInteractiveToolsEdModeToolkit::GetToolWarningText)
-		.AutoWrapText(true);
+		InToolbarBuilder.AddSeparator();
+		InToolbarBuilder.AddToolBarButton(FAvaInteractiveToolsCommands::Get().ToggleViewportToolbar);
+		InToolbarBuilder.AddToolBarButton(FAvaInteractiveToolsCommands::Get().OpenViewportToolbarSettings);
+	};
+
+	TSharedPtr<SWidget> ToolbarWidget;
+	EHorizontalAlignment HAlign;
+	EVerticalAlignment VAlign;
+	if (Settings->ViewportToolbarPosition == EAvaInteractiveToolsViewportToolbarPosition::Bottom
+		|| Settings->ViewportToolbarPosition == EAvaInteractiveToolsViewportToolbarPosition::Top)
+	{
+		FSlimHorizontalToolBarBuilder ToolbarBuilder(
+			ToolkitCommandList,
+			FMultiBoxCustomization::None,
+			TSharedPtr<FExtender>(),
+			/** ForceSmallIcon */false);
+
+		SetupToolbar(ToolbarBuilder);
+		ToolbarWidget = ToolbarBuilder.MakeWidget();
 		
-	ToolkitBuilder = MakeShared<FToolkitBuilder>(
-		AvaInteractiveToolsMode->GetModeInfo().ToolbarCustomizationName,
-		GetToolkitCommands(),
-		ToolkitSections);
-
-	const TMap<FName, TSharedPtr<FUICommandInfo>>& Categories = IAvalancheInteractiveToolsModule::Get().GetCategories();
-	TSharedPtr<FUICommandInfo> FirstCategoryCommand = nullptr;
-
-	for (const TPair<FName, TSharedPtr<FUICommandInfo>>& Category : Categories)
+		HAlign = HAlign_Center;
+		VAlign = Settings->ViewportToolbarPosition == EAvaInteractiveToolsViewportToolbarPosition::Bottom ? VAlign_Bottom : VAlign_Top;
+	}
+	else
 	{
-		if (Category.Value.IsValid())
+		FVerticalToolBarBuilder ToolbarBuilder(
+			ToolkitCommandList,
+			FMultiBoxCustomization::None,
+			TSharedPtr<FExtender>(),
+			/** ForceSmallIcon */false);
+
+		SetupToolbar(ToolbarBuilder);
+		ToolbarWidget = ToolbarBuilder.MakeWidget();
+
+		HAlign = Settings->ViewportToolbarPosition == EAvaInteractiveToolsViewportToolbarPosition::Left ? HAlign_Left : HAlign_Right;
+		VAlign = VAlign_Center;
+	}
+
+	SAssignNew(ViewportToolbarWidget, SBorder)
+		.HAlign(HAlign)
+		.VAlign(VAlign)
+		.BorderBackgroundColor(FSlateColor(EStyleColor::Panel))
+		.Padding(0.f)
+		[
+			SNew(SBox)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.Padding(5.f)
+			[
+				ToolbarWidget.ToSharedRef()
+			]
+		];
+
+	ViewportToolbarWidget->SetVisibility(TAttribute<EVisibility>::CreateLambda([this]()
+	{
+		// Only show when motion design mode is selected
+		if (UAvaInteractiveToolsEdMode* AvaMode = Cast<UAvaInteractiveToolsEdMode>(GetScriptableEditorMode()))
 		{
-			TArray<TSharedPtr<FUICommandInfo>> CategoryCommands;
-			const TArray<FAvaInteractiveToolsToolParameters>* ToolList = IAvalancheInteractiveToolsModule::Get().GetTools(Category.Key);
-
-			if (ToolList)
-			{
-				for (const FAvaInteractiveToolsToolParameters& Tool : *ToolList)
-				{
-					if (Tool.UICommand.IsValid())
-					{
-						CategoryCommands.Add(Tool.UICommand);
-					}
-				}
-			}
-
-			if (CategoryCommands.IsEmpty() == false)
-			{
-				ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Category.Value.ToSharedRef(), CategoryCommands));
-
-				if (FirstCategoryCommand.IsValid() == false)
-				{
-					FirstCategoryCommand = Category.Value;
-				}
-			}
+			// to avoid affecting other viewport overlay buttons
+			return bViewportToolbarVisible ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
 		}
-	}
 
-	if (FirstCategoryCommand.IsValid())
-	{
-		ToolkitBuilder->SetActivePaletteOnLoad(FirstCategoryCommand.Get());
-	}
+		return EVisibility::Collapsed;
+	}));
 
-	ToolkitBuilder->UpdateWidget();
+	GetToolkitHost()->AddViewportOverlayWidget(ViewportToolbarWidget.ToSharedRef());
 }
 
-FText FAvaInteractiveToolsEdModeToolkit::GetToolWarningText() const
+void FAvaInteractiveToolsEdModeToolkit::OnSettingsChanged(UObject* InSettings, FPropertyChangedEvent& InEvent)
 {
-	static const FText ToolActive = LOCTEXT("ActiveToolWarning", "Tool Active.\n\nSelect the tool again to perform the default action (if supported). This will spawn a predefined actor in the middle of the viewport.\n\nRight click or press escape to cancel.");
-	static const FText ToolInactive = LOCTEXT("InactiveToolWarning", "Select a tool to start drawing.\n\nShift click will show tool presets, if available.");
+	MakeViewportOverlayToolbar();
+}
 
-	return FAvalancheInteractiveToolsModule::Get().HasActiveTool()
-		? ToolActive
-		: ToolInactive;
+void FAvaInteractiveToolsEdModeToolkit::OnViewportChanged(TSharedPtr<IAssetViewport> InOldViewport, TSharedPtr<IAssetViewport> InNewViewport)
+{
+	MakeViewportOverlayToolbar();
 }
 
 #undef LOCTEXT_NAMESPACE

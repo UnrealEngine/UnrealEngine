@@ -29,7 +29,6 @@ protected:
 	void SelectActor(AActor* InActor) const;
 
 	//~ Begin UAvaInteractiveToolsToolBase
-	virtual AActor* SpawnActor(TSubclassOf<AActor> InActorClass, EAvaViewportStatus InViewportStatus, 
-		const FVector2f& InViewportPosition, bool bInPreview, FString* InActorLabelOverride = nullptr) const override;
+	virtual AActor* SpawnActor(TSubclassOf<AActor> InActorClass, EAvaViewportStatus InViewportStatus, const FVector2f& InViewportPosition, bool bInPreview, FString* InActorLabelOverride = nullptr) override;
 	//~ End UAvaInteractiveToolsToolBase
 };

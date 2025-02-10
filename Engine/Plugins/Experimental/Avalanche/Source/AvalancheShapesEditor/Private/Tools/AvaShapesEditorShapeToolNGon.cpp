@@ -11,14 +11,12 @@ UAvaShapesEditorShapeToolNGon::UAvaShapesEditorShapeToolNGon()
 	ShapeClass = UAvaShapeNGonDynamicMesh::StaticClass();
 }
 
-FName UAvaShapesEditorShapeToolNGon::GetCategoryName()
+void UAvaShapesEditorShapeToolNGon::OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule)
 {
-	return IAvalancheInteractiveToolsModule::CategoryName2D;
-}
+	Super::OnRegisterTool(InAITModule);
 
-FAvaInteractiveToolsToolParameters UAvaShapesEditorShapeToolNGon::GetToolParameters() const
-{
-	return {
+	FAvaInteractiveToolsToolParameters ToolParameters =
+	{
 		FAvaShapesEditorCommands::Get().Tool_Shape_NGon,
 		TEXT("Parametric Regular Polygon Tool"),
 		3000,
@@ -30,6 +28,8 @@ FAvaInteractiveToolsToolParameters UAvaShapesEditorShapeToolNGon::GetToolParamet
 		nullptr,
 		CreateFactory<UAvaShapeNGonDynamicMesh>()
 	};
+	
+	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(ToolParameters));
 }
 
 void UAvaShapesEditorShapeToolNGon::InitShape(UAvaShapeDynamicMeshBase* InShape) const

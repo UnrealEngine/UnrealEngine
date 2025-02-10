@@ -34,6 +34,8 @@ public:
 	virtual void RegisterTool(FName InCategory, FAvaInteractiveToolsToolParameters&& InToolParams) override;
 	virtual const TMap<FName, TSharedPtr<FUICommandInfo>>& GetCategories() override;
 	virtual const TArray<FAvaInteractiveToolsToolParameters>* GetTools(FName InCategory) override;
+	virtual const FAvaInteractiveToolsToolParameters* GetTool(const FString& InToolIdentifier) override;
+	virtual FName GetToolCategory(const FString& InToolIdentifier) override;
 	virtual bool HasActiveTool() const override;
 	//~ End IAvalancheInteractiveToolsModule
 
@@ -42,18 +44,34 @@ public:
 	virtual FString GetReferencerName() const override;
 	// ~End FGCObject Interface
 
-	void OnToolActivated();
+	void OnToolActivated(const FString& InToolIdentifier);
 	void OnToolDeactivated();
+	FString GetActiveToolIdentifier() const;
+
+	virtual FToolEvent::RegistrationType& OnToolActivation() override
+	{
+		return OnToolActivationDelegate;
+	}
+
+	virtual FToolEvent::RegistrationType& OnToolDeactivation() override
+	{
+		return OnToolDeactivationDelegate;
+	}
 
 private:
 	TMap<FName, TSharedPtr<FUICommandInfo>> Categories;
 	TMap<FName, TArray<FAvaInteractiveToolsToolParameters>> Tools;
-	bool bHasActiveTool = false;
+	TOptional<FString> ActiveToolIdentifier;
+	FToolEvent OnToolActivationDelegate;
+	FToolEvent OnToolDeactivationDelegate;
 
 	void OnPostEngineInit();
+
 	void BroadcastRegisterCategories();
 	void RegisterDefaultCategories();
+
+	void RegisterAutoRegisterTools();
 	void BroadcastRegisterTools();
-	void RegisterDefaultTools();
+
 	void OnPlacementCategoryRefreshed(FName InCategory);
 };

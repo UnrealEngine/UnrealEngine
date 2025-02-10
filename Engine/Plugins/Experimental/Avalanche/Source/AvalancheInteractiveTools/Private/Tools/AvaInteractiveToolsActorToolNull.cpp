@@ -11,14 +11,12 @@ UAvaInteractiveToolsActorToolNull::UAvaInteractiveToolsActorToolNull()
 	ActorClass = AAvaNullActor::StaticClass();
 }
 
-FName UAvaInteractiveToolsActorToolNull::GetCategoryName()
+void UAvaInteractiveToolsActorToolNull::OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule)
 {
-	return FAvalancheInteractiveToolsModule::CategoryNameActor;
-}
+	Super::OnRegisterTool(InAITModule);
 
-FAvaInteractiveToolsToolParameters UAvaInteractiveToolsActorToolNull::GetToolParameters() const
-{
-	return {
+	FAvaInteractiveToolsToolParameters ToolParameters =
+	{
 		FAvaInteractiveToolsCommands::Get().Tool_Actor_Null,
 		TEXT("Null Actor Tool"),
 		1000,
@@ -29,4 +27,6 @@ FAvaInteractiveToolsToolParameters UAvaInteractiveToolsActorToolNull::GetToolPar
 			}),
 		ActorClass
 	};
+
+	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryNameActor, MoveTemp(ToolParameters));
 }

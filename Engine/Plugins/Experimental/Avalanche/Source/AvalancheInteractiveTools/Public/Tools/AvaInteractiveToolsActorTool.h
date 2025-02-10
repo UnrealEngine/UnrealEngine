@@ -22,13 +22,12 @@ public:
 	UAvaInteractiveToolsActorTool();
 
 	//~ Begin UAvaInteractiveToolsToolBase
-	virtual FName GetCategoryName() override { return Category; }
-	virtual FAvaInteractiveToolsToolParameters GetToolParameters() const override;
+	virtual void OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule) override;
 	//~ End UAvaInteractiveToolsToolBase
 
 protected:
 	FName Category;
 	TSharedPtr<FUICommandInfo> Command;
 	FString Identifier;
-	int32 Priority;
+	int32 Priority = 0;
 };

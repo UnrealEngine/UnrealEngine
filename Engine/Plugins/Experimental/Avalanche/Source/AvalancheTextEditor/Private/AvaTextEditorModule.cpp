@@ -21,7 +21,6 @@
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
-#include "Tool/AvaTextActorTool.h"
 #include "Visualizer/AvaTextVisualizer.h"
 
 void FAvaTextEditorModule::StartupModule()
@@ -30,7 +29,6 @@ void FAvaTextEditorModule::StartupModule()
 
 	FAvaTextEditorCommands::Register();
 	RegisterCustomLayouts();
-	FAvaInteractiveToolsDelegates::GetRegisterToolsDelegate().AddRaw(this, &FAvaTextEditorModule::RegisterTools);
 
 	RegisterDynamicMaterialPropertyGenerator();
 
@@ -47,8 +45,6 @@ void FAvaTextEditorModule::ShutdownModule()
 	{
 		UnregisterCustomLayouts();
 	}
-
-	FAvaInteractiveToolsDelegates::GetRegisterToolsDelegate().RemoveAll(this);
 }
 
 void FAvaTextEditorModule::PostEngineInit()
@@ -57,15 +53,6 @@ void FAvaTextEditorModule::PostEngineInit()
 	{
 		RegisterComponentVisualizers();
 	}
-}
-
-void FAvaTextEditorModule::RegisterTools(IAvalancheInteractiveToolsModule* InModule)
-{
-	// 2D Tools
-	InModule->RegisterTool(
-		IAvalancheInteractiveToolsModule::Get().CategoryNameActor,
-		GetDefault<UAvaTextActorTool>()->GetToolParameters()
-	);
 }
 
 void FAvaTextEditorModule::RegisterComponentVisualizers()

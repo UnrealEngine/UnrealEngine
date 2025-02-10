@@ -4,6 +4,7 @@
 
 #include "AvaInteractiveToolsCommands.h"
 #include "AvaInteractiveToolsEdModeToolkit.h"
+#include "AvaInteractiveToolsSettings.h"
 #include "AvaInteractiveToolsStyle.h"
 #include "ContextObjectStore.h"
 #include "EditorModeManager.h"
@@ -56,6 +57,37 @@ void UAvaInteractiveToolsEdMode::BindCommands()
 		FExecuteAction::CreateWeakLambda(this, [this]()
 			{
 				GetInteractiveToolsContext()->EndTool(EToolShutdownType::Cancel);
+			}),
+		FCanExecuteAction(),
+		FGetActionCheckState(),
+		FIsActionButtonVisible(),
+		EUIActionRepeatMode::RepeatDisabled
+	);
+
+	CommandList->MapAction(
+		ToolManagerCommands.ToggleViewportToolbar,
+		FExecuteAction::CreateWeakLambda(this, [this]()
+			{
+				if (Toolkit.IsValid())
+				{
+					FAvaInteractiveToolsEdModeToolkit* AITToolkit = static_cast<FAvaInteractiveToolsEdModeToolkit*>(Toolkit.Get());
+					AITToolkit->SetViewportToolbarVisibility(!AITToolkit->GetViewportToolbarVisibility());
+				}
+			}),
+		FCanExecuteAction(),
+		FGetActionCheckState(),
+		FIsActionButtonVisible(),
+		EUIActionRepeatMode::RepeatDisabled
+	);
+	
+	CommandList->MapAction(
+		ToolManagerCommands.OpenViewportToolbarSettings,
+		FExecuteAction::CreateWeakLambda(this, [this]()
+			{
+				if (const UAvaInteractiveToolsSettings* Settings = UAvaInteractiveToolsSettings::Get())
+				{
+					Settings->OpenEditorSettingsWindow();
+				}
 			}),
 		FCanExecuteAction(),
 		FGetActionCheckState(),

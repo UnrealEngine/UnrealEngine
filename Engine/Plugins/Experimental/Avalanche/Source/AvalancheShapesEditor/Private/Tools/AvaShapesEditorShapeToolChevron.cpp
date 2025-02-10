@@ -11,14 +11,12 @@ UAvaShapesEditorShapeToolChevron::UAvaShapesEditorShapeToolChevron()
 	ShapeClass = UAvaShapeChevronDynamicMesh::StaticClass();
 }
 
-FName UAvaShapesEditorShapeToolChevron::GetCategoryName()
+void UAvaShapesEditorShapeToolChevron::OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule)
 {
-	return IAvalancheInteractiveToolsModule::CategoryName2D;
-}
+	Super::OnRegisterTool(InAITModule);
 
-FAvaInteractiveToolsToolParameters UAvaShapesEditorShapeToolChevron::GetToolParameters() const
-{
-	return {
+	FAvaInteractiveToolsToolParameters ToolParameters = 
+	{
 		FAvaShapesEditorCommands::Get().Tool_Shape_Chevron,
 		TEXT("Parametric Chevron Tool"),
 		8000,
@@ -30,6 +28,8 @@ FAvaInteractiveToolsToolParameters UAvaShapesEditorShapeToolChevron::GetToolPara
 		nullptr,
 		CreateFactory<UAvaShapeChevronDynamicMesh>()
 	};
+
+	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(ToolParameters));
 }
 
 void UAvaShapesEditorShapeToolChevron::InitShape(UAvaShapeDynamicMeshBase* InShape) const

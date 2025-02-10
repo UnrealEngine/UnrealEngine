@@ -14,8 +14,7 @@ public:
 	UAvaShapesEditorShapeToolIrregularPoly();
 
 	//~ Begin UAvaInteractiveToolsToolBase
-	virtual FName GetCategoryName() override;
-	virtual FAvaInteractiveToolsToolParameters GetToolParameters() const override;
+	virtual void OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule) override;
 	virtual void DrawHUD(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI) override;
 	virtual void OnViewportPlannerUpdate() override;
 	virtual void OnViewportPlannerComplete() override {} // Does nothing

@@ -11,10 +11,9 @@ UAvaInteractiveToolsStaticMeshActorTool::UAvaInteractiveToolsStaticMeshActorTool
 	ActorClass = AStaticMeshActor::StaticClass();
 }
 
-FAvaInteractiveToolsToolParameters UAvaInteractiveToolsStaticMeshActorTool::GetToolParameters() const
+void UAvaInteractiveToolsStaticMeshActorTool::OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule)
 {
-	// This is never really needed, it should work regardless. OOP consistency!
-	return UAvaInteractiveToolsStaticMeshActorToolBuilder::CreateToolParameters(
+	FAvaInteractiveToolsToolParameters ToolParameters = UAvaInteractiveToolsStaticMeshActorToolBuilder::CreateToolParameters(
 		Category,
 		Command,
 		Identifier,
@@ -22,10 +21,12 @@ FAvaInteractiveToolsToolParameters UAvaInteractiveToolsStaticMeshActorTool::GetT
 		StaticMesh,
 		GetClass()
 	);
+
+	InAITModule->RegisterTool(Category, MoveTemp(ToolParameters));
 }
 
 AActor* UAvaInteractiveToolsStaticMeshActorTool::SpawnActor(TSubclassOf<AActor> InActorClass, EAvaViewportStatus InViewportStatus,
-	const FVector2f& InViewportPosition, bool bInPreview, FString* InActorLabelOverride) const
+	const FVector2f& InViewportPosition, bool bInPreview, FString* InActorLabelOverride)
 {
 	AActor* Actor = Super::SpawnActor(InActorClass, InViewportStatus, InViewportPosition, bInPreview, InActorLabelOverride);
 

@@ -27,7 +27,7 @@ bool UAvaShapesEditorShapeToolBase::OnBegin()
 }
 
 AActor* UAvaShapesEditorShapeToolBase::SpawnActor(TSubclassOf<AActor> InActorClass, EAvaViewportStatus InViewportStatus,
-	const FVector2f& InViewportPosition, bool bInPreview, FString* InActorLabelOverride) const
+	const FVector2f& InViewportPosition, bool bInPreview, FString* InActorLabelOverride)
 {
 	FString ActorLabelOverride = (InActorLabelOverride && !InActorLabelOverride->IsEmpty())
 		? *InActorLabelOverride

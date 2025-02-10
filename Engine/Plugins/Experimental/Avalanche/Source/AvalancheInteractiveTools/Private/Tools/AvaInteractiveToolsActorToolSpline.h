@@ -15,7 +15,6 @@ public:
 
 	//~ Begin UAvaInteractiveToolsToolBase
 	virtual bool UseIdentityRotation() const override { return false; }
-	virtual FName GetCategoryName() override;
-	virtual FAvaInteractiveToolsToolParameters GetToolParameters() const override;
+	virtual void OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule) override;
 	//~ End UAvaInteractiveToolsToolBase
 };

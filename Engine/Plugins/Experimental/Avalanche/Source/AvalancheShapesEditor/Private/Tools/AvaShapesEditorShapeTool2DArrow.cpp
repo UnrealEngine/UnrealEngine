@@ -11,14 +11,12 @@ UAvaShapesEditorShapeTool2DArrow::UAvaShapesEditorShapeTool2DArrow()
 	ShapeClass = UAvaShape2DArrowDynamicMesh::StaticClass();
 }
 
-FName UAvaShapesEditorShapeTool2DArrow::GetCategoryName()
+void UAvaShapesEditorShapeTool2DArrow::OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule)
 {
-	return IAvalancheInteractiveToolsModule::CategoryName2D;
-}
+	Super::OnRegisterTool(InAITModule);
 
-FAvaInteractiveToolsToolParameters UAvaShapesEditorShapeTool2DArrow::GetToolParameters() const
-{
-	return {
+	FAvaInteractiveToolsToolParameters ToolParameters = 
+	{
 		FAvaShapesEditorCommands::Get().Tool_Shape_2DArrow,
 		TEXT("Parametric 2D Arrow Tool"),
 		7000,
@@ -30,6 +28,8 @@ FAvaInteractiveToolsToolParameters UAvaShapesEditorShapeTool2DArrow::GetToolPara
 		nullptr,
 		CreateFactory<UAvaShape2DArrowDynamicMesh>()
 	};
+
+	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(ToolParameters));
 }
 
 void UAvaShapesEditorShapeTool2DArrow::InitShape(UAvaShapeDynamicMeshBase* InShape) const

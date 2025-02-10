@@ -71889,6 +71889,8 @@
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/EditorIcons/Toolbar_Text.svg" Hash="8602b20139ae220321375366d26ef1519345d09e" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/EditorIcons/Visualizers.png" Hash="ef868a749cbc8d58149b649cea5b146097187af1" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/EditorIcons/Visualizers.svg" Hash="f1f59a110c4a50845bce889b84d1987f1833dee6" />
+    <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/EditorIcons/settings.svg" Hash="20527e8c0e24f88bd643d0c61ae8224f0a7cf48b" />
+    <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/EditorIcons/visible.svg" Hash="5872c07e7adc0785644e745272ab65b7cdee8a93" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/Icon16.png" Hash="c98b1395197155b590fd40e794561c3640e9e89e" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/Icon64.png" Hash="8268ad9725e30dcdb42cc1130a7efb6607b70eb1" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/LogsIcons/Pin.svg" Hash="327a7168df075420d3dcdd17bdd42d1867cb82bc" />

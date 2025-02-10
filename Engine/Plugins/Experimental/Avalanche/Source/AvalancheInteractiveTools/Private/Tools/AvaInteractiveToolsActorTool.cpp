@@ -8,15 +8,18 @@ UAvaInteractiveToolsActorTool::UAvaInteractiveToolsActorTool()
 {
 }
 
-FAvaInteractiveToolsToolParameters UAvaInteractiveToolsActorTool::GetToolParameters() const
+void UAvaInteractiveToolsActorTool::OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule)
 {
-	// This is never really needed, it should work regardless. OOP consistency!
-	return UAvaInteractiveToolsActorToolBuilder::CreateToolParameters(
-		Category,
-		Command,
-		Identifier,
-		Priority,
-		ActorClass,
-		GetClass()
-	);
+	Super::OnRegisterTool(InAITModule);
+
+	FAvaInteractiveToolsToolParameters ToolParameters = UAvaInteractiveToolsActorToolBuilder::CreateToolParameters(
+	    Category,
+	    Command,
+	    Identifier,
+	    Priority,
+	    ActorClass,
+	    GetClass()
+    );
+	
+	InAITModule->RegisterTool(Category, MoveTemp(ToolParameters));
 }

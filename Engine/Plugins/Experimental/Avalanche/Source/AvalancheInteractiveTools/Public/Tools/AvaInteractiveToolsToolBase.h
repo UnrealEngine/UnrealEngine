@@ -66,11 +66,8 @@ public:
 	/** Returns true if this supports a default action. */
 	virtual bool SupportsDefaultAction() const;
 
-	/** Designed to be called on the CDO. */
-	virtual FName GetCategoryName() PURE_VIRTUAL(UAvaInteractiveToolsToolBase::GetCategory, return NAME_None;)
-
-	/** Designed to be called on the CDO. */
-	virtual FAvaInteractiveToolsToolParameters GetToolParameters() const PURE_VIRTUAL(UAvaInteractiveToolsToolBase::GetCommand, return {};)
+	FString GetActiveToolIdentifier() const;
+	const FAvaInteractiveToolsToolParameters* GetActiveToolParameters() const;
 
 	//~ Begin IModifierToggleBehaviorTarget
 	virtual void OnUpdateModifierState(int InModifierID, bool bInIsOn) override;
@@ -93,8 +90,8 @@ public:
 	AActor* GetSpawnedActor() const { return SpawnedActor; }
 
 	virtual void OnViewportPlannerUpdate() {}
-
 	virtual void OnViewportPlannerComplete();
+	virtual void OnActorSpawned(AActor* InActor) {}
 
 	/** Calls the below function with the default camera distance. */
 	bool ViewportPositionToWorldPositionAndOrientation(EAvaViewportStatus InViewportStatus, const FVector2f& InViewportPosition,
@@ -105,6 +102,13 @@ public:
 		float InDistance, UWorld*& OutWorld, FVector& OutPosition, FRotator& OutRotation) const;
 
 	FViewport* GetViewport(EAvaViewportStatus InViewportStatus) const;
+
+	bool ShouldAutoRegister() const
+	{
+		return bAutoRegister;
+	}
+
+	virtual void OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule) {}
 
 protected:
 	/** Helper to create an Actor Factory of a given class */
@@ -138,8 +142,10 @@ protected:
 
 	bool bPerformingDefaultAction = false;
 
-	virtual bool CanActivate(bool bInReactivate) const;
-	virtual void Activate(bool bInReactivate);
+	bool bAutoRegister = true;
+
+	virtual bool CanActivate(const FString& InToolIdentifier, bool bInReactivate) const;
+	virtual void Activate(const FString& InToolIdentifier, bool bInReactivate);
 
 	/** Called when the tool is selected in the InteractiveTools tab. */
 	virtual void OnActivate();
@@ -176,23 +182,15 @@ protected:
 	bool ConditionalIdentityRotation() const;
 
 	/** Calls the other spawn actor with the centre of the last active viewport as the position. */
-	AActor* SpawnActor(TSubclassOf<AActor> InActorClass, bool bInPreview, FString* InActorLabelOverride = nullptr) const;
+	AActor* SpawnActor(TSubclassOf<AActor> InActorClass, bool bInPreview, FString* InActorLabelOverride = nullptr);
 
 	/** Spawns an actor of the given class at the correct distance from the camera in the given viewport position. */
 	virtual AActor* SpawnActor(TSubclassOf<AActor> InActorClass, EAvaViewportStatus InViewportStatus, 
-		const FVector2f& InViewportPosition, bool bInPreview, FString* InActorLabelOverride = nullptr) const;
+		const FVector2f& InViewportPosition, bool bInPreview, FString* InActorLabelOverride = nullptr);
 
 	void SetToolkitSettingsObject(UObject* InObject) const;
 
 	bool IsMotionDesignViewport() const;
 
 	bool ShouldForceDefaultAction() const;
-
-	bool ShouldUsePresetMenu() const;
-
-	void ShowPresetMenu();
-
-	static void OnPresetSelected(TStrongObjectPtr<UAvaInteractiveToolsToolBase> InToolPtr, FName InPresetName);
-
-	static void RegisterPresetMenu();
 };

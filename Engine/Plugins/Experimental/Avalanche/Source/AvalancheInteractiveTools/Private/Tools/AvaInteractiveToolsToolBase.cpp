@@ -112,21 +112,10 @@ void UAvaInteractiveToolsToolBase::Setup()
 		}
 	}
 
-	if (!CanActivate(bReactivated))
-	{
-		ToolManager->PostActiveToolShutdownRequest(this, EToolShutdownType::Cancel);
-		return;
-	}
-
 	if (AvaInteractiveToolsEdMode)
 	{
 		AvaInteractiveToolsEdMode->OnToolSetup(this);
-	}
-
-	Activate(bReactivated);
-
-	if (AvaInteractiveToolsEdMode)
-	{
+		Activate(AvaInteractiveToolsEdMode->GetLastActiveTool(), bReactivated);
 		AvaInteractiveToolsEdMode->OnToolActivateEnd();
 	}
 }
@@ -213,7 +202,7 @@ bool UAvaInteractiveToolsToolBase::ConditionalIdentityRotation() const
 	}
 }
 
-AActor* UAvaInteractiveToolsToolBase::SpawnActor(TSubclassOf<AActor> InActorClass, bool bInPreview, FString* InActorLabelOverride) const
+AActor* UAvaInteractiveToolsToolBase::SpawnActor(TSubclassOf<AActor> InActorClass, bool bInPreview, FString* InActorLabelOverride)
 {
 	if (IToolsContextQueriesAPI* ContextAPI = GetToolManager()->GetContextQueriesAPI())
 	{
@@ -237,7 +226,7 @@ AActor* UAvaInteractiveToolsToolBase::SpawnActor(TSubclassOf<AActor> InActorClas
 }
 
 AActor* UAvaInteractiveToolsToolBase::SpawnActor(TSubclassOf<AActor> InActorClass, EAvaViewportStatus InViewportStatus, 
-	const FVector2f& InViewportPosition, bool bInPreview, FString* InActorLabelOverride) const
+	const FVector2f& InViewportPosition, bool bInPreview, FString* InActorLabelOverride)
 {
 	UWorld* World = nullptr;;
 	FVector SpawnLocation = FVector::ZeroVector;
@@ -324,6 +313,8 @@ AActor* UAvaInteractiveToolsToolBase::SpawnActor(TSubclassOf<AActor> InActorClas
 	{
 		SetToolkitSettingsObject(DetailsObject);
 	}
+
+	OnActorSpawned(NewActor);
 
 	return NewActor;
 }
@@ -472,6 +463,16 @@ void UAvaInteractiveToolsToolBase::OnClicked(const FInputDeviceRay& InClickPos)
 	RequestShutdown(EToolShutdownType::Cancel);
 }
 
+FString UAvaInteractiveToolsToolBase::GetActiveToolIdentifier() const
+{
+	return FAvalancheInteractiveToolsModule::Get().GetActiveToolIdentifier();
+}
+
+const FAvaInteractiveToolsToolParameters* UAvaInteractiveToolsToolBase::GetActiveToolParameters() const
+{
+	return FAvalancheInteractiveToolsModule::Get().GetTool(GetActiveToolIdentifier());
+}
+
 void UAvaInteractiveToolsToolBase::OnUpdateModifierState(int InModifierID, bool bInIsOn)
 {
 	switch (InModifierID)
@@ -486,7 +487,7 @@ void UAvaInteractiveToolsToolBase::OnUpdateModifierState(int InModifierID, bool 
 	}
 }
 
-bool UAvaInteractiveToolsToolBase::CanActivate(bool bInReactivate) const
+bool UAvaInteractiveToolsToolBase::CanActivate(const FString& InToolIdentifier, bool bInReactivate) const
 {
 	if (!bInReactivate)
 	{
@@ -497,25 +498,20 @@ bool UAvaInteractiveToolsToolBase::CanActivate(bool bInReactivate) const
 	return SupportsDefaultAction();
 }
 
-void UAvaInteractiveToolsToolBase::Activate(bool bInReactivate)
+void UAvaInteractiveToolsToolBase::Activate(const FString& InToolIdentifier, bool bInReactivate)
 {
-	if (!CanActivate(bInReactivate))
+	if (!CanActivate(InToolIdentifier, bInReactivate))
 	{
 		RequestShutdown(EToolShutdownType::Cancel);
 		return;
 	}
 
-	FAvalancheInteractiveToolsModule::Get().OnToolActivated();
+	FAvalancheInteractiveToolsModule::Get().OnToolActivated(InToolIdentifier);
+	
+	const bool bSupportsDefaultAction = SupportsDefaultAction();
+	const bool bForceDefaultAction = ShouldForceDefaultAction();
 
-	const bool bUsePresetMenu = ShouldUsePresetMenu();
-	const bool bSupportsDefaultAction = !bUsePresetMenu && SupportsDefaultAction();
-	const bool bForceDefaultAction = !bUsePresetMenu && ShouldForceDefaultAction();
-
-	if (bUsePresetMenu)
-	{
-		ShowPresetMenu();
-	}
-	else if (!bForceDefaultAction && (!bInReactivate || !bSupportsDefaultAction))
+	if (!bForceDefaultAction && (!bInReactivate || !bSupportsDefaultAction))
 	{
 		OnActivate();
 
@@ -671,118 +667,6 @@ bool UAvaInteractiveToolsToolBase::IsMotionDesignViewport() const
 bool UAvaInteractiveToolsToolBase::ShouldForceDefaultAction() const
 {
 	return FSlateApplication::Get().GetModifierKeys().IsAltDown();
-}
-
-bool UAvaInteractiveToolsToolBase::ShouldUsePresetMenu() const
-{
-	const FAvaInteractiveToolsToolParameters ToolParams = GetToolParameters();
-
-	if (ToolParams.Presets.IsEmpty())
-	{
-		return false;
-	}
-
-	return SupportsDefaultAction() && FSlateApplication::Get().GetModifierKeys().IsShiftDown();
-}
-
-void UAvaInteractiveToolsToolBase::ShowPresetMenu()
-{
-	using namespace UE::AvaInteractiveTools::Private;
-
-	RegisterPresetMenu();
-
-	TSharedPtr<SWidget> Parent = FSlateApplication::Get().FindBestParentWindowForDialogs(nullptr);
-
-	if (!Parent.IsValid())
-	{
-		return;
-	}
-
-	FToolMenuContext Context;
-	Context.AddObject(this);
-
-	FSlateApplication::Get().PushMenu(
-		Parent.ToSharedRef(),
-		FWidgetPath(),
-		UToolMenus::Get()->GenerateWidget(AvaITFToolPresetMenuName, Context),
-		FSlateApplication::Get().GetCursorPos(),
-		FPopupTransitionEffect::ContextMenu
-	);
-}
-
-void UAvaInteractiveToolsToolBase::OnPresetSelected(TStrongObjectPtr<UAvaInteractiveToolsToolBase> InToolPtr, FName InPresetName)
-{
-	UAvaInteractiveToolsToolBase* Tool = InToolPtr.Get();
-
-	if (!Tool)
-	{
-		return;
-	}
-
-	const FAvaInteractiveToolsToolParameters ToolParams = Tool->GetToolParameters();
-	const TSharedRef<FAvaInteractiveToolsToolPresetBase>* Preset = ToolParams.Presets.Find(InPresetName);
-
-	if (!Preset)
-	{
-		return;
-	}
-
-	Tool->bPerformingDefaultAction = true;
-	Tool->DefaultAction();
-
-	(*Preset)->ApplyPreset(Tool->GetSpawnedActor());
-}
-
-void UAvaInteractiveToolsToolBase::RegisterPresetMenu()
-{
-	using namespace UE::AvaInteractiveTools::Private;
-
-	UToolMenus* ToolMenus = UToolMenus::Get();
-
-	if (ToolMenus->IsMenuRegistered(AvaITFToolPresetMenuName))
-	{
-		return;
-	}
-
-	UToolMenu* PresetMenu = ToolMenus->RegisterMenu(AvaITFToolPresetMenuName);
-
-	static const FName PresetSectionName = "Preset";
-
-	PresetMenu->AddDynamicSection(
-		PresetSectionName,
-		FNewSectionConstructChoice(FNewToolMenuDelegate::CreateLambda(
-			[](UToolMenu* InMenu)
-			{
-				UAvaInteractiveToolsToolBase* Tool = InMenu->FindContext<UAvaInteractiveToolsToolBase>();
-
-				if (!Tool)
-				{
-					return;
-				}
-
-				const FAvaInteractiveToolsToolParameters ToolParams = Tool->GetToolParameters();
-
-				if (ToolParams.Presets.IsEmpty())
-				{
-					return;
-				}
-
-				TStrongObjectPtr<UAvaInteractiveToolsToolBase> ToolPtr = TStrongObjectPtr<UAvaInteractiveToolsToolBase>(Tool);
-				FToolMenuSection& Section = InMenu->FindOrAddSection("Presets");
-
-				for (const TPair<FName, TSharedRef<FAvaInteractiveToolsToolPresetBase>>& PresetPair : ToolParams.Presets)
-				{
-					Section.AddMenuEntry(
-						PresetPair.Key,
-						PresetPair.Value->GetName(),
-						PresetPair.Value->GetDescription(),
-						ToolParams.UICommand->GetIcon(),
-						FToolUIActionChoice(FExecuteAction::CreateStatic(&UAvaInteractiveToolsToolBase::OnPresetSelected, ToolPtr, PresetPair.Key))
-					);
-				}
-			}
-		))
-	);
 }
 
 #undef LOCTEXT_NAMESPACE

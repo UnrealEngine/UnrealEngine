@@ -14,7 +14,6 @@ public:
 	UAvaSVGActorTool();
 
 	//~ Begin UAvaInteractiveToolsToolBase
-	virtual FName GetCategoryName() override;
-	virtual FAvaInteractiveToolsToolParameters GetToolParameters() const override;
+	virtual void OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule) override;
 	//~ End UAvaInteractiveToolsToolBase
 };

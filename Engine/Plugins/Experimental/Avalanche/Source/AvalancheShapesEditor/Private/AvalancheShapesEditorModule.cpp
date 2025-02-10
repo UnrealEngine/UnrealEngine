@@ -64,7 +64,7 @@
 void FAvalancheShapesEditorModule::StartupModule()
 {
 	FAvaShapesEditorCommands::Register();
-	FAvaInteractiveToolsDelegates::GetRegisterToolsDelegate().AddRaw(this, &FAvalancheShapesEditorModule::RegisterShapeTools);
+
 	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FAvalancheShapesEditorModule::RegisterVisualizers);
 
 	IAvaComponentVisualizersSettings* AvaVisSettings = IAvalancheComponentVisualizersModule::Get().GetSettings();
@@ -100,7 +100,7 @@ void FAvalancheShapesEditorModule::StartupModule()
 void FAvalancheShapesEditorModule::ShutdownModule()
 {
 	FAvaShapesEditorCommands::Unregister();
-	FAvaInteractiveToolsDelegates::GetRegisterToolsDelegate().RemoveAll(this);
+
 	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 
 	if (FModuleManager::Get().IsModuleLoaded("Sequencer"))
@@ -109,76 +109,6 @@ void FAvalancheShapesEditorModule::ShutdownModule()
 		SequencerModule.UnRegisterTrackEditor(TrackEditorHandle);
 		TrackEditorHandle.Reset();
 	}
-}
-
-void FAvalancheShapesEditorModule::RegisterShapeTools(IAvalancheInteractiveToolsModule* InModule)
-{
-	// 2D Tools
-	InModule->RegisterTool(
-		IAvalancheInteractiveToolsModule::Get().CategoryName2D,
-		GetDefault<UAvaShapesEditorShapeToolRectangle>()->GetToolParameters()
-	);
-
-	InModule->RegisterTool(
-		IAvalancheInteractiveToolsModule::Get().CategoryName2D,
-		GetDefault<UAvaShapesEditorShapeToolEllipse>()->GetToolParameters()
-	);
-
-	InModule->RegisterTool(
-		IAvalancheInteractiveToolsModule::Get().CategoryName2D,
-		GetDefault<UAvaShapesEditorShapeToolNGon>()->GetToolParameters()
-	);
-
-	InModule->RegisterTool(
-		IAvalancheInteractiveToolsModule::Get().CategoryName2D,
-		GetDefault<UAvaShapesEditorShapeToolIrregularPoly>()->GetToolParameters()
-	);
-
-	InModule->RegisterTool(
-		IAvalancheInteractiveToolsModule::Get().CategoryName2D,
-		GetDefault<UAvaShapesEditorShapeToolRing>()->GetToolParameters()
-	);
-
-	InModule->RegisterTool(
-		IAvalancheInteractiveToolsModule::Get().CategoryName2D,
-		GetDefault<UAvaShapesEditorShapeToolStar>()->GetToolParameters()
-	);
-
-	InModule->RegisterTool(
-		IAvalancheInteractiveToolsModule::Get().CategoryName2D,
-		GetDefault<UAvaShapesEditorShapeTool2DArrow>()->GetToolParameters()
-	);
-
-	InModule->RegisterTool(
-		IAvalancheInteractiveToolsModule::Get().CategoryName2D,
-		GetDefault<UAvaShapesEditorShapeToolChevron>()->GetToolParameters()
-	);
-
-	InModule->RegisterTool(
-		IAvalancheInteractiveToolsModule::Get().CategoryName2D,
-		GetDefault<UAvaShapesEditorShapeToolLine>()->GetToolParameters()
-	);
-
-	// 3D Tools
-	InModule->RegisterTool(
-		IAvalancheInteractiveToolsModule::Get().CategoryName3D,
-		GetDefault<UAvaShapesEditorShapeToolCube>()->GetToolParameters()
-	);
-
-	InModule->RegisterTool(
-		IAvalancheInteractiveToolsModule::Get().CategoryName3D,
-		GetDefault<UAvaShapesEditorShapeToolSphere>()->GetToolParameters()
-	);
-
-	InModule->RegisterTool(
-		IAvalancheInteractiveToolsModule::Get().CategoryName3D,
-		GetDefault<UAvaShapesEditorShapeToolCone>()->GetToolParameters()
-	);
-
-	InModule->RegisterTool(
-		IAvalancheInteractiveToolsModule::Get().CategoryName3D,
-		GetDefault<UAvaShapesEditorShapeToolTorus>()->GetToolParameters()
-	);
 }
 
 void FAvalancheShapesEditorModule::RegisterVisualizers()

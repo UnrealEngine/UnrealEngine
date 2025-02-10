@@ -12,7 +12,7 @@ UAvaInteractiveToolsActorAreaToolBase::UAvaInteractiveToolsActorAreaToolBase()
 }
 
 AActor* UAvaInteractiveToolsActorAreaToolBase::SpawnActor(TSubclassOf<AActor> InActorClass, EAvaViewportStatus InViewportStatus,
-	const FVector2f& InViewportPosition, bool bInPreview, FString* InActorLabelOverride) const
+	const FVector2f& InViewportPosition, bool bInPreview, FString* InActorLabelOverride)
 {
 	AActor* NewActor = Super::SpawnActor(InActorClass, InViewportStatus, InViewportPosition, bInPreview, InActorLabelOverride);
 

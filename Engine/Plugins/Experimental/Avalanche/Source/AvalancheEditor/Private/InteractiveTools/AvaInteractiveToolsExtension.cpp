@@ -117,6 +117,10 @@ void FAvaInteractiveToolsExtension::RegisterTools(IAvalancheInteractiveToolsModu
 	InModule->RegisterTool(StaticMeshCategory, UAvaInteractiveToolsStaticMeshActorToolBuilder::CreateToolParameters(StaticMeshCategory,
 		EditorCommands.PlaneTool, FString(TEXT("Static Mesh Plane Tool")), Priority += 1000,
 		TEXT("/Script/Engine.StaticMesh'/Engine/BasicShapes/Plane.Plane'")));
+	
+	InModule->RegisterTool(StaticMeshCategory, UAvaInteractiveToolsStaticMeshActorToolBuilder::CreateToolParameters(StaticMeshCategory,
+		EditorCommands.CycloramaTool, FString(TEXT("Static Mesh Cyclorama Tool")), Priority += 1000,
+		TEXT("/Script/Engine.StaticMesh'/Avalanche/Toolkit/SM_Cyc_02.SM_Cyc_02'")));
 
 	Priority = 0;
 

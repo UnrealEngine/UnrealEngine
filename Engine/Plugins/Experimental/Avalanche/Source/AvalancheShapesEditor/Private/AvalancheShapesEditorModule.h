@@ -19,7 +19,6 @@ class FAvalancheShapesEditorModule : public IModuleInterface
 
 	TArray<TSharedPtr<FComponentVisualizer>> Visualizers;
 
-	void RegisterShapeTools(IAvalancheInteractiveToolsModule* InModule);
 	void RegisterVisualizers();
 
 	FDelegateHandle TrackEditorHandle;

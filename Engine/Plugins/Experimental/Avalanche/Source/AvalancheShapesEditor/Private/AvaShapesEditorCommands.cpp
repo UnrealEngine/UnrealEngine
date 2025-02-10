@@ -65,6 +65,12 @@ void FAvaShapesEditorCommands::Register2DCommands()
 		, EUserInterfaceActionType::ToggleButton
 		, FInputChord());
 
+	UI_COMMAND(Tool_Shape_Square
+		, "Square"
+		, "Create a 2D Square Shape in the viewport."
+		, EUserInterfaceActionType::ToggleButton
+		, FInputChord());
+
 	UI_COMMAND(Tool_Shape_Ring
 		, "Ring"
 		, "Create a 2D Ring Shape in the viewport."
@@ -83,6 +89,12 @@ void FAvaShapesEditorCommands::Register3DCommands()
 	UI_COMMAND(Tool_Shape_Cone
 		, "Cone"
 		, "Create a Cone Shape in the viewport."
+		, EUserInterfaceActionType::ToggleButton
+		, FInputChord());
+
+	UI_COMMAND(Tool_Shape_Cylinder
+		, "Cylinder"
+		, "Create a Cylinder Shape in the viewport."
 		, EUserInterfaceActionType::ToggleButton
 		, FInputChord());
 

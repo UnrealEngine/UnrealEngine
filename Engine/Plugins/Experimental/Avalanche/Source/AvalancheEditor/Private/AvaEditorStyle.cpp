@@ -24,10 +24,8 @@ FAvaEditorStyle::FAvaEditorStyle()
 	: FSlateStyleSet(TEXT("AvaEditor"))
 {
 	const FVector2f Icon16(16.f);
-	const FVector2f Icon20(20.f);
 	const FVector2f Icon22(22.f);
 	const FVector2f Icon25(25.f);
-	const FVector2f Icon32(32.f);
 	const FVector2f Icon40(40.f);
 
 	TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME);
@@ -160,11 +158,12 @@ FAvaEditorStyle::FAvaEditorStyle()
 	Set("AvaEditor.CameraToolsCategory",     new CORE_IMAGE_BRUSH_SVG("Starship/AssetIcons/CameraActor_16", Icon16));
 	Set("AvaEditor.LightsToolsCategory",     new CORE_IMAGE_BRUSH_SVG("Starship/AssetIcons/PointLight_16", Icon16));
 
-	Set("AvaEditor.CubeTool",     new IMAGE_BRUSH("Icons/ToolboxIcons/cube",     Icon16));
-	Set("AvaEditor.SphereTool",   new IMAGE_BRUSH("Icons/ToolboxIcons/sphere",   Icon16));
-	Set("AvaEditor.CylinderTool", new IMAGE_BRUSH("Icons/ToolboxIcons/cylinder", Icon16));
-	Set("AvaEditor.ConeTool",     new IMAGE_BRUSH("Icons/ToolboxIcons/cone",     Icon20));
-	Set("AvaEditor.PlaneTool",    new IMAGE_BRUSH("Icons/ToolboxIcons/plane",    Icon20));
+	Set("AvaEditor.CubeTool",         new IMAGE_BRUSH("Icons/ToolboxIcons/cube",          Icon16));
+	Set("AvaEditor.SphereTool",       new IMAGE_BRUSH("Icons/ToolboxIcons/sphere",        Icon16));
+	Set("AvaEditor.CylinderTool",     new IMAGE_BRUSH("Icons/ToolboxIcons/cylinder",      Icon16));
+	Set("AvaEditor.ConeTool",         new IMAGE_BRUSH("Icons/ToolboxIcons/cone",          Icon16));
+	Set("AvaEditor.PlaneTool",        new IMAGE_BRUSH("Icons/ToolboxIcons/plane",         Icon16));
+	Set("AvaEditor.CycloramaTool",    new IMAGE_BRUSH("Icons/ToolboxIcons/roundedsquare", Icon16));
 
 	Set("AvaEditor.CameraTool",               new CORE_IMAGE_BRUSH_SVG("Starship/AssetIcons/CameraActor_16",       Icon16));
 	Set("AvaEditor.CineCameraTool",           new CORE_IMAGE_BRUSH_SVG("Starship/AssetIcons/CineCameraActor_16",   Icon16));

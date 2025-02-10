@@ -59,14 +59,12 @@ UAvaShapesEditorShapeToolLine::UAvaShapesEditorShapeToolLine()
 	ShapeClass = UAvaShapeLineDynamicMesh::StaticClass();
 }
 
-FName UAvaShapesEditorShapeToolLine::GetCategoryName()
+void UAvaShapesEditorShapeToolLine::OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule)
 {
-	return IAvalancheInteractiveToolsModule::CategoryName2D;
-}
+	Super::OnRegisterTool(InAITModule);
 
-FAvaInteractiveToolsToolParameters UAvaShapesEditorShapeToolLine::GetToolParameters() const
-{
-	return {
+	FAvaInteractiveToolsToolParameters ToolParameters =
+	{
 		FAvaShapesEditorCommands::Get().Tool_Shape_Line,
 		TEXT("Parametric Line Tool"),
 		9000,
@@ -78,6 +76,8 @@ FAvaInteractiveToolsToolParameters UAvaShapesEditorShapeToolLine::GetToolParamet
 		nullptr,
 		CreateFactory<UAvaShapeLineDynamicMesh>()
 	};
+
+	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(ToolParameters));
 }
 
 void UAvaShapesEditorShapeToolLine::OnViewportPlannerUpdate()

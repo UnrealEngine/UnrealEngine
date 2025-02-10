@@ -11,11 +11,13 @@ class UAvaShapesEditorShapeToolCone : public UAvaShapesEditorShapeAreaToolBase
 	GENERATED_BODY()
 
 public:
+	static const TCHAR* ConeToolIdentifier;
+	static const TCHAR* CylinderToolIdentifier;
+
 	UAvaShapesEditorShapeToolCone();
 
 	//~ Begin UAvaInteractiveToolsToolBase
-	virtual FName GetCategoryName() override;
-	virtual FAvaInteractiveToolsToolParameters GetToolParameters() const override;
+	virtual void OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule) override;
 	//~ End UAvaInteractiveToolsToolBase
 
 protected:

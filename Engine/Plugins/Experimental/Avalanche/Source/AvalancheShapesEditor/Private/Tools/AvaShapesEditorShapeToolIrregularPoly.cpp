@@ -21,14 +21,12 @@ UAvaShapesEditorShapeToolIrregularPoly::UAvaShapesEditorShapeToolIrregularPoly()
 	ShapeClass = UAvaShapeIrregularPolygonDynamicMesh::StaticClass();
 }
 
-FName UAvaShapesEditorShapeToolIrregularPoly::GetCategoryName()
+void UAvaShapesEditorShapeToolIrregularPoly::OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule)
 {
-	return IAvalancheInteractiveToolsModule::CategoryName2D;
-}
+	Super::OnRegisterTool(InAITModule);
 
-FAvaInteractiveToolsToolParameters UAvaShapesEditorShapeToolIrregularPoly::GetToolParameters() const
-{
-	return {
+	FAvaInteractiveToolsToolParameters ToolParameters =
+	{
 		FAvaShapesEditorCommands::Get().Tool_Shape_IrregularPoly,
 		TEXT("Parametric Freehand Polygon Tool"),
 		4000,
@@ -38,6 +36,8 @@ FAvaInteractiveToolsToolParameters UAvaShapesEditorShapeToolIrregularPoly::GetTo
 				return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaShapesEditorShapeToolIrregularPoly>(InEdMode);
 			})
 	};
+
+	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(ToolParameters));
 }
 
 void UAvaShapesEditorShapeToolIrregularPoly::DrawHUD(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI)

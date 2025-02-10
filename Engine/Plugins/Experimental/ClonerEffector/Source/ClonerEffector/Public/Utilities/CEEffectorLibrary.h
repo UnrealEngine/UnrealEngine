@@ -34,6 +34,13 @@ public:
 	static CLONEREFFECTOR_API void GetEffectorTypeClasses(TSet<TSubclassOf<UCEEffectorTypeBase>>& OutTypeClasses);
 
 	/**
+	 * Retrieves all type classes available for an effector
+	 * @param OutTypeNames [Out] Available type names
+	 */
+	UFUNCTION(BlueprintCallable, Category="Motion Design|Effector|Utility")
+	static CLONEREFFECTOR_API void GetEffectorTypeNames(TSet<FName>& OutTypeNames);
+
+	/**
 	 * Retrieves all effect classes available for an effector
 	 * @param OutEffectClasses [Out] Available effect classes
 	 */

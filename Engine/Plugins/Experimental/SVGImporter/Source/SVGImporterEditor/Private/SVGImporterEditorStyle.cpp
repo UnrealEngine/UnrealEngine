@@ -10,7 +10,6 @@ FSVGImporterEditorStyle::FSVGImporterEditorStyle()
 	: FSlateStyleSet(TEXT("SVGImporterEditor"))
 {
 	const FVector2f Icon16x16(16.f, 16.f);
-	const FVector2f Icon20x20(20.f, 20.f);
 
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME);
 	check(Plugin.IsValid());
@@ -21,7 +20,7 @@ FSVGImporterEditorStyle::FSVGImporterEditorStyle()
 	Set("ClassIcon.SVGShapesParentActor",    new IMAGE_BRUSH_SVG("Icons/DefaultSVG", Icon16x16));
 	Set("ClassIcon.SVGShapeActor",           new IMAGE_BRUSH("Icons/irregularpolygon", Icon16x16));
 	Set("ClassIcon.SVGDynamicMeshComponent", new IMAGE_BRUSH("Icons/irregularpolygon", Icon16x16));
-	Set("SVGImporterEditor.SpawnSVGActor",   new IMAGE_BRUSH_SVG("Icons/DefaultSVG", Icon20x20));
+	Set("SVGImporterEditor.SpawnSVGActor",   new IMAGE_BRUSH_SVG("Icons/DefaultSVG", Icon16x16));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }

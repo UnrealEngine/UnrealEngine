@@ -19,8 +19,6 @@ public:
     virtual void ShutdownModule() override;
 
 private:
-	void RegisterTools(IAvalancheInteractiveToolsModule* InModule);
-
 	void OnSVGActorSplit(ASVGShapesParentActor* InSVGShapesParent);
 	void OnSVGShapesUpdated(AActor* InActor) const;
 };

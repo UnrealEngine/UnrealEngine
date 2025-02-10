@@ -43,6 +43,14 @@ public:
 	static CLONEREFFECTOR_API bool GetClonerLayoutName(TSubclassOf<UCEClonerLayoutBase> InLayoutClass, FName& OutLayoutName);
 
 	/**
+	 * Retrieves all the layout names
+	 * @param OutLayoutNames [Out] Layout names
+	 * @return true when the layout names were retrieved
+	 */
+	UFUNCTION(BlueprintCallable, Category="Motion Design|Cloner|Utility")
+	static CLONEREFFECTOR_API bool GetClonerLayoutNames(TSet<FName>& OutLayoutNames);
+
+	/**
 	 * Retrieves the layout class from a layout name
 	 * @param InLayoutName Layout name to get the class from
 	 * @param OutLayoutClass [Out] Layout class

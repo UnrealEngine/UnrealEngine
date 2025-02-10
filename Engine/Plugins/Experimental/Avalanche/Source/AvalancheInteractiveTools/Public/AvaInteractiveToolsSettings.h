@@ -6,10 +6,25 @@
 #include "AvaInteractiveToolsSettings.generated.h"
 
 UENUM()
-enum class EAvaInteractiveToolsDefaultActionAlignment
+enum class EAvaInteractiveToolsDefaultActionAlignment : uint8
 {
 	Axis,
 	Camera
+};
+
+UENUM()
+enum class EAvaInteractiveToolsViewportToolbarPosition : uint8
+{
+	/** Disabled */
+	None,
+	/** Horizontal */
+	Bottom,
+	/** Horizontal */
+	Top,
+	/** Vertical */
+	Left,
+	/** Vertical */
+	Right
 };
 
 UCLASS(Config = EditorPerProjectUserSettings, meta = (DisplayName = "Interactive Tools"))
@@ -18,7 +33,12 @@ class AVALANCHEINTERACTIVETOOLS_API UAvaInteractiveToolsSettings : public UDevel
 	GENERATED_BODY()
 
 public:
+	static UAvaInteractiveToolsSettings* Get();
+
 	UAvaInteractiveToolsSettings();
+
+	/** Open these settings in the editor */
+	void OpenEditorSettingsWindow() const;
 
 	/** Distance from the camera at which actors are created. */
 	UPROPERTY(Config, EditAnywhere, Category = "Motion Design")
@@ -26,4 +46,12 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category = "Motion Design")
 	EAvaInteractiveToolsDefaultActionAlignment DefaultActionActorAlignment = EAvaInteractiveToolsDefaultActionAlignment::Axis;
+
+	/** Position of the viewport overlay toolbar position */
+	UPROPERTY(Config, EditAnywhere, Category = "Motion Design")
+	EAvaInteractiveToolsViewportToolbarPosition ViewportToolbarPosition = EAvaInteractiveToolsViewportToolbarPosition::Bottom;
+
+	/** Show viewport overlay toolbar label under each item */
+	UPROPERTY(Config, EditAnywhere, Category = "Motion Design")
+	bool bViewportToolbarLabelEnabled = false;
 };

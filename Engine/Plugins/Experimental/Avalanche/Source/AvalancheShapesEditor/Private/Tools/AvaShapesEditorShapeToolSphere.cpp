@@ -11,14 +11,12 @@ UAvaShapesEditorShapeToolSphere::UAvaShapesEditorShapeToolSphere()
 	ShapeClass = UAvaShapeSphereDynamicMesh::StaticClass();
 }
 
-FName UAvaShapesEditorShapeToolSphere::GetCategoryName()
+void UAvaShapesEditorShapeToolSphere::OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule)
 {
-	return IAvalancheInteractiveToolsModule::CategoryName3D;
-}
+	Super::OnRegisterTool(InAITModule);
 
-FAvaInteractiveToolsToolParameters UAvaShapesEditorShapeToolSphere::GetToolParameters() const
-{
-	return {
+	FAvaInteractiveToolsToolParameters ToolParameters = 
+	{
 		FAvaShapesEditorCommands::Get().Tool_Shape_Sphere,
 		TEXT("Parametric Sphere Tool"),
 		2000,
@@ -30,6 +28,8 @@ FAvaInteractiveToolsToolParameters UAvaShapesEditorShapeToolSphere::GetToolParam
 		nullptr,
 		CreateFactory<UAvaShapeSphereDynamicMesh>()
 	};
+	
+	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName3D, MoveTemp(ToolParameters));
 }
 
 void UAvaShapesEditorShapeToolSphere::InitShape(UAvaShapeDynamicMeshBase* InShape) const

@@ -13,6 +13,6 @@ public:
 	virtual void RegisterCommands() override;
 	//~ End TCommands
 
-	TSharedPtr<FUICommandInfo> Tool_Actor_Effector;
-	TSharedPtr<FUICommandInfo> Tool_Actor_Cloner;
+	TMap<FName, TSharedPtr<FUICommandInfo>> Tool_Actor_Cloners;
+	TMap<FName, TSharedPtr<FUICommandInfo>> Tool_Actor_Effectors;
 };

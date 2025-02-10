@@ -24,11 +24,13 @@ public:
 	TSharedPtr<FUICommandInfo> Tool_Shape_Line;
 	TSharedPtr<FUICommandInfo> Tool_Shape_NGon;
 	TSharedPtr<FUICommandInfo> Tool_Shape_Rectangle;
+	TSharedPtr<FUICommandInfo> Tool_Shape_Square;
 	TSharedPtr<FUICommandInfo> Tool_Shape_Ring;
 	TSharedPtr<FUICommandInfo> Tool_Shape_Star;
 
 	// 3D Tools
 	TSharedPtr<FUICommandInfo> Tool_Shape_Cone;
+	TSharedPtr<FUICommandInfo> Tool_Shape_Cylinder;
 	TSharedPtr<FUICommandInfo> Tool_Shape_Cube;
 	TSharedPtr<FUICommandInfo> Tool_Shape_Sphere;
 	TSharedPtr<FUICommandInfo> Tool_Shape_Torus;

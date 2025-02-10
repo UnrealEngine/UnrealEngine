@@ -13,14 +13,12 @@ UAvaTextActorTool::UAvaTextActorTool()
 	ActorClass = AAvaTextActor::StaticClass();
 }
 
-FName UAvaTextActorTool::GetCategoryName()
+void UAvaTextActorTool::OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule)
 {
-	return IAvalancheInteractiveToolsModule::CategoryNameActor;
-}
+	Super::OnRegisterTool(InAITModule);
 
-FAvaInteractiveToolsToolParameters UAvaTextActorTool::GetToolParameters() const
-{
-	return {
+	FAvaInteractiveToolsToolParameters ToolParameters =
+	{
 		FAvaTextEditorCommands::Get().Tool_Actor_Text3D,
 		TEXT("Text Actor Tool"),
 		2000,
@@ -32,4 +30,6 @@ FAvaInteractiveToolsToolParameters UAvaTextActorTool::GetToolParameters() const
 		ActorClass,
 		CreateActorFactory<UAvaTextActorFactory>()
 	};
+
+	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryNameActor, MoveTemp(ToolParameters));
 }

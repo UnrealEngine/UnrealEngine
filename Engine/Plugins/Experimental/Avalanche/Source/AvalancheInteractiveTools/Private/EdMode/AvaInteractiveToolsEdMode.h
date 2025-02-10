@@ -30,8 +30,8 @@ public:
 	void OnToolPaletteChanged(FName InPaletteName);
 	void OnToolSetup(UInteractiveTool* InTool);
 	void OnToolShutdown(UInteractiveTool* InTool, EToolShutdownType InShutdownType);
-	const FString GetLastActiveTool() const { return LastActiveTool; }
-	double GetLastToolActivateTime() { return LastToolActivateTime; }
+	FString GetLastActiveTool() const { return LastActiveTool; }
+	double GetLastToolActivateTime() const { return LastToolActivateTime; }
 	void OnToolActivateEnd();
 
 protected:

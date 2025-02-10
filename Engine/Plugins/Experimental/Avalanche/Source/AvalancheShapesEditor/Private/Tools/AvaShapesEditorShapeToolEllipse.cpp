@@ -11,14 +11,12 @@ UAvaShapesEditorShapeToolEllipse::UAvaShapesEditorShapeToolEllipse()
 	ShapeClass = UAvaShapeEllipseDynamicMesh::StaticClass();
 }
 
-FName UAvaShapesEditorShapeToolEllipse::GetCategoryName()
+void UAvaShapesEditorShapeToolEllipse::OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule)
 {
-	return IAvalancheInteractiveToolsModule::CategoryName2D;
-}
+	Super::OnRegisterTool(InAITModule);
 
-FAvaInteractiveToolsToolParameters UAvaShapesEditorShapeToolEllipse::GetToolParameters() const
-{
-	return {
+	FAvaInteractiveToolsToolParameters ToolParameters = 
+	{
 		FAvaShapesEditorCommands::Get().Tool_Shape_Ellipse,
 		TEXT("Parametric Ellipse Tool"),
 		2000,
@@ -30,6 +28,8 @@ FAvaInteractiveToolsToolParameters UAvaShapesEditorShapeToolEllipse::GetToolPara
 		nullptr,
 		CreateFactory<UAvaShapeEllipseDynamicMesh>()
 	};
+	
+	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(ToolParameters));
 }
 
 void UAvaShapesEditorShapeToolEllipse::InitShape(UAvaShapeDynamicMeshBase* InShape) const

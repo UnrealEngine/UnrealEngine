@@ -14,8 +14,7 @@ public:
 	UAvaShapesEditorShapeToolLine();
 
 	//~ Begin UAvaInteractiveToolsToolBase
-	virtual FName GetCategoryName() override;
-	virtual FAvaInteractiveToolsToolParameters GetToolParameters() const override;
+	virtual void OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule) override;
 	virtual void OnViewportPlannerUpdate() override;
 	virtual void OnViewportPlannerComplete() override {} // Does nothing
 	//~ End UAvaInteractiveToolsToolBase
@@ -24,7 +23,7 @@ protected:
 	// The minimum dimension
 	static constexpr float MinDim = 5;
 
-	FVector2f LineEndLocation;
+	FVector2f LineEndLocation = FVector2f::ZeroVector;
 
 	//~ Begin UAvaShapesEditorShapeToolBase
 	virtual void InitShape(UAvaShapeDynamicMeshBase* InShape) const override;

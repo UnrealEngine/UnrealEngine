@@ -11,14 +11,12 @@ UAvaShapesEditorShapeToolRing::UAvaShapesEditorShapeToolRing()
 	ShapeClass = UAvaShapeRingDynamicMesh::StaticClass();
 }
 
-FName UAvaShapesEditorShapeToolRing::GetCategoryName()
+void UAvaShapesEditorShapeToolRing::OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule)
 {
-	return IAvalancheInteractiveToolsModule::CategoryName2D;
-}
+	Super::OnRegisterTool(InAITModule);
 
-FAvaInteractiveToolsToolParameters UAvaShapesEditorShapeToolRing::GetToolParameters() const
-{
-	return {
+	FAvaInteractiveToolsToolParameters ToolParameters = 
+	{
 		FAvaShapesEditorCommands::Get().Tool_Shape_Ring,
 		TEXT("Parametric Ring Tool"),
 		5000,
@@ -30,6 +28,8 @@ FAvaInteractiveToolsToolParameters UAvaShapesEditorShapeToolRing::GetToolParamet
 		nullptr,
 		CreateFactory<UAvaShapeRingDynamicMesh>()
 	};
+
+	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(ToolParameters));
 }
 
 void UAvaShapesEditorShapeToolRing::InitShape(UAvaShapeDynamicMeshBase* InShape) const
