@@ -255,7 +255,7 @@ bool FLocalVertexFactory::ShouldCompilePermutation(const FVertexFactoryShaderPer
 	// Only compile this permutation inside the editor - it's not applicable in games, but occasionally the editor needs it.
 	if (Parameters.MaterialParameters.MaterialDomain == MD_UI)
 	{
-		return EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData);
+		return !!WITH_EDITOR;
 	}
 
 	return true; 
