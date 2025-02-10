@@ -8,7 +8,8 @@
 #include "MediaIOCorePlayerBase.h"
 
 UAjaMediaSource::UAjaMediaSource()
-	: bCaptureWithAutoCirculating(true)
+	: UCaptureCardMediaSource()
+	, bCaptureWithAutoCirculating(true)
 	, bCaptureAncillary(false)
 	, MaxNumAncillaryFrameBuffer(8)
 	, bCaptureAudio(false)
@@ -20,13 +21,7 @@ UAjaMediaSource::UAjaMediaSource()
 	, bLogDropFrame(true)
 	, bEncodeTimecodeInTexel(false)
 {
-	MediaConfiguration.bIsInput = true;
-	const FAjaDeviceProvider DeviceProvider;
-	const TArray<FMediaIOConfiguration> Configurations = DeviceProvider.GetConfigurations();
-	if (Configurations.Num())
-	{
-		MediaConfiguration = Configurations[0];
-	}
+	AssignDefaultConfiguration();
 }
 
 /*
@@ -343,6 +338,8 @@ void UAjaMediaSource::PostLoad()
 {
 	Super::PostLoad();
 
+	AssignDefaultConfiguration();
+
 #if WITH_EDITORONLY_DATA
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (TimecodeFormat_DEPRECATED != EMediaIOTimecodeFormat::None)
@@ -362,4 +359,23 @@ void UAjaMediaSource::PostLoad()
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
+}
+
+
+void UAjaMediaSource::AssignDefaultConfiguration()
+{
+	if (!MediaConfiguration.IsValid())
+	{
+		const FAjaDeviceProvider DeviceProvider;
+		const TArray<FMediaIOConfiguration> Configurations = DeviceProvider.GetConfigurations();
+		for (const FMediaIOConfiguration& Configuration : Configurations)
+		{
+			if (Configuration.bIsInput)
+			{
+				MediaConfiguration = Configuration;
+				bRenderJIT = false;
+				break;
+			}
+		}
+	}
 }

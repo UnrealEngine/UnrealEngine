@@ -132,4 +132,8 @@ public:
 #endif //WITH_EDITOR
 	virtual void PostLoad() override;
 	//~ End UObject interface
+
+private:
+	/** Assigns a default configuration if the current configuration is invalid. */
+	void AssignDefaultConfiguration();
 };

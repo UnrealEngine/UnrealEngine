@@ -9,7 +9,8 @@
 #include "MediaIOCorePlayerBase.h"
 
 UBlackmagicMediaSource::UBlackmagicMediaSource()
-	: bCaptureAudio(false)
+	: UCaptureCardMediaSource()
+	, bCaptureAudio(false)
 	, AudioChannels(EBlackmagicMediaAudioChannel::Stereo2)
 	, MaxNumAudioFrameBuffer(8)
 	, bCaptureVideo(true)
@@ -18,7 +19,7 @@ UBlackmagicMediaSource::UBlackmagicMediaSource()
 	, bLogDropFrame(false)
 	, bEncodeTimecodeInTexel(false)
 {
-	MediaConfiguration.bIsInput = true;
+	AssignDefaultConfiguration();
 }
 
 /*
@@ -172,6 +173,22 @@ bool UBlackmagicMediaSource::Validate() const
 	return true;
 }
 
+void UBlackmagicMediaSource::AssignDefaultConfiguration()
+{
+	const FBlackmagicDeviceProvider DeviceProvider;
+	const TArray<FMediaIOConfiguration> Configurations = DeviceProvider.GetConfigurations();
+
+	for (const FMediaIOConfiguration& Configuration : Configurations)
+	{
+		if (Configuration.bIsInput)
+		{
+			MediaConfiguration = Configuration;
+			bRenderJIT = false;
+			break;
+		}
+	}
+}
+
 #if WITH_EDITOR
 bool UBlackmagicMediaSource::CanEditChange(const FProperty* InProperty) const
 {
@@ -228,6 +245,9 @@ void UBlackmagicMediaSource::PostEditChangeChainProperty(struct FPropertyChanged
 void UBlackmagicMediaSource::PostLoad()
 {
 	Super::PostLoad();
+
+	AssignDefaultConfiguration();
+
 #if WITH_EDITORONLY_DATA
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (TimecodeFormat_DEPRECATED != EMediaIOTimecodeFormat::None)

@@ -138,6 +138,7 @@ public:
 	virtual FString GetUrl() const override;
 	virtual bool Validate() const override;
 
+
 public:
 	//~ UObject interface
 #if WITH_EDITOR
@@ -148,4 +149,8 @@ public:
 	virtual void PostLoad() override;
 	virtual bool SupportsFormatAutoDetection() const override { return true; }
 	//~ End UObject interface
+
+private:
+	/** Assigns a default configuration if the current configuration is invalid. */
+	void AssignDefaultConfiguration();
 };
