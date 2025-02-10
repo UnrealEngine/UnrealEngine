@@ -1789,6 +1789,7 @@ struct FStateTreeTest_NestedOverride : FStateTreeTestBase
 		FStateTreeCompilerLog Log;
 		
 		const FGameplayTag Tag = GetTestTag1();
+		const FGameplayTag Tag2 = GetTestTag2();
 
 		// Asset 2
 		UStateTree& StateTree2 = NewStateTree();
@@ -1796,11 +1797,11 @@ struct FStateTreeTest_NestedOverride : FStateTreeTestBase
 		EditorData2.RootParameters.Parameters.AddProperty(FName(TEXT("Int")), EPropertyBagPropertyType::Int32);
 		UStateTreeState& Root2 = EditorData2.AddSubTree(FName(TEXT("Root2")));
 		TStateTreeEditorNode<FTestTask_Stand>& TaskRoot2 = Root2.AddTask<FTestTask_Stand>(FName(TEXT("TaskRoot2")));
-
-		FStateTreeCompiler Compiler2(Log);
-		const bool bResult2 = Compiler2.Compile(StateTree2);
-		AITEST_TRUE("StateTree2 should get compiled", bResult2);
-
+		{
+			FStateTreeCompiler Compiler2(Log);
+			const bool bResult2 = Compiler2.Compile(StateTree2);
+			AITEST_TRUE("StateTree2 should get compiled", bResult2);
+		}
 		
 		// Asset 3
 		UStateTree& StateTree3 = NewStateTree();
@@ -1808,10 +1809,27 @@ struct FStateTreeTest_NestedOverride : FStateTreeTestBase
 		EditorData3.RootParameters.Parameters.AddProperty(FName(TEXT("Float")), EPropertyBagPropertyType::Float); // Different parameters
 		UStateTreeState& Root3 = EditorData3.AddSubTree(FName(TEXT("Root3")));
 		TStateTreeEditorNode<FTestTask_Stand>& TaskRoot3 = Root3.AddTask<FTestTask_Stand>(FName(TEXT("TaskRoot3")));
+		{
+			FStateTreeCompiler Compiler3(Log);
+			const bool bResult3 = Compiler3.Compile(StateTree3);
+			AITEST_TRUE("StateTree3 should get compiled", bResult3);
+		}
+		// Wrong Asset 4
+		UStateTree* StateTree4 = NewObject<UStateTree>(&GetWorld());;
+		{
+			UStateTreeEditorData* EditorData = NewObject<UStateTreeEditorData>(StateTree4);
+			check(EditorData);
+			StateTree4->EditorData = EditorData;
+			EditorData->Schema = NewObject<UStateTreeTestSchema2>();
+			
+			EditorData->RootParameters.Parameters.AddProperty(FName(TEXT("Float")), EPropertyBagPropertyType::Float); // Different parameters
+			UStateTreeState& Root4 = EditorData->AddSubTree(FName(TEXT("Root4")));
+			TStateTreeEditorNode<FTestTask_Stand>& TaskRoot4 = Root3.AddTask<FTestTask_Stand>(FName(TEXT("TaskRoot4")));
 
-		FStateTreeCompiler Compiler3(Log);
-		const bool bResult3 = Compiler3.Compile(StateTree3);
-		AITEST_TRUE("StateTree3 should get compiled", bResult3);
+			FStateTreeCompiler Compiler4(Log);
+			const bool bResult4 = Compiler4.Compile(*StateTree4);
+			AITEST_TRUE("StateTree4 should get compiled", bResult4);
+		}
 
 		// Main asset
 		UStateTree& StateTree = NewStateTree();
@@ -1866,6 +1884,37 @@ struct FStateTreeTest_NestedOverride : FStateTreeTestBase
 			Status = Exec.Start();
 			AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
 			AITEST_TRUE("StateTree should enter TaskRoot3", Exec.Expect(TaskRoot3.GetName(), EnterStateStr));
+			AITEST_FALSE("StateTree should not enter TaskRoot2", Exec.Expect(TaskRoot2.GetName(), EnterStateStr));
+
+			Exec.Stop();
+		}
+
+		// With wrong overrides
+		{
+			EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+			FStateTreeInstanceData InstanceData;
+
+			FStateTreeReferenceOverrides Overrides;
+			FStateTreeReference OverrideRef3;
+			OverrideRef3.SetStateTree(&StateTree3);
+			Overrides.AddOverride(Tag, OverrideRef3);
+			FStateTreeReference OverrideRef4;
+			OverrideRef4.SetStateTree(StateTree4);
+			Overrides.AddOverride(Tag2, OverrideRef4);
+
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+
+			GetTestRunner().AddExpectedMessage("their schemas don't match", ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1, false);
+			Exec.SetLinkedStateTreeOverrides(Overrides);
+			AITEST_TRUE("Start should complete with Running", GetTestRunner().HasMetExpectedErrors());
+
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE("StateTree should init", bInitSucceeded);
+
+			Status = Exec.Start();
+			AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE("StateTree should enter TaskRoot2", Exec.Expect(TaskRoot2.GetName(), EnterStateStr));
+			AITEST_FALSE("StateTree should not enter TaskRoot3", Exec.Expect(TaskRoot3.GetName(), EnterStateStr));
 
 			Exec.Stop();
 		}

@@ -14,3 +14,9 @@ class UStateTreeTestSchema : public UStateTreeSchema
 	virtual bool IsExternalItemAllowed(const UStruct& InStruct) const override { return true; }
 };
 
+UCLASS(HideDropdown)
+class UStateTreeTestSchema2 : public UStateTreeSchema
+{
+	GENERATED_BODY()
+};
+

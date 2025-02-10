@@ -493,14 +493,22 @@ void FStateTreeExecutionContext::SetLinkedStateTreeOverrides(FStateTreeReference
 	bool bValid = true;
 
 	// Confirms that the overrides schema matches.
-	const TConstArrayView<FStateTreeReferenceOverrideItem> OverrideItems = LinkedAssetStateTreeOverrides.GetOverrideItems();
-	for (const FStateTreeReferenceOverrideItem& Item : OverrideItems)
+	const TConstArrayView<FStateTreeReferenceOverrideItem> InOverrideItems = InLinkedStateTreeOverrides.GetOverrideItems();
+	for (const FStateTreeReferenceOverrideItem& Item : InOverrideItems)
 	{
 		if (const UStateTree* ItemStateTree = Item.GetStateTreeReference().GetStateTree())
 		{
 			if (!ItemStateTree->IsReadyToRun())
 			{
 				STATETREE_LOG(Error, TEXT("%hs: '%s' using StateTree '%s' trying to set override '%s' but the tree is not initialized properly."),
+					__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(GetStateTree()), *GetFullNameSafe(ItemStateTree));
+				bValid = false;
+				break;
+			}
+
+			if (!RootStateTree.HasCompatibleContextData(*ItemStateTree))
+			{
+				STATETREE_LOG(Error, TEXT("%hs: '%s' using StateTree '%s' trying to set override '%s' but the tree context data is not compatible."),
 					__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(GetStateTree()), *GetFullNameSafe(ItemStateTree));
 				bValid = false;
 				break;
@@ -526,19 +534,25 @@ void FStateTreeExecutionContext::SetLinkedStateTreeOverrides(FStateTreeReference
 		}
 	}
 
+	bool bChanged = false;
 	if (bValid)
 	{
 		LinkedAssetStateTreeOverrides = MoveTemp(InLinkedStateTreeOverrides);
+		bChanged = LinkedAssetStateTreeOverrides.GetOverrideItems().Num() > 0;
 	}
-	else
+	else if (LinkedAssetStateTreeOverrides.GetOverrideItems().Num() > 0)
 	{
 		LinkedAssetStateTreeOverrides.Reset();
+		bChanged = true;
 	}
 	
-	TInstancedStruct<FStateTreeExecutionExtension>& ExecutionExtension = Storage.GetMutableExecutionState().ExecutionExtension;
-	if (ExecutionExtension.IsValid())
+	if (bChanged)
 	{
-		ExecutionExtension.GetMutable().OnLinkedStateTreeOverridesSet(FStateTreeExecutionExtension::FContextParameters(Owner, RootStateTree, Storage), LinkedAssetStateTreeOverrides);
+		TInstancedStruct<FStateTreeExecutionExtension>& ExecutionExtension = Storage.GetMutableExecutionState().ExecutionExtension;
+		if (ExecutionExtension.IsValid())
+		{
+			ExecutionExtension.GetMutable().OnLinkedStateTreeOverridesSet(FStateTreeExecutionExtension::FContextParameters(Owner, RootStateTree, Storage), LinkedAssetStateTreeOverrides);
+		}
 	}
 }
 
@@ -4988,7 +5002,8 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 			}
 
 			// The linked state tree should have compatible context requirements.
-			if (!NextLinkedStateAsset->HasCompatibleContextData(RootStateTree))
+			if (!NextLinkedStateAsset->HasCompatibleContextData(RootStateTree)
+				|| NextLinkedStateAsset->GetSchema()->GetClass() != RootStateTree.GetSchema()->GetClass())
 			{
 				STATETREE_LOG(Error, TEXT("%hs: The linked State Tree '%s' does not have compatible schema, trying to select state %s from '%s'.  '%s' using StateTree '%s'."),
 					__FUNCTION__, *GetFullNameSafe(NextLinkedStateAsset), *GetSafeStateName(CurrentFrame, NextStateHandle), *GetStateStatusString(Exec), *GetNameSafe(&Owner), *GetFullNameSafe(CurrentFrame.StateTree));
