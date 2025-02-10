@@ -192,7 +192,7 @@ void UAvaShape2DDynMeshBase::OnSizeChanged()
 
 	PixelSize2D = Size2D;
 
-	if (Size2D == PreEditSize2D)
+	if (Size2D.Equals(PreEditSize2D))
 	{
 		return;
 	}

@@ -399,6 +399,8 @@ private:
 	/** Apply primary material everywhere */
 	void OnUsePrimaryMaterialEverywhereChanged();
 
+	void OnMeshTransformChanged(USceneComponent* InComponent, EUpdateTransformFlags InTransformFlags, ETeleportType InTeleport);
+
 	// used to quickly restore mesh that has been modified after OnMeshUpdateFinished was called (eg extrude, masking)
 	TOptional<UE::Geometry::FDynamicMesh3> CachedMesh;
 
@@ -435,4 +437,7 @@ private:
 	bool bVerticesDirty;
 
 	bool bColorsDirty;
+
+	/** Is the mesh scaled to zero ? */
+	bool bZeroScaled = false;
 };

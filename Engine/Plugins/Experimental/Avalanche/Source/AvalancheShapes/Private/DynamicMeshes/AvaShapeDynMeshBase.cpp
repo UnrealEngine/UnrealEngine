@@ -211,6 +211,11 @@ void UAvaShapeDynamicMeshBase::PostLoad()
 void UAvaShapeDynamicMeshBase::OnComponentDestroyed(bool bDestroyingHierarchy)
 {
 	Super::OnComponentDestroyed(bDestroyingHierarchy);
+
+	if (UDynamicMeshComponent* MeshComponent = GetShapeMeshComponent())
+	{
+		MeshComponent->TransformUpdated.RemoveAll(this);
+	}
 }
 
 void UAvaShapeDynamicMeshBase::ToggleGizmo_Implementation(
@@ -477,6 +482,16 @@ void UAvaShapeDynamicMeshBase::OnUsePrimaryMaterialEverywhereChanged()
 			OnMaterialChanged(MeshIndex);
 		}
 	}
+}
+
+void UAvaShapeDynamicMeshBase::OnMeshTransformChanged(USceneComponent* InComponent, EUpdateTransformFlags InTransformFlags, ETeleportType InTeleport)
+{
+	const bool bIsZeroScaled = InComponent->GetComponentScale().IsNearlyZero();
+	if (bZeroScaled && !bIsZeroScaled)
+	{
+		OnSizeChanged();
+	}
+	bZeroScaled = bIsZeroScaled;
 }
 
 bool UAvaShapeDynamicMeshBase::SetOverridePrimaryUVParams(int32 MeshIndex, bool bOverride)
@@ -2211,6 +2226,9 @@ void UAvaShapeDynamicMeshBase::InitializeDynamicMesh()
 
 		CachedMesh = EditMesh;
 	});
+
+	bZeroScaled = MeshComponent->GetComponentScale().IsNearlyZero();
+	MeshComponent->TransformUpdated.AddUObject(this, &UAvaShapeDynamicMeshBase::OnMeshTransformChanged);
 }
 
 TArray<FAvaSnapPoint> UAvaShapeDynamicMeshBase::GetLocalSnapPoints() const
