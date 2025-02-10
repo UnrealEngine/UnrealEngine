@@ -22,7 +22,8 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowMergeNode_Tests, "Editor::DataStorage::QueryS
 
 	SECTION("Append two nodes")
 	{
-		FRowHandleArrayView Values = FRowHandleArrayView( { 1, 2, 3 }, 
+		RowHandle ValueArray[] = {1, 2, 3};
+		FRowHandleArrayView Values = FRowHandleArrayView( ValueArray,
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
 		TSharedPtr<IRowNode> View0 = MakeShared<FRowViewNode>(Values);
 		TSharedPtr<IRowNode> View1 = MakeShared<FRowViewNode>(Values);
@@ -42,7 +43,8 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowMergeNode_Tests, "Editor::DataStorage::QueryS
 
 	SECTION("Merge two nodes sorted")
 	{
-		FRowHandleArrayView Values = FRowHandleArrayView( { 1, 2, 3 },
+		RowHandle ValueArray[] = { 1, 2, 3 }; 
+		FRowHandleArrayView Values = FRowHandleArrayView( ValueArray,
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
 		TSharedPtr<IRowNode> View0 = MakeShared<FRowViewNode>(Values);
 		TSharedPtr<IRowNode> View1 = MakeShared<FRowViewNode>(Values);
@@ -62,7 +64,8 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowMergeNode_Tests, "Editor::DataStorage::QueryS
 
 	SECTION("Uniquely merge two nodes")
 	{
-		FRowHandleArrayView Values = FRowHandleArrayView( { 1, 2, 3 },
+		RowHandle ValueArray[] = { 1, 2, 3 };
+		FRowHandleArrayView Values = FRowHandleArrayView( ValueArray,
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
 		TSharedPtr<IRowNode> View0 = MakeShared<FRowViewNode>(Values);
 		TSharedPtr<IRowNode> View1 = MakeShared<FRowViewNode>(Values);
@@ -79,9 +82,11 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowMergeNode_Tests, "Editor::DataStorage::QueryS
 
 	SECTION("Repeating of data in two nodes")
 	{
-		FRowHandleArrayView Values0 = FRowHandleArrayView( { 1, 2, 3 },
+		RowHandle ValueArray0[] = { 1, 2, 3 };
+		RowHandle ValueArray1[] = { 2, 3, 4 };
+		FRowHandleArrayView Values0 = FRowHandleArrayView( ValueArray0,
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
-		FRowHandleArrayView Values1 = FRowHandleArrayView( { 2, 3, 4 },
+		FRowHandleArrayView Values1 = FRowHandleArrayView( ValueArray1,
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
 		TSharedPtr<IRowNode> View0 = MakeShared<FRowViewNode>(Values0);
 		TSharedPtr<IRowNode> View1 = MakeShared<FRowViewNode>(Values1);
@@ -97,11 +102,15 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowMergeNode_Tests, "Editor::DataStorage::QueryS
 
 	SECTION("Repeating of data in three nodes")
 	{
-		FRowHandleArrayView Values0 = FRowHandleArrayView({ 1, 2, 3 },
+		RowHandle ValueArray0[] = { 1, 2, 3 };
+		RowHandle ValueArray1[] = { 2, 3, 4 };
+		RowHandle ValueArray2[] = { 1, 3 };
+
+		FRowHandleArrayView Values0 = FRowHandleArrayView(ValueArray0,
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
-		FRowHandleArrayView Values1 = FRowHandleArrayView({ 2, 3, 4 },
+		FRowHandleArrayView Values1 = FRowHandleArrayView(ValueArray1,
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
-		FRowHandleArrayView Values2 = FRowHandleArrayView({ 1, 3 },
+		FRowHandleArrayView Values2 = FRowHandleArrayView(ValueArray2,
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
 		TSharedPtr<IRowNode> View0 = MakeShared<FRowViewNode>(Values0);
 		TSharedPtr<IRowNode> View1 = MakeShared<FRowViewNode>(Values1);

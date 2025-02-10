@@ -20,6 +20,13 @@ namespace UE::Editor::DataStorage
 		, bIsUnique(EnumHasAllFlags(Flags, EFlags::IsUnique))
 	{}
 
+	FRowHandleArrayView::FRowHandleArrayView(std::initializer_list<RowHandle> Rows, EFlags Flags)
+		: Rows(std::data(Rows))
+		, RowCount(static_cast<int32>(Rows.size()))
+		, bIsSorted(EnumHasAllFlags(Flags, EFlags::IsSorted))
+		, bIsUnique(EnumHasAllFlags(Flags, EFlags::IsUnique))
+	{}
+
 	const RowHandle* FRowHandleArrayView::begin() const
 	{
 		return Rows;

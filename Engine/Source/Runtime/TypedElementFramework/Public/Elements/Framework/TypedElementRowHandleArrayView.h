@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include <initializer_list>
 #include "Containers/ArrayView.h"
 #include "Elements/Common/TypedElementHandles.h"
+#include "HAL/Platform.h"
 #include "Misc/EnumClassFlags.h"
 
 namespace UE::Editor::DataStorage
@@ -25,8 +27,9 @@ namespace UE::Editor::DataStorage
 		};
 
 		FRowHandleArrayView() = default;
-		TYPEDELEMENTFRAMEWORK_API FRowHandleArrayView(const RowHandle* Rows, int32 RowCount, EFlags Flags);
+		TYPEDELEMENTFRAMEWORK_API FRowHandleArrayView(const RowHandle* Rows UE_LIFETIMEBOUND, int32 RowCount, EFlags Flags);
 		TYPEDELEMENTFRAMEWORK_API FRowHandleArrayView(TConstArrayView<RowHandle> Rows, EFlags Flags);
+		TYPEDELEMENTFRAMEWORK_API FRowHandleArrayView(std::initializer_list<RowHandle> Rows UE_LIFETIMEBOUND, EFlags Flags);
 
 		/** 
 		 * Returns a pointer to the first row in the view.

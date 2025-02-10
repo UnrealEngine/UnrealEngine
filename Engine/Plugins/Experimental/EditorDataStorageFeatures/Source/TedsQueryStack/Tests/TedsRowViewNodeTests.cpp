@@ -19,7 +19,8 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowViewNode_Tests, "Editor::DataStorage::QuerySt
 
 	SECTION("View with a few row handles")
 	{
-		FRowHandleArrayView RowHandles({ 1, 2, 3 }, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
+		RowHandle ValueArray[] = { 1, 2, 3 };
+		FRowHandleArrayView RowHandles(ValueArray, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
 		FRowViewNode View(RowHandles);
 		CHECK_EQUALS(TEXT("Revision"), View.GetRevision(), 0);
 		
