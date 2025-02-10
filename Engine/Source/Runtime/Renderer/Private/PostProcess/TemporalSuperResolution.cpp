@@ -1067,6 +1067,7 @@ class FTSRUpdateHistoryCS : public FTSRShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PrevDistortingDisplacementTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ResurrectedDistortingDisplacementTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, UndistortingDisplacementTexture)
+		SHADER_PARAMETER(float, DistortionOverscan)
 
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, HistoryColorOutput)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, HistoryMetadataOutput)
@@ -2728,9 +2729,12 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		PassParameters->PrevDistortingDisplacementTexture = PrevDistortingDisplacementTexture;
 		PassParameters->ResurrectedDistortingDisplacementTexture = ResurrectedDistortingDisplacementTexture;
 		PassParameters->UndistortingDisplacementTexture = BlackDummy;
+		PassParameters->DistortionOverscan = 1.0f;
+		
 		if (bLensDistortion && PassInputs.LensDistortionLUT.IsEnabled())
 		{
 			PassParameters->UndistortingDisplacementTexture = PassInputs.LensDistortionLUT.UndistortingDisplacementTexture;
+			PassParameters->DistortionOverscan = PassInputs.LensDistortionLUT.DistortionOverscan;
 		}
 
 		{

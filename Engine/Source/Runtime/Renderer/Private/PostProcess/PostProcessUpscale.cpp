@@ -5,6 +5,8 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "SceneRendering.h"
 #include "PostProcessing.h"
+#include "RHIResourceUtils.h"
+#include "PostProcess/DrawRectangle.h"
 
 namespace
 {
@@ -36,6 +38,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FUpscaleParameters, )
 	SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Output)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DistortingDisplacementTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, DistortingDisplacementSampler)
+	SHADER_PARAMETER(FIntPoint, GridDimensions)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneColorTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, SceneColorSampler)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PointSceneColorTexture)
@@ -84,8 +87,6 @@ public:
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FScreenPassVS::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("TESS_RECT_X"), FTesselatedScreenRectangleIndexBuffer::Width);
-		OutEnvironment.SetDefine(TEXT("TESS_RECT_Y"), FTesselatedScreenRectangleIndexBuffer::Height);
 	}
 };
 
@@ -143,13 +144,14 @@ FScreenPassTexture ISpatialUpscaler::AddDefaultUpscalePass(
 	const FScreenPassTextureViewport OutputViewport(Output);
 
 	const bool bApplyLensDistortion = LensDistortionLUT.IsEnabled();
-
+	
 	FUpscaleParameters* PassParameters = GraphBuilder.AllocParameters<FUpscaleParameters>();
 	PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 	PassParameters->Input = GetScreenPassTextureViewportParameters(InputViewport);
 	PassParameters->Output = GetScreenPassTextureViewportParameters(OutputViewport);
 	PassParameters->DistortingDisplacementTexture = LensDistortionLUT.DistortingDisplacementTexture;
 	PassParameters->DistortingDisplacementSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	PassParameters->GridDimensions = LensDistortionLUT.DistortionGridDimensions;
 	PassParameters->SceneColorTexture = Inputs.SceneColor.Texture;
 	PassParameters->SceneColorSampler = TStaticSamplerState<SF_Bilinear, AM_Border, AM_Border, AM_Border>::GetRHI();
 	PassParameters->PointSceneColorTexture = Inputs.SceneColor.Texture;
@@ -199,16 +201,76 @@ FScreenPassTexture ISpatialUpscaler::AddDefaultUpscalePass(
 
 		SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParameters);
 
-		DrawRectangle(
-			RHICmdList,
-			// Output Rect (RHI viewport relative).
-			0, 0, OutputViewport.Rect.Width(), OutputViewport.Rect.Height(),
-			// Input Rect
-			InputViewport.Rect.Min.X, InputViewport.Rect.Min.Y, InputViewport.Rect.Width(), InputViewport.Rect.Height(),
-			OutputViewport.Rect.Size(),
-			InputViewport.Extent,
-			VertexShader,
-			bApplyLensDistortion ? EDRF_UseTesselatedIndexBuffer : EDRF_UseTriangleOptimization);
+		if (bApplyLensDistortion)
+		{
+			TArray<uint32> IndexBuffer;
+
+			const uint32 Width = PassParameters->GridDimensions.X;
+			const uint32 Height = PassParameters->GridDimensions.Y;
+			const uint32 NumVertices = (Width + 1) * (Height + 1);
+			const uint32 NumTriangles = Width * Height * 2;
+			const uint32 NumIndices = NumTriangles * 3;
+			
+			IndexBuffer.AddUninitialized(NumIndices);
+
+			uint32* Out = (uint32*)IndexBuffer.GetData();
+
+			for(uint32 y = 0; y < Height; ++y)
+			{
+				for(uint32 x = 0; x < Width; ++x)
+				{
+					// left top to bottom right in reading order
+					uint32 Index00 = x  + y * (Width + 1);
+					uint32 Index10 = Index00 + 1;
+					uint32 Index01 = Index00 + (Width + 1);
+					uint32 Index11 = Index01 + 1;
+					
+					// triangle A
+					*Out++ = Index00; *Out++ = Index01; *Out++ = Index10;
+
+					// triangle B
+					*Out++ = Index11; *Out++ = Index10; *Out++ = Index01;
+				}
+			}
+
+			// Create index buffer. Fill buffer with initial data upon creation
+			FBufferRHIRef IndexBufferRHI = UE::RHIResourceUtils::CreateIndexBufferFromArray(RHICmdList, TEXT("LensDistortionIndexBuffer"), EBufferUsageFlags::Static, MakeConstArrayView(IndexBuffer));
+
+			
+			FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
+			UE::Renderer::PostProcess::SetDrawRectangleParameters(BatchedParameters, VertexShader.GetShader(),
+				0, 0, OutputViewport.Rect.Width(), OutputViewport.Rect.Height(),
+				InputViewport.Rect.Min.X, InputViewport.Rect.Min.Y, InputViewport.Rect.Width(), InputViewport.Rect.Height(),
+				OutputViewport.Rect.Size(),
+				InputViewport.Extent);
+			RHICmdList.SetBatchedShaderParameters(VertexShader.GetVertexShader(), BatchedParameters);
+
+			// no vertex buffer needed as we compute it in VS
+			RHICmdList.SetStreamSource(0, nullptr, 0);
+
+			RHICmdList.DrawIndexedPrimitive(
+				IndexBufferRHI,
+				/*BaseVertexIndex=*/ 0,
+				/*MinIndex=*/ 0,
+				/*NumVertices=*/ NumVertices,
+				/*StartIndex=*/ 0,
+				/*NumPrimitives=*/ NumTriangles,
+				/*NumInstances=*/ 1
+				);
+		}
+		else
+		{
+			DrawRectangle(
+				RHICmdList,
+				// Output Rect (RHI viewport relative).
+				0, 0, OutputViewport.Rect.Width(), OutputViewport.Rect.Height(),
+				// Input Rect
+				InputViewport.Rect.Min.X, InputViewport.Rect.Min.Y, InputViewport.Rect.Width(), InputViewport.Rect.Height(),
+				OutputViewport.Rect.Size(),
+				InputViewport.Extent,
+				VertexShader,
+				EDRF_UseTriangleOptimization);
+		}
 	});
 
 	return MoveTemp(Output);

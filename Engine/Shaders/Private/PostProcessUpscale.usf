@@ -34,13 +34,7 @@ SamplerState PointSceneColorSampler;
 //in a multiview case, PointSceneColorTexture is an array texture
 Texture2DArray PointSceneColorTextureArray;
 
-// to avoid compiler errors on the PS
-#ifndef TESS_RECT_X
-	#define TESS_RECT_X 1
-#endif
-#ifndef TESS_RECT_Y
-	#define TESS_RECT_Y 1
-#endif
+uint2 GridDimensions;
 
 // Do a smoothstep(x) = 3 x^2 - 2 x^3
 float2 GetSmoothstepUV(float2 LinearUV, float2 TextureSize, float2 TextureInvSize)
@@ -88,10 +82,7 @@ void MainVS(
 {
 	StereoSetupVS(StereoInput, StereoOutput);
 	
-	// amount of Quads in X and Y, from GTesselatedScreenRectangleIndexBuffer
-	uint2 RectangleTessellation = uint2(TESS_RECT_X, TESS_RECT_Y);
-
-	float2 TexCoord = float2(VertexId % (RectangleTessellation.x + 1), VertexId / (RectangleTessellation.x + 1)) / float2(RectangleTessellation);
+	float2 TexCoord = float2(VertexId % (GridDimensions.x + 1), VertexId / (GridDimensions.x + 1)) / float2(GridDimensions);
 
 	// still in 0..1 range
 	float4 Position = float4(TexCoord.x, TexCoord.y, 0, 1);

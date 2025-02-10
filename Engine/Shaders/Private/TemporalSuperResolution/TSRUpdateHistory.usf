@@ -131,6 +131,7 @@ Texture2D<tsr_ushort2> AntiAliasingTexture;
 	Texture2D<float2> PrevDistortingDisplacementTexture;
 	Texture2D<float2> ResurrectedDistortingDisplacementTexture;
 	Texture2D<float2> UndistortingDisplacementTexture;
+	float DistortionOverscan;
 #endif
 
 FScreenTransform HistoryPixelPosToViewportUV;
@@ -565,13 +566,24 @@ tsr_halfCx2 DownsampleSceneColor(tsr_halfCx2 SceneColor, uint LocalGroupThreadIn
 }
 
 #if CONFIG_LENS_DISTORTION
-float2 ApplyDisplacementTextureOnScreenPos(Texture2D<float2> DisplacementTexture, float2 DestScreenPos)
+/** Samples a displacement texture and crops any values beyond the texture's original bounds */
+float2 SampleDisplacementTexture(Texture2D<float2> DisplacementTexture, float2 TexCoord, float2 ViewportUV)
 {
-	float2 DestViewportUV = ScreenPosToViewportUV(DestScreenPos);
+	// Convert the destination viewport UV to the displacement map's original frustum, and compute whether this value is in or out of that frustum
+	float2 UnoverscannedUV = (ViewportUV - float2(0.5, 0.5)) * DistortionOverscan + float2(0.5, 0.5);
+	bool bCropPixel = UnoverscannedUV.x < 0.0 || UnoverscannedUV.x > 1.0 || UnoverscannedUV.y < 0.0 || UnoverscannedUV.y > 1.0;
 
-	float2 SrcViewportUV = DestViewportUV + DisplacementTexture.SampleLevel(GlobalBilinearClampedSampler, DestViewportUV, 0);
+	return select(bCropPixel, float2(0.0, 0.0), DisplacementTexture.SampleLevel(GlobalBilinearClampedSampler, TexCoord, 0));
+}
+
+float2 ApplyDisplacementTextureOnScreenPos(Texture2D<float2> DisplacementTexture, float2 DistortedScreenPos, float2 ViewportScreenPos)
+{
+	float2 DistortedUV = ScreenPosToViewportUV(DistortedScreenPos);
+	float2 ViewportUV = ScreenPosToViewportUV(ViewportScreenPos);
+	
+	float2 UndistortedUV = DistortedUV + SampleDisplacementTexture(DisplacementTexture, DistortedUV, ViewportUV);
 			
-	return ViewportUVToScreenPos(SrcViewportUV);
+	return ViewportUVToScreenPos(UndistortedUV);
 }
 #endif
 
@@ -656,7 +668,8 @@ void MainCS(
 		UNROLL_N(DPV_PIXEL_PER_LANE)
 		for (uint PixelId = 0; PixelId < DPV_PIXEL_PER_LANE; PixelId++)
 		{
-			float2 LocalSrcViewportUV = dpv_access_pixel(DestViewportUV, PixelId) + UndistortingDisplacementTexture.SampleLevel(GlobalBilinearClampedSampler, dpv_access_pixel(DestViewportUV, PixelId), 0);
+			float2 LocalDestViewportUV = dpv_access_pixel(DestViewportUV, PixelId);			
+			float2 LocalSrcViewportUV = LocalDestViewportUV + SampleDisplacementTexture(UndistortingDisplacementTexture, LocalDestViewportUV, LocalDestViewportUV);
 			
 			SrcViewportUV[0][PixelId] = LocalSrcViewportUV.x;
 			SrcViewportUV[1][PixelId] = LocalSrcViewportUV.y;
@@ -874,12 +887,12 @@ void MainCS(
 		{
 			float2 LocalUndistortedScreenPos = dpv_access_pixel(UndistortedScreenPos, PixelId);
 			float2 LocalPrevScreenPos = dpv_access_pixel(PrevScreenPos, PixelId);
-			float2 LocalSrcScreenPos = ApplyDisplacementTextureOnScreenPos(PrevDistortingDisplacementTexture, LocalPrevScreenPos);
+			float2 LocalSrcScreenPos = ApplyDisplacementTextureOnScreenPos(PrevDistortingDisplacementTexture, LocalPrevScreenPos, LocalUndistortedScreenPos);
 
 			//LocalSrcScreenPos = lerp(LocalUndistortedScreenPos, LocalSrcScreenPos, saturate(OutputPixelVelocity[PixelId] * tsr_half(8.0)));
 			
 			#if CONFIG_HISTORY_RESURRECTION
-				float2 LocalSrcResurrectedScreenPos = ApplyDisplacementTextureOnScreenPos(ResurrectedDistortingDisplacementTexture, LocalPrevScreenPos);
+				float2 LocalSrcResurrectedScreenPos = ApplyDisplacementTextureOnScreenPos(ResurrectedDistortingDisplacementTexture, LocalPrevScreenPos, LocalUndistortedScreenPos);
 				LocalSrcScreenPos = select(bIsHistoryResurrection[PixelId], LocalSrcResurrectedScreenPos, LocalSrcScreenPos);
 			#endif
 
@@ -892,9 +905,17 @@ void MainCS(
 	// Detect whether the history reprojection is successful
 	bool2 bIsOffScreen;
 	bool2 bIsDisoccluded;
+	float Overscan = 1.0f;
+
+#if CONFIG_LENS_DISTORTION
+	Overscan = DistortionOverscan;
+#endif
+	
+	// When there is a distortion overscan, this causes a hard edge where the distortion map ends at its original frustum. Consider
+	// this edge as off screen (which it will be after being cropped at the end of the post process chain) to prevent ghosting from the edge
 	IsOffScreenOrDisoccluded(
 		bCameraCut,
-		PrevScreenPos,
+		PrevScreenPos * Overscan,
 		bIsParallaxRejected,
 		/* out */ bIsOffScreen,
 		/* out */ bIsDisoccluded);

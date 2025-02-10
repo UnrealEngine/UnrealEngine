@@ -6,12 +6,14 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Containers/DynamicRHIResourceArray.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "GlobalShader.h"
 #include "PostProcess/LensDistortion.h"
 #include "RHIResourceUtils.h"
 #include "ScreenPass.h"
 #include "ShaderParameterStruct.h"
 #include "SystemTextures.h"
+#include "TextureResource.h"
 #include "Models/AnamorphicLensModel.h"
 #include "Models/SphericalLensModel.h"
 
@@ -181,6 +183,53 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FInvertDisplacementVS, "/Plugin/CameraCalibrationCore/Private/InvertDisplacementMap.usf", "MainVS", SF_Vertex);
 IMPLEMENT_GLOBAL_SHADER(FInvertDisplacementPS, "/Plugin/CameraCalibrationCore/Private/InvertDisplacementMap.usf", "MainPS", SF_Pixel);
+
+BEGIN_SHADER_PARAMETER_STRUCT(FFillSTDisplacementMapParameters, )
+	SHADER_PARAMETER(FIntPoint, GridDimensions)
+	SHADER_PARAMETER(FVector2f, PixelToUV)
+	SHADER_PARAMETER(FVector2f, PixelToOverscannedUV)
+	SHADER_PARAMETER(float, Overscan)
+	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, UndisplacementMap)
+	SHADER_PARAMETER_SAMPLER(SamplerState, UndisplacementMapSampler)
+	RENDER_TARGET_BINDING_SLOTS()
+END_SHADER_PARAMETER_STRUCT()
+
+class FFillSTDisplacementMapVS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FFillSTDisplacementMapVS);
+	SHADER_USE_PARAMETER_STRUCT(FFillSTDisplacementMapVS, FGlobalShader);
+	using FParameters = FFillSTDisplacementMapParameters;
+};
+
+class FFillSTDisplacementMapPS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FFillSTDisplacementMapPS);
+	SHADER_USE_PARAMETER_STRUCT(FFillSTDisplacementMapPS, FGlobalShader);
+	using FParameters = FFillSTDisplacementMapParameters;
+};
+
+IMPLEMENT_GLOBAL_SHADER(FFillSTDisplacementMapVS, "/Plugin/CameraCalibrationCore/Private/FillSTDisplacementMap.usf", "MainVS", SF_Vertex);
+IMPLEMENT_GLOBAL_SHADER(FFillSTDisplacementMapPS, "/Plugin/CameraCalibrationCore/Private/FillSTDisplacementMap.usf", "MainPS", SF_Pixel);
+
+BEGIN_SHADER_PARAMETER_STRUCT(FRecenterSTDisplacementMapParameters, )
+	SHADER_PARAMETER(float, Overscan)
+	SHADER_PARAMETER(FVector2f, STMapInvSize)
+	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, STMap)
+	SHADER_PARAMETER_SAMPLER(SamplerState, STMapSampler)
+	RENDER_TARGET_BINDING_SLOTS()
+END_SHADER_PARAMETER_STRUCT()
+
+class FRecenterSTDisplacementMapPS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FRecenterSTDisplacementMapPS);
+	SHADER_USE_PARAMETER_STRUCT(FRecenterSTDisplacementMapPS, FGlobalShader);
+	using FParameters = FRecenterSTDisplacementMapParameters;
+};
+
+IMPLEMENT_GLOBAL_SHADER(FRecenterSTDisplacementMapPS, "/Plugin/CameraCalibrationCore/Private/RecenterSTDisplacementMaps.usf", "MainPS", SF_Pixel);
 
 void FLensDistortionSceneViewExtension::DrawDisplacementMap_RenderThread(FRDGBuilder& GraphBuilder, const FLensDistortionState& CurrentState, EDistortionModel DistortionModel, float InverseOverscan, float CameraOverscan, const FVector2D& SensorSize, FRDGTextureRef& OutDistortionMapWithOverscan)
 {
@@ -396,6 +445,7 @@ void FLensDistortionSceneViewExtension::InvertDistortionMap_RenderThread(FRDGBui
 
 			const uint32 Width = GridDimensions.X;
 			const uint32 Height = GridDimensions.Y;
+			const uint32 NumVertices = (Width + 1) * (Height + 1);
 			const uint32 NumTriangles = Width * Height * 2;
 			const uint32 NumIndices = NumTriangles * 3;
 
@@ -428,8 +478,137 @@ void FLensDistortionSceneViewExtension::InvertDistortionMap_RenderThread(FRDGBui
 			// Create index buffer. Fill buffer with initial data upon creation
 			FBufferRHIRef IndexBufferRHI = UE::RHIResourceUtils::CreateIndexBufferFromArray(RHICmdList, TEXT("InvertDistortionMapIndexBuffer"), EBufferUsageFlags::Static, MakeConstArrayView(IndexBuffer));
 
-			RHICmdList.DrawIndexedPrimitive(IndexBufferRHI, 0, 0, NumIndices, 0, NumTriangles, 1);
+			RHICmdList.DrawIndexedPrimitive(IndexBufferRHI, 0, 0, NumVertices, 0, NumTriangles, 1);
 		});
+}
+
+void FLensDistortionSceneViewExtension::FillSTDisplacementMap_RenderThread(FRDGBuilder& GraphBuilder, const FRDGTextureRef& InUndisplacementMap, float InOverscan, FRDGTextureRef& OutFilledDisplacementMap)
+{
+	FFillSTDisplacementMapParameters* PassParameters = GraphBuilder.AllocParameters<FFillSTDisplacementMapParameters>();
+
+	FScreenPassRenderTarget Output;
+	Output.Texture = OutFilledDisplacementMap;
+	Output.ViewRect = FIntRect(FIntPoint(0, 0), OutFilledDisplacementMap->Desc.Extent);
+	Output.LoadAction = ERenderTargetLoadAction::EClear;
+	Output.UpdateVisualizeTextureExtent();
+	
+	const int32 NumSquares = FMath::Clamp(CVarLensDistortionInvertGridDensity.GetValueOnRenderThread(), 64, 255);
+	const FIntPoint GridDimensions = FIntPoint(NumSquares);
+
+	PassParameters->GridDimensions = GridDimensions;
+
+	PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
+
+	PassParameters->UndisplacementMap = GraphBuilder.CreateSRV(InUndisplacementMap);
+	PassParameters->UndisplacementMapSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	
+	PassParameters->Overscan = InOverscan;
+	PassParameters->PixelToUV = FVector2f(1.0f) / FVector2f(InUndisplacementMap->Desc.Extent);
+	PassParameters->PixelToOverscannedUV = FVector2f(1.0f) / FVector2f(OutFilledDisplacementMap->Desc.Extent);
+
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("FillSTDisplacementMap"),
+		PassParameters,
+		ERDGPassFlags::Raster,
+		[PassParameters, GridDimensions, Output](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			RHICmdList.SetViewport(Output.ViewRect.Min.X, Output.ViewRect.Min.Y, 0.0f, Output.ViewRect.Max.X, Output.ViewRect.Max.Y, 1.0f);
+
+			TShaderMapRef<FFillSTDisplacementMapVS> VertexShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+			TShaderMapRef<FFillSTDisplacementMapPS> PixelShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+
+			SetScreenPassPipelineState(RHICmdList, FScreenPassPipelineState(VertexShader, PixelShader));
+			SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), *PassParameters);
+			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParameters);
+
+			FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
+			RHICmdList.SetBatchedShaderParameters(VertexShader.GetVertexShader(), BatchedParameters);
+
+			// No vertex buffer is needed because we compute it in the VS
+			RHICmdList.SetStreamSource(0, NULL, 0);
+
+			// The following code for setting up this index buffer based on FTesselatedScreenRectangleIndexBuffer::InitRHI()
+			TArray<uint32> IndexBuffer;
+
+			const uint32 Width = GridDimensions.X;
+			const uint32 Height = GridDimensions.Y;
+			const uint32 NumVertices = (Width + 1) * (Height + 1);
+			const uint32 NumTriangles = Width * Height * 2;
+			const uint32 NumIndices = NumTriangles * 3;
+
+			IndexBuffer.AddUninitialized(NumIndices);
+
+			uint32* IndexBufferData = (uint32*)IndexBuffer.GetData();
+
+			for (uint32 IndexY = 0; IndexY < Height; ++IndexY)
+			{
+				for (uint32 IndexX = 0; IndexX < Width; ++IndexX)
+				{
+					// left top to bottom right in reading order
+					uint32 Index00 = IndexX + IndexY * (Width + 1);
+					uint32 Index10 = Index00 + 1;
+					uint32 Index01 = Index00 + (Width + 1);
+					uint32 Index11 = Index01 + 1;
+
+					// triangle A
+					*IndexBufferData++ = Index00;
+					*IndexBufferData++ = Index01;
+					*IndexBufferData++ = Index10;
+
+					// triangle B
+					*IndexBufferData++ = Index11;
+					*IndexBufferData++ = Index10;
+					*IndexBufferData++ = Index01;
+				}
+			}
+
+			// Create index buffer. Fill buffer with initial data upon creation
+			FBufferRHIRef IndexBufferRHI = UE::RHIResourceUtils::CreateIndexBufferFromArray(RHICmdList, TEXT("InvertDistortionMapIndexBuffer"), EBufferUsageFlags::Static, MakeConstArrayView(IndexBuffer));
+
+			RHICmdList.DrawIndexedPrimitive(IndexBufferRHI, 0, 0, NumVertices, 0, NumTriangles, 1);
+		});
+}
+
+void FLensDistortionSceneViewExtension::RecenterSTDisplacementMap_RenderThread(FRDGBuilder& GraphBuilder, const FRDGTextureRef& InDisplacementMap, float InOverscan, FRDGTextureRef& OutRecenteredDisplacementMap)
+{
+	FScreenPassRenderTarget Output;
+	Output.Texture = OutRecenteredDisplacementMap;
+	Output.ViewRect = FIntRect(FIntPoint(0, 0), OutRecenteredDisplacementMap->Desc.Extent);
+	Output.LoadAction = ERenderTargetLoadAction::EClear;
+	Output.UpdateVisualizeTextureExtent();
+	
+	FRecenterSTDisplacementMapPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRecenterSTDisplacementMapPS::FParameters>();
+	PassParameters->STMapInvSize = FVector2f(1.0f / InDisplacementMap->Desc.Extent.X, 1.0f / InDisplacementMap->Desc.Extent.Y);
+	PassParameters->STMap = GraphBuilder.CreateSRV(InDisplacementMap);
+	PassParameters->STMapSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	PassParameters->Overscan = InOverscan;
+	PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
+	
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	TShaderMapRef<FScreenPassVS> ScreenPassVS(GlobalShaderMap);
+	TShaderMapRef<FRecenterSTDisplacementMapPS> DistortImageShader(GlobalShaderMap);
+
+	FRHIBlendState* DefaultBlendState = FScreenPassPipelineState::FDefaultBlendState::GetRHI();
+	const FScreenPassTextureViewport OutViewport(OutRecenteredDisplacementMap->Desc.Extent);
+
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("RecenterSTDisplacementMap"),
+		PassParameters,
+		ERDGPassFlags::Raster | ERDGPassFlags::NeverCull,
+		[ScreenPassVS, DistortImageShader, OutViewport, PassParameters, DefaultBlendState](FRDGAsyncTask, FRHICommandList& RHICmdList)
+	{
+		DrawScreenPass(
+			RHICmdList,
+			FScreenPassViewInfo(),
+			OutViewport,
+			OutViewport,
+			FScreenPassPipelineState(ScreenPassVS, DistortImageShader, DefaultBlendState),
+			EScreenPassDrawFlags::None,
+			[&](FRHICommandList&)
+		{
+			SetShaderParameters(RHICmdList, DistortImageShader, DistortImageShader.GetPixelShader(), *PassParameters);
+		});
+	});
 }
 
 bool FLensDistortionSceneViewExtension::IsDistortionModelForwardDistorting(EDistortionModel InDistortionModel) const
@@ -474,16 +653,71 @@ void FLensDistortionSceneViewExtension::PreRenderView_RenderThread(FRDGBuilder& 
 	EDistortionModel DistortionModel = EDistortionModel::None;
 	if (ModelHandler.IsValid())
 	{
-		if (ModelHandler->GetLensModelClass() == USphericalLensModel::StaticClass())
+		if (Proxy->Params.States[0].DistortionInfo.Parameters.Num())
 		{
-			DistortionModel = EDistortionModel::SphericalDistortion;
+			if (ModelHandler->GetLensModelClass() == USphericalLensModel::StaticClass())
+			{
+				DistortionModel = EDistortionModel::SphericalDistortion;
+			}
+			else if (ModelHandler->GetLensModelClass() == UAnamorphicLensModel::StaticClass())
+			{
+				DistortionModel = EDistortionModel::AnamorphicDistortion;
+			}
 		}
-		else if (ModelHandler->GetLensModelClass() == UAnamorphicLensModel::StaticClass())
+		else
 		{
-			DistortionModel = EDistortionModel::AnamorphicDistortion;
+			DistortionModel = EDistortionModel::STMap;
 		}
 	}
+	
+	FLensDistortionLUT ViewDistortionLUT;
+	
+	if (DistortionModel == EDistortionModel::STMap)
+	{
+		// ST Maps generally have their top left corner corresponding to the distortion at the original frustum, not the overscanned frustum, which means that
+		// for cases where the distortion would require overscanned pixels, we must generate those distortion values for the distortion map from the undistortion map
+		// Further, ST maps may have intrinsic inaccuracies that can cause artifacting in TSR, so use a warp grid inversion to generate a fully approximate
+		// distortion ST map from the undistortion map. We also need to recenter the undistortion map to correspond to the overscan, as well as scaling its displacement
+		// by the overscan amount
+		FTextureRHIRef UndistortionMapTextureRef = ModelHandler->GetDistortionDisplacementMap()->GetResource()->GetTexture2DRHI();
+		FRDGTextureRef OriginalUndistortionMap = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(UndistortionMapTextureRef, TEXT("OriginalUndistortionDisplacementMap")));
 
+		FTextureRHIRef DistortionMapTextureRef = ModelHandler->GetUndistortionDisplacementMap()->GetResource()->GetTexture2DRHI();
+		FRDGTextureRef OriginalDistortionMap = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(DistortionMapTextureRef, TEXT("OriginalDistortionDisplacementMap")));
+
+		FRDGTextureDesc FilledDistortionMapDesc = FRDGTextureDesc::Create2D(
+			OriginalDistortionMap->Desc.Extent,
+			PF_G32R32F,
+			FClearValueBinding::Black,
+			TexCreate_ShaderResource | TexCreate_RenderTargetable);
+
+		FRDGTextureDesc FilledUndistortionMapDesc = FRDGTextureDesc::Create2D(
+			OriginalUndistortionMap->Desc.Extent,
+			PF_G32R32F,
+			FClearValueBinding::Black,
+			TexCreate_ShaderResource | TexCreate_RenderTargetable);
+		
+		ViewDistortionLUT.DistortingDisplacementTexture = GraphBuilder.CreateTexture(FilledDistortionMapDesc, TEXT("DistortionDisplacementMap"));
+		ViewDistortionLUT.UndistortingDisplacementTexture = GraphBuilder.CreateTexture(FilledUndistortionMapDesc, TEXT("UndistortionDisplacementMap"));
+
+		// If there is any overscan, we will need to fill in the overscanned area of the distortion LUT because for ST Maps, the top left corner
+		// of the map corresponds to the top left corner of the original frustum. Perform a mesh warp to invert the undistortion map
+		FRDGTextureRef ForwardTexture = Proxy->CameraOverscan > 1.0f ? OriginalUndistortionMap : OriginalDistortionMap;
+		FRDGTextureRef ForwardTextureOut = Proxy->CameraOverscan > 1.0f ? ViewDistortionLUT.UndistortingDisplacementTexture : ViewDistortionLUT.DistortingDisplacementTexture;
+		FRDGTextureRef InverseTextureOut = Proxy->CameraOverscan > 1.0f ? ViewDistortionLUT.DistortingDisplacementTexture : ViewDistortionLUT.UndistortingDisplacementTexture;
+
+		// Fudge the overscan just a little bit to ensure that the edge of the ST map is not visible during the TSR distortion, as that can cause ghosting and artifacts
+		const float OverscanAdjustment = 0.98f;
+		FillSTDisplacementMap_RenderThread(GraphBuilder, ForwardTexture, Proxy->CameraOverscan * OverscanAdjustment, InverseTextureOut);
+		RecenterSTDisplacementMap_RenderThread(GraphBuilder, ForwardTexture, Proxy->CameraOverscan * OverscanAdjustment, ForwardTextureOut);
+
+		ViewDistortionLUT.DistortionOverscan = Proxy->CameraOverscan * OverscanAdjustment;
+		ViewDistortionLUT.DistortionGridDimensions = FIntPoint(32 * Proxy->CameraOverscan, 20 * Proxy->CameraOverscan);
+		
+		LensDistortion::SetLUTUnsafe(InView, ViewDistortionLUT);
+		return;
+	}
+	
 	const bool bForwardDistort = IsDistortionModelForwardDistorting(DistortionModel);
 	
 	ScopeLock.Unlock();
@@ -503,9 +737,7 @@ void FLensDistortionSceneViewExtension::PreRenderView_RenderThread(FRDGBuilder& 
 		PF_G32R32F,
 		FClearValueBinding::Black,
 		TexCreate_ShaderResource | TexCreate_RenderTargetable);
-
-	FLensDistortionLUT ViewDistortionLUT;
-
+	
 	FRDGTextureDesc DistortionMapDesc = bForwardDistort ? ForwardDistortionMapDesc : InverseDistortionMapDesc;
 	FRDGTextureDesc UndistortionMapDesc = bForwardDistort ? InverseDistortionMapDesc : ForwardDistortionMapDesc;
 	

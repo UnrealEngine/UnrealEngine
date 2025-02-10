@@ -18,6 +18,12 @@ struct FLensDistortionLUT
 	/** Resolution fraction of the upscaling happening due to distortion. */
 	float ResolutionFraction = 1.0f;
 
+	/** For distortion maps that don't fill the whole frustum, this is the amount of overscan they require but do not fill */
+	float DistortionOverscan = 1.0f;
+
+	/** The distortion warp grid dimensions to use when distorting during the upscale pass */
+	FIntPoint DistortionGridDimensions = FIntPoint(32, 20);
+	
 	/** Returns whether the displacement is enabled. */
 	bool IsEnabled() const
 	{

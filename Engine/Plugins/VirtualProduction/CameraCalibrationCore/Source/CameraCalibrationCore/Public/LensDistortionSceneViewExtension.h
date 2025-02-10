@@ -18,8 +18,15 @@ public:
 	enum class EDistortionModel : uint8
 	{
 		None,
+		
+		/** Distortion maps generated from distortion parameters with a spherical distortion equation */
 		SphericalDistortion,
+
+		/** Distortion maps generated from distortion parameters with an anamorphic distortion equation */
 		AnamorphicDistortion,
+
+		/** Distortion maps generated from UV-based ST maps */
+		STMap,
 		MAX
 	};
 	
@@ -51,6 +58,12 @@ private:
 	/** Invert the input distortion map to generate a matching undistortion map (with no overscan) */
 	void InvertDistortionMap_RenderThread(FRDGBuilder& GraphBuilder, const FRDGTextureRef& InDistortionMap, float InInverseOverscan, FRDGTextureRef& OutUndistortionMap);
 
+	/** Performs a warp grid inverse of the specified distortion map to fill up its inverse to the specified overscan amount */
+	void FillSTDisplacementMap_RenderThread(FRDGBuilder& GraphBuilder, const FRDGTextureRef& InUndisplacementMap, float InOverscan, FRDGTextureRef& OutFilledDisplacementMap);
+
+	/** Recenters the specified distortion map within an overscanned map, filling the overscanned region with zeros */
+	void RecenterSTDisplacementMap_RenderThread(FRDGBuilder& GraphBuilder, const FRDGTextureRef& InDisplacementMap, float InOverscan, FRDGTextureRef& OutRecenteredDisplacementMap);
+	
 	/** Gets whether the specified distortion model is forward distorting (generating the distort map first, then inverting for the undistort) or inverse distorting */
 	bool IsDistortionModelForwardDistorting(EDistortionModel InDistortionModel) const;
 
