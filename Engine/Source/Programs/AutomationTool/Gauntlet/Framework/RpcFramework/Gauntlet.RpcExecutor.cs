@@ -657,7 +657,11 @@ namespace Gauntlet
 
 		protected virtual void FireRelevantMessageDelegates(GauntletIncomingRpcMessage NewMessage)
 		{
-			foreach (GauntletRpcDelegateRegistryFilter MessageFilter in MessageDelegates.Keys.Where(key => NewMessage.MatchesMessageFilter(key)).Select(MessageFilter => MessageFilter))
+			var MatchedFilters = MessageDelegates.Keys
+				.Where(key => NewMessage.MatchesMessageFilter(key))
+				.ToList();
+
+			foreach (GauntletRpcDelegateRegistryFilter MessageFilter in MatchedFilters)
 			{
 				MessageDelegates[MessageFilter].Invoke(NewMessage);
 				if (MessageFilter.bDeregisterAfterFirstTrigger)
