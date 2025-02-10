@@ -122,5 +122,10 @@ FSlateIMLineGraphData& SImGraph::GetNextLineGraph(const FLinearColor& LineColor,
 		}
 	}
 
-	return LineGraphs.Emplace_GetRef(TArray<FVector2D>(), LineColor, LineThickness, XViewRange, YViewRange);
+	FSlateIMLineGraphData NewLineGraph;
+	NewLineGraph.Color = LineColor;
+	NewLineGraph.LineThickness = LineThickness;
+	NewLineGraph.XViewRange = XViewRange;
+	NewLineGraph.YViewRange = YViewRange;
+	return LineGraphs.Emplace_GetRef(MoveTemp(NewLineGraph));
 }

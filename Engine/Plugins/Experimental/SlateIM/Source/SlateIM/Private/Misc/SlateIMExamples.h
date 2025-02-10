@@ -85,8 +85,11 @@ class FSlateIMTestViewportWidget : public FSlateIMWidgetWithCommandBase
 public:
 	FSlateIMTestViewportWidget(const TCHAR* Command, const TCHAR* CommandHelp)
 		: FSlateIMWidgetWithCommandBase(Command, CommandHelp)
-		, Layout(FAnchors(0.5f, 0), FVector2f::ZeroVector, FVector2f(0.5f, 0), FVector2f(700, 900))
-	{}
+	{
+		Layout.Anchors = FAnchors(0.5f, 0);
+		Layout.Alignment = FVector2f(0.5f, 0);
+		Layout.Size = FVector2f(700, 900);
+	}
 	
 	virtual void DrawWidget(float DeltaTime) override;
 
