@@ -14,7 +14,7 @@ class UDMMaterialStageBlendContrastBase : public UDMMaterialStageBlend
 	GENERATED_BODY()
 
 public:
-	DYNAMICMATERIALEDITOR_API UDMMaterialStageBlendContrastBase(const FText& InName);
+	DYNAMICMATERIALEDITOR_API UDMMaterialStageBlendContrastBase(const FText& InName, const FText& InDescription);
 
 private:
 	UDMMaterialStageBlendContrastBase();

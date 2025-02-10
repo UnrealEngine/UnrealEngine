@@ -13,18 +13,18 @@
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendFunction"
 
 UDMMaterialStageBlendFunction::UDMMaterialStageBlendFunction()
-	: UDMMaterialStageBlendFunction(LOCTEXT("BlendFunction", "Blend Function"), nullptr)
+	: UDMMaterialStageBlendFunction(LOCTEXT("BlendFunction", "Blend Function"), FText::GetEmpty(), nullptr)
 {
 }
 
-UDMMaterialStageBlendFunction::UDMMaterialStageBlendFunction(const FText& InName, UMaterialFunctionInterface* InMaterialFunction)
-	: UDMMaterialStageBlend(InName)
+UDMMaterialStageBlendFunction::UDMMaterialStageBlendFunction(const FText& InName, const FText& InDescription, UMaterialFunctionInterface* InMaterialFunction)
+	: UDMMaterialStageBlend(InName, InDescription)
 	, MaterialFunction(InMaterialFunction)
 {
 }
 
-UDMMaterialStageBlendFunction::UDMMaterialStageBlendFunction(const FText& InName, const FName& InFunctionName, const FString& InFunctionPath)
-	: UDMMaterialStageBlend(InName)
+UDMMaterialStageBlendFunction::UDMMaterialStageBlendFunction(const FText& InName, const FText& InDescription, const FName& InFunctionName, const FString& InFunctionPath)
+	: UDMMaterialStageBlend(InName, InDescription)
 	, MaterialFunction(FDMMaterialFunctionLibrary::Get().GetFunction(InFunctionName, InFunctionPath))
 {
 	check(MaterialFunction);

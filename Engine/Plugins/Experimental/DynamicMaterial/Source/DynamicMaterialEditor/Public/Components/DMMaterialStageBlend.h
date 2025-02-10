@@ -42,6 +42,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Material Designer")
 	DYNAMICMATERIALEDITOR_API void SetBaseChannelOverride(EAvaColorChannel InMaskChannel);
 
+	UFUNCTION(BlueprintPure, Category = "Material Designer")
+	const FText& GetBlendDescription() const;
+
 	//~ Begin UDMMaterialStageThroughput
 	DYNAMICMATERIALEDITOR_API virtual bool CanInputAcceptType(int32 InputIndex, EDMValueType ValueType) const override;
 	DYNAMICMATERIALEDITOR_API virtual void AddDefaultInput(int32 InInputIndex) const override;
@@ -86,7 +89,11 @@ protected:
 		meta = (NotKeyframeable, ToolTip = "Changes the output channel of the base input."))
 	mutable EAvaColorChannel BaseChannelOverride;
 
-	DYNAMICMATERIALEDITOR_API UDMMaterialStageBlend(const FText& InName);
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Getter, BlueprintGetter = GetBlendDescription,
+		Category = "Material Designer")
+	FText BlendDescription;
+
+	DYNAMICMATERIALEDITOR_API UDMMaterialStageBlend(const FText& InName, const FText& InDescription);
 
 	/* Returns true if there are any outputs on the base input that have more than 1 channel. */
 	bool CanUseBaseChannelOverride() const;

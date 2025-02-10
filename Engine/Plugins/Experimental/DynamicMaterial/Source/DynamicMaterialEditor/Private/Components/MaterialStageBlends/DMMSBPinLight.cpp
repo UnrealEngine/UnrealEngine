@@ -7,6 +7,7 @@
 UDMMaterialStageBlendPinLight::UDMMaterialStageBlendPinLight()
 	: UDMMaterialStageBlendFunction(
 		LOCTEXT("BlendPinLight", "PinLight"),
+		LOCTEXT("BlendPinLightDescription", "Pin Light uses both Darken and Lighten simultaneously."),
 		"DM_Blend_PinLight",
 		TEXT("/Script/Engine.MaterialFunction'/DynamicMaterial/MaterialFunctions/Blends/MF_DM_Blend_PinLight.MF_DM_Blend_PinLight'")
 	)

@@ -5,6 +5,7 @@
 #include "Components/DMMaterialStageBlendFunction.h"
 #include "DMMSBAdd.generated.h"
 
+// The same as linear dodge
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = "Material Designer")
 class UDMMaterialStageBlendAdd : public UDMMaterialStageBlendFunction
 {

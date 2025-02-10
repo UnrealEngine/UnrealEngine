@@ -24,12 +24,13 @@
 TArray<TStrongObjectPtr<UClass>> UDMMaterialStageBlend::Blends = {};
  
 UDMMaterialStageBlend::UDMMaterialStageBlend()
-	: UDMMaterialStageBlend(FText::GetEmpty())
+	: UDMMaterialStageBlend(FText::GetEmpty(), FText::GetEmpty())
 {
 }
  
-UDMMaterialStageBlend::UDMMaterialStageBlend(const FText& InName)
+UDMMaterialStageBlend::UDMMaterialStageBlend(const FText& InName, const FText& InDescription)
 	: UDMMaterialStageThroughput(InName)
+	, BlendDescription(InDescription)
 {
 	bInputRequired = true;
 	bAllowNestedInputs = true;
@@ -77,6 +78,11 @@ void UDMMaterialStageBlend::SetBaseChannelOverride(EAvaColorChannel InMaskChanne
 	PushBaseChannelOverride();
 
 	Update(this, EDMUpdateType::Structure);
+}
+
+const FText& UDMMaterialStageBlend::GetBlendDescription() const
+{
+	return BlendDescription;
 }
 
 int32 UDMMaterialStageBlend::GetDefaultBaseChannelOverrideOutputIndex() const

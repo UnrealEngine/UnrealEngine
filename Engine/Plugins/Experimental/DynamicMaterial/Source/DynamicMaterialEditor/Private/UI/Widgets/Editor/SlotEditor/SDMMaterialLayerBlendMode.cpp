@@ -74,21 +74,20 @@ namespace UE::DynamicMaterialEditor::Private
 				LOCTEXT("BlendDarken", "Darken Blends"),
 				{
 					UDMMaterialStageBlendDarken::StaticClass(),
+					UDMMaterialStageBlendDarkenColor::StaticClass(),
 					UDMMaterialStageBlendMultiply::StaticClass(),
 					UDMMaterialStageBlendColorBurn::StaticClass(),
-					UDMMaterialStageBlendLinearBurn::StaticClass(),
-					UDMMaterialStageBlendDarkenColor::StaticClass()
+					UDMMaterialStageBlendLinearBurn::StaticClass()
 				}
 			},
 			{
 				LOCTEXT("BlendLighten", "Lighten Blends"),
 				{
-					UDMMaterialStageBlendAdd::StaticClass(),
 					UDMMaterialStageBlendLighten::StaticClass(),
+					UDMMaterialStageBlendLightenColor::StaticClass(),
 					UDMMaterialStageBlendScreen::StaticClass(),
 					UDMMaterialStageBlendColorDodge::StaticClass(),
-					UDMMaterialStageBlendLinearDodge::StaticClass(),
-					UDMMaterialStageBlendLightenColor::StaticClass()
+					UDMMaterialStageBlendLinearDodge::StaticClass()
 				}
 			},
 			{
@@ -371,12 +370,27 @@ void SDMMaterialLayerBlendMode::MakeSourceBlendMenu(UToolMenu* InToolMenu)
 
 	auto AddClassToSection = [&SourceBlendWidget](FToolMenuSection& InSection, const FText& InName, UClass* InBlendClass)
 	{
-		const FText ToolTipFormat = LOCTEXT("ChangeSourceBlendTooltip", "Change the source of this stage to a {0} Material Blend.");
+		if (!InBlendClass)
+		{
+			return;
+		}
+
+		if (InBlendClass->GetClassFlags() & EClassFlags::CLASS_Deprecated)
+		{
+			return;
+		}
+
+		UDMMaterialStageBlend* BlendCDO = InBlendClass->GetDefaultObject<UDMMaterialStageBlend>();
+
+		if (!BlendCDO)
+		{
+			return;
+		}
 
 		InSection.AddMenuEntry(
 			NAME_None,
 			InName,
-			FText::Format(ToolTipFormat, InName),
+			BlendCDO->GetBlendDescription(),
 			FSlateIcon(),
 			FUIAction(
 				FExecuteAction::CreateSP(SourceBlendWidget.ToSharedRef(), &SDMMaterialLayerBlendMode::OnBlendModeSelected, InBlendClass),

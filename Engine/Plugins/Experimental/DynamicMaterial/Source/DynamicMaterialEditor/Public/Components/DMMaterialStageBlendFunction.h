@@ -31,8 +31,8 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UMaterialFunctionInterface> MaterialFunction;
 
-	DYNAMICMATERIALEDITOR_API UDMMaterialStageBlendFunction(const FText& InName, UMaterialFunctionInterface* InMaterialFunction);
+	DYNAMICMATERIALEDITOR_API UDMMaterialStageBlendFunction(const FText& InName, const FText& InDescription, UMaterialFunctionInterface* InMaterialFunction);
 
 	/** Loads the function asset. */
-	DYNAMICMATERIALEDITOR_API UDMMaterialStageBlendFunction(const FText& InName, const FName& InFunctionName, const FString& InFunctionPath);
+	DYNAMICMATERIALEDITOR_API UDMMaterialStageBlendFunction(const FText& InName, const FText& InDescription, const FName& InFunctionName, const FString& InFunctionPath);
 };

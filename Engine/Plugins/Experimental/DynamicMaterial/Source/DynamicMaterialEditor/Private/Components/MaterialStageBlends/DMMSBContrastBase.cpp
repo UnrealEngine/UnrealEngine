@@ -5,12 +5,12 @@
 #define LOCTEXT_NAMESPACE "DMMaterialStageBlendContrastBase"
 
 UDMMaterialStageBlendContrastBase::UDMMaterialStageBlendContrastBase()
-	: UDMMaterialStageBlendContrastBase(LOCTEXT("BlendContrastBase", "Contrast Base"))
+	: UDMMaterialStageBlendContrastBase(LOCTEXT("BlendContrastBase", "Contrast Base"), FText::GetEmpty())
 {
 }
 
-UDMMaterialStageBlendContrastBase::UDMMaterialStageBlendContrastBase(const FText& InName)
-	: UDMMaterialStageBlend(InName)
+UDMMaterialStageBlendContrastBase::UDMMaterialStageBlendContrastBase(const FText& InName, const FText& InDescription)
+	: UDMMaterialStageBlend(InName, InDescription)
 {
 }
 
