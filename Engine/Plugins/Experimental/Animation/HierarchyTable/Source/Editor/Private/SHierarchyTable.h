@@ -14,7 +14,7 @@ class SHierarchyTableRow;
 class UHierarchyTable;
 class UHierarchyTable_TableTypeHandler;
 
-class SHierarchyTable : public SCompoundWidget, public IHierarchyTable, public FSelfRegisteringEditorUndoClient
+class SHierarchyTable : public SCompoundWidget, public IHierarchyTable, public FSelfRegisteringEditorUndoClient, public FGCObject
 {
 public:
 	friend SHierarchyTableRow;
@@ -47,6 +47,10 @@ public:
 	// FSelfRegisteringEditorUndoClient
 	void PostUndo(bool bSuccess) override;
 	void PostRedo(bool bSuccess) override;
+
+	// FGCObject
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	virtual FString GetReferencerName() const override;
 
 private:
 	void TreeView_HandleGetChildren(TSharedPtr<FTreeItem> InItem, TArray<TSharedPtr<FTreeItem>>& OutChildren) const;

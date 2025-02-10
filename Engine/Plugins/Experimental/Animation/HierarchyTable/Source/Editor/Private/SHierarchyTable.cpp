@@ -275,4 +275,16 @@ void SHierarchyTable::PostRedo(bool bSuccess)
 	RegenerateTreeViewItems();
 }
 
+void SHierarchyTable::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedObject(HierarchyTable);
+	Collector.AddReferencedObject(TableHandler);
+}
+
+
+FString SHierarchyTable::GetReferencerName() const
+{
+	return FString(TEXT("SHierarchyTable"));
+}
+
 #undef LOCTEXT_NAMESPACE
