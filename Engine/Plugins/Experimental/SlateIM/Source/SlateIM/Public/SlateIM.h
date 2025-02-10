@@ -631,5 +631,39 @@ namespace SlateIM
 	 */
 	SLATEIM_API bool IsFocused(EFocusDepth Depth = EFocusDepth::IncludingDescendants);
 #pragma endregion Queries
+
+#pragma region Graphing
+	/**
+	 * Begin a graph widget, call graphing functions between this and EndGraph to include multiple graphs in a single chart
+	 */
+	SLATEIM_API void BeginGraph();
+
+	/**
+	 * Call when finished calling graphing functions for the widget
+	 */
+	SLATEIM_API void EndGraph();
+
+	/**
+	 * Add a line graph of 2D vectors to the graph widget
+	 * 
+	 * @param Points The X,Y points to plot on the graph
+	 * @param LineColor The color of the line to draw for this graph
+	 * @param LineThickness How thick to draw the line
+	 * @param XViewRange The min and max X values to horizontally scale the graph to
+	 * @param YViewRange The min and max Y values to vertically scale the graph to
+	 */
+	SLATEIM_API void GraphLine(const TArrayView<FVector2D>& Points, const FLinearColor& LineColor, float LineThickness, const FDoubleRange& XViewRange, const FDoubleRange& YViewRange);
+
+	/**
+	 * Add a line graph of values to the graph widget.
+	 * The value index is used as the X-value when plotting, the graph will scale horizontally to fit all values in the array.
+	 * 
+	 * @param Values The Y values to plot on the graph
+	 * @param LineColor The color of the line to draw for this graph
+	 * @param LineThickness How thick to draw the line
+	 * @param ViewRange The min and max Y values to vertically scale the graph to
+	 */
+	SLATEIM_API void GraphLine(const TArrayView<double>& Values, const FLinearColor& LineColor, float LineThickness, const FDoubleRange& ViewRange);
+#pragma endregion Graphing
 }
 

@@ -498,6 +498,74 @@ void FSlateIMTestWidget::Draw()
 		}
 		SlateIM::EndHorizontalStack();
 
+		// Graph Examples
+		{
+			SCOPED_NAMED_EVENT_TEXT("Graph Example", FColorList::Goldenrod);
+			SlateIM::BeginHorizontalStack();
+			{
+				if (SquareGraphValues.Num() >= 100)
+				{
+					SquareGraphValues.PopFront();
+				}
+				const double SquareValue = (GFrameCounter / 10) % 2;
+				SquareGraphValues.Emplace(SquareValue);
+				SlateIM::Fill();
+				SlateIM::MinHeight(200.f);
+				SlateIM::BeginGraph();
+				SlateIM::GraphLine(SquareGraphValues.Compact(), FLinearColor::White, 3.f, FDoubleRange(0, 1.0));
+				SlateIM::EndGraph();
+
+				SlateIM::VAlign(VAlign_Center);
+				SlateIM::Text(FString::Printf(TEXT("%0.3lf"), SquareValue));
+
+				const double NextSinX = SinGraphValues.Last().X + 1.0;
+				const double NextCosX = CosGraphValues.Last().X + 1.0;
+				const double NextTanX = TanGraphValues.Last().X + 1.0;
+				if (GFrameCounter % 4 == 0)
+				{
+					if (SinGraphValues.Num() >= 100)
+					{
+						SinGraphValues.PopFront();
+					}
+					SinGraphValues.Emplace(NextSinX, FMath::Sin(NextSinX/4.0));
+					
+					if (CosGraphValues.Num() >= 100)
+					{
+						CosGraphValues.PopFront();
+					}
+					CosGraphValues.Emplace(NextCosX, FMath::Cos(NextCosX/4.0));
+					
+					if (TanGraphValues.Num() >= 100)
+					{
+						TanGraphValues.PopFront();
+					}
+					TanGraphValues.Emplace(NextTanX, FMath::Tan(NextTanX/4.0));
+				}
+				SlateIM::Fill();
+				SlateIM::MinHeight(200.f);
+				SlateIM::BeginGraph();
+				SlateIM::GraphLine(SinGraphValues.Compact(), FColor::Orange, 1.f, FDoubleRange(NextSinX - 100.0, NextSinX), FDoubleRange(-1.5, 1.5));
+				SlateIM::GraphLine(CosGraphValues.Compact(), FLinearColor::Green, 1.f, FDoubleRange(NextCosX - 100.0, NextCosX), FDoubleRange(-1.5, 1.5));
+				SlateIM::GraphLine(TanGraphValues.Compact(), FColor::Magenta, 1.f, FDoubleRange(NextTanX - 100.0, NextTanX), FDoubleRange(-1.5, 1.5));
+				SlateIM::EndGraph();
+
+				SlateIM::MinWidth(50.f);
+				SlateIM::MaxWidth(50.f);
+				SlateIM::BeginVerticalStack();
+				SlateIM::Fill();
+				SlateIM::VAlign(VAlign_Center);
+				SlateIM::Text(FString::Printf(TEXT("%0.3lf"), SinGraphValues.Last().Y), FColor::Orange);
+				SlateIM::Fill();
+				SlateIM::VAlign(VAlign_Center);
+				SlateIM::Text(FString::Printf(TEXT("%0.3lf"), CosGraphValues.Last().Y), FLinearColor::Green);
+				SlateIM::Fill();
+				SlateIM::VAlign(VAlign_Center);
+				SlateIM::Text(FString::Printf(TEXT("%0.3lf"), TanGraphValues.Last().Y), FColor::Magenta);
+				SlateIM::EndVerticalStack();
+			}
+			SlateIM::EndHorizontalStack();
+		}
+
 		// Tree Example
 		{
 			SCOPED_NAMED_EVENT_TEXT("Tree Example", FColorList::Goldenrod);
