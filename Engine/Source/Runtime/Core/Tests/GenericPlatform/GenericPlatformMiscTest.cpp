@@ -3,6 +3,9 @@
 #if WITH_TESTS 
 
 #include "GenericPlatform/GenericPlatformMisc.h"
+
+#include "Containers/StringView.h"
+#include "Containers/UnrealString.h"
 #include "Tests/TestHarnessAdapter.h"
 
 TEST_CASE_NAMED(FGenericPlatformMiscTest, "System::Core::GenericPlatform", "[Core][GenericPlatform][SmokeFilter]")
