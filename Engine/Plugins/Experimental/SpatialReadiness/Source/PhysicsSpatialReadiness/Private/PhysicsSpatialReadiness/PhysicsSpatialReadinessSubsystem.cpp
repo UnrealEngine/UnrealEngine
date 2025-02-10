@@ -66,11 +66,14 @@ bool UPhysicsSpatialReadinessSubsystem::CreateSimCallback()
 
 bool UPhysicsSpatialReadinessSubsystem::DestroySimCallback()
 {
-	if (Chaos::FPhysicsSolver* Solver = GetSolver())
+	if (SimCallback)
 	{
-		Solver->UnregisterAndFreeSimCallbackObject_External(SimCallback);
-		SimCallback = nullptr;
-		return true;
+		if (Chaos::FPhysicsSolver* Solver = GetSolver())
+		{
+			Solver->UnregisterAndFreeSimCallbackObject_External(SimCallback);
+			SimCallback = nullptr;
+			return true;
+		}
 	}
 
 	return false;
