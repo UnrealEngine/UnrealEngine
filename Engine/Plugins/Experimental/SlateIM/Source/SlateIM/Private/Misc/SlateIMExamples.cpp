@@ -1090,7 +1090,7 @@ void FSlateIMTestViewportWidget::DrawWidget(float DeltaTime)
 {
 	if (GEngine && GEngine->GameViewport)
 	{
-		if (SlateIM::BeginViewportRoot("SlateIMTestSuiteViewport", GEngine->GameViewport))
+		if (SlateIM::BeginViewportRoot("SlateIMTestSuiteViewport", GEngine->GameViewport, Layout))
 		{
 			TestWidget.Draw();
 		}
@@ -1102,7 +1102,7 @@ void FSlateIMTestViewportWidget::DrawWidget(float DeltaTime)
 		TSharedPtr<SLevelViewport> LevelViewport = StaticCastSharedPtr<SLevelViewport>(GCurrentLevelEditingViewportClient->GetEditorViewportWidget());
 		if (LevelViewport.IsValid())
 		{
-			if (SlateIM::BeginViewportRoot("SlateIMTestSuiteViewport", LevelViewport, FVector2f(0, 25), FVector2f(.5f, .75f)))
+			if (SlateIM::BeginViewportRoot("SlateIMTestSuiteViewport", LevelViewport, Layout))
 			{
 				TestWidget.Draw();
 			}

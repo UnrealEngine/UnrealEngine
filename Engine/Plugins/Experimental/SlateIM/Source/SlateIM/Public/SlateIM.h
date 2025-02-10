@@ -3,10 +3,11 @@
 #pragma once
 
 
+#include "Layout/Margin.h"
 #include "Modules/ModuleInterface.h"
 #include "Styling/SlateColor.h"
 #include "Types/SlateEnums.h"
-#include "Layout/Margin.h"
+#include "Widgets/Layout/Anchors.h"
 
 #if WITH_EDITOR
 class IAssetViewport;
@@ -48,12 +49,29 @@ public:
 namespace SlateIM
 {
 #pragma region Roots
+#if WITH_EDITOR || WITH_ENGINE
+	struct FViewportRootLayout
+	{
+		/** How to anchor the root within the viewport (normalized units) */
+		FAnchors Anchors = FAnchors(0);
+		
+		/** Offset the root from the anchored position in the viewport (in slate units) */
+		FVector2f Offset = FVector2f::ZeroVector;
+
+		/** How the root is aligned to its anchor (normalized units) */
+		FVector2f Alignment = FVector2f::ZeroVector;
+
+		/** Optional set the size (in slate units) of the root in the viewport. When unset, the root will auto-size for its content. */
+		TOptional<FVector2f> Size;
+	};
+#endif // WITH_EDITOR || WITH_ENGINE
+
 	/**
 	 * Begins a new floating window root
 	 *
 	 * @param UniqueName a unique name to identify this window
 	 * @param WindowTitle The name of the window. This will also be displayed in the windows title bar
-	 * @param WindowSize The size to open the window at
+	 * @param WindowSize The size to open the window at (does not update the size of an existing window)
 	 * @param bShouldReopen (optional) If this window was created with a previous call to BeginWindow and then closed, passing in true will reopen the window and false will leave it closed. If the window has never been seen this parameter does nothing and the window will open
 	 *
 	 * @return the current window state. True if open, false if closed or not updating
@@ -69,20 +87,22 @@ namespace SlateIM
 	 * 
 	 * @param UniqueName a globally unique name to identify this root
 	 * @param ViewportClient the viewport client to add the widget to
+	 * @param Layout How to lay out the root within the viewport
 	 * 
 	 * @return Whether the root is valid and updating
 	 */
-	SLATEIM_API bool BeginViewportRoot(FName UniqueName, UGameViewportClient* ViewportClient);
+	SLATEIM_API bool BeginViewportRoot(FName UniqueName, UGameViewportClient* ViewportClient, const FViewportRootLayout& Layout = FViewportRootLayout());
 	
 	/**
 	 *	Begins a new root in the provided player's viewport
 	 * 
 	 * @param UniqueName a globally unique name to identify this root
 	 * @param LocalPlayer the player whose viewport to add the widget to
+	 * @param Layout How to lay out the root within the viewport
 	 * 
 	 * @return Whether the root is valid and updating
 	 */
-	SLATEIM_API bool BeginViewportRoot(FName UniqueName, ULocalPlayer* LocalPlayer);
+	SLATEIM_API bool BeginViewportRoot(FName UniqueName, ULocalPlayer* LocalPlayer, const FViewportRootLayout& Layout = FViewportRootLayout());
 #endif
 
 #if WITH_EDITOR
@@ -91,12 +111,11 @@ namespace SlateIM
 	 * 
 	 * @param UniqueName Unique identifier for this root. Must be globally unique within the same editor session
 	 * @param AssetViewport The editor viewpor to add the SlateIM content to
-	 * @param Offset Offset from the start top left of the viewport corner. Not normalized. 
-	 * @param NormalizedSize Size of the content relative to the size of the viewport in normalized coordinates. I.E as a percentage of viewport dimensions: 0.5 means half the viewport size, 1.0 means full viewport size
+	 * @param Layout How to lay out the root within the viewport
 	 * 
 	 * @return Whether the root is valid and updating
 	 */
-	SLATEIM_API bool BeginViewportRoot(FName UniqueName, TSharedPtr<IAssetViewport> AssetViewport, FVector2f Offset, FVector2f NormalizedSize);
+	SLATEIM_API bool BeginViewportRoot(FName UniqueName, TSharedPtr<IAssetViewport> AssetViewport, const FViewportRootLayout& Layout = FViewportRootLayout());
 #endif
 
 	/**

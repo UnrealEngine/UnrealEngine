@@ -14,9 +14,10 @@ public:
 	FSlateIMWindowRoot(TSharedRef<SWindow> Window);
 	virtual ~FSlateIMWindowRoot() override;
 
-	virtual void UpdateRoot(const FStringView& Title, FVector2f Offset, FVector2f Size) override;
 	virtual void UpdateChild(TSharedRef<SWidget> Child, const FSlateIMSlotData& AlignmentData) override;
 	virtual bool IsVisible() const override;
+
+	void UpdateWindow(const FStringView& Title);
 	
 private:
 	TWeakPtr<SWindow> RootWindow;

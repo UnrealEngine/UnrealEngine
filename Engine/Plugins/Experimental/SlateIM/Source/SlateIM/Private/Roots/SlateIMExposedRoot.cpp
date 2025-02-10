@@ -7,23 +7,13 @@
 
 
 FSlateIMExposedRoot::FSlateIMExposedRoot()
+	: ExposedWidget(SNew(SBox))
 {
 }
 
 FSlateIMExposedRoot::~FSlateIMExposedRoot()
 {
-	if (ExposedWidget.IsValid())
-	{
-		ExposedWidget->SetContent(SNullWidget::NullWidget);
-	}
-}
-
-void FSlateIMExposedRoot::UpdateRoot(const FStringView& Title, FVector2f Offset, FVector2f Size)
-{
-	if (!ExposedWidget.IsValid())
-	{
-		SAssignNew(ExposedWidget, SBox);
-	}
+	ExposedWidget->SetContent(SNullWidget::NullWidget);
 }
 
 void FSlateIMExposedRoot::UpdateChild(TSharedRef<SWidget> Child, const FSlateIMSlotData& AlignmentData)
@@ -36,5 +26,5 @@ void FSlateIMExposedRoot::UpdateChild(TSharedRef<SWidget> Child, const FSlateIMS
 
 TSharedRef<SWidget> FSlateIMExposedRoot::GetExposedWidget() const
 {
-	return ExposedWidget ? ExposedWidget.ToSharedRef() : SNullWidget::NullWidget;
+	return ExposedWidget;
 }

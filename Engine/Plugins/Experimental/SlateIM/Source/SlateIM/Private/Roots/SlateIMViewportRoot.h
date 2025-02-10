@@ -7,6 +7,11 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/Layout/SConstraintCanvas.h"
 
+namespace SlateIM
+{
+	struct FViewportRootLayout;
+}
+
 class UGameViewportClient;
 class ULocalPlayer;
 
@@ -26,12 +31,13 @@ public:
 #endif
 	virtual ~FSlateIMViewportRoot() override;
 
-	virtual void UpdateRoot(const FStringView& Title, FVector2f Offset, FVector2f Size) override;
 	virtual void UpdateChild(TSharedRef<SWidget> Child, const FSlateIMSlotData& AlignmentData) override;
 	virtual bool IsVisible() const override
 	{
 		return true;
 	}
+
+	void UpdateViewport(const SlateIM::FViewportRootLayout& Layout);
 
 	TWeakObjectPtr<UGameViewportClient> GameViewport;
 	TWeakObjectPtr<ULocalPlayer> LocalPlayer;

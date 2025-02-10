@@ -18,18 +18,6 @@ FSlateIMWindowRoot::~FSlateIMWindowRoot()
 	}
 }
 
-void FSlateIMWindowRoot::UpdateRoot(const FStringView& Title, FVector2f Offset, FVector2f Size)
-{
-	if (TSharedPtr<SWindow> RootWindowPin = RootWindow.Pin())
-	{
-		FText NewWindowTitle = FText::FromStringView(Title);
-		if (!RootWindowPin->GetTitle().IdenticalTo(NewWindowTitle))
-		{
-			RootWindowPin->SetTitle(NewWindowTitle);
-		}
-	}
-}
-
 void FSlateIMWindowRoot::UpdateChild(TSharedRef<SWidget> Child, const FSlateIMSlotData& AlignmentData)
 {
 	check(RootWindow != Child);
@@ -40,4 +28,16 @@ void FSlateIMWindowRoot::UpdateChild(TSharedRef<SWidget> Child, const FSlateIMSl
 bool FSlateIMWindowRoot::IsVisible() const
 {
 	return RootWindow.IsValid();
+}
+
+void FSlateIMWindowRoot::UpdateWindow(const FStringView& Title)
+{
+	if (TSharedPtr<SWindow> RootWindowPin = RootWindow.Pin())
+	{
+		FText NewWindowTitle = FText::FromStringView(Title);
+		if (!RootWindowPin->GetTitle().IdenticalTo(NewWindowTitle))
+		{
+			RootWindowPin->SetTitle(NewWindowTitle);
+		}
+	}
 }

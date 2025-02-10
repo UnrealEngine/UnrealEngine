@@ -1,12 +1,13 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 
+#if WITH_ENGINE
 #include "SlateIMViewportRoot.h"
 
 #if WITH_EDITOR
 #include "IAssetViewport.h"
 #endif
-#if WITH_ENGINE
+#include "SlateIM.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #endif
@@ -60,19 +61,25 @@ FSlateIMViewportRoot::~FSlateIMViewportRoot()
 	}
 }
 
-void FSlateIMViewportRoot::UpdateRoot(const FStringView& Title, FVector2f Offset, FVector2f Size)
+void FSlateIMViewportRoot::UpdateChild(TSharedRef<SWidget> Child, const FSlateIMSlotData& AlignmentData)
+{
+	if (Slot)
+	{
+		Slot->AttachWidget(Child);
+	}
+}
+
+void FSlateIMViewportRoot::UpdateViewport(const SlateIM::FViewportRootLayout& Layout)
 {
 	if (!ViewportCanvas)
 	{
 		ViewportCanvas =
 			SNew(SConstraintCanvas)
 			+ SConstraintCanvas::Slot()
-			.Offset(Offset)
-			.AutoSize(true)
-			.Anchors(FAnchors(0.f, 0.f, Size.X, Size.Y))
-			.Alignment(FVector2D(.0f, .0f))
+			.Anchors(Layout.Anchors)
+			.Alignment(Layout.Alignment)
 			.Expose(Slot);
-
+		
 #if WITH_EDITOR
 		if (TSharedPtr<IAssetViewport> AssetViewportPinned = AssetViewport.Pin())
 		{
@@ -95,16 +102,19 @@ void FSlateIMViewportRoot::UpdateRoot(const FStringView& Title, FVector2f Offset
 	}
 	else
 	{
-		Slot->SetOffset(Offset);
-		Slot->SetAnchors(FAnchors(0.f, 0.f, Size.X, Size.Y));
+		Slot->SetAnchors(Layout.Anchors);
+		Slot->SetAlignment(Layout.Alignment);
 	}
-}
-
-void FSlateIMViewportRoot::UpdateChild(TSharedRef<SWidget> Child, const FSlateIMSlotData& AlignmentData)
-{
-	if (Slot)
+	
+	if (Layout.Size.IsSet())
 	{
-		Slot->AttachWidget(Child);
+		Slot->SetAutoSize(false);
+		Slot->SetOffset(FMargin(Layout.Offset.X, Layout.Offset.Y, Layout.Size->X, Layout.Size->Y));
+	}
+	else
+	{
+		Slot->SetAutoSize(true);
+		Slot->SetOffset(Layout.Offset);
 	}
 }
 #endif // WITH_ENGINE

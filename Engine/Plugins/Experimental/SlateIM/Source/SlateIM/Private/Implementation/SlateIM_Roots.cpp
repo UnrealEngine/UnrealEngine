@@ -33,6 +33,7 @@ namespace SlateIM
 			RootNode->RootState = RootNode->RootWidget->IsVisible();
 		}
 
+		TSharedPtr<FSlateIMWindowRoot> WindowRoot;
 		if (bNeedsCreate)
 		{
 			// TODO - Save and restore window size and position, mapped to UniqueName
@@ -43,24 +44,24 @@ namespace SlateIM
 
 			FSlateApplication::Get().AddWindow(NewWindowWidget);
 
-			TSharedRef<FSlateIMWindowRoot> NewRoot = MakeShared<FSlateIMWindowRoot>(NewWindowWidget);
+			WindowRoot = MakeShared<FSlateIMWindowRoot>(NewWindowWidget);
 
 			if (RootNode)
 			{
-				RootNode->RootWidget = NewRoot;
+				RootNode->RootWidget = WindowRoot;
 				RootNode->RootState = true;
 			}
 			else
 			{
-				RootNode = &FSlateIMManager::Get().AddRoot(UniqueName, NewRoot);
+				RootNode = &FSlateIMManager::Get().AddRoot(UniqueName, WindowRoot);
 			}
-
-			RootNode->RootWidget->UpdateRoot(WindowTitle, FVector2f::ZeroVector, WindowSize);
 		}
-		else if (RootNode->RootState)
+		else
 		{
-			RootNode->RootWidget->UpdateRoot(WindowTitle, FVector2f::ZeroVector, WindowSize);
+			WindowRoot = StaticCastSharedPtr<FSlateIMWindowRoot>(RootNode->RootWidget);
 		}
+		
+		WindowRoot->UpdateWindow(WindowTitle);
 
 		FSlateIMManager::Get().BeginRoot(UniqueName);
 
@@ -68,7 +69,7 @@ namespace SlateIM
 	}
 
 #if WITH_ENGINE
-	bool BeginViewportRoot(FName UniqueName, UGameViewportClient* ViewportClient)
+	bool BeginViewportRoot(FName UniqueName, UGameViewportClient* ViewportClient, const FViewportRootLayout& Layout)
 	{
 		if (!FSlateIMManager::Get().CanUpdateSlateIM())
 		{
@@ -77,29 +78,35 @@ namespace SlateIM
 		
 		bool bNeedsCreate = true;
 
-		FRootNode* ViewportRoot = FSlateIMManager::Get().FindRoot<FSlateIMViewportRoot>(UniqueName);
-		if (ViewportRoot)
+		FRootNode* RootNode = FSlateIMManager::Get().FindRoot<FSlateIMViewportRoot>(UniqueName);
+		if (RootNode)
 		{
-			const bool bIsValidRoot = ViewportRoot->RootWidget.IsValid() && StaticCastSharedPtr<FSlateIMViewportRoot>(ViewportRoot->RootWidget)->GameViewport == ViewportClient;
+			const bool bIsValidRoot = RootNode->RootWidget.IsValid() && StaticCastSharedPtr<FSlateIMViewportRoot>(RootNode->RootWidget)->GameViewport == ViewportClient;
 			bNeedsCreate = !bIsValidRoot;
 
-			ViewportRoot->RootState = bIsValidRoot;
+			RootNode->RootState = bIsValidRoot;
 		}
 
+		TSharedPtr<FSlateIMViewportRoot> ViewportRoot;
 		if (bNeedsCreate)
 		{
-			TSharedRef<FSlateIMViewportRoot> NewRoot = MakeShared<FSlateIMViewportRoot>(ViewportClient);
+			ViewportRoot = MakeShared<FSlateIMViewportRoot>(ViewportClient);
 
-			NewRoot->UpdateRoot(FStringView(), FVector2f::ZeroVector, FVector2f::ZeroVector);
-			ViewportRoot = &FSlateIMManager::Get().AddRoot(UniqueName, NewRoot);
+			RootNode = &FSlateIMManager::Get().AddRoot(UniqueName, ViewportRoot);
 		}
+		else
+		{
+			ViewportRoot = StaticCastSharedPtr<FSlateIMViewportRoot>(RootNode->RootWidget);
+		}
+
+		ViewportRoot->UpdateViewport(Layout);
 
 		FSlateIMManager::Get().BeginRoot(UniqueName);
 
-		return ViewportRoot->RootState;
+		return RootNode->RootState;
 	}
 
-	bool BeginViewportRoot(FName UniqueName, ULocalPlayer* LocalPlayer)
+	bool BeginViewportRoot(FName UniqueName, ULocalPlayer* LocalPlayer, const FViewportRootLayout& Layout)
 	{
 		if (!FSlateIMManager::Get().CanUpdateSlateIM())
 		{
@@ -108,30 +115,36 @@ namespace SlateIM
 		
 		bool bNeedsCreate = true;
 
-		FRootNode* ViewportRoot = FSlateIMManager::Get().FindRoot<FSlateIMViewportRoot>(UniqueName);
-		if (ViewportRoot)
+		FRootNode* RootNode = FSlateIMManager::Get().FindRoot<FSlateIMViewportRoot>(UniqueName);
+		if (RootNode)
 		{
-			const bool bIsValidRoot = ViewportRoot->RootWidget.IsValid() && StaticCastSharedPtr<FSlateIMViewportRoot>(ViewportRoot->RootWidget)->LocalPlayer == LocalPlayer;
+			const bool bIsValidRoot = RootNode->RootWidget.IsValid() && StaticCastSharedPtr<FSlateIMViewportRoot>(RootNode->RootWidget)->LocalPlayer == LocalPlayer;
 			bNeedsCreate = !bIsValidRoot;
 
-			ViewportRoot->RootState = bIsValidRoot;
+			RootNode->RootState = bIsValidRoot;
 		}
 
+		TSharedPtr<FSlateIMViewportRoot> ViewportRoot;
 		if (bNeedsCreate)
 		{
-			TSharedRef<FSlateIMViewportRoot> NewRoot = MakeShared<FSlateIMViewportRoot>(LocalPlayer);
+			ViewportRoot = MakeShared<FSlateIMViewportRoot>(LocalPlayer);
 
-			NewRoot->UpdateRoot(FStringView(), FVector2f::ZeroVector, FVector2f::ZeroVector);
-			ViewportRoot = &FSlateIMManager::Get().AddRoot(UniqueName, NewRoot);
+			RootNode = &FSlateIMManager::Get().AddRoot(UniqueName, ViewportRoot);
 		}
+		else
+		{
+			ViewportRoot = StaticCastSharedPtr<FSlateIMViewportRoot>(RootNode->RootWidget);
+		}
+
+		ViewportRoot->UpdateViewport(Layout);
 
 		FSlateIMManager::Get().BeginRoot(UniqueName);
 
-		return ViewportRoot->RootState;
+		return RootNode->RootState;
 	}
 
 #if WITH_EDITOR
-	bool BeginViewportRoot(FName UniqueName, TSharedPtr<IAssetViewport> AssetViewport, FVector2f Offset, FVector2f NormalizedSize)
+	bool BeginViewportRoot(FName UniqueName, TSharedPtr<IAssetViewport> AssetViewport, const FViewportRootLayout& Layout)
 	{
 		if (!FSlateIMManager::Get().CanUpdateSlateIM())
 		{
@@ -140,30 +153,32 @@ namespace SlateIM
 		
 		bool bNeedsCreate = true;
 
-		FRootNode* ViewportRoot = FSlateIMManager::Get().FindRoot<FSlateIMViewportRoot>(UniqueName);
-		if (ViewportRoot)
+		FRootNode* RootNode = FSlateIMManager::Get().FindRoot<FSlateIMViewportRoot>(UniqueName);
+		if (RootNode)
 		{
-			const bool bIsValidRoot = ViewportRoot->RootWidget.IsValid() && StaticCastSharedPtr<FSlateIMViewportRoot>(ViewportRoot->RootWidget)->AssetViewport == AssetViewport;
+			const bool bIsValidRoot = RootNode->RootWidget.IsValid() && StaticCastSharedPtr<FSlateIMViewportRoot>(RootNode->RootWidget)->AssetViewport == AssetViewport;
 			bNeedsCreate = !bIsValidRoot;
 
-			ViewportRoot->RootState = bIsValidRoot;
+			RootNode->RootState = bIsValidRoot;
 		}
-
+		
+		TSharedPtr<FSlateIMViewportRoot> ViewportRoot;
 		if (bNeedsCreate)
 		{
-			TSharedRef<FSlateIMViewportRoot> NewRoot = MakeShared<FSlateIMViewportRoot>(AssetViewport);
+			ViewportRoot = MakeShared<FSlateIMViewportRoot>(AssetViewport);
 
-			NewRoot->UpdateRoot(FStringView(), Offset, NormalizedSize);
-			ViewportRoot = &FSlateIMManager::Get().AddRoot(UniqueName, NewRoot);
+			RootNode = &FSlateIMManager::Get().AddRoot(UniqueName, ViewportRoot);
 		}
-		else if (ViewportRoot->RootState)
+		else
 		{
-			ViewportRoot->RootWidget->UpdateRoot(FStringView(), Offset, NormalizedSize);
+			ViewportRoot = StaticCastSharedPtr<FSlateIMViewportRoot>(RootNode->RootWidget);
 		}
+
+		ViewportRoot->UpdateViewport(Layout);
 
 		FSlateIMManager::Get().BeginRoot(UniqueName);
 
-		return ViewportRoot->RootState;
+		return RootNode->RootState;
 	}
 #endif // WITH_EDITOR
 
@@ -188,7 +203,6 @@ namespace SlateIM
 		if (bNeedsCreate)
 		{
 			TSharedRef<FSlateIMExposedRoot> NewRoot = MakeShared<FSlateIMExposedRoot>();
-			NewRoot->UpdateRoot(FStringView(), FVector2f::ZeroVector, FVector2f::UnitVector);
 			ExistingRoot = &FSlateIMManager::Get().AddRoot(UniqueName, NewRoot);
 			OutSlateIMWidget = NewRoot->GetExposedWidget();
 		}
