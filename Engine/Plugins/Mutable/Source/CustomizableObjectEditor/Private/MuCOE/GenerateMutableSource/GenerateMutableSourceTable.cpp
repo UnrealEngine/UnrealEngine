@@ -1316,15 +1316,6 @@ bool GenerateNoneRow(const UCustomizableObjectNodeTable& TableNode, const UEdGra
 			ColumnId = MutableTable->AddColumn(ColumnName, mu::ETableColumnType::Scalar);
 		}
 
-		// Get the material of the linked mesh section
-		if (!GenerationContext.ReferencedMaterials.IsValidIndex(GenerationContext.CurrentReferencedMaterialIndex))
-		{
-			FText Message = FText::Format(LOCTEXT("NoneRowWarning_InvalidMaterialIndex", "Error creating [None] row for Table Node {0}. Invalid Material Index."), FText::FromString(TableNode.ParameterName));
-			GenerationContext.Log(Message, &TableNode, EMessageSeverity::Error);
-
-			return false;
-		}
-
 		MutableTable->SetCell(ColumnId, RowId, GenerationContext.CurrentReferencedMaterialIndex);
 	}
 	else if (Pin->PinType.PinCategory == Schema->PC_Color)

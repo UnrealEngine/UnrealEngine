@@ -48,6 +48,23 @@ void UCustomizableObjectNodeComponentMesh::BackwardsCompatibleFixup(int32 Custom
 }
 
 
+void UCustomizableObjectNodeComponentMesh::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
+{
+	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
+
+	{
+		const FString PinFriendlyName = TEXT("Overlay Material");
+		const FString PinName = PinFriendlyName + FString(TEXT("_Input_Pin"));
+		UEdGraphPin* OverlayMaterialPin = CustomCreatePin(EGPD_Input, Schema->PC_MaterialAsset, FName(*PinName));
+		OverlayMaterialPin->PinFriendlyName = FText::FromString(PinFriendlyName);
+		OverlayMaterialPin->bDefaultValueIsIgnored = true;
+		OverlayMaterialPin->PinToolTip = "Pin for an Overlay Material from a Table Node";
+	}
+	
+	Super::AllocateDefaultPins(RemapPins);
+}
+
+
 FText UCustomizableObjectNodeComponentMesh::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	FText NodeTitle;
@@ -76,6 +93,28 @@ void UCustomizableObjectNodeComponentMesh::OnRenameNode(const FString& NewName)
 	if (!NewName.IsEmpty())
 	{
 		ComponentName = FName(*NewName);
+	}
+}
+
+
+TSoftObjectPtr<UMaterialInterface> UCustomizableObjectNodeComponentMesh::GetOverlayMaterial() const
+{
+	return OverlayMaterial;
+}
+
+
+UEdGraphPin* UCustomizableObjectNodeComponentMesh::GetOverlayMaterialAssetPin() const
+{
+	const FString PinFriendlyName = TEXT("Overlay Material");
+	const FString PinName = PinFriendlyName + FString(TEXT("_Input_Pin"));
+
+	if (UEdGraphPin* Pin = FindPin(PinName))
+	{
+		return Pin;
+	}
+	else
+	{
+		return FindPin(PinFriendlyName);
 	}
 }
 

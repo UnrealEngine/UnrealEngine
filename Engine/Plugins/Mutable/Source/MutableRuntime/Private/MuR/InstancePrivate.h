@@ -73,6 +73,8 @@ namespace mu
     {
 		uint16 Id;
 
+		float OverlayMaterialId = -1.f;
+
 		TArray<FInstanceLOD, TInlineAllocator<4>> LODs;
     };
 
@@ -104,7 +106,8 @@ namespace mu
         int32 AddVector( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FVector4f&, FName Name);
         int32 AddScalar( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, float, FName Name);
         int32 AddString( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FString& Value, FName Name);
-		
+		void AddOverlayMaterial( int32 ComponentIndex, float OverlayMaterialId);
+
 		// Data must be non-null
 		void AddExtensionData(const TSharedPtr<const FExtensionData>& Data, FName Name);
     };

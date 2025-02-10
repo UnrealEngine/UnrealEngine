@@ -379,6 +379,12 @@ namespace mu
         return NAME_None;
     }
 
+	int32 FInstance::GetOverlayMaterial(int32 ComponentIndex) const
+	{
+		check(m_pD->Components.IsValidIndex(ComponentIndex));
+		check(m_pD->Components[ComponentIndex].OverlayMaterialId < int32(1 << 22));
+		return static_cast<int32>(m_pD->Components[ComponentIndex].OverlayMaterialId);
+	}
 
     //---------------------------------------------------------------------------------------------
 	int32 FInstance::GetExtensionDataCount() const
@@ -562,6 +568,17 @@ namespace mu
 		FInstanceSurface& Surface = Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex];
 		return Surface.Strings.Add({ Value, Name });
     }
+
+
+	void FInstance::Private::AddOverlayMaterial(int32 ComponentIndex, float OverlayMaterialId)
+	{
+		while (ComponentIndex >= Components.Num())
+		{
+			AddComponent();
+		}
+
+		Components[ComponentIndex].OverlayMaterialId = OverlayMaterialId;
+	}
 
 
     //---------------------------------------------------------------------------------------------

@@ -315,6 +315,7 @@ namespace mu
         TEXT("IN_ADDCOMPONENT  "),
         TEXT("IN_ADDLOD        "),
 		TEXT("IN_ADDEXTENSIDATA"),
+		TEXT("IN_ADDOVERLAYMATERIAL"),
 		
 		TEXT("LA_PACK          "),
 		TEXT("LA_MERGE         "),

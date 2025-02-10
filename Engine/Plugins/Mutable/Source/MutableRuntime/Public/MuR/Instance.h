@@ -183,6 +183,10 @@ namespace mu
         //! \param StringIndex Index of the string, from 0 to GetStringCount()-1
         FName GetStringName( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 StringIndex ) const;
 
+		//! Get the index of the overlay material.
+		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
+		int32 GetOverlayMaterial( int32 ComponentIndex ) const;
+
 		//! Get the number of ExtensionData values in a component
 		int32 GetExtensionDataCount() const;
 

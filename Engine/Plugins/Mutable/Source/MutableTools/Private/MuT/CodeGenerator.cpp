@@ -16,6 +16,7 @@
 #include "MuR/Platform.h"
 #include "MuT/ASTOpAddLOD.h"
 #include "MuT/ASTOpAddExtensionData.h"
+#include "MuT/ASTOpAddOverlayMaterial.h"
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpConstantBool.h"
 #include "MuT/ASTOpConstantResource.h"
@@ -610,10 +611,25 @@ namespace mu
 			}
 		}
 
+		Ptr<ASTOp> LastInstOp = LODsOp;
+
+		if (NodeScalarPtr pScalarNode = InNode->OverlayMaterial)
+		{
+			Ptr<ASTOpAddOverlayMaterial> AddOverlayMaterialOp = new ASTOpAddOverlayMaterial();
+			AddOverlayMaterialOp->Instance = LastInstOp;
+
+			// Scalar
+			FScalarGenerationResult ScalarResult;
+			GenerateScalar(ScalarResult, Options, pScalarNode);
+			AddOverlayMaterialOp->OverlayMaterialId = ScalarResult.op;
+
+			LastInstOp = AddOverlayMaterialOp;
+		}
+
 		Ptr<ASTOpInstanceAdd> InstanceOp = new ASTOpInstanceAdd();
 		InstanceOp->type = EOpType::IN_ADDCOMPONENT;
 		InstanceOp->instance = Options.BaseInstance;
-		InstanceOp->value = LODsOp;
+		InstanceOp->value = LastInstOp;
 		InstanceOp->ExternalId = node.Id;
 
 		Result.Op = InstanceOp;

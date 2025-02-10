@@ -791,11 +791,9 @@ namespace mu
 					check(Args.Instance);
 					check(Args.ExtensionData);
 
-					TArray<FScheduledOp> Dependencies;
-					Dependencies.Emplace(Args.Instance, Item);
-					Dependencies.Emplace(Args.ExtensionData, Item);
-
-					AddOp(FScheduledOp(Item.At, Item, 1), Dependencies);
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.Instance, Item),
+						FScheduledOp(Args.ExtensionData, Item));
 
 					break;
 				}
@@ -824,6 +822,48 @@ namespace mu
 					check(false);
 			}
 			
+			break;
+		}
+		case EOpType::IN_ADDOVERLAYMATERIAL:
+		{
+			OP::InstanceAddOverlayMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddOverlayMaterialArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				// Must pass in a Material op
+				check(Args.OverlayMaterialId);
+
+				AddOp(FScheduledOp(Item.At, Item, 1),
+					FScheduledOp(Args.Instance, Item),
+					FScheduledOp(Args.OverlayMaterialId, Item));
+
+				break;
+			}
+
+			case 1:
+			{
+				TSharedPtr<const FInstance> Base = LoadInstance(FCacheAddress(Args.Instance, Item));
+				TSharedPtr<FInstance> Result;
+				if (!Base)
+				{
+					Result = MakeShared<FInstance>();
+				}
+				else
+				{
+					Result = mu::CloneOrTakeOver<FInstance>(Base);
+				}
+
+				Result->GetPrivate()->AddOverlayMaterial(0, LoadScalar(FCacheAddress(Args.OverlayMaterialId, Item)));
+
+				StoreInstance(Item, Result);
+				break;
+			}
+
+			default:
+				check(false);
+			}
+
 			break;
 		}
 

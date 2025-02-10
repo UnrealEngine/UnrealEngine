@@ -400,6 +400,9 @@ struct FInstanceUpdateData
 		/** Range in the LODs array */
 		uint16 FirstLOD = 0;
 		uint16 LODCount = 0;
+
+		/** Overlay material. Only one per mesh, if any. */
+		int32 OverlayMaterial = INDEX_NONE;
 	};
 
 	TArray<FComponent> Components;

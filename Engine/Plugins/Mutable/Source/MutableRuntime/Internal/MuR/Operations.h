@@ -305,6 +305,9 @@ namespace mu
 		//! Add extension data to an instance
 		IN_ADDEXTENSIONDATA,
 
+		//! Add overlay material to an instance
+		IN_ADDOVERLAYMATERIAL,
+
         //-----------------------------------------------------------------------------------------
         // Layout operations
         //-----------------------------------------------------------------------------------------
@@ -963,6 +966,14 @@ namespace mu
 			//
 			// This is an index into the string table
 			ADDRESS ExtensionDataName;
+		};
+
+		struct InstanceAddOverlayMaterialArgs
+		{
+			// This is a reference to an op that produces the Instance that the material will
+			// be added to.
+			ADDRESS Instance;
+			ADDRESS OverlayMaterialId;
 		};
 
         struct LayoutPackArgs

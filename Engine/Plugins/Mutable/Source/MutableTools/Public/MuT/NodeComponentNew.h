@@ -7,7 +7,7 @@
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 #include "MuT/NodeComponent.h"
-
+#include "MuT/NodeScalar.h"
 
 namespace mu
 {
@@ -18,6 +18,8 @@ namespace mu
 
 		/** Externally managed id assigned to this component. */
 		uint16 Id = 0;
+
+		Ptr<NodeScalar> OverlayMaterial;
 
 	public:
 

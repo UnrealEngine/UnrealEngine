@@ -322,6 +322,7 @@ void UCustomizableInstancePrivate::PrepareForUpdate(const TSharedRef<FUpdateCont
 		ComponentData.PhysicsAssets.PhysicsAssetsToMerge.Empty();
 		ComponentData.ClothingPhysicsAssetsToStream.Empty();
 		ComponentData.StreamedResourceIndex.Empty();
+		ComponentData.OverlayMaterial = nullptr;
 
 #if WITH_EDITORONLY_DATA
 		ComponentData.MeshPartPaths.Empty();
@@ -5410,6 +5411,25 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 		}
 	}
 
+	for (const FInstanceUpdateData::FComponent& Component : OperationData->InstanceUpdateData.Components)
+	{
+		if (Component.OverlayMaterial == INDEX_NONE || ObjectToInstanceIndexMap.Contains(Component.OverlayMaterial))
+		{
+			continue;
+		}
+
+		TSoftObjectPtr<UMaterialInterface> AssetPtr = ModelResources.Materials.IsValidIndex(Component.OverlayMaterial) ? ModelResources.Materials[Component.OverlayMaterial] : nullptr;
+		UMaterialInterface* LoadedMaterial = AssetPtr.Get();
+
+		const int32 ReferencedMaterialsIndex = ReferencedMaterials.Add(LoadedMaterial);
+		ObjectToInstanceIndexMap.Add(Component.OverlayMaterial, ReferencedMaterialsIndex);
+
+		if (!LoadedMaterial && !AssetPtr.IsNull())
+		{
+			AssetsToStream.Add(AssetPtr.ToSoftObjectPath());
+		}
+	}
+
 
 	// Load Skeletons required by the SubMeshes of the newly generated Mesh, will be merged later
 	for (int32 InstanceComponentIndex = 0; InstanceComponentIndex < OperationData->NumInstanceComponents; ++InstanceComponentIndex)
@@ -6401,10 +6421,28 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 		// It is not safe to replace the materials of a SkeletalMesh whose resources are initialized. Use overrides instead.
 		const bool bUseOverrideMaterialsOnly = !bIsTransientMesh || (OperationData->bUseMeshCache && SkeletalMesh->GetResourceForRendering()->IsInitialized());
 
+		UMaterialInterface* OverlayMaterial = nullptr;
+
 		FCustomizableInstanceComponentData* ComponentData = GetComponentData(ObjectComponentIndex);
 		if (ComponentData)
 		{
 			ComponentData->OverrideMaterials.Reset();
+			ComponentData->OverlayMaterial = nullptr;
+
+			if (const uint32* ReferencedMaterialIndex = ObjectToInstanceIndexMap.Find(Component.OverlayMaterial))
+			{
+				if (ReferencedMaterials.IsValidIndex(*ReferencedMaterialIndex))
+				{
+					ComponentData->OverlayMaterial = ReferencedMaterials[*ReferencedMaterialIndex];
+					OverlayMaterial = ComponentData->OverlayMaterial;
+				}
+			}
+		}
+
+		if (!bUseOverrideMaterialsOnly)
+		{
+			RecreateRenderStateOnInstanceComponent[InstanceComponentIndex] |= SkeletalMesh->GetOverlayMaterial() != OverlayMaterial;
+			SkeletalMesh->SetOverlayMaterial(OverlayMaterial);
 		}
 
 		TArray<FSkeletalMaterial> Materials;
@@ -7029,7 +7067,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 			}
 
 			// Force recreate render state after replacing the materials to avoid a crash in the render pipeline if the old materials are GCed while in use.
-			RecreateRenderStateOnInstanceComponent[InstanceComponentIndex] = SkeletalMesh->GetResourceForRendering()->IsInitialized() && SkeletalMesh->GetMaterials() != Materials;
+			RecreateRenderStateOnInstanceComponent[InstanceComponentIndex] |= SkeletalMesh->GetResourceForRendering()->IsInitialized() && SkeletalMesh->GetMaterials() != Materials;
 
 			SkeletalMesh->SetMaterials(Materials);
 

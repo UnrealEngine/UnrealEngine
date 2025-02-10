@@ -1276,10 +1276,20 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 			}
 		}
 
-		if (OldOverridenMaterials != Parent->OverrideMaterials)
+		bAttachedParentUpdated |= OldOverridenMaterials != Parent->OverrideMaterials;
+
+		UMaterialInterface* OverlayMaterial = nullptr;
+		if (bUseOverrideMaterials /* bUseOverlayMaterials*/)
 		{
-			bAttachedParentUpdated = true;
+			if (FCustomizableInstanceComponentData* ComponentData = CustomizableObjectInstance->GetPrivate()->GetComponentData(Usage->GetComponentName()))
+			{
+				OverlayMaterial = ComponentData->OverlayMaterial;
+			}
 		}
+
+		bAttachedParentUpdated |= Parent->GetOverlayMaterial() != OverlayMaterial;
+		Parent->SetOverlayMaterial(OverlayMaterial);
+
 
 		if (CustomizableObjectInstancePrivateData->HasCOInstanceFlags(ReplacePhysicsAssets) &&
 			SkeletalMesh &&
@@ -2827,6 +2837,8 @@ namespace impl
 					// It happens in degenerated cases with empty components.
 					continue;
 				}
+
+				Component.OverlayMaterial = Instance->GetOverlayMaterial(InstanceComponentIndex);
 
 				for (int32 MutableLODIndex = 0; MutableLODIndex < Component.LODCount; ++MutableLODIndex)
 				{

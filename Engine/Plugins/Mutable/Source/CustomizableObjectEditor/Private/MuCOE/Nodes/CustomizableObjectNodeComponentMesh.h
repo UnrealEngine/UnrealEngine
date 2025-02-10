@@ -7,6 +7,7 @@
 
 #include "CustomizableObjectNodeComponentMesh.generated.h"
 
+class UMaterialInterface;
 
 UENUM()
 enum class ECustomizableObjectSelectionOverride : uint8
@@ -55,8 +56,13 @@ public:
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// UEdGraphNode interface
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual void OnRenameNode(const FString& NewName) override;
+
+	// Own interface
+	TSoftObjectPtr<UMaterialInterface> GetOverlayMaterial() const;
+	UEdGraphPin* GetOverlayMaterialAssetPin() const;
 
 	UPROPERTY(EditAnywhere, Category = ComponentMesh)
 	FName ComponentName = "Default name";
@@ -73,6 +79,9 @@ public:
 	/** LOD reduction settings to apply on top of the LOD settings of the Reference Skeletal Mesh. */
 	UPROPERTY(EditAnywhere, Category = ComponentMesh)
 	TArray<FLODReductionSettings> LODReductionSettings;
+
+	UPROPERTY(EditAnywhere, Category = ComponentMesh)
+	TSoftObjectPtr<UMaterialInterface> OverlayMaterial;
 
 	/** Details selected LOD. */
 	int32 SelectedLOD = 0;

@@ -934,7 +934,10 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 			if (bTableMaterialPinLinked)
 			{
 				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*MaterialPin))
-				{
+				{					
+					// The 'None' option will use the CurrentReferencedMaterialIndex.
+					check(GenerationContext.CurrentReferencedMaterialIndex != INDEX_NONE);
+					
 					// Adding pin ID to support multiple material columns
 					MaterialName += MaterialPin->PinId.ToString();
 

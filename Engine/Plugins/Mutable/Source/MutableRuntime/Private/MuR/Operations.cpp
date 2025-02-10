@@ -131,6 +131,7 @@ namespace mu
 		{ EDataType::Instance,		},	// IN_ADDCOMPONENT
 		{ EDataType::Instance,		},	// IN_ADDLOD
 		{ EDataType::Instance,		},	// IN_ADDEXTENSIONDATA
+		{ EDataType::Instance,		},	// IN_ADDOVERLAYMATERIAL
 
 		{ EDataType::Layout,		},	// LA_PACK
 		{ EDataType::Layout,		},	// LA_MERGE
@@ -786,6 +787,16 @@ namespace mu
 
 			f(Args.Instance);
 			f(Args.ExtensionData);
+
+			break;
+		}
+
+		case EOpType::IN_ADDOVERLAYMATERIAL:
+		{
+			const OP::InstanceAddOverlayMaterialArgs Args = program.GetOpArgs<OP::InstanceAddOverlayMaterialArgs>(at);
+
+			f(Args.Instance);
+			f(Args.OverlayMaterialId);
 
 			break;
 		}

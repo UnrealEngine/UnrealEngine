@@ -24,6 +24,8 @@
 #include "MuT/NodeComponentSwitch.h"
 #include "MuT/NodeComponentVariation.h"
 #include "MuT/NodeLOD.h"
+#include "MuT/NodeScalar.h"
+#include "MuT/NodeScalarConstant.h"
 #include "MuT/NodeSurfaceNew.h"
 #include "MuT/NodeMeshConstant.h"
 #include "MuT/NodeObjectNew.h"
@@ -142,6 +144,20 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 		NodeComponentNew->Id = GenerationContext.ComponentNames.Find(TypedComponentMesh->ComponentName);
 		NodeComponentNew->SetMessageContext(Node);
 		
+		UEdGraphPin* MaterialAssetPin = TypedComponentMesh->GetOverlayMaterialAssetPin();
+		if (const UEdGraphPin* ConnectedPin = MaterialAssetPin ? FollowInputPin(*MaterialAssetPin) : nullptr)
+		{
+			GenerationContext.CurrentMaterialTableParameterId = TEXT("__MutableMaterialId") + ConnectedPin->PinId.ToString();
+			mu::Ptr<mu::NodeScalar> ScalarNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
+			NodeComponentNew->OverlayMaterial = ScalarNode;
+		}
+		else if(UMaterialInterface* OverlayMaterial = GenerationContext.LoadObject(TypedComponentMesh->GetOverlayMaterial()))
+		{
+			mu::Ptr<mu::NodeScalarConstant> ScalarNode = new mu::NodeScalarConstant();
+			ScalarNode->SetValue(GenerationContext.ReferencedMaterials.AddUnique(OverlayMaterial));
+			NodeComponentNew->OverlayMaterial = ScalarNode;
+		}
+
 		Result = NodeComponentNew;
 
 		GenerationContext.CurrentMeshComponent = TypedComponentMesh->ComponentName;
