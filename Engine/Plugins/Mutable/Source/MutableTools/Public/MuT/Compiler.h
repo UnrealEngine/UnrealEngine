@@ -53,9 +53,6 @@ namespace mu
         //!
         void SetIgnoreStates( bool bIgnore );
 
-		/** Enable concurrent compilation. It's faster, but uses more CPU and memory. */
-		void SetUseConcurrency(bool bEnabled);
-
         //! If enabled, the disk will be used as temporary memory. This will make the compilation
         //! process very slow, but will be able to compile very large models.
         void SetUseDiskCache( bool bEnabled );

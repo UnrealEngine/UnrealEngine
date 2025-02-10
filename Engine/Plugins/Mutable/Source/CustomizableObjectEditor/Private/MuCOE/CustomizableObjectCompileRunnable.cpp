@@ -33,12 +33,6 @@
 #define UE_MUTABLE_CORE_REGION	TEXT("Mutable Core")
 
 
-TAutoConsoleVariable<bool> CVarMutableCompilerConcurrency(
-	TEXT("mutable.ForceCompilerConcurrency"),
-	true,
-	TEXT("Force the use of multithreading when compiling CustomizableObjects both in editor and cook commandlets."),
-	ECVF_Default);
-
 TAutoConsoleVariable<bool> CVarMutableCompilerDiskCache(
 	TEXT("mutable.ForceCompilerDiskCache"),
 	false,
@@ -103,14 +97,6 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 
 	// Translate CO compile options into mu::CompilerOptions
 	mu::Ptr<mu::CompilerOptions> CompilerOptions = new mu::CompilerOptions();
-
-	bool bUseConcurrency = !Options.bIsCooking;
-	if (CVarMutableCompilerConcurrency->GetBool())
-	{
-		bUseConcurrency = true;
-	}
-
-	CompilerOptions->SetUseConcurrency(bUseConcurrency);
 
 	bool bUseDiskCache = Options.bUseDiskCompilation;
 	if (CVarMutableCompilerDiskCache->GetBool())

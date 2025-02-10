@@ -66,9 +66,6 @@ namespace mu
         int32 ImageCompressionQuality = 0;
 		int32 ImageTiling = 0 ;
 
-		/** If this flag is enabled, the compiler can use concurrency to reduce compile time at the cost of higher CPU and memory usage. */
-		bool bUseConcurrency = false;
-
 		bool bIgnoreStates = false;
 		bool bLog = false;
 

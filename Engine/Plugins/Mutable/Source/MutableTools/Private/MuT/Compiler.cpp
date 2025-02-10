@@ -252,13 +252,6 @@ namespace mu
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	void CompilerOptions::SetUseConcurrency(bool bEnabled)
-	{
-		m_pD->bUseConcurrency = bEnabled;
-	}
-
-
     //---------------------------------------------------------------------------------------------
     void CompilerOptions::SetOptimisationMaxIteration( int32 MaxIterations )
     {
