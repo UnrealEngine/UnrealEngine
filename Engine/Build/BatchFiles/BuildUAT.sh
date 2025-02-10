@@ -35,7 +35,7 @@ mkdir -p ../Intermediate/Build
 DEPENDS_FILE=../Intermediate/Build/AutomationTool.dep.csv
 TEMP_DEPENDS_FILE=$(mktemp)
 
-dotnet msbuild Programs/AutomationTool/AutomationTool.sln -t:ProjectDependencies -p:Configuration=Development -p:DependsPath="$TEMP_DEPENDS_FILE" -p:DependsOverwrite=false -m:1 -noLogo -v:"$MSBuild_Verbosity" -nr:false
+dotnet msbuild Programs/AutomationTool/AutomationTool.sln -t:ProjectDependencies -p:Configuration=Development -p:DependsPath="$TEMP_DEPENDS_FILE" -p:DependsOverwrite=false -m:1 -noLogo -v:"$MSBuild_Verbosity"
 sort -u -o "$TEMP_DEPENDS_FILE" "$TEMP_DEPENDS_FILE"
 
 PERFORM_REBUILD=0
