@@ -162,7 +162,6 @@ namespace uba
 	void SessionClient::Stop()
 	{
 		m_loop = false;
-		CancelAllProcessesAndWait();
 		m_waitToSendEvent.Set();
 		m_loopThread.Wait();
 	}
