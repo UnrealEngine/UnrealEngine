@@ -4,22 +4,27 @@
 
 #include "MetaHumanAssetReport.h"
 
+#include "Misc/RuntimeErrors.h"
+
 #define LOCTEXT_NAMESPACE "MetaHumanVerificationRuleCollection"
 
 void UMetaHumanVerificationRuleCollection::AddVerificationRule(UMetaHumanVerificationRuleBase* Rule)
 {
-	check(Rule);
-	Rules.Add(Rule);
+	if (ensureAsRuntimeWarning(Rule))
+	{
+		Rules.Add(Rule);
+	}
 }
 
-void UMetaHumanVerificationRuleCollection::ApplyAllRules(UObject* Target, UMetaHumanAssetReport* OutReport) const
+void UMetaHumanVerificationRuleCollection::ApplyAllRules(UObject* Target, UMetaHumanAssetReport* Report) const
 {
-	check(Target);
-	check(OutReport);
-	OutReport->SetSubject(Target->GetName());
-	for (const TObjectPtr<UMetaHumanVerificationRuleBase>& Rule : Rules)
+	if (ensureAsRuntimeWarning(Target) && ensureAsRuntimeWarning(Report))
 	{
-		Rule->Verify(Target, OutReport);
+		Report->SetSubject(Target->GetName());
+		for (const TObjectPtr<UMetaHumanVerificationRuleBase>& Rule : Rules)
+		{
+			Rule->Verify(Target, Report);
+		}
 	}
 }
 

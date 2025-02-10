@@ -22,9 +22,9 @@ public:
 	 * @param OutReport The report which should be updated with the results of the test
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = " MetaHuman SDK | Verification ")
-	void Verify(UObject* ToVerify, UMetaHumanAssetReport* OutReport);
+	void Verify(UObject* ToVerify, UMetaHumanAssetReport* Report);
 
-	virtual void Verify_Implementation(UObject* ToVerify, UMetaHumanAssetReport* OutReport) const PURE_VIRTUAL(UMetaHumanVerificationRuleBase::Verify_Implementation,);
+	virtual void Verify_Implementation(UObject* ToVerify, UMetaHumanAssetReport* Report) const PURE_VIRTUAL(UMetaHumanVerificationRuleBase::Verify_Implementation,);
 };
 
 /**
