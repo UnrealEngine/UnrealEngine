@@ -20,7 +20,25 @@ namespace PCGInternalHelpersLocals
 	};
 }
 
-bool UE::FPCGInternalHelpers::RunGraphLocallyBlocking(UPCGComponent* PCGComponent, const FPCGDataCollection& InputData, 
+TSharedPtr<FPCGGraphExecutor> UE::FPCGInternalHelpers::CreateExecutor()
+{
+	return MakeShared<FPCGGraphExecutor>();
+}
+
+void UE::FPCGInternalHelpers::ExecuteExecutor(FPCGGraphExecutor& Executor)
+{
+	Executor.Execute();
+}
+
+#if WITH_EDITOR
+void UE::FPCGInternalHelpers::NotifyGraphChanged(FPCGGraphExecutor& Executor, UPCGGraph* Graph, EPCGChangeType ChangeType)
+{
+	Executor.NotifyGraphChanged(Graph, ChangeType);
+}
+#endif // WITH_EDITOR
+
+bool UE::FPCGInternalHelpers::ScheduleOnExecutorAndWait(FPCGGraphExecutor& Executor,
+	UPCGComponent* PCGComponent, const FPCGDataCollection& InputData,
 	FPCGDataCollection& OutputData, int32 CyclesToWait, double SleepDurationPerCycle)
 {
 	using namespace PCGInternalHelpersLocals;
@@ -36,8 +54,7 @@ bool UE::FPCGInternalHelpers::RunGraphLocallyBlocking(UPCGComponent* PCGComponen
 		return false;
 	}
 
-	FPCGGraphExecutor LocalGraphExecutor;
-	const FPCGTaskId TaskId = LocalGraphExecutor.Schedule(Subgraph, PCGComponent, nullptr,
+	const FPCGTaskId TaskId = Executor.Schedule(Subgraph, PCGComponent, nullptr,
 		MakeShared<FPCGInputForwardingElement>(InputData),
 		/*Dependencies*/{},
 		/*InFromStack*/ nullptr,
@@ -45,10 +62,10 @@ bool UE::FPCGInternalHelpers::RunGraphLocallyBlocking(UPCGComponent* PCGComponen
 	PCGComponent->CurrentGenerationTask = TaskId;
 
 	bool bDone = false;
-	const FPCGTaskId FinalTaskId = FPCGGraphExecutorInternalAccess::ScheduleSingleElement(LocalGraphExecutor,
-		MakeShared<FPCGGenericElementAnyThread>([&LocalGraphExecutor, &OutputData, TaskId, &bDone](FPCGContext*) -> bool
+	const FPCGTaskId FinalTaskId = FPCGGraphExecutorInternalAccess::ScheduleSingleElement(Executor,
+		MakeShared<FPCGGenericElementAnyThread>([&Executor, &OutputData, TaskId, &bDone](FPCGContext*) -> bool
 		{
-			LocalGraphExecutor.GetOutputData(TaskId, OutputData);
+			Executor.GetOutputData(TaskId, OutputData);
 			bDone = true;
 			return true;
 		}), 
@@ -57,15 +74,13 @@ bool UE::FPCGInternalHelpers::RunGraphLocallyBlocking(UPCGComponent* PCGComponen
 	int32 CycleCount = 0;
 	CyclesToWait = FMath::Max(0, CyclesToWait);
 	SleepDurationPerCycle = FMath::Max(0, SleepDurationPerCycle);
-	LocalGraphExecutor.Execute();
-
+	
 	while (!bDone && CycleCount < CyclesToWait)
 	{
 		if (SleepDurationPerCycle > 0)
 		{
 			FPlatformProcess::Sleep(SleepDurationPerCycle);
 		}
-		LocalGraphExecutor.Execute();
 		++CycleCount;
 	}
 	return bDone;
