@@ -11,7 +11,7 @@
 #include "TraitInterfaces/IGarbageCollection.h"
 #include "ControlRig.h"
 #include "Delegates/IDelegateInstance.h"
-#include "Tools/ControlRigHierarchyMappings.h"
+#include "AnimNextControlRigHierarchyMappings.h"
 #include "Tools/ControlRigVariableMappings.h"
 #include "Tools/ControlRigIOSettings.h"
 #if WITH_EDITOR
@@ -191,7 +191,7 @@ struct FControlRigTrait : FBaseTrait, IEvaluate, IUpdate, IHierarchy, IGarbageCo
 
 		TObjectPtr<UControlRig> ControlRig;
 
-		FControlRigHierarchyMappings ControlRigHierarchyMappings;
+		ControlRig::FAnimNextControlRigHierarchyMappings ControlRigHierarchyMappings;
 		FControlRigVariableMappings ControlRigVariableMappings;
 
 		TWeakObjectPtr<UNodeMappingContainer> NodeMappingContainer;

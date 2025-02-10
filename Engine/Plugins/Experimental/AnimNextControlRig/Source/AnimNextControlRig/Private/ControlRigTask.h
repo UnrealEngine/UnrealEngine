@@ -11,6 +11,11 @@
 // --- ---
 #include "ControlRigTask.generated.h"
 
+namespace UE::AnimNext
+{
+struct FKeyframeState;
+}
+
 DECLARE_CYCLE_STAT_EXTERN(TEXT("AnimNext Task: ControlRig"), STAT_AnimNext_Task_ControlRig, STATGROUP_AnimNext, ANIMNEXTCONTROLRIG_API);
 
 USTRUCT()
@@ -27,8 +32,8 @@ struct ANIMNEXTCONTROLRIG_API FAnimNextControlRigTask : public FAnimNextEvaluati
 
 private:
 	void ExecuteControlRig(UE::AnimNext::FEvaluationVM& VM, UE::AnimNext::FKeyframeState& KeyFrameState, UControlRig* ControlRig) const;
-	void UpdateInput(UE::AnimNext::FEvaluationVM& VM, UE::AnimNext::FKeyframeState& KeyFrameState, UControlRig* ControlRig, FPoseContext& InOutput) const;
-	void UpdateOutput(UE::AnimNext::FEvaluationVM& VM, UE::AnimNext::FKeyframeState& KeyFrameState, UControlRig* ControlRig, FPoseContext& InOutput) const;
+	void UpdateInput(UE::AnimNext::FEvaluationVM& VM, UE::AnimNext::FKeyframeState& KeyFrameState, UControlRig* ControlRig, UE::AnimNext::FKeyframeState& InOutput) const;
+	void UpdateOutput(UE::AnimNext::FEvaluationVM& VM, UE::AnimNext::FKeyframeState& KeyFrameState, UControlRig* ControlRig, UE::AnimNext::FKeyframeState& InOutput) const;
 
 	bool CanExecute(const UControlRig* ControlRig) const;
 

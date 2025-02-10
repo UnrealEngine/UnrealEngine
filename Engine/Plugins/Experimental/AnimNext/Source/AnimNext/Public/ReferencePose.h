@@ -207,6 +207,7 @@ struct TReferencePose
 		return MeshBoneIndexToParentMeshBoneIndexMap;
 	}
 
+	// Returns the corresponding Skeleron Bone Index to a LOD Bone Index
 	int32 GetSkeletonBoneIndexFromLODBoneIndex(int32 LODBoneIndex) const
 	{
 		const int32 NumBonesLOD0 = LODBoneIndexToSkeletonBoneIndexMapPerLOD[0].Num();
@@ -225,6 +226,29 @@ struct TReferencePose
 	{
 		check(SkeletionBoneIndex < SkeletonBoneIndexToLODBoneIndexMap.Num());
 		return SkeletonBoneIndexToLODBoneIndexMap[SkeletionBoneIndex];
+	}
+
+	int32 GetLODParentBoneIndex(int32 LODLevel, int32 LODBoneIndex) const
+	{
+		const TArrayView<const FBoneIndexType> ParentLODMap = GetLODBoneIndexToParentLODBoneIndexMap(LODLevel);
+		if (ParentLODMap.IsValidIndex(LODBoneIndex))
+		{
+			const FBoneIndexType LODParentBoneIndex = ParentLODMap[LODBoneIndex];
+			if (LODParentBoneIndex != UINT16_MAX)
+			{
+				return LODParentBoneIndex;
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	const USkeletalMesh* GetSkeletalMeshAsset() const
+	{
+		return SkeletalMesh.Get();
+	}
+	const USkeleton* GetSkeletonAsset() const
+	{
+		return Skeleton.Get();
 	}
 
 	FTransform GetRefPoseTransform(int32 LODBoneIndex) const

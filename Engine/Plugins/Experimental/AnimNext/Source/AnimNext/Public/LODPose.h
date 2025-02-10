@@ -65,6 +65,43 @@ struct FLODPose
 		}
 	}
 
+	// This function copies transforms from a AoS source
+	// Warning : The source number of transforms has to match the local pose size
+	template<typename OtherAllocator>
+	void CopyTransformsFrom(const TArray<FTransform, OtherAllocator>& SourceTransforms)
+	{
+		const int32 NumTransforms = SourceTransforms.Num();
+		check(LocalTransformsView.Num() == NumTransforms);
+
+		const FTransform* RESTRICT SourceTransform = SourceTransforms.GetData();
+		const FTransform* RESTRICT SourceTransformEnd = SourceTransforms.GetData() + NumTransforms;
+		FVector* RESTRICT TargetTranslations = &LocalTransformsView[0].Translation;
+		FQuat* RESTRICT TargetRotations = &LocalTransformsView[0].Rotation;
+		FVector* RESTRICT TargetScales = &LocalTransformsView[0].Scale3D;
+
+		for (; SourceTransform < SourceTransformEnd; SourceTransform++, TargetTranslations++, TargetRotations++, TargetScales++)
+		{
+			//LocalTransformsView[Index] = SourceTransforms[Index]; // If LocalTransforms is in SoA format, there is a conversion from AoS to SoA
+			(*TargetTranslations) = SourceTransform->GetTranslation();
+			(*TargetRotations) = SourceTransform->GetRotation();
+			(*TargetScales) = SourceTransform->GetScale3D();
+		}
+	}
+
+	// This function copies transforms to an AoS target array
+	// Warning : The target number of transforms has to match the local pose size
+	template<typename OtherAllocator>
+	void CopyTransformsTo(TArray<FTransform, OtherAllocator>& OutTransforms) const
+	{
+		const int32 NumTransforms = LocalTransformsView.Num();
+		
+		check(NumTransforms == OutTransforms.Num());
+		for (int32 Index = 0; Index < NumTransforms; Index++)
+		{
+			OutTransforms[Index] = LocalTransformsView[Index]; // If LocalTransforms is in SoA format, there is a conversion from SoA to AoS
+		}
+	}
+
 	void SetRefPose(bool bAdditive = false, int32 StartIndex = 0, int32 NumTransformsToCopy = -1)
 	{
 		const int32 NumTransforms = LocalTransformsView.Num();

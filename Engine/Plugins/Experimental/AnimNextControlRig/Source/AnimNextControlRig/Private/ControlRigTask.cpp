@@ -70,33 +70,20 @@ void FAnimNextControlRigTask::ExecuteControlRig(UE::AnimNext::FEvaluationVM& VM,
 
 		const UE::AnimNext::FLODPoseStack& Pose = KeyFrameState.Pose;
 		const UE::AnimNext::FReferencePose& RefPose = Pose.GetRefPose();
-		const USkeletalMesh* SkeletalMesh = RefPose.SkeletalMesh.Get();
-
-		// TODO : hack to get things rolling, as we don't have AnimInstanceProxy to obtain RequiredBones, until ControlRig helpers can use anim next data
-		FBoneContainer RequiredBones;
-		TArray<FBoneIndexType> LODBoneIndexToMeshBoneIndex(RefPose.GetLODBoneIndexToMeshBoneIndexMap(VM.GetCurrentLOD()));
-		LODBoneIndexToMeshBoneIndex.Sort();
-		RequiredBones.InitializeTo(LODBoneIndexToMeshBoneIndex, InstanceData->SkeletalMeshComponent->GetCurveFilterSettings(), *SkeletalMesh);
-		RequiredBones.SetRefPoseOverride(InstanceData->SkeletalMeshComponent->GetRefPoseOverride());
-
-		FPoseContext Output(RequiredBones);
-
-		UE::AnimNext::FGenerationTools::RemapPose(Pose, Output);
-		Output.Curve.CopyFrom(KeyFrameState.Curves);
-		UE::AnimNext::FGenerationTools::RemapAttributes(Pose, KeyFrameState.Attributes, Output);
 
 		// temporarily give control rig access to the stack allocated attribute container
 		// control rig may have rig units that can add/get attributes to/from this container
-		UControlRig::FAnimAttributeContainerPtrScope AttributeScope(ControlRig, Output.CustomAttributes);
+		UControlRig::FAnimAttributeContainerPtrScope AttributeScope(ControlRig, KeyFrameState.Attributes);
 
 		if (InstanceData->bUpdateInputOutputMapping)
 		{
 			// UpdateInputOutputMappingIfRequired was done in CacheBones, but there is no AnimNext equivalent
 			InstanceData->ControlRigHierarchyMappings.UpdateInputOutputMappingIfRequired(ControlRig
 				, ControlRig->GetHierarchy()
-				, Output.Pose.GetBoneContainer()
-				, TArray<FBoneReference>() //SharedData->InputBonesToTransfer // TODO zzz : Unsuported in AnimNext
-				, TArray<FBoneReference>() //SharedData->OutputBonesToTransfer // TODO zzz : Unsuported in AnimNext
+				, RefPose
+				, VM.GetCurrentLOD()
+				, TArray<FBoneReference>()
+				, TArray<FBoneReference>()
 				, InstanceData->NodeMappingContainer
 				, SharedData->bTransferPoseInGlobalSpace
 				, SharedData->bResetInputPoseToInitial);
@@ -104,21 +91,19 @@ void FAnimNextControlRigTask::ExecuteControlRig(UE::AnimNext::FEvaluationVM& VM,
 			InstanceData->bUpdateInputOutputMapping = false;
 		}
 
-		if (InstanceData->ControlRigHierarchyMappings.IsPoseAdapterEnabled())
+		if (!InstanceData->ControlRigHierarchyMappings.IsUpdateToDate(Hierarchy))
 		{
-			if (!InstanceData->ControlRigHierarchyMappings.IsUpdateToDate(Hierarchy))
-			{
-				InstanceData->ControlRigHierarchyMappings.PerformUpdateToDate(ControlRig
-					, Hierarchy
-					, Output.Pose.GetBoneContainer()
-					, InstanceData->NodeMappingContainer
-					, SharedData->bTransferPoseInGlobalSpace
-					, SharedData->bResetInputPoseToInitial);
-			}
+			InstanceData->ControlRigHierarchyMappings.PerformUpdateToDate(ControlRig
+				, Hierarchy
+				, RefPose
+				, VM.GetCurrentLOD()
+				, InstanceData->NodeMappingContainer
+				, SharedData->bTransferPoseInGlobalSpace
+				, SharedData->bResetInputPoseToInitial);
 		}
 
 		// first update input to the system
-		UpdateInput(VM, KeyFrameState, ControlRig, Output);
+		UpdateInput(VM, KeyFrameState, ControlRig, KeyFrameState);
 
 		if (InstanceData->bExecute)
 		{
@@ -183,15 +168,11 @@ void FAnimNextControlRigTask::ExecuteControlRig(UE::AnimNext::FEvaluationVM& VM,
 		}
 
 		// now update output
-		UpdateOutput(VM, KeyFrameState, ControlRig, Output);
-
-		UE::AnimNext::FGenerationTools::RemapPose(Output, KeyFrameState.Pose);
-		KeyFrameState.Curves.CopyFrom(Output.Curve);
-		UE::AnimNext::FGenerationTools::RemapAttributes(Output, KeyFrameState.Pose, KeyFrameState.Attributes);
+		UpdateOutput(VM, KeyFrameState, ControlRig, KeyFrameState);
 	}
 }
 
-void FAnimNextControlRigTask::UpdateInput(UE::AnimNext::FEvaluationVM& VM, UE::AnimNext::FKeyframeState& KeyFrameState, UControlRig* ControlRig, FPoseContext& InOutput) const
+void FAnimNextControlRigTask::UpdateInput(UE::AnimNext::FEvaluationVM& VM, UE::AnimNext::FKeyframeState& KeyFrameState, UControlRig* ControlRig, UE::AnimNext::FKeyframeState& InOutput) const
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
@@ -213,10 +194,10 @@ void FAnimNextControlRigTask::UpdateInput(UE::AnimNext::FEvaluationVM& VM, UE::A
 		, SharedData->bTransferPoseInGlobalSpace
 		, SharedData->bTransferInputCurves);
 
-	InstanceData->ControlRigVariableMappings.UpdateCurveInputs(InstanceData->ControlRig, SharedData->InputMapping, InOutput.Curve);
+	InstanceData->ControlRigVariableMappings.UpdateCurveInputs(InstanceData->ControlRig, SharedData->InputMapping, InOutput.Curves);
 }
 
-void FAnimNextControlRigTask::UpdateOutput(UE::AnimNext::FEvaluationVM& VM, UE::AnimNext::FKeyframeState& KeyFrameState, UControlRig* ControlRig, FPoseContext& InOutput) const
+void FAnimNextControlRigTask::UpdateOutput(UE::AnimNext::FEvaluationVM& VM, UE::AnimNext::FKeyframeState& KeyFrameState, UControlRig* ControlRig, UE::AnimNext::FKeyframeState& InOutput) const
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
@@ -234,7 +215,7 @@ void FAnimNextControlRigTask::UpdateOutput(UE::AnimNext::FEvaluationVM& VM, UE::
 		, InstanceData->bExecute
 		, SharedData->bTransferPoseInGlobalSpace);
 
-	InstanceData->ControlRigVariableMappings.UpdateCurveOutputs(InstanceData->ControlRig, SharedData->OutputMapping, InOutput.Curve);
+	InstanceData->ControlRigVariableMappings.UpdateCurveOutputs(InstanceData->ControlRig, SharedData->OutputMapping, InOutput.Curves);
 }
 
 bool FAnimNextControlRigTask::CanExecute(const UControlRig* ControlRig) const
