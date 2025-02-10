@@ -272,7 +272,7 @@ public:
 		return TUniquePtr<FEnhancedInputActionEventBinding>(new FEnhancedInputActionEventDelegateBinding<TSignature>(*this, EInputBindingClone::ForceClone));
 	}
 
-	virtual void SetShouldFireWithEditorScriptGuard(const bool bNewValue)
+	virtual void SetShouldFireWithEditorScriptGuard(const bool bNewValue) override
 	{
 		Delegate.SetShouldFireWithEditorScriptGuard(bNewValue);
 	}
@@ -384,7 +384,7 @@ public:
 	 *
 	 * @return true if any bindings are set, false otherwise.
 	 */
-	bool HasBindings() const;
+	virtual bool HasBindings() const override;
 
 	/**
 	 * Removes all action bindings.

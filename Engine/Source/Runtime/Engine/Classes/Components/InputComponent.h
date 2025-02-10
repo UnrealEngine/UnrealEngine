@@ -801,7 +801,7 @@ public:
 	 *
 	 * @return true if any bindings are set, false otherwise.
 	 */
-	ENGINE_API bool HasBindings() const;
+	ENGINE_API virtual bool HasBindings() const;
 
 
 	/**
