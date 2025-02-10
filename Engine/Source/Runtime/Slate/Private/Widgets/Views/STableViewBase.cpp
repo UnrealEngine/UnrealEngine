@@ -392,7 +392,9 @@ void STableViewBase::Tick( const FGeometry& AllottedGeometry, const double InCur
 				// We call this rather than just leave bItemsNeedRefresh as true to ensure that EnsureTickToRefresh is registered
 				RequestLayoutRefresh();
 			}
-			else if (CurrentScrollOffset == TargetScrollOffset)
+			else if (CurrentScrollOffset == TargetScrollOffset
+					&& !IsUserScrolling()
+					&& (AllowOverscroll == EAllowOverscroll::No || Overscroll.GetOverscroll(GetTickSpaceGeometry()) == 0.0f))
 			{
 				// Sync the desired scroll offset with the target scroll offset when the scroll ends.
 				// This prevents teleporting the table upon the next scroll. 

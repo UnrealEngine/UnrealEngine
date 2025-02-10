@@ -159,6 +159,8 @@ public:
 
 		SLATE_EVENT( FOnTableViewScrolled, OnTreeViewScrolled )
 
+		SLATE_EVENT( FOnFinishedScrolling, OnFinishedScrolling )
+
 		SLATE_EVENT( FOnItemScrolledIntoView, OnItemScrolledIntoView )
 
 		SLATE_EVENT( FOnGetChildren, OnGetChildren )

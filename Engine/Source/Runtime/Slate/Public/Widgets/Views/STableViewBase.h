@@ -416,7 +416,10 @@ protected:
 	virtual void NotifyItemScrolledIntoView() = 0;
 
 	/**
-	 * Called when CurrentScrollOffset == TargetScrollOffset at the end of a ::Tick
+	 * Called at the end of a ::Tick when
+	 * - CurrentScrollOffset == TargetScrollOffset 
+	 * - the user is not scrolling
+	 * - the table view is not scrolling from an overscroll position
 	 */
 	virtual void NotifyFinishedScrolling() = 0;
 

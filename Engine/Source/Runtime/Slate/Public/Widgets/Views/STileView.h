@@ -77,6 +77,8 @@ public:
 		SLATE_EVENT( FOnWidgetToBeRemoved, OnTileReleased )
 
 		SLATE_EVENT( FOnTableViewScrolled, OnTileViewScrolled )
+		
+		SLATE_EVENT( FOnFinishedScrolling, OnFinishedScrolling )
 
 		SLATE_EVENT( FOnItemScrolledIntoView, OnItemScrolledIntoView )
 

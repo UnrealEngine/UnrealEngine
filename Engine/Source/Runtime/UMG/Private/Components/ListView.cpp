@@ -362,6 +362,12 @@ void UListView::OnListViewScrolledInternal(float ItemOffset, float DistanceRemai
 	BP_OnListViewScrolled.Broadcast(ItemOffset, DistanceRemaining);
 }
 
+void UListView::OnListViewFinishedScrollingInternal()
+{
+	ITypedUMGListView::OnListViewFinishedScrollingInternal();
+	BP_OnListViewFinishedScrolling.Broadcast();
+}
+
 void UListView::InitHorizontalEntrySpacing(float InHorizontalEntrySpacing)
 {
 	ensureMsgf(!MyListView.IsValid(), TEXT("The SWidget is already created."));
