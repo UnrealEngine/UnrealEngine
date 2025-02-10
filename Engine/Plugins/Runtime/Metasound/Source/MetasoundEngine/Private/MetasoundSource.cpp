@@ -328,6 +328,11 @@ namespace Metasound
 		}
 
 	} // namespace SourcePrivate
+
+	FGeneratorInstanceInfo::FGeneratorInstanceInfo(uint64 InAudioComponentID, uint64 InInstanceID, TWeakPtr<FMetasoundGenerator> InGenerator) :
+	AudioComponentID(InAudioComponentID), InstanceID(InInstanceID), Generator(InGenerator)
+	{
+	}
 } // namespace Metasound
 
 FAutoConsoleVariableRef CVarMetaSoundEnableExperimentalRUntimePresetGraphInflation(

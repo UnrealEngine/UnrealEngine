@@ -64,6 +64,8 @@ namespace Metasound
 
 	struct FGeneratorInstanceInfo
 	{
+		FGeneratorInstanceInfo() = default;
+		FGeneratorInstanceInfo(uint64 InAudioComponentID, uint64 InInstanceID, TWeakPtr<FMetasoundGenerator> InGenerator);
 		uint64 AudioComponentID;
 		uint64 InstanceID;
 		TWeakPtr<FMetasoundGenerator> Generator;
