@@ -37,6 +37,14 @@ namespace Private
 				{
 					Result.NumericValue = FCString::Atod(*RightSide);
 				}
+				else if (RightSide.Equals(TEXT("True")))
+				{
+					Result.BooleanValue = true;
+				}
+				else if (RightSide.Equals(TEXT("False")))
+				{
+					Result.BooleanValue = false;
+				}
 
 				Result.Attribute = MoveTemp(LeftSide);
 				Result.Value = MoveTemp(RightSide);
@@ -120,6 +128,14 @@ namespace Private
 				if (Attribute && InEntryKey != PCGInvalidEntryKey)
 				{
 					Attribute->SetValue(InEntryKey, TagData.NumericValue.GetValue());
+				}
+			}
+			else if (TagData.HasBooleanValue())
+			{
+				FPCGMetadataAttribute<bool>* Attribute = GetAttribute(false);
+				if (Attribute && InEntryKey != PCGInvalidEntryKey)
+				{
+					Attribute->SetValue(InEntryKey, TagData.BooleanValue.GetValue());
 				}
 			}
 			else if (TagData.HasValue())

@@ -19,12 +19,14 @@ namespace Private
 		bool HasBeenSanitized() const { return OriginalAttribute.IsSet(); }
 		bool HasValue() const { return Value.IsSet(); }
 		bool HasNumericValue() const { return NumericValue.IsSet(); }
+		bool HasBooleanValue() const { return BooleanValue.IsSet(); }
 		const FString& GetOriginalAttribute() const { return HasBeenSanitized() ? OriginalAttribute.GetValue() : Attribute; }
 
 		FString Attribute;
 		TOptional<FString> OriginalAttribute;
 		TOptional<FString> Value;
 		TOptional<double> NumericValue;
+		TOptional<bool> BooleanValue;
 	};
 
 	// Builds the tag result structure from the provided tag.
