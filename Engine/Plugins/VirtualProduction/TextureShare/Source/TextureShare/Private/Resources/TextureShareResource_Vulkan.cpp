@@ -26,7 +26,7 @@ namespace UE::TextureShare::Resource_Vulkan
 
 	static FTextureShareDeviceVulkanContext GetDeviceVulkanContext()
 	{
-		if (FVulkanDynamicRHI* DynamicRHI = static_cast<FVulkanDynamicRHI*>(GDynamicRHI))
+		if (FVulkanDynamicRHI* DynamicRHI = static_cast<FVulkanDynamicRHI*>(GDynamicRHI->GetNonValidationRHI()))
 		{
 			return FTextureShareDeviceVulkanContext(DynamicRHI->GetInstance(), DynamicRHI->GetDevice()->GetPhysicalHandle(), DynamicRHI->GetDevice()->GetInstanceHandle());
 		}

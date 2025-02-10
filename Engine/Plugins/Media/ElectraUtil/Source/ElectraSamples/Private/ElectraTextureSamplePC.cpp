@@ -228,7 +228,7 @@ FRHITexture* FElectraTextureSample::GetTexture() const
 					{
 						Flags = Flags | ETextureCreateFlags::SRGB;
 					}
-					Texture = static_cast<ID3D12DynamicRHI*>(GDynamicRHI)->RHICreateTexture2DFromResource(VideoDecoderOutput->GetFormat(), Flags, FClearValueBinding(), TextureDX12);
+					Texture = static_cast<ID3D12DynamicRHI*>(GDynamicRHI->GetNonValidationRHI())->RHICreateTexture2DFromResource(VideoDecoderOutput->GetFormat(), Flags, FClearValueBinding(), TextureDX12);
 				}
 			}
 		}
