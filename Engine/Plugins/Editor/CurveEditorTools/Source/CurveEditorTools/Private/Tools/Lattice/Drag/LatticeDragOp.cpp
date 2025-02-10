@@ -34,7 +34,9 @@ void FLatticeDragOp::FinishedPointerInput()
 
 void FLatticeDragOp::EndDrag(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	OnEndDrag(InGeometry, InMouseEvent.GetScreenSpacePosition());
+	// Snap the mouse position according to the axis snapping settings.
+	AccumulateMouseMovement(InGeometry, InMouseEvent);
+	OnEndDrag(InGeometry, AccumulatedMouseMovement->AccumulatedPosition);
 	AccumulatedMouseMovement.Reset();
 }
 
