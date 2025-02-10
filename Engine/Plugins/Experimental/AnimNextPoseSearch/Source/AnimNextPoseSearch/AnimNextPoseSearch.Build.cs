@@ -14,8 +14,10 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"CoreUObject",
 					"Engine",
+					"HierarchyTableRuntime",
+					"HierarchyTableAnimationRuntime",
 					"PoseSearch",
-					"RigVM"
+					"RigVM",
 				}
 			);
 		}

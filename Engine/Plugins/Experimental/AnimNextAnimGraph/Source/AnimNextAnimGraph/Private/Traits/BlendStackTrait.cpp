@@ -14,6 +14,7 @@
 #include "TraitCore/ExecutionContext.h"
 #include "TraitInterfaces/IGraphFactory.h"
 #include "TraitInterfaces/IInertializerBlend.h"
+#include "HierarchyTableBlendProfile.h"
 
 namespace UE::AnimNext
 {
@@ -27,6 +28,7 @@ namespace UE::AnimNext
 		GeneratorMacro(IGarbageCollection) \
 		GeneratorMacro(IHierarchy) \
 		GeneratorMacro(ISmoothBlend) \
+		GeneratorMacro(ISmoothBlendPerBone) \
 		GeneratorMacro(IInertializerBlend) \
 		GeneratorMacro(IAttributeProvider) \
 		GeneratorMacro(ITimeline) \
@@ -461,6 +463,21 @@ namespace UE::AnimNext
 		}
 
 		return &InstanceData->ChildGraphs[InChildIndex].Request;
+	}
+
+	TSharedPtr<const IBlendProfileInterface> FBlendStackCoreTrait::GetBlendProfile(FExecutionContext& Context, const TTraitBinding<ISmoothBlendPerBone>& Binding, int32 ChildIndex) const
+	{
+		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		if (InstanceData->ChildGraphs.IsValidIndex(ChildIndex))
+		{
+			const FGraphState& Graph = InstanceData->ChildGraphs[ChildIndex];
+			return Graph.Request.BlendProfile;
+		}
+		else
+		{
+			// Unknown child
+			return nullptr;
+		}
 	}
 
 	void FBlendStackTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const

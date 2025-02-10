@@ -4,6 +4,7 @@
 
 #include "AlphaBlend.h"
 #include "Animation/BlendProfile.h"
+#include "Animation/Skeleton.h"
 #include "TraitCore/ExecutionContext.h"
 #include "TraitInterfaces/IHierarchy.h"
 #include "EvaluationVM/Tasks/BlendKeyframesPerBone.h"
@@ -11,64 +12,126 @@
 
 namespace UE::AnimNext
 {
-	AUTO_REGISTER_ANIM_TRAIT(FBlendSmootherPerBoneTrait)
+	AUTO_REGISTER_ANIM_TRAIT(FBlendSmootherPerBoneCoreTrait)
+	AUTO_REGISTER_ANIM_TRAIT(FBlendProfilePerChildProviderTrait)
+	AUTO_REGISTER_ANIM_TRAIT(FBlendProfileProviderTrait)
 
 	// Trait implementation boilerplate
 	#define TRAIT_INTERFACE_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(IDiscreteBlend) \
 		GeneratorMacro(IEvaluate) \
 		GeneratorMacro(IUpdate) \
+	
+	// Trait required interfaces implementation boilerplate
+	#define TRAIT_REQUIRED_INTERFACE_ENUMERATOR(GeneratorMacroRequired) \
+		GeneratorMacroRequired(ISmoothBlend) \
+		GeneratorMacroRequired(ISmoothBlendPerBone) \
 
-	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FBlendSmootherPerBoneTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
+	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FBlendSmootherPerBoneCoreTrait, TRAIT_INTERFACE_ENUMERATOR, TRAIT_REQUIRED_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
 	#undef TRAIT_INTERFACE_ENUMERATOR
+	#undef TRAIT_REQUIRED_INTERFACE_ENUMERATOR
 
-	void FBlendSmootherPerBoneTrait::PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const
+	// Trait implementation boilerplate
+	#define TRAIT_INTERFACE_ENUMERATOR(GeneratorMacro) \
+		GeneratorMacro(ISmoothBlendPerBone) \
+		GeneratorMacro(IUpdate) \
+
+	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FBlendProfilePerChildProviderTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
+	#undef TRAIT_INTERFACE_ENUMERATOR
+	#undef TRAIT_REQUIRED_INTERFACE_ENUMERATOR
+
+		// Trait implementation boilerplate
+	#define TRAIT_INTERFACE_ENUMERATOR(GeneratorMacro) \
+		GeneratorMacro(ISmoothBlendPerBone) \
+		GeneratorMacro(IUpdate) \
+
+		GENERATE_ANIM_TRAIT_IMPLEMENTATION(FBlendProfileProviderTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
+	#undef TRAIT_INTERFACE_ENUMERATOR
+	#undef TRAIT_REQUIRED_INTERFACE_ENUMERATOR
+
+	void FBlendSmootherPerBoneCoreTrait::PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const
 	{
-		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
-		if (!SharedData->BlendProfile)
-		{
-			// No blend profile set, default smooth blend behavior
-			IEvaluate::PostEvaluate(Context, Binding);
-			return;
-		}
+		TTraitBinding<ISmoothBlend> SmoothBlendTrait;
+		Binding.GetStackInterface(SmoothBlendTrait);
 
-		// We override the default behavior since we need to blend per bone
+		TTraitBinding<IDiscreteBlend> DiscreteBlendTrait;
+		Binding.GetStackInterface(DiscreteBlendTrait);
 
 		const int32 NumChildren = InstanceData->PerChildBlendData.Num();
-		if (NumChildren < 2)
+
+		int32 NumBlending = 0;
+		for (int32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex)
 		{
-			return;	// If we don't have at least 2 children, there is nothing to do
+			const FBlendData& ChildBlendData = InstanceData->PerChildBlendData[ChildIndex];
+
+			NumBlending += DiscreteBlendTrait.GetBlendWeight(Context, ChildIndex) > 0.0f ? 1 : 0;
 		}
 
-		// Children are visited depth first, in the order returned
-		// As such, when we evaluate the task program, the keyframe of the last child will be
-		// on top of the keyframe stack
-		// We thus process children in reverse order
-
-		// The last child override the top keyframe and scales it
+		if (NumBlending < 2)
 		{
-			const int32 ChildIndex = NumChildren - 1;
+			return;	// If we don't have at least 2 children blending, there is nothing to do
+		}
+
+		int32 ChildIndex = NumChildren - 1;
+		for (; ChildIndex >= 0; --ChildIndex)
+		{
+			const float Weight = DiscreteBlendTrait.GetBlendWeight(Context, ChildIndex);
+
+			if (Weight <= 0.0f)
+			{
+				continue;	// Skip inactive child
+			}
+
+			const FBlendData& ChildBlendData = InstanceData->PerChildBlendData[ChildIndex];
 			const FBlendSampleData& PoseSampleData = InstanceData->PerBoneSampleData[ChildIndex];
 
-			Context.AppendTask(FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask::Make(SharedData->BlendProfile, PoseSampleData, PoseSampleData.TotalWeight));
+			TSharedPtr<const IBlendProfileInterface> BlendProfileInterface = ChildBlendData.BlendProfileInterface;
+
+			if (BlendProfileInterface)
+			{
+				Context.AppendTask(FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask::Make(BlendProfileInterface.Get(), PoseSampleData, Weight));
+			}
+			else
+			{
+				Context.AppendTask(FAnimNextBlendOverwriteKeyframeWithScaleTask::Make(Weight));
+			}
+
+			break;
 		}
 
 		// Other children accumulate with scale
-		for (int32 ChildIndex = NumChildren - 2; ChildIndex >= 0; --ChildIndex)
+		ChildIndex--;
+		for (; ChildIndex >= 0; --ChildIndex)
 		{
+			const float Weight = DiscreteBlendTrait.GetBlendWeight(Context, ChildIndex);
+
+			const FBlendData& ChildBlendData = InstanceData->PerChildBlendData[ChildIndex];
+			if (Weight <= 0.0f)
+			{
+				continue;	// Skip inactive child
+			}
+
 			const FBlendSampleData& PoseSampleDataA = InstanceData->PerBoneSampleData[ChildIndex];
 			const FBlendSampleData& PoseSampleDataB = InstanceData->PerBoneSampleData[ChildIndex + 1];	// Above on the keyframe stack
 
-			Context.AppendTask(FAnimNextBlendAddKeyframePerBoneWithScaleTask::Make(SharedData->BlendProfile, PoseSampleDataA, PoseSampleDataB, PoseSampleDataA.TotalWeight));
+			TSharedPtr<const IBlendProfileInterface> BlendProfileInterface = ChildBlendData.BlendProfileInterface;
+
+			if (BlendProfileInterface)
+			{
+				Context.AppendTask(FAnimNextBlendAddKeyframePerBoneWithScaleTask::Make(BlendProfileInterface.Get(), PoseSampleDataA, PoseSampleDataB, Weight));
+			}
+			else
+			{
+				Context.AppendTask(FAnimNextBlendAddKeyframeWithScaleTask::Make(Weight));
+			}
 		}
 
-		// Once we are done, we normalize rotations
 		Context.AppendTask(FAnimNextNormalizeKeyframeRotationsTask());
 	}
 
-	void FBlendSmootherPerBoneTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
+	void FBlendSmootherPerBoneCoreTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
 	{
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
@@ -82,18 +145,14 @@ namespace UE::AnimNext
 		// Update the traits below us, they might trigger a transition
 		IUpdate::PreUpdate(Context, Binding, TraitState);
 
-		if (!SharedData->BlendProfile)
-		{
-			return;	// No blend profile set, nothing to do
-		}
-
 		TTraitBinding<IDiscreteBlend> DiscreteBlendTrait;
 		Binding.GetStackInterface(DiscreteBlendTrait);
 
 		const int32 DestinationChildIndex = DiscreteBlendTrait.GetBlendDestinationChildIndex(Context);
 
-		// If we're using a blend profile, extract the scales and build blend sample data
 		const int32 NumChildren = InstanceData->PerChildBlendData.Num();
+
+		// If we're using a blend profile, extract the scales and build blend sample data
 		for (int32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex)
 		{
 			const float BlendWeight = DiscreteBlendTrait.GetBlendWeight(Context, ChildIndex);
@@ -103,42 +162,52 @@ namespace UE::AnimNext
 			PoseSampleData.TotalWeight = BlendWeight;
 
 			const FBlendData& BlendData = InstanceData->PerChildBlendData[ChildIndex];
-			const bool bInverse = SharedData->BlendProfile->Mode == EBlendProfileMode::WeightFactor ? (DestinationChildIndex != ChildIndex) : false;
-			SharedData->BlendProfile->UpdateBoneWeights(PoseSampleData, *BlendState, BlendData.StartAlpha, BlendWeight, bInverse);
+
+			for (int32 PerBoneIndex = 0; PerBoneIndex < PoseSampleData.PerBoneBlendData.Num(); ++PerBoneIndex)
+			{
+				PoseSampleData.PerBoneBlendData[PerBoneIndex] = UBlendProfile::CalculateBoneWeight(
+					BlendData.BlendProfileInterface->GetBoneBlendScale(PerBoneIndex),
+					EBlendProfileMode::TimeFactor, *BlendState, BlendData.StartAlpha, BlendWeight, false /*bInverse*/);
+			}
 		}
 
-		FBlendSampleData::NormalizeDataWeight(InstanceData->PerBoneSampleData);
+		if (!InstanceData->PerBoneSampleData.IsEmpty())
+		{
+			FBlendSampleData::NormalizeDataWeight(InstanceData->PerBoneSampleData);
+		}
 	}
 
-	void FBlendSmootherPerBoneTrait::OnBlendTransition(FExecutionContext& Context, const TTraitBinding<IDiscreteBlend>& Binding, int32 OldChildIndex, int32 NewChildIndex) const
+	void FBlendSmootherPerBoneCoreTrait::OnBlendTransition(FExecutionContext& Context, const TTraitBinding<IDiscreteBlend>& Binding, int32 OldChildIndex, int32 NewChildIndex) const
 	{
+		IDiscreteBlend::OnBlendTransition(Context, Binding, OldChildIndex, NewChildIndex);
+
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
-		// Trigger the new transition
-		IDiscreteBlend::OnBlendTransition(Context, Binding, OldChildIndex, NewChildIndex);
+		TTraitBinding<ISmoothBlendPerBone> SmoothBlendPerBoneTrait;
+		Binding.GetStackInterface(SmoothBlendPerBoneTrait);
 
-		if (!SharedData->BlendProfile)
-		{
-			return;	// No blend profile set, nothing to do
-		}
+		TTraitBinding<IDiscreteBlend> DiscreteBlendTrait;
+		Binding.GetStackInterface(DiscreteBlendTrait);
 
 		const int32 NumChildren = InstanceData->PerChildBlendData.Num();
 		if (NewChildIndex >= NumChildren)
 		{
 			// We have a new child
-			check(NewChildIndex == NumChildren + 1);
+			check(NewChildIndex == NumChildren);
 
-			InstanceData->PerChildBlendData.AddDefaulted();
-			FBlendSampleData& SampleData = InstanceData->PerBoneSampleData.AddDefaulted_GetRef();
+			TSharedPtr<const IBlendProfileInterface> BlendProfileInterface = SmoothBlendPerBoneTrait.GetBlendProfile(Context, NewChildIndex);
 
-			const uint32 NumBlendEntries = SharedData->BlendProfile->GetNumBlendEntries();
-			SampleData.SampleDataIndex = NewChildIndex;
-			SampleData.PerBoneBlendData.AddZeroed(NumBlendEntries);
+			const FAlphaBlend* BlendState = DiscreteBlendTrait.GetBlendState(Context, NewChildIndex);
+
+			FBlendData& ChildBlendData = InstanceData->PerChildBlendData.AddDefaulted_GetRef();
+			ChildBlendData.BlendProfileInterface = BlendProfileInterface;
+			ChildBlendData.StartAlpha = BlendState->GetAlpha();
+
+			FBlendSampleData& ChildSampleData = InstanceData->PerBoneSampleData.AddDefaulted_GetRef();
+			ChildSampleData.SampleDataIndex = NewChildIndex;
+			ChildSampleData.PerBoneBlendData.AddZeroed(BlendProfileInterface ? BlendProfileInterface->GetNumBlendEntries() : 0);
 		}
-
-		TTraitBinding<IDiscreteBlend> DiscreteBlendTrait;
-		Binding.GetStackInterface(DiscreteBlendTrait);
 
 		for (int32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex)
 		{
@@ -149,26 +218,117 @@ namespace UE::AnimNext
 		}
 	}
 
-	void FBlendSmootherPerBoneTrait::InitializeInstanceData(const FExecutionContext& Context, const FTraitBinding& Binding, const FSharedData* SharedData, FInstanceData* InstanceData)
+	void FBlendSmootherPerBoneCoreTrait::InitializeInstanceData(FExecutionContext& Context, const FTraitBinding& Binding, const FSharedData* SharedData, FInstanceData* InstanceData)
 	{
 		check(InstanceData->PerChildBlendData.IsEmpty());
 
-		if (!SharedData->BlendProfile)
-		{
-			return;	// No blend profile set, nothing to do
-		}
+		TTraitBinding<ISmoothBlendPerBone> SmoothBlendPerBoneTrait;
+		Binding.GetStackInterface(SmoothBlendPerBoneTrait);
 
 		const uint32 NumChildren = IHierarchy::GetNumStackChildren(Context, Binding);
 
 		InstanceData->PerChildBlendData.SetNum(NumChildren);
 		InstanceData->PerBoneSampleData.SetNum(NumChildren);
 
-		const uint32 NumBlendEntries = SharedData->BlendProfile->GetNumBlendEntries();
 		for (uint32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex)
 		{
-			FBlendSampleData& SampleData = InstanceData->PerBoneSampleData[ChildIndex];
-			SampleData.SampleDataIndex = ChildIndex;
-			SampleData.PerBoneBlendData.AddZeroed(NumBlendEntries);
+			TSharedPtr<const IBlendProfileInterface> BlendProfileInterface = SmoothBlendPerBoneTrait.GetBlendProfile(Context, ChildIndex);
+
+			FBlendData& ChildBlendData = InstanceData->PerChildBlendData[ChildIndex];
+			ChildBlendData.BlendProfileInterface = BlendProfileInterface;
+			ChildBlendData.StartAlpha = 0.0f;
+
+			if (BlendProfileInterface)
+			{
+				const uint32 NumBlendEntries = BlendProfileInterface->GetNumBlendEntries();
+				FBlendSampleData& SampleData = InstanceData->PerBoneSampleData[ChildIndex];
+				SampleData.SampleDataIndex = ChildIndex;
+				SampleData.PerBoneBlendData.AddZeroed(NumBlendEntries);
+			}
 		}
+	}
+
+	/*
+		FBlendProfilePerChildProviderTrait
+	*/
+
+	void FBlendProfilePerChildProviderTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
+	{
+		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
+		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+
+		if (InstanceData->BlendProfileInterfaces.IsEmpty())
+		{
+			InitializeInstanceData(Context, Binding, SharedData, InstanceData);
+		}
+
+		IUpdate::PreUpdate(Context, Binding, TraitState);
+	}
+
+	TSharedPtr<const IBlendProfileInterface> FBlendProfilePerChildProviderTrait::GetBlendProfile(FExecutionContext& Context, const TTraitBinding<ISmoothBlendPerBone>& Binding, int32 ChildIndex) const
+	{
+		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+
+		// Try find another trait that'll provide a custom blend profile before falling back to ours
+		if (TSharedPtr<const IBlendProfileInterface> BlendProfileInterface = ISmoothBlendPerBone::GetBlendProfile(Context, Binding, ChildIndex))
+		{
+			return BlendProfileInterface;
+		}
+
+		if (InstanceData->BlendProfileInterfaces.IsValidIndex(ChildIndex))
+		{
+			return InstanceData->BlendProfileInterfaces[ChildIndex];
+		}
+
+		return nullptr;
+	}
+
+	void FBlendProfilePerChildProviderTrait::InitializeInstanceData(FExecutionContext& Context, const FTraitBinding& Binding, const FSharedData* SharedData, FInstanceData* InstanceData)
+	{
+		check(InstanceData->BlendProfileInterfaces.IsEmpty());
+
+		for (TObjectPtr<UHierarchyTable> BlendProfile : SharedData->BlendProfiles)
+		{
+			if (BlendProfile)
+			{
+				InstanceData->BlendProfileInterfaces.Add(MakeShared<FHierarchyTableBlendProfile>(BlendProfile));
+			}
+		}
+	}
+
+	/*
+		FBlendProfileProviderTrait
+	*/
+
+	void FBlendProfileProviderTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
+	{
+		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
+		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+
+		if (SharedData->TimeFactorBlendProfile && !InstanceData->BlendProfileInterface)
+		{
+			InitializeInstanceData(Context, Binding, SharedData, InstanceData);
+		}
+
+		IUpdate::PreUpdate(Context, Binding, TraitState);
+	}
+
+	TSharedPtr<const IBlendProfileInterface> FBlendProfileProviderTrait::GetBlendProfile(FExecutionContext& Context, const TTraitBinding<ISmoothBlendPerBone>& Binding, int32 ChildIndex) const
+	{
+		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
+		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+
+		// Try find another trait that'll provide a custom blend profile before falling back to ours
+		if (TSharedPtr<const IBlendProfileInterface> BlendProfileInterface = ISmoothBlendPerBone::GetBlendProfile(Context, Binding, ChildIndex))
+		{
+			return BlendProfileInterface;
+		}
+		
+		return InstanceData->BlendProfileInterface;
+	}
+
+	void FBlendProfileProviderTrait::InitializeInstanceData(FExecutionContext& Context, const FTraitBinding& Binding, const FSharedData* SharedData, FInstanceData* InstanceData)
+	{
+		InstanceData->BlendProfileInterface = MakeShared<FHierarchyTableBlendProfile>(SharedData->TimeFactorBlendProfile);
 	}
 }

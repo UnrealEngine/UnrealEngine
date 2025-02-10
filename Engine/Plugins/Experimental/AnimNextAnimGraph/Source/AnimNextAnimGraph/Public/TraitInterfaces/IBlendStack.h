@@ -9,6 +9,7 @@
 #include "AnimNextDataInterfacePayload.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Module/ModuleHandle.h"
+#include "Animation/BlendProfile.h"
 
 namespace UE::AnimNext
 {
@@ -51,6 +52,9 @@ namespace UE::AnimNext
 
 			// Blend-in duration for this graph request 
 			FAlphaBlendArgs BlendArgs;
+
+			// Optional blend profile for this graph request
+			TSharedPtr<const IBlendProfileInterface> BlendProfile;
 
 			// The template graph to use for the new graph instance
 			TObjectPtr<const UAnimNextAnimationGraph> AnimationGraph;

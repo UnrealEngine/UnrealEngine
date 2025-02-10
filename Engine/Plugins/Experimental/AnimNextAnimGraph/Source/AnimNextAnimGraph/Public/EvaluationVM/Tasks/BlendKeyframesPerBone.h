@@ -11,7 +11,7 @@
 #include "BlendKeyframesPerBone.generated.h"
 
 struct FBlendSampleData;
-class UBlendProfile;
+class IBlendProfileInterface;
 class IInterpolationIndexProvider;
 class USkeleton;
 
@@ -32,9 +32,7 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask)
 
-	static FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask Make(TWeakObjectPtr<const UBlendProfile> BlendProfile, const FBlendSampleData& BlendData, float ScaleFactor);
-
-	static FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask Make(const IInterpolationIndexProvider* BlendProfile, const USkeleton* Skeleton, const FBlendSampleData& BlendData, float ScaleFactor);
+	static FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask Make(const IBlendProfileInterface* BlendProfile, const FBlendSampleData& BlendData, float ScaleFactor);
 
 	// Task entry point
 	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
@@ -46,7 +44,7 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask
 
 	// The blend profile to use
 	// An optional blend profile provides a blend weight per bone
-	const IInterpolationIndexProvider* BlendProfile = nullptr;
+	const IBlendProfileInterface* BlendProfile = nullptr;
 
 	const USkeleton* SourceSkeleton = nullptr;
 };
@@ -69,7 +67,7 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextBlendAddKeyframePerBoneWithScaleTask : pub
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextBlendAddKeyframePerBoneWithScaleTask)
 
-	static FAnimNextBlendAddKeyframePerBoneWithScaleTask Make(TWeakObjectPtr<const UBlendProfile> BlendProfile, const FBlendSampleData& BlendDataA, const FBlendSampleData& BlendDataB, float ScaleFactor);
+	static FAnimNextBlendAddKeyframePerBoneWithScaleTask Make(const IBlendProfileInterface* BlendProfile, const FBlendSampleData& BlendDataA, const FBlendSampleData& BlendDataB, float ScaleFactor);
 
 	// Task entry point
 	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
@@ -86,8 +84,7 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextBlendAddKeyframePerBoneWithScaleTask : pub
 
 	// The blend profile to use
 	// An optional blend profile provides a blend weight per bone
-	UPROPERTY()
-	TWeakObjectPtr<const UBlendProfile> BlendProfile;
+	const IBlendProfileInterface* BlendProfile = nullptr;
 };
 
 

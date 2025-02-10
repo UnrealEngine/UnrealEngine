@@ -49,13 +49,25 @@ struct FBlendProfileBoneEntry
 	float BlendScale = 0.f;
 };
 
+class IBlendProfileInterface : public IInterpolationIndexProvider
+{
+public:
+	virtual ~IBlendProfileInterface() = default;
+
+	virtual float GetBoneBlendScale(int32 InBoneIdx) const = 0;
+
+	virtual int32 GetNumBlendEntries() const = 0;
+
+	virtual TObjectPtr<USkeleton> GetSkeleton() const = 0;
+};
+
 //////////////////////////////////////////////////////////////////////////
 
 /** A blend profile is a set of per-bone scales that can be used in transitions and blend lists
  *  to tweak the weights of specific bones. The scales are applied to the normal weight for that bone
  */
-UCLASS(Within=Skeleton, MinimalAPI, BlueprintType)
-class UBlendProfile : public UObject, public IInterpolationIndexProvider
+UCLASS(MinimalAPI, BlueprintType)
+class UBlendProfile : public UObject, public IBlendProfileInterface
 {
 public:
 
@@ -98,6 +110,8 @@ public:
 	/** Removes entries with bone references to invalid bones */
 	ENGINE_API void CleanupBoneEntries();
 
+	ENGINE_API TObjectPtr<USkeleton> GetSkeleton() const override { return OwningSkeleton; }
+
 	/**
 	 * Get the bone entry by entry index.
 	 * @param[in] InEntryIdx The index to the bone entry in range [0, GetNumBlendEntries()-1].
@@ -108,7 +122,7 @@ public:
 	/** Get the set blend scale for the specified bone, will return 1.0f if no entry was found (no scale)
 	 *  @param InBoneIdx Index of the bone to retrieve
 	 */
-	ENGINE_API float GetBoneBlendScale(int32 InBoneIdx) const;
+	ENGINE_API float GetBoneBlendScale(int32 InBoneIdx) const override;
 
 	/** Get the set blend scale for the specified bone, will return 1.0f if no entry was found (no scale). The term bone factor and entry or bone scale refer to the same thing.
 	 *  @param InBoneName Name of the bone to retrieve
