@@ -158,6 +158,24 @@ static void GetDefaultSkinningParameters(FNaniteSkinningParameters& OutParameter
 
 IMPLEMENT_SCENE_EXTENSION(FSkinningSceneExtension);
 
+void FSkinningSceneExtension::FTimer::Register()
+{
+	DelegateHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this] (float InDeltaTime)
+	{
+		// Takes a reference to keep the timer around since the update happens on the GT timeline.
+		ENQUEUE_RENDER_COMMAND(FTickSkinningSceneExtensionTimer)([This = TRefCountPtr<FTimer>(this), InDeltaTime](FRHICommandListImmediate& RHICmdList)
+		{
+			This->DeltaTime += InDeltaTime;
+		});
+		return true;
+	}));
+}
+
+void FSkinningSceneExtension::FTimer::Unregister()
+{
+	FTSTicker::GetCoreTicker().RemoveTicker(DelegateHandle);
+}
+
 bool FSkinningSceneExtension::ShouldCreateExtension(FScene& InScene)
 {
 	return NaniteSkinnedMeshesSupported() && DoesRuntimeSupportNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()), true, true);
@@ -166,12 +184,12 @@ bool FSkinningSceneExtension::ShouldCreateExtension(FScene& InScene)
 FSkinningSceneExtension::FSkinningSceneExtension(FScene& InScene)
 :	ISceneExtension(InScene)
 {
-	UpdateTimerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FSkinningSceneExtension::Tick));
+	Timer->Register();
 }
 
 FSkinningSceneExtension::~FSkinningSceneExtension()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(UpdateTimerHandle);
+	Timer->Unregister();
 }
 
 void FSkinningSceneExtension::InitExtension(FScene& InScene)
@@ -310,8 +328,7 @@ void FSkinningSceneExtension::PerformSkinning(
 	FRDGBuilder& GraphBuilder
 )
 {
-	const float CurrentDeltaTime = DeltaTime;
-	DeltaTime = 0.0f;
+	const float CurrentDeltaTime = Timer->ConsumeDeltaTime();
 
 	if (auto TransformProvider = Scene.GetExtensionPtr<FSkinningTransformProvider>())
 	{
@@ -470,42 +487,6 @@ bool FSkinningSceneExtension::ProcessBufferDefragmentation()
 		}
 	}
 
-	return true;
-}
-
-bool FSkinningSceneExtension::Tick(float InDeltaTime)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::Tick);
-
-	FVector NewCameraLocation = FVector::ZeroVector;
-	if (UWorld* World = GetWorld())
-	{
-		if (auto PlayerController = World->GetFirstPlayerController<APlayerController>())
-		{
-			FRotator CameraRotation;
-			PlayerController->GetPlayerViewPoint(NewCameraLocation, CameraRotation);
-		}
-		else
-		{
-			FVector LocationSum = FVector::Zero();
-			if (World->ViewLocationsRenderedLastFrame.Num() > 0)
-			{
-				for (const auto& Location : World->ViewLocationsRenderedLastFrame)
-				{
-					LocationSum += Location;
-				}
-
-				NewCameraLocation = LocationSum / World->ViewLocationsRenderedLastFrame.Num();
-			}
-		}
-	}
-
-	ENQUEUE_RENDER_COMMAND(FTickSkinningSceneExtension)
-	([this, InDeltaTime, NewCameraLocation](FRHICommandListImmediate& RHICmdList)
-	{
-		DeltaTime += InDeltaTime;
-		CameraLocation = NewCameraLocation;
-	});
 	return true;
 }
 

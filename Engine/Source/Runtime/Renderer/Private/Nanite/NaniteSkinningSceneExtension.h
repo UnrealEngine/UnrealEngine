@@ -176,7 +176,6 @@ private:
 
 	bool ProcessBufferDefragmentation();
 
-	bool Tick(float DeltaTime);
 	UWorld* GetWorld() const;
 
 private:
@@ -188,9 +187,25 @@ private:
 	TUniquePtr<FUploader> Uploader;
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
 
-	FTSTicker::FDelegateHandle UpdateTimerHandle;
-	float DeltaTime = 0.0f;
-	FVector CameraLocation;
+	class FTimer : public FRefCountBase
+	{
+	public:
+		void Register();
+		void Unregister();
+
+		float ConsumeDeltaTime()
+		{
+			float Output = DeltaTime;
+			DeltaTime = 0.0f;
+			return Output;
+		}
+
+	private:
+		float DeltaTime = 0.0f;
+		FTSTicker::FDelegateHandle DelegateHandle;
+	};
+
+	TRefCountPtr<FTimer> Timer{ new FTimer };
 
 public:
 	RENDERER_API static void ProvideRefPoseTransforms(FSkinningTransformProvider::FProviderContext& Context);
