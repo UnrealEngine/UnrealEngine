@@ -14,6 +14,7 @@ class UNiagaraDataInterfaceParticleRead : public UNiagaraDataInterfaceRWBase
 	GENERATED_UCLASS_BODY()
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FShaderParameters, )
+		SHADER_PARAMETER(uint32,			IsLocalSpace)
 		SHADER_PARAMETER(int,				NumSpawnedParticles)
 		SHADER_PARAMETER(int,				SpawnedParticlesAcquireTag)
 		SHADER_PARAMETER(uint32,			InstanceCountOffset)
