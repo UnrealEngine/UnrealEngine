@@ -47,6 +47,7 @@ protected:
 		TSharedPtr<FUICommandInfo> ShowMiniMap;
 		TSharedPtr<FUICommandInfo> ShowCoords;
 		TSharedPtr<FUICommandInfo> ShowMouseCoords;
+		TSharedPtr<FUICommandInfo> ShowLoadingRegions;
 
 		// Quick Actions
 		TSharedPtr<FUICommandInfo> FocusSelection;
@@ -169,6 +170,7 @@ protected:
 	bool bShowActors;
 	bool bShowHLODActors;
 	bool bShowGrid;
+	bool bShowLoadingRegions;
 	bool bShowMiniMap;
 	bool bShowMouseCoords;
 	bool bFollowPlayerInPIE;
