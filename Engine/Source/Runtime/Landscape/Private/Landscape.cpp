@@ -5366,8 +5366,9 @@ void ULandscapeInfo::FixupProxiesTransform(bool bDirty)
 {
 	ALandscape* Landscape = LandscapeActor.Get();
 
-	if (Landscape == nullptr ||
-		Landscape->GetRootComponent()->IsRegistered() == false)
+	if ((Landscape == nullptr)
+		|| (Landscape->GetRootComponent() == nullptr)
+		|| !Landscape->GetRootComponent()->IsRegistered())
 	{
 		return;
 	}
