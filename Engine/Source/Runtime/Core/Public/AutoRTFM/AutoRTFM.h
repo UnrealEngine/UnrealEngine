@@ -1396,6 +1396,18 @@ namespace AutoRTFM::Private
 			AutoRTFM::Transact(UE_AUTORTFM_MOVE(F));
 		}
 	};
+	namespace /* must have internal linkage */
+	{
+		struct FThreadLocalHelper
+		{
+			template <typename Type, int Unique>
+			UE_AUTORTFM_ALWAYS_OPEN static Type& Get()
+			{
+				thread_local Type Data;
+				return Data;
+			}
+		};
+	}
 } // namespace AutoRTFM::Private
 
 #if defined(__clang__) && __has_warning("-Wdeprecated-this-capture")
@@ -1406,6 +1418,8 @@ namespace AutoRTFM::Private
 #define UE_AUTORTFM_END_DISABLE_WARNINGS
 #endif
 
+#define UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR_IMPL(Type, Name) Type& Name = ::AutoRTFM::Private::FThreadLocalHelper::Get<Type, __COUNTER__>()
+
 #define UE_AUTORTFM_OPEN_IMPL          ::AutoRTFM::Private::FOpenHelper{} + [&]()
 #define UE_AUTORTFM_OPEN_NO_VALIDATION_IMPL ::AutoRTFM::Private::FOpenNoMemoryValidationHelper{} + [&]()
 #define UE_AUTORTFM_ONABORT_IMPL(...)  ::AutoRTFM::Private::FOnAbortHelper{} + [__VA_ARGS__]()
@@ -1414,12 +1428,19 @@ namespace AutoRTFM::Private
 #else
 
 // Do nothing, these should be followed by blocks that should be either executed or not executed
+#define UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR_IMPL(Type, Name) thread_local Type Name
 #define UE_AUTORTFM_OPEN_IMPL
 #define UE_AUTORTFM_OPEN_NO_VALIDATION_IMPL
 #define UE_AUTORTFM_ONABORT_IMPL(...) while (false)
 #define UE_AUTORTFM_ONCOMMIT_IMPL(...)
 #define UE_AUTORTFM_TRANSACT_IMPL
 #endif
+
+// Declares an AutoRTFM-aware thread local variable. `thread_local` variables are not yet natively supported (#jira SOL-7684)
+// Calls should be written like this: 
+//     UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(FString, MyThreadLocalString); 
+//     MyThreadLocalString = "Hello";
+#define UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(Type, Name) UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR_IMPL(Type, Name)
 
 // Runs a block of code in the open, non-transactionally. Anything performed in the open will not be undone if a transaction fails.
 // Calls should be written like this: UE_AUTORTFM_OPEN { ... code ... };

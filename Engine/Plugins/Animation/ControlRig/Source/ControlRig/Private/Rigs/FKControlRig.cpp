@@ -2,6 +2,8 @@
 
 #include "Rigs/FKControlRig.h"
 #include "Animation/SmartName.h"
+#include "AutoRTFM/AutoRTFM.h"
+#include "Containers/StaticArray.h"
 #include "Engine/SkeletalMesh.h"
 #include "IControlRigObjectBinding.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -29,7 +31,8 @@ FName UFKControlRig::GetControlName(const FName& InName, const ERigElementType& 
 	{
 		if((InType == ERigElementType::Bone || InType == ERigElementType::Curve))
 		{
-			static thread_local TMap<FName, FName> NameToControlMappings[2];
+			using NameToControlMappingCache = TStaticArray<TMap<FName, FName>, 2>;
+			UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(NameToControlMappingCache, NameToControlMappings);
 			TMap<FName, FName>& NameToControlMapping = NameToControlMappings[InType == ERigElementType::Bone ? 0 : 1];
 			if (const FName* CachedName = NameToControlMapping.Find(InName))
 			{
@@ -71,7 +74,9 @@ FName UFKControlRig::GetControlTargetName(const FName& InName, const ERigElement
 	if (InName != NAME_None)
 	{
 		check(InType == ERigElementType::Bone || InType == ERigElementType::Curve);
-		static thread_local TMap<FName, FName> NameToTargetMappings[2];
+
+		using NameToTargetMappingCache = TStaticArray<TMap<FName, FName>, 2>;
+		UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(NameToTargetMappingCache, NameToTargetMappings);
 		TMap<FName, FName>& NameToTargetMapping = NameToTargetMappings[InType == ERigElementType::Bone ? 0 : 1];
 		if (const FName* CachedName = NameToTargetMapping.Find(InName))
 		{

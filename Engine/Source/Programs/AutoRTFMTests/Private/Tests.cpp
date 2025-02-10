@@ -2,6 +2,7 @@
 
 #include "Catch2Includes.h"
 #include <AutoRTFM/AutoRTFM.h>
+#include "AutoRTFM/AutoRTFMTesting.h"
 #include <thread>
 #include <atomic>
 #include <vector>
@@ -491,3 +492,55 @@ TEST_CASE("Tests.__local_stdio_scanf_options")
 }
 
 #endif // PLATFORM_WINDOWS
+
+TEST_CASE("Tests.thread_local")
+{
+	auto TLSInt = []() -> int&
+	{
+		UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(int, MyInt);
+		return MyInt;
+	};
+	auto TLSString = []() -> FString&
+	{
+		UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(FString, MyString);
+		return MyString;
+	};
+
+	SECTION("Abort on Initial Access")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			TLSInt() = 42;
+			TLSString() = "Cat";
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(TLSInt() == 0);
+		REQUIRE(TLSString() == "");
+	}
+
+	SECTION("Abort")
+	{
+		TLSInt() = 123;
+		TLSString() = "Pickle";
+		AutoRTFM::Testing::Abort([&]
+		{
+			TLSInt() = 456;
+			TLSString() = "Peanut";
+			AutoRTFM::AbortTransaction();
+		});
+		REQUIRE(TLSInt() == 123);
+		REQUIRE(TLSString() == "Pickle");
+	}
+
+	SECTION("Commit")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			TLSInt() = 42;
+			TLSString() = "Cat";
+		});
+		REQUIRE(TLSInt() == 42);
+		REQUIRE(TLSString() == "Cat");
+	}
+}
