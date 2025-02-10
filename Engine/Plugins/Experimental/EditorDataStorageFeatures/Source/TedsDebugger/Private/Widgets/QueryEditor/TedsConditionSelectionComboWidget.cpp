@@ -42,6 +42,11 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		
 		ComboBox = SNew(SComboBox<TSharedPtr<FComboItem>>)
 			.OptionsSource(&ComboItems)
+			.OnComboBoxOpening_Lambda([this]()
+			{
+				Model->RegenerateColumnsList();
+				PopulateComboItems();
+			})
 			.OnSelectionChanged(this, &SConditionComboWidget::OnSelectionChanged)
 			.OnGenerateWidget(this, &SConditionComboWidget::OnGenerateWidget)
 			.IsEnabled_Lambda([this](){ return !ComboItems.IsEmpty(); })

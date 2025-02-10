@@ -78,6 +78,8 @@ namespace UE::Editor::DataStorage
 		// Check whether a row is allowed to be displayed in the table viewer
 		bool IsRowDisplayable(RowHandle InRowHandle) const;
 
+		void ValidateRequestedColumns();
+
 	private:
 
 		// The row query stack used to supply the rows to display

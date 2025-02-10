@@ -3,6 +3,7 @@
 
 #include "Elements/Common/TypedElementCommonTypes.h"
 #include "Elements/Common/TypedElementDataStorageLog.h"
+#include "Elements/Framework/TypedElementColumnUtils.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "UObject/UObjectIterator.h"
 
@@ -15,12 +16,12 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 
 	bool FConditionEntryHandle::IsValid() const
 	{
-		return Id != INDEX_NONE;
+		return Id != NAME_None;
 	}
 
 	void FConditionEntryHandle::Reset()
 	{
-		Id = INDEX_NONE;
+		Id = NAME_None;
 	}
 
 	FTedsQueryEditorModel::FTedsQueryEditorModel(IEditorDataStorageProvider& InDataStorageProvider)
@@ -30,64 +31,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 
 	void FTedsQueryEditorModel::Reset()
 	{
-		TArray<const UScriptStruct*> Columns;
-		TArray<const UScriptStruct*> Tags;
-
-		UScriptStruct* ColumnType = FColumn::StaticStruct();
-		UScriptStruct* TagType = FTag::StaticStruct();
-		// Not sure if there is a faster way to do this.  Would be nice to iterate only the derived classes
-		for(TObjectIterator< UScriptStruct > It; It; ++It)
-		{
-			UScriptStruct* Struct = *It;
-
-			if (Struct->IsChildOf(ColumnType) && Struct != ColumnType)
-			{
-				Columns.Add(Struct);
-			}
-			if (Struct->IsChildOf(TagType) && Struct != TagType)
-			{
-				Tags.Add(Struct);
-			}
-		}
-
-		Conditions.Empty();
-
-		Conditions.Reserve(Columns.Num() + Tags.Num());
-
-		auto NextId = [this]()
-		{
-			if (IdGenerator != TNumericLimits<decltype(IdGenerator)>::Max())
-			{
-				return IdGenerator++;
-			}
-			else
-			{
-				IdGenerator = 0;
-				return IdGenerator;
-			}
-		};
-
-		for (const UScriptStruct* Column : Columns)
-		{
-			Conditions.Emplace(
-			FConditionEntryInternal
-				{
-					.Id = NextId(),
-					.Struct = Column,
-					.OperatorType = EOperatorType::Unset
-				});
-		}
-		for (const UScriptStruct* Tag : Tags)
-		{
-			Conditions.Emplace(
-			FConditionEntryInternal
-				{
-					.Id = NextId(),
-					.Struct = Tag,
-					.OperatorType = EOperatorType::Unset
-				});
-		}
-
+		RegenerateColumnsList();
 		ModelChangedDelegate.Broadcast();
 	}
 
@@ -265,11 +209,18 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		{
 			if (Entry.OperatorType == EOperatorType::Unset)
 			{
-				// Don't show Tags for Select operators... not valid query
-				if (OperatorType == EOperatorType::Select && Entry.Struct->IsChildOf(TagType))
+				// Don't show Tags or base dynamic templates for Select operators... not valid query
+				if (OperatorType == EOperatorType::Select &&
+						(Entry.Struct->IsChildOf(TagType) || ColumnUtils::IsDynamicTemplate(Entry.Struct)))
 				{
 					continue;
 				}
+				// Don't show base templates in All since it doesn't make much sense
+				if (OperatorType == EOperatorType::All && ColumnUtils::IsDynamicTemplate(Entry.Struct))
+				{
+					continue;
+				}
+				
 				FConditionEntryHandle Handle;
 				Handle.Id = Entry.Id;
 				Function(*this, Handle);
@@ -388,5 +339,86 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 	const FTedsQueryEditorModel::FConditionEntryInternal* FTedsQueryEditorModel::FindEntryByHandle(FConditionEntryHandle Handle) const
 	{
 		return Conditions.FindByPredicate([Handle](const FConditionEntryInternal& Entry){ return Entry.Id == Handle.Id; });
+	}
+
+	void FTedsQueryEditorModel::RegenerateColumnsList()
+	{
+		TArray<const UScriptStruct*> Columns;
+		TArray<const UScriptStruct*> Tags;
+
+		UScriptStruct* ColumnType = FColumn::StaticStruct();
+		UScriptStruct* TagType = FTag::StaticStruct();
+		// Not sure if there is a faster way to do this.  Would be nice to iterate only the derived classes
+		for(TObjectIterator< UScriptStruct > It; It; ++It)
+		{
+			UScriptStruct* Struct = *It;
+
+			if (Struct->IsChildOf(ColumnType) && Struct != ColumnType)
+			{
+				Columns.Add(Struct);
+			}
+			if (Struct->IsChildOf(TagType) && Struct != TagType)
+			{
+				Tags.Add(Struct);
+			}
+		}
+
+		// Save a map of any columns that previously had valid operators so we can restore them
+		TMap<FName, EOperatorType> PreviousValidOperators;
+		
+		ForEachCondition([&PreviousValidOperators](FTedsQueryEditorModel& Model, FConditionEntryHandle Handle)
+			{
+				switch(EOperatorType Operator = Model.GetOperatorType(Handle))
+				{
+				case EOperatorType::Select:
+				case EOperatorType::All:
+				case EOperatorType::Any:
+				case EOperatorType::None:
+					PreviousValidOperators.Emplace(Handle.Id, Operator);
+					break;
+				case EOperatorType::Unset:
+				case EOperatorType::Invalid:
+				default:
+					return;
+				};
+			});
+
+		Conditions.Empty();
+		Conditions.Reserve(Columns.Num() + Tags.Num());
+
+		auto GetPreviousOperator = [PreviousValidOperators] (const UScriptStruct* Column)
+		{
+			if (const EOperatorType* PreviousOp = PreviousValidOperators.Find(Column->GetFName()))
+			{
+				return *PreviousOp;
+			}
+
+			return EOperatorType::Unset;
+		};
+
+		for (const UScriptStruct* Column : Columns)
+		{
+			EOperatorType Operator = GetPreviousOperator(Column);
+			
+			Conditions.Emplace(
+			FConditionEntryInternal
+				{
+					.Id = Column->GetFName(),
+					.Struct = Column,
+					.OperatorType = Operator
+				});
+		}
+		for (const UScriptStruct* Tag : Tags)
+		{
+			EOperatorType Operator = GetPreviousOperator(Tag);
+			
+			Conditions.Emplace(
+			FConditionEntryInternal
+				{
+					.Id = Tag->GetFName(),
+					.Struct = Tag,
+					.OperatorType = Operator
+				});
+		}
 	}
 } // namespace UE::Editor::DataStorage::Debug::QueryEditor

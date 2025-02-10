@@ -2,7 +2,6 @@
 
 #include "TedsTableViewerModel.h"
 
-
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
@@ -10,6 +9,8 @@
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "TedsTableViewerColumn.h"
 #include "TedsTableViewerUtils.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogTableViewer, Log, All)
 
 namespace UE::Editor::DataStorage
 {
@@ -59,6 +60,21 @@ namespace UE::Editor::DataStorage
 	bool FTedsTableViewerModel::IsRowDisplayable(RowHandle InRowHandle) const
 	{
 		return !Storage->HasColumns<FHideRowFromUITag>(InRowHandle);
+	}
+
+	void FTedsTableViewerModel::ValidateRequestedColumns()
+	{
+		RequestedTedsColumns.RemoveAll([](const TWeakObjectPtr<const UScriptStruct>& Column)
+		{
+			if (ColumnUtils::IsDynamicTemplate(Column.Get()))
+			{
+				UE_LOG(LogTableViewer, Log, TEXT("%s Column is a dynamic template which cannot be displayed in the table viewer and has been removed!"),
+						*Column->GetName());
+				return true;
+			}
+
+			return false;
+		});
 	}
 
 	bool FTedsTableViewerModel::Tick(float DeltaTime)
@@ -147,6 +163,8 @@ namespace UE::Editor::DataStorage
 
 	void FTedsTableViewerModel::GenerateColumns()
 	{
+		ValidateRequestedColumns();
+		
 		using MatchApproach = IEditorDataStorageUiProvider::EMatchApproach;
 		int32 IndexOffset = 0;
 

@@ -40,7 +40,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		friend class FTedsQueryEditorModel;
 		// Unique ID for a condition
 		// Used to identify the entry by external code (ie. list views)
-		int32 Id = INDEX_NONE;
+		FName Id = NAME_None;
 	};
 
 	DECLARE_MULTICAST_DELEGATE(FTedsQueryEditorModel_ModelChanged);
@@ -88,6 +88,8 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		const UScriptStruct* GetColumnScriptStruct(FConditionEntryHandle Handle) const;
 		
 		FTedsQueryEditorModel_ModelChanged& GetModelChangedDelegate() { return ModelChangedDelegate; }
+		
+		void RegenerateColumnsList();
 	
 	private:
 		
@@ -95,7 +97,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		{
 			// Unique ID for a condition
 			// Used to identify the entry by external code (ie. list views)
-			int32 Id;
+			FName Id;
 			const UScriptStruct* Struct;
 			EOperatorType OperatorType;
 
@@ -106,8 +108,6 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		const FConditionEntryInternal* FindEntryByHandle(FConditionEntryHandle Handle) const;
 
 		IEditorDataStorageProvider& EditorDataStorageProvider;
-
-		int32 IdGenerator = 0;
 
 		TArray<FConditionEntryInternal> Conditions;
 		FTedsQueryEditorModel_ModelChanged ModelChangedDelegate;
