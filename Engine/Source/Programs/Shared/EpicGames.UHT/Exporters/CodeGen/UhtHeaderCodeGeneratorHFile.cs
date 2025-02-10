@@ -594,9 +594,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, scriptStruct, UhtCodeGeneratorInjectionLocation.GeneratedMacro);
 				}
 
-				// Forward declare the StaticStruct specialization in the header
-				builder.Append("template<> ").Append(Module.Api).Append("UScriptStruct* StaticStruct<struct ").Append(scriptStruct.SourceName).Append(">();\r\n");
-				builder.Append("\r\n");
+				// For back compat we still need to forward declare the struct here
+				builder.Append("struct ").Append(scriptStruct.SourceName).Append(";\r\n");
 				
 				Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, scriptStruct, UhtCodeGeneratorInjectionLocation.Header);
 
@@ -835,8 +834,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					sparseScriptStructs.Any(), sparseProperties, getterSetterProperties, hasCallbacks, usesLegacy ? "GENERATED_UCLASS_BODY" : null);
 			}
 
-			// Forward declare the StaticClass specialization in the header
-			builder.Append("template<> ").Append(Module.Api).Append("UClass* StaticClass<class ").Append(classObj.SourceName).Append(">();\r\n");
+			// For back compat we still need to forward declare the class here
+			builder.Append("class ").Append(classObj.SourceName).Append(";\r\n");
 			
 			Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, classObj, UhtCodeGeneratorInjectionLocation.Header);
 			builder.Append("\r\n");

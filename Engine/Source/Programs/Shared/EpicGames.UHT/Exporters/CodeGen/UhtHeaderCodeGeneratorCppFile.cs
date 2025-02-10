@@ -683,12 +683,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append("\treturn ").Append(registrationName).Append(".OuterSingleton;\r\n");
 				builder.Append("}\r\n");
 
-				// Generate the StaticStruct specialization
-				builder.Append("template<> ").Append(Module.Api).Append("UScriptStruct* StaticStruct<").Append(scriptStruct.SourceName).Append(">()\r\n");
-				builder.Append("{\r\n");
-				builder.Append("\treturn ").Append(scriptStruct.SourceName).Append("::StaticStruct();\r\n");
-				builder.Append("}\r\n");
-
 				// Inject implementation needed to support auto bindings of fast arrays
 				if (ObjectInfos[scriptStruct.ObjectTypeIndex].FastArrayProperty != null)
 				{
@@ -1923,11 +1917,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					ObjectInfos[classObj.ObjectTypeIndex].Hash = UhtHash.GenenerateTextHash(borrowBuffer.Buffer.Memory.Span);
 				}
 			}
-
-			builder.Append("template<> ").Append(Module.Api).Append("UClass* StaticClass<").Append(classObj.SourceName).Append(">()\r\n");
-			builder.Append("{\r\n");
-			builder.Append("\treturn ").Append(classObj.SourceName).Append("::StaticClass();\r\n");
-			builder.Append("}\r\n");
 
 			if (classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.SelfHasReplicatedProperties))
 			{
