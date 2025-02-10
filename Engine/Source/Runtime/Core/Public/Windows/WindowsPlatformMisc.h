@@ -244,14 +244,6 @@ struct FWindowsPlatformMisc
 	 * @return	Returns true if instruction-set is supported
 	 */
 	static CORE_API bool HasAVX2InstructionSupport();
-	
-	static CORE_API bool HasTPM2Support();
-	static CORE_API bool HasSecureBootSupport();
-	/**
-	 * Checks whether this device has the required hardware and software capabilities required to run Windows 11.
-	 * @return True if the Windows 11 min spec is met.
-	 */
-	static CORE_API bool SupportsWindows11();
 
 	static CORE_API FString GetCPUVendor();
 	static CORE_API FString GetCPUBrand();
