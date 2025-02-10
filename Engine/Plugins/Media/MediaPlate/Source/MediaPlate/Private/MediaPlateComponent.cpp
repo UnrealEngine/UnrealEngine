@@ -215,6 +215,9 @@ void UMediaPlateComponent::BeginDestroy()
 		ClockSink.Reset();
 	}
 
+	// Ensure media resources are properly released.
+	Close();
+	
 	Super::BeginDestroy();
 }
 
@@ -280,8 +283,15 @@ void UMediaPlateComponent::OnUnregister()
 	Super::OnUnregister();
 
 	UnregisterWithMediaTextureTracker();
+}
 
+void UMediaPlateComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
+{
+	// Free the resources as soon as the component is destroyed (sooner than GC).
+	// If waiting for GC, it looks like resources are leaking.
 	Close();
+
+	Super::OnComponentDestroyed(bDestroyingHierarchy);
 }
 
 UMediaPlayer* UMediaPlateComponent::GetMediaPlayer()
