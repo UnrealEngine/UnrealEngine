@@ -1583,6 +1583,8 @@ void FStreamingManager::Remove( FResources* Resources )
 			RegisteredVirtualPages[VirtualPageIndex] = FVirtualPage();
 		}
 
+		VirtualPageAllocator.Free(VirtualPageRangeStart, NumResourcePages);
+
 		Resources->RuntimeResourceID = INDEX_NONE;
 
 		check(Resources->PersistentHash != NANITE_INVALID_PERSISTENT_HASH);
