@@ -55,7 +55,7 @@ namespace UE::Editor::DataStorage
 		 */
 		FDynamicColumnGeneratorInfo GenerateColumn(const UScriptStruct& Template, const FName& Identifier);
 
-		void ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const FDynamicColumnGeneratorInfo&)> Callback);
+		void ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const FDynamicColumnGeneratorInfo&)> Callback) const;
 
 		bool IsDynamicTemplate(const UScriptStruct& InCandidate) const;
 		const UScriptStruct* FindByTemplateId(const UScriptStruct& Template, const FName& Identifier) const;

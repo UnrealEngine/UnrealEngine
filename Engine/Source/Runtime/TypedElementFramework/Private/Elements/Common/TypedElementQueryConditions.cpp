@@ -3,14 +3,12 @@
 #include "Elements/Common/TypedElementQueryConditions.h"
 
 #include "RHIStats.h"
+#include "Elements/Framework/TypedElementColumnUtils.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "UObject/Class.h"
 
 namespace UE::Editor::DataStorage::Queries
 {
-	static const FName NAME_DynamicTemplateMetadata(TEXT("EditorDataStorage_DynamicColumnTemplate"));
-	static const FName NAME_DerivedFromDynamicTemplateMetadata(TEXT("EditorDataStorage_DerivedFromDynamicTemplate"));
-	
 	FEditorStorageQueryConditionCompileContext::FEditorStorageQueryConditionCompileContext(IEditorDataStorageProvider* InDataStorage)
 		: DataStorage(InDataStorage)
 	{
@@ -92,13 +90,12 @@ namespace UE::Editor::DataStorage::Queries
 		TBitArray<TInlineAllocator<512>> DerivedFromDynamicTemplate;
 #if WITH_EDITORONLY_DATA
 		DerivedFromDynamicTemplate.SetNum(AvailableColumns.Num(), false);
-		const FName DerivedFromDynamicTemplateMetadata = NAME_DerivedFromDynamicTemplateMetadata;
 		for (int32 AvailableColumnIndex = 0; AvailableColumnIndex < AvailableColumns.Num(); ++AvailableColumnIndex)
 		{
 			const TWeakObjectPtr<const UScriptStruct>& AvailableColumn = Projection(AvailableColumns[AvailableColumnIndex]);
 			if (const UScriptStruct* AvailableColumnStruct = AvailableColumn.Get())
 			{
-				DerivedFromDynamicTemplate[AvailableColumnIndex] = AvailableColumnStruct->FindMetaData(DerivedFromDynamicTemplateMetadata) != nullptr;
+				DerivedFromDynamicTemplate[AvailableColumnIndex] = ColumnUtils::IsDerivedFromDynamicTemplate(AvailableColumnStruct);
 			}
 		}
 #endif
@@ -389,7 +386,7 @@ namespace UE::Editor::DataStorage::Queries
 			else
 			{
 #if WITH_EDITORONLY_DATA
-				bool bIsDynamicTemplate = Columns[ColumnIndex]->FindMetaData(NAME_DynamicTemplateMetadata) != nullptr;
+				bool bIsDynamicTemplate = ColumnUtils::IsDynamicTemplate(Columns[ColumnIndex].Get());
 				if (bIsDynamicTemplate)
 				{
 					ColumnFlags[ColumnIndex] |= EColumnFlags::DynamicColumnTemplate;

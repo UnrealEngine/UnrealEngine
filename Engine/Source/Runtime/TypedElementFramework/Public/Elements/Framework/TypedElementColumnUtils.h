@@ -7,7 +7,7 @@
 
 class UScriptStruct;
 
-namespace TypedElement::ColumnUtils
+namespace UE::Editor::DataStorage::ColumnUtils
 {
 	struct Argument
 	{
@@ -42,4 +42,22 @@ namespace TypedElement::ColumnUtils
 	{
 		SetColumnValues(&Column, ColumnType::StaticStruct(), Arguments);
 	}
-} // namespace TypedElement::ColumnUtils
+
+	/** Utility function to check if a column type is a dynamic template. */
+	TYPEDELEMENTFRAMEWORK_API bool IsDynamicTemplate(const UScriptStruct* InColumn);
+
+	/** Utility function to check if a column type is derived from a dynamic template. */
+	TYPEDELEMENTFRAMEWORK_API bool IsDerivedFromDynamicTemplate(const UScriptStruct* InColumn);
+
+	/** Utility function to get the identifier for a dynamic column, NAME_None if invalid */
+	TYPEDELEMENTFRAMEWORK_API FName GetDynamicColumnIdentifier(const UScriptStruct* InColumn);
+}
+
+// Deprecated old namespace with an alias to the new namespace
+namespace TypedElement
+{
+	namespace UE_DEPRECATED(5.6, "Use UE::Editor::DataStorage::ColumnUtils instead") ColumnUtils
+	{
+		using namespace UE::Editor::DataStorage::ColumnUtils;
+	}
+}

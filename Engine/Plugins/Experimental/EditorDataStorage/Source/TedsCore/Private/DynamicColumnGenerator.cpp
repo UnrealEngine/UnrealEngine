@@ -5,6 +5,7 @@
 #include "AssetDefinitionDefault.h"
 #include "TypedElementDataStorageSharedColumn.h"
 #include "Elements/Common/TypedElementCommonTypes.h"
+#include "Elements/Framework/TypedElementColumnUtils.h"
 #include "Kismet2/ReloadUtilities.h"
 #include "Queries/TypedElementExtendedQueryStore.h"
 #include "UObject/MetaData.h"
@@ -58,7 +59,7 @@ namespace UE::Editor::DataStorage
 		};
 		auto HasTemplateMetadata = [](const UScriptStruct& Template)
 		{
-			return Template.FindMetaData(TEXT("EditorDataStorage_DynamicColumnTemplate")) != nullptr;
+			return UE::Editor::DataStorage::ColumnUtils::IsDynamicTemplate(&Template);
 		};
 		bool bCanUseTemplate = true;
 		if (!IsValidType(Template))
@@ -133,7 +134,7 @@ namespace UE::Editor::DataStorage
 		}
 	}
 
-	void FDynamicColumnGenerator::ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const FDynamicColumnGeneratorInfo&)> Callback)
+	void FDynamicColumnGenerator::ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const FDynamicColumnGeneratorInfo&)> Callback) const
 	{
 		UE_MT_SCOPED_READ_ACCESS(AccessDetector);
 
