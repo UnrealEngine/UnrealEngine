@@ -3421,7 +3421,14 @@ FText GetCameraSpeedTooltip()
 
 bool ShouldShowViewportRealtimeWarning(const FEditorViewportClient& ViewportClient)
 {
-	return !ViewportClient.IsRealtime() && !ViewportClient.IsRealtimeOverrideSet() && ViewportClient.IsPerspective();
+	// Almost all usages of viewport realtime overrides are for overriding realtime to be true.
+	// There are two exceptions:
+	//  - Editor tools running in PIE, where they configure their client to be realtime and then override it to be true.
+	//  - The Editor itself overriding realtime to false all viewport clients when the app goes into the background.
+	// When realtime is disabled and Unreal goes into the background, the `false` override will match.
+	// The realtime warning should be visible in this case, otherwise it will appear and disappear depending on whether
+	// Unreal is the foreground app or not.
+	return ViewportClient.DoRealtimeAndOverridesMatch(false) && ViewportClient.IsPerspective();
 }
 
 FToolMenuEntry CreatePerformanceAndScalabilitySubmenu()
@@ -3540,8 +3547,7 @@ FToolMenuEntry CreateToggleRealtimeEntry()
 		FNewToolMenuSectionDelegate::CreateLambda(
 			[](FToolMenuSection& InnerSection) -> void
 			{
-				UUnrealEdViewportToolbarContext* const EditorViewportContext =
-					InnerSection.FindContext<UUnrealEdViewportToolbarContext>();
+				UUnrealEdViewportToolbarContext* const EditorViewportContext = InnerSection.FindContext<UUnrealEdViewportToolbarContext>();
 				if (!EditorViewportContext)
 				{
 					return;
@@ -3579,8 +3585,7 @@ FToolMenuEntry CreateToggleRealtimeEntry()
 						{
 							if (TSharedPtr<SEditorViewport> EditorViewport = EditorViewportWeak.Pin())
 							{
-								return EditorViewport->IsRealtime() ? ECheckBoxState::Checked
-																	: ECheckBoxState::Unchecked;
+								return EditorViewport->IsRealtime() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 							}
 							return ECheckBoxState::Undetermined;
 						}
@@ -3589,8 +3594,7 @@ FToolMenuEntry CreateToggleRealtimeEntry()
 
 				TAttribute<FText> Tooltip;
 				{
-					const FText RealtimeTooltip =
-						LOCTEXT("ToggleRealtimeTooltip", "Toggle realtime rendering of the viewport");
+					const FText RealtimeTooltip = LOCTEXT("ToggleRealtimeTooltip", "Toggle realtime rendering of the viewport");
 
 					// If we can find a context with a viewport, use that to adjust the tooltip
 					// based on the viewport's realtime status.

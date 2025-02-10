@@ -684,6 +684,11 @@ void FEditorViewportClient::SetRealtime(bool bInRealtime)
 	bShouldInvalidateViewportWidget = true;
 }
 
+bool FEditorViewportClient::DoRealtimeAndOverridesMatch(bool bInValue) const
+{
+	return bIsRealtime == bInValue && (RealtimeOverrides.Num() == 0 || RealtimeOverrides.Last().bIsRealtime == bInValue);
+}
+
 FText FEditorViewportClient::GetRealtimeOverrideMessage() const
 {
 	return RealtimeOverrides.Num() > 0 ? RealtimeOverrides.Last().SystemDisplayName : FText::GetEmpty();

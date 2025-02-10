@@ -424,7 +424,12 @@ public:
 	 * @return true if there are any temp realtime overrides set
 	 */
 	bool IsRealtimeOverrideSet() const { return RealtimeOverrides.Num() > 0; }
-
+	
+	/**
+	 * @return true if the underlying realtime mode and the last override (if any) match the given value.
+	 */
+	bool DoRealtimeAndOverridesMatch(bool bInValue) const;
+	
 	/**
 	 * @return  If an override is set this returns the message indicating what set it
 	 */
