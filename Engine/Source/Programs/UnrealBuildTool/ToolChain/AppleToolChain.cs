@@ -819,7 +819,7 @@ namespace UnrealBuildTool
 				AppleClangVersion = ((AppleToolChainInfo)GetToolChainInfo()).AppleClangVersion;
 			}
 			// Temp solution for UE-191350
-			if (AppleClangVersion >= new VersionNumber(15) && AppleClangVersion < new VersionNumber(16))
+			if (AppleClangVersion >= new VersionNumber(15) && AppleClangVersion < new VersionNumber(17))
 			{
 				Arguments.Add(" -ld_classic");
 			}
