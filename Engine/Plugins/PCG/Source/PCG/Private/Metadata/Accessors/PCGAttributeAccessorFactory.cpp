@@ -276,7 +276,7 @@ void FPCGAttributeAccessorFactory::RegisterDefaultMethods()
 	};
 
 	RegisterMethods<UPCGData>(std::move(DefaultMethods));
-	RegisterMethods<UPCGSpatialData>(std::move(DefaultMethods));
+	RegisterMethods<UPCGSpatialData>(std::move(SpatialMethods));
 }
 
 void FPCGAttributeAccessorFactory::UnregisterDefaultMethods()
