@@ -10,15 +10,19 @@
 
 #include "PCGEditorGraphNodeBase.generated.h"
 
-struct FPCGPreconfiguredInfo;
 enum class EPCGChangeType : uint32;
+enum class EPCGMetadataTypes : uint8;
 
+struct FPCGPreconfiguredInfo;
+struct FPCGStack;
+
+class IPCGSettingsDefaultValueProvider;
 class UPCGComponent;
 class UPCGGraph;
 class UPCGNode;
 class UPCGPin;
+class UPCGSettings;
 class UToolMenu;
-struct FPCGStack;
 
 UCLASS()
 class UPCGEditorGraphNodeBase : public UEdGraphNode
@@ -48,6 +52,8 @@ public:
 	virtual void OnUpdateCommentText(const FString& NewComment) override;
 	virtual void OnCommentBubbleToggled(bool bInCommentBubbleVisible) override;
 	virtual bool GetCanRenameNode() const override { return bCanRenameNode; }
+	virtual void PinDefaultValueChanged(UEdGraphPin* Pin) override;
+	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
 	// ~End UEdGraphNode interface
 
 	void OnUserAddDynamicInputPin();
@@ -88,6 +94,27 @@ public:
 
 	bool CanUserAddRemoveDynamicInputPins() const;
 
+	/** The settings support default value inline constants. */
+	bool IsSettingsDefaultValuesEnabled() const;
+
+	/** The pin has default value inline constants enabled. */
+	bool IsPinDefaultValueEnabled(FName PinLabel) const;
+
+	/** The pin has a default value and is currently active. */
+	bool IsPinDefaultValueActivated(FName PinLabel) const;
+
+	/** User activated or deactivated the inline constant value. */
+	void OnUserSetPinDefaultValueActivated(FName PinLabel, bool bIsActivated) const;
+
+	/** User is converting the default value type on the pin. */
+	void ConvertPinDefaultValueMetadataType(FName PinLabel, EPCGMetadataTypes DataType) const;
+
+	/** The target type is valid for this pin's default value and this pin is not already this type. */
+	bool CanConvertToDefaultValueMetadataType(FName PinLabel, EPCGMetadataTypes DataType) const;
+
+	/** Get the default value type on the pin. */
+	EPCGMetadataTypes GetPinDefaultValueType(FName PinLabel) const;
+
 	/** Whether to flip the order of the title lines - display generated title first and authored second. */
 	bool HasFlippedTitleLines() const;
 
@@ -117,6 +144,9 @@ public:
 
 	/** Whether this OutputPin can be connected to this InputPin */
 	virtual bool IsCompatible(const UPCGPin* InputPin, const UPCGPin* OutputPin, FText& OutReason) const;
+
+	UPCGSettings* GetSettings() const;
+	IPCGSettingsDefaultValueProvider* GetDefaultValueInterface() const;
 
 	DECLARE_DELEGATE(FOnPCGEditorGraphNodeChanged);
 	FOnPCGEditorGraphNodeChanged OnNodeChangedDelegate;
@@ -152,6 +182,10 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<UPCGNode> PCGNode = nullptr;
+
+	/** A flag if the node has ever been connected with an edge.*/
+	UPROPERTY()
+	bool bHasEverBeenConnected = false;
 
 	int32 DeferredReconstructCounter = 0;
 	bool bDeferredReconstruct = false;

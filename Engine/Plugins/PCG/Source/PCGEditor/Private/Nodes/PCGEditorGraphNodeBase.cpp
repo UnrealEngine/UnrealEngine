@@ -12,6 +12,8 @@
 #include "PCGWorldActor.h"
 #include "Elements/PCGHiGenGridSize.h"
 #include "Elements/PCGReroute.h"
+#include "Helpers/PCGMetadataHelpers.h"
+#include "Metadata/PCGDefaultValueInterface.h"
 
 #include "PCGEditor.h"
 #include "PCGEditorCommands.h"
@@ -43,6 +45,11 @@ namespace PCGEditorGraphSwitches
 
 namespace PCGEditorGraphNodeBase
 {
+	IPCGSettingsDefaultValueProvider* GetDefaultValueInterface(UPCGSettings* InSettings)
+	{
+		return (InSettings && InSettings->Implements<UPCGSettingsDefaultValueProvider>()) ? CastChecked<IPCGSettingsDefaultValueProvider>(InSettings) : nullptr;
+	}
+
 	/** Whether this node was culled during graph compilation or during graph execution. */
 	bool ShouldDisplayAsActive(const UPCGEditorGraphNodeBase* InNode, const UPCGComponent* InComponentBeingDebugged, const FPCGStack* InStackBeingInspected)
 	{
@@ -193,24 +200,71 @@ void UPCGEditorGraphNodeBase::GetNodeContextMenuActions(UToolMenu* Menu, class U
 	}
 
 	// Local pin special actions should come first.
+	if (Context->Pin)
 	{
-		FToolMenuSection& Section = Menu->AddSection("EdGraphSchemaPinActions", LOCTEXT("PinActionsMenuHeader", "Pin Actions"));
-		if (Context->Pin && CanUserAddRemoveDynamicInputPins())
+		const bool bDynamicPinSubMenu = CanUserAddRemoveDynamicInputPins();
+		const bool bDefaultValueSubMenu = !Context->Pin->HasAnyConnections() && IsSettingsDefaultValuesEnabled();
+
+		if (bDynamicPinSubMenu || bDefaultValueSubMenu)
 		{
-			Section.AddMenuEntry(FPCGEditorCommands::Get().AddSourcePin);
-			Section.AddMenuEntry("RemovePin",
-				LOCTEXT("RemovePin", "Remove Source Pin"),
-				LOCTEXT("RemovePinTooltip", "Remove this source pin from the current node"),
-				FSlateIcon(),
-				FUIAction(
-					FExecuteAction::CreateLambda([Pin = Context->Pin, this]
+			FToolMenuSection& Section = Menu->AddSection("EdGraphSchemaPinActions", LOCTEXT("PinActionsMenuHeader", "Pin Actions"));
+
+			if (bDynamicPinSubMenu)
+			{
+				Section.AddMenuEntry(FPCGEditorCommands::Get().AddSourcePin);
+				Section.AddMenuEntry("RemovePin",
+					LOCTEXT("RemovePin", "Remove Source Pin"),
+					LOCTEXT("RemovePinTooltip", "Remove this source pin from the current node"),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateLambda([Pin = Context->Pin, this]
+						{
+							const_cast<UPCGEditorGraphNodeBase*>(this)->OnUserRemoveDynamicInputPin(const_cast<UEdGraphPin*>(Pin));
+						}),
+						FCanExecuteAction::CreateLambda([Pin = Context->Pin, this]
+						{
+							return this->CanUserRemoveDynamicInputPin(const_cast<UEdGraphPin*>(Pin));
+						})));
+			}
+
+			// Default value inline constants
+			if (bDefaultValueSubMenu)
+			{
+				const FName PinLabel = Context->Pin->PinName;
+				const bool bIsActive = IsPinDefaultValueActivated(PinLabel);
+
+				Section.AddMenuEntry(TEXT("ActivateInlineConstantPin"),
+					bIsActive
+						? LOCTEXT("DeactivateInlineConstantPin", "Deactivate Inline Constant")
+						: LOCTEXT("ActivateInlineConstantPin", "Activate Inline Constant"),
+					FText(),
+					FSlateIcon(),
+					FUIAction(
+							FExecuteAction::CreateLambda([this, PinLabel, bIsActive] { OnUserSetPinDefaultValueActivated(PinLabel, !bIsActive); }),
+							FCanExecuteAction::CreateLambda([this, Pin = Context->Pin] { return IsPinDefaultValueEnabled(Pin->PinName) && !Pin->HasAnyConnections(); })));
+
+				const UEnum* EnumPtr = StaticEnum<EPCGMetadataTypes>();
+				for (int32 I = 0; I < EnumPtr->NumEnums() - 1; ++I)
+				{
+					if (!EnumPtr->GetMetaData(TEXT("Hidden"), I).IsEmpty())
 					{
-						const_cast<UPCGEditorGraphNodeBase*>(this)->OnUserRemoveDynamicInputPin(const_cast<UEdGraphPin*>(Pin));
-					}),
-					FCanExecuteAction::CreateLambda([Pin = Context->Pin, this]
+						continue;
+					}
+
+					EPCGMetadataTypes DataType = static_cast<EPCGMetadataTypes>(EnumPtr->GetValueByIndex(I));
+					if (bIsActive && CanConvertToDefaultValueMetadataType(PinLabel, DataType))
 					{
-						return const_cast<UPCGEditorGraphNodeBase*>(this)->CanUserRemoveDynamicInputPin(const_cast<UEdGraphPin*>(Pin));
-					})));
+						const FName EntryName = FName(FString(TEXT("ConvertPinType")) + EnumPtr->GetAuthoredNameStringByIndex(I));
+						Section.AddMenuEntry(EntryName,
+							FText::Format(ConvertToFormat, EnumPtr->GetDisplayNameTextByIndex(I)),
+							LOCTEXT("ConvertPinTypeTooltip", "Convert this pin's inline constant to a different type."),
+							FSlateIcon(),
+							FUIAction(
+									FExecuteAction::CreateLambda([this, PinLabel, DataType] { ConvertPinDefaultValueMetadataType(PinLabel, DataType); }),
+									FCanExecuteAction::CreateLambda([this, Pin = Context->Pin] { return IsPinDefaultValueEnabled(Pin->PinName) && !Pin->HasAnyConnections(); })));
+					}
+				}
+			}
 		}
 	}
 
@@ -744,6 +798,65 @@ bool UPCGEditorGraphNodeBase::CanUserAddRemoveDynamicInputPins() const
 	return Settings && Settings->IsA<UPCGSettingsWithDynamicInputs>();
 }
 
+bool UPCGEditorGraphNodeBase::IsSettingsDefaultValuesEnabled() const
+{
+	const IPCGSettingsDefaultValueProvider* DefaultValueInterface = GetDefaultValueInterface();
+	return DefaultValueInterface && DefaultValueInterface->DefaultValuesAreEnabled();
+}
+
+bool UPCGEditorGraphNodeBase::IsPinDefaultValueEnabled(const FName PinLabel) const
+{
+	const IPCGSettingsDefaultValueProvider* DefaultValueInterface = GetDefaultValueInterface();
+	return DefaultValueInterface && DefaultValueInterface->IsPinDefaultValueEnabled(PinLabel);
+}
+
+bool UPCGEditorGraphNodeBase::IsPinDefaultValueActivated(const FName PinLabel) const
+{
+	const IPCGSettingsDefaultValueProvider* DefaultValueInterface = GetDefaultValueInterface();
+	return DefaultValueInterface && DefaultValueInterface->IsPinDefaultValueActivated(PinLabel);
+}
+
+void UPCGEditorGraphNodeBase::OnUserSetPinDefaultValueActivated(const FName PinLabel, const bool bIsActivated) const
+{
+	UPCGSettings* Settings = PCGNode ? PCGNode->GetSettings() : nullptr;
+	if (IPCGSettingsDefaultValueProvider* DefaultValueInterface = GetDefaultValueInterface())
+	{
+		FText TransactionDescription = bIsActivated
+			? LOCTEXT("PCGEditorSetPinInlineConstantDeactivated", "Deactivate Pin Inline Constant")
+			: LOCTEXT("PCGEditorSetPinInlineConstantActivated", "Activate Pin Inline Constant");
+		FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, std::move(TransactionDescription), Settings);
+		DefaultValueInterface->SetPinDefaultValueIsActivated(PinLabel, bIsActivated);
+	}
+}
+
+void UPCGEditorGraphNodeBase::ConvertPinDefaultValueMetadataType(const FName PinLabel, const EPCGMetadataTypes DataType) const
+{
+	UPCGSettings* Settings = PCGNode ? PCGNode->GetSettings() : nullptr;
+	if (IPCGSettingsDefaultValueProvider* Interface = GetDefaultValueInterface())
+	{
+		FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorConvertPinInlineConstantMetadataType", "Convert Pin Inline Constant Type"), Settings);
+		Interface->ConvertPinDefaultValueMetadataType(PinLabel, DataType);
+	}
+}
+
+bool UPCGEditorGraphNodeBase::CanConvertToDefaultValueMetadataType(const FName PinLabel, const EPCGMetadataTypes DataType) const
+{
+	// Early out for invalid types and if the pin is already this type.
+	if (!PCGMetadataHelpers::MetadataTypeSupportsDefaultValues(DataType) || DataType == GetPinDefaultValueType(PinLabel))
+	{
+		return false;
+	}
+
+	const IPCGSettingsDefaultValueProvider* Interface = GetDefaultValueInterface();
+	return Interface && Interface->IsPinDefaultValueMetadataTypeValid(PinLabel, DataType);
+}
+
+EPCGMetadataTypes UPCGEditorGraphNodeBase::GetPinDefaultValueType(const FName PinLabel) const
+{
+	const IPCGSettingsDefaultValueProvider* Interface = GetDefaultValueInterface();
+	return Interface ? Interface->GetPinDefaultValueType(PinLabel) : EPCGMetadataTypes::Unknown;
+}
+
 bool UPCGEditorGraphNodeBase::HasFlippedTitleLines() const
 {
 	return PCGNode ? PCGNode->HasFlippedTitleLines() : false;
@@ -862,6 +975,16 @@ bool UPCGEditorGraphNodeBase::IsCompatible(const UPCGPin* InputPin, const UPCGPi
 	}
 
 	return true;
+}
+
+UPCGSettings* UPCGEditorGraphNodeBase::GetSettings() const
+{
+	return PCGNode ? PCGNode->GetSettings() : nullptr;
+}
+
+IPCGSettingsDefaultValueProvider* UPCGEditorGraphNodeBase::GetDefaultValueInterface() const
+{
+	return PCGEditorGraphNodeBase::GetDefaultValueInterface(GetSettings());
 }
 
 void UPCGEditorGraphNodeBase::OnPickColor()
@@ -998,9 +1121,6 @@ FEdGraphPinType UPCGEditorGraphNodeBase::GetPinType(const UPCGPin* InPin)
 {
 	FEdGraphPinType EdPinType;
 	EdPinType.ResetToDefaults();
-	EdPinType.PinCategory = NAME_None;
-	EdPinType.PinSubCategory = NAME_None;
-	EdPinType.ContainerType = EPinContainerType::None;
 
 	check(InPin);
 	const EPCGDataType PinType = InPin->GetCurrentTypes();
@@ -1201,6 +1321,52 @@ void UPCGEditorGraphNodeBase::OnCommentBubbleToggled(bool bInCommentBubbleVisibl
 	{
 		PCGNode->Modify();
 		PCGNode->bCommentBubbleVisible = bInCommentBubbleVisible;
+	}
+}
+
+void UPCGEditorGraphNodeBase::PinDefaultValueChanged(UEdGraphPin* Pin)
+{
+	check(PCGNode);
+
+	if (Pin && !Pin->IsPendingKill())
+	{
+		Super::PinDefaultValueChanged(Pin);
+
+		if (IPCGSettingsDefaultValueProvider* DefaultValueInterface = GetDefaultValueInterface())
+		{
+			if (ensure(DefaultValueInterface->IsPinDefaultValueActivated(Pin->PinName)))
+			{
+				DefaultValueInterface->SetPinDefaultValue(Pin->PinName, Pin->DefaultValue, /*bCreateIfNeeded=*/true);
+			}
+		}
+	}
+}
+
+void UPCGEditorGraphNodeBase::PinConnectionListChanged(UEdGraphPin* Pin)
+{
+	check(PCGNode);
+
+	Super::PinConnectionListChanged(Pin);
+
+	// One-time UX functionality, where when a user connects a node with default values, it will activate them for all other pins
+	if (!bHasEverBeenConnected && Pin && !Pin->IsPendingKill())
+	{
+		if (IPCGSettingsDefaultValueProvider* Interface = GetDefaultValueInterface())
+		{
+			if (Pin->Direction == EGPD_Input && Interface->DefaultValuesAreEnabled())
+			{
+				for (const UPCGPin* InputPin : PCGNode->GetInputPins())
+				{
+					if (InputPin && InputPin->Properties.Label != Pin->PinName && Interface->IsPinDefaultValueEnabled(InputPin->Properties.Label))
+					{
+						// Connecting a pin will dirty anyway, so no need to dirty again
+						Interface->SetPinDefaultValueIsActivated(InputPin->Properties.Label, /*bIsActive=*/true);
+					}
+				}
+
+				bHasEverBeenConnected = true;
+			}
+		}
 	}
 }
 
