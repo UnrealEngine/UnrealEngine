@@ -191,7 +191,7 @@ public:
 	}
 	ConstResultType GetResult() const
 	{
-		return const_cast<TFutureState*>(this);
+		return const_cast<TFutureState*>(this)->GetResult();
 	}
 
 	/**
