@@ -6,6 +6,7 @@
 #include "ILiveLinkSource.h"
 
 #include "MetaHumanNetworkLiveLinkSourceControl.h"
+#include "MetaHumanNetworkLiveLinkSourceSettings.h"
 #include "Common/UdpSocketReceiver.h"
 
 class FMetaHumanNetworkLiveLinkSourcePacket;
@@ -20,7 +21,7 @@ class FMetaHumanNetworkLiveLinkSource : public ILiveLinkSource, public TSharedFr
 {
 public:
 
-	FMetaHumanNetworkLiveLinkSource(const FString& InControlHost, const uint16 InControlPort);
+	FMetaHumanNetworkLiveLinkSource(const FString& InConnectionString);
 	virtual ~FMetaHumanNetworkLiveLinkSource() override;
 
 	// ~ILiveLinkSource Interface
@@ -31,15 +32,29 @@ public:
 	virtual FText GetSourceType() const override;
 	virtual FText GetSourceMachineName() const override;
 	virtual FText GetSourceStatus() const override;
+	virtual TSubclassOf<ULiveLinkSourceSettings> GetSettingsClass() const override;
+	virtual void InitializeSettings(ULiveLinkSourceSettings* InSettings) override;
 
 	// ~ILiveLinkSource Interface
+
+	void Connect(const UMetaHumanNetworkLiveLinkSourceSettings* Settings);
 	
 	void Stop();
 
 private:
-	
-	/** Tracks the active status of the data handler **/ 
-	bool bIsActive;
+
+	enum EStatus
+	{
+		Disconnected = 0,
+		Connecting = 1,
+		Connected = 2
+	};
+
+	/** The current status of the network live link source **/
+	EStatus Status;
+
+	/** The connection string passed to the source on construction **/
+	const FString ConnectionString;
 
 	/** The Control instance used to interact with a remote streaming device */
 	TUniquePtr<FMetaHumanNetworkLiveLinkSourceControl> Control;
@@ -61,14 +76,8 @@ private:
 
 	/** Manages the receipt of UDP packets **/
 	TUniquePtr<FUdpSocketReceiver> UdpReceiver;
-
-	/** The host address of the control server **/
-	const FString ControlHost;
-
-	/** The port of the control server **/
-	const uint16 ControlPort;
 	
-	bool Init();
+	bool InitUdpReceiver();
 	
 	void OnDataReceived(const FArrayReaderPtr& InPayload, const FIPv4Endpoint& InEndpoint);
 	void OnRemoteSubjectsReceived(const FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubjects& InRemoteSubjects);

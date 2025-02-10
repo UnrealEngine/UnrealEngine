@@ -4,8 +4,6 @@
 
 #include "Modules/ModuleManager.h"
 
-#include "MetaHumanNetworkDiscovery.h"
-
 class FMetaHumanNetworkLiveLinkSourceModule : public IModuleInterface
 {
 public:
@@ -16,10 +14,4 @@ public:
 	virtual void StartupModule() override;
 	
 	// ~IModuleInterface Interface
-
-	TSharedRef<FMetaHumanNetworkDiscovery> GetDiscovery();
-
-private:
-	TSharedPtr<FMetaHumanNetworkDiscovery> Discovery;
-
 };

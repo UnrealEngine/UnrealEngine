@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Discovery/DiscoveryMessenger.h"
-#include "Control/ControlMessenger.h"
 
 class FMetaHumanNetworkDiscovery: public TSharedFromThis<FMetaHumanNetworkDiscovery>
 {

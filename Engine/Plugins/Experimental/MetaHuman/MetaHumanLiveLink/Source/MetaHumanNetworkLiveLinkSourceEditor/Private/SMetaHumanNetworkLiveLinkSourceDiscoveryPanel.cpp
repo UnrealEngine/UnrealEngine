@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SMetaHumanNetworkLiveLinkSourceDiscoveryPanel.h"
-#include "MetaHumanNetworkLiveLinkSourceModule.h"
+
+#include "MetaHumanNetworkLiveLinkSourceEditorModule.h"
 
 #include "Widgets/Views/SListView.h"
 
@@ -70,7 +71,7 @@ private:
 };
 
 SMetaHumanNetworkLiveLinkSourceDiscoveryPanel::SMetaHumanNetworkLiveLinkSourceDiscoveryPanel() {
-	FMetaHumanNetworkLiveLinkSourceModule& Module = FModuleManager::LoadModuleChecked<FMetaHumanNetworkLiveLinkSourceModule>(TEXT("MetaHumanNetworkLiveLinkSource"));
+	FMetaHumanNetworkLiveLinkSourceEditorModule& Module = FModuleManager::LoadModuleChecked<FMetaHumanNetworkLiveLinkSourceEditorModule>(TEXT("MetaHumanNetworkLiveLinkSourceEditor"));
 
 	Discovery = Module.GetDiscovery();
 }
@@ -80,7 +81,10 @@ void SMetaHumanNetworkLiveLinkSourceDiscoveryPanel::Construct(const FArguments& 
 	OnServerSelected = Args._OnServerSelected;
 
 	Discovery->SetNotificationHandler(
-		FMetaHumanNetworkDiscovery::FOnMetaHumanNetworkDiscoveryEvent::CreateSP(this, &SMetaHumanNetworkLiveLinkSourceDiscoveryPanel::OnDiscoveryNotificationHandler)
+		FMetaHumanNetworkDiscovery::FOnMetaHumanNetworkDiscoveryEvent::CreateLambda([this](FMetaHumanNetworkDiscovery::DiscoveryEventType EventType, FMetaHumanNetworkDiscovery::FDiscoveredServer Server)
+		{
+			bShouldRefreshUI = true;
+		})
 	);
 
 	ChildSlot
@@ -92,8 +96,17 @@ void SMetaHumanNetworkLiveLinkSourceDiscoveryPanel::Construct(const FArguments& 
 			SAssignNew(ListView, SListView<TSharedPtr<FMetaHumanNetworkDiscovery::FDiscoveredServer>>)
 			.ListItemsSource(&Servers)
 			.SelectionMode(ESelectionMode::SingleToggle)
-			.OnGenerateRow(this, &SMetaHumanNetworkLiveLinkSourceDiscoveryPanel::MakeServerListViewWidget)
-			.OnSelectionChanged(this, &SMetaHumanNetworkLiveLinkSourceDiscoveryPanel::OnServerListSelectionChanged)
+			.OnGenerateRow_Lambda([](const TSharedPtr<FMetaHumanNetworkDiscovery::FDiscoveredServer>& Server, const TSharedRef<STableViewBase>& OwnerTable)
+			{
+				return SNew(SProviderPollRow, OwnerTable).PollResultPtr(Server);
+			})
+			.OnSelectionChanged_Lambda([this](TSharedPtr<FMetaHumanNetworkDiscovery::FDiscoveredServer> Server, ESelectInfo::Type SelectionType)
+			{
+				if (Server)
+				{
+					OnServerSelected.ExecuteIfBound(Server->Ip, Server->ControlPort);
+				}
+			})
 			.HeaderRow
 			(
 				SNew(SHeaderRow)
@@ -101,7 +114,7 @@ void SMetaHumanNetworkLiveLinkSourceDiscoveryPanel::Construct(const FArguments& 
 				.DefaultLabel(LOCTEXT("MetaHumanNetworkDiscoveryServerName", "Name"))
 				.FillWidth(5.0f)
 				+ SHeaderRow::Column(ServerPollUI::ServerIp)
-				.DefaultLabel(LOCTEXT("MetaHumanNetworkDiscoveryServerIp", "IP Address"))
+				.DefaultLabel(LOCTEXT("MetaHumanNetworkDiscoveryServerHost", "Host"))
 				.FillWidth(3.5f)
 				+ SHeaderRow::Column(ServerPollUI::ServerPort)
 				.DefaultLabel(LOCTEXT("MetaHumanNetworkDiscoveryServerPort", "Port"))
@@ -109,11 +122,6 @@ void SMetaHumanNetworkLiveLinkSourceDiscoveryPanel::Construct(const FArguments& 
 			)
 		]
 	];
-}
-
-TSharedRef<ITableRow> SMetaHumanNetworkLiveLinkSourceDiscoveryPanel::MakeServerListViewWidget(TSharedPtr<FMetaHumanNetworkDiscovery::FDiscoveredServer> Server, const TSharedRef<STableViewBase>& OwnerTable) const
-{
-	return SNew(SProviderPollRow, OwnerTable).PollResultPtr(Server);
 }
 
 void SMetaHumanNetworkLiveLinkSourceDiscoveryPanel::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
@@ -152,18 +160,6 @@ void SMetaHumanNetworkLiveLinkSourceDiscoveryPanel::Tick(const FGeometry& Allott
 
 		ListView->RequestListRefresh();
 	}
-}
-
-void SMetaHumanNetworkLiveLinkSourceDiscoveryPanel::OnServerListSelectionChanged(TSharedPtr<FMetaHumanNetworkDiscovery::FDiscoveredServer> Server, ESelectInfo::Type SelectionType)
-{
-	if (Server)
-	{
-		OnServerSelected.ExecuteIfBound(Server->Ip, Server->ControlPort);
-	}
-}
-
-void SMetaHumanNetworkLiveLinkSourceDiscoveryPanel::OnDiscoveryNotificationHandler(FMetaHumanNetworkDiscovery::DiscoveryEventType EventType, FMetaHumanNetworkDiscovery::FDiscoveredServer Server) {
-	bShouldRefreshUI = true;
 }
 
 #undef LOCTEXT_NAMESPACE

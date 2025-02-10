@@ -18,14 +18,8 @@ public:
 
 	virtual FText GetSourceDisplayName() const override;
 	virtual FText GetSourceTooltip() const override;
-	virtual EMenuType GetMenuType() const override { return EMenuType::SubPanel; }
+	virtual EMenuType GetMenuType() const override { return EMenuType::MenuEntry; }
 	virtual TSharedPtr<ILiveLinkSource> CreateSource(const FString& InConnectionString) const override;
-	virtual TSharedPtr<SWidget> BuildCreationPanel(FOnLiveLinkSourceCreated InOnLiveLinkSourceCreated) const override;
 
 	// ~ULiveLinkSourceFactory
-
-private:
-	
-	void OnCreateSourceFromServer(FString InServerHost, uint16 InServerPort, FOnLiveLinkSourceCreated InOnLiveLinkSourceCreated) const;
-
 };

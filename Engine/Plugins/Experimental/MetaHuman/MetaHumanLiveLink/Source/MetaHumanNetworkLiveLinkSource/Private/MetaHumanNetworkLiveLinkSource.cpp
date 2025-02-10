@@ -12,6 +12,8 @@
 #include "MetaHumanLiveLinkSourceTypes.h"
 #include "MetaHumanSmoothingPreProcessor.h"
 
+#include "MetaHumanNetworkLiveLinkSourceSettings.h"
+
 #include "MetaHumanNetworkLiveLinkSourcePacket.h"
 #include "MetaHumanNetworkLiveLinkSubjectSettings.h"
 
@@ -19,11 +21,10 @@ DEFINE_LOG_CATEGORY(LogMetaHumanNetworkLiveLinkSource);
 
 #define LOCTEXT_NAMESPACE "MetaHumanNetworkLiveLinkSource"
 
-FMetaHumanNetworkLiveLinkSource::FMetaHumanNetworkLiveLinkSource(const FString& InControlHost, const uint16 InControlPort)
-	: bIsActive(false)
+FMetaHumanNetworkLiveLinkSource::FMetaHumanNetworkLiveLinkSource(const FString& InConnectionString)
+	: Status(Disconnected)
+	, ConnectionString(InConnectionString)
 	, ControlValueScalingFactor(UINT16_MAX)
-	, ControlHost(InControlHost)
-	, ControlPort(InControlPort)
 {}
 
 FMetaHumanNetworkLiveLinkSource::~FMetaHumanNetworkLiveLinkSource()
@@ -35,26 +36,14 @@ FMetaHumanNetworkLiveLinkSource::~FMetaHumanNetworkLiveLinkSource()
 void FMetaHumanNetworkLiveLinkSource::ReceiveClient(ILiveLinkClient* InClient, FGuid InSourceGuid)
 {
 	LiveLinkClient = InClient;
-	SourceGuid = InSourceGuid;
-	
-	const bool bInitResult = Init();
-	if (!bInitResult)
-	{
-		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Error, TEXT("Failed to initialize"));
-		return;
-	}
-
 	LiveLinkClient->OnLiveLinkSubjectAdded().AddSP(this, &FMetaHumanNetworkLiveLinkSource::SubjectAdded);
 	
-	UdpReceiver->Start();
-	Control->Start();
-	
-	bIsActive = true;
+	SourceGuid = InSourceGuid;
 }
 
 bool FMetaHumanNetworkLiveLinkSource::IsSourceStillValid() const
 {
-	return bIsActive;
+	return Status == Connected;
 }
 
 bool FMetaHumanNetworkLiveLinkSource::RequestSourceShutdown()
@@ -70,34 +59,95 @@ FText FMetaHumanNetworkLiveLinkSource::GetSourceType() const
 
 FText FMetaHumanNetworkLiveLinkSource::GetSourceMachineName() const
 {
-	return Control->GetServerName();
+	return Control.IsValid() ? Control->GetServerName() : FText();
 }
 
 FText FMetaHumanNetworkLiveLinkSource::GetSourceStatus() const
 {
-	// TODO: Extend states
-	return bIsActive ? LOCTEXT("ActiveSourceStatus", "Active") : LOCTEXT("InactiveSourceStatus", "Inactive");
+	switch (Status)
+	{
+	case Disconnected:
+		return LOCTEXT("DisconnectedSourceStatus", "Disconnected");
+	case Connecting:
+		return LOCTEXT("ConnectingSourceStatus", "Connecting");
+	case Connected:
+		return LOCTEXT("ConnectedSourceStatus", "Connected");
+	default:
+		return LOCTEXT("UnknownSourceStatus", "Unknown");
+	}
+}
+
+TSubclassOf<ULiveLinkSourceSettings> FMetaHumanNetworkLiveLinkSource::GetSettingsClass() const
+{
+	return UMetaHumanNetworkLiveLinkSourceSettings::StaticClass();
+}
+
+void FMetaHumanNetworkLiveLinkSource::InitializeSettings(ULiveLinkSourceSettings* InSettings)
+{
+	UMetaHumanNetworkLiveLinkSourceSettings* NetworkLiveLinkSourceSettings = Cast<UMetaHumanNetworkLiveLinkSourceSettings>(InSettings);
+	NetworkLiveLinkSourceSettings->Init(this, ConnectionString);
+
+	InitUdpReceiver();
+	
+	// Only connect to the server if the settings are already valid.
+	// This should only be the case if we have loaded a preset and populated the settings with a valid connection string.
+	if (!NetworkLiveLinkSourceSettings->IsValid())
+	{
+		return;
+	}
+
+	Connect(NetworkLiveLinkSourceSettings);
+}
+
+void FMetaHumanNetworkLiveLinkSource::Connect(const UMetaHumanNetworkLiveLinkSourceSettings* InSettings)
+{
+	// Remove all subjects in case we are switching to a different server.
+	for (const TPair<FString, FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject>& SubjectPair : RemoteSubjects)
+	{
+		const FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject& RemoteSubject = SubjectPair.Value;
+		const FLiveLinkSubjectKey& LiveLinkSubjectKey = RemoteSubject.LiveLinkSubjectKey;
+		LiveLinkClient->RemoveSubject_AnyThread(LiveLinkSubjectKey);
+	}
+	RemoteSubjects.Reset();
+	
+	const FString& Host = InSettings->GetHost();
+	const uint16 Port = InSettings->GetPort();
+	
+	UE_LOG(LogMetaHumanNetworkLiveLinkSource, Display, TEXT("Connecting to Host %s Port: %d"), *Host, Port)
+
+	FMetaHumanNetworkLiveLinkSourceControl::FOnRemoteSubjectsReceived OnRemoteSubjectsReceivedDelegate = FMetaHumanNetworkLiveLinkSourceControl::FOnRemoteSubjectsReceived::CreateSP(this, &FMetaHumanNetworkLiveLinkSource::OnRemoteSubjectsReceived);
+	
+	Control = MakeUnique<FMetaHumanNetworkLiveLinkSourceControl>(
+		SourceGuid,
+		Host,
+		Port,
+		UdpSocket->GetPortNo(),
+		MoveTemp(OnRemoteSubjectsReceivedDelegate));
+
+	Control->Start();
+
+	Status = Connecting;
 }
 
 void FMetaHumanNetworkLiveLinkSource::Stop()
 {
-	if (!bIsActive)
+	if (Status == Disconnected)
 	{
-		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Cannot stop if not active"))
+		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Cannot stop if current status is already disconnected"))
 		return;
 	}
 	
 	UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Stopping"));
-
-	bIsActive = false;
 	
 	Control.Reset();
 	UdpReceiver.Reset();
 
 	UdpSocket.Reset();
+
+	Status = Disconnected;
 }
 
-bool FMetaHumanNetworkLiveLinkSource::Init()
+bool FMetaHumanNetworkLiveLinkSource::InitUdpReceiver()
 {
 	// In reality the packets are between 1KB and 2KB
 	constexpr int32 ReceiveBufferSize = 2048;
@@ -119,15 +169,8 @@ bool FMetaHumanNetworkLiveLinkSource::Init()
 
 	UdpReceiver = MakeUnique<FUdpSocketReceiver>(Socket, FTimespan::FromMilliseconds(100), TEXT("FMetaHumanNetworkLiveLinkSourceDataHandler-UdpSocketReceiver"));
 	UdpReceiver->OnDataReceived().BindSP(this, &FMetaHumanNetworkLiveLinkSource::OnDataReceived);
-
-	FMetaHumanNetworkLiveLinkSourceControl::FOnRemoteSubjectsReceived OnRemoteSubjectsReceivedDelegate = FMetaHumanNetworkLiveLinkSourceControl::FOnRemoteSubjectsReceived::CreateSP(this, &FMetaHumanNetworkLiveLinkSource::OnRemoteSubjectsReceived);
 	
-	Control = MakeUnique<FMetaHumanNetworkLiveLinkSourceControl>(
-		SourceGuid,
-		ControlHost,
-		ControlPort,
-		UdpSocket->GetPortNo(),
-		MoveTemp(OnRemoteSubjectsReceivedDelegate));
+	UdpReceiver->Start();
 
 	return true;
 }
@@ -145,9 +188,9 @@ void FMetaHumanNetworkLiveLinkSource::OnDataReceived(const FArrayReaderPtr& InPa
 		return;
 	}
 
-	if (bIsActive == false)
+	if (Status != Connected)
 	{
-		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Received valid data but the source is inactive"));
+		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Received valid data but the source is not yet in a connected state"));
 		return;
 	}
 	
@@ -157,6 +200,7 @@ void FMetaHumanNetworkLiveLinkSource::OnDataReceived(const FArrayReaderPtr& InPa
 void FMetaHumanNetworkLiveLinkSource::OnRemoteSubjectsReceived(const FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubjects& InRemoteSubjects)
 {
 	RemoteSubjects = InRemoteSubjects;
+	Status = Connected;
 	AsyncTask(ENamedThreads::GameThread, [this]() {
 		for (const TPair<FString, FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject>& SubjectPair : RemoteSubjects)
 		{

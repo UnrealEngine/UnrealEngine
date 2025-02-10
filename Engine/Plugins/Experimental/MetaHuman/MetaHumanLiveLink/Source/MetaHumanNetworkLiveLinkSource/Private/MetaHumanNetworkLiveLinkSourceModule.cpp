@@ -13,19 +13,4 @@ void FMetaHumanNetworkLiveLinkSourceModule::ShutdownModule()
 void FMetaHumanNetworkLiveLinkSourceModule::StartupModule()
 {
 	IModuleInterface::StartupModule();
-	
-	FCoreDelegates::OnPostEngineInit.AddLambda([this]()
-		{
-			Discovery = MakeShared<FMetaHumanNetworkDiscovery>();
-			Discovery->Start();
-		});
-	FCoreDelegates::OnEnginePreExit.AddLambda([this]()
-		{
-			Discovery->Stop();
-		});
-}
-
-TSharedRef<FMetaHumanNetworkDiscovery> FMetaHumanNetworkLiveLinkSourceModule::GetDiscovery()
-{
-	return Discovery.ToSharedRef();
 }

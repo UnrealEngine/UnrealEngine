@@ -5,29 +5,27 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 
-#include "IPAddress.h"
+#include "MetaHumanNetworkLiveLinkSourceSettings.h"
 
-DECLARE_DELEGATE_TwoParams(FOnMetaHumanManuallyCreatedServer, FString InIpAddress, uint16 InPort);
+DECLARE_DELEGATE(FOnConnect);
 
 class SMetaHumanNetworkLiveLinkSourceAddressPanel : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanNetworkLiveLinkSourceAddressPanel) {}
-		SLATE_EVENT(FOnMetaHumanManuallyCreatedServer, OnManuallyCreatedServer)
+		SLATE_EVENT(FOnConnect, OnConnect)
+		SLATE_ARGUMENT(UMetaHumanNetworkLiveLinkSourceSettings*, Settings)
 	SLATE_END_ARGS()
 	
 	void Construct(const FArguments& InArgs);
+
+	void Validate(const UMetaHumanNetworkLiveLinkSourceSettings& Settings);
+	
+private:
+
+	bool bIsConnectEnabled = false;
 	
 	TSharedPtr<SEditableTextBox> AddressTextBox;
 	TSharedPtr<SNumericEntryBox<uint16>> PortEntryBox;
-
-private:
-	void OnAddressCommitted(const FText& InAddress, ETextCommit::Type InCommitType);
 	
-	TOptional<uint16> GetPort() const;
-	void OnPortChanged(uint16 InPort);
-
-	TSharedPtr<FInternetAddr> Address;
-
-	FOnMetaHumanManuallyCreatedServer OnManuallyCreatedServer;
 };

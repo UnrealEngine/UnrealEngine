@@ -2,6 +2,8 @@
 
 #include "MetaHumanNetworkDiscovery.h"
 
+#include "Control/ControlMessenger.h"
+
 #define LOCTEXT_NAMESPACE "MetaHumanNetworkDiscovery"
 
 

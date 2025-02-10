@@ -7,7 +7,6 @@
 #include "MetaHumanNetworkDiscovery.h"
 
 #include "Widgets/Input/SEditableTextBox.h"
-#include "Widgets/Input/SNumericEntryBox.h"
 
 namespace ESelectInfo { enum Type : int; }
 template <typename ItemType> class SListView;
@@ -30,15 +29,6 @@ class SMetaHumanNetworkLiveLinkSourceDiscoveryPanel : public SCompoundWidget
 	void Construct(const FArguments& Args);
 
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
-
-private:
-	/** Create a widget entry in the server list. */
-	TSharedRef<ITableRow> MakeServerListViewWidget(TSharedPtr<FMetaHumanNetworkDiscovery::FDiscoveredServer> Server, const TSharedRef<STableViewBase>& OwnerTable) const;
-
-	/** Handles selection changing in the list. */
-	void OnServerListSelectionChanged(TSharedPtr<FMetaHumanNetworkDiscovery::FDiscoveredServer> Server, ESelectInfo::Type SelectionType);
-
-	void OnDiscoveryNotificationHandler(FMetaHumanNetworkDiscovery::DiscoveryEventType EventType, FMetaHumanNetworkDiscovery::FDiscoveredServer Server);
 
 private:
 	static constexpr int DiscoveryPeriod = 10;
