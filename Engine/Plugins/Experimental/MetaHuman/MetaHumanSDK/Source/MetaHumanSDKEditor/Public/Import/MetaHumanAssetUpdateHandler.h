@@ -3,6 +3,7 @@
 
 #include "Async/Future.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/StrongObjectPtr.h"
 
 class UMetaHumanAssetReport;
 namespace UE::MetaHuman
