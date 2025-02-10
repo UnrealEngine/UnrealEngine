@@ -126,6 +126,8 @@ namespace UE::Editor::DataStorage::Queries
 		TYPEDELEMENTFRAMEWORK_API TConstArrayView<TWeakObjectPtr<const UScriptStruct>> GetColumns() const;
 		/** Whether or not there are any columns registered for operation.*/
 		TYPEDELEMENTFRAMEWORK_API bool IsEmpty() const;
+		/** Whether the conditions contain any columns that are dynamic templates. */
+		TYPEDELEMENTFRAMEWORK_API bool UsesDynamicTemplates() const;
 
 	private:
 		template<typename AvailableColumnType, typename ProjectionFunction>
@@ -143,8 +145,6 @@ namespace UE::Editor::DataStorage::Queries
 		void ConvertColumnBitToArray(TArray<TWeakObjectPtr<const UScriptStruct>>& MatchedColumns, uint64 ColumnBits) const;
 
 		uint8_t MinimumColumnMatchRequiredRange(uint8_t& Front) const;
-
-		bool UsesDynamicTemplates() const;
 
 		static void AppendQuery(FConditions& Target, const FConditions& Source);
 

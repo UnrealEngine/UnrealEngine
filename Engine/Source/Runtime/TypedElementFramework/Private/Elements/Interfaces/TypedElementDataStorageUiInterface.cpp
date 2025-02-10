@@ -19,6 +19,17 @@ bool FTypedElementWidgetConstructor::Initialize(const UE::Editor::DataStorage::F
 {
 	MatchedColumnTypes = MoveTemp(InMatchedColumnTypes);
 	QueryConditions = &InQueryConditions;
+
+	// If we matched with any dynamic columns, store a mapping from the base template to the identifier so the widget can look it up later
+	for (const TWeakObjectPtr<const UScriptStruct>& Column : MatchedColumnTypes)
+	{
+		FName Identifier = UE::Editor::DataStorage::ColumnUtils::GetDynamicColumnIdentifier(Column.Get());
+		if (!Identifier.IsNone())
+		{
+			MatchedDynamicTemplates.Emplace(Cast<UScriptStruct>(Column->GetSuperStruct()), Identifier);
+		}
+	}
+	
 	return true;
 }
 

@@ -996,43 +996,15 @@ bool UEditorDataStorage::MatchesColumns(RowHandle Row, const UE::Editor::DataSto
 	if (ActiveEditorEntityManager)
 	{
 		checkf(Conditions.IsCompiled(), TEXT("Query Conditions must be compiled before they can be used"));
-		
-		FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
-		if (ActiveEditorEntityManager->IsEntityActive(Entity))
-		{
-			FMassArchetypeHandle Archetype = ActiveEditorEntityManager->GetArchetypeForEntity(Entity);
-			const FMassArchetypeCompositionDescriptor& Composition = ActiveEditorEntityManager->GetArchetypeComposition(Archetype);
 
-			auto Callback = [&Composition](uint8_t ColumnIndex, TWeakObjectPtr<const UScriptStruct> ColumnType)
-			{
-				if (ColumnType.IsValid())
-				{
-					if (UE::Mass::IsA<FMassFragment>(ColumnType.Get()))
-					{
-						return Composition.Fragments.Contains(*ColumnType);
-					}
-					else if (UE::Mass::IsA<FMassTag>(ColumnType.Get()))
-					{
-						return Composition.Tags.Contains(*ColumnType);
-					}
-				}
-				return false;
-			};
-			return Conditions.Verify(Callback);
-		}
-		else
+		TArray<TWeakObjectPtr<const UScriptStruct>> Columns;
+		
+		ListColumns(Row, [&Columns](const UScriptStruct& InColumn)
 		{
-			auto Callback = [Row, &CommandBuffer = Environment->GetDirectDeferredCommands()]
-				(uint8_t ColumnIndex, TWeakObjectPtr<const UScriptStruct> ColumnType)
-			{
-				if (ColumnType.IsValid())
-				{
-					return CommandBuffer.HasColumn(Row, ColumnType.Get());
-				}
-				return false;
-			};
-			return Conditions.Verify(Callback);
-		}
+			Columns.Add(&InColumn);
+		});
+		
+		return Conditions.Verify(Columns);
 	}
 	return false;
 }
@@ -1045,6 +1017,11 @@ const UScriptStruct* UEditorDataStorage::FindDynamicColumn(const UE::Editor::Dat
 const UScriptStruct* UEditorDataStorage::GenerateDynamicColumn(const UE::Editor::DataStorage::FDynamicColumnDescription& Description)
 {
 	return Environment->GenerateDynamicColumn(*Description.TemplateType, Description.Identifier);
+}
+
+void UEditorDataStorage::ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const UScriptStruct& Type)> Callback) const
+{
+	return Environment->ForEachDynamicColumn(Template, Callback);
 }
 
 void UEditorDataStorage::RegisterTickGroup(

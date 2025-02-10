@@ -114,6 +114,17 @@ namespace UE::Editor::DataStorage
 		return ValueTagManager.GenerateColumnType(Tag);
 	}
 
+	void FEnvironment::ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const UScriptStruct& Type)> Callback) const
+	{
+		DynamicColumnGenerator.ForEachDynamicColumn(Template, [Callback](const FDynamicColumnGeneratorInfo& Info)
+    		{
+    			if (Info.Type)
+    			{
+    				Callback(*Info.Type);
+    			}
+    		});
+	}
+
 	void FEnvironment::NextUpdateCycle()
 	{
 		Queries.UpdateActivatableQueries();

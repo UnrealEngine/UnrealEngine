@@ -339,6 +339,11 @@ public:
 	virtual const UScriptStruct* GenerateDynamicColumn(const UE::Editor::DataStorage::FDynamicColumnDescription& Description) = 0;
 
 	/**
+	 * Executes the given callback for each known dynamic column that derives from the base template provided
+	 */
+	virtual void ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const UScriptStruct& Type)> Callback) const = 0;
+
+	/**
 	 * Outputs the registered query callbacks to the given output device for debugging purposes.
 	 */
 	virtual void DebugPrintQueryCallbacks(FOutputDevice& Output) = 0;

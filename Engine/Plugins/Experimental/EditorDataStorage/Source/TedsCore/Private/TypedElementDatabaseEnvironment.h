@@ -54,6 +54,9 @@ namespace UE::Editor::DataStorage
 		
 		// Creates or Finds the column type associated with the value tag
 		const UScriptStruct* GenerateColumnType(const FValueTag& Tag);
+
+		// Executes the given callback for each known dynamic column that derives from the base template provided
+		void ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const UScriptStruct& Type)> Callback) const;
 		
 		// Creates an instance of a value tag
 		FConstSharedStruct GenerateValueTag(const FValueTag& Tag, const FName& Value);

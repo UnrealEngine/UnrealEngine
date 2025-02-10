@@ -128,6 +128,7 @@ protected:
 protected:
 
 	TArray<TWeakObjectPtr<const UScriptStruct>> MatchedColumnTypes;
+	TMap<TWeakObjectPtr<const UScriptStruct>, FName> MatchedDynamicTemplates;
 	const UE::Editor::DataStorage::Queries::FConditions* QueryConditions = nullptr;
 	const UScriptStruct* TypeInfo = nullptr;
 };

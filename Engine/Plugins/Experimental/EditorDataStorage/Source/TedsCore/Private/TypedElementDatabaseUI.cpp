@@ -8,6 +8,7 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
+#include "Elements/Framework/TypedElementColumnUtils.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "GenericPlatform/GenericPlatformMemory.h"
@@ -26,6 +27,23 @@ namespace Internal
 	};
 
 	template<class... Ts> TOverloaded(Ts...) -> TOverloaded<Ts...>;
+
+	// Check if the two columns are equal, or if InRequestedColumn is a dynamic specialization of InMatchedColumn
+	bool CheckSingleColumnMatch(const TWeakObjectPtr<const UScriptStruct>& InMatchedColumn, const TWeakObjectPtr<const UScriptStruct>& InRequestedColumn)
+	{
+		if (InMatchedColumn == InRequestedColumn)
+		{
+			return true;
+		}
+		
+		else if (UE::Editor::DataStorage::ColumnUtils::IsDynamicTemplate(InMatchedColumn.Get()) &&
+			UE::Editor::DataStorage::ColumnUtils::IsDerivedFromDynamicTemplate(InRequestedColumn.Get()))
+		{
+			return InRequestedColumn->IsChildOf(InMatchedColumn.Get());
+		}
+
+		return false;
+	}
 }
 
 void UEditorDataStorageUi::Initialize(
@@ -285,13 +303,12 @@ void UEditorDataStorageUi::CreateWidgetConstructors(FName Purpose, EMatchApproac
 {
 	if (FPurposeInfo* PurposeInfo = WidgetPurposes.Find(Purpose))
 	{
-		// Sort so searching can be done in a single pass. This would also allow for binary searching, but the number of columns
-		// is typically small enough for a binary search to end up being more expensive than a linear search. This may change
-		// if/when there are a sufficient enough number of widgets that are bound to a large number of columns.
+		// Sort by name so that removing the matched columns can be done in a single pass.
+		// Sorting by ptr does not work because dynamic column ptrs are different than their base template
 		Columns.Sort(
 			[](const TWeakObjectPtr<const UScriptStruct>& Lhs, const TWeakObjectPtr<const UScriptStruct>& Rhs)
 			{
-				return Lhs.Get() < Rhs.Get();
+				return Lhs->GetName() < Rhs->GetName();
 			});
 
 		if (!PurposeInfo->bIsSorted)
@@ -301,8 +318,20 @@ void UEditorDataStorageUi::CreateWidgetConstructors(FName Purpose, EMatchApproac
 			PurposeInfo->Factories.StableSort(
 				[this](const FWidgetFactory& Lhs, const FWidgetFactory& Rhs)
 				{
-					int32 LeftSize = Lhs.GetConditions(Storage).MinimumColumnMatchRequired();
-					int32 RightSize = Rhs.GetConditions(Storage).MinimumColumnMatchRequired();
+					const UE::Editor::DataStorage::Queries::FConditions& LhsConditions = Lhs.GetConditions(Storage);
+					const UE::Editor::DataStorage::Queries::FConditions& RhsConditions = Rhs.GetConditions(Storage);
+					
+					int32 LeftSize = LhsConditions.MinimumColumnMatchRequired();
+					int32 RightSize = RhsConditions.MinimumColumnMatchRequired();
+
+					// If two factories are the same size, we want factories containing dynamic templates to be at the end so
+					// they are de-prioritized when matching and factories with dynamic specializations are matched first.
+					// e.g A widget factory for ColumnA("Apple") or ColumnA("Orange") should be considered before a generic one for ColumnA.
+					if (LeftSize == RightSize)
+					{
+						return !LhsConditions.UsesDynamicTemplates();
+					}
+					
 					return LeftSize > RightSize;
 				});
 			PurposeInfo->bIsSorted = true;
@@ -498,11 +527,20 @@ void UEditorDataStorageUi::CreateWidgetConstructors_LongestMatch(const TArray<FW
 
 		MatchedColumns.Reset();
 		
-		if (Conditions.Verify(MatchedColumns, Columns, true))
+		if (Conditions.Verify(MatchedColumns, Columns))
 		{
 			// Remove the found columns from the requested list.
-			Algo::SortBy(MatchedColumns, [](const TWeakObjectPtr<const UScriptStruct>& Column) { return Column.Get(); });
+			MatchedColumns.Sort(
+				[](const TWeakObjectPtr<const UScriptStruct>& Lhs, const TWeakObjectPtr<const UScriptStruct>& Rhs)
+				{
+					return Lhs->GetName() < Rhs->GetName();
+				});
+			
 			MatchedColumns.SetNum(Algo::Unique(MatchedColumns), EAllowShrinking::No);
+
+			// We need to keep track of the columns the user requested that ended up matching separately because MatchedColumns could contain the
+			// base template for a dynamic column in the requested columns that actually matched - and the widget constructor wants the latter
+			TArray<TWeakObjectPtr<const UScriptStruct>> RequestedColumnsThatMatched;
 			
 			TWeakObjectPtr<const UScriptStruct>* ColumnsIt = Columns.GetData();
 			TWeakObjectPtr<const UScriptStruct>* ColumnsEnd = ColumnsIt + Columns.Num();
@@ -510,7 +548,7 @@ void UEditorDataStorageUi::CreateWidgetConstructors_LongestMatch(const TArray<FW
 			for (const TWeakObjectPtr<const UScriptStruct>& MatchedColumn : MatchedColumns)
 			{
 				// Remove all the columns that were matched from the provided column list.
-				while (*ColumnsIt != MatchedColumn)
+				while (!Internal::CheckSingleColumnMatch(MatchedColumn, *ColumnsIt))
 				{
 					++ColumnIndex;
 					++ColumnsIt;
@@ -520,11 +558,12 @@ void UEditorDataStorageUi::CreateWidgetConstructors_LongestMatch(const TArray<FW
 						return;
 					}
 				}
+				RequestedColumnsThatMatched.Add(*ColumnsIt);
 				Columns.RemoveAt(ColumnIndex, EAllowShrinking::No);
 				--ColumnsEnd;
 			}
 			
-			if (!CreateSingleWidgetConstructor(FactoryIt->Constructor, Arguments, MoveTemp(MatchedColumns), Conditions, Callback))
+			if (!CreateSingleWidgetConstructor(FactoryIt->Constructor, Arguments, MoveTemp(RequestedColumnsThatMatched), Conditions, Callback))
 			{
 				return;
 			}
@@ -551,7 +590,7 @@ void UEditorDataStorageUi::CreateWidgetConstructors_ExactMatch(const TArray<FWid
 
 		MatchedColumns.Reset();
 
-		if (Conditions.Verify(MatchedColumns, Columns, true))
+		if (Conditions.Verify(MatchedColumns, Columns))
 		{
 			Algo::SortBy(MatchedColumns, [](const TWeakObjectPtr<const UScriptStruct>& Column) { return Column.Get(); });
 			MatchedColumns.SetNum(Algo::Unique(MatchedColumns), EAllowShrinking::No);
@@ -591,19 +630,21 @@ void UEditorDataStorageUi::CreateWidgetConstructors_SingleMatch(const TArray<FWi
 				continue;
 			}
 
-			if (ColumnData[0] == Columns[ColumnIndex])
+			if (Internal::CheckSingleColumnMatch(ColumnData[0], Columns[ColumnIndex]))
 			{
+				// We need to keep a copy of the actually requested column because the matched column could be the base template for the actually matched
+				// dynamic column and the widget constructor wants the latter
+				TWeakObjectPtr<const UScriptStruct> RequestedColumn = Columns[ColumnIndex];
 				Columns.RemoveAt(ColumnIndex);
-				CreateSingleWidgetConstructor((*FactoryIt).Constructor, Arguments, 
-					TArray<TWeakObjectPtr<const UScriptStruct>>(ColumnData), Conditions, Callback);
+				CreateSingleWidgetConstructor((*FactoryIt).Constructor, Arguments, {RequestedColumn}, Conditions, Callback);
+				
+				
 				// Match was found so move on to the next column in the column.
 				break;
-			}
+			} 
 		}
 	}
 }
-
-
 
 //
 // FWidgetFactory
