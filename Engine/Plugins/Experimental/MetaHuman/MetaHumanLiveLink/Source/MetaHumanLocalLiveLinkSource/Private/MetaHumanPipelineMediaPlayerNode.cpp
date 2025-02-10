@@ -49,7 +49,7 @@ void FMediaPlayerNode::ConvertSample(const FIntPoint& InRes, const int32 InStrid
 			SampleLumData += Y * InStride;
 
 			const uint8* SampleUVData = InVideoSampleData;
-			SampleUVData += (InRes.Y * InRes.X) + (Y / 2 * InRes.X / 2 * 2);
+			SampleUVData += (InRes.Y * InStride) + (Y / 2 * InStride / 2 * 2);
 
 			uint8* RGBData = OutImage.Data.GetData();
 			RGBData += Y * InRes.X * 4;

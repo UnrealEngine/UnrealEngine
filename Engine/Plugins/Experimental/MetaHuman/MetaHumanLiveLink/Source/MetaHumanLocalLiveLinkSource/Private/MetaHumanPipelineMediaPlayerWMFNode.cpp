@@ -54,6 +54,7 @@ bool FMediaPlayerWMFNode::Process(const TSharedPtr<FPipelineData>& InPipelineDat
 	IMFMediaBuffer* Buffer = nullptr;
 	uint8* Data = nullptr;
 	DWORD Length;
+	int32 Stride = 0;
 
 	HRESULT Result;
 
@@ -124,7 +125,25 @@ bool FMediaPlayerWMFNode::Process(const TSharedPtr<FPipelineData>& InPipelineDat
 		goto done;
 	}
 
-	ConvertSample(FIntPoint(Width, Height), Width, Format, Data, Image);
+	// Memory buffer returned by Lock above has no padding
+	if (Format == EMediaTextureSampleFormat::CharNV12)
+	{
+		Stride = Width;
+	}
+	else if (Format == EMediaTextureSampleFormat::CharYUY2 || Format == EMediaTextureSampleFormat::CharUYVY)
+	{
+		Stride = Width * 2;
+	}
+	else if (Format == EMediaTextureSampleFormat::CharBGRA)
+	{
+		Stride = Width * 4;
+	}
+	else
+	{
+		check(false);
+	}
+
+	ConvertSample(FIntPoint(Width, Height), Stride, Format, Data, Image);
 
 	InPipelineData->SetData<FUEImageDataType>(Pins[0], MoveTemp(Image));
 	InPipelineData->SetData<FAudioDataType>(Pins[1], MoveTemp(Audio));
