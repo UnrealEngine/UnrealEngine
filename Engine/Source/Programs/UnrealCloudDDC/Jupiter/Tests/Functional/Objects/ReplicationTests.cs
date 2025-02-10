@@ -321,13 +321,13 @@ namespace Jupiter.FunctionalTests.References
 			BlobId blobId2 = BlobId.FromBlob(Encoding.ASCII.GetBytes("random-string-2"));
 			BlobId blobId3 = BlobId.FromBlob(Encoding.ASCII.GetBytes("random-string-3"));
 
-			DateTime oldestTimestamp = DateTime.UtcNow.AddDays(-1);
-			DateTime newerTimestamp = oldestTimestamp.AddHours(3.0);
+			DateTime oldestTimestamp = DateTime.UtcNow.AddDays(-1).ToReplicationBucket();
+			DateTime newerTimestamp = oldestTimestamp.AddHours(3.0).ToReplicationBucket();
 
 			(string eventBucket, Guid _) = await _replicationLog.InsertAddBlobEventAsync(TestNamespace, blobId0, oldestTimestamp, TestBucket);
-			await _replicationLog.InsertAddBlobEventAsync(TestNamespace, blobId1, oldestTimestamp.AddSeconds(2), TestBucket);
+			await _replicationLog.InsertAddBlobEventAsync(TestNamespace, blobId1, oldestTimestamp.AddSeconds(0.1), TestBucket);
 			(string eventBucket2, Guid _1) = await _replicationLog.InsertAddBlobEventAsync(TestNamespace, blobId2, newerTimestamp, TestBucket);
-			await _replicationLog.InsertAddBlobEventAsync(TestNamespace, blobId3, newerTimestamp.AddSeconds(2), TestBucket);
+			await _replicationLog.InsertAddBlobEventAsync(TestNamespace, blobId3, newerTimestamp.AddSeconds(0.1), TestBucket);
 
 			{
 				HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v1/replication-log/blobs/{TestNamespace}/{eventBucket}", UriKind.Relative));
