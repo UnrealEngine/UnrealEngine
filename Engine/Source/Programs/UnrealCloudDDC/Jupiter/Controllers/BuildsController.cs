@@ -317,8 +317,9 @@ namespace Jupiter.Controllers
 			bool checkForMaxTime = searchRequest.Options.MaxTimeMs != 0u;
 			DateTime startTime = DateTime.Now;
 			TimeSpan maxTimeToSpend = TimeSpan.FromMilliseconds(searchRequest.Options.MaxTimeMs);
+			bool includeTTL = searchRequest.Options.IncludeTTL;
 			bool partialResult = false;
-			await foreach (BuildMetadata build in _buildStore.ListBuildsAsync(ns, bucket))
+			await foreach (BuildMetadata build in _buildStore.ListBuildsAsync(ns, bucket, includeTTL))
 			{
 				if (!build.IsFinalized)
 				{
@@ -1470,6 +1471,9 @@ namespace Jupiter.Controllers
 	{
 		[CbField("buildId")]
 		public CbObjectId BuildId { get; set; }
+
+		[CbField("ttl")]
+		public uint? TTL { get; set; }
 		[CbField("metadata")]
 		public CbObject Metadata { get; set; } = null!;
 	}
@@ -1493,7 +1497,7 @@ namespace Jupiter.Controllers
 		public SearchResult(List<BuildMetadata> foundResults, bool partialResult)
 		{
 			PartialResult = partialResult;
-			Results = foundResults.Select(b => new BuildSearchResult {BuildId = b.BuildId, Metadata = b.Metadata}).ToList();
+			Results = foundResults.Select(b => new BuildSearchResult {BuildId = b.BuildId, Metadata = b.Metadata, TTL = b.Ttl}).ToList();
 		}
 	}
 
@@ -1510,6 +1514,9 @@ namespace Jupiter.Controllers
 
 		[CbField("maxTimeMS")]
 		public uint MaxTimeMs { get; set; } = Debugger.IsAttached ? 0u : 120_000; // default to 2 minutes max per search unless debugging in which case we disable it
+
+		[CbField("includeTTL")]
+		public bool IncludeTTL { get; set; } = false;
 	}
 
 	public class SearchRequest

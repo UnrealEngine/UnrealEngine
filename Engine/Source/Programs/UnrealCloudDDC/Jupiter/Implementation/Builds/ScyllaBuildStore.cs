@@ -51,7 +51,7 @@ public class ScyllaBuildStore : IBuildStore
 		_getTtlStatement = _session.Prepare("SELECT TTL(build_object) as ttl FROM builds WHERE namespace = ? AND bucket_id = ? AND build_id = ?");
 	}
 
-	public async IAsyncEnumerable<BuildMetadata> ListBuildsAsync(NamespaceId ns, BucketId bucket)
+	public async IAsyncEnumerable<BuildMetadata> ListBuildsAsync(NamespaceId ns, BucketId bucket, bool includeTTL = false)
 	{
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.list_builds");
 		foreach (ScyllaBuildEntry buildEntry in await _mapper.FetchAsync<ScyllaBuildEntry>("WHERE namespace = ? AND bucket_id = ?", ns.ToString(), bucket.ToString()))
@@ -62,6 +62,13 @@ public class ScyllaBuildStore : IBuildStore
 			{
 				continue;
 			}
+
+			if (includeTTL)
+			{
+				uint? ttl = await GetTTL(ns, bucket, metadata.BuildId);
+				metadata.Ttl = ttl;
+			}
+
 			yield return metadata;
 		}
 	}
@@ -192,7 +199,7 @@ public class ScyllaBuildEntry
 	{
 		try
 		{
-			return new BuildMetadata(new CbObjectId(BuildId), new CbObject(BuildObject), IsFinalized);
+			return new BuildMetadata(new CbObjectId(BuildId), new CbObject(BuildObject), IsFinalized, null);
 		}
 		catch (IndexOutOfRangeException)
 		{

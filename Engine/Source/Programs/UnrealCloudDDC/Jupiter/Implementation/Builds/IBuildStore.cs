@@ -12,7 +12,7 @@ public interface IBuildStore
 	Task PutBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, CbObject buildObject, uint ttl);
 	Task FinalizeBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId);
 	Task<BuildRecord?> GetBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId);
-	IAsyncEnumerable<BuildMetadata> ListBuildsAsync(NamespaceId ns, BucketId bucket);
+	IAsyncEnumerable<BuildMetadata> ListBuildsAsync(NamespaceId ns, BucketId bucket, bool includeTTL = false);
 
 	Task PutBuildPartAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, CbObjectId partId, string partName, uint ttl);
 	IAsyncEnumerable<(string, CbObjectId)> GetBuildPartsAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId);
@@ -23,16 +23,18 @@ public interface IBuildStore
 
 public class BuildMetadata
 {
-	public BuildMetadata(CbObjectId buildId, CbObject metadata, bool isFinalized)
+	public BuildMetadata(CbObjectId buildId, CbObject metadata, bool isFinalized, uint? ttl)
 	{
 		BuildId = buildId;
 		Metadata = metadata;
 		IsFinalized = isFinalized;
+		Ttl = ttl;
 	}
 
 	public CbObjectId BuildId { get; set; }
 	public CbObject Metadata { get; set; } = null!;
 	public bool IsFinalized { get; set; }
+	public uint? Ttl { get; set; } = null;
 }
 
 public class BuildRecord

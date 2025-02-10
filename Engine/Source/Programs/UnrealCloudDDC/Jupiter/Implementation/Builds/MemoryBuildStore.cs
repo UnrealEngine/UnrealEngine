@@ -57,7 +57,7 @@ public class MemoryBuildStore : IBuildStore
 		return Task.CompletedTask;
 	}
 
-	public async IAsyncEnumerable<BuildMetadata> ListBuildsAsync(NamespaceId ns, BucketId bucket)
+	public async IAsyncEnumerable<BuildMetadata> ListBuildsAsync(NamespaceId ns, BucketId bucket, bool includeTTL = false)
 	{
 		await Task.CompletedTask;
 		foreach (MemoryBuildRecord build in _builds.Values.OrderByDescending(record => record.CreationDate))
@@ -67,7 +67,7 @@ public class MemoryBuildStore : IBuildStore
 				continue;
 			}
 
-			yield return new BuildMetadata(build.BuildId, build.BuildObject, build.IsFinalized);
+			yield return new BuildMetadata(build.BuildId, build.BuildObject, build.IsFinalized, includeTTL ? (uint)(build.ExpireTime - DateTime.Now).TotalSeconds : null);
 		}
 	}
 
