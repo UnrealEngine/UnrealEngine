@@ -12,6 +12,10 @@ namespace UE::AnimNext
 	 * IContinuousBlend
 	 *
 	 * This interface exposes continuous blend related information.
+	 * 
+	 * Assuming that each blend source is temporally coherent (Has no snaps or pops in itself).
+	 * Then, a continuous blend's poses should be temporally coherent from one pose to the next.
+	 * Hence these poses will have no need for things like smoothing between each other.
 	 */
 	struct ANIMNEXTANIMGRAPH_API IContinuousBlend : ITraitInterface
 	{

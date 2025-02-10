@@ -15,6 +15,8 @@ namespace UE::AnimNext
 	 * ISmoothBlend
 	 *
 	 * This interface exposes blend smoothing related information.
+	 * 
+	 * Blend smoothing is a process that may be needed for discrete blends to make their pose transition appear continuous (IE: smooth).
 	 */
 	struct ANIMNEXTANIMGRAPH_API ISmoothBlend : ITraitInterface
 	{

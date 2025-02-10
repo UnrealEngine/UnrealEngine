@@ -14,6 +14,8 @@ namespace UE::AnimNext
 	 * IDiscreteBlend
 	 *
 	 * This interface exposes discrete blend related information.
+	 * 
+	 * Discrete blends may snap or pop from one blend source to another, they may be non-continuous.
 	 */
 	struct ANIMNEXTANIMGRAPH_API IDiscreteBlend : ITraitInterface
 	{

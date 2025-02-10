@@ -12,6 +12,10 @@ namespace UE::AnimNext
 	 * IInertializerBlend
 	 *
 	 * This interface exposes inertializing blend related information.
+	 * 
+	 * Inertialization is a process in which the delta between two blend sources is made to eventually be zero over time.
+	 * It can be used as a form of blend smoothing.
+	 * Examples: Storing pose deltas and fading out over time, dead blending.
 	 */
 	struct ANIMNEXTANIMGRAPH_API IInertializerBlend : ITraitInterface
 	{
