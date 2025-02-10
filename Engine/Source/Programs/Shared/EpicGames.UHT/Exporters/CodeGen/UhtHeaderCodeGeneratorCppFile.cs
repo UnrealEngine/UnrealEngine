@@ -109,9 +109,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					includesToAdd.Add("Net/Serialization/FastArraySerializerImplementation.h");
 				}
-				if (headerInfo.NeedsVerseClass || headerInfo.NeedsVerseEnum || headerInfo.NeedsVerseStruct)
+				if (headerInfo.NeedsVerseClass || headerInfo.NeedsVerseStruct || headerInfo.NeedsVerseEnum)
 				{
 					includesToAdd.Add("VerseVM/VVMUECodeGen.h");
+				}
+				if (headerInfo.NeedsVerseEnum)
+				{
+					includesToAdd.Add("VerseInteropMacros.h");
 				}
 
 				foreach (UhtType type in HeaderFile.Children)
@@ -480,6 +484,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append("{\r\n");
 				builder.Append("\treturn ").Append(enumObj.SourceName).Append("_StaticEnum();\r\n");
 				builder.Append("}\r\n");
+
+				if (enumObj.IsVerseField)
+				{
+					builder.Append("V_DEFINE_IMPORTED_ENUM(").Append(Module.Api.TrimEnd()).Append(", \"").AppendVerseUEPackageName(enumObj).Append("\", \"").AppendVerseName(enumObj).Append("\", ").Append(enumObj.SourceName).Append(");\r\n");
+				}
 
 				// Everything from this point on will be part of the definition hash
 				int hashCodeBlockStart = builder.Length;

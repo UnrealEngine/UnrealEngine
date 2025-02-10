@@ -668,7 +668,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// Verse declarations
 			if (enumObj.IsVerseField)
 			{
-				builder.Append("V_DECLARE_IMPORTED_ENUM(").Append(enumObj.SourceName).Append(", \"").AppendVerseUEPackageName(enumObj).Append("\", \"").AppendVerseName(enumObj).Append("\")\r\n");
+				builder.Append("V_DECLARE_IMPORTED_ENUM(").Append(Module.Api.TrimEnd()).Append(", ").Append(enumObj.SourceName).Append(");\r\n");
 				builder.Append("\r\n");
 			}
 			return builder;
