@@ -65,8 +65,11 @@ public:
 	/** Select mirrored Controls on current selection, keeping current selection*/
 	TSharedPtr< FUICommandInfo > AddMirroredControlsToSelection;
 
-	/** Put selected Controls To mirrored Pose*/
+	/** Put selected Controls to mirrored Pose*/
 	TSharedPtr< FUICommandInfo > MirrorSelectedControls;
+
+	/** Put unselected Controls to mirrored selected Controls*/
+	TSharedPtr< FUICommandInfo > MirrorUnselectedControls;
 
 	/** Select all Controls*/
 	TSharedPtr< FUICommandInfo > SelectAllControls;

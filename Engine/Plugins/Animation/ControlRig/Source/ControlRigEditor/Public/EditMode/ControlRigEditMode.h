@@ -301,6 +301,9 @@ public:
 	/** Put Selected Controls To Mirrored Pose*/
 	void MirrorSelectedControls();
 
+	/** Put Unselected Controls To Mirrored Pose*/
+	void MirrorUnselectedControls();
+
 	/** Select All Controls*/
 	void SelectAllControls();
 

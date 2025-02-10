@@ -2920,6 +2920,10 @@ void FControlRigEditMode::BindCommands()
 		FExecuteAction::CreateRaw(this, &FControlRigEditMode::MirrorSelectedControls));
 
 	CommandBindings->MapAction(
+		Commands.MirrorUnselectedControls,
+		FExecuteAction::CreateRaw(this, &FControlRigEditMode::MirrorUnselectedControls));
+
+	CommandBindings->MapAction(
 		Commands.SelectAllControls,
 		FExecuteAction::CreateRaw(this, &FControlRigEditMode::SelectAllControls));
 
@@ -6007,11 +6011,12 @@ void FControlRigEditMode::SelectMirroredControls()
 	FScopedTransaction ScopedTransaction(LOCTEXT("SelectMirroredControls", "Select Mirrored Controls"), !GIsTransacting);
 	FGCScopeGuard Guard;
 	UControlRigPoseAsset* TempPose = NewObject<UControlRigPoseAsset>(GetTransientPackage(), NAME_None);
-
+	
 	for (UControlRig* ControlRig : ControlRigs)
 	{
 		if (ControlRig)
 		{
+			ControlRig->Modify();
 			TempPose->SavePose(ControlRig, false);
 			TempPose->SelectControls(ControlRig, true);
 		}
@@ -6035,6 +6040,7 @@ void FControlRigEditMode::AddMirroredControlsToSelection()
 	{
 		if (ControlRig)
 		{
+			ControlRig->Modify();
 			TempPose->SavePose(ControlRig, false);
 			TempPose->SelectControls(ControlRig, true, false);
 		}
@@ -6058,8 +6064,35 @@ void FControlRigEditMode::MirrorSelectedControls()
 	{
 		if (ControlRig)
 		{
+			ControlRig->Modify();
 			TempPose->SavePose(ControlRig, true);
 			TempPose->PastePose(ControlRig, /*setkey*/false, true);
+		}
+	}
+}
+
+/** Put Unselected Controls To Mirrored selcted controls*/
+void FControlRigEditMode::MirrorUnselectedControls()
+{
+	TArray<UControlRig*> ControlRigs = GetControlRigsArray(true);
+	ControlRigs = GetControlRigsWithSelectedControls(ControlRigs);
+	if (ControlRigs.Num() == 0)
+	{
+		return;
+	}
+	FScopedTransaction ScopedTransaction(LOCTEXT("MirrorSelectedControls", "Mirror Selected Controls"), !GIsTransacting);
+	FGCScopeGuard Guard;
+	UControlRigPoseAsset* TempPose = NewObject<UControlRigPoseAsset>(GetTransientPackage(), NAME_None);
+
+	for (UControlRig* ControlRig : ControlRigs)
+	{
+		if (ControlRig)
+		{
+			ControlRig->Modify();
+			TempPose->SavePose(ControlRig, false);
+			TempPose->SelectControls(ControlRig, true); //select mirrored controls
+			TempPose->PastePose(ControlRig, /*setkey*/false, true); //paste it
+			TempPose->SelectControls(ControlRig, false);//put it back
 		}
 	}
 }
@@ -6080,6 +6113,7 @@ void FControlRigEditMode::SelectAllControls()
 	{
 		if (ControlRig)
 		{
+			ControlRig->Modify();
 			TempPose->SavePose(ControlRig, true); //this will save the whole pose
 			TempPose->SelectControls(ControlRig);
 		}
@@ -6117,6 +6151,7 @@ void FControlRigEditMode::SelectPose(bool bMirror, int32 PoseNum)
 		else if (ControlRigs.Num() == 1 && ControlRigs[0])
 		{
 			FScopedTransaction ScopedTransaction(LOCTEXT("SelectPoseControls", "Select Pose Controls"), !GIsTransacting);
+			ControlRigs[0]->Modify();
 			StoredPose->SelectControls(ControlRigs[0], bMirror);
 			return;
 		}
@@ -6131,11 +6166,8 @@ void FControlRigEditMode::SelectPose(bool bMirror, int32 PoseNum)
 		{
 			if (ControlRig)
 			{
-				//if (ControlRig->CurrentControlSelection().Num() > 0)
-				{
-					StoredPose->SelectControls(ControlRigs[0], bMirror);
-					//return;
-				}
+				ControlRig->Modify();
+				StoredPose->SelectControls(ControlRig, bMirror);
 			}
 		}
 	}
@@ -6157,6 +6189,7 @@ void FControlRigEditMode::PastePose(bool bMirror, int32 PoseNum)
 		{
 			if (ControlRig)
 			{
+				ControlRig->Modify();
 				StoredPose->PastePose(ControlRig,/*setkey*/false, bMirror);
 				return;
 			}
