@@ -71,12 +71,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FRenderCurveCommonParameters, )
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 	SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
-
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HZBTexture)
-	SHADER_PARAMETER_SAMPLER(SamplerState, HZBSampler)
-	SHADER_PARAMETER(FVector2f, HZBSize)
-	SHADER_PARAMETER(FVector2f, HZBViewSize)
-	SHADER_PARAMETER(uint32, bHZBEnabled)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
 
 	SHADER_PARAMETER(FIntPoint, Resolution)
 	
@@ -539,14 +534,13 @@ void AddRenderCurveRasterPipeline(
 		TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformParameters = GetSceneUniformBufferRef(GraphBuilder, View);
 		CommonParameters.View = View.ViewUniformBuffer;
 		CommonParameters.Scene = SceneUniformParameters;
-		CommonParameters.bHZBEnabled = false;
 		if (const FViewInfo* ViewInfo = View.bIsViewInfo ? reinterpret_cast<const FViewInfo*>(&View) : nullptr)
 		{
-			CommonParameters.HZBTexture = (ViewInfo && ViewInfo->HZB) ? ViewInfo->HZB : GSystemTextures.GetBlackDummy(GraphBuilder);
-			CommonParameters.HZBSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-			CommonParameters.HZBSize = ViewInfo ? FVector2f(ViewInfo->HZBMipmap0Size) : FVector2f::ZeroVector;
-			CommonParameters.HZBViewSize = ViewInfo ? FVector2f(ViewInfo->ViewRect.Size()) : FVector2f::ZeroVector;
-			CommonParameters.bHZBEnabled = true;
+			CommonParameters.HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::FurthestHZB);
+		}
+		else
+		{
+			CommonParameters.HZBParameters = GetDummyHZBParameters(GraphBuilder);
 		}
 		CommonParameters.Resolution = SceneDepthTexture->Desc.Extent; // Rect view instead? ViewSizeAndInvSize
 		CommonParameters.BinTileSize = 32;

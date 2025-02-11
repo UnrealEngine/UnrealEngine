@@ -3,6 +3,7 @@
 
 #include "LocalFogVolumeCommon.ush"
 #include "../Nanite/NaniteHZBCull.ush"
+#include "../HZB.ush"
 
 float4 LeftPlane;
 float4 RightPlane;
@@ -17,8 +18,6 @@ RWTexture2DArray<uint> LocalFogVolumeTileDataTextureUAV;
 
 RWBuffer<uint> TileDataBufferUAV;
 RWBuffer<uint> TileDrawIndirectBufferUAV;
-
-int4 HZBViewRect;
 
 #ifndef THREADGROUP_SIZE
 #error THREADGROUP_SIZE must be defined

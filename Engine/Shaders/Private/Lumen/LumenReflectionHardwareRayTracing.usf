@@ -78,7 +78,6 @@ float NearFieldMaxTraceDistanceDitherScale;
 float NearFieldSceneRadius;
 float PullbackBias;
 float DistantScreenTracesStartDistance;
-float4 HZBUvFactorAndInvFactor;
 uint MaxTraversalIterations;
 uint MeshSectionVisibilityTest;
 int ApplySkyLight;

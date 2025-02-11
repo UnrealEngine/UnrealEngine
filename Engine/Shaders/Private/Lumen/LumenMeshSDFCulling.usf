@@ -5,6 +5,7 @@
 #include "../HybridIndirectLighting.ush"
 #include "LumenCardCommon.ush"
 #include "../MeshDistanceFieldCommon.ush"
+#include "../HZB.ush"
 
 uint ObjectBoundingGeometryIndexCount;
 float CardTraceEndDistanceFromCamera; 
@@ -376,11 +377,7 @@ float3 ComputeCellWorldPosition(uint3 GridCoordinate, float3 CellOffset)
 
 uint MaxNumberOfCulledObjects;
 
-Texture2D ClosestHZBTexture;
-Texture2D FurthestHZBTexture;
 float HZBMipLevel;
-uint HaveClosestHZB;
-float2 ViewportUVToHZBBufferUV;
 
 void MeshSDFObjectCullPS(
 	FObjectCullVertexOutput Input,
@@ -461,7 +458,7 @@ void MeshSDFObjectCullPS(
 	#if CULL_TO_HZB
 		float2 HZBScreenUV = (PixelPos * (1u << CardGridPixelSizeShift) + .5f) * View.ViewSizeAndInvSize.zw * ViewportUVToHZBBufferUV;
 
-		if (HaveClosestHZB)
+		if (bIsClosestHZBValid)
 		{
 			MinDepth = max(MinDepth, ConvertFromDeviceZ(ClosestHZBTexture.SampleLevel(GlobalPointClampedSampler, HZBScreenUV, HZBMipLevel).x));
 		}

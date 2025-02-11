@@ -9,6 +9,7 @@
 #include "ScreenPass.h"
 #include "UniformBuffer.h"
 #include "RendererInterface.h"
+#include "HZB.h"
 
 class FViewInfo;
 
@@ -112,7 +113,6 @@ struct FSSAOCommonParameters
 	TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTexturesUniformBuffer = nullptr;
 	FScreenPassTextureViewport SceneTexturesViewport;
 
-	FScreenPassTexture HZBInput;
 	FScreenPassTexture GBufferA;
 	FScreenPassTexture SceneDepth;
 
@@ -135,8 +135,7 @@ FScreenPassTexture AddAmbientOcclusionStepPass(
 	const FSSAOCommonParameters& CommonParameters,
 	const FScreenPassTexture& Input0,
 	const FScreenPassTexture& Input1,
-	const FScreenPassTexture& Input2,
-	const FScreenPassTexture& HZBInput);
+	const FScreenPassTexture& Input2);
 
 FScreenPassTexture AddAmbientOcclusionFinalPass(
 	FRDGBuilder& GraphBuilder,
@@ -145,7 +144,6 @@ FScreenPassTexture AddAmbientOcclusionFinalPass(
 	const FScreenPassTexture& Input0,
 	const FScreenPassTexture& Input1,
 	const FScreenPassTexture& Input2,
-	const FScreenPassTexture& HZBInput,
 	FScreenPassRenderTarget FinalOutput);
 
 // GTAO
@@ -155,7 +153,6 @@ struct FGTAOCommonParameters
 	TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTexturesUniformBuffer = nullptr;
 	FScreenPassTextureViewport SceneTexturesViewport;
 	
-	FScreenPassTexture HZBInput;
 	FScreenPassTexture SceneDepth;
 	FScreenPassTexture SceneVelocity;
 
@@ -176,7 +173,6 @@ FGTAOHorizonSearchOutputs AddGTAOHorizonSearchPass(
 	const FViewInfo& View,
 	const FGTAOCommonParameters& CommonParameters,
 	FScreenPassTexture SceneDepth,
-	FScreenPassTexture HZBInput,
 	FScreenPassRenderTarget HorizonOutput);
 
 FScreenPassTexture AddGTAOInnerIntegratePass(
@@ -190,8 +186,7 @@ FGTAOHorizonSearchOutputs AddGTAOHorizonSearchIntegratePass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FGTAOCommonParameters& CommonParameters,
-	FScreenPassTexture SceneDepth,
-	FScreenPassTexture HZBInput);
+	FScreenPassTexture SceneDepth);
 
 struct FGTAOTemporalOutputs
 {
@@ -227,15 +222,6 @@ FScreenPassTexture AddGTAOUpsamplePass(
 	FScreenPassTexture SceneDepth,
 	FScreenPassRenderTarget Output);
 
-
-// Shared declarations for PC and mobile. 
-
-BEGIN_SHADER_PARAMETER_STRUCT(FHZBParameters, )
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HZBTexture)
-	SHADER_PARAMETER_SAMPLER(SamplerState, HZBSampler)
-	SHADER_PARAMETER(FScreenTransform, HZBRemapping)
-END_SHADER_PARAMETER_STRUCT();
-
 BEGIN_SHADER_PARAMETER_STRUCT(FTextureBinding, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, Texture)
 	SHADER_PARAMETER(FIntPoint, TextureSize)
@@ -248,4 +234,4 @@ enum class EAOTechnique
 	GTAO,
 };
 
-FHZBParameters GetHZBParameters(const FViewInfo& View, FScreenPassTexture HZBInput, FIntPoint InputTextureSize, EAOTechnique AOTechnique);
+FHZBParameters GetHZBParametersForAO(FRDGBuilder& GraphBuilder, const FViewInfo& View, FIntPoint InputTextureSize, EAOTechnique AOTechnique);

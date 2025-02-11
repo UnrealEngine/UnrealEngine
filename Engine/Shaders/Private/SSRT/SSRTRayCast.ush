@@ -28,11 +28,11 @@ RWTexture2D<float4> ScreenSpaceRayTracingDebugOutput;
 
 
 void PrintSample(
-	float4 HZBUvFactorAndInvFactor, 
+	float4 InHZBUvFactorAndInvFactor, 
 	float2 HZBUV,
 	float4 DebugColor)
 {	
-	HZBUV.xy *= HZBUvFactorAndInvFactor.zw;
+	HZBUV.xy *= InHZBUvFactorAndInvFactor.zw;
 
 	uint2 Position = HZBUV.xy * View.ViewSizeAndInvSize.xy;
 
@@ -259,7 +259,7 @@ void CastScreenSpaceRay(
 	FSSRTRay Ray,
 	float Roughness,
 	uint NumSteps, float StepOffset,
-	float4 HZBUvFactorAndInvFactor, 
+	float4 InHZBUvFactorAndInvFactor, 
 	bool bDebugPrint,
 	out float3 DebugOutput,
 	out float3 OutHitUVz,
@@ -272,8 +272,8 @@ void CastScreenSpaceRay(
 	const float3 RayStartScreen = Ray.RayStartScreen;
 	const float3 RayStepScreen = Ray.RayStepScreen;
 
-	float3 RayStartUVz = float3( (RayStartScreen.xy * float2( 0.5, -0.5 ) + 0.5) * HZBUvFactorAndInvFactor.xy, RayStartScreen.z );
-	float3 RayStepUVz  = float3(  RayStepScreen.xy  * float2( 0.5, -0.5 )		 * HZBUvFactorAndInvFactor.xy, RayStepScreen.z );
+	float3 RayStartUVz = float3( (RayStartScreen.xy * float2( 0.5, -0.5 ) + 0.5) * InHZBUvFactorAndInvFactor.xy, RayStartScreen.z );
+	float3 RayStepUVz  = float3(  RayStepScreen.xy  * float2( 0.5, -0.5 )		 * InHZBUvFactorAndInvFactor.xy, RayStepScreen.z );
 	
 	const float Step = 1.0 / NumSteps;
 	float CompareTolerance = Ray.CompareTolerance * Step;
@@ -292,7 +292,7 @@ void CastScreenSpaceRay(
 	#if DEBUG_SSRT
 	{
 		if (bDebugPrint)
-			PrintSample(HZBUvFactorAndInvFactor, RayStartUVz.xy, float4(1, 0, 0, 1));
+			PrintSample(InHZBUvFactorAndInvFactor, RayStartUVz.xy, float4(1, 0, 0, 1));
 	}
 	#endif
 	
@@ -439,7 +439,7 @@ void CastScreenSpaceRay(
 				{
 					if (bDebugPrint)
 					{
-						PrintSample(HZBUvFactorAndInvFactor, SamplesUV[j], float4(0, 1, 0, 1));
+						PrintSample(InHZBUvFactorAndInvFactor, SamplesUV[j], float4(0, 1, 0, 1));
 					}
 				}
 				#endif
@@ -610,7 +610,7 @@ void CastScreenSpaceRay(
 		#if DEBUG_SSRT
 		{
 			if (bDebugPrint)
-				PrintSample(HZBUvFactorAndInvFactor, OutHitUVz.xy, float4(0, 0, 1, 1));
+				PrintSample(InHZBUvFactorAndInvFactor, OutHitUVz.xy, float4(0, 0, 1, 1));
 		}
 		#endif
     }
@@ -620,7 +620,7 @@ void CastScreenSpaceRay(
         OutHitUVz = RayUVz + RayStepUVz * i;
     }
 
-	OutHitUVz.xy *= HZBUvFactorAndInvFactor.zw;
+	OutHitUVz.xy *= InHZBUvFactorAndInvFactor.zw;
 	OutHitUVz.xy = OutHitUVz.xy * float2( 2, -2 ) + float2( -1, 1 );
 	OutHitUVz.xy = OutHitUVz.xy * View.ScreenPositionScaleBias.xy + View.ScreenPositionScaleBias.wz;
 
@@ -632,7 +632,7 @@ bool RayCast(
 	float3 RayOriginTranslatedWorld, float3 RayDirection,
 	float Roughness, float SceneDepth,
 	uint NumSteps, float StepOffset,
-	float4 HZBUvFactorAndInvFactor, 
+	float4 InHZBUvFactorAndInvFactor, 
 	bool bDebugPrint,
 	out float3 OutHitUVz,
 	out float Level)
@@ -661,7 +661,7 @@ bool RayCast(
 		CreateDefaultCastSettings(),
 		Ray,
 		Roughness, NumSteps, StepOffset,
-		HZBUvFactorAndInvFactor, bDebugPrint,
+		InHZBUvFactorAndInvFactor, bDebugPrint,
 		/* out */ DebugOutput,
 		/* out */ OutHitUVz,
 		/* out */ Level,
@@ -736,11 +736,11 @@ float4 SampleScreenColor(Texture2D Texture, SamplerState Sampler, float2 UV)
 	return OutColor;
 }
 
-float4 SampleHCBLevel( Texture2D Texture, SamplerState Sampler, float2 UV, float Level, float4 HZBUvFactorAndInvFactor )
+float4 SampleHCBLevel( Texture2D Texture, SamplerState Sampler, float2 UV, float Level, float4 InHZBUvFactorAndInvFactor )
 {
 	float4 OutColor;
 
-	OutColor.rgb = Texture.SampleLevel( Sampler, UV * HZBUvFactorAndInvFactor.xy, Level ).rgb;
+	OutColor.rgb = Texture.SampleLevel( Sampler, UV * InHZBUvFactorAndInvFactor.xy, Level ).rgb;
 	// Transform NaNs to black, transform negative colors to black.
 	OutColor.rgb = -min(-OutColor.rgb, 0.0);
 	OutColor.a = 1;

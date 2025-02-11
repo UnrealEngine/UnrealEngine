@@ -28,13 +28,11 @@ SamplerState RandomNormalTextureSampler;
 
 //----------------------------------------------------------------------------------------------------------------------
 
-Texture2D HZBTexture;
-SamplerState HZBSampler;
-FScreenTransform HZBRemapping;
+#include "HZB.ush"
 
 float GetHZBDepth(float2 ScreenPos, float MipLevel)
 {
-	float2 HZBUV = ApplyScreenTransform(ScreenPos, HZBRemapping);
+	float2 HZBUV = ApplyScreenTransform(ScreenPos, ScreenPosToHZBUVScaleBias);
 	float HZBDepth = Texture2DSampleLevel( HZBTexture, HZBSampler, HZBUV, MipLevel).r;
 	return ConvertFromDeviceZ(HZBDepth);
 }

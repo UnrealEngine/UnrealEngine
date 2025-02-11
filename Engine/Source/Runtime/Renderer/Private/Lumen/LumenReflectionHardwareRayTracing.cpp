@@ -444,7 +444,7 @@ void DispatchRayGenOrComputeShader(
 
 		extern float GLumenReflectionDistantScreenTraceSlopeCompareTolerance;
 		extern float GLumenReflectionDistantScreenTraceMaxTraceDistance;
-		Parameters->DistantScreenTraceFurthestHZBTexture = View.HZB;
+		Parameters->DistantScreenTraceFurthestHZBTexture = GetHZBTexture(View, EHZBType::FurthestHZB);
 		Parameters->DistantScreenTraceSlopeCompareTolerance = GLumenReflectionDistantScreenTraceSlopeCompareTolerance;
 		Parameters->DistantScreenTraceMaxTraceDistance = GLumenReflectionDistantScreenTraceMaxTraceDistance;
 		Parameters->DistantScreenTraceStepOffsetBias = LumenReflections::GetDistantScreenTraceStepOffsetBias();

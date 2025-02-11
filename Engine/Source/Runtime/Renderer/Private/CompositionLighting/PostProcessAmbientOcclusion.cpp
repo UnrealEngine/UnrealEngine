@@ -474,12 +474,11 @@ static FGTAOShaderParameters GetGTAOShaderParameters(const FViewInfo& View, FInt
 
 //----------------------------------------------------------------------------------------------------------------------
 
-FHZBParameters GetHZBParameters(const FViewInfo& View, FScreenPassTexture HZBInput, FIntPoint InputTextureSize, EAOTechnique AOTechnique)
+FHZBParameters GetHZBParametersForAO(FRDGBuilder& GraphBuilder, const FViewInfo& View, FIntPoint InputTextureSize, EAOTechnique AOTechnique)
 {
-	FHZBParameters Parameters;
-	Parameters.HZBTexture = HZBInput.Texture;
-	Parameters.HZBSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	FHZBParameters OutParameters = GetHZBParameters(GraphBuilder, View, EHZBType::FurthestHZB);
 
+	FScreenTransform HZBRemapping;
 	if (AOTechnique == EAOTechnique::SSAO)
 	{
 		const FVector2f HZBScaleFactor(
@@ -487,8 +486,8 @@ FHZBParameters GetHZBParameters(const FViewInfo& View, FScreenPassTexture HZBInp
 			float(View.ViewRect.Height()) / float(2 * View.HZBMipmap0Size.Y));
 
 		// from -1..1 to UV 0..1*HZBScaleFactor
-		Parameters.HZBRemapping.Scale = FVector2f(0.5f * HZBScaleFactor.X, -0.5f * HZBScaleFactor.Y);
-		Parameters.HZBRemapping.Bias = FVector2f(0.5f * HZBScaleFactor.X, 0.5f * HZBScaleFactor.Y);
+		HZBRemapping.Scale = FVector2f(0.5f * HZBScaleFactor.X, -0.5f * HZBScaleFactor.Y);
+		HZBRemapping.Bias = FVector2f(0.5f * HZBScaleFactor.X, 0.5f * HZBScaleFactor.Y);
 	}
 	else
 	{
@@ -497,10 +496,17 @@ FHZBParameters GetHZBParameters(const FViewInfo& View, FScreenPassTexture HZBInp
 			float(InputTextureSize.Y) / float(2 * View.HZBMipmap0Size.Y)
 		);
 
-		Parameters.HZBRemapping.Scale = HZBScaleFactor;
-		Parameters.HZBRemapping.Bias = FVector2f(0.0f, 0.0f);
+		HZBRemapping.Scale = HZBScaleFactor;
+		HZBRemapping.Bias = FVector2f(0.0f, 0.0f);
 	}
-	return Parameters;
+	
+	OutParameters.ScreenPosToHZBUVScaleBias = FVector4f(
+		HZBRemapping.Scale.X, 
+		HZBRemapping.Scale.Y, 
+		HZBRemapping.Bias.X, 
+		HZBRemapping.Bias.Y);
+
+	return OutParameters;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -792,7 +798,6 @@ void AddAmbientOcclusionPass(
 	const FScreenPassTexture& SetupTexture,
 	const FScreenPassTexture& NormalsTexture,
 	const FScreenPassTexture& DownsampledAO,
-	const FScreenPassTexture& HZBInput,
 	FScreenPassRenderTarget Output,
 	ESSAOType AOType,
 	bool bAOSetupAsInput)
@@ -812,7 +817,7 @@ void AddAmbientOcclusionPass(
 	FAmbientOcclusionParameters SharedParameters;
 	SharedParameters.View = View.GetShaderParameters();
 	SharedParameters.SceneTextures = CommonParameters.SceneTexturesUniformBuffer;
-	SharedParameters.HZBParameters = GetHZBParameters(View, HZBInput, CommonParameters.SceneTexturesViewport.Extent, EAOTechnique::SSAO);
+	SharedParameters.HZBParameters = GetHZBParametersForAO(GraphBuilder, View, CommonParameters.SceneTexturesViewport.Extent, EAOTechnique::SSAO);
 	SharedParameters.SSAOParameters = GetSSAOShaderParameters(View, InputViewport, OutputViewport, CommonParameters.SceneTexturesViewport, EAOTechnique::SSAO);
 
 	SharedParameters.SSAO_SetupTexture = SetupTexture.Texture;
@@ -1020,8 +1025,7 @@ FScreenPassTexture AddAmbientOcclusionStepPass(
 	const FSSAOCommonParameters& CommonParameters,
 	const FScreenPassTexture& SetupTexture,
 	const FScreenPassTexture& NormalsTexture,
-	const FScreenPassTexture& DownsampledAO,
-	const FScreenPassTexture& HZBInput)
+	const FScreenPassTexture& DownsampledAO)
 {
 	FScreenPassRenderTarget Output = CreateAmbientOcclusionOutputTarget(GraphBuilder, SetupTexture.Texture->Desc, SetupTexture.ViewRect, CommonParameters.DownscaleType, PF_Unknown);
 	AddAmbientOcclusionPass(
@@ -1031,7 +1035,6 @@ FScreenPassTexture AddAmbientOcclusionStepPass(
 		SetupTexture,
 		NormalsTexture,
 		DownsampledAO,
-		HZBInput,
 		Output,
 		CommonParameters.DownscaleType,
 		true);
@@ -1045,7 +1048,6 @@ FScreenPassTexture AddAmbientOcclusionFinalPass(
 	const FScreenPassTexture& SetupTexture,
 	const FScreenPassTexture& NormalsTexture,
 	const FScreenPassTexture& DownsampledAO,
-	const FScreenPassTexture& HZBInput,
 	FScreenPassRenderTarget FinalOutput)
 {
 	FScreenPassRenderTarget CurrentOutput = CommonParameters.bNeedSmoothingPass ?
@@ -1059,7 +1061,6 @@ FScreenPassTexture AddAmbientOcclusionFinalPass(
 		SetupTexture,
 		NormalsTexture,
 		DownsampledAO,
-		HZBInput,
 		CurrentOutput,
 		CommonParameters.FullscreenType,
 		false);
@@ -1123,8 +1124,7 @@ FGTAOHorizonSearchOutputs AddGTAOHorizonSearchIntegratePass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FGTAOCommonParameters& CommonParameters,
-	FScreenPassTexture SceneDepth,
-	FScreenPassTexture HZBInput)
+	FScreenPassTexture SceneDepth)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, GTAO_HorizonSearchIntegrate, "GTAO HorizonSearch And Integrate");
 	RDG_GPU_STAT_SCOPE(GraphBuilder, GTAO_HorizonSearchIntegrate);
@@ -1154,7 +1154,7 @@ FGTAOHorizonSearchOutputs AddGTAOHorizonSearchIntegratePass(
 	FGTAOHorizonSearchAndIntegrateCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGTAOHorizonSearchAndIntegrateCS::FParameters>();
 	PassParameters->View = View.ViewUniformBuffer;
 	PassParameters->SceneTextures = CommonParameters.SceneTexturesUniformBuffer;
-	PassParameters->HZBParameters = GetHZBParameters(View, HZBInput, SceneViewport.Extent, EAOTechnique::GTAO);
+	PassParameters->HZBParameters = GetHZBParametersForAO(GraphBuilder, View, SceneViewport.Extent, EAOTechnique::GTAO);
 	PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 	PassParameters->SSAOParameters = GetSSAOShaderParameters(View, SceneViewport, OutputViewport, CommonParameters.SceneTexturesViewport, EAOTechnique::GTAO);
 	PassParameters->GTAOParameters = GetGTAOShaderParameters(View, OutputViewport.Extent);
@@ -1316,7 +1316,6 @@ FGTAOHorizonSearchOutputs AddGTAOHorizonSearchPass(
 	const FViewInfo& View,
 	const FGTAOCommonParameters& CommonParameters,
 	FScreenPassTexture SceneDepth,
-	FScreenPassTexture HZBInput,
 	FScreenPassRenderTarget HorizonOutput)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, GTAO_HorizonSearch, "GTAO HorizonSearch");
@@ -1329,7 +1328,7 @@ FGTAOHorizonSearchOutputs AddGTAOHorizonSearchPass(
 
 	PassParameters->View = View.ViewUniformBuffer;
 	PassParameters->SceneTextures = CommonParameters.SceneTexturesUniformBuffer;
-	PassParameters->HZBParameters = GetHZBParameters(View, HZBInput, SceneViewport.Extent, EAOTechnique::GTAO);
+	PassParameters->HZBParameters = GetHZBParametersForAO(GraphBuilder, View, SceneViewport.Extent, EAOTechnique::GTAO);
 	PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 	PassParameters->SSAOParameters = GetSSAOShaderParameters(View, SceneViewport, OutputViewport, CommonParameters.SceneTexturesViewport, EAOTechnique::GTAO);
 	PassParameters->GTAOParameters = GetGTAOShaderParameters(View, OutputViewport.Extent);

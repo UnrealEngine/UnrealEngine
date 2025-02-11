@@ -68,8 +68,7 @@ namespace Lumen
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLumenTranslucencyRadianceCacheMarkPassUniformParameters, )
 	SHADER_PARAMETER_STRUCT(FSceneTextureUniformParameters, SceneTextures)
 	SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheMarkParameters, RadianceCacheMarkParameters)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, FurthestHZBTexture)
-	SHADER_PARAMETER(FVector2f, ViewportUVToHZBBufferUV)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
 	SHADER_PARAMETER(float, HZBMipLevel)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
@@ -371,10 +370,7 @@ void LumenTranslucencyReflectionsMarkUsedProbes(
 		MarkPassParameters.RadianceCacheMarkParameters = RadianceCacheMarkParameters;
 		MarkPassParameters.RadianceCacheMarkParameters.InvClipmapFadeSizeForMark = 1.0f / FMath::Clamp(GLumenTranslucencyVolumeRadianceCacheClipmapFadeSize, .001f, 16.0f);
 
-		MarkPassParameters.FurthestHZBTexture = View.HZB;
-		MarkPassParameters.ViewportUVToHZBBufferUV = FVector2f(
-				float(View.ViewRect.Width()) / float(2 * View.HZBMipmap0Size.X),
-				float(View.ViewRect.Height()) / float(2 * View.HZBMipmap0Size.Y));
+		MarkPassParameters.HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::FurthestHZB);
 		MarkPassParameters.HZBMipLevel = FMath::Max<float>((int32)FMath::FloorLog2((float)GLumenTranslucencyReflectionsMarkDownsampleFactor) - 1, 0.0f);
 
 		PassParameters->MarkPass = GraphBuilder.CreateUniformBuffer(&MarkPassParameters);

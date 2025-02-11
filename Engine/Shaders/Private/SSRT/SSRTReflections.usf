@@ -7,6 +7,7 @@
 #include "../SceneTextureParameters.ush"
 #include "../ScreenSpaceDenoise/SSDPublic.ush"
 #include "../Substrate/Substrate.ush"
+#include "../HZB.ush"
 
 // Generate vector truncation warnings to errors.
 #pragma warning(error: 3206)
@@ -17,16 +18,11 @@ float4 SSRParams;
 
 float PrevSceneColorPreExposureCorrection;
 
-float4 HZBUvFactorAndInvFactor;
-
 // Equivalent of View.ScreenPositionScaleBias, but for SSR.
 float4 PrevScreenPositionScaleBias;
 
 Texture2D SceneColor;
 SamplerState SceneColorSampler;
-
-Texture2D HZB;
-SamplerState HZBSampler;
 
 uint ShouldReflectOnlyWater;
 
@@ -293,7 +289,7 @@ void ScreenSpaceReflections(
 			}
 			
 			bool bHit = RayCast(
-				HZB, HZBSampler,
+				HZBTexture, HZBSampler,
 				PositionTranslatedWorld, L, Roughness, SceneDepth, 
 				NumSteps, StepOffset,
 				HZBUvFactorAndInvFactor,
@@ -381,7 +377,7 @@ void ScreenSpaceReflections(
 		float3 HitUVz;
 		float Level = 0;
 		bool bHit = RayCast(
-			HZB, HZBSampler,
+			HZBTexture, HZBSampler,
 			PositionTranslatedWorld, L, Roughness, SceneDepth,
 			NumSteps, StepOffset,
 			HZBUvFactorAndInvFactor,

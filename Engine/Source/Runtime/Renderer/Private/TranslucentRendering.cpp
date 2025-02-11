@@ -1004,11 +1004,9 @@ TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> CreateTranslucentBas
 	{
 		float PrevSceneColorPreExposureInvValue = 1.0f / View.PreExposure;
 
-		if (View.HZB)
+		if (IsHZBValid(View, EHZBType::FurthestHZB))
 		{
-			BasePassParameters.HZBTexture = View.HZB;
-			BasePassParameters.HZBSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-
+			BasePassParameters.HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::FurthestHZB);
 			FRDGTextureSRVRef PrevSceneColorTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc(SystemTextures.Black));
 			FIntRect PrevSceneColorViewRect = FIntRect(0, 0, 1, 1);
 
@@ -1040,24 +1038,10 @@ TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> CreateTranslucentBas
 			FScreenPassTextureViewportParameters PrevSceneColorParameters = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(PrevSceneColorTexture->Desc.Texture, PrevSceneColorViewRect));
 			BasePassParameters.PrevSceneColorBilinearUVMin = PrevSceneColorParameters.UVViewportBilinearMin;
 			BasePassParameters.PrevSceneColorBilinearUVMax = PrevSceneColorParameters.UVViewportBilinearMax;
-
-			const FVector2f HZBUvFactor(
-				float(View.ViewRect.Width()) / float(2 * View.HZBMipmap0Size.X),
-				float(View.ViewRect.Height()) / float(2 * View.HZBMipmap0Size.Y)
-			);
-			const FVector4f HZBUvFactorAndInvFactorValue(
-				HZBUvFactor.X,
-				HZBUvFactor.Y,
-				1.0f / HZBUvFactor.X,
-				1.0f / HZBUvFactor.Y
-			);
-
-			BasePassParameters.HZBUvFactorAndInvFactor = HZBUvFactorAndInvFactorValue;
 		}
 		else
 		{
-			BasePassParameters.HZBTexture = SystemTextures.Black;
-			BasePassParameters.HZBSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+			BasePassParameters.HZBParameters = GetDummyHZBParameters(GraphBuilder);
 			BasePassParameters.PrevSceneColor = GraphBuilder.CreateSRV(FRDGTextureSRVDesc(SystemTextures.Black));
 			BasePassParameters.PrevSceneColorSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 			BasePassParameters.PrevSceneColorBilinearUVMin = FVector2f(0.0f, 0.0f);

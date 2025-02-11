@@ -4,7 +4,7 @@
 
 #include "SSRTRayCast.ush"
 #include "../SceneTextureParameters.ush"
-
+#include "../HZB.ush"
 
 #define GROUP_TILE_SIZE 8
 #define GROUP_PIXEL_COUNT GROUP_TILE_SIZE * GROUP_TILE_SIZE
@@ -12,7 +12,6 @@
 
 Texture2D PrevSceneColor;
 Texture2D PrevSceneDepth;
-Texture2D FurthestHZBTexture;
 
 Texture2D HigherMipTexture;
 Texture2D HigherAlphaMipTexture;
@@ -24,20 +23,17 @@ Texture2D HigherAlphaMipTexture;
 #define PrevSceneColorSampler GlobalBilinearClampedSampler
 #endif
 #define PrevSceneDepthSampler GlobalPointClampedSampler
-#define FurthestHZBTextureSampler GlobalPointClampedSampler
 #define HigherMipTextureSampler GlobalPointClampedSampler
 #define HigherAlphaMipTextureSampler GlobalPointClampedSampler
 #else
 SamplerState PrevSceneColorSampler;
 SamplerState PrevSceneDepthSampler;
-SamplerState FurthestHZBTextureSampler;
 SamplerState HigherMipTextureSampler;
 SamplerState HigherAlphaMipTextureSampler;
 #endif
 
 float4 PrevBufferBilinearUVMinMax;
 float4 PrevScreenPositionScaleBias;
-float2 ViewportUVToHZBBufferUV;
 float2 ReducedSceneColorSize;
 float2 ReducedSceneColorTexelSize;
 float2 HigherMipBufferBilinearMax;

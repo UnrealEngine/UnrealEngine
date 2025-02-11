@@ -6,6 +6,7 @@
 #include "SceneView.h"
 #include "ScreenSpaceDenoise.h"
 #include "IndirectLightRendering.h"
+#include "HZB.h"
 
 class FViewInfo;
 class FSceneTextureParameters;
@@ -34,7 +35,6 @@ struct FTiledReflection
 BEGIN_SHADER_PARAMETER_STRUCT(FCommonScreenSpaceRayParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(HybridIndirectLighting::FCommonParameters, CommonDiffuseParameters)
 
-	SHADER_PARAMETER(FVector4f, HZBUvFactorAndInvFactor)
 	SHADER_PARAMETER(FVector4f, ColorBufferScaleBias)
 	SHADER_PARAMETER(FVector2f, ReducedColorUVMax)
 	SHADER_PARAMETER(FVector2f, FullResPixelOffset)
@@ -44,15 +44,13 @@ BEGIN_SHADER_PARAMETER_STRUCT(FCommonScreenSpaceRayParameters, )
 	SHADER_PARAMETER(int32, bRejectUncertainRays)
 	SHADER_PARAMETER(int32, bTerminateCertainRay)
 
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, FurthestHZBTexture)
-	SHADER_PARAMETER_SAMPLER(SamplerState, FurthestHZBTextureSampler)
-
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ColorTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, ColorTextureSampler)
 
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, AlphaTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, AlphaTextureSampler)
 
+	SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, DebugOutput)

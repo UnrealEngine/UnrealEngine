@@ -737,7 +737,6 @@ struct FMobileSSAOCommonParameters
 	TRDGUniformBufferRef<FMobileSceneTextureUniformParameters> SceneTexturesUniformBufferRDG;
 	FScreenPassTextureViewport SceneTexturesViewport;
 
-	FScreenPassTexture HZBInput;
 	FScreenPassTexture SceneDepth;
 };
 
@@ -836,7 +835,6 @@ static FMobileSSAOCommonParameters GetMobileSSAOCommonParameters(
 	CommonParameters.SceneTexturesUniformBufferRDG = SceneTexturesUniformBufferRDG;
 	CommonParameters.SceneTexturesViewport = FScreenPassTextureViewport(SceneDepthTexture, View.ViewRect);
 
-	CommonParameters.HZBInput = FScreenPassTexture(View.HZB);
 	CommonParameters.SceneDepth = FScreenPassTexture(SceneDepthTexture);
 	return CommonParameters;
 }
@@ -978,7 +976,7 @@ static void AddMobileAmbientOcclusionPass(
 	FMobileAmbientOcclusionParameters SharedParameters;
 	SharedParameters.View = View.ViewUniformBuffer;
 	SharedParameters.SceneTextures = CommonParameters.SceneTexturesUniformBufferRDG;
-	SharedParameters.HZBParameters = GetHZBParameters(View, CommonParameters.HZBInput, CommonParameters.SceneTexturesViewport.Extent, EAOTechnique::SSAO);
+	SharedParameters.HZBParameters = GetHZBParametersForAO(GraphBuilder, View, CommonParameters.SceneTexturesViewport.Extent, EAOTechnique::SSAO);
 	SharedParameters.SSAOParameters = GetMobileSSAOShaderParameters(View, InputViewport, OutputViewport, CommonParameters.SceneTexturesViewport);
 	SharedParameters.SSAO_Sampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	SharedParameters.SSAO_SvPositionScaleBias = bHalfResolution ? FVector2f(2, -0.5) : FVector2f(1, 0);

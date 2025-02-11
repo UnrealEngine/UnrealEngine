@@ -125,7 +125,6 @@ static FSSAOCommonParameters GetSSAOCommonParameters(
 	CommonParameters.SceneTexturesUniformBuffer = SceneTexturesUniformBuffer;
 	CommonParameters.SceneTexturesViewport = FScreenPassTextureViewport(SceneTextureParameters.SceneDepthTexture, View.ViewRect);
 
-	CommonParameters.HZBInput = FScreenPassTexture(View.HZB);
 	CommonParameters.GBufferA = bAllowGBufferRead ? FScreenPassTexture(SceneTextureParameters.GBufferATexture, View.ViewRect) : FScreenPassTexture();
 	CommonParameters.SceneDepth = FScreenPassTexture(SceneTextureParameters.SceneDepthTexture, View.ViewRect);
 
@@ -154,7 +153,6 @@ FGTAOCommonParameters GetGTAOCommonParameters(
 	CommonParameters.SceneTexturesUniformBuffer = SceneTexturesUniformBuffer;
 	CommonParameters.SceneTexturesViewport = FScreenPassTextureViewport(SceneTextureParameters.SceneDepthTexture, View.ViewRect);
 
-	CommonParameters.HZBInput = FScreenPassTexture(View.HZB);
 	CommonParameters.SceneDepth = FScreenPassTexture(SceneTextureParameters.SceneDepthTexture, View.ViewRect);
 	CommonParameters.SceneVelocity = FScreenPassTexture(SceneTextureParameters.GBufferVelocityTexture, View.ViewRect);
 
@@ -191,7 +189,6 @@ static FGTAOHorizonSearchOutputs AddPostProcessingGTAOAsyncPasses(
 				View,
 				CommonParameters,
 				CommonParameters.SceneDepth,
-				CommonParameters.HZBInput,
 				GTAOHorizons);
 	}
 	else
@@ -201,8 +198,7 @@ static FGTAOHorizonSearchOutputs AddPostProcessingGTAOAsyncPasses(
 				GraphBuilder,
 				View,
 				CommonParameters,
-				CommonParameters.SceneDepth,
-				CommonParameters.HZBInput);
+				CommonParameters.SceneDepth);
 
 		if (bSpatialPass)
 		{
@@ -238,8 +234,7 @@ static FScreenPassTexture AddPostProcessingGTAOAllPasses(
 				GraphBuilder,
 				View,
 				CommonParameters,
-				CommonParameters.SceneDepth,
-				CommonParameters.HZBInput);
+				CommonParameters.SceneDepth);
 
 		FScreenPassTexture CurrentOutput = HorizonSearchOutputs.Color;
 		if (bSpatialPass)
@@ -448,8 +443,7 @@ static FScreenPassTexture AddPostProcessingAmbientOcclusion(
 					CommonParameters,
 					AmbientOcclusionInMip2,
 					AmbientOcclusionInMip2,
-					FScreenPassTexture(),
-					CommonParameters.HZBInput);
+					FScreenPassTexture());
 		}
 
 		AmbientOcclusionPassMip1 =
@@ -459,8 +453,7 @@ static FScreenPassTexture AddPostProcessingAmbientOcclusion(
 				CommonParameters,
 				AmbientOcclusionInMip1,
 				AmbientOcclusionInMip1,
-				AmbientOcclusionPassMip2,
-				CommonParameters.HZBInput);
+				AmbientOcclusionPassMip2);
 	}
 
 	FScreenPassTexture SetupTexture = CommonParameters.GBufferA;
@@ -480,7 +473,6 @@ static FScreenPassTexture AddPostProcessingAmbientOcclusion(
 			SetupTexture,
 			AmbientOcclusionInMip1,
 			AmbientOcclusionPassMip1,
-			CommonParameters.HZBInput,
 			FinalTarget);
 
 	return FinalOutput;
@@ -539,7 +531,7 @@ void FCompositionLighting::TryInit()
 		{
 			ViewConfig.bSSAOAsync = FSSAOHelper::IsAmbientOcclusionAsyncCompute(View, ViewConfig.Levels);
 
-			ViewConfig.SSAOLocation = View.HZB != nullptr && (ViewConfig.bSSAOAsync || bForwardShading)
+			ViewConfig.SSAOLocation = IsHZBValid(View, EHZBType::FurthestHZB) && (ViewConfig.bSSAOAsync || bForwardShading)
 				? ESSAOLocation::BeforeBasePass
 				: ESSAOLocation::AfterBasePass;
 		}

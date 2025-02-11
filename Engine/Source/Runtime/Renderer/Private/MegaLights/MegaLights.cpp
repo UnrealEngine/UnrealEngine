@@ -1503,15 +1503,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 			MegaLightsParameters.UseHZBOcclusionTest = CVarMegaLightsVolumeHZBOcclusionTest.GetValueOnRenderThread();
 			MegaLightsParameters.VolumeDebugMode = MegaLights::GetVolumeDebugMode();
 			MegaLightsParameters.VolumeDebugSliceIndex = CVarMegaLightsVolumeDebugSliceIndex.GetValueOnRenderThread();
-
-			{
-				MegaLightsParameters.HZBTexture = View.HZB;
-				MegaLightsParameters.HZBSampler = TStaticSamplerState< SF_Point, AM_Clamp, AM_Clamp, AM_Clamp >::GetRHI();
-				MegaLightsParameters.HZBSize = FVector2f(View.HZBMipmap0Size);
-				MegaLightsParameters.HZBViewSize = FVector2f(View.ViewRect.Size());
-				MegaLightsParameters.HZBViewRect = FIntRect(0, 0, View.ViewRect.Width(), View.ViewRect.Height());
-			}
-
+			MegaLightsParameters.HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::FurthestHZB);
 			MegaLightsParameters.VisibleLightHashViewMinInTiles = VisibleLightHashViewMinInTiles;
 			MegaLightsParameters.VisibleLightHashViewSizeInTiles = VisibleLightHashViewSizeInTiles;
 

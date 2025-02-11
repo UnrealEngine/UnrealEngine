@@ -112,10 +112,7 @@ public:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint32>, InstanceIdBuffer)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceProcessingGPULoadBalancer::FShaderParameters, LoadBalancerParameters)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HZBTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, HZBSampler)
-		SHADER_PARAMETER(FVector2f, HZBSize)
-		SHADER_PARAMETER(FIntPoint, HZBViewRectSize)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
 		SHADER_PARAMETER(float, OcclusionSlop)
 		SHADER_PARAMETER(int32, NumInstances)
 		SHADER_PARAMETER(uint32, ViewMask)
@@ -152,10 +149,7 @@ public:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint32>, InstanceIdBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWVisibilityMask) // One uint8/32 per instance (0 if instance is culled, non-0 otherwise)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HZBTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, HZBSampler)
-		SHADER_PARAMETER(FVector2f, HZBSize)
-		SHADER_PARAMETER(FIntPoint, HZBViewRectSize)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
 		SHADER_PARAMETER(float, OcclusionSlop)
 		SHADER_PARAMETER(uint32, ViewMask)
 	END_SHADER_PARAMETER_STRUCT()
@@ -589,12 +583,9 @@ uint32 FInstanceCullingOcclusionQueryRenderer::Render(
 		EMeshPass::BasePass, InstanceCullingContext);
 
 	FRDGTextureRef DepthTexture = View.GetSceneTextures().Depth.Target;
-	FRDGTextureRef HZBTexture = View.HZB;
 
-	checkf(DepthTexture && HZBTexture,
+	checkf(DepthTexture && IsHZBValid(View, EHZBType::FurthestHZB),
 		TEXT("Occlusion query instance culling pass requires scene depth texture and HZB. See FInstanceCullingOcclusionQueryRenderer::IsCompatibleWithView()"));
-
-	const FIntVector HZBSize = HZBTexture->Desc.GetSize();
 
 	const FGPUSceneResourceParameters GPUSceneParameters = GPUScene.GetShaderParameters(GraphBuilder);
 
@@ -681,10 +672,7 @@ uint32 FInstanceCullingOcclusionQueryRenderer::Render(
 		PassParameters->OutInstanceIdBuffer = InstanceIdUAV;
 		PassParameters->RWVisibilityMask = VisibilityMaskUAV;
 		PassParameters->View = View.ViewUniformBuffer;
-		PassParameters->HZBTexture = HZBTexture;
-		PassParameters->HZBSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-		PassParameters->HZBSize = FVector2f(HZBSize.X, HZBSize.Y);
-		PassParameters->HZBViewRectSize = ViewRectSize;
+		PassParameters->HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::FurthestHZB);
 		PassParameters->OcclusionSlop = OCCLUSION_SLOP;
 		PassParameters->GPUSceneParameters = GPUSceneParameters;
 		PassParameters->NumInstances = 0; // filled from DeferredContext later
@@ -734,10 +722,7 @@ uint32 FInstanceCullingOcclusionQueryRenderer::Render(
 
 		PassParameters->VS.IndirectDrawArgsBuffer = IndirectArgsBuffer;
 		PassParameters->VS.View = View.ViewUniformBuffer;
-		PassParameters->VS.HZBTexture = HZBTexture;
-		PassParameters->VS.HZBSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-		PassParameters->VS.HZBSize = FVector2f(HZBSize.X, HZBSize.Y);
-		PassParameters->VS.HZBViewRectSize = ViewRectSize;
+		PassParameters->VS.HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::FurthestHZB);
 		PassParameters->VS.OcclusionSlop = OCCLUSION_SLOP;
 		PassParameters->VS.GPUSceneParameters = GPUSceneParameters;
 		PassParameters->VS.InstanceIdBuffer = InstanceIdSRV;
@@ -826,7 +811,7 @@ bool FInstanceCullingOcclusionQueryRenderer::IsCompatibleWithView(const FViewInf
 	return FDataDrivenShaderPlatformInfo::GetSupportsVertexShaderSRVs(View.GetShaderPlatform())
 		&& View.GetViewKey() != 0
 		&& View.GetSceneTextures().Depth.Target
-		&& View.HZB
+		&& IsHZBValid(View, EHZBType::FurthestHZB)
 		&& VisibilityMaskFormat != PF_Unknown
 		&& CVarInstanceCullingOcclusionQueries.GetValueOnRenderThread() != 0;
 }
@@ -854,12 +839,9 @@ public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUSceneParameters)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, InstanceOcclusionQueryBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWVisibilityMask) // One uint8/32 per instance (0 if instance is culled, non-0 otherwise)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HZBTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, HZBSampler)
-		SHADER_PARAMETER(FVector2f, HZBSize)
-		SHADER_PARAMETER(FIntPoint, HZBViewRectSize)
 		SHADER_PARAMETER(float, OcclusionSlop)
 		SHADER_PARAMETER(uint32, ViewMask)
 	END_SHADER_PARAMETER_STRUCT()
@@ -943,12 +925,9 @@ void FInstanceCullingOcclusionQueryRenderer::RenderDebug(FRDGBuilder& GraphBuild
 	FRDGBufferRef InstanceOcclusionQueryBufferRDG = GraphBuilder.RegisterExternalBuffer(InstanceOcclusionQueryBuffer);
 
 	FRDGTextureRef DepthTexture = View.GetSceneTextures().Depth.Target;
-	FRDGTextureRef HZBTexture = View.HZB;
 
-	checkf(DepthTexture && HZBTexture,
+	checkf(DepthTexture && IsHZBValid(View, EHZBType::FurthestHZB),
 		TEXT("Occlusion query instance culling requires scene depth texture and HZB. See FInstanceCullingOcclusionQueryRenderer::IsCompatibleWithView()"));
-
-	const FIntVector HZBSize = HZBTexture->Desc.GetSize();
 
 	const int32 NumInstances = GPUScene.GetNumInstances();
 	const FGPUSceneResourceParameters GPUSceneParameters = GPUScene.GetShaderParameters(GraphBuilder);
@@ -958,13 +937,10 @@ void FInstanceCullingOcclusionQueryRenderer::RenderDebug(FRDGBuilder& GraphBuild
 	FOcclusionInstanceCullingDebugParameters* PassParameters = GraphBuilder.AllocParameters<FOcclusionInstanceCullingDebugParameters>();
 
 	PassParameters->VS.OcclusionSlop = OCCLUSION_SLOP;
-	PassParameters->VS.HZBViewRectSize = ViewRectSize;
 	PassParameters->VS.View = View.ViewUniformBuffer;
 	PassParameters->VS.GPUSceneParameters = GPUSceneParameters;
 	PassParameters->VS.InstanceOcclusionQueryBuffer = GraphBuilder.CreateSRV(InstanceOcclusionQueryBufferRDG, InstanceOcclusionQueryBufferFormat);
-	PassParameters->VS.HZBTexture = HZBTexture;
-	PassParameters->VS.HZBSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-	PassParameters->VS.HZBSize = FVector2f(HZBSize.X, HZBSize.Y);
+	PassParameters->VS.HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::FurthestHZB);
 	PassParameters->VS.ViewMask = ViewMask;
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColor, ERenderTargetLoadAction::ELoad);
 	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneDepth,

@@ -204,11 +204,8 @@ class FMeshSDFObjectCullPS : public FGlobalShader
 		SHADER_PARAMETER(FIntVector, CullGridSize)
 		SHADER_PARAMETER(float, CardTraceEndDistanceFromCamera)
 		SHADER_PARAMETER(uint32, MaxNumberOfCulledObjects)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ClosestHZBTexture)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, FurthestHZBTexture)
-		SHADER_PARAMETER(float, HZBMipLevel)
-		SHADER_PARAMETER(uint32, HaveClosestHZB)
-		SHADER_PARAMETER(FVector2f, ViewportUVToHZBBufferUV)
+		SHADER_PARAMETER(float, HZBMipLevel)  
+		SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FCullToFroxelGrid : SHADER_PERMUTATION_BOOL("CULL_TO_FROXEL_GRID");
@@ -769,14 +766,8 @@ void CullObjectsToGrid(
 		PassParameters->PS.CullGridSize = CullGridSize;
 		PassParameters->PS.CardTraceEndDistanceFromCamera = CardTraceEndDistanceFromCamera;
 		PassParameters->PS.MaxNumberOfCulledObjects = Context.MaxNumberOfCulledObjects;
-		PassParameters->PS.ClosestHZBTexture = View.ClosestHZB ? View.ClosestHZB : GSystemTextures.GetBlackDummy(GraphBuilder);
-		PassParameters->PS.FurthestHZBTexture = View.HZB;
+		PassParameters->PS.HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::All);
 		PassParameters->PS.HZBMipLevel = FMath::Max<float>((int32)FMath::FloorLog2(GridPixelsPerCellXY) - 1, 0.0f);
-		PassParameters->PS.HaveClosestHZB = View.ClosestHZB ? 1 : 0;
-		PassParameters->PS.ViewportUVToHZBBufferUV = FVector2f(
-			float(View.ViewRect.Width()) / float(2 * View.HZBMipmap0Size.X),
-			float(View.ViewRect.Height()) / float(2 * View.HZBMipmap0Size.Y)
-		);
 
 		PassParameters->MeshSDFIndirectArgs = Context.ObjectIndirectArguments;
 	}

@@ -9,6 +9,7 @@
 #include "ReflectionEnvironment.h"
 #include "FogRendering.h"
 #include "SceneView.h"
+#include "HZB.h"
 
 DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)
 
@@ -129,15 +130,12 @@ END_SHADER_PARAMETER_STRUCT()
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenHZBScreenTraceParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, PrevSceneColorTexture)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HistorySceneDepth)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, ClosestHZBTexture)
-	SHADER_PARAMETER(FVector4f, HZBUvFactorAndInvFactor)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
 	SHADER_PARAMETER(FVector2f, PrevSceneColorBilinearUVMin)
 	SHADER_PARAMETER(FVector2f, PrevSceneColorBilinearUVMax)
 	SHADER_PARAMETER(FVector4f, PrevScreenPositionScaleBias)
 	SHADER_PARAMETER(FVector4f, PrevScreenPositionScaleBiasForDepth)
 	SHADER_PARAMETER(float, PrevSceneColorPreExposureCorrection)
-	SHADER_PARAMETER(FVector2f, HZBBaseTexelSize)
-	SHADER_PARAMETER(FVector4f, HZBUVToScreenUVScaleBias)
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenScreenSpaceBentNormalParameters, )

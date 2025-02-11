@@ -46,7 +46,6 @@ void InitCompactedTraceTexelIndirectArgsCS(uint3 DispatchThreadId : SV_DispatchT
 uint2 SampleViewMin;
 uint2 SampleViewSize;
 uint DebugMode;
-float4 HZBUvFactorAndInvFactor;
 float MaxHierarchicalScreenTraceIterations;
 float MaxTraceDistance;
 float RelativeDepthThickness;

@@ -8,16 +8,14 @@
 #include "../FastMath.ush"
 #include "../SceneTextureParameters.ush"
 #include "LumenPosition.ush"
+#include "../HZB.ush"
 
-Texture2D ClosestHZBTexture;
-float2 HZBBaseTexelSize;
-float4 HZBUVToScreenUVScaleBias;
 
 void TraceScreen(
 	float3 RayTranslatedWorldOrigin,
 	float3 RayWorldDirection,
 	float MaxWorldTraceDistance,
-	float4 HZBUvFactorAndInvFactor,
+	float4 InHZBUvFactorAndInvFactor,
 	float MaxIterations,
 	float RelativeDepthThickness,
 	float NumThicknessStepsToDetermineCertainty,
@@ -36,7 +34,7 @@ void TraceScreen(
 		RayTranslatedWorldOrigin,
 		RayWorldDirection,
 		MaxWorldTraceDistance,
-		HZBUvFactorAndInvFactor,
+		InHZBUvFactorAndInvFactor,
 		MaxIterations,
 		RelativeDepthThickness,
 		NumThicknessStepsToDetermineCertainty,
@@ -131,7 +129,7 @@ Texture2D DistantScreenTraceFurthestHZBTexture;
 
 void DistantScreenTrace(
 	float2 NoiseCoord,
-	float4 HZBUvFactorAndInvFactor,
+	float4 InHZBUvFactorAndInvFactor,
 	float3 TranslatedRayOrigin,
 	float3 RayDirection,
 	float TraceDistance,
@@ -168,7 +166,7 @@ void DistantScreenTrace(
 		StartMipLevel,
 		CastSettings,
 		Ray, RayRoughness, NumSteps, StepOffset,
-		HZBUvFactorAndInvFactor, false,
+		InHZBUvFactorAndInvFactor, false,
 		/* out */ DebugOutput,
 		/* out */ HitUVz,
 		/* out */ Level,

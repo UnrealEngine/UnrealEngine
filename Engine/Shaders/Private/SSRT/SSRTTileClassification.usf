@@ -11,29 +11,18 @@
 #include "SSRTRayCast.ush"
 #include "../SceneTextureParameters.ush"
 #include "../FastMath.ush"
+#include "../HZB.ush"
 
 
 #define GROUP_TILE_SIZE 8
 
-
-float2 SamplePixelToHZBUV;
-
-Texture2D FurthestHZBTexture;
-Texture2D ClosestHZBTexture;
 Texture2D ColorTexture;
 
 #if SUPPORTS_INDEPENDENT_SAMPLERS
-#define FurthestHZBTextureSampler GlobalPointClampedSampler
-#define ClosestHZBTextureSampler GlobalPointClampedSampler
 #define ColorTextureSampler GlobalPointClampedSampler
-
 #else
-SamplerState FurthestHZBTextureSampler;
-SamplerState ClosestHZBTextureSampler;
 SamplerState ColorTextureSampler;
-
 #endif
-
 
 RWStructuredBuffer<FSSRTTileInfos> TileClassificationBufferOutput;
 RWTexture2D<float4> DebugOutput;

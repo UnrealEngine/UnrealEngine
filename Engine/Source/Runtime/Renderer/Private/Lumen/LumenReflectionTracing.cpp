@@ -983,21 +983,7 @@ FLumenHZBScreenTraceParameters SetupHZBScreenTraceParameters(
 	}
 
 	FLumenHZBScreenTraceParameters Parameters;
-	{
-		const FVector2D HZBUvFactor(
-			float(View.ViewRect.Width()) / float(2 * View.HZBMipmap0Size.X),
-			float(View.ViewRect.Height()) / float(2 * View.HZBMipmap0Size.Y));
-		Parameters.HZBUvFactorAndInvFactor = FVector4f(
-			HZBUvFactor.X,
-			HZBUvFactor.Y,
-			1.0f / HZBUvFactor.X,
-			1.0f / HZBUvFactor.Y);
-
-		const FVector4f ScreenPositionScaleBias = View.GetScreenPositionScaleBias(SceneTextures.Config.Extent, View.ViewRect);
-		const FVector2f HZBUVToScreenUVScale = FVector2f(1.0f / HZBUvFactor.X, 1.0f / HZBUvFactor.Y) * FVector2f(2.0f, -2.0f) * FVector2f(ScreenPositionScaleBias.X, ScreenPositionScaleBias.Y);
-		const FVector2f HZBUVToScreenUVBias = FVector2f(-1.0f, 1.0f) * FVector2f(ScreenPositionScaleBias.X, ScreenPositionScaleBias.Y) + FVector2f(ScreenPositionScaleBias.W, ScreenPositionScaleBias.Z);
-		Parameters.HZBUVToScreenUVScaleBias = FVector4f(HZBUVToScreenUVScale, HZBUVToScreenUVBias);
-	}
+	Parameters.HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::ClosestHZB);
 
 	{
 		const float InvPrevColorBufferSizeX = 1.0f / PrevColorBufferSize.X;
@@ -1032,10 +1018,6 @@ FLumenHZBScreenTraceParameters SetupHZBScreenTraceParameters(
 		GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(InputColor, InputColorSliceIndex)) :
 		GraphBuilder.CreateSRV(InputColor);
 	Parameters.HistorySceneDepth = View.ViewState && View.ViewState->StochasticLighting.SceneDepthHistory ? GraphBuilder.RegisterExternalTexture(View.ViewState->StochasticLighting.SceneDepthHistory) : SceneTextures.Depth.Target;
-
-	checkf(View.ClosestHZB, TEXT("Lumen screen tracing: ClosestHZB was not setup, should have been setup by FDeferredShadingSceneRenderer::RenderHzb"));
-	Parameters.ClosestHZBTexture = View.ClosestHZB;
-	Parameters.HZBBaseTexelSize = FVector2f(1.0f / View.ClosestHZB->Desc.Extent.X, 1.0f / View.ClosestHZB->Desc.Extent.Y);
 
 	return Parameters;
 }
@@ -1266,7 +1248,7 @@ void TraceReflections(
 			PassParameters->RelativeDepthThickness = GLumenReflectionSampleSceneColorRelativeDepthThreshold * View.ViewMatrices.GetPerProjectionDepthThicknessScale();
 			PassParameters->SampleSceneColorNormalTreshold = LumenReflections::GetSampleSceneColorNormalTreshold();
 
-			PassParameters->DistantScreenTraceFurthestHZBTexture = View.HZB;
+			PassParameters->DistantScreenTraceFurthestHZBTexture = GetHZBTexture(View, EHZBType::FurthestHZB);
 			PassParameters->DistantScreenTraceSlopeCompareTolerance = GLumenReflectionDistantScreenTraceSlopeCompareTolerance;
 			PassParameters->DistantScreenTraceMaxTraceDistance = GLumenReflectionDistantScreenTraceMaxTraceDistance;
 			PassParameters->DistantScreenTraceStepOffsetBias = LumenReflections::GetDistantScreenTraceStepOffsetBias();

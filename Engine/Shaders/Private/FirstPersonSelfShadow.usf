@@ -119,6 +119,7 @@ void FirstPersonSelfShadowDownsamplePS(
 #define HZB_TRACE_INCLUDE_FULL_RES_DEPTH 1
 #define HZB_TRACE_USE_BILINEAR_SAMPLED_DEPTH 1
 #include "HZBTracing.ush"
+#include "HZB.ush"
 
 #ifndef RAW_FULL_RESOLUTION_FP_SELF_SHADOWS
 #define RAW_FULL_RESOLUTION_FP_SELF_SHADOWS 0
@@ -137,10 +138,7 @@ void FirstPersonSelfShadowDownsamplePS(
 Texture2D<float4> DownsampledInputsTexture;
 Texture2D<float> DownsampledDepthTexture;
 #endif
-Texture2D ClosestHZBTexture;
-float2 HZBBaseTexelSize;
-float4 HZBUVToScreenUVScaleBias;
-float4 HZBUvFactorAndInvFactor;
+
 float HZBMaxTraceDistance;
 float HZBMaxIterations;
 float HZBRelativeDepthThickness;

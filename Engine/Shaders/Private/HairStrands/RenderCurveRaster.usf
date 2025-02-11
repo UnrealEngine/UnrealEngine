@@ -555,7 +555,6 @@ float3 GetCurveColor(uint ClusterIndex, uint CurveIndex)
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Common parameters
 
-uint bHZBEnabled;
 int2 Resolution;
 
 uint BinTileSize;
@@ -617,7 +616,7 @@ void InstanceCullingCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 		bool bIsVisible = FrustumCullData.bIsVisible;
 
 		// 3. HZB culling
-		if (bHZBEnabled && bIsVisible)
+		if (bIsHZBValid && bIsVisible)
 		{
 			bIsVisible = bIsVisible && HZB(FrustumCullData);
 		}
@@ -712,7 +711,7 @@ void ClusterCullingCS(uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV_Di
 			bool bIsVisible = FrustumCullData.bIsVisible;
 
 			// 3. HZB culling
-			if (bHZBEnabled && bIsVisible)
+			if (bIsHZBValid && bIsVisible)
 			{
 				bIsVisible = bIsVisible && HZB(FrustumCullData);
 			}

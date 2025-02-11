@@ -316,13 +316,7 @@ public:
 		SHADER_PARAMETER(FIntVector, ParentGridSize)
 		SHADER_PARAMETER(uint32, NumParentGridCells)
 		SHADER_PARAMETER(uint32, ParentGridSizeFactor)
-
-		SHADER_PARAMETER(FVector2f, HZBSize)
-		SHADER_PARAMETER(FVector2f, HZBViewSize)
-		SHADER_PARAMETER(FIntRect, HZBViewRect)
-
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HZBTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, HZBSampler)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -692,19 +686,20 @@ FLightGrid LightGridInjection(
 	PassParameters->LightViewSpaceRectPlanes = LightViewSpaceRectPlanesSRV;
 
 	PassParameters->IndirectionIndices = IndirectionIndicesSRV;
-
+	const bool bIsHZBValid = IsHZBValid(View, EHZBType::FurthestHZB);
+	if (bIsHZBValid)
 	{
-		PassParameters->HZBTexture = View.HZB;
-		PassParameters->HZBSampler = TStaticSamplerState< SF_Point, AM_Clamp, AM_Clamp, AM_Clamp >::GetRHI();
-		PassParameters->HZBSize = FVector2f(View.HZBMipmap0Size);
-		PassParameters->HZBViewSize = FVector2f(View.ViewRect.Size());
-		PassParameters->HZBViewRect = FIntRect(0, 0, View.ViewRect.Width(), View.ViewRect.Height());
+		PassParameters->HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::FurthestHZB);
+	}
+	else
+	{
+		PassParameters->HZBParameters = GetDummyHZBParameters(GraphBuilder);
 	}
 
 	FLightGridInjectionCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FLightGridInjectionCS::FUseLinkedList>(GLightLinkedListCulling != 0);
 	PermutationVector.Set<FLightGridInjectionCS::FRefineRectLightBounds>(bRefineRectLightBounds);
-	PermutationVector.Set<FLightGridInjectionCS::FUseHZBCull>(GLightGridHZBCull != 0 && View.HZB != nullptr);
+	PermutationVector.Set<FLightGridInjectionCS::FUseHZBCull>(GLightGridHZBCull != 0 && bIsHZBValid);
 	PermutationVector.Set<FLightGridInjectionCS::FUseParentLightGrid>(ParentNumCulledLightsGridSRV != nullptr && ParentCulledLightDataGridSRV != nullptr);
 	PermutationVector.Set<FLightGridInjectionCS::FUseThreadGroupPerCell>(bThreadGroupPerCell);
 	PermutationVector.Set<FLightGridInjectionCS::FUseThreadGroupSize32>(bThreadGroupSize32);

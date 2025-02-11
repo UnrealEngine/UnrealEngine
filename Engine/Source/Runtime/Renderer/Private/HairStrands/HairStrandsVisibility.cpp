@@ -2997,15 +2997,8 @@ static void AddHairOnlyHZBPass(
 	FRDGTextureRef& OutClosestHZBTexture,
 	FRDGTextureRef& OutFurthestHZBTexture)
 {
-	const FVector2D ViewportUVToHZBBufferUV(
-		float(View.ViewRect.Width()) / float(2 * View.HZBMipmap0Size.X),
-		float(View.ViewRect.Height()) / float(2 * View.HZBMipmap0Size.Y));
-
-	OutHZBUvFactorAndInvFactor = FVector4f(
-		ViewportUVToHZBBufferUV.X,
-		ViewportUVToHZBBufferUV.Y,
-		1.0f / ViewportUVToHZBBufferUV.X,
-		1.0f / ViewportUVToHZBBufferUV.Y);
+	FHZBParameters HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::FurthestHZB);
+	OutHZBUvFactorAndInvFactor = HZBParameters.HZBUvFactorAndInvFactor;
 
 	BuildHZB(
 		GraphBuilder,

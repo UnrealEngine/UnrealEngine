@@ -2,19 +2,16 @@
 
 #pragma once
 
+#define USE_HZB_HALF_TYPE 1
+
 #include "../Common.ush"
+#include "../HZB.ush"
 
 #ifndef PLATFORM_SPECIFIC_ISOLATE
 #define PLATFORM_SPECIFIC_ISOLATE ISOLATE
 #endif
 
-Texture2D< half >	HZBTexture;
-SamplerState		HZBSampler;
-
 Texture2DArray< half > HZBTextureArray;
-
-float2 HZBViewSize;
-float2 HZBSize;
 
 struct FFrustumCullData
 {

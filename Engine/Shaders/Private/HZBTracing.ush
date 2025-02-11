@@ -38,7 +38,7 @@ void TraceHZB(
 	float3 RayTranslatedWorldOrigin,
 	float3 RayWorldDirection,
 	float MaxWorldTraceDistance,
-	float4 HZBUvFactorAndInvFactor,
+	float4 InHZBUvFactorAndInvFactor,
 	float MaxIterations,
 	float RelativeDepthThickness,
 	float NumThicknessStepsToDetermineCertainty,
@@ -53,7 +53,7 @@ void TraceHZB(
 	{
 		float4 RayStartClip = mul(float4(RayTranslatedWorldOrigin, 1.0f), View.TranslatedWorldToClip);
 		float3 RayStartScreenPosition = RayStartClip.xyz / max(RayStartClip.w, 1.0f);
-		RayStartScreenUV = float3((RayStartScreenPosition.xy * float2(0.5f, -0.5f) + 0.5f) * HZBUvFactorAndInvFactor.xy, RayStartScreenPosition.z);
+		RayStartScreenUV = float3((RayStartScreenPosition.xy * float2(0.5f, -0.5f) + 0.5f) * InHZBUvFactorAndInvFactor.xy, RayStartScreenPosition.z);
 	}
 
 	float3 RayEndScreenUV;
@@ -66,9 +66,9 @@ void TraceHZB(
 		float3 RayWorldEnd = RayTranslatedWorldOrigin + RayWorldDirection * RayEndWorldDistance;
 		float4 RayEndClip = mul(float4(RayWorldEnd, 1.0f), View.TranslatedWorldToClip);
 		float3 RayEndScreenPosition = RayEndClip.xyz / RayEndClip.w;
-		RayEndScreenUV = float3((RayEndScreenPosition.xy * float2(0.5f, -0.5f) + 0.5f) * HZBUvFactorAndInvFactor.xy, RayEndScreenPosition.z);
+		RayEndScreenUV = float3((RayEndScreenPosition.xy * float2(0.5f, -0.5f) + 0.5f) * InHZBUvFactorAndInvFactor.xy, RayEndScreenPosition.z);
 
-		float2 ScreenEdgeIntersections = LineBoxIntersect(RayStartScreenUV, RayEndScreenUV, float3(0, 0, 0), float3(HZBUvFactorAndInvFactor.xy, 1));
+		float2 ScreenEdgeIntersections = LineBoxIntersect(RayStartScreenUV, RayEndScreenUV, float3(0, 0, 0), float3(InHZBUvFactorAndInvFactor.xy, 1));
 
 		// Recalculate end point where it leaves the screen
 		RayEndScreenUV = RayStartScreenUV + (RayEndScreenUV - RayStartScreenUV) * ScreenEdgeIntersections.y;
@@ -219,7 +219,7 @@ void TraceHZB(
 		{
 			float3 SampleUV = RayScreenUV + (I / NumSteps) * ThicknessSearchEndTime * (RayEndScreenUV - RayScreenUV);
 
-			if (all(and (SampleUV.xy > 0, SampleUV.xy < HZBUvFactorAndInvFactor.xy)))
+			if (all(and (SampleUV.xy > 0, SampleUV.xy < InHZBUvFactorAndInvFactor.xy)))
 			{
 				float SampleTileZ = InClosestHZBTexture.SampleLevel(GlobalPointClampedSampler, SampleUV.xy, ThicknessSearchMipLevel).x;
 

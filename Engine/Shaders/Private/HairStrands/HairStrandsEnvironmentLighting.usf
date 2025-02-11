@@ -276,12 +276,10 @@ FHairTraversalResult InternalComputeHairCountVoxel(
 #if PERMUTATION_INTEGRATION_TYPE == INTEGRATION_UNIFORM || PERMUTATION_INTEGRATION_TYPE == INTEGRATION_ADHOC || PERMUTATION_INTEGRATION_TYPE == INTEGRATION_SH
 
 #include "../SSRT/SSRTRayCast.ush"
+#include "../HZB.ush"
 uint bScreenTrace;
 float SlopeCompareToleranceScale;
 float MaxScreenTraceFraction;
-Texture2D FurthestHZBTexture;
-#define FurthestHZBTextureSampler GlobalPointClampedSampler
-float4 HZBUvFactorAndInvFactor;
 
 float GetRayVisibility(float3 TranslatedWorldPosition,	float SceneDepth, float3 RayDirection, uint2 PixelCoord, uint PixelRayIndex, uint NumPixelSamples)
 {

@@ -7,6 +7,7 @@
 #pragma once
 
 #include "../BlueNoise.ush"
+#include "../HZB.ush"
 
 #define PROBE_SOURCE_MODE_NONE				0
 #define PROBE_SOURCE_MODE_RADIANCE_CACHE	1
@@ -82,9 +83,7 @@ float2 GetProbeTexelCenter(uint2 GridCoordinate)
 	return BlueNoiseVec2(GridCoordinate, FroxelDirectionJitterFrameIndex < 0 ? 0 : FroxelDirectionJitterFrameIndex);
 }
 
-Texture2D FurthestHZBTexture;
 float HZBMipLevel;
-float2 ViewportUVToHZBBufferUV;
 
 float GetMaxVisibleDepth(uint2 GridCoordinate)
 {

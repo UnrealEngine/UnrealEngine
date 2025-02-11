@@ -143,12 +143,10 @@ class FScreenSpaceShortRangeAOCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, ScreenProbeGatherStateFrameIndex)
 		SHADER_PARAMETER(FIntPoint, ShortRangeAOViewMin)
 		SHADER_PARAMETER(FIntPoint, ShortRangeAOViewSize)
-		SHADER_PARAMETER(FVector4f, HZBUvFactorAndInvFactor)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
 		SHADER_PARAMETER(float, SlopeCompareToleranceScale)
 		SHADER_PARAMETER(float, MaxScreenTraceFraction)
 		SHADER_PARAMETER(float, ScreenTraceNoFallbackThicknessScale)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, FurthestHZBTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, FurthestHZBTextureSampler)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FHairStrandsViewUniformParameters, HairStrands)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualVoxelParameters, HairStrandsVoxel)
 		RDG_BUFFER_ACCESS(TileIndirectBuffer, ERHIAccess::IndirectArgs)
@@ -294,20 +292,7 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 			PassParameters->ScreenProbeGatherStateFrameIndex = LumenScreenProbeGather::GetStateFrameIndex(View.ViewState);
 			PassParameters->ShortRangeAOViewMin = ShortRangeAOViewMin;
 			PassParameters->ShortRangeAOViewSize = ShortRangeAOViewSize;
-
-			const FVector2D ViewportUVToHZBBufferUV(
-				float(View.ViewRect.Width()) / float(2 * View.HZBMipmap0Size.X),
-				float(View.ViewRect.Height()) / float(2 * View.HZBMipmap0Size.Y)
-			);
-
-			PassParameters->HZBUvFactorAndInvFactor = FVector4f(
-				ViewportUVToHZBBufferUV.X,
-				ViewportUVToHZBBufferUV.Y,
-				1.0f / ViewportUVToHZBBufferUV.X,
-				1.0f / ViewportUVToHZBBufferUV.Y);
-
-			PassParameters->FurthestHZBTexture = View.HZB;
-			PassParameters->FurthestHZBTextureSampler = TStaticSamplerState<SF_Point>::GetRHI();
+			PassParameters->HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::FurthestHZB);
 			PassParameters->SlopeCompareToleranceScale = GLumenShortRangeAOSlopeCompareToleranceScale;
 
 			if (bNeedTraceHairScreen)

@@ -231,24 +231,12 @@ void SetupCommonScreenSpaceRayParameters(
 			(0.5f * View.ViewRect.Height() - 0.5f) / float(PrevSceneColor.SceneColor->Desc.Extent.Y));
 	}
 
-	OutParameters->FurthestHZBTexture = View.HZB;
-	OutParameters->FurthestHZBTextureSampler = TStaticSamplerState<SF_Point>::GetRHI();
+	OutParameters->HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::FurthestHZB);
 	OutParameters->ColorTexture = PrevSceneColor.SceneColor;
 	OutParameters->ColorTextureSampler = TStaticSamplerState<SF_Point>::GetRHI();
 
 	OutParameters->AlphaTexture = PrevSceneColor.SceneAlpha;
 	OutParameters->AlphaTextureSampler = TStaticSamplerState<SF_Point>::GetRHI();
-
-	const FVector2D ViewportUVToHZBBufferUV(
-		float(View.ViewRect.Width()) / float(2 * View.HZBMipmap0Size.X),
-		float(View.ViewRect.Height()) / float(2 * View.HZBMipmap0Size.Y)
-	);
-
-	OutParameters->HZBUvFactorAndInvFactor = FVector4f(
-		ViewportUVToHZBBufferUV.X,
-		ViewportUVToHZBBufferUV.Y,
-		1.0f / ViewportUVToHZBBufferUV.X,
-		1.0f / ViewportUVToHZBBufferUV.Y);
 
 	OutParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 
@@ -350,15 +338,13 @@ BEGIN_SHADER_PARAMETER_STRUCT(FSSRCommonParameters, )
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FSSRPassCommonParameters, )
-	SHADER_PARAMETER(FVector4f, HZBUvFactorAndInvFactor)
 	SHADER_PARAMETER(FVector4f, PrevScreenPositionScaleBias)
 	SHADER_PARAMETER(float, PrevSceneColorPreExposureCorrection)
 	SHADER_PARAMETER(uint32, ShouldReflectOnlyWater)
 	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, SceneColor)
 	SHADER_PARAMETER_SAMPLER(SamplerState, SceneColorSampler)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HZB)
-	SHADER_PARAMETER_SAMPLER(SamplerState, HZBSampler)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, ScreenSpaceRayTracingDebugOutput)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
 END_SHADER_PARAMETER_STRUCT()
 
 enum class ELightingTerm
@@ -390,7 +376,6 @@ class FSSRTPrevFrameReductionCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(FVector4f, PrevBufferBilinearUVMinMax)
 		SHADER_PARAMETER(FVector4f, PrevScreenPositionScaleBias)
-		SHADER_PARAMETER(FVector2f, ViewportUVToHZBBufferUV)
 		SHADER_PARAMETER(FVector2f, ReducedSceneColorSize)
 		SHADER_PARAMETER(FVector2f, ReducedSceneColorTexelSize)
 		SHADER_PARAMETER(FVector2f, HigherMipBufferBilinearMax)
@@ -410,11 +395,9 @@ class FSSRTPrevFrameReductionCS : public FGlobalShader
 		SHADER_PARAMETER_SAMPLER(SamplerState, HigherMipTextureSampler)
 		SHADER_PARAMETER_SAMPLER(SamplerState, HigherAlphaMipTextureSampler)
 
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, FurthestHZBTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, FurthestHZBTextureSampler)
-
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
 
 		SHADER_PARAMETER_RDG_TEXTURE_UAV_ARRAY(RWTexture2D<float4>, ReducedSceneColorOutput, [3])
 		SHADER_PARAMETER_RDG_TEXTURE_UAV_ARRAY(RWTexture2D<float>, ReducedSceneAlphaOutput, [3])
@@ -432,16 +415,8 @@ class FSSRTDiffuseTileClassificationCS : public FGlobalShader
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER(FVector2f, SamplePixelToHZBUV)
-
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ClosestHZBTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, ClosestHZBTextureSampler)
-
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, FurthestHZBTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, FurthestHZBTextureSampler)
-
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-
+		SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSSRTTileClassificationParameters, TileClassificationParameters)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float>, TileClassificationBufferOutput)
 
@@ -774,9 +749,6 @@ FPrevSceneColorMip ReducePrevSceneColorMip(
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "SSGI SceneColorReduction");
 
-	FRDGTexture* FurthestHZBTexture = View.HZB;
-	FRDGTexture* ClosestHZBTexture = View.ClosestHZB;
-
 	// Number of mip skipped at the begining of the mip chain.
 	const int32 DownSamplingMip = 1;
 
@@ -923,12 +895,7 @@ FPrevSceneColorMip ReducePrevSceneColorMip(
 			(0.5f * View.ViewRect.Width() - 0.5f) / float(PrevSceneColorMip.SceneColor->Desc.Extent.X),
 			(0.5f * View.ViewRect.Height() - 0.5f) / float(PrevSceneColorMip.SceneColor->Desc.Extent.Y));
 
-		PassParameters->ViewportUVToHZBBufferUV = FVector2f(
-			float(View.ViewRect.Width()) / float(2 * View.HZBMipmap0Size.X),
-			float(View.ViewRect.Height()) / float(2 * View.HZBMipmap0Size.Y));
-
-		PassParameters->FurthestHZBTexture = FurthestHZBTexture;
-		PassParameters->FurthestHZBTextureSampler = TStaticSamplerState<SF_Point>::GetRHI();
+		PassParameters->HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::FurthestHZB);
 
 		for (int32 MipLevel = 0; MipLevel < PassParameters->ReducedSceneColorOutput.Num(); MipLevel++)
 		{
@@ -965,9 +932,6 @@ FSSRTTileClassificationParameters RenderHorizonTileClassification(
 {
 	FIntPoint SceneTexturesExtent = SceneTextures.SceneDepthTexture->Desc.Extent;
 
-	FRDGTextureRef FurthestHZBTexture = View.HZB;
-	FRDGTextureRef ClosestHZBTexture = View.ClosestHZB;
-
 	FSSRTTileClassificationParameters ClassificationParameters;
 	{
 		FRDGBufferRef TileClassificationBuffer;
@@ -988,18 +952,8 @@ FSSRTTileClassificationParameters RenderHorizonTileClassification(
 		FIntPoint ThreadCount = ClassificationParameters.TileBufferExtent;
 
 		FSSRTDiffuseTileClassificationCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSSRTDiffuseTileClassificationCS::FParameters>();
-		PassParameters->SamplePixelToHZBUV = FVector2f(
-			0.5f / float(FurthestHZBTexture->Desc.Extent.X),
-			0.5f / float(FurthestHZBTexture->Desc.Extent.Y));
-
-		PassParameters->FurthestHZBTexture = FurthestHZBTexture;
-		PassParameters->FurthestHZBTextureSampler = TStaticSamplerState<SF_Point>::GetRHI();
-
-		PassParameters->ClosestHZBTexture = ClosestHZBTexture;
-		PassParameters->ClosestHZBTextureSampler = TStaticSamplerState<SF_Point>::GetRHI();
-
+		PassParameters->HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::All);
 		PassParameters->View = View.ViewUniformBuffer;
-
 		PassParameters->TileClassificationParameters = ClassificationParameters;
 		PassParameters->TileClassificationBufferOutput = GraphBuilder.CreateUAV(TileClassificationBuffer);
 
@@ -1157,16 +1111,6 @@ void RenderScreenSpaceReflections(
 	auto SetSSRParameters = [&](auto* PassParameters)
 	{
 		{
-			const FVector2D HZBUvFactor(
-				float(View.ViewRect.Width()) / float(2 * View.HZBMipmap0Size.X),
-				float(View.ViewRect.Height()) / float(2 * View.HZBMipmap0Size.Y));
-			PassParameters->HZBUvFactorAndInvFactor = FVector4f(
-				HZBUvFactor.X,
-				HZBUvFactor.Y,
-				1.0f / HZBUvFactor.X,
-				1.0f / HZBUvFactor.Y);
-		}
-		{
 			FIntPoint ViewportOffset = View.ViewRect.Min;
 			FIntPoint ViewportExtent = View.ViewRect.Size();
 			FIntPoint BufferSize = SceneTextures.SceneDepthTexture->Desc.Extent;
@@ -1204,8 +1148,7 @@ void RenderScreenSpaceReflections(
 		PassParameters->SceneColor = InputColor;
 		PassParameters->SceneColorSampler = GSSRHalfResSceneColor ? TStaticSamplerState<SF_Bilinear>::GetRHI() : TStaticSamplerState<SF_Point>::GetRHI();
 		
-		PassParameters->HZB = View.HZB;
-		PassParameters->HZBSampler = TStaticSamplerState<SF_Point>::GetRHI();
+		PassParameters->HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::FurthestHZB);
 	};
 
 	const int32 CVarSSRComputeValue = CVarSSRCompute.GetValueOnRenderThread();

@@ -7,6 +7,7 @@
 #include "../ShadowRendering.h"
 #include "RenderGraphUtils.h"
 #include "ScreenPass.h"
+#include "HZB.h"
 
 // Stencil value used to tag first person pixels in downsampled depth-stencil buffer.
 static const uint8 FirstPersonSelfShadowStencilRef = 1u;
@@ -105,15 +106,12 @@ class FFirstPersonSelfShadowTracingPS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)		
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTextures)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FDeferredLightUniformStruct, DeferredLight)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, DownsampledInputsTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, DownsampledDepthTexture)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ClosestHZBTexture)
-		SHADER_PARAMETER(FVector2f, HZBBaseTexelSize)
-		SHADER_PARAMETER(FVector4f, HZBUVToScreenUVScaleBias)
-		SHADER_PARAMETER(FVector4f, HZBUvFactorAndInvFactor)
 		SHADER_PARAMETER(float, HZBMaxTraceDistance)
 		SHADER_PARAMETER(float, HZBMaxIterations)
 		SHADER_PARAMETER(float, HZBRelativeDepthThickness)
@@ -311,21 +309,14 @@ void RenderFirstPersonSelfShadow(FRDGBuilder& GraphBuilder, const TArray<FViewIn
 
 		// Trace screen space rays
 		{
-			check(View.ClosestHZB && HasBeenProduced(View.ClosestHZB));
-			const FVector2D HZBUvFactor(float(View.ViewRect.Width()) / float(2 * View.HZBMipmap0Size.X), float(View.ViewRect.Height()) / float(2 * View.HZBMipmap0Size.Y));
-			const FVector4f ScreenPositionScaleBias = View.GetScreenPositionScaleBias(View.GetSceneTextures().Config.Extent, View.ViewRect);
-			const FVector2f HZBUVToScreenUVScale = FVector2f(1.0f / HZBUvFactor.X, 1.0f / HZBUvFactor.Y) * FVector2f(2.0f, -2.0f) * FVector2f(ScreenPositionScaleBias.X, ScreenPositionScaleBias.Y);
-			const FVector2f HZBUVToScreenUVBias = FVector2f(-1.0f, 1.0f) * FVector2f(ScreenPositionScaleBias.X, ScreenPositionScaleBias.Y) + FVector2f(ScreenPositionScaleBias.W, ScreenPositionScaleBias.Z);
+			check(IsHZBValid(View, EHZBType::ClosestHZB, true /*bCheckedIfProduced*/));
 
 			FFirstPersonSelfShadowTracingPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FFirstPersonSelfShadowTracingPS::FParameters>();
 			PassParameters->View = View.ViewUniformBuffer;
 			PassParameters->SceneTextures = Inputs.SceneTextures->UniformBuffer;
 			PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 			PassParameters->DeferredLight = DeferredLightUniformBuffer;
-			PassParameters->ClosestHZBTexture = View.ClosestHZB;
-			PassParameters->HZBBaseTexelSize = FVector2f(1.0f / View.ClosestHZB->Desc.Extent.X, 1.0f / View.ClosestHZB->Desc.Extent.Y);
-			PassParameters->HZBUVToScreenUVScaleBias = FVector4f(HZBUVToScreenUVScale, HZBUVToScreenUVBias);
-			PassParameters->HZBUvFactorAndInvFactor = FVector4f(HZBUvFactor.X, HZBUvFactor.Y, 1.0f / HZBUvFactor.X, 1.0f / HZBUvFactor.Y);
+			PassParameters->HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::ClosestHZB);
 			PassParameters->HZBMaxTraceDistance = FMath::Max(0.0f, CVarFirstPersonSelfShadowMaxTraceDistance.GetValueOnRenderThread());
 			PassParameters->HZBMaxIterations = FMath::Max(1.0f, CVarFirstPersonSelfShadowsMaxIterations.GetValueOnRenderThread());
 			PassParameters->HZBRelativeDepthThickness = FMath::Max(UE_SMALL_NUMBER, CVarFirstPersonSelfShadowsRelativeDepthThickness.GetValueOnRenderThread());

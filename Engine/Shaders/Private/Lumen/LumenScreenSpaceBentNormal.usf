@@ -8,6 +8,7 @@
 #include "../BlueNoise.ush"
 #include "../ShadingModelsSampling.ush"
 #include "../SceneTextureParameters.ush"
+#include "../HZB.ush"
 #define IS_SSGI_SHADER 1
 #include "LumenScreenTracing.ush"
 #include "LumenHairTracing.ush"
@@ -32,9 +33,6 @@
 float SlopeCompareToleranceScale;
 float MaxScreenTraceFraction;
 
-Texture2D FurthestHZBTexture;
-#define FurthestHZBTextureSampler GlobalPointClampedSampler
-float4 HZBUvFactorAndInvFactor;
 uint2 ShortRangeAOViewMin;
 uint2 ShortRangeAOViewSize;
 

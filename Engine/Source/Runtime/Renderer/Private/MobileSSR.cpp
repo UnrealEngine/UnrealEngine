@@ -57,11 +57,10 @@ EMobileSSRQuality ActiveMobileSSRQuality(const FViewInfo& View, bool bHasVelocit
 
 void SetupMobileSSRParameters(FRDGBuilder& GraphBuilder,const FViewInfo& View, FMobileScreenSpaceReflectionParams& Params)
 {
-	if (!IsMobileSSREnabled(View) || !View.PrevViewInfo.TemporalAAHistory.RT[0] || !(View.HZB || View.PrevViewInfo.HZB))
+	if (!IsMobileSSREnabled(View) || !View.PrevViewInfo.TemporalAAHistory.RT[0] || !(IsHZBValid(View, EHZBType::FurthestHZB) || IsPreviousHZBValid(View, EHZBType::FurthestHZB)))
 	{
 		const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
-		Params.HZB = SystemTextures.Black;
-		Params.HZBSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+		Params.HZBParameters = GetDummyHZBParameters(GraphBuilder);
 		Params.SceneColor = GraphBuilder.CreateSRV(FRDGTextureSRVDesc(SystemTextures.Black));
 		Params.SceneColorSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		Params.PrevSceneColorBilinearUVMinMax = FVector4f(0.0f, 0.0f, 1.0f, 1.0f);
@@ -73,22 +72,8 @@ void SetupMobileSSRParameters(FRDGBuilder& GraphBuilder,const FViewInfo& View, F
 		? FRDGTextureSRVDesc::CreateForSlice(SceneColor, View.PrevViewInfo.TemporalAAHistory.OutputSliceIndex)
 		: FRDGTextureSRVDesc(SceneColor));
 	Params.SceneColorSampler = TStaticSamplerState<SF_Point>::GetRHI();
-	FRDGTextureRef HZB = View.HZB ? View.HZB : GraphBuilder.RegisterExternalTexture(View.PrevViewInfo.HZB);
-	Params.HZB = HZB;
-	Params.HZBSampler = TStaticSamplerState<SF_Point>::GetRHI();
 
-	{
-		const FIntPoint HZBMipmap0Size = HZB->Desc.Extent;
-		const FIntRect ViewRect = View.HZB ? View.ViewRect : View.PrevViewInfo.ViewRect;
-		const FVector2D HZBUvFactor(
-			float(ViewRect.Width()) / float(2 * HZBMipmap0Size.X),
-			float(ViewRect.Height()) / float(2 * HZBMipmap0Size.Y));
-		Params.HZBUvFactorAndInvFactor = FVector4f(
-			HZBUvFactor.X,
-			HZBUvFactor.Y,
-			1.0f / HZBUvFactor.X,
-			1.0f / HZBUvFactor.Y);
-	}
+	Params.HZBParameters = GetHZBParameters(GraphBuilder, View, true /*bUsePreviousHZBAsFallback*/);
 
 	{
 		ensure(View.PrevViewInfo.TemporalAAHistory.IsValid());

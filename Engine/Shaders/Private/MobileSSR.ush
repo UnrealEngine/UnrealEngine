@@ -34,7 +34,7 @@ bool MobileSSR(FGBufferData GBuffer, float4 SvPosition, float3 TranslatedWorldPo
 		StepOffset -= 0.5;
 		float3 HitUVz;
 		float Level = 0;
-		bool bHit = RayCast(SSRData.HZB, SSRData.HZBSampler, TranslatedWorldPosition, ReflectionVector, GBuffer.Roughness, GBuffer.Depth,
+		bool bHit = RayCast(SSRData.HZBTexture, SSRData.HZBSampler, TranslatedWorldPosition, ReflectionVector, GBuffer.Roughness, GBuffer.Depth,
 			MOBILE_SSR_STEPS, StepOffset, SSRData.HZBUvFactorAndInvFactor, /*bDebugPrint=*/false, HitUVz, Level);
 
 		BRANCH if(bHit)

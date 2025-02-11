@@ -17,6 +17,7 @@
 #include "LumenScreenTracing.ush"
 #include "LumenHairTracing.ush"
 #include "../SceneTextureParameters.ush"
+#include "../HZB.ush"
 
 #ifndef THREADGROUP_SIZE
 #define THREADGROUP_SIZE 0
@@ -40,10 +41,6 @@ void ClearTracesCS(
 
 float MaxTraceDistance;
 
-Texture2D FurthestHZBTexture;
-#define FurthestHZBTextureSampler GlobalPointClampedSampler
-
-float4 HZBUvFactorAndInvFactor;
 float MaxHierarchicalScreenTraceIterations;
 float RelativeDepthThickness;
 float HistoryDepthTestRelativeThickness;

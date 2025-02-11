@@ -57,14 +57,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMegaLightsParameters, )
 	SHADER_PARAMETER(float, VolumeInverseSquaredLightDistanceBiasScale)
 	SHADER_PARAMETER(float, LightSoftFading)
 	SHADER_PARAMETER(uint32, UseHZBOcclusionTest)
-
-	SHADER_PARAMETER(FVector2f, HZBSize)
-	SHADER_PARAMETER(FVector2f, HZBViewSize)
-	SHADER_PARAMETER(FIntRect, HZBViewRect)
-
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HZBTexture)
-	SHADER_PARAMETER_SAMPLER(SamplerState, HZBSampler)
-
+	SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
 	SHADER_PARAMETER(FIntPoint, VisibleLightHashViewMinInTiles)
 	SHADER_PARAMETER(FIntPoint, VisibleLightHashViewSizeInTiles)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, DownsampledTileMask)

@@ -107,6 +107,7 @@
 #include "../MonteCarlo.ush"
 #include "../SceneTextureParameters.ush"
 #include "../Substrate/Substrate.ush"
+#include "../HZB.ush"
 
 //------------------------------------------------------- PARAMETERS
 
@@ -114,22 +115,14 @@ uint bRejectUncertainRays;
 
 Texture2D<float> ProbeOcclusionDistanceTexture;
 
-Texture2D FurthestHZBTexture;
 Texture2D ColorTexture;
 
 #if SUPPORTS_INDEPENDENT_SAMPLERS
-
-#define FurthestHZBTextureSampler GlobalPointClampedSampler
 #define ColorTextureSampler GlobalPointClampedSampler
-
 #else
-
-SamplerState FurthestHZBTextureSampler;
 SamplerState ColorTextureSampler;
-
 #endif
 
-float4 HZBUvFactorAndInvFactor;
 float4 ColorBufferScaleBias;
 float2 ReducedColorUVMax;
 
