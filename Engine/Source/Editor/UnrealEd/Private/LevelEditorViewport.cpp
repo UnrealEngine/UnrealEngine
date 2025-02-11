@@ -3022,20 +3022,7 @@ void FLevelEditorViewportClient::UpdateViewForLockedActor(float DeltaTime)
 		if (!ViewTransform.IsPlaying())
 		{
 			// Update transform
-			if (Actor->GetAttachParentActor() != NULL)
-			{
-				// Actor is parented, so use the actor to world matrix for translation and rotation information.
-				SetViewLocation(Actor->GetActorLocation());
-				SetViewRotation(Actor->GetActorRotation());
-			}
-			else if (Actor->GetRootComponent() != NULL)
-			{
-				// No attachment, so just use the relative location, so that we don't need to
-				// convert from a quaternion, which loses winding information.
-				SetViewLocation(Actor->GetRootComponent()->GetRelativeLocation());
-				SetViewRotation(Actor->GetRootComponent()->GetRelativeRotation());
-			}
-
+			bool bGotCameraView = false;
 			if (bLockedCameraView)
 			{
 				// If this is a camera actor, then inherit some other settings
@@ -3058,7 +3045,24 @@ void FLevelEditorViewportClient::UpdateViewForLockedActor(float DeltaTime)
 						AspectRatio = ControllingActorViewInfo.AspectRatio;
 						SetViewLocation(ControllingActorViewInfo.Location);
 						SetViewRotation(ControllingActorViewInfo.Rotation);
+						bGotCameraView = true;
 					}
+				}
+			}
+			if (!bGotCameraView)
+			{
+				if (Actor->GetAttachParentActor() != NULL)
+				{
+					// Actor is parented, so use the actor to world matrix for translation and rotation information.
+					SetViewLocation(Actor->GetActorLocation());
+					SetViewRotation(Actor->GetActorRotation());
+				}
+				else if (Actor->GetRootComponent() != NULL)
+				{
+					// No attachment, so just use the relative location, so that we don't need to
+					// convert from a quaternion, which loses winding information.
+					SetViewLocation(Actor->GetRootComponent()->GetRelativeLocation());
+					SetViewRotation(Actor->GetRootComponent()->GetRelativeRotation());
 				}
 			}
 
@@ -4317,11 +4321,47 @@ UTypedElementSelectionSet* FLevelEditorViewportClient::GetMutableSelectionSet() 
 
 void FLevelEditorViewportClient::MoveCameraToLockedActor()
 {
-	// If turned on, move cameras location/rotation to the selected actors
-	if( GetActiveActorLock().IsValid() )
+	// Do a slightly shorter version of the code in UpdateViewForLockedActor where we don't care about
+	// post-process settings.
+	const FLevelViewportActorLock& ActiveLock = ActorLocks.GetLock();
+	AActor* Actor = ActiveLock.GetLockedActor();
+	if (Actor)
 	{
-		SetViewLocation( GetActiveActorLock()->GetActorLocation() );
-		SetViewRotation( GetActiveActorLock()->GetActorRotation() );
+		bool bGotCameraView = false;
+		if (bLockedCameraView)
+		{
+			// If this is a camera actor, then inherit some other settings
+			UActorComponent* const ViewComponent = FindViewComponentForActor(Actor);
+			if (ViewComponent != nullptr)
+			{
+				FMinimalViewInfo ViewInfo;
+				if (ensure(ViewComponent->GetEditorPreviewInfo(0.f, ViewInfo)))
+				{
+					ViewFOV = ControllingActorViewInfo.FOV;
+					AspectRatio = ControllingActorViewInfo.AspectRatio;
+					SetViewLocation(ControllingActorViewInfo.Location);
+					SetViewRotation(ControllingActorViewInfo.Rotation);
+					bGotCameraView = true;
+				}
+			}
+		}
+		if (!bGotCameraView)
+		{
+			if (Actor->GetAttachParentActor() != NULL)
+			{
+				// Actor is parented, so use the actor to world matrix for translation and rotation information.
+				SetViewLocation(Actor->GetActorLocation());
+				SetViewRotation(Actor->GetActorRotation());
+			}
+			else if (Actor->GetRootComponent() != NULL)
+			{
+				// No attachment, so just use the relative location, so that we don't need to
+				// convert from a quaternion, which loses winding information.
+				SetViewLocation(Actor->GetRootComponent()->GetRelativeLocation());
+				SetViewRotation(Actor->GetRootComponent()->GetRelativeRotation());
+			}
+		}
+
 		Invalidate();
 	}
 }
