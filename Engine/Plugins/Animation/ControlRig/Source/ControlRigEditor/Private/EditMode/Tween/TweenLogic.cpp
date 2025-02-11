@@ -20,15 +20,20 @@ static TSharedRef<FControlRigTweenModel> MakeTweenModel(
 	)
 {
 	using FModel = TweeningUtilsEditor::TEditorTweenModel<FControlRigTweenModel>;
+	
+	const FName FeatureName = TEXT("ControlRigTween"); // The key in UTweeningToolsUserSettings from which to look up the preferred function.
+	const TweeningUtilsEditor::ITweenFunction& DefaultFunction = *InFunctions.GetFunction(0); // Use 1st function if no preferred function is in config.
+	
 	TAttribute<TWeakPtr<FCurveEditor>> CurveEditorAttr = TAttribute<TWeakPtr<FCurveEditor>>::CreateLambda([SequencerAttr = InSequencerAttr]
 	{
 		const TSharedPtr<ISequencer> SequencerPin = SequencerAttr.Get().Pin();
 		return GetCurveEditorFromSequencer(SequencerPin);
 	});
-	// TODO UE-240484: Read preferred function from config
+	
 	return MakeShared<FModel>(
-		MoveTemp(CurveEditorAttr),	// TTangentFlatteningTweenProxy arg
-		MoveTemp(InSequencerAttr), InOwningEditMode, *InFunctions.GetFunction(0)
+		FeatureName, InFunctions,										// TUserPreferredTweenProxy
+		MoveTemp(CurveEditorAttr),										// TTangentFlatteningTweenProxy arg
+		MoveTemp(InSequencerAttr), InOwningEditMode, DefaultFunction
 		);
 }
 }

@@ -4,7 +4,6 @@
 
 #include "ContextAwareTweeningModel.h"
 #include "CurveEditor.h"
-#include "CurveEditorToolsUserSettings.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "Math/Abstraction/BuiltInTweenFunctionContainer.h"
@@ -63,28 +62,20 @@ bool FTweenEditorExtension::InitControllers(TSharedRef<FUICommandList> InCommand
 	if (const TSharedPtr<FCurveEditor> CurveEditorPin = WeakCurveEditor.Pin(); ensure(CurveEditorPin))
 	{
 		using namespace TweeningUtilsEditor;
-
-		const ITweenFunction* PreferredFunction = BlendFunctionContainer->FindFunctionByIdentifier(
-			UCurveEditorToolsUserSettings::Get()->GetPreferredTweenFunction()
-			);
-		const ITweenFunction& InitialFunction = PreferredFunction ? *PreferredFunction : *BlendFunctionContainer->GetFunction(0);
+		
+		const FName FeatureName = TEXT("CurveEditorTween"); // The key in UTweeningToolsUserSettings from which to look up the preferred function.
+		const ITweenFunction& DefaultFunction = *BlendFunctionContainer->GetFunction(0); // Use 1st function if no preferred function is in config.
 		
 		using FModel = TEditorTweenModel<FContextAwareTweeningModel>;
 		const TSharedRef<FModel> TweenModel = MakeShared<FModel>(
-			WeakCurveEditor,					// TTangentFlatteningTweenProxy arg
-			WeakCurveEditor, InitialFunction	// FContextAwareTweeningModel args
+			FeatureName, *BlendFunctionContainer,	// TUserPreferredTweenProxy
+			WeakCurveEditor,							// TTangentFlatteningTweenProxy arg
+			WeakCurveEditor, DefaultFunction			// FContextAwareTweeningModel args
 			);
 		TweenControllers.Emplace(TweenModel, InCommandList, BlendFunctionContainer);
-		TweenControllers->ToolbarController.OnTweenFunctionChanged().AddRaw(this, &FTweenEditorExtension::OnTweenFunctionSelected);
 		
 		return true;
 	}
 	return false;
-}
-
-void FTweenEditorExtension::OnTweenFunctionSelected(const TweeningUtilsEditor::ITweenFunction& InFunction) const
-{
-	const FString& FunctionConfigId = BlendFunctionContainer->GetFunctionIdentifier(InFunction);
-	UCurveEditorToolsUserSettings::Get()->SetPreferredTweenFunction(FunctionConfigId);
 }
 }

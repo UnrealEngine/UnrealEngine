@@ -41,9 +41,6 @@ private:
 
 	/** Makes sure that ToolbarController is created. */
 	bool InitControllers(TSharedRef<FUICommandList> InCommandList);
-	
-	/** Invoked when the combo button selects a tween function. */
-	void OnTweenFunctionSelected(const TweeningUtilsEditor::ITweenFunction& InFunction) const;
 };
 }
 
