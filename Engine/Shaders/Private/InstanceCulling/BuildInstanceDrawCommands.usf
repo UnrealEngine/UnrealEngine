@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 // Just used to trigger shader recompiles, guid should be regenerated on merge conflicts
-#pragma message("UESHADERMETADATA_VERSION DC8F4920-57F0-41EF-ACC0-B6643D1D80C7")
+#pragma message("UESHADERMETADATA_VERSION 5F4355AE-A326-40DB-99A4-0666E9076245")
 
 #ifndef ENABLE_PER_INSTANCE_CUSTOM_DATA
 	#define ENABLE_PER_INSTANCE_CUSTOM_DATA 1
@@ -24,6 +24,9 @@
 // Disable the declaration of any templated types so we can use this shader without HLSL 2021. This is necessary because
 // cross-compilation creates bugs with ENABLE_INSTANCE_COMPACTION.
 #define ALLOW_TEMPLATES 0
+
+// Do not use shared samplers as it requires the View uniform buffer, which is not bound for this shader.
+#define USE_HZB_SHARED_SAMPLERS 0
 
 #include "../Common.ush"
 #include "../SceneData.ush"

@@ -2,6 +2,10 @@
 
 #pragma once
 
+#ifndef USE_HZB_SHARED_SAMPLERS
+#define USE_HZB_SHARED_SAMPLERS 1
+#endif
+
 #ifndef USE_HZB_HALF_TYPE
 #define USE_HZB_HALF_TYPE 0
 #endif
@@ -31,7 +35,7 @@ uint bIsHZBValid;
 uint bIsFurthestHZBValid;
 uint bIsClosestHZBValid;
 
-#if SUPPORTS_INDEPENDENT_SAMPLERS
+#if SUPPORTS_INDEPENDENT_SAMPLERS && USE_HZB_SHARED_SAMPLERS
 #define HZBSampler GlobalPointClampedSampler
 #define HZBTextureSampler GlobalPointClampedSampler
 #define FurthestHZBTextureSampler GlobalPointClampedSampler
