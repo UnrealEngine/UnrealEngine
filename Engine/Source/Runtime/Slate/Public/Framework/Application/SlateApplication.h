@@ -119,6 +119,9 @@ class FPopupSupport
 class ISlateInputManager
 {
 public:
+
+	virtual ~ISlateInputManager() = default;
+	
 	virtual int32 GetUserIndexForMouse() const = 0;
 	virtual int32 GetUserIndexForKeyboard() const = 0;
 
