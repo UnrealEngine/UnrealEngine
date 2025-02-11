@@ -286,6 +286,8 @@ enum class EMotionWarpRotationMethod : uint8
 	SlerpWithClampedRate,
 	/** Rotate with a constant rotation rate*/
 	ConstantRate,
+	/** Scale rotation in a way that by the end of the anim notify state the owner's rotation matches the warp target's rotation */
+	Scale,
 };
 
 /** Method used to extract the warp point from the animation */
@@ -365,7 +367,7 @@ public:
 	 * Allow to modify how fast the rotation is warped.
 	 * e.g if the window duration is 2sec and this is 0.5, the target rotation will be reached in 1sec instead of 2sec
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config", meta = (EditCondition = "RotationMethod!=EMotionWarpRotationMethod::ConstantRate && bWarpRotation"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config", meta = (EditCondition = "RotationMethod!=EMotionWarpRotationMethod::ConstantRate && RotationMethod!=EMotionWarpRotationMethod::Scale && bWarpRotation"))
 	float WarpRotationTimeMultiplier = 1.f;
 
 	/** Maximum rotation rate in degrees/sec. Will be the value used in constant rotation rate*/

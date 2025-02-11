@@ -442,6 +442,24 @@ FQuat URootMotionModifier_Warp::WarpRotation(const FTransform& RootMotionDelta, 
 	}
 
 	const FQuat TotalRootMotionRotation = RootMotionTotal.GetRotation();
+
+	if (RotationMethod == EMotionWarpRotationMethod::Scale)
+	{
+		FRotator TotalRotator(TotalRootMotionRotation);
+		FRotator TargetRotator(TargetRotation);
+		const double YawDiff = FMath::FindDeltaAngleDegrees(TotalRotator.Yaw, TargetRotator.Yaw);
+		const double PitchDiff = FMath::FindDeltaAngleDegrees(TotalRotator.Pitch, TargetRotator.Pitch);
+		// To properly compute scale factor target rotation needs to be relative to total rotation.
+		// To avoid cases like 170 & -170 resulting in -1 scale factor rather than 1.11.
+		const double YawScale = FMath::IsNearlyZero(TotalRotator.Yaw) ? 0.0 : (TotalRotator.Yaw + YawDiff) / TotalRotator.Yaw;
+		const double PitchScale = FMath::IsNearlyZero(TotalRotator.Pitch) ? 0.0 : (TotalRotator.Pitch + PitchDiff) / TotalRotator.Pitch;
+		const float MaxRotation = WarpMaxRotationRate * DeltaSeconds;
+		FRotator ScaledDeltaRotation(RootMotionDelta.GetRotation());
+		ScaledDeltaRotation.Yaw = FMath::Clamp(ScaledDeltaRotation.Yaw * YawScale, -MaxRotation, MaxRotation);
+		ScaledDeltaRotation.Pitch = FMath::Clamp(ScaledDeltaRotation.Pitch * PitchScale, -MaxRotation, MaxRotation);
+		return ScaledDeltaRotation.Quaternion();
+	}
+
 	const float TimeRemaining = (EndTime - PreviousPosition) * WarpRotationTimeMultiplier;
 	const float Alpha = FMath::Clamp(DeltaSeconds / TimeRemaining, 0.f, 1.f);
 	FQuat TargetRotThisFrame = FQuat::Slerp(TotalRootMotionRotation, TargetRotation, Alpha);
