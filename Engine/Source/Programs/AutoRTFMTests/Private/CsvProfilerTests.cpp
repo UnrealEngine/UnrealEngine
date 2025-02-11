@@ -82,4 +82,24 @@ TEST_CASE("CsvProfiler")
 		CSV_EVENT(MyTrueCategory, TEXT("HEREWEGO"));
 		CSV_SCOPED_TIMING_STAT(MyTrueCategory, Event);
 	});
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		CSV_CUSTOM_STAT(MyFalseCategory, SomeStat, 42, ECsvCustomStatOp::Max);
+	});
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		CSV_CUSTOM_STAT(MyTrueCategory, SomeStat, 42, ECsvCustomStatOp::Max);
+	});
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		CSV_CUSTOM_STAT_GLOBAL(SomeStat, 42, ECsvCustomStatOp::Max);
+	});
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		CSV_CUSTOM_STAT_GLOBAL(SomeStat, 42, ECsvCustomStatOp::Max);
+	});
 }
