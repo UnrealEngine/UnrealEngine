@@ -6,19 +6,21 @@
 #include "Templates/Requires.h"
 #include "Templates/Identity.h"
 #include "Templates/IsValidVariadicFunctionArg.h"
+#include "Traits/IsCharType.h"
 #include "Traits/IsTEnumAsByte.h"
+#include "Traits/IsTString.h"
 #include "Containers/ContainersFwd.h"
 
 #define UE_CHECK_FORMAT_STRING(Fmt, ...) \
 	do { \
 		namespace UCFS = ::UE::Core::Private::FormatStringSan; \
-		using UCFS_FChecker = decltype(UCFS::GetFmtArgCheckerType(__VA_ARGS__)); \
+		using UCFS_FChecker = decltype(UCFS::GetFmtArgCheckerType(Fmt, ##__VA_ARGS__)); \
 		constexpr UCFS::FResult UCFS_Result = UCFS_FChecker::Check(false, 0, Fmt); \
 		(UCFS::AssertFormatStatus<UCFS_Result.Status, UCFS::TAtArgPos<UCFS_Result.ArgPos>>()); \
 	} while(false);
 
 #define UE_CHECK_FORMAT_STRING_ERR(Err, Fmt, ...) \
-	(decltype(::UE::Core::Private::FormatStringSan::GetFmtArgCheckerType(__VA_ARGS__))::Check(false, 0, Fmt).Status == Err)
+	(decltype(::UE::Core::Private::FormatStringSan::GetFmtArgCheckerType(Fmt, ##__VA_ARGS__))::Check(false, 0, Fmt).Status == Err)
 
 
 #if UE_VALIDATE_FORMAT_STRINGS
@@ -70,24 +72,17 @@ namespace UE::Core::Private
 			int ArgPos{};
 		};
 
-		template <typename T, typename V>
-		inline constexpr bool bIsPointerTo =
-			std::is_pointer_v<T> && std::is_same_v<std::remove_cv_t<std::remove_pointer_t<T>>, V>;
-		template <typename T>
-		inline constexpr bool bIsCharPtr = bIsPointerTo<T, char>;
-		template <typename T>
-		inline constexpr bool bIsTCharPtr = bIsPointerTo<T, TCHAR>;
 		template <typename T>
 		inline constexpr bool TIsFloatOrDouble_V = std::is_same_v<float, T> || std::is_same_v<double, T>;
 
 		template <typename T>
 		inline constexpr bool TIsIntegralEnum_V = std::is_enum_v<T> || TIsTEnumAsByte_V<T>;
 
-		template <typename...>
+		template <typename CharType, typename...>
 		struct TCheckFormatString;
 
-		template <typename... Ts>
-		constexpr TCheckFormatString<std::decay_t<Ts>...> GetFmtArgCheckerType(Ts...);
+		template <typename CharType, typename... Ts>
+		constexpr TCheckFormatString<CharType, std::decay_t<Ts>...> GetFmtArgCheckerType(const CharType*, Ts...);
 
 		template <typename CharType>
 		constexpr bool CharIsDigit(CharType Char)
@@ -117,11 +112,9 @@ namespace UE::Core::Private
 			}
 		}
 
-		template <typename Arg, typename... Args>
-		struct TCheckFormatString<Arg, Args...>
+		template <typename CharType, typename Arg, typename... Args>
+		struct TCheckFormatString<CharType, Arg, Args...>
 		{
-			using CharType = TCHAR;
-
 			static constexpr FResult HandleDynamicLengthSpecifier(int CurArgPos, const CharType* Fmt)
 			{
 				if constexpr (!(std::is_integral_v<Arg> || TIsIntegralEnum_V<Arg>))
@@ -130,12 +123,14 @@ namespace UE::Core::Private
 				}
 				else
 				{
-					return TCheckFormatString<Args...>::Check(true, CurArgPos + 1, Fmt + 1);
+					return TCheckFormatString<CharType, Args...>::Check(true, CurArgPos + 1, Fmt + 1);
 				}
 			}
 
 			static constexpr FResult Check(bool bInsideFormatSpec, int CurArgPos, const CharType* Fmt)
 			{
+				using ArgPointeeType = std::remove_pointer_t<Arg>;
+
 				if (Fmt[0] == (CharType)'\0' && !bInsideFormatSpec)
 				{
 					return {EFormatStringSanStatus::Ok, 0};
@@ -198,104 +193,116 @@ namespace UE::Core::Private
 
 				if (Fmt[0] == (CharType)'l' && Fmt[1] == (CharType)'s')
 				{
-					if constexpr (bIsPointerTo<Arg, UTF8CHAR>)
+					if constexpr (TIsTString_V<Arg>)
 					{
-						return {EFormatStringSanStatus::UTF8NeedsStringCast, CurArgPos};
+						return {EFormatStringSanStatus::LSNeedsDereferencedWideString, CurArgPos};
 					}
-					else if constexpr (std::is_same_v<Arg, FString>)
+					else if constexpr (TIsCharType_V<Arg>)
 					{
-						return {EFormatStringSanStatus::SNeedsDereferencedFString, CurArgPos};
+						return {EFormatStringSanStatus::LSNeedsPtrButGotChar, CurArgPos};
 					}
-					else if constexpr (std::is_same_v<Arg, TCHAR>)
+					else if constexpr (!std::is_pointer_v<Arg> || !TIsCharType_V<ArgPointeeType>)
 					{
-						return {EFormatStringSanStatus::SNeedsTCharPtrArgButGotTCHAR, CurArgPos};
+						return {EFormatStringSanStatus::LSNeedsWideCharPtrArg, CurArgPos};
 					}
-					else if constexpr (!bIsTCharPtr<Arg>)
+					else if constexpr (sizeof(ArgPointeeType) != sizeof(WIDECHAR))
 					{
-						return {EFormatStringSanStatus::SNeedsTCHARPtrArg, CurArgPos};
+						return {(sizeof(CharType) == 1) ? EFormatStringSanStatus::LSNeedsWideCharPtrArgButGotNarrowOnNarrowString : EFormatStringSanStatus::LSNeedsWideCharPtrArgButGotNarrowOnWideString, CurArgPos};
 					}
 					else
 					{
-						return TCheckFormatString<Args...>::Check(false, CurArgPos + 1, Fmt + 2);
+						return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 2);
 					}
 				}
 				else if (Fmt[0] == (CharType)'h' && Fmt[1] == (CharType)'s')
 				{
-					if constexpr (bIsPointerTo<Arg, UTF8CHAR>)
+					if constexpr (TIsTString_V<Arg>)
 					{
-						return {EFormatStringSanStatus::UTF8NeedsStringCastAndS, CurArgPos};
+						return {EFormatStringSanStatus::HSNeedsDereferencedNarrowString, CurArgPos};
 					}
-					else if constexpr (!bIsCharPtr<Arg>)
+					else if constexpr (TIsCharType_V<Arg>)
 					{
-						return {EFormatStringSanStatus::HSNeedsCharPtrArg, CurArgPos};
+						return {EFormatStringSanStatus::HSNeedsPtrButGotChar, CurArgPos};
+					}
+					else if constexpr (!std::is_pointer_v<Arg> || !TIsCharType_V<ArgPointeeType>)
+					{
+						return {EFormatStringSanStatus::HSNeedsNarrowCharPtrArg, CurArgPos};
+					}
+					else if constexpr (sizeof(ArgPointeeType) != sizeof(ANSICHAR))
+					{
+						return {(sizeof(CharType) == 1) ? EFormatStringSanStatus::HSNeedsNarrowCharPtrArgButGotWideOnNarrowString : EFormatStringSanStatus::HSNeedsNarrowCharPtrArgButGotWideOnWideString, CurArgPos};
 					}
 					else
 					{
-						return TCheckFormatString<Args...>::Check(false, CurArgPos + 1, Fmt + 2);
+						return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 2);
 					}
 				}
 				else if (Fmt[0] == (CharType)'s')
 				{
-					if constexpr (bIsPointerTo<Arg, UTF8CHAR>)
+					if constexpr (TIsTString_V<Arg>)
 					{
-						return {EFormatStringSanStatus::UTF8NeedsStringCast, CurArgPos};
+						return {(sizeof(CharType) == 1) ? EFormatStringSanStatus::SNeedsDereferencedNarrowString : EFormatStringSanStatus::SNeedsDereferencedWideString, CurArgPos};
 					}
-					else if constexpr (std::is_same_v<Arg, FString>)
+					else if constexpr (TIsCharType_V<Arg>)
 					{
-						return {EFormatStringSanStatus::SNeedsDereferencedFString, CurArgPos};
+						return {EFormatStringSanStatus::SNeedsPtrButGotChar, CurArgPos};
 					}
-					else if constexpr (std::is_same_v<Arg, TCHAR>)
+					else if constexpr (!std::is_pointer_v<Arg> || !TIsCharType_V<ArgPointeeType>)
 					{
-						return {EFormatStringSanStatus::SNeedsTCharPtrArgButGotTCHAR, CurArgPos};
+						return {(sizeof(CharType) == 1) ? EFormatStringSanStatus::SNeedsNarrowCharPtrArg : EFormatStringSanStatus::SNeedsWideCharPtrArg, CurArgPos};
 					}
-					else if constexpr (!bIsTCharPtr<Arg>)
+					else if constexpr (sizeof(ArgPointeeType) != sizeof(CharType))
 					{
-						return {EFormatStringSanStatus::SNeedsTCHARPtrArg, CurArgPos};
+						return {(sizeof(CharType) == 1) ? EFormatStringSanStatus::SNeedsNarrowCharPtrArgButGotWide : EFormatStringSanStatus::SNeedsWideCharPtrArgButGotNarrow, CurArgPos};
 					}
 					else
 					{
-						return TCheckFormatString<Args...>::Check(false, CurArgPos + 1, Fmt + 1);
+						return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 1);
 					}
 				}
 				else if (Fmt[0] == (CharType)'S')
 				{
-					using OtherCharType = std::conditional_t<std::is_same_v<TCHAR, ANSICHAR>, WIDECHAR, ANSICHAR>;
-					if constexpr (!bIsPointerTo<Arg, OtherCharType>)
+					if constexpr (TIsTString_V<Arg>)
 					{
-						if constexpr(std::is_same_v<OtherCharType, ANSICHAR>)
-						{
-							return {EFormatStringSanStatus::CapitalSNeedsCharPtr, CurArgPos};
-						}
-						else if constexpr(std::is_same_v<OtherCharType, WIDECHAR>)
-						{
-							return {EFormatStringSanStatus::CapitalSNeedsTCHARPtr, CurArgPos};
-						}
+						return {(sizeof(CharType) == 1) ? EFormatStringSanStatus::CapitalSNeedsDereferencedWideString : EFormatStringSanStatus::CapitalSNeedsDereferencedNarrowString, CurArgPos};
+					}
+					else if constexpr (TIsCharType_V<Arg>)
+					{
+						return {EFormatStringSanStatus::CapitalSNeedsPtrButGotChar, CurArgPos};
+					}
+					else if constexpr (!std::is_pointer_v<Arg> || !TIsCharType_V<ArgPointeeType>)
+					{
+						return {(sizeof(CharType) == 1) ? EFormatStringSanStatus::CapitalSNeedsWideCharPtrArg : EFormatStringSanStatus::CapitalSNeedsNarrowCharPtrArg, CurArgPos};
+					}
+					else if constexpr (sizeof(ArgPointeeType) == sizeof(CharType))
+					{
+						return {(sizeof(CharType) == 1) ? EFormatStringSanStatus::CapitalSNeedsWideCharPtrArgButGotNarrow : EFormatStringSanStatus::CapitalSNeedsNarrowCharPtrArgButGotWide, CurArgPos};
 					}
 					else
 					{
-						return TCheckFormatString<Args...>::Check(false, CurArgPos + 1, Fmt + 1);
+						return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 1);
 					}
 				}
 
 				switch (Fmt[0])
 				{
 				case (CharType)'%':
-					return TCheckFormatString<Arg, Args...>::Check(false, CurArgPos, Fmt + 1);
+					return TCheckFormatString<CharType, Arg, Args...>::Check(false, CurArgPos, Fmt + 1);
 				case (CharType)'c':
-					if constexpr (!(std::is_integral_v<Arg> && sizeof(Arg) <= sizeof(int)))
+					if constexpr (!std::is_same_v<Arg, UTF8CHAR> && !(std::is_integral_v<Arg> && sizeof(Arg) <= sizeof(int)))
 					{
-						return {EFormatStringSanStatus::CNeedsTCHARArg, CurArgPos};
+						return {(sizeof(CharType) == 1) ? EFormatStringSanStatus::CNeedsCharArgOnNarrowString : EFormatStringSanStatus::CNeedsCharArgOnWideString, CurArgPos};
 					}
 					else
 					{
-						return TCheckFormatString<Args...>::Check(false, CurArgPos + 1, Fmt + 1);
+						return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 1);
 					}
 				case (CharType)'d':
 				case (CharType)'i':
 				case (CharType)'X':
 				case (CharType)'x':
 				case (CharType)'u':
-					if constexpr (bIsTCharPtr<Arg>)
+					if constexpr (std::is_pointer_v<Arg> && TIsCharType_V<ArgPointeeType>)
 					{
 						return {EFormatStringSanStatus::DNeedsIntegerArg, CurArgPos};
 					}
@@ -305,7 +312,7 @@ namespace UE::Core::Private
 					}
 					else
 					{
-						return TCheckFormatString<Args...>::Check(false, CurArgPos + 1, Fmt + 1);
+						return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 1);
 					}
 				case (CharType)'z':
 					if (!CharIsIntegerFormatSpecifier(Fmt[1]))
@@ -318,7 +325,7 @@ namespace UE::Core::Private
 					}
 					else
 					{
-						return TCheckFormatString<Args...>::Check(false, CurArgPos + 1, Fmt + 1);
+						return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 1);
 					}
 				case (CharType)'p':
 					if constexpr (!std::is_pointer_v<Arg>)
@@ -327,7 +334,7 @@ namespace UE::Core::Private
 					}
 					else
 					{
-						return TCheckFormatString<Args...>::Check(false, CurArgPos + 1, Fmt + 1);
+						return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 1);
 					}
 				case (CharType)'I':
 					if (!(Fmt[1] == (CharType)'6' && Fmt[2] == (CharType)'4'))
@@ -344,7 +351,7 @@ namespace UE::Core::Private
 					}
 					else
 					{
-						return TCheckFormatString<Args...>::Check(false, CurArgPos + 1, Fmt + 4);
+						return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 4);
 					}
 
 				case (CharType)'l':
@@ -356,7 +363,7 @@ namespace UE::Core::Private
 						}
 						else
 						{
-							return TCheckFormatString<Args...>::Check(false, CurArgPos + 1, Fmt + 2);
+							return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 2);
 						}
 					}
 					else if (Fmt[1] == (CharType)'f')
@@ -367,7 +374,7 @@ namespace UE::Core::Private
 						}
 						else
 						{
-							return TCheckFormatString<Args...>::Check(false, CurArgPos + 1, Fmt + 2);
+							return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 2);
 						}
 					}
 					else if (Fmt[1] != (CharType)'l')
@@ -384,7 +391,7 @@ namespace UE::Core::Private
 					}
 					else
 					{
-						return TCheckFormatString<Args...>::Check(false, CurArgPos + 1, Fmt + 3);
+						return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 3);
 					}
 
 				case (CharType)'h':
@@ -394,7 +401,7 @@ namespace UE::Core::Private
 						{
 							return {EFormatStringSanStatus::HNeedsIntegerArg, CurArgPos};
 						}
-						return TCheckFormatString<Args...>::Check(false, CurArgPos + 1, Fmt + 2);
+						return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 2);
 					}
 					else if (Fmt[1] != (CharType)'h')
 					{
@@ -410,7 +417,7 @@ namespace UE::Core::Private
 					}
 					else
 					{
-						return TCheckFormatString<Args...>::Check(false, CurArgPos + 1, Fmt + 3);
+						return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 3);
 					}
 
 				case (CharType)'f':
@@ -422,7 +429,7 @@ namespace UE::Core::Private
 					}
 					else
 					{
-						return TCheckFormatString<Args...>::Check(false, CurArgPos + 1, Fmt + 1);
+						return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 1);
 					}
 
 				case (CharType)' ':
@@ -434,11 +441,9 @@ namespace UE::Core::Private
 			}
 		};
 
-		template <>
-		struct TCheckFormatString<>
+		template <typename CharType>
+		struct TCheckFormatString<CharType>
 		{
-			using CharType = TCHAR;
-
 			static constexpr FResult Check(bool bInsideFormatSpec, int CurArgPos, const CharType* Fmt)
 			{
 				if (bInsideFormatSpec)
@@ -482,9 +487,7 @@ namespace UE::Core::Private
 			consteval TCheckedFormatStringPrivate(const CharType (&Fmt)[N])
 				: FormatString{Fmt}
 			{
-				if constexpr (std::is_convertible_v<const CharType*, const TCHAR*>)
-				{
-					using Checker = TCheckFormatString<std::decay_t<ArgTypes>...>;
+				using Checker = TCheckFormatString<CharType, std::decay_t<ArgTypes>...>;
 					FResult Result = Checker::Check(false, 0, Fmt);
 
 					switch (Result.Status)
@@ -497,11 +500,6 @@ namespace UE::Core::Private
 						#undef X
 					}
 				}
-				else
-				{
-					// not supported yet
-				}
-			}
 
 			void PRINTF_FORMAT_STRING_ERROR(const char*)
 			{

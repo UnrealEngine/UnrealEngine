@@ -4,6 +4,7 @@
 
 #include "Misc/Build.h"
 #include "Misc/LargeWorldCoordinates.h"
+#include <type_traits>
 
 // define all other platforms to be zero
 //@port Define the platform here to be zero when compiling for other platforms
@@ -1202,15 +1203,76 @@ namespace TypeTests
 	#define TEXT(x) TEXT_PASTE(x)
 #endif
 
+// UE_UTF8TEXT_IS_CONSTEXPR is only enabled because FormatStringSanTests.cpp needs to use UTF8TEXT in static_asserts.
+// It is not enabled in general because of a concern for compile times and PDB sizes.  This can be removed when we can guarantee C++20 and
+// when UTF8CHAR == char8_t and UTF8TEXT simply prepends u8 to the literal.
+#if WITH_LOW_LEVEL_TESTS && defined(__cpp_nontype_template_args)
+	#ifdef __clang__
+		// Clang supports the necessary language features to support this in C++20, but hasn't updated the version
+		// number of the feature test macro due to unrelated deficiencies, so we just assume we can enable it under C++20 in general:
+		//
+		// https://github.com/llvm/llvm-project/issues/54297#issuecomment-1408671519
+		#define UE_UTF8TEXT_IS_CONSTEXPR (__cplusplus >= 202002L)
+	#else
+		#define UE_UTF8TEXT_IS_CONSTEXPR (__cpp_nontype_template_args >= 201911L)
+	#endif
+#else
+	#define UE_UTF8TEXT_IS_CONSTEXPR 0
+#endif
+
 namespace UE::Core::Private
 {
+#if UE_UTF8TEXT_IS_CONSTEXPR
+	template <SIZE_T N = 1>
+	struct TUtf8StringLiteral
+	{
+#if defined(__cpp_char8_t)
+		using Utf8CharLiteralType = char8_t;
+#else
+		using Utf8CharLiteralType = char;
+#endif
+
+		constexpr TUtf8StringLiteral(const Utf8CharLiteralType(&InArray)[N])
+		{
+			for (SIZE_T Index = 0; Index != N; ++Index)
+			{
+				Array[Index] = (UTF8CHAR)InArray[Index];
+			}
+		}
+
+		constexpr TUtf8StringLiteral(unsigned long long Val)
+		{
+			Array[0] = (UTF8CHAR)Val;
+		}
+
+		UTF8CHAR Array[N];
+	};
+
+	template <typename ArgType, TUtf8StringLiteral Literal, typename ArraySelector = void>
+	struct TUtf8StringLiteralStatic
+	{
+		static constexpr auto StaticLiteral = Literal;
+		static constexpr const auto& Value = Literal.Array;
+	};
+	template <typename ArgType, TUtf8StringLiteral Literal>
+	struct TUtf8StringLiteralStatic<ArgType, Literal, std::enable_if_t<!std::is_array_v<std::remove_reference_t<ArgType>>>>
+	{
+		static constexpr auto StaticLiteral = Literal;
+		static constexpr auto Value = Literal.Array[0];
+	};
+
+	#define UTF8TEXT(x) (UE::Core::Private::TUtf8StringLiteralStatic<decltype(x), UTF8TEXT_PASTE(x)>::Value)
+#else
 	// Can't be constexpr because it involves casts
 	template <SIZE_T N>
 	FORCEINLINE auto ToUTF8Literal(const char(&Array)[N]) -> const UTF8CHAR(&)[N]
 	{
 		return (const UTF8CHAR(&)[N])Array;
 	}
-
+	FORCEINLINE constexpr UTF8CHAR ToUTF8Literal(unsigned long long Ch)
+	{
+		return (UTF8CHAR)Ch;
+	}
 #if defined(__cpp_char8_t)
 	// Can't be constexpr because it involves casts
 	template <SIZE_T N>
@@ -1220,10 +1282,8 @@ namespace UE::Core::Private
 	}
 #endif
 
-	FORCEINLINE constexpr UTF8CHAR ToUTF8Literal(unsigned long long Ch)
-	{
-		return (UTF8CHAR)Ch;
-	}
+	#define UTF8TEXT(x) (UE::Core::Private::ToUTF8Literal(UTF8TEXT_PASTE(x)))
+#endif
 
 	template <typename CharType>
 	void CharTextStaticAssert()
@@ -1232,7 +1292,6 @@ namespace UE::Core::Private
 	}
 }
 
-#define UTF8TEXT(x) (UE::Core::Private::ToUTF8Literal(UTF8TEXT_PASTE(x)))
 #define UTF16TEXT(x) UTF16TEXT_PASTE(x)
 #define WIDETEXT(str) WIDETEXT_PASTE(str)
 
