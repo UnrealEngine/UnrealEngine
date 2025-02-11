@@ -488,7 +488,7 @@ static bool PatchHlslWithReorderedIOVariables(
 
 	// Parse variable names from SPIR-V input
 	TArray<FString> Variables, ParsingErrors;
-	if (!FindEntryPointParameters(OriginalShaderSource, OriginalEntryPoint, StageVariablesStorageClass, Variables, ParsingErrors))
+	if (!FindEntryPointParameters(OriginalShaderSource, OriginalEntryPoint, StageVariablesStorageClass, {}, Variables, ParsingErrors))
 	{
 		for (FString& Error : ParsingErrors)
 		{

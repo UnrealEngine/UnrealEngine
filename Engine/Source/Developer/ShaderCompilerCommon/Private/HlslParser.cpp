@@ -14,6 +14,7 @@ namespace CrossCompiler
 	EParseResult ParseStructDeclaration(FHlslParser& Parser, FSymbolScope* SymbolScope, FLinearAllocator* Allocator, AST::FTypeSpecifier** OutTypeSpecifier);
 	EParseResult TryParseAttribute(FHlslParser& Parser, FLinearAllocator* Allocator, AST::FAttribute** OutAttribute);
 	EParseResult ParseFunctionDeclaration(FHlslParser& Parser, FLinearAllocator* Allocator, TLinearArray<AST::FAttribute*>& Attributes, AST::FNode** OutFunction);
+	EParseResult TryTranslationUnit(FHlslParser& Parser, FLinearAllocator* Allocator, AST::FNode** OutNode);
 
 	typedef EParseResult(*TTryRule)(class FHlslParser& Scanner, FLinearAllocator* Allocator, AST::FNode** OutStatement);
 	struct FRulePair
@@ -341,7 +342,8 @@ namespace CrossCompiler
 				{
 					if (Scanner.MatchToken(EHlslToken::Equal))
 					{
-						const bool bAllowInitializerList = false;
+						// Setting to true allows declaration of global arrays of textures / buffers
+						const bool bAllowInitializerList = true;
 						if (ParseInitializer(Scanner, SymbolScope, bAllowInitializerList, Allocator, &Declaration->Initializer) != EParseResult::Matched)
 						{
 							Scanner.SourceError(TEXT("Invalid initializer\n"));
@@ -686,6 +688,13 @@ namespace CrossCompiler
 
 						DeclaratorList->Declarations.Add(Declaration);
 						*OutDeclaratorList = DeclaratorList;
+
+						// Adding variable declarations to symbols defined within specific namespace
+						if (SymbolScope && SymbolScope->Name != nullptr)
+						{
+							SymbolScope->Symbols.Add(IdentifierToken->String);
+						}
+
 						return EParseResult::Matched;
 					}
 				}
@@ -1302,6 +1311,38 @@ Done:
 		return TryStatementRules(Parser, Allocator, OutStatement);
 	}
 
+	EParseResult ParseNamespaceBlock(FHlslParser& Parser, FLinearAllocator* Allocator, AST::FNode** OutStatement)
+	{
+		const FHlslToken* Token = Parser.Scanner.PeekToken();
+		const FHlslToken* Token1 = Parser.Scanner.PeekToken(1);
+		const FHlslToken* Token2 = Parser.Scanner.PeekToken(2);
+
+		if (Token && Token->Token == EHlslToken::Namespace && 
+			Token1 && Token1->Token == EHlslToken::Identifier && 
+			Token2 && Token2->Token == EHlslToken::LeftBrace)
+		{
+			FCreateSymbolScope NamespaceSymbolScope(Allocator, &Parser.CurrentScope);
+			Parser.CurrentScope->Name = *(Token1->String);
+
+			check(Parser.Scanner.MatchToken(EHlslToken::Namespace));
+			check(Parser.Scanner.MatchToken(EHlslToken::Identifier));
+			check(Parser.Scanner.MatchToken(EHlslToken::LeftBrace));
+
+			do
+			{
+				auto Result = TryTranslationUnit(Parser, Allocator, OutStatement);
+				if (Result != EParseResult::Matched)
+				{
+					return ParseResultError();
+				}
+			}while(!Parser.Scanner.MatchToken(EHlslToken::RightBrace));
+
+			return EParseResult::Matched;
+		}
+
+		return EParseResult::NotMatched;
+	}
+	
 	EParseResult ParseStatementBlock(FHlslParser& Parser, FLinearAllocator* Allocator, AST::FNode** OutStatement)
 	{
 		FCreateSymbolScope SymbolScope(Allocator, &Parser.CurrentScope);
@@ -1443,6 +1484,12 @@ Done:
 				FunctionDefinition->Body = (AST::FCompoundStatement*)Body;
 				FunctionDefinition->Prototype = Function;
 				*OutFunction = FunctionDefinition;
+				
+				// Adding function declarations to symbols defined within specific namespace
+				if (Parser.CurrentScope && Parser.CurrentScope->Name != nullptr)
+				{
+					Parser.CurrentScope->Symbols.Add(FunctionDefinition->Prototype->Identifier);
+				}
 			}
 		}
 
@@ -1451,6 +1498,19 @@ Done:
 
 	EParseResult ParseLocalDeclaration(FHlslParser& Parser, FLinearAllocator* Allocator, AST::FNode** OutDeclaration)
 	{
+		// We don't support namespace declarations in Local scopes, only in Global scopes. Local declarations that start with <namespace>:: are not allowed in language syntax
+		const FHlslToken* Token = Parser.Scanner.PeekToken();
+		const FHlslToken* Token2 = Parser.Scanner.PeekToken(1);
+		if (Token && !Token->String.IsEmpty() && Token2 && Token2->Token == EHlslToken::ColonColon)
+		{
+			const FSymbolScope* Namespace = Parser.CurrentScope->GetGlobalScope();
+			Namespace = Namespace->FindNamespace(*Token->String);
+			if (Namespace)
+			{
+				return EParseResult::NotMatched;
+			}
+		}
+
 		AST::FDeclaratorList* List = nullptr;
 		auto Result = ParseGeneralDeclaration(
 			Parser, Parser.CurrentScope, Allocator, &List, 0,
@@ -2079,7 +2139,8 @@ Done:
 		auto* Statement = new(Allocator) AST::FExpressionStatement(Allocator, nullptr, Parser.Scanner.GetCurrentToken()->SourceInfo);
 		if (ParseExpression(Parser.Scanner, Parser.CurrentScope, EEF_ALLOW_ASSIGNMENT, Allocator, &Statement->Expression) == EParseResult::Matched)
 		{
-			if (Parser.Scanner.MatchToken(EHlslToken::Semicolon))
+			// Adding Comma to handle free form expressions that can sometimes be generated from blueprints. We could adjust RulesStatements and swap ParseExpressionStatement there with ParseExpressionList2 but this seems to work as well and less code changes
+			if (Parser.Scanner.MatchToken(EHlslToken::Semicolon) || Parser.Scanner.MatchToken(EHlslToken::Comma))
 			{
 				*OutStatement = Statement;
 				return EParseResult::Matched;
@@ -2262,6 +2323,12 @@ Done:
 		}
 
 		Result = ParseC99PragmaStatement(Parser, Allocator, OutNode);
+		if (Result == EParseResult::Error || Result == EParseResult::Matched)
+		{
+			return Result;
+		}
+
+		Result = ParseNamespaceBlock(Parser, Allocator, OutNode);
 		if (Result == EParseResult::Error || Result == EParseResult::Matched)
 		{
 			return Result;

@@ -298,6 +298,7 @@ namespace CrossCompiler
 		Inline,
 		Typedef,
 		PackOffset,
+		Namespace,
 
 		Identifier,
 		Operator, // HLSL2021

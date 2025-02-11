@@ -239,7 +239,10 @@ struct FRemoveAlgorithm
 		return NewReturnType;
 	}
 
-	CrossCompiler::AST::FFunctionDefinition* CreateNewEntryFunction(CrossCompiler::AST::FCompoundStatement* Body, CrossCompiler::AST::FFullySpecifiedType* ReturnType, TArray<CrossCompiler::AST::FParameterDeclarator*>& Parameters)
+	CrossCompiler::AST::FFunctionDefinition* CreateNewEntryFunction(CrossCompiler::AST::FCompoundStatement* Body, 
+		CrossCompiler::AST::FFullySpecifiedType* ReturnType, 
+		TArray<CrossCompiler::AST::FParameterDeclarator*>& Parameters, 
+		CrossCompiler::TLinearArray<CrossCompiler::AST::FAttribute*>& FunctionAttributes)
 	{
 		using namespace CrossCompiler::AST;
 		// New Entry definition/prototype
@@ -247,6 +250,7 @@ struct FRemoveAlgorithm
 		NewEntryFunction->Prototype = new(Allocator) FFunction(Allocator, SourceInfo);
 		NewEntryFunction->Prototype->Identifier = Allocator->Strdup(*(EntryPoint + TEXT("__OPTIMIZED")));
 		NewEntryFunction->Prototype->ReturnType = ReturnType;
+		NewEntryFunction->Prototype->Attributes = FunctionAttributes;
 		NewEntryFunction->Body = Body;
 		for (auto* Parameter : Parameters)
 		{
@@ -553,7 +557,7 @@ struct FRemoveUnusedOutputs : FRemoveAlgorithm
 		auto* CallInstruction = new(Allocator) CrossCompiler::AST::FExpressionStatement(Allocator, BodyContext.CallExpression, SourceInfo);
 
 		FCompoundStatement* Body = AddStatementsToBody(BodyContext, CallInstruction);
-		FFunctionDefinition* NewEntryFunction = CreateNewEntryFunction(Body, MakeSimpleType(BodyContext.NewReturnStruct->Name), BodyContext.NewFunctionParameters);
+		FFunctionDefinition* NewEntryFunction = CreateNewEntryFunction(Body, MakeSimpleType(BodyContext.NewReturnStruct->Name), BodyContext.NewFunctionParameters, EntryFunction->Prototype->Attributes);
 		EntryPoint = NewEntryFunction->Prototype->Identifier;
 		WriteGeneratedOutCode(NewEntryFunction, BodyContext.NewStructs, GeneratedCode);
 		bSuccess = true;
@@ -1033,7 +1037,7 @@ struct FRemoveUnusedInputs : FRemoveAlgorithm
 			BodyContext.NewFunctionParameters.Add(Declarator);
 		}
 
-		FFunctionDefinition* NewEntryFunction = CreateNewEntryFunction(Body, EntryFunction->Prototype->ReturnType, BodyContext.NewFunctionParameters);
+		FFunctionDefinition* NewEntryFunction = CreateNewEntryFunction(Body, EntryFunction->Prototype->ReturnType, BodyContext.NewFunctionParameters, EntryFunction->Prototype->Attributes);
 		NewEntryFunction->Prototype->ReturnSemantic = EntryFunction->Prototype->ReturnSemantic;
 
 		WriteGeneratedInCode(NewEntryFunction, BodyContext.NewStructs, GeneratedCode);
@@ -1619,6 +1623,7 @@ bool FindEntryPointParameters(
 	const FString& InSourceCode,
 	const FString& InEntryPoint,
 	EShaderParameterStorageClass ParameterStorageClass,
+	TConstArrayView<FScopedDeclarations> InScopedDeclarations,
 	TArray<FString>& OutParameterSemantics,
 	TArray<FString>& OutErrors)
 {
@@ -1632,7 +1637,7 @@ bool FindEntryPointParameters(
 			Data.FindEntryPointParameters(ASTNodes);
 		};
 	CrossCompiler::FCompilerMessages Messages;
-	if (!CrossCompiler::Parser::Parse(InSourceCode, DummyFilename, Messages, {}, ResultCallbackFunction))
+	if (!CrossCompiler::Parser::Parse(InSourceCode, DummyFilename, Messages, InScopedDeclarations, ResultCallbackFunction))
 	{
 		Data.Errors.Add(FString(TEXT("FindEntryPointParameters: Failed to parse HLSL source!")));
 		OutErrors = MoveTemp(Data.Errors);

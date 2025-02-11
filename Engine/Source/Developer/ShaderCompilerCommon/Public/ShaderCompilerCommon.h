@@ -414,6 +414,7 @@ extern SHADERCOMPILERCOMMON_API bool FindEntryPointParameters(
 	const FString& InSourceCode,
 	const FString& InEntryPoint,
 	EShaderParameterStorageClass ParameterStorageClass,
+	TConstArrayView<FScopedDeclarations> InScopedDeclarations,
 	TArray<FString>& OutParameterSemantics,
 	TArray<FString>& OutErrors
 );
