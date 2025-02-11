@@ -28,7 +28,6 @@ fi
 
 if [[ "$*" != *-SkipUBTBuild* && ! -f "$BASE_PATH/../InstalledBuild.txt" ]]; then
   if [ -f "$BASE_PATH/../../Source/Programs/UnrealBuildTool/UnrealBuildTool.csproj" ]; then 
-    echo "Building UBT..."
     "$BASE_PATH/BuildUBT.sh"
 
     if [ $? -ne 0 ]; then
