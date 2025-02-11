@@ -344,6 +344,12 @@ public:
 	virtual void ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const UScriptStruct& Type)> Callback) const = 0;
 
 	/**
+	 * Executes the given callback for each known dynamic column that derives from the base template provided
+	 */
+	template<UE::Editor::DataStorage::TDynamicColumnTemplate DynamicColumnTemplateType>
+	void ForEachDynamicColumn(TFunctionRef<void(const UScriptStruct& Type)> Callback) const;
+
+	/**
 	 * Outputs the registered query callbacks to the given output device for debugging purposes.
 	 */
 	virtual void DebugPrintQueryCallbacks(FOutputDevice& Output) = 0;
@@ -750,4 +756,10 @@ void IEditorDataStorageProvider::Reindex(UE::Editor::DataStorage::IndexHash Orig
 void IEditorDataStorageProvider::RemoveIndex(UE::Editor::DataStorage::IndexHash Index)
 {
 	RemoveRowMapping(UE::Editor::DataStorage::FMapKeyView(Index));
+}
+
+template<UE::Editor::DataStorage::TDynamicColumnTemplate DynamicColumnTemplateType>
+void IEditorDataStorageProvider::ForEachDynamicColumn(TFunctionRef<void(const UScriptStruct& Type)> Callback) const
+{
+	ForEachDynamicColumn(DynamicColumnTemplateType::StaticStruct(), Callback);
 }
