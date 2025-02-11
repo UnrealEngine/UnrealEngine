@@ -11,7 +11,7 @@ class UStateTree;
 /**
  * Struct to hold reference to a StateTree asset along with values to parameterized it.
  */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta = (DisableSplitPin, HasNativeMake = "/Script/StateTreeModule.StateTreeFunctionLibrary.MakeStateTreeReference"))
 struct STATETREEMODULE_API FStateTreeReference
 {
 	GENERATED_BODY()
