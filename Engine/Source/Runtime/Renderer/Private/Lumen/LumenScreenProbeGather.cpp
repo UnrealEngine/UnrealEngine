@@ -1523,7 +1523,7 @@ void UpdateHistoryScreenProbeGather(
 	LLM_SCOPE_BYTAG(Lumen);
 	
 	const bool bSupportBackfaceDiffuse = BackfaceDiffuseIndirect != nullptr;
-	const bool bSupportShortRangeAO = ScreenSpaceBentNormalParameters.ShortRangeAOTexture != 0 && LumenShortRangeAO::UseTemporal();
+	const bool bSupportShortRangeAO = ScreenSpaceBentNormalParameters.ShortRangeAOMode != 0 && LumenShortRangeAO::UseTemporal();
 	const uint32 ClosureCount = Substrate::GetSubstrateMaxClosureCount(View);
 	const EPixelFormat LightingDataFormat = Lumen::GetLightingDataFormat();
 	const EPixelFormat ShortRangeAOFormat = LumenShortRangeAO::GetTextureFormat();
