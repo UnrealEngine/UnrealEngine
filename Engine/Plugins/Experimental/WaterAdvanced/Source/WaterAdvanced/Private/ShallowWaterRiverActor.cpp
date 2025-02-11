@@ -958,7 +958,10 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 
 	bRenderStateTickInitialize = true;
 
-	RiverSimSystem->ResetSystem();
+	if (RiverSimSystem != nullptr)
+	{	
+		RiverSimSystem->ResetSystem();
+	}
 }
 
 void UShallowWaterRiverComponent::SetWaterMIDParameters(UMaterialInstanceDynamic* WaterMID)
