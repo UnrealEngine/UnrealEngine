@@ -447,7 +447,7 @@ public:
 	MOVIESCENE_API bool IsFilterSupported(const FString& InFilterName) const;
 
 	/** Subclasses can implement this to determine whether they support a particular filter type */
-	virtual bool IsFilterSupportedImpl(const FString& InFilterName) const { return false; }
+	virtual bool IsFilterSupportedImpl(const FString& InFilterName) const { return true; }
 
 #endif
 };
