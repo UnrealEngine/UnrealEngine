@@ -32,6 +32,14 @@ namespace Nanite
 	using CoarseMeshStreamingHandle = int16;
 }
 
+enum class ERayTracingSceneLayer : uint8
+{
+	Base = 0,
+	Decals,
+
+	NUM
+};
+
 /**
 * Persistent representation of the scene for ray tracing.
 * Manages top level acceleration structure instances, memory and build process.

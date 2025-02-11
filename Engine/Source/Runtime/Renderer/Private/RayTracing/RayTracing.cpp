@@ -867,14 +867,14 @@ namespace RayTracing
 						RayTracingInstance.BaseInstanceSceneDataOffset = InstanceSceneDataOffset;
 					}
 
-					ERayTracingSceneLayerMask ActiveLayers = ERayTracingSceneLayerMask::None;
+					ERayTracingShaderBindingLayerMask ActiveLayers = ERayTracingShaderBindingLayerMask::None;
 					if (bNeedMainInstance)
 					{
-						EnumAddFlags(ActiveLayers, ERayTracingSceneLayerMask::Base);
+						EnumAddFlags(ActiveLayers, ERayTracingShaderBindingLayerMask::Base);
 					}
 					if (bNeedDecalInstance)
 					{
-						EnumAddFlags(ActiveLayers, ERayTracingSceneLayerMask::Decals);
+						EnumAddFlags(ActiveLayers, ERayTracingShaderBindingLayerMask::Decals);
 					}
 
 					FRayTracingSBTAllocation* SBTAllocation = RayTracingSBT.AllocateDynamicRange(ActiveLayers, Instance.GetMaterials().Num());
@@ -882,7 +882,7 @@ namespace RayTracing
 					{
 						RayTracingScene.NumSegments += Instance.GetMaterials().Num();
 
-						RayTracingInstance.InstanceContributionToHitGroupIndex = SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingSceneLayer::Base);
+						RayTracingInstance.InstanceContributionToHitGroupIndex = SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingShaderBindingLayer::Base);
 						RayTracingScene.AddInstance(RayTracingInstance, ERayTracingSceneLayer::Base, SceneProxy, true, Geometry->GetGeometryHandle());
 					}
 
@@ -891,7 +891,7 @@ namespace RayTracing
 						RayTracingScene.NumSegments += Instance.GetMaterials().Num();
 
 						FRayTracingGeometryInstance DecalRayTracingInstance = RayTracingInstance;
-						DecalRayTracingInstance.InstanceContributionToHitGroupIndex = SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingSceneLayer::Decals);
+						DecalRayTracingInstance.InstanceContributionToHitGroupIndex = SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingShaderBindingLayer::Decals);
 						RayTracingScene.AddInstance(MoveTemp(DecalRayTracingInstance), ERayTracingSceneLayer::Decals, SceneProxy, true, Geometry->GetGeometryHandle());
 					}
 
@@ -1536,7 +1536,7 @@ namespace RayTracing
 				if (bNeedMainInstance)
 				{
 					RayTracingScene.NumSegments += SegmentCount;
-					RayTracingInstance.InstanceContributionToHitGroupIndex = RTLODData.SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingSceneLayer::Base);
+					RayTracingInstance.InstanceContributionToHitGroupIndex = RTLODData.SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingShaderBindingLayer::Base);
 					InstanceBatch.InstanceHandle = RayTracingScene.AddInstance(RayTracingInstance, ERayTracingSceneLayer::Base, SceneProxy, false, RelevantPrimitive.RayTracingGeometry->GetGeometryHandle());
 				}
 
@@ -1545,7 +1545,7 @@ namespace RayTracing
 				{
 					RayTracingScene.NumSegments += SegmentCount;
 					FRayTracingGeometryInstance DecalRayTracingInstance = RayTracingInstance;
-					DecalRayTracingInstance.InstanceContributionToHitGroupIndex = RTLODData.SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingSceneLayer::Decals);
+					DecalRayTracingInstance.InstanceContributionToHitGroupIndex = RTLODData.SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingShaderBindingLayer::Decals);
 					InstanceBatch.DecalInstanceHandle = RayTracingScene.AddInstance(MoveTemp(DecalRayTracingInstance), ERayTracingSceneLayer::Decals, SceneProxy, false, RelevantPrimitive.RayTracingGeometry->GetGeometryHandle());
 				}
 
@@ -1560,14 +1560,14 @@ namespace RayTracing
 						if (bNeedMainInstance)
 						{
 							const bool bHidden = MeshCommand.bDecal;
-							const uint32 RecordIndex = RTLODData.SBTAllocation->GetRecordIndex(ERayTracingSceneLayer::Base, MeshCommand.GeometrySegmentIndex);
+							const uint32 RecordIndex = RTLODData.SBTAllocation->GetRecordIndex(ERayTracingShaderBindingLayer::Base, MeshCommand.GeometrySegmentIndex);
 							FRayTracingShaderBindingData RTShaderBindingData(&MeshCommand, RelevantPrimitive.RayTracingGeometry->GetRHI(), RecordIndex, BindingType, bHidden);
 							VisibleShaderBindingData.Add(RTShaderBindingData);
 						}
 						if (bNeedDecalInstance)
 						{
 							const bool bHidden = !MeshCommand.bDecal;
-							const uint32 RecordIndex = RTLODData.SBTAllocation->GetRecordIndex(ERayTracingSceneLayer::Decals, MeshCommand.GeometrySegmentIndex);
+							const uint32 RecordIndex = RTLODData.SBTAllocation->GetRecordIndex(ERayTracingShaderBindingLayer::Decals, MeshCommand.GeometrySegmentIndex);
 							FRayTracingShaderBindingData RTShaderBindingData(&MeshCommand, RelevantPrimitive.RayTracingGeometry->GetRHI(), RecordIndex, BindingType, bHidden);
 							VisibleShaderBindingData.Add(RTShaderBindingData);
 						}
@@ -1644,7 +1644,7 @@ namespace RayTracing
 					const int32 InstanceIndexInRange = GatherContexts[RelevantPrimitive.ContextIndex].InstanceOffset + RelevantPrimitive.RelativeInstanceOffset;
 
 					FRayTracingGeometryInstance RayTracingInstance = *RelevantPrimitive.CachedRayTracingInstance;
-					RayTracingInstance.InstanceContributionToHitGroupIndex = RTLODData.SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingSceneLayer::Base);
+					RayTracingInstance.InstanceContributionToHitGroupIndex = RTLODData.SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingShaderBindingLayer::Base);
 					AddDebugRayTracingInstanceFlags(RayTracingInstance.Flags);
 					
 					// TODO: verify this
@@ -1657,7 +1657,7 @@ namespace RayTracing
 					const int32 DecalInstanceIndexInRange = GatherContexts[RelevantPrimitive.ContextIndex].DecalInstanceOffset + RelevantPrimitive.RelativeDecalInstanceOffset;
 
 					FRayTracingGeometryInstance DecalRayTracingInstance = *RelevantPrimitive.CachedRayTracingInstance;
-					DecalRayTracingInstance.InstanceContributionToHitGroupIndex = RTLODData.SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingSceneLayer::Decals);
+					DecalRayTracingInstance.InstanceContributionToHitGroupIndex = RTLODData.SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingShaderBindingLayer::Decals);
 					AddDebugRayTracingInstanceFlags(DecalRayTracingInstance.Flags);
 
 					// TODO: verify this
@@ -1680,7 +1680,7 @@ namespace RayTracing
 						if (bNeedMainInstance)
 						{
 							const bool bHidden = MeshCommand.bDecal;
-							const uint32 RecordIndex = RTLODData.SBTAllocation->GetRecordIndex(ERayTracingSceneLayer::Base, MeshCommand.GeometrySegmentIndex);
+							const uint32 RecordIndex = RTLODData.SBTAllocation->GetRecordIndex(ERayTracingShaderBindingLayer::Base, MeshCommand.GeometrySegmentIndex);
 							VisibleShaderBindingData[MainCommandOffset] = FRayTracingShaderBindingData(&MeshCommand, RelevantPrimitive.CachedRayTracingInstance->GeometryRHI, RecordIndex, BindingType, bHidden);
 							++MainCommandOffset;
 						}
@@ -1688,7 +1688,7 @@ namespace RayTracing
 						if (bNeedDecalInstance)
 						{
 							const bool bHidden = !MeshCommand.bDecal;
-							const uint32 RecordIndex = RTLODData.SBTAllocation->GetRecordIndex(ERayTracingSceneLayer::Decals, MeshCommand.GeometrySegmentIndex);
+							const uint32 RecordIndex = RTLODData.SBTAllocation->GetRecordIndex(ERayTracingShaderBindingLayer::Decals, MeshCommand.GeometrySegmentIndex);
 							VisibleShaderBindingData[DecalCommandOffset] = FRayTracingShaderBindingData(&MeshCommand, RelevantPrimitive.CachedRayTracingInstance->GeometryRHI, RecordIndex, BindingType, bHidden);
 							++DecalCommandOffset;
 						}

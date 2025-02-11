@@ -49,7 +49,7 @@ public:
 	{
 		check(GeometrySegmentIndex == RayTracingMeshCommand.GeometrySegmentIndex);
 		bool bHidden = false;
-		const uint32 RecordIndex = SBTAllocation->GetRecordIndex(ERayTracingSceneLayer::Base, RayTracingMeshCommand.GeometrySegmentIndex);
+		const uint32 RecordIndex = SBTAllocation->GetRecordIndex(ERayTracingShaderBindingLayer::Base, RayTracingMeshCommand.GeometrySegmentIndex);
 		FRayTracingShaderBindingData DirtyShaderBinding(&RayTracingMeshCommand, RayTracingGeometry, RecordIndex, ERayTracingLocalShaderBindingType::Transient, bHidden);
 		DirtyShaderBindingsStorage.Add(DirtyShaderBinding);
 		check(DirtyShaderBinding.RayTracingMeshCommand);

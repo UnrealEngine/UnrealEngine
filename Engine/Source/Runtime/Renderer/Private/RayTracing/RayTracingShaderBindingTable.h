@@ -9,7 +9,7 @@
 
 #if RHI_RAYTRACING
 
-enum class ERayTracingSceneLayer : uint8
+enum class ERayTracingShaderBindingLayer : uint8
 {
 	Base = 0,
 	Decals,
@@ -17,11 +17,11 @@ enum class ERayTracingSceneLayer : uint8
 	NUM
 };
 
-enum class ERayTracingSceneLayerMask
+enum class ERayTracingShaderBindingLayerMask
 {
 	None = 0,
-	Base = 1 << (uint32)ERayTracingSceneLayer::Base,
-	Decals = 1 << (uint32)ERayTracingSceneLayer::Decals,
+	Base = 1 << (uint32)ERayTracingShaderBindingLayer::Base,
+	Decals = 1 << (uint32)ERayTracingShaderBindingLayer::Decals,
 	All = Base | Decals,
 };
 
@@ -39,7 +39,7 @@ public:
 	/**
 	 * Get the InstanceContributionToHitGroupIndex for the given layer which is stored in the RayTracingInstance data
 	 */
-	uint32 GetInstanceContributionToHitGroupIndex(ERayTracingSceneLayer Layer) const
+	uint32 GetInstanceContributionToHitGroupIndex(ERayTracingShaderBindingLayer Layer) const
 	{
 		// InstanceContributionToHitGroupIndex is stored at the first segment index because all other segments are directly allocated after this one
 		return GetRecordIndex(Layer, 0);
@@ -48,15 +48,15 @@ public:
 	/**
 	 * Get the base SBT record index for the given layer and segment index
 	 */
-	RENDERER_API uint32 GetRecordIndex(ERayTracingSceneLayer Layer, uint32 SegmentIndex) const;
+	RENDERER_API uint32 GetRecordIndex(ERayTracingShaderBindingLayer Layer, uint32 SegmentIndex) const;
 	RENDERER_API int32 GetSegmentCount() const;
-	bool HasLayer(ERayTracingSceneLayer Layer) const { return EnumHasAnyFlags(ERayTracingSceneLayerMask(1 << (uint32)Layer), AllocatedLayers); }
+	bool HasLayer(ERayTracingShaderBindingLayer Layer) const { return EnumHasAnyFlags(ERayTracingShaderBindingLayerMask(1 << (uint32)Layer), AllocatedLayers); }
 
 private:
 
-	void InitStatic(ERayTracingSceneLayerMask InAllocatedLayers, uint32 InBaseRecordIndex, uint32 InRecordsPerLayer, uint32 InNumRecords, const FRHIRayTracingGeometry* InGeometry, const FRayTracingCachedMeshCommandFlags& InFlags)
+	void InitStatic(ERayTracingShaderBindingLayerMask InAllocatedLayers, uint32 InBaseRecordIndex, uint32 InRecordsPerLayer, uint32 InNumRecords, const FRHIRayTracingGeometry* InGeometry, const FRayTracingCachedMeshCommandFlags& InFlags)
 	{
-		check(InAllocatedLayers != ERayTracingSceneLayerMask::None);
+		check(InAllocatedLayers != ERayTracingShaderBindingLayerMask::None);
 		AllocatedLayers = InAllocatedLayers;
 		BaseRecordIndex = InBaseRecordIndex;
 		RecordsPerLayer = InRecordsPerLayer;
@@ -65,9 +65,9 @@ private:
 		Flags = InFlags;
 	}
 
-	void InitDynamic(ERayTracingSceneLayerMask InAllocatedLayers, uint32 InBaseRecordIndex, uint32 InRecordsPerLayer, uint32 InNumRecords)
+	void InitDynamic(ERayTracingShaderBindingLayerMask InAllocatedLayers, uint32 InBaseRecordIndex, uint32 InRecordsPerLayer, uint32 InNumRecords)
 	{
-		check(InAllocatedLayers != ERayTracingSceneLayerMask::None);
+		check(InAllocatedLayers != ERayTracingShaderBindingLayerMask::None);
 		AllocatedLayers = InAllocatedLayers;
 		BaseRecordIndex = InBaseRecordIndex;
 		RecordsPerLayer = InRecordsPerLayer;
@@ -79,7 +79,7 @@ private:
 	uint32 BaseRecordIndex = 0;
 	uint32 RecordsPerLayer = 0;
 	uint32 NumRecords = 0;
-	ERayTracingSceneLayerMask AllocatedLayers;
+	ERayTracingShaderBindingLayerMask AllocatedLayers;
 
 	// Store the original geometry and flags in the allocation object so it can be used to build the lookup key again used for deduplication
 	const FRHIRayTracingGeometry* Geometry = nullptr;
@@ -156,7 +156,7 @@ public:
 	/**
 	 * Allocate single static range of records for the given SegmentCount for all layers in the AllocatedLayersMask
 	 */
-	FRayTracingSBTAllocation* AllocateStaticRange(ERayTracingSceneLayerMask AllocatedLayers, uint32 SegmentCount)
+	FRayTracingSBTAllocation* AllocateStaticRange(ERayTracingShaderBindingLayerMask AllocatedLayers, uint32 SegmentCount)
 	{
 		FScopeLock ScopeLock(&StaticAllocationCS);
 		FRayTracingCachedMeshCommandFlags DefaultFlags;
@@ -172,7 +172,7 @@ public:
 	/**
 	 * Allocate dynamic SBT range which can be reused again when ResetDynamicAllocationData is called
 	 */	
-	RENDERER_API FRayTracingSBTAllocation* AllocateDynamicRange(ERayTracingSceneLayerMask AllocatedLayers, uint32 SegmentCount);
+	RENDERER_API FRayTracingSBTAllocation* AllocateDynamicRange(ERayTracingShaderBindingLayerMask AllocatedLayers, uint32 SegmentCount);
 
 	/**
 	 * Mark all currently allocated dynamic ranges as free again so they can be allocated
@@ -211,7 +211,7 @@ private:
 	/**
 	 * Allocate single static range of records for the given SegmentCount for all layers in the AllocatedLayersMask
 	 */
-	RENDERER_API FRayTracingSBTAllocation* AllocateStaticRangeInternal(ERayTracingSceneLayerMask AllocatedLayers, uint32 SegmentCount, const FRHIRayTracingGeometry* Geometry, FRayTracingCachedMeshCommandFlags Flags);
+	RENDERER_API FRayTracingSBTAllocation* AllocateStaticRangeInternal(ERayTracingShaderBindingLayerMask AllocatedLayers, uint32 SegmentCount, const FRHIRayTracingGeometry* Geometry, FRayTracingCachedMeshCommandFlags Flags);
 
 	/**
 	 * Mark all records used by the SBTAllocation as dirty again

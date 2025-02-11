@@ -18,18 +18,18 @@ void FDynamicRayTracingMeshCommandContext::FinalizeCommand(FRayTracingMeshComman
 
 	if (SBTAllocation)
 	{
-		if (SBTAllocation->HasLayer(ERayTracingSceneLayer::Base))
+		if (SBTAllocation->HasLayer(ERayTracingShaderBindingLayer::Base))
 		{
 			const bool bHidden = RayTracingMeshCommand.bDecal;
-			const uint32 RecordIndex = SBTAllocation->GetRecordIndex(ERayTracingSceneLayer::Base, RayTracingMeshCommand.GeometrySegmentIndex);
+			const uint32 RecordIndex = SBTAllocation->GetRecordIndex(ERayTracingShaderBindingLayer::Base, RayTracingMeshCommand.GeometrySegmentIndex);
 			FRayTracingShaderBindingData ShaderBinding(&RayTracingMeshCommand, RayTracingGeometry, RecordIndex, ERayTracingLocalShaderBindingType::Transient, bHidden);
 			ShaderBindings.Add(ShaderBinding);
 		}
 
-		if (SBTAllocation->HasLayer(ERayTracingSceneLayer::Decals))
+		if (SBTAllocation->HasLayer(ERayTracingShaderBindingLayer::Decals))
 		{
 			const bool bHidden = !RayTracingMeshCommand.bDecal;
-			const uint32 RecordIndex = SBTAllocation->GetRecordIndex(ERayTracingSceneLayer::Decals, RayTracingMeshCommand.GeometrySegmentIndex);
+			const uint32 RecordIndex = SBTAllocation->GetRecordIndex(ERayTracingShaderBindingLayer::Decals, RayTracingMeshCommand.GeometrySegmentIndex);
 			FRayTracingShaderBindingData ShaderBinding(&RayTracingMeshCommand, RayTracingGeometry, RecordIndex, ERayTracingLocalShaderBindingType::Transient, bHidden);
 			ShaderBindings.Add(ShaderBinding);
 		}

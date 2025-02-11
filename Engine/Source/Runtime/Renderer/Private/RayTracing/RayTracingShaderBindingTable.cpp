@@ -74,7 +74,7 @@ static bool UseRayTracingPersistentSBTs()
 	return GRHIGlobals.RayTracing.SupportsPersistentSBTs && GPersistentSBTEnabled;
 }
 
-uint32 FRayTracingSBTAllocation::GetRecordIndex(ERayTracingSceneLayer Layer, uint32 SegmentIndex) const
+uint32 FRayTracingSBTAllocation::GetRecordIndex(ERayTracingShaderBindingLayer Layer, uint32 SegmentIndex) const
 {
 	check(HasLayer(Layer));
 
@@ -349,7 +349,7 @@ void FRayTracingShaderBindingTable::MarkDirty(FRayTracingSBTAllocation* SBTAlloc
 }
 
 FRayTracingSBTAllocation* FRayTracingShaderBindingTable::AllocateStaticRangeInternal(
-	ERayTracingSceneLayerMask AllocatedLayers, 
+	ERayTracingShaderBindingLayerMask AllocatedLayers,
 	uint32 SegmentCount, 
 	const FRHIRayTracingGeometry* Geometry, 
 	FRayTracingCachedMeshCommandFlags Flags)
@@ -382,16 +382,16 @@ FRayTracingSBTAllocation* FRayTracingShaderBindingTable::AllocateStaticRange(uin
 		return nullptr;
 	}
 
-	ERayTracingSceneLayerMask AllocatedLayers = ERayTracingSceneLayerMask::None;
+	ERayTracingShaderBindingLayerMask AllocatedLayers = ERayTracingShaderBindingLayerMask::None;
 	if (!Flags.bAllSegmentsDecal)
 	{
-		EnumAddFlags(AllocatedLayers, ERayTracingSceneLayerMask::Base);
+		EnumAddFlags(AllocatedLayers, ERayTracingShaderBindingLayerMask::Base);
 	}
 	if (Flags.bAnySegmentsDecal && !RayTracing::ShouldExcludeDecals())
 	{
-		EnumAddFlags(AllocatedLayers, ERayTracingSceneLayerMask::Decals);
+		EnumAddFlags(AllocatedLayers, ERayTracingShaderBindingLayerMask::Decals);
 	}
-	if (AllocatedLayers == ERayTracingSceneLayerMask::None)
+	if (AllocatedLayers == ERayTracingShaderBindingLayerMask::None)
 	{
 		return nullptr;
 	}
@@ -458,7 +458,7 @@ void FRayTracingShaderBindingTable::FreeStaticRange(const FRayTracingSBTAllocati
 	}
 }
 
-FRayTracingSBTAllocation* FRayTracingShaderBindingTable::AllocateDynamicRange(ERayTracingSceneLayerMask AllocatedLayers, uint32 SegmentCount)
+FRayTracingSBTAllocation* FRayTracingShaderBindingTable::AllocateDynamicRange(ERayTracingShaderBindingLayerMask AllocatedLayers, uint32 SegmentCount)
 {	
 	// Don't need lock right now because all dynamic allocation are allocated linearly on the same thread
 	// So the FreeDynamicAllocationPool can't be shared with the static allocations right now because those would require a lock
