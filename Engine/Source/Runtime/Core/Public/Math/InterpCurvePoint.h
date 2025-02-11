@@ -71,7 +71,7 @@ public:
 	/**
 	 * Default constructor (no initialization).
 	 */
-	FInterpCurvePoint() = default;
+	[[nodiscard]] FInterpCurvePoint() = default;
 
 	/** 
 	 * Constructor 
@@ -80,7 +80,7 @@ public:
 	 * @param Out Output value of templated type
 	 * @note uses linear interpolation
 	 */
-	FInterpCurvePoint( const float In, const T &Out );
+	[[nodiscard]] FInterpCurvePoint( const float In, const T &Out );
 
 	/** 
 	 * Constructor 
@@ -91,19 +91,19 @@ public:
 	 * @param InLeaveTangent Tangent of curve leaving from this point.
 	 * @param InInterpMode interpolation mode to use
 	 */
-	FInterpCurvePoint( const float In, const T &Out, const T &InArriveTangent, const T &InLeaveTangent, const EInterpCurveMode InInterpMode );
+	[[nodiscard]] FInterpCurvePoint( const float In, const T &Out, const T &InArriveTangent, const T &InLeaveTangent, const EInterpCurveMode InInterpMode );
 
 	/**
 	 * Constructor which initializes all components to zero.
 	 *
 	 * @param EForceInit Force init enum
 	 */
-	explicit FORCEINLINE FInterpCurvePoint(EForceInit);
+	[[nodiscard]] explicit FORCEINLINE FInterpCurvePoint(EForceInit);
 
 public:
 
 	/** @return true if the key value is using a curve interp mode, otherwise false */
-	FORCEINLINE bool IsCurveKey() const;
+	[[nodiscard]] FORCEINLINE bool IsCurveKey() const;
 
 public:
 
@@ -126,7 +126,7 @@ public:
 	/**
 	 * Compare equality of two Curve Points
 	 */
-	friend bool operator==( const FInterpCurvePoint& Point1, const FInterpCurvePoint& Point2 )
+	[[nodiscard]] friend bool operator==( const FInterpCurvePoint& Point1, const FInterpCurvePoint& Point2 )
 	{
 		return (Point1.InVal == Point2.InVal &&
 				Point1.OutVal == Point2.OutVal &&
@@ -138,7 +138,7 @@ public:
 	/**
 	 * Compare inequality of two Curve Points
 	 */
-	friend bool operator!=(const FInterpCurvePoint& Point1, const FInterpCurvePoint& Point2)
+	[[nodiscard]] friend bool operator!=(const FInterpCurvePoint& Point1, const FInterpCurvePoint& Point2)
 	{
 		return !(Point1 == Point2);
 	}

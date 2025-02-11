@@ -25,45 +25,45 @@ public:
 	 *
 	 * @param Rot rotation
 	 */
-	TRotationMatrix(const TRotator<T>& Rot)
+	[[nodiscard]] TRotationMatrix(const TRotator<T>& Rot)
 		: TRotationTranslationMatrix<T>(Rot, TVector<T>::ZeroVector)
 	{ }
 
 	/** Matrix factory. Return an TMatrix<T> so we don't have type conversion issues in expressions. */
-	static TMatrix<T> Make(TRotator<T> const& Rot)
+	[[nodiscard]] static TMatrix<T> Make(TRotator<T> const& Rot)
 	{
 		return TRotationMatrix(Rot);
 	}
 
 	/** Matrix factory. Return an TMatrix<T> so we don't have type conversion issues in expressions. */
-	static TMatrix<T> Make(TQuat<T> const& Rot);
+	[[nodiscard]] static TMatrix<T> Make(TQuat<T> const& Rot);
 
 	/** Builds a rotation matrix given only a XAxis. Y and Z are unspecified but will be orthonormal. XAxis need not be normalized. */
-	static TMatrix<T> MakeFromX(TVector<T> const& XAxis);
+	[[nodiscard]] static TMatrix<T> MakeFromX(TVector<T> const& XAxis);
 
 	/** Builds a rotation matrix given only a YAxis. X and Z are unspecified but will be orthonormal. YAxis need not be normalized. */
-	static TMatrix<T> MakeFromY(TVector<T> const& YAxis);
+	[[nodiscard]] static TMatrix<T> MakeFromY(TVector<T> const& YAxis);
 
 	/** Builds a rotation matrix given only a ZAxis. X and Y are unspecified but will be orthonormal. ZAxis need not be normalized. */
-	static TMatrix<T> MakeFromZ(TVector<T> const& ZAxis);
+	[[nodiscard]] static TMatrix<T> MakeFromZ(TVector<T> const& ZAxis);
 
 	/** Builds a matrix with given X and Y axes. X will remain fixed, Y may be changed minimally to enforce orthogonality. Z will be computed. Inputs need not be normalized. */
-	static TMatrix<T> MakeFromXY(TVector<T> const& XAxis, TVector<T> const& YAxis);
+	[[nodiscard]] static TMatrix<T> MakeFromXY(TVector<T> const& XAxis, TVector<T> const& YAxis);
 
 	/** Builds a matrix with given X and Z axes. X will remain fixed, Z may be changed minimally to enforce orthogonality. Y will be computed. Inputs need not be normalized. */
-	static TMatrix<T> MakeFromXZ(TVector<T> const& XAxis, TVector<T> const& ZAxis);
+	[[nodiscard]] static TMatrix<T> MakeFromXZ(TVector<T> const& XAxis, TVector<T> const& ZAxis);
 
 	/** Builds a matrix with given Y and X axes. Y will remain fixed, X may be changed minimally to enforce orthogonality. Z will be computed. Inputs need not be normalized. */
-	static TMatrix<T> MakeFromYX(TVector<T> const& YAxis, TVector<T> const& XAxis);
+	[[nodiscard]] static TMatrix<T> MakeFromYX(TVector<T> const& YAxis, TVector<T> const& XAxis);
 
 	/** Builds a matrix with given Y and Z axes. Y will remain fixed, Z may be changed minimally to enforce orthogonality. X will be computed. Inputs need not be normalized. */
-	static TMatrix<T> MakeFromYZ(TVector<T> const& YAxis, TVector<T> const& ZAxis);
+	[[nodiscard]] static TMatrix<T> MakeFromYZ(TVector<T> const& YAxis, TVector<T> const& ZAxis);
 
 	/** Builds a matrix with given Z and X axes. Z will remain fixed, X may be changed minimally to enforce orthogonality. Y will be computed. Inputs need not be normalized. */
-	static TMatrix<T> MakeFromZX(TVector<T> const& ZAxis, TVector<T> const& XAxis);
+	[[nodiscard]] static TMatrix<T> MakeFromZX(TVector<T> const& ZAxis, TVector<T> const& XAxis);
 
 	/** Builds a matrix with given Z and Y axes. Z will remain fixed, Y may be changed minimally to enforce orthogonality. X will be computed. Inputs need not be normalized. */
-	static TMatrix<T> MakeFromZY(TVector<T> const& ZAxis, TVector<T> const& YAxis);
+	[[nodiscard]] static TMatrix<T> MakeFromZY(TVector<T> const& ZAxis, TVector<T> const& YAxis);
 };
 
 template<typename T>

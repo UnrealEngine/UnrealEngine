@@ -39,7 +39,7 @@ public:
 	 *
 	 * Constructs a unit-sized, origin-centered box with axes aligned to the coordinate system.
 	 */
-	FOrientedBox()
+	[[nodiscard]] FOrientedBox()
 		: Center(0.0f)
 		, AxisX(1.0f, 0.0f, 0.0f)
 		, AxisY(0.0f, 1.0f, 0.0f)
@@ -63,7 +63,7 @@ public:
 	 *
 	 * @param Axis The unit vector defining the axis to project the box onto.
 	 */
-	FORCEINLINE FFloatInterval Project(const FVector& Axis) const;
+	[[nodiscard]] FORCEINLINE FFloatInterval Project(const FVector& Axis) const;
 };
 
 

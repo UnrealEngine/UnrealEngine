@@ -29,11 +29,11 @@ public:
         uint32_t v;
     };
 
-	FFloat3Packed() {}
+	[[nodiscard]] FFloat3Packed() {}
 
-	explicit FFloat3Packed(const FLinearColor& Src);
+	[[nodiscard]] explicit FFloat3Packed(const FLinearColor& Src);
 
-	FLinearColor ToLinearColor() const;
+	[[nodiscard]] FLinearColor ToLinearColor() const;
 };
 
 
@@ -289,7 +289,7 @@ public:
 
 	explicit FFixedRGBASigned8(const FLinearColor& Src);
 
-	FLinearColor ToLinearColor() const;
+	[[nodiscard]] FLinearColor ToLinearColor() const;
 };
 
 inline FFixedRGBASigned8::FFixedRGBASigned8(const FLinearColor& Src)
@@ -331,7 +331,7 @@ public:
 	explicit FFloat3PackedSE(const FLinearColor& Src);
 	explicit FFloat3PackedSE(uint32 InEncodedValue) : EncodedValue(InEncodedValue) {}
 
-	FLinearColor ToLinearColor() const;
+	[[nodiscard]] FLinearColor ToLinearColor() const;
 };
 
 inline FFloat3PackedSE::FFloat3PackedSE(const FLinearColor& Src)

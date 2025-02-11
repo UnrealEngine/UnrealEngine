@@ -90,7 +90,7 @@ namespace ConvexHull2D
 	}
 
 	/** Returns <0 if C is left of A-B */
-	inline FVector::FReal ComputeDeterminant(const FVector& A, const FVector& B, const FVector& C)
+	[[nodiscard]] inline FVector::FReal ComputeDeterminant(const FVector& A, const FVector& B, const FVector& C)
 	{
 		const FVector::FReal u1 = B.X - A.X;
 		const FVector::FReal v1 = B.Y - A.Y;
@@ -101,7 +101,7 @@ namespace ConvexHull2D
 	}
 
 	/** Returns true if 'a' is more lower-left than 'b'. */
-	inline bool ComparePoints(const FVector& A, const FVector& B)
+	[[nodiscard]] inline bool ComparePoints(const FVector& A, const FVector& B)
 	{
 		if (A.X < B.X)
 		{
@@ -246,7 +246,7 @@ namespace ConvexHull2D
 	}
 
 	/** Returns <0 if C is left of A-B */
-	inline FVector2D::FReal ComputeDeterminant2D(const FVector2D& A, const FVector2D& B, const FVector2D& C)
+	[[nodiscard]] inline FVector2D::FReal ComputeDeterminant2D(const FVector2D& A, const FVector2D& B, const FVector2D& C)
 	{
 		const FVector2D::FReal u1 = B.X - A.X;
 		const FVector2D::FReal v1 = B.Y - A.Y;

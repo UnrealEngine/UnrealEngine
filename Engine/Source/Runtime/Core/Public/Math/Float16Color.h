@@ -19,19 +19,25 @@ public:
 	FFloat16 A;
 
 	/* Get as a pointer to four half floats */
-	uint16 * GetFourHalves() { return (uint16 *)this; }
-	const uint16 * GetFourHalves() const { return (const uint16 *)this; }
+	[[nodiscard]] uint16 * GetFourHalves()
+	{
+		return (uint16 *)this;
+	}
+	[[nodiscard]] const uint16 * GetFourHalves() const
+	{
+		return (const uint16 *)this;
+	}
 
-	const FLinearColor GetFloats() const;
+	[[nodiscard]] const FLinearColor GetFloats() const;
 
 	/** Default constructor */
-	FFloat16Color();
+	[[nodiscard]] FFloat16Color();
 
 	/** Copy constructor. */
-	FFloat16Color(const FFloat16Color& Src);
+	[[nodiscard]] FFloat16Color(const FFloat16Color& Src);
 
 	/** Constructor from a linear color. */
-	FFloat16Color(const FLinearColor& Src);
+	[[nodiscard]] FFloat16Color(const FLinearColor& Src);
 
 	/** assignment operator */
 	FFloat16Color& operator=(const FFloat16Color& Src);
@@ -42,7 +48,7 @@ public:
 	 * @param Src The other color.
 	 * @return true if the two colors are identical, otherwise false.
 	 */
-	bool operator==(const FFloat16Color& Src) const;
+	[[nodiscard]] bool operator==(const FFloat16Color& Src) const;
 };
 
 

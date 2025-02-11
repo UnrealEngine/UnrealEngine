@@ -140,7 +140,7 @@ public:
 	/**
 	 * Constructor with initialization to the identity transform.
 	 */
-	FORCEINLINE_DEBUGGABLE TTransform()
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TTransform()
 	{
 		// Rotation = {0,0,0,1)
 		Rotation = GlobalVectorConstants::Float0001;
@@ -155,7 +155,7 @@ public:
 	 *
 	 * @param InTranslation The value to use for the translation component
 	 */
-	FORCEINLINE_DEBUGGABLE explicit TTransform(const TVector<T>& InTranslation) 
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE explicit TTransform(const TVector<T>& InTranslation) 
 	{
 		// Rotation = {0,0,0,1) quaternion identity
 		Rotation = GlobalVectorConstants::Float0001;
@@ -172,7 +172,7 @@ public:
 	 *
 	 * @param InRotation The value to use for rotation component
 	 */
-	FORCEINLINE_DEBUGGABLE explicit TTransform(const TQuat<T>& InRotation) 
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE explicit TTransform(const TQuat<T>& InRotation) 
 	{
 		// Rotation = InRotation
 		Rotation =  VectorLoadAligned( &InRotation );
@@ -189,7 +189,7 @@ public:
 	 *
 	 * @param InRotation The value to use for rotation component  (after being converted to a quaternion)
 	 */
-	FORCEINLINE_DEBUGGABLE explicit TTransform(const TRotator<T>& InRotation) 
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE explicit TTransform(const TRotator<T>& InRotation) 
 	{
 		TQuat<T> InQuatRotation = TQuat<T>::MakeFromRotator(InRotation);
 		// Rotation = InRotation
@@ -209,7 +209,7 @@ public:
 	 * @param InTranslation The value to use for the translation component
 	 * @param InScale3D The value to use for the scale component
 	 */
-	FORCEINLINE_DEBUGGABLE TTransform(const TQuat<T>& InRotation, const TVector<T>& InTranslation, const TVector<T>& InScale3D = TVector<T>(1.f, 1.f, 1.f))
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TTransform(const TQuat<T>& InRotation, const TVector<T>& InTranslation, const TVector<T>& InScale3D = TVector<T>(1.f, 1.f, 1.f))
 	{
 		// Rotation = InRotation
 		Rotation =  VectorLoadAligned( &InRotation );
@@ -228,7 +228,7 @@ public:
 	 * @param InTranslation The value to use for the translation component
 	 * @param InScale3D The value to use for the scale component
 	 */
-	FORCEINLINE_DEBUGGABLE TTransform(const TransformVectorRegister& InRotation, const TransformVectorRegister& InTranslation, const TransformVectorRegister& InScale3D)
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TTransform(const TransformVectorRegister& InRotation, const TransformVectorRegister& InTranslation, const TransformVectorRegister& InScale3D)
 		: Rotation(InRotation),
 		Translation(InTranslation),
 		Scale3D(InScale3D)
@@ -243,7 +243,7 @@ public:
 	 * @param InTranslation The value to use for the translation component
 	 * @param InScale3D The value to use for the scale component
 	 */
-	FORCEINLINE_DEBUGGABLE TTransform(const TRotator<T>& InRotation, const TVector<T>& InTranslation, const TVector<T>& InScale3D = TVector<T>(1.f, 1.f, 1.f))
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TTransform(const TRotator<T>& InRotation, const TVector<T>& InTranslation, const TVector<T>& InScale3D = TVector<T>(1.f, 1.f, 1.f))
 	{
 		TQuat<T> InQuatRotation = TQuat<T>::MakeFromRotator(InRotation);
 		// Rotation = InRotation
@@ -259,7 +259,7 @@ public:
 	/**
 	 * Constructor with leaving uninitialized memory
 	 */
-	FORCEINLINE_DEBUGGABLE explicit TTransform(ENoInit) 
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE explicit TTransform(ENoInit) 
 	{
 		// Note: This can be used to track down initialization issues with bone transform arrays; but it will
 		// cause issues with transient fields such as RootMotionDelta that get initialized to 0 by default
@@ -275,14 +275,14 @@ public:
 	/**
 	 * Constructor for converting a Matrix (including scale) into a TTransform.
 	 */
-	FORCEINLINE_DEBUGGABLE explicit TTransform(const TMatrix<T>& InMatrix)
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE explicit TTransform(const TMatrix<T>& InMatrix)
 	{
 		SetFromMatrix(InMatrix);
 		DiagnosticCheckNaN_All();
 	}
 
 	/** Constructor that takes basis axes and translation */
-	FORCEINLINE_DEBUGGABLE TTransform(const TVector<T>& InX, const TVector<T>& InY, const TVector<T>& InZ, const TVector<T>& InTranslation)
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TTransform(const TVector<T>& InX, const TVector<T>& InY, const TVector<T>& InZ, const TVector<T>& InTranslation)
 	{
 		SetFromMatrix(TMatrix<T>(InX, InY, InZ, InTranslation));
 		DiagnosticCheckNaN_All();
@@ -294,18 +294,18 @@ public:
 	CORE_API void DebugPrint() const;
 
 	/** Debug purpose only **/
-	bool DebugEqualMatrix(const TMatrix<T>& Matrix) const;
+	[[nodiscard]] bool DebugEqualMatrix(const TMatrix<T>& Matrix) const;
 
 	/** Convert TTransform contents to a string */
-	CORE_API FString ToHumanReadableString() const;
+	[[nodiscard]] CORE_API FString ToHumanReadableString() const;
 
-	CORE_API FString ToString() const;
+	[[nodiscard]] CORE_API FString ToString() const;
 
 	/** Acceptable form: "%f,%f,%f|%f,%f,%f|%f,%f,%f" */
 	CORE_API bool InitFromString( const FString& InSourceString );
 
 
-	FORCEINLINE_DEBUGGABLE TMatrix<T> ToMatrixWithScale() const
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TMatrix<T> ToMatrixWithScale() const
 	{
 
 		TMatrix<T> OutMatrix;
@@ -356,7 +356,7 @@ public:
 	/**
 	* Convert this Transform to matrix with scaling and compute the inverse of that.
 	*/
-	FORCEINLINE_DEBUGGABLE TMatrix<T> ToInverseMatrixWithScale() const
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TMatrix<T> ToInverseMatrixWithScale() const
 	{
 		// todo: optimize
 		return ToMatrixWithScale().Inverse();
@@ -365,7 +365,7 @@ public:
 	/**
 	* Convert this Transform to inverse.
 	*/
-	FORCEINLINE_DEBUGGABLE TTransform Inverse() const
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TTransform Inverse() const
 	{
 		// Replacement of Inverse of TMatrix<T>
 		if (VectorAnyGreaterThan(VectorAbs(Scale3D), GlobalVectorConstants::SmallNumber))
@@ -381,7 +381,7 @@ public:
 	/**
 	* Convert this Transform to a transformation matrix, ignoring its scaling
 	*/
-	FORCEINLINE_DEBUGGABLE TMatrix<T> ToMatrixNoScale() const
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TMatrix<T> ToMatrixNoScale() const
 	{
 		TMatrix<T> OutMatrix;
 		TransformVectorRegister DiagonalsXYZ;
@@ -504,7 +504,7 @@ public:
 	 * Use only within blends!!
 	 * Rotation part is NOT normalized!!
 	 */
-	FORCEINLINE_DEBUGGABLE TTransform<T> operator+(const TTransform<T>& Atom) const
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TTransform<T> operator+(const TTransform<T>& Atom) const
 	{
 		return TTransform<T>( VectorAdd(Rotation, Atom.Rotation), VectorAdd(Translation, Atom.Translation ), VectorAdd( Scale3D, Atom.Scale3D ) );
 	}
@@ -518,7 +518,7 @@ public:
 		return *this;
 	}
 
-	FORCEINLINE_DEBUGGABLE TTransform<T> operator*(const ScalarRegister& MultScalar) const
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TTransform<T> operator*(const ScalarRegister& MultScalar) const
 	{		
 		const TransformVectorRegister Mult = MultScalar.Value;
 		return TTransform<T>( VectorMultiply(Rotation, Mult), VectorMultiply(Translation, Mult), VectorMultiply(Scale3D, Mult) );
@@ -534,17 +534,17 @@ public:
 		return *this;
 	}
 
-	FORCEINLINE_DEBUGGABLE TTransform<T>	operator*(const TTransform<T>& Other) const;
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TTransform<T>	operator*(const TTransform<T>& Other) const;
 	FORCEINLINE_DEBUGGABLE void			operator*=(const TTransform<T>& Other);
-	FORCEINLINE_DEBUGGABLE TTransform<T>	operator*(const TQuat<T>& Other) const;
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TTransform<T>	operator*(const TQuat<T>& Other) const;
 	FORCEINLINE_DEBUGGABLE void			operator*=(const TQuat<T>& Other);
 
-	FORCEINLINE_DEBUGGABLE static bool AnyHasNegativeScale(const TVector<T>& InScale3D, const TVector<T>& InOtherScale3D);
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE static bool AnyHasNegativeScale(const TVector<T>& InScale3D, const TVector<T>& InOtherScale3D);
 	FORCEINLINE_DEBUGGABLE void ScaleTranslation(const TVector<T>& InScale3D);
 	FORCEINLINE_DEBUGGABLE void ScaleTranslation(const T& Scale);
 	FORCEINLINE_DEBUGGABLE void RemoveScaling(T Tolerance=UE_SMALL_NUMBER);
-	FORCEINLINE_DEBUGGABLE float GetMaximumAxisScale() const;
-	FORCEINLINE_DEBUGGABLE float GetMinimumAxisScale() const;
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE float GetMaximumAxisScale() const;
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE float GetMinimumAxisScale() const;
 	// Inverse does not work well with VQS format(in particular non-uniform), so removing it, but made two below functions to be used instead. 
 
 	/*******************************************************************************************
@@ -554,67 +554,67 @@ public:
 	 * GetRelativeTransform returns this*Other(-1) and parameter is Other(not Other(-1))
 	 * GetRelativeTransformReverse returns this(-1)*Other, and parameter is Other. 
 	 *******************************************************************************************/
-	CORE_API TTransform<T> GetRelativeTransform(const TTransform<T>& Other) const;
-	CORE_API TTransform<T> GetRelativeTransformReverse(const TTransform<T>& Other) const;
+	[[nodiscard]] CORE_API TTransform<T> GetRelativeTransform(const TTransform<T>& Other) const;
+	[[nodiscard]] CORE_API TTransform<T> GetRelativeTransformReverse(const TTransform<T>& Other) const;
 	/**
 	 * Set current transform and the relative to ParentTransform.
 	 * Equates to This = This->GetRelativeTransform(Parent), but saves the intermediate TTransform<T> storage and copy.
 	 */
 	CORE_API void		SetToRelativeTransform(const TTransform<T>& ParentTransform);
 
-	FORCEINLINE_DEBUGGABLE TVector4<T>	TransformFVector4(const TVector4<T>& V) const;
-	FORCEINLINE_DEBUGGABLE TVector4<T>	TransformFVector4NoScale(const TVector4<T>& V) const;
-	FORCEINLINE_DEBUGGABLE TVector<T>		TransformPosition(const TVector<T>& V) const;
-	FORCEINLINE_DEBUGGABLE TVector<T>		TransformPositionNoScale(const TVector<T>& V) const;
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TVector4<T>	TransformFVector4(const TVector4<T>& V) const;
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TVector4<T>	TransformFVector4NoScale(const TVector4<T>& V) const;
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TVector<T>		TransformPosition(const TVector<T>& V) const;
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TVector<T>		TransformPositionNoScale(const TVector<T>& V) const;
 
 
 	/** Inverts the transform and then transforms V - correctly handles scaling in this transform. */
-	FORCEINLINE_DEBUGGABLE TVector<T>		InverseTransformPosition(const TVector<T> &V) const;
-	FORCEINLINE_DEBUGGABLE TVector<T>		InverseTransformPositionNoScale(const TVector<T> &V) const;
-	FORCEINLINE_DEBUGGABLE TVector<T>		TransformVector(const TVector<T>& V) const;
-	FORCEINLINE_DEBUGGABLE TVector<T>		TransformVectorNoScale(const TVector<T>& V) const;
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TVector<T>		InverseTransformPosition(const TVector<T> &V) const;
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TVector<T>		InverseTransformPositionNoScale(const TVector<T> &V) const;
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TVector<T>		TransformVector(const TVector<T>& V) const;
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TVector<T>		TransformVectorNoScale(const TVector<T>& V) const;
 
 	/** 
 	 *	Transform a direction vector by the inverse of this matrix - will not take into account translation part.
 	 *	If you want to transform a surface normal (or plane) and correctly account for non-uniform scaling you should use TransformByUsingAdjointT with adjoint of matrix inverse.
 	 */
-	FORCEINLINE_DEBUGGABLE TVector<T> InverseTransformVector(const TVector<T> &V) const;
-	FORCEINLINE_DEBUGGABLE TVector<T> InverseTransformVectorNoScale(const TVector<T> &V) const;
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TVector<T> InverseTransformVector(const TVector<T> &V) const;
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TVector<T> InverseTransformVectorNoScale(const TVector<T> &V) const;
 
 	/**
 	* Transform a rotation.
 	* For example if this is a LocalToWorld transform, TransformRotation(Q) would transform Q from local to world space.
 	*/
-	FORCEINLINE_DEBUGGABLE TQuat<T> TransformRotation(const TQuat<T>& Q) const;
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TQuat<T> TransformRotation(const TQuat<T>& Q) const;
 
 	/**
 	* Inverse transform a rotation.
 	* For example if this is a LocalToWorld transform, InverseTransformRotation(Q) would transform Q from world to local space.
 	*/
-	FORCEINLINE_DEBUGGABLE TQuat<T> InverseTransformRotation(const TQuat<T>& Q) const;
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TQuat<T> InverseTransformRotation(const TQuat<T>& Q) const;
 
-	FORCEINLINE_DEBUGGABLE TTransform<T>	GetScaled(T Scale) const;
-	FORCEINLINE_DEBUGGABLE TTransform<T>	GetScaled(TVector<T> Scale) const;
-	FORCEINLINE_DEBUGGABLE TVector<T>		GetScaledAxis(EAxis::Type InAxis) const;
-	FORCEINLINE_DEBUGGABLE TVector<T>		GetUnitAxis(EAxis::Type InAxis) const;
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TTransform<T>	GetScaled(T Scale) const;
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TTransform<T>	GetScaled(TVector<T> Scale) const;
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TVector<T>		GetScaledAxis(EAxis::Type InAxis) const;
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TVector<T>		GetUnitAxis(EAxis::Type InAxis) const;
 	FORCEINLINE_DEBUGGABLE void		Mirror(EAxis::Type MirrorAxis, EAxis::Type FlipAxis);
-	FORCEINLINE_DEBUGGABLE static TVector<T>	GetSafeScaleReciprocal(const TVector<T>& InScale, T Tolerance=UE_SMALL_NUMBER);
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE static TVector<T>	GetSafeScaleReciprocal(const TVector<T>& InScale, T Tolerance=UE_SMALL_NUMBER);
 
 
-	FORCEINLINE_DEBUGGABLE TVector<T> GetLocation() const
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TVector<T> GetLocation() const
 	{
 		return GetTranslation();
 	}
 
-	FORCEINLINE_DEBUGGABLE TRotator<T> Rotator() const
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TRotator<T> Rotator() const
 	{
 		TQuat<T> OutRotation;
 		VectorStoreAligned(Rotation, &OutRotation);
 		return OutRotation.Rotator();
 	}
 
-	/** Calculate the  */
-	FORCEINLINE_DEBUGGABLE T GetDeterminant() const
+	/** Calculate the determinant */
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE T GetDeterminant() const
 	{
 		//#todo - vectorized version of this
 		UE::Math::TVector4<T> OutScale3D;
@@ -633,7 +633,7 @@ public:
 	 * Checks the components for NaN's
 	 * @return Returns true if any component (rotation, translation, or scale) is a NAN
 	 */
-	bool ContainsNaN() const
+	[[nodiscard]] bool ContainsNaN() const
 	{
 		if (VectorContainsNaNOrInfinite(Rotation))
 		{
@@ -651,7 +651,7 @@ public:
 		return false;
 	}
 
-	inline bool IsValid() const
+	[[nodiscard]] inline bool IsValid() const
 	{
 		if ( ContainsNaN() )
 		{
@@ -738,56 +738,56 @@ private:
 public:
 
 	// Test if A's rotation equals B's rotation, within a tolerance. Preferred over "A.GetRotation().Equals(B.GetRotation())" because it is faster on some platforms.
-	FORCEINLINE_DEBUGGABLE static bool AreRotationsEqual(const TTransform<T>& A, const TTransform<T>& B, FReal Tolerance=UE_KINDA_SMALL_NUMBER)
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE static bool AreRotationsEqual(const TTransform<T>& A, const TTransform<T>& B, FReal Tolerance=UE_KINDA_SMALL_NUMBER)
 	{
 		return A.Private_RotationEquals(B.Rotation, Tolerance);
 	}
 
 	// Test if A's translation equals B's translation, within a tolerance. Preferred over "A.GetTranslation().Equals(B.GetTranslation())" because it avoids TransformVectorRegister->TVector<T> conversion.
-	FORCEINLINE_DEBUGGABLE static bool AreTranslationsEqual(const TTransform<T>& A, const TTransform<T>& B, FReal Tolerance=UE_KINDA_SMALL_NUMBER)
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE static bool AreTranslationsEqual(const TTransform<T>& A, const TTransform<T>& B, FReal Tolerance=UE_KINDA_SMALL_NUMBER)
 	{
 		return A.Private_TranslationEquals(B.Translation, Tolerance);
 	}
 
 	// Test if A's scale equals B's scale, within a tolerance. Preferred over "A.GetScale3D().Equals(B.GetScale3D())" because it avoids TransformVectorRegister->TVector<T> conversion.
-	FORCEINLINE_DEBUGGABLE static bool AreScale3DsEqual(const TTransform<T>& A, const TTransform<T>& B, FReal Tolerance=UE_KINDA_SMALL_NUMBER)
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE static bool AreScale3DsEqual(const TTransform<T>& A, const TTransform<T>& B, FReal Tolerance=UE_KINDA_SMALL_NUMBER)
 	{
 		return A.Private_Scale3DEquals(B.Scale3D, Tolerance);
 	}
 
 
 	// Test if this Transform's rotation equals another's rotation, within a tolerance. Preferred over "GetRotation().Equals(Other.GetRotation())" because it is faster on some platforms.
-	FORCEINLINE_DEBUGGABLE bool RotationEquals(const TTransform<T>& Other, FReal Tolerance=UE_KINDA_SMALL_NUMBER) const
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE bool RotationEquals(const TTransform<T>& Other, FReal Tolerance=UE_KINDA_SMALL_NUMBER) const
 	{
 		return AreRotationsEqual(*this, Other, Tolerance);
 	}
 
 	// Test if this Transform's translation equals another's translation, within a tolerance. Preferred over "GetTranslation().Equals(Other.GetTranslation())" because it avoids TransformVectorRegister->TVector<T> conversion.
-	FORCEINLINE_DEBUGGABLE bool TranslationEquals(const TTransform<T>& Other, FReal Tolerance=UE_KINDA_SMALL_NUMBER) const
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE bool TranslationEquals(const TTransform<T>& Other, FReal Tolerance=UE_KINDA_SMALL_NUMBER) const
 	{
 		return AreTranslationsEqual(*this, Other, Tolerance);
 	}
 
 	// Test if this Transform's scale equals another's scale, within a tolerance. Preferred over "GetScale3D().Equals(Other.GetScale3D())" because it avoids TransformVectorRegister->TVector<T> conversion.
-	FORCEINLINE_DEBUGGABLE bool Scale3DEquals(const TTransform<T>& Other, FReal Tolerance=UE_KINDA_SMALL_NUMBER) const
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE bool Scale3DEquals(const TTransform<T>& Other, FReal Tolerance=UE_KINDA_SMALL_NUMBER) const
 	{
 		return AreScale3DsEqual(*this, Other, Tolerance);
 	}
 
 	// Test if all components of the transforms are equal, within a tolerance.
-	FORCEINLINE_DEBUGGABLE bool Equals(const TTransform<T>& Other, FReal Tolerance=UE_KINDA_SMALL_NUMBER) const
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE bool Equals(const TTransform<T>& Other, FReal Tolerance=UE_KINDA_SMALL_NUMBER) const
 	{
 		return Private_TranslationEquals(Other.Translation, Tolerance) && Private_RotationEquals(Other.Rotation, Tolerance) && Private_Scale3DEquals(Other.Scale3D, Tolerance);
 	}
 
 	// Test if all components of the transform property are equal.
-	FORCEINLINE_DEBUGGABLE bool Identical(const TTransform<T>* Other, uint32 PortFlags) const
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE bool Identical(const TTransform<T>* Other, uint32 PortFlags) const
 	{
 		return Equals(*Other, 0.f);
 	}
 
 	// Test if rotation and translation components of the transforms are equal, within a tolerance.
-	FORCEINLINE_DEBUGGABLE bool EqualsNoScale(const TTransform<T>& Other, FReal Tolerance=UE_KINDA_SMALL_NUMBER) const
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE bool EqualsNoScale(const TTransform<T>& Other, FReal Tolerance=UE_KINDA_SMALL_NUMBER) const
 	{
 		return Private_TranslationEquals(Other.Translation, Tolerance) && Private_RotationEquals(Other.Rotation, Tolerance);
 	}
@@ -890,7 +890,7 @@ public:
 	 * Add the translations from two FTransforms and return the result.
 	 * @return A.Translation + B.Translation
 	 */
-	FORCEINLINE_DEBUGGABLE static TVector<T> AddTranslations(const TTransform<T>& A, const TTransform<T>& B)
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE static TVector<T> AddTranslations(const TTransform<T>& A, const TTransform<T>& B)
 	{
 		TVector<T> Result;
 		VectorStoreFloat3(VectorAdd(A.Translation, B.Translation), &Result);
@@ -901,7 +901,7 @@ public:
 	 * Subtract translations from two FTransforms and return the difference.
 	 * @return A.Translation - B.Translation.
 	 */
-	FORCEINLINE_DEBUGGABLE static TVector<T> SubtractTranslations(const TTransform<T>& A, const TTransform<T>& B)
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE static TVector<T> SubtractTranslations(const TTransform<T>& A, const TTransform<T>& B)
 	{
 		TVector<T> Result;
 		VectorStoreFloat3(VectorSubtract(A.Translation, B.Translation), &Result);
@@ -955,10 +955,22 @@ public:
 	}
 	
 	// For low-level VectorRegister programming
-	const TPersistentVectorRegisterType<T>& GetTranslationRegister() const { return Translation; }
-	const TPersistentVectorRegisterType<T>& GetRotationRegister() const { return Rotation; }
-	void SetTranslationRegister(TransformVectorRegister InTranslation) { Translation = InTranslation; }
-	void SetRotationRegister(TransformVectorRegister InRotation) { Rotation = InRotation; }
+	[[nodiscard]] const TPersistentVectorRegisterType<T>& GetTranslationRegister() const
+	{
+		return Translation;
+	}
+	[[nodiscard]] const TPersistentVectorRegisterType<T>& GetRotationRegister() const
+	{
+		return Rotation;
+	}
+	void SetTranslationRegister(TransformVectorRegister InTranslation)
+	{
+		Translation = InTranslation;
+	}
+	void SetRotationRegister(TransformVectorRegister InRotation) 
+	{
+		Rotation = InRotation;
+	}
 
 	/** @note : Added template type function for Accumulate
 	  * The template type isn't much useful yet, but it is with the plan to move forward
@@ -1117,7 +1129,7 @@ public:
 	 *
 	 * @return true if the rotation component is normalized, and false otherwise.
 	 */
-	FORCEINLINE_DEBUGGABLE bool IsRotationNormalized() const
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE bool IsRotationNormalized() const
 	{		
 		const TransformVectorRegister TestValue = VectorAbs(VectorSubtract(VectorOne(), VectorDot4(Rotation, Rotation)));
 		return !VectorAnyGreaterThan(TestValue, GlobalVectorConstants::ThreshQuatNormalized);
@@ -1183,7 +1195,7 @@ public:
 	 *
 	 * @return The rotation component
 	 */
-	FORCEINLINE_DEBUGGABLE TQuat<T> GetRotation() const
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TQuat<T> GetRotation() const
 	{
 		DiagnosticCheckNaN_Rotate();
 		TQuat<T> OutRotation;
@@ -1196,7 +1208,7 @@ public:
 	 *
 	 * @return The translation component
 	 */
-	FORCEINLINE_DEBUGGABLE TVector<T> GetTranslation() const
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TVector<T> GetTranslation() const
 	{
 		DiagnosticCheckNaN_Translate();
 		TVector<T> OutTranslation;
@@ -1209,7 +1221,7 @@ public:
 	 *
 	 * @return The Scale3D component
 	 */
-	FORCEINLINE_DEBUGGABLE TVector<T> GetScale3D() const
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TVector<T> GetScale3D() const
 	{
 		DiagnosticCheckNaN_Scale3D();
 		TVector<T> OutScale3D;
@@ -1376,7 +1388,7 @@ private:
 	 * also returning BIG_NUMBER causes sequential NaN issues by multiplying 
 	 * so we hardcode as 0
 	 */
-	static FORCEINLINE_DEBUGGABLE TransformVectorRegister		GetSafeScaleReciprocal(const TransformVectorRegister& InScale, const ScalarRegister& Tolerance = ScalarRegister(GlobalVectorConstants::SmallNumber))
+	[[nodiscard]] static FORCEINLINE_DEBUGGABLE TransformVectorRegister		GetSafeScaleReciprocal(const TransformVectorRegister& InScale, const ScalarRegister& Tolerance = ScalarRegister(GlobalVectorConstants::SmallNumber))
 	{		
 		// SafeReciprocalScale.X = (InScale.X == 0) ? 0.f : 1/InScale.X; // same for YZW
 
@@ -1395,7 +1407,7 @@ private:
 	}
 
 	/** Returns Inverse Transform of this TTransform<T> **/
-	FORCEINLINE_DEBUGGABLE TTransform<T> InverseFast() const
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TTransform<T> InverseFast() const
 	{
 		// Inverse QST (A) = QST (~A)
 		// Since A*~A = Identity, 

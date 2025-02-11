@@ -47,16 +47,16 @@ public:
 	FVector4 Extent;
 
 	/** Default constructor. */
-	FBoxCenterAndExtent() {}
+	[[nodiscard]] FBoxCenterAndExtent() {}
 
 	/** Initialization constructor. */
-	FBoxCenterAndExtent(const FVector& InCenter,const FVector& InExtent)
+	[[nodiscard]] FBoxCenterAndExtent(const FVector& InCenter,const FVector& InExtent)
 	:	Center(InCenter,0)
 	,	Extent(InExtent,0)
 	{}
 
 	/** FBox conversion constructor. */
-	FBoxCenterAndExtent(const FBox& Box)
+	[[nodiscard]] FBoxCenterAndExtent(const FBox& Box)
 	{
 		FVector C, E;
 		Box.GetCenterAndExtents(C,E);	// LWC_TODO: Perf pessimization
@@ -66,7 +66,7 @@ public:
 
 	/** FBoxSphereBounds conversion constructor. */
 	template<typename TExtent>
-	explicit FBoxCenterAndExtent(const UE::Math::TBoxSphereBounds<FReal, TExtent>& BoxSphere)
+	[[nodiscard]] explicit FBoxCenterAndExtent(const UE::Math::TBoxSphereBounds<FReal, TExtent>& BoxSphere)
 	{
 		Center = BoxSphere.Origin;
 		Extent = FVector(BoxSphere.BoxExtent);
@@ -74,14 +74,14 @@ public:
 	}
 
 	/** Center - radius as four contiguous floats conversion constructor. */
-	explicit FBoxCenterAndExtent(const float PositionRadius[4])
+	[[nodiscard]] explicit FBoxCenterAndExtent(const float PositionRadius[4])
 	{
 		Center = FVector4(PositionRadius[0],PositionRadius[1],PositionRadius[2], 0);
 		Extent = FVector4(PositionRadius[3],PositionRadius[3],PositionRadius[3], 0);
 	}
 
 	/** Converts to a FBox. */
-	FBox GetBox() const
+	[[nodiscard]] FBox GetBox() const
 	{
 		return FBox(Center - Extent,Center + Extent);
 	}
@@ -91,7 +91,7 @@ public:
 	 * Warning: this operates on the W of the bounds positions!
 	 * @return true if the boxes intersect, or false.
 	 */
-	friend FORCEINLINE bool Intersect(const FBoxCenterAndExtent& A,const FBoxCenterAndExtent& B)
+	[[nodiscard]] friend FORCEINLINE bool Intersect(const FBoxCenterAndExtent& A,const FBoxCenterAndExtent& B)
 	{
 		// CenterDifference is the vector between the centers of the bounding boxes.
 		const VectorRegister CenterDifference = VectorAbs(VectorSubtract(VectorLoadAligned(&A.Center),VectorLoadAligned(&B.Center)));
@@ -109,7 +109,7 @@ public:
 	 * @return true if the boxes intersect, or false.
 	 */
 	template<typename TExtent>
-	friend FORCEINLINE bool Intersect(const UE::Math::TBoxSphereBounds<FReal, TExtent>& A,const FBoxCenterAndExtent& B)
+	[[nodiscard]] friend FORCEINLINE bool Intersect(const UE::Math::TBoxSphereBounds<FReal, TExtent>& A,const FBoxCenterAndExtent& B)
 	{
 		// CenterDifference is the vector between the centers of the bounding boxes.
 		const VectorRegister CenterDifference = VectorAbs(VectorSubtract(VectorLoadFloat3_W0(&A.Origin),VectorLoadAligned(&B.Center)));
@@ -127,7 +127,7 @@ public:
 	 * @param A box given in center - radius form as four contiguous floats
 	 * @return true if the boxes intersect, or false.
 	 */
-	friend FORCEINLINE bool Intersect(const float A[4],const FBoxCenterAndExtent& B)
+	[[nodiscard]] friend FORCEINLINE bool Intersect(const float A[4],const FBoxCenterAndExtent& B)
 	{
 		// CenterDifference is the vector between the centers of the bounding boxes.
 		const VectorRegister CenterDifference = VectorAbs(VectorSubtract(VectorLoadFloat3_W0(A),VectorLoadAligned(&B.Center)));
@@ -170,7 +170,7 @@ public:
 	}
 
 	/** @return true if the reference isn't set. */
-	FORCEINLINE bool IsNULL() const
+	[[nodiscard]] FORCEINLINE bool IsNULL() const
 	{
 		return Index >= 8;
 	}
@@ -180,17 +180,17 @@ public:
 		Index = 8;
 	}
 
-	FORCEINLINE int32 X() const
+	[[nodiscard]] FORCEINLINE int32 X() const
 	{
 		return (Index >> 0) & 1;
 	}
 
-	FORCEINLINE int32 Y() const
+	[[nodiscard]] FORCEINLINE int32 Y() const
 	{
 		return (Index >> 1) & 1;
 	}
 
-	FORCEINLINE int32 Z() const
+	[[nodiscard]] FORCEINLINE int32 Z() const
 	{
 		return (Index >> 2) & 1;
 	}
@@ -244,7 +244,7 @@ public:
 	}
 
 	/** Determines whether the subset contains a specific node. */
-	bool Contains(FOctreeChildNodeRef ChildRef) const;
+	[[nodiscard]] bool Contains(FOctreeChildNodeRef ChildRef) const;
 };
 
 /** The context of an octree node, derived from the traversal of the tree. */
@@ -309,7 +309,7 @@ public:
 		ChildCenterOffset = Bounds.Extent.X - LooseChildExtent;
 	}
 
-	inline VectorRegister GetChildOffsetVec(int i) const
+	[[nodiscard]] inline VectorRegister GetChildOffsetVec(int i) const
 	{
 		// LWC_TODO: not sure this is correct for VectorRegister = VectorRegister4Double
 		union MaskType { VectorRegister4Float v;  VectorRegister4Int i; 
@@ -328,7 +328,7 @@ public:
 	}
 
 	/** Child node initialization constructor. */
-	inline FOctreeNodeContext GetChildContext(FOctreeChildNodeRef ChildRef) const
+	[[nodiscard]] inline FOctreeNodeContext GetChildContext(FOctreeChildNodeRef ChildRef) const
 	{
 		FBoxCenterAndExtent LocalBounds;
 		VectorRegister ZeroW = MakeVectorRegister(1.0f, 1.0f, 1.0f, 0.0f);
@@ -351,7 +351,7 @@ public:
 	}
 	
 	/** Child node initialization constructor. */
-	inline FOctreeNodeContext GetChildContext(FOctreeChildNodeRef ChildRef, uint32 InInCullBits, uint32 InOutCullBits) const
+	[[nodiscard]] inline FOctreeNodeContext GetChildContext(FOctreeChildNodeRef ChildRef, uint32 InInCullBits, uint32 InOutCullBits) const
 	{
 		FBoxCenterAndExtent LocalBounds;
 		VectorRegister ZeroW = MakeVectorRegister(1.0f, 1.0f, 1.0f, 0.0f);
@@ -364,7 +364,7 @@ public:
 	 * @param BoundingBox - The bounding box to check for intersection with.
 	 * @return A subset of the children's nodes that intersect the bounding box.
 	 */
-	FOctreeChildNodeSubset GetIntersectingChildren(const FBoxCenterAndExtent& BoundingBox) const;
+	[[nodiscard]] FOctreeChildNodeSubset GetIntersectingChildren(const FBoxCenterAndExtent& BoundingBox) const;
 
 	/**
 	 * Determines which of the octree node's children contain the whole bounding box, if any.
@@ -372,7 +372,7 @@ public:
 	 * @return The octree's node that the bounding box is farthest from the outside edge of, or an invalid node ref if it's not contained
 	 *			by any of the children.
 	 */
-	FOctreeChildNodeRef GetContainingChild(const FBoxCenterAndExtent& BoundingBox) const;
+	[[nodiscard]] FOctreeChildNodeRef GetContainingChild(const FBoxCenterAndExtent& BoundingBox) const;
 };
 
 CORE_API DECLARE_LOG_CATEGORY_EXTERN(LogGenericOctree, Log, All);
@@ -497,7 +497,7 @@ private:
 			FreeList.Push(FSpan{ INDEX_NONE, INDEX_NONE });
 		}
 
-		int Num() const
+		[[nodiscard]] int Num() const
 		{
 			//includes one dummy
 			return FreeList.Num() - 1;
@@ -725,7 +725,10 @@ private:
 	}
 public:
 
-	int32 GetNumNodes() const { return TreeNodes.Num(); }
+	[[nodiscard]] int32 GetNumNodes() const
+	{
+		return TreeNodes.Num();
+	}
 
 	/**
 	 * this function will call the passed in function for all elements in the Octree in node by node in no specified order.
@@ -890,13 +893,13 @@ public:
 	}
 
 	/** Accesses an octree element by ID. */
-	ElementType& GetElementById(FOctreeElementId2 ElementId)
+	[[nodiscard]] ElementType& GetElementById(FOctreeElementId2 ElementId)
 	{
 		return TreeElements[ElementId.NodeIndex][ElementId.ElementIndex];
 	}
 
 	/** Accesses an octree element by ID. */
-	const ElementType& GetElementById(FOctreeElementId2 ElementId) const
+	[[nodiscard]] const ElementType& GetElementById(FOctreeElementId2 ElementId) const
 	{
 		return TreeElements[ElementId.NodeIndex][ElementId.ElementIndex];
 	}
@@ -905,7 +908,7 @@ public:
 	 * check if a FOctreeElementId2 is valid.
 	 * @param ElementId - The ElementId to check.
 	 */
-	bool IsValidElementId(FOctreeElementId2 ElementId) const
+	[[nodiscard]] bool IsValidElementId(FOctreeElementId2 ElementId) const
 	{
 		return ElementId.IsValidId() && ElementId.ElementIndex < TreeElements[ElementId.NodeIndex].Num();
 	};
@@ -914,7 +917,7 @@ public:
 	 * return all elements for a given node.
 	 * @param NodeIndex - The the index of the node can be obtained using FindNodesWithPredicate.
 	 */
-	TArrayView<const ElementType> GetElementsForNode(FNodeIndex NodeIndex) const
+	[[nodiscard]] TArrayView<const ElementType> GetElementsForNode(FNodeIndex NodeIndex) const
 	{
 		return TreeElements[NodeIndex];
 	}
@@ -963,7 +966,7 @@ public:
 		}
 	}
 
-	SIZE_T GetSizeBytes() const
+	[[nodiscard]] SIZE_T GetSizeBytes() const
 	{
 		SIZE_T TotalSizeBytes = TreeNodes.GetAllocatedSize();
 		TotalSizeBytes += TreeElements.GetAllocatedSize();
@@ -971,13 +974,13 @@ public:
 		return TotalSizeBytes;
 	}
 
-	FReal GetNodeLevelExtent(int32 Level) const
+	[[nodiscard]] FReal GetNodeLevelExtent(int32 Level) const
 	{
 		const int32 ClampedLevel = FMath::Clamp<uint32>(Level, 0, OctreeSemantics::MaxNodeDepth);
 		return RootNodeContext.Bounds.Extent.X * FMath::Pow((1.0f + 1.0f / (FReal)FOctreeNodeContext::LoosenessDenominator) / 2.0f, FReal(ClampedLevel));
 	}
 
-	FBoxCenterAndExtent GetRootBounds() const
+	[[nodiscard]] FBoxCenterAndExtent GetRootBounds() const
 	{
 		return RootNodeContext.Bounds;
 	}
@@ -1107,25 +1110,31 @@ public:
 		}
 
 		// Accessors.
-		FORCEINLINE ElementConstIt GetElementIt() const { return ElementConstIt(Elements); }
-		FORCEINLINE bool IsLeaf() const { return bIsLeaf; }
-		FORCEINLINE bool HasChild(FOctreeChildNodeRef ChildRef) const
+		[[nodiscard]] FORCEINLINE ElementConstIt GetElementIt() const
+		{
+			return ElementConstIt(Elements);
+		}
+		[[nodiscard]] FORCEINLINE bool IsLeaf() const
+		{
+			return bIsLeaf;
+		}
+		[[nodiscard]] FORCEINLINE bool HasChild(FOctreeChildNodeRef ChildRef) const
 		{
 			return Children[ChildRef.Index] != NULL && Children[ChildRef.Index]->InclusiveNumElements > 0;
 		}
-		FORCEINLINE FNode* GetChild(FOctreeChildNodeRef ChildRef) const
+		[[nodiscard]] FORCEINLINE FNode* GetChild(FOctreeChildNodeRef ChildRef) const
 		{
 			return Children[ChildRef.Index];
 		}
-		FORCEINLINE int32 GetElementCount() const
+		[[nodiscard]] FORCEINLINE int32 GetElementCount() const
 		{
 			return Elements.Num();
 		}
-		FORCEINLINE int32 GetInclusiveElementCount() const
+		[[nodiscard]] FORCEINLINE int32 GetInclusiveElementCount() const
 		{
 			return InclusiveNumElements;
 		}
-		FORCEINLINE const ElementArrayType& GetElements() const
+		[[nodiscard]] FORCEINLINE const ElementArrayType& GetElements() const
 		{
 			return Elements;
 		}
@@ -1245,7 +1254,7 @@ public:
 		}
 
 		/** Checks if there are any nodes left to iterate over. */
-		bool HasPendingNodes() const
+		[[nodiscard]] bool HasPendingNodes() const
 		{
 			return CurrentNode.Node != NULL;
 		}
@@ -1261,11 +1270,11 @@ public:
 		{}
 
 		// Accessors.
-		const FNode& GetCurrentNode() const
+		[[nodiscard]] const FNode& GetCurrentNode() const
 		{
 			return *CurrentNode.Node;
 		}
-		const FOctreeNodeContext& GetCurrentContext() const
+		[[nodiscard]] const FOctreeNodeContext& GetCurrentContext() const
 		{
 			return CurrentNode.Context;
 		}
@@ -1293,7 +1302,7 @@ public:
 		}
 
 		/** Checks if there are any elements left to iterate over. */
-		bool HasPendingElements() const
+		[[nodiscard]] bool HasPendingElements() const
 		{
 			return NodeIt.HasPendingNodes();
 		}
@@ -1309,7 +1318,7 @@ public:
 		}
 
 		// Accessors.
-		const ElementType& GetCurrentElement() const
+		[[nodiscard]] const ElementType& GetCurrentElement() const
 		{
 			return *ElementIt;
 		}
@@ -1500,7 +1509,7 @@ public:
 	}
 
 	/** Accesses an octree element by ID. */
-	ElementType& GetElementById(FOctreeElementId ElementId)
+	[[nodiscard]] ElementType& GetElementById(FOctreeElementId ElementId)
 	{
 		check(ElementId.IsValidId());
 		FNode* ElementIdNode = (FNode*)ElementId.Node;
@@ -1508,7 +1517,7 @@ public:
 	}
 
 	/** Accesses an octree element by ID. */
-	const ElementType& GetElementById(FOctreeElementId ElementId) const
+	[[nodiscard]] const ElementType& GetElementById(FOctreeElementId ElementId) const
 	{
 		check(ElementId.IsValidId());
 		FNode* ElementIdNode = (FNode*)ElementId.Node;
@@ -1516,7 +1525,7 @@ public:
 	}
 
 	/** Checks if given ElementId represents a valid Octree element */
-	bool IsValidElementId(FOctreeElementId ElementId) const
+	[[nodiscard]] bool IsValidElementId(FOctreeElementId ElementId) const
 	{
 		return ElementId.IsValidId()
 			&& ElementId.ElementIndex != INDEX_NONE
@@ -1577,18 +1586,18 @@ public:
 	}
 
 
-	SIZE_T GetSizeBytes() const
+	[[nodiscard]] SIZE_T GetSizeBytes() const
 	{
 		return TotalSizeBytes;
 	}
 
-	FReal GetNodeLevelExtent(int32 Level) const
+	[[nodiscard]] FReal GetNodeLevelExtent(int32 Level) const
 	{
 		const int32 ClampedLevel = FMath::Clamp<uint32>(Level, 0, OctreeSemantics::MaxNodeDepth);
 		return RootNodeContext.Bounds.Extent.X * FMath::Pow((1.0f + 1.0f / (FReal)FOctreeNodeContext::LoosenessDenominator) / 2.0f, FReal(ClampedLevel));
 	}
 
-	FBoxCenterAndExtent GetRootBounds() const
+	[[nodiscard]] FBoxCenterAndExtent GetRootBounds() const
 	{
 		return RootNodeContext.Bounds;
 	}

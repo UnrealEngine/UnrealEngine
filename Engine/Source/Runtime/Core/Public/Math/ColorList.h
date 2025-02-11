@@ -123,25 +123,25 @@ public:
 	CORE_API void CreateColorMap();
 
 	/** Returns a color based on ColorName. If not found, returns White. */
-	CORE_API const FColor& GetFColorByName( const TCHAR* ColorName ) const;
+	[[nodiscard]] CORE_API const FColor& GetFColorByName( const TCHAR* ColorName ) const;
 
 	/** Returns a linear color based on ColorName. If not found, returns White. */
-	CORE_API const FLinearColor GetFLinearColorByName( const TCHAR* ColorName ) const;
+	[[nodiscard]] CORE_API const FLinearColor GetFLinearColorByName( const TCHAR* ColorName ) const;
 
 	/** Returns true if color is valid common colors. If not found returns false. */
-	CORE_API bool IsValidColorName( const TCHAR* ColorName ) const;
+	[[nodiscard]] CORE_API bool IsValidColorName( const TCHAR* ColorName ) const;
 
 	/** Returns index of color based on ColorName. If not found returns 0. */
-	CORE_API int32 GetColorIndex( const TCHAR* ColorName ) const;
+	[[nodiscard]] CORE_API int32 GetColorIndex( const TCHAR* ColorName ) const;
 
 	/** Returns a color based on index. If index is invalid, returns White. */
-	CORE_API const FColor& GetFColorByIndex( int32 ColorIndex ) const;
+	[[nodiscard]] CORE_API const FColor& GetFColorByIndex( int32 ColorIndex ) const;
 
 	/** Returns color's name based on index. If index is invalid, returns BadIndex. */
-	CORE_API const FString& GetColorNameByIndex( int32 ColorIndex ) const;
+	[[nodiscard]] CORE_API const FString& GetColorNameByIndex( int32 ColorIndex ) const;
 
 	/** Returns the number of colors. */
-	int32 GetColorsNum() const
+	[[nodiscard]] int32 GetColorsNum() const
 	{
 		return ColorsMap.Num();
 	}

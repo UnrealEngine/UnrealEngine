@@ -21,28 +21,28 @@ public:
 	/**
 	 * @param Scale uniform scale to apply to matrix.
 	 */
-	TScaleMatrix( T Scale );
+	[[nodiscard]] TScaleMatrix( T Scale );
 
 	/**
 	 * @param Scale Non-uniform scale to apply to matrix.
 	 */
-	TScaleMatrix( const TVector<T>& Scale );
+	[[nodiscard]] TScaleMatrix( const TVector<T>& Scale );
 
 	// Conversion to other type.
 	template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg>)>
-	explicit TScaleMatrix(const TScaleMatrix<FArg>& From)
+	[[nodiscard]] explicit TScaleMatrix(const TScaleMatrix<FArg>& From)
 		: TMatrix<T>(From)
 	{
 	}
 	
 	/** Matrix factory. Return an TMatrix<T> so we don't have type conversion issues in expressions. */
-	static TMatrix<T> Make(T Scale)
+	[[nodiscard]] static TMatrix<T> Make(T Scale)
 	{
 		return TScaleMatrix<T>(Scale);
 	}
 
 	/** Matrix factory. Return an TMatrix<T> so we don't have type conversion issues in expressions. */
-	static TMatrix<T> Make(const TVector<T>& Scale)
+	[[nodiscard]] static TMatrix<T> Make(const TVector<T>& Scale)
 	{
 		return TScaleMatrix<T>(Scale);
 	}

@@ -35,7 +35,7 @@ struct TCapsuleShape
 public:
 
 	/** Default constructor. */
-	TCapsuleShape() { }
+	[[nodiscard]] TCapsuleShape() { }
 
 	/**
 	 * Create and inintialize a new instance.
@@ -45,7 +45,7 @@ public:
 	 * @param InOrientation The capsule's orientation in space.
 	 * @param InLength The capsule's length.
 	 */
-	TCapsuleShape(TVector<T> InCenter, T InRadius, TVector<T> InOrientation, T InLength)
+	[[nodiscard]] TCapsuleShape(TVector<T> InCenter, T InRadius, TVector<T> InOrientation, T InLength)
 		: Center(InCenter)
 		, Radius(InRadius)
 		, Orientation(InOrientation)
@@ -54,12 +54,12 @@ public:
 
 	// Conversion to other type.
 	template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg>)>
-	explicit TCapsuleShape(const TCapsuleShape<FArg>& From)
+	[[nodiscard]] explicit TCapsuleShape(const TCapsuleShape<FArg>& From)
 		: TCapsuleShape<T>(TVector<T>(From.Center), (T)From.Radius, TVector<T>(From.Orientation), (T)From.Length)
 	{
 	}
 
-	bool IsInside(const TVector<T>& In, T Tolerance = UE_KINDA_SMALL_NUMBER) const
+	[[nodiscard]] bool IsInside(const TVector<T>& In, T Tolerance = UE_KINDA_SMALL_NUMBER) const
 	{
 		const TVector<T> HalfLengthAxis = 0.5 * Length * Orientation;
 		const TVector<T> SegmentStart = Center - HalfLengthAxis;

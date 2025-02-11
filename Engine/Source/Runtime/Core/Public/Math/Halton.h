@@ -6,7 +6,7 @@
 
 
 /** [ Halton 1964, "Radical-inverse quasi-random point sequence" ] */
-inline float Halton(int32 Index, int32 Base)
+[[nodiscard]] constexpr float Halton(int32 Index, int32 Base)
 {
 	float Result = 0.0f;
 	float InvBase = 1.0f / float(Base);

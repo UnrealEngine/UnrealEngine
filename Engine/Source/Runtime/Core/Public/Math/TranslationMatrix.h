@@ -17,17 +17,17 @@ struct TTranslationMatrix
 public:
 
 	/** Constructor translation matrix based on given vector */
-	TTranslationMatrix(const TVector<T>& Delta);
+	[[nodiscard]] TTranslationMatrix(const TVector<T>& Delta);
 
 	// Conversion to other type.
 	template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg>)>
-	explicit TTranslationMatrix(const TTranslationMatrix<FArg>& From)
+	[[nodiscard]] explicit TTranslationMatrix(const TTranslationMatrix<FArg>& From)
 		: TMatrix<T>(From)
 	{
 	}
 	
 	/** Matrix factory. Return an FMatrix so we don't have type conversion issues in expressions. */
-	static TMatrix<T> Make(TVector<T> const& Delta)
+	[[nodiscard]] static TMatrix<T> Make(TVector<T> const& Delta)
 	{
 		return TTranslationMatrix<T>(Delta);
 	}

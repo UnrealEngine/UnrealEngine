@@ -84,7 +84,7 @@ public:
 public:
 
 	/** Default constructor (no initialization). */
-	TVector2() = default;
+	[[nodiscard]] TVector2() = default;
 
 	/**
 	* Constructor using initial values for each component.
@@ -92,14 +92,14 @@ public:
 	* @param InX X coordinate.
 	* @param InY Y coordinate.
 	*/
-	FORCEINLINE TVector2<T>(T InX, T InY);
+	[[nodiscard]] FORCEINLINE TVector2<T>(T InX, T InY);
 
 	/**
 	* Constructor initializing both components to a single T value.
 	*
 	* @param InF Value to set both components to.
 	*/
-	explicit FORCEINLINE TVector2<T>(T InF);
+	[[nodiscard]] explicit FORCEINLINE TVector2<T>(T InF);
 
 	/**
 	* Constructs a vector from an FIntPoint.
@@ -107,24 +107,24 @@ public:
 	* @param InPos Integer point used to set this vector.
 	*/
 	template <typename IntType>
-	FORCEINLINE TVector2<T>(TIntPoint<IntType> InPos);
+	[[nodiscard]] FORCEINLINE TVector2<T>(TIntPoint<IntType> InPos);
 
 	template <typename IntType>
-    explicit  TVector2<T>(TIntVector2<IntType> V);
+    [[nodiscard]] explicit  TVector2<T>(TIntVector2<IntType> V);
 
 	/**
 	* Constructor which initializes all components to zero.
 	*
 	* @param EForceInit Force init enum
 	*/
-	explicit FORCEINLINE TVector2<T>(EForceInit);
+	[[nodiscard]] explicit FORCEINLINE TVector2<T>(EForceInit);
 
 	/**
 	* Constructor that does not initialize.  More explicit than the default constructor.
 	*
 	* @param ENoInit Don't init
 	*/
-	explicit FORCEINLINE TVector2<T>(ENoInit) { }
+	[[nodiscard]] explicit FORCEINLINE TVector2<T>(ENoInit) { }
 
 	/**
 	* Constructs a vector from an FVector.
@@ -132,7 +132,7 @@ public:
 	*
 	* @param V Vector to copy from.
 	*/
-	explicit FORCEINLINE TVector2<T>(const TVector<T>& V);
+	[[nodiscard]] explicit FORCEINLINE TVector2<T>(const TVector<T>& V);
 
 	/**
 	* Constructs a vector from an FVector4.
@@ -140,7 +140,7 @@ public:
 	*
 	* @param V Vector to copy from.
 	*/
-	explicit FORCEINLINE TVector2<T>(const TVector4<T>& V);
+	[[nodiscard]] explicit FORCEINLINE TVector2<T>(const TVector4<T>& V);
 
 public:
 
@@ -150,7 +150,7 @@ public:
 	* @param V The other vector to add to this.
 	* @return The result of adding the vectors together.
 	*/
-	FORCEINLINE TVector2<T> operator+(const TVector2<T>& V) const;
+	[[nodiscard]] FORCEINLINE TVector2<T> operator+(const TVector2<T>& V) const;
 
 	/**
 	* Gets the result of subtracting a vector from this one.
@@ -158,7 +158,7 @@ public:
 	* @param V The other vector to subtract from this.
 	* @return The result of the subtraction.
 	*/
-	FORCEINLINE TVector2<T> operator-(const TVector2<T>& V) const;
+	[[nodiscard]] FORCEINLINE TVector2<T> operator-(const TVector2<T>& V) const;
 
 	/**
 	* Gets the result of scaling the vector (multiplying each component by a value).
@@ -166,7 +166,7 @@ public:
 	* @param Scale How much to scale the vector by.
 	* @return The result of scaling this vector.
 	*/
-	FORCEINLINE TVector2<T> operator*(T Scale) const;
+	[[nodiscard]] FORCEINLINE TVector2<T> operator*(T Scale) const;
 
 	/**
 	* Gets the result of dividing each component of the vector by a value.
@@ -174,7 +174,7 @@ public:
 	* @param Scale How much to divide the vector by.
 	* @return The result of division on this vector.
 	*/
-	TVector2<T> operator/(T Scale) const;
+	[[nodiscard]] TVector2<T> operator/(T Scale) const;
 
 	/**
 	* Gets the result of adding A to each component of the vector.
@@ -182,7 +182,7 @@ public:
 	* @param A T to add to each component.
 	* @return The result of adding A to each component.
 	*/
-	FORCEINLINE TVector2<T> operator+(T A) const;
+	[[nodiscard]] FORCEINLINE TVector2<T> operator+(T A) const;
 
 	/**
 	* Gets the result of subtracting A from each component of the vector.
@@ -190,7 +190,7 @@ public:
 	* @param A T to subtract from each component
 	* @return The result of subtracting A from each component.
 	*/
-	FORCEINLINE TVector2<T> operator-(T A) const;
+	[[nodiscard]] FORCEINLINE TVector2<T> operator-(T A) const;
 
 	/**
 	* Gets the result of component-wise multiplication of this vector by another.
@@ -198,7 +198,7 @@ public:
 	* @param V The other vector to multiply this by.
 	* @return The result of the multiplication.
 	*/
-	FORCEINLINE TVector2<T> operator*(const TVector2<T>& V) const;
+	[[nodiscard]] FORCEINLINE TVector2<T> operator*(const TVector2<T>& V) const;
 
 	/**
 	* Gets the result of component-wise division of this vector by another.
@@ -206,7 +206,7 @@ public:
 	* @param V The other vector to divide this by.
 	* @return The result of the division.
 	*/
-	TVector2<T> operator/(const TVector2<T>& V) const;
+	[[nodiscard]] TVector2<T> operator/(const TVector2<T>& V) const;
 
 	/**
 	* Calculates dot product of this vector and another.
@@ -214,7 +214,7 @@ public:
 	* @param V The other vector.
 	* @return The dot product.
 	*/
-	FORCEINLINE T operator|(const TVector2<T>& V) const;
+	[[nodiscard]] FORCEINLINE T operator|(const TVector2<T>& V) const;
 
 	/**
 	* Calculates cross product of this vector and another.
@@ -222,7 +222,7 @@ public:
 	* @param V The other vector.
 	* @return The cross product.
 	*/
-	FORCEINLINE T operator^(const TVector2<T>& V) const;
+	[[nodiscard]] FORCEINLINE T operator^(const TVector2<T>& V) const;
 
 public:
 
@@ -232,7 +232,7 @@ public:
 	* @param V The vector to compare against.
 	* @return true if the two vectors are equal, otherwise false.
 	*/
-	bool operator==(const TVector2<T>& V) const;
+	[[nodiscard]] bool operator==(const TVector2<T>& V) const;
 
 	/**
 	* Compares this vector against another for inequality.
@@ -240,7 +240,7 @@ public:
 	* @param V The vector to compare against.
 	* @return true if the two vectors are not equal, otherwise false.
 	*/
-	bool operator!=(const TVector2<T>& V) const;
+	[[nodiscard]] bool operator!=(const TVector2<T>& V) const;
 
 	/**
 	* Deprecated comparison operator. Use ComponentwiseAllLessThan.
@@ -249,7 +249,7 @@ public:
 	* @return true if this is the smaller vector, otherwise false.
 	*/
 	UE_DEPRECATED(5.1, "TVector2 comparison operators are deprecated. Use ComponentwiseAllLessThan. For componentwise min/max/abs/clamp, use TVector2::{Min,Max,GetAbs,Clamp}, FMath::{Min,Max,Abs,Clamp} compute something different.")
-	bool operator<(const TVector2<T>& Other) const
+	[[nodiscard]] bool operator<(const TVector2<T>& Other) const
 	{
 		return ComponentwiseAllLessThan(Other);
 	}
@@ -261,7 +261,7 @@ public:
 	* @return true if this is the larger vector, otherwise false.
 	*/
 	UE_DEPRECATED(5.1, "TVector2 comparison operators are deprecated. Use ComponentwiseAllGreaterThan. For componentwise min/max/abs/clamp, use TVector2::{Min,Max,GetAbs,Clamp}, FMath::{Min,Max,Abs,Clamp} compute something different.")
-	bool operator>(const TVector2<T>& Other) const
+	[[nodiscard]] bool operator>(const TVector2<T>& Other) const
 	{
 		return ComponentwiseAllGreaterThan(Other);
 	}
@@ -273,7 +273,7 @@ public:
 	* @return true if this vector is less than or equal to the other vector, otherwise false.
 	*/
 	UE_DEPRECATED(5.1, "TVector2 comparison operators are deprecated. Use ComponentwiseAllLessOrEqual. For componentwise min/max/abs/clamp, use TVector2::{Min,Max,GetAbs,Clamp}, FMath::{Min,Max,Abs,Clamp} compute something different.")
-	bool operator<=(const TVector2<T>& Other) const
+	[[nodiscard]] bool operator<=(const TVector2<T>& Other) const
 	{
 		return ComponentwiseAllLessOrEqual(Other);
 	}
@@ -285,7 +285,7 @@ public:
 	* @return true if this vector is greater than or equal to the other vector, otherwise false.
 	*/
 	UE_DEPRECATED(5.1, "TVector2 comparison operators are deprecated. Use ComponentwiseAllGreaterOrEqual. For componentwise min/max/abs/clamp, use TVector2::{Min,Max,GetAbs,Clamp}, FMath::{Min,Max,Abs,Clamp} compute something different.")
-	bool operator>=(const TVector2<T>& Other) const
+	[[nodiscard]] bool operator>=(const TVector2<T>& Other) const
 	{
 		return ComponentwiseAllGreaterOrEqual(Other);
 	}
@@ -296,7 +296,7 @@ public:
 	* @param Other The vector to compare against.
 	* @return true if both components of this are less than Other, otherwise false.
 	*/
-	bool ComponentwiseAllLessThan(const TVector2<T>& Other) const;
+	[[nodiscard]] bool ComponentwiseAllLessThan(const TVector2<T>& Other) const;
 
 	/**
 	* Checks whether both components of this vector are greater than another.
@@ -304,7 +304,7 @@ public:
 	* @param Other The vector to compare against.
 	* @return true if both components of this are greater than Other, otherwise false.
 	*/
-	bool ComponentwiseAllGreaterThan(const TVector2<T>& Other) const;
+	[[nodiscard]] bool ComponentwiseAllGreaterThan(const TVector2<T>& Other) const;
 
 	/**
 	* Checks whether both components of this vector are less than or equal to another.
@@ -312,7 +312,7 @@ public:
 	* @param Other The vector to compare against.
 	* @return true if both components of this are less than or equal to Other, otherwise false.
 	*/
-	bool ComponentwiseAllLessOrEqual(const TVector2<T>& Other) const;
+	[[nodiscard]] bool ComponentwiseAllLessOrEqual(const TVector2<T>& Other) const;
 
 	/**
 	* Checks whether both components of this vector are greater than or equal to another.
@@ -320,7 +320,7 @@ public:
 	* @param Other The vector to compare against.
 	* @return true if both components of this are greater than or equal to Other, otherwise false.
 	*/
-	bool ComponentwiseAllGreaterOrEqual(const TVector2<T>& Other) const;
+	[[nodiscard]] bool ComponentwiseAllGreaterOrEqual(const TVector2<T>& Other) const;
 
 
 	/**
@@ -328,7 +328,7 @@ public:
 	*
 	* @return A negated copy of the vector.
 	*/
-	FORCEINLINE TVector2<T> operator-() const;
+	[[nodiscard]] FORCEINLINE TVector2<T> operator-() const;
 
 	/**
 	* Adds another vector to this.
@@ -384,7 +384,7 @@ public:
 	* @param Index the index of vector component
 	* @return reference to component.
 	*/
-	T& operator[](int32 Index);
+	[[nodiscard]] T& operator[](int32 Index);
 
 	/**
 	* Gets specific component of the vector.
@@ -392,7 +392,7 @@ public:
 	* @param Index the index of vector component
 	* @return copy of component value.
 	*/
-	T operator[](int32 Index) const;
+	[[nodiscard]] T operator[](int32 Index) const;
 
 	/**
 	* Gets a specific component of the vector.
@@ -400,7 +400,7 @@ public:
 	* @param Index The index of the component required.
 	* @return Reference to the specified component.
 	*/
-	T& Component(int32 Index);
+	[[nodiscard]] T& Component(int32 Index);
 
 	/**
 	* Gets a specific component of the vector.
@@ -408,7 +408,7 @@ public:
 	* @param Index The index of the component required.
 	* @return Copy of the specified component.
 	*/
-	T Component(int32 Index) const;
+	[[nodiscard]] T Component(int32 Index) const;
 
 	/**
 	 * Tests if index is valid, i.e. greater than or equal to zero, and less than the number of components in the vector.
@@ -416,7 +416,7 @@ public:
 	 * @param Index Index to test.
 	 * @returns True if index is valid. False otherwise.
 	 */
-	bool IsValidIndex(int32 Index) const;
+	[[nodiscard]] bool IsValidIndex(int32 Index) const;
 
 public:
 
@@ -427,7 +427,7 @@ public:
 	* @param B The second vector.
 	* @return The dot product.
 	*/
-	FORCEINLINE static T DotProduct(const TVector2<T>& A, const TVector2<T>& B);
+	[[nodiscard]] FORCEINLINE static T DotProduct(const TVector2<T>& A, const TVector2<T>& B);
 
 	/**
 	* Squared distance between two 2D points.
@@ -436,7 +436,7 @@ public:
 	* @param V2 The second point.
 	* @return The squared distance between two 2D points.
 	*/
-	FORCEINLINE static T DistSquared(const TVector2<T>& V1, const TVector2<T>& V2);
+	[[nodiscard]] FORCEINLINE static T DistSquared(const TVector2<T>& V1, const TVector2<T>& V2);
 
 	/**
 	* Distance between two 2D points.
@@ -445,7 +445,7 @@ public:
 	* @param V2 The second point.
 	* @return The distance between two 2D points.
 	*/
-	FORCEINLINE static T Distance(const TVector2<T>& V1, const TVector2<T>& V2);
+	[[nodiscard]] FORCEINLINE static T Distance(const TVector2<T>& V1, const TVector2<T>& V2);
 
 	/**
 	* Calculate the cross product of two vectors.
@@ -454,7 +454,7 @@ public:
 	* @param B The second vector.
 	* @return The cross product.
 	*/
-	FORCEINLINE static T CrossProduct(const TVector2<T>& A, const TVector2<T>& B);
+	[[nodiscard]] FORCEINLINE static T CrossProduct(const TVector2<T>& A, const TVector2<T>& B);
 
 	/**
 	* Returns a vector with the maximum component for each dimension from the pair of vectors.
@@ -463,7 +463,7 @@ public:
 	* @param B The second vector.
 	* @return The max vector.
 	*/
-	FORCEINLINE static TVector2<T> Max(const TVector2<T>& A, const TVector2<T>& B);
+	[[nodiscard]] FORCEINLINE static TVector2<T> Max(const TVector2<T>& A, const TVector2<T>& B);
 
 	/**
 	* Returns a vector with the minimum component for each dimension from the pair of vectors.
@@ -472,7 +472,7 @@ public:
 	* @param B The second vector.
 	* @return The min vector.
 	*/
-	FORCEINLINE static TVector2<T> Min(const TVector2<T>& A, const TVector2<T>& B);
+	[[nodiscard]] FORCEINLINE static TVector2<T> Min(const TVector2<T>& A, const TVector2<T>& B);
 
 	/**
 	* Returns a vector with each component clamped between a minimum and a maximum.
@@ -482,7 +482,7 @@ public:
 	* @param MaxValue The maximum vector.
 	* @return The clamped vector.
 	*/
-	FORCEINLINE static TVector2<T> Clamp(const TVector2<T>& V, const TVector2<T>& MinValue, const TVector2<T>& MaxValue);
+	[[nodiscard]] FORCEINLINE static TVector2<T> Clamp(const TVector2<T>& V, const TVector2<T>& MinValue, const TVector2<T>& MaxValue);
 
 	/**
 	* Checks for equality with error-tolerant comparison.
@@ -491,7 +491,7 @@ public:
 	* @param Tolerance Error tolerance.
 	* @return true if the vectors are equal within specified tolerance, otherwise false.
 	*/
-	bool Equals(const TVector2<T>& V, T Tolerance=UE_KINDA_SMALL_NUMBER) const;
+	[[nodiscard]] bool Equals(const TVector2<T>& V, T Tolerance=UE_KINDA_SMALL_NUMBER) const;
 
 	/**
 	* Set the values of the vector directly.
@@ -506,27 +506,27 @@ public:
 	*
 	* @return The maximum value of the vector's components.
 	*/
-	T GetMax() const;
+	[[nodiscard]] T GetMax() const;
 
 	/**
 	* Get the maximum absolute value of the vector's components.
 	*
 	* @return The maximum absolute value of the vector's components.
 	*/
-	T GetAbsMax() const;
+	[[nodiscard]] T GetAbsMax() const;
 
 	/**
 	* Get the minimum value of the vector's components.
 	*
 	* @return The minimum value of the vector's components.
 	*/
-	T GetMin() const;
+	[[nodiscard]] T GetMin() const;
 
 	/** Gets the component-wise min of two vectors. */
-	TVector2<T> ComponentMin(const TVector2<T>& Other) const;
+	[[nodiscard]] TVector2<T> ComponentMin(const TVector2<T>& Other) const;
 
 	/** Gets the component-wise max of two vectors. */
-	TVector2<T> ComponentMax(const TVector2<T>& Other) const;
+	[[nodiscard]] TVector2<T> ComponentMax(const TVector2<T>& Other) const;
 
 	/**
 	* Get the length (magnitude) of this vector.
@@ -534,7 +534,7 @@ public:
 	* @return The length of this vector.
     * @see Length - This function is a synonym for Length()
 	*/
-	T Size() const;
+	[[nodiscard]] T Size() const;
 
 	/**
     * Get the length (magnitude) of this vector.
@@ -542,7 +542,10 @@ public:
     * @return The length of this vector.
     * @see Size - This function is a synonym for Size()
     */
-	FORCEINLINE T Length() const { return Size(); }
+	[[nodiscard]] FORCEINLINE T Length() const
+	{
+		return Size();
+	}
 
 	/**
 	* Get the squared length of this vector.
@@ -550,7 +553,7 @@ public:
 	* @return The squared length of this vector.
     * @see LengthSquared - This function is a synonym for LengthSquared()
 	*/
-	T SizeSquared() const;
+	[[nodiscard]] T SizeSquared() const;
 	
 	/**
 	* Get the squared length of this vector.
@@ -558,7 +561,10 @@ public:
 	* @return The squared length of this vector.
     * @see SizeSquared - This function is a synonym for SizeSquared()
 	*/
-	FORCEINLINE T SquaredLength() const { return SizeSquared(); }
+	[[nodiscard]] FORCEINLINE T SquaredLength() const
+	{
+		return SizeSquared();
+	}
 
 	/**
 	* Get the dot product of this vector against another.
@@ -566,7 +572,7 @@ public:
 	* @param V2 The vector to measure dot product against.
 	* @return The dot product.
 	*/
-	T Dot(const TVector2<T>& V2) const;
+	[[nodiscard]] T Dot(const TVector2<T>& V2) const;
 
 	/**
 	* Rotates around axis (0,0,1)
@@ -574,7 +580,7 @@ public:
 	* @param AngleDeg Angle to rotate (in degrees)
 	* @return Rotated Vector
 	*/
-	TVector2<T> GetRotated(T AngleDeg) const;
+	[[nodiscard]] TVector2<T> GetRotated(T AngleDeg) const;
 
 	/**
 	* Gets a normalized copy of the vector, checking it is safe to do so based on the length.
@@ -583,7 +589,7 @@ public:
 	* @param Tolerance Minimum squared length of vector for normalization.
 	* @return A normalized copy of the vector if safe, (0,0) otherwise.
 	*/
-	TVector2<T> GetSafeNormal(T Tolerance=UE_SMALL_NUMBER) const;
+	[[nodiscard]] TVector2<T> GetSafeNormal(T Tolerance=UE_SMALL_NUMBER) const;
 
 	/**
 	* Normalize this vector in-place if it is large enough, set it to (0,0) otherwise.
@@ -601,7 +607,7 @@ public:
 	* @param Tolerance Error tolerance.
 	* @return true if vector is in tolerance to zero, otherwise false.
 	*/
-	bool IsNearlyZero(T Tolerance=UE_KINDA_SMALL_NUMBER) const;
+	[[nodiscard]] bool IsNearlyZero(T Tolerance=UE_KINDA_SMALL_NUMBER) const;
 
 	/**
 	* Util to convert this vector into a unit direction vector and its original length.
@@ -617,27 +623,27 @@ public:
 	*
 	* @return true if vector is exactly zero, otherwise false.
 	*/
-	bool IsZero() const;
+	[[nodiscard]] bool IsZero() const;
 
 	/**
 	* Get this vector as an Int Point.
 	*
 	* @return New Int Point from this vector.
 	*/
-	FIntPoint IntPoint() const;
+	[[nodiscard]] FIntPoint IntPoint() const;
 
 	/**
 	* Get this vector as a vector where each component has been rounded to the nearest int.
 	*
 	* @return New TVector2<T> from this vector that is rounded.
 	*/
-	TVector2<T> RoundToVector() const;
+	[[nodiscard]] TVector2<T> RoundToVector() const;
 
 	/**
 	* Creates a copy of this vector with both axes clamped to the given range.
 	* @return New vector with clamped axes.
 	*/
-	TVector2<T> ClampAxes(T MinAxisVal, T MaxAxisVal) const;
+	[[nodiscard]] TVector2<T> ClampAxes(T MinAxisVal, T MaxAxisVal) const;
 
 	/**
 	* Get a copy of the vector as sign only.
@@ -645,21 +651,21 @@ public:
 	*
 	* @param A copy of the vector with each component set to +1 or -1
 	*/
-	FORCEINLINE TVector2<T> GetSignVector() const;
+	[[nodiscard]] FORCEINLINE TVector2<T> GetSignVector() const;
 
 	/**
 	* Get a copy of this vector with absolute value of each component.
 	*
 	* @return A copy of this vector with absolute value of each component.
 	*/
-	FORCEINLINE TVector2<T> GetAbs() const;
+	[[nodiscard]] FORCEINLINE TVector2<T> GetAbs() const;
 
 	/**
 	* Get a textual representation of the vector.
 	*
 	* @return Text describing the vector.
 	*/
-	FString ToString() const;
+	[[nodiscard]] FString ToString() const;
 
 	/**
 	* Initialize this Vector based on an FString. The String is expected to contain X=, Y=.
@@ -702,7 +708,7 @@ public:
 	*
 	* @return true if there are any non-finite values in this vector, false otherwise.
 	*/
-	FORCEINLINE bool ContainsNaN() const
+	[[nodiscard]] FORCEINLINE bool ContainsNaN() const
 	{
 		return (!FMath::IsFinite(X) || 
 				!FMath::IsFinite(Y));
@@ -733,7 +739,7 @@ public:
 	}
 
 	/** Converts spherical coordinates on the unit sphere into a Cartesian unit length vector. */
-	inline TVector<T> SphericalToUnitCartesian() const;
+	[[nodiscard]] inline TVector<T> SphericalToUnitCartesian() const;
 	
 	
 	

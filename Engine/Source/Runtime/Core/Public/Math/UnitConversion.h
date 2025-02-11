@@ -109,7 +109,7 @@ class FUnitSettings
 {
 public:
 
-	CORE_API FUnitSettings();
+	[[nodiscard]] CORE_API FUnitSettings();
 
 	/** Check whether unit display is globally enabled or disabled */
 	CORE_API bool ShouldDisplayUnits() const;
@@ -139,39 +139,39 @@ private:
 struct FUnitConversion
 {
 	/** Get the global settings for unit conversion/display */
-	static CORE_API FUnitSettings& Settings();
+	[[nodiscard]] static CORE_API FUnitSettings& Settings();
 
 	/** Check whether it is possible to convert a number between the two specified units */
-	static CORE_API bool AreUnitsCompatible(EUnit From, EUnit To);
+	[[nodiscard]] static CORE_API bool AreUnitsCompatible(EUnit From, EUnit To);
 
 	/** Check whether a unit is of the specified type */
-	static CORE_API bool IsUnitOfType(EUnit Unit, EUnitType Type);
+	[[nodiscard]] static CORE_API bool IsUnitOfType(EUnit Unit, EUnitType Type);
 
 	/** Get the type of the specified unit */
-	static CORE_API EUnitType GetUnitType(EUnit);
+	[[nodiscard]] static CORE_API EUnitType GetUnitType(EUnit);
 
 	/** Get the display string for the the specified unit type */
-	static CORE_API const TCHAR* GetUnitDisplayString(EUnit Unit);
+	[[nodiscard]] static CORE_API const TCHAR* GetUnitDisplayString(EUnit Unit);
 
 	/** Helper function to find a unit from a string (name or display string) */
-	static CORE_API TOptional<EUnit> UnitFromString(const TCHAR* UnitString);
+	[[nodiscard]] static CORE_API TOptional<EUnit> UnitFromString(const TCHAR* UnitString);
 
 	/** Helper function to get all supported units */
-	static CORE_API TConstArrayView<const TCHAR*> GetSupportedUnits();
+	[[nodiscard]] static CORE_API TConstArrayView<const TCHAR*> GetSupportedUnits();
 
 public:
 
 	/** Convert the specified number from one unit to another. Does nothing if the units are incompatible. */
 	template<typename T>
-	static T Convert(T InValue, EUnit From, EUnit To);
+	[[nodiscard]] static T Convert(T InValue, EUnit From, EUnit To);
 
 	/** Quantizes this number to the most appropriate unit for user friendly presentation (e.g. 1000m returns 1km). */
 	template<typename T>
-	static FNumericUnit<T> QuantizeUnitsToBestFit(T Value, EUnit Units);
+	[[nodiscard]] static FNumericUnit<T> QuantizeUnitsToBestFit(T Value, EUnit Units);
 
 	/** Quantizes this number to the most appropriate unit for user friendly presentation (e.g. 1000m returns 1km), adhereing to global display settings. */
 	template<typename T>
-	static EUnit CalculateDisplayUnit(T Value, EUnit InUnits);
+	[[nodiscard]] static EUnit CalculateDisplayUnit(T Value, EUnit InUnits);
 
 };
 
@@ -189,24 +189,26 @@ struct FNumericUnit
 	const EUnit Units;
 
 	/** Constructors */
-	FNumericUnit();
-	FNumericUnit(const NumericType& InValue, EUnit InUnits = EUnit::Unspecified);
+	[[nodiscard]] FNumericUnit();
+	[[nodiscard]] FNumericUnit(const NumericType& InValue, EUnit InUnits = EUnit::Unspecified);
 
 	/** Copy construction/assignment from the same type */
-	FNumericUnit(const FNumericUnit& Other);
+	[[nodiscard]] FNumericUnit(const FNumericUnit& Other);
 	FNumericUnit& operator=(const FNumericUnit& Other);
 
 	/** Templated Copy construction/assignment from differing numeric types. Relies on implicit conversion of the two numeric types. */
-	template<typename OtherType> FNumericUnit(const FNumericUnit<OtherType>& Other);
-	template<typename OtherType> FNumericUnit& operator=(const FNumericUnit<OtherType>& Other);
+	template<typename OtherType>
+	[[nodiscard]] FNumericUnit(const FNumericUnit<OtherType>& Other);
+	template<typename OtherType>
+	FNumericUnit& operator=(const FNumericUnit<OtherType>& Other);
 
 	/** Convert this quantity to a different unit */
-	TOptional<FNumericUnit<NumericType>> ConvertTo(EUnit ToUnits) const;
+	[[nodiscard]] TOptional<FNumericUnit<NumericType>> ConvertTo(EUnit ToUnits) const;
 
 public:
 
 	/** Quantizes this number to the most appropriate unit for user friendly presentation (e.g. 1000m returns 1km). */
-	FNumericUnit<NumericType> QuantizeUnitsToBestFit() const;
+	[[nodiscard]] FNumericUnit<NumericType> QuantizeUnitsToBestFit() const;
 
 	/** Try and parse an expression into a numeric unit */
 	static TValueOrError<FNumericUnit<NumericType>, FText> TryParseExpression(const TCHAR* InExpression, EUnit InDefaultUnit, const FNumericUnit<NumericType>& InExistingValue);
@@ -216,7 +218,7 @@ public:
 
 private:
 	/** Conversion to the numeric type disabled as coupled with implicit construction from NumericType can easily lead to loss of associated units. */
-	operator const NumericType&() const;
+	operator const NumericType&() const = delete;
 
 	/** Copy another unit into this one, taking account of its units, and applying necessary conversion */
 	template<typename OtherType>
@@ -227,7 +229,7 @@ private:
 
 	/** Global arithmetic operators for number types. Deals with conversion from related units correctly. Note must be inlined for hidden friend optimization to work */
 	template<typename OtherType>
-	friend inline bool operator==(const FNumericUnit<NumericType>& LHS, const FNumericUnit<OtherType>& RHS)
+	[[nodiscard]] friend inline bool operator==(const FNumericUnit<NumericType>& LHS, const FNumericUnit<OtherType>& RHS)
 	{
 		if (LHS.Units != EUnit::Unspecified && RHS.Units != EUnit::Unspecified)
 		{
@@ -252,7 +254,7 @@ private:
 	}
 
 	template<typename OtherType>
-	friend inline bool operator!=(const FNumericUnit<NumericType>& LHS, const FNumericUnit<OtherType>& RHS)
+	[[nodiscard]] friend inline bool operator!=(const FNumericUnit<NumericType>& LHS, const FNumericUnit<OtherType>& RHS)
 	{
 		return !(LHS == RHS);
 	}

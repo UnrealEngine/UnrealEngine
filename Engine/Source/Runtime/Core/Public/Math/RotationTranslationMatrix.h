@@ -24,17 +24,17 @@ public:
 	 * @param Rot rotation
 	 * @param Origin translation to apply
 	 */
-	TRotationTranslationMatrix(const TRotator<T>& Rot, const TVector<T>& Origin);
+	[[nodiscard]] TRotationTranslationMatrix(const TRotator<T>& Rot, const TVector<T>& Origin);
 
 	// Conversion to other type.
 	template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg>)>
-	explicit TRotationTranslationMatrix(const TRotationTranslationMatrix<FArg>& From)
+	[[nodiscard]] explicit TRotationTranslationMatrix(const TRotationTranslationMatrix<FArg>& From)
 		: TMatrix<T>(From)
 	{
 	}
 	
 	/** Matrix factory. Return an TMatrix<T> so we don't have type conversion issues in expressions. */
-	static TMatrix<T> Make(const TRotator<T>& Rot, const TVector<T>& Origin)
+	[[nodiscard]] static TMatrix<T> Make(const TRotator<T>& Rot, const TVector<T>& Origin)
 	{
 		return TRotationTranslationMatrix(Rot, Origin);
 	}

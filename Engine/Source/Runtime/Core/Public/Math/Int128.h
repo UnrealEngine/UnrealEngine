@@ -36,7 +36,7 @@ private:
 
 public:
 	/** Gets internal quad parts. */
-	FORCEINLINE uint32 GetQuadPart(uint32 Part)
+	[[nodiscard]] FORCEINLINE uint32 GetQuadPart(uint32 Part) const
 	{
 		switch (Part)
 		{
@@ -76,37 +76,37 @@ public:
 	}
 
 	/** Default constructors. */
-    FORCEINLINE FUInt128(const FUInt128&) = default;
-    FORCEINLINE FUInt128(FUInt128&&) = default;
+    [[nodiscard]] FORCEINLINE FUInt128(const FUInt128&) = default;
+    [[nodiscard]] FORCEINLINE FUInt128(FUInt128&&) = default;
     FORCEINLINE FUInt128& operator=(FUInt128 const&) = default;
     FORCEINLINE FUInt128& operator=(FUInt128&&) = default;
 
 	/** Default constructor. Initializes the number to zero. */
-	FORCEINLINE FUInt128()
+	[[nodiscard]] FORCEINLINE FUInt128()
 		: Hi(0)
 		, Lo(0)
 	{}
 
 	/** Constructor. Initializes this uint128 with a uint64 value. */
-	FORCEINLINE FUInt128(uint64 A)
+	[[nodiscard]] FORCEINLINE FUInt128(uint64 A)
 		: Hi(0)
 		, Lo(A)
 	{}
 
 	/** Constructor. Initializes this uint128 with two uint64 values. */
-	FORCEINLINE FUInt128(uint64 A, uint64 B)
+	[[nodiscard]] FORCEINLINE FUInt128(uint64 A, uint64 B)
 		: Hi(A)
 		, Lo(B)
 	{}
 
 	/** Constructor. Initializes this uint128 with four uint32 values. */
-	FORCEINLINE FUInt128(uint32 A, uint32 B, uint32 C, uint32 D)
+	[[nodiscard]] FORCEINLINE FUInt128(uint32 A, uint32 B, uint32 C, uint32 D)
 		: Hi(((uint64)A << 32) | B)
 		, Lo(((uint64)C << 32) | D)
 	{}
 
 	/** this > Other */
-	FORCEINLINE bool IsGreater(const FUInt128& Other) const
+	[[nodiscard]] FORCEINLINE bool IsGreater(const FUInt128& Other) const
 	{
 		if (Hi == Other.Hi)
 		{
@@ -116,7 +116,7 @@ public:
 	}
 
 	/** this >= Other */
-	FORCEINLINE bool IsGreaterOrEqual(const FUInt128& Other) const
+	[[nodiscard]] FORCEINLINE bool IsGreaterOrEqual(const FUInt128& Other) const
 	{
 		if (Hi == Other.Hi)
 		{
@@ -126,7 +126,7 @@ public:
 	}
 
 	/** this < Other */
-	FORCEINLINE bool IsLess(const FUInt128& Other) const
+	[[nodiscard]] FORCEINLINE bool IsLess(const FUInt128& Other) const
 	{
 		if (Hi == Other.Hi)
 		{
@@ -136,7 +136,7 @@ public:
 	}
 
 	/** this <= Other */
-	FORCEINLINE bool IsLessOrEqual(const FUInt128& Other) const
+	[[nodiscard]] FORCEINLINE bool IsLessOrEqual(const FUInt128& Other) const
 	{
 		if (Hi == Other.Hi)
 		{
@@ -146,7 +146,7 @@ public:
 	}
 
 	/** this == Other */
-	FORCEINLINE bool IsEqual(const FUInt128& Other) const
+	[[nodiscard]] FORCEINLINE bool IsEqual(const FUInt128& Other) const
 	{
 		return (Hi == Other.Hi) && (Lo == Other.Lo);
 	}
@@ -209,37 +209,37 @@ public:
 	/**
 	 * Comparison operators
 	 */
-	FORCEINLINE bool operator>(const FUInt128& Other) const
+	[[nodiscard]] FORCEINLINE bool operator>(const FUInt128& Other) const
 	{
 		return IsGreater(Other);
 	}
 
-	FORCEINLINE bool operator>=(const FUInt128& Other) const
+	[[nodiscard]] FORCEINLINE bool operator>=(const FUInt128& Other) const
 	{
 		return IsGreaterOrEqual(Other);
 	}
 
-	FORCEINLINE bool operator==(const FUInt128& Other) const
+	[[nodiscard]] FORCEINLINE bool operator==(const FUInt128& Other) const
 	{
 		return IsEqual(Other);
 	}
 
-	FORCEINLINE bool operator<(const FUInt128& Other) const
+	[[nodiscard]] FORCEINLINE bool operator<(const FUInt128& Other) const
 	{
 		return IsLess(Other);
 	}
 
-	FORCEINLINE bool operator<=(const FUInt128& Other) const
+	[[nodiscard]] FORCEINLINE bool operator<=(const FUInt128& Other) const
 	{
 		return IsLessOrEqual(Other);
 	}
 
-	FORCEINLINE bool IsZero() const
+	[[nodiscard]] FORCEINLINE bool IsZero() const
 	{
 		return !(Hi | Lo);
 	}
 
-	FORCEINLINE bool IsGreaterThanZero() const
+	[[nodiscard]] FORCEINLINE bool IsGreaterThanZero() const
 	{
 		return !IsZero();
 	}

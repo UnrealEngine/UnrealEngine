@@ -66,14 +66,14 @@ private:
 
 public:
 	/** Construct a TGuardedInt with an invalid value. */
-	TGuardedInt() = default;
+	[[nodiscard]] TGuardedInt() = default;
 
 	/** Construct a TGuardedInt from a regular signed integer value. If it's out of range, it results in an invalid value. */
 	template<
 		typename ValueType
 		UE_REQUIRES(std::is_integral_v<ValueType>)
 	>
-	explicit TGuardedInt(ValueType InValue)
+	[[nodiscard]] explicit TGuardedInt(ValueType InValue)
 		: Value((IntType)InValue), bIsValid(false)
 	{
 		if constexpr (std::is_signed_v<ValueType>)
@@ -87,16 +87,19 @@ public:
 	}
 
 	/** Copy-construct a TGuardedInt from another of matching type. */
-	TGuardedInt(const TGuardedInt& Other) = default;
+	[[nodiscard]] TGuardedInt(const TGuardedInt& Other) = default;
 
 	/** Assign a TGuardedInt to another. */
 	TGuardedInt& operator=(const TGuardedInt& Other) = default;
 
 	/** @return true if current value is valid (assigned and no overflows or other errors occurred), false otherwise. */
-	bool IsValid() const { return bIsValid; }
+	[[nodiscard]] bool IsValid() const
+	{
+		return bIsValid;
+	}
 
 	/** @return The value if valid, DefaultValue otherwise. */
-	const IntType Get(const IntType DefaultValue) const
+	[[nodiscard]]  IntType Get(const IntType DefaultValue) const
 	{
 		return IsValid() ? Value : DefaultValue;
 	}
@@ -104,14 +107,14 @@ public:
 	/** @return Returns the value if valid, DefaultValue otherwise, but also check()s that the value is valid.
 	 * Intended for cases where the value is not expected to be invalid.
 	 */
-	const IntType GetChecked(const IntType DefaultValue = 0) const
+	[[nodiscard]] IntType GetChecked(const IntType DefaultValue = 0) const
 	{
 		checkf(IsValid(), TEXT("Invalid value in TGuardedInt::GetChecked."));
 		return Get(DefaultValue);
 	}
 
 	/** @return true if *this and Other are either both invalid or both valid and have the same value, false otherwise. */
-	bool operator ==(const TGuardedInt Other) const
+	[[nodiscard]] bool operator ==(const TGuardedInt Other) const
 	{
 		if (bIsValid != Other.bIsValid)
 		{
@@ -122,7 +125,7 @@ public:
 	}
 
 	/** @return true if *this and Other either have different "valid" states or are both valid and have different values, false otherwise (logical negation of ==). */
-	bool operator !=(const TGuardedInt Other) const
+	[[nodiscard]] bool operator !=(const TGuardedInt Other) const
 	{
 		if (bIsValid != Other.bIsValid)
 		{
@@ -136,11 +139,14 @@ public:
 	// to decide what to do about validity as well. Instead, do this.
 
 	/** @return true if *this and Other are both valid so they can be compared. */
-	bool ComparisonValid(const TGuardedInt Other) const { return bIsValid && Other.bIsValid; }
+	[[nodiscard]] bool ComparisonValid(const TGuardedInt Other) const 
+	{
+		return bIsValid && Other.bIsValid;
+	}
 
 	/** @return true if *this and Other are both valid and *this is less than Other. */
 	template<typename ValueType>
-	bool ValidAndLessThan(const ValueType Other) const
+	[[nodiscard]] bool ValidAndLessThan(const ValueType Other) const
 	{
 		TGuardedInt CheckedOther{ Other };
 		return ComparisonValid(CheckedOther) && Value < CheckedOther.Value;
@@ -148,7 +154,7 @@ public:
 
 	/** @return true if *this and Other are both valid and *this is less than or equal to Other. */
 	template<typename ValueType>
-	bool ValidAndLessOrEqual(const ValueType Other) const
+	[[nodiscard]] bool ValidAndLessOrEqual(const ValueType Other) const
 	{
 		TGuardedInt CheckedOther{ Other };
 		return ComparisonValid(CheckedOther) && Value <= CheckedOther.Value;
@@ -156,7 +162,7 @@ public:
 
 	/** @return true if *this and Other are both valid and *this is greater than Other. */
 	template<typename ValueType>
-	bool ValidAndGreaterThan(const ValueType Other) const
+	[[nodiscard]] bool ValidAndGreaterThan(const ValueType Other) const
 	{
 		TGuardedInt CheckedOther{ Other };
 		return ComparisonValid(CheckedOther) && Value > CheckedOther.Value;
@@ -164,7 +170,7 @@ public:
 
 	/** @return true if *this and Other are both valid and *this is greater than or equal to Other. */
 	template<typename ValueType>
-	bool ValidAndGreaterOrEqual(const ValueType Other) const
+	[[nodiscard]] bool ValidAndGreaterOrEqual(const ValueType Other) const
 	{
 		TGuardedInt CheckedOther{ Other };
 		return ComparisonValid(CheckedOther) && Value >= CheckedOther.Value;
@@ -172,7 +178,7 @@ public:
 
 	/** @return true if either of *this or Other are invalid or *this is less than Other. */
 	template<typename ValueType>
-	bool InvalidOrLessThan(const ValueType Other) const
+	[[nodiscard]] bool InvalidOrLessThan(const ValueType Other) const
 	{
 		TGuardedInt CheckedOther{ Other };
 		return !ComparisonValid(CheckedOther) || Value < CheckedOther.Value;
@@ -180,7 +186,7 @@ public:
 
 	/** @return true if either of *this or Other are invalid or *this is less than or equal to Other. */
 	template<typename ValueType>
-	bool InvalidOrLessOrEqual(const ValueType Other) const
+	[[nodiscard]] bool InvalidOrLessOrEqual(const ValueType Other) const
 	{
 		TGuardedInt CheckedOther{ Other };
 		return !ComparisonValid(CheckedOther) || Value <= CheckedOther.Value;
@@ -188,7 +194,7 @@ public:
 
 	/** @return true if either of *this or Other are invalid or *this is greater than Other. */
 	template<typename ValueType>
-	bool InvalidOrGreaterThan(const ValueType Other) const
+	[[nodiscard]] bool InvalidOrGreaterThan(const ValueType Other) const
 	{
 		TGuardedInt CheckedOther{ Other };
 		return !ComparisonValid(CheckedOther) || Value > CheckedOther.Value;
@@ -196,7 +202,7 @@ public:
 
 	/** @return true if either of *this or Other are invalid or *this is greater than or equal to Other. */
 	template<typename ValueType>
-	bool InvalidOrGreaterOrEqual(const ValueType Other) const
+	[[nodiscard]] bool InvalidOrGreaterOrEqual(const ValueType Other) const
 	{
 		TGuardedInt CheckedOther{ Other };
 		return !ComparisonValid(CheckedOther) || Value >= CheckedOther.Value;
@@ -205,7 +211,7 @@ public:
 	// Arithmetic operations
 
 	/** @return The negated value. */
-	TGuardedInt operator-() const
+	[[nodiscard]] TGuardedInt operator-() const
 	{
 		if constexpr (std::is_signed_v<IntType>)
 		{
@@ -220,7 +226,7 @@ public:
 	}
 
 	/** @return The sum of the two operands. */
-	TGuardedInt operator +(const TGuardedInt Other) const
+	[[nodiscard]] TGuardedInt operator +(const TGuardedInt Other) const
 	{
 		// Any sum involving an invalid value is invalid.
 		if (!bIsValid || !Other.bIsValid)
@@ -235,7 +241,7 @@ public:
 	}
 
 	/** @return The difference between the two operands. */
-	TGuardedInt operator -(const TGuardedInt Other) const
+	[[nodiscard]] TGuardedInt operator -(const TGuardedInt Other) const
 	{
 		// Any difference involving an invalid value is invalid.
 		if (!bIsValid || !Other.bIsValid)
@@ -250,7 +256,7 @@ public:
 	}
 
 	/** @return The product of the two operands. */
-	TGuardedInt operator *(const TGuardedInt Other) const
+	[[nodiscard]] TGuardedInt operator *(const TGuardedInt Other) const
 	{
 		// Any product involving invalid values is invalid.
 		if (!bIsValid || !Other.bIsValid)
@@ -265,7 +271,7 @@ public:
 	}
 
 	/** @return The quotient when dividing *this by Other. */
-	TGuardedInt operator /(const TGuardedInt Other) const
+	[[nodiscard]] TGuardedInt operator /(const TGuardedInt Other) const
 	{
 		// Any quotient involving invalid values is invalid.
 		if (!bIsValid || !Other.bIsValid)
@@ -285,7 +291,7 @@ public:
 	}
 
 	/** @return The remainder when dividing *this by Other. */
-	TGuardedInt operator %(const TGuardedInt Other) const
+	[[nodiscard]] TGuardedInt operator %(const TGuardedInt Other) const
 	{
 		// Any quotient involving invalid values is invalid.
 		if (!bIsValid || !Other.bIsValid)
@@ -303,7 +309,7 @@ public:
 	}
 
 	/** @return This value bitwise left-shifted by the operand. */
-	TGuardedInt operator <<(const TGuardedInt Other) const
+	[[nodiscard]] TGuardedInt operator <<(const TGuardedInt Other) const
 	{
 		// Any shift involving invalid values is invalid.
 		if (!bIsValid || !Other.bIsValid)
@@ -345,7 +351,7 @@ public:
 	}
 
 	/** @return This value bitwise right-shifted by the operand. */
-	TGuardedInt operator >>(const TGuardedInt Other) const
+	[[nodiscard]] TGuardedInt operator >>(const TGuardedInt Other) const
 	{
 		// Any shift involving invalid values is invalid.
 		if (!bIsValid || !Other.bIsValid)
@@ -364,7 +370,7 @@ public:
 	}
 
 	/** @return The absolute value of *this. */
-	TGuardedInt Abs() const
+	[[nodiscard]] TGuardedInt Abs() const
 	{
 		if (!bIsValid)
 		{

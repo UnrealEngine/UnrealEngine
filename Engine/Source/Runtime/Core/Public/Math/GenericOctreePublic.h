@@ -19,18 +19,21 @@ public:
 	friend class TOctree2;
 
 	/** Default constructor. */
-	FOctreeElementId2()
+	[[nodiscard]] FOctreeElementId2()
 		:	NodeIndex(INDEX_NONE)
 		,	ElementIndex(INDEX_NONE)
 	{}
 
 	/** @return a boolean value representing whether the id is NULL. */
-	bool IsValidId() const
+	[[nodiscard]] bool IsValidId() const
 	{
 		return NodeIndex != INDEX_NONE;
 	}
 
-	uint32 GetNodeIndex() const { return NodeIndex; }
+	[[nodiscard]] uint32 GetNodeIndex() const
+	{
+		return NodeIndex;
+	}
 
 private:
 
@@ -47,12 +50,12 @@ private:
 	{}
 
 	/** Implicit conversion to the element index. */
-	operator int32() const
+	[[nodiscard]] operator int32() const
 	{
 		return ElementIndex;
 	}
 
-	friend FString LexToString(const FOctreeElementId2 ElementId)
+	[[nodiscard]] friend FString LexToString(const FOctreeElementId2 ElementId)
 	{
 		return FString::Printf(TEXT("[%s:%s]"), *LexToString(ElementId.NodeIndex), *LexToString(ElementId.ElementIndex));
 	}
@@ -75,7 +78,7 @@ public:
 	{}
 
 	/** @return a boolean value representing whether the id is NULL. */
-	bool IsValidId() const
+	[[nodiscard]] bool IsValidId() const
 	{
 		return Node != NULL;
 	}
@@ -95,7 +98,7 @@ private:
 	{}
 
 	/** Implicit conversion to the element index. */
-	operator int32() const
+	[[nodiscard]] operator int32() const
 	{
 		return ElementIndex;
 	}

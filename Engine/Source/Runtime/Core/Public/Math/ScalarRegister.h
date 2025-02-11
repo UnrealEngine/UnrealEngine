@@ -32,19 +32,19 @@ public:
 	RegisterType Value;
 
 	/** default constructor */
-	FORCEINLINE ScalarRegister();
+	[[nodiscard]] FORCEINLINE ScalarRegister();
 
 	/** Copy Constructor */
-	FORCEINLINE ScalarRegister(const ScalarRegister& VectorValue);
+	[[nodiscard]] FORCEINLINE ScalarRegister(const ScalarRegister& VectorValue);
 
 	/** Constructor using float value */
-	explicit FORCEINLINE ScalarRegister(const float& ScalarValue);
+	[[nodiscard]] explicit FORCEINLINE ScalarRegister(const float& ScalarValue);
 
 	/** Constructor
 	 *
 	 * @param RegisterType float4 vector register type
 	 */
-	explicit FORCEINLINE ScalarRegister(RegisterType VectorValue);
+	[[nodiscard]] explicit FORCEINLINE ScalarRegister(RegisterType VectorValue);
 
 	/**
 	 * Gets the result of multiplying a scalar register to this.
@@ -53,7 +53,7 @@ public:
 	 *
 	 * @return The result of multiplication.
 	 */
-	FORCEINLINE ScalarRegister operator*(const ScalarRegister& RHS) const;
+	[[nodiscard]] FORCEINLINE ScalarRegister operator*(const ScalarRegister& RHS) const;
 
 	/**
 	 * Gets the result of adding a scalar register to this.
@@ -62,7 +62,7 @@ public:
 	 *
 	 * @return The result of addition.
 	 */
-	FORCEINLINE ScalarRegister operator+(const ScalarRegister& RHS) const;
+	[[nodiscard]] FORCEINLINE ScalarRegister operator+(const ScalarRegister& RHS) const;
 
 	/**
 	 * Adds to this scalar register.
@@ -89,7 +89,7 @@ public:
 	 *
 	 * @return The result of subtraction.
 	 */
-	FORCEINLINE ScalarRegister operator-(const ScalarRegister& RHS) const;
+	[[nodiscard]] FORCEINLINE ScalarRegister operator-(const ScalarRegister& RHS) const;
 
 	
 	/** assignment operator

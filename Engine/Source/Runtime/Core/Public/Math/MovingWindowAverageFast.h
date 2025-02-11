@@ -12,7 +12,7 @@ template <typename T, int32 ArraySize>
 class FMovingWindowAverageFast
 {
 public:
-	FMovingWindowAverageFast()
+	[[nodiscard]] FMovingWindowAverageFast()
 		: TotalValues(static_cast<T>(0))
 		, AverageValue(static_cast<T>(0))
 		, RemoveNextIdx(0)
@@ -44,7 +44,7 @@ public:
 		AverageValue = TotalValues / MovingWindowItemsNumCur;
 	}
 
-	T GetAverage() const
+	[[nodiscard]] T GetAverage() const
 	{
 		return AverageValue;
 	}

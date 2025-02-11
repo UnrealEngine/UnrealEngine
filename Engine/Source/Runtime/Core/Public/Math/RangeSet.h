@@ -24,7 +24,7 @@ template<typename ElementType> class TRangeSet
 public:
 
 	/** Default constructor. */
-	TRangeSet() { }
+	[[nodiscard]] TRangeSet() { }
 
 	/** Destructor. */
 	~TRangeSet() { }
@@ -116,7 +116,7 @@ public:
 	 * @param Element The element to check.
 	 * @return true if the element is in the set, false otherwise.
 	 */
-	bool Contains(ElementValueOrConstRef Element) const
+	[[nodiscard]] bool Contains(ElementValueOrConstRef Element) const
 	{
 		for (typename TArray<RangeType>::TConstIterator It(Ranges); It; ++It)
 		{
@@ -135,7 +135,7 @@ public:
 	 * @param Range The range to check.
 	 * @return true if the set contains the range, false otherwise.
 	 */
-	bool Contains(const RangeType& Range) const
+	[[nodiscard]] bool Contains(const RangeType& Range) const
 	{
 		for (typename TArray<RangeType>::TConstIterator It(Ranges); It; ++It)
 		{
@@ -154,7 +154,7 @@ public:
 	 * @return Lowest bound.
 	 * @see GetMaxBound, GetMinBoundValue, HasMinBound
 	 */
-	BoundsType GetMinBound() const
+	[[nodiscard]] BoundsType GetMinBound() const
 	{
 		BoundsType Result;
 
@@ -178,7 +178,7 @@ public:
 	 * @return Bound value.
 	 * @see GetMaxBoundValue, GetMinBound, HasMinBound
 	 */
-	ElementType GetMinBoundValue() const
+	[[nodiscard]] ElementType GetMinBoundValue() const
 	{
 		return GetMinBound().GetValue();
 	}
@@ -189,7 +189,7 @@ public:
 	 * @return Uppermost bound.
 	 * @see GetMaxBoundValue, GetMinBound, HasMaxBound
 	 */
-	BoundsType GetMaxBound() const
+	[[nodiscard]] BoundsType GetMaxBound() const
 	{
 		BoundsType Result;
 
@@ -213,7 +213,7 @@ public:
 	 * @return Bound value.
 	 * @see GetMaxBound, GetMinBoundValue, HasMaxBound
 	 */
-	ElementType GetMaxBoundValue() const
+	[[nodiscard]] ElementType GetMaxBoundValue() const
 	{
 		return GetMaxBound().GetValue();
 	}
@@ -237,7 +237,7 @@ public:
 	 * @return true if the range has a lowest bound, false otherwise.
 	 * @see GetMinBound, GetMinBoundValue, HasMaxBound
 	 */
-	bool HasMinBound() const
+	[[nodiscard]] bool HasMinBound() const
 	{
 		return GetMinBound().IsClosed();
 	}
@@ -248,7 +248,7 @@ public:
 	 * @return true if the range has an uppermost bound, false otherwise.
 	 * @see GetUpperBound, GetUpperBoundValue, HasMinBound
 	 */
-	bool HasMaxBound() const
+	[[nodiscard]] bool HasMaxBound() const
 	{
 		return GetMaxBound().IsClosed();
 	}
@@ -258,7 +258,7 @@ public:
 	 *
 	 * @return true if the range set is empty, false otherwise.
 	 */
-	bool IsEmpty() const
+	[[nodiscard]] bool IsEmpty() const
 	{
 		return (Ranges.Num() == 0);
 	}
@@ -269,7 +269,7 @@ public:
 	 * @param Range The range to check.
 	 * @return true if this set overlaps with the range, false otherwise.
 	 */
-	bool Overlaps(const RangeType& Range) const
+	[[nodiscard]] bool Overlaps(const RangeType& Range) const
 	{
 		for (typename TArray<RangeType>::TConstIterator It(Ranges); It; ++It)
 		{
@@ -290,7 +290,7 @@ public:
 	 *
 	 * @todo gmp: This could be optimized to O(n*logn) using a line sweep on a pre-sorted array of bounds.
 	 */
-	bool Overlaps(const TRangeSet& Other) const
+	[[nodiscard]] bool Overlaps(const TRangeSet& Other) const
 	{
 		for (typename TArray<RangeType>::TConstIterator It(Other.Ranges); It; ++It)
 		{

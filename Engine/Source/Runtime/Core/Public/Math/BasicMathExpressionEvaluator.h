@@ -83,10 +83,10 @@ class FBasicMathExpressionEvaluator
 {
 public:
 	/** Constructor that sets up the parser's lexer and compiler */
-	CORE_API FBasicMathExpressionEvaluator();
+	[[nodiscard]] CORE_API FBasicMathExpressionEvaluator();
 
 	/** Evaluate the given expression, resulting in either a double value, or an error */
-	CORE_API TValueOrError<double, FExpressionError> Evaluate(const TCHAR* InExpression, double InExistingValue = 0) const;
+	[[nodiscard]] CORE_API TValueOrError<double, FExpressionError> Evaluate(const TCHAR* InExpression, double InExistingValue = 0) const;
 
 	/**
 	 * Utils that can be re-used as part of more complex evaluators

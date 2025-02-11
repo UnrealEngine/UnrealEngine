@@ -46,12 +46,12 @@ public:
 	static constexpr float ConstantBasisIntegral = 3.5449077018110320545963349666823f; // 2 * Sqrt(PI)
 
 	/** Default constructor. */
-	TSHVector()
+	[[nodiscard]] TSHVector()
 	{
 		FMemory::Memzero(V,sizeof(V));
 	}
 
-	TSHVector(float V0, float V1, float V2, float V3)
+	[[nodiscard]] TSHVector(float V0, float V1, float V2, float V3)
 	{
 		FMemory::Memzero(V,sizeof(V));
 
@@ -61,7 +61,7 @@ public:
 		V[3] = V3;
 	}
 
-	explicit TSHVector(const FVector4f& Vector)
+	[[nodiscard]] explicit TSHVector(const FVector4f& Vector)
 	{
 		FMemory::Memzero(V,sizeof(V));
 
@@ -73,7 +73,7 @@ public:
 
 
 	template<int32 OtherOrder>
-	explicit TSHVector(const TSHVector<OtherOrder>& Other)
+	[[nodiscard]] explicit TSHVector(const TSHVector<OtherOrder>& Other)
 	{
 		if (Order <= OtherOrder)
 		{
@@ -88,7 +88,7 @@ public:
 
 	/** Scalar multiplication operator. */
 	/** Changed to float& from float to avoid LHS **/
-	friend FORCEINLINE TSHVector operator*(const TSHVector& A,const float& B)
+	[[nodiscard]] friend FORCEINLINE TSHVector operator*(const TSHVector& A,const float& B)
 	{
 		const VectorRegister4Float ReplicatedScalar = VectorLoadFloat1(&B);
 
@@ -105,7 +105,7 @@ public:
 	}
 
 	/** Scalar division operator. */
-	friend FORCEINLINE TSHVector operator/(const TSHVector& A,const float& Scalar)
+	[[nodiscard]] friend FORCEINLINE TSHVector operator/(const TSHVector& A,const float& Scalar)
 	{
 		const float B = (1.0f / Scalar);
 		const VectorRegister4Float ReplicatedScalar = VectorLoadFloat1(&B);
@@ -123,7 +123,7 @@ public:
 	}
 
 	/** Addition operator. */
-	friend FORCEINLINE TSHVector operator+(const TSHVector& A,const TSHVector& B)
+	[[nodiscard]] friend FORCEINLINE TSHVector operator+(const TSHVector& A,const TSHVector& B)
 	{
 		TSHVector Result;
 		for(int32 BasisIndex = 0;BasisIndex < NumSIMDVectors;BasisIndex++)
@@ -139,7 +139,7 @@ public:
 	}
 	
 	/** Subtraction operator. */
-	friend FORCEINLINE TSHVector operator-(const TSHVector& A,const TSHVector& B)
+	[[nodiscard]] friend FORCEINLINE TSHVector operator-(const TSHVector& A,const TSHVector& B)
 	{
 		TSHVector Result;
 		for(int32 BasisIndex = 0;BasisIndex < NumSIMDVectors;BasisIndex++)
@@ -155,7 +155,7 @@ public:
 	}
 
 	/** Dot product operator. */
-	friend FORCEINLINE float Dot(const TSHVector& A,const TSHVector& B)
+	[[nodiscard]] friend FORCEINLINE float Dot(const TSHVector& A,const TSHVector& B)
 	{
 		VectorRegister4Float ReplicatedResult = VectorZero();
 		for(int32 BasisIndex = 0;BasisIndex < NumSIMDVectors;BasisIndex++)
@@ -257,7 +257,7 @@ public:
 	}
 
 	/** Calculates the integral of the function over the surface of the sphere. */
-	float CalcIntegral() const
+	[[nodiscard]] float CalcIntegral() const
 	{
 		return V[0] * ConstantBasisIntegral;
 	}
@@ -288,7 +288,7 @@ public:
 		}
 	}
 
-	bool AreFloatsValid() const
+	[[nodiscard]] bool AreFloatsValid() const
 	{
 		bool bValid = true;
 
@@ -301,13 +301,13 @@ public:
 	}
 
 	/** Compute the direction which the spherical harmonic is highest at. */
-	FVector GetMaximumDirection() const
+	[[nodiscard]] FVector GetMaximumDirection() const
 	{
 		// This is an approximation which only takes into account first and second order spherical harmonics.
 		return FVector(-V[3], -V[1], V[2]).GetSafeNormal();
 	}
 
-	static TSHVector CalcDiffuseTransfer(const FVector& Normal)
+	[[nodiscard]] static TSHVector CalcDiffuseTransfer(const FVector& Normal)
 	{
 		TSHVector Result = SHBasisFunction(Normal);
 
@@ -342,7 +342,7 @@ public:
 	}
 
 	/** Returns the value of the SH basis L,M at the point on the sphere defined by the unit vector Vector. */
-	static TSHVector SHBasisFunction(const FVector& Vector)
+	[[nodiscard]] static TSHVector SHBasisFunction(const FVector& Vector)
 	{
 		TSHVector Result;
 
@@ -382,14 +382,14 @@ public:
 	}
 
 	/** The ambient incident lighting function. */
-	static TSHVector AmbientFunction()
+	[[nodiscard]] static TSHVector AmbientFunction()
 	{
 		TSHVector AmbientFunctionSH;
 		AmbientFunctionSH.V[0] = 1.0f / (2.0f * FMath::Sqrt(UE_PI));
 		return AmbientFunctionSH;
 	}
 
-	static float FindWindowingLambda(const TSHVector& Vector, float TargetLaplacian)
+	[[nodiscard]] static float FindWindowingLambda(const TSHVector& Vector, float TargetLaplacian)
 	{
 		// "Stupid Spherical Harmonics (SH) Tricks"
 		// Appendix A7: Solving for Lamba to Reduce the Squared Laplacian
@@ -459,7 +459,7 @@ public:
 
 /** Specialization for 2nd order to avoid expensive trig functions. */
 template<> 
-inline TSHVector<2> TSHVector<2>::SHBasisFunction(const FVector& Vector) 
+[[nodiscard]] inline TSHVector<2> TSHVector<2>::SHBasisFunction(const FVector& Vector) 
 {
 	TSHVector<2> Result;
 	Result.V[0] = 0.282095f; 
@@ -471,7 +471,7 @@ inline TSHVector<2> TSHVector<2>::SHBasisFunction(const FVector& Vector)
 
 /** Specialization for 3rd order to avoid expensive trig functions. */
 template<> 
-inline TSHVector<3> TSHVector<3>::SHBasisFunction(const FVector& Vector) 
+[[nodiscard]] inline TSHVector<3> TSHVector<3>::SHBasisFunction(const FVector& Vector) 
 {
 	TSHVector<3> Result;
 	Result.V[0] = 0.282095f; 
@@ -509,7 +509,7 @@ public:
 	}
 
 	/** Calculates greyscale spherical harmonic coefficients. */
-	TSHVector<MaxSHOrder> GetLuminance() const
+	[[nodiscard]] TSHVector<MaxSHOrder> GetLuminance() const
 	{
 		static const FLinearColor LuminanceFactors = SHGetLuminanceFactors();
 
@@ -526,7 +526,7 @@ public:
 	}
 
 	/** Calculates the integral of the function over the surface of the sphere. */
-	FLinearColor CalcIntegral() const
+	[[nodiscard]] FLinearColor CalcIntegral() const
 	{
 		FLinearColor Result;
 		Result.R = R.CalcIntegral();
@@ -543,14 +543,14 @@ public:
 		B.ApplyWindowing(Lambda);
 	}
 
-	bool AreFloatsValid() const
+	[[nodiscard]] bool AreFloatsValid() const
 	{
 		return R.AreFloatsValid() && G.AreFloatsValid() && B.AreFloatsValid();
 	}
 
 	/** Scalar multiplication operator. */
 	/** Changed to float& from float to avoid LHS **/
-	friend FORCEINLINE TSHVectorRGB operator*(const TSHVectorRGB& A, const float& Scalar)
+	[[nodiscard]] friend FORCEINLINE TSHVectorRGB operator*(const TSHVectorRGB& A, const float& Scalar)
 	{
 		TSHVectorRGB Result;
 		Result.R = A.R * Scalar;
@@ -561,7 +561,7 @@ public:
 
 	/** Scalar multiplication operator. */
 	/** Changed to float& from float to avoid LHS **/
-	friend FORCEINLINE TSHVectorRGB operator*(const float& Scalar,const TSHVectorRGB& A)
+	[[nodiscard]] friend FORCEINLINE TSHVectorRGB operator*(const float& Scalar,const TSHVectorRGB& A)
 	{
 		TSHVectorRGB Result;
 		Result.R = A.R * Scalar;
@@ -571,7 +571,7 @@ public:
 	}
 
 	/** Color multiplication operator. */
-	friend FORCEINLINE TSHVectorRGB operator*(const TSHVectorRGB& A,const FLinearColor& Color)
+	[[nodiscard]] friend FORCEINLINE TSHVectorRGB operator*(const TSHVectorRGB& A,const FLinearColor& Color)
 	{
 		TSHVectorRGB Result;
 		Result.R = A.R * Color.R;
@@ -581,7 +581,7 @@ public:
 	}
 
 	/** Color multiplication operator. */
-	friend FORCEINLINE TSHVectorRGB operator*(const FLinearColor& Color,const TSHVectorRGB& A)
+	[[nodiscard]] friend FORCEINLINE TSHVectorRGB operator*(const FLinearColor& Color,const TSHVectorRGB& A)
 	{
 		TSHVectorRGB Result;
 		Result.R = A.R * Color.R;
@@ -591,7 +591,7 @@ public:
 	}
 
 	/** Division operator. */
-	friend FORCEINLINE TSHVectorRGB operator/(const TSHVectorRGB& A,const float& InB)
+	[[nodiscard]] friend FORCEINLINE TSHVectorRGB operator/(const TSHVectorRGB& A,const float& InB)
 	{
 		TSHVectorRGB Result;
 		Result.R = A.R / InB;
@@ -601,7 +601,7 @@ public:
 	}
 
 	/** Addition operator. */
-	friend FORCEINLINE TSHVectorRGB operator+(const TSHVectorRGB& A,const TSHVectorRGB& InB)
+	[[nodiscard]] friend FORCEINLINE TSHVectorRGB operator+(const TSHVectorRGB& A,const TSHVectorRGB& InB)
 	{
 		TSHVectorRGB Result;
 		Result.R = A.R + InB.R;
@@ -611,7 +611,7 @@ public:
 	}
 	
 	/** Subtraction operator. */
-	friend FORCEINLINE TSHVectorRGB operator-(const TSHVectorRGB& A,const TSHVectorRGB& InB)
+	[[nodiscard]] friend FORCEINLINE TSHVectorRGB operator-(const TSHVectorRGB& A,const TSHVectorRGB& InB)
 	{
 		TSHVectorRGB Result;
 		Result.R = A.R - InB.R;
@@ -621,7 +621,7 @@ public:
 	}
 
 	/** Dot product operator. */
-	friend FORCEINLINE FLinearColor Dot(const TSHVectorRGB& A,const TSHVector<MaxSHOrder>& InB)
+	[[nodiscard]] friend FORCEINLINE FLinearColor Dot(const TSHVectorRGB& A,const TSHVector<MaxSHOrder>& InB)
 	{
 		FLinearColor Result;
 		Result.R = Dot(A.R,InB);

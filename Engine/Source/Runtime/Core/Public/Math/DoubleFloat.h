@@ -19,7 +19,7 @@ struct FDFScalar
 		return static_cast<double>(High) + static_cast<double>(Low);
 	}
 
-	FDFScalar(double In)
+	[[nodiscard]] FDFScalar(double In)
 	{
 		High = static_cast<float>(In);
 		Low = static_cast<float>(In - High);
@@ -37,13 +37,13 @@ struct FDFScalar
 
 struct FDFVector2
 {
-	FVector2d GetVector2d() const
+	[[nodiscard]] FVector2d GetVector2d() const
 	{
 		return FVector2d{ X().GetDouble(), Y().GetDouble() };
 	}
 
 	template<typename TInputScalar = double>
-	FDFVector2(const UE::Math::TVector2<TInputScalar>& In)
+	[[nodiscard]] FDFVector2(const UE::Math::TVector2<TInputScalar>& In)
 	{
 		FDFScalar X(In.X);
 		FDFScalar Y(In.Y);
@@ -51,18 +51,18 @@ struct FDFVector2
 		Low = { X.Low, Y.Low };
 	}
 
-	FDFVector2(FVector2f High, FVector2f Low)
+	[[nodiscard]] FDFVector2(FVector2f High, FVector2f Low)
 		: High(High), Low(Low)
 	{}
 
-	FDFVector2() = default;
+	[[nodiscard]] FDFVector2() = default;
 
-	FDFScalar X() const
+	[[nodiscard]] FDFScalar X() const
 	{
 		return { High.X, Low.X };
 	}
 
-	FDFScalar Y() const
+	[[nodiscard]] FDFScalar Y() const
 	{
 		return { High.Y, Low.Y };
 	}
@@ -73,7 +73,7 @@ struct FDFVector2
 
 struct FDFVector3
 {
-	FVector3d GetVector3d() const
+	[[nodiscard]] FVector3d GetVector3d() const
 	{
 		return FVector3d{ X().GetDouble(), Y().GetDouble(), Z().GetDouble() };
 	}
@@ -94,17 +94,17 @@ struct FDFVector3
 
 	FDFVector3() = default;
 
-	FDFScalar X() const
+	[[nodiscard]] FDFScalar X() const
 	{
 		return { High.X, Low.X };
 	}
 
-	FDFScalar Y() const
+	[[nodiscard]] FDFScalar Y() const
 	{
 		return { High.Y, Low.Y };
 	}
 
-	FDFScalar Z() const
+	[[nodiscard]] FDFScalar Z() const
 	{
 		return { High.Z, Low.Z };
 	}
@@ -115,7 +115,7 @@ struct FDFVector3
 
 struct FDFVector4
 {
-	FVector4d GetVector4d() const
+	[[nodiscard]] FVector4d GetVector4d() const
 	{
 		return FVector4d{ X().GetDouble(), Y().GetDouble(), Z().GetDouble(), W().GetDouble() };
 	}
@@ -148,22 +148,22 @@ struct FDFVector4
 
 	FDFVector4() = default;
 
-	FDFScalar X() const
+	[[nodiscard]] FDFScalar X() const
 	{
 		return { High.X, Low.X };
 	}
 
-	FDFScalar Y() const
+	[[nodiscard]] FDFScalar Y() const
 	{
 		return { High.Y, Low.Y };
 	}
 
-	FDFScalar Z() const
+	[[nodiscard]] FDFScalar Z() const
 	{
 		return { High.Z, Low.Z };
 	}
 
-	FDFScalar W() const
+	[[nodiscard]] FDFScalar W() const
 	{
 		return { High.W, Low.W };
 	}
@@ -185,14 +185,14 @@ struct FDFMatrix
 	FVector3f PostTranslation{}; // Added to result, *after* multiplying 'M'
 
 	// Check if the origin of the matrix is small enough to ensure the precision >= UE_DF_MIN_PRECISION
-	CORE_API static FMatrix44f SafeCastMatrix(const FMatrix& Matrix);
+	[[nodiscard]] CORE_API static FMatrix44f SafeCastMatrix(const FMatrix& Matrix);
 
 	// Apply post-translation to matrix
-	CORE_API static FDFMatrix MakeToRelativeWorldMatrix(const FVector3f Origin, const FMatrix& ToWorld);
-	CORE_API static FMatrix   MakeToRelativeWorldMatrixDouble(const FVector Origin, const FMatrix& ToWorld);
+	[[nodiscard]] CORE_API static FDFMatrix MakeToRelativeWorldMatrix(const FVector3f Origin, const FMatrix& ToWorld);
+	[[nodiscard]] CORE_API static FMatrix   MakeToRelativeWorldMatrixDouble(const FVector Origin, const FMatrix& ToWorld);
 
-	CORE_API static FDFMatrix MakeClampedToRelativeWorldMatrix(const FVector3f Origin, const FMatrix& ToWorld);
-	CORE_API static FMatrix   MakeClampedToRelativeWorldMatrixDouble(const FVector Origin, const FMatrix& ToWorld);
+	[[nodiscard]] CORE_API static FDFMatrix MakeClampedToRelativeWorldMatrix(const FVector3f Origin, const FMatrix& ToWorld);
+	[[nodiscard]] CORE_API static FMatrix   MakeClampedToRelativeWorldMatrixDouble(const FVector Origin, const FMatrix& ToWorld);
 };
 
 // Transforms *from* absolute world space
@@ -208,6 +208,6 @@ struct FDFInverseMatrix
 	FVector3f PreTranslation{}; // Subtracted from input position *before* multiplying 'M'
 
 	// Apply pre-translation to matrix
-	CORE_API static FDFInverseMatrix MakeFromRelativeWorldMatrix(const FVector3f Origin, const FMatrix& FromWorld);
-	CORE_API static FMatrix          MakeFromRelativeWorldMatrixDouble(const FVector Origin, const FMatrix& FromWorld);
+	[[nodiscard]] CORE_API static FDFInverseMatrix MakeFromRelativeWorldMatrix(const FVector3f Origin, const FMatrix& FromWorld);
+	[[nodiscard]] CORE_API static FMatrix          MakeFromRelativeWorldMatrixDouble(const FVector Origin, const FMatrix& FromWorld);
 };

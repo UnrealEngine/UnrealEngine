@@ -221,7 +221,7 @@ UE::Math::TRotator<T> UE::Math::TVector<T>::ToOrientationRotator() const
 }
 
 template<typename T>
-UE::Math::TVector<T> UE::Math::TVector<T>::SlerpVectorToDirection(UE::Math::TVector<T>& V, UE::Math::TVector<T>& Direction, T Alpha)
+UE::Math::TVector<T> UE::Math::TVector<T>::SlerpVectorToDirection(const UE::Math::TVector<T>& V, const UE::Math::TVector<T>& Direction, T Alpha)
 {
 	using TVector = UE::Math::TVector<T>;
 	using TQuat = UE::Math::TQuat<T>;
@@ -238,7 +238,7 @@ UE::Math::TVector<T> UE::Math::TVector<T>::SlerpVectorToDirection(UE::Math::TVec
 }
 
 template<typename T>
-UE::Math::TVector<T> UE::Math::TVector<T>::SlerpNormals(UE::Math::TVector<T>& NormalA, UE::Math::TVector<T>& NormalB, T Alpha)
+UE::Math::TVector<T> UE::Math::TVector<T>::SlerpNormals(const UE::Math::TVector<T>& NormalA, const UE::Math::TVector<T>& NormalB, T Alpha)
 {
 	using TVector = UE::Math::TVector<T>;
 	using TQuat = UE::Math::TQuat<T>;

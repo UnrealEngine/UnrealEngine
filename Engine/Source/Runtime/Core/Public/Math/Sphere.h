@@ -38,14 +38,14 @@ public:
 
 
 	/** Default constructor (no initialization). */
-	TSphere() = default;
+	[[nodiscard]] TSphere() = default;
 
 	/**
 	 * Creates and initializes a new sphere.
 	 *
 	 * @param int32 Passing int32 sets up zeroed sphere.
 	 */
-	TSphere(int32)
+	[[nodiscard]] TSphere(int32)
 		: Center(0.0f, 0.0f, 0.0f)
 		, W(0)
 	{ }
@@ -56,7 +56,7 @@ public:
 	 * @param InV Center of sphere.
 	 * @param InW Radius of sphere.
 	 */
-	TSphere(TVector<T> InV, T InW)
+	[[nodiscard]] TSphere(TVector<T> InV, T InW)
 		: Center(InV)
 		, W(InW)
 	{ }
@@ -66,7 +66,7 @@ public:
 	 *
 	 * @param EForceInit Force Init Enum.
 	 */
-	explicit FORCEINLINE TSphere(EForceInit)
+	[[nodiscard]] explicit FORCEINLINE TSphere(EForceInit)
 		: Center(ForceInit)
 		, W(0.0f)
 	{ }
@@ -77,7 +77,7 @@ public:
 	 * @param Points Pointer to list of points this sphere must contain.
 	 * @param Count How many points are in the list.
 	 */
-	CORE_API TSphere(const TVector<T>* Points, int32 Count);
+	[[nodiscard]] CORE_API TSphere(const TVector<T>* Points, int32 Count);
 
 
 	/**
@@ -86,11 +86,11 @@ public:
 	 * @param Spheres Pointer to list of spheres this sphere must contain.
 	 * @param Count How many points are in the list.
 	 */
-	CORE_API TSphere(const TSphere<T>* Spheres, int32 Count);
+	[[nodiscard]] CORE_API TSphere(const TSphere<T>* Spheres, int32 Count);
 
 	// Conversion from other variant type.
 	template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg>)>
-	explicit TSphere(const TSphere<FArg>& From)
+	[[nodiscard]] explicit TSphere(const TSphere<FArg>& From)
 		: TSphere<T>(TVector<T>(From.Center), T(From.W))
 	{
 	}
@@ -102,7 +102,7 @@ public:
 	 * @param Tolerance Error Tolerance.
 	 * @return true if spheres are equal within specified tolerance, otherwise false.
 	 */
-	bool Equals(const TSphere<T>& Sphere, T Tolerance = UE_KINDA_SMALL_NUMBER) const
+	[[nodiscard]] bool Equals(const TSphere<T>& Sphere, T Tolerance = UE_KINDA_SMALL_NUMBER) const
 	{
 		return Center.Equals(Sphere.Center, Tolerance) && FMath::Abs(W - Sphere.W) <= Tolerance;
 	}
@@ -113,7 +113,7 @@ public:
 	* @param Other The other sphere to compare with.
 	* @return true if the spheres are equal, false otherwise.
 	*/
-	bool operator==(const TSphere<T>& Other) const
+	[[nodiscard]] bool operator==(const TSphere<T>& Other) const
 	{
 		return Center == Other.Center && W == Other.W;
 	}
@@ -124,7 +124,7 @@ public:
 	 * @param Other The other sphere to compare with.
 	 * @return true if the spheres are not equal, false otherwise.
 	 */
-	bool operator!=(const TSphere<T>& Other) const
+	[[nodiscard]] bool operator!=(const TSphere<T>& Other) const
 	{
 		return !(*this == Other);
 	}
@@ -135,7 +135,7 @@ public:
 	 * @param Other The other volume to add to this.
 	 * @return A new bounding volume.
 	 */
-	TSphere<T> operator+(const TSphere<T>& Other) const
+	[[nodiscard]] TSphere<T> operator+(const TSphere<T>& Other) const
 	{
 		return TSphere<T>(*this) += Other;
 	}
@@ -155,7 +155,7 @@ public:
 	 * @param Tolerance Error Tolerance.
 	 * @return true if sphere is inside another, otherwise false.
 	 */
-	bool IsInside(const TSphere<T>& Other, T Tolerance = UE_KINDA_SMALL_NUMBER) const
+	[[nodiscard]] bool IsInside(const TSphere<T>& Other, T Tolerance = UE_KINDA_SMALL_NUMBER) const
 	{
 		if (W > Other.W + Tolerance)
 		{
@@ -171,7 +171,7 @@ public:
 	* @param In The location to test for inside the bounding volume.
 	* @return true if location is inside this volume.
 	*/
-	bool IsInside(const FVector& In, T Tolerance = UE_KINDA_SMALL_NUMBER) const
+	[[nodiscard]] bool IsInside(const FVector& In, T Tolerance = UE_KINDA_SMALL_NUMBER) const
 	{
 		return (Center - In).SizeSquared() <= FMath::Square(W + Tolerance);
 	}
@@ -183,7 +183,7 @@ public:
 	 * @param  Tolerance Error tolerance.
 	 * @return true if spheres intersect, false otherwise.
 	 */
-	FORCEINLINE bool Intersects(const TSphere<T>& Other, T Tolerance = UE_KINDA_SMALL_NUMBER) const
+	[[nodiscard]] FORCEINLINE bool Intersects(const TSphere<T>& Other, T Tolerance = UE_KINDA_SMALL_NUMBER) const
 	{
 		return (Center - Other.Center).SizeSquared() <= FMath::Square(FMath::Max(0.f, Other.W + W + Tolerance));
 	}
@@ -194,7 +194,7 @@ public:
 	 * @param M Matrix to transform by.
 	 * @return Result of transformation.
 	 */
-	TSphere<T> TransformBy(const TMatrix<T>& M) const;
+	[[nodiscard]] TSphere<T> TransformBy(const TMatrix<T>& M) const;
 
 	/**
 	 * Get result of Transforming sphere with Transform.
@@ -202,14 +202,14 @@ public:
 	 * @param M Transform information.
 	 * @return Result of transformation.
 	 */
-	TSphere<T> TransformBy(const FTransform& M) const;
+	[[nodiscard]] TSphere<T> TransformBy(const FTransform& M) const;
 
 	/**
 	 * Get volume of the current sphere
 	 *
 	 * @return Volume (in Unreal units).
 	 */
-	T GetVolume() const
+	[[nodiscard]] T GetVolume() const
 	{
 		return (4.f / 3.f) * UE_PI * (W * W * W);
 	}
@@ -219,7 +219,7 @@ public:
 	*
 	* @return Text describing the sphere.
 	*/
-	FString ToString() const
+	[[nodiscard]] FString ToString() const
 	{
 		return FString::Printf(TEXT("Center=(%s), Radius=(%s)"), *Center.ToString(), *W.ToString());
 	}

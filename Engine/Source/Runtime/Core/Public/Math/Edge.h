@@ -19,7 +19,7 @@ struct FEdge
 public:
 
 	/** Default constructor (no initialization). */
-	FEdge () { }
+	[[nodiscard]] FEdge() = default;
 
 	/**
 	 * Creates and initializes a new edge from two vertices.
@@ -27,7 +27,7 @@ public:
 	 * @param V1 The first vertex.
 	 * @param V2 The second vertex.
 	 */
-	FEdge (FVector V1, FVector V2)
+	[[nodiscard]] FEdge(FVector V1, FVector V2)
 	{
 		Vertex[0] = V1;
 		Vertex[1] = V2;
@@ -42,7 +42,7 @@ public:
 	 * @param E The other edge.
 	 * @return true if the two edges are identical, false otherwise.
 	 */
-	bool operator== (const FEdge& E) const
+	[[nodiscard]] bool operator==(const FEdge& E) const
 	{
 		return (((E.Vertex[0] == Vertex[0]) && (E.Vertex[1] == Vertex[1])) || ((E.Vertex[0] == Vertex[1]) && (E.Vertex[1] == Vertex[0])));
 	}

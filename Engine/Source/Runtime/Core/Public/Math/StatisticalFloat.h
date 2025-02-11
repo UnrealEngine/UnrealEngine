@@ -11,7 +11,7 @@ template <typename T>
 struct FStatisticalValue
 {
 public:
-	FStatisticalValue()
+	[[nodiscard]] FStatisticalValue()
 		: MinValue()
 		, MaxValue()
 		, Accumulator()
@@ -34,22 +34,22 @@ public:
 		++NumSamples;
 	}
 
-	T GetMinValue() const
+	[[nodiscard]] T GetMinValue() const
 	{
 		return MinValue;
 	}
 
-	T GetMaxValue() const
+	[[nodiscard]] T GetMaxValue() const
 	{
 		return MaxValue;
 	}
 
-	T GetAvgValue() const
+	[[nodiscard]] T GetAvgValue() const
 	{
 		return (NumSamples > 0) ? (Accumulator / (double)NumSamples) : T();
 	}
 
-	int32 GetCount() const
+	[[nodiscard]] int32 GetCount() const
 	{
 		return NumSamples;
 	}

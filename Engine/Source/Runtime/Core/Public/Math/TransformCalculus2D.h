@@ -42,7 +42,7 @@ namespace Math
 
 /** Specialization for concatenating two 2D Translations. */
 template<typename T>
-inline UE::Math::TVector2<T> Concatenate(const UE::Math::TVector2<T>& LHS, const UE::Math::TVector2<T>& RHS)
+[[nodiscard]] inline UE::Math::TVector2<T> Concatenate(const UE::Math::TVector2<T>& LHS, const UE::Math::TVector2<T>& RHS)
 {
 	return LHS + RHS;
 }
@@ -52,21 +52,21 @@ inline UE::Math::TVector2<T> Concatenate(const UE::Math::TVector2<T>& LHS, const
 
 /** Specialization for inverting a 2D translation. */
 template<typename T>
-inline UE::Math::TVector2<T> Inverse(const UE::Math::TVector2<T>& Transform)
+[[nodiscard]] inline UE::Math::TVector2<T> Inverse(const UE::Math::TVector2<T>& Transform)
 {
 	return -Transform;
 }
 
 /** Specialization for TVector2 Translation. */
 template<typename T>
-inline UE::Math::TVector2<T> TransformPoint(const UE::Math::TVector2<T>& Transform, const UE::Math::TVector2<T>& Point)
+[[nodiscard]] inline UE::Math::TVector2<T> TransformPoint(const UE::Math::TVector2<T>& Transform, const UE::Math::TVector2<T>& Point)
 {
 	return Transform + Point;
 }
 
 /** Specialization for FVector2D Translation (does nothing). */
 template<typename T>
-inline const UE::Math::TVector2<T>& TransformVector(const UE::Math::TVector2<T>& Transform, const UE::Math::TVector2<T>& Vector)
+[[nodiscard]] inline const UE::Math::TVector2<T>& TransformVector(const UE::Math::TVector2<T>& Transform, const UE::Math::TVector2<T>& Vector)
 {
 	return Vector;
 }
@@ -82,13 +82,13 @@ inline const UE::Math::TVector2<T>& TransformVector(const UE::Math::TVector2<T>&
 * Specialization for uniform Scale.
 */
 template<typename PositionType>
-inline UE::Math::TVector2<PositionType> TransformPoint(float Transform, const UE::Math::TVector2<PositionType>& Point)
+[[nodiscard]] inline UE::Math::TVector2<PositionType> TransformPoint(float Transform, const UE::Math::TVector2<PositionType>& Point)
 {
 	return Transform * Point;
 }
 
 template<typename PositionType>
-inline UE::Math::TVector2<PositionType> TransformPoint(double Transform, const UE::Math::TVector2<PositionType>& Point)
+[[nodiscard]] inline UE::Math::TVector2<PositionType> TransformPoint(double Transform, const UE::Math::TVector2<PositionType>& Point)
 {
 	return Transform * Point;
 }
@@ -97,13 +97,13 @@ inline UE::Math::TVector2<PositionType> TransformPoint(double Transform, const U
 * Specialization for uniform Scale.
 */
 template<typename VectorType>
-inline UE::Math::TVector2<VectorType> TransformVector(float Transform, const UE::Math::TVector2<VectorType>& Vector)
+[[nodiscard]] inline UE::Math::TVector2<VectorType> TransformVector(float Transform, const UE::Math::TVector2<VectorType>& Vector)
 {
 	return Transform * Vector;
 }
 
 template<typename VectorType>
-inline UE::Math::TVector2<VectorType> TransformVector(double Transform, const UE::Math::TVector2<VectorType>& Vector)
+[[nodiscard]] inline UE::Math::TVector2<VectorType> TransformVector(double Transform, const UE::Math::TVector2<VectorType>& Vector)
 {
 	return Transform * Vector;
 }
@@ -119,54 +119,57 @@ public:
 	using Vector2Type = UE::Math::TVector2<T>;
 
 	/** Ctor. initialize to an identity scale, 1.0. */
-	TScale2() : Scale(1.0f, 1.0f) {}
+	[[nodiscard]] TScale2() : Scale(1.0f, 1.0f) {}
 	/** Ctor. initialize from a uniform scale. */
-	explicit TScale2(T InScale) :Scale(InScale, InScale) {}
+	[[nodiscard]] explicit TScale2(T InScale) :Scale(InScale, InScale) {}
 	/** Ctor. initialize from a non-uniform scale. */
-	explicit TScale2(T InScaleX, T InScaleY) :Scale(InScaleX, InScaleY) {}
+	[[nodiscard]] explicit TScale2(T InScaleX, T InScaleY) :Scale(InScaleX, InScaleY) {}
 	/** Ctor. initialize from an FVector defining the 3D scale. */
 	template<typename ArgType>
-	explicit TScale2(const UE::Math::TVector2<ArgType>& InScale) :Scale(InScale) {}
+	[[nodiscard]] explicit TScale2(const UE::Math::TVector2<ArgType>& InScale) :Scale(InScale) {}
 	
 	/** Transform 2D Point */
 	template<typename ArgType>
-	UE::Math::TVector2<ArgType> TransformPoint(const UE::Math::TVector2<ArgType>& Point) const
+	[[nodiscard]] UE::Math::TVector2<ArgType> TransformPoint(const UE::Math::TVector2<ArgType>& Point) const
 	{
 		return UE::Math::TVector2<ArgType>(Scale) * Point;
 	}
 
 	/** Transform 2D Vector*/
 	template<typename ArgType>
-	UE::Math::TVector2<ArgType> TransformVector(const UE::Math::TVector2<ArgType>& Vector) const
+	[[nodiscard]] UE::Math::TVector2<ArgType> TransformVector(const UE::Math::TVector2<ArgType>& Vector) const
 	{
 		return TransformPoint(Vector);
 	}
 
 	/** Concatenate two scales. */
-	TScale2 Concatenate(const TScale2& RHS) const
+	[[nodiscard]] TScale2 Concatenate(const TScale2& RHS) const
 	{
 		return TScale2(Scale * RHS.Scale);
 	}
 	/** Invert the scale. */
-	TScale2 Inverse() const
+	[[nodiscard]] TScale2 Inverse() const
 	{
 		return TScale2(1.0f / Scale.X, 1.0f / Scale.Y);
 	}
 
 	/** Equality. */
-	bool operator==(const TScale2& Other) const
+	[[nodiscard]] bool operator==(const TScale2& Other) const
 	{
 		return Scale == Other.Scale;
 	}
 	
 	/** Inequality. */
-	bool operator!=(const TScale2& Other) const
+	[[nodiscard]] bool operator!=(const TScale2& Other) const
 	{
 		return !operator==(Other);
 	}
 
 	/** Access to the underlying FVector2D that stores the scale. */
-	const Vector2Type& GetVector() const { return Scale; }
+	[[nodiscard]] const Vector2Type& GetVector() const
+	{
+		return Scale;
+	}
 
 private:
 	/** Underlying storage of the 2D scale. */
@@ -214,7 +217,7 @@ public:
 	 * @return the sheare structure.
 	 */
 	template<typename VType>
-	static TShear2 FromShearAngles(const UE::Math::TVector2<VType>& InShearAngles)
+	[[nodiscard]] static TShear2 FromShearAngles(const UE::Math::TVector2<VType>& InShearAngles)
 	{
 		// Compute the M (Shear Slot) = CoTan(90 - SlopeAngle)
 
@@ -231,13 +234,13 @@ public:
 	 *         [XX 1]
 	 */
 	template<typename ArgType>
-	UE::Math::TVector2<ArgType> TransformPoint(const UE::Math::TVector2<ArgType>& Point) const
+	[[nodiscard]] UE::Math::TVector2<ArgType> TransformPoint(const UE::Math::TVector2<ArgType>& Point) const
 	{
 		return Point + UE::Math::TVector2<ArgType>(Point.Y, Point.X) * UE::Math::TVector2<ArgType>(Shear);
 	}
 	/** Transform 2D Vector*/
 	template<typename ArgType>
-	UE::Math::TVector2<ArgType> TransformVector(const UE::Math::TVector2<ArgType>& Vector) const
+	[[nodiscard]] UE::Math::TVector2<ArgType> TransformVector(const UE::Math::TVector2<ArgType>& Vector) const
 	{
 		return TransformPoint(Vector);
 	}
@@ -248,7 +251,7 @@ public:
 	 * [1 YYA] * [1 YYB] == [1+YYA*XXB YYB*YYA]
 	 * [XXA 1]   [XXB 1]    [XXA+XXB XXA*XXB+1]
 	 */
-	inline TMatrix2x2<T> Concatenate(const TShear2& RHS) const;
+	[[nodiscard]] inline TMatrix2x2<T> Concatenate(const TShear2& RHS) const;
 
 	/**
 	 * Invert the shear. The result is NOT a shear, but must be represented by a generalized 2x2 transform.
@@ -256,23 +259,26 @@ public:
 	 * [1 YY]^-1  == 1/(1-YY*XX) * [1 -YY]
 	 * [XX 1]                      [-XX 1]
 	 */
-	TMatrix2x2<T> Inverse() const;
+	[[nodiscard]] TMatrix2x2<T> Inverse() const;
 
 
 	/** Equality. */
-	bool operator==(const TShear2& Other) const
+	[[nodiscard]] bool operator==(const TShear2& Other) const
 	{
 		return Shear == Other.Shear;
 	}
 
 	/** Inequality. */
-	bool operator!=(const TShear2& Other) const
+	[[nodiscard]] bool operator!=(const TShear2& Other) const
 	{
 		return !operator==(Other);
 	}
 
 	/** Access to the underlying FVector2D that stores the scale. */
-	const Vector2Type& GetVector() const { return Shear; }
+	[[nodiscard]] const Vector2Type& GetVector() const
+	{
+		return Shear;
+	}
 
 private:
 	/** Underlying storage of the 2D shear. */

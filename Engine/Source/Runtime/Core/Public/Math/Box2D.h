@@ -43,7 +43,7 @@ public:
 public:
 
 	/** Default constructor (no initialization). */
-	TBox2() = default;
+	[[nodiscard]] TBox2() = default;
 
 	/**
 	 * Creates and initializes a new box.
@@ -52,7 +52,7 @@ public:
 	 *
 	 * @param EForceInit Force Init Enum.
 	 */
-	explicit TBox2<T>( EForceInit )
+	[[nodiscard]] explicit TBox2<T>( EForceInit )
 	{
 		Init();
 	}
@@ -63,7 +63,7 @@ public:
 	 * @param InMin The box's minimum point.
 	 * @param InMax The box's maximum point.
 	 */
-	TBox2<T>( const TVector2<T>& InMin, const TVector2<T>& InMax )
+	[[nodiscard]] TBox2<T>( const TVector2<T>& InMin, const TVector2<T>& InMax )
 		: Min(InMin)
 		, Max(InMax)
 		, bIsValid(true)
@@ -75,14 +75,14 @@ public:
 	 * @param Points Array of Points to create for the bounding volume.
 	 * @param Count The number of points.
 	 */
-	TBox2<T>( const TVector2<T>* Points, const int32 Count );
+	[[nodiscard]] TBox2<T>( const TVector2<T>* Points, const int32 Count );
 
 	/**
 	 * Creates and initializes a new box from an array of points.
 	 *
 	 * @param Points Array of Points to create for the bounding volume.
 	 */
-	TBox2<T>( const TArray<TVector2<T>>& Points );
+	[[nodiscard]] TBox2<T>( const TArray<TVector2<T>>& Points );
 
 public:
 
@@ -92,7 +92,7 @@ public:
 	 * @param Other The other box to compare with.
 	 * @return true if the boxes are equal, false otherwise.
 	 */
-	bool operator==( const TBox2<T>& Other ) const
+	[[nodiscard]] bool operator==( const TBox2<T>& Other ) const
 	{
 		return (Min == Other.Min) && (Max == Other.Max);
 	}
@@ -103,7 +103,7 @@ public:
 	 * @param Other The other box to compare with.
 	 * @return true if the boxes are not equal, false otherwise.
 	 */
-	bool operator!=( const TBox2<T>& Other ) const
+	[[nodiscard]] bool operator!=( const TBox2<T>& Other ) const
 	{
 		return !(*this == Other);
 	}
@@ -115,7 +115,7 @@ public:
 	 * @param Tolerance Error tolerance.
 	 * @return true if the boxes are equal within specified tolerance, otherwise false.
 	 */
-	bool Equals( const TBox2<T>& Other, T Tolerance = UE_KINDA_SMALL_NUMBER ) const
+	[[nodiscard]] bool Equals( const TBox2<T>& Other, T Tolerance = UE_KINDA_SMALL_NUMBER ) const
 	{
 		return Min.Equals(Other.Min, Tolerance) && Max.Equals(Other.Max, Tolerance);
 	}
@@ -134,7 +134,7 @@ public:
 	 * @param Other The other point to add to this.
 	 * @return A new bounding volume.
 	 */
-	TBox2<T> operator+( const TVector2<T>& Other ) const
+	[[nodiscard]] TBox2<T> operator+( const TVector2<T>& Other ) const
 	{
 		return TBox2<T>(*this) += Other;
 	}
@@ -153,7 +153,7 @@ public:
 	 * @param Other The other volume to add to this.
 	 * @return A new bounding volume.
 	 */
-	TBox2<T> operator+( const TBox2<T>& Other ) const
+	[[nodiscard]] TBox2<T> operator+( const TBox2<T>& Other ) const
 	{
 		return TBox2<T>(*this) += Other;
 	}
@@ -164,7 +164,7 @@ public:
 	 * @param Index The index into points of the bounding volume.
 	 * @return A reference to a point of the bounding volume.
 	 */
-   TVector2<T>& operator[]( int32 Index )
+   [[nodiscard]] TVector2<T>& operator[]( int32 Index )
 	{
 		check((Index >= 0) && (Index < 2));
 
@@ -176,6 +176,25 @@ public:
 		return Max;
 	}
 
+	/**
+	 * Gets reference to the min or max of this bounding volume.
+	 *
+	 * @param Index The index into points of the bounding volume.
+	 * @return A const reference to a point of the bounding volume.
+	 */
+   [[nodiscard]] const TVector2<T>& operator[]( int32 Index ) const
+	{
+		check((Index >= 0) && (Index < 2));
+
+		if (Index == 0)
+		{
+			return Min;
+		}
+
+		return Max;
+	}
+
+
 public:
 
 	/** 
@@ -184,7 +203,7 @@ public:
 	 * @param Point The point.
 	 * @return The distance.
 	 */
-	FORCEINLINE T ComputeSquaredDistanceToPoint( const TVector2<T>& Point ) const
+	[[nodiscard]] FORCEINLINE T ComputeSquaredDistanceToPoint( const TVector2<T>& Point ) const
 	{
 		// Accumulates the distance as we iterate axis
 		T DistSquared = 0.f;
@@ -216,7 +235,7 @@ public:
 	 * @param W The size to increase volume by.
 	 * @return A new bounding box increased in size.
 	 */
-	TBox2<T> ExpandBy( const T W ) const
+	[[nodiscard]] TBox2<T> ExpandBy( const T W ) const
 	{
 		return TBox2<T>(Min - TVector2<T>(W, W), Max + TVector2<T>(W, W));
 	}
@@ -227,7 +246,7 @@ public:
      * @param V The size to increase the volume by.
      * @return A new bounding box.
      */
-	TBox2<T> ExpandBy(const TVector2<T>& V) const
+	[[nodiscard]] TBox2<T> ExpandBy(const TVector2<T>& V) const
 	{
 		return TBox2<T>(Min - V, Max + V);
 	}
@@ -238,7 +257,7 @@ public:
 	 * @return Box area.
 	 * @see GetCenter, GetCenterAndExtents, GetExtent, GetSize
 	 */
-	T GetArea() const
+	[[nodiscard]] T GetArea() const
 	{
 		return (Max.X - Min.X) * (Max.Y - Min.Y);
 	}
@@ -249,7 +268,7 @@ public:
 	 * @return Th center point.
 	 * @see GetArea, GetCenterAndExtents, GetExtent, GetSize
 	 */
-	TVector2<T> GetCenter() const
+	[[nodiscard]] TVector2<T> GetCenter() const
 	{
 		return TVector2<T>((Min + Max) * 0.5f);
 	}
@@ -274,7 +293,7 @@ public:
 	 *
 	 * @return The closest point on or inside the box.
 	 */
-	FORCEINLINE TVector2<T> GetClosestPointTo( const TVector2<T>& Point ) const;
+	[[nodiscard]] FORCEINLINE TVector2<T> GetClosestPointTo( const TVector2<T>& Point ) const;
 
 	/**
 	 * Gets the box extents around the center.
@@ -282,7 +301,7 @@ public:
 	 * @return Box extents.
 	 * @see GetArea, GetCenter, GetCenterAndExtents, GetSize
 	 */
-	TVector2<T> GetExtent() const
+	[[nodiscard]] TVector2<T> GetExtent() const
 	{
 		return 0.5f * TVector2<T>(Max - Min);
 	}
@@ -294,7 +313,7 @@ public:
 	 * @return Box size.
 	 * @see GetArea, GetCenter, GetCenterAndExtents, GetExtent
 	 */
-	TVector2<T> GetSize() const
+	[[nodiscard]] TVector2<T> GetSize() const
 	{
 		return TVector2<T>(Max - Min);
 	}
@@ -314,7 +333,7 @@ public:
 	 * @param Other The bounding box to test overlap
 	 * @return the overlap box. Result will be invalid if they don't overlap
 	 */
-	TBox2<T> Overlap( const TBox2<T>& Other ) const;
+	[[nodiscard]] TBox2<T> Overlap( const TBox2<T>& Other ) const;
 
 	/**
 	 * Checks whether the given box intersects this box.
@@ -322,7 +341,7 @@ public:
 	 * @param other bounding box to test intersection
 	 * @return true if boxes intersect, false otherwise.
 	 */
-	FORCEINLINE bool Intersect( const TBox2<T> & other ) const;
+	[[nodiscard]] FORCEINLINE bool Intersect( const TBox2<T> & other ) const;
 
 	/**
 	 * Checks whether the given point is inside this box.
@@ -330,7 +349,7 @@ public:
 	 * @param Point The point to test.
 	 * @return true if the point is inside this box, otherwise false.
 	 */
-	bool IsInside( const TVector2<T> & TestPoint ) const
+	[[nodiscard]] bool IsInside( const TVector2<T> & TestPoint ) const
 	{
 		return ((TestPoint.X > Min.X) && (TestPoint.X < Max.X) && (TestPoint.Y > Min.Y) && (TestPoint.Y < Max.Y));
 	}
@@ -342,7 +361,7 @@ public:
 	 * @return true if point is inside or on this box, otherwise false.
 	 * @see IsInside
 	 */
-	bool IsInsideOrOn( const TVector2<T>& TestPoint ) const
+	[[nodiscard]] bool IsInsideOrOn( const TVector2<T>& TestPoint ) const
 	{
 		return ((TestPoint.X >= Min.X) && (TestPoint.X <= Max.X) && (TestPoint.Y >= Min.Y) && (TestPoint.Y <= Max.Y));
 	}
@@ -353,7 +372,7 @@ public:
 	 * @param Other The box to test for encapsulation within the bounding volume.
 	 * @return true if box is inside this volume, false otherwise.
 	 */
-	bool IsInside( const TBox2<T>& Other ) const
+	[[nodiscard]] bool IsInside( const TBox2<T>& Other ) const
 	{
 		return (IsInside(Other.Min) && IsInside(Other.Max));
 	}
@@ -364,7 +383,7 @@ public:
 	 * @param The offset vector to shift by.
 	 * @return A new shifted bounding box.
 	 */
-	TBox2<T> ShiftBy( const TVector2<T>& Offset ) const
+	[[nodiscard]] TBox2<T> ShiftBy( const TVector2<T>& Offset ) const
 	{
 		return TBox2<T>(Min + Offset, Max + Offset);
 	}
@@ -375,7 +394,7 @@ public:
 	 * @param Destination The destination point to move center of box to.
 	 * @return A new bounding box.
 	 */
-	TBox2<T> MoveTo(const TVector2<T>& Destination) const
+	[[nodiscard]] TBox2<T> MoveTo(const TVector2<T>& Destination) const
 	{
 		const TVector2<T> Offset = Destination - GetCenter();
 		return TBox2<T>(Min + Offset, Max + Offset);
@@ -386,7 +405,7 @@ public:
 	 *
 	 * @return A string describing the box.
 	 */
-	FString ToString() const;
+	[[nodiscard]] FString ToString() const;
 
 	/** 
      * Utility function to build an AABB from Origin and Extent 
@@ -395,7 +414,7 @@ public:
      * @param Extent Half size of the bounding box.
      * @return A new axis-aligned bounding box.
      */
-    static TBox2<T> BuildAABB( const TVector2<T>& Origin, const TVector2<T>& Extent )
+    [[nodiscard]] static TBox2<T> BuildAABB( const TVector2<T>& Origin, const TVector2<T>& Extent )
     {
     	TBox2<T> NewBox(Origin - Extent, Origin + Extent);
 

@@ -26,12 +26,12 @@ public:
 	typedef float	FloatType;
 	typedef uint32	PackedType;
 
-	static PackedType ToPackedType(FloatType Value)
+	[[nodiscard]] static PackedType ToPackedType(FloatType Value)
 	{
 		return *(PackedType*)&Value;
 	}
 
-	static FloatType ToFloatType(PackedType Value)
+	[[nodiscard]] static FloatType ToFloatType(PackedType Value)
 	{
 		return *(FloatType*)&Value;
 	}
@@ -107,7 +107,7 @@ public:
 		return (Sign << SignShift) | (Exponent << NumMantissaBits) | (Mantissa);
 	}
 
-	FloatType Decode(PackedType Value) const
+	[[nodiscard]] FloatType Decode(PackedType Value) const
 	{
 		if ( Value == (PackedType) 0 )
 		{

@@ -65,14 +65,14 @@ public:
 
 
 	// Constructors.
-	TMatrix() = default;
+	[[nodiscard]] TMatrix() = default;
 
 	/**
 	 * Constructor.
 	 *
 	 * @param EForceInit Force Init Enum.
 	 */
-	explicit FORCEINLINE TMatrix(EForceInit)
+	[[nodiscard]] explicit FORCEINLINE TMatrix(EForceInit)
 	{
 		FMemory::Memzero(this, sizeof(*this));
 	}
@@ -85,7 +85,7 @@ public:
 	 * @param InZ Z plane
 	 * @param InW W plane
 	 */
-	FORCEINLINE TMatrix(const TPlane<T>& InX, const TPlane<T>& InY, const TPlane<T>& InZ, const TPlane<T>& InW);
+	[[nodiscard]] FORCEINLINE TMatrix(const TPlane<T>& InX, const TPlane<T>& InY, const TPlane<T>& InZ, const TPlane<T>& InW);
 
 	/**
 	 * Constructor.
@@ -95,7 +95,7 @@ public:
 	 * @param InZ Z vector
 	 * @param InW W vector
 	 */
-	FORCEINLINE TMatrix(const TVector<T>& InX, const TVector<T>& InY, const TVector<T>& InZ, const TVector<T>& InW);
+	[[nodiscard]] FORCEINLINE TMatrix(const TVector<T>& InX, const TVector<T>& InY, const TVector<T>& InZ, const TVector<T>& InW);
 
 	// Set this to the identity matrix
 	inline void SetIdentity();
@@ -106,7 +106,7 @@ public:
 	 * @param Other The matrix to multiply this by.
 	 * @return The result of multiplication.
 	 */
-	FORCEINLINE TMatrix<T> operator* (const TMatrix<T>& Other) const;
+	[[nodiscard]] FORCEINLINE TMatrix<T> operator* (const TMatrix<T>& Other) const;
 
 	/**
 	 * Multiply this by a matrix.
@@ -122,7 +122,7 @@ public:
 	 * @param Other The Matrix to add.
 	 * @return The result of addition.
 	 */
-	FORCEINLINE TMatrix<T> operator+ (const TMatrix<T>& Other) const;
+	[[nodiscard]] FORCEINLINE TMatrix<T> operator+ (const TMatrix<T>& Other) const;
 
 	/**
 	 * Adds to this matrix.
@@ -135,7 +135,7 @@ public:
 	/**
 	  * This isn't applying SCALE, just multiplying the value to all members - i.e. weighting
 	  */
-	FORCEINLINE TMatrix<T> operator* (T Other) const;
+	[[nodiscard]] FORCEINLINE TMatrix<T> operator* (T Other) const;
 
 	/**
 	 * Multiply this matrix by a weighting factor.
@@ -151,7 +151,7 @@ public:
 	 * @param Other The other matrix.
 	 * @return true if two matrix are identical, otherwise false.
 	 */
-	inline bool operator==(const TMatrix<T>& Other) const;
+	[[nodiscard]] inline bool operator==(const TMatrix<T>& Other) const;
 
 	/**
 	 * Checks whether another Matrix is equal to this, within specified tolerance.
@@ -160,7 +160,7 @@ public:
 	 * @param Tolerance Error Tolerance.
 	 * @return true if two Matrix are equal, within specified tolerance, otherwise false.
 	 */
-	inline bool Equals(const TMatrix<T>& Other, T Tolerance = UE_KINDA_SMALL_NUMBER) const;
+	[[nodiscard]] inline bool Equals(const TMatrix<T>& Other, T Tolerance = UE_KINDA_SMALL_NUMBER) const;
 
 	/**
 	 * Checks whether another Matrix is not equal to this, within specified tolerance.
@@ -168,84 +168,84 @@ public:
 	 * @param Other The other Matrix.
 	 * @return true if two Matrix are not equal, within specified tolerance, otherwise false.
 	 */
-	inline bool operator!=(const TMatrix<T>& Other) const;
+	[[nodiscard]] inline bool operator!=(const TMatrix<T>& Other) const;
 
 	// Homogeneous transform.
-	FORCEINLINE TVector4<T> TransformFVector4(const TVector4<T>& V) const;
+	[[nodiscard]] FORCEINLINE TVector4<T> TransformFVector4(const TVector4<T>& V) const;
 
 	/** Transform a location - will take into account translation part of the TMatrix<T>. */
-	FORCEINLINE TVector4<T> TransformPosition(const TVector<T>& V) const;
+	[[nodiscard]] FORCEINLINE TVector4<T> TransformPosition(const TVector<T>& V) const;
 
 	/** Inverts the matrix and then transforms V - correctly handles scaling in this matrix. */
-	FORCEINLINE TVector<T> InverseTransformPosition(const TVector<T>& V) const;
+	[[nodiscard]] FORCEINLINE TVector<T> InverseTransformPosition(const TVector<T>& V) const;
 
 	/**
 	 *	Transform a direction vector - will not take into account translation part of the TMatrix<T>.
 	 *	If you want to transform a surface normal (or plane) and correctly account for non-uniform scaling you should use TransformByUsingAdjointT.
 	 */
-	FORCEINLINE TVector4<T> TransformVector(const TVector<T>& V) const;
+	[[nodiscard]] FORCEINLINE TVector4<T> TransformVector(const TVector<T>& V) const;
 
 	/**
 	 *	Transform a direction vector by the inverse of this matrix - will not take into account translation part.
 	 *	If you want to transform a surface normal (or plane) and correctly account for non-uniform scaling you should use TransformByUsingAdjointT with adjoint of matrix inverse.
 	 */
-	FORCEINLINE TVector<T> InverseTransformVector(const TVector<T>& V) const;
+	[[nodiscard]] FORCEINLINE TVector<T> InverseTransformVector(const TVector<T>& V) const;
 
 	// Transpose.
 
-	FORCEINLINE TMatrix<T> GetTransposed() const;
+	[[nodiscard]] FORCEINLINE TMatrix<T> GetTransposed() const;
 
 	// @return determinant of this matrix.
 
-	inline T Determinant() const;
+	[[nodiscard]] inline T Determinant() const;
 
 	/** @return the determinant of rotation 3x3 matrix */
-	inline T RotDeterminant() const;
+	[[nodiscard]] inline T RotDeterminant() const;
 
 	/** Get the inverse of this matrix.  Will ensure on nil matrices in non-final builds.  Not faster than Inverse. */
-	inline TMatrix<T> InverseFast() const;
+	[[nodiscard]] inline TMatrix<T> InverseFast() const;
 
 	/** Get the inverse of this matrix.  Will silently change nil/nan matrices to identity. */
-	inline TMatrix<T> Inverse() const;
+	[[nodiscard]] inline TMatrix<T> Inverse() const;
 
-	inline TMatrix<T> TransposeAdjoint() const;
+	[[nodiscard]] inline TMatrix<T> TransposeAdjoint() const;
 
 	// NOTE: There is some compiler optimization issues with WIN64 that cause FORCEINLINE to cause a crash
 	// Remove any scaling from this matrix (ie magnitude of each row is 1) with error Tolerance
 	inline void RemoveScaling(T Tolerance = UE_SMALL_NUMBER);
 
 	// Returns matrix after RemoveScaling with error Tolerance
-	inline TMatrix<T> GetMatrixWithoutScale(T Tolerance = UE_SMALL_NUMBER) const;
+	[[nodiscard]] inline TMatrix<T> GetMatrixWithoutScale(T Tolerance = UE_SMALL_NUMBER) const;
 
 	/** Remove any scaling from this matrix (ie magnitude of each row is 1) and return the 3D scale vector that was initially present with error Tolerance */
 	inline TVector<T> ExtractScaling(T Tolerance = UE_SMALL_NUMBER);
 
 	/** return a 3D scale vector calculated from this matrix (where each component is the magnitude of a row vector) with error Tolerance. */
-	inline TVector<T> GetScaleVector(T Tolerance = UE_SMALL_NUMBER) const;
+	[[nodiscard]] inline TVector<T> GetScaleVector(T Tolerance = UE_SMALL_NUMBER) const;
 
 	// Remove any translation from this matrix
-	inline TMatrix<T> RemoveTranslation() const;
+	[[nodiscard]] inline TMatrix<T> RemoveTranslation() const;
 
 	/** Returns a matrix with an additional translation concatenated. */
-	inline TMatrix<T> ConcatTranslation(const TVector<T>& Translation) const;
+	[[nodiscard]] inline TMatrix<T> ConcatTranslation(const TVector<T>& Translation) const;
 
 	/** Returns true if any element of this matrix is NaN */
-	inline bool ContainsNaN() const;
+	[[nodiscard]] inline bool ContainsNaN() const;
 
 	/** Scale the translation part of the matrix by the supplied vector. */
 	inline void ScaleTranslation(const TVector<T>& Scale3D);
 
 	/** @return the minimum magnitude of any row of the matrix. */
-	inline T GetMinimumAxisScale() const;
+	[[nodiscard]] inline T GetMinimumAxisScale() const;
 
 	/** @return the maximum magnitude of any row of the matrix. */
-	inline T GetMaximumAxisScale() const;
+	[[nodiscard]] inline T GetMaximumAxisScale() const;
 
 	/** Apply Scale to this matrix **/
-	inline TMatrix<T> ApplyScale(T Scale) const;
+	[[nodiscard]] inline TMatrix<T> ApplyScale(T Scale) const;
 
 	// @return the origin of the co-ordinate system
-	inline TVector<T> GetOrigin() const;
+	[[nodiscard]] inline TVector<T> GetOrigin() const;
 
 	/**
 	 * get axis of this matrix scaled by the scale of the matrix
@@ -253,7 +253,7 @@ public:
 	 * @param i index into the axis of the matrix
 	 * @ return vector of the axis
 	 */
-	inline TVector<T> GetScaledAxis(EAxis::Type Axis) const;
+	[[nodiscard]] inline TVector<T> GetScaledAxis(EAxis::Type Axis) const;
 
 	/**
 	 * get axes of this matrix scaled by the scale of the matrix
@@ -270,7 +270,7 @@ public:
 	 * @param i index into the axis of the matrix
 	 * @return vector of the axis
 	 */
-	inline TVector<T> GetUnitAxis(EAxis::Type Axis) const;
+	[[nodiscard]] inline TVector<T> GetUnitAxis(EAxis::Type Axis) const;
 
 	/**
 	 * get unit length axes of this matrix
@@ -308,7 +308,7 @@ public:
 	 * @param i index into the column of the matrix
 	 * @return vector of the column
 	 */
-	inline TVector<T> GetColumn(int32 i) const;
+	[[nodiscard]] inline TVector<T> GetColumn(int32 i) const;
 
 	/**
 	 * Set a column of this matrix
@@ -319,14 +319,14 @@ public:
 	inline void SetColumn(int32 i, TVector<T> Value);
 
 	/** @return rotator representation of this matrix */
-	CORE_API UE::Math::TRotator<T> Rotator() const;
+	[[nodiscard]] CORE_API UE::Math::TRotator<T> Rotator() const;
 
 	/**
 	 * Transform a rotation matrix into a quaternion.
 	 *
 	 * @warning rotation part will need to be unit length for this to be right!
 	 */
-	CORE_API UE::Math::TQuat<T> ToQuat() const;
+	[[nodiscard]] CORE_API UE::Math::TQuat<T> ToQuat() const;
 
 	/**
 	 * Convert this Atom to the 3x4 transpose of the transformation matrix.
@@ -362,7 +362,7 @@ public:
 	 *
 	 * @return Text describing the vector.
 	 */
-	FString ToString() const
+	[[nodiscard]] FString ToString() const
 	{
 		FString Output;
 
@@ -381,7 +381,7 @@ public:
 	}
 
 	/** For debugging purpose, could be changed */
-	uint32 ComputeHash() const
+	[[nodiscard]] uint32 ComputeHash() const
 	{
 		uint32 Ret = 0;
 

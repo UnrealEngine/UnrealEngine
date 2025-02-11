@@ -37,14 +37,14 @@ struct TBoxSphereBounds
 public:
 
 	/** Default constructor. */
-	TBoxSphereBounds() = default;
+	[[nodiscard]] TBoxSphereBounds() = default;
 
 	/**
 	 * Creates and initializes a new instance.
 	 *
 	 * @param EForceInit Force Init Enum.
 	 */
-	explicit FORCEINLINE TBoxSphereBounds( EForceInit )
+	[[nodiscard]] explicit FORCEINLINE TBoxSphereBounds( EForceInit )
 		: Origin(ForceInit)
 		, BoxExtent(ForceInit)
 		, SphereRadius(0)
@@ -59,7 +59,7 @@ public:
 	 * @param InBoxExtent half size of box.
 	 * @param InSphereRadius radius of the sphere.
 	 */
-	TBoxSphereBounds( const TVector<T>& InOrigin, const TVector<TExtent>& InBoxExtent, TExtent InSphereRadius )
+	[[nodiscard]] TBoxSphereBounds( const TVector<T>& InOrigin, const TVector<TExtent>& InBoxExtent, TExtent InSphereRadius )
 		: Origin(InOrigin)
 		, BoxExtent(InBoxExtent)
 		, SphereRadius(InSphereRadius)
@@ -73,7 +73,7 @@ public:
 	 * @param Box The bounding box.
 	 * @param Sphere The bounding sphere.
 	 */
-	TBoxSphereBounds( const TBox<T>& Box, const TSphere<T>& Sphere )
+	[[nodiscard]] TBoxSphereBounds( const TBox<T>& Box, const TSphere<T>& Sphere )
 	{
 		TVector<T> LocalExtent;
 		Box.GetCenterAndExtents(Origin, LocalExtent);
@@ -91,7 +91,7 @@ public:
 	 *
 	 * @param Box The bounding box.
 	 */
-	TBoxSphereBounds( const TBox<T>& Box )
+	[[nodiscard]] TBoxSphereBounds( const TBox<T>& Box )
 	{
 		TVector<T> LocalExtent;
 		Box.GetCenterAndExtents(Origin, LocalExtent);
@@ -105,7 +105,7 @@ public:
 	/**
 	 * Creates and initializes a new instance for the given sphere.
 	 */
-	TBoxSphereBounds( const TSphere<T>& Sphere )
+	[[nodiscard]] TBoxSphereBounds( const TSphere<T>& Sphere )
 	{
 		Origin = Sphere.Center;
 		SphereRadius = Sphere.W;
@@ -122,7 +122,7 @@ public:
 	 * @param Points The points to be considered for the bounding box.
 	 * @param NumPoints Number of points in the Points array.
 	 */
-	TBoxSphereBounds( const TVector<T>* Points, uint32 NumPoints );
+	[[nodiscard]] TBoxSphereBounds( const TVector<T>* Points, uint32 NumPoints );
 
 	// Conversion to other type.
 	template<typename TFrom, typename TExtentFrom UE_REQUIRES(!(std::is_same_v<T, TFrom> && std::is_same_v<TExtent, TExtentFrom>))>
@@ -142,7 +142,7 @@ public:
 	 * @param Other The other bounding volume.
 	 * @return The combined bounding volume.
 	 */
-	FORCEINLINE TBoxSphereBounds<T, TExtent> operator+( const TBoxSphereBounds<T, TExtent>& Other ) const;
+	[[nodiscard]] FORCEINLINE TBoxSphereBounds<T, TExtent> operator+( const TBoxSphereBounds<T, TExtent>& Other ) const;
 
 	/**
 	 * Compare bounding volume this and Other.
@@ -150,7 +150,7 @@ public:
 	 * @param Other The other bounding volume.
 	 * @return true of they match.
 	 */
-	FORCEINLINE bool operator==(const TBoxSphereBounds<T, TExtent>& Other) const;
+	[[nodiscard]] FORCEINLINE bool operator==(const TBoxSphereBounds<T, TExtent>& Other) const;
 	
 	/**
 	 * Compare bounding volume this and Other.
@@ -158,7 +158,7 @@ public:
 	 * @param Other The other bounding volume.
 	 * @return true of they do not match.
 	 */	
-	FORCEINLINE bool operator!=(const TBoxSphereBounds<T, TExtent>& Other) const;
+	[[nodiscard]] FORCEINLINE bool operator!=(const TBoxSphereBounds<T, TExtent>& Other) const;
 
 public:
 
@@ -168,7 +168,7 @@ public:
 	 * @param Point The point.
 	 * @return The distance.
 	 */
-	FORCEINLINE T ComputeSquaredDistanceFromBoxToPoint( const TVector<T>& Point ) const
+	[[nodiscard]] FORCEINLINE T ComputeSquaredDistanceFromBoxToPoint( const TVector<T>& Point ) const
 	{
 		TVector<T> Mins = Origin - BoxExtent;
 		TVector<T> Maxs = Origin + BoxExtent;
@@ -184,7 +184,7 @@ public:
 	 * @param  Tolerance Error tolerance added to test distance.
 	 * @return true if spheres intersect, false otherwise.
 	 */
-	FORCEINLINE static bool SpheresIntersect(const TBoxSphereBounds<T, TExtent>& A, const TBoxSphereBounds<T, TExtent>& B, TExtent Tolerance = UE_KINDA_SMALL_NUMBER)
+	[[nodiscard]] FORCEINLINE static bool SpheresIntersect(const TBoxSphereBounds<T, TExtent>& A, const TBoxSphereBounds<T, TExtent>& B, TExtent Tolerance = UE_KINDA_SMALL_NUMBER)
 	{
 		return (A.Origin - B.Origin).SizeSquared() <= FMath::Square(FMath::Max<TExtent>(0, A.SphereRadius + B.SphereRadius + Tolerance));
 	}
@@ -196,7 +196,7 @@ public:
 	 * @param  B Second BoxSphereBounds to test.
 	 * @return true if boxes intersect, false otherwise.
 	 */
-	FORCEINLINE static bool BoxesIntersect(const TBoxSphereBounds<T, TExtent>& A, const TBoxSphereBounds<T, TExtent>& B)
+	[[nodiscard]] FORCEINLINE static bool BoxesIntersect(const TBoxSphereBounds<T, TExtent>& A, const TBoxSphereBounds<T, TExtent>& B)
 	{
 		return A.GetBox().Intersect(B.GetBox());
 	}
@@ -206,7 +206,7 @@ public:
 	 *
 	 * @return The bounding box.
 	 */
-	FORCEINLINE TBox<T> GetBox() const
+	[[nodiscard]] FORCEINLINE TBox<T> GetBox() const
 	{
 		return TBox<T>(Origin - BoxExtent,Origin + BoxExtent);
 	}
@@ -217,7 +217,7 @@ public:
 	 * @param Extrema 1 for positive extrema from the origin, else negative
 	 * @return The boxes extrema
 	 */
-	TVector<T> GetBoxExtrema( uint32 Extrema ) const
+	[[nodiscard]] TVector<T> GetBoxExtrema( uint32 Extrema ) const
 	{
 		if (Extrema)
 		{
@@ -232,7 +232,7 @@ public:
 	 *
 	 * @return The bounding sphere.
 	 */
-	FORCEINLINE TSphere<T> GetSphere() const
+	[[nodiscard]] FORCEINLINE TSphere<T> GetSphere() const
 	{
 		return TSphere<T>(Origin,SphereRadius);
 	}
@@ -243,7 +243,7 @@ public:
 	 * @param ExpandAmount The size to increase by.
 	 * @return A new box with the expanded size.
 	 */
-	FORCEINLINE TBoxSphereBounds<T, TExtent> ExpandBy(TExtent ExpandAmount ) const
+	[[nodiscard]] FORCEINLINE TBoxSphereBounds<T, TExtent> ExpandBy(TExtent ExpandAmount ) const
 	{
 		return TBoxSphereBounds(Origin, BoxExtent + ExpandAmount, SphereRadius + ExpandAmount);
 	}
@@ -254,7 +254,7 @@ public:
 	 * @param M The matrix.
 	 * @return The transformed volume.
 	 */
-	TBoxSphereBounds<T, TExtent> TransformBy( const TMatrix<T>& M ) const;
+	[[nodiscard]] TBoxSphereBounds<T, TExtent> TransformBy( const TMatrix<T>& M ) const;
 
 	/**
 	 * Gets a bounding volume transformed by a FTransform object.
@@ -262,21 +262,21 @@ public:
 	 * @param M The FTransform object.
 	 * @return The transformed volume.
 	 */
-	TBoxSphereBounds<T, TExtent> TransformBy( const TTransform<T>& M ) const;
+	[[nodiscard]] TBoxSphereBounds<T, TExtent> TransformBy( const TTransform<T>& M ) const;
 
 	/**
 	 * Get a textual representation of this bounding box.
 	 *
 	 * @return Text describing the bounding box.
 	 */
-	FString ToString() const;
+	[[nodiscard]] FString ToString() const;
 
 	/**
 	 * Constructs a bounding volume containing both A and B.
 	 *
 	 * This is a legacy version of the function used to compute primitive bounds, to avoid the need to rebuild lighting after the change.
 	 */
-	friend TBoxSphereBounds<T, TExtent> Union( const TBoxSphereBounds<T, TExtent>& A,const TBoxSphereBounds<T, TExtent>& B )
+	[[nodiscard]] friend TBoxSphereBounds<T, TExtent> Union( const TBoxSphereBounds<T, TExtent>& A,const TBoxSphereBounds<T, TExtent>& B )
 	{
 		return A + B;
 	}
@@ -304,7 +304,7 @@ public:
 	FORCEINLINE void DiagnosticCheckNaN() const {}
 #endif
 
-	inline bool ContainsNaN() const
+	[[nodiscard]] inline bool ContainsNaN() const
 	{
 		return Origin.ContainsNaN() || BoxExtent.ContainsNaN() || !FMath::IsFinite(SphereRadius);
 	}

@@ -44,7 +44,7 @@ public:
 	 *
 	 * The interval is invalid
 	 */
-	TInterval()
+	[[nodiscard]] TInterval()
 		: Min(TIntervalTraits<ElementType>::Max())
 		, Max(TIntervalTraits<ElementType>::Lowest())
 	{ }
@@ -55,7 +55,7 @@ public:
 	 * @param InMin The lower bound of the constructed interval.
 	 * @param InMax The upper bound of the constructed interval.
 	 */
-	TInterval( ElementType InMin, ElementType InMax )
+	[[nodiscard]] TInterval( ElementType InMin, ElementType InMax )
 		: Min(InMin)
 		, Max(InMax)
 	{ }
@@ -96,7 +96,7 @@ public:
 	 * @param Other The other interval being compared.
 	 * @return true if the intervals are equal, false otherwise.
 	 */
-	bool operator==(const TInterval& Other) const
+	[[nodiscard]] bool operator==(const TInterval& Other) const
 	{
 		return Min == Other.Min && Max == Other.Max;
 	}
@@ -107,7 +107,7 @@ public:
 	 * @param Other The other interval being compared.
 	 * @return true if the intervals are not equal, false otherwise.
 	 */
-	bool operator!=(const TInterval& Other) const
+	[[nodiscard]] bool operator!=(const TInterval& Other) const
 	{
 		return (Min != Other.Min) || (Max != Other.Max);
 	}
@@ -119,7 +119,7 @@ public:
 	 *
 	 * @return Interval size.
 	 */
-	ElementType Size() const
+	[[nodiscard]] ElementType Size() const
 	{
 		return (Max - Min);
 	}
@@ -129,7 +129,7 @@ public:
 	 *
 	 * @return false when interval is invalid, true otherwise
 	 */
-	bool IsValid() const
+	[[nodiscard]] bool IsValid() const
 	{
 		return (Min <= Max);
 	}
@@ -140,7 +140,7 @@ public:
 	 * @param Element The element to check.
 	 * @return true if the range interval the element, false otherwise.
 	 */
-	bool Contains( const ElementType& Element ) const
+	[[nodiscard]] bool Contains( const ElementType& Element ) const
 	{
 		return IsValid() && (Element >= Min && Element <= Max);
 	}
@@ -191,7 +191,7 @@ public:
 	 * @param Alpha interpolation amount
 	 * @return interpolation result
 	 */
-	ElementType Interpolate( float Alpha ) const
+	[[nodiscard]] ElementType Interpolate( float Alpha ) const
 	{
 		if (IsValid())
 		{
@@ -207,7 +207,7 @@ public:
 	 * @param X the element to clamp
 	 * @return zero if invalid(Min > Max), clamped result otherwise
 	 */
-	ElementType Clamp( ElementType X ) const
+	[[nodiscard]] ElementType Clamp( ElementType X ) const
 	{
 		if (!IsValid())
 		{
@@ -222,7 +222,7 @@ public:
 	 * @param X the element to calculate the percentage
 	 * @return zero if invalid(Min > Max), percentage otherwise
 	 */
-	ElementType GetRangePct(ElementType X) const
+	[[nodiscard]] ElementType GetRangePct(ElementType X) const
 	{
 		if (!IsValid())
 		{
@@ -240,7 +240,7 @@ public:
 	 * @param B The second interval.
 	 * @return The intersection.
 	 */
-	friend TInterval Intersect( const TInterval& A, const TInterval& B )
+	[[nodiscard]] friend TInterval Intersect( const TInterval& A, const TInterval& B )
 	{
 		if (A.IsValid() && B.IsValid())
 		{

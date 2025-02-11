@@ -40,13 +40,13 @@ public:
 	uint16 Encoded;
 
 	/** Default constructor */
-	FFloat16();
+	[[nodiscard]] FFloat16();
 
 	/** Copy constructor. */
-	FFloat16(const FFloat16& FP16Value);
+	[[nodiscard]] FFloat16(const FFloat16& FP16Value);
 
 	/** Conversion constructor. Convert from Fp32 to Fp16. */
-	FFloat16(float FP32Value);	
+	[[nodiscard]] FFloat16(float FP32Value);	
 
 	/** Assignment operator. Convert from Fp32 to Fp16. */
 	FFloat16& operator=(float FP32Value);
@@ -86,17 +86,17 @@ public:
 	}
 
 	/** Return float clamp in [0,MaxF16Float] , no negatives or infinites or nans returned **/
-	FFloat16 GetClampedNonNegativeAndFinite() const;
+	[[nodiscard]] FFloat16 GetClampedNonNegativeAndFinite() const;
 	
 	/** Return float clamp in [-MaxF16Float,MaxF16Float] , no infinites or nans returned **/
-	FFloat16 GetClampedFinite() const;
+	[[nodiscard]] FFloat16 GetClampedFinite() const;
 
 	/** Convert from Fp16 to Fp32. */
-	float GetFloat() const;
+	[[nodiscard]] float GetFloat() const;
 
 	/** Is the float negative without converting
 	NOTE: returns true for negative zero! */
-	bool IsNegative() const
+	[[nodiscard]] bool IsNegative() const
 	{
 		// negative if sign bit is on
 		// can be tested with int compare

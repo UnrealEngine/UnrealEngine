@@ -52,7 +52,7 @@ public:
 	 * @param Seed - A 24-bit random seed when reusing the same dimension
 	 * @return The Sobol result at the given Index
 	 */
-	CORE_API static float Evaluate(int32 Index, int32 Dim, int32 Seed = 0);
+	[[nodiscard]] CORE_API static float Evaluate(int32 Index, int32 Dim, int32 Seed = 0);
 
 	/**
 	* Evaluate next Sobol number from one of the traditional Sobol dimensions
@@ -62,7 +62,7 @@ public:
 	* @param Value - The value for the Sobol number at Index-1.
 	* @return The Sobol result at the given Index
 	*/
-	CORE_API static float Next(int32 Index, int32 Dim, float Value);
+	[[nodiscard]] CORE_API static float Next(int32 Index, int32 Dim, float Value);
 
 
 	/**
@@ -74,7 +74,7 @@ public:
 	* @param Seed - A 24-bit per component 2D seed for shuffling values
 	* @return The 2D Sobol result in the range 0-1 given Index
 	*/
-	CORE_API static FVector2D Evaluate(int32 Index, int32 CellBits, FIntPoint Cell, FIntPoint Seed);
+	[[nodiscard]] CORE_API static FVector2D Evaluate(int32 Index, int32 CellBits, FIntPoint Cell, FIntPoint Seed);
 
 	/**
 	* Evaluate next Sobol number from within a 2D cell
@@ -84,7 +84,7 @@ public:
 	* @param Value - The value for the Sobol number at Index-1.
 	* @return The 2D Sobol result in the range 0-1 given Index
 	*/
-	CORE_API static FVector2D Next(int32 Index, int32 CellBits, FVector2D Value);
+	[[nodiscard]] CORE_API static FVector2D Next(int32 Index, int32 CellBits, FVector2D Value);
 
 
 	/**
@@ -96,7 +96,7 @@ public:
 	* @param Seed - A seed for shuffling values (0-1)
 	* @return The Sobol result given Index
 	*/
-	CORE_API static FVector Evaluate(int32 Index, int32 CellBits, FIntVector Cell, FIntVector Seed);
+	[[nodiscard]] CORE_API static FVector Evaluate(int32 Index, int32 CellBits, FIntVector Cell, FIntVector Seed);
 
 	/**
 	* Evaluate next Sobol number from within a 3D cell
@@ -106,8 +106,8 @@ public:
 	* @param Value - The value for the Sobol number at Index-1.
 	* @return The Sobol result at given Index
 	*/
-	CORE_API static FVector Next(int32 Index, int32 CellBits, FVector Value);
+	[[nodiscard]] CORE_API static FVector Next(int32 Index, int32 CellBits, FVector Value);
 
 	/** Return value for GSystemTextures.SobolSampling */
-	CORE_API static uint16 ComputeGPUSpatialSeed(int32 x, int32 y, int32 Index);
+	[[nodiscard]] CORE_API static uint16 ComputeGPUSpatialSeed(int32 x, int32 y, int32 Index);
 };

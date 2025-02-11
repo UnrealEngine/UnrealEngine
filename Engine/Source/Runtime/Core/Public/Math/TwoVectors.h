@@ -24,7 +24,7 @@ public:
 public:
 
 	/** Default constructor. */
-	FORCEINLINE	FTwoVectors();
+	[[nodiscard]] FORCEINLINE	FTwoVectors();
 
 	/**
 	 * Creates and initializes a new instance with the specified vectors.
@@ -32,14 +32,14 @@ public:
 	 * @param In1 The first Vector.
 	 * @param In2 The second Vector.
 	 */
-	FORCEINLINE	FTwoVectors( FVector In1, FVector In2 );
+	[[nodiscard]] FORCEINLINE	FTwoVectors( FVector In1, FVector In2 );
 
 	/**
 	 * Constructor.
 	 *
 	 * @param EForceInit Force Init Enum
 	 */
-	explicit FORCEINLINE FTwoVectors( EForceInit );
+	[[nodiscard]] explicit FORCEINLINE FTwoVectors( EForceInit );
 
 public:
 
@@ -49,7 +49,7 @@ public:
 	 * @param V The pair to add.
 	 * @return Result of addition.
 	 */
-	FORCEINLINE FTwoVectors operator+( const FTwoVectors& V ) const;
+	[[nodiscard]] FORCEINLINE FTwoVectors operator+( const FTwoVectors& V ) const;
 
 	/**
 	 * Gets result of subtraction of two pairs of vectors.
@@ -57,7 +57,7 @@ public:
 	 * @param V The pair to subtract.
 	 * @return Result of subtraction.
 	 */
-	FORCEINLINE FTwoVectors operator-( const FTwoVectors& V ) const;
+	[[nodiscard]] FORCEINLINE FTwoVectors operator-( const FTwoVectors& V ) const;
 
 	/**
 	 * Gets result of scaling pair of vectors.
@@ -65,7 +65,7 @@ public:
 	 * @param Scale The scaling factor.
 	 * @return Result of Scaling.
 	 */
-	FORCEINLINE FTwoVectors operator*( float Scale ) const;
+	[[nodiscard]] FORCEINLINE FTwoVectors operator*( float Scale ) const;
 
 	/**
 	 * Gets result of dividing pair of vectors.
@@ -73,7 +73,7 @@ public:
 	 * @param Scale What to divide by.
 	 * @return Result of division.
 	 */
-	FTwoVectors operator/( float Scale ) const;
+	[[nodiscard]] FTwoVectors operator/( float Scale ) const;
 
 	/**
 	 * Gets result of multiplying two pairs of vectors.
@@ -81,7 +81,7 @@ public:
 	 * @param V The pair to multiply with.
 	 * @return Result of multiplication.
 	 */
-	FORCEINLINE FTwoVectors operator*( const FTwoVectors& V ) const;
+	[[nodiscard]] FORCEINLINE FTwoVectors operator*( const FTwoVectors& V ) const;
 
 	/**
 	 * Gets result of division of two pairs of vectors.
@@ -89,7 +89,7 @@ public:
 	 * @param V The pair to divide by.
 	 * @return Result of division.
 	 */
-	FORCEINLINE FTwoVectors operator/( const FTwoVectors& V ) const;
+	[[nodiscard]] FORCEINLINE FTwoVectors operator/( const FTwoVectors& V ) const;
 
 	// Binary comparison operators.
 
@@ -99,7 +99,7 @@ public:
 	 * @param V The other pair.
 	 * @return true if the two pairs are equal, false otherwise..
 	 */
-	bool operator==( const FTwoVectors& V ) const;
+	[[nodiscard]] bool operator==( const FTwoVectors& V ) const;
 
 	/**
 	 * Checks two pairs for inequality.
@@ -107,7 +107,7 @@ public:
 	 * @param V The other pair.
 	 * @return true if the two pairs are different, false otherwise..
 	 */
-	bool operator!=( const FTwoVectors& V ) const;
+	[[nodiscard]] bool operator!=( const FTwoVectors& V ) const;
 
 	/**
 	 * Error-tolerant comparison.
@@ -116,7 +116,7 @@ public:
 	 * @param Tolerance Error Tolerance.
 	 * @return true if two pairs are equal within specified tolerance, false otherwise..
 	 */
-	bool Equals( const FTwoVectors& V, float Tolerance = UE_KINDA_SMALL_NUMBER ) const;
+	[[nodiscard]] bool Equals( const FTwoVectors& V, float Tolerance = UE_KINDA_SMALL_NUMBER ) const;
 
 	// Unary operators.
 
@@ -125,7 +125,7 @@ public:
 	 *
 	 * @return A negated copy of the pair.
 	 */
-	FORCEINLINE FTwoVectors operator-() const;
+	[[nodiscard]] FORCEINLINE FTwoVectors operator-() const;
 
 	// Assignment operators.
 
@@ -193,21 +193,21 @@ public:
 	 *
 	 * @return The maximum value of all the vector coordinates.
 	 */
-	FVector::FReal GetMax() const;
+	[[nodiscard]] FVector::FReal GetMax() const;
 
 	/**
 	 * Get the minimum value of all the vector coordinates.
 	 *
 	 * @return The minimum value of all the vector coordinates.
 	 */
-	FVector::FReal GetMin() const;
+	[[nodiscard]] FVector::FReal GetMin() const;
 
 	/**
 	 * Get a textual representation of this two-vector.
 	 *
 	 * @return A string describing the two-vector.
 	 */
-	FString ToString() const;
+	[[nodiscard]] FString ToString() const;
 
 public:
 

@@ -43,21 +43,24 @@ public:
 	using Vector3Type = UE::Math::TVector<T>;
 
 	/** Ctor. initialize to an identity scale, 1.0. */
-	TScale() :Scale(1.0f) {}
+	[[nodiscard]] TScale() :Scale(1.0f) {}
 	/** Ctor. initialize from a uniform scale. */
-	explicit TScale(T InScale) :Scale(InScale) {}
+	[[nodiscard]] explicit TScale(T InScale) :Scale(InScale) {}
 	/** Ctor. initialize from an UE::Math::TVector<T> defining the 3D scale. */
 	template<typename VType>
-	explicit TScale(const UE::Math::TVector<VType>& InScale) : Scale((Vector3Type)InScale) {}
+	[[nodiscard]] explicit TScale(const UE::Math::TVector<VType>& InScale) : Scale((Vector3Type)InScale) {}
 	/** Access to the underlying UE::Math::TVector<T> that stores the scale. */
-	const Vector3Type& GetVector() const { return Scale; }
+	[[nodiscard]] const Vector3Type& GetVector() const
+	{
+		return Scale;
+	}
 	/** Concatenate two scales. */
-	const TScale Concatenate(const TScale& RHS) const
+	[[nodiscard]] TScale Concatenate(const TScale& RHS) const
 	{
 		return TScale(Scale * RHS.GetVector());
 	}
 	/** Invert the scale. */
-	const TScale Inverse() const
+	[[nodiscard]]  TScale Inverse() const
 	{
 		return TScale(Vector3Type(1.0f / Scale.X, 1.0f / Scale.Y, 1.0f / Scale.Z));
 	}

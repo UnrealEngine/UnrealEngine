@@ -109,19 +109,19 @@ public:
 	CORE_API static const TVector<T> ZAxisVector;
 
 	/** @return Zero Vector (0,0,0) */
-	static inline TVector<T> Zero() { return ZeroVector; }
+	[[nodiscard]] static inline TVector<T> Zero() { return ZeroVector; }
 
 	/** @return One Vector (1,1,1) */
-	static inline TVector<T> One() { return OneVector; }
+	[[nodiscard]] static inline TVector<T> One() { return OneVector; }
 
 	/** @return Unit X Vector (1,0,0)  */
-	static inline TVector<T> UnitX() { return XAxisVector; }
+	[[nodiscard]] static inline TVector<T> UnitX() { return XAxisVector; }
 
 	/** @return Unit Y Vector (0,1,0)  */
-	static inline TVector<T> UnitY() { return YAxisVector; }
+	[[nodiscard]] static inline TVector<T> UnitY() { return YAxisVector; }
 
 	/** @return Unit Z Vector (0,0,1)  */
-	static inline TVector<T> UnitZ() { return ZAxisVector; }
+	[[nodiscard]] static inline TVector<T> UnitZ() { return ZAxisVector; }
 
 public:
 
@@ -149,16 +149,16 @@ public:
 #endif
 
     /** Default constructor (no initialization). */
-    TVector() = default;
+    [[nodiscard]] TVector() = default;
 
     /**
      * Constructor initializing all components to a single T value.
      *
      * @param InF Value to set all components to.
      */
-    explicit FORCEINLINE TVector(T InF);
+    [[nodiscard]] explicit FORCEINLINE TVector(T InF);
 
-	FORCEINLINE constexpr TVector(T InF, TVectorConstInit);
+	[[nodiscard]] FORCEINLINE constexpr TVector(T InF, TVectorConstInit);
 
     /**
      * Constructor using initial values for each component.
@@ -167,7 +167,7 @@ public:
      * @param InY Y Coordinate.
      * @param InZ Z Coordinate.
      */
-    FORCEINLINE TVector(T InX, T InY, T InZ);
+    [[nodiscard]] FORCEINLINE TVector(T InX, T InY, T InZ);
 
     /**
      * Constructs a vector from an TVector2<T> and Z value.
@@ -175,21 +175,21 @@ public:
      * @param V Vector to copy from.
      * @param InZ Z Coordinate.
      */
-    explicit FORCEINLINE TVector(const TVector2<T> V, T InZ);
+    [[nodiscard]] explicit FORCEINLINE TVector(const TVector2<T> V, T InZ);
 
     /**
      * Constructor using the XYZ components from a 4D vector.
      *
      * @param V 4D Vector to copy from.
      */
-    FORCEINLINE TVector(const UE::Math::TVector4<T>& V);
+    [[nodiscard]] FORCEINLINE TVector(const UE::Math::TVector4<T>& V);
 
     /**
      * Constructs a vector from an FLinearColor.
      *
      * @param InColor Color to copy from.
      */
-    explicit TVector(const FLinearColor& InColor);
+    [[nodiscard]] explicit TVector(const FLinearColor& InColor);
 
     /**
      * Constructs a vector from an FIntVector.
@@ -197,7 +197,7 @@ public:
      * @param InVector FIntVector to copy from.
      */
 	template <typename IntType>
-    explicit TVector(TIntVector3<IntType> InVector);
+    [[nodiscard]] explicit TVector(TIntVector3<IntType> InVector);
 
     /**
      * Constructs a vector from an FIntPoint.
@@ -205,14 +205,14 @@ public:
      * @param A Int Point used to set X and Y coordinates, Z is set to zero.
      */
 	template <typename IntType>
-    explicit TVector(TIntPoint<IntType> A);
+    [[nodiscard]] explicit TVector(TIntPoint<IntType> A);
 
     /**
      * Constructor which initializes all components to zero.
      *
      * @param EForceInit Force init enum
      */
-    explicit FORCEINLINE TVector(EForceInit);
+    [[nodiscard]] explicit FORCEINLINE TVector(EForceInit);
 
     /**
      * Calculate cross product between this and another vector.
@@ -220,7 +220,7 @@ public:
      * @param V The other vector.
      * @return The cross product.
      */
-    FORCEINLINE TVector<T> operator^(const TVector<T>& V) const;
+    [[nodiscard]] FORCEINLINE TVector<T> operator^(const TVector<T>& V) const;
 
 	/**
 	 * Calculate cross product between this and another vector.
@@ -228,7 +228,7 @@ public:
 	 * @param V The other vector.
 	 * @return The cross product.
 	 */
-	FORCEINLINE TVector<T> Cross(const TVector<T>& V2) const;
+	[[nodiscard]] FORCEINLINE TVector<T> Cross(const TVector<T>& V2) const;
 
     /**
      * Calculate the cross product of two vectors.
@@ -237,7 +237,7 @@ public:
      * @param B The second vector.
      * @return The cross product.
      */
-    FORCEINLINE static TVector<T> CrossProduct(const TVector<T>& A, const TVector<T>& B);
+    [[nodiscard]] FORCEINLINE static TVector<T> CrossProduct(const TVector<T>& A, const TVector<T>& B);
 
     /**
      * Calculate the dot product between this and another vector.
@@ -245,7 +245,7 @@ public:
      * @param V The other vector.
      * @return The dot product.
      */
-    FORCEINLINE T operator|(const TVector<T>& V) const;
+    [[nodiscard]] FORCEINLINE T operator|(const TVector<T>& V) const;
 
 	/**
 	 * Calculate the dot product between this and another vector.
@@ -253,7 +253,7 @@ public:
 	 * @param V The other vector.
 	 * @return The dot product.
 	 */
-	FORCEINLINE T Dot(const TVector<T>& V) const;
+	[[nodiscard]] FORCEINLINE T Dot(const TVector<T>& V) const;
 
     /**
      * Calculate the dot product of two vectors.
@@ -262,7 +262,7 @@ public:
      * @param B The second vector.
      * @return The dot product.
      */
-    FORCEINLINE static T DotProduct(const TVector<T>& A, const TVector<T>& B);
+    [[nodiscard]] FORCEINLINE static T DotProduct(const TVector<T>& A, const TVector<T>& B);
 
     /**
      * Gets the result of component-wise addition of this and another vector.
@@ -270,7 +270,7 @@ public:
      * @param V The vector to add to this.
      * @return The result of vector addition.
      */
-    FORCEINLINE TVector<T> operator+(const TVector<T>& V) const;
+    [[nodiscard]] FORCEINLINE TVector<T> operator+(const TVector<T>& V) const;
 
     /**
      * Gets the result of component-wise subtraction of this by another vector.
@@ -278,7 +278,7 @@ public:
      * @param V The vector to subtract from this.
      * @return The result of vector subtraction.
      */
-    FORCEINLINE TVector<T> operator-(const TVector<T>& V) const;
+    [[nodiscard]] FORCEINLINE TVector<T> operator-(const TVector<T>& V) const;
 
     /**
      * Gets the result of subtracting from each component of the vector.
@@ -287,7 +287,7 @@ public:
      * @return The result of subtraction.
      */
 	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
-	FORCEINLINE TVector<T> operator-(FArg Bias) const
+	[[nodiscard]] FORCEINLINE TVector<T> operator-(FArg Bias) const
 	{
 		return TVector<T>(X - (T)Bias, Y - (T)Bias, Z - (T)Bias);
 	}
@@ -299,7 +299,7 @@ public:
      * @return The result of addition.
      */
 	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
-	FORCEINLINE TVector<T> operator+(FArg Bias) const
+	[[nodiscard]] FORCEINLINE TVector<T> operator+(FArg Bias) const
 	{
 		return TVector<T>(X + (T)Bias, Y + (T)Bias, Z + (T)Bias);
 	}
@@ -311,7 +311,7 @@ public:
      * @return The result of multiplication.
      */
 	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
-	FORCEINLINE TVector<T> operator*(FArg Scale) const
+	[[nodiscard]] FORCEINLINE TVector<T> operator*(FArg Scale) const
 	{
 		return TVector<T>(X * (T)Scale, Y * (T)Scale, Z * (T)Scale);
 	}
@@ -323,7 +323,7 @@ public:
      * @return The result of division.
      */
 	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
-	TVector<T> operator/(FArg Scale) const
+	[[nodiscard]] TVector<T> operator/(FArg Scale) const
 	{
 		const T RScale = T(1) / Scale;
 		return TVector<T>(X * RScale, Y * RScale, Z * RScale);
@@ -335,7 +335,7 @@ public:
      * @param V The vector to multiply with.
      * @return The result of multiplication.
      */
-    FORCEINLINE TVector<T> operator*(const TVector<T>& V) const;
+    [[nodiscard]] FORCEINLINE TVector<T> operator*(const TVector<T>& V) const;
 
     /**
      * Gets the result of component-wise division of this vector by another.
@@ -343,7 +343,7 @@ public:
      * @param V The vector to divide by.
      * @return The result of division.
      */
-    FORCEINLINE TVector<T> operator/(const TVector<T>& V) const;
+    [[nodiscard]] FORCEINLINE TVector<T> operator/(const TVector<T>& V) const;
 
     // Binary comparison operators.
 
@@ -353,7 +353,7 @@ public:
      * @param V The vector to check against.
      * @return true if the vectors are equal, false otherwise.
      */
-    bool operator==(const TVector<T>& V) const;
+   [[nodiscard]] bool operator==(const TVector<T>& V) const;
 
     /**
      * Check against another vector for inequality.
@@ -361,7 +361,7 @@ public:
      * @param V The vector to check against.
      * @return true if the vectors are not equal, false otherwise.
      */
-    bool operator!=(const TVector<T>& V) const;
+    [[nodiscard]] bool operator!=(const TVector<T>& V) const;
 
     /**
      * Check against another vector for equality, within specified error limits.
@@ -370,7 +370,7 @@ public:
      * @param Tolerance Error tolerance.
      * @return true if the vectors are equal within tolerance limits, false otherwise.
      */
-    bool Equals(const TVector<T>& V, T Tolerance=UE_KINDA_SMALL_NUMBER) const;
+    [[nodiscard]] bool Equals(const TVector<T>& V, T Tolerance=UE_KINDA_SMALL_NUMBER) const;
 
     /**
      * Checks whether all components of this vector are the same, within a tolerance.
@@ -378,14 +378,14 @@ public:
      * @param Tolerance Error tolerance.
      * @return true if the vectors are equal within tolerance limits, false otherwise.
      */
-    bool AllComponentsEqual(T Tolerance=UE_KINDA_SMALL_NUMBER) const;
+    [[nodiscard]] bool AllComponentsEqual(T Tolerance=UE_KINDA_SMALL_NUMBER) const;
 
     /**
      * Get a negated copy of the vector.
      *
      * @return A negated copy of the vector.
      */
-    FORCEINLINE TVector<T> operator-() const;
+    [[nodiscard]] FORCEINLINE TVector<T> operator-() const;
 
     /**
      * Adds another vector to this.
@@ -456,7 +456,7 @@ public:
      * @param Index the index of vector component
      * @return reference to component.
      */
-    T& operator[](int32 Index);
+    [[nodiscard]] T& operator[](int32 Index);
 
     /**
      * Gets specific component of the vector.
@@ -464,7 +464,7 @@ public:
      * @param Index the index of vector component
      * @return Copy of the component.
      */
-    T operator[](int32 Index)const;
+    [[nodiscard]] T operator[](int32 Index)const;
 
     /**
     * Gets a specific component of the vector.
@@ -473,7 +473,7 @@ public:
     *
     * @return Reference to the specified component.
     */
-    T& Component(int32 Index);
+    [[nodiscard]] T& Component(int32 Index);
 
     /**
     * Gets a specific component of the vector.
@@ -481,7 +481,7 @@ public:
     * @param Index The index of the component required.
     * @return Copy of the specified component.
     */
-    T Component(int32 Index) const;
+    [[nodiscard]] T Component(int32 Index) const;
 
 	/**
 	 * Tests if index is valid, i.e. greater than or equal to zero, and less than the number of components in the vector.
@@ -492,7 +492,7 @@ public:
 	bool IsValidIndex(int32 Index) const;
 
     /** Get a specific component of the vector, given a specific axis by enum */
-    T GetComponentForAxis(EAxis::Type Axis) const;
+    [[nodiscard]] T GetComponentForAxis(EAxis::Type Axis) const;
 
     /** Set a specified componet of the vector, given a specific axis by enum */
     void SetComponentForAxis(EAxis::Type Axis, T Component);
@@ -515,83 +515,83 @@ public:
      *
      * @return The maximum value of the vector's components.
      */
-    T GetMax() const;
+    [[nodiscard]] T GetMax() const;
 
     /**
      * Get the maximum absolute value of the vector's components.
      *
      * @return The maximum absolute value of the vector's components.
      */
-    T GetAbsMax() const;
+    [[nodiscard]] T GetAbsMax() const;
 
     /**
      * Get the minimum value of the vector's components.
      *
      * @return The minimum value of the vector's components.
      */
-    T GetMin() const;
+    [[nodiscard]] T GetMin() const;
 
     /**
      * Get the minimum absolute value of the vector's components.
      *
      * @return The minimum absolute value of the vector's components.
      */
-    T GetAbsMin() const;
+    [[nodiscard]] T GetAbsMin() const;
 
     /** Gets the component-wise min of two vectors. */
-    TVector<T> ComponentMin(const TVector<T>& Other) const;
+    [[nodiscard]] TVector<T> ComponentMin(const TVector<T>& Other) const;
 
     /** Gets the component-wise max of two vectors. */
-    TVector<T> ComponentMax(const TVector<T>& Other) const;
+    [[nodiscard]] TVector<T> ComponentMax(const TVector<T>& Other) const;
 
     /**
      * Get a copy of this vector with absolute value of each component.
      *
      * @return A copy of this vector with absolute value of each component.
      */
-    TVector<T> GetAbs() const;
+    [[nodiscard]] TVector<T> GetAbs() const;
 
     /**
      * Get the length (magnitude) of this vector.
      *
      * @return The length of this vector.
      */
-    T Size() const;
+    [[nodiscard]] T Size() const;
 
 	/**
 	 * Get the length (magnitude) of this vector.
 	 *
 	 * @return The length of this vector.
 	 */
-	T Length() const;
+	[[nodiscard]] T Length() const;
 
     /**
      * Get the squared length of this vector.
      *
      * @return The squared length of this vector.
      */
-    T SizeSquared() const;
+    [[nodiscard]] T SizeSquared() const;
 
 	/**
 	 * Get the squared length of this vector.
 	 *
 	 * @return The squared length of this vector.
 	 */
-	T SquaredLength() const;
+	[[nodiscard]] T SquaredLength() const;
 
     /**
      * Get the length of the 2D components of this vector.
      *
      * @return The 2D length of this vector.
      */
-    T Size2D() const ;
+    [[nodiscard]] T Size2D() const ;
 
     /**
      * Get the squared length of the 2D components of this vector.
      *
      * @return The squared 2D length of this vector.
      */
-    T SizeSquared2D() const ;
+    [[nodiscard]] T SizeSquared2D() const ;
 
     /**
      * Checks whether vector is near to zero within a specified tolerance.
@@ -599,14 +599,14 @@ public:
      * @param Tolerance Error tolerance.
      * @return true if the vector is near to zero, false otherwise.
      */
-    bool IsNearlyZero(T Tolerance=UE_KINDA_SMALL_NUMBER) const;
+    [[nodiscard]] bool IsNearlyZero(T Tolerance=UE_KINDA_SMALL_NUMBER) const;
 
     /**
      * Checks whether all components of the vector are exactly zero.
      *
      * @return true if the vector is exactly zero, false otherwise.
      */
-    bool IsZero() const;
+    [[nodiscard]] bool IsZero() const;
 
     /**
      * Check if the vector is of unit length, with specified tolerance.
@@ -614,14 +614,14 @@ public:
      * @param LengthSquaredTolerance Tolerance against squared length.
      * @return true if the vector is a unit vector within the specified tolerance.
      */
-    FORCEINLINE bool IsUnit(T LengthSquaredTolerance = UE_KINDA_SMALL_NUMBER) const;
+    [[nodiscard]] FORCEINLINE bool IsUnit(T LengthSquaredTolerance = UE_KINDA_SMALL_NUMBER) const;
 
     /**
      * Checks whether vector is normalized.
      *
      * @return true if normalized, false otherwise.
      */
-    bool IsNormalized() const;
+    [[nodiscard]] bool IsNormalized() const;
 
     /**
      * Normalize this vector in-place if it is larger than a given tolerance. Leaves it unchanged if not.
@@ -637,7 +637,7 @@ public:
      * @return Normalized version of vector.
      * @see GetSafeNormal()
      */
-    FORCEINLINE TVector<T> GetUnsafeNormal() const;
+    [[nodiscard]] FORCEINLINE TVector<T> GetUnsafeNormal() const;
 
     /**
      * Gets a normalized copy of the vector, checking it is safe to do so based on the length.
@@ -646,7 +646,7 @@ public:
      * @param Tolerance Minimum squared vector length.
      * @return A normalized copy if safe, ResultIfZero otherwise.
      */
-    TVector<T> GetSafeNormal(T Tolerance=UE_SMALL_NUMBER, const TVector<T>& ResultIfZero = ZeroVector) const;
+    [[nodiscard]] TVector<T> GetSafeNormal(T Tolerance=UE_SMALL_NUMBER, const TVector<T>& ResultIfZero = ZeroVector) const;
 
     /**
      * Gets a normalized copy of the 2D components of the vector, checking it is safe to do so. Z is set to zero. 
@@ -655,7 +655,7 @@ public:
      * @param Tolerance Minimum squared vector length.
      * @return Normalized copy if safe, otherwise returns ResultIfZero.
      */
-    TVector<T> GetSafeNormal2D(T Tolerance=UE_SMALL_NUMBER, const TVector<T>& ResultIfZero = ZeroVector) const;
+    [[nodiscard]] TVector<T> GetSafeNormal2D(T Tolerance=UE_SMALL_NUMBER, const TVector<T>& ResultIfZero = ZeroVector) const;
 
     /**
      * Util to convert this vector into a unit direction vector and its original length.
@@ -672,14 +672,14 @@ public:
      *
      * @param A copy of the vector with each component set to +1 or -1
      */
-    FORCEINLINE TVector<T> GetSignVector() const;
+    [[nodiscard]] FORCEINLINE TVector<T> GetSignVector() const;
 
     /**
      * Projects 2D components of vector based on Z.
      *
      * @return Projected version of vector based on Z.
      */
-    TVector<T> Projection() const;
+    [[nodiscard]] TVector<T> Projection() const;
 
     /**
     * Calculates normalized 2D version of vector without checking for zero length.
@@ -687,7 +687,7 @@ public:
     * @return Normalized version of vector.
     * @see GetSafeNormal2D()
     */
-    FORCEINLINE TVector<T> GetUnsafeNormal2D() const;
+    [[nodiscard]] FORCEINLINE TVector<T> GetUnsafeNormal2D() const;
 
     /**
      * Gets a copy of this vector snapped to a grid.
@@ -696,7 +696,7 @@ public:
      * @return A copy of this vector snapped to a grid.
      * @see FMath::GridSnap()
      */
-    TVector<T> GridSnap(const T& GridSz) const;
+    [[nodiscard]] TVector<T> GridSnap(const T& GridSz) const;
 
     /**
      * Get a copy of this vector, clamped inside of a cube.
@@ -704,22 +704,22 @@ public:
      * @param Radius Half size of the cube.
      * @return A copy of this vector, bound by cube.
      */
-    TVector<T> BoundToCube(T Radius) const;
+    [[nodiscard]] TVector<T> BoundToCube(T Radius) const;
 
     /** Get a copy of this vector, clamped inside of a cube. */
-    TVector<T> BoundToBox(const TVector<T>& Min, const TVector<T>& Max) const;
+    [[nodiscard]] TVector<T> BoundToBox(const TVector<T>& Min, const TVector<T>& Max) const;
 
     /** Create a copy of this vector, with its magnitude clamped between Min and Max. */
-    TVector<T> GetClampedToSize(T Min, T Max) const;
+    [[nodiscard]] TVector<T> GetClampedToSize(T Min, T Max) const;
 
     /** Create a copy of this vector, with the 2D magnitude clamped between Min and Max. Z is unchanged. */
-    TVector<T> GetClampedToSize2D(T Min, T Max) const;
+    [[nodiscard]] TVector<T> GetClampedToSize2D(T Min, T Max) const;
 
     /** Create a copy of this vector, with its maximum magnitude clamped to MaxSize. */
     TVector<T> GetClampedToMaxSize(T MaxSize) const;
 
     /** Create a copy of this vector, with the maximum 2D magnitude clamped to MaxSize. Z is unchanged. */
-    TVector<T> GetClampedToMaxSize2D(T MaxSize) const;
+    [[nodiscard]] TVector<T> GetClampedToMaxSize2D(T MaxSize) const;
 
     /**
      * Add a vector to this and clamp the result in a cube.
@@ -735,7 +735,7 @@ public:
      *
      * @return Reciprocal of this vector.
      */
-    TVector<T> Reciprocal() const;
+    [[nodiscard]] TVector<T> Reciprocal() const;
 
     /**
      * Check whether X, Y and Z are nearly equal.
@@ -743,7 +743,7 @@ public:
      * @param Tolerance Specified Tolerance.
      * @return true if X == Y == Z within the specified tolerance.
      */
-    bool IsUniform(T Tolerance=UE_KINDA_SMALL_NUMBER) const;
+    [[nodiscard]] bool IsUniform(T Tolerance=UE_KINDA_SMALL_NUMBER) const;
 
     /**
      * Mirror a vector about a normal vector.
@@ -751,7 +751,7 @@ public:
      * @param MirrorNormal Normal vector to mirror about.
      * @return Mirrored vector.
      */
-    TVector<T> MirrorByVector(const TVector<T>& MirrorNormal) const;
+    [[nodiscard]] TVector<T> MirrorByVector(const TVector<T>& MirrorNormal) const;
 
     /**
      * Mirrors a vector about a plane.
@@ -759,7 +759,7 @@ public:
      * @param Plane Plane to mirror about.
      * @return Mirrored vector.
      */
-    TVector<T> MirrorByPlane(const TPlane<T>& Plane) const;
+    [[nodiscard]] TVector<T> MirrorByPlane(const TPlane<T>& Plane) const;
 
     /**
      * Rotates around Axis (assumes Axis.Size() == 1).
@@ -768,7 +768,7 @@ public:
      * @param Axis Axis to rotate around.
      * @return Rotated Vector.
      */
-    TVector<T> RotateAngleAxis(const T AngleDeg, const TVector<T>& Axis) const;
+    [[nodiscard]] TVector<T> RotateAngleAxis(const T AngleDeg, const TVector<T>& Axis) const;
     
     /**
      * Rotates around Axis (assumes Axis.Size() == 1).
@@ -777,7 +777,7 @@ public:
      * @param Axis Axis to rotate around.
      * @return Rotated Vector.
      */
-    TVector<T> RotateAngleAxisRad(const T AngleRad, const TVector<T>& Axis) const;
+    [[nodiscard]] TVector<T> RotateAngleAxisRad(const T AngleRad, const TVector<T>& Axis) const;
 
     /**
      * Returns the cosine of the angle between this vector and another projected onto the XY plane (no Z).
@@ -785,7 +785,7 @@ public:
      * @param B the other vector to find the 2D cosine of the angle with.
      * @return The cosine.
      */
-    FORCEINLINE T CosineAngle2D(TVector<T> B) const;
+    [[nodiscard]] FORCEINLINE T CosineAngle2D(TVector<T> B) const;
 
     /**
      * Gets a copy of this vector projected onto the input vector.
@@ -793,7 +793,7 @@ public:
      * @param A	Vector to project onto, does not assume it is normalized.
      * @return Projected vector.
      */
-    FORCEINLINE TVector<T> ProjectOnTo(const TVector<T>& A) const ;
+    [[nodiscard]] FORCEINLINE TVector<T> ProjectOnTo(const TVector<T>& A) const ;
 
     /**
      * Gets a copy of this vector projected onto the input vector, which is assumed to be unit length.
@@ -801,7 +801,7 @@ public:
      * @param  Normal Vector to project onto (assumed to be unit length).
      * @return Projected vector.
      */
-    FORCEINLINE TVector<T> ProjectOnToNormal(const TVector<T>& Normal) const;
+    [[nodiscard]] FORCEINLINE TVector<T> ProjectOnToNormal(const TVector<T>& Normal) const;
 
     /**
      * Return the TRotator orientation corresponding to the direction in which the vector points.
@@ -810,7 +810,7 @@ public:
      * @return TRotator from the Vector's direction, without any roll.
      * @see ToOrientationQuat()
      */
-    CORE_API TRotator<T> ToOrientationRotator() const;
+    [[nodiscard]] CORE_API TRotator<T> ToOrientationRotator() const;
 
     /**
      * Return the Quaternion orientation corresponding to the direction in which the vector points.
@@ -822,7 +822,7 @@ public:
      * @return Quaternion from the Vector's direction, without any roll.
      * @see ToOrientationRotator(), FQuat::FindBetweenVectors()
      */
-    CORE_API TQuat<T> ToOrientationQuat() const;
+    [[nodiscard]] CORE_API TQuat<T> ToOrientationQuat() const;
 
     /**
      * Return the UE::Math::TRotator<T> orientation corresponding to the direction in which the vector points.
@@ -831,7 +831,7 @@ public:
      * @return UE::Math::TRotator<T> from the Vector's direction.
      * @see ToOrientationRotator(), ToOrientationQuat()
      */
-	FORCEINLINE UE::Math::TRotator<T> Rotation() const
+	[[nodiscard]] FORCEINLINE UE::Math::TRotator<T> Rotation() const
 	{
 		return ToOrientationRotator();
 	}
@@ -860,20 +860,20 @@ public:
      *
      * @return A string describing the vector.
      */
-    FString ToString() const;
+    [[nodiscard]] FString ToString() const;
 
     /**
     * Get a locale aware textual representation of this vector.
     *
     * @return A string describing the vector.
     */
-    FText ToText() const;
+   [[nodiscard]]  FText ToText() const;
 
     /** Get a short textural representation of this vector, for compact readable logging. */
-    FString ToCompactString() const;
+    [[nodiscard]] FString ToCompactString() const;
 
     /** Get a short locale aware textural representation of this vector, for compact readable logging. */
-    FText ToCompactText() const;
+    [[nodiscard]] FText ToCompactText() const;
 
     /**
      * Initialize this Vector based on an FString. The String is expected to contain X=, Y=, Z=.
@@ -898,14 +898,14 @@ public:
      * Converts a Cartesian unit vector into spherical coordinates on the unit sphere.
      * @return Output Theta will be in the range [0, PI], and output Phi will be in the range [-PI, PI]. 
      */
-    TVector2<T> UnitCartesianToSpherical() const;
+    [[nodiscard]] TVector2<T> UnitCartesianToSpherical() const;
 
     /**
      * Convert a direction vector into a 'heading' angle.
      *
      * @return 'Heading' angle between +/-PI. 0 is pointing down +X.
      */
-    T HeadingAngle() const;
+    [[nodiscard]] T HeadingAngle() const;
 
 	/**
 	 * Interpolate from a vector to the direction of another vector along a spherical path.
@@ -915,7 +915,7 @@ public:
 	 * @param Alpha interpolation amount, usually between 0-1
 	 * @return Vector after interpolating between Vector and Direction along a spherical path. The magnitude will remain the length of the starting vector.
 	 */
-	static CORE_API TVector<T> SlerpVectorToDirection(TVector<T>& V, TVector<T>& Direction, T Alpha);
+	[[nodiscard]] static CORE_API TVector<T> SlerpVectorToDirection(const TVector<T>& V, const TVector<T>& Direction, T Alpha);
 
 	/**
 	 * Interpolate from normalized vector A to normalized vector B along a spherical path.
@@ -925,7 +925,7 @@ public:
 	 * @param Alpha interpolation amount, usually between 0-1
 	 * @return Normalized vector after interpolating between NormalA and NormalB along a spherical path.
 	 */
-	static CORE_API TVector<T> SlerpNormals(TVector<T>& NormalA, TVector<T>& NormalB, T Alpha);
+	[[nodiscard]] static CORE_API TVector<T> SlerpNormals(const TVector<T>& NormalA, const TVector<T>& NormalB, T Alpha);
 
     /**
      * Create an orthonormal basis from a basis with at least two orthogonal vectors.
@@ -946,7 +946,7 @@ public:
      * @param Q Second vector.
      * @return Whether points are the same within a threshold. Uses fast distance approximation (linear per-component distance).
      */
-    static bool PointsAreSame(const TVector<T> &P, const TVector<T> &Q);
+    [[nodiscard]] static bool PointsAreSame(const TVector<T> &P, const TVector<T> &Q);
     
     /**
      * Compare two points and see if they're within specified distance.
@@ -956,7 +956,7 @@ public:
      * @param Dist Specified distance.
      * @return Whether two points are within the specified distance. Uses fast distance approximation (linear per-component distance).
      */
-    static bool PointsAreNear(const TVector<T> &Point1, const TVector<T> &Point2, T Dist);
+    [[nodiscard]] static bool PointsAreNear(const TVector<T> &Point1, const TVector<T> &Point2, T Dist);
 
     /**
      * Calculate the signed distance (in the direction of the normal) between a point and a plane.
@@ -966,7 +966,7 @@ public:
      * @param PlaneNormal The Normal of the plane (assumed to be unit length).
      * @return Signed distance between point and plane.
      */
-    static T PointPlaneDist(const TVector<T> &Point, const TVector<T> &PlaneBase, const TVector<T> &PlaneNormal);
+    [[nodiscard]] static T PointPlaneDist(const TVector<T> &Point, const TVector<T> &PlaneBase, const TVector<T> &PlaneNormal);
 
     /**
      * Calculate the projection of a point on the given plane.
@@ -975,7 +975,7 @@ public:
      * @param Plane The plane
      * @return Projection of Point onto Plane
      */
-	static TVector<T> PointPlaneProject(const TVector<T>& Point, const TPlane<T>& Plane);
+	[[nodiscard]] static TVector<T> PointPlaneProject(const TVector<T>& Point, const TPlane<T>& Plane);
 
     /**
      * Calculate the projection of a point on the plane defined by counter-clockwise (CCW) points A,B,C.
@@ -986,7 +986,7 @@ public:
      * @param C 3rd of three points in CCW order defining the plane
      * @return Projection of Point onto plane ABC
      */
-	static TVector<T> PointPlaneProject(const TVector<T>& Point, const TVector<T>& A, const TVector<T>& B, const TVector<T>& C);
+	[[nodiscard]] static TVector<T> PointPlaneProject(const TVector<T>& Point, const TVector<T>& A, const TVector<T>& B, const TVector<T>& C);
 
     /**
     * Calculate the projection of a point on the plane defined by PlaneBase and PlaneNormal.
@@ -996,7 +996,7 @@ public:
     * @param PlaneNorm Normal of the plane (assumed to be unit length).
     * @return Projection of Point onto plane
     */
-    static TVector<T> PointPlaneProject(const TVector<T>& Point, const TVector<T>& PlaneBase, const TVector<T>& PlaneNormal);
+    [[nodiscard]] static TVector<T> PointPlaneProject(const TVector<T>& Point, const TVector<T>& PlaneBase, const TVector<T>& PlaneNormal);
 
     /**
      * Calculate the projection of a vector on the plane defined by PlaneNormal.
@@ -1005,7 +1005,7 @@ public:
      * @param  PlaneNormal Normal of the plane (assumed to be unit length).
      * @return Projection of V onto plane.
      */
-    static TVector<T> VectorPlaneProject(const TVector<T>& V, const TVector<T>& PlaneNormal);
+    [[nodiscard]] static TVector<T> VectorPlaneProject(const TVector<T>& V, const TVector<T>& PlaneNormal);
 
     /**
      * Euclidean distance between two points.
@@ -1014,8 +1014,11 @@ public:
      * @param V2 The second point.
      * @return The distance between two points.
      */
-    static FORCEINLINE T Dist(const TVector<T> &V1, const TVector<T> &V2);
-    static FORCEINLINE T Distance(const TVector<T> &V1, const TVector<T> &V2) { return Dist(V1, V2); }
+    [[nodiscard]] static FORCEINLINE T Dist(const TVector<T> &V1, const TVector<T> &V2);
+    [[nodiscard]] static FORCEINLINE T Distance(const TVector<T> &V1, const TVector<T> &V2)
+	{
+		return Dist(V1, V2);
+	}
 
     /**
     * Euclidean distance between two points in the XY plane (ignoring Z).
@@ -1024,8 +1027,11 @@ public:
     * @param V2 The second point.
     * @return The distance between two points in the XY plane.
     */
-    static FORCEINLINE T DistXY(const TVector<T> &V1, const TVector<T> &V2);
-    static FORCEINLINE T Dist2D(const TVector<T> &V1, const TVector<T> &V2) { return DistXY(V1, V2); }
+    [[nodiscard]] static FORCEINLINE T DistXY(const TVector<T> &V1, const TVector<T> &V2);
+    [[nodiscard]] static FORCEINLINE T Dist2D(const TVector<T> &V1, const TVector<T> &V2)
+	{
+		return DistXY(V1, V2);
+	}
 
     /**
      * Squared distance between two points.
@@ -1034,7 +1040,7 @@ public:
      * @param V2 The second point.
      * @return The squared distance between two points.
      */
-    static FORCEINLINE T DistSquared(const TVector<T> &V1, const TVector<T> &V2);
+    [[nodiscard]] static FORCEINLINE T DistSquared(const TVector<T> &V1, const TVector<T> &V2);
 
     /**
      * Squared distance between two points in the XY plane only.
@@ -1043,8 +1049,11 @@ public:
      * @param V2 The second point.
      * @return The squared distance between two points in the XY plane
      */
-    static FORCEINLINE T DistSquaredXY(const TVector<T> &V1, const TVector<T> &V2);
-    static FORCEINLINE T DistSquared2D(const TVector<T> &V1, const TVector<T> &V2) { return DistSquaredXY(V1, V2); }
+    [[nodiscard]] static FORCEINLINE T DistSquaredXY(const TVector<T> &V1, const TVector<T> &V2);
+    [[nodiscard]] static FORCEINLINE T DistSquared2D(const TVector<T> &V1, const TVector<T> &V2)
+	{
+		return DistSquaredXY(V1, V2);
+	}
     
     /**
      * Compute pushout of a box from a plane.
@@ -1053,16 +1062,16 @@ public:
      * @param Size The size of the box.
      * @return Pushout required.
      */
-    static FORCEINLINE T BoxPushOut(const TVector<T>& Normal, const TVector<T>& Size);
+    [[nodiscard]] static FORCEINLINE T BoxPushOut(const TVector<T>& Normal, const TVector<T>& Size);
 
     /**
      * Min, Max, Min3, Max3 like FMath
      */
-    static FORCEINLINE TVector<T> Min( const TVector<T>& A, const TVector<T>& B );
-    static FORCEINLINE TVector<T> Max( const TVector<T>& A, const TVector<T>& B );
+    [[nodiscard]] static FORCEINLINE TVector<T> Min( const TVector<T>& A, const TVector<T>& B );
+    [[nodiscard]] static FORCEINLINE TVector<T> Max( const TVector<T>& A, const TVector<T>& B );
 
-    static FORCEINLINE TVector<T> Min3( const TVector<T>& A, const TVector<T>& B, const TVector<T>& C );
-    static FORCEINLINE TVector<T> Max3( const TVector<T>& A, const TVector<T>& B, const TVector<T>& C );
+    [[nodiscard]] static FORCEINLINE TVector<T> Min3( const TVector<T>& A, const TVector<T>& B, const TVector<T>& C );
+    [[nodiscard]] static FORCEINLINE TVector<T> Max3( const TVector<T>& A, const TVector<T>& B, const TVector<T>& C );
 
     /**
      * See if two normal vectors are nearly parallel, meaning the angle between them is close to 0 degrees.
@@ -1072,7 +1081,7 @@ public:
      * @param  ParallelCosineThreshold Normals are parallel if absolute value of dot product (cosine of angle between them) is greater than or equal to this. For example: cos(1.0 degrees).
      * @return true if vectors are nearly parallel, false otherwise.
      */
-    static bool Parallel(const TVector<T>& Normal1, const TVector<T>& Normal2, T ParallelCosineThreshold = UE_THRESH_NORMALS_ARE_PARALLEL);
+    [[nodiscard]] static bool Parallel(const TVector<T>& Normal1, const TVector<T>& Normal2, T ParallelCosineThreshold = UE_THRESH_NORMALS_ARE_PARALLEL);
 
     /**
      * See if two normal vectors are coincident (nearly parallel and point in the same direction).
@@ -1082,7 +1091,7 @@ public:
      * @param  ParallelCosineThreshold Normals are coincident if dot product (cosine of angle between them) is greater than or equal to this. For example: cos(1.0 degrees).
      * @return true if vectors are coincident (nearly parallel and point in the same direction), false otherwise.
      */
-    static bool Coincident(const TVector<T>& Normal1, const TVector<T>& Normal2, T ParallelCosineThreshold = UE_THRESH_NORMALS_ARE_PARALLEL);
+    [[nodiscard]] static bool Coincident(const TVector<T>& Normal1, const TVector<T>& Normal2, T ParallelCosineThreshold = UE_THRESH_NORMALS_ARE_PARALLEL);
 
     /**
      * See if two normal vectors are nearly orthogonal (perpendicular), meaning the angle between them is close to 90 degrees.
@@ -1092,7 +1101,7 @@ public:
      * @param  OrthogonalCosineThreshold Normals are orthogonal if absolute value of dot product (cosine of angle between them) is less than or equal to this. For example: cos(89.0 degrees).
      * @return true if vectors are orthogonal (perpendicular), false otherwise.
      */
-    static bool Orthogonal(const TVector<T>& Normal1, const TVector<T>& Normal2, T OrthogonalCosineThreshold = UE_THRESH_NORMALS_ARE_ORTHOGONAL);
+    [[nodiscard]] static bool Orthogonal(const TVector<T>& Normal1, const TVector<T>& Normal2, T OrthogonalCosineThreshold = UE_THRESH_NORMALS_ARE_ORTHOGONAL);
 
     /**
      * See if two planes are coplanar. They are coplanar if the normals are nearly parallel and the planes include the same set of points.
@@ -1104,7 +1113,7 @@ public:
      * @param ParallelCosineThreshold Normals are parallel if absolute value of dot product is greater than or equal to this.
      * @return true if the planes are coplanar, false otherwise.
      */
-    static bool Coplanar(const TVector<T>& Base1, const TVector<T>& Normal1, const TVector<T>& Base2, const TVector<T>& Normal2, T ParallelCosineThreshold = UE_THRESH_NORMALS_ARE_PARALLEL);
+    [[nodiscard]] static bool Coplanar(const TVector<T>& Base1, const TVector<T>& Normal1, const TVector<T>& Base2, const TVector<T>& Normal2, T ParallelCosineThreshold = UE_THRESH_NORMALS_ARE_PARALLEL);
 
     /**
      * Triple product of three vectors: X dot (Y cross Z).
@@ -1114,7 +1123,7 @@ public:
      * @param Z The third vector.
      * @return The triple product: X dot (Y cross Z).
      */
-    static T Triple(const TVector<T>& X, const TVector<T>& Y, const TVector<T>& Z);
+    [[nodiscard]] static T Triple(const TVector<T>& X, const TVector<T>& Y, const TVector<T>& Z);
 
     /**
      * Generates a list of sample points on a Bezier curve defined by 2 points.
@@ -1132,7 +1141,7 @@ public:
      * @param RadVector	Vector containing radian values
      * @return Vector  containing degree values
      */
-    static TVector<T> RadiansToDegrees(const TVector<T>& RadVector);
+    [[nodiscard]] static TVector<T> RadiansToDegrees(const TVector<T>& RadVector);
 
     /**
      * Converts a vector containing degree values to a vector containing radian values.
@@ -1140,7 +1149,7 @@ public:
      * @param DegVector	Vector containing degree values
      * @return Vector containing radian values
      */
-    static TVector<T> DegreesToRadians(const TVector<T>& DegVector);
+    [[nodiscard]] static TVector<T> DegreesToRadians(const TVector<T>& DegVector);
 
     /**
      * Given a current set of cluster centers, a set of points, iterate N times to move clusters to be central. 

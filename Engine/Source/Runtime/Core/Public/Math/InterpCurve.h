@@ -39,7 +39,7 @@ public:
 	using ElementType = T;
 
 	/** Default constructor. */
-	FInterpCurve() 
+	[[nodiscard]] FInterpCurve() 
 		: bIsLooped(false)
 		, LoopKeyOffset(0.f)
 	{ 
@@ -80,17 +80,17 @@ public:
 	 *	Evaluate the output for an arbitary input value. 
 	 *	For inputs outside the range of the keys, the first/last key value is assumed.
 	 */
-	T Eval( const float InVal, const T& Default = T(ForceInit) ) const;
+	[[nodiscard]] T Eval( const float InVal, const T& Default = T(ForceInit) ) const;
 
 	/** 
 	 *	Evaluate the derivative at a point on the curve.
 	 */
-	T EvalDerivative( const float InVal, const T& Default = T(ForceInit) ) const;
+	[[nodiscard]] T EvalDerivative( const float InVal, const T& Default = T(ForceInit) ) const;
 
 	/** 
 	 *	Evaluate the second derivative at a point on the curve.
 	 */
-	T EvalSecondDerivative( const float InVal, const T& Default = T(ForceInit) ) const;
+	[[nodiscard]] T EvalSecondDerivative( const float InVal, const T& Default = T(ForceInit) ) const;
 
 	/** 
 	 * Find the nearest point on spline to the given point.
@@ -168,7 +168,7 @@ public:
 	/**
 	 * Compare equality of two FInterpCurves
 	 */
-	friend bool operator==(const FInterpCurve& Curve1, const FInterpCurve& Curve2)
+	[[nodiscard]] friend bool operator==(const FInterpCurve& Curve1, const FInterpCurve& Curve2)
 	{
 		return (Curve1.Points == Curve2.Points &&
 				Curve1.bIsLooped == Curve2.bIsLooped &&
@@ -178,7 +178,7 @@ public:
 	/**
 	 * Compare inequality of two FInterpCurves
 	 */
-	friend bool operator!=(const FInterpCurve& Curve1, const FInterpCurve& Curve2)
+	[[nodiscard]] friend bool operator!=(const FInterpCurve& Curve1, const FInterpCurve& Curve2)
 	{
 		return !(Curve1 == Curve2);
 	}
@@ -186,7 +186,7 @@ public:
 	/**
 	 * Finds the lower index of the two points whose input values bound the supplied input value.
 	 */
-	int32 GetPointIndexForInputValue(const float InValue) const;
+	[[nodiscard]] int32 GetPointIndexForInputValue(const float InValue) const;
 };
 
 

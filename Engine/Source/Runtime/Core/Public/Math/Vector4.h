@@ -66,7 +66,7 @@ public:
 	 *
 	 * @param InVector 3D Vector to set first three components.
 	 */
-	TVector4(const UE::Math::TVector<T>& InVector);
+	[[nodiscard]] TVector4(const UE::Math::TVector<T>& InVector);
 
 	/**
 	 * Constructor.
@@ -75,7 +75,7 @@ public:
 	 * @param InW W Coordinate.
 	 */
 	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
-	FORCEINLINE TVector4(const UE::Math::TVector<T>& InVector, FArg InW)
+	[[nodiscard]] FORCEINLINE TVector4(const UE::Math::TVector<T>& InVector, FArg InW)
 		: X(InVector.X)
 		, Y(InVector.Y)
 		, Z(InVector.Z)
@@ -91,7 +91,7 @@ public:
 	 */
 
 	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
-	FORCEINLINE TVector4(const UE::Math::TVector4<T>& InVector, FArg OverrideW)
+	[[nodiscard]] FORCEINLINE TVector4(const UE::Math::TVector4<T>& InVector, FArg OverrideW)
 		: X(InVector.X)
 		, Y(InVector.Y)
 		, Z(InVector.Z)
@@ -105,7 +105,7 @@ public:
 	 *
 	 * @param InColour Color used to set vector.
 	 */
-	FORCEINLINE TVector4(const FLinearColor& InColor)
+	[[nodiscard]] FORCEINLINE TVector4(const FLinearColor& InColor)
 		: X(InColor.R)
 		, Y(InColor.G)
 		, Z(InColor.B)
@@ -120,7 +120,7 @@ public:
 	 * @param InColour Color used to set XYZ.
 	 * @param InOverrideW
 	 */
-	FORCEINLINE TVector4(const FLinearColor& InColor, T InOverrideW)
+	[[nodiscard]] FORCEINLINE TVector4(const FLinearColor& InColor, T InOverrideW)
 		: X(InColor.R)
 		, Y(InColor.G)
 		, Z(InColor.B)
@@ -141,7 +141,7 @@ public:
 	 *       actually initializes the instance.  Ideally it should be = default;
 	 *       in the same way, but this would break backwards compatibility.
 	 */
-	explicit TVector4(T InX = 0.0f, T InY = 0.0f, T InZ = 0.0f, T InW = 1.0f);
+	[[nodiscard]] explicit TVector4(T InX = 0.0f, T InY = 0.0f, T InZ = 0.0f, T InW = 1.0f);
 
 	/**
 	 * Creates and initializes a new vector from the specified 2D vectors.
@@ -149,7 +149,7 @@ public:
 	 * @param InXY A 2D vector holding the X- and Y-components.
 	 * @param InZW A 2D vector holding the Z- and W-components.
 	 */
-	explicit TVector4(TVector2<T> InXY, TVector2<T> InZW);
+	[[nodiscard]] explicit TVector4(TVector2<T> InXY, TVector2<T> InZW);
 
 	/**
 	 * Creates and initializes a new vector from an int vector value.
@@ -157,32 +157,32 @@ public:
 	 * @param InVector IntVector used to set vector.
 	 */
 	template<typename IntType>
-	TVector4(const TIntVector4<IntType>& InVector);
+	[[nodiscard]] TVector4(const TIntVector4<IntType>& InVector);
 
 	/**
 	 * Creates and initializes a new vector to zero.
 	 *
 	 * @param EForceInit Force Init Enum.
 	 */
-	explicit TVector4(EForceInit);
+	[[nodiscard]] explicit TVector4(EForceInit);
 
 	/**
 	 * Creates an uninitialized new vector.
 	 *
 	 * @param ENoInit Force uninitialized enum.
 	 */
-	TVector4(ENoInit);
+	[[nodiscard]] TVector4(ENoInit);
 
 public:
 
 	// To satisfy UE::Geometry type
-	static TVector4<T> Zero()
+	[[nodiscard]] static TVector4<T> Zero()
 	{
 		return TVector4(T(0), T(0), T(0), T(0));
 	}
 
 	// To satisfy UE::Geometry type
-	static TVector4<T> One()
+	[[nodiscard]] static TVector4<T> One()
 	{
 		return TVector4(T(1), T(1), T(1), T(1));
 	}
@@ -193,7 +193,7 @@ public:
 	 * @param ComponentIndex The index of the component.
 	 * @return Reference to the desired component.
 	 */
-	FORCEINLINE T& operator[](int32 ComponentIndex);
+	[[nodiscard]] FORCEINLINE T& operator[](int32 ComponentIndex);
 
 	/**
 	 * Access a specific component of the vector.
@@ -201,7 +201,7 @@ public:
 	 * @param ComponentIndex The index of the component.
 	 * @return Copy of the desired component.
 	 */
-	FORCEINLINE T operator[](int32 ComponentIndex) const;
+	[[nodiscard]] FORCEINLINE T operator[](int32 ComponentIndex) const;
 
 	// Unary operators.
 
@@ -210,7 +210,7 @@ public:
 	 *
 	 * @return A negated copy of the vector.
 	 */
-	FORCEINLINE TVector4<T> operator-() const;
+	[[nodiscard]] FORCEINLINE TVector4<T> operator-() const;
 
 	/**
 	 * Gets the result of adding a vector to this.
@@ -218,7 +218,7 @@ public:
 	 * @param V The vector to add.
 	 * @return The result of vector addition.
 	 */
-	FORCEINLINE TVector4<T> operator+(const TVector4<T>& V) const;
+	[[nodiscard]] FORCEINLINE TVector4<T> operator+(const TVector4<T>& V) const;
 
 	/**
 	 * Adds another vector to this one.
@@ -234,7 +234,7 @@ public:
 	 * @param V The vector to subtract.
 	 * @return The result of vector subtraction.
 	 */
-	FORCEINLINE TVector4<T> operator-(const TVector4<T>& V) const;
+	[[nodiscard]] FORCEINLINE TVector4<T> operator-(const TVector4<T>& V) const;
 
 	/**
 	 * Subtracts another vector to this one.
@@ -251,7 +251,7 @@ public:
      * @return The result of addition.
      */
 	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
-	FORCEINLINE TVector4<T> operator+(FArg Bias) const
+	[[nodiscard]] FORCEINLINE TVector4<T> operator+(FArg Bias) const
 	{
 		return TVector4<T>(X + (T)Bias, Y + (T)Bias, Z + (T)Bias, W + (T)Bias);
 	}
@@ -263,7 +263,7 @@ public:
      * @return The result of subtraction.
      */
 	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
-	FORCEINLINE TVector4<T> operator-(FArg Bias) const
+	[[nodiscard]] FORCEINLINE TVector4<T> operator-(FArg Bias) const
 	{
 		return TVector4<T>(X - (T)Bias, Y - (T)Bias, Z - (T)Bias, W - (T)Bias);
 	}
@@ -275,7 +275,7 @@ public:
 	 * @return The result of vector scaling.
 	 */
 	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
-	FORCEINLINE TVector4<T> operator*(FArg Scale) const
+	[[nodiscard]] FORCEINLINE TVector4<T> operator*(FArg Scale) const
 	{
 		return TVector4(X * Scale, Y * Scale, Z * Scale, W * Scale);
 	}
@@ -287,7 +287,7 @@ public:
 	 * @return The result of division.
 	 */
 	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
-	FORCEINLINE TVector4<T> operator/(FArg Scale) const
+	[[nodiscard]] FORCEINLINE TVector4<T> operator/(FArg Scale) const
 	{
 		const T RScale = T(1.0f) / Scale;
 		return TVector4(X * RScale, Y * RScale, Z * RScale, W * RScale);
@@ -299,7 +299,7 @@ public:
 	 * @param V What to divide by.
 	 * @return The result of division.
 	 */
-	TVector4<T> operator/(const TVector4<T>& V) const;
+	[[nodiscard]] TVector4<T> operator/(const TVector4<T>& V) const;
 
 	/**
 	 * Gets the result of multiplying a vector with this.
@@ -307,7 +307,7 @@ public:
 	 * @param V The vector to multiply.
 	 * @return The result of vector multiplication.
 	 */
-	TVector4<T> operator*(const TVector4<T>& V) const;
+	[[nodiscard]] TVector4<T> operator*(const TVector4<T>& V) const;
 
 	/**
 	 * Gets the result of multiplying a vector with another Vector (component wise).
@@ -360,7 +360,7 @@ public:
 	 * @param V The other vector.
 	 * @return true if the two vectors are the same, otherwise false.
 	 */
-	bool operator==(const TVector4<T>& V) const;
+	[[nodiscard]] bool operator==(const TVector4<T>& V) const;
 
 	/**
 	 * Checks for inequality against another vector.
@@ -368,7 +368,7 @@ public:
 	 * @param V The other vector.
 	 * @return true if the two vectors are different, otherwise false.
 	 */
-	bool operator!=(const TVector4<T>& V) const;
+	[[nodiscard]] bool operator!=(const TVector4<T>& V) const;
 
 	/**
 	 * Calculate Cross product between this and another vector.
@@ -376,7 +376,7 @@ public:
 	 * @param V The other vector.
 	 * @return The Cross product.
 	 */
-	TVector4<T> operator^(const TVector4<T>& V) const;
+	[[nodiscard]] TVector4<T> operator^(const TVector4<T>& V) const;
 
 public:
 
@@ -388,7 +388,7 @@ public:
 	 * @param Index The index of the component.
 	 * @return Reference to the component.
 	 */
-	T& Component(int32 Index);
+	[[nodiscard]] T& Component(int32 Index);
 
 	/**
 	* Gets a specific component of the vector.
@@ -396,7 +396,7 @@ public:
 	* @param Index The index of the component.
 	* @return Reference to the component.
 	*/
-	const T& Component(int32 Index) const;
+	[[nodiscard]] const T& Component(int32 Index) const;
 
 	/**
 	 * Tests if index is valid, i.e. greater than or equal to zero, and less than the number of components in the vector.
@@ -404,7 +404,7 @@ public:
 	 * @param Index Index to test.
 	 * @returns True if index is valid. False otherwise.
 	 */
-	bool IsValidIndex(int32 Index) const;
+	[[nodiscard]] bool IsValidIndex(int32 Index) const;
 
 	/**
 	 * Error tolerant comparison.
@@ -413,7 +413,7 @@ public:
 	 * @param Tolerance Error Tolerance.
 	 * @return true if the two vectors are equal within specified tolerance, otherwise false.
 	 */
-	bool Equals(const TVector4<T>& V, T Tolerance=UE_KINDA_SMALL_NUMBER) const;
+	[[nodiscard]] bool Equals(const TVector4<T>& V, T Tolerance=UE_KINDA_SMALL_NUMBER) const;
 
 	/**
 	 * Check if the vector is of unit length, with specified tolerance.
@@ -421,14 +421,14 @@ public:
 	 * @param LengthSquaredTolerance Tolerance against squared length.
 	 * @return true if the vector is a unit vector within the specified tolerance.
 	 */
-	bool IsUnit3(T LengthSquaredTolerance = UE_KINDA_SMALL_NUMBER) const;
+	[[nodiscard]] bool IsUnit3(T LengthSquaredTolerance = UE_KINDA_SMALL_NUMBER) const;
 
 	/**
 	 * Get a textual representation of the vector.
 	 *
 	 * @return Text describing the vector.
 	 */
-	FString ToString() const;
+	[[nodiscard]] FString ToString() const;
 
 	/**
 	 * Initialize this Vector based on an FString. The String is expected to contain X=, Y=, Z=, W=.
@@ -445,27 +445,27 @@ public:
 	 * @param Tolerance Minimum squared length of vector for normalization.
 	 * @return A normalized copy of the vector or a zero vector.
 	 */
-	FORCEINLINE TVector4 GetSafeNormal(T Tolerance = UE_SMALL_NUMBER) const;
+	[[nodiscard]] FORCEINLINE TVector4 GetSafeNormal(T Tolerance = UE_SMALL_NUMBER) const;
 
 	/**
 	 * Calculates normalized version of vector without checking if it is non-zero.
 	 *
 	 * @return Normalized version of vector.
 	 */
-	FORCEINLINE TVector4 GetUnsafeNormal3() const;
+	[[nodiscard]] FORCEINLINE TVector4 GetUnsafeNormal3() const;
 
 	/**
 	 * Return the FRotator orientation corresponding to the direction in which the vector points.
 	 * Sets Yaw and Pitch to the proper numbers, and sets roll to zero because the roll can't be determined from a vector.
 	 * @return FRotator from the Vector's direction.
 	 */
-	CORE_API TRotator<T> ToOrientationRotator() const;
+	[[nodiscard]] CORE_API TRotator<T> ToOrientationRotator() const;
 
 	/**
 	 * Return the Quaternion orientation corresponding to the direction in which the vector points.
 	 * @return Quaternion from the Vector's direction.
 	 */
-	CORE_API TQuat<T> ToOrientationQuat() const;
+	[[nodiscard]] CORE_API TQuat<T> ToOrientationQuat() const;
 
 	/**
 	 * Return the FRotator orientation corresponding to the direction in which the vector points.
@@ -474,7 +474,7 @@ public:
 	 * @return FRotator from the Vector's direction.
 	 * @see ToOrientationRotator()
 	 */
-	FORCEINLINE TRotator<T> Rotation() const
+	[[nodiscard]] FORCEINLINE TRotator<T> Rotation() const
 	{
 		return ToOrientationRotator();
 	}
@@ -490,47 +490,47 @@ public:
 	FORCEINLINE void Set(T InX, T InY, T InZ, T InW);
 
 	/** Gets the component-wise min of two vectors. */
-	TVector4<T> ComponentMin(const TVector4<T>& Other) const;
+	[[nodiscard]] TVector4<T> ComponentMin(const TVector4<T>& Other) const;
 
 	/** Gets the component-wise max of two vectors. */
-	TVector4<T> ComponentMax(const TVector4<T>& Other) const;
+	[[nodiscard]] TVector4<T> ComponentMax(const TVector4<T>& Other) const;
 
 	/**
 	 * Get the length of this vector not taking W component into account.
 	 *
 	 * @return The length of this vector.
 	 */
-	T Size3() const;
+	[[nodiscard]] T Size3() const;
 
 	/**
 	 * Get the squared length of this vector not taking W component into account.
 	 *
 	 * @return The squared length of this vector.
 	 */
-	T SizeSquared3() const;
+	[[nodiscard]] T SizeSquared3() const;
 
 	/**
 	 * Get the length (magnitude) of this vector, taking the W component into account
 	 *
 	 * @return The length of this vector
 	 */
-	T Size() const;
+	[[nodiscard]] T Size() const;
 
 	/**
 	 * Get the squared length of this vector, taking the W component into account
 	 *
 	 * @return The squared length of this vector
 	 */
-	T SizeSquared() const;
+	[[nodiscard]] T SizeSquared() const;
 
 	/** Utility to check if there are any non-finite values (NaN or Inf) in this vector. */
-	bool ContainsNaN() const;
+	[[nodiscard]] bool ContainsNaN() const;
 
 	/** Utility to check if all of the components of this vector are nearly zero given the tolerance. */
-	bool IsNearlyZero3(T Tolerance = UE_KINDA_SMALL_NUMBER) const;
+	[[nodiscard]] bool IsNearlyZero3(T Tolerance = UE_KINDA_SMALL_NUMBER) const;
 
 	/** Reflect vector. */
-	TVector4<T> Reflect3(const TVector4<T>& Normal) const;
+	[[nodiscard]] TVector4<T> Reflect3(const TVector4<T>& Normal) const;
 
 	/**
 	 * Find good arbitrary axis vectors to represent U and V axes of a plane,

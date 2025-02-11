@@ -17,12 +17,12 @@ class FLinearFeedbackShiftRegister
 {
 public:
 
-	FLinearFeedbackShiftRegister() {}
+	[[nodiscard]] FLinearFeedbackShiftRegister() {}
 
 	// LFSR numbers usually only include N^2-1 numbers for N bit. 
 	// We do apply a -1 to get the value 0 out.
 	// So, for N=4, it should return {0, 1, 2} in random order.
-	uint32 GetNextValue(uint32 N)
+	[[nodiscard]] uint32 GetNextValue(uint32 N)
 	{
 		return GetNextValueInternal(N, /*IncludeLast*/false);
 	}
@@ -30,7 +30,7 @@ public:
 	// This function is the same as above.
 	// But it will also return the last value N^2-1. 
 	// So, for N=4, it will return {0, 1, 2, 3} in random order.
-	uint32 GetNextValueWithLast(uint32 N)
+	[[nodiscard]] uint32 GetNextValueWithLast(uint32 N)
 	{
 		return GetNextValueInternal(N, /*IncludeLast*/true);
 	}

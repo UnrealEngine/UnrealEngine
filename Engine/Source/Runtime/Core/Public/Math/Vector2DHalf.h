@@ -21,7 +21,7 @@ struct FVector2DHalf
 public:
 
 	/** Default Constructor (no initialization). */
-	FORCEINLINE FVector2DHalf() { }
+	[[nodiscard]] FORCEINLINE FVector2DHalf() { }
 
 	/**
 	 * Constructor.
@@ -29,21 +29,21 @@ public:
 	 * InX half float X value
 	 * Iny half float Y value
 	 */
- 	FORCEINLINE FVector2DHalf( const FFloat16& InX,const FFloat16& InY );
+ 	[[nodiscard]] FORCEINLINE FVector2DHalf( const FFloat16& InX,const FFloat16& InY );
 
 	/** Constructor 
 	 *
 	 * InX float X value
 	 * Iny float Y value
 	 */
-	FORCEINLINE FVector2DHalf( float InX,float InY );
+	[[nodiscard]] FORCEINLINE FVector2DHalf( float InX,float InY );
 
 	/** Constructor 
 	 *
 	 * Vector2D float vector
 	 */
-	FORCEINLINE FVector2DHalf( const FVector2f& Vector2D );
-	FORCEINLINE FVector2DHalf( const FVector2d& Vector2D );// LWC_TODO: This should probably be explicit
+	[[nodiscard]] FORCEINLINE FVector2DHalf( const FVector2f& Vector2D );
+	[[nodiscard]] FORCEINLINE FVector2DHalf( const FVector2d& Vector2D );// LWC_TODO: This should probably be explicit
 
 public:
 
@@ -64,7 +64,7 @@ public:
 	void SetTruncate( const FVector2f& Vector2D );
 	void SetTruncate( const FVector2d& Vector2D );
 
-	FORCEINLINE uint32 AsUInt32()
+	[[nodiscard]] FORCEINLINE uint32 AsUInt32() const
 	{
 		uint32 PackedData = (X.Encoded & 0xFFFFFFFF) | (Y.Encoded << 16);
 		return PackedData;
@@ -77,7 +77,7 @@ public:
 	 *
 	 * @return Text describing the vector.
 	 */
-	FString ToString() const;
+	[[nodiscard]] FString ToString() const;
 
 public:
 

@@ -79,12 +79,12 @@ private:
 
 public:
 
-	FORCEINLINE uint32* GetBits()
+	[[nodiscard]] FORCEINLINE uint32* GetBits()
 	{
 		return Bits;
 	}
 
-	FORCEINLINE const uint32* GetBits() const
+	[[nodiscard]] FORCEINLINE const uint32* GetBits() const
 	{
 		return Bits;
 	}
@@ -108,7 +108,7 @@ public:
 	}
 
 	/** Default constructor. Initializes the number to zero. */
-	TBigInt()
+	[[nodiscard]] TBigInt()
 	{
 		Zero();
 	}
@@ -118,7 +118,7 @@ public:
 	 *
 	 * @param Other The value to set.
 	 */
-	TBigInt(int64 Other)
+	[[nodiscard]] TBigInt(int64 Other)
 	{
 		Set(Other);
 	}
@@ -126,7 +126,7 @@ public:
 	/**
 	 * Constructor. Initializes this big int with an array of words.
 	 */
-	explicit TBigInt(const uint32* InBits)
+	[[nodiscard]] explicit TBigInt(const uint32* InBits)
 	{
 		FMemory::Memcpy(Bits, InBits, sizeof(Bits));
 	}
@@ -134,7 +134,7 @@ public:
 	/**
 	 * Constructor. Initializes this big int with an array of bytes.
 	 */
-	explicit TBigInt(const uint8* InData, uint32 InNumBytes)
+	[[nodiscard]] explicit TBigInt(const uint8* InData, uint32 InNumBytes)
 	{
 		// If we weren't given enough data to fill the int, zero first
 		// TODO: Only zero the bits we aren't going to copy over
@@ -149,7 +149,7 @@ public:
 	/**
 	 * Constructor. Initializes this big int with a string representing a hex value.
 	 */
-	explicit TBigInt(const FString& Value)
+	[[nodiscard]] explicit TBigInt(const FString& Value)
 	{
 		Parse(Value);
 	}
@@ -282,7 +282,7 @@ public:
 	/**
 	 * Checks if this integer is negative.
 	 */
-	bool IsNegative() const
+	[[nodiscard]] bool IsNegative() const
 	{
 		if (bSigned)
 		{
@@ -297,7 +297,7 @@ public:
 	/**
 	 * Returns the sign of this integer.
 	 */
-	int32 Sign() const
+	[[nodiscard]] int32 Sign() const
 	{
 		return IsNegative() ? -1 : 1;
 	}
@@ -317,7 +317,7 @@ public:
 	/**
 	* Returns the index of the highest word that is not zero. -1 if no such word exists.
 	*/
-	int32 GetHighestNonZeroWord() const
+	[[nodiscard]] int32 GetHighestNonZeroWord() const
 	{
 		int32 WordIndex;
 		for (WordIndex = NumWords - 1; WordIndex >= 0 && Bits[WordIndex] == 0; --WordIndex);
@@ -526,7 +526,7 @@ public:
 	/**
 	 * Returns the index of the highest non-zero bit. -1 if no such bit exists.
 	 */
-	int32 GetHighestNonZeroBit() const
+	[[nodiscard]] int32 GetHighestNonZeroBit() const
 	{
 		for (int32 WordIndex = NumWords - 1; WordIndex >= 0; --WordIndex)
 		{
@@ -543,7 +543,7 @@ public:
 	/**
 	 * Returns a bit value as an integer value (0 or 1).
 	 */
-	int32 GetBit(int32 BitIndex) const
+	[[nodiscard]] int32 GetBit(int32 BitIndex) const
 	{
 		const int32 WordIndex = BitIndex / BitsPerWord;
 		BitIndex -= WordIndex * BitsPerWord;
@@ -653,7 +653,7 @@ public:
 	/**
 	 * Checks if two integers are equal.
 	 */
-	bool IsEqual(const BigInt& Other) const
+	[[nodiscard]] bool IsEqual(const BigInt& Other) const
 	{
 		for (int32 WordIndex = 0; WordIndex < NumWords; ++WordIndex)
 		{
@@ -669,7 +669,7 @@ public:
 	/**
 	 * this < Other
 	 */
-	bool IsLess(const BigInt& Other) const
+	[[nodiscard]] bool IsLess(const BigInt& Other) const
 	{
 		if (IsNegative())
 		{
@@ -690,7 +690,7 @@ public:
 	/**
 	 * this <= Other
 	 */
-	bool IsLessOrEqual(const BigInt& Other) const
+	[[nodiscard]] bool IsLessOrEqual(const BigInt& Other) const
 	{
 		if (IsNegative())
 		{
@@ -711,7 +711,7 @@ public:
 	/**
 	 * this > Other
 	 */
-	bool IsGreater(const BigInt& Other) const
+	[[nodiscard]] bool IsGreater(const BigInt& Other) const
 	{
 		if (IsNegative())
 		{
@@ -732,7 +732,7 @@ public:
 	/**
 	 * this >= Other
 	 */
-	bool IsGreaterOrEqual(const BigInt& Other) const
+	[[nodiscard]] bool IsGreaterOrEqual(const BigInt& Other) const
 	{
 		if (IsNegative())
 		{
@@ -753,7 +753,7 @@ public:
 	/**
 	 * this == 0
 	 */
-	bool IsZero() const
+	[[nodiscard]] bool IsZero() const
 	{
 		int32 WordIndex;
 		for (WordIndex = NumWords - 1; WordIndex >= 0 && !Bits[WordIndex]; --WordIndex);
@@ -763,7 +763,7 @@ public:
 	/**
 	 * this > 0
 	 */
-	bool IsGreaterThanZero() const
+	[[nodiscard]] bool IsGreaterThanZero() const
 	{
 		return !IsNegative() && !IsZero();
 	}
@@ -771,25 +771,25 @@ public:
 	/**
 	 * this < 0
 	 */
-	bool IsLessThanZero() const
+	[[nodiscard]] bool IsLessThanZero() const
 	{
 		return IsNegative() && !IsZero();
 	}
 
-	bool IsFirstBitSet() const
+	[[nodiscard]] bool IsFirstBitSet() const
 	{
 		return !!(Bits[0] & 1);
 	}
 	/**
 	 * Bit indexing operator
 	 */
-	bool operator[](int32 BitIndex) const
+	[[nodiscard]] bool operator[](int32 BitIndex) const
 	{
 		return GetBit(BitIndex);
 	}
 
 	// Begin operator overloads
-	BigInt operator>>(int32 Count) const
+	[[nodiscard]] BigInt operator>>(int32 Count) const
 	{
 		BigInt Result = *this;
 		Result.ShiftRight(Count);
@@ -802,7 +802,7 @@ public:
 		return *this;
 	}
 
-	BigInt operator<<(int32 Count) const
+	[[nodiscard]] BigInt operator<<(int32 Count) const
 	{
 		BigInt Result = *this;
 		Result.ShiftLeft(Count);
@@ -815,7 +815,7 @@ public:
 		return *this;
 	}
 
-	BigInt operator+(const BigInt& Other) const
+	[[nodiscard]] BigInt operator+(const BigInt& Other) const
 	{
 		BigInt Result(*this);
 		Result.Add(Other);
@@ -834,7 +834,7 @@ public:
 		return *this;
 	}
 
-	BigInt operator-(const BigInt& Other) const
+	[[nodiscard]] BigInt operator-(const BigInt& Other) const
 	{
 		BigInt Result(*this);
 		Result.Subtract(Other);
@@ -853,7 +853,7 @@ public:
 		return *this;
 	}
 
-	BigInt operator*(const BigInt& Other) const
+	[[nodiscard]] BigInt operator*(const BigInt& Other) const
 	{
 		BigInt Result(*this);
 		Result.Multiply(Other);
@@ -866,7 +866,7 @@ public:
 		return *this;
 	}
 
-	BigInt operator/(const BigInt& Divider) const
+	[[nodiscard]] BigInt operator/(const BigInt& Divider) const
 	{
 		BigInt Result(*this);
 		Result.Divide(Divider);
@@ -879,7 +879,7 @@ public:
 		return *this;
 	}
 
-	BigInt operator%(const BigInt& Modulus) const
+	[[nodiscard]] BigInt operator%(const BigInt& Modulus) const
 	{
 		BigInt Result(*this);
 		Result.Modulo(Modulus);
@@ -892,37 +892,37 @@ public:
 		return *this;
 	}
 
-	bool operator<(const BigInt& Other) const
+	[[nodiscard]] bool operator<(const BigInt& Other) const
 	{
 		return IsLess(Other);
 	}
 
-	bool operator<=(const BigInt& Other) const
+	[[nodiscard]] bool operator<=(const BigInt& Other) const
 	{
 		return IsLessOrEqual(Other);
 	}
 
-	bool operator>(const BigInt& Other) const
+	[[nodiscard]] bool operator>(const BigInt& Other) const
 	{
 		return IsGreater(Other);
 	}
 
-	bool operator>=(const BigInt& Other) const
+	[[nodiscard]] bool operator>=(const BigInt& Other) const
 	{
 		return IsGreaterOrEqual(Other);
 	}
 
-	bool operator==(const BigInt& Other) const
+	[[nodiscard]] bool operator==(const BigInt& Other) const
 	{
 		return IsEqual(Other);
 	}
 
-	bool operator!=(const BigInt& Other) const
+	[[nodiscard]] bool operator!=(const BigInt& Other) const
 	{
 		return !IsEqual(Other);
 	}
 
-	BigInt operator&(const BigInt& Other) const
+	[[nodiscard]] BigInt operator&(const BigInt& Other) const
 	{
 		BigInt Result(*this);
 		Result.BitwiseAnd(Other);
@@ -935,7 +935,7 @@ public:
 		return *this;
 	}
 
-	BigInt operator|(const BigInt& Other) const
+	[[nodiscard]] BigInt operator|(const BigInt& Other) const
 	{
 		BigInt Result(*this);
 		Result.BitwiseOr(Other);
@@ -948,7 +948,7 @@ public:
 		return *this;
 	}
 
-	BigInt operator~() const
+	[[nodiscard]] BigInt operator~() const
 	{
 		BigInt Result(*this);
 		Result.BitwiseNot();
@@ -959,7 +959,7 @@ public:
 	/**
 	 * Returns the value of this big int as a 64-bit integer. If the value is greater, the higher bits are truncated.
 	 */
-	int64 ToInt() const
+	[[nodiscard]] int64 ToInt() const
 	{
 		return (int64)Bits[0] + ((int64)Bits[1] << BitsPerWord);
 	}
@@ -967,7 +967,7 @@ public:
 	/**
 	 * Returns this big int as a string.
 	 */
-	FString ToString() const
+	[[nodiscard]] FString ToString() const
 	{
 		FString Text(TEXT("0x"));
 		int32 WordIndex;

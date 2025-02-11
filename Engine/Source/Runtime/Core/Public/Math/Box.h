@@ -56,7 +56,7 @@ public:
 	 *       in the same way, but this would break backwards compatibility.  It
 	 *       might be possible if the questionable IsValid field ever gets removed.
 	 */
-	constexpr TBox()
+	[[nodiscard]] constexpr TBox()
 #if ENABLE_UNINITIALIZED_BOX_DIAGNOSTIC
 		: Min(std::numeric_limits<T>::quiet_NaN(), TVectorConstInit{})
 		, Max(std::numeric_limits<T>::quiet_NaN(), TVectorConstInit{})
@@ -70,19 +70,19 @@ public:
 	}
 
 	/** Creates a new box without initialization. */
-	explicit constexpr TBox(ENoInit)
+	[[nodiscard]] explicit constexpr TBox(ENoInit)
 	{
 	}
 
 	/** Creates and initializes a new box with zero extent and marks it as invalid. */
-	explicit constexpr TBox(EForceInit)
+	[[nodiscard]] explicit constexpr TBox(EForceInit)
 		: Min(0, TVectorConstInit{})
 		, Max(0, TVectorConstInit{})
 		, IsValid(0)
 	{
 	}
 
-	constexpr TBox(EForceInit, TBoxConstInit)
+	[[nodiscard]] constexpr TBox(EForceInit, TBoxConstInit)
 		: Min(0, TVectorConstInit{}), Max(0, TVectorConstInit{}), IsValid(0)
 	{
 	}
@@ -106,7 +106,7 @@ public:
 	FORCEINLINE void DiagnosticCheck() const {}
 #endif
 
-	bool ContainsNaN() const
+	[[nodiscard]] bool ContainsNaN() const
 	{
 		return Min.ContainsNaN() || Max.ContainsNaN();
 	}
@@ -174,7 +174,7 @@ public:
 	 *
 	 * @return true if the boxes are equal, false otherwise.
 	 */
-	FORCEINLINE bool operator==( const TBox<T>& Other ) const
+	[[nodiscard]] FORCEINLINE bool operator==( const TBox<T>& Other ) const
 	{
 		return (!IsValid && !Other.IsValid) || ((IsValid && Other.IsValid) && (Min == Other.Min) && (Max == Other.Max));
 	}
@@ -184,7 +184,7 @@ public:
 	 * 
 	 * @return false if the boxes are equal, true otherwise.
 	 */
-	FORCEINLINE bool operator!=( const TBox<T>& Other) const
+	[[nodiscard]] FORCEINLINE bool operator!=( const TBox<T>& Other) const
 	{
 		return !(*this == Other);
 	}
@@ -198,7 +198,7 @@ public:
 	 * @param Tolerance Error tolerance.
 	 * @return true if the boxes are equal within tolerance limits, false otherwise.
 	 */
-	bool Equals(const TBox<T>& Other, T Tolerance=UE_KINDA_SMALL_NUMBER) const
+	[[nodiscard]] bool Equals(const TBox<T>& Other, T Tolerance=UE_KINDA_SMALL_NUMBER) const
 	{
 		return (!IsValid && !Other.IsValid) || ((IsValid && Other.IsValid) && Min.Equals(Other.Min, Tolerance) && Max.Equals(Other.Max, Tolerance));
 	}
@@ -217,7 +217,7 @@ public:
 	 * @param Other The other point to add to this.
 	 * @return A new bounding volume.
 	 */
-	FORCEINLINE TBox<T> operator+( const TVector<T>& Other ) const
+	[[nodiscard]] FORCEINLINE TBox<T> operator+( const TVector<T>& Other ) const
 	{
 		return TBox<T>(*this) += Other;
 	}
@@ -236,7 +236,7 @@ public:
 	 * @param Other The other volume to add to this.
 	 * @return A new bounding volume.
 	 */
-	FORCEINLINE TBox<T> operator+( const TBox<T>& Other ) const
+	[[nodiscard]] FORCEINLINE TBox<T> operator+( const TBox<T>& Other ) const
 	{
 		return TBox<T>(*this) += Other;
 	}
@@ -247,7 +247,24 @@ public:
 	 * @param Index the index into points of the bounding volume.
 	 * @return a reference to a point of the bounding volume.
 	 */
-    FORCEINLINE TVector<T>& operator[]( int32 Index )
+    [[nodiscard]] FORCEINLINE TVector<T>& operator[]( int32 Index )
+	{
+		check((Index >= 0) && (Index < 2));
+
+		if (Index == 0)
+		{
+			return Min;
+		}
+
+		return Max;
+	}
+
+	/* Gets reference to the min or max of this bounding volume.
+	 *
+	 * @param Index the index into points of the bounding volume.
+	 * @return a const reference to a point of the bounding volume.
+	 */
+    [[nodiscard]] FORCEINLINE const TVector<T>& operator[]( int32 Index ) const
 	{
 		check((Index >= 0) && (Index < 2));
 
@@ -267,7 +284,7 @@ public:
 	 * @param Point The point.
 	 * @return The distance.
 	 */
-	FORCEINLINE T ComputeSquaredDistanceToPoint( const TVector<T>& Point ) const
+	[[nodiscard]] FORCEINLINE T ComputeSquaredDistanceToPoint( const TVector<T>& Point ) const
 	{
 		return ComputeSquaredDistanceFromBoxToPoint(Min, Max, Point);
 	}
@@ -275,7 +292,7 @@ public:
 	/**
 	 * Calculates squared distance between two boxes.
 	 */
-	FORCEINLINE T ComputeSquaredDistanceToBox(const TBox<T>& Box) const
+	[[nodiscard]] FORCEINLINE T ComputeSquaredDistanceToBox(const TBox<T>& Box) const
 	{
 		TVector<T> AxisDistances = (GetCenter() - Box.GetCenter()).GetAbs() - (GetExtent() + Box.GetExtent());
 		AxisDistances = TVector<T>::Max(AxisDistances, TVector<T>(0.0f, 0.0f, 0.0f));

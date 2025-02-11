@@ -84,14 +84,14 @@ public:
 	/**
 	 * Default constructor (no initialization).
 	 */
-	TRotator() = default;
+	[[nodiscard]] TRotator() = default;
 
 	/**
 	 * Constructor
 	 *
 	 * @param InF Value to set all components to.
 	 */
-	explicit FORCEINLINE TRotator(T InF);
+	[[nodiscard]] explicit FORCEINLINE TRotator(T InF);
 
 	/**
 	 * Constructor.
@@ -100,21 +100,21 @@ public:
 	 * @param InYaw Yaw in degrees.
 	 * @param InRoll Roll in degrees.
 	 */
-	FORCEINLINE TRotator( T InPitch, T InYaw, T InRoll );
+	[[nodiscard]] FORCEINLINE TRotator( T InPitch, T InYaw, T InRoll );
 
 	/**
 	 * Constructor.
 	 *
 	 * @param EForceInit Force Init Enum.
 	 */
-	explicit FORCEINLINE TRotator( EForceInit );
+	[[nodiscard]] explicit FORCEINLINE TRotator( EForceInit );
 
 	/**
 	 * Constructor.
 	 *
 	 * @param Quat Quaternion used to specify rotation.
 	 */
-	explicit CORE_API TRotator( const TQuat<T>& Quat );
+[[nodiscard]] explicit CORE_API TRotator( const TQuat<T>& Quat );
 
 public:
 
@@ -126,7 +126,7 @@ public:
 	 * @param R The other rotator.
 	 * @return The result of adding a rotator to this.
 	 */
-	TRotator operator+( const TRotator<T>& R ) const;
+	[[nodiscard]] TRotator operator+( const TRotator<T>& R ) const;
 
 	/**
 	 * Get the result of subtracting a rotator from this.
@@ -134,7 +134,7 @@ public:
 	 * @param R The other rotator.
 	 * @return The result of subtracting a rotator from this.
 	 */
-	TRotator operator-( const TRotator<T>& R ) const;
+	[[nodiscard]] TRotator operator-( const TRotator<T>& R ) const;
 
 	/**
 	 * Get the result of scaling this rotator.
@@ -143,7 +143,7 @@ public:
 	 * @return The result of scaling.
 	 */
 	template<typename FArg UE_REQUIRES(std::is_arithmetic_v<FArg>)>
-	FORCEINLINE TRotator operator*( FArg Scale ) const
+	[[nodiscard]] FORCEINLINE TRotator operator*( FArg Scale ) const
 	{
 		return TRotator(Pitch * Scale, Yaw * Scale, Roll * Scale);
 	}
@@ -171,7 +171,7 @@ public:
 	 * @return true if two rotators are identical, otherwise false.
 	 * @see Equals()
 	 */
-	bool operator==( const TRotator<T>& R ) const;
+	[[nodiscard]] bool operator==( const TRotator<T>& R ) const;
 
 	/**
 	 * Checks whether two rotators are different.
@@ -179,7 +179,7 @@ public:
 	 * @param V The other rotator.
 	 * @return true if two rotators are different, otherwise false.
 	 */
-	bool operator!=( const TRotator<T>& V ) const;
+	[[nodiscard]] bool operator!=( const TRotator<T>& V ) const;
 
 	// Assignment operators.
 
@@ -210,7 +210,7 @@ public:
 	 * @param Tolerance Error Tolerance.
 	 * @return true if rotator is nearly zero, within specified tolerance, otherwise false.
 	 */
-	bool IsNearlyZero( T Tolerance = UE_KINDA_SMALL_NUMBER ) const;
+	[[nodiscard]] bool IsNearlyZero( T Tolerance = UE_KINDA_SMALL_NUMBER ) const;
 
 	/**
 	 * Checks whether this has exactly zero rotation, when treated as an orientation.
@@ -218,7 +218,7 @@ public:
 	 *
 	 * @return true if this has exactly zero rotation, otherwise false.
 	 */
-	bool IsZero() const;
+	[[nodiscard]] bool IsZero() const;
 
 	/**
 	 * Checks whether two rotators are equal within specified tolerance, when treated as an orientation.
@@ -231,7 +231,7 @@ public:
 	 * @param Tolerance Error Tolerance.
 	 * @return true if two rotators are equal, within specified tolerance, otherwise false.
 	 */
-	bool Equals( const TRotator<T>& R, T Tolerance = UE_KINDA_SMALL_NUMBER ) const;
+	[[nodiscard]] bool Equals( const TRotator<T>& R, T Tolerance = UE_KINDA_SMALL_NUMBER ) const;
 
 	/**
 	 * Checks whether two rotators have the same orientation within the specified tolerance, without requiring similar angles or wound multiples of 360.
@@ -245,7 +245,7 @@ public:
 	 * @param Tolerance Error Tolerance.
 	 * @return true if two rotators are equal, within specified tolerance, otherwise false.
 	 */
-	bool EqualsOrientation( const TRotator<T>& R, T Tolerance = UE_KINDA_SMALL_NUMBER ) const;
+	[[nodiscard]] bool EqualsOrientation( const TRotator<T>& R, T Tolerance = UE_KINDA_SMALL_NUMBER ) const;
 
 	/**
 	 * Adds to each component of the rotator.
@@ -260,7 +260,7 @@ public:
 	/**
 	 * Returns the inverse of the rotator.
 	 */
-	CORE_API TRotator GetInverse() const;
+	[[nodiscard]] CORE_API TRotator GetInverse() const;
 
 	/**
 	 * Get the rotation, snapped to specified degree segments.
@@ -268,28 +268,28 @@ public:
 	 * @param RotGrid A Rotator specifying how to snap each component.
 	 * @return Snapped version of rotation.
 	 */
-	TRotator GridSnap( const TRotator<T>& RotGrid ) const;
+	[[nodiscard]] TRotator GridSnap( const TRotator<T>& RotGrid ) const;
 
 	/**
 	 * Convert a rotation into a unit vector facing in its direction.
 	 *
 	 * @return Rotation as a unit direction vector.
 	 */
-	CORE_API TVector<T> Vector() const;
+	[[nodiscard]] CORE_API TVector<T> Vector() const;
 
 	/**
 	 * Get Rotation as a quaternion.
 	 *
 	 * @return Rotation as a quaternion.
 	 */
-	CORE_API TQuat<T> Quaternion() const;
+	[[nodiscard]] CORE_API TQuat<T> Quaternion() const;
 
 	/**
 	 * Convert a Rotator into floating-point Euler angles (in degrees). Rotator now stored in degrees.
 	 *
 	 * @return Rotation as a Euler angle vector.
 	 */
-	CORE_API TVector<T> Euler() const;
+	[[nodiscard]] CORE_API TVector<T> Euler() const;
 
 	/**
 	 * Rotate a vector rotated by this rotator.
@@ -297,7 +297,7 @@ public:
 	 * @param V The vector to rotate.
 	 * @return The rotated vector.
 	 */
-	CORE_API TVector<T> RotateVector( const UE::Math::TVector<T>& V ) const;
+	[[nodiscard]] CORE_API TVector<T> RotateVector( const UE::Math::TVector<T>& V ) const;
 
 	/**
 	 * Returns the vector rotated by the inverse of this rotator.
@@ -305,31 +305,31 @@ public:
 	 * @param V The vector to rotate.
 	 * @return The rotated vector.
 	 */
-	CORE_API TVector<T> UnrotateVector( const UE::Math::TVector<T>& V ) const;
+	[[nodiscard]] CORE_API TVector<T> UnrotateVector( const UE::Math::TVector<T>& V ) const;
 
 	/**
 	 * Gets the rotation values so they fall within the range [0,360]
 	 *
 	 * @return Clamped version of rotator.
 	 */
-	TRotator<T> Clamp() const;
+	[[nodiscard]] TRotator<T> Clamp() const;
 
 	/** 
 	 * Create a copy of this rotator and normalize, removes all winding and creates the "shortest route" rotation. 
 	 *
 	 * @return Normalized copy of this rotator
 	 */
-	TRotator<T> GetNormalized() const;
+	[[nodiscard]] TRotator<T> GetNormalized() const;
 
 	/** 
 	 * Create a copy of this rotator and denormalize, clamping each axis to 0 - 360. 
 	 *
 	 * @return Denormalized copy of this rotator
 	 */
-	TRotator<T> GetDenormalized() const;
+	[[nodiscard]] TRotator<T> GetDenormalized() const;
 
 	/** Get a specific component of the vector, given a specific axis by enum */
-	T GetComponentForAxis(EAxis::Type Axis) const;
+	[[nodiscard]] T GetComponentForAxis(EAxis::Type Axis) const;
 
 	/** Set a specified componet of the vector, given a specific axis by enum */
 	void SetComponentForAxis(EAxis::Type Axis, T Component);
@@ -353,14 +353,14 @@ public:
 	* @param Rotator[In] the Rotator we are comparing with.
 	* @return Distance(Manhattan) between the two rotators. 
 	*/
-	T GetManhattanDistance(const TRotator<T> & Rotator) const;
+	[[nodiscard]] T GetManhattanDistance(const TRotator<T> & Rotator) const;
 
 	/**
 	* Return a Rotator that has the same rotation but has different degree values for Yaw, Pitch, and Roll.
 	* This rotator should be within -180,180 range,
 	* @return A Rotator with the same rotation but different degrees.
 	*/
-	TRotator GetEquivalentRotator() const;
+	[[nodiscard]] TRotator GetEquivalentRotator() const;
 
 	/**
 	* Modify if necessary the passed in rotator to be the closest rotator to it based upon it's equivalent.
@@ -376,10 +376,10 @@ public:
 	 *
 	 * @return Text describing the vector.
 	 */
-	FString ToString() const;
+	[[nodiscard]] FString ToString() const;
 
 	/** Get a short textural representation of this vector, for compact readable logging. */
-	FString ToCompactString() const;
+	[[nodiscard]] FString ToCompactString() const;
 
 	/**
 	 * Initialize this Rotator based on an FString. The String is expected to contain P=, Y=, R=.
@@ -395,7 +395,7 @@ public:
 	 *
 	 * @return true if there are any non-finite values in this Rotator, otherwise false.
 	 */
-	bool ContainsNaN() const;
+	[[nodiscard]] bool ContainsNaN() const;
 
 	/**
 	 * Serializes the rotator compressed for e.g. network transmission.
@@ -423,7 +423,7 @@ public:
 	 * @param Angle The angle to clamp.
 	 * @return The clamped angle.
 	 */
-	static T ClampAxis( T Angle );
+	[[nodiscard]] static T ClampAxis( T Angle );
 
 	/**
 	 * Clamps an angle to the range of (-180, 180].
@@ -431,7 +431,7 @@ public:
 	 * @param Angle The Angle to clamp.
 	 * @return The clamped angle.
 	 */
-	static T NormalizeAxis( T Angle );
+	[[nodiscard]] static T NormalizeAxis( T Angle );
 
 	/**
 	 * Compresses a floating point angle into a byte.
@@ -439,7 +439,7 @@ public:
 	 * @param Angle The angle to compress.
 	 * @return The angle as a byte.
 	 */
-	static uint8 CompressAxisToByte( T Angle );
+	[[nodiscard]] static uint8 CompressAxisToByte( T Angle );
 
 	/**
 	 * Decompress a word into a floating point angle.
@@ -447,7 +447,7 @@ public:
 	 * @param Angle The word angle.
 	 * @return The decompressed angle.
 	 */
-	static T DecompressAxisFromByte( uint8 Angle );
+	[[nodiscard]] static T DecompressAxisFromByte( uint8 Angle );
 
 	/**
 	 * Compress a floating point angle into a word.
@@ -455,7 +455,7 @@ public:
 	 * @param Angle The angle to compress.
 	 * @return The decompressed angle.
 	 */
-	static uint16 CompressAxisToShort( T Angle );
+	[[nodiscard]] static uint16 CompressAxisToShort( T Angle );
 
 	/**
 	 * Decompress a short into a floating point angle.
@@ -463,7 +463,7 @@ public:
 	 * @param Angle The word angle.
 	 * @return The decompressed angle.
 	 */
-	static T DecompressAxisFromShort( uint16 Angle );
+	[[nodiscard]] static T DecompressAxisFromShort( uint16 Angle );
 
 	/**
 	 * Convert a vector of floating-point Euler angles (in degrees) into a Rotator. Rotator now stored in degrees
@@ -471,7 +471,7 @@ public:
 	 * @param Euler Euler angle vector.
 	 * @return A rotator from a Euler angle.
 	 */
-	static CORE_API TRotator MakeFromEuler( const TVector<T>& Euler );
+	[[nodiscard]] static CORE_API TRotator MakeFromEuler( const TVector<T>& Euler );
 
 
 public:
