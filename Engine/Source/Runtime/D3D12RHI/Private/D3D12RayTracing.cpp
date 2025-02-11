@@ -1783,6 +1783,12 @@ public:
 				D3D12_RESOURCE_STATE_COPY_DEST,
 				D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
 				0);
+
+#if ENABLE_RESIDENCY_MANAGEMENT
+			// assume no references resources when inline SBT only - inline SBT only has references to IB/VB buffers and these are 
+			// residency tracked via the TLAS
+			check(ShaderBindingMode != ERayTracingShaderBindingMode::Inline || ReferencedResources.IsEmpty());
+#endif // ENABLE_RESIDENCY_MANAGEMENT
 		}
 
 		bIsDirty = false;

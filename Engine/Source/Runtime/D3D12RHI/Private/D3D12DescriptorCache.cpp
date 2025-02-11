@@ -516,6 +516,14 @@ void FD3D12DescriptorCache::PrepareBindlessViews(EShaderFrequency ShaderStage, T
 		if (ensure(SRV))
 		{
 			Context.UpdateResidency(SRV->GetResource());
+
+#if RHI_RAYTRACING
+			FD3D12RayTracingScene* RayTracingScene = SRV->GetRayTracingScene();
+			if (RayTracingScene)
+			{
+				RayTracingScene->UpdateResidency(Context);
+			}
+#endif
 		}
 	}
 
