@@ -239,15 +239,6 @@ public class Core : ModuleRules
 			PrivateDependencyModuleNames.Add("VSPerfExternalProfiler");
 		}
 
-		if (Target.bWithDirectXMath && Target.Platform == UnrealTargetPlatform.Win64)
-		{
-			PublicDefinitions.Add("WITH_DIRECTXMATH=1");
-		}
-		else
-		{
-			PublicDefinitions.Add("WITH_DIRECTXMATH=0");
-		}
-
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Apple) ||
 			Target.Platform == UnrealTargetPlatform.Android)
 		{

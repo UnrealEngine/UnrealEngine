@@ -9,9 +9,7 @@
 #define SUPPORT_DOUBLE_TO_FLOAT_VECTOR_CONVERSION 1
 
 // Platform specific vector intrinsics include.
-#if WITH_DIRECTXMATH
-#include "Math/UnrealMathDirectX.h"
-#elif PLATFORM_ENABLE_VECTORINTRINSICS_NEON
+#if PLATFORM_ENABLE_VECTORINTRINSICS_NEON
 #include "Math/UnrealMathNeon.h"
 #elif defined(__cplusplus_cli) && !PLATFORM_HOLOLENS
 #include "Math/UnrealMathFPU.h" // there are compile issues with UnrealMathSSE in managed mode, so use the FPU version

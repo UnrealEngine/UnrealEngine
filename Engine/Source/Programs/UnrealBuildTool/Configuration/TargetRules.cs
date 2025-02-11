@@ -1510,10 +1510,11 @@ namespace UnrealBuildTool
 		public bool bUseDebugLiveCodingConsole { get; set; }
 
 		/// <summary>
-		/// Whether to enable support for DirectX Math
-		/// LWC_TODO: No longer supported. Needs removing.
+		/// Obsolete: whether to enable support for DirectX Math
+		/// Not compatible with LWC so has been disabled since UE 5.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
+		[Obsolete("Deprecated in UE 5.6 - DirectXMath path was incompatible with LWC and unused since 5.0")]
 		public bool bWithDirectXMath { get; set; }
 
 		/// <summary>

@@ -263,6 +263,7 @@ namespace UnrealBuildTool
 
 		public bool bUseDebugLiveCodingConsole => Inner.bUseDebugLiveCodingConsole;
 
+		[Obsolete("Deprecated in UE 5.6 - DirectXMath path was incompatible with LWC and unused since 5.0")]
 		public bool bWithDirectXMath => Inner.bWithDirectXMath;
 
 		public bool bWithFixedTimeStepSupport => Inner.bWithFixedTimeStepSupport;
