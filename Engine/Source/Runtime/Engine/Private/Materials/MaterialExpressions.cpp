@@ -13546,7 +13546,10 @@ UMaterialInterface* UMaterialFunction::GetPreviewMaterial()
 		}
 
 		// Set the chosen output as preview.
-		PreviewOutput->ConnectToPreviewMaterial(PreviewMaterial, 0);
+		if (PreviewOutput != nullptr)
+		{
+			PreviewOutput->ConnectToPreviewMaterial(PreviewMaterial, 0);
+		}
 
 		PreviewMaterial->MaterialDomain = PreviewMaterialDomain;
 
