@@ -205,6 +205,7 @@ namespace uba
 			}
 
 			// For .exe and .dll we sometimes get relative paths so we need to expand them to full
+			#if PLATFORM_WINDOWS
 			if (path[1] != ':' && (path.EndsWith(TC(".dll")) || path.EndsWith(TC(".exe"))))
 			{
 				tchar temp[512];
@@ -216,7 +217,9 @@ namespace uba
 					return false;
 				}
 			}
-			else if (ShouldNormalize(path)) // Paths can be absolute in rsp files so we need to normalize those paths
+			else
+			#endif
+			if (ShouldNormalize(path)) // Paths can be absolute in rsp files so we need to normalize those paths
 			{
 				casKey = rootPaths.NormalizeAndHashFile(m_logger, path.data);
 				if (casKey == CasKeyZero)
@@ -986,8 +989,8 @@ namespace uba
 		auto doneGuard = MakeGuard([&]()
 			{
 				// Send done.. confirm to server
-				StackBinaryWriter<SendMaxSize> writer;
-				NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_StoreEntryDone, writer);
+				StackBinaryWriter<64> writer;
+				NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_StoreEntryDone, writer.Reset());
 				writer.Write7BitEncoded(MakeId(bucket.id));
 				writer.WriteCasKey(cmdKey);
 				writer.WriteBool(success);

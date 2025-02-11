@@ -47,7 +47,7 @@ namespace uba
 		void Flush(bool waitOnResponse = true);
 		BinaryWriter();
 
-	private:
+	protected:
 		u8* m_begin;
 		u8* m_pos;
 		u8* m_end;
@@ -57,6 +57,7 @@ namespace uba
 	struct StackBinaryWriter : BinaryWriter
 	{
 		StackBinaryWriter() : BinaryWriter(buffer, 0, Capacity) {}
+		StackBinaryWriter& Reset() { m_pos = m_begin; m_end = buffer + Capacity; return *this; }
 		u8 buffer[Capacity];
 	};
 

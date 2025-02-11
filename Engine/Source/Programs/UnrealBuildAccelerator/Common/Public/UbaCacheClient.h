@@ -71,9 +71,10 @@ namespace uba
 		struct Bucket;
 		u64 MakeId(u32 bucketId);
 
-		bool SendPathTable(Bucket& bucket, u32 requiredPathTableSize);
-		bool SendCasTable(Bucket& bucket, u32 requiredCasTableSize);
-		bool SendCacheEntry(Bucket& bucket, const RootPaths& rootPaths, const CasKey& cmdKey, const Map<u32, u32>& inputsStringToCasKey, const Map<u32, u32>& outputsStringToCasKey, const u8* logLines, u64 logLinesSize, u64& outBytesSent);
+		// No inlining because they use lots of stack space
+		UBA_NOINLINE bool SendPathTable(Bucket& bucket, u32 requiredPathTableSize);
+		UBA_NOINLINE bool SendCasTable(Bucket& bucket, u32 requiredCasTableSize);
+		UBA_NOINLINE bool SendCacheEntry(Bucket& bucket, const RootPaths& rootPaths, const CasKey& cmdKey, const Map<u32, u32>& inputsStringToCasKey, const Map<u32, u32>& outputsStringToCasKey, const u8* logLines, u64 logLinesSize, u64& outBytesSent);
 		bool FetchCasTable(Bucket& bucket, CacheStats& stats, u32 requiredCasTableOffset);
 		bool FetchFile(Bucket& bucket, const RootPaths& rootPaths, const ProcessStartInfo& info, CacheStats& cacheStats, StorageStats& storageStats, u32 casKeyOffset);
 		template<typename TableType> bool FetchCompactTable(u32 bucketId, TableType& table, u32 requiredTableOffset, u8 messageType);
