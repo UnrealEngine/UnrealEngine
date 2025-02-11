@@ -329,7 +329,6 @@ private:
  * Engine that drives the Editor.
  * Separate from UGameEngine because it may have much different functionality than desired for an instance of a game itself.
  */
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 UCLASS(config=Engine, transient, MinimalAPI)
 class UEditorEngine : public UEngine
@@ -3255,7 +3254,6 @@ public:
 	UPROPERTY()
 	uint32 bIsSimulatingInEditor:1;
 };
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 //////////////////////////////////////////////////////////////////////////
 // FActorLabelUtilities
