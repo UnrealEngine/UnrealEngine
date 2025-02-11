@@ -956,7 +956,8 @@ void FTechSoftFileParser::TraverseOccurrence(const A3DAsmProductOccurrence* Occu
 				Scale = Instance.Unit / ReferenceUnit;
 				if (!FMath::IsNearlyEqual(Scale, 1.))
 				{
-					Instance.TransformMatrix.ApplyScale(Scale);
+					// Commented as the result was discarded
+					// Instance.TransformMatrix = Instance.TransformMatrix.ApplyScale(Scale);
 				}
 			}
 
