@@ -1314,7 +1314,7 @@ private:
 	void CompareData(uint32 Offset, const void* InData, uint32 InDataSize)
 	{
 		const void* CurrentData = Data.GetData() + Offset;
-		check(FMemory::Memcmp(CurrentData, InData, InDataSize) == 0);
+		ensure(FMemory::Memcmp(CurrentData, InData, InDataSize) == 0);
 	}
 
 	void WriteLocalShaderRecord(uint32 ShaderTableOffset, uint32 RecordIndex, uint32 OffsetWithinRecord, const void* InData, uint32 InDataSize)
