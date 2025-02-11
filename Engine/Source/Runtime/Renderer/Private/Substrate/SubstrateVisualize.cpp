@@ -605,7 +605,7 @@ void AddProcessAndPrintSubstrateMaterialPropertiesPasses(FRDGBuilder& GraphBuild
 							NewLine();
 						}
 
-						if (Closure.SSSType != SSS_TYPE_INVALID || Closure.bIsThin)
+						if (Closure.SSSType != SSS_TYPE_NONE || Closure.bIsThin)
 						{
 							if (Closure.SSSType == SSS_TYPE_WRAP || Closure.SSSType == SSS_TYPE_TWO_SIDED_WRAP)
 							{

@@ -31,7 +31,7 @@ struct FSubsterateDebugClosure
 	//////////
 	// Slabs
 	int bIsTopLayer; // BSDF_GETISTOPLAYER(BSDF)
-	int SSSType; // BSDF_GETSSSTYPE(BSDF) != SSS_TYPE_INVALID
+	int SSSType; // BSDF_GETSSSTYPE(BSDF) != SSS_TYPE_NONE
 	int bIsThin; // BSDF_GETISTHIN(BSDF)
 	float LuminanceWeightR, LuminanceWeightG, LuminanceWeightB; // bHasGreyWeightV BSDF.LuminanceWeightV.x or rgb
 	float TransmittanceAboveAlongNR, TransmittanceAboveAlongNG, TransmittanceAboveAlongNB; // bHasGreyTopTrans BSDF.TransmittanceAboveAlongN.x or rgb
@@ -376,7 +376,7 @@ FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCo
 				Data.Closures[i].HazeSimpleClearCoatMode = Haziness.bSimpleClearCoat ? 1u : 0u;
 			}
 
-			if (Data.Closures[i].SSSType != SSS_TYPE_INVALID || Data.Closures[i].bIsThin)
+			if (Data.Closures[i].SSSType != SSS_TYPE_NONE || Data.Closures[i].bIsThin)
 			{
 				if (Data.Closures[i].SSSType == SSS_TYPE_WRAP || Data.Closures[i].SSSType == SSS_TYPE_TWO_SIDED_WRAP)
 				{

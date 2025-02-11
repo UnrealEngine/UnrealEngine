@@ -233,7 +233,7 @@ void ApplyDBufferData(in FSubstrateDBuffer SubstrateDBufferData, inout FSubstrat
 						BSDF.TmpMFP = BSDF.TmpMFP * SubstrateDBufferData.OneMinusCoverage_BaseColor;
 						if (SubstrateDBufferData.OneMinusCoverage_BaseColor == 0.0f)
 						{
-							BSDF_SETSSSTYPE(BSDF, SSS_TYPE_INVALID);
+							BSDF_SETSSSTYPE(BSDF, SSS_TYPE_NONE);
 						}
 					}
 				#endif

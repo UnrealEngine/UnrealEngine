@@ -15,7 +15,7 @@ struct FSubstrateOperator;
 UENUM()
 enum EMaterialSubSurfaceType : int
 {
-	MSS_None				= SSS_TYPE_INVALID 				UMETA(DisplayName="None"),
+	MSS_None				= SSS_TYPE_NONE 				UMETA(DisplayName="None"),
 	MSS_Wrap				= SSS_TYPE_WRAP 				UMETA(DisplayName="Wrap", ToolTip="Approximation using wrap-lighting. "),
 	MSS_TwoSidedWrap		= SSS_TYPE_TWO_SIDED_WRAP		UMETA(DisplayName="Two-Sided Wrap", ToolTip="Approximation using wrap-lighting and handling thin surface (e.g.: foliage)"),
 	MSS_Diffusion			= SSS_TYPE_DIFFUSION 			UMETA(DisplayName="Diffusion", ToolTip="Diffusion based sub-surface scattering"),

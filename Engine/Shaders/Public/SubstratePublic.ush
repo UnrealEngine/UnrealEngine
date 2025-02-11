@@ -78,7 +78,7 @@ FSubstrateGBuffer SubstratePublic_GetSubstrateGBufferFromFirstBSDF(uint2 PixelCo
 		SGBuffer.bIsFirstPerson		= SubstratePixelHeader.IsFirstPerson();
 
 		SGBuffer.Opacity			= 0.0f;
-		if (SubstrateSubSurfaceHeaderGetSSSType(SSSHeader) != SSS_TYPE_INVALID)
+		if (SubstrateSubSurfaceHeaderGetSSSType(SSSHeader) != SSS_TYPE_NONE)
 		{
 			SGBuffer.Opacity = SubstrateSubSurfaceHeaderGetOpacity(SSSHeader);
 		}

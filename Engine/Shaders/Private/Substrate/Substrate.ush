@@ -1490,7 +1490,7 @@ FSubstrateData InternalGetSubstrateSlabBSDF(
 	}
 	else if (!bMFPPlugged)
 	{
-		SSSType = SSS_TYPE_INVALID;
+		SSSType = SSS_TYPE_NONE;
 	}
 
 	FHaziness Haziness = InitialiseHaziness();
@@ -1786,7 +1786,7 @@ FSubstrateData GetSubstrateEyeBSDF(float3 DiffuseAlbedo, float Roughness, float 
 	EYE_F90							(SubstrateData.InlinedBSDF) = 1.0f;
 
 	const bool bHasSSS = SSSProfileId != 0;
-	BSDF_SETSSSTYPE(SubstrateData.InlinedBSDF, bHasSSS ? SSS_TYPE_DIFFUSION_PROFILE : SSS_TYPE_INVALID);
+	BSDF_SETSSSTYPE(SubstrateData.InlinedBSDF, bHasSSS ? SSS_TYPE_DIFFUSION_PROFILE : SSS_TYPE_NONE);
 #if SUBSTRATE_INLINE_SHADING
 	SubstrateData.InlinedBSDF.Coverage = 1.0f;
 #endif
@@ -2406,7 +2406,7 @@ void FSubstratePixelHeader::SubstrateConvertFromDBuffer(
 		0.f,				// SSSMFP
 		0.f,				// SSSMFPScale
 		0.f,				// SSSPhaseAniso
-		SSS_TYPE_INVALID,	// UseSSSDiffusion
+		SSS_TYPE_NONE,	// UseSSSDiffusion
 		0.f,				// Emissive
 		0.f,				// SecondRoughness
 		0.f,				// SecondRoughnessWeight
@@ -2704,7 +2704,7 @@ FSubstrateData SubstrateHorizontalMixingParameterBlending(FSubstrateData Backgro
 		if (SLAB_SSSPROFILERADIUSSCALE(ResultBSDF) == 0.0f)
 		{
 			SLAB_SSSPROFILEID(ResultBSDF) = SSS_PROFILE_ID_INVALID;
-			BSDF_SETSSSTYPE(ResultBSDF, SSS_TYPE_INVALID);
+			BSDF_SETSSSTYPE(ResultBSDF, SSS_TYPE_NONE);
 		}
 	}
 	else
@@ -2715,7 +2715,7 @@ FSubstrateData SubstrateHorizontalMixingParameterBlending(FSubstrateData Backgro
 		// We still try to disable SSS if possible: for performance and also to preserve the surface color (especially specular reflection color).
 		if (all(SLAB_SSSMFP(ResultBSDF) == 0.0f))
 		{
-			BSDF_SETSSSTYPE(ResultBSDF, SSS_TYPE_INVALID);
+			BSDF_SETSSSTYPE(ResultBSDF, SSS_TYPE_NONE);
 		}
 	}
 
@@ -3256,13 +3256,13 @@ void FSubstrateBSDF::PostProcessBSDFBeforeLighting(bool bIsSubstrateOpaqueMateri
 bool FSubstrateBSDF::HasScatteringData()
 {
 	const uint SSSType = BSDF_GETSSSTYPE(this);
-	return SSSType != SSS_TYPE_INVALID && SSSType != SSS_TYPE_SIMPLEVOLUME;
+	return SSSType != SSS_TYPE_NONE && SSSType != SSS_TYPE_SIMPLEVOLUME;
 }
 
 bool FSubstrateBSDF::HasBackScattering()
 {
 	const uint SSSType = BSDF_GETSSSTYPE(this);
-	return SSSType != SSS_TYPE_INVALID && SSSType != SSS_TYPE_SIMPLEVOLUME;
+	return SSSType != SSS_TYPE_NONE && SSSType != SSS_TYPE_SIMPLEVOLUME;
 }
 
 void FSubstrateBSDF::SubstrateBakeSpecularProfileToReflectivity(in float NoV)
@@ -3481,7 +3481,7 @@ float3 SubstrateGetBSDFSubSurfaceColor(in FSubstrateBSDF BSDF)
 	{
 	case SUBSTRATE_BSDF_TYPE_SLAB:
 	{
-		if (BSDF_GETSSSTYPE(BSDF) != SSS_TYPE_INVALID)
+		if (BSDF_GETSSSTYPE(BSDF) != SSS_TYPE_NONE)
 		{
 			const float3 Extinction = 1.0f / max(SUBSTRATE_EPSILON, SLAB_SSSMFP(BSDF) * CENTIMETER_TO_METER);
 			return ExtinctionToTransmittance(Extinction, SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM * CENTIMETER_TO_METER);
@@ -4099,7 +4099,7 @@ FSubstrateBSDF UnpackFastPathSubstrateBSDFIn(FSubstrateMaterialContainer Substra
 	BSDF_SETHASF90(OutBSDF, 0);
 	BSDF_SETHASANISOTROPY(OutBSDF, 0);
 	BSDF_SETISTOPLAYER(OutBSDF, 1);
-	BSDF_SETSSSTYPE(OutBSDF, SSS_TYPE_INVALID);
+	BSDF_SETSSSTYPE(OutBSDF, SSS_TYPE_NONE);
 	BSDF_SETHASHAZINESS(OutBSDF, 0);
 	BSDF_SETISTHIN(OutBSDF, 0);
 	BSDF_SETHASFUZZ(OutBSDF, 0);
@@ -4145,7 +4145,7 @@ FSubstrateBSDF UnpackFastWaterPathSubstrateBSDFIn(FSubstrateMaterialContainer Su
 	BSDF_SETHASF90(OutBSDF, 0);
 	BSDF_SETHASANISOTROPY(OutBSDF, 0);
 	BSDF_SETISTOPLAYER(OutBSDF, 1);
-	BSDF_SETSSSTYPE(OutBSDF, SSS_TYPE_INVALID);
+	BSDF_SETSSSTYPE(OutBSDF, SSS_TYPE_NONE);
 	BSDF_SETHASHAZINESS(OutBSDF, 0);
 	BSDF_SETISTHIN(OutBSDF, 0);
 	BSDF_SETHASFUZZ(OutBSDF, 0);
@@ -4231,7 +4231,7 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 				BSDF_SETHASF90(OutBSDF, 0);
 				BSDF_SETHASANISOTROPY(OutBSDF, 0);
 				BSDF_SETISTOPLAYER(OutBSDF, 1);
-				BSDF_SETSSSTYPE(OutBSDF, SSS_TYPE_INVALID);
+				BSDF_SETSSSTYPE(OutBSDF, SSS_TYPE_NONE);
 				BSDF_SETHASHAZINESS(OutBSDF, 1);
 				BSDF_SETISTHIN(OutBSDF, 0);
 				BSDF_SETHASFUZZ(OutBSDF, 0);
@@ -4264,7 +4264,7 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 				BSDF_SETHASF90(OutBSDF, 0);
 				BSDF_SETHASANISOTROPY(OutBSDF, 0);
 				BSDF_SETISTOPLAYER(OutBSDF, 1);
-				BSDF_SETSSSTYPE(OutBSDF, SSS_TYPE_INVALID);
+				BSDF_SETSSSTYPE(OutBSDF, SSS_TYPE_NONE);
 				BSDF_SETHASHAZINESS(OutBSDF, 0);
 				BSDF_SETISTHIN(OutBSDF, 0);
 				BSDF_SETHASFUZZ(OutBSDF, 1);
@@ -4385,7 +4385,7 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 		BSDF_SETSHAREDLOCALBASISID(OutBSDF, 0);
 		BSDF_SETHASANISOTROPY(OutBSDF, 0);
 		BSDF_SETISTOPLAYER(OutBSDF, 1);
-		BSDF_SETSSSTYPE(OutBSDF, SubstrateHeader.HasSubsurface() ? SSS_TYPE_DIFFUSION_PROFILE : SSS_TYPE_INVALID);
+		BSDF_SETSSSTYPE(OutBSDF, SubstrateHeader.HasSubsurface() ? SSS_TYPE_DIFFUSION_PROFILE : SSS_TYPE_NONE);
 	}
 	else if (SubstrateHeader.IsHair())
 	{
@@ -4445,7 +4445,7 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 			SLAB_HAZINESS(OutBSDF) = RawData >> 16; // Keeping the top 16 bits
 		}
 
-		const bool bHasSSS = BSDF_GETSSSTYPE(OutBSDF) != SSS_TYPE_INVALID;
+		const bool bHasSSS = BSDF_GETSSSTYPE(OutBSDF) != SSS_TYPE_NONE;
 		if (bHasSSS)
 		{
 			if (BSDF_GETSSSTYPE(OutBSDF) == SSS_TYPE_DIFFUSION_PROFILE)

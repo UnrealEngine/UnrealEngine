@@ -140,7 +140,7 @@ void PackSubstrateOut(
 	OpaqueRoughRefractionData = (FSubstrateOpaqueRoughRefractionData)0;
 
 	// The SSSData we accumulate to allow blending of Wrap and SubstrateDiffusion types.
-	uint SSSDataType = SSS_TYPE_INVALID;
+	uint SSSDataType = SSS_TYPE_NONE;
 	float SSSDataAniso = 0.0f;
 	float SSSDataProfileID = 0.0f;
 	float SSSDataRadiusScale = 0.0f;
@@ -231,7 +231,7 @@ void PackSubstrateOut(
 
 						TopLayerData.Material = TOP_LAYER_MATERIAL_VALID;
 
-						const bool bHasSSS = BSDF_GETSSSTYPE(BSDF) != SSS_TYPE_INVALID;
+						const bool bHasSSS = BSDF_GETSSSTYPE(BSDF) != SSS_TYPE_NONE;
 						const bool bIsSimpleVolume = BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_SIMPLEVOLUME;
 						bSubstrateSubsurfaceEnable = bSubstrateSubsurfaceEnable || (bHasSSS && BSDF.Coverage > 0.0f && !bIsSimpleVolume); // Should it be coverage>0 or any(LuminanceWeight>0) ?
 
@@ -370,7 +370,7 @@ void PackSubstrateOut(
 				{
 					OptimisedLegacyMode = SINGLE_OPTLEGACYMODE_CLEARCOAT;
 				}
-				else if ((OptimisedModeMask & SingleHasCloth) == SingleHasCloth && BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_INVALID)
+				else if ((OptimisedModeMask & SingleHasCloth) == SingleHasCloth && BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_NONE)
 				{
 					OptimisedLegacyMode = SINGLE_OPTLEGACYMODE_CLOTH;
 				}				
@@ -768,7 +768,7 @@ void PackSubstrateOut(
 								SUBSTRATE_STORE_UINT1(HazinessData << 16 | F90Data);
 							}
 
-							if (BSDF_GETSSSTYPE(BSDF) != SSS_TYPE_INVALID)
+							if (BSDF_GETSSSTYPE(BSDF) != SSS_TYPE_NONE)
 							{
 								// All SSS types store side data (SSSHeader/SSSData), apart from SIMPLEVOLUME
 								if (BSDF_GETSSSTYPE(BSDF) != SSS_TYPE_SIMPLEVOLUME)
@@ -898,7 +898,7 @@ void PackSubstrateOut(
 		FinalizeWrites(SubstrateBuffer, SubstrateAddressing);
 
 		// Now generate the final SSSData structure from the parameter blended attributes
-		if (SSSDataType != SSS_TYPE_INVALID)
+		if (SSSDataType != SSS_TYPE_NONE)
 		{
 			// All SSS types store side data (SSSHeader/SSSData), apart from SIMPLEVOLUME
 			if (SSSDataType != SSS_TYPE_SIMPLEVOLUME)

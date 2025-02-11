@@ -305,7 +305,7 @@ void Main(
 			if (!bIsEyeOrHair)
 			{
 			#if SUBSTRATE_ENABLED
-				if (SSSType != SSS_TYPE_INVALID)
+				if (SSSType != SSS_TYPE_NONE)
 				{
 					// Disble accurate SSS transmission if SSS type is no using Diffusion or Diffusion Profile
 					bHasSubsurfaceTransmission = bHasSubsurfaceTransmission && (SSSType >= SSS_TYPE_DIFFUSION);

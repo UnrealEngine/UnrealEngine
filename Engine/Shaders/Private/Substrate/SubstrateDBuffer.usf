@@ -219,14 +219,14 @@ void MainCS(
 					++RWOffset;
 				}
 
-				const bool bHasSSS = BSDF_GETSSSTYPE(BSDF) != SSS_TYPE_INVALID;
+				const bool bHasSSS = BSDF_GETSSSTYPE(BSDF) != SSS_TYPE_NONE;
 				if (bHasSSS)
 				{
 					// Disable SSS when the coverage reach one to preserve the decal color
 					SLAB_SSSMFP(BSDF) *= DBufferData.OneMinusCoverage_BaseColor;
 					if (DBufferData.OneMinusCoverage_BaseColor == 0.0f)
 					{
-						BSDF_SETSSSTYPE(BSDF, SSS_TYPE_INVALID);
+						BSDF_SETSSSTYPE(BSDF, SSS_TYPE_NONE);
 					}
 
 					if (BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_DIFFUSION_PROFILE)
@@ -330,7 +330,7 @@ void MainCS(
 				float ProfileScl= SubstrateSubSurfaceHeaderGetProfileRadiusScale(SSSDataHeader) * DBufferData.OneMinusCoverage_BaseColor;
 				uint  ProfileId = SubstrateSubSurfaceHeaderGetProfileId(SSSDataHeader);
 				SubstrateSubSurfaceHeaderSetProfile(SSSDataHeader, ProfileScl, DBufferData.OneMinusCoverage_BaseColor == 0.0f ? 0 : ProfileId);
-				// Note We cannot change the type using SubstrateSubSurfaceHeaderSetSSSType(SSSDataHeader, SSS_TYPE_INVALID);
+				// Note We cannot change the type using SubstrateSubSurfaceHeaderSetSSSType(SSSDataHeader, SSS_TYPE_NONE);
 				// Because we are stuck using the SINGLE_OPTLEGACYMODE_SSSPROFILE mode.
 				// So some SSSProfile material with decal will look difference when using deferred DBuffer instead of in shader application.
 

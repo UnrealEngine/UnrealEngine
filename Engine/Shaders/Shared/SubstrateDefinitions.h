@@ -126,7 +126,7 @@
 // 5 more remains: Also how to deal with Aniso?
 
 // Sub-surface scattering types
-#define SSS_TYPE_INVALID						(0u)
+#define SSS_TYPE_NONE							(0u)
 #define SSS_TYPE_WRAP							(1u)
 #define SSS_TYPE_TWO_SIDED_WRAP					(2u)
 #define SSS_TYPE_DIFFUSION						(3u)

@@ -75,7 +75,7 @@ FSubstrateLegacyParameters InitSubstrateLegacyParameters(FSubstratePixelFootprin
 	Out.SSSMFP = Zeros;
 	Out.SSSMFPScale = 1.f;
 	Out.SSSPhaseAniso = 0.f;
-	Out.SSSType = SSS_TYPE_INVALID;
+	Out.SSSType = SSS_TYPE_NONE;
 	Out.Emissive = Zeros;
 	Out.SecondRoughness = 0.0f;
 	Out.SecondRoughnessWeight = 0.0f;

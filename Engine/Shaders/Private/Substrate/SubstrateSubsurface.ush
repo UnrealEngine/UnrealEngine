@@ -81,7 +81,7 @@ void SubstrateSubSurfaceHeaderSetWrap(inout FSubstrateSubsurfaceHeader SSSHeader
 
 bool SubstrateSubSurfaceHeaderGetIsValid(in FSubstrateSubsurfaceHeader SSSHeader)
 {
-	return SSSHEADER_TYPE(SSSHeader) != SSS_TYPE_INVALID;
+	return SSSHEADER_TYPE(SSSHeader) != SSS_TYPE_NONE;
 }
 
 bool SubstrateSubSurfaceHeaderHasExtras(in FSubstrateSubsurfaceHeader SSSHeader)
