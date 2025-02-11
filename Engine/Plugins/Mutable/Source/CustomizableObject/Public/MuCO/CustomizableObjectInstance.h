@@ -501,26 +501,50 @@ public:
 	/** Get the current projector for the parameter with the given name. */
 	FCustomizableObjectProjector GetProjector(const FString& ParamName, int32 RangeIndex) const;
 	
-	/** Finds in IntParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
+	/** Return true if the Int Parameter exists. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	bool ContainsIntParameter(const FString& ParameterName) const;
+
+	/** Return true if the Float Parameter exists. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	bool ContainsFloatParameter(const FString& ParameterName) const;
+
+	/** Return true if the Bool Parameter exists. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	bool ContainsBoolParameter(const FString& ParameterName) const;
+
+	/** Return true if the Vector Parameter exists. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	bool ContainsVectorParameter(const FString& ParameterName) const;
+
+	/** Return true if the Projector Parameter exists. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	bool ContainsProjectorParameter(const FString& ParameterName) const;
+
+	/** Return true if the Transform Parameter exists. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	bool ContainsTransformParameter(const FString& ParameterName) const;
+
+	UE_DEPRECATED(5.6, "Use ContainsIntParameter instead")
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	int32 FindIntParameterNameIndex(const FString& ParamName) const;
 
-	/** Finds in FloatParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
+	UE_DEPRECATED(5.6, "Use ContainsFloatParameter instead")
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	int32 FindFloatParameterNameIndex(const FString& ParamName) const;
 
-	/** Finds in BoolParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
+	UE_DEPRECATED(5.6, "Use ContainsBoolParameter instead")
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	int32 FindBoolParameterNameIndex(const FString& ParamName) const;
 
-	/** Finds in VectorParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
+	UE_DEPRECATED(5.6, "Use ContainsVectorParameter instead")
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	int32 FindVectorParameterNameIndex(const FString& ParamName) const;
 
-	/** Finds in ProjectorParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
+	UE_DEPRECATED(5.6, "Use ContainsProjectorParameter instead")
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	int32 FindProjectorParameterNameIndex(const FString& ParamName) const;
-
+	
 	/** Increases the range of values of the integer with ParamName and returns the index of the new integer value, -1 otherwise.
 	  * The added value is initialized with the first integer option and is the last one of the range. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)

@@ -1855,7 +1855,7 @@ FReply FCustomizableInstanceDetails::OnProjectorSelectChanged(const FString Para
 FReply FCustomizableInstanceDetails::OnProjectorCopyTransform(const FString ParamName, const int32 RangeIndex) const
 {
 	const int32 ParameterIndexInObject = CustomInstance->GetCustomizableObject()->GetPrivate()->FindParameter(ParamName);
-	const int32 ProjectorParamIndex = CustomInstance->FindProjectorParameterNameIndex(ParamName);
+	const int32 ProjectorParamIndex = CustomInstance->GetPrivate()->FindProjectorParameterNameIndex(ParamName);
 
 	if ((ParameterIndexInObject >= 0) && (ProjectorParamIndex >= 0))
 	{
@@ -1940,7 +1940,7 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateMultidimensionalProjec
 {
 	const TSharedPtr<ICustomizableObjectInstanceEditor> Editor = GetEditorChecked();
 	const TArray<FCustomizableObjectProjectorParameterValue>& ProjectorParameters = CustomInstance->GetPrivate()->GetDescriptor().GetProjectorParameters();
-	const int32 ProjectorParamIndex = CustomInstance->FindProjectorParameterNameIndex(ParamName);
+	const int32 ProjectorParamIndex = CustomInstance->GetPrivate()->FindProjectorParameterNameIndex(ParamName);
 
 	check(ProjectorParamIndex < ProjectorParameters.Num());
 

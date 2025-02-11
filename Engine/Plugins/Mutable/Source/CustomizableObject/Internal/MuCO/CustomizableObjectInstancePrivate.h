@@ -352,6 +352,21 @@ public:
 	/** Return true if the instance is not locked and if it's compiled. */
 	bool CanUpdateInstance() const;
 
+	/** Finds in IntParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
+	int32 FindIntParameterNameIndex(const FString& ParamName) const;
+
+	/** Finds in FloatParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
+	int32 FindFloatParameterNameIndex(const FString& ParamName) const;
+
+	/** Finds in BoolParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
+	int32 FindBoolParameterNameIndex(const FString& ParamName) const;
+
+	/** Finds in VectorParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
+	int32 FindVectorParameterNameIndex(const FString& ParamName) const;
+
+	/** Finds in ProjectorParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
+	int32 FindProjectorParameterNameIndex(const FString& ParamName) const;
+	
 	UCustomizableObjectInstance* GetPublic() const;
 
 	// If any components are using this instance, they will store the min of their distances to the player here every frame for LOD purposes

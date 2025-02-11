@@ -2811,6 +2811,42 @@ FCustomizableObjectProjector UCustomizableObjectInstance::GetProjector(const FSt
 }
 
 
+bool UCustomizableObjectInstance::ContainsIntParameter(const FString& ParameterName) const
+{
+	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Int) != INDEX_NONE;
+}
+
+
+bool UCustomizableObjectInstance::ContainsFloatParameter(const FString& ParameterName) const
+{
+	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Float) != INDEX_NONE;
+}
+
+
+bool UCustomizableObjectInstance::ContainsBoolParameter(const FString& ParameterName) const
+{
+	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Bool) != INDEX_NONE;
+}
+
+
+bool UCustomizableObjectInstance::ContainsVectorParameter(const FString& ParameterName) const
+{
+	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Color) != INDEX_NONE;
+}
+
+
+bool UCustomizableObjectInstance::ContainsProjectorParameter(const FString& ParameterName) const
+{
+	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Projector) != INDEX_NONE;
+}
+
+
+bool UCustomizableObjectInstance::ContainsTransformParameter(const FString& ParameterName) const
+{
+	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Transform) != INDEX_NONE;
+}
+
+
 int32 UCustomizableObjectInstance::FindIntParameterNameIndex(const FString& ParamName) const
 {
 	return Descriptor.FindTypedParameterIndex(ParamName, EMutableParameterType::Int);
@@ -2839,6 +2875,37 @@ int32 UCustomizableObjectInstance::FindProjectorParameterNameIndex(const FString
 {
 	return Descriptor.FindTypedParameterIndex(ParamName, EMutableParameterType::Projector);
 }
+
+
+int32 UCustomizableInstancePrivate::FindIntParameterNameIndex(const FString& ParamName) const
+{
+	return GetPublic()->Descriptor.FindTypedParameterIndex(ParamName, EMutableParameterType::Int);
+}
+
+
+int32 UCustomizableInstancePrivate::FindFloatParameterNameIndex(const FString& ParamName) const
+{
+	return GetPublic()->Descriptor.FindTypedParameterIndex(ParamName, EMutableParameterType::Float);
+}
+
+
+int32 UCustomizableInstancePrivate::FindBoolParameterNameIndex(const FString& ParamName) const
+{
+	return GetPublic()->Descriptor.FindTypedParameterIndex(ParamName, EMutableParameterType::Bool);
+}
+
+
+int32 UCustomizableInstancePrivate::FindVectorParameterNameIndex(const FString& ParamName) const
+{
+	return GetPublic()->Descriptor.FindTypedParameterIndex(ParamName, EMutableParameterType::Color);
+}
+
+
+int32 UCustomizableInstancePrivate::FindProjectorParameterNameIndex(const FString& ParamName) const
+{
+	return GetPublic()->Descriptor.FindTypedParameterIndex(ParamName, EMutableParameterType::Projector);
+}
+
 
 void UCustomizableObjectInstance::SetRandomValues()
 {
