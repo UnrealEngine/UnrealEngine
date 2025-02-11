@@ -55,6 +55,11 @@ struct FChaosClothAssetSimulationClothVertexFaceSpringConstructionSet
 	/** Do not consider vertices within this N-ring of connectivity distance.*/
 	UPROPERTY(EditAnywhere, Category = "Cloth Vertex Face Spring Construction", Meta = (EditCondition = "ConstructionMethod == EChaosClothAssetClothVertexFaceSpringConstructionMethod::AllWithinRadius", EditConditionHides, ClampMin = "1", UIMax = "5"))
 	int32 DisableNeighborDistance = 2;
+
+	/** Cull zero-volume tets when doing Tetrahedralize.*/
+	UPROPERTY(EditAnywhere, Category = "Cloth Vertex Face Spring Construction", Meta = (EditCondition = "ConstructionMethod == EChaosClothAssetClothVertexFaceSpringConstructionMethod::Tetrahedralize", EditConditionHides))
+	bool bSkipZeroVolumeTets = false;
+
 };
 
 /** Node for creating vertex-face constraints and setting their simulation properties.*/
@@ -106,6 +111,7 @@ private:
 		float MaxRayLength;
 		float Radius;
 		int32 DisableNeighborDistance = 2;
+		bool bSkipZeroVolumeTets;
 	};
 	TArray<FConstructionSetData> GetConstructionSetData(UE::Dataflow::FContext& Context) const;
 
