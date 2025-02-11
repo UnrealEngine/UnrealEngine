@@ -174,6 +174,12 @@ void FRigComponentKey::Load(FArchive& Ar)
 	Ar << ElementKey;
 }
 
+bool FRigComponentKey::IsValid() const
+{
+	return Name.IsValid() && Name != NAME_None &&
+		(ElementKey.IsValid() || ElementKey == URigHierarchy::GetTopLevelComponentElementKey());
+}
+
 FString FRigComponentKey::ToPythonString() const
 {
 #if WITH_EDITOR
@@ -183,6 +189,11 @@ FString FRigComponentKey::ToPythonString() const
 #else
 	return FString();
 #endif
+}
+
+bool FRigComponentKey::IsTopLevel() const
+{
+	return ElementKey == URigHierarchy::GetTopLevelComponentElementKey();
 }
 
 ////////////////////////////////////////////////////////////////////////////////

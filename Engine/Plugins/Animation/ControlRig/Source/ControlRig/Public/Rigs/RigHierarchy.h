@@ -796,6 +796,86 @@ public:
 		return CastChecked<T>(GetComponent(InIndex));
 	}
 	
+	/**
+	 * Returns a component for a given top level name
+	 * @param InName The name of the component to retrieve.
+	 * @return The retrieved component or nullptr.
+	 */
+	const FRigBaseComponent* FindTopLevelComponent(const FName& InName) const;
+
+	/**
+	 * Returns a component for given top level name
+	 * @param InName The name of the component to retrieve.
+	 * @return The retrieved component or nullptr.
+	 */
+	FRigBaseComponent* FindTopLevelComponent(const FName& InName);
+
+	/**
+	 * Returns a component at a given index or nullptr.
+	 * @param InTopLevelComponentIndex The index of the top level component to retrieve.
+	 * @return The retrieved component or nullptr.
+	 */
+	const FRigBaseComponent* GetTopLevelComponent(int32 InTopLevelComponentIndex) const;
+
+	/**
+	 * Returns a component at a given index or nullptr.
+	 * @param InTopLevelComponentIndex The index of the top level component to retrieve.
+	 * @return The retrieved component or nullptr.
+	 */
+	FRigBaseComponent* GetTopLevelComponent(int32 InTopLevelComponentIndex);
+
+	/**
+	 * Returns a component at a given index or nullptr.
+	 * This templated method also casts to the chosen
+	 * component type but does not guarantee a valid result.
+	 * @param InTopLevelComponentIndex The index of the top level component to retrieve.
+	 * @return The retrieved component or nullptr.
+	 */
+	template<typename T>
+	const T* GetTopLevelComponent(int32 InTopLevelComponentIndex) const
+	{
+		return Cast<T>(GetTopLevelComponent(InTopLevelComponentIndex));
+	}
+
+	/**
+	 * Returns a component at a given index or nullptr.
+	 * This templated method also casts to the chosen
+	 * component type but does not guarantee a valid result.
+	 * @param InTopLevelComponentIndex The index of the top level component to retrieve.
+	 * @return The retrieved component or nullptr.
+	 */
+	template<typename T>
+	T* GetTopLevelComponent(int32 InTopLevelComponentIndex)
+	{
+		return Cast<T>(GetTopLevelComponent(InTopLevelComponentIndex));
+	}
+
+	/**
+	 * Returns a component at a given index.
+	 * This templated method also casts to the chosen
+	 * component type and checks for a the valid result.
+	 * @param InTopLevelComponentIndex The index of the top level component to retrieve.
+	 * @return The retrieved component or nullptr.
+	 */
+	template<typename T>
+	const T* GetTopLevelComponentChecked(int32 InTopLevelComponentIndex) const
+	{
+		return CastChecked<T>(GetTopLevelComponent(InTopLevelComponentIndex));
+	}
+
+	/**
+	 * Returns a component at a given index.
+	 * This templated method also casts to the chosen
+	 * component type and checks for a the valid result.
+	 * @param InTopLevelComponentIndex The index of the top level component to retrieve.
+	 * @return The retrieved component or nullptr.
+	 */
+	template<typename T>
+    T* GetTopLevelComponentChecked(int32 InTopLevelComponentIndex)
+	{
+		return CastChecked<T>(GetTopLevelComponent(InTopLevelComponentIndex));
+	}
+
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
 	int32 NumComponents(FRigElementKey InElement) const;
 
@@ -816,6 +896,26 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
 	FString GetComponentContent(FRigElementKey InElement, int32 InComponentIndex) const;
+
+	UFUNCTION(BlueprintPure, Category = URigHierarchy)
+	int32 NumTopLevelComponents() const;
+
+	UFUNCTION(BlueprintPure, Category = URigHierarchy)
+	TArray<FRigComponentKey> GetTopLevelComponentKeys() const;
+
+	UFUNCTION(BlueprintPure, Category = URigHierarchy)
+	FRigComponentKey GetTopLevelComponentKey(int32 InTopLevelComponentIndex) const;
+
+	UFUNCTION(BlueprintPure, Category = URigHierarchy)
+	FName GetTopLevelComponentName(int32 InTopLevelComponentIndex) const;
+	
+	UFUNCTION(BlueprintPure, Category = URigHierarchy)
+	UScriptStruct* GetTopLevelComponentType(int32 InTopLevelComponentIndex) const;
+
+	UFUNCTION(BlueprintPure, Category = URigHierarchy)
+	FString GetTopLevelComponentContent(int32 InTopLevelComponentIndex) const;
+
+	static const FRigElementKey& GetTopLevelComponentElementKey();
 
 private:
 	/**
@@ -4572,6 +4672,9 @@ private:
 	// to reduce memory consumption. Only elements created by MakeComponent point to
 	// the component storage.
 	TArray<FInstancedStruct> ElementComponents;
+
+	// List of top level component indices
+	TArray<int32> TopLevelComponentIndices;
 
 	// A quick-lookup cache for elements' children. Each element that has a ChildCacheIndex
 	// not equal to INDEX_NONE is an index into the offset and count cache below, which in

@@ -860,12 +860,57 @@ FRigComponentKey URigHierarchyController::AddComponent(UScriptStruct* InComponen
 
 	URigHierarchy* Hierarchy = GetHierarchy();
 	check(Hierarchy);
-	
-	FRigBaseElement* Element = Hierarchy->Find(InElement);
-	if(Element == nullptr)
+
+	FRigBaseElement* Element = nullptr;
+	if(InElement != URigHierarchy::GetTopLevelComponentElementKey())
 	{
-		ReportErrorf(TEXT("The element '%s' could not be found."), *InElement.ToString());
-		return FRigComponentKey();
+		Element = Hierarchy->Find(InElement);
+		if(Element == nullptr)
+		{
+			ReportErrorf(TEXT("The element '%s' could not be found."), *InElement.ToString());
+			return FRigComponentKey();
+		}
+	}
+
+	const FStructOnScope StructOnScope(InComponentStruct);
+	if(const FRigBaseComponent* StructMemory = reinterpret_cast<const FRigBaseComponent*>(StructOnScope.GetStructMemory()))
+	{
+		if(StructMemory->IsSingleton())
+		{
+			if(Element)
+			{
+				for(int32 Index = 0; Index < Element->NumComponents(); Index++)
+				{
+					if(const FRigBaseComponent* ExistingComponent = Element->GetComponent(Index))
+					{
+						if(ExistingComponent->GetScriptStruct() == InComponentStruct)
+						{
+							ReportErrorf(TEXT("A component of type '%s' already exists on element '%s'."), *InComponentStruct->GetName(), *InElement.ToString());
+							return FRigComponentKey();
+						}
+					}
+				}
+			}
+			else
+			{
+				for(int32 Index = 0; Index < Hierarchy->NumTopLevelComponents(); Index++)
+				{
+					if(const FRigBaseComponent* ExistingComponent = Hierarchy->GetTopLevelComponent(Index))
+					{
+						if(ExistingComponent->GetScriptStruct() == InComponentStruct)
+						{
+							ReportErrorf(TEXT("A component of type '%s' already exists at the top level."), *InComponentStruct->GetName());
+							return FRigComponentKey();
+						}
+					}
+				}
+			}
+		}
+		if(!StructMemory->CanBeAddedTo(InElement, Hierarchy))
+		{
+			ReportErrorf(TEXT("The component of type '%s' cannot be added to element '%s'."), *InComponentStruct->GetName(), *InElement.ToString());
+			return FRigComponentKey();
+		}
 	}
 
 #if WITH_EDITOR
@@ -904,6 +949,12 @@ FRigComponentKey URigHierarchyController::AddComponent(UScriptStruct* InComponen
 #endif
 
 	return NewComponent->GetKey();
+}
+
+FRigComponentKey URigHierarchyController::AddTopLevelComponent(UScriptStruct* InComponentStruct, FName InName, FString InContent, bool bSetupUndo,
+	bool bPrintPythonCommand)
+{
+	return AddComponent(InComponentStruct, InName, URigHierarchy::GetTopLevelComponentElementKey(), InContent, bSetupUndo, bPrintPythonCommand);
 }
 
 bool URigHierarchyController::RemoveComponent(FRigComponentKey InComponent, bool bSetupUndo, bool bPrintPythonCommand)

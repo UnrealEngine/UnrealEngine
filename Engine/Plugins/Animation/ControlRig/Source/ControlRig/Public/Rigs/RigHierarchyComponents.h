@@ -59,6 +59,14 @@ public:
 		bSelected = InOther.bSelected;
 		return *this;
 	}
+
+	// returns true if this component can only be added once
+	virtual bool IsSingleton() const { return false; }
+
+	// returns true if this component can be added to a given key.
+	// if you want to determine if a component can be added as a top level component
+	// you need to pass the URigHierarchy::GetTopLevelComponentElementKey() as InElementKey
+	virtual bool CanBeAddedTo(const FRigElementKey& InElementKey, const URigHierarchy* InHierarchy) const { return true; }
 	
 protected:
 
@@ -91,6 +99,10 @@ public:
 			CachedNameString = Key.Name.ToString();
 		}
 		return CachedNameString;
+	}
+	bool IsTopLevel() const
+	{
+		return Key.IsTopLevel();
 	}
 
 	virtual const FName& GetDisplayName() const { return GetFName(); }

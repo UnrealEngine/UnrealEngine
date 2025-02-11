@@ -1694,10 +1694,7 @@ public:
 		return Ar;
 	}
 
-	bool IsValid() const
-	{
-		return Name.IsValid() && Name != NAME_None && ElementKey.IsValid();
-	}
+	bool IsValid() const;
 
 	explicit operator bool() const
 	{
@@ -1764,6 +1761,8 @@ public:
 	}
 
 	FString ToPythonString() const;
+
+	bool IsTopLevel() const;
 };
 
 struct CONTROLRIG_API FRigElementKeyAndIndex
