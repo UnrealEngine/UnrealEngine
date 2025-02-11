@@ -3087,6 +3087,36 @@ void FLevelEditorActionCallbacks::SnapObjectToView_Clicked()
 	GEditor->RedrawLevelEditingViewports();
 }
 
+void FLevelEditorActionCallbacks::ViewActorReferences_Clicked()
+{
+	for (FSelectionIterator It(GEditor->GetSelectedActorIterator()); It; ++It)
+	{
+		if (AActor* Actor = Cast<AActor>(*It))
+		{
+			FAssetIdentifier AssetIdentifier(Actor->GetPackage()->GetFName());
+			FEditorDelegates::OnOpenReferenceViewer.Broadcast({ AssetIdentifier }, FReferenceViewerParams());
+			break;
+		}
+	}
+}
+
+bool FLevelEditorActionCallbacks::ViewActorReferences_CanExecute()
+{
+	TSet<FName> PackageNames;
+	for (FSelectionIterator It(GEditor->GetSelectedActorIterator()); It; ++It)
+	{
+		if (AActor* Actor = Cast<AActor>(*It))
+		{
+			PackageNames.Add(Actor->GetPackage()->GetFName());
+			if (PackageNames.Num() > 1)
+			{
+				return false;
+			}
+		}
+	}
+	return PackageNames.Num() == 1;
+}
+
 void FLevelEditorActionCallbacks::CopyActorFilePathtoClipboard_Clicked()
 {
 	TStringBuilder<1024> Result;
@@ -3992,6 +4022,7 @@ void FLevelEditorCommands::RegisterCommands()
 	UI_COMMAND( SnapObjectToCamera, "Move Object to Camera", "Move the selected object to match the location and rotation of the current camera.", EUserInterfaceActionType::Button, FInputChord() );
 
 	UI_COMMAND(CopyActorFilePathtoClipboard, "Copy Selected Actor(s) File Path", "Copy the file path of the selected actors", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(OpenActorInReferenceViewer, "Open Actor in Reference Viewer...", "Launches the reference viewer showing the selected actor references", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Shift | EModifierKey::Alt, EKeys::R));
 	UI_COMMAND(SaveActor, "Save Selected Actor(s)", "Save the selected actors", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ShowActorHistory, "Show Actor History", "Shows the history of the file containing the actor.", EUserInterfaceActionType::Button, FInputChord());	
 

@@ -145,6 +145,9 @@ public:
 	/** Copy the file path where the actor is saved. */
 	TSharedPtr< FUICommandInfo > CopyActorFilePathtoClipboard;
 
+	/** Opens the reference viewer for the selected actor. */
+	TSharedPtr< FUICommandInfo > OpenActorInReferenceViewer;
+
 	/** Save the selected actor. */
 	TSharedPtr< FUICommandInfo > SaveActor;
 
@@ -1357,6 +1360,17 @@ public:
 	* Copy the file path where the actor is saved.
 	*/
 	static void CopyActorFilePathtoClipboard_Clicked();
+
+	/**
+	* Opens the reference viewer for the selected actor.
+	*/
+	static void ViewActorReferences_Clicked();
+
+	/**
+	 * Checks whether OpenActorInReferenceViewer can be executed on the selected actor.
+	 * @return 	True if OpenActorInReferenceViewer can be executed on the selected actor.
+	 */
+	static bool ViewActorReferences_CanExecute();
 
 	/**
 	* Save the actor.

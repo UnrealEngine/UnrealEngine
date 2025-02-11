@@ -769,6 +769,12 @@ void FLevelEditorModule::BindGlobalLevelEditorCommands()
 		);
 
 	ActionList.MapAction(
+		Commands.OpenActorInReferenceViewer,
+		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::ViewActorReferences_Clicked),
+		FCanExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::ViewActorReferences_CanExecute)
+	);
+
+	ActionList.MapAction(
 		Commands.SaveActor,
 		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::SaveActor_Clicked),
 		FCanExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::SaveActor_CanExecute)
