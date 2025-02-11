@@ -7,6 +7,7 @@
 #include "DetailPoseModelEditorStyle.h"
 #include "DetailPoseModelEditorActor.h"
 #include "DetailPoseModelVizSettings.h"
+#include "DetailPoseTrainingModel.h"
 #include "MLDeformerComponent.h"
 #include "MLDeformerGeomCacheActor.h"
 #include "MLDeformerGeomCacheSampler.h"
@@ -442,6 +443,11 @@ namespace UE::DetailPoseModel
 		const bool bIsVisible = bShowTestData && VizSettings->GetDrawDetailPose() && DetailPoseActor->HasVisualMesh() && bInDefaultMode;
 
 		DetailPoseActor->SetVisibility(bIsVisible);
+	}
+
+	ETrainingResult FDetailPoseEditorModel::Train()
+	{
+		return TrainModel<UDetailPoseTrainingModel>(this);
 	}
 }	// namespace UE::DetailPoseModel
 

@@ -39,6 +39,7 @@ namespace UE::DetailPoseModel
 		void CreateActors(const TSharedRef<IPersonaPreviewScene>& InPersonaPreviewScene) override final;
 		void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override final;
 		void UpdateActorVisibility() override final;
+		ETrainingResult Train() override final;
 		// ~END FMLDeformerEditorModel overrides.
 
 		// FMLDeformerMorphModelEditorModel overrides.

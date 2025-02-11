@@ -1305,7 +1305,7 @@ namespace UE::MLDeformer
 	{
 		// Find class, which will include our Python class, generated from the python script.
 		TArray<UClass*> TrainingModels;
-		GetDerivedClasses(TrainingModelClass::StaticClass(), TrainingModels);
+		GetDerivedClasses(TrainingModelClass::StaticClass(), TrainingModels, false);
 		if (TrainingModels.IsEmpty())
 		{
 			// We didn't define a derived class in Python.
