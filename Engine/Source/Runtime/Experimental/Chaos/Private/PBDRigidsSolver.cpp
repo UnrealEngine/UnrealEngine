@@ -38,7 +38,6 @@
 #include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ChaosLog.h"
-#include "Physics/Experimental/PhysScene_Chaos.h"
 
 //PRAGMA_DISABLE_OPTIMIZATION
 

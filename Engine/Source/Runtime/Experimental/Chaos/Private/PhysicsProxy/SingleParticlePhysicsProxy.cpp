@@ -17,7 +17,6 @@
 #include "Chaos/PullPhysicsDataImp.h"
 #include "RewindData.h"
 #include "Chaos/DebugDrawQueue.h"
-#include "Physics/Experimental/PhysScene_Chaos.h"
 
 namespace Chaos
 {

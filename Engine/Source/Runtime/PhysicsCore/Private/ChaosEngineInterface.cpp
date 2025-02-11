@@ -12,7 +12,6 @@
 #include "Chaos/Serialization/SerializationUtils.h"
 #include "Chaos/Serialization/SerializedDataBuffer.h"
 #include "Chaos/Serialization/SolverSerializer.h"
-#include "Physics/Experimental/PhysInterface_Chaos.h"
 
 FPhysicsDelegatesCore::FOnUpdatePhysXMaterial FPhysicsDelegatesCore::OnUpdatePhysXMaterial;
 
