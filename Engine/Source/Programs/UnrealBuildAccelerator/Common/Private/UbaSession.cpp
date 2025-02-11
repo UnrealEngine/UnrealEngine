@@ -1801,7 +1801,7 @@ namespace uba
 			u8 id = reader.ReadByte();
 			reader.SkipString();
 			StringBuffer<> rootPath;
-			reader.ReadString(rootPath.Clear());
+			reader.ReadString(rootPath);
 			if (!out.RegisterRoot(m_logger, rootPath.data, true, id))
 				return false;
 		}
@@ -2413,7 +2413,7 @@ namespace uba
 				writtenFile.name = msgName;
 				FileMappingHandle mappingHandle;
 				if (msg.mappingHandle.IsValid())
-					if (!DuplicateFileMapping(m_logger, msg.process.m_nativeProcessHandle, msg.mappingHandle, GetCurrentProcessHandle(), mappingHandle, FILE_MAP_READ, false, 0, msgName))
+					if (!DuplicateFileMapping(m_logger, msg.process.m_nativeProcessHandle, msg.mappingHandle, GetCurrentProcessHandle(), mappingHandle, FILE_MAP_READ, false, DUPLICATE_SAME_ACCESS, msgName))
 						return m_logger.Error(TC("Failed to duplicate file mapping handle for %s"), name);
 
 				writtenFile.key = key;
@@ -2584,6 +2584,69 @@ namespace uba
 
 			if (ShouldWriteToDisk(file.name))
 			{
+				auto& rules = *process.m_startInfo.rules;
+				RootsHandle rootsHandle = process.GetStartInfo().rootsHandle;
+
+				bool storeCompressed = m_storeObjFilesCompressed && rules.StoreFileCompressed(file.name);
+				bool shouldDevirtualize = false;
+				bool escapeSpaces = false;
+				if (!storeCompressed)
+					shouldDevirtualize = HasVfs(rootsHandle) && rules.ShouldDevirtualizeFile(file.name, escapeSpaces);
+
+#if UBA_ENABLE_ON_DISK_FILE_MAPPINGS
+				if (!storeCompressed && !shouldDevirtualize && file.mappingHandle.fh)
+				{
+					bool success = true;
+					SetFilePointerEx(file.mappingHandle.fh, ToLargeInteger(file.mappingWritten), NULL, FILE_BEGIN);
+					::SetEndOfFile(file.mappingHandle.fh);
+
+					if (false)
+					{
+						TrackWorkScope work(*m_workManager, AsView(TC("Flush")));
+						work.AddHint(file.name);
+						FlushFileBuffers(file.mappingHandle.fh);
+					}
+
+					if (true)
+					{
+						FILE_DISPOSITION_INFO info;
+						info.DeleteFile = false;
+						if (!::SetFileInformationByHandle(file.mappingHandle.fh, FileDispositionInfo, &info, sizeof(info)))
+							m_logger.Warning(TC("Failed to remove delete-on-close"));
+					}
+
+					if (false)
+					{
+						StringBuffer<> name2;
+						name2.Append(TC("\\??\\")).Append(file.name);
+
+						u8 buffer[2048];
+						auto& info = *(FILE_RENAME_INFO*)buffer;;
+						info.ReplaceIfExists = true;
+						info.RootDirectory = 0;
+						info.FileNameLength = u32(name2.count*sizeof(tchar));
+						info.Flags = FILE_RENAME_FLAG_POSIX_SEMANTICS;
+						memcpy(info.FileName, name2.data, info.FileNameLength+sizeof(tchar));
+						TrackWorkScope work(*m_workManager, AsView(TC("Rename")));
+						work.AddHint(file.name);
+						success = SetFileInformationByHandle(file.mappingHandle.fh, FileRenameInfo, &info, sizeof(buffer));
+					}
+
+					if (success)
+					{
+						{
+							TrackWorkScope work(*m_workManager, AsView(TC("CloseFileMapping")));
+							work.AddHint(file.name);
+							CloseFileMapping(m_logger, file.mappingHandle, file.name.c_str());
+						}
+						file.mappingHandle = {};
+						m_storage.InvalidateCachedFileInfo(file.key);
+						return true;
+					}
+					m_logger.Warning(TC("SetFileInformationByHandle failed %s (%s)"), file.name.c_str(), LastErrorToText().data);
+				}
+#endif
+
 				// This is to kill I/O when writing lots of pdb/dlls in parallel
 				#if PLATFORM_WINDOWS
 				constexpr u32 bottleneckMax = 32;
@@ -2606,9 +2669,7 @@ namespace uba
 
 				auto memClose = MakeGuard([&](){ UnmapViewOfFile(m_logger, mem, fileSize, file.name.c_str()); });
 
-				auto& rules = *process.m_startInfo.rules;
-
-				if (m_storeObjFilesCompressed && rules.StoreFileCompressed(file.name))
+				if (storeCompressed)
 				{
 					Storage::WriteResult res;
 					CompressedObjFileHeader header { CalculateCasKey(mem, fileSize, true, m_workManager, file.name.c_str()) };
@@ -2622,9 +2683,7 @@ namespace uba
 				{
 					FileAccessor destinationFile(m_logger, file.name.c_str());
 
-					RootsHandle rootsHandle = process.GetStartInfo().rootsHandle;
-					bool escapeSpaces;
-					if (HasVfs(rootsHandle) && rules.ShouldDevirtualizeFile(file.name, escapeSpaces))
+					if (shouldDevirtualize)
 					{
 						// Need to turn paths back into local paths
 
@@ -2697,7 +2756,7 @@ namespace uba
 				m_workManager->AddWork([mh = file.mappingHandle, n = file.name, this](const WorkContext&)
 					{
 						CloseFileMapping(m_logger, mh, n.c_str());
-					}, 1, TC("ClosFileMapping"));
+					}, 1, TC("CloseFileMapping"));
 			}
 			else
 			{

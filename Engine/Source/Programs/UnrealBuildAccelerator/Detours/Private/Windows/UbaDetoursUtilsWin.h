@@ -61,9 +61,9 @@ namespace uba
 	struct MemoryFile
 	{
 		MemoryFile(u8* data = nullptr, bool localOnly = true);
-		MemoryFile(bool localOnly, u64 reserveSize_, bool isThrowAway_ = false);
+		MemoryFile(bool localOnly, u64 reserveSize_, bool isThrowAway_ = false, const tchar* fileName = nullptr);
 
-		void Reserve(u64 reserveSize_);
+		void Reserve(u64 reserveSize_, const tchar* fileName = nullptr);
 		void Unreserve();
 		void Write(struct DetouredHandle& handle, LPCVOID lpBuffer, u64 nNumberOfBytesToWrite);
 		void EnsureCommitted(const struct DetouredHandle& handle, u64 size);

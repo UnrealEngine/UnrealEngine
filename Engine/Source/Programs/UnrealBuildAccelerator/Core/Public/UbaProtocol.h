@@ -56,6 +56,8 @@ namespace uba
 	inline constexpr u32 DirTableMemSize = 128 * 1024 * 1024;
 }
 
+#define UBA_ENABLE_ON_DISK_FILE_MAPPINGS 0
+
 // Currently only used for detoured process
 #if UBA_DEBUG
 #define UBA_DEBUG_LOG_ENABLED 1

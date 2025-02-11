@@ -25,6 +25,8 @@
 #include <malloc.h>
 
 NTSTATUS NtCopyFileChunk(HANDLE Source, HANDLE Dest, HANDLE Event, PIO_STATUS_BLOCK IoStatusBlock, ULONG Length, PULONG SourceOffset, PULONG DestOffset, PULONG SourceKey, PULONG DestKey, ULONG Flags) { return 0; }
+#define NtCurrentProcess() ((HANDLE)-1)
+
 #define DETOURED_FUNCTION(Func) decltype(Func)* True_##Func = ::Func; 
 DETOURED_FUNCTIONS
 DETOURED_FUNCTIONS_MEMORY
@@ -110,6 +112,7 @@ DETOURED_FUNCTIONS_MEMORY_NON_WINE
 bool g_isDetachedProcess;
 bool g_isRunningWine;
 int g_uiLanguage;
+u32 g_processId;
 
 StringBuffer<256> g_exeDir;
 
@@ -251,15 +254,15 @@ MemoryFile::MemoryFile(u8* data, bool localOnly)
 {
 }
 
-MemoryFile::MemoryFile(bool localOnly, u64 reserveSize_, bool isThrowAway_)
+MemoryFile::MemoryFile(bool localOnly, u64 reserveSize_, bool isThrowAway_, const tchar* fileName)
 :	isLocalOnly(localOnly)
 ,	isThrowAway(isThrowAway_)
 {
 	if (!isThrowAway)
-		Reserve(reserveSize_);
+		Reserve(reserveSize_, fileName);
 }
 
-void MemoryFile::Reserve(u64 reserveSize_)
+void MemoryFile::Reserve(u64 reserveSize_, const tchar* fileName)
 {
 	UBA_ASSERT(!isThrowAway);
 	reserveSize = reserveSize_;
@@ -270,6 +273,50 @@ void MemoryFile::Reserve(u64 reserveSize_)
 			FatalError(1354, L"VirtualAlloc failed trying to reserve %llu. (Error code: %u)", reserveSize, GetLastError());
 		mappedSize = reserveSize;
 	}
+#if UBA_ENABLE_ON_DISK_FILE_MAPPINGS
+	else if (fileName && !g_runningRemote)
+	{
+		StringBuffer<> tempFileName;
+		tempFileName.Appendf(L"\\??\\").Append(fileName);
+		if (false)
+			tempFileName.Append(L".uba.tmp");
+
+		UNICODE_STRING us;
+		us.Length = USHORT(tempFileName.count*sizeof(tchar));
+		us.MaximumLength = us.Length;
+		us.Buffer = tempFileName.data;
+
+		SuppressDetourScope _;
+		{
+			TimerScope ts(g_kernelStats.createFile);
+			OBJECT_ATTRIBUTES oa;
+			InitializeObjectAttributes(&oa, &us, OBJ_CASE_INSENSITIVE, NULL, NULL);
+			IO_STATUS_BLOCK iosb;
+			ACCESS_MASK desiredAccess = GENERIC_READ | GENERIC_WRITE | DELETE | SYNCHRONIZE | FILE_WRITE_ATTRIBUTES;
+			ULONG shareAccess = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+			ULONG createOptions = FILE_SYNCHRONOUS_IO_NONALERT;// | FILE_DELETE_ON_CLOSE;
+			NTSTATUS status = ZwCreateFile(&mappingHandle.fh, desiredAccess, &oa, &iosb, 0, FILE_ATTRIBUTE_NORMAL, shareAccess, FILE_OVERWRITE_IF, createOptions, 0, 0);
+			if (status != STATUS_SUCCESS)
+				FatalError(1347, L"ZwCreateFile failed to create %s. (Error code: 0x%x)", us.Buffer, status);
+		}
+		FILE_DISPOSITION_INFO info;
+		info.DeleteFile = true;
+		if (!::SetFileInformationByHandle(mappingHandle.fh, FileDispositionInfo, &info, sizeof(info)))
+			FatalError(1347, L"SetFileInformationByHandle failed to set delete-on-close on %s. (Error code: 0x%x)", us.Buffer, GetLastError());
+		{
+			TimerScope ts(g_kernelStats.createFileMapping);
+			LARGE_INTEGER liMaxSize; liMaxSize.QuadPart = 2;
+			NTSTATUS status = ZwCreateSection(&mappingHandle.mh, SECTION_ALL_ACCESS, 0, &liMaxSize, PAGE_READWRITE, SEC_COMMIT, mappingHandle.fh);
+			if (status != STATUS_SUCCESS)
+				FatalError(1348, L"NtCreateSection failed to reserve %llu. (Error code: 0x%x)", reserveSize, status);
+		}
+		TimerScope ts(g_kernelStats.mapViewOfFile);
+		NTSTATUS status = ZwMapViewOfSection(mappingHandle.mh, NtCurrentProcess(), (void**)&baseAddress, 0, 0, NULL, &reserveSize, 2, MEM_RESERVE, PAGE_READWRITE);
+		if (status != STATUS_SUCCESS)
+			FatalError(1348, L"ZwMapViewOfSection failed trying to reserve %llu. (Error code: 0x%x)", reserveSize, status);
+		mappedSize = reserveSize;
+	}
+#endif
 	else
 	{
 		HANDLE handle;
@@ -298,8 +345,7 @@ void MemoryFile::Unreserve()
 	{
 		True_UnmapViewOfFile(baseAddress);
 		CloseHandle(mappingHandle.mh);
-		UBA_ASSERT(!mappingHandle.fh);
-		mappingHandle.mh = 0;
+		mappingHandle.mh = nullptr;
 	}
 	baseAddress = nullptr;
 	committedSize = 0;
@@ -354,14 +400,29 @@ void MemoryFile::EnsureCommitted(const DetouredHandle& handle, u64 size)
 			Remap(handle, size);
 	}
 
-	u64 toCommit = Min(reserveSize, AlignUp(size - committedSize, g_pageSize));
-	if (!VirtualAlloc(baseAddress + committedSize, toCommit, MEM_COMMIT, PAGE_READWRITE))
-		FatalError(1347, L"Failed to ensure virtual memory for %ls. MappedSize: %llu, CommittedSize: %llu RequestedSize: %llu. (%u)", HandleToName(handle), mappedSize, committedSize, size, GetLastError());
-	committedSize += toCommit;
+#if UBA_ENABLE_ON_DISK_FILE_MAPPINGS
+	if (mappingHandle.fh)
+	{
+		if (!committedSize)
+			committedSize = size;
+		else
+			committedSize = Min(reserveSize, Max(size, committedSize * 2));
+		auto lg = ToLargeInteger(committedSize);
+		NtExtendSection(mappingHandle.mh, &lg);
+	}
+	else
+#endif
+	{
+		u64 toCommit = Min(reserveSize, AlignUp(size - committedSize, g_pageSize));
+		if (!VirtualAlloc(baseAddress + committedSize, toCommit, MEM_COMMIT, PAGE_READWRITE))
+			FatalError(1347, L"Failed to ensure virtual memory for %ls. MappedSize: %llu, CommittedSize: %llu RequestedSize: %llu. (%u)", HandleToName(handle), mappedSize, committedSize, size, GetLastError());
+		committedSize += toCommit;
+	}
 }
 
 void MemoryFile::Remap(const DetouredHandle& handle, u64 size)
 {
+	UBA_ASSERT(!mappingHandle.fh);
 	True_UnmapViewOfFile(baseAddress);
 	mappedSize = Min(reserveSize, AlignUp(Max(size, mappedSize * 4), g_pageSize));
 	TimerScope ts(g_kernelStats.mapViewOfFile);
@@ -528,7 +589,7 @@ void CloseCaches()
 		{
 			UnmapViewOfFile(info.memoryFile->baseAddress);
 			CloseHandle(info.memoryFile->mappingHandle.mh);
-			UBA_ASSERT(!info.memoryFile->mappingHandle.fh);
+			CloseHandle(info.memoryFile->mappingHandle.fh);
 		}
 		//if (info.memoryFile && info.memoryFile != &g_emptyMemoryFile)
 		//	delete info.memoryFile;
@@ -894,6 +955,8 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		g_stdHandle[1] = makeDetouredHandle(new DetouredHandle(HandleType_StdOut)); // STD_OUT
 		g_stdHandle[2] = makeDetouredHandle(new DetouredHandle(HandleType_StdIn)); // STD_IN
 	}
+
+	g_processId = payload.processId;
 
 	if (payload.trackInputs)
 		g_trackInputsMem = (u8*)g_memoryBlock.Allocate(TrackInputsMemCapacity, 1, L"TrackInputs");
