@@ -52,9 +52,11 @@ void UHoldoutCompositeSubsystem::Initialize(FSubsystemCollectionBase& Collection
 	Super::Initialize(Collection);
 
 	UWorld* World = GetWorld();
-	check(IsValid(World));
 
-	HoldoutCompositeViewExtension = FSceneViewExtensions::NewExtension<FHoldoutCompositeSceneViewExtension>(World);
+	if (IsValid(World))
+	{
+		HoldoutCompositeViewExtension = FSceneViewExtensions::NewExtension<FHoldoutCompositeSceneViewExtension>(World);
+	}
 }
 
 void UHoldoutCompositeSubsystem::Deinitialize()
