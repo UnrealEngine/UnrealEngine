@@ -1504,6 +1504,9 @@ private:
 	/** Has this widget been initialized by its class yet? */
 	uint8 bInitialized : 1;
 
+	/** Has this widget been preconstructed and we need to call PreConstruct on new extension. */
+	uint8 bAreExtensionsPreConstructed : 1;
+	
 	/** Has this widget been constructed and we need to call Construct on new extension. */
 	uint8 bAreExtensionsConstructed : 1;
 
