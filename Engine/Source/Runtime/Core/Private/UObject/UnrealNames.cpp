@@ -2000,6 +2000,7 @@ uint32 FNamePool::NumSlots() const
 }
 
 #if UE_TRACE_ENABLED
+UE_AUTORTFM_ALWAYS_OPEN
 UE::Trace::FEventRef32 FNamePool::Trace(const FNameEntryId& EntryId)
 {
 	const FNameEntryHandle Handle(EntryId);

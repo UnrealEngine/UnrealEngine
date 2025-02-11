@@ -286,6 +286,15 @@ TEST_CASE("UECore.FName")
 			REQUIRE(42 == Name.GetNumber());
 		}
 	}
+
+	SECTION("TraceName")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			FName Name(TEXT("WOWWEE"), 42);
+			FName::TraceName(Name);
+		});
+	}
 }
 
 TEST_CASE("UECore.STATIC_FUNCTION_FNAME")
