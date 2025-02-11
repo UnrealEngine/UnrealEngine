@@ -137,7 +137,7 @@ public:
 	bool Tick(int32 WaitTimeMs, uint32 MaxKiBPerSecond);
 	bool Tick() { return Tick(-1, 0); }
 
-	void UpdateConnection(const FOnDemandHostGroup& HostGroup);
+	void UpdateConnections();
 
 private:
 	using FHttpConnectionPools = TArray<TUniquePtr<HTTP::FConnectionPool>, TInlineAllocator<4>>;

@@ -473,17 +473,21 @@ bool FMultiEndpointHttpClient::Tick(int32 WaitTimeMs, uint32 MaxKiBPerSecond)
 	return bIsIdle == false;
 }
 
-void FMultiEndpointHttpClient::UpdateConnection(const FOnDemandHostGroup& HostGroup)
+void FMultiEndpointHttpClient::UpdateConnections()
 {
-	if (FConnection* Connection = FindConnection(HostGroup))
+	UE_CHECK_THREADSAFETY(FMultiEndpointHttpClient::UpdateConnections);
+
+	for (TUniquePtr<FConnection>& Connection : Connections)
 	{
-		Connection->CurrentHost = HostGroup.PrimaryHostIndex();
+		check(Connection.IsValid());
+
+		Connection->CurrentHost = Connection->HostGroup.PrimaryHostIndex();
 
 		if (Connection->CurrentHost != INDEX_NONE)
 		{
 			if (Connection->Pools[Connection->CurrentHost].IsValid() == false)
 			{
-				Connection->Pools[Connection->CurrentHost] = CreateConnection(HostGroup.PrimaryHost());
+				Connection->Pools[Connection->CurrentHost] = CreateConnection(Connection->HostGroup.PrimaryHost());
 			}
 		}
 	}
