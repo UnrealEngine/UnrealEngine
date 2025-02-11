@@ -217,6 +217,9 @@ struct FSceneTexturesConfig
     // True if we require an alpha channel for scene color
     bool bRequiresAlphaChannel = false;
 
+	// (Mobile XR) Number of render target layers in mobile multi view.
+	uint32 MobileMultiViewRenderTargetNumLayers = 2;
+
 private:
 	static ENGINE_API FSceneTexturesConfig GlobalInstance;
 };

@@ -706,6 +706,21 @@ struct FRDGTextureDesc : public FRHITextureDesc
 		return FRDGTextureDesc(ETextureDimension::TextureCubeArray, Flags, Format, ClearValue, { (int32)Size, (int32)Size }, Depth, ArraySize, NumMips, NumSamples, ExtData);
 	}
 
+	static FRDGTextureDesc CreateRenderTargetTextureDesc(
+		FIntPoint Size, EPixelFormat Format
+		, FClearValueBinding ClearValue
+		, ETextureCreateFlags Flags
+		, const bool bRequireMultiView
+		, uint16 MobileMultiViewRenderTargetNumLayers = 2)
+	{
+		if (bRequireMultiView)
+		{
+			return FRDGTextureDesc::Create2DArray(Size, Format, ClearValue, Flags, MobileMultiViewRenderTargetNumLayers);
+		}
+
+		return FRDGTextureDesc::Create2D(Size, Format, ClearValue, Flags);
+	}
+
 	FRDGTextureDesc() = default;
 	FRDGTextureDesc(
 		ETextureDimension   InDimension
