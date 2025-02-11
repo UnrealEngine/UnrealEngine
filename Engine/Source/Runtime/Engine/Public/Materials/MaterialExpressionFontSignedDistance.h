@@ -3,11 +3,11 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
-#include "Materials/MaterialExpressionExternalCodeBase.h"
+#include "Materials/MaterialExpression.h"
 #include "MaterialExpressionFontSignedDistance.generated.h"
 
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
-class UMaterialExpressionFontSignedDistance : public UMaterialExpressionExternalCodeBase
+class UMaterialExpressionFontSignedDistance : public UMaterialExpression
 {
 	GENERATED_UCLASS_BODY()
 
