@@ -325,7 +325,7 @@ UObject* ULevelVariantSets::GetDirectorInstance(UObject* WorldContext)
 
 	TargetDirector->GetOnDestroy().AddLambda([this](ULevelVariantSetsFunctionDirector* Director)
 	{
-		if (this != nullptr && this->IsValidLowLevel() && IsValidChecked(this) && !this->IsUnreachable())
+		if (this->IsValidLowLevel() && IsValidChecked(this) && !this->IsUnreachable())
 		{
 			HandleDirectorDestroyed(Director);
 		}

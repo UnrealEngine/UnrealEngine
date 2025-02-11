@@ -37,7 +37,9 @@ UObject* FGCObjectInfo::TryResolveObject()
 
 void FGCObjectInfo::GetPathName(FStringBuilderBase& ResultString) const
 {
-	if (this != nullptr)
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (IsThisNull(this, "FGCObjectInfo::GetPathName"))
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		if (Outer)
 		{

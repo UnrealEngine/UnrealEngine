@@ -1076,7 +1076,9 @@ void UObject::FinishDestroy()
 FString UObject::GetDetailedInfo() const
 {
 	FString Result;  
-	if( this != nullptr )
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (IsThisNull(this, "UObject::GetDetailedInfo"))
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		Result = GetDetailedInfoInternal();
 	}
@@ -2123,7 +2125,10 @@ bool UObject::CanCheckDefaultSubObjects(bool bForceCheck, bool& bResult) const
 {
 	bool bCanCheck = true;
 	bResult = true;
-	if (this == nullptr)
+	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (!IsThisNull(this, "UObject::CanCheckDefaultSubObjects"))
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		bResult = false; // these aren't in a suitable spot in their lifetime for testing
 		bCanCheck = false;

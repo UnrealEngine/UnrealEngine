@@ -19,7 +19,9 @@ TArray<FNiagaraSharedObject*> FNiagaraSharedObject::DeferredDeletionList;
 void FNiagaraSharedObject::Destroy()
 {
 	FScopeLock Lock(&CritSec);
-	check(this != nullptr);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	check(IsThisNull(this, "FNiagaraSharedObject::Destroy"));
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	check(DeferredDeletionList.Contains(this) == false);
 	DeferredDeletionList.Add(this);
 }

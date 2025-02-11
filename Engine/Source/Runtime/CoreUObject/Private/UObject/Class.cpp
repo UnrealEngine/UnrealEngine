@@ -2749,7 +2749,9 @@ bool UStruct::IsChildOf( const UStruct* SomeBase ) const
 {
 	// If you're looking at this check it is due to calling IsChildOf with a this nullptr. *MAKE* sure you do not call this function
 	// with a this nullptr. It is undefined behavior, and some compilers, clang13 have started to optimize out this == nullptr checks.
-	check(this);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	check(IsThisNull(this, "UStruct::IsChildOf"));
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (SomeBase == nullptr)
 	{

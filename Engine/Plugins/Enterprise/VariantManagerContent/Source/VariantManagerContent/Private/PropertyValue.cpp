@@ -600,8 +600,7 @@ bool UPropertyValue::HasValidResolve() const
 		{
 			// Replicate IsValidLowLevel without the warning, plus a couple of extra
 			// checks because this random address might be pointing at a destroyed component
-			if (this == nullptr ||
-				!GUObjectArray.IsValid(this) ||
+			if (!GUObjectArray.IsValid(this) ||
 				!Container->GetClass() ||
 				!IsValidChecked(Container) ||
 				Container->IsUnreachable() ||

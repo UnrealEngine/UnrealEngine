@@ -498,7 +498,9 @@ bool FField::IsNative() const
 
 bool FField::IsValidLowLevel() const
 {
-	return this != nullptr;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return IsThisNull(this, "FField::IsValidLowLevel");
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool FField::IsIn(const UObject* InOwner) const

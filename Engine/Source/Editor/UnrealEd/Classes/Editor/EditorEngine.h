@@ -3192,7 +3192,9 @@ public:
 	 */
 	UEditorSubsystem* GetEditorSubsystemBase(TSubclassOf<UEditorSubsystem> SubsystemClass) const
 	{
-		checkSlow(this != nullptr);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		checkSlow(IsThisNull(this, "UEditorEngine::GetEditorSubsystemBase"));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return EditorSubsystemCollection.GetSubsystem<UEditorSubsystem>(SubsystemClass);
 	}
 
@@ -3202,7 +3204,9 @@ public:
 	template <typename TSubsystemClass>
 	TSubsystemClass* GetEditorSubsystem() const
 	{
-		checkSlow(this != nullptr);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		checkSlow(IsThisNull(this, "UEditorEngine::GetEditorSubsystem"));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return EditorSubsystemCollection.GetSubsystem<TSubsystemClass>(TSubsystemClass::StaticClass());
 	}
 

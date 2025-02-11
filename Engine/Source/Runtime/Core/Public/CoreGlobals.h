@@ -828,3 +828,19 @@ bool CORE_API IsRunningCookOnTheFly();
 namespace UE {
 	bool CORE_API IsUsingZenPakFileStreaming();
 }
+
+/* Used to wrap around null checks with `this` which should be optimized out when not using -fno-delete-null-pointer-checks.
+ * The aim is to give the opportunity to the client code to fix any potential causes of `this` being null and stop relying
+ * on undefined behavior.
+ */
+UE_DEPRECATED(5.6, "IsThisNull has been deprecated.")
+FORCENOINLINE static bool IsThisNull(const void* This, const ANSICHAR* Function)
+{
+	if (This)
+	{
+		return true;
+	}
+
+	UE_LOG(LogCore, Warning, TEXT("'%hs' was called with a null 'this' pointer - this is no longer supported."), Function);
+	return false;
+}
