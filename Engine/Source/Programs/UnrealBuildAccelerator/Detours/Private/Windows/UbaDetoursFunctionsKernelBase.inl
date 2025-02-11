@@ -2272,6 +2272,9 @@ BOOL Detoured_SetFileInformationByHandle(HANDLE hFile, FILE_INFO_BY_HANDLE_CLASS
 	}
 
 	auto& dh = asDetouredHandle(hFile);
+	FileObject& fo = *dh.fileObject;
+	FileInfo& fi = *fo.fileInfo;
+
 	if (FileInformationClass == FileRenameInfo)
 	{
 		DEBUG_LOG_TRUE(L"SetFileInformationByHandle", L"%llu (FileRenameInfo)", uintptr_t(hFile));
@@ -2290,29 +2293,48 @@ BOOL Detoured_SetFileInformationByHandle(HANDLE hFile, FILE_INFO_BY_HANDLE_CLASS
 		if (info.DeleteFileW)
 		{
 			DEBUG_LOG_DETOURED(L"SetFileInformationByHandle", L"File is set to be deleted on close (%ls)", HandleToName(hFile));
-			dh.fileObject->deleteOnClose = true;
+			fo.deleteOnClose = true;
 		}
-		else if (dh.fileObject->deleteOnClose)
+		else if (fo.deleteOnClose)
 		{
 			DEBUG_LOG_DETOURED(L"SetFileInformationByHandle", L"File is set to NOT be deleted on close (%ls)", HandleToName(hFile));
-			dh.fileObject->deleteOnClose = false;
+			fo.deleteOnClose = false;
 		}
 		else
 		{
 			DEBUG_LOG_DETOURED(L"SetFileInformationByHandle", L"%llu (FileDispositionInfo %u)", uintptr_t(hFile), info.DeleteFileW);
 		}
 
-		if (dh.fileObject->fileInfo->memoryFile)
+		if (fo.fileInfo->memoryFile)
 			return true;
 
 		DEBUG_LOG_TRUE(L"SetFileInformationByHandle", L"%llu (FileDispositionInfo)", uintptr_t(hFile));
 		return True_SetFileInformationByHandle(hFile, FileInformationClass, lpFileInformation, dwBufferSize); // In here to be tabbed in log
 	}
-	else
+	else if (FileInformationClass == FileAllocationInfo)
 	{
-		DEBUG_LOG_TRUE(L"SetFileInformationByHandle", L"%llu (%u)", uintptr_t(hFile), FileInformationClass);
-		return True_SetFileInformationByHandle(hFile, FileInformationClass, lpFileInformation, dwBufferSize); // In here to be tabbed in log
+		if (MemoryFile* mf = fi.memoryFile)
+		{
+			auto& info = *(FILE_ALLOCATION_INFO*)lpFileInformation;
+			mf->EnsureCommitted(dh, info.AllocationSize.QuadPart);
+			return true;
+		}
 	}
+	else if (FileInformationClass == FileEndOfFileInfo)
+	{
+		if (MemoryFile* mf = fi.memoryFile)
+		{
+			auto& info = *(FILE_END_OF_FILE_INFO*)lpFileInformation;
+			mf->writtenSize = info.EndOfFile.QuadPart;
+			mf->isReported = false;
+			mf->EnsureCommitted(dh, mf->writtenSize);
+			SetLastError(ERROR_SUCCESS);
+			return true;
+		}
+	}
+
+	DEBUG_LOG_TRUE(L"SetFileInformationByHandle", L"%llu (%u)", uintptr_t(hFile), FileInformationClass);
+	return True_SetFileInformationByHandle(hFile, FileInformationClass, lpFileInformation, dwBufferSize); // In here to be tabbed in log
 }
 
 HANDLE Detoured_CreateFileMappingW(HANDLE hFile, LPSECURITY_ATTRIBUTES lpFileMappingAttributes, DWORD flProtect, DWORD dwMaximumSizeHigh, DWORD dwMaximumSizeLow, LPCWSTR lpName)

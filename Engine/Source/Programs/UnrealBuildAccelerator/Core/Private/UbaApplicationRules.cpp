@@ -230,6 +230,27 @@ namespace uba
 		{
 			return false//Super::IsOutputFile(fileName)
 				|| fileName.Contains(TC(".exe.tmp"))
+				|| fileName.Contains(TC(".dll.tmp"))
+				|| fileName.Contains(TC(".pdb.tmp"));
+		}
+	};
+
+	class ApplicationRulesRadLinkExe : public ApplicationRulesVcLink
+	{
+		using Super = ApplicationRulesVcLink;
+
+		virtual u64 FileTypeMaxSize(const StringView& file, bool isSystemOrTempFile) const override
+		{
+			if (file.Contains(TC(".pdb.tmp")))
+				return 14ull * 1024 * 1024 * 1024; // This is ridiculous
+			return ApplicationRulesVcLink::FileTypeMaxSize(file, isSystemOrTempFile);
+		}
+
+		virtual bool IsOutputFile(const StringView& fileName) const override
+		{
+			return false//Super::IsOutputFile(fileName)
+				|| fileName.Contains(TC(".exe.tmp"))
+				|| fileName.Contains(TC(".dll.tmp"))
 				|| fileName.Contains(TC(".pdb.tmp"));
 		}
 	};
@@ -635,7 +656,7 @@ namespace uba
 			{ ApplicationHash(TC("clang-cl.exe")),				new ApplicationRulesClangPlusPlusExe() },
 			{ ApplicationHash(TC("verse-clang-cl.exe")),		new ApplicationRulesClangPlusPlusExe() },
 			{ ApplicationHash(TC("ispc.exe")),					new ApplicationRulesISPCExe() },
-			{ ApplicationHash(TC("radlink.exe")),				new ApplicationRulesVcLink() },
+			{ ApplicationHash(TC("radlink.exe")),				new ApplicationRulesRadLinkExe() },
 			{ 3340509542,										new ApplicationRulesClangPlusPlusExePlatform1() },
 			{ 4113554641,										new ApplicationRulesLdExePlatform1() }, // Must be index 15
 			{ 1752955744,										new ApplicationRulesLdExePlatform1() },

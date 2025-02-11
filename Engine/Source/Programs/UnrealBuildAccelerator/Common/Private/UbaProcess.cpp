@@ -1396,6 +1396,9 @@ namespace uba
 				files.push_back(&kv.second);
 		}
 
+		// We want file count to match number of files.. and it is actually fine that count is 0
+		m_processStats.writeFiles.count += u32(files.size() - 1);
+
 		if (!m_session.WriteFilesToDisk(*this, files.data(), u32(files.size())))
 			return false;
 
