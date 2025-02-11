@@ -635,6 +635,7 @@ TOptional<FInstallBundleSourceProgress> FInstallBundleSourcePlatformChunkInstall
 		float ProgressPercent = PlatformChunkInstall->GetNamedChunkProgress(BundleInfo->NamedChunk, EChunkProgressReportingType::PercentageComplete);
 
 		Status.Emplace();
+		Status->BundleName = BundleName;
 		Status->Install_Percent = (ProgressPercent / 100.0f);
 	}
 
