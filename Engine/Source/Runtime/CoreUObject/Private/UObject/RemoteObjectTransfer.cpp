@@ -516,6 +516,10 @@ void MigrateObjectToRemoteServerWithExplicitPriority(FRemoteTransactionId Reques
 				SentObject->PostMigrate(PostMigrateParams);
 #endif
 				MarkAsRemote(SentObject, DestinationServerId);
+				if (bOwnershipChange)
+				{
+					UE::RemoteObject::Handle::ChangeOwnerServerId(SentObject, OwnerServerId);
+				}
 			}
 		}
 	}
