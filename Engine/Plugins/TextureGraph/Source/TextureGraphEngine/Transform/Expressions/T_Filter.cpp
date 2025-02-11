@@ -9,6 +9,7 @@ IMPLEMENT_GLOBAL_SHADER(FSH_EdgeDetect, "/Plugin/TextureGraph/Expressions/Expres
 IMPLEMENT_GLOBAL_SHADER(FSH_DirectionalWarp, "/Plugin/TextureGraph/Expressions/Expression_Warp.usf", "FSH_DirectionalWarp", SF_Pixel);
 IMPLEMENT_GLOBAL_SHADER(FSH_NormalWarp, "/Plugin/TextureGraph/Expressions/Expression_Warp.usf", "FSH_NormalWarp", SF_Pixel);
 IMPLEMENT_GLOBAL_SHADER(FSH_SineWarp, "/Plugin/TextureGraph/Expressions/Expression_Warp.usf", "FSH_SineWarp", SF_Pixel);
+IMPLEMENT_GLOBAL_SHADER(FSH_ErodeDilate, "/Plugin/TextureGraph/Expressions/Expression_ErodeDilate.usf", "FSH_ErodeDilate", SF_Pixel);
 
 TiledBlobPtr T_Filter::CreateEdgeDetect(MixUpdateCyclePtr InCycle, BufferDescriptor DesiredDesc, TiledBlobPtr SourceTexture, float Thickness, int32 InTargetId)
 {

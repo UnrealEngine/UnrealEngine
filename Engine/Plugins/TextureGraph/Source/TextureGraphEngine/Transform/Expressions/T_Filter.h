@@ -107,6 +107,30 @@ public:
 	TEXTUREGRAPH_ENGINE_DEFAULT_COMPILATION_ENV;
 };
 
+class FVar_ErodeDilate_Type : SHADER_PERMUTATION_INT("ED_TYPE", 2);
+class FVar_ErodeDilate_Kernel : SHADER_PERMUTATION_INT("ED_KERNEL", 3);
+//////////////////////////////////////////////////////////////////////////
+/// Erode/Dilate
+//////////////////////////////////////////////////////////////////////////
+class TEXTUREGRAPHENGINE_API FSH_ErodeDilate : public FSH_Base
+{
+public:
+	DECLARE_GLOBAL_SHADER(FSH_ErodeDilate);
+	SHADER_USE_PARAMETER_STRUCT(FSH_ErodeDilate, FSH_Base);
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT(FTileInfo, TileInfo)
+		SHADER_PARAMETER_STRUCT(FStandardSamplerStates, SamplerStates)
+		SHADER_PARAMETER_TEXTURE(Texture2D, Input)
+		SHADER_PARAMETER(int, Size)
+	END_SHADER_PARAMETER_STRUCT()
+
+	using FPermutationDomain = TShaderPermutationDomain<FVar_ErodeDilate_Type, FVar_ErodeDilate_Kernel>;
+public:
+	TEXTURE_ENGINE_DEFAULT_PERMUTATION;
+	TEXTUREGRAPH_ENGINE_DEFAULT_COMPILATION_ENV;
+};
+
+
 //////////////////////////////////////////////////////////////////////////
 class TEXTUREGRAPHENGINE_API T_Filter
 {
