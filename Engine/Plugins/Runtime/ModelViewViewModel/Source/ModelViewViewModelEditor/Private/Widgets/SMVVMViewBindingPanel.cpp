@@ -212,12 +212,30 @@ void SBindingsPanel::HandleBlueprintViewChangedDelegate()
 void SBindingsPanel::OnBindingListSelectionChanged(TConstArrayView<FMVVMBlueprintViewBinding*> Selection)
 {
 	NotifyHook->Binding = FMVVMBlueprintViewBinding();
-	if (FMVVMBlueprintViewBinding* Binding = Selection.Num() > 0 ? Selection.Last() : nullptr)
+
+	// Currently only supports single object selection
+	if (FMVVMBlueprintViewBinding* Binding = Selection.Num() == 1 ? Selection.Last() : nullptr)
 	{
 		NotifyHook->Binding = *Binding;
 		TSharedRef<FStructOnScope> StructScope = MakeShared<FStructOnScope>(FMVVMBlueprintViewBinding::StaticStruct(), reinterpret_cast<uint8*>(Binding));
 		StructDetailsView->SetStructureData(StructScope);
 		DetailContainer->SetContent(StructDetailsView->GetWidget().ToSharedRef());
+	}
+	else if(Selection.Num() > 1)
+	{
+		DetailsView->SetObject(nullptr);
+		StructDetailsView->SetStructureData(nullptr);
+		DetailContainer->SetContent(
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Center)
+				.AutoWidth()
+				[
+					SNew(STextBlock)
+						.Text(LOCTEXT("DetailsNotAvailable", "Details are not available when multiple bindings are selected.\nSelect only one binding to view details"))
+				]
+		);
 	}
 	else
 	{

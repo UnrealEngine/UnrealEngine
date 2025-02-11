@@ -200,7 +200,7 @@ void SBindingsList::Construct(const FArguments& InArgs, TSharedPtr<SBindingsPane
 	[
 		SAssignNew(TreeView, STreeView<TSharedPtr<FBindingEntry>>)
 		.TreeItemsSource(&FilteredRootGroups)
-		.SelectionMode(ESelectionMode::Single)
+		.SelectionMode(ESelectionMode::Multi)
 		.OnGenerateRow(this, &SBindingsList::GenerateEntryRow)
 		.OnGetChildren(this, &SBindingsList::GetChildrenOfEntry)
 		.OnContextMenuOpening(this, &SBindingsList::OnSourceConstructContextMenu)
