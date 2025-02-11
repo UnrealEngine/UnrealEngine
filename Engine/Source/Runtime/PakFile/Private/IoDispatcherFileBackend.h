@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "FileIoDispatcherBackend.h"
+
 #include "IoDispatcherFileBackendTypes.h"
 #include "IO/IoDispatcher.h"
 #include "IO/IoStore.h"
@@ -103,15 +105,15 @@ private:
 
 class FFileIoStore final
 	: public FRunnable
-	, public IIoDispatcherBackend
+	, public UE::IoStore::IFileIoDispatcherBackend
 {
 public:
 	FFileIoStore(TUniquePtr<IPlatformFileIoStore>&& PlatformImpl);
 	~FFileIoStore();
 	void Initialize(TSharedRef<const FIoDispatcherBackendContext> Context) override;
 	void Shutdown() override;
-	TIoStatusOr<FIoContainerHeader> Mount(const TCHAR* InTocPath, int32 Order, const FGuid& EncryptionKeyGuid, const FAES::FAESKey& EncryptionKey);
-	bool Unmount(const TCHAR* InTocPath);
+	virtual TIoStatusOr<FIoContainerHeader> Mount(const TCHAR* InTocPath, int32 Order, const FGuid& EncryptionKeyGuid, const FAES::FAESKey& EncryptionKey) override;
+	virtual bool Unmount(const TCHAR* InTocPath) override;
 	void ResolveIoRequests(FIoRequestList Requests, FIoRequestList& OutUnresolved) override;
 	void CancelIoRequest(FIoRequestImpl* Request) override;
 	void UpdatePriorityForIoRequest(FIoRequestImpl* Request) override;
@@ -120,7 +122,7 @@ public:
 	FIoRequestImpl* GetCompletedIoRequests() override;
 	TIoStatusOr<FIoMappedRegion> OpenMapped(const FIoChunkId& ChunkId, const FIoReadOptions& Options) override;
 	const TCHAR* GetName() const override;
-	void ReopenAllFileHandles();
+	virtual void ReopenAllFileHandles() override;
 
 	virtual bool Init() override;
 	virtual uint32 Run() override;
