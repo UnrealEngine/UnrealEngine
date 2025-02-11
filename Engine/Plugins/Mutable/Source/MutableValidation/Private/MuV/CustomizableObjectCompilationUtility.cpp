@@ -2,6 +2,7 @@
 
 #include "CustomizableObjectCompilationUtility.h"
 
+#include "ICustomizableObjectEditorModulePrivate.h"
 #include "ScopedLogSection.h"
 #include "Commandlets/Commandlet.h"
 #include "MuCO/CustomizableObject.h"
@@ -10,8 +11,8 @@
 #include "MuCO/CustomizableObjectCompilerTypes.h"
 #include "MuCO/ICustomizableObjectEditorModule.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "MuCOE/CompileRequest.h"
 #include "MuCOE/CustomizableObjectEditorFunctionLibrary.h"
-
 
 
 bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomizableObject* InCustomizableObject, const bool bShouldLogMutableLogs /* = true */, const FCompilationOptions* InCompilationOptionsOverride  /* nullptr */)
@@ -94,7 +95,7 @@ bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomiza
 		CompileRequest->bSilentCompilation = false;
 		CompileRequest->Options = CompilationOptions;
 		
-		ICustomizableObjectEditorModule::GetChecked().CompileCustomizableObject(CompileRequest);
+		ICustomizableObjectEditorModulePrivate::GetChecked().EnqueueCompileRequest(CompileRequest);
 		
 		// Wait while the compilation takes place
 		const double CompilationStartSeconds = FPlatformTime::Seconds();

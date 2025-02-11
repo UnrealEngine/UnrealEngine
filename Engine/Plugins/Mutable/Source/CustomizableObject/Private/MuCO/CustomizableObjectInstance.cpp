@@ -1049,6 +1049,7 @@ void UCustomizableObjectInstance::UpdateSkeletalMeshAsyncResult(FInstanceUpdateN
 	SystemPrivate->EnqueueUpdateSkeletalMesh(Context);
 }
 
+
 void UCustomizableInstancePrivate::TickUpdateCloseCustomizableObjects(UCustomizableObjectInstance& Public, FMutableInstanceUpdateMap& InOutRequestedUpdates)
 {
 	UCustomizableObject* Object = Public.GetCustomizableObject();
@@ -1063,9 +1064,7 @@ void UCustomizableInstancePrivate::TickUpdateCloseCustomizableObjects(UCustomiza
 	{
 		if (ICustomizableObjectEditorModule* EditorModule = ICustomizableObjectEditorModule::Get())
 		{
-			TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*Object);
-			CompileRequest->bSilentCompilation = true;
-			EditorModule->CompileCustomizableObject(CompileRequest);
+			EditorModule->CompileCustomizableObject(*Object, nullptr, true);
 		}
 	}
 #endif

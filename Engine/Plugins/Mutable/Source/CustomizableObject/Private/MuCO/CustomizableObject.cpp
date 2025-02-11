@@ -454,40 +454,15 @@ void UCustomizableObject::PostRename(UObject * OldOuter, const FName OldName)
 
 void UCustomizableObject::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
 {
-	if (!TargetPlatform)
-	{
-		return;
-	}
-
-	const TSharedRef<FCompilationRequest>* CompileRequest = GetPrivate()->CompileRequests.FindByPredicate(
-		[&TargetPlatform](const TSharedPtr<FCompilationRequest>& Request) { return Request->Options.TargetPlatform == TargetPlatform; });
-	
-	if (CompileRequest)
-	{
-		return;
-	}
-
-	// Compile and save in the CachedPlatformsData map
-	GetPrivate()->CompileForTargetPlatform(*this, *TargetPlatform);
+	ICustomizableObjectEditorModule& Module = ICustomizableObjectEditorModule::GetChecked();
+	Module.BeginCacheForCookedPlatformData(*this, TargetPlatform);
 }
 
 
 bool UCustomizableObject::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) 
 {
-	if (!TargetPlatform)
-	{
-		return true;
-	}
-
-	const TSharedRef<FCompilationRequest>* CompileRequest = GetPrivate()->CompileRequests.FindByPredicate(
-		[&TargetPlatform](const TSharedRef<FCompilationRequest>& Request) { return Request->Options.TargetPlatform == TargetPlatform; });
-	
-	if (CompileRequest)
-	{
-		return CompileRequest->Get().GetCompilationState() == ECompilationStatePrivate::Completed;
-	}
-
-	return true;
+	ICustomizableObjectEditorModule& Module = ICustomizableObjectEditorModule::GetChecked();
+	return Module.IsCachedCookedPlatformDataLoaded(*this, TargetPlatform);
 }
 
 
@@ -710,43 +685,6 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDisk()
 }
 
 
-void UCustomizableObjectPrivate::CompileForTargetPlatform(UCustomizableObject& CustomizableObject, const ITargetPlatform& TargetPlatform)
-{
-	ICustomizableObjectEditorModule* EditorModule = ICustomizableObjectEditorModule::Get();
-	if (!EditorModule || !EditorModule->IsRootObject(CustomizableObject))
-	{
-		SetIsChildObject(true);
-		return;
-	}
-
-	const bool bAsync = CVarMutableAsyncCook.GetValueOnAnyThread();
-
-	TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(CustomizableObject);
-	CompileRequest->bAsync = bAsync;
-	CompileRequest->Options.OptimizationLevel = UE_MUTABLE_MAX_OPTIMIZATION; // Force max optimization when packaging.
-	CompileRequest->Options.TextureCompression = ECustomizableObjectTextureCompression::HighQuality;
-	CompileRequest->Options.bIsCooking = true;
-	CompileRequest->Options.bUseBulkData = CVarMutableUseBulkData.GetValueOnAnyThread();
-	CompileRequest->Options.TargetPlatform = &TargetPlatform;
-
-	const int32 DDCUsage = CVarMutableDerivedDataCacheUsage.GetValueOnAnyThread();
-	UE::DerivedData::ECachePolicy DefaultCachePolicy = UE::DerivedData::ECachePolicy::None;
-	if (DDCUsage == 1)
-	{
-		DefaultCachePolicy = UE::DerivedData::ECachePolicy::Local;
-	}
-	else if (DDCUsage == 2)
-	{
-		DefaultCachePolicy = UE::DerivedData::ECachePolicy::Default;
-	}
-	CompileRequest->SetDerivedDataCachePolicy(DefaultCachePolicy);
-
-	CompileRequests.Add(CompileRequest);
-
-	EditorModule->CompileCustomizableObject(CompileRequest, true);
-}
-
-
 bool UCustomizableObject::ConditionalAutoCompile()
 {
 	check(IsInGameThread());
@@ -797,10 +735,7 @@ bool UCustomizableObject::ConditionalAutoCompile()
 		}
 		else
 		{
-			TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*this);
-			CompileRequest->bSilentCompilation = true;
-			
-			EditorModule->CompileCustomizableObject(CompileRequest);
+			EditorModule->CompileCustomizableObject(*this, nullptr, true);
 		}
 	}
 
@@ -1931,7 +1866,7 @@ void UCustomizableObject::Compile(const FCompileParams& Params)
 {
 	if (ICustomizableObjectEditorModule* EditorModule = ICustomizableObjectEditorModule::Get())
 	{
-		EditorModule->CompileCustomizableObject(*this, Params);
+		EditorModule->CompileCustomizableObject(*this, &Params, false);
 	}
 	else
 	{
@@ -3726,72 +3661,6 @@ FArchive& operator<<(FArchive& Ar, FMutableRefSkeletalMeshData& Data)
 }
 #endif 
 
-#if WITH_EDITOR
-FCompilationRequest::FCompilationRequest(UCustomizableObject& InCustomizableObject)
-{
-	CustomizableObject = &InCustomizableObject;
-	Options = InCustomizableObject.GetPrivate()->GetCompileOptions();
-	DDCPolicy = UE::DerivedData::ECachePolicy::None;
-}
-
-
-UCustomizableObject* FCompilationRequest::GetCustomizableObject()
-{
-	return CustomizableObject.Get();
-}
-
-
-void FCompilationRequest::SetDerivedDataCachePolicy(UE::DerivedData::ECachePolicy InCachePolicy)
-{
-	DDCPolicy = InCachePolicy;
-	Options.bQueryCompiledDatafromDDC = EnumHasAnyFlags(InCachePolicy, UE::DerivedData::ECachePolicy::Query);
-	Options.bStoreCompiledDataInDDC = EnumHasAnyFlags(InCachePolicy, UE::DerivedData::ECachePolicy::Store);
-}
-
-
-UE::DerivedData::ECachePolicy FCompilationRequest::GetDerivedDataCachePolicy() const
-{
-	return DDCPolicy;
-}
-
-void FCompilationRequest::BuildDerivedDataCacheKey()
-{
-	if (UCustomizableObject* Object = CustomizableObject.Get())
-	{
-		DDCKey = Object->GetPrivate()->GetDerivedDataCacheKeyForOptions(Options);
-	}
-}
-
-
-UE::DerivedData::FCacheKey FCompilationRequest::GetDerivedDataCacheKey() const
-{
-	return DDCKey;
-}
-
-
-void FCompilationRequest::SetCompilationState(ECompilationStatePrivate InState, ECompilationResultPrivate InResult)
-{
-	State = InState;
-	Result = InResult;
-}
-
-
-ECompilationStatePrivate FCompilationRequest::GetCompilationState() const
-{
-	return State;
-}
-
-
-ECompilationResultPrivate FCompilationRequest::GetCompilationResult() const
-{
-	return Result;
-}
-
-
-bool FCompilationRequest::operator==(const FCompilationRequest& Other) const
-{
-	return CustomizableObject == Other.CustomizableObject && Options.TargetPlatform == Other.Options.TargetPlatform;
-}
-#endif
 
 #undef LOCTEXT_NAMESPACE
+

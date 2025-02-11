@@ -29,6 +29,10 @@ extern const FName CustomizableObjectPopulationClassEditorAppIdentifier;
 extern const FName CustomizableObjectDebuggerAppIdentifier;
 extern const FName CustomizableObjectMacroLibraryEditorAppIdentifier;
 
+
+#define MODULE_NAME_COE "CustomizableObjectEditor"
+
+
 /**
  * Customizable object editor module interface
  */
@@ -43,13 +47,13 @@ public:
 			return nullptr;
 		}
 		
-		return FModuleManager::LoadModulePtr<ICustomizableObjectEditorModule>("CustomizableObjectEditor");
+		return FModuleManager::LoadModulePtr<ICustomizableObjectEditorModule>(MODULE_NAME_COE);
 	}
 	
 	static ICustomizableObjectEditorModule& GetChecked()
 	{
 		check(!IsRunningGame())		// This module is editor-only. DO NOT try to access it during gameplay
-		return FModuleManager::LoadModuleChecked<ICustomizableObjectEditorModule>("CustomizableObjectEditor");
+		return FModuleManager::LoadModuleChecked<ICustomizableObjectEditorModule>(MODULE_NAME_COE);
 	}
 
 	virtual TSharedPtr<FExtensibilityManager> GetCustomizableObjectEditorToolBarExtensibilityManager() { return nullptr; }
@@ -91,13 +95,9 @@ public:
 	 */
 	virtual void BakeCustomizableObjectInstance(UCustomizableObjectInstance* InTargetInstance, const FBakingConfiguration& InBakingConfig) = 0;
 
-	// TODO GMT Remove from this interface (public header). Should only be a FCustomizableObjectEditorModule function. Also move FCompilationRequest to COE module.
-	/** Request for a given customizable object to be compiled. Async compile requests will be queued and processed sequentially.
-	 * @param InCompilationRequest - Request to compile an object.
-	 * @param bForceRequest - Queue request even if already in the pending list. */
-	virtual void CompileCustomizableObject(const TSharedRef<FCompilationRequest>& InCompilationRequest, bool bForceRequest = false) = 0;
-
-	virtual void CompileCustomizableObject(UCustomizableObject& Object, const FCompileParams& Params) = 0;
+	/** Compile the given Customizable Object.
+	 * If calling inside the Customizable Object Editor module, consider using ICustomizableObjectEditorModulePrivate::EnqueueCompileRequest. */
+	virtual void CompileCustomizableObject(UCustomizableObject& Object, const FCompileParams* Params, bool bSilentCompilation) = 0;
 
 	virtual int32 Tick(bool bBlocking) = 0;
 
@@ -117,5 +117,9 @@ public:
 	virtual void PostBackwardsCompatibleFixup(UEdGraph& Graph) = 0;
 
 	virtual bool IsCompiling(const UCustomizableObject& Object) const = 0;
+
+	virtual void BeginCacheForCookedPlatformData(UCustomizableObject& Object, const ITargetPlatform* TargetPlatform) = 0;
+	
+	virtual bool IsCachedCookedPlatformDataLoaded(UCustomizableObject& Object, const ITargetPlatform* TargetPlatform) = 0;
 };
  

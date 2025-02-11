@@ -15,6 +15,7 @@
 
 #include "Framework/Notifications/NotificationManager.h"
 
+struct FCompilationRequest;
 class FCustomizableObjectCompileRunnable;
 class FCustomizableObjectSaveDDRunnable;
 class FReferenceCollector;

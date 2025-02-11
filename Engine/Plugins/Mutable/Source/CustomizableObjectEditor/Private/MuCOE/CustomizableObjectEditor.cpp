@@ -69,6 +69,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "SMutableObjectViewer.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
+#include "MuCOE/CompileRequest.h"
 #include "MuCOE/CustomizableObjectInstanceFactory.h"
 
 class FAdvancedPreviewScene;
@@ -1461,7 +1462,7 @@ void FCustomizableObjectEditor::CompileObject(bool bOnlySelectedParameters, bool
 		CompileRequest->Options.ParamNamesToSelectedOptions = GetCompileOnlySelectedParameters(*GetPreviewInstance());
 	}
 	
-	ICustomizableObjectEditorModule::GetChecked().CompileCustomizableObject(CompileRequest);
+	ICustomizableObjectEditorModulePrivate::GetChecked().EnqueueCompileRequest(CompileRequest);
 }
 
 
@@ -2299,7 +2300,7 @@ void FCustomizableObjectEditor::OnCustomizableObjectStatusChanged(FCustomizableO
 			CompileRequest->bSkipIfOutOfDate = true;
 			CompileRequest->bSilentCompilation = false;
 			
-			ICustomizableObjectEditorModule::GetChecked().CompileCustomizableObject(CompileRequest);
+			ICustomizableObjectEditorModulePrivate::GetChecked().EnqueueCompileRequest(CompileRequest);
 		}
 	}
 }

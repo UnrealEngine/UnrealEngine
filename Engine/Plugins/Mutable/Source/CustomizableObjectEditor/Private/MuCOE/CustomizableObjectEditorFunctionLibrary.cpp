@@ -7,10 +7,10 @@
 #include "CustomizableObjectEditorModule.h"
 #include "IContentBrowserSingleton.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "MuCOE/CustomizableObjectCompiler.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCO/ICustomizableObjectEditorModule.h"
+#include "MuCOE/CompileRequest.h"
 #include "MuCOE/CustomizableObjectFactory.h"
 #include "UObject/SavePackage.h"
 
@@ -36,7 +36,7 @@ ECustomizableObjectCompilationState UCustomizableObjectEditorFunctionLibrary::Co
 	CompileRequest->Options.TextureCompression = InTextureCompression;
 	CompileRequest->Options.bGatherReferences = bGatherReferences;
 	
-	ICustomizableObjectEditorModule::GetChecked().CompileCustomizableObject(CompileRequest);
+	ICustomizableObjectEditorModulePrivate::GetChecked().EnqueueCompileRequest(CompileRequest);
 
 	check(CompileRequest->GetCompilationState() == ECompilationStatePrivate::Completed);
 

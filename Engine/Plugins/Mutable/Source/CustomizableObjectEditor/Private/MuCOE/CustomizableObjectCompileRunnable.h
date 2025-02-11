@@ -18,6 +18,7 @@
 
 #include <atomic>
 
+struct FCompilationRequest;
 class ITargetPlatform;
 
 class FCustomizableObjectCompileRunnable : public FRunnable

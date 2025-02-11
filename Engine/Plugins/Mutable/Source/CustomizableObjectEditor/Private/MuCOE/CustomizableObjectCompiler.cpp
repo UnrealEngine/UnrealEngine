@@ -26,6 +26,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/App.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
+#include "MuCOE/CompileRequest.h"
 #include "MuR/Model.h"
 #include "MuR/ModelPrivate.h"
 #include "MuCOE/CustomizableObjectVersionBridge.h"

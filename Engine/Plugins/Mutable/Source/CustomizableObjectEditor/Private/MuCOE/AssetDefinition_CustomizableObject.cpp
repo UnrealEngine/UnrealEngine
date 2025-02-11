@@ -10,6 +10,7 @@
 #include "CustomizableObjectEditor.h"
 #include "Editor.h"
 #include "IContentBrowserSingleton.h"
+#include "ICustomizableObjectEditorModulePrivate.h"
 #include "Misc/MessageDialog.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectInstance.h"
@@ -18,6 +19,7 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "ToolMenus.h"
 #include "MuCO/LoadUtils.h"
+#include "MuCOE/CompileRequest.h"
 
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -255,7 +257,7 @@ namespace MenuExtension_CustomizableObject
 		
 		for (const TSharedRef<FCompilationRequest>& CompilationRequest : CompilationRequests)
 		{
-			ICustomizableObjectEditorModule::GetChecked().CompileCustomizableObject(CompilationRequest);
+			ICustomizableObjectEditorModulePrivate::GetChecked().EnqueueCompileRequest(CompilationRequest);
 		}
 	}
 

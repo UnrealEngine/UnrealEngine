@@ -92,6 +92,7 @@
 #include "Editor.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
+#include "MuCOE/CompileRequest.h"
 #include "MuCOE/CustomizableObjectGraph.h"
 #include "Nodes/CustomizableObjectNodeComponentMeshDetails.h"
 #include "Nodes/CustomizableObjectNodeModifierTransformInMeshDetails.h"
@@ -106,13 +107,14 @@ class ICustomizableObjectInstanceEditor;
 class IToolkitHost;
 class UObject;
 
+#define LOCTEXT_NAMESPACE "MutableSettings"
+
 
 const FName CustomizableObjectEditorAppIdentifier = FName(TEXT("CustomizableObjectEditorApp"));
 const FName CustomizableObjectInstanceEditorAppIdentifier = FName(TEXT("CustomizableObjectInstanceEditorApp"));
 const FName CustomizableObjectDebuggerAppIdentifier = FName(TEXT("CustomizableObjectDebuggerApp"));
 const FName CustomizableObjectMacroLibraryEditorAppIdentifier = FName(TEXT("CustomizableObjectMacroLibraryApp"));
 
-#define LOCTEXT_NAMESPACE "MutableSettings"
 
 /** Max timespan in days before a Saved/MutableStreamedDataEditor file is deleted. */
 constexpr int32 MaxAccessTimespan = 30;
@@ -917,43 +919,52 @@ void FCustomizableObjectEditorModule::PostBackwardsCompatibleFixup(UEdGraph& Gra
 }
 
 
-void FCustomizableObjectEditorModule::CompileCustomizableObject(const TSharedRef<FCompilationRequest>& InCompilationRequest, bool bForceRequest)
+void FCustomizableObjectEditorModule::EnqueueCompileRequest(const TSharedRef<FCompilationRequest>& InCompilationRequest, bool bForceRequest)
 {
 	Compiler.EnqueueCompileRequest(InCompilationRequest, bForceRequest);
 }
 
 
-void FCustomizableObjectEditorModule::CompileCustomizableObject(UCustomizableObject& Object, const FCompileParams& Params)
+void FCustomizableObjectEditorModule::CompileCustomizableObject(UCustomizableObject& Object, const FCompileParams* Params, bool bSilentCompilation)
 {
 	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
 	if (!System)
 	{
-		FCompileCallbackParams CallbackParams;
-		CallbackParams.bRequestFailed = true;
-		CallbackParams.bCompiled = Object.IsCompiled();
+		if (Params)
+		{
+			FCompileCallbackParams CallbackParams;
+			CallbackParams.bRequestFailed = true;
+			CallbackParams.bCompiled = Object.IsCompiled();
 		
-		Params.Callback.ExecuteIfBound(CallbackParams);
-		Params.CallbackNative.ExecuteIfBound(CallbackParams);
+			Params->Callback.ExecuteIfBound(CallbackParams);
+			Params->CallbackNative.ExecuteIfBound(CallbackParams);
+		}
+		
 		return;
 	}
 
 	TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(Object);
-	CompileRequest->bAsync = Params.bAsync;
-	CompileRequest->bSkipIfCompiled = Params.bSkipIfCompiled;
-	CompileRequest->bSkipIfOutOfDate = Params.bSkipIfOutOfDate;
-	CompileRequest->bSilentCompilation = true;
-	CompileRequest->Options.TextureCompression = Params.TextureCompression;
-	CompileRequest->Options.OptimizationLevel = ConvertOptimizationLevel(Params.OptimizationLevel);
-	CompileRequest->Options.bGatherReferences = Params.bGatherReferneces;
-	CompileRequest->Callback = Params.Callback;
-	CompileRequest->CallbackNative = Params.CallbackNative;
-	
-	if (Params.CompileOnlySelectedInstance)
+
+	if (Params)
 	{
-		CompileRequest->Options.ParamNamesToSelectedOptions = GetCompileOnlySelectedParameters(*Params.CompileOnlySelectedInstance);
+		CompileRequest->bAsync = Params->bAsync;
+		CompileRequest->bSkipIfCompiled = Params->bSkipIfCompiled;
+		CompileRequest->bSkipIfOutOfDate = Params->bSkipIfOutOfDate;
+		CompileRequest->Options.TextureCompression = Params->TextureCompression;
+		CompileRequest->Options.OptimizationLevel = ConvertOptimizationLevel(Params->OptimizationLevel);
+		CompileRequest->Options.bGatherReferences = Params->bGatherReferneces;
+		CompileRequest->Callback = Params->Callback;
+		CompileRequest->CallbackNative = Params->CallbackNative;
+
+		if (Params->CompileOnlySelectedInstance)
+		{
+			CompileRequest->Options.ParamNamesToSelectedOptions = GetCompileOnlySelectedParameters(*Params->CompileOnlySelectedInstance);
+		}
 	}
+
+	CompileRequest->bSilentCompilation = bSilentCompilation;
 	
-	CompileCustomizableObject(CompileRequest);
+	EnqueueCompileRequest(CompileRequest);
 }
 
 
@@ -961,6 +972,86 @@ int32 FCustomizableObjectEditorModule::Tick(bool bBlocking)
 {
 	Compiler.Tick(bBlocking);
 	return Compiler.GetNumRemainingWork();
+}
+
+
+void FCustomizableObjectEditorModule::BeginCacheForCookedPlatformData(UCustomizableObject& Object, const ITargetPlatform* TargetPlatform)
+{
+	if (!TargetPlatform)
+	{
+		return;
+	}
+
+	TArray<TSharedRef<FCompilationRequest>>& ObjectCompileRequests = CookCompileRequests.FindOrAdd(&Object);
+	
+	const bool Exists = ObjectCompileRequests.ContainsByPredicate([&TargetPlatform](const TSharedPtr<FCompilationRequest>& Request)
+	{
+		return Request->Options.TargetPlatform == TargetPlatform;
+	});
+
+	if (Exists)
+	{
+		return;
+	}
+
+	if (!IsRootObject(Object))
+	{
+		Object.GetPrivate()->SetIsChildObject(true);
+		return;
+	}
+
+	const bool bAsync = CVarMutableAsyncCook.GetValueOnAnyThread();
+
+	TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(Object);
+	CompileRequest->bAsync = bAsync;
+	CompileRequest->Options.OptimizationLevel = UE_MUTABLE_MAX_OPTIMIZATION; // Force max optimization when packaging.
+	CompileRequest->Options.TextureCompression = ECustomizableObjectTextureCompression::HighQuality;
+	CompileRequest->Options.bIsCooking = true;
+	CompileRequest->Options.bUseBulkData = CVarMutableUseBulkData.GetValueOnAnyThread();
+	CompileRequest->Options.TargetPlatform = TargetPlatform;
+
+	const int32 DDCUsage = CVarMutableDerivedDataCacheUsage.GetValueOnAnyThread();
+	UE::DerivedData::ECachePolicy DefaultCachePolicy = UE::DerivedData::ECachePolicy::None;
+	if (DDCUsage == 1)
+	{
+		DefaultCachePolicy = UE::DerivedData::ECachePolicy::Local;
+	}
+	else if (DDCUsage == 2)
+	{
+		DefaultCachePolicy = UE::DerivedData::ECachePolicy::Default;
+	}
+	CompileRequest->SetDerivedDataCachePolicy(DefaultCachePolicy);
+
+	ObjectCompileRequests.Add(CompileRequest);
+
+	EnqueueCompileRequest(CompileRequest, true);
+}
+
+
+bool FCustomizableObjectEditorModule::IsCachedCookedPlatformDataLoaded(UCustomizableObject& Object, const ITargetPlatform* TargetPlatform)
+{
+	if (!TargetPlatform)
+	{
+		return true;
+	}
+
+	TArray<TSharedRef<FCompilationRequest>>* ObjectCompileRequests = CookCompileRequests.Find(&Object);
+	if (!ObjectCompileRequests)
+	{
+		return true;
+	}
+	
+	const TSharedRef<FCompilationRequest>* CompileRequest = ObjectCompileRequests->FindByPredicate([&TargetPlatform](const TSharedRef<FCompilationRequest>& Request)
+	{
+		return Request->Options.TargetPlatform == TargetPlatform;
+	});
+	
+	if (CompileRequest)
+	{
+		return CompileRequest->Get().GetCompilationState() == ECompilationStatePrivate::Completed;
+	}
+
+	return true;
 }
 
 
@@ -1034,7 +1125,7 @@ void FCustomizableObjectEditorModule::OnPreBeginPIE(const bool bIsSimulatingInEd
 		{
 			for (const TSharedRef<FCompilationRequest>& Request : Requests)
 			{
-				CompileCustomizableObject(Request);
+				EnqueueCompileRequest(Request);
 			}
 		}
 	}

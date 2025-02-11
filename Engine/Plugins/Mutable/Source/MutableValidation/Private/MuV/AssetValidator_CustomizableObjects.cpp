@@ -4,6 +4,7 @@
 
 #include "DataValidationModule.h"
 #include "Editor.h"
+#include "ICustomizableObjectEditorModulePrivate.h"
 #include "MutableValidationSettings.h"
 #include "AssetRegistry/AssetData.h"
 #include "Delegates/DelegateSignatureImpl.inl"
@@ -15,6 +16,7 @@
 #include "MuCO/CustomizableObjectCompilerTypes.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/ICustomizableObjectEditorModule.h"
+#include "MuCOE/CompileRequest.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
 
@@ -147,7 +149,7 @@ EDataValidationResult UAssetValidator_CustomizableObjects::IsCustomizableObjectV
 		// Run Sync compilation -> Warning : Potentially long operation -------------
 		TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*RootObject);
 		CompileRequest->bAsync = false;
-		ICustomizableObjectEditorModule::GetChecked().CompileCustomizableObject(CompileRequest);
+		ICustomizableObjectEditorModulePrivate::GetChecked().EnqueueCompileRequest(CompileRequest);
 		// --------------------------------------------------------------------------
 		
 		// Get compilation errors and warnings

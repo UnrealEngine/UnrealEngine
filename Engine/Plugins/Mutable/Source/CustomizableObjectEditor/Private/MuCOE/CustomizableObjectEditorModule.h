@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ICustomizableObjectEditorModulePrivate.h"
 #include "MuCO/ICustomizableObjectEditorModule.h"
 #include "MuCO/CustomizableObjectCompilerTypes.h"
 
@@ -33,7 +34,7 @@ TMap<FString, FString> GetCompileOnlySelectedParameters(const UCustomizableObjec
 /**
  * StaticMesh editor module
  */
-class FCustomizableObjectEditorModule : public ICustomizableObjectEditorModule
+class FCustomizableObjectEditorModule : public ICustomizableObjectEditorModulePrivate
 {
 public:
 	// IModuleInterface interface
@@ -56,13 +57,15 @@ public:
 	virtual void CancelCompileRequests() override;
 	virtual int32 GetNumCompileRequests() override;
 	virtual bool IsCompiling(const UCustomizableObject& Object) const override;
-	virtual void CompileCustomizableObject(const TSharedRef<FCompilationRequest>& InCompilationRequest, bool bForceRequest = false) override;
-	virtual void CompileCustomizableObject(UCustomizableObject& Object, const FCompileParams& Params) override;
-
+	virtual void CompileCustomizableObject(UCustomizableObject& Object, const FCompileParams* Params, bool bSilentCompilation) override;
 	virtual int32 Tick(bool bBlocking) override;
-
+	virtual void BeginCacheForCookedPlatformData(UCustomizableObject& Object, const ITargetPlatform* TargetPlatform) override;
+	virtual bool IsCachedCookedPlatformDataLoaded(UCustomizableObject& Object, const ITargetPlatform* TargetPlatform) override;
 	virtual TSharedPtr<FExtensibilityManager> GetCustomizableObjectEditorToolBarExtensibilityManager() override { return CustomizableObjectEditor_ToolBarExtensibilityManager; }
 	virtual TSharedPtr<FExtensibilityManager> GetCustomizableObjectEditorMenuExtensibilityManager() override { return CustomizableObjectEditor_MenuExtensibilityManager; }
+
+	// ICustomizableObjectEditorModulePrivate interface
+	virtual void EnqueueCompileRequest(const TSharedRef<FCompilationRequest>& InCompilationRequest, bool bForceRequest = false) override;
 
 private:	
 	TSharedPtr<FExtensibilityManager> CustomizableObjectEditor_ToolBarExtensibilityManager;
@@ -95,4 +98,7 @@ private:
 	FName MeshReshapeBoneReferenceUStructName;
 
 	FName BoneToRemoveUStructName;
+
+	/** Cook requests. */
+	TMap<TWeakObjectPtr<UCustomizableObject>, TArray<TSharedRef<FCompilationRequest>>> CookCompileRequests;
 };

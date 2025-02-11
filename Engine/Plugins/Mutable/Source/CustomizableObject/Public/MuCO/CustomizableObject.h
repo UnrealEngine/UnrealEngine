@@ -35,6 +35,13 @@ CUSTOMIZABLEOBJECT_API DECLARE_LOG_CATEGORY_EXTERN(LogMutable, Log, All);
 DECLARE_MULTICAST_DELEGATE(FPostCompileDelegate)
 
 
+CUSTOMIZABLEOBJECT_API extern TAutoConsoleVariable<bool> CVarMutableUseBulkData;
+
+CUSTOMIZABLEOBJECT_API extern TAutoConsoleVariable<int32> CVarMutableDerivedDataCacheUsage;
+
+CUSTOMIZABLEOBJECT_API extern TAutoConsoleVariable<bool> CVarMutableAsyncCook;
+
+
 USTRUCT()
 struct FFParameterOptionsTags
 {

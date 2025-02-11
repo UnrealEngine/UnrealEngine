@@ -1430,52 +1430,6 @@ public:
 };
 
 
-#if WITH_EDITOR
-struct CUSTOMIZABLEOBJECT_API FCompilationRequest
-{
-	FCompilationRequest(UCustomizableObject& CustomizableObject);
-
-	UCustomizableObject* GetCustomizableObject();
-	
-	void SetDerivedDataCachePolicy(UE::DerivedData::ECachePolicy InCachePolicy);
-	UE::DerivedData::ECachePolicy GetDerivedDataCachePolicy() const;
-
-	void BuildDerivedDataCacheKey();
-	UE::DerivedData::FCacheKey GetDerivedDataCacheKey() const;
-
-	void SetCompilationState(ECompilationStatePrivate InState, ECompilationResultPrivate InResult);
-
-	ECompilationStatePrivate GetCompilationState() const;
-	ECompilationResultPrivate GetCompilationResult() const;
-	
-	bool operator==(const FCompilationRequest& Other) const;
-
-private:
-	TWeakObjectPtr<UCustomizableObject> CustomizableObject;
-
-	ECompilationStatePrivate State = ECompilationStatePrivate::None;
-	ECompilationResultPrivate Result = ECompilationResultPrivate::Unknown;
-	
-	UE::DerivedData::ECachePolicy DDCPolicy = UE::DerivedData::ECachePolicy::None;
-	UE::DerivedData::FCacheKey DDCKey;
-
-public:
-	FCompilationOptions Options;
-
-	TArray<FText> Warnings;
-	TArray<FText> Errors;
-
-	FCompileDelegate Callback;
-	FCompileNativeDelegate CallbackNative;
-
-	bool bAsync = true;
-	bool bSkipIfCompiled = false;
-	bool bSkipIfOutOfDate = false;
-	bool bSilentCompilation = true;
-};
-#endif
-
-
 UCLASS()
 class CUSTOMIZABLEOBJECT_API UCustomizableObjectPrivate : public UObject
 {
@@ -1582,9 +1536,6 @@ public:
 	FGuid GetVersionId() const;
 
 	void SaveEmbeddedData(FArchive& Ar);
-
-	// Compile the object for a specific platform - Compile for Cook Customizable Object
-	void CompileForTargetPlatform(UCustomizableObject& CustomizableObject, const ITargetPlatform& TargetPlatform);
 	
 	// Add a profile that stores the values of the parameters used by the CustomInstance.
 	FReply AddNewParameterProfile(FString Name, class UCustomizableObjectInstance& CustomInstance);
@@ -1694,9 +1645,6 @@ public:
 
 	/** Unique Identifier - Deterministic. Used to locate Model and Streamable data on disk. Should not be modified. */
 	FGuid Identifier;
-
-	/** Cook requests. */
-	TArray<TSharedRef<FCompilationRequest>> CompileRequests;
 	
 	ECompilationResultPrivate CompilationResult = ECompilationResultPrivate::Unknown;
 	
