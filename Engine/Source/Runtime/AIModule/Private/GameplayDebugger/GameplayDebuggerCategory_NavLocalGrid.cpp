@@ -2,6 +2,8 @@
 
 #include "GameplayDebugger/GameplayDebuggerCategory_NavLocalGrid.h"
 
+#include "DynamicMeshBuilder.h"
+
 #if WITH_GAMEPLAY_DEBUGGER_MENU
 
 #include "GameFramework/PlayerController.h"
