@@ -72,6 +72,10 @@ public class AutoRTFMTestsTarget : TargetRules
 		// Disable AutoRTFM runtime by default when compiler support is enabled
 		GlobalDefinitions.Add("UE_AUTORTFM_ENABLED_RUNTIME_BY_DEFAULT=0");
 
+		// CsvProfiler tests rely on these being enabled!
+		GlobalDefinitions.Add("CSV_PROFILER=1");
+		GlobalDefinitions.Add("CSV_PROFILER_ENABLE_IN_SHIPPING=1");
+
 		// For testing insights, this sets `UE_TRACE_ENABLED`.
 		bEnableTrace = true;
 	}

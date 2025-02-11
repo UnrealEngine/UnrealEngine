@@ -75,7 +75,7 @@ int RunTests(int ArgC, const char* ArgV[])
 		}
 	}
 
-	const TCHAR* CommandLine = TEXT("-Multiprocess -LogCmds=\"LogStreaming off, LogUObjectGlobals off, LogPackageName off, LogAutoRTFM warning\" -AsyncLoadingThread");
+	const TCHAR* CommandLine = TEXT("-Multiprocess -LogCmds=\"LogCsvProfiler off, LogStreaming off, LogUObjectGlobals off, LogPackageName off, LogAutoRTFM warning\" -AsyncLoadingThread");
 	GEngineLoop.PreInit(CommandLine); // Note: Initializes AutoRTFM
 
 	if (bRetryNestedToo)

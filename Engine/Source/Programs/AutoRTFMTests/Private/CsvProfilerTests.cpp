@@ -1,0 +1,85 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Async/TaskGraphInterfaces.h"
+#include "API.h"
+#include "Catch2Includes.h"
+#include "CoreTypes.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+#include "Trace/Trace.h"
+#include "Trace/Trace.inl"
+
+#include <AutoRTFM/AutoRTFMTesting.h>
+
+#if !CSV_PROFILER
+#error Test relies on CsvProfiler!
+#endif
+
+CSV_DEFINE_CATEGORY(MyFalseCategory, false);
+CSV_DEFINE_CATEGORY(MyTrueCategory, true);
+
+TEST_CASE("CsvProfiler")
+{
+	struct RAII final
+	{
+		RAII()
+		{
+			FCsvProfiler::Get()->BeginCapture();
+			FCsvProfiler::Get()->BeginFrame();
+			REQUIRE(FCsvProfiler::Get()->IsCapturing());
+		}
+
+		~RAII()
+		{
+			FCsvProfiler::Get()->EndFrame();
+			FCsvProfiler::Get()->EndCapture();
+		}
+	} _;
+
+	AutoRTFM::Testing::Abort([&]
+	{
+		CSV_EVENT(MyFalseCategory, TEXT("HEREWEGO"));
+		AutoRTFM::AbortTransaction();
+	});
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		CSV_EVENT(MyFalseCategory, TEXT("HEREWEGO"));
+	});
+
+	AutoRTFM::Testing::Abort([&]
+	{
+		CSV_EVENT(MyTrueCategory, TEXT("HEREWEGO"));
+		AutoRTFM::AbortTransaction();
+	});
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		CSV_EVENT(MyTrueCategory, TEXT("HEREWEGO"));
+	});
+
+	AutoRTFM::Testing::Abort([&]
+	{
+		CSV_EVENT(MyFalseCategory, TEXT("HEREWEGO"));
+		CSV_SCOPED_TIMING_STAT(MyFalseCategory, Event);
+		AutoRTFM::AbortTransaction();
+	});
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		CSV_EVENT(MyFalseCategory, TEXT("HEREWEGO"));
+		CSV_SCOPED_TIMING_STAT(MyFalseCategory, Event);
+	});
+
+	AutoRTFM::Testing::Abort([&]
+	{
+		CSV_EVENT(MyTrueCategory, TEXT("HEREWEGO"));
+		CSV_SCOPED_TIMING_STAT(MyTrueCategory, Event);
+		AutoRTFM::AbortTransaction();
+	});
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		CSV_EVENT(MyTrueCategory, TEXT("HEREWEGO"));
+		CSV_SCOPED_TIMING_STAT(MyTrueCategory, Event);
+	});
+}
