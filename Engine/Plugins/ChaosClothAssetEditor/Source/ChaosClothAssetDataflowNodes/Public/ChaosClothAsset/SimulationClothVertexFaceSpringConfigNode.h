@@ -113,29 +113,29 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Cloth Vertex Face Spring Properties")
 	bool bAppendToExisting = false;
 
-	/** Treat as planar repulsion constraints (e.g., for self collisions) rather than spring constraints */
+	/** Treat as tetrahedral repulsion constraints (e.g., for self collisions) rather than spring constraints */
 	UPROPERTY(EditAnywhere, Category = "Cloth Vertex Face Spring Properties")
-	bool bUsePlanarRepulsionConstraints = false;
+	bool bUseTetRepulsionConstraints = false;
 
 	/** Extension Stiffness is the spring stiffness applied when the spring is currently longer than its rest length. This is a low-high range, but there are currently no ways to author per-spring stiffnesses, so only Low is used in practice.*/
-	UPROPERTY(EditAnywhere, Category = "Cloth Vertex Face Spring Properties", Meta = (UIMin = "0", UIMax = "10000", ClampMin = "0", ClampMax = "10000000", InteractorName = "VertexFaceSpringExtensionStiffness", EditCondition = "!bUsePlanarRepulsionConstraints && !bAppendToExisting", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Cloth Vertex Face Spring Properties", Meta = (UIMin = "0", UIMax = "10000", ClampMin = "0", ClampMax = "10000000", InteractorName = "VertexFaceSpringExtensionStiffness", EditCondition = "!bUseTetRepulsionConstraints && !bAppendToExisting", EditConditionHides))
 	FVector2f VertexFaceSpringExtensionStiffness = { 100.f, 100.f };
 
 	/** Compression Stiffness is the spring stiffness applied when the spring is currently shorter than its rest length. This is a low-high range, but there are currently no ways to author per-spring stiffnesses, so only Low is used in practice.*/
-	UPROPERTY(EditAnywhere, Category = "Cloth Vertex Face Spring Properties", Meta = (UIMin = "0", UIMax = "10000", ClampMin = "0", ClampMax = "10000000", InteractorName = "VertexFaceSpringCompressionStiffness", EditCondition = "!bUsePlanarRepulsionConstraints && !bAppendToExisting", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Cloth Vertex Face Spring Properties", Meta = (UIMin = "0", UIMax = "10000", ClampMin = "0", ClampMax = "10000000", InteractorName = "VertexFaceSpringCompressionStiffness", EditCondition = "!bUseTetRepulsionConstraints && !bAppendToExisting", EditConditionHides))
 	FVector2f VertexFaceSpringCompressionStiffness = { 100.f, 100.f };
 
 	/** This damping is the relative to critical damping. This is a low-high range, but there are currently no ways to author per-spring stiffnesses, so only Low is used in practice.*/
-	UPROPERTY(EditAnywhere, Category = "Cloth Vertex Face Spring Properties", Meta = (UIMin = "0", UIMax = "10", ClampMin = "0", ClampMax = "1000", InteractorName = "VertexFaceSpringDamping", EditCondition = "!bUsePlanarRepulsionConstraints && !bAppendToExisting", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Cloth Vertex Face Spring Properties", Meta = (UIMin = "0", UIMax = "10", ClampMin = "0", ClampMax = "1000", InteractorName = "VertexFaceSpringDamping", EditCondition = "!bUseTetRepulsionConstraints && !bAppendToExisting", EditConditionHides))
 	FVector2f VertexFaceSpringDamping = { 0.f, 0.f };
 
 	/** Stiffness for repulsion constraints */
-	UPROPERTY(EditAnywhere, Category = "Cloth Vertex Face Spring Properties", Meta = (ClampMin = "0", ClampMax = "1", InteractorName = "VertexFaceRepulsionStiffness", EditCondition = "bUsePlanarRepulsionConstraints && !bAppendToExisting", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Cloth Vertex Face Spring Properties", Meta = (ClampMin = "0", ClampMax = "1", InteractorName = "VertexFaceRepulsionStiffness", EditCondition = "bUseTetRepulsionConstraints && !bAppendToExisting", EditConditionHides))
 	float VertexFaceRepulsionStiffness = 0.5f;
 
-	/** Friction for repulsion constraints */
-	UPROPERTY(EditAnywhere, Category = "Cloth Vertex Face Spring Properties", Meta = (ClampMin = "0", ClampMax = "1", InteractorName = "VertexFaceRepulsionStiffness", EditCondition = "bUsePlanarRepulsionConstraints && !bAppendToExisting", EditConditionHides))
-	float VertexFaceRepulsionFrictionCoefficient = 0.f;
+	/** Max Number of iterations to apply (per solver iteration). Helps resolve more collisions, but at additional compute cost. */
+	UPROPERTY(EditAnywhere, Category = "Cloth Vertex Face Spring Properties", Meta = (ClampMin = "1", UIMax = "5", InteractorName = "VertexFaceRepulsionStiffness", EditCondition = "bUseTetRepulsionConstraints && !bAppendToExisting", EditConditionHides))
+	int32 VertexFaceMaxRepulsionIters = 1;
 
 	/** Construction data for procedurally generating constraints.*/
 	UPROPERTY(EditAnywhere, EditFixedSize, Category = "Cloth Vertex Face Spring Construction", Meta = (SkipInDisplayNameChain))

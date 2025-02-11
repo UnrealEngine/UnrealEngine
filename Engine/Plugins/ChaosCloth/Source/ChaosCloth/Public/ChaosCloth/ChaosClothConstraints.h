@@ -124,7 +124,7 @@ namespace Chaos
 		const TSharedPtr<Softs::FXPBDVertexConstraints>& GetClothVertexSpringConstraints() const { return ClothVertexSpringConstraints; };
 		const TSharedPtr<Softs::FXPBDVertexFaceConstraints>& GetClothVertexFaceSpringConstraints() const { return ClothVertexFaceSpringConstraints; }
 		const TSharedPtr<Softs::FXPBDFaceConstraints>& GetClothFaceSpringConstraints() const { return ClothFaceSpringConstraints; }
-		const TSharedPtr<Softs::FPBDRepulsionConstraints>& GetRepulsionConstraints() const { return RepulsionConstraints; }
+		const TSharedPtr<Softs::FPBDVertexFaceRepulsionConstraints>& GetRepulsionConstraints() const { return RepulsionConstraints; }
 		// ---- End of debug functions ----
 
 	private:
@@ -225,7 +225,7 @@ namespace Chaos
 		TSharedPtr<Softs::FXPBDVertexConstraints> ClothVertexSpringConstraints;
 		TSharedPtr<Softs::FXPBDVertexFaceConstraints> ClothVertexFaceSpringConstraints;
 		TSharedPtr<Softs::FXPBDFaceConstraints> ClothFaceSpringConstraints;
-		TSharedPtr<Softs::FPBDRepulsionConstraints> RepulsionConstraints;
+		TSharedPtr<Softs::FPBDVertexFaceRepulsionConstraints> RepulsionConstraints;
 		//~ End Force-based solver only constraints
 
 		// Exactly one of these should be non-null

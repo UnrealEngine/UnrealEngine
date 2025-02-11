@@ -21,11 +21,11 @@
 #include "Chaos/PBDCollisionSpringConstraints.h"
 #include "Chaos/PBDFlatWeightMap.h"
 #include "Chaos/PBDLongRangeConstraints.h"
-#include "Chaos/PBDRepulsionConstraints.h"
 #include "Chaos/PBDSelfCollisionSphereConstraints.h"
 #include "Chaos/PBDSphericalConstraint.h"
 #include "Chaos/PBDSpringConstraints.h"
 #include "Chaos/PBDTriangleMeshCollisions.h"
+#include "Chaos/PBDUnilateralTetConstraints.h"
 #include "Chaos/SkinnedTriangleMesh.h"
 #include "Chaos/SoftsExternalForces.h"
 #include "Chaos/SoftsMultiResConstraints.h"
@@ -3035,11 +3035,10 @@ namespace Chaos
 					DrawPoint(PDI, Pos1, ConstraintColor, nullptr);
 				}
 			}
-			if (const Softs::FPBDRepulsionConstraints* const RepulsionConstraints = ClothConstraints.GetRepulsionConstraints().Get())
+			if (const Softs::FPBDVertexFaceRepulsionConstraints* const RepulsionConstraints = ClothConstraints.GetRepulsionConstraints().Get())
 			{
 				const TConstArrayView<Softs::FSolverVec3> Positions = Cloth->GetParticlePositions(Solver);
 				const TArray<TVec4<int32>>& Constraints = RepulsionConstraints->GetConstraints();
-				const TArray<Softs::FSolverReal>& RestLengths = RepulsionConstraints->GetRestLengths();
 				const TArray<bool>& IsActive = RepulsionConstraints->GetConstraintIsActive();
 				for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ++ConstraintIndex)
 				{

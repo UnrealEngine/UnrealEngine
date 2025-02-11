@@ -82,7 +82,7 @@ namespace Chaos
 		class FXPBDVertexConstraints;
 		class FXPBDVertexFaceConstraints;
 		class FXPBDFaceConstraints;
-		class FPBDRepulsionConstraints;
+		class FPBDVertexFaceRepulsionConstraints;
 
 		// Softs solver forces
 		class FVelocityAndPressureField;

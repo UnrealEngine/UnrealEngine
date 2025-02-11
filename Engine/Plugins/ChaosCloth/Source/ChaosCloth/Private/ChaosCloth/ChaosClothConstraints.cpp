@@ -21,9 +21,9 @@
 #include "Chaos/PBDCollisionSpringConstraints.h"
 #include "Chaos/PBDSelfCollisionSphereConstraints.h"
 #include "Chaos/PBDKinematicTriangleMeshCollisions.h"
-#include "Chaos/PBDRepulsionConstraints.h"
 #include "Chaos/PBDTriangleMeshCollisions.h"
 #include "Chaos/PBDTriangleMeshIntersections.h"
+#include "Chaos/PBDUnilateralTetConstraints.h"
 #include "Chaos/PBDEvolution.h"
 #include "Chaos/PBDSoftBodyCollisionConstraint.h"
 #include "Chaos/SoftsExternalForces.h"
@@ -1586,11 +1586,11 @@ void FClothConstraints::CreateClothClothConstraints(
 					}
 					else if (ConstraintName == TEXT("VertexFaceRepulsionConstraint"))
 					{
-						if (Softs::FPBDRepulsionConstraints::IsEnabled(ConfigProperties))
+						if (Softs::FPBDVertexFaceRepulsionConstraints::IsEnabled(ConfigProperties))
 						{
 							if (ensure(!RepulsionConstraints))
 							{
-								RepulsionConstraints = MakeShared<Softs::FPBDRepulsionConstraints>(
+								RepulsionConstraints = MakeShared<Softs::FPBDVertexFaceRepulsionConstraints>(
 									Evolution->GetSoftBodyParticles(ParticleRangeId),
 									ConfigProperties,
 									SpringConstraintFacade

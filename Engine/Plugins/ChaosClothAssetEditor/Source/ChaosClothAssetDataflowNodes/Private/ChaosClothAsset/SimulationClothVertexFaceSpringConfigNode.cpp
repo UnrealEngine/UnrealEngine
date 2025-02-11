@@ -616,10 +616,10 @@ void FChaosClothAssetSimulationClothVertexFaceSpringConfigNode::AddProperties(FP
 {
 	if (!bAppendToExisting)
 	{
-		if (bUsePlanarRepulsionConstraints)
+		if (bUseTetRepulsionConstraints)
 		{
 			PropertyHelper.SetProperty(this, &VertexFaceRepulsionStiffness, {}, Chaos::Softs::ECollectionPropertyFlags::Animatable);
-			PropertyHelper.SetProperty(this, &VertexFaceRepulsionFrictionCoefficient, {}, Chaos::Softs::ECollectionPropertyFlags::Animatable);
+			PropertyHelper.SetProperty(this, &VertexFaceMaxRepulsionIters, {}, Chaos::Softs::ECollectionPropertyFlags::Animatable);
 		}
 		else
 		{
@@ -654,7 +654,7 @@ void FChaosClothAssetSimulationClothVertexFaceSpringConfigNode::EvaluateClothCol
 			TargetWeightsArray[Index] = { TargetWeights[Index][0], TargetWeights[Index][1], TargetWeights[Index][2] };
 		}
 
-		const FString ConstraintName = bUsePlanarRepulsionConstraints ? TEXT("VertexFaceRepulsionConstraint") : TEXT("VertexFaceSpringConstraint");
+		const FString ConstraintName = bUseTetRepulsionConstraints ? TEXT("VertexFaceRepulsionConstraint") : TEXT("VertexFaceSpringConstraint");
 
 		// Try to find existing constraint of this type.
 		bool bFound = false;
