@@ -117,8 +117,8 @@ void UTemplateSequenceSection::ImportEntityImpl(UMovieSceneEntitySystemLinker* E
 		return;
 	}
 
-	const FSubSequencePath PathToRoot = EntityLinker->GetInstanceRegistry()->GetInstance(Params.Sequence.InstanceHandle).GetSubSequencePath();
-	const FMovieSceneSequenceID ResolvedSequenceID = PathToRoot.ResolveChildSequenceID(GetSequenceID());
+	const FMovieSceneSequenceID SubSequenceID = GetSequenceID();
+	const FMovieSceneSequenceID ResolvedSequenceID = SubSequenceID.AccumulateParentID(Params.Sequence.SequenceID);
 
 	if (Params.EntityID == 0)
 	{
