@@ -19,7 +19,7 @@ class FAsyncMessageSystemBase;
  *		TSharedPtr<FAsyncMessageSystemBase> Sys = UAsyncMessageWorldSubsystem::GetSharedMessageSystem(GetWorld());
  *		Sys->QueueMessageForBroadcast(MessageToQueue, MessagePayloadToQueue);
  */
-UCLASS()
+UCLASS(NotBlueprintType)
 class ASYNCMESSAGESYSTEM_API UAsyncMessageWorldSubsystem :
 	public UWorldSubsystem
 {
