@@ -5,11 +5,13 @@
 // HEADER_UNIT_SKIP - Not included directly
 
 #include "HAL/UnrealMemory.h"
-
+#include <cmath>
 
 /*=============================================================================
  *	Helpers:
  *============================================================================*/
+
+struct VectorRegisterConstInit {};
 
  /**
  *	float4 vector register type, where the first float (X) is stored in the lowest 32 bits, and so on.
@@ -87,9 +89,9 @@ typedef VectorRegister4Int VectorRegister4i;
 typedef VectorRegister4Float VectorRegister4f;
 typedef VectorRegister4Double VectorRegister4d;
 typedef VectorRegister2Double VectorRegister2d;
-typedef VectorRegister4Double VectorRegister4;
 
 // Backwards compatibility
+typedef VectorRegister4Double VectorRegister4;
 typedef VectorRegister4 VectorRegister;
 typedef VectorRegister4Int VectorRegisterInt;
 

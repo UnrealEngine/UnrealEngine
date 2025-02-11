@@ -202,11 +202,11 @@ typedef VectorRegister4Int VectorRegister4i;
 typedef VectorRegister4Float VectorRegister4f;
 typedef VectorRegister4Double VectorRegister4d;
 typedef VectorRegister2Double VectorRegister2d;
-typedef VectorRegister4Double VectorRegister4;
 #define VectorZeroVectorRegister() VectorZeroDouble()
 #define VectorOneVectorRegister() VectorOneDouble()
 
 // Backwards compatibility
+typedef VectorRegister4Double VectorRegister4;
 typedef VectorRegister4 VectorRegister;
 typedef VectorRegister4Int VectorRegisterInt;
 

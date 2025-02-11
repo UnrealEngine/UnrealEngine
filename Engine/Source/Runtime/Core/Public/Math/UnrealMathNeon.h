@@ -10,6 +10,8 @@ PRAGMA_DISABLE_SHADOW_VARIABLE_WARNINGS
 
 #if PLATFORM_ENABLE_VECTORINTRINSICS_NEON
 
+struct VectorRegisterConstInit {};
+
 // Include the intrinsic functions header
 #if ((PLATFORM_WINDOWS || PLATFORM_HOLOLENS) && PLATFORM_64BITS)
 #include <arm64_neon.h>
@@ -214,11 +216,17 @@ struct alignas(alignof(VectorRegister4Double)) AlignedDouble4
 };
 
 typedef AlignedDouble4 AlignedRegister4;
+
 // Aliases
 typedef VectorRegister4Int VectorRegister4i;
 typedef VectorRegister4Float VectorRegister4f;
 typedef VectorRegister4Double VectorRegister4d;
 typedef VectorRegister2Double VectorRegister2d;
+
+// Backwards compatibility
+typedef VectorRegister4Double VectorRegister4;
+typedef VectorRegister4 VectorRegister;
+typedef VectorRegister4Int VectorRegisterInt;
 
 /**
  * Returns a bitwise equivalent vector based on 4 uint32s.
@@ -2903,3 +2911,4 @@ PRAGMA_ENABLE_SHADOW_VARIABLE_WARNINGS
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
 #include <type_traits>
 #endif
+

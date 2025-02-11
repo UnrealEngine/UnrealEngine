@@ -7,6 +7,8 @@
 // enabled by bWithDirectXMath
 // LWC_TODO: No longer supported. Needs removing.
 
+#if WITH_DIRECTXMATH
+
 #if defined __cplusplus_cli && !PLATFORM_HOLOLENS
 // there are compile issues with this file in managed mode, so use the FPU version
 #include "Math/UnrealMathFPU.h"
@@ -22,6 +24,8 @@
 /*=============================================================================
  *	Helpers:
  *============================================================================*/
+
+struct VectorRegisterConstInit {};
 
 /**
  *	float4 vector register type, where the first float (X) is stored in the lowest 32 bits, and so on.
@@ -1267,5 +1271,5 @@ FORCEINLINE VectorRegister4Int VectorRoundToIntHalfToEven(const VectorRegister4F
 
 #endif
 
-
+#endif
 
