@@ -245,7 +245,7 @@ public:
 	ETriggerEvent GetTriggerEvent() const { return TriggerEvent; }
 
 	// Current action value - Will be zero if the current trigger event is not ETriggerEvent::Triggered!
-	FInputActionValue GetValue() const { return TriggerEvent == ETriggerEvent::Triggered ? Value : FInputActionValue(Value.GetValueType(), FInputActionValue::Axis3D::ZeroVector); }
+	FInputActionValue GetValue() const;
 
 	// Total time the action has been evaluating triggering (Ongoing & Triggered)
 	float GetElapsedTime() const { return ElapsedProcessedTime; }

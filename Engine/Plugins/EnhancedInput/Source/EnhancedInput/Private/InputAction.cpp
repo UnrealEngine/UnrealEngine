@@ -2,6 +2,7 @@
 
 #include "InputAction.h"
 
+#include "HAL/IConsoleManager.h"
 #include "PlayerMappableKeySettings.h"
 
 #if WITH_EDITOR
@@ -11,6 +12,14 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InputAction)
 
 #define LOCTEXT_NAMESPACE "EnhancedInputAction"
+
+namespace UE::EnhancedInput
+{
+	static bool bAlwaysGetRealValueFromActionInstanceData = 1;
+	static FAutoConsoleVariableRef CVarAlwaysGetRealValueFromActionInstanceData(TEXT("EnhancedInput.bAlwaysGetRealValueFromActionInstanceData"),
+		bAlwaysGetRealValueFromActionInstanceData,
+		TEXT("If true, then input action instances will always return their true value instead of being conditoinal on the trigger state. Note: This CVar will eventually be removed"));
+}
 
 FInputActionInstance::FInputActionInstance(const UInputAction* InSourceAction)
 	: SourceAction(InSourceAction)
@@ -38,6 +47,22 @@ FInputActionInstance::FInputActionInstance(const UInputAction* InSourceAction)
 
 	}
 }
+
+FInputActionValue FInputActionInstance::GetValue() const
+{
+	if (UE::EnhancedInput::bAlwaysGetRealValueFromActionInstanceData)
+	{
+		return Value;
+	}
+	
+	// The legacy behavior only returned the true value when in the "Triggered" state
+	// which would result in bool (digital) input actions being false on the "started" phase,
+	// which is confusing. 
+	return
+		TriggerEvent == ETriggerEvent::Triggered ?
+		Value :
+		FInputActionValue(Value.GetValueType(), FInputActionValue::Axis3D::ZeroVector);
+ } 
 
 // Calculate a collective representation of trigger state from evaluations of all triggers in one or more trigger groups.
 ETriggerState FTriggerStateTracker::EvaluateTriggers(const UEnhancedPlayerInput* PlayerInput, const TArray<UInputTrigger*>& Triggers, FInputActionValue ModifiedValue, float DeltaTime)
