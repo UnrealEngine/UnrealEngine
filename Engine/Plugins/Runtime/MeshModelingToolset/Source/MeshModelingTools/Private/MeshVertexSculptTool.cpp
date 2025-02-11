@@ -73,7 +73,7 @@ FToolTargetTypeRequirements UMeshVertexSculptToolBuilder::VSculptTypeRequirement
 	UMaterialProvider::StaticClass(),
 	UDynamicMeshProvider::StaticClass(),
 	UDynamicMeshCommitter::StaticClass(),
-	UPrimitiveComponentBackedTarget::StaticClass()
+	USceneComponentBackedTarget::StaticClass()
 });
 
 const FToolTargetTypeRequirements& UMeshVertexSculptToolBuilder::GetTargetRequirements() const
