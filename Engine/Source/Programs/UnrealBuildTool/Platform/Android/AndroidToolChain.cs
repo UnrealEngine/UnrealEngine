@@ -259,11 +259,10 @@ namespace UnrealBuildTool
 			return GLESversion;
 		}
 
-		private bool BuildWithHiddenSymbolVisibility(CppCompileEnvironment CompileEnvironment)
+		private bool BuildWithHiddenSymbolVisibility()
 		{
 			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(ProjectFile), UnrealTargetPlatform.Android);
-			bool bBuild = false;
-			return CompileEnvironment.Configuration == CppConfiguration.Shipping && (Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bBuildWithHiddenSymbolVisibility", out bBuild) && bBuild);
+			return Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bBuildWithHiddenSymbolVisibility", out bool bBuild) && bBuild;
 		}
 
 		private bool DisableFunctionDataSections()
@@ -666,7 +665,7 @@ namespace UnrealBuildTool
 
 			string NativeGluePath = Path.GetFullPath(GetNativeGluePath());
 
-			if (BuildWithHiddenSymbolVisibility(CompileEnvironment))
+			if (BuildWithHiddenSymbolVisibility())
 			{
 				Arguments.Add("-fvisibility=hidden");
 				Arguments.Add("-fvisibility-inlines-hidden");
@@ -752,7 +751,6 @@ namespace UnrealBuildTool
 			// make sure the DT_SONAME field is set properly (or we can a warning toast at startup on new Android)
 			Result += " -Wl,-soname,libUnreal.so";
 
-			if (LinkEnvironment.Configuration == CppConfiguration.Shipping)
 			{
 				string VersionScriptFile = GetVersionScriptFilename(LinkEnvironment);
 				using (StreamWriter Writer = File.CreateText(VersionScriptFile))

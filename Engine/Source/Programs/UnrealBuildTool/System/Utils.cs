@@ -12,6 +12,7 @@ using System.Text.RegularExpressions;
 using System.Xml.Serialization;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
+using Microsoft.Win32.SafeHandles;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -1964,53 +1965,153 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Attempts to create a symbolic link at location specified by Path pointing to location specified by PathToTarget.
-		/// Soft symlinks are available since Windows 10 build 14972 without elevated privileges if developer mode is enabled.
-		/// Hard links are available since Windows 8 for NTFS/NFS file systems.
+		/// Creates a hard link at Path pointing to PathToTarget.
+		/// If that fails, copies the file at PathToTarget to Path if it's different, using Length and LastWriteTimeUtc.
 		/// </summary>
-		/// <param name="Path">Path to create the symbolic link at.</param>
-		/// <param name="PathToTarget">Path to which the symbolic link should point to.</param>
-		/// <param name="Logger">Logger for output.</param>
-		/// <returns>True if symlink was created, false if failed.</returns>
-		internal static bool TryCreateSymlink(string Path, string PathToTarget, ILogger Logger)
+		/// <param name="Path">Path to create the hard link/copy file at.</param>
+		/// <param name="PathToTarget">Path to which the hard link should point to/copy from.</param>
+		/// <returns>True if the files were different.</returns>
+		internal static bool HardLinkOrCopyIfDifferent(string Path, string PathToTarget)
 		{
-			try
-			{
-				// passes SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE on valid Windows versions
-				FileSystemInfo Result = File.CreateSymbolicLink(Path, PathToTarget);
-				if (Result.Exists)
-				{
-					Logger.LogInformation("Created symlink '{Path}' -> '{PathToTarget}'", Path, PathToTarget);
-					return true;
-				}
-			}
-			catch
-			{
-				// ignored
-			}
+			FileInfo Info = new(Path), TargetInfo = new(PathToTarget);
 
-			if (OperatingSystem.IsWindows())
+			if (Info.Exists)
 			{
-				try
+				if (OperatingSystem.IsWindows())
 				{
-					WindowsKernelCreateHardLink(Path, PathToTarget, IntPtr.Zero);
-					// not 100% confident in a result value of CreateHardLink, so let's check for file to be extra sure 
-					if (File.Exists(Path))
+					using (SafeFileHandle Handle = File.OpenHandle(Path), HandleToTarget = File.OpenHandle(PathToTarget))
 					{
-						Logger.LogInformation("Created hard link '{Path}' -> '{PathToTarget}'", Path, PathToTarget);
-						return true;
+						if (!Windows.GetFileInformationByHandle(Handle, out Windows.BY_HANDLE_FILE_INFORMATION FileInformation) || !Windows.GetFileInformationByHandle(HandleToTarget, out Windows.BY_HANDLE_FILE_INFORMATION FileInformationToTarget))
+						{
+							throw Marshal.GetExceptionForHR(Marshal.GetHRForLastWin32Error())!;
+						}
+
+						if (FileInformation.dwVolumeSerialNumber == FileInformationToTarget.dwVolumeSerialNumber && FileInformation.nFileIndexHigh == FileInformationToTarget.nFileIndexHigh && FileInformation.nFileIndexLow == FileInformationToTarget.nFileIndexLow)
+						{
+							return false;
+						}
 					}
 				}
-				catch
+
+				// Allow 1s slop in case one of the files is on a FAT volume, and the other is not
+				if (Info.Length == TargetInfo.Length && Math.Abs((Info.LastWriteTimeUtc - TargetInfo.LastWriteTimeUtc).TotalSeconds) <= 1)
 				{
-					// ignored
+					return false;
 				}
+
+				Info.Delete();
 			}
 
-			return false;
+			if (OperatingSystem.IsWindows() && Windows.CreateHardLink(Path, PathToTarget))
+			{
+				return true;
+			}
+
+			Info = TargetInfo.CopyTo(Path);
+
+			Info.LastWriteTimeUtc = TargetInfo.LastWriteTimeUtc;
+			return true;
 		}
 
-		[DllImport("kernel32.dll", EntryPoint = "CreateHardLink", SetLastError = true, CharSet = CharSet.Auto)]
-		private static extern bool WindowsKernelCreateHardLink(string lpFileName, string lpExistingFileName, IntPtr lpSecurityAttributes);
+		/// <summary>
+		/// Creates a hard/symbolic link at Path pointing to PathToTarget.
+		/// If that fails, copies the file at PathToTarget to Path if it's different, using Length and LastWriteTimeUtc.
+		/// </summary>
+		/// <param name="Path">Path to create the hard/symbolic link/copy file at.</param>
+		/// <param name="PathToTarget">Path to which the hard/symbolic link should point to/copy from.</param>
+		/// <returns>True if the files were different.</returns>
+		internal static bool LinkOrCopyIfDifferent(string Path, string PathToTarget)
+		{
+			FileInfo Info = new(Path), TargetInfo = new(PathToTarget);
+
+			if (Info.Exists)
+			{
+				if (Info.LinkTarget == null)
+				{
+					if (OperatingSystem.IsWindows())
+					{
+						using (SafeFileHandle Handle = File.OpenHandle(Path), HandleToTarget = File.OpenHandle(PathToTarget))
+						{
+							if (!Windows.GetFileInformationByHandle(Handle, out Windows.BY_HANDLE_FILE_INFORMATION FileInformation) || !Windows.GetFileInformationByHandle(HandleToTarget, out Windows.BY_HANDLE_FILE_INFORMATION FileInformationToTarget))
+							{
+								throw Marshal.GetExceptionForHR(Marshal.GetHRForLastWin32Error())!;
+							}
+
+							if (FileInformation.dwVolumeSerialNumber == FileInformationToTarget.dwVolumeSerialNumber && FileInformation.nFileIndexHigh == FileInformationToTarget.nFileIndexHigh && FileInformation.nFileIndexLow == FileInformationToTarget.nFileIndexLow)
+							{
+								return false;
+							}
+						}
+					}
+
+					// Allow 1s slop in case one of the files is on a FAT volume, and the other is not
+					if (Info.Length == TargetInfo.Length && Math.Abs((Info.LastWriteTimeUtc - TargetInfo.LastWriteTimeUtc).TotalSeconds) <= 1)
+					{
+						return false;
+					}
+				}
+				else if (Info.LinkTarget == TargetInfo.FullName)
+				{
+					// Allow 1s slop in case one of the files is on a FAT volume, and the other is not
+					if (Math.Abs((Info.LastWriteTimeUtc - TargetInfo.LastWriteTimeUtc).TotalSeconds) <= 1)
+					{
+						return false;
+					}
+
+					Info.LastWriteTimeUtc = TargetInfo.LastWriteTimeUtc;
+					return true;
+				}
+
+				Info.Delete();
+			}
+
+			if (OperatingSystem.IsWindows() && Windows.CreateHardLink(Path, PathToTarget))
+			{
+				return true;
+			}
+
+			try
+			{
+				Info.CreateAsSymbolicLink(TargetInfo.FullName);
+			}
+			catch (IOException)
+			{
+				Info = TargetInfo.CopyTo(Path);
+			}
+
+			Info.LastWriteTimeUtc = TargetInfo.LastWriteTimeUtc;
+			return true;
+		}
+
+		internal static class Windows
+		{
+			[DllImport("Kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+			public static extern bool CreateHardLink(string lpFileName, string lpExistingFileName, [Optional] nuint lpSecurityAttributes);
+
+			[StructLayout(LayoutKind.Sequential)]
+			public struct FILETIME
+			{
+				public uint dwLowDateTime;
+				public uint dwHighDateTime;
+			}
+
+			[StructLayout(LayoutKind.Sequential)]
+			public struct BY_HANDLE_FILE_INFORMATION
+			{
+				public uint dwFileAttributes;
+				public FILETIME ftCreationTime;
+				public FILETIME ftLastAccessTime;
+				public FILETIME ftLastWriteTime;
+				public uint dwVolumeSerialNumber;
+				public uint nFileSizeHigh;
+				public uint nFileSizeLow;
+				public uint nNumberOfLinks;
+				public uint nFileIndexHigh;
+				public uint nFileIndexLow;
+			}
+
+			[DllImport("Kernel32.dll", SetLastError = true)]
+			public static extern bool GetFileInformationByHandle(SafeFileHandle hFile, out BY_HANDLE_FILE_INFORMATION lpFileInformation);
+		}
 	}
 }

@@ -561,11 +561,7 @@ namespace UnrealBuildTool
 				string DestFilename = Path.Combine(DestDir, Utils.MakePathRelativeTo(Filename, SourceDir)).Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
 
 				// make the subdirectory if needed
-				string DestSubdir = Path.GetDirectoryName(DestFilename)!;
-				if (!Directory.Exists(DestSubdir))
-				{
-					Directory.CreateDirectory(DestSubdir);
-				}
+				Directory.CreateDirectory(Path.GetDirectoryName(DestFilename)!);
 
 				// some files are handled specially
 				string Ext = Path.GetExtension(Filename);
@@ -727,7 +723,8 @@ namespace UnrealBuildTool
 					{
 						bNeedCopy = true;
 					}
-					else if (File.GetLastWriteTimeUtc(DestFilename) < File.GetLastWriteTimeUtc(SourceFilename))
+					// Allow 1s slop in case one of the files is on a FAT volume, and the other is not
+					else if (Math.Abs((File.GetLastWriteTimeUtc(SourceFilename) - File.GetLastWriteTimeUtc(DestFilename)).TotalSeconds) > 1)
 					{
 						// destination file older than source
 						bNeedCopy = true;
@@ -817,12 +814,10 @@ namespace UnrealBuildTool
 						// delete it so can copy over it
 						SafeDeleteFile(DestFilename);
 					}
-
-					// make the subdirectory if needed
-					string DestSubdir = Path.GetDirectoryName(DestFilename)!;
-					if (!Directory.Exists(DestSubdir))
+					else
 					{
-						Directory.CreateDirectory(DestSubdir);
+						// make the subdirectory if needed
+						Directory.CreateDirectory(Path.GetDirectoryName(DestFilename)!);
 					}
 
 					// copy it
@@ -960,8 +955,8 @@ namespace UnrealBuildTool
 						throw new BuildException("AndroidRuntimeSettings.bUseChangeListAsStoreVersion is enabled but no valid Engine version changelist was found!");
 					}
 
-					StoreVersion = Changelist;
-				}
+							StoreVersion = Changelist;
+						}
 
 				bool IsBuildMachine = Unreal.IsBuildMachine();
 				Logger.LogInformation("GotStoreVersion found v{StoreVersion}. (bUseChangeListAsStoreVersion={UseChangeListAsStoreVersion} IsBuildMachine={IsBuildMachine} EngineChangeList={EngineChangeList})", StoreVersion, bUseChangeListAsStoreVersion, IsBuildMachine, EngineChangelist);
@@ -2452,6 +2447,7 @@ namespace UnrealBuildTool
 						SafeDeleteFile(OculusSplashTargetPath);
 						MakeDirectoryIfRequired(OculusSplashTargetPath);
 						File.Copy(LandscapeFilename, OculusSplashTargetPath, true);
+						File.SetLastWriteTimeUtc(OculusSplashTargetPath, File.GetLastWriteTimeUtc(LandscapeFilename));
 						Logger.LogInformation("Copying {0} to {1} for Oculus splash", LandscapeFilename, OculusSplashTargetPath);
 					}
 				}
@@ -3350,14 +3346,14 @@ namespace UnrealBuildTool
 		private bool FilesAreDifferent(string SourceFilename, string DestFilename)
 		{
 			// source must exist
-			FileInfo SourceInfo = new FileInfo(SourceFilename);
+			FileInfo SourceInfo = new(SourceFilename);
 			if (!SourceInfo.Exists)
 			{
 				throw new BuildException("Can't make an APK without file [{0}]", SourceFilename);
 			}
 
 			// different if destination doesn't exist
-			FileInfo DestInfo = new FileInfo(DestFilename);
+			FileInfo DestInfo = new(DestFilename);
 			if (!DestInfo.Exists)
 			{
 				return true;
@@ -3370,8 +3366,8 @@ namespace UnrealBuildTool
 			}
 
 			// validate timestamps
-			TimeSpan Diff = DestInfo.LastWriteTimeUtc - SourceInfo.LastWriteTimeUtc;
-			if (Diff.TotalSeconds < -1 || Diff.TotalSeconds > 1)
+			// Allow 1s slop in case one of the files is on a FAT volume, and the other is not
+			if (Math.Abs((SourceInfo.LastWriteTimeUtc - DestInfo.LastWriteTimeUtc).TotalSeconds) > 1)
 			{
 				return true;
 			}
@@ -4414,9 +4410,10 @@ namespace UnrealBuildTool
 
 			// Template generated files
 			string JavaTemplateSourceDir = GetUnrealTemplateJavaSourceDir(EngineDirectory);
-			IEnumerable<TemplateFile> templates = from template in Directory.EnumerateFiles(JavaTemplateSourceDir, "*.template")
+			// LINQ query is subsequently used multiple times, so must copy results
+			TemplateFile[] templates = (from template in Directory.EnumerateFiles(JavaTemplateSourceDir, "*.template")
 												  let RealName = Path.GetFileNameWithoutExtension(template)
-												  select new TemplateFile(SourceFile: template, DestinationFile: GetUnrealTemplateJavaDestination(TemplateDestinationBase, RealName));
+												  select new TemplateFile(SourceFile: template, DestinationFile: GetUnrealTemplateJavaDestination(TemplateDestinationBase, RealName))).ToArray();
 
 			// Generate the OBB and Shim files here
 			string ObbFileLocation = ProjectDirectory + "/Saved/StagedBuilds/Android" + CookFlavor + ".obb";
@@ -4641,25 +4638,27 @@ namespace UnrealBuildTool
 				NDKArchToCompileSDK.Add(NDKArch, CompileSDKVersionInt);
 			}
 
-			IEnumerable<Tuple<UnrealArch, string>>? BuildList = null;
+			Tuple<UnrealArch, string>[] BuildList;
 
 			bool bRequiresOBB = RequiresOBB(bDisallowPackagingDataInApk, ObbFileLocation);
 			if (!bBuildSettingsMatch)
 			{
-				BuildList = from Arch in Architectures.Architectures
+				// LINQ query is subsequently used multiple times, so must copy results
+				BuildList = (from Arch in Architectures.Architectures
 							let CompileSDKLevelForArch = NDKArchToCompileSDK[GetNDKArch(Arch)]
 							let manifest = GenerateManifest(ToolChain, ProjectName, InTargetType, EngineDirectory, bForDistribution, bPackageDataInsideApk, GameBuildFilesPath, bRequiresOBB, bDisableVerifyOBBOnStartUp, Arch, CookFlavor, bUseExternalFilesDir, Configuration.ToString(), CompileSDKLevelForArch, bSkipGradleBuild, bEnableBundle)
-							select Tuple.Create(Arch, manifest);
+							select Tuple.Create(Arch, manifest)).ToArray();
 			}
 			else
 			{
-				BuildList = from Arch in Architectures.Architectures
+				// LINQ query is subsequently used multiple times, so must copy results
+				BuildList = (from Arch in Architectures.Architectures
 							let CompileSDKLevelForArch = NDKArchToCompileSDK[GetNDKArch(Arch)]
 							let manifestFile = Path.Combine(IntermediateAndroidPath, Arch + "_AndroidManifest.xml")
 							let manifest = GenerateManifest(ToolChain, ProjectName, InTargetType, EngineDirectory, bForDistribution, bPackageDataInsideApk, GameBuildFilesPath, bRequiresOBB, bDisableVerifyOBBOnStartUp, Arch, CookFlavor, bUseExternalFilesDir, Configuration.ToString(), CompileSDKLevelForArch, bSkipGradleBuild, bEnableBundle)
 							let OldManifest = File.Exists(manifestFile) ? File.ReadAllText(manifestFile) : ""
 							where manifest != OldManifest
-							select Tuple.Create(Arch, manifest);
+							select Tuple.Create(Arch, manifest)).ToArray();
 			}
 
 			List<string> LLDBExtraSymbolsDirectories = new();
@@ -4684,52 +4683,17 @@ namespace UnrealBuildTool
 					// otherwise it will try to download libUnreal.so and fail due to adb pull not having permissions to access it.
 					// Newer lldb has "platform.plugin.remote-android.package-name" in lldb to avoid that.
 					string LLDBExtraSymbolsDirectory = Path.Combine(IntermediateAndroidPath, "LLDBSymbolsLibs", Arch.ToString().ToLower());
-					if (!Directory.Exists(LLDBExtraSymbolsDirectory))
-					{
-						Directory.CreateDirectory(LLDBExtraSymbolsDirectory);
-					}
 
-					string LLDBExtraSymbolsFile = Path.Combine(LLDBExtraSymbolsDirectory, "libUnreal.so");
-					bool LLDBExtraSymbolsFileIsPresent = File.Exists(LLDBExtraSymbolsFile);
+					Directory.CreateDirectory(LLDBExtraSymbolsDirectory);
 
-					string LLDBExtraSymbolsFileIsSymlinkMarkerFile = LLDBExtraSymbolsFile + ".isSymLink";
-					bool LLDBExtraSymbolsFileIsSymlink = File.Exists(LLDBExtraSymbolsFileIsSymlinkMarkerFile);
-
-					if (LLDBExtraSymbolsFileIsSymlink)
-					{
-						// There is no easy way to check to which location a hardlink is pointing to,
-						// so to ensure we have the correct redirections let's remove the link first.
-						SafeDeleteFile(LLDBExtraSymbolsFile);
-					}
-
-					// try to create symlink again if we already know that file was a symlink or it's our first time and file doesn't exist yet
-					if ((LLDBExtraSymbolsFileIsSymlink || !LLDBExtraSymbolsFileIsPresent) && Utils.TryCreateSymlink(LLDBExtraSymbolsFile, SOName, Logger))
-					{
-						if (!LLDBExtraSymbolsFileIsSymlink)
-						{
-							// it's our first time creating a symlink, so create a marker file as well
-							File.Create(LLDBExtraSymbolsFileIsSymlinkMarkerFile).Close();
-						}
-					}
-					else
-					{
-						// copy the file if we couldn't create a symlink or file exists without the marker 
-						Logger.LogWarning("Failed to create symlink '{Path}' -> '{PathToTarget}', copying the file instead", LLDBExtraSymbolsFile, SOName);
-						CopyIfDifferent(SOName, LLDBExtraSymbolsFile, false, false);
-
-						// delete the marker if it was present
-						if (LLDBExtraSymbolsFileIsSymlink)
-						{
-							SafeDeleteFile(LLDBExtraSymbolsFileIsSymlinkMarkerFile);
-						}
-					}
+					Utils.LinkOrCopyIfDifferent(Path.Combine(LLDBExtraSymbolsDirectory, "libUnreal.so"), SOName);
 
 					LLDBExtraSymbolsDirectories.Add(LLDBExtraSymbolsDirectory);
 				}
 			}
 
 			// Now we have to spin over all the arch/gpu combinations to make sure they all match
-			int BuildListComboTotal = BuildList.Count();
+			int BuildListComboTotal = BuildList.Length;
 			if (BuildListComboTotal == 0)
 			{
 				Logger.LogInformation("Output .apk file(s) are up to date (dependencies and build settings are up to date)");
@@ -4783,7 +4747,7 @@ namespace UnrealBuildTool
 						}
 
 						string FinalSOName = Path.Combine(JNIDirectory, "libUnreal.so");
-						if (!CopyIfDifferent(SourceSOName, FinalSOName, false, false))
+						if (!Utils.LinkOrCopyIfDifferent(FinalSOName, SourceSOName))
 						{
 							Logger.LogInformation("{FinalSOName} unchanged, skipping repackage of {DestApkName}", FinalSOName, DestApkName);
 							BuildListComboRemaining--;
@@ -4919,20 +4883,19 @@ namespace UnrealBuildTool
 					}
 
 					// copy .so with symbols if requested
-					bool bBuildWithHiddenSymbolVisibility = false;
-					bool bSaveSymbols = false;
-					Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bBuildWithHiddenSymbolVisibility", out bBuildWithHiddenSymbolVisibility);
-					Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bSaveSymbols", out bSaveSymbols);
-					if (bSaveSymbols || (Configuration == UnrealTargetConfiguration.Shipping && bBuildWithHiddenSymbolVisibility))
+					Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bBuildWithHiddenSymbolVisibility", out bool bBuildWithHiddenSymbolVisibility);
+					Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bSaveSymbols", out bool bSaveSymbols);
+					// Deprecated check of bBuildWithHiddenSymbolVisibility. Remove in 5.8+
+					if (bBuildWithHiddenSymbolVisibility || bSaveSymbols)
 					{
 						// Copy .so with symbols to 
 						int StoreVersion = GetStoreVersion(bEnableBundle ? null : Arch);
 						string SymbolSODirectory = Path.Combine(DestApkDirectory, ProjectName + "_Symbols_v" + StoreVersion + "/" + ProjectName + Arch);
-						string SymbolifiedSOPath = Path.Combine(SymbolSODirectory, Path.GetFileName(SourceSOName));
+						string SymbolifiedSOPath = Path.Combine(SymbolSODirectory, "libUnreal.so");
 						MakeDirectoryIfRequired(SymbolifiedSOPath);
 						Logger.LogInformation("Writing symbols to {SymbolifiedSOPath}", SymbolifiedSOPath);
 
-						File.Copy(SourceSOName, SymbolifiedSOPath, true);
+						Utils.HardLinkOrCopyIfDifferent(SymbolifiedSOPath, SourceSOName);
 					}
 
 					BuildListComboRemaining--;
@@ -5072,10 +5035,8 @@ namespace UnrealBuildTool
 				string UnrealBuildGradleMainPath = Path.Combine(UnrealBuildGradleAppPath, "src", "main");
 
 				// Write the manifest to the correct locations (cache and real)
-				string ManifestFile = Path.Combine(IntermediateAndroidPath, Arch + "_AndroidManifest.xml");
-				File.WriteAllText(ManifestFile, Manifest);
-				ManifestFile = Path.Combine(UnrealBuildPath, "AndroidManifest.xml");
-				File.WriteAllText(ManifestFile, Manifest);
+				File.WriteAllText(Path.Combine(IntermediateAndroidPath, Arch + "_AndroidManifest.xml"), Manifest);
+				File.WriteAllText(Path.Combine(UnrealBuildPath, "AndroidManifest.xml"), Manifest);
 
 				// copy prebuild plugin files
 				UPL.ProcessPluginNode(NDKArch, "prebuildCopies", "");
@@ -5092,7 +5053,7 @@ namespace UnrealBuildTool
 				UpdateGameApplication(Arch, NDKArch, EngineDirectory, UnrealBuildPath);
 
 				// we don't actually need the SO for the bSkipGradleBuild case
-				string? FinalSOName = null;
+				string? SourceSOName = null;
 				string DestApkDirectory = Path.Combine(ProjectDirectory, "Binaries", "Android");
 				// If OutputPath is not at the same level with DestApkDirectory, then the target was built with binary subfolder
 				string? OutputDirectory = Path.GetDirectoryName(OutputPath);
@@ -5107,19 +5068,19 @@ namespace UnrealBuildTool
 				string? DestApkName = null;
 				if (bSkipGradleBuild)
 				{
-					FinalSOName = OutputPath;
-					if (!File.Exists(FinalSOName))
+					SourceSOName = OutputPath;
+					if (!File.Exists(SourceSOName))
 					{
-						Logger.LogWarning("Did not find compiled .so [{FinalSOName}]", FinalSOName);
+						Logger.LogWarning("Did not find compiled .so [{SourceSOName}]", SourceSOName);
 					}
 				}
 				else if (bDontBundleLibrariesInAPK)
 				{
-					FinalSOName = AndroidToolChain.InlineArchName(OutputPath, Arch);
-					string FinalSONameStripped = Path.Combine(Path.GetDirectoryName(FinalSOName)!, Path.GetFileNameWithoutExtension(FinalSOName) + "-stripped" + Path.GetExtension(FinalSOName));
-					if (!File.Exists(FinalSONameStripped))
+					SourceSOName = AndroidToolChain.InlineArchName(OutputPath, Arch);
+					string SourceSONameStripped = Path.Combine(Path.GetDirectoryName(SourceSOName)!, Path.GetFileNameWithoutExtension(SourceSOName) + "-stripped" + Path.GetExtension(SourceSOName));
+					if (!File.Exists(SourceSONameStripped))
 					{
-						Logger.LogWarning("Did not find compiled .so [{FinalSONameStripped}]", FinalSONameStripped);
+						Logger.LogWarning("Did not find compiled .so [{FinalSONameStripped}]", SourceSONameStripped);
 					}
 
 					string ApkFilename = Path.GetFileNameWithoutExtension(OutputPath).Replace("UnrealGame", ProjectName);
@@ -5141,9 +5102,9 @@ namespace UnrealBuildTool
 					string AFSExecutable = Path.Combine(Unreal.EngineDirectory.ToString(), @"Binaries/DotNET/Android/UnrealAndroidFileTool", GetAFSExecutable(UnrealTargetPlatform.Win64, Logger));
 					string AFSArguments = $"-p {PackageName}{AFSToken}";
 
-					string? SOPushScriptLocation = Path.GetDirectoryName(FinalSOName)!;
+					string? SOPushScriptLocation = Path.GetDirectoryName(SourceSOName)!;
 
-					string FinalSONameStrippedRelative = Path.GetRelativePath(SOPushScriptLocation, FinalSONameStripped);
+					string FinalSONameStrippedRelative = Path.GetRelativePath(SOPushScriptLocation, SourceSONameStripped);
 
 					// MakeApk will not be called in bDontBundleLibrariesInAPK mode, so we need to run stripping outside of it
 					string SOPushScript = @$"
@@ -5179,7 +5140,7 @@ if ""%ERRORLEVEL%"" NEQ ""0"" (exit /b %ERRORLEVEL%)
 popd
 ";
 					// name is also used in the AGDE project, see AndroidProjectGenerator.cs
-					string SOPushScriptName = Path.Combine(Path.GetDirectoryName(FinalSOName)!, "Push_" + Path.GetFileNameWithoutExtension(FinalSOName) + "_so.bat");
+					string SOPushScriptName = Path.Combine(Path.GetDirectoryName(SourceSOName)!, "Push_" + Path.GetFileNameWithoutExtension(SourceSOName) + "_so.bat");
 					File.WriteAllText(SOPushScriptName, SOPushScript);
 
 					// Remove libUnreal.so from gradle project if any
@@ -5189,7 +5150,7 @@ popd
 				}
 				else
 				{
-					string SourceSOName = AndroidToolChain.InlineArchName(OutputPath, Arch);
+					SourceSOName = AndroidToolChain.InlineArchName(OutputPath, Arch);
 					// if the source binary was UnrealGame, replace it with the new project name, when re-packaging a binary only build
 					string ApkFilename = Path.GetFileNameWithoutExtension(OutputPath).Replace("UnrealGame", ProjectName);
 					DestApkName = Path.Combine(DestApkDirectory, ApkFilename + ".apk");
@@ -5210,28 +5171,18 @@ popd
 					string SOPushScriptName = Path.Combine(Path.GetDirectoryName(DestApkName)!, "Push_" + Path.GetFileNameWithoutExtension(DestApkName) + "_so.bat");
 					SafeDeleteFile(SOPushScriptName);
 
-					string JniDir = UnrealBuildPath + "/jni/" + NDKArch;
-					FinalSOName = JniDir + "/libUnreal.so";
-
 					// clear out libs directory like ndk-build would have
 					string LibsDir = Path.Combine(UnrealBuildPath, "libs");
 					DeleteDirectory(LibsDir, Logger);
-					MakeDirectoryIfRequired(LibsDir);
+					Directory.CreateDirectory(LibsDir);
 
-					// check to see if libUnreal.so needs to be copied
-					if (BuildListComboTotal > 1 || FilesAreDifferent(SourceSOName, FinalSOName))
-					{
-						Logger.LogInformation("\nCopying new .so {SourceSOName} file to jni folder...", SourceSOName);
+					string JniDir = Path.Combine(UnrealBuildPath, "jni", NDKArch);
 						Directory.CreateDirectory(JniDir);
-						// copy the binary to the standard .so location
-						File.Copy(SourceSOName, FinalSOName, true);
-						File.SetLastWriteTimeUtc(FinalSOName, File.GetLastWriteTimeUtc(SourceSOName));
-					}
+					Utils.LinkOrCopyIfDifferent(Path.Combine(JniDir, "libUnreal.so"), SourceSOName);
 
-					// remove any read only flags
-					FileInfo DestFileInfo = new FileInfo(FinalSOName);
-					DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
-					File.SetLastWriteTimeUtc(FinalSOName, File.GetLastWriteTimeUtc(SourceSOName));
+					string JniLibsDir = Path.Combine(UnrealBuildGradleMainPath, "jniLibs", NDKArch);
+					Directory.CreateDirectory(JniLibsDir);
+					Utils.LinkOrCopyIfDifferent(Path.Combine(JniLibsDir, "libUnreal.so"), SourceSOName);
 				}
 
 				bool bSkipLibCpp = false;
@@ -5278,7 +5229,7 @@ popd
 				{
 					default:
 					case "arm64-v8a":
-						Excludes = new string[] { "armeabi-v7a", "x86", "x86-64" };
+						Excludes = new string[] { "armeabi-v7a", "x86", "x86_64" };
 						break;
 
 					case "x86_64":
@@ -5436,22 +5387,20 @@ popd
 					}
 				}
 
-				bool bBuildWithHiddenSymbolVisibility = false;
-				bool bSaveSymbols = false;
-
-				Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bBuildWithHiddenSymbolVisibility", out bBuildWithHiddenSymbolVisibility);
-				Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bSaveSymbols", out bSaveSymbols);
+				Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bBuildWithHiddenSymbolVisibility", out bool bBuildWithHiddenSymbolVisibility);
+				Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bSaveSymbols", out bool bSaveSymbols);
+				// Deprecated check of bBuildWithHiddenSymbolVisibility and forced bSaveSymbols = true. Remove in 5.8+
 				bSaveSymbols = true;
-				if (bSaveSymbols || (Configuration == UnrealTargetConfiguration.Shipping && bBuildWithHiddenSymbolVisibility))
+				if (bBuildWithHiddenSymbolVisibility || bSaveSymbols)
 				{
 					// Copy .so with symbols to 
 					int StoreVersion = GetStoreVersion(bEnableBundle ? null : Arch);
 					string SymbolSODirectory = Path.Combine(DestApkDirectory, ProjectName + "_Symbols_v" + StoreVersion, ProjectName + Arch);
-					string SymbolifiedSOPath = Path.Combine(SymbolSODirectory, Path.GetFileName(FinalSOName));
+					string SymbolifiedSOPath = Path.Combine(SymbolSODirectory, "libUnreal.so");
 					MakeDirectoryIfRequired(SymbolifiedSOPath);
 					Logger.LogInformation("Writing symbols to {SymbolifiedSOPath}", SymbolifiedSOPath);
 
-					File.Copy(FinalSOName, SymbolifiedSOPath, true);
+					Utils.HardLinkOrCopyIfDifferent(SymbolifiedSOPath, SourceSOName);
 				}
 			}
 

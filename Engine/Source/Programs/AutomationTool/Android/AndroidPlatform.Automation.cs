@@ -943,10 +943,8 @@ public class AndroidPlatform : Platform
 
 	private bool BuildWithHiddenSymbolVisibility(DeploymentContext SC)
 	{
-		UnrealTargetConfiguration TargetConfiguration = SC.StageTargetConfigurations[0];
 		ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(SC.RawProjectPath), SC.StageTargetPlatform.PlatformType);
-		bool bBuild = false;
-		return TargetConfiguration == UnrealTargetConfiguration.Shipping && (Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bBuildWithHiddenSymbolVisibility", out bBuild) && bBuild);
+		return Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bBuildWithHiddenSymbolVisibility", out bool bBuild) && bBuild;
 	}
 
 	private bool GetSaveSymbols(DeploymentContext SC)
@@ -1487,7 +1485,8 @@ public class AndroidPlatform : Platform
 				}
 
 				string SymbolizeBatchName = GetFinalBatchName(ApkName, SC, false, EBatchType.Symbolize, Target);
-				if(bBuildWithHiddenSymbolVisibility || bSaveSymbols)
+				// Deprecated check of bBuildWithHiddenSymbolVisibility. Remove in 5.8+
+				if (bBuildWithHiddenSymbolVisibility || bSaveSymbols)
 				{
 					string[] UniversalSymbolizeBatchLines = GenerateSymbolizeBatchFile(Params, PackageName, ApkName, SC, Architecture, bIsPC);
 					File.WriteAllText(SymbolizeBatchName, string.Join(LineEnding, UniversalSymbolizeBatchLines) + LineEnding);
@@ -1507,6 +1506,7 @@ public class AndroidPlatform : Platform
 					{
 						CommandUtils.FixUnixFilePermissions(UniversalBatchName);
 					}
+					// Deprecated check of bBuildWithHiddenSymbolVisibility. Remove in 5.8+
 					if (bBuildWithHiddenSymbolVisibility || bSaveSymbols)
 					{
 						CommandUtils.FixUnixFilePermissions(SymbolizeBatchName);
@@ -2050,6 +2050,7 @@ public class AndroidPlatform : Platform
                 throw new AutomationException(ExitCode.Error_ObbNotFound, "ARCHIVE FAILED - {0} was not found", ObbName);
 			}
 
+			// Deprecated check of bBuildWithHiddenSymbolVisibility. Remove in 5.8+
 			if (bBuildWithHiddenSymbolVisibility || bSaveSymbols)
 			{
 				string SymbolizedSODirectory = GetFinalSymbolizedSODirectory(ApkName, SC, Architecture);
@@ -2136,6 +2137,7 @@ public class AndroidPlatform : Platform
 					SC.ArchiveFiles(Path.GetDirectoryName(UniversalBatchName), Path.GetFileName(UniversalBatchName));
 				}
 
+				// Deprecated check of bBuildWithHiddenSymbolVisibility. Remove in 5.8+
 				if (bBuildWithHiddenSymbolVisibility || bSaveSymbols)
 				{
 					string SymbolizeBatchName = GetFinalBatchName(ApkName, SC, false, EBatchType.Symbolize, Target);
