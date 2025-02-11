@@ -568,7 +568,14 @@ EPropertyBagResult FAnimNextDataInterfaceInstance::GetVariableInternal(FName InV
 	const FPropertyBagPropertyDesc* Desc = PropertyBag->FindPropertyDescByName(InVariableName);
 	if(Desc == nullptr)
 	{
-		return EPropertyBagResult::PropertyNotFound;
+		if(HostInstance)
+		{
+			return HostInstance->GetVariableInternal(InVariableName, InType, OutResult);
+		}
+		else
+		{
+			return EPropertyBagResult::PropertyNotFound;
+		}
 	}
 
 	const int32 DescIndex = Desc - &PropertyBag->GetPropertyDescs()[0];
