@@ -936,6 +936,20 @@ void UCookOnTheFlyServer::PostGarbageCollect()
 		{
 			Preloader->PostGarbageCollect();
 		}
+
+		// Free memory used by GetLoadDependencies for packages that have been garbage collected.
+		// To avoid the expense of calling FindPackage on every package, only do this for packages that
+		// are no longer in progress but still have loaddependencies.
+		// We can not free LoadDependencies for PackageDatas that still have their package loaded, because
+		// the package might need to be saved later for an additional platform, and we cannot correctly recreate the
+		// package's LoadDependencies until after the package is garbagecollected and reexecutes Load.
+		if (PackageData->GetLoadDependencies() && !PackageData->IsInProgress())
+		{
+			if (!FindPackage(nullptr, *WriteToString<256>(PackageData->GetPackageName())))
+			{
+				PackageData->ClearLoadDependencies();
+			}
+		}
 	});
 
 	// Only after running all possible callbacks that need our links for diagnostics, clear the list of temporary

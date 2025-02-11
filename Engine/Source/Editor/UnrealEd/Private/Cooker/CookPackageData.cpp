@@ -1132,6 +1132,7 @@ void FPackageData::OnExitInProgress(EStateChangeReason StateChangeReason)
 void FPackageData::OnEnterSaving()
 {
 	check(GetPackage() != nullptr && GetPackage()->IsFullyLoaded());
+	check(GetLoadDependencies() != nullptr);
 
 	check(!HasPrepareSaveFailed());
 	CheckObjectCacheEmpty();
@@ -1236,6 +1237,28 @@ void FPackageData::OnPackagePreloaderDestroyed(FPackagePreloader& InPackagePrelo
 {
 	check(PackagePreloader == &InPackagePreloader);
 	PackagePreloader = nullptr;
+}
+
+FBuildDependencySet* FPackageData::GetLoadDependencies()
+{
+	return LoadDependencies.Get();
+}
+
+void FPackageData::CreateLoadDependencies()
+{
+	if (!LoadDependencies)
+	{
+		UPackage* LocalPackage = Package.Get();
+		checkf(LocalPackage != nullptr,
+			TEXT("CreateLoadDependencies failed for package %s because this->Package == nullptr. It can only be called after the Package has been set."),
+			*GetPackageName().ToString());
+		LoadDependencies.Reset(new FBuildDependencySet(FBuildDependencySet::CollectLoadedPackage(LocalPackage)));
+	}
+}
+
+void FPackageData::ClearLoadDependencies()
+{
+	LoadDependencies.Reset();
 }
 
 TArray<FCachedObjectInOuter>& FPackageData::GetCachedObjectsInOuter()

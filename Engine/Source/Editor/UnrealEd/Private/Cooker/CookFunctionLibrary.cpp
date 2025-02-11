@@ -176,6 +176,23 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 		SaveArgs.SaveFlags |= SAVE_Unversioned;
 	}
 
+	TArray<TPair<ELogVerbosity::Type, FString>> Messages;
+	FBuildDependencySet LoadDependencies = FBuildDependencySet::CollectLoadedPackage(Package, &Messages);
+	if (!LoadDependencies.IsValid())
+	{
+		TStringBuilder<256> ErrorMessage;
+		ErrorMessage << TEXT("Error collecting cook load dependencies:");
+		for (TPair<ELogVerbosity::Type, FString>& MessagePair : Messages)
+		{
+			ErrorMessage << TEXT("\n\t") << MessagePair.Value;
+		}
+		UE_LOG(LogCook, Warning, TEXT("%s"), *ErrorMessage);
+	}
+
+	// TODO: Execute the asynchronous transformation steps that packages go through after loading and before saving
+	// BeginCacheForCookedPlatformData(); // Call once on each object
+	// IsCachedCookedPlatformDataLoaded(); // Call on each object until it returns true
+
 	// We'll need to support this if we want to support cook diffing or iterative validate, 
 	// but for now it's not needed:
 	// SaveContext.PackageWriter->UpdateSaveArguments(SaveArgs);
@@ -210,12 +227,13 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 		// streamingcells from WorldPartition. Supporting streaming cells would require 
 		// several other changes to this function, and is not the priority of this 
 		// routine at this time.
-		UE::Cook::FGenerationHelper* Todo = nullptr;
+		UE::Cook::FGenerationHelper* GenerationHelper = nullptr;
 		bool bGenerated = false;
 		TArray<FName> RuntimeDepsTodo; // I don't believe we need valid data in here at this time
+		Messages.Reset();
 
-		TArray<TPair<ELogVerbosity::Type, FString>> Messages;
-		FPackageArtifacts Deps = FPackageArtifacts::Collect(Package, TargetPlatform, &Result, Todo, bGenerated, MoveTemp(RuntimeDepsTodo), &Messages);
+		FPackageArtifacts Deps = FPackageArtifacts::Collect(Package, TargetPlatform, &LoadDependencies, &Result,
+			GenerationHelper, bGenerated, MoveTemp(RuntimeDepsTodo), &Messages);
 		if (!Deps.IsValid())
 		{
 			TStringBuilder<256> ErrorMessage;

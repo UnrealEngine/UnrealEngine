@@ -750,9 +750,14 @@ void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* Gen
 				PlatformRuntimeDependencies.Add(Dependency.AssetId.PackageName);
 			}
 		}
-		PlatformCookAttachments = FIncrementalCookAttachments::Collect(Package, TargetPlatform,
-			HasSavePackageResult() ? &SavePackageResult : nullptr, GenerationHelper, bGenerated,
-			MoveTemp(PlatformRuntimeDependencies));
+		FBuildDependencySet* LoadDependencies = PackageData.GetLoadDependencies();
+		checkf(LoadDependencies,
+			TEXT("LoadDependencies not found during save of package %s. LoadDependencies are supposted to be created by LoadPackageInQueue before entering the Save state."),
+			*PackageData.GetPackageName().ToString());
+		FSavePackageResultStruct* LocalSavePackageResult = HasSavePackageResult() ? &SavePackageResult : nullptr;
+
+		PlatformCookAttachments = FIncrementalCookAttachments::Collect(Package, TargetPlatform, LoadDependencies,
+			LocalSavePackageResult, GenerationHelper, bGenerated, MoveTemp(PlatformRuntimeDependencies));
 	}
 }
 

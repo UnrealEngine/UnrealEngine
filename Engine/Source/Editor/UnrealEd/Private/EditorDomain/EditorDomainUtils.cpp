@@ -1982,7 +1982,7 @@ bool TrySavePackage(UPackage* Package)
 	{
 		UE::Cook::FIncrementalCookAttachments CookAttachments =
 			UE::Cook::FIncrementalCookAttachments::Collect(
-				Package, nullptr /* TargetPlatform */, nullptr /* SaveResult */,
+				Package, nullptr /* TargetPlatform */, nullptr /* LoadDependencies */, nullptr /* SaveResult */,
 				nullptr /* GenerationHelper */, false /* bGenerated */, TArray<FName>());
 		TArray<IPackageWriter::FCommitAttachmentInfo> Attachments;
 		CookAttachments.AppendCommitAttachments(Attachments);

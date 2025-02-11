@@ -121,6 +121,36 @@ public:
 	bool TryLoad(FCbFieldView FieldView);
 	void Save(FCbWriter& Writer) const;
 
+	/**
+	 * Read dependencies for the given targetplatform of the given package out of global dependency trackers
+	 * that have recorded its data during the package's load operations in the current cook session.
+	 */
+	static FBuildDependencySet CollectLoadedPackage(const UPackage* Package,
+		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
+
+	/**
+	 * Internal helper for FBuildDependencySet::Collect and FPackageArtifacts::Collect. Handles all arguments
+	 * used by either of them, and returns an unsorted,non-unique array of CookDependencies rather than a normalized
+	 * FBuildDependencySet.
+	 * 
+	 * @param TargetPlatform - If null, collects dependencies reported by all platforms. If non-null, only collects
+	 *                         dependencies reported for the given platform or reported as platform-agnostic.
+	 * @param SaveResult - If non-null, contains data reported from the SavePackage call.
+	 * @param GenerationHelper - If non-null, provides the lookup for the AssetPackageData of generated packages.
+	 *                           Must be provided if any generated packages are in the dependencies.
+	 */
+	static bool TryCollectInternal(TArray<FCookDependency>& OutBuildDependencies, TArray<FName>& OutRuntimeDependencies,
+		const UPackage* Package, const ITargetPlatform* TargetPlatform, const FSavePackageResultStruct* SaveResult,
+		FGenerationHelper* GenerationHelper, bool bGenerated,
+		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages);
+
+	/**
+	 * Collect the dependencies referenced by a given settingsobject from e.g. config. Globally cached for the current
+	 * process.
+	 */
+	static FBuildDependencySet CollectSettingsObject(const UObject* Object,
+		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages);
+
 	// Hidden friend operators
 private:
 	friend bool LoadFromCompactBinary(FCbFieldView FieldView, UE::Cook::FBuildDependencySet& DependencySet)
@@ -201,17 +231,18 @@ public:
 
 	// Construction functions
 	/**
-	 * Read dependencies for the given targetplatform of the given package out of global dependency trackers
-	 * that have recorded its data during the package's load/other/save operations in the current cook session.
-	 * 
+	 * Read dependencies for the given targetplatform of the given package out of global dependency trackers that have
+	 * recorded its data for the package's save operations, and combine those with the given previously recorded
+	 * LoadDependencies to create the complete PackageArtifacts.
+	 *
+	 * @param LoadDependencies - If non-null, will be copied into LoadDependencies on the result.
 	 * @param GenerationHelper - If non-null, provides the lookup for the AssetPackageData of generated packages.
 	 *                           Must be provided if any generated packages are in the dependencies.
 	 */
-	static FPackageArtifacts Collect(UPackage* Package, const ITargetPlatform* TargetPlatform,
-		FSavePackageResultStruct* SaveResult, FGenerationHelper* GenerationHelper, bool bGenerated,
-		TArray<FName>&& RuntimeDependencies, TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
-	static FBuildDependencySet CollectSettingsObject(const UObject* Object,
-		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages);
+	static FPackageArtifacts Collect(const UPackage* Package, const ITargetPlatform* TargetPlatform,
+		const FBuildDependencySet* InLoadDependencies, const FSavePackageResultStruct* SaveResult,
+		FGenerationHelper* GenerationHelper, bool bGenerated, TArray<FName>&& InRuntimeDependencies,
+		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
 
 	// Fetch function to load the dependencies from a PackageStore is not yet implemented independently for
 	// this structure. Use FIncrementalCookAttachments instead.
@@ -271,7 +302,7 @@ public:
 	void Empty();
 
 	/** Collect DDC BuildDefinitions that were issued from the load/save of the given package and platform. */
-	static FBuildDefinitionList Collect(UPackage* Package, const ITargetPlatform* TargetPlatform,
+	static FBuildDefinitionList Collect(const UPackage* Package, const ITargetPlatform* TargetPlatform,
 		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
 
 private:
@@ -292,9 +323,10 @@ struct FIncrementalCookAttachments
 	static void Fetch(TArrayView<FName> PackageNames, const ITargetPlatform* TargetPlatform,
 		ICookedPackageWriter* PackageWriter,
 		TUniqueFunction<void(FName PackageName, FIncrementalCookAttachments&& Result)>&& Callback);
-	static FIncrementalCookAttachments Collect(UPackage* Package,
-		const ITargetPlatform* TargetPlatform, FSavePackageResultStruct* SaveResult,
-		FGenerationHelper* GenerationHelper, bool bGenerated, TArray<FName>&& RuntimeDependencies);
+	static FIncrementalCookAttachments Collect(const UPackage* Package,
+		const ITargetPlatform* TargetPlatform, const FBuildDependencySet* LoadDependencies,
+		const FSavePackageResultStruct* SaveResult, FGenerationHelper* GenerationHelper, bool bGenerated,
+		TArray<FName>&& RuntimeDependencies);
 };
 
 } // namespace UE::Cook

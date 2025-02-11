@@ -347,7 +347,7 @@ enum class EPackageMountPoint
 	Content,
 	GeneratedContent,
 };
-EPackageMountPoint GetPackageMountPoint(FName PackageName)
+static EPackageMountPoint GetPackageMountPoint(FName PackageName)
 {
 	TStringBuilder<256> StringBuffer;
 	PackageName.ToString(StringBuffer);
@@ -391,47 +391,35 @@ static void JoinMessagesIntoErrorReason(FStringBuilderBase& OutText,
 	}
 }
 
-FPackageArtifacts FPackageArtifacts::Collect(UPackage* Package, const ITargetPlatform* TargetPlatform,
-	FSavePackageResultStruct* SaveResult, FGenerationHelper* GenerationHelper, bool bGenerated,
-	TArray<FName>&& InRuntimeDependencies, TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages)
+bool FBuildDependencySet::TryCollectInternal(TArray<FCookDependency>& OutBuildDependencies,
+	TArray<FName>& InOutRuntimeDependencies, const UPackage* Package, const ITargetPlatform* TargetPlatform,
+	const FSavePackageResultStruct* SaveResult, FGenerationHelper* GenerationHelper,
+	bool bGenerated, TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages)
 {
 	if (!Package)
 	{
 		if (OutMessages) OutMessages->Emplace(ELogVerbosity::Error, TEXT("Invalid null package."));
-		return FPackageArtifacts();
+		return false;
 	}
 	IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
 	if (!AssetRegistry)
 	{
 		if (OutMessages) OutMessages->Emplace(ELogVerbosity::Error, TEXT("AssetRegistry is unavailable."));
-		return FPackageArtifacts();
+		return false;
 	}
 	FEditorDomain* EditorDomain = FEditorDomain::Get();
 	if (!EditorDomain)
 	{
 		if (OutMessages) OutMessages->Emplace(ELogVerbosity::Error, TEXT("EditorDomain is unavailable."));
-		return FPackageArtifacts();
+		return false;
 	}
 
-	FPackageArtifacts Result;
-	// Skip the multiple reallocations for an array that grows from 0 to 128, but then reallocate according
-	// to normal TArray growth.
-	TArray<FCookDependency> BuildDependencies;
-	BuildDependencies.Reserve(128);
-	Result.PackageName = Package->GetFName();
-	Result.bHasSaveResults = SaveResult != nullptr;
-	BuildDependencies.Add(FCookDependency::Package(Result.PackageName));
-	Result.RuntimeDependencies = MoveTemp(InRuntimeDependencies);
+	// Skip the multiple reallocations for an array that grows from 0 to 128, for performance, but then
+	// reallocate according to normal TArray growth to reduce spike memory use.
+	OutBuildDependencies.Empty(128);
 
-	TArray<FName> AssetDependencies;
-	// The equivalent of AssetRegistry dependencies for generated packages come from their generator's TryPopulate
-	// function and this function receives them via InRuntimeDependencies.
-	if (!bGenerated)
-	{
-		AssetRegistry->GetDependencies(Result.PackageName, AssetDependencies,
-			UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Game);
-		Result.RuntimeDependencies.Append(MoveTemp(AssetDependencies));
-	}
+	FName PackageName = Package->GetFName();
+	OutBuildDependencies.Add(FCookDependency::Package(PackageName));
 
 #if UE_WITH_PACKAGE_ACCESS_TRACKING
 	FPackageBuildDependencyTracker& Tracker = FPackageBuildDependencyTracker::Get();
@@ -439,7 +427,7 @@ FPackageArtifacts FPackageArtifacts::Collect(UPackage* Package, const ITargetPla
 	if (Tracker.IsEnabled())
 	{
 		TArray<TPair<FBuildDependencyAccessData, FResultProjectionList>> AccessDatas
-			= Tracker.GetAccessDatas(Result.PackageName);
+			= Tracker.GetAccessDatas(PackageName);
 
 		for (TPair<FBuildDependencyAccessData, FResultProjectionList>& Pair : AccessDatas)
 		{
@@ -453,34 +441,38 @@ FPackageArtifacts FPackageArtifacts::Collect(UPackage* Package, const ITargetPla
 					// We have not yet enabled marking the auto-added dependencies from TObjectPtr resolve
 					// as transitive, because it causes a performance regression and we are still working on fixing the
 					// regression.
-					BuildDependencies.Add(FCookDependency::Package(AccessData.ReferencedPackage));
+					OutBuildDependencies.Add(FCookDependency::Package(AccessData.ReferencedPackage));
 				}
 				else if (ProjectionList.bHasAll)
 				{
 					// TObjectPtr UE::BuildProjection::All dependencies are added as transitive build dependencies.
 					// We have to do this to be conservative, since we do not know which bytes from the target are
 					// dependended upon and which of the target's build dependencies influence those bytes.
-					BuildDependencies.Add(FCookDependency::TransitiveBuild(AccessData.ReferencedPackage));
+					OutBuildDependencies.Add(FCookDependency::TransitiveBuild(AccessData.ReferencedPackage));
 				}
 				else
 				{
 					for (FTopLevelAssetPath ClassPath : ProjectionList.Classes)
 					{
-						BuildDependencies.Add(FCookDependency::NativeClass(WriteToString<256>(ClassPath)));
+						OutBuildDependencies.Add(FCookDependency::NativeClass(WriteToString<256>(ClassPath)));
 					}
 
 					for (FName ResultProjection : ProjectionList.ResultProjections)
 					{
 						if (ResultProjection == UE::Cook::ResultProjection::PackageAndClass)
 						{
-							BuildDependencies.Add(FCookDependency::Package(AccessData.ReferencedPackage));
+							OutBuildDependencies.Add(FCookDependency::Package(AccessData.ReferencedPackage));
 						}
 						else
 						{
-							UE_LOG(LogCook, Error,
-								TEXT("When saving %s, found ResultProjection %s, which is a system-specific ResultProjection, and this is not yet implemented. ")
-								TEXT("Find the call to UE_COOK_RESULTPROJECTION_SCOPED passing in this name and remove it."),
-								*Result.PackageName.ToString(), *ResultProjection.ToString());
+							if (OutMessages)
+							{
+								OutMessages->Emplace(ELogVerbosity::Error, FString::Printf(
+									TEXT("When saving %s, found ResultProjection %s, which is a system-specific ResultProjection, and this is not yet implemented. ")
+									TEXT("Find the call to UE_COOK_RESULTPROJECTION_SCOPED passing in this name and remove it."),
+									*PackageName.ToString(), *ResultProjection.ToString()));
+							}
+							return false;
 						}
 					}
 				}
@@ -492,9 +484,15 @@ FPackageArtifacts FPackageArtifacts::Collect(UPackage* Package, const ITargetPla
 	{
 		// When PackageAccessTracking is disabled, defensively treat all asset dependencies as transitive build
 		// dependencies.
-		for (FName AssetDependency : AssetDependencies)
+		TArray<FName> AssetDependencies;
+		if (!bGenerated)
 		{
-			BuildDependencies.Add(FCookDependency::TransitiveBuild(AssetDependency));
+			AssetRegistry->GetDependencies(PackageName, AssetDependencies,
+				UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Game);
+			for (FName AssetDependency : AssetDependencies)
+			{
+				OutBuildDependencies.Add(FCookDependency::TransitiveBuild(AssetDependency));
+			}
 		}
 	}
 
@@ -504,20 +502,20 @@ FPackageArtifacts FPackageArtifacts::Collect(UPackage* Package, const ITargetPla
 		FCookConfigAccessTracker& ConfigTracker = FCookConfigAccessTracker::Get();
 		if (ConfigTracker.IsEnabled())
 		{
-			TArray<FConfigAccessData> ConfigKeys = ConfigTracker.GetPackageRecords(Result.PackageName, TargetPlatform);
+			TArray<FConfigAccessData> ConfigKeys = ConfigTracker.GetPackageRecords(PackageName, TargetPlatform);
 			for (const FConfigAccessData& ConfigKey : ConfigKeys)
 			{
-				BuildDependencies.Add(FCookDependency::Config(ConfigKey));
+				OutBuildDependencies.Add(FCookDependency::Config(ConfigKey));
 			}
 		}
 	}
 #endif
 	if (SaveResult)
 	{
-		BuildDependencies.Append(SaveResult->CookDependencies);
+		OutBuildDependencies.Append(SaveResult->CookDependencies);
 		for (FName SoftPackageReference : SaveResult->UntrackedSoftPackageReferences)
 		{
-			BuildDependencies.Add(FCookDependency::RedirectionTarget(SoftPackageReference));
+			OutBuildDependencies.Add(FCookDependency::RedirectionTarget(SoftPackageReference));
 		}
 	}
 
@@ -526,7 +524,7 @@ FPackageArtifacts FPackageArtifacts::Collect(UPackage* Package, const ITargetPla
 	// Settings dependencies - Expand transitive dependencies on SettingsObjects into the list of dependencies
 	// recorded for that settings object.
 	TSet<const UObject*> SettingsDependencies;
-	BuildDependencies.RemoveAllSwap([&SettingsDependencies](const FCookDependency& Dependency)
+	OutBuildDependencies.RemoveAllSwap([&SettingsDependencies](const FCookDependency& Dependency)
 		{
 			if (Dependency.GetType() == ECookDependency::SettingsObject)
 			{
@@ -561,7 +559,7 @@ FPackageArtifacts FPackageArtifacts::Collect(UPackage* Package, const ITargetPla
 				JoinMessagesIntoErrorReason(ErrorText, IncludeDependencies.Messages);
 				OutMessages->Emplace(ELogVerbosity::Error, FString(*ErrorText));
 			}
-			return FPackageArtifacts();
+			return false;
 		}
 
 		for (const FCookDependency& IncludeDependency : IncludeDependencies.Dependencies.GetDependencies())
@@ -576,15 +574,15 @@ FPackageArtifacts FPackageArtifacts::Collect(UPackage* Package, const ITargetPla
 						TEXT("Settings dependency on object %s, but that object has a recursive Settings dependency on %s, and recursive Settings dependencies are not supported."),
 						*SettingsObject->GetPathName(), *IncludeDependency.GetSettingsObject()->GetPathName()));
 				}
-				return FPackageArtifacts();
+				return false;
 			}
-			BuildDependencies.Add(IncludeDependency);
+			OutBuildDependencies.Add(IncludeDependency);
 		}
 	}
 
 	// Process some rules for Package dependencies
 	TSet<FName> RedirectionTargets;
-	for (TArray<FCookDependency>::TIterator Iter(BuildDependencies); Iter; ++Iter)
+	for (TArray<FCookDependency>::TIterator Iter(OutBuildDependencies); Iter; ++Iter)
 	{
 		FCookDependency& Dependency = *Iter;
 		if (Dependency.GetType() == ECookDependency::TransitiveBuild ||
@@ -593,7 +591,7 @@ FPackageArtifacts FPackageArtifacts::Collect(UPackage* Package, const ITargetPla
 			FName DependencyName = Dependency.GetPackageName();
 			// Remove transitive dependencies to self, for performance. But keep the package dependency to
 			// self; every cooked package has its EditorDomain package as a dependency.
-			if (Dependency.GetType() == ECookDependency::TransitiveBuild && DependencyName == Result.PackageName)
+			if (Dependency.GetType() == ECookDependency::TransitiveBuild && DependencyName == PackageName)
 			{
 				Iter.RemoveCurrentSwap();
 				continue;
@@ -613,7 +611,7 @@ FPackageArtifacts FPackageArtifacts::Collect(UPackage* Package, const ITargetPla
 			// the savepackage and dependency collection of a generated package or a generator; 
 			// the digests only become available when the target generated package is saved, which can happen after
 			// the save of the packages that refer to it.
-			if (MountPoint == EPackageMountPoint::GeneratedContent && DependencyName != Result.PackageName)
+			if (MountPoint == EPackageMountPoint::GeneratedContent && DependencyName != PackageName)
 			{
 				Iter.RemoveCurrentSwap();
 				continue;
@@ -622,29 +620,26 @@ FPackageArtifacts FPackageArtifacts::Collect(UPackage* Package, const ITargetPla
 			bool bPackageExistOnDisk = AssetRegistry->DoesPackageExistOnDisk(DependencyName);
 			if (!bPackageExistOnDisk)
 			{
-				TStringBuilder<256> PackagePath(EInPlace::InPlace, DependencyName);
-				UPackage* PackageObject = FindPackage(nullptr, *PackagePath); // The package doesn't exist on disk, maybe it's an in-memory package.
-				if (!PackageObject)
+				TStringBuilder<256> DependencyNameStr(InPlace, DependencyName);
+				UPackage* DependencyPackage = FindPackage(nullptr, *DependencyNameStr);
+				if (!DependencyPackage)
 				{
-					// The package does not exist anywhere so error out.
 					if (OutMessages)
 					{
-						TStringBuilder<256> ErrorText;
-						ErrorText << TEXT("Package ") << PackagePath << TEXT(" does not exist.");
-						OutMessages->Emplace(ELogVerbosity::Error, FString(*ErrorText));
+						OutMessages->Emplace(ELogVerbosity::Error,
+							FString::Printf(TEXT("Package %s does not exist."), *DependencyNameStr));
 					}
 
-					return FPackageArtifacts();
+					return false;
 				}
-				else if (PackageObject->HasAnyPackageFlags(PKG_NewlyCreated))
+				else if (DependencyPackage->HasAnyPackageFlags(PKG_NewlyCreated))
 				{
 					// If the package is a newly created package (in-memory package) then ignore it.
 					// In-memory packages are ignored because we can't compute their digest. Only packages on disk have a digest.
 					Iter.RemoveCurrentSwap();
 					continue;
 				}
-
-				// Here the package is not on disk, in-memory and not newly created. It's a strange edge case but let's register it to the dependencies.
+				// else the package is not on disk, in-memory and not newly created. It's a strange edge case but let's register it to the dependencies.
 			}
 
 			// Package dependencies of all kinds (Runtime, Build, TransitiveBuild) also cause RedirectionTarget
@@ -658,7 +653,7 @@ FPackageArtifacts FPackageArtifacts::Collect(UPackage* Package, const ITargetPla
 				PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 				if (Dependency.IsAlsoAddRuntimeDependency())
 				{
-					Result.RuntimeDependencies.Add(DependencyName);
+					InOutRuntimeDependencies.Add(DependencyName);
 					// Remove the IsAlsoRuntimeDependency flag
 					Dependency = FCookDependency::TransitiveBuild(DependencyName);
 				}
@@ -670,17 +665,17 @@ FPackageArtifacts FPackageArtifacts::Collect(UPackage* Package, const ITargetPla
 	// Pull transient packages out of the runtime dependencies for performance; we don't need them for
 	// deciding what gets cooked. 
 	// Runtime and script dependencies also cause RedirectionTarget dependencies, so record those.
-	for (TArray<FName>::TIterator Iter(Result.RuntimeDependencies); Iter; ++Iter)
+	for (TArray<FName>::TIterator Iter(InOutRuntimeDependencies); Iter; ++Iter)
 	{
-		FName PackageName = *Iter;
-		EPackageMountPoint MountPoint = GetPackageMountPoint(PackageName);
+		FName DependencyPackageName = *Iter;
+		EPackageMountPoint MountPoint = GetPackageMountPoint(DependencyPackageName);
 		switch (MountPoint)
 		{
 		case EPackageMountPoint::GeneratedContent:
 		case EPackageMountPoint::Content:
 		case EPackageMountPoint::Script:
 			// Keep it
-			RedirectionTargets.Add(PackageName);
+			RedirectionTargets.Add(DependencyPackageName);
 			break;
 		default:
 			Iter.RemoveCurrentSwap();
@@ -691,30 +686,12 @@ FPackageArtifacts FPackageArtifacts::Collect(UPackage* Package, const ITargetPla
 	// Put all the extra redirection dependencies into BuildDependencies
 	for (FName RedirectionTarget : RedirectionTargets)
 	{
-		BuildDependencies.Add(FCookDependency::RedirectionTarget(RedirectionTarget));
+		OutBuildDependencies.Add(FCookDependency::RedirectionTarget(RedirectionTarget));
 	}
-
-	// Sort and remove duplicates
-	Algo::Sort(BuildDependencies);
-	BuildDependencies.SetNum(Algo::Unique(BuildDependencies), EAllowShrinking::Yes);
-	Algo::Sort(Result.RuntimeDependencies, FNameLexicalLess());
-	Result.RuntimeDependencies.SetNum(Algo::Unique(Result.RuntimeDependencies), EAllowShrinking::Yes);
-
-	Result.SaveBuildDependencies.SetNormalizedDependencies(MoveTemp(BuildDependencies));
-	FBuildDependencySet::ECurrentKeyResult
-		CurrentKeyResult = Result.TryCalculateCurrentKey(GenerationHelper, OutMessages);
-	if (CurrentKeyResult == FBuildDependencySet::ECurrentKeyResult::Error)
-	{
-		return FPackageArtifacts();
-	}
-	Result.SaveBuildDependencies.StoreCurrentKey();
-	Result.SaveBuildDependencies.SetValid(true);
-	Result.bValid = true;
-
-	return Result;
+	return true;
 }
 
-FBuildDependencySet FPackageArtifacts::CollectSettingsObject(const UObject* Object,
+FBuildDependencySet FBuildDependencySet::CollectSettingsObject(const UObject* Object,
 	TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages)
 {
 	if (!Object)
@@ -876,7 +853,7 @@ FCookDependencyGroups::FRecordedDependencies& FCookDependencyGroups::FindOrCreat
 	return Groups.FindOrAdd(Key);
 }
 
-FBuildDefinitionList FBuildDefinitionList::Collect(UPackage* Package, const ITargetPlatform* TargetPlatform,
+FBuildDefinitionList FBuildDefinitionList::Collect(const UPackage* Package, const ITargetPlatform* TargetPlatform,
 	TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages)
 {
 	using namespace UE::DerivedData;
@@ -977,16 +954,17 @@ void FIncrementalCookAttachments::AppendCommitAttachments(TArray<IPackageWriter:
 	}
 }
 
-FIncrementalCookAttachments FIncrementalCookAttachments::Collect(UPackage* Package,
-	const ITargetPlatform* TargetPlatform, FSavePackageResultStruct* SaveResult,
-	FGenerationHelper* GenerationHelper, bool bGenerated, TArray<FName>&& RuntimeDependencies)
+FIncrementalCookAttachments FIncrementalCookAttachments::Collect(const UPackage* Package,
+	const ITargetPlatform* TargetPlatform, const FBuildDependencySet* LoadDependencies,
+	const FSavePackageResultStruct* SaveResult, FGenerationHelper* GenerationHelper, bool bGenerated,
+	TArray<FName>&& RuntimeDependencies)
 {
 	FIncrementalCookAttachments Result;
 
 	Result.CommitStatus = IPackageWriter::ECommitStatus::NotCommitted;
 
 	TArray<TPair<ELogVerbosity::Type, FString>> Messages;
-	Result.Artifacts = FPackageArtifacts::Collect(Package, TargetPlatform, SaveResult,
+	Result.Artifacts = FPackageArtifacts::Collect(Package, TargetPlatform, LoadDependencies, SaveResult,
 		GenerationHelper, bGenerated, MoveTemp(RuntimeDependencies), &Messages);
 	if (!Result.Artifacts.IsValid())
 	{
@@ -1074,6 +1052,116 @@ void FIncrementalCookAttachments::Fetch(TArrayView<FName> PackageNames, const IT
 		}
 	}
 	check(InProgressResults.Num() == 0);
+}
+
+FBuildDependencySet FBuildDependencySet::CollectLoadedPackage(const UPackage* Package,
+	TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages)
+{
+	TArray<FCookDependency> BuildDependencies;
+	TArray<FName> UnusedRuntimeDependencies;
+	if (!TryCollectInternal(BuildDependencies, UnusedRuntimeDependencies, Package, nullptr /* TargetPlatform */,
+		nullptr /* SaveResult */, nullptr /* GenerationHelper */, false /* bGenerated */, OutMessages))
+	{
+		return FBuildDependencySet();
+	}
+
+	// Sort and remove duplicates in the results from TryCollectInternal.
+	Algo::Sort(BuildDependencies);
+	BuildDependencies.SetNum(Algo::Unique(BuildDependencies), EAllowShrinking::Yes);
+
+	// Store the collected dependencies on the result
+	FBuildDependencySet Result;
+	Result.SetNormalizedDependencies(MoveTemp(BuildDependencies));
+	FBuildDependencySet::ECurrentKeyResult CurrentKeyResult = Result.TryCalculateCurrentKey(
+		Package->GetFName(), nullptr /* GenerationHelper */, OutMessages);
+	if (CurrentKeyResult == FBuildDependencySet::ECurrentKeyResult::Error)
+	{
+		return FBuildDependencySet();
+	}
+	Result.StoreCurrentKey();
+	Result.SetValid(true);
+	return Result;
+}
+
+FPackageArtifacts FPackageArtifacts::Collect(const UPackage* Package, const ITargetPlatform* TargetPlatform,
+	const FBuildDependencySet* InLoadDependencies, const FSavePackageResultStruct* SaveResult,
+	FGenerationHelper* GenerationHelper, bool bGenerated,
+	TArray<FName>&& InRuntimeDependencies, TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages)
+{
+	if (!Package)
+	{
+		if (OutMessages) OutMessages->Emplace(ELogVerbosity::Error, TEXT("Invalid null package."));
+		return FPackageArtifacts();
+	}
+	IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+	if (!AssetRegistry)
+	{
+		if (OutMessages) OutMessages->Emplace(ELogVerbosity::Error, TEXT("AssetRegistry is unavailable."));
+		return FPackageArtifacts();
+	}
+	FName PackageName = Package->GetFName();
+
+	// Append AssetRegistry dependencies as runtime dependencies, only for non-generated pacakges. The equivalent for
+	// generated packages comes from the generator's ICookPackageSplitter functions and this function receives them via
+	// InRuntimeDependencies.
+	if (!bGenerated)
+	{
+		TArray<FName> AssetDependencies;
+		AssetRegistry->GetDependencies(PackageName, AssetDependencies,
+			UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Game);
+		InRuntimeDependencies.Append(MoveTemp(AssetDependencies));
+	}
+
+	// Collect the save's BuildDependencies, and pass in our runtimedependencies for read/write.
+	TArray<FCookDependency> BuildDependencies;
+	if (!FBuildDependencySet::TryCollectInternal(BuildDependencies, InRuntimeDependencies, Package,
+		TargetPlatform, SaveResult, GenerationHelper, bGenerated, OutMessages))
+	{
+		return FPackageArtifacts();
+	}
+
+	// Sort and remove duplicates in the results from TryCollectInternal.
+	Algo::Sort(BuildDependencies);
+	BuildDependencies.SetNum(Algo::Unique(BuildDependencies), EAllowShrinking::Yes);
+	Algo::Sort(InRuntimeDependencies, FNameLexicalLess());
+	InRuntimeDependencies.SetNum(Algo::Unique(InRuntimeDependencies), EAllowShrinking::Yes);
+
+	FPackageArtifacts Result;
+	Result.PackageName = PackageName;
+	Result.bHasSaveResults = SaveResult != nullptr;
+
+	// Store input+collected RuntimeDependencies on the result
+	Result.RuntimeDependencies = MoveTemp(InRuntimeDependencies);
+
+	// Store input LoadDependencies on the result
+	if (InLoadDependencies && InLoadDependencies->IsValid())
+	{
+		Result.LoadBuildDependencies = *InLoadDependencies;
+	}
+	else
+	{
+		// An empty set of dependencies, create a normalized version of it.
+		Result.LoadBuildDependencies.TryCalculateCurrentKey(PackageName,
+			nullptr /* GenerationHelper */, nullptr /* OutMessages */);
+		Result.LoadBuildDependencies.StoreCurrentKey();
+		Result.LoadBuildDependencies.SetValid(true);
+	}
+	Result.LoadBuildDependencies.SetName(NAME_Load);
+	check(Result.LoadBuildDependencies.IsValid());
+
+	// Store the collected SaveDependencies on the result
+	Result.SaveBuildDependencies.SetNormalizedDependencies(MoveTemp(BuildDependencies));
+	FBuildDependencySet::ECurrentKeyResult CurrentKeyResult = Result.SaveBuildDependencies.TryCalculateCurrentKey(
+		PackageName, GenerationHelper, OutMessages);
+	if (CurrentKeyResult == FBuildDependencySet::ECurrentKeyResult::Error)
+	{
+		return FPackageArtifacts();
+	}
+	Result.SaveBuildDependencies.StoreCurrentKey();
+	Result.SaveBuildDependencies.SetValid(true);
+	Result.bValid = true;
+
+	return Result;
 }
 
 } // namespace UE::Cook

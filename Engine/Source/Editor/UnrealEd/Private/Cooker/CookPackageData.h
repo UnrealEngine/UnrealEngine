@@ -35,6 +35,7 @@ class FCbWriter;
 class UCookOnTheFlyServer;
 class UObject;
 class UPackage;
+namespace UE::Cook { class FBuildDependencySet; }
 namespace UE::Cook { class FCookWorkerClient; }
 namespace UE::Cook { class FPackagePreloader; }
 namespace UE::Cook { class FRequestCluster; }
@@ -572,6 +573,16 @@ public:
 	void SetIsVisited(bool bValue);
 
 	/**
+	 * Return the LoadDependencies if they have been created, otherwise nullptr. LoadDependencies are stored in the
+	 * incremental cook oplog and are used by CookRequestCluster to test invalidation of previous cookresults for the
+	 * package and for other packages that have the package as a transitive build dependency.
+	 */
+	FBuildDependencySet* GetLoadDependencies();
+	/** Calculate the LoadDependencies if not already created. */
+	void CreateLoadDependencies();
+	void ClearLoadDependencies();
+
+	/**
 	 * The list of objects inside the package.  Only non-empty during saving; it is populated on demand by
 	 * TryCreateObjectCache and is cleared when leaving the save state.
 	 */
@@ -834,6 +845,7 @@ private:
 	TArray<FCachedObjectInOuter> CachedObjectsInOuter;
 	FCompletionCallback CompletionCallback;
 	TUniquePtr<TMap<FPackageData*, EInstigator>> Unsolicited;
+	TUniquePtr<UE::Cook::FBuildDependencySet> LoadDependencies;
 	FName PackageName;
 	FName FileName;
 	FName ParentGenerator;
