@@ -74,29 +74,15 @@ namespace Metasound
 
 	void FArrayRandomGet::SetNoRepeatOrder(int32 InNoRepeatOrder)
 	{
-		// Only set the no repeats if the array length is larger than 3, otherwise, ignore no-repeats as it won't work anyway (it will end up repeating a clear pattern)
-		// Make sure the no repeat order is between 0 and half of the max index
-		// This is to prevent clear patterns in the output that causes confusion by user. By clamping to half the max index we achieve maximum no-repeats behavior, which is the intent of a user trying to maximize no repeats.
-		if (MaxIndex > 3)
+		// Make sure the no repeat order is between 0 and one less than our max index
+		InNoRepeatOrder = FMath::Clamp(InNoRepeatOrder, 0, MaxIndex - 1);
+
+		if (InNoRepeatOrder != NoRepeatOrder)
 		{
-			// Check for -1 on no-repeat order. This means to utilize the maximum non-repetition, matched to the array size. This prevents user from having to adjust their no-repeats to match the array size themselves.
-			if (InNoRepeatOrder == -1)
-			{
-				InNoRepeatOrder = MaxIndex / 2;
-			}
-			else
-			{
-				InNoRepeatOrder = FMath::Clamp(InNoRepeatOrder, 0, MaxIndex / 2);
-			}
-
-			if (InNoRepeatOrder != NoRepeatOrder)
-			{
-				PreviousIndicesQueue = MakeUnique<TCircularQueue<int32>>(InNoRepeatOrder + 2);
-				PreviousIndices.Reset();
-				NoRepeatOrder = InNoRepeatOrder;
-			}
+			PreviousIndicesQueue = MakeUnique<TCircularQueue<int32>>(InNoRepeatOrder + 2);
+			PreviousIndices.Reset();
+			NoRepeatOrder = InNoRepeatOrder;
 		}
-
 	}
 
 	void FArrayRandomGet::SetRandomWeights(const TArray<float>& InRandomWeights)
