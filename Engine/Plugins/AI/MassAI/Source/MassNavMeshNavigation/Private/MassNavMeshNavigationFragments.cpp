@@ -39,6 +39,8 @@ bool FMassNavMeshShortPathFragment::RequestShortPath(const TSharedPtr<FNavCorrid
 	// Calculate movement distance and tangent at each point.
 	float PathDistance = 0.f;
 	Points[0].Distance.Set(PathDistance);
+	Points[0].Tangent = FMassSnorm8Vector2D((Points[1].Position - Points[0].Position).GetSafeNormal());
+	
 	for (uint8 PointIndex = 1; PointIndex < NumPoints; PointIndex++)
 	{
 		FMassNavMeshPathPoint& PrevPoint = Points[PointIndex - 1];
@@ -49,13 +51,21 @@ bool FMassNavMeshShortPathFragment::RequestShortPath(const TSharedPtr<FNavCorrid
 		PathDistance += DeltaDistance;
 		Point.Distance.Set(PathDistance);
 
-		// Set tangent of PrevPoint
-		const FVector& Tangent = (Point.Position - PrevPoint.Position).GetSafeNormal();
-		PrevPoint.Tangent = FMassSnorm8Vector2D(Tangent);
+		// Set tangent of Point
+		if (PointIndex + 1 < NumPoints)
+		{
+			FMassNavMeshPathPoint& NextPoint = Points[PointIndex + 1];
+			Point.Tangent = FMassSnorm8Vector2D(0.5 * ((Point.Position - PrevPoint.Position).GetSafeNormal() + (NextPoint.Position - Point.Position).GetSafeNormal()));
+		}
+		else
+		{
+			// Last point
+			Point.Tangent = FMassSnorm8Vector2D((Point.Position - PrevPoint.Position).GetSafeNormal());
+		}
 	}
 
 	// Update ProgressDistance to account for leading points. 
-	ProgressDistance = Points[InNumLeadingPoints].Distance.Get();
+	MoveTargetProgressDistance = Points[InNumLeadingPoints].Distance.Get();
 	
 	return true;
 }

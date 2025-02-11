@@ -189,7 +189,16 @@ void UMassSteerToMoveTargetProcessor::Execute(FMassEntityManager& EntityManager,
 					DesiredSpeed *= UE::MassNavigation::ArrivalSpeedEnvelope(FMath::Max(ArrivalFade, NormalizedDistanceToSteerTarget));
 				}
 
-				MoveTarget.bSteeringFallingBehind = ForwardOffset < -LookAheadDistance * 0.8;
+				constexpr FVector::FReal FallingBehindScale = 0.8;
+				if (MoveTarget.EntityDistanceToGoal != FMassMoveTargetFragment::UnsetDistance)
+				{
+					MoveTarget.bSteeringFallingBehind = (MoveTarget.EntityDistanceToGoal - MoveTarget.DistanceToGoal) > LookAheadDistance * FallingBehindScale;	
+				}
+				else
+				{
+					// If EntityDistanceToGoal is not available, use ForwardOffset. 
+					MoveTarget.bSteeringFallingBehind = ForwardOffset < -LookAheadDistance * FallingBehindScale;
+				}
 
 				// @todo: This current completely overrides steering, we probably should have one processor that resets the steering at the beginning of the frame.
 				Steering.DesiredVelocity = SteerDirection * DesiredSpeed;
@@ -351,7 +360,7 @@ void UMassSteerToMoveTargetProcessor::Execute(FMassEntityManager& EntityManager,
 
 				// Display Force
 				UE_VLOG_SEGMENT_THICK(this, LogMassNavigation, Log, CurrentLocation + ZOffset, CurrentLocation + Force.Value + ZOffset, FColor::Emerald, /*Thickness*/4,
-					TEXT("Force %.1f"), Force.Value.Length());
+					TEXT("Steering Force %.1f"), Force.Value.Length());
 			}
 #endif // WITH_MASSGAMEPLAY_DEBUG
 			

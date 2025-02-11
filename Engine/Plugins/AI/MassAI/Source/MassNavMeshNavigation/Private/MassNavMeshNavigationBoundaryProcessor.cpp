@@ -64,7 +64,7 @@ void UMassNavMeshNavigationBoundaryProcessor::Execute(FMassEntityManager& Entity
 				// Draw LastUpdatePosition
 				const FVector ZOffset(0,0,10);
 				constexpr float Radius = 5.f;
-				UE_VLOG_WIRECIRCLE(this, LogMassNavMeshNavigation, Display, NavmeshBoundary.LastUpdatePosition + ZOffset,
+				UE_VLOG_WIRECIRCLE(this, LogMassNavMeshNavigation, Verbose, NavmeshBoundary.LastUpdatePosition + ZOffset,
 					FVector(0,0,1), Radius, FColor::Blue, TEXT("Boundary update"));
 			}
 #endif // WITH_MASSGAMEPLAY_DEBUG

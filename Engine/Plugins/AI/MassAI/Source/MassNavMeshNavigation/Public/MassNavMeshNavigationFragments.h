@@ -49,7 +49,7 @@ struct MASSNAVMESHNAVIGATION_API FMassNavMeshShortPathFragment : public FMassFra
 
 	void Reset()
 	{
-		ProgressDistance = 0.f;
+		MoveTargetProgressDistance = 0.f;
 		EndReachedDistance = 20.f;
 		NumPoints = 0;
 		EndOfPathIntent = EMassMovementAction::Stand;
@@ -68,9 +68,9 @@ struct MASSNAVMESHNAVIGATION_API FMassNavMeshShortPathFragment : public FMassFra
 
 	/** Portal points */
 	TStaticArray<FMassNavMeshPathPoint, MaxPoints> Points;
-
+	
 	/** Current progress distance along the short path. */
-	float ProgressDistance = 0.f;
+	float MoveTargetProgressDistance = 0.f;
 
 	/** Distance from the end of path used to confirm that the destination is reached. */
 	float EndReachedDistance = 20.f;

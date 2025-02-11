@@ -16,6 +16,7 @@ namespace UE::MassNavigation
 	{
 		OutShortPath.Reset();
 		InOutMoveTarget.DistanceToGoal = 0.f;
+		InOutMoveTarget.EntityDistanceToGoal = FMassMoveTargetFragment::UnsetDistance;
 		InOutMoveTarget.DesiredSpeed.Set(0.f);
 		
 		if (!ensureMsgf(InOutMoveTarget.GetCurrentAction() == EMassMovementAction::Stand,

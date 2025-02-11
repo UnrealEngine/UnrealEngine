@@ -85,6 +85,7 @@ void FReplicatedAgentPathData::InitEntity(const UWorld& InWorld,
 	OutMoveTarget.Center = LaneLocation.Position;
 	OutMoveTarget.Forward = LaneLocation.Tangent;
 	OutMoveTarget.DistanceToGoal = 0.0f;
+	OutMoveTarget.EntityDistanceToGoal = FMassMoveTargetFragment::UnsetDistance;
 	OutMoveTarget.SlackRadius = 0.0f;
 
 	// Setup initial action request

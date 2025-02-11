@@ -86,11 +86,14 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 				if (!bHasSteering || !MoveTarget.bSteeringFallingBehind)
 				{
 					// Update progress
-					ShortPath.ProgressDistance += MoveTarget.DesiredSpeed.Get() * WorldDeltaTime;
+					ShortPath.MoveTargetProgressDistance += MoveTarget.DesiredSpeed.Get() * WorldDeltaTime;
 				}
 				
 				if (!bWasDone)
 				{
+					const FTransformFragment& TransformFragment = TransformList[EntityIt];
+					const FVector EntityLocation = TransformFragment.GetTransform().GetLocation();
+					
 					const uint8 LastIndex = ShortPath.NumPoints - 1;
 
 					// Point index on the short path where we should update the path.
@@ -99,9 +102,29 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 					// If the shortpath is partial, it's expected to be full, meaning MaxPoints-NumPointsBeyondUpdate >= 1 so the check below must be valid.
 					check(UpdatePointIndex >= 1);
 
+					// Update entity progress on path (EntityDistanceToGoal)
+					uint8 ClosestSegmentIndex = 0;
+					float ClosestDistanceSquare = FLT_MAX;
+					for (uint8 PointIndex = 0; PointIndex < UpdatePointIndex && PointIndex+1 <= LastIndex; PointIndex++)
+					{
+						// Project on closest segment
+						const float DistanceSquared = FMath::PointDistToSegmentSquared(EntityLocation, ShortPath.Points[PointIndex].Position, ShortPath.Points[PointIndex+1].Position);
+						if (DistanceSquared < ClosestDistanceSquare)
+						{
+							ClosestDistanceSquare = DistanceSquared;
+							ClosestSegmentIndex = PointIndex;
+						}
+					}
+
+					const FMassNavMeshPathPoint PointA = ShortPath.Points[ClosestSegmentIndex];
+					const FMassNavMeshPathPoint PointB = ShortPath.Points[ClosestSegmentIndex+1];
+					const float DistanceOnClosestSegment =  (EntityLocation - PointA.Position).Dot((PointB.Position - PointA.Position).GetSafeNormal());
+					const float EntityProgress = ShortPath.Points[ClosestSegmentIndex].Distance.Get() + DistanceOnClosestSegment;
+					MoveTarget.EntityDistanceToGoal = ShortPath.Points[UpdatePointIndex].Distance.Get() - EntityProgress;
+					
 #if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
 					UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Verbose, TEXT("Entity [%s]   ProgressDistance: %f, UpdatePointIndex: %i"),
-						*Entity.DebugGetDescription(), ShortPath.ProgressDistance, UpdatePointIndex);
+						*Entity.DebugGetDescription(), ShortPath.MoveTargetProgressDistance, UpdatePointIndex);
 
 					if (bDisplayDebug)
 					{
@@ -109,28 +132,36 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 						const FVector ZOffset(0,0,20);
 						UE_VLOG_CIRCLE(this, LogMassNavMeshNavigation, Display, ShortPath.Points[UpdatePointIndex].Position + ZOffset,
 							FVector(0,0,1), /*Radius*/10.f, FColor::Green, TEXT("%i"), UpdatePointIndex);
+
+						// Display entity progress
+						const float T = (EntityProgress - ShortPath.Points[ClosestSegmentIndex].Distance.Get()) / (PointB.Distance.Get() - PointA.Distance.Get());
+						const FVector ProjectedEntityPosition = FMath::Lerp(PointA.Position, PointB.Position, T);
+						UE_VLOG_SEGMENT(this, LogMassNavMeshNavigation, Display, EntityLocation + ZOffset, ProjectedEntityPosition + ZOffset, FColor::Silver, TEXT(""));
+						UE_VLOG_CIRCLE(this, LogMassNavMeshNavigation, Display, ProjectedEntityPosition + ZOffset,
+							FVector(0,0,1), /*Radius*/10.f, FColor::Silver, TEXT(""));
 					}
 #endif // WITH_MASSGAMEPLAY_DEBUG
 
-					if (ShortPath.ProgressDistance <= 0.0f)
+					if (ShortPath.MoveTargetProgressDistance <= 0.0f)
 					{
 						// Before the start of the path
 						MoveTarget.Center = ShortPath.Points[0].Position;
 						MoveTarget.Forward = ShortPath.Points[0].Tangent.GetVector();
 						MoveTarget.DistanceToGoal = ShortPath.Points[UpdatePointIndex].Distance.Get();
 
-						UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Log, TEXT("Entity [%s]   before start of path. Distance to goal: %.1f."),
+						UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Log, TEXT("Entity [%s]   before start of path. EntityDistanceToGoal: %.1f, DistanceToGoal: %.1f."),
 							*Entity.DebugGetDescription(),
+							MoveTarget.EntityDistanceToGoal,
 							MoveTarget.DistanceToGoal);
 					}
-					else if (ShortPath.ProgressDistance <= ShortPath.Points[UpdatePointIndex].Distance.Get())
+					else if (ShortPath.MoveTargetProgressDistance <= ShortPath.Points[UpdatePointIndex].Distance.Get())
 					{
 						// Along the path, interpolate.
 						uint8 PointIndex = 0;
 						while (PointIndex < (ShortPath.NumPoints - 2))
 						{
 							const FMassNavMeshPathPoint& NextPoint = ShortPath.Points[PointIndex + 1];
-							if (ShortPath.ProgressDistance <= NextPoint.Distance.Get())
+							if (ShortPath.MoveTargetProgressDistance <= NextPoint.Distance.Get())
 							{
 								break;
 							}
@@ -139,7 +170,7 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 						const FMassNavMeshPathPoint& CurrPoint = ShortPath.Points[PointIndex];
 						const FMassNavMeshPathPoint& NextPoint = ShortPath.Points[PointIndex + 1];
 						
-						const float T = (ShortPath.ProgressDistance - CurrPoint.Distance.Get()) / (NextPoint.Distance.Get() - CurrPoint.Distance.Get());
+						const float T = (ShortPath.MoveTargetProgressDistance - CurrPoint.Distance.Get()) / (NextPoint.Distance.Get() - CurrPoint.Distance.Get());
 
 						// Set move target location using the new progress distance.
 						MoveTarget.Center = FMath::Lerp(CurrPoint.Position, NextPoint.Position, T);
@@ -165,9 +196,6 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 						else
 						{
 							// Last section of the path, wait for the steering to complete the movement.
-							const FTransformFragment& TransformFragment = TransformList[EntityIt];
-							const FVector& EntityLocation = TransformFragment.GetTransform().GetLocation();
-
 							const float SegmentSize = ShortPath.Points[UpdatePointIndex].Distance.Get() - ShortPath.Points[UpdatePointIndex-1].Distance.Get();
 							const FVector PreviousPointLocation = ShortPath.Points[UpdatePointIndex-1].Position;
 							FVector PathDir = ShortPath.Points[UpdatePointIndex-1].Tangent.GetVector();

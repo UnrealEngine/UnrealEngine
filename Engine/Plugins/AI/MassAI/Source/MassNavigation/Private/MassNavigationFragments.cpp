@@ -4,6 +4,8 @@
 #include "GameFramework/GameStateBase.h"
 #include "Engine/World.h"
 
+const float FMassMoveTargetFragment::UnsetDistance = -1.f;
+
 void FMassMoveTargetFragment::CreateNewAction(const EMassMovementAction InAction, const UWorld& InWorld)
 {
 	ensureMsgf(InWorld.GetNetMode() != NM_Client, TEXT("This version of SetDesiredAction should only be called on the authority."));

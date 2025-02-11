@@ -74,8 +74,6 @@ void UMassZoneGraphLocationInitializer::Execute(FMassEntityManager& EntityManage
 				
 				MoveTarget.Center = AgentLocation;
 				MoveTarget.Forward = NearestLane.Tangent;
-				MoveTarget.DistanceToGoal = 0.0f;
-				MoveTarget.SlackRadius = 0.0f;
 			}
 			else
 			{
@@ -85,9 +83,11 @@ void UMassZoneGraphLocationInitializer::Execute(FMassEntityManager& EntityManage
 
 				MoveTarget.Center = AgentLocation;
 				MoveTarget.Forward = FVector::ForwardVector;
-				MoveTarget.DistanceToGoal = 0.0f;
-				MoveTarget.SlackRadius = 0.0f;
 			}
+
+			MoveTarget.DistanceToGoal = 0.0f;
+			MoveTarget.EntityDistanceToGoal = FMassMoveTargetFragment::UnsetDistance;
+			MoveTarget.SlackRadius = 0.0f;
 		}
 	});
 }

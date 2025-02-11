@@ -45,6 +45,8 @@ public:
 	double GetCurrentActionServerStartTime() const { return CurrentActionServerStartTime; }
 	uint16 GetCurrentActionID() const { return CurrentActionID; }
 
+	static const float UnsetDistance;
+
 	/** Center of the move target. */
 	FVector Center = FVector::ZeroVector;
 
@@ -53,6 +55,9 @@ public:
 
 	/** Distance remaining to the movement goal. */
 	float DistanceToGoal = 0.0f;
+
+	/** Projected progress distance of the entity using the path. */
+	float EntityDistanceToGoal = UnsetDistance;
 
 	/** Allowed deviation around the movement target. */
 	float SlackRadius = 0.0f;

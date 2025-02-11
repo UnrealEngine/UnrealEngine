@@ -149,6 +149,7 @@ void UMassMoveTargetFragmentInitializer::Execute(FMassEntityManager& EntityManag
 			MoveTarget.Center = Location.GetTransform().GetLocation();
 			MoveTarget.Forward = Location.GetTransform().GetRotation().Vector();
 			MoveTarget.DistanceToGoal = 0.0f;
+			MoveTarget.EntityDistanceToGoal = FMassMoveTargetFragment::UnsetDistance;
 			MoveTarget.SlackRadius = 0.0f;
 		}
 	});
