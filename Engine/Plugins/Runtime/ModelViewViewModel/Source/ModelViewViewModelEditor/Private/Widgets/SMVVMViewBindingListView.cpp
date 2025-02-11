@@ -734,15 +734,40 @@ void SBindingsList::RequestNavigateToCondition(UMVVMBlueprintViewCondition* Cond
 	}
 }
 
-void SBindingsList::SetExpansion(bool InIsExpanded)
+void SBindingsList::SetRootGroupsExpansion(bool InIsExpanded)
 {
 	if (TreeView.IsValid())
 	{
-		// Set expansion only to the binding widgets
 		for (const TSharedPtr<FBindingEntry>& Entry : TreeView->GetRootItems())
 		{
 			TreeView->SetItemExpansion(Entry, InIsExpanded);
-		}	
+		}
+	}
+}
+
+void SBindingsList::SetBindingsExpansion(bool InIsExpanded)
+{
+	if (TreeView.IsValid())
+	{
+		TArray< TSharedPtr<FBindingEntry>> EntriesToVisit;
+		for (const TSharedPtr<FBindingEntry>& Entry : TreeView->GetRootItems())
+		{
+			// Ensure expanded binding is visible by expanding root group
+			if (InIsExpanded)
+			{
+				TreeView->SetItemExpansion(Entry, true);
+			}
+
+			EntriesToVisit.Append(Entry->GetAllChildren());
+		}
+
+		while (!EntriesToVisit.IsEmpty())
+		{
+			const TSharedPtr<FBindingEntry>& Entry = EntriesToVisit.Pop();
+			
+			TreeView->SetItemExpansion(Entry, InIsExpanded);
+			EntriesToVisit.Append(Entry->GetAllChildren());
+		}
 	}
 }
 

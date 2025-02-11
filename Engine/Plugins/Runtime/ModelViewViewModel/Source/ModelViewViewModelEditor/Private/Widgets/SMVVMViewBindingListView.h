@@ -44,8 +44,9 @@ public:
 	void RequestNavigateToBinding(FGuid BindingId);
 	void RequestNavigateToEvent(UMVVMBlueprintViewEvent* Event);
 	void RequestNavigateToCondition(UMVVMBlueprintViewCondition* Condition);
-
-	void SetExpansion(bool InIsExpanded);
+	
+	void SetRootGroupsExpansion(bool InIsExpanded);
+	void SetBindingsExpansion(bool InIsExpanded);
 
 private:
 	TSharedRef<ITableRow> GenerateEntryRow(TSharedPtr<FBindingEntry> Entry, const TSharedRef<STableViewBase>& OwnerTable) const;

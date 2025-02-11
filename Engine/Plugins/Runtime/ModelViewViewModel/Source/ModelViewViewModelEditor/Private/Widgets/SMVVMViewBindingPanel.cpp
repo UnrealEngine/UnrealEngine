@@ -580,20 +580,38 @@ void SBindingsPanel::RegisterSettingsMenu()
 					TSharedRef<SBindingsList> BindingsListRef = BindingsPanel->BindingsList.ToSharedRef();
 
 					InSection.AddMenuEntry(
-						"ExpandAllBindings"
-						, LOCTEXT("ExpandAll", "Expand All")
-						, LOCTEXT("ExpandAllTooltip", "Expand All View Bindings")
+						"ExpandAllCategories"
+						, LOCTEXT("ExpandAllCategories", "Expand All Categories")
+						, LOCTEXT("ExpandAllCategoriesTooltip", "Expands all root categories")
 						, FSlateIcon()
-						, FUIAction(FExecuteAction::CreateSP(BindingsListRef, &SBindingsList::SetExpansion, true))
+						, FUIAction(FExecuteAction::CreateSP(BindingsListRef, &SBindingsList::SetRootGroupsExpansion, true))
+						, EUserInterfaceActionType::Button
+					);
+
+					InSection.AddMenuEntry(
+						"CollapseAllCategories"
+						, LOCTEXT("CollapseAllCategories", "Collapse All Categories")
+						, LOCTEXT("CollapseAllCategoriesTooltip", "Collapses all root categories")
+						, FSlateIcon()
+						, FUIAction(FExecuteAction::CreateSP(BindingsListRef, &SBindingsList::SetRootGroupsExpansion, false))
+						, EUserInterfaceActionType::Button
+					);
+
+					InSection.AddMenuEntry(
+						"ExpandAllBindings"
+						, LOCTEXT("ExpandAllBindings", "Expand All Bindings")
+						, LOCTEXT("ExpandAllBindingsTooltip", "Expands all bindings in every category")
+						, FSlateIcon()
+						, FUIAction(FExecuteAction::CreateSP(BindingsListRef, &SBindingsList::SetBindingsExpansion, true))
 						, EUserInterfaceActionType::Button
 					);
 
 					InSection.AddMenuEntry(
 						"CollapseAllBindings"
-						, LOCTEXT("CollapseAll", "Collapse All")
-						, LOCTEXT("CollapseAllTooltip", "Collapse All View Bindings")
+						, LOCTEXT("CollapseAllBindings", "Collapse All Bindings")
+						, LOCTEXT("CollapseAllBindingsTooltip", "Collapses all bindings in every category")
 						, FSlateIcon()
-						, FUIAction(FExecuteAction::CreateSP(BindingsListRef, &SBindingsList::SetExpansion, false))
+						, FUIAction(FExecuteAction::CreateSP(BindingsListRef, &SBindingsList::SetBindingsExpansion, false))
 						, EUserInterfaceActionType::Button
 					);
 				}
