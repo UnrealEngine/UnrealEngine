@@ -28,6 +28,11 @@ public:
 	virtual void SetValue_Implementation(int32 InValue) PURE_VIRTUAL(ILiveLinkDeviceCapability_BaseTest::SetValue_Implementation, );
 };
 
+UCLASS()
+class ULiveLinkDeviceSettings_BaseTest : public ULiveLinkDeviceSettings
+{
+	GENERATED_BODY()
+};
 
 UCLASS()
 class ULiveLinkDevice_BaseTest : public ULiveLinkDevice
@@ -36,6 +41,7 @@ class ULiveLinkDevice_BaseTest : public ULiveLinkDevice
 	GENERATED_BODY()
 
 public:
+	virtual TSubclassOf<ULiveLinkDeviceSettings> StaticGetSettingsClass() const { return ULiveLinkDeviceSettings_BaseTest::StaticClass(); }
 	//~ Begin ULiveLinkDevice interface
 	virtual FText GetDisplayName() const override { return FText::FromString("Test Device"); }
 	virtual EDeviceHealth GetDeviceHealth() const override { return EDeviceHealth::Nominal; }

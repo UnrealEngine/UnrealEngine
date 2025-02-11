@@ -89,6 +89,11 @@ TSharedRef<SWidget> FLiveLinkDeviceModule::OnGenerateAddDeviceMenu()
 
 	for (const TSubclassOf<ULiveLinkDevice>& DeviceClass : DeviceClasses)
 	{
+		if (DeviceClass->HasAnyClassFlags(CLASS_Abstract))
+		{
+			continue;
+		}
+
 		const ULiveLinkDevice* DeviceCDO = DeviceClass->GetDefaultObject<ULiveLinkDevice>();
 		if (!ensure(DeviceCDO))
 		{
@@ -96,6 +101,12 @@ TSharedRef<SWidget> FLiveLinkDeviceModule::OnGenerateAddDeviceMenu()
 		}
 
 		TSubclassOf<ULiveLinkDeviceSettings> DeviceSettingsClass = DeviceCDO->StaticGetSettingsClass();
+
+		if (DeviceSettingsClass->HasAnyClassFlags(CLASS_Abstract))
+		{
+			continue;
+		}
+
 		MenuBuilder.AddMenuEntry(
 			DeviceClass->GetDisplayNameText(),
 			FText::FromString(DeviceClass->GetPathName()),
