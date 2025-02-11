@@ -2107,12 +2107,12 @@ bool UStaticMeshComponent::CanEditChange(const FProperty* InProperty) const
 
 		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UStaticMeshComponent, bCastDistanceFieldIndirectShadow))
 		{
-			return Mobility != EComponentMobility::Static && CastShadow && bCastDynamicShadow;
+			return Mobility != EComponentMobility::Static && CastShadow && bCastDynamicShadow && FirstPersonPrimitiveType != EFirstPersonPrimitiveType::FirstPerson;
 		}
 
 		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UStaticMeshComponent, DistanceFieldIndirectShadowMinVisibility))
 		{
-			return Mobility != EComponentMobility::Static && bCastDistanceFieldIndirectShadow && CastShadow && bCastDynamicShadow;
+			return Mobility != EComponentMobility::Static && bCastDistanceFieldIndirectShadow && CastShadow && bCastDynamicShadow && FirstPersonPrimitiveType != EFirstPersonPrimitiveType::FirstPerson;
 		}
 
 		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UStaticMeshComponent, bOverrideDistanceFieldSelfShadowBias))

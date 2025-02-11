@@ -342,7 +342,7 @@ void FPrimitiveSceneProxyDesc::InitializeFromPrimitiveComponent(const UPrimitive
 		bIsOwnedByFoliage = FFoliageHelper::IsOwnedByFoliage(ActorOwner);
 #endif
 
-		if(bOnlyOwnerSee || bOwnerNoSee || bUseViewOwnerDepthPriorityGroup)
+		if(bOnlyOwnerSee || bOwnerNoSee || bUseViewOwnerDepthPriorityGroup || bIsFirstPersonWorldSpaceRepresentation)
 		{
 			// Make a list of the actors which directly or indirectly own the InComponent.
 			for(const AActor* CurrentOwner = ActorOwner;CurrentOwner;CurrentOwner = CurrentOwner->GetOwner())
@@ -614,7 +614,7 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 			DrawInEditor &= !InProxyDesc.IsHiddenEd();
 		#endif
 
-		if(bOnlyOwnerSee || bOwnerNoSee || bUseViewOwnerDepthPriorityGroup)
+		if(bOnlyOwnerSee || bOwnerNoSee || bUseViewOwnerDepthPriorityGroup || bIsFirstPersonWorldSpaceRepresentation)
 		{
 			Owners = MoveTemp(InProxyDesc.ActorOwners);
 		}
@@ -719,13 +719,24 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 	}
 #endif
 
-	// FirstPersonWorldSpaceRepresentation primitives must have bCastHiddenShadow=false and bOwnerNoSee=true.
+	// FirstPerson primitives won't properly work with most shadow solutions, so just disable them here to give a smoother user experience out of the box.
+	// Such primitives are intended to be used in conjunction with FirstPersonWorldSpaceRepresentation primitives, which are used to cast shadow onto the scene.
+	// Self shadowing for FirstPerson primitives is solved with First Person Self Shadows, which are currently implemented with screen space ray marching.
+	// Note that bCastContactShadow and a few of the legacy shadow cast flags are not overridden here. This is intentional as there might be valid use cases for them in this context.
+	if (bIsFirstPerson)
+	{
+		bCastDynamicShadow = false;
+		bCastStaticShadow = false;
+		bCastVolumetricTranslucentShadow = false;
+		bCastFarShadow = false;
+	}
+	// FirstPersonWorldSpaceRepresentation primitives must have bOwnerNoSee=true and bCastHiddenShadow=false.
 	// This way, they are skipped by regular shadow rendering and can be picked up by the special first person
 	// shadow path in VSM. Raytraced shadows ignore these flags anyways, so this works for all cases.
-	if (bIsFirstPersonWorldSpaceRepresentation)
+	else if (bIsFirstPersonWorldSpaceRepresentation)
 	{
-		bCastHiddenShadow = false;
 		bOwnerNoSee = true;
+		bCastHiddenShadow = false;
 	}
 }
 

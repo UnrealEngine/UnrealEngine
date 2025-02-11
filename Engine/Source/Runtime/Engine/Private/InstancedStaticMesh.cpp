@@ -4696,7 +4696,7 @@ static bool ComponentRequestsCPUAccess(UInstancedStaticMeshComponent* InComponen
 			auto ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 			bNeedsCPUAccess |= PrimitiveNeedsDistanceFieldSceneData(
 				ShouldAllPrimitivesHaveDistanceField(ShaderPlatform),
-				/* bCastsDynamicIndirectShadow */ InComponent->bCastDynamicShadow && InComponent->CastShadow && InComponent->bCastDistanceFieldIndirectShadow && InComponent->Mobility != EComponentMobility::Static,
+				/* bCastsDynamicIndirectShadow */ InComponent->bCastDynamicShadow && InComponent->CastShadow && InComponent->bCastDistanceFieldIndirectShadow && InComponent->Mobility != EComponentMobility::Static && InComponent->FirstPersonPrimitiveType != EFirstPersonPrimitiveType::FirstPerson,
 				InComponent->bAffectDistanceFieldLighting,
 				true, /* conservatively overestimate DrawInGame - it has complex logic in the Proxy. */
 				InComponent->bCastHiddenShadow,
