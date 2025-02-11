@@ -1171,7 +1171,10 @@ void UMeshSculptToolBase::UpdateMaterialMode(EMeshEditingMaterialModes MaterialM
 	if (MaterialMode == EMeshEditingMaterialModes::ExistingMaterial)
 	{
 		GetSculptMeshComponent()->ClearOverrideRenderMaterial();
-		GetSculptMeshComponent()->SetShadowsEnabled(UE::ToolTarget::GetTargetComponent(Target)->bCastDynamicShadow);
+		if (UPrimitiveComponent* TargetComponent = UE::ToolTarget::GetTargetComponent(Target))
+		{
+			GetSculptMeshComponent()->SetShadowsEnabled(TargetComponent->bCastDynamicShadow);
+		}
 		ActiveOverrideMaterial = nullptr;
 	}
 	else
