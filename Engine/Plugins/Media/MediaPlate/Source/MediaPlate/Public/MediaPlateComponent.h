@@ -571,6 +571,11 @@ private:
 	void SetNormalMode(bool bInIsNormalMode);
 
 	/**
+	 * Returns true if normal mode of false if proxy mode.
+	 */
+	bool IsNormalMode() const;
+	
+	/**
 	 * Sets textures in our material according to the layer assignments.
 	 */
 	void UpdateTextureLayers();

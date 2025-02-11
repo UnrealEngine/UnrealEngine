@@ -123,7 +123,7 @@ struct FMediaSectionPreRollExecutionToken
 		}
 
 		// open the media source if necessary
-		if (MediaPlayer->GetUrl().IsEmpty())
+		if (MediaPlayer->GetUrl() != MediaSource->GetUrl())
 		{
 			SectionData.SeekOnOpen(StartTime);
 
@@ -230,7 +230,7 @@ struct FMediaSectionExecutionToken
 		const bool bCacheSettingsChanged = PlayerProxyInterface ? CurrentCacheSettings != PlayerProxyInterface->GetCacheSettings() : false;
 
 		// open the media source if necessary
-		if (MediaPlayer->GetUrl().IsEmpty() || bCacheSettingsChanged)
+		if (MediaPlayer->GetUrl() != MediaSource->GetUrl() || bCacheSettingsChanged)
 		{
 			SectionData.SeekOnOpen(CurrentTime);
 

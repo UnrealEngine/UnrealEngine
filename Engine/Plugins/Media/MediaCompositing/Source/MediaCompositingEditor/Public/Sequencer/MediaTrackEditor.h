@@ -102,7 +102,10 @@ private:
 	 */
 	void UpdateMediaTrackBinding(UMovieSceneMediaTrack* MediaTrack, const FMovieSceneBinding& Binding);
 
+	void OnMediaPlateStateChanged(const TArray<FString>& InActorsPathNames, uint8 InEnumState, bool bInRemoteBroadcast);
+
 private:
 
 	TSharedPtr<FTrackEditorThumbnailPool> ThumbnailPool;
+	FDelegateHandle OnMediaPlateStateChangedHandle;
 };

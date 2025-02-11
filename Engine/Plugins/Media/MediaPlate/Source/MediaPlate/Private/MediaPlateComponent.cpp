@@ -173,8 +173,8 @@ void UMediaPlateComponent::OnRegister()
 	MediaPlayer->OnPlaybackResumed.AddUniqueDynamic(this, &UMediaPlateComponent::OnMediaResumed);
 	MediaPlayer->OnPlaybackSuspended.AddUniqueDynamic(this, &UMediaPlateComponent::OnMediaSuspended);
 
-	// Set up media texture.
-	SetUpTextures(UE::MediaPlateComponent::ESetUpTexturesFlags::AllowSetPlayer);
+	// Set up media texture. Note: don't set player if in proxy mode.
+	SetUpTextures(IsNormalMode() ? UE::MediaPlateComponent::ESetUpTexturesFlags::AllowSetPlayer : UE::MediaPlateComponent::ESetUpTexturesFlags::None);
 
 	// Set up sound component if we have one.
 	if (SoundComponent != nullptr)
@@ -1230,6 +1230,15 @@ void UMediaPlateComponent::SetNormalMode(bool bInIsNormalMode)
 		}
 	}
 #endif // WITH_EDITOR
+}
+
+bool UMediaPlateComponent::IsNormalMode() const
+{
+#if WITH_EDITOR
+	return bIsNormalMode;
+#else
+	return true;
+#endif
 }
 
 void UMediaPlateComponent::UpdateTextureLayers()
