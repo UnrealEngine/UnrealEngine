@@ -1779,7 +1779,6 @@ void FVirtualTexture2DResource::InitializeEditorResources(IVirtualTexture* InVir
 		TextureRHI = Texture2DRHI;
 		TextureRHI->SetName(TextureName);
 		RHIBindDebugLabelName(TextureRHI, *Name);
-		RHIUpdateTextureReference(TextureReferenceRHI, TextureRHI);
 	}
 }
 #endif // WITH_EDITOR
