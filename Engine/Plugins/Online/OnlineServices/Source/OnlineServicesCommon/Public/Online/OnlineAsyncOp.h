@@ -5,6 +5,7 @@
 #include "Online/OnlineAsyncOpHandle.h"
 #include "Online/OnlineResult.h"
 #include "Online/OnlineServicesDelegates.h"
+#include "Online/OnlineServicesLog.h"
 #include "Online/OnlineTypeInfo.h"
 #include "Async/Async.h"
 #include "Containers/Ticker.h"
@@ -939,6 +940,8 @@ public:
 	Private::FOnlineOperationData Data;
 
 	virtual void SetError(FOnlineError&& Error) = 0;
+	virtual void Cancel(const FOnlineError& Reason) = 0;
+	virtual void ClearCallback() = 0;
 };
 
 // This class represents an async operation on the public interface
@@ -996,19 +999,41 @@ public:
 		return TOnlineAsyncOpHandle<OpType>(CreateSharedState());
 	}
 
-	void Cancel(const FOnlineError& Reason)
+	virtual void ClearCallback() override
 	{
-		SetResultAndState(TOnlineResult<OpType>(Reason), EAsyncOpState::Cancelled);
+		UE_LOG(LogOnlineServices, Log, TEXT("%p %s clear complete callbacks while in state %s"), this, OpType::Name, LexToString(SharedState->State));
+		TArray<TSharedRef<FAsyncOpSharedHandleState>> SharedHandleStatesCopy(SharedHandleStates);
+		for (TSharedRef<FAsyncOpSharedHandleState>& SharedHandleState : SharedHandleStatesCopy)
+		{
+			SharedHandleState->SetOnComplete(TDelegate<void(const TOnlineResult<OpType>&)>());
+			SharedHandleState->SetOnWillRetry(TDelegate<void(TOnlineAsyncOpHandle<OpType>& Handle, const FWillRetry&)>());
+			SharedHandleState->SetOnProgress(TDelegate<void(const FAsyncProgress&)>());
+		}
+		OnCompleteEvent.Clear();
+	}
+
+	virtual void Cancel(const FOnlineError& Reason) override
+	{
+		if (SharedState->State < EAsyncOpState::Complete)
+		{
+			SetResultAndState(TOnlineResult<OpType>(Reason), EAsyncOpState::Cancelled);
+		}
 	}
 
 	void SetResult(ResultType&& InResult)
 	{
-		SetResultAndState(TOnlineResult<OpType>(MoveTemp(InResult)), EAsyncOpState::Complete);
+		if (SharedState->State < EAsyncOpState::Complete)
+		{
+			SetResultAndState(TOnlineResult<OpType>(MoveTemp(InResult)), EAsyncOpState::Complete);
+		}
 	}
 
 	virtual void SetError(FOnlineError&& Error)
 	{
-		SetResultAndState(TOnlineResult<OpType>(MoveTemp(Error)), EAsyncOpState::Complete);
+		if (SharedState->State < EAsyncOpState::Complete)
+		{
+			SetResultAndState(TOnlineResult<OpType>(MoveTemp(Error)), EAsyncOpState::Complete);
+		}
 	}
 
 	FOnlineServicesCommon& GetServices() { return Services; }
@@ -1018,12 +1043,14 @@ public:
 	{
 		check(SharedState->State < EAsyncOpState::Queued);
 		SharedState->State = EAsyncOpState::Queued;
+		UE_LOG(LogOnlineServices, Verbose, TEXT("%p %s op state set to: %s"), this, OpType::Name, LexToString(SharedState->State));
 		Queue.Enqueue(*this);
 	}
 
 	void Start()
 	{
 		SharedState->State = EAsyncOpState::Running;
+		UE_LOG(LogOnlineServices, Verbose, TEXT("%p %s op state set to: %s"), this, OpType::Name, LexToString(SharedState->State));
 		OnStartEvent.Broadcast(*this);
 		ExecuteNextStep();
 	}
@@ -1103,6 +1130,7 @@ protected:
 
 		SharedState->Result = MoveTemp(Result);
 		SharedState->State = State;
+		UE_LOG(LogOnlineServices, Verbose, TEXT("%p %s op state set to: %s"), this, OpType::Name, LexToString(State));
 
 		TriggerOnComplete(SharedState->Result);
 	}
@@ -1115,9 +1143,13 @@ protected:
 			SharedHandleState->TriggerOnComplete(Result);
 		}
 
-		OnCompleteEvent.Broadcast(*this, Result);
+		// The general callback OnOnlineAsyncOpCompleted needs to be called before OnCompleteEvent, because 
+		// user code triggered by OnCompleteEvent could potentially remove the last reference of OnlineServices
+		// instance and destroy it, which will make it invalid for OnOnlineAsyncOpCompleted callback
 		double DurationInSeconds = FPlatformTime::Seconds() - OpStartTimeAbsoluteSeconds;
 		OnOnlineAsyncOpCompleted.Broadcast(OpType::Name, Services, Result.IsOk() ? FOnlineError(Errors::ErrorCode::Common::Success) : Result.GetErrorValue(), DurationInSeconds);
+
+		OnCompleteEvent.Broadcast(*this, Result);
 	}
 
 	class FAsyncOpSharedState
@@ -1163,11 +1195,11 @@ protected:
 				// When canceling an operation the outer reason must always be Errors::Cancelled.
 				if (Reason.GetErrorCode() == Errors::ErrorCode::Common::Cancelled)
 				{
-					TriggerOnComplete(TOnlineResult<OpType>(Reason));
+					PinnedOP->Cancel(Reason);
 				}
 				else
 				{
-					TriggerOnComplete(TOnlineResult<OpType>(Errors::Cancelled(Reason)));
+					PinnedOP->Cancel(Errors::Cancelled(Reason));
 				}
 			}
 		}

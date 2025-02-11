@@ -392,6 +392,13 @@ public:
 
 	FOnlineServicesCommon& Services;
 
+	// Internal use only {
+	// TODO: Move into package scope instead
+	void ClearAllCallbacks();
+	void CancelAll();
+	bool HasAnyRunningOperation() const;
+	// }
+
 private:
 	ONLINESERVICESCOMMON_API  TSharedRef<FOnlineAsyncOpCache> GetSharedThis();
 
@@ -423,6 +430,9 @@ private:
 	{
 	public:
 		virtual bool IsExpired() = 0;
+		virtual void Cancel() = 0;
+		virtual void ClearCallback() = 0;
+		virtual EAsyncOpState GetAsyncOpState() const = 0;
 	};
 
 	template <typename OpType>
@@ -435,6 +445,11 @@ private:
 		{
 		}
 
+		virtual EAsyncOpState GetAsyncOpState() const override
+		{
+			return this->GetDataRef()->GetState();
+		}
+
 		virtual bool IsExpired() override
 		{
 			if (this->GetDataRef()->GetState() == EAsyncOpState::Cancelled)
@@ -445,6 +460,16 @@ private:
 			// other expiry conditions are handled by removing the cached entry
 
 			return false;
+		}
+
+		virtual void ClearCallback() override
+		{
+			this->GetDataRef()->ClearCallback();
+		}
+
+		virtual void Cancel() override
+		{
+			this->GetDataRef()->Cancel(UE::Online::FOnlineError(Errors::ErrorCode::Common::Cancelled));
 		}
 	};
 
@@ -513,6 +538,10 @@ private:
 	};
 
 	friend uint32 GetTypeHash(const FWrappedOperationKey& Key);
+
+	bool HasAnyRunningOperationIn(const TMap<FWrappedOperationKey, TUniquePtr<IWrappedOperation>>& InOperations) const;
+	void ClearCallbacks(const TMap<FWrappedOperationKey, TUniquePtr<IWrappedOperation>>& InOperations);
+	void CancelOperations(const TMap<FWrappedOperationKey, TUniquePtr<IWrappedOperation>>& InOperations);
 
 	TMap<FWrappedOperationKey, TUniquePtr<IWrappedOperation>> Operations;
 	TMap<FAccountId, TMap<FWrappedOperationKey, TUniquePtr<IWrappedOperation>>> UserOperations;

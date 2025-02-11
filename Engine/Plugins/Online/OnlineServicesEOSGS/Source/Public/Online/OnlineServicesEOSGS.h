@@ -42,6 +42,8 @@ public:
 	static const TCHAR* GetServiceConfigNameStatic() { return TEXT("EOS"); }
 
 protected:
+	virtual void FlushTick(float DeltaSeconds) override;
+
 	void WarnIfEncryptionKeyMissing(const FString& InterfaceName) const;
 
 #if WITH_ENGINE

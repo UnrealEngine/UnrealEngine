@@ -11,4 +11,81 @@ TSharedRef<FOnlineAsyncOpCache> FOnlineAsyncOpCache::GetSharedThis()
 	return TSharedRef<FOnlineAsyncOpCache>(Services.AsShared(), this);
 }
 
+void FOnlineAsyncOpCache::ClearAllCallbacks()
+{
+	for (const TPair<FAccountId, TMap<FWrappedOperationKey, TUniquePtr<IWrappedOperation>>>& UserOperationPair : UserOperations)
+	{
+		ClearCallbacks(UserOperationPair.Value);
+	}
+
+	ClearCallbacks(Operations);
+}
+
+void FOnlineAsyncOpCache::CancelAll()
+{
+	for (const TPair<FAccountId, TMap<FWrappedOperationKey, TUniquePtr<IWrappedOperation>>>& UserOperationPair : UserOperations)
+	{
+		CancelOperations(UserOperationPair.Value);
+	}
+
+	CancelOperations(Operations);
+}
+
+bool FOnlineAsyncOpCache::HasAnyRunningOperation() const
+{
+	for (const TPair<FAccountId, TMap<FWrappedOperationKey, TUniquePtr<IWrappedOperation>>>& UserOperationPair : UserOperations)
+	{
+		if (HasAnyRunningOperationIn(UserOperationPair.Value))
+		{
+			return true;
+		}
+	}
+
+	return HasAnyRunningOperationIn(Operations);
+}
+
+bool FOnlineAsyncOpCache::HasAnyRunningOperationIn(const TMap<FWrappedOperationKey, TUniquePtr<IWrappedOperation>>& InOperations) const
+{
+	for (const TPair<FWrappedOperationKey, TUniquePtr<IWrappedOperation>>& OperationPair : InOperations)
+	{
+		const TUniquePtr<IWrappedOperation>& WrappedOp = OperationPair.Value;
+		if (WrappedOp->GetAsyncOpState() < EAsyncOpState::Complete)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void FOnlineAsyncOpCache::ClearCallbacks(const TMap<FWrappedOperationKey, TUniquePtr<IWrappedOperation>>& InOperations)
+{
+	for (const TPair<FWrappedOperationKey, TUniquePtr<IWrappedOperation>>& OperationPair : InOperations)
+	{
+		const TUniquePtr<IWrappedOperation>& WrappedOp = OperationPair.Value;
+		WrappedOp->ClearCallback();
+	}
+}
+
+void FOnlineAsyncOpCache::CancelOperations(const TMap<FWrappedOperationKey, TUniquePtr<IWrappedOperation>>& InOperations)
+{
+	bool bAllCanceled = false;
+	while (!bAllCanceled)
+	{
+		bAllCanceled = true;
+
+		for (const TPair<FWrappedOperationKey, TUniquePtr<IWrappedOperation>>& OperationPair : InOperations)
+		{
+			const TUniquePtr<IWrappedOperation>& WrappedOp = OperationPair.Value;
+			if (WrappedOp->GetAsyncOpState() < EAsyncOpState::Complete)
+			{
+				WrappedOp->Cancel();
+				bAllCanceled = false;
+				// InOperations changed during Cancel(), can't continue here in the for loop.
+				break;
+			}
+		}
+	}
+}
+
 /* UE::Online*/ }

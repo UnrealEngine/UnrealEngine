@@ -347,8 +347,6 @@ void UEditorEngine::EndPlayMap()
 			FName OnlineIdentifier = UOnlineEngineInterface::Get()->GetOnlineIdentifier(ThisContext);
 			if (UOnlineEngineInterface::Get()->DoesInstanceExist(OnlineIdentifier))
 			{
-				// Stop ticking and clean up, but do not destroy as we may be in a failed online delegate
-				UOnlineEngineInterface::Get()->ShutdownOnlineSubsystem(OnlineIdentifier);
 				OnlineIdentifiers.Add(OnlineIdentifier);
 			}
 		}
@@ -682,6 +680,8 @@ void UEditorEngine::CleanupPIEOnlineSessions(TArray<FName> OnlineIdentifiers)
 {
 	for (FName& OnlineIdentifier : OnlineIdentifiers)
 	{
+		UOnlineEngineInterface::Get()->ShutdownOnlineSubsystem(OnlineIdentifier);
+
 		UE_LOG(LogPlayLevel, Display, TEXT("Destroying online subsystem %s"), *OnlineIdentifier.ToString());
 		UOnlineEngineInterface::Get()->DestroyOnlineSubsystem(OnlineIdentifier);
 	}

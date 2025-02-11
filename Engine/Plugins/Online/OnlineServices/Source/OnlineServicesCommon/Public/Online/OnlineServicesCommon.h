@@ -277,18 +277,21 @@ public:
 	template <typename OpType>
 	TOnlineAsyncOpRef<OpType> GetOp(typename OpType::Params&& Params)
 	{
+		LogErrorIfOnlineServicesHasShutdown<OpType>();
 		return OpCache.GetOp<OpType>(MoveTemp(Params), GetConfigSectionHeiarchy());
 	}
 
 	template <typename OpType, typename ParamsFuncsType = TJoinableOpParamsFuncs<OpType>>
 	TOnlineAsyncOpRef<OpType> GetJoinableOp(typename OpType::Params&& Params)
 	{
+		LogErrorIfOnlineServicesHasShutdown<OpType>();
 		return OpCache.GetJoinableOp<OpType, ParamsFuncsType>(MoveTemp(Params), GetConfigSectionHeiarchy());
 	}
 
 	template <typename OpType, typename ParamsFuncsType = TMergeableOpParamsFuncs<OpType>>
 	TOnlineAsyncOpRef<OpType> GetMergeableOp(typename OpType::Params&& Params)
 	{
+		LogErrorIfOnlineServicesHasShutdown<OpType>();
 		return OpCache.GetMergeableOp<OpType, ParamsFuncsType>(MoveTemp(Params), GetConfigSectionHeiarchy());
 	}
 
@@ -296,18 +299,21 @@ public:
 	template <typename OpType>
 	TOnlineAsyncOpRef<OpType> GetOp(typename OpType::Params&& Params, const TArray<FString>& ConfigSectionHeiarchy)
 	{
+		LogErrorIfOnlineServicesHasShutdown<OpType>();
 		return OpCache.GetOp<OpType>(MoveTemp(Params), ConfigSectionHeiarchy);
 	}
 
 	template <typename OpType, typename ParamsFuncsType = TJoinableOpParamsFuncs<OpType>>
 	TOnlineAsyncOpRef<OpType> GetJoinableOp(typename OpType::Params&& Params, const TArray<FString>& ConfigSectionHeiarchy)
 	{
+		LogErrorIfOnlineServicesHasShutdown<OpType>();
 		return OpCache.GetJoinableOp<OpType, ParamsFuncsType>(MoveTemp(Params), ConfigSectionHeiarchy);
 	}
 
 	template <typename OpType, typename ParamsFuncsType = TMergeableOpParamsFuncs<OpType>>
 	TOnlineAsyncOpRef<OpType> GetMergeableOp(typename OpType::Params&& Params, const TArray<FString>& ConfigSectionHeiarchy)
 	{
+		LogErrorIfOnlineServicesHasShutdown<OpType>();
 		return OpCache.GetMergeableOp<OpType, ParamsFuncsType>(MoveTemp(Params), ConfigSectionHeiarchy);
 	}
 
@@ -329,6 +335,20 @@ public:
 	FOnlineAsyncOpCache OpCache;
 
 protected:
+	enum class EAsyncOpFlushReason : uint8
+	{
+		Default,
+		Shutdown
+	};
+
+	template <typename OpType>
+	void LogErrorIfOnlineServicesHasShutdown()
+	{
+		UE_CLOG(bPreShutdownComplete, LogOnlineServices, Error, TEXT("Can't add op %s anymore after shutdown in %p %s online services!"), OpType::Name, this, LexToString(GetServicesProvider()));
+	}
+
+	void Flush(EAsyncOpFlushReason FlushReason);
+	virtual void FlushTick(float DeltaSeconds);
 	void LoadCommonConfig();
 
 	TMap<FString, TUniquePtr<IOnlineExecHandler>> ExecCommands;
@@ -348,6 +368,7 @@ protected:
 	FOnlineAsyncOpQueueParallel ParallelQueue;
 	FOnlineAsyncOpQueueSerial SerialQueue;
 	TMap<FAccountId, TUniquePtr<FOnlineAsyncOpQueueSerial>> PerUserSerialQueue;
+	bool bPreShutdownComplete;
 };
 
 /* UE::Online */ }

@@ -3,6 +3,7 @@
 #include "Online/OnlineServicesRegistry.h"
 #include "Online/OnlineServices.h"
 #include "Online/OnlineServicesDelegates.h"
+#include "Online/OnlineServicesLog.h"
 
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/LazySingleton.h"
@@ -133,6 +134,7 @@ void FOnlineServicesRegistry::DestroyNamedServicesInstance(EOnlineServices Onlin
 	{
 		(*ServicesPtr)->Destroy();
 
+		UE_CLOG(!ServicesPtr->IsUnique(), LogOnlineServices, Error, TEXT("%s online services is still been referenced after shutting down"), LexToString((*ServicesPtr)->GetServicesProvider()));
 		NamedServiceInstances.FindOrAdd(OnlineServices).Remove({ InstanceName, InstanceConfigName });
 	}
 }
@@ -146,6 +148,7 @@ void FOnlineServicesRegistry::DestroyAllNamedServicesInstances(EOnlineServices O
 		for (const TPair<FInstanceNameInstanceConfigNamePair, TSharedRef<IOnlineServices>>& ServicesEntryRef : *ServicesMapPtr)
 		{
 			ServicesEntryRef.Value->Destroy();
+			UE_CLOG(!ServicesEntryRef.Value.IsUnique(), LogOnlineServices, Error, TEXT("%s online services is still been referenced after shutting down"), LexToString(ServicesEntryRef.Value->GetServicesProvider()));
 		}
 
 		NamedServiceInstances.Remove(OnlineServices);
@@ -163,6 +166,7 @@ void FOnlineServicesRegistry::DestroyAllServicesInstancesWithName(FName Instance
 				TSharedRef<IOnlineServices> Service = InstanceIterator->Value;
 				Service->Destroy();
 				InstanceIterator.RemoveCurrent();
+				UE_CLOG(!Service.IsUnique(), LogOnlineServices, Error, TEXT("%s online services is still been referenced after shutting down"), LexToString(Service->GetServicesProvider()));
 			}
 		}
 
