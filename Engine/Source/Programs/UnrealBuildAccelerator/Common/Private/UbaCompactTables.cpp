@@ -598,8 +598,7 @@ namespace uba
 	{
 		if (!m_pathTableMem.memory)
 			m_pathTableMem.Init(PathTableMaxSize);
-		m_pathTableMem.ReserveNoLock(size, TC("CompactPathTable::BeginCommit"));
-		return (u8*)m_pathTableMem.memory + m_pathTableMem.writtenSize;
+		return (u8*)m_pathTableMem.CommitNoLock(size, TC("CompactPathTable::BeginCommit"));
 	}
 
 	void CompactPathTable::EndCommit(u8* data, u64 written)
@@ -844,8 +843,7 @@ namespace uba
 			m_casKeyTableMem.Init(CasKeyTableMaxSize);
 		if (!m_offsets.IsInitialized())
 			m_offsets.Init(CasKeyLookupInitialCount);
-		m_casKeyTableMem.ReserveNoLock(size, TC("CompactCasKeyTable::BeginCommit"));
-		return (u8*)m_casKeyTableMem.memory + m_casKeyTableMem.writtenSize;
+		return (u8*)m_casKeyTableMem.CommitNoLock(size, TC("CompactCasKeyTable::BeginCommit"));
 	}
 
 	void CompactCasKeyTable::EndCommit(u8* data, u64 written)

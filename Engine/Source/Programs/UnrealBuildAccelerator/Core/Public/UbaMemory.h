@@ -100,7 +100,7 @@ namespace uba
 		void Deinit();
 		void* Allocate(u64 bytes, u64 alignment, const tchar* hint);
 		void* AllocateNoLock(u64 bytes, u64 alignment, const tchar* hint);
-		void ReserveNoLock(u64 bytes, const tchar* hint);
+		void* CommitNoLock(u64 bytes, const tchar* hint);
 		void Free(void* p);
 		StringView Strdup(const StringView& str);
 		tchar* Strdup(const tchar* str);
@@ -111,7 +111,7 @@ namespace uba
 		u8* memory;
 		u64 reserveSize = 0;
 		u64 writtenSize = 0;
-		u64 mappedSize = 0;
+		u64 committedSize = 0;
 	};
 
 

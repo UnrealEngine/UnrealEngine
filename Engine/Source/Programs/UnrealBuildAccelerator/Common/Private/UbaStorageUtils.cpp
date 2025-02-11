@@ -311,7 +311,7 @@ namespace uba
 				u32 uncompressedBlockSize = (u32)Min(left, maxUncompressedBlock);
 
 				u64 reserveSize = totalWritten + uncompressedBlockSize + diff + 8;
-				if (reserveSize > memoryBlock.mappedSize)
+				if (reserveSize > memoryBlock.committedSize)
 				{
 					u64 toAllocate = reserveSize - memoryBlock.writtenSize;
 					memoryBlock.Allocate(toAllocate, 1, hint);

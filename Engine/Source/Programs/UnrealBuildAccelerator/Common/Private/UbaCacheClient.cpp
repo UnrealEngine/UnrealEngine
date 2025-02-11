@@ -1104,6 +1104,7 @@ namespace uba
 		return doneGuard.Execute();
 	}
 
+#pragma optimize("", off)
 	bool CacheClient::FetchCasTable(Bucket& bucket, CacheStats& stats, u32 requiredCasTableOffset)
 	{
 		if (HasEnoughData(bucket, requiredCasTableOffset))
@@ -1143,8 +1144,8 @@ namespace uba
 		u32 messageFetchSize = u32(m_client.GetMessageMaxSize() - m_client.GetMessageReceiveHeaderSize());
 		u32 totalFetchSize = requiredTableSize - tableSize;
 		u32 messageCount = (totalFetchSize + messageFetchSize - 1) / messageFetchSize;
-
-		u8* data = table.BeginCommit(totalFetchSize);
+		u32 commitSize = messageCount * SendMaxSize;
+		u8* data = table.BeginCommit(commitSize);
 
 		struct Entry
 		{
@@ -1180,6 +1181,8 @@ namespace uba
 		table.EndCommit(data, written);
 		return true;
 	}
+
+#pragma optimize("", on)
 
 	bool CacheClient::HasEnoughData(Bucket& bucket, u32 requiredCasTableOffset)
 	{
