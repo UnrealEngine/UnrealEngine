@@ -63,7 +63,7 @@ namespace uba
 		fflush(stdout);
 
 #if PLATFORM_WINDOWS
-#if UBA_ASSERT_MESSAGEBOX
+	#if UBA_ASSERT_MESSAGEBOX
 		int ret = MessageBoxW(GetConsoleWindow(), sb.data, TC("Assert"), MB_ABORTRETRYIGNORE);
 		if (ret != IDABORT)
 		{
@@ -74,17 +74,18 @@ namespace uba
 
 		SetFocus(GetConsoleWindow());
 		SetActiveWindow(GetConsoleWindow());
-#else
+	#else
 		if (IsDebuggerPresent())
 			DebugBreak();
-#endif
+	#endif
 
 
 		// *(int*)nullptr = 42; // Use this to force a crashdump instead of exiting
-
-		ExitProcess(terminateCode);
+		if (allowTerminate)
+			ExitProcess(terminateCode);
 #else
-		_Exit(-1);
+		if (allowTerminate)
+			_Exit(-1);
 #endif
 	}
 

@@ -561,8 +561,8 @@ namespace uba
 		else
 			text.Appendf(L"ERROR: Unhandled Exception (Code: 0x%x)", exceptionCode);
 
-		UbaAssert(text.data, nullptr, 0, nullptr, true, exceptionCode, contextPtr);
-		return EXCEPTION_EXECUTE_HANDLER;
+		UbaAssert(text.data, nullptr, 0, nullptr, false, exceptionCode, contextPtr);
+		return EXCEPTION_CONTINUE_SEARCH;
 	}
 
 	DWORD UbaExceptionHandlerAllowAccessViolation(DWORD code, _EXCEPTION_POINTERS* info, const tchar* fileName)
