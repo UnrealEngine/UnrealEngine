@@ -7,8 +7,8 @@
 #include "NiagaraEditorStyle.h"
 #include "NiagaraTypes.h"
 
-#include "Widgets/Input/SNumericEntryBox.h"
 #include "Misc/DefaultValueHelper.h"
+#include "Widgets/Input/SVectorInputBox.h"
 
 class SNiagaraVectorParameterEditorBase : public SNiagaraParameterEditor
 {
@@ -23,19 +23,9 @@ public:
 			.MinimumDesiredWidth(DefaultInputSize * InArgs._ComponentCount)
 			.MaximumDesiredWidth(DefaultInputSize * InArgs._ComponentCount));
 
-		TSharedRef<SHorizontalBox> ComponentBox = SNew(SHorizontalBox);
-		for (int32 ComponentIndex = 0; ComponentIndex < InArgs._ComponentCount; ++ComponentIndex)
-		{
-			ComponentBox->AddSlot()
-			.Padding(ComponentIndex == 0 ? 0 : 3, 0, 0, 0)
-			[
-				ConstructComponentWidget(ComponentIndex, DisplayUnit, WidgetCustomization)
-			];
-		}
-
 		ChildSlot
 		[
-			ComponentBox
+			ConstructVectorWidget(InArgs._ComponentCount, DisplayUnit, WidgetCustomization)
 		];
 	}
 
@@ -47,48 +37,81 @@ protected:
 	virtual void SetValue(int32 Index, float Value) = 0;
 
 private:
-	TSharedRef<SWidget> ConstructComponentWidget(int32 Index, EUnit DisplayUnit, const FNiagaraInputParameterCustomization& WidgetCustomization)
+	typedef SNumericVectorInputBox<float, UE::Math::TVector2<float>, 2> SNumericVectorInputBox2;
+	typedef SNumericVectorInputBox<float, UE::Math::TVector<float>, 3> SNumericVectorInputBox3;
+	typedef SNumericVectorInputBox<float, UE::Math::TVector4<float>, 4> SNumericVectorInputBox4;
+
+	template<typename TArgs, typename TVector>
+	TArgs CreateBaseArgs(EUnit DisplayUnit, const FNiagaraInputParameterCustomization& WidgetCustomization)
 	{
-		const static TArray Colors = {
-			&SNumericEntryBox<int32>::RedLabelBackgroundColor,
-			&SNumericEntryBox<int32>::GreenLabelBackgroundColor,
-			&SNumericEntryBox<int32>::BlueLabelBackgroundColor,
-			&FLinearColor::White
-		};
-		TOptional<float> MinValue;
-		TOptional<float> MaxValue;
+		TOptional<TVector> MinValue;
+		TOptional<TVector> MaxValue;
 		if (WidgetCustomization.bHasMinValue)
 		{
-			MinValue = WidgetCustomization.MinValue;
+			MinValue = TVector(WidgetCustomization.MinValue);
 		}
 		if (WidgetCustomization.bHasMaxValue)
 		{
-			MaxValue = WidgetCustomization.MaxValue;
+			MaxValue = TVector(WidgetCustomization.MaxValue);
 		}
-		
-		TSharedRef<SWidget>  LabelWidget = SNumericEntryBox<float>::BuildNarrowColorLabel(*Colors[Index]);
-		
-		return SNew(SNumericEntryBox<float>)
-		.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"))
-		.MinValue(MinValue)
-		.MaxValue(MaxValue)
-		.MaxSliderValue(MaxValue)
-		.MinSliderValue(MinValue)
-		.Delta(WidgetCustomization.bHasStepWidth ? WidgetCustomization.StepWidth : 0)
-		.Value(this, &SNiagaraVectorParameterEditorBase::GetValueInternal, Index)
-		.OnValueChanged(this, &SNiagaraVectorParameterEditorBase::ValueChanged, Index)
-		.OnValueCommitted(this, &SNiagaraVectorParameterEditorBase::ValueCommitted, Index)
-		.OnBeginSliderMovement(this, &SNiagaraVectorParameterEditorBase::BeginSliderMovement)
-		.OnEndSliderMovement(this, &SNiagaraVectorParameterEditorBase::EndSliderMovement)
-		.TypeInterface(GetTypeInterface<float>(DisplayUnit))
-		.BroadcastValueChangesPerKey(!GetDefault<UNiagaraEditorSettings>()->GetUpdateStackValuesOnCommitOnly() && !WidgetCustomization.bBroadcastValueChangesOnCommitOnly)
-		.AllowSpin(true)
-		.LabelPadding( FMargin(3) )
-		.LabelLocation( SNumericEntryBox<float>::ELabelLocation::Inside )
-		.Label()
-		[
-			LabelWidget
-		];
+
+		return TArgs()
+			.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"))
+			.AllowSpin(true)
+			.bColorAxisLabels(true)
+			.SpinDelta(WidgetCustomization.bHasStepWidth ? WidgetCustomization.StepWidth : 0)
+			.OnBeginSliderMovement(this, &SNiagaraVectorParameterEditorBase::BeginSliderMovement)
+			.OnEndSliderMovement(this, &SNiagaraVectorParameterEditorBase::EndSliderMovement)
+			.TypeInterface(MakeShareable(new TNumericUnitTypeInterface<float>(DisplayUnit)))
+			.MinVector(MinValue)
+			.MaxVector(MaxValue)
+			.MinSliderVector(MinValue)
+			.MaxSliderVector(MaxValue)
+			.X(this, &SNiagaraVectorParameterEditorBase::GetValueInternal, 0)
+			.OnXChanged(this, &SNiagaraVectorParameterEditorBase::ValueChanged, 0)
+			.OnXCommitted(this, &SNiagaraVectorParameterEditorBase::ValueCommitted, 0)
+			.Y(this, &SNiagaraVectorParameterEditorBase::GetValueInternal, 1)
+			.OnYChanged(this, &SNiagaraVectorParameterEditorBase::ValueChanged, 1)
+			.OnYCommitted(this, &SNiagaraVectorParameterEditorBase::ValueCommitted, 1);
+	}
+
+	template<typename TArguments>
+	void SetZArgs(TArguments& Args)
+	{
+		Args.Z(this, &SNiagaraVectorParameterEditorBase::GetValueInternal, 2)
+			.OnZChanged(this, &SNiagaraVectorParameterEditorBase::ValueChanged, 2)
+			.OnZCommitted(this, &SNiagaraVectorParameterEditorBase::ValueCommitted, 2);
+	}
+
+	template<typename TArguments>
+	void SetWArgs(TArguments& Args)
+	{
+		Args.W(this, &SNiagaraVectorParameterEditorBase::GetValueInternal, 3)
+			.OnWChanged(this, &SNiagaraVectorParameterEditorBase::ValueChanged, 3)
+			.OnWCommitted(this, &SNiagaraVectorParameterEditorBase::ValueCommitted, 3);
+	}
+
+	TSharedRef<SWidget> ConstructVectorWidget(int32 ChannelCount, EUnit DisplayUnit, const FNiagaraInputParameterCustomization& WidgetCustomization)
+	{
+		if (ChannelCount == 2)
+		{
+			SNumericVectorInputBox2::FArguments Vector2Args = CreateBaseArgs<SNumericVectorInputBox2::FArguments, FVector2f>(DisplayUnit, WidgetCustomization);
+			return SArgumentNew(Vector2Args, SNumericVectorInputBox2);
+		}
+		if (ChannelCount == 3)
+		{
+			SNumericVectorInputBox3::FArguments Vector3Args = CreateBaseArgs<SNumericVectorInputBox3::FArguments, FVector3f>(DisplayUnit, WidgetCustomization);
+			SetZArgs(Vector3Args);
+			return SArgumentNew(Vector3Args, SNumericVectorInputBox3);
+		}
+		if (ChannelCount == 4)
+		{
+			SNumericVectorInputBox4::FArguments Vector4Args = CreateBaseArgs<SNumericVectorInputBox4::FArguments, FVector4f>(DisplayUnit, WidgetCustomization);
+			SetZArgs(Vector4Args);
+			SetWArgs(Vector4Args);
+			return SArgumentNew(Vector4Args, SNumericVectorInputBox4);
+		}
+		return SNullWidget::NullWidget;
 	}
 
 	void BeginSliderMovement()

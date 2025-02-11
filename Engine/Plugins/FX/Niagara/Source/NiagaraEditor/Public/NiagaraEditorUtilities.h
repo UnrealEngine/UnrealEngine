@@ -425,6 +425,8 @@ namespace FNiagaraEditorUtilities
 
 	NIAGARAEDITOR_API UNiagaraDataInterface* GetResolvedRuntimeInstanceForEditorDataInterfaceInstance(const UNiagaraSystem& OwningSystem, UNiagaraDataInterface& EditorDataInterfaceInstance);
 
+	NIAGARAEDITOR_API EAxisList::Type VectorComponentToAxis(int32 NumComponents, int32 ComponentIndex);
+
 	namespace UserParameters
 	{
 		FNiagaraVariable DuplicateUserParameter(FNiagaraVariable ParameterToDuplicate, UNiagaraSystem& System);

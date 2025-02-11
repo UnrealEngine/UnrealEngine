@@ -286,6 +286,11 @@ struct FNiagaraCurveOverviewTreeItem : public ICurveEditorTreeItem
 				AddWidgetsToLabelBox(CurveSelectionTreeNode);
 			}
 
+			if (CurveSelectionTreeNode->GetToolTipText().IsEmptyOrWhitespace() == false)
+			{
+				LabelBox->SetToolTipText(CurveSelectionTreeNode->GetToolTipText());
+			}
+
 			return LabelBox;
 		}
 		else if (InColumnName == ColumnNames.PinHeader)

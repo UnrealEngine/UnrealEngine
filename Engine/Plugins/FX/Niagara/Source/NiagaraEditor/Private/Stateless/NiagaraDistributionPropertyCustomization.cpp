@@ -5,6 +5,7 @@
 #include "DetailWidgetRow.h"
 #include "Editor.h"
 #include "EditorUndoClient.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "Stateless/NiagaraStatelessDistribution.h"
@@ -90,6 +91,12 @@ public:
 		}
 		else
 		{
+			EAxisList::Type ComponentAxis = FNiagaraEditorUtilities::VectorComponentToAxis(EditorNumChannels, ChannelIndex);
+			if (ComponentAxis != EAxisList::None)
+			{
+				return AxisDisplayInfo::GetAxisDisplayNameShort(ComponentAxis);
+			}
+
 			switch(ChannelIndex)
 			{
 			case 0:
@@ -109,6 +116,12 @@ public:
 	{
 		if (EditorNumChannels != 1)
 		{
+			EAxisList::Type ComponentAxis = bDisplayAsColor ? EAxisList::None : FNiagaraEditorUtilities::VectorComponentToAxis(EditorNumChannels, ChannelIndex);
+			if (ComponentAxis != EAxisList::None)
+			{
+				return AxisDisplayInfo::GetAxisColor(ComponentAxis);
+			}
+
 			switch (ChannelIndex)
 			{
 			case 0:

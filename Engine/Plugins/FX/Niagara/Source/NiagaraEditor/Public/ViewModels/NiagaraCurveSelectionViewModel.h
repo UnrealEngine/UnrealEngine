@@ -64,6 +64,10 @@ public:
 
 	NIAGARAEDITOR_API void SetSecondDisplayName(FText InSecondDisplayName);
 
+	NIAGARAEDITOR_API FText GetToolTipText() const;
+
+	NIAGARAEDITOR_API void SetToolTipText(FText InToolTipText);
+
 	NIAGARAEDITOR_API ENiagaraCurveSelectionNodeStyleMode GetStyleMode() const;
 
 	NIAGARAEDITOR_API FName GetExecutionCategory() const;
@@ -135,6 +139,7 @@ private:
 	FGuid NodeUniqueId;
 	FText DisplayName;
 	FText SecondDisplayName;
+	FText ToolTipText;
 	TWeakPtr<FNiagaraCurveSelectionTreeNode> ParentWeak;
 	TArray<TSharedRef<FNiagaraCurveSelectionTreeNode>> ChildNodes;
 

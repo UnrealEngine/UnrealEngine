@@ -10,6 +10,7 @@
 #include "NiagaraEditorWidgetsModule.h"
 #include "NiagaraSystem.h"
 #include "NiagaraEditorSettings.h"
+#include "NiagaraEditorUtilities.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "ViewModels/NiagaraCurveSelectionViewModel.h"
 
@@ -49,6 +50,7 @@
 #include "Curves/RichCurve.h"
 #include "ScopedTransaction.h"
 #include "SColorGradientEditor.h"
+#include "Misc/AxisDisplayInfo.h"
 
 #include "EditorFontGlyphs.h"
 #include "Widgets/Input/SSegmentedControl.h"
@@ -57,9 +59,10 @@
 
 struct FNiagaraCurveDetailsTreeItem : public ICurveEditorTreeItem, TSharedFromThis<FNiagaraCurveDetailsTreeItem>
 {
-	FNiagaraCurveDetailsTreeItem(UObject* InCurveOwnerObject, UNiagaraDataInterfaceCurveBase::FCurveData InCurveData)
+	FNiagaraCurveDetailsTreeItem(UObject* InCurveOwnerObject, UNiagaraDataInterfaceCurveBase::FCurveData InCurveData, EAxisList::Type InCurveAxis)
 		: CurveOwnerObject(InCurveOwnerObject)
 		, CurveData(InCurveData)
+		, CurveAxis(InCurveAxis)
 	{
 	}
 
@@ -77,7 +80,23 @@ struct FNiagaraCurveDetailsTreeItem : public ICurveEditorTreeItem, TSharedFromTh
 	{
 		if (InColumnName == ColumnNames.Label)
 		{
-			return SNew(SHorizontalBox)
+			FText CurveDisplayName;
+			FText CurveToolTipText;
+			FLinearColor CurveDisplayColor;
+
+			if (CurveAxis != EAxisList::None)
+			{
+				CurveDisplayName = AxisDisplayInfo::GetAxisDisplayNameShort(CurveAxis);
+				CurveToolTipText = AxisDisplayInfo::GetAxisDisplayName(CurveAxis);
+				CurveDisplayColor = AxisDisplayInfo::GetAxisColor(CurveAxis);
+			}
+			else
+			{
+				CurveDisplayName = FText::FromName(CurveData.Name);
+				CurveDisplayColor = CurveData.Color;
+			}
+
+			TSharedRef<SHorizontalBox> LabelBox = SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
@@ -86,7 +105,7 @@ struct FNiagaraCurveDetailsTreeItem : public ICurveEditorTreeItem, TSharedFromTh
 					SNew(STextBlock)
 					.Font(FAppStyle::Get().GetFontStyle("FontAwesome.8"))
 					.Text(FEditorFontGlyphs::Circle)
-					.ColorAndOpacity(FSlateColor(CurveData.Color))
+					.ColorAndOpacity(FSlateColor(CurveDisplayColor))
 				]
 				+ SHorizontalBox::Slot()
 				.VAlign(VAlign_Center)
@@ -96,10 +115,17 @@ struct FNiagaraCurveDetailsTreeItem : public ICurveEditorTreeItem, TSharedFromTh
 					.MinDesiredHeight(22)
 					[
 						SNew(STextBlock)
-						.Text(FText::FromName(CurveData.Name))
+						.Text(CurveDisplayName)
 						.TextStyle(FNiagaraEditorWidgetsStyle::Get(), "NiagaraEditor.CurveOverview.CurveComponentText")
 					]
 				];
+
+			if (CurveToolTipText.IsEmptyOrWhitespace() == false)
+			{
+				LabelBox->SetToolTipText(CurveToolTipText);
+			}
+
+			return LabelBox;
 		}
 		else if (InColumnName == ColumnNames.PinHeader)
 		{
@@ -143,6 +169,7 @@ private:
 private:
 	TWeakObjectPtr<UObject> CurveOwnerObject;
 	UNiagaraDataInterfaceCurveBase::FCurveData CurveData;
+	EAxisList::Type CurveAxis;
 	FSimpleMulticastDelegate CurveChangedDelegate;
 };
 
@@ -858,9 +885,11 @@ public:
 		TArray<UNiagaraDataInterfaceCurveBase::FCurveData> CurveDatas;
 		CurveOwnerObject->GetCurveData(CurveDatas);
 		TArray<FCurveEditorTreeItemID> TreeItemIds;
+		int32 CurveComponentIndex = 0;
 		for (const UNiagaraDataInterfaceCurveBase::FCurveData& CurveData : CurveDatas)
 		{
-			TSharedRef<FNiagaraCurveDetailsTreeItem> TreeItem = MakeShared<FNiagaraCurveDetailsTreeItem>(CurveOwnerObject, CurveData);
+			EAxisList::Type CurveAxis = FNiagaraEditorUtilities::VectorComponentToAxis(CurveDatas.Num(), CurveComponentIndex);
+			TSharedRef<FNiagaraCurveDetailsTreeItem> TreeItem = MakeShared<FNiagaraCurveDetailsTreeItem>(CurveOwnerObject, CurveData, CurveAxis);
 			TreeItem->OnCurveChanged().AddSP(this, &SNiagaraDataInterfaceCurveEditor::CurveChanged, TWeakPtr<FNiagaraCurveDetailsTreeItem>(TreeItem));
 			FCurveEditorTreeItem* NewItem = CurveEditor->AddTreeItem(FCurveEditorTreeItemID::Invalid());
 			NewItem->SetStrongItem(TreeItem);
@@ -869,6 +898,7 @@ public:
 			{
 				CurveEditor->PinCurve(CurveModel);
 			}
+			CurveComponentIndex++;
 		}
 
 		float KeySelectorLeftPadding = CurveProperties.Num() == 1 ? 0 : 7;

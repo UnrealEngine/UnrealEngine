@@ -4674,6 +4674,23 @@ UNiagaraDataInterface* FNiagaraEditorUtilities::GetResolvedRuntimeInstanceForEdi
 	return nullptr;
 }
 
+EAxisList::Type FNiagaraEditorUtilities::VectorComponentToAxis(int32 NumComponents, int32 ComponentIndex)
+{
+	if (NumComponents == 3)
+	{
+		switch (ComponentIndex)
+		{
+		case 0:
+			return EAxisList::X;
+		case 1:
+			return EAxisList::Y;
+		case 2:
+			return EAxisList::Z;
+		}
+	}
+	return EAxisList::None;
+}
+
 FNiagaraVariable FNiagaraEditorUtilities::UserParameters::DuplicateUserParameter(FNiagaraVariable ParameterToDuplicate, UNiagaraSystem& System)
 {
 	FScopedTransaction AddTransaction(LOCTEXT("DuplicateUserParameter", "Duplicate User Parameter"));

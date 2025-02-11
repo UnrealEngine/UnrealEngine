@@ -3,7 +3,9 @@
 #include "ViewModels/NiagaraCurveSelectionViewModel.h"
 
 #include "EdGraphSchema_Niagara.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "NiagaraDataInterfaceCurveBase.h"
+#include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterEditorData.h"
 #include "NiagaraGraph.h"
@@ -101,6 +103,16 @@ FText FNiagaraCurveSelectionTreeNode::GetSecondDisplayName() const
 void FNiagaraCurveSelectionTreeNode::SetSecondDisplayName(FText InSecondDisplayName)
 {
 	SecondDisplayName = InSecondDisplayName;
+}
+
+FText FNiagaraCurveSelectionTreeNode::GetToolTipText() const
+{
+	return ToolTipText;
+}
+
+void FNiagaraCurveSelectionTreeNode::SetToolTipText(FText InToolTipText)
+{
+	ToolTipText = InToolTipText;
 }
 
 ENiagaraCurveSelectionNodeStyleMode FNiagaraCurveSelectionTreeNode::GetStyleMode() const
@@ -378,17 +390,37 @@ TSharedRef<FNiagaraCurveSelectionTreeNode> UNiagaraCurveSelectionViewModel::Crea
 	else
 	{
 		TArray<TSharedRef<FNiagaraCurveSelectionTreeNode>> CurveNodes;
+		int32 CurveComponentIndex = 0;
 		for (UNiagaraDataInterfaceCurveBase::FCurveData& CurveData : InterfaceCurveData)
 		{
+			FText CurveDisplayName;
+			FText CurveToolTipText;
+			FLinearColor CurveDisplayColor;
+
+			EAxisList::Type CurveAxis = FNiagaraEditorUtilities::VectorComponentToAxis(InterfaceCurveData.Num(), CurveComponentIndex);
+			if (CurveAxis != EAxisList::None)
+			{
+				CurveDisplayName = AxisDisplayInfo::GetAxisDisplayNameShort(CurveAxis);
+				CurveToolTipText = AxisDisplayInfo::GetAxisDisplayName(CurveAxis);
+				CurveDisplayColor = AxisDisplayInfo::GetAxisColor(CurveAxis);
+			}
+			else
+			{
+				CurveDisplayName = FText::FromName(CurveData.Name);
+				CurveDisplayColor = CurveData.Color;
+			}
+
 			TSharedRef<FNiagaraCurveSelectionTreeNode> CurveNode = MakeShared<FNiagaraCurveSelectionTreeNode>();
 			CurveNode->SetDataId(FNiagaraCurveSelectionTreeNodeDataId::FromUniqueName(CurveData.Name));
-			CurveNode->SetDisplayName(FText::FromName(CurveData.Name));
+			CurveNode->SetDisplayName(CurveDisplayName);
+			CurveNode->SetToolTipText(CurveToolTipText);
 			CurveNode->SetStyle(ENiagaraCurveSelectionNodeStyleMode::CurveComponent, NAME_None, NAME_None, false);
-			CurveNode->SetCurveData(&CurveDataInterface, CurveData.Curve, CurveData.Name, CurveData.Color);
+			CurveNode->SetCurveData(&CurveDataInterface, CurveData.Curve, CurveData.Name, CurveDisplayColor);
 			CurveNode->SetDisplayedObjectKey(FObjectKey(&CurveDataInterface));
 			CurveNode->SetShowInTree(true);
 			CurveNode->GetOnCurveChanged().AddUObject(this, &UNiagaraCurveSelectionViewModel::DataInterfaceCurveChanged, TWeakObjectPtr<UNiagaraDataInterfaceCurveBase>(&CurveDataInterface));
 			CurveNodes.Add(CurveNode);
+			CurveComponentIndex++;
 		}
 		DataInterfaceNode->SetChildNodes(CurveNodes);
 	}
