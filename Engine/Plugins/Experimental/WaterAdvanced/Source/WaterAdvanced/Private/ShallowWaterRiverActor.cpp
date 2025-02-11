@@ -479,7 +479,11 @@ void UShallowWaterRiverComponent::Rebuild()
 	}
 
 	RiverSimSystem->SetVariableFloat(FName("SimSpeed"), SimSpeed);
-	RiverSimSystem->SetVariableInt(FName("NumSteps"), NumSteps);	
+	RiverSimSystem->SetVariableInt(FName("NumSteps"), NumSteps);
+
+	RiverSimSystem->SetVariableBool(FName("MatchSpline"), bMatchSpline);
+	RiverSimSystem->SetVariableFloat(FName("RemoveOutsideSplineAmount"), RemoveOutsideSplineAmount);
+	RiverSimSystem->SetVariableFloat(FName("SplineHeightMatchingAmount"), MatchSplineHeightAmount);
 	
 	BakedWaterSurfaceRT = NewObject<UTextureRenderTarget2D>(this, NAME_None, RF_Transient);
 	BakedWaterSurfaceRT->InitAutoFormat(1, 1);
