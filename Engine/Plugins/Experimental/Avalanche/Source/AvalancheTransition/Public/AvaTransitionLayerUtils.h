@@ -7,7 +7,7 @@
 #include "UObject/NameTypes.h"
 
 class UAvaTransitionSubsystem;
-enum EStateTreeNodeFormatting : uint8;
+enum class EStateTreeNodeFormatting : uint8;
 enum class EAvaTransitionLayerCompareType : uint8;
 struct FAvaTagHandle;
 struct FAvaTagHandleContainer;
