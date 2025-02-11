@@ -43,61 +43,28 @@ namespace StorageServer
 	{
 	}
 
-	void FCacheJournalSimple::Flush()
+	void FCacheJournalSimple::Flush(bool bImmediate)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FCacheJournalSimple::Flush);
 
-		if (!bDirty) // no need to sync this
+		if (bImmediate)
 		{
-			return;
+			FlushImmediate();
 		}
-
-		FScopeLock Lock(&FlushTaskLock);
-
-		if (!FlushTask.IsCompleted())
+		else
 		{
-			return;
-		}
-
-		FlushTask = UE::Tasks::Launch(TEXT("CacheJournalFlush"), [this]()
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FCacheJournalSimple::Flush::Task);
-
-			FScopeLock Lock(&DataLock);
-
-			if (!bDirty)
+			if (!bDirty) // no need to sync this
 			{
 				return;
 			}
 
-			// TODO avoid writing whole file every time
-			FArchive* Writer = IFileManager::Get().CreateFileWriter(*FileName);
-			if (!Writer)
+			FScopeLock Lock(&FlushTaskLock);
+
+			if (FlushTask.IsCompleted())
 			{
-				return;
+				FlushTask = UE::Tasks::Launch(TEXT("CacheJournalFlush"), [this]() {FlushImmediate();});
 			}
-
-			FArchive& Ar = *Writer;
-
-			// As we only care about chunkid's that are actually cached there is no need to store all chunk id's
-			decltype(ChunkInfos) OnlyCachedChunksInfo;
-
-			for (const TTuple<FIoChunkId, FPerChunkCacheEntries>& Pair : ChunkCacheEntries)
-			{
-				FCacheChunkInfo* Info = nullptr;
-				if ((Info = ChunkInfos.Find(Pair.Key)) != nullptr)
-				{
-					OnlyCachedChunksInfo.Add(Pair.Key, *Info);
-				}
-			}
-
-			Ar << OnlyCachedChunksInfo;
-			Ar << ChunkCacheEntries;
-
-			Writer->Flush();
-			delete Writer;
-			bDirty = false;
-		});
+		}
 	}
 
 	void FCacheJournalSimple::InvalidateAll()
@@ -134,6 +101,7 @@ namespace StorageServer
 		FCacheChunkInfo* ChunkInfo = ChunkInfos.Find(ChunkId);
 		if (ChunkInfo)
 		{
+			bDirty = true; 
 			return ChunkInfo->SetChunkInfo(OptModTag, OptRawSize, OptRawBlockSize);
 		}
 
@@ -189,7 +157,7 @@ namespace StorageServer
 
 		if (bNeedsFlush)
 		{
-			Flush();
+			Flush(false);
 		}
 
 		return true;
@@ -257,6 +225,46 @@ namespace StorageServer
 				Callback(ChunkEntriesPair.Key, EntryPair.Value);
 			}
 		}
+	}
+
+	void FCacheJournalSimple::FlushImmediate()
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FCacheJournalSimple::FlushImmediate);
+
+		FScopeLock Lock(&DataLock);
+
+		if (!bDirty)
+		{
+			return;
+		}
+
+		// TODO avoid writing whole file every time
+		FArchive* Writer = IFileManager::Get().CreateFileWriter(*FileName);
+		if (!Writer)
+		{
+			return;
+		}
+
+		FArchive& Ar = *Writer;
+
+		// As we only care about chunkid's that are actually cached there is no need to store all chunk id's
+		decltype(ChunkInfos) OnlyCachedChunksInfo;
+
+		for (const TTuple<FIoChunkId, FPerChunkCacheEntries>& Pair : ChunkCacheEntries)
+		{
+			FCacheChunkInfo* Info = nullptr;
+			if ((Info = ChunkInfos.Find(Pair.Key)) != nullptr)
+			{
+				OnlyCachedChunksInfo.Add(Pair.Key, *Info);
+			}
+		}
+
+		Ar << OnlyCachedChunksInfo;
+		Ar << ChunkCacheEntries;
+
+		Writer->Flush();
+		delete Writer;
+		bDirty = false;
 	}
 }
 

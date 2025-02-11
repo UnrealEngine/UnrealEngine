@@ -4,33 +4,18 @@
 
 #include "CacheJournal.h"
 
+#if !UE_BUILD_SHIPPING
+
 #include "CoreMinimal.h"
 #include "Serialization/MemoryReader.h"
-
-#if !UE_BUILD_SHIPPING
+#include "Tasks/Task.h"
 
 namespace StorageServer
 {
-	inline constexpr uint32 GMaxSectionEntries = 1000;
-	inline constexpr uint32 JOURNAL_PAGE_SIZE = 128 * 1024;
-
 	enum class EPageType : uint8
 	{
-		Chunk,
-		ChunkInfo
-	};
-
-	struct FJournalChunkInfoEntry
-	{
-		FIoChunkId ChunkId;
-		FCacheChunkInfo ChunkInfo;
-	};
-
-	struct FPageDescriptor
-	{
-		EPageType Type;
-		int32 NumEntries;
-		uint8* Data;
+		Chunk = 1,
+		ChunkInfo = 2
 	};
 
 	struct FJournalStoreEntry
@@ -42,6 +27,14 @@ namespace StorageServer
 		bool operator<(const FJournalStoreEntry& Other) const
 		{
 			return ChunkId < Other.ChunkId;
+		}
+
+		friend FArchive& operator<<(FArchive& Ar, FJournalStoreEntry& StoreEntry)
+		{
+			Ar << StoreEntry.ChunkId;
+			Ar << StoreEntry.Entry;
+			Ar << StoreEntry.bValid;
+			return Ar;
 		}
 	};
 
@@ -55,25 +48,47 @@ namespace StorageServer
 
 	struct FJournalHeader
 	{
+		uint32 Magic;
 		uint32 Version;
-		int32 NumberOfChunkPages;
-		int32 NumberOfChunkInfoPages;
+		uint32 PageCount;
+
+		static constexpr int32 SerializedSize = 32; // actual size is 12 bytes, but we reserve some for future use
+
+		friend FArchive& operator << (FArchive& Ar, FJournalHeader& Header)
+		{
+			Ar << Header.Magic;
+			Ar << Header.Version;
+			Ar << Header.PageCount;
+			return Ar;
+		}
 	};
 
-	struct FJournalPageDescriptor
+	struct FJournalPageHeader
 	{
 		uint32 Magic;
+		uint32 PageSize; // total size of page in bytes, should be used to calculate offset of next page
+		uint32 DataSize; // size of data in current page minus header, can be less than page size if page is not full
 		EPageType Type;
-		uint32 MaxEntryCount;
-		uint32 MaxSize;
-		uint32 Size;
+
+		static constexpr int32 SerializedSize = 32; // actual size is 13 bytes, but we reserve some for future use
+
+		friend FArchive& operator << (FArchive& Ar, FJournalPageHeader& Desc)
+		{
+			Ar << Desc.Magic;
+			Ar << Desc.PageSize;
+			Ar << Desc.DataSize;
+			Ar << Desc.Type;
+			return Ar;
+		}
 	};
 
 	class FJournalPageBase
 	{
 	public:
-		FJournalPageBase(int32 InMaxEntryCount)
-			: MaxEntryCount(InMaxEntryCount)
+		FJournalPageBase(EPageType InPageType, int64 InPageSize)
+			: FilePos(-1)
+			, PageSize(InPageSize)
+			, PageType(InPageType)
 		{
 		}
 
@@ -84,30 +99,53 @@ namespace StorageServer
 		[[nodiscard]] virtual bool Contains(const FIoChunkId&) const = 0;
 		[[nodiscard]] virtual bool IsFull() const = 0;
 
-		[[nodiscard]] virtual int32 GetPageMaxSize() const = 0;
 		void SetFilePos(int64 FileCursor)
 		{
 			FilePos = FileCursor;
 		}
 
-		virtual bool Flush(IFileHandle* JournalFile) = 0;
+		int64 GetFilePos() const
+		{
+			return FilePos;
+		}
+
+		int64 GetPageSize() const
+		{
+			return PageSize;
+		}
+
+		bool Flush(IFileHandle* JournalFile, TArray<uint8>& SerializationBuffer);
+
+		friend FArchive& operator<<(FArchive& Ar, FJournalPageBase& Page)
+		{
+			Page.Serialize(Ar);
+			return Ar;
+		}
 
 	protected:
 		int64 FilePos;
-		int32 MaxEntryCount;
+		const int64 PageSize;
+		const EPageType PageType;
+		bool bDirty = false;
+
+		virtual void Serialize(FArchive& Ar) = 0;
 	};
 
 	class FJournalChunkInfoPage : public FJournalPageBase
 	{
 	public:
-		FJournalChunkInfoPage(int32 InMaxEntries);
+		FJournalChunkInfoPage(int64 InPageSize, int32 InMaxEntries);
 
 		EJournalPageResult Add(const FIoChunkId& ChunkId, const FCacheChunkInfo& Entry);
 		bool GetEntry(const FIoChunkId& ChunkId, FCacheChunkInfo& Info);
-		bool Contains(const FIoChunkId& ChunkId) const override;
-		bool IsFull() const override 
+		virtual bool Contains(const FIoChunkId& ChunkId) const override;
+		virtual bool IsFull() const override 
 		{
 			return Entries.Num() >= MaxEntryCount;
+		}
+		int32 GetEntryCount() const
+		{
+			return Entries.Num();
 		}
 
 		void Invalidate(const FIoChunkId& ChunkId);
@@ -115,70 +153,57 @@ namespace StorageServer
 
 		void IterateChunkIds(TFunctionRef<void(const FIoChunkId& ChunkId, const FCacheChunkInfo& ChunkInfo)> Callback);
 
-		int32 GetPageMaxSize() const override
-		{
-			return MaxEntryCount * sizeof(FChunkInfoEntry);
-		}
-		
-		bool Flush(IFileHandle* JournalFile) override;
-
-		struct FChunkInfoEntry
-		{
-			FIoChunkId ChunkId;
-			FCacheChunkInfo ChunkInfo;
-		};
-
-		FJournalChunkInfoPage& operator<<(const TArray<FChunkInfoEntry>& InEntries);
+		friend FArchive& operator<<(FArchive& Ar, FJournalChunkInfoPage& Page);
 
 	private:
-		bool bDirty = false;
-
+		int32 MaxEntryCount;
 		TMap<FIoChunkId, FCacheChunkInfo> Entries;
+
+		virtual void Serialize(FArchive& Ar) override
+		{
+			Ar << *this;
+		}
 	};
 
 	class FJournalChunkPage : public FJournalPageBase
 	{
 	public:
-		FJournalChunkPage(int32 InMaxEntries);
+		FJournalChunkPage(int64 InPageSize, int32 InMaxEntries);
 
 		EJournalPageResult Add(const FIoChunkId& ChunkId, const FCacheEntry& Entry);
 		bool GetEntry(const FIoChunkId& ChunkId, const uint64 ChunkOffset, const uint64 ChunkSize, FCacheEntry& OutEntry);
-		bool Contains(const FIoChunkId& ChunkId) const override
+		virtual bool Contains(const FIoChunkId& ChunkId) const override
 		{
 			return ChunkMap.Contains(ChunkId);
 		}
 
 		void IterateCacheEntriesForChunkId(const FIoChunkId& ChunkId, TFunctionRef<void(const FCacheEntry& Entry)> Callback);
 		void IterateCacheEntries(TFunctionRef<void(const FIoChunkId& ChunkId, const FCacheEntry& Entry)> Callback);
-
-		bool IsFull() const override
+		virtual bool IsFull() const override
 		{
 			return Entries.Num() == MaxEntryCount;
 		}
-
-		bool Flush(IFileHandle* JournalFile) override;
-
-		int32 GetPageMaxSize() const override
+		int32 GetEntryCount() const
 		{
-			return MaxEntryCount * Entries.GetTypeSize();
-		}
-
-		int32 GetEntrySize() const
-		{
-			return Entries.GetTypeSize();
+			return Entries.Num();
 		}
 
 		void Invalidate(const FIoChunkId& ChunkId);
 		void InvalidateAll();
 
-		FJournalChunkPage& operator<<(TArray<FJournalStoreEntry>&& InEntries);
+		friend FArchive& operator<<(FArchive& Ar, FJournalChunkPage& Page);
 
 	private:
 		using FIntervalMap = TMap<TInterval<uint64>, int32>;
 		TMap<FIoChunkId, FIntervalMap> ChunkMap;
 		TArray<FJournalStoreEntry> Entries;
-		bool bDirty = false;
+		int32 MaxEntryCount;
 		bool bContainsInvalidEntries = false;
+
+		virtual void Serialize(FArchive& Ar) override
+		{
+			Ar << *this;
+		}
 	};
 
 	class FCacheJournalSectioned : public ICacheJournal
@@ -188,7 +213,7 @@ namespace StorageServer
 		FCacheJournalSectioned(FStringView JournalPath);
 		virtual ~FCacheJournalSectioned() override = default;
 
-		virtual void Flush() override;
+		virtual void Flush(bool bImmediate) override;
 		virtual void InvalidateAll() override;
 		virtual void Invalidate(const FIoChunkId& ChunkId) override;
 
@@ -203,33 +228,41 @@ namespace StorageServer
 		virtual void IterateCacheEntries(TFunctionRef<void(const FIoChunkId& ChunkId, const FCacheEntry& Entry)> Callback) override;
 
 	private:
-		void LoadCacheJournal(FStringView JournalPath);
+		bool LoadCacheJournal();
 
-		FJournalChunkInfoPage* FindAddChunkInfoPage(const FIoChunkId& ChunkId);
-		FJournalChunkPage* FindChunkPage(const FIoChunkId& ChunkId);
+		FJournalChunkInfoPage* FindOrAddChunkInfoPage(const FIoChunkId& ChunkId);
+		FJournalChunkPage* FindOrAddChunkPage(const FIoChunkId& ChunkId);
 
-		int32 ReserveNextJournalFilePos(int32 PageSize)
+		FJournalChunkInfoPage* AddChunkInfoPage();
+		FJournalChunkPage* AddChunkPage();
+
+		int32 AllocateJournalFilePos(int32 PageSize)
 		{
 			int32 CurrentJournalPos = NextAvailableJournalPos;
-			NextAvailableJournalPos += sizeof(FJournalPageDescriptor) + PageSize;
+			NextAvailableJournalPos += PageSize;
 			return CurrentJournalPos;
+		}
+
+		void ResetJournalFilePos()
+		{
+			NextAvailableJournalPos = FJournalHeader::SerializedSize;
 		}
 
 	private:
 		FString JournalFilePath;
-		uint32 JournalSectionCursor = sizeof(FJournalHeader);
 		TUniquePtr<IFileHandle> JournalFileHandle;
-		uint32 NextAvailableJournalPos = sizeof(FJournalHeader);
+		uint32 NextAvailableJournalPos = FJournalHeader::SerializedSize;
+		UE::Tasks::TTask<void> FlushTask;
 
 		bool bPagesModified = false;
-
-		using FEntryIntervalMap = TMap<TInterval<uint64>, FCacheEntry>;
 
 		TArray<FJournalChunkPage> ChunkPages;
 		TArray<FJournalChunkInfoPage> ChunkInfoPages;
 		FJournalChunkPage* CurrentChunkPage = nullptr;
 
 		FCriticalSection CriticalSection;
+
+		void FlushImmediate();
 	};
 
 }

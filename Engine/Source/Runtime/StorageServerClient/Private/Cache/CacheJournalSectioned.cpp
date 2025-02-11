@@ -2,75 +2,101 @@
 
 #include "CacheJournalSectioned.h"
 
+#if !UE_BUILD_SHIPPING
+
 #include "HAL/PlatformFile.h"
 #include "Misc/ScopeLock.h"
 #include "Serialization/MemoryWriter.h"
-
-#if !UE_BUILD_SHIPPING
-
-template<typename M>
-class TMapEnum
-{
-public:
-	M& Data;
-
-	TMapEnum(M& Item)
-		: Data(Item)
-	{
-	}
-
-	TMapEnum& operator()(typename M::KeyType const& Key, typename M::ValueType Value)
-	{
-		Data.Add(Key, Value);
-		return *this;
-	}
-};
-
-template<typename T>
-TMapEnum<T> TMapInit(T& Item)
-{
-	return TMapEnum<T>(Item);
-}
-
+#include "ProfilingDebugging/CountersTrace.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCacheJournal, Log, All);
 
+TRACE_DECLARE_INT_COUNTER(ZenJournalSectionedChunks, TEXT("ZenClient/JournalSectioned/Chunks"));
+TRACE_DECLARE_INT_COUNTER(ZenJournalSectionedEntries, TEXT("ZenClient/JournalSectioned/Entries"));
+
 namespace StorageServer
 {
-	static const uint64 PAGE_MAGIC = 0x5041'4745; // PAGE
-	static const uint32 JOURNAL_VERSION = 0x01;
+	static inline constexpr uint64 FILE_MAGIC = 0x5a45'4e43; // ZENC
+	static inline constexpr uint64 PAGE_MAGIC = 0x5041'4745; // PAGE
+	static inline constexpr uint32 JOURNAL_VERSION = 0x02;
+
+	// TODO hardcoded constants of max entries are fragile, can we compute it from page size directly?
+	static inline constexpr uint32 GMaxChunkInfoEntries = 2950; // approx 44 bytes per entry
+	static inline constexpr uint32 GMaxChunkEntries = 1880; // approx 66 bytes per entry
+	static inline constexpr uint32 JOURNAL_PAGE_SIZE = 128 * 1024;
 
 	FCacheJournalSectioned::FCacheJournalSectioned(FStringView InJournalPath)
 		: JournalFilePath(InJournalPath)
 	{
 		JournalFileHandle.Reset(IPlatformFile::GetPlatformPhysical().OpenWrite(*JournalFilePath, true, true));
 
-		LoadCacheJournal(JournalFilePath);
+		LoadCacheJournal();
 	}
 
-	void FCacheJournalSectioned::Flush()
+	void FCacheJournalSectioned::Flush(bool bImmediate)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FCacheJournalSectioned::Flush);
 
+		if (bImmediate)
+		{
+			FlushImmediate();
+		}
+		else
+		{
+			UE::TScopeLock _(CriticalSection);
+
+			if (FlushTask.IsCompleted())
+			{
+				FlushTask = UE::Tasks::Launch(TEXT("CacheJournalFlush"), [this]() {FlushImmediate();});
+			}
+		}
+	}
+
+	void FCacheJournalSectioned::FlushImmediate()
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FCacheJournalSectioned::FlushImmediate);
+
 		UE::TScopeLock _(CriticalSection);
+
+		TArray<uint8> SerializationBuffer;
 
 		if (bPagesModified)
 		{
-			FJournalHeader Header{ .Version = JOURNAL_VERSION, .NumberOfChunkPages = ChunkPages.Num(), .NumberOfChunkInfoPages = ChunkInfoPages.Num() };
-			JournalFileHandle->Seek(0);
-			JournalFileHandle->Write((uint8*)&Header, sizeof(Header));
+			FJournalHeader Header;
+			Header.Magic = FILE_MAGIC;
+			Header.Version = JOURNAL_VERSION;
+			Header.PageCount = ChunkPages.Num() + ChunkInfoPages.Num();
+
+			SerializationBuffer.SetNum(0, EAllowShrinking::No);
+			FMemoryWriter Ar(SerializationBuffer);
+			Ar << Header;
+
+			if (!ensure(SerializationBuffer.Num() <= FJournalHeader::SerializedSize))
+			{
+				return;
+			}
+
+			if (!JournalFileHandle->Seek(0))
+			{
+				return;
+			}
+
+			if (!JournalFileHandle->Write(SerializationBuffer.GetData(), SerializationBuffer.Num()))
+			{
+				return;
+			}
 
 			bPagesModified = false;
 		}
 
 		for (FJournalChunkPage& Page : ChunkPages)
 		{
-			Page.Flush(JournalFileHandle.Get());
+			Page.Flush(JournalFileHandle.Get(), SerializationBuffer);
 		}
 
 		for (FJournalChunkInfoPage& Page : ChunkInfoPages)
 		{
-			Page.Flush(JournalFileHandle.Get());
+			Page.Flush(JournalFileHandle.Get(), SerializationBuffer);
 		}
 	}
 
@@ -78,15 +104,12 @@ namespace StorageServer
 	{
 		UE::TScopeLock _(CriticalSection);
 
-		for (FJournalChunkPage& Page : ChunkPages)
-		{
-			Page.InvalidateAll();
-		}
+		ChunkPages.Empty();
+		ChunkInfoPages.Empty();
+		ResetJournalFilePos();
 
-		for (FJournalChunkInfoPage& InfoPage : ChunkInfoPages)
-		{
-			InfoPage.InvalidateAll();
-		}
+		TRACE_COUNTER_SET(ZenJournalSectionedChunks, 0);
+		TRACE_COUNTER_SET(ZenJournalSectionedEntries, 0);
 
 		bPagesModified = true;
 	}
@@ -121,11 +144,12 @@ namespace StorageServer
 			}
 		}
 
-		FJournalChunkInfoPage* Page = FindAddChunkInfoPage(ChunkId);
+		FJournalChunkInfoPage* Page = FindOrAddChunkInfoPage(ChunkId);
 		check(Page != nullptr && !Page->IsFull());
 
 		ChunkInfo.SetChunkInfo(OptModHash, OptRawSize, OptRawBlockSize);
 		Page->Add(ChunkId, ChunkInfo);
+		TRACE_COUNTER_INCREMENT(ZenJournalSectionedEntries);
 		return true;
 	}
 
@@ -146,8 +170,6 @@ namespace StorageServer
 
 	bool FCacheJournalSectioned::AddEntry(const FIoChunkId& ChunkId, const FCacheEntry& Entry)
 	{
-		EJournalPageResult Res;
-
 		UE::TScopeLock _(CriticalSection);
 
 		FCacheEntry OutEntry;
@@ -156,10 +178,10 @@ namespace StorageServer
 			return false;
 		}
 
-		FJournalChunkPage* Page = FindChunkPage(ChunkId);
+		FJournalChunkPage* Page = FindOrAddChunkPage(ChunkId);
+		check(Page != nullptr && !Page->IsFull());
 
-		Res = Page->Add(ChunkId, Entry);
-
+		EJournalPageResult Res = Page->Add(ChunkId, Entry);
 		return Res == EJournalPageResult::Ok;
 	}
 
@@ -208,141 +230,138 @@ namespace StorageServer
 		}
 	}
 
-	void FCacheJournalSectioned::LoadCacheJournal(FStringView JournalPath)
+	bool FCacheJournalSectioned::LoadCacheJournal()
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FCacheJournalSectioned::LoadCacheJournal);
 
 		UE::TScopeLock _(CriticalSection);
 
-		check(JournalFileHandle.IsValid());
-
-		const int64 FileSize = JournalFileHandle->Size();
-		if (FileSize < sizeof(FJournalHeader))
+		if (!JournalFileHandle.IsValid() || JournalFileHandle->Size() < FJournalHeader::SerializedSize)
 		{
-			return;
+			return false;
 		}
+
+		TArray<uint8> SerializationBuffer;
+		SerializationBuffer.Reserve(JOURNAL_PAGE_SIZE);
 
 		FJournalHeader Header;
-		JournalFileHandle->ReadAt((uint8*)&Header, sizeof(Header), 0);
-		if (Header.Version != JOURNAL_VERSION)
+
 		{
-			UE_LOG(LogCacheJournal, Error, TEXT("Journal file is of different version %d, supported %d"), Header.Version, JOURNAL_VERSION);
-			return;
-		}
+			SerializationBuffer.SetNum(FJournalHeader::SerializedSize, EAllowShrinking::No);
 
-		int64 ReadCursor = sizeof(Header);
-		int32 ChunkEntryCount = 0;
-		int32 ChunkInfoEntryCount = 0;
-		int32 TotalMBs = 0;
-
-		TMap<EPageType, FString> TypeArray;
-		TMapInit(TypeArray)
-			(EPageType::Chunk, TEXT("Chunk"))
-			(EPageType::ChunkInfo, TEXT("ChunkInfo"));
-
-		while ((uint32)(ReadCursor + sizeof(FJournalPageDescriptor)) < FileSize)
-		{
-			auto ReadAndProgress = [&JournalFileHandle = JournalFileHandle, &ReadCursor](uint8* Destination, uint32 Size) -> bool
+			if (!JournalFileHandle->ReadAt(SerializationBuffer.GetData(), SerializationBuffer.Num(), 0))
 			{
-				if (!JournalFileHandle->ReadAt(Destination, Size, ReadCursor))
-				{
-					return false;
-				}
-				ReadCursor += Size;
-				return true;
-			};
+				return false;
+			}
 
-			int32 PageFilePos = ReadCursor;
-			FJournalPageDescriptor SectionDescriptor;
+			FMemoryReader HeaderAr(SerializationBuffer);
+			HeaderAr << Header;
 
-			if (!ReadAndProgress((uint8*)&SectionDescriptor, sizeof(SectionDescriptor)))
+			if (Header.Magic != FILE_MAGIC)
 			{
-				UE_LOG(LogCacheJournal, Error, TEXT("Failed to read section from journal file"));
+				UE_LOG(LogCacheJournal, Warning, TEXT("Journal file has wrong magic number, the journal is corrupt"));
 				InvalidateAll();
-				return;
+				return false;
 			}
 
-			if (SectionDescriptor.Magic != PAGE_MAGIC)
+			if (Header.Version != JOURNAL_VERSION)
 			{
-				UE_LOG(LogCacheJournal, Error, TEXT("Section has wrong magic number, the journal is corrupt"));
+				UE_LOG(LogCacheJournal, Warning, TEXT("Journal file is of different version %d, supported %d"), Header.Version, JOURNAL_VERSION);
 				InvalidateAll();
-				return;
-			}
-
-			if (SectionDescriptor.Type == EPageType::Chunk)
-			{
-				int32 EntriesCount = SectionDescriptor.Size / sizeof(FJournalStoreEntry);
-				TArray<FJournalStoreEntry> Entries;
-				Entries.AddUninitialized(EntriesCount);
-
-				ChunkEntryCount += EntriesCount;
-
-				if (!ReadAndProgress((uint8*)Entries.GetData(), SectionDescriptor.Size))
-				{
-					UE_LOG(LogCacheJournal, Error, TEXT("Failed to read chunks from section in journal file"));
-					InvalidateAll();
-					return;
-				}
-
-				int64 AllChunksSize = 0;
-				int64 NumberOfNoSizeChunks = 0;
-				for (FJournalStoreEntry& Entry : Entries)
-				{
-					if (Entry.Entry.ChunkSize <= 0)
-					{
-						NumberOfNoSizeChunks++;
-						continue;
-					}
-
-					AllChunksSize += Entry.Entry.ChunkSize;
-				}
-
-				const int32 SizeInMb = AllChunksSize >> 20;
-				TotalMBs += SizeInMb;
-				UE_LOG(LogCacheJournal, Log, TEXT("Found %s page with %d entries of total size %d, Number of chunks with size -1 %d"), 
-					*TypeArray[SectionDescriptor.Type], EntriesCount, SizeInMb, NumberOfNoSizeChunks);
-
-				FJournalChunkPage& Page = ChunkPages.Add_GetRef({ GMaxSectionEntries });
-				Page.SetFilePos(PageFilePos);
-				Page << MoveTemp(Entries);
-			}
-			else if (SectionDescriptor.Type == EPageType::ChunkInfo)
-			{
-				TArray<FJournalChunkInfoPage::FChunkInfoEntry> ChunkInfoEntries;
-				int32 EntriesCount = SectionDescriptor.Size / sizeof(FJournalChunkInfoPage::FChunkInfoEntry);
-				ChunkInfoEntries.AddUninitialized(EntriesCount);
-
-				ChunkInfoEntryCount += EntriesCount;
-
-				if (!ReadAndProgress((uint8*)ChunkInfoEntries.GetData(), SectionDescriptor.Size))
-				{
-					UE_LOG(LogCacheJournal, Error, TEXT("Failed to read chunk infos from section in journal file"));
-					InvalidateAll();
-					return;
-				}
-
-				FJournalChunkInfoPage& Page = ChunkInfoPages.Add_GetRef({ GMaxSectionEntries });
-				Page.SetFilePos(PageFilePos);
-				Page << MoveTemp(ChunkInfoEntries);
-			}
-			
-			int32 BytesLeft = SectionDescriptor.MaxSize - SectionDescriptor.Size;
-			if (BytesLeft > 0)
-			{
-				ReadCursor += BytesLeft;
+				return false;
 			}
 		}
 
-		check(Header.NumberOfChunkInfoPages == ChunkInfoPages.Num());
-		check(Header.NumberOfChunkPages == ChunkPages.Num());
+		int64 ReadCursor = FJournalHeader::SerializedSize;
+		uint64 PageCount = 0;
 
-		JournalSectionCursor = ReadCursor;
-		NextAvailableJournalPos = ReadCursor;
-		UE_LOG(LogCacheJournal, Display, TEXT("Cache journal loaded. Imported %d chunk pages with %d entries and %d chunk info pages with %d info entries. Total size of data referenced by journal %d MB"),
-			ChunkPages.Num(), ChunkEntryCount, ChunkInfoPages.Num(), ChunkInfoEntryCount, TotalMBs);
+		uint64 ChunkInfoEntryCount = 0;
+		uint64 ChunkEntryCount = 0;
+
+		while ((ReadCursor + FJournalPageHeader::SerializedSize < JournalFileHandle->Size()) && (PageCount < Header.PageCount))
+		{
+			const int64 PageOffset = ReadCursor;
+
+			FJournalPageHeader PageHeader;
+			SerializationBuffer.SetNum(FJournalPageHeader::SerializedSize, EAllowShrinking::No);
+
+			if (!JournalFileHandle->ReadAt(SerializationBuffer.GetData(), SerializationBuffer.Num(), PageOffset))
+			{
+				UE_LOG(LogCacheJournal, Warning, TEXT("Failed to read page header from section in journal file"));
+				return false;
+			}
+
+			FMemoryReader HeaderAr(SerializationBuffer);
+			HeaderAr << PageHeader;
+
+			if (PageHeader.Magic != PAGE_MAGIC)
+			{
+				UE_LOG(LogCacheJournal, Warning, TEXT("Section has wrong magic number, the journal is corrupt"));
+				InvalidateAll();
+				return false;
+			}
+
+			if (PageHeader.PageSize > JOURNAL_PAGE_SIZE || PageHeader.DataSize >= PageHeader.PageSize)
+			{
+				UE_LOG(LogCacheJournal, Warning, TEXT("Section has wrong size, the journal is corrupt"));
+				InvalidateAll();
+				return false;
+			}
+
+			SerializationBuffer.SetNum(PageHeader.DataSize, EAllowShrinking::No);
+
+			if (!JournalFileHandle->ReadAt(SerializationBuffer.GetData(), SerializationBuffer.Num(), PageOffset + FJournalPageHeader::SerializedSize))
+			{
+				UE_LOG(LogCacheJournal, Warning, TEXT("Failed to read page from section in journal file."));
+				InvalidateAll();
+				return false;
+			}
+
+			FJournalPageBase* Page = nullptr;
+			switch (PageHeader.Type)
+			{
+			case EPageType::Chunk:
+				Page = &ChunkPages.Add_GetRef({ PageHeader.PageSize, GMaxChunkEntries }); // TODO GMaxChunkEntries ?
+				break;
+			case EPageType::ChunkInfo:
+				Page = &ChunkInfoPages.Add_GetRef({ PageHeader.PageSize, GMaxChunkInfoEntries }); // TODO GMaxChunkInfoEntries ?
+				break;
+			default:
+				UE_LOG(LogCacheJournal, Warning, TEXT("Unknown page type in journal file."));
+				InvalidateAll();
+				return false;
+			}
+
+			Page->SetFilePos(PageOffset);
+
+			FMemoryReader BodyAr(SerializationBuffer);
+			BodyAr << *Page;
+
+			ReadCursor += PageHeader.PageSize;
+			PageCount++;
+
+			switch (PageHeader.Type)
+			{
+			case EPageType::Chunk:
+				ChunkEntryCount += ((FJournalChunkPage*)Page)->GetEntryCount();
+				break;
+			case EPageType::ChunkInfo:
+				ChunkInfoEntryCount += ((FJournalChunkInfoPage*)Page)->GetEntryCount();
+				break;
+			default:
+				break;
+			}
+		}
+
+		TRACE_COUNTER_SET(ZenJournalSectionedChunks, ChunkEntryCount);
+		TRACE_COUNTER_SET(ZenJournalSectionedEntries, ChunkInfoEntryCount);
+
+		UE_LOG(LogCacheJournal, Display, TEXT("Cache journal loaded. Imported %d chunk pages with %d entries and %d chunk info pages with %d info entries."), ChunkPages.Num(), ChunkEntryCount, ChunkInfoPages.Num(), ChunkInfoEntryCount);
+
+		return true;
 	}
 
-	FJournalChunkInfoPage* FCacheJournalSectioned::FindAddChunkInfoPage(const FIoChunkId& ChunkId)
+	FJournalChunkInfoPage* FCacheJournalSectioned::FindOrAddChunkInfoPage(const FIoChunkId& ChunkId)
 	{
 		for (FJournalChunkInfoPage& Page : ChunkInfoPages)
 		{
@@ -357,13 +376,10 @@ namespace StorageServer
 			}
 		}
 
-		FJournalChunkInfoPage* ResPage = &ChunkInfoPages.Add_GetRef({ GMaxSectionEntries});
-		ResPage->SetFilePos(ReserveNextJournalFilePos(ResPage->GetPageMaxSize()));
-		bPagesModified = true;
-		return ResPage;
+		return AddChunkInfoPage();
 	}
 
-	FJournalChunkPage* FCacheJournalSectioned::FindChunkPage(const FIoChunkId& ChunkId)
+	FJournalChunkPage* FCacheJournalSectioned::FindOrAddChunkPage(const FIoChunkId& ChunkId)
 	{
 		FJournalChunkPage* LastPage = nullptr;
 		for (FJournalChunkPage& Page : ChunkPages)
@@ -379,18 +395,85 @@ namespace StorageServer
 			}
 		}
 
-		if (!LastPage)
+		return LastPage ? LastPage : AddChunkPage();
+	}
+
+	FJournalChunkInfoPage* FCacheJournalSectioned::AddChunkInfoPage()
+	{
+		FJournalChunkInfoPage* Page = &ChunkInfoPages.Add_GetRef({ JOURNAL_PAGE_SIZE, GMaxChunkInfoEntries });
+		Page->SetFilePos(AllocateJournalFilePos(Page->GetPageSize()));
+		bPagesModified = true;
+		return Page;
+	}
+
+	FJournalChunkPage* FCacheJournalSectioned::AddChunkPage()
+	{
+		FJournalChunkPage* Page = &ChunkPages.Add_GetRef({ JOURNAL_PAGE_SIZE, GMaxChunkEntries });
+		Page->SetFilePos(AllocateJournalFilePos(Page->GetPageSize()));
+		bPagesModified = true;
+		return Page;
+	}
+
+	bool FJournalPageBase::Flush(IFileHandle* JournalFile, TArray<uint8>& SerializationBuffer)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FJournalPageBase::Flush);
+
+		if (!bDirty)
 		{
-			LastPage = &ChunkPages.Add_GetRef({ GMaxSectionEntries });
-			LastPage->SetFilePos(ReserveNextJournalFilePos(LastPage->GetPageMaxSize()));
-			bPagesModified = true;
+			return true;
 		}
 
-		return LastPage;
+		SerializationBuffer.SetNum(0, EAllowShrinking::No);
+		FMemoryWriter BodyAr(SerializationBuffer);
+		BodyAr << *this;
+
+		if (!ensureMsgf(SerializationBuffer.Num() + FJournalPageHeader::SerializedSize <= PageSize, TEXT("Page %u serialized to %i bytes > max size of %u"), PageType, SerializationBuffer.Num() + FJournalPageHeader::SerializedSize, PageSize))
+		{
+			return false;
+		}
+
+		FJournalPageHeader Descriptor;
+		Descriptor.Magic = PAGE_MAGIC;
+		Descriptor.Type = PageType;
+		Descriptor.PageSize = PageSize;
+		Descriptor.DataSize = SerializationBuffer.Num();
+
+		TArray<uint8, TInlineAllocator<64>> HeaderBuffer; // need to write payload size into header, so avoid using same buffer
+		TMemoryWriterBase HeaderAr(HeaderBuffer);
+		HeaderAr << Descriptor;
+
+		if (!ensure(HeaderBuffer.Num() <= FJournalPageHeader::SerializedSize))
+		{
+			return false;
+		}
+
+		if (!JournalFile->Seek(FilePos))
+		{
+			return false;
+		}
+
+		if (!JournalFile->Write(HeaderBuffer.GetData(), HeaderBuffer.Num()))
+		{
+			return false;
+		}
+
+		if (!JournalFile->Seek(FilePos + FJournalPageHeader::SerializedSize))
+		{
+			return false;
+		}
+
+		if (!JournalFile->Write(SerializationBuffer.GetData(), SerializationBuffer.Num()))
+		{
+			return false;
+		}
+
+		bDirty = false;
+		return true;
 	}
-	
-	FJournalChunkInfoPage::FJournalChunkInfoPage(int32 InMaxEntries)
-		: FJournalPageBase(InMaxEntries)
+
+	FJournalChunkInfoPage::FJournalChunkInfoPage(int64 InPageSize, int32 InMaxEntries)
+		: FJournalPageBase(EPageType::ChunkInfo, InPageSize)
+		, MaxEntryCount(InMaxEntries)
 	{
 	}
 
@@ -432,7 +515,12 @@ namespace StorageServer
 
 	void FJournalChunkInfoPage::Invalidate(const FIoChunkId& ChunkId)
 	{
-		bDirty = Entries.Remove(ChunkId) > 0;
+		const bool bRemoved = Entries.Remove(ChunkId) > 0;
+		if (bRemoved)
+		{
+			TRACE_COUNTER_DECREMENT(ZenJournalSectionedEntries);
+			bDirty = true;
+		}
 	}
 
 	void FJournalChunkInfoPage::InvalidateAll()
@@ -449,62 +537,15 @@ namespace StorageServer
 		}
 	}
 
-	bool FJournalChunkInfoPage::Flush(IFileHandle* Handle)
+	FArchive& operator<<(FArchive& Ar, FJournalChunkInfoPage& Page)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FJournalChunkInfoPage::Flush);
-
-		if (!bDirty)
-		{
-			return true;
-		}
-
-		FJournalPageDescriptor Descriptor;
-		Descriptor.Magic = PAGE_MAGIC;
-		Descriptor.Type = EPageType::ChunkInfo;
-		Descriptor.MaxEntryCount = MaxEntryCount;
-
-		TArray<FChunkInfoEntry> OutputData;
-		OutputData.Reserve(Entries.Num());
-
-		for (decltype(Entries)::TIterator It = Entries.CreateIterator(); It; ++It)
-		{
-			OutputData.Add({ .ChunkId = It.Key(), .ChunkInfo = It.Value() });
-		}
-
-		Descriptor.Size = OutputData.Num() * OutputData.GetTypeSize();
-		Descriptor.MaxSize = MaxEntryCount * OutputData.GetTypeSize();
-
-		int64 CurrentPos = Handle->Tell();
-		Handle->Seek(FilePos);
-		if (!Handle->Write((uint8*)&Descriptor, sizeof(Descriptor)))
-		{
-			UE_LOG(LogCacheJournal, Error, TEXT("Failed to write chunk info page descriptor"));
-			return false;
-		}
-
-		if (!Handle->Write((uint8*)OutputData.GetData(), OutputData.Num() * OutputData.GetTypeSize()))
-		{
-			UE_LOG(LogCacheJournal, Error, TEXT("Failed to write chunk info entries"));
-			return false;
-		}
-		Handle->Seek(CurrentPos);
-
-		bDirty = false;
-		return true;
+		Ar << Page.Entries;
+		return Ar;
 	}
 
-	FJournalChunkInfoPage& FJournalChunkInfoPage::operator<<(const TArray<FChunkInfoEntry>& InEntries)
-	{
-		for (const FChunkInfoEntry& Entry : InEntries)
-		{
-			Entries.Add(Entry.ChunkId, Entry.ChunkInfo);
-		}
-
-		return *this;
-	}
-
-	FJournalChunkPage::FJournalChunkPage(int32 InMaxEntries)
-		: FJournalPageBase(InMaxEntries)
+	FJournalChunkPage::FJournalChunkPage(int64 InPageSize, int32 InMaxEntries)
+		: FJournalPageBase(EPageType::Chunk, InPageSize)
+		, MaxEntryCount(InMaxEntries)
 	{
 	}
 
@@ -529,6 +570,7 @@ namespace StorageServer
 		FIntervalMap& IntervalMap = ChunkMap.FindOrAdd(ChunkId);
 		IntervalMap.Add(Entry.GetChunkInterval(), Idx);
 
+		TRACE_COUNTER_INCREMENT(ZenJournalSectionedChunks);
 		bDirty = true;
 		return EJournalPageResult::Ok;
 	}
@@ -569,51 +611,6 @@ namespace StorageServer
 		}
 	}
 
-	bool FJournalChunkPage::Flush(IFileHandle* JournalFile)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FJournalChunkPage::Flush);
-
-		if (!bDirty)
-		{
-			return true;
-		}
-
-		int64 CurrentPos = JournalFile->Tell();
-
-		FJournalPageDescriptor Descriptor;
-		Descriptor.Magic = PAGE_MAGIC;
-		Descriptor.Type = EPageType::Chunk;
-		Descriptor.MaxEntryCount = MaxEntryCount;
-		Descriptor.Size = Entries.Num() * Entries.GetTypeSize();
-		Descriptor.MaxSize = MaxEntryCount * Entries.GetTypeSize();
-		
-		if (bContainsInvalidEntries)
-		{
-			TArray<FJournalStoreEntry> ValidEntries;
-			ValidEntries.Reserve(Entries.Num());
-
-			const int32 EntriesCount = Entries.Num();
-			for (int32 Idx = 0; Idx < EntriesCount; ++Idx)
-			{
-				if (Entries[Idx].bValid)
-				{
-					ValidEntries.Add(Entries[Idx]);
-				}
-			}
-
-			Entries = MoveTemp(ValidEntries);
-			bContainsInvalidEntries = false;
-		}
-
-		JournalFile->Seek(FilePos);
-		JournalFile->Write((uint8*)&Descriptor, sizeof(Descriptor));
-		JournalFile->Write((uint8*)Entries.GetData(), Descriptor.Size);
-		JournalFile->Seek(CurrentPos);
-
-		bDirty = false;
-		return true;
-	}
-
 	void FJournalChunkPage::Invalidate(const FIoChunkId& ChunkId)
 	{
 		FIntervalMap* IntervalMap = ChunkMap.Find(ChunkId);
@@ -627,6 +624,7 @@ namespace StorageServer
 			Entries[It.Value()].bValid = false;
 		}
 
+		TRACE_COUNTER_DECREMENT(ZenJournalSectionedChunks);
 		ChunkMap.Remove(ChunkId);
 		bDirty = true;
 		bContainsInvalidEntries = true;
@@ -639,26 +637,51 @@ namespace StorageServer
 		bDirty = true;
 	}
 
-	FJournalChunkPage& FJournalChunkPage::operator<<(TArray<FJournalStoreEntry>&& InEntries)
+	FArchive& operator << (FArchive& Ar, FJournalChunkPage& Page)
 	{
-		Entries = MoveTemp(InEntries);
-		ChunkMap.Reset();
-
-		const int32 EntryCount = Entries.Num();
-		for (int32 Idx = 0; Idx < EntryCount; ++Idx)
+		bool bNeedsMapRebuild = Ar.IsLoading();
+		if (Page.bContainsInvalidEntries)
 		{
-			FJournalStoreEntry& StoreEntry = Entries[Idx];
-			if (!StoreEntry.bValid)
+			TArray<FJournalStoreEntry> ValidEntries;
+			ValidEntries.Reserve(Page.Entries.Num());
+
+			const int32 EntriesCount = Page.Entries.Num();
+			for (int32 Idx = 0; Idx < EntriesCount; ++Idx)
 			{
-				bContainsInvalidEntries = true;
-				continue;
+				if (Page.Entries[Idx].bValid)
+				{
+					ValidEntries.Add(Page.Entries[Idx]);
+				}
 			}
 
-			FIntervalMap& IntervalMap = ChunkMap.FindOrAdd(StoreEntry.ChunkId);
-			IntervalMap.Add(StoreEntry.Entry.GetChunkInterval(), Idx);
+			Page.Entries = MoveTemp(ValidEntries);
+			Page.bContainsInvalidEntries = false;
+
+			bNeedsMapRebuild = true;
 		}
 
-		return *this;
+		Ar << Page.Entries;
+
+		if (bNeedsMapRebuild)
+		{
+			Page.ChunkMap.Empty();
+
+			const int32 EntryCount = Page.Entries.Num();
+			for (int32 Idx = 0; Idx < EntryCount; ++Idx)
+			{
+				FJournalStoreEntry& StoreEntry = Page.Entries[Idx];
+				if (!StoreEntry.bValid)
+				{
+					Page.bContainsInvalidEntries = true;
+					continue;
+				}
+
+				FJournalChunkPage::FIntervalMap& IntervalMap = Page.ChunkMap.FindOrAdd(StoreEntry.ChunkId);
+				IntervalMap.Add(StoreEntry.Entry.GetChunkInterval(), Idx);
+			}
+		}
+
+		return Ar;
 	}
 
 }

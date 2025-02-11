@@ -93,7 +93,7 @@ namespace StorageServer
 		virtual ~ICacheJournal() = default;
 
 		// Flushes data to backing storage
-		virtual void Flush() = 0;
+		virtual void Flush(bool bImmediate) = 0;
 
 		// Invalidates all data in journal
 		virtual void InvalidateAll() = 0;

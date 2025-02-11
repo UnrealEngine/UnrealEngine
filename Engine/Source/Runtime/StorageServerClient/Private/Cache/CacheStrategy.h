@@ -94,7 +94,7 @@ namespace StorageServer
 
 		virtual void Flush()
 		{
-			Journal->Flush();
+			Journal->Flush(false);
 			Storage->Flush();
 		}
 

@@ -19,7 +19,7 @@ namespace StorageServer
 		FCacheJournalSimple(const TCHAR* FileName, const uint64 FlushAtWriteCount);
 		virtual ~FCacheJournalSimple() override;
 
-		virtual void Flush() override;
+		virtual void Flush(bool bImmediate) override;
 
 		virtual void InvalidateAll() override;
 		virtual void Invalidate(const FIoChunkId& ChunkId) override;
@@ -68,6 +68,8 @@ namespace StorageServer
 		typedef TMap<TInterval<uint64>, FCacheEntry> FPerChunkCacheEntries;
 		TMap<FIoChunkId, FCacheChunkInfo> ChunkInfos;
 		TMap<FIoChunkId, FPerChunkCacheEntries> ChunkCacheEntries;
+
+		void FlushImmediate();
 	};
 }
 
