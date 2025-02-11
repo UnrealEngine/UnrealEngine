@@ -3,6 +3,7 @@
 #include "MultiServerBeaconHostObject.h"
 #include "MultiServerBeaconClient.h"
 #include "MultiServerNode.h"
+#include "Engine/NetConnection.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MultiServerBeaconHostObject)
 
@@ -25,6 +26,9 @@ void AMultiServerBeaconHostObject::OnClientConnected(AOnlineBeaconClient* NewCli
 	Super::OnClientConnected(NewClientActor, ClientConnection);
 
 	UE_LOG(LogMultiServerBeacon, Verbose, TEXT("AMultiServerBeaconHostObject::OnClientConnected: num client actors connected is %d"), ClientActors.Num());
+
+	ClientConnection->SetUnlimitedBunchSizeAllowed(true);
+
 	if (AMultiServerBeaconClient* MultiServerClient = Cast<AMultiServerBeaconClient>(NewClientActor))
 	{
 		MultiServerClient->SetOwningNode(OwningNode);

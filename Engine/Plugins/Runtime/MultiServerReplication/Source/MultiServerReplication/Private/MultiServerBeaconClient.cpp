@@ -53,6 +53,11 @@ void AMultiServerBeaconClient::OnConnected()
 		ServerSetRemotePeerId(OwningNode->GetLocalPeerId());
 	}
 
+	if (UNetConnection* Connection = GetNetConnection())
+	{
+		Connection->SetUnlimitedBunchSizeAllowed(true);
+	}
+
 	UWorld* World = GetWorld();
 	if (World)
 	{
