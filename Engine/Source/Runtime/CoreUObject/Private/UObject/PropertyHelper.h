@@ -90,6 +90,14 @@ namespace DelegatePropertyTools
 namespace UE
 {
 
+UObject* FindObjectByTypePath(UClass* Class, FPropertyTypeName TypePath);
+
+template <typename T>
+T* FindObjectByTypePath(FPropertyTypeName TypePath)
+{
+	return (T*)FindObjectByTypePath(T::StaticClass(), TypePath);
+}
+
 #if WITH_EDITORONLY_DATA
 inline static const FName NAME_OriginalType(ANSITEXTVIEW("OriginalType"));
 const FString* FindOriginalTypeName(const UField* Field);

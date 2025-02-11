@@ -807,6 +807,10 @@ UObject* FPropertyBagRepository::CreateInstanceDataObject(UObject* Owner, FArchi
 	Params.Outer = Outer;
 	UObject* InstanceDataObject = StaticConstructObject_Internal(Params);
 
+	InstanceDataObjectToOwner.Add(InstanceDataObject, Owner);
+	BagData.InstanceDataObject = InstanceDataObject;
+	BagData.bNeedsFixup = StructContainsLooseProperties(InstanceDataObjectClass);
+
 	// Load the IDO.
 	if (StartOffset != EndOffset)
 	{
@@ -822,10 +826,6 @@ UObject* FPropertyBagRepository::CreateInstanceDataObject(UObject* Owner, FArchi
 			*Owner->GetPathName(), Archive.Tell() - StartOffset, EndOffset - StartOffset);
 		Archive.Seek(OffsetToRestore);
 	}
-
-	InstanceDataObjectToOwner.Add(InstanceDataObject, Owner);
-	BagData.InstanceDataObject = InstanceDataObject;
-	BagData.bNeedsFixup = StructContainsLooseProperties(InstanceDataObjectClass);
 	return BagData.InstanceDataObject;
 }
 

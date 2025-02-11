@@ -642,13 +642,13 @@ bool FEnumProperty::LoadTypeName(UE::FPropertyTypeName Type, const FPropertyTag*
 		return false;
 	}
 
-	const FName EnumName = Type.GetParameterName(0);
-	UEnum* LocalEnum = FindFirstObject<UEnum>(*WriteToString<256>(EnumName), EFindFirstObjectOptions::NativeFirst);
+	const UE::FPropertyTypeName TypePath = Type.GetParameter(0);
+	UEnum* LocalEnum = UE::FindObjectByTypePath<UEnum>(TypePath);
 	if (!LocalEnum)
 	{
 	#if WITH_EDITORONLY_DATA
 		LocalEnum = StaticEnum<EFallbackEnum>();
-		SetMetaData(UE::NAME_OriginalType, *WriteToString<256>(Type.GetParameter(0)));
+		SetMetaData(UE::NAME_OriginalType, *WriteToString<256>(TypePath));
 	#else
 		return false;
 	#endif

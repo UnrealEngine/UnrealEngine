@@ -549,13 +549,10 @@ bool FStructProperty::LoadTypeName(UE::FPropertyTypeName Type, const FPropertyTa
 		return false;
 	}
 
-	if (const FName Name = Type.GetParameterName(0); !Name.IsNone())
+	const UE::FPropertyTypeName TypePath = Type.GetParameter(0);
+	if ((Struct = UE::FindObjectByTypePath<UScriptStruct>(TypePath)))
 	{
-		TStringBuilder<256> NameString(InPlace, Name);
-		if (Struct = FindFirstObject<UScriptStruct>(*NameString, EFindFirstObjectOptions::NativeFirst); Struct)
-		{
-			return true;
-		}
+		return true;
 	}
 
 	// TODO: Look up the struct based on the guid.
@@ -568,7 +565,7 @@ bool FStructProperty::LoadTypeName(UE::FPropertyTypeName Type, const FPropertyTa
 	if (Tag && Tag->SerializeType == EPropertyTagSerializeType::Property)
 	{
 		Struct = GetFallbackStruct();
-		SetMetaData(UE::NAME_OriginalType, *WriteToString<256>(Type.GetParameter(0)));
+		SetMetaData(UE::NAME_OriginalType, *WriteToString<256>(TypePath));
 		return true;
 	}
 #endif // WITH_EDITORONLY_DATA

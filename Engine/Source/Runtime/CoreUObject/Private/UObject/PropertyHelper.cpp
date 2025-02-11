@@ -2,6 +2,7 @@
 
 #include "UObject/PropertyHelper.h"
 
+#include "Logging/StructuredLog.h"
 #include "String/Find.h"
 #include "String/ParseTokens.h"
 #include "UObject/Class.h"
@@ -291,6 +292,40 @@ const TCHAR* DelegatePropertyTools::ImportDelegateFromText( FScriptDelegate& Del
 
 namespace UE
 {
+
+UObject* FindObjectByTypePath(UClass* Class, FPropertyTypeName TypePath)
+{
+	if (const FName Name = TypePath.GetName(); !Name.IsNone())
+	{
+		TStringBuilder<256> Path;
+		if (int32 ParamCount = TypePath.GetParameterCount())
+		{
+			Path << TypePath.GetParameterName(0) << TEXT('.');
+			for (int32 OuterIndex = 1; OuterIndex < ParamCount; ++OuterIndex)
+			{
+				Path << TypePath.GetParameterName(OuterIndex) << (OuterIndex == 1 ? TEXT(':') : TEXT('.'));
+			}
+		}
+
+		const int32 NameIndex = Path.Len();
+		Path << Name;
+
+		if (NameIndex)
+		{
+			if (UObject* Object = StaticFindObject(Class, (UObject*)nullptr, *Path))
+			{
+				return Object;
+			}
+		}
+
+		if (UObject* Object = StaticFindFirstObject(Class, *Path + NameIndex, EFindFirstObjectOptions::NativeFirst))
+		{
+			UE_LOGFMT(LogProperty, Warning, "{Class} '{Path}' was found by its short name but not its path.", Class->GetFName(), Path);
+			return Object;
+		}
+	}
+	return nullptr;
+}
 
 #if WITH_EDITORONLY_DATA
 const FString* FindOriginalTypeName(const UField* Field)

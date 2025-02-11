@@ -483,21 +483,20 @@ bool FByteProperty::LoadTypeName(UE::FPropertyTypeName Type, const FPropertyTag*
 		return false;
 	}
 
-	const FName EnumName = Type.GetParameterName(0);
-	if (EnumName.IsNone())
+	const UE::FPropertyTypeName TypePath = Type.GetParameter(0);
+	if (TypePath.IsEmpty())
 	{
 		return true;
 	}
 
-	if (UEnum* LocalEnum = FindFirstObject<UEnum>(*WriteToString<256>(EnumName), EFindFirstObjectOptions::NativeFirst))
+	if ((Enum = UE::FindObjectByTypePath<UEnum>(TypePath)))
 	{
-		Enum = LocalEnum;
 		return true;
 	}
 
 #if WITH_EDITORONLY_DATA
 	Enum = StaticEnum<EFallbackEnum>();
-	SetMetaData(UE::NAME_OriginalType, *WriteToString<256>(Type.GetParameter(0)));
+	SetMetaData(UE::NAME_OriginalType, *WriteToString<256>(TypePath));
 	return true;
 #else
 	return false;
