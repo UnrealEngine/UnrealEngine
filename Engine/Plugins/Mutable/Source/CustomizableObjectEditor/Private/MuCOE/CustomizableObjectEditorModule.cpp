@@ -933,6 +933,7 @@ void FCustomizableObjectEditorModule::CompileCustomizableObject(UCustomizableObj
 		CallbackParams.bCompiled = Object.IsCompiled();
 		
 		Params.Callback.ExecuteIfBound(CallbackParams);
+		Params.CallbackNative.ExecuteIfBound(CallbackParams);
 		return;
 	}
 
@@ -945,6 +946,7 @@ void FCustomizableObjectEditorModule::CompileCustomizableObject(UCustomizableObj
 	CompileRequest->Options.OptimizationLevel = ConvertOptimizationLevel(Params.OptimizationLevel);
 	CompileRequest->Options.bGatherReferences = Params.bGatherReferneces;
 	CompileRequest->Callback = Params.Callback;
+	CompileRequest->CallbackNative = Params.CallbackNative;
 	
 	if (Params.CompileOnlySelectedInstance)
 	{

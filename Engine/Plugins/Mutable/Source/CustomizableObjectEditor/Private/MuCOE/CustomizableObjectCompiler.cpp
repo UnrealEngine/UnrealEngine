@@ -143,6 +143,7 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 		Params.bRequestFailed = true;
     	
 		InCompileRequest->Callback.ExecuteIfBound(Params);
+		InCompileRequest->CallbackNative.ExecuteIfBound(Params);
 		return;
 	}
 	
@@ -153,6 +154,7 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 		Params.bSkipped = true;
     	
 		InCompileRequest->Callback.ExecuteIfBound(Params);
+		InCompileRequest->CallbackNative.ExecuteIfBound(Params);
 		return;
 	}
 
@@ -169,6 +171,7 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 			Params.bCompiled = Object->IsCompiled();
 
 			InCompileRequest->Callback.ExecuteIfBound(Params);
+			InCompileRequest->CallbackNative.ExecuteIfBound(Params);
 			return;
 		}
 	}
@@ -336,6 +339,7 @@ void FCustomizableObjectCompiler::EnqueueCompileRequest(const TSharedRef<FCompil
 		Params.bRequestFailed = true;
 
 		CompileRequest->Callback.ExecuteIfBound(Params);
+		CompileRequest->CallbackNative.ExecuteIfBound(Params);
 		return;
 	}
 	
@@ -346,6 +350,7 @@ void FCustomizableObjectCompiler::EnqueueCompileRequest(const TSharedRef<FCompil
 		Params.bCompiled = CompileRequest->GetCustomizableObject()->IsCompiled();
 
 		CompileRequest->Callback.ExecuteIfBound(Params);
+		CompileRequest->CallbackNative.ExecuteIfBound(Params);
 		return;
 	}
 		
@@ -363,6 +368,7 @@ void FCustomizableObjectCompiler::EnqueueCompileRequest(const TSharedRef<FCompil
 			Params.bCompiled = CompileRequest->GetCustomizableObject()->IsCompiled();
 
 			CompileRequest->Callback.ExecuteIfBound(Params);
+			CompileRequest->CallbackNative.ExecuteIfBound(Params);
 			return;
 		}
 
@@ -1102,7 +1108,8 @@ void FCustomizableObjectCompiler::CompleteRequest(ECompilationStatePrivate State
 	}
 		
 	CurrentRequest->Callback.ExecuteIfBound(Params);
-	
+	CurrentRequest->CallbackNative.ExecuteIfBound(Params);
+
 	// Request completed, reset pointers and state
 	CurrentObject = nullptr;
 	CurrentRequest.Reset();
@@ -1140,6 +1147,7 @@ bool FCustomizableObjectCompiler::TryPopCompileRequest()
 			Params.bRequestFailed = true;
     	
 			CompileRequest->Callback.ExecuteIfBound(Params);
+			CompileRequest->CallbackNative.ExecuteIfBound(Params);
 			continue;
 		}
 		

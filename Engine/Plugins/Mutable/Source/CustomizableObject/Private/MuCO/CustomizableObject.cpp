@@ -1940,6 +1940,7 @@ void UCustomizableObject::Compile(const FCompileParams& Params)
 		CallbackParams.bCompiled = IsCompiled();
 
 		Params.Callback.ExecuteIfBound(CallbackParams);
+		Params.CallbackNative.ExecuteIfBound(CallbackParams);
 	}
 }
 

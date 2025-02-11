@@ -1466,6 +1466,7 @@ public:
 	TArray<FText> Errors;
 
 	FCompileDelegate Callback;
+	FCompileNativeDelegate CallbackNative;
 
 	bool bAsync = true;
 	bool bSkipIfCompiled = false;

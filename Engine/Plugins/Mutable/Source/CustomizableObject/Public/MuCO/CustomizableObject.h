@@ -161,6 +161,8 @@ struct FCompileCallbackParams
 
 DECLARE_DYNAMIC_DELEGATE_OneParam(FCompileDelegate, const FCompileCallbackParams&, Params);
 
+DECLARE_DELEGATE_OneParam(FCompileNativeDelegate, const FCompileCallbackParams&);
+
 
 USTRUCT(BlueprintType)
 struct FCompileParams
@@ -196,6 +198,9 @@ struct FCompileParams
 	/** Called once the compilation request has finished (successfully or not). */
 	UPROPERTY(BlueprintReadWrite, Category = Compile)
 	FCompileDelegate Callback;
+
+	/** See Callback. */
+	FCompileNativeDelegate CallbackNative;
 };
 
 
