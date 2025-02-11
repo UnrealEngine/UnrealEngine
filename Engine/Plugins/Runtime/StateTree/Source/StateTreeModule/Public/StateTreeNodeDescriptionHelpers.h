@@ -7,7 +7,7 @@
 #include "StateTreeTypes.h"
 #include "StateTreePropertyBindings.h"
 
-enum EStateTreeNodeFormatting : uint8;
+enum class EStateTreeNodeFormatting : uint8;
 struct FGameplayTagContainer;
 struct FGameplayTagQuery;
 

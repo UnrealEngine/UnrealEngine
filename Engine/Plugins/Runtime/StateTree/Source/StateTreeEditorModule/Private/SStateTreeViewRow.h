@@ -8,7 +8,7 @@
 class STableViewBase;
 class UStateTreeState;
 enum class EStateTreeTransitionTrigger : uint8;
-enum EStateTreeNodeFormatting : uint8;
+enum class EStateTreeNodeFormatting : uint8;
 struct FStateTreeStateLink;
 struct FStateTreeEditorNode;
 

@@ -17,7 +17,7 @@ class FProperty;
 struct FStateTreePropertyBindingCompiler;
 struct FStateTreePropertyRef;
 class UStateTree;
-enum EStateTreeNodeFormatting : uint8;
+enum class EStateTreeNodeFormatting : uint8;
 
 UENUM()
 enum class EStateTreeBindableStructSource : uint8

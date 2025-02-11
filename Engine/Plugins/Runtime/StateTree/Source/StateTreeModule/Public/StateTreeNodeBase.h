@@ -18,7 +18,7 @@ struct IStateTreeBindingLookup;
  * - Subdued should be generally used for secondary/structural information, like "{Left} <s>equals</> {Right}".
  */
 UENUM(BlueprintType)
-enum EStateTreeNodeFormatting : uint8
+enum class EStateTreeNodeFormatting : uint8
 {
 	/**
 	 * The returned text can contain following right text formatting (no nesting)

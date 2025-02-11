@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -7,7 +7,7 @@
 class UStateTreeEditorData;
 struct FStateTreeStateLink;
 struct FStateTreeTransition;
-enum EStateTreeNodeFormatting : uint8;
+enum class EStateTreeNodeFormatting : uint8;
 struct FSlateBrush;
 struct FSlateColor;
 class FText;

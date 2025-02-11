@@ -9,7 +9,7 @@
 #include "StateTreeEditorNode.h"
 #include "StateTreeEditorPropertyBindings.generated.h"
 
-enum EStateTreeNodeFormatting : uint8;
+enum class EStateTreeNodeFormatting : uint8;
 class IStateTreeEditorPropertyBindingsOwner;
 enum class EStateTreeVisitor : uint8;
 
