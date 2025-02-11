@@ -216,7 +216,7 @@ static UNNEModelData* LoadAudioModel(const FString &InPath)
 {
 	UNNEModelData* ModelData = nullptr;
 
-	for (const FString Plugin : { "/MetaHumanLiveLink/", "/MetaHumanModelData/"})
+	for (const FString Plugin : { "/MetaHumanModelData/", "/MetaHumanLiveLink/"})
 	{		
 		ModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *(Plugin + InPath));
 
