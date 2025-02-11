@@ -604,7 +604,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREERdg::CreateModelData(const 
 		}
 	}
 	
-	if (bNeedCompileMlir)
+	if (bNeedCompileMlir || bIsCooking)
 	{
 		SCOPED_NAMED_EVENT_TEXT("Compile", FColor::Magenta);
 

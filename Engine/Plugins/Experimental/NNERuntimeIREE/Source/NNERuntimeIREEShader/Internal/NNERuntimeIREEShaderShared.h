@@ -18,7 +18,7 @@ struct FNNERuntimeIREEShaderParametersMetadataAllocations;
 class FNNERuntimeIREEResource;
 class FNNERuntimeIREEShader;
 
-/** Stores outputs from the  kernel compile that need to be saved. */
+/** Stores outputs from the shader compile that need to be saved. */
 class FNNERuntimeIREECompilationOutput
 {
 	DECLARE_TYPE_LAYOUT(FNNERuntimeIREECompilationOutput, NonVirtual);
@@ -161,7 +161,7 @@ public:
 
 	/**
 	 * Checks whether the shader map is missing any shader types necessary for the given kernel.
-	 * @param InKernel - The ComputeKernel which is checked.
+	 * @param InKernel - The NNERuntimeIREE shader resource which is checked.
 	 * @return True if the shader map has all of the shader types necessary.
 	 */
 	bool IsComplete(const FNNERuntimeIREEResource* InKernel, bool bSilent);
@@ -171,7 +171,7 @@ public:
 	virtual void GetShaderList(TMap<FHashedName, TShaderRef<FShader>>& OutShaders) const override;
 	virtual void GetShaderPipelineList(TArray<FShaderPipelineRef>& OutShaderPipelines) const override;
 
-	/** Registers a ComputeKernel shader map in the global map so it can be used. */
+	/** Registers a NNERuntimeIREE shader map in the global map so it can be used. */
 	void Register(EShaderPlatform InShaderPlatform);
 
 	// Reference counting.
@@ -202,14 +202,14 @@ private:
 	FShader* ProcessCompilationResultsForSingleJob(FShaderCompileJob& InSingleJob, const FSHAHash& InShaderMapHash);
 #endif
 
-	bool IsComputeKernelShaderComplete(const FNNERuntimeIREEResource* InKernel, const FNNERuntimeIREEShaderType* InShaderType, bool bSilent);
+	bool IsIREEShaderComplete(const FNNERuntimeIREEResource* InKernel, const FNNERuntimeIREEShaderType* InShaderType, bool bSilent);
 
 	/**
 	 * A global map from a kernel's ID and static switch set to any shader map cached for that kernel.
 	 * Note: this does not necessarily contain all kernel shader maps in memory.  Shader maps with the same key can evict each other.
 	 * No ref counting needed as these are removed on destruction of the shader map.
 	 */
-	static TMap<FNNERuntimeIREEShaderMapId, FNNERuntimeIREEShaderMap*> GIdToKernelShaderMap[SP_NumPlatforms];
+	static TMap<FNNERuntimeIREEShaderMapId, FNNERuntimeIREEShaderMap*> GIdToIREEShaderMap[SP_NumPlatforms];
 
 	/**
 	 * All kernel shader maps in memory.
@@ -230,7 +230,7 @@ private:
 	/** Used to catch errors where the shader map is deleted directly. */
 	bool bDeletedThroughDeferredCleanup;
 
-	/** Indicates whether this shader map has been registered in GIdToComputeKernelShaderMap */
+	/** Indicates whether this shader map has been registered in GIdToIREEShaderMap */
 	uint32 bRegistered : 1;
 
 	/**
@@ -317,6 +317,9 @@ public:
 		}
 	}
 
+	/** Note: SetGameThreadShaderMap must also be called with the same value, but from the game thread. */
+	void SetRenderingThreadShaderMap(FNNERuntimeIREEShaderMap* InShaderMap);
+
 	void AddCompileId(uint32 InIdentifier) 
 	{
 		OutstandingCompileShaderMapIds.Add(InIdentifier);
@@ -349,18 +352,17 @@ public:
 		FString const& InShaderEntryPoint,
 		FString const& InShaderHashKey,
 		FString const& InShaderSource,
-		// TMap<FString, FString> const& InAdditionalSources,
-		// TMap<FString, FString> const& InGeneratedSources,
-		// TSharedPtr<FComputeKernelDefinitionSet>& InShaderDefinitionSet,
-		// TSharedPtr<FComputeKernelPermutationVector>& InShaderPermutationVector,
 		TUniquePtr<FNNERuntimeIREEShaderParametersMetadataAllocations> InShaderParameterMetadataAllocations,
 		FShaderParametersMetadata* InShaderParameterMetadata,
-		FName const& InAssetPath
+		FName const& InAssetPath,
+		TConstArrayView<uint32> InBufferBindings
 	);
 
 	TShaderRef<FNNERuntimeIREEShader> GetShader(int32 PermutationId) const;
 
 	bool IsSame(const FNNERuntimeIREEShaderMapId& InId) const;
+
+	uint32 GetBindingIndex(uint32 BufferIdx) const;
 
 protected:
 #if WITH_EDITOR
@@ -381,6 +383,12 @@ private:
 	 */
 	TRefCountPtr<FNNERuntimeIREEShaderMap> GameThreadShaderMap = nullptr;
 
+	/** 
+	 * Shader map for this FComputeKernelResource which is accessible by the rendering thread. 
+	 * This must be updated along with GameThreadShaderMap, but on the rendering thread.
+	 */
+	FNNERuntimeIREEShaderMap* RenderingThreadShaderMap = nullptr;
+
 	/** Name of shader main function. */
 	FString ShaderEntryPoint;
 
@@ -397,6 +405,9 @@ private:
 
 	/** Shader parameter metadata. It is expected that object is owned by ShaderParameterMetadataAllocations.  */
 	FShaderParametersMetadata const* ShaderParameterMetadata;
+
+	/** Binding indices for storage buffers, needed for IREE command buffer dispatches (buffers might alias and two of them map to the same RDG buffer) */
+	TArray<uint32> BufferBindings;
 
 #if WITH_EDITOR
 	/**

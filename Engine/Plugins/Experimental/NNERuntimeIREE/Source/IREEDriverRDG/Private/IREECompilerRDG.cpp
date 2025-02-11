@@ -68,23 +68,6 @@ namespace UE::IREE::Compiler
 				return true;
 			}
 
-			FString GetSharedLibraryEntryPointName(const FString& HeaderString)
-			{
-				FString SearchString = "iree_hal_executable_library_header_t**";
-				int32 Start = HeaderString.Find(SearchString);
-				if (Start == INDEX_NONE)
-				{
-					return "";
-				}
-				Start += SearchString.Len();
-				int32 End = HeaderString.Find("(", ESearchCase::CaseSensitive, ESearchDir::FromStart, Start);
-				if (End <= Start)
-				{
-					return "";
-				}
-				return HeaderString.Mid(Start, End - Start).TrimStartAndEnd();
-			}
-
 			void RunCommand(const FString& Command, const FString& Arguments, const FString& LogFilePath = FString())
 			{
 				int32 ReturnCode = 0;
@@ -122,33 +105,12 @@ namespace UE::IREE::Compiler
 				}
 			}
 
-			bool CompileAndSerializeFromSpirv(const FString& Filepath, EShaderPlatform ShaderPlatform, const ITargetPlatform* TargetPlatform, const FString& Outdir, bool bDumpHLSL)
+			bool CompileAndSerializeShaderFromHLSLSource(const FString& HlslFilepath, EShaderPlatform ShaderPlatform, const ITargetPlatform* TargetPlatform, const FString& Outdir, bool bDumpHLSL)
 			{
-				TArray<uint8> SpirvCode;
-				if (!FFileHelper::LoadFileToArray(SpirvCode, *Filepath))
-				{
-					UE_LOG(LogIREEDriverRDG, Log, TEXT("Could not load file to array: %s"), *Filepath);
-					return false;
-				}
-
-				const FString MetadataFilepath = FPaths::GetBaseFilename(Filepath, false) + ".spmetadata";
-
-				FIREEDriverRDGShaderParametersMetadata IREEShaderParametersMetadata;
-				if (!HAL::RDG::BuildIREEShaderParametersMetadata(MetadataFilepath, IREEShaderParametersMetadata))
-				{
-					UE_LOG(LogIREEDriverRDG, Log, TEXT("Could not build shader parameter metadata from SPIR-V!"));
-					return false;
-				}
-
-				TUniquePtr<FNNERuntimeIREEShaderParametersMetadataAllocations> ShaderParameterMetadataAllocations = MakeUnique<FNNERuntimeIREEShaderParametersMetadataAllocations>();
-				FShaderParametersMetadata* ShaderParametersMetadata = HAL::RDG::BuildShaderParametersMetadata(IREEShaderParametersMetadata, *ShaderParameterMetadataAllocations);
-
-				const FString HLSLFilepath = FPaths::GetBaseFilename(Filepath, false) + ".hlsl";
-
 				FString HlslSource;
-				if (!FFileHelper::LoadFileToString(HlslSource, *HLSLFilepath))
+				if (!FFileHelper::LoadFileToString(HlslSource, *HlslFilepath))
 				{
-					UE_LOG(LogIREEDriverRDG, Log, TEXT("Could not load file to string: %s"), *HLSLFilepath);
+					UE_LOG(LogIREEDriverRDG, Warning, TEXT("Could not load file to string: %s"), *HlslFilepath);
 					return false;
 				}
 
@@ -163,20 +125,32 @@ namespace UE::IREE::Compiler
 					HlslSource.ReplaceInline(TEXT("ull"), TEXT("ul"));
 				}
 
-				const FStaticFeatureLevel FeatureLevel = GetMaxSupportedFeatureLevel(ShaderPlatform);
+				const FString MetadataFilepath = FPaths::GetBaseFilename(HlslFilepath, false) + ".spmetadata";
 
+				FIREEDriverRDGShaderParametersMetadata IREEShaderParametersMetadata;
+				if (!HAL::RDG::BuildIREEShaderParametersMetadata(MetadataFilepath, IREEShaderParametersMetadata))
+				{
+					UE_LOG(LogIREEDriverRDG, Warning, TEXT("Could not build shader parameter metadata!"));
+					return false;
+				}
+
+				TUniquePtr<FNNERuntimeIREEShaderParametersMetadataAllocations> ShaderParameterMetadataAllocations = MakeUnique<FNNERuntimeIREEShaderParametersMetadataAllocations>();
+				FShaderParametersMetadata* ShaderParametersMetadata = HAL::RDG::BuildShaderParametersMetadata(IREEShaderParametersMetadata, *ShaderParameterMetadataAllocations);
+
+				const FStaticFeatureLevel FeatureLevel = GetMaxSupportedFeatureLevel(ShaderPlatform);
 				const FString HlslEntryPointName = TEXT("main");
 
 				TUniquePtr<FNNERuntimeIREEResource> KernelResource = MakeUnique<FNNERuntimeIREEResource>();
 				KernelResource->SetupResource(
 					FeatureLevel.operator ERHIFeatureLevel::Type(),
-					HlslEntryPointName, // TODO include module name,
+					HlslEntryPointName,
 					HlslEntryPointName,
 					FString(),
 					HlslSource,
 					MoveTemp(ShaderParameterMetadataAllocations),
 					ShaderParametersMetadata,
-					FName()
+					FName(),
+					{}
 				);
 
 				if (!KernelResource->CacheShaders(ShaderPlatform, TargetPlatform, true, true))
@@ -185,7 +159,7 @@ namespace UE::IREE::Compiler
 					return false;
 				}
 
-				const FString ShaderMapOutputFilepath = FPaths::Combine(Outdir, FPaths::GetBaseFilename(Filepath, true) + ".ireeshadermap");
+				const FString ShaderMapOutputFilepath = FPaths::Combine(Outdir, FPaths::GetBaseFilename(HlslFilepath, true) + ".ireeshadermap");
 
 				TOptional<FArchiveSavePackageDataBuffer> ArchiveSavePackageData;
 
@@ -382,11 +356,11 @@ namespace UE::IREE::Compiler
 					continue;
 				}
 
-				TArray<FString> SpirvFilenames;
-				PlatformFile.FindFiles(SpirvFilenames, *IntermediateDirPath, TEXT(".spv"));
-				if (SpirvFilenames.IsEmpty())
+				TArray<FString> HlslFilenames;
+				PlatformFile.FindFiles(HlslFilenames, *IntermediateDirPath, TEXT(".hlsl"));
+				if (HlslFilenames.IsEmpty())
 				{
-					UE_LOG(LogIREEDriverRDG, Warning, TEXT("No SPIR-V files generated."));
+					UE_LOG(LogIREEDriverRDG, Warning, TEXT("No HLSL shader files generated!"));
 				}
 
 				TArray<FString> ShaderMapFilenames;
@@ -406,17 +380,17 @@ namespace UE::IREE::Compiler
 						continue;
 					}
 
-					for (const FString& Filename : SpirvFilenames)
+					for (const FString& HlslFilename : HlslFilenames)
 					{
-						UE_LOG(LogIREEDriverRDG, Log, TEXT("Process %s"), *Filename);
+						UE_LOG(LogIREEDriverRDG, Log, TEXT("Process %s"), *HlslFilename);
 
-						CompileAndSerializeFromSpirv(Filename, ShaderPlatform, TargetPlatform, OutDir, true);
+						CompileAndSerializeShaderFromHLSLSource(HlslFilename, ShaderPlatform, TargetPlatform, OutDir, true);
 					}
 
 					TArray<FString> ShaderPlatformShaderMapFilenames;
 					PlatformFile.FindFiles(ShaderPlatformShaderMapFilenames, *OutDir, TEXT(".ireeshadermap"));
 					
-					if (ShaderPlatformShaderMapFilenames.Num() != SpirvFilenames.Num())
+					if (ShaderPlatformShaderMapFilenames.Num() != HlslFilenames.Num())
 					{
 						UE_LOG(LogIREEDriverRDG, Warning, TEXT("Not all shaders could be generated!"));
 

@@ -1193,47 +1193,40 @@ namespace UE::NNERuntimeIREE
 						return {};
 					}
 
+					{
+						FEvent* Signal = FGenericPlatformProcess::GetSynchEventFromPool(true);
+						bool bAppendToSessionSuccess = true;
 
-
-					FEvent* Signal = FGenericPlatformProcess::GetSynchEventFromPool(true);
-					bool bAppendToSessionSuccess = true;
-
-					ENQUEUE_RENDER_COMMAND(FModelInstanceRDG_Run)
-					(
-						[Signal, &bAppendToSessionSuccess, &InModule, &Session, &InDevice](FRHICommandListImmediate& RHICmdList)
-						{
-							// TOptional<ERHIPipeline> Pipeline = RHICmdList.GetPipeline();
-
-							// if (Pipeline == ERHIPipeline::None)
-							// {
-							// 	RHICmdList.SwitchPipeline(ERHIPipeline::Graphics);
-							// }
-
-							FRDGBuilder	GraphBuilder(RHICmdList);
-							
+						ENQUEUE_RENDER_COMMAND(FModelInstanceRDG_Run)
+						(
+							[Signal, &bAppendToSessionSuccess, &InModule, &Session, &InDevice](FRHICommandListImmediate& RHICmdList)
 							{
-								FGraphBuilderSetter GraphBuilderSetter(InDevice, GraphBuilder);
-
-								if (!InModule->AppendToSession(Session))
+								FRDGBuilder	GraphBuilder(RHICmdList);
+								
 								{
-									iree_runtime_session_release(Session);
-									bAppendToSessionSuccess = false;
+									FGraphBuilderSetter GraphBuilderSetter(InDevice, GraphBuilder);
+
+									if (!InModule->AppendToSession(Session))
+									{
+										iree_runtime_session_release(Session);
+										bAppendToSessionSuccess = false;
+									}
 								}
+
+								GraphBuilder.Execute();
+
+								RHICmdList.BlockUntilGPUIdle();
+								Signal->Trigger();
 							}
+						);
 
-							GraphBuilder.Execute();
+						Signal->Wait();
 
-							RHICmdList.BlockUntilGPUIdle();
-							Signal->Trigger();
+						if (!bAppendToSessionSuccess)
+						{
+							return {};
 						}
-					);
-
-					Signal->Wait();
-
-
-
-
-					
+					}
 
 					FString MainFunctionName = InModule->GetFunctionMetaDataView()[0].Name;
 					iree_vm_function_t MainFunction;
@@ -1386,7 +1379,7 @@ namespace UE::NNERuntimeIREE
 
 						if (Binding.Buffer && Binding.Buffer->Desc.GetSize() != OutputTensors[i].GetDataSize())
 						{
-							UE_LOG(LogNNERuntimeIREE, Error, TEXT("Binding output tensor %d size does not match tensor buffer size required by DirectML (got %d, expected %d)."), i, Binding.Buffer->Desc.GetSize(), OutputTensors[i].GetDataSize());
+							UE_LOG(LogNNERuntimeIREE, Error, TEXT("Binding output tensor %d size does not match tensor buffer size required (got %d, expected %d)."), i, Binding.Buffer->Desc.GetSize(), OutputTensors[i].GetDataSize());
 							return EEnqueueRDGStatus::Fail;
 						}
 					}
@@ -1397,14 +1390,29 @@ namespace UE::NNERuntimeIREE
 
 					FGraphBuilderSetter GraphBuilderSetter(Device, GraphBuilder);
 
+					const iree_hal_memory_type_t MemoryType = IREE_HAL_MEMORY_TYPE_DEVICE_LOCAL;
+					const iree_hal_memory_access_t BufferAccess = IREE_HAL_MEMORY_ACCESS_ALL;
+					const iree_hal_buffer_usage_t BufferUsage = IREE_HAL_BUFFER_USAGE_TRANSFER | IREE_HAL_BUFFER_USAGE_DISPATCH_STORAGE;
+
 					TArray<iree_hal_buffer_t*> IREEInputBuffers;
 					for (int i = 0; i < InInputBindings.Num(); i++)
 					{
 						iree_hal_buffer_t* IREEBuffer = NULL;
 						if (iree_status_is_ok(Status))
 						{
-							UE_LOG(LogNNERuntimeIREE, Log, TEXT("RDG session: Wrap input buffer %d of size %d."), i, InInputBindings[i].Buffer->Desc.GetSize());
-							Status = IREE::HAL::RDG::BufferWrapRDG(iree_allocator_system(), Device->GetDeviceAllocator(), &GraphBuilder, InInputBindings[i].Buffer, iree_hal_buffer_release_callback_null(), &IREEBuffer);
+							Status = IREE::HAL::RDG::BufferWrapRDG(
+								iree_allocator_system(),
+								Device->GetDeviceAllocator(),
+								MemoryType,
+								BufferAccess,
+								BufferUsage,
+								InInputBindings[i].Buffer->Desc.GetSize(),
+								0,
+								InInputBindings[i].Buffer->Desc.GetSize(),
+								&GraphBuilder,
+								InInputBindings[i].Buffer,
+								iree_hal_buffer_release_callback_null(),
+								&IREEBuffer);
 						}
 						if (iree_status_is_ok(Status))
 						{
@@ -1453,7 +1461,7 @@ namespace UE::NNERuntimeIREE
 						RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNERuntimeIREERDGCall, "NNERuntimeIREERdg.EnqueueRDG.Call");
 						RDG_GPU_STAT_SCOPE(GraphBuilder, FNNERuntimeIREERDGCall);
 
-						UE_LOG(LogNNERuntimeIREE, Log, TEXT("RDG session: Call"));
+						UE_LOG(LogNNERuntimeIREE, Verbose, TEXT("NNERuntimeIREERDG::FSession::EnqueueRDG: synchronous invocation of IREE call."));
 
 						Status = iree_runtime_call_invoke(&Call, 0);
 					}
@@ -1484,8 +1492,6 @@ namespace UE::NNERuntimeIREE
 
 							check(InOutputBindings[i].Buffer);
 							AddCopyBufferPass(GraphBuilder, InOutputBindings[i].Buffer, 0, RDGBuffer, Offset, Length);
-
-							UE_LOG(LogNNERuntimeIREE, Log, TEXT("RDG session: Copy output buffer %d of size %d."), i, InOutputBindings[i].Buffer->Desc.GetSize());
 
 							iree_hal_buffer_view_release(IREEBufferView);
 						}

@@ -35,13 +35,43 @@ namespace UE::IREE::HAL::RDG
 namespace Private
 {
 
+TArray<uint32> GetBufferBindings(const FShaderParametersMetadata* ShaderParametersMetadata)
+{
+	TArray<uint32> Result;
+
+	const TArray<FShaderParametersMetadata::FMember> &Members = ShaderParametersMetadata->GetMembers();
+	for (int32 MemberIdx = 0; MemberIdx < Members.Num(); MemberIdx++)
+	{
+		const FShaderParametersMetadata::FMember& Member = Members[MemberIdx];
+
+		const FString MemberName(Member.GetName());
+
+		EUniformBufferBaseType BaseType = Member.GetBaseType();
+		if (Member.IsVariableNativeType())
+		{
+			check(MemberName == TEXT("Constant"));
+		}
+		else
+		{
+			check(MemberName.StartsWith(TEXT("Buffer")));
+			check(BaseType == EUniformBufferBaseType::UBMT_RDG_BUFFER_UAV);
+
+			const int32 BindingIndex = FCString::Atoi(*MemberName.Mid(6, 1));
+			Result.Add(BindingIndex);
+		}
+	}
+
+	return Result;
+}
+
 class FExecutable
 {
 public:
 	static iree_status_t Create(iree_allocator_t HostAllocator, const FString& BasePath, const iree_hal_executable_params_t* ExecutableParams, iree_hal_executable_t** OutExecutable)
 	{
+		SCOPED_NAMED_EVENT_TEXT("FExecutable::Create", FColor::Magenta);
+
 		check(OutExecutable);
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
 
 		FExecutable* Executable;
 		IREE_RETURN_IF_ERROR(iree_allocator_malloc(HostAllocator, sizeof(*Executable), (void**)&Executable));
@@ -72,7 +102,10 @@ public:
 			Executable->DebugShaderInfos.Add(ShaderMapFileNameNoExt);
 
 			TArray/*64*/<uint8> Data;
-			FFileHelper::LoadFileToArray(Data, *ShaderMapFullPath);
+			if (!FFileHelper::LoadFileToArray(Data, *ShaderMapFullPath))
+			{
+				return iree_make_status(IREE_STATUS_NOT_FOUND, "Could not load shader map.");
+			}
 
 			FMemoryReaderView Reader(Data, /*bIsPersitent =*/ true);
 
@@ -85,13 +118,14 @@ public:
 			TUniquePtr<FNNERuntimeIREEResource> KernelResource = MakeUnique<FNNERuntimeIREEResource>();
 			KernelResource->SetupResource(
 				CacheFeatureLevel,
-				ShaderMapFileNameNoExt, // TODO include module name,
+				ShaderMapFileNameNoExt,
 				FString(),
 				FString(),
 				FString(),
 				MoveTemp(ShaderParameterMetadataAllocations),
 				ShaderParametersMetadata,
-				FName()
+				FName(),
+				GetBufferBindings(ShaderParametersMetadata)
 			);
 			KernelResource->SerializeShaderMap(Reader);
 
@@ -102,16 +136,18 @@ public:
 		return iree_ok_status();
 	}
 
-	static const FNNERuntimeIREEResource& GetResource(iree_hal_executable_t* BaseExecutable, int32 EntryPoint)
+	static iree_status_t GetResource(iree_hal_executable_t* BaseExecutable, int32 EntryPoint, const FNNERuntimeIREEResource** OutResource)
 	{
 		FExecutable* Executable = Cast(BaseExecutable);
 
-		check(EntryPoint >= 0);
-		check(EntryPoint < Executable->KernelResources.Num());
+		if (EntryPoint < 0 || EntryPoint >= Executable->KernelResources.Num())
+		{
+			return iree_make_status(IREE_STATUS_OUT_OF_RANGE, "Invalid entry point index %i requested from executable", EntryPoint);
+		}
 
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("Request executable with entry point %d from shader resource %s"), EntryPoint, *Executable->DebugShaderInfos[EntryPoint]);
+		*OutResource = Executable->KernelResources[EntryPoint].Get();
 
-		return *Executable->KernelResources[EntryPoint];
+		return iree_ok_status();
 	}
 
 private:
@@ -123,8 +159,9 @@ private:
 
 	static void Destroy(iree_hal_executable_t* BaseExecutable)
 	{
+#if IREE_DRIVER_RDG_VERBOSITY == 1
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
-		
+#endif
 		FExecutable* Executable = Cast(BaseExecutable);
 		iree_allocator_free(Executable->HostAllocator, Executable);
 	}
@@ -155,9 +192,9 @@ iree_status_t ExecutableCreate(iree_allocator_t HostAllocator, const FString& Ba
 	return Private::FExecutable::Create(HostAllocator, BasePath, ExecutableParams, OutExecutable);
 }
 
-const FNNERuntimeIREEResource& ExecutableGetResource(iree_hal_executable_t* Executable, int32 EntryPoint)
+iree_status_t ExecutableGetResource(iree_hal_executable_t* Executable, int32 EntryPoint, const FNNERuntimeIREEResource** OutResource)
 {
-	return Private::FExecutable::GetResource(Executable, EntryPoint);
+	return Private::FExecutable::GetResource(Executable, EntryPoint, OutResource);
 }
 
 } // UE::IREE

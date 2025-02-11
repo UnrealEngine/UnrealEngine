@@ -44,17 +44,17 @@ public:
 
 private:
 	void ProcessAsyncResults();
-	void ProcessCompiledComputeKernelShaderMaps(TMap<int32, FNNERuntimeIREEShaderMapFinalizeResults>& CompiledShaderMaps, float TimeBudget);
+	void ProcessCompiledNNERuntimeIREEShaderMaps(TMap<int32, FNNERuntimeIREEShaderMapFinalizeResults>& CompiledShaderMaps, float TimeBudget);
 
 	TArray<FShaderCommonCompileJobPtr> JobQueue;
 
 	/** Map from shader map Id to the compile results for that map, used to gather compiled results. */
-	TMap<int32, FNNERuntimeIREEShaderMapCompileResults> ComputeKernelShaderMapJobs;
+	TMap<int32, FNNERuntimeIREEShaderMapCompileResults> NNERuntimeIREEShaderMapJobs;
 
 	/** Map from shader map id to results being finalized.  Used to track shader finalizations over multiple frames. */
-	TMap<int32, FNNERuntimeIREEShaderMapFinalizeResults> PendingFinalizeComputeKernelShaderMaps;
+	TMap<int32, FNNERuntimeIREEShaderMapFinalizeResults> PendingFinalizeNNERuntimeIREEShaderMaps;
 };
 
-extern FNNERuntimeIREEShaderCompilationManager GComputeKernelShaderCompilationManager;
+extern FNNERuntimeIREEShaderCompilationManager GNNERuntimeIREEShaderCompilationManager;
 
 #endif // WITH_EDITOR

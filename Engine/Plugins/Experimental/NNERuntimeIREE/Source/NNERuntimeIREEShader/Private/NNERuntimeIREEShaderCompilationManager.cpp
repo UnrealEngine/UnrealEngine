@@ -15,16 +15,16 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #endif
 
-static int32 GShowComputeKernelShaderWarnings = 0;
-static FAutoConsoleVariableRef CVarShowComputeKernelShaderWarnings(
-	TEXT("ComputeKernel.ShowShaderCompilerWarnings"),
-	GShowComputeKernelShaderWarnings,
-	TEXT("When set to 1, will display all warnings from ComputeKernel shader compiles.")
+static int32 GShowNNERuntimeIREEShaderWarnings = 0;
+static FAutoConsoleVariableRef CVarShowNNERuntimeIREEShaderWarnings(
+	TEXT("NNERuntimeIREE.ShowShaderCompilerWarnings"),
+	GShowNNERuntimeIREEShaderWarnings,
+	TEXT("When set to 1, will display all warnings from NNERuntimeIREE shader compiles.")
 	);
 
 
 #if WITH_EDITOR
-FNNERuntimeIREEShaderCompilationManager GComputeKernelShaderCompilationManager;
+FNNERuntimeIREEShaderCompilationManager GNNERuntimeIREEShaderCompilationManager;
 
 void FNNERuntimeIREEShaderCompilationManager::Tick(float DeltaSeconds)
 {
@@ -38,7 +38,7 @@ void FNNERuntimeIREEShaderCompilationManager::AddJobs(TArray<FShaderCommonCompil
 
 	for (FShaderCommonCompileJobPtr& Job : InNewJobs)
 	{
-		FNNERuntimeIREEShaderMapCompileResults& ShaderMapInfo = ComputeKernelShaderMapJobs.FindOrAdd(Job->Id);
+		FNNERuntimeIREEShaderMapCompileResults& ShaderMapInfo = NNERuntimeIREEShaderMapJobs.FindOrAdd(Job->Id);
 		ShaderMapInfo.NumJobsQueued++;
 
 		FShaderCompileJob* CurrentJob = Job->GetSingleShaderJob();
@@ -81,26 +81,26 @@ void FNNERuntimeIREEShaderCompilationManager::ProcessAsyncResults()
 			UE_LOG(LogNNERuntimeIREEShader, Verbose, TEXT("GPU shader compile failed! Id %d"), CurrentJob->Id);
 		}
 
-		FNNERuntimeIREEShaderMapCompileResults& ShaderMapResults = ComputeKernelShaderMapJobs.FindChecked(CurrentJob->Id);
+		FNNERuntimeIREEShaderMapCompileResults& ShaderMapResults = NNERuntimeIREEShaderMapJobs.FindChecked(CurrentJob->Id);
 		ShaderMapResults.FinishedJobs.Add(JobQueue[JobIndex]);
 		ShaderMapResults.bAllJobsSucceeded = ShaderMapResults.bAllJobsSucceeded && CurrentJob->bSucceeded;
 		JobQueue.RemoveAt(JobIndex);
 	}
 
-	for (TMap<int32, FNNERuntimeIREEShaderMapCompileResults>::TIterator It(ComputeKernelShaderMapJobs); It; ++It)
+	for (TMap<int32, FNNERuntimeIREEShaderMapCompileResults>::TIterator It(NNERuntimeIREEShaderMapJobs); It; ++It)
 	{
 		const FNNERuntimeIREEShaderMapCompileResults& Results = It.Value();
 
 		if (Results.FinishedJobs.Num() == Results.NumJobsQueued)
 		{
-			PendingFinalizeComputeKernelShaderMaps.Add(It.Key(), FNNERuntimeIREEShaderMapCompileResults(Results));
-			ComputeKernelShaderMapJobs.Remove(It.Key());
+			PendingFinalizeNNERuntimeIREEShaderMaps.Add(It.Key(), FNNERuntimeIREEShaderMapCompileResults(Results));
+			NNERuntimeIREEShaderMapJobs.Remove(It.Key());
 		}
 	}
 
-	if (PendingFinalizeComputeKernelShaderMaps.Num() > 0)
+	if (PendingFinalizeNNERuntimeIREEShaderMaps.Num() > 0)
 	{
-		ProcessCompiledComputeKernelShaderMaps(PendingFinalizeComputeKernelShaderMaps, 10);
+		ProcessCompiledNNERuntimeIREEShaderMaps(PendingFinalizeNNERuntimeIREEShaderMaps, 10);
 	}
 }
 
@@ -217,7 +217,7 @@ static void LogShaderCompilerErrors(FNNERuntimeIREEShaderCompileResults const& R
 	}
 }
 
-void FNNERuntimeIREEShaderCompilationManager::ProcessCompiledComputeKernelShaderMaps(TMap<int32, FNNERuntimeIREEShaderMapFinalizeResults>& CompiledShaderMaps, float TimeBudget)
+void FNNERuntimeIREEShaderCompilationManager::ProcessCompiledNNERuntimeIREEShaderMaps(TMap<int32, FNNERuntimeIREEShaderMapFinalizeResults>& CompiledShaderMaps, float TimeBudget)
 {
 	// Keeps shader maps alive as they are passed from the shader compiler and applied to the owning kernel
 	TArray<TRefCountPtr<FNNERuntimeIREEShaderMap> > LocalShaderMapReferences;
@@ -260,7 +260,7 @@ void FNNERuntimeIREEShaderCompilationManager::ProcessCompiledComputeKernelShader
 					check(CurrentJob.Output.ShaderCode.GetShaderCodeSize() > 0);
 				}
 
-				if (GShowComputeKernelShaderWarnings || !CurrentJob.bSucceeded)
+				if (GShowNNERuntimeIREEShaderWarnings || !CurrentJob.bSucceeded)
 				{
 					TArray<FShaderCompilerError> Errors = CurrentJob.Output.Errors;
 					FShaderCompilerError::ExtractSourceLocations(Errors);
@@ -327,9 +327,9 @@ void FNNERuntimeIREEShaderCompilationManager::ProcessCompiledComputeKernelShader
 								KernelsToUpdate.Add(Kernel, CompletedShaderMap);
 							}
 
-							if (GShowComputeKernelShaderWarnings && ProcessedCompileResults.Messages.Num() > 0)
+							if (GShowNNERuntimeIREEShaderWarnings && ProcessedCompileResults.Messages.Num() > 0)
 							{
-								UE_LOG(LogNNERuntimeIREEShader, Warning, TEXT("Warnings while compiling ComputeKernel %s for platform %s:"),
+								UE_LOG(LogNNERuntimeIREEShader, Warning, TEXT("Warnings while compiling NNERuntimeIREE shader %s for platform %s:"),
 									*Kernel->GetFriendlyName(),
 									*LegacyShaderPlatformToShaderFormat(ShaderMap->GetShaderPlatform()).ToString());
 
@@ -378,11 +378,11 @@ void FNNERuntimeIREEShaderCompilationManager::ProcessCompiledComputeKernelShader
 
 			Kernel->SetGameThreadShaderMap(It.Value());
 
-			// ENQUEUE_RENDER_COMMAND(FSetShaderMapOnComputeKernel)(
-			// 	[Kernel, ShaderMap](FRHICommandListImmediate& RHICmdList)
-			// 	{
-			// 		Kernel->SetRenderingThreadShaderMap(ShaderMap);
-			// 	});
+			ENQUEUE_RENDER_COMMAND(FSetShaderMapOnNNERuntimeIREE)(
+				[Kernel, ShaderMap](FRHICommandListImmediate& RHICmdList)
+				{
+					Kernel->SetRenderingThreadShaderMap(ShaderMap);
+				});
 
 			if (ShaderMap && ShaderMap->CompiledSuccessfully())
 			{
@@ -408,7 +408,7 @@ void FNNERuntimeIREEShaderCompilationManager::FinishCompilation(const TCHAR* InK
 	GShaderCompilingManager->FinishCompilation(NULL, ShaderMapIdsToFinishCompiling);
 	ProcessAsyncResults();	// grab compiled shader maps and assign them to their resources
 
-	check(ComputeKernelShaderMapJobs.Num() == 0);
+	check(NNERuntimeIREEShaderMapJobs.Num() == 0);
 }
 
 #endif // WITH_EDITOR

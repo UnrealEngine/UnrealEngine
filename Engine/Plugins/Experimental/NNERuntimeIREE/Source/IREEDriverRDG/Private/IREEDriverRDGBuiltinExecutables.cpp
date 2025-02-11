@@ -64,6 +64,8 @@ iree_status_t FillBuffer(uint8* Buffer, uint32 BufferLength, uint32 Pattern, uin
 
 iree_status_t AddFillBufferPass(FRDGBuilder& GraphBuilder, FRDGBufferRef RDGBuffer, uint32 Pattern, uint32 PatternLength, uint32 FillOffset, uint32 FillLength)
 {
+	SCOPED_NAMED_EVENT_TEXT("BuiltinExecutables::AddFillBufferPass", FColor::Magenta);
+
 	using namespace UE::NNERuntimeIREEShader::Internal;
 
 	if (FillLength == 0)

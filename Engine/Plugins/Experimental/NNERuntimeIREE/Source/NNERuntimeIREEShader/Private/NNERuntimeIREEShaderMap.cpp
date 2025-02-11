@@ -17,10 +17,25 @@
 #include "UObject/UObjectGlobals.h"
 #include "DataDrivenShaderPlatformInfo.h"
 
+#if ENABLE_COOK_STATS
+namespace NNERuntimeIREEShaderCookStats
+{
+	static FCookStats::FDDCResourceUsageStats UsageStats;
+	static int32 ShadersCompiled = 0;
+	static FCookStatsManager::FAutoRegisterCallback RegisterCookStats([](FCookStatsManager::AddStatFuncRef AddStat)
+	{
+		UsageStats.LogStats(AddStat, TEXT("NNERuntimeIREEShader.Usage"), TEXT(""));
+		AddStat(TEXT("NNERuntimeIREEShader.Misc"), FCookStatsManager::CreateKeyValueArray(
+			TEXT("ShadersCompiled"), ShadersCompiled
+		));
+	});
+}
+#endif
+
 //
 // Globals
 //
-TMap<FNNERuntimeIREEShaderMapId, FNNERuntimeIREEShaderMap*> FNNERuntimeIREEShaderMap::GIdToKernelShaderMap[SP_NumPlatforms];
+TMap<FNNERuntimeIREEShaderMapId, FNNERuntimeIREEShaderMap*> FNNERuntimeIREEShaderMap::GIdToIREEShaderMap[SP_NumPlatforms];
 TArray<FNNERuntimeIREEShaderMap*> FNNERuntimeIREEShaderMap::AllKernelShaderMaps;
 
 #if WITH_EDITOR
@@ -124,7 +139,7 @@ void FNNERuntimeIREEShaderType::BeginCompileShader(
 	FShaderCompilerEnvironment& ShaderEnvironment = NewJob->Input.Environment;
 
 	UE_LOG(LogNNERuntimeIREEShader, Verbose, TEXT("			%s"), GetName());
-	// COOK_STAT(ComputeKernelShaderCookStats::ShadersCompiled++);
+	COOK_STAT(NNERuntimeIREEShaderCookStats::ShadersCompiled++);
 
 	// InKernel->SetupCompileEnvironment(PermutationId, ShaderEnvironment);
 
@@ -184,7 +199,7 @@ FShader* FNNERuntimeIREEShaderType::FinishCompileShader(
  */
 FNNERuntimeIREEShaderMap* FNNERuntimeIREEShaderMap::FindId(const FNNERuntimeIREEShaderMapId& InShaderMapId, EShaderPlatform InPlatform)
 {
-	FNNERuntimeIREEShaderMap* Result = GIdToKernelShaderMap[InPlatform].FindRef(InShaderMapId);
+	FNNERuntimeIREEShaderMap* Result = GIdToIREEShaderMap[InPlatform].FindRef(InShaderMapId);
 	check(Result == nullptr || !Result->bDeletedThroughDeferredCleanup);
 	return Result;
 }
@@ -209,7 +224,7 @@ void FNNERuntimeIREEShaderMap::Compile(
 {
 	if (FPlatformProperties::RequiresCookedData())
 	{
-		UE_LOG(LogNNERuntimeIREEShader, Fatal, TEXT("Trying to compile ComputeKernel shader %s at run-time, which is not supported on consoles!"), *InKernel->GetFriendlyName() );
+		UE_LOG(LogNNERuntimeIREEShader, Fatal, TEXT("Trying to compile NNERuntimeIREE shader %s at run-time, which is not supported on consoles!"), *InKernel->GetFriendlyName() );
 	}
 	else
 	{
@@ -217,7 +232,7 @@ void FNNERuntimeIREEShaderMap::Compile(
 		// Since it creates a temporary ref counted pointer.
 		check(NumRefs > 0);
   
-		// Add this shader map and to ComputeKernelShaderMapsBeingCompiled
+		// Add this shader map and to ShaderMapsBeingCompiled
 		TArray<FNNERuntimeIREEResource*>* Kernel = ShaderMapsBeingCompiled.Find(this);
   
 		if (Kernel)
@@ -254,9 +269,7 @@ void FNNERuntimeIREEShaderMap::Compile(
 					// Verify that the shader map Id contains inputs for any shaders that will be put into this shader map
 					checkf(InShaderMapId.ContainsShaderType(ShaderType), TEXT("IREE kernel shader map %s missing expected shader type %s"), *GetFriendlyName(), ShaderType->GetName());
 					
-					// Compile this NNERuntimeIREE shader.
-					TArray<FString> ShaderErrors;
-  
+					// Compile this NNERuntimeIREE shader  
 					for (int32 PermutationId = 0; PermutationId < InKernel->GetNumPermutations(); ++PermutationId)
 					{
 						// Only compile the shader if we don't already have it
@@ -280,12 +293,9 @@ void FNNERuntimeIREEShaderMap::Compile(
 					InKernel->RemoveOutstandingCompileId(CompilingId);
 					const FString ShaderFormatName = FDataDrivenShaderPlatformInfo::GetShaderFormat(InPlatform).ToString();
 
-					FString Message = FString::Printf(TEXT("%s: Compilation not supported on %s."), 
-						*InKernel->GetFriendlyName(), 
-						*ShaderFormatName);
+					FString Message = FString::Printf(TEXT("%s: Compilation not supported on %s."), *InKernel->GetFriendlyName(), *ShaderFormatName);
 					// InKernel->NotifyCompilationFinished(Message);
 					UE_LOG(LogNNERuntimeIREEShader, Fatal, TEXT("%s"), *Message);
-
 				}
 			}
   
@@ -294,7 +304,7 @@ void FNNERuntimeIREEShaderMap::Compile(
 				UE_LOG(LogNNERuntimeIREEShader, Verbose, TEXT("		%u Shaders"), NumShaders);
 			}
 
-			// Register this shader map in the global ComputeKernel->shadermap map
+			// Register this shader map in the global NNERuntimeIREE->shadermap map
 			Register(InPlatform);
   
 			// Mark the shader map as not having been finalized with ProcessCompilationResults
@@ -305,13 +315,13 @@ void FNNERuntimeIREEShaderMap::Compile(
   
 			if (NumShaders > 0)
 			{
-				GComputeKernelShaderCompilationManager.AddJobs(NewJobs);
+				GNNERuntimeIREEShaderCompilationManager.AddJobs(NewJobs);
 
 				TArray<FNNERuntimeIREEResource*> NewCorrespondingKernels;
 				NewCorrespondingKernels.Add(InKernel);
 				ShaderMapsBeingCompiled.Add(this, NewCorrespondingKernels);
 #if DEBUG_INFINITESHADERCOMPILE
-				UE_LOG(LogTemp, Display, TEXT("Added ComputeKernel ShaderMap 0x%08X%08X with kernel 0x%08X%08X to ComputeKernelShaderMapsBeingCompiled"), (int)((int64)(this) >> 32), (int)((int64)(this)), (int)((int64)(InKernel) >> 32), (int)((int64)(InKernel)));
+				UE_LOG(LogTemp, Display, TEXT("Added NNERuntimeIREE ShaderMap 0x%08X%08X with kernel 0x%08X%08X to NNERuntimeIREEShaderMapsBeingCompiled"), (int)((int64)(this) >> 32), (int)((int64)(this)), (int)((int64)(InKernel) >> 32), (int)((int64)(InKernel)));
 #endif  
 			}
   
@@ -320,7 +330,7 @@ void FNNERuntimeIREEShaderMap::Compile(
 			{
 				TArray<int32> CurrentShaderMapId;
 				CurrentShaderMapId.Add(CompilingId);
-				GComputeKernelShaderCompilationManager.FinishCompilation(*NewContent->FriendlyName, CurrentShaderMapId);
+				GNNERuntimeIREEShaderCompilationManager.FinishCompilation(*NewContent->FriendlyName, CurrentShaderMapId);
 			}
 		}
 	}
@@ -384,7 +394,7 @@ bool FNNERuntimeIREEShaderMap::ProcessCompilationResults(const TArray<FShaderCom
 
 #endif // WITH_EDITOR
 
-bool FNNERuntimeIREEShaderMap::IsComputeKernelShaderComplete(const FNNERuntimeIREEResource* InKernel, const FNNERuntimeIREEShaderType* InShaderType, bool bSilent)
+bool FNNERuntimeIREEShaderMap::IsIREEShaderComplete(const FNNERuntimeIREEResource* InKernel, const FNNERuntimeIREEShaderType* InShaderType, bool bSilent)
 {
 	// If we should cache this kernel, it's incomplete if the shader is missing
 	if (ShouldCacheNNERuntimeIREEShader(InShaderType, GetShaderPlatform(), InKernel))
@@ -425,7 +435,7 @@ bool FNNERuntimeIREEShaderMap::IsComplete(const FNNERuntimeIREEResource* InKerne
 	{
 		// Find this shader type in the kernel's shader map.
 		const FNNERuntimeIREEShaderType* ShaderType = ShaderTypeIt->GetNNERuntimeIREEShaderType();
-		if (ShaderType && !IsComputeKernelShaderComplete(InKernel, ShaderType, bSilent))
+		if (ShaderType && !IsIREEShaderComplete(InKernel, ShaderType, bSilent))
 		{
 			return false;
 		}
@@ -450,7 +460,7 @@ void FNNERuntimeIREEShaderMap::GetShaderPipelineList(TArray<FShaderPipelineRef>&
 }
 
 /**
- * Registers a ComputeKernel shader map in the global map.
+ * Registers a NNERuntimeIREE shader map in the global map.
  */
 void FNNERuntimeIREEShaderMap::Register(EShaderPlatform InShaderPlatform)
 {
@@ -459,7 +469,7 @@ void FNNERuntimeIREEShaderMap::Register(EShaderPlatform InShaderPlatform)
 		INC_DWORD_STAT(STAT_Shaders_NumShaderMaps);
 	}
 
-	GIdToKernelShaderMap[GetShaderPlatform()].Add(GetContent()->ShaderMapId,this);
+	GIdToIREEShaderMap[GetShaderPlatform()].Add(GetContent()->ShaderMapId,this);
 	bRegistered = true;
 }
 
@@ -478,7 +488,7 @@ void FNNERuntimeIREEShaderMap::Release()
 		{
 			DEC_DWORD_STAT(STAT_Shaders_NumShaderMaps);
 
-			GIdToKernelShaderMap[GetShaderPlatform()].Remove(GetContent()->ShaderMapId);
+			GIdToIREEShaderMap[GetShaderPlatform()].Remove(GetContent()->ShaderMapId);
 			bRegistered = false;
 		}
 
@@ -511,9 +521,6 @@ FNNERuntimeIREEShaderMap::~FNNERuntimeIREEShaderMap()
 
 bool FNNERuntimeIREEShaderMap::Serialize(FArchive& Ar)
 {
-	// Note: This is saved to the DDC, not into packages (except when cooked)
-	// Backwards compatibility therefore will not work based on the version of Ar
-	// Instead, just bump COMPUTEKERNEL_DERIVEDDATA_VER
 	FShaderSerializeContext Ctx(Ar);
 	return Super::Serialize(Ctx);
 }

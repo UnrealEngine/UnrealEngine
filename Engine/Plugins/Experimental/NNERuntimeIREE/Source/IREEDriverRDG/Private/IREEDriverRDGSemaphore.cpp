@@ -35,7 +35,6 @@ public:
 	static iree_status_t Create(iree_allocator_t HostAllocator, uint64 InitialValue, iree_hal_semaphore_t** OutSemaphore)
 	{
 		check(OutSemaphore);
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s InitialValue %d"), StringCast<TCHAR>(__FUNCTION__).Get(), InitialValue);
 
 		FSemaphore* Semaphore;
 		IREE_RETURN_IF_ERROR(iree_allocator_malloc(HostAllocator, sizeof(*Semaphore), (void**)&Semaphore));
@@ -54,7 +53,9 @@ private:
 
 	static void Destroy(iree_hal_semaphore_t* BaseSemaphore)
 	{
+#if IREE_DRIVER_RDG_VERBOSITY == 1
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+#endif
 		FSemaphore* Semaphore = Cast(BaseSemaphore);
 		iree_hal_semaphore_deinitialize(&Semaphore->Base);
 		iree_allocator_free(Semaphore->HostAllocator, Semaphore);
@@ -62,26 +63,34 @@ private:
 
 	static iree_status_t Query(iree_hal_semaphore_t* BaseSemaphore, uint64_t* OutValue)
 	{
+#if IREE_DRIVER_RDG_VERBOSITY == 1
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+#endif
 		// return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 		return iree_ok_status();
 	}
 
 	static iree_status_t Signal(iree_hal_semaphore_t* BaseSemaphore, uint64_t NewValue)
 	{
+#if IREE_DRIVER_RDG_VERBOSITY == 1
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+#endif
 		// return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 		return iree_ok_status();
 	}
 
 	static void Fail(iree_hal_semaphore_t* BaseSemaphore, iree_status_t Status)
 	{
+#if IREE_DRIVER_RDG_VERBOSITY == 1
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+#endif
 	}
 
 	static iree_status_t Wait(iree_hal_semaphore_t* BaseSemaphore, uint64_t Value, iree_timeout_t Timeout)
 	{
+#if IREE_DRIVER_RDG_VERBOSITY == 1
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+#endif
 		//return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 		return iree_ok_status();
 	}

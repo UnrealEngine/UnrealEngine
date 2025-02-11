@@ -38,14 +38,17 @@ public class IREEDriverRDG : ModuleRules
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			PublicDefinitions.Add("WITH_IREE_DRIVER_RDG");
+			PrivateDefinitions.Add("IREE_DRIVER_RDG_VERBOSITY=0");
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Linux)
 		{
 			PublicDefinitions.Add("WITH_IREE_DRIVER_RDG");
+			PrivateDefinitions.Add("IREE_DRIVER_RDG_VERBOSITY=0");
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
 			PublicDefinitions.Add("WITH_IREE_DRIVER_RDG");
+			PrivateDefinitions.Add("IREE_DRIVER_RDG_VERBOSITY=0");
 		}
 	}
 }

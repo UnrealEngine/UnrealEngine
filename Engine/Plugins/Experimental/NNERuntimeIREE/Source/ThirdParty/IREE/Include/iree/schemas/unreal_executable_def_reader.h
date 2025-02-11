@@ -15,36 +15,11 @@
 #endif
 #include "flatcc/flatcc_prologue.h"
 #undef flatbuffers_identifier
-#define flatbuffers_identifier "VKE1"
+#define flatbuffers_identifier "USH1"
 #undef flatbuffers_extension
-#define flatbuffers_extension "vk1"
+#define flatbuffers_extension "ush1"
 
-typedef struct iree_hal_unreal_PushConstantRange iree_hal_unreal_PushConstantRange_t;
-typedef const iree_hal_unreal_PushConstantRange_t *iree_hal_unreal_PushConstantRange_struct_t;
-typedef iree_hal_unreal_PushConstantRange_t *iree_hal_unreal_PushConstantRange_mutable_struct_t;
-typedef const iree_hal_unreal_PushConstantRange_t *iree_hal_unreal_PushConstantRange_vec_t;
-typedef iree_hal_unreal_PushConstantRange_t *iree_hal_unreal_PushConstantRange_mutable_vec_t;
 
-typedef const struct iree_hal_unreal_DescriptorSetLayoutBindingDef_table *iree_hal_unreal_DescriptorSetLayoutBindingDef_table_t;
-typedef struct iree_hal_unreal_DescriptorSetLayoutBindingDef_table *iree_hal_unreal_DescriptorSetLayoutBindingDef_mutable_table_t;
-typedef const flatbuffers_uoffset_t *iree_hal_unreal_DescriptorSetLayoutBindingDef_vec_t;
-typedef flatbuffers_uoffset_t *iree_hal_unreal_DescriptorSetLayoutBindingDef_mutable_vec_t;
-typedef const struct iree_hal_unreal_DescriptorSetLayoutDef_table *iree_hal_unreal_DescriptorSetLayoutDef_table_t;
-typedef struct iree_hal_unreal_DescriptorSetLayoutDef_table *iree_hal_unreal_DescriptorSetLayoutDef_mutable_table_t;
-typedef const flatbuffers_uoffset_t *iree_hal_unreal_DescriptorSetLayoutDef_vec_t;
-typedef flatbuffers_uoffset_t *iree_hal_unreal_DescriptorSetLayoutDef_mutable_vec_t;
-typedef const struct iree_hal_unreal_PipelineLayoutDef_table *iree_hal_unreal_PipelineLayoutDef_table_t;
-typedef struct iree_hal_unreal_PipelineLayoutDef_table *iree_hal_unreal_PipelineLayoutDef_mutable_table_t;
-typedef const flatbuffers_uoffset_t *iree_hal_unreal_PipelineLayoutDef_vec_t;
-typedef flatbuffers_uoffset_t *iree_hal_unreal_PipelineLayoutDef_mutable_vec_t;
-typedef const struct iree_hal_unreal_ShaderModuleDef_table *iree_hal_unreal_ShaderModuleDef_table_t;
-typedef struct iree_hal_unreal_ShaderModuleDef_table *iree_hal_unreal_ShaderModuleDef_mutable_table_t;
-typedef const flatbuffers_uoffset_t *iree_hal_unreal_ShaderModuleDef_vec_t;
-typedef flatbuffers_uoffset_t *iree_hal_unreal_ShaderModuleDef_mutable_vec_t;
-typedef const struct iree_hal_unreal_PipelineDef_table *iree_hal_unreal_PipelineDef_table_t;
-typedef struct iree_hal_unreal_PipelineDef_table *iree_hal_unreal_PipelineDef_mutable_table_t;
-typedef const flatbuffers_uoffset_t *iree_hal_unreal_PipelineDef_vec_t;
-typedef flatbuffers_uoffset_t *iree_hal_unreal_PipelineDef_mutable_vec_t;
 typedef const struct iree_hal_unreal_UnrealShaderDef_table *iree_hal_unreal_UnrealShaderDef_table_t;
 typedef struct iree_hal_unreal_UnrealShaderDef_table *iree_hal_unreal_UnrealShaderDef_mutable_table_t;
 typedef const flatbuffers_uoffset_t *iree_hal_unreal_UnrealShaderDef_vec_t;
@@ -53,208 +28,32 @@ typedef const struct iree_hal_unreal_ExecutableDef_table *iree_hal_unreal_Execut
 typedef struct iree_hal_unreal_ExecutableDef_table *iree_hal_unreal_ExecutableDef_mutable_table_t;
 typedef const flatbuffers_uoffset_t *iree_hal_unreal_ExecutableDef_vec_t;
 typedef flatbuffers_uoffset_t *iree_hal_unreal_ExecutableDef_mutable_vec_t;
-#ifndef iree_hal_unreal_PushConstantRange_file_identifier
-#define iree_hal_unreal_PushConstantRange_file_identifier "VKE1"
-#endif
-/* deprecated, use iree_hal_unreal_PushConstantRange_file_identifier */
-#ifndef iree_hal_unreal_PushConstantRange_identifier
-#define iree_hal_unreal_PushConstantRange_identifier "VKE1"
-#endif
-#define iree_hal_unreal_PushConstantRange_type_hash ((flatbuffers_thash_t)0xeb495a23)
-#define iree_hal_unreal_PushConstantRange_type_identifier "\x23\x5a\x49\xeb"
-#ifndef iree_hal_unreal_PushConstantRange_file_extension
-#define iree_hal_unreal_PushConstantRange_file_extension "vk1"
-#endif
-#ifndef iree_hal_unreal_DescriptorSetLayoutBindingDef_file_identifier
-#define iree_hal_unreal_DescriptorSetLayoutBindingDef_file_identifier "VKE1"
-#endif
-/* deprecated, use iree_hal_unreal_DescriptorSetLayoutBindingDef_file_identifier */
-#ifndef iree_hal_unreal_DescriptorSetLayoutBindingDef_identifier
-#define iree_hal_unreal_DescriptorSetLayoutBindingDef_identifier "VKE1"
-#endif
-#define iree_hal_unreal_DescriptorSetLayoutBindingDef_type_hash ((flatbuffers_thash_t)0x301ff6d3)
-#define iree_hal_unreal_DescriptorSetLayoutBindingDef_type_identifier "\xd3\xf6\x1f\x30"
-#ifndef iree_hal_unreal_DescriptorSetLayoutBindingDef_file_extension
-#define iree_hal_unreal_DescriptorSetLayoutBindingDef_file_extension "vk1"
-#endif
-#ifndef iree_hal_unreal_DescriptorSetLayoutDef_file_identifier
-#define iree_hal_unreal_DescriptorSetLayoutDef_file_identifier "VKE1"
-#endif
-/* deprecated, use iree_hal_unreal_DescriptorSetLayoutDef_file_identifier */
-#ifndef iree_hal_unreal_DescriptorSetLayoutDef_identifier
-#define iree_hal_unreal_DescriptorSetLayoutDef_identifier "VKE1"
-#endif
-#define iree_hal_unreal_DescriptorSetLayoutDef_type_hash ((flatbuffers_thash_t)0xe823baf2)
-#define iree_hal_unreal_DescriptorSetLayoutDef_type_identifier "\xf2\xba\x23\xe8"
-#ifndef iree_hal_unreal_DescriptorSetLayoutDef_file_extension
-#define iree_hal_unreal_DescriptorSetLayoutDef_file_extension "vk1"
-#endif
-#ifndef iree_hal_unreal_PipelineLayoutDef_file_identifier
-#define iree_hal_unreal_PipelineLayoutDef_file_identifier "VKE1"
-#endif
-/* deprecated, use iree_hal_unreal_PipelineLayoutDef_file_identifier */
-#ifndef iree_hal_unreal_PipelineLayoutDef_identifier
-#define iree_hal_unreal_PipelineLayoutDef_identifier "VKE1"
-#endif
-#define iree_hal_unreal_PipelineLayoutDef_type_hash ((flatbuffers_thash_t)0x28ee7c5d)
-#define iree_hal_unreal_PipelineLayoutDef_type_identifier "\x5d\x7c\xee\x28"
-#ifndef iree_hal_unreal_PipelineLayoutDef_file_extension
-#define iree_hal_unreal_PipelineLayoutDef_file_extension "vk1"
-#endif
-#ifndef iree_hal_unreal_ShaderModuleDef_file_identifier
-#define iree_hal_unreal_ShaderModuleDef_file_identifier "VKE1"
-#endif
-/* deprecated, use iree_hal_unreal_ShaderModuleDef_file_identifier */
-#ifndef iree_hal_unreal_ShaderModuleDef_identifier
-#define iree_hal_unreal_ShaderModuleDef_identifier "VKE1"
-#endif
-#define iree_hal_unreal_ShaderModuleDef_type_hash ((flatbuffers_thash_t)0xe885ac5a)
-#define iree_hal_unreal_ShaderModuleDef_type_identifier "\x5a\xac\x85\xe8"
-#ifndef iree_hal_unreal_ShaderModuleDef_file_extension
-#define iree_hal_unreal_ShaderModuleDef_file_extension "vk1"
-#endif
-#ifndef iree_hal_unreal_PipelineDef_file_identifier
-#define iree_hal_unreal_PipelineDef_file_identifier "VKE1"
-#endif
-/* deprecated, use iree_hal_unreal_PipelineDef_file_identifier */
-#ifndef iree_hal_unreal_PipelineDef_identifier
-#define iree_hal_unreal_PipelineDef_identifier "VKE1"
-#endif
-#define iree_hal_unreal_PipelineDef_type_hash ((flatbuffers_thash_t)0x9f0fb5e7)
-#define iree_hal_unreal_PipelineDef_type_identifier "\xe7\xb5\x0f\x9f"
-#ifndef iree_hal_unreal_PipelineDef_file_extension
-#define iree_hal_unreal_PipelineDef_file_extension "vk1"
-#endif
 #ifndef iree_hal_unreal_UnrealShaderDef_file_identifier
-#define iree_hal_unreal_UnrealShaderDef_file_identifier "VKE1"
+#define iree_hal_unreal_UnrealShaderDef_file_identifier "USH1"
 #endif
 /* deprecated, use iree_hal_unreal_UnrealShaderDef_file_identifier */
 #ifndef iree_hal_unreal_UnrealShaderDef_identifier
-#define iree_hal_unreal_UnrealShaderDef_identifier "VKE1"
+#define iree_hal_unreal_UnrealShaderDef_identifier "USH1"
 #endif
 #define iree_hal_unreal_UnrealShaderDef_type_hash ((flatbuffers_thash_t)0x41469a7)
 #define iree_hal_unreal_UnrealShaderDef_type_identifier "\xa7\x69\x14\x04"
 #ifndef iree_hal_unreal_UnrealShaderDef_file_extension
-#define iree_hal_unreal_UnrealShaderDef_file_extension "vk1"
+#define iree_hal_unreal_UnrealShaderDef_file_extension "ush1"
 #endif
 #ifndef iree_hal_unreal_ExecutableDef_file_identifier
-#define iree_hal_unreal_ExecutableDef_file_identifier "VKE1"
+#define iree_hal_unreal_ExecutableDef_file_identifier "USH1"
 #endif
 /* deprecated, use iree_hal_unreal_ExecutableDef_file_identifier */
 #ifndef iree_hal_unreal_ExecutableDef_identifier
-#define iree_hal_unreal_ExecutableDef_identifier "VKE1"
+#define iree_hal_unreal_ExecutableDef_identifier "USH1"
 #endif
 #define iree_hal_unreal_ExecutableDef_type_hash ((flatbuffers_thash_t)0xade57ced)
 #define iree_hal_unreal_ExecutableDef_type_identifier "\xed\x7c\xe5\xad"
 #ifndef iree_hal_unreal_ExecutableDef_file_extension
-#define iree_hal_unreal_ExecutableDef_file_extension "vk1"
+#define iree_hal_unreal_ExecutableDef_file_extension "ush1"
 #endif
 
-typedef uint32_t iree_hal_unreal_VkDescriptorType_enum_t;
-__flatbuffers_define_integer_type(iree_hal_unreal_VkDescriptorType, iree_hal_unreal_VkDescriptorType_enum_t, 32)
-#define iree_hal_unreal_VkDescriptorType_SAMPLER ((iree_hal_unreal_VkDescriptorType_enum_t)UINT32_C(0))
-#define iree_hal_unreal_VkDescriptorType_UNIFORM_BUFFER ((iree_hal_unreal_VkDescriptorType_enum_t)UINT32_C(6))
-#define iree_hal_unreal_VkDescriptorType_STORAGE_BUFFER ((iree_hal_unreal_VkDescriptorType_enum_t)UINT32_C(7))
 
-static inline const char *iree_hal_unreal_VkDescriptorType_name(iree_hal_unreal_VkDescriptorType_enum_t value)
-{
-    switch (value) {
-    case iree_hal_unreal_VkDescriptorType_SAMPLER: return "SAMPLER";
-    case iree_hal_unreal_VkDescriptorType_UNIFORM_BUFFER: return "UNIFORM_BUFFER";
-    case iree_hal_unreal_VkDescriptorType_STORAGE_BUFFER: return "STORAGE_BUFFER";
-    default: return "";
-    }
-}
-
-static inline int iree_hal_unreal_VkDescriptorType_is_known_value(iree_hal_unreal_VkDescriptorType_enum_t value)
-{
-    switch (value) {
-    case iree_hal_unreal_VkDescriptorType_SAMPLER: return 1;
-    case iree_hal_unreal_VkDescriptorType_UNIFORM_BUFFER: return 1;
-    case iree_hal_unreal_VkDescriptorType_STORAGE_BUFFER: return 1;
-    default: return 0;
-    }
-}
-
-
-struct iree_hal_unreal_PushConstantRange {
-    alignas(4) uint32_t stage_flags;
-    alignas(4) uint32_t offset;
-    alignas(4) uint32_t size;
-};
-static_assert(sizeof(iree_hal_unreal_PushConstantRange_t) == 12, "struct size mismatch");
-
-static inline const iree_hal_unreal_PushConstantRange_t *iree_hal_unreal_PushConstantRange__const_ptr_add(const iree_hal_unreal_PushConstantRange_t *p, size_t i) { return p + i; }
-static inline iree_hal_unreal_PushConstantRange_t *iree_hal_unreal_PushConstantRange__ptr_add(iree_hal_unreal_PushConstantRange_t *p, size_t i) { return p + i; }
-static inline iree_hal_unreal_PushConstantRange_struct_t iree_hal_unreal_PushConstantRange_vec_at(iree_hal_unreal_PushConstantRange_vec_t vec, size_t i)
-__flatbuffers_struct_vec_at(vec, i)
-static inline size_t iree_hal_unreal_PushConstantRange__size(void) { return 12; }
-static inline size_t iree_hal_unreal_PushConstantRange_vec_len(iree_hal_unreal_PushConstantRange_vec_t vec)
-__flatbuffers_vec_len(vec)
-__flatbuffers_struct_as_root(iree_hal_unreal_PushConstantRange)
-
-__flatbuffers_define_struct_scalar_field(iree_hal_unreal_PushConstantRange, stage_flags, flatbuffers_uint32, uint32_t)
-__flatbuffers_define_struct_scalar_field(iree_hal_unreal_PushConstantRange, offset, flatbuffers_uint32, uint32_t)
-__flatbuffers_define_struct_scalar_field(iree_hal_unreal_PushConstantRange, size, flatbuffers_uint32, uint32_t)
-
-
-struct iree_hal_unreal_DescriptorSetLayoutBindingDef_table { uint8_t unused__; };
-
-static inline size_t iree_hal_unreal_DescriptorSetLayoutBindingDef_vec_len(iree_hal_unreal_DescriptorSetLayoutBindingDef_vec_t vec)
-__flatbuffers_vec_len(vec)
-static inline iree_hal_unreal_DescriptorSetLayoutBindingDef_table_t iree_hal_unreal_DescriptorSetLayoutBindingDef_vec_at(iree_hal_unreal_DescriptorSetLayoutBindingDef_vec_t vec, size_t i)
-__flatbuffers_offset_vec_at(iree_hal_unreal_DescriptorSetLayoutBindingDef_table_t, vec, i, 0)
-__flatbuffers_table_as_root(iree_hal_unreal_DescriptorSetLayoutBindingDef)
-
-__flatbuffers_define_scalar_field(0, iree_hal_unreal_DescriptorSetLayoutBindingDef, binding, flatbuffers_uint32, uint32_t, UINT32_C(0))
-__flatbuffers_define_scalar_field(1, iree_hal_unreal_DescriptorSetLayoutBindingDef, descriptor_type, iree_hal_unreal_VkDescriptorType, iree_hal_unreal_VkDescriptorType_enum_t, UINT32_C(0))
-__flatbuffers_define_scalar_field(2, iree_hal_unreal_DescriptorSetLayoutBindingDef, descriptor_count, flatbuffers_uint32, uint32_t, UINT32_C(0))
-__flatbuffers_define_scalar_field(3, iree_hal_unreal_DescriptorSetLayoutBindingDef, stage_flags, flatbuffers_uint32, uint32_t, UINT32_C(0))
-
-struct iree_hal_unreal_DescriptorSetLayoutDef_table { uint8_t unused__; };
-
-static inline size_t iree_hal_unreal_DescriptorSetLayoutDef_vec_len(iree_hal_unreal_DescriptorSetLayoutDef_vec_t vec)
-__flatbuffers_vec_len(vec)
-static inline iree_hal_unreal_DescriptorSetLayoutDef_table_t iree_hal_unreal_DescriptorSetLayoutDef_vec_at(iree_hal_unreal_DescriptorSetLayoutDef_vec_t vec, size_t i)
-__flatbuffers_offset_vec_at(iree_hal_unreal_DescriptorSetLayoutDef_table_t, vec, i, 0)
-__flatbuffers_table_as_root(iree_hal_unreal_DescriptorSetLayoutDef)
-
-__flatbuffers_define_vector_field(0, iree_hal_unreal_DescriptorSetLayoutDef, bindings, iree_hal_unreal_DescriptorSetLayoutBindingDef_vec_t, 0)
-
-struct iree_hal_unreal_PipelineLayoutDef_table { uint8_t unused__; };
-
-static inline size_t iree_hal_unreal_PipelineLayoutDef_vec_len(iree_hal_unreal_PipelineLayoutDef_vec_t vec)
-__flatbuffers_vec_len(vec)
-static inline iree_hal_unreal_PipelineLayoutDef_table_t iree_hal_unreal_PipelineLayoutDef_vec_at(iree_hal_unreal_PipelineLayoutDef_vec_t vec, size_t i)
-__flatbuffers_offset_vec_at(iree_hal_unreal_PipelineLayoutDef_table_t, vec, i, 0)
-__flatbuffers_table_as_root(iree_hal_unreal_PipelineLayoutDef)
-
-__flatbuffers_define_vector_field(0, iree_hal_unreal_PipelineLayoutDef, descriptor_set_layout_ordinals, flatbuffers_uint32_vec_t, 0)
-__flatbuffers_define_vector_field(1, iree_hal_unreal_PipelineLayoutDef, push_constant_ranges, iree_hal_unreal_PushConstantRange_vec_t, 0)
-
-struct iree_hal_unreal_ShaderModuleDef_table { uint8_t unused__; };
-
-static inline size_t iree_hal_unreal_ShaderModuleDef_vec_len(iree_hal_unreal_ShaderModuleDef_vec_t vec)
-__flatbuffers_vec_len(vec)
-static inline iree_hal_unreal_ShaderModuleDef_table_t iree_hal_unreal_ShaderModuleDef_vec_at(iree_hal_unreal_ShaderModuleDef_vec_t vec, size_t i)
-__flatbuffers_offset_vec_at(iree_hal_unreal_ShaderModuleDef_table_t, vec, i, 0)
-__flatbuffers_table_as_root(iree_hal_unreal_ShaderModuleDef)
-
-__flatbuffers_define_vector_field(0, iree_hal_unreal_ShaderModuleDef, spirv_code, flatbuffers_uint32_vec_t, 0)
-
-struct iree_hal_unreal_PipelineDef_table { uint8_t unused__; };
-
-static inline size_t iree_hal_unreal_PipelineDef_vec_len(iree_hal_unreal_PipelineDef_vec_t vec)
-__flatbuffers_vec_len(vec)
-static inline iree_hal_unreal_PipelineDef_table_t iree_hal_unreal_PipelineDef_vec_at(iree_hal_unreal_PipelineDef_vec_t vec, size_t i)
-__flatbuffers_offset_vec_at(iree_hal_unreal_PipelineDef_table_t, vec, i, 0)
-__flatbuffers_table_as_root(iree_hal_unreal_PipelineDef)
-
-__flatbuffers_define_scalar_field(0, iree_hal_unreal_PipelineDef, shader_module_ordinal, flatbuffers_uint32, uint32_t, UINT32_C(0))
-__flatbuffers_define_string_field(1, iree_hal_unreal_PipelineDef, entry_point, 0)
-__flatbuffers_define_scalar_field(2, iree_hal_unreal_PipelineDef, pipeline_layout_ordinal, flatbuffers_uint32, uint32_t, UINT32_C(0))
-__flatbuffers_define_scalar_field(3, iree_hal_unreal_PipelineDef, subgroup_size, flatbuffers_uint32, uint32_t, UINT32_C(0))
-__flatbuffers_define_table_field(4, iree_hal_unreal_PipelineDef, debug_info, iree_hal_debug_ExportDef_table_t, 0)
 
 struct iree_hal_unreal_UnrealShaderDef_table { uint8_t unused__; };
 
@@ -278,11 +77,7 @@ __flatbuffers_offset_vec_at(iree_hal_unreal_ExecutableDef_table_t, vec, i, 0)
 __flatbuffers_table_as_root(iree_hal_unreal_ExecutableDef)
 
 __flatbuffers_define_vector_field(0, iree_hal_unreal_ExecutableDef, unreal_shaders, iree_hal_unreal_UnrealShaderDef_vec_t, 0)
-__flatbuffers_define_vector_field(1, iree_hal_unreal_ExecutableDef, pipelines, iree_hal_unreal_PipelineDef_vec_t, 0)
-__flatbuffers_define_vector_field(2, iree_hal_unreal_ExecutableDef, descriptor_set_layouts, iree_hal_unreal_DescriptorSetLayoutDef_vec_t, 0)
-__flatbuffers_define_vector_field(3, iree_hal_unreal_ExecutableDef, pipeline_layouts, iree_hal_unreal_PipelineLayoutDef_vec_t, 0)
-__flatbuffers_define_vector_field(4, iree_hal_unreal_ExecutableDef, shader_modules, iree_hal_unreal_ShaderModuleDef_vec_t, 0)
-__flatbuffers_define_vector_field(5, iree_hal_unreal_ExecutableDef, source_files, iree_hal_debug_SourceFileDef_vec_t, 0)
+__flatbuffers_define_vector_field(1, iree_hal_unreal_ExecutableDef, source_files, iree_hal_debug_SourceFileDef_vec_t, 0)
 
 
 #include "flatcc/flatcc_epilogue.h"

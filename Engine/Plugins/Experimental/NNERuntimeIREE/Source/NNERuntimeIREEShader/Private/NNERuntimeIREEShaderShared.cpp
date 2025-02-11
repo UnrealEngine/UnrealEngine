@@ -34,18 +34,12 @@ FNNERuntimeIREEResource::~FNNERuntimeIREEResource()
 bool FNNERuntimeIREEResource::ShouldCache(EShaderPlatform InPlatform, const FShaderType* InShaderType) const
 {
 	check(InShaderType->GetNNERuntimeIREEShaderType())
-	// return ComputeFramework::IsSupported(InPlatform);
 	return true;
 }
 
 void FNNERuntimeIREEResource::SerializeShaderMap(FArchive& Ar)
 {
-	// if (FPlatformProperties::RequiresCookedData() && !bCooked && Ar.IsLoading())
-	// {
-	// 	UE_LOG(LogNNERuntimeIREEShader, Fatal, TEXT("This platform requires cooked packages, and shaders were not cooked into this kernel %s."), *GetFriendlyName());
-	// }
-
-	if (Ar.IsSaving() /*Ar.IsCooking()*/)
+	if (Ar.IsSaving())
 	{
 #if WITH_EDITOR
 		FinishCompilation();
@@ -56,7 +50,6 @@ void FNNERuntimeIREEResource::SerializeShaderMap(FArchive& Ar)
 		if (bValid)
 		{
 			GameThreadShaderMap->AssociateWithAsset(AssetPath);
-
 			GameThreadShaderMap->Serialize(Ar);
 		}
 #endif
@@ -75,11 +68,17 @@ void FNNERuntimeIREEResource::SerializeShaderMap(FArchive& Ar)
 			// todo[CF] Don't cook it in the first place
 			if (bSuccessfullyLoaded && FApp::CanEverRender())
 			{
-				GameThreadShaderMap /*= RenderingThreadShaderMap */= LoadedShaderMap;
+				GameThreadShaderMap = RenderingThreadShaderMap = LoadedShaderMap;
 				GameThreadShaderMap->GetResource()->SetOwnerName(GetOwnerFName());
 			}
 		}
 	}
+}
+
+void FNNERuntimeIREEResource::SetRenderingThreadShaderMap(FNNERuntimeIREEShaderMap* InShaderMap)
+{
+	check(IsInRenderingThread());
+	RenderingThreadShaderMap = InShaderMap;
 }
 
 void FNNERuntimeIREEResource::RemoveOutstandingCompileId(const int32 InOldOutstandingCompileShaderMapId)
@@ -114,7 +113,7 @@ void FNNERuntimeIREEResource::FinishCompilation()
 		}
 	
 		// Block until the shader maps that we will save have finished being compiled
-		GComputeKernelShaderCompilationManager.FinishCompilation(*GetFriendlyName(), ShaderMapIdsToFinish);
+		GNNERuntimeIREEShaderCompilationManager.FinishCompilation(*GetFriendlyName(), ShaderMapIdsToFinish);
 
 		// Shouldn't have anything left to do...
 		TArray<int32> ShaderMapIdsToFinish2;
@@ -165,7 +164,7 @@ void FNNERuntimeIREEResource::GetShaderMapId(EShaderPlatform InPlatform, const I
 #else
 		if (TargetPlatform != nullptr)
 		{
-			UE_LOG(LogNNERuntimeIREEShader, Error, TEXT("FComputeKernelResource::GetShaderMapId: TargetPlatform is not null, but a cooked executable cannot target platforms other than its own."));
+			UE_LOG(LogNNERuntimeIREEShader, Error, TEXT("FNNERuntimeIREEResource::GetShaderMapId: TargetPlatform is not null, but a cooked executable cannot target platforms other than its own."));
 		}
 		OutId.LayoutParams.InitializeForCurrent();
 #endif
@@ -183,7 +182,7 @@ bool FNNERuntimeIREEResource::CacheShaders(const FNNERuntimeIREEShaderMapId& InS
 {
 	// Find the kernel's cached shader map.
 	GameThreadShaderMap = FNNERuntimeIREEShaderMap::FindId(InShaderMapId, InPlatform);
-	if (GameThreadShaderMap /*&& GameThreadShaderMap->IsComplete(this, false)*/)
+	if (GameThreadShaderMap && GameThreadShaderMap->IsComplete(this, false))
 	{
 		return true;
 	}
@@ -201,6 +200,17 @@ bool FNNERuntimeIREEResource::CacheShaders(const FNNERuntimeIREEShaderMapId& InS
 		GameThreadShaderMap = nullptr;
 	}
 
+	if (bApplyCompletedShaderMapForRendering)
+	{
+		FNNERuntimeIREEResource* Kernel = this;
+		FNNERuntimeIREEShaderMap* LoadedShaderMap = GameThreadShaderMap;
+		ENQUEUE_RENDER_COMMAND(FSetShaderMapOnComputeKernel)(
+			[Kernel, LoadedShaderMap](FRHICommandListImmediate& RHICmdList)
+			{
+				Kernel->SetRenderingThreadShaderMap(LoadedShaderMap);
+			});
+	}
+
 	return bSucceeded;
 }
 
@@ -210,13 +220,10 @@ void FNNERuntimeIREEResource::SetupResource(
 	FString const& InShaderEntryPoint,
 	FString const& InShaderHashKey,
 	FString const& InShaderSource,
-	// TMap<FString, FString> const& InAdditionalSources,
-	// TMap<FString, FString> const& InGeneratedSources,
-	// TSharedPtr<FComputeKernelDefinitionSet>& InShaderDefinitionSet,
-	// TSharedPtr<FComputeKernelPermutationVector>& InShaderPermutationVector,
 	TUniquePtr<FNNERuntimeIREEShaderParametersMetadataAllocations> InShaderParameterMetadataAllocations,
 	FShaderParametersMetadata* InShaderParameterMetadata,
-	FName const& InAssetPath
+	FName const& InAssetPath,
+	TConstArrayView<uint32> InBufferBindings
 	)
 {
 	FeatureLevel = InFeatureLevel;
@@ -224,27 +231,21 @@ void FNNERuntimeIREEResource::SetupResource(
 	ShaderEntryPoint = InShaderEntryPoint;
 	ShaderCodeHash = GetTypeHash(InShaderHashKey);
 	ShaderSource = InShaderSource;
-	// AdditionalSources = InAdditionalSources;
-	// GeneratedSources = InGeneratedSources;
-	// ShaderDefinitionSet = InShaderDefinitionSet;
-	// ShaderPermutationVector = InShaderPermutationVector;
 	ShaderParameterMetadataAllocations = MoveTemp(InShaderParameterMetadataAllocations);
 	ShaderParameterMetadata = InShaderParameterMetadata;
 	CompilationResults.Messages.Reset();
 	AssetPath = InAssetPath;
+	BufferBindings = InBufferBindings;
 }
 
 TShaderRef<FNNERuntimeIREEShader> FNNERuntimeIREEResource::GetShader(int32 PermutationId) const
 {
 	check(!GIsThreadedRendering || !IsInGameThread());
-
-	return GameThreadShaderMap->GetShader<FNNERuntimeIREEShader>(PermutationId);
-
-	// if (!GIsEditor || RenderingThreadShaderMap)
-	// {
-	// 	return RenderingThreadShaderMap->GetShader<FComputeKernelShader>(PermutationId);
-	// }
-	// return TShaderRef<FComputeKernelShader>();
+	if (!GIsEditor || RenderingThreadShaderMap)
+	{
+		return RenderingThreadShaderMap->GetShader<FNNERuntimeIREEShader>(PermutationId);
+	}
+	return TShaderRef<FNNERuntimeIREEShader>();
 }
 
 bool FNNERuntimeIREEResource::IsSame(const FNNERuntimeIREEShaderMapId& InIdentifier) const
@@ -252,6 +253,12 @@ bool FNNERuntimeIREEResource::IsSame(const FNNERuntimeIREEShaderMapId& InIdentif
 	return
 		InIdentifier.ShaderCodeHash == ShaderCodeHash &&
 		InIdentifier.FeatureLevel == FeatureLevel;
+}
+
+uint32 FNNERuntimeIREEResource::GetBindingIndex(uint32 BufferIdx) const
+{
+	check(BufferIdx < (uint32)BufferBindings.Num());
+	return BufferBindings[BufferIdx];
 }
 
 #if WITH_EDITOR
@@ -280,9 +287,9 @@ bool FNNERuntimeIREEResource::BeginCompileShaderMap(const FNNERuntimeIREEShaderM
 {
 	bool bSuccess = false;
 
-	STAT(double ComputeKernelCompileTime = 0);
+	STAT(double NNERuntimeIREEShaderCompileTime = 0);
 
-	SCOPE_SECONDS_COUNTER(ComputeKernelCompileTime);
+	SCOPE_SECONDS_COUNTER(NNERuntimeIREEShaderCompileTime);
 
 	TRefCountPtr<FNNERuntimeIREEShaderMap> NewShaderMap = new FNNERuntimeIREEShaderMap();
 
