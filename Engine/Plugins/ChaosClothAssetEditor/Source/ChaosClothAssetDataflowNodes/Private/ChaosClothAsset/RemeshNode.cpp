@@ -34,16 +34,16 @@
 namespace UE::Chaos::ClothAsset::Private
 {
 
-	/** Given weight values for the edge vertices, compute a new edge length multiplier to be used in the remesher. 
-	    A greater edge length means the edge is more likely to be split, resulting in a higher overall vertex density */
-	// TODO: Experiment with other forms
-	// TODO: Add parameters to rescale the 0-1 weight values
-	static double EdgeScalingFunction(float WeightValueA, float WeightValueB)
+	/** 
+	 * Given weight values for the edge vertices, compute a new edge length multiplier to be used in the remesher. 
+	 * A greater edge length means the edge is more likely to be split, resulting in a higher overall vertex density 
+	 */
+	static double EdgeScalingFunction(float LocalTriangleDensityWeightValueA, float LocalTriangleDensityWeightValueB)
 	{
-		const float Avg = 0.5f * (WeightValueA + WeightValueB);
-		const float ClampedWeight = FMath::Clamp(Avg, 0.0f, 1.0f);
-		const double LengthScale = 1.0f + ClampedWeight;
-		return LengthScale;
+		// Interpret the weight values as desired local triangle density scalars. E.g. A value of 2.0 on all vertices should roughly double the total number of triangles.
+		// To turn this into a scalar that we can multiply the computed edge lengths by during remesing, we take the square root of the vertex weights since AvgEdgeLength \propto Sqrt(AvgTriangleArea)
+		// Then we take the simple mean average of the two edge vertex values
+		return 0.5f * (FMath::Sqrt(LocalTriangleDensityWeightValueA) + FMath::Sqrt(LocalTriangleDensityWeightValueB));
 	}
 
 	//
@@ -392,7 +392,10 @@ namespace UE::Chaos::ClothAsset::Private
 	}
 
 
-	static void RemeshSeams(UE::Geometry::FDynamicMesh3& Mesh, TArray<TArray<FIntVector2>>& Seams, double TargetEdgeLength, const UE::Geometry::FDynamicMeshWeightAttribute* const DensityMapLayer)
+	static void RemeshSeams(UE::Geometry::FDynamicMesh3& Mesh, TArray<TArray<FIntVector2>>& Seams, 
+		double TargetEdgeLength, 
+		const UE::Geometry::FDynamicMeshWeightAttribute* const DensityMapLayer,
+		const FVector2f& DensityLowHigh)
 	{
 		using namespace UE::Geometry;
 
@@ -420,11 +423,19 @@ namespace UE::Chaos::ClothAsset::Private
 				{
 					float WeightValueA;
 					DensityMapLayer->GetValue(SideAVertexA, &WeightValueA);
+					WeightValueA = DensityLowHigh[0] * (1.0 - WeightValueA) + DensityLowHigh[1] * WeightValueA;
+
 					float WeightValueB;
 					DensityMapLayer->GetValue(SideAVertexB, &WeightValueB);
+					WeightValueB = DensityLowHigh[0] * (1.0 - WeightValueB) + DensityLowHigh[1] * WeightValueB;
 
 					EdgeALength = EdgeScalingFunction(WeightValueA, WeightValueB) * EdgeALength;
 				}
+				else
+				{
+					EdgeALength = EdgeScalingFunction(DensityLowHigh[0], DensityLowHigh[0]) * EdgeALength;
+				}
+				
 
 				const int32 SideBVertexA = Seam[StitchID][1];
 				const int32 SideBVertexB = Seam[StitchID + 1][1];
@@ -440,10 +451,17 @@ namespace UE::Chaos::ClothAsset::Private
 				{
 					float WeightValueA;
 					DensityMapLayer->GetValue(SideBVertexA, &WeightValueA);
+					WeightValueA = DensityLowHigh[0] * (1.0 - WeightValueA) + DensityLowHigh[1] * WeightValueA;
+
 					float WeightValueB;
 					DensityMapLayer->GetValue(SideBVertexB, &WeightValueB);
+					WeightValueB = DensityLowHigh[0] * (1.0 - WeightValueB) + DensityLowHigh[1] * WeightValueB;
 
 					EdgeBLength = EdgeScalingFunction(WeightValueA, WeightValueB) * EdgeBLength;
+				}
+				else
+				{
+					EdgeBLength = EdgeScalingFunction(DensityLowHigh[0], DensityLowHigh[0]) * EdgeALength;
 				}
 
 				if ((EdgeALength < MinLength) && (EdgeBLength < MinLength))
@@ -642,7 +660,11 @@ namespace UE::Chaos::ClothAsset::Private
 		return Constraints;
 	}
 
-	static void RemeshBoundaries(UE::Geometry::FDynamicMesh3& Mesh, const TArray<TArray<FIntVector2>>& Seams, double TargetEdgeLength, const UE::Geometry::FDynamicMeshWeightAttribute* const DensityMapLayer)
+	static void RemeshBoundaries(UE::Geometry::FDynamicMesh3& Mesh, 
+		const TArray<TArray<FIntVector2>>& Seams, 
+		double TargetEdgeLength, 
+		const UE::Geometry::FDynamicMeshWeightAttribute* const DensityMapLayer,
+		const FVector2f& DensityLowHigh)
 	{
 		using namespace UE::Geometry;
 
@@ -704,10 +726,17 @@ namespace UE::Chaos::ClothAsset::Private
 			{
 				float WeightValueA;
 				DensityMapLayer->GetValue(EdgeVerts[0], &WeightValueA);
+				WeightValueA = DensityLowHigh[0] * (1.0 - WeightValueA) + DensityLowHigh[1] * WeightValueA;
+
 				float WeightValueB;
 				DensityMapLayer->GetValue(EdgeVerts[1], &WeightValueB);
+				WeightValueB = DensityLowHigh[0] * (1.0 - WeightValueB) + DensityLowHigh[1] * WeightValueB;
 
 				EdgeLength = EdgeScalingFunction(WeightValueA, WeightValueB) * EdgeLength;
+			}
+			else
+			{
+				EdgeLength = EdgeScalingFunction(DensityLowHigh[0], DensityLowHigh[0]) * EdgeLength;
 			}
 
 
@@ -734,7 +763,15 @@ namespace UE::Chaos::ClothAsset::Private
 	// Remeshing away from Seams/Boundaries
 	// 
 
-	static bool Remesh(UE::Geometry::FDynamicMesh3& Mesh, double TargetEdgeLength, int32 Iterations, float SmoothingRate, bool bUniformSmoothing, const TArray<TArray<FIntVector2>>& Seams, const FString& DensityMapName, UE::Geometry::FCompactMaps* CompactMaps = nullptr)
+	static bool Remesh(UE::Geometry::FDynamicMesh3& Mesh, 
+		double TargetEdgeLength, 
+		int32 Iterations, 
+		float SmoothingRate, 
+		bool bUniformSmoothing, 
+		const TArray<TArray<FIntVector2>>& Seams, 
+		const FString& DensityMapName, 
+		const FVector2f& DensityLowHigh,
+		UE::Geometry::FCompactMaps* CompactMaps = nullptr)
 	{
 		using namespace UE::Geometry;
 
@@ -835,7 +872,7 @@ namespace UE::Chaos::ClothAsset::Private
 			}
 		}
 
-		RemeshOp.CustomEdgeLengthScaleF = [bFoundDensityMapLayer, DensityMapLayerIndex](const FDynamicMesh3& Mesh, int VertexA, int VertexB) -> double
+		RemeshOp.CustomEdgeLengthScaleF = [bFoundDensityMapLayer, DensityMapLayerIndex, &DensityLowHigh](const FDynamicMesh3& Mesh, int VertexA, int VertexB) -> double
 		{
 			if (bFoundDensityMapLayer)
 			{
@@ -845,14 +882,18 @@ namespace UE::Chaos::ClothAsset::Private
 
 				float WeightValueA;
 				DensityMapLayer->GetValue(VertexA, &WeightValueA);
+				WeightValueA = DensityLowHigh[0] * (1 - WeightValueA) + DensityLowHigh[1] * WeightValueA;
 
 				float WeightValueB;
 				DensityMapLayer->GetValue(VertexB, &WeightValueB);
+				WeightValueB = DensityLowHigh[0] * (1 - WeightValueB) + DensityLowHigh[1] * WeightValueB;
 
 				return EdgeScalingFunction(WeightValueA, WeightValueB);
 			}
-
-			return 1.0;
+			else
+			{
+				return EdgeScalingFunction(DensityLowHigh[0], DensityLowHigh[0]);
+			}
 		};
 
 		// Set up constraints for Cloth Seam edges
@@ -998,7 +1039,817 @@ namespace UE::Chaos::ClothAsset::Private
 		return true;
 	}
 
+	static void EmptySimSelections(const TSharedRef<FManagedArrayCollection>& ClothCollection)
+	{
+		FCollectionClothSelectionFacade SelectionFacade(ClothCollection);
+
+		const TArray<FName> SelectionNames = SelectionFacade.GetNames();
+		for (const FName& SelectionName : SelectionNames)
+		{
+			const FName GroupName = SelectionFacade.GetSelectionGroup(SelectionName);
+			if (GroupName == ClothCollectionGroup::SimVertices3D || GroupName == ClothCollectionGroup::SimVertices2D || GroupName == ClothCollectionGroup::SimFaces)
+			{
+				TSet<int32>& SelectionSet = SelectionFacade.GetSelectionSet(SelectionName);
+				SelectionSet.Empty();
+			}
+		}
+	}
+
+	static void RebuildTopologyDependentSimData(const TSharedRef<const FManagedArrayCollection>& InClothCollection,
+		const TSharedRef<FManagedArrayCollection>& OutClothCollection)
+	{
+		using namespace UE::Chaos::ClothAsset;
+		using namespace ::Chaos::Softs;
+
+		FCollectionClothConstFacade InClothFacade(InClothCollection);
+		FCollectionClothFacade OutClothFacade(OutClothCollection);
+		FCollectionClothSelectionFacade OutSelectionFacade(OutClothCollection);
+		OutSelectionFacade.DefineSchema();
+
+		// Check that weight maps and skinning info have been interpolated over
+		for (const FName& InWeightMapName : InClothFacade.GetWeightMapNames())
+		{
+			const FName* FoundName = Algo::Find(OutClothFacade.GetWeightMapNames(), InWeightMapName);
+			checkf(FoundName, TEXT("Weight map %s was not copied to the output cloth collection"), *InWeightMapName.ToString());
+		}
+		if (InClothFacade.GetSimBoneIndices().Num() > 0 && OutClothFacade.GetNumSimVertices3D() > 0)
+		{
+			checkf(OutClothFacade.GetSimBoneIndices().Num() > 0, TEXT("Skinning bone indices not copied to the sim mesh of the output cloth collection"));
+		}
+		if (InClothFacade.GetSimBoneWeights().Num() > 0 && OutClothFacade.GetNumSimVertices3D() > 0)
+		{
+			checkf(OutClothFacade.GetSimBoneWeights().Num() > 0, TEXT("Skinning bone weights not copied to the sim mesh of the output cloth collection"));
+		}
+
+		FCollectionPropertyConstFacade InProperties(InClothCollection);
+
+		// Reconstruct KinematicVertexSet
+		const FString MaxDistanceString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationMaxDistanceConfigNode, MaxDistance);
+		const FName KinematicVertices3DName = GET_MEMBER_NAME_CHECKED(FChaosClothAssetSimulationMaxDistanceConfigNode, KinematicVertices3D);
+		if (InProperties.GetKeyIndex(MaxDistanceString) != INDEX_NONE)
+		{
+			const FName MaxDistanceMapName(InProperties.GetStringValue(MaxDistanceString, MaxDistanceString));
+			OutSelectionFacade.FindOrAddSelectionSet(KinematicVertices3DName, ClothCollectionGroup::SimVertices3D) =
+				FClothGeometryTools::GenerateKinematicVertices3D(OutClothCollection, MaxDistanceMapName, InProperties.GetWeightedFloatValue(MaxDistanceString, FVector2f(0.f, 1.f)), NAME_None);
+		}
+
+		// Reconstruct collision spheres
+		const FString SelfCollisionSphereStiffnessString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationSelfCollisionSpheresConfigNode, SelfCollisionSphereStiffness);
+		const FString SelfCollisionSphereRadiusString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationSelfCollisionSpheresConfigNode, SelfCollisionSphereRadius);
+		const FString SelfCollisionSphereRadiusCullMultiplierString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationSelfCollisionSpheresConfigNode, SelfCollisionSphereRadiusCullMultiplier);
+		const FString SelfCollisionSphereSetNameString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationSelfCollisionSpheresConfigNode, SelfCollisionSphereSetName);
+
+		if (InProperties.GetKeyIndex(SelfCollisionSphereStiffnessString) != INDEX_NONE)
+		{
+			const float SelfCollisionSphereRadius = InProperties.GetValue<float>(SelfCollisionSphereRadiusString);
+			const float SelfCollisionSphereRadiusCullMultiplier = InProperties.GetValue<float>(SelfCollisionSphereRadiusCullMultiplierString);
+			const float CullDiameterSq = FMath::Square(SelfCollisionSphereRadius * SelfCollisionSphereRadiusCullMultiplier * 2.f);
+
+			if (OutClothFacade.IsValid() && CullDiameterSq > 0.f)
+			{
+				TConstArrayView<FVector3f> SimPositions = OutClothFacade.GetSimPosition3D();
+				TSet<int32> VertexSet;
+				FClothGeometryTools::SampleVertices(SimPositions, CullDiameterSq, VertexSet);
+
+				const FName SelectionSetName(*InProperties.GetStringValue(SelfCollisionSphereSetNameString, SelfCollisionSphereSetNameString));
+				OutSelectionFacade.FindOrAddSelectionSet(SelectionSetName, ClothCollectionGroup::SimVertices3D) = VertexSet;
+			}
+		}
+
+		// Reconstruct long-range attachments
+
+		// v1 (weight map)
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			const FString FixedEndWeightMapString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationLongRangeAttachmentConfigNode, FixedEndWeightMap);
+		if (InProperties.GetKeyIndex(FixedEndWeightMapString) != INDEX_NONE)
+		{
+			FString UseGeodesicTethersString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationLongRangeAttachmentConfigNode, bUseGeodesicTethers);
+			UseGeodesicTethersString.RemoveFromStart(TEXT("b"), ESearchCase::CaseSensitive);  // Property collection names doesn't use the b prefix for booleans
+			const bool bUseGeodesicTethers = InProperties.GetValue<bool>(UseGeodesicTethersString);
+			const FName FixedEndWeightMap(InProperties.GetStringValue(FixedEndWeightMapString));
+
+			UE::Chaos::ClothAsset::FClothEngineTools::GenerateTethers(OutClothCollection, FixedEndWeightMap, bUseGeodesicTethers);
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+			// v2 (vertex set)
+			const FString FixedEndSetString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationLongRangeAttachmentConfigNode_v2, FixedEndSet);
+		if (InProperties.GetKeyIndex(FixedEndSetString) != INDEX_NONE)
+		{
+			// Regenerate using the Kinematic vertices.
+			FString UseGeodesicTethersString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationLongRangeAttachmentConfigNode_v2, bUseGeodesicTethers);
+			UseGeodesicTethersString.RemoveFromStart(TEXT("b"), ESearchCase::CaseSensitive);  // Property collection names doesn't use the b prefix for booleans
+			const bool bUseGeodesicTethers = InProperties.GetValue<bool>(UseGeodesicTethersString);
+			UE::Chaos::ClothAsset::FClothEngineTools::GenerateTethersFromSelectionSet(OutClothCollection, KinematicVertices3DName, bUseGeodesicTethers);
+		}
+	}
+
+
+	static void EmptyRenderSelections(const TSharedRef<FManagedArrayCollection>& ClothCollection)
+	{
+		using namespace UE::Chaos::ClothAsset;
+
+		FCollectionClothSelectionFacade SelectionFacade(ClothCollection);
+
+		const TArray<FName> SelectionNames = SelectionFacade.GetNames();
+		for (const FName& SelectionName : SelectionNames)
+		{
+			const FName GroupName = SelectionFacade.GetSelectionGroup(SelectionName);
+			if (GroupName == ClothCollectionGroup::RenderVertices || GroupName == ClothCollectionGroup::RenderFaces)
+			{
+				TSet<int32>& SelectionSet = SelectionFacade.GetSelectionSet(SelectionName);
+				SelectionSet.Empty();
+			}
+		}
+	}
+
+	// Grab the seam information from the input collection
+	// Seams are comprised of a set of Stitches. Each Stitch is simply a pair of vertex indices indicating vertices that should be welded to form the 3D mesh.
+	// Stitches are given in random order within the Seam. To make remeshing them easier, we will find connected strips of stitches and store them in sequential order.
+	// So the vertices in Stitch N are connected to the vertices in Stitch N+1.
+	static void GetSimMeshSeams(const TSharedRef<const FManagedArrayCollection>& ClothCollection, const FCollectionClothConstFacade& ClothFacade, const UE::Geometry::FDynamicMesh3& Mesh2D, TArray<TArray<FIntVector2>>& OutSeams)
+	{
+		for (int32 SeamIndex = 0; SeamIndex < ClothFacade.GetNumSeams(); ++SeamIndex)
+		{
+			FCollectionClothSeamConstFacade SeamFacade = ClothFacade.GetSeam(SeamIndex);
+			FClothGeometryTools::BuildConnectedSeams2D(ClothCollection, SeamIndex, Mesh2D, OutSeams);
+
+			// Check seams are valid
+			for (int32 SeamID = 0; SeamID < OutSeams.Num(); ++SeamID)
+			{
+				const TArray<FIntVector2>& SubSeam = OutSeams[SeamID];
+				for (int32 StitchID = 0; StitchID < SubSeam.Num() - 1; ++StitchID)
+				{
+					const int32 NextStitchID = StitchID + 1;
+					for (int32 Side = 0; Side < 2; ++Side)
+					{
+						const int32 StitchVert = SubSeam[StitchID][Side];
+						const int32 NextStitchVert = SubSeam[NextStitchID][Side];
+
+						if (StitchVert == NextStitchVert)
+						{
+							continue;
+						}
+
+						const int32 FoundEdge = Mesh2D.FindEdge(StitchVert, NextStitchVert);
+
+						// This would indicate a problem in BuildConnectedSeams
+						checkf(FoundEdge != UE::Geometry::FDynamicMesh3::InvalidID, TEXT("Could not find a mesh edge between sequential seam vertices %d, %d"), StitchVert, NextStitchVert);
+					}
+				}
+			}
+		}
+
+
+		// For remeshing purposes, we also want to find and constrain any vertices that connect the two seam sides together
+		// (This is only relevant for "internal" seams, which connect vertices within the same pattern)
+		for (TArray<FIntVector2>& Seam : OutSeams)
+		{
+			if (Seam.Num() == 0)
+			{
+				continue;
+			}
+
+			for (const FIntVector2& EndStitch : { Seam[0], Seam.Last() })
+			{
+				for (const int NeighborA : Mesh2D.VtxVerticesItr(EndStitch[0]))
+				{
+					bool bMatchFound = false;
+
+					for (const int NeighborB : Mesh2D.VtxVerticesItr(EndStitch[1]))
+					{
+						if (NeighborA == NeighborB)
+						{
+							if (Seam.Contains(FIntVector2(NeighborA, NeighborB)))
+							{
+								continue;
+							}
+
+							if (EndStitch == Seam[0])
+							{
+								Seam.Insert(FIntVector2(NeighborA, NeighborB), 0);
+							}
+							else
+							{
+								Seam.Add(FIntVector2(NeighborA, NeighborB));
+							}
+
+							bMatchFound = true;
+							break;
+						}
+					}
+
+					if (bMatchFound)
+					{
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	static void RemeshSimMesh(const TSharedRef<const FManagedArrayCollection>& ClothCollection,
+		int32 IterationsSim,
+		double SmoothingSim,
+		const FString& DensityMapName,
+		const FVector2f& DensityLowHigh,
+		const TSharedRef<FManagedArrayCollection>& OutClothCollection)
+	{
+		using namespace UE::Geometry;
+		using namespace UE::Chaos::ClothAsset;
+
+		FCollectionClothConstFacade InClothFacade(ClothCollection);
+
+		if (InClothFacade.GetNumSimPatterns() == 0)
+		{
+			FClothGeometryTools::DeleteSimMesh(OutClothCollection);
+			return;
+		}
+
+		// Convert input patterns to a DynamicMesh
+
+		FClothPatternToDynamicMesh Converter;
+
+		FDynamicMesh3 Mesh2D;
+		Converter.Convert(ClothCollection, INDEX_NONE, EClothPatternVertexType::Sim2D, Mesh2D);
+
+		const double TotalArea = TMeshQueries<FDynamicMesh3>::GetVolumeArea(Mesh2D).Y;
+		checkf(TotalArea > 0, TEXT("FChaosClothAssetRemeshNode::RemeshSimMesh: Expected 2D Sim mesh to have a positive area"));
+		const int TriangleCount = Mesh2D.TriangleCount();
+
+		// Copy pattern IDs into polygroup layer
+
+		Mesh2D.EnableAttributes();
+		const int32 PatternIndexLayerID = Mesh2D.Attributes()->NumPolygroupLayers();
+		Mesh2D.Attributes()->SetNumPolygroupLayers(PatternIndexLayerID + 1);
+		FDynamicMeshPolygroupAttribute* const PatternIndexLayer = Mesh2D.Attributes()->GetPolygroupLayer((int)PatternIndexLayerID);
+		check(Mesh2D.TriangleCount() == InClothFacade.GetNumSimFaces());
+		for (int32 FaceIndex = 0; FaceIndex < InClothFacade.GetNumSimFaces(); ++FaceIndex)
+		{
+			const int32 PatternID = InClothFacade.FindSimPatternByFaceIndex(FaceIndex);
+			PatternIndexLayer->SetValue(FaceIndex, PatternID);
+		}
+
+		// Look for the DensityMap weight layer
+		const FDynamicMeshWeightAttribute* DensityMapLayer = nullptr;
+		if (Mesh2D.HasAttributes())
+		{
+			for (int32 WeightLayerIndex = 0; WeightLayerIndex < Mesh2D.Attributes()->NumWeightLayers(); ++WeightLayerIndex)
+			{
+				if (Mesh2D.Attributes()->GetWeightLayer(WeightLayerIndex)->GetName() == DensityMapName)
+				{
+					DensityMapLayer = Mesh2D.Attributes()->GetWeightLayer(WeightLayerIndex);
+					break;
+				}
+			}
+		}
+
+
+		TArray<TArray<FIntVector2>> Seams;
+		Private::GetSimMeshSeams(ClothCollection, InClothFacade, Mesh2D, Seams);
+
+
+		// Remesh seams
+
+		const double TargetEdgeLength = TMeshQueries<FDynamicMesh3>::AverageEdgeLength(Mesh2D);
+
+		for (int32 ResampleIter = 0; ResampleIter < IterationsSim; ++ResampleIter)
+		{
+			UE::Chaos::ClothAsset::Private::RemeshSeams(Mesh2D, Seams, TargetEdgeLength, DensityMapLayer, DensityLowHigh);
+		}
+
+		// Remesh boundaries
+
+		for (int32 ResampleIter = 0; ResampleIter < IterationsSim; ++ResampleIter)
+		{
+			UE::Chaos::ClothAsset::Private::RemeshBoundaries(Mesh2D, Seams, TargetEdgeLength, DensityMapLayer, DensityLowHigh);
+		}
+
+		// Do the remeshing of the rest of the mesh
+
+		UE::Geometry::FCompactMaps CompactMaps;
+		constexpr bool bUniformSmoothing = true;
+		UE::Chaos::ClothAsset::Private::Remesh(Mesh2D, TargetEdgeLength, IterationsSim, SmoothingSim, bUniformSmoothing, Seams, DensityMapName, DensityLowHigh, &CompactMaps);
+
+		// Update stitches
+		for (TArray<FIntVector2>& Seam : Seams)
+		{
+			for (FIntVector2& Stitch : Seam)
+			{
+				Stitch[0] = CompactMaps.GetVertexMapping(Stitch[0]);
+				Stitch[1] = CompactMaps.GetVertexMapping(Stitch[1]);
+				checkf(Stitch[0] != FDynamicMesh3::InvalidID, TEXT("Stitch vertex %d was deleted by remeshing"), Stitch[0]);
+				checkf(Stitch[1] != FDynamicMesh3::InvalidID, TEXT("Stitch vertex %d was deleted by remeshing"), Stitch[1]);
+			}
+		}
+
+
+		// Project the 3D vertices onto the input 3D mesh
+
+		// For each 2D vertex, we will find the closest triangle on the input 2D mesh, then look up that triangle on the input 3D mesh to get the final 3D location.
+		// We will do this pattern-by-pattern to handle issues where the patterns overlap in 2D space.
+
+		const FDynamicMeshPolygroupAttribute* const NewPatternIndexLayer = Mesh2D.Attributes()->GetPolygroupLayer((int)PatternIndexLayerID);
+		check(NewPatternIndexLayer);
+
+		FDynamicMesh3 Mesh3D;
+		Mesh3D.Copy(Mesh2D);
+
+		TMap<int32, TSet<int32>> PatternVertexIDs;
+		for (int32 TID : Mesh2D.TriangleIndicesItr())
+		{
+			const int32 PatternID = NewPatternIndexLayer->GetValue(TID);
+			if (!PatternVertexIDs.Contains(PatternID))
+			{
+				PatternVertexIDs.Add(PatternID, TSet<int32>());
+			}
+
+			const FIndex3i Tri = Mesh2D.GetTriangle(TID);
+			PatternVertexIDs[PatternID].Add(Tri[0]);
+			PatternVertexIDs[PatternID].Add(Tri[1]);
+			PatternVertexIDs[PatternID].Add(Tri[2]);
+		}
+
+		for (int32 PatternID = 0; PatternID < InClothFacade.GetNumSimPatterns(); ++PatternID)
+		{
+			if (!PatternVertexIDs.Contains(PatternID))
+			{
+				continue;
+			}
+
+			FDynamicMesh3 ProjectionTarget2D;
+			Converter.Convert(ClothCollection, PatternID, EClothPatternVertexType::Sim2D, ProjectionTarget2D);
+			FDynamicMesh3 ProjectionTarget3D;
+			Converter.Convert(ClothCollection, PatternID, EClothPatternVertexType::Sim3D, ProjectionTarget3D);
+			TSharedPtr<UE::Geometry::FDynamicMeshAABBTree3> ProjectionTargetSpatial = MakeShared<UE::Geometry::FDynamicMeshAABBTree3>(&ProjectionTarget2D, true);
+
+			for (const int32 VID : PatternVertexIDs[PatternID])
+			{
+				const FVector3d SrcVert = Mesh2D.GetVertex(VID);
+
+				double Distance;
+				const int NearestTriangle = ProjectionTargetSpatial->FindNearestTriangle(SrcVert, Distance);
+
+				const FDistPoint3Triangle3d Dist = TMeshQueries<FDynamicMesh3>::TriangleDistance(ProjectionTarget2D, NearestTriangle, SrcVert);
+				const FVector3d Bary = Dist.TriangleBaryCoords;
+				const FVector3d InterpolatedPoint = ProjectionTarget3D.GetTriBaryPoint(NearestTriangle, Bary[0], Bary[1], Bary[2]);
+
+				Mesh3D.SetVertex(VID, InterpolatedPoint);
+			}
+		}
+
+		// Build the output cloth sim mesh
+
+		constexpr bool bAppendToExistingMesh = false;
+		constexpr bool bTransferWeightMaps = true;
+		constexpr bool bTransferSimSkinningData = true;
+		TMap<int, int32> DynamicMeshToClothVertexMap;
+		FClothGeometryTools::BuildSimMeshFromDynamicMeshes(OutClothCollection, Mesh2D, Mesh3D, PatternIndexLayerID, bTransferWeightMaps, bTransferSimSkinningData, bAppendToExistingMesh, DynamicMeshToClothVertexMap);
+
+
+		// Re-apply the seam info from the input sim mesh. This will create a new Seam for each set of connected stitches
+
+		FCollectionClothFacade OutClothFacade(OutClothCollection);
+		for (int32 SeamIndex = 0; SeamIndex < Seams.Num(); ++SeamIndex)
+		{
+			const TArray<FIntVector2>& Seam = Seams[SeamIndex];
+
+			TArray<FIntVector2> NewSeam;
+			for (const FIntVector2& Stitch : Seam)
+			{
+				if (Stitch[0] == Stitch[1])
+				{
+					continue;
+				}
+
+				FIntVector2 NewStitch;
+				NewStitch[0] = DynamicMeshToClothVertexMap[Stitch[0]];
+				NewStitch[1] = DynamicMeshToClothVertexMap[Stitch[1]];
+				NewSeam.Add(NewStitch);
+			}
+
+			FCollectionClothSeamFacade NewSeamFacade = OutClothFacade.AddGetSeam();
+			NewSeamFacade.Initialize(NewSeam);
+		}
+	}
+
+
+	static void RemeshRenderMesh(const TSharedRef<const FManagedArrayCollection>& ClothCollection,
+		EChaosClothAssetRemeshMethod RemeshMethodRender,
+		bool bRemeshRenderSeams,
+		int32 RenderSeamRemeshIterations,
+		int32 IterationsRender,
+		double SmoothingRender,
+		const FString& DensityMapName,
+		const FVector2f& DensityLowHigh,
+		int32 TargetPercentRender,
+		const TSharedRef<FManagedArrayCollection>& OutClothCollection)
+	{
+		using namespace UE::Geometry;
+		using namespace UE::Chaos::ClothAsset;
+
+		// Get the source mesh
+		FClothPatternToDynamicMesh Converter;
+		FDynamicMesh3 DynamicMesh;
+
+		// NOTE: When applied to the Render mesh, this Convert function will assign PatternIDs to the MaterialID attribute of the DynamicMesh. 
+		// After remeshing we will use the MatrialID attribute to determine which triangles should go into which output pattern.
+		Converter.Convert(ClothCollection, INDEX_NONE, EClothPatternVertexType::Render, DynamicMesh);
+
+		check(DynamicMesh.HasAttributes());
+
+		const int InputMeshVertexCount = DynamicMesh.VertexCount();
+		const int InputMeshTriangleCount = DynamicMesh.TriangleCount();
+
+		const bool bHasUVs = (DynamicMesh.Attributes()->PrimaryUV() != nullptr);
+
+		const double TargetEdgeLength = TMeshQueries<FDynamicMesh3>::AverageEdgeLength(DynamicMesh);
+
+		TArray<TArray<FIntVector2>> Seams;
+
+		if (bRemeshRenderSeams)
+		{
+			// Create pseudo-stitches based on boundary vertex proximity. These stitches aren't going to actually weld vertices together, but they will guide boundary remeshing.
+			// The goal is to maintain a vertex pairing along boundaries in order to avoid holes opening up when the mesh deforms due to skinning.
+			TArray<FIntVector2> Stitches;
+			UE::Chaos::ClothAsset::Private::FindCoincidentBoundaryVertices(DynamicMesh, Stitches);
+
+			FClothGeometryTools::BuildConnectedSeams(Stitches, DynamicMesh, Seams);
+
+			// Add density map for for Render mesh
+			const UE::Geometry::FDynamicMeshWeightAttribute* DensityMapLayer = nullptr;
+			if (DynamicMesh.HasAttributes())
+			{
+				for (int32 WeightLayerIndex = 0; WeightLayerIndex < DynamicMesh.Attributes()->NumWeightLayers(); ++WeightLayerIndex)
+				{
+					if (DynamicMesh.Attributes()->GetWeightLayer(WeightLayerIndex)->GetName() == DensityMapName)
+					{
+						DensityMapLayer = DynamicMesh.Attributes()->GetWeightLayer(WeightLayerIndex);
+						break;
+					}
+				}
+			}
+
+			for (int RemeshPass = 0; RemeshPass < RenderSeamRemeshIterations; ++RemeshPass)
+			{
+				UE::Chaos::ClothAsset::Private::RemeshSeams(DynamicMesh, Seams, TargetEdgeLength, DensityMapLayer, DensityLowHigh);
+			}
+
+			// Also remesh the open boundaries that are not constrained by seams
+			for (int RemeshPass = 0; RemeshPass < RenderSeamRemeshIterations; ++RemeshPass)
+			{
+				UE::Chaos::ClothAsset::Private::RemeshBoundaries(DynamicMesh, Seams, TargetEdgeLength, DensityMapLayer, DensityLowHigh);
+			}
+		}
+
+
+		UE::Geometry::FCompactMaps CompactMaps;
+		if (RemeshMethodRender == EChaosClothAssetRemeshMethod::Remesh)
+		{
+			constexpr bool bUniformSmoothing = false;	// uniform smoothing can distort the UV layer pretty badly
+			const bool bSuccess = UE::Chaos::ClothAsset::Private::Remesh(DynamicMesh, TargetEdgeLength, IterationsRender, SmoothingRender, bUniformSmoothing, Seams, DensityMapName, DensityLowHigh, &CompactMaps);
+			check(bSuccess);
+		}
+		else
+		{
+			const bool bCoarsenBoundariesDuringSimplify = !bRemeshRenderSeams;
+			const int TargetVertexCount = FMath::RoundToInt(static_cast<float>(TargetPercentRender) / 100.0f * static_cast<float>(InputMeshVertexCount));
+			UE::Chaos::ClothAsset::Private::Simplify(DynamicMesh, TargetVertexCount, bCoarsenBoundariesDuringSimplify, &CompactMaps);
+		}
+
+		// Collect outputs
+
+		//
+		// Normals
+		//
+
+		const bool bHasNormals = (DynamicMesh.Attributes()->PrimaryNormals() != nullptr);
+		check(bHasNormals);
+
+		TArray<FVector3f> Normals;
+		Normals.SetNum(DynamicMesh.VertexCount());
+		const FDynamicMeshNormalOverlay* const NormalOverlay = DynamicMesh.Attributes()->PrimaryNormals();
+		for (const int TriangleIndex : DynamicMesh.TriangleIndicesItr())
+		{
+			const FIndex3i Tri = DynamicMesh.GetTriangle(TriangleIndex);
+
+			for (int TriangleVertexIndex = 0; TriangleVertexIndex < 3; ++TriangleVertexIndex)
+			{
+				const int VertexIndex = Tri[TriangleVertexIndex];
+
+				// NOTE: This assumes one normal per vertex in the overlay (i.e. no "hard edges")
+				Normals[VertexIndex] = NormalOverlay->GetElementAtVertex(TriangleIndex, VertexIndex);
+			}
+		}
+
+		//
+		// Tangents
+		//
+
+		TArray<FVector3f> TangentUs;
+		TArray<FVector3f> TangentVs;
+		{
+			const bool bHasTangentUs = (DynamicMesh.Attributes()->PrimaryTangents() != nullptr);
+			const bool bHasTangentVs = (DynamicMesh.Attributes()->PrimaryBiTangents() != nullptr);
+			if (!bHasTangentUs || !bHasTangentVs)
+			{
+				FMeshTangentsf::ComputeDefaultOverlayTangents(DynamicMesh);
+			}
+			TangentUs.SetNumZeroed(DynamicMesh.VertexCount());
+			TangentVs.SetNumZeroed(DynamicMesh.VertexCount());
+
+			const FDynamicMeshNormalOverlay* const TangentUOverlay = DynamicMesh.Attributes()->PrimaryTangents();
+			const FDynamicMeshNormalOverlay* const TangentVOverlay = DynamicMesh.Attributes()->PrimaryBiTangents();
+
+			for (const int TriangleIndex : DynamicMesh.TriangleIndicesItr())
+			{
+				const FIndex3i Tri = DynamicMesh.GetTriangle(TriangleIndex);
+
+				for (int TriangleVertexIndex = 0; TriangleVertexIndex < 3; ++TriangleVertexIndex)
+				{
+					const int VertexIndex = Tri[TriangleVertexIndex];
+
+					TangentUs[VertexIndex] += TangentUOverlay->GetElementAtVertex(TriangleIndex, VertexIndex);
+					TangentVs[VertexIndex] += TangentVOverlay->GetElementAtVertex(TriangleIndex, VertexIndex);
+				}
+			}
+
+			for (int32 VertexIndex = 0; VertexIndex < DynamicMesh.VertexCount(); ++VertexIndex)
+			{
+				TangentUs[VertexIndex].Normalize();
+				TangentVs[VertexIndex].Normalize();
+			}
+		}
+
+		//
+		// UVs
+		//
+
+		// TODO: Account for multiple UV layers
+		TArray<FVector2f> UVs;
+		if (bHasUVs)
+		{
+			UVs.SetNum(DynamicMesh.VertexCount());
+
+			const FDynamicMeshUVOverlay* const UVOverlay = DynamicMesh.Attributes()->PrimaryUV();
+
+			// Assume no seams in the dynamic mesh UV overlay
+			checkSlow(!UVOverlay->HasInteriorSeamEdges());
+
+			for (const int TriangleIndex : DynamicMesh.TriangleIndicesItr())
+			{
+				const FIndex3i Tri = DynamicMesh.GetTriangle(TriangleIndex);
+
+				for (int TriangleVertexIndex = 0; TriangleVertexIndex < 3; ++TriangleVertexIndex)
+				{
+					const int VertexIndex = Tri[TriangleVertexIndex];
+					UVs[VertexIndex] = UVOverlay->GetElementAtVertex(TriangleIndex, VertexIndex);
+				}
+			}
+		}
+
+		//
+		// Skin Weights
+		//
+
+		FDynamicMeshAttributeSet* Attributes = DynamicMesh.Attributes();
+		check(Attributes);
+
+		TArray<TArray<int32>> BoneIndices;
+		TArray<TArray<float>> BoneWeights;
+		BoneIndices.SetNum(DynamicMesh.VertexCount());
+		BoneWeights.SetNum(DynamicMesh.VertexCount());
+
+		for (const TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& SkinWeightLayer : Attributes->GetSkinWeightsAttributes())
+		{
+			const FDynamicMeshVertexSkinWeightsAttribute* const SkinWeightAttribute = SkinWeightLayer.Value.Get();
+
+			for (const int TriangleIndex : DynamicMesh.TriangleIndicesItr())
+			{
+				const FIndex3i Tri = DynamicMesh.GetTriangle(TriangleIndex);
+
+				for (int TriangleVertexIndex = 0; TriangleVertexIndex < 3; ++TriangleVertexIndex)
+				{
+					const int VertexIndex = Tri[TriangleVertexIndex];
+					SkinWeightAttribute->GetValue(VertexIndex, BoneIndices[VertexIndex], BoneWeights[VertexIndex]);
+				}
+			}
+		}
+
+
+		// Find the set of triangles per MaterialID
+
+		TMap<int32, TArray<int32>> MaterialTriangles;
+
+		const FDynamicMeshMaterialAttribute* const MaterialAttribute = Attributes->GetMaterialID();
+		check(MaterialAttribute);
+
+		for (const int32 TriangleID : DynamicMesh.TriangleIndicesItr())
+		{
+			const int32 MaterialID = MaterialAttribute->GetValue(TriangleID);
+			if (!MaterialTriangles.Contains(MaterialID))
+			{
+				MaterialTriangles.Add(MaterialID);
+			}
+			MaterialTriangles[MaterialID].Add(TriangleID);
+		}
+
+		TArray<int32> MaterialIDs;
+		MaterialTriangles.GetKeys(MaterialIDs);
+
+		const int32 NumMaterials = MaterialIDs.Num();
+
+		//
+		// Populate output cloth collection
+		// 
+
+		FClothGeometryTools::DeleteRenderMesh(OutClothCollection);
+		FCollectionClothFacade OutClothFacade(OutClothCollection);
+		OutClothFacade.SetNumRenderPatterns(NumMaterials);
+
+		for (int32 DestPatternID = 0; DestPatternID < MaterialIDs.Num(); ++DestPatternID)
+		{
+			FCollectionClothRenderPatternFacade OutClothPatternFacade = OutClothFacade.GetRenderPattern(DestPatternID);
+			check(OutClothPatternFacade.GetNumRenderFaces() == 0);
+			check(OutClothPatternFacade.GetNumRenderVertices() == 0);
+
+			const int32 SourceMaterialID = MaterialIDs[DestPatternID];
+			check(MaterialTriangles.Contains(SourceMaterialID));
+			const TArray<int32>& TriangleIDs = MaterialTriangles[SourceMaterialID];
+
+			TSet<int32> VertexIndices;
+			for (int32 PatternTriangleIndex = 0; PatternTriangleIndex < TriangleIDs.Num(); ++PatternTriangleIndex)
+			{
+				const int32 TInd = TriangleIDs[PatternTriangleIndex];
+				const FIndex3i Tri = DynamicMesh.GetTriangle(TInd);
+				VertexIndices.Add(Tri[0]);
+				VertexIndices.Add(Tri[1]);
+				VertexIndices.Add(Tri[2]);
+			}
+			const TArray<int32> SourceVertexIndicesArray = VertexIndices.Array();
+			const int32 NumVerticesThisPattern = SourceVertexIndicesArray.Num();
+
+			OutClothPatternFacade.SetNumRenderVertices(NumVerticesThisPattern);
+			TArrayView<FVector3f> RenderPosition = OutClothPatternFacade.GetRenderPosition();
+			TArrayView<FVector3f> RenderNormal = OutClothPatternFacade.GetRenderNormal();
+			TArrayView<FVector3f> RenderTangentU = OutClothPatternFacade.GetRenderTangentU();
+			TArrayView<FVector3f> RenderTangentV = OutClothPatternFacade.GetRenderTangentV();
+			TArrayView<TArray<FVector2f>> RenderUVs = OutClothPatternFacade.GetRenderUVs();
+			TArrayView<FLinearColor> RenderColor = OutClothPatternFacade.GetRenderColor();
+			TArrayView<TArray<int32>> RenderBoneIndices = OutClothPatternFacade.GetRenderBoneIndices();
+			TArrayView<TArray<float>> RenderBoneWeights = OutClothPatternFacade.GetRenderBoneWeights();
+
+			TMap<int32, int32> SourceToDestVertexMap;
+			for (int32 PatternVertexIndex = 0; PatternVertexIndex < NumVerticesThisPattern; ++PatternVertexIndex)
+			{
+				const int32 SourceVertexIndex = SourceVertexIndicesArray[PatternVertexIndex];
+
+				SourceToDestVertexMap.Add(SourceVertexIndex, PatternVertexIndex);
+
+				RenderPosition[PatternVertexIndex] = FVector3f(DynamicMesh.GetVertex(SourceVertexIndex));
+				if (bHasUVs)
+				{
+					RenderUVs[PatternVertexIndex].SetNum(MAX_TEXCOORDS);
+					RenderUVs[PatternVertexIndex][0] = UVs[SourceVertexIndex];
+				}
+				if (bHasNormals)
+				{
+					RenderNormal[PatternVertexIndex] = Normals[SourceVertexIndex];
+				}
+				RenderTangentU[PatternVertexIndex] = TangentUs[SourceVertexIndex];
+				RenderTangentV[PatternVertexIndex] = TangentVs[SourceVertexIndex];
+				RenderColor[PatternVertexIndex] = FLinearColor::White;
+				RenderBoneIndices[PatternVertexIndex] = BoneIndices[SourceVertexIndex];
+				RenderBoneWeights[PatternVertexIndex] = BoneWeights[SourceVertexIndex];
+			}
+
+			OutClothPatternFacade.SetNumRenderFaces(TriangleIDs.Num());
+			for (int32 PatternTriangleIndex = 0; PatternTriangleIndex < TriangleIDs.Num(); ++PatternTriangleIndex)
+			{
+				const int32 VertexOffset = OutClothPatternFacade.GetRenderVerticesOffset();
+				TArrayView<FIntVector3> RenderIndices = OutClothPatternFacade.GetRenderIndices();
+
+				const int32 TInd = TriangleIDs[PatternTriangleIndex];
+				const FIndex3i SourceTri = DynamicMesh.GetTriangle(TInd);
+
+				RenderIndices[PatternTriangleIndex][0] = VertexOffset + SourceToDestVertexMap[SourceTri[0]];
+				RenderIndices[PatternTriangleIndex][1] = VertexOffset + SourceToDestVertexMap[SourceTri[1]];
+				RenderIndices[PatternTriangleIndex][2] = VertexOffset + SourceToDestVertexMap[SourceTri[2]];
+			}
+
+			FCollectionClothConstFacade InClothFacade(ClothCollection);
+			FCollectionClothRenderPatternConstFacade InPatternFacade = InClothFacade.GetRenderPattern(SourceMaterialID);
+			OutClothPatternFacade.SetRenderMaterialPathName(InPatternFacade.GetRenderMaterialPathName());
+		}
+	}
+
+
 }
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+
+FChaosClothAssetRemeshNode_v2::FChaosClothAssetRemeshNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterOutputConnection(&Collection, &Collection);
+	RegisterInputConnection(&DensityMapSim.WeightMap);
+	RegisterInputConnection(&DensityMapRender.WeightMap);
+}
+
+
+void FChaosClothAssetRemeshNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA<FManagedArrayCollection>(&Collection))
+	{
+		using namespace UE::Chaos::ClothAsset;
+
+		// Evaluate in collection
+		FManagedArrayCollection InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+		const TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>(MoveTemp(InCollection));
+		FCollectionClothFacade ClothFacade(ClothCollection);
+
+		const FString SimDensityMapName = GetValue<FString>(Context, &DensityMapSim.WeightMap);
+		const FString RenderDensityMapName = GetValue<FString>(Context, &DensityMapRender.WeightMap);
+
+		// Copy collection to output
+		TSharedRef<FManagedArrayCollection> OutputClothCollection = MakeShared<FManagedArrayCollection>();
+
+		if ((bRemeshSim || bRemeshRender) && ClothFacade.IsValid(EClothCollectionOptionalSchemas::RenderDeformer))
+		{
+			FClothDataflowTools::LogAndToastWarning(*this,
+				LOCTEXT("InputHasDeformerDataHeadline", "Proxy Deformer Data Found"),
+				LOCTEXT("InputHasDeformerDataDetails", "The input Cloth Collection has Proxy Deformer data that will be removed by the Remesh node. Default deformer bindings will be computed in the final asset. Consider placing ProxyDeformer Node after the Remesh Node."));
+
+			// Don't copy proxy deformer data
+			const TArray<FName> GroupsToSkip = TArray<FName>();
+			TArray<TTuple<FName, FName>> AttributesToSkip;
+			AttributesToSkip.Add({ ClothCollectionAttribute::RenderDeformerNumInfluences, ClothCollectionGroup::RenderPatterns });
+			AttributesToSkip.Add({ ClothCollectionAttribute::RenderDeformerPositionBaryCoordsAndDist, ClothCollectionGroup::RenderVertices });
+			AttributesToSkip.Add({ ClothCollectionAttribute::RenderDeformerNormalBaryCoordsAndDist, ClothCollectionGroup::RenderVertices });
+			AttributesToSkip.Add({ ClothCollectionAttribute::RenderDeformerTangentBaryCoordsAndDist, ClothCollectionGroup::RenderVertices });
+			AttributesToSkip.Add({ ClothCollectionAttribute::RenderDeformerSimIndices3D, ClothCollectionGroup::RenderVertices });
+			AttributesToSkip.Add({ ClothCollectionAttribute::RenderDeformerWeight, ClothCollectionGroup::RenderVertices });
+			AttributesToSkip.Add({ ClothCollectionAttribute::RenderDeformerSkinningBlend, ClothCollectionGroup::RenderVertices });
+
+			ClothCollection->CopyTo(&OutputClothCollection.Get(), GroupsToSkip, AttributesToSkip);
+		}
+		else
+		{
+			ClothCollection->CopyTo(&OutputClothCollection.Get());
+		}
+
+		if (ClothFacade.IsValid())  // Can only act on the collection if it is a valid cloth collection
+		{
+			if (bRemeshSim)
+			{
+				const float TotalArea2D = Algo::Accumulate(ClothFacade.GetSimIndices2D(), 0.0f, [&ClothFacade](float PreviousSum, const FIntVector3& Tri)
+					{
+						const TArrayView<const FVector2f>& Vertices2D = ClothFacade.GetSimPosition2D();
+						const float TriArea = FVector2f::CrossProduct(Vertices2D[Tri[1]] - Vertices2D[Tri[0]], Vertices2D[Tri[2]] - Vertices2D[Tri[0]]);
+						return PreviousSum + FMath::Abs(TriArea);
+					});
+
+				if (TotalArea2D < UE_SMALL_NUMBER)
+				{
+					FClothDataflowTools::LogAndToastWarning(*this,
+						LOCTEXT("SimMeshAreaZeroHeadline", "2D Sim Mesh Has Zero Area"),
+						LOCTEXT("SimMeshAreaZeroDetails", "The input Cloth Collection has a 2D Sim mesh with zero area. Sim remeshing will not be performed"));
+				}
+				else
+				{
+					Private::EmptySimSelections(OutputClothCollection);
+					Private::RemeshSimMesh(ClothCollection, IterationsSim, SmoothingSim, SimDensityMapName, FVector2f(DensityMapSim.Low / 100.0f, DensityMapSim.High / 100.0f), OutputClothCollection);
+					Private::RebuildTopologyDependentSimData(ClothCollection, OutputClothCollection);
+				}
+			}
+
+			if (bRemeshRender)
+			{
+				Private::EmptyRenderSelections(OutputClothCollection);
+				Private::RemeshRenderMesh(ClothCollection,
+					RemeshMethodRender,
+					bRemeshRenderSeams,
+					RenderSeamRemeshIterations,
+					IterationsRender,
+					SmoothingRender,
+					RenderDensityMapName, 
+					FVector2f(DensityMapRender.Low / 100.0f, DensityMapRender.High / 100.0f), 
+					TargetPercentRender,
+					OutputClothCollection);
+			}
+		}
+
+		SetValue(Context, MoveTemp(*OutputClothCollection), &Collection);
+	}
+
+}
+
+
+
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 
 FChaosClothAssetRemeshNode::FChaosClothAssetRemeshNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
@@ -1009,705 +1860,6 @@ FChaosClothAssetRemeshNode::FChaosClothAssetRemeshNode(const UE::Dataflow::FNode
 	RegisterInputConnection(&DensityMapSim.StringValue, GET_MEMBER_NAME_CHECKED(FChaosClothAssetConnectableIStringValue, StringValue));
 	RegisterInputConnection(&DensityMapRender.StringValue, GET_MEMBER_NAME_CHECKED(FChaosClothAssetConnectableIStringValue, StringValue));
 }
-
-
-void FChaosClothAssetRemeshNode::EmptySimSelections(const TSharedRef<FManagedArrayCollection>& ClothCollection) const
-{
-	using namespace UE::Chaos::ClothAsset;
-
-	FCollectionClothSelectionFacade SelectionFacade(ClothCollection);
-
-	const TArray<FName> SelectionNames = SelectionFacade.GetNames();
-	for (const FName& SelectionName : SelectionNames)
-	{
-		const FName GroupName = SelectionFacade.GetSelectionGroup(SelectionName);
-		if (GroupName == ClothCollectionGroup::SimVertices3D || GroupName == ClothCollectionGroup::SimVertices2D || GroupName == ClothCollectionGroup::SimFaces)
-		{
-			TSet<int32>& SelectionSet = SelectionFacade.GetSelectionSet(SelectionName);
-			SelectionSet.Empty();
-		}
-	}
-}
-
-void FChaosClothAssetRemeshNode::RemeshSimMesh(const TSharedRef<const FManagedArrayCollection>& ClothCollection,
-	const FString& DensityMapName,
-	const TSharedRef<FManagedArrayCollection>& OutClothCollection) const
-{
-	using namespace UE::Geometry;
-	using namespace UE::Chaos::ClothAsset;
-
-	FCollectionClothConstFacade InClothFacade(ClothCollection);
-
-	if (InClothFacade.GetNumSimPatterns() == 0)
-	{
-		FClothGeometryTools::DeleteSimMesh(OutClothCollection);
-		return;
-	}
-
-	// Convert input patterns to a DynamicMesh
-
-	FClothPatternToDynamicMesh Converter;
-
-	FDynamicMesh3 Mesh2D;
-	Converter.Convert(ClothCollection, INDEX_NONE, EClothPatternVertexType::Sim2D, Mesh2D);
-
-	const double TotalArea = TMeshQueries<FDynamicMesh3>::GetVolumeArea(Mesh2D).Y;
-	checkf(TotalArea > 0, TEXT("FChaosClothAssetRemeshNode::RemeshSimMesh: Expected 2D Sim mesh to have a positive area"));
-	const int TriangleCount = Mesh2D.TriangleCount();
-
-	// Copy pattern IDs into polygroup layer
-
-	Mesh2D.EnableAttributes();
-	const int32 PatternIndexLayerID = Mesh2D.Attributes()->NumPolygroupLayers();
-	Mesh2D.Attributes()->SetNumPolygroupLayers(PatternIndexLayerID + 1);
-	FDynamicMeshPolygroupAttribute* const PatternIndexLayer = Mesh2D.Attributes()->GetPolygroupLayer((int)PatternIndexLayerID);
-	check(Mesh2D.TriangleCount() == InClothFacade.GetNumSimFaces());
-	for (int32 FaceIndex = 0; FaceIndex < InClothFacade.GetNumSimFaces(); ++FaceIndex)
-	{
-		const int32 PatternID = InClothFacade.FindSimPatternByFaceIndex(FaceIndex);
-		PatternIndexLayer->SetValue(FaceIndex, PatternID);
-	}
-
-	// Look for the DensityMap weight layer
-	const FDynamicMeshWeightAttribute* DensityMapLayer = nullptr;
-	if (Mesh2D.HasAttributes())
-	{
-		for (int32 WeightLayerIndex = 0; WeightLayerIndex < Mesh2D.Attributes()->NumWeightLayers(); ++WeightLayerIndex)
-		{
-			if (Mesh2D.Attributes()->GetWeightLayer(WeightLayerIndex)->GetName() == DensityMapName)
-			{
-				DensityMapLayer = Mesh2D.Attributes()->GetWeightLayer(WeightLayerIndex);
-				break;
-			}
-		}
-	}
-
-	// Grab the seam information from the input collection
-	
-	// Seams are comprised of a set of Stitches. Each Stitch is simply a pair of vertex indices indicating vertices that should be welded to form the 3D mesh.
-	
-	// Stitches are given in random order within the Seam. To make remeshing them easier, we will find connected strips of stitches and store them in sequential order.
-	// So the vertices in Stitch N are connected to the vertices in Stitch N+1.
-
-	TArray<TArray<FIntVector2>> Seams;
-	for (int32 SeamIndex = 0; SeamIndex < InClothFacade.GetNumSeams(); ++SeamIndex)
-	{
-		FCollectionClothSeamConstFacade SeamFacade = InClothFacade.GetSeam(SeamIndex);
-		FClothGeometryTools::BuildConnectedSeams2D(ClothCollection, SeamIndex, Mesh2D, Seams);
-
-		// Check seams are valid
-		for (int32 SeamID = 0; SeamID < Seams.Num(); ++SeamID)
-		{
-			const TArray<FIntVector2>& SubSeam = Seams[SeamID];
-			for (int32 StitchID = 0; StitchID < SubSeam.Num() - 1; ++StitchID)
-			{
-				const int32 NextStitchID = StitchID + 1;
-				for (int32 Side = 0; Side < 2; ++Side)
-				{
-					const int32 StitchVert = SubSeam[StitchID][Side];
-					const int32 NextStitchVert = SubSeam[NextStitchID][Side];
-
-					if (StitchVert == NextStitchVert)
-					{
-						continue;
-					}
-
-					const int32 FoundEdge = Mesh2D.FindEdge(StitchVert, NextStitchVert);
-
-					// This would indicate a problem in BuildConnectedSeams
-					checkf(FoundEdge != UE::Geometry::FDynamicMesh3::InvalidID, TEXT("Could not find a mesh edge between sequential seam vertices %d, %d"), StitchVert, NextStitchVert);
-				}
-			}
-		}
-	}
-
-
-	// For remeshing purposes, we also want to find and constrain any vertices that connect the two seam sides together
-	// (This is only relevant for "internal" seams, which connect vertices within the same pattern)
-	for (TArray<FIntVector2>& Seam : Seams)
-	{
-		if (Seam.Num() == 0)
-		{
-			continue;
-		}
-
-		for (const FIntVector2& EndStitch : {Seam[0], Seam.Last()})
-		{
-			for (const int NeighborA : Mesh2D.VtxVerticesItr(EndStitch[0]))
-			{
-				bool bMatchFound = false;
-
-				for (const int NeighborB : Mesh2D.VtxVerticesItr(EndStitch[1]))
-				{
-					if (NeighborA == NeighborB)
-					{
-						if (Seam.Contains(FIntVector2(NeighborA, NeighborB)))
-						{
-							continue;
-						}
-
-						if (EndStitch == Seam[0])
-						{
-							Seam.Insert(FIntVector2(NeighborA, NeighborB), 0);
-						}
-						else
-						{
-							Seam.Add(FIntVector2(NeighborA, NeighborB));
-						}
-
-						bMatchFound = true;
-						break;
-					}
-				}
-
-				if (bMatchFound)
-				{
-					break;
-				}
-			}
-		}
-	}
-
-	// Remesh seams
-
-	const int TargetTriangleCount = FMath::RoundToInt(static_cast<float>(TargetPercentSim) / 100.0f * static_cast<float>(TriangleCount));
-	const double TargetEdgeLength = FRemeshMeshOp::CalculateTargetEdgeLength(nullptr, TargetTriangleCount, TotalArea);
-
-	for (int32 ResampleIter = 0; ResampleIter < IterationsSim; ++ResampleIter)
-	{
-		UE::Chaos::ClothAsset::Private::RemeshSeams(Mesh2D, Seams, TargetEdgeLength, DensityMapLayer);
-	}
-
-	// Remesh boundaries
-
-	for (int32 ResampleIter = 0; ResampleIter < IterationsSim; ++ResampleIter)
-	{
-		UE::Chaos::ClothAsset::Private::RemeshBoundaries(Mesh2D, Seams, TargetEdgeLength, DensityMapLayer);
-	}
-
-	// Do the remeshing of the rest of the mesh
-
-	UE::Geometry::FCompactMaps CompactMaps;
-	constexpr bool bUniformSmoothing = true;
-	UE::Chaos::ClothAsset::Private::Remesh(Mesh2D, TargetEdgeLength, IterationsSim, SmoothingSim, bUniformSmoothing, Seams, DensityMapName, &CompactMaps);
-
-	// Update stitches
-	for (TArray<FIntVector2>& Seam : Seams)
-	{
-		for (FIntVector2& Stitch : Seam)
-		{
-			Stitch[0] = CompactMaps.GetVertexMapping(Stitch[0]);
-			Stitch[1] = CompactMaps.GetVertexMapping(Stitch[1]);
-			checkf(Stitch[0] != FDynamicMesh3::InvalidID, TEXT("Stitch vertex %d was deleted by remeshing"), Stitch[0]);
-			checkf(Stitch[1] != FDynamicMesh3::InvalidID, TEXT("Stitch vertex %d was deleted by remeshing"), Stitch[1]);
-		}
-	}
-
-
-	// Project the 3D vertices onto the input 3D mesh
-
-	// For each 2D vertex, we will find the closest triangle on the input 2D mesh, then look up that triangle on the input 3D mesh to get the final 3D location.
-	// We will do this pattern-by-pattern to handle issues where the patterns overlap in 2D space.
-
-	const FDynamicMeshPolygroupAttribute* const NewPatternIndexLayer = Mesh2D.Attributes()->GetPolygroupLayer((int)PatternIndexLayerID);
-	check(NewPatternIndexLayer);
-
-	FDynamicMesh3 Mesh3D;
-	Mesh3D.Copy(Mesh2D);
-
-	TMap<int32, TSet<int32>> PatternVertexIDs;
-	for (int32 TID : Mesh2D.TriangleIndicesItr())
-	{
-		const int32 PatternID = NewPatternIndexLayer->GetValue(TID);
-		if (!PatternVertexIDs.Contains(PatternID))
-		{
-			PatternVertexIDs.Add(PatternID, TSet<int32>());
-		}
-
-		const FIndex3i Tri = Mesh2D.GetTriangle(TID);
-		PatternVertexIDs[PatternID].Add(Tri[0]);
-		PatternVertexIDs[PatternID].Add(Tri[1]);
-		PatternVertexIDs[PatternID].Add(Tri[2]);
-	}
-
-	for (int32 PatternID = 0; PatternID < InClothFacade.GetNumSimPatterns(); ++PatternID)
-	{
-		if (!PatternVertexIDs.Contains(PatternID))
-		{
-			continue;
-		}
-
-		FDynamicMesh3 ProjectionTarget2D;
-		Converter.Convert(ClothCollection, PatternID, EClothPatternVertexType::Sim2D, ProjectionTarget2D);
-		FDynamicMesh3 ProjectionTarget3D;
-		Converter.Convert(ClothCollection, PatternID, EClothPatternVertexType::Sim3D, ProjectionTarget3D);
-		TSharedPtr<UE::Geometry::FDynamicMeshAABBTree3> ProjectionTargetSpatial = MakeShared<UE::Geometry::FDynamicMeshAABBTree3>(&ProjectionTarget2D, true);
-
-		for (const int32 VID : PatternVertexIDs[PatternID])
-		{
-			const FVector3d SrcVert = Mesh2D.GetVertex(VID);
-
-			double Distance;
-			const int NearestTriangle = ProjectionTargetSpatial->FindNearestTriangle(SrcVert, Distance);
-
-			const FDistPoint3Triangle3d Dist = TMeshQueries<FDynamicMesh3>::TriangleDistance(ProjectionTarget2D, NearestTriangle, SrcVert);
-			const FVector3d Bary = Dist.TriangleBaryCoords;
-			const FVector3d InterpolatedPoint = ProjectionTarget3D.GetTriBaryPoint(NearestTriangle, Bary[0], Bary[1], Bary[2]);
-
-			Mesh3D.SetVertex(VID, InterpolatedPoint);
-		}
-	}
-
-	// Build the output cloth sim mesh
-
-	constexpr bool bAppendToExistingMesh = false;
-	constexpr bool bTransferWeightMaps = true;
-	constexpr bool bTransferSimSkinningData = true;
-	TMap<int, int32> DynamicMeshToClothVertexMap;
-	FClothGeometryTools::BuildSimMeshFromDynamicMeshes(OutClothCollection, Mesh2D, Mesh3D, PatternIndexLayerID, bTransferWeightMaps, bTransferSimSkinningData, bAppendToExistingMesh, DynamicMeshToClothVertexMap);
-
-
-	// Re-apply the seam info from the input sim mesh. This will create a new Seam for each set of connected stitches
-
-	FCollectionClothFacade OutClothFacade(OutClothCollection);
-	for (int32 SeamIndex = 0; SeamIndex < Seams.Num(); ++SeamIndex)
-	{
-		const TArray<FIntVector2>& Seam = Seams[SeamIndex];
-
-		TArray<FIntVector2> NewSeam;
-		for (const FIntVector2& Stitch : Seam)
-		{
-			if (Stitch[0] == Stitch[1])
-			{
-				continue;
-			}
-
-			FIntVector2 NewStitch;
-			NewStitch[0] = DynamicMeshToClothVertexMap[Stitch[0]];
-			NewStitch[1] = DynamicMeshToClothVertexMap[Stitch[1]];
-			NewSeam.Add(NewStitch);
-		}
-
-		FCollectionClothSeamFacade NewSeamFacade = OutClothFacade.AddGetSeam();
-		NewSeamFacade.Initialize(NewSeam);
-	}
-}
-
-
-void FChaosClothAssetRemeshNode::RebuildTopologyDependentSimData(const TSharedRef<const FManagedArrayCollection>& InClothCollection,
-	const TSharedRef<FManagedArrayCollection>& OutClothCollection) const
-{
-	using namespace UE::Chaos::ClothAsset;
-	using namespace ::Chaos::Softs;
-
-	FCollectionClothConstFacade InClothFacade(InClothCollection);
-	FCollectionClothFacade OutClothFacade(OutClothCollection);
-	FCollectionClothSelectionFacade OutSelectionFacade(OutClothCollection);
-	OutSelectionFacade.DefineSchema();
-
-	// Check that weight maps and skinning info have been interpolated over
-	for (const FName& InWeightMapName : InClothFacade.GetWeightMapNames())
-	{
-		const FName* FoundName = Algo::Find(OutClothFacade.GetWeightMapNames(), InWeightMapName);
-		checkf(FoundName, TEXT("Weight map %s was not copied to the output cloth collection"), *InWeightMapName.ToString());
-	}
-	if (InClothFacade.GetSimBoneIndices().Num() > 0 && OutClothFacade.GetNumSimVertices3D() > 0)
-	{
-		checkf(OutClothFacade.GetSimBoneIndices().Num() > 0, TEXT("Skinning bone indices not copied to the sim mesh of the output cloth collection"));
-	}
-	if (InClothFacade.GetSimBoneWeights().Num() > 0 && OutClothFacade.GetNumSimVertices3D() > 0)
-	{
-		checkf(OutClothFacade.GetSimBoneWeights().Num() > 0, TEXT("Skinning bone weights not copied to the sim mesh of the output cloth collection"));
-	}
-
-	Chaos::Softs::FCollectionPropertyConstFacade InProperties(InClothCollection);
-
-	// Reconstruct KinematicVertexSet
-	const FString MaxDistanceString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationMaxDistanceConfigNode, MaxDistance);
-	const FName KinematicVertices3DName = GET_MEMBER_NAME_CHECKED(FChaosClothAssetSimulationMaxDistanceConfigNode, KinematicVertices3D);
-	if (InProperties.GetKeyIndex(MaxDistanceString) != INDEX_NONE)
-	{
-		const FName MaxDistanceMapName(InProperties.GetStringValue(MaxDistanceString, MaxDistanceString));
-		OutSelectionFacade.FindOrAddSelectionSet(KinematicVertices3DName, ClothCollectionGroup::SimVertices3D) =
-			FClothGeometryTools::GenerateKinematicVertices3D(OutClothCollection, MaxDistanceMapName, InProperties.GetWeightedFloatValue(MaxDistanceString, FVector2f(0.f, 1.f)), NAME_None);
-	}
-
-	// Reconstruct collision spheres
-	const FString SelfCollisionSphereStiffnessString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationSelfCollisionSpheresConfigNode, SelfCollisionSphereStiffness);
-	const FString SelfCollisionSphereRadiusString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationSelfCollisionSpheresConfigNode, SelfCollisionSphereRadius);
-	const FString SelfCollisionSphereRadiusCullMultiplierString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationSelfCollisionSpheresConfigNode, SelfCollisionSphereRadiusCullMultiplier);
-	const FString SelfCollisionSphereSetNameString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationSelfCollisionSpheresConfigNode, SelfCollisionSphereSetName);
-
-	if (InProperties.GetKeyIndex(SelfCollisionSphereStiffnessString) != INDEX_NONE)
-	{
-		const float SelfCollisionSphereRadius = InProperties.GetValue<float>(SelfCollisionSphereRadiusString);
-		const float SelfCollisionSphereRadiusCullMultiplier = InProperties.GetValue<float>(SelfCollisionSphereRadiusCullMultiplierString);
-		const float CullDiameterSq = FMath::Square(SelfCollisionSphereRadius * SelfCollisionSphereRadiusCullMultiplier * 2.f);
-
-		if (OutClothFacade.IsValid() && CullDiameterSq > 0.f)
-		{
-			TConstArrayView<FVector3f> SimPositions = OutClothFacade.GetSimPosition3D();
-			TSet<int32> VertexSet;
-			FClothGeometryTools::SampleVertices(SimPositions, CullDiameterSq, VertexSet);
-
-			const FName SelectionSetName(*InProperties.GetStringValue(SelfCollisionSphereSetNameString, SelfCollisionSphereSetNameString));
-			OutSelectionFacade.FindOrAddSelectionSet(SelectionSetName, ClothCollectionGroup::SimVertices3D) = VertexSet;
-		}
-	}
-
-	// Reconstruct long-range attachments
-
-	// v1 (weight map)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const FString FixedEndWeightMapString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationLongRangeAttachmentConfigNode, FixedEndWeightMap);
-	if (InProperties.GetKeyIndex(FixedEndWeightMapString) != INDEX_NONE)
-	{
-		FString UseGeodesicTethersString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationLongRangeAttachmentConfigNode, bUseGeodesicTethers);
-		UseGeodesicTethersString.RemoveFromStart(TEXT("b"), ESearchCase::CaseSensitive);  // Property collection names doesn't use the b prefix for booleans
-		const bool bUseGeodesicTethers = InProperties.GetValue<bool>(UseGeodesicTethersString);
-		const FName FixedEndWeightMap(InProperties.GetStringValue(FixedEndWeightMapString));
-
-		UE::Chaos::ClothAsset::FClothEngineTools::GenerateTethers(OutClothCollection, FixedEndWeightMap, bUseGeodesicTethers);
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	// v2 (vertex set)
-	const FString FixedEndSetString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationLongRangeAttachmentConfigNode_v2, FixedEndSet);
-	if (InProperties.GetKeyIndex(FixedEndSetString) != INDEX_NONE)
-	{
-		// Regenerate using the Kinematic vertices.
-		FString UseGeodesicTethersString = GET_MEMBER_NAME_STRING_CHECKED(FChaosClothAssetSimulationLongRangeAttachmentConfigNode_v2, bUseGeodesicTethers);
-		UseGeodesicTethersString.RemoveFromStart(TEXT("b"), ESearchCase::CaseSensitive);  // Property collection names doesn't use the b prefix for booleans
-		const bool bUseGeodesicTethers = InProperties.GetValue<bool>(UseGeodesicTethersString);
-		UE::Chaos::ClothAsset::FClothEngineTools::GenerateTethersFromSelectionSet(OutClothCollection, KinematicVertices3DName, bUseGeodesicTethers);
-	}
-}
-
-
-void FChaosClothAssetRemeshNode::EmptyRenderSelections(const TSharedRef<FManagedArrayCollection>& ClothCollection) const
-{
-	using namespace UE::Chaos::ClothAsset;
-
-	FCollectionClothSelectionFacade SelectionFacade(ClothCollection);
-
-	const TArray<FName> SelectionNames = SelectionFacade.GetNames();
-	for (const FName& SelectionName : SelectionNames)
-	{
-		const FName GroupName = SelectionFacade.GetSelectionGroup(SelectionName);
-		if (GroupName == ClothCollectionGroup::RenderVertices || GroupName == ClothCollectionGroup::RenderFaces)
-		{
-			TSet<int32>& SelectionSet = SelectionFacade.GetSelectionSet(SelectionName);
-			SelectionSet.Empty();
-		}
-	}
-}
-
-
-
-
-void FChaosClothAssetRemeshNode::RemeshRenderMesh(const TSharedRef<const FManagedArrayCollection>& ClothCollection,
-	const FString& DensityMapName,
-	const TSharedRef<FManagedArrayCollection>& OutClothCollection) const
-{
-	using namespace UE::Geometry;
-	using namespace UE::Chaos::ClothAsset;
-
-	// Get the source mesh
-	FClothPatternToDynamicMesh Converter;
-	FDynamicMesh3 DynamicMesh;
-
-	// NOTE: When applied to the Render mesh, this Convert function will assign PatternIDs to the MaterialID attribute of the DynamicMesh. 
-	// After remeshing we will use the MatrialID attribute to determine which triangles should go into which output pattern.
-	Converter.Convert(ClothCollection, INDEX_NONE, EClothPatternVertexType::Render, DynamicMesh);
-
-	check(DynamicMesh.HasAttributes());
-
-	const int InputMeshVertexCount = DynamicMesh.VertexCount();
-	const int InputMeshTriangleCount = DynamicMesh.TriangleCount();
-
-	const bool bHasUVs = (DynamicMesh.Attributes()->PrimaryUV() != nullptr);
-
-	const int TargetTriangleCount = FMath::RoundToInt(static_cast<float>(TargetPercentRender) / 100.0f * static_cast<float>(InputMeshTriangleCount));
-	const double TargetEdgeLength = FRemeshMeshOp::CalculateTargetEdgeLength(&DynamicMesh, TargetTriangleCount);
-
-	TArray<TArray<FIntVector2>> Seams;
-
-	if (bRemeshRenderSeams)
-	{
-		// Create pseudo-stitches based on boundary vertex proximity. These stitches aren't going to actually weld vertices together, but they will guide boundary remeshing.
-		// The goal is to maintain a vertex pairing along boundaries in order to avoid holes opening up when the mesh deforms due to skinning.
-		TArray<FIntVector2> Stitches;
-		UE::Chaos::ClothAsset::Private::FindCoincidentBoundaryVertices(DynamicMesh, Stitches);
-
-		FClothGeometryTools::BuildConnectedSeams(Stitches, DynamicMesh, Seams);
-
-		// Add density map for for Render mesh
-		const UE::Geometry::FDynamicMeshWeightAttribute* DensityMapLayer = nullptr;
-		if (DynamicMesh.HasAttributes())
-		{
-			for (int32 WeightLayerIndex = 0; WeightLayerIndex < DynamicMesh.Attributes()->NumWeightLayers(); ++WeightLayerIndex)
-			{
-				if (DynamicMesh.Attributes()->GetWeightLayer(WeightLayerIndex)->GetName() == DensityMapName)
-				{
-					DensityMapLayer = DynamicMesh.Attributes()->GetWeightLayer(WeightLayerIndex);
-					break;
-				}
-			}
-		}
-
-		for (int RemeshPass = 0; RemeshPass < RenderSeamRemeshIterations; ++RemeshPass)
-		{
-			UE::Chaos::ClothAsset::Private::RemeshSeams(DynamicMesh, Seams, TargetEdgeLength, DensityMapLayer);
-		}
-
-		// Also remesh the open boundaries that are not constrained by seams
-		for (int RemeshPass = 0; RemeshPass < RenderSeamRemeshIterations; ++RemeshPass)
-		{
-			UE::Chaos::ClothAsset::Private::RemeshBoundaries(DynamicMesh, Seams, TargetEdgeLength, DensityMapLayer);
-		}
-	}
-
-
-	UE::Geometry::FCompactMaps CompactMaps;
-	if (RemeshMethodRender == EChaosClothAssetRemeshMethod::Remesh)
-	{
-		constexpr bool bUniformSmoothing = false;	// uniform smoothing can distort the UV layer pretty badly
-		const bool bSuccess = UE::Chaos::ClothAsset::Private::Remesh(DynamicMesh, TargetEdgeLength, IterationsRender, SmoothingRender, bUniformSmoothing, Seams, DensityMapName,  &CompactMaps);
-		check(bSuccess);
-	}
-	else
-	{
-		const bool bCoarsenBoundariesDuringSimplify = !bRemeshRenderSeams;
-		const int TargetVertexCount = FMath::RoundToInt(static_cast<float>(TargetPercentRender) / 100.0f * static_cast<float>(InputMeshVertexCount));
-		UE::Chaos::ClothAsset::Private::Simplify(DynamicMesh, TargetVertexCount, bCoarsenBoundariesDuringSimplify, &CompactMaps);
-	}
-
-	// Collect outputs
-
-	//
-	// Normals
-	//
-
-	const bool bHasNormals = (DynamicMesh.Attributes()->PrimaryNormals() != nullptr);
-	check(bHasNormals);
-
-	TArray<FVector3f> Normals;
-	Normals.SetNum(DynamicMesh.VertexCount());
-	const FDynamicMeshNormalOverlay* const NormalOverlay = DynamicMesh.Attributes()->PrimaryNormals();
-	for (const int TriangleIndex : DynamicMesh.TriangleIndicesItr())
-	{
-		const FIndex3i Tri = DynamicMesh.GetTriangle(TriangleIndex);
-
-		for (int TriangleVertexIndex = 0; TriangleVertexIndex < 3; ++TriangleVertexIndex)
-		{
-			const int VertexIndex = Tri[TriangleVertexIndex];
-
-			// NOTE: This assumes one normal per vertex in the overlay (i.e. no "hard edges")
-			Normals[VertexIndex] = NormalOverlay->GetElementAtVertex(TriangleIndex, VertexIndex);
-		}
-	}
-
-	//
-	// Tangents
-	//
-
-	TArray<FVector3f> TangentUs;
-	TArray<FVector3f> TangentVs;
-	{
-		const bool bHasTangentUs = (DynamicMesh.Attributes()->PrimaryTangents() != nullptr);
-		const bool bHasTangentVs = (DynamicMesh.Attributes()->PrimaryBiTangents() != nullptr);
-		if (!bHasTangentUs || !bHasTangentVs)
-		{
-			FMeshTangentsf::ComputeDefaultOverlayTangents(DynamicMesh);
-		}
-		TangentUs.SetNumZeroed(DynamicMesh.VertexCount());
-		TangentVs.SetNumZeroed(DynamicMesh.VertexCount());
-
-		const FDynamicMeshNormalOverlay* const TangentUOverlay = DynamicMesh.Attributes()->PrimaryTangents();
-		const FDynamicMeshNormalOverlay* const TangentVOverlay = DynamicMesh.Attributes()->PrimaryBiTangents();
-
-		for (const int TriangleIndex : DynamicMesh.TriangleIndicesItr())
-		{
-			const FIndex3i Tri = DynamicMesh.GetTriangle(TriangleIndex);
-
-			for (int TriangleVertexIndex = 0; TriangleVertexIndex < 3; ++TriangleVertexIndex)
-			{
-				const int VertexIndex = Tri[TriangleVertexIndex];
-
-				TangentUs[VertexIndex] += TangentUOverlay->GetElementAtVertex(TriangleIndex, VertexIndex);
-				TangentVs[VertexIndex] += TangentVOverlay->GetElementAtVertex(TriangleIndex, VertexIndex);
-			}
-		}
-
-		for (int32 VertexIndex = 0; VertexIndex < DynamicMesh.VertexCount(); ++VertexIndex)
-		{
-			TangentUs[VertexIndex].Normalize();
-			TangentVs[VertexIndex].Normalize();
-		}
-	}
-
-	//
-	// UVs
-	//
-
-	// TODO: Account for multiple UV layers
-	TArray<FVector2f> UVs;
-	if (bHasUVs)
-	{
-		UVs.SetNum(DynamicMesh.VertexCount());
-
-		const FDynamicMeshUVOverlay* const UVOverlay = DynamicMesh.Attributes()->PrimaryUV();
-
-		// Assume no seams in the dynamic mesh UV overlay
-		checkSlow(!UVOverlay->HasInteriorSeamEdges());
-
-		for (const int TriangleIndex : DynamicMesh.TriangleIndicesItr())
-		{
-			const FIndex3i Tri = DynamicMesh.GetTriangle(TriangleIndex);
-
-			for (int TriangleVertexIndex = 0; TriangleVertexIndex < 3; ++TriangleVertexIndex)
-			{
-				const int VertexIndex = Tri[TriangleVertexIndex];
-				UVs[VertexIndex] = UVOverlay->GetElementAtVertex(TriangleIndex, VertexIndex);
-			}
-		}
-	}
-
-	//
-	// Skin Weights
-	//
-
-	FDynamicMeshAttributeSet* Attributes = DynamicMesh.Attributes();
-	check(Attributes);
-
-	TArray<TArray<int32>> BoneIndices;
-	TArray<TArray<float>> BoneWeights;
-	BoneIndices.SetNum(DynamicMesh.VertexCount());
-	BoneWeights.SetNum(DynamicMesh.VertexCount());
-
-	for (const TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& SkinWeightLayer : Attributes->GetSkinWeightsAttributes())
-	{
-		const FDynamicMeshVertexSkinWeightsAttribute* const SkinWeightAttribute = SkinWeightLayer.Value.Get();
-
-		for (const int TriangleIndex : DynamicMesh.TriangleIndicesItr())
-		{
-			const FIndex3i Tri = DynamicMesh.GetTriangle(TriangleIndex);
-
-			for (int TriangleVertexIndex = 0; TriangleVertexIndex < 3; ++TriangleVertexIndex)
-			{
-				const int VertexIndex = Tri[TriangleVertexIndex];
-				SkinWeightAttribute->GetValue(VertexIndex, BoneIndices[VertexIndex], BoneWeights[VertexIndex]);
-			}
-		}
-	}
-
-
-	// Find the set of triangles per MaterialID
-
-	TMap<int32, TArray<int32>> MaterialTriangles;
-
-	const FDynamicMeshMaterialAttribute* const MaterialAttribute = Attributes->GetMaterialID();
-	check(MaterialAttribute);
-
-	for (const int32 TriangleID : DynamicMesh.TriangleIndicesItr())
-	{
-		const int32 MaterialID = MaterialAttribute->GetValue(TriangleID);
-		if (!MaterialTriangles.Contains(MaterialID))
-		{
-			MaterialTriangles.Add(MaterialID);
-		}
-		MaterialTriangles[MaterialID].Add(TriangleID);
-	}
-
-	TArray<int32> MaterialIDs;
-	MaterialTriangles.GetKeys(MaterialIDs);
-
-	const int32 NumMaterials = MaterialIDs.Num();
-
-	//
-	// Populate output cloth collection
-	// 
-
-	FClothGeometryTools::DeleteRenderMesh(OutClothCollection);
-	FCollectionClothFacade OutClothFacade(OutClothCollection);
-	OutClothFacade.SetNumRenderPatterns(NumMaterials);
-
-	for (int32 DestPatternID = 0; DestPatternID < MaterialIDs.Num(); ++DestPatternID)
-	{
-		FCollectionClothRenderPatternFacade OutClothPatternFacade = OutClothFacade.GetRenderPattern(DestPatternID);
-		check(OutClothPatternFacade.GetNumRenderFaces() == 0);
-		check(OutClothPatternFacade.GetNumRenderVertices() == 0);
-
-		const int32 SourceMaterialID = MaterialIDs[DestPatternID];
-		check(MaterialTriangles.Contains(SourceMaterialID));
-		const TArray<int32>& TriangleIDs = MaterialTriangles[SourceMaterialID];
-
-		TSet<int32> VertexIndices;
-		for (int32 PatternTriangleIndex = 0; PatternTriangleIndex < TriangleIDs.Num(); ++PatternTriangleIndex)
-		{
-			const int32 TInd = TriangleIDs[PatternTriangleIndex];
-			const FIndex3i Tri = DynamicMesh.GetTriangle(TInd);
-			VertexIndices.Add(Tri[0]);
-			VertexIndices.Add(Tri[1]);
-			VertexIndices.Add(Tri[2]);
-		}
-		const TArray<int32> SourceVertexIndicesArray = VertexIndices.Array();
-		const int32 NumVerticesThisPattern = SourceVertexIndicesArray.Num();
-
-		OutClothPatternFacade.SetNumRenderVertices(NumVerticesThisPattern);
-		TArrayView<FVector3f> RenderPosition = OutClothPatternFacade.GetRenderPosition();
-		TArrayView<FVector3f> RenderNormal = OutClothPatternFacade.GetRenderNormal();
-		TArrayView<FVector3f> RenderTangentU = OutClothPatternFacade.GetRenderTangentU();
-		TArrayView<FVector3f> RenderTangentV = OutClothPatternFacade.GetRenderTangentV();
-		TArrayView<TArray<FVector2f>> RenderUVs = OutClothPatternFacade.GetRenderUVs();
-		TArrayView<FLinearColor> RenderColor = OutClothPatternFacade.GetRenderColor();
-		TArrayView<TArray<int32>> RenderBoneIndices = OutClothPatternFacade.GetRenderBoneIndices();
-		TArrayView<TArray<float>> RenderBoneWeights = OutClothPatternFacade.GetRenderBoneWeights();
-		
-		TMap<int32, int32> SourceToDestVertexMap;
-		for (int32 PatternVertexIndex = 0; PatternVertexIndex < NumVerticesThisPattern; ++PatternVertexIndex)
-		{
-			const int32 SourceVertexIndex = SourceVertexIndicesArray[PatternVertexIndex];
-
-			SourceToDestVertexMap.Add(SourceVertexIndex, PatternVertexIndex);
-
-			RenderPosition[PatternVertexIndex] = FVector3f(DynamicMesh.GetVertex(SourceVertexIndex));
-			if (bHasUVs)
-			{
-				RenderUVs[PatternVertexIndex].SetNum(MAX_TEXCOORDS);
-				RenderUVs[PatternVertexIndex][0] = UVs[SourceVertexIndex];
-			}
-			if (bHasNormals)
-			{
-				RenderNormal[PatternVertexIndex] = Normals[SourceVertexIndex];
-			}
-			RenderTangentU[PatternVertexIndex] = TangentUs[SourceVertexIndex];
-			RenderTangentV[PatternVertexIndex] = TangentVs[SourceVertexIndex];
-			RenderColor[PatternVertexIndex] = FLinearColor::White;
-			RenderBoneIndices[PatternVertexIndex] = BoneIndices[SourceVertexIndex];
-			RenderBoneWeights[PatternVertexIndex] = BoneWeights[SourceVertexIndex];
-		}
-
-		OutClothPatternFacade.SetNumRenderFaces(TriangleIDs.Num());
-		for (int32 PatternTriangleIndex = 0; PatternTriangleIndex < TriangleIDs.Num(); ++PatternTriangleIndex)
-		{
-			const int32 VertexOffset = OutClothPatternFacade.GetRenderVerticesOffset();
-			TArrayView<FIntVector3> RenderIndices = OutClothPatternFacade.GetRenderIndices();
-
-			const int32 TInd = TriangleIDs[PatternTriangleIndex];
-			const FIndex3i SourceTri = DynamicMesh.GetTriangle(TInd);
-
-			RenderIndices[PatternTriangleIndex][0] = VertexOffset + SourceToDestVertexMap[SourceTri[0]];
-			RenderIndices[PatternTriangleIndex][1] = VertexOffset + SourceToDestVertexMap[SourceTri[1]];
-			RenderIndices[PatternTriangleIndex][2] = VertexOffset + SourceToDestVertexMap[SourceTri[2]];
-		}
-
-		FCollectionClothConstFacade InClothFacade(ClothCollection);
-		FCollectionClothRenderPatternConstFacade InPatternFacade = InClothFacade.GetRenderPattern(SourceMaterialID);
-		OutClothPatternFacade.SetRenderMaterialPathName(InPatternFacade.GetRenderMaterialPathName());
-	}
-}
-
 
 void FChaosClothAssetRemeshNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -1720,8 +1872,8 @@ void FChaosClothAssetRemeshNode::Evaluate(UE::Dataflow::FContext& Context, const
 		const TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>(MoveTemp(InCollection));
 		FCollectionClothFacade ClothFacade(ClothCollection);
 
-		const FString SimDensityMapName = GetValue<FString>(Context, &DensityMapSim.StringValue);
-		const FString RenderDensityMapName = GetValue<FString>(Context, &DensityMapRender.StringValue);
+		const FString SimDensityMapName = GetValue<FString>(Context, &DensityMapSim.StringValue, FString());
+		const FString RenderDensityMapName = GetValue<FString>(Context, &DensityMapRender.StringValue, FString());
 
 		// Copy collection to output
 		TSharedPtr<FManagedArrayCollection> OutputClothCollection = MakeShared<FManagedArrayCollection>();
@@ -1771,16 +1923,25 @@ void FChaosClothAssetRemeshNode::Evaluate(UE::Dataflow::FContext& Context, const
 				}
 				else
 				{
-					EmptySimSelections(OutputClothCollectionRef);
-					RemeshSimMesh(ClothCollection, SimDensityMapName, OutputClothCollectionRef);
-					RebuildTopologyDependentSimData(ClothCollection, OutputClothCollectionRef);
+					Private::EmptySimSelections(OutputClothCollectionRef);
+					Private::RemeshSimMesh(ClothCollection, IterationsSim, SmoothingSim, SimDensityMapName, FVector2f(TargetPercentSim / 100.0f, TargetPercentSim / 50.0f), OutputClothCollectionRef);
+					Private::RebuildTopologyDependentSimData(ClothCollection, OutputClothCollectionRef);
 				}
 			}
 
 			if (bRemeshRender)
 			{
-				EmptyRenderSelections(OutputClothCollectionRef);
-				RemeshRenderMesh(ClothCollection, RenderDensityMapName, OutputClothCollectionRef);
+				Private::EmptyRenderSelections(OutputClothCollectionRef);
+				Private::RemeshRenderMesh(ClothCollection,
+					RemeshMethodRender,
+					bRemeshRenderSeams,
+					RenderSeamRemeshIterations,
+					IterationsRender,
+					SmoothingRender,
+					RenderDensityMapName,
+					FVector2f(TargetPercentRender / 100.0f, TargetPercentRender / 100.0f),
+					TargetPercentRender,
+					OutputClothCollectionRef);
 			}
 		}
 
