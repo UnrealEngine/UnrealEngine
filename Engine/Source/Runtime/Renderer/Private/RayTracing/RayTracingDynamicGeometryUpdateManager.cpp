@@ -44,6 +44,20 @@ static TAutoConsoleVariable<int32> CVarRTDynGeomMaxUpdatePrimitivesPerFrame(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarRTDynGeomForceBuildMaxUpdatePrimitivesPerFrame(
+	TEXT("r.RayTracing.DynamicGeometry.ForceBuild.MaxPrimitivesPerFrame"),
+	0,
+	TEXT("Sets the dynamic ray tracing acceleration structure build budget in terms of maximum number of triangles that are rebuild per frame (default 0)"),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarRTDynGeomForceBuildMinUpdatesSinceLastBuild(
+	TEXT("r.RayTracing.DynamicGeometry.ForceBuild.MinUpdatesSinceLastBuild"),
+	-1,
+	TEXT("Sets minimum number of updates before the dynamic geometry acceleration structure will be considered for rebuild (default INT_MAX)"),
+	ECVF_RenderThreadSafe
+);
+
 class FRayTracingDynamicGeometryConverterCS : public FMeshMaterialShader
 {
 	DECLARE_SHADER_TYPE(FRayTracingDynamicGeometryConverterCS, MeshMaterial);
@@ -583,103 +597,108 @@ void FRayTracingDynamicGeometryUpdateManager::Update(const FViewInfo& View)
 	uint32 BLASScratchSize = 0;
 	int32 NumBuildPrimitives = 0;
 
+	auto AddGeometryBuildParamsToBuildList = [](const FRayTracingDynamicGeometryBuildParams& BuildParams,
+		FRayTracingGeometrySegment* SegmentData,
+		uint32& OutScratchSize,
+		TArray<FMeshComputeDispatchCommand>& OutDispatchCommands,
+		TArray<FRayTracingGeometryBuildParams>& OutBuildParams
+		)
+		{
+			FRHIRayTracingGeometry* RayTracingGeometry = BuildParams.Geometry->GetRHI();
+
+			const uint32 ScratchAlignment = GRHIRayTracingScratchBufferAlignment;
+			const uint32 NumBuildPrimitives = BuildParams.Geometry->Initializer.TotalPrimitiveCount;
+
+			const uint32 ScratchSize = RayTracingGeometry->GetSizeInfo().BuildScratchSize;
+			OutScratchSize = Align(OutScratchSize + ScratchSize, ScratchAlignment);
+
+			BuildParams.Geometry->NumUpdatesSinceLastBuild = 0;
+
+			FRayTracingGeometryBuildParams BuildParam;
+			BuildParam.Geometry = RayTracingGeometry;
+			BuildParam.BuildMode = EAccelerationStructureBuildMode::Build;
+
+			if (BuildParams.SegmentOffset >= 0)
+			{
+				BuildParam.Segments = MakeArrayView(&SegmentData[BuildParams.SegmentOffset], BuildParams.Geometry->Initializer.Segments.Num());
+			}
+
+			OutBuildParams.Add(MoveTemp(BuildParam));
+
+			OutDispatchCommands.Append(BuildParams.DispatchCommands);
+		};
+
 	for (const FRayTracingDynamicGeometryBuildParams& Build : DynamicGeometryBuilds)
 	{
-		FRHIRayTracingGeometry* RayTracingGeometry = Build.Geometry->GetRHI();
-
+		AddGeometryBuildParamsToBuildList(Build, SegmentData, BLASScratchSize, DispatchCommands, BuildParams);
 		NumBuildPrimitives += Build.Geometry->Initializer.TotalPrimitiveCount;
+	}
 
-		const uint32 ScratchSize = RayTracingGeometry->GetSizeInfo().BuildScratchSize;
+	const uint32 MaxUpdatePrimitivesPerFrame = uint32(CVarRTDynGeomMaxUpdatePrimitivesPerFrame.GetValueOnRenderThread());
+	const uint32 MaxForceBuildPrimitivesPerFrame = uint32(CVarRTDynGeomForceBuildMaxUpdatePrimitivesPerFrame.GetValueOnRenderThread());
+	const uint32 MinUpdatesSinceLastBuild = uint32(CVarRTDynGeomForceBuildMinUpdatesSinceLastBuild.GetValueOnRenderThread());
+
+	uint32 NumUpdatedPrimitives = 0;
+	uint32 NumForceBuildPrimitives = 0;
+
+	const bool bNeedsSorting = (int32(MaxUpdatePrimitivesPerFrame) != -1) || (MaxForceBuildPrimitivesPerFrame != 0);
+	if (bNeedsSorting)
+	{
+		DynamicGeometryUpdates.Sort([](const FRayTracingDynamicGeometryBuildParams& InLHS, const FRayTracingDynamicGeometryBuildParams& InRHS)
+			{
+				if (InLHS.Geometry->LastUpdatedFrame == InRHS.Geometry->LastUpdatedFrame)
+				{
+					return InLHS.Geometry->NumUpdatesSinceLastBuild > InRHS.Geometry->NumUpdatesSinceLastBuild;
+				}
+
+				return InLHS.Geometry->LastUpdatedFrame < InRHS.Geometry->LastUpdatedFrame;
+			});
+	}	
+
+	for (const FRayTracingDynamicGeometryBuildParams& Update : DynamicGeometryUpdates)
+	{
+		FRHIRayTracingGeometry* RayTracingGeometry = Update.Geometry->GetRHI();
+		const uint32 TotalPrimitiveCount = Update.Geometry->Initializer.TotalPrimitiveCount;
+
+		if (View.bRayTracingFeedbackEnabled && !GRayTracingGeometryManager->IsGeometryVisible(Update.Geometry->GetGeometryHandle()))
+		{
+			INC_DWORD_STAT_BY(STAT_RayTracingDynamicSkippedPrimitives, TotalPrimitiveCount);
+			continue;
+		}
+
+		if (MaxForceBuildPrimitivesPerFrame > 0)
+		{
+			if (Update.Geometry->NumUpdatesSinceLastBuild > MinUpdatesSinceLastBuild && NumForceBuildPrimitives <= MaxForceBuildPrimitivesPerFrame)
+			{
+				AddGeometryBuildParamsToBuildList(Update, SegmentData, BLASScratchSize, DispatchCommands, BuildParams);
+				NumBuildPrimitives += TotalPrimitiveCount;
+				NumForceBuildPrimitives += TotalPrimitiveCount;
+				continue;
+			}
+		}
+
+		Update.Geometry->LastUpdatedFrame = GFrameCounterRenderThread;
+		Update.Geometry->NumUpdatesSinceLastBuild++;
+
+		NumUpdatedPrimitives += TotalPrimitiveCount;
+
+		const uint32 ScratchSize = RayTracingGeometry->GetSizeInfo().UpdateScratchSize;
 		BLASScratchSize = Align(BLASScratchSize + ScratchSize, ScratchAlignment);
 
 		FRayTracingGeometryBuildParams BuildParam;
 		BuildParam.Geometry = RayTracingGeometry;
-		BuildParam.BuildMode = EAccelerationStructureBuildMode::Build;
-
-		if (Build.SegmentOffset >= 0)
+		BuildParam.BuildMode = EAccelerationStructureBuildMode::Update;
+		if (Update.SegmentOffset >= 0)
 		{
-			BuildParam.Segments = MakeArrayView(&SegmentData[Build.SegmentOffset], Build.Geometry->Initializer.Segments.Num());
+			BuildParam.Segments = MakeArrayView(&SegmentData[Update.SegmentOffset], Update.Geometry->Initializer.Segments.Num());
 		}
-
 		BuildParams.Add(MoveTemp(BuildParam));
 
-		DispatchCommands.Append(Build.DispatchCommands);
-	}
+		DispatchCommands.Append(Update.DispatchCommands);
 
-	const int32 MaxUpdatePrimitivesPerFrame = CVarRTDynGeomMaxUpdatePrimitivesPerFrame.GetValueOnRenderThread();
-
-	int32 NumUpdatedPrimitives = 0;
-
-	if (MaxUpdatePrimitivesPerFrame <= 0)
-	{
-		for (const FRayTracingDynamicGeometryBuildParams& Update : DynamicGeometryUpdates)
+		if (NumUpdatedPrimitives > MaxUpdatePrimitivesPerFrame)
 		{
-			FRHIRayTracingGeometry* RayTracingGeometry = Update.Geometry->GetRHI();
-
-			if (View.bRayTracingFeedbackEnabled && !GRayTracingGeometryManager->IsGeometryVisible(Update.Geometry->GetGeometryHandle()))
-			{
-				INC_DWORD_STAT_BY(STAT_RayTracingDynamicSkippedPrimitives, Update.Geometry->Initializer.TotalPrimitiveCount);
-				continue;
-			}
-
-			Update.Geometry->LastUpdatedFrame = GFrameCounterRenderThread;
-
-			NumUpdatedPrimitives += Update.Geometry->Initializer.TotalPrimitiveCount;
-
-			const uint32 ScratchSize = RayTracingGeometry->GetSizeInfo().UpdateScratchSize;
-			BLASScratchSize = Align(BLASScratchSize + ScratchSize, ScratchAlignment);
-
-			FRayTracingGeometryBuildParams BuildParam;
-			BuildParam.Geometry = RayTracingGeometry;
-			BuildParam.BuildMode = EAccelerationStructureBuildMode::Update;
-			if (Update.SegmentOffset >= 0)
-			{
-				BuildParam.Segments = MakeArrayView(&SegmentData[Update.SegmentOffset], Update.Geometry->Initializer.Segments.Num());
-			}
-			BuildParams.Add(MoveTemp(BuildParam));
-
-			DispatchCommands.Append(Update.DispatchCommands);
-		}
-	}
-	else
-	{
-		DynamicGeometryUpdates.Sort([](const FRayTracingDynamicGeometryBuildParams& InLHS, const FRayTracingDynamicGeometryBuildParams& InRHS)
-			{
-				return InLHS.Geometry->LastUpdatedFrame < InRHS.Geometry->LastUpdatedFrame;
-			});
-
-		for (const FRayTracingDynamicGeometryBuildParams& Update : DynamicGeometryUpdates)
-		{
-			FRHIRayTracingGeometry* RayTracingGeometry = Update.Geometry->GetRHI();
-
-			if (View.bRayTracingFeedbackEnabled && !GRayTracingGeometryManager->IsGeometryVisible(Update.Geometry->GetGeometryHandle()))
-			{
-				INC_DWORD_STAT_BY(STAT_RayTracingDynamicSkippedPrimitives, Update.Geometry->Initializer.TotalPrimitiveCount);
-				continue;
-			}
-
-			Update.Geometry->LastUpdatedFrame = GFrameCounterRenderThread;
-
-			NumUpdatedPrimitives += Update.Geometry->Initializer.TotalPrimitiveCount;
-
-			const uint32 ScratchSize = RayTracingGeometry->GetSizeInfo().UpdateScratchSize;
-			BLASScratchSize = Align(BLASScratchSize + ScratchSize, ScratchAlignment);
-
-			FRayTracingGeometryBuildParams BuildParam;
-			BuildParam.Geometry = RayTracingGeometry;
-			BuildParam.BuildMode = EAccelerationStructureBuildMode::Update;
-			if (Update.SegmentOffset >= 0)
-			{
-				BuildParam.Segments = MakeArrayView(&SegmentData[Update.SegmentOffset], Update.Geometry->Initializer.Segments.Num());
-			}
-			BuildParams.Add(MoveTemp(BuildParam));
-
-			DispatchCommands.Append(Update.DispatchCommands);
-
-			if (NumUpdatedPrimitives > MaxUpdatePrimitivesPerFrame)
-			{
-				break;
-			}
+			break;
 		}
 	}
 

@@ -54,8 +54,11 @@ public:
 	*/
 	int64 DynamicGeometrySharedBufferGenerationID = NonSharedVertexBuffers;
 
-	// Last frame when geometry was updated (only skinned geometry)
-	uint64 LastUpdatedFrame = 0;	
+	// Last frame when geometry was updated (only dynamic geometry)
+	uint64 LastUpdatedFrame = 0;
+
+	// How many updates since the last build (only dynamic geometry)
+	uint32 NumUpdatesSinceLastBuild = 0;
 
 	FRayTracingGeometryInitializer Initializer;
 
