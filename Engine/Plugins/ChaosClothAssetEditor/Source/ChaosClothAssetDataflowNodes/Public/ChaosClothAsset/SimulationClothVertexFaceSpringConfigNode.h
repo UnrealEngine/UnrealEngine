@@ -18,6 +18,8 @@ enum struct EChaosClothAssetClothVertexFaceSpringConstructionMethod
 	SourceToRayIntersectionTarget,
 	// For each source, find all targets within a radius.
 	AllWithinRadius,
+	// Create a tet mesh and find corresponding tet face-vertex pairs
+	Tetrahedralize,
 };
 
 /** Data to procedurally generate ClothVertexFaceSpring Constraints.*/
