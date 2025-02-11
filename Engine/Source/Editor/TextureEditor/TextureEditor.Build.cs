@@ -38,7 +38,9 @@ public class TextureEditor : ModuleRules
 				"MediaAssets",
 				"DerivedDataCache",
 				"DesktopPlatform",
-				"DeveloperToolSettings"
+				"DeveloperToolSettings",
+				"TextureCompressor",
+				"TextureBuildUtilities"
 			}
 		);
 	}

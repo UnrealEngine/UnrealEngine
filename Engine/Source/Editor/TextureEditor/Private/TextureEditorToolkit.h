@@ -13,6 +13,7 @@
 #include "IDetailsView.h"
 #include "TextureEditorSettings.h"
 
+template <typename ItemType> class SListView;
 class SMenuAnchor;
 class STextBlock;
 class SButton;
@@ -333,6 +334,7 @@ private:
 	TSharedRef<SDockTab> HandleTabSpawnerSpawnProperties(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> HandleTabSpawnerSpawnViewport( const FSpawnTabArgs& Args );
 	TSharedRef<SDockTab> HandleTabSpawnerSpawnOodle(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> HandleTabSpawnerSpawnFormats(const FSpawnTabArgs& Args);
 
 	// Callback for toggling the Texture Border action.
 	void HandleTextureBorderActionExecute( );
@@ -402,6 +404,7 @@ private:
 
 	/** Oodle tab */
 	TSharedPtr<SVerticalBox> OodleTabContainer;
+	TSharedPtr<SVerticalBox> FormatsTabContainer;
 
 	/** Properties tab */
 	TSharedPtr<SVerticalBox> TextureProperties;
@@ -514,6 +517,28 @@ private:
 	TArray<TSharedPtr<FString>> AvailablePlatforms;
 	TArray<FName> AvailablePlatformNames;
 
+public:
+	struct FPlatformTextureFormats
+	{
+		FName PlatformName;
+		FName TextureFormatName;
+
+		// Pixel formats for whether we detected alpha in the texture source. Only
+		// matters for Auto* texture formats. If we don't know the texture source alpha
+		// information we show both.
+		EPixelFormat PixelFormat_AlphaTrue;
+		EPixelFormat PixelFormat_AlphaFalse;
+		bool bKnowAlphaTransparency;
+		bool bHasTransparentAlpha;
+	};
+private:
+
+	TSharedPtr<SListView<TSharedPtr<FPlatformTextureFormats>>> PlatformTextureFormatsWidget;
+	TArray<TSharedPtr<FPlatformTextureFormats>> PlatformTextureFormatList;
+	TSharedRef<ITableRow> MakePlatformTextureFormatWidget(TSharedPtr<FPlatformTextureFormats> PlatformTextureFormat, const TSharedRef<STableViewBase>& OwnerTable);
+
+	TMap<FName, TPair<TSharedPtr<STextBlock>, TSharedPtr<STextBlock>>> PlatformFormatDetails;
+
 	// Objects and callbacks for the custom encoding settings checkbox
 	TSharedPtr<class SCheckBox> OodleOverrideCheck;
 	void OnUseEditorOodleSettingsChanged(ECheckBoxState NewState);
@@ -581,4 +606,5 @@ private:
 	static const FName ViewportTabId;
 	static const FName PropertiesTabId;
 	static const FName OodleTabId;
+	static const FName FormatsTabId;
 };
