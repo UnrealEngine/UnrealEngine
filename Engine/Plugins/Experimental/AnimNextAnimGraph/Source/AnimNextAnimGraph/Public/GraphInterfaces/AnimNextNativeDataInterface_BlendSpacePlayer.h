@@ -41,5 +41,5 @@ struct FAnimNextNativeDataInterface_BlendSpacePlayer : public FAnimNextNativeDat
 
 	// Whether to loop the animation
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blend Space", meta = (EnableCategories))
-	bool bLoop = false;
+	bool Loop = false;
 };

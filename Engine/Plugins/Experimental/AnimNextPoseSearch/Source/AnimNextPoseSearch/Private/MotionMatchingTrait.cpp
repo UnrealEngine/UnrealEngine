@@ -284,7 +284,7 @@ namespace UE::AnimNext
 
 				NewNativeInterface.PlayRate = DesiredPlayRate;
 				NewNativeInterface.StartPosition = MotionMatchingState.CurrentSearchResult.AssetTime;
-				NewNativeInterface.bLoop = bLoop;
+				NewNativeInterface.Loop = bLoop;
 			}
 			else
 			{
