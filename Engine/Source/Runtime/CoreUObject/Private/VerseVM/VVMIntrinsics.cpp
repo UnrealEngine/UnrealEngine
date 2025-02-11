@@ -13,6 +13,7 @@
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMRational.h"
+#include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMValue.h"
 
 namespace Verse
@@ -26,7 +27,7 @@ void VIntrinsics::Initialize(FAllocationContext Context)
 	// This VPackage enables cooked data to import intrinsics by Verse path.
 	FUtf8StringView VersePackageName = "$BuiltIn";
 	FUtf8StringView RootPath = "/Verse.org/Verse";
-	VPackage& BuiltInPackage = VPackage::New(Context, VArray::New(Context, VersePackageName), VArray::New(Context, RootPath), 4);
+	VPackage& BuiltInPackage = VPackage::New(Context, VUniqueString::New(Context, VersePackageName), VUniqueString::New(Context, RootPath), 4);
 	GlobalProgram->AddPackage(Context, BuiltInPackage.GetName(), BuiltInPackage, false);
 
 	// This only affects the cooker.

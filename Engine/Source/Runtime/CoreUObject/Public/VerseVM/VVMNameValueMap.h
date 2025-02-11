@@ -8,6 +8,7 @@
 #include "Misc/Optional.h"
 #include "VerseVM/Inline/VVMMutableArrayInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
+#include "VerseVM/VVMUniqueString.h"
 
 namespace Verse
 {
@@ -32,11 +33,11 @@ struct VNameValueMap
 		NameAndValues->Reset(Context);
 	}
 
-	const VArray& GetName(uint32 Index) const
+	VUniqueString& GetName(uint32 Index) const
 	{
 		checkSlow(Index < static_cast<int32>(Num()));
 		VValue Value = NameAndValues->GetValue(2 * Index);
-		return Value.StaticCast<VArray>();
+		return Value.StaticCast<VUniqueString>();
 	}
 
 	VValue GetValue(uint32 Index) const
@@ -51,7 +52,7 @@ struct VNameValueMap
 		return GetValue(Index).StaticCast<CellType>();
 	}
 
-	void AddValue(FAllocationContext Context, VArray& Name, VValue Value)
+	void AddValue(FAllocationContext Context, VUniqueString& Name, VValue Value)
 	{
 		NameAndValues->AddValue(Context, VValue(Name));
 		NameAndValues->AddValue(Context, Value);

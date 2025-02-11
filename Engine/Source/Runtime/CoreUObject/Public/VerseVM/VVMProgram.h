@@ -20,9 +20,9 @@ struct VProgram : VCell
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
 	uint32 NumPackages() const { return PackageMap.Num(); }
-	const VArray& GetPackageName(uint32 Index) const { return PackageMap.GetName(Index); }
+	const VUniqueString& GetPackageName(uint32 Index) const { return PackageMap.GetName(Index); }
 	VPackage& GetPackage(uint32 Index) const { return PackageMap.GetCell<VPackage>(Index); }
-	COREUOBJECT_API void AddPackage(FAllocationContext Context, VArray& Name, VPackage& Package, bool bRegisterUsedTypes);
+	COREUOBJECT_API void AddPackage(FAllocationContext Context, VUniqueString& Name, VPackage& Package, bool bRegisterUsedTypes);
 	COREUOBJECT_API void RemovePackage(FUtf8StringView VersePackageName);
 	VPackage* LookupPackage(FUtf8StringView VersePackageName) const { return PackageMap.LookupCell<VPackage>(VersePackageName); }
 

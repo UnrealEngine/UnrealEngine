@@ -25,7 +25,7 @@ namespace Verse
 DEFINE_DERIVED_VCPPCLASSINFO(VPackage);
 TGlobalTrivialEmergentTypePtr<&VPackage::StaticCppClassInfo> VPackage::GlobalTrivialEmergentType;
 
-VPackage::VPackage(FAllocationContext Context, VArray* InName, VArray* InRootPath, uint32 Capacity)
+VPackage::VPackage(FAllocationContext Context, VUniqueString* InName, VUniqueString* InRootPath, uint32 Capacity)
 	: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 	, Name(Context, InName)
 	, RootPath(Context, InRootPath)
@@ -41,8 +41,6 @@ VPackage::~VPackage()
 void VPackage::RecordCells(FAllocationContext Context)
 {
 	Context.RecordCell(this);
-	Context.RecordCell(Name.Get());
-	Context.RecordCell(RootPath.Get());
 	Context.RecordCell(Definitions.NameAndValues.Get());
 }
 

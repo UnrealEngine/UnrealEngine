@@ -156,9 +156,6 @@ struct VClass : VNamedType
 	bool IsNativeStruct() const { return IsNativeRepresentation() && IsStruct(); }
 	bool IsInterface() const { return GetKind() == EKind::Interface; }
 
-	// Fetches the class name from the full class name
-	COREUOBJECT_API FUtf8StringView ExtractClassName() const;
-
 	/// Allocates a new `VValueObject` that has enough space to accomodate the entries in the archetype.
 	COREUOBJECT_API VValueObject& NewVObject(FAllocationContext Context, VArchetype& InArchetype);
 
@@ -180,9 +177,9 @@ struct VClass : VNamedType
 
 	/// Returns the constructor for the class - this is the "unflattened" constructor that can contain nested calls to other
 	/// constructor functions within its entries.
-	COREUOBJECT_API VArchetype& GetArchetype() const;
+	VArchetype& GetArchetype() const;
 
-	COREUOBJECT_API VFunction& GetConstructor() const;
+	VFunction& GetConstructor() const;
 
 	/**
 	   Creates a new class.
@@ -235,9 +232,6 @@ private:
 		VProcedure& InConstructor);
 
 	COREUOBJECT_API VClass(FAllocationContext Context, uint32 NumInherited);
-
-	/// Append to `Entries` those elements of `Base` which are not already overridden, indicated by `Fields`.
-	COREUOBJECT_API static void Extend(TSet<VUniqueString*>& Fields, TArray<VArchetype::VEntry>& Entries, const VArchetype& Base);
 
 	/// Walks a chain of archetypes recursively, calling FieldCallbackProc for each entry.
 	/// BaseIndex is added to the entry indices passed to FieldCallbackProc; initial callers probably just want 0.

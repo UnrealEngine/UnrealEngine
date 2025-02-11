@@ -10,23 +10,19 @@
 #include "VVMContext.h"
 #include "VVMCppClassInfo.h"
 #include "VVMHeap.h"
-#include "VVMUnreachable.h"
 
 #include <atomic>
-#include <type_traits>
 
 namespace Verse
 {
 enum class ECompares : uint8;
 enum class EValueStringFormat;
 struct FAbstractVisitor;
-struct FAccessContext;
-struct FMarkStack;
 struct FMarkStackVisitor;
-struct VCppClassInfo;
 struct VEmergentType;
 struct FOpResult;
 
+/// An object managed by the Verse GC. Represents both Verse VM-internal data structures and user-facing values.
 struct VCell
 {
 	// If set in GCData, means that this object has an object in the libpas verse_heap client_data for the verse_heap_page_header

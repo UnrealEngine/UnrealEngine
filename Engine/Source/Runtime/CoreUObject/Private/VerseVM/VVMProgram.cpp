@@ -15,7 +15,7 @@ namespace Verse
 DEFINE_DERIVED_VCPPCLASSINFO(VProgram);
 TGlobalTrivialEmergentTypePtr<&VProgram::StaticCppClassInfo> VProgram::GlobalTrivialEmergentType;
 
-void VProgram::AddPackage(FAllocationContext Context, VArray& Name, VPackage& Package, bool bRegisterUsedTypes)
+void VProgram::AddPackage(FAllocationContext Context, VUniqueString& Name, VPackage& Package, bool bRegisterUsedTypes)
 {
 	PackageMap.AddValue(Context, Name, VValue(Package));
 
@@ -92,7 +92,7 @@ void VProgram::AddImport(FAllocationContext Context, VNamedType& TypeWithImport)
 	ImportMap->Add(Context, VValue(TypeWithImport.GetUETypeChecked<UField>()), VValue(TypeWithImport));
 }
 
-Verse::VNamedType* VProgram::LookupImport(FAllocationContext Context, UField* ImportedType) const
+VNamedType* VProgram::LookupImport(FAllocationContext Context, UField* ImportedType) const
 {
 	if (!ImportMap)
 	{

@@ -40,13 +40,13 @@ struct VPackage : VCell
 
 	TOptional<FVersionedDigest> DigestVariants[2]; // One for each variant
 
-	VArray& GetName() const { return *Name; }
-	VArray& GetRootPath() const { return *RootPath; }
+	VUniqueString& GetName() const { return *Name; }
+	VUniqueString& GetRootPath() const { return *RootPath; }
 
 	uint32 NumDefinitions() const { return Definitions.Num(); }
-	const VArray& GetDefinitionName(uint32 Index) const { return Definitions.GetName(Index); }
+	VUniqueString& GetDefinitionName(uint32 Index) const { return Definitions.GetName(Index); }
 	VValue GetDefinition(uint32 Index) const { return Definitions.GetValue(Index).Follow(); }
-	void AddDefinition(FAllocationContext Context, VArray& Path, VValue Definition) { Definitions.AddValue(Context, Path, Definition); }
+	void AddDefinition(FAllocationContext Context, VUniqueString& Path, VValue Definition) { Definitions.AddValue(Context, Path, Definition); }
 	VValue LookupDefinition(FUtf8StringView Path) const { return Definitions.Lookup(Path); }
 	template <typename CellType>
 	CellType* LookupDefinition(FUtf8StringView Path) const { return Definitions.LookupCell<CellType>(Path); }
@@ -65,7 +65,7 @@ struct VPackage : VCell
 	COREUOBJECT_API void ApplyRedirects();
 	COREUOBJECT_API void ResetRedirects();
 
-	static VPackage& New(FAllocationContext Context, VArray& Name, VArray& RootPath, uint32 Capacity)
+	static VPackage& New(FAllocationContext Context, VUniqueString& Name, VUniqueString& RootPath, uint32 Capacity)
 	{
 		return *new (Context.Allocate(FHeap::DestructorAndCensusSpace, sizeof(VPackage))) VPackage(Context, &Name, &RootPath, Capacity);
 	}
@@ -78,11 +78,11 @@ struct VPackage : VCell
 private:
 	friend struct VIntrinsics;
 
-	COREUOBJECT_API VPackage(FAllocationContext Context, VArray* InName, VArray* InRootPath, uint32 Capacity);
+	COREUOBJECT_API VPackage(FAllocationContext Context, VUniqueString* InName, VUniqueString* InRootPath, uint32 Capacity);
 	~VPackage();
 
-	TWriteBarrier<VArray> Name;
-	TWriteBarrier<VArray> RootPath;
+	TWriteBarrier<VUniqueString> Name;
+	TWriteBarrier<VUniqueString> RootPath;
 
 	VNameValueMap Definitions;
 
