@@ -11,7 +11,7 @@
 #include <copyfile.h>
 #endif
 
-#define UBA_USE_WRITE_THROUGH 0
+#define UBA_USE_SPARSE_FILE 0
 
 namespace uba
 {
@@ -75,10 +75,6 @@ namespace uba
 		}
 		#endif
 
-		#if UBA_USE_WRITE_THROUGH
-		flagsAndAttributes |= FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH;
-		#endif
-
 		u32 createDisp = CREATE_ALWAYS;
 		u32 dwDesiredAccess = GENERIC_WRITE | DELETE;
 		if (allowRead)
@@ -118,20 +114,37 @@ namespace uba
 		if (!SetDeleteOnClose(m_logger, m_fileName, m_fileHandle, true))
 			return false;
 
-		if (flagsAndAttributes & FILE_FLAG_OVERLAPPED)
+		if (fileSize != ~u64(0))
 		{
-			if (fileSize != ~u64(0))
+			u64 allocSize = m_size;
+			if ((m_flagsAndAttributes & FILE_FLAG_NO_BUFFERING) != 0)
+				allocSize = AlignUp(fileSize, 4*1024);
+
+			if ((m_flagsAndAttributes & FILE_FLAG_OVERLAPPED) != 0)
+				(u64&)m_fileHandle |= OverlappedIoFlag;
+
+			#if UBA_USE_SPARSE_FILE
 			{
+				HANDLE handle = asHANDLE(m_fileHandle);
 				DWORD dwTemp;
-				if (!::DeviceIoControl(asHANDLE(m_fileHandle), FSCTL_SET_SPARSE, NULL, 0, NULL, 0, &dwTemp, NULL))
+				if (!::DeviceIoControl(handle, FSCTL_SET_SPARSE, NULL, 0, NULL, 0, &dwTemp, NULL))
 				{
 					DWORD lastError = GetLastError();
 					if (lastError != ERROR_INVALID_FUNCTION) // Some file systems don't support this
 						return m_logger.Error(TC("Failed to make file %s sparse (%s)"), realFileName, LastErrorToText(lastError).data);
 				}
-				SetEndOfFile(m_logger, realFileName, m_fileHandle, fileSize);
+
+				if (!SetEndOfFile(m_logger, realFileName, m_fileHandle, allocSize))
+					return false;
 			}
-			(u64&)m_fileHandle |= OverlappedIoFlag;
+			#else
+			{
+				FILE_ALLOCATION_INFO info;
+				info.AllocationSize = ToLargeInteger(allocSize);
+				if (!::SetFileInformationByHandle(asHANDLE(m_fileHandle), FileAllocationInfo, &info, sizeof(info)))
+					return m_logger.Error(TC("SetFileInformationByHandle (FileDispositionInfo) failed on %llu %s (%s)"), uintptr_t(m_fileHandle), m_fileName, LastErrorToText().data);
+			}
+			#endif
 		}
 #endif
 		m_isWrite = true;
@@ -170,51 +183,50 @@ namespace uba
 		return InternalClose(true, lastWriteTime);
 	}
 
-	bool FileAccessor::Write(const void* data, u64 dataLen, u64 offset)
+	bool FileAccessor::Write(const void* data, u64 dataLen, u64 offset, bool lastWrite)
 	{
 		auto& stats = KernelStats::GetCurrent();
 		ExtendedTimerScope ts(stats.writeFile);
 
 		if (!m_isWrite)
-			return false;
+			return m_logger.Error(TC("File %s is not opened for write"), m_fileName);
 
 		stats.writeFile.bytes += dataLen;
 
-		#if UBA_USE_WRITE_THROUGH
-		bool useWriteThrough = true;
-		#endif
-
-
-		#if UBA_USE_WRITE_THROUGH
-		if (useWriteThrough)
+#if PLATFORM_WINDOWS
+		bool noBuffering = (m_flagsAndAttributes & FILE_FLAG_NO_BUFFERING) != 0;
+		if (noBuffering)
 		{
-			if (m_writeThroughBufferPos)
+			if (m_writeThroughBufferSize)
 			{
+				if (offset != m_writeThroughBufferPos)
+					return m_logger.Error(TC("NoBuffering require file to be written sequentially or at 4k sizes (%s)"), m_fileName);
+
 				UBA_ASSERT(!((u64)m_fileHandle & OverlappedIoFlag) || !offset);
-				u64 toWrite = Min(WriteUnit - m_writeThroughBufferPos, dataLen);
-				memcpy(m_writeThroughBuffer + m_writeThroughBufferPos, data, toWrite);
-				m_writeThroughBufferPos += u32(toWrite);
+				u64 toWrite = Min(WriteUnit - m_writeThroughBufferSize, dataLen);
+				memcpy(m_writeThroughBuffer + m_writeThroughBufferSize, data, toWrite);
+				m_writeThroughBufferSize += u32(toWrite);
 				dataLen -= toWrite;
 				data = (const u8*)data + toWrite;
-				if (m_writeThroughBufferPos < WriteUnit)
+				if (m_writeThroughBufferSize < WriteUnit)
 					return true;
-				m_writeThroughBufferPos = 0;
+				m_writeThroughBufferSize = 0;
 				if (!Write(m_writeThroughBuffer, WriteUnit, 0))
 					return false;
 			}
 		}
-		#endif
 
-#if PLATFORM_WINDOWS
 		if ((u64)m_fileHandle & OverlappedIoFlag)
 		{
 			constexpr u64 BlockSize = 1024 * 1024;
-			constexpr u64 BlockCount = 256;
+			constexpr u64 BlockCount = 32;
 			OVERLAPPED ol[BlockCount];
 			Event ev[BlockCount];
+			u64 writeOffset = offset;
 			u64 writeLeft = dataLen;
 			u8* pos = (u8*)data;
 			u64 i = 0;
+			u8 tailBuffer[WriteUnit];
 
 			auto WaitAndCheckError = [&](u64 index)
 				{
@@ -228,23 +240,43 @@ namespace uba
 
 			auto eg = MakeGuard([&]()
 				{
-					u64 index = i % BlockCount;
-					if (i > BlockCount)
-						for (u64 j = index; j != BlockCount; ++j)
-							if (!WaitAndCheckError(j))
-								return false;
-					for (u64 j = 0; j != index; ++j)
+					for (u64 j=0, e=Min(i, BlockCount); j!=e; ++j)
 						if (!WaitAndCheckError(j))
 							return false;
 					return true;
 				});
+
+
+			#if 0//UBA_USE_SPARSE_FILE
+			u8 experiment[WriteUnit];
+			if (m_writeThroughBufferPos == 0 && lastWrite && dataLen > WriteUnit*4)
+			{
+				u64 lastOffset = (dataLen / WriteUnit) * WriteUnit - WriteUnit;
+				if (lastOffset)
+				{
+					ev[0].Create(true);
+					ol[0] = {};
+					ol[0].hEvent = ev[0].GetHandle();
+					ol[0].Offset = ToLow(lastOffset);
+					ol[0].OffsetHigh = ToHigh(lastOffset);
+					if (!::WriteFile(asHANDLE(m_fileHandle), experiment, WriteUnit, NULL, ol))
+					{
+						u32 lastError = GetLastError();
+						if (lastError != ERROR_IO_PENDING)
+							return m_logger.Error(L"FAILED!: %s", LastErrorToText(lastError).data);
+					}
+					if (!WaitAndCheckError(0))
+						return false;
+				}
+			}
+			#endif
 
 			while (writeLeft)
 			{
 				u64 index = i % BlockCount;
 
 				if (i < BlockCount)
-					ev[i].Create(false);
+					ev[i].Create(true);
 				else
 				{
 					if (!WaitAndCheckError(index))
@@ -254,31 +286,36 @@ namespace uba
 				u64 toWrite = Min(writeLeft, BlockSize);
 				u64 toActuallyWrite = toWrite;
 
-				#if UBA_USE_WRITE_THROUGH
-				UBA_ASSERT(!m_writeThroughBufferPos);
-				if (useWriteThrough)
+				if (noBuffering && toWrite < BlockSize)
 				{
-					if (toWrite < BlockSize)
+					toActuallyWrite = (toWrite / WriteUnit) * WriteUnit;
+					if (!toActuallyWrite)
 					{
-						toActuallyWrite = (toWrite / WriteUnit) * WriteUnit;
-						if (!toActuallyWrite)
+						if (lastWrite)
+						{
+							memcpy(tailBuffer, pos, toWrite);
+							pos = tailBuffer;
+							toActuallyWrite = WriteUnit;
+							m_writeThroughBufferSize = 0;
+						}
+						else
 						{
 							if (!m_writeThroughBuffer)
 								m_writeThroughBuffer = new u8[WriteUnit];
 							memcpy(m_writeThroughBuffer, pos, toWrite);
-							m_writeThroughBufferPos = u32(toWrite);
+							m_writeThroughBufferSize = u32(toWrite);
 							break;
 						}
-						else
-							toWrite = toActuallyWrite;
 					}
+					else
+						toWrite = toActuallyWrite;
 				}
-				#endif
 
 				ol[index] = {};
 				ol[index].hEvent = ev[index].GetHandle();
-				ol[index].Offset = ToLow(offset + i * BlockSize);
-				ol[index].OffsetHigh = ToHigh(offset + i * BlockSize);
+				ol[index].Offset = ToLow(writeOffset);
+				ol[index].OffsetHigh = ToHigh(writeOffset);
+				ev[index].Reset();
 
 				if (!::WriteFile(asHANDLE(m_fileHandle), pos, u32(toActuallyWrite), NULL, ol + index))
 				{
@@ -287,18 +324,17 @@ namespace uba
 						return m_logger.Error(L"FAILED!: %s", LastErrorToText(lastError).data);
 				}
 				++i;
+				writeOffset += toActuallyWrite;
 				pos += toWrite;
 				writeLeft -= toWrite;
 			}
 
 			if (!eg.Execute())
 				return false;
+
+			m_writeThroughBufferPos = u64(pos - (const u8*)data);
 			return true;
 		}
-
-		#if UBA_USE_WRITE_THROUGH
-		UBA_ASSERT(!useWriteThrough || (GetFilePointer(m_logger, m_fileHandle) % WriteUnit) == 0);
-		#endif
 #endif
 
 		u64 writeLeft = dataLen;
@@ -308,30 +344,10 @@ namespace uba
 			u32 toWrite = u32(Min(writeLeft, 256llu * 1024 * 1024));
 			u32 toActuallyWrite = toWrite;
 
-			#if UBA_USE_WRITE_THROUGH
-			UBA_ASSERT(!m_writeThroughBufferPos);
-			if (useWriteThrough)
-			{
-				toActuallyWrite = (toWrite / WriteUnit) * WriteUnit;
-				if (!toActuallyWrite)
-				{
-					if (!m_writeThroughBuffer)
-						m_writeThroughBuffer = new u8[WriteUnit];
-					memcpy(m_writeThroughBuffer, pos, toWrite);
-					m_writeThroughBufferPos = toWrite;
-					return true;
-				}
-			}
-			#endif
-
 #if PLATFORM_WINDOWS
 			DWORD written;
 			if (!::WriteFile(asHANDLE(m_fileHandle), pos, toActuallyWrite, &written, NULL))
 			{
-				#if UBA_USE_WRITE_THROUGH
-				UBA_ASSERT(!useWriteThrough || (u64(pos) % WriteUnit) == 0);
-				#endif
-
 				DWORD lastError = GetLastError();
 				m_logger.Error(TC("ERROR writing file %s writing %u bytes (%llu bytes written out of %llu. FilePos: %llu) (%s)"), m_fileName, toActuallyWrite, (dataLen - writeLeft), dataLen, GetFilePointer(m_logger, m_fileHandle), LastErrorToText(lastError).data);
 
@@ -400,27 +416,6 @@ namespace uba
 
 	bool FileAccessor::InternalClose(bool success, u64* lastWriteTime)
 	{
-#if UBA_USE_WRITE_THROUGH
-		if (m_writeThroughBufferPos)
-		{
-			u32 bufferPos = m_writeThroughBufferPos;
-			m_writeThroughBufferPos = 0;
-
-			u64 pos = GetFilePointer(m_logger, m_fileHandle);
-			if (pos == ~0ull)
-				return false;
-			if (!Write(m_writeThroughBuffer, WriteUnit))
-				return false;
-			if (!SetEndOfFile(m_logger, m_fileName, m_fileHandle, pos + bufferPos))
-				return false;
-		}
-		if (m_writeThroughBuffer)
-		{
-			delete[] m_writeThroughBuffer;
-			m_writeThroughBuffer = nullptr;
-		}
-#endif
-
 		if (m_data)
 		{
 			if (!UnmapViewOfFile(m_logger, m_data, m_size, m_fileName))
@@ -451,6 +446,25 @@ namespace uba
 
 		if (!m_isWrite)
 			return closeFile.Execute();
+
+		if (m_writeThroughBufferSize)
+		{
+			m_writeThroughBufferSize = 0;
+			if (!Write(m_writeThroughBuffer, WriteUnit, m_writeThroughBufferPos))
+				return false;
+		}
+
+		if ((m_flagsAndAttributes & FILE_FLAG_NO_BUFFERING) != 0)
+			if (!SetEndOfFile(m_logger, m_fileName, m_fileHandle, m_size))
+				return false;
+
+		if (m_writeThroughBuffer)
+		{
+			delete[] m_writeThroughBuffer;
+			m_writeThroughBuffer = nullptr;
+		}
+
+
 
 		#if !PLATFORM_WINDOWS
 		if (m_tempPath)

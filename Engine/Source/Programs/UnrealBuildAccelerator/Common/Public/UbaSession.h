@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "UbaBottleneck.h"
 #include "UbaFile.h"
 #include "UbaDirectoryTable.h"
 #include "UbaFileMapping.h"
@@ -294,6 +295,10 @@ namespace uba
 
 		GetNextProcessFunction m_getNextProcessFunction;
 		CustomServiceFunction m_customServiceFunction;
+
+		Bottleneck m_writeFilesBottleneck;
+		u64 m_writeFilesFileMapMax;
+		u64 m_writeFilesNoBufferingMin;
 
 		#if UBA_DEBUG_LOGGER
 		Logger* m_debugLogger = nullptr;

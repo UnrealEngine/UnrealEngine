@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaSession.h"
-#include "UbaBottleneck.h"
 #include "UbaCompressedObjFileHeader.h"
 #include "UbaConfig.h"
 #include "UbaFileAccessor.h"
@@ -14,6 +13,7 @@
 #include "UbaProtocol.h"
 #include "UbaStorageUtils.h"
 #include "UbaWorkManager.h"
+#include <span>
 
 #if PLATFORM_WINDOWS
 #include "UbaWinBinDependencyParser.h"
@@ -231,6 +231,10 @@ namespace uba
 		table.GetValueAsBool(extractObjFilesSymbols, TC("ExtractObjFilesSymbols"));
 		table.GetValueAsBool(useFakeVolumeSerial, TC("UseFakeVolumeSerial"));
 		table.GetValueAsU32(traceReserveSizeMb, TC("TraceReserveSizeMb"));
+		table.GetValueAsU32(writeFilesBottleneck, TC("WriteFilesBottleneck"));
+		table.GetValueAsU32(writeFilesFileMapMaxMb, TC("WriteFilesFileMapMaxMB"));
+		table.GetValueAsU32(writeFilesNoBufferingMinMb, TC("WriteFilesNoBufferingMinMB"));
+
 	}
 
 	void Session::AddEnvironmentVariableNoLock(const tchar* key, const tchar* value)
@@ -1109,6 +1113,9 @@ namespace uba
 	,	m_fileMappingBuffer(m_logger, workManager)
 	,	m_processCommunicationAllocator(m_logger, TC("CommunicationAllocator"))
 	,	m_trace(info.logWriter)
+	,	m_writeFilesBottleneck(info.writeFilesBottleneck)
+	,	m_writeFilesFileMapMax(u64(info.writeFilesFileMapMaxMb)*1024*1024)
+	,	m_writeFilesNoBufferingMin(u64(info.writeFilesNoBufferingMinMb)*1024*1024)
 	{
 		if (info.useUniqueId)
 		{
@@ -2577,6 +2584,8 @@ namespace uba
 
 	bool Session::WriteFilesToDisk(ProcessImpl& process, WrittenFile** files, u32 fileCount)
 	{
+		if (!fileCount)
+			return true;
 
 		auto writeFile = [&](WrittenFile& file)
 		{
@@ -2647,19 +2656,6 @@ namespace uba
 				}
 #endif
 
-				// This is to kill I/O when writing lots of pdb/dlls in parallel
-				#if PLATFORM_WINDOWS
-				constexpr u32 bottleneckMax = 32;
-				bool shouldBottleneck = false;//useOverlap;
-				static Bottleneck bottleneck(bottleneckMax);
-				auto bng = MakeGuard([&]() { if (shouldBottleneck) bottleneck.Leave(); });
-				#endif
-
-				#if PLATFORM_WINDOWS
-				shouldBottleneck = true;
-				bottleneck.Enter();
-				#endif
-
 				u64 fileSize = file.mappingWritten;
 				u8* mem = MapViewOfFile(m_logger, file.mappingHandle, FILE_MAP_READ, 0, fileSize);
 				if (!mem)
@@ -2699,17 +2695,15 @@ namespace uba
 					}
 					else
 					{
-
 						// Seems like best combo (for windows at least) is to use writes with overlap and max 16 at the same time.
 						// On one machine we get twice as fast without overlap if no bottleneck. On another machine (ntfs compression on) we get twice as slow without overlap
 						// Both machines behaves well with overlap AND bottleneck. Both machine are 128 logical core thread rippers.
-						bool useFileMapForWrite = fileSize > 0; // ::CreateFileMappingW does not work for zero-length files
-						bool useOverlap = false;//fileSize > 8 * 1024 * 1024;
-
+						bool useFileMapForWrite = fileSize && fileSize <= m_writeFilesFileMapMax; // ::CreateFileMappingW does not work for zero-length files
+						bool useOverlap = !useFileMapForWrite && fileSize >= m_writeFilesNoBufferingMin;//fileSize > 2*1024*1024;
 
 						u32 attributes = DefaultAttributes();
 						if (useOverlap)
-							attributes |= FILE_FLAG_OVERLAPPED;
+							attributes |= (FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING);
 
 						if (useFileMapForWrite)
 						{
@@ -2721,14 +2715,7 @@ namespace uba
 						{
 							if (!destinationFile.CreateWrite(false, attributes, fileSize, m_tempPath.data))
 								return false;
-
-							#if PLATFORM_WINDOWS
-							//shouldBottleneck = fileSize > 64 * 1024 * 1024;
-							//if (shouldBottleneck)
-							//	bottleneck.Enter();
-							#endif
-
-							if (!destinationFile.Write(mem, fileSize))
+							if (!destinationFile.Write(mem, fileSize, 0, true))
 								return false;
 						}
 					}
@@ -2789,28 +2776,19 @@ namespace uba
 			return true;
 		};
 
-		for (u32 i=0; i!=fileCount; ++i)
-			if (!writeFile(*files[i]))
-				return false;
-		/*
-		Event events[32];
-		UBA_ASSERT(fileCount < 32);
+		// This is to not kill I/O when writing lots of pdb/dlls in parallel
+		#if PLATFORM_WINDOWS
+		BottleneckScope scope(m_writeFilesBottleneck);
+		#endif
 
-
-		for (u32 i=0; i!=fileCount; ++i)
-		{
-			events[i].Create(true);
-
-			m_workManager->AddWork([&, ii = i]()
-				{
-					writeFile(*files[ii]);
-					events[ii].Set();
-				}, 1, TC(""));
-		}
-		for (u32 i=0; i!=fileCount; ++i)
-			events[i].IsSet();
-		*/
-		return true;
+		Atomic<bool> success = true;
+		auto span = std::span(files, fileCount);
+		m_workManager->ParallelFor(fileCount - 1, span, [&](auto& it)
+			{
+				if (!writeFile(**it))
+					success = false;
+			});
+		return success;
 	}
 
 	bool Session::AllocFailed(Process& process, const tchar* allocType, u32 error)

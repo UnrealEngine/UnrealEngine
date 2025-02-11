@@ -7,51 +7,71 @@
 
 namespace uba
 {
+	struct BottleneckTicket
+	{
+		Event ev;
+		BottleneckTicket* next = nullptr;
+	};
 
 	struct Bottleneck
 	{
-		Bottleneck(u32 mc) : m_underMax(true), m_activeCount(0), m_maxCount(mc) {}
+		Bottleneck(u32 mc) : m_maxCount(mc) {}
 
-		void Enter()
+		void Enter(BottleneckTicket& ticket)
 		{
 			SCOPED_WRITE_LOCK(m_lock, lock);
-			while (true)
+			if (m_activeCount < m_maxCount)
 			{
-				if (m_activeCount < m_maxCount)
-				{
-					++m_activeCount;
-					if (m_activeCount == m_maxCount)
-						m_underMax.Reset();
-					break;
-				}
-
-				lock.Leave();
-				m_underMax.IsSet();
-				lock.Enter();
+				UBA_ASSERT(!m_first);
+				++m_activeCount;
+				return;
 			}
+
+			if (!m_first)
+				m_first = &ticket;
+			else
+				m_last->next = &ticket;
+			m_last = &ticket;
+
+			if (!ticket.ev.IsCreated())
+				ticket.ev.Create(true);
+
+			lock.Leave();
+
+			ticket.ev.IsSet();
 		}
 
-		void Leave()
+		void Leave(BottleneckTicket& ticket)
 		{
 			SCOPED_WRITE_LOCK(m_lock, lock);
-			if (m_activeCount == m_maxCount)
-				m_underMax.Set();
-			--m_activeCount;
+			BottleneckTicket* first = m_first;
+			if (!first)
+			{
+				UBA_ASSERT(m_activeCount > 0);
+				--m_activeCount;
+				return;
+			}
+			m_first = first->next;
+			if (!m_first)
+				m_last = nullptr;
+			first->ev.Set();
 		}
 
 	private:
 		ReaderWriterLock m_lock;
-		Event m_underMax;
-		u32 m_activeCount;
+		BottleneckTicket* m_first = nullptr;
+		BottleneckTicket* m_last = nullptr;
+		u32 m_activeCount = 0;
 		u32 m_maxCount;
 	};
 
 	struct BottleneckScope
 	{
-		BottleneckScope(Bottleneck& b) : bottleneck(b) { b.Enter(); }
-		~BottleneckScope() { bottleneck.Leave(); }
+		BottleneckScope(Bottleneck& b) : bottleneck(b) { b.Enter(ticket); }
+		~BottleneckScope() { bottleneck.Leave(ticket); }
 
 		Bottleneck& bottleneck;
+		BottleneckTicket ticket;
 	};
 
 }

@@ -18,7 +18,7 @@ namespace uba
 		bool CreateMemoryWrite(bool allowRead = false, u32 flagsAndAttributes = DefaultAttributes(), u64 size = 0, const tchar* tempPath = nullptr);
 		bool Close(u64* lastWriteTime = nullptr);
 
-		bool Write(const void* data, u64 dataLen, u64 offset = 0);
+		bool Write(const void* data, u64 dataLen, u64 offset = 0, bool lastWrite = false);
 
 		bool OpenRead();
 		bool OpenMemoryRead(u64 offset = 0, bool errorOnFail = true);
@@ -48,7 +48,8 @@ namespace uba
 		u32 m_tempFileIndex = 0;
 		#endif
 
-		u32 m_writeThroughBufferPos = 0;
+		u32 m_writeThroughBufferSize = 0;
 		u8* m_writeThroughBuffer = nullptr;
+		u64 m_writeThroughBufferPos = 0;
 	};
 }
