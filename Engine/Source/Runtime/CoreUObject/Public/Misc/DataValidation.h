@@ -76,6 +76,11 @@ public:
 		return ValidationUsecase;
 	}
 	
+	/**
+	 * Other objects associated with the asset being validated. 
+	 * e.g. if the asset being validated is a world, these may be actors within that world's PersistentLevel with external packages.
+	 * May also be actors in a streamed in sublevel which are stored in external packages.
+	 */
 	TConstArrayView<FAssetData> GetAssociatedExternalObjects() const
 	{
 		return AssociatedExternalObjects;
