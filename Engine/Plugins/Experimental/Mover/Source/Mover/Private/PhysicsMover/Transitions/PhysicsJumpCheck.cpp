@@ -67,7 +67,7 @@ void UPhysicsJumpCheck::Trigger_Implementation(const FSimulationTickParams& Para
 				GroundParticle = UPhysicsMovementUtils::GetRigidParticleHandleFromHitResult(HitResult);
 			}
 
-			if (CharacterParticle && GroundParticle)
+			if (GroundParticle && GroundParticle->IsDynamic() && CharacterParticle)
 			{
 				const Chaos::FVec3 Impulse = -FractionalGroundReactionImpulse * CharacterParticle->M() * JumpUpwardsSpeed * MoverComp->GetUpDirection();
 				Private::ApplyImpulse(GroundParticle, Impulse, HitResult.ImpactPoint);
