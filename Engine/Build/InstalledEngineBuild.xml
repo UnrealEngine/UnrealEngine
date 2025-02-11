@@ -187,6 +187,9 @@
 
 	<Property Name="MacArchitectureArg" Value="-architecture=arm64+x64" />
 
+	<!-- Option to include source code docs in the resulting installed engine build -->
+	<Option Name="IncludeDocs" Restrict="true|false" DefaultValue="true" Description="Include the source code docs in the resulting installed engine build"/>
+
 	<!-- Base editor and tools for compile on Windows -->
 	<Agent Name="Editor Win64" Type="Win64_Licensee">
 		<Node Name="Update Version Files">
