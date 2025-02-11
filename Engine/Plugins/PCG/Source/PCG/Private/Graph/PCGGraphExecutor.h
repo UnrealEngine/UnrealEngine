@@ -212,7 +212,7 @@ private:
 	void PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTask, bool bIsDone);
 	bool ProcessScheduledTasks();
 	void ExecuteTasksEnded();
-	bool ExecuteScheduling(double EndTime, TSharedPtr<FPCGGraphActiveTask>* OutMainThreadTask = nullptr, bool bForceCheckSleepingTasks = false);
+	bool ExecuteScheduling(double EndTime, TSharedPtr<FPCGGraphActiveTask>* OutMainThreadTask = nullptr, bool bForceCheckPausedTasks = false);
 
 	TSet<UPCGComponent*> Cancel(TFunctionRef<bool(TWeakObjectPtr<UPCGComponent>)> CancelFilter);
 	void ClearAllTasks();
@@ -302,8 +302,8 @@ private:
 	TArray<FPCGGraphTask> ReadyTasks;
 	TArray<TSharedPtr<FPCGGraphActiveTask>> ActiveTasks;
 	TArray<TSharedPtr<FPCGGraphActiveTask>> ActiveTasksGameThreadOnly;
-	TArray<TSharedPtr<FPCGGraphActiveTask>> SleepingTasks;
-	bool bNeedToCheckSleepingTasks = false;
+	TArray<TSharedPtr<FPCGGraphActiveTask>> PausedTasks;
+	bool bNeedToCheckPausedTasks = false;
 
 	/** Lock level 3 */
 	FPCGLock CollectGCReferenceTasksLock;
