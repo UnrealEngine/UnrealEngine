@@ -28,7 +28,7 @@ void MainVS(
 	// Compute UV from vertex ID and rectangle layout
 	float2 UnoverscannedUV = float2(VertexId % (GridDimensions.x + 1), VertexId / (GridDimensions.x + 1)) / float2(GridDimensions) + 0.5 * PixelToUV;
 	float2 ViewportUV = ToOverscannedSpace(UnoverscannedUV);
-	float2 DisplacedUV = ToOverscannedSpace(UnoverscannedUV + UndisplacementMap.SampleLevel(UndisplacementMapSampler, UnoverscannedUV, 0));
+	float2 DisplacedUV = ToOverscannedSpace(UnoverscannedUV + UndisplacementMap.SampleLevel(UndisplacementMapSampler, UnoverscannedUV, 0).xy);
 	
 	// Write the original position in original and overscanned space to the texture coordinate
 	OutTexCoord.xy = ViewportUV;
