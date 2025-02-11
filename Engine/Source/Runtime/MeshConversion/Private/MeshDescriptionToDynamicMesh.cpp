@@ -178,6 +178,7 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 
 	TriIDMap.Reset();
 	VertIDMap.Reset();
+	MeshOut.Clear();
 
 	if (!ensure(MeshIn != nullptr))
 	{
