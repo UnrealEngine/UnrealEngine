@@ -42,6 +42,7 @@ UShallowWaterRiverComponent::UShallowWaterRiverComponent(const FObjectInitialize
 
 	bIsInitialized = false;
 	bTickInitialize = false;
+	bRenderStateTickInitialize = false;
 
 	ResolutionMaxAxis = 512;
 	SourceSize = 1000;
@@ -77,10 +78,11 @@ void UShallowWaterRiverComponent::PostLoad()
 	}
 	else
 	{
+		RiverSimSystem->ReinitializeSystem();
 		RiverSimSystem->Activate();
 	}
 
-	UpdateRenderState();
+	bRenderStateTickInitialize = false;		
 }
 
 void UShallowWaterRiverComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -109,11 +111,18 @@ void UShallowWaterRiverComponent::TickComponent(float DeltaTime, ELevelTick Tick
 		// UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::TickComponent() - null Niagara sim when trying to activate. Please reset."));
 	}
 #endif
+
+	if (!bRenderStateTickInitialize)
+	{
+		UpdateRenderState();
+	}
 }
 
 void UShallowWaterRiverComponent::BeginPlay()
 {
 	Super::BeginPlay();
+
+	bRenderStateTickInitialize = false;
 
 	UpdateRenderState();
 }
@@ -145,6 +154,8 @@ void UShallowWaterRiverComponent::PostEditChangeProperty(FPropertyChangedEvent& 
 		bIsInitialized = false;
 		bTickInitialize = false;		
 	}
+
+	bRenderStateTickInitialize = false;
 
 	Rebuild();
 	UpdateRenderState();
@@ -880,7 +891,7 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 		if (!CurrWaterBody)
 		{
 			UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::UpdateRenderState() - Water Body Actor is null"));
-			continue;
+			return;
 		}
 
 		TObjectPtr<UWaterBodyRiverComponent> CurrWaterBodyComponent = Cast<UWaterBodyRiverComponent>(CurrWaterBody->GetWaterBodyComponent());
@@ -944,6 +955,10 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 			*/			
 		}
 	}
+
+	bRenderStateTickInitialize = true;
+
+	RiverSimSystem->ResetSystem();
 }
 
 void UShallowWaterRiverComponent::SetWaterMIDParameters(UMaterialInstanceDynamic* WaterMID)

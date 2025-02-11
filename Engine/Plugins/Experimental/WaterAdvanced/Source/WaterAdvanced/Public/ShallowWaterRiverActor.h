@@ -170,6 +170,7 @@ protected:
 private:
 	bool bIsInitialized;	
 	bool bTickInitialize;
+	bool bRenderStateTickInitialize;
 
 	UPROPERTY()
 	TSet <TSoftObjectPtr<AWaterBody>> AllWaterBodies;
