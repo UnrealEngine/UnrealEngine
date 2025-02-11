@@ -147,6 +147,7 @@ struct FCoreRedirectObjectName
 		 * Without this flag a Match returns true if and only if the complete string matches: LHS == RHS.
 		 * With this flag a Match returns true if and only if RHS.Contains(LHS).
 		 * This flag makes the match more expensive and should be avoided when possible.
+		 * This flag forces partial LHS matches, and will ignore the DisallowPartialLHSMatch flag when matching.
 		 */
 		CheckSubString = (1 << 2),
 		/**
@@ -154,6 +155,7 @@ struct FCoreRedirectObjectName
 		 * Without this flag a Match returns true if and only if the complete string matches: LHS == RHS.
 		 * With this flag a Match returns true if and only if RHS.StartsWith(LHS).
 		 * This flag makes the match more expensive and should be avoided when possible.
+		 * This flag forces partial LHS matches, and will ignore the DisallowPartialLHSMatch flag when matching.
 		 */
 		CheckPrefix = (1 << 3),
 		/**
@@ -161,6 +163,7 @@ struct FCoreRedirectObjectName
 		 * Without this flag a Match returns true if and only if the complete string matches: LHS == RHS.
 		 * With this flag a Match returns true if and only if RHS.EndsWith(LHS).
 		 * This flag makes the match more expensive and should be avoided when possible.
+		 * This flag forces partial LHS matches, and will ignore the DisallowPartialLHSMatch flag when matching.
 		 */
 		CheckSuffix = (1 << 4),
 	};
@@ -168,7 +171,7 @@ struct FCoreRedirectObjectName
 	COREUOBJECT_API bool Matches(const FCoreRedirectObjectName& Other, EMatchFlags MatchFlags = EMatchFlags::None) const;
 
 	/** Returns integer of degree of match. 0 if doesn't match at all, higher integer for better matches */
-	COREUOBJECT_API int32 MatchScore(const FCoreRedirectObjectName& Other) const;
+	COREUOBJECT_API int32 MatchScore(const FCoreRedirectObjectName& Other, ECoreRedirectFlags RedirectFlags, ECoreRedirectMatchFlags MatchFlags) const;
 
 	/** Fills in any empty fields on this with the corresponding fields from Other. */
 	COREUOBJECT_API void UnionFieldsInline(const FCoreRedirectObjectName& Other);
