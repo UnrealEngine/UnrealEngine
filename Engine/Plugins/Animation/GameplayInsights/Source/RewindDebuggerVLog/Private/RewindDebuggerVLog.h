@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "CoreMinimal.h"
 #include "IRewindDebugger.h"
 #include "IRewindDebuggerExtension.h"
-#include "UObject/WeakObjectPtr.h"
 #include "VLogRenderingActor.h"
 #include "ToolMenu.h"
+
+class UFont;
 
 // Rewind debugger extension for Visual Logger support
 

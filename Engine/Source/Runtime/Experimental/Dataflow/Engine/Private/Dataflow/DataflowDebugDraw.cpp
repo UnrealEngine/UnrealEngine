@@ -3,6 +3,7 @@
 #include "Dataflow/DataflowDebugDraw.h"
 #include "Dataflow/DataflowDebugDrawComponent.h"
 #include "DynamicMesh/DynamicMesh3.h"
+#include "DynamicMeshBuilder.h"
 
 FDataflowDebugDraw::FDataflowDebugDraw(FDataflowDebugRenderSceneProxy* DebugRenderSceneProxy) :
 	DebugRenderSceneProxy(DebugRenderSceneProxy)

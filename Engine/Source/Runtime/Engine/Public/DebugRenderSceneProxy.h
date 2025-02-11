@@ -6,12 +6,17 @@
 
 #pragma once
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "CoreMinimal.h"
-#include "PrimitiveSceneProxy.h"
 #include "Materials/Material.h"
 #include "DynamicMeshBuilder.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+
+#include "PrimitiveSceneProxy.h"
 #include "SceneView.h"
 
+struct FDynamicMeshVertex;
+struct FConvexVolume;
 class APlayerController;
 class FMaterialRenderProxy;
 class FMeshElementCollector;
@@ -328,10 +333,14 @@ public:
 
 	struct FMesh
 	{
+		ENGINE_API FMesh();
+		ENGINE_API ~FMesh();
+		ENGINE_API FMesh(const FMesh& Other);
+
 		TArray<FDynamicMeshVertex> Vertices;
 		TArray <uint32> Indices;
 		FBox Box = FBox(ForceInit);
-		FColor Color;
+		FColor Color = FColor::White;
 	};
 
 	struct FCapsule

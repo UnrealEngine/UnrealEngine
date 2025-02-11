@@ -5,12 +5,14 @@
 #include "NavMesh/RecastNavMesh.h"
 
 #if UE_ENABLE_DEBUG_DRAWING
+#include "Debug/DebugDrawService.h"
+#include "DynamicMeshBuilder.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
-#include "PrimitiveDrawingUtils.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "MeshElementCollector.h"
-#include "Debug/DebugDrawService.h"
+#include "PrimitiveDrawingUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NavTestRenderingComponent)
 

@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VisualLoggerRenderingActorBase.h"
+#include "DynamicMeshBuilder.h"
 #include "LogVisualizerSettings.h"
+#include "Materials/Material.h"
 #if WITH_EDITOR
 #include "GeomTools.h"
 #endif // WITH_EDITOR

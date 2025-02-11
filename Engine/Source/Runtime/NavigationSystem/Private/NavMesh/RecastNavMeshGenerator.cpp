@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NavMesh/RecastNavMeshGenerator.h"
+
+#include "DynamicMeshBuilder.h"
 #include "AI/Navigation/NavRelevantInterface.h"
 #include "Compression/OodleDataCompression.h"
 #include "Engine/Level.h"

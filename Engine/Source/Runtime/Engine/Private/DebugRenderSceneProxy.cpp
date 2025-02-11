@@ -27,8 +27,19 @@ static TAutoConsoleVariable<float> CVarDebugRenderOverrideFarClippingPlane(
 	TEXT("Allows to override the far clipping plane for debug shapes and text (in cm), only effective if > 0.0 and if r.DebugRender.AllowFrustumCulling is enabled"),
 	ECVF_RenderThreadSafe);
 
-// FPrimitiveSceneProxy interface.
+// FDebugRenderSceneProxy::FMesh
+FDebugRenderSceneProxy::FMesh::FMesh() = default;
+FDebugRenderSceneProxy::FMesh::~FMesh() = default;
 
+FDebugRenderSceneProxy::FMesh::FMesh(const FMesh& Other)
+	: Vertices(Other.Vertices)
+	, Indices(Other.Indices)
+	, Box(Other.Box)
+	, Color(Other.Color)
+{
+}
+
+// FPrimitiveSceneProxy interface
 FDebugRenderSceneProxy::FDebugRenderSceneProxy(const UPrimitiveComponent* InComponent)
 	: FPrimitiveSceneProxy(InComponent)
 	, ViewFlagIndex(uint32(FEngineShowFlags::FindIndexByName(TEXT("Game"))))
