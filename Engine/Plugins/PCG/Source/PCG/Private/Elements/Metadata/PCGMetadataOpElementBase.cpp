@@ -381,9 +381,6 @@ FString UPCGMetadataSettingsBase::GetPinDefaultValueAsString(const FName PinLabe
 
 EPCGMetadataTypes UPCGMetadataSettingsBase::GetPinInitialDefaultValueType(const FName PinLabel) const
 {
-#if WITH_EDITOR
-	ensure(IsPinDefaultValueMetadataTypeValid(PinLabel, EPCGMetadataTypes::Double));
-#endif // WITH_EDITOR
 	return EPCGMetadataTypes::Double;
 }
 
