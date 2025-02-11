@@ -858,8 +858,8 @@ bool CompileAndProcessD3DShaderDXC(
 	const FString& EntryPointName,
 	const FShaderParameterParser& ShaderParameterParser,
 	const TCHAR* ShaderProfile,
-	ED3DShaderModel ShaderModel,
-	bool bProcessingSecondTime,
+	const ED3DShaderModel ShaderModel,
+	const bool bProcessingSecondTime,
 	FShaderCompilerOutput& Output)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(CompileAndProcessD3DShaderDXC);
@@ -1019,6 +1019,55 @@ bool CompileAndProcessD3DShaderDXC(
 					}
 					break;
 				}
+			}
+		}
+
+		// Remove unused interpolators from pixel shader 
+		// (propagated to corresponding VS from pipeline by later setting Output.bSupportsQueryingUsedAttributes and Output.UsedAttributes)
+		{
+			TRefCountPtr<ID3D12ShaderReflection> Reflector;
+			Utils->CreateReflection(&ReflBuffer, IID_PPV_ARGS(Reflector.GetInitReference()));
+
+			ShaderCompileLambdaType ShaderCompileLambda = [](
+				const FShaderCompilerInput& Input,
+				const FString& PreprocessedShaderSource,
+				const FString& EntryPointName,
+				const FShaderParameterParser& ShaderParameterParser,
+				const TCHAR* ShaderProfile,
+				const ED3DShaderModel ShaderModel,
+				const bool bProcessingSecondTime,
+				FShaderCompilerOutput& Output)
+				{
+					return CompileAndProcessD3DShaderDXC(
+						Input,
+						PreprocessedShaderSource,
+						EntryPointName,
+						ShaderParameterParser,
+						ShaderProfile,
+						ShaderModel,
+						bProcessingSecondTime,
+						Output);
+				};
+
+			bool CompileResult = false;
+			const bool RemovedUnusedInterpolatorsApplied =
+				RemoveUnusedInterpolators<ShaderCompilerType::DXC, ShaderCompileLambdaType,
+				ID3D12ShaderReflection, D3D12_SHADER_DESC, D3D12_SIGNATURE_PARAMETER_DESC>(
+					Input,
+					PreprocessedShaderSource,
+					EntryPointName,
+					ShaderParameterParser,
+					ShaderProfile,
+					ShaderModel,
+					bProcessingSecondTime,
+					CompileData,
+					Reflector,
+					ShaderCompileLambda,
+					Output,
+					CompileResult);
+			if (RemovedUnusedInterpolatorsApplied)
+			{
+				return CompileResult;
 			}
 		}
 

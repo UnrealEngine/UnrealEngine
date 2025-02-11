@@ -4,6 +4,7 @@
 
 #include "D3D12RHI.h"
 #include "RHIShaderBindingLayout.h"
+#include <functional>
 
 struct FD3DShaderCompileData
 {
@@ -580,4 +581,181 @@ inline void GenerateFinalOutput(
 			Output.AddStatistic<uint32>(TEXT("Sampler Limit"), CompileData.MaxSamplers);
 		}
 	}
+}
+
+enum class ShaderCompilerType
+{
+	FXC,
+	DXC,
+};
+
+using ShaderCompileLambdaType = std::function<bool(
+	const FShaderCompilerInput& Input,
+	const FString& PreprocessedShaderSource,
+	const FString& EntryPointName,
+	const FShaderParameterParser& ShaderParameterParser,
+	const TCHAR* ShaderProfile,
+	const ED3DShaderModel ShaderModel,
+	const bool bProcessingSecondTime,
+	FShaderCompilerOutput& Output)>;
+
+template<ShaderCompilerType LambdaPlatform, typename TShaderCompileLambdaType,
+	typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename D3D1x_SIGNATURE_PARAMETER_DESC>
+bool RemoveUnusedInterpolators(
+	const FShaderCompilerInput& Input,
+	const FString& PreprocessedShaderSource,
+	const FString& EntryPointName,
+	const FShaderParameterParser& ShaderParameterParser,
+	const TCHAR* ShaderProfile,
+	const ED3DShaderModel ShaderModel,
+	const bool bProcessingSecondTime,
+	FD3DShaderCompileData& CompileData,
+	TRefCountPtr<ID3D1xShaderReflection> Reflector,
+	TShaderCompileLambdaType ShaderCompileLambda,
+	FShaderCompilerOutput& Output,
+	bool& CompileResult)
+{
+	if (Input.Target.Frequency == SF_Pixel)
+	{
+		if (Reflector)
+		{
+			// Read the constant table description.
+			D3D1x_SHADER_DESC ShaderDesc;
+			Reflector->GetDesc(&ShaderDesc);
+
+			bool bFoundUnused = false;
+			for (uint32 Index = 0; Index < ShaderDesc.InputParameters; ++Index)
+			{
+				// VC++ horrible hack: Runtime ESP checks get confused and fail for some reason calling Reflector->GetInputParameterDesc() (because it comes from another DLL?)
+				// so "guard it" using the middle of an array; it's been confirmed NO corruption is really happening.
+				D3D1x_SIGNATURE_PARAMETER_DESC ParamDescs[3];
+				D3D1x_SIGNATURE_PARAMETER_DESC& ParamDesc = ParamDescs[1];
+				Reflector->GetInputParameterDesc(Index, &ParamDesc);
+				if (ParamDesc.SystemValueType == D3D_NAME_UNDEFINED)
+				{
+					if (ParamDesc.ReadWriteMask != 0)
+					{
+						FString SemanticName = ANSI_TO_TCHAR(ParamDesc.SemanticName);
+
+						CompileData.ShaderInputs.AddUnique(SemanticName);
+
+						// Add the number (for the case of TEXCOORD)
+						FString SemanticIndexName = FString::Printf(TEXT("%s%d"), *SemanticName, ParamDesc.SemanticIndex);
+						CompileData.ShaderInputs.AddUnique(SemanticIndexName);
+
+						// Add _centroid
+						CompileData.ShaderInputs.AddUnique(SemanticName + TEXT("_centroid"));
+						CompileData.ShaderInputs.AddUnique(SemanticIndexName + TEXT("_centroid"));
+					}
+					else
+					{
+						bFoundUnused = true;
+					}
+				}
+				else
+				{
+					// if (ParamDesc.ReadWriteMask != 0)
+					{
+						// Keep system values
+						CompileData.ShaderInputs.AddUnique(FString(ANSI_TO_TCHAR(ParamDesc.SemanticName)));
+					}
+				}
+			}
+
+			if constexpr (LambdaPlatform == ShaderCompilerType::DXC)
+			{
+				//Seems like there is bug in DXC compiler which prevents SV_Coverage semantic 
+				//from being detected as Input Parameter in the shader reflection data. 
+				//Other system interpolators are fine... 
+				//Can compile GizmoMaterial to repro the issue for example: -run=CookShadersCommandlet -targetPlatform=Windows -material=GizmoMaterial
+				//Always adding SV_Coverage as Used interpolator to mitigate this issue.
+				CompileData.ShaderInputs.AddUnique(TEXT("SV_Coverage"));
+			}
+
+			if (Input.Environment.CompilerFlags.Contains(CFLAG_ForceRemoveUnusedInterpolators) && Input.bCompilingForShaderPipeline && bFoundUnused && !bProcessingSecondTime)
+			{
+				// Rewrite the source removing the unused inputs so the bindings will match.
+				// We may need to do this more than once if unused inputs change after the removal. Ie. for complex shaders, what can happen is:
+				// pass1 detects that input A is not used, but input B and C are. Input A is removed, and we recompile (pass2). After the recompilation, we see that Input B is now also unused in pass2
+				// (it became simpler and the compiler could see through that).
+				// Since unused inputs are passed to the next stage, that will cause us to generate a vertex shader that does not output B, but our pixel shader will still be expecting B on input,
+				// as it was rewritten based on the pass1 results.
+
+				FShaderCompilerOutput OriginalOutput = Output;
+				const int kMaxReasonableAttempts = 64;
+				for (int32 Attempt = 0; Attempt < kMaxReasonableAttempts; ++Attempt)
+				{
+					TArray<FString> RemoveErrors;
+					FString ModifiedShaderSource = PreprocessedShaderSource;
+					FString ModifiedEntryPointName = Input.EntryPointName;
+					if (RemoveUnusedInputs(ModifiedShaderSource, CompileData.ShaderInputs, ModifiedEntryPointName, RemoveErrors))
+					{
+						Output = OriginalOutput;
+						
+						CompileResult = ShaderCompileLambda(Input, ModifiedShaderSource, ModifiedEntryPointName, ShaderParameterParser, ShaderProfile, ShaderModel, true, Output);
+						if (!CompileResult)
+						{
+							// if we failed to compile the shader, propagate the error up
+							return true;
+						}
+
+						// check if the ShaderInputs changed - if not, we're done here
+						if (Output.UsedAttributes.Num() == CompileData.ShaderInputs.Num())
+						{
+							Output.ModifiedShaderSource = MoveTemp(ModifiedShaderSource);
+							Output.ModifiedEntryPointName = MoveTemp(ModifiedEntryPointName);
+
+							return true;
+						}
+
+						// second pass cannot use more attributes than previously
+						if (Output.UsedAttributes.Num() > CompileData.ShaderInputs.Num())
+						{
+							UE_LOG(LogD3DShaderCompiler, Warning, TEXT("Second pass had more used attributes (%d) than first pass (%d)"), Output.UsedAttributes.Num(), CompileData.ShaderInputs.Num());
+							FShaderCompilerError NewError;
+							NewError.StrippedErrorMessage = FString::Printf(TEXT("Second pass had more used attributes (%d) than first pass (%d)"), Output.UsedAttributes.Num(), CompileData.ShaderInputs.Num());
+							Output = OriginalOutput;
+							Output.Errors.Add(NewError);
+							break;
+						}
+
+						// if we're about to run out of attempts, report
+						if (Attempt >= kMaxReasonableAttempts - 1)
+						{
+							UE_LOG(LogD3DShaderCompiler, Warning, TEXT("Unable to determine unused inputs after %d attempts (last number of used attributes: %d, previous step:%d)!"),
+								Attempt + 1,
+								Output.UsedAttributes.Num(),
+								CompileData.ShaderInputs.Num());
+							FShaderCompilerError NewError;
+							NewError.StrippedErrorMessage = FString::Printf(TEXT("Unable to determine unused inputs after %d attempts (last number of used attributes: %d, previous step:%d)!"),
+								Attempt + 1,
+								Output.UsedAttributes.Num(),
+								CompileData.ShaderInputs.Num());
+							Output = OriginalOutput;
+							Output.Errors.Add(NewError);
+							break;
+						}
+
+						CompileData.ShaderInputs = Output.UsedAttributes;
+						// go around to remove newly identified unused inputs
+					}
+					else
+					{
+						UE_LOG(LogD3DShaderCompiler, Warning, TEXT("Failed to remove unused inputs from shader: %s"), *Input.GenerateShaderName());
+						for (const FString& ErrorMessage : RemoveErrors)
+						{
+							// Add error to shader output but also make sure the error shows up on build farm by emitting a log entry
+							UE_LOG(LogD3DShaderCompiler, Warning, TEXT("%s"), *ErrorMessage);
+							FShaderCompilerError NewError;
+							NewError.StrippedErrorMessage = ErrorMessage;
+							Output.Errors.Add(NewError);
+						}
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	return false;
 }
