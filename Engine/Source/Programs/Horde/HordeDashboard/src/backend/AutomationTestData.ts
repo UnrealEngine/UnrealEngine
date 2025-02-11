@@ -1420,7 +1420,7 @@ export class TestDataHandler {
     idDates = new Map<string, Date>();
     // quantized so common CL -> lands at same time in views
     changeDates = new Map<number, Date>();
-
+    
     private filterState?: FilterState;
     private streamStatus: Map<StreamId, Map<TestId | SuiteId, Map<MetaId, TestStatus>>> = new Map();
 
