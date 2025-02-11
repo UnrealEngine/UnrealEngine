@@ -215,7 +215,7 @@ struct FDataflowRotationTypes : public FDataflowAnyType
 	GENERATED_USTRUCT_BODY()
 
 	UPROPERTY()
-	FRotator Value;
+	FRotator Value = FRotator(EForceInit::ForceInitToZero);
 };
 
 namespace UE::Dataflow
