@@ -752,8 +752,7 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 				// We can check the usage here and add the appropriate inputs too (e.g. Layer==1MA, Blend==2MA)
 				if (MaterialFunction->GetMaterialFunctionUsage() == EMaterialFunctionUsage::MaterialLayer)
 				{
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-					if (Substrate::IsSubstrateEnabled())
+					if (Substrate::IsMaterialLayeringSupportEnabled())
 					{
 						UMaterialExpression* Input = CreateNewMaterialExpression(UMaterialExpressionFunctionInput::StaticClass(), FVector2D(-800, 300), false, true);
 						if (Input)
@@ -780,7 +779,6 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 
 					}
 					else
-#endif //ENABLE_MATERIAL_LAYER_PROTOTYPE
 					{
 						UMaterialExpression* Input = CreateNewMaterialExpression(UMaterialExpressionFunctionInput::StaticClass(), FVector2D(-350, 300), false, true);
 						if (Input)
@@ -805,8 +803,7 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 				}
 				else if (MaterialFunction->GetMaterialFunctionUsage() == EMaterialFunctionUsage::MaterialLayerBlend)
 				{
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-					if (Substrate::IsSubstrateEnabled())
+					if (Substrate::IsMaterialLayeringSupportEnabled())
 					{
 						{
 							UMaterialExpression* InputBottom = CreateNewMaterialExpression(UMaterialExpressionFunctionInput::StaticClass(), FVector2D(-1100, 200), false, true);
@@ -831,10 +828,10 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 
 							if(InputTop && InputBottom && GetDefault<UEditorExperimentalSettings>()->bExampleLayersAndBlends)
 							{
-								static TObjectPtr<UMaterialFunction> DefaultBlendFunction = FindObject<UMaterialFunction>(nullptr, DEFAULT_MATERIALLAYERBLEND_PATH);
+								static TObjectPtr<UMaterialFunction> DefaultBlendFunction = FindObject<UMaterialFunction>(nullptr, DEFAULT_SUBSTRATE_MATERIALLAYERBLEND_PATH);
 								if (!DefaultBlendFunction)
 								{
-									DefaultBlendFunction = LoadObject<UMaterialFunction>(nullptr, DEFAULT_MATERIALLAYERBLEND_PATH);
+									DefaultBlendFunction = LoadObject<UMaterialFunction>(nullptr, DEFAULT_SUBSTRATE_MATERIALLAYERBLEND_PATH);
 								}
 							
 								if (DefaultBlendFunction)
@@ -911,7 +908,6 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 						}
 					}
 					else
-#endif //ENABLE_MATERIAL_LAYER_PROTOTYPE
 					{
 						// "Top layer" should be below "bottom layer" on the graph, to align with B on blend nodes
 						UMaterialExpression* InputTop = CreateNewMaterialExpression(UMaterialExpressionFunctionInput::StaticClass(), FVector2D(-300, 400), false, true);
@@ -1029,12 +1025,11 @@ void FMaterialEditor::UpdateGenerator()
 		TArray<UObject*> Objects;
 		Objects.Add(MaterialEditorInstance);
 		Generator->SetObjects(Objects);
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
+
 		if (MaterialLayersFunctionsInstance.IsValid())
 		{
 		 	MaterialLayersFunctionsInstance->SetEditorInstance(MaterialEditorInstance);
 		}
-#endif
 	}
 }
 
@@ -1797,8 +1792,7 @@ void FMaterialEditor::CreateInternalWidgets()
 		.InGenerator(Generator)
 		.InMaterialDetailsView(MaterialDetailsView);
 
-	
-	if (GBEnableMaterialLayerPrototype)
+	if(Substrate::IsMaterialLayeringSupportEnabled())
 	{
 		MaterialLayersFunctionsInstance = SNew(SMaterialLayersFunctionsInstanceWrapper)
 			.InMaterialEditorInstance(MaterialEditorInstance)
@@ -1923,12 +1917,10 @@ void FMaterialEditor::OnChangeBreadCrumbGraph(UEdGraph* InGraph)
 void FMaterialEditor::GeneratorRowsRefreshed()
 {
 	MaterialParametersOverviewWidget->Refresh();
-#if !ENABLE_MATERIAL_LAYER_PROTOTYPE
-	if (MaterialLayersFunctionsInstance)
+	if (!Substrate::IsMaterialLayeringSupportEnabled() && MaterialLayersFunctionsInstance)
 	{
 		MaterialLayersFunctionsInstance->Refresh();
 	}
-#endif
 }
 
 FName FMaterialEditor::GetToolkitFName() const
@@ -3157,11 +3149,7 @@ void FMaterialEditor::UpdateMaterialinfoList_Old()
 			int32 NumOutputs = 0;
 			// For Material Layers
 
-			if (MaterialFunction->GetMaterialFunctionUsage() == EMaterialFunctionUsage::MaterialLayer
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-			&& !Substrate::IsSubstrateEnabled()
-#endif
-			)
+			if (!Substrate::IsMaterialLayeringSupportEnabled() && MaterialFunction->GetMaterialFunctionUsage() == EMaterialFunctionUsage::MaterialLayer)
 			{
 				// Material layers must have a single MA input and output only
 				for (UMaterialExpression* Expression : MaterialFunction->GetExpressions())
@@ -3197,11 +3185,7 @@ void FMaterialEditor::UpdateMaterialinfoList_Old()
 					FailingExpression.Add(nullptr);
 				}
 			}
-			else if (MaterialFunction->GetMaterialFunctionUsage() == EMaterialFunctionUsage::MaterialLayerBlend
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-			&& !Substrate::IsSubstrateEnabled()
-#endif
-			)
+			else if (!Substrate::IsMaterialLayeringSupportEnabled() && MaterialFunction->GetMaterialFunctionUsage() == EMaterialFunctionUsage::MaterialLayerBlend)
 			{
 				// Material layer blends can have two MA inputs and single MA output only
 				for (UMaterialExpression* Expression : MaterialFunction->GetExpressions())

@@ -1092,9 +1092,8 @@ void SMaterialEditor3DPreviewViewport::PopulateViewportOverlays(TSharedRef<class
 		];
 		// clang-format on
 
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 	// only show topology widget for material instances
-	if (Cast<UMaterialInstance>(MaterialEditorPtr.Pin()->GetMaterialInterface()))
+	if (Substrate::IsMaterialLayeringSupportEnabled() && Cast<UMaterialInstance>(MaterialEditorPtr.Pin()->GetMaterialInterface()))
 	{
 		Overlay->AddSlot()
 			// clang-format off
@@ -1106,7 +1105,7 @@ void SMaterialEditor3DPreviewViewport::PopulateViewportOverlays(TSharedRef<class
 			];
 		// clang-format on
 	}
-#endif
+
 	// clang-format on
 	// add the feature level display widget
 	Overlay->AddSlot()

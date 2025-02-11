@@ -10,7 +10,7 @@
 UMaterialExpressionMaterialSample::UMaterialExpressionMaterialSample(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
+#if ENABLE_MATERIAL_SAMPLE_PROTOTYPE
 	bCollapsed = false;
 	bShowOutputNameOnPin = true;
 	Outputs.Empty();
@@ -22,7 +22,7 @@ UMaterialExpressionMaterialSample::UMaterialExpressionMaterialSample(const FObje
 }
 
 #if WITH_EDITOR 
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
+#if ENABLE_MATERIAL_SAMPLE_PROTOTYPE
 int32 UMaterialExpressionMaterialSample::DynamicCompile(FMaterialCompiler* Compiler, int32 OutputIndex, bool bCompilePreview)
 {
 	int32 Result = INDEX_NONE;
@@ -98,7 +98,7 @@ FSubstrateOperator* UMaterialExpressionMaterialSample::SubstrateGenerateMaterial
 	}
 	return nullptr;
 }
-#endif //ENABLE_MATERIAL_LAYER_PROTOTYPE
+#endif //ENABLE_MATERIAL_SAMPLE_PROTOTYPE
 
 void UMaterialExpressionMaterialSample::GetCaption(TArray<FString>& OutCaptions) const
 {

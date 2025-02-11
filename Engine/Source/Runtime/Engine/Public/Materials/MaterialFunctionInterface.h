@@ -34,9 +34,8 @@ enum class EMaterialFunctionUsage : uint8
 	MaterialLayer,
 	MaterialLayerBlend
 };
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-#define DEFAULT_MATERIALLAYERBLEND_PATH TEXT("/Engine/EngineMaterials/Blends/MLB_Horizontal")
-#endif
+
+#define DEFAULT_SUBSTRATE_MATERIALLAYERBLEND_PATH TEXT("/Engine/EngineMaterials/Blends/MLB_Horizontal")
 
 using FMFRecursionGuard = TMaterialRecursionGuard<class UMaterialFunctionInterface>;
 

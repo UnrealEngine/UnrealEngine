@@ -48,6 +48,7 @@
 #include "ThumbnailRendering/ThumbnailManager.h"
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
+#include "RenderUtils.h"
 
 #define LOCTEXT_NAMESPACE "MaterialLayerCustomization"
 
@@ -1792,7 +1793,7 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 	TSharedRef<SWidget> ThumbnailWidget = SNullWidget::NullWidget;
 	TSharedPtr<SBox> ThumbnailBox = nullptr;
 	FText MaterialName = FText::GetEmpty();
-	if (GBEnableMaterialLayerPrototype)
+	if (Substrate::IsMaterialLayeringSupportEnabled())
 	{
 		UObject* ThumbnailObject = MaterialEditorInstance->GetMaterialInterface().Get();
 		const TSharedPtr<FAssetThumbnail> AssetThumbnail = MakeShareable(new FAssetThumbnail(ThumbnailObject, ThumbnailSize, ThumbnailSize, NestedTree->GetTreeThumbnailPool()));
@@ -1808,7 +1809,7 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 				return NestedTree->RelinkLayersToParent();
 			});
 		
-		if (GBEnableMaterialLayerPrototype)
+		if (Substrate::IsMaterialLayeringSupportEnabled())
 		{
 			HeaderBox = SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
@@ -1883,7 +1884,7 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 		];
 		if (FMaterialPropertyHelpers::IsOverriddenExpression(NestedTree->GetFunctionParameter()))
 		{
-			if (GBEnableMaterialLayerPrototype)
+			if (Substrate::IsMaterialLayeringSupportEnabled())
 			{
 				FMenuBuilder DetailViewOptions( true, nullptr);
 				DetailViewOptions.AddMenuEntry(
@@ -1954,7 +1955,7 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 			}
 		}
 
-		if (!GBEnableMaterialLayerPrototype)
+		if (!Substrate::IsMaterialLayeringSupportEnabled())
 		{
 			HeaderBox->AddSlot()
 				.FillWidth(1.0f)
@@ -2015,7 +2016,7 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 
 void SMaterialLayersFunctionsInstanceWrapper::Construct(const FArguments& InArgs)
 {
-	if (GBEnableMaterialLayerPrototype)
+	if (Substrate::IsMaterialLayeringSupportEnabled())
 	{
 		NestedTree = SNew(SMaterialSubstrateTree)
 			.InMaterialEditorInstance(InArgs._InMaterialEditorInstance)

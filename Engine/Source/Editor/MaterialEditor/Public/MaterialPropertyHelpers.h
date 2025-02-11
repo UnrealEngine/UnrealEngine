@@ -10,6 +10,7 @@
 #include "Widgets/Layout/SSplitter.h"
 #include "MaterialEditor/MaterialEditorInstanceConstant.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
+#include "RenderUtils.h"
 #include "MaterialPropertyHelpers.generated.h"
 
 
@@ -114,9 +115,11 @@ public:
 
 	FLayerDragDropOp(TSharedPtr<IDraggableItem> InOwningStack)
 	{
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-		MouseCursor = EMouseCursor::GrabHandClosed;
-#endif
+		if(Substrate::IsMaterialLayeringSupportEnabled())
+		{
+			MouseCursor = EMouseCursor::GrabHandClosed;
+		}
+
 		OwningStack = InOwningStack;
 		DecoratorWidget = SNew(SBorder)
 			.BorderImage(FAppStyle::GetBrush("Graph.ConnectorFeedback.Border"))

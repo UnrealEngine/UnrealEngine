@@ -61,6 +61,7 @@
 #include "Materials/MaterialFunctionMaterialLayer.h"
 #include "Materials/MaterialFunctionMaterialLayerBlend.h"
 #include "MaterialShared.h"
+#include "RenderUtils.h"
 
 #define LOCTEXT_NAMESPACE "MaterialSubstrateTree"
 
@@ -1323,16 +1324,17 @@ void SMaterialSubstrateTree::RecursiveCreateWidgets(FRecursiveCreateWidgetsConte
 				UMaterialInterface* MaterialInterface = MaterialEditorInstance->GetMaterialInterface();
 				const FMaterialResource* MaterialResource = MaterialInterface->GetMaterialResource(ERHIFeatureLevel::SM6);
 				const FMaterialLayersFunctions* LayersFunctions = MaterialResource->GetMaterialLayers();
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-				TSharedPtr<FMaterialLayersFunctionsRuntimeGraphCache> LayerTreeCache = LayersFunctions->RuntimeGraphCache;
-				if (LayerTreeCache)
+				
+				if(Substrate::IsMaterialLayeringSupportEnabled())
 				{
-					LayerTreeCache->NodePreviewMaterials[InNodeId] = (UMaterial*)EditedMaterial;
+					TSharedPtr<FMaterialLayersFunctionsRuntimeGraphCache> LayerTreeCache = LayersFunctions->RuntimeGraphCache;
+					if (LayerTreeCache)
+					{
+						LayerTreeCache->NodePreviewMaterials[InNodeId] = (UMaterial*)EditedMaterial;
+					}
 				}
-#endif
 			}
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-			else 
+			else if(Substrate::IsMaterialLayeringSupportEnabled())
 			{
 				UMaterialInterface* MaterialInterface = MaterialEditorInstance->GetMaterialInterface();
 				const FMaterialResource* MaterialResource = MaterialInterface->GetMaterialResource(ERHIFeatureLevel::SM6);
@@ -1357,7 +1359,6 @@ void SMaterialSubstrateTree::RecursiveCreateWidgets(FRecursiveCreateWidgetsConte
 					}
 				}
 			}
-#endif
 		}
 
 		StackProperty->Children.Add(ChildProperty);
@@ -1511,8 +1512,7 @@ void SMaterialSubstrateTree::CreateGroupsWidget()
 		DeferredSearches.Empty();
 
 		// Create the hierarchy of Sorted items recursivelly following the LayerFunctions Tree
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-		if (FunctionParameterHandle)
+		if (Substrate::IsMaterialLayeringSupportEnabled() && FunctionParameterHandle)
 		{
 			TSharedPtr<IPropertyHandle>	LayerHandle = FunctionParameterHandle->GetChildHandle("Layers").ToSharedRef();
 			TSharedPtr<IPropertyHandle> BlendHandle = FunctionParameterHandle->GetChildHandle("Blends").ToSharedRef();
@@ -1549,7 +1549,6 @@ void SMaterialSubstrateTree::CreateGroupsWidget()
 				RecursiveCreateWidgets(&Context, RootChildren[Index], LayerProperties, true);
 			}
 		}
-#endif // ENABLE_MATERIAL_LAYER_PROTOTYPE
 	}
 	
 	SetParentsExpansionState();

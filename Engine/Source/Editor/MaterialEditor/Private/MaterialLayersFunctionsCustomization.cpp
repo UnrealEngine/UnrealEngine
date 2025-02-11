@@ -27,6 +27,7 @@
 #include "Framework/SlateDelegates.h"
 #include "Misc/Attribute.h"
 #include "Styling/SlateTypes.h"
+#include "RenderUtils.h"
 #include "MaterialPropertyHelpers.h"
 
 
@@ -108,11 +109,11 @@ void FMaterialLayersFunctionsCustomization::RebuildChildren()
 
 void FMaterialLayersFunctionsCustomization::GenerateHeaderRowContent(FDetailWidgetRow& NodeRow)
 {
-
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-	// early out if the new prototype is enabled as we only want to edit FMaterialLayersFunctions through the new Substrate tree UI
-	return;
-#endif
+	if(Substrate::IsMaterialLayeringSupportEnabled())
+	{
+		// early out if Substrate layering is enabled as we only want to edit FMaterialLayersFunctions through the new Substrate tree UI
+		return;
+	}
 	
 	TAttribute<bool>::FGetter IsResetButtonEnabledDelegate = TAttribute<bool>::FGetter::CreateSP(this, &FMaterialLayersFunctionsCustomization::IsResetToDefaultVisible);
 	TAttribute<bool> IsEnabledAttribute = TAttribute<bool>::Create(IsResetButtonEnabledDelegate);
@@ -150,10 +151,11 @@ void FMaterialLayersFunctionsCustomization::GenerateHeaderRowContent(FDetailWidg
 
 void FMaterialLayersFunctionsCustomization::GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder)
 {
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-	// early out if the new prototype is enabled as we only want to edit FMaterialLayersFunctions through the new Substrate tree UI
-	return;
-#endif
+	if(Substrate::IsMaterialLayeringSupportEnabled())
+	{
+		// early out if the new prototype is enabled as we only want to edit FMaterialLayersFunctions through the new Substrate tree UI
+		return;
+	}
 	
 	uint32 LayerChildren;
 	LayerHandle->GetNumChildren(LayerChildren);

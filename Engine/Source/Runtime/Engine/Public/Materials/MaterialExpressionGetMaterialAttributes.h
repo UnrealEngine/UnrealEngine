@@ -36,10 +36,7 @@ class UMaterialExpressionGetMaterialAttributes : public UMaterialExpression
  
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 	ENGINE_API int32 CreateOrGetOutputAttribute(EMaterialProperty Attribute);
-#endif
-
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual FName GetInputName(int32 InputIndex) const override;

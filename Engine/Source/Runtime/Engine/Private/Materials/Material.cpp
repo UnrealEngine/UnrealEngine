@@ -3615,10 +3615,9 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 	bool bRelinkCustomOutputNodes = false;
 	UMaterialExpressionSubstrateShadingModels* ConvertNode = nullptr;
 	// Connect all the legacy pin into the conversion node
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 	//First check if this material contains a layer node connection, as that requires different upgrade behavior to convert to the Substrate material layer system
-	bool bLayersMaterial = false;
-	if (bUseMaterialAttributes && EditorOnly->MaterialAttributes.Expression && !EditorOnly->FrontMaterial.IsConnected())
+	bool bIsSubstrateLayersMaterial = false;
+	if (Substrate::IsMaterialLayeringSupportEnabled() && bUseMaterialAttributes && EditorOnly->MaterialAttributes.Expression && !EditorOnly->FrontMaterial.IsConnected())
 	{
 		UMaterialExpression* FinalNode = nullptr;
 		UMaterialExpressionMaterialAttributeLayers* LayersNode = nullptr;
@@ -3628,7 +3627,7 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 			{
 				LayersNode = Cast<UMaterialExpressionMaterialAttributeLayers>(Expression);
 				FinalNode = EditorOnly->MaterialAttributes.Expression;
-				bLayersMaterial = true;
+				bIsSubstrateLayersMaterial = true;
 				break;
 			}
 		}
@@ -3670,8 +3669,7 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 		}
 	}
 	
-	if(!bLayersMaterial)
-#endif //ENABLE_MATERIAL_LAYER_PROTOTYPE
+	if(!bIsSubstrateLayersMaterial)
 	{
 		const bool bHasAnySubstrateNodes = HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSubstrateBSDF>();
 		if (bUseMaterialAttributes && EditorOnly->MaterialAttributes.Expression && !EditorOnly->FrontMaterial.IsConnected() && !EditorOnly->MaterialAttributes.Expression->IsResultSubstrateMaterial(EditorOnly->MaterialAttributes.OutputIndex) && !bHasAnySubstrateNodes) // M_Rifle cause issues there

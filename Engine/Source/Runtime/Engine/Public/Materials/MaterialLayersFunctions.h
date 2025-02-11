@@ -411,22 +411,18 @@ struct FMaterialLayersFunctionsRuntimeData
 	UPROPERTY(EditAnywhere, Category = MaterialLayers)
 	TArray<TObjectPtr<class UMaterialFunctionInterface>> Blends;
 
-	// ENABLE_MATERIAL_LAYER_PROTOTYPE : UProperty describing the tree data structure
+	// UProperty describing the tree data structure
 	UPROPERTY()
 	FMaterialLayersFunctionsTree Tree;
 
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 	mutable TSharedPtr<FMaterialLayersFunctionsRuntimeGraphCache> RuntimeGraphCache;
-#endif
 
 	FMaterialLayersFunctionsRuntimeData() = default;
 	FMaterialLayersFunctionsRuntimeData(const FMaterialLayersFunctionsRuntimeData& Rhs)
 		: Layers(Rhs.Layers)
 		, Blends(Rhs.Blends)
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 		, Tree(Rhs.Tree)
 		, RuntimeGraphCache(Rhs.RuntimeGraphCache)
-#endif
 	{}
 
 	FMaterialLayersFunctionsRuntimeData(const FMaterialLayersFunctions& Rhs) = delete;
@@ -435,10 +431,8 @@ struct FMaterialLayersFunctionsRuntimeData
 	{
 		Layers = Rhs.Layers;
 		Blends = Rhs.Blends;
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 		Tree = Rhs.Tree;
 		RuntimeGraphCache = Rhs.RuntimeGraphCache;
-#endif
 		return *this;
 	}
 
@@ -450,18 +444,14 @@ struct FMaterialLayersFunctionsRuntimeData
 	{
 		Layers.Empty();
 		Blends.Empty();
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 		Tree.Empty();
 		RuntimeGraphCache.Reset();
-#endif
 	}
 
 	FORCEINLINE bool operator==(const FMaterialLayersFunctionsRuntimeData& Other) const
 	{
 		if (Layers != Other.Layers || Blends != Other.Blends
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 			|| Tree != Other.Tree
-#endif
 		)
 		{
 			return false;

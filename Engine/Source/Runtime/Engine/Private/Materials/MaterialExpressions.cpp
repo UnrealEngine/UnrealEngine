@@ -6047,7 +6047,6 @@ UMaterialExpressionGetMaterialAttributes::UMaterialExpressionGetMaterialAttribut
 }
 
 #if WITH_EDITOR
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 int32 UMaterialExpressionGetMaterialAttributes::CreateOrGetOutputAttribute(EMaterialProperty Attribute)
 {
 	int32 OutputIndex = INDEX_NONE;
@@ -6079,7 +6078,6 @@ int32 UMaterialExpressionGetMaterialAttributes::CreateOrGetOutputAttribute(EMate
 	}
 	return OutputIndex;
 }
-#endif //ENABLE_MATERIAL_LAYER_PROTOTYPE
 
 int32 UMaterialExpressionGetMaterialAttributes::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
@@ -6452,7 +6450,6 @@ uint32 UMaterialExpressionSetMaterialAttributes::GetInputType(int32 InputIndex)
 	return InputType;
 }
 
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 int32 UMaterialExpressionSetMaterialAttributes::CreateOrGetInputAttribute(EMaterialProperty Attribute)
 {
 	int32 InputsIndex = INDEX_NONE;
@@ -6498,7 +6495,6 @@ bool UMaterialExpressionSetMaterialAttributes::ConnectInputAttribute(EMaterialPr
 	}
 	return false;
 }
-#endif // ENABLE_MATERIAL_LAYER_PROTOTYPE
 
 bool UMaterialExpressionSetMaterialAttributes::GetSubstrateMaterialInputIndex(int32 OutputIndex, int32& InputIndex)
 {
@@ -6763,7 +6759,7 @@ void UMaterialExpressionBlendMaterialAttributes::GatherSubstrateMaterialInfo(FSu
 
 FSubstrateOperator* UMaterialExpressionBlendMaterialAttributes::SubstrateGenerateMaterialTopologyTree(class FMaterialCompiler* Compiler, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	// SUBSTRATE_TODO: this likely no longer work. We would need to stop parsing and always do parameter blending at this stage.
+	// SUBSTRATE_TODO: this likely no longer work (or only works with the new layering system). We would need to stop parsing and always do parameter blending at this stage.
 	const bool bUseParameterBlending = false;
 	FSubstrateOperator& SubstrateOperator = Compiler->SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_HORIZONTAL, Compiler->SubstrateTreeStackGetPathUniqueId(), this, Parent, Compiler->SubstrateTreeStackGetParentPathUniqueId(), bUseParameterBlending);
 
@@ -6791,11 +6787,30 @@ FSubstrateOperator* UMaterialExpressionBlendMaterialAttributes::SubstrateGenerat
 }
 #endif // WITH_EDITOR
 
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
+
+UMaterialExpressionLegacyBlendMaterialAttributes::UMaterialExpressionLegacyBlendMaterialAttributes(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	if(!Substrate::IsMaterialLayeringSupportEnabled())
+	{
+		Outputs.Reset();
+		bShowInputs = false;
+		bShowOutputs = false;
+		bCollapsed = true;
+	}
+}
+
 #if WITH_EDITOR
 void UMaterialExpressionLegacyBlendMaterialAttributes::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(TEXT("LegacyBlendMaterialAttributes"));
+	if(Substrate::IsMaterialLayeringSupportEnabled())
+	{
+		OutCaptions.Add(TEXT("LegacyBlendMaterialAttributes"));
+	}
+	else
+	{
+		OutCaptions.Add(TEXT("InvalidLegacyBlend_ForSubstrateLayeringOnly"));
+	}
 }
 bool UMaterialExpressionLegacyBlendMaterialAttributes::CanEditChange(const FProperty* InProperty) const
 {
@@ -6879,6 +6894,11 @@ bool GetStaticBoolExpressionOutput(FMaterialCompiler* Compiler, FExpressionInput
 
 int32 UMaterialExpressionLegacyBlendMaterialAttributes::Compile(FMaterialCompiler* Compiler, int32 OutputIndex)
 {
+	if (!Substrate::IsMaterialLayeringSupportEnabled())
+	{
+		return Compiler->Errorf(TEXT("LegacyBlendMaterialAttributes is only usable with Substrate material layering enabled."));
+	}
+
 	VertexAttributeBlendType = EMaterialAttributeBlend::Blend;
 	PixelAttributeBlendType = EMaterialAttributeBlend::Blend;	
 	
@@ -6956,7 +6976,6 @@ int32 UMaterialExpressionLegacyBlendMaterialAttributes::Compile(FMaterialCompile
 	return Compiler->Lerp(ResultA, ResultB, ResultAlpha);
 }
 #endif // WITH_EDITOR
-#endif //ENABLE_MATERIAL_LAYER_PROTOTYPE
 
 //
 //	UMaterialExpressionMaterialAttributeLayers
@@ -7008,305 +7027,308 @@ void UMaterialExpressionMaterialAttributeLayers::PostEditChangeProperty(FPropert
 #if WITH_EDITOR
 void UMaterialExpressionMaterialAttributeLayers::RebuildLayerGraph(bool bReportErrors)
 {
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-	const FMaterialLayersFunctions* LayersTree = (ParamLayers ? ParamLayers : &DefaultLayers);
-	const TArray<UMaterialFunctionInterface*>& Layers = GetLayers();
-	const TArray<UMaterialFunctionInterface*>& Blends = GetBlends();
-	const TArray<bool>& LayerStates = GetLayerStates();
-
-	if (!LayersTree->RuntimeGraphCache)
+	if(Substrate::IsMaterialLayeringSupportEnabled())
 	{
-		LayersTree->RuntimeGraphCache = MakeShareable(new FMaterialLayersFunctionsRuntimeGraphCache());
-	}
-	TSharedPtr< FMaterialLayersFunctionsRuntimeGraphCache> LayersTreeCache = LayersTree->RuntimeGraphCache;
+		const FMaterialLayersFunctions* LayersTree = (ParamLayers ? ParamLayers : &DefaultLayers);
+		const TArray<UMaterialFunctionInterface*>& Layers = GetLayers();
+		const TArray<UMaterialFunctionInterface*>& Blends = GetBlends();
+		const TArray<bool>& LayerStates = GetLayerStates();
 
-	// Pre-populate callers, we maintain these transient objects to avoid
-	// heavy UObject recreation as the graphs are frequently rebuilt
-	while (LayersTreeCache->LayerCallers.Num() < Layers.Num())
-	{
-		LayersTreeCache->LayerCallers.Add(NewObject<UMaterialExpressionMaterialFunctionCall>(GetTransientPackage()));
-	}
-	while (LayersTreeCache->BlendCallers.Num() < Blends.Num())
-	{
-		LayersTreeCache->BlendCallers.Add(NewObject<UMaterialExpressionMaterialFunctionCall>(GetTransientPackage()));
-	}
-
-	// Reset graph connectivity
-	bIsLayerGraphBuilt = false;
-	NumActiveLayerCallers = 0;
-	NumActiveBlendCallers = 0;
-
-	if (ValidateLayerConfiguration(nullptr, bReportErrors))
-	{
-		// Initialize layer function callers
-		for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
+		if (!LayersTree->RuntimeGraphCache)
 		{
-			if (Layers[LayerIndex] && LayerStates[LayerIndex])
-			{
-				LayersTreeCache->LayerCallers[LayerIndex]->MaterialFunction = Layers[LayerIndex];
-				LayersTreeCache->LayerCallers[LayerIndex]->FunctionParameterInfo.Association = EMaterialParameterAssociation::LayerParameter;
-				LayersTreeCache->LayerCallers[LayerIndex]->FunctionParameterInfo.Index = LayerIndex;
+			LayersTree->RuntimeGraphCache = MakeShareable(new FMaterialLayersFunctionsRuntimeGraphCache());
+		}
+		TSharedPtr< FMaterialLayersFunctionsRuntimeGraphCache> LayersTreeCache = LayersTree->RuntimeGraphCache;
 
-				Layers[LayerIndex]->GetInputsAndOutputs(LayersTreeCache->LayerCallers[LayerIndex]->FunctionInputs, LayersTreeCache->LayerCallers[LayerIndex]->FunctionOutputs);
+		// Pre-populate callers, we maintain these transient objects to avoid
+		// heavy UObject recreation as the graphs are frequently rebuilt
+		while (LayersTreeCache->LayerCallers.Num() < Layers.Num())
+		{
+			LayersTreeCache->LayerCallers.Add(NewObject<UMaterialExpressionMaterialFunctionCall>(GetTransientPackage()));
+		}
+		while (LayersTreeCache->BlendCallers.Num() < Blends.Num())
+		{
+			LayersTreeCache->BlendCallers.Add(NewObject<UMaterialExpressionMaterialFunctionCall>(GetTransientPackage()));
+		}
+
+		// Reset graph connectivity
+		bIsLayerGraphBuilt = false;
+		NumActiveLayerCallers = 0;
+		NumActiveBlendCallers = 0;
+
+		if (ValidateLayerConfiguration(nullptr, bReportErrors))
+		{
+			// Initialize layer function callers
+			for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
+			{
+				if (Layers[LayerIndex] && LayerStates[LayerIndex])
+				{
+					LayersTreeCache->LayerCallers[LayerIndex]->MaterialFunction = Layers[LayerIndex];
+					LayersTreeCache->LayerCallers[LayerIndex]->FunctionParameterInfo.Association = EMaterialParameterAssociation::LayerParameter;
+					LayersTreeCache->LayerCallers[LayerIndex]->FunctionParameterInfo.Index = LayerIndex;
+
+					Layers[LayerIndex]->GetInputsAndOutputs(LayersTreeCache->LayerCallers[LayerIndex]->FunctionInputs, LayersTreeCache->LayerCallers[LayerIndex]->FunctionOutputs);
 				
-				for (FFunctionExpressionOutput& FunctionOutput : LayersTreeCache->LayerCallers[LayerIndex]->FunctionOutputs)
-				{
-					LayersTreeCache->LayerCallers[LayerIndex]->Outputs.Add(FunctionOutput.Output);
-				}
-
-				// Recursively run through internal functions to allow connection of inputs/outputs
-				LayersTreeCache->LayerCallers[LayerIndex]->UpdateFromFunctionResource();
-
-				++NumActiveLayerCallers;
-			}
-			else
-			{
-				// Empty entries for opaque layers
-				LayersTreeCache->LayerCallers[LayerIndex]->MaterialFunction = nullptr;
-			}
-		}
-
-		for (int32 BlendIndex = 0; BlendIndex < Blends.Num(); ++BlendIndex)
-		{
-			if (Blends[BlendIndex])
-			{
-				LayersTreeCache->BlendCallers[BlendIndex]->MaterialFunction = Blends[BlendIndex];
-				LayersTreeCache->BlendCallers[BlendIndex]->FunctionParameterInfo.Association = EMaterialParameterAssociation::BlendParameter;
-				LayersTreeCache->BlendCallers[BlendIndex]->FunctionParameterInfo.Index = BlendIndex;
-
-				Blends[BlendIndex]->GetInputsAndOutputs(LayersTreeCache->BlendCallers[BlendIndex]->FunctionInputs, LayersTreeCache->BlendCallers[BlendIndex]->FunctionOutputs);
-				for (FFunctionExpressionOutput& FunctionOutput : LayersTreeCache->BlendCallers[BlendIndex]->FunctionOutputs)
-				{
-					LayersTreeCache->BlendCallers[BlendIndex]->Outputs.Add(FunctionOutput.Output);
-				}
-
-				// Recursively run through internal functions to allow connection of inputs/ouputs
-				LayersTreeCache->BlendCallers[BlendIndex]->UpdateFromFunctionResource();
-
-				++NumActiveBlendCallers;
-			}
-			else
-			{
-				// Empty entries for opaque layers
-				LayersTreeCache->BlendCallers[BlendIndex]->MaterialFunction = nullptr;
-			}
-		}
-
-		// Empty out unused callers
-		for (int32 CallerIndex = Layers.Num(); CallerIndex < LayersTreeCache->LayerCallers.Num(); ++CallerIndex)
-		{
-			LayersTreeCache->LayerCallers[CallerIndex]->MaterialFunction = nullptr;
-		}
-
-		for (int32 CallerIndex = Blends.Num(); CallerIndex < LayersTreeCache->BlendCallers.Num(); ++CallerIndex)
-		{
-			LayersTreeCache->BlendCallers[CallerIndex]->MaterialFunction = nullptr;
-		}
-
-
-		LayersTreeCache->NodeMaterialGraphExpressions.Empty(LayersTree->Tree.Nodes.Num());
-		LayersTreeCache->NodeMaterialGraphExpressions.InsertZeroed(0, LayersTree->Tree.Nodes.Num());
-		LayersTreeCache->NodeMaterialGraphExpressionsBlends.Empty(LayersTree->Tree.Nodes.Num());
-		LayersTreeCache->NodeMaterialGraphExpressionsBlends.InsertZeroed(0, LayersTree->Tree.Nodes.Num());
-		LayersTreeCache->NodePreviewMaterials.Empty(LayersTree->Tree.Nodes.Num());
-		LayersTreeCache->NodePreviewMaterials.InsertZeroed(0, LayersTree->Tree.Nodes.Num());
-		struct TreeGraphBuilder
-		{
-			UMaterialExpressionMaterialAttributeLayers* This = nullptr;
-			const FMaterialLayersFunctions* Tree = nullptr;
-			TSharedPtr< FMaterialLayersFunctionsRuntimeGraphCache> TreeCache;
-
-			UMaterialExpressionMaterialFunctionCall* AssembleBranchGraph(int32 InSourceId)
-			{
-				// Fetch the Layer function of this node as the base background layer
-				// Always null for the root node.	
-				UMaterialExpressionMaterialFunctionCall* PreviousLayerInput = nullptr;
-				if (InSourceId != -1)
-				{
-					int32 BackgroundLayerFuncIdx = Tree->GetLayerFuncIndex(InSourceId);
-					PreviousLayerInput = (TreeCache->LayerCallers.IsValidIndex(BackgroundLayerFuncIdx) ? TreeCache->LayerCallers[BackgroundLayerFuncIdx] : nullptr);
-					PreviousLayerInput = (PreviousLayerInput && PreviousLayerInput->MaterialFunction ? PreviousLayerInput : nullptr);
-					if (PreviousLayerInput)
-						TreeCache->ExpressionCollection.AddExpression(PreviousLayerInput);
-				}
-
-				// For child of this node, try to assemble the blend/layer tree 
-				auto NodeChildrenIds = Tree->GetNodeChildren(InSourceId);
-				for (auto NodeId : NodeChildrenIds)
-				{
-					// Assemble the branch of layer / blend under this sub node by calling recursively  into that sub node
-					UMaterialExpressionMaterialFunctionCall* CurrentLayerInput = AssembleBranchGraph(NodeId);
-
-
-					// Fetch the blend function of the node
-					int32 BlendFuncIdx = Tree->GetBlendFuncIndex(NodeId);
-					UMaterialExpressionMaterialFunctionCall* CurrentBlendCaller = (TreeCache->BlendCallers.IsValidIndex(BlendFuncIdx) ? TreeCache->BlendCallers[BlendFuncIdx] : nullptr);
-					CurrentBlendCaller = (CurrentBlendCaller && CurrentBlendCaller->MaterialFunction ? CurrentBlendCaller : nullptr);
-
-					TreeCache->NodeMaterialGraphExpressionsBlends[NodeId] = CurrentBlendCaller;
-					
-					if (CurrentBlendCaller) // Blend is the new current layer if valid and connect the previous layer and current layer is valid
+					for (FFunctionExpressionOutput& FunctionOutput : LayersTreeCache->LayerCallers[LayerIndex]->FunctionOutputs)
 					{
-						if (PreviousLayerInput)
-							TreeCache->ExpressionCollection.AddExpression(CurrentBlendCaller);
-
-						if (PreviousLayerInput)
-							CurrentBlendCaller->FunctionInputs[0].Input.Connect(0, PreviousLayerInput);
-						if (CurrentLayerInput)
-							CurrentBlendCaller->FunctionInputs[1].Input.Connect(0, CurrentLayerInput);
-
-						PreviousLayerInput = CurrentBlendCaller;
-					}
-					else if (CurrentLayerInput) // No Blend then the new current layer if valid
-					{
-						PreviousLayerInput = ToRawPtr(CurrentLayerInput);
-					}
-					//else this node's layer and and blend functions aren't valid, ignore and move on to the next sub node
-				}
-
-				if (InSourceId != -1)
-				{
-					TreeCache->NodeMaterialGraphExpressions[InSourceId] = (PreviousLayerInput);
-				}
-
-				return PreviousLayerInput;
-			}
-		} BuildTreeGraph = { this, LayersTree, LayersTreeCache };
-
-		OutputCaller = BuildTreeGraph.AssembleBranchGraph(-1);
-
-		if (OutputCaller && (OutputCaller->MaterialFunction == nullptr))
-		{	
-			OutputCaller = nullptr;
-		}
-
-#else
-
-	const TArray<UMaterialFunctionInterface*>& Layers = GetLayers();
-	const TArray<UMaterialFunctionInterface*>& Blends = GetBlends();
-	const TArray<bool>& LayerStates = GetLayerStates();
-	
-	// Pre-populate callers, we maintain these transient objects to avoid
-	// heavy UObject recreation as the graphs are frequently rebuilt
-	while (LayerCallers.Num() < Layers.Num())
-	{
-		LayerCallers.Add(NewObject<UMaterialExpressionMaterialFunctionCall>(GetTransientPackage()));
-	}
-	while (BlendCallers.Num() < Blends.Num())
-	{
-		BlendCallers.Add(NewObject<UMaterialExpressionMaterialFunctionCall>(GetTransientPackage()));
-	}
-
-	// Reset graph connectivity
-	bIsLayerGraphBuilt = false;
-	NumActiveLayerCallers = 0;
-	NumActiveBlendCallers = 0;
-
-	if (ValidateLayerConfiguration(nullptr, bReportErrors))
-	{
-
-
-		// Initialize layer function callers
-		for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
-		{
-			if (Layers[LayerIndex] && LayerStates[LayerIndex])
-			{
-				int32 CallerIndex = NumActiveLayerCallers;
-				LayerCallers[CallerIndex]->MaterialFunction = Layers[LayerIndex];
-				LayerCallers[CallerIndex]->FunctionParameterInfo.Association = EMaterialParameterAssociation::LayerParameter;
-				LayerCallers[CallerIndex]->FunctionParameterInfo.Index = LayerIndex;
-				++NumActiveLayerCallers;
-
-				Layers[LayerIndex]->GetInputsAndOutputs(LayerCallers[CallerIndex]->FunctionInputs, LayerCallers[CallerIndex]->FunctionOutputs);
-				for (FFunctionExpressionOutput& FunctionOutput : LayerCallers[CallerIndex]->FunctionOutputs)
-				{
-					LayerCallers[CallerIndex]->Outputs.Add(FunctionOutput.Output);
-				}
-
-				// Optional: Single material attributes input, the base input to the stack
-				if (LayerCallers[CallerIndex]->FunctionInputs.Num() > 0)
-				{
-					if (Input.GetTracedInput().Expression)
-					{
-						LayerCallers[CallerIndex]->FunctionInputs[0].Input = Input;
-					}
-				}
-
-				// Recursively run through internal functions to allow connection of inputs/outputs
-				LayerCallers[CallerIndex]->UpdateFromFunctionResource();
-			}
-		}
-
-		for (int32 BlendIndex = 0; BlendIndex < Blends.Num(); ++BlendIndex)
-		{
-			const int32 LayerIndex = BlendIndex + 1;
-			if (Layers[LayerIndex] && LayerStates[LayerIndex])
-			{
-				int32 CallerIndex = NumActiveBlendCallers;
-				++NumActiveBlendCallers;
-
-				if (Blends[BlendIndex])
-				{
-					BlendCallers[CallerIndex]->MaterialFunction = Blends[BlendIndex];
-					BlendCallers[CallerIndex]->FunctionParameterInfo.Association = EMaterialParameterAssociation::BlendParameter;
-					BlendCallers[CallerIndex]->FunctionParameterInfo.Index = BlendIndex;
-
-					Blends[BlendIndex]->GetInputsAndOutputs(BlendCallers[CallerIndex]->FunctionInputs, BlendCallers[CallerIndex]->FunctionOutputs);
-					for (FFunctionExpressionOutput& FunctionOutput : BlendCallers[CallerIndex]->FunctionOutputs)
-					{
-						BlendCallers[CallerIndex]->Outputs.Add(FunctionOutput.Output);
+						LayersTreeCache->LayerCallers[LayerIndex]->Outputs.Add(FunctionOutput.Output);
 					}
 
-					// Recursively run through internal functions to allow connection of inputs/ouputs
-					BlendCallers[CallerIndex]->UpdateFromFunctionResource();
+					// Recursively run through internal functions to allow connection of inputs/outputs
+					LayersTreeCache->LayerCallers[LayerIndex]->UpdateFromFunctionResource();
+
+					++NumActiveLayerCallers;
 				}
 				else
 				{
 					// Empty entries for opaque layers
-					BlendCallers[CallerIndex]->MaterialFunction = nullptr;
+					LayersTreeCache->LayerCallers[LayerIndex]->MaterialFunction = nullptr;
 				}
 			}
-		}
 
-		// Empty out unused callers
-		for (int32 CallerIndex = NumActiveLayerCallers; CallerIndex < LayerCallers.Num(); ++CallerIndex)
-		{
-			LayerCallers[CallerIndex]->MaterialFunction = nullptr;
-		}
-
-		for (int32 CallerIndex = NumActiveBlendCallers; CallerIndex < BlendCallers.Num(); ++CallerIndex)
-		{
-			BlendCallers[CallerIndex]->MaterialFunction = nullptr;
-		}
-
-		// Assemble function chain so each layer blends with the previous
-		if (NumActiveLayerCallers >= 2 && NumActiveBlendCallers >= 1)
-		{
-			if (BlendCallers[0]->MaterialFunction)
+			for (int32 BlendIndex = 0; BlendIndex < Blends.Num(); ++BlendIndex)
 			{
-				BlendCallers[0]->FunctionInputs[0].Input.Connect(0, LayerCallers[0]);
-				BlendCallers[0]->FunctionInputs[1].Input.Connect(0, LayerCallers[1]);
-			}
-
-			for (int32 LayerIndex = 2; LayerIndex < NumActiveLayerCallers; ++LayerIndex)
-			{
-				if (BlendCallers[LayerIndex - 1]->MaterialFunction)
+				if (Blends[BlendIndex])
 				{
-					// Active blend input is previous blend or direct layer if previous is opaque
-					UMaterialExpressionMaterialFunctionCall* BlendInput = BlendCallers[LayerIndex - 2];
-					BlendInput = BlendInput->MaterialFunction ? BlendInput : ToRawPtr(LayerCallers[LayerIndex - 1]);
+					LayersTreeCache->BlendCallers[BlendIndex]->MaterialFunction = Blends[BlendIndex];
+					LayersTreeCache->BlendCallers[BlendIndex]->FunctionParameterInfo.Association = EMaterialParameterAssociation::BlendParameter;
+					LayersTreeCache->BlendCallers[BlendIndex]->FunctionParameterInfo.Index = BlendIndex;
 
-					BlendCallers[LayerIndex - 1]->FunctionInputs[0].Input.Connect(0, BlendInput);
-					BlendCallers[LayerIndex - 1]->FunctionInputs[1].Input.Connect(0, LayerCallers[LayerIndex]);
+					Blends[BlendIndex]->GetInputsAndOutputs(LayersTreeCache->BlendCallers[BlendIndex]->FunctionInputs, LayersTreeCache->BlendCallers[BlendIndex]->FunctionOutputs);
+					for (FFunctionExpressionOutput& FunctionOutput : LayersTreeCache->BlendCallers[BlendIndex]->FunctionOutputs)
+					{
+						LayersTreeCache->BlendCallers[BlendIndex]->Outputs.Add(FunctionOutput.Output);
+					}
+
+					// Recursively run through internal functions to allow connection of inputs/ouputs
+					LayersTreeCache->BlendCallers[BlendIndex]->UpdateFromFunctionResource();
+
+					++NumActiveBlendCallers;
+				}
+				else
+				{
+					// Empty entries for opaque layers
+					LayersTreeCache->BlendCallers[BlendIndex]->MaterialFunction = nullptr;
 				}
 			}
+
+			// Empty out unused callers
+			for (int32 CallerIndex = Layers.Num(); CallerIndex < LayersTreeCache->LayerCallers.Num(); ++CallerIndex)
+			{
+				LayersTreeCache->LayerCallers[CallerIndex]->MaterialFunction = nullptr;
+			}
+
+			for (int32 CallerIndex = Blends.Num(); CallerIndex < LayersTreeCache->BlendCallers.Num(); ++CallerIndex)
+			{
+				LayersTreeCache->BlendCallers[CallerIndex]->MaterialFunction = nullptr;
+			}
+
+
+			LayersTreeCache->NodeMaterialGraphExpressions.Empty(LayersTree->Tree.Nodes.Num());
+			LayersTreeCache->NodeMaterialGraphExpressions.InsertZeroed(0, LayersTree->Tree.Nodes.Num());
+			LayersTreeCache->NodeMaterialGraphExpressionsBlends.Empty(LayersTree->Tree.Nodes.Num());
+			LayersTreeCache->NodeMaterialGraphExpressionsBlends.InsertZeroed(0, LayersTree->Tree.Nodes.Num());
+			LayersTreeCache->NodePreviewMaterials.Empty(LayersTree->Tree.Nodes.Num());
+			LayersTreeCache->NodePreviewMaterials.InsertZeroed(0, LayersTree->Tree.Nodes.Num());
+			struct TreeGraphBuilder
+			{
+				UMaterialExpressionMaterialAttributeLayers* This = nullptr;
+				const FMaterialLayersFunctions* Tree = nullptr;
+				TSharedPtr< FMaterialLayersFunctionsRuntimeGraphCache> TreeCache;
+
+				UMaterialExpressionMaterialFunctionCall* AssembleBranchGraph(int32 InSourceId)
+				{
+					// Fetch the Layer function of this node as the base background layer
+					// Always null for the root node.	
+					UMaterialExpressionMaterialFunctionCall* PreviousLayerInput = nullptr;
+					if (InSourceId != -1)
+					{
+						int32 BackgroundLayerFuncIdx = Tree->GetLayerFuncIndex(InSourceId);
+						PreviousLayerInput = (TreeCache->LayerCallers.IsValidIndex(BackgroundLayerFuncIdx) ? TreeCache->LayerCallers[BackgroundLayerFuncIdx] : nullptr);
+						PreviousLayerInput = (PreviousLayerInput && PreviousLayerInput->MaterialFunction ? PreviousLayerInput : nullptr);
+						if (PreviousLayerInput)
+							TreeCache->ExpressionCollection.AddExpression(PreviousLayerInput);
+					}
+
+					// For child of this node, try to assemble the blend/layer tree 
+					auto NodeChildrenIds = Tree->GetNodeChildren(InSourceId);
+					for (auto NodeId : NodeChildrenIds)
+					{
+						// Assemble the branch of layer / blend under this sub node by calling recursively  into that sub node
+						UMaterialExpressionMaterialFunctionCall* CurrentLayerInput = AssembleBranchGraph(NodeId);
+
+
+						// Fetch the blend function of the node
+						int32 BlendFuncIdx = Tree->GetBlendFuncIndex(NodeId);
+						UMaterialExpressionMaterialFunctionCall* CurrentBlendCaller = (TreeCache->BlendCallers.IsValidIndex(BlendFuncIdx) ? TreeCache->BlendCallers[BlendFuncIdx] : nullptr);
+						CurrentBlendCaller = (CurrentBlendCaller && CurrentBlendCaller->MaterialFunction ? CurrentBlendCaller : nullptr);
+
+						TreeCache->NodeMaterialGraphExpressionsBlends[NodeId] = CurrentBlendCaller;
+					
+						if (CurrentBlendCaller) // Blend is the new current layer if valid and connect the previous layer and current layer is valid
+						{
+							if (PreviousLayerInput)
+								TreeCache->ExpressionCollection.AddExpression(CurrentBlendCaller);
+
+							if (PreviousLayerInput)
+								CurrentBlendCaller->FunctionInputs[0].Input.Connect(0, PreviousLayerInput);
+							if (CurrentLayerInput)
+								CurrentBlendCaller->FunctionInputs[1].Input.Connect(0, CurrentLayerInput);
+
+							PreviousLayerInput = CurrentBlendCaller;
+						}
+						else if (CurrentLayerInput) // No Blend then the new current layer if valid
+						{
+							PreviousLayerInput = ToRawPtr(CurrentLayerInput);
+						}
+						//else this node's layer and and blend functions aren't valid, ignore and move on to the next sub node
+					}
+
+					if (InSourceId != -1)
+					{
+						TreeCache->NodeMaterialGraphExpressions[InSourceId] = (PreviousLayerInput);
+					}
+
+					return PreviousLayerInput;
+				}
+			} BuildTreeGraph = { this, LayersTree, LayersTreeCache };
+
+			OutputCaller = BuildTreeGraph.AssembleBranchGraph(-1);
+
+			if (OutputCaller && (OutputCaller->MaterialFunction == nullptr))
+			{	
+				OutputCaller = nullptr;
+			}
+
+			bIsLayerGraphBuilt = true;
+		}
+	}
+	else
+	{
+		const TArray<UMaterialFunctionInterface*>& Layers = GetLayers();
+		const TArray<UMaterialFunctionInterface*>& Blends = GetBlends();
+		const TArray<bool>& LayerStates = GetLayerStates();
+	
+		// Pre-populate callers, we maintain these transient objects to avoid
+		// heavy UObject recreation as the graphs are frequently rebuilt
+		while (LayerCallers.Num() < Layers.Num())
+		{
+			LayerCallers.Add(NewObject<UMaterialExpressionMaterialFunctionCall>(GetTransientPackage()));
+		}
+		while (BlendCallers.Num() < Blends.Num())
+		{
+			BlendCallers.Add(NewObject<UMaterialExpressionMaterialFunctionCall>(GetTransientPackage()));
 		}
 
-#endif
+		// Reset graph connectivity
+		bIsLayerGraphBuilt = false;
+		NumActiveLayerCallers = 0;
+		NumActiveBlendCallers = 0;
 
-		bIsLayerGraphBuilt = true;
-	}
-	else if (bReportErrors)
+		if (ValidateLayerConfiguration(nullptr, bReportErrors))
+		{
+
+
+			// Initialize layer function callers
+			for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
+			{
+				if (Layers[LayerIndex] && LayerStates[LayerIndex])
+				{
+					int32 CallerIndex = NumActiveLayerCallers;
+					LayerCallers[CallerIndex]->MaterialFunction = Layers[LayerIndex];
+					LayerCallers[CallerIndex]->FunctionParameterInfo.Association = EMaterialParameterAssociation::LayerParameter;
+					LayerCallers[CallerIndex]->FunctionParameterInfo.Index = LayerIndex;
+					++NumActiveLayerCallers;
+
+					Layers[LayerIndex]->GetInputsAndOutputs(LayerCallers[CallerIndex]->FunctionInputs, LayerCallers[CallerIndex]->FunctionOutputs);
+					for (FFunctionExpressionOutput& FunctionOutput : LayerCallers[CallerIndex]->FunctionOutputs)
+					{
+						LayerCallers[CallerIndex]->Outputs.Add(FunctionOutput.Output);
+					}
+
+					// Optional: Single material attributes input, the base input to the stack
+					if (LayerCallers[CallerIndex]->FunctionInputs.Num() > 0)
+					{
+						if (Input.GetTracedInput().Expression)
+						{
+							LayerCallers[CallerIndex]->FunctionInputs[0].Input = Input;
+						}
+					}
+
+					// Recursively run through internal functions to allow connection of inputs/outputs
+					LayerCallers[CallerIndex]->UpdateFromFunctionResource();
+				}
+			}
+
+			for (int32 BlendIndex = 0; BlendIndex < Blends.Num(); ++BlendIndex)
+			{
+				const int32 LayerIndex = BlendIndex + 1;
+				if (Layers[LayerIndex] && LayerStates[LayerIndex])
+				{
+					int32 CallerIndex = NumActiveBlendCallers;
+					++NumActiveBlendCallers;
+
+					if (Blends[BlendIndex])
+					{
+						BlendCallers[CallerIndex]->MaterialFunction = Blends[BlendIndex];
+						BlendCallers[CallerIndex]->FunctionParameterInfo.Association = EMaterialParameterAssociation::BlendParameter;
+						BlendCallers[CallerIndex]->FunctionParameterInfo.Index = BlendIndex;
+
+						Blends[BlendIndex]->GetInputsAndOutputs(BlendCallers[CallerIndex]->FunctionInputs, BlendCallers[CallerIndex]->FunctionOutputs);
+						for (FFunctionExpressionOutput& FunctionOutput : BlendCallers[CallerIndex]->FunctionOutputs)
+						{
+							BlendCallers[CallerIndex]->Outputs.Add(FunctionOutput.Output);
+						}
+
+						// Recursively run through internal functions to allow connection of inputs/ouputs
+						BlendCallers[CallerIndex]->UpdateFromFunctionResource();
+					}
+					else
+					{
+						// Empty entries for opaque layers
+						BlendCallers[CallerIndex]->MaterialFunction = nullptr;
+					}
+				}
+			}
+
+			// Empty out unused callers
+			for (int32 CallerIndex = NumActiveLayerCallers; CallerIndex < LayerCallers.Num(); ++CallerIndex)
+			{
+				LayerCallers[CallerIndex]->MaterialFunction = nullptr;
+			}
+
+			for (int32 CallerIndex = NumActiveBlendCallers; CallerIndex < BlendCallers.Num(); ++CallerIndex)
+			{
+				BlendCallers[CallerIndex]->MaterialFunction = nullptr;
+			}
+
+			// Assemble function chain so each layer blends with the previous
+			if (NumActiveLayerCallers >= 2 && NumActiveBlendCallers >= 1)
+			{
+				if (BlendCallers[0]->MaterialFunction)
+				{
+					BlendCallers[0]->FunctionInputs[0].Input.Connect(0, LayerCallers[0]);
+					BlendCallers[0]->FunctionInputs[1].Input.Connect(0, LayerCallers[1]);
+				}
+
+				for (int32 LayerIndex = 2; LayerIndex < NumActiveLayerCallers; ++LayerIndex)
+				{
+					if (BlendCallers[LayerIndex - 1]->MaterialFunction)
+					{
+						// Active blend input is previous blend or direct layer if previous is opaque
+						UMaterialExpressionMaterialFunctionCall* BlendInput = BlendCallers[LayerIndex - 2];
+						BlendInput = BlendInput->MaterialFunction ? BlendInput : ToRawPtr(LayerCallers[LayerIndex - 1]);
+
+						BlendCallers[LayerIndex - 1]->FunctionInputs[0].Input.Connect(0, BlendInput);
+						BlendCallers[LayerIndex - 1]->FunctionInputs[1].Input.Connect(0, LayerCallers[LayerIndex]);
+					}
+				}
+			}
+			bIsLayerGraphBuilt = true;
+		}
+	}	
+	
+	if (!bIsLayerGraphBuilt && bReportErrors)
 	{
 		UE_LOG(LogMaterial, Warning, TEXT("Failed to build layer graph for %s."), Material ? *(Material->GetName()) : TEXT("Unknown"));
 	}
@@ -7360,8 +7382,7 @@ bool UMaterialExpressionMaterialAttributeLayers::ValidateLayerConfiguration(FMat
 					bIsValid = false;
 				}
 			}
-#if !ENABLE_MATERIAL_LAYER_PROTOTYPE
-			else
+			else if (!Substrate::IsMaterialLayeringSupportEnabled())
 			{
 				TArray<UMaterialExpressionFunctionInput*> InputExpressions;
 				Layer->GetAllExpressionsOfType<UMaterialExpressionFunctionInput>(InputExpressions, false);
@@ -7371,7 +7392,6 @@ bool UMaterialExpressionMaterialAttributeLayers::ValidateLayerConfiguration(FMat
 					bIsValid = false;
 				}
 			}
-#endif
 
 			if (LayerStates[LayerIndex])
 			{
@@ -7403,11 +7423,8 @@ bool UMaterialExpressionMaterialAttributeLayers::ValidateLayerConfiguration(FMat
 			{
 				TArray<UMaterialExpressionFunctionInput*> InputExpressions;
 				Blend->GetAllExpressionsOfType<UMaterialExpressionFunctionInput>(InputExpressions, false);
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-				if (InputExpressions.Num() < 2)
-#else
-				if (InputExpressions.Num() != 2)
-#endif
+
+				if (Substrate::IsMaterialLayeringSupportEnabled() ? InputExpressions.Num() < 2 : InputExpressions.Num() != 2)
 				{
 					COMPILER_OR_LOG_ERROR(TEXT("Blend %i, %s, must have two MaterialAttributes inputs."), BlendIndex, *Blend->GetName());
 					bIsValid = false;
@@ -7416,24 +7433,24 @@ bool UMaterialExpressionMaterialAttributeLayers::ValidateLayerConfiguration(FMat
 		}
 		
 		// Null blends signify an opaque layer so count as valid for the sake of graph validation
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-		if (Layers[BlendIndex] && LayerStates[BlendIndex])
-#else
-		if (Layers[BlendIndex+1] && LayerStates[BlendIndex+1])
-#endif
+		if (Substrate::IsMaterialLayeringSupportEnabled() ? Layers[BlendIndex] && LayerStates[BlendIndex] : Layers[BlendIndex+1] && LayerStates[BlendIndex+1])
 		{
 			++NumActiveBlends;
 		}
 	}
 
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-	bool bValidGraphLayout = (NumActiveLayers == 0 && NumActiveBlends == 0)		// Pass-through
-		|| (NumActiveLayers == NumActiveBlends);			    // Single layer
-#else
-	bool bValidGraphLayout = (NumActiveLayers == 0 && NumActiveBlends == 0)		// Pass-through
-		|| (NumActiveLayers == 1 && NumActiveBlends == 0)						// Single layer
-		|| (NumActiveLayers >= 2 && NumActiveBlends == NumActiveLayers - 1);	// Blend graph
-#endif
+	bool bValidGraphLayout = false;
+	if(Substrate::IsMaterialLayeringSupportEnabled())
+	{
+		bValidGraphLayout = (NumActiveLayers == 0 && NumActiveBlends == 0)		// Pass-through
+			|| (NumActiveLayers == NumActiveBlends);			    // Single layer
+	}
+	else
+	{
+		bValidGraphLayout = (NumActiveLayers == 0 && NumActiveBlends == 0)		// Pass-through
+			|| (NumActiveLayers == 1 && NumActiveBlends == 0)						// Single layer
+			|| (NumActiveLayers >= 2 && NumActiveBlends == NumActiveLayers - 1);	// Blend graph
+	}
 
 	if (!bValidGraphLayout)
 	{
@@ -7538,15 +7555,11 @@ int32 UMaterialExpressionMaterialAttributeLayers::Compile(FMaterialCompiler* Com
 
 	if (ValidateLayerConfiguration(Compiler, true) && bIsLayerGraphBuilt)
 	{
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-		if (OutputCaller)
+		if (Substrate::IsMaterialLayeringSupportEnabled() && OutputCaller)
 		{
 			Result = OutputCaller->Compile(Compiler, 0);
 		}
-		else 
-#endif //ENABLE_MATERIAL_LAYER_PROTOTYPE
-
-		if (NumActiveBlendCallers > 0 && BlendCallers[NumActiveBlendCallers-1]->MaterialFunction)
+		else if (NumActiveBlendCallers > 0 && BlendCallers[NumActiveBlendCallers-1]->MaterialFunction)
 		{
 			// Multiple blended layers
 			Result = BlendCallers[NumActiveBlendCallers-1]->Compile(Compiler, 0);
@@ -7586,43 +7599,44 @@ int32 UMaterialExpressionMaterialAttributeLayers::Compile(FMaterialCompiler* Com
 	return Result;
 }
 
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 bool UMaterialExpressionMaterialAttributeLayers::IsResultSubstrateMaterial(int32 OutputIndex)
 {
-	return Substrate::IsSubstrateEnabled();
+	return Substrate::IsMaterialLayeringSupportEnabled();
 }
 
 FSubstrateOperator* UMaterialExpressionMaterialAttributeLayers::SubstrateGenerateMaterialTopologyTree(FMaterialCompiler* Compiler, UMaterialExpression* Parent, int32 OutputIndex)
 {
 	FSubstrateOperator* OutOperator = nullptr;
 
-	const FMaterialLayersFunctions* OverrideLayers = Compiler->GetMaterialLayers();
-	OverrideLayerGraph(OverrideLayers);
-
-	//Behaviour mirrors the behaviour of the existing compile function
-	if (ValidateLayerConfiguration(Compiler, true) && bIsLayerGraphBuilt)
+	if(Substrate::IsMaterialLayeringSupportEnabled())
 	{
-		if (OutputCaller)
-		{
-			OutOperator = OutputCaller->SubstrateGenerateMaterialTopologyTree(Compiler, Parent, 0);
-			Compiler->FeedbackMaterialLayersInstancedGraphFromCompilation(OverrideLayers);
-		}
-		
-		if (!OutOperator)
-		{
-			//If this is reached, compile a default operator to avoid a crash
-			FSubstrateOperator& DefaultOperator = Compiler->SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, Compiler->SubstrateTreeStackGetPathUniqueId(), this, Parent, Compiler->SubstrateTreeStackGetParentPathUniqueId());
-			DefaultOperator.BSDFType = SUBSTRATE_BSDF_TYPE_SLAB;
-			DefaultOperator.ThicknessIndex = Compiler->SubstrateThicknessStackGetThicknessIndex();
-			OutOperator = &DefaultOperator;
-		}
-	}
+		const FMaterialLayersFunctions* OverrideLayers = Compiler->GetMaterialLayers();
+		OverrideLayerGraph(OverrideLayers);
 
-	OverrideLayerGraph(nullptr);
+		//Behaviour mirrors the behaviour of the existing compile function
+		if (ValidateLayerConfiguration(Compiler, true) && bIsLayerGraphBuilt)
+		{
+			if (OutputCaller)
+			{
+				OutOperator = OutputCaller->SubstrateGenerateMaterialTopologyTree(Compiler, Parent, 0);
+				Compiler->FeedbackMaterialLayersInstancedGraphFromCompilation(OverrideLayers);
+			}
+		
+			if (!OutOperator)
+			{
+				//If this is reached, compile a default operator to avoid a crash
+				FSubstrateOperator& DefaultOperator = Compiler->SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, Compiler->SubstrateTreeStackGetPathUniqueId(), this, Parent, Compiler->SubstrateTreeStackGetParentPathUniqueId());
+				DefaultOperator.BSDFType = SUBSTRATE_BSDF_TYPE_SLAB;
+				DefaultOperator.ThicknessIndex = Compiler->SubstrateThicknessStackGetThicknessIndex();
+				OutOperator = &DefaultOperator;
+			}
+		}
+
+		OverrideLayerGraph(nullptr);
+	}
 
 	return OutOperator;
 }
-#endif //ENABLE_MATERIAL_LAYER_PROTOTYPE
 
 void UMaterialExpressionMaterialAttributeLayers::GetCaption(TArray<FString>& OutCaptions) const
 {
@@ -9080,9 +9094,7 @@ bool UMaterialExpressionFeatureLevelSwitch::IsInputConnectionRequired(int32 Inpu
 
 bool UMaterialExpressionFeatureLevelSwitch::IsResultMaterialAttributes(int32 OutputIndex)
 {
-#if !ENABLE_MATERIAL_LAYER_PROTOTYPE
-	check(OutputIndex == 0);
-#endif
+	check(Substrate::IsMaterialLayeringSupportEnabled() || OutputIndex == 0);
 	for (FExpressionInputIterator It{ this }; It; ++It)
 	{
 		// If there is a loop anywhere in this expression's inputs then we can't risk checking them
@@ -13681,7 +13693,6 @@ void UMaterialFunction::Serialize(FArchive& Ar)
 }
 
 #if WITH_EDITORONLY_DATA
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 void UMaterialFunction::GetAllCustomOutputExpressions(TArray<class UMaterialExpressionCustomOutput*>& OutCustomOutputs) const
 {
 	for (UMaterialExpression* Expression : GetExpressions())
@@ -13696,7 +13707,7 @@ void UMaterialFunction::GetAllCustomOutputExpressions(TArray<class UMaterialExpr
 
 void UMaterialFunction::ConvertExpressionsBetweenLegacyAndSubstrate()
 {
-	if (!Substrate::IsSubstrateEnabled() || GetMaterialFunctionUsage() == EMaterialFunctionUsage::Default)
+	if (!Substrate::IsMaterialLayeringSupportEnabled() || GetMaterialFunctionUsage() == EMaterialFunctionUsage::Default)
 	{
 		return;
 	}
@@ -13933,10 +13944,10 @@ void UMaterialFunction::ConvertExpressionsBetweenLegacyAndSubstrate()
 			if (UMaterialExpressionBlendMaterialAttributes* BlendNode = Cast<UMaterialExpressionBlendMaterialAttributes>(InputExpression))
 			{
 				//Load the existing substrate default blend function which will replace the legacy blend node.
-				static TObjectPtr<UMaterialFunction> DefaultBlendFunction = FindObject<UMaterialFunction>(GetTransientPackage(), DEFAULT_MATERIALLAYERBLEND_PATH);
+				static TObjectPtr<UMaterialFunction> DefaultBlendFunction = FindObject<UMaterialFunction>(GetTransientPackage(), DEFAULT_SUBSTRATE_MATERIALLAYERBLEND_PATH);
 				if (!DefaultBlendFunction)
 				{
-					DefaultBlendFunction = LoadObject<UMaterialFunction>(GetTransientPackage(), DEFAULT_MATERIALLAYERBLEND_PATH);
+					DefaultBlendFunction = LoadObject<UMaterialFunction>(GetTransientPackage(), DEFAULT_SUBSTRATE_MATERIALLAYERBLEND_PATH);
 				}
 
 				if(DefaultBlendFunction)
@@ -14128,7 +14139,6 @@ void UMaterialFunction::ConvertExpressionsBetweenLegacyAndSubstrate()
 	MoveNodeInHorizonalAxis(OutputNode, 50);
 	OutputNode->bCollapsed = true;
 }
-#endif //ENABLE_MATERIAL_LAYER_PROTOTYPE
 #endif //WITH_EDITORONLY_DATA
 
 void UMaterialFunction::PostLoad()
@@ -14152,9 +14162,7 @@ void UMaterialFunction::PostLoad()
 		EditorOnly->ExpressionCollection.EditorComments = MoveTemp(FunctionEditorComments_DEPRECATED);
 	}
 	
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 	ConvertExpressionsBetweenLegacyAndSubstrate();
-#endif //ENABLE_MATERIAL_LAYER_PROTOTYPE
 
 	if (EditorOnly)
 	{
@@ -14468,8 +14476,7 @@ bool UMaterialFunction::ValidateFunctionUsage(FMaterialCompiler* Compiler, const
 #if WITH_EDITOR
 	if (GetMaterialFunctionUsage() == EMaterialFunctionUsage::MaterialLayer)
 	{
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-		if (Substrate::IsSubstrateEnabled())
+		if (Substrate::IsMaterialLayeringSupportEnabled())
 		{
 			// Material layers must have a single MA input and output only
 			for (UMaterialExpression* Expression : GetExpressions())
@@ -14514,7 +14521,6 @@ bool UMaterialFunction::ValidateFunctionUsage(FMaterialCompiler* Compiler, const
 			}
 		}
 		else
-#endif //ENABLE_MATERIAL_LAYER_PROTOTYPE
 		{
 			// Material layers must have a single MA input and output only
 			for (UMaterialExpression* Expression : GetExpressions())
@@ -14553,8 +14559,7 @@ bool UMaterialFunction::ValidateFunctionUsage(FMaterialCompiler* Compiler, const
 	}
 	else if (GetMaterialFunctionUsage() == EMaterialFunctionUsage::MaterialLayerBlend)
 	{
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-		if(Substrate::IsSubstrateEnabled())
+		if(Substrate::IsMaterialLayeringSupportEnabled())
 		{
 			// Material layer blends can have up to two MA inputs and single MA output only
 			for (UMaterialExpression* Expression : GetExpressions())
@@ -14598,7 +14603,6 @@ bool UMaterialFunction::ValidateFunctionUsage(FMaterialCompiler* Compiler, const
 			}
 		}
 		else
-#endif //ENABLE_MATERIAL_LAYER_PROTOTYPE
 		{
 			// Material layer blends can have up to two MA inputs and single MA output only
 			for (UMaterialExpression* Expression : GetExpressions())
@@ -16027,47 +16031,41 @@ bool FMaterialLayersFunctionsRuntimeData::SerializeFromMismatchedTag(const FProp
 
 void FMaterialLayersFunctionsRuntimeData::PostSerialize(const FArchive& Ar)
 {
-
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-	if (Ar.IsLoading())
-	{	
-		if (Substrate::IsSubstrateEnabled())
+	if (Substrate::IsMaterialLayeringSupportEnabled() && Ar.IsLoading())
+	{
+		// When loading, if a legacy PRE substrate tree layer version:
+		// The tree need to be recreated from the list
+		// of layers and blends assuming this is a flat hierarchy of layers:
+		// For PRE substrate tree layer version:
+		// TODO: We could use:
+		// 	if (Ar.CustomVer(FRenderingObjectVersion::GUID) < FRenderingObjectVersion::AddedMaterialLayersSubstrateSupport)
+		if ((Tree.Nodes.Num() != Layers.Num()) || (Layers.Num() > Blends.Num()))
 		{
-			// When loading, if a legacy PRE substrate tree layer version:
-			// The tree need to be recreated from the list
-			// of layers and blends assuming this is a flat hierarchy of layers:
-			// For PRE substrate tree layer version:
-			// TODO: We could use:
-			// 	if (Ar.CustomVer(FRenderingObjectVersion::GUID) < FRenderingObjectVersion::AddedMaterialLayersSubstrateSupport)
-			if ((Tree.Nodes.Num() != Layers.Num()) || (Layers.Num() > Blends.Num()))
+			int NumLegacyLayers = Layers.Num();
+			int NumLegacyBlends = Blends.Num();
+
+			Tree.Empty();
+
+			// First add an extra empty Blend to match the number of layers
+			while (Blends.Num() < Layers.Num())
 			{
-				int NumLegacyLayers = Layers.Num();
-				int NumLegacyBlends = Blends.Num();
+				Blends.AddDefaulted(); // normally we should go through this only once
+			}
 
-				Tree.Empty();
+			Layers.AddDefaulted();
+			Blends.AddDefaulted();
 
-				// First add an extra empty Blend to match the number of layers
-				while (Blends.Num() < Layers.Num())
-				{
-					Blends.AddDefaulted(); // normally we should go through this only once
-				}
+			// Add a layer node at root 
+			FLayerNodeId LayerNodeId = Tree.AddNode({ NumLegacyLayers,  NumLegacyLayers }, -1);
 
-				Layers.AddDefaulted();
-				Blends.AddDefaulted();
-
-				// Add a layer node at root 
-				FLayerNodeId LayerNodeId = Tree.AddNode({ NumLegacyLayers,  NumLegacyLayers }, -1);
-
-				// Third rebuiild the tree of nodes referencing the layers and blends
-				for (int32 l = 0; l < NumLegacyLayers; ++l)
-				{
-					// And then ONE MORE node to be the attributes first child
-					Tree.AddNode({ l,  l == 0 ? NumLegacyLayers - 1 : l-1}, LayerNodeId);
-				}
+			// Third rebuiild the tree of nodes referencing the layers and blends
+			for (int32 l = 0; l < NumLegacyLayers; ++l)
+			{
+				// And then ONE MORE node to be the attributes first child
+				Tree.AddNode({ l,  l == 0 ? NumLegacyLayers - 1 : l-1}, LayerNodeId);
 			}
 		}
 	}
-#endif
 }
 
 
@@ -16137,10 +16135,10 @@ void FMaterialLayersFunctions::SerializeLegacy(FArchive& Ar)
 
 void FMaterialLayersFunctions::PostSerialize(const FArchive& Ar)
 {
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-	FMaterialLayersFunctionsRuntimeData::PostSerialize(Ar);
-#endif
-
+	if(Substrate::IsMaterialLayeringSupportEnabled())
+	{
+		FMaterialLayersFunctionsRuntimeData::PostSerialize(Ar);
+	}
 
 #if WITH_EDITORONLY_DATA
 	if (Ar.IsLoading())
@@ -16174,15 +16172,10 @@ void FMaterialLayersFunctions::PostSerialize(const FArchive& Ar)
 			EditorOnly.DeletedParentLayerGuids = MoveTemp(DeletedParentLayerGuids_DEPRECATED);
 		}
 
-
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-		const int32 NumLayers = EditorOnly.LayerStates.Num();
-#else
-		const int32 NumLayers = Layers.Num();
+		const int32 NumLayers = Substrate::IsMaterialLayeringSupportEnabled() ? EditorOnly.LayerStates.Num() : Layers.Num();
 		// In legacy version we use Layers.Num, but in the newer version above we compare against EdtorOnly.LayerStates.Num because
 		// Layers.Num is modified in the RuntimeData legacy conversion and incorrect for the upcoming test.
 		// then further in the call CheckAndRepairPostSerializeEditorOnlyDataForRuntimeData() the editor only fileds are converted to the new tree of layers datastructure.
-#endif // ENABLE_MATERIAL_LAYER_PROTOTYPE
 		if (EditorOnly.LayerGuids.Num() != NumLayers ||
 			EditorOnly.LayerLinkStates.Num() != NumLayers)
 		{
@@ -16207,10 +16200,7 @@ void FMaterialLayersFunctions::PostSerialize(const FArchive& Ar)
 			}
 		}
 
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 		CheckAndRepairPostSerializeEditorOnlyDataForRuntimeData(GetRuntime(), EditorOnly);
-#endif // ENABLE_MATERIAL_LAYER_PROTOTYPE
-
 	} // Ar.IsLoading()
 
 #endif // WITH_EDITORONLY_DATA	
@@ -16221,8 +16211,7 @@ void FMaterialLayersFunctions::PostSerialize(const FArchive& Ar)
 
 void FMaterialLayersFunctions::CheckAndRepairPostSerializeEditorOnlyDataForRuntimeData(FMaterialLayersFunctionsRuntimeData& Runtime, FMaterialLayersFunctionsEditorOnlyData& EditorOnly)
 {
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-	if (Substrate::IsSubstrateEnabled())
+	if (Substrate::IsMaterialLayeringSupportEnabled())
 	{
 		// This method is called right after unserialization
 		// Use this fact to fix editor only data in case of a legacy version of the LayersFunctions
@@ -16244,35 +16233,34 @@ void FMaterialLayersFunctions::CheckAndRepairPostSerializeEditorOnlyDataForRunti
 			}
 		}
 	}
-#endif
 }
 
 void FMaterialLayersFunctions::AddDefaultBackgroundLayer()
 {
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-	// This call is only valid for the very first layer created from the constructor.
-	check(Layers.Num() == 0 && Blends.Num() == 0 && Tree.IsEmpty());
-	AppendLayerNode(-1, -1);
-	FText LayerName = FText(LOCTEXT("Background", "Background"));
-	EditorOnly.LayerNames[0] = LayerName;
-	// Use a consistent Guid for the background layer
-	// Default constructor assigning different guids will break FStructUtils::AttemptToFindUninitializedScriptStructMembers
-	EditorOnly.LayerGuids[0] = (BackgroundGuid);
-
-#else
-
-	// Default to a non-blended "background" layer
-	Layers.AddDefaulted();	
-	EditorOnly.LayerStates.Add(true);
-	FText LayerName = FText(LOCTEXT("Background", "Background"));
-	EditorOnly.LayerNames.Add(LayerName);
-	EditorOnly.RestrictToLayerRelatives.Add(false);
-	// Use a consistent Guid for the background layer
-	// Default constructor assigning different guids will break FStructUtils::AttemptToFindUninitializedScriptStructMembers
-	EditorOnly.LayerGuids.Add(BackgroundGuid);
-	EditorOnly.LayerLinkStates.Add(EMaterialLayerLinkState::NotFromParent);
-
-#endif // ENABLE_MATERIAL_LAYER_PROTOTYPE
+	if(Substrate::IsMaterialLayeringSupportEnabled())
+	{
+		// This call is only valid for the very first layer created from the constructor.
+		check(Layers.Num() == 0 && Blends.Num() == 0 && Tree.IsEmpty());
+		AppendLayerNode(-1, -1);
+		FText LayerName = FText(LOCTEXT("Background", "Background"));
+		EditorOnly.LayerNames[0] = LayerName;
+		// Use a consistent Guid for the background layer
+		// Default constructor assigning different guids will break FStructUtils::AttemptToFindUninitializedScriptStructMembers
+		EditorOnly.LayerGuids[0] = (BackgroundGuid);
+	}
+	else
+	{
+		// Default to a non-blended "background" layer
+		Layers.AddDefaulted();	
+		EditorOnly.LayerStates.Add(true);
+		FText LayerName = FText(LOCTEXT("Background", "Background"));
+		EditorOnly.LayerNames.Add(LayerName);
+		EditorOnly.RestrictToLayerRelatives.Add(false);
+		// Use a consistent Guid for the background layer
+		// Default constructor assigning different guids will break FStructUtils::AttemptToFindUninitializedScriptStructMembers
+		EditorOnly.LayerGuids.Add(BackgroundGuid);
+		EditorOnly.LayerLinkStates.Add(EMaterialLayerLinkState::NotFromParent);
+	}
 }
 
 int32 FMaterialLayersFunctions::AppendBlendedLayer()
@@ -16302,59 +16290,59 @@ int32 FMaterialLayersFunctions::AddLayerCopy(const FMaterialLayersFunctionsRunti
 
 	Layers.Add(Source.Layers[SourceLayerIndex]);
 
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-	// Legacy parents pre substrate support
-	if (Source.Blends.Num() < Source.Layers.Num())
+	if(Substrate::IsMaterialLayeringSupportEnabled())
 	{
-		if (LayerIndex > 0)
+		// Legacy parents pre substrate support
+		if (Source.Blends.Num() < Source.Layers.Num())
 		{
-			Blends.Add(Source.Blends[SourceLayerIndex - 1]);
+			if (LayerIndex > 0)
+			{
+				Blends.Add(Source.Blends[SourceLayerIndex - 1]);
+			}
+			else
+			{
+				Blends.AddDefaulted();
+			}
 		}
+		// Source is substrate tree, same number of layersand blends
 		else
 		{
-			Blends.AddDefaulted();
+			Blends.Add(Source.Blends[SourceLayerIndex]);
 		}
 	}
-	// Source is substrate tree, same number of layersand blends
-	else
-	{
-		Blends.Add(Source.Blends[SourceLayerIndex]);
-	}
-#else
-	if (LayerIndex > 0)
+	else if (LayerIndex > 0)
 	{
 		Blends.Add(Source.Blends[SourceLayerIndex - 1]);
 	}
-#endif
 
 	EditorOnly.LayerStates.Add(bVisible);
 	EditorOnly.LayerNames.Add(SourceEditorOnly.LayerNames[SourceLayerIndex]);
 	EditorOnly.RestrictToLayerRelatives.Add(SourceEditorOnly.RestrictToLayerRelatives[SourceLayerIndex]);
 
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-	// Legacy parents pre substrate support
-	if (SourceEditorOnly.RestrictToBlendRelatives.Num() < SourceEditorOnly.RestrictToLayerRelatives.Num())
+	if(Substrate::IsMaterialLayeringSupportEnabled())
 	{
-		if (LayerIndex > 0)
+		// Legacy parents pre substrate support
+		if (SourceEditorOnly.RestrictToBlendRelatives.Num() < SourceEditorOnly.RestrictToLayerRelatives.Num())
 		{
-			EditorOnly.RestrictToBlendRelatives.Add(SourceEditorOnly.RestrictToBlendRelatives[SourceLayerIndex - 1]);
-}
+			if (LayerIndex > 0)
+			{
+				EditorOnly.RestrictToBlendRelatives.Add(SourceEditorOnly.RestrictToBlendRelatives[SourceLayerIndex - 1]);
+	}
+			else
+			{
+				EditorOnly.RestrictToBlendRelatives.AddDefaulted();
+			}
+		}
+		// Source is substrate tree, same number of layersand blends
 		else
 		{
-			EditorOnly.RestrictToBlendRelatives.AddDefaulted();
+			EditorOnly.RestrictToBlendRelatives.Add(SourceEditorOnly.RestrictToBlendRelatives[SourceLayerIndex]);
 		}
 	}
-	// Source is substrate tree, same number of layersand blends
-	else
-	{
-		EditorOnly.RestrictToBlendRelatives.Add(SourceEditorOnly.RestrictToBlendRelatives[SourceLayerIndex]);
-	}
-#else
-	if (LayerIndex > 0)
+	else if (LayerIndex > 0)
 	{
 		EditorOnly.RestrictToBlendRelatives.Add(SourceEditorOnly.RestrictToBlendRelatives[SourceLayerIndex - 1]);
 	}
-#endif
 
 	EditorOnly.LayerGuids.Add(SourceEditorOnly.LayerGuids[SourceLayerIndex]);
 	EditorOnly.LayerLinkStates.Add(LinkState);
@@ -16371,20 +16359,19 @@ void FMaterialLayersFunctions::InsertLayerCopy(const FMaterialLayersFunctionsRun
 	check(LinkState != EMaterialLayerLinkState::Uninitialized);
 	check(LayerIndex > 0);
 	Layers.Insert(Source.Layers[SourceLayerIndex], LayerIndex);
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-	Blends.Insert(Source.Blends[SourceLayerIndex], LayerIndex);
-#else
-	Blends.Insert(Source.Blends[SourceLayerIndex - 1], LayerIndex - 1);
-#endif
-
+	if(Substrate::IsMaterialLayeringSupportEnabled())
+	{
+		Blends.Insert(Source.Blends[SourceLayerIndex], LayerIndex);
+		EditorOnly.RestrictToBlendRelatives.Insert(SourceEditorOnly.RestrictToBlendRelatives[SourceLayerIndex], LayerIndex);
+	}
+	else
+	{
+		Blends.Insert(Source.Blends[SourceLayerIndex - 1], LayerIndex - 1);
+		EditorOnly.RestrictToBlendRelatives.Insert(SourceEditorOnly.RestrictToBlendRelatives[SourceLayerIndex - 1], LayerIndex - 1);
+	}
 	EditorOnly.LayerStates.Insert(SourceEditorOnly.LayerStates[SourceLayerIndex], LayerIndex);
 	EditorOnly.LayerNames.Insert(SourceEditorOnly.LayerNames[SourceLayerIndex], LayerIndex);
 	EditorOnly.RestrictToLayerRelatives.Insert(SourceEditorOnly.RestrictToLayerRelatives[SourceLayerIndex], LayerIndex);
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-	EditorOnly.RestrictToBlendRelatives.Insert(SourceEditorOnly.RestrictToBlendRelatives[SourceLayerIndex], LayerIndex);
-#else
-	EditorOnly.RestrictToBlendRelatives.Insert(SourceEditorOnly.RestrictToBlendRelatives[SourceLayerIndex - 1], LayerIndex - 1);
-#endif
 	EditorOnly.LayerGuids.Insert(SourceEditorOnly.LayerGuids[SourceLayerIndex], LayerIndex);
 	EditorOnly.LayerLinkStates.Insert(LinkState, LayerIndex);
 }
@@ -16393,25 +16380,32 @@ void FMaterialLayersFunctions::RemoveBlendedLayerAt(int32 Index)
 {
 	if (Layers.IsValidIndex(Index))
 	{
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-		check(Layers.IsValidIndex(Index) && Blends.IsValidIndex(Index));
-		Layers.RemoveAt(Index);
-		Blends.RemoveAt(Index);
+		if(Substrate::IsMaterialLayeringSupportEnabled())
+		{
+			check(Layers.IsValidIndex(Index) && Blends.IsValidIndex(Index));
+			Layers.RemoveAt(Index);
+			Blends.RemoveAt(Index);
 
-		check(EditorOnly.LayerStates.IsValidIndex(Index) &&
-			EditorOnly.LayerNames.IsValidIndex(Index) &&
-			EditorOnly.RestrictToLayerRelatives.IsValidIndex(Index) &&
-			EditorOnly.RestrictToBlendRelatives.IsValidIndex(Index));
-#else
-		check(Layers.IsValidIndex(Index) && Blends.IsValidIndex(Index - 1));
-		Layers.RemoveAt(Index);
-		Blends.RemoveAt(Index - 1);
+			check(EditorOnly.LayerStates.IsValidIndex(Index) &&
+				EditorOnly.LayerNames.IsValidIndex(Index) &&
+				EditorOnly.RestrictToLayerRelatives.IsValidIndex(Index) &&
+				EditorOnly.RestrictToBlendRelatives.IsValidIndex(Index));
+
+			EditorOnly.RestrictToBlendRelatives.RemoveAt(Index);
+		}
+		else
+		{
+			check(Layers.IsValidIndex(Index) && Blends.IsValidIndex(Index - 1));
+			Layers.RemoveAt(Index);
+			Blends.RemoveAt(Index - 1);
 		
-		check(EditorOnly.LayerStates.IsValidIndex(Index) &&
-			EditorOnly.LayerNames.IsValidIndex(Index) &&
-			EditorOnly.RestrictToLayerRelatives.IsValidIndex(Index) &&
-			EditorOnly.RestrictToBlendRelatives.IsValidIndex(Index - 1));
-#endif
+			check(EditorOnly.LayerStates.IsValidIndex(Index) &&
+				EditorOnly.LayerNames.IsValidIndex(Index) &&
+				EditorOnly.RestrictToLayerRelatives.IsValidIndex(Index) &&
+				EditorOnly.RestrictToBlendRelatives.IsValidIndex(Index - 1));
+
+			EditorOnly.RestrictToBlendRelatives.RemoveAt(Index - 1);
+		}
 
 		if (EditorOnly.LayerLinkStates[Index] != EMaterialLayerLinkState::NotFromParent)
 		{
@@ -16424,11 +16418,6 @@ void FMaterialLayersFunctions::RemoveBlendedLayerAt(int32 Index)
 		EditorOnly.LayerStates.RemoveAt(Index);
 		EditorOnly.LayerNames.RemoveAt(Index);
 		EditorOnly.RestrictToLayerRelatives.RemoveAt(Index);
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-		EditorOnly.RestrictToBlendRelatives.RemoveAt(Index);
-#else
-		EditorOnly.RestrictToBlendRelatives.RemoveAt(Index - 1);
-#endif
 		EditorOnly.LayerGuids.RemoveAt(Index);
 		EditorOnly.LayerLinkStates.RemoveAt(Index);
 	}
@@ -16441,19 +16430,19 @@ void FMaterialLayersFunctions::MoveBlendedLayer(int32 SrcLayerIndex, int32 DstLa
 	if (SrcLayerIndex != DstLayerIndex)
 	{
 		Layers.Swap(SrcLayerIndex, DstLayerIndex);
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-		Blends.Swap(SrcLayerIndex, DstLayerIndex);
-#else
-		Blends.Swap(SrcLayerIndex - 1, DstLayerIndex - 1);
-#endif
+		if (Substrate::IsMaterialLayeringSupportEnabled())
+		{
+			Blends.Swap(SrcLayerIndex, DstLayerIndex);
+			EditorOnly.RestrictToBlendRelatives.Swap(SrcLayerIndex, DstLayerIndex);
+		}
+		else
+		{
+			Blends.Swap(SrcLayerIndex - 1, DstLayerIndex - 1);
+			EditorOnly.RestrictToBlendRelatives.Swap(SrcLayerIndex - 1, DstLayerIndex - 1);
+		}
 		EditorOnly.LayerStates.Swap(SrcLayerIndex, DstLayerIndex);
 		EditorOnly.LayerNames.Swap(SrcLayerIndex, DstLayerIndex);
 		EditorOnly.RestrictToLayerRelatives.Swap(SrcLayerIndex, DstLayerIndex);
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-		EditorOnly.RestrictToBlendRelatives.Swap(SrcLayerIndex, DstLayerIndex);
-#else
-		EditorOnly.RestrictToBlendRelatives.Swap(SrcLayerIndex - 1, DstLayerIndex - 1);
-#endif
 		EditorOnly.LayerGuids.Swap(SrcLayerIndex, DstLayerIndex);
 		EditorOnly.LayerLinkStates.Swap(SrcLayerIndex, DstLayerIndex);
 	}
@@ -16549,11 +16538,8 @@ bool FMaterialLayersFunctions::MatchesParent(const FMaterialLayersFunctionsRunti
 		{
 			return false;
 		}
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-		if (LayerIndex > 0 && Runtime.Blends[LayerIndex] != ParentRuntime.Blends[ParentLayerIndex])
-#else
-		if (LayerIndex > 0 && Runtime.Blends[LayerIndex - 1] != ParentRuntime.Blends[ParentLayerIndex - 1])
-#endif
+
+		if (LayerIndex > 0 && (Substrate::IsMaterialLayeringSupportEnabled() ? Runtime.Blends[LayerIndex] == ParentRuntime.Blends[ParentLayerIndex] : Runtime.Blends[LayerIndex - 1] == ParentRuntime.Blends[ParentLayerIndex - 1]))
 		{
 			return false;
 		}
@@ -16624,12 +16610,8 @@ bool FMaterialLayersFunctions::ResolveParent(const FMaterialLayersFunctionsRunti
 			else
 			{
 				// See if we match layer in parent
-				if (Runtime.Layers[LayerIndex] == ParentRuntime.Layers[ParentLayerIndex] &&
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-				(LayerIndex == 0 || Runtime.Blends[LayerIndex] == ParentRuntime.Blends[ParentLayerIndex]))
-#else
-				(LayerIndex == 0 || Runtime.Blends[LayerIndex - 1] == ParentRuntime.Blends[ParentLayerIndex - 1]))
-#endif
+				if (Runtime.Layers[LayerIndex] == ParentRuntime.Layers[ParentLayerIndex]
+					&& (LayerIndex == 0 || (Substrate::IsMaterialLayeringSupportEnabled() ? Runtime.Blends[LayerIndex] == ParentRuntime.Blends[ParentLayerIndex] : Runtime.Blends[LayerIndex - 1] == ParentRuntime.Blends[ParentLayerIndex - 1])))
 				{
 					// Parent layer matches, so link to parent
 					ResolvedLayerIndex = ResolvedLayers.AddLayerCopy(ParentRuntime, ParentEditorOnly, ParentLayerIndex, bLayerVisible, EMaterialLayerLinkState::LinkedToParent);
@@ -16640,6 +16622,7 @@ bool FMaterialLayersFunctions::ResolveParent(const FMaterialLayersFunctionsRunti
 					ResolvedLayerIndex = ResolvedLayers.AddLayerCopy(Runtime, EditorOnly, LayerIndex, bLayerVisible, EMaterialLayerLinkState::UnlinkedFromParent);
 					ResolvedLayers.EditorOnly.LayerGuids[ResolvedLayerIndex] = ParentEditorOnly.LayerGuids[ParentLayerIndex]; // Still need to match guid to parent
 				}
+
 
 				check(!ParentLayerIndices.Contains(ParentLayerIndex));
 				ParentLayerIndices.Add(ParentLayerIndex);
@@ -16748,35 +16731,36 @@ bool FMaterialLayersFunctions::ResolveParent(const FMaterialLayersFunctionsRunti
 		}
 	}
 
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-	struct Traverser
+	if(Substrate::IsMaterialLayeringSupportEnabled())
 	{
-		void Recursive(const FMaterialLayersFunctionsTree& Source, FLayerNodeId InSourceId, FMaterialLayersFunctionsTree& Dest, FLayerNodeId InDestParentId)
+		struct Traverser
 		{
-
-			FLayerNode* SourceNode = Source.GetNode(InSourceId);
-			FLayerNodeId NewNodeId = FMaterialLayersFunctionsTree::InvalidId;
-			FLayerNodePayload Payload;
-			if (SourceNode)
+			void Recursive(const FMaterialLayersFunctionsTree& Source, FLayerNodeId InSourceId, FMaterialLayersFunctionsTree& Dest, FLayerNodeId InDestParentId)
 			{
-				Payload = Source.Payloads[InSourceId];
-				NewNodeId = Dest.AddNode(Payload, InDestParentId);
-			}
 
-			auto ChildrenIds = Source.GetChildrenIds(InSourceId);
-			for (auto SourceSubId : ChildrenIds)
-			{
-				Recursive(Source, SourceSubId, Dest, NewNodeId);
-			}
+				FLayerNode* SourceNode = Source.GetNode(InSourceId);
+				FLayerNodeId NewNodeId = FMaterialLayersFunctionsTree::InvalidId;
+				FLayerNodePayload Payload;
+				if (SourceNode)
+				{
+					Payload = Source.Payloads[InSourceId];
+					NewNodeId = Dest.AddNode(Payload, InDestParentId);
+				}
 
-		}
-	} ReplicateTree;
+				auto ChildrenIds = Source.GetChildrenIds(InSourceId);
+				for (auto SourceSubId : ChildrenIds)
+				{
+					Recursive(Source, SourceSubId, Dest, NewNodeId);
+				}
+
+			}
+		} ReplicateTree;
 	
-	ReplicateTree.Recursive(Runtime.Tree, -1, ResolvedLayers.Tree, -1);
+		ReplicateTree.Recursive(Runtime.Tree, -1, ResolvedLayers.Tree, -1);
 
-	// NOTE: For debug purpose at the moment, we want to monitor the end result tree data state.
-	MLFT::Log(&Runtime, __FUNCTION__);
-#endif
+		// NOTE: For debug purpose at the moment, we want to monitor the end result tree data state.
+		MLFT::Log(&Runtime, __FUNCTION__);
+	}
 
 	Runtime = MoveTemp(static_cast<FMaterialLayersFunctionsRuntimeData&>(ResolvedLayers));
 	EditorOnly = MoveTemp(ResolvedLayers.EditorOnly);
@@ -16789,9 +16773,7 @@ void FMaterialLayersFunctions::Validate(const FMaterialLayersFunctionsRuntimeDat
 {
 	if (Runtime.Layers.Num() > 0)
 	{
-#if !ENABLE_MATERIAL_LAYER_PROTOTYPE
-		check(Runtime.Blends.Num() == Runtime.Layers.Num() - 1);
-#endif // ENABLE_MATERIAL_LAYER_PROTOTYPE
+		check(Substrate::IsMaterialLayeringSupportEnabled() || Runtime.Blends.Num() == Runtime.Layers.Num() - 1);
 		check(Runtime.Layers.Num() == EditorOnly.LayerStates.Num());
 		check(Runtime.Layers.Num() == EditorOnly.LayerNames.Num());
 		check(Runtime.Layers.Num() == EditorOnly.LayerGuids.Num());
@@ -16853,21 +16835,21 @@ bool FMaterialLayersFunctions::CanAppendLayerNode(FLayerNodeId InParent) const
 
 FLayerNodeId FMaterialLayersFunctions::AppendLayerNode(FLayerNodeId InParent, int32 InSiblingIndex)
 {
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-	if (!CanAppendLayerNode(InParent))
-		return FMaterialLayersFunctionsTree::InvalidId;
+	if(Substrate::IsMaterialLayeringSupportEnabled())
+	{
+		if (!CanAppendLayerNode(InParent))
+			return FMaterialLayersFunctionsTree::InvalidId;
 
-	const int32 PayloadIndex = AppendBlendedLayer();
+		const int32 PayloadIndex = AppendBlendedLayer();
 
-	// InPayload
-	FLayerNodeId NewNodeId = Tree.AddNode({ PayloadIndex, PayloadIndex }, InParent, InSiblingIndex);
+		// InPayload
+		FLayerNodeId NewNodeId = Tree.AddNode({ PayloadIndex, PayloadIndex }, InParent, InSiblingIndex);
 
-	MLFT::Log(this, __FUNCTION__);
+		MLFT::Log(this, __FUNCTION__);
 
-	return NewNodeId;
-#else
+		return NewNodeId;
+	}
 	return FMaterialLayersFunctionsTree::InvalidId;
-#endif
 }
 
 bool FMaterialLayersFunctions::CanRemoveLayerNode(FLayerNodeId InNodeId) const
@@ -16883,8 +16865,7 @@ bool FMaterialLayersFunctions::CanRemoveLayerNode(FLayerNodeId InNodeId) const
 
 void FMaterialLayersFunctions::RemoveLayerNodeAt(FLayerNodeId InNodeId)
 {
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-	if (!CanRemoveLayerNode(InNodeId))
+	if (!Substrate::IsMaterialLayeringSupportEnabled() || !CanRemoveLayerNode(InNodeId))
 		return;
 
 	if (Tree.IsValidId(InNodeId))
@@ -16931,7 +16912,6 @@ void FMaterialLayersFunctions::RemoveLayerNodeAt(FLayerNodeId InNodeId)
 	}
 
 	MLFT::Log(this, __FUNCTION__);
-#endif
 }
 	
 
@@ -16956,8 +16936,7 @@ void FMaterialLayersFunctions::MoveLayerNode(FLayerNodeId InNodeId, FLayerNodeId
 
 UMaterial* FMaterialLayersFunctions::GetRuntimeNodePreviewMaterial(FLayerNodeId InNodeId) const
 {
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-	if (RuntimeGraphCache)
+	if (Substrate::IsMaterialLayeringSupportEnabled() && RuntimeGraphCache)
 	{
 		if (Tree.IsValidId(InNodeId))
 		{
@@ -16987,7 +16966,6 @@ UMaterial* FMaterialLayersFunctions::GetRuntimeNodePreviewMaterial(FLayerNodeId 
 			return RuntimeGraphCache->NodePreviewMaterials[InNodeId];	
 		}
 	}
-#endif
 	return nullptr;
 }
 

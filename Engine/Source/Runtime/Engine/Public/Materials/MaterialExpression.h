@@ -692,9 +692,3 @@ struct FExpressionOutputIterator
 };
 
 #endif // WITH_EDITOR
-
-#ifndef ENABLE_MATERIAL_LAYER_PROTOTYPE
-//WIP Internal Only - Please do not enable + use this in any projects other than for iterating the new layering prototype system until further notice
-//Temporarily placed here for the best possible catch all position when in use - will be removed for 5.5
-#define ENABLE_MATERIAL_LAYER_PROTOTYPE 0
-#endif

@@ -1847,6 +1847,12 @@ static TAutoConsoleVariable<int32> CVarSubstrateDBufferPass(
 	TEXT("Apply DBuffer after the base-pass as a separate pass. Read only because when this is changed, it will require the recompilation of all shaders."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarSubstrateEnableLayerSupport(
+	TEXT("r.Substrate.EnableLayerSupport"),
+	0,
+	TEXT("Enable Substrate material layering and UI (Experimental). Note: This support is one way; the legacy layer materials auto-upgrade and can only be reversed manually after assets are re-saved."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe);
+
 // Transition render settings that will disappear when Substrate gets enabled
 static TAutoConsoleVariable<int32> CVarMaterialRoughDiffuse(
 	TEXT("r.Material.RoughDiffuse"),
@@ -2116,6 +2122,11 @@ namespace Substrate
 	bool IsAdvancedVisualizationEnabled()
 	{
 		return CVarSubstrateDebugAdvancedVisualizationShaders.GetValueOnAnyThread() > 0;
+	}
+
+	bool IsMaterialLayeringSupportEnabled()
+	{
+		return IsSubstrateEnabled() && CVarSubstrateEnableLayerSupport.GetValueOnAnyThread() > 0;
 	}
 }
 

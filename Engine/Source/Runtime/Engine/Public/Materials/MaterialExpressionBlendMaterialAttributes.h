@@ -72,7 +72,7 @@ class UMaterialExpressionBlendMaterialAttributes : public UMaterialExpression
 UCLASS(collapsecategories, hidecategories = Object, MinimalAPI)
 class UMaterialExpressionLegacyBlendMaterialAttributes : public UMaterialExpressionBlendMaterialAttributes
 {
-	GENERATED_BODY()
+	GENERATED_UCLASS_BODY()
 
 public:
 
@@ -91,7 +91,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = MaterialAttributes)
 	TEnumAsByte<EMaterialAttributeBlendFunction::Type> BlendFunctionType;
 
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 #if WITH_EDITOR
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual bool CanEditChange(const FProperty* InProperty) const override;
@@ -101,5 +100,4 @@ public:
 	virtual uint32 GetInputType(int32 InputIndex) override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 #endif // WITH_EDITOR
-#endif //ENABLE_MATERIAL_LAYER_PROTOTYPE
 };

@@ -1229,6 +1229,15 @@ class URendererSettings : public UDeveloperSettings
 		uint32 SubstrateDebugAdvancedVisualizationShaders : 1;
 
 	/**
+	"Enable substrate layer support."
+	*/
+	UPROPERTY(config, EditAnywhere, Category = Substrate, meta = (
+		ConsoleVariable = "r.Substrate.EnableLayerSupport", DisplayName = "Substrate enable material layer support (Experimental)",
+		ToolTip = "Enable Substrate material layering and UI(Experimental).Note: This support is one way; the legacy layer materials auto-upgrade and can only be reversed manually after assets are re - saved.",
+		ConfigRestartRequired = true))
+		uint32 SubstrateEnableLayerSupport : 1;
+
+	/**
 	"Enable rough diffuse material."
 	*/
 	UPROPERTY(config, EditAnywhere, Category = Materials, meta = (

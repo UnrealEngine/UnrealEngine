@@ -998,9 +998,11 @@ void FMaterialExpressionLayersParameterDetails::CustomizeDetails(IDetailLayoutBu
 	// for expression parameters all their properties are in one category based on their class name.
 
 	FName LayerCategory = FName("Layers");
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-	DetailLayout.HideCategory(LayerCategory);
-#endif
+	if(Substrate::IsMaterialLayeringSupportEnabled())
+	{
+		DetailLayout.HideCategory(LayerCategory);
+	}
+
 	IDetailCategoryBuilder& Category = DetailLayout.EditCategory(LayerCategory);
 	// Get a handle to the property we are about to edit
 	GroupPropertyHandle = DetailLayout.GetProperty("DefaultLayers");

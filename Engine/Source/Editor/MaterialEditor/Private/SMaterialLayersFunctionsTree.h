@@ -19,12 +19,6 @@
 #include "Widgets/Views/STreeView.h"
 #include "Materials/MaterialExpressionMaterialSample.h"
 
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-static constexpr bool GBEnableMaterialLayerPrototype = true;
-#else
-static constexpr bool GBEnableMaterialLayerPrototype = false;
-#endif
-
 class IPropertyHandle;
 class SMaterialLayersFunctionsInstanceTree;
 class UDEditorParameterValue;

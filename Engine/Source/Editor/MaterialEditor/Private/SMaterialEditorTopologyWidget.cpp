@@ -252,17 +252,20 @@ static const TSharedRef<SWidget> InternalProcessOperatorAsThumbnails(
 				int32 ExpressionIndex = INDEX_NONE;
 				const float ThumbnailSize = 40.0f;
 				UObject* ThumbnailObject = nullptr;
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-				const TSharedPtr<FMaterialLayersFunctionsRuntimeGraphCache> LayerTreeCache = LayersFunctions->RuntimeGraphCache;
-				if (LayerTreeCache)
+
+				if(Substrate::IsMaterialLayeringSupportEnabled())
 				{
-					ExpressionIndex = LayerTreeCache->FindExpressionIndex(Op.MaterialExpressionGuid, LayersFunctions);
+					const TSharedPtr<FMaterialLayersFunctionsRuntimeGraphCache> LayerTreeCache = LayersFunctions->RuntimeGraphCache;
+					if (LayerTreeCache)
+					{
+						ExpressionIndex = LayerTreeCache->FindExpressionIndex(Op.MaterialExpressionGuid, LayersFunctions);
+					}
+					if (ExpressionIndex >= 0)
+					{
+						ThumbnailObject = LayerTreeCache->NodePreviewMaterials[ExpressionIndex];
+					}
 				}
-				if (ExpressionIndex >= 0)
-				{
-					ThumbnailObject = LayerTreeCache->NodePreviewMaterials[ExpressionIndex];
-				}
-#endif
+
 				const TSharedPtr<FAssetThumbnail> AssetThumbnail = MakeShareable(new FAssetThumbnail(ThumbnailObject, ThumbnailSize, ThumbnailSize, UThumbnailManager::Get().GetSharedThumbnailPool()));
 				TSharedRef<SWidget> ThumbnailWidget = SNew(SBorder)
 					.Padding(2.0f)

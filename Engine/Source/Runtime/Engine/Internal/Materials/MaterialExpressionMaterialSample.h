@@ -11,6 +11,8 @@
 
 #include "MaterialExpressionMaterialSample.generated.h"
 
+#define ENABLE_MATERIAL_SAMPLE_PROTOTYPE 0
+
 class FMaterialCompiler;
 
 UCLASS(MinimalAPI)
@@ -23,7 +25,7 @@ class UMaterialExpressionMaterialSample: public UMaterialExpression
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR 
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
+#if ENABLE_MATERIAL_SAMPLE_PROTOTYPE
 	ENGINE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	ENGINE_API virtual int32 CompilePreview(FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	ENGINE_API virtual uint32 GetOutputType(int32 OutputIndex) override;
