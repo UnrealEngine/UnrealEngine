@@ -145,6 +145,7 @@ FDebugDraw::FDebugDraw(UObject* InOwner)
 	SceneInfoData->OwnerLastRenderTimePtr = nullptr;
 	SceneDesc.ProxyDesc = &SceneProxyDesc;
 	SceneDesc.PrimitiveSceneData = SceneInfoData;
+	SceneDesc.PrimitiveUObject = InOwner;
 
 	SceneDesc.RenderMatrix = FMatrix::Identity;
 	SceneDesc.AttachmentRootPosition = FVector::ZeroVector;
