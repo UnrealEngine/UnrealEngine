@@ -58,7 +58,13 @@ void SRigConnectorTargetComboButton::Construct(const FArguments& InArgs)
 		.Visibility(EVisibility::Visible)
 		.BorderImage(FAppStyle::GetBrush("Menu.Background"))
 		[
-			SearchableTreeView.ToSharedRef()
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.Padding(0)
+			.MaxWidth(900)
+			[
+				SearchableTreeView.ToSharedRef()
+			]
 		]
 	];
 
