@@ -851,6 +851,11 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 	{
 		BakedSimRiverToOceanTransitionMaterial = LoadObject<UMaterialInstance>(nullptr, TEXT("/WaterAdvanced/Niagara/Materials/SW_Water_Material_River_To_Ocean_Transition.SW_Water_Material_River_To_Ocean_Transition"));
 	}
+	
+	if (SplineRiverMaterial == nullptr)
+	{
+		SplineRiverMaterial = LoadObject<UMaterialInstance>(nullptr, TEXT("/WaterAdvanced/Niagara/Materials/SW_Water_Material_River_Spline.SW_Water_Material_River_Spline"));
+	}
 
 	bool RenderWaterBody = RenderState == EShallowWaterRenderState::WaterComponent || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim;
 	bool RenderSecondary = 
@@ -881,24 +886,7 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 			CurrWaterBodyComponent->SetVisibility(RenderWaterBody);
 
 			if (RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim)
-			{			
-				// override materials on water bodies				
-
-				if (OriginalWaterBodyMaterial == nullptr)
-				{
-					OriginalWaterBodyMaterial = CurrWaterBodyComponent->GetWaterMaterial();
-				}
-
-				if (OriginalWaterBodyRiverToLakeTransitionMaterial == nullptr)
-				{
-					OriginalWaterBodyRiverToLakeTransitionMaterial = CurrWaterBodyComponent->GetRiverToLakeTransitionMaterial();
-				}
-
-				if (OriginalWaterBodyRiverToOceanTransitionMaterial == nullptr)
-				{
-					OriginalWaterBodyRiverToOceanTransitionMaterial = CurrWaterBodyComponent->GetRiverToOceanTransitionMaterial();
-				}
-
+			{				
 				CurrWaterBodyComponent->SetWaterMaterial(BakedSimMaterial);
 				UMaterialInstanceDynamic* WaterMID = CurrWaterBodyComponent->GetWaterMaterialInstance();			
 				SetWaterMIDParameters(WaterMID);
@@ -927,22 +915,9 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 			}
 			else if (RenderState == EShallowWaterRenderState::WaterComponent)
 			{
-				if (OriginalWaterBodyMaterial != nullptr)
+				if (SplineRiverMaterial != nullptr)
 				{
-					CurrWaterBodyComponent->SetWaterMaterial(OriginalWaterBodyMaterial.Get());
-					OriginalWaterBodyMaterial = nullptr;
-				}
-
-				if (OriginalWaterBodyRiverToLakeTransitionMaterial != nullptr)
-				{
-					CurrWaterBodyComponent->SetLakeTransitionMaterial(OriginalWaterBodyRiverToLakeTransitionMaterial.Get());
-					OriginalWaterBodyRiverToLakeTransitionMaterial = nullptr;
-				}
-
-				if (OriginalWaterBodyRiverToOceanTransitionMaterial != nullptr)
-				{
-					CurrWaterBodyComponent->SetOceanTransitionMaterial(OriginalWaterBodyRiverToOceanTransitionMaterial.Get());
-					OriginalWaterBodyRiverToOceanTransitionMaterial = nullptr;
+					CurrWaterBodyComponent->SetWaterMaterial(SplineRiverMaterial);					
 				}
 			}
 
