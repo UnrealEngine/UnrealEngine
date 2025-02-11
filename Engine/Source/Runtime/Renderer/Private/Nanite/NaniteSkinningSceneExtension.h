@@ -187,25 +187,16 @@ private:
 	TUniquePtr<FUploader> Uploader;
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
 
-	class FTimer : public FRefCountBase
+	bool Tick(float DeltaTime);
+
+	struct FTickState : public FRefCountBase
 	{
-	public:
-		void Register();
-		void Unregister();
-
-		float ConsumeDeltaTime()
-		{
-			float Output = DeltaTime;
-			DeltaTime = 0.0f;
-			return Output;
-		}
-
-	private:
 		float DeltaTime = 0.0f;
-		FTSTicker::FDelegateHandle DelegateHandle;
+		FVector CameraLocation = FVector::ZeroVector;
 	};
 
-	TRefCountPtr<FTimer> Timer{ new FTimer };
+	TRefCountPtr<FTickState> TickState{ new FTickState };
+	FTSTicker::FDelegateHandle UpdateTimerHandle;
 
 public:
 	RENDERER_API static void ProvideRefPoseTransforms(FSkinningTransformProvider::FProviderContext& Context);
