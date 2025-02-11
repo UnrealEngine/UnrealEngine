@@ -6,6 +6,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "UObject/CoreRedirects.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/UObjectThreadContext.h"
@@ -115,6 +116,32 @@ struct FVerseDisregardForGC : Verse::FGlobalHeapRoot
 void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 {
 	Super::Link(Ar, bRelinkExistingProperties);
+
+	UPackage* Package = GetPackage();
+	EVersePackageType PackageType;
+	(void)Verse::FPackageName::GetVersePackageNameFromUPackagePath(Package->GetFName(), &PackageType);
+	if (PackageType != EVersePackageType::VNI)
+	{
+		TArray<FCoreRedirect> Redirects;
+
+		const FString& Name = GetName();
+
+		FString OldName{Name};
+		OldName.ReplaceCharInline('-', '_', ESearchCase::CaseSensitive);
+
+		int32 Index;
+		FString OldShortName = Name.FindLastChar('-', Index) ? Name.RightChop(Index + 1) : Name;
+
+		TStringBuilder<Verse::Names::DefaultNameLength> OldPackageName(InPlace, Package->GetName(), '/', OldName);
+		TStringBuilder<Verse::Names::DefaultNameLength> PackageName(InPlace, Package->GetName());
+		Redirects.Emplace(ECoreRedirectFlags::Type_Package, OldPackageName.ToString(), PackageName.ToString());
+
+		TStringBuilder<Verse::Names::DefaultNameLength> OldFullName(InPlace, OldPackageName, '.', OldShortName);
+		TStringBuilder<Verse::Names::DefaultNameLength> FullName(InPlace, PackageName, '.', Name);
+		Redirects.Emplace(ECoreRedirectFlags::Type_Class, OldFullName.ToString(), FullName.ToString());
+
+		FCoreRedirects::AddRedirectList(Redirects, FullName.ToString());
+	}
 
 	// Properties which represent native C++ members need to be removed from the
 	// destruct chain, as they will be destructed by the native C++ destructor.
