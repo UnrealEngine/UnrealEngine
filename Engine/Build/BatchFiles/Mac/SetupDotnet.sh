@@ -1,6 +1,11 @@
 #!/bin/bash
 # Copyright Epic Games, Inc. All Rights Reserved.
 
+# Check if already set up
+if [ ! "$UE_DOTNET_DIR" == "" ]; then
+	return
+fi
+
 START_DIR=`pwd`
 cd "$1"
 
