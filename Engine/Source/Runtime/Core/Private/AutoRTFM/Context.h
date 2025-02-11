@@ -3,12 +3,11 @@
 #pragma once
 
 #include "AutoRTFM/AutoRTFM.h"
-#include "ContextStatus.h"
-#include "HAL/PlatformTLS.h"
 #include "IntrusivePool.h"
 #include "StackRange.h"
 #include "OpenHashThrottler.h"
 #include "TaskArray.h"
+#include "ThreadID.h"
 #include "Transaction.h"
 
 namespace AutoRTFM
@@ -86,7 +85,7 @@ public:
 	}
 
 	inline FCallNest* GetCurrentNest() const { return CurrentNest; }
-	inline EContextStatus GetStatus() const { return CurrentThreadId == FPlatformTLS::GetCurrentThreadId() ? Status : EContextStatus::Idle; }
+	inline EContextStatus GetStatus() const { return CurrentThreadId == FThreadID::GetCurrent() ? Status : EContextStatus::Idle; }
 	[[noreturn]] void Throw();
 
 	// Returns the starting stack address of the innermost call to Closed(), or
@@ -171,7 +170,7 @@ private:
     FStackRange Stack;
 	void* ClosedStackAddress = nullptr;
     EContextStatus Status{EContextStatus::Idle};
-	uint32 CurrentThreadId{ FPlatformTLS::InvalidTlsSlot };
+	FThreadID CurrentThreadId;
 	uint32 StackLocalInitializerDepth = 0;
 	TTask<void()> PostAbortCallback;
 	FTaskPool TaskPool;

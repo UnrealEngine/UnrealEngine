@@ -3,6 +3,7 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "Transaction.h"
+#include "ContextStatus.h"
 #include "CallNestInlines.h"
 #include "GlobalData.h"
 #include "HAL/Platform.h"

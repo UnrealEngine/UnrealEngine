@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "Context.h"
 
 #include "AutoRTFM/AutoRTFMMetrics.h"
@@ -8,17 +9,12 @@
 #include "ContextInlines.h"
 #include "ExternAPI.h"
 #include "FunctionMap.h"
-#include "GlobalData.h"
 #include "Misc/AssertionMacros.h"
 #include "ScopedGuard.h"
 #include "StackRange.h"
 #include "Stats.h"
 #include "Transaction.h"
 #include "TransactionInlines.h"
-
-#include "Templates/UniquePtr.h"
-#include "Containers/StringConv.h"
-#include "HAL/PlatformTLS.h"
 
 #if PLATFORM_WINDOWS
 extern "C" __declspec(dllimport) void __stdcall GetCurrentThreadStackLimits(void**, void**);
@@ -425,12 +421,12 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 
 	ETransactionResult Result = ETransactionResult::Committed; // Initialize to something to make the compiler happy.
 
-    if (!CurrentTransaction)
-    {
-        ASSERT(Status == EContextStatus::Idle);
+	if (!CurrentTransaction)
+	{
+		ASSERT(Status == EContextStatus::Idle);
 
-		ASSERT(FPlatformTLS::InvalidTlsSlot == CurrentThreadId);
-		CurrentThreadId = FPlatformTLS::GetCurrentThreadId();
+		ASSERT(CurrentThreadId == FThreadID::Invalid);
+		CurrentThreadId = FThreadID::GetCurrent();
 
 		ASSERT(Stack == FStackRange{});
 
@@ -591,7 +587,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 		// This transaction is within another transaction
 		ASSERT(Status == EContextStatus::OnTrack);
 
-		ASSERT(CurrentThreadId == FPlatformTLS::GetCurrentThreadId());
+		ASSERT(CurrentThreadId == FThreadID::GetCurrent());
 
 		ASSERT(Stack.Contains(TransactStackStart));
 
@@ -679,9 +675,9 @@ void FContext::AbortByLanguageAndThrow()
 
 void FContext::Reset()
 {
-	ASSERT(CurrentThreadId == FPlatformTLS::GetCurrentThreadId() || CurrentThreadId == FPlatformTLS::InvalidTlsSlot);
+	ASSERT(CurrentThreadId == FThreadID::GetCurrent() || CurrentThreadId == FThreadID::Invalid);
 
-	CurrentThreadId = FPlatformTLS::InvalidTlsSlot;
+	CurrentThreadId = FThreadID::Invalid;
 	Stack = {};
 	CurrentTransaction = nullptr;
 	CurrentNest = nullptr;
