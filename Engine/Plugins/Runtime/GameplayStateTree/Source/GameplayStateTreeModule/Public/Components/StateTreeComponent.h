@@ -7,6 +7,7 @@
 #include "IStateTreeSchemaProvider.h"
 #include "StateTreeReference.h"
 #include "StateTreeInstanceData.h"
+#include "Templates/ValueOrError.h"
 #include "UObject/Package.h"
 #include "StateTreeComponent.generated.h"
 
@@ -70,8 +71,13 @@ public:
 	TSubclassOf<UStateTreeSchema> GetSchema() const override;
 	//~ END
 
-	/** Stops currently running StateTree and sets new StateTree reference. */
-	void SetStateTree(UStateTree* NewStateTree);
+	/** Stops currently running StateTree and sets new state tree reference. */
+	UFUNCTION(BlueprintCallable, Category = "Gameplay|StateTree")
+	void SetStateTree(UStateTree* StateTree);
+
+	/** Stops currently running StateTree and sets new state tree reference. */
+	UFUNCTION(BlueprintCallable, Category = "Gameplay|StateTree")
+	void SetStateTreeReference(FStateTreeReference StateTreeReference);
 	
 	/**
 	 * Sets whether the State Tree is started automatically on being play.
@@ -118,6 +124,9 @@ protected:
 	 * Note: Override without calling super if the state tree reference is dynamically set after initialization
 	 */
 	virtual void ValidateStateTreeReference();
+
+	/** @return a value if the state tree reference can be used by the component or the error why it's not a valid reference. */
+	virtual TValueOrError<void, FString> HasValidStateTreeReference() const;
 
 	virtual bool SetContextRequirements(FStateTreeExecutionContext& Context, bool bLogErrors = false);
 	

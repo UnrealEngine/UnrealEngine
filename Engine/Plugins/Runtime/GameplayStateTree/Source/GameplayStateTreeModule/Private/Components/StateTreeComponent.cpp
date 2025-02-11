@@ -158,9 +158,8 @@ void UStateTreeComponent::StartTree()
 {
 	bIsRunning = false;
 
-	if (!StateTreeRef.IsValid())
+	if (HasValidStateTreeReference().HasError())
 	{
-		STATETREE_LOG(Warning, TEXT("Trying to restart State Tree component with invalid asset."));
 		DisableTick();
 		return;
 	}
@@ -394,24 +393,69 @@ TSubclassOf<UStateTreeSchema> UStateTreeComponent::GetSchema() const
 
 void UStateTreeComponent::ValidateStateTreeReference()
 {
-	if (!StateTreeRef.IsValid())
-	{
-		STATETREE_LOG(Error, TEXT("%s: StateTree asset is not set, cannot initialize."), ANSI_TO_TCHAR(__FUNCTION__));
-		return;
-	}
+ 	TValueOrError<void, FString> ValidResult = HasValidStateTreeReference();
+ 	if (ValidResult.HasError())
+ 	{
+ 	 	STATETREE_LOG(Error, TEXT("%s: %s. Cannot initialize."), *ValidResult.GetError(), ANSI_TO_TCHAR(__FUNCTION__));
+ 	 	return;
+ 	}
 
 	const FStateTreeExecutionContext Context(*GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
 	if (!Context.IsValid())
 	{
 		STATETREE_LOG(Error, TEXT("%s: Failed to init StateTreeContext."), ANSI_TO_TCHAR(__FUNCTION__));
+		return;
 	}
 }
 
-void UStateTreeComponent::SetStateTree(UStateTree* NewStateTree)
+ TValueOrError<void, FString> UStateTreeComponent::HasValidStateTreeReference() const
+{
+	if (!StateTreeRef.IsValid())
+	{
+		return MakeError(TEXT("The State Tree asset is not set."));
+	}
+
+	if (StateTreeRef.GetStateTree()->GetSchema() == nullptr
+		|| !StateTreeRef.GetStateTree()->GetSchema()->GetClass()->IsChildOf(UStateTreeComponentSchema::StaticClass()))
+	{
+		return MakeError(TEXT("The State Tree schema is not compatible."));
+	}
+
+	return MakeValue();
+}
+
+void UStateTreeComponent::SetStateTree(UStateTree* InStateTree)
 {
 	StopLogic("Setting new StateTree");
-	StateTreeRef.SetStateTree(NewStateTree);
-	ValidateStateTreeReference();
+
+	StateTreeRef.SetStateTree(InStateTree);
+
+	if (StateTreeRef.GetStateTree() != nullptr)
+	{
+		TValueOrError<void, FString> ValidResult = HasValidStateTreeReference();
+		if (ValidResult.HasError())
+		{
+			STATETREE_LOG(Warning, TEXT("%s: %s."), *ValidResult.GetError(), ANSI_TO_TCHAR(__FUNCTION__));
+			StateTreeRef = FStateTreeReference();
+		}
+	}
+}
+
+void UStateTreeComponent::SetStateTreeReference(FStateTreeReference InStateTreeReference)
+{
+	StopLogic("Setting new StateTree");
+
+	StateTreeRef = MoveTemp(InStateTreeReference);
+
+	if (StateTreeRef.GetStateTree() != nullptr)
+	{
+		TValueOrError<void, FString> ValidResult = HasValidStateTreeReference();
+		if (ValidResult.HasError())
+		{
+			STATETREE_LOG(Warning, TEXT("%s: %s."), *ValidResult.GetError(), ANSI_TO_TCHAR(__FUNCTION__));
+			StateTreeRef = FStateTreeReference();
+		}
+	}
 }
 
 void UStateTreeComponent::SetStartLogicAutomatically(const bool bInStartLogicAutomatically)
