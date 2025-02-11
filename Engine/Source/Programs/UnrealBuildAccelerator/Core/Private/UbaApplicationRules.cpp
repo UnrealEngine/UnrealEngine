@@ -241,7 +241,7 @@ namespace uba
 
 		virtual u64 FileTypeMaxSize(const StringView& file, bool isSystemOrTempFile) const override
 		{
-			if (file.Contains(TC(".pdb.tmp")))
+			if (file.Contains(TC(".pdb.tmp")) || file.EndsWith(TC(".pdb")))
 				return 14ull * 1024 * 1024 * 1024; // This is ridiculous
 			return ApplicationRulesVcLink::FileTypeMaxSize(file, isSystemOrTempFile);
 		}
@@ -249,6 +249,9 @@ namespace uba
 		virtual bool IsOutputFile(const StringView& fileName) const override
 		{
 			return false//Super::IsOutputFile(fileName)
+				|| fileName.EndsWith(TC(".exe"))
+				|| fileName.EndsWith(TC(".dll"))
+				|| fileName.EndsWith(TC(".pdb"))
 				|| fileName.Contains(TC(".exe.tmp"))
 				|| fileName.Contains(TC(".dll.tmp"))
 				|| fileName.Contains(TC(".pdb.tmp"));

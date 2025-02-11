@@ -2071,6 +2071,8 @@ namespace uba
 			return 4 * 1024; // clang seems to need 4k alignment? Is it a coincidence it works or what is happening inside the code? (msvc works with alignment 1byte here)
 		if (fileName.EndsWith(TC(".h.obj")))
 			return 4 * 1024;
+		if (fileName.EndsWith(TC(".lib")))
+			return 4 * 1024;
 		//if (fileName.EndsWith(TC(".lib")))
 		//	return 4 * 1024;
 		//if (fileName.EndsWith(TC(".rc2.res")))

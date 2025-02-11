@@ -2317,6 +2317,7 @@ BOOL Detoured_SetFileInformationByHandle(HANDLE hFile, FILE_INFO_BY_HANDLE_CLASS
 		{
 			auto& info = *(FILE_ALLOCATION_INFO*)lpFileInformation;
 			mf->EnsureCommitted(dh, info.AllocationSize.QuadPart);
+			DEBUG_LOG_TRUE(L"SetFileInformationByHandle", L"%llu (FileAllocationInfo) Size: %llu", uintptr_t(hFile), info.AllocationSize.QuadPart);
 			return true;
 		}
 	}
@@ -2329,6 +2330,7 @@ BOOL Detoured_SetFileInformationByHandle(HANDLE hFile, FILE_INFO_BY_HANDLE_CLASS
 			mf->isReported = false;
 			mf->EnsureCommitted(dh, mf->writtenSize);
 			SetLastError(ERROR_SUCCESS);
+			DEBUG_LOG_TRUE(L"SetFileInformationByHandle", L"%llu (FileEndOfFileInfo) End: %llu", uintptr_t(hFile), info.EndOfFile.QuadPart);
 			return true;
 		}
 	}
