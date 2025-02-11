@@ -122,13 +122,14 @@
 #define SINGLE_OPTLEGACYMODE_CLOTH				2
 #define SINGLE_OPTLEGACYMODE_SSSWRAP			3
 #define SINGLE_OPTLEGACYMODE_SSSPROFILE			4
-#define SINGLE_OPTLEGACYMODE_SSSWRAP_THIN		5
+#define SINGLE_OPTLEGACYMODE_TWO_SIDED_SSSWRAP	5
 // 5 more remains: Also how to deal with Aniso?
 
 // Sub-surface scattering types
 #define SSS_TYPE_INVALID						(0u)
 #define SSS_TYPE_WRAP							(1u)
-#define SSS_TYPE_DIFFUSION						(2u)
-#define SSS_TYPE_DIFFUSION_PROFILE				(3u)
-#define SSS_TYPE_SIMPLEVOLUME					(4u)
-#define SSS_TYPE_COUNT							(5u)
+#define SSS_TYPE_TWO_SIDED_WRAP					(2u)
+#define SSS_TYPE_DIFFUSION						(3u)
+#define SSS_TYPE_DIFFUSION_PROFILE				(4u)
+#define SSS_TYPE_SIMPLEVOLUME					(5u)
+#define SSS_TYPE_COUNT							(6u)

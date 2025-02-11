@@ -5,13 +5,24 @@
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
 #include "Materials/MaterialExpression.h"
+#include "SubstrateDefinitions.h"
 #include "MaterialExpressionSubstrate.generated.h"
 
 class FMaterialCompiler;
 struct FSubstrateMaterialComplexity;
 struct FSubstrateOperator;
 
-
+UENUM()
+enum EMaterialSubSurfaceType : int
+{
+	MSS_None				= SSS_TYPE_INVALID 				UMETA(DisplayName="None"),
+	MSS_Wrap				= SSS_TYPE_WRAP 				UMETA(DisplayName="Wrap", ToolTip="Approximation using wrap-lighting. "),
+	MSS_TwoSidedWrap		= SSS_TYPE_TWO_SIDED_WRAP		UMETA(DisplayName="Two-Sided Wrap", ToolTip="Approximation using wrap-lighting and handling thin surface (e.g.: foliage)"),
+	MSS_Diffusion			= SSS_TYPE_DIFFUSION 			UMETA(DisplayName="Diffusion", ToolTip="Diffusion based sub-surface scattering"),
+	MSS_DiffusionProfile	= SSS_TYPE_DIFFUSION_PROFILE 	UMETA(Hidden),
+	MSS_SimpleVolume		= SSS_TYPE_SIMPLEVOLUME 		UMETA(DisplayName="Simple Volume", ToolTip="Approximation of optically thin slab (i.e., light visible through the material)"),
+	MSS_MAX
+};
 
 ///////////////////////////////////////////////////////////////////////////////
 // Functions
@@ -340,9 +351,16 @@ class UMaterialExpressionSubstrateSlabBSDF : public UMaterialExpressionSubstrate
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Material, meta = (DisplayName = "Specular Profile"))
 	TObjectPtr<class USpecularProfile> SpecularProfile;
 
-	/** Whether to use light diffusion (i.e., SSS diffusion) or wrap-approximation for material with scattering behavior. This option trades quality over performance and will result into visual differences. */
-	UPROPERTY(EditAnywhere, Category = Mode, meta = (DisplayName = "Use Subsurface Diffusion"))
+	UE_DEPRECATED(5.6, "Please, use SubSurfaceType to enable/disable SSS-diffusion")
+	UPROPERTY()
 	uint32 bUseSSSDiffusion : 1;
+
+	/** Define sub-subsurface used behavior of the slab. This option trades quality over performance and will result into visual differences. 
+	 *   * For slab not sitting at the bottom of the topology (e.g. slabs stacked with a vertial operator), only the SimpleVolume SSS type is available.
+	 *   * In non-opaque blend modes, SSS Diffusion and SSS Diffusion Profile are not available and will fallback onto Wrap mode.
+	 */
+	UPROPERTY(EditAnywhere, Category = ShadingModel, meta = (DisplayName = "Sub-Surface Type"))
+	TEnumAsByte<enum EMaterialSubSurfaceType> SubSurfaceType = MSS_None;
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR

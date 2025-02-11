@@ -17,26 +17,26 @@ float4 UnpackColorGamma2ToLinearAlphaLinear(uint In);
 // This is hot data that is often accessed by SSS related passes.
 struct FSubstrateSubsurfaceHeader
 {
-	// 2 bits
+	// 3 bits
 	// SSS type:
 	// 0: Invalid
 	// 1: Wrap
-	// 2: Diffusion
-	// 3: Diffusion with profile
+	// 2: TwoSided
+	// 3: Diffusion
+	// 4: Diffusion with profile
+	// 5: SimpleVolume
 
-	// 30 bits of data.
+	// 29 bits of data.
 	// If  bIsProfile: 8bit profile radius, 8bits ProfileId, 16bits unused
-	// If !bIsProfile: 101010 mean free path
+	// If !bIsProfile: 10109 mean free path
 	uint Bytes;
 };
 
-// Note: SSSHeader only stores INVALID, WRAP, DIFFUSION, DIFFUSION_PROFILE type. This is because the type is represented onto 2bits and 
-//       other SSS types don't have/need side payload. This means SIMPLEVOLUME is trunked.
-#if SSS_TYPE_COUNT != 5
-#error Update this code to ensure all SSS types requiering side payload can be represented in the 2bits allocated for types.
+#if SSS_TYPE_COUNT != 6
+#error Update this code to ensure all SSS types requiering side payload can be represented.
 #endif
-#define SSSHEADER_TYPE(Header)	(Header.Bytes & 0x3)
-#define SSSHEADER_TYPE_MASK		(0x00000003)
+#define SSSHEADER_TYPE(Header)	(Header.Bytes & 0x7)
+#define SSSHEADER_TYPE_MASK		(0x00000007)
 
 void SubstrateSubSurfaceHeaderSetSSSType(inout FSubstrateSubsurfaceHeader SSSHeader, uint SSSType)
 {
@@ -54,7 +54,8 @@ void SubstrateSubSurfaceHeaderSetProfile(inout FSubstrateSubsurfaceHeader SSSHea
 void SubstrateSubSurfaceHeaderSetNonProfile(inout FSubstrateSubsurfaceHeader SSSHeader, float3 MeanFreePath)
 {
 	SSSHeader.Bytes &= SSSHEADER_TYPE_MASK;
-	SSSHeader.Bytes |= (Pack10F(MeanFreePath.x) << 22) | (Pack10F(MeanFreePath.y) << 12) | (Pack10F(MeanFreePath.z) << 2);
+	// Encode MFP onto 10 10 9 bits. For the blue channel the last bit of the mantissa is dropped in order to make room for SSSType encoding
+	SSSHeader.Bytes |= (Pack10F(MeanFreePath.x) << 22) | (Pack10F(MeanFreePath.y) << 12) | ((Pack10F(MeanFreePath.z)&0x3FE) << 2);
 }
 
 float SubstrateSubSurfaceGetWrapOpacityFromAnisotropy(float PhaseAnisotropy)
@@ -69,7 +70,7 @@ float SubstrateSubSurfaceGetWrapOpacityFromAnisotropy(float PhaseAnisotropy)
 void SubstrateSubSurfaceHeaderSetWrapOpacity(inout FSubstrateSubsurfaceHeader SSSHeader, float Opacity)
 {
 	SSSHeader.Bytes &= SSSHEADER_TYPE_MASK;
-	SSSHeader.Bytes |= PackR8(Opacity) << 2;
+	SSSHeader.Bytes |= PackR8(Opacity) << 8;
 }
 
 void SubstrateSubSurfaceHeaderSetWrap(inout FSubstrateSubsurfaceHeader SSSHeader, float PhaseAnisotropy)
@@ -102,7 +103,7 @@ bool SubstrateSubSurfaceHeaderGetIsProfile(in FSubstrateSubsurfaceHeader SSSHead
 
 bool SubstrateSubSurfaceHeaderGetIsWrap(in FSubstrateSubsurfaceHeader SSSHeader)
 {
-	return SSSHEADER_TYPE(SSSHeader) == SSS_TYPE_WRAP;
+	return SSSHEADER_TYPE(SSSHeader) == SSS_TYPE_WRAP || SSSHEADER_TYPE(SSSHeader) == SSS_TYPE_TWO_SIDED_WRAP;
 }
 
 uint SubstrateSubSurfaceHeaderGetSSSType(in FSubstrateSubsurfaceHeader SSSHeader)
@@ -125,15 +126,22 @@ float SubstrateSubSurfaceHeaderGetProfileRadiusScale(in FSubstrateSubsurfaceHead
 
 float3 SubstrateSubSurfaceHeaderGetMFP(in FSubstrateSubsurfaceHeader SSSHeader)				// Only when !IsProfile
 {
+	// xxxxxxxxxx
+	//           xxxxxxxxxx
+	//                     xxxxxxxxx
+	//                              xxx
+	// 10bits    10bits    9bits    3bits
+	// MFP.R     MFP.G     MFP.B    SSSType
 	return float3(
-		Unpack10F(SSSHeader.Bytes >> 22),
-		Unpack10F(SSSHeader.Bytes >> 12),
-		Unpack10F(SSSHeader.Bytes >> 2));
+		Unpack10F(SSSHeader.Bytes >> 22),			// 10bits
+		Unpack10F(SSSHeader.Bytes >> 12),			// 10bits
+		Unpack10F((SSSHeader.Bytes >> 2) & 0x3FE)); //  9bits
 }
 
 float SubstrateSubSurfaceHeaderGetWrapOpacity(in FSubstrateSubsurfaceHeader SSSHeader)
 {
-	return SSSHEADER_TYPE(SSSHeader) == SSS_TYPE_WRAP ? UnpackR8(SSSHeader.Bytes >> 2) : 1.0f;
+	const uint SSSType = SSSHEADER_TYPE(SSSHeader);
+	return (SSSType == SSS_TYPE_WRAP || SSSType == SSS_TYPE_TWO_SIDED_WRAP) ? UnpackR8(SSSHeader.Bytes >> 8) : 1.0f;
 }
 
 float SubstrateSubSurfaceHeaderGetOpacity(in FSubstrateSubsurfaceHeader SSSHeader)
@@ -146,7 +154,7 @@ float SubstrateSubSurfaceHeaderGetOpacity(in FSubstrateSubsurfaceHeader SSSHeade
 	// * SSS Diffusion Profile -> SubstrateSubSurfaceHeaderGetProfileRadiusScale()
 	float Opacity = 1.0f;
 	Opacity = SSSType == SSS_TYPE_DIFFUSION_PROFILE ? SubstrateSubSurfaceHeaderGetProfileRadiusScale(SSSHeader) : Opacity;
-	Opacity = SSSType == SSS_TYPE_WRAP ? SubstrateSubSurfaceHeaderGetWrapOpacity(SSSHeader) : Opacity;
+	Opacity = (SSSType == SSS_TYPE_WRAP || SSSType == SSS_TYPE_TWO_SIDED_WRAP) ? SubstrateSubSurfaceHeaderGetWrapOpacity(SSSHeader) : Opacity;
 	return Opacity;
 }
 
@@ -269,7 +277,7 @@ FSubsurfaceOpacityMFP SubstrateGetSubsurfaceOpacityMFP(FSubstrateSubsurfaceHeade
 		FTransmissionProfileParams TransmissionParams = GetTransmissionProfileParams(SubstrateSubSurfaceHeaderGetProfileId(SSSHeader));
 		SubsurfaceOpacityMFP.Density = SubsurfaceDensityFromOpacity(SubsurfaceOpacityMFP.Data) * TransmissionParams.ExtinctionScale * 3.1f;	// This matches the weird computations done in CalcTransmissionThickness
 	}
-	else if (SSSType == SSS_TYPE_WRAP)
+	else if (SSSType == SSS_TYPE_WRAP || SSSType == SSS_TYPE_TWO_SIDED_WRAP)
 	{
 		SubsurfaceOpacityMFP.bDataIsOpacity = true;
 

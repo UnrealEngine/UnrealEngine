@@ -129,7 +129,7 @@ void WriteOutMaterial(
 		/*float3 SSSMFP							*/0.0f,
 		/*float SSSMFPScale						*/0.0f,
 		/*float SSSPhaseAniso					*/0.0f,
-		/*float UseSSSDiffuse					*/0.0f,
+		/*float SSSType							*/SSS_TYPE_INVALID,
 		/*float3 Emissive						*/0.0f,
 		/*float SecondRoughness					*/0.0f,
 		/*float SecondRoughnessWeight			*/0.0f,

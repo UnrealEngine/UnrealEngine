@@ -748,6 +748,7 @@ int32 UMaterialExpressionSubstrateBSDF::CompilePreview(class FMaterialCompiler* 
 UMaterialExpressionSubstrateSlabBSDF::UMaterialExpressionSubstrateSlabBSDF(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, bUseSSSDiffusion(true)
+	, SubSurfaceType(EMaterialSubSurfaceType::MSS_Diffusion)
 {
 	struct FConstructorStatics
 	{
@@ -758,6 +759,9 @@ UMaterialExpressionSubstrateSlabBSDF::UMaterialExpressionSubstrateSlabBSDF(const
 #if WITH_EDITORONLY_DATA
 	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
 #endif
+
+	// Sanity check
+	static_assert(MSS_MAX == SSS_TYPE_COUNT);
 }
 
 #if WITH_EDITOR
@@ -864,7 +868,7 @@ int32 UMaterialExpressionSubstrateSlabBSDF::Compile(class FMaterialCompiler* Com
 		SSSMFPCodeChunk,
 		SSSMFPScaleCodeChunk,
 		SSSPhaseAnisotropyCodeChunk,
-		bUseSSSDiffusion ? Compiler->Constant(1.0f) : Compiler->Constant(0.0f),
+		Compiler->Constant(SubSurfaceType),
 		CompileWithDefaultFloat3(Compiler, EmissiveColor, 0.0f, 0.0f, 0.0f),
 		SecondRoughnessCodeChunk,
 		SecondRoughnessWeightCodeChunk,
@@ -934,7 +938,7 @@ int32 UMaterialExpressionSubstrateSlabBSDF::CompileDefaultSlab(FMaterialCompiler
 		SSSMFPCodeChunk,
 		SSSMFPScaleCodeChunk,
 		SSSPhaseAnisotropyCodeChunk,
-		Compiler->Constant(0.0f),
+		Compiler->Constant(EMaterialSubSurfaceType::MSS_None),
 		Compiler->Constant3(EmissiveOverride.X, EmissiveOverride.Y, EmissiveOverride.Z),
 		SecondRoughnessCodeChunk,
 		SecondRoughnessWeightCodeChunk,
@@ -1341,7 +1345,7 @@ int32 UMaterialExpressionSubstrateSimpleClearCoatBSDF::Compile(class FMaterialCo
 		Compiler->Constant3(0.0f, 0.0f, 0.0f),					// SSSMFP
 		Compiler->Constant(0.0f),								// SSSMFPScale
 		Compiler->Constant(0.0f),								// SSSPhaseAnisotropy
-		Compiler->Constant(0.0f),								// bUseSSSDiffusion
+		Compiler->Constant(EMaterialSubSurfaceType::MSS_None),	// SSSType
 		CompileWithDefaultFloat3(Compiler, EmissiveColor, 0.0f, 0.0f, 0.0f),
 		CompileWithDefaultFloat1(Compiler, ClearCoatRoughness, 0.1f),
 		CompileWithDefaultFloat1(Compiler, ClearCoatCoverage, 1.0f),

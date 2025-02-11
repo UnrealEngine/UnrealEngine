@@ -821,19 +821,19 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 			////
 
 			#if SUBSTRATE_FASTPATH==0
-			if (BSDF_GETSSSTYPE(BSDFContext.BSDF) == SSS_TYPE_WRAP)
+			if (BSDF_GETSSSTYPE(BSDFContext.BSDF) == SSS_TYPE_WRAP || BSDF_GETSSSTYPE(BSDFContext.BSDF) == SSS_TYPE_TWO_SIDED_WRAP)
 			{
 				// The wrap lighting is a non-physically based shading which intends to match legacy behavior.
 				// For doing so the look MFP & phase function anisotropy are respectively reinterpreted as 'SubSurfaceColor' and 'Opacity', per legacy shading model
-				const bool bIsThin = BSDF_GETISTHIN(BSDFContext.BSDF);
+				const bool bTwoSided = BSDF_GETSSSTYPE(BSDFContext.BSDF) == SSS_TYPE_TWO_SIDED_WRAP;
 				const float TransmittanceNoL = 1.0f;
-				const float3 SlabDiffuseColor = bIsThin ? DiffuseColor : float3(1, 1, 1);
+				const float3 SlabDiffuseColor = bTwoSided ? DiffuseColor : float3(1, 1, 1);
 				const FParticipatingMedia PM = SubstrateSlabCreateParticipatingMedia(SlabDiffuseColor, SLAB_SSSMFP(BSDFContext.BSDF));
 				const float3 SubSurfaceColor = IsotropicMediumSlabTransmittance(PM, SUBSTRATE_SIMPLEVOLUME_THICKNESS_M, TransmittanceNoL);
 				const float Opacity = 1.f - abs(SLAB_SSSPHASEANISOTROPY(BSDFContext.BSDF));
 
 				float3 TransmissionThroughput = 0;
-				if (bIsThin)
+				if (bTwoSided)
 				{
 					// Legacy Foliage
 					
@@ -1574,7 +1574,6 @@ FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDF
 			#if SUBSTRATE_FASTPATH==0
 			const bool bIsSubsurfaceDiffusionProfile = BSDF_GETSSSTYPE(BSDFContext.BSDF) == SSS_TYPE_DIFFUSION_PROFILE;
 			const bool bIsSubsurfaceDiffusionMFP = BSDF_GETSSSTYPE(BSDFContext.BSDF) == SSS_TYPE_DIFFUSION;
-			const bool bIsThin = BSDF_GETISTHIN(BSDFContext.BSDF);
 			SubstrateEnvLightResult.bPostProcessSubsurface = (bIsSubsurfaceDiffusionProfile || bIsSubsurfaceDiffusionMFP) && SUBSTRATE_SSS_MATERIAL_OVERRIDE;
 
 			BRANCH
@@ -1725,10 +1724,10 @@ FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDF
 
 			#if SUBSTRATE_FASTPATH==0
 			BRANCH
-			if (BSDF_GETSSSTYPE(BSDFContext.BSDF) == SSS_TYPE_WRAP)
+				if (BSDF_GETSSSTYPE(BSDFContext.BSDF) == SSS_TYPE_WRAP || BSDF_GETSSSTYPE(BSDFContext.BSDF) == SSS_TYPE_TWO_SIDED_WRAP)
 			{
-				const bool bIsThin = BSDF_GETISTHIN(BSDFContext.BSDF);
-				const float3 SlabDiffuseColor = bIsThin ? DiffuseColor : float3(1, 1, 1);
+				const bool bTwoSided = BSDF_GETSSSTYPE(BSDFContext.BSDF) == SSS_TYPE_TWO_SIDED_WRAP;
+				const float3 SlabDiffuseColor = bTwoSided ? DiffuseColor : float3(1, 1, 1);
 				FParticipatingMedia PM = SubstrateSlabCreateParticipatingMedia(SlabDiffuseColor, SLAB_SSSMFP(BSDFContext.BSDF));
 			
 				// We consider single scattering and perpendicular to the surface light transmittance.
@@ -1736,7 +1735,7 @@ FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDF
 				const float TransmittanceNoL = 1.0f;
 				const float3 SlabTransmittance = IsotropicMediumSlabTransmittance(PM, SUBSTRATE_SIMPLEVOLUME_THICKNESS_M, TransmittanceNoL);
 			
-				if (bIsThin)
+				if (bTwoSided)
 				{
 					// We recover the transmitted luminance from as the back face Lambert affected by the transmittance.
 					// The MFP is specified on the slab node and then transmittance recoved from it.

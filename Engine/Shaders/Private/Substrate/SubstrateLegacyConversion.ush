@@ -41,7 +41,7 @@ struct FSubstrateLegacyParameters
 	float3 SSSMFP;
 	float  SSSMFPScale;
 	float  SSSPhaseAniso;
-	bool   UseSSSDiffusion;
+	uint   SSSType;
 	float3 Emissive;
 	float  SecondRoughness;
 	float  SecondRoughnessWeight;
@@ -75,7 +75,7 @@ FSubstrateLegacyParameters InitSubstrateLegacyParameters(FSubstratePixelFootprin
 	Out.SSSMFP = Zeros;
 	Out.SSSMFPScale = 1.f;
 	Out.SSSPhaseAniso = 0.f;
-	Out.UseSSSDiffusion = false;
+	Out.SSSType = SSS_TYPE_INVALID;
 	Out.Emissive = Zeros;
 	Out.SecondRoughness = 0.0f;
 	Out.SecondRoughnessWeight = 0.0f;
@@ -118,7 +118,7 @@ FSubstrateData CreateLegacySlab(
 		In.SSSMFP,											// SSSMFP
 		In.SSSMFPScale,										// SSSMFPScale
 		In.SSSPhaseAniso,									// SSSPhaseAniso
-		In.UseSSSDiffusion,									// UseSSSDiffusion
+		In.SSSType,											// SSSType
 		In.Emissive,										// Emissive
 		In.SecondRoughness,									// SecondRoughness
 		In.SecondRoughnessWeight,							// SecondRoughnessWeight
@@ -271,7 +271,7 @@ FSubstrateData SubstrateConvertLegacyMaterialDynamic(
 		LegacySlab.SSSMFPScale = 1.0f;
 		LegacySlab.SSSPhaseAniso = OneMinusOpacity; // Opaque-Thick: isotropic phase function, Thin: forward phase scattering function
 		LegacySlab.Emissive = Emissive;
-		LegacySlab.UseSSSDiffusion = false;
+		LegacySlab.SSSType = SSS_TYPE_WRAP;
 		LegacySlab.Thickness = ThicknessInCm;
 
 		FinalWeight = 1.0f;
@@ -305,7 +305,7 @@ FSubstrateData SubstrateConvertLegacyMaterialDynamic(
 		LegacySlab.SSSProfileID = 0.f;
 		LegacySlab.SSSMFPScale = OneMinusOpacity;
 		LegacySlab.SSSPhaseAniso = 0.93f;
-		LegacySlab.UseSSSDiffusion = true;
+		LegacySlab.SSSType = SSS_TYPE_DIFFUSION;
 		LegacySlab.Emissive = Emissive;
 
 		FinalWeight = 1.0f;
@@ -328,7 +328,7 @@ FSubstrateData SubstrateConvertLegacyMaterialDynamic(
 			LegacySlab.SSSMFPScale = Opacity;
 		}
 		LegacySlab.SSSPhaseAniso = 0.93f;
-		LegacySlab.UseSSSDiffusion = true;
+		LegacySlab.SSSType = SSS_TYPE_DIFFUSION_PROFILE;
 		LegacySlab.Emissive = Emissive;
 
 		FinalWeight = 1.0f;
@@ -373,7 +373,7 @@ FSubstrateData SubstrateConvertLegacyMaterialDynamic(
 		LegacySlab.SSSMFPScale = 1.0f;
 		LegacySlab.SSSPhaseAniso = OneMinusOpacity; // Opaque-Thick: isotropic phase function, Thin: forward phase scattering function
 		LegacySlab.Emissive = Emissive;
-		LegacySlab.UseSSSDiffusion = false;
+		LegacySlab.SSSType = SSS_TYPE_TWO_SIDED_WRAP;
 		LegacySlab.Thickness = Thickness;
 		LegacySlab.bIsThinSurface = true;
 

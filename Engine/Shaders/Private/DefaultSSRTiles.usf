@@ -64,7 +64,7 @@ bool DoesPixelContainSSR(uint2 PixelPos)
 			&& !SubstratePixelHeader.IsHair()
 			&& !SubstratePixelHeader.IsSingleLayerWater();
 
-		bContainValidPixels = bContainValidPixels && (bEnableTwoSidedFoliage ? true : !BSDF_GETISTHIN(BSDF));
+		bContainValidPixels = bContainValidPixels && (bEnableTwoSidedFoliage ? true : (BSDF_GETSSSTYPE(BSDF) != SSS_TYPE_TWO_SIDED_WRAP));
 
 		const uint BSDFType = BSDF_GETTYPE(BSDF);
 		switch (BSDFType)

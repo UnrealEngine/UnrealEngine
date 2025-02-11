@@ -328,11 +328,10 @@ void PackSubstrateOut(
 				const uint SingleHasHaziness		= 0x01;
 				const uint SingleHasClearCoat		= 0x02;
 				const uint SingleHasCloth			= 0x04;
-				const uint SingleIsThin				= 0x08;
 				const uint SingleIsSimpleVolume		= 0x10;
 				const uint SingleIsWrap				= 0x20;
-				const uint SingleIsSSSProfile		= 0x40;
-				const uint SingleIsWrapThin			= SingleIsThin | SingleIsWrap;
+				const uint SingleIsTwoSidedWrap		= 0x40;
+				const uint SingleIsSSSProfile		= 0x80;
 				// No need to add anisotropy since it is not supported by the simple mode.
 
 				uint OptimisedModeMask = 0;
@@ -350,10 +349,6 @@ void PackSubstrateOut(
 				{
 					OptimisedModeMask |= SingleHasCloth;
 				}
-				if (BSDF_GETISTHIN(BSDF))
-				{
-					OptimisedModeMask |= SingleIsThin;
-				}
 				if (BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_SIMPLEVOLUME)
 				{
 					OptimisedModeMask |= SingleIsSimpleVolume;
@@ -361,6 +356,10 @@ void PackSubstrateOut(
 				if (BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_WRAP)
 				{
 					OptimisedModeMask |= SingleIsWrap;
+				}
+				if (BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_TWO_SIDED_WRAP)
+				{
+					OptimisedModeMask |= SingleIsTwoSidedWrap;
 				}
 				if (BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_DIFFUSION_PROFILE)
 				{
@@ -375,9 +374,9 @@ void PackSubstrateOut(
 				{
 					OptimisedLegacyMode = SINGLE_OPTLEGACYMODE_CLOTH;
 				}				
-				else if ((OptimisedModeMask & SingleIsWrapThin) == SingleIsWrapThin && !BSDF_GETHASFUZZ(BSDF))
+				else if ((OptimisedModeMask & SingleIsTwoSidedWrap) == SingleIsTwoSidedWrap && !BSDF_GETHASFUZZ(BSDF))
 				{
-					OptimisedLegacyMode = SINGLE_OPTLEGACYMODE_SSSWRAP_THIN;
+					OptimisedLegacyMode = SINGLE_OPTLEGACYMODE_TWO_SIDED_SSSWRAP;
 					SSSData.Header.Bytes = 0; // Force to skip SSSData writing
 				}
 				else if ((OptimisedModeMask & SingleIsWrap) == SingleIsWrap && !BSDF_GETHASFUZZ(BSDF))
@@ -385,9 +384,8 @@ void PackSubstrateOut(
 					OptimisedLegacyMode = SINGLE_OPTLEGACYMODE_SSSWRAP;
 					SSSData.Header.Bytes = 0; // Force to skip SSSData writing
 				}
-				else if ((OptimisedModeMask & (SingleIsSSSProfile|SingleIsThin)) == SingleIsSSSProfile && !BSDF_GETHASFUZZ(BSDF)) // Force to skip SINGLE_OPTLEGACYMODE_SSSPROFILE when set to ThinSurface
+				else if ((OptimisedModeMask & SingleIsSSSProfile) == SingleIsSSSProfile && !BSDF_GETHASFUZZ(BSDF))
 				{
-					// SingleIsSSSProfile appears critically after SingleIsWrapThin because thin will disable subsurface profile.
 					OptimisedLegacyMode = SINGLE_OPTLEGACYMODE_SSSPROFILE;
 					SSSData.Header.Bytes = 0; // Force to skip SSSData writing
 				}
@@ -611,7 +609,7 @@ void PackSubstrateOut(
 							// Ensure the rest of the BSDF is not stored with the regular path
 							BSDF.State = 0;
 						}
-						else if (OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_SSSWRAP || OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_SSSWRAP_THIN)
+						else if (OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_SSSWRAP || OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_TWO_SIDED_SSSWRAP)
 						{
 							const float SSSWOpacity = SubstrateSubSurfaceGetWrapOpacityFromAnisotropy(SLAB_SSSPHASEANISOTROPY(BSDF));
 
@@ -782,7 +780,7 @@ void PackSubstrateOut(
 									// Legacy SSSProfile ID is still set by the last encountered Slab.
 									// Attributes are blended using opacity only, no need to use the throughput to the view (SSS post process wants raw source data like BaseColor and the BSDF will otherwise run the correct lighting math).
 
-									if (BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_WRAP)
+									if (BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_WRAP || BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_TWO_SIDED_WRAP)
 									{
 										SSSDataAniso += SLAB_SSSPHASEANISOTROPY(BSDF) * BSDF.Coverage;
 									}
@@ -908,7 +906,7 @@ void PackSubstrateOut(
 				// Always override the type, we can only blend similar types of subsrface
 				SubstrateSubSurfaceHeaderSetSSSType(SSSData.Header, SSSDataType);
 
-				if (SSSDataType == SSS_TYPE_WRAP)
+				if (SSSDataType == SSS_TYPE_WRAP || SSSDataType == SSS_TYPE_TWO_SIDED_WRAP)
 				{
 					SubstrateSubSurfaceHeaderSetWrap(SSSData.Header, SSSDataAniso);
 				}
@@ -1015,7 +1013,7 @@ FExportResult SubstrateMaterialExportOut(
 					Out.Metallic	= HAIR_SCATTER(CurrentBSDF);
 					Out.CustomData.z= HAIR_BACKLIT(CurrentBSDF);
 				}
-				else if (SSSType == SSS_TYPE_WRAP) // Thin and not thin, Subsurface and TwoSided Foliage
+				else if (SSSType == SSS_TYPE_WRAP || SSSType == SSS_TYPE_TWO_SIDED_WRAP)
 				{
 					Out.CustomData.rgb = EncodeSubsurfaceColor(Out.SubsurfaceColor);
 					Out.CustomData.a   = SubstrateSubSurfaceGetWrapOpacityFromAnisotropy(SLAB_SSSPHASEANISOTROPY(CurrentBSDF));

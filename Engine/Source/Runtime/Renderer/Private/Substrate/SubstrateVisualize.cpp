@@ -350,8 +350,8 @@ void AddProcessAndPrintSubstrateMaterialPropertiesPasses(FRDGBuilder& GraphBuild
 				case SINGLE_OPTLEGACYMODE_SSSPROFILE:
 					MaterialMode += TEXT(" - Legacy SSS-Profile");
 					break;
-				case SINGLE_OPTLEGACYMODE_SSSWRAP_THIN:
-					MaterialMode += TEXT(" - Legacy Foliage");
+				case SINGLE_OPTLEGACYMODE_TWO_SIDED_SSSWRAP:
+					MaterialMode += TEXT(" - Legacy Two-Sided SSS-Wrap (Foliage)");
 					break;
 				default:
 					MaterialMode += TEXT(" - Unkown optimised legacy material mode, please update visualization code.");
@@ -607,9 +607,16 @@ void AddProcessAndPrintSubstrateMaterialPropertiesPasses(FRDGBuilder& GraphBuild
 
 						if (Closure.SSSType != SSS_TYPE_INVALID || Closure.bIsThin)
 						{
-							if (Closure.SSSType == SSS_TYPE_WRAP)
+							if (Closure.SSSType == SSS_TYPE_WRAP || Closure.SSSType == SSS_TYPE_TWO_SIDED_WRAP)
 							{
-								PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("SSS Wrap (Legacy Subsurface)"), Orange);
+								if (Closure.SSSType == SSS_TYPE_WRAP)
+								{
+									PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("SSS Wrap (Legacy Subsurface)"), Orange);
+								}
+								else
+								{
+									PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("SSS Two-Sided Wrap (Legacy Foliage)"), Orange);
+								}
 								NewLine();
 
 								PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - MFP"), Orange);

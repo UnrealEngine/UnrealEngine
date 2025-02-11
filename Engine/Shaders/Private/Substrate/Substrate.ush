@@ -152,9 +152,6 @@
 #define SUBSTRATE_EPSILON						1e-10f
 #define SUBSTRATE_EYE_DEFAULT_F0				0.028f
 
-// Disable SSS diffusion based when the pixel's footprint is larger than x times the MFPs
-#define SUBSTRATE_DISABLE_SSS_DIFFUSION_BASED_ON_PIXEL_FOOTPRINT 0
-
 ///////////////////////////////////////////////////////////////////////////////
 // Sub-surface scattering
 //
@@ -165,31 +162,53 @@
 //  * Top layer/Bottom layer (on Material topology)
 //
 //  Material Parameters (Slab)
-//  -------------------
+//  --------------------------
 //  * Diffuse Albedo
 //  * SSS MFP
 //  * SSS MFP scale
 //  * SSS Phase aniso
-// 
-//  SSS techniques
-//  --------------
-//  * Diffusion         
-//  * Diffusion Profile     
-//  * Wrap (old Foliage)    
-//  * Wrap (ols Subsurface) 
-//  * Simple Volume         
-// 
-//  Techniques used for each configuration 
+//  * SSS modes 
+//     * None
+//     * Wrap
+//     * Two-Sided Wrap
+//     * Diffusion
+//     * Diffusion Profile
+//     * Simple Volume
 //
-// 	|-------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------|
-// 	| Diffusion                                                                                 | !Diffusion                                                                                | 
-// 	|---------------------------------------------|---------------------------------------------|---------------------------------------------|---------------------------------------------|
-// 	| !IsThin                                     | IsThin                                      | !IsThin                                     | IsThin                                      |
-// 	|---------------------------------------------|---------------------------------------------|---------------------------------------------|---------------------------------------------|
-// 	| Top                  | Bottom               | Top                  | Bottom               | Top                  | Bottom               | Top                  | Bottom               |
-// 	|----------------------|----------------------|----------------------|----------------------|----------------------|----------------------|----------------------|----------------------|
-// 	| Simple Volume        | Diffusion            | Simple Volume        | Diffusion            | Simple Volume        | Wrap (old Subsurface)| Simple Volume        | Wrap (old Foliage)   |
+//  SSS techniques (shading implementation)
+//  ---------------------------------------
+//  * None
+//  * Simple Volume
+//  * Wrap (ols Subsurface)
+//  * Two-Sided Wrap (old Foliage)
+//  * Diffusion
+//  * Diffusion Profile
 // 
+//  Usable techniques for each configuration 
+//
+//  * Deferred case
+// 	|---------------------------------------------|---------------------------------------------|
+// 	| !IsThin                                     | IsThin                                      |
+// 	|---------------------------------------------|---------------------------------------------|
+// 	| !Bottom              | Bottom               | !Bottom              | Bottom               |
+// 	|----------------------|----------------------|----------------------|----------------------|
+//	| None                 | None                 | None                 | None                 |
+//	| Simple Volume        | Simple Volume        | Simple Volume        | Simple Volume        |
+//	|                      | Wrap                 |                      | Wrap                 |
+//	|                      | Two-Sided Wrap       |                      | Two-Sided Wrap       |
+//	|                      | Diffusion            |                      | Diffusion            |
+//	|                      | Diffusion Profile    |                      | Diffusion Profile    |
+//
+//  * Forward case
+// 	|---------------------------------------------|---------------------------------------------|
+// 	| !IsThin                                     | IsThin                                      |
+// 	|---------------------------------------------|---------------------------------------------|
+// 	| !Bottom              | Bottom               | !Bottom              | Bottom               |
+// 	|----------------------|----------------------|----------------------|----------------------|
+//	| None                 | None                 | None                 | None                 |
+//	| Simple Volume        | Simple Volume        | Simple Volume        | Simple Volume        |
+//	|                      | Wrap                 |                      | Wrap                 |
+//	|                      | Two-Sided Wrap       |                      | Two-Sided Wrap       |
 //
 // How are stored the MFP data?
 // ---------------------------
@@ -1429,7 +1448,7 @@ FSubstrateData InternalGetSubstrateSlabBSDF(
 	FSubstratePixelFootprint InPixelFootprint,
 	float3 DiffuseAlbedo, float3 F0, float3 F90,
 	float Roughness, float Anisotropy,
-	float SSSProfileID, float3 SSSMFP, float SSSMFPScale, float SSSPhaseAnisotropy, float UseSSSDiffusion,
+	float SSSProfileID, float3 SSSMFP, float SSSMFPScale, float SSSPhaseAnisotropy, uint SSSType,
 	float3 Emissive, 
 	float SecondRoughness, float SecondRoughnessWeight, float SecondRoughnessAsSimpleClearCoat,
 	float FuzzAmount, float3 FuzzColor, float FuzzRoughness,
@@ -1444,22 +1463,40 @@ FSubstrateData InternalGetSubstrateSlabBSDF(
 	Roughness		= max(Roughness, InPixelFootprint.NormalCurvatureRoughness);
 	SecondRoughness = max(SecondRoughness, InPixelFootprint.NormalCurvatureRoughness);
 	FuzzRoughness	= max(FuzzRoughness, InPixelFootprint.NormalCurvatureRoughness);
-	
 
 	FSubstrateData SubstrateData = GetInitialisedSubstrateData();
 
 	SSSMFPScale = saturate(SSSMFPScale);
 	const bool bSSSProfilePlugged = SSSProfileID > 0.0f;
 	const bool bMFPPlugged = any(SSSMFP > 0);
-	bool bIsThin		= bIsAtTheBottomOfTopology && (bMFPPlugged && bIsThinSurface); // Enable thin only if MFP is plugged, as otherwise there will be no back-tramission
-	bool bHasSSSWrap	= bIsAtTheBottomOfTopology && (bMFPPlugged && !UseSSSDiffusion);
-	bool bHasSSSProfile	= bIsAtTheBottomOfTopology && (bSSSProfilePlugged && SSSMFPScale > 0.f);
-	bool bHasSSS		= bMFPPlugged || (bIsAtTheBottomOfTopology && (bHasSSSProfile || bHasSSSWrap)); // When MFP is plugged, that can be diffusion (bottom) or Simple volume (any position)
+	const bool bIsThin = bIsAtTheBottomOfTopology && (bMFPPlugged && bIsThinSurface); // Enable thin only if MFP is plugged, as otherwise there will be no back-tramission
+
+	// In forward mode (blend mode != Opaque/Masked), diffusion is not supported. 
+	// In such a case we fallback onto wrap mode, as look-wise, this is the closest one.
+	#if SUBSTRATE_OPAQUE_MATERIAL == 0
+	if (SSSType == SSS_TYPE_DIFFUSION || SSSType == SSS_TYPE_DIFFUSION_PROFILE)
+	{
+		SSSType = SSS_TYPE_WRAP;
+	}
+	#endif
+
+	if (!bIsAtTheBottomOfTopology)
+	{
+		SSSType = SSS_TYPE_SIMPLEVOLUME;
+	}
+	else if (SSSType == SSS_TYPE_DIFFUSION && bSSSProfilePlugged && SSSMFPScale > 0.f)
+	{
+		SSSType = SSS_TYPE_DIFFUSION_PROFILE;
+	}
+	else if (!bMFPPlugged)
+	{
+		SSSType = SSS_TYPE_INVALID;
+	}
 
 	FHaziness Haziness = InitialiseHaziness();
 
 	// Derive roughness and haziness from profile data
-	if (!SUBSTRATE_FASTPATH && bSSSProfilePlugged)
+	if (!SUBSTRATE_FASTPATH && SSSType == SSS_TYPE_DIFFUSION_PROFILE)
 	{
 		// Average roughness for dual specular.
 		const uint SubsurfaceProfileUInt = SubstrateSubsurfaceProfileIdTo8bits(SSSProfileID);
@@ -1475,22 +1512,8 @@ FSubstrateData InternalGetSubstrateSlabBSDF(
 		Haziness.bSimpleClearCoat = SecondRoughnessAsSimpleClearCoat > 0.0f;
 	}
 
-	#if SUBSTRATE_DISABLE_SSS_DIFFUSION_BASED_ON_PIXEL_FOOTPRINT
-	// If MFP is smaller than the pixel's footprint, remove SSS attributes
-	// The scaling factor 'SSSFootprintScale' is based on empiric tests
-	const float SSSFootprintScale = 3.f;
-	if (!SUBSTRATE_FASTPATH && all(SSSMFP * SSSFootprintScale < InPixelFootprint.PixelRadiusInWorldSpace) && !bHasSSSWrap)
-	{
-		bHasSSSProfile = false;
-		bHasSSS = false;
-
-		// MFPPlugged is not cleared as it is used for thin surface and thin volumetric
-		// bMFPPlugged = false;
-	}
-	#endif
-
 	// Convert MFP be expressed relative to simple volume thickness
-	if (!SUBSTRATE_FASTPATH && bHasSSSWrap)
+	if (!SUBSTRATE_FASTPATH && (SSSType == SSS_TYPE_WRAP || SSSType == SSS_TYPE_TWO_SIDED_WRAP || SSSType == SSS_TYPE_SIMPLEVOLUME))
 	{
 		SSSMFP = RescaleMFPToComputationSpace(SSSMFP, ThicknessCm, SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM);
 		ThicknessCm = SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM;
@@ -1515,11 +1538,11 @@ FSubstrateData InternalGetSubstrateSlabBSDF(
 	//  - It will only be ran for the bottom layer only. Otherwise, the simple volume should be used. As such, Two-sided lighting can also be disabled later if part of the bottom layer.
 
 	BSDF_SETTYPE			(SubstrateData.InlinedBSDF,		SUBSTRATE_BSDF_TYPE_SLAB);
-	BSDF_SETSHAREDLOCALBASISID(SubstrateData.InlinedBSDF,		SharedLocalBasisIndex);
+	BSDF_SETSHAREDLOCALBASISID(SubstrateData.InlinedBSDF,	SharedLocalBasisIndex);
 	BSDF_SETEMISSIVE		(SubstrateData.InlinedBSDF,		Emissive);
 
 #if (SUBSTRATE_FASTPATH==0 || MATERIALBLENDING_ANY_TRANSLUCENT) // !Fast path or rendering translucent materials
-	BSDF_SETSSSTYPE			(SubstrateData.InlinedBSDF,		bHasSSS ? (bHasSSSWrap ? SSS_TYPE_WRAP : (bHasSSSProfile ? SSS_TYPE_DIFFUSION_PROFILE : SSS_TYPE_DIFFUSION)) : SSS_TYPE_INVALID);
+	BSDF_SETSSSTYPE			(SubstrateData.InlinedBSDF,		SSSType);
 	BSDF_SETHASANISOTROPY	(SubstrateData.InlinedBSDF,		bHasAnisotropy);
 	BSDF_SETISTOPLAYER		(SubstrateData.InlinedBSDF,		0);
 	BSDF_SETISTHIN			(SubstrateData.InlinedBSDF,		bIsThin ? 1 : 0);
@@ -1563,7 +1586,7 @@ FSubstrateData InternalGetSubstrateSlabBSDF(
 
 	SLAB_HAZINESS(SubstrateData.InlinedBSDF)					= PackHaziness(Haziness);
 
-	if (bHasSSSProfile)
+	if (SSSType == SSS_TYPE_DIFFUSION_PROFILE)
 	{
 		SLAB_SSSPROFILEID	(SubstrateData.InlinedBSDF)		= SSSProfileID;
 		SLAB_SSSPROFILERADIUSSCALE(SubstrateData.InlinedBSDF)	= SSSMFPScale;
@@ -1612,7 +1635,7 @@ FSubstrateData GetSubstrateSlabBSDF(
 	FSubstratePixelFootprint InPixelFootprint,
 	float3 DiffuseAlbedo, float3 F0, float3 F90,
 	float Roughness, float Anisotropy,
-	float SSSProfileID, float3 SSSMFP, float SSSMFPScale, float SSSPhaseAnisotropy, float UseSSSDiffusion,
+	float SSSProfileID, float3 SSSMFP, float SSSMFPScale, float SSSPhaseAnisotropy, uint SSSType,
 	float3 Emissive,
 	float SecondRoughness, float SecondRoughnessWeight, float SecondRoughnessAsSimpleClearCoat,
 	float FuzzAmount, float3 FuzzColor, float FuzzRoughness,
@@ -1627,7 +1650,7 @@ FSubstrateData GetSubstrateSlabBSDF(
 		InPixelFootprint,
 		DiffuseAlbedo, F0, F90,
 		Roughness, Anisotropy,
-		SSSProfileID, SSSMFP, SSSMFPScale, SSSPhaseAnisotropy, UseSSSDiffusion,
+		SSSProfileID, SSSMFP, SSSMFPScale, SSSPhaseAnisotropy, SSSType,
 		Emissive,
 		SecondRoughness, SecondRoughnessWeight, SecondRoughnessAsSimpleClearCoat,
 		FuzzAmount, FuzzColor, FuzzRoughness,
@@ -1644,7 +1667,7 @@ FSubstrateData GetSubstrateSlabBSDF(
 	FSubstratePixelFootprint InPixelFootprint,
 	float3 DiffuseAlbedo, float3 F0, float3 F90,
 	float Roughness, float Anisotropy,
-	float SSSProfileID, float3 SSSMFP, float SSSMFPScale, float SSSPhaseAnisotropy, float UseSSSDiffusion,
+	float SSSProfileID, float3 SSSMFP, float SSSMFPScale, float SSSPhaseAnisotropy, uint SSSType,
 	float3 Emissive,
 	float SecondRoughness, float SecondRoughnessWeight, float SecondRoughnessAsSimpleClearCoat,
 	float FuzzAmount, float3 FuzzColor, float FuzzRoughness,
@@ -1659,7 +1682,7 @@ FSubstrateData GetSubstrateSlabBSDF(
 		InPixelFootprint,
 		DiffuseAlbedo, F0, F90,
 		Roughness, Anisotropy,
-		SSSProfileID, SSSMFP, SSSMFPScale, SSSPhaseAnisotropy, UseSSSDiffusion,
+		SSSProfileID, SSSMFP, SSSMFPScale, SSSPhaseAnisotropy, SSSType,
 		Emissive,
 		SecondRoughness, SecondRoughnessWeight, SecondRoughnessAsSimpleClearCoat,
 		FuzzAmount, FuzzColor, FuzzRoughness,
@@ -2383,7 +2406,7 @@ void FSubstratePixelHeader::SubstrateConvertFromDBuffer(
 		0.f,				// SSSMFP
 		0.f,				// SSSMFPScale
 		0.f,				// SSSPhaseAniso
-		0.f,				// UseSSSDiffusion
+		SSS_TYPE_INVALID,	// UseSSSDiffusion
 		0.f,				// Emissive
 		0.f,				// SecondRoughness
 		0.f,				// SecondRoughnessWeight
@@ -3212,35 +3235,9 @@ void FSubstrateBSDF::SubstrateSanitizeBSDF()
 // Convert to simple volume to get some transmittance
 void FSubstrateBSDF::PostProcessSlabBeforeLighting(bool bIsSubstrateOpaqueMaterial)
 {
-	// Two sided lighting can only be evaluated on the bottom layer, together with option SSS. Otherwise, the simple volume will be used.
-	// At the moment, a material can't be thin & simple volume at the same time. This should be fixed by unifying SSSDiffusion|SSSWrap|SimpleVolume into a single evaluation function
-	const bool bIsThin = this.bIsBottom && BSDF_GETISTHIN(this) && bIsSubstrateOpaqueMaterial;
-
-	// We want simple volumetric only if the MFP input is pluged in, otherwise we avoid dealing with simple volumetric.
-	// We also do not want to use the simple volumetric path if we are dealing with an opaque material and this slab is not at the bottom.
-	// And when opaque, the bottom layer must be opaque and thus will ahve a solid opaque diffuse color.
-	const bool bIsSimpleVolume = !bIsThin && BSDF_GETHASMFP(this) && (!bIsSubstrateOpaqueMaterial || (bIsSubstrateOpaqueMaterial && !this.bIsBottom));
-
-	if (bIsSimpleVolume)
+	if (!this.bIsBottom && BSDF_GETHASMFP(this))
 	{
-		// * Rescale MFP to computation space
-		// * Set Invalid SSS type
-		// * Set IsSimpleVolume
 		this.EnableSlabBSDFSimpleVolumetric();
-	}
-	else if (bIsThin)
-	{
-		// Only rescale MFP to computation space for SSS wrap. 
-		// SSS Diffuse types use their 'original' MFP for diffusion
-		if (BSDF_GETSSSTYPE(this) == SSS_TYPE_WRAP)
-		{
-			this.EnableSlabMFPComputationSpace();
-		}
-	}
-	else
-	{
-		// If not selected or not possible to have two sided lighting enabled (not bottom layer or SSSProfile is enabled), let's make sure we disable the feature.
-		BSDF_SETISTHIN(this, 0);
 	}
 }
 
@@ -3613,16 +3610,10 @@ float SubstrateGetLegacyShadingModels(in FSubstrateBSDF BSDF)
 	{
 	case SUBSTRATE_BSDF_TYPE_SLAB:
 	{
-		// Base on features, we can only partially recovers the original shading models. Shading models like foliage, eye, clear coat are impossible/harder to infer.
+		// Based on features, we can only partially recovers the original shading models. Shading models like foliage, eye, clear coat are impossible/harder to infer.
 		if (BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_DIFFUSION_PROFILE)	{ return SHADINGMODELID_SUBSURFACE_PROFILE; }
-		else if (BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_WRAP)		
-		{ 
-			if (BSDF_GETISTHIN(BSDF))
-			{
-				return SHADINGMODELID_TWOSIDED_FOLIAGE;
-			}
-			return SHADINGMODELID_SUBSURFACE; 
-		}
+		else if (BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_WRAP)			{ return SHADINGMODELID_SUBSURFACE; }
+		else if (BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_TWO_SIDED_WRAP)	{ return SHADINGMODELID_TWOSIDED_FOLIAGE; }
 		else if (BSDF_GETHASFUZZ(BSDF))								{ return SHADINGMODELID_CLOTH; }
 		else
 		{ 
@@ -4280,7 +4271,7 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 				BSDF_SETHASTRANSABOVE(OutBSDF, 0);
 				BSDF_SETHASGLINT(OutBSDF, 0);
 			}
-			else if (OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_SSSWRAP || OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_SSSWRAP_THIN)
+			else if (OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_SSSWRAP || OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_TWO_SIDED_SSSWRAP)
 			{
 			#if SUBSTRATE_DEFERRED_SHADING
 				uint Data0 = SubstrateHeader.PackedHeader;
@@ -4297,7 +4288,7 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 
 				const uint PackedSSSWOpacity7bits = (Data0 >> (HEADER_SINGLEENCODING_BIT_COUNT + HEADER_SINGLE_OPTLEGACYMODE_BIT_COUNT)) & 0x7F;
 				const float Opacity = UnpackR7(PackedSSSWOpacity7bits);
-
+				
 				SLAB_DIFFUSEALBEDO(OutBSDF)	= UnpackR7G7B6Gamma2(PackedDiffuse20Bits);
 				SLAB_F0(OutBSDF)			= UnpackR7G7B6Gamma2(PackedF020Bits);
 				SLAB_ROUGHNESS(OutBSDF)		= SubstrateUnpackTopLayerData(SubstrateHeader.PackedTopLayerData).Roughness;
@@ -4305,16 +4296,18 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 				SLAB_SSSPHASEANISOTROPY(OutBSDF)= saturate(1.f - Opacity);
 			#endif
 
+				const bool bTwoSided = OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_TWO_SIDED_SSSWRAP;
+
 				// Force a BSDF state to be a single layer on top.
 				BSDF_SETTYPE(OutBSDF, SUBSTRATE_BSDF_TYPE_SLAB);
 				BSDF_SETHASGREYWEIGHT_V(OutBSDF, 1);
 				BSDF_SETHASF90(OutBSDF, 0);
 				BSDF_SETHASANISOTROPY(OutBSDF, 0);
 				BSDF_SETISTOPLAYER(OutBSDF, 1);
-				BSDF_SETSSSTYPE(OutBSDF, SSS_TYPE_WRAP);
+				BSDF_SETSSSTYPE(OutBSDF, bTwoSided ? SSS_TYPE_TWO_SIDED_WRAP : SSS_TYPE_WRAP);
 				BSDF_SETHASMFP(OutBSDF, 1);
 				BSDF_SETHASHAZINESS(OutBSDF, 0);
-				BSDF_SETISTHIN(OutBSDF, (OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_SSSWRAP_THIN ? 1 : 0));
+				BSDF_SETISTHIN(OutBSDF, (bTwoSided ? 1 : 0));
 				BSDF_SETHASFUZZ(OutBSDF, 0);
 				BSDF_SETHASTRANSABOVE(OutBSDF, 0);
 				BSDF_SETHASGLINT(OutBSDF, 0);

@@ -612,11 +612,11 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 						Payload.PhaseG = 0.0;
 #endif
 					}
-					else if (BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_WRAP)
+					else if (BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_WRAP || BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_TWO_SIDED_WRAP)
 					{
-						const bool bIsThin = BSDF_GETISTHIN(BSDF);
+						const bool bFoliage = BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_TWO_SIDED_WRAP;
 						const float TransmittanceNoL = 1.0f;
-						const float3 SlabDiffuseColor = bIsThin ? Payload.DiffuseColor : float3(1, 1, 1);
+						const float3 SlabDiffuseColor = bFoliage ? Payload.DiffuseColor : float3(1, 1, 1);
 						const FParticipatingMedia PM = SubstrateSlabCreateParticipatingMedia(Payload.DiffuseColor, SLAB_SSSMFP(BSDF));
 						float3 SubsurfaceColor = IsotropicMediumSlabTransmittance(PM, SUBSTRATE_SIMPLEVOLUME_THICKNESS_M, TransmittanceNoL);
 						const float Opacity = 1.f - abs(SLAB_SSSPHASEANISOTROPY(BSDF));
@@ -632,7 +632,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 							Payload.DiffuseColor = Front / S;
 							SubsurfaceColor = Back / S;
 						}
-						if (bIsThin)
+						if (bFoliage)
 						{
 							// foliage case, only the color matters
 							Payload.ShadingModelID = SHADINGMODELID_TWOSIDED_FOLIAGE;

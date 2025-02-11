@@ -4249,6 +4249,7 @@ void UMaterial::PostLoad()
 	const FPackageFileVersion UEVer = GetLinkerUEVersion();
 	const int32 RenderObjVer = GetLinkerCustomVersion(FRenderingObjectVersion::GUID);
 	const int32 UE5MainVer = GetLinkerCustomVersion(FUE5MainStreamObjectVersion::GUID);
+	const int32 FortMainVer = GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
 	UMaterialEditorOnlyData* EditorOnly = GetEditorOnlyData();
 	check(EditorOnly != nullptr);
@@ -4502,8 +4503,33 @@ void UMaterial::PostLoad()
 #endif
 
 #if WITH_EDITOR
+	// Convert UMaterialExpressionSubstrateSlabBSDF::bUseSSSDiffution into UMaterialExpressionSubstrateSlabBSDF::SubSurfaceType
 	if (Substrate::IsSubstrateEnabled())
 	{
+		if (FortMainVer < FFortniteMainBranchObjectVersion::AddMaterialSubstrateSubsurfaceType)
+		{
+			for (UMaterialExpression* Expression : GetExpressions())
+			{
+				if (UMaterialExpressionSubstrateSlabBSDF* SlabExpression = Cast<UMaterialExpressionSubstrateSlabBSDF>(Expression))
+				{
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					if (SlabExpression->bUseSSSDiffusion)
+					{
+						SlabExpression->SubSurfaceType = EMaterialSubSurfaceType::MSS_Diffusion;
+					}
+					else if (bIsThinSurface)
+					{
+						SlabExpression->SubSurfaceType = EMaterialSubSurfaceType::MSS_TwoSidedWrap;
+					}
+					else
+					{
+						SlabExpression->SubSurfaceType = EMaterialSubSurfaceType::MSS_Wrap;
+					}
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				}
+			}
+		}
+
 		// Substrate materials conversion needs to be done after expressions are cached, otherwise material function won't have 
 		// valid inputs in certain cases
 		if (ConvertMaterialToSubstrateMaterial(true /*bAllowEmptyMaterialUpdate*/))

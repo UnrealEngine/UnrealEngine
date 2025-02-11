@@ -13872,7 +13872,7 @@ FString FHLSLMaterialTranslator::SubstrateGetCastParameterCodeWithDeriv(int32 In
 int32 FHLSLMaterialTranslator::SubstrateSlabBSDF(
 	int32 DiffuseAlbedo, int32 F0, int32 F90,
 	int32 Roughness, int32 Anisotropy,
-	int32 SSSProfileId, int32 SSSMFP, int32 SSSMFPScale, int32 SSSPhaseAniso, int32 UseSSSDiffusion,
+	int32 SSSProfileId, int32 SSSMFP, int32 SSSMFPScale, int32 SSSPhaseAniso, int32 SSSType,
 	int32 EmissiveColor,
 	int32 SecondRoughness, int32 SecondRoughnessWeight, int32 SecondRoughnessAsSimpleClearCoat,
 	int32 FuzzAmount, int32 FuzzColor, int32 FuzzRoughness,
@@ -13907,7 +13907,7 @@ int32 FHLSLMaterialTranslator::SubstrateSlabBSDF(
 				/*SSSMFP*/                           %s,\n\
 				/*SSSMFPScale*/                      %s,\n\
 				/*SSSPhaseAniso*/                    %s,\n\
-				/*UseSSSDiffusion*/                  %s,\n\
+				/*SSSType*/                          %s,\n\
 				/*EmissiveColor*/                    %s,\n\
 				/*SecondRoughness*/                  %s,\n\
 				/*SecondRoughnessWeight*/            %s,\n\
@@ -13927,16 +13927,16 @@ int32 FHLSLMaterialTranslator::SubstrateSlabBSDF(
 			*GetParametersSubstrateTreeName(CurrentSubstrateCompilationContext),
 			*SubstrateGetCastParameterCode(DiffuseAlbedo,			MCT_Float3),
 			*SubstrateGetCastParameterCode(F0,						MCT_Float3),
-			*SubstrateGetCastParameterCode(F90,					MCT_Float3),
+			*SubstrateGetCastParameterCode(F90,						MCT_Float3),
 			*SubstrateGetCastParameterCode(Roughness,				MCT_Float),
 			*SubstrateGetCastParameterCode(Anisotropy,				MCT_Float),
 			*SubstrateGetCastParameterCode(SSSProfileId,			MCT_Float),
 			*SubstrateGetCastParameterCode(SSSMFP,					MCT_Float3),
-			*SubstrateGetCastParameterCode(SSSMFPScale,			MCT_Float),
+			*SubstrateGetCastParameterCode(SSSMFPScale,				MCT_Float),
 			*SubstrateGetCastParameterCode(SSSPhaseAniso,			MCT_Float),
-			*SubstrateGetCastParameterCode(UseSSSDiffusion,		MCT_Float),
+			*SubstrateGetCastParameterCode(SSSType,					MCT_Float),
 			*SubstrateGetCastParameterCode(EmissiveColor,			MCT_Float3),
-			*SubstrateGetCastParameterCode(SecondRoughness,		MCT_Float),
+			*SubstrateGetCastParameterCode(SecondRoughness,			MCT_Float),
 			*SubstrateGetCastParameterCode(SecondRoughnessWeight,	MCT_Float),
 			*SubstrateGetCastParameterCode(SecondRoughnessAsSimpleClearCoat, MCT_Float),
 			*SubstrateGetCastParameterCode(FuzzAmount,				MCT_Float),
@@ -13971,7 +13971,7 @@ int32 FHLSLMaterialTranslator::SubstrateSlabBSDF(
 			/*SSSMFP*/                           %s,\n\
 			/*SSSMFPScale*/                      %s,\n\
 			/*SSSPhaseAniso*/                    %s,\n\
-			/*UseSSSDiffusion*/                  %s,\n\
+			/*SSSType*/                          %s,\n\
 			/*EmissiveColor*/                    %s,\n\
 			/*SecondRoughness*/                  %s,\n\
 			/*SecondRoughnessWeight*/            %s,\n\
@@ -13989,16 +13989,16 @@ int32 FHLSLMaterialTranslator::SubstrateSlabBSDF(
 			Parameters.%s.Types) /* Normal = %s ; Tangent = %s ; Thickness = %s */"),
 		*SubstrateGetCastParameterCode(DiffuseAlbedo,			MCT_Float3),
 		*SubstrateGetCastParameterCode(F0,						MCT_Float3),
-		*SubstrateGetCastParameterCode(F90,					MCT_Float3),
+		*SubstrateGetCastParameterCode(F90,						MCT_Float3),
 		*SubstrateGetCastParameterCode(Roughness,				MCT_Float),
 		*SubstrateGetCastParameterCode(Anisotropy,				MCT_Float),
 		*SubstrateGetCastParameterCode(SSSProfileId,			MCT_Float),
 		*SubstrateGetCastParameterCode(SSSMFP,					MCT_Float3),
-		*SubstrateGetCastParameterCode(SSSMFPScale,			MCT_Float),
+		*SubstrateGetCastParameterCode(SSSMFPScale,				MCT_Float),
 		*SubstrateGetCastParameterCode(SSSPhaseAniso,			MCT_Float),
-		*SubstrateGetCastParameterCode(UseSSSDiffusion,		MCT_Float),
+		*SubstrateGetCastParameterCode(SSSType,					MCT_Float),
 		*SubstrateGetCastParameterCode(EmissiveColor,			MCT_Float3),
-		*SubstrateGetCastParameterCode(SecondRoughness,		MCT_Float),
+		*SubstrateGetCastParameterCode(SecondRoughness,			MCT_Float),
 		*SubstrateGetCastParameterCode(SecondRoughnessWeight,	MCT_Float),
 		*SubstrateGetCastParameterCode(SecondRoughnessAsSimpleClearCoat, MCT_Float),
 		*SubstrateGetCastParameterCode(FuzzAmount,				MCT_Float),
@@ -14007,7 +14007,7 @@ int32 FHLSLMaterialTranslator::SubstrateSlabBSDF(
 		*SubstrateGetCastParameterCode(GlintValue,				MCT_Float),
 		*SubstrateGetCastParameterCodeWithDeriv(GlintUV, 		MCT_Float2),
 		*SubstrateGetCastParameterCode(SpecularProfileId,		MCT_Float),
-		*SubstrateGetCastParameterCode(Thickness, MCT_Float),
+		*SubstrateGetCastParameterCode(Thickness, 				MCT_Float),
 		bIsThinSurface ? TEXT("true") : TEXT("false"),
 		bIsAtTheBottomOfTopology ? TEXT("true") : TEXT("false"),
 		*SharedLocalBasisIndexMacro,

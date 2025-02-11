@@ -378,7 +378,7 @@ FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCo
 
 			if (Data.Closures[i].SSSType != SSS_TYPE_INVALID || Data.Closures[i].bIsThin)
 			{
-				if (Data.Closures[i].SSSType == SSS_TYPE_WRAP)
+				if (Data.Closures[i].SSSType == SSS_TYPE_WRAP || Data.Closures[i].SSSType == SSS_TYPE_TWO_SIDED_WRAP)
 				{
 				#if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
 					Data.Closures[i].SSSOpacity = SubstrateSubSurfaceHeaderGetWrapOpacity(SSSHeader);
