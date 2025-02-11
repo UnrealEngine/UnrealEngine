@@ -64,6 +64,11 @@ public:
 	UPROPERTY(Category = "NavMesh Movement", EditAnywhere, BlueprintReadWrite, meta = (editcondition = "bProjectNavMeshWalking", ClampMin = "0", UIMin = "0"))
 	float NavMeshProjectionInterpSpeed;
 
+	/** What should we do if we stray off the nav mesh? */
+	UPROPERTY(Category = "NavMesh Movement", EditAnywhere, BlueprintReadWrite)
+	EOffNavMeshBehavior BehaviorOffNavMesh = EOffNavMeshBehavior::SwitchToWalking;
+
+
 	UPROPERTY(Transient)
 	float NavMeshProjectionTimer;
 

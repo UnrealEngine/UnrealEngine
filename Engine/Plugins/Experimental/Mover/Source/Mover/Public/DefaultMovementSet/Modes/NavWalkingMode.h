@@ -18,6 +18,23 @@ namespace NavWalkingBlackBoard
 	const FName ProjectedNavMeshHitResult = TEXT("ProjectedNavMeshHitResult");
 }
 
+/** Options for what to do when we find ourselves off the nav mesh */
+UENUM(BlueprintType)
+enum class EOffNavMeshBehavior : uint8
+{
+	/** We change to normal walking mode and re-attempt the move. Something will later need to switch back to nav walking. */
+	SwitchToWalking = 0        UMETA(DisplayName = "Switch to Walking Mode"),
+
+	/** We proceed to move as directed, but height may diverge from the floor until we return to a valid nav mesh. */
+	MoveWithoutNavMesh = 1     UMETA(DisplayName = "Move Without Nav Mesh"),
+
+	/** We do not move. Movement will continue later if nav mesh becomes available. */
+	DoNotMove = 2			   UMETA(DisplayName = "Do Not Move"),
+};
+
+
+
+
 /**
  * NavWalkingMode: a default movement mode for traversing surfaces and movement bases by using an active navmesh when moving the actor rather than collision checks.
  * Note: This movement mode requires a NavMoverComponent be on the actor to function properly. This mode also contains some randomization to avoid navmesh look ups
@@ -67,6 +84,11 @@ public:
 	/** Speed at which to interpolate agent navmesh offset between traces. 0: Instant (no interp) > 0: Interp speed") */
 	UPROPERTY(Category="NavMesh Movement", EditAnywhere, BlueprintReadWrite, meta=(editcondition = "bProjectNavMeshWalking", ClampMin="0", UIMin="0"))
 	float NavMeshProjectionInterpSpeed;
+
+	/** What should we do if we stray off the nav mesh? */
+	UPROPERTY(Category = "NavMesh Movement", EditAnywhere, BlueprintReadWrite)
+	EOffNavMeshBehavior BehaviorOffNavMesh = EOffNavMeshBehavior::SwitchToWalking;
+
 	
 	UPROPERTY(Transient)
 	float NavMeshProjectionTimer;

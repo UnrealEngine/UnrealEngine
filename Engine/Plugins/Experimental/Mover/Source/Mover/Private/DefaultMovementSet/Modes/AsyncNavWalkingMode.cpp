@@ -234,10 +234,28 @@ void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickPa
 		const bool bHasNavigationData = FindNavFloor(TargetFeetLocation, DestNavLocation, NavData);
 		if (!bHasNavigationData)
 		{
-			// Can't find nav mesh at this location, so fall back to normal walking mode 
-			OutputState.MovementEndState.NextModeName = DefaultModeNames::Walking;
-			OutputState.MovementEndState.RemainingMs = Params.TimeStep.StepMs;
-			MoveRecord.SetDeltaSeconds(0.0f);
+			// Can't find nav mesh at this location, so we need to do something else
+			switch (BehaviorOffNavMesh)
+			{
+				default:	// fall through
+				case EOffNavMeshBehavior::SwitchToWalking:
+					UE_LOG(LogMover, Verbose, TEXT("%s could not find valid navigation data at location %s. Switching to walking mode."), *GetNameSafe(MoverComp->GetOwner()), *TargetFeetLocation.ToCompactString());
+					OutputState.MovementEndState.NextModeName = DefaultModeNames::Walking;
+					OutputState.MovementEndState.RemainingMs = Params.TimeStep.StepMs;
+					MoveRecord.SetDeltaSeconds(0.0f);
+					break;
+
+				case EOffNavMeshBehavior::MoveWithoutNavMesh:
+					// allow the full move to occur 
+					LocationInProgress = StartingSyncState->GetLocation_WorldSpace() + (ProposedMove.LinearVelocity* DeltaSeconds);
+					RotationInProgress = TargetRotation;
+					break;
+
+				case EOffNavMeshBehavior::DoNotMove:
+					UE_LOG(LogMover, Verbose, TEXT("%s could not find valid navigation data at location %s. Cannot move."), *GetNameSafe(MoverComp->GetOwner()), *TargetFeetLocation.ToCompactString());
+					// nothing to be done
+					break;
+			}
 
 			CaptureFinalState(LocationInProgress, RotationInProgress.Rotator(), /*bDidAttemptMovement=*/true, CurrentFloor, MoveRecord, OutputSyncState);
 			return;
