@@ -2719,6 +2719,7 @@ namespace UnrealBuildTool
 				// Saves space in type table in pdb
 				Arguments.Add("/RAD_PDB_HASH_TYPE_NAMES:lenient");
 				Arguments.Add("/RAD_SHARED_THREAD_POOL");
+				//Arguments.Add("/RAD_WRITE_TEMP_FILES");
 
 				// Speeds up linking - TODO: disabled because of windows issues
 				//Arguments.Add("/rad_large_pages");
