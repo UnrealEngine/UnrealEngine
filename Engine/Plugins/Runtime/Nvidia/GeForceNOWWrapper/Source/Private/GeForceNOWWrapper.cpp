@@ -80,16 +80,22 @@ GeForceNOWWrapper& GeForceNOWWrapper::Get()
 
 /*static*/ bool GeForceNOWWrapper::IsRunningMockGFN()
 {
-#if !UE_BUILD_SHIPPING
-	static bool bIsMockGFN = FParse::Param(FCommandLine::Get(), TEXT("MockGFN"));
-	static bool IsFileMock = IFileManager::Get().FileExists(TEXT("mockgfn.txt"));
+	if constexpr (!UE_BUILD_SHIPPING)
+	{
+		static bool bIsMockGFN = FParse::Param(FCommandLine::Get(), TEXT("MockGFN"));
+		static bool IsFileMock = IFileManager::Get().FileExists(TEXT("mockgfn.txt"));
 
-	bIsMockGFN = bIsMockGFN || IsFileMock;
-#else
-	static bool bIsMockGFN = false;
-#endif
+		if (bIsMockGFN && !IsFileMock)
+		{
+			UE_LOG(LogGFNWrapper, Display, TEXT("[GeForceNOWWrapper::HandleLaunchURL] Mock GFN was enabled, but no mockgfn file was found. Please create the mockgfn.txt file before launching with mockgfn logic."));
+		}
 
-	return bIsMockGFN;
+		return bIsMockGFN && IsFileMock;
+	}
+	else
+	{
+		return false;
+	}
 }
 
 /*static*/ GfnRuntimeError GeForceNOWWrapper::Initialize()
