@@ -34,6 +34,9 @@ protected:
 	EOutOfBoundsHandlingMode PostInfinityMode = EOutOfBoundsHandlingMode::Zero;
 
 public:
+	TBaseEvaluator()
+	{
+	}
 	virtual ~TBaseEvaluator() = default;
 	
 	/** Get the polynomial degree of the evaluator */
@@ -93,6 +96,44 @@ public:
 	{
 		const float MappedParam = MapToParentSpace(Parameter);
 		return TSplineInterpolationPolicy<ValueType>::Interpolate(Window, MappedParam);
+	}
+
+	/** Evaluates first derivative at parameter */
+	virtual ValueType EvaluateDerivative(
+		TArrayView<const FStorageEntry<ValueType>> Entries,
+		float Parameter) const
+	{
+		TArray<const ValueType*> Window = FindWindow(Entries, Parameter);
+		if (Window.Num() < 2)
+		{
+			return ValueType();
+		}
+
+		float Start, End;
+		GetParentSpaceRange(Start, End);
+		const float ParamSpaceScale = 1.0f / (End - Start);
+
+		return TSplineInterpolationPolicy<ValueType>::CalculateDerivative(
+			*Window[0], *Window[1], ParamSpaceScale);
+	}
+
+	/** Evaluates second derivative at parameter */
+	virtual ValueType EvaluateSecondDerivative(
+		TArrayView<const FStorageEntry<ValueType>> Entries,
+		float Parameter) const
+	{
+		TArray<const ValueType*> Window = FindWindow(Entries, Parameter);
+		if (Window.Num() < 3)
+		{
+			return ValueType();
+		}
+
+		float Start, End;
+		GetParentSpaceRange(Start, End);
+		const float ParamSpaceScale = 1.0f / FMath::Square(End - Start);
+
+		return TSplineInterpolationPolicy<ValueType>::CalculateSecondDerivative(
+			*Window[0], *Window[1], *Window[2], ParamSpaceScale);
 	}
 
 	/** Clone the evaluator */

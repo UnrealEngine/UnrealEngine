@@ -61,37 +61,63 @@ protected:
 /**
  * Base spline class with support for varied attribute channels
  */
-template <typename ScalarType, int32 Dimensions>
+template <typename ScalarType, int32 Dimensions, typename EvaluatorType>
 class TSplineBase
 {
 public:
 	using FValue = typename TChooseVectorType<ScalarType, Dimensions>::Type;
 
+	
 protected:
-	TUniquePtr<FAttributeChannel<FValue>> Values;
+	
+	FAttributeChannel<FValue> Values;
 	TMap<FName, TUniquePtr<IAttributeChannelBase>> AttributeChannels;
 
 public:
-	explicit TSplineBase(
-		TUniquePtr<TBaseEvaluator<FValue>> Evaluator)
-		: Values(MakeUnique<FAttributeChannel<FValue>>(MoveTemp(Evaluator)))
+	explicit TSplineBase(TUniquePtr<EvaluatorType> InEvaluator = nullptr)
+		: Values(InEvaluator ? MoveTemp(InEvaluator) : MakeUnique<EvaluatorType>())
 	{
 	}
 
 	virtual ~TSplineBase() = default;
+	
+	TSplineBase(const TSplineBase& Other)
+		: Values(Other.Values)
+	{
+		// Deep copy the attribute channels
+		for (const auto& Pair : Other.AttributeChannels)
+		{
+			AttributeChannels.Add(Pair.Key, Pair.Value->Clone());
+		}
+	}
+    
+	TSplineBase& operator=(const TSplineBase& Other)
+	{
+		if (this != &Other)
+		{
+			Values = Other.Values;
+			AttributeChannels.Empty();
+			for (const auto& Pair : Other.AttributeChannels)
+			{
+				AttributeChannels.Add(Pair.Key, Pair.Value->Clone());
+			}
+		}
+		return *this;
+	}
 
+	// Move operations can be defaulted
+	TSplineBase(TSplineBase&&) noexcept = default;
+	TSplineBase& operator=(TSplineBase&&) noexcept = default;
 	
 	/**
 	  * Creates an attribute channel with a custom evaluator
 	  */
 	template <typename AttrType>
-	void CreateAttributeChannel(
-		const FName& Name,
-		TUniquePtr<TBaseEvaluator<AttrType>> Evaluator)
+	void CreateAttributeChannel( const FName& Name,	TUniquePtr<TBaseEvaluator<AttrType>> AttrEvaluator)
 	{
 		// Ensure attribute interpolation degree doesn't exceed spline degree
-		const int32 SplineDegree = Values->GetEvaluator().GetDegree();
-		const int32 AttrDegree = Evaluator->GetDegree();
+		const int32 SplineDegree = GetEvaluator().GetDegree();
+		const int32 AttrDegree = AttrEvaluator->GetDegree();
 
 		if (AttrDegree > SplineDegree)
 		{
@@ -102,7 +128,7 @@ public:
 			return;
 		}
 
-		TUniquePtr<FAttributeChannel<AttrType>> Channel = MakeUnique<FAttributeChannel<AttrType>>(MoveTemp(Evaluator));
+		TUniquePtr<FAttributeChannel<AttrType>> Channel = MakeUnique<FAttributeChannel<AttrType>>(MoveTemp(AttrEvaluator));
 		AttributeChannels.Add(Name, MoveTemp(Channel));
 	}
 
@@ -113,22 +139,18 @@ public:
 	void CreateAttributeChannel(const FName& Name)
 	{
 		using AttributeEvaluator = TAttributeChannelEvaluator<AttrType, ScalarType, Dimensions>;
-		const TBaseEvaluator<FValue>& SplineEvaluator = Values->GetEvaluator();
     
 		// Create the evaluator
-		TUniquePtr<AttributeEvaluator> Evaluator = MakeUnique<AttributeEvaluator>(SplineEvaluator);
+		TUniquePtr<AttributeEvaluator> ChannelEvaluator = MakeUnique<AttributeEvaluator>(GetEvaluator());
     
 		// Release ownership and create new unique ptr of base type
-		TUniquePtr<TBaseEvaluator<AttrType>> BaseEvaluator(Evaluator.Release());
+		TUniquePtr<TBaseEvaluator<AttrType>> BaseEvaluator(ChannelEvaluator.Release());
     
 		CreateAttributeChannel(Name, MoveTemp(BaseEvaluator));
 	}
 
 	template <typename AttrType>
-	int32 AddAttributeValue(
-		FName Name,
-		const AttrType& Value,
-		float Parameter)
+	int32 AddAttributeValue(FName Name,	const AttrType& Value, float Parameter)
 	{
 		if (FAttributeChannel<AttrType>* Channel = GetAttributeChannel<AttrType>(Name))
 		{
@@ -139,15 +161,31 @@ public:
 
 	virtual int32 AddValue(const FValue& Value, float Parameter)
 	{
-		Values->GetEvaluator().ExpandRangeToInclude(Parameter);
-		return Values->AddValue(Value, Parameter);		
+		GetEvaluator().ExpandRangeToInclude(Parameter);
+		return Values.AddValue(Value, Parameter);		
 	}
 
-	FValue Evaluate(float Parameter) const
+	virtual FValue Evaluate(float Parameter) const
 	{
-		return Values->Evaluate(Parameter);
+		return Values.Evaluate(Parameter);
 	}
 
+	/** Evaluates first derivative at parameter */
+	virtual FValue EvaluateDerivative(float Parameter) const
+	{
+		return GetEvaluator().EvaluateDerivative(
+			Values.GetStorage().GetEntries(), 
+			Parameter);
+	}
+
+	/** Evaluates second derivative at parameter */
+	virtual FValue EvaluateSecondDerivative(float Parameter) const
+	{
+		return GetEvaluator().EvaluateSecondDerivative(
+			Values.GetStorage().GetEntries(), 
+			Parameter);
+	}
+	
 	/** 
 	 * Evaluates an attribute at the given parameter in parent space
 	 * @param Name - Name of the attribute channel
@@ -168,7 +206,7 @@ public:
 
 	virtual void Clear()
 	{
-		Values->Clear();
+		Values.Clear();
 		for (TTuple<FName, TUniquePtr<IAttributeChannelBase>>& Pair : AttributeChannels)
 		{
 			static_cast<FAttributeChannel<FValue>*>(Pair.Value.Get())->Clear();
@@ -198,7 +236,7 @@ public:
 	{
 		if (GetNumKeys() < 2) return;
 
-		const auto& Entries = Values->GetStorage().GetEntries();
+		const auto& Entries = Values.GetStorage().GetEntries();
 		const float NewStart = Entries[0].Parameter;
 		const float NewEnd = Entries.Last().Parameter;
         
@@ -213,7 +251,7 @@ public:
 	 */
 	void SetParameterRange(float InStart, float InEnd)
 	{
-		Values->GetEvaluator().SetParentSpaceRange(InStart, InEnd);
+		GetEvaluator().SetParentSpaceRange(InStart, InEnd);
 	}
 
 	/**
@@ -223,65 +261,57 @@ public:
 	 */ 
 	void GetParameterRange(float& OutStart, float& OutEnd) const
 	{
-		Values->GetEvaluator().GetParentSpaceRange(OutStart, OutEnd);
+		GetEvaluator().GetParentSpaceRange(OutStart, OutEnd);
 	}
 
 	/** Set Pre-Infinity handling mode when out of bounds */ 
 	void SetPreInfinityMode(EOutOfBoundsHandlingMode InMode)
 	{
-		Values->GetEvaluator().SetPreInfinityMode(InMode);
+		GetEvaluator().SetPreInfinityMode(InMode);
 	}
 
 	/** Set Post-Infinity handling mode when out of bounds */
 	void SetPostInfinityMode(EOutOfBoundsHandlingMode InMode)
 	{
-		Values->GetEvaluator().SetPostInfinityMode(InMode);
+		GetEvaluator().SetPostInfinityMode(InMode);
 	}
 
 	/** Get the current post-infinity mode */
 	EOutOfBoundsHandlingMode GetPreInfinityMode() const
 	{
-		return Values->GetEvaluator().GetPreInfinityMode();
+		return GetEvaluator().GetPreInfinityMode();
 	}
 
 	/** Get the current post-infinity mode */
 	EOutOfBoundsHandlingMode GetPostInfinityMode() const
 	{
-		return Values->GetEvaluator().GetPostInfinityMode();
+		return GetEvaluator().GetPostInfinityMode();
 	}
 	
-	/** Access to the spline's evaluator for attribute channels */
-	const TBaseEvaluator<FValue>& GetSplineEvaluator() const
+	/** Retrieves the main evaluator from the Values channel */
+	EvaluatorType& GetEvaluator()
 	{
-		return Values->GetEvaluator();
+		return static_cast<EvaluatorType&>(Values.GetEvaluator());
 	}
 
-	/** For derived classes that need concrete type access */
-	template <typename EvaluatorType>
-	EvaluatorType& GetEvaluatorAs()
+	const EvaluatorType& GetEvaluator() const
 	{
-		return static_cast<EvaluatorType&>(Values->GetEvaluator());
-	}
-
-	template <typename EvaluatorType>
-	const EvaluatorType& GetEvaluatorAs() const
-	{
-		return static_cast<const EvaluatorType&>(Values->GetEvaluator());
+		return static_cast<const EvaluatorType&>(Values.GetEvaluator());
 	}
 
 	int32 GetNumKeys() const
 	{
-		return Values->GetStorage().GetEntries().Num();
+		return Values.GetStorage().GetEntries().Num();
 	}
 
 	FValue GetValueAt(int32 Index) const
 	{
-		return Values->GetStorage().GetEntries()[Index].Value;
+		return Values.GetStorage().GetEntries()[Index].Value;
 	}
 
 	float GetParameterAt(int32 Index) const
 	{
-		return Values->GetStorage().GetEntries()[Index].Parameter;
+		return Values.GetStorage().GetEntries()[Index].Parameter;
 	}
 
 	/**
@@ -360,7 +390,7 @@ private:
 
 
 // Common type definitions for convenience and readability
-using FSpline2f = TSplineBase<float, 2>;
-using FSpline3f = TSplineBase<float, 3>;
-using FSpline2d = TSplineBase<double, 2>;
-using FSpline3d = TSplineBase<double, 3>;
+using FSpline2f = TSplineBase<float, 2, TBaseEvaluator<FVector2f>>;
+using FSpline3f = TSplineBase<float, 3, TBaseEvaluator<FVector3f>>;
+using FSpline2d = TSplineBase<double, 2, TBaseEvaluator<FVector2D>>;
+using FSpline3d = TSplineBase<double, 3, TBaseEvaluator<FVector>>;

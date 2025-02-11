@@ -13,6 +13,12 @@ public:
 
 	/** Clears all values from this channel */
     virtual void Clear() = 0;
+
+	/** 
+	 * Creates a deep copy of this channel
+	 * @return A new instance of the channel
+	 */
+	virtual TUniquePtr<IAttributeChannelBase> Clone() const = 0;
 };
 
 /**
@@ -34,20 +40,44 @@ public:
     {
     }
 
+	// Make copying logic live in the channel class
+	virtual TUniquePtr<IAttributeChannelBase> Clone() const override
+	{
+    	return MakeUnique<FAttributeChannel>(*this);
+    }
+	
 	// Add copy constructor to properly clone the evaluator
 	FAttributeChannel(const FAttributeChannel& Other)
 		: Storage(Other.Storage)
 		, FindWindowOverride(Other.FindWindowOverride)
 		, InterpolateOverride(Other.InterpolateOverride)
     {
-    	// Clone the evaluator - we need to implement Clone() in TBaseEvaluator
     	if (Other.Evaluator)
     	{
     		Evaluator = Other.Evaluator->Clone();
     	}
     }
 
-	FAttributeChannel(FAttributeChannel&& Other) noexcept = default;
+	// Add copy assignment
+	FAttributeChannel& operator=(const FAttributeChannel& Other)
+    {
+    	if (this != &Other)
+    	{
+    		Storage = Other.Storage;
+    		FindWindowOverride = Other.FindWindowOverride;
+    		InterpolateOverride = Other.InterpolateOverride;
+
+    		if (Other.Evaluator)
+    		{
+    			Evaluator = Other.Evaluator->Clone();
+    		}
+    		else
+    		{
+    			Evaluator.Reset();
+    		}
+    	}
+    	return *this;
+    }
 
 	/**
 	 * Clears all values from this channel

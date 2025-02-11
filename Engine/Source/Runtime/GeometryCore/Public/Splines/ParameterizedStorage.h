@@ -17,7 +17,7 @@ public:
         const int32 Index = Algo::LowerBound(
             Entries, Parameter,
             [](const FStorageEntry<AttrType>& Entry, float Param) { 
-                return Entry.Parameter < Param; 
+                return Entry.Parameter <= Param; 
             }
         );
         Entries.Insert({Parameter, Value}, Index);

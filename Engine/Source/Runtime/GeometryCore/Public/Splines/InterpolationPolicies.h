@@ -36,57 +36,18 @@ public:
         return Result;
     }
 
-    // Helper for auto-tangent computation
-    static T BlendTangents(const T& A, const T& B, float Alpha = 0.5f)
+	// Default derivative calculation
+	static T CalculateDerivative(const T& Start, const T& End, float ParamSpaceScale)
     {
-        return Interpolate({ &A, &B }, Alpha);
-    }
-};
-
-// FColor interpolation policy
-template<>
-class TSplineInterpolationPolicy<FColor>
-{
-public:
-    static FColor Interpolate(TArrayView<const FColor* const> Window, float Parameter)
-    {
-        if (Window.Num() < 2)
-        {
-            return Window.Num() == 1 ? *Window[0] : FColor();
-        }
-        
-        // Convert to linear color for better interpolation
-        return FLinearColor::LerpUsingHSV(
-            FLinearColor(*Window[0]),
-            FLinearColor(*Window[1]),
-            Parameter
-        ).ToFColor(true);
+    	return (End - Start) * ParamSpaceScale;
     }
 
-    static FColor InterpolateWithBasis(TArrayView<const FColor* const> Window, TArrayView<const float> Basis)
+	// Default second derivative calculation
+	static T CalculateSecondDerivative(const T& Start, const T& Mid, const T& End, float ParamSpaceScale)
     {
-        // Convert all colors to linear space first
-        TArray<FLinearColor> LinearColors;
-        LinearColors.Reserve(Window.Num());
-        for (const FColor* Color : Window)
-        {
-            LinearColors.Add(FLinearColor(*Color));
-        }
-
-        // Perform weighted sum in linear space
-        FLinearColor Result = FLinearColor::Black;
-        for (int32 i = 0; i < FMath::Min(Window.Num(), Basis.Num()); ++i)
-        {
-            Result += LinearColors[i] * Basis[i];
-        }
-
-        // Convert back to FColor
-        return Result.ToFColor(true);
-    }
-
-    static FColor BlendTangents(const FColor& A, const FColor& B, float Alpha = 0.5f)
-    {
-        return FLinearColor::LerpUsingHSV(FLinearColor(A), FLinearColor(B), Alpha).ToFColor(true);
+    	T FirstDeriv1 = Mid - Start;
+    	T FirstDeriv2 = End - Mid;
+    	return (FirstDeriv2 - FirstDeriv1) * ParamSpaceScale;
     }
 };
 
@@ -131,9 +92,16 @@ public:
         return Result;
     }
 
-    static FLinearColor BlendTangents(const FLinearColor& A, const FLinearColor& B, float Alpha = 0.5f)
+	static FLinearColor CalculateDerivative(const FLinearColor& Start, const FLinearColor& End, float ParamSpaceScale)
     {
-        return FLinearColor::LerpUsingHSV(A, B, Alpha);
+    	return (End - Start) * ParamSpaceScale;
+    }
+
+	static FLinearColor CalculateSecondDerivative(const FLinearColor& Start, const FLinearColor& Mid, const FLinearColor& End, float ParamSpaceScale)
+    {
+    	FLinearColor FirstDeriv1 = Mid - Start;
+    	FLinearColor FirstDeriv2 = End - Mid;
+    	return (FirstDeriv2 - FirstDeriv1) * ParamSpaceScale;
     }
 };
 
@@ -177,10 +145,40 @@ public:
         return Result;
     }
 
-    static FQuat BlendTangents(const FQuat& A, const FQuat& B, float Alpha = 0.5f)
+	static FQuat CalculateDerivative(const FQuat& Start, const FQuat& End, float ParamSpaceScale)
     {
-        return FQuat::Slerp(A, B, Alpha);
+    	const double Dot = Start | End;
+    	const FQuat TargetQuat = (Dot < 0) ? -End : End;
+    	FQuat Delta = TargetQuat * Start.Inverse();
+        
+    	FVector Axis;
+    	float Angle;
+    	Delta.ToAxisAndAngle(Axis, Angle);
+        
+    	const FVector AngularVelocity = Axis * Angle * ParamSpaceScale;
+    	return FQuat(AngularVelocity.X, AngularVelocity.Y, AngularVelocity.Z, 0.0f);
     }
+
+	static FQuat CalculateSecondDerivative(const FQuat& Start, const FQuat& Mid, const FQuat& End, float ParamSpaceScale)
+    {
+    	auto CalcAngularVelocity = [](const FQuat& q0, const FQuat& q1) -> FVector
+    	{
+    		const double Dot = q0 | q1;
+    		const FQuat TargetQuat = (Dot < 0) ? -q1 : q1;
+    		FQuat Delta = TargetQuat * q0.Inverse();
+            
+    		FVector Axis;
+    		float Angle;
+    		Delta.ToAxisAndAngle(Axis, Angle);
+    		return Axis * Angle;
+    	};
+
+    	FVector AngVel1 = CalcAngularVelocity(Start, Mid);
+    	FVector AngVel2 = CalcAngularVelocity(Mid, End);
+    	const FVector AngularVelocity = (AngVel2 - AngVel1) * ParamSpaceScale;
+    	return FQuat(AngularVelocity.X, AngularVelocity.Y, AngularVelocity.Z, 0.0f);
+    }
+	
 };
 
 // FRotator interpolation policy
@@ -216,10 +214,27 @@ public:
 
         return FRotator(Result);
     }
-
-    static FRotator BlendTangents(const FRotator& A, const FRotator& B, float Alpha = 0.5f)
+	static FRotator CalculateDerivative(const FRotator& Start, const FRotator& End, float ParamSpaceScale)
     {
-        return FMath::LerpRange(A, B, Alpha);
+    	// Convert to quaternions for better interpolation
+    	FQuat StartQuat = Start.Quaternion();
+    	FQuat EndQuat = End.Quaternion();
+        
+    	// Use quaternion derivative calculation and convert back to rotator
+    	FQuat QuatDeriv = TSplineInterpolationPolicy<FQuat>::CalculateDerivative(StartQuat, EndQuat, ParamSpaceScale);
+    	return FRotator(QuatDeriv);
+    }
+
+	static FRotator CalculateSecondDerivative(const FRotator& Start, const FRotator& Mid, const FRotator& End, float ParamSpaceScale)
+    {
+    	// Convert to quaternions for better interpolation
+    	FQuat StartQuat = Start.Quaternion();
+    	FQuat MidQuat = Mid.Quaternion();
+    	FQuat EndQuat = End.Quaternion();
+        
+    	// Use quaternion second derivative calculation and convert back to rotator
+    	FQuat QuatSecondDeriv = TSplineInterpolationPolicy<FQuat>::CalculateSecondDerivative(StartQuat, MidQuat, EndQuat, ParamSpaceScale);
+    	return FRotator(QuatSecondDeriv);
     }
 };
 
@@ -287,44 +302,39 @@ public:
         return FTransform(Rotation, Location, Scale);
     }
 
-    static FTransform BlendTangents(const FTransform& A, const FTransform& B, float Alpha = 0.5f)
+	static FTransform CalculateDerivative(const FTransform& Start, const FTransform& End, float ParamSpaceScale)
     {
-        FTransform Result;
-        Result.SetLocation(FMath::Lerp(A.GetLocation(), B.GetLocation(), Alpha));
-        Result.SetRotation(FQuat::Slerp(A.GetRotation(), B.GetRotation(), Alpha));
-        Result.SetScale3D(FMath::Lerp(A.GetScale3D(), B.GetScale3D(), Alpha));
-        return Result;
-    }
-};
-
-// Specialization for vectors
-template<>
-class TSplineInterpolationPolicy<FVector3f>
-{
-public:
-    // Classic two-point interpolation
-    static FVector3f Interpolate(TArrayView<const FVector3f* const> Window, float Parameter)
-    {
-        if (Window.Num() < 2)
-        {
-            return Window.Num() == 1 ? *Window[0] : FVector3f::ZeroVector;
-        }
-        return FMath::Lerp(*Window[0], *Window[1], Parameter);
+    	FTransform Result;
+    	Result.SetLocation((End.GetLocation() - Start.GetLocation()) * ParamSpaceScale);
+        
+    	// Use quaternion derivative for rotation
+    	const FQuat& StartRot = Start.GetRotation();
+    	const FQuat& EndRot = End.GetRotation();
+    	Result.SetRotation(TSplineInterpolationPolicy<FQuat>::CalculateDerivative(StartRot, EndRot, ParamSpaceScale));
+        
+    	Result.SetScale3D((End.GetScale3D() - Start.GetScale3D()) * ParamSpaceScale);
+    	return Result;
     }
 
-    // Window-based interpolation for splines
-    static FVector3f InterpolateWithBasis(TArrayView<const FVector3f* const> Window, TArrayView<const float> Basis)
+	static FTransform CalculateSecondDerivative(const FTransform& Start, const FTransform& Mid, const FTransform& End, float ParamSpaceScale)
     {
-        FVector3f Result = FVector3f::ZeroVector;
-        for (int32 i = 0; i < FMath::Min(Window.Num(), Basis.Num()); ++i)
-        {
-            Result += *Window[i] * Basis[i];
-        }
-        return Result;
-    }
+    	FTransform Result;
+        
+    	// Location and scale use standard second derivative
+    	FVector LocationDeriv1 = Mid.GetLocation() - Start.GetLocation();
+    	FVector LocationDeriv2 = End.GetLocation() - Mid.GetLocation();
+    	Result.SetLocation((LocationDeriv2 - LocationDeriv1) * ParamSpaceScale);
 
-    static FVector3f BlendTangents(const FVector3f& A, const FVector3f& B, float Alpha = 0.5f)
-    {
-        return FMath::Lerp(A, B, Alpha);
+    	// Use quaternion second derivative for rotation
+    	const FQuat& StartRot = Start.GetRotation();
+    	const FQuat& MidRot = Mid.GetRotation();
+    	const FQuat& EndRot = End.GetRotation();
+    	Result.SetRotation(TSplineInterpolationPolicy<FQuat>::CalculateSecondDerivative(StartRot, MidRot, EndRot, ParamSpaceScale));
+
+    	FVector ScaleDeriv1 = Mid.GetScale3D() - Start.GetScale3D();
+    	FVector ScaleDeriv2 = End.GetScale3D() - Mid.GetScale3D();
+    	Result.SetScale3D((ScaleDeriv2 - ScaleDeriv1) * ParamSpaceScale);
+
+    	return Result;
     }
 };

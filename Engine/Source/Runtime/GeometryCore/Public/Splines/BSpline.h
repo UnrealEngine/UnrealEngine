@@ -22,11 +22,11 @@ enum class EBSplineKnotMode
 };
 
 // Forward declaration
-template<typename ScalarType, int32 Dimensions, int32 Degree>
+template<typename ScalarType, int32 Dimensions, int32 Degree, typename EvaluatorType>
 class TBSpline;
 
 template <typename ScalarType, int32 Dimensions, int32 Degree>
-class TBSplineEvaluator final : public TBaseEvaluator<typename TChooseVectorType<ScalarType, Dimensions>::Type>
+class TBSplineEvaluator : public TBaseEvaluator<typename TChooseVectorType<ScalarType, Dimensions>::Type>
 {
 	static_assert(Degree > 0, "BSpline degree must be positive");
 	
@@ -49,13 +49,15 @@ private:
 	bool bClampEnds = true;
 
 public:
-	TBSplineEvaluator()
+	TBSplineEvaluator() = default;
+	virtual ~TBSplineEvaluator() override = default;
+
+	virtual TUniquePtr<TBaseEvaluator<FValue>> Clone() const override
 	{
+		return MakeUnique<TBSplineEvaluator>(*this);
 	}
 
-	virtual TArray<const FValue*> FindWindow(
-		TArrayView<const FStorageEntry<FValue>> Entries,
-		float Parameter) const override
+	virtual TArray<const FValue*> FindWindow(TArrayView<const FStorageEntry<FValue>> Entries, float Parameter) const override
 	{
 		TArray<const FValue*> Window;
 		if (Entries.Num() < Degree + 1)
@@ -87,10 +89,48 @@ public:
 		return TSplineInterpolationPolicy<FValue>::InterpolateWithBasis(Window, Basis);
 	}
 
+	virtual FValue EvaluateDerivative(TArrayView<const FStorageEntry<FValue>> Entries, float Parameter) const override 
+	{
+		// Find window using existing window logic
+		TArray<const FValue*> Window = FindWindow(Entries, Parameter);
+		if (Window.Num() < GetDegree() + 1)
+		{
+			return FValue();
+		}
+
+		// Calculate derivative basis functions
+		TArray<float> DerivBasis;
+		const float u = Base::MapToParentSpace(Parameter);
+		const int32 k = FindKnotSpan(u);
+		ComputeDerivativeBasisFunctions(k, u, DerivBasis);
+
+		// Apply basis using type-specific policy interpolation
+		return TSplineInterpolationPolicy<FValue>::InterpolateWithBasis(Window, DerivBasis);
+	}
+
+	virtual FValue EvaluateSecondDerivative(TArrayView<const FStorageEntry<FValue>> Entries, float Parameter) const override
+	{
+		TArray<const FValue*> Window = FindWindow(Entries, Parameter);
+		if (Window.Num() < GetDegree() + 1)
+		{
+			return FValue();
+		}
+
+		// Calculate second derivative basis functions 
+		TArray<float> SecondDerivBasis;
+		const float u = Base::MapToParentSpace(Parameter);
+		const int32 k = FindKnotSpan(u);
+		ComputeSecondDerivativeBasisFunctions(k, u, SecondDerivBasis);
+
+		// Apply basis using type-specific policy interpolation
+		return TSplineInterpolationPolicy<FValue>::InterpolateWithBasis(Window, SecondDerivBasis);
+	}
+
 	virtual int32 GetDegree() const override
 	{
 		return Degree;
 	}
+
 
 	/**
 	 * Sets a custom knot vector and switches to custom knot mode
@@ -98,7 +138,7 @@ public:
 	 * @param InNumValues - Number of values (control points) in the spline
 	 * @return True if the knot vector was valid and set successfully
 	 */
-	bool SetCustomKnots(const TArray<float>& NewKnots, int32 InNumValues)
+	virtual bool SetCustomKnots(const TArray<float>& NewKnots, int32 InNumValues)
 	{
 		NumValues = InNumValues;
 		const int32 RequiredKnots = NumValues + Degree + 1;
@@ -235,11 +275,7 @@ protected:
 	{
 		if (KnotVector.Num() < 2) return NormalizedParam;
 
-		float Start, End;
-		GetKnotRange(Start, End);
-
-		// Map normalized parameter to parent space
-		return FMath::Lerp(Start, End, NormalizedParam);
+		return ToKnotSpace(NormalizedParam);
 	}
 
 	virtual float GetNormalizedSpaceMapping(float KnotParam) const override
@@ -375,6 +411,85 @@ private:
 		{
 			UE_LOG(LogSpline, VeryVerbose, TEXT("  N_%d = %f"), i, OutBasis[i]);
 		}
+	}
+
+	void ComputeDerivativeBasisFunctions(int32 Span, float u, TArray<float>& OutDerivBasis) const
+	{
+	    const int32 p = GetDegree();
+	    OutDerivBasis.SetNum(p + 1);
+
+	    // Get regular basis functions
+	    TArray<float> N;
+	    N.SetNum(p + 1);
+	    TArray<float> left, right;
+	    left.SetNum(p + 1);
+	    right.SetNum(p + 1);
+	    
+	    // Initialize zeroth basis function
+	    N[0] = 1.0f;
+
+	    // Compute basis functions
+	    for (int32 j = 1; j <= p; ++j)
+	    {
+	        left[j] = u - KnotVector[Span + 1 - j];
+	        right[j] = KnotVector[Span + j] - u;
+	        
+	        float saved = 0.0f;
+	        for (int32 r = 0; r < j; ++r)
+	        {
+	            float temp = N[r] / (right[r + 1] + left[j - r]);
+	            N[r] = saved + right[r + 1] * temp;
+	            saved = left[j - r] * temp;
+	        }
+	        N[j] = saved;
+	    }
+
+	    // Now compute derivatives using formula from NURBS book:
+	    // N'(i,p) = p * (N(i,p-1)/(u(i+p)-u(i)) - N(i+1,p-1)/(u(i+p+1)-u(i+1)))
+	    for (int32 j = 0; j <= p; ++j)
+	    {
+	        float diff1 = KnotVector[Span + p] - KnotVector[Span + j];
+	        float diff2 = KnotVector[Span + j + p + 1] - KnotVector[Span + j + 1];
+	        
+	        if (FMath::Abs(diff1) < UE_SMALL_NUMBER)
+	        {
+	            OutDerivBasis[j] = 0.0f;
+	            continue;
+	        }
+	        
+	        float der1 = N[j] / diff1;
+	        float der2 = (j + 1 <= p) ? N[j + 1] / diff2 : 0.0f;
+	        OutDerivBasis[j] = p * (der1 - der2);
+	    }
+	}
+
+	void ComputeSecondDerivativeBasisFunctions(int32 Span, float u, TArray<float>& OutSecondDerivBasis) const
+	{
+	    const int32 p = GetDegree();
+	    OutSecondDerivBasis.SetNum(p + 1);
+
+	    // First get first derivative basis
+	    TArray<float> FirstDerivBasis;
+	    ComputeDerivativeBasisFunctions(Span, u, FirstDerivBasis);
+
+	    // Apply derivative formula again to get second derivatives
+	    // N''(i,p) = p * (N'(i,p-1)/(u(i+p)-u(i)) - N'(i+1,p-1)/(u(i+p+1)-u(i+1)))
+	    const float factor = p - 1;
+	    for (int32 j = 0; j <= p; ++j)
+	    {
+	        float diff1 = KnotVector[Span + p] - KnotVector[Span + j];
+	        float diff2 = KnotVector[Span + j + p + 1] - KnotVector[Span + j + 1];
+	        
+	        if (FMath::Abs(diff1) < UE_SMALL_NUMBER)
+	        {
+	            OutSecondDerivBasis[j] = 0.0f;
+	            continue;
+	        }
+	        
+	        float der1 = FirstDerivBasis[j] / diff1;
+	        float der2 = (j + 1 <= p) ? FirstDerivBasis[j + 1] / diff2 : 0.0f;
+	        OutSecondDerivBasis[j] = factor * (der1 - der2);
+	    }
 	}
 
 	/** 
@@ -536,48 +651,33 @@ private:
 
 };
 
-template <typename ScalarType, int32 Dimensions, int32 Degree = 3>
-class TBSpline : public TSplineBase<ScalarType, Dimensions>
+template <typename ScalarType, int32 Dimensions, int32 Degree = 3,
+			typename EvaluatorType = TBSplineEvaluator<ScalarType, Dimensions, Degree>>
+class TBSpline : public TSplineBase<ScalarType, Dimensions, EvaluatorType>
 {
 	static_assert(Degree > 0, "BSpline degree must be positive");
     
-	using Base = TSplineBase<ScalarType, Dimensions>;
+	using Base = TSplineBase<ScalarType, Dimensions, EvaluatorType>;
 	
 protected:
 	virtual TSharedPtr<Base> CreateNewInstance() const override
 	{
 		return MakeShared<TBSpline>();
 	}
-    
-	virtual void OnClone(TSharedPtr<Base> NewSpline, ESplineCloneFlags CloneFlags) const override
-	{
-		TSharedPtr<TBSpline> TypedSpline = StaticCastSharedPtr<TBSpline>(NewSpline);
-		TypedSpline->GetEvaluator().SetKnotGenerationMode(this->GetEvaluator().GetKnotMode());
-		TypedSpline->GetEvaluator().SetClampedEnds(this->GetEvaluator().IsClampedEnds());
-        
-		if (this->GetEvaluator().GetKnotMode() == EBSplineKnotMode::Custom)
-		{
-			TypedSpline->SetCustomKnots(this->GetEvaluator().GetKnotVector());
-		}
-	}
-	
 public:
 	using typename Base::FValue;
-
-	TBSpline()
-		: Base(MakeUnique<TBSplineEvaluator<ScalarType, Dimensions, Degree>>())
+	explicit TBSpline(TUniquePtr<EvaluatorType> InEvaluator = nullptr)
+			: Base(MoveTemp(InEvaluator))
 	{
 	}
+	
+	TBSpline(const TBSpline&) = default;
+	TBSpline& operator=(const TBSpline&) = default;
+	TBSpline(TBSpline&&) noexcept = default;
+	TBSpline& operator=(TBSpline&&) noexcept = default;
+	
+	virtual ~TBSpline() override = default;
 
-	TBSplineEvaluator<ScalarType, Dimensions, Degree>& GetEvaluator()
-	{
-		return this->template GetEvaluatorAs<TBSplineEvaluator<ScalarType, Dimensions, Degree>>();
-	}
-
-	const TBSplineEvaluator<ScalarType, Dimensions, Degree>& GetEvaluator() const
-	{
-		return this->template GetEvaluatorAs<TBSplineEvaluator<ScalarType, Dimensions, Degree>>();
-	}
 
 	/**
 	 * Sets a custom knot vector for the spline
@@ -586,7 +686,7 @@ public:
 	 */
 	void SetCustomKnots(const TArray<float>& NewKnots)
 	{
-		GetEvaluator().SetCustomKnots(NewKnots, Base::GetNumKeys());
+		Base::GetEvaluator().SetCustomKnots(NewKnots, Base::GetNumKeys());
 	}
 
 	/**
@@ -597,11 +697,14 @@ public:
 	 */
 	virtual int32 AddValue(const FValue& Value, float Parameter) override
 	{
+		UE_LOG(LogSpline, Verbose, TEXT("TBSpline::AddValue - Evaluator: %p, KnotMode: %d"), 
+			&this->GetEvaluator(), static_cast<int32>(this->GetEvaluator().GetKnotMode()));
+		
 		const int32 Index = Base::AddValue(Value, Parameter);
 		// Update knot vector unless using custom knots
-		if (GetEvaluator().GetKnotMode() != EBSplineKnotMode::Custom)
+		if (Base::GetEvaluator().GetKnotMode() != EBSplineKnotMode::Custom)
 		{
-			GetEvaluator().UpdateKnotVector(Base::Values->GetStorage().GetEntries());
+			Base::GetEvaluator().UpdateKnotVector(Base::Values.GetStorage().GetEntries());
 		}
 		return Index;
 	}
@@ -612,8 +715,8 @@ public:
 	 */
 	void SetKnotGenerationMode(EBSplineKnotMode Mode)
 	{
-		GetEvaluator().SetKnotGenerationMode(Mode);
-		GetEvaluator().UpdateKnotVector(Base::Values->GetStorage().GetEntries());
+		Base::GetEvaluator().SetKnotGenerationMode(Mode);
+		Base::GetEvaluator().UpdateKnotVector(Base::Values.GetStorage().GetEntries());
 	}
 
 	/**
@@ -622,8 +725,8 @@ public:
 	 */
 	void SetClampedEnds(bool bInClampEnds)
 	{
-		GetEvaluator().SetClampedEnds(bInClampEnds);
-		GetEvaluator().UpdateKnotVector(Base::Values->GetStorage().GetEntries());
+		Base::GetEvaluator().SetClampedEnds(bInClampEnds);
+		Base::GetEvaluator().UpdateKnotVector(Base::Values.GetStorage().GetEntries());
 	}
 };
 
