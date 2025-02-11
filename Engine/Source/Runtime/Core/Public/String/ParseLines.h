@@ -38,6 +38,10 @@ CORE_API void ParseLines(
 	FStringView View,
 	TFunctionRef<void (FStringView)> Visitor,
 	EParseLinesOptions Options = EParseLinesOptions::None);
+CORE_API void ParseLines(
+	FUtf8StringView View,
+	TFunctionRef<void (FUtf8StringView)> Visitor,
+	EParseLinesOptions Options = EParseLinesOptions::None);
 
 /**
  * Parse lines in the input string as terminated by any of CRLF, CR, LF.
@@ -49,13 +53,13 @@ CORE_API void ParseLines(
  * @param Output    The output to add parsed lines to by calling Output.Add(FStringView).
  * @param Options   Flags to modify the default behavior.
  */
-template <typename OutputType>
+template <typename OutputType, typename StringViewType>
 inline void ParseLines(
-	const FStringView View,
+	const StringViewType View,
 	OutputType& Output,
 	const EParseLinesOptions Options = EParseLinesOptions::None)
 {
-	ParseLines(View, [&Output](FStringView Line) { Output.Add(Line); }, Options);
+	ParseLines(View, [&Output](StringViewType Line) { Output.Add(Line); }, Options);
 }
 
 } // UE::String

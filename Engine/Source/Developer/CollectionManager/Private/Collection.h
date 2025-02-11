@@ -149,6 +149,9 @@ private:
 	  */
 	bool LoadHeaderPairs(const TMap<FString,FString>& InHeaderPairs);
 
+	template <typename CharType>
+	bool ParseCollection(TStringView<CharType> FullFileContentsString, FText& OutError);
+
 	/** Merges the assets from the specified collection with this collection */
 	bool MergeWithCollection(const FCollection& Other);
 	/** Gets the object differences between object set A (base) and B (new) */

@@ -7,29 +7,30 @@
 namespace UE::String
 {
 
-void ParseLines(
-	const FStringView View,
-	const TFunctionRef<void (FStringView)> Visitor,
+template <typename CharType>
+void ParseLinesImpl(
+	const TStringView<CharType> View,
+	const TFunctionRef<void (TStringView<CharType>)> Visitor,
 	const EParseLinesOptions Options)
 {
-	const TCHAR* ViewIt = View.GetData();
-	const TCHAR* ViewEnd = ViewIt + View.Len();
+	const CharType* ViewIt = View.GetData();
+	const CharType* ViewEnd = ViewIt + View.Len();
 	do
 	{
-		const TCHAR* LineStart = ViewIt;
-		const TCHAR* LineEnd = ViewEnd;
+		const CharType* LineStart = ViewIt;
+		const CharType* LineEnd = ViewEnd;
 		for (; ViewIt != ViewEnd; ++ViewIt)
 		{
-			const TCHAR CurrentChar = *ViewIt;
-			if (CurrentChar == TEXT('\n'))
+			const CharType CurrentChar = *ViewIt;
+			if (CurrentChar == CharType('\n'))
 			{
 				LineEnd = ViewIt++;
 				break;
 			}
-			if (CurrentChar == TEXT('\r'))
+			if (CurrentChar == CharType('\r'))
 			{
 				LineEnd = ViewIt++;
-				if (ViewIt != ViewEnd && *ViewIt == TEXT('\n'))
+				if (ViewIt != ViewEnd && *ViewIt == CharType('\n'))
 				{
 					++ViewIt;
 				}
@@ -37,7 +38,7 @@ void ParseLines(
 			}
 		}
 
-		FStringView Line(LineStart, UE_PTRDIFF_TO_INT32(LineEnd - LineStart));
+		TStringView<CharType> Line(LineStart, UE_PTRDIFF_TO_INT32(LineEnd - LineStart));
 		if (EnumHasAnyFlags(Options, EParseLinesOptions::Trim))
 		{
 			Line = Line.TrimStartAndEnd();
@@ -50,4 +51,19 @@ void ParseLines(
 	while (ViewIt != ViewEnd);
 }
 
+void ParseLines(
+	FStringView View,
+	TFunctionRef<void (FStringView)> Visitor,
+	EParseLinesOptions Options)
+{
+	return ParseLinesImpl(View, Visitor, Options);
+}
+
+void ParseLines(
+	FUtf8StringView View,
+	TFunctionRef<void (FUtf8StringView)> Visitor,
+	EParseLinesOptions Options)
+{
+	return ParseLinesImpl(View, Visitor, Options);
+}
 } // UE::String
