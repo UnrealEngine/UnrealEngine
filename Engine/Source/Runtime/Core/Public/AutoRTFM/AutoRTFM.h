@@ -351,6 +351,9 @@ struct autortfm_open_to_closed_table
 {
 	// Null-terminated open function to closed function mapping table.
 	const autortfm_open_to_closed_mapping* Mappings;
+	// An intrusive linked-list pointer to the previous autortfm_open_to_closed_table.
+	// Used by autortfm_register_open_to_closed_functions().
+	autortfm_open_to_closed_table* Prev;
 	// An intrusive linked-list pointer to the next autortfm_open_to_closed_table.
 	// Used by autortfm_register_open_to_closed_functions().
 	autortfm_open_to_closed_table* Next;
@@ -358,8 +361,13 @@ struct autortfm_open_to_closed_table
 
 #if UE_AUTORTFM_ENABLED
 UE_AUTORTFM_API void autortfm_register_open_to_closed_functions(autortfm_open_to_closed_table* Table);
+UE_AUTORTFM_API void autortfm_unregister_open_to_closed_functions(autortfm_open_to_closed_table* Table);
 #else
 static UE_AUTORTFM_FORCEINLINE void autortfm_register_open_to_closed_functions(autortfm_open_to_closed_table* Table)
+{
+	UE_AUTORTFM_UNUSED(Table);
+}
+static UE_AUTORTFM_FORCEINLINE void autortfm_unregister_open_to_closed_functions(autortfm_open_to_closed_table* Table)
 {
 	UE_AUTORTFM_UNUSED(Table);
 }
@@ -1315,29 +1323,51 @@ namespace ForTheRuntime
 
 	// A helper that on construction, registers all the open to closed function
 	// mappings expressed as the variadic TOpenToClosedMapping template
-	// arguments.
+	// arguments. On destruction the mappings are unregistered.
 	// Used by UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS()
 	template <typename ... OpenToClosedMappings>
 	class TAutoRegisterOpenToClosedFunctions
 	{
 	public:
-		TAutoRegisterOpenToClosedFunctions()
+		UE_AUTORTFM_NOAUTORTFM
+		inline TAutoRegisterOpenToClosedFunctions()
 		{
-			static autortfm_open_to_closed_mapping Mappings[sizeof...(OpenToClosedMappings) + 1]{};
-			// Some functions may dynamically resolve to nullptr, which we want to filter out
-			// as this will be treated as a null-terminator.
-			size_t Count = 0;
-			auto AddMappingIfValid = [&](const auto& Mapping)
+			autortfm_register_open_to_closed_functions(GetTable());
+		}
+
+		UE_AUTORTFM_NOAUTORTFM
+		inline ~TAutoRegisterOpenToClosedFunctions()
+		{
+			autortfm_unregister_open_to_closed_functions(GetTable());
+		}
+
+	private:
+		struct FStaticData
+		{
+			FStaticData()
 			{
-				if (Mapping.IsValid())
+				// Some functions may dynamically resolve to nullptr, which we want to filter out
+				// as this will be treated as a null-terminator.
+				size_t Count = 0;
+				auto AddMappingIfValid = [&](const auto& Mapping)
 				{
-					Mappings[Count++] = Mapping.Get();
-				}
-			};
-			(AddMappingIfValid(OpenToClosedMappings{}), ...);
-			Mappings[Count++] = {nullptr, nullptr};
-			static autortfm_open_to_closed_table Table{Mappings, nullptr};
-			autortfm_register_open_to_closed_functions(&Table);
+					if (Mapping.IsValid())
+					{
+						Mappings[Count++] = Mapping.Get();
+					}
+				};
+				(AddMappingIfValid(OpenToClosedMappings{}), ...);
+				Mappings[Count++] = {nullptr, nullptr};
+			}
+			autortfm_open_to_closed_mapping Mappings[sizeof...(OpenToClosedMappings) + 1]{};
+			autortfm_open_to_closed_table Table{Mappings, nullptr};
+		};
+
+		UE_AUTORTFM_NOAUTORTFM
+		static autortfm_open_to_closed_table* GetTable()
+		{
+			static FStaticData StaticData;
+			return &StaticData.Table;
 		}
 	};
 

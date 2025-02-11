@@ -901,6 +901,35 @@ extern "C" UE_AUTORTFM_NOAUTORTFM void autortfm_register_open_to_closed_function
 	}
 }
 
+extern "C" UE_AUTORTFM_NOAUTORTFM void autortfm_unregister_open_to_closed_functions(autortfm_open_to_closed_table* Table)
+{
+	if (Table == GPendingOpenToClosedRegistrations)
+	{
+		GPendingOpenToClosedRegistrations = Table->Next;
+	}
+	if (Table->Next)
+	{
+		Table->Next->Prev = Table->Prev;
+	}
+	if (Table->Prev)
+	{
+		Table->Prev->Next = Table->Next;
+	}
+	Table->Prev = nullptr;
+	Table->Next = nullptr;
+
+	// Note: If AutoRTFM is already initialized, we currently do *not* remove
+	// the registered functions from the function map. The reason for this is
+	// that we can register the same open address multiple times, where the
+	// closed address uses the value of the last register call.
+	// To support unregistering these cleanly, we'd need to increase the
+	// complexity of the function map - either by storing a list of all the
+	// closed functions that were registered for an open, or entirely rebuilding
+	// the map from the autortfm_open_to_closed_table lists. So far, keeping
+	// stale mappings has not been an issue, but if it does become an issue,
+	// then something will need to be done here.
+}
+
 extern "C" bool autortfm_is_on_current_transaction_stack(void* Ptr)
 {
 	if (!FContext::Get()->IsTransactional())
