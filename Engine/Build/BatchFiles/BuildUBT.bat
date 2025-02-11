@@ -21,11 +21,8 @@ call "%~dp0GetDotnetPath.bat"
 if errorlevel 1 goto Error_NoDotnetSDK
 
 rem ## Properties
-set DEPENDS_FILE=..\Intermediate\Build\UnrealBuildTool.dep.csv 
-:tempRetry
-set TEMP_DEPENDS_PATH=%TEMP%\BuildUBT-%random%%random%
-if exist %TEMP_DEPENDS_PATH% goto :tempRetry
-set TEMP_DEPENDS_FILE=%TEMP_DEPENDS_PATH%.dep.csv
+set DEPENDS_FILE=..\Intermediate\Build\UnrealBuildTool.dep.csv
+set TEMP_DEPENDS_FILE=..\Intermediate\Build\UnrealBuildTool.dep.csv.tmp
 
 rem ## Command line arguments
 set MSBUILD_LOGLEVEL=%1
@@ -35,11 +32,7 @@ rem Force build by deleting dependency file
 if /I "%2" == "FORCE" del %DEPENDS_FILE% >nul 2>&1
 
 rem Check to see if the files in the UnrealBuildTool solution have changed
-mkdir "%TEMP_DEPENDS_PATH%"
-dotnet msbuild Programs\UnrealBuildTool\UnrealBuildTool.sln -t:ProjectDependencies -p:Configuration=Development -p:Platform="Any CPU" -p:OutputPath="%TEMP_DEPENDS_PATH%" -noLogo -v:%MSBUILD_LOGLEVEL%
-if errorlevel 1 goto Error_UBTDependsFailed
-copy /b "%TEMP_DEPENDS_PATH%\*.dep.csv" "%TEMP_DEPENDS_FILE%" >nul 2>&1
-"%SYSTEMROOT%\System32\sort.exe" /unique /o "%TEMP_DEPENDS_FILE%" "%TEMP_DEPENDS_FILE%"
+call "%~dp0DotnetDepends.bat" Programs\UnrealBuildTool\UnrealBuildTool.sln %TEMP_DEPENDS_FILE% %MSBUILD_LOGLEVEL%
 if errorlevel 1 goto Error_UBTDependsFailed
 
 :Check_UpToDate
@@ -98,7 +91,6 @@ goto Exit
 :Exit
 rem ## Clean up temp files
 del "%TEMP_DEPENDS_FILE%" >nul 2>&1
-rmdir /s /q "%TEMP_DEPENDS_PATH%" >nul 2>&1
 rem ## Restore original CWD in case we change it
 popd
 exit /B %RUNUBT_EXITCODE%
