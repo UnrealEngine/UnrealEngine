@@ -111,6 +111,10 @@ UObject* GetArchetypeFromRequiredInfoImpl(const UClass* Class, const UObject* Ou
 		
 #if WITH_EDITOR
 			ArchetypeToSearch = Policy ? Policy->GetArchetype(Outer) : nullptr;
+			if (!ArchetypeToSearch)
+			{
+				ArchetypeToSearch = FEditorCacheArchetypeManager::Get().GetCachedArchetype(Outer);
+			}
 #endif
 
 			if (!ArchetypeToSearch)

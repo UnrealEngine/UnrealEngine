@@ -338,7 +338,7 @@ private:
 	static UNREALED_API bool ReinstancerOrderingFunction(UClass* A, UClass* B);
 	
 	/** Helper for caching archetypes before objects are reconstructed */
-	static void CacheArchetypes(	
+	static UNREALED_API void CacheArchetypes(	
 		const TArray<UObject*>& ObjectsToReplace, 
 		FEditorCacheArchetypeManager& CacheManager, 
 		TSet<UObject*>& CachedArchetypeObjects );
