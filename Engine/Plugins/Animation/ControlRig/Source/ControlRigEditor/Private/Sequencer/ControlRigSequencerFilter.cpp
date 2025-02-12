@@ -97,6 +97,11 @@ public:
 		return FSequencerTrackFilter_ControlRigControlsCommands::Get().ToggleFilter_ControlRigControls;
 	}
 
+	virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const override
+	{
+		return IsSequenceTrackSupported<UMovieSceneControlRigParameterTrack>(InSequence);
+	}
+
 	//~ End FSequencerTrackFilter
 
 private:
@@ -223,6 +228,11 @@ public:
 	virtual TSharedPtr<FUICommandInfo> GetToggleCommand() const override
 	{
 		return FSequencerTrackFilter_ControlRigSelectedControlsCommands::Get().ToggleFilter_ControlRigSelectedControls;
+	}
+
+	virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const override
+	{
+		return IsSequenceTrackSupported<UMovieSceneControlRigParameterTrack>(InSequence);
 	}
 
 	//~ End FSequencerTrackFilter

@@ -101,39 +101,48 @@ TSharedPtr<ICustomTextFilter<FSequencerTrackFilterType>> FSequencerFilterBar::Cr
 
 void FSequencerFilterBar::CreateDefaultFilters()
 {
+	auto AddFilterIfSupported = [this]
+		(const TSharedPtr<FSequencerTrackFilterCollection>& InFilterCollection, const TSharedRef<FSequencerTrackFilter>& InFilter)
+	{
+		if (IsFilterSupported(InFilter))
+		{
+			InFilterCollection->Add(InFilter);
+		}
+	};
+
 	// Add internal filters that won't be saved to config
 	InternalFilters->RemoveAll();
 
-	InternalFilters->Add(LevelFilter);
-	InternalFilters->Add(GroupFilter);
+	AddFilterIfSupported(InternalFilters, LevelFilter);
+	AddFilterIfSupported(InternalFilters, GroupFilter);
 
 	// Add class type category filters
 	CommonFilters->RemoveAll();
 
-	CommonFilters->Add(MakeShared<FSequencerTrackFilter_Audio>(*this, ClassTypeCategory));
-	CommonFilters->Add(MakeShared<FSequencerTrackFilter_CameraCut>(*this, ClassTypeCategory));
-	CommonFilters->Add(MakeShared<FSequencerTrackFilter_DataLayer>(*this, ClassTypeCategory));
-	CommonFilters->Add(MakeShared<FSequencerTrackFilter_Event>(*this, ClassTypeCategory));
-	CommonFilters->Add(MakeShared<FSequencerTrackFilter_Fade>(*this, ClassTypeCategory));
-	CommonFilters->Add(MakeShared<FSequencerTrackFilter_Folder>(*this, ClassTypeCategory));
-	CommonFilters->Add(MakeShared<FSequencerTrackFilter_LevelVisibility>(*this, ClassTypeCategory));
-	CommonFilters->Add(MakeShared<FSequencerTrackFilter_Particle>(*this, ClassTypeCategory));
-	CommonFilters->Add(MakeShared<FSequencerTrackFilter_CinematicShot>(*this, ClassTypeCategory));
-	CommonFilters->Add(MakeShared<FSequencerTrackFilter_Subsequence>(*this, ClassTypeCategory));
-	CommonFilters->Add(MakeShared<FSequencerTrackFilter_TimeDilation>(*this, ClassTypeCategory));
+	AddFilterIfSupported(CommonFilters, MakeShared<FSequencerTrackFilter_Audio>(*this, ClassTypeCategory));
+	AddFilterIfSupported(CommonFilters, MakeShared<FSequencerTrackFilter_CameraCut>(*this, ClassTypeCategory));
+	AddFilterIfSupported(CommonFilters, MakeShared<FSequencerTrackFilter_DataLayer>(*this, ClassTypeCategory));
+	AddFilterIfSupported(CommonFilters, MakeShared<FSequencerTrackFilter_Event>(*this, ClassTypeCategory));
+	AddFilterIfSupported(CommonFilters, MakeShared<FSequencerTrackFilter_Fade>(*this, ClassTypeCategory));
+	AddFilterIfSupported(CommonFilters, MakeShared<FSequencerTrackFilter_Folder>(*this, ClassTypeCategory));
+	AddFilterIfSupported(CommonFilters, MakeShared<FSequencerTrackFilter_LevelVisibility>(*this, ClassTypeCategory));
+	AddFilterIfSupported(CommonFilters, MakeShared<FSequencerTrackFilter_Particle>(*this, ClassTypeCategory));
+	AddFilterIfSupported(CommonFilters, MakeShared<FSequencerTrackFilter_CinematicShot>(*this, ClassTypeCategory));
+	AddFilterIfSupported(CommonFilters, MakeShared<FSequencerTrackFilter_Subsequence>(*this, ClassTypeCategory));
+	AddFilterIfSupported(CommonFilters, MakeShared<FSequencerTrackFilter_TimeDilation>(*this, ClassTypeCategory));
 
 	// Add component type category filters
-	CommonFilters->Add(MakeShared<FSequencerTrackFilter_Camera>(*this, ComponentTypeCategory));
-	CommonFilters->Add(MakeShared<FSequencerTrackFilter_Light>(*this, ComponentTypeCategory));
-	CommonFilters->Add(MakeShared<FSequencerTrackFilter_SkeletalMesh>(*this, ComponentTypeCategory));
+	AddFilterIfSupported(CommonFilters, MakeShared<FSequencerTrackFilter_Camera>(*this, ComponentTypeCategory));
+	AddFilterIfSupported(CommonFilters, MakeShared<FSequencerTrackFilter_Light>(*this, ComponentTypeCategory));
+	AddFilterIfSupported(CommonFilters, MakeShared<FSequencerTrackFilter_SkeletalMesh>(*this, ComponentTypeCategory));
 
 	// Add misc category filters
-	CommonFilters->Add(MakeShared<FSequencerTrackFilter_Keyed>(*this, MiscCategory));
-	//CommonFilters->Add(ModifiedFilter); // Disabling until clear direction on what this should do
-	CommonFilters->Add(SelectedFilter);
-	CommonFilters->Add(MakeShared<FSequencerTrackFilter_Unbound>(*this, MiscCategory));
-	CommonFilters->Add(MakeShared<FSequencerTrackFilter_Condition>(*this, MiscCategory));
-	CommonFilters->Add(MakeShared<FSequencerTrackFilter_TimeWarp>(*this, MiscCategory));
+	AddFilterIfSupported(CommonFilters, MakeShared<FSequencerTrackFilter_Keyed>(*this, MiscCategory));
+	//AddFilterIfSupported(CommonFilters, ModifiedFilter); // Disabling until clear direction on what this should do
+	AddFilterIfSupported(CommonFilters, SelectedFilter);
+	AddFilterIfSupported(CommonFilters, MakeShared<FSequencerTrackFilter_Unbound>(*this, MiscCategory));
+	AddFilterIfSupported(CommonFilters, MakeShared<FSequencerTrackFilter_Condition>(*this, MiscCategory));
+	AddFilterIfSupported(CommonFilters, MakeShared<FSequencerTrackFilter_TimeWarp>(*this, MiscCategory));
 
 	// Add global user-defined filters
 	for (TObjectIterator<USequencerTrackFilterExtension> ExtensionIt(RF_NoFlags); ExtensionIt; ++ExtensionIt)
@@ -148,12 +157,19 @@ void FSequencerFilterBar::CreateDefaultFilters()
 
 			for (const TSharedRef<FSequencerTrackFilter>& ExtendedTrackFilter : ExtendedTrackFilters)
 			{
-				CommonFilters->Add(ExtendedTrackFilter);
+				AddFilterIfSupported(CommonFilters, ExtendedTrackFilter);
 			}
 		}
 	}
 
 	CommonFilters->Sort();
+
+	CommonFilters->OnChanged().Broadcast();
+	InternalFilters->OnChanged().Broadcast();
+	TextFilter->OnChanged().Broadcast();
+	LevelFilter->OnChanged().Broadcast();
+	HideIsolateFilter->OnChanged().Broadcast();
+	SelectedFilter->OnChanged().Broadcast();
 }
 
 void FSequencerFilterBar::BindCommands()
@@ -207,10 +223,7 @@ void FSequencerFilterBar::BindCommands()
 	const TArray<TSharedRef<FSequencerTrackFilter>> AllFilters = GetFilterList(true);
 	for (const TSharedRef<FSequencerTrackFilter>& Filter : AllFilters)
 	{
-		if (Filter->SupportsSequence(FocusedSequence))
-		{
-			Filter->BindCommands();
-		}
+		Filter->BindCommands();
 	}
 
 	// Add bindings for curve editor if supported
@@ -237,15 +250,12 @@ void FSequencerFilterBar::BindCommands()
 				// Add the specific track filter toggle commands
 				for (const TSharedRef<FSequencerTrackFilter>& Filter : AllFilters)
 				{
-					if (Filter->SupportsSequence(FocusedSequence))
-					{
-						const TSharedPtr<FUICommandList>& FilterCommandList = Filter->GetFilterInterface().GetCommandList();
-						const TSharedPtr<FUICommandInfo>& FilterCommand = Filter->GetToggleCommand();
+					const TSharedPtr<FUICommandList>& FilterCommandList = Filter->GetFilterInterface().GetCommandList();
+					const TSharedPtr<FUICommandInfo>& FilterCommand = Filter->GetToggleCommand();
 
-						if (FilterCommand.IsValid() && FilterCommandList->IsActionMapped(FilterCommand))
-						{
-							CurveEditorSharedBindings->MapAction(FilterCommand, *FilterCommandList->GetActionForCommand(FilterCommand));
-						}
+					if (FilterCommand.IsValid() && FilterCommandList->IsActionMapped(FilterCommand))
+					{
+						CurveEditorSharedBindings->MapAction(FilterCommand, *FilterCommandList->GetActionForCommand(FilterCommand));
 					}
 				}
 
@@ -456,8 +466,7 @@ TSharedPtr<FSequencerTrackFilter> FSequencerFilterBar::FindFilterByDisplayName(c
 				return false;
 			}
 			return true;
-		}
-		, false);
+		});
 
 	return OutFilter;
 }
@@ -545,8 +554,7 @@ bool FSequencerFilterBar::AnyCommonFilterActive() const
 				return false;
 			}
 			return true;
-		}
-		, false);
+		});
 
 	return bOutActiveFilter;
 }
@@ -695,7 +703,6 @@ void FSequencerFilterBar::ActivateCommonFilters(const bool bInActivate
 
 			return true;
 		}
-		, true
 		, InMatchCategories);
 
 	if (bNeedsSave)
@@ -792,8 +799,7 @@ TArray<TSharedRef<FSequencerTrackFilter>> FSequencerFilterBar::GetActiveFilters(
 				OutFilters.Add(InFilter);
 			}
 			return true;
-		}
-		, true);
+		});
 
 	return OutFilters;
 }
@@ -811,8 +817,7 @@ bool FSequencerFilterBar::HasEnabledCommonFilters() const
 				return false;
 			}
 			return true;
-		}
-		, true);
+		});
 
 	if (bOutReturn)
 	{
@@ -828,8 +833,7 @@ bool FSequencerFilterBar::HasEnabledCommonFilters() const
 				return false;
 			}
 			return true;
-		}
-		, false);
+		});
 
 	return bOutReturn;
 }
@@ -930,7 +934,6 @@ void FSequencerFilterBar::EnableFilters(const bool bInEnable
 			}
 			return true;
 		}
-		, true
 		, InMatchCategories);
 
 	SequencerSettings->SaveConfig();
@@ -955,8 +958,7 @@ TArray<TSharedRef<FSequencerTrackFilter>> FSequencerFilterBar::GetEnabledFilters
 				OutFilters.Add(InFilter);
 			}
 			return true;
-		}
-		, true);
+		});
 
 	return OutFilters;
 }
@@ -1203,13 +1205,6 @@ TSharedRef<FFilterCategory> FSequencerFilterBar::GetMiscCategory() const
 	return MiscCategory;
 }
 
-void FSequencerFilterBar::ForEachFilter(const TFunctionRef<bool(const TSharedRef<FSequencerTrackFilter>&)>& InFunction
-	, const bool bInCheckSupportsSequence
-	, const TArray<TSharedRef<FFilterCategory>>& InCategories) const
-{
-	CommonFilters->ForEachFilter(InFunction, bInCheckSupportsSequence, InCategories);
-}
-
 bool FSequencerFilterBar::HasActiveLevelFilter() const
 {
 	return LevelFilter->HasHiddenLevels();
@@ -1279,7 +1274,7 @@ bool FSequencerFilterBar::IsGroupFilterActive(const FString& InGroupName) const
 
 bool FSequencerFilterBar::PassesAnyCommonFilter(const TViewModelPtr<IOutlinerExtension>& InNode)
 {
-	const UMovieSceneSequence* const FocusedSequence = Sequencer.GetFocusedMovieSceneSequence();
+	UMovieSceneSequence* const FocusedSequence = Sequencer.GetFocusedMovieSceneSequence();
 	if (!IsValid(FocusedSequence))
 	{
 		return true;
@@ -1292,9 +1287,7 @@ bool FSequencerFilterBar::PassesAnyCommonFilter(const TViewModelPtr<IOutlinerExt
 	CommonFilters->ForEachFilter([this, &InNode, &bPassedAnyFilters, &bAnyFilterActive, FocusedSequence]
 		(const TSharedRef<FSequencerTrackFilter>& InFilter)
 		{
-			const FString FilterName = InFilter->GetDisplayName().ToString();
-			if (FocusedSequence->IsFilterSupported(FilterName)
-				&& IsFilterActive(InFilter))
+			if (IsFilterActive(InFilter))
 			{
 				bAnyFilterActive = true;
 			
@@ -1306,8 +1299,7 @@ bool FSequencerFilterBar::PassesAnyCommonFilter(const TViewModelPtr<IOutlinerExt
 			}
 
 			return true;
-		}
-		, true);
+		});
 
 	if (!bAnyFilterActive)
 	{
@@ -1319,7 +1311,7 @@ bool FSequencerFilterBar::PassesAnyCommonFilter(const TViewModelPtr<IOutlinerExt
 
 bool FSequencerFilterBar::PassesAllInternalFilters(const TViewModelPtr<IOutlinerExtension>& InNode)
 {
-	const UMovieSceneSequence* const FocusedSequence = Sequencer.GetFocusedMovieSceneSequence();
+	UMovieSceneSequence* const FocusedSequence = Sequencer.GetFocusedMovieSceneSequence();
 	if (!IsValid(FocusedSequence))
 	{
 		return true;
@@ -1330,15 +1322,13 @@ bool FSequencerFilterBar::PassesAllInternalFilters(const TViewModelPtr<IOutliner
 	InternalFilters->ForEachFilter([this, &InNode, &bPassedAllFilters, FocusedSequence]
 		(const TSharedRef<FSequencerTrackFilter>& InFilter)
 		{
-			if (FocusedSequence->IsFilterSupported(InFilter->GetName())
-				&& !InFilter->PassesFilter(InNode))
+			if (!InFilter->PassesFilter(InNode))
 			{
 				bPassedAllFilters = false;
 				return false; // Stop processing filters
 			}
 			return true;
-		}
-		, true);
+		});
 
 	return bPassedAllFilters;
 }
@@ -1709,6 +1699,31 @@ TSharedPtr<SSequencerFilterBar> FSequencerFilterBar::GetWidget() const
 		return nullptr;
 	}
 	return SequencerWidget->GetFilterBarWidget();
+}
+
+bool FSequencerFilterBar::IsFilterSupported(const TSharedRef<FSequencerTrackFilter>& InFilter) const
+{
+	UMovieSceneSequence* const RootMovieSceneSequence = Sequencer.GetRootMovieSceneSequence();
+	if (!IsValid(RootMovieSceneSequence))
+	{
+		return false;
+	}
+
+	const FString FilterName = InFilter->GetName();
+	const bool bFilterSupportsSequence = InFilter->SupportsSequence(RootMovieSceneSequence);
+	const bool bSequenceSupportsFilter = RootMovieSceneSequence->IsFilterSupported(FilterName);
+	return bFilterSupportsSequence || bSequenceSupportsFilter;
+}
+
+bool FSequencerFilterBar::IsFilterSupported(const FString& InFilterName) const
+{
+	const TArray<TSharedRef<FSequencerTrackFilter>> FilterList = GetFilterList();
+	const TSharedRef<FSequencerTrackFilter>* const FoundFilter = FilterList.FindByPredicate(
+		[InFilterName](const TSharedRef<FSequencerTrackFilter>& InFilter)
+		{
+			return InFilter->GetName().Equals(InFilterName, ESearchCase::IgnoreCase);
+		});
+	return FoundFilter ? IsFilterSupported(*FoundFilter) : false;
 }
 
 #undef LOCTEXT_NAMESPACE

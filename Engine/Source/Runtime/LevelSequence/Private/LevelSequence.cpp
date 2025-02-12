@@ -164,6 +164,40 @@ ETrackSupport ULevelSequence::IsTrackSupportedImpl(TSubclassOf<class UMovieScene
 	return Super::IsTrackSupportedImpl(InTrackClass);
 }
 
+bool ULevelSequence::IsFilterSupportedImpl(const FString& InFilterName) const
+{
+	static const TArray<FString> SupportedFilters = {
+		TEXT("Audio"),
+		TEXT("Camera"),
+		TEXT("CameraCut"),
+		TEXT("CinematicShot"),
+		TEXT("Condition"),
+		TEXT("ControlRigControl"),
+		TEXT("DataLayer"),
+		TEXT("Event"),
+		TEXT("Fade"),
+		TEXT("Folder"),
+		TEXT("Keyed"),
+		TEXT("Group"),
+		TEXT("Level"),
+		TEXT("LevelVisibility"),
+		TEXT("Light"),
+		TEXT("LiveLink"),
+		TEXT("Media"),
+		TEXT("Niagara"),
+		TEXT("Particle"),
+		TEXT("Selected"),
+		TEXT("SelectedAnimLayersFilter"),
+		TEXT("SelectedControlRigControl"),
+		TEXT("SkeletalMesh"),
+		TEXT("Subsequence"),
+		TEXT("TimeDilation"),
+		TEXT("TimeWarp"),
+		TEXT("Unbound")
+	};
+	return SupportedFilters.Contains(InFilterName);
+}
+
 void ULevelSequence::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS;

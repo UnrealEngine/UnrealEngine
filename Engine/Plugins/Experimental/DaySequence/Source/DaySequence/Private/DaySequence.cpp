@@ -206,6 +206,15 @@ ETrackSupport UDaySequence::IsTrackSupportedImpl(TSubclassOf<class UMovieSceneTr
 	return Super::IsTrackSupportedImpl(InTrackClass);
 }
 
+bool UDaySequence::IsFilterSupportedImpl(const FString& InFilterName) const
+{
+	static const TArray<FString> SupportedFilters = {
+		TEXT("Audio"),
+		TEXT("Folder")
+	};
+	return SupportedFilters.Contains(InFilterName);
+}
+
 void UDaySequence::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 #if WITH_EDITORONLY_DATA

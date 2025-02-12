@@ -37,9 +37,6 @@ using FSequencerTrackFilterType = UE::Sequencer::FViewModelPtr;
 class FSequencerTrackFilter : public FSequencerFilterBase<FSequencerTrackFilterType>
 {
 public:
-	SEQUENCER_API static bool SupportsLevelSequence(UMovieSceneSequence* const InSequence);
-	SEQUENCER_API static bool SupportsUMGSequence(UMovieSceneSequence* const InSequence);
-
 	template<typename InTrackClassType>
 	static bool IsSequenceTrackSupported(UMovieSceneSequence* const InSequence)
 	{

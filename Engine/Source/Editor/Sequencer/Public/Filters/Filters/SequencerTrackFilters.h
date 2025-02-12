@@ -89,6 +89,7 @@ public:
 	//~ Begin FSequencerTrackFilter
 	virtual FText GetDefaultToolTipText() const override;
 	virtual TSharedPtr<FUICommandInfo> GetToggleCommand() const override;
+	virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const override;
 	//~ End FSequencerTrackFilter
 };
 
@@ -114,6 +115,7 @@ public:
 	//~ Begin FSequencerTrackFilter
 	virtual FText GetDefaultToolTipText() const override;
 	virtual TSharedPtr<FUICommandInfo> GetToggleCommand() const override;
+	virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const override;
 	//~ End FSequencerTrackFilter
 };
 
@@ -139,6 +141,7 @@ public:
 	//~ Begin FSequencerTrackFilter
 	virtual FText GetDefaultToolTipText() const override;
 	virtual TSharedPtr<FUICommandInfo> GetToggleCommand() const override;
+	virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const override;
 	//~ End FSequencerTrackFilter
 };
 
@@ -165,6 +168,7 @@ public:
 	//~ Begin FSequencerTrackFilter
 	virtual FText GetDefaultToolTipText() const override;
 	virtual TSharedPtr<FUICommandInfo> GetToggleCommand() const override;
+	virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const override;
 	//~ End FSequencerTrackFilter
 };
 
@@ -190,6 +194,7 @@ public:
 	//~ Begin FSequencerTrackFilter
 	virtual FText GetDefaultToolTipText() const override;
 	virtual TSharedPtr<FUICommandInfo> GetToggleCommand() const override;
+	virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const override;
 	//~ End FSequencerTrackFilter
 };
 
@@ -215,6 +220,7 @@ public:
 	//~ Begin FSequencerTrackFilter
 	virtual FText GetDefaultToolTipText() const override;
 	virtual TSharedPtr<FUICommandInfo> GetToggleCommand() const override;
+	virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const override;
 	//~ End FSequencerTrackFilter
 };
 
@@ -240,6 +246,7 @@ public:
 	//~ Begin FSequencerTrackFilter
 	virtual FText GetDefaultToolTipText() const override;
 	virtual TSharedPtr<FUICommandInfo> GetToggleCommand() const override;
+	virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const override;
 	//~ End FSequencerTrackFilter
 };
 
@@ -265,6 +272,7 @@ public:
 	//~ Begin FSequencerTrackFilter
 	virtual FText GetDefaultToolTipText() const override;
 	virtual TSharedPtr<FUICommandInfo> GetToggleCommand() const override;
+	virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const override;
 	//~ End FSequencerTrackFilter
 };
 
@@ -290,6 +298,7 @@ public:
 	//~ Begin FSequencerTrackFilter
 	virtual FText GetDefaultToolTipText() const override;
 	virtual TSharedPtr<FUICommandInfo> GetToggleCommand() const override;
+	virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const override;
 	//~ End FSequencerTrackFilter
 };
 
@@ -315,6 +324,7 @@ public:
 	//~ Begin FSequencerTrackFilter
 	virtual FText GetDefaultToolTipText() const override;
 	virtual TSharedPtr<FUICommandInfo> GetToggleCommand() const override;
+	virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const override;
 	//~ End FSequencerTrackFilter
 };
 
@@ -340,6 +350,7 @@ public:
 	//~ Begin FSequencerTrackFilter
 	virtual FText GetDefaultToolTipText() const override;
 	virtual TSharedPtr<FUICommandInfo> GetToggleCommand() const override;
+	virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const override;
 	//~ End FSequencerTrackFilter
 };
 
@@ -365,7 +376,6 @@ public:
 	//~ Begin FSequencerTrackFilter
 	virtual FText GetDefaultToolTipText() const override;
 	virtual TSharedPtr<FUICommandInfo> GetToggleCommand() const override;
-	virtual TSubclassOf<UMovieSceneTrack> GetTrackClass() const override;
 	virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const override;
 	//~ End FSequencerTrackFilter
 };

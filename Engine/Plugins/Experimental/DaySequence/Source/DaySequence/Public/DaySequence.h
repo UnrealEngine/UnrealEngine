@@ -63,6 +63,7 @@ public:
 
 #if WITH_EDITOR
 	virtual ETrackSupport IsTrackSupportedImpl(TSubclassOf<class UMovieSceneTrack> InTrackClass) const override;
+	virtual bool IsFilterSupportedImpl(const FString& InFilterName) const override;
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 
 	DECLARE_DELEGATE_RetVal_OneParam(void, FPostDuplicateEvent, UDaySequence*);

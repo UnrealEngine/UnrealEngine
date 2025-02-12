@@ -102,6 +102,11 @@ public:
 		return FSequencerTrackFilter_NiagaraFilterCommands::Get().ToggleFilter_Niagara;
 	}
 
+	virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const override
+	{
+		return IsSequenceTrackSupported<UMovieSceneNiagaraTrack>(InSequence);
+	}
+
 	//~ End FSequencerTrackFilter
 
 private:

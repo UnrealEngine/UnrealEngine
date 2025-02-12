@@ -74,6 +74,11 @@ public:
 		return FSequencerTrackFilter_MediaFilterCommands::Get().ToggleFilter_Media;
 	}
 
+	virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const override
+	{
+		return IsSequenceTrackSupported<UMovieSceneMediaTrack>(InSequence);
+	}
+
 	//~ End FSequencerTrackFilter
 
 private:

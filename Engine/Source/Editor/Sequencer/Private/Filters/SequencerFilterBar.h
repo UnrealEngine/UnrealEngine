@@ -205,10 +205,6 @@ public:
 	TSharedRef<FFilterCategory> GetComponentTypeCategory() const;
 	TSharedRef<FFilterCategory> GetMiscCategory() const;
 
-	void ForEachFilter(const TFunctionRef<bool(const TSharedRef<FSequencerTrackFilter>&)>& InFunction
-		, const bool bInCheckSupportsSequence
-		, const TArray<TSharedRef<FFilterCategory>>& InCategories = {}) const;
-
 	/** Level Filter Functions */
 
 	bool HasActiveLevelFilter() const;
@@ -243,6 +239,9 @@ public:
 
 	/** Attempts to get the filter bar widget from the Sequencer widget */
 	TSharedPtr<SSequencerFilterBar> GetWidget() const;
+
+	bool IsFilterSupported(const TSharedRef<FSequencerTrackFilter>& InFilter) const;
+	bool IsFilterSupported(const FString& InFilterName) const;
 
 protected:
 	void CreateDefaultFilters();

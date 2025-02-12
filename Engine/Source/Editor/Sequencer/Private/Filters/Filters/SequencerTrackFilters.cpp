@@ -4,7 +4,6 @@
 #include "Filters/SequencerTrackFilterBase.h"
 #include "Filters/SequencerTrackFilterCommands.h"
 #include "Misc/IFilter.h"
-#include "MovieSceneFolder.h"
 #include "Particles/ParticleSystem.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateIconFinder.h"
@@ -40,9 +39,7 @@ TSharedPtr<FUICommandInfo> FSequencerTrackFilter_Audio::GetToggleCommand() const
 
 bool FSequencerTrackFilter_Audio::SupportsSequence(UMovieSceneSequence* const InSequence) const
 {
-	return IsSequenceTrackSupported<UMovieSceneAudioTrack>(InSequence)
-		|| SupportsLevelSequence(InSequence)
-		|| SupportsUMGSequence(InSequence);
+	return IsSequenceTrackSupported<UMovieSceneAudioTrack>(InSequence);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -75,8 +72,7 @@ TSharedPtr<FUICommandInfo> FSequencerTrackFilter_Event::GetToggleCommand() const
 
 bool FSequencerTrackFilter_Event::SupportsSequence(UMovieSceneSequence* const InSequence) const
 {
-	return FSequencerTrackFilter::SupportsSequence(InSequence)
-		|| SupportsUMGSequence(InSequence);
+	return IsSequenceTrackSupported<UMovieSceneEventTrack>(InSequence);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -107,6 +103,11 @@ TSharedPtr<FUICommandInfo> FSequencerTrackFilter_LevelVisibility::GetToggleComma
 	return FSequencerTrackFilterCommands::Get().ToggleFilter_LevelVisibility;
 }
 
+bool FSequencerTrackFilter_LevelVisibility::SupportsSequence(UMovieSceneSequence* const InSequence) const
+{
+	return IsSequenceTrackSupported<UMovieSceneLevelVisibilityTrack>(InSequence);
+}
+
 //////////////////////////////////////////////////////////////////////////
 //
 
@@ -135,6 +136,11 @@ TSharedPtr<FUICommandInfo> FSequencerTrackFilter_Particle::GetToggleCommand() co
 	return FSequencerTrackFilterCommands::Get().ToggleFilter_Particle;
 }
 
+bool FSequencerTrackFilter_Particle::SupportsSequence(UMovieSceneSequence* const InSequence) const
+{
+	return IsSequenceTrackSupported<UMovieSceneParticleTrack>(InSequence);
+}
+
 //////////////////////////////////////////////////////////////////////////
 //
 
@@ -161,6 +167,11 @@ FText FSequencerTrackFilter_CinematicShot::GetDefaultToolTipText() const
 TSharedPtr<FUICommandInfo> FSequencerTrackFilter_CinematicShot::GetToggleCommand() const
 {
 	return FSequencerTrackFilterCommands::Get().ToggleFilter_CinematicShot;
+}
+
+bool FSequencerTrackFilter_CinematicShot::SupportsSequence(UMovieSceneSequence* const InSequence) const
+{
+	return IsSequenceTrackSupported<UMovieSceneCinematicShotTrack>(InSequence);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -200,6 +211,11 @@ TSharedPtr<FUICommandInfo> FSequencerTrackFilter_Subsequence::GetToggleCommand()
 	return FSequencerTrackFilterCommands::Get().ToggleFilter_Subsequence;
 }
 
+bool FSequencerTrackFilter_Subsequence::SupportsSequence(UMovieSceneSequence* const InSequence) const
+{
+	return IsSequenceTrackSupported<UMovieSceneSubTrack>(InSequence);
+}
+
 //////////////////////////////////////////////////////////////////////////
 //
 
@@ -226,6 +242,11 @@ FText FSequencerTrackFilter_SkeletalMesh::GetDefaultToolTipText() const
 TSharedPtr<FUICommandInfo> FSequencerTrackFilter_SkeletalMesh::GetToggleCommand() const
 {
 	return FSequencerTrackFilterCommands::Get().ToggleFilter_SkeletalMesh;
+}
+
+bool FSequencerTrackFilter_SkeletalMesh::SupportsSequence(UMovieSceneSequence* const InSequence) const
+{
+	return IsSequenceTrackSupported<USkeletalMeshComponent>(InSequence);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -256,6 +277,11 @@ TSharedPtr<FUICommandInfo> FSequencerTrackFilter_Camera::GetToggleCommand() cons
 	return FSequencerTrackFilterCommands::Get().ToggleFilter_Camera;
 }
 
+bool FSequencerTrackFilter_Camera::SupportsSequence(UMovieSceneSequence* const InSequence) const
+{
+	return IsSequenceTrackSupported<UCameraComponent>(InSequence);
+}
+
 //////////////////////////////////////////////////////////////////////////
 //
 
@@ -282,6 +308,11 @@ FText FSequencerTrackFilter_Light::GetDefaultToolTipText() const
 TSharedPtr<FUICommandInfo> FSequencerTrackFilter_Light::GetToggleCommand() const
 {
 	return FSequencerTrackFilterCommands::Get().ToggleFilter_Light;
+}
+
+bool FSequencerTrackFilter_Light::SupportsSequence(UMovieSceneSequence* const InSequence) const
+{
+	return IsSequenceTrackSupported<UCameraComponent>(InSequence);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -312,6 +343,11 @@ TSharedPtr<FUICommandInfo> FSequencerTrackFilter_CameraCut::GetToggleCommand() c
 	return FSequencerTrackFilterCommands::Get().ToggleFilter_CameraCut;
 }
 
+bool FSequencerTrackFilter_CameraCut::SupportsSequence(UMovieSceneSequence* const InSequence) const
+{
+	return IsSequenceTrackSupported<UMovieSceneCameraCutTrack>(InSequence);
+}
+
 //////////////////////////////////////////////////////////////////////////
 //
 
@@ -338,6 +374,11 @@ FText FSequencerTrackFilter_Fade::GetDefaultToolTipText() const
 TSharedPtr<FUICommandInfo> FSequencerTrackFilter_Fade::GetToggleCommand() const
 {
 	return FSequencerTrackFilterCommands::Get().ToggleFilter_Fade;
+}
+
+bool FSequencerTrackFilter_Fade::SupportsSequence(UMovieSceneSequence* const InSequence) const
+{
+	return IsSequenceTrackSupported<UMovieSceneCameraCutTrack>(InSequence);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -368,6 +409,11 @@ TSharedPtr<FUICommandInfo> FSequencerTrackFilter_DataLayer::GetToggleCommand() c
 	return FSequencerTrackFilterCommands::Get().ToggleFilter_DataLayer;
 }
 
+bool FSequencerTrackFilter_DataLayer::SupportsSequence(UMovieSceneSequence* const InSequence) const
+{
+	return IsSequenceTrackSupported<UMovieSceneDataLayerTrack>(InSequence);
+}
+
 //////////////////////////////////////////////////////////////////////////
 //
 
@@ -396,6 +442,11 @@ TSharedPtr<FUICommandInfo> FSequencerTrackFilter_TimeDilation::GetToggleCommand(
 	return FSequencerTrackFilterCommands::Get().ToggleFilter_TimeDilation;
 }
 
+bool FSequencerTrackFilter_TimeDilation::SupportsSequence(UMovieSceneSequence* const InSequence) const
+{
+	return IsSequenceTrackSupported<UMovieSceneDataLayerTrack>(InSequence);
+}
+
 //////////////////////////////////////////////////////////////////////////
 //
 
@@ -422,11 +473,6 @@ FText FSequencerTrackFilter_Folder::GetDefaultToolTipText() const
 TSharedPtr<FUICommandInfo> FSequencerTrackFilter_Folder::GetToggleCommand() const
 {
 	return FSequencerTrackFilterCommands::Get().ToggleFilter_Folder;
-}
-
-TSubclassOf<UMovieSceneTrack> FSequencerTrackFilter_Folder::GetTrackClass() const
-{
-	return UMovieSceneFolder::StaticClass();
 }
 
 bool FSequencerTrackFilter_Folder::SupportsSequence(UMovieSceneSequence* const InSequence) const

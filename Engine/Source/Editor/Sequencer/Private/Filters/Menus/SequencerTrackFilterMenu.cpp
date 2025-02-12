@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SequencerTrackFilterMenu.h"
 #include "Filters/SequencerFilterBar.h"
@@ -167,10 +167,7 @@ void FSequencerTrackFilterMenu::PopulateOtherFilterSections(UToolMenu& InMenu)
 
 	FToolMenuSection& Section = InMenu.FindOrAddSection(TEXT("OtherFilters"), LOCTEXT("OtherFiltersHeading", "Other Filters"));
 
-	const UMovieSceneSequence* const FocusedSequence = FilterBar->GetSequencer().GetFocusedMovieSceneSequence();
-
-	if (FocusedSequence->IsA(ULevelSequence::StaticClass())
-		&& FocusedSequence->IsFilterSupported(FSequencerTrackFilter_Level::StaticName()))
+	if (FilterBar->IsFilterSupported(FSequencerTrackFilter_Level::StaticName()))
 	{
 		Section.AddSubMenu(TEXT("LevelFilters"),
 			LOCTEXT("LevelFilters", "Level Filters"),
@@ -187,7 +184,7 @@ void FSequencerTrackFilterMenu::PopulateOtherFilterSections(UToolMenu& InMenu)
 			false);
 	}
 
-	if (FocusedSequence->IsFilterSupported(FSequencerTrackFilter_Group::StaticName()))
+	if (FilterBar->IsFilterSupported(FSequencerTrackFilter_Group::StaticName()))
 	{
 		Section.AddSubMenu(TEXT("GroupFilters"),
 			LOCTEXT("GroupFilters", "Group Filters"),
@@ -266,7 +263,7 @@ void FSequencerTrackFilterMenu::FillGroupFilterMenu(UToolMenu* const InMenu)
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.GroupActors")),
 		FUIAction(FExecuteAction::CreateSP(this, &FSequencerTrackFilterMenu::OpenNodeGroupsManager)));
 
-	const UMovieSceneSequence* const FocusedMovieSequence = Sequencer.GetFocusedMovieSceneSequence();
+	const UMovieSceneSequence* const FocusedMovieSequence = Sequencer.GetRootMovieSceneSequence();
 	if (!IsValid(FocusedMovieSequence))
 	{
 		return;
@@ -362,13 +359,9 @@ void FSequencerTrackFilterMenu::FillFiltersMenuCategory(FToolMenuSection& InOutS
 		return;
 	}
 
-	UMovieSceneSequence* const FocusedSequence = FilterBar->GetSequencer().GetFocusedMovieSceneSequence();
-
 	for (const TSharedRef<FSequencerTrackFilter>& Filter : FilterBar->GetCommonFilters())
 	{
-		if (!FocusedSequence->IsFilterSupported(Filter->GetName())
-			|| Filter->GetCategory() != InMenuCategory
-			|| !Filter->SupportsSequence(FocusedSequence))
+		if (Filter->GetCategory() != InMenuCategory)
 		{
 			continue;
 		}
@@ -652,13 +645,13 @@ ECheckBoxState FSequencerTrackFilterMenu::GetAllGroupsCheckState() const
 		return ECheckBoxState::Unchecked;
 	}
 
-	const UMovieSceneSequence* const FocusedMovieSequence = FilterBar->GetSequencer().GetFocusedMovieSceneSequence();
-	if (!IsValid(FocusedMovieSequence))
+	const UMovieSceneSequence* const RootSequence = FilterBar->GetSequencer().GetRootMovieSceneSequence();
+	if (!IsValid(RootSequence))
 	{
 		return ECheckBoxState::Unchecked;
 	}
 
-	UMovieScene* const FocusedMovieScene = FocusedMovieSequence->GetMovieScene();
+	UMovieScene* const FocusedMovieScene = RootSequence->GetMovieScene();
 	if (!IsValid(FocusedMovieScene))
 	{
 		return ECheckBoxState::Unchecked;

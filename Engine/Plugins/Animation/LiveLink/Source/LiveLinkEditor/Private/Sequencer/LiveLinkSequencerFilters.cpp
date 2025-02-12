@@ -77,7 +77,7 @@ public:
 
 	virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const override
 	{
-		return SupportsLevelSequence(InSequence) || IsSequenceTrackSupported<UMovieSceneLiveLinkTrack>(InSequence);
+		return IsSequenceTrackSupported<UMovieSceneLiveLinkTrack>(InSequence);
 	}
 
 	//~ End FSequencerTrackFilter

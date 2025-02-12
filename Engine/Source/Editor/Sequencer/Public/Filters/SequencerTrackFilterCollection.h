@@ -67,7 +67,6 @@ public:
 	TArray<TSharedRef<FSequencerTrackFilter>> GetCategoryFilters(const TSharedRef<FFilterCategory>& InCategory) const;
 
 	void ForEachFilter(const TFunctionRef<bool(const TSharedRef<FSequencerTrackFilter>&)>& InFunction
-		, const bool bInCheckSupportsSequence
 		, const TArray<TSharedRef<FFilterCategory>>& InCategories = {}) const;
 
 protected:

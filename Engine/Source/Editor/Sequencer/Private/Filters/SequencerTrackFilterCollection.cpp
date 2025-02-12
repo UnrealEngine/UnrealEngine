@@ -23,8 +23,7 @@ bool FSequencerTrackFilterCollection::ContainsFilter(const TSharedRef<FSequencer
 				return false;
 			}
 			return true;
-		}
-		, false);
+		});
 
 	return bOutContains;
 }
@@ -120,8 +119,7 @@ TArray<FText> FSequencerTrackFilterCollection::GetFilterDisplayNames() const
 		{
 			OutDisplayNames.Add(InTrackFilter->GetDisplayName());
 			return true;
-		}
-		, false);
+		});
 
 	return OutDisplayNames;
 }
@@ -136,7 +134,6 @@ TArray<TSharedRef<FSequencerTrackFilter>> FSequencerTrackFilterCollection::GetAl
 			OutFilters.Add(InTrackFilter);
 			return true;
 		}
-		, false
 		, InCategories);
 
 	return OutFilters;
@@ -160,8 +157,7 @@ TSet<TSharedRef<FFilterCategory>> FSequencerTrackFilterCollection::GetCategories
 				}
 			}
 			return true;
-		}
-		, false);
+		});
 
 	return OutCategories;
 }
@@ -178,20 +174,18 @@ TArray<TSharedRef<FSequencerTrackFilter>> FSequencerTrackFilterCollection::GetCa
 				OutFilters.Add(InTrackFilter);
 			}
 			return true;
-		}
-		, false);
+		});
 
 	return OutFilters;
 }
 
 void FSequencerTrackFilterCollection::ForEachFilter(const TFunctionRef<bool(const TSharedRef<FSequencerTrackFilter>&)>& InFunction
-	, const bool bInCheckSupportsSequence
 	, const TArray<TSharedRef<FFilterCategory>>& InCategories) const
 {
 	using namespace UE::Sequencer;
 
-	UMovieSceneSequence* const FocusedSequence = FilterInterface.GetSequencer().GetFocusedMovieSceneSequence();
-	if (!IsValid(FocusedSequence))
+	UMovieSceneSequence* const RootSequence = FilterInterface.GetSequencer().GetRootMovieSceneSequence();
+	if (!IsValid(RootSequence))
 	{
 		return;
 	}
@@ -199,10 +193,17 @@ void FSequencerTrackFilterCollection::ForEachFilter(const TFunctionRef<bool(cons
 	for (const TSharedPtr<IFilter<TViewModelPtr<FViewModel>>>& Filter : ChildFilters)
 	{
 		const TSharedPtr<FSequencerTrackFilter> FilterCasted = StaticCastSharedPtr<FSequencerTrackFilter>(Filter);
-		if (FilterCasted.IsValid()
-			&& (!bInCheckSupportsSequence || FilterCasted->SupportsSequence(FocusedSequence))
-			&& (InCategories.IsEmpty() || InCategories.Contains(FilterCasted->GetCategory()))
-			&& !InFunction(FilterCasted.ToSharedRef()))
+		if (!FilterCasted.IsValid())
+		{
+			continue;
+		}
+
+		if (!InCategories.IsEmpty() && InCategories.Contains(FilterCasted->GetCategory()))
+		{
+			continue;
+		}
+
+		if (!InFunction(FilterCasted.ToSharedRef()))
 		{
 			return;
 		}

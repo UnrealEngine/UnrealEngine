@@ -17,7 +17,6 @@ public:
 	virtual bool ShouldUpdateOnTrackValueChanged() const override;
 	virtual FText GetDefaultToolTipText() const override;
 	virtual TSharedPtr<FUICommandInfo> GetToggleCommand() const override;
-	virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const override;
 	//~ End FSequencerTrackFilter
 
 	//~ Begin FFilterBase

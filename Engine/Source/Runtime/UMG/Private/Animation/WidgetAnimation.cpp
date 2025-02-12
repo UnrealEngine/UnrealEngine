@@ -126,6 +126,21 @@ ETrackSupport UWidgetAnimation::IsTrackSupportedImpl(TSubclassOf<class UMovieSce
 	return Super::IsTrackSupportedImpl(InTrackClass);
 }
 
+bool UWidgetAnimation::IsFilterSupportedImpl(const FString& InFilterName) const
+{
+	static const TArray<FString> SupportedFilters = {
+		TEXT("Audio"),
+		TEXT("Event"),
+		TEXT("Keyed"),
+		TEXT("Folder"),
+		TEXT("Group"),
+		TEXT("TimeDilation"),
+		TEXT("TimeWarp"),
+		TEXT("Unbound")
+	};
+	return SupportedFilters.Contains(InFilterName);
+}
+
 const FSlateBrush* UWidgetAnimation::GetCustomBrushForBinding(FGuid BindingID) const
 {
 	for (const FWidgetAnimationBinding& Binding : AnimationBindings)

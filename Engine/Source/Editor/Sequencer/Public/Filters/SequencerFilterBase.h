@@ -5,8 +5,8 @@
 #include "Filters/FilterBase.h"
 #include "Filters/ISequencerFilterBar.h"
 #include "Templates/SharedPointer.h"
+#include "MovieSceneSequence.h"
 
-class UMovieSceneSequence;
 struct FSlateBrush;
 
 /** Sequencer base filter for all Sequencer filters (Sequencer, Navigation Tool, etc.) */
@@ -16,6 +16,30 @@ class FSequencerFilterBase
 	, public TSharedFromThis<FSequencerFilterBase<InFilterType>>
 {
 public:
+	SEQUENCER_API static bool SupportsLevelSequence(UMovieSceneSequence* const InSequence)
+	{
+		static UClass* const LevelSequenceClass = FindObject<UClass>(nullptr, TEXT("/Script/LevelSequence.LevelSequence"), true);
+		return IsValid(InSequence)
+			&& IsValid(LevelSequenceClass)
+			&& InSequence->GetClass()->IsChildOf(LevelSequenceClass);
+	}
+
+	SEQUENCER_API static bool SupportsUMGSequence(UMovieSceneSequence* const InSequence)
+	{
+		static UClass* const WidgetAnimationClass = FindObject<UClass>(nullptr, TEXT("/Script/UMG.WidgetAnimation"), true);
+		return IsValid(InSequence)
+			&& IsValid(WidgetAnimationClass)
+			&& InSequence->GetClass()->IsChildOf(WidgetAnimationClass);
+	}
+
+	SEQUENCER_API static bool SupportsDaySequence(UMovieSceneSequence* const InSequence)
+	{
+		static UClass* const DaySequenceClass = FindObject<UClass>(nullptr, TEXT("/Script/DaySequence.DaySequence"), true);
+		return IsValid(InSequence)
+			&& IsValid(DaySequenceClass)
+			&& InSequence->GetClass()->IsChildOf(DaySequenceClass);
+	}
+
 	SEQUENCER_API static FText BuildTooltipTextForCommand(const FText& InBaseText, const TSharedPtr<FUICommandInfo>& InCommand)
 	{
 		const TSharedRef<const FInputChord> FirstValidChord = InCommand->GetFirstValidChord();
