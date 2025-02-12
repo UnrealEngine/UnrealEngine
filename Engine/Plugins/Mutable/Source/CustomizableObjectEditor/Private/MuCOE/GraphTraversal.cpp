@@ -249,7 +249,17 @@ UCustomizableObjectNodeObject* GetRootNode(const UCustomizableObject* Object, bo
 	// Look for the base object node
 	UCustomizableObjectNodeObject* Root = nullptr;
 	TArray<UCustomizableObjectNodeObject*> ObjectNodes;
-	Object->GetPrivate()->GetSource()->GetNodesOfClass<UCustomizableObjectNodeObject>(ObjectNodes);
+
+	if (Object)
+	{
+		if (const UCustomizableObjectPrivate* Private = Object->GetPrivate())
+		{
+			if (TObjectPtr<UEdGraph> Source = Private->GetSource())
+			{
+				Source->GetNodesOfClass<UCustomizableObjectNodeObject>(ObjectNodes);
+			}
+		}
+	}
 
 	bOutMultipleBaseObjectsFound = false;
 
