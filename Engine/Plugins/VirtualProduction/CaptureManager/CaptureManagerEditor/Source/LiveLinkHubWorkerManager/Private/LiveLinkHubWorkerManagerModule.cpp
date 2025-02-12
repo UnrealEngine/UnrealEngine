@@ -24,6 +24,7 @@ void FLiveLinkHubWorkerManagerModule::StartupModule()
 
 void FLiveLinkHubWorkerManagerModule::ShutdownModule()
 {
+	Manager->Disconnect();
 	Manager = nullptr;
 }
 

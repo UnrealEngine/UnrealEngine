@@ -9,6 +9,7 @@ void FLiveLinkHubExportServerModule::StartupModule()
 
 void FLiveLinkHubExportServerModule::ShutdownModule()
 {
+	StopExportServer();
 	ExportServer = nullptr;
 }
 
