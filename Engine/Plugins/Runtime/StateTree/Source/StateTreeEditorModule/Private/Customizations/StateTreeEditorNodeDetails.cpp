@@ -697,6 +697,11 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 
 void FStateTreeEditorNodeDetails::MakeFlagsWidget()
 {
+	if (!FlagsContainer.IsValid())
+	{
+		return;
+	}
+
 	FlagsContainer->SetPadding(FMargin(4.0f));
 	FlagsContainer->SetContent(SNullWidget::NullWidget);
 
