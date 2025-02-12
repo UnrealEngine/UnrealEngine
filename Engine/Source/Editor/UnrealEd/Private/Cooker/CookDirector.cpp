@@ -669,7 +669,14 @@ void FCookDirector::BroadcastMessage(UE::CompactBinaryTCP::FMarshalledMessage&& 
 		{
 		case ECookBroadcastTiming::Immediate:
 		{
-			RemoteWorker->SendMessage(MoveTemp(CopyMessage), ECookDirectorThread::SchedulerThread);
+			if (RemoteWorker->IsConnected())
+			{
+				RemoteWorker->SendMessage(MoveTemp(CopyMessage), ECookDirectorThread::SchedulerThread);
+			}
+			else
+			{
+				RemoteWorker->AppendMessage(MoveTemp(CopyMessage), ECookDirectorThread::SchedulerThread);
+			}
 			break;
 		}
 		case ECookBroadcastTiming::AfterAssignPackages:
