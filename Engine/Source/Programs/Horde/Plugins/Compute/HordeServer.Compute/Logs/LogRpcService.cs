@@ -74,9 +74,8 @@ namespace HordeServer.Logs
 		/// <inheritdoc/>
 		public override async Task UpdateLogTail(IAsyncStreamReader<RpcUpdateLogTailRequest> requestStream, IServerStreamWriter<RpcUpdateLogTailResponse> responseStream, ServerCallContext context)
 		{
-			RpcUpdateLogTailResponse response = new RpcUpdateLogTailResponse();
-			response.TailNext = -1;
-
+			RpcUpdateLogTailResponse response = new () { TailNext = -1 };
+			
 			Task<bool> moveNextTask = requestStream.MoveNext();
 			while (await moveNextTask)
 			{
@@ -94,24 +93,25 @@ namespace HordeServer.Logs
 				response.TailNext = await _logTailService.GetTailNextAsync(logId, context.CancellationToken);
 				if (response.TailNext == -1)
 				{
-					using (CancellationTokenSource cancellationSource = new CancellationTokenSource())
+					using CancellationTokenSource cancellationSource = new ();
+					_logger.LogDebug("Waiting for tail next on log {LogId}", logId);
+					Task<int> waitTask = _logTailService.WaitForTailNextAsync(logId, cancellationSource.Token);
+					Task completeTask = await Task.WhenAny(waitTask, moveNextTask);
+					await cancellationSource.CancelAsync();
+
+					try
 					{
-						_logger.LogDebug("Waiting for tail next on log {LogId}", logId);
-						Task<int> waitTask = _logTailService.WaitForTailNextAsync(logId, cancellationSource.Token);
-
-						Task completeTask = await Task.WhenAny(waitTask, moveNextTask);
-						await cancellationSource.CancelAsync();
-
-						try
-						{
-							response.TailNext = await waitTask;
-						}
-						catch (Exception ex)
-						{
-							_logger.LogWarning(ex, "Exception while waiting for tail next");
-						}
-
-						await completeTask; // Allow moveNextTask to throw if it finished due to cancellation, so we don't write to 
+						response.TailNext = await waitTask;
+						await completeTask; // Allow moveNextTask to throw if it finished due to cancellation, so we don't write to
+					}
+					catch (OperationCanceledException)
+					{
+						_logger.LogDebug("Log tail stream cancelled by client");
+						break;
+					}
+					catch (Exception ex)
+					{
+						_logger.LogWarning(ex, "Exception while waiting for tail next");
 					}
 				}
 
