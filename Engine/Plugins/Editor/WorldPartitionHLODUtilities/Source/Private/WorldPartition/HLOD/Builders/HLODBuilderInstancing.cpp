@@ -47,7 +47,7 @@ TArray<UActorComponent*> UHLODBuilderInstancing::Build(const FHLODBuildContext& 
 
 	TArray<UActorComponent*> HLODComponents = UHLODBuilder::BatchInstances(InSourceComponents);
 
-	// If requested, disallow Nanite on components whose mesh is Nanite enabled and has multiple LODs
+	// If requested, disallow Nanite on components whose mesh is Nanite enabled
 	if (InstancingSettings.bDisallowNanite)
 	{
 		for (UActorComponent* HLODComponent : HLODComponents)
@@ -56,7 +56,7 @@ TArray<UActorComponent*> UHLODBuilderInstancing::Build(const FHLODBuildContext& 
 			{
 				if (UStaticMesh* StaticMesh = SMComponent->GetStaticMesh())
 				{
-					if (!SMComponent->bDisallowNanite && StaticMesh->HasValidNaniteData() && StaticMesh->GetNumLODs() > 1)
+					if (!SMComponent->bDisallowNanite && StaticMesh->HasValidNaniteData())
 					{
 						SMComponent->bDisallowNanite = true;
 						SMComponent->MarkRenderStateDirty();
