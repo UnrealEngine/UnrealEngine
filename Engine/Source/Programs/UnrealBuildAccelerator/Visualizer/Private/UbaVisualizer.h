@@ -257,6 +257,7 @@ namespace uba
 		u32 m_workTrack = ~0u;
 		u32 m_workIndex = ~0u;
 		
+		bool m_usingNamed = false;
 		bool m_mouseOverWindow = false;
 		bool m_showPopup = false;
 		bool m_locked = false;

@@ -307,6 +307,7 @@ namespace uba
 		m_looping = true;
 		if (!StartHwndThread())
 			return true;
+		m_usingNamed = true;
 		m_newTraceName.Append(namedTrace);
 		PostNewTrace(0, false);
 		return true;
@@ -3223,7 +3224,7 @@ namespace uba
 				m_traceView.finished = m_replay == 0;
 				PostNewTitle(GetTitlePrefix(title).Appendf(L"%s (v%u) - %s", m_fileName.data, m_traceView.version, GetWorldTime(0).data));
 			}
-			else
+			else if (m_usingNamed)
 			{
 				if (!m_trace.StartReadNamed(m_traceView, m_newTraceName.data, true, m_replay != 0))
 					return false;
@@ -3292,7 +3293,7 @@ namespace uba
 					if (!m_trace.UpdateReadClient(m_traceView, *m_client, changed))
 						m_clientDisconnect.Set();
 				}
-				else
+				else if (m_usingNamed)
 				{
 					if (!m_trace.UpdateReadNamed(m_traceView, m_replay ? timeOffset : ~u64(0), changed))
 						m_listenTimeout.Set();
@@ -3576,7 +3577,7 @@ namespace uba
 					m_traceView.finished = false;
 					if (!m_fileName.IsEmpty())
 						m_trace.UpdateReadFile(m_traceView, time, changed);
-					else
+					else if (m_usingNamed)
 						m_trace.UpdateReadNamed(m_traceView, time, changed);
 
 					m_pauseStart = m_startTime + time;

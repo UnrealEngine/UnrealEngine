@@ -541,7 +541,7 @@ namespace uba
 					cachedIsMatch = &insres.first->second;
 				}
 
-				if (!FetchCasTable(bucket, cacheStats, casKeyOffset))
+				if (!FetchCasTable(tws, bucket, cacheStats, casKeyOffset))
 					return false;
 
 				if (!GetLocalPathAndCasKey(bucket, rootPaths, path, cacheCasKey, bucket.serverCasKeyTable, bucket.serverPathTable, casKeyOffset))
@@ -738,13 +738,10 @@ namespace uba
 					m_storage.m_workManager->ParallelFor(u32(casKeyOffsets.size() - 1), casKeyOffsets, [&](auto& it)
 						{
 							u32 casKeyOffset = *it;
+							if (!FetchCasTable(tws, bucket, cacheStats, casKeyOffset))
 							{
-								UBA_TRACE_FETCH_HINT_SCOPE("FetchCasTable")
-								if (!FetchCasTable(bucket, cacheStats, casKeyOffset))
-								{
-									fetchSuccess = false;
-									return;
-								}
+								fetchSuccess = false;
+								return;
 							}
 
 							UBA_TRACE_FETCH_HINT_SCOPE("FetchFile")
@@ -1166,10 +1163,12 @@ namespace uba
 		return false;
 	}
 
-	bool CacheClient::FetchCasTable(Bucket& bucket, CacheStats& stats, u32 requiredCasTableOffset)
+	bool CacheClient::FetchCasTable(TrackWorkScope& tws, Bucket& bucket, CacheStats& stats, u32 requiredCasTableOffset)
 	{
 		if (HasEnoughData(bucket, requiredCasTableOffset))
 			return true;
+
+		UBA_TRACE_FETCH_HINT_SCOPE("FetchCasTable")
 
 		if (requiredCasTableOffset > 256*1024*1024)
 			return m_logger.Warning(TC("Cas table offset %u too large. Cache entry corrupt (Bucket %llu)"), bucket.id);

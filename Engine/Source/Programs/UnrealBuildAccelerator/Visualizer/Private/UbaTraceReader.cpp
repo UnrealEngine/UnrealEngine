@@ -1165,7 +1165,7 @@ namespace uba
 		{
 			u32 workIndex = u32(reader.Read7BitEncoded());
 			u64 stringIndex = reader.Read7BitEncoded();
-			u64 startTime = reader.Read7BitEncoded();
+			u64 startTime = ConvertTime(out, reader.Read7BitEncoded());
 			auto findIt = m_activeWorkRecords.find(workIndex);
 			if (findIt == m_activeWorkRecords.end())
 				return false;
