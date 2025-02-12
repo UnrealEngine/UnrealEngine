@@ -10,6 +10,14 @@ using EpicGames.Horde.Jobs.Templates;
 namespace EpicGames.Horde.Commits
 {
 	/// <summary>
+	/// Represents errors that occur during commit collection operations.
+	/// This exception is thrown when operations on a <see cref="ICommitCollection"/> fail.
+	///
+	/// Serves as a wrapper for underlying VCS-specific exceptions, providing consistent errors for each VCS implementation
+	/// </summary>
+	public class CommitCollectionException(string? message, Exception? innerException) : Exception(message, innerException);
+	
+	/// <summary>
 	/// VCS abstraction. Provides information about commits to a particular stream.
 	/// </summary>
 	public interface ICommitCollection

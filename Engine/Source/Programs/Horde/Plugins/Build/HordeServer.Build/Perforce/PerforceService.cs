@@ -23,6 +23,11 @@ using OpenTelemetry.Trace;
 namespace HordeServer.Perforce
 {
 	/// <summary>
+	/// Exception raised by errors in <see cref="PerforceService" />
+	/// </summary>
+	public class PerforceServiceException(string? message) : Exception(message);
+
+	/// <summary>
 	/// P4API implementation of the Perforce service
 	/// </summary>
 	class PerforceService : IPerforceService, IAsyncDisposable
@@ -398,7 +403,7 @@ namespace HordeServer.Perforce
 				PerforceCredentials? credentials = cluster.Credentials.FirstOrDefault(x => x.UserName.Equals(cluster.ServiceAccount, StringComparison.OrdinalIgnoreCase));
 				if (credentials == null)
 				{
-					throw new Exception($"No credentials defined for {cluster.ServiceAccount} on {cluster.Name}");
+					throw new PerforceServiceException($"No credentials defined for {cluster.ServiceAccount} on {cluster.Name}");
 				}
 				return new Credentials(credentials.UserName, credentials.Password, credentials.Ticket, null);
 			}
@@ -648,7 +653,7 @@ namespace HordeServer.Perforce
 			IPerforceServer? server = await _loadBalancer.SelectServerAsync(cluster, cancellationToken);
 			if (server == null)
 			{
-				throw new Exception($"Unable to select server from '{cluster.Name}'");
+				throw new PerforceServiceException($"Unable to select server from '{cluster.Name}'");
 			}
 			return server;
 		}
@@ -955,7 +960,7 @@ namespace HordeServer.Perforce
 
 							if (String.IsNullOrEmpty(directoryName))
 							{
-								throw new Exception($"Invalid directory name for local client file, disk file path: {diskFilePath}");
+								throw new PerforceServiceException($"Invalid directory name for local client file, disk file path: {diskFilePath}");
 							}
 
 							// Create the directory
@@ -965,7 +970,7 @@ namespace HordeServer.Perforce
 
 								if (!Directory.Exists(directoryName))
 								{
-									throw new Exception($"Unable to create directrory: {directoryName}");
+									throw new PerforceServiceException($"Unable to create directrory: {directoryName}");
 								}
 							}
 
@@ -979,14 +984,14 @@ namespace HordeServer.Perforce
 
 								if (!File.Exists(diskFilePath))
 								{
-									throw new Exception($"Unable to create local change file: {diskFilePath}");
+									throw new PerforceServiceException($"Unable to create local change file: {diskFilePath}");
 								}
 							}
 
 							List<AddRecord> addFiles = await perforce.AddAsync(-1, workspaceFilePath, cancellationToken);
 							if (addFiles.Count != 1)
 							{
-								throw new Exception($"Unable to add local change file,  local: {diskFilePath} : workspace: {workspaceFilePath}");
+								throw new PerforceServiceException($"Unable to add local change file,  local: {diskFilePath} : workspace: {workspaceFilePath}");
 							}
 
 							depotPath = addFiles[0].DepotFile;
@@ -996,13 +1001,13 @@ namespace HordeServer.Perforce
 							List<SyncRecord> syncResults = await perforce.SyncAsync(SyncOptions.Force, -1, workspaceFilePath, cancellationToken).ToListAsync(cancellationToken);
 							if (syncResults == null || syncResults.Count != 1)
 							{
-								throw new Exception($"Unable to sync file, workspace: {workspaceFilePath}");
+								throw new PerforceServiceException($"Unable to sync file, workspace: {workspaceFilePath}");
 							}
 
 							List<EditRecord> editResults = await perforce.EditAsync(-1, syncResults[0].DepotFile.ToString(), cancellationToken);
 							if (editResults == null || editResults.Count != 1)
 							{
-								throw new Exception($"Unable to edit file, workspace: {workspaceFilePath}");
+								throw new PerforceServiceException($"Unable to edit file, workspace: {workspaceFilePath}");
 							}
 
 							depotPath = editResults[0].DepotFile;
@@ -1010,7 +1015,7 @@ namespace HordeServer.Perforce
 
 						if (String.IsNullOrEmpty(depotPath))
 						{
-							throw new Exception($"Unable to get depot path for: {workspaceFilePath}");
+							throw new PerforceServiceException($"Unable to get depot path for: {workspaceFilePath}");
 						}
 
 						// create a new change
@@ -1191,17 +1196,25 @@ namespace HordeServer.Perforce
 				StreamConfig = streamConfig;
 				Logger = logger;
 			}
-
+			
+			/// <inheritdoc/>
 			public async Task<CommitIdWithOrder> CreateNewAsync(string path, string description, CancellationToken cancellationToken = default)
 			{
-				Match match = Regex.Match(path, @"^(//[^/]+/[^/]+)/(.+)$");
-				if (match.Success)
+				try
 				{
-					return CommitIdWithOrder.FromPerforceChange(await PerforceService.CreateNewChangeAsync(StreamConfig.ClusterName, match.Groups[1].Value, match.Groups[2].Value, description, cancellationToken));
+					Match match = Regex.Match(path, @"^(//[^/]+/[^/]+)/(.+)$");
+					if (match.Success)
+					{
+						return CommitIdWithOrder.FromPerforceChange(await PerforceService.CreateNewChangeAsync(StreamConfig.ClusterName, match.Groups[1].Value, match.Groups[2].Value, description, cancellationToken));
+					}
+					else
+					{
+						return CommitIdWithOrder.FromPerforceChange(await PerforceService.CreateNewChangeAsync(StreamConfig.ClusterName, StreamConfig.Name, path, description, cancellationToken));
+					}
 				}
-				else
+				catch (PerforceServiceException e)
 				{
-					return CommitIdWithOrder.FromPerforceChange(await PerforceService.CreateNewChangeAsync(StreamConfig.ClusterName, StreamConfig.Name, path, description, cancellationToken));
+					throw new CommitCollectionException("Failed creating new VCS change", e);
 				}
 			}
 

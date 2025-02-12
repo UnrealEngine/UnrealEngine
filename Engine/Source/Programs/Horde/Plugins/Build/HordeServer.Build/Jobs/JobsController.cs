@@ -24,6 +24,7 @@ using HordeServer.Streams;
 using HordeServer.Users;
 using HordeServer.Utilities;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -168,13 +169,26 @@ namespace HordeServer.Jobs
 
 			// Get the commits for this stream
 			ICommitCollection commits = _commitService.GetCollection(streamConfig);
-
-			// Get the change to build
-			CommitIdWithOrder commitId = await GetChangeToBuildAsync(create, streamConfig.Id, template, shelfInfo, commits, HttpContext.RequestAborted);
-
-			// And get the matching code changelist
-			ICommit? lastCodeCommit = await commits.GetLastCodeChangeAsync(commitId, HttpContext.RequestAborted);
-			CommitIdWithOrder? codeCommitId = lastCodeCommit?.Id;
+			
+			CommitIdWithOrder commitId;
+			CommitIdWithOrder? codeCommitId;
+			try
+			{
+				// Get the change to build
+				commitId = await GetChangeToBuildAsync(create, streamConfig.Id, template, shelfInfo, commits, HttpContext.RequestAborted);
+				
+				// And get the matching code changelist
+				ICommit? lastCodeCommit = await commits.GetLastCodeChangeAsync(commitId, HttpContext.RequestAborted);
+				codeCommitId = lastCodeCommit?.Id;
+			}
+			catch (CommitCollectionException e)
+			{
+				// Prevent exceptions from bubbling up when VCS operations fail due to misconfigured streams or templates.
+				// Log these at warning level since they're often configuration issues rather than true system failures.
+				// While some failures may be due to user input or configuration, we conservatively return 500 to indicate service unavailability.
+				_logger.LogWarning(e, "Error performing VCS operation(s): {Message}", e.Message);
+				return StatusCode(StatusCodes.Status500InternalServerError, e.Message);
+			}
 
 			// New properties for the job
 			bool? updateIssues = null;
