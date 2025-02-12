@@ -621,59 +621,52 @@ void FGenericCrashContext::CopySharedCrashContext(FSharedCrashContext& Dst)
 	//Copy the session
 	FMemory::Memcpy(Dst.SessionContext, NCached::Session);
 	FMemory::Memcpy(Dst.UserSettings, NCached::UserSettings);
-	FMemory::Memset(Dst.DynamicData, 0);
 
-	TCHAR* DynamicDataStart = &Dst.DynamicData[0];
-	TCHAR* DynamicDataPtr = DynamicDataStart;
+	FStringBuilderBase DynamicDataBuilder;
+	DynamicDataBuilder.Reserve(CR_MAX_DYNAMIC_BUFFER_CHARS);
 
-	// -1 to allow space for null terminator
-	#define CR_DYNAMIC_BUFFER_REMAIN uint32((CR_MAX_DYNAMIC_BUFFER_CHARS) - (DynamicDataPtr-DynamicDataStart) - 1)
-
+	Dst.EnabledPluginsOffset = (uint32)DynamicDataBuilder.Len();
 #if UE_CRASH_REPORTER_WITH_LOADED_PLUGINS
-	Dst.EnabledPluginsOffset = (uint32)(DynamicDataPtr - DynamicDataStart);
 	Dst.EnabledPluginsNum = NCached::EnabledPluginsList.Num();
 	for (const FString& Plugin : NCached::EnabledPluginsList)
 	{
-		FCString::StrncatTruncateDest(DynamicDataPtr, CR_DYNAMIC_BUFFER_REMAIN, *Plugin);
-		FCString::StrncatTruncateDest(DynamicDataPtr, CR_DYNAMIC_BUFFER_REMAIN, CR_PAIR_DELIM);
+		DynamicDataBuilder.Append(Plugin);
+		DynamicDataBuilder.Append(CR_PAIR_DELIM);
 	}
-	DynamicDataPtr += FCString::Strlen(DynamicDataPtr) + 1;
 #else
-	Dst.EnabledPluginsOffset = (uint32)(DynamicDataPtr - DynamicDataStart);
 	Dst.EnabledPluginsNum = 0;
 #endif
 
-	Dst.EngineDataOffset = (uint32)(DynamicDataPtr - DynamicDataStart);
+	Dst.EngineDataOffset = (uint32)DynamicDataBuilder.Len();
 	Dst.EngineDataNum = NCached::EngineData.Num();
 	for (const TPair<FString, FString>& Pair : NCached::EngineData)
 	{
-		FCString::StrncatTruncateDest(DynamicDataPtr, CR_DYNAMIC_BUFFER_REMAIN, *Pair.Key);
-		FCString::StrncatTruncateDest(DynamicDataPtr, CR_DYNAMIC_BUFFER_REMAIN, CR_PAIR_EQ);
-		FCString::StrncatTruncateDest(DynamicDataPtr, CR_DYNAMIC_BUFFER_REMAIN, *Pair.Value);
-		FCString::StrncatTruncateDest(DynamicDataPtr, CR_DYNAMIC_BUFFER_REMAIN, CR_PAIR_DELIM);
+		DynamicDataBuilder.Append(Pair.Key);
+		DynamicDataBuilder.Append(CR_PAIR_EQ);
+		DynamicDataBuilder.Append(Pair.Value);
+		DynamicDataBuilder.Append(CR_PAIR_DELIM);
 	}
-	DynamicDataPtr += FCString::Strlen(DynamicDataPtr) + 1;
 
-	Dst.GameDataOffset = (uint32)(DynamicDataPtr - DynamicDataStart);
+	Dst.GameDataOffset = (uint32)DynamicDataBuilder.Len();
 	Dst.GameDataNum = NCached::GameData.Num();
 	for (const TPair<FString, FString>& Pair : NCached::GameData)
 	{
-		FCString::StrncatTruncateDest(DynamicDataPtr, CR_DYNAMIC_BUFFER_REMAIN, *Pair.Key);
-		FCString::StrncatTruncateDest(DynamicDataPtr, CR_DYNAMIC_BUFFER_REMAIN, CR_PAIR_EQ);
-		FCString::StrncatTruncateDest(DynamicDataPtr, CR_DYNAMIC_BUFFER_REMAIN, *Pair.Value);
-		FCString::StrncatTruncateDest(DynamicDataPtr, CR_DYNAMIC_BUFFER_REMAIN, CR_PAIR_DELIM);
+		DynamicDataBuilder.Append(Pair.Key);
+		DynamicDataBuilder.Append(CR_PAIR_EQ);
+		DynamicDataBuilder.Append(Pair.Value);
+		DynamicDataBuilder.Append(CR_PAIR_DELIM);
 	}
-	DynamicDataPtr += FCString::Strlen(DynamicDataPtr) + 1;
 
-	Dst.FilePathsOffset = (uint32)(DynamicDataPtr - DynamicDataStart);
+	Dst.FilePathsOffset = (uint32)DynamicDataBuilder.Len();
 	Dst.FilePathsNum = NCached::FilePaths.Num();
 	for (const FString& FilePath : NCached::FilePaths)
 	{
-		FCString::StrncatTruncateDest(DynamicDataPtr, CR_DYNAMIC_BUFFER_REMAIN, *FilePath);
-		FCString::StrncatTruncateDest(DynamicDataPtr, CR_DYNAMIC_BUFFER_REMAIN, CR_PAIR_DELIM);
+		DynamicDataBuilder.Append(FilePath);
+		DynamicDataBuilder.Append(CR_PAIR_DELIM);
 	}
 
-	#undef CR_DYNAMIC_BUFFER_REMAIN
+	FCString::Strncpy(Dst.DynamicData, DynamicDataBuilder.ToString(), CR_MAX_DYNAMIC_BUFFER_CHARS - 1);
+	Dst.DynamicData[CR_MAX_DYNAMIC_BUFFER_CHARS - 1] = 0;
 
 	// Copy GPU breadcrumbs.
 	if (NCached::GPUBreadcrumbs.IsSet())

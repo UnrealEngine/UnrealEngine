@@ -998,6 +998,92 @@ static bool LoadTempCrashContextFromFile(FSharedCrashContext& CrashContext, uint
 	FindAndParseValue(ContextProperties, TEXT("SendUsageData"), UserSettings.bSendUsageData);
 	FindAndCopyValue(ContextProperties, TEXT("LogFilePath"), UserSettings.LogFilePath);
 
+	// Dynamic data
+
+	// When encoding the plugins list and engine and game data key/value pairs into the dynamic data segment
+	// we use 1 and 2 to denote delimiter and equals respectively. This is necessary since the values could 
+	// contain any characters normally used for delimiting.
+	const TCHAR* CR_PAIR_DELIM = TEXT("\x01");
+	const TCHAR* CR_PAIR_EQ = TEXT("\x02");
+
+	FStringBuilderBase DynamicDataBuilder;
+	DynamicDataBuilder.Reserve(CR_MAX_DYNAMIC_BUFFER_CHARS);
+
+	// Enabled Plugins
+	CrashContext.EnabledPluginsOffset = (uint32)DynamicDataBuilder.Len();
+	if (const FXmlNode* EnabledPluginsNode = File.GetRootNode()->FindChildNode(TEXT("EnabledPlugins")))
+	{
+		const TArray<FXmlNode*>& EnabledPlugins = EnabledPluginsNode->GetChildrenNodes();
+		CrashContext.EnabledPluginsNum = EnabledPlugins.Num();
+		for (const FXmlNode* Node : EnabledPlugins)
+		{
+			DynamicDataBuilder.Append(Node->GetContent());
+			DynamicDataBuilder.Append(CR_PAIR_DELIM);
+		}
+	}
+	else
+	{
+		CrashContext.EnabledPluginsNum = 0;
+	}
+	
+	// Engine Data
+	CrashContext.EngineDataOffset = (uint32)DynamicDataBuilder.Len();
+	if (const FXmlNode* EngineDataNode = File.GetRootNode()->FindChildNode(TEXT("EngineData")))
+	{
+		const TArray<FXmlNode*>& EngineDataEntries = EngineDataNode->GetChildrenNodes();
+		CrashContext.EngineDataNum = EngineDataEntries.Num();
+		for (const FXmlNode* Node : EngineDataEntries)
+		{
+			DynamicDataBuilder.Append(Node->GetTag());
+			DynamicDataBuilder.Append(CR_PAIR_EQ);
+			DynamicDataBuilder.Append(Node->GetContent());
+			DynamicDataBuilder.Append(CR_PAIR_DELIM);
+		}
+	}
+	else
+	{
+		CrashContext.EngineDataNum = 0;
+	}
+	
+	// Game Data
+	CrashContext.GameDataOffset = (uint32)DynamicDataBuilder.Len();
+	if (const FXmlNode* GameDataNode = File.GetRootNode()->FindChildNode(TEXT("GameData")))
+	{
+		const TArray<FXmlNode*>& GameDataEntries = GameDataNode->GetChildrenNodes();
+		CrashContext.GameDataNum = GameDataEntries.Num();
+		for (const FXmlNode* Node : GameDataEntries)
+		{
+			DynamicDataBuilder.Append(Node->GetTag());
+			DynamicDataBuilder.Append(CR_PAIR_EQ);
+			DynamicDataBuilder.Append(Node->GetContent());
+			DynamicDataBuilder.Append(CR_PAIR_DELIM);
+		}
+	}
+	else
+	{
+		CrashContext.GameDataNum = 0;
+	}
+	
+	// File Paths
+	CrashContext.FilePathsOffset = (uint32)DynamicDataBuilder.Len();
+	if (const FXmlNode* FilePathsNode = File.GetRootNode()->FindChildNode(TEXT("FilePaths")))
+	{
+		const TArray<FXmlNode*>& FilePaths = FilePathsNode->GetChildrenNodes();
+		CrashContext.FilePathsNum = FilePaths.Num();
+		for (const FXmlNode* Node : FilePaths)
+		{
+			DynamicDataBuilder.Append(Node->GetContent());
+			DynamicDataBuilder.Append(CR_PAIR_DELIM);
+		}
+	}
+	else
+	{
+		CrashContext.FilePathsNum = 0;
+	}
+
+	FCString::Strncpy(CrashContext.DynamicData, DynamicDataBuilder.ToString(), CR_MAX_DYNAMIC_BUFFER_CHARS - 1);
+	CrashContext.DynamicData[CR_MAX_DYNAMIC_BUFFER_CHARS - 1] = 0;
+
 	return true;
 }
 
