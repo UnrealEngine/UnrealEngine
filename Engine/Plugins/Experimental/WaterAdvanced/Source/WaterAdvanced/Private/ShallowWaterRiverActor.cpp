@@ -933,6 +933,16 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 		SplineRiverMaterial = LoadObject<UMaterialInstance>(nullptr, TEXT("/WaterAdvanced/Niagara/Materials/SW_Water_Material_River_Spline.SW_Water_Material_River_Spline"));
 	}
 
+	if (SplineRiverToLakeTransitionMaterial == nullptr)
+	{
+		SplineRiverToLakeTransitionMaterial = LoadObject<UMaterialInstance>(nullptr, TEXT("/WaterAdvanced/Niagara/Materials/SW_Water_Material_River_To_Lake_Transition_Spline.SW_Water_Material_River_To_Lake_Transition_Spline"));
+	}
+
+	if (SplineRiverToOceanTransitionMaterial == nullptr)
+	{
+		SplineRiverToOceanTransitionMaterial = LoadObject<UMaterialInstance>(nullptr, TEXT("/WaterAdvanced/Niagara/Materials/SW_Water_Material_River_To_Ocean_Transition_Spline.SW_Water_Material_River_To_Ocean_Transition_Spline"));
+	}
+
 	bool RenderWaterBody = RenderState == EShallowWaterRenderState::WaterComponent || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim;
 	bool RenderSecondary = 
 		RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim || 
@@ -991,10 +1001,9 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 			}
 			else if (RenderState == EShallowWaterRenderState::WaterComponent)
 			{
-				if (SplineRiverMaterial != nullptr)
-				{
-					CurrWaterBodyComponent->SetWaterMaterial(SplineRiverMaterial);					
-				}
+				CurrWaterBodyComponent->SetWaterMaterial(SplineRiverMaterial);
+				CurrWaterBodyComponent->SetLakeTransitionMaterial(SplineRiverToLakeTransitionMaterial);
+				CurrWaterBodyComponent->SetOceanTransitionMaterial(SplineRiverToOceanTransitionMaterial);
 			}
 
 			CurrWaterBodyComponent->SetUseBakedSimulationForQueriesAndPhysics(
