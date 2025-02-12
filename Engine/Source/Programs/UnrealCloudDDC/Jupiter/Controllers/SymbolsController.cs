@@ -158,7 +158,9 @@ namespace Jupiter.Controllers
 				case MediaTypeNames.Application.Octet:
 					{
 						CompressedBufferUtils utils = new CompressedBufferUtils(_tracer, _bufferedPayloadFactory);
-						using IBufferedPayload payload = await utils.DecompressContentAsync(referencedBlobContents.Stream, (ulong)referencedBlobContents.Length, HttpContext.RequestAborted);
+						(IBufferedPayload, IoHash) decompressResult = await utils.DecompressContentAsync(referencedBlobContents.Stream, (ulong)referencedBlobContents.Length, HttpContext.RequestAborted);
+						using IBufferedPayload payload = decompressResult.Item1;
+
 						await using Stream s = payload.GetStream();
 						await using BlobContents contents = new BlobContents(s, s.Length);
 						await WriteBody(contents, MediaTypeNames.Application.Octet);
@@ -206,7 +208,8 @@ namespace Jupiter.Controllers
 			using IBufferedPayload payload = payloadToUse;
 			await using Stream hashStream = payload.GetStream();
 			BlobId attachmentHash = await BlobId.FromStreamAsync(hashStream, HttpContext.RequestAborted);
-			IBufferedPayload decompressedContent = await utils.DecompressContentAsync(payload.GetStream(), (ulong)payload.Length, HttpContext.RequestAborted);
+			(IBufferedPayload, IoHash) decompressResult = await utils.DecompressContentAsync(payload.GetStream(), (ulong)payload.Length, HttpContext.RequestAborted);
+			using IBufferedPayload decompressedContent = decompressResult.Item1;
 
 			(string pdbIdentifier, int pdbAge) = ExtractModuleInformation(moduleName, decompressedContent);
 

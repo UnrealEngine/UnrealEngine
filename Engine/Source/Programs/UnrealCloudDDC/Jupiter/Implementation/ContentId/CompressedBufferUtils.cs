@@ -184,7 +184,7 @@ namespace Jupiter.Implementation
 			}
 		}
 
-		public async Task<IBufferedPayload> DecompressContentAsync(Stream sourceStream, ulong streamSize, CancellationToken cancellationToken = default)
+		public async Task<(IBufferedPayload, IoHash)> DecompressContentAsync(Stream sourceStream, ulong streamSize, CancellationToken cancellationToken = default)
 		{
 			using BinaryReader br = new BinaryReader(sourceStream);
 			(CompressedBufferHeader header, uint[] compressedBlockSizes) = ExtractHeader(br);
@@ -259,7 +259,7 @@ namespace Jupiter.Implementation
 					}
 				}
 
-				return finalizedBufferedPayload;
+				return (finalizedBufferedPayload, new IoHash(header.RawHash));
 			}
 			catch
 			{
@@ -326,18 +326,15 @@ namespace Jupiter.Implementation
 
 			byte blockSizeExponent = (byte)Math.Floor(Math.Log2(blockSize));
 
-			//Span<byte> contentsSpan = new Span<byte>(rawContents);
 			List<byte[]> compressedBlocks = new List<byte[]>();
 			using Hasher hasher = Hasher.New();
 
 			ulong uncompressedContentLength = (ulong)blocks.Sum(b => b.LongLength);
 
-			ulong compressedContentLength = 0;
+			ulong compressedContentLength = CompressedBufferHeader.HeaderLength;
 			for (int i = 0; i < blockCount; i++)
 			{
 				int rawBlockSize = blocks[i].Length;
-				//int rawBlockSize = Math.Min(rawContents.Length - (i * (int)blockSize), (int)blockSize);
-				//Span<byte> bufferToCompress = contentsSpan.Slice((int)(i * blockSize), rawBlockSize);
 				byte[] bufferToCompress = blocks[i];
 				hasher.UpdateWithJoin(new ReadOnlySpan<byte>(bufferToCompress, 0, rawBlockSize));
 				int maxSize = Oodle.MaximumOutputSize(oodleMethod, rawBlockSize);
@@ -354,6 +351,8 @@ namespace Jupiter.Implementation
 				compressedBlocks.Add(actualCompressedBlock);
 				compressedContentLength += (ulong)encodedSize;
 			}
+
+			compressedContentLength += (uint)(sizeof(uint) * blockCount);
 
 			Hash blake3Hash = hasher.Finalize();
 			byte[] hashData = blake3Hash.AsSpan().Slice(0, 20).ToArray();

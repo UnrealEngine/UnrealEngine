@@ -34,7 +34,8 @@ namespace Jupiter.Tests.Unit
 			IoHash uncompressedHash = bufferUtils.CompressContent(ms, OoodleCompressorMethod.Mermaid, OoodleCompressionLevel.VeryFast, bytes);
 			ms.Position = 0;
 
-			using IBufferedPayload bufferedPayload = await bufferUtils.DecompressContentAsync(ms, (ulong)ms.Length);
+			(IBufferedPayload, IoHash) decompressResult = await bufferUtils.DecompressContentAsync(ms, (ulong)ms.Length);
+			using IBufferedPayload bufferedPayload = decompressResult.Item1;
 			await using Stream s = bufferedPayload.GetStream();
 			byte[] roundTrippedBytes = await s.ReadAllBytesAsync();
 			CollectionAssert.AreEqual(bytes, roundTrippedBytes);

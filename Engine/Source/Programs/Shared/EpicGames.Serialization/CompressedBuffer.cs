@@ -326,7 +326,7 @@ namespace EpicGames.Serialization
 
 			ulong uncompressedContentLength = (ulong)blocks.Sum(b => b.LongLength);
 
-			ulong compressedContentLength = 0;
+			ulong compressedContentLength = CompressedBufferHeader.HeaderLength;
 			for (int i = 0; i < blockCount; i++)
 			{
 				int rawBlockSize = blocks[i].Length;
@@ -346,6 +346,7 @@ namespace EpicGames.Serialization
 				compressedBlocks.Add(actualCompressedBlock);
 				compressedContentLength += (ulong)encodedSize;
 			}
+			compressedContentLength += (uint)(sizeof(uint) * blockCount);
 
 			Hash blake3Hash = hasher.Finalize();
 			byte[] hashData = blake3Hash.AsSpan().Slice(0, 20).ToArray();

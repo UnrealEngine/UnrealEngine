@@ -7,6 +7,7 @@ using System.Net.Mime;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.AspNet;
+using EpicGames.Core;
 using EpicGames.Horde.Storage;
 using Jupiter.Common.Implementation;
 using Microsoft.Extensions.DependencyInjection;
@@ -94,7 +95,9 @@ public static class BlobServiceExtensions
 
 		await using Stream payloadStream = payload.GetStream();
 		// decompress the content and generate an identifier from it to verify the identifier we got
-		using IBufferedPayload bufferedPayload = await compressedBufferUtils.DecompressContentAsync(payloadStream, (ulong)payload.Length, cancellationToken);
+		(IBufferedPayload, IoHash) decompressResult = await compressedBufferUtils.DecompressContentAsync(payloadStream, (ulong)payload.Length, cancellationToken);
+		using IBufferedPayload bufferedPayload = decompressResult.Item1;
+		IoHash rawHash = decompressResult.Item2;
 		await using Stream decompressedStream = bufferedPayload.GetStream();
 
 		ContentId identifierDecompressedPayload;
@@ -113,6 +116,11 @@ public static class BlobServiceExtensions
 			identifierDecompressedPayload = ContentId.FromContentHash(blobHash);
 		}
 
+		ContentId rawHashCid = ContentId.FromIoHash(rawHash);
+		if (!identifierDecompressedPayload.Equals(rawHashCid))
+		{
+			throw new HashMismatchException(identifierDecompressedPayload, rawHashCid);
+		}
 		BlobId identifierCompressedPayload;
 		{
 			using TelemetrySpan _ = tracer.StartActiveSpan("web.hash").SetAttribute("operation.name", "web.hash");
@@ -185,5 +193,17 @@ public static class BlobServiceExtensions
 
 		// chunking could not have happened for a non compressed buffer so assume it is compressed
 		return (new BlobContents(ms, ms.Length), CustomMediaTypeNames.UnrealCompressedBuffer);
+	}
+}
+
+public class HashMismatchException : Exception
+{
+	public ContentHash SuppliedHash { get; }
+	public ContentHash ContentHash { get; }
+
+	public HashMismatchException(ContentHash suppliedHash, ContentHash contentHash) : base($"ID was not a hash of the content uploaded. Supplied hash was: {suppliedHash} but hash of content was {contentHash}")
+	{
+		SuppliedHash = suppliedHash;
+		ContentHash = contentHash;
 	}
 }

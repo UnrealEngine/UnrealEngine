@@ -1747,16 +1747,4 @@ namespace Jupiter.Controllers
 
 		public BucketId[] Buckets { get; set; }
 	}
-
-	public class HashMismatchException : Exception
-	{
-		public ContentHash SuppliedHash { get; }
-		public ContentHash ContentHash { get; }
-
-		public HashMismatchException(ContentHash suppliedHash, ContentHash contentHash) : base($"ID was not a hash of the content uploaded. Supplied hash was: {suppliedHash} but hash of content was {contentHash}")
-		{
-			SuppliedHash = suppliedHash;
-			ContentHash = contentHash;
-		}
-	}
 }
