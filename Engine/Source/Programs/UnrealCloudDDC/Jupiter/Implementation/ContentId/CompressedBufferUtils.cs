@@ -189,7 +189,7 @@ namespace Jupiter.Implementation
 			using BinaryReader br = new BinaryReader(sourceStream);
 			(CompressedBufferHeader header, uint[] compressedBlockSizes) = ExtractHeader(br);
 
-			if (streamSize < header.TotalCompressedSize)
+			if (streamSize != header.TotalCompressedSize)
 			{
 				throw new Exception($"Expected stream to be {header.TotalCompressedSize} but it was {streamSize}");
 			}

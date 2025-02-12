@@ -171,6 +171,21 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 		}
 
 		[TestMethod]
+		public async Task PutPayloadToLargeAsync()
+		{
+			byte[] texturePayload = await File.ReadAllBytesAsync($"ContentId/Payloads/7835c353d7dc67e8a0531c88fbc75ddfda10dee4");
+			BlobId uncompressedPayloadIdentifier = new BlobId("7835c353d7dc67e8a0531c88fbc75ddfda10dee4");
+
+			// add a extra 100 bytes of 0 at the end, this should fail
+			byte[] payload = new byte [texturePayload.Length + 100];
+			Array.Copy(texturePayload, 0, payload, 0, texturePayload.Length);
+			using ByteArrayContent content = new(payload);
+			content.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
+			HttpResponseMessage result = await Client!.PutAsync(new Uri($"api/v1/compressed-blobs/{TestNamespace}/{uncompressedPayloadIdentifier}", UriKind.Relative), content);
+			Assert.AreEqual(HttpStatusCode.InternalServerError, result.StatusCode);
+		}
+
+		[TestMethod]
 		public async Task PutGetComplexTextureAsync()
 		{
 			byte[] texturePayload = await File.ReadAllBytesAsync("ContentId/Payloads/UncompressedTexture_CAS_dea81b6c3b565bb5089695377c98ce0f1c13b0c3.udd");
