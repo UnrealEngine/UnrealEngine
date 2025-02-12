@@ -2084,6 +2084,8 @@ public:
 	 * @note These compile jobs are submitted async and it is up to client code to block on results if needed.
 	 */
 	ENGINE_API void CacheGivenTypes(EShaderPlatform ShaderPlatform, const TArray<const FVertexFactoryType*>& VFTypes, const TArray<const FShaderPipelineType*>& PipelineTypes, const TArray<const FShaderType*>& ShaderTypes);
+
+	void AppendCompileStateDebugInfo(FStringBuilderBase& OutDebugInfo) const;
 #endif
 
 	/**
@@ -3068,7 +3070,6 @@ public:
 	ENGINE_API virtual bool ShouldInlineShaderCode() const override { return false; }
 	ENGINE_API virtual bool IsUsingNewHLSLGenerator() const override;
 	ENGINE_API virtual bool CheckInValidStateForCompilation(FMaterialCompiler* Compiler) const override;
-	void AppendCompileStateDebugInfo(FStringBuilderBase& OutDebugInfo) const;
 #endif // WITH_EDITOR
 
 	ENGINE_API virtual FString GetFullPath() const override;

@@ -107,6 +107,7 @@
 #include "Editor.h"
 #endif
 #include "ShaderCodeLibrary.h"
+#include "String/ParseTokens.h"
 #include "Curves/CurveLinearColorAtlas.h"
 #include "Misc/ScopedSlowTask.h"
 
@@ -4692,12 +4693,19 @@ void UMaterial::GetShaderTypes(EShaderPlatform ShaderPlatform, const ITargetPlat
 
 void UMaterial::AppendCompileStateDebugInfo(FStringBuilderBase& OutDebugInfo) const
 {
-	for (auto Iter = CachedMaterialResourcesForCooking.CreateConstIterator(); Iter; ++Iter)
+	if (!CachedMaterialResourcesForCooking.IsEmpty())
 	{
-		for (const FMaterialResourceForCooking& Resource : Iter.Value())
+		for (auto Iter = CachedMaterialResourcesForCooking.CreateConstIterator(); Iter; ++Iter)
 		{
-			Resource.Resource->AppendCompileStateDebugInfo(OutDebugInfo);
+			for (const FMaterialResourceForCooking& Resource : Iter.Value())
+			{
+				Resource.Resource->AppendCompileStateDebugInfo(OutDebugInfo);
+			}
 		}
+	}
+	else
+	{
+		OutDebugInfo << "No resources created\n";
 	}
 }
 #endif // WITH_EDITOR
@@ -4807,8 +4815,21 @@ void UMaterial::BeginCacheForCookedPlatformData( const ITargetPlatform *TargetPl
 bool UMaterial::IsCachedCookedPlatformDataLoaded( const ITargetPlatform* TargetPlatform ) 
 {
 	LLM_SCOPE(ELLMTag::Materials);
-	const TArray<FMaterialResourceForCooking>* CachedMaterialResourcesForPlatform =
-		CachedMaterialResourcesForCooking.Find(TargetPlatform);
+	const TArray<FMaterialResourceForCooking>* CachedMaterialResourcesForPlatform = CachedMaterialResourcesForCooking.Find(TargetPlatform);
+
+	if (UE_LOG_ACTIVE(LogMaterial, VeryVerbose))
+	{
+		TStringBuilder<2048> CookStateInfo;
+		AppendCompileStateDebugInfo(CookStateInfo);
+		UE_LOG(LogMaterial, VeryVerbose, TEXT("Material [%s] Cook State:"), *GetName());
+
+		UE::String::ParseTokens(CookStateInfo.ToView(), TEXT('\n'),
+			[](FStringView Line)
+			{
+				UE_LOG(LogMaterial, VeryVerbose, TEXT("%.*s"), Line.Len(), Line.GetData());
+			}, UE::String::EParseTokensOptions::SkipEmpty);
+	}
+	
 
 	// this should always succeed if BeginCacheForCookedPlatformData is called first
 	if (CachedMaterialResourcesForPlatform != nullptr)

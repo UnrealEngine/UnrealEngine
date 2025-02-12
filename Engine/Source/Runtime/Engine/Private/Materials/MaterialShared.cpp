@@ -286,10 +286,9 @@ static FDelayedAutoRegisterHelper GBlockedMaterialDebugDelegateRegister(EDelayed
 		UE::Cook::FDelegates::PackageBlocked.AddLambda([](const UObject* Obj, FStringBuilderBase& OutDebugInfo)
 			{
 				const UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Obj);
-				const UMaterial* Material = MaterialInterface ? MaterialInterface->GetMaterial() : nullptr;
-				if (Material)
+				if (MaterialInterface)
 				{
-					Material->AppendCompileStateDebugInfo(OutDebugInfo);
+					MaterialInterface->AppendCompileStateDebugInfo(OutDebugInfo);
 				}
 			});
 	});
@@ -2263,16 +2262,26 @@ bool FMaterialResource::CheckInValidStateForCompilation(FMaterialCompiler* Compi
 	return Material && Material->CheckInValidStateForCompilation(Compiler);
 }
 
-void FMaterialResource::AppendCompileStateDebugInfo(FStringBuilderBase& OutDebugInfo) const
+void FMaterial::AppendCompileStateDebugInfo(FStringBuilderBase& OutDebugInfo) const
 {
 	check(IsInGameThread());
-	if (GetGameThreadCompilingShaderMapId() != 0u)
+
+	if (CacheShadersPending && !CacheShadersPending->IsReady())
+	{
+		OutDebugInfo << "Pending async DDC load\n";
+	}
+	else if (GetGameThreadCompilingShaderMapId() != 0u)
 	{
 		FMaterialShaderMap* CompilingShaderMap = FMaterialShaderMap::FindCompilingShaderMap(GetGameThreadCompilingShaderMapId());
 		if (CompilingShaderMap)
 		{
 			CompilingShaderMap->AppendCompileStateDebugInfo(OutDebugInfo);
 		}
+	}
+	else
+	{
+		FMaterialShaderMap* ShaderMap = GetGameThreadShaderMap();
+		OutDebugInfo << "Compilation not executing; shadermap is " << (!ShaderMap ? "null" : (ShaderMap->IsComplete(this, true) ? "complete" : "incomplete")) << "\n";
 	}
 }
 

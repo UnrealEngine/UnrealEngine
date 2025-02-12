@@ -65,6 +65,7 @@
 
 #if WITH_EDITOR
 #include "Cooker/CookDependency.h"
+#include "String/ParseTokens.h"
 #endif
 
 #if WITH_ODSC
@@ -2990,14 +2991,29 @@ void UMaterialInstance::BeginCacheForCookedPlatformData( const ITargetPlatform *
 bool UMaterialInstance::IsCachedCookedPlatformDataLoaded( const ITargetPlatform* TargetPlatform ) 
 {
 	LLM_SCOPE(ELLMTag::Materials);
-	const TArray<FMaterialResourceForCooking>* CachedMaterialResourcesForPlatform =
-		CachedMaterialResourcesForCooking.Find( TargetPlatform );
+
+	if (UE_LOG_ACTIVE(LogMaterial, VeryVerbose))
+	{
+		TStringBuilder<2048> CookStateInfo;
+		AppendCompileStateDebugInfo(CookStateInfo);
+		UE_LOG(LogMaterial, VeryVerbose, TEXT("MaterialInstance [%s] Cook State:"), *GetName());
+
+		UE::String::ParseTokens(CookStateInfo.ToView(), TEXT('\n'),
+			[](FStringView Line)
+			{
+				UE_LOG(LogMaterial, VeryVerbose, TEXT("%.*s"), Line.Len(), Line.GetData());
+			}, UE::String::EParseTokensOptions::SkipEmpty);
+	}
+
+	const TArray<FMaterialResourceForCooking>* CachedMaterialResourcesForPlatform = CachedMaterialResourcesForCooking.Find( TargetPlatform );
 	if ( CachedMaterialResourcesForPlatform != NULL )
 	{
 		for (const FMaterialResourceForCooking& MaterialResource : *CachedMaterialResourcesForPlatform)
 		{
 			if (MaterialResource.Resource->IsCompilationFinished() == false)
+			{
 				return false;
+			}
 		}
 
 		return true;
@@ -3035,6 +3051,35 @@ void UMaterialInstance::ClearAllCachedCookedPlatformData()
 	}
 	CachedMaterialResourcesForCooking.Empty();
 	FMaterial::DeferredDeleteArray(MaterialsToDelete);
+}
+
+void UMaterialInstance::AppendCompileStateDebugInfo(FStringBuilderBase& OutDebugInfo) const
+{
+	if (bHasStaticPermutationResource)
+	{
+		bool bAnyResources = false;
+		if (!CachedMaterialResourcesForCooking.IsEmpty())
+		{
+			for (auto Iter = CachedMaterialResourcesForCooking.CreateConstIterator(); Iter; ++Iter)
+			{
+				for (const FMaterialResourceForCooking& CookResource : Iter.Value())
+				{
+					bAnyResources = true;
+					CookResource.Resource->AppendCompileStateDebugInfo(OutDebugInfo);
+				}
+			}
+		}
+
+		if (!bAnyResources)
+		{
+			OutDebugInfo << "No resources created\n";
+		}
+	}
+	else
+	{
+		check(Parent);
+		Parent->AppendCompileStateDebugInfo(OutDebugInfo);
+	}
 }
 
 #endif
