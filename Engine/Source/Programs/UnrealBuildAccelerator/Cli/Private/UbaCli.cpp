@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "UbaApplication.h"
 #include "UbaCacheClient.h"
 #include "UbaCacheServer.h"
 #include "UbaClient.h"
 #include "UbaCompressedObjFileHeader.h"
+#include "UbaConfig.h"
 #include "UbaCoordinatorWrapper.h"
 #include "UbaFileAccessor.h"
 #include "UbaNetworkBackendTcp.h"
@@ -76,6 +78,7 @@ namespace uba
 		logger.Info(TC("   -quiet                  Does not output any logging in console except errors"));
 		logger.Info(TC("   -loop=<count>           Loop the commandline <count> number of times. Will exit when/if it fails"));
 		logger.Info(TC("   -workdir=<dir>          Working directory"));
+		logger.Info(TC("   -config=<file>          Config file that contains options for various systems"));
 		logger.Info(TC("   -vfs=<virtual>;<local>  Will convert virtual path to local under the hood. Can have multiple -vfs"));
 		logger.Info(TC("   -checkcas               Check so all cas entries are correct"));
 		logger.Info(TC("   -checkfiletable         Check so file table has correct cas stored"));
@@ -168,12 +171,14 @@ namespace uba
 		bool populateCache = false;
 		bool writeCacheSummary = false;
 		bool logToFile = false;
+		bool useHackVfs = false;
 		TString checkFileTable;
 		TString cacheFilterString;
 		TString cacheCommand;
 		TString testCompress;
 		TString testDecompress;
 		TString addCas;
+		TString configFile;
 
 		struct VfsEntry
 		{
@@ -236,6 +241,14 @@ namespace uba
 						return PrintHelp(TC("-workdir needs a value"));
 					if ((workDir.count = GetFullPathNameW(value.data, workDir.capacity, workDir.data, nullptr)) == 0)
 						return PrintHelp(StringBuffer<>().Appendf(TC("-workdir has invalid path %s"), value.data).data);
+				}
+				else if (name.Equals(TC("-config")))
+				{
+					if (value.IsEmpty())
+						return PrintHelp(TC("-config needs a value"));
+					if (!ExpandEnvironmentVariables(value, PrintHelp))
+						return false;
+					configFile = value.data;
 				}
 				else if (name.Equals(TC("-vfs")))
 				{
@@ -346,6 +359,10 @@ namespace uba
 				else if (name.Equals(TC("-summary")))
 				{
 					printSummary = true;
+				}
+				else if (name.Equals(TC("-hackvfs")))
+				{
+					useHackVfs = true;
 				}
 				else if (name.Equals(TC("-cache")))
 				{
@@ -473,7 +490,7 @@ namespace uba
 
 		auto addOption = [&](const tchar* name, const tchar* value) { StringBuffer<512> v(value); return parseOption(ToView(name), v); };(void)addOption;
 
-		if (false)
+		if (useHackVfs)
 		{
 	#if PLATFORM_WINDOWS
 			addOption(TC("-vfs"), TC("Z:/UEVFS/FortniteGame;E:\\dev\\fn\\FortniteGame"));
@@ -494,6 +511,10 @@ namespace uba
 
 		FilteredLogWriter logWriter(g_consoleLogWriter, quiet ? LogEntryType_Warning : LogEntryType_Detail);
 		LoggerWithWriter logger(logWriter, TC(""));
+
+		Config config;
+		if (!configFile.empty())
+			config.LoadFromFile(logger, configFile.c_str());
 
 		if constexpr (!IsArmBinary)
 			if (IsRunningArm())
@@ -640,6 +661,7 @@ namespace uba
 				return false;
 			if (testDecompress.empty())
 				return true;
+			logger.Info(TC("Compressing %s successful (Written to %s)"), testCompress.c_str(), dest.data);
 			exit = true;
 		}
 
@@ -695,6 +717,8 @@ namespace uba
 
 			if (!faDest.Close())
 				return false;
+
+			logger.Info(TC("Decompressing %s successful (Written to %s)"), testDecompress.c_str(), dest.data);
 			exit = true;
 		}
 
@@ -804,6 +828,8 @@ namespace uba
 
 		NetworkBackendTcp networkBackend(logWriter);
 		NetworkServerCreateInfo nsci(logWriter);
+		nsci.Apply(config);
+
 		//nsci.workerCount = 4;
 		bool ctorSuccess = true;
 		NetworkServer& networkServer = *new NetworkServer(ctorSuccess, nsci);
@@ -827,6 +853,7 @@ namespace uba
 		StorageServerCreateInfo storageInfo(networkServer, g_rootDir.data, logWriter);
 		storageInfo.casCapacityBytes = storageCapacity;
 		storageInfo.storeCompressed = storeCompressed;
+		storageInfo.Apply(config);
 		StorageServer& storageServer = *new StorageServer(storageInfo);
 		auto destroyStorage = MakeGuard([&]() { delete &storageServer; });
 
@@ -847,6 +874,8 @@ namespace uba
 		//info.remoteTraceEnabled = true;
 
 		info.deleteSessionsOlderThanSeconds = 1;
+		info.Apply(config);
+
 		SessionServer& sessionServer = *new SessionServer(info);
 		auto destroySession = MakeGuard([&]() { delete &sessionServer; });
 
@@ -1059,7 +1088,11 @@ namespace uba
 			info.writeToCache = populateCache;
 			Scheduler scheduler(info);
 
-			if (!scheduler.EnqueueFromFile(yamlFile))
+			if (!scheduler.EnqueueFromFile(yamlFile, [&](EnqueueProcessInfo& epi)
+				{
+					if (rootsHandle)
+						const_cast<ProcessStartInfo&>(epi.info).rootsHandle = rootsHandle;
+				}))
 				return false;
 
 			u32 queued, activeLocal, activeRemote, outFinished;

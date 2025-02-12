@@ -65,7 +65,7 @@ namespace uba
 
 		void GetStats(u32& outQueued, u32& outActiveLocal, u32& outActiveRemote, u32& outFinished);
 
-		bool EnqueueFromFile(const tchar* yamlFilename); // Enqueue actions from file. Example of format of file is at the end of this file
+		bool EnqueueFromFile(const tchar* yamlFilename, const Function<void(EnqueueProcessInfo&)>& enqueued = {}); // Enqueue actions from file. Example of format of file is at the end of this file
 
 		void SetProcessFinishedCallback(const Function<void(const ProcessHandle&)>& processFinished); // Set callback 
 

@@ -623,7 +623,7 @@ namespace uba
 		m_session.UpdateProgress(m_queuedProcesses + m_activeLocalProcesses + m_activeRemoteProcesses + m_finishedProcesses, m_finishedProcesses, 0);
 	}
 
-	bool Scheduler::EnqueueFromFile(const tchar* yamlFilename)
+	bool Scheduler::EnqueueFromFile(const tchar* yamlFilename, const Function<void(EnqueueProcessInfo&)>& enqueued)
 	{
 		auto& logger = m_session.GetLogger();
 
@@ -662,6 +662,8 @@ namespace uba
 				info.canDetour = allowDetour;
 				info.canExecuteRemotely = allowRemote;
 				info.weight = weight;
+				if (enqueued)
+					enqueued(info);
 				EnqueueProcess(info);
 				app.clear();
 				arg.clear();
