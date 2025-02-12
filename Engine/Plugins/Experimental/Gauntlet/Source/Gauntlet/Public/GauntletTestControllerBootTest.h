@@ -12,7 +12,7 @@ class GAUNTLET_API UGauntletTestControllerBootTest : public UGauntletTestControl
 
 protected:
 
-	virtual bool	IsBootProcessComplete()		const { return false; }
-	void			OnTick(float TimeDelta)		override;
+	virtual bool IsBootProcessComplete() const { return false; }
+	virtual void OnTick(float TimeDelta) override;
 };
 
