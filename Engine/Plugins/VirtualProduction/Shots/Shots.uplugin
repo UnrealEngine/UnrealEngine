@@ -32,6 +32,10 @@
 		{
 			"Name": "DirectoryPlaceholder",
 			"Enabled": true
+		},
+		{
+			"Name": "NamingTokens",
+			"Enabled": true
 		}
 	]
 }

@@ -13,6 +13,41 @@
 #include "Internationalization/Regex.h"
 #include "Misc/PackageName.h"
 
+TArray<FString> UNamingTokensEditorSubsystem::GetAllNamespaces() const
+{
+	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	const IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+
+	// Find all assets whose native parent class is UNamingTokens, and add their namespaces
+	TArray<FAssetData> NamingTokenAssets;
+	const TMultiMap<FName, FString> TagValues = { { FBlueprintTags::NativeParentClassPath, FObjectPropertyBase::GetExportPath(UNamingTokens::StaticClass()) } };
+	AssetRegistryModule.Get().GetAssetsByTagValues(TagValues, NamingTokenAssets);
+
+	TSet<FString> DiscoveredNamespaces;
+	for (const FAssetData& NamingTokenAssetData : NamingTokenAssets)
+	{
+		FString FoundNamespace;
+		NamingTokenAssetData.GetTagValue(UNamingTokens::GetNamespacePropertyName(), FoundNamespace);
+
+		DiscoveredNamespaces.Add(FoundNamespace);
+	}
+
+	// Find all native classes derived from UNamingTokens, and add their namespaces
+	TArray<UClass*> DerivedClasses;
+	GetDerivedClasses(UNamingTokens::StaticClass(), DerivedClasses);
+	for (const UClass* DerivedClass : DerivedClasses)
+	{
+		constexpr EClassFlags InvalidClassFlags = CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Abstract;
+		if (DerivedClass->IsNative() && !DerivedClass->HasAnyClassFlags(InvalidClassFlags))
+		{
+			FString Namepsace = DerivedClass->GetDefaultObject<UNamingTokens>()->GetNamespace();
+			DiscoveredNamespaces.Add(Namepsace);
+		}
+	}
+
+	return DiscoveredNamespaces.Array();
+}
+
 UNamingTokens* UNamingTokensEditorSubsystem::GetNamingTokens(const FString& InNamespace) const
 {
 	auto LoadNamingToken = [this, &InNamespace](const TSoftClassPtr<UNamingTokens>& InTokensClass) -> UNamingTokens*

@@ -128,6 +128,15 @@ const TArray<FNamingTokenData>& UNamingTokens::GetCustomTokens() const
 	return CustomTokens;
 }
 
+TArray<FNamingTokenData> UNamingTokens::GetAllTokens() const
+{
+	TArray<FNamingTokenData> AllTokens;
+	AllTokens.Reserve(DefaultTokens.Num() + CustomTokens.Num());
+	AllTokens.Append(DefaultTokens);
+	AllTokens.Append(CustomTokens);
+	return AllTokens;
+}
+
 FDateTime UNamingTokens::GetCurrentDateTime_Implementation() const
 {
 	return CurrentEvaluationData.CurrentDateTime;

@@ -85,6 +85,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
 	TArray<FString> GetGlobalNamespaces() const;
 
+	/** Retrieve all discovered namespaces. */
+	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
+	TArray<FString> GetAllNamespaces() const;
+
 	/** Locate all reference naming token namespaces from a given string. */
 	TSet<FString> GetNamingTokenNamespacesFromString(const FString& InTokenString, const FNamingTokenFilterArgs& InFilter = FNamingTokenFilterArgs()) const;
 	

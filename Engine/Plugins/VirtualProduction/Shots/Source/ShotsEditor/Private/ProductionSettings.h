@@ -30,6 +30,11 @@ struct FCinematicProduction
 public:
 	FCinematicProduction();
 
+	/** Unique ID of the production */
+	UPROPERTY(BlueprintReadOnly, Category = "Default", meta = (IgnoreForMemberInitializationTest))
+	FGuid ProductionID;
+
+	/** Production Name */
 	UPROPERTY(config, EditAnywhere, BlueprintReadOnly, Category = "Default")
 	FString ProductionName;
 
@@ -45,9 +50,9 @@ public:
 	UPROPERTY(config, EditAnywhere, BlueprintReadOnly, Category = "Default")
 	ESubsequencePriority SubsequencePriority = ESubsequencePriority::BottomUp;
 
-	/** Unique ID of the production */
-	UPROPERTY(meta=(IgnoreForMemberInitializationTest))
-	FGuid ProductionID;
+	/** List of Naming Token namespaces that should not be evaluated */
+	UPROPERTY(config, EditAnywhere, BlueprintReadOnly, Category = "Default")
+	TSet<FString> NamingTokenNamespaceDenyList;
 };
 
 /**
@@ -110,6 +115,12 @@ public:
 
 	/** Sets the SubsequencePriority of the production matching the input ID */
 	void SetSubsequencePriority(FGuid ProductionID, ESubsequencePriority Priority);
+
+	/** Adds a Naming Token namespace to the DenyList of the production matching the input ID */
+	void AddNamespaceToDenyList(FGuid ProductionID, const FString& Namespace);
+
+	/** Removes a Naming Token namespace from the DenyList of the production matching the input ID */
+	void RemoveNamespaceFromDenyList(FGuid ProductionID, const FString& Namespace);
 
 	/** Sets the DefaultDisplayRate of the active production */
 	void SetActiveDisplayRate(FFrameRate DisplayRate);

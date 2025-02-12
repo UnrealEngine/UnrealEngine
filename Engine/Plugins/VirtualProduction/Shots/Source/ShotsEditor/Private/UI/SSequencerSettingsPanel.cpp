@@ -90,7 +90,7 @@ void SSequencerSettingsPanel::Construct(const FArguments& InArgs)
 								// Title
 								+ SVerticalBox::Slot()
 								.AutoHeight()
-								.Padding(0.0f, 0.0f, 0.0f, 8.0f)
+								.Padding(0.0f, 0.0f, 0.0f, 4.0f)
 								[
 									SNew(STextBlock)
 										.Text(LOCTEXT("SequencerSettingsTitle", "Production Settings"))
@@ -100,7 +100,7 @@ void SSequencerSettingsPanel::Construct(const FArguments& InArgs)
 								// Heading
 								+ SVerticalBox::Slot()
 								.AutoHeight()
-								.Padding(0.0f, 0.0f, 0.0f, 8.0f)
+								.Padding(0.0f, 0.0f, 0.0f, 4.0f)
 								[
 									SNew(STextBlock)
 										.Text(LOCTEXT("SequencerSettingsHeading", "Sequencer Settings"))
@@ -110,7 +110,7 @@ void SSequencerSettingsPanel::Construct(const FArguments& InArgs)
 								// Info Text
 								+ SVerticalBox::Slot()
 								.AutoHeight()
-								.Padding(0.0f, 0.0f, 0.0f, 20.0f)
+								.Padding(0.0f, 0.0f, 0.0f, 16.0f)
 								[
 									SNew(STextBlock)
 										.Text(LOCTEXT("SequencerSettingsInfoText", "Configure basic settings that apply to all level sequences and shots."))

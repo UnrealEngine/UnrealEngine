@@ -35,7 +35,7 @@ FShotsEditorStyle::FShotsEditorStyle()
 	Set("Icons.Export", new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/ExportAll.svg")), Icon16x16));
 
 	// Fonts
-	Set("ProductionWizard.TitleFont", DEFAULT_FONT("Normal", 12));
+	Set("ProductionWizard.TitleFont", DEFAULT_FONT("Bold", 10));
 	Set("ProductionWizard.HeadingFont", DEFAULT_FONT("Bold", 14));
 
 	// Brushes

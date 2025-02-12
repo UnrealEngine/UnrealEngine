@@ -24,11 +24,13 @@ namespace UnrealBuildTool.Rules
 					"LevelSequenceEditor",
 					"MovieScene",
 					"MovieSceneTools",
+					"NamingTokens",
 					"Projects",
 					"Slate",
 					"SlateCore",
 					"SourceControl",
 					"TimeManagement",
+					"UnrealEd",
 					"WorkspaceMenuStructure"
 				}
 			);

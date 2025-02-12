@@ -50,6 +50,9 @@ public:
 	/** Retrieve the custom tokens. */
 	const TArray<FNamingTokenData>& GetCustomTokens() const;
 	
+	/** Retrieve all tokens. */
+	TArray<FNamingTokenData> GetAllTokens() const;
+
 	/** Retrieve the naming token's namespace. */
 	const FString& GetNamespace() const { return Namespace; }
 	/** The name of the namespace property. */

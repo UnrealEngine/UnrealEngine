@@ -44,7 +44,6 @@ private:
 
 	/** Functions for creating the panels for each of the production wizard's menu entries */
 	TSharedRef<SWidget> MakeRevisionControlPanel();
-	TSharedRef<SWidget> MakeNamingTokensPanel();
 	TSharedRef<SWidget> MakeAssetNamingPanel();
 	TSharedRef<SWidget> MakeFolderHierarchyPanel();
 

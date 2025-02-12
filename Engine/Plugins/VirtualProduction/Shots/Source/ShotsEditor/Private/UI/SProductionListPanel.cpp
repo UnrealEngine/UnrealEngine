@@ -43,7 +43,7 @@ void SProductionListPanel::Construct(const FArguments& InArgs)
 						// Title
 						+ SVerticalBox::Slot()
 						.AutoHeight()
-						.Padding(0.0f, 0.0f, 0.0f, 8.0f)
+						.Padding(0.0f, 0.0f, 0.0f, 4.0f)
 						[
 							SNew(STextBlock)
 								.Text(LOCTEXT("ProductionsTitle", "User Setup"))
@@ -53,7 +53,7 @@ void SProductionListPanel::Construct(const FArguments& InArgs)
 						// Heading
 						+ SVerticalBox::Slot()
 						.AutoHeight()
-						.Padding(0.0f, 0.0f, 0.0f, 8.0f)
+						.Padding(0.0f, 0.0f, 0.0f, 4.0f)
 						[
 							SNew(STextBlock)
 								.Text(LOCTEXT("ProductionsHeading", "Productions"))
@@ -63,7 +63,7 @@ void SProductionListPanel::Construct(const FArguments& InArgs)
 						// Info Text
 						+ SVerticalBox::Slot()
 						.AutoHeight()
-						.Padding(0.0f, 0.0f, 0.0f, 20.0f)
+						.Padding(0.0f, 0.0f, 0.0f, 16.0f)
 						[
 							SNew(STextBlock)
 								.Text(LOCTEXT("ProductionsInfoText", "You can use this Unreal project for multiple shows, and assign different settings for each show.\n"

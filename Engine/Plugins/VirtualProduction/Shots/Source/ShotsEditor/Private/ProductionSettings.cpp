@@ -428,6 +428,26 @@ void UProductionSettings::SetSubsequencePriority(FGuid ProductionID, ESubsequenc
 	}
 }
 
+void UProductionSettings::AddNamespaceToDenyList(FGuid ProductionID, const FString& Namespace)
+{
+	FCinematicProduction* Production = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
+	if (Production)
+	{
+		Production->NamingTokenNamespaceDenyList.Add(Namespace);
+		TryUpdateDefaultConfigFile();
+	}
+}
+
+void UProductionSettings::RemoveNamespaceFromDenyList(FGuid ProductionID, const FString& Namespace)
+{
+	FCinematicProduction* Production = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
+	if (Production)
+	{
+		Production->NamingTokenNamespaceDenyList.Remove(Namespace);
+		TryUpdateDefaultConfigFile();
+	}
+}
+
 void UProductionSettings::SetActiveDisplayRate(FFrameRate DisplayRate)
 {
 	if (ActiveProduction)
