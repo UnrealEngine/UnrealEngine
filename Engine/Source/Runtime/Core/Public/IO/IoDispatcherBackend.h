@@ -45,6 +45,12 @@ public:
 		return bCancelled;
 	}
 
+	/** Returns whether the request failed. */
+	bool IsFailed() const
+	{
+		return bFailed;
+	}
+
 	/** Mark the request as failed. */
 	void SetFailed()
 	{
