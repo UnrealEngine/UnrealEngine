@@ -521,6 +521,11 @@ namespace uba
 		UnorderedMap<StringKey, CasKey> normalizedCasKeys;
 		UnorderedMap<u32, bool> isCasKeyMatchCache;
 
+		#if UBA_TRACE_FETCH_CACHE
+		u64 storeTime = 0;
+		auto addStoreKeyHint = [&]() { tws.AddHint(AsView(TC("StoreCasKey")), GetTime() - storeTime); storeTime = 0; };
+		#endif
+
 		auto IsCasKeyMatch = [&](bool& outIsMatch, u32 casKeyOffset, u32 entryIndex, bool useLookup)
 			{
 				outIsMatch = false;
@@ -553,6 +558,7 @@ namespace uba
 					auto insres2 = normalizedCasKeys.try_emplace(ToStringKeyNoCheck(path.data, path.count));
 					if (insres2.second)
 					{
+						UBA_TRACE_FETCH_HINT_SCOPE("NormalizeAndHash")
 						TimerScope ts(cacheStats.normalizeFile);
 						localCasKey = rootPaths.NormalizeAndHashFile(m_logger, path.data);
 						if (localCasKey != CasKeyZero)
@@ -575,7 +581,17 @@ namespace uba
 						PreparseDirectory(fileNameKey, path);
 
 					bool fileIsCompressed = IsFileCompressed(info, path, false);
+
+					#if UBA_TRACE_FETCH_CACHE
+					u64 t = GetTime();
+					#endif
+
 					m_storage.StoreCasKey(localCasKey, fileNameKey, path.data, CasKeyZero, fileIsCompressed);
+
+					#if UBA_TRACE_FETCH_CACHE
+					storeTime += GetTime() - t;
+					#endif
+
 					UBA_ASSERT(localCasKey == CasKeyZero || IsCompressed(localCasKey));
 				}
 
@@ -653,6 +669,10 @@ namespace uba
 				range.begin = 0;
 				range.end = 0;
 			}
+
+			#if UBA_TRACE_FETCH_CACHE
+			addStoreKeyHint();
+			#endif
 		}
 
 		// Read entries
@@ -710,6 +730,10 @@ namespace uba
 					if (!isMatch)
 						continue;
 				}
+
+				#if UBA_TRACE_FETCH_CACHE
+				addStoreKeyHint();
+				#endif
 
 				if (!m_useCacheHit)
 					return false;
@@ -1467,16 +1491,29 @@ namespace uba
 		dirHasher.Update(path.data, path.count);
 		StringKey pathKey = ToStringKey(dirHasher);
 
-		SCOPED_WRITE_LOCK(m_directoryPreparserLock, preparserLock);
-		auto insres = m_directoryPreparser.try_emplace(pathKey);
-		PreparedDir& dir = insres.first->second;
-		preparserLock.Leave();
+		PreparedDir* dir = nullptr;
+		#if !PLATFORM_WINDOWS
+		{
+			SCOPED_READ_LOCK(m_directoryPreparserLock, preparserLock);
+			auto findIt = m_directoryPreparser.find(pathKey);
+			if (findIt != m_directoryPreparser.end())
+				dir = &findIt->second;
+		}
+		#endif
 
-		SCOPED_WRITE_LOCK(dir.lock, preparserLock2);
-		if (dir.done)
+		if (!dir)
+		{
+			SCOPED_WRITE_LOCK(m_directoryPreparserLock, preparserLock);
+			dir = &m_directoryPreparser.try_emplace(pathKey).first->second;
+		}
+
+		if (dir->done)
 			return;
 
-		dir.done = true;
+		SCOPED_WRITE_LOCK(dir->lock, lock);
+		if (dir->done)
+			return;
+		dir->done = true;
 
 		// It is likely this folder has already been handled by session if this file is verified
 		if (m_storage.IsFileVerified(fileNameKey))

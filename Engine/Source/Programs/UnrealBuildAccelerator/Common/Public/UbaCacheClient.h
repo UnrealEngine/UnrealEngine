@@ -114,7 +114,7 @@ namespace uba
 		ReaderWriterLock m_sendOneAtTheTimeLock;
 
 		ReaderWriterLock m_directoryPreparserLock;
-		struct PreparedDir { ReaderWriterLock lock; bool done = false; };
+		struct PreparedDir { ReaderWriterLock lock; Atomic<bool> done; };
 		UnorderedMap<StringKey, PreparedDir> m_directoryPreparser;
 
 		CacheClient(const CacheClient&) = delete;

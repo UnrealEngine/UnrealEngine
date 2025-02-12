@@ -2004,6 +2004,18 @@ namespace uba
 	bool StorageImpl::StoreCasKey(CasKey& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKeyOverride, bool fileIsCompressed)
 	{
 		FileEntry& fileEntry = GetOrCreateFileEntry(fileNameKey);
+
+		#if !PLATFORM_WINDOWS
+		{
+			SCOPED_READ_LOCK(fileEntry.lock, entryLock);
+			if (fileEntry.verified)
+			{
+				out = fileEntry.casKey;
+				return true;
+			}
+		}
+		#endif
+
 		SCOPED_WRITE_LOCK(fileEntry.lock, entryLock);
 	
 		if (fileEntry.verified)

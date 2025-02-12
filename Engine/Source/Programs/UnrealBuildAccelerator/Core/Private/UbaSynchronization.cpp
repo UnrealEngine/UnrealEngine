@@ -3,10 +3,12 @@
 #include "UbaSynchronization.h"
 #include "UbaPlatform.h"
 #include "UbaStringBuffer.h"
+#include <shared_mutex>
+
+#define UBA_USE_SHARED_MUTEX 0
 
 namespace uba
 {
-
 	CriticalSection::CriticalSection()
 	{
 		#if PLATFORM_WINDOWS
@@ -64,6 +66,10 @@ namespace uba
 		static_assert(sizeof(data) >= sizeof(SRWLOCK));
 		static_assert(alignof(SRWLOCK) == alignof(ReaderWriterLock));
 		InitializeSRWLock((SRWLOCK*)&data);
+		#elif UBA_USE_SHARED_MUTEX
+		static_assert(alignof(std::shared_mutex) == alignof(ReaderWriterLock));
+		static_assert(sizeof(data) >= sizeof(std::shared_mutex));
+		new (data) std::shared_mutex();
 		#else
 		static_assert(alignof(pthread_rwlock_t) == alignof(ReaderWriterLock));
 		static_assert(sizeof(data) >= sizeof(pthread_rwlock_t));
@@ -81,6 +87,8 @@ namespace uba
 		else
 			UBA_ASSERT(false);
 		#endif
+		#elif UBA_USE_SHARED_MUTEX
+		((std::shared_mutex*)data)->~shared_mutex();
 		#else
 		int res = pthread_rwlock_destroy((pthread_rwlock_t*)data);(void)res;
 		UBA_ASSERTF(res == 0, TC("pthread_rwlock_destroy failed: %i"), res);
@@ -91,6 +99,8 @@ namespace uba
 	{
 		#if PLATFORM_WINDOWS
 		AcquireSRWLockShared((SRWLOCK*)&data);
+		#elif UBA_USE_SHARED_MUTEX
+		((std::shared_mutex*)data)->lock_shared();
 		#else
 		pthread_rwlock_rdlock((pthread_rwlock_t*)data);
 		#endif
@@ -100,6 +110,8 @@ namespace uba
 	{
 		#if PLATFORM_WINDOWS
 		ReleaseSRWLockShared((SRWLOCK*)&data);
+		#elif UBA_USE_SHARED_MUTEX
+		((std::shared_mutex*)data)->unlock_shared();
 		#else
 		pthread_rwlock_unlock((pthread_rwlock_t*)data);
 		#endif
@@ -109,6 +121,8 @@ namespace uba
 	{
 		#if PLATFORM_WINDOWS
 		AcquireSRWLockExclusive((SRWLOCK*)&data);
+		#elif UBA_USE_SHARED_MUTEX
+		((std::shared_mutex*)data)->lock();
 		#else
 		pthread_rwlock_wrlock((pthread_rwlock_t*)data);
 		#endif
@@ -118,6 +132,8 @@ namespace uba
 	{
 		#if PLATFORM_WINDOWS
 		return TryAcquireSRWLockExclusive((SRWLOCK*)&data) != 0;
+		#elif UBA_USE_SHARED_MUTEX
+		return ((std::shared_mutex*)data)->try_lock();
 		#else
 		return pthread_rwlock_trywrlock((pthread_rwlock_t*)data) == 0;
 		#endif
@@ -127,6 +143,8 @@ namespace uba
 	{
 		#if PLATFORM_WINDOWS
 		ReleaseSRWLockExclusive((SRWLOCK*)&data);
+		#elif UBA_USE_SHARED_MUTEX
+		((std::shared_mutex*)data)->unlock();
 		#else
 		pthread_rwlock_unlock((pthread_rwlock_t*)data);
 		#endif
