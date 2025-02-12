@@ -4,11 +4,11 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
-#include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionExternalCodeBase.h"
 #include "MaterialExpressionPreSkinnedPosition.generated.h"
 
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
-class UMaterialExpressionPreSkinnedPosition : public UMaterialExpression
+class UMaterialExpressionPreSkinnedPosition : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_UCLASS_BODY()
 

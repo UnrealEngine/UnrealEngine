@@ -641,6 +641,7 @@ public class DeploymentContext //: ProjectParams
 			"gameusersettings.ini",
 			"hardware.ini",
 			"input.ini",
+			"materialexpressions.ini",
 			"scalability.ini",
 			"runtimeoptions.ini",
 			"installbundle.ini"
@@ -657,7 +658,6 @@ public class DeploymentContext //: ProjectParams
 			"editorsettings.ini",
 			"editorusersettings.ini",
 			"lightmass.ini",
-			"materialexpressions.ini",
 			"pakfilerules.ini",
 			"sourcecontrolsettings.ini"
 		};

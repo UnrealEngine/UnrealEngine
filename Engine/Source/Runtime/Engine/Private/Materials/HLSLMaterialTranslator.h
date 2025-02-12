@@ -801,6 +801,10 @@ protected:
 		return AddCodeChunkInner(Type, EDerivativeStatus::NotValid, true, Format, Args...);
 	}
 
+	// Constructs a code chunk that comes from an external HLSL function. Its return type and function implementation is data-driven and defined in BaseEditor.ini.
+	int32 AddExternalCodeChunk(const FName& InExternalCodeIdentifier);
+	int32 AddExternalCodeChunk(const FMaterialExternalCodeDeclaration& InExternalCode);
+
 	int32 AddUniformExpressionInner(uint64 Hash, FMaterialUniformExpression* UniformExpression, EMaterialValueType Type, const TCHAR* FormattedCode);
 
 	// AddUniformExpression - Adds an input to the Code array and returns its index.
@@ -1129,6 +1133,8 @@ protected:
 	virtual bool GetStaticBoolValue(int32 BoolIndex, bool& bSucceeded) override;
 
 	virtual int32 StaticTerrainLayerWeight(FName ParameterName, int32 Default, bool bTextureArray = false) override;
+
+	virtual int32 ExternalCode(const FMaterialExternalCodeDeclaration& InExternalCode) override;
 
 	virtual int32 FontSignedDistanceData() override;
 

@@ -97,6 +97,7 @@
 #include "Materials/MaterialExpressionDivide.h"
 #include "Materials/MaterialExpressionDotProduct.h"
 #include "Materials/MaterialExpressionDynamicParameter.h"
+#include "Materials/MaterialExpressionExternalCodeBase.h"
 #include "Materials/MaterialExpressionCloudLayer.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
 #include "Materials/MaterialExpressionEyeAdaptation.h"
@@ -294,6 +295,7 @@
 #include "Materials/MaterialExpressionSparseVolumeTextureObject.h"
 #include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
 #include "Materials/MaterialExpressionIsFirstPerson.h"
+#include "Materials/MaterialExternalCodeRegistry.h"
 #include "EditorSupportDelegates.h"
 #if WITH_EDITOR
 #include "MaterialGraph/MaterialGraphNode_Comment.h"
@@ -3793,11 +3795,6 @@ void UMaterialExpressionMeshPaintTextureCoordinateIndex::GetExpressionToolTip(TA
 	ConvertToMultilineToolTip(TEXT("Get the Mesh Paint Texture UV coordinate index."), 40, OutToolTip);
 }
 
-int32 UMaterialExpressionMeshPaintTextureCoordinateIndex::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	return Compiler->MeshPaintTextureCoordinateIndex();
-}
-
 #endif // WITH_EDITOR
 
 UMaterialExpressionMeshPaintTextureObject::UMaterialExpressionMeshPaintTextureObject(const FObjectInitializer& ObjectInitializer)
@@ -3806,6 +3803,19 @@ UMaterialExpressionMeshPaintTextureObject::UMaterialExpressionMeshPaintTextureOb
 	Outputs.Reset();
 	Outputs.Add(FExpressionOutput(TEXT("")));
 }
+
+#if WITH_EDITOR
+
+int32 UMaterialExpressionExternalCodeBase::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	if (const FMaterialExternalCodeDeclaration* ExternalCode = MaterialExternalCodeRegistry::Get().FindExternalCode(ExternalCodeIdentifier))
+	{
+		return Compiler->ExternalCode(*ExternalCode);
+	}
+	return Compiler->Errorf(TEXT("Missing external code declaration for '%s'"), *ExternalCodeIdentifier.ToString());
+}
+
+#endif
 
 #if WITH_EDITOR
 
@@ -3822,11 +3832,6 @@ void UMaterialExpressionMeshPaintTextureObject::GetExpressionToolTip(TArray<FStr
 uint32 UMaterialExpressionMeshPaintTextureObject::GetOutputType(int32 OutputIndex)
 {
 	return MCT_Texture2D;
-}
-
-int32 UMaterialExpressionMeshPaintTextureObject::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	return Compiler->MeshPaintTextureDescriptor();
 }
 
 #endif // WITH_EDITOR
@@ -9831,8 +9836,7 @@ int32 UMaterialExpressionFontSignedDistance::Compile(class FMaterialCompiler* Co
 	{
 		return Compiler->Errorf(TEXT("Font Signed Distance node is only compatible with UI materials"));
 	}
-
-	return Compiler->FontSignedDistanceData();
+	return Super::Compile(Compiler, OutputIndex);
 }
 
 void UMaterialExpressionFontSignedDistance::GetCaption(TArray<FString>& OutCaptions) const
@@ -10112,11 +10116,6 @@ void UMaterialExpressionParticleSubUVProperties::GetCaption(TArray<FString>& Out
 //	MaterialExpressionParticleMacroUV
 //
 #if WITH_EDITOR
-int32 UMaterialExpressionParticleMacroUV::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	return Compiler->ParticleMacroUV();
-}
-
 void UMaterialExpressionParticleMacroUV::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("Particle MacroUV"));
@@ -10217,11 +10216,6 @@ void UMaterialExpressionViewSize::GetCaption(TArray<FString>& OutCaptions) const
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR
-int32 UMaterialExpressionIsOrthographic::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	return Compiler->IsOrthographic();
-}
-
 void UMaterialExpressionIsOrthographic::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("IsOrthographic"));
@@ -21519,7 +21513,7 @@ int32 UMaterialExpressionPreSkinnedPosition::Compile(class FMaterialCompiler* Co
 		return Compiler->Errorf(TEXT("Pre-skinned position is only available in the vertex shader, pass through custom interpolators if needed."));
 	}
 
-	return Compiler->PreSkinnedPosition();
+	return Super::Compile(Compiler, OutputIndex);
 }
 
 void UMaterialExpressionPreSkinnedPosition::GetCaption(TArray<FString>& OutCaptions) const
@@ -21559,11 +21553,6 @@ UMaterialExpressionPreSkinnedNormal::UMaterialExpressionPreSkinnedNormal(const F
 }
 
 #if WITH_EDITOR
-int32 UMaterialExpressionPreSkinnedNormal::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	return Compiler->PreSkinnedNormal();
-}
-
 void UMaterialExpressionPreSkinnedNormal::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("Pre-Skinned Local Normal"));
