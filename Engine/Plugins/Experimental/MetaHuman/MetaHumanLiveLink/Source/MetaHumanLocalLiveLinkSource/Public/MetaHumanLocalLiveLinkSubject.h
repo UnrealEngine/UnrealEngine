@@ -60,6 +60,7 @@ private:
 	TWeakObjectPtr<UMetaHumanLocalLiveLinkSubjectSettings> Settings;
 
 	bool bStopTask = false;
+	bool bPipelineCompleted = true;
 
 	/** Processing pipeline support */
 	bool bIsFirstFrame = false;

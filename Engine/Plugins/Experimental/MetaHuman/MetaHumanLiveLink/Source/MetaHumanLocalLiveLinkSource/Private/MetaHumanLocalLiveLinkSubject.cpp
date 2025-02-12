@@ -54,6 +54,7 @@ uint32 FMetaHumanLocalLiveLinkSubject::Run()
 //	PipelineRunParameters.SetVerbosity(ELogVerbosity::VeryVerbose); // uncomment for full logging
 
 	bIsFirstFrame = true;
+	bPipelineCompleted = false;
 	Pipeline.Run(PipelineRunParameters);
 
 	UE_LOG(LogMetaHumanLocalLiveLinkSubject, Display, TEXT("Finished"));
@@ -64,6 +65,7 @@ uint32 FMetaHumanLocalLiveLinkSubject::Run()
 void FMetaHumanLocalLiveLinkSubject::Stop()
 {
 	bStopTask = true;
+	bPipelineCompleted = true;
 
 	Pipeline.Cancel();
 }
@@ -126,6 +128,8 @@ void FMetaHumanLocalLiveLinkSubject::FrameComplete(TSharedPtr<UE::MetaHuman::Pip
 
 void FMetaHumanLocalLiveLinkSubject::ProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
 {
+	bPipelineCompleted = true;
+
 	ProcessCompletePipelineData = InPipelineData;
 
 	AsyncTask(ENamedThreads::GameThread, [SettingsCopy = Settings, InPipelineData]() {
@@ -210,10 +214,10 @@ bool FMetaHumanLocalLiveLinkSubject::PushFrameData(const TArray<float>& InRawCon
 
 bool FMetaHumanLocalLiveLinkSubject::IsRunning() const 
 { 
-	return !bStopTask; 
+	return !bPipelineCompleted;
 }
 
 const bool* FMetaHumanLocalLiveLinkSubject::GetIsRunningPtr() const 
 { 
-	return &bStopTask; 
+	return &bPipelineCompleted;
 }
