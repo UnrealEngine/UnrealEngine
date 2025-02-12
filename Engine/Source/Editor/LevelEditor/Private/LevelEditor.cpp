@@ -1859,6 +1859,27 @@ void FLevelEditorModule::BindGlobalLevelEditorCommands()
 		FCanExecuteAction(),
 		FIsActionChecked::CreateStatic(&FLevelEditorActionCallbacks::IsInvertRightMouseDollyYAxisChecked));
 
+	ActionList.MapAction(
+		Commands.AllowArcballRotation,
+		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::ToggleAllowArcballRotation),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateStatic(&FLevelEditorActionCallbacks::IsAllowArcballRotationChecked)
+	);
+
+	ActionList.MapAction(
+		Commands.AllowScreenspaceRotation,
+		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::ToggleAllowScreenspaceRotation),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateStatic(&FLevelEditorActionCallbacks::IsAllowScreenspaceRotationChecked)
+	);
+
+	ActionList.MapAction(
+		Commands.EnableViewportHoverFeedback,
+		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::ToggleEnableViewportHoverFeedback),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateStatic(&FLevelEditorActionCallbacks::IsEnableViewportHoverFeedbackChecked)
+	);
+
 	const TArray<FPreviewPlatformMenuItem>& MenuItems = FDataDrivenPlatformInfoRegistry::GetAllPreviewPlatformMenuItems();
 	// We need one extra slot for the Disable Preview option
 	check(MenuItems.Num() == Commands.PreviewPlatformOverrides.Num());

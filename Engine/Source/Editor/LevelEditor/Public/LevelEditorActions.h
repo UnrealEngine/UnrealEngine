@@ -665,6 +665,9 @@ public:
 
 	TSharedPtr< FUICommandInfo > FixupGroupActor;
 
+	TSharedPtr<FUICommandInfo> AllowArcballRotation;
+	TSharedPtr<FUICommandInfo> AllowScreenspaceRotation;
+	TSharedPtr<FUICommandInfo> EnableViewportHoverFeedback;
 	/**
 	 * Controls
 	 */
@@ -885,6 +888,15 @@ public:
 	static void GeometryCollection_SelectNone();
 	static void GeometryCollection_SelectInverseGeometry();
 	static bool GeometryCollection_IsChecked();
+
+	static void ToggleAllowArcballRotation();
+	static bool IsAllowArcballRotationChecked();
+
+	static void ToggleAllowScreenspaceRotation();
+	static bool IsAllowScreenspaceRotationChecked();
+
+	static void ToggleEnableViewportHoverFeedback();
+	static bool IsEnableViewportHoverFeedbackChecked();
 
 	static void TogglePreviewSelectedCameras(const TWeakPtr<SLevelViewport>& InLevelViewportWeak = {});
 	static bool IsPreviewSelectedCamerasChecked();

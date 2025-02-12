@@ -2959,6 +2959,9 @@ void ExtendTransformSubmenu(FName InTransformSubmenuName)
 		FToolMenuSection& GizmoSection = Submenu->FindOrAddSection("Gizmo", LOCTEXT("GizmoLabel", "Gizmo"));
 		FToolMenuEntry& ShowTransformGizmoEntry = GizmoSection.AddMenuEntry(FLevelEditorCommands::Get().ShowTransformWidget);
 		ShowTransformGizmoEntry.InsertPosition.Position = EToolMenuInsertType::First;
+
+		GizmoSection.AddMenuEntry(FLevelEditorCommands::Get().AllowArcballRotation);
+		GizmoSection.AddMenuEntry(FLevelEditorCommands::Get().AllowScreenspaceRotation);
 	}
 
 	// Selection
@@ -2969,6 +2972,7 @@ void ExtendTransformSubmenu(FName InTransformSubmenuName)
 		SelectionSection.AddMenuEntry(FLevelEditorCommands::Get().StrictBoxSelect);
 		SelectionSection.AddMenuEntry(FLevelEditorCommands::Get().TransparentBoxSelect);
 		SelectionSection.AddMenuEntry(FLevelEditorCommands::Get().ShowSelectionSubcomponents);
+		SelectionSection.AddMenuEntry(FLevelEditorCommands::Get().EnableViewportHoverFeedback);
 	}
 }
 
