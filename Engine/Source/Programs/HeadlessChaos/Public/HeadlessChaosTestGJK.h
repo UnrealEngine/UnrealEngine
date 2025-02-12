@@ -43,4 +43,6 @@ namespace ChaosTest {
 	void GJKCapsuleConvexInitialOverlapSweep();
 
 	void GJKLargeDistanceCapsuleSweep();
+
+	void GJKConvexCapsule();
 }

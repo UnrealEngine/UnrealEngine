@@ -245,6 +245,7 @@ TEST(GJK, GJKRaycastTests) {
 	ChaosTest::GJKBoxCapsuleSweep();
 	ChaosTest::GJKBoxBoxSweep();
 	ChaosTest::GJKCapsuleConvexInitialOverlapSweep();
+	ChaosTest::GJKConvexCapsule();
 	SUCCEED();
 }
 

@@ -318,6 +318,7 @@ bool VectorInitializeEPA(TArray<VectorRegister4Float>& VertsA, TArray<VectorRegi
 
 FORCEINLINE_DEBUGGABLE void VectorEPAComputeVisibilityBorder(TEPAWorkingArray<VectorTEPAEntry>& Entries, int32 EntryIdx, const VectorRegister4Float& W, TEPAWorkingArray<FEPAFloodEntry>& OutBorderEdges, TEPAWorkingArray<FEPAFloodEntry>& ToVisitStack)
 {
+	constexpr VectorRegister4Float Eps = MakeVectorRegisterFloatConstant(1.e-4f, 1.e-4f, 1.e-4f, 1.e-4f);
 	{
 		VectorTEPAEntry& Entry = Entries[EntryIdx];
 		for (int i = 0; i < 3; ++i)
@@ -335,8 +336,7 @@ FORCEINLINE_DEBUGGABLE void VectorEPAComputeVisibilityBorder(TEPAWorkingArray<Ve
 		VectorTEPAEntry& Entry = Entries[FloodEntry.EntryIdx];
 		if (!Entry.bObsolete)
 		{
-			
-			if (VectorMaskBits(VectorCompareGT(VectorZero(), Entry.DistanceToPlane(W))))
+			if (VectorMaskBits(VectorCompareLE(Entry.DistanceToPlane(W), Eps)))
 			{
 				//W can't see this triangle so mark the edge as a border
 				OutBorderEdges.Add(FloodEntry);
