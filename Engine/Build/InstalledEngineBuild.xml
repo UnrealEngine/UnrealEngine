@@ -96,6 +96,9 @@
 	<Option	Name="AllowParallelExecutor" Restrict="true|false" DefaultValue="false" Description="Allow the use of UAT's ParallelExecutor when compiling"/>
 	<Property Name="bAllowParallelExecutor" Value="$(AllowParallelExecutor)" />
 
+	<!-- Option to include source code docs in the resulting installed engine build -->
+	<Option Name="IncludeDocs" Restrict="true|false" DefaultValue="true" Description="Include the source code docs in the resulting installed engine build"/>
+
 	<!-- The local output directory -->
 	<Property Name="LocalInstalledDir" Value="$(BuiltDirectory)/Windows"/>
 	<Property Name="LocalInstalledDirMac" Value="$(BuiltDirectory)/Mac"/>
@@ -186,9 +189,6 @@
 	<Property Name="CRCEDefines" Value=" -define:CRC_DEFAULT_URL=\&quot;$(CrashReporterDevURL)\&quot; -define:CRC_DEFAULT_COMPANY_NAME=\&quot;$(CrashReporterDevCompanyName)\&quot; -OverrideBuildEnvironment" If="'$(CrashReporterDevURL)' != ''" />
 
 	<Property Name="MacArchitectureArg" Value="-architecture=arm64+x64" />
-
-	<!-- Option to include source code docs in the resulting installed engine build -->
-	<Option Name="IncludeDocs" Restrict="true|false" DefaultValue="true" Description="Include the source code docs in the resulting installed engine build"/>
 
 	<!-- Base editor and tools for compile on Windows -->
 	<Agent Name="Editor Win64" Type="Win64_Licensee">
