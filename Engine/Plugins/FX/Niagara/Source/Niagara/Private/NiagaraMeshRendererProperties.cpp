@@ -90,27 +90,46 @@ public:
 		}
 	}
 
+#if RHI_RAYTRACING
 	virtual void GetRayTraceLODModelData(FLODModelData& OutLODModelData, int32 LODLevel) const override
 	{
-		GetLODModelData(OutLODModelData, LODLevel);
-		if (OutLODModelData.LODIndex == INDEX_NONE)
+		LODLevel = FMath::Max(MinLOD, LODLevel);
+
+		if (RenderData->RayTracingProxy != nullptr)
 		{
-			return;
-		}
+			FStaticMeshRayTracingProxyLODArray& RayTracingLODs = RenderData->RayTracingProxy->LODs;
 
-		const FStaticMeshLODResources& LODResources = RenderData->LODResources[OutLODModelData.LODIndex];
-		OutLODModelData.RayTracingGeometry = LODResources.RayTracingGeometry;
+			const int32 NumLODs = RayTracingLODs.Num();
+			const int32 RayTracingMinLOD = RenderData->RayTracingProxy->bUsingRenderingLODs ? RenderData->GetCurrentFirstLODIdx(LODLevel) : 0;
 
-		if (FStaticMeshRayTracingProxy* RayTracingProxy = RenderData->RayTracingProxy)
-		{
-			const int32 RayTracingLOD = RayTracingProxy->bUsingRenderingLODs ? OutLODModelData.LODIndex : 0;
-
-			if (RayTracingProxy->LODs.IsValidIndex(RayTracingLOD))
+			for (int32 LODIndex = RayTracingMinLOD; LODIndex < NumLODs; ++LODIndex)
 			{
-				OutLODModelData.RayTracingGeometry = RayTracingProxy->LODs[RayTracingLOD].RayTracingGeometry;
+				const FStaticMeshRayTracingProxyLOD& RayTracingLOD = RayTracingLODs[LODIndex];
+				const FRayTracingGeometry& RayTracingGeometry = *RayTracingLOD.RayTracingGeometry;
+
+				if (RayTracingGeometry.IsValid() && !RayTracingGeometry.IsEvicted() && !RayTracingGeometry.HasPendingBuildRequest())
+				{
+					OutLODModelData.LODIndex = LODIndex;
+					OutLODModelData.RayTracingGeometry = &RayTracingGeometry;
+					OutLODModelData.NumVertices = RayTracingLOD.VertexBuffers->StaticMeshVertexBuffer.GetNumVertices();
+					OutLODModelData.NumIndices = RayTracingLOD.IndexBuffer->GetNumIndices();
+					OutLODModelData.Sections = *RayTracingLOD.Sections;
+					OutLODModelData.IndexBuffer = RayTracingLOD.IndexBuffer;
+					OutLODModelData.VertexFactoryUserData = RenderData->RayTracingProxy->LODVertexFactories->IsValidIndex(OutLODModelData.LODIndex) ? (*RenderData->RayTracingProxy->LODVertexFactories)[OutLODModelData.LODIndex].VertexFactory.GetUniformBuffer() : nullptr;
+
+					return;
+				}
 			}
 		}
+		else
+		{
+#if DO_CHECK
+			const UStaticMesh* StaticMesh = WeakStaticMesh.Get();
+			check(!IsRayTracingAllowed() || StaticMesh == nullptr || !StaticMesh->bSupportRayTracing);
+#endif
+		}
 	}
+#endif
 
 	virtual FIntVector2 GetLODRange() const override
 	{
