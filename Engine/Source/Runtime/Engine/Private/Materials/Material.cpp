@@ -2268,6 +2268,23 @@ bool UMaterial::GetMaterialLayers(FMaterialLayersFunctions& OutLayers, TMicRecur
 	return false;
 }
 
+#if WITH_EDITORONLY_DATA
+void UMaterial::SyncLayersRuntimeGraphCache(FMaterialLayersFunctions* OverrideLayers)
+{
+	if(UMaterialEditorOnlyData* EditorOnly = GetEditorOnlyData())
+	{
+		for (UMaterialExpression* Expression : EditorOnly->ExpressionCollection.Expressions)
+		{
+			if (UMaterialExpressionMaterialAttributeLayers* LayersExpression = Cast<UMaterialExpressionMaterialAttributeLayers>(Expression))
+			{
+				LayersExpression->OverrideLayerGraph(OverrideLayers);
+				return;
+			}
+		}
+	}
+}
+#endif
+
 bool UMaterial::GetRefractionSettings(float& OutBiasValue) const
 {
 	OutBiasValue = RefractionDepthBias;

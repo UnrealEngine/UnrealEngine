@@ -16787,9 +16787,6 @@ void FMaterialLayersFunctions::Validate(const FMaterialLayersFunctionsRuntimeDat
 	}
 }
 
-
-
-
 FLayerNodeId FMaterialLayersFunctions::GetNodeParent(FLayerNodeId InNodeId) const
 {
 	FLayerNode* Node = Tree.GetNode(InNodeId);

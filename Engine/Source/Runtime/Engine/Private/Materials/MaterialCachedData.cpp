@@ -605,7 +605,7 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 				MaterialLayers = Layers.GetRuntime();
 				EditorOnlyData->MaterialLayers = Layers.EditorOnly;
 				FMaterialLayersFunctions::Validate(MaterialLayers, EditorOnlyData->MaterialLayers);
-				LayersExpression->RebuildLayerGraph(false);
+				LayersExpression->OverrideLayerGraph(&Layers);
 			}
 		}
 		else if (UMaterialExpressionMaterialFunctionCall* FunctionCall = Cast<UMaterialExpressionMaterialFunctionCall>(Expression))

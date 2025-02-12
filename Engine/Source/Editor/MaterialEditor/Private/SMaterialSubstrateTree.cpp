@@ -1336,26 +1336,31 @@ void SMaterialSubstrateTree::RecursiveCreateWidgets(FRecursiveCreateWidgetsConte
 			}
 			else if(Substrate::IsMaterialLayeringSupportEnabled())
 			{
-				UMaterialInterface* MaterialInterface = MaterialEditorInstance->GetMaterialInterface();
-				const FMaterialResource* MaterialResource = MaterialInterface->GetMaterialResource(ERHIFeatureLevel::SM6);
-				const FMaterialLayersFunctions* LayersFunctions = MaterialResource->GetMaterialLayers();
-				TSharedPtr<FMaterialLayersFunctionsRuntimeGraphCache> LayerTreeCache = LayersFunctions->RuntimeGraphCache;
-				if (LayerTreeCache)
+				if(UMaterialInterface* MaterialInterface = MaterialEditorInstance->GetMaterialInterface())
 				{
-					UMaterialExpressionMaterialFunctionCall* Call = LayerTreeCache->NodeMaterialGraphExpressions[InNodeId];
-					if (Call && Call->MaterialFunction)
+					FMaterialLayersFunctions LayersFunctions;
+					if(MaterialInterface->GetMaterialLayers(LayersFunctions))
 					{
-						if (MaterialEditorInstance->StoredLayerPreviews[Payload.Layer] == nullptr)
+						MaterialInterface->SyncLayersRuntimeGraphCache(&LayersFunctions);
+						if (TSharedPtr<FMaterialLayersFunctionsRuntimeGraphCache> LayerTreeCache = LayersFunctions.RuntimeGraphCache)
 						{
-							MaterialEditorInstance->StoredLayerPreviews[Payload.Layer] = (NewObject<UMaterialInstanceConstant>(MaterialEditorInstance, NAME_None));
-						}
+							UMaterialExpressionMaterialFunctionCall* Call = LayerTreeCache->NodeMaterialGraphExpressions[InNodeId];
+							if (Call && Call->MaterialFunction)
+							{
+								if (MaterialEditorInstance->StoredLayerPreviews[Payload.Layer] == nullptr)
+								{
+									MaterialEditorInstance->StoredLayerPreviews[Payload.Layer] = (NewObject<UMaterialInstanceConstant>(MaterialEditorInstance, NAME_None));
+								}
 
-						UMaterial* PreviewMaterial = LayersFunctions->GetRuntimeNodePreviewMaterial(InNodeId);
+								UMaterial* PreviewMaterial = LayersFunctions.GetRuntimeNodePreviewMaterial(InNodeId);
 
-						if (MaterialEditorInstance->StoredLayerPreviews[Payload.Layer] && MaterialEditorInstance->StoredLayerPreviews[Payload.Layer]->Parent != PreviewMaterial)
-						{
-							MaterialEditorInstance->StoredLayerPreviews[Payload.Layer]->SetParentEditorOnly(PreviewMaterial);
+								if (MaterialEditorInstance->StoredLayerPreviews[Payload.Layer] && MaterialEditorInstance->StoredLayerPreviews[Payload.Layer]->Parent != PreviewMaterial)
+								{
+									MaterialEditorInstance->StoredLayerPreviews[Payload.Layer]->SetParentEditorOnly(PreviewMaterial);
+								}
+							}
 						}
+						MaterialInterface->SyncLayersRuntimeGraphCache(nullptr);
 					}
 				}
 			}
@@ -1405,7 +1410,17 @@ void SMaterialSubstrateTree::CreateGroupsWidget()
 	check(MaterialEditorInstance);
 	if (MaterialEditorInstance->IsA<UMaterialEditorInstanceConstant>())
 	{
-		MaterialEditorInstance->RegenerateArrays();
+		FMaterialLayersFunctions LayersFunctions;
+		UMaterialInterface* MaterialInterface = MaterialEditorInstance->GetMaterialInterface();
+		if (MaterialInterface && MaterialInterface->GetMaterialLayers(LayersFunctions))
+		{
+			MaterialInterface->SyncLayersRuntimeGraphCache(&LayersFunctions);
+		}
+		MaterialEditorInstance->RegenerateArrays();		
+		if (MaterialInterface)
+		{
+			MaterialInterface->SyncLayersRuntimeGraphCache(nullptr);
+		}
 	}
 	
 	TArray<FUnsortedParamData> NonLayerProperties; // NonLayerProperties.Empty();
