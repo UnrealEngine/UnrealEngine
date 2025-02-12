@@ -389,7 +389,7 @@ void UDisplayClusterConfigurationCluster::GetObjectsToExport(TArray<UObject*>& O
 void UDisplayClusterConfigurationData_Base::Serialize(FArchive& Ar)
 {
 #if WITH_EDITOR
-	if (Ar.IsSaving())
+	if (Ar.IsSaving() && !Ar.IsTransacting())
 	{
 		/*
 		 * We need to set everything to public so it can be saved & referenced properly with the object.
