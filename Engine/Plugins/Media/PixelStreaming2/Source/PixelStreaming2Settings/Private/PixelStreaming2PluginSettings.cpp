@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PixelStreaming2PluginSettings.h"
+
 #include "Logging.h"
 #include "Misc/CommandLine.h"
 #include "UObject/ReflectedTypeAccessors.h"
@@ -140,6 +141,7 @@ static const TSet<TPair<FString, FString>> GetCmdArg = {
 	{ "PixelStreaming2.SignalingKeepAliveInterval", "SignalingKeepAliveInterval" },
 	{ "PixelStreaming2.UseMediaCapture", "UseMediaCapture" },
 	{ "PixelStreaming2.ID", "DefaultStreamerID" },
+	{ "PixelStreaming2.DefaultStreamerType", "DefaultStreamerType" },
 	{ "PixelStreaming2.ConnectionURL", "ConnectionURL" },
 	{ "PixelStreaming2.CaptureUseFence", "CaptureUseFence" },
 	{ "PixelStreaming2.Encoder.Codec", "Codec" },
@@ -266,6 +268,12 @@ TAutoConsoleVariable<FString> UPixelStreaming2PluginSettings::CVarDefaultStreame
 	TEXT("PixelStreaming2.ID"),
 	TEXT("DefaultStreamer"),
 	TEXT("Default Streamer ID to be used when not specified elsewhere."),
+	ECVF_Default);
+
+TAutoConsoleVariable<FString> UPixelStreaming2PluginSettings::CVarDefaultStreamerType(
+	TEXT("PixelStreaming2.DefaultStreamerType"),
+	TEXT("DefaultRtc"),
+	TEXT("Default Streamer Type to be used when not specified elsewhere."),
 	ECVF_Default);
 
 TAutoConsoleVariable<FString> UPixelStreaming2PluginSettings::CVarConnectionURL(

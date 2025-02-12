@@ -4,6 +4,8 @@
 
 #include "PixelStreaming2PluginSettings.h"
 #include "PixelStreaming2Delegates.h"
+#include "Engine/GameEngine.h"
+#include "Engine/GameViewportClient.h"
 #include "EpicRtcWebsocket.h"
 #include "EpicRtcWebsocketFactory.h"
 #include "TextureResource.h"
@@ -26,6 +28,8 @@
 #include "CoreGlobals.h"
 #include "UtilsString.h"
 #include "UtilsCodecs.h"
+#include "VideoProducerBackBuffer.h"
+#include "VideoProducerMediaCapture.h"
 
 namespace UE::PixelStreaming2
 {
@@ -1635,6 +1639,37 @@ namespace UE::PixelStreaming2
 
 	TSharedPtr<IPixelStreaming2Streamer> FRTCStreamerFactory::CreateNewStreamer(const FString& StreamerId)
 	{
-		return MakeShared<FEpicRtcStreamer>(StreamerId, Conference);
+		TSharedPtr<IPixelStreaming2Streamer> NewStreamer = MakeShared<FEpicRtcStreamer>(StreamerId, Conference);
+
+		// default to the scene viewport if we have a game engine
+		if (UGameEngine* GameEngine = Cast<UGameEngine>(GEngine))
+		{
+			TSharedPtr<SWindow>						 TargetWindow = GameEngine->GameViewport->GetWindow();
+			TSharedPtr<IPixelStreaming2InputHandler> InputHandler = NewStreamer->GetInputHandler().Pin();
+			if (TargetWindow.IsValid() && InputHandler.IsValid())
+			{
+				InputHandler->SetTargetWindow(TargetWindow);
+			}
+			else
+			{
+				UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Cannot set target window - target window is not valid."));
+			}
+		}
+
+		// If the user hasn't specified a connection url on the command line or in the ini, don't set
+		// the video producer in order to not tax their GPU unnecessarily
+		if (!UPixelStreaming2PluginSettings::CVarConnectionURL.GetValueOnAnyThread().IsEmpty())
+		{
+			if (UPixelStreaming2PluginSettings::CVarUseMediaCapture.GetValueOnAnyThread())
+			{
+				NewStreamer->SetVideoProducer(FVideoProducerMediaCapture::CreateActiveViewportCapture());
+			}
+			else
+			{
+				NewStreamer->SetVideoProducer(FVideoProducerBackBuffer::Create());
+			}
+		}
+
+		return NewStreamer;
 	}
 } // namespace UE::PixelStreaming2

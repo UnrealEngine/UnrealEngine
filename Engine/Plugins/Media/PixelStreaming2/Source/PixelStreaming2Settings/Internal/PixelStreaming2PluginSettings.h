@@ -137,6 +137,13 @@ public:
 		))
 	FString DefaultStreamerID = TEXT("DefaultStreamer");
 
+	static TAutoConsoleVariable<FString> CVarDefaultStreamerType;
+	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
+		DisplayName = "Default Streamer Type",
+		ToolTip = "Default Streamer Type to be used when not specified elsewhere. This value should match a type registered by an IPixelStreaming2StreamerFactory"
+		))
+	FString DefaultStreamerType = TEXT("DefaultRtc");
+
 	static TAutoConsoleVariable<FString> CVarConnectionURL;
 	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
 		DisplayName = "Default Connection URL",

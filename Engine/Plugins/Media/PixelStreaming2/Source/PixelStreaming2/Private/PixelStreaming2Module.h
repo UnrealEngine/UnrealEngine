@@ -49,6 +49,8 @@ namespace UE::PixelStreaming2
 		void RegisterCustomHandlers(TSharedPtr<IPixelStreaming2Streamer> Streamer);
 		void HandleUIInteraction(FMemoryReader Ar);
 
+		void InitDefaultStreamer();
+
 	private:
 		bool		bModuleReady = false;
 		FReadyEvent ReadyEvent;
@@ -57,6 +59,8 @@ namespace UE::PixelStreaming2
 
 		// FPixelStreamingThread must exist before any AudioTask and AudioMixingCapturer(Which contains a audio task) to ensure it is destroyed last
 		TSharedPtr<class FPixelStreamingThread> PixelStreamingThread;
+
+		TSharedPtr<IPixelStreaming2Streamer> DefaultStreamer;
 
 		TThreadSafeMap<FString, TWeakPtr<IPixelStreaming2Streamer>> Streamers;
 

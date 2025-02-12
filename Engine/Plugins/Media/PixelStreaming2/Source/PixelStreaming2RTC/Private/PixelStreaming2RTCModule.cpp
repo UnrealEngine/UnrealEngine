@@ -150,16 +150,6 @@ namespace UE::PixelStreaming2
 			// Ensure we have ImageWrapper loaded, used in Freezeframes
 			verify(FModuleManager::Get().LoadModule(FName("ImageWrapper")));
 
-			// We don't want to start immediately streaming in editor
-			if (!GIsEditor)
-			{
-				InitDefaultStreamer();
-				if (DefaultStreamer)
-				{
-					DefaultStreamer->StartStreaming();
-				}
-			}
-
 			bModuleReady = true;
 			ReadyEvent.Broadcast(*this);
 		});
@@ -168,27 +158,6 @@ namespace UE::PixelStreaming2
 
 		// Call these to initialize their singletons
 		FStats::Get();
-
-		// Extra Initialisations post loading console commands
-		IConsoleManager::Get().RegisterConsoleCommand(
-			TEXT("PixelStreaming.StartStreaming"),
-			TEXT("Start all streaming sessions"),
-			FConsoleCommandDelegate::CreateLambda([DefaultStreamer = this->DefaultStreamer]() {
-				if (DefaultStreamer)
-				{
-					DefaultStreamer->StartStreaming();
-				}
-			}));
-
-		IConsoleManager::Get().RegisterConsoleCommand(
-			TEXT("PixelStreaming.StopStreaming"),
-			TEXT("End any existing streaming sessions."),
-			FConsoleCommandDelegate::CreateLambda([DefaultStreamer = this->DefaultStreamer]() {
-				if (DefaultStreamer)
-				{
-					DefaultStreamer->StopStreaming();
-				}
-			}));
 
 		if (UPixelStreaming2PluginSettings::FDelegates* Delegates = UPixelStreaming2PluginSettings::Delegates())
 		{
@@ -236,11 +205,6 @@ namespace UE::PixelStreaming2
 		{
 			return;
 		}
-
-		// We explicitly call release on streamer so WebRTC gets shutdown before our module is deleted
-		// additionally the streamer does a bunch of delegate calls and unbinds which seem to have issues
-		// when called during engine destruction rather than here.
-		DefaultStreamer.Reset();
 
 		AudioMixingCapturer.Reset();
 
@@ -297,51 +261,6 @@ namespace UE::PixelStreaming2
 		}
 
 		return AudioMixingCapturer;
-	}
-
-	void FPixelStreaming2RTCModule::InitDefaultStreamer()
-	{
-		IPixelStreaming2Module& CoreModule = IPixelStreaming2Module::Get();
-
-		FString ConnectionURL = CoreModule.GetDefaultConnectionURL();
-		FURL	URL(nullptr, *ConnectionURL, TRAVEL_Absolute);
-		if (URL.Protocol != TEXT("ws") && URL.Protocol != TEXT("wss"))
-		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Log, "PixelStreaming2RTC early out due to protocol not matching ws or wss");
-		}
-
-		UE_LOGFMT(LogPixelStreaming2RTC, Log, "PixelStreaming2 streamer ID: {0}", CoreModule.GetDefaultStreamerID());
-
-		DefaultStreamer = CoreModule.CreateStreamer(CoreModule.GetDefaultStreamerID(), StreamerFactory->GetStreamType());
-
-		// default to the scene viewport if we have a game engine
-		if (UGameEngine* GameEngine = Cast<UGameEngine>(GEngine))
-		{
-			TSharedPtr<SWindow>						 TargetWindow = GameEngine->GameViewport->GetWindow();
-			TSharedPtr<IPixelStreaming2InputHandler> InputHandler = DefaultStreamer->GetInputHandler().Pin();
-			if (TargetWindow.IsValid() && InputHandler.IsValid())
-			{
-				InputHandler->SetTargetWindow(TargetWindow);
-			}
-			else
-			{
-				UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Cannot set target window - target window is not valid."));
-			}
-		}
-
-		if (!DefaultStreamer->GetConnectionURL().IsEmpty())
-		{
-			// The user has specified a URL on the command line meaning their intention is to start streaming immediately
-			// in that case, set up the video input for them (as long as we're not in editor)
-			if (UPixelStreaming2PluginSettings::CVarUseMediaCapture.GetValueOnAnyThread())
-			{
-				DefaultStreamer->SetVideoProducer(FVideoProducerMediaCapture::CreateActiveViewportCapture());
-			}
-			else
-			{
-				DefaultStreamer->SetVideoProducer(FVideoProducerBackBuffer::Create());
-			}
-		}
 	}
 
 	FString FPixelStreaming2RTCModule::GetFieldTrials()

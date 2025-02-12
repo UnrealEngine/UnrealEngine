@@ -55,6 +55,26 @@ namespace UE::PixelStreaming2
 		// Initialize PixelStreaming thread. Handles tasks like audio pushing and conference ticking
 		PixelStreamingThread = MakeShared<FPixelStreamingThread>();
 
+		// Extra Initialisations post loading console commands
+		IConsoleManager::Get().RegisterConsoleCommand(
+			TEXT("PixelStreaming.StartStreaming"),
+			TEXT("Start all streaming sessions"),
+			FConsoleCommandDelegate::CreateLambda([DefaultStreamer = this->DefaultStreamer]() {
+				if (DefaultStreamer)
+				{
+					DefaultStreamer->StartStreaming();
+				}
+			}));
+		IConsoleManager::Get().RegisterConsoleCommand(
+			TEXT("PixelStreaming.StopStreaming"),
+			TEXT("End any existing streaming sessions."),
+			FConsoleCommandDelegate::CreateLambda([DefaultStreamer = this->DefaultStreamer]() {
+				if (DefaultStreamer)
+				{
+					DefaultStreamer->StopStreaming();
+				}
+			}));
+
 		FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddLambda([this]() {
 			if (!IsPlatformSupported())
 			{
@@ -97,6 +117,20 @@ namespace UE::PixelStreaming2
 
 			bModuleReady = true;
 			ReadyEvent.Broadcast(*this);
+
+			// This is called after the ready event is broadcast so that other modules have a chance to initialize
+			// themselves before streamer creation
+			if (!GIsEditor)
+			{
+				// We don't want to create the default streamer when using the editor
+				InitDefaultStreamer();
+
+				// The user has specified a URL on the command line or ini meaning their intention is to start streaming immediately
+				if (!DefaultStreamer->GetConnectionURL().IsEmpty())
+				{
+					DefaultStreamer->StartStreaming();
+				}
+			}
 		});
 	}
 
@@ -110,6 +144,8 @@ namespace UE::PixelStreaming2
 		// We explicitly call release on streamer so WebRTC gets shutdown before our module is deleted
 		// additionally the streamer does a bunch of delegate calls and unbinds which seem to have issues
 		// when called during engine destruction rather than here.
+		DefaultStreamer.Reset();
+
 		Streamers.Empty();
 
 		// Reset thread must be called before tasks to ensure it does not attempt to run any partially destroyed tasks from the AudioMixingCapturer
@@ -358,6 +394,11 @@ namespace UE::PixelStreaming2
 		}
 	}
 
+	void FPixelStreaming2Module::InitDefaultStreamer()
+	{
+		UE_LOGFMT(LogPixelStreaming2, Log, "Initializing default streamer. ID: [{0}], Type: [{1}]", GetDefaultStreamerID(), UPixelStreaming2PluginSettings::CVarDefaultStreamerType.GetValueOnAnyThread());
+		DefaultStreamer = CreateStreamer(GetDefaultStreamerID(), UPixelStreaming2PluginSettings::CVarDefaultStreamerType.GetValueOnAnyThread());
+	}
 } // namespace UE::PixelStreaming2
 
 IMPLEMENT_MODULE(UE::PixelStreaming2::FPixelStreaming2Module, PixelStreaming2)

@@ -44,9 +44,6 @@ namespace UE::PixelStreaming2
 		void ShutdownModule() override;
 		// End IModuleInterface
 
-		// Own methods
-		void InitDefaultStreamer();
-
 		FString GetFieldTrials();
 		bool	InitializeEpicRtc();
 
@@ -57,8 +54,6 @@ namespace UE::PixelStreaming2
 
 		FReadyEvent		ReadyEvent;
 		FDelegateHandle LogStatsHandle;
-
-		TSharedPtr<IPixelStreaming2Streamer> DefaultStreamer;
 
 	private:
 		TSharedPtr<class FEpicRtcAudioCapturer>	 AudioMixingCapturer;
