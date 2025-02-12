@@ -100,11 +100,11 @@ void SAssetSearchBox::Construct( const FArguments& InArgs )
 				(
 				SNew(SBorder)
 				.BorderImage(FAppStyle::GetBrush("Menu.Background"))
-				.Padding( FMargin(2) )
+				.Padding( FMargin(2.f) )
 				[
 					SNew(SBox)
-					.MinDesiredWidth(175)	// to enforce some minimum width, ideally we define the minimum, not a fixed width
-					.HeightOverride(250)	// avoids flickering, ideally this would be adaptive to the content without flickering
+					.MinDesiredWidth(175.f)	// to enforce some minimum width, ideally we define the minimum, not a fixed width
+					.HeightOverride(250.f)	// avoids flickering, ideally this would be adaptive to the content without flickering
 					[
 						SAssignNew(SuggestionListView, SListView< TSharedPtr<FSuggestionListEntry> >)
 						.ListItemsSource(&Suggestions)

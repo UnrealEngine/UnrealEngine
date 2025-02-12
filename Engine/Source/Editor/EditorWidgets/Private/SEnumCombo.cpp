@@ -42,7 +42,7 @@ void SEnumComboBox::Construct(const FArguments& InArgs, const UEnum* InEnum)
 		for (int32 i = 0; i < Enum->NumEnums() - 1; i++)
 		{
 			// Note: SEnumComboBox API prior to bitflags only supports 32 bit values, truncating the value here to keep the old API.
-			const int32 Value = Enum->GetValueByIndex(i);
+			const int32 Value = static_cast<int32>(Enum->GetValueByIndex(i));
 			EnumValueSubset.Add(Value);
 		}
 	}
@@ -94,7 +94,7 @@ void SEnumComboBox::Construct(const FArguments& InArgs, const UEnum* InEnum)
 			const int32 Index = Enum->GetIndexByValue(Value);
 			if (Enum->HasMetaData(TEXT("Hidden"), Index) == false)
 			{
-				VisibleEnums.Emplace(Index, Enum->GetValueByIndex(Index), Enum->GetDisplayNameTextByIndex(Index), Enum->GetToolTipTextByIndex(Index));
+				VisibleEnums.Emplace(Index, static_cast<int32>(Enum->GetValueByIndex(Index)), Enum->GetDisplayNameTextByIndex(Index), Enum->GetToolTipTextByIndex(Index));
 			}
 		}
 	}

@@ -4,8 +4,11 @@ using UnrealBuildTool;
 
 public class EditorStyle : ModuleRules
 {
-    public EditorStyle(ReadOnlyTargetRules Target) : base(Target)
+	public EditorStyle(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// Enable truncation warnings in this module
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
+
 		if (!Target.bCompileAgainstEditor)
 		{
 			throw new BuildException("Unable to instantiate EditorStyle module for non-editor targets.");

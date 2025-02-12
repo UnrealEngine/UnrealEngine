@@ -60,11 +60,11 @@ void STextPropertyEditableStringTableReference::Construct(const FArguments& InAr
 	TSharedRef<SHorizontalBox> HorizontalBox = SNew(SHorizontalBox);
 
 	HorizontalBox->AddSlot()
-		.Padding(0)
+		.Padding(0.f)
 		[
 			SAssignNew(StringTableOptionsCombo, SComboButton)
 			.ComboButtonStyle(&InArgs._ComboStyle->ComboButtonStyle)
-			.ContentPadding(FMargin(4.0, 2.0))
+			.ContentPadding(FMargin(4.0f, 2.0f))
 			.OnGetMenuContent(this, &STextPropertyEditableStringTableReference::OnGetStringTableComboOptions)
 			.OnComboBoxOpened(this, &STextPropertyEditableStringTableReference::UpdateStringTableComboOptions)
 			.CollapseMenuOnParentFocus(true)
@@ -78,11 +78,11 @@ void STextPropertyEditableStringTableReference::Construct(const FArguments& InAr
 		];
 
 	HorizontalBox->AddSlot()
-		.Padding(10, 0)
+		.Padding(10.f, 0.f)
 		[
 			SAssignNew(StringTableKeysCombo, SComboButton)
 			.ComboButtonStyle(&InArgs._ComboStyle->ComboButtonStyle)
-			.ContentPadding(FMargin(4.0, 2.0))
+			.ContentPadding(FMargin(4.0f, 2.0f))
 			.IsEnabled(this, &STextPropertyEditableStringTableReference::IsUnlinkEnabled)
 			.OnGetMenuContent(this, &STextPropertyEditableStringTableReference::OnGetStringTableKeyOptions)
 			.OnComboBoxOpened(this, &STextPropertyEditableStringTableReference::UpdateStringTableKeyOptions)
@@ -105,12 +105,12 @@ void STextPropertyEditableStringTableReference::Construct(const FArguments& InAr
 				SNew(SBox)
 				.HAlign(HAlign_Center)
 				.VAlign(VAlign_Center)
-				.HeightOverride(22)
-				.WidthOverride(22)
+				.HeightOverride(22.f)
+				.WidthOverride(22.f)
 				[
 					SNew(SButton)
 					.ButtonStyle(InArgs._ButtonStyle)
-					.ContentPadding(0)
+					.ContentPadding(0.f)
 					.ToolTipText(LOCTEXT("UnlinkStringTable", "Unlink"))
 					.IsEnabled(this, &STextPropertyEditableStringTableReference::IsUnlinkEnabled)
 					.OnClicked(this, &STextPropertyEditableStringTableReference::OnUnlinkClicked)
@@ -166,7 +166,7 @@ TSharedRef<SWidget> STextPropertyEditableStringTableReference::OnGetStringTableC
 			.WidgetIndex_Lambda([this]() { return StringTableComboOptions.IsEmpty() ? 0 : 1; })
 
 				+SWidgetSwitcher::Slot() // Appears when there are no string tables with keys
-				.Padding(12)
+				.Padding(12.f)
 				[
 					SNew(STextBlock).Text(LOCTEXT("EmptyStringTableList", "No string tables available"))
 				]
@@ -174,14 +174,14 @@ TSharedRef<SWidget> STextPropertyEditableStringTableReference::OnGetStringTableC
 				+SWidgetSwitcher::Slot() // Appears when there's a string table with at least a key
 				[
 					SNew(SBox)
-					.Padding(4)
-					.WidthOverride(280)
-					.MaxDesiredHeight(600)
+					.Padding(4.f)
+					.WidthOverride(280.f)
+					.MaxDesiredHeight(600.f)
 					[
 						SNew(SVerticalBox)
 						+SVerticalBox::Slot()
 						.FillHeight(1.f)
-						.Padding(0, 5, 0, 0)
+						.Padding(0.f, 5.f, 0.f, 0.f)
 						[
 							SAssignNew(StringTableOptionsList, SListView<TSharedPtr<FAvailableStringTable>>)
 							.ListItemsSource(&StringTableComboOptions)
@@ -213,9 +213,9 @@ TSharedRef<SWidget> STextPropertyEditableStringTableReference::OnGetStringTableK
 		.Padding(ComboButtonStyle.MenuBorderPadding)
 		[
 			SNew(SBox)
-			.Padding(4)
-			.WidthOverride(280)
-			.MaxDesiredHeight(600)
+			.Padding(4.f)
+			.WidthOverride(280.f)
+			.MaxDesiredHeight(600.f)
 			[
 				SNew(SVerticalBox)
 				+SVerticalBox::Slot()
@@ -226,7 +226,7 @@ TSharedRef<SWidget> STextPropertyEditableStringTableReference::OnGetStringTableK
 				]
 				+SVerticalBox::Slot()
 				.FillHeight(1.f)
-				.Padding(0, 5, 0, 0)
+				.Padding(0.f, 5.f, 0.f, 0.f)
 				[
 					SAssignNew(StringTableKeysList, SListView<TSharedPtr<FString>>)
 					.ListItemsSource(&KeyComboOptions)
@@ -617,12 +617,12 @@ public:
 			[
 				SNew(SBorder)
 				.BorderImage(FAppStyle::Get().GetBrush("DetailsView.GridLine"))
-				.Padding(FMargin(0, 0, 0, 1))
+				.Padding(FMargin(0.f, 0.f, 0.f, 1.f))
 				[
 					SNew(SBorder)
 					.BorderImage(FAppStyle::Get().GetBrush("DetailsView.CategoryTop"))
 					.BorderBackgroundColor(FSlateColor(FLinearColor::White))
-					.Padding(FMargin(12, 8, 0, 8))
+					.Padding(FMargin(12.f, 8.f, 0.f, 8.f))
 					.VAlign(VAlign_Center)
 					[
 						SNew(STextBlock)
@@ -647,12 +647,12 @@ public:
 					[
 						SNew(SBorder)
 						.BorderImage(FAppStyle::Get().GetBrush("DetailsView.GridLine"))
-						.Padding(FMargin(0, 0, 0, 1))
+						.Padding(FMargin(0.f, 0.f, 0.f, 1.f))
 						[
 							SNew(SBorder)
 							.BorderImage(FAppStyle::Get().GetBrush("DetailsView.CategoryMiddle"))
 							.BorderBackgroundColor(this, &STextPropertyEditableOptionRow::GetBackgroundColor)
-							.Padding(FMargin(20, 3.5, 0, 3.5))
+							.Padding(FMargin(20.f, 3.5f, 0.f, 3.5f))
 							.HAlign(HAlign_Left)
 							.VAlign(VAlign_Center)
 							[
@@ -668,12 +668,12 @@ public:
 				[
 					SNew(SBorder)
 					.BorderImage(FAppStyle::Get().GetBrush("DetailsView.GridLine"))
-					.Padding(FMargin(0, 0, 0, 1))
+					.Padding(FMargin(0.f, 0.f, 0.f, 1.f))
 					[
 						SNew(SBorder)
 						.BorderImage(FAppStyle::Get().GetBrush("DetailsView.CategoryMiddle"))
 						.BorderBackgroundColor(this, &STextPropertyEditableOptionRow::GetBackgroundColor)
-						.Padding(FMargin(14, 3.5, 4, 3.5))
+						.Padding(FMargin(14.f, 3.5f, 4.f, 3.5f))
 						.HAlign(InArgs._ContentHAlign)
 						.VAlign(VAlign_Center)
 						[
@@ -785,7 +785,7 @@ void STextPropertyEditableTextBox::Construct(const FArguments& InArgs, const TSh
 			.MenuContent()
 			[
 				SNew(SBox)
-				.WidthOverride(340)
+				.WidthOverride(340.f)
 				.Padding(1)
 				[
 					SNew(SVerticalBox)

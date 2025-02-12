@@ -6,6 +6,9 @@ public class EditorWidgets : ModuleRules
 {
 	public EditorWidgets(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// Enable truncation warnings in this module
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
+
 		PrivateIncludePathModuleNames.Add("AssetRegistry");
 
 		PublicDependencyModuleNames.AddRange(

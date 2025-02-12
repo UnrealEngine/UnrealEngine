@@ -155,12 +155,12 @@ void SAssetDiscoveryIndicator::OnAssetRegistryFileLoadProgress(const IAssetRegis
 	if (ProgressUpdateData.bIsDiscoveringAssetFiles)
 	{
 		// Marquee while we're discovering asset files as we can't yet show an accurate percentage
-		Progress = TOptional<float>();
+		Progress.Reset();
 
 		// Once we have discovered enough assets, show a preview of the progress bar so it doesn't jump from 0 to 50%
 		if (ProgressUpdateData.NumAssetsProcessedByAssetRegistry > 10000 && ProgressUpdateData.NumTotalAssets > 0)
 		{
-			Progress = ProgressUpdateData.NumAssetsProcessedByAssetRegistry / (float)ProgressUpdateData.NumTotalAssets;
+			Progress = static_cast<float>(ProgressUpdateData.NumAssetsProcessedByAssetRegistry) / static_cast<float>(ProgressUpdateData.NumTotalAssets);
 		}
 
 		MainStatusText = LOCTEXT("DiscoveringAssetFiles", "Discovering Asset Files");
@@ -170,7 +170,7 @@ void SAssetDiscoveryIndicator::OnAssetRegistryFileLoadProgress(const IAssetRegis
 	{
 		if (ProgressUpdateData.NumTotalAssets > 0)
 		{
-			Progress = ProgressUpdateData.NumAssetsProcessedByAssetRegistry / (float)ProgressUpdateData.NumTotalAssets;
+			Progress = static_cast<float>(ProgressUpdateData.NumAssetsProcessedByAssetRegistry) / static_cast<float>(ProgressUpdateData.NumTotalAssets);
 		}
 		else
 		{

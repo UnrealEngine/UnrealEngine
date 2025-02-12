@@ -85,26 +85,26 @@ public:
 		static void SetColor(const TSharedRef<FLinearColor>& Source, const FLinearColor& Value);
 		static bool IncludeEditorSpecificStyles();
 
-		const FVector2D Icon7x16;
-		const FVector2D Icon8x4;
-		const FVector2D Icon16x4;
-		const FVector2D Icon8x8;
-		const FVector2D Icon10x10;
-		const FVector2D Icon12x12;
-		const FVector2D Icon12x16;
-		const FVector2D Icon14x14;
-		const FVector2D Icon16x16;
-		const FVector2D Icon16x20;
-		const FVector2D Icon20x20;
-		const FVector2D Icon22x22;
-		const FVector2D Icon24x24;
-		const FVector2D Icon25x25;
-		const FVector2D Icon32x32;
-		const FVector2D Icon40x40;
-		const FVector2D Icon48x48;
-		const FVector2D Icon64x64;
-		const FVector2D Icon36x24;
-		const FVector2D Icon128x128;
+		static const FVector2f Icon7x16;
+		static const FVector2f Icon8x4;
+		static const FVector2f Icon16x4;
+		static const FVector2f Icon8x8;
+		static const FVector2f Icon10x10;
+		static const FVector2f Icon12x12;
+		static const FVector2f Icon12x16;
+		static const FVector2f Icon14x14;
+		static const FVector2f Icon16x16;
+		static const FVector2f Icon16x20;
+		static const FVector2f Icon20x20;
+		static const FVector2f Icon22x22;
+		static const FVector2f Icon24x24;
+		static const FVector2f Icon25x25;
+		static const FVector2f Icon32x32;
+		static const FVector2f Icon40x40;
+		static const FVector2f Icon48x48;
+		static const FVector2f Icon64x64;
+		static const FVector2f Icon36x24;
+		static const FVector2f Icon128x128;
 
 		// These are the colors that are updated by the user style customizations
 		const TSharedRef< FLinearColor > SelectionColor_Subdued_LinearRef;
