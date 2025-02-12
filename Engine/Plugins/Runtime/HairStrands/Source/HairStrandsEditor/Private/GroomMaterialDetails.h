@@ -159,10 +159,15 @@ private:
 	bool OnCanCopyMaterialList() const;
 	void OnPasteMaterialList();
 
+	void OnCopyMaterialItem(int32 CurrentSlot);
+	bool OnCanCopyMaterialItem(int32 CurrentSlot) const;
+	void OnPasteMaterialItem(int32 CurrentSlot);
 public:
 	void ApplyChanges();
 
 private:
+	void CallPostEditChange(FProperty* PropertyChanged=nullptr);
+
 	IDetailLayoutBuilder* GroomDetailLayout;
 	/*
 	 * This prevent showing the delete material slot warning dialog more then once per editor session

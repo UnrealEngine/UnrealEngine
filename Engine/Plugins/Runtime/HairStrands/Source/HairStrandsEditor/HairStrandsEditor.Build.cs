@@ -39,7 +39,10 @@ namespace UnrealBuildTool.Rules
 					"HairCardGeneratorFramework",
 					"CommonMenuExtensions",
 					"RenderCore",
-					"DataflowEditor"
+					"DataflowEditor",
+					"JsonUtilities",
+					"Json",
+					"ApplicationCore",
 				});
 
 			PrivateIncludePathModuleNames.AddRange(
