@@ -5,6 +5,7 @@
  =============================================================================*/
 
 #include "NavMesh/NavMeshRenderingComponent.h"
+#include "Materials/Material.h"
 #include "NavigationSystem.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/Canvas.h"
