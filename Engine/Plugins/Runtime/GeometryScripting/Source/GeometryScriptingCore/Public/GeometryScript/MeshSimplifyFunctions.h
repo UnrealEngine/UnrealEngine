@@ -131,6 +131,26 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 
 	/**
+	* Simplifies the mesh until a target triangle count is reached, using the UE Editor's standard mesh simplifier. Editor only.
+	*/
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Simplification", meta=(ScriptMethod))
+	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	ApplyEditorSimplifyToTriangleCount(  
+		UDynamicMesh* TargetMesh, 
+		int32 TriangleCount,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
+	* Simplifies the mesh until a target vertex count is reached, using the UE Editor's standard mesh simplifier. Editor only.
+	*/
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Simplification", meta=(ScriptMethod))
+	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	ApplyEditorSimplifyToVertexCount(  
+		UDynamicMesh* TargetMesh, 
+		int32 VertexCount,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
 	* Simplifies the mesh to a target geometric tolerance. Stops when any further simplification would result in a deviation from the input mesh larger than the tolerance.
 	* Behavior can be additionally controlled with the Options. 
 	*/

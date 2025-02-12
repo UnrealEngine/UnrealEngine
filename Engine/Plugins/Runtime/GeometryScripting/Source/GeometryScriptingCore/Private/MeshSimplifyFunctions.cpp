@@ -5,6 +5,7 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
+#include "DynamicMeshToMeshDescription.h"
 #include "MeshSimplification.h"
 #include "MeshConstraintsUtil.h"
 #include "ProjectionTargets.h"
@@ -12,6 +13,15 @@
 #include "GroupTopology.h"
 #include "Operations/PolygroupRemesh.h"
 #include "ConstrainedDelaunay2.h"
+
+#if WITH_EDITOR
+// for UE Standard simplifier (editor only)
+#include "CleaningOps/SimplifyMeshOp.h"
+#include "StaticMeshAttributes.h"
+#include "Modules/ModuleManager.h"
+#include "IMeshReductionManagerModule.h"
+#include "IMeshReductionInterfaces.h"
+#endif
 
 #include "UDynamicMesh.h"
 
@@ -101,6 +111,38 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSimplifyFunctions::ApplySimplifyToPolyg
 
 
 
+namespace UE::PrivateSimplifyHelper
+{
+	bool UEStandardEditorSimplify(FDynamicMesh3& Mesh, bool bTargetIsTriCount, int32 TargetCount = 0.f)
+	{
+#if WITH_EDITOR
+		IMeshReductionManagerModule* MeshReductionModule = FModuleManager::Get().LoadModulePtr<IMeshReductionManagerModule>("MeshReductionInterface");
+		if (!MeshReductionModule)
+		{
+			UE_LOG(LogGeometry, Warning, TEXT("Failed to load mesh reduction module; cannot simplify mesh"));
+			return false;
+		}
+		IMeshReduction* MeshReduction = MeshReductionModule->GetStaticMeshReductionInterface();
+		if (!MeshReduction)
+		{
+			UE_LOG(LogGeometry, Warning, TEXT("Failed to load mesh reduction interface; cannot simplify mesh"));
+			return false;
+		}
+
+		FMeshDescription SrcMeshDescription;
+		FStaticMeshAttributes Attributes(SrcMeshDescription);
+		Attributes.Register();
+
+		FDynamicMeshToMeshDescription Converter;
+		Converter.Convert(&Mesh, SrcMeshDescription, true);
+		float Percent = (float)TargetCount / (float)(bTargetIsTriCount ? Mesh.TriangleCount() : Mesh.VertexCount());
+		return FSimplifyMeshOp::ComputeStandardSimplifier(MeshReduction, SrcMeshDescription, Mesh, Percent, bTargetIsTriCount, false, nullptr);
+#else
+		return false;
+#endif
+	}
+}
+
 
 template<typename SimplificationType>
 void DoSimplifyMesh(
@@ -167,6 +209,48 @@ void DoSimplifyMesh(
 		EditMesh.CompactInPlace();
 	}
 }
+
+UDynamicMesh* UGeometryScriptLibrary_MeshSimplifyFunctions::ApplyEditorSimplifyToTriangleCount(
+	UDynamicMesh* TargetMesh,
+	int32 TriangleCount,
+	UGeometryScriptDebug* Debug)
+{
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ApplyEditorSimplifyToTriangleCount_InvalidInput", "ApplyEditorSimplifyToTriangleCount: TargetMesh is Null"));
+		return TargetMesh;
+	}
+
+	TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh) 
+	{
+		UE::PrivateSimplifyHelper::UEStandardEditorSimplify(EditMesh, true, TriangleCount);
+	}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
+
+	return TargetMesh;
+}
+
+
+
+
+UDynamicMesh* UGeometryScriptLibrary_MeshSimplifyFunctions::ApplyEditorSimplifyToVertexCount(
+	UDynamicMesh* TargetMesh,
+	int32 VertexCount,
+	UGeometryScriptDebug* Debug)
+{
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ApplyEditorSimplifyToVertexCount_InvalidInput", "ApplySimplifyToVertexCount: TargetMesh is Null"));
+		return TargetMesh;
+	}
+
+	TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh) 
+	{
+		UE::PrivateSimplifyHelper::UEStandardEditorSimplify(EditMesh, false, VertexCount);
+	}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
+
+	return TargetMesh;
+}
+
 
 
 

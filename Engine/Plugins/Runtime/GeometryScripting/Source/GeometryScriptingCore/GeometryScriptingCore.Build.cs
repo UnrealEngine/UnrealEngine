@@ -66,6 +66,8 @@ public class GeometryScriptingCore : ModuleRules
 		if (Target.bBuildEditor == true)
 		{
 			PrivateDependencyModuleNames.Add("EditorFramework");
+			PrivateDependencyModuleNames.Add("ModelingOperatorsEditorOnly");
+			PrivateDependencyModuleNames.Add("MeshReductionInterface"); // for UE standard simplification 
 			PrivateDependencyModuleNames.Add("UnrealEd");
 		}
 

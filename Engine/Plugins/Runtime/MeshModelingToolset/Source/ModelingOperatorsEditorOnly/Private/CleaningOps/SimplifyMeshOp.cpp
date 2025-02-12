@@ -128,6 +128,99 @@ void ComputeSimplify(FDynamicMesh3* TargetMesh, const bool bReproject,
 	}
 }
 
+bool FSimplifyMeshOp::ComputeStandardSimplifier(IMeshReduction* MeshReduction, const FMeshDescription& SrcMeshDescription, FDynamicMesh3& OutResult, 
+							float PercentReduction, bool bTriBasedReduction, bool bDiscardAttributes, FProgressCancel* Progress)
+{
+	// Method must be called with a valid mesh reduction interface
+	if (!ensure(MeshReduction))
+	{
+		return false;
+	}
+
+	// Note: Simplifier cannot run in place, so we always need to make this copy (even if the SrcMeshDescription was temporary ...)
+	FMeshDescription DstMeshDescription(SrcMeshDescription);
+
+	if (Progress && Progress->Cancelled())
+	{
+		return false;
+	}
+
+	FOverlappingCorners OverlappingCorners;
+	FStaticMeshOperations::FindOverlappingCorners(OverlappingCorners, SrcMeshDescription, 1.e-5);
+
+	if (Progress && Progress->Cancelled())
+	{
+		return false;
+	}
+
+	FMeshReductionSettings ReductionSettings;
+	ReductionSettings.TerminationCriterion = bTriBasedReduction ? EStaticMeshReductionTerimationCriterion::Triangles : EStaticMeshReductionTerimationCriterion::Vertices;
+	ReductionSettings.PercentTriangles = PercentReduction;
+	ReductionSettings.PercentVertices = PercentReduction;
+
+	float FoundMaxDeviation_Unused = 0.f;
+	MeshReduction->ReduceMeshDescription(DstMeshDescription, FoundMaxDeviation_Unused, SrcMeshDescription, OverlappingCorners, ReductionSettings);
+
+	if (Progress && Progress->Cancelled())
+	{
+		return false;
+	}
+
+	// Put the reduced mesh into the target...
+	FMeshDescriptionToDynamicMesh Converter;
+	Converter.Convert(&DstMeshDescription, OutResult);
+	if (bDiscardAttributes)
+	{
+		OutResult.DiscardAttributes();
+	}
+
+
+	bool bFailedModifyNeedsRegen = false;
+	// The UEStandard simplifier will split the UV boundaries.  Need to weld this.
+	{
+		FDynamicMesh3* ComponentMesh = &OutResult;
+
+		FMergeCoincidentMeshEdges Merger(ComponentMesh);
+		Merger.MergeSearchTolerance = 10.0f * FMathf::ZeroTolerance;
+		Merger.OnlyUniquePairs = false;
+		if (Merger.Apply() == false)
+		{
+			bFailedModifyNeedsRegen = true;
+		}
+
+		if (Progress && Progress->Cancelled())
+		{
+			return false;
+		}
+
+		// TODO: This CheckValidity has been here a long time, but it's not clear why we need it ...
+		// If MergeConcidentMeshEdges is creating invalid meshes, we probably need to fix it rather than workaround it here.
+		// For now, have changed the fail mode to Ensure so we can see if/when this actually happens.
+		if (OutResult.CheckValidity(true, EValidityCheckFailMode::Ensure) == false)
+		{
+			bFailedModifyNeedsRegen = true;
+		}
+
+		if (Progress && Progress->Cancelled())
+		{
+			return false;
+		}
+
+		// in the fallback case where merge edges failed, give up and reset it to what it was before the attempted merger (w/ split UV boundaries everywhere, oh well)
+		if (bFailedModifyNeedsRegen)
+		{
+			OutResult.Clear();
+			Converter.Convert(&DstMeshDescription, OutResult);
+			if (bDiscardAttributes)
+			{
+				OutResult.DiscardAttributes();
+			}
+		}
+	}
+
+	return true;
+}
+
 
 
 void FSimplifyMeshOp::CalculateResult(FProgressCancel* Progress)
@@ -222,107 +315,41 @@ void FSimplifyMeshOp::CalculateResult(FProgressCancel* Progress)
 	}
 	else // SimplifierType == ESimplifyType::UEStandard
 	{
+		if (!MeshReduction)
+		{
+			// no reduction possible, failed to load the required interface
+			ResultMesh->Copy(*OriginalMesh, true, true, true, !bDiscardAttributes);
+			return;
+		}
+
 		const FMeshDescription* SrcMeshDescription = OriginalMeshDescription.Get();
-		FMeshDescription DstMeshDescription(*SrcMeshDescription);
 
 		if (Progress && Progress->Cancelled())
 		{
 			return;
 		}
 
-		FOverlappingCorners OverlappingCorners;
-		FStaticMeshOperations::FindOverlappingCorners(OverlappingCorners, *SrcMeshDescription, 1.e-5);
-
-		if (Progress && Progress->Cancelled())
-		{
-			return;
-		}
-
-		FMeshReductionSettings ReductionSettings;
+		float PercentReduction = 1.f;
 		if (TargetMode == ESimplifyTargetType::Percentage)
 		{
-			ReductionSettings.PercentTriangles = FMath::Max(TargetPercentage / 100., .001);  // Only support triangle percentage and count, but not edge length
-			ReductionSettings.TerminationCriterion = EStaticMeshReductionTerimationCriterion::Triangles;
+			PercentReduction = FMath::Max(TargetPercentage / 100., .001);
 		}
 		else if (TargetMode == ESimplifyTargetType::TriangleCount)
 		{
 			int32 NumTris = SrcMeshDescription->Polygons().Num();
-			ReductionSettings.PercentTriangles = (float)TargetCount / (float)NumTris;
-			ReductionSettings.TerminationCriterion = EStaticMeshReductionTerimationCriterion::Triangles;
+			PercentReduction = (float)TargetCount / (float)NumTris;
 		}
 		else if (TargetMode == ESimplifyTargetType::VertexCount)
 		{
 			int32 NumVerts = SrcMeshDescription->Vertices().Num();
-			ReductionSettings.PercentVertices = (float)TargetCount / (float)NumVerts;
-			ReductionSettings.TerminationCriterion = EStaticMeshReductionTerimationCriterion::Vertices;
+			PercentReduction = (float)TargetCount / (float)NumVerts;
 		}
-
-		float Error;
-		{
-			if (!MeshReduction)
-			{
-				// no reduction possible, failed to load the required interface
-				Error = 0.f;
-				ResultMesh->Copy(*OriginalMesh, true, true, true, !bDiscardAttributes);
-				return;
-			}
-
-			Error = ReductionSettings.MaxDeviation;
-			MeshReduction->ReduceMeshDescription(DstMeshDescription, Error, *SrcMeshDescription, OverlappingCorners, ReductionSettings);
-		}
-
-		if (Progress && Progress->Cancelled())
+		bool bTargetIsTriangleCount = TargetMode != ESimplifyTargetType::VertexCount;
+		
+		if (!ComputeStandardSimplifier(MeshReduction, *SrcMeshDescription, *ResultMesh, PercentReduction, bTargetIsTriangleCount, 
+			bDiscardAttributes, Progress))
 		{
 			return;
-		}
-
-		// Put the reduced mesh into the target...
-		FMeshDescriptionToDynamicMesh Converter;
-		Converter.Convert(&DstMeshDescription, *ResultMesh);
-		if (bDiscardAttributes)
-		{
-			ResultMesh->DiscardAttributes();
-		}
-
-
-		bool bFailedModifyNeedsRegen = false;
-		// The UEStandard simplifier will split the UV boundaries.  Need to weld this.
-		{
-			FDynamicMesh3* ComponentMesh = ResultMesh.Get();
-
-			FMergeCoincidentMeshEdges Merger(ComponentMesh);
-			Merger.MergeSearchTolerance = 10.0f * FMathf::ZeroTolerance;
-			Merger.OnlyUniquePairs = false;
-			if (Merger.Apply() == false)
-			{
-				bFailedModifyNeedsRegen = true;
-			}
-
-			if (Progress && Progress->Cancelled())
-			{
-				return;
-			}
-
-			if (ResultMesh->CheckValidity(true, EValidityCheckFailMode::ReturnOnly) == false)
-			{
-				bFailedModifyNeedsRegen = true;
-			}
-
-			if (Progress && Progress->Cancelled())
-			{
-				return;
-			}
-
-			// in the fallback case where merge edges failed, give up and reset it to what it was before the attempted merger (w/ split UV boundaries everywhere, oh well)
-			if (bFailedModifyNeedsRegen)
-			{
-				ResultMesh->Clear();
-				Converter.Convert(&DstMeshDescription, *ResultMesh);
-				if (bDiscardAttributes)
-				{
-					ResultMesh->DiscardAttributes();
-				}
-			}
 		}
 	}
 

@@ -96,6 +96,21 @@ public:
 
 	IMeshReduction* MeshReduction;
 
+	/**
+	 * Simple helper to compute UE Standard simplified mesh
+	 * 
+	 * @param MeshReduction Interface for mesh reduction; must be non-null
+	 * @param SrcMeshDescription Input mesh
+	 * @param OutResult Simplified mesh will be written to this mesh
+	 * @param PercentReduction Percent to reduce
+	 * @param bTriBasedReduction Whether to reduce based on triangles; otherwise, will reduce based on vertices
+	 * @param bDiscardAttributes Whether to discard attributes when simplifying
+	 * @param Progress If non-null, can early-out if this is set to request cancellation
+	 * @return true if succeeded, false otherwise (e.g. if cancelled)
+	 */
+	static bool ComputeStandardSimplifier(IMeshReduction* MeshReduction, const FMeshDescription& SrcMeshDescription, FDynamicMesh3& OutResult,
+		float PercentReduction, bool bTriBasedReduction, bool bDiscardAttributes,
+		FProgressCancel* Progress = nullptr);
 
 	// set ability on protected transform.
 	void SetTransform(const FTransform& Transform)
