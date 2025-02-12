@@ -13,6 +13,9 @@ class ULiveLinkDevice;
 class ULiveLinkDeviceCapability;
 
 
+DECLARE_DELEGATE_OneParam(FOnSelectionChangedDelegate, ULiveLinkDevice*);
+
+
 struct FLiveLinkDeviceRowData
 {
 	TWeakObjectPtr<ULiveLinkDevice> WeakDevice;
@@ -24,6 +27,7 @@ struct FLiveLinkDeviceRowData
 class SLiveLinkDeviceTable : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SLiveLinkDeviceTable) {}
+		SLATE_EVENT(FOnSelectionChangedDelegate, OnSelectionChanged)
 	SLATE_END_ARGS()
 
 public:
@@ -46,6 +50,8 @@ private:
 	TSharedPtr<SHeaderRow> HeaderRow;
 	TArray<TSharedPtr<FLiveLinkDeviceRowData>> DeviceRows;
 	TSharedPtr<SListView<TSharedPtr<FLiveLinkDeviceRowData>>> DeviceListView;
+
+	FOnSelectionChangedDelegate OnSelectionChangedDelegate;
 };
 
 

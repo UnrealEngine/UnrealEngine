@@ -10,6 +10,7 @@
 #include "ContentBrowserModule.h"
 #include "Async/Monitor.h"
 #include "Misc/FileHelper.h"
+#include "ILiveLinkDeviceModule.h"
 
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboBox.h"
@@ -29,7 +30,7 @@ static const FString OuterPackageName = TEXT("CaptureDevices");
 STakesView::STakesView() = default;
 
 void STakesView::Construct(
-	const FArguments& InArgs, 
+	const FArguments& InArgs,
 	TSharedRef<UE::CaptureManager::FIngestJobSettingsManager> InIngestJobsSettingsManager,
 	TUniquePtr<FGetCurrentSelectionDelegate> InGetCurrentSelectionDelegate
 )
@@ -56,7 +57,6 @@ void STakesView::Construct(
 
 	IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
 
-	FAssetPickerConfig DevicesPickerConfig = InArgs._DevicesPickerConfig;
 	FAssetPickerConfig TakesPickerConfig = InArgs._TakesPickerConfig;
 
 	ChildSlot
@@ -64,18 +64,7 @@ void STakesView::Construct(
 			SNew(SVerticalBox)
 				+ SVerticalBox::Slot()
 				[
-					SNew(SSplitter)
-						.Orientation(Orient_Horizontal)
-						+ SSplitter::Slot()
-						.Value(0.25f)
-						[
-							ContentBrowser.CreateAssetPicker(DevicesPickerConfig)
-						]
-						+ SSplitter::Slot()
-						.Value(0.75f)
-						[
-							ContentBrowser.CreateAssetPicker(TakesPickerConfig)
-						]
+					ContentBrowser.CreateAssetPicker(TakesPickerConfig)
 				]
 				+ SVerticalBox::Slot()
 				.VAlign(EVerticalAlignment::VAlign_Bottom)
@@ -212,16 +201,16 @@ TArray<FAssetData> FTakesView::CreateTakeAssetsDataForCaptureDevice(TOptional<FS
 	TSharedPtr<FCaptureManagerPanelController> Controller = PanelController.Pin();
 	if (Controller)
 	{
-		for (const TPair<FGuid, TArray<TStrongObjectPtr<UTakeVirtualAsset>>>& CSIdTakeTuple : CaptureDeviceTakesMap)
+		for (const TPair<FGuid, TArray<TStrongObjectPtr<UTakeVirtualAsset>>>& DeviceIdTakeTuple : CaptureDeviceTakesMap)
 		{
-			FGuid CaptureDeviceId = CSIdTakeTuple.Key;
+			FGuid CaptureDeviceId = DeviceIdTakeTuple.Key;
 			TObjectPtr<ULiveLinkDevice> Device = Controller->GetCaptureDevice(CaptureDeviceId);
 
 			if (!InCaptureDeviceName.IsSet() || Device.GetName() == InCaptureDeviceName.GetValue())
 			{
 				TArray<TStrongObjectPtr<UTakeVirtualAsset>> Takes;
 
-				for (const TStrongObjectPtr<UTakeVirtualAsset>& Take : CSIdTakeTuple.Value)
+				for (const TStrongObjectPtr<UTakeVirtualAsset>& Take : DeviceIdTakeTuple.Value)
 				{
 					Takes.Add(Take);
 				}
@@ -249,7 +238,7 @@ TArray<FAssetData> FTakesView::CreateTakeAssetsData(const TMap<FString, TArray<T
 	return TakeAssetsData;
 }
 
-FTakesView::FTakesView(TWeakPtr<FCaptureManagerPanelController> InController) : 
+FTakesView::FTakesView(TWeakPtr<FCaptureManagerPanelController> InController) :
 	PanelController(InController)
 {
 	CreateTakesView();
@@ -314,59 +303,12 @@ void FTakesView::CreateTakesView()
 
 	TSharedRef<UE::CaptureManager::FIngestJobSettingsManager> IngestJobSettingsManager = Controller->GetIngestJobSettingsManager();
 
-	FAssetPickerConfig DevicesPickerConfig;
-	{
-		DevicesPickerConfig.SelectionMode = ESelectionMode::Single;
-		DevicesPickerConfig.InitialAssetViewType = EAssetViewType::Column;
-		DevicesPickerConfig.bFocusSearchBoxWhenOpened = true;
-		DevicesPickerConfig.bAllowNullSelection = false;
-		DevicesPickerConfig.bShowBottomToolbar = true;
-		DevicesPickerConfig.bAutohideSearchBar = false;
-		DevicesPickerConfig.bAllowDragging = false;
-		DevicesPickerConfig.bCanShowClasses = false;
-		DevicesPickerConfig.bShowPathInColumnView = false;
-		DevicesPickerConfig.bSortByPathInColumnView = false;
-		DevicesPickerConfig.bShowTypeInColumnView = false;
-		DevicesPickerConfig.bForceShowEngineContent = true;
-		DevicesPickerConfig.bForceShowPluginContent = true;
-		DevicesPickerConfig.SyncToAssetsDelegates.Add(&SyncToDevicesDelegate);
-		DevicesPickerConfig.RefreshAssetViewDelegates.Add(&RefreshDevicesViewDelegate);
-		DevicesPickerConfig.Filter.ClassPaths.Add(UCaptureSourceVirtualAsset::StaticClass()->GetClassPathName());
-		DevicesPickerConfig.Filter.bRecursiveClasses = true;
-		DevicesPickerConfig.Filter.bRecursivePaths = true;
-
-		DevicesPickerConfig.OnGetCustomSourceAssets =
-			FOnGetCustomSourceAssets::CreateLambda([this](const FARFilter& SourceFilter, TArray<FAssetData>& OutAssets)
-				{
-					for (const TStrongObjectPtr<UCaptureSourceVirtualAsset>& CaptureDevice : CaptureDevices)
-					{
-						FAssetData AssetData(CaptureDevice.Get());
-						OutAssets.Add(MoveTemp(AssetData));
-					}
-				});
-
-		DevicesPickerConfig.OnAssetSelected = FOnAssetSelected::CreateLambda([this](const FAssetData& InSelectedItemData)
-			{
-				if (!InSelectedItemData.GetAsset())
-				{
-					SelectedItem = nullptr;
-					RefreshTakesViewDelegate.ExecuteIfBound(true);
-					return;
-				}
-
-				TStrongObjectPtr<UCaptureSourceVirtualAsset>* CaptureDevice = 
-					CaptureDevices.FindByPredicate([InSelectedItemData](const TStrongObjectPtr<UCaptureSourceVirtualAsset>& InCaptureDevice)
-				{
-					return InCaptureDevice->Id == StaticCast<UCaptureSourceVirtualAsset*>(InSelectedItemData.GetAsset())->Id;
-				});
-
-				if (CaptureDevice)
-				{
-					SelectedItem = CaptureDevice->Get();
-					RefreshTakesViewDelegate.ExecuteIfBound(true);
-				}
-			});
-	}
+	ILiveLinkDeviceModule& Module = ILiveLinkDeviceModule::Get();
+	Module.OnSelectionChanged().AddLambda([this](ULiveLinkDevice* InSelectedDevice)
+		{
+			SelectedItem = InSelectedDevice;
+			RefreshTakesViewDelegate.ExecuteIfBound(true);
+		});
 
 	TUniquePtr<FGetCurrentSelectionDelegate> GetCurrentSelectionDelegate = MakeUnique<FGetCurrentSelectionDelegate>();
 
@@ -406,180 +348,156 @@ void FTakesView::CreateTakesView()
 
 	SAssignNew(TakesTileView, STakesView, MoveTemp(IngestJobSettingsManager), MoveTemp(GetCurrentSelectionDelegate))
 		.OnAddTakesToIngestQueue_Raw(this, &FTakesView::AddTakesToIngestQueue)
-		.DevicesPickerConfig(DevicesPickerConfig)
 		.TakesPickerConfig(TakesPickerConfig);
 }
 
 void FTakesView::CaptureDeviceStarted(FGuid InCaptureDeviceId)
 {
 	AsyncTask(ENamedThreads::GameThread, [this, Controller = PanelController.Pin(), InCaptureDeviceId]()
-	{
-		if (!Controller)
 		{
-			return;
-		}
-
-		using namespace UE::CaptureManager;
-
-		TObjectPtr<ULiveLinkDevice> Device = Controller->GetCaptureDevice(InCaptureDeviceId);
-
-		if (!Device)
-		{
-			return;
-		}
-
-		if (!Device->Implements<ULiveLinkDeviceCapability_Ingest>())
-		{
-			return;
-		}
-
-		FString PackageName = GetTransientPackage()->GetPathName() / OuterPackageName;
-		UPackage* Package = CreatePackage(*PackageName);
-
-		FString CaptureDeviceName = Device->GetName();
-		FName Name(CaptureDeviceName);
-
-		if (UCaptureSourceVirtualAsset* FoundObject = FindObject<UCaptureSourceVirtualAsset>(Package, *CaptureDeviceName, true))
-		{
-			Name = MakeUniqueObjectName(Package, UCaptureSourceVirtualAsset::StaticClass(), FName(CaptureDeviceName));
-		}
-		
-		TStrongObjectPtr<UCaptureSourceVirtualAsset> CaptureDeviceObjectPtr(NewObject<UCaptureSourceVirtualAsset>(Package, Name));
-		CaptureDeviceObjectPtr->Id = InCaptureDeviceId;
-
-		CaptureDevices.AddUnique(MoveTemp(CaptureDeviceObjectPtr));
-
-		FIngestUpdateTakeListCallback Callback = FIngestUpdateTakeListCallback::Type::CreateLambda(
-			[this, InCaptureDeviceId](const TArray<FTakeId>& InTakeIds)
+			if (!Controller)
 			{
-				CaptureDeviceTakesMap.Remove(InCaptureDeviceId);
-
-				TArray<TStrongObjectPtr<UTakeVirtualAsset>> TakeObjects = MakeTakeObjects(InCaptureDeviceId, InTakeIds);
-
-				CaptureDeviceTakesMap.Add(InCaptureDeviceId, MoveTemp(TakeObjects));
-
-				RefreshDevicesViewDelegate.ExecuteIfBound(true);
-				RefreshTakesViewDelegate.ExecuteIfBound(true);
+				return;
 			}
-		);
 
-		TScriptInterface<ILiveLinkDeviceCapability_Ingest> CapabilityInterface(Device);
+			using namespace UE::CaptureManager;
 
-		CapabilityInterface->SubscribeToEvent(FString(FIngestCapability_TakeAddedEvent::Name),
-											  FCaptureEventHandler([this, InCaptureDeviceId](TSharedPtr<const FCaptureEvent> InTakeAddedEvent)
-		{
-			check(IsInGameThread());
+			TObjectPtr<ULiveLinkDevice> Device = Controller->GetCaptureDevice(InCaptureDeviceId);
 
-			TSharedPtr<const FIngestCapability_TakeAddedEvent> Event = 
-				StaticCastSharedPtr<const FIngestCapability_TakeAddedEvent>(InTakeAddedEvent);
-
-			TArray<FTakeId> TakeIds = { Event->TakeId };
-			TArray<TStrongObjectPtr<UTakeVirtualAsset>> NewTakeObject = MakeTakeObjects(InCaptureDeviceId, { TakeIds });
-
-			if (TArray<TStrongObjectPtr<UTakeVirtualAsset>>* TakeObjects = CaptureDeviceTakesMap.Find(InCaptureDeviceId))
+			if (!Device)
 			{
-				TakeObjects->Append(NewTakeObject.GetData(), NewTakeObject.Num());
-
-				RefreshTakesViewDelegate.ExecuteIfBound(true);
+				return;
 			}
-		}));
 
-		CapabilityInterface->SubscribeToEvent(FString(FIngestCapability_TakeUpdatedEvent::Name),
-											  FCaptureEventHandler([this, InCaptureDeviceId](TSharedPtr<const FCaptureEvent> InTakeUpdatedEvent)
-		{
-			check(IsInGameThread());
-
-			TSharedPtr<const FIngestCapability_TakeUpdatedEvent> Event = 
-				StaticCastSharedPtr<const FIngestCapability_TakeUpdatedEvent>(InTakeUpdatedEvent);
-
-			TArray<FTakeId> TakeIds = { Event->TakeId };
-			TArray<TStrongObjectPtr<UTakeVirtualAsset>> NewTakeObject = MakeTakeObjects(InCaptureDeviceId, { TakeIds });
-			check(NewTakeObject.Num() == 1);
-
-			if (TArray<TStrongObjectPtr<UTakeVirtualAsset>>* TakeObjects = CaptureDeviceTakesMap.Find(InCaptureDeviceId))
+			if (!Device->Implements<ULiveLinkDeviceCapability_Ingest>())
 			{
-				for (TStrongObjectPtr<UTakeVirtualAsset>& TakeVirtualAsset : *TakeObjects)
-				{
-					if (TakeVirtualAsset->TakeId == Event->TakeId)
-					{
-						TakeVirtualAsset = NewTakeObject[0];
-						break;
-					}
-				}
-
-				RefreshTakesViewDelegate.ExecuteIfBound(true);
+				return;
 			}
-		}));
 
-		CapabilityInterface->SubscribeToEvent(FString(FIngestCapability_TakeRemovedEvent::Name),
-											  FCaptureEventHandler([this, InCaptureDeviceId](TSharedPtr<const FCaptureEvent> InTakeRemovedEvent)
-		{
-			check(IsInGameThread());
+			FString PackageName = GetTransientPackage()->GetPathName() / OuterPackageName;
+			UPackage* Package = CreatePackage(*PackageName);
 
-			TSharedPtr<const FIngestCapability_TakeRemovedEvent> Event = 
-				StaticCastSharedPtr<const FIngestCapability_TakeRemovedEvent>(InTakeRemovedEvent);
+			FString CaptureDeviceName = Device->GetName();
+			FName Name(CaptureDeviceName);
 
-			if (TArray<TStrongObjectPtr<UTakeVirtualAsset>>* TakeObjects = CaptureDeviceTakesMap.Find(InCaptureDeviceId))
-			{
-				int32 NumRemoved = TakeObjects->RemoveAll([this, TakeId = Event->TakeId](const TStrongObjectPtr<UTakeVirtualAsset>& InObject)
+			FIngestUpdateTakeListCallback Callback = FIngestUpdateTakeListCallback::Type::CreateLambda(
+				[this, InCaptureDeviceId](const TArray<FTakeId>& InTakeIds)
 				{
-					return InObject->TakeId == TakeId;
-				});
+					CaptureDeviceTakesMap.Remove(InCaptureDeviceId);
 
-				if (NumRemoved > 0)
-				{
+					TArray<TStrongObjectPtr<UTakeVirtualAsset>> TakeObjects = MakeTakeObjects(InCaptureDeviceId, InTakeIds);
+
+					CaptureDeviceTakesMap.Add(InCaptureDeviceId, MoveTemp(TakeObjects));
+
 					RefreshTakesViewDelegate.ExecuteIfBound(true);
 				}
-			}
-		}));
-		
-		ILiveLinkDeviceCapability_Ingest::Execute_CreateUpdateTakeListCallback(Device)->Callback = MoveTemp(Callback);
-		ILiveLinkDeviceCapability_Ingest::Execute_UpdateTakeList(Device);
-	});
+			);
+
+			TScriptInterface<ILiveLinkDeviceCapability_Ingest> CapabilityInterface(Device);
+
+			CapabilityInterface->SubscribeToEvent(FString(FIngestCapability_TakeAddedEvent::Name),
+				FCaptureEventHandler([this, InCaptureDeviceId](TSharedPtr<const FCaptureEvent> InTakeAddedEvent)
+					{
+						check(IsInGameThread());
+
+						TSharedPtr<const FIngestCapability_TakeAddedEvent> Event =
+							StaticCastSharedPtr<const FIngestCapability_TakeAddedEvent>(InTakeAddedEvent);
+
+						TArray<FTakeId> TakeIds = { Event->TakeId };
+						TArray<TStrongObjectPtr<UTakeVirtualAsset>> NewTakeObject = MakeTakeObjects(InCaptureDeviceId, { TakeIds });
+
+						if (TArray<TStrongObjectPtr<UTakeVirtualAsset>>* TakeObjects = CaptureDeviceTakesMap.Find(InCaptureDeviceId))
+						{
+							TakeObjects->Append(NewTakeObject.GetData(), NewTakeObject.Num());
+
+							RefreshTakesViewDelegate.ExecuteIfBound(true);
+						}
+					}));
+
+			CapabilityInterface->SubscribeToEvent(FString(FIngestCapability_TakeUpdatedEvent::Name),
+				FCaptureEventHandler([this, InCaptureDeviceId](TSharedPtr<const FCaptureEvent> InTakeUpdatedEvent)
+					{
+						check(IsInGameThread());
+
+						TSharedPtr<const FIngestCapability_TakeUpdatedEvent> Event =
+							StaticCastSharedPtr<const FIngestCapability_TakeUpdatedEvent>(InTakeUpdatedEvent);
+
+						TArray<FTakeId> TakeIds = { Event->TakeId };
+						TArray<TStrongObjectPtr<UTakeVirtualAsset>> NewTakeObject = MakeTakeObjects(InCaptureDeviceId, { TakeIds });
+						check(NewTakeObject.Num() == 1);
+
+						if (TArray<TStrongObjectPtr<UTakeVirtualAsset>>* TakeObjects = CaptureDeviceTakesMap.Find(InCaptureDeviceId))
+						{
+							for (TStrongObjectPtr<UTakeVirtualAsset>& TakeVirtualAsset : *TakeObjects)
+							{
+								if (TakeVirtualAsset->TakeId == Event->TakeId)
+								{
+									TakeVirtualAsset = NewTakeObject[0];
+									break;
+								}
+							}
+
+							RefreshTakesViewDelegate.ExecuteIfBound(true);
+						}
+					}));
+
+			CapabilityInterface->SubscribeToEvent(FString(FIngestCapability_TakeRemovedEvent::Name),
+				FCaptureEventHandler([this, InCaptureDeviceId](TSharedPtr<const FCaptureEvent> InTakeRemovedEvent)
+					{
+						check(IsInGameThread());
+
+						TSharedPtr<const FIngestCapability_TakeRemovedEvent> Event =
+							StaticCastSharedPtr<const FIngestCapability_TakeRemovedEvent>(InTakeRemovedEvent);
+
+						if (TArray<TStrongObjectPtr<UTakeVirtualAsset>>* TakeObjects = CaptureDeviceTakesMap.Find(InCaptureDeviceId))
+						{
+							int32 NumRemoved = TakeObjects->RemoveAll([this, TakeId = Event->TakeId](const TStrongObjectPtr<UTakeVirtualAsset>& InObject)
+								{
+									return InObject->TakeId == TakeId;
+								});
+
+							if (NumRemoved > 0)
+							{
+								RefreshTakesViewDelegate.ExecuteIfBound(true);
+							}
+						}
+					}));
+
+			ILiveLinkDeviceCapability_Ingest::Execute_CreateUpdateTakeListCallback(Device)->Callback = MoveTemp(Callback);
+			ILiveLinkDeviceCapability_Ingest::Execute_UpdateTakeList(Device);
+		});
 }
 
 void FTakesView::CaptureDeviceStopped(FGuid InCaptureDeviceId)
 {
 	AsyncTask(ENamedThreads::GameThread, [this, Controller = PanelController.Pin(), InCaptureDeviceId]()
-	{
-		if (!Controller)
 		{
-			return;
-		}
+			if (!Controller)
+			{
+				return;
+			}
 
-		using namespace UE::CaptureManager;
+			using namespace UE::CaptureManager;
 
-		TObjectPtr<ULiveLinkDevice> Device = Controller->GetCaptureDevice(InCaptureDeviceId);
+			TObjectPtr<ULiveLinkDevice> Device = Controller->GetCaptureDevice(InCaptureDeviceId);
 
-		if (!Device)
-		{
-			return;
-		}
+			if (!Device)
+			{
+				return;
+			}
 
-		CaptureDeviceTakesMap.Remove(InCaptureDeviceId);
-		CaptureDevices.RemoveAll([InCaptureDeviceId](const TStrongObjectPtr<UCaptureSourceVirtualAsset>& InCaptureDevice)
-		{
-			return InCaptureDevice->Id == InCaptureDeviceId;
+			CaptureDeviceTakesMap.Remove(InCaptureDeviceId);
+			RefreshTakesViewDelegate.ExecuteIfBound(true);
 		});
-
-		RefreshDevicesViewDelegate.ExecuteIfBound(true);
-		RefreshTakesViewDelegate.ExecuteIfBound(true);
-	});
 }
 
 void FTakesView::CaptureDeviceToBeRemoved(FGuid InCaptureDeviceId)
 {
 	AsyncTask(ENamedThreads::GameThread, [this, InCaptureDeviceId]()
-	{
-		CaptureDeviceTakesMap.Remove(InCaptureDeviceId);
-		CaptureDevices.RemoveAll([InCaptureDeviceId](const TStrongObjectPtr<UCaptureSourceVirtualAsset>& InCaptureDevice)
 		{
-			return InCaptureDevice->Id == InCaptureDeviceId;
+			CaptureDeviceTakesMap.Remove(InCaptureDeviceId);
+			RefreshTakesViewDelegate.ExecuteIfBound(true);
 		});
-
-		RefreshDevicesViewDelegate.ExecuteIfBound(true);
-		RefreshTakesViewDelegate.ExecuteIfBound(true);
-	});
 }
 
 TArray<TStrongObjectPtr<UTakeVirtualAsset>> FTakesView::MakeTakeObjects(FGuid InCaptureDeviceId, TOptional<TArray<UE::CaptureManager::FTakeId>> InTakeIds) {

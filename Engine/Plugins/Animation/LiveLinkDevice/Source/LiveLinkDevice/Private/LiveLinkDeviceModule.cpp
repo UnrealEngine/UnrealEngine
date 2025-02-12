@@ -62,6 +62,7 @@ void FLiveLinkDeviceModule::StartupModule()
 
 void FLiveLinkDeviceModule::ShutdownModule()
 {
+	OnDeviceSelectionChangedDelegate.RemoveAll(this);
 }
 
 
@@ -73,6 +74,8 @@ void FLiveLinkDeviceModule::DeviceSelectionChanged(ULiveLinkDevice* InSelectedDe
 	{
 		DetailsView->SetObject(InSelectedDevice ? InSelectedDevice->GetBaseSettings() : nullptr);
 	}
+
+	OnDeviceSelectionChangedDelegate.Broadcast(InSelectedDevice);
 }
 
 
@@ -139,6 +142,9 @@ TSharedRef<SDockTab> FLiveLinkDeviceModule::OnSpawnDevicesTab(const FSpawnTabArg
 	TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 		.TabRole(ETabRole::NomadTab);
 
+	DeviceTable = SNew(SLiveLinkDeviceTable, DockTab)
+		.OnSelectionChanged_Raw(this, &FLiveLinkDeviceModule::DeviceSelectionChanged);
+
 	DockTab->SetContent(
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
@@ -179,7 +185,7 @@ TSharedRef<SDockTab> FLiveLinkDeviceModule::OnSpawnDevicesTab(const FSpawnTabArg
 		]
 		+ SVerticalBox::Slot()
 		[
-			SNew(SLiveLinkDeviceTable, DockTab)
+			DeviceTable.ToSharedRef()
 		]
 	);
 

@@ -21,6 +21,7 @@ class FCaptureSourcesView;
 class SEditableTextBox;
 class SSearchBox;
 class SSlateBoxBrush;
+class ULiveLinkDevice;
 
 namespace UE::CaptureManager
 {
@@ -33,7 +34,6 @@ public:
 	DECLARE_DELEGATE_TwoParams(FOnAddTakesToIngestQueue, const TArray<TStrongObjectPtr<UTakeVirtualAsset>>&, const UIngestJobSettingsBase&);
 
 	SLATE_BEGIN_ARGS(STakesView) {}
-		SLATE_ARGUMENT(FAssetPickerConfig, DevicesPickerConfig)
 		SLATE_ARGUMENT(FAssetPickerConfig, TakesPickerConfig)
 		SLATE_EVENT(FOnAddTakesToIngestQueue, OnAddTakesToIngestQueue)
 	SLATE_END_ARGS()
@@ -78,11 +78,9 @@ private:
 	TWeakPtr<FCaptureManagerPanelController> PanelController;
 
 	TMap<FGuid, TArray<TStrongObjectPtr<UTakeVirtualAsset>>> CaptureDeviceTakesMap;
-	TArray<TStrongObjectPtr<UCaptureSourceVirtualAsset>> CaptureDevices;
-	TWeakObjectPtr<UCaptureSourceVirtualAsset> SelectedItem;
+	TWeakObjectPtr<ULiveLinkDevice> SelectedItem;
 
 	FRefreshAssetViewDelegate RefreshTakesViewDelegate;
-	FRefreshAssetViewDelegate RefreshDevicesViewDelegate;
 	FSyncToAssetsDelegate SyncToDevicesDelegate;
 
 	TArray<FAssetData> CreateTakeAssetsDataForCaptureDevice(TOptional<FString> InCaptureDeviceName = TOptional<FString>());

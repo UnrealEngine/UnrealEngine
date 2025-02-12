@@ -29,6 +29,8 @@ void SLiveLinkDeviceTable::Construct(const FArguments& InArgs, TSharedRef<SDockT
 {
 	WeakContainingTab = InContainingTab;
 
+	OnSelectionChangedDelegate = InArgs._OnSelectionChanged;
+
 	ULiveLinkDeviceSubsystem* Subsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>();
 
 	ChildSlot
@@ -37,7 +39,7 @@ void SLiveLinkDeviceTable::Construct(const FArguments& InArgs, TSharedRef<SDockT
 		.SelectionMode(ESelectionMode::Single)
 		.ListItemsSource(&DeviceRows)
 		.OnSelectionChanged_Lambda(
-			[]
+			[this]
 			(TSharedPtr<FLiveLinkDeviceRowData> InSelectedRow, ESelectInfo::Type InSelectType)
 			{
 				ULiveLinkDevice* Device = nullptr;
@@ -46,8 +48,7 @@ void SLiveLinkDeviceTable::Construct(const FArguments& InArgs, TSharedRef<SDockT
 					Device = InSelectedRow->WeakDevice.Get();
 				}
 
-				FLiveLinkDeviceModule& Module = FLiveLinkDeviceModule::Get();
-				Module.DeviceSelectionChanged(Device);
+				OnSelectionChangedDelegate.ExecuteIfBound(Device);
 			}
 		)
 		.OnMouseButtonDoubleClick_Static(
@@ -83,10 +84,13 @@ void SLiveLinkDeviceTable::Construct(const FArguments& InArgs, TSharedRef<SDockT
 
 SLiveLinkDeviceTable::~SLiveLinkDeviceTable()
 {
-	if (ULiveLinkDeviceSubsystem* Subsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>())
+	if (GEngine)
 	{
-		Subsystem->OnDeviceAdded().RemoveAll(this);
-		Subsystem->OnDeviceRemoved().RemoveAll(this);
+		if (ULiveLinkDeviceSubsystem* Subsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>())
+		{
+			Subsystem->OnDeviceAdded().RemoveAll(this);
+			Subsystem->OnDeviceRemoved().RemoveAll(this);
+		}
 	}
 }
 
