@@ -153,11 +153,29 @@ struct FRemoteObjectPathName
 };
 
 /**
+* Structure that holds serialized remote object data chunk (< 64KB of data) (noexport type)
+*/
+struct FRemoteObjectBytes
+{
+	TArray<uint8> Bytes;
+};
+
+/**
 * Structure that holds remote object memory (noexport type)
 */
 struct FRemoteObjectData
 {
 	TArray<FName> Names;
 	TArray<FRemoteObjectPathName> PathNames;
-	TArray<uint8> Bytes;
+	TArray<FRemoteObjectBytes> Bytes;
+
+	inline int32 GetNumBytes() const
+	{
+		int32 Num = 0;
+		for (const FRemoteObjectBytes& Chunk : Bytes)
+		{
+			Num += Chunk.Bytes.Num();
+		}
+		return Num;
+	}
 };

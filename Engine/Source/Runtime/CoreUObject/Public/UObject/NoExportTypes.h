@@ -3418,6 +3418,13 @@ struct FRemoteObjectPathName
 };
 
 USTRUCT(noexport, BlueprintType)
+struct FRemoteObjectBytes
+{
+	UPROPERTY()
+	TArray<uint8> Bytes;
+};
+
+USTRUCT(noexport, BlueprintType)
 struct FRemoteObjectData
 {
 	GENERATED_BODY()
@@ -3429,7 +3436,7 @@ struct FRemoteObjectData
 	TArray<FRemoteObjectPathName> PathNames;
 
 	UPROPERTY()
-	TArray<uint8> Bytes;
+	TArray<FRemoteObjectBytes> Bytes;
 };
 
 USTRUCT(noexport, BlueprintType)
