@@ -9,19 +9,6 @@
 
 namespace UE::CurveEditor
 {
-void MirrorTangentsOnMidpoint(const TMap<FCurveModelID, TArray<FKeyHandle>>& InKeysToMirror, FCurveEditor& InCurveEditor)
-{
-	for (const TPair<FCurveModelID, TArray<FKeyHandle>>& Pair : InKeysToMirror)
-	{
-		if (const FCurveModel* Model = InCurveEditor.FindCurve(Pair.Key))
-		{
-			const auto[Min, Max] = FindMinMaxHeight(Pair.Value, *Model);
-			const double Midpoint = Min + (Max - Min) * 0.5;
-			MirrorTangents(Pair.Value, Pair.Key, Min, Max, Midpoint, InCurveEditor);
-		}
-	}
-}
-
 FCurveBounds FindMinMaxHeight(TConstArrayView<FKeyHandle> InKeys, const FCurveModel& InCurveModel)
 {
 	if (!ensure(!InKeys.IsEmpty()))

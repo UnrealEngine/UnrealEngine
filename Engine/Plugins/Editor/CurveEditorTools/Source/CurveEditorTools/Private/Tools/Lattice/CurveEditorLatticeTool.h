@@ -10,6 +10,7 @@
 #include "Mirror/LatticeEdgeTangentMirrorOp.h"
 #include "Mirror/LatticePointTangentMirrorOp.h"
 #include "Misc/CurveChangeListener.h"
+#include "Misc/EnumClassFlags.h"
 #include "Misc/LatticeDrawUtils.h"
 #include "ScopedTransaction.h"
 #include "Templates/SharedPointer.h"
@@ -18,10 +19,20 @@
 class FCurveEditor;
 class FText;
 class UCurveEditorTools_LatticeUndoData;
+struct FTransactionContext;
+enum class ETransactionStateEventType : uint8;
 
 namespace UE::CurveEditorTools
 {
 struct FLatticeBounds;
+
+enum class ELatticeUpdateFlags : uint8
+{
+	None,
+	/** Don't generate any transaction for this update. */
+	NoTransaction = 1 << 1
+};
+ENUM_CLASS_FLAGS(ELatticeUpdateFlags);
 	
 /**
  * Places a simple lattice deformer over the selection.
@@ -32,6 +43,7 @@ class FCurveEditorLatticeTool : public ICurveEditorToolExtension, public FGCObje
 public:
 	
 	explicit FCurveEditorLatticeTool(TWeakPtr<FCurveEditor> InCurveEditor);
+	virtual ~FCurveEditorLatticeTool() override;
 
 	//~ Begin ICurveEditorToolExtension Interface
 	virtual void Tick(const FGeometry& InViewContainerGeometry, const double InCurrentTime, const float InDeltaTime) override;
@@ -75,6 +87,8 @@ private:
 		bool bIsModifyingCurves = false;
 		/** If true, the curves have been modified and the lattice overlay should be recomputed next frame. */
 		bool bHasRequestedRefresh = false;
+		/** The flags to use when bHasRequestedRefresh == true. */
+		ELatticeUpdateFlags RefreshFlags = ELatticeUpdateFlags::None;
 
 		explicit FLatticeDeformerState(const FLatticeBounds& Lattice, const TSharedRef<FCurveEditor>& InCurveEditor);
 	};
@@ -133,12 +147,16 @@ private:
 	TObjectPtr<UCurveEditorTools_LatticeUndoData> UndoObject;
 	
 	/** Creates or destroys LatticeDeformer based on the selection. */
-	void UpdateDeformerBounds(const TSharedRef<FCurveEditor>& InCurveEditor);
+	void UpdateDeformerBounds(const TSharedRef<FCurveEditor>& InCurveEditor, ELatticeUpdateFlags InRefreshFlags = ELatticeUpdateFlags::None);
 
 	/** Updates the bounds after the user has externally moved the keys, e.g. MMB move keys, etc. */
 	void OnCurvesModified();
+	/**  */
+	void OnTransactionStateChanged(const FTransactionContext& TransactionContext, ETransactionStateEventType TransactionStateEvent);
+	
 	/** Call this if the keys have externally moved. Tries to fit the lattice grid over the keys or reconstructs a new rectangular one if not possible. */
-	void RecomputeLatticeGrid(const TSharedRef<FCurveEditor>& InCurveEditor);
+	void RecomputeLatticeGrid(const TSharedRef<FCurveEditor>& InCurveEditor, ELatticeUpdateFlags InRefreshFlags = ELatticeUpdateFlags::None);
+	void RecomputeLatticeGrid(ELatticeUpdateFlags InRefreshFlags = ELatticeUpdateFlags::None);
 	
 	/** Stops the active drag operation. */
 	void CancelDrag();
@@ -172,4 +190,12 @@ private:
 	template<typename TCallback> requires std::is_invocable_r_v<bool, TCallback, const FLatticeHoverState&, const FLatticeBounds&>
 	bool ComputeHoverStateForLeftClick(const FGeometry& InViewContainerGeometry, const FPointerEvent& InMouseEvent, TCallback&& InCallback);
 };
+
+inline void FCurveEditorLatticeTool::RecomputeLatticeGrid(ELatticeUpdateFlags InRefreshFlags)
+{
+	if (const TSharedPtr<FCurveEditor> CurveEditorPin = WeakCurveEditor.Pin())
+	{
+		RecomputeLatticeGrid(CurveEditorPin.ToSharedRef(), InRefreshFlags);
+	}
+}
 }

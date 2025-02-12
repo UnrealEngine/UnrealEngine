@@ -24,101 +24,225 @@ class IBufferedCurveModel;
 
 #define LOCTEXT_NAMESPACE "CurveEditorContextMenu"
 
-void FCurveEditorContextMenu::BuildMenu(FMenuBuilder& MenuBuilder, TSharedRef<FCurveEditor> CurveEditor, TOptional<FCurvePointHandle> ClickedPoint, TOptional<FCurveModelID> HoveredCurveID)
+namespace UE::CurveEditor::ContextDetail
 {
-	int32 NumSelectedKeys = CurveEditor->GetSelection().Count();
-
-	TSharedPtr<FCurveEditor> LocalCurveEditor = CurveEditor->AsShared();
-
-	int32 NumActiveCurves = LocalCurveEditor->GetSelectionFromTreeAndKeys().Num();
-
-	int32 NumBufferedCurves = 0;
-	for (const TUniquePtr<IBufferedCurveModel>& BufferedCurve : LocalCurveEditor->GetBufferedCurves())
-	{
-		if (LocalCurveEditor->IsActiveBufferedCurve(BufferedCurve))
-		{
-			++NumBufferedCurves;
-		}
-	}
-
+/** Holds shared args to make calling maker functions easier. */
+class FContextMenuBuilder
+{
+public:
+	
+	const TSharedRef<FCurveEditor> CurveEditor;
+	const TOptional<FCurvePointHandle> ClickedPoint;
+	const TOptional<FCurveModelID> HoveredCurveID;
+	
+	const int32 NumSelectedKeys = CurveEditor->GetSelection().Count();
+	const TSharedPtr<FCurveEditor> LocalCurveEditor = CurveEditor->AsShared();
+	const int32 NumActiveCurves = LocalCurveEditor->GetSelectionFromTreeAndKeys().Num();
+	const int32 NumBufferedCurves = 0;
+	
 	// We change the name to reflect the current number of curves selected.
-	TAttribute<FText> BufferedCurvesText = FText::Format(LOCTEXT("BufferCurvesContextMenu", "Buffer {0} Curves"), NumActiveCurves);
-	TAttribute<FText> SwapBufferedCurvesText = FText::Format(LOCTEXT("SwapBufferedCurvesContextMenu", "Swap {0} Buffered Curves onto {1} Selected Curves"), NumBufferedCurves, NumActiveCurves);
-	TAttribute<FText> ApplyBufferedCurvesText = FText::Format(LOCTEXT("ApplyBufferedCurvesContextMenu", "Apply {0} Buffered Curves onto {1} Selected Curves"), NumBufferedCurves, NumActiveCurves);
+	const TAttribute<FText> BufferedCurvesText
+		= FText::Format(LOCTEXT("BufferCurvesContextMenu", "Buffer {0} Curves"), NumActiveCurves);
+	const TAttribute<FText> SwapBufferedCurvesText
+		= FText::Format(LOCTEXT("SwapBufferedCurvesContextMenu", "Swap {0} Buffered Curves onto {1} Selected Curves"), NumBufferedCurves, NumActiveCurves);
+	const TAttribute<FText> ApplyBufferedCurvesText
+		= FText::Format(LOCTEXT("ApplyBufferedCurvesContextMenu", "Apply {0} Buffered Curves onto {1} Selected Curves"), NumBufferedCurves, NumActiveCurves);
 
 	const FCurveModel* HoveredCurve = HoveredCurveID.IsSet() ? CurveEditor->FindCurve(HoveredCurveID.GetValue()) : nullptr;
-
-	// We prioritize key selections over curve selections to reduce the pixel-perfectness needed
-	// to edit the keys (which is more common than curves). Right clicking on a key or an empty space
-	// should show the key menu, otherwise we show the curve menu (ie: right clicking on a curve, not 
-	// directly over a key).
-	if (NumSelectedKeys > 0 && (!HoveredCurveID.IsSet() || ClickedPoint.IsSet()))
-	{
-		MenuBuilder.BeginSection("CurveEditorKeySection", FText::Format(LOCTEXT("CurveEditorKeySection", "{0} Selected {0}|plural(one=Key,other=Keys)"), NumSelectedKeys));
+	
+	FContextMenuBuilder(TSharedRef<FCurveEditor> CurveEditor, TOptional<FCurvePointHandle> ClickedPoint, TOptional<FCurveModelID> HoveredCurveID)
+		: CurveEditor(CurveEditor)
+		, ClickedPoint(ClickedPoint)
+		, HoveredCurveID(HoveredCurveID)
+		, NumBufferedCurves([this]()
 		{
-			bool bIsReadOnly = false;
-			if (HoveredCurve)
+			int32 NumBufferedCurves = 0;
+			for (const TUniquePtr<IBufferedCurveModel>& BufferedCurve : LocalCurveEditor->GetBufferedCurves())
 			{
-				bIsReadOnly = HoveredCurve->IsReadOnly();
-			}
-			else
-			{
-				if (ClickedPoint.IsSet())
+				if (LocalCurveEditor->IsActiveBufferedCurve(BufferedCurve))
 				{
-					if (FCurveModel* ClickedPointCurve = CurveEditor->FindCurve(ClickedPoint->CurveID))
+					++NumBufferedCurves;
+				}
+			}
+			return NumBufferedCurves;
+		}())
+	{}
+
+	void Build(FMenuBuilder& MenuBuilder)
+	{
+		// We prioritize key selections over curve selections to reduce the pixel-perfectness needed
+		// to edit the keys (which is more common than curves). Right clicking on a key or an empty space
+		// should show the key menu, otherwise we show the curve menu (ie: right clicking on a curve, not 
+		// directly over a key).
+		const bool bBuildKeyMenu = NumSelectedKeys > 0 && (!HoveredCurveID.IsSet() || ClickedPoint.IsSet());
+		if (bBuildKeyMenu)
+		{
+			BuildKeyMenu(MenuBuilder);
+		}
+		else
+		{
+			// Test if at least one curve is editable
+			bool bIsReadOnly = true;
+			TSet<FCurveModelID> CurvesToAddTo;
+			for(const FCurveModelID& CurveModelID : CurveEditor->GetEditedCurves())
+			{
+				if (const FCurveModel* CurveModel = CurveEditor->FindCurve(CurveModelID))
+				{
+					if (!CurveModel->IsReadOnly())
 					{
-						bIsReadOnly = ClickedPointCurve->IsReadOnly();
+						bIsReadOnly = false;
+						break;
 					}
 				}
 			}
 
-			if (!bIsReadOnly)
+			if (HoveredCurve)
 			{
-				// Modify Data
-				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Cut);
-				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Paste);
-				MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().PasteOverwriteRange);
-				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Copy);
-				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
-
-				MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().FlattenTangents);
-				MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().StraightenTangents);
-
-				MenuBuilder.AddMenuSeparator();
-
-				// Tangent Types
-				int32 SupportedTangentTypes = CurveEditor->GetSupportedTangentTypes();
-				if (SupportedTangentTypes & (int32)ECurveEditorTangentTypes::InterpolationCubicSmartAuto)
-				{
-					MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().InterpolationCubicSmartAuto);
-				};
-				if (SupportedTangentTypes & (int32)ECurveEditorTangentTypes::InterpolationCubicAuto)
-				{
-					MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().InterpolationCubicAuto);
-				};
-				if (SupportedTangentTypes & (int32)ECurveEditorTangentTypes::InterpolationCubicUser)
-				{
-					MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().InterpolationCubicUser);
-				}
-				if (SupportedTangentTypes & (int32)ECurveEditorTangentTypes::InterpolationCubicBreak)
-				{
-					MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().InterpolationCubicBreak);
-				}
-				if (SupportedTangentTypes & (int32)ECurveEditorTangentTypes::InterpolationLinear)
-				{
-					MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().InterpolationLinear);
-				}
-				if (SupportedTangentTypes & (int32)ECurveEditorTangentTypes::InterpolationConstant)
-				{
-					MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().InterpolationConstant);
-				}
-				if (SupportedTangentTypes & (int32)ECurveEditorTangentTypes::InterpolationCubicWeighted)
-				{
-					MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().InterpolationToggleWeighted);
-				}
-
-				MenuBuilder.AddMenuSeparator();
+				BuildHoveredCurve(MenuBuilder, bIsReadOnly);
 			}
+			else
+			{
+				BuildBackgroundMenu(MenuBuilder, bIsReadOnly);
+			}
+		}
+	}
+	
+private:
+
+	/** Content when clicking a key */
+	void BuildKeyMenu(FMenuBuilder& MenuBuilder);
+	/** Adds commands for changing key types */
+	void AppendTangentTypes(FMenuBuilder& MenuBuilder);
+
+	/** Content when clicking a curve */
+	void BuildHoveredCurve(FMenuBuilder& MenuBuilder, bool bIsReadOnly);
+	/** Content when clicking into the background */
+	void BuildBackgroundMenu(FMenuBuilder& MenuBuilder, bool bIsReadOnly);
+
+	/** Appends items that are shared in all menu types (key, curve, and background). */
+	void AppendSharedItems(FMenuBuilder& MenuBuilder);
+};
+	
+void FContextMenuBuilder::BuildKeyMenu(FMenuBuilder& MenuBuilder)
+{
+	MenuBuilder.BeginSection("CurveEditorKeySection", FText::Format(LOCTEXT("CurveEditorKeySection", "{0} Selected {0}|plural(one=Key,other=Keys)"), NumSelectedKeys));
+	{
+		bool bIsReadOnly = false;
+		if (HoveredCurve)
+		{
+			bIsReadOnly = HoveredCurve->IsReadOnly();
+		}
+		else
+		{
+			if (ClickedPoint.IsSet())
+			{
+				if (FCurveModel* ClickedPointCurve = CurveEditor->FindCurve(ClickedPoint->CurveID))
+				{
+					bIsReadOnly = ClickedPointCurve->IsReadOnly();
+				}
+			}
+		}
+
+		if (!bIsReadOnly)
+		{
+			// Modify Data
+			MenuBuilder.AddMenuEntry(FGenericCommands::Get().Cut);
+			MenuBuilder.AddMenuEntry(FGenericCommands::Get().Paste);
+			MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().PasteOverwriteRange);
+			MenuBuilder.AddMenuEntry(FGenericCommands::Get().Copy);
+			MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
+
+			MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().FlattenTangents);
+			MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().StraightenTangents);
+			MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().SmartSnapKeys);
+			
+			MenuBuilder.AddMenuSeparator();
+			AppendTangentTypes(MenuBuilder);
+			MenuBuilder.AddMenuSeparator();
+		}
+
+		// Buffer Curves
+		MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().BufferVisibleCurves, NAME_None, BufferedCurvesText);
+		if (!bIsReadOnly)
+		{
+			MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().SwapBufferedCurves, NAME_None, SwapBufferedCurvesText);
+			MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().ApplyBufferedCurves, NAME_None, ApplyBufferedCurvesText);
+		}
+		MenuBuilder.AddSeparator();
+		
+		AppendSharedItems(MenuBuilder);
+	}
+	MenuBuilder.EndSection();
+}
+
+void FContextMenuBuilder::AppendTangentTypes(FMenuBuilder& MenuBuilder)
+{
+	int32 SupportedTangentTypes = CurveEditor->GetSupportedTangentTypes();
+	if (SupportedTangentTypes & (int32)ECurveEditorTangentTypes::InterpolationCubicSmartAuto)
+	{
+		MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().InterpolationCubicSmartAuto);
+	};
+	if (SupportedTangentTypes & (int32)ECurveEditorTangentTypes::InterpolationCubicAuto)
+	{
+		MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().InterpolationCubicAuto);
+	};
+	if (SupportedTangentTypes & (int32)ECurveEditorTangentTypes::InterpolationCubicUser)
+	{
+		MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().InterpolationCubicUser);
+	}
+	if (SupportedTangentTypes & (int32)ECurveEditorTangentTypes::InterpolationCubicBreak)
+	{
+		MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().InterpolationCubicBreak);
+	}
+	if (SupportedTangentTypes & (int32)ECurveEditorTangentTypes::InterpolationLinear)
+	{
+		MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().InterpolationLinear);
+	}
+	if (SupportedTangentTypes & (int32)ECurveEditorTangentTypes::InterpolationConstant)
+	{
+		MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().InterpolationConstant);
+	}
+	if (SupportedTangentTypes & (int32)ECurveEditorTangentTypes::InterpolationCubicWeighted)
+	{
+		MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().InterpolationToggleWeighted);
+	}
+}
+
+void FContextMenuBuilder::BuildHoveredCurve(FMenuBuilder& MenuBuilder, bool bIsReadOnly)
+{
+	MenuBuilder.BeginSection("CurveEditorCurveSection", FText::Format(LOCTEXT("CurveNameFormat", "Curve '{0}'"), HoveredCurve->GetLongDisplayName()));
+	{
+		// Modify Curve
+		if (!HoveredCurve->IsReadOnly())
+		{
+			MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().AddKeyHovered);
+			MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().PasteKeysHovered);
+
+			MenuBuilder.AddMenuSeparator();
+			
+			MenuBuilder.AddSubMenu(LOCTEXT("PreInfinityText", "Pre-Infinity"), FText(), FNewMenuDelegate::CreateLambda(
+				[](FMenuBuilder& SubMenu)
+				{
+					SubMenu.AddMenuEntry(FCurveEditorCommands::Get().SetPreInfinityExtrapCycle);
+					SubMenu.AddMenuEntry(FCurveEditorCommands::Get().SetPreInfinityExtrapCycleWithOffset);
+					SubMenu.AddMenuEntry(FCurveEditorCommands::Get().SetPreInfinityExtrapOscillate);
+					SubMenu.AddMenuEntry(FCurveEditorCommands::Get().SetPreInfinityExtrapLinear);
+					SubMenu.AddMenuEntry(FCurveEditorCommands::Get().SetPreInfinityExtrapConstant);
+				})
+			);
+
+			MenuBuilder.AddSubMenu(LOCTEXT("PostInfinityText", "Post-Infinity"), FText(), FNewMenuDelegate::CreateLambda(
+				[](FMenuBuilder& SubMenu)
+				{
+					SubMenu.AddMenuEntry(FCurveEditorCommands::Get().SetPostInfinityExtrapCycle);
+					SubMenu.AddMenuEntry(FCurveEditorCommands::Get().SetPostInfinityExtrapCycleWithOffset);
+					SubMenu.AddMenuEntry(FCurveEditorCommands::Get().SetPostInfinityExtrapOscillate);
+					SubMenu.AddMenuEntry(FCurveEditorCommands::Get().SetPostInfinityExtrapLinear);
+					SubMenu.AddMenuEntry(FCurveEditorCommands::Get().SetPostInfinityExtrapConstant);
+				})
+			);
+
+			MenuBuilder.AddMenuSeparator();
 
 			// Buffer Curves
 			MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().BufferVisibleCurves, NAME_None, BufferedCurvesText);
@@ -128,128 +252,57 @@ void FCurveEditorContextMenu::BuildMenu(FMenuBuilder& MenuBuilder, TSharedRef<FC
 				MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().ApplyBufferedCurves, NAME_None, ApplyBufferedCurvesText);
 			}
 			MenuBuilder.AddSeparator();
-
-			// Select
-			MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().SelectAllKeys);
-
-			// Filters
-			MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().OpenUserImplementableFilterWindow);
-			CurveEditor->GetToolbarPromotedFilters()->AppendToBuilder(MenuBuilder);
-			
-			// View
-			MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().ZoomToFit);
 		}
-		MenuBuilder.EndSection();
+	
+		AppendSharedItems(MenuBuilder);
 	}
-	else
+	MenuBuilder.EndSection();
+}
+
+void FContextMenuBuilder::BuildBackgroundMenu(FMenuBuilder& MenuBuilder, bool bIsReadOnly)
+{
+	MenuBuilder.BeginSection("CurveEditorAllCurveSections", LOCTEXT("CurveEditorAllCurveSections", "All Curves"));
 	{
-		// Test if at least one curve is editable
-		bool bIsReadOnly = true;
-		TSet<FCurveModelID> CurvesToAddTo;
-		for(const FCurveModelID& CurveModelID : CurveEditor->GetEditedCurves())
+		if (!bIsReadOnly)
 		{
-			if (const FCurveModel* CurveModel = CurveEditor->FindCurve(CurveModelID))
+			// Modify Curves
+			MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().AddKeyToAllCurves);
+
+			MenuBuilder.AddSeparator();
+
+			// Buffer Curves
+			MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().BufferVisibleCurves, NAME_None, BufferedCurvesText);
+			if (!bIsReadOnly)
 			{
-				if (!CurveModel->IsReadOnly())
-				{
-					bIsReadOnly = false;
-					break;
-				}
+				MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().SwapBufferedCurves, NAME_None, SwapBufferedCurvesText);
+				MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().ApplyBufferedCurves, NAME_None, ApplyBufferedCurvesText);
 			}
+			MenuBuilder.AddSeparator();
 		}
 
-		if (HoveredCurve)
-		{
-			MenuBuilder.BeginSection("CurveEditorCurveSection", FText::Format(LOCTEXT("CurveNameFormat", "Curve '{0}'"), HoveredCurve->GetLongDisplayName()));
-			{
-				// Modify Curve
-				if (!HoveredCurve->IsReadOnly())
-				{
-					MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().AddKeyHovered);
-					MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().PasteKeysHovered);
-
-					MenuBuilder.AddMenuSeparator();
-					
-					MenuBuilder.AddSubMenu(LOCTEXT("PreInfinityText", "Pre-Infinity"), FText(), FNewMenuDelegate::CreateLambda(
-						[](FMenuBuilder& SubMenu)
-						{
-							SubMenu.AddMenuEntry(FCurveEditorCommands::Get().SetPreInfinityExtrapCycle);
-							SubMenu.AddMenuEntry(FCurveEditorCommands::Get().SetPreInfinityExtrapCycleWithOffset);
-							SubMenu.AddMenuEntry(FCurveEditorCommands::Get().SetPreInfinityExtrapOscillate);
-							SubMenu.AddMenuEntry(FCurveEditorCommands::Get().SetPreInfinityExtrapLinear);
-							SubMenu.AddMenuEntry(FCurveEditorCommands::Get().SetPreInfinityExtrapConstant);
-						})
-					);
-
-					MenuBuilder.AddSubMenu(LOCTEXT("PostInfinityText", "Post-Infinity"), FText(), FNewMenuDelegate::CreateLambda(
-						[](FMenuBuilder& SubMenu)
-						{
-							SubMenu.AddMenuEntry(FCurveEditorCommands::Get().SetPostInfinityExtrapCycle);
-							SubMenu.AddMenuEntry(FCurveEditorCommands::Get().SetPostInfinityExtrapCycleWithOffset);
-							SubMenu.AddMenuEntry(FCurveEditorCommands::Get().SetPostInfinityExtrapOscillate);
-							SubMenu.AddMenuEntry(FCurveEditorCommands::Get().SetPostInfinityExtrapLinear);
-							SubMenu.AddMenuEntry(FCurveEditorCommands::Get().SetPostInfinityExtrapConstant);
-						})
-					);
-
-					MenuBuilder.AddMenuSeparator();
-
-					// Buffer Curves
-					MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().BufferVisibleCurves, NAME_None, BufferedCurvesText);
-					if (!bIsReadOnly)
-					{
-						MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().SwapBufferedCurves, NAME_None, SwapBufferedCurvesText);
-						MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().ApplyBufferedCurves, NAME_None, ApplyBufferedCurvesText);
-					}
-					MenuBuilder.AddSeparator();
-				}
-
-				// Select
-				MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().SelectAllKeys);
-
-				// Filters
-				MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().OpenUserImplementableFilterWindow);
-				CurveEditor->GetToolbarPromotedFilters()->AppendToBuilder(MenuBuilder);
-
-				// View
-				MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().ZoomToFit);
-			}
-			MenuBuilder.EndSection();
-		}
-		else
-		{
-			MenuBuilder.BeginSection("CurveEditorAllCurveSections", LOCTEXT("CurveEditorAllCurveSections", "All Curves"));
-			{
-				if (!bIsReadOnly)
-				{
-					// Modify Curves
-					MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().AddKeyToAllCurves);
-
-					MenuBuilder.AddSeparator();
-
-					// Buffer Curves
-					MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().BufferVisibleCurves, NAME_None, BufferedCurvesText);
-					if (!bIsReadOnly)
-					{
-						MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().SwapBufferedCurves, NAME_None, SwapBufferedCurvesText);
-						MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().ApplyBufferedCurves, NAME_None, ApplyBufferedCurvesText);
-					}
-					MenuBuilder.AddSeparator();
-				}
-
-				// Select
-				MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().SelectAllKeys);
-
-				// Filters
-				MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().OpenUserImplementableFilterWindow);
-				CurveEditor->GetToolbarPromotedFilters()->AppendToBuilder(MenuBuilder);
-				
-				// View
-				MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().ZoomToFit);
-			}
-			MenuBuilder.EndSection();
-		}
+		AppendSharedItems(MenuBuilder);
 	}
+	MenuBuilder.EndSection();
+}
+
+void FContextMenuBuilder::AppendSharedItems(FMenuBuilder& MenuBuilder)
+{
+	// Select
+	MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().SelectAllKeys);
+
+	// Filters
+	MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().OpenUserImplementableFilterWindow);
+	CurveEditor->GetToolbarPromotedFilters()->AppendToBuilder(MenuBuilder);
+			
+	// View
+	MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().ZoomToFit);
+}
+}
+
+void FCurveEditorContextMenu::BuildMenu(FMenuBuilder& MenuBuilder, TSharedRef<FCurveEditor> CurveEditor, TOptional<FCurvePointHandle> ClickedPoint, TOptional<FCurveModelID> HoveredCurveID)
+{
+	UE::CurveEditor::ContextDetail::FContextMenuBuilder Builder(CurveEditor, ClickedPoint, HoveredCurveID);
+	Builder.Build(MenuBuilder);
 }
 
 #undef LOCTEXT_NAMESPACE

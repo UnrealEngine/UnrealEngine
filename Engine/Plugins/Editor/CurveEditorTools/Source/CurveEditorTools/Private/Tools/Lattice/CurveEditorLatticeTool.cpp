@@ -4,7 +4,10 @@
 
 #include "CurveEditor.h"
 #include "CurveEditorToolCommands.h"
+#include "CoreGlobals.h"
 #include "Drag/LatticeDragOp_MoveControlPoints.h"
+#include "Editor.h"
+#include "Editor/TransBuffer.h"
 #include "Internationalization/Text.h"
 #include "Mirror/LatticeEdgeTangentMirrorOp.h"
 #include "Mirror/LatticePointTangentMirrorOp.h"
@@ -54,6 +57,19 @@ FCurveEditorLatticeTool::FCurveEditorLatticeTool(TWeakPtr<FCurveEditor> InCurveE
 			UndoObject->RestoreEditorState(*Editor);
 		}
 	});
+	
+	if (UTransBuffer* Transactor = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr)
+	{
+		Transactor->OnTransactionStateChanged().AddRaw(this, &FCurveEditorLatticeTool::OnTransactionStateChanged);
+	}
+}
+
+FCurveEditorLatticeTool::~FCurveEditorLatticeTool()
+{
+	if (UTransBuffer* Transactor = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr)
+	{
+		Transactor->OnTransactionStateChanged().RemoveAll(this);
+	}
 }
 
 void FCurveEditorLatticeTool::Tick(const FGeometry& InViewContainerGeometry, const double InCurrentTime, const float InDeltaTime)
@@ -68,8 +84,10 @@ void FCurveEditorLatticeTool::Tick(const FGeometry& InViewContainerGeometry, con
 	
 	if (LatticeDeformerState && LatticeDeformerState->bHasRequestedRefresh)
 	{
+		const ELatticeUpdateFlags Flags = LatticeDeformerState->RefreshFlags;
+		LatticeDeformerState->RefreshFlags = ELatticeUpdateFlags::None;
 		LatticeDeformerState->bHasRequestedRefresh = false;
-		RecomputeLatticeGrid(CurveEditor.ToSharedRef());
+		RecomputeLatticeGrid(CurveEditor.ToSharedRef(), Flags);
 	}
 	else
 	{
@@ -269,7 +287,7 @@ FCurveEditorLatticeTool::FLatticeDeformerState::FLatticeDeformerState(const FLat
 	, CurveChangeListener(InCurveEditor)
 {}
 
-void FCurveEditorLatticeTool::UpdateDeformerBounds(const TSharedRef<FCurveEditor>& InCurveEditor)
+void FCurveEditorLatticeTool::UpdateDeformerBounds(const TSharedRef<FCurveEditor>& InCurveEditor, ELatticeUpdateFlags InRefreshFlags)
 {
 	if (SelectionSerialNumber != InCurveEditor->Selection.GetSerialNumber())
 	{
@@ -294,7 +312,10 @@ void FCurveEditorLatticeTool::UpdateDeformerBounds(const TSharedRef<FCurveEditor
 		AddSelectionToDeformer(GetDeformer(), *InCurveEditor);
 		LatticeDeformerState->CurveChangeListener.OnCurveModified().AddRaw(this, &FCurveEditorLatticeTool::OnCurvesModified);
 
-		FScopedTransaction Transaction(TEXT("CurveEditorLatticeTool"), LOCTEXT("SetSelection", "Set lattice selection"), nullptr);
+		const bool bActuallyTransact = !EnumHasAnyFlags(InRefreshFlags, ELatticeUpdateFlags::NoTransaction)
+			// Re-use ongoing transaction if currently recording into buffer
+			&& GUndo == nullptr && !GIsTransacting; 
+		FScopedTransaction Transaction(TEXT("CurveEditorLatticeTool"), LOCTEXT("SetSelection", "Set lattice selection"), nullptr, bActuallyTransact);
 		UndoObject->Modify();
 		UndoObject->SaveState(*InCurveEditor, GetDeformer());
 	}
@@ -303,10 +324,34 @@ void FCurveEditorLatticeTool::UpdateDeformerBounds(const TSharedRef<FCurveEditor
 void FCurveEditorLatticeTool::OnCurvesModified()
 {
 	// The modification was driven by us?
-	LatticeDeformerState->bHasRequestedRefresh = !LatticeDeformerState->bIsModifyingCurves;
+	if (LatticeDeformerState->bIsModifyingCurves)
+	{
+		return;
+	}
+
+	// If an external change happens during a transaction or undo / redo, and we refresh the grid shape next tick, do not generate another transaction.
+	// Instead of next tick, we should defer the change to the end of the current transaction but that is a bit tricky.
+	// Instead of implementing the deferring TODO UE-242452: the lattice tool should stop tracking key selection and we should make core Curve Editor track the key selection with transactions. 
+	if (GUndo || GIsTransacting)
+	{
+		LatticeDeformerState->RefreshFlags = ELatticeUpdateFlags::NoTransaction;
+	}
+	LatticeDeformerState->bHasRequestedRefresh = true;
 }
 
-void FCurveEditorLatticeTool::RecomputeLatticeGrid(const TSharedRef<FCurveEditor>& InCurveEditor)
+void FCurveEditorLatticeTool::OnTransactionStateChanged(
+	const FTransactionContext&, ETransactionStateEventType TransactionStateEvent
+	)
+{
+	// Technically, we should check whether the transaction actually affected the lattice... but this isn't computationally expensive so whatever.
+	const bool bNeedsRecompute_UndoRedo = TransactionStateEvent == ETransactionStateEventType::UndoRedoFinalized;
+	if (bNeedsRecompute_UndoRedo)
+	{
+		RecomputeLatticeGrid();
+	}
+}
+
+void FCurveEditorLatticeTool::RecomputeLatticeGrid(const TSharedRef<FCurveEditor>& InCurveEditor, ELatticeUpdateFlags InRefreshFlags)
 {
 	checkSlow(LatticeDeformerState);
 	
@@ -314,7 +359,7 @@ void FCurveEditorLatticeTool::RecomputeLatticeGrid(const TSharedRef<FCurveEditor
 	// In the past, we tried to preserve the existing shape by just moving it over the moved keys but there were too many different tools interacting
 	// which made this difficult to get right in every case. Hence, we decided just to recompute the grid on move.
 	LatticeDeformerState.Reset();
-	UpdateDeformerBounds(InCurveEditor);
+	UpdateDeformerBounds(InCurveEditor, InRefreshFlags);
 }
 
 void FCurveEditorLatticeTool::CancelDrag()
@@ -451,6 +496,7 @@ void FCurveEditorLatticeTool::StartDragDrop(const FLatticeBounds& InBounds, cons
 void FCurveEditorLatticeTool::OnMoveControlPoint(TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions, EPropertyChangeType::Type InChangeType)
 {
 	check(InVertexIndices.Num() == 1 && InNewControlPointPositions.Num() == 1);
+	TGuardValue Guard(LatticeDeformerState->bIsModifyingCurves, true);
 	
 	if (DelayedDragData->PointDragTangentMirrorOperation)
 	{
@@ -463,6 +509,7 @@ void FCurveEditorLatticeTool::OnMoveControlPoint(TConstArrayView<int32> InVertex
 void FCurveEditorLatticeTool::OnMoveEdge(TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions, EPropertyChangeType::Type InChangeType)
 {
 	check(InVertexIndices.Num() == 2 && InNewControlPointPositions.Num() == 2);
+	TGuardValue Guard(LatticeDeformerState->bIsModifyingCurves, true);
 	
 	if (DelayedDragData->EdgeDragTangentMirrorOperation)
 	{
@@ -482,6 +529,8 @@ void FCurveEditorLatticeTool::OnSetControlPoints(
 	{
 		return;
 	}
+	
+	TGuardValue Guard(LatticeDeformerState->bIsModifyingCurves, true);
 	
 	// Combining Handles & Keys into large arrays like this is significantly faster than feeding each key into SetKeyPositions separately.
 	// For 9000 keys it goes from 2136 ms to 238 ms.
@@ -521,7 +570,6 @@ void FCurveEditorLatticeTool::OnSetControlPoints(
 	// - SetKeyPositions 138.954 ms		- Total 139.229 ms
 	// - SetKeyPositions 269.523 ms		- Total 269.811 ms
 	// Conclusion: The following SetKeyPositions block is slow.
-	TGuardValue Guard(LatticeDeformerState->bIsModifyingCurves, true);
 	for (auto It = Changes.CreateConstIterator(); It; ++It)
 	{
 		const FCurveChanges& Pair = It->Value;
@@ -598,7 +646,7 @@ void FCurveEditorLatticeTool::MirrorGrid()
 	LatticeDeformerState.Reset();
 	UpdateDeformerBounds(CurveEditor.ToSharedRef());
 }
-	
+
 template <typename TCallback> requires std::is_invocable_r_v<bool, TCallback, const FLatticeHoverState&, const FLatticeBounds&>
 bool FCurveEditorLatticeTool::ComputeHoverStateForLeftClick(
 	const FGeometry& InViewContainerGeometry, const FPointerEvent& InMouseEvent, TCallback&& InCallback

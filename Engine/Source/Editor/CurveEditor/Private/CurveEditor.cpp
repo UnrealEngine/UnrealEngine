@@ -55,6 +55,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealNames.h"
 #include "UnrealExporter.h"
+#include "Misc/SmartSnap.h"
 #include "Widgets/Colors/SColorPicker.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
@@ -483,6 +484,8 @@ void FCurveEditor::BindCommands()
 		CommandList->MapAction(FCurveEditorCommands::Get().FlattenTangents, FExecuteAction::CreateSP(this, &FCurveEditor::FlattenSelection), FCanExecuteAction::CreateSP(this, &FCurveEditor::CanFlattenOrStraightenSelection) );
 		CommandList->MapAction(FCurveEditorCommands::Get().StraightenTangents, FExecuteAction::CreateSP(this, &FCurveEditor::StraightenSelection), FCanExecuteAction::CreateSP(this, &FCurveEditor::CanFlattenOrStraightenSelection) );
 	}
+
+	CommandList->MapAction(FCurveEditorCommands::Get().SmartSnapKeys, FExecuteAction::CreateSP(this, &FCurveEditor::SmartSnapSelection), FCanExecuteAction::CreateSP(this, &FCurveEditor::CanSmartSnapSelection));
 
 	// Curve Colors
 	{
@@ -2059,6 +2062,35 @@ void FCurveEditor::StraightenSelection()
 bool FCurveEditor::CanFlattenOrStraightenSelection() const
 {
 	return Selection.Count() > 0;
+}
+
+void FCurveEditor::SmartSnapSelection()
+{
+	FScopedTransaction Transaction(LOCTEXT("SmartSnapKeys", "Smart Snap"));
+	
+	TMap<FCurveModelID, FKeyHandleSet> OutKeysToSelect;
+	UE::CurveEditor::EnumerateSmartSnappableKeys(*this, Selection.GetAll(), OutKeysToSelect,
+		[](const FCurveModelID&, FCurveModel& CurveModel, const UE::CurveEditor::FSmartSnapResult& SnapResult)
+		{
+			CurveModel.Modify();
+			ApplySmartSnap(CurveModel, SnapResult);
+		});
+
+	// Some keys might have been removed. Clean up the selection.
+	Selection.Clear();
+	for (const TTuple<FCurveModelID, FKeyHandleSet>& OutSet : OutKeysToSelect)
+	{
+		Selection.Add(OutSet.Key, ECurvePointType::Key, OutSet.Value.AsArray());
+	}
+}
+
+bool FCurveEditor::CanSmartSnapSelection() const
+{
+	return UE::CurveEditor::CanSmartSnapSelection(Selection);
+}
+
+void FCurveEditor::UpdateGeometry(const FGeometry& CurrentGeometry)
+{
 }
 
 void FCurveEditor::SetRandomCurveColorsForSelected()

@@ -561,6 +561,11 @@ public:
 	*/
 	bool CanFlattenOrStraightenSelection() const;
 
+	/** Snaps the selected keys to their nearest whole frames and positions them on the frame intersection with the frame. */
+	void SmartSnapSelection();
+	/** @return Whether there is any key selection. */
+	bool CanSmartSnapSelection() const;
+
 public:
 
 	/**

@@ -51,6 +51,8 @@ public:
 	TSharedPtr<FUICommandInfo> FlattenTangents;
 	TSharedPtr<FUICommandInfo> StraightenTangents;
 
+	TSharedPtr<FUICommandInfo> SmartSnapKeys;
+
 	TSharedPtr< FUICommandInfo > MatchLastTangentToFirst;
 	TSharedPtr< FUICommandInfo > MatchFirstTangentToLast;
 	
