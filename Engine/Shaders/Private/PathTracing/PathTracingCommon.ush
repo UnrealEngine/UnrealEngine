@@ -399,34 +399,28 @@ struct FPackedPathTracingPayload : FMinimalPayload
 	}
 
 	// Volumetric callable shaders
-	void SetVolumetricCallableShaderInput(FDFVector3 AbsolutePosition, float CloudHeightKm)
+	void SetVolumetricCallableShaderInput(float3 TranslatedWorldPos, float CloudHeightKm)
 	{
-		PackedData[0] = asuint(AbsolutePosition.High.x);
-		PackedData[1] = asuint(AbsolutePosition.High.y);
-		PackedData[2] = asuint(AbsolutePosition.High.z);
-		PackedData[3] = asuint(AbsolutePosition.Low.x);
-		PackedData[4] = asuint(AbsolutePosition.Low.y);
-		PackedData[5] = asuint(AbsolutePosition.Low.z);
-		PackedData[6] = asuint(CloudHeightKm);
+		PackedData[0] = asuint(TranslatedWorldPos.x);
+		PackedData[1] = asuint(TranslatedWorldPos.y);
+		PackedData[2] = asuint(TranslatedWorldPos.z);
+		PackedData[3] = asuint(CloudHeightKm);
 	}
-	FDFVector3 GetVolumetricCallableShaderInputAbsolutePosition()
+	float3 GetVolumetricCallableShaderInputTranslatedWorldPos()
 	{
-		return MakeDFVector3(
-			float3(asfloat(PackedData[0]), asfloat(PackedData[1]), asfloat(PackedData[2])),
-			float3(asfloat(PackedData[3]), asfloat(PackedData[4]), asfloat(PackedData[5]))
-		);
+		return float3(asfloat(PackedData[0]), asfloat(PackedData[1]), asfloat(PackedData[2]));
 	}
-	float GetVolumetricCallableShaderInputCloudHeightKm() { return asfloat(PackedData[6]); }
+	float GetVolumetricCallableShaderInputCloudHeightKm() { return asfloat(PackedData[3]); }
 
 	void SetVolumetricCallableShaderOutput(uint4 Data)
 	{
-		PackedData[ 7] = Data.x;
-		PackedData[ 8] = Data.y;
-		PackedData[ 9] = Data.z;
-		PackedData[10] = Data.w;
+		PackedData[0] = Data.x;
+		PackedData[1] = Data.y;
+		PackedData[2] = Data.z;
+		PackedData[3] = Data.w;
 	}
 
-	uint4 GetVolumetricCallableShaderOutput() { return uint4(PackedData[7], PackedData[8], PackedData[9], PackedData[10]); }
+	uint4 GetVolumetricCallableShaderOutput() { return uint4(PackedData[0], PackedData[1], PackedData[2], PackedData[3]); }
 
 #endif // IS_PAYLOAD_ENABLED(RT_PAYLOAD_TYPE_GPULIGHTMASS)
 };

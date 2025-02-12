@@ -208,7 +208,7 @@ FVolumeShadedResult CloudsGetDensity(float3 TranslatedWorldPos)
 		// Reference path -- invoke the actual callable shader
 		FPackedPathTracingPayload Payload = (FPackedPathTracingPayload)0;
 		Payload.SetVolumetricCallableShaderInput(
-			DFFastSubtract(TranslatedWorldPos, PrimaryView.PreViewTranslation),
+			TranslatedWorldPos,
 			GetSphericalPlanetParameters(TranslatedWorldPos, float3(0, 0, 1)).HeightKm
 		);
 		CallShader(CloudCallableShaderId, Payload);

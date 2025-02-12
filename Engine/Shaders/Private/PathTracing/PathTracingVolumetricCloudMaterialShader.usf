@@ -18,7 +18,8 @@ RAY_TRACING_ENTRY_CALLABLE(PathTracingVolumetricCloudMaterialShader, FPackedPath
 #if CLOUD_LAYER_PIXEL_SHADER
 	ResolvedView = ResolveView();
 
-	FDFVector3 AbsoluteWorldPosition = PackedPayload.GetVolumetricCallableShaderInputAbsolutePosition();
+	float3 TranslatedWorldPos = PackedPayload.GetVolumetricCallableShaderInputTranslatedWorldPos();
+	FDFVector3 AbsoluteWorldPosition = DFFastSubtract(TranslatedWorldPos, ResolvedView.PreViewTranslation);
 	float H = PackedPayload.GetVolumetricCallableShaderInputCloudHeightKm();
 	float B = PathTracingCloudParameters.CloudLayerBotKm;
 	float T = PathTracingCloudParameters.CloudLayerTopKm;

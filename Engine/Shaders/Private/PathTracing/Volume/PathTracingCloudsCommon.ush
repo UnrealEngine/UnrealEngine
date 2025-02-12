@@ -145,9 +145,9 @@ FSampleCloudMaterialResult DecodeCloudResult(uint4 Data)
 	Result.Extinction    = PayloadDecodeHDRColor(Data.x) * (1.0 / 64.0);
 	Result.Albedo        = PayloadDecodeLDRColor(Data.y);
 	Result.EmissiveColor = PayloadDecodeHDRColor(Data.z);
-	float3 PhaseData     = PayloadDecodeLDRColor(Data.w) * float3(2.0, 2.0, 1.0) - float3(1.0, 1.0, 0.0);
-	Result.PhaseG1       = PhaseData.x;
-	Result.PhaseG2       = PhaseData.y;
+	float3 PhaseData     = PayloadDecodeLDRColor(Data.w);
+	Result.PhaseG1       = PhaseData.x * 2.0 - 1.0;
+	Result.PhaseG2       = PhaseData.y * 2.0 - 1.0;
 	Result.PhaseBlend    = PhaseData.z;
 	return Result;
 }
@@ -158,6 +158,6 @@ uint4 EncodeCloudResult(FSampleCloudMaterialResult Result)
 		PayloadEncodeHDRColor(Result.Extinction * 64.0), // scale up so we don't loose any density when clipping bits and make better use of the higher range of the encoding
 		PayloadEncodeLDRColor(Result.Albedo),
 		PayloadEncodeHDRColor(Result.EmissiveColor),
-		PayloadEncodeLDRColor(float3(Result.PhaseG1, Result.PhaseG2, Result.PhaseBlend) * float3(0.5, 0.5, 1.0) + float3(0.5, 0.5, 0.0))
+		PayloadEncodeLDRColor(float3(Result.PhaseG1 * 0.5 + 0.5, Result.PhaseG2 * 0.5 + 0.5, Result.PhaseBlend))
 	);
 }
