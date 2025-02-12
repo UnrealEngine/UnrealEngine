@@ -7,7 +7,7 @@
 UDMMaterialStageBlendLinearLight::UDMMaterialStageBlendLinearLight()
 	: UDMMaterialStageBlendFunction(
 		LOCTEXT("BlendLinearLight", "LinearLight"),
-		LOCTEXT("BlendLinearLight", "Linear Light applies Linear Burn below 50% gray and Linear Dodge above 50% gray."),
+		LOCTEXT("BlendLinearLightDescription", "Linear Light applies Linear Burn below 50% gray and Linear Dodge above 50% gray."),
 		"DM_Blend_LinearLight",
 		TEXT("/Script/Engine.MaterialFunction'/DynamicMaterial/MaterialFunctions/Blends/MF_DM_Blend_LinearLight.MF_DM_Blend_LinearLight'")
 	)
