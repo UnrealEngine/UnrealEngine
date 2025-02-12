@@ -1205,7 +1205,17 @@ TArray<FRigElementKey> FControlRigSchematicModel::GetElementKeysFromDragDropEven
 	if(InDragDropOperation.IsOfType<FRigElementHierarchyDragDropOp>())
 	{
 		const FRigElementHierarchyDragDropOp* RigDragDropOp = StaticCast<const FRigElementHierarchyDragDropOp*>(&InDragDropOperation);
-		return RigDragDropOp->GetElements();
+		const TArray<FRigHierarchyKey>& HierarchyKeys = RigDragDropOp->GetElements();
+		TArray<FRigElementKey> Elements;
+		Elements.Reserve(HierarchyKeys.Num());
+		for(const FRigHierarchyKey& HierarchyKey : HierarchyKeys)
+		{
+			if(HierarchyKey.IsElement())
+			{
+				Elements.Add(HierarchyKey.GetElement());
+			}
+		}
+		return Elements;
 	}
 
 	if(InDragDropOperation.IsOfType<FRigHierarchyTagDragDropOp>())

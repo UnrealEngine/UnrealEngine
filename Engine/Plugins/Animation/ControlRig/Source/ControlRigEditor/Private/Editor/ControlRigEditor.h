@@ -135,10 +135,10 @@ public:
 	URigHierarchy* GetHierarchyBeingDebugged() const;
 
 	void SetDetailViewForRigElements();
-	void SetDetailViewForRigElements(const TArray<FRigElementKey>& InKeys);
+	void SetDetailViewForRigElements(const TArray<FRigHierarchyKey>& InKeys);
 	bool DetailViewShowsAnyRigElement() const;
-	bool DetailViewShowsRigElement(FRigElementKey InKey) const;
-	TArray<FRigElementKey> GetSelectedRigElementsFromDetailView() const;
+	bool DetailViewShowsRigElement(FRigHierarchyKey InKey) const;
+	TArray<FRigHierarchyKey> GetSelectedRigElementsFromDetailView() const;
 	TArray< TWeakObjectPtr<UObject> > GetSelectedObjectsFromDetailView() const;
 
 	void SetDetailViewForRigModules();
@@ -207,7 +207,7 @@ public:
 
 	FVector2D ComputePersonaProjectedScreenPos(const FVector& InWorldPos, bool bClampToScreenRectangle = false);
 
-	void FindReferencesOfItem(const FRigElementKey& InKey);
+	void FindReferencesOfItem(const FRigHierarchyKey& InKey);
 	
 protected:
 

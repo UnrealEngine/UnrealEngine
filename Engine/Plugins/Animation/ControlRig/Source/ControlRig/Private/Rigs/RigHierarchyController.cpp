@@ -18,6 +18,8 @@
 #include "RigVMPythonUtils.h"
 #endif
 
+#include "Algo/Count.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigHierarchyController)
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -84,6 +86,16 @@ void URigHierarchyController::SetHierarchy(URigHierarchy* InHierarchy)
 
 bool URigHierarchyController::SelectElement(FRigElementKey InKey, bool bSelect, bool bClearSelection)
 {
+	return SelectHierarchyKey(InKey, bSelect, bClearSelection);
+}
+
+bool URigHierarchyController::SelectComponent(FRigComponentKey InKey, bool bSelect, bool bClearSelection)
+{
+	return SelectHierarchyKey(InKey, bSelect, bClearSelection);
+}
+
+bool URigHierarchyController::SelectHierarchyKey(FRigHierarchyKey InKey, bool bSelect, bool bClearSelection)
+{
 	if(!IsValid())
 	{
 		return false;
@@ -91,9 +103,9 @@ bool URigHierarchyController::SelectElement(FRigElementKey InKey, bool bSelect, 
 
 	if(bClearSelection)
 	{
-		TArray<FRigElementKey> KeysToSelect;
+		TArray<FRigHierarchyKey> KeysToSelect;
 		KeysToSelect.Add(InKey);
-		return SetSelection(KeysToSelect);
+		return SetHierarchySelection(KeysToSelect);
 	}
 
 	URigHierarchy* Hierarchy = GetHierarchy();
@@ -102,14 +114,14 @@ bool URigHierarchyController::SelectElement(FRigElementKey InKey, bool bSelect, 
 	{
 		if(URigHierarchyController* ControllerForSelection = HierarchyForSelection->GetController())
 		{
-			return ControllerForSelection->SelectElement(InKey, bSelect, bClearSelection);
+			return ControllerForSelection->SelectHierarchyKey(InKey, bSelect, bClearSelection);
 		}
 	}
 
-	FRigElementKey Key = InKey;
-	if(Hierarchy->ElementKeyRedirector)
+	FRigHierarchyKey Key = InKey;
+	if(Hierarchy->ElementKeyRedirector && Key.IsElement())
 	{
-		if(const FRigElementKeyRedirector::FCachedKeyArray* Cache = Hierarchy->ElementKeyRedirector->Find(Key))
+		if(const FRigElementKeyRedirector::FCachedKeyArray* Cache = Hierarchy->ElementKeyRedirector->Find(Key.GetElement()))
 		{
 			if(!Cache->IsEmpty())
 			{
@@ -141,44 +153,107 @@ bool URigHierarchyController::SelectElement(FRigElementKey InKey, bool bSelect, 
 		}
 	}
 
-	FRigBaseElement* Element = Hierarchy->Find(Key);
-	if(Element == nullptr)
+	if(Key.IsElement())
 	{
-		return false;
-	}
+		FRigBaseElement* Element = Hierarchy->Find(Key.GetElement());
+		if(Element == nullptr)
+		{
+			return false;
+		}
 
-	const bool bSelectionState = Hierarchy->OrderedSelection.Contains(Key);
-	ensure(bSelectionState == Element->bSelected);
-	if(Element->bSelected == bSelect)
-	{
-		return false;
-	}
+		const bool bSelectionState = Hierarchy->OrderedSelection.Contains(Key);
+		ensure(bSelectionState == Element->bSelected);
+		if(Element->bSelected == bSelect)
+		{
+			return false;
+		}
 
-	Element->bSelected = bSelect;
-	if(bSelect)
-	{
-		Hierarchy->OrderedSelection.Add(Key);
-	}
-	else
-	{
-		Hierarchy->OrderedSelection.Remove(Key);
-	}
+		Element->bSelected = bSelect;
+	
+		if(bSelect)
+		{
+			Hierarchy->OrderedSelection.Add(Key);
+		}
+		else
+		{
+			Hierarchy->OrderedSelection.Remove(Key);
+		}
 
-	if(Element->bSelected)
-	{
-		Notify(ERigHierarchyNotification::ElementSelected, Element);
-	}
-	else
-	{
-		Notify(ERigHierarchyNotification::ElementDeselected, Element);
-	}
+		if(Element->bSelected)
+		{
+			Notify(ERigHierarchyNotification::ElementSelected, Element);
+		}
+		else
+		{
+			Notify(ERigHierarchyNotification::ElementDeselected, Element);
+		}
 
-	Hierarchy->UpdateVisibilityOnProxyControls();
+		Hierarchy->UpdateVisibilityOnProxyControls();
+	}
+	else if(Key.IsComponent())
+	{
+		FRigBaseComponent* Component = Hierarchy->FindComponent(Key.GetComponent());
+		if(Component == nullptr)
+		{
+			return false;
+		}
+
+		const bool bSelectionState = Hierarchy->OrderedSelection.Contains(Key);
+		ensure(bSelectionState == Component->bSelected);
+		if(Component->bSelected == bSelect)
+		{
+			return false;
+		}
+
+		Component->bSelected = bSelect;
+	
+		if(bSelect)
+		{
+			Hierarchy->OrderedSelection.Add(Key);
+		}
+		else
+		{
+			Hierarchy->OrderedSelection.Remove(Key);
+		}
+
+		if(Component->bSelected)
+		{
+			Notify(ERigHierarchyNotification::ComponentSelected, Component);
+		}
+		else
+		{
+			Notify(ERigHierarchyNotification::ComponentDeselected, Component);
+		}
+
+		Hierarchy->UpdateVisibilityOnProxyControls();
+	}
 
 	return true;
 }
 
 bool URigHierarchyController::SetSelection(const TArray<FRigElementKey>& InKeys, bool bPrintPythonCommand)
+{
+	TArray<FRigHierarchyKey> Keys;
+	Keys.Reserve(InKeys.Num());
+	for(const FRigElementKey& Key : InKeys)
+	{
+		Keys.Emplace(Key);
+	}
+	return SetHierarchySelection(Keys);
+}
+
+bool URigHierarchyController::SetComponentSelection(const TArray<FRigComponentKey>& InKeys, bool bPrintPythonCommand)
+{
+	TArray<FRigHierarchyKey> Keys;
+	Keys.Reserve(InKeys.Num());
+	for(const FRigComponentKey& Key : InKeys)
+	{
+		Keys.Emplace(Key);
+	}
+	return SetHierarchySelection(Keys);
+}
+
+bool URigHierarchyController::SetHierarchySelection(const TArray<FRigHierarchyKey>& InKeys, bool bPrintPythonCommand)
 {
 	if(!IsValid())
 	{
@@ -191,33 +266,33 @@ bool URigHierarchyController::SetSelection(const TArray<FRigElementKey>& InKeys,
 	{
 		if(URigHierarchyController* ControllerForSelection = HierarchyForSelection->GetController())
 		{
-			return ControllerForSelection->SetSelection(InKeys);
+			return ControllerForSelection->SetHierarchySelection(InKeys);
 		}
 	}
 
-	TArray<FRigElementKey> PreviousSelection = Hierarchy->GetSelectedKeys();
+	TArray<FRigHierarchyKey> PreviousSelection = Hierarchy->GetSelectedHierarchyKeys();
 	bool bResult = true;
 
 	{
 		// disable python printing here as we only want to print a single command instead of one per selected item
 		const TGuardValue<bool> Guard(bSuspendPythonPrinting, true);
 
-		for(const FRigElementKey& KeyToDeselect : PreviousSelection)
+		for(const FRigHierarchyKey& KeyToDeselect : PreviousSelection)
 		{
 			if(!InKeys.Contains(KeyToDeselect))
 			{
-				if(!SelectElement(KeyToDeselect, false))
+				if(!SelectHierarchyKey(KeyToDeselect, false))
 				{
 					bResult = false;
 				}
 			}
 		}
 
-		for(const FRigElementKey& KeyToSelect : InKeys)
+		for(const FRigHierarchyKey& KeyToSelect : InKeys)
 		{
 			if(!PreviousSelection.Contains(KeyToSelect))
 			{
-				if(!SelectElement(KeyToSelect, true))
+				if(!SelectHierarchyKey(KeyToSelect, true))
 				{
 					bResult = false;
 				}
@@ -231,14 +306,30 @@ bool URigHierarchyController::SetSelection(const TArray<FRigElementKey>& InKeys,
 		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
 		if (Blueprint)
 		{
-			const FString Selection = FString::JoinBy( InKeys, TEXT(", "), [](const FRigElementKey& Key)
+			const int32 NumElements = Algo::CountIf(InKeys, [](const FRigHierarchyKey& Key) { return Key.IsElement(); });
+			const int32 NumComponents = Algo::CountIf(InKeys, [](const FRigHierarchyKey& Key) { return Key.IsComponent(); });
+			if(NumComponents == 0)
 			{
-				return Key.ToPythonString();
-			});
-			
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
-				FString::Printf(TEXT("hierarchy_controller.set_selection([%s])"),
-				*Selection ) );
+				const FString Selection = FString::JoinBy( InKeys, TEXT(", "), [](const FRigHierarchyKey& Key)
+				{
+					return Key.GetElement().ToPythonString();
+				});
+				
+				RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+					FString::Printf(TEXT("hierarchy_controller.set_selection([%s])"),
+					*Selection ) );
+			}
+			else if(NumElements == 0)
+			{
+				const FString Selection = FString::JoinBy( InKeys, TEXT(", "), [](const FRigHierarchyKey& Key)
+				{
+					return Key.GetComponent().ToPythonString();
+				});
+				
+				RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+					FString::Printf(TEXT("hierarchy_controller.set_component_selection([%s])"),
+					*Selection ) );
+			}
 		}
 	}
 #endif
@@ -2432,7 +2523,10 @@ TArray<FString> URigHierarchyController::GetAddComponentPythonCommands(const FRi
 {
 	TArray<FString> Commands;
 
-	const FString ElementKeyStr = Component->GetElement()->GetKey().ToPythonString();
+	const FString ElementKeyStr =
+		Component->GetElement() ?
+		Component->GetElement()->GetKey().ToPythonString() :
+		URigHierarchy::GetTopLevelComponentElementKey().ToPythonString();
 
 	FString ContentStr;
 	Component->GetScriptStruct()->ExportText(ContentStr, Component, Component, nullptr, PPF_None, nullptr);

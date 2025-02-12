@@ -24,17 +24,17 @@ struct FControlRigRigHierarchyDragAndDropContext
 	
 	FControlRigRigHierarchyDragAndDropContext() = default;
 	
-	FControlRigRigHierarchyDragAndDropContext(const TArray<FRigElementKey> InDraggedElementKeys, FRigElementKey InTargetElementKey)
-		: DraggedElementKeys(InDraggedElementKeys)
-		, TargetElementKey(InTargetElementKey)
+	FControlRigRigHierarchyDragAndDropContext(const TArray<FRigHierarchyKey> InDraggedHierarchyKeys, FRigHierarchyKey InTargetHierarchyKey)
+		: DraggedHierarchyKeys(InDraggedHierarchyKeys)
+		, TargetHierarchyKey(InTargetHierarchyKey)
 	{
 	}
 	
 	UPROPERTY(BlueprintReadOnly, Category = ControlRigEditorExtensions)
-	TArray<FRigElementKey> DraggedElementKeys;
+	TArray<FRigHierarchyKey> DraggedHierarchyKeys;
 
 	UPROPERTY(BlueprintReadOnly, Category = ControlRigEditorExtensions)
-	FRigElementKey TargetElementKey;
+	FRigHierarchyKey TargetHierarchyKey;
 };
 
 USTRUCT(BlueprintType)
@@ -76,14 +76,14 @@ struct FControlRigRigHierarchyToGraphDragAndDropContext
 
 	FControlRigRigHierarchyToGraphDragAndDropContext() = default;
 	
-	FControlRigRigHierarchyToGraphDragAndDropContext(const TArray<FRigElementKey>& InDraggedElementKeys, UEdGraph* InGraph, const FVector2D& InNodePosition)
-		:DraggedElementKeys(InDraggedElementKeys)
+	FControlRigRigHierarchyToGraphDragAndDropContext(const TArray<FRigHierarchyKey>& InDraggedHierarchyKeys, UEdGraph* InGraph, const FVector2D& InNodePosition)
+		:DraggedHierarchyKeys(InDraggedHierarchyKeys)
 		,Graph(InGraph)
 		,NodePosition(InNodePosition)
 	{ };
 
 	UPROPERTY(BlueprintReadOnly, Category = ControlRigEditorExtensions)
-	TArray<FRigElementKey> DraggedElementKeys;
+	TArray<FRigHierarchyKey> DraggedHierarchyKeys;
 
 	TWeakObjectPtr<UEdGraph> Graph;
 

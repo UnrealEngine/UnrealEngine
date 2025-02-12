@@ -203,7 +203,7 @@ void URigHierarchy::Save(FArchive& Ar)
 			return;
 		}
 
-		TArray<FRigElementKey> SelectedKeys = GetSelectedKeys();
+		TArray<FRigHierarchyKey> SelectedKeys = GetSelectedHierarchyKeys();
 		Ar << SelectedKeys;
 		UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("SelectedKeys"));
 	}
@@ -394,7 +394,7 @@ void URigHierarchy::Load(FArchive& Ar)
 	// unlink any existing pose adapter
 	UnlinkPoseAdapter();
 
-	TArray<FRigElementKey> SelectedKeys;
+	TArray<FRigHierarchyKey> SelectedKeys;
 	if(Ar.IsTransacting())
 	{
 		bool bOnlySerializedTransformStackIndex = false;
@@ -602,12 +602,23 @@ void URigHierarchy::Load(FArchive& Ar)
 
 	if(Ar.IsTransacting())
 	{
-		for(const FRigElementKey& SelectedKey : SelectedKeys)
+		for(const FRigHierarchyKey& SelectedKey : SelectedKeys)
 		{
-			if(FRigBaseElement* Element = Find<FRigBaseElement>(SelectedKey))
+			if(SelectedKey.IsElement())
 			{
-				Element->bSelected = true;
-				OrderedSelection.Add(SelectedKey);
+				if(FRigBaseElement* Element = Find<FRigBaseElement>(SelectedKey.GetElement()))
+				{
+					Element->bSelected = true;
+					OrderedSelection.Add(SelectedKey);
+				}
+			}
+			else if(SelectedKey.IsComponent())
+			{
+				if(FRigBaseComponent* Component = FindComponent(SelectedKey.GetComponent()))
+				{
+					Component->bSelected = true;
+					OrderedSelection.Add(SelectedKey);
+				}
 			}
 		}
 	}
@@ -775,6 +786,7 @@ void URigHierarchy::Reset_Impl(bool bResetElements)
 		// clearing the components first will avoid cost of looping over
 		// each component per elements and destroying them one by onw
 		ElementComponents.Reset();
+		TopLevelComponentIndices.Reset();
 
 		// walk in reverse since certain elements might not have been allocated themselves
 		for(int32 ElementIndex = Elements.Num() - 1; ElementIndex >= 0; ElementIndex--)
@@ -1218,7 +1230,10 @@ uint32 URigHierarchy::GetTopologyHash(bool bIncludeTopologyVersion, bool bInclud
 			Hash = HashCombine(Hash, GetTypeHash(Component->GetScriptStruct()));
 			Hash = HashCombine(Hash, GetTypeHash(Component->GetIndexInHierarchy()));
 			Hash = HashCombine(Hash, GetTypeHash(Component->GetIndexInElement()));
-			Hash = HashCombine(Hash, GetTypeHash(Component->GetElement()->GetIndex()));
+			if(Component->GetElement())
+			{
+				Hash = HashCombine(Hash, GetTypeHash(Component->GetElement()->GetIndex()));
+			}
 		}
 	}
 
@@ -1584,6 +1599,33 @@ bool URigHierarchy::IsProcedural(const FRigBaseElement* InElement) const
 		return false;
 	}
 	return InElement->IsProcedural();
+}
+
+bool URigHierarchy::IsProcedural(const FRigComponentKey& InKey) const
+{
+	return IsProcedural(FindComponent(InKey));
+}
+
+bool URigHierarchy::IsProcedural(const FRigBaseComponent* InComponent) const
+{
+	if(InComponent == nullptr)
+	{
+		return false;
+	}
+	return InComponent->IsProcedural();
+}
+
+bool URigHierarchy::IsProcedural(const FRigHierarchyKey& InKey) const
+{
+	if(InKey.IsElement())
+	{
+		return IsProcedural(InKey.GetElement());
+	}
+	if(InKey.IsComponent())
+	{
+		return IsProcedural(InKey.GetComponent());
+	}
+	return false;
 }
 
 const FRigBaseComponent* URigHierarchy::FindComponent(const FRigComponentKey& InKey) const
@@ -2026,27 +2068,62 @@ TArray<const FRigBaseElement*> URigHierarchy::GetSelectedElements(ERigElementTyp
 	LLM_SCOPE_BYNAME(TEXT("Animation/ControlRig"));
 	TArray<const FRigBaseElement*> Selection;
 
-	if(URigHierarchy* HierarchyForSelection = HierarchyForSelectionPtr.Get())
+	if(const URigHierarchy* HierarchyForSelection = HierarchyForSelectionPtr.Get())
 	{
-		TArray<FRigElementKey> SelectedKeys = HierarchyForSelection->GetSelectedKeys(InTypeFilter);
-		for(const FRigElementKey& SelectedKey : SelectedKeys)
+		TArray<const FRigBaseElement*> SelectedElements = HierarchyForSelection->GetSelectedElements(InTypeFilter);
+		for(const FRigBaseElement* SelectedElement : SelectedElements)
 		{
-			if(const FRigBaseElement* Element = Find(SelectedKey))
+			if(const FRigBaseElement* Element = Find(SelectedElement->GetKey()))
 			{
-				Selection.Add((FRigBaseElement*)Element);
+				Selection.Add(Element);
 			}
 		}
 		return Selection;
 	}
 
-	for (const FRigElementKey& SelectedKey : OrderedSelection)
+	for (const FRigHierarchyKey& SelectedKey : OrderedSelection)
 	{
-		if(SelectedKey.IsTypeOf(InTypeFilter))
+		if(SelectedKey.IsElement())
 		{
-			if(const FRigBaseElement* Element = FindChecked(SelectedKey))
+			if(SelectedKey.GetElement().IsTypeOf(InTypeFilter))
 			{
-				ensure(Element->IsSelected());
-				Selection.Add(Element);
+				if(const FRigBaseElement* Element = FindChecked(SelectedKey.GetElement()))
+				{
+					ensure(Element->IsSelected());
+					Selection.Add(Element);
+				}
+			}
+		}
+	}
+	return Selection;
+}
+
+TArray<const FRigBaseComponent*> URigHierarchy::GetSelectedComponents() const
+{
+	LLM_SCOPE_BYNAME(TEXT("Animation/ControlRig"));
+	TArray<const FRigBaseComponent*> Selection;
+
+	if(const URigHierarchy* HierarchyForSelection = HierarchyForSelectionPtr.Get())
+	{
+		TArray<const FRigBaseComponent*> SelectedComponents = HierarchyForSelection->GetSelectedComponents();
+		for(const FRigBaseComponent* SelectedComponent : SelectedComponents)
+		{
+			if(const FRigBaseComponent* Component = FindComponent(SelectedComponent->GetKey()))
+			{
+				Selection.Add(Component);
+			}
+		}
+		return Selection;
+	}
+
+	for (const FRigHierarchyKey& SelectedKey : OrderedSelection)
+	{
+		if(SelectedKey.IsComponent())
+		{
+			if(const FRigBaseComponent* Component = FindComponent(SelectedKey.GetComponent()))
+			{
+				ensure(Component->IsSelected());
+				Selection.Add(Component);
 			}
 		}
 	}
@@ -2057,47 +2134,74 @@ TArray<FRigElementKey> URigHierarchy::GetSelectedKeys(ERigElementType InTypeFilt
 {
 	LLM_SCOPE_BYNAME(TEXT("Animation/ControlRig"));
 	
-	if(URigHierarchy* HierarchyForSelection = HierarchyForSelectionPtr.Get())
+	if(const URigHierarchy* HierarchyForSelection = HierarchyForSelectionPtr.Get())
 	{
 		return HierarchyForSelection->GetSelectedKeys(InTypeFilter);
 	}
 
 	TArray<FRigElementKey> Selection;
-	for (const FRigElementKey& SelectedKey : OrderedSelection)
+	for (const FRigHierarchyKey& SelectedKey : OrderedSelection)
 	{
-		if(SelectedKey.IsTypeOf(InTypeFilter))
+		if(SelectedKey.IsElement())
 		{
-			Selection.Add(SelectedKey);
+			if(SelectedKey.GetElement().IsTypeOf(InTypeFilter))
+			{
+				Selection.Add(SelectedKey.GetElement());
+			}
 		}
 	}
 	
 	return Selection;
 }
 
+TArray<FRigHierarchyKey> URigHierarchy::GetSelectedHierarchyKeys() const
+{
+	LLM_SCOPE_BYNAME(TEXT("Animation/ControlRig"));
+	
+	if(const URigHierarchy* HierarchyForSelection = HierarchyForSelectionPtr.Get())
+	{
+		return HierarchyForSelection->GetSelectedHierarchyKeys();
+	}
+
+	return OrderedSelection;
+}
+
 bool URigHierarchy::HasAnythingSelectedByPredicate(TFunctionRef<bool(const FRigElementKey&)> InPredicate) const
 {
-	if (URigHierarchy* HierarchyForSelection = HierarchyForSelectionPtr.Get())
+	if (const URigHierarchy* HierarchyForSelection = HierarchyForSelectionPtr.Get())
 	{
 		return HierarchyForSelection->HasAnythingSelectedByPredicate(InPredicate);
 	}
 
-	return OrderedSelection.ContainsByPredicate([InPredicate](const FRigElementKey& SelectedKey)
+	return OrderedSelection.ContainsByPredicate([InPredicate](const FRigHierarchyKey& SelectedKey)
 	{
-		return InPredicate(SelectedKey);
+		if(SelectedKey.IsElement())
+		{
+			return InPredicate(SelectedKey.GetElement());
+		}
+		return false;
 	});
 }
 
 TArray<FRigElementKey> URigHierarchy::GetSelectedKeysByPredicate(TFunctionRef<bool(const FRigElementKey&)> InPredicate) const
 {
-	if(URigHierarchy* HierarchyForSelection = HierarchyForSelectionPtr.Get())
+	if(const URigHierarchy* HierarchyForSelection = HierarchyForSelectionPtr.Get())
 	{
 		return HierarchyForSelection->GetSelectedKeysByPredicate(InPredicate);
 	}
 
-	return OrderedSelection.FilterByPredicate([InPredicate](const FRigElementKey& SelectedKey)
+	TArray<FRigElementKey> Result;
+	for(const FRigHierarchyKey& Key : OrderedSelection)
 	{
-		return InPredicate(SelectedKey);
-	});
+		if(Key.IsElement())
+		{
+			if(InPredicate(Key.GetElement()))
+			{
+				Result.Add(Key.GetElement());
+			}
+		}
+	}
+	return Result;
 }
 
 FRigName URigHierarchy::JoinNameSpace(const FRigName& InLeft, const FRigName& InRight)
@@ -3645,8 +3749,7 @@ TArray<FRigElementKey> URigHierarchy::GetKeysByPredicate(
 			const TArray<FRigBaseElement*> RootElements = GetRootElements();
 			for (FRigBaseElement* Element : RootElements)
 			{
-				const int32 ElementIndex = Element->GetIndex();
-				Traverse(Element, true, [&ElementVisited, InProcessFunc, InPredicateFunc](FRigBaseElement* InElement, bool& bContinue)
+				Traverse(Element, true, [&ElementVisited, InProcessFunc, InPredicateFunc](const FRigBaseElement* InElement, bool& bContinue)
 				{
 					bContinue = !ElementVisited[InElement->GetIndex()];
 
@@ -6043,6 +6146,21 @@ bool URigHierarchy::IsSelected(const FRigBaseElement* InElement) const
 	return bIsSelected;
 }
 
+bool URigHierarchy::IsComponentSelected(const FRigBaseComponent* InComponent) const
+{
+	if(InComponent == nullptr)
+	{
+		return false;
+	}
+	if(const URigHierarchy* HierarchyForSelection = HierarchyForSelectionPtr.Get())
+	{
+		return HierarchyForSelection->IsComponentSelected(InComponent->GetKey());
+	}
+
+	const bool bIsSelected = OrderedSelection.Contains(InComponent->GetKey());
+	ensure(bIsSelected == InComponent->IsSelected());
+	return bIsSelected;
+}
 
 void URigHierarchy::EnsureCachedChildrenAreCurrent() const
 {
@@ -8025,7 +8143,7 @@ void URigHierarchy::UpdateVisibilityOnProxyControls()
 	}
 
 	// create a local map of visible things, starting with the selection
-	TSet<FRigElementKey> VisibleElements;
+	TSet<FRigHierarchyKey> VisibleElements;
 	VisibleElements.Append(HierarchyForSelection->OrderedSelection);
 
 	// if the control is visible - we should consider the
@@ -8039,7 +8157,10 @@ void URigHierarchy::UpdateVisibilityOnProxyControls()
 			{
 				if(VisibleElements.Contains(ControlElement->GetKey()))
 				{
-					VisibleElements.Append(ControlElement->Settings.DrivenControls);
+					for(const FRigElementKey& DrivenControlKey : ControlElement->Settings.DrivenControls)
+					{
+						VisibleElements.Add(DrivenControlKey);
+					}
 				}
 			}
 		}

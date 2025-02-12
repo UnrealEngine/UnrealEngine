@@ -197,6 +197,60 @@ bool FRigComponentKey::IsTopLevel() const
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+// FRigHierarchyKey
+////////////////////////////////////////////////////////////////////////////////
+
+void FRigHierarchyKey::Serialize(FArchive& Ar)
+{
+	if(Ar.IsLoading())
+	{
+		bool bIsElement = false;
+		Ar << bIsElement;
+		if(bIsElement)
+		{
+			FRigElementKey Key;
+			Ar << Key;
+			Element = Key;
+		}
+		else
+		{
+			Element.Reset();
+		}
+
+		bool bIsComponent = false;
+		Ar << bIsComponent;
+		if(bIsComponent)
+		{
+			FRigComponentKey Key;
+			Ar << Key;
+			Component = Key;
+		}
+		else
+		{
+			Component.Reset();
+		}
+	}
+	else if(Ar.IsSaving())
+	{
+		bool bIsElement = IsElement();
+		Ar << bIsElement;
+		if(bIsElement)
+		{
+			FRigElementKey Key = GetElement();
+			Ar << Key;
+		}
+
+		bool bIsComponent = IsComponent();
+		Ar << bIsComponent;
+		if(bIsComponent)
+		{
+			FRigComponentKey Key = GetComponent();
+			Ar << Key;
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
 // FRigElementKeyAndIndex
 ////////////////////////////////////////////////////////////////////////////////
 

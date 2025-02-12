@@ -41,6 +41,7 @@ public:
 	 * Selects or deselects an element in the hierarchy
 	 * @param InKey The key of the element to select
 	 * @param bSelect If set to false the element will be deselected
+	 * @param bClearSelection If this is true the selection will be cleared
 	 * @return Returns true if the selection was applied
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
@@ -58,12 +59,70 @@ public:
 	}
 
 	/**
-	 * Sets the selection based on a list of keys
+	 * Selects or deselects a component in the hierarchy
+	 * @param InKey The key of the component to select
+	 * @param bSelect If set to false the component will be deselected
+	 * @param bClearSelection If this is true the selection will be cleared
+	 * @return Returns true if the selection was applied
+	 */
+	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
+	bool SelectComponent(FRigComponentKey InKey, bool bSelect = true, bool bClearSelection = false);
+
+	/**
+	 * Deselects or deselects a component in the hierarchy
+	 * @param InKey The key of the component to deselect
+	 * @return Returns true if the selection was applied
+	 */
+	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
+	bool DeselectComponent(FRigComponentKey InKey)
+	{
+		return SelectComponent(InKey, false);
+	}
+
+	/**
+	 * Selects or deselects a component or an element in the hierarchy
+	 * @param InKey The key of the component or an element to select
+	 * @param bSelect If set to false the component or an element will be deselected
+	 * @param bClearSelection If this is true the selection will be cleared
+	 * @return Returns true if the selection was applied
+	 */
+	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
+	bool SelectHierarchyKey(FRigHierarchyKey InKey, bool bSelect = true, bool bClearSelection = false);
+
+	/**
+	 * Deselects or deselects a component or an element in the hierarchy
+	 * @param InKey The key of the component or element to deselect
+	 * @return Returns true if the selection was applied
+	 */
+	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
+	bool DeselectHierarchyKey(FRigHierarchyKey InKey)
+	{
+		return SelectHierarchyKey(InKey, false);
+	}
+
+	/**
+	 * Sets the selection based on a list of element keys
 	 * @param InKeys The array of keys of the elements to select
 	 * @return Returns true if the selection was applied
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
-    bool SetSelection(const TArray<FRigElementKey>& InKeys, bool bPrintPythonCommand = false);
+	bool SetSelection(const TArray<FRigElementKey>& InKeys, bool bPrintPythonCommand = false);
+
+	/**
+	 * Sets the selection based on a list of component keys
+	 * @param InKeys The array of keys of the component to select
+	 * @return Returns true if the selection was applied
+	 */
+	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
+	bool SetComponentSelection(const TArray<FRigComponentKey>& InKeys, bool bPrintPythonCommand = false);
+
+	/**
+	 * Sets the selection based on a list of component keys
+	 * @param InKeys The array of keys of the component to select
+	 * @return Returns true if the selection was applied
+	 */
+	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
+	bool SetHierarchySelection(const TArray<FRigHierarchyKey>& InKeys, bool bPrintPythonCommand = false);
 
 	/**
 	 * Clears the selection

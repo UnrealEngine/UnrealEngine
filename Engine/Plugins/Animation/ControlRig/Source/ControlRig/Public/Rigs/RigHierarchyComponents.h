@@ -75,10 +75,10 @@ protected:
 		return true;
 	}
 
+	FRigComponentKey Key;
+
 	// ReSharper disable once CppUE4ProbableMemoryIssuesWithUObject
 	FRigBaseElement* Element = nullptr;
-	
-	FRigComponentKey Key;
 	int32 IndexInHierarchy = INDEX_NONE;
 	int32 IndexInElement = INDEX_NONE;
 	int32 CreatedAtInstructionIndex = INDEX_NONE;
@@ -89,6 +89,8 @@ protected:
 public:
 
 	virtual UScriptStruct* GetScriptStruct() const { return FRigBaseComponent::StaticStruct(); }
+
+	static TArray<UScriptStruct*> GetAllComponentScriptStructs(bool bSorted = false);
 
 	const FRigComponentKey& GetKey() const { return Key; }
 	const FName& GetFName() const { return Key.Name; }
@@ -118,6 +120,8 @@ public:
 	bool Serialize(FArchive& Ar);
 	virtual void Save(FArchive& Ar);
 	virtual void Load(FArchive& Ar);
+
+	FString GetContentAsText() const;
 
 	bool IsA(const UScriptStruct* InScriptStruct) const
 	{
@@ -175,6 +179,7 @@ protected:
 	friend class URigHierarchy;
 	friend class URigHierarchyController;
 	friend struct FControlRigReplayTracks;
+	friend class UControlRigWrapperObject;
 };
 
 template<>

@@ -45,8 +45,8 @@ public:
 		return IsChildOf(T::StaticStruct());
 	}
 
-	void SetContent(const uint8* InStructMemory, const UStruct* InStruct);
-	void GetContent(uint8* OutStructMemory, const UStruct* InStruct) const;
+	virtual void SetContent(const uint8* InStructMemory, const UStruct* InStruct);
+	virtual void GetContent(uint8* OutStructMemory, const UStruct* InStruct) const;
 	void SetContent(URigVMNode* InNode);
 
 	template<typename T>

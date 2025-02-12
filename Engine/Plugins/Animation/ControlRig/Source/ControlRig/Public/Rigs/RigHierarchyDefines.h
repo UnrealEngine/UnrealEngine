@@ -104,6 +104,8 @@ enum class ERigHierarchyNotification : uint8
 	ComponentAdded,
 	ComponentRemoved,
 	ComponentContentChanged,
+	ComponentSelected,
+	ComponentDeselected,
 
 	/** MAX - invalid */
 	Max UMETA(Hidden),
@@ -1763,6 +1765,182 @@ public:
 	FString ToPythonString() const;
 
 	bool IsTopLevel() const;
+};
+
+USTRUCT(BlueprintType)
+struct CONTROLRIG_API FRigHierarchyKey
+{
+	GENERATED_BODY()
+
+public:
+	FRigHierarchyKey()
+	{
+	}
+
+	FRigHierarchyKey(const FRigElementKey& InElementKey)
+	{
+		if(InElementKey.IsValid())
+		{
+			Element = InElementKey;
+		}
+	}
+	
+	FRigHierarchyKey(const FRigComponentKey& InComponentKey)
+	{
+		if(InComponentKey.IsValid())
+		{
+			Component = InComponentKey;
+		}
+	}
+
+	bool IsElement() const { return Element.IsSet(); }
+	bool IsComponent() const { return Component.IsSet(); }
+	bool IsValid() const
+	{
+		return IsElement() || IsComponent();
+	}
+
+	const FName& GetFName() const
+	{
+		if(IsElement())
+		{
+			return Element.GetValue().Name;
+		}
+		if(IsComponent())
+		{
+			return Component.GetValue().Name;
+		}
+		static const FName NoneName(NAME_None);
+		return NoneName;;
+	}
+
+	FString GetName() const
+	{
+		return GetFName().ToString();
+	}
+
+	void SetName(const FName& InName)
+	{
+		if(IsElement())
+		{
+			Element.GetValue().Name = InName;
+		}
+		if(IsComponent())
+		{
+			Component.GetValue().Name = InName;
+		}
+	}
+
+	const FRigElementKey& GetElement() const
+	{
+		if(IsElement())
+		{
+			return Element.GetValue();
+		}
+		if(IsComponent())
+		{
+			return Component.GetValue().ElementKey;
+		}
+		static const FRigElementKey InvalidKey;
+		return InvalidKey;
+	}
+
+	const FRigComponentKey& GetComponent() const
+	{
+		if(IsComponent())
+		{
+			return Component.GetValue();
+		}
+		static const FRigComponentKey InvalidComponent;
+		return InvalidComponent;
+	}
+
+	bool operator ==(const FRigHierarchyKey& InOther) const
+	{
+		if(IsElement() != InOther.IsElement() ||
+			IsComponent() != InOther.IsComponent())
+		{
+			return false;
+		}
+		if(IsElement())
+		{
+			return Element == InOther.Element;
+		}
+		if(IsComponent())
+		{
+			return Component == InOther.Component;
+		}
+		return true;
+	}
+
+	bool operator ==(const FRigElementKey& InOther) const
+	{
+		if(IsElement())
+		{
+			return Element == InOther;
+		}
+		return false;
+	}
+
+	bool operator ==(const FRigComponentKey& InOther) const
+	{
+		if(IsComponent())
+		{
+			return Component == InOther;
+		}
+		return false;
+	}
+	
+	bool operator <(const FRigHierarchyKey& Other) const
+	{
+		if(IsElement() && Other.IsComponent())
+		{
+			return false;
+		}
+		if(IsComponent() && Other.IsElement())
+		{
+			return true;
+		}
+		if(IsComponent() && Other.IsComponent())
+		{
+			return GetComponent() < Other.GetComponent();
+		}
+		if(IsElement() && Other.IsElement())
+		{
+			return GetElement() < Other.GetElement();
+		}
+		return false;
+	}
+
+	bool operator >(const FRigHierarchyKey& Other) const
+	{
+		return !(*this < Other);
+	}
+	
+	void Serialize(FArchive& Ar);
+	friend FArchive& operator<<(FArchive& Ar, FRigHierarchyKey& P)
+	{
+		P.Serialize(Ar);
+		return Ar;
+	}
+
+	friend uint32 GetTypeHash(const FRigHierarchyKey& InKey)
+	{
+		if(InKey.IsElement())
+		{
+			return GetTypeHash(InKey.GetElement());
+		}
+		if(InKey.IsComponent())
+		{
+			return GetTypeHash(InKey.GetComponent());
+		}
+		return 0;
+	}
+
+private:
+	
+	TOptional<FRigElementKey> Element;
+	TOptional<FRigComponentKey> Component;
 };
 
 struct CONTROLRIG_API FRigElementKeyAndIndex

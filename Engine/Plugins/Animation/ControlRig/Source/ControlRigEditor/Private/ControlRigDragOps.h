@@ -12,7 +12,7 @@ class FRigElementHierarchyDragDropOp : public FGraphNodeDragDropOp
 public:
 	DRAG_DROP_OPERATOR_TYPE(FRigElementHierarchyDragDropOp, FGraphNodeDragDropOp)
 
-	static TSharedRef<FRigElementHierarchyDragDropOp> New(const TArray<FRigElementKey>& InElements);
+	static TSharedRef<FRigElementHierarchyDragDropOp> New(const TArray<FRigHierarchyKey>& InElements);
 
 	virtual TSharedPtr<SWidget> GetDefaultDecorator() const override;
 
@@ -23,7 +23,7 @@ public:
 	}
 
 	/** @return The property paths from this drag operation */
-	const TArray<FRigElementKey>& GetElements() const
+	const TArray<FRigHierarchyKey>& GetElements() const
 	{
 		return Elements;
 	}
@@ -36,7 +36,7 @@ public:
 private:
 
 	/** Data for the property paths this item represents */
-	TArray<FRigElementKey> Elements;
+	TArray<FRigHierarchyKey> Elements;
 };
 
 class FRigHierarchyTagDragDropOp : public FDecoratedDragDropOp

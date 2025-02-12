@@ -114,14 +114,14 @@ public:
 	/* Show spaces */
 	TSharedPtr< FUICommandInfo > ShowNulls;
 
-	/* Show physics */
-	TSharedPtr< FUICommandInfo > ShowPhysics;
-
 	/* Show references */
 	TSharedPtr< FUICommandInfo > ShowReferences;
 
 	/* Show sockets */
 	TSharedPtr< FUICommandInfo > ShowSockets;
+
+	/* Show components */
+	TSharedPtr< FUICommandInfo > ShowComponents;
 
 	/** Toggle Shape Transform Edit*/
 	TSharedPtr< FUICommandInfo > ToggleControlShapeTransformEdit;

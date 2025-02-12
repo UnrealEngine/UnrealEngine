@@ -30,7 +30,7 @@ void SRigConnectorTargetComboButton::Construct(const FArguments& InArgs)
 	RigTreeDelegates = InArgs._RigTreeDelegates;
 	OnSetTarget = InArgs._OnSetTarget;
 
-	RigTreeDelegates.OnGetSelection.BindLambda([this]() -> TArray<FRigElementKey>
+	RigTreeDelegates.OnGetSelection.BindLambda([this]() -> TArray<FRigHierarchyKey>
 	{
 		return {TargetKey.Get()};
 	});
@@ -179,7 +179,7 @@ void SRigConnectorTargetComboButton::OnConnectorTargetPicked(TSharedPtr<FRigTree
 	{
 		if(Selection->Key != TargetKey.Get())
 		{
-			(void)OnSetTarget.Execute(Selection->Key);
+			(void)OnSetTarget.Execute(Selection->Key.GetElement());
 		}
 	}
 }
@@ -223,9 +223,9 @@ void SRigConnectorTargetWidget::Construct(const FArguments& InArgs)
 			}
 		}
 
-		RigTreeDelegates.OnRigTreeIsItemVisible.BindLambda([PotentialTargets](const FRigElementKey& InItem)
+		RigTreeDelegates.OnRigTreeIsItemVisible.BindLambda([PotentialTargets](const FRigHierarchyKey& InItem)
 		{
-			return InItem.IsValid() && (PotentialTargets.IsEmpty() || PotentialTargets.Contains(InItem)); 
+			return InItem.IsValid() && InItem.IsElement() && (PotentialTargets.IsEmpty() || PotentialTargets.Contains(InItem.GetElement())); 
 		});
 	}
 

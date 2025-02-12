@@ -2760,6 +2760,9 @@ void UControlRigBlueprint::HandleHierarchyModified(ERigHierarchyNotification InN
 		case ERigHierarchyNotification::ParentChanged:
 		case ERigHierarchyNotification::ElementReordered:
 		case ERigHierarchyNotification::HierarchyReset:
+		case ERigHierarchyNotification::ComponentAdded:
+		case ERigHierarchyNotification::ComponentRemoved:
+		case ERigHierarchyNotification::ComponentContentChanged:
 		{
 			Modify();
 			PropagateHierarchyFromBPToInstances();

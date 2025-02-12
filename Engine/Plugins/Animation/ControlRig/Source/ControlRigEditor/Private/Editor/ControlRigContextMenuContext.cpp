@@ -10,12 +10,12 @@
 
 FString FControlRigRigHierarchyToGraphDragAndDropContext::GetSectionTitle() const
 {
-	TArray<FString> ElementNameStrings;
-	for (const FRigElementKey& Element: DraggedElementKeys)
+	TArray<FString> NameStrings;
+	for (const FRigHierarchyKey& HierarchyKey: DraggedHierarchyKeys)
 	{
-		ElementNameStrings.Add(Element.Name.ToString());
+		NameStrings.Add(HierarchyKey.GetName());
 	}
-	FString SectionTitle = FString::Join(ElementNameStrings, TEXT(","));
+	FString SectionTitle = FString::Join(NameStrings, TEXT(","));
 	if(SectionTitle.Len() > 64)
 	{
 		SectionTitle = SectionTitle.Left(61) + TEXT("...");

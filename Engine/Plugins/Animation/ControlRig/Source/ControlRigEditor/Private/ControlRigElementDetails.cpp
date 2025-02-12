@@ -1599,8 +1599,7 @@ void FRigBaseElementDetails::CustomizeComponents(IDetailLayoutBuilder& DetailBui
 				FSharedComponent SharedComponent;
 				SharedComponent.Handle = FRigComponentHandle(Hierarchy, Component);
 				SharedComponent.ScriptStruct = Component->GetScriptStruct();
-				// todo: we need to discuss if procedural components should be disabled for editing?
-				//SharedComponent.bIsProcedural = Component->IsProcedural();
+				SharedComponent.bIsProcedural = Component->IsProcedural();
 				SharedComponents.Add(SharedComponent);
 			}
 		}
@@ -1621,8 +1620,6 @@ void FRigBaseElementDetails::CustomizeComponents(IDetailLayoutBuilder& DetailBui
 			});
 
 			// update the procedural flag in case any component is procedural
-			// todo: we need to discuss if procedural components should be disabled for editing?
-			/*
 			for(FSharedComponent& SharedComponent : SharedComponents)
 			{
 				if(SharedComponent.bIsProcedural)
@@ -1637,7 +1634,6 @@ void FRigBaseElementDetails::CustomizeComponents(IDetailLayoutBuilder& DetailBui
 					}
 				}
 			}
-			*/
 		}
 	}
 
@@ -4225,7 +4221,7 @@ void FRigControlElementDetails::CustomizeAvailableSpaces(IDetailLayoutBuilder& D
 	DisplaySettings.bShowNulls = true;
 	DisplaySettings.bShowReferences = false;
 	DisplaySettings.bShowSockets = false;
-	DisplaySettings.bShowPhysics = false;
+	DisplaySettings.bShowComponents = false;
 	DisplaySettings.bHideParentsOnFilter = true;
 	DisplaySettings.bFlattenHierarchyOnFilter = true;
 	DisplaySettings.bShowIconColors = true;
@@ -4615,7 +4611,7 @@ TSharedRef<SWidget> FRigControlElementDetails::GetAddSpaceContent(const TSharedR
 		return PerElementInfos[0].GetHierarchy();
 	});
 	RigTreeDelegates.OnGetDisplaySettings = FOnGetRigTreeDisplaySettings::CreateSP(this, &FRigControlElementDetails::GetDisplaySettings);
-	RigTreeDelegates.OnGetSelection = FOnRigTreeGetSelection::CreateLambda([]() -> TArray<FRigElementKey> { return {}; });
+	RigTreeDelegates.OnGetSelection = FOnRigTreeGetSelection::CreateLambda([]() -> TArray<FRigHierarchyKey> { return {}; });
 	RigTreeDelegates.OnSelectionChanged = FOnRigTreeSelectionChanged::CreateSP(this, &FRigControlElementDetails::OnAddSpaceSelection, PropertyUtilities);
 
 	return SNew(SBox)
@@ -4640,7 +4636,7 @@ void FRigControlElementDetails::OnAddSpaceSelection(TSharedPtr<FRigTreeElement> 
 	if(Selection)
 	{
 		const FRigElementKey ChildKey = PerElementInfos[0].GetElement()->GetKey();
-		const FRigElementKey NewParentKey = Selection->Key;
+		const FRigElementKey NewParentKey = Selection->Key.GetElement();
 		URigHierarchy* HierarchyToChange = PerElementInfos[0].GetDefaultHierarchy();
 		AddSpaceMenuAnchor->SetIsOpen(false);
 
@@ -6701,6 +6697,53 @@ void FRigConnectionRuleDetails::OnRuleContentChanged()
 		(void)StructPropertyHandle->SetPerObjectValue(Index, Content, EPropertyValueSetFlags::DefaultFlags);
 	}
 	StructPropertyHandle->GetParentHandle()->NotifyPostChange(EPropertyChangeType::ValueSet);
+}
+
+void FRigBaseComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
+{
+	TArray<TWeakObjectPtr<UObject>> DetailObjects;
+	DetailBuilder.GetObjectsBeingCustomized(DetailObjects);
+
+	bool bIsReadOnly = false;
+	TArray<URigVMDetailsViewWrapperObject*> WrapperObjects;
+	for(TWeakObjectPtr<UObject> DetailObject : DetailObjects)
+	{
+		URigVMDetailsViewWrapperObject* WrapperObject = CastChecked<URigVMDetailsViewWrapperObject>(DetailObject.Get());
+		if(WrapperObject->GetWrappedStruct()->IsChildOf(FRigBaseComponent::StaticStruct()))
+		{
+			WrapperObjects.Add(WrapperObject);
+			
+			if (const URigHierarchy* Hierarchy = Cast<URigHierarchy>(WrapperObject->GetSubject()))
+			{
+				const FRigBaseComponent WrappedComponent = WrapperObject->GetContent<FRigBaseComponent>();
+				if(const FRigBaseComponent* Component = Hierarchy->FindComponent(WrappedComponent.GetKey()))
+				{
+					if(Component->IsProcedural())
+					{
+						bIsReadOnly = true;
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	if(bIsReadOnly)
+	{
+		TArray<FName> CategoryNames;
+		DetailBuilder.GetCategoryNames(CategoryNames);
+		for(const FName& CategoryName : CategoryNames)
+		{
+			TArray<TSharedRef<IPropertyHandle>> Properties;
+			IDetailCategoryBuilder& Category = DetailBuilder.EditCategory(CategoryName);
+			Category.GetDefaultProperties(Properties);
+			
+			for(TSharedRef<IPropertyHandle>& Property : Properties)
+			{
+				DetailBuilder.EditDefaultProperty(Property)->IsEnabled(false);
+			}
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

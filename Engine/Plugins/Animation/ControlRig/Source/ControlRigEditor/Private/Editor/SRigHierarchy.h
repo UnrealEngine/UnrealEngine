@@ -72,7 +72,10 @@ private:
 	void RefreshTreeView(bool bRebuildContent = true);
 
 	/** Return all selected keys */
-	TArray<FRigElementKey> GetSelectedKeys() const;
+	TArray<FRigHierarchyKey> GetSelectedKeys() const;
+
+	/** Return all selected element keys */
+	TArray<FRigElementKey> GetSelectedElementKeys() const;
 
 	/** Check whether we can deleting the selected item(s) */
 	bool CanDeleteItem() const;
@@ -120,7 +123,7 @@ private:
 	void OnItemClicked(TSharedPtr<FRigTreeElement> InItem);
 	void OnItemDoubleClicked(TSharedPtr<FRigTreeElement> InItem);
 	void OnSetExpansionRecursive(TSharedPtr<FRigTreeElement> InItem, bool bShouldBeExpanded);
-	TOptional<FText> OnGetItemTooltip(const FRigElementKey& InKey) const;
+	TOptional<FText> OnGetItemTooltip(const FRigHierarchyKey& InKey) const;
 
 	// FEditorUndoClient
 	virtual void PostUndo(bool bSuccess) override;
@@ -131,7 +134,7 @@ private:
 	TOptional<EItemDropZone> OnCanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FRigTreeElement> TargetItem);
 	FReply OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FRigTreeElement> TargetItem);
 	void OnElementKeyTagDragDetected(const FRigElementKey& InDraggedTag);
-	void UpdateConnectorMatchesOnDrag(const TArray<FRigElementKey>& InDraggedKeys);
+	void UpdateConnectorMatchesOnDrag(const TArray<FRigHierarchyKey>& InDraggedKeys);
 
 	static const FName ContextMenuName;
 	static void CreateContextMenu();
@@ -140,7 +143,7 @@ private:
 	
 	static const FName DragDropMenuName;
 	static void CreateDragDropMenu();
-	UToolMenu* GetDragDropMenu(const TArray<FRigElementKey>& DraggedKeys, FRigElementKey TargetKey);
+	UToolMenu* GetDragDropMenu(const TArray<FRigHierarchyKey>& DraggedKeys, FRigElementKey TargetKey);
 
 	/** Our owning control rig editor */
 	TWeakPtr<FControlRigEditor> ControlRigEditor;
@@ -184,8 +187,8 @@ private:
 	URigHierarchy* GetHierarchy() const;
 	URigHierarchy* GetDefaultHierarchy() const;
 	const URigHierarchy* GetHierarchyForTreeView() const { return GetHierarchy(); }
-	FRigElementKey OnGetResolvedKey(const FRigElementKey& InKey);
-	void OnRequestDetailsInspection(const FRigElementKey& InKey);
+	FRigHierarchyKey OnGetResolvedKey(const FRigHierarchyKey& InKey);
+	void OnRequestDetailsInspection(const FRigHierarchyKey& InKey);
 	
 	void ImportHierarchy(const FAssetData& InAssetData);
 	void CreateImportMenu(FMenuBuilder& MenuBuilder);
@@ -208,7 +211,7 @@ private:
 
 	void HandleParent(const FToolMenuContext& Context);
 	void HandleAlign(const FToolMenuContext& Context);
-	FReply ReparentOrMatchTransform(const TArray<FRigElementKey>& DraggedKeys, FRigElementKey TargetKey, bool bReparentItems, int32 LocalIndex = INDEX_NONE);
+	FReply ReparentOrMatchTransform(const TArray<FRigHierarchyKey>& DraggedKeys, FRigHierarchyKey TargetKey, bool bReparentItems, int32 LocalIndex = INDEX_NONE);
 	FReply ResolveConnector(const FRigElementKey& DraggedKey, const FRigElementKey& TargetKey);
 	FReply ResolveConnectorToArray(const FRigElementKey& DraggedKey, const TArray<FRigElementKey>& TargetKeys);
 
@@ -229,12 +232,12 @@ private:
 	bool bIsConstructionEventRunning;
 	bool bRestrictRefreshToMeshBones = false;
 	uint32 LastHierarchyHash;
-	TArray<FRigElementKey> SelectionBeforeConstruction;
+	TArray<FRigHierarchyKey> SelectionBeforeConstruction;
 	TMap<FRigElementKey, FModularRigResolveResult> DragRigResolveResults;
 
 public:
-	FName HandleRenameElement(const FRigElementKey& OldKey, const FString& NewName);
-	bool HandleVerifyNameChanged(const FRigElementKey& OldKey, const FString& NewName, FText& OutErrorMessage);
+	FName HandleRenameElement(const FRigHierarchyKey& OldKey, const FString& NewName);
+	bool HandleVerifyNameChanged(const FRigHierarchyKey& OldKey, const FString& NewName, FText& OutErrorMessage);
 
 	// SWidget Overrides
 	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;

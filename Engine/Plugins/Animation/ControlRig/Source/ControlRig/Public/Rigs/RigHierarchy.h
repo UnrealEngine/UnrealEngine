@@ -414,6 +414,27 @@ public:
 	bool IsProcedural(const FRigBaseElement* InElement) const;
 
 	/**
+	 * Returns true if the provided component is procedural.
+	 * @param InKey The key to validate
+	 * @return Returns true if the component is procedural
+	 */
+	bool IsProcedural(const FRigComponentKey& InKey) const;
+
+	/**
+	 * Returns true if the provided component is procedural.
+	 * @param InComponent The component to check
+	 * @return Returns true if the component is procedural
+	 */
+	bool IsProcedural(const FRigBaseComponent* InComponent) const;
+
+	/**
+	 * Returns true if the provided component or element is procedural.
+	 * @param InKey The key to validate
+	 * @return Returns true if the component or element is procedural
+	 */
+	bool IsProcedural(const FRigHierarchyKey& InKey) const;
+
+	/**
 	 * Returns the index of an element given its key
 	 * @param InKey The key of the element to retrieve the index for
 	 * @return The index of the element or INDEX_NONE
@@ -1887,12 +1908,25 @@ public:
 	TArray<const FRigBaseElement*> GetSelectedElements(ERigElementType InTypeFilter = ERigElementType::All) const;
 
 	/**
+	 * Returns the selected components
+	 * @return An array of the currently selected components
+	 */
+	TArray<const FRigBaseComponent*> GetSelectedComponents() const;
+
+	/**
 	 * Returns the keys of selected elements
 	 * @InTypeFilter The types to retrieve the selection for
 	 * @return An array of the currently selected elements
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
 	TArray<FRigElementKey> GetSelectedKeys(ERigElementType InTypeFilter = ERigElementType::All) const;
+
+	/**
+	 * Returns the keys of selected elements and components
+	 * @return An array of the currently selected elements
+	 */
+	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
+	TArray<FRigHierarchyKey> GetSelectedHierarchyKeys() const;
 
 	/**
 	 * Returns true if any element is selected and respects the provided predicate 
@@ -1917,6 +1951,30 @@ public:
 	bool IsSelected(FRigElementKey InKey) const
 	{
 		return IsSelected(Find(InKey));
+	}
+
+	/**
+	 * Returns true if a given component is selected
+	 * @param InKey The key to check
+	 * @return true if a given component is selected
+	 */
+	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
+	bool IsComponentSelected(FRigComponentKey InKey) const
+	{
+		return IsComponentSelected(FindComponent(InKey));
+	}
+
+	bool IsHierarchyKeySelected(FRigHierarchyKey InKey) const
+	{
+		if(InKey.IsElement())
+		{
+			return IsSelected(InKey.GetElement());
+		}
+		if(InKey.IsComponent())
+		{
+			return IsComponentSelected(InKey.GetComponent());
+		}
+		return false;
 	}
 
 	/**
@@ -4444,6 +4502,13 @@ private:
     bool IsSelected(const FRigBaseElement* InElement) const;
 
 	/**
+	 * Returns true if a given component is selected
+	 * @param InComponent The component to check
+	 * @return true if a given component is selected
+	 */
+	bool IsComponentSelected(const FRigBaseComponent* InComponent) const;
+
+	/**
 	 * Updates the transient cached children table if the topology version is out of date with the one
 	 * stored with the cached table.
 	 * @return Returns true if a change was performed
@@ -4786,7 +4851,7 @@ private:
 
 	TWeakObjectPtr<URigHierarchy> HierarchyForSelectionPtr;
 	TWeakObjectPtr<URigHierarchy> DefaultHierarchyPtr;
-	TArray<FRigElementKey> OrderedSelection;
+	TArray<FRigHierarchyKey> OrderedSelection;
 
 	UPROPERTY(Transient)
 	TObjectPtr<URigHierarchyController> HierarchyController;

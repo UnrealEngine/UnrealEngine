@@ -7,7 +7,7 @@
 /// FRigElementHierarchyDragDropOp
 ///////////////////////////////////////////////////////////
 
-TSharedRef<FRigElementHierarchyDragDropOp> FRigElementHierarchyDragDropOp::New(const TArray<FRigElementKey>& InElements)
+TSharedRef<FRigElementHierarchyDragDropOp> FRigElementHierarchyDragDropOp::New(const TArray<FRigHierarchyKey>& InElements)
 {
 	TSharedRef<FRigElementHierarchyDragDropOp> Operation = MakeShared<FRigElementHierarchyDragDropOp>();
 	Operation->Elements = InElements;
@@ -30,9 +30,9 @@ TSharedPtr<SWidget> FRigElementHierarchyDragDropOp::GetDefaultDecorator() const
 FString FRigElementHierarchyDragDropOp::GetJoinedElementNames() const
 {
 	TArray<FString> ElementNameStrings;
-	for (const FRigElementKey& Element: Elements)
+	for (const FRigHierarchyKey& Element: Elements)
 	{
-		ElementNameStrings.Add(Element.Name.ToString());
+		ElementNameStrings.Add(Element.GetName());
 	}
 	return FString::Join(ElementNameStrings, TEXT(","));
 }
@@ -41,7 +41,10 @@ bool FRigElementHierarchyDragDropOp::IsDraggingSingleConnector() const
 {
 	if(Elements.Num() == 1)
 	{
-		return Elements[0].Type == ERigElementType::Connector;
+		if(Elements[0].IsElement())
+		{
+			return Elements[0].GetElement().Type == ERigElementType::Connector;
+		}
 	}
 	return false;
 }
@@ -50,7 +53,10 @@ bool FRigElementHierarchyDragDropOp::IsDraggingSingleSocket() const
 {
 	if(Elements.Num() == 1)
 	{
-		return Elements[0].Type == ERigElementType::Socket;
+		if(Elements[0].IsElement())
+		{
+			return Elements[0].GetElement().Type == ERigElementType::Socket;
+		}
 	}
 	return false;
 }

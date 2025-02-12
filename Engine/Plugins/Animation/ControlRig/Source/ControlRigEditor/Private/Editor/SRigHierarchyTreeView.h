@@ -25,10 +25,10 @@ struct CONTROLRIGEDITOR_API FRigTreeDisplaySettings
 		bShowBones = true;
 		bShowControls = true;
 		bShowNulls = true;
-		bShowPhysics = true;
 		bShowReferences = true;
 		bShowSockets = true;
 		bShowConnectors = true;
+		bShowComponents = false;
 		bShowIconColors = true;
 	}
 	
@@ -55,9 +55,6 @@ struct CONTROLRIGEDITOR_API FRigTreeDisplaySettings
 	/** Whether or not to show spaces in the hierarchy */
 	bool bShowNulls;
 
-	/** Whether or not to show physics elements in the hierarchy */
-	bool bShowPhysics;
-
 	/** Whether or not to show references in the hierarchy */
 	bool bShowReferences;
 
@@ -66,21 +63,24 @@ struct CONTROLRIGEDITOR_API FRigTreeDisplaySettings
 
 	/** Whether or not to show connectors in the hierarchy */
 	bool bShowConnectors;
-	
+
+	/** Whether or not to show components in the hierarchy */
+	bool bShowComponents;
+
 	/** Whether to tint the icons with the element color */
 	bool bShowIconColors;
 };
 
 DECLARE_DELEGATE_RetVal(const URigHierarchy*, FOnGetRigTreeHierarchy);
 DECLARE_DELEGATE_RetVal(const FRigTreeDisplaySettings&, FOnGetRigTreeDisplaySettings);
-DECLARE_DELEGATE_RetVal(const TArray<FRigElementKey>, FOnRigTreeGetSelection);
-DECLARE_DELEGATE_RetVal_TwoParams(FName, FOnRigTreeRenameElement, const FRigElementKey& /*OldKey*/, const FString& /*NewName*/);
-DECLARE_DELEGATE_RetVal_ThreeParams(bool, FOnRigTreeVerifyElementNameChanged, const FRigElementKey& /*OldKey*/, const FString& /*NewName*/, FText& /*OutErrorMessage*/);
-DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnRigTreeCompareKeys, const FRigElementKey& /*A*/, const FRigElementKey& /*B*/);
-DECLARE_DELEGATE_RetVal_OneParam(FRigElementKey, FOnRigTreeGetResolvedKey, const FRigElementKey&);
-DECLARE_DELEGATE_OneParam(FOnRigTreeRequestDetailsInspection, const FRigElementKey&);
-DECLARE_DELEGATE_RetVal_OneParam(TOptional<FText>, FOnRigTreeItemGetToolTip, const FRigElementKey&);
-DECLARE_DELEGATE_RetVal_OneParam(bool, FOnRigTreeIsItemVisible, const FRigElementKey&);
+DECLARE_DELEGATE_RetVal(const TArray<FRigHierarchyKey>, FOnRigTreeGetSelection);
+DECLARE_DELEGATE_RetVal_TwoParams(FName, FOnRigTreeRenameElement, const FRigHierarchyKey& /*OldKey*/, const FString& /*NewName*/);
+DECLARE_DELEGATE_RetVal_ThreeParams(bool, FOnRigTreeVerifyElementNameChanged, const FRigHierarchyKey& /*OldKey*/, const FString& /*NewName*/, FText& /*OutErrorMessage*/);
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnRigTreeCompareKeys, const FRigHierarchyKey& /*A*/, const FRigHierarchyKey& /*B*/);
+DECLARE_DELEGATE_RetVal_OneParam(FRigHierarchyKey, FOnRigTreeGetResolvedKey, const FRigHierarchyKey&);
+DECLARE_DELEGATE_OneParam(FOnRigTreeRequestDetailsInspection, const FRigHierarchyKey&);
+DECLARE_DELEGATE_RetVal_OneParam(TOptional<FText>, FOnRigTreeItemGetToolTip, const FRigHierarchyKey&);
+DECLARE_DELEGATE_RetVal_OneParam(bool, FOnRigTreeIsItemVisible, const FRigHierarchyKey&);
 
 typedef STableRow<TSharedPtr<FRigTreeElement>>::FOnCanAcceptDrop FOnRigTreeCanAcceptDrop;
 typedef STableRow<TSharedPtr<FRigTreeElement>>::FOnAcceptDrop FOnRigTreeAcceptDrop;
@@ -143,7 +143,7 @@ struct CONTROLRIGEDITOR_API FRigTreeDelegates
 		return DefaultDisplaySettings;
 	}
 
-	TArray<FRigElementKey> GetSelection() const
+	TArray<FRigHierarchyKey> GetSelection() const
 	{
 		if (OnGetSelection.IsBound())
 		{
@@ -151,21 +151,28 @@ struct CONTROLRIGEDITOR_API FRigTreeDelegates
 		}
 		if (const URigHierarchy* Hierarchy = GetHierarchy())
 		{
-			return Hierarchy->GetSelectedKeys();
+			const TArray<FRigElementKey> SelectedElementKeys = Hierarchy->GetSelectedKeys(); 
+			TArray<FRigHierarchyKey> Selection;
+			Selection.Reserve(SelectedElementKeys.Num());
+			for(const FRigElementKey& SelectedElementKey : SelectedElementKeys)
+			{
+				Selection.Emplace(SelectedElementKey);
+			}
+			return Selection;
 		}
 		return {};
 	}
 	
-	FName HandleRenameElement(const FRigElementKey& OldKey, const FString& NewName) const
+	FName HandleRenameElement(const FRigHierarchyKey& OldKey, const FString& NewName) const
 	{
 		if(OnRenameElement.IsBound())
 		{
 			return OnRenameElement.Execute(OldKey, NewName);
 		}
-		return OldKey.Name;
+		return OldKey.GetFName();
 	}
 	
-	bool HandleVerifyElementNameChanged(const FRigElementKey& OldKey, const FString& NewName, FText& OutErrorMessage) const
+	bool HandleVerifyElementNameChanged(const FRigHierarchyKey& OldKey, const FString& NewName, FText& OutErrorMessage) const
 	{
 		if(OnVerifyElementNameChanged.IsBound())
 		{
@@ -181,10 +188,10 @@ struct CONTROLRIGEDITOR_API FRigTreeDelegates
 			return;
 		}
 		TGuardValue<bool> Guard(bIsChangingRigHierarchy, true);
-		OnSelectionChanged.ExecuteIfBound(Selection, SelectInfo);
+		(void)OnSelectionChanged.ExecuteIfBound(Selection, SelectInfo);
 	}
 
-	FRigElementKey GetResolvedKey(const FRigElementKey& InKey)
+	FRigHierarchyKey GetResolvedKey(const FRigHierarchyKey& InKey)
 	{
 		if(OnGetResolvedKey.IsBound())
 		{
@@ -193,7 +200,7 @@ struct CONTROLRIGEDITOR_API FRigTreeDelegates
 		return InKey;
 	}
 
-	void RequestDetailsInspection(const FRigElementKey& InKey)
+	void RequestDetailsInspection(const FRigHierarchyKey& InKey)
 	{
 		if(OnRequestDetailsInspection.IsBound())
 		{
@@ -226,10 +233,10 @@ enum class ERigTreeFilterResult : int32
 class FRigTreeElement : public TSharedFromThis<FRigTreeElement>
 {
 public:
-	FRigTreeElement(const FRigElementKey& InKey, TWeakPtr<SRigHierarchyTreeView> InTreeView, bool InSupportsRename, ERigTreeFilterResult InFilterResult);
+	FRigTreeElement(const FRigHierarchyKey& InKey, TWeakPtr<SRigHierarchyTreeView> InTreeView, bool InSupportsRename, ERigTreeFilterResult InFilterResult);
 public:
 	/** Element Data to display */
-	FRigElementKey Key;
+	FRigHierarchyKey Key;
 	FName ShortName;
 	FName ChannelName;
 	bool bIsTransient;
@@ -277,7 +284,7 @@ public:
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FRigTreeElement> InRigTreeElement, TSharedPtr<SRigHierarchyTreeView> InTreeView, const FRigTreeDisplaySettings& InSettings, bool bPinned);
  	void OnNameCommitted(const FText& InText, ETextCommit::Type InCommitType) const;
 	bool OnVerifyNameChanged(const FText& InText, FText& OutErrorMessage);
-	static TPair<const FSlateBrush*, FSlateColor> GetBrushForElementType(const URigHierarchy* InHierarchy, const FRigElementKey& InKey);
+	static TPair<const FSlateBrush*, FSlateColor> GetBrushForElementType(const URigHierarchy* InHierarchy, const FRigHierarchyKey& InKey);
 	static FLinearColor GetColorForControlType(ERigControlType InControlType, UEnum* InControlEnum);
 
 private:
@@ -346,20 +353,21 @@ public:
 		}
 	}
 
-	TSharedPtr<FRigTreeElement> FindElement(const FRigElementKey& InElementKey) const;
-	static TSharedPtr<FRigTreeElement> FindElement(const FRigElementKey& InElementKey, TSharedPtr<FRigTreeElement> CurrentItem);
-	bool AddElement(FRigElementKey InKey, FRigElementKey InParentKey = FRigElementKey());
+	TSharedPtr<FRigTreeElement> FindElement(const FRigHierarchyKey& InElementKey) const;
+	static TSharedPtr<FRigTreeElement> FindElement(const FRigHierarchyKey& InElementKey, TSharedPtr<FRigTreeElement> CurrentItem);
+	bool AddElement(FRigHierarchyKey InKey, FRigHierarchyKey InParentKey = FRigHierarchyKey());
 	bool AddElement(const FRigBaseElement* InElement);
+	bool AddComponent(const FRigBaseComponent* InComponent);
 	void AddSpacerElement();
-	bool ReparentElement(FRigElementKey InKey, FRigElementKey InParentKey);
-	bool RemoveElement(FRigElementKey InKey);
+	bool ReparentElement(FRigHierarchyKey InKey, FRigHierarchyKey InParentKey);
+	bool RemoveElement(FRigHierarchyKey InKey);
 	void RefreshTreeView(bool bRebuildContent = true);
 	void SetExpansionRecursive(TSharedPtr<FRigTreeElement> InElement, bool bTowardsParent, bool bShouldBeExpanded);
 	TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FRigTreeElement> InItem, const TSharedRef<STableViewBase>& OwnerTable, bool bPinned);
 	void HandleGetChildrenForTree(TSharedPtr<FRigTreeElement> InItem, TArray<TSharedPtr<FRigTreeElement>>& OutChildren);
 	void OnElementKeyTagDragDetected(const FRigElementKey& InDraggedTag);
 
-	TArray<FRigElementKey> GetSelectedKeys() const;
+	TArray<FRigHierarchyKey> GetSelectedKeys() const;
 	const TArray<TSharedPtr<FRigTreeElement>>& GetRootElements() const { return RootElements; }
 	FRigTreeDelegates& GetRigTreeDelegates() { return Delegates; }
 
@@ -378,10 +386,10 @@ private:
 	TArray<TSharedPtr<FRigTreeElement>> RootElements;
 	
 	/** A map for looking up items based on their key */
-	TMap<FRigElementKey, TSharedPtr<FRigTreeElement>> ElementMap;
+	TMap<FRigHierarchyKey, TSharedPtr<FRigTreeElement>> ElementMap;
 
 	/** A map for looking up a parent based on their key */
-	TMap<FRigElementKey, FRigElementKey> ParentMap;
+	TMap<FRigHierarchyKey, FRigHierarchyKey> ParentMap;
 
 	FRigTreeDelegates Delegates;
 

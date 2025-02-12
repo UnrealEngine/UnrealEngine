@@ -1480,17 +1480,17 @@ void FControlRigEditor::HandleSetObjectBeingDebugged(UObject* InObject)
 void FControlRigEditor::SetDetailViewForRigElements()
 {
 	URigHierarchy* HierarchyBeingDebugged = GetHierarchyBeingDebugged();
-	SetDetailViewForRigElements(HierarchyBeingDebugged->GetSelectedKeys());
+	SetDetailViewForRigElements(HierarchyBeingDebugged->GetSelectedHierarchyKeys());
 }
 
-void FControlRigEditor::SetDetailViewForRigElements(const TArray<FRigElementKey>& InKeys)
+void FControlRigEditor::SetDetailViewForRigElements(const TArray<FRigHierarchyKey>& InKeys)
 {
 	if(IsDetailsPanelRefreshSuspended())
 	{
 		return;
 	}
 
-	TArray<FRigElementKey> Keys = InKeys;
+	TArray<FRigHierarchyKey> Keys = InKeys;
 	if(Keys.IsEmpty())
 	{
 		TArray< TWeakObjectPtr<UObject> > SelectedObjects = GetSelectedObjects();
@@ -1506,6 +1506,10 @@ void FControlRigEditor::SetDetailViewForRigElements(const TArray<FRigElementKey>
 						{
 							Keys.Add(WrapperObject->GetContent<FRigBaseElement>().Key);
 						}
+						if (WrappedStruct->IsChildOf(FRigBaseComponent::StaticStruct()))
+						{
+							Keys.Add(WrapperObject->GetContent<FRigBaseComponent>().Key);
+						}
 					}
 				}
 			}
@@ -1518,19 +1522,36 @@ void FControlRigEditor::SetDetailViewForRigElements(const TArray<FRigElementKey>
 	URigHierarchy* HierarchyBeingDebugged = GetHierarchyBeingDebugged();
 	TArray<UObject*> Objects;
 
-	for(const FRigElementKey& Key : Keys)
+	for(const FRigHierarchyKey& Key : Keys)
 	{
-		FRigBaseElement* Element = HierarchyBeingDebugged->Find(Key);
-		if (Element == nullptr)
+		if(Key.IsElement())
 		{
-			continue;
+			FRigBaseElement* Element = HierarchyBeingDebugged->Find(Key.GetElement());
+			if (Element == nullptr)
+			{
+				continue;
+			}
+
+			URigVMDetailsViewWrapperObject* WrapperObject = URigVMDetailsViewWrapperObject::MakeInstance(GetDetailWrapperClass(), FRigVMEditorBase::GetBlueprintObj(), Element->GetScriptStruct(), (uint8*)Element, HierarchyBeingDebugged);
+			WrapperObject->GetWrappedPropertyChangedChainEvent().AddSP(this, &FControlRigEditor::OnWrappedPropertyChangedChainEvent);
+			WrapperObject->AddToRoot();
+
+			Objects.Add(WrapperObject);
 		}
+		if(Key.IsComponent())
+		{
+			FRigBaseComponent* Component = HierarchyBeingDebugged->FindComponent(Key.GetComponent());
+			if (Component == nullptr)
+			{
+				continue;
+			}
 
-		URigVMDetailsViewWrapperObject* WrapperObject = URigVMDetailsViewWrapperObject::MakeInstance(GetDetailWrapperClass(), FRigVMEditorBase::GetBlueprintObj(), Element->GetScriptStruct(), (uint8*)Element, HierarchyBeingDebugged);
-		WrapperObject->GetWrappedPropertyChangedChainEvent().AddSP(this, &FControlRigEditor::OnWrappedPropertyChangedChainEvent);
-		WrapperObject->AddToRoot();
+			URigVMDetailsViewWrapperObject* WrapperObject = URigVMDetailsViewWrapperObject::MakeInstance(GetDetailWrapperClass(), FRigVMEditorBase::GetBlueprintObj(), Component->GetScriptStruct(), (uint8*)Component, HierarchyBeingDebugged);
+			WrapperObject->GetWrappedPropertyChangedChainEvent().AddSP(this, &FControlRigEditor::OnWrappedPropertyChangedChainEvent);
+			WrapperObject->AddToRoot();
 
-		Objects.Add(WrapperObject);
+			Objects.Add(WrapperObject);
+		}
 	}
 	
 	SetDetailObjects(Objects);
@@ -1571,7 +1592,7 @@ bool FControlRigEditor::DetailViewShowsAnyRigElement() const
 	return DetailViewShowsStruct(FRigBaseElement::StaticStruct());
 }
 
-bool FControlRigEditor::DetailViewShowsRigElement(FRigElementKey InKey) const
+bool FControlRigEditor::DetailViewShowsRigElement(FRigHierarchyKey InKey) const
 {
 	TArray< TWeakObjectPtr<UObject> > SelectedObjects = GetSelectedObjectsFromDetailView();
 	for (TWeakObjectPtr<UObject> SelectedObject : SelectedObjects)
@@ -1589,6 +1610,13 @@ bool FControlRigEditor::DetailViewShowsRigElement(FRigElementKey InKey) const
 							return true;
 						}
 					}
+					if (WrappedStruct->IsChildOf(FRigBaseComponent::StaticStruct()))
+					{
+						if(WrapperObject->GetContent<FRigBaseComponent>().GetKey() == InKey)
+						{
+							return true;
+						}
+					}
 				}
 			}
 		}
@@ -1596,9 +1624,9 @@ bool FControlRigEditor::DetailViewShowsRigElement(FRigElementKey InKey) const
 	return false;
 }
 
-TArray<FRigElementKey> FControlRigEditor::GetSelectedRigElementsFromDetailView() const
+TArray<FRigHierarchyKey> FControlRigEditor::GetSelectedRigElementsFromDetailView() const
 {
-	TArray<FRigElementKey> Elements;
+	TArray<FRigHierarchyKey> Keys;
 	
 	TArray< TWeakObjectPtr<UObject> > SelectedObjects = GetSelectedObjectsFromDetailView();
 	for (TWeakObjectPtr<UObject> SelectedObject : SelectedObjects)
@@ -1611,14 +1639,18 @@ TArray<FRigElementKey> FControlRigEditor::GetSelectedRigElementsFromDetailView()
 				{
 					if (WrappedStruct->IsChildOf(FRigBaseElement::StaticStruct()))
 					{
-						Elements.Add(WrapperObject->GetContent<FRigBaseElement>().GetKey());
+						Keys.Add(WrapperObject->GetContent<FRigBaseElement>().GetKey());
+					}
+					if (WrappedStruct->IsChildOf(FRigBaseComponent::StaticStruct()))
+					{
+						Keys.Add(WrapperObject->GetContent<FRigBaseComponent>().GetKey());
 					}
 				}
 			}
 		}
 	}
 
-	return Elements;
+	return Keys;
 }
 
 TArray<TWeakObjectPtr<UObject>> FControlRigEditor::GetSelectedObjectsFromDetailView() const
@@ -3221,13 +3253,22 @@ FVector2D FControlRigEditor::ComputePersonaProjectedScreenPos(const FVector& InW
 	return FVector2D::ZeroVector;
 }
 
-void FControlRigEditor::FindReferencesOfItem(const FRigElementKey& InKey)
+void FControlRigEditor::FindReferencesOfItem(const FRigHierarchyKey& InKey)
 {
-	static constexpr TCHAR Format[] = TEXT("Type,%s,Name,%s");
-	static const UEnum* TypeEnum = StaticEnum<ERigElementType>();
-	const FText TypeText = TypeEnum->GetDisplayNameTextByValue((int64)InKey.Type);
-	const FString Query = FString::Printf(Format, *TypeText.ToString(), *InKey.Name.ToString()); 
-	SummonSearchUI(true, Query, true);
+	if(InKey.IsElement())
+	{
+		static constexpr TCHAR Format[] = TEXT("Type,%s,Name,%s");
+		static const UEnum* TypeEnum = StaticEnum<ERigElementType>();
+		const FText TypeText = TypeEnum->GetDisplayNameTextByValue((int64)InKey.GetElement().Type);
+		const FString Query = FString::Printf(Format, *TypeText.ToString(), *InKey.GetName()); 
+		SummonSearchUI(true, Query, true);
+	}
+	if(InKey.IsComponent())
+	{
+		static constexpr TCHAR Format[] = TEXT("Name,%s");
+		const FString Query = FString::Printf(Format, *InKey.GetName()); 
+		SummonSearchUI(true, Query, true);
+	}
 }
 
 void FControlRigEditor::HandlePreviewMeshChanged(USkeletalMesh* InOldSkeletalMesh, USkeletalMesh* InNewSkeletalMesh)
@@ -3844,6 +3885,15 @@ void FControlRigEditor::OnWrappedPropertyChangedChainEvent(URigVMDetailsViewWrap
 				ControlRigBP->Modify();
 				ControlRigBP->MarkPackageDirty();
 			}
+		}
+		else if(WrappedStruct->IsChildOf(FRigBaseComponent::StaticStruct()))
+		{
+			FStructOnScope Content(WrappedStruct);
+			InWrapperObject->GetContent(Content.GetStructMemory(), Content.GetStruct());
+
+			const FRigBaseComponent* WrappedComponent = reinterpret_cast<const FRigBaseComponent*>(Content.GetStructMemory());
+			FString TextContent = WrappedComponent->GetContentAsText();
+			(void)ControlRigBP->GetHierarchyController()->SetComponentContent(WrappedComponent->GetKey(), TextContent, true, true);
 		}
 	}
 }
@@ -4970,8 +5020,19 @@ void FControlRigEditor::CreateRigHierarchyToGraphDragAndDropMenu() const
 					const FControlRigRigHierarchyToGraphDragAndDropContext& DragDropContext = MainContext->GetRigHierarchyToGraphDragAndDropContext();
 
 					URigHierarchy* Hierarchy = ControlRigEditor->GetHierarchyBeingDebugged();
-					TArray<FRigElementKey> DraggedKeys = DragDropContext.DraggedElementKeys;
-					ControlRigEditor->FilterDraggedKeys(DraggedKeys, true);
+					TArray<FRigElementKey> DraggedElements;
+					DraggedElements.Reserve(DragDropContext.DraggedHierarchyKeys.Num());
+					for(const FRigHierarchyKey& DraggedHierarchyKey : DragDropContext.DraggedHierarchyKeys)
+					{
+						if(DraggedHierarchyKey.IsElement())
+						{
+							DraggedElements.Add(DraggedHierarchyKey.GetElement());
+						}
+					}
+
+					// todo: dropping components won't work for now.
+					
+					ControlRigEditor->FilterDraggedKeys(DraggedElements, true);
 					
 					UEdGraph* Graph = DragDropContext.Graph.Get();
 					const FVector2D& NodePosition = DragDropContext.NodePosition;
@@ -4981,14 +5042,14 @@ void FControlRigEditor::CreateRigHierarchyToGraphDragAndDropMenu() const
 
 					ERigElementType LastType = ERigElementType::None;
 			
-					if (DraggedKeys.Num() > 0)
+					if (DraggedElements.Num() > 0)
 					{
-						LastType = DraggedKeys[0].Type;
+						LastType = DraggedElements[0].Type;
 					}
 			
 					uint8 DraggedTypes = 0;
 					uint8 DraggedAnimationTypes = 2;
-					for (const FRigElementKey& DraggedKey : DragDropContext.DraggedElementKeys)
+					for (const FRigElementKey& DraggedKey : DraggedElements)
 					{
 						if (DraggedKey.Type != LastType)
 						{
@@ -5080,7 +5141,7 @@ void FControlRigEditor::CreateRigHierarchyToGraphDragAndDropMenu() const
 						GetterTooltip,
 						FSlateIcon(),
 						FUIAction(
-							FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Transform, true, DraggedKeys, Graph, NodePosition),
+							FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Transform, true, DraggedElements, Graph, NodePosition),
 							FCanExecuteAction()
 						)
 					);
@@ -5096,7 +5157,7 @@ void FControlRigEditor::CreateRigHierarchyToGraphDragAndDropMenu() const
 						SetterTooltip,
 						FSlateIcon(),
 						FUIAction(
-							FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Transform, false, DraggedKeys, Graph, NodePosition),
+							FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Transform, false, DraggedElements, Graph, NodePosition),
 							FCanExecuteAction()
 						)
 					);
@@ -5120,7 +5181,7 @@ void FControlRigEditor::CreateRigHierarchyToGraphDragAndDropMenu() const
 							LOCTEXT("SetRotation_ToolTip","Setter for Rotation"),
 							FSlateIcon(),
 							FUIAction(
-								FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Rotation, false, DraggedKeys, Graph, NodePosition),
+								FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Rotation, false, DraggedElements, Graph, NodePosition),
 								FCanExecuteAction()
 							)
 						);
@@ -5135,7 +5196,7 @@ void FControlRigEditor::CreateRigHierarchyToGraphDragAndDropMenu() const
 							LOCTEXT("SetTranslation_ToolTip","Setter for Translation"),
 							FSlateIcon(),
 							FUIAction(
-								FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Translation, false, DraggedKeys, Graph, NodePosition),
+								FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Translation, false, DraggedElements, Graph, NodePosition),
 								FCanExecuteAction()
 							)
 						);
@@ -5150,7 +5211,7 @@ void FControlRigEditor::CreateRigHierarchyToGraphDragAndDropMenu() const
 							LOCTEXT("AddOffset_ToolTip","Setter for Offset"),
 							FSlateIcon(),
 							FUIAction(
-								FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Offset, false, DraggedKeys, Graph, NodePosition),
+								FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Offset, false, DraggedElements, Graph, NodePosition),
 								FCanExecuteAction()
 							)
 						);
@@ -5169,7 +5230,7 @@ void FControlRigEditor::CreateRigHierarchyToGraphDragAndDropMenu() const
 							LOCTEXT("GetRelativeTransform_ToolTip", "Getter for Relative Transform"),
 							FSlateIcon(),
 							FUIAction(
-								FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Relative, true, DraggedKeys, Graph, NodePosition),
+								FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Relative, true, DraggedElements, Graph, NodePosition),
 								FCanExecuteAction()
 							)
 						);
@@ -5184,7 +5245,7 @@ void FControlRigEditor::CreateRigHierarchyToGraphDragAndDropMenu() const
 							LOCTEXT("SetRelativeTransform_ToolTip", "Setter for Relative Transform"),
 							FSlateIcon(),
 							FUIAction(
-								FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Relative, false, DraggedKeys, Graph, NodePosition),
+								FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Relative, false, DraggedElements, Graph, NodePosition),
 								FCanExecuteAction()
 							)
 						);
@@ -5193,7 +5254,7 @@ void FControlRigEditor::CreateRigHierarchyToGraphDragAndDropMenu() const
 						Section.AddEntry(SetRelativeTransformEntry);
 					}
 
-					if (DraggedKeys.Num() > 0 && Hierarchy != nullptr)
+					if (DraggedElements.Num() > 0 && Hierarchy != nullptr)
 					{
 						FToolMenuEntry& ItemArraySeparator = Section.AddSeparator(TEXT("ItemArraySeparator"));
 						ItemArraySeparator.InsertPosition.Name = TEXT("SetRelativeTransformEntry"),
@@ -5205,7 +5266,7 @@ void FControlRigEditor::CreateRigHierarchyToGraphDragAndDropMenu() const
 							LOCTEXT("CreateItemArray_ToolTip", "Creates an item array from the selected elements in the hierarchy"),
 							FSlateIcon(),
 							FUIAction(
-								FExecuteAction::CreateLambda([ControlRigEditor, DraggedKeys, NodePosition]()
+								FExecuteAction::CreateLambda([ControlRigEditor, DraggedElements, NodePosition]()
 									{
 										if (URigVMController* Controller = ControlRigEditor->GetFocusedController())
 										{
@@ -5215,15 +5276,15 @@ void FControlRigEditor::CreateRigHierarchyToGraphDragAndDropMenu() const
 											{
 												if (URigVMPin* ItemsPin = ItemsNode->FindPin(TEXT("Items")))
 												{
-													Controller->SetArrayPinSize(ItemsPin->GetPinPath(), DraggedKeys.Num());
+													Controller->SetArrayPinSize(ItemsPin->GetPinPath(), DraggedElements.Num());
 
 													TArray<URigVMPin*> ItemPins = ItemsPin->GetSubPins();
-													ensure(ItemPins.Num() == DraggedKeys.Num());
+													ensure(ItemPins.Num() == DraggedElements.Num());
 
-													for (int32 ItemIndex = 0; ItemIndex < DraggedKeys.Num(); ItemIndex++)
+													for (int32 ItemIndex = 0; ItemIndex < DraggedElements.Num(); ItemIndex++)
 													{
 														FString DefaultValue;
-														FRigElementKey::StaticStruct()->ExportText(DefaultValue, &DraggedKeys[ItemIndex], nullptr, nullptr, PPF_None, nullptr);
+														FRigElementKey::StaticStruct()->ExportText(DefaultValue, &DraggedElements[ItemIndex], nullptr, nullptr, PPF_None, nullptr);
 														Controller->SetPinDefaultValue(ItemPins[ItemIndex]->GetPinPath(), DefaultValue, true, true, false, true);
 														Controller->SetPinExpansion(ItemPins[ItemIndex]->GetPinPath(), true, true, true);
 													}
@@ -6101,7 +6162,7 @@ void FControlRigEditor::OnPostConstruction_AnyThread(UControlRig* InRig, const F
 			RebindToSkeletalMeshComponent();
 			if(DetailViewShowsAnyRigElement())
 			{
-				const TArray<FRigElementKey> Keys = GetSelectedRigElementsFromDetailView();
+				const TArray<FRigHierarchyKey> Keys = GetSelectedRigElementsFromDetailView();
 				SetDetailViewForRigElements(Keys);
 			}
 			

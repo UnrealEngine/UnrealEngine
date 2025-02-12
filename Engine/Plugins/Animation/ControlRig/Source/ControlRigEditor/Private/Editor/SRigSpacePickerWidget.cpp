@@ -704,7 +704,7 @@ FReply SRigSpacePickerWidget::HandleAddElementClicked()
 {
 	HierarchyDisplaySettings.bShowConnectors = false;
 	HierarchyDisplaySettings.bShowSockets = false;
-	HierarchyDisplaySettings.bShowPhysics = false;
+	HierarchyDisplaySettings.bShowComponents = false;
 	
 	FRigTreeDelegates TreeDelegates;
 	TreeDelegates.OnGetDisplaySettings = FOnGetRigTreeDisplaySettings::CreateSP(this, &SRigSpacePickerWidget::GetHierarchyDisplaySettings); 
@@ -713,7 +713,7 @@ FReply SRigSpacePickerWidget::HandleAddElementClicked()
 	{
 		if(InItem.IsValid())
 		{
-			const FRigElementKey Key = InItem->Key;
+			const FRigElementKey Key = InItem->Key.GetElement();
 			if(!IsDefaultSpace(Key) && IsValidKey(Key))
 			{
 				if (Hierarchy.IsValid())
@@ -778,16 +778,28 @@ FReply SRigSpacePickerWidget::HandleAddElementClicked()
 		}
 	});
 
-	TreeDelegates.OnCompareKeys = FOnRigTreeCompareKeys::CreateLambda([](const FRigElementKey& A, const FRigElementKey& B) -> bool
+	TreeDelegates.OnCompareKeys = FOnRigTreeCompareKeys::CreateLambda([](const FRigHierarchyKey& A, const FRigHierarchyKey& B) -> bool
 	{
-		// controls should always show up first - so we'll sort them to the start of the list
-		if(A.Type == ERigElementType::Control && B.Type != ERigElementType::Control)
+		if(A.IsElement() && B.IsComponent())
 		{
 			return true;
 		}
-		if(B.Type == ERigElementType::Control && A.Type != ERigElementType::Control)
+		if(B.IsElement() && A.IsComponent())
 		{
 			return false;
+		}
+
+		// controls should always show up first - so we'll sort them to the start of the list
+		if(A.IsElement() && B.IsElement())
+		{
+			if(A.GetElement().Type == ERigElementType::Control && B.GetElement().Type != ERigElementType::Control)
+			{
+				return true;
+			}
+			if(B.GetElement().Type == ERigElementType::Control && A.GetElement().Type != ERigElementType::Control)
+			{
+				return false;
+			}
 		}
 		return A < B;
 	});

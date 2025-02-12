@@ -1029,6 +1029,7 @@ protected:
 	friend class URigHierarchy;
 	friend class URigHierarchyController;
 	friend struct FRigElementKeyAndIndex;
+	friend class UControlRigWrapperObject;
 };
 
 USTRUCT(BlueprintType)
