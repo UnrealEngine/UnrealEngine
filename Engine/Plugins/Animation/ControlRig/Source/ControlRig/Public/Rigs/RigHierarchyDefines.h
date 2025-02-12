@@ -1800,19 +1800,7 @@ public:
 		return IsElement() || IsComponent();
 	}
 
-	const FName& GetFName() const
-	{
-		if(IsElement())
-		{
-			return Element.GetValue().Name;
-		}
-		if(IsComponent())
-		{
-			return Component.GetValue().Name;
-		}
-		static const FName NoneName(NAME_None);
-		return NoneName;;
-	}
+	const FName& GetFName() const;
 
 	FString GetName() const
 	{

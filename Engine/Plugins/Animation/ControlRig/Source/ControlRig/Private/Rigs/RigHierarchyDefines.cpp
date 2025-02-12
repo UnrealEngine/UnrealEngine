@@ -200,6 +200,20 @@ bool FRigComponentKey::IsTopLevel() const
 // FRigHierarchyKey
 ////////////////////////////////////////////////////////////////////////////////
 
+const FName& FRigHierarchyKey::GetFName() const
+{
+	if(IsElement())
+	{
+		return Element.GetValue().Name;
+	}
+	if(IsComponent())
+	{
+		return Component.GetValue().Name;
+	}
+	static const FName InvalidName(NAME_None);
+	return InvalidName;;
+}
+
 void FRigHierarchyKey::Serialize(FArchive& Ar)
 {
 	if(Ar.IsLoading())
