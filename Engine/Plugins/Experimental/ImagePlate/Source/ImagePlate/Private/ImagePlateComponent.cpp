@@ -40,7 +40,7 @@ namespace
 
 		virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 		{
-			IndexBufferRHI = UE::RHIResourceUtils::CreateIndexBufferFromArray(RHICmdList, TEXT("FImagePlateIndexBuffer"), EBufferUsageFlags::Static, MakeConstArrayView(Indices));
+			IndexBufferRHI = UE::RHIResourceUtils::CreateIndexBufferFromArray(RHICmdList, TEXT("FImagePlateIndexBuffer"), EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource, MakeConstArrayView(Indices));
 		}
 	};
 
