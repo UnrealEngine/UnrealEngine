@@ -7,6 +7,12 @@
 #include "Math/Vector.h"
 #include "Math/Quat.h"
 
+namespace UE::Learning
+{
+	struct FFrameSet;
+	struct FFrameRangeSet;
+}
+
 /**
 * This is a simple hashing-based pseudo-random-number-generator
 * that separates out the generation of random numbers from the
@@ -109,14 +115,6 @@ namespace UE::Learning::Random
 		const FVector Axis0 = FVector::ForwardVector,
 		const FVector Axis1 = FVector::RightVector);
 
-	LEARNING_API void PlanarDirectionVelocity(
-		FVector& OutDirection,
-		FVector& OutVelocity,
-		const uint32 State,
-		const float VelocityScale = 100.0f,
-		const FVector Axis0 = FVector::ForwardVector,
-		const FVector Axis1 = FVector::RightVector);
-
 	LEARNING_API FQuat Rotation(const uint32 Input);
 
 	LEARNING_API void IntArray(
@@ -207,6 +205,19 @@ namespace UE::Learning::Random
 		const TLearningArrayView<1, const float> Logits,
 		const TLearningArrayView<1, const bool> Masked,
 		const float Scale);
+
+	LEARNING_API void FrameInFrameSet(
+		int32& OutEntryIdx,
+		int32& OutFrameIdx,
+		const FFrameSet& FrameSet,
+		const uint32 State);
+
+	LEARNING_API void FrameInFrameRangeSet(
+		int32& OutEntryIdx,
+		int32& OutRangeIdx,
+		int32& OutRangeFrame,
+		const FFrameRangeSet& FrameRangeSet,
+		const uint32 State);
 
 	/////////////////////////////////////////////////////////
 	//
@@ -359,4 +370,17 @@ namespace UE::Learning::Random
 		const TLearningArrayView<1, const float> Logits,
 		const TLearningArrayView<1, const bool> Masked,
 		const float Scale);
+
+	LEARNING_API void SampleFrameInFrameSet(
+		int32& OutEntryIdx,
+		int32& OutFrameIdx,
+		uint32& State,
+		const FFrameSet& FrameSet);
+
+	LEARNING_API void SampleFrameInFrameRangeSet(
+		int32& OutEntryIdx,
+		int32& OutRangeIdx,
+		int32& OutRangeFrame,
+		uint32& State,
+		const FFrameRangeSet& FrameRangeSet);
 }

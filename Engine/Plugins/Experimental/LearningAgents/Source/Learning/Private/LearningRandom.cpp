@@ -2,6 +2,9 @@
 
 #include "LearningRandom.h"
 
+#include "LearningFrameSet.h"
+#include "LearningFrameRangeSet.h"
+
 #if UE_LEARNING_ISPC
 #include "Learning.ispc.generated.h"
 #endif
@@ -565,6 +568,31 @@ namespace UE::Learning::Random
 #endif
 	}
 
+	void FrameInFrameSet(
+		int32& OutEntryIdx,
+		int32& OutFrameIdx,
+		const FFrameSet& FrameSet,
+		const uint32 State)
+	{
+		const int32 TotalFrameNum = FrameSet.GetTotalFrameNum();
+		const int32 FrameOffset = IntInRange(0x26810f69 ^ State, 0, TotalFrameNum - 1);
+		const bool bFound = FrameSet.FindFrameOffset(OutEntryIdx, OutFrameIdx, FrameOffset);
+		UE_LEARNING_CHECK(bFound);
+	}
+
+	void FrameInFrameRangeSet(
+		int32& OutEntryIdx,
+		int32& OutRangeIdx,
+		int32& OutRangeFrame,
+		const FFrameRangeSet& FrameRangeSet,
+		const uint32 State)
+	{
+		const int32 TotalFrameNum = FrameRangeSet.GetTotalFrameNum();
+		const int32 FrameOffset = IntInRange(0x76ad14bb ^ State, 0, TotalFrameNum - 1);
+		const bool bFound = FrameRangeSet.FindFrameOffset(OutEntryIdx, OutRangeIdx, OutRangeFrame, FrameOffset);
+		UE_LEARNING_CHECK(bFound);
+	}
+
 	////////////
 
 	uint32 SampleInt(uint32& State)
@@ -844,5 +872,36 @@ namespace UE::Learning::Random
 			Logits,
 			Masked,
 			Scale);
+	}
+
+
+	void SampleFrameInFrameSet(
+		int32& OutEntryIdx,
+		int32& OutFrameIdx,
+		uint32& State,
+		const FFrameSet& FrameSet)
+	{
+		State = Int(State ^ 0xfbfed01a);
+		FrameInFrameSet(
+			OutEntryIdx,
+			OutFrameIdx,
+			FrameSet,
+			State ^ 0xef6c39f5);
+	}
+
+	void SampleFrameInFrameRangeSet(
+		int32& OutEntryIdx,
+		int32& OutRangeIdx,
+		int32& OutRangeFrame,
+		uint32& State,
+		const FFrameRangeSet& FrameRangeSet)
+	{
+		State = Int(State ^ 0x54f54418);
+		FrameInFrameRangeSet(
+			OutEntryIdx,
+			OutRangeIdx,
+			OutRangeFrame,
+			FrameRangeSet,
+			State ^ 0xec5ae556);
 	}
 }
