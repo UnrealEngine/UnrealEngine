@@ -5693,7 +5693,7 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 	{
 		bool bLaunchedByEditor = !FPlatformMisc::GetEnvironmentVariable(GEditorUIPidVariable).IsEmpty();
 		int32 CookProcessCount=-1;
-		FParse::Value(FCommandLine::Get(), TEXT("-CookProcessCount="), CookProcessCount);
+		bool bSetByCommandLine = FParse::Value(FCommandLine::Get(), TEXT("-CookProcessCount="), CookProcessCount);
 		if (CookProcessCount < 0 && bLaunchedByEditor)
 		{
 			GConfig->GetInt(TEXT("CookSettings"), TEXT("CookProcessCountFromEditor"), CookProcessCount, GEditorIni);
@@ -5712,7 +5712,7 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 		}
 		if (CookProcessCount > 1)
 		{
-			CookDirector = MakeUnique<UE::Cook::FCookDirector>(*this, CookProcessCount);
+			CookDirector = MakeUnique<UE::Cook::FCookDirector>(*this, CookProcessCount, bSetByCommandLine);
 			if (!CookDirector->IsMultiprocessAvailable())
 			{
 				CookDirector.Reset();

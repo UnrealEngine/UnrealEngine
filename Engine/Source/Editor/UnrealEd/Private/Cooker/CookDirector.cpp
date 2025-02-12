@@ -115,9 +115,11 @@ private:
 	ERetractionState RetractionState = ERetractionState::Idle;
 };
 
-FCookDirector::FCookDirector(UCookOnTheFlyServer& InCOTFS, int32 CookProcessCount)
+FCookDirector::FCookDirector(UCookOnTheFlyServer& InCOTFS, int32 CookProcessCount,
+	bool bInCookProcessCountSetByCommandLine)
 	: RunnableShunt(*this) 
 	, COTFS(InCOTFS)
+	, bCookProcessCountSetByCommandLine(bInCookProcessCountSetByCommandLine)
 {
 	check(CookProcessCount > 1);
 	WorkersStalledStartTimeSeconds = MAX_flt;
@@ -144,10 +146,6 @@ FCookDirector::FCookDirector(UCookOnTheFlyServer& InCOTFS, int32 CookProcessCoun
 		return;
 	}
 	bMultiprocessAvailable = true;
-
-	UE_LOG(LogCook, Display, TEXT("CookProcessCount=%d. CookMultiprocess is enabled with 1 CookDirector and %d %s."),
-		RequestedCookWorkerCount+1, RequestedCookWorkerCount,
-		RequestedCookWorkerCount > 1 ? TEXT("CookWorkers") : TEXT("CookWorker"));
 
 	Register(new FLogMessagesMessageHandler());
 	Register(new TMPCollectorServerMessageCallback<FRetractionResultsMessage>([this]
@@ -324,13 +322,11 @@ void FCookDirector::StartCook(const FBeginCookContext& InBeginContext)
 void FCookDirector::AssignRequests(TArrayView<FPackageData*> Requests, TArray<FWorkerId>& OutAssignments,
 	TMap<FPackageData*, TArray<FPackageData*>>&& RequestGraph)
 {
-	ActivateMachineResourceReduction();
-
 	TArray<FWorkerId> WorkerIds;
 	TArray<TRefCountPtr<FCookWorkerServer>> LocalRemoteWorkers;
 	{
 		FScopeLock CommunicationScopeLock(&CommunicationLock);
-		InitializeWorkers();
+		InitializeWorkers(Requests.Num());
 	}
 	LocalRemoteWorkers = CopyRemoteWorkers();;
 
@@ -659,7 +655,7 @@ void FCookDirector::BroadcastMessage(UE::CompactBinaryTCP::FMarshalledMessage&& 
 
 	{
 		FScopeLock CommunicationScopeLock(&CommunicationLock);
-		InitializeWorkers();
+		InitializeWorkers(0);
 	}
 	TArray<TRefCountPtr<FCookWorkerServer>> LocalRemoteWorkers = CopyRemoteWorkers();
 	for (TRefCountPtr<FCookWorkerServer>& RemoteWorker : LocalRemoteWorkers)
@@ -1241,7 +1237,7 @@ bool FCookDirector::TryCreateWorkerConnectSocket()
 }
 
 
-void FCookDirector::InitializeWorkers()
+void FCookDirector::InitializeWorkers(int32 InitialRequestCount)
 {
 	if (bWorkersInitialized)
 	{
@@ -1259,6 +1255,23 @@ void FCookDirector::InitializeWorkers()
 			bWorkersActive = false;
 		}
 	};
+
+	constexpr int32 MinRequestsForMPCookWithCookSinglePackage = 100;
+	UE::Cook::FCookByTheBookOptions& Options = *COTFS.CookByTheBookOptions;
+	if (!bCookProcessCountSetByCommandLine
+		&& (Options.bSkipHardReferences
+			|| (Options.bSkipSoftReferences && InitialRequestCount < MinRequestsForMPCookWithCookSinglePackage)))
+	{
+		UE_LOG(LogCook, Display,
+			TEXT("CookDirector initialization skipped: -CookSinglePackage was requested. CookMultiprocess is disabled and the cooker is running as a single process."));
+		return;
+	}
+
+	UE_LOG(LogCook, Display, TEXT("CookProcessCount=%d. CookMultiprocess is enabled with 1 CookDirector and %d %s."),
+		RequestedCookWorkerCount + 1, RequestedCookWorkerCount,
+		RequestedCookWorkerCount > 1 ? TEXT("CookWorkers") : TEXT("CookWorker"));
+
+	ActivateMachineResourceReduction();
 
 	if (!TryCreateWorkerConnectSocket())
 	{

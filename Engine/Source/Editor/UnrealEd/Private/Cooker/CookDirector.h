@@ -73,7 +73,7 @@ class FCookDirector
 {
 public:
 
-	FCookDirector(UCookOnTheFlyServer& InCOTFS, int32 CookProcessCount);
+	FCookDirector(UCookOnTheFlyServer& InCOTFS, int32 CookProcessCount, bool bInCookProcessCountSetByCommandLine);
 	~FCookDirector();
 
 	bool IsMultiprocessAvailable() const;
@@ -191,7 +191,7 @@ private:
 	 * Construct CookWorkerServers and communication thread if not yet constructed.
 	 * The CookWorkerServers are constructed to Uninitialized; the worker process is created later.
 	 */
-	void InitializeWorkers();
+	void InitializeWorkers(int32 InitialRequestCount);
 	/**
 	 * Copy to snapshot variables the data required on the communication thread that can only be read from the
 	 * scheduler thread.
@@ -286,6 +286,7 @@ private:
 	bool bMultiprocessAvailable = false;
 	bool bReceivingMessages = false;
 	bool bForceNextHeartbeat = false;
+	bool bCookProcessCountSetByCommandLine = false;
 
 	// Data that is read-only while the CommunicationThread is active and is readable from any thread
 	FBeginCookContextForWorker BeginCookContext;
