@@ -160,6 +160,16 @@ namespace UnrealBuildTool
 		public uint? VerseVersion;
 
 		/// <summary>
+		/// Whether this plugin has SceneGraph enabled, which impacts the generated Verse Asset Digest.
+		/// </summary>
+		public bool? bEnableSceneGraph = false;
+
+		/// <summary>
+		/// If to generate Verse source code definitions from assets contained in this plugin
+		/// </summary>
+		public bool? bEnableVerseAssetReflection = false;
+
+		/// <summary>
 		/// Whether this plugin should be enabled by default for all projects
 		/// </summary>
 		public Nullable<bool> bEnabledByDefault;
@@ -335,6 +345,18 @@ namespace UnrealBuildTool
 			if (RawObject.TryGetUnsignedIntegerField("VerseVersion", out PluginVerseVersion))
 			{
 				VerseVersion = PluginVerseVersion;
+			}
+
+			bool bPluginEnableSceneGraph;
+			if (RawObject.TryGetBoolField("bEnableSceneGraph", out bPluginEnableSceneGraph))
+			{
+				bEnableSceneGraph = bPluginEnableSceneGraph;
+			}
+
+			bool bPluginEnableVerseAssetReflection;
+			if (RawObject.TryGetBoolField("bEnableVerseAssetReflection", out bPluginEnableVerseAssetReflection))
+			{
+				bEnableVerseAssetReflection = bPluginEnableVerseAssetReflection;
 			}
 
 			bool bEnabledByDefaultValue;
