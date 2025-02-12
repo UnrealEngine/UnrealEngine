@@ -352,7 +352,7 @@ FIoStatus FStorageServerConnection::ReadChunkBatchRequest(const TArray<FChunkBat
 		{
 			if (RequestedChunkIds.Contains(Chunk.ChunkId))
 			{
-				UE_LOG(LogStorageServerConnection, Fatal, TEXT("Multiple requests to the same chunkid are not supported"));
+				UE_LOG(LogStorageServerConnection, Fatal, TEXT("Multiple requests to the same chunkid are not supported (%s is already present)"), *LexToString(Chunk.ChunkId));
 				return FIoStatus::Unknown;
 			}
 

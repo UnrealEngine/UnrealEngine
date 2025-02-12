@@ -68,15 +68,17 @@ namespace StorageServer
 		uint32 Magic;
 		uint32 PageSize; // total size of page in bytes, should be used to calculate offset of next page
 		uint32 DataSize; // size of data in current page minus header, can be less than page size if page is not full
+		FIoHash DataHash; // hash of data in current page
 		EPageType Type;
 
-		static constexpr int32 SerializedSize = 32; // actual size is 13 bytes, but we reserve some for future use
+		static constexpr int32 SerializedSize = 64; // actual size is 33 bytes, but we reserve some for future use
 
 		friend FArchive& operator << (FArchive& Ar, FJournalPageHeader& Desc)
 		{
 			Ar << Desc.Magic;
 			Ar << Desc.PageSize;
 			Ar << Desc.DataSize;
+			Ar << Desc.DataHash;
 			Ar << Desc.Type;
 			return Ar;
 		}
