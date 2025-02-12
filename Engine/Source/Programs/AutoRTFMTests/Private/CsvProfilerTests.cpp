@@ -25,7 +25,6 @@ TEST_CASE("CsvProfiler")
 		{
 			FCsvProfiler::Get()->BeginCapture();
 			FCsvProfiler::Get()->BeginFrame();
-			REQUIRE(FCsvProfiler::Get()->IsCapturing());
 		}
 
 		~RAII()

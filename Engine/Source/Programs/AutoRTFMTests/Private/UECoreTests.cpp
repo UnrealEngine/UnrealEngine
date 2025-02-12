@@ -292,7 +292,7 @@ TEST_CASE("UECore.FName")
 		AutoRTFM::Testing::Commit([&]
 		{
 			FName Name(TEXT("WOWWEE"), 42);
-			FName::TraceName(Name);
+			(void)FName::TraceName(Name);
 		});
 	}
 }
