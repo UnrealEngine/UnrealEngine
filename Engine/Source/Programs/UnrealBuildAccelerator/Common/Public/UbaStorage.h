@@ -185,8 +185,10 @@ namespace uba
 		void HandleOverflow(UnorderedSet<CasKey>* outDeletedFiles);
 
 		struct FileEntry;
-		FileEntry& GetOrCreateFileEntry(StringKey fileNameKey);
+		FileEntry& GetOrCreateFileEntry(const StringKey& fileNameKey);
 
+		struct CasEntry;
+		CasEntry& GetOrCreateCasEntry(const CasKey& casKey);
 
 		WorkManager* m_workManager;
 		MutableLogger m_logger;
