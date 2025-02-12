@@ -24,7 +24,8 @@ public:
 
 	// UCustomizableObjectNode interface
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	
 	// Own interface
 	/** Fills the list with all the morphs */
 	TArray<FString> GetMorphList() const;

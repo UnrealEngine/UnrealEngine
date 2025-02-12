@@ -12,15 +12,10 @@ class UCustomizableObjectNodeRemapPins;
 
 void UCustomizableObjectNodeTextureInvert::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
-	FString PinName = TEXT("Texture");
-	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Image, FName(*PinName));
+	UEdGraphPin* OutputPin = CustomCreatePinSimple(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Image);
 	OutputPin->bDefaultValueIsIgnored = true;
-
-	PinName = TEXT("Base Texture");
-	UEdGraphPin* ImagePin = CustomCreatePin(EGPD_Input, Schema->PC_Image, FName(*PinName));
-
+	
+	UEdGraphPin* ImagePin = CustomCreatePinSimple(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Image);
 	BaseImagePinReference = FEdGraphPinReference(ImagePin);
 }
 
@@ -33,8 +28,7 @@ void UCustomizableObjectNodeTextureInvert::BackwardsCompatibleFixup(int32 Custom
 	{
 		BaseImagePinReference = FEdGraphPinReference(FindPin(TEXT("Base Image")));
 	}
-	
-	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::FixPinsNamesImageToTexture2)
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::FixPinsNamesImageToTexture2)
 	{
 		bool Replaced = false;
 		if (UEdGraphPin* TexturePin = FindPin(TEXT("Image")))
@@ -54,6 +48,19 @@ void UCustomizableObjectNodeTextureInvert::BackwardsCompatibleFixup(int32 Custom
 			UCustomizableObjectNode::ReconstructNode();
 		}
 	}
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::UpdatedNodesPinName3)
+	{
+		if (UEdGraphPin* InputTexturePin = FindPin(TEXT("Base Texture"), EGPD_Input))
+		{
+			InputTexturePin->PinName = TEXT("Texture");
+			InputTexturePin->PinFriendlyName = LOCTEXT("Image_Pin_Category", "Texture");
+		}
+
+		if (UEdGraphPin* OutputTexturePin = FindPin(TEXT("Texture"), EGPD_Output))
+		{
+			OutputTexturePin->PinFriendlyName = LOCTEXT("Image_Pin_Category", "Texture");
+		}
+	}
 }
 
 
@@ -71,8 +78,7 @@ FText UCustomizableObjectNodeTextureInvert::GetNodeTitle(ENodeTitleType::Type Ti
 
 FLinearColor UCustomizableObjectNodeTextureInvert::GetNodeTitleColor() const
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(Schema->PC_Image);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Image);
 }
 
 

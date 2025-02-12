@@ -32,13 +32,13 @@ public:
 	UCustomizableObjectNodeFloatArithmeticOp();
 
 	// Begin EdGraphNode interface
-	FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	FLinearColor GetNodeTitleColor() const override;
-	FText GetTooltipText() const override;
-	bool ShouldOverridePinNames() const override { return true; }
+	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	virtual FLinearColor GetNodeTitleColor() const override;
+	virtual FText GetTooltipText() const override;
+	virtual bool ShouldOverridePinNames() const override { return true; }
 
 	// UCustomizableObjectNode interface
-	void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 
 	// First Operand
 	UEdGraphPin* XPin() const
@@ -56,7 +56,7 @@ public:
 	EFloatArithmeticOperation Operation;
 
 	// UCustomizableObjectNode interface
-	virtual bool IsAffectedByLOD() const { return false; }
+	virtual bool IsAffectedByLOD() const override { return false; }
 
 };
 

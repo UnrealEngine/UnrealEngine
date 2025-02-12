@@ -11,36 +11,46 @@ class UCustomizableObjectNodeRemapPins;
 
 void UCustomizableObjectNodeTextureTransform::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
-	FString PinName = TEXT("Texture");
-	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Image, FName(*PinName));
+	UEdGraphPin* OutputPin = CustomCreatePinSimple(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Image);
 	OutputPin->bDefaultValueIsIgnored = true;
-
-	PinName = TEXT("Base Texture");
-	UEdGraphPin* ImagePin = CustomCreatePin(EGPD_Input, Schema->PC_Image, FName(*PinName));
-
+	
+	
+	UEdGraphPin* ImagePin = CustomCreatePinSimple(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Image);
 	BaseImagePinReference = FEdGraphPinReference(ImagePin);
 	
-	PinName = TEXT("Offset X");
-	UEdGraphPin* OffsetXPin = CustomCreatePin(EGPD_Input, Schema->PC_Float, FName(*PinName));
+	UEdGraphPin* OffsetXPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, FName(TEXT("Offset X")));
 	OffsetXPin->bDefaultValueIsIgnored = true;
 	
-	PinName = TEXT("Offset Y");
-	UEdGraphPin* OffsetYPin = CustomCreatePin(EGPD_Input, Schema->PC_Float, FName(*PinName));
+	UEdGraphPin* OffsetYPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, FName(TEXT("Offset Y")));
 	OffsetYPin->bDefaultValueIsIgnored = true;
 
-	PinName = TEXT("Scale X");
-	UEdGraphPin* ScaleXPin = CustomCreatePin(EGPD_Input, Schema->PC_Float, FName(*PinName));
+	UEdGraphPin* ScaleXPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, FName(TEXT("Scale X")));
 	ScaleXPin->bDefaultValueIsIgnored = true;
 
-	PinName = TEXT("Scale Y");
-	UEdGraphPin* ScaleYPin = CustomCreatePin(EGPD_Input, Schema->PC_Float, FName(*PinName));
+	UEdGraphPin* ScaleYPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, FName(TEXT("Scale Y")));
 	ScaleYPin->bDefaultValueIsIgnored = true;
 	
-	PinName = TEXT("Rotation");
-	UEdGraphPin* RotationPin = CustomCreatePin(EGPD_Input, Schema->PC_Float, FName(*PinName));
+	UEdGraphPin* RotationPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, FName(TEXT("Rotation")));
 	RotationPin->bDefaultValueIsIgnored = true;
+}
+
+void UCustomizableObjectNodeTextureTransform::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::UpdatedNodesPinName3)
+	{
+		if (UEdGraphPin* InputTexturePin = FindPin(TEXT("Base Texture"), EGPD_Input))
+		{
+			InputTexturePin->PinName = TEXT("Texture");
+			InputTexturePin->PinFriendlyName = LOCTEXT("Image_Pin_Category", "Texture");
+		}
+
+		if (UEdGraphPin* OutputTexturePin = FindPin(TEXT("Texture"), EGPD_Output))
+		{
+			OutputTexturePin->PinFriendlyName = LOCTEXT("Image_Pin_Category", "Texture");
+		}
+	}
 }
 
 UEdGraphPin* UCustomizableObjectNodeTextureTransform::GetBaseImagePin() const
@@ -55,8 +65,7 @@ FText UCustomizableObjectNodeTextureTransform::GetNodeTitle(ENodeTitleType::Type
 
 FLinearColor UCustomizableObjectNodeTextureTransform::GetNodeTitleColor() const
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(Schema->PC_Image);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Image);
 }
 
 FText UCustomizableObjectNodeTextureTransform::GetTooltipText() const
@@ -68,12 +77,6 @@ FText UCustomizableObjectNodeTextureTransform::GetTooltipText() const
 			"If Keep Aspect Ratio is set, an scaling factor preserving aspect ratio will be used as identity.");
 }
 
-void UCustomizableObjectNodeTextureTransform::Serialize(FArchive& Ar)
-{
-	Super::Serialize(Ar);
-
-	Ar.UsingCustomVersion(FCustomizableObjectCustomVersion::GUID);
-}
 
 
 #undef LOCTEXT_NAMESPACE

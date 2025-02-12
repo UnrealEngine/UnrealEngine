@@ -2,6 +2,7 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureVariation.h"
 
+#include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 
 class UCustomizableObjectNodeRemapPins;
@@ -18,7 +19,7 @@ UCustomizableObjectNodeTextureVariation::UCustomizableObjectNodeTextureVariation
 
 void UCustomizableObjectNodeTextureVariation::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	FProperty* PropertyThatChanged = PropertyChangedEvent.Property;
+	const FProperty* PropertyThatChanged = PropertyChangedEvent.Property;
 	if ( PropertyThatChanged  )
 	{
 		ReconstructNode();
@@ -30,23 +31,34 @@ void UCustomizableObjectNodeTextureVariation::PostEditChangeProperty(FPropertyCh
 
 void UCustomizableObjectNodeTextureVariation::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
-	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Image, FName(TEXT("Texture")));
+	UEdGraphPin* OutputPin = CustomCreatePinSimple(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Image);
 	OutputPin->bDefaultValueIsIgnored = true;
 
 	for ( int VariationIndex = Variations.Num() - 1; VariationIndex >= 0; --VariationIndex)
 	{
 		FString PinName = FString::Printf( TEXT("Variation %d"), VariationIndex);
-		UEdGraphPin* VariationPin = CustomCreatePin(EGPD_Input, Schema->PC_Image, FName(*PinName), false);
+		UEdGraphPin* VariationPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Image, FName(*PinName), false);
 		VariationPin->bDefaultValueIsIgnored = true;
 
 		FString TagName = GetTagDisplayName(Variations[VariationIndex].Tag);
 		VariationPin->PinFriendlyName = FText::Format(LOCTEXT("Variation_Pin_FriendlyName", "Variation {0} [{1}]"), VariationIndex, FText::FromString(TagName));
 	}
 
-	UEdGraphPin* DefaultVariation = CustomCreatePin(EGPD_Input, Schema->PC_Image, FName(TEXT("Default")), false);
+	UEdGraphPin* DefaultVariation = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Image, FName(TEXT("Default")), false);
 	DefaultVariation->bDefaultValueIsIgnored = true;
+}
+
+void UCustomizableObjectNodeTextureVariation::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::UpdatedNodesPinName3)
+	{
+		if (UEdGraphPin* TexturePin = FindPin(TEXT("Texture")))
+		{
+			TexturePin->PinFriendlyName = LOCTEXT("Image_Pin_Category", "Texture");
+		}
+	}
 }
 
 
@@ -58,8 +70,7 @@ FText UCustomizableObjectNodeTextureVariation::GetNodeTitle(ENodeTitleType::Type
 
 FLinearColor UCustomizableObjectNodeTextureVariation::GetNodeTitleColor() const
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(Schema->PC_Image);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Image);
 }
 
 

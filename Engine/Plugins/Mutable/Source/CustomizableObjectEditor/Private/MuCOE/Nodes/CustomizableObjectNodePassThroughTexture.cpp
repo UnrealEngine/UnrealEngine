@@ -24,15 +24,20 @@ void UCustomizableObjectNodePassThroughTexture::BackwardsCompatibleFixup(int32 C
 			Texture_DEPRECATED = nullptr;
 		}
 	}
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::UpdatedNodesPinName3)
+	{
+		if (UEdGraphPin* FoundPin = FindPin(TEXT("Texture")))
+		{
+			FoundPin->PinName = TEXT("PassThrough Texture");
+			FoundPin->PinFriendlyName = LOCTEXT("PassThrough_Image_Pin_Category", "PassThrough Texture");
+		}
+	}
 }
 
 
 void UCustomizableObjectNodePassThroughTexture::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
-	FString PinName = TEXT("Texture");
-	UEdGraphPin* PinImagePin = CustomCreatePin(EGPD_Output, Schema->PC_PassThroughImage, FName(*PinName));
+	UEdGraphPin* PinImagePin = CustomCreatePinSimple(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_PassThroughImage);
 	PinImagePin->bDefaultValueIsIgnored = true;
 }
 
@@ -55,8 +60,7 @@ FText UCustomizableObjectNodePassThroughTexture::GetNodeTitle(ENodeTitleType::Ty
 
 FLinearColor UCustomizableObjectNodePassThroughTexture::GetNodeTitleColor() const
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(Schema->PC_PassThroughImage);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_PassThroughImage);
 }
 
 

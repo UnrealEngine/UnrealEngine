@@ -12,19 +12,14 @@ class UCustomizableObjectNodeRemapPins;
 
 void UCustomizableObjectNodeTextureBinarise::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
-	FString PinName = TEXT("Texture");
-	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Image, FName(*PinName));
+	UEdGraphPin* OutputPin = CustomCreatePinSimple(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Image);
 	OutputPin->bDefaultValueIsIgnored = true;
-
-	PinName = TEXT("Base Texture");
-	UEdGraphPin* ImagePin = CustomCreatePin(EGPD_Input, Schema->PC_Image, FName(*PinName));
-
+	
+	UEdGraphPin* ImagePin = CustomCreatePinSimple(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Image);
 	BaseImagePinReference = FEdGraphPinReference(ImagePin);
 	
-	PinName = TEXT("Threshold");
-	UEdGraphPin* ThresholdPin = CustomCreatePin(EGPD_Input, Schema->PC_Float, FName(*PinName));
+	const FName PinName = TEXT("Threshold");
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, PinName);
 }
 
 
@@ -39,12 +34,24 @@ void UCustomizableObjectNodeTextureBinarise::BackwardsCompatibleFixup(int32 Cust
 			UCustomizableObjectNode::ReconstructNode();
 		}
 	}
-
-	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::FixPinsNamesImageToTexture2)
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::FixPinsNamesImageToTexture2)
 	{
 		if (UEdGraphPin* TexturePin = FindPin(TEXT("Base Image"))) {
 			TexturePin->PinName = TEXT("Base Texture");
 			UCustomizableObjectNode::ReconstructNode();
+		}
+	}
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::UpdatedNodesPinName3)
+	{
+		if (UEdGraphPin* InputTexturePin = FindPin(TEXT("Base Texture"), EGPD_Input))
+		{
+			InputTexturePin->PinName = TEXT("Texture");
+			InputTexturePin->PinFriendlyName = LOCTEXT("Image_Pin_Category", "Texture");
+		}
+
+		if (UEdGraphPin* OutputTexturePin = FindPin(TEXT("Texture"), EGPD_Output))
+		{
+			OutputTexturePin->PinFriendlyName = LOCTEXT("Image_Pin_Category", "Texture");
 		}
 	}
 }
@@ -64,8 +71,7 @@ FText UCustomizableObjectNodeTextureBinarise::GetNodeTitle(ENodeTitleType::Type 
 
 FLinearColor UCustomizableObjectNodeTextureBinarise::GetNodeTitleColor() const
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(Schema->PC_Image);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Image);
 }
 
 
@@ -83,7 +89,8 @@ void UCustomizableObjectNodeTextureBinarise::Serialize(FArchive& Ar)
 
 	if (Ar.CustomVer(FCustomizableObjectCustomVersion::GUID) < FCustomizableObjectCustomVersion::PinsNamesImageToTexture)
 	{
-		BaseImagePinReference = FEdGraphPinReference(FindPin(TEXT("Base Image")));
+		const FName TargetPinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(UEdGraphSchema_CustomizableObject::PC_Image);
+		BaseImagePinReference = FEdGraphPinReference(FindPin(TargetPinName, EGPD_Input));
 	}
 }
 

@@ -365,9 +365,9 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 {
 	//const UCustomizableObjectGraph* CustomizableObjectGraph = CastChecked<UCustomizableObjectGraph>(ContextMenuBuilder.CurrentGraph);
 	//TSharedPtr<FCustomizableObjectSchemaAction_NewNode> Action;
-	const int32 GeneralGrouping = 3;
+	constexpr int32 GeneralGrouping = 3;
 
-	const bool bDisableFilter = false;
+	constexpr  bool bDisableFilter = false;
 
 	// return true if Filter is passed.
 	const auto Filter = [bDisableFilter](UCustomizableObjectNode* TemplateNode, FGraphContextMenuBuilder& ContextMenuBuilder) -> bool
@@ -648,7 +648,8 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			AddNewNodeActionFiltered(TemplateNode, ContextMenuBuilder, Category.ToString(), GeneralGrouping, Filter);
 		}
 	}
-	
+
+	if (!ContextMenuBuilder.FromPin)
 	{
 		UEdGraphNode_Comment* Node = NewObject<UEdGraphNode_Comment>();
 		TSharedPtr<FCustomizableObjectSchemaAction_NewNode> Action = AddNewNodeAction(ContextMenuBuilder, FString(), Node->GetNodeTitle(ENodeTitleType::ListView), FText(), 1);

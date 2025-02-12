@@ -20,7 +20,7 @@ void UCustomizableObjectNodeComponentMeshBase::AllocateDefaultPins(UCustomizable
 		LODPins.Add(Pin);
 	}
 	
-	OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Component, TEXT("Component"));
+	OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Component, FName(TEXT("Component")));
 }
 
 

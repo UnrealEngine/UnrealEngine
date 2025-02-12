@@ -2532,6 +2532,28 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 						Data += sizeof(int32);
 					}
 				}
+				else if (OperationType == mu::EOpType::IN_CONDITIONAL)
+				{
+					mu::OP::ConditionalArgs Arguments = InProgram.GetOpArgs<mu::OP::ConditionalArgs>(OperationAddress);
+					
+					if (IndexOnConstantsArray == Arguments.condition)
+					{
+						bResourceLocated = true;
+						break;
+					}
+
+					if (IndexOnConstantsArray == Arguments.yes)
+					{
+						bResourceLocated = true;
+						break;
+					}
+
+					if (IndexOnConstantsArray == Arguments.no)
+					{
+						bResourceLocated = true;
+						break;
+					}
+				}
 				
 				break;
 			}

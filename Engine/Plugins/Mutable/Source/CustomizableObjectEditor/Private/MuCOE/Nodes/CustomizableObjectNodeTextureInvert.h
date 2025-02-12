@@ -18,7 +18,7 @@ public:
 	GENERATED_BODY()
 	
 	// EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TittleType)const override;
+	virtual FText GetNodeTitle(ENodeTitleType::Type TittleType) const override;
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual FText GetTooltipText() const override;
 	

@@ -48,13 +48,14 @@ public:
 
 
 	// Begin EdGraphNode interface
-	FText GetNodeTitle(ENodeTitleType::Type TittleType) const override;
-	FLinearColor GetNodeTitleColor() const override;
-	FText GetTooltipText() const override;
-	virtual void Serialize(FArchive& Ar) override;
+	virtual FText GetNodeTitle(ENodeTitleType::Type TittleType) const override;
+	virtual FLinearColor GetNodeTitleColor() const override;
+	virtual FText GetTooltipText() const override;
+	//virtual void Serialize(FArchive& Ar) override;
 	
 	// UCustomizableObjectNode interface
-	void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	UEdGraphPin* GetBaseImagePin() const;
 

@@ -3,6 +3,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshMorphStackApplication.h"
 
 #include "Engine/SkeletalMesh.h"
+#include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/ICustomizableObjectEditor.h"
@@ -17,14 +18,40 @@ class UCustomizableObjectNodeRemapPins;
 
 void UCustomizableObjectNodeMeshMorphStackApplication::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
 	// Input pins
-	CustomCreatePin(EGPD_Input, Schema->PC_Mesh, TEXT("InMesh"));
-	CustomCreatePin(EGPD_Input, Schema->PC_Stack, TEXT("Stack"));
-
+	
+	CustomCreatePinSimple(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Mesh);
+	CustomCreatePinSimple(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Stack);
+	
 	// Output pins
-	CustomCreatePin(EGPD_Output, Schema->PC_Mesh, TEXT("Result Mesh"));
+	
+	CustomCreatePinSimple(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Mesh);
+}
+
+
+void UCustomizableObjectNodeMeshMorphStackApplication::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::UpdatedNodesPinName3)
+	{
+		if (UEdGraphPin* InMeshPin = FindPin(TEXT("InMesh"), EGPD_Input))
+		{
+			InMeshPin->PinName = TEXT("Mesh");
+			InMeshPin->PinFriendlyName = LOCTEXT("Mesh_Pin_Category", "Mesh");
+		}
+
+		if (UEdGraphPin* InStackPin = FindPin(TEXT("Stack"), EGPD_Input))
+		{
+			InStackPin->PinFriendlyName = LOCTEXT("Stack_Pin_Category", "Stack");
+		}
+		
+		if (UEdGraphPin* OutMeshPin = FindPin(TEXT("Result Mesh"), EGPD_Output))
+		{
+			OutMeshPin->PinName = TEXT("Mesh");
+			OutMeshPin->PinFriendlyName = LOCTEXT("Mesh_Pin_Category", "Mesh");
+		}
+	}
 }
 
 
@@ -36,8 +63,7 @@ FText UCustomizableObjectNodeMeshMorphStackApplication::GetNodeTitle(ENodeTitleT
 
 FLinearColor UCustomizableObjectNodeMeshMorphStackApplication::GetNodeTitleColor() const
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(Schema->PC_Mesh);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Mesh);
 }
 
 
@@ -49,13 +75,15 @@ FText UCustomizableObjectNodeMeshMorphStackApplication::GetTooltipText() const
 
 UEdGraphPin* UCustomizableObjectNodeMeshMorphStackApplication::GetMeshPin() const
 {
-	return FindPin(TEXT("InMesh"), EGPD_Input);
+	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(UEdGraphSchema_CustomizableObject::PC_Mesh);
+	return FindPin(PinName, EGPD_Input);
 }
 
 
 UEdGraphPin* UCustomizableObjectNodeMeshMorphStackApplication::GetStackPin() const
 {
-	return FindPin(TEXT("Stack"), EGPD_Input);
+	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(UEdGraphSchema_CustomizableObject::PC_Stack);
+	return FindPin(PinName, EGPD_Input);
 }
 
 TArray<FString> UCustomizableObjectNodeMeshMorphStackApplication::GetMorphList() const

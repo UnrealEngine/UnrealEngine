@@ -6,6 +6,7 @@
 #include "Animation/DebugSkelMeshComponent.h"
 #include "Animation/PoseAsset.h"
 #include "BonePose.h"
+#include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 
 class UCustomizableObjectNodeRemapPins;
@@ -20,46 +21,57 @@ UCustomizableObjectNodeAnimationPose::UCustomizableObjectNodeAnimationPose() : S
 }
 
 
-void UCustomizableObjectNodeAnimationPose::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-}
-
-
 void UCustomizableObjectNodeAnimationPose::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
-	FString PinName = TEXT("Input Mesh");
-	UEdGraphPin* InMeshPin = CustomCreatePin(EGPD_Input, Schema->PC_Mesh, FName(*PinName));
+	UEdGraphPin* InMeshPin = CustomCreatePinSimple(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Mesh);
 	InMeshPin->bDefaultValueIsIgnored = true;
 
-	PinName = TEXT("Table Pose");
-	UEdGraphPin* TablePosePin = CustomCreatePin(EGPD_Input, Schema->PC_PoseAsset, FName(*PinName));
+	UEdGraphPin* TablePosePin = CustomCreatePinSimple(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_PoseAsset);
 	TablePosePin->bDefaultValueIsIgnored = true;
 
-	PinName = TEXT("Output Mesh");
-	UEdGraphPin* OutMeshPin = CustomCreatePin(EGPD_Output, Schema->PC_Mesh, FName(*PinName));
+	UEdGraphPin* OutMeshPin = CustomCreatePinSimple(EGPD_Output,  UEdGraphSchema_CustomizableObject::PC_Mesh);
 	OutMeshPin->bDefaultValueIsIgnored = true;
+}
+
+void UCustomizableObjectNodeAnimationPose::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::UpdatedNodesPinName3)
+	{
+		if (UEdGraphPin* InputMesh = FindPin(TEXT("Input Mesh"), EGPD_Input))
+		{
+			InputMesh->PinName = TEXT("Mesh");
+			InputMesh->PinFriendlyName = LOCTEXT("Mesh_Pin_Category", "Mesh");
+		}
+
+		if (UEdGraphPin* OutputMesh = FindPin(TEXT("Table Pose"), EGPD_Input))
+		{
+			OutputMesh->PinName = TEXT("PoseAsset");
+			OutputMesh->PinFriendlyName = LOCTEXT("Pose_Pin_Category", "PoseAsset");
+		}
+		
+		if (UEdGraphPin* OutputMesh = FindPin(TEXT("Output Mesh"), EGPD_Output))
+		{
+			OutputMesh->PinName = TEXT("Mesh");
+			OutputMesh->PinFriendlyName = LOCTEXT("Mesh_Pin_Category", "Mesh");
+		}
+	}
 }
 
 
 UEdGraphPin* UCustomizableObjectNodeAnimationPose::GetInputMeshPin() const
 {
-	FString PinName = FString(TEXT("Input Mesh"));
-
-	UEdGraphPin* Pin = FindPin(PinName);
-
+	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(UEdGraphSchema_CustomizableObject::PC_Mesh);
+	UEdGraphPin* Pin = FindPin(PinName, EGPD_Input);
 	return Pin;
 }
 
 
 UEdGraphPin* UCustomizableObjectNodeAnimationPose::GetTablePosePin() const
 {
-	FString PinName = FString(TEXT("Table Pose"));
-
-	UEdGraphPin* Pin = FindPin(PinName);
-
+	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(UEdGraphSchema_CustomizableObject::PC_PoseAsset);
+	UEdGraphPin* Pin = FindPin(PinName, EGPD_Input);
 	return Pin;
 }
 
@@ -69,9 +81,9 @@ FText UCustomizableObjectNodeAnimationPose::GetNodeTitle(ENodeTitleType::Type Ti
 	if (PoseAsset)
 	{
 		FFormatNamedArguments Args;
-		Args.Add(TEXT("SkeletamMeshName"), FText::FromString(PoseAsset->GetName()));
+		Args.Add(TEXT("SkeletalMeshName"), FText::FromString(PoseAsset->GetName()));
 
-		return FText::Format(LOCTEXT("AnimationPose_Title", "{SkeletamMeshName}\nAnimation Pose"), Args);
+		return FText::Format(LOCTEXT("AnimationPose_Title", "{SkeletalMeshName}\nAnimation Pose"), Args);
 	}
 	else
 	{
@@ -82,8 +94,7 @@ FText UCustomizableObjectNodeAnimationPose::GetNodeTitle(ENodeTitleType::Type Ti
 
 FLinearColor UCustomizableObjectNodeAnimationPose::GetNodeTitleColor() const
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(Schema->PC_Mesh);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Mesh);
 }
 
 
@@ -131,7 +142,7 @@ void UCustomizableObjectNodeAnimationPose::StaticRetrievePoseInformation(UPoseAs
 
 		OutCurve.CopyFrom(SkeletalMeshComponent->AnimCurves);
 
-		// Assuming one single pose, with a weigth set to 1.0
+		// Assuming one single pose, with a weight set to 1.0
 		FAnimExtractContext ExtractionContext;
 		ExtractionContext.bExtractRootMotion = false;
 		ExtractionContext.CurrentTime = 0.0f;
@@ -149,7 +160,7 @@ void UCustomizableObjectNodeAnimationPose::StaticRetrievePoseInformation(UPoseAs
 		const FReferenceSkeleton& RefSkeleton = RefSkeletalMesh->GetRefSkeleton();
 		for (int32 BoneIndex = 0; BoneIndex < RefSkeleton.GetRawBoneNum(); ++BoneIndex)
 		{
-			FName BoneName = RefSkeleton.GetBoneName(BoneIndex);
+			const FName BoneName = RefSkeleton.GetBoneName(BoneIndex);
 
 			FTransform CumulativePoseTransform;
 
@@ -170,8 +181,8 @@ void UCustomizableObjectNodeAnimationPose::StaticRetrievePoseInformation(UPoseAs
 				ParentIndex = RefSkeleton.GetParentIndex(ParentIndex);
 			}
 
-			FTransform BoneToComponentTranform = SkeletalMeshComponent->GetEditableComponentSpaceTransforms()[BoneIndex];
-			FTransform TransformToAdd = BoneToComponentTranform.Inverse() * CumulativePoseTransform;
+			const FTransform BoneToComponentTransform = SkeletalMeshComponent->GetEditableComponentSpaceTransforms()[BoneIndex];
+			FTransform TransformToAdd = BoneToComponentTransform.Inverse() * CumulativePoseTransform;
 
 			OutArrayBoneName.Add(BoneName);
 			OutArrayTransform.Add(TransformToAdd);

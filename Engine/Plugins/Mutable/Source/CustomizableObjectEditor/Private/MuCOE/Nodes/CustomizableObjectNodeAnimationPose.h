@@ -26,10 +26,7 @@ public:
 
 	UPROPERTY(EditAnywhere, Category=NoCategory)
 	TObjectPtr<UPoseAsset> PoseAsset;
-
-	// UObject interface.
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-
+	
 	// Begin EdGraphNode interface
 	UEdGraphPin* GetInputMeshPin() const;
 	UEdGraphPin* GetTablePosePin() const;
@@ -38,8 +35,9 @@ public:
 	// End EdGraphNode interface
 
 	// UCustomizableObjectNode interface
-	void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	
 	// Retrieve the pose information from the PoseAsset
 	static void StaticRetrievePoseInformation(UPoseAsset* PoseAsset, class USkeletalMesh* RefSkeletalMesh, TArray<FName>& OutArrayBoneName, TArray<FTransform>& OutArrayTransform);
 };

@@ -205,6 +205,9 @@ public:
 	/** If returns true, only a single link can go out of every output pin. False by default. */
 	virtual bool IsSingleOutputNode() const;
 
+	/** Wrapper of the pin creation method. Will use the PinName and PinFriendlyname returned by the "UEdGraphSchema_CustomizableObject" */
+	UEdGraphPin* CustomCreatePinSimple( EEdGraphPinDirection Direction, const FName& Category, bool bIsArray=false );
+	
 	// Wrapper of the pin creation method, to cope with multiple Unreal Engine versions
 	UEdGraphPin* CustomCreatePin( EEdGraphPinDirection Direction, const FName& Type, const FName& Name, bool bIsArray=false );
 

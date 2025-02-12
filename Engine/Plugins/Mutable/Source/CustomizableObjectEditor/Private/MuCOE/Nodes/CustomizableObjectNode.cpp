@@ -40,6 +40,24 @@ bool UCustomizableObjectNode::IsSingleOutputNode() const
 }
 
 
+UEdGraphPin* UCustomizableObjectNode::CustomCreatePinSimple(EEdGraphPinDirection Direction, const FName& Category, bool bIsArray)
+{
+	const FName NewPinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Category);
+	const FText NewPinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Category);
+
+	UEdGraphPin* Pin = CreatePin(Direction, Category, NewPinName);
+	check(Pin);
+	Pin->PinFriendlyName = NewPinFriendlyName;
+	
+	if (bIsArray)
+	{
+		Pin->PinType.ContainerType = EPinContainerType::Array;
+	}
+
+	return Pin;
+}
+
+
 UEdGraphPin* UCustomizableObjectNode::CustomCreatePin(EEdGraphPinDirection Direction, const FName& Type, const FName& Name, bool bIsArray)
 {
 	UEdGraphPin* Pin = CreatePin(Direction, Type, Name);
