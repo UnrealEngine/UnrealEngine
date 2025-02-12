@@ -3795,7 +3795,7 @@ half GetMaterialMaskedOpacity(FPixelMaterialInputs PixelMaterialInputs)
 
 bool IsFirstPerson_FromFlags(uint Flags)
 {
-	return (Flags & PRIMITIVE_SCENE_DATA_FLAG_IS_FIRST_PERSON_PRIMITIVE) != 0;
+	return (Flags & PRIMITIVE_SCENE_DATA_FLAG_IS_FIRST_PERSON) != 0;
 }
 
 bool IsFirstPerson(FMaterialVertexParameters Parameters)

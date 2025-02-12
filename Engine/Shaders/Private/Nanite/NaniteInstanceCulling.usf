@@ -381,7 +381,7 @@ void InstanceCull(
 			}
 
 #if SUPPORT_FIRST_PERSON_RENDERING
-			if ((PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_IS_FIRST_PERSON_PRIMITIVE) != 0)
+			if ((PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_IS_FIRST_PERSON) != 0)
 			{
 				// First person primitives potentially deform the geometry outside of its bounds in a view dependent way. They are very unlikely to be occluded anyways,
 				// so to avoid falsely culling them, it is better to simply don't occlusion cull them at all.
