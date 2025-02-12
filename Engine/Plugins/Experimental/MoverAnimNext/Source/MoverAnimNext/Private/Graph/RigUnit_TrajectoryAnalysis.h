@@ -41,7 +41,7 @@ struct FRigUnit_GetTrajectoryVelocity : public FRigUnit_AnimNextBase
 	FPoseSearchQueryTrajectory InTrajectory;
 
 	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Output))
-	FVector OutVelocity;
+	FVector OutVelocity = FVector::ZeroVector;
 
 	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Input))
 	float Time1 = 0.0f;
@@ -65,7 +65,7 @@ struct FRigUnit_GetTrajectoryAngularVelocity : public FRigUnit_AnimNextBase
 	FPoseSearchQueryTrajectory InTrajectory;
 
 	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Output))
-	FVector OutAngularVelocity;
+	FVector OutAngularVelocity = FVector::ZeroVector;
 
 	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Input))
 	float Time1 = 0.0f;

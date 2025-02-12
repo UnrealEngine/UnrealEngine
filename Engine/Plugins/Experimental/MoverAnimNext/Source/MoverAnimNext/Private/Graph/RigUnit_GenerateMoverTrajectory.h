@@ -23,7 +23,7 @@ struct FRigUnit_GenerateMoverTrajectory : public FRigUnit_AnimNextBase
 
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
 	// This should be the most recent simulation time that was used to get us to our current state
-	float DeltaTime;
+	float DeltaTime = 0.f;
 
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
 	float HistorySamplingInterval = -1.f;

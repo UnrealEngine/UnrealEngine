@@ -20,11 +20,11 @@ struct FRigUnit_DebugDrawTrajectory: public FRigUnit_AnimNextBase
 	FPoseSearchQueryTrajectory Trajectory;
 
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
-	float DebugThickness;
+	float DebugThickness = 0.f;
 
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
-	float DebugOffset;
+	float DebugOffset = 0.f;
 
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
-	bool Enabled;
+	bool Enabled = false;
 };
