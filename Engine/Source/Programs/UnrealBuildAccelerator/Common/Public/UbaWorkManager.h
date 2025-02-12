@@ -4,6 +4,7 @@
 
 #include "UbaEvent.h"
 #include "UbaStringBuffer.h"
+#include "UbaTimer.h"
 
 namespace uba
 {
@@ -88,7 +89,14 @@ namespace uba
 		u32 id;
 	};
 
-
+	struct TrackHintScope
+	{
+		TrackHintScope(TrackWorkScope& t, const StringView& h) : tws(t), hint(h), startTime(GetTime()) {}
+		~TrackHintScope() { tws.AddHint(hint, startTime); }
+		TrackWorkScope& tws;
+		const StringView& hint;
+		u64 startTime;
+	};
 
 	template<typename TContainer, typename TFunc>
 	void WorkManager::ParallelFor(u32 workCount, TContainer& container, const TFunc& func, const StringView& description, bool highPriority)

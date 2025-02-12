@@ -29,8 +29,10 @@
 
 #if UBA_TRACE_FETCH_CACHE
 #define UBA_TRACE_FETCH_HINT(text) tws.AddHint(AsView(TC(text)));
+#define UBA_TRACE_FETCH_HINT_SCOPE(text) TrackHintScope ths(tws, AsView(TC(text)));
 #else
 #define UBA_TRACE_FETCH_HINT(text)
+#define UBA_TRACE_FETCH_HINT_SCOPE(text)
 #endif
 
 namespace uba
@@ -735,28 +737,20 @@ namespace uba
 					Atomic<bool> fetchSuccess = true;
 					m_storage.m_workManager->ParallelFor(u32(casKeyOffsets.size() - 1), casKeyOffsets, [&](auto& it)
 						{
-							#if UBA_TRACE_FETCH_CACHE
-							u64 time = GetTime();
-							#endif
 							u32 casKeyOffset = *it;
-							if (!FetchCasTable(bucket, cacheStats, casKeyOffset))
 							{
-								fetchSuccess = false;
-								return;
+								UBA_TRACE_FETCH_HINT_SCOPE("FetchCasTable")
+								if (!FetchCasTable(bucket, cacheStats, casKeyOffset))
+								{
+									fetchSuccess = false;
+									return;
+								}
 							}
 
-							#if UBA_TRACE_FETCH_CACHE
-							tws.AddHint(AsView(TC("FetchCasTable")), time);
-							time = GetTime();
-							#endif
-
+							UBA_TRACE_FETCH_HINT_SCOPE("FetchFile")
 							TimerScope fts(cacheStats.fetchOutput);
 							if (!FetchFile(bucket, rootPaths, info, cacheStats, storageStats, casKeyOffset))
 								fetchSuccess = false;
-
-							#if UBA_TRACE_FETCH_CACHE
-							tws.AddHint(AsView(TC("FetchFile")), time);
-							#endif
 
 						}, AsView(TC("CacheFetchOutput")));
 					if (!fetchSuccess)
