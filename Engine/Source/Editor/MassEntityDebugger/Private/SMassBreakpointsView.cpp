@@ -33,22 +33,14 @@ void SMassBreakpointsView::Construct(const FArguments& InArgs, TSharedRef<FMassD
 		.Padding(5)
 		[
 			SNew(SButton)
-			.Text(LOCTEXT("AddWriteBreakpoint", "Add Write Breakpoint"))
-			.OnClicked(this, &SMassBreakpointsView::HandleAddWriteBreakpointClicked)
+			.Text(LOCTEXT("ClearAllBreakpoints", "Clear All Breakpoints"))
+			.OnClicked(this, &SMassBreakpointsView::ClearBreakpointsClicked)
 		]
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		.Padding(5)
 		[
 			WriteBreakpointsListView.ToSharedRef()
-		]
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(5)
-		[
-			SNew(SButton)
-			.Text(LOCTEXT("ClearAllBreakpoints", "Clear All Breakpoints"))
-			.OnClicked(this, &SMassBreakpointsView::ClearBreakpointsClicked)
 		]
 	];
 #else
