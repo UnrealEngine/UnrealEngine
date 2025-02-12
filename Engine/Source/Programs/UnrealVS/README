@@ -12,3 +12,10 @@ ex.
 
 Name: UnrealVS
 URL: file:///D:/dev/ue5main/Engine/Extras/UnrealVS/VS2022/AtomFeed.xml
+
+# Debugging
+In order to debug UnrealVS.vsix:
+- Set the Startup project to UnrealVS.2022
+- Update the Debug properties for the UnrealVS.2022 csproj
+    - Start external program set to: C:\Program Files\Microsoft Visual Studio\2022\Professional\Common7\IDE\devenv.exe
+    - Command line arguments set to: /rootsuffix Exp
