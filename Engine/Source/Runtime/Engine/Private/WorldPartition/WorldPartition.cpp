@@ -2491,13 +2491,16 @@ void UWorldPartition::ApplyRuntimeCellsTransformerStack(ULevel* InLevel)
 		{
 			for (const FRuntimeCellTransformerInstance& TransformerInstance : RuntimeCellsTransformerStack)
 			{
-				TPair<double, int32>& TotalStats = RuntimeCellsTransformerStackTimes.FindOrAdd(TransformerInstance.Class);
-				TotalStats.Key -= FPlatformTime::Seconds();
-		
-				Func(TransformerInstance, InLevel);
-		
-				TotalStats.Key += FPlatformTime::Seconds();
-				TotalStats.Value++;
+				if (TransformerInstance.Class)
+				{
+					TPair<double, int32>& TotalStats = RuntimeCellsTransformerStackTimes.FindOrAdd(TransformerInstance.Class);
+					TotalStats.Key -= FPlatformTime::Seconds();
+
+					Func(TransformerInstance, InLevel);
+
+					TotalStats.Key += FPlatformTime::Seconds();
+					TotalStats.Value++;
+				}
 			}
 		};
 
