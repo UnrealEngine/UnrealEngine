@@ -418,6 +418,32 @@ struct FSubstrateEvaluateResult
 #define INTEGRATION_AREA_LIGHT_CAPSULE	1
 #define INTEGRATION_AREA_LIGHT_RECT		2
 
+void SubstrateSetupBSDFContext(inout FSubstrateBSDFContext BSDFContext, in bool bHasAnisotropy, inout float NoV, inout float VoH, inout float NoH, in float3 AreaLightL, in float SphereSinAlpha)
+{
+#if SUBSTRATE_COMPLEXPATH
+	BRANCH
+	if (bHasAnisotropy)
+	{
+		Init(BSDFContext.Context, BSDFContext.N, BSDFContext.X, BSDFContext.Y, BSDFContext.V, AreaLightL);
+
+		NoV = BSDFContext.Context.NoV;
+		VoH = BSDFContext.Context.VoH;
+		NoH = BSDFContext.Context.NoH;
+	}
+	else
+#endif
+	{
+		Init(BSDFContext.Context, BSDFContext.N, BSDFContext.V, AreaLightL);
+
+		NoV = BSDFContext.Context.NoV;
+		VoH = BSDFContext.Context.VoH;
+		NoH = BSDFContext.Context.NoH;
+
+		SphereMaxNoH(BSDFContext.Context, SphereSinAlpha, true);
+	}
+	BSDFContext.Context.NoV = saturate(max(abs(BSDFContext.Context.NoV), SUBSTRATE_EPSILON));
+}
+
 FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFContext, FShadowTerms ShadowTerms, FAreaLightIntegrateContext AreaLightContext, FSubstrateIntegrationSettings Settings, int IntegrationType)
 {
 	FSubstrateEvaluateResult Sample = (FSubstrateEvaluateResult)0;
@@ -451,31 +477,31 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 			DiffuseColor = ApplyDiffuseColorBoost(DiffuseColor, LumenHardwareRayTracingUniformBuffer.DiffuseColorBoost);
 		#endif
 
+
+		#if SUBSTRATE_FASTPATH==0 && CLEAR_COAT_BOTTOM_NORMAL
+			float  bUseBottomNormal = false;
+			float3 TopNormal = BSDFContext.N;
+			BRANCH
+			if (BSDF_GETHASHAZINESS(BSDFContext.BSDF))
+			{
+				FHaziness Haziness = UnpackHaziness(SLAB_HAZINESS(BSDFContext.BSDF));
+				const bool  bHazeAsSimpleClearCoat = Haziness.bSimpleClearCoat;
+				BRANCH
+				if (bHazeAsSimpleClearCoat && Haziness.HasBottomNormal())
+				{
+					float3 BottomNormal = SubstrateGetSimpleCoatBottomNormal(Haziness.BottomNormalOct, BSDFContext.N);
+					bUseBottomNormal = true;
+
+					BSDFContext.N = BottomNormal;
+					BSDFContext.TangentBasis[2] = BottomNormal;
+				}
+			}
+		#endif
+
 			float Alpha2Spec = Pow4(SafeRoughness);
 
 			float NoV, VoH, NoH;
-		#if SUBSTRATE_COMPLEXPATH
-			BRANCH
-			if (bHasAnisotropy)
-			{
-				Init(BSDFContext.Context, BSDFContext.N, BSDFContext.X, BSDFContext.Y, BSDFContext.V, AreaLightContext.L);
-
-				NoV = BSDFContext.Context.NoV;
-				VoH = BSDFContext.Context.VoH;
-				NoH = BSDFContext.Context.NoH;
-			}
-			else
-		#endif
-			{
-				Init(BSDFContext.Context, BSDFContext.N, BSDFContext.V, AreaLightContext.L);
-
-				NoV = BSDFContext.Context.NoV;
-				VoH = BSDFContext.Context.VoH;
-				NoH = BSDFContext.Context.NoH;
-
-				SphereMaxNoH(BSDFContext.Context, AreaLightContext.AreaLight.SphereSinAlpha, true);
-			}
-			BSDFContext.Context.NoV = saturate(max(abs(BSDFContext.Context.NoV), SUBSTRATE_EPSILON));
+			SubstrateSetupBSDFContext(BSDFContext, bHasAnisotropy, NoV, VoH, NoH, AreaLightContext.L, AreaLightContext.AreaLight.SphereSinAlpha);
 
 			////
 			//// Evaluate the diffuse component.
@@ -631,6 +657,16 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 				Sample.SpecularHazePathProbability = 0.0f;
 				Sample.IntegratedSpecularValue = Sample.SpecularPathValue;
 			}
+
+		#if SUBSTRATE_FASTPATH==0 && CLEAR_COAT_BOTTOM_NORMAL
+			if (bUseBottomNormal)
+			{
+				SubstrateSetupBSDFContext(BSDFContext, bHasAnisotropy, NoV, VoH, NoH, AreaLightContext.L, AreaLightContext.AreaLight.SphereSinAlpha);
+
+				BSDFContext.N = TopNormal;
+				BSDFContext.TangentBasis[2] = TopNormal;
+			}
+		#endif
 
 			// Secondary highlight
 			float HazePDF = 0;
@@ -1658,8 +1694,9 @@ FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDF
 					BRANCH
 					if (bHazeAsSimpleClearCoat)
 					{
-						BxDFContext ClearCoatContext = RefractClearCoatContext(BSDFContext.Context);
-						const float3 HazeClearCoatTransmittance = SimpleClearCoatTransmittance(ClearCoatContext.NoL, ClearCoatContext.NoV, SubstrateGetBSDFMetallic(BSDFContext.BSDF), SubstrateGetBSDFBaseColor(BSDFContext.BSDF));
+						// Hazy specular is top specular, non hazy is bottom with potentially bottom normal.
+						BxDFContext ClearCoatBottomContext = RefractClearCoatContext(BSDFContext.Context);
+						const float3 HazeClearCoatTransmittance = SimpleClearCoatTransmittance(ClearCoatBottomContext.NoL, ClearCoatBottomContext.NoV, SubstrateGetBSDFMetallic(BSDFContext.BSDF), SubstrateGetBSDFBaseColor(BSDFContext.BSDF));
 
 						const float HazeF0 = 0.04f;
 						const float HazeF90= 1.0f;
@@ -1672,6 +1709,19 @@ FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDF
 
 						SubstrateEnvLightResult.SpecularWeight *= BottomLayerFactors;
 						SubstrateEnvLightResult.DiffuseWeight  *= BottomLayerFactors;
+						
+					#if CLEAR_COAT_BOTTOM_NORMAL
+						if (Haziness.HasBottomNormal())
+						{
+							// Haze is top specular
+							SubstrateEnvLightResult.SpecularHazeDirection = SubstrateEnvLightResult.SpecularDirection;
+
+							// Now compute the bottom specular direction.
+							float3 SpecularBottomNormal = SubstrateGetSimpleCoatBottomNormal(Haziness.BottomNormalOct, BSDFContext.N);
+							float3 SpecularBottomR = 2 * dot(BSDFContext.V, SpecularBottomNormal) * SpecularBottomNormal - BSDFContext.V;
+							SubstrateEnvLightResult.SpecularDirection = SubstrateGetOffSpecularPeakReflectionDir(SpecularBottomNormal, SpecularBottomR, SubstrateEnvLightResult.SpecularSafeRoughness);
+						}
+					#endif
 
 						SubstrateEnvLightResult.SpecularHazeWeight = TopLayerCoverage * EvalEnvBRDFHaze;
 						SubstrateEnvLightResult.SpecularHazeSafeRoughness = HazeSafeRoughness;

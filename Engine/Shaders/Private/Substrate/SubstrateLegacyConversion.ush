@@ -32,6 +32,7 @@ struct FSubstrateLegacyParameters
 	float3 F0;
 	float3 F90;
 
+	float3 RawNormal;
 	float3 BaseColor;
 	float  Specular;
 	float  Metallic;
@@ -46,6 +47,8 @@ struct FSubstrateLegacyParameters
 	float  SecondRoughness;
 	float  SecondRoughnessWeight;
 	bool   SecondRoughnessAsSimpleClearCoat;
+	bool   ClearCoatUseBottomNormal;
+	float3 ClearCoatBottomNormal;
 	float  FuzzAmount;
 	float3 FuzzColor;
 	float  Thickness;
@@ -66,6 +69,7 @@ FSubstrateLegacyParameters InitSubstrateLegacyParameters(FSubstratePixelFootprin
 	Out.F0 = Zeros;
 	Out.F90 = Zeros;
 
+	Out.RawNormal = Zeros;
 	Out.BaseColor = Zeros;
 	Out.Specular = 0.5f;
 	Out.Metallic = 0.f;
@@ -109,6 +113,7 @@ FSubstrateData CreateLegacySlab(
 	// Fixed layer structure for helping compiler to unroll and optimize shader
 	return GetSubstrateSlabBSDF(
 		In.PixelFootprint,
+		In.RawNormal,										// Normal 
 		DiffuseAlbedo,										// DiffuseAlbedo
 		F0,													// F0
 		F90,												// F90
@@ -123,6 +128,8 @@ FSubstrateData CreateLegacySlab(
 		In.SecondRoughness,									// SecondRoughness
 		In.SecondRoughnessWeight,							// SecondRoughnessWeight
 		In.SecondRoughnessAsSimpleClearCoat ? 1.0f : 0.0f,	// SecondRoughnessAsSimpleClearCoat
+		In.ClearCoatUseBottomNormal ? 1.0f : 0.0f,			// ClearCoatUseSecondNormal;
+		In.ClearCoatBottomNormal,							// ClearCoatBottomNormal;
 		In.FuzzAmount,										// FuzzAmount
 		In.FuzzColor,										// FuzzColor
 		In.Roughness,										// FuzzRoughness
@@ -225,6 +232,7 @@ FSubstrateData SubstrateConvertLegacyMaterialDynamic(
 	#endif // MATERIAL_SHADINGMODEL_EYE
 
 	FSubstrateLegacyParameters LegacySlab = InitSubstrateLegacyParameters(PixelFootprint, SharedLocalBasisIndex, 1.0f);
+	LegacySlab.RawNormal = RawNormal;
 
 	float FinalWeight = 1.0f;
 
@@ -338,6 +346,8 @@ FSubstrateData SubstrateConvertLegacyMaterialDynamic(
 	}
 	else if (ShadingModel == SHADINGMODELID_CLEAR_COAT)
 	{
+		const bool bUseBottomNormal = CLEAR_COAT_BOTTOM_NORMAL && any(RawClearCoatNormal != RawNormal);
+
 		LegacySlab.BaseColor = BaseColor;
 		LegacySlab.Specular = Specular;
 		LegacySlab.Metallic = Metallic;
@@ -348,7 +358,9 @@ FSubstrateData SubstrateConvertLegacyMaterialDynamic(
 		LegacySlab.SSSMFPScale = 0.f;
 		LegacySlab.SecondRoughnessWeight = ClearCoat;
 		LegacySlab.SecondRoughness = ClearCoatRoughness;
-		LegacySlab.SecondRoughnessAsSimpleClearCoat = ClearCoat > 0.0f; // Haziness as simple clear coat layer.
+		LegacySlab.SecondRoughnessAsSimpleClearCoat = ClearCoat > 0.0f || bUseBottomNormal; // Haziness as simple clear coat layer,  We need to maintain it if bottom normal are used to avoid any visual pop
+		LegacySlab.ClearCoatUseBottomNormal = bUseBottomNormal;
+		LegacySlab.ClearCoatBottomNormal = RawClearCoatNormal;
 		LegacySlab.Emissive = Emissive;
 		LegacySlab.Weight = 1.f;
 

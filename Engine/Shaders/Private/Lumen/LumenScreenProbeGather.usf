@@ -1495,6 +1495,20 @@ void ScreenProbeIntegrateCS(
 				SubstrateSeekClosure(SubstrateAddressing, OffsetAddress);
 				FSubstrateBSDF BSDF = UnpackSubstrateBSDFIn(Substrate.MaterialTextureArray, SubstrateAddressing, SubstratePixelHeader);
 
+				FSubstrateBSDFContext BSDFContext = SubstrateCreateBSDFContext(SubstratePixelHeader, BSDF, SubstrateAddressing, V);
+				const FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(false /*bForceFullyRough*/, Substrate.bRoughDiffuse, Substrate.PeelLayersAboveDepth, Substrate.bRoughnessTracking);
+
+			#if CLEAR_COAT_BOTTOM_NORMAL
+				if (Material.bHasBottomNormal)
+				{
+					float3 BottomNormal = SubstrateGetSimpleCoatBottomNormal(Material.BottomNormalOct, Material.WorldNormal);
+					// Simply override the normal for the rough specular evaluation for now.
+					Material.WorldNormal = BottomNormal;
+					BSDFContext.N = BottomNormal;
+					BSDFContext.TangentBasis[2] = BottomNormal;
+				}
+			#endif
+
 				// We set slabs BSDFs as having a single specular lob without haziness.
 				// This is to ensure the pdf is computed from a single lobe in order to be able to compute a matching cone angle.
 				BSDF.SubstrateSetBSDFRoughness(Material.Roughness);
@@ -1503,8 +1517,6 @@ void ScreenProbeIntegrateCS(
 					BSDF_SETHASHAZINESS(BSDF, 0);
 				}
 
-				FSubstrateBSDFContext BSDFContext = SubstrateCreateBSDFContext(SubstratePixelHeader, BSDF, SubstrateAddressing, V);
-				const FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(false /*bForceFullyRough*/, Substrate.bRoughDiffuse, Substrate.PeelLayersAboveDepth, Substrate.bRoughnessTracking);
 			#else
 				// For clear coat materials, screen probes are always providing the bottom layer reflections
 				Material.WorldNormal = GetClearCoatBottomNormal(Material.GBufferData, Material.WorldNormal);

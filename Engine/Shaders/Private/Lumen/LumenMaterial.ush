@@ -176,6 +176,8 @@ struct FLumenMaterialData
 #if SUBSTRATE_ENABLED
 	bool bIsValid;
 	bool bHasSecondSpecularLobe;
+	bool bHasBottomNormal;
+	float2 BottomNormalOct;
 	float3x3 TangentBasis;
 	uint ClosureIndex;
 #elif !FRONT_LAYER_TRANSLUCENCY
@@ -224,6 +226,8 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Stochastic(uint2 InCoord, 
 			Out.Roughness						= SampledMaterial.Roughness;
 			Out.TopLayerRoughness				= SampledMaterial.Roughness;
 			Out.bHasSecondSpecularLobe			= SampledMaterial.bHasSecondSpecularLobe;
+			Out.bHasBottomNormal				= false;	// SUBSTRATE_TODO
+			Out.BottomNormalOct					= 0.0f;	// SUBSTRATE_TODO
 			Out.ClosureIndex					= SampledMaterial.ClosureIndex;
 			Out.bIsFirstPerson 					= SampledMaterial.bIsFirstPerson;
 
@@ -354,7 +358,7 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InCoord, uin
 			if (bHasHaziness)
 			{
 				FHaziness Haziness = UnpackHaziness(SLAB_HAZINESS(BSDF));
-				if (Haziness.Weight > 0.0)
+				if (Haziness.Weight > 0.0 || Haziness.HasBottomNormal()) // We need to maintain haziness if bottom normal are used to avoid any visual pop
 				{
 					// Roughness receive the roughest lobes while TopLayerRoughness receive the smoothest
 					// We can do that because lumen do not account for any roughness on the diffuse component and only account Lambert here.
@@ -362,6 +366,8 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InCoord, uin
 					// even if both are smooth (both < MaxRoughnessToTraceSmoothReflection) or rough (both > MaxRoughnessToTraceSmoothReflection).
 					Out.TopLayerRoughness		= min(min(Out.Roughness, Haziness.Roughness), MaxRoughnessToTraceSmoothReflection);
 					Out.Roughness				= max(max(Out.Roughness, Haziness.Roughness), MaxRoughnessToTraceSmoothReflection);
+					Out.bHasBottomNormal		= Haziness.HasBottomNormal();
+					Out.BottomNormalOct			= Haziness.BottomNormalOct;
 					Out.bHasSecondSpecularLobe	= true;
 				}
 

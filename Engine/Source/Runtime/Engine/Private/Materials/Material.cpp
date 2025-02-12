@@ -3812,152 +3812,62 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 		{
 			if (MaterialDomain == MD_Surface)
 			{
-				bool bClearCoatConversionDone = false;
-				if (ShadingModel == MSM_ClearCoat)
-				{
-					GatherCustomNodes();
-					if (ClearCoatBottomNormalOutput)
-					{
-						// For this special case, using two slabs to create a clear coat material with separated top and bottom normal. 
-
-						// Create metalness to Slab parameterisation conveersion node
-						UMaterialExpressionSubstrateMetalnessToDiffuseAlbedoF0* SubstrateMetalnessToDiffuseAlbedoF0 = NewObject<UMaterialExpressionSubstrateMetalnessToDiffuseAlbedoF0>(this);
-						EditorOnly->ExpressionCollection.AddExpression(SubstrateMetalnessToDiffuseAlbedoF0);
-						SetPosXAndMoveReferenceToTheRight(SubstrateMetalnessToDiffuseAlbedoF0);
-						ColorMatInputConnectionTo(EditorOnly->BaseColor, SubstrateMetalnessToDiffuseAlbedoF0->BaseColor,MP_BaseColor);
-						ScalarMatInputConnectionTo(EditorOnly->Metallic, SubstrateMetalnessToDiffuseAlbedoF0->Metallic,	MP_Metallic);
-						ScalarMatInputConnectionTo(EditorOnly->Specular, SubstrateMetalnessToDiffuseAlbedoF0->Specular, MP_Specular);
-					
-						// Top slab BSDF as a simple Disney material
-						UMaterialExpressionSubstrateSlabBSDF* BottomSlabBSDF = NewObject<UMaterialExpressionSubstrateSlabBSDF>(this);
-						EditorOnly->ExpressionCollection.AddExpression(BottomSlabBSDF);
-						BottomSlabBSDF->Material = this;
-						SetPosXAndMoveReferenceToTheRight(BottomSlabBSDF);
-						BottomSlabBSDF->DiffuseAlbedo.Connect(0, SubstrateMetalnessToDiffuseAlbedoF0);
-						BottomSlabBSDF->F0.Connect(1, SubstrateMetalnessToDiffuseAlbedoF0);
-						ScalarMatInputConnectionTo(EditorOnly->Roughness,	BottomSlabBSDF->Roughness,	MP_Roughness);
-						ScalarMatInputConnectionTo(EditorOnly->Anisotropy,	BottomSlabBSDF->Anisotropy,	MP_Anisotropy, SUBSTRATE_COPY_CONNECTION);
-						Vector3MatInputConnectionTo(EditorOnly->Tangent,	BottomSlabBSDF->Tangent,	MP_Tangent);
-
-						check(ClearCoatBottomNormalOutput);
-						ConnectionTo(ClearCoatBottomNormalOutput->Input, BottomSlabBSDF->Normal, SUBSTRATE_COPY_CONNECTION);
-
-						// Now weight the top base material by opacity.
-						UMaterialExpressionSubstrateSlabBSDF* TopSlabBSDF = NewObject<UMaterialExpressionSubstrateSlabBSDF>(this);
-						EditorOnly->ExpressionCollection.AddExpression(TopSlabBSDF);
-						TopSlabBSDF->Material = this;
-						TopSlabBSDF->MaterialExpressionEditorX = BottomSlabBSDF->MaterialExpressionEditorX;
-						TopSlabBSDF->MaterialExpressionEditorY = BottomSlabBSDF->MaterialExpressionEditorY + 650;
-						ColorMatInputConnectionTo(EditorOnly->EmissiveColor,		TopSlabBSDF->EmissiveColor,	MP_EmissiveColor);
-						ScalarMatInputConnectionTo(EditorOnly->ClearCoatRoughness,	TopSlabBSDF->Roughness,		MP_CustomData0);
-						Vector3MatInputConnectionTo(EditorOnly->Normal,				TopSlabBSDF->Normal,		MP_Normal);
-
-						//  The top layer has a hard coded specular value of 0.5 (F0 = 0.04)
-						UMaterialExpressionConstant* ConstantHalf = NewObject<UMaterialExpressionConstant>(this);
-						EditorOnly->ExpressionCollection.AddExpression(ConstantHalf);
-						ReplaceNodeAndMoveToTheRight(TopSlabBSDF, ConstantHalf);
-						ConstantHalf->R = 0.5f * 0.08f;
-						TopSlabBSDF->F0.Connect(0, ConstantHalf);
-
-						// The original clear coat is a complex assemblage of arbitrary functions that do not always make sense.
-						// To simplify things, we set the top slab BSDF as having a constant Grey scale transmittance.
-						// As for the original, this is achieved with coverage so both transmittance and specular contribution vanishes
-						UMaterialExpressionConstant* ConstantZero = NewObject<UMaterialExpressionConstant>(this);
-						EditorOnly->ExpressionCollection.AddExpression(ConstantZero);
-						ReplaceNodeAndMoveToTheRight(TopSlabBSDF, ConstantZero);
-						ConstantZero->R = 0.0f;
-						TopSlabBSDF->DiffuseAlbedo.Connect(0, ConstantZero);		// DiffuseAlbedo = 0 to only feature absorption, no scattering
-
-						// Now setup the mean free path with a hard coded transmittance of 0.75 when viewing the surface perpendicularly
-						UMaterialExpressionConstant* Constant075 = NewObject<UMaterialExpressionConstant>(this);
-						EditorOnly->ExpressionCollection.AddExpression(Constant075);
-						ReplaceNodeAndMoveToTheRight(TopSlabBSDF, Constant075);
-						Constant075->R = 0.75f;
-						UMaterialExpressionSubstrateTransmittanceToMFP* TransToMFP = NewObject<UMaterialExpressionSubstrateTransmittanceToMFP>(this);
-						EditorOnly->ExpressionCollection.AddExpression(TransToMFP);
-						ReplaceNodeAndMoveToTheRight(TopSlabBSDF, TransToMFP);
-						TransToMFP->TransmittanceColor.Connect(0, Constant075);
-						TopSlabBSDF->SSSMFP.Connect(0, TransToMFP); // Connect the TransmittanceToMFP result to the Top slab MFP
-
-						// Now weight the top base material by ClearCoat
-						UMaterialExpressionSubstrateWeight* TopSlabBSDFWithCoverage = NewObject<UMaterialExpressionSubstrateWeight>(this);
-						EditorOnly->ExpressionCollection.AddExpression(SubstrateMetalnessToDiffuseAlbedoF0); // Add the SetAttributesNode to ensure the MaterialAttribute input are correctly tracked & cached
-						SetPosXAndMoveReferenceToTheRight(TopSlabBSDFWithCoverage);
-						TopSlabBSDFWithCoverage->A.Connect(0, TopSlabBSDF);
-						ScalarMatInputConnectionTo(EditorOnly->ClearCoat, TopSlabBSDFWithCoverage->Weight, MP_CustomData0);
-						ScalarMatInputConnectionTo(EditorOnly->ClearCoatRoughness, TopSlabBSDF->Roughness, MP_CustomData1);
-
-						UMaterialExpressionSubstrateVerticalLayering* VerticalLayering = NewObject<UMaterialExpressionSubstrateVerticalLayering>(this);
-						EditorOnly->ExpressionCollection.AddExpression(VerticalLayering);
-						SetPosXAndMoveReferenceToTheRight(VerticalLayering);
-						VerticalLayering->Top.Connect(0, TopSlabBSDFWithCoverage);
-						VerticalLayering->Base.Connect(0, BottomSlabBSDF);
-
-						EditorOnly->FrontMaterial.Connect(0, VerticalLayering);
-						bClearCoatConversionDone = true;
-						bRelinkCustomOutputNodes = false;	// We do not want that to happen in this case
-					}
-				}
-
-				if (!bClearCoatConversionDone)
-				{
-					ConvertNode = NewObject<UMaterialExpressionSubstrateShadingModels>(this);
-					EditorOnly->ExpressionCollection.AddExpression(ConvertNode); // Add the SetAttributesNode to ensure the MaterialAttribute input are correctly tracked & cached
-					ConvertNode->Material = this;
-					SetPosXAndMoveReferenceToTheRight(ConvertNode);
-					ConvertNode->SubsurfaceProfile = bRequireNoSubsurfaceProfile ? nullptr : SubsurfaceProfile;
-					ColorMatInputConnectionTo(EditorOnly->BaseColor,			ConvertNode->BaseColor,			MP_BaseColor);
-					ScalarMatInputConnectionTo(EditorOnly->Metallic,			ConvertNode->Metallic,			MP_Metallic);
-					ScalarMatInputConnectionTo(EditorOnly->Specular,			ConvertNode->Specular,			MP_Specular);
-					ScalarMatInputConnectionTo(EditorOnly->Roughness,			ConvertNode->Roughness,			MP_Roughness);
-					ScalarMatInputConnectionTo(EditorOnly->Anisotropy,			ConvertNode->Anisotropy,		MP_Anisotropy);
-					ColorMatInputConnectionTo(EditorOnly->EmissiveColor,		ConvertNode->EmissiveColor,		MP_EmissiveColor);
-					Vector3MatInputConnectionTo(EditorOnly->Normal,				ConvertNode->Normal,			MP_Normal, SUBSTRATE_COPY_CONNECTION);
-					Vector3MatInputConnectionTo(EditorOnly->Tangent,			ConvertNode->Tangent,			MP_Tangent);
-					ColorMatInputConnectionTo(EditorOnly->SubsurfaceColor,		ConvertNode->SubSurfaceColor,	MP_SubsurfaceColor);
-					ScalarMatInputConnectionTo(EditorOnly->ClearCoat,			ConvertNode->ClearCoat,			MP_CustomData0);
-					ScalarMatInputConnectionTo(EditorOnly->ClearCoatRoughness,	ConvertNode->ClearCoatRoughness,MP_CustomData1);
-					ScalarMatInputConnectionTo(EditorOnly->Opacity,				ConvertNode->Opacity,			MP_Opacity, SUBSTRATE_COPY_CONNECTION);	// We only copy, to keep Opacity on the root node in case BLEND_AlphaComposite is selected.
-					bRelinkCustomOutputNodes = true;
+				ConvertNode = NewObject<UMaterialExpressionSubstrateShadingModels>(this);
+				EditorOnly->ExpressionCollection.AddExpression(ConvertNode); // Add the SetAttributesNode to ensure the MaterialAttribute input are correctly tracked & cached
+				ConvertNode->Material = this;
+				SetPosXAndMoveReferenceToTheRight(ConvertNode);
+				ConvertNode->SubsurfaceProfile = bRequireNoSubsurfaceProfile ? nullptr : SubsurfaceProfile;
+				ColorMatInputConnectionTo(EditorOnly->BaseColor,			ConvertNode->BaseColor,			MP_BaseColor);
+				ScalarMatInputConnectionTo(EditorOnly->Metallic,			ConvertNode->Metallic,			MP_Metallic);
+				ScalarMatInputConnectionTo(EditorOnly->Specular,			ConvertNode->Specular,			MP_Specular);
+				ScalarMatInputConnectionTo(EditorOnly->Roughness,			ConvertNode->Roughness,			MP_Roughness);
+				ScalarMatInputConnectionTo(EditorOnly->Anisotropy,			ConvertNode->Anisotropy,		MP_Anisotropy);
+				ColorMatInputConnectionTo(EditorOnly->EmissiveColor,		ConvertNode->EmissiveColor,		MP_EmissiveColor);
+				Vector3MatInputConnectionTo(EditorOnly->Normal,				ConvertNode->Normal,			MP_Normal, SUBSTRATE_COPY_CONNECTION);
+				Vector3MatInputConnectionTo(EditorOnly->Tangent,			ConvertNode->Tangent,			MP_Tangent);
+				ColorMatInputConnectionTo(EditorOnly->SubsurfaceColor,		ConvertNode->SubSurfaceColor,	MP_SubsurfaceColor);
+				ScalarMatInputConnectionTo(EditorOnly->ClearCoat,			ConvertNode->ClearCoat,			MP_CustomData0);
+				ScalarMatInputConnectionTo(EditorOnly->ClearCoatRoughness,	ConvertNode->ClearCoatRoughness,MP_CustomData1);
+				ScalarMatInputConnectionTo(EditorOnly->Opacity,				ConvertNode->Opacity,			MP_Opacity, SUBSTRATE_COPY_CONNECTION);	// We only copy, to keep Opacity on the root node in case BLEND_AlphaComposite is selected.
+				bRelinkCustomOutputNodes = true;
 			
-					// Shading Model
-					// * either use the shader graph expression 
-					// * or add a constant shading model
-					if (ShadingModel == MSM_FromMaterialExpression)
+				// Shading Model
+				// * either use the shader graph expression 
+				// * or add a constant shading model
+				if (ShadingModel == MSM_FromMaterialExpression)
+				{
+					if (!EditorOnly->ShadingModelFromMaterialExpression.IsConnected())
 					{
-						if (!EditorOnly->ShadingModelFromMaterialExpression.IsConnected())
-						{
-							ConvertNode->ShadingModelOverride = MSM_DefaultLit;
-						}
-						else
-						{
-							// Reconnect the shading model expression. 
-							// Note: assign the expression directly, as using ConvertNode->GetInput(19)->Connect(..) causes the expression to not be assigned
-							ConvertNode->ShadingModel.Connect(EditorOnly->ShadingModelFromMaterialExpression.OutputIndex, EditorOnly->ShadingModelFromMaterialExpression.Expression);
-						}
-
-						// Store Substrate shading model of the converted material. 
-						GatherCustomNodes();
-						if (SingleLayerWaterOutput)
-						{
-							ShadingModels.AddShadingModel(MSM_SingleLayerWater);
-						}
-
-						check(ShadingModels.CountShadingModels() >= 1);
+						ConvertNode->ShadingModelOverride = MSM_DefaultLit;
 					}
 					else
 					{
-						ConvertNode->ShadingModelOverride = ShadingModel;
-						check(ShadingModels.CountShadingModels() == 1);
-
-						if (ShadingModel == MSM_TwoSidedFoliage)
-						{
-							bIsThinSurface = true;
-						}
+						// Reconnect the shading model expression. 
+						// Note: assign the expression directly, as using ConvertNode->GetInput(19)->Connect(..) causes the expression to not be assigned
+						ConvertNode->ShadingModel.Connect(EditorOnly->ShadingModelFromMaterialExpression.OutputIndex, EditorOnly->ShadingModelFromMaterialExpression.Expression);
 					}
 
-					EditorOnly->FrontMaterial.Connect(0, ConvertNode);
+					// Store Substrate shading model of the converted material. 
+					GatherCustomNodes();
+					if (SingleLayerWaterOutput)
+					{
+						ShadingModels.AddShadingModel(MSM_SingleLayerWater);
+					}
+
+					check(ShadingModels.CountShadingModels() >= 1);
 				}
+				else
+				{
+					ConvertNode->ShadingModelOverride = ShadingModel;
+					check(ShadingModels.CountShadingModels() == 1);
+
+					if (ShadingModel == MSM_TwoSidedFoliage)
+					{
+						bIsThinSurface = true;
+					}
+				}
+
+				EditorOnly->FrontMaterial.Connect(0, ConvertNode);
 
 				bInvalidateShader = true;
 			}

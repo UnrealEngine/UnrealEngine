@@ -134,17 +134,20 @@ void SubstratePrintBSDF(
 	#endif
 
 	const float LineSize = 5.f;
+	float3 WorldNormal = 0.0f;
 	// Draw Referential
 	#if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
 	{
 		const float3 DummyL = float3(0, 0, 1);
 		FSubstrateBSDFContext BSDFContext = SubstrateCreateBSDFContext(Header, BSDF, SubstrateAddressing, V, DummyL);
 		DrawReferentialTWS(WorldPosition, BSDFContext.X, BSDFContext.Y, BSDFContext.N, float3(1, 1, 0));
+		WorldNormal = BSDFContext.N;
 	}
 	#else
 	{
 		const float3x3 TangentBasis = SubstrateGetBSDFSharedBasis(Header, BSDF, SubstrateAddressing);
 		DrawReferentialTWS(WorldPosition, TangentBasis[0], TangentBasis[1], TangentBasis[2], float3(1, 1, 0));
+		WorldNormal = TangentBasis[2];
 	}
 	#endif
 
@@ -152,6 +155,20 @@ void SubstratePrintBSDF(
 	{
 		case SUBSTRATE_BSDF_TYPE_SLAB:
 		{
+			const bool bHasHaziness = BSDF_GETHASHAZINESS(BSDF);
+			if (bHasHaziness)
+			{
+				FHaziness Haziness = UnpackHaziness(SLAB_HAZINESS(BSDF));
+				const bool  bHazeAsSimpleClearCoat = Haziness.bSimpleClearCoat;
+
+			#if CLEAR_COAT_BOTTOM_NORMAL
+				if (Haziness.HasBottomNormal())
+				{
+					const float3 BottomNormal = SubstrateGetSimpleCoatBottomNormal(Haziness.BottomNormalOct, WorldNormal);
+					AddLineTWS(WorldPosition, WorldPosition + BottomNormal * 20.0f, float4(0, 1, 0, 1), float4(0, 1, 0, 1));
+				}
+			#endif
+			}
 		}
 		break;
 

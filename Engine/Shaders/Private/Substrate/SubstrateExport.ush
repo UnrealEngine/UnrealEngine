@@ -222,6 +222,7 @@ void PackSubstrateOut(
 							FHaziness Haziness = UnpackHaziness(SLAB_HAZINESS(BSDF));
 							if (Haziness.bSimpleClearCoat)
 							{
+								// Transfert SSR from clear coat to bottom layer according to coverage.
 								TopLayerRoughnessContribution = BSDF.TopLayerDataWeight * lerp(SLAB_ROUGHNESS(BSDF), Haziness.Roughness, Haziness.Weight);
 								//TopLayerBaseColorContribution = BSDF.TopLayerDataWeight * lerp(0.0, 0.04f, F0RGBToMetallic(0.04f)); Skip because, as for the legacy path, we only show the bottom BaseColor of Clear Coat materials.
 							}
@@ -563,27 +564,32 @@ void PackSubstrateOut(
 						BRANCH
 						if (OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_NONE)
 						{
-							Out = Out | ((BSDF.State & BSDF_SINGLEENCODING_MASK) << (HEADER_SINGLEENCODING_BIT_COUNT + HEADER_SINGLE_OPTLEGACYMODE_BIT_COUNT));
+							Out = Out | ((BSDF.State & BSDF_SINGLEENCODING_MASK) << (HEADER_SINGLE_TOTAL_BIT_COUNT));
 							SUBSTRATE_STORE_UINT1(Out);
 						}
 						// With this special path, there is 32-8-8-3= 13bits available for packing on the header.
 						// Because we use 3 UINT MRT, this means that a total of 13+32+32 = 77 bits.
 						else if(OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_CLEARCOAT)
 						{
-							const uint PackedDiffuse20Bits	= PackR7G7B6Gamma2(SLAB_DIFFUSEALBEDO(BSDF), Dither);
-							const uint PackedF024Bits		= PackRGBA8(float4(SLAB_F0(BSDF), 0.0f));
-							const uint PackedClearCoat16Bits= SLAB_HAZINESS(BSDF);
-							const uint PackedRoughness8Bits = PackR8(SLAB_ROUGHNESS(BSDF));
+							// 77 bits with more aggressive bit reduction
+							const uint PackedRoughness7Bits		= PackR7(SLAB_ROUGHNESS(BSDF), Dither);
+							const uint PackedDiffuse19Bits		= PackR6G7B6Gamma2(SLAB_DIFFUSEALBEDO(BSDF), Dither);
+							const uint PackedF019Bits			= PackR6G7B6Gamma2(SLAB_F0(BSDF), Dither);
+							const uint PackedHaziness32Bits		= SLAB_HAZINESS(BSDF);
 
-							// MRT0 
-							#if (32 - (HEADER_SINGLEENCODING_BIT_COUNT + HEADER_SINGLE_OPTLEGACYMODE_BIT_COUNT)) < 8
-							#error Not Enough space to store roughness in Slab - Single - Header.
-							#endif
-							SUBSTRATE_STORE_UINT1(Out					| ((PackedRoughness8Bits & 0xFF) << 24));
-							// MRT1 20 PackedDiffuse and 8 high bits from PackedClearCoat
-							SUBSTRATE_STORE_UINT1(PackedDiffuse20Bits	| ((PackedClearCoat16Bits & 0xFF00) << 12));
-							// MRT2 24 PackedF0      and 8 low  bits from PackedClearCoat
-							SUBSTRATE_STORE_UINT1(PackedF024Bits		| (PackedClearCoat16Bits << 24));
+							// Out has 13bits free
+							uint Data0 = Out;
+							Data0 |= ( PackedRoughness7Bits			<< (HEADER_SINGLE_TOTAL_BIT_COUNT+0));		// Append 7 bits of roughness
+							Data0 |= ((PackedDiffuse19Bits & 0x3F)	<< (HEADER_SINGLE_TOTAL_BIT_COUNT+7));		// Append 6 low bits of Diffuse
+
+							uint Data1 = PackedDiffuse19Bits		>> 6;	// Remaining 13bits of Diffuse
+							     Data1|= PackedF019Bits				<< 13;	// 19 bits of F0
+
+							uint Data2 = PackedHaziness32Bits;
+
+							SUBSTRATE_STORE_UINT1(Data0);
+							SUBSTRATE_STORE_UINT1(Data1);
+							SUBSTRATE_STORE_UINT1(Data2);
 
 							// Ensure the rest of the BSDF is not stored with the regular path
 							BSDF.State = 0;
@@ -597,10 +603,10 @@ void PackSubstrateOut(
 							// Roughness is stored in the TopLayer texture. Fuzz roughness is identical to slab roughness in this path.
 
 							// MRT0 
-							#if (32 - (HEADER_SINGLEENCODING_BIT_COUNT + HEADER_SINGLE_OPTLEGACYMODE_BIT_COUNT)) < 8
+							#if (32 - (HEADER_SINGLE_TOTAL_BIT_COUNT)) < 8
 							#error Not Enough space to store fuzz amount in slab in Slab - Single - Header.
 							#endif
-							SUBSTRATE_STORE_UINT1(Out					| ((PackedFuzzAmount8bits & 0xFF) << (HEADER_SINGLEENCODING_BIT_COUNT + HEADER_SINGLE_OPTLEGACYMODE_BIT_COUNT)));
+							SUBSTRATE_STORE_UINT1(Out					| ((PackedFuzzAmount8bits & 0xFF) << (HEADER_SINGLE_TOTAL_BIT_COUNT)));
 							// MRT1 20 PackedDiffuse and 8 high bits from PackedClearCoat
 							SUBSTRATE_STORE_UINT1(PackedDiffuse20Bits	| ((PackedFuzzColor20bits & 0xFFC00) << 10));
 							// MRT2 24 PackedF0      and 8 low  bits from PackedClearCoat
@@ -1033,26 +1039,11 @@ FExportResult SubstrateMaterialExportOut(
 						Out.CustomData.x = LocalHaziness.Weight;
 						Out.CustomData.y = LocalHaziness.Roughness;
 
-					//#if CLEAR_COAT_BOTTOM_NORMAL
-					//	// SUBSTRATE_TODO, both top and bottom normals have been set on two slabs that have been simplified...
-					//	float2 oct2 = UnitVectorToOctahedron(N);
-					//
-					//	#if NUM_MATERIAL_OUTPUTS_CLEARCOATBOTTOMNORMAL > 0
-					//		#if MATERIAL_TANGENTSPACENORMAL
-					//			float3 tempnormal = normalize(TransformTangentVectorToWorld( MaterialParameters.TangentToWorld, ClearCoatBottomNormal0(MaterialParameters) ));
-					//		#else
-					//			float3 tempnormal =  ClearCoatBottomNormal0(MaterialParameters);
-					//		#endif
-					//
-					//		float2 oct1 = UnitVectorToOctahedron(tempnormal);
-					//		float2 oct3 = ( (oct1 - oct2) *  0.25 ) + (128.0/255.0);
-					//		Out.CustomData.a = oct3.x;
-					//		Out.CustomData.z = oct3.y;
-					//	#else
-							Out.CustomData.a = 128.0/255.0;
-							Out.CustomData.z = 128.0/255.0;
-					//	#endif
-					//#endif
+					#if CLEAR_COAT_BOTTOM_NORMAL
+						Out.CustomData.wz = LocalHaziness.BottomNormalOct.xy;
+					#else
+						Out.CustomData.wz = DEFAULT_CLEAR_COAT_BOTTOM_NORMAL_OCT;
+					#endif
 					}
 				}
 				else if (BSDFType == SUBSTRATE_BSDF_TYPE_EYE)

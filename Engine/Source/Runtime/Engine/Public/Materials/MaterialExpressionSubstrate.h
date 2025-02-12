@@ -176,7 +176,7 @@ class UMaterialExpressionSubstrateShadingModels : public UMaterialExpressionSubs
 	FExpressionInput ColorScaleBehindWater;
 
 	/**
-	 * The iris normal. (type = float3, unit = unitless, defaults to vertex normal)
+	 * The iris or clear coat bottom normal. (type = float3, unit = unitless, defaults to vertex normal)
 	 */
 	UPROPERTY()
 	FExpressionInput ClearCoatNormal;

@@ -120,6 +120,7 @@ void WriteOutMaterial(
 	FSubstratePixelFootprint PixelFootprint = (FSubstratePixelFootprint)0;
 	FSubstrateData SubstrateSlabData = GetSubstrateSlabBSDF(
 		/**FSubstratePixelFootprint PixelFootprint */PixelFootprint,
+		/*float3 Normal							*/NormalizedNormal,
 		/*float3 DiffuseAlbedo					*/ComputeDiffuseAlbedo(BaseColor, Metallic),
 		/*float3 F0								*/ComputeF0(Specular, BaseColor, Metallic),
 		/*float3 F90							*/1.0f,
@@ -133,7 +134,9 @@ void WriteOutMaterial(
 		/*float3 Emissive						*/0.0f,
 		/*float SecondRoughness					*/0.0f,
 		/*float SecondRoughnessWeight			*/0.0f,
-		/*flaot SecondRoughnessAsSimpleClearCoat*/0.0f,
+		/*float SecondRoughnessAsSimpleClearCoat*/0.0f,
+		/*float ClearCoatUseSecondNormal		*/0.0f,
+		/*float3 ClearCoatBottomNormal			*/0.0f.xxx,
 		/*float FuzzAmount						*/0.0f,
 		/*float3 FuzzColor						*/0.0f,
 		/*float FuzzRoughness					*/0.0f,

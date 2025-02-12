@@ -435,6 +435,9 @@ struct FSubstrateBSDF
 #define HEADER_SLWENCODING_BIT_COUNT				(HEADER_BIT_COUNT_STATE + HEADER_BIT_COUNT_IRRADIANCE_AO)
 #define HEADER_SLWENCODING_MASK						((1u<<HEADER_SLWENCODING_BIT_COUNT)-1u)
 
+// The single encoding bit count
+#define HEADER_SINGLE_TOTAL_BIT_COUNT (HEADER_SINGLEENCODING_BIT_COUNT + HEADER_SINGLE_OPTLEGACYMODE_BIT_COUNT)
+
 // A header always has a common state represented by stat bits (low 8 bits) and Irradiance/AO bits (higher 8 bits)
 #define HEADER_GETCOMMONSTATES(X)					READ_BITS( X, (HEADER_BIT_COUNT_STATE + HEADER_BIT_COUNT_IRRADIANCE_AO), HEADER_BIT_OFFSET_STATE)
 #define HEADER_SETCOMMONSTATES(X, NewValue)			WRITE_BITS(X, (HEADER_BIT_COUNT_STATE + HEADER_BIT_COUNT_IRRADIANCE_AO), HEADER_BIT_OFFSET_STATE, NewValue)
@@ -714,6 +717,8 @@ bool   IsSubstrateSlabCompatible_ComplexSpecialPath(in FSubstrateBSDF BSDF);
 ///////////////////////////////////////////////////////////////////////////////
 // Haziness
 
+#define DEFAULT_CLEAR_COAT_BOTTOM_NORMAL_OCT float2(128.0 / 255.0, 128.0 / 255.0)
+
 // bSimpleClearCoat==false means that Weight is the blend in amount of the secondary specular lob over the first specular lob.
 // bSimpleClearCoat==true  means fast clear coat is used, Weight is coverage of a top layer specular. 
 struct FHaziness
@@ -721,7 +726,19 @@ struct FHaziness
 	bool  bSimpleClearCoat;
 	float Roughness;
 	float Weight;
+	float2 BottomNormalOct;	// 2 x 8 bits
+
+	bool HasBottomNormal()
+	{
+		return CLEAR_COAT_BOTTOM_NORMAL && any(BottomNormalOct != DEFAULT_CLEAR_COAT_BOTTOM_NORMAL_OCT);
+	}
 };
+
+float3 SubstrateGetSimpleCoatBottomNormal(float2 BottomNormalOct, float3 TopWorldNormal)
+{
+	const float2 OctNormal = ((BottomNormalOct * 4) - (512.0 / 255.0)) + UnitVectorToOctahedron(TopWorldNormal);
+	return OctahedronToUnitVector(OctNormal);
+}
 
 FHaziness InitialiseHaziness()
 {
@@ -729,11 +746,14 @@ FHaziness InitialiseHaziness()
 	return Haziness;
 }
 
-// returns 16 bits: 1 bit bFastClearCoat, 7 bits Weight, 8 bits roughness
+// returns 32 bits: 1 bit bFastClearCoat, 7 bits Weight, 8 bits roughness, 16bits coat oct bottom normal (only used when CLEAR_COAT_BOTTOM_NORMAL)
 uint PackHaziness(FHaziness Haziness)
 {
 	uint High8Bits = (Haziness.bSimpleClearCoat ? 0x80 : 0x00) | uint(saturate(Haziness.Weight) * 127);
 	uint Data = (High8Bits << 8) | PackR8(Haziness.Roughness);
+#if CLEAR_COAT_BOTTOM_NORMAL
+	Data |= (PackR8(Haziness.BottomNormalOct.x) << 16) | (PackR8(Haziness.BottomNormalOct.y) << 24);
+#endif
 	return Data;
 }
 
@@ -743,6 +763,10 @@ FHaziness UnpackHaziness(uint Data)
 	Haziness.bSimpleClearCoat	= Data & 0x8000;
 	Haziness.Weight				= float(uint((Data>>8) & 0x7F)) * (1.0f / 127.0f);
 	Haziness.Roughness			= UnpackR8(Data);
+#if CLEAR_COAT_BOTTOM_NORMAL
+	Haziness.BottomNormalOct.x = UnpackR8((Data >> 16) & 0xFF);
+	Haziness.BottomNormalOct.y = UnpackR8((Data >> 24) & 0xFF);
+#endif
 	return Haziness;
 }
 
@@ -754,7 +778,10 @@ uint LerpHazinessParameterBlending(FSubstrateBSDF A, FSubstrateBSDF B, float Mix
 	FHaziness OutputHaziness;
 	OutputHaziness.Weight			= lerp(HazinessA.Weight,	HazinessB.Weight,		MixValue);
 	OutputHaziness.Roughness		= lerp(HazinessA.Roughness, HazinessB.Roughness,	MixValue);
-	OutputHaziness.bSimpleClearCoat = HazinessA.bSimpleClearCoat || HazinessB.bSimpleClearCoat;		// Maintain the fast legacy path first
+	OutputHaziness.bSimpleClearCoat = HazinessA.bSimpleClearCoat || HazinessB.bSimpleClearCoat;					// Maintain the fast legacy path first
+#if CLEAR_COAT_BOTTOM_NORMAL
+	OutputHaziness.BottomNormalOct = lerp(HazinessA.BottomNormalOct, HazinessB.BottomNormalOct, MixValue.xx);	// Approximation
+#endif
 
 	return PackHaziness(OutputHaziness);
 }
@@ -1446,11 +1473,13 @@ FSubstratePixelFootprint SubstrateGetPixelFootprint(float3 InWorldPosition, floa
 
 FSubstrateData InternalGetSubstrateSlabBSDF(
 	FSubstratePixelFootprint InPixelFootprint,
+	float3 RawNormal,
 	float3 DiffuseAlbedo, float3 F0, float3 F90,
 	float Roughness, float Anisotropy,
 	float SSSProfileID, float3 SSSMFP, float SSSMFPScale, float SSSPhaseAnisotropy, uint SSSType,
 	float3 Emissive, 
 	float SecondRoughness, float SecondRoughnessWeight, float SecondRoughnessAsSimpleClearCoat,
+	float ClearCoatUseSecondNormal, float3 ClearCoatBottomNormal,
 	float FuzzAmount, float3 FuzzColor, float FuzzRoughness,
 	float GlintValue, float2 GlintUV, float2 GlintUVdx, float2 GlintUVdy,
 	float SpecularProfileId,
@@ -1510,6 +1539,19 @@ FSubstrateData InternalGetSubstrateSlabBSDF(
 		Haziness.Roughness = SecondRoughness;
 		Haziness.Weight = SecondRoughnessWeight;
 		Haziness.bSimpleClearCoat = SecondRoughnessAsSimpleClearCoat > 0.0f;
+
+	#if CLEAR_COAT_BOTTOM_NORMAL
+		if (ClearCoatUseSecondNormal > 0.0f)
+		{
+			float2 oct2 = UnitVectorToOctahedron(normalize(RawNormal));
+			float2 oct1 = UnitVectorToOctahedron(ClearCoatBottomNormal);
+			Haziness.BottomNormalOct = ((oct1 - oct2) * 0.25) + (128.0 / 255.0);
+		}
+		else
+	#endif
+		{
+			Haziness.BottomNormalOct = DEFAULT_CLEAR_COAT_BOTTOM_NORMAL_OCT;
+		}
 	}
 
 	// Convert MFP be expressed relative to simple volume thickness
@@ -1633,11 +1675,13 @@ FSubstrateData InternalGetSubstrateSlabBSDF(
 
 FSubstrateData GetSubstrateSlabBSDF(
 	FSubstratePixelFootprint InPixelFootprint,
+	float3 RawNormal,
 	float3 DiffuseAlbedo, float3 F0, float3 F90,
 	float Roughness, float Anisotropy,
 	float SSSProfileID, float3 SSSMFP, float SSSMFPScale, float SSSPhaseAnisotropy, uint SSSType,
 	float3 Emissive,
 	float SecondRoughness, float SecondRoughnessWeight, float SecondRoughnessAsSimpleClearCoat,
+	float ClearCoatUseSecondNormal, float3 ClearCoatBottomNormal,
 	float FuzzAmount, float3 FuzzColor, float FuzzRoughness,
 	float GlintValue, FloatDeriv2 GlintUV,
 	float SpecularProfileId,
@@ -1648,11 +1692,13 @@ FSubstrateData GetSubstrateSlabBSDF(
 {
 	return InternalGetSubstrateSlabBSDF(
 		InPixelFootprint,
+		RawNormal,
 		DiffuseAlbedo, F0, F90,
 		Roughness, Anisotropy,
 		SSSProfileID, SSSMFP, SSSMFPScale, SSSPhaseAnisotropy, SSSType,
 		Emissive,
 		SecondRoughness, SecondRoughnessWeight, SecondRoughnessAsSimpleClearCoat,
+		ClearCoatUseSecondNormal, ClearCoatBottomNormal,
 		FuzzAmount, FuzzColor, FuzzRoughness,
 		GlintValue, GlintUV.Value, GlintUV.Ddx, GlintUV.Ddy,
 		SpecularProfileId,
@@ -1665,11 +1711,13 @@ FSubstrateData GetSubstrateSlabBSDF(
 
 FSubstrateData GetSubstrateSlabBSDF(
 	FSubstratePixelFootprint InPixelFootprint,
+	float3 RawNormal,
 	float3 DiffuseAlbedo, float3 F0, float3 F90,
 	float Roughness, float Anisotropy,
 	float SSSProfileID, float3 SSSMFP, float SSSMFPScale, float SSSPhaseAnisotropy, uint SSSType,
 	float3 Emissive,
 	float SecondRoughness, float SecondRoughnessWeight, float SecondRoughnessAsSimpleClearCoat,
+	float ClearCoatUseSecondNormal, float3 ClearCoatBottomNormal,
 	float FuzzAmount, float3 FuzzColor, float FuzzRoughness,
 	float GlintValue, float2 GlintUV,
 	float SpecularProfileId,
@@ -1680,11 +1728,13 @@ FSubstrateData GetSubstrateSlabBSDF(
 {
 	return InternalGetSubstrateSlabBSDF(
 		InPixelFootprint,
+		RawNormal,
 		DiffuseAlbedo, F0, F90,
 		Roughness, Anisotropy,
 		SSSProfileID, SSSMFP, SSSMFPScale, SSSPhaseAnisotropy, SSSType,
 		Emissive,
 		SecondRoughness, SecondRoughnessWeight, SecondRoughnessAsSimpleClearCoat,
+		ClearCoatUseSecondNormal, ClearCoatBottomNormal,
 		FuzzAmount, FuzzColor, FuzzRoughness,
 		GlintValue, GlintUV, ddx(GlintUV), ddy(GlintUV),
 		SpecularProfileId,
@@ -2397,6 +2447,7 @@ void FSubstratePixelHeader::SubstrateConvertFromDBuffer(
 	const float DefaultThicknessCm = SUBSTRATE_LAYER_DEFAULT_THICKNESS_CM;
 	OutData = GetSubstrateSlabBSDF(
 		PixelFootprint,		// PixelFootprint
+		In.WorldNormal,
 		ComputeDiffuseAlbedo(In.BaseColor, In.Metallic),
 		ComputeF0(half(In.Specular), half3(In.BaseColor), half(In.Metallic)),
 		1.0f,				// F90
@@ -2411,6 +2462,8 @@ void FSubstratePixelHeader::SubstrateConvertFromDBuffer(
 		0.f,				// SecondRoughness
 		0.f,				// SecondRoughnessWeight
 		0.f,				// SecondRoughnessAsSimpleClearCoat
+		0.f,				// ClearCoatUseSecondNormal
+		0.f,				// ClearCoatBottomNormal
 		0.f,				// FuzzAmount
 		0.f,				// FuzzColor
 		In.Roughness,		// FuzzRoughness
@@ -3682,6 +3735,34 @@ float4 UnpackColorGamma2ToLinearAlphaLinear(uint In)
 	return float4(SubstrateSrgbToLinear(Out.rgb), Out.a);
 }
 
+uint PackR6G7B6Gamma2(float3 rgb, float Dither)
+{
+	// We execute a dither that can go in positive/negative direction to avoid surfaces to looks overall brighter.
+	const float CenteredDither = Dither - 0.5f;
+	const float Dither8bits = CenteredDither * 1.0f / 255.0f;
+	const float Dither7bits = CenteredDither * 1.0f / 127.0f;
+	const float Dither6bits = CenteredDither * 1.0f / 63.0f;
+	const float3 Dither676 = float3(Dither6bits, Dither7bits, Dither6bits);
+
+	// Dither value to hide more aggressive bit reduction.
+	const float3 dithered_rgb = DitherIfNonBlack(SubstrateLinearToSrgb(saturate(rgb)), Dither676);
+
+	uint r = (uint(dithered_rgb.r * 63.0f ) <<  0);
+	uint g = (uint(dithered_rgb.g * 127.0f) <<  6);
+	uint b = (uint(dithered_rgb.b * 63.0f ) << 13);
+	return r | g | b;
+}
+
+float3 UnpackR6G7B6Gamma2(uint rgb)
+{
+	float3 Out;
+	Out.r = float((rgb >>  0) & 0x3F) * (1.0f / 63.0f);
+	Out.g = float((rgb >>  6) & 0x7F) * (1.0f / 127.0f);
+	Out.b = float((rgb >> 13) & 0x3F) * (1.0f / 63.0f);
+
+	return SubstrateSrgbToLinear(Out);
+}
+
 uint PackR7G7B6Gamma2(float3 rgb, float Dither)
 {
 	// We execute a dither that can go in positive/negative direction to avoid surfaces to looks overall brighter.
@@ -4214,15 +4295,16 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 				uint Data1 = SubstrateLoadUint1(SubstrateBuffer, SubstrateAddressing);
 				uint Data2 = SubstrateLoadUint1(SubstrateBuffer, SubstrateAddressing);
 
-				const uint PackedDiffuse20Bits	= Data1 & 0x000FFFFF;
-				const uint PackedF024Bits		= Data2 & 0x00FFFFFF;
-				const uint PackedClearCoat16Bits= ((Data1 >> 12) & 0xFF00) | ((Data2 >> 24) & 0x00FF);
-				const uint PackedRoughness8Bits = (Data0 >> 24) & 0xFF;
+				SLAB_ROUGHNESS(OutBSDF)		 = UnpackR7(Data0 >> (HEADER_SINGLE_TOTAL_BIT_COUNT + 0));
 
-				SLAB_DIFFUSEALBEDO(OutBSDF)	= UnpackR7G7B6Gamma2(PackedDiffuse20Bits);
-				SLAB_F0(OutBSDF)			= UnpackRGBA8(PackedF024Bits).xyz;
-				SLAB_HAZINESS(OutBSDF)		= PackedClearCoat16Bits;
-				SLAB_ROUGHNESS(OutBSDF)		= UnpackR8(PackedRoughness8Bits);
+				uint PackedDiffuse19Bits	 = (Data0 >> (HEADER_SINGLE_TOTAL_BIT_COUNT + 7)) & 0x3F;	// low  6  bits
+				PackedDiffuse19Bits			|= (Data1 & 0x1FFF) << 6;									// high 13 bits
+				SLAB_DIFFUSEALBEDO(OutBSDF)	 = UnpackR6G7B6Gamma2(PackedDiffuse19Bits);
+
+				uint PackedF019Bits			 = Data1 >> 13;
+				SLAB_F0(OutBSDF)			 = UnpackR6G7B6Gamma2(PackedF019Bits);
+
+				SLAB_HAZINESS(OutBSDF)		 = Data2;
 			#endif
 
 				// Force a BSDF state to be a single layer on top.
