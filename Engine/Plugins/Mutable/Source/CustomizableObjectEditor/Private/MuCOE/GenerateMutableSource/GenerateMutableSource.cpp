@@ -129,7 +129,7 @@ uint32 GetTypeHash(const FGeneratedGroupProjectorsKey& Key)
 
 void FMutableCompilationContext::Log(const FText& Message, const TArray<const UObject*>& Context, const EMessageSeverity::Type MessageSeverity, const bool bAddBaseObjectInfo, const ELoggerSpamBin SpamBin) const
 {
-	if (Compiler)
+	if (TSharedPtr<FCustomizableObjectCompiler> Compiler = WeakCompiler.Pin())
 	{
 		Compiler->CompilerLog(Message, Context, MessageSeverity, bAddBaseObjectInfo, SpamBin);
 	}
@@ -138,7 +138,7 @@ void FMutableCompilationContext::Log(const FText& Message, const TArray<const UO
 
 void FMutableCompilationContext::Log(const FText& Message, const UObject* Context, const EMessageSeverity::Type MessageSeverity, const bool bAddBaseObjectInfo, const ELoggerSpamBin SpamBin) const
 {
-	if (Compiler)
+	if (TSharedPtr<FCustomizableObjectCompiler> Compiler = WeakCompiler.Pin())
 	{
 		Compiler->CompilerLog(Message, Context, MessageSeverity, bAddBaseObjectInfo, SpamBin);
 	}
@@ -212,10 +212,10 @@ uint32 FMutableCompilationContext::GetSkinWeightProfileIdUnique(const FName InPr
 }
 
 
-FMutableCompilationContext::FMutableCompilationContext(const UCustomizableObject* InObject, class FCustomizableObjectCompiler* InCompiler, const FCompilationOptions& InOptions)
+FMutableCompilationContext::FMutableCompilationContext(const UCustomizableObject* InObject, const TSharedPtr<FCustomizableObjectCompiler>& InCompiler, const FCompilationOptions& InOptions)
 	: Object(InObject)
 	, Options(InOptions)
-	, Compiler(InCompiler)
+	, WeakCompiler(InCompiler)
 {
 }
 

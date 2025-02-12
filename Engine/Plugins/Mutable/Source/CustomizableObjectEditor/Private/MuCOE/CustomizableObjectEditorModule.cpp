@@ -270,9 +270,7 @@ void FCustomizableObjectEditorModule::StartupModule()
 void FCustomizableObjectEditorModule::ShutdownModule()
 {
 	FEditorDelegates::PreBeginPIE.RemoveAll(this);
-
-	check(Compiler.GetNumRemainingWork() == 0);
-
+	
 	if( FModuleManager::Get().IsModuleLoaded( "PropertyEditor" ) )
 	{
 		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
@@ -921,7 +919,7 @@ void FCustomizableObjectEditorModule::PostBackwardsCompatibleFixup(UEdGraph& Gra
 
 void FCustomizableObjectEditorModule::EnqueueCompileRequest(const TSharedRef<FCompilationRequest>& InCompilationRequest, bool bForceRequest)
 {
-	Compiler.EnqueueCompileRequest(InCompilationRequest, bForceRequest);
+	Compiler->EnqueueCompileRequest(InCompilationRequest, bForceRequest);
 }
 
 
@@ -970,8 +968,8 @@ void FCustomizableObjectEditorModule::CompileCustomizableObject(UCustomizableObj
 
 int32 FCustomizableObjectEditorModule::Tick(bool bBlocking)
 {
-	Compiler.Tick(bBlocking);
-	return Compiler.GetNumRemainingWork();
+	Compiler->Tick(bBlocking);
+	return Compiler->GetNumRemainingWork();
 }
 
 
@@ -1057,20 +1055,20 @@ bool FCustomizableObjectEditorModule::IsCachedCookedPlatformDataLoaded(UCustomiz
 
 void FCustomizableObjectEditorModule::CancelCompileRequests()
 {
-	Compiler.ForceFinishCompilation();
-	Compiler.ClearCompileRequests();
+	Compiler->ForceFinishCompilation();
+	Compiler->ClearCompileRequests();
 }
 
 
 int32 FCustomizableObjectEditorModule::GetNumCompileRequests()
 {
-	return Compiler.GetNumRemainingWork();
+	return Compiler->GetNumRemainingWork();
 }
 
 
 bool FCustomizableObjectEditorModule::IsCompiling(const UCustomizableObject& Object) const
 {
-	return Object.GetPrivate()->IsLocked() || Compiler.IsRequestQueued(Object);
+	return Object.GetPrivate()->IsLocked() || Compiler->IsRequestQueued(Object);
 }
 
 

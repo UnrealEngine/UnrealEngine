@@ -36,11 +36,9 @@ namespace mu
 mu::Ptr<mu::NodeObject> GenerateMutableRoot(const UCustomizableObject* Object, FMutableGraphGenerationContext& GenerationContext);
 
 
-class FCustomizableObjectCompiler : public FTickableEditorObject, public FTickableCookObject, public FGCObject
+class FCustomizableObjectCompiler : public TSharedFromThis<FCustomizableObjectCompiler>, public FTickableEditorObject, public FTickableCookObject, public FGCObject
 {
 public:
-	virtual ~FCustomizableObjectCompiler() override {}
-
 	/** Check for pending compilation process. Returns true if an object has been updated. */
 	bool Tick(bool bBlocking = false);
 	int32 GetNumRemainingWork() const;
@@ -95,7 +93,9 @@ public:
 	{
 		return TEXT("FCustomizableObjectCompiler");
 	}
-	
+
+	void AddGameThreadCompileTask(TFunction<void()>&& Task);
+
 	/** */
 	TSharedPtr<FMutableCompilationContext> CompilationContext;
 
@@ -127,6 +127,8 @@ private:
 	
 	ECompilationResultPrivate GetCompilationResult() const;
 
+	void ProcessCompileTasks();
+	
 	/** Pointer to the Asynchronous Preloading process call back */
 	TSharedPtr<FStreamableHandle> AsynchronousStreamableHandlePtr;
 
@@ -162,5 +164,7 @@ private:
 
 	/** Compilation start time in seconds. */
 	double CompilationStartTime = 0;
+
+	TQueue< TFunction<void()>, EQueueMode::Mpsc > PendingGameThreadCompileTasks;
 };
 

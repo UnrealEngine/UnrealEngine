@@ -79,7 +79,7 @@ private:
 
 	FCustomizableObjectEditorLogger Logger;
 	
-	FCustomizableObjectCompiler Compiler;
+	TSharedRef<FCustomizableObjectCompiler> Compiler = MakeShared<FCustomizableObjectCompiler>();
 
 	// Command to look for Customizable Object Instance in the player pawn of the current world and open its Customizable Object Instance Editor
 	IConsoleCommand* LaunchCOIECommand = nullptr;

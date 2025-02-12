@@ -510,7 +510,7 @@ struct FMutableCompilationContext
 private:
 
 	/** Non-owned reference to the compiler object */
-	FCustomizableObjectCompiler* Compiler = nullptr;
+	TWeakPtr<FCustomizableObjectCompiler> WeakCompiler;
 
 	/** */
 	TMap<uint32, FName> UniqueSkinWeightProfileIds;
@@ -518,7 +518,7 @@ private:
 
 public:
 
-	FMutableCompilationContext(const UCustomizableObject* InObject, FCustomizableObjectCompiler* InCompiler, const FCompilationOptions& InOptions);
+	FMutableCompilationContext(const UCustomizableObject* InObject, const TSharedPtr<FCustomizableObjectCompiler>& InCompiler, const FCompilationOptions& InOptions);
 
 	/** Return the name of the current customizable object, for logging purposes. */
 	FString GetObjectName() const;

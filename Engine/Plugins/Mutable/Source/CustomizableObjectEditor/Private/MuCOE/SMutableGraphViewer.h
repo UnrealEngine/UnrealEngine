@@ -61,7 +61,7 @@ private:
 	TArray<FMutableSourceTextureData> ReferencedCompileTextures;
 
 	/** Object compiler. */
-	FCustomizableObjectCompiler Compiler;
+	TSharedRef<FCustomizableObjectCompiler> Compiler = MakeShared<FCustomizableObjectCompiler>();
 
 	/** Root nodes of the tree widget. */
 	TArray<TSharedPtr<FMutableGraphTreeElement>> RootNodes;

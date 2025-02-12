@@ -2,6 +2,7 @@
 
 #include "MuCOE/CustomizableObjectCompileRunnable.h"
 
+#include "CustomizableObjectCompiler.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
 #include "HAL/FileManager.h"
 #include "MuCO/UnrealMutableModelDiskStreamer.h"
@@ -47,9 +48,9 @@ TAutoConsoleVariable<bool> CVarMutableCompilerFastCompression(
 	ECVF_Default);
 
 
-FCustomizableObjectCompileRunnable::FCustomizableObjectCompileRunnable(mu::Ptr<mu::Node> Root, TSharedPtr<FMutableCompilationContext> InCompilationContext)
+FCustomizableObjectCompileRunnable::FCustomizableObjectCompileRunnable(mu::Ptr<mu::Node> Root, const TSharedRef<FCustomizableObjectCompiler>& InCompiler)
 	: MutableRoot(Root)
-	, CompilationContext(InCompilationContext)
+	, WeakCompiler(InCompiler)
 	, bThreadCompleted(false)
 {
 	PrepareUnrealCompression();
@@ -187,7 +188,7 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 			FString MorphName = MorphNameRef;
 
 			// It would be great to be able to do this conversion in a worker thread, but the engine doesn't support it yet.
-			auto LoadMeshFunc = [MeshData, MorphName, ResolvedMesh, CompletionEvent, CompilationContext=CompilationContext]() mutable
+			auto LoadMeshFunc = [MeshData, MorphName, ResolvedMesh, CompletionEvent, WeakCompiler = WeakCompiler]() mutable
 				{
 					MUTABLE_CPUPROFILER_SCOPE(LoadMeshFunc);
 					check(IsInGameThread());
@@ -200,12 +201,20 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 						return;
 					}
 
+					TSharedPtr<FCustomizableObjectCompiler> Compiler = WeakCompiler.Pin();
+					if (!Compiler)
+					{
+						*ResolvedMesh = MakeShared<mu::FMesh>();
+						CompletionEvent.Trigger();
+						return;
+					}
+
 					// Ensure we don't pull unwanted data into the package when cooking.
 					FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 
 					if (MorphName.IsEmpty())
 					{
-						*ResolvedMesh = ConvertSkeletalMeshToMutable(MeshData, *CompilationContext);
+						*ResolvedMesh = ConvertSkeletalMeshToMutable(MeshData, *Compiler->CompilationContext);
 					}
 					else
 					{
@@ -213,7 +222,7 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 						if (SkeletalMesh->FindMorphTarget(*MorphName))
 						{
 							TSharedPtr<mu::FMesh> Mesh;
-							Mesh = ConvertSkeletalMeshToMutable(MeshData, *CompilationContext);
+							Mesh = ConvertSkeletalMeshToMutable(MeshData, *Compiler->CompilationContext);
 							Mesh = BuildMorphedMutableMeshFromMesh(Mesh, SkeletalMesh, *MorphName, MeshData.LODIndex, MeshData.SectionIndex);
 							*ResolvedMesh = Mesh;
 						}
@@ -229,15 +238,15 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 			else
 			{
 				check(!bRunImmediatlyIfPossible);
-				
-				// Could store event here
-				//LastTask = 
-				FFunctionGraphTask::CreateAndDispatchWhenReady(LoadMeshFunc,
-					TStatId{}, 
-					nullptr, // Prerequisites
-					ENamedThreads::GameThread
-					);
-
+				if (TSharedPtr<FCustomizableObjectCompiler> Compiler = WeakCompiler.Pin())
+				{
+					Compiler->AddGameThreadCompileTask(MoveTemp(LoadMeshFunc));	
+				}
+				else
+				{
+					*ResolvedMesh = MakeShared<mu::FMesh>();
+					CompletionEvent.Trigger();
+				}
 			}
 
 			return CompletionEvent;

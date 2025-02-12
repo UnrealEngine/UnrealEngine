@@ -67,7 +67,7 @@ void UCustomizableObjectInstanceThumbnailRenderer::Draw(UObject* Object, int32 X
 			// Use default compilation options?
 			FCompilationOptions Options;
 
-			FCustomizableObjectCompiler Compiler;
+			TSharedRef<FCustomizableObjectCompiler> Compiler = MakeShared<FCustomizableObjectCompiler>();
 			// Compiler.Compile(CustomizableObjectInstance->CustomizableObject, Options, false); // TODO Can not be sync!
 		}
 

@@ -44,6 +44,8 @@ bool FCustomizableObjectCompiler::Tick(bool bBlocking)
 {
 	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectCompiler::Tick);
 
+	ProcessCompileTasks();
+	
 	bool bFinished = true;
 
 	if (TryPopCompileRequest())
@@ -357,8 +359,8 @@ void FCustomizableObjectCompiler::EnqueueCompileRequest(const TSharedRef<FCompil
 		
 	if (!CompileRequest->bAsync)
 	{
-		FCustomizableObjectCompiler SyncCompiler;
-		SyncCompiler.Compile(CompileRequest);
+		TSharedRef<FCustomizableObjectCompiler> SyncCompiler = MakeShared<FCustomizableObjectCompiler>();
+		SyncCompiler->Compile(CompileRequest);
 	}
 	else
 	{
@@ -429,6 +431,12 @@ void FCustomizableObjectCompiler::AddReferencedObjects(FReferenceCollector& Coll
 {
 	Collector.AddReferencedObjects(ArrayGCProtect);
 	Collector.AddReferencedObject(CurrentObject);
+}
+
+
+void FCustomizableObjectCompiler::AddGameThreadCompileTask(TFunction<void()>&& Task)
+{
+	PendingGameThreadCompileTasks.Enqueue(Task);
 }
 
 
@@ -775,6 +783,31 @@ ECompilationResultPrivate FCustomizableObjectCompiler::GetCompilationResult() co
 }
 
 
+void FCustomizableObjectCompiler::ProcessCompileTasks()
+{
+	MUTABLE_CPUPROFILER_SCOPE(CompileTasks);
+
+	check(IsInGameThread());
+
+	// See if there are compile-time tasks to run
+	constexpr double MaxSecondsPerFrame = 0.4;
+	double MaxTime = FPlatformTime::Seconds() + MaxSecondsPerFrame;
+
+	TFunction<void()> Task;
+	while (PendingGameThreadCompileTasks.Dequeue(Task))
+	{
+		Task();
+
+		// Simple time limit enforcement to avoid blocking the game thread if there are many requests.
+		double CurrentTime = FPlatformTime::Seconds();
+		if (CurrentTime >= MaxTime)
+		{
+			break;
+		}
+	}
+}
+
+
 void FCustomizableObjectCompiler::SetCompilationState(ECompilationStatePrivate State, ECompilationResultPrivate Result) const
 {
 	check(CurrentRequest);
@@ -800,7 +833,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		return;
 	}
 
-	CompilationContext = MakeShared<FMutableCompilationContext>(CurrentObject, this, CurrentOptions);
+	CompilationContext = MakeShared<FMutableCompilationContext>(CurrentObject, SharedThis(this), CurrentOptions);
 	FMutableGraphGenerationContext GenerationContext(*CompilationContext);
 
 	// Perform a first participating objects pass
@@ -970,7 +1003,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 
 		ModelResources->StreamedResourceDataEditor = MoveTemp(GenerationContext.StreamedResourceData);
 		
-		CompileTask = MakeShareable(new FCustomizableObjectCompileRunnable(MutableRoot, CompilationContext));
+		CompileTask = MakeShareable(new FCustomizableObjectCompileRunnable(MutableRoot, SharedThis(this)));
 		CompileTask->Options = CurrentOptions;
 		CompileTask->ReferencedTextures = NewCompileTimeReferencedTextures;
 		CompileTask->ReferencedMeshes = NewCompileTimeReferencedMeshes;
@@ -1228,7 +1261,7 @@ mu::Ptr<mu::Node> FCustomizableObjectCompiler::Export(UCustomizableObject* Objec
 	CompilerOptions.bPhysicsAssetMergeEnabled = Object->GetPrivate()->IsPhysicsAssetMergeEnabled();
 	CompilerOptions.bAnimBpPhysicsManipulationEnabled = Object->GetPrivate()->IsEnabledAnimBpPhysicsAssetsManipulation();
 	
-	CompilationContext = MakeShared<FMutableCompilationContext>(Object, this, CompilerOptions);
+	CompilationContext = MakeShared<FMutableCompilationContext>(Object, SharedThis(this), CompilerOptions);
 	FMutableGraphGenerationContext GenerationContext(*CompilationContext);
 	
 	// Generate the mutable node expression
@@ -1495,12 +1528,11 @@ void FCustomizableObjectCompiler::ForceFinishCompilation()
 
 	else if (CompileTask.IsValid())
 	{
-		// Compilation needs game thread tasks every now and then. Wait for compilation to finish while
-		// giving execution time for these tasks.
-		// TODO: interruptible compilations?
+		// Compilation needs game thread tasks every now and then.
+		// Wait for compilation to finish while giving execution time for these tasks.
 		while (!CompileTask->IsCompleted())
 		{
-			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+			ProcessCompileTasks();
 		}
 
 		// Order matters

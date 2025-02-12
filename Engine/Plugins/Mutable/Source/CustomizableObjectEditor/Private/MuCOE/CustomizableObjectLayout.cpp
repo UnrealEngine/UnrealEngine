@@ -97,11 +97,11 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 	}
 
 	// Create a GenerationContext
-	FCustomizableObjectCompiler Compiler;
+	TSharedRef<FCustomizableObjectCompiler> Compiler = MakeShared<FCustomizableObjectCompiler>();
 	UCustomizableObject* Object = Node->GetGraphEditor()->GetCustomizableObject();
 	FCompilationOptions Options = Object->GetPrivate()->GetCompileOptions();
 	
-	FMutableCompilationContext CompilationContext(Object, &Compiler, Options);
+	FMutableCompilationContext CompilationContext(Object, Compiler, Options);
 	FMutableGraphGenerationContext GenerationContext(CompilationContext);
 
 	bool bOutWasEmpty = false;

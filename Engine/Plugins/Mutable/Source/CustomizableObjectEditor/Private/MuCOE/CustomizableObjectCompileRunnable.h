@@ -54,7 +54,7 @@ private:
 
 public:
 
-	FCustomizableObjectCompileRunnable(mu::Ptr<mu::Node> Root, TSharedPtr<FMutableCompilationContext> CompilationContext);
+	FCustomizableObjectCompileRunnable(mu::Ptr<mu::Node> Root, const TSharedRef<FCustomizableObjectCompiler>& InCompiler);
 
 	// FRunnable interface
 	uint32 Run() override;
@@ -70,7 +70,8 @@ public:
 	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
 
 	FCompilationOptions Options;
-	TSharedPtr<FMutableCompilationContext> CompilationContext;
+
+	TWeakPtr<FCustomizableObjectCompiler> WeakCompiler;
 
 	TArray<FMutableSourceTextureData> ReferencedTextures;
 	TArray<FMutableSourceMeshData> ReferencedMeshes;
