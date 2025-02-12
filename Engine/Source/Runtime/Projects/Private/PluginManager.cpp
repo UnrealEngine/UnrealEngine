@@ -212,7 +212,7 @@ namespace DiscoveredPluginMapUtils
 	static TSharedRef<FPlugin>& FindPluginInMap_Checked(FDiscoveredPluginMap& InMap, const FDiscoveredPluginMap::KeyType& Name)
 	{
 		TSharedRef<FPlugin>* PluginPtr = FindPluginInMap(InMap, Name);
-		check(PluginPtr != nullptr);
+		checkf(PluginPtr, TEXT("Cannot find plugin %s"), *Name);
 		return *PluginPtr;
 	}
 
