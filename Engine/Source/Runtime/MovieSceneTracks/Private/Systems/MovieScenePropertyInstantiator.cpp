@@ -424,7 +424,8 @@ void UMovieScenePropertyInstantiatorSystem::UpgradeFloatToDoubleProperties(const
 				continue;
 			}
 
-			FProperty* BoundProperty = FTrackInstancePropertyBindings::FindProperty(PropertyInfo.BoundObject, PropertyInfo.PropertyBinding.PropertyPath.ToString());
+			FTrackInstancePropertyBindings Bindings(PropertyInfo.PropertyBinding.PropertyName, PropertyInfo.PropertyBinding.PropertyPath.ToString());
+			FProperty* BoundProperty = Bindings.GetProperty(*PropertyInfo.BoundObject);
 			if (!BoundProperty)
 			{
 				continue;

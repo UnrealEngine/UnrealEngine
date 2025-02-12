@@ -166,18 +166,18 @@ struct F3DTransformChannelEditorData
 
 	static TOptional<FVector> GetTranslation(UObject& InObject, FTrackInstancePropertyBindings* Bindings)
 	{
-		const FStructProperty* TransformProperty = Bindings ? CastField<FStructProperty>(Bindings->GetProperty(InObject)) : nullptr;
+		const UStruct* TransformStruct = Bindings ? Bindings->GetPropertyStruct(InObject) : nullptr;
 
-		if (TransformProperty)
+		if (TransformStruct)
 		{
-			if (TransformProperty->Struct == TBaseStructure<FTransform>::Get())
+			if (TransformStruct == TBaseStructure<FTransform>::Get())
 			{
 				if (TOptional<FTransform> Transform = Bindings->GetOptionalValue<FTransform>(InObject))
 				{
 					return Transform->GetTranslation();
 				}
 			}
-			else if (TransformProperty->Struct == TBaseStructure<FEulerTransform>::Get())
+			else if (TransformStruct == TBaseStructure<FEulerTransform>::Get())
 			{
 				if (TOptional<FEulerTransform> EulerTransform = Bindings->GetOptionalValue<FEulerTransform>(InObject))
 				{
@@ -202,18 +202,18 @@ struct F3DTransformChannelEditorData
 
 	static TOptional<FRotator> GetRotator(UObject& InObject, FTrackInstancePropertyBindings* Bindings)
 	{
-		const FStructProperty* TransformProperty = Bindings ? CastField<FStructProperty>(Bindings->GetProperty(InObject)) : nullptr;
+		const UStruct* TransformStruct = Bindings ? Bindings->GetPropertyStruct(InObject) : nullptr;
 
-		if (TransformProperty)
+		if (TransformStruct)
 		{
-			if (TransformProperty->Struct == TBaseStructure<FTransform>::Get())
+			if (TransformStruct == TBaseStructure<FTransform>::Get())
 			{
 				if (TOptional<FTransform> Transform = Bindings->GetOptionalValue<FTransform>(InObject))
 				{
 					return Transform->GetRotation().Rotator();
 				}
 			}
-			else if (TransformProperty->Struct == TBaseStructure<FEulerTransform>::Get())
+			else if (TransformStruct == TBaseStructure<FEulerTransform>::Get())
 			{
 				if (TOptional<FEulerTransform> EulerTransform = Bindings->GetOptionalValue<FEulerTransform>(InObject))
 				{
@@ -238,18 +238,18 @@ struct F3DTransformChannelEditorData
 
 	static TOptional<FVector> GetScale(UObject& InObject, FTrackInstancePropertyBindings* Bindings)
 	{
-		const FStructProperty* TransformProperty = Bindings ? CastField<FStructProperty>(Bindings->GetProperty(InObject)) : nullptr;
+		const UStruct* TransformStruct = Bindings ? Bindings->GetPropertyStruct(InObject) : nullptr;
 
-		if (TransformProperty)
+		if (TransformStruct)
 		{
-			if (TransformProperty->Struct == TBaseStructure<FTransform>::Get())
+			if (TransformStruct == TBaseStructure<FTransform>::Get())
 			{
 				if (TOptional<FTransform> Transform = Bindings->GetOptionalValue<FTransform>(InObject))
 				{
 					return Transform->GetScale3D();
 				}
 			}
-			else if (TransformProperty->Struct == TBaseStructure<FEulerTransform>::Get())
+			else if (TransformStruct == TBaseStructure<FEulerTransform>::Get())
 			{
 				if (TOptional<FEulerTransform> EulerTransform = Bindings->GetOptionalValue<FEulerTransform>(InObject))
 				{

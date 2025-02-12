@@ -341,23 +341,24 @@ struct FColorHandler : TPropertyComponentHandler<FColorPropertyTraits, double, d
 		.FilterAll({ BuiltInComponents->Tags.NeedsLink })
 		.Iterate_PerEntity(&Linker->EntityManager, [](UObject* Object, const FMovieScenePropertyBinding& Binding, EColorPropertyType& OutType)
 		{
-			FStructProperty* BoundProperty = CastField<FStructProperty>(FTrackInstancePropertyBindings::FindProperty(Object, Binding.PropertyPath.ToString()));
-			if (ensure(BoundProperty && BoundProperty->Struct))
+			FTrackInstancePropertyBindings Bindings(Binding.PropertyName, Binding.PropertyPath.ToString());
+			const UStruct* PropertyStruct = Bindings.GetPropertyStruct(*Object);
+			if (ensure(PropertyStruct))
 			{
-				if (BoundProperty->Struct == TBaseStructure<FColor>::Get())
+				if (PropertyStruct == TBaseStructure<FColor>::Get())
 				{
 					// We assume the color we get back is in sRGB, assigning it to a linear color will implicitly
 					// convert it to a linear color instead of using ReinterpretAsLinear which will just change the
 					// bytes into floats using divide by 255.
 					OutType = EColorPropertyType::Color;
 				}
-				else if (BoundProperty->Struct == TBaseStructure<FSlateColor>::Get())
+				else if (PropertyStruct == TBaseStructure<FSlateColor>::Get())
 				{
 					OutType = EColorPropertyType::Slate;
 				}
 				else
 				{
-					ensure(BoundProperty->Struct == TBaseStructure<FLinearColor>::Get());
+					ensure(PropertyStruct == TBaseStructure<FLinearColor>::Get());
 					OutType = EColorPropertyType::Linear;
 				}
 			}
@@ -400,20 +401,21 @@ struct FFloatVectorHandler : TPropertyComponentHandler<FFloatVectorPropertyTrait
 		.FilterAll({ BuiltInComponents->Tags.NeedsLink })
 		.Iterate_PerEntity(&Linker->EntityManager, [](UObject* Object, const FMovieScenePropertyBinding& Binding, FVectorPropertyMetaData& OutMetaData)
 		{
-			FStructProperty* BoundProperty = CastField<FStructProperty>(FTrackInstancePropertyBindings::FindProperty(Object, Binding.PropertyPath.ToString()));
-			if (ensure(BoundProperty && BoundProperty->Struct))
+			FTrackInstancePropertyBindings Bindings(Binding.PropertyName, Binding.PropertyPath.ToString());
+			const UStruct* PropertyStruct = Bindings.GetPropertyStruct(*Object);
+			if (ensure(PropertyStruct))
 			{
-				if (BoundProperty->Struct == TVariantStructure<FVector2f>::Get())
+				if (PropertyStruct == TVariantStructure<FVector2f>::Get())
 				{
 					OutMetaData.NumChannels = 2;
 				}
-				else if (BoundProperty->Struct == TVariantStructure<FVector3f>::Get())
+				else if (PropertyStruct == TVariantStructure<FVector3f>::Get())
 				{
 					OutMetaData.NumChannels = 3;
 				}
 				else
 				{
-					ensure(BoundProperty->Struct == TVariantStructure<FVector4f>::Get());
+					ensure(PropertyStruct == TVariantStructure<FVector4f>::Get());
 					OutMetaData.NumChannels = 4;
 				}
 			}
@@ -440,20 +442,21 @@ struct FDoubleVectorHandler : TPropertyComponentHandler<FDoubleVectorPropertyTra
 		.FilterAll({ BuiltInComponents->Tags.NeedsLink })
 		.Iterate_PerEntity(&Linker->EntityManager, [](UObject* Object, const FMovieScenePropertyBinding& Binding, FVectorPropertyMetaData& OutMetaData)
 		{
-			FStructProperty* BoundProperty = CastField<FStructProperty>(FTrackInstancePropertyBindings::FindProperty(Object, Binding.PropertyPath.ToString()));
-			if (ensure(BoundProperty && BoundProperty->Struct))
+			FTrackInstancePropertyBindings Bindings(Binding.PropertyName, Binding.PropertyPath.ToString());
+			const UStruct* PropertyStruct = Bindings.GetPropertyStruct(*Object);
+			if (ensure(PropertyStruct))
 			{
-				if (BoundProperty->Struct == TBaseStructure<FVector2D>::Get())
+				if (PropertyStruct == TBaseStructure<FVector2D>::Get())
 				{
 					OutMetaData.NumChannels = 2;
 				}
-				else if (BoundProperty->Struct == TBaseStructure<FVector>::Get() || BoundProperty->Struct == TVariantStructure<FVector3d>::Get())
+				else if (PropertyStruct == TBaseStructure<FVector>::Get() || PropertyStruct == TVariantStructure<FVector3d>::Get())
 				{
 					OutMetaData.NumChannels = 3;
 				}
 				else
 				{
-					ensure(BoundProperty->Struct == TBaseStructure<FVector4>::Get() || BoundProperty->Struct == TVariantStructure<FVector4d>::Get());
+					ensure(PropertyStruct == TBaseStructure<FVector4>::Get() || PropertyStruct == TVariantStructure<FVector4d>::Get());
 					OutMetaData.NumChannels = 4;
 				}
 			}
@@ -479,22 +482,19 @@ struct FBoolHandler : TPropertyComponentHandler<FBoolPropertyTraits, bool>
 		.FilterAll({ BuiltInComponents->Tags.NeedsLink })
 		.Iterate_PerEntity(&Linker->EntityManager, [](UObject* Object, const FMovieScenePropertyBinding& Binding, FBoolPropertyTraits::FBoolMetaData& OutMetaData)
 		{
-			FBoolProperty* BoundProperty = CastField<FBoolProperty>(FTrackInstancePropertyBindings::FindProperty(Object, Binding.PropertyPath.ToString()));
-			if (ensure(BoundProperty))
-			{
-				if (BoundProperty->IsNativeBool())
-				{
-					OutMetaData.BitFieldSize = 0;
-					OutMetaData.BitIndex     = 0;
-				}
-				else
-				{
-					auto FieldMask = BoundProperty->GetFieldMask();
-					static_assert(std::is_same_v<decltype(FieldMask), uint8>, "Unexpected size of field mask returned from FBoolProperty::FieldMask");
+			OutMetaData.BitFieldSize = 0;
+			OutMetaData.BitIndex     = 0;
 
-					OutMetaData.BitFieldSize = static_cast<uint8>(BoundProperty->GetElementSize());
-					OutMetaData.BitIndex     = static_cast<uint8>(FMath::CountTrailingZeros(FieldMask));
-				}
+			FTrackInstancePropertyBindings Bindings(Binding.PropertyName, Binding.PropertyPath.ToString());
+			ensure(Bindings.HasValidBinding(*Object));
+			FBoolProperty* BoundProperty = CastField<FBoolProperty>(Bindings.GetProperty(*Object));
+			if (BoundProperty && !BoundProperty->IsNativeBool())
+			{
+				auto FieldMask = BoundProperty->GetFieldMask();
+				static_assert(std::is_same_v<decltype(FieldMask), uint8>, "Unexpected size of field mask returned from FBoolProperty::FieldMask");
+
+				OutMetaData.BitFieldSize = static_cast<uint8>(BoundProperty->GetElementSize());
+				OutMetaData.BitIndex     = static_cast<uint8>(FMath::CountTrailingZeros(FieldMask));
 			}
 		});
 	}
@@ -522,24 +522,26 @@ struct FObjectHandler : TPropertyComponentHandler<FObjectPropertyTraits, FObject
 			.Write(TrackComponents->Object.MetaDataComponents.GetType<0>())
 			.FilterAll({ BuiltInComponents->Tags.NeedsLink })
 			.Iterate_PerEntity(&Linker->EntityManager, [TrackComponents](UObject* Object, const FMovieScenePropertyBinding& Binding, const FCustomPropertyIndex* OptionalCustomPropertyIndex, FObjectPropertyTraits::FObjectMetadata& OutMetaData)
+			{
+				if (OptionalCustomPropertyIndex)
 				{
-					if (OptionalCustomPropertyIndex)
+					if (const auto* CustomObjectMetaData = TrackComponents->Accessors.Object.MetaData.Find(OptionalCustomPropertyIndex->Value))
 					{
-						if (const auto* CustomObjectMetaData = TrackComponents->Accessors.Object.MetaData.Find(OptionalCustomPropertyIndex->Value))
-						{
-							OutMetaData.ObjectClass = CustomObjectMetaData->AllowedClass.Get();
-							OutMetaData.bAllowsClear = CustomObjectMetaData->bAllowsClear;
-							return;
-						}
+						OutMetaData.ObjectClass = CustomObjectMetaData->AllowedClass.Get();
+						OutMetaData.bAllowsClear = CustomObjectMetaData->bAllowsClear;
+						return;
 					}
+				}
 
-					FObjectPropertyBase* BoundProperty = CastField<FObjectPropertyBase>(FTrackInstancePropertyBindings::FindProperty(Object, Binding.PropertyPath.ToString()));
-					if (ensure(BoundProperty))
-					{
-						OutMetaData.ObjectClass = BoundProperty->PropertyClass;
-						OutMetaData.bAllowsClear = !BoundProperty->HasAnyPropertyFlags(CPF_NoClear);
-					}
-				});
+				FTrackInstancePropertyBindings Bindings(Binding.PropertyName, Binding.PropertyPath.ToString());
+				ensure(Bindings.HasValidBinding(*Object));
+				FObjectPropertyBase* BoundProperty = CastField<FObjectPropertyBase>(Bindings.GetProperty(*Object));
+				if (BoundProperty)
+				{
+					OutMetaData.ObjectClass = BoundProperty->PropertyClass;
+					OutMetaData.bAllowsClear = !BoundProperty->HasAnyPropertyFlags(CPF_NoClear);
+				}
+			});
 	}
 };
 

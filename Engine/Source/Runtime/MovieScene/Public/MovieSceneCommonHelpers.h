@@ -292,6 +292,46 @@ public:
 	static MOVIESCENE_API bool EvaluateSequenceCondition(const FGuid& BindingID, const FMovieSceneSequenceID& SequenceID, const UMovieSceneCondition* Condition, UObject* ConditionOwnerObject, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState);
 };
 
+/** 
+ * Container type for a resolved property binding.
+ */
+enum class ETrackInstancePropertyContainerType
+{
+	None,
+	Array,
+};
+
+/**
+ * Information about a resolved property binding from a custom handler.
+ */
+struct FTrackInstanceCustomProperty
+{
+	/** The container type of the property. */
+	ETrackInstancePropertyContainerType ContainerType = ETrackInstancePropertyContainerType::None;
+	/** Structure or object class if the property is of that type. */
+	UStruct* PropertyStruct = nullptr;
+	/** Custom ID for the handler to identify a property. */
+	int32 PropertyID = 0;
+};
+
+/**
+ * Interface for a custom property binding resolver.
+ */
+class ITrackInstanceCustomPropertyBindingHandler : public TSharedFromThis<ITrackInstanceCustomPropertyBindingHandler>
+{
+public:
+
+	virtual ~ITrackInstanceCustomPropertyBindingHandler() {}
+
+	/** Called when a property binding must be resolved on the given object. */
+	virtual bool FindProperty(void* BasePointer, const FString& PropertyName, FTrackInstanceCustomProperty& OutProperty) = 0;
+	/** Get a raw pointer to the resolved property's value for the given raw object address. */
+	virtual void* ContainerPtrToValuePtr(void* BasePointer, const FTrackInstanceCustomProperty& CustomProperty, int32 ArrayIndex = INDEX_NONE) = 0;
+};
+
+/** A delegate for creating a custom property binding handler. */
+DECLARE_DELEGATE_RetVal(TSharedRef<ITrackInstanceCustomPropertyBindingHandler>, FOnCreateTrackInstanceCustomPropertyBindingHandler);
+
 /**
  * Manages bindings to keyed properties for a track instance. 
  * Calls UFunctions to set the value on runtime objects
@@ -299,7 +339,15 @@ public:
 class FTrackInstancePropertyBindings
 {
 public:
-	MOVIESCENE_API FTrackInstancePropertyBindings( FName InPropertyName, const FString& InPropertyPath);
+
+	/** Register a custom property binding handler. */
+	static MOVIESCENE_API FDelegateHandle RegisterCustomHandler(UClass* InClass, FOnCreateTrackInstanceCustomPropertyBindingHandler InDelegate);
+	/** Unregister a custom property binding handler. */
+	static MOVIESCENE_API void UnregisterCustomHandler(UClass* InClass);
+
+public:
+
+	MOVIESCENE_API FTrackInstancePropertyBindings(FName InPropertyName, const FString& InPropertyPath, bool bInAllowCustomHandlers = true);
 
 	/**
 	 * Calls the setter function for a specific runtime object or if the setter function does not exist, the property is set directly
@@ -308,11 +356,11 @@ public:
 	 * @param PropertyValue The new value to assign to the property
 	 */
 	template <typename ValueType>
-	void CallFunction( UObject& InRuntimeObject, typename TCallTraits<ValueType>::ParamType PropertyValue )
+	void CallFunction(UObject& InRuntimeObject, typename TCallTraits<ValueType>::ParamType PropertyValue)
 	{
-		FPropertyAndFunction PropAndFunction = FindOrAdd(InRuntimeObject);
+		FResolvedPropertyAndFunction PropAndFunction = FindOrAdd(InRuntimeObject);
 
-		FProperty* Property = GetProperty(InRuntimeObject);
+		FProperty* Property = PropAndFunction.ResolvedProperty.GetValidProperty();
 		if (Property && Property->HasSetter())
 		{
 			Property->CallSetter(&InRuntimeObject, &PropertyValue);
@@ -345,15 +393,33 @@ public:
 	 *
 	 * @param InRuntimeObject	The object to cache mappings for
 	 */
-	MOVIESCENE_API void CacheBinding( const UObject& InRuntimeObject );
+	MOVIESCENE_API void CacheBinding(const UObject& InRuntimeObject);
 
 	/**
-	 * Gets the FProperty that is bound to the track instance
+	 * Gets the FProperty that is bound to the track instance. This may be null if the property
+	 * is resolved by a custom handler, or if the property simply doesn't exist on this object.
 	 *
 	 * @param Object	The Object that owns the property
 	 * @return			The property on the object if it exists
 	 */
-	MOVIESCENE_API FProperty* GetProperty(const UObject& Object) const;
+	MOVIESCENE_API FProperty* GetProperty(const UObject& Object);
+
+	/**
+	 * Returns whether this binding is valid for the given object. This could be because it
+	 * resolves to an FProperty, or to a custom one.
+	 *
+	 * @param Object	The Object that owns the property
+	 * @return          Whether the property binding is valid
+	 */
+	MOVIESCENE_API bool HasValidBinding(const UObject& Object);
+
+	/**
+	 * Gets the structure type of the bound property if it is a property of that type.
+	 *
+	 * @param Object	The Object that owns the property
+	 * @return          The structure type
+	 */
+	MOVIESCENE_API const UStruct* GetPropertyStruct(const UObject& Object);
 
 	/**
 	 * Gets the current value of a property on an object
@@ -366,8 +432,8 @@ public:
 	{
 		ValueType Value{};
 
-		FPropertyAndFunction PropAndFunction = FindOrAdd(Object);
-		ResolvePropertyValue<ValueType>(PropAndFunction.PropertyAddress, Value);
+		FResolvedPropertyAndFunction PropAndFunction = FindOrAdd(Object);
+		TryGetPropertyValue<ValueType>(PropAndFunction.ResolvedProperty, Value);
 
 		return Value;
 	}
@@ -383,8 +449,8 @@ public:
 	{
 		ValueType Value{};
 
-		FPropertyAndFunction PropAndFunction = FindOrAdd(Object);
-		if (ResolvePropertyValue<ValueType>(PropAndFunction.PropertyAddress, Value))
+		FResolvedPropertyAndFunction PropAndFunction = FindOrAdd(Object);
+		if (TryGetPropertyValue<ValueType>(PropAndFunction.ResolvedProperty, Value))
 		{
 			return Value;
 		}
@@ -404,10 +470,11 @@ public:
 	{
 		checkf(Object, TEXT("No object specified"));
 
-		FPropertyAddress Address = FindPropertyAddress(*Object, InPropertyPath);
+		FTrackInstancePropertyBindings Temp(NAME_None, InPropertyPath);
+		FResolvedProperty ResolvedProperty = ResolveProperty(Temp, *Object);
 
 		ValueType Value;
-		if (ResolvePropertyValue<ValueType>(Address, Value))
+		if (TryGetPropertyValue<ValueType>(ResolvedProperty, Value))
 		{
 			return Value;
 		}
@@ -432,9 +499,9 @@ public:
 	template <typename ValueType>
 	void SetCurrentValue(UObject& Object, typename TCallTraits<ValueType>::ParamType InValue)
 	{
-		FPropertyAndFunction PropAndFunction = FindOrAdd(Object);
+		FResolvedPropertyAndFunction PropAndFunction = FindOrAdd(Object);
 
-		if(ValueType* Val = PropAndFunction.GetPropertyAddress<ValueType>())
+		if (ValueType* Val = PropAndFunction.GetPropertyAddress<ValueType>())
 		{
 			*Val = InValue;
 
@@ -457,6 +524,7 @@ public:
 		return PropertyName;
 	}
 
+	UE_DEPRECATED(5.6, "Create an instance and call GetProperty")
 	static MOVIESCENE_API FProperty* FindProperty(const UObject* Object, const FString& InPropertyPath);
 
 private:
@@ -469,57 +537,92 @@ private:
 	template<typename T>
 	static void InvokeSetterFunction(UObject* InRuntimeObject, UFunction* Setter, T&& InPropertyValue);
 
-	struct FPropertyAddress
+	struct FCustomProperty
+	{
+		TSharedPtr<ITrackInstanceCustomPropertyBindingHandler> Handler;
+		FTrackInstanceCustomProperty Property;
+
+		bool IsValid() const { return Handler.IsValid(); }
+	};
+
+	struct FResolvedProperty
 	{
 		TWeakFieldPtr<FProperty> Property;
-		void* Address;
 
-		FProperty* GetProperty() const
+		FCustomProperty CustomProperty;
+
+		void* ContainerAddress;
+
+		int32 ArrayIndex = INDEX_NONE;
+
+		FProperty* GetValidProperty() const
 		{
 			FProperty* PropertyPtr = Property.Get();
-			if (PropertyPtr && Address && !PropertyPtr->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
+			if (PropertyPtr && ContainerAddress && !PropertyPtr->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
 			{
 				return PropertyPtr;
 			}
 			return nullptr;
 		}
 
+		bool HasValidCustomProperty() const
+		{
+			return ContainerAddress && CustomProperty.IsValid();
+		}
+
 		template<typename ValueType>
 		ValueType* GetPropertyAddress() const
 		{
-			FProperty* PropertyPtr = GetProperty();
-			return PropertyPtr ? PropertyPtr->ContainerPtrToValuePtr<ValueType>(Address) : nullptr;
+			if (FProperty* PropertyPtr = GetValidProperty())
+			{
+				if (ArrayIndex == INDEX_NONE)
+				{
+					return PropertyPtr->ContainerPtrToValuePtr<ValueType>(ContainerAddress);
+				}
+				else if (FArrayProperty* ArrayProp = CastFieldChecked<FArrayProperty>(PropertyPtr))
+				{
+					FScriptArrayHelper ArrayHelper(ArrayProp, ArrayProp->ContainerPtrToValuePtr<void>(ContainerAddress));
+					check(ArrayHelper.IsValidIndex(ArrayIndex));
+					return (ValueType*)ArrayHelper.GetRawPtr(ArrayIndex);
+				}
+			}
+			if (CustomProperty.IsValid())
+			{
+				void* RawAddress = CustomProperty.Handler->ContainerPtrToValuePtr(ContainerAddress, CustomProperty.Property, ArrayIndex);
+				return reinterpret_cast<ValueType*>(RawAddress);
+			}
+			return nullptr;
 		}
 
-		FPropertyAddress()
+		FResolvedProperty()
 			: Property(nullptr)
-			, Address(nullptr)
+			, ContainerAddress(nullptr)
 		{}
 	};
 
-	struct FPropertyAndFunction
+	struct FResolvedPropertyAndFunction
 	{
-		FPropertyAddress PropertyAddress;
+		FResolvedProperty ResolvedProperty;
 		TWeakObjectPtr<UFunction> SetterFunction;
 		TWeakObjectPtr<UFunction> NotifyFunction;
 
 		template<typename ValueType>
 		ValueType* GetPropertyAddress() const
 		{
-			return PropertyAddress.GetPropertyAddress<ValueType>();
+			return ResolvedProperty.GetPropertyAddress<ValueType>();
 		}
 
-		FPropertyAndFunction()
-			: PropertyAddress()
+		FResolvedPropertyAndFunction()
+			: ResolvedProperty()
 			, SetterFunction( nullptr )
 			, NotifyFunction( nullptr )
 		{}
 	};
 
 	template <typename ValueType>
-	static bool ResolvePropertyValue(const FPropertyAddress& Address, ValueType& OutValue)
+	static bool TryGetPropertyValue(const FResolvedProperty& ResolvedProperty, ValueType& OutValue)
 	{
-		if (const ValueType* Value = Address.GetPropertyAddress<ValueType>())
+		if (const ValueType* Value = ResolvedProperty.GetPropertyAddress<ValueType>())
 		{
 			OutValue = *Value;
 			return true;
@@ -527,29 +630,22 @@ private:
 		return false;
 	}
 
-	static MOVIESCENE_API FPropertyAddress FindPropertyAddressRecursive(void* BasePointer, UStruct* InStruct, TArray<FString>& InPropertyNames, uint32 Index);
-	static MOVIESCENE_API FPropertyAddress FindPropertyAddress(const UObject& Object, const FString& InPropertyPath);
+	static MOVIESCENE_API FResolvedProperty ResolvePropertyRecursive(FTrackInstancePropertyBindings& Bindings, void* BasePointer, UStruct* InStruct, TArray<FString>& InPropertyNames, uint32 Index);
+	static MOVIESCENE_API FResolvedProperty ResolveProperty(FTrackInstancePropertyBindings& Bindings, const UObject& Object);
 
-	static MOVIESCENE_API FProperty* FindPropertyRecursive(UStruct* InStruct, TArray<FString>& InPropertyNames, uint32 Index);
+	static MOVIESCENE_API void FindProperty(FTrackInstancePropertyBindings& Bindings, void* BasePointer, UStruct* InStruct, const FString& InPropertyName, FResolvedProperty& OutResolvedProperty, bool bAllowCustomHandlers);
+	static MOVIESCENE_API FResolvedProperty FindPropertyAndArrayIndex(FTrackInstancePropertyBindings& Bindings, void* BasePointer, UStruct* InStruct, const FString& PropertyName, bool bAllowCustomHandlers);
 
-	/** Find or add the FPropertyAndFunction for the specified object */
-	FPropertyAndFunction FindOrAdd(const UObject& InObject)
-	{
-		FObjectKey ObjectKey(&InObject);
-
-		const FPropertyAndFunction* PropAndFunction = RuntimeObjectToFunctionMap.Find(ObjectKey);
-		if (PropAndFunction && (PropAndFunction->SetterFunction.IsValid() || PropAndFunction->PropertyAddress.Property.Get()))
-		{
-			return *PropAndFunction;
-		}
-
-		CacheBinding(InObject);
-		return RuntimeObjectToFunctionMap.FindRef(ObjectKey);
-	}
+	/** Find or add the FResolvedPropertyAndFunction for the specified object */
+	MOVIESCENE_API FResolvedPropertyAndFunction FindOrAdd(const UObject& InObject);
 
 private:
+
 	/** Mapping of objects to bound functions that will be called to update data on the track */
-	TMap< FObjectKey, FPropertyAndFunction > RuntimeObjectToFunctionMap;
+	TMap< FObjectKey, FResolvedPropertyAndFunction > RuntimeObjectToFunctionMap;
+
+	/** Mapping of object classes to custom handlers. */
+	TMap< const UClass*, TSharedPtr<ITrackInstanceCustomPropertyBindingHandler> > ObjectClassToCustomHandlerMap;
 
 	/** Path to the property we are bound to */
 	FString PropertyPath;
@@ -563,17 +659,19 @@ private:
 	/** Actual name of the property we are bound to */
 	FName PropertyName;
 
+	/** Whether custom handlers are allowed to be created and used. */
+	bool bAllowCustomHandlers = true;
 };
 
 /** Explicit specializations for bools */
 template<> MOVIESCENE_API void FTrackInstancePropertyBindings::CallFunction<bool>(UObject& InRuntimeObject, TCallTraits<bool>::ParamType PropertyValue);
-template<> MOVIESCENE_API bool FTrackInstancePropertyBindings::ResolvePropertyValue<bool>(const FPropertyAddress& Address, bool& OutValue);
+template<> MOVIESCENE_API bool FTrackInstancePropertyBindings::TryGetPropertyValue<bool>(const FResolvedProperty& ResolvedProperty, bool& OutValue);
 template<> MOVIESCENE_API void FTrackInstancePropertyBindings::SetCurrentValue<bool>(UObject& Object, TCallTraits<bool>::ParamType InValue);
 
+/** Explicit specializations for object pointers */
 template<> MOVIESCENE_API void FTrackInstancePropertyBindings::CallFunction<UObject*>(UObject& InRuntimeObject, UObject* PropertyValue);
-template<> MOVIESCENE_API bool FTrackInstancePropertyBindings::ResolvePropertyValue<UObject*>(const FPropertyAddress& Address, UObject*& OutValue);
-template<> MOVIESCENE_API void FTrackInstancePropertyBindings::SetCurrentValue<UObject*>(UObject& InRuntimeObject, UObject* InValue);
-
+template<> MOVIESCENE_API bool FTrackInstancePropertyBindings::TryGetPropertyValue<UObject*>(const FResolvedProperty& ResolvedProperty, UObject*& OutValue);
+template<> MOVIESCENE_API void FTrackInstancePropertyBindings::SetCurrentValue<UObject*>(UObject& Object, UObject* InValue);
 
 template<typename T>
 void FTrackInstancePropertyBindings::InvokeSetterFunction(UObject* InRuntimeObject, UFunction* Setter, T&& InPropertyValue)
@@ -623,3 +721,4 @@ void FTrackInstancePropertyBindings::InvokeSetterFunction(UObject* InRuntimeObje
 	// Now we have the parameters set up correctly, call the function
 	InRuntimeObject->ProcessEvent(Setter, Params);
 }
+

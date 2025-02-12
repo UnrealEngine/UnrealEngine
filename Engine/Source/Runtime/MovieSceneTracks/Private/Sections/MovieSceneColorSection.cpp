@@ -49,20 +49,20 @@ struct FColorSectionEditorData
 	{
 		const FName SlateColorName("SlateColor");
 	
-		FStructProperty* ColorStructProperty = CastField<FStructProperty>(Bindings.GetProperty(InObject));
-		if (ColorStructProperty != nullptr)
+		const UStruct* ColorStruct = Bindings.GetPropertyStruct(InObject);
+		if (ColorStruct != nullptr)
 		{
-			if (ColorStructProperty->Struct->GetFName() == SlateColorName)
+			if (ColorStruct->GetFName() == SlateColorName)
 			{
 				return Bindings.GetCurrentValue<FSlateColor>(InObject).GetSpecifiedColor();
 			}
 	
-			if (ColorStructProperty->Struct->GetFName() == NAME_LinearColor)
+			if (ColorStruct->GetFName() == NAME_LinearColor)
 			{
 				return Bindings.GetCurrentValue<FLinearColor>(InObject);
 			}
 	
-			if (ColorStructProperty->Struct->GetFName() == NAME_Color)
+			if (ColorStruct->GetFName() == NAME_Color)
 			{
 				return Bindings.GetCurrentValue<FColor>(InObject);
 			}

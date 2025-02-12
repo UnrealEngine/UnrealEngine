@@ -35,9 +35,9 @@ struct FRotatorSectionEditorData
 
 	static FRotator GetPropertyValue(const UObject& InObject, FTrackInstancePropertyBindings& InBindings)
 	{
-		if (const FStructProperty* RotatorStructProperty = CastField<FStructProperty>(InBindings.GetProperty(InObject)))
+		if (const UStruct* RotatorStruct = InBindings.GetPropertyStruct(InObject))
 		{
-			if (RotatorStructProperty->Struct->GetFName() == NAME_Rotator)
+			if (RotatorStruct->GetFName() == NAME_Rotator)
 			{
 				return InBindings.GetCurrentValue<FRotator>(InObject);
 			}
