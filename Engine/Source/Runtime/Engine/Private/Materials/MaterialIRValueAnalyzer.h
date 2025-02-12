@@ -15,18 +15,31 @@
 #include "Materials/MaterialInsights.h"
 #include "Engine/Texture.h"
 
-namespace MIR = UE::MIR;
-
-struct FAnalysisData
+struct FMaterialIRValueAnalyzer
 {
-	UMaterial* Material;
-	FMaterialIRModule* Module;
-	FMaterialInsights* Insights; // Optional
-	FMaterialCompilationOutput* CompilationOutput;
-	TMap<UE::Shader::FValue, uint32> UniformDefaultValueOffsets;
+	//
+	void Setup(UMaterial* InMaterial, FMaterialIRModule* InModule, FMaterialCompilationOutput* InCompilationOutput, FMaterialInsights* InInsights = nullptr);
+		
+	//
+	void Analyze(MIR::FValue* Value);
+
+	//
+	UMaterial* Material{};
+	
+	//
+	FMaterialIRModule* Module{};
+	
+	//
+	FMaterialCompilationOutput* CompilationOutput{};
+		
+	//
+	TMap<UE::Shader::FValue, uint32> UniformDefaultValueOffsets{};
+		
+	//
 	TArray<uint32, TInlineAllocator<8>> FreeOffsetsPerNumComponents[3];
+		
+	//
+	FMaterialInsights* Insights{}; // Optional
 };
 
-void AnalyzeValue(FAnalysisData& Data, MIR::FValue* Value);
-	
 #endif // #if WITH_EDITOR

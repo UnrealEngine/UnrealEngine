@@ -6,7 +6,7 @@
 
 #if WITH_EDITOR
 
-namespace UE::MIR
+namespace MIR
 {
 
 const TCHAR* ValueKindToString(EValueKind Kind)
@@ -502,6 +502,6 @@ const TCHAR* OperatorToString(EOperator Op)
 	return TEXT("???");
 }
 
-} // namespace UE::MIR
+} // namespace MIR
 
 #endif // #if WITH_EDITOR

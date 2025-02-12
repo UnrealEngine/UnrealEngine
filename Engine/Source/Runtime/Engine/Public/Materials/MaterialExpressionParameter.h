@@ -59,7 +59,7 @@ class UMaterialExpressionParameter : public UMaterialExpression
 		return true;
 	}
 
-	virtual void Build(UE::MIR::FEmitter& Emitter) override;
+	virtual void Build(MIR::FEmitter& Emitter) override;
 #endif
 	//~ End UMaterialExpression Interface
 

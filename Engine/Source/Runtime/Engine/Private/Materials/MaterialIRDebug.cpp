@@ -18,7 +18,7 @@ static TAutoConsoleVariable<bool> CVarDumpMaterialIRUseGraph_EnableNext(
 	TEXT("Whether the Material Module IR 'Uses' graph should also display 'Instruction Next' edges."),
 	ECVF_RenderThreadSafe);
 
-namespace UE::MIR
+namespace MIR
 {
 
 static void DumpValueInfo(const FValue* Value, FString& Out)
@@ -424,6 +424,6 @@ void DebugDumpIR(FStringView MaterialName, const FMaterialIRModule& Module)
 	FFileHelper::SaveStringToFile(State.Out, *FilePath);
 }
 
-} // namespace UE::MIR
+} // namespace MIR
 
 #endif // #if WITH_EDITOR

@@ -9,7 +9,7 @@
 
 #define UE_MIR_CHECKPOINT() if (Emitter.IsInvalid()) return
 
-namespace UE::MIR {
+namespace MIR {
 
 enum class EVectorComponent : uint8_t
 {
@@ -207,6 +207,6 @@ private:
 };
 
 
-} // namespace UE::MIR
+} // namespace MIR
 
 #endif // #if WITH_EDITOR

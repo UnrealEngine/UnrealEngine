@@ -13,7 +13,7 @@ TArrayView<T> MakeTemporaryArray(FMemMark&, int Count)
 	return { Ptr, Count };
 }
 
-namespace UE::MIR::Internal {
+namespace MIR::Internal {
 
 //
 bool IsMaterialPropertyShared(EMaterialProperty InProperty);
@@ -51,7 +51,7 @@ bool Find(const TMap<TKey, TValue>& Map, const TKey& Key, TValue& OutValue)
 	return false;
 }
 
-} // namespace UE::MIR::Internal
+} // namespace MIR::Internal
 
 #endif // #if WITH_EDITOR
 

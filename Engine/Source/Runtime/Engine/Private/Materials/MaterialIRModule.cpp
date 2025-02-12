@@ -6,8 +6,6 @@
 
 #if WITH_EDITOR
 
-namespace MIR = UE::MIR;
-
 FMaterialIRModule::FMaterialIRModule()
 {
 	RootBlock = new MIR::FBlock;

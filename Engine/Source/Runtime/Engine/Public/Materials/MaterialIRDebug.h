@@ -5,7 +5,7 @@
 
 #if WITH_EDITOR
 
-namespace UE::MIR
+namespace MIR
 {
 
 // Dumps a Graphviz Dot file to "{ProjectLogDir}/MaterialIRDumpUseGraph.dot" containing the
@@ -17,6 +17,6 @@ void DebugDumpIRUseGraph(const FMaterialIRModule& Module);
 // Dumps the module to a human readable file in "{ProjectLogDir}/MaterialIRDump.txt"
 void DebugDumpIR(FStringView MaterialName, const FMaterialIRModule& Module);
 
-} // namespace UE::MIR
+} // namespace MIR
 
 #endif // #if WITH_EDITOR

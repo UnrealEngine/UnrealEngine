@@ -8,7 +8,7 @@
 
 #if WITH_EDITOR
 
-namespace UE::MIR::Internal {
+namespace MIR::Internal {
 
 bool IsMaterialPropertyShared(EMaterialProperty InProperty)
 {
@@ -121,6 +121,6 @@ uint32 HashBytes(const char* Ptr, uint32 Size)
 	return Hash;
 }
 
-} // namespace UE::MIR::Internal
+} // namespace MIR::Internal
 
 #endif

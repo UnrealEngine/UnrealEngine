@@ -35,7 +35,7 @@ namespace UE::Shader
 
 namespace ERHIFeatureLevel { enum Type : int; }
 
-namespace UE::MIR
+namespace MIR
 {
 
 /* Types*/

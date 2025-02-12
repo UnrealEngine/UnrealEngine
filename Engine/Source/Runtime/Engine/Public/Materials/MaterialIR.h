@@ -6,7 +6,7 @@
 
 #if WITH_EDITOR
 
-namespace UE::MIR {
+namespace MIR {
 
 enum EValueKind
 {
@@ -478,5 +478,5 @@ bool IsAnyNonNullAPoison(const FValue* Head, TTail... Tail)
 	}
 }
 
-} // namespace UE::MIR
+} // namespace MIR
 #endif

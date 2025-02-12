@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Runtime/Engine/Private/Materials/MaterialIRModuleBuilderAnalysis.h"
+#include "Runtime/Engine/Private/Materials/MaterialIRValueAnalyzer.h"
 
 #if WITH_EDITOR
 
@@ -15,46 +15,44 @@
 #include "Engine/Texture.h"
 #include "Materials/Material.h"
 
-namespace MIR = UE::MIR;
-
-void AnalyzeExternalInput(FAnalysisData& Data, MIR::FExternalInput* ExternalInput)
+static void AnalyzeExternalInput(FMaterialIRValueAnalyzer& Analyzer, MIR::FExternalInput* ExternalInput)
 {
-	 Data.Module->GetStatistics().ExternalInputUsedMask[SF_Vertex][(int)ExternalInput->Id] = true;
-	 Data.Module->GetStatistics().ExternalInputUsedMask[SF_Pixel][(int)ExternalInput->Id] = true;
+	 Analyzer.Module->GetStatistics().ExternalInputUsedMask[SF_Vertex][(int)ExternalInput->Id] = true;
+	 Analyzer.Module->GetStatistics().ExternalInputUsedMask[SF_Pixel][(int)ExternalInput->Id] = true;
 }
 
-void AnalyzeTextureObject(FAnalysisData& Data, MIR::FTextureObject* TextureObject)
+static void AnalyzeTextureObject(FMaterialIRValueAnalyzer& Analyzer, MIR::FTextureObject* TextureObject)
 {
 	EMaterialTextureParameterType ParamType = MIR::Internal::TextureMaterialValueTypeToParameterType(TextureObject->Texture->GetMaterialType());
 
 	FMaterialTextureParameterInfo ParamInfo {
 		.ParameterInfo = { "", EMaterialParameterAssociation::GlobalParameter, INDEX_NONE },
-		.TextureIndex = Data.Material->GetReferencedTextures().Find(TextureObject->Texture),
+		.TextureIndex = Analyzer.Material->GetReferencedTextures().Find(TextureObject->Texture),
 		.SamplerSource = SSM_FromTextureAsset, // TODO - Is this needed?
 	};
 			
 	check(ParamInfo.TextureIndex != INDEX_NONE);
 
-	TextureObject->Analysis_UniformParameterIndex = Data.CompilationOutput->UniformExpressionSet.FindOrAddTextureParameter(ParamType, ParamInfo);
+	TextureObject->Analysis_UniformParameterIndex = Analyzer.CompilationOutput->UniformExpressionSet.FindOrAddTextureParameter(ParamType, ParamInfo);
 }
 
-static void AnalyzeTextureUniformParameter(FAnalysisData& Data, MIR::FUniformParameter* Parameter)
+static void AnalyzeTextureUniformParameter(FMaterialIRValueAnalyzer& Analyzer, MIR::FUniformParameter* Parameter)
 {
 	EMaterialTextureParameterType ParamType = MIR::Internal::TextureMaterialValueTypeToParameterType(Parameter->Metadata.Value.Texture->GetMaterialType());
 	
 	FMaterialTextureParameterInfo ParamInfo {
 		.ParameterInfo = Parameter->Info,
-		.TextureIndex = Data.Material->GetReferencedTextures().Find(Parameter->Metadata.Value.Texture),
+		.TextureIndex = Analyzer.Material->GetReferencedTextures().Find(Parameter->Metadata.Value.Texture),
 		.SamplerSource = SSM_FromTextureAsset, // TODO - Is this needed?
 		.VirtualTextureLayerIndex = 0xff,
 	};
 	
-	Parameter->Analysis_UniformParameterIndex = Data.CompilationOutput->UniformExpressionSet.FindOrAddTextureParameter(ParamType, ParamInfo);
+	Parameter->Analysis_UniformParameterIndex = Analyzer.CompilationOutput->UniformExpressionSet.FindOrAddTextureParameter(ParamType, ParamInfo);
 }
 
-static void AnalyzePrimitiveUniformParameter(FAnalysisData& Data, MIR::FUniformParameter* Parameter)
+static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer, MIR::FUniformParameter* Parameter)
 {
-	FUniformExpressionSet& UniformExpressionSet = Data.CompilationOutput->UniformExpressionSet;
+	FUniformExpressionSet& UniformExpressionSet = Analyzer.CompilationOutput->UniformExpressionSet;
 
 	UE::Shader::FValue DefaultValue;
 	switch (Parameter->Metadata.Value.Type)
@@ -67,10 +65,10 @@ static void AnalyzePrimitiveUniformParameter(FAnalysisData& Data, MIR::FUniformP
 	// TODO: GetParameterOverrideValueForCurrentFunction?
 
 	uint32 DefaultValueOffset;
-	if (!MIR::Internal::Find(Data.UniformDefaultValueOffsets, DefaultValue, DefaultValueOffset))
+	if (!MIR::Internal::Find(Analyzer.UniformDefaultValueOffsets, DefaultValue, DefaultValueOffset))
 	{
 		DefaultValueOffset = UniformExpressionSet.AddDefaultParameterValue(DefaultValue);
-		Data.UniformDefaultValueOffsets.Add(DefaultValue, DefaultValueOffset);
+		Analyzer.UniformDefaultValueOffsets.Add(DefaultValue, DefaultValueOffset);
 	}
 
 	Parameter->Analysis_UniformParameterIndex = UniformExpressionSet.FindOrAddNumericParameter(Parameter->Metadata.Value.Type, Parameter->Info, DefaultValueOffset);
@@ -91,7 +89,7 @@ static void AnalyzePrimitiveUniformParameter(FAnalysisData& Data, MIR::FUniformP
 
 	for (UsedNumComponents = NumComponents; UsedNumComponents < 4; ++UsedNumComponents)
 	{
-		auto& FreeOffsetsForCurrentNumComponents = Data.FreeOffsetsPerNumComponents[UsedNumComponents - 1];
+		auto& FreeOffsetsForCurrentNumComponents = Analyzer.FreeOffsetsPerNumComponents[UsedNumComponents - 1];
 
 		// If there are no available slots at this nubmer of components, try with a larger one
 		if (FreeOffsetsForCurrentNumComponents.IsEmpty()) {
@@ -117,13 +115,13 @@ static void AnalyzePrimitiveUniformParameter(FAnalysisData& Data, MIR::FUniformP
 	int NumComponentsLeft = UsedNumComponents - NumComponents;
 	if (NumComponentsLeft > 0) {
 		int LeftOverOffset = ParameterUniformBufferOffset + NumComponents * 4;
-		Data.FreeOffsetsPerNumComponents[NumComponentsLeft - 1].Push(LeftOverOffset);
+		Analyzer.FreeOffsetsPerNumComponents[NumComponentsLeft - 1].Push(LeftOverOffset);
 	}
 
 	// Add the parameter evaluation to the uniform data
 	UniformExpressionSet.AddNumericParameterEvaluation(Parameter->Analysis_UniformParameterIndex, ParameterUniformBufferOffset);
 
-	if (Data.Insights)
+	if (Analyzer.Insights)
 	{
 		// Push information about this parameter allocation to the insights.
 		// ParameterUniformBufferOffset is the byte offset of where the parameter will be inside
@@ -151,29 +149,37 @@ static void AnalyzePrimitiveUniformParameter(FAnalysisData& Data, MIR::FUniformP
 			default: UE_MIR_UNREACHABLE();
 		}
 
-		Data.Insights->UniformParameterAllocationInsights.Push(ParamInsight);
+		Analyzer.Insights->UniformParameterAllocationInsights.Push(ParamInsight);
 	}
 }
 
-void AnalyzeUniformParameter(FAnalysisData& Data, MIR::FUniformParameter* Parameter)
+static void AnalyzeUniformParameter(FMaterialIRValueAnalyzer& Analyzer, MIR::FUniformParameter* Parameter)
 {
 	if (Parameter->Type->IsObjectOfKind(MIR::ObjectKind_Texture2D))
 	{
-		AnalyzeTextureUniformParameter(Data, Parameter);
+		AnalyzeTextureUniformParameter(Analyzer, Parameter);
 	}
 	else
 	{
 		check(Parameter->Type->AsPrimitive());
-		AnalyzePrimitiveUniformParameter(Data, Parameter);
+		AnalyzePrimitiveUniformParameter(Analyzer, Parameter);
 	}
 }
 
-void AnalyzeValue(FAnalysisData& Data, MIR::FValue* Value)
+void FMaterialIRValueAnalyzer::Setup(UMaterial* InMaterial, FMaterialIRModule* InModule, FMaterialCompilationOutput* InCompilationOutput, FMaterialInsights* InInsights)
+{
+	Material = InMaterial;
+	Module = InModule;
+	CompilationOutput = InCompilationOutput;
+	Insights = InInsights;
+}
+
+void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 {
 	#define EXPAND_CASE(ValueType) \
 	case MIR::VK_##ValueType: \
 	{ \
-		Analyze##ValueType(Data, static_cast<MIR::F##ValueType*>(Value)); \
+		Analyze##ValueType(*this, static_cast<MIR::F##ValueType*>(Value)); \
 		break; \
 	}
 

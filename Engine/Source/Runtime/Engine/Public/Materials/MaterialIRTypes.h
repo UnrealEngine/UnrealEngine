@@ -8,7 +8,7 @@
 
 #if WITH_EDITOR
 
-namespace UE::MIR
+namespace MIR
 {
 
 enum ETypeKind
@@ -146,6 +146,6 @@ struct FObjectType : FType
 	static FTypePtr GetTexture2D();
 };
 
-} // namespace UE::MIR
+} // namespace MIR
 
 #endif // #if WITH_EDITOR

@@ -20,8 +20,6 @@
 
 #if WITH_EDITOR
 
-namespace MIR = UE::MIR;
-
 enum ENoOp { NoOp };
 enum ENewLine { NewLine };
 enum EEndOfStatement { EndOfStatement };

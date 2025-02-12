@@ -4,7 +4,7 @@
 
 #if WITH_EDITOR
 
-#include "Materials/MaterialIRModuleBuilderAnalysis.h"
+#include "Materials/MaterialIRValueAnalyzer.h"
 #include "Materials/MaterialIRModule.h"
 #include "Materials/MaterialIRDebug.h"
 #include "Materials/MaterialIR.h"
@@ -22,8 +22,6 @@
 #include "Materials/MaterialInsights.h"
 #include "Engine/Texture.h"
 
-namespace MIR = UE::MIR;
-
 static TAutoConsoleVariable<int32> CVarMaterialIRDebugDumpLevel(
 	TEXT("r.Material.Translator.DebugDump"),
 	0,
@@ -38,8 +36,8 @@ struct FAnalysisContext
 	UMaterialExpressionMaterialFunctionCall* Call{};
 	TSet<UMaterialExpression*> BuiltExpressions{};
 	TArray<UMaterialExpression*> ExpressionStack{};
-	TMap<const FExpressionInput*, UE::MIR::FValue*> InputValues;
-	TMap<const FExpressionOutput*, UE::MIR::FValue*> OutputValues;
+	TMap<const FExpressionInput*, MIR::FValue*> InputValues;
+	TMap<const FExpressionOutput*, MIR::FValue*> OutputValues;
 
 	MIR::FValue* GetInputValue(const FExpressionInput* Input)
 	{
@@ -71,7 +69,7 @@ struct FMaterialIRModuleBuilderImpl
 	MIR::FEmitter* Emitter;
 	TArray<FAnalysisContext> AnalysisContextStack;
 	TArray<MIR::FInstruction*> InstructionStack{};
-	FAnalysisData AnalysisData;
+	FMaterialIRValueAnalyzer ValueAnalyzer;
 
 	void Step_Initialize()
 	{
@@ -86,7 +84,7 @@ struct FMaterialIRModuleBuilderImpl
 	{
 		// Prepare the array of FSetMaterialOutputInstr outputs from the material attributes inputs.
 		FMaterialInputDescription Input;
-		for (int32 Index = 0; UE::MIR::Internal::NextMaterialAttributeInput(Builder->Material, Index, Input); ++Index)
+		for (int32 Index = 0; MIR::Internal::NextMaterialAttributeInput(Builder->Material, Index, Input); ++Index)
 		{
 			EMaterialProperty Property = (EMaterialProperty)Index;
 
@@ -98,7 +96,7 @@ struct FMaterialIRModuleBuilderImpl
 			}
 			else if (!Input.Input->IsConnected())
 			{
-				Output->Arg = UE::MIR::Internal::CreateMaterialAttributeDefaultValue(*Emitter, Builder->Material, Property);
+				Output->Arg = MIR::Internal::CreateMaterialAttributeDefaultValue(*Emitter, Builder->Material, Property);
 			}
 			else
 			{
@@ -354,7 +352,7 @@ struct FMaterialIRModuleBuilderImpl
 						check(UseValue->GetUses().Num() == 0);
 
 						UseValue->SetFlags(MIR::VF_Analyzed);
-						AnalyzeValue(AnalysisData, UseValue);
+						ValueAnalyzer.Analyze(UseValue);
 					}
 					continue;
 				}
@@ -381,7 +379,7 @@ struct FMaterialIRModuleBuilderImpl
 			}
 
 			Instr->SetFlags(MIR::VF_Analyzed);
-			AnalyzeValue(AnalysisData, Instr);
+			ValueAnalyzer.Analyze(Instr);
 		}
 	}
 
@@ -522,10 +520,7 @@ bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
 
 	// Setup the Builder implementation
 	Impl.Emitter = &Emitter;
-	Impl.AnalysisData.Material = Material;
-	Impl.AnalysisData.Module = TargetModule;
-	Impl.AnalysisData.Insights = TargetInsights;
-	Impl.AnalysisData.CompilationOutput = &TargetModule->CompilationOutput;
+	Impl.ValueAnalyzer.Setup(Material, TargetModule, &TargetModule->CompilationOutput, TargetInsights);
 	
 	Impl.Step_Initialize();
 	Impl.Step_GenerateOutputInstructions();
@@ -544,14 +539,14 @@ bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
 	// Dump debugging information if requested 
 	switch (CVarMaterialIRDebugDumpLevel.GetValueOnGameThread())
 	{
-		case 2: UE::MIR::DebugDumpIRUseGraph(*TargetModule); // fallthrough
-		case 1: UE::MIR::DebugDumpIR(Material->GetFullName(), *TargetModule); // fallthrough
+		case 2: MIR::DebugDumpIRUseGraph(*TargetModule); // fallthrough
+		case 1: MIR::DebugDumpIR(Material->GetFullName(), *TargetModule); // fallthrough
 	}
 
 	return true;
 }
 
-namespace UE::MIR::Internal {
+namespace MIR::Internal {
 
 FValue* GetInputValue(FMaterialIRModuleBuilderImpl* Builder, const FExpressionInput* Input)
 {
@@ -568,6 +563,6 @@ void SetOutputValue(FMaterialIRModuleBuilderImpl* Builder, const FExpressionOutp
 	Builder->AnalysisContextStack.Last().SetOutputValue(Output, Value);
 }
 
-} // namespace UE::MIR::Internal
+} // namespace MIR::Internal
 
 #endif // #if WITH_EDITOR

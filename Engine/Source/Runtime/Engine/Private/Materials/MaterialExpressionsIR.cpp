@@ -240,8 +240,6 @@
 
 #include "Materials/MaterialIREmitter.h"
 
-namespace MIR = UE::MIR;
-
 /* Constants */
 
 void UMaterialExpression::Build(MIR::FEmitter& Emitter)
@@ -489,27 +487,27 @@ static void BuildUnaryArithmeticOperatorFromInput(
 
 // TODO: Add the missing expressions
 
-void UMaterialExpressionAbs::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionAbs::Build(MIR::FEmitter& Emitter)
 {
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Abs, &Input);
 }
 
-void UMaterialExpressionCeil::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionCeil::Build(MIR::FEmitter& Emitter)
 {
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Ceil, &Input);
 }
 
-void UMaterialExpressionFloor::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionFloor::Build(MIR::FEmitter& Emitter)
 {
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Floor, &Input);
 }
 
-void UMaterialExpressionFrac::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionFrac::Build(MIR::FEmitter& Emitter)
 {
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Frac, &Input);
 }
 
-void UMaterialExpressionLength::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionLength::Build(MIR::FEmitter& Emitter)
 {
 	MIR::FValue* Value = Emitter.Input(&Input);
 	UE_MIR_CHECKPOINT();
@@ -517,77 +515,77 @@ void UMaterialExpressionLength::Build(UE::MIR::FEmitter& Emitter)
 	BuildUnaryArithmeticOperatorFromValue(Emitter, MIR::UO_Length, Value);
 }
 
-void UMaterialExpressionRound::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionRound::Build(MIR::FEmitter& Emitter)
 {
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Round, &Input);
 }
 
-void UMaterialExpressionExponential::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionExponential::Build(MIR::FEmitter& Emitter)
 {
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Exponential, &Input);
 }
 
-void UMaterialExpressionExponential2::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionExponential2::Build(MIR::FEmitter& Emitter)
 {
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Exponential2, &Input);
 }
 
-void UMaterialExpressionLogarithm::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionLogarithm::Build(MIR::FEmitter& Emitter)
 {
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Logarithm, &Input);
 }
 
-void UMaterialExpressionLogarithm2::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionLogarithm2::Build(MIR::FEmitter& Emitter)
 {
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Logarithm2, &X);
 }
 
-void UMaterialExpressionLogarithm10::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionLogarithm10::Build(MIR::FEmitter& Emitter)
 {
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Logarithm10, &X);
 }
 
-void UMaterialExpressionTruncate::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionTruncate::Build(MIR::FEmitter& Emitter)
 {
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Truncate, &Input);
 }
 
-void UMaterialExpressionArccosine::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionArccosine::Build(MIR::FEmitter& Emitter)
 {
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_ACos, &Input);
 }
 
-void UMaterialExpressionArcsine::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionArcsine::Build(MIR::FEmitter& Emitter)
 {
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_ASin, &Input);
 }
 
-void UMaterialExpressionArctangent::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionArctangent::Build(MIR::FEmitter& Emitter)
 {
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_ATan, &Input);
 }
 
-void UMaterialExpressionCosine::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionCosine::Build(MIR::FEmitter& Emitter)
 {
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Cos, &Input);
 }
 
-void UMaterialExpressionSine::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionSine::Build(MIR::FEmitter& Emitter)
 {
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Sin, &Input);
 }
 
-void UMaterialExpressionSaturate::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionSaturate::Build(MIR::FEmitter& Emitter)
 {
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Saturate, &Input);
 }
 
-void UMaterialExpressionSquareRoot::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionSquareRoot::Build(MIR::FEmitter& Emitter)
 {
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Sqrt, &Input);
 }
 
-void UMaterialExpressionTangent::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionTangent::Build(MIR::FEmitter& Emitter)
 {
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Tan, &Input);
 }
@@ -644,7 +642,7 @@ void UMaterialExpressionAdd::Build(MIR::FEmitter& Emitter)
 	BuildBinaryOperatorFromInputWithDefault(Emitter, MIR::BO_Add, &A, ConstA, &B, ConstB);
 }
 
-void UMaterialExpressionDesaturation::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionDesaturation::Build(MIR::FEmitter& Emitter)
 {
 	MIR::FValue* ColorValue = Emitter.Input(&Input);
 	UE_MIR_CHECKPOINT();
@@ -712,12 +710,12 @@ void UMaterialExpressionMin::Build(MIR::FEmitter& Emitter)
 	BuildBinaryOperatorFromInputWithDefault(Emitter, MIR::BO_Min, &A, ConstA, &B, ConstB);
 }
 
-void UMaterialExpressionDotProduct::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionDotProduct::Build(MIR::FEmitter& Emitter)
 {
 	BuildBinaryOperatorFromInput(Emitter, MIR::BO_Dot, &A, &B);
 }
 
-void UMaterialExpressionCrossProduct::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionCrossProduct::Build(MIR::FEmitter& Emitter)
 {
 	BuildBinaryOperatorFromInput(Emitter, MIR::BO_Cross, &A, &B);
 }
@@ -811,12 +809,12 @@ void UMaterialExpressionIf::Build(MIR::FEmitter& Emitter)
 	Emitter.Output(0, OutputValue);
 }
 
-void UMaterialExpressionTextureObject::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionTextureObject::Build(MIR::FEmitter& Emitter)
 {
 	Emitter.Output(0, Emitter.EmitTextureObject(Texture, SamplerType));
 }
 
-static void BuildTextureSampleExpression(MIR::FValue* Texture, UMaterialExpressionTextureSample* Expr, UE::MIR::FEmitter& Emitter)
+static void BuildTextureSampleExpression(MIR::FValue* Texture, UMaterialExpressionTextureSample* Expr, MIR::FEmitter& Emitter)
 {
 	MIR::FValue* TexCoords = Emitter.TryInput(&Expr->Coordinates);
 	if (!TexCoords)
@@ -833,7 +831,7 @@ static void BuildTextureSampleExpression(MIR::FValue* Texture, UMaterialExpressi
 	Emitter.Output(5, OutputValue); 
 }
 
-void UMaterialExpressionTextureSample::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionTextureSample::Build(MIR::FEmitter& Emitter)
 {
 	MIR::FValue* TextureValue = Emitter.TryInput(&TextureObject);
 	if (TextureValue)
@@ -862,7 +860,7 @@ void UMaterialExpressionTextureSample::Build(UE::MIR::FEmitter& Emitter)
 	BuildTextureSampleExpression(TextureValue, this, Emitter);
 }
 
-static MIR::FValue* BuildTextureObjectParameter(UE::MIR::FEmitter& Emitter, UMaterialExpressionTextureSampleParameter* Expr)
+static MIR::FValue* BuildTextureObjectParameter(MIR::FEmitter& Emitter, UMaterialExpressionTextureSampleParameter* Expr)
 {
 	FMaterialParameterMetadata Param;
 	if (!Expr->GetParameterValue(Param))
@@ -881,21 +879,21 @@ static MIR::FValue* BuildTextureObjectParameter(UE::MIR::FEmitter& Emitter, UMat
 	return ParameterValue;
 }
 
-void UMaterialExpressionTextureSampleParameter::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionTextureSampleParameter::Build(MIR::FEmitter& Emitter)
 {
 	MIR::FValue* ParameterValue = BuildTextureObjectParameter(Emitter, this);
 	UE_MIR_CHECKPOINT();
 	BuildTextureSampleExpression(ParameterValue, this, Emitter);
 }
 
-void UMaterialExpressionTextureObjectParameter::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionTextureObjectParameter::Build(MIR::FEmitter& Emitter)
 {
 	MIR::FValue* ParameterValue = BuildTextureObjectParameter(Emitter, this);
 	UE_MIR_CHECKPOINT();
 	Emitter.Output(0, ParameterValue);
 }
 
-void UMaterialExpressionTextureCoordinate::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionTextureCoordinate::Build(MIR::FEmitter& Emitter)
 {
 	if (UnMirrorU || UnMirrorV)
 	{
@@ -910,7 +908,7 @@ void UMaterialExpressionTextureCoordinate::Build(UE::MIR::FEmitter& Emitter)
 	Emitter.Output(GetOutput(0), OutputValue);
 }
 
-void UMaterialExpressionReroute::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionReroute::Build(MIR::FEmitter& Emitter)
 {
 	MIR::FValue* Value = Emitter.Input(&Input);
 	Emitter.Output(0, Value);
@@ -937,7 +935,7 @@ void BuildTernaryArithmeticOperator(
 	Emitter.Output(0, Emitter.EmitOperator(Op, ValueA, ValueB, ValueC));
 }
 
-void UMaterialExpressionClamp::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionClamp::Build(MIR::FEmitter& Emitter)
 {
 	MIR::FValue* InputValue = Emitter.Input(&Input);
 	MIR::FValue* MinValue = Emitter.DefaultInputToFloatScalar(&Min, MinDefault).Input(&Min);
@@ -960,12 +958,12 @@ void UMaterialExpressionClamp::Build(UE::MIR::FEmitter& Emitter)
 	Emitter.Output(0, OutputValue);
 }
 
-void UMaterialExpressionLinearInterpolate::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionLinearInterpolate::Build(MIR::FEmitter& Emitter)
 {
 	BuildTernaryArithmeticOperator(Emitter, MIR::TO_Lerp, &A, ConstA, &B, ConstB, &Alpha, ConstAlpha);
 }
 
-void UMaterialExpressionSmoothStep::Build(UE::MIR::FEmitter& Emitter)
+void UMaterialExpressionSmoothStep::Build(MIR::FEmitter& Emitter)
 {
 	BuildTernaryArithmeticOperator(Emitter, MIR::TO_Smoothstep, &Min, ConstMin, &Max, ConstMax, &Value, ConstValue);
 }

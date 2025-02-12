@@ -12,7 +12,7 @@
 
 #if WITH_EDITOR
 
-namespace UE::MIR
+namespace MIR
 {
 
 const TCHAR* VectorComponentToString(EVectorComponent Component)
@@ -1869,6 +1869,6 @@ uint32 FEmitter::FValueKeyFuncs::GetKeyHash(KeyInitType Key)
 	return Internal::HashBytes((char*)Key, Key->GetSizeInBytes());
 }
 
-} // namespace UE::MIR
+} // namespace MIR
 
 #endif // #if WITH_EDITOR

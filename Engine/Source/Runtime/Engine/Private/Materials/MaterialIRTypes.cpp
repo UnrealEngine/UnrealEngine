@@ -4,7 +4,7 @@
 
 #if WITH_EDITOR
 
-namespace UE::MIR
+namespace MIR
 {
 
 const TCHAR* TypeKindToString(ETypeKind Kind)
@@ -380,6 +380,6 @@ FTypePtr FObjectType::GetTexture2D()
 	return &Instance;
 }
 
-} // namespace UE::MIR
+} // namespace MIR
 
 #endif // #if WITH_EDITOR
