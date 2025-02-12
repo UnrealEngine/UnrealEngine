@@ -25,7 +25,10 @@ FMetaHumanLocalLiveLinkSubject::~FMetaHumanLocalLiveLinkSubject()
 {
 	Stop();
 
-	Thread->WaitForCompletion();
+	if (Thread.IsValid())
+	{
+		Thread->WaitForCompletion();
+	}
 }
 
 void FMetaHumanLocalLiveLinkSubject::Start()

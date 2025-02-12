@@ -19,7 +19,10 @@ void FMetaHumanMediaSamplerLiveLinkSubject::Stop()
 {
 	FMetaHumanLocalLiveLinkSubject::Stop();
 
-	MediaSamplerRunnable.Thread->WaitForCompletion();
+	if (MediaSamplerRunnable.Thread.IsValid())
+	{
+		MediaSamplerRunnable.Thread->WaitForCompletion();
+	}
 }
 
 void FMetaHumanMediaSamplerLiveLinkSubject::FMediaSamplerRunnable::Start(TFunction<void()> InMainFunction)
