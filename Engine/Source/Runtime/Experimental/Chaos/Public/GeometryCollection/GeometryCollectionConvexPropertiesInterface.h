@@ -41,7 +41,7 @@ public :
 		float OverlapRemovalShrinkPercent = 0.0f;
 	};
 
-	CHAOS_API FGeometryCollectionConvexPropertiesInterface(FGeometryCollection* InGeometryCollection);
+	CHAOS_API FGeometryCollectionConvexPropertiesInterface(FManagedArrayCollection* InGeometryCollection);
 
 	CHAOS_API void InitializeInterface() override;
 
