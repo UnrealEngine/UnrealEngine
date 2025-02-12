@@ -9,6 +9,7 @@
 #include "Iris/DataStream/DataStreamDefinitions.h"
 #include "Iris/DataStream/DataStreamManager.h"
 #include "Iris/ReplicationSystem/ChunkedDataStream/ChunkedDataStream.h"
+#include "Iris/ReplicationSystem/ChunkedDataStream/ChunkedDataStreamCommon.h"
 
 #include "Iris/PacketControl/PacketNotification.h"
 #include "Iris/Serialization/NetBitStreamReader.h"
@@ -336,6 +337,9 @@ UE_NET_TEST_FIXTURE(FTestChunkedDataStreamFixture, TestChunkedDataStream_CannotE
 		UE_NET_ASSERT_TRUE(bResult);
 	}
 
+	// Suppress error, since we're intentionally overflowing
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogIrisChunkedDataStream, ELogVerbosity::Fatal);
+
 	// Try to enqueue some data that should not be allowed
 	{
 		TSharedRef<TArray64<uint8>> Payload = MakeShared<TArray64<uint8>>();
@@ -388,6 +392,10 @@ UE_NET_TEST_FIXTURE(FTestChunkedDataStreamFixture, TestChunkedDataStream_ClientW
 		Payload->SetNumZeroed(10000);
 		ServerStream->EnqueuePayload(Payload);
 	}
+
+
+	// Suppress error, since we're intentionally overflowing
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogIrisChunkedDataStream, ELogVerbosity::Fatal);
 
 	// Tick send/receive
 	RoundTrip();
