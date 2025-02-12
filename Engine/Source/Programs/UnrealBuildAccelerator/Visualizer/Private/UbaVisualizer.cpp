@@ -2085,7 +2085,10 @@ namespace uba
 				
 				if (!time && selectedWork.stop != ~0u)
 					time = selectedWork.stop - entry.time;
-				logger.Info(L"%s  %ls (%ls)", (entry.startTime ? L" " : L""), entry.text, TimeToText(time).str);
+				if (entry.count == 1)
+					logger.Info(L"%s  %ls (%ls)", (entry.startTime ? L" " : L""), entry.text, TimeToText(time).str);
+				else
+					logger.Info(L"%s  %ls (%ls %u)", (entry.startTime ? L" " : L""), entry.text, TimeToText(time).str, entry.count);
 			}
 			logger.AddSpace();
 			logger.DrawAtCursor();

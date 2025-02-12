@@ -55,6 +55,7 @@ namespace uba
 			u64 time = 0;
 			u64 startTime = 0;
 			const tchar* text;
+			u32 count = 1;
 		};
 
 		struct WorkRecord

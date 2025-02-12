@@ -1169,9 +1169,36 @@ namespace uba
 			auto findIt = m_activeWorkRecords.find(workIndex);
 			if (findIt == m_activeWorkRecords.end())
 				return false;
+			const tchar* text = out.strings[stringIndex];
 			WorkRecordLocation active = findIt->second;
 			TraceView::WorkRecord& record = out.workTracks[active.track].records[active.index];
-			record.entries.emplace_back(time, startTime, out.strings[stringIndex]); 
+
+			bool handled = false;
+			// Collapse if already exists
+			if (startTime)
+			{
+				for (auto rit=record.entries.rbegin(), rend=record.entries.rend(); rit!=rend; ++rit)
+				{
+					auto& entry = *rit;
+					if (!entry.startTime)
+						break;
+					if (entry.text != text)
+						continue;
+					++entry.count;
+					u64 entryTime = entry.time - entry.startTime;
+					u64 newTime = time - startTime;
+					if (newTime > entryTime)
+					{
+						entry.time = time;
+						entry.startTime = startTime;
+					}
+					handled = true;
+					break;
+				}
+			}
+
+			if (!handled)
+				record.entries.emplace_back(time, startTime, text); 
 			break;
 		}
 		default:
