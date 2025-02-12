@@ -41,8 +41,6 @@ float3 GetWorldNormal(uint2 PixelPos)
 uint CheckerboardMode; // 0: always min, 1: always max, 2: checkerboard
 
 void FirstPersonSelfShadowDownsamplePS(
-	noperspective float4 OutUVAndScreenPos : TEXCOORD0,
-	in FStereoPSInput StereoInput,
 	in float4 SVPos : SV_Position,
 	out float4 OutColor : SV_Target0,
 	out float OutDepth : SV_Depth
@@ -293,8 +291,6 @@ float TraceFirstPersonScreenSpaceShadows(FFirstPersonScreenTracingInputs Inputs,
 }
 
 void FirstPersonSelfShadowTracePS(
-	noperspective float4 UVAndScreenPos : TEXCOORD0,
-	FStereoPSInput StereoInput,
 	float4 SVPos : SV_Position,
 	out float4 OutColor : SV_Target0)
 {
@@ -378,8 +374,6 @@ void AccumulateSample(inout FSampleAccumulator Accumulator, FFirstPersonBlurInpu
 }
 
 void FirstPersonSelfShadowBlurPS(
-	noperspective float4 UVAndScreenPos : TEXCOORD0,
-	FStereoPSInput StereoInput,
 	float4 SVPos : SV_Position,
 	out float4 OutColor : SV_Target0)
 {
@@ -472,8 +466,6 @@ float4 GetDepthWeights(float FullResSceneDepth, float4 DownsampledDeviceZ)
 }
 
 void FirstPersonSelfShadowUpsamplePS(
-	noperspective float4 UVAndScreenPos : TEXCOORD0,
-	FStereoPSInput StereoInput,
 	float4 SVPos : SV_Position,
 	out float4 OutColor : SV_Target0)
 {
