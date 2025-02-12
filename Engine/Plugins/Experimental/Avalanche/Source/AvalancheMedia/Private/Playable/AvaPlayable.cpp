@@ -5,20 +5,37 @@
 #include "AvaSequence.h"
 #include "AvaSequencePlayer.h"
 #include "Broadcast/AvaBroadcast.h"
+#include "Controller/RCCustomControllerUtilities.h"
 #include "Engine/Engine.h"
 #include "Framework/AvaSoftAssetPtr.h"
 #include "IAvaSceneInterface.h"
 #include "IAvaSequenceProvider.h"
 #include "Playable/AvaPlayableGroup.h"
+#include "Playable/AvaPlayableRemoteControl.h"
 #include "Playable/AvaPlayableRemoteControlValues.h"
 #include "Playable/Playables/AvaPlayableLevelStreaming.h"
 #include "Playable/Playables/AvaPlayableRemoteProxy.h"
 #include "Playback/AvaPlaybackUtils.h"
+#include "RCVirtualProperty.h"
 #include "RemoteControlPreset.h"
 
 DEFINE_LOG_CATEGORY(LogAvaPlayable);
 
 #define LOCTEXT_NAMESPACE "AvaPlayable"
+
+// Transition logic and Scene State requires the RC controller values to be updated.
+static TAutoConsoleVariable<bool> CVarUpdateRCControllerValues(
+	TEXT("MotionDesignPlayable.UpdateRCControllerValues"),
+	true,
+	TEXT("Set the controller values without running the behaviors."),
+	ECVF_Default);
+
+// Some "special" controllers, such as texture controller require the behavior to be executed.
+static TAutoConsoleVariable<bool> CVarExecuteSpecialRCControllerBehavior(
+	TEXT("MotionDesignPlayable.ExecuteSpecialRCControllerBehavior"),
+	true,
+	TEXT("Execute the special controller behaviors (such as texture controllers)."),
+	ECVF_Default);
 
 namespace UE::AvaPlayable::Private
 {
@@ -262,10 +279,74 @@ EAvaPlayableCommandResult UAvaPlayable::UpdateRemoteControlCommand(const TShared
 	using namespace UE::AvaPlayable::Private;
 	UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Playable {%s} -> Executing RC Update."), *GetBriefFrameInfo(), *GetPrettyPlayableInfo(this));
 
+	TSet<FGuid> AppliedEntities;
+	
+	// Apply special controllers that don't work just with entity values.
+	const bool bExecuteSpecialControllerBehavior = CVarExecuteSpecialRCControllerBehavior.GetValueOnGameThread();
+	const bool bUpdateControllerValues = CVarUpdateRCControllerValues.GetValueOnGameThread();
+	if (bExecuteSpecialControllerBehavior || bUpdateControllerValues)
+	{
+		TArray<URCVirtualPropertyBase*> Controllers = RemoteControlPreset->GetControllers();
+		for (URCVirtualPropertyBase* Controller : Controllers)
+		{
+			using namespace UE::AvaPlayableRemoteControl;
+			using namespace UE::RCCustomControllers;
+
+			// Texture Controller Require the Bind Behavior to be executed to setup the texture in external mode.
+			if (bExecuteSpecialControllerBehavior &&
+				GetCustomControllerTypeName(Controller) == CustomTextureControllerName)
+			{
+				if (const FAvaPlayableRemoteControlValue* ControllerValue = InRemoteControlValues->GetControllerValue(Controller->Id))
+				{
+					SetValueOfController(Controller, ControllerValue->Value);
+					GetEntitiesControlledByController(RemoteControlPreset, Controller, AppliedEntities);
+				}
+			}
+			else if (bUpdateControllerValues)
+			{
+				if (const FAvaPlayableRemoteControlValue* ControllerValue = InRemoteControlValues->GetControllerValue(Controller->Id))
+				{
+					FScopedPushControllerBehavioursEnable PushBehaviorsEnable(Controller, /*bInBehaviorsEnabled*/ false);
+					SetValueOfController(Controller, ControllerValue->Value);
+				}
+			}
+		}
+	}
+
 	// WYSIWYG (Solution): For the runtime/playback RCP, we don't apply the controllers.
 	// We assume the controller actions are already executed in the rundown's managed RCP
 	// during page edition and the resulting entity values are already captured.
-	InRemoteControlValues->ApplyEntityValuesToRemoteControlPreset(RemoteControlPreset);
+
+	// Todo: change this function to support filter predicate.
+	//InRemoteControlValues->ApplyEntityValuesToRemoteControlPreset(RemoteControlPreset);
+
+	for (const TWeakPtr<FRemoteControlEntity>& EntityWeakPtr : RemoteControlPreset->GetExposedEntities<FRemoteControlEntity>())
+	{
+		if (const TSharedPtr<FRemoteControlEntity> Entity = EntityWeakPtr.Pin())
+		{
+			// Skip properties that are already set by controllers at runtime.
+			if (AppliedEntities.Contains(Entity->GetId()))
+			{
+				continue;
+			}
+			
+			if (const FAvaPlayableRemoteControlValue* EntityValue = InRemoteControlValues->GetEntityValue(Entity->GetId()))
+			{
+				using namespace UE::AvaPlayableRemoteControl;
+				const EAvaPlayableRemoteControlResult Result = SetValueOfEntity(Entity, EntityValue->Value);
+				if (Failed(Result))
+				{
+					UE_LOG(LogAvaPlayable, Error, TEXT("Failed to set value of exposed entity \"%s\" (id:%s): %s."),
+						*Entity->GetLabel().ToString(), *Entity->GetId().ToString(), *EnumToString(Result));
+				}
+			}
+			else
+			{
+				UE_LOG(LogAvaPlayable, Error, TEXT("Exposed entity \"%s\" (id:%s): value not found in page."),
+					*Entity->GetLabel().ToString(), *Entity->GetId().ToString());
+			}
+		}
+	}
 
 	OnRemoteControlValuesApplied();
 

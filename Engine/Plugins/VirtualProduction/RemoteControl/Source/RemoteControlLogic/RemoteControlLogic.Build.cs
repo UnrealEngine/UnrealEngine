@@ -19,7 +19,10 @@ public class RemoteControlLogic : ModuleRules
 				"Cbor",
 				"Engine",
 				"HTTP",
+				"ImageCore",
 				"RemoteControl",
+				"RenderCore",
+				"RHI",
 				"Serialization",
 			}
 		);
