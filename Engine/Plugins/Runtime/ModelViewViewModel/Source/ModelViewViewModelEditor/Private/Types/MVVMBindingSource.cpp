@@ -3,6 +3,7 @@
 #include "Types/MVVMBindingSource.h"
 #include "Blueprint/WidgetTree.h"
 #include "Editor.h"
+#include "Extensions/UIComponent.h"
 #include "MVVMBlueprintView.h"
 #include "MVVMBlueprintViewModelContext.h"
 #include "MVVMPropertyPath.h"
@@ -112,6 +113,20 @@ FBindingSource FBindingSource::CreateForWidget(const UWidgetBlueprint* WidgetBlu
 		Source.Class = Widget->GetClass();
 	}
 
+	return Source;
+}
+
+FBindingSource FBindingSource::CreateForWidgetComponent(const UWidgetBlueprint* WidgetBlueprint, FName WidgetName, UUIComponent* Component)
+{
+	FBindingSource Source;
+
+	Source.Source = EMVVMBlueprintFieldPathSource::Widget;
+	Source.WidgetName = WidgetName;
+	if (UWidget* Widget = WidgetBlueprint->WidgetTree->FindWidget(Source.WidgetName))
+	{
+		Source.DisplayName = Widget->GetLabelText();
+		Source.Class = Component->GetClass();
+	}
 	return Source;
 }
 

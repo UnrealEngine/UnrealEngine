@@ -30,7 +30,7 @@ class SObjectFunctionLocatorEditor : public SCompoundWidget
 
 	class FFieldIterator : public UE::PropertyViewer::IFieldIterator
 	{
-		virtual TArray<FFieldVariant> GetFields(const UStruct* InStruct) const override
+		virtual TArray<FFieldVariant> GetFields(const UStruct* InStruct, const FName InFieldName, const UStruct* InContainerStruct) const override
 		{
 			TArray<FFieldVariant> Result;
 			for (TFieldIterator<UFunction> FunctionIt(InStruct, EFieldIteratorFlags::IncludeSuper); FunctionIt; ++FunctionIt)

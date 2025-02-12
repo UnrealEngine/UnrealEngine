@@ -9,6 +9,7 @@
 struct FMVVMBindingName;
 struct FMVVMBlueprintPropertyPath;
 struct FMVVMBlueprintViewModelContext;
+class UUIComponent;
 class UWidget;
 class UWidgetBlueprint;
 
@@ -83,6 +84,7 @@ public:
 	static FBindingSource CreateForBlueprint(const UWidgetBlueprint* WidgetBlueprint);
 	static FBindingSource CreateForWidget(const UWidgetBlueprint* WidgetBlueprint, const UWidget* Widget);
 	static FBindingSource CreateForWidget(const UWidgetBlueprint* WidgetBlueprint, FName WidgetName);
+	static FBindingSource CreateForWidgetComponent(const UWidgetBlueprint* WidgetBlueprint, FName WidgetName, UUIComponent* Component);
 	static FBindingSource CreateForViewModel(const UWidgetBlueprint* WidgetBlueprint, FGuid ViewModelId);
 	static FBindingSource CreateForViewModel(const UWidgetBlueprint* WidgetBlueprint, FName ViewModelName);
 	static FBindingSource CreateForViewModel(const UWidgetBlueprint* WidgetBlueprint, const FMVVMBlueprintViewModelContext& ViewModelContext);

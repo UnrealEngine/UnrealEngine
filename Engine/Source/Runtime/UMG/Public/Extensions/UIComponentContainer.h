@@ -63,6 +63,8 @@ public:
 	void InitializeComponents(const UUserWidget* UserWidget);
 	
 	bool IsEmpty() const;
+
+	static FName GetPropertyNameForComponent(const UUIComponent* Component, const FName& TargetName);
 #ifdef WITH_EDITOR
 	void RenameWidget(const FName& OldName, const FName& NewName);
 	void CleanupUIComponents(const UWidgetTree* WidgetTree);	

@@ -34,7 +34,7 @@ namespace UE::MVVM
 	{
 	public:
 		FFieldIterator_Bindable(const UWidgetBlueprint* WidgetBlueprint, EFieldVisibility InVisibilityFlags, const FProperty* InAssignableTo = nullptr, const bool InIsBindingToEvent = false);
-		virtual TArray<FFieldVariant> GetFields(const UStruct*) const override;
+		virtual TArray<FFieldVariant> GetFields(const UStruct* Struct, const FName FieldName, const UStruct* Container) const override;
 		EFieldVisibility GetFieldVisibilityFlags() const
 		{
 			return FieldVisibilityFlags;

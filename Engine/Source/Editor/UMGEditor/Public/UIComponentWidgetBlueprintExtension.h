@@ -25,9 +25,11 @@ class UMGEDITOR_API UUIComponentWidgetBlueprintExtension : public UWidgetBluepri
 	explicit UUIComponentWidgetBlueprintExtension(const FObjectInitializer& ObjectInitializer = FObjectInitializer());
 
 public:
+	static const FName MD_ComponentVariable;
+
 	UUIComponent* AddComponent(const UClass* ComponentClass, FName OwnerName);
 	void RemoveComponent(const UClass* ComponentClass, FName OwnerName);
-	TArray<UUIComponent*> GetComponentsFor(UWidget* Target) const;
+	TArray<UUIComponent*> GetComponentsFor(const UWidget* Target) const;
 	UUIComponent* GetComponent(const UClass* ComponentClass, FName OwnerName) const;
 
 	UUIComponentUserWidgetExtension* GetOrCreateExtension(UUserWidget* PreviewWidget);	
@@ -38,6 +40,7 @@ public:
 protected:
 	virtual void HandleBeginCompilation(FWidgetBlueprintCompilerContext& InCreationContext) override;	
 	virtual void HandleCleanAndSanitizeClass(UWidgetBlueprintGeneratedClass* ClassToClean, UObject* OldCDO) override;
+	virtual void HandlePopulateGeneratedVariables(const FWidgetBlueprintCompilerContext::FPopulateGeneratedVariablesContext& Context) override;
 	virtual void HandleFinishCompilingClass(UWidgetBlueprintGeneratedClass* Class) override;
 	virtual bool HandleValidateGeneratedClass(UWidgetBlueprintGeneratedClass* Class) override; 
 

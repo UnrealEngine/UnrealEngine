@@ -11,7 +11,7 @@ namespace UE::PropertyViewer
 /**
  * FFieldIterator_BlueprintVisible
  */
-TArray<FFieldVariant> FFieldIterator_BlueprintVisible::GetFields(const UStruct* Struct) const
+TArray<FFieldVariant> FFieldIterator_BlueprintVisible::GetFields(const UStruct* Struct, const FName FieldName, const UStruct* ContainerStruct)  const
 {
 	TArray<FFieldVariant> Result;
 	for (TFieldIterator<FProperty> PropertyIt(Struct, EFieldIteratorFlags::IncludeSuper); PropertyIt; ++PropertyIt)

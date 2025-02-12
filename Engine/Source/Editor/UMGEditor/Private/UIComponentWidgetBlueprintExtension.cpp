@@ -7,8 +7,13 @@
 #include "Extensions/UIComponentWidgetBlueprintGeneratedClassExtension.h"
 #include "Extensions/UIComponentUserWidgetExtension.h"
 
-#include "WidgetBlueprintEditor.h"
 #include "Blueprint/WidgetTree.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "WidgetBlueprintEditor.h"
+
+#define LOCTEXT_NAMESPACE "UIComponentWidgetBlueprintExtension"
+
+const FName UUIComponentWidgetBlueprintExtension::MD_ComponentVariable = "GeneratedForComponent";
 
 UUIComponentWidgetBlueprintExtension::UUIComponentWidgetBlueprintExtension(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -35,7 +40,7 @@ void UUIComponentWidgetBlueprintExtension::RemoveComponent(const UClass* Compone
 	}
 }
 
-TArray<UUIComponent*> UUIComponentWidgetBlueprintExtension::GetComponentsFor(UWidget* Target) const
+TArray<UUIComponent*> UUIComponentWidgetBlueprintExtension::GetComponentsFor(const UWidget* Target) const
 {
 	TArray<UUIComponent*> Components;
 	if(ensure(Target))
@@ -149,6 +154,25 @@ void UUIComponentWidgetBlueprintExtension::HandleCleanAndSanitizeClass(UWidgetBl
 	}
 }
 
+void UUIComponentWidgetBlueprintExtension::HandlePopulateGeneratedVariables(const FWidgetBlueprintCompilerContext::FPopulateGeneratedVariablesContext& Context)
+{
+	ComponentContainer->ForEachComponentTarget([this, &Context](const FUIComponentTarget& ComponentTarget)
+		{
+			if (ensure(ComponentTarget.GetComponent()))
+			{
+				FBPVariableDescription ComponentVariableDesc;
+				ComponentVariableDesc.VarName = UUIComponentContainer::GetPropertyNameForComponent(ComponentTarget.GetComponent(), ComponentTarget.GetTargetName());
+				ComponentVariableDesc.VarGuid = FGuid::NewGuid();
+				ComponentVariableDesc.VarType = FEdGraphPinType(UEdGraphSchema_K2::PC_Object, NAME_None, ComponentTarget.GetComponent()->GetClass(), EPinContainerType::None, true, FEdGraphTerminalType());
+				ComponentVariableDesc.FriendlyName = ComponentTarget.GetComponent()->GetName();
+				ComponentVariableDesc.PropertyFlags = (CPF_BlueprintVisible | CPF_BlueprintReadOnly | CPF_Transient | CPF_RepSkip);
+				ComponentVariableDesc.SetMetaData(UUIComponentWidgetBlueprintExtension::MD_ComponentVariable, TEXT("true"));
+				ComponentVariableDesc.Category = FText::FromString(TEXT("Component"));
+				Context.AddGeneratedVariable(MoveTemp(ComponentVariableDesc));
+			}
+		});
+}
+
 void UUIComponentWidgetBlueprintExtension::HandleFinishCompilingClass(UWidgetBlueprintGeneratedClass* Class)
 {
 	Super::HandleFinishCompilingClass(Class);
@@ -194,3 +218,5 @@ void UUIComponentWidgetBlueprintExtension::HandleEndCompilation()
 {
 	CompilerContext = nullptr;
 }
+
+#undef LOCTEXT_NAMESPACE

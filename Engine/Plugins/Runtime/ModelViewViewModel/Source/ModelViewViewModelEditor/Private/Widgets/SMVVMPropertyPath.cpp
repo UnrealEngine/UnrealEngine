@@ -49,7 +49,7 @@ void SPropertyPath::SetPropertyPath(const FMVVMBlueprintPropertyPath& InProperty
 
 	if (Source != EMVVMBlueprintFieldPathSource::None)
 	{
-		TArray<UE::MVVM::FMVVMConstFieldVariant> AllFields = InPropertyPath.GetCompleteFields(WidgetBlueprintPtr);
+		TArray<UE::MVVM::FMVVMConstFieldVariant> AllFields = InPropertyPath.GetCompleteFields(WidgetBlueprintPtr, true);
 
 		// Find the NotifyFieldId to highlight it. Error are valid.
 		TOptional<FInt32Range> HighlightRange;

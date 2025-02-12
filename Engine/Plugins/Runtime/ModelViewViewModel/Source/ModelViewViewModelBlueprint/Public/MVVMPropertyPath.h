@@ -125,6 +125,10 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "MVVM")
 	EMVVMBlueprintFieldPathSource Source = EMVVMBlueprintFieldPathSource::None;
 
+	/** True if this property path is for a UI component. This affects how some fields in the path are filtered out. */
+	UPROPERTY(VisibleAnywhere, Category = "MVVM")
+	bool bIsComponent = false;
+
 #if WITH_EDITORONLY_DATA
 	// Use the Paths. BindingReference and BindingKind are deprecated.
 	UPROPERTY()
@@ -163,7 +167,7 @@ public:
 	 * Get the binding fields. Resolves reference deprecation / redirectors.
 	 * Returns Viewmodel.Field.SubProperty.SubProperty from ViewModel.Field.SubProperty.SubProperty
 	 */
-	MODELVIEWVIEWMODELBLUEPRINT_API TArray<UE::MVVM::FMVVMConstFieldVariant> GetCompleteFields(const UBlueprint* SelfContext) const;
+	MODELVIEWVIEWMODELBLUEPRINT_API TArray<UE::MVVM::FMVVMConstFieldVariant> GetCompleteFields(const UBlueprint* SelfContext, bool bIsForDisplay = false) const;
 
 	/**
 	 * Get the full path without the first property name.
@@ -256,6 +260,16 @@ public:
 		Source = EMVVMBlueprintFieldPathSource::SelfContext;
 	}
 
+	void SetIsComponent(bool InIsComponent)
+	{
+		bIsComponent = InIsComponent;
+	}
+
+	bool IsComponent() const
+	{
+		return bIsComponent;
+	}
+
 	/**
 	 * Handle when a field that is part of the path is renamed
 	 * Returns true if the renamed field was part of the path
@@ -280,7 +294,8 @@ public:
 		return WidgetName == Other.WidgetName
 			&& ContextId == Other.ContextId
 			&& Source == Other.Source
-			&& Paths == Other.Paths;
+			&& Paths == Other.Paths
+			&& bIsComponent == Other.bIsComponent;
 	}
 
 	bool operator!=(const FMVVMBlueprintPropertyPath& Other) const
@@ -306,6 +321,7 @@ public:
 
 private:
 	MODELVIEWVIEWMODELBLUEPRINT_API void DeprecationUpdateSource(const UBlueprint* InContext);
+	TArray<UE::MVVM::FMVVMConstFieldVariant> GetComponentFields(const UClass* InSelfContext) const;
 };
 
 template<>

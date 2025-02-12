@@ -455,7 +455,14 @@ namespace NamedNodes
 					break;
 				}
 				case EMVVMBlueprintFieldPathSource::Widget:
-					RootProperty = Blueprint->SkeletonGeneratedClass->FindPropertyByName(PropertyPath.GetWidgetName());
+					if (PropertyPath.IsComponent())
+					{
+						bCreateSelfNodeForRootProperty = true;
+					}
+					else
+					{
+						RootProperty = Blueprint->SkeletonGeneratedClass->FindPropertyByName(PropertyPath.GetWidgetName());
+					}
 					break;
 				default:
 					check(false);
@@ -933,7 +940,10 @@ namespace NamedNodes
 			int32 ArgumentIndex = SetterNode->Pins.IndexOfByKey(WrapperSelfPin);
 			const float PosX = SetterNode->NodePosX;
 			const float PosY = SetterNode->NodePosY + ArgumentIndex * 100.0f;
-			TValueOrError<TArray<UEdGraphPin*>, void> PropertyPathPinsResult = Private::BuildPropertyPath(Blueprint, CreateGraphInternalResult.FunctionGraph, PropertyPath, CanCreateSetterGraphResult.LocalContainerPathIndex, FVector2f(PosX, PosY));
+
+			EMVVMBlueprintFieldPathSource PropertyPathSource = PropertyPath.GetSource(Blueprint);
+			int32 NumberOfFieldExcludingThePropertyPathSource = PropertyPath.IsComponent() || PropertyPathSource == EMVVMBlueprintFieldPathSource::SelfContext ? CanCreateSetterGraphResult.LocalContainerPathIndex + 1 : CanCreateSetterGraphResult.LocalContainerPathIndex;
+			TValueOrError<TArray<UEdGraphPin*>, void> PropertyPathPinsResult = Private::BuildPropertyPath(Blueprint, CreateGraphInternalResult.FunctionGraph, PropertyPath, NumberOfFieldExcludingThePropertyPathSource, FVector2f(PosX, PosY));
 			if (PropertyPathPinsResult.HasError())
 			{
 				Private::RemoveGraph(Blueprint, bAddToBlueprint, CreateGraphInternalResult);
@@ -1481,7 +1491,7 @@ void SetPropertyPathForPin(const UBlueprint* Blueprint, const FMVVMBlueprintProp
 					return;
 				}
 
-				const int32 NumberOfFields = PropertyPath.GetFieldPaths().Num();
+				const int32 NumberOfFields = PropertyPath.IsComponent() ? PropertyPath.GetCompleteFields(Blueprint).Num() : PropertyPath.GetFieldPaths().Num();
 				const float PosX = K2ConversionNode->NodePosX;
 				const float PosY = K2ConversionNode->NodePosY + ArgumentIndex * 100;
 				TValueOrError<TArray<UEdGraphPin*>, void> BuildPropertyPathResult = Private::BuildPropertyPath(Blueprint, FunctionGraph, PropertyPath, NumberOfFields, FVector2f(PosX, PosY));
@@ -1529,7 +1539,7 @@ void SetPropertyPathForPin(const UBlueprint* Blueprint, const FMVVMBlueprintProp
 			return;
 		}
 
-		const int32 NumberOfFields = PropertyPath.GetFieldPaths().Num();
+		const int32 NumberOfFields = PropertyPath.IsComponent() ? PropertyPath.GetCompleteFields(Blueprint).Num() : PropertyPath.GetFieldPaths().Num();
 		const float PosX = ConversionNode->NodePosX;
 		const float PosY = ConversionNode->NodePosY + ArgumentIndex * 100;
 		TValueOrError<TArray<UEdGraphPin*>, void> BuildPropertyPathResult = Private::BuildPropertyPath(Blueprint, FunctionGraph, PropertyPath, NumberOfFields, FVector2f(PosX, PosY));

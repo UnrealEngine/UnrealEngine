@@ -493,7 +493,7 @@ TSharedRef<SWidget> FUniversalObjectLocatorBindingType::CreateEditWidget(const T
 				: FilterType(InFilterType)
 			{}
 		
-			virtual TArray<FFieldVariant> GetFields(const UStruct* InStruct) const
+			virtual TArray<FFieldVariant> GetFields(const UStruct* InStruct, const FName InFieldName, const UStruct* InContainerStruct) const
 			{
 				auto PassesFilterChecks = [this](const FProperty* InProperty)
 				{

@@ -3,11 +3,13 @@
 #include "Extensions/UIComponentWidgetBlueprintGeneratedClassExtension.h"
 
 #include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "CoreMinimal.h"
 #include "Blueprint/WidgetTree.h"
 #include "Extensions/UIComponent.h"
 #include "Extensions/UIComponentContainer.h"
 #include "Extensions/UIComponentUserWidgetExtension.h"
+#include "UObject/UnrealType.h"
 
 UUIComponentContainer* UUIComponentWidgetBlueprintGeneratedClassExtension::DuplicateContainer(UUserWidget* UserWidget) const
 {
@@ -97,5 +99,24 @@ void UUIComponentWidgetBlueprintGeneratedClassExtension::PreConstruct(UUserWidge
 		{
 			UserWidgetExtension->Rename(nullptr, UserWidget);
 		}
+	}
+
+	if (!IsDesignTime)
+	{
+		// Set the component object in the corresponding property on the userwidget.
+		ComponentContainer->ForEachComponentTarget([UserWidget](const FUIComponentTarget& ComponentTarget) {
+			FName ComponentPropertyName = UUIComponentContainer::GetPropertyNameForComponent(ComponentTarget.GetComponent(), ComponentTarget.GetTargetName());
+
+			FObjectPropertyBase* FoundPanelObjectProperty = FindFProperty<FObjectPropertyBase>(UserWidget->GetClass(), ComponentPropertyName);
+			bool bValidPanelObject = FoundPanelObjectProperty && FoundPanelObjectProperty->PropertyClass->IsChildOf(UUIComponent::StaticClass());
+			if (ensureAlwaysMsgf(bValidPanelObject, TEXT("The compiler should have added the property")))
+			{
+				if (ensure(FoundPanelObjectProperty->PropertyClass == ComponentTarget.GetComponent()->GetClass()))
+				{
+					FoundPanelObjectProperty->SetObjectPropertyValue_InContainer(UserWidget, ComponentTarget.GetComponent());
+				}
+			}
+			});
+
 	}
 }

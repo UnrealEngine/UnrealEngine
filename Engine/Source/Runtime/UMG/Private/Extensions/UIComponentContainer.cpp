@@ -172,6 +172,11 @@ bool UUIComponentContainer::IsEmpty() const
 	return Components.IsEmpty();
 }
 
+FName UUIComponentContainer::GetPropertyNameForComponent(const UUIComponent* Component, const FName& TargetName)
+{
+	return FName(Component->GetName() + "_" + TargetName.ToString());
+}
+
 #ifdef WITH_EDITOR
 void UUIComponentContainer::RenameWidget(const FName& OldName, const FName& NewName)
 {

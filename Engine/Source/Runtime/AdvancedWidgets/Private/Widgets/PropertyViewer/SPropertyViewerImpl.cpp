@@ -322,10 +322,13 @@ void FTreeNode::BuildChildNodesRecursive(IFieldIterator& FieldIterator, IFieldEx
 	ChildNodes.Reset();
 
 	const UStruct* ChildStructType = nullptr;
+	const UStruct* CurrentFieldOwner = nullptr;
+	FName CurrentFieldName = NAME_None;
 	if (bIsStructProperty || bIsObjectProperty)
 	{
 		check(!PropertyName.IsNone());
-		const UStruct* CurrentFieldOwner = FieldOwner.Get();
+		CurrentFieldName = PropertyName;
+		CurrentFieldOwner = FieldOwner.Get();
 		FProperty* PropertyPtr = CurrentFieldOwner ? CurrentFieldOwner->FindPropertyByName(PropertyName) : nullptr;
 		if (const FStructProperty* StructProperty = CastField<const FStructProperty>(PropertyPtr))
 		{
@@ -362,7 +365,8 @@ void FTreeNode::BuildChildNodesRecursive(IFieldIterator& FieldIterator, IFieldEx
 	}
 	else if (!FunctionName.IsNone())
 	{
-		const UStruct* CurrentFieldOwner = FieldOwner.Get();
+		CurrentFieldOwner = FieldOwner.Get();
+		CurrentFieldName = FunctionName;
 		UFunction* FunctionPtr = CurrentFieldOwner ? CastChecked<const UClass>(CurrentFieldOwner)->FindFunctionByName(FunctionName) : nullptr;
 		if (FunctionPtr)
 		{
@@ -376,11 +380,12 @@ void FTreeNode::BuildChildNodesRecursive(IFieldIterator& FieldIterator, IFieldEx
 	else if (const TSharedPtr<FContainer> ContainerPin = Container.Pin())
 	{
 		ChildStructType = ContainerPin->GetStruct();
+		CurrentFieldName = FName(ContainerPin->GetDisplayName().Get(FText::GetEmpty()).ToString());
 	}
 
 	if (ChildStructType)
 	{
-		for (const FFieldVariant& FieldIt : FieldIterator.GetFields(ChildStructType))
+		for (const FFieldVariant& FieldIt : FieldIterator.GetFields(ChildStructType, CurrentFieldName, CurrentFieldOwner))
 		{
 			if (const FProperty* PropertyIt = FieldIt.Get<FProperty>())
 			{

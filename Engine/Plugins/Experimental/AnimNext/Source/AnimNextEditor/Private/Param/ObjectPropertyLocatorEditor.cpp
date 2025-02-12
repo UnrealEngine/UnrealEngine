@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ObjectPropertyLocatorEditor.h"
 
@@ -30,7 +30,7 @@ class SObjectPropertyLocatorEditor : public SCompoundWidget
 
 	class FFieldIterator : public UE::PropertyViewer::IFieldIterator
 	{
-		virtual TArray<FFieldVariant> GetFields(const UStruct* InStruct) const override
+		virtual TArray<FFieldVariant> GetFields(const UStruct* InStruct, const FName InFieldName, const UStruct* InContainerStruct) const override
 		{
 			auto HasNestedObjectProperties = [](const UStruct* InPropertyStruct, auto& InHasNestedObjectProperties)
 			{
