@@ -747,6 +747,144 @@ FToolMenuEntry CreatePreviewSelectedCamerasCheckBoxSubmenu()
 	return Entry;
 }
 
+FToolMenuEntry CreateMouseScrollCameraSpeedEntry()
+{
+	constexpr int32 SpeedMin = 1;
+	constexpr int32 SpeedMax = 8;
+
+	return UE::UnrealEd::CreateNumericEntry(
+		"MouseScrollCameraSpeed",
+		LOCTEXT("MouseScrollCameraSpeedLabel", "Mouse Scroll Zoom Speed"),
+		LOCTEXT("MouseScrollCameraSpeedTooltip", "How fast the perspective camera moves through the world when using mouse scroll"),
+		FCanExecuteAction(),
+		UnrealEd::FNumericEntryExecuteActionDelegateInt32::CreateLambda(
+			[](int32 InValue)
+			{
+				if (ULevelEditorViewportSettings* const ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
+				{
+					ViewportSettings->MouseScrollCameraSpeed = InValue;
+				}
+			}
+		),
+		TAttribute<int32>::CreateLambda(
+			[]()
+			{
+				if (const ULevelEditorViewportSettings* const ViewportSettings = GetDefault<ULevelEditorViewportSettings>())
+				{
+					return ViewportSettings->MouseScrollCameraSpeed;
+				}
+				return SpeedMin;
+			}
+		),
+		SpeedMin,
+		SpeedMax
+	);
+}
+
+FToolMenuEntry CreateMouseSensitivityEntry()
+{
+	constexpr float SpeedMin = 0.01f;
+	constexpr float SpeedMax = 1.0f;
+	return UnrealEd::CreateNumericEntry(
+		"MouseSensitivity",
+		LOCTEXT("MouseSensitivityLabel", "Mouse Sensitivity"),
+		LOCTEXT("MouseSensitivityTooltip", "How fast the perspective camera moves through the world when using mouse scroll"),
+		FCanExecuteAction(),
+		UnrealEd::FNumericEntryExecuteActionDelegate::CreateLambda(
+			[](float InValue)
+			{
+				if (ULevelEditorViewportSettings* const ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
+				{
+					ViewportSettings->MouseSensitivty = InValue;
+				}
+			}
+		),
+		TAttribute<float>::CreateLambda(
+			[]()
+			{
+				if (const ULevelEditorViewportSettings* const ViewportSettings = GetDefault<ULevelEditorViewportSettings>())
+				{
+					return ViewportSettings->MouseSensitivty;
+				}
+				return SpeedMin;
+			}
+		),
+		SpeedMin,
+		SpeedMax,
+		2
+	);
+}
+
+TSharedRef<SWidget> CreateGestureDirectionWidget(EScrollGestureDirection& InOutScrollGestureProperty, const FName InMenuName)
+{
+	if (!UToolMenus::Get()->IsMenuRegistered(InMenuName))
+	{
+		if (UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(InMenuName, NAME_None))
+		{
+			FToolMenuSection& Section = Menu->AddSection(NAME_None, FText());
+			auto AddGestureRadioButton =
+				[&Section, &InOutScrollGestureProperty](const FText& InLabel, EScrollGestureDirection InDirection)
+			{
+				Section.AddMenuEntry(
+					NAME_None,
+					InLabel,
+					FText(),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateLambda(
+							[InDirection, &InOutScrollGestureProperty]()
+							{
+								InOutScrollGestureProperty = InDirection;
+							}
+						),
+						FCanExecuteAction(),
+						FIsActionChecked::CreateLambda(
+							[InDirection, &InOutScrollGestureProperty]()
+							{
+								if (InOutScrollGestureProperty == InDirection)
+								{
+									return true;
+								}
+								return false;
+							}
+						)
+					),
+					EUserInterfaceActionType::RadioButton
+				);
+			};
+			AddGestureRadioButton(
+				LOCTEXT("ScrollGestureDirectionSystemSettingsLabel", "System Setting"), EScrollGestureDirection::UseSystemSetting
+			);
+			AddGestureRadioButton(
+				LOCTEXT("ScrollGestureDirectionStandardLabel", "Standard"), EScrollGestureDirection::Standard
+			);
+			AddGestureRadioButton(LOCTEXT("ScrollGestureDirectionNaturalLabel", "Natural"), EScrollGestureDirection::Natural);
+		}
+	}
+	FToolMenuContext MenuContext;
+	return UToolMenus::Get()->GenerateWidget(InMenuName, MenuContext);
+}
+
+TSharedRef<SWidget> CreatePerspectiveViewportGestureDirectionWidget()
+{
+	if (ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
+	{
+		EScrollGestureDirection& Property = ViewportSettings->ScrollGestureDirectionFor3DViewports;
+		return CreateGestureDirectionWidget(Property, "GestureDirectionSubmenu_Perspective");
+	}
+	return SNullWidget::NullWidget;
+}
+
+TSharedRef<SWidget> CreateOrthographicViewportGestureDirectionWidget()
+{
+	if (ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
+	{
+		EScrollGestureDirection& Property = ViewportSettings->ScrollGestureDirectionForOrthoViewports;
+		return CreateGestureDirectionWidget(Property, "GestureDirectionSubmenu_Orthographic");
+	}
+	return SNullWidget::NullWidget;
+}
+
 } // namespace UE::LevelEditor::Private
 
 namespace UE::LevelEditor
@@ -2203,46 +2341,103 @@ FToolMenuEntry CreateSettingsSubmenu()
 			[](UToolMenu* Submenu) -> void
 			{
 				{
-					FToolMenuSection& SettingsSection =
-						Submenu->FindOrAddSection("Settings", LOCTEXT("SettingsSectionLabel", "Settings"));
-
-					SettingsSection.AddEntry(FToolMenuEntry::InitWidget(
-						"Volume", BuildVolumeControlCustomWidget(), LOCTEXT("VolumeControlLabel", "Volume")
-					));
-
-					SettingsSection.AddSeparator("AdvancedSeparator");
-
 					{
+						FToolMenuSection& SettingsSection =
+							Submenu->FindOrAddSection("Settings", LOCTEXT("SettingsSectionLabel", "Settings"));
+						SettingsSection.AddEntry(
+							FToolMenuEntry::InitWidget(
+								"Volume", BuildVolumeControlCustomWidget(), LOCTEXT("VolumeControlLabel", "Volume")
+							)
+						);
+					}
+					// Mouse Control
+					{
+						FToolMenuSection& ControlsSection =
+							Submenu->FindOrAddSection("Controls", LOCTEXT("ControlsSectionLabel", "Controls"));
+						ControlsSection.AddEntry(UE::LevelEditor::Private::CreateMouseSensitivityEntry());
+						ControlsSection.AddEntry(UE::LevelEditor::Private::CreateMouseScrollCameraSpeedEntry());
+						ControlsSection.AddMenuEntry(FLevelEditorCommands::Get().InvertMiddleMousePan);
+						ControlsSection.AddMenuEntry(FLevelEditorCommands::Get().InvertOrbitYAxis);
+						ControlsSection.AddMenuEntry(FLevelEditorCommands::Get().InvertRightMouseDollyYAxis);
+						ControlsSection.AddSubMenu(
+							"ScrollGestures",
+							LOCTEXT("ScrollGesturesLabel", "Scroll Gestures"),
+							LOCTEXT("ScrollGesturesTooltip", "Scroll Gestures Options"),
+							FNewToolMenuDelegate::CreateLambda(
+								[](UToolMenu* InMenu)
+								{
+									// Perspective Scroll Gesture
+									{
+										FToolMenuSection& PerspectiveSection = InMenu->AddSection(
+											"PerspectiveScrollGestureDirection",
+											LOCTEXT("PerspectiveScrollGestureDirectionLabel", "Perspective Scroll Gesture Direction")
+										);
+										PerspectiveSection.AddEntry(
+											FToolMenuEntry::InitWidget(
+												"PerspectiveScrollGestureDirectionWidget",
+												UE::LevelEditor::Private::CreatePerspectiveViewportGestureDirectionWidget(),
+												FText()
+											)
+										);
+									}
+
+									// Orthographic Scroll Gesture
+									{
+										FToolMenuSection& OrthographicSection = InMenu->AddSection(
+											"OrthographicScrollGestureDirection",
+											LOCTEXT("OrthographicScrollGestureDirectionLabel", "Ortho Scroll Gesture Direction")
+										);
+										OrthographicSection.AddEntry(
+											FToolMenuEntry::InitWidget(
+												"OrthographicScrollGestureDirectionWidget",
+												UE::LevelEditor::Private::CreateOrthographicViewportGestureDirectionWidget(),
+												FText()
+											)
+										);
+									}
+								}
+							)
+						);
+					}
+					// Viewport advanced settings
+					{
+						{
+							FToolMenuSection& UnnamedSection = Submenu->FindOrAddSection(NAME_None, FText());
+							UnnamedSection.AddSeparator(NAME_None);
 						const FLevelViewportCommands& LevelViewportActions = FLevelViewportCommands::Get();
-						SettingsSection.AddMenuEntry(LevelViewportActions.AdvancedSettings);
+							UnnamedSection.AddMenuEntry(LevelViewportActions.AdvancedSettings);
+						}
 					}
 
-					FToolMenuSection& CascadeSection =
-						Submenu->FindOrAddSection("Cascade", LOCTEXT("CascadeSectionLabel", "Cascade"));
+					// Cascade
+					{
+						FToolMenuSection& CascadeSection =
+							Submenu->FindOrAddSection("Cascade", LOCTEXT("CascadeSectionLabel", "Cascade"));
 
-					constexpr bool bInOpenSubMenuOnClick = false;
-
-					CascadeSection.AddSubMenu(
-						"CascadeSubmenu",
-						LOCTEXT("CascadeLabel", "Cascade"),
-						LOCTEXT("CascadeTooltip", "Cascade Options"),
-						FNewToolMenuDelegate::CreateLambda(
-							[](UToolMenu* InMenu)
-							{
-								FToolMenuSection& Section =
-									InMenu->AddSection("Cascade", LOCTEXT("CascadeLabel", "Cascade"));
-								Section.AddMenuEntry(FLevelEditorCommands::Get().ToggleParticleSystemLOD);
-								Section.AddMenuEntry(FLevelEditorCommands::Get().ToggleParticleSystemHelpers);
-								Section.AddMenuEntry(FLevelEditorCommands::Get().ToggleFreezeParticleSimulation);
-							}
-						),
-						bInOpenSubMenuOnClick,
-						FSlateIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.ParticleSystemComponent"))
-					);
+						constexpr bool bInOpenSubMenuOnClick = false;
+						CascadeSection.AddSubMenu(
+							"CascadeSubmenu",
+							LOCTEXT("CascadeLabel", "Cascade"),
+							LOCTEXT("CascadeTooltip", "Cascade Options"),
+							FNewToolMenuDelegate::CreateLambda(
+								[](UToolMenu* InMenu)
+								{
+									FToolMenuSection& Section =
+										InMenu->AddSection("Cascade", LOCTEXT("CascadeLabel", "Cascade"));
+									Section.AddMenuEntry(FLevelEditorCommands::Get().ToggleParticleSystemLOD);
+									Section.AddMenuEntry(FLevelEditorCommands::Get().ToggleParticleSystemHelpers);
+									Section.AddMenuEntry(FLevelEditorCommands::Get().ToggleFreezeParticleSimulation);
+								}
+							),
+							bInOpenSubMenuOnClick,
+							FSlateIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.ParticleSystemComponent"))
+						);
+					}
 				}
 			}
 		)
 	);
+
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.GameSettings");
 	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
 	Entry.ToolBarData.LabelOverride = FText();

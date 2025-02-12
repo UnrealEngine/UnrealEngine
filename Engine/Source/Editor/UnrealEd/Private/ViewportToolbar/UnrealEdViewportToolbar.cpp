@@ -2142,14 +2142,8 @@ FToolMenuEntry CreateCheckboxSubmenu(
 }
 
 TSharedRef<SWidget> CreateNumericEntryWidget(
-	const FText& InLabel,
-	const FText& InTooltip,
-	const FNumericEntryExecuteActionDelegate& InOnValueChanged,
-	const TAttribute<float>& InGetValue,
-	float InMinValue,
-	float InMaxValue,
-	int32 InMaxFractionalDigits
-)
+	const TSharedRef<SWidget>& InNumericBoxWidget,
+	const FText& InLabel)
 {
 	const FMargin WidgetsMargin(2.0f, 0.0f, 3.0f, 0.0f);
 
@@ -2174,27 +2168,13 @@ TSharedRef<SWidget> CreateNumericEntryWidget(
 			.Padding(WidgetsMargin)
 			.MinDesiredWidth(80.0f)
 			[
-				SNew(SNumericEntryBox<float>)
-				.ToolTipText(InTooltip)
-				.MinValue(InMinValue)
-				.MaxValue(InMaxValue)
-				.MaxSliderValue(InMaxValue)
-				.AllowSpin(true)
-				.MaxFractionalDigits(InMaxFractionalDigits)
-				.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
-				.OnValueChanged_Lambda([InOnValueChanged](float InValue)
-				{
-					InOnValueChanged.Execute(InValue);
-				})
-				.Value_Lambda([InGetValue]()
-				{
-					return InGetValue.Get();
-				})
+				InNumericBoxWidget
 			]
 		];
 	// clang-format on
 }
 
+// float version of numeric entry widget
 FToolMenuEntry CreateNumericEntry(
 	const FName InName,
 	const FText& InLabel,
@@ -2207,10 +2187,70 @@ FToolMenuEntry CreateNumericEntry(
 	int32 InMaxFractionalDigits
 )
 {
+	// clang-format off
+	TSharedRef<SWidget> NumericEntryWidget =
+		SNew(SNumericEntryBox<float>)
+		.ToolTipText(InTooltip)
+		.MinValue(InMinValue)
+		.MaxValue(InMaxValue)
+		.MaxSliderValue(InMaxValue)
+		.AllowSpin(true)
+		.MaxFractionalDigits(InMaxFractionalDigits)
+		.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
+		.OnValueChanged_Lambda([InOnValueChanged](float InValue)
+		{
+			InOnValueChanged.Execute(InValue);
+		})
+		.Value_Lambda([InGetValue]()
+		{
+			return InGetValue.Get();
+		});
+	// clang-format on
+
 	FToolMenuEntry NumericEntry = FToolMenuEntry::InitMenuEntry(
 		InName,
 		FUIAction(FExecuteAction(), InCanExecuteAction),
-		CreateNumericEntryWidget(InLabel, InTooltip, InOnValueChanged, InGetValue, InMinValue, InMaxValue, InMaxFractionalDigits)
+		CreateNumericEntryWidget(NumericEntryWidget, InLabel)
+	);
+
+	return NumericEntry;
+}
+
+// int32 version of numeric entry widget
+FToolMenuEntry CreateNumericEntry(
+	const FName InName,
+	const FText& InLabel,
+	const FText& InTooltip,
+	const FCanExecuteAction& InCanExecuteAction,
+	const FNumericEntryExecuteActionDelegateInt32& InOnValueChanged,
+	const TAttribute<int32>& InGetValue,
+	int32 InMinValue,
+	int32 InMaxValue
+)
+{
+	// clang-format off
+	TSharedRef<SWidget> NumericEntryWidget =
+		SNew(SNumericEntryBox<int32>)
+		.ToolTipText(InTooltip)
+		.MinValue(InMinValue)
+		.MaxValue(InMaxValue)
+		.MaxSliderValue(InMaxValue)
+		.AllowSpin(true)
+		.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
+		.OnValueChanged_Lambda([InOnValueChanged](int32 InValue)
+		{
+			InOnValueChanged.Execute(InValue);
+		})
+		.Value_Lambda([InGetValue]()
+		{
+			return InGetValue.Get();
+		});
+	// clang-format on
+
+	FToolMenuEntry NumericEntry = FToolMenuEntry::InitMenuEntry(
+		InName,
+		FUIAction(FExecuteAction(), InCanExecuteAction),
+		CreateNumericEntryWidget(NumericEntryWidget, InLabel)
 	);
 
 	return NumericEntry;

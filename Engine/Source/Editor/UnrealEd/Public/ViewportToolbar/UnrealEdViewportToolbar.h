@@ -6,6 +6,7 @@
 #include "Engine/EngineBaseTypes.h"
 #include "Templates/SharedPointerFwd.h"
 #include "ToolMenuDelegates.h"
+#include "ToolMenuEntry.h"
 #include "UnrealEdViewportToolbarContext.h"
 #include "UnrealWidgetFwd.h"
 
@@ -81,6 +82,7 @@ DECLARE_DELEGATE_OneParam(FScaleGridCheckboxListExecuteActionDelegate, int);
 DECLARE_DELEGATE_RetVal_OneParam(bool, FScaleGridCheckboxListIsCheckedDelegate, int);
 
 DECLARE_DELEGATE_OneParam(FNumericEntryExecuteActionDelegate, float);
+DECLARE_DELEGATE_OneParam(FNumericEntryExecuteActionDelegateInt32, int32);
 
 DECLARE_DELEGATE_TwoParams(FOnViewportClientCamSpeedChanged, const TSharedRef<SEditorViewport>&, int32);
 DECLARE_DELEGATE_TwoParams(FOnViewportClientCamSpeedScalarChanged, const TSharedRef<SEditorViewport>&, float);
@@ -143,6 +145,17 @@ UNREALED_API FToolMenuEntry CreateNumericEntry(
 	float InMinValue = 0.0f,
 	float InMaxValue = 1.0f,
 	int32 InMaxFractionalDigits = 2
+);
+
+UNREALED_API FToolMenuEntry CreateNumericEntry(
+	const FName InName,
+	const FText& InLabel,
+	const FText& InTooltip,
+	const FCanExecuteAction& InCanExecuteAction,
+	const FNumericEntryExecuteActionDelegateInt32& InOnValueChanged,
+	const TAttribute<int32>& InGetValue,
+	int32 InMinValue = 0,
+	int32 InMaxValue = 1
 );
 
 UNREALED_API FText GetCameraSpeedLabel(const TWeakPtr<SEditorViewport>& WeakViewport);

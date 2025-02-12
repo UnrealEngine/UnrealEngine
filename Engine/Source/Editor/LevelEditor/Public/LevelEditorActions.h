@@ -665,6 +665,14 @@ public:
 
 	TSharedPtr< FUICommandInfo > FixupGroupActor;
 
+	/**
+	 * Controls
+	 */
+
+	// Mouse Controls
+	TSharedPtr<FUICommandInfo> InvertMiddleMousePan;
+	TSharedPtr<FUICommandInfo> InvertOrbitYAxis;
+	TSharedPtr<FUICommandInfo> InvertRightMouseDollyYAxis;
 };
 
 /**
@@ -889,6 +897,15 @@ public:
 
 	static void ToggleOrthoZoomToCursor();
 	static bool IsOrthoZoomToCursorChecked();
+
+	static void ToggleInvertMiddleMousePan();
+	static bool IsInvertMiddleMousePanChecked();
+	
+	static void ToggleInvertOrbitYAxis();
+	static bool IsInvertOrbitYAxisChecked();
+	
+	static void ToggleInvertRightMouseDollyYAxis();
+	static bool IsInvertRightMouseDollyYAxisChecked();
 
 	/**
 	 * Called when the Scene Stats button is clicked.  Invokes the Primitive Stats dialog.

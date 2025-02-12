@@ -1843,7 +1843,21 @@ void FLevelEditorModule::BindGlobalLevelEditorCommands()
 		FCanExecuteAction(),
 		FIsActionChecked::CreateStatic(&FLevelEditorActionCallbacks::IsOrthoZoomToCursorChecked));
 
-	
+	ActionList.MapAction(
+		Commands.InvertMiddleMousePan,
+		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::ToggleInvertMiddleMousePan),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateStatic(&FLevelEditorActionCallbacks::IsInvertMiddleMousePanChecked));
+	ActionList.MapAction(
+		Commands.InvertOrbitYAxis,
+		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::ToggleInvertOrbitYAxis),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateStatic(&FLevelEditorActionCallbacks::IsInvertOrbitYAxisChecked));
+	ActionList.MapAction(
+		Commands.InvertRightMouseDollyYAxis,
+		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::ToggleInvertRightMouseDollyYAxis),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateStatic(&FLevelEditorActionCallbacks::IsInvertRightMouseDollyYAxisChecked));
 
 	const TArray<FPreviewPlatformMenuItem>& MenuItems = FDataDrivenPlatformInfoRegistry::GetAllPreviewPlatformMenuItems();
 	// We need one extra slot for the Disable Preview option

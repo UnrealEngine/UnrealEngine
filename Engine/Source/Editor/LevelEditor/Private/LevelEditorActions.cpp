@@ -3881,6 +3881,57 @@ bool FLevelEditorActionCallbacks::IsOrthoZoomToCursorChecked()
 	return false;
 }
 
+void FLevelEditorActionCallbacks::ToggleInvertMiddleMousePan()
+{
+	if (ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
+	{
+		ViewportSettings->bInvertMiddleMousePan = !ViewportSettings->bInvertMiddleMousePan;
+	}
+}
+
+bool FLevelEditorActionCallbacks::IsInvertMiddleMousePanChecked()
+{
+	if (const ULevelEditorViewportSettings* const ViewportSettings = GetDefault<ULevelEditorViewportSettings>())
+	{
+		return ViewportSettings->bInvertMiddleMousePan;
+	}
+	return false;
+}
+
+void FLevelEditorActionCallbacks::ToggleInvertOrbitYAxis()
+{
+	if (ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
+	{
+		ViewportSettings->bInvertOrbitYAxis = !ViewportSettings->bInvertOrbitYAxis;
+	}
+}
+
+bool FLevelEditorActionCallbacks::IsInvertOrbitYAxisChecked()
+{
+	if (const ULevelEditorViewportSettings* const ViewportSettings = GetDefault<ULevelEditorViewportSettings>())
+	{
+		return ViewportSettings->bInvertOrbitYAxis;
+	}
+	return false;
+}
+
+void FLevelEditorActionCallbacks::ToggleInvertRightMouseDollyYAxis()
+{
+	if (ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
+	{
+		ViewportSettings->bInvertRightMouseDollyYAxis = !ViewportSettings->bInvertRightMouseDollyYAxis;
+	}
+}
+
+bool FLevelEditorActionCallbacks::IsInvertRightMouseDollyYAxisChecked()
+{
+	if (const ULevelEditorViewportSettings* const ViewportSettings = GetDefault<ULevelEditorViewportSettings>())
+	{
+		return ViewportSettings->bInvertRightMouseDollyYAxis;
+	}
+	return false;
+}
+
 class UWorld* FLevelEditorActionCallbacks::GetWorld()
 {
 	return GEditor->GetEditorWorldContext().World();
@@ -4242,11 +4293,12 @@ void FLevelEditorCommands::RegisterCommands()
 	UI_COMMAND(OrbitCameraAroundSelection, "Orbit Around Selection", "If enabled, the camera will orbit around the current selection in the viewport", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(LinkOrthographicViewports, "Link Ortho Camera Movement", "If checked all orthographic view ports are linked to the same position and move together.", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(OrthoZoomToCursor, "Ortho Zoom to Cursor", "If checked, in orthographic viewports zooming will center on the mouse position.  If unchecked, the zoom is around the center of the viewport.", EUserInterfaceActionType::ToggleButton, FInputChord());
-
-	/*TSharedPtr<FUICommandInfo> LinkOrthographicViewports;
-	TSharedPtr<FUICommandInfo> OrthoZoomToCursor;
-	TSharedPtr<FUICommandInfo> DistanceBasedCameraSpeed;*/
 	
+	// Mouse Controls
+	UI_COMMAND(InvertMiddleMousePan, "Invert Middle Mouse Pan", "Whether or not to invert the direction of middle mouse panning in viewports", EUserInterfaceActionType::ToggleButton, FInputChord());
+	UI_COMMAND(InvertOrbitYAxis, "Invert Orbit Axis", "Whether or not to invert mouse on y axis in orbit mode", EUserInterfaceActionType::ToggleButton, FInputChord());
+	UI_COMMAND(InvertRightMouseDollyYAxis, "Invert Right Mouse Dolly", "Whether or not to invert the direction of right mouse dolly on the Y axis in orbit mode", EUserInterfaceActionType::ToggleButton, FInputChord());
+
 	// Add preview platforms
 	TSet<FName> PreviewShaderPlatformNames;
 	for (const FPreviewPlatformMenuItem& Item : FDataDrivenPlatformInfoRegistry::GetAllPreviewPlatformMenuItems())
