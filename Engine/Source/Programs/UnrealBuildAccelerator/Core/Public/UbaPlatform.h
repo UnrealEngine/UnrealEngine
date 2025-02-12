@@ -178,7 +178,7 @@ namespace uba
 	#else
 	inline constexpr bool CaseInsensitiveFs = true;
 	#endif
-	#define UBA_NOINLINE
+	#define UBA_NOINLINE __attribute__((noinline))
     #define ERROR_SUCCESS 0
 	#define DUPLICATE_SAME_ACCESS 0
 	struct FileMappingHandle
@@ -188,7 +188,7 @@ namespace uba
 		bool operator==(const FileMappingHandle& o) const { return shmFd == o.shmFd; }
 		bool IsValid() const { return shmFd != -1; }
 		u64 ToU64() const { return uid; }
-		static FileMappingHandle FromU64(u64 v) { UBA_ASSERT(false); return FileMappingHandle(-1, -1, v); }
+		static FileMappingHandle FromU64(u64 v) { return FileMappingHandle(-1, -1, v); }
 		int shmFd;
 		int lockFd;
 		u64 uid;

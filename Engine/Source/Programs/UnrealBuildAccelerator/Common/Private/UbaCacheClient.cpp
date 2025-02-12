@@ -955,31 +955,8 @@ namespace uba
 	bool CacheClient::SendCacheEntry(Bucket& bucket, const RootPaths& rootPaths, const CasKey& cmdKey, const Map<u32, u32>& inputsStringToCasKey, const Map<u32, u32>& outputsStringToCasKey, const u8* logLines, u64 logLinesSize, u64& outBytesSent)
 	{
 		StackBinaryReader<1024> reader;
-		{
-			StackBinaryWriter<SendMaxSize> writer;
-
-			NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_StoreEntry, writer);
-			writer.Write7BitEncoded(MakeId(bucket.id));
-			writer.WriteCasKey(cmdKey);
-
-			writer.Write7BitEncoded(inputsStringToCasKey.size());
-			writer.Write7BitEncoded(outputsStringToCasKey.size());
-			for (auto& kv : outputsStringToCasKey)
-				writer.Write7BitEncoded(kv.second);
-
-			for (auto& kv : inputsStringToCasKey)
-				writer.Write7BitEncoded(kv.second);
-
-			if (logLinesSize)
-				if (writer.GetCapacityLeft() > logLinesSize + Get7BitEncodedCount(logLinesSize))
-					writer.WriteBytes(logLines, logLinesSize);
-
-			if (!msg.Send(reader))
-			{
-				m_logger.Info(TC("Failed to send cache entry. CasTable: %u/%u PathTable: %u/%u"), bucket.casKeyTableSizeSent, bucket.sendCasKeyTable.GetSize(), bucket.pathTableSizeSent, bucket.sendPathTable.GetSize());
-				return false;
-			}
-		}
+		if (!SendCacheEntryMessage(reader, bucket, cmdKey, inputsStringToCasKey, outputsStringToCasKey, logLines, logLinesSize))
+			return false;
 
 		// Server has all content for caskeys.. upload is done
 		if (!reader.GetLeft())
@@ -1104,7 +1081,32 @@ namespace uba
 		return doneGuard.Execute();
 	}
 
-#pragma optimize("", off)
+	bool CacheClient::SendCacheEntryMessage(BinaryReader& out, Bucket& bucket, const CasKey& cmdKey, const Map<u32, u32>& inputsStringToCasKey, const Map<u32, u32>& outputsStringToCasKey, const u8* logLines, u64 logLinesSize)
+	{
+		StackBinaryWriter<SendMaxSize> writer;
+
+		NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_StoreEntry, writer);
+		writer.Write7BitEncoded(MakeId(bucket.id));
+		writer.WriteCasKey(cmdKey);
+
+		writer.Write7BitEncoded(inputsStringToCasKey.size());
+		writer.Write7BitEncoded(outputsStringToCasKey.size());
+		for (auto& kv : outputsStringToCasKey)
+			writer.Write7BitEncoded(kv.second);
+
+		for (auto& kv : inputsStringToCasKey)
+			writer.Write7BitEncoded(kv.second);
+
+		if (logLinesSize)
+			if (writer.GetCapacityLeft() > logLinesSize + Get7BitEncodedCount(logLinesSize))
+				writer.WriteBytes(logLines, logLinesSize);
+
+		if (msg.Send(out))
+			return true;
+		m_logger.Info(TC("Failed to send cache entry. CasTable: %u/%u PathTable: %u/%u"), bucket.casKeyTableSizeSent, bucket.sendCasKeyTable.GetSize(), bucket.pathTableSizeSent, bucket.sendPathTable.GetSize());
+		return false;
+	}
+
 	bool CacheClient::FetchCasTable(Bucket& bucket, CacheStats& stats, u32 requiredCasTableOffset)
 	{
 		if (HasEnoughData(bucket, requiredCasTableOffset))
@@ -1181,8 +1183,6 @@ namespace uba
 		table.EndCommit(data, written);
 		return true;
 	}
-
-#pragma optimize("", on)
 
 	bool CacheClient::HasEnoughData(Bucket& bucket, u32 requiredCasTableOffset)
 	{
