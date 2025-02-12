@@ -73,7 +73,7 @@ void FAmbientSoundDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBuilder
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
-			.Padding( 0, 2.0f, 0, 0 )
+			.Padding( 0.f, 2.0f, 0.f, 0.f)
 			.FillHeight(1.0f)
 			.VAlign( VAlign_Center )
 			[
@@ -101,7 +101,7 @@ void FAmbientSoundDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBuilder
 						SNew( SComboButton )
 						.OnGetMenuContent( this, &FAmbientSoundDetails::OnGetSoundCueTemplates )
 						.VAlign( VAlign_Center )
-						.ContentPadding(2)
+						.ContentPadding(2.f)
 						.ButtonContent()
 						[
 							SNew( STextBlock )

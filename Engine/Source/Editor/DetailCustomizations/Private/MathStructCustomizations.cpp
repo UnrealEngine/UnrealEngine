@@ -140,8 +140,8 @@ void FMathStructCustomization::MakeHeaderRow(TSharedRef<class IPropertyHandle>& 
 	]
 	.ValueContent()
 	// Make enough space for each child handle
-	.MinDesiredWidth(125.0f * SortedChildHandles.Num())
-	.MaxDesiredWidth(125.0f * SortedChildHandles.Num())
+	.MinDesiredWidth(125.0f * static_cast<float>(SortedChildHandles.Num()))
+	.MaxDesiredWidth(125.0f * static_cast<float>(SortedChildHandles.Num()))
 	[
 		SAssignNew(HorizontalBox, SHorizontalBox)
 		.IsEnabled(this, &FMathStructCustomization::IsValueEnabled, StructWeakHandlePtr)

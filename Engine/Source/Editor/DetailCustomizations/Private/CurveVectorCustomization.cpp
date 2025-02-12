@@ -451,10 +451,10 @@ FReply FCurveVectorCustomization::OnCurvePreviewDoubleClick(const FGeometry& InM
 			DestroyPopOutWindow();
 
 			// Determine the position of the window so that it will spawn near the mouse, but not go off the screen.
-			const FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
+			const FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
 			FSlateRect Anchor(CursorPos.X, CursorPos.Y, CursorPos.X, CursorPos.Y);
 
-			FVector2D AdjustedSummonLocation = FSlateApplication::Get().CalculatePopupWindowPosition(Anchor, FCurveVectorCustomization::DEFAULT_WINDOW_SIZE, true, FVector2D::ZeroVector, Orient_Horizontal);
+			FVector2f AdjustedSummonLocation = FSlateApplication::Get().CalculatePopupWindowPosition(Anchor, FCurveVectorCustomization::DEFAULT_WINDOW_SIZE, true, FVector2f::ZeroVector, Orient_Horizontal);
 
 			TSharedPtr<SWindow> Window = SNew(SWindow)
 				.Title(FText::Format(LOCTEXT("WindowHeader", "{0} - Internal Vector Curve Editor"), StructPropertyHandle->GetPropertyDisplayName()))

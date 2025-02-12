@@ -220,7 +220,7 @@ FText FSlateFontInfoStructCustomization::GetFontSizeTooltipText() const
 float FSlateFontInfoStructCustomization::ConvertFontSizeFromNativeToDisplay(float NativeFontSize)
 {
 	const UUserInterfaceSettings* UISettings = GetDefault<UUserInterfaceSettings>();
-	const float FontDisplayDPI = UISettings->GetFontDisplayDPI();
+	const float FontDisplayDPI = static_cast<float>(UISettings->GetFontDisplayDPI());
 	const float DisplayedSize = NativeFontSize * static_cast<float>(FontConstants::RenderDPI) / FontDisplayDPI;
 	return DisplayedSize;
 }
@@ -228,7 +228,7 @@ float FSlateFontInfoStructCustomization::ConvertFontSizeFromNativeToDisplay(floa
 float FSlateFontInfoStructCustomization::ConvertFontSizeFromDisplayToNative(float DisplayFontSize)
 {
 	const UUserInterfaceSettings* UISettings = GetDefault<UUserInterfaceSettings>();
-	const float FontDisplayDPI = UISettings->GetFontDisplayDPI();
+	const float FontDisplayDPI = static_cast<float>(UISettings->GetFontDisplayDPI());
 	const float NativeSize = DisplayFontSize * FontDisplayDPI / static_cast<float>(FontConstants::RenderDPI);
 	const float RoundedSize = FMath::GridSnap(NativeSize, 0.01f);
 	return RoundedSize;

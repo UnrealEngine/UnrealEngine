@@ -283,8 +283,8 @@ void SSpeakerDropDown::OnSelectionChanged(TSharedPtr<UDialogueVoice*> Speaker, E
 
 TSharedRef<SWidget> SSpeakerDropDown::MakeComboButtonItemWidget(TSharedPtr<UDialogueVoice*> Speaker)
 {
-	const float ThumbnailSizeX = 64.0f;
-	const float ThumbnailSizeY = 64.0f;
+	const uint32 ThumbnailSizeX = 64;
+	const uint32 ThumbnailSizeY = 64;
 
 	const TSharedPtr<FAssetThumbnail> AssetThumbnail = MakeShareable( new FAssetThumbnail( *Speaker, ThumbnailSizeX, ThumbnailSizeY, AssetThumbnailPool ) );
 
@@ -301,8 +301,8 @@ TSharedRef<SWidget> SSpeakerDropDown::MakeComboButtonItemWidget(TSharedPtr<UDial
 			.VAlign(VAlign_Center)
 			[
 				SNew( SBox )
-				.WidthOverride( ThumbnailSizeX ) 
-				.HeightOverride( ThumbnailSizeY )
+				.WidthOverride( static_cast<float>(ThumbnailSizeX) ) 
+				.HeightOverride( static_cast<float>(ThumbnailSizeY) )
 				[
 					AssetThumbnail->MakeThumbnailWidget()
 				]
@@ -519,8 +519,8 @@ TSharedRef<SWidget> STargetSetDropDown::MakeComboButtonItemWidget(TSharedPtr<FTa
 {
 	TSharedPtr<SWidget> Result;
 
-	const float ThumbnailSizeX = 64.0f;
-	const float ThumbnailSizeY = 64.0f;
+	const uint32 ThumbnailSizeX = 64;
+	const uint32 ThumbnailSizeY = 64;
 
 	FSlateFontInfo Font = IDetailLayoutBuilder::GetDetailFont();
 
@@ -544,8 +544,8 @@ TSharedRef<SWidget> STargetSetDropDown::MakeComboButtonItemWidget(TSharedPtr<FTa
 				.VAlign(VAlign_Center)
 				[
 					SNew( SBox )
-					.WidthOverride( ThumbnailSizeX ) 
-					.HeightOverride( ThumbnailSizeY )
+					.WidthOverride( static_cast<float>(ThumbnailSizeX) ) 
+					.HeightOverride( static_cast<float>(ThumbnailSizeY) )
 					[
 						AssetThumbnail->MakeThumbnailWidget()
 					]
@@ -590,8 +590,8 @@ TSharedRef<SWidget> STargetSetDropDown::MakeComboButtonItemWidget(TSharedPtr<FTa
 			.VAlign(VAlign_Center)
 			[
 				SNew( SBox )
-				.WidthOverride( ThumbnailSizeX ) 
-				.HeightOverride( ThumbnailSizeY )
+				.WidthOverride( static_cast<float>(ThumbnailSizeX) ) 
+				.HeightOverride( static_cast<float>(ThumbnailSizeY) )
 				[
 					AssetThumbnail->MakeThumbnailWidget()
 				]
@@ -617,8 +617,8 @@ TSharedRef<SWidget> STargetSetDropDown::MakeComboButtonItemWidget(TSharedPtr<FTa
 		.AutoHeight()
 		[
 			SNew( SBox )
-			.WidthOverride( ThumbnailSizeX )
-			.HeightOverride( ThumbnailSizeY )
+			.WidthOverride( static_cast<float>(ThumbnailSizeX) )
+			.HeightOverride( static_cast<float>(ThumbnailSizeY) )
 			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Center)
 		]

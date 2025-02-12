@@ -164,7 +164,7 @@ void FAnimSequenceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 		.OnComboBoxOpening(this, &FAnimSequenceDetails::OnRetargetSourceComboOpening)
 		.InitiallySelectedItem(InitialSelected)
 		.IsEnabled( FSlateApplication::Get().GetNormalExecutionAttribute() )
-		.ContentPadding(0)
+		.ContentPadding(0.f)
 		.Content()
 		[
 			SNew( STextBlock )
@@ -752,7 +752,7 @@ float SAnimationRefPoseViewport::GetViewMaxInput() const
 		}
 		else if (PreviewComponent->GetAnimInstance() != NULL)
 		{
-			return PreviewComponent->GetAnimInstance()->LifeTimer;
+			return static_cast<float>(PreviewComponent->GetAnimInstance()->LifeTimer);
 		}
 	}
 
@@ -766,8 +766,8 @@ TArray<float> SAnimationRefPoseViewport::GetBars() const
 	{
 		int32 RefFrameIndex;
 		RefFrameIndexPropertyHandle->GetValue(RefFrameIndex);
-		float Fraction = (PreviewAnimationSequence->GetNumberOfSampledKeys() > 0)? FMath::Clamp<float>((float)RefFrameIndex/(float)PreviewAnimationSequence->GetNumberOfSampledKeys(), 0.f, 1.f) : 0.f;
-		Bars.Add(PreviewAnimationSequence->GetPlayLength() * Fraction);
+		float Fraction = (PreviewAnimationSequence->GetNumberOfSampledKeys() > 0)? FMath::Clamp((float)RefFrameIndex/(float)PreviewAnimationSequence->GetNumberOfSampledKeys(), 0.f, 1.f) : 0.f;
+		Bars.Add(static_cast<float>(PreviewAnimationSequence->GetPlayLength() * Fraction));
 	}
 	else
 	{
@@ -780,7 +780,7 @@ void SAnimationRefPoseViewport::OnBarDrag(int32 Index, float Position)
 {
 	if (PreviewAnimationSequence)
 	{
-		int RefFrameIndex = FMath::Clamp<int>(PreviewAnimationSequence->GetPlayLength() > 0.0f? (int)(Position * (float)PreviewAnimationSequence->GetNumberOfSampledKeys() / PreviewAnimationSequence->GetPlayLength() + 0.5f) : 0.0f, 0, PreviewAnimationSequence->GetNumberOfSampledKeys() - 1);
+		int RefFrameIndex = FMath::Clamp(PreviewAnimationSequence->GetPlayLength() > 0.0 ? (int)(Position * (float)PreviewAnimationSequence->GetNumberOfSampledKeys() / static_cast<float>(PreviewAnimationSequence->GetPlayLength()) + 0.5f) : static_cast<int>(0), static_cast<int>(0), static_cast<int>(PreviewAnimationSequence->GetNumberOfSampledKeys() - 1));
 		RefFrameIndexPropertyHandle->SetValue(RefFrameIndex);
 	}
 }

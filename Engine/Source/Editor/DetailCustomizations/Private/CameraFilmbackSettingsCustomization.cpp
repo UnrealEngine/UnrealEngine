@@ -79,7 +79,7 @@ void FCameraFilmbackSettingsCustomization::CustomizeHeader(TSharedRef<IPropertyH
 				.OnSelectionChanged(this, &FCameraFilmbackSettingsCustomization::OnPresetChanged)
 				.OnComboBoxOpening(this, &FCameraFilmbackSettingsCustomization::BuildPresetComboList)
 				.IsEnabled(this, &FCameraFilmbackSettingsCustomization::IsPresetEnabled)
-				.ContentPadding(2)
+				.ContentPadding(2.f)
 				.Content()
 				[
 					SNew(STextBlock)

@@ -58,10 +58,10 @@ void FLightingChannelsCustomization::CustomizeHeader(TSharedRef<IPropertyHandle>
 		.HAlign(HAlign_Left)
 		.VAlign(VAlign_Center)
 		.AutoWidth()
-		.Padding(0, 0, bIsLastChild ? 0 : 8, 0)
+		.Padding(0.f, 0.f, bIsLastChild ? 0.f : 8.f, 0.f)
 		[
 			SNew(SBox)
-			.WidthOverride(20)
+			.WidthOverride(20.f)
 			.HAlign(HAlign_Fill)
 			.IsEnabled(this, &FLightingChannelsCustomization::IsLightingChannelButtonEditable, ChildIndex)
 			[
@@ -71,7 +71,7 @@ void FLightingChannelsCustomization::CustomizeHeader(TSharedRef<IPropertyHandle>
 				.OnCheckStateChanged(this, &FLightingChannelsCustomization::OnButtonCheckedStateChanged, ChildIndex)
 				.IsChecked(this, &FLightingChannelsCustomization::GetButtonCheckedState, ChildIndex)
 				.HAlign(HAlign_Center)
-				.Padding(FMargin(0, 2))
+				.Padding(FMargin(0.f, 2.f))
 				[
 					SNew(STextBlock)
 					.Font(FAppStyle::Get().GetFontStyle("SmallText"))

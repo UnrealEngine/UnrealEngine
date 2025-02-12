@@ -53,7 +53,7 @@ void FCameraCropSettingsCustomization::CustomizeHeader(TSharedRef<IPropertyHandl
 				.OnGenerateWidget(this, &FCameraCropSettingsCustomization::MakePresetComboWidget)
 				.OnSelectionChanged(this, &FCameraCropSettingsCustomization::OnPresetChanged)
 				.IsEnabled(FSlateApplication::Get().GetNormalExecutionAttribute())
-				.ContentPadding(2)
+				.ContentPadding(2.f)
 				.Content()
 				[
 					SNew(STextBlock)

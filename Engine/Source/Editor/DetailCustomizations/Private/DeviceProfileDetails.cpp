@@ -391,8 +391,8 @@ void SCVarSelectionPanel::Construct(const FArguments& InArgs, const FString& CVa
 	ChildSlot
 	[
 		SNew(SBox)
-		.WidthOverride(300)
-		.HeightOverride(512)
+		.WidthOverride(300.f)
+		.HeightOverride(512.f)
 		.Content()
 		[
 			SNew(SVerticalBox)

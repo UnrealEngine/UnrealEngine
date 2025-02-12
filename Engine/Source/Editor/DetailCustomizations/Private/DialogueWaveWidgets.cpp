@@ -72,8 +72,8 @@ void SDialogueVoicePropertyEditor::Construct( const FArguments& InArgs, const TS
 			DialogueVoice = Cast<UDialogueVoice>(Object);
 		}
 
-		const float ThumbnailSizeX = 64.0f;
-		const float ThumbnailSizeY = 64.0f;
+		const uint32 ThumbnailSizeX = 64;
+		const uint32 ThumbnailSizeY = 64;
 		AssetThumbnail = MakeShareable( new FAssetThumbnail( DialogueVoice, ThumbnailSizeX, ThumbnailSizeY, AssetThumbnailPool ) );
 
 		TSharedRef<SWidget> AssetWidget =
@@ -83,8 +83,8 @@ void SDialogueVoicePropertyEditor::Construct( const FArguments& InArgs, const TS
 			.OnAssetsDropped( this, &SDialogueVoicePropertyEditor::OnAssetDropped )
 			[
 				SNew( SBox )
-				.WidthOverride( ThumbnailSizeX ) 
-				.HeightOverride( ThumbnailSizeY )
+				.WidthOverride( static_cast<float>(ThumbnailSizeX) ) 
+				.HeightOverride( static_cast<float>(ThumbnailSizeY) )
 				.HAlign(HAlign_Fill)
 				.VAlign(VAlign_Fill)
 				.Padding(0.0f)

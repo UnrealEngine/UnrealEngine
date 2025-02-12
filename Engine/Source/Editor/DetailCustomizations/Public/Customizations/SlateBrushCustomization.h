@@ -47,7 +47,7 @@ private:
 	void OnImageSizeResetToDefault(TSharedPtr<IPropertyHandle> PropertyHandle) const;
 
 	/** Gets the current default image size based on the current texture resource */
-	FVector2D GetDefaultImageSize() const;
+	FVector2f GetDefaultImageSize() const;
 
 	/** Slate Brush DrawAs property */
 	TSharedPtr<IPropertyHandle> DrawAsProperty;

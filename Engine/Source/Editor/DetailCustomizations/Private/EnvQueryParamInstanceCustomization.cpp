@@ -107,7 +107,7 @@ TOptional<float> FEnvQueryParamInstanceCustomization::GetParamNumValue() const
 		if (PropResult == FPropertyAccess::Success)
 		{
 			const int32 IntValue = *((int32*)&StoreValue);
-			return IntValue;
+			return static_cast<float>(IntValue);
 		}
 	}
 
@@ -211,7 +211,7 @@ void FEnvQueryParamInstanceCustomization::OnTypeChanged()
 		switch (ParamType)
 		{
 		case EAIParamType::Float:	OnParamNumValueChanged(CachedFloat); break;
-		case EAIParamType::Int:	OnParamNumValueChanged(CachedInt); break;
+		case EAIParamType::Int:	OnParamNumValueChanged(static_cast<float>(CachedInt)); break;
 		case EAIParamType::Bool:	OnParamBoolValueChanged(CachedBool ? ECheckBoxState::Checked : ECheckBoxState::Unchecked); break;
 		}
 	}

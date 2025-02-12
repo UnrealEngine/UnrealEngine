@@ -100,7 +100,7 @@ FColorGradingVectorCustomizationBase::FColorGradingVectorCustomizationBase(const
 	{
 		FVector4 VectorValue;
 		ColorGradingPropertyHandle.GetValue(VectorValue);
-		CurrentHSVColor = FLinearColor(VectorValue.X, VectorValue.Y, VectorValue.Z).LinearRGBToHSV();
+		CurrentHSVColor = FLinearColor(static_cast<float>(VectorValue.X), static_cast<float>(VectorValue.Y), static_cast<float>(VectorValue.Z)).LinearRGBToHSV();
 	}
 }
 
@@ -236,7 +236,7 @@ void FColorGradingVectorCustomizationBase::OnValueChanged(float NewValue, int32 
 
 		if (ColorIndex < 3)
 		{
-			CurrentHSVColor = FLinearColor(NewValueVector.X, NewValueVector.Y, NewValueVector.Z).LinearRGBToHSV();
+			CurrentHSVColor = FLinearColor(static_cast<float>(NewValueVector.X), static_cast<float>(NewValueVector.Y), static_cast<float>(NewValueVector.Z)).LinearRGBToHSV();
 		}
 	}
 	else
@@ -271,11 +271,11 @@ TOptional<float> FColorGradingVectorCustomizationBase::OnSliderGetValue(int32 Co
 
 		if (IsRGBMode)
 		{
-			Value = ValueVector[ColorIndex];
+			Value = static_cast<float>(ValueVector[ColorIndex]);
 		}
 		else
 		{
-			Value = (ColorIndex < 3) ? CurrentHSVColor.Component(ColorIndex) : ValueVector.W;
+			Value = (ColorIndex < 3) ? CurrentHSVColor.Component(ColorIndex) : static_cast<float>(ValueVector.W);
 		}
 
 		return Value;
@@ -301,7 +301,7 @@ void FColorGradingVectorCustomizationBase::PostUndo(bool bSuccess)
 		FVector4 CurrentValueVector;
 		if (ColorGradingPropertyHandle.GetValue(CurrentValueVector) == FPropertyAccess::Success)
 		{
-			CurrentHSVColor = FLinearColor(CurrentValueVector.X, CurrentValueVector.Y, CurrentValueVector.Z).LinearRGBToHSV();
+			CurrentHSVColor = FLinearColor(static_cast<float>(CurrentValueVector.X), static_cast<float>(CurrentValueVector.Y), static_cast<float>(CurrentValueVector.Z)).LinearRGBToHSV();
 			OnCurrentHSVColorChanged.Broadcast(CurrentHSVColor, true);
 		}
 	}
@@ -443,8 +443,8 @@ void FColorGradingVectorCustomization::MakeHeaderRow(FDetailWidgetRow& Row, TSha
 	{
 		Row.ValueContent()
 			// Make enough space for each child handle
-			.MinDesiredWidth(125.0f * SortedChildArray.Num())
-			.MaxDesiredWidth(125.0f * SortedChildArray.Num())
+			.MinDesiredWidth(125.0f * static_cast<float>(SortedChildArray.Num()))
+			.MaxDesiredWidth(125.0f * static_cast<float>(SortedChildArray.Num()))
 			[
 				ContentHorizontalBox.ToSharedRef()
 			];
@@ -542,9 +542,9 @@ FLinearColor FColorGradingVectorCustomization::OnGetColorForHeaderColorBlock() c
 	FVector4 VectorValue;
 	if (ColorGradingPropertyHandle.GetValue(VectorValue) == FPropertyAccess::Success)
 	{
-		ColorValue.R = VectorValue.X * VectorValue.W;
-		ColorValue.G = VectorValue.Y * VectorValue.W;
-		ColorValue.B = VectorValue.Z * VectorValue.W;
+		ColorValue.R = static_cast<float>(VectorValue.X * VectorValue.W);
+		ColorValue.G = static_cast<float>(VectorValue.Y * VectorValue.W);
+		ColorValue.B = static_cast<float>(VectorValue.Z * VectorValue.W);
 	}
 	else
 	{
@@ -639,7 +639,7 @@ void FColorGradingCustomBuilder::OnDetailGroupReset()
 {
 	FVector4 CurrentValueVector;
 	verifySlow(ColorGradingPropertyHandle.GetValue(CurrentValueVector) == FPropertyAccess::Success);
-	CurrentHSVColor = FLinearColor(CurrentValueVector.X, CurrentValueVector.Y, CurrentValueVector.Z).LinearRGBToHSV();
+	CurrentHSVColor = FLinearColor(static_cast<float>(CurrentValueVector.X), static_cast<float>(CurrentValueVector.Y), static_cast<float>(CurrentValueVector.Z)).LinearRGBToHSV();
 
 	OnCurrentHSVColorChanged.Broadcast(CurrentHSVColor, true);
 
@@ -660,7 +660,7 @@ void FColorGradingCustomBuilder::ResetToDefault(TSharedPtr<IPropertyHandle> Prop
 
 	FVector4 CurrentValueVector;
 	verifySlow(ColorGradingPropertyHandle.GetValue(CurrentValueVector) == FPropertyAccess::Success);
-	CurrentHSVColor = FLinearColor(CurrentValueVector.X, CurrentValueVector.Y, CurrentValueVector.Z).LinearRGBToHSV();
+	CurrentHSVColor = FLinearColor(static_cast<float>(CurrentValueVector.X), static_cast<float>(CurrentValueVector.Y), static_cast<float>(CurrentValueVector.Z)).LinearRGBToHSV();
 
 	OnCurrentHSVColorChanged.Broadcast(CurrentHSVColor, true);
 
@@ -927,7 +927,7 @@ void FColorGradingCustomBuilder::OnChangeColorModeClicked(UE::ColorGrading::ECol
 
 		GConfig->SetBool(TEXT("ColorGrading"), *FString::Printf(TEXT("%s_%s_IsRGB"), *ParentGroupName, *ColorGradingPropertyHandle.GetHandle()->GetPropertyDisplayName().ToString()), IsRGBMode, GEditorPerProjectIni);
 
-		CurrentHSVColor = FLinearColor(CurrentValueVector.X, CurrentValueVector.Y, CurrentValueVector.Z).LinearRGBToHSV();
+		CurrentHSVColor = FLinearColor(static_cast<float>(CurrentValueVector.X), static_cast<float>(CurrentValueVector.Y), static_cast<float>(CurrentValueVector.Z)).LinearRGBToHSV();
 
 		OnCurrentHSVColorChanged.Broadcast(CurrentHSVColor, true);
 
@@ -958,7 +958,7 @@ void FColorGradingCustomBuilder::OnColorGradingPickerChanged(FVector4& NewValue,
 		}
 	}
 
-	FLinearColor NewHSVColor(NewValue.X, NewValue.Y, NewValue.Z);
+	FLinearColor NewHSVColor(static_cast<float>(NewValue.X), static_cast<float>(NewValue.Y), static_cast<float>(NewValue.Z));
 	NewHSVColor = NewHSVColor.LinearRGBToHSV();
 
 	OnCurrentHSVColorChangedDelegate(NewHSVColor, true);
@@ -1013,7 +1013,7 @@ void FColorGradingCustomBuilder::OnPropertyValueChanged(UObject* Object, FProper
 					FVector4 CurrentValueVector;
 					if (PinnedPropertyHandle->GetValue(CurrentValueVector) == FPropertyAccess::Success)
 					{
-						CurrentHSVColor = FLinearColor(CurrentValueVector.X, CurrentValueVector.Y, CurrentValueVector.Z).LinearRGBToHSV();
+						CurrentHSVColor = FLinearColor(static_cast<float>(CurrentValueVector.X), static_cast<float>(CurrentValueVector.Y), static_cast<float>(CurrentValueVector.Z)).LinearRGBToHSV();
 					}
 					break;
 				}

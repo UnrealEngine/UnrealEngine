@@ -31,7 +31,7 @@ class UObject;
 
 #define LOCTEXT_NAMESPACE "InstancedStaticMeshComponentDetails"
 
-TAutoConsoleVariable<float> CVarMaxNumInstancesDetails(
+TAutoConsoleVariable<int32> CVarMaxNumInstancesDetails(
 	TEXT("r.Editor.MaxNumInstancesDetails"),
 	512,
 	TEXT("Maximum number of instances shown in the details panel. Above this value, instances are hidden by default. \n")

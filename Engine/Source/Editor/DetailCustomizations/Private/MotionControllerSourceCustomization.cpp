@@ -31,7 +31,7 @@ void SMotionSourceWidget::Construct(const FArguments& InArgs)
 	this->ChildSlot
 	[
 		SNew(SComboButton)
-		.ContentPadding(1)
+		.ContentPadding(1.f)
 		.OnGetMenuContent(this, &SMotionSourceWidget::BuildMotionSourceMenu)
 		.ButtonContent()
 		[

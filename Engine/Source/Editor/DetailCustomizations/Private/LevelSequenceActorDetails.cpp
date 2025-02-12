@@ -107,10 +107,10 @@ void FLevelSequenceActorDetails::CustomizeDetails( IDetailLayoutBuilder& DetailL
 		SNew(SHorizontalBox)
 		+SHorizontalBox::Slot()
 		.FillWidth(1.f)
-		.Padding(0, 5, 10, 5)
+		.Padding(0.f, 5.f, 10.f, 5.f)
 		[
 			SNew(SButton)
-			.ContentPadding(3)
+			.ContentPadding(3.f)
 			.VAlign(VAlign_Center)
 			.HAlign(HAlign_Center)
 			.IsEnabled( this, &FLevelSequenceActorDetails::CanOpenLevelSequenceForActor )

@@ -225,7 +225,7 @@ void FTextureLODGroupLayout::GenerateChildContent(IDetailChildrenBuilder& Childr
 				.OnGenerateWidget(this, &FTextureLODGroupLayout::MakeMinMagFilterComboWidget)
 				.OnSelectionChanged(this, &FTextureLODGroupLayout::OnMinMagFilterChanged)
 				.InitiallySelectedItem(FilterComboList[0])
-				.ContentPadding(0)
+				.ContentPadding(0.f)
 				.Content()
 				[
 					SNew(STextBlock)
@@ -251,7 +251,7 @@ void FTextureLODGroupLayout::GenerateChildContent(IDetailChildrenBuilder& Childr
 				.OnGenerateWidget(this, &FTextureLODGroupLayout::MakeMipFilterComboWidget)
 				.OnSelectionChanged(this, &FTextureLODGroupLayout::OnMipFilterChanged)
 				.InitiallySelectedItem(FilterComboList[0])
-				.ContentPadding(0)
+				.ContentPadding(0.f)
 				.Content()
 				[
 					SNew(STextBlock)
@@ -279,7 +279,7 @@ void FTextureLODGroupLayout::GenerateChildContent(IDetailChildrenBuilder& Childr
 				.OnGenerateWidget(this, &FTextureLODGroupLayout::MakeMipGenSettingsComboWidget)
 				.OnSelectionChanged(this, &FTextureLODGroupLayout::OnMipGenSettingsChanged)
 				.InitiallySelectedItem(MipGenSettingsComboList[0])
-				.ContentPadding(0)
+				.ContentPadding(0.f)
 				.Content()
 				[
 					SNew(STextBlock)

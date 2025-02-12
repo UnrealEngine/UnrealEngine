@@ -352,8 +352,8 @@ TSharedRef<SWidget> FActorDetails::OnGetConvertContent()
 
 	return
 		SNew(SBox)
-		.WidthOverride(280)
-		.MaxDesiredHeight(500)
+		.WidthOverride(280.f)
+		.MaxDesiredHeight(500.f)
 		[
 			ClassPicker
 		];
@@ -369,7 +369,7 @@ TSharedRef<SWidget> FActorDetails::MakeConvertMenu( const FSelectedActorInfo& Se
 	UClass* RootConversionClass = GetConversionRoot(SelectedActorInfo.SelectionClass);
 	return
 		SNew(SComboButton)
-		.ContentPadding(2)
+		.ContentPadding(2.f)
 		.IsEnabled(RootConversionClass != NULL)
 		.Visibility(this, &FActorDetails::GetConvertMenuVisibility)
 		.OnGetMenuContent(this, &FActorDetails::OnGetConvertContent)
@@ -542,12 +542,12 @@ void FActorDetails::AddEventsCategory(IDetailLayoutBuilder& DetailBuilder)
 				+ SHorizontalBox::Slot()
 				.HAlign(HAlign_Left)
 				.VAlign(VAlign_Center)
-				.Padding(0)
+				.Padding(0.f)
 				[
 					// A "Plus" button to add a binding. For dynamic delegates on the CDO, you can always
 					// make a new binding, so always display the "Plus"
 					SNew(SButton)
-					.ContentPadding(FMargin(3.0, 2.0))
+					.ContentPadding(FMargin(3.0f, 2.0f))
 					.HAlign(HAlign_Center)
 					.OnClicked(this, &FActorDetails::HandleAddOrViewEventForVariable, Blueprint, Property)
 					[
@@ -696,7 +696,7 @@ void FActorDetails::AddActorCategory( IDetailLayoutBuilder& DetailBuilder, const
 				.ToolTipText(Tooltip)
 		]
 		.ValueContent()
-		.MaxDesiredWidth(0)
+		.MaxDesiredWidth(0.f)
 		[
 			SNew(STextBlock)
 				.Text(LevelDescription)

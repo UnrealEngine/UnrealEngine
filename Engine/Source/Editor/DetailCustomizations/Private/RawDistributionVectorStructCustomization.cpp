@@ -228,7 +228,7 @@ namespace
 	{
 		FVector Result;
 		ensure(StructHandle->GetValue(Result) == FPropertyAccess::Success);
-		return Result[ElementIndex];
+		return static_cast<float>(Result[ElementIndex]);
 	}
 
 	void SetColorElementValue(const TSharedPtr<IPropertyHandle>& StructHandle, int32 ElementIndex, float Value)
@@ -243,7 +243,7 @@ namespace
 	{
 		FVector Result;
 		ensure(StructHandle->GetValue(Result) == FPropertyAccess::Success);
-		return FLinearColor(Result.X, Result.Y, Result.Z, 1.0f);
+		return FLinearColor(static_cast<float>(Result.X), static_cast<float>(Result.Y), static_cast<float>(Result.Z), 1.0f);
 	}
 
 	void SetColorValue(const TSharedPtr<IPropertyHandle>& StructHandle, FLinearColor Value)

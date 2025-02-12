@@ -77,7 +77,7 @@ TSharedRef<class S2ColumnWidget> SAnimTrackPanel::Create2ColumnWidget( TSharedRe
 	return NewTrack.ToSharedRef();
 }
 
-void SAnimTrackPanel::PanInputViewRange(int32 ScreenDelta, FVector2D ScreenViewSize)
+void SAnimTrackPanel::PanInputViewRange(int32 ScreenDelta, FVector2f ScreenViewSize)
 {
 	FTrackScaleInfo ScaleInfo(ViewInputMin.Get(),  ViewInputMax.Get(), 0.f, 0.f, ScreenViewSize);
 
@@ -87,6 +87,11 @@ void SAnimTrackPanel::PanInputViewRange(int32 ScreenDelta, FVector2D ScreenViewS
 	float NewViewInputMax = ViewInputMax.Get() + InputDeltaX;
 
 	InputViewRangeChanged(NewViewInputMin, NewViewInputMax);
+}
+
+void SAnimTrackPanel::PanInputViewRange(int32 ScreenDelta, FVector2D ScreenViewSize)
+{
+	PanInputViewRange(ScreenDelta, UE::Slate::CastToVector2f(ScreenViewSize));
 }
 
 void SAnimTrackPanel::InputViewRangeChanged(float ViewMin, float ViewMax)

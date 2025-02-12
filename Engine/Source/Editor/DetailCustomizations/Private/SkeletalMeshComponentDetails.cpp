@@ -159,7 +159,7 @@ void FSkeletalMeshComponentDetails::UpdateAnimationCategory(IDetailLayoutBuilder
 			[
 				SAssignNew(ClassPickerComboButton, SComboButton)
 				.OnGetMenuContent(this, &FSkeletalMeshComponentDetails::GetClassPickerMenuContent)
-				.ContentPadding(0)
+				.ContentPadding(0.f)
 				.ButtonContent()
 				[
 					SNew(STextBlock)
@@ -211,8 +211,8 @@ void FSkeletalMeshComponentDetails::UpdateAnimationCategory(IDetailLayoutBuilder
 					NameWidget.ToSharedRef()
 				]
 				.ValueContent()
-				.MinDesiredWidth(600)
-				.MaxDesiredWidth(600)
+				.MinDesiredWidth(600.f)
+				.MaxDesiredWidth(600.f)
 				[
 					PropWidget
 				]
@@ -342,7 +342,7 @@ TSharedRef<SWidget> FSkeletalMeshComponentDetails::GetClassPickerMenuContent()
 		.ForegroundColor(FAppStyle::GetColor("DefaultForeground"))
 		[
 			SNew(SBox)
-			.WidthOverride(280)
+			.WidthOverride(280.f)
 			[
 				ClassViewerModule.CreateClassViewer(InitOptions, FOnClassPicked::CreateSP(this, &FSkeletalMeshComponentDetails::OnClassPicked))
 			]

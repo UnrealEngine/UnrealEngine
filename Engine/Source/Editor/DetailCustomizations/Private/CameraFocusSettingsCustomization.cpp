@@ -158,7 +158,7 @@ void FCameraFocusSettingsCustomization::OnSceneDepthLocationSelected(FVector Pic
 			// if picked behind camera, don't set it
 			if ((CamToPickedLoc | CamForward) > 0.f)
 			{
-				float const FinalSceneDepth = CamToPickedLoc.ProjectOnToNormal(CamForward).Size();
+				float const FinalSceneDepth = static_cast<float>(CamToPickedLoc.ProjectOnToNormal(CamForward).Size());
 
 				const FScopedTransaction Transaction(LOCTEXT("PickedSceneDepth", "Pick Scene Depth"));
 				ensure(ManualFocusDistanceHandle->SetValue(FinalSceneDepth, EPropertyValueSetFlags::NotTransactable) == FPropertyAccess::Result::Success);

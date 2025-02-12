@@ -141,7 +141,7 @@ struct TDefaultNumericTypeInterface : INumericTypeInterface<NumericType>
 		// Attempt to parse it as an expression
 		static FBasicMathExpressionEvaluator Parser;
 
-		TValueOrError<double, FExpressionError> Result = Parser.Evaluate(*InString, InExistingValue);
+		TValueOrError<double, FExpressionError> Result = Parser.Evaluate(*InString, static_cast<double>(InExistingValue));
 		if (Result.IsValid())
 		{
 			return FMath::Clamp((NumericType)Result.GetValue(), TNumericLimits<NumericType>::Lowest(), TNumericLimits<NumericType>::Max());

@@ -93,7 +93,9 @@ public:
 
 	void Construct(const FArguments& InArgs);
 
+	UE_DEPRECATED(5.6, "Use the helper function accepting FVector2f instead of FVector2D")
 	void PanInputViewRange(int32 ScreenDelta, FVector2D ScreenViewSize);
+	void PanInputViewRange(int32 ScreenDelta, FVector2f ScreenViewSize);
 
 	virtual float GetSequenceLength() const {return 0.0f;}
 

@@ -191,9 +191,9 @@ private:
 			return !X.IsSet() || !Y.IsSet() || !Z.IsSet();
 		}
 
-		TOptional<float> X;
-		TOptional<float> Y;
-		TOptional<float> Z;
+		TOptional<FVector::FReal> X;
+		TOptional<FVector::FReal> Y;
+		TOptional<FVector::FReal> Z;
 		bool bInitialized;
 	};
 
@@ -230,9 +230,9 @@ private:
 			return !Roll.IsSet() || !Pitch.IsSet() || !Yaw.IsSet();
 		}
 
-		TOptional<float> Roll;
-		TOptional<float> Pitch;
-		TOptional<float> Yaw;
+		TOptional<FRotator::FReal> Roll;
+		TOptional<FRotator::FReal> Pitch;
+		TOptional<FRotator::FReal> Yaw;
 		bool bInitialized;
 	};
 
@@ -242,27 +242,27 @@ private:
 	bool ArePointsSelected() const { return (SelectedKeys.Num() > 0); };
 	bool AreNoPointsSelected() const { return (SelectedKeys.Num() == 0); };
 	TOptional<float> GetInputKey() const { return InputKey.Value; }
-	TOptional<float> GetPositionX() const { return Position.X; }
-	TOptional<float> GetPositionY() const { return Position.Y; }
-	TOptional<float> GetPositionZ() const { return Position.Z; }
-	TOptional<float> GetArriveTangentX() const { return ArriveTangent.X; }
-	TOptional<float> GetArriveTangentY() const { return ArriveTangent.Y; }
-	TOptional<float> GetArriveTangentZ() const { return ArriveTangent.Z; }
-	TOptional<float> GetLeaveTangentX() const { return LeaveTangent.X; }
-	TOptional<float> GetLeaveTangentY() const { return LeaveTangent.Y; }
-	TOptional<float> GetLeaveTangentZ() const { return LeaveTangent.Z; }
-	TOptional<float> GetRotationRoll() const { return Rotation.Roll; }
-	TOptional<float> GetRotationPitch() const { return Rotation.Pitch; }
-	TOptional<float> GetRotationYaw() const { return Rotation.Yaw; }
-	TOptional<float> GetScaleX() const { return Scale.X; }
-	TOptional<float> GetScaleY() const { return Scale.Y; }
-	TOptional<float> GetScaleZ() const { return Scale.Z; }
+	TOptional<FVector::FReal> GetPositionX() const { return Position.X; }
+	TOptional<FVector::FReal> GetPositionY() const { return Position.Y; }
+	TOptional<FVector::FReal> GetPositionZ() const { return Position.Z; }
+	TOptional<FVector::FReal> GetArriveTangentX() const { return ArriveTangent.X; }
+	TOptional<FVector::FReal> GetArriveTangentY() const { return ArriveTangent.Y; }
+	TOptional<FVector::FReal> GetArriveTangentZ() const { return ArriveTangent.Z; }
+	TOptional<FVector::FReal> GetLeaveTangentX() const { return LeaveTangent.X; }
+	TOptional<FVector::FReal> GetLeaveTangentY() const { return LeaveTangent.Y; }
+	TOptional<FVector::FReal> GetLeaveTangentZ() const { return LeaveTangent.Z; }
+	TOptional<FRotator::FReal> GetRotationRoll() const { return Rotation.Roll; }
+	TOptional<FRotator::FReal> GetRotationPitch() const { return Rotation.Pitch; }
+	TOptional<FRotator::FReal> GetRotationYaw() const { return Rotation.Yaw; }
+	TOptional<FVector::FReal> GetScaleX() const { return Scale.X; }
+	TOptional<FVector::FReal> GetScaleY() const { return Scale.Y; }
+	TOptional<FVector::FReal> GetScaleZ() const { return Scale.Z; }
 	void OnSetInputKey(float NewValue, ETextCommit::Type CommitInfo);
-	void OnSetPosition(float NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis);
-	void OnSetArriveTangent(float NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis);
-	void OnSetLeaveTangent(float NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis);
-	void OnSetRotation(float NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis);
-	void OnSetScale(float NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis);
+	void OnSetPosition(FVector::FReal NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis);
+	void OnSetArriveTangent(FVector::FReal NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis);
+	void OnSetLeaveTangent(FVector::FReal NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis);
+	void OnSetRotation(FRotator::FReal NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis);
+	void OnSetScale(FVector::FReal NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis);
 	FText GetPointType() const;
 	void OnSplinePointTypeChanged(TSharedPtr<FString> NewValue, ESelectInfo::Type SelectInfo);
 	TSharedRef<SWidget> OnGenerateComboWidget(TSharedPtr<FString> InComboString);
@@ -291,7 +291,7 @@ private:
 	bool IsTransformEditingAbsolute(ESplinePointProperty SplinePointProperty) const;
 	bool IsTransformEditingRelative(ESplinePointProperty SplinePointProperty) const;
 	FText GetSplinePointPropertyText(ESplinePointProperty SplinePointProp) const;
-	void SetSplinePointProperty(ESplinePointProperty SplinePointProp, FVector NewValue, EAxisList::Type Axis, bool bCommitted);
+	void SetSplinePointProperty(ESplinePointProperty SplinePointProp, FVector3f NewValue, EAxisList::Type Axis, bool bCommitted);
 
 	FUIAction CreateCopyAction(ESplinePointProperty SplinePointProp);
 	FUIAction CreatePasteAction(ESplinePointProperty SplinePointProp);
@@ -305,7 +305,7 @@ private:
 
 	void OnBeginPositionSlider();
 	void OnBeginScaleSlider();
-	void OnEndSlider(float);
+	void OnEndSlider(FVector::FReal);
 
 	USplineComponent* SplineComp;
 	USplineComponent* SplineCompArchetype;
@@ -348,7 +348,7 @@ FSplinePointDetails::FSplinePointDetails(USplineComponent* InOwningSplineCompone
 	check(SplinePointTypeEnum);
 	for (int32 EnumIndex = 0; EnumIndex < SplinePointTypeEnum->NumEnums() - 1; ++EnumIndex)
 	{
-		const int32 Value = SplinePointTypeEnum->GetValueByIndex(EnumIndex);
+		const ESplinePointType::Type Value = static_cast<ESplinePointType::Type>(SplinePointTypeEnum->GetValueByIndex(EnumIndex));
 		if (EnabledSplinePointTypes.Contains(Value))
 		{
 			SplinePointTypes.Add(MakeShareable(new FString(SplinePointTypeEnum->GetNameStringByIndex(EnumIndex))));
@@ -567,7 +567,7 @@ void FSplinePointDetails::GenerateChildContent(IDetailChildrenBuilder& ChildrenB
 			.MinDesiredWidth(375.0f)
 			.MaxDesiredWidth(375.0f)
 			[
-				SNew(SVectorInputBox)
+				SNew(SNumericVectorInputBox<FVector::FReal>)
 				.X(this, &FSplinePointDetails::GetPositionX)
 				.Y(this, &FSplinePointDetails::GetPositionY)
 				.Z(this, &FSplinePointDetails::GetPositionZ)
@@ -606,7 +606,7 @@ void FSplinePointDetails::GenerateChildContent(IDetailChildrenBuilder& ChildrenB
 			.MinDesiredWidth(375.0f)
 			.MaxDesiredWidth(375.0f)
 			[
-				SNew(SRotatorInputBox)
+				SNew(SNumericRotatorInputBox<FRotator::FReal>)
 				.Roll(this, &FSplinePointDetails::GetRotationRoll)
 				.Pitch(this, &FSplinePointDetails::GetRotationPitch)
 				.Yaw(this, &FSplinePointDetails::GetRotationYaw)
@@ -641,21 +641,21 @@ void FSplinePointDetails::GenerateChildContent(IDetailChildrenBuilder& ChildrenB
 			.MinDesiredWidth(375.0f)
 			.MaxDesiredWidth(375.0f)
 			[
-				SNew(SVectorInputBox)
+				SNew(SNumericVectorInputBox<FVector::FReal>)
 				.X(this, &FSplinePointDetails::GetScaleX)
-			.Y(this, &FSplinePointDetails::GetScaleY)
-			.Z(this, &FSplinePointDetails::GetScaleZ)
-			.AllowSpin(true)
-			.bColorAxisLabels(true)
-			.OnXChanged(this, &FSplinePointDetails::OnSetScale, ETextCommit::Default, EAxis::X)
-			.OnYChanged(this, &FSplinePointDetails::OnSetScale, ETextCommit::Default, EAxis::Y)
-			.OnZChanged(this, &FSplinePointDetails::OnSetScale, ETextCommit::Default, EAxis::Z)
-			.OnXCommitted(this, &FSplinePointDetails::OnSetScale, EAxis::X)
-			.OnYCommitted(this, &FSplinePointDetails::OnSetScale, EAxis::Y)
-			.OnZCommitted(this, &FSplinePointDetails::OnSetScale, EAxis::Z)
-			.OnBeginSliderMovement(this, &FSplinePointDetails::OnBeginScaleSlider)
-			.OnEndSliderMovement(this, &FSplinePointDetails::OnEndSlider)
-			.Font(IDetailLayoutBuilder::GetDetailFont())
+				.Y(this, &FSplinePointDetails::GetScaleY)
+				.Z(this, &FSplinePointDetails::GetScaleZ)
+				.AllowSpin(true)
+				.bColorAxisLabels(true)
+				.OnXChanged(this, &FSplinePointDetails::OnSetScale, ETextCommit::Default, EAxis::X)
+				.OnYChanged(this, &FSplinePointDetails::OnSetScale, ETextCommit::Default, EAxis::Y)
+				.OnZChanged(this, &FSplinePointDetails::OnSetScale, ETextCommit::Default, EAxis::Z)
+				.OnXCommitted(this, &FSplinePointDetails::OnSetScale, EAxis::X)
+				.OnYCommitted(this, &FSplinePointDetails::OnSetScale, EAxis::Y)
+				.OnZCommitted(this, &FSplinePointDetails::OnSetScale, EAxis::Z)
+				.OnBeginSliderMovement(this, &FSplinePointDetails::OnBeginScaleSlider)
+				.OnEndSliderMovement(this, &FSplinePointDetails::OnEndSlider)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
 			];
 	}
 
@@ -684,7 +684,7 @@ void FSplinePointDetails::GenerateChildContent(IDetailChildrenBuilder& ChildrenB
 			.MinDesiredWidth(375.0f)
 			.MaxDesiredWidth(375.0f)
 			[
-				SNew(SVectorInputBox)
+				SNew(SNumericVectorInputBox<FVector::FReal>)
 				.X(this, &FSplinePointDetails::GetArriveTangentX)
 				.Y(this, &FSplinePointDetails::GetArriveTangentY)
 				.Z(this, &FSplinePointDetails::GetArriveTangentZ)
@@ -721,7 +721,7 @@ void FSplinePointDetails::GenerateChildContent(IDetailChildrenBuilder& ChildrenB
 			.MinDesiredWidth(375.0f)
 			.MaxDesiredWidth(375.0f)
 			[
-				SNew(SVectorInputBox)
+				SNew(SNumericVectorInputBox<FVector::FReal>)
 				.X(this, &FSplinePointDetails::GetLeaveTangentX)
 				.Y(this, &FSplinePointDetails::GetLeaveTangentY)
 				.Z(this, &FSplinePointDetails::GetLeaveTangentZ)
@@ -988,7 +988,7 @@ void FSplinePointDetails::OnSetInputKey(float NewValue, ETextCommit::Type Commit
 	GEditor->RedrawLevelEditingViewports(true);
 }
 
-void FSplinePointDetails::OnSetPosition(float NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis)
+void FSplinePointDetails::OnSetPosition(FVector::FReal NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis)
 {
 	if (!SplineComp)
 	{
@@ -1043,7 +1043,7 @@ void FSplinePointDetails::OnSetPosition(float NewValue, ETextCommit::Type Commit
 	GEditor->RedrawLevelEditingViewports(true);
 }
 
-void FSplinePointDetails::OnSetArriveTangent(float NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis)
+void FSplinePointDetails::OnSetArriveTangent(FVector::FReal NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis)
 {
 	if (!SplineComp)
 	{
@@ -1086,7 +1086,7 @@ void FSplinePointDetails::OnSetArriveTangent(float NewValue, ETextCommit::Type C
 	GEditor->RedrawLevelEditingViewports(true);
 }
 
-void FSplinePointDetails::OnSetLeaveTangent(float NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis)
+void FSplinePointDetails::OnSetLeaveTangent(FVector::FReal NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis)
 {
 	if (!SplineComp)
 	{
@@ -1129,7 +1129,7 @@ void FSplinePointDetails::OnSetLeaveTangent(float NewValue, ETextCommit::Type Co
 	GEditor->RedrawLevelEditingViewports(true);
 }
 
-void FSplinePointDetails::OnSetRotation(float NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis)
+void FSplinePointDetails::OnSetRotation(FRotator::FReal NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis)
 {
 	if (!SplineComp)
 	{
@@ -1210,7 +1210,7 @@ void FSplinePointDetails::OnSetRotation(float NewValue, ETextCommit::Type Commit
 	GEditor->RedrawLevelEditingViewports(true);
 }
 
-void FSplinePointDetails::OnSetScale(float NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis)
+void FSplinePointDetails::OnSetScale(FVector::FReal NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis)
 {
 	if (!SplineComp)
 	{
@@ -1498,7 +1498,7 @@ TSharedRef<SWidget> FSplinePointDetails::BuildSplinePointPropertyLabel(ESplinePo
 
 	return
 		SNew(SComboButton)
-		.ContentPadding(0)
+		.ContentPadding(0.f)
 		.ButtonStyle(FAppStyle::Get(), "NoBorder")
 		.ForegroundColor(FSlateColor::UseForeground())
 		.MenuContent()
@@ -1578,7 +1578,7 @@ FText FSplinePointDetails::GetSplinePointPropertyText(ESplinePointProperty Splin
 	return FText::GetEmpty();
 }
 
-void FSplinePointDetails::SetSplinePointProperty(ESplinePointProperty SplinePointProp, FVector NewValue, EAxisList::Type Axis, bool bCommitted)
+void FSplinePointDetails::SetSplinePointProperty(ESplinePointProperty SplinePointProp, FVector3f NewValue, EAxisList::Type Axis, bool bCommitted)
 {
 	switch (SplinePointProp)
 	{
@@ -1721,7 +1721,7 @@ void FSplinePointDetails::PasteFromText(
 	{
 	case ESplinePointProperty::Location:
 		{
-			FVector NewLocation;
+			FVector3f NewLocation;
 			if (NewLocation.InitFromString(PastedText))
 			{
 				FScopedTransaction Transaction(LOCTEXT("PasteLocation", "Paste Location"));
@@ -1731,7 +1731,7 @@ void FSplinePointDetails::PasteFromText(
 		}
 	case ESplinePointProperty::Rotation:
 		{
-			FVector NewRotation;
+			FVector3f NewRotation;
 			PastedText.ReplaceInline(TEXT("Pitch="), TEXT("X="));
 			PastedText.ReplaceInline(TEXT("Yaw="), TEXT("Y="));
 			PastedText.ReplaceInline(TEXT("Roll="), TEXT("Z="));
@@ -1744,7 +1744,7 @@ void FSplinePointDetails::PasteFromText(
 		}
 	case ESplinePointProperty::Scale:
 		{
-			FVector NewScale;
+			FVector3f NewScale;
 			if (NewScale.InitFromString(PastedText))
 			{
 				FScopedTransaction Transaction(LOCTEXT("PasteScale", "Paste Scale"));
@@ -1754,7 +1754,7 @@ void FSplinePointDetails::PasteFromText(
 		}
 	case ESplinePointProperty::ArriveTangent:
 		{
-			FVector NewArrive;
+			FVector3f NewArrive;
 			if (NewArrive.InitFromString(PastedText))
 			{
 				FScopedTransaction Transaction(LOCTEXT("PasteArriveTangent", "Paste Arrive Tangent"));
@@ -1764,7 +1764,7 @@ void FSplinePointDetails::PasteFromText(
 		}
 	case ESplinePointProperty::LeaveTangent:
 		{
-			FVector NewLeave;
+			FVector3f NewLeave;
 			if (NewLeave.InitFromString(PastedText))
 			{
 				FScopedTransaction Transaction(LOCTEXT("PasteLeaveTangent", "Paste Leave Tangent"));
@@ -1797,7 +1797,7 @@ void FSplinePointDetails::OnBeginScaleSlider()
 	GEditor->BeginTransaction(LOCTEXT("SetSplinePointScale", "Set spline point scale"));
 }
 
-void FSplinePointDetails::OnEndSlider(float)
+void FSplinePointDetails::OnEndSlider(FVector::FReal)
 {
 	bInSliderTransaction = false;
 	GEditor->EndTransaction();

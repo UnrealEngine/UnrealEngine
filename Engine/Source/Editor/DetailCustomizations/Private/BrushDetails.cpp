@@ -148,13 +148,13 @@ void FBrushDetails::CustomizeDetails( IDetailLayoutBuilder& InDetailLayout )
 		.Font( IDetailLayoutBuilder::GetDetailFont() )
 	]
 	.ValueContent()
-	.MinDesiredWidth(105)
-	.MaxDesiredWidth(105)
+	.MinDesiredWidth(105.f)
+	.MaxDesiredWidth(105.f)
 	[
 		SNew(SComboButton)
 		.ToolTipText(LOCTEXT("BspModeBuildTooltip", "Rebuild this brush from a parametric builder."))
 		.OnGetMenuContent(this, &FBrushDetails::GenerateBuildMenuContent)
-		.ContentPadding(2)
+		.ContentPadding(2.f)
 		.ButtonContent()
 		[
 			SNew(STextBlock)
@@ -167,11 +167,11 @@ void FBrushDetails::CustomizeDetails( IDetailLayoutBuilder& InDetailLayout )
 	[
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
-		.FillWidth(1)
+		.FillWidth(1.f)
 		.Padding(1.0f)
 		[
 			SNew(SComboButton)
-			.ContentPadding(2)
+			.ContentPadding(2.f)
 			.ButtonContent()
 			[
 				SNew(STextBlock)
@@ -185,11 +185,11 @@ void FBrushDetails::CustomizeDetails( IDetailLayoutBuilder& InDetailLayout )
 			]
 		]
 		+ SHorizontalBox::Slot()
-		.FillWidth(1)
+		.FillWidth(1.f)
 		.Padding(1.0f)
 		[
 			SNew(SComboButton)
-			.ContentPadding(2)
+			.ContentPadding(2.f)
 			.Visibility(bHaveAVolume ? EVisibility::Collapsed : EVisibility::Visible)
 			.ButtonContent()
 			[
@@ -204,11 +204,11 @@ void FBrushDetails::CustomizeDetails( IDetailLayoutBuilder& InDetailLayout )
 			]
 		]
 		+ SHorizontalBox::Slot()
-		.FillWidth(1)
+		.FillWidth(1.f)
 		.Padding(1.0f)
 		[
 			SNew(SComboButton)
-			.ContentPadding(2)
+			.ContentPadding(2.f)
 			.Visibility(bHaveAVolume ? EVisibility::Collapsed : EVisibility::Visible)
 			.ButtonContent()
 			[

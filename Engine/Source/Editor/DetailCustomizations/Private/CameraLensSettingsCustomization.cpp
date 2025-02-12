@@ -79,7 +79,7 @@ void FCameraLensSettingsCustomization::CustomizeHeader(TSharedRef<IPropertyHandl
 				.OnSelectionChanged(this, &FCameraLensSettingsCustomization::OnPresetChanged)
 				.OnComboBoxOpening(this, &FCameraLensSettingsCustomization::BuildPresetComboList)
 				.IsEnabled(FSlateApplication::Get().GetNormalExecutionAttribute())
-				.ContentPadding(2)
+				.ContentPadding(2.f)
 				.Content()
 				[
 					SNew(STextBlock)

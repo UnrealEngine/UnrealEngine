@@ -40,8 +40,13 @@ struct FSlateBrush;
 
 static const float MinStepLengh=15.f;
 
-/** This function is used by a few random widgets and is mostly arbitrary. It could be moved anywhere. */
 int32 SScrubWidget::GetDivider(float InputMinX, float InputMaxX, FVector2D WidgetSize, float SequenceLength, int32 NumFrames)
+{
+	return GetDivider(InputMinX, InputMaxX, UE::Slate::CastToVector2f(WidgetSize), SequenceLength, NumFrames);
+}
+
+/** This function is used by a few random widgets and is mostly arbitrary. It could be moved anywhere. */
+int32 SScrubWidget::GetDivider(float InputMinX, float InputMaxX, FVector2f WidgetSize, float SequenceLength, int32 NumFrames)
 {
 	FTrackScaleInfo TimeScaleInfo(InputMinX, InputMaxX, 0.f, 0.f, WidgetSize);
 	const FAnimKeyHelper Helper(SequenceLength, NumFrames);

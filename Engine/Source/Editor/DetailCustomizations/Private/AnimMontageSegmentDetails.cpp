@@ -373,7 +373,7 @@ void FAnimMontageSegmentDetails::CustomizeDetails( IDetailLayoutBuilder& DetailB
 							{									
 								if(const IAnimationDataModel* DataModel = AnimSegment->GetAnimReference()->GetDataModel())
 								{
-									const float NewPlayLength = DataModel->GetPlayLength();
+									const double NewPlayLength = DataModel->GetPlayLength();
 									PlayLengthHandle->SetValue(NewPlayLength);
 								}
 							}
@@ -397,7 +397,7 @@ void FAnimMontageSegmentDetails::CustomizeDetails( IDetailLayoutBuilder& DetailB
 							{
 								if(const IAnimationDataModel* DataModel = AnimSegment->GetAnimReference()->GetDataModel())
 								{
-									const float NewPlayLength = DataModel->GetPlayLength();
+									const double NewPlayLength = DataModel->GetPlayLength();
 									AnimEndTimeProperty->SetValue(NewPlayLength);
 								}
 							}
@@ -745,7 +745,7 @@ float SAnimationSegmentViewport::GetViewMinInput() const
 		}
 		else if (PreviewComponent->GetAnimInstance() != NULL)
 		{
-			return FMath::Max<float>((float)(PreviewComponent->GetAnimInstance()->LifeTimer - 30.0), 0.0f);
+			return FMath::Max(static_cast<float>(PreviewComponent->GetAnimInstance()->LifeTimer - 30.0), 0.0f);
 		}
 	}
 
@@ -762,7 +762,7 @@ float SAnimationSegmentViewport::GetViewMaxInput() const
 		}
 		else if (PreviewComponent->GetAnimInstance() != NULL)
 		{
-			return PreviewComponent->GetAnimInstance()->LifeTimer;
+			return static_cast<float>(PreviewComponent->GetAnimInstance()->LifeTimer);
 		}
 	}
 

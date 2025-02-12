@@ -250,7 +250,7 @@ public:
 			]
 		);
 
-		CachedTextureSize = FVector2D::ZeroVector;
+		CachedTextureSize = FVector2f::ZeroVector;
 		CachePropertyValues();
 		SetDefaultAlignment();
 		UpdatePreviewImageSize();
@@ -372,13 +372,13 @@ private:
 
 	virtual FReply OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override
 	{
-		const FVector2D LocalMouseCoordinates( MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) );
+		const FVector2f LocalMouseCoordinates( MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) );
 
 		if( bUserIsResizing )
 		{
 			if( MouseZone >= WZ_RightBorder && MouseZone <= WZ_BottomRightBorder )
 			{
-				FVector2D Delta( LocalMouseCoordinates - ResizeAnchorPosition );
+				FVector2f Delta( LocalMouseCoordinates - ResizeAnchorPosition );
 
 				if( MouseZone == WZ_RightBorder )
 				{
@@ -403,7 +403,7 @@ private:
 	
 	virtual void OnMouseEnter( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override
 	{
-		const FVector2D LocalMouseCoordinates( MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) );
+		const FVector2f LocalMouseCoordinates( MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) );
 		MouseZone = FindMouseZone( LocalMouseCoordinates );
 		SBorder::OnMouseEnter( MyGeometry, MouseEvent );
 	}
@@ -444,10 +444,10 @@ private:
 	/**
 	 * Determine which zone of the widget that the mouse is in
 	 */
-	EWidgetZone FindMouseZone( const FVector2D& LocalMouseCoordinates ) const
+	EWidgetZone FindMouseZone( const FVector2f& LocalMouseCoordinates ) const
 	{
 		EWidgetZone InMouseZone = WZ_NotInWidget;
-		const FVector2D DesiredZoneSize( GetDesiredSize() );
+		const FVector2f DesiredZoneSize( GetDesiredSize() );
 
 		if( LocalMouseCoordinates.X > DesiredZoneSize.X - BorderHitSize )
 		{
@@ -664,13 +664,13 @@ private:
 					UTexture* const BaseTexture = BrushTexture;
 					FTextureCompilingManager::Get().FinishCompilation( MakeArrayView(&BaseTexture, 1) );
 				}
-				CachedTextureSize = FVector2D( BrushTexture->GetSizeX(), BrushTexture->GetSizeY() );
+				CachedTextureSize = FVector2f( static_cast<float>(BrushTexture->GetSizeX()), static_cast<float>(BrushTexture->GetSizeY()) );
 			}
 			else if ( ISlateTextureAtlasInterface* AtlasedTextureObject = Cast<ISlateTextureAtlasInterface>(ResourceObject) )
 			{
-				CachedTextureSize = AtlasedTextureObject->GetSlateAtlasData().GetSourceDimensions();
+				CachedTextureSize = UE::Slate::CastToVector2f(AtlasedTextureObject->GetSlateAtlasData().GetSourceDimensions());
 			}
-			else if( CachedTextureSize == FVector2D::ZeroVector )
+			else if( CachedTextureSize == FVector2f::ZeroVector )
 			{
 				// If the cached texture size is not initialized, create a default value now for materials 
 				CachedTextureSize = CachedImageSizeValue;
@@ -739,10 +739,10 @@ private:
 	 */
 	void UpdateMarginLinePositions()
 	{
-		const FVector2D DrawSize( (HorizontalAlignment == EHorizontalAlignment::HAlign_Fill || PreviewImageSize.X < CachedImageSizeValue.X) ? PreviewImageSize.X : CachedImageSizeValue.X,
+		const FVector2f DrawSize( (HorizontalAlignment == EHorizontalAlignment::HAlign_Fill || PreviewImageSize.X < CachedImageSizeValue.X) ? PreviewImageSize.X : CachedImageSizeValue.X,
 								  (VerticalAlignment == EVerticalAlignment::VAlign_Fill || PreviewImageSize.Y < CachedImageSizeValue.Y) ? PreviewImageSize.Y : CachedImageSizeValue.Y );
 
-		FVector2D Position( 0.0f, 0.0f );
+		FVector2f Position( 0.0f, 0.0f );
 
 		if( PreviewImageSize.X > DrawSize.X )
 		{
@@ -785,10 +785,10 @@ private:
 			BottomMargin = TopMargin;
 		}
 
-		MarginLinePositions[ MarginLine_Left ] = FVector2D( ImagePadding + Position.X + LeftMargin, 1.0f );
-		MarginLinePositions[ MarginLine_Right ] = FVector2D( ImagePadding + Position.X + RightMargin, 1.0f );
-		MarginLinePositions[ MarginLine_Top ] = FVector2D( 1.0f, ImagePadding + Position.Y + TopMargin );
-		MarginLinePositions[ MarginLine_Bottom ] = FVector2D( 1.0f, ImagePadding + Position.Y + BottomMargin );
+		MarginLinePositions[ MarginLine_Left ] = FVector2f( ImagePadding + Position.X + LeftMargin, 1.0f );
+		MarginLinePositions[ MarginLine_Right ] = FVector2f( ImagePadding + Position.X + RightMargin, 1.0f );
+		MarginLinePositions[ MarginLine_Top ] = FVector2f( 1.0f, ImagePadding + Position.Y + TopMargin );
+		MarginLinePositions[ MarginLine_Bottom ] = FVector2f( 1.0f, ImagePadding + Position.Y + BottomMargin );
 	}
 
 	/**
@@ -944,7 +944,7 @@ private:
 	 */
 	FVector2D GetLeftMarginLinePosition() const
 	{
-		return MarginLinePositions[ MarginLine_Left ];
+		return FVector2D(MarginLinePositions[ MarginLine_Left ]);
 	}
 
 	/**
@@ -952,7 +952,7 @@ private:
 	 */
 	FVector2D GetRightMarginLinePosition() const
 	{
-		return MarginLinePositions[ MarginLine_Right ];
+		return FVector2D(MarginLinePositions[ MarginLine_Right ]);
 	}
 
 	/**
@@ -960,7 +960,7 @@ private:
 	 */
 	FVector2D GetTopMarginLinePosition() const
 	{
-		return MarginLinePositions[ MarginLine_Top ];
+		return FVector2D(MarginLinePositions[ MarginLine_Top ]);
 	}
 
 	/**
@@ -968,7 +968,7 @@ private:
 	 */
 	FVector2D GetBottomMarginLinePosition() const
 	{
-		return MarginLinePositions[ MarginLine_Bottom ];
+		return FVector2D(MarginLinePositions[ MarginLine_Bottom ]);
 	}
 
 	/** Padding between the preview image and the checkerboard background */
@@ -997,8 +997,8 @@ private:
 	TSharedPtr<IPropertyHandle> ImageTypeProperty;
 
 	/** Cached Slate Brush property values */
-	FVector2D CachedTextureSize;
-	FVector2D CachedImageSizeValue;
+	FVector2f CachedTextureSize;
+	FVector2f CachedImageSizeValue;
 	ESlateBrushDrawType::Type CachedDrawAsType;
 	ESlateBrushTileType::Type CachedTilingType;
 	FMargin CachedMarginPropertyValue;
@@ -1008,10 +1008,10 @@ private:
 	EVerticalAlignment VerticalAlignment;
 
 	/** Preview image size */
-	FVector2D PreviewImageSize;
+	FVector2f PreviewImageSize;
 
 	/** Margin line positions */
-	FVector2D MarginLinePositions[ MarginLine_Count ];
+	FVector2f MarginLinePositions[ MarginLine_Count ];
 
 	/** The current widget zone the mouse is in */
 	EWidgetZone MouseZone;
@@ -1020,10 +1020,10 @@ private:
 	bool bUserIsResizing;
 
 	/** Preview resize anchor position */
-	FVector2D ResizeAnchorPosition;
+	FVector2f ResizeAnchorPosition;
 
 	/** Size of the preview image on begin of resize */
-	FVector2D ResizeAnchorSize;
+	FVector2f ResizeAnchorSize;
 };
 
 const float SSlateBrushPreview::ImagePadding = 5.0f;
@@ -1056,7 +1056,7 @@ class SSlateBrushStaticPreview : public SCompoundWidget
 				.BorderImage(this, &SSlateBrushStaticPreview::GetPropertyBrush)
 				[
 					SNew(SSpacer)
-					.Size(FVector2D(1, 1))
+					.Size(FVector2f(1.f, 1.f))
 				]
 			]
 
@@ -1091,7 +1091,7 @@ private:
 	{
 		if (TemporaryBrush.DrawAs == ESlateBrushDrawType::Image)
 		{
-			const FVector2D& Size = TemporaryBrush.ImageSize;
+			const FVector2f& Size = TemporaryBrush.ImageSize;
 			if (Size.X > 0 && Size.Y > 0)
 			{
 				return Size.X * TargetHeight / Size.Y;
@@ -1287,7 +1287,7 @@ private:
 					// GetSizeX/Y will return the incorrect value if this texture is being compiled so we need to wait for it here
 					FTextureCompilingManager::Get().FinishCompilation( MakeArrayView(&BaseTexture, 1) );
 				}
-				CachedTextureSize = ImageSizeType(BrushTexture->GetSizeX(), BrushTexture->GetSizeY());
+				CachedTextureSize = ImageSizeType(static_cast<float>(BrushTexture->GetSizeX()), static_cast<float>(BrushTexture->GetSizeY()));
 			}
 			else if ( ISlateTextureAtlasInterface* AtlasedTextureObject = Cast<ISlateTextureAtlasInterface>(ResourceObject) )
 			{
@@ -1557,10 +1557,14 @@ bool FSlateBrushStructCustomization::IsImageSizeResetToDefaultVisible(TSharedPtr
 	if (FPropertyAccess::Success == ResourceObjectProperty->GetValue(ResourceObject) && ResourceObject)
 	{
 		// get texture size from ResourceObjectProperty and compare to image size prop value
-		const FVector2D SizeDefault = GetDefaultImageSize();
+		const FVector2f SizeDefault = GetDefaultImageSize();
 
-		FVector2D Size;
-		ImageSizeProperty->GetValue(Size);
+		FVector2f Size;
+		{
+			FVector2D SizeAsDouble;
+			ImageSizeProperty->GetValue(SizeAsDouble);
+			Size = UE::Slate::CastToVector2f(SizeAsDouble);
+		}
 
 		if (PropertyHandle->GetProperty() == ImageSizeProperty->GetProperty())
 		{
@@ -1592,12 +1596,12 @@ void FSlateBrushStructCustomization::OnImageSizeResetToDefault(TSharedPtr<IPrope
 	if (FPropertyAccess::Success == ResourceObjectProperty->GetValue(ResourceObject) && ResourceObject)
 	{
 		// Set image size prop value to the texture size in ResourceObjectProperty
-		const FVector2D SizeDefault = GetDefaultImageSize();
+		const FVector2f SizeDefault = GetDefaultImageSize();
 
 		if (PropertyHandle->GetProperty() == ImageSizeProperty->GetProperty())
 		{
 			// reseting the whole vector
-			PropertyHandle->SetValue(SizeDefault);
+			PropertyHandle->SetValue(FVector2D(SizeDefault));
 		}
 		else if (PropertyHandle->GetProperty() == ImageSizeProperty->GetChildHandle(0)->GetProperty())	// X
 		{
@@ -1621,7 +1625,7 @@ void FSlateBrushStructCustomization::OnImageSizeResetToDefault(TSharedPtr<IPrope
 	}
 }
 
-FVector2D FSlateBrushStructCustomization::GetDefaultImageSize() const
+FVector2f FSlateBrushStructCustomization::GetDefaultImageSize() const
 {
 	// Custom default behavior using the texture's size, if one is set as the resource object
 	UObject* ResourceObject;
@@ -1635,14 +1639,14 @@ FVector2D FSlateBrushStructCustomization::GetDefaultImageSize() const
 				UTexture* const BaseTexture = Texture;
 				FTextureCompilingManager::Get().FinishCompilation(MakeArrayView(&BaseTexture, 1));
 			}
-			return FVector2D(Texture->GetSizeX(), Texture->GetSizeY());
+			return FVector2f(static_cast<float>(Texture->GetSizeX()), static_cast<float>(Texture->GetSizeY()));
 		}
 		else if ( ISlateTextureAtlasInterface* AtlasedTextureObject = Cast<ISlateTextureAtlasInterface>(ResourceObject) )
 		{
-			return AtlasedTextureObject->GetSlateAtlasData().GetSourceDimensions();
+			return UE::Slate::CastToVector2f(AtlasedTextureObject->GetSlateAtlasData().GetSourceDimensions());
 		}
 	}
 
 	// Fall back on the standard default size for brush images
-	return FVector2D(SlateBrushDefs::DefaultImageSize, SlateBrushDefs::DefaultImageSize);
+	return FVector2f(SlateBrushDefs::DefaultImageSize, SlateBrushDefs::DefaultImageSize);
 }

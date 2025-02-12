@@ -51,21 +51,31 @@ struct FTrackScaleInfo
 	float ViewOutputRange;
 	float PixelsPerOutput;
 
-	FVector2D WidgetSize;
+	FVector2f WidgetSize;
 
-	FTrackScaleInfo(float InViewMinInput, float InViewMaxInput, float InViewMinOutput, float InViewMaxOutput, const FVector2D InWidgetSize)
+	FTrackScaleInfo(float InViewMinInput, float InViewMaxInput, float InViewMinOutput, float InViewMaxOutput, const FVector2f& InWidgetSize)
 	{
 		WidgetSize = InWidgetSize;
 
 		ViewMinInput = InViewMinInput;
 		ViewMaxInput = InViewMaxInput;
 		ViewInputRange = ViewMaxInput - ViewMinInput;
-		PixelsPerInput = ViewInputRange > 0 ? ( WidgetSize.X / ViewInputRange ) : 0;
+		PixelsPerInput = ViewInputRange > 0.f ? ( WidgetSize.X / ViewInputRange ) : 0.f;
 
 		ViewMinOutput = InViewMinOutput;
 		ViewMaxOutput = InViewMaxOutput;
 		ViewOutputRange = InViewMaxOutput - InViewMinOutput;
-		PixelsPerOutput = ViewOutputRange > 0 ? ( WidgetSize.Y / ViewOutputRange ) : 0;
+		PixelsPerOutput = ViewOutputRange > 0.f ? ( WidgetSize.Y / ViewOutputRange ) : 0.f;
+	}
+
+	UE_DEPRECATED(5.6, "Use the FTrackScaleInfo constructor accepting FVector2f instead of FVector2D")
+	FTrackScaleInfo(float InViewMinInput, float InViewMaxInput, float InViewMinOutput, float InViewMaxOutput, const FVector2D InWidgetSize)
+		: FTrackScaleInfo(InViewMinInput
+		, InViewMaxInput
+		, InViewMinOutput
+		, InViewMaxOutput
+		, UE::Slate::CastToVector2f(InWidgetSize))
+	{
 	}
 
 	/** Local Widget Space -> Curve Input domain. */

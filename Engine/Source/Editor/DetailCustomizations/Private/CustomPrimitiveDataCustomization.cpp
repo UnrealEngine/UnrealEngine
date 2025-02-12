@@ -563,8 +563,9 @@ void FCustomPrimitiveDataCustomization::PopulateParameterData(UPrimitiveComponen
 			
 			if (ParameterMetadata.PrimitiveDataIndex > INDEX_NONE)
 			{
+				const uint8 PrimIdx = static_cast<uint8>(ParameterMetadata.PrimitiveDataIndex);
 				// Add each element individually, so that we can overlap vector parameter names
-				VectorParameterData.FindOrAdd(ParameterMetadata.PrimitiveDataIndex + 0).Add(
+				VectorParameterData.FindOrAdd(PrimIdx + 0).Add(
 				{
 					PrimitiveComponent,
 					MaterialInterface,
@@ -572,7 +573,7 @@ void FCustomPrimitiveDataCustomization::PopulateParameterData(UPrimitiveComponen
 					ParameterMetadata.ExpressionGuid,
 					0
 				});
-				VectorParameterData.FindOrAdd(ParameterMetadata.PrimitiveDataIndex + 1).Add(
+				VectorParameterData.FindOrAdd(PrimIdx + 1).Add(
 				{
 					PrimitiveComponent,
 					MaterialInterface,
@@ -580,7 +581,7 @@ void FCustomPrimitiveDataCustomization::PopulateParameterData(UPrimitiveComponen
 					ParameterMetadata.ExpressionGuid,
 					1
 				});
-				VectorParameterData.FindOrAdd(ParameterMetadata.PrimitiveDataIndex + 2).Add(
+				VectorParameterData.FindOrAdd(PrimIdx + 2).Add(
 				{
 					PrimitiveComponent,
 					MaterialInterface,
@@ -588,7 +589,7 @@ void FCustomPrimitiveDataCustomization::PopulateParameterData(UPrimitiveComponen
 					ParameterMetadata.ExpressionGuid,
 					2
 				});
-				VectorParameterData.FindOrAdd(ParameterMetadata.PrimitiveDataIndex + 3).Add(
+				VectorParameterData.FindOrAdd(PrimIdx + 3).Add(
 				{
 					PrimitiveComponent,
 					MaterialInterface,
@@ -596,7 +597,7 @@ void FCustomPrimitiveDataCustomization::PopulateParameterData(UPrimitiveComponen
 					ParameterMetadata.ExpressionGuid,
 					3
 				});
-				MaxPrimitiveDataIndex = FMath::Max(MaxPrimitiveDataIndex, (int32)(ParameterMetadata.PrimitiveDataIndex + 3));
+				MaxPrimitiveDataIndex = FMath::Max(MaxPrimitiveDataIndex, PrimIdx + 3);
 			}
 		}
 
@@ -611,7 +612,7 @@ void FCustomPrimitiveDataCustomization::PopulateParameterData(UPrimitiveComponen
 
 			if (ParameterMetadata.PrimitiveDataIndex > INDEX_NONE)
 			{
-				ScalarParameterData.FindOrAdd(ParameterMetadata.PrimitiveDataIndex).Add(
+				ScalarParameterData.FindOrAdd(static_cast<uint8>(ParameterMetadata.PrimitiveDataIndex)).Add(
 				{
 					PrimitiveComponent,
 					MaterialInterface,
@@ -751,11 +752,9 @@ void FCustomPrimitiveDataCustomization::OnAddedDesiredPrimitiveData(uint8 PrimId
 		
 		if (RawArray.Num() > 0)
 		{
-			TArray<float>* Data = reinterpret_cast<TArray<float>*>(RawArray[0]);
-
-			for (int32 i = NumElements; i <= PrimIdx; ++i)
+			for (uint32 i = NumElements; i <= static_cast<uint32>(PrimIdx); ++i)
 			{
-				SetDefaultValue(i);
+				SetDefaultValue(static_cast<uint8>(i));
 			}
 		}
 		
@@ -772,7 +771,7 @@ void FCustomPrimitiveDataCustomization::OnRemovedPrimitiveData(uint8 PrimIdx)
 	{
 		GEditor->BeginTransaction(LOCTEXT("OnRemovedPrimitiveData", "Removed Items"));
 
-		for (int32 i = NumElements - 1; i >= PrimIdx; --i)
+		for (uint32 i = NumElements - 1; i >= static_cast<uint32>(PrimIdx); --i)
 		{
 			DataArrayHandle->DeleteItem(i);
 		}
@@ -788,9 +787,9 @@ FLinearColor FCustomPrimitiveDataCustomization::GetVectorColor(uint8 PrimIdx) co
 	uint32 NumElems;
 	if (GetNumElements(NumElems) == FPropertyAccess::Success)
 	{
-		const int32 MaxElems = FMath::Min((int32)NumElems, PrimIdx + 4);
+		const uint32 MaxElems = FMath::Min(NumElems, static_cast<uint32>(PrimIdx + 4));
 
-		for (int32 i = PrimIdx; i < MaxElems; ++i)
+		for (uint32 i = PrimIdx; i < MaxElems; ++i)
 		{
 			DataArrayHandle->GetElement(i)->GetValue(Color[i - PrimIdx]);
 		}
@@ -875,8 +874,8 @@ void FCustomPrimitiveDataCustomization::SetDefaultVectorValue(uint8 PrimIdx)
 	{
 		GEditor->BeginTransaction(LOCTEXT("SetDefaultVectorValue", "Reset Vector To Default"));
 
-		const int32 MaxElems = FMath::Min((int32)NumElems, PrimIdx + 4);
-		for (int32 i = PrimIdx; i < MaxElems; ++i)
+		const uint32 MaxElems = FMath::Min(NumElems, static_cast<uint32>(PrimIdx + 4));
+		for (uint32 i = PrimIdx; i < MaxElems; ++i)
 		{
 			DataArrayHandle->GetElement(i)->ResetToDefault();
 		}
@@ -961,7 +960,7 @@ TSharedRef<SWidget> FCustomPrimitiveDataCustomization::GetUndeclaredParameterWid
 	const FText ToolTipText = FText::Format(
 		LOCTEXT("UndeclaredParameterTooltip", "An assigned material doesn't declare a parameter for primitive index {0}"),
 		FText::AsNumber(PrimIdx));
-	const uint16 FontSize = CustomizationUtils.GetRegularFont().GetClampSize();
+	const float FontSize = CustomizationUtils.GetRegularFont().GetClampSize();
 
 	return SNew(SHorizontalBox)
 		.ToolTipText(ToolTipText)

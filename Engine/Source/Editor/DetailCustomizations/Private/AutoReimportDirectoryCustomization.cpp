@@ -62,7 +62,7 @@ void FAutoReimportWildcardCustomization::CustomizeHeader(TSharedRef<IPropertyHan
 
 		+SHorizontalBox::Slot()
 		.VAlign(VAlign_Center)
-		.Padding(FMargin(0,0,4.f,0))
+		.Padding(FMargin(0.f,0.f,4.f,0.f))
 		[
 			SNew(SEditableTextBox)
 			.Text(this, &FAutoReimportWildcardCustomization::GetWildcardText)
@@ -146,7 +146,7 @@ void FAutoReimportDirectoryCustomization::CustomizeHeader(TSharedRef<IPropertyHa
 
 		+SHorizontalBox::Slot()
 		.VAlign(VAlign_Center)
-		.Padding(FMargin(0,0,4.f,0))
+		.Padding(FMargin(0.f,0.f,4.f,0.f))
 		[
 			SNew(SEditableTextBox)
 			.Text(this, &FAutoReimportDirectoryCustomization::GetDirectoryText)
@@ -233,9 +233,9 @@ TSharedRef<SWidget> FAutoReimportDirectoryCustomization::GetPathPickerContent()
 	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
 
 	return SNew(SBox)
-		.WidthOverride(300)
-		.HeightOverride(500)
-		.Padding(4)
+		.WidthOverride(300.f)
+		.HeightOverride(500.f)
+		.Padding(4.f)
 		[
 			SNew(SVerticalBox)
 

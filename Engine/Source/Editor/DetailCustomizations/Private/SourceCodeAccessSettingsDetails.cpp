@@ -66,14 +66,14 @@ void FSourceCodeAccessSettingsDetails::CustomizeDetails( IDetailLayoutBuilder& D
 		PreferredProviderPropertyHandle->CreatePropertyNameWidget()
 	]
 	.ValueContent()
-	.MinDesiredWidth(113)
-	.MaxDesiredWidth(113)
+	.MinDesiredWidth(113.f)
+	.MaxDesiredWidth(113.f)
 	[
 		SNew(SComboBox< TSharedPtr<FAccessorItem>>)
 		.ToolTipText(LOCTEXT("PreferredAccessorToolTip", "Choose the way to access source code."))
 		.OptionsSource(&Accessors)
 		.OnSelectionChanged(this, &FSourceCodeAccessSettingsDetails::OnSelectionChanged, PreferredProviderPropertyHandle)
-		.ContentPadding(2)
+		.ContentPadding(2.f)
 		.OnGenerateWidget(this, &FSourceCodeAccessSettingsDetails::OnGenerateWidget)
 		.Content()
 		[

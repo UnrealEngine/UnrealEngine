@@ -210,7 +210,7 @@ TSharedRef<SWidget> FComponentTransformDetails::BuildTransformFieldLabel( ETrans
 		.VAlign(VAlign_Center)
 		[
 			SNew(SComboButton)
-			.ContentPadding(0)
+			.ContentPadding(0.f)
 			.IsEnabled(this, &FComponentTransformDetails::CanChangeAbsoluteFlag, TransformField)
 			.MenuContent()
 			[
@@ -618,7 +618,7 @@ void FComponentTransformDetails::Tick( float DeltaTime )
 
 void FComponentTransformDetails::CacheCommonLocationUnits()
 {
-	float LargestValue = 0.f;
+	FVector::FReal LargestValue = 0.0;
 	if (CachedLocation.X.IsSet() && CachedLocation.X.GetValue() > LargestValue)
 	{
 		LargestValue = CachedLocation.X.GetValue();
@@ -1377,7 +1377,7 @@ void FComponentTransformDetails::OnSetTransform(ETransformField::Type TransformF
 							if (bPreserveScaleRatio)
 							{
 								// If we set a single axis, scale the others
-								float Ratio = 0.0f;
+								FVector::FReal Ratio = 0.0f;
 
 								switch (Axis)
 								{

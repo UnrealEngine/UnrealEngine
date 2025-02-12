@@ -105,7 +105,7 @@ void FSkyLightComponentDetails::CustomizeDetails( IDetailLayoutBuilder& DetailLa
 		.MinDesiredWidth(125.f)
 		[
 			SNew(SButton)
-			.ContentPadding(2)
+			.ContentPadding(2.f)
 			.VAlign(VAlign_Center)
 			.HAlign(HAlign_Center)
 			.OnClicked( this, &FSkyLightComponentDetails::OnUpdateSkyCapture )

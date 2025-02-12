@@ -110,7 +110,7 @@ public:
 
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
-				.Padding(6)
+				.Padding(6.f)
 				[
 					SNew(SButton)
 					.Text(LOCTEXT("RestartEditor", "Restart Editor"))
@@ -120,7 +120,7 @@ public:
 
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
-				.Padding(6)
+				.Padding(6.f)
 				[
 					SNew(SButton)
 					.Text(LOCTEXT("ApplyLater", "Apply Later"))
@@ -341,7 +341,7 @@ void FHardwareTargetingSettingsDetails::CustomizeDetails(IDetailLayoutBuilder& D
 		.Font(DetailBuilder.GetDetailFont())
 	]
 	.ValueContent()
-	.MaxDesiredWidth(0)
+	.MaxDesiredWidth(0.f)
 	[
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()

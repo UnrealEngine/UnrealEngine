@@ -219,7 +219,7 @@ FDateTime FDateTimeStructCustomization::ConvertTime(const FDateTime& InDate, int
 	const int32 MinutesDifference =	OutTimezoneMinutes - InTimezoneMinutes;
 
 	// Calculate our Hours difference
-	const int64 HoursDifference = (OutTimezone / 100) - (InTimezone / 100);
+	const int32 HoursDifference = (OutTimezone / 100) - (InTimezone / 100);
 
 	return FDateTime(InDate + FTimespan(HoursDifference, MinutesDifference, 0));
 }

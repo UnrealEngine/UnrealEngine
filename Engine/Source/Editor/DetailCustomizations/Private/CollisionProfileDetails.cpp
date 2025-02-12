@@ -62,15 +62,15 @@ DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnValidateProfile, const FCollisionResp
 #define MAX_CUSTOMCOLLISION_CHANNEL (ECC_GameTraceChannel18-ECC_GameTraceChannel1+1)
 #define MAX_COLLISION_CHANNEL		32
 
-#define COLLIISION_COLUMN_WIDTH		50
+#define COLLIISION_COLUMN_WIDTH		50.f
 
-#define PROFILE_WINDOW_WIDTH		300
-#define PROFILE_WINDOW_HEIGHT		540
+#define PROFILE_WINDOW_WIDTH		300.f
+#define PROFILE_WINDOW_HEIGHT		540.f
 
-#define CHANNEL_WINDOW_WIDTH		200
-#define CHANNEL_WINDOW_HEIGHT		93
+#define CHANNEL_WINDOW_WIDTH		200.f
+#define CHANNEL_WINDOW_HEIGHT		93.f
 
-#define RowWidth_Customization 50
+#define RowWidth_Customization 50.f
 //====================================================================================
 // SChannelEditDialog 
 //=====================================================================================
@@ -158,7 +158,7 @@ void SChannelEditDialog::Construct(const FArguments& InArgs)
 
 		// channel name
 		+ SVerticalBox::Slot()
-		.FillHeight(1)
+		.FillHeight(1.f)
 		.VAlign(VAlign_Center)
 		.Padding(3.f, 1.f)
 		[
@@ -168,7 +168,7 @@ void SChannelEditDialog::Construct(const FArguments& InArgs)
 			.HAlign(HAlign_Left)
 			[
 				SNew(SBox)
-				.WidthOverride(100)
+				.WidthOverride(100.f)
 				[
 					SNew(STextBlock)
 					.Text(LOCTEXT("SChannelEditDialog_Name", "Name"))
@@ -176,7 +176,7 @@ void SChannelEditDialog::Construct(const FArguments& InArgs)
 				]
 			]
 			+SHorizontalBox::Slot()
-			.FillWidth(1)
+			.FillWidth(1.f)
 			.HAlign(HAlign_Left)
 			[
 				SAssignNew(NameBox, SEditableTextBox)
@@ -190,7 +190,7 @@ void SChannelEditDialog::Construct(const FArguments& InArgs)
 
 		// default response
 		+ SVerticalBox::Slot()
-		.FillHeight(1)
+		.FillHeight(1.f)
 		.Padding(3.f, 1.f)
 		.VAlign(VAlign_Center)
 		[
@@ -200,7 +200,7 @@ void SChannelEditDialog::Construct(const FArguments& InArgs)
 			.HAlign(HAlign_Left)
 			[
 				SNew(SBox)
-				.WidthOverride(100)
+				.WidthOverride(100.f)
 				[
 					SNew(STextBlock)
 					.Text(LOCTEXT("SChannelEditDialog_DefaultResponse", "Default Response"))
@@ -208,7 +208,7 @@ void SChannelEditDialog::Construct(const FArguments& InArgs)
 				]
 			]
 			+SHorizontalBox::Slot()
-			.FillWidth(1)
+			.FillWidth(1.f)
 			.HAlign(HAlign_Left)
 			[
 				SAssignNew(ResponseComboBox, SComboBox< TSharedPtr<FString> >)
@@ -493,7 +493,7 @@ void SProfileEditDialog::Construct(const FArguments& InArgs)
 			.HAlign(HAlign_Left)
 			[
 				SNew(SBox)
-				.WidthOverride(100)
+				.WidthOverride(100.f)
 				[
 					SNew(STextBlock)
 					.Text(LOCTEXT("SProfileEditDialog_Name", "Name"))
@@ -501,7 +501,7 @@ void SProfileEditDialog::Construct(const FArguments& InArgs)
 				]
 			]
 			+SHorizontalBox::Slot()
-			.FillWidth(1)
+			.FillWidth(1.f)
 			.HAlign(HAlign_Left)
 			[
 				SAssignNew(NameBox, SEditableTextBox)
@@ -526,7 +526,7 @@ void SProfileEditDialog::Construct(const FArguments& InArgs)
 			.HAlign(HAlign_Left)
 			[
 				SNew(SBox)
-				.WidthOverride(100)
+				.WidthOverride(100.f)
 				[
 					SNew(STextBlock)
 					.Text(LOCTEXT("SProfileEditDialog_CollisionEnabled", "CollisionEnabled"))
@@ -534,7 +534,7 @@ void SProfileEditDialog::Construct(const FArguments& InArgs)
 				]
 			]
 			+SHorizontalBox::Slot()
-			.FillWidth(1)
+			.FillWidth(1.f)
 			.HAlign(HAlign_Left)
 			[
 				SAssignNew(CollisionEnabledComboBox, SComboBox< TSharedPtr<FString> >)
@@ -562,7 +562,7 @@ void SProfileEditDialog::Construct(const FArguments& InArgs)
 			.HAlign(HAlign_Left)
 			[
 				SNew(SBox)
-				.WidthOverride(100)
+				.WidthOverride(100.f)
 				[
 					SNew(STextBlock)
 					.Text(LOCTEXT("SProfileEditDialog_ObjectType", "ObjectType"))
@@ -570,7 +570,7 @@ void SProfileEditDialog::Construct(const FArguments& InArgs)
 				]
 			]
 			+SHorizontalBox::Slot()
-			.FillWidth(1)
+			.FillWidth(1.f)
 			.HAlign(HAlign_Left)
 			[
 				SAssignNew(ObjectTypeComboBox, SComboBox< TSharedPtr<FString> >)
@@ -598,7 +598,7 @@ void SProfileEditDialog::Construct(const FArguments& InArgs)
 			.HAlign(HAlign_Left)
 			[
 				SNew(SBox)
-				.WidthOverride(100)
+				.WidthOverride(100.f)
 				[
 					SNew(STextBlock)
 					.Text(LOCTEXT("SProfileEditDialog_Description", "Description"))
@@ -606,7 +606,7 @@ void SProfileEditDialog::Construct(const FArguments& InArgs)
 				]
 			]
 			+SHorizontalBox::Slot()
-			.FillWidth(1)
+			.FillWidth(1.f)
 			.HAlign(HAlign_Left)
 			[
 				SNew(SEditableTextBox)
@@ -618,7 +618,7 @@ void SProfileEditDialog::Construct(const FArguments& InArgs)
 		]
 
 		+SVerticalBox::Slot()
-		.FillHeight(1)
+		.FillHeight(1.f)
 		[
 			SNew(SScrollBox)
 			+ SScrollBox::Slot()
@@ -630,7 +630,7 @@ void SProfileEditDialog::Construct(const FArguments& InArgs)
 		// accept or cancel button
 		+ SVerticalBox::Slot()
 		.AutoHeight()
-		.Padding(1,3)
+		.Padding(1.f,3.f)
 		[
 			SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
@@ -1142,7 +1142,7 @@ void SProfileEditDialog::OnCollisionChannelChanged(ECheckBoxState InNewValue, in
 {
 	if(ValidIndex >= 0 && ValidIndex < MAX_COLLISION_CHANNEL)
 	{
-		ProfileTemplate.ResponseToChannels.EnumArray[ValidIndex] = InCollisionResponse;
+		ProfileTemplate.ResponseToChannels.EnumArray[ValidIndex] = static_cast<uint8>(InCollisionResponse);
 	}
 }
 
@@ -1152,7 +1152,7 @@ ECheckBoxState SProfileEditDialog::IsCollisionChannelChecked(int32 ValidIndex, E
 
 	if( ValidIndex >= 0 && ValidIndex < MAX_COLLISION_CHANNEL )
 	{
-		if(ProfileTemplate.ResponseToChannels.EnumArray[ValidIndex] == InCollisionResponse)
+		if(ProfileTemplate.ResponseToChannels.EnumArray[ValidIndex] == static_cast<uint8>(InCollisionResponse))
 		{
 			return ECheckBoxState::Checked;
 		}
@@ -1165,7 +1165,7 @@ void SProfileEditDialog::OnAllCollisionChannelChanged(ECheckBoxState InNewValue,
 {
 	for(int32 Index=0; Index<MAX_COLLISION_CHANNEL; ++Index)
 	{
-		ProfileTemplate.ResponseToChannels.EnumArray[Index] = InCollisionResponse;
+		ProfileTemplate.ResponseToChannels.EnumArray[Index] = static_cast<uint8>(InCollisionResponse);
 	}
 }
 
@@ -1173,7 +1173,7 @@ ECheckBoxState SProfileEditDialog::IsAllCollisionChannelChecked(ECollisionRespon
 {
 	for(int32 Index=0; Index<MAX_COLLISION_CHANNEL; ++Index)
 	{
-		if(ProfileTemplate.ResponseToChannels.EnumArray[Index] != InCollisionResponse)
+		if(ProfileTemplate.ResponseToChannels.EnumArray[Index] != static_cast<uint8>(InCollisionResponse))
 		{
 			return ECheckBoxState::Unchecked;
 		}
@@ -1212,8 +1212,8 @@ TSharedRef<SWidget> SChannelListItem::GenerateWidgetForColumn(const FName& Colum
 	if (ColumnName == TEXT("Name"))
 	{
 		return	SNew(SBox)
-			.HeightOverride(20)
-			.Padding(FMargin(3, 0))
+			.HeightOverride(20.f)
+			.Padding(FMargin(3.f, 0.f))
 			.VAlign(VAlign_Center)
 			[
 				SNew(STextBlock)
@@ -1224,8 +1224,8 @@ TSharedRef<SWidget> SChannelListItem::GenerateWidgetForColumn(const FName& Colum
 	else if (ColumnName == TEXT("DefaultResponse"))
 	{
 		return	SNew(SBox)
-			.HeightOverride(20)
-			.Padding(FMargin(3, 0))
+			.HeightOverride(20.f)
+			.Padding(FMargin(3.f, 0.f))
 			.VAlign(VAlign_Center)
 			[
 				SNew(STextBlock)
@@ -1282,7 +1282,7 @@ TSharedRef<SWidget> SProfileListItem::GenerateWidgetForColumn(const FName& Colum
 		if(ProfileTemplate->bCanModify == false)
 		{
 			return	SNew(SBox)
-				.HeightOverride(20)
+				.HeightOverride(20.f)
 				.VAlign(VAlign_Center)
 				[
 					SNew(SImage)
@@ -1293,7 +1293,7 @@ TSharedRef<SWidget> SProfileListItem::GenerateWidgetForColumn(const FName& Colum
 		else
 		{
 			return	SNew(SBox)
-				.HeightOverride(20)
+				.HeightOverride(20.f)
 				.VAlign(VAlign_Center)
 				[
 					SNew(SImage)
@@ -1305,7 +1305,7 @@ TSharedRef<SWidget> SProfileListItem::GenerateWidgetForColumn(const FName& Colum
 	else if(ColumnName == TEXT("Name"))
 	{
 		return	SNew(SBox)
-			.HeightOverride(20)
+			.HeightOverride(20.f)
 			.VAlign(VAlign_Center)
 			[
 				SNew(STextBlock)
@@ -1316,7 +1316,7 @@ TSharedRef<SWidget> SProfileListItem::GenerateWidgetForColumn(const FName& Colum
 	else if(ColumnName == TEXT("Collision"))
 	{
 		return	SNew(SBox)
-			.HeightOverride(20)
+			.HeightOverride(20.f)
 			.VAlign(VAlign_Center)
 			[
 				SNew(STextBlock)
@@ -1327,7 +1327,7 @@ TSharedRef<SWidget> SProfileListItem::GenerateWidgetForColumn(const FName& Colum
 	else if(ColumnName == TEXT("ObjectType"))
 	{
 		return	SNew(SBox)
-			.HeightOverride(20)
+			.HeightOverride(20.f)
 			.VAlign(VAlign_Center)
 			[
 				SNew(STextBlock)
@@ -1338,7 +1338,7 @@ TSharedRef<SWidget> SProfileListItem::GenerateWidgetForColumn(const FName& Colum
 	else if(ColumnName == TEXT("Description"))
 	{
 		return	SNew(SBox)
-			.HeightOverride(20)
+			.HeightOverride(20.f)
 			.VAlign(VAlign_Center)
 			[
 				SNew(STextBlock)
@@ -1389,13 +1389,13 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 	[
 		SNew(SVerticalBox)
 		+SVerticalBox::Slot()
-		.Padding(5)
+		.Padding(5.f)
 		.AutoHeight()
 		[
 			SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
-			.Padding(2, 10)
-			.FillWidth(1)
+			.Padding(2.f, 10.f)
+			.FillWidth(1.f)
 			[
 				SNew(STextBlock)
 				.AutoWrapText(true)
@@ -1405,7 +1405,7 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 			]
 
 			+SHorizontalBox::Slot()
-			.Padding(2, 10)
+			.Padding(2.f, 10.f)
 			.AutoWidth()
 			.VAlign(VAlign_Center)
 			[
@@ -1417,7 +1417,7 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 			]
 
 			+SHorizontalBox::Slot()
-			.Padding(2, 10)
+			.Padding(2.f, 10.f)
 			.AutoWidth()
 			.VAlign(VAlign_Center)
 			[
@@ -1429,7 +1429,7 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 			]
 
 			+SHorizontalBox::Slot()
-			.Padding(2, 10)
+			.Padding(2.f, 10.f)
 			.AutoWidth()
 			.VAlign(VAlign_Center)
 			[
@@ -1442,8 +1442,8 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 		]
 
 		+SVerticalBox::Slot()
-		.Padding(5)
-		.FillHeight(1)
+		.Padding(5.f)
+		.FillHeight(1.f)
 		[
 			SNew(SBox)
 			.MaxDesiredHeight(200.f)
@@ -1459,8 +1459,8 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 					// Name
 					+ SHeaderRow::Column("Name")
 					.HAlignCell(HAlign_Left)
-					.FillWidth(1)
-					.HeaderContentPadding(FMargin(0, 3))
+					.FillWidth(1.f)
+					.HeaderContentPadding(FMargin(0.f, 3.f))
 					[
 						SNew(STextBlock)
 						.Text(LOCTEXT("ChannelListHeader_Name", "Name"))
@@ -1469,8 +1469,8 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 					// Default Response
 					+ SHeaderRow::Column("DefaultResponse")
 					.HAlignCell(HAlign_Left)
-					.FillWidth(1)
-					.HeaderContentPadding(FMargin(0, 3))
+					.FillWidth(1.f)
+					.HeaderContentPadding(FMargin(0.f, 3.f))
 					[
 						SNew(STextBlock)
 						.Text(LOCTEXT("ChannelListHeader_DefaultResponse", "Default Response"))
@@ -1491,8 +1491,8 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 		[
 			SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
-			.Padding(2, 10)
-			.FillWidth(1)
+			.Padding(2.f, 10.f)
+			.FillWidth(1.f)
 			[
 				SNew(STextBlock)
 				.Font(IDetailLayoutBuilder::GetDetailFont())
@@ -1502,7 +1502,7 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 			]
 
 			+SHorizontalBox::Slot()
-			.Padding(2, 10)
+			.Padding(2.f, 10.f)
 			.AutoWidth()
 			.VAlign(VAlign_Center)
 			[
@@ -1514,7 +1514,7 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 			]
 
 			+SHorizontalBox::Slot()
-			.Padding(2, 10)
+			.Padding(2.f, 10.f)
 			.AutoWidth()
 			.VAlign(VAlign_Center)
 			[
@@ -1526,7 +1526,7 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 			]
 
 			+SHorizontalBox::Slot()
-			.Padding(2, 10)
+			.Padding(2.f, 10.f)
 			.AutoWidth()
 			.VAlign(VAlign_Center)
 			[
@@ -1539,8 +1539,8 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 		]
 
 		+SVerticalBox::Slot()
-		.Padding(5)
-		.FillHeight(1)
+		.Padding(5.f)
+		.FillHeight(1.f)
 		[
 			SNew(SBox)
 			.MaxDesiredHeight(400.f)
@@ -1556,8 +1556,8 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 					// Name
 					+ SHeaderRow::Column("Name")
 					.HAlignCell(HAlign_Left)
-					.FillWidth(1)
-					.HeaderContentPadding(FMargin(0, 3))
+					.FillWidth(1.f)
+					.HeaderContentPadding(FMargin(0.f, 3.f))
 					[
 						SNew(STextBlock)
 						.Text(LOCTEXT("ChannelListHeader_Name", "Name"))
@@ -1567,7 +1567,7 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 					+ SHeaderRow::Column("DefaultResponse")
 					.HAlignCell(HAlign_Left)
 					.FillWidth(1)
-					.HeaderContentPadding(FMargin(0, 3))
+					.HeaderContentPadding(FMargin(0.f, 3.f))
 					[
 						SNew(STextBlock)
 						.Text(LOCTEXT("ChannelListHeader_DefaultResponse", "Default Response"))
@@ -1588,8 +1588,8 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 		[
 			SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
-			.Padding(2, 2)
-			.FillWidth(1)
+			.Padding(2.f, 2.f)
+			.FillWidth(1.f)
 			[
 				SNew(STextBlock)
 				.AutoWrapText(true)
@@ -1599,7 +1599,7 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 			]
 
 			+SHorizontalBox::Slot()
-			.Padding(2, 2)
+			.Padding(2.f, 2.f)
 			.AutoWidth()
 			.VAlign(VAlign_Center)
 			[
@@ -1610,7 +1610,7 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 			]
 
 			+SHorizontalBox::Slot()
-			.Padding(2, 2)
+			.Padding(2.f, 2.f)
 			.AutoWidth()
 			.VAlign(VAlign_Center)
 			[
@@ -1622,7 +1622,7 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 			]
 
 			+SHorizontalBox::Slot()
-			.Padding(2, 2)
+			.Padding(2.f, 2.f)
 			.AutoWidth()
 			.VAlign(VAlign_Center)
 			[
@@ -1635,8 +1635,8 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 		]
 
 		+SVerticalBox::Slot()
-		.Padding(5)
-		.FillHeight(1)
+		.Padding(5.f)
+		.FillHeight(1.f)
 		[
 			SNew(SBox)
 			.MaxDesiredHeight(600.f)
@@ -1652,7 +1652,7 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 					// Name
 					+ SHeaderRow::Column("Engine")
 					.HAlignCell(HAlign_Left)
-					.FixedWidth(30)
+					.FixedWidth(30.f)
 					[
 						SNew(SHorizontalBox)
 						+SHorizontalBox::Slot()
@@ -1666,8 +1666,8 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 					// Name
 					+ SHeaderRow::Column("Name")
 					.HAlignCell(HAlign_Left)
-					.FillWidth(1)
-					.HeaderContentPadding(FMargin(0, 3))
+					.FillWidth(1.f)
+					.HeaderContentPadding(FMargin(0.f, 3.f))
 					[
 						SNew(STextBlock)
 						.Text(LOCTEXT("ProfileListHeader_Name", "Name"))
@@ -1677,7 +1677,7 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 					+ SHeaderRow::Column("Collision")
 					.HAlignCell(HAlign_Left)
 					.FillWidth(1)
-					.HeaderContentPadding(FMargin(0, 3))
+					.HeaderContentPadding(FMargin(0.f, 3.f))
 					[
 						SNew(STextBlock)
 						.Text(LOCTEXT("ProfileListHeader_Collision", "Collision"))
@@ -1686,8 +1686,8 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 					// Trace Type
 					+ SHeaderRow::Column("ObjectType")
 					.HAlignCell(HAlign_Left)
-					.FillWidth(1)
-					.HeaderContentPadding(FMargin(0, 3))
+					.FillWidth(1.f)
+					.HeaderContentPadding(FMargin(0.f, 3.f))
 					[
 						SNew(STextBlock)
 						.Text(LOCTEXT("ProfileListHeader_ObjectType", "Object Type"))
@@ -1696,8 +1696,8 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 					// Static Object
 					+ SHeaderRow::Column("Description")
 					.HAlignCell(HAlign_Left)
-					.FillWidth(2)
-					.HeaderContentPadding(FMargin(0, 3))
+					.FillWidth(2.f)
+					.HeaderContentPadding(FMargin(0.f, 3.f))
 					[
 						SNew(STextBlock)
 						.Text(LOCTEXT("ProfileListHeader_Description", "Description"))
@@ -1985,7 +1985,7 @@ FReply FCollisionProfileDetails::OnNewChannel(bool bTraceType)
 		// Create modal window for modification
 		TSharedRef<SWindow> WidgetWindow = SNew(SWindow)
 			.Title(LOCTEXT("CollisionProfileDetail_NewChannelTitle", "New Channel"))
-			.ClientSize(FVector2D(CHANNEL_WINDOW_WIDTH, CHANNEL_WINDOW_HEIGHT))
+			.ClientSize(FVector2f(CHANNEL_WINDOW_WIDTH, CHANNEL_WINDOW_HEIGHT))
 			.SupportsMaximize(false)
 			.SupportsMinimize(false)
 			.SizingRule(ESizingRule::UserSized);
@@ -2027,7 +2027,7 @@ FReply	FCollisionProfileDetails::OnEditChannel(bool bTraceType)
 	{
 		TSharedRef<SWindow> WidgetWindow = SNew(SWindow)
 			.Title(LOCTEXT("CollisionProfileDetail_EditChannelTitle", "Edit Channel"))
-			.ClientSize(FVector2D(CHANNEL_WINDOW_WIDTH, CHANNEL_WINDOW_HEIGHT))
+			.ClientSize(FVector2f(CHANNEL_WINDOW_WIDTH, CHANNEL_WINDOW_HEIGHT))
 			.SupportsMaximize(false)
 			.SupportsMinimize(false)
 			.SizingRule(ESizingRule::UserSized);
@@ -2098,7 +2098,7 @@ FReply	FCollisionProfileDetails::OnNewProfile()
 	// Create modal window for modification
 	TSharedRef<SWindow> WidgetWindow = SNew(SWindow)
 		.Title(LOCTEXT("CollisionProfileDetail_NewProfileTitle", "New Profile"))
-		.ClientSize(FVector2D(PROFILE_WINDOW_WIDTH, PROFILE_WINDOW_HEIGHT))
+		.ClientSize(FVector2f(PROFILE_WINDOW_WIDTH, PROFILE_WINDOW_HEIGHT))
 		.SupportsMaximize(false)
 		.SupportsMinimize(false)
 		.SizingRule(ESizingRule::UserSized);
@@ -2148,7 +2148,7 @@ FReply	FCollisionProfileDetails::OnEditProfile()
 			// Create modal window for modification
 			TSharedRef<SWindow> WidgetWindow = SNew(SWindow)
 				.Title(LOCTEXT("CollisionProfileDetail_EditProfileTitle", "Edit Profile"))
-				.ClientSize(FVector2D(PROFILE_WINDOW_WIDTH, PROFILE_WINDOW_HEIGHT))
+				.ClientSize(FVector2f(PROFILE_WINDOW_WIDTH, PROFILE_WINDOW_HEIGHT))
 				.SupportsMaximize(false)
 				.SupportsMinimize(false)
 				.SizingRule(ESizingRule::UserSized);

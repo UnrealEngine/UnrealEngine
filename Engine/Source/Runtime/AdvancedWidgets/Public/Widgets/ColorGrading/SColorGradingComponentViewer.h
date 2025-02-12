@@ -31,12 +31,12 @@ public:
 	DECLARE_DELEGATE_FourParams(FOnDynamicSliderMinMaxValueChanged, float, TWeakPtr<SWidget>, bool, bool);
 
 	SLATE_BEGIN_ARGS(SColorGradingComponentViewer)
-		: _Value(0)
-		, _MinValue(0)
-		, _MaxValue(2)
+		: _Value(0.f)
+		, _MinValue(0.f)
+		, _MaxValue(2.f)
 		, _MinFractionalDigits(DefaultMinFractionalDigits)
 		, _MaxFractionalDigits(DefaultMaxFractionalDigits)
-		, _Delta(0)
+		, _Delta(0.f)
 		, _ShiftMultiplier(10.f)
 		, _CtrlMultiplier(0.1f)
 		, _SupportDynamicSliderMaxValue(false)

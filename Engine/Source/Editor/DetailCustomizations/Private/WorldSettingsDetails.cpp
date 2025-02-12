@@ -401,8 +401,8 @@ TSharedRef<SWidget> FLightmapCustomNodeBuilder::MakeLightMapList(TSharedPtr<FLig
 			.VAlign(VAlign_Center)
 			[
 				SNew( SBox )
-				.WidthOverride( ThumbnailResolution + ThumbnailBoxPadding * 2 )
-				.HeightOverride( ThumbnailResolution + ThumbnailBoxPadding * 2 )
+				.WidthOverride( static_cast<float>(ThumbnailResolution + ThumbnailBoxPadding * 2) )
+				.HeightOverride( static_cast<float>(ThumbnailResolution + ThumbnailBoxPadding * 2) )
 				[
 					// Drop shadow border
 					SNew(SBorder)
@@ -416,14 +416,14 @@ TSharedRef<SWidget> FLightmapCustomNodeBuilder::MakeLightMapList(TSharedPtr<FLig
 
 			+SHorizontalBox::Slot()
 			.AutoWidth()
-			.Padding(6, 0, 0, 0)
+			.Padding(6.f, 0.f, 0.f, 0.f)
 			.VAlign(VAlign_Center)
 			[
 				SNew(SVerticalBox)
 
 				+SVerticalBox::Slot()
 				.AutoHeight()
-				.Padding(0, 1)
+				.Padding(0.f, 1.f)
 				[
 					SNew(STextBlock)
 					.Font(IDetailLayoutBuilder::GetDetailFont())
@@ -432,7 +432,7 @@ TSharedRef<SWidget> FLightmapCustomNodeBuilder::MakeLightMapList(TSharedPtr<FLig
 
 				+SVerticalBox::Slot()
 				.AutoHeight()
-				.Padding(0, 1)
+				.Padding(0.f, 1.f)
 				[
 					// Class
 					SNew(STextBlock)

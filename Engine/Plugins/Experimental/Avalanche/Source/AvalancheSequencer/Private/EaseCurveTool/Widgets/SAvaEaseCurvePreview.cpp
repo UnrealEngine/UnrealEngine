@@ -167,7 +167,7 @@ void SAvaEaseCurvePreview::Tick(const FGeometry& InAllottedGeometry, const doubl
 			CurrentAnimateTime += InDeltaTime;
 			CurrentAnimateTime = FMath::Min(1.f, CurrentAnimateTime);
 
-			const FTrackScaleInfo ScaleInfo(0.f, 1.f, 0.f, 1.f, FVector2D(PreviewSize)/*InAllottedGeometry.GetLocalSize()*/);
+			const FTrackScaleInfo ScaleInfo(0.f, 1.f, 0.f, 1.f, FVector2f(PreviewSize)/*InAllottedGeometry.GetLocalSize()*/);
 			const FAvaEaseCurveTangents DrawTangents = Tangents.Get(FAvaEaseCurveTangents());
 			const float CurrentValue = WeightedEvalForTwoKeys(DrawTangents, CurrentAnimateTime);
 
@@ -207,7 +207,7 @@ int32 SAvaEaseCurvePreview::OnPaint(const FPaintArgs& InArgs, const FGeometry& I
 	const bool bEnabled = ShouldBeEnabled(bInParentEnabled);
 	const ESlateDrawEffect DrawEffects = bEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
 	const FVector2D LocalSize = InAllottedGeometry.GetLocalSize();
-	const FTrackScaleInfo ScaleInfo(0.f, 1.f, 0.f, 1.f, FVector2D(PreviewSize));
+	const FTrackScaleInfo ScaleInfo(0.f, 1.f, 0.f, 1.f, FVector2f(PreviewSize));
 
 	const float ZeroOutputY = ScaleInfo.OutputToLocalY(0.f);
 	const float OneOutputY = ScaleInfo.OutputToLocalY(1.f);
@@ -318,7 +318,7 @@ int32 SAvaEaseCurvePreview::OnPaint(const FPaintArgs& InArgs, const FGeometry& I
 void SAvaEaseCurvePreview::MakeCurveData(const FGeometry& InGeometry, TArray<FVector2D>& OutCurvePoints, TArray<FLinearColor>& OutCurveColors) const
 {
 	const FAvaEaseCurveTangents DrawTangents = Tangents.Get(FAvaEaseCurveTangents());
-	const FTrackScaleInfo ScaleInfo(0.f, 1.f, 0.f, 1.f, FVector2D(PreviewSize)/*InAllottedGeometry.GetLocalSize()InGeometry.GetLocalSize()*/);
+	const FTrackScaleInfo ScaleInfo(0.f, 1.f, 0.f, 1.f, FVector2f(PreviewSize)/*InAllottedGeometry.GetLocalSize()InGeometry.GetLocalSize()*/);
 
 	// Clamp to screen to avoid massive slowdown when zoomed in
 	float StartX = FMath::Max(ScaleInfo.InputToLocalX(0.f), 0.0f);
