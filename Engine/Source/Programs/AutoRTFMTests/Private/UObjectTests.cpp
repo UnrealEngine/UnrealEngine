@@ -390,7 +390,7 @@ TEST_CASE("FUObjectAnnotationSparse.AddAnnotation")
 	struct FTestAnnotation
 	{
 		FTestAnnotation()
-			: TestAnnotationNumber(32)
+			: TestAnnotationNumber(42)
 		{
 		}
 
@@ -398,7 +398,7 @@ TEST_CASE("FUObjectAnnotationSparse.AddAnnotation")
 
 		bool IsDefault() const
 		{
-			return TestAnnotationNumber == 32;
+			return TestAnnotationNumber == 42;
 		}
 
 		bool operator==(const FTestAnnotation& Other) const
@@ -410,12 +410,16 @@ TEST_CASE("FUObjectAnnotationSparse.AddAnnotation")
 	FUObjectAnnotationSparse<FTestAnnotation, true> AnnotationMap;
 	
 	UMyAutoRTFMTestObject* Key = NewObject<UMyAutoRTFMTestObject>();
+	UMyAutoRTFMTestObject* Key2 = NewObject<UMyAutoRTFMTestObject>();
 
 	FTestAnnotation ValueA;
 	ValueA.TestAnnotationNumber = 10;
-	
+
 	FTestAnnotation ValueB;
 	ValueB.TestAnnotationNumber = 20;
+
+	FTestAnnotation ValueC;
+	ValueC.TestAnnotationNumber = 30;
 
 	SECTION("Add")
 	{
@@ -469,6 +473,76 @@ TEST_CASE("FUObjectAnnotationSparse.AddAnnotation")
 
 			REQUIRE(ValueB == AnnotationMap.GetAnnotation(Key));
 		}
+	}
+
+	SECTION("Add, Commit(Remove), Get")
+	{
+		AnnotationMap.AddAnnotation(Key, ValueC);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			AnnotationMap.RemoveAnnotation(Key);
+			REQUIRE(AnnotationMap.GetAnnotation(Key) == FTestAnnotation{});
+		});
+
+		REQUIRE(AnnotationMap.GetAnnotation(Key) == FTestAnnotation{});
+	}
+
+	SECTION("Add, Abort(Remove), Get")
+	{
+		AnnotationMap.AddAnnotation(Key, ValueC);
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			AnnotationMap.RemoveAnnotation(Key);
+			REQUIRE(AnnotationMap.GetAnnotation(Key) == FTestAnnotation{});
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(AnnotationMap.GetAnnotation(Key) == ValueC);
+	}
+
+	SECTION("Add 1, Add 2, Commit(Get 1), Get 2")
+	{
+		AnnotationMap.AddAnnotation(Key,  ValueA);
+		AnnotationMap.AddAnnotation(Key2, ValueB);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(AnnotationMap.GetAnnotation(Key) == ValueA);
+		});
+
+		REQUIRE(AnnotationMap.GetAnnotation(Key2) == ValueB);
+	}
+
+	SECTION("Add 1, Add 2, Abort(Get 1), Get 2")
+	{
+		AnnotationMap.AddAnnotation(Key, ValueA);
+		AnnotationMap.AddAnnotation(Key2, ValueB);
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(AnnotationMap.GetAnnotation(Key) == ValueA);
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(AnnotationMap.GetAnnotation(Key2) == ValueB);
+	}
+
+	SECTION("Add 1, Add 2, Open(Get 1), Get 2")
+	{
+		AnnotationMap.AddAnnotation(Key, ValueA);
+		AnnotationMap.AddAnnotation(Key2, ValueB);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			AutoRTFM::Open([&]
+			{
+				REQUIRE(AnnotationMap.GetAnnotation(Key) == ValueA);
+				});
+		});
+
+		REQUIRE(AnnotationMap.GetAnnotation(Key2) == ValueB);
 	}
 }
 
