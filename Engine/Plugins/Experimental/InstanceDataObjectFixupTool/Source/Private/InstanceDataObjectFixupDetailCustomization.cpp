@@ -115,13 +115,15 @@ void FInstanceDataObjectNameWidgetOverride::GetRedirectOptions(const FProperty* 
 	{
 		if (AsObjectProperty->HasAnyPropertyFlags(CPF_InstancedReference))
 		{
-			TObjectPtr<UObject> Object = AsObjectProperty->GetObjectPropertyValue(Value);
-			UE::FPropertyBagRepository& PropertyBagRepository = UE::FPropertyBagRepository::Get();
-			if (UObject* Found = PropertyBagRepository.FindInstanceDataObject(Object))
+			if (TObjectPtr<UObject> Object = AsObjectProperty->GetObjectPropertyValue(Value))
 			{
-				Object = Found;
+				UE::FPropertyBagRepository& PropertyBagRepository = UE::FPropertyBagRepository::Get();
+				if (UObject* Found = PropertyBagRepository.FindInstanceDataObject(Object))
+				{
+					Object = Found;
+				}
+				GetRedirectOptions(Object->GetClass(), Object, Path, OutPaths);
 			}
-			GetRedirectOptions(Object->GetClass(), Object, Path, OutPaths);
 		}
 	}
 	else if (const FArrayProperty* AsArrayProperty = CastField<FArrayProperty>(Property))
