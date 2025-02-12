@@ -15,6 +15,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "MaterialEditorActions.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInsights.h"
 #include "IMaterialEditor.h"
 #include "MaterialEditorSettings.h"
 #include "ShaderCompiler.h"
@@ -998,85 +999,132 @@ static FText GenerateLineNoTextForCodeView(const FString& InSourceCode)
 	return FText::FromString(MoveTemp(LineNumberStr));
 }
 
-TSharedRef<SScrollBox> FMaterialStats::BuildShaderCodeWidget(TFunction<FText(void)>&& InShaderCodeCallback)
+TSharedRef<SWidget> FMaterialStats::BuildShaderCodeWidget(FText TextLabel, TFunction<FText(void)>&& InShaderCodeCallback, TFunction<FReply(void)>&& InCopyCodeCallback, TAttribute<EVisibility> InVisibilityAttribute)
 {
-	return SNew(SScrollBox)
-		+ SScrollBox::Slot().Padding(5)
+	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
 		[
-			SNew(SSplitter)
-			.Orientation(EOrientation::Orient_Horizontal)
-			+SSplitter::Slot()
-			.Resizable(false)
-			.SizeRule(SSplitter::SizeToContent)
-			[
-				SNew(STextBlock)
-				.Text_Lambda([InShaderCodeCallback]()
-				{
-					return GenerateLineNoTextForCodeView(InShaderCodeCallback().ToString());
-				})
-				.TextStyle(FAppStyle::Get(), "MessageLog")
-				.ColorAndOpacity(FLinearColor::Gray)
-			]
-			+SSplitter::Slot()
-			[
-				SNew(SMultiLineEditableText)
-				.Text_Lambda([InShaderCodeCallback](){ return InShaderCodeCallback(); })
-				.TextStyle(FAppStyle::Get(), "MessageLog")
-				.IsReadOnly(true)
-				.Marshaller(SyntaxHighlighter)
-			]
+			SNew(SVerticalBox)
+				// Copy Button
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(2.0f, 0.0f)
+						.VAlign(VAlign_Center)
+						.HAlign(HAlign_Left)
+						[
+							SNew(SButton)
+								.Text(LOCTEXT("CopyHLSLButton", "Copy"))
+								.ToolTipText(LOCTEXT("CopyHLSLButtonToolTip", "Copies all HLSL code to the clipboard."))
+								.ContentPadding(3)
+								.OnClicked_Lambda(InCopyCodeCallback)
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(2.0f, 0.0f)
+						.VAlign(VAlign_Center)
+						.HAlign(HAlign_Center)
+						[
+							SNew(STextBlock)
+								.Text(TextLabel)
+						]
+				]
+				// Separator
+				+ SVerticalBox::Slot()
+				.FillHeight(1)
+				[
+					SNew(SSeparator)
+				]
+		]
+		+ SVerticalBox::Slot()
+		.FillHeight(1)
+		[
+			SNew(SScrollBox)
+				+ SScrollBox::Slot().Padding(5)
+				[
+					SNew(SSplitter)
+						.Orientation(EOrientation::Orient_Horizontal)
+						+ SSplitter::Slot()
+						.Resizable(false)
+						.SizeRule(SSplitter::SizeToContent)
+						[
+							SNew(STextBlock)
+								.Text_Lambda([InShaderCodeCallback]()
+									{
+										return GenerateLineNoTextForCodeView(InShaderCodeCallback().ToString());
+									})
+								.TextStyle(FAppStyle::Get(), "MessageLog")
+								.ColorAndOpacity(FLinearColor::Gray)
+						]
+						+ SSplitter::Slot()
+						[
+							SNew(SMultiLineEditableText)
+								.Text_Lambda([InShaderCodeCallback]() { return InShaderCodeCallback(); })
+								.TextStyle(FAppStyle::Get(), "MessageLog")
+								.IsReadOnly(true)
+								.Marshaller(SyntaxHighlighter)
+						]
+				]
 		];
+
+	Box->SetVisibility(InVisibilityAttribute);
+
+	return Box;
 }
 
 TSharedRef<class SDockTab> FMaterialStats::SpawnTab_HLSLCode(const class FSpawnTabArgs& Args)
 {
-	auto CodeViewUtility =
-		SNew(SVerticalBox)
-		// Copy Button
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(2.0f, 0.0f)
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Left)
-			[
-				SNew(SButton)
-				.Text(LOCTEXT("CopyHLSLButton", "Copy"))
-				.ToolTipText(LOCTEXT("CopyHLSLButtonToolTip", "Copies all HLSL code to the clipboard."))
-				.ContentPadding(3)
-				.OnClicked_Lambda
-				(
-					[Code = &HLSLCode]()
-					{
-						FPlatformApplicationMisc::ClipboardCopy(**Code);
-						return FReply::Handled();
-					}
-				)
-			]
-		]
-		// Separator
-		+ SVerticalBox::Slot()
-		.FillHeight(1)
-		[
-			SNew(SSeparator)
-		];
-
 	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
 		.Label(LOCTEXT("HLSLCodeTitle", "HLSL Code"))
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				CodeViewUtility
-			]
-			+ SVerticalBox::Slot()
 			.FillHeight(1)
 			[
-				BuildShaderCodeWidget([Code = &HLSLCode]() { return FText::FromString(*Code); })
+				SNew(SSplitter)
+				.Orientation(EOrientation::Orient_Vertical)
+				+SSplitter::Slot()
+				[
+					SNew(SSplitter)
+					.Orientation(EOrientation::Orient_Horizontal)
+					+SSplitter::Slot()
+					[
+						BuildShaderCodeWidget(LOCTEXT("CurrentTranslatorLabel", "HLSL"),
+							[Code = &HLSLCode]() { return FText::FromString(*Code); },
+							[Code = &HLSLCode]() {
+								FPlatformApplicationMisc::ClipboardCopy(**Code);
+								return FReply::Handled();
+							},
+							MakeAttributeLambda([Code = &HLSLCode]() { return (*Code).Len() == 0 ? EVisibility::Collapsed : EVisibility::Visible; })
+						)
+					]
+					+SSplitter::Slot()
+					[
+						BuildShaderCodeWidget(LOCTEXT("PreviousTranslatorLabel", "HLSL"),
+							[Code = &PreviousTranslatorHLSLCode]() { return FText::FromString(*Code); },
+							[Code = &PreviousTranslatorHLSLCode]() {
+								FPlatformApplicationMisc::ClipboardCopy(**Code);
+								return FReply::Handled();
+							},
+							MakeAttributeLambda([Code = &PreviousTranslatorHLSLCode]() { return (*Code).Len() == 0 ? EVisibility::Collapsed : EVisibility::Visible; })
+						)
+					]
+				]
+				+SSplitter::Slot()
+				[
+					BuildShaderCodeWidget(LOCTEXT("MaterialIRLabel", "Intermediate Representation"),
+						[Code = &MaterialIR]() { return FText::FromString(*Code); },
+						[Code = &MaterialIR]() {
+							FPlatformApplicationMisc::ClipboardCopy(**Code);
+							return FReply::Handled();
+						},
+						MakeAttributeLambda([Code = &MaterialIR]() { return (*Code).Len() == 0 ? EVisibility::Collapsed : EVisibility::Visible; })
+					)
+				]
 			]
 		];
 
@@ -1147,32 +1195,6 @@ TSharedRef<SDockTab> FMaterialStats::SpawnTab_ShaderCode(const FSpawnTabArgs& Ar
 				.AutoHeight()
 				[
 					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.Padding(2.0f, 0.0f)
-					.VAlign(VAlign_Center)
-					.HAlign(HAlign_Left)
-					[
-						SNew(SButton)
-						.Text(LOCTEXT("CopyShaderCodeButton", "Copy"))
-						.ToolTipText(LOCTEXT("CopyShaderCodeButtonToolTip", "Copies all shader code to the clipboard."))
-						.ContentPadding(3)
-						.OnClicked_Lambda
-						(
-							[MaterialStats = TWeakPtr<FMaterialStats>(SharedThis(this)), PlatformID, QualityLevel, InstanceIndex]()
-							{
-								auto StatsPtr = MaterialStats.Pin();
-								if (StatsPtr.IsValid())
-								{
-									FText ShaderCode = StatsPtr->GetShaderCode(PlatformID, QualityLevel, InstanceIndex);
-									FPlatformApplicationMisc::ClipboardCopy(*ShaderCode.ToString());
-									return FReply::Handled();
-								}
-
-								return FReply::Unhandled();
-							}
-						)
-					]
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
 					.Padding(2.0f, 2.0f)
@@ -1287,7 +1309,8 @@ void FMaterialStats::BuildViewShaderCodeMenus()
 				TSharedRef<SScrollBox> CodeScrollBox = SNew(SScrollBox)
 					+ SScrollBox::Slot().Padding(5)
 					[
-						BuildShaderCodeWidget([MaterialStats = TWeakPtr<FMaterialStats>(SharedThis(this)), PlatformID, QualityLevel]()
+						BuildShaderCodeWidget(LOCTEXT("ShaderCodeLabel", "Shader Code"), 
+						[MaterialStats = TWeakPtr<FMaterialStats>(SharedThis(this)), PlatformID, QualityLevel]()
 						{
 							auto StatsPtr = MaterialStats.Pin();
 							if (StatsPtr.IsValid())
@@ -1295,7 +1318,19 @@ void FMaterialStats::BuildViewShaderCodeMenus()
 								return StatsPtr->GetShaderCode(PlatformID, QualityLevel, InstanceIndex);
 							}
 							return FText::FromString(TEXT("Error reading shader code!"));
-						})
+						},
+						[MaterialStats = TWeakPtr<FMaterialStats>(SharedThis(this)), PlatformID, QualityLevel]() {
+							auto StatsPtr = MaterialStats.Pin();
+							if (StatsPtr.IsValid())
+							{
+								FText ShaderCode = StatsPtr->GetShaderCode(PlatformID, QualityLevel, InstanceIndex);
+								FPlatformApplicationMisc::ClipboardCopy(*ShaderCode.ToString());
+								return FReply::Handled();
+							}
+
+							return FReply::Unhandled();
+						},
+						MakeAttributeLambda([]() { return EVisibility::Visible; }))
 					];
 
 				PlatformPtr->GetPlatformData(QualityLevel).CodeScrollBox = CodeScrollBox;
@@ -1550,53 +1585,55 @@ void FMaterialStats::ComputeGridWarnings()
 
 void FMaterialStats::ExtractHLSLCode()
 {
-#define MARKTAG TEXT("/*MARK_")
-#define MARKTAGLEN 7
-
 	HLSLCode = TEXT("");
+	PreviousTranslatorHLSLCode = TEXT("");
+	MaterialIR = TEXT("");
 
  	if (!HLSLTab.IsValid())
 	{
 		return;
 	}
 
-	FString MarkupSource;
-	if (MaterialInterface != nullptr && MaterialInterface->GetMaterialResource(GMaxRHIFeatureLevel)->GetMaterialExpressionSource(MarkupSource))
+	FString FullSource;
+	if (MaterialInterface != nullptr && MaterialInterface->GetMaterialResource(GMaxRHIFeatureLevel)->GetMaterialExpressionSource(FullSource))
 	{
-		// Remove line-feeds and leave just CRs so the character counts match the selection ranges.
-		MarkupSource.ReplaceInline(TEXT("\r"), TEXT(""));
-
-		// Improve formatting: Convert tab to 4 spaces since STextBlock (currently) doesn't show tab characters
-		MarkupSource.ReplaceInline(TEXT("\t"), TEXT("    "));
-
-		// Extract highlight ranges from markup tags
-
-		// Make a copy so we can insert null terminators.
-		TCHAR* MarkupSourceCopy = new TCHAR[MarkupSource.Len() + 1];
-		FCString::Strncpy(MarkupSourceCopy, *MarkupSource, MarkupSource.Len() + 1);
-
-		TCHAR* Ptr = MarkupSourceCopy;
-		while (Ptr && *Ptr != '\0')
+		if (const FMaterialInsights* Insights = MaterialInterface->MaterialInsight.Get())
 		{
-			TCHAR* NextTag = FCString::Strstr(Ptr, MARKTAG);
-			if (!NextTag)
+			MaterialIR = Insights->IRString;
+
+			TMap<FString, FString> SortedLegacy_ShaderString = Insights->Legacy_ShaderStringParameters; 
+			SortedLegacy_ShaderString.KeySort([](const FString& A, const FString& B) { return A < B; });
+
+			TMap<FString, FString> SortedNew_ShaderString = Insights->New_ShaderStringParameters; 
+			SortedNew_ShaderString.KeySort([](const FString& A, const FString& B) { return A < B; });
+
+			for (const TPair<FString, FString>& Pair : SortedLegacy_ShaderString)
 			{
-				// No more tags, so we're done!
-				HLSLCode += Ptr;
-				break;
+				const FString& Key = Pair.Key;
+				const FString& Value = Pair.Value;
+				PreviousTranslatorHLSLCode += FString::Printf(TEXT("// %s\n"), *Key);
+				PreviousTranslatorHLSLCode += FString::Printf(TEXT("%s\n"), *Value);
 			}
 
-			// Copy the text up to the tag.
-			*NextTag = '\0';
-			HLSLCode += Ptr;
+			for (const TPair<FString, FString>& Pair : SortedNew_ShaderString)
+			{
+				const FString& Key = Pair.Key;
+				const FString& Value = Pair.Value;
+				HLSLCode += FString::Printf(TEXT("// %s\n"), *Key);
+				HLSLCode += FString::Printf(TEXT("%s\n"), *Value);
+			}
 
-			// Advance past the markup tag to see what type it is (beginning or end)
-			NextTag += MARKTAGLEN;
-			int32 TagNumber = FCString::Atoi(NextTag + 1);
-			Ptr = FCString::Strstr(NextTag, TEXT("*/")) + 2;
+			if (MaterialInterface->IsUsingNewHLSLGenerator())
+			{
+				HLSLCode += TEXT("// FULL SOURCE BELOW\n");
+				HLSLCode += FullSource;
+			}
+			else
+			{
+				PreviousTranslatorHLSLCode += TEXT("// FULL SOURCE BELOW\n");
+				PreviousTranslatorHLSLCode += FullSource;
+			}
 		}
-
-		delete[] MarkupSourceCopy;
 	}
 }
 

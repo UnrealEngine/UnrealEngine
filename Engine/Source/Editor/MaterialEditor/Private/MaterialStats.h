@@ -6,6 +6,8 @@
 #include "MaterialStatsCommon.h"
 #include "UObject/GCObject.h"
 #include "Preferences/MaterialStatsOptions.h"
+#include "Input/Reply.h"
+#include "Layout/Visibility.h"
 
 class FHLSLSyntaxHighlighterMarshaller;
 
@@ -340,6 +342,12 @@ class FMaterialStats : public FGCObject, public TSharedFromThis<FMaterialStats>
 	/** Cached HLSL code for analyzed material */
 	FString HLSLCode;
 
+	/** If the new translator is enabled this will contain the source for the old translator.  Useful for comparing. */
+	FString PreviousTranslatorHLSLCode;
+
+	/** Cached IR from the new translator if enabled */
+	FString MaterialIR;
+
 	TObjectPtr<class UMaterialStatsOptions >Options = nullptr;
 
 	/** Pointer to Material Editor or to Material Instance Editor set by Initialize() function */
@@ -372,7 +380,7 @@ private:
 	TSharedRef<class SDockTab> SpawnTab_ShaderCode(const class FSpawnTabArgs& Args, const EShaderPlatform PlatformID, const EMaterialQualityLevel::Type QualityType, const int32 InstanceIndex);
 	TSharedRef<class SDockTab> SpawnTab_HLSLCode(const class FSpawnTabArgs& Args);
 
-	TSharedRef<SScrollBox> BuildShaderCodeWidget(TFunction<FText(void)>&& InShaderCodeCallback);
+	TSharedRef<SWidget> BuildShaderCodeWidget(FText TextLabel, TFunction<FText(void)>&& InShaderCodeCallback, TFunction<FReply(void)>&& InCopyCodeCallback, TAttribute<EVisibility> InVisibilityAttribute);
 
 	/** utility function used to build names for the shader viewing tabs  */
 	static FName MakeTabName(const EPlatformCategoryType PlatformType, const EShaderPlatform ShaderPlatformType, const EMaterialQualityLevel::Type QualityLevel, const int32 InstanceIndex);

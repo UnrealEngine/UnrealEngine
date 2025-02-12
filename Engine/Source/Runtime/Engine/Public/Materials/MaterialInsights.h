@@ -59,6 +59,21 @@ struct FMaterialInsights
 	/// Array of parameter allocation insights.
     TArray<FUniformParameterAllocationInsight> UniformParameterAllocationInsights;
 
+	/// String of the IR after translation.
+	FString IRString;
+
+	/// HLSL template string parameters for the legacy translator
+	TMap<FString, FString> Legacy_ShaderStringParameters;
+
+	/// HLSL full legacy generated source
+	FString LegacyHLSLCode;
+
+	/// HLSL template string parameters for the new translator
+	TMap<FString, FString> New_ShaderStringParameters;
+
+	/// HLSL full new generate source
+	FString NewHLSLCode;
+
     FMaterialInsights();
 
 	/// Clears all insight data.

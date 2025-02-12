@@ -405,7 +405,7 @@ struct FDebugDumpIRState
 	}
 };
 
-void DebugDumpIR(FStringView MaterialName, const FMaterialIRModule& Module)
+FString DebugDumpIR(FStringView MaterialName, const FMaterialIRModule& Module)
 {
 	FDebugDumpIRState State{};
 	State.Out.Append(TEXT("; Material IR module dump.\n"));
@@ -419,9 +419,7 @@ void DebugDumpIR(FStringView MaterialName, const FMaterialIRModule& Module)
 	// Print referenced material parameters recap if any
 	State.DumpReferencedParameters();
 
-	// Save the dump to file
-	FString FilePath = FPaths::Combine(FPaths::ProjectSavedDir(), "Materials", TEXT("IRDump.txt"));
-	FFileHelper::SaveStringToFile(State.Out, *FilePath);
+	return State.Out;
 }
 
 } // namespace MIR

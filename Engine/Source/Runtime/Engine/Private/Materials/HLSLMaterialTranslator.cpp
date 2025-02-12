@@ -39,6 +39,7 @@
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialSourceTemplate.h"
 #include "Materials/SubstrateMaterial.h"
+#include "Materials/MaterialInsights.h"
 #include "StringTemplate.h"
 #include "ParameterCollection.h"
 #include "RenderUtils.h"
@@ -3068,6 +3069,9 @@ FString FHLSLMaterialTranslator::GetMaterialShaderCode()
 
 	Resolver.SetParameterMap(&MaterialSourceTemplateParams);
 	MaterialSourceTemplateParams.Add({ TEXT("line_number"), FString::Printf(TEXT("%u"), MaterialTemplateLineNumberNew) });
+
+	// Copy generate code chunks to the insights object.
+	Material->GetMaterialInterface()->MaterialInsight->Legacy_ShaderStringParameters = MaterialSourceTemplateParams;
 
 	return Resolver.Finalize();
 }

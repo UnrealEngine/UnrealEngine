@@ -21,6 +21,7 @@
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialInsights.h"
 #include "Engine/Texture.h"
+#include "Misc/FileHelper.h"
 
 static TAutoConsoleVariable<int32> CVarMaterialIRDebugDumpLevel(
 	TEXT("r.Material.Translator.DebugDump"),
@@ -536,11 +537,20 @@ bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
 	Impl.Step_LinkInstructions();
 	Impl.Step_Finalize();
 
+	check(Material->MaterialInsight.IsValid());
+	Material->MaterialInsight.Get()->IRString = MIR::DebugDumpIR(Material->GetFullName(), *TargetModule);
+
 	// Dump debugging information if requested 
 	switch (CVarMaterialIRDebugDumpLevel.GetValueOnGameThread())
 	{
 		case 2: MIR::DebugDumpIRUseGraph(*TargetModule); // fallthrough
-		case 1: MIR::DebugDumpIR(Material->GetFullName(), *TargetModule); // fallthrough
+		case 1:
+		{
+			// Save the dump to file
+			FString FilePath = FPaths::Combine(FPaths::ProjectSavedDir(), "Materials", TEXT("IRDump.txt"));
+			FFileHelper::SaveStringToFile(Material->MaterialInsight.Get()->IRString, *FilePath);
+			// fallthrough
+		}
 	}
 
 	return true;

@@ -3313,8 +3313,6 @@ bool FMaterial::Translate_New(const FMaterialShaderMapId& InShaderMapId,
 
 	FMaterialIRModule Module;
 
-	GetMaterialInterface()->MaterialInsight.Reset(new FMaterialInsights);
-
 	// Build the material
 	FMaterialIRModuleBuilder Builder = {
 		.Material = GetMaterialInterface()->GetMaterial(),
@@ -3363,6 +3361,8 @@ bool FMaterial::Translate_New(const FMaterialShaderMapId& InShaderMapId,
 	// Emit uniform data debug information to the end of the generated shader
 	EmitDebugInfoComment(*GetMaterialInterface()->MaterialInsight, MaterialShaderCode);
 
+	GetMaterialInterface()->MaterialInsight->New_ShaderStringParameters = ShaderStringParameters;
+
 	OutMaterialEnvironment->IncludeVirtualPathToContentsMap.Add(TEXT("/Engine/Generated/Material.ush"), MoveTemp(MaterialShaderCode));
 	
 	return true;
@@ -3375,6 +3375,9 @@ bool FMaterial::Translate(const FMaterialShaderMapId& InShaderMapId,
 	FMaterialCompilationOutput& OutCompilationOutput,
 	TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment)
 {
+	// Not all Insight data will be filled out by both translators.
+	GetMaterialInterface()->MaterialInsight.Reset(new FMaterialInsights);
+
 	if (InShaderMapId.bUsingNewHLSLGenerator)
 	{
 		return Translate_New(InShaderMapId, InStaticParameters, InPlatform, InTargetPlatform, OutCompilationOutput, OutMaterialEnvironment);
@@ -4385,13 +4388,7 @@ void FMaterial::GetExpressionIncludesHash(EShaderPlatform Platform, FSHAHash& Ou
 }
 #endif // WITH_EDITOR
 
-/**
- * Get user source code for the material, with a list of code snippets to highlight representing the code for each MaterialExpression
- * @param OutSource - generated source code
- * @param OutHighlightMap - source code highlight list
- * @return - true on Success
- */
-bool FMaterial::GetMaterialExpressionSource( FString& OutSource )
+bool FMaterial::GetMaterialExpressionSource(FString& OutSource)
 {
 #if WITH_EDITORONLY_DATA
 	const EShaderPlatform ShaderPlatform = GMaxRHIShaderPlatform;
@@ -4412,6 +4409,17 @@ bool FMaterial::GetMaterialExpressionSource( FString& OutSource )
 		if (Source)
 		{
 			OutSource = MoveTemp(*Source);
+
+			// If we've succesfully translated using the new translator, let's compile w/ the old translator so we have source to compare against.
+			if (ShaderMapId.bUsingNewHLSLGenerator)
+			{
+				ShaderMapId.bUsingNewHLSLGenerator = false;
+
+				// Translate_Legacy will fill out FMaterialInsights::Legacy_ShaderStringParameters
+				FMaterialCompilationOutput LegacyNewCompilationOutput;
+				TRefCountPtr<FSharedShaderCompilerEnvironment> LegacyMaterialEnvironment;
+				Translate_Legacy(ShaderMapId, StaticParameterSet, ShaderPlatform, TargetPlatform, LegacyNewCompilationOutput, LegacyMaterialEnvironment);
+			}
 
 			if (CVarMaterialEdPreshaderDumpToHLSL.GetValueOnGameThread())
 			{
