@@ -186,8 +186,6 @@ namespace uba
 
 		struct FileEntry;
 		FileEntry& GetOrCreateFileEntry(const StringKey& fileNameKey);
-
-		struct CasEntry;
 		CasEntry& GetOrCreateCasEntry(const CasKey& casKey);
 
 		WorkManager* m_workManager;
