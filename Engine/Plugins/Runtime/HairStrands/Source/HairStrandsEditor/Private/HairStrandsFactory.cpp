@@ -80,6 +80,7 @@ UObject* UHairStrandsFactory::FactoryCreateFile(UClass* InClass, UObject* InPare
 		|| FApp::IsUnattended()
 		|| IsRunningCommandlet()
 		|| GIsRunningUnattendedScript);
+	const bool ShowImportDialog = !bIsUnattended && !bImportAll;
 
 	// Translate the hair data from the file
 	TSharedPtr<IGroomTranslator> SelectedTranslator = GetTranslator(Filename);
@@ -167,14 +168,20 @@ UObject* UHairStrandsFactory::FactoryCreateFile(UClass* InClass, UObject* InPare
 		}
 
 		// Don't bother saving the options coming from script
-		if (!bIsUnattended)
+		if (ShowImportDialog)
 		{
 			// Display import options and handle user cancellation
-			TSharedPtr<SGroomImportOptionsWindow> GroomOptionWindow = SGroomImportOptionsWindow::DisplayImportOptions(ImportOptions, GroomCacheImportOptions, GroupsPreview, nullptr/*GroupsMapping*/, Filename);
+			TSharedPtr<SGroomImportOptionsWindow> GroomOptionWindow = SGroomImportOptionsWindow::DisplayImportOptions(ImportOptions, GroomCacheImportOptions, GroupsPreview, nullptr/*GroupsMapping*/, Filename, true /*bShowImportAllButton*/);
+
 			if (!GroomOptionWindow->ShouldImport())
 			{
 				bOutOperationCanceled = true;
 				return nullptr;
+			}
+
+			if (GroomOptionWindow->ShouldImportAll())
+			{
+				bImportAll = true;
 			}
 
 			// Save the options as the new default
@@ -288,6 +295,13 @@ TSharedPtr<IGroomTranslator> UHairStrandsFactory::GetTranslator(const FString& F
 		}
 	}
 	return {};
+}
+
+
+void UHairStrandsFactory::CleanUp() 
+{
+	bImportAll = false;
+	Super::CleanUp();
 }
 
 #undef LOCTEXT_NAMESPACE

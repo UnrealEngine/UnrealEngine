@@ -19,6 +19,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/ScopedSlowTask.h"
 #include "UObject/Package.h"
+#include "Editor/EditorPerProjectUserSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ReimportHairStrandsFactory)
 
@@ -370,7 +371,7 @@ EReimportResult::Type UReimportHairStrandsFactory::Reimport(UObject* Obj)
 
 	FGroomCacheImporter::SetupImportSettings(GroomCacheReimportOptions->ImportSettings, AnimInfo);
 
-	if (!GIsRunningUnattendedScript && !IsAutomatedImport())
+	// Import asset with or without import window
 	{
 		// Convert the process hair description into hair groups
 		UGroomHairGroupsPreview* GroupsPreview = NewObject<UGroomHairGroupsPreview>();
@@ -393,19 +394,41 @@ EReimportResult::Type UReimportHairStrandsFactory::Reimport(UObject* Obj)
 			}
 		}
 
-		TSharedPtr<SGroomImportOptionsWindow> GroomOptionWindow = SGroomImportOptionsWindow::DisplayImportOptions(GroomReimportOptions, GroomCacheReimportOptions, GroupsPreview, GroupsMapping, CurrentFilename);
-
-		if (!GroomOptionWindow->ShouldImport())
+		// Prevent any UI for automation, unattended and commandlet
+		const bool IsUnattended = IsAutomatedImport() || FApp::IsUnattended() || IsRunningCommandlet() || GIsRunningUnattendedScript;
+		const bool ShowImportDialogAtReimport = (GetDefault<UEditorPerProjectUserSettings>()->bShowImportDialogAtReimport || bForceShowDialog) && !IsUnattended;
+		if (ShowImportDialogAtReimport)
 		{
-			return EReimportResult::Cancelled;
-		}
+			// Not need to show ImportAll button as this is managed by UEditorPerProjectUserSettings
+			TSharedPtr<SGroomImportOptionsWindow> GroomOptionWindow = SGroomImportOptionsWindow::DisplayImportOptions(GroomReimportOptions, GroomCacheReimportOptions, GroupsPreview, GroupsMapping, CurrentFilename, false /*bShowImportAllButton*/);
 
-		// Save the options as the new default
-		for (const FGroomHairGroupPreview& GroupPreview : GroupsPreview->Groups)
-		{
-			if (GroupPreview.GroupIndex < OutDescription.HairGroups.Num())
+			if (!GroomOptionWindow->ShouldImport())
 			{
-				GroomReimportOptions->InterpolationSettings[GroupPreview.GroupIndex] = GroupPreview.InterpolationSettings;
+				return EReimportResult::Cancelled;
+			}
+
+			// Save the options as the new default
+			for (const FGroomHairGroupPreview& GroupPreview : GroupsPreview->Groups)
+			{
+				if (GroupPreview.GroupIndex < OutDescription.HairGroups.Num())
+				{
+					GroomReimportOptions->InterpolationSettings[GroupPreview.GroupIndex] = GroupPreview.InterpolationSettings;
+				}
+			}
+		}
+		else
+		{
+			FGroomImportStatus ImportStatus = GetGroomImportStatus(GroupsPreview, nullptr /*GroomCacheImportOptions*/, GroupsMapping);
+
+			// Display Warning and error in log to not break automatic import flow
+			if (EnumHasAnyFlags(ImportStatus.Status, EHairDescriptionStatus::Error))
+			{
+				UE_LOG(LogReimportHairStrandsFactory, Error, TEXT("Error during groom reimport (file %s) : %s"), *CurrentFilename, *GetGroomImportStatusText(ImportStatus, false /*bAddPrefix*/).ToString());
+				return EReimportResult::Failed;
+			}
+			else if (EnumHasAnyFlags(ImportStatus.Status, EHairDescriptionStatus::Warning))
+			{
+				UE_LOG(LogReimportHairStrandsFactory, Warning, TEXT("Warning during groom reimport (file %s) : %s"), *CurrentFilename, *GetGroomImportStatusText(ImportStatus, false /*bAddPrefix*/).ToString());
 			}
 		}
 	}

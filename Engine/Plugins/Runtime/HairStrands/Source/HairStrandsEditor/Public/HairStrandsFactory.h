@@ -24,6 +24,7 @@ public:
 		const FString& Filename, const TCHAR* Parms, FFeedbackContext* Warn, bool& bOutOperationCanceled) override;
 	virtual bool FactoryCanImport(const FString& Filename) override;
 	virtual void GetSupportedFileExtensions(TArray<FString>& OutExtensions) const override;
+	virtual void CleanUp() override;
 
 protected:
 	void InitTranslators();
@@ -35,5 +36,6 @@ protected:
 
 private:
 	TArray<TSharedPtr<IGroomTranslator>> Translators;
+	bool bImportAll = false;
 };
 
