@@ -16,10 +16,10 @@ namespace uba
 		return 0;
 	}
 
-	void WorkManager::TrackWorkHint(u32 id, const StringView& hint)
+	void WorkManager::TrackWorkHint(u32 id, const StringView& hint, u64 startTime)
 	{
 		if (auto t = m_workTracker.load())
-			return t->TrackWorkHint(id, hint);
+			return t->TrackWorkHint(id, hint, startTime);
 	}
 
 	void WorkManager::TrackWorkEnd(u32 id)

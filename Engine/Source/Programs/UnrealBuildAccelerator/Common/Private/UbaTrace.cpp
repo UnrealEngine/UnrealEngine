@@ -137,9 +137,9 @@ namespace uba
 		return workId;
 	}
 
-	void Trace::TrackWorkHint(u32 id, const StringView& hint)
+	void Trace::TrackWorkHint(u32 id, const StringView& hint, u64 startTime)
 	{
-		WorkHint(id, hint);
+		WorkHint(id, hint, startTime);
 	}
 
 	void Trace::TrackWorkEnd(u32 id)
@@ -385,12 +385,13 @@ namespace uba
 		writer.WriteU32(color);
 	}
 
-	void Trace::WorkHint(u32 workIndex, const StringView& hint)
+	void Trace::WorkHint(u32 workIndex, const StringView& hint, u64 startTime)
 	{
 		u32 stringIndex = AddString(hint);
 		BEGIN_TRACE_ENTRY(WorkHint);
 		writer.Write7BitEncoded(workIndex);
 		writer.Write7BitEncoded(stringIndex);
+		writer.Write7BitEncoded(startTime ? (startTime - m_startTime) : 0);
 	}
 
 	void Trace::WorkEnd(u32 workIndex)

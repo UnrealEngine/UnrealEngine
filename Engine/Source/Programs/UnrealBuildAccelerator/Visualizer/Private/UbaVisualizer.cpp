@@ -2058,8 +2058,34 @@ namespace uba
 			logger.Info(L"  Duration:  %ls", TimeToText(duration, true).str);
 			if (!selectedWork.entries.empty())
 				logger.AddSpace();
-			for (auto& e : selectedWork.entries)
-				logger.Info(L"   %ls (%ls)", e.text, TimeToText(e.time - selectedWork.start).str);
+			for (u32 i=0,e=u32(selectedWork.entries.size()); i!=e; ++i)
+			{
+				auto& entry = selectedWork.entries[i];
+				u64 time = 0;
+				if (i == 0)
+				{
+					u64 start = entry.startTime ? entry.startTime : entry.time;
+					if (TimeToMs(start - selectedWork.start) > 1)
+						logger.Info(L"   Start (%ls)", TimeToText(start - selectedWork.start).str);
+				}
+
+				if (entry.startTime)
+					time = entry.time - entry.startTime;
+				
+				if (!time)
+					for (u32 j=i+1;j<e;++j)
+					{
+						auto& next = selectedWork.entries[j];
+						if (next.startTime)
+							continue;
+						time = next.time - entry.time;
+						break;
+					}
+				
+				if (!time && selectedWork.stop != ~0u)
+					time = selectedWork.stop - entry.time;
+				logger.Info(L"%s  %ls (%ls)", (entry.startTime ? L" " : L""), entry.text, TimeToText(time).str);
+			}
 			logger.AddSpace();
 			logger.DrawAtCursor();
 		}

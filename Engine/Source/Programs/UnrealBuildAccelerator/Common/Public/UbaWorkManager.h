@@ -19,7 +19,7 @@ namespace uba
 	{
 	public:
 		virtual u32 TrackWorkStart(const StringView& desc, const Color& color) = 0;
-		virtual void TrackWorkHint(u32 id, const StringView& hint) = 0;
+		virtual void TrackWorkHint(u32 id, const StringView& hint, u64 startTime = 0) = 0;
 		virtual void TrackWorkEnd(u32 id) = 0;
 	};
 
@@ -37,7 +37,7 @@ namespace uba
 		virtual void DoWork(u32 count = 1) = 0;
 
 		u32 TrackWorkStart(const StringView& desc, const Color& color);
-		void TrackWorkHint(u32 id, const StringView& hint);
+		void TrackWorkHint(u32 id, const StringView& hint, u64 startTime = 0);
 		void TrackWorkEnd(u32 id);
 
 		void SetWorkTracker(WorkTracker* workTracker) { m_workTracker = workTracker; }
@@ -82,7 +82,7 @@ namespace uba
 	{
 		TrackWorkScope() : tracker(nullptr), id(0) {}
 		TrackWorkScope(WorkTracker& t, const StringView& desc, const Color& color = ColorWork) : tracker(&t), id(t.TrackWorkStart(desc, color)) {}
-		void AddHint(const StringView& hint) { if (tracker) tracker->TrackWorkHint(id, hint); }
+		void AddHint(const StringView& hint, u64 startTime = 0) { if (tracker) tracker->TrackWorkHint(id, hint, startTime); }
 		~TrackWorkScope() { if (tracker) tracker->TrackWorkEnd(id); }
 		WorkTracker* tracker;
 		u32 id;

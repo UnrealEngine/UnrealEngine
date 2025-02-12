@@ -99,7 +99,7 @@ namespace uba
 		void FileStoreBegin(u32 clientId, const CasKey& key, u64 size, const StringView& hint, bool detailed);
 		void FileStoreEnd(u32 clientId, const CasKey& key);
 		void WorkBegin(u32 workIndex, const StringView& desc, const Color& color);
-		void WorkHint(u32 workIndex, const StringView& hint);
+		void WorkHint(u32 workIndex, const StringView& hint, u64 startTime);
 		void WorkEnd(u32 workIndex);
 		void ProgressUpdate(u32 processesTotal, u32 processesDone, u32 errorCount);
 		void StatusUpdate(u32 statusRow, u32 statusColumn, const tchar* statusText, LogEntryType statusType, const tchar* statusLink);
@@ -113,7 +113,7 @@ namespace uba
 		bool StopWrite(const tchar* writeFileName);
 
 		virtual u32 TrackWorkStart(const StringView& desc, const Color& color) final override;
-		virtual void TrackWorkHint(u32 id, const StringView& hint) final override;
+		virtual void TrackWorkHint(u32 id, const StringView& hint, u64 startTime = 0) final override;
 		virtual void TrackWorkEnd(u32 id) final override;
 
 	private:

@@ -18,6 +18,21 @@
 #define UBA_LOG_WRITE_CACHE_INFO 0 // 0 = Disabled, 1 = Normal, 2 = Detailed
 #define UBA_LOG_FETCH_CACHE_INFO 0 // 0 = Disabled, 1 = Misses, 2 = Both misses and hits
 
+#define UBA_TRACE_WRITE_CACHE 0
+#define UBA_TRACE_FETCH_CACHE 0
+
+#if UBA_TRACE_WRITE_CACHE
+#define UBA_TRACE_WRITE_HINT(text) tws.AddHint(AsView(TC(text)));
+#else
+#define UBA_TRACE_WRITE_HINT(text)
+#endif
+
+#if UBA_TRACE_FETCH_CACHE
+#define UBA_TRACE_FETCH_HINT(text) tws.AddHint(AsView(TC(text)));
+#else
+#define UBA_TRACE_FETCH_HINT(text)
+#endif
+
 namespace uba
 {
 	struct DowngradedLogger : public LoggerWithWriter
@@ -155,6 +170,12 @@ namespace uba
 		if (!inputsSize)
 			return false;
 
+		#if UBA_TRACE_WRITE_CACHE
+		TrackWorkScope tws(m_client, AsView(TC("WriteToCache")));
+		#else
+		TrackWorkScope tws;
+		#endif
+
 		CasKey cmdKey = GetCmdKey(rootPaths, info, false, bucketId);
 		if (cmdKey == CasKeyZero)
 		{
@@ -186,6 +207,8 @@ namespace uba
 		bucketsLock.Leave();
 
 		TString qualifiedPath;
+
+		UBA_TRACE_WRITE_HINT("TraverseInputsOutputs");
 
 		// Traverse all inputs and outputs. to create cache entry that we can send to server
 		while (true)
@@ -358,16 +381,20 @@ namespace uba
 		if (outputsStringToCasKey.empty())
 			m_logger.Warning(TC("NO OUTPUTS FROM process %s"), info.GetDescription()); 
 
+		UBA_TRACE_WRITE_HINT("SendPathTable");
+
 		// Make sure server has enough of the path table to be able to resolve offsets from cache entry
 		if (!SendPathTable(bucket, requiredPathTableSize))
 			return false;
+
+		UBA_TRACE_WRITE_HINT("SendCasTable");
 
 		// Make sure server has enough of the cas table to be able to resolve offsets from cache entry
 		if (!SendCasTable(bucket, requiredCasTableSize))
 			return false;
 
 		// actual cache entry now when we know server has the needed tables
-		if (!SendCacheEntry(bucket, rootPaths, cmdKey, inputsStringToCasKey, outputsStringToCasKey, logLines, logLinesSize, bytesSent))
+		if (!SendCacheEntry(tws, bucket, rootPaths, cmdKey, inputsStringToCasKey, outputsStringToCasKey, logLines, logLinesSize, bytesSent))
 			return false;
 
 
@@ -417,6 +444,12 @@ namespace uba
 		if (!m_connected)
 			return false;
 
+		#if UBA_TRACE_FETCH_CACHE
+		TrackWorkScope tws(m_client, AsView(TC("FetchFromCache")));
+		#else
+		TrackWorkScope tws;
+		#endif
+
 		CacheStats cacheStats;
 		StorageStats storageStats;
 		KernelStats kernelStats;
@@ -451,6 +484,8 @@ namespace uba
 		bucketsLock.Leave();
 
 		{
+			UBA_TRACE_FETCH_HINT("FetchEntries")
+
 			TimerScope ts(cacheStats.fetchEntries);
 			// Fetch entries.. server will provide as many as fits. TODO: Should it be possible to ask for more entries?
 			StackBinaryWriter<32> writer;
@@ -565,6 +600,7 @@ namespace uba
 
 		// Create ranges out of shared offsets that matches local state
 		{
+			UBA_TRACE_FETCH_HINT("TestSharedMatch")
 			TimerScope ts(cacheStats.testEntry);
 			u64 sharedSize = reader.Read7BitEncoded();
 
@@ -619,6 +655,7 @@ namespace uba
 
 		// Read entries
 		{
+			UBA_TRACE_FETCH_HINT("TestEntriesMatch")
 			--cacheStats.testEntry.count; // Remove the shared one
 
 			BinaryReader entryReader(reader.GetPositionData(), 0, reader.GetLeft());
@@ -675,6 +712,7 @@ namespace uba
 				if (!m_useCacheHit)
 					return false;
 
+				UBA_TRACE_FETCH_HINT("ReportUsedEntry")
 
 				if (logLinesType == LogLinesType_Shared)
 					if (!PopulateLogLines(outResult.logLines, sharedLogLines, sharedLogLinesSize))
@@ -690,20 +728,36 @@ namespace uba
 				while (outputsReader.GetLeft())
 					casKeyOffsets.push_back(u32(outputsReader.Read7BitEncoded()));
 
+				UBA_TRACE_FETCH_HINT("FetchTableAndFiles")
+
 				if (!casKeyOffsets.empty())
 				{
 					Atomic<bool> fetchSuccess = true;
 					m_storage.m_workManager->ParallelFor(u32(casKeyOffsets.size() - 1), casKeyOffsets, [&](auto& it)
 						{
+							#if UBA_TRACE_FETCH_CACHE
+							u64 time = GetTime();
+							#endif
 							u32 casKeyOffset = *it;
 							if (!FetchCasTable(bucket, cacheStats, casKeyOffset))
 							{
 								fetchSuccess = false;
 								return;
 							}
+
+							#if UBA_TRACE_FETCH_CACHE
+							tws.AddHint(AsView(TC("FetchCasTable")), time);
+							time = GetTime();
+							#endif
+
 							TimerScope fts(cacheStats.fetchOutput);
 							if (!FetchFile(bucket, rootPaths, info, cacheStats, storageStats, casKeyOffset))
 								fetchSuccess = false;
+
+							#if UBA_TRACE_FETCH_CACHE
+							tws.AddHint(AsView(TC("FetchFile")), time);
+							#endif
+
 						}, AsView(TC("CacheFetchOutput")));
 					if (!fetchSuccess)
 						return false;
@@ -955,9 +1009,12 @@ namespace uba
 		return true;
 	}
 
-	bool CacheClient::SendCacheEntry(Bucket& bucket, const RootPaths& rootPaths, const CasKey& cmdKey, const Map<u32, u32>& inputsStringToCasKey, const Map<u32, u32>& outputsStringToCasKey, const u8* logLines, u64 logLinesSize, u64& outBytesSent)
+	bool CacheClient::SendCacheEntry(TrackWorkScope& tws, Bucket& bucket, const RootPaths& rootPaths, const CasKey& cmdKey, const Map<u32, u32>& inputsStringToCasKey, const Map<u32, u32>& outputsStringToCasKey, const u8* logLines, u64 logLinesSize, u64& outBytesSent)
 	{
 		StackBinaryReader<1024> reader;
+
+		UBA_TRACE_WRITE_HINT("SendCacheEntryMessage");
+
 		if (!SendCacheEntryMessage(reader, bucket, cmdKey, inputsStringToCasKey, outputsStringToCasKey, logLines, logLinesSize))
 			return false;
 
@@ -969,6 +1026,7 @@ namespace uba
 		auto doneGuard = MakeGuard([&]()
 			{
 				// Send done.. confirm to server
+				UBA_TRACE_WRITE_HINT("SendCacheDone");
 				StackBinaryWriter<64> writer;
 				NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_StoreEntryDone, writer.Reset());
 				writer.Write7BitEncoded(MakeId(bucket.id));
@@ -994,6 +1052,8 @@ namespace uba
 			StorageImpl::CasEntry* casEntry;
 			if (m_storage.HasCasFile(casKey, &casEntry))
 			{
+				UBA_TRACE_WRITE_HINT("SendFile");
+
 				UBA_ASSERT(!IsNormalized(casKey));
 				StringBuffer<> casKeyFileName;
 				if (!m_storage.GetCasFileName(casKeyFileName, casKey))
@@ -1028,6 +1088,8 @@ namespace uba
 			}
 			else // If we don't have the cas key it should be one of the normalized files.... otherwise there is a bug
 			{
+				UBA_TRACE_WRITE_HINT("SendNormalizedFile");
+
 				if (!IsNormalized(casKey))
 					return m_logger.Error(TC("Can't find output file %s to send to cache server"), path.data);
 

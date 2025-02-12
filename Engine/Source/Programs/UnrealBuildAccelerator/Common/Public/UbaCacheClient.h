@@ -20,6 +20,7 @@ namespace uba
 	struct ProcessStartInfo;
 	struct StorageStats;
 	struct StringView;
+	struct TrackWorkScope;
 	using RootsHandle = u64;
 
 	struct CacheClientCreateInfo
@@ -74,7 +75,7 @@ namespace uba
 		// No inlining because they use lots of stack space
 		UBA_NOINLINE bool SendPathTable(Bucket& bucket, u32 requiredPathTableSize);
 		UBA_NOINLINE bool SendCasTable(Bucket& bucket, u32 requiredCasTableSize);
-		UBA_NOINLINE bool SendCacheEntry(Bucket& bucket, const RootPaths& rootPaths, const CasKey& cmdKey, const Map<u32, u32>& inputsStringToCasKey, const Map<u32, u32>& outputsStringToCasKey, const u8* logLines, u64 logLinesSize, u64& outBytesSent);
+		UBA_NOINLINE bool SendCacheEntry(TrackWorkScope& tws, Bucket& bucket, const RootPaths& rootPaths, const CasKey& cmdKey, const Map<u32, u32>& inputsStringToCasKey, const Map<u32, u32>& outputsStringToCasKey, const u8* logLines, u64 logLinesSize, u64& outBytesSent);
 		UBA_NOINLINE bool SendCacheEntryMessage(BinaryReader& out, Bucket& bucket, const CasKey& cmdKey, const Map<u32, u32>& inputsStringToCasKey, const Map<u32, u32>& outputsStringToCasKey, const u8* logLines, u64 logLinesSize);
 		bool FetchCasTable(Bucket& bucket, CacheStats& stats, u32 requiredCasTableOffset);
 		bool FetchFile(Bucket& bucket, const RootPaths& rootPaths, const ProcessStartInfo& info, CacheStats& cacheStats, StorageStats& storageStats, u32 casKeyOffset);

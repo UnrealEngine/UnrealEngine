@@ -53,6 +53,7 @@ namespace uba
 		struct WorkRecordLogEntry
 		{
 			u64 time = 0;
+			u64 startTime = 0;
 			const tchar* text;
 		};
 
