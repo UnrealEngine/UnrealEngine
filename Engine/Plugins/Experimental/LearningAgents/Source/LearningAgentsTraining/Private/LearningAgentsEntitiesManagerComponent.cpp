@@ -165,7 +165,11 @@ TArray<TScriptInterface<ILearningAgentsEntityInterface>> ULearningAgentsEntities
 	else
 	{
 		FSpawnedEntitiesInfo NewSpawnEntitiesInfo;
-		NewSpawnEntitiesInfo.EntityInfo = FEntityInfo(EntityClass, EntitySpawnZOffset, 0);
+		FEntityInfo NewEntityInfo;
+		NewEntityInfo.EntityClass = EntityClass;
+		NewEntityInfo.EntitySpawnZOffset = EntitySpawnZOffset;
+		NewEntityInfo.EpisodeStartEntitySpawnCount = 0;
+		NewSpawnEntitiesInfo.EntityInfo = NewEntityInfo;
 
 		for (int32 Index = 0; Index < SpawnCount; ++Index)
 		{
