@@ -41,10 +41,12 @@ protected:
 	static inline const FLazyName KeyArgName = FLazyName(TEXT("Key"));
 	static inline const FLazyName ComponentArgName = FLazyName(TEXT("Component"));
 	static inline const FLazyName SuccessArgName = FLazyName(TEXT("Success"));
+
+	friend class FControlRigEditor;
 };
 
 /**
- * Break / Decompose node for a hierarchy component
+ * Adds a component under an element in the hierarchy
  */
 USTRUCT(meta=(DisplayName="Spawn Component"))
 struct CONTROLRIG_API FRigDispatch_SpawnComponent : public FRigDispatch_ComponentBase
@@ -58,6 +60,39 @@ struct CONTROLRIG_API FRigDispatch_SpawnComponent : public FRigDispatch_Componen
 	}
 
 	virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+#if WITH_EDITOR
+	virtual FString GetKeywords() const override;
+#endif
+
+protected:
+
+	virtual bool IsMutable() const override { return true; }
+
+	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override
+	{
+		return &Execute;
+	}
+	static void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray /* not needed */);
+};
+
+/**
+ * Break / Decompose node for a hierarchy component
+ */
+USTRUCT(meta=(DisplayName="Spawn Top Level Component"))
+struct CONTROLRIG_API FRigDispatch_SpawnTopLevelComponent : public FRigDispatch_ComponentBase
+{
+	GENERATED_BODY()
+
+	FRigDispatch_SpawnTopLevelComponent()
+	{
+		// this is only needed for engine test
+		FactoryScriptStruct = FRigDispatch_SpawnTopLevelComponent::StaticStruct();
+	}
+
+	virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+#if WITH_EDITOR
+	virtual FString GetKeywords() const override;
+#endif
 
 protected:
 
@@ -110,6 +145,64 @@ struct CONTROLRIG_API FRigDispatch_SetComponentContent : public FRigDispatch_Com
 	}
 
 	virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+
+protected:
+
+	virtual bool IsMutable() const override { return true; }
+
+	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override
+	{
+		return &Execute;
+	}
+	static void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray /* not needed */);
+};
+
+/**
+ * Break / Decompose node for a hierarchy component
+ */
+USTRUCT(meta=(DisplayName="Get Top Level Component"))
+struct CONTROLRIG_API FRigDispatch_GetTopLevelComponentContent : public FRigDispatch_ComponentBase
+{
+	GENERATED_BODY()
+
+	FRigDispatch_GetTopLevelComponentContent()
+	{
+		// this is only needed for engine test
+		FactoryScriptStruct = FRigDispatch_GetTopLevelComponentContent::StaticStruct();
+	}
+
+	virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+#if WITH_EDITOR
+	virtual FString GetKeywords() const override;
+#endif
+
+protected:
+
+	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override
+	{
+		return &Execute;
+	}
+	static void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray /* not needed */);
+};
+
+/**
+ * Set the content of a component
+ */
+USTRUCT(meta=(DisplayName="Set Top Level Component"))
+struct CONTROLRIG_API FRigDispatch_SetTopLevelComponentContent : public FRigDispatch_ComponentBase
+{
+	GENERATED_BODY()
+
+	FRigDispatch_SetTopLevelComponentContent()
+	{
+		// this is only needed for engine test
+		FactoryScriptStruct = FRigDispatch_SetTopLevelComponentContent::StaticStruct();
+	}
+
+	virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+#if WITH_EDITOR
+	virtual FString GetKeywords() const override;
+#endif
 
 protected:
 
