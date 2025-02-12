@@ -122,7 +122,7 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 	const FMoverTickStartData& StartState = Params.StartState;
 	USceneComponent* UpdatedComponent = Params.MovingComps.UpdatedComponent.Get();
 	UPrimitiveComponent* UpdatedPrimitive = Params.MovingComps.UpdatedPrimitive.Get();
-	FProposedMove ProposedMove = Params.ProposedMove;
+	const FProposedMove& ProposedMove = Params.ProposedMove;
 	FVector UpDirection = MoverComp->GetUpDirection();
 
 	if (!UpdatedComponent || !UpdatedPrimitive)
@@ -150,10 +150,13 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 	const FRotator StartingOrient = StartingSyncState->GetOrientation_WorldSpace();
 	FRotator TargetOrient = StartingOrient;
 
+	bool bIsOrientationChanging = false;
+
 	// Apply orientation changes (if any)
 	if (!UMovementUtils::IsAngularVelocityZero(ProposedMove.AngularVelocity))
 	{ 
 		TargetOrient += (ProposedMove.AngularVelocity * DeltaSeconds);
+		bIsOrientationChanging = true;
 	}
 	
 	const FQuat TargetOrientQuat = TargetOrient.Quaternion();
@@ -161,8 +164,7 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 	
 	FVector StartingLocation = NavMoverComponent->GetFeetLocation();
 	FVector AdjustedDest = StartingLocation + OrigMoveDelta;
-	
-	FFloorCheckResult CurrentFloor; 
+
 	const bool bDeltaMoveNearlyZero = OrigMoveDelta.IsNearlyZero();
 	FNavLocation DestNavLocation;
 
@@ -251,8 +253,8 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 					// nothing to be done
 					break;
 			}
-			
-			CaptureFinalState(UpdatedComponent, true, CurrentFloor, MoveRecord, OutputSyncState);
+
+			CaptureFinalState(UpdatedComponent, MoveRecord, OutputSyncState);
 			return;
 		}
 
@@ -272,7 +274,7 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 
 		FVector AdjustedDelta = NewLocation - StartingLocation;
 		
-		if (!AdjustedDelta.IsNearlyZero())
+		if (!AdjustedDelta.IsNearlyZero() || bIsOrientationChanging)
 		{
 			FHitResult MoveHitResult;
 			UMovementUtils::TrySafeMoveUpdatedComponent(Params.MovingComps, AdjustedDelta, TargetOrientQuat, bSweepWhileNavWalking, MoveHitResult, ETeleportType::None, MoveRecord);
@@ -286,7 +288,7 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 		MoveRecord.SetDeltaSeconds(0.0f);
 	}
 
-	CaptureFinalState(UpdatedComponent, true, CurrentFloor, MoveRecord, OutputSyncState);
+	CaptureFinalState(UpdatedComponent, MoveRecord, OutputSyncState);
 }
 
 bool UNavWalkingMode::FindNavFloor(const FVector& TestLocation, FNavLocation& OutNavFloorLocation, const INavigationDataInterface* NavData) const
@@ -581,61 +583,19 @@ void UNavWalkingMode::OnUnregistered()
 	Super::OnUnregistered();
 }
 
-void UNavWalkingMode::CaptureFinalState(USceneComponent* UpdatedComponent, bool bDidAttemptMovement, const FFloorCheckResult& FloorResult, const FMovementRecord& Record, FMoverDefaultSyncState& OutputSyncState) const
+void UNavWalkingMode::CaptureFinalState(USceneComponent* UpdatedComponent, const FMovementRecord& Record, FMoverDefaultSyncState& OutputSyncState) const
 {
-	FRelativeBaseInfo PriorBaseInfo;
-
 	UMoverBlackboard* SimBlackboard = GetMoverComponent()->GetSimBlackboard_Mutable();
 
-	const bool bHasPriorBaseInfo = SimBlackboard->TryGet(CommonBlackboard::LastFoundDynamicMovementBase, PriorBaseInfo);
+	SimBlackboard->Invalidate(CommonBlackboard::LastFoundDynamicMovementBase);
 
-	FRelativeBaseInfo CurrentBaseInfo = UpdateFloorAndBaseInfo(FloorResult);
-
-	// If we're on a dynamic base and we're not trying to move, keep using the same relative actor location. This prevents slow relative 
-	//  drifting that can occur from repeated floor sampling as the base moves through the world.
-	if (CurrentBaseInfo.HasRelativeInfo() 
-		&& bHasPriorBaseInfo && !bDidAttemptMovement 
-		&& PriorBaseInfo.UsesSameBase(CurrentBaseInfo))
-	{
-		CurrentBaseInfo.ContactLocalPosition = PriorBaseInfo.ContactLocalPosition;
-	}
-	
-	if (CurrentBaseInfo.HasRelativeInfo())
-	{
-		SimBlackboard->Set(CommonBlackboard::LastFoundDynamicMovementBase, CurrentBaseInfo);
-
-		OutputSyncState.SetTransforms_WorldSpace( UpdatedComponent->GetComponentLocation(),
-												  UpdatedComponent->GetComponentRotation(),
-												  Record.GetRelevantVelocity(),
-												  CurrentBaseInfo.MovementBase.Get(), CurrentBaseInfo.BoneName);
-	}
-	else
-	{
-		SimBlackboard->Invalidate(CommonBlackboard::LastFoundDynamicMovementBase);
-
-		OutputSyncState.SetTransforms_WorldSpace( UpdatedComponent->GetComponentLocation(),
-												  UpdatedComponent->GetComponentRotation(),
-												  Record.GetRelevantVelocity(),
-												  nullptr);	// no movement base
-	}
+	OutputSyncState.SetTransforms_WorldSpace(UpdatedComponent->GetComponentLocation(),
+		UpdatedComponent->GetComponentRotation(),
+		Record.GetRelevantVelocity(),
+		nullptr);	// no movement base
 
 	UpdatedComponent->ComponentVelocity = OutputSyncState.GetVelocity_WorldSpace();
 }
 
-FRelativeBaseInfo UNavWalkingMode::UpdateFloorAndBaseInfo(const FFloorCheckResult& FloorResult) const
-{
-	FRelativeBaseInfo ReturnBaseInfo;
-
-	UMoverBlackboard* SimBlackboard = GetMoverComponent()->GetSimBlackboard_Mutable();
-
-	SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
-
-	if (FloorResult.IsWalkableFloor() && UBasedMovementUtils::IsADynamicBase(FloorResult.HitResult.GetComponent()))
-	{
-		ReturnBaseInfo.SetFromFloorResult(FloorResult);
-	}
-
-	return ReturnBaseInfo;
-}
 
 

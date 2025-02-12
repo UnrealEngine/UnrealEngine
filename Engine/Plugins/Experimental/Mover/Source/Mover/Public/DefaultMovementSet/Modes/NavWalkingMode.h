@@ -145,11 +145,9 @@ protected:
 	
 	virtual void OnRegistered(const FName ModeName) override;
 	virtual void OnUnregistered() override;
-	
-	void CaptureFinalState(USceneComponent* UpdatedComponent, bool bDidAttemptMovement, const FFloorCheckResult& FloorResult, const FMovementRecord& Record, FMoverDefaultSyncState& OutputSyncState) const;
 
-	FRelativeBaseInfo UpdateFloorAndBaseInfo(const FFloorCheckResult& FloorResult) const;
-	
+	void CaptureFinalState(USceneComponent* UpdatedComponent, const FMovementRecord& Record, FMoverDefaultSyncState& OutputSyncState) const;
+
 	TObjectPtr<const UCommonLegacyMovementSettings> CommonLegacySettings;
 
 	// Collision responses saved at the activation of this mode, to be restored as upon deactivation if the CDO can't be used

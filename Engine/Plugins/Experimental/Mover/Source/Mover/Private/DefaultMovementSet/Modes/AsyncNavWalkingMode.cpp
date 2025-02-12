@@ -128,7 +128,7 @@ void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickPa
 	}
 
 	const FMoverTickStartData& StartState = Params.StartState;
-	FProposedMove ProposedMove = Params.ProposedMove;
+	const FProposedMove& ProposedMove = Params.ProposedMove;
 	FVector UpDirection = MoverComp->GetUpDirection();
 
 	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
@@ -167,7 +167,6 @@ void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickPa
 	FVector LocationInProgress = StartLocation;
 	FQuat RotationInProgress = StartRotation;
 
-	FFloorCheckResult CurrentFloor;
 	const bool bDeltaMoveNearlyZero = OrigMoveDelta.IsNearlyZero();
 	FNavLocation DestNavLocation;
 
@@ -257,7 +256,7 @@ void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickPa
 					break;
 			}
 
-			CaptureFinalState(LocationInProgress, RotationInProgress.Rotator(), /*bDidAttemptMovement=*/true, CurrentFloor, MoveRecord, OutputSyncState);
+			CaptureFinalState(LocationInProgress, RotationInProgress.Rotator(), MoveRecord, OutputSyncState);
 			return;
 		}
 
@@ -287,6 +286,11 @@ void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickPa
 				RotationInProgress = FQuat::Slerp(StartRotation, TargetRotation, MoveHitResult.Time);
 			}
 		}
+		else
+		{
+			// not moving, but let's allow the full rotation
+			RotationInProgress = TargetRotation;
+		}
 	}
 	else
 	{
@@ -295,7 +299,7 @@ void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickPa
 		MoveRecord.SetDeltaSeconds((Params.TimeStep.StepMs - OutputState.MovementEndState.RemainingMs) * 0.001f);
 	}
 
-	CaptureFinalState(LocationInProgress, RotationInProgress.Rotator(), /*bDidAttemptMovement=*/true, CurrentFloor, MoveRecord, OutputSyncState);
+	CaptureFinalState(LocationInProgress, RotationInProgress.Rotator(), MoveRecord, OutputSyncState);
 }
 
 bool UAsyncNavWalkingMode::FindNavFloor(const FVector& TestLocation, FNavLocation& OutNavFloorLocation, const INavigationDataInterface* NavData) const
@@ -596,61 +600,19 @@ void UAsyncNavWalkingMode::OnUnregistered()
 	Super::OnUnregistered();
 }
 
-void UAsyncNavWalkingMode::CaptureFinalState(const FVector FinalLocation, const FRotator FinalRotation, bool bDidAttemptMovement, const FFloorCheckResult& FloorResult, const FMovementRecord& Record, FMoverDefaultSyncState& OutputSyncState) const
+void UAsyncNavWalkingMode::CaptureFinalState(const FVector FinalLocation, const FRotator FinalRotation, const FMovementRecord& Record, FMoverDefaultSyncState& OutputSyncState) const
 {
-	FRelativeBaseInfo PriorBaseInfo;
-
 	UMoverBlackboard* SimBlackboard = GetMoverComponent()->GetSimBlackboard_Mutable();
-
-	const bool bHasPriorBaseInfo = SimBlackboard->TryGet(CommonBlackboard::LastFoundDynamicMovementBase, PriorBaseInfo);
-
-	FRelativeBaseInfo CurrentBaseInfo = UpdateFloorAndBaseInfo(FloorResult);
 
 	// If we're on a dynamic base and we're not trying to move, keep using the same relative actor location. This prevents slow relative 
 	//  drifting that can occur from repeated floor sampling as the base moves through the world.
-	if (CurrentBaseInfo.HasRelativeInfo()
-		&& bHasPriorBaseInfo && !bDidAttemptMovement
-		&& PriorBaseInfo.UsesSameBase(CurrentBaseInfo))
-	{
-		CurrentBaseInfo.ContactLocalPosition = PriorBaseInfo.ContactLocalPosition;
-	}
+	SimBlackboard->Invalidate(CommonBlackboard::LastFoundDynamicMovementBase);
 
-	if (CurrentBaseInfo.HasRelativeInfo())
-	{
-		SimBlackboard->Set(CommonBlackboard::LastFoundDynamicMovementBase, CurrentBaseInfo);
-
-		OutputSyncState.SetTransforms_WorldSpace(FinalLocation,
-			FinalRotation,
-			Record.GetRelevantVelocity(),
-			CurrentBaseInfo.MovementBase.Get(), CurrentBaseInfo.BoneName);
-	}
-	else
-	{
-		SimBlackboard->Invalidate(CommonBlackboard::LastFoundDynamicMovementBase);
-
-		OutputSyncState.SetTransforms_WorldSpace(FinalLocation,
-			FinalRotation,
-			Record.GetRelevantVelocity(),
-			nullptr);	// no movement base
-	}
+	OutputSyncState.SetTransforms_WorldSpace(FinalLocation,
+		FinalRotation,
+		Record.GetRelevantVelocity(),
+		nullptr);	// no movement base
 }
-
-FRelativeBaseInfo UAsyncNavWalkingMode::UpdateFloorAndBaseInfo(const FFloorCheckResult& FloorResult) const
-{
-	FRelativeBaseInfo ReturnBaseInfo;
-
-	UMoverBlackboard* SimBlackboard = GetMoverComponent()->GetSimBlackboard_Mutable();
-
-	SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
-
-	if (FloorResult.IsWalkableFloor() && UBasedMovementUtils::IsADynamicBase(FloorResult.HitResult.GetComponent()))
-	{
-		ReturnBaseInfo.SetFromFloorResult(FloorResult);
-	}
-
-	return ReturnBaseInfo;
-}
-
 
 void UAsyncNavWalkingMode::PostFinalizeSetCollisionForNavWalking(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
 {
