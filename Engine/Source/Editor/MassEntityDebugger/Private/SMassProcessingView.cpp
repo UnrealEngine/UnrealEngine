@@ -64,6 +64,14 @@ void SMassProcessingView::Construct(const FArguments& InArgs, TSharedRef<FMassDe
 				})
 			.OnSelectionChanged_Lambda([this](TSharedPtr<FMassDebuggerProcessingGraph> SelectedItem, ESelectInfo::Type SelectInfo)
 				{
+					if (SelectedItem)
+					{
+						SelectedLabel = SelectedItem->Label;
+					}
+					else
+					{
+						SelectedLabel.Empty();
+					}
 					ProcessingGraphWidget->Display(SelectedItem);
 				})
 		]
@@ -81,6 +89,24 @@ void SMassProcessingView::Construct(const FArguments& InArgs, TSharedRef<FMassDe
 void SMassProcessingView::OnRefresh()
 {
 	GraphsListWidget->RequestListRefresh();
+	if (DebuggerModel.IsValid() && DebuggerModel->CachedProcessingGraphs.Num() > 0)
+	{
+		int SelectedIndex = 0;
+
+		if (!SelectedLabel.IsEmpty())
+		{
+			for (int i = 0; i < DebuggerModel->CachedProcessingGraphs.Num(); i++)
+			{
+				if (DebuggerModel->CachedProcessingGraphs[i]->Label == SelectedLabel)
+				{
+					SelectedIndex = i;
+					break;
+				}
+			}
+		}
+
+		GraphsListWidget->SetSelection(DebuggerModel->CachedProcessingGraphs[SelectedIndex]);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -134,16 +134,11 @@ void SMassProcessingGraphView::Construct(const FArguments& InArgs, TSharedRef<FM
 
 void SMassProcessingGraphView::Display(TSharedPtr<FMassDebuggerProcessingGraph> InProcessingGraphData)
 {
-	if (!InProcessingGraphData)
-	{
-		return;
-	}
-
 	ItemsBox->ClearChildren();
 	RootNodes.Reset();
 	AllNodes.Reset();
 
-	if (InProcessingGraphData->GraphNodes.Num() == 0)
+	if (!InProcessingGraphData || InProcessingGraphData->GraphNodes.Num() == 0)
 	{
 		GraphNodesTree->RebuildList();
 		return;

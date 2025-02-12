@@ -28,6 +28,7 @@ protected:
 	TSharedPtr<SListView<TSharedPtr<FMassDebuggerProcessingGraph>>> GraphsListWidget;
 
 	TSharedPtr<SMassProcessingGraphView> ProcessingGraphWidget;
+	FString SelectedLabel;
 
 	FDelegateHandle OnRefreshHandle;
 };
