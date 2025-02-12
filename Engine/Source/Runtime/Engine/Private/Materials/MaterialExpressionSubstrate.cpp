@@ -884,6 +884,7 @@ int32 UMaterialExpressionSubstrateSlabBSDF::Compile(class FMaterialCompiler* Com
 		SecondRoughnessCodeChunk,
 		SecondRoughnessWeightCodeChunk,
 		Compiler->Constant(0.0f),										// SecondRoughnessAsSimpleClearCoat
+		NormalCodeChunk,
 		FuzzAmountCodeChunk,
 		FuzzColorCodeChunk,
 		FuzzRoughnessCodeChunk,
@@ -954,6 +955,7 @@ int32 UMaterialExpressionSubstrateSlabBSDF::CompileDefaultSlab(FMaterialCompiler
 		SecondRoughnessCodeChunk,
 		SecondRoughnessWeightCodeChunk,
 		Compiler->Constant(0.0f),										// SecondRoughnessAsSimpleClearCoat
+		NormalCodeChunk,
 		FuzzAmountCodeChunk,
 		FuzzColorCodeChunk,
 		FuzzRoughnessCodeChunk,
@@ -1346,6 +1348,13 @@ int32 UMaterialExpressionSubstrateSimpleClearCoatBSDF::Compile(class FMaterialCo
 
 	int32 RoughnessCodeChunk = CompileWithDefaultFloat1(Compiler, Roughness, 0.5f);
 
+	int32 BottomNormalCodeChunk = NormalCodeChunk;
+	const bool bHasCoatBottomNormal = BottomNormal.IsConnected();
+	if (bHasCoatBottomNormal)
+	{
+		BottomNormalCodeChunk = Compiler->ForceCast(CompileWithDefaultNormalWS(Compiler, BottomNormal), MCT_Float3, MFCF_ExactMatch | MFCF_ReplicateValue);
+	}
+
 	int32 OutputCodeChunk = Compiler->SubstrateSlabBSDF(
 		CompileWithDefaultFloat3(Compiler, DiffuseAlbedo, 0.18f, 0.18f, 0.18f),		// DiffuseAlbedo
 		CompileWithDefaultFloat3(Compiler, F0, DefaultF0, DefaultF0, DefaultF0),	// F0
@@ -1361,6 +1370,7 @@ int32 UMaterialExpressionSubstrateSimpleClearCoatBSDF::Compile(class FMaterialCo
 		CompileWithDefaultFloat1(Compiler, ClearCoatRoughness, 0.1f),
 		CompileWithDefaultFloat1(Compiler, ClearCoatCoverage, 1.0f),
 		Compiler->Constant(1.0f),								// SecondRoughnessAsSimpleClearCoat == true for UMaterialExpressionSubstrateSimpleClearCoatBSDF
+		BottomNormalCodeChunk,									// ClearCoatBottomNormal
 		Compiler->Constant(0.0f),								// FuzzAmount
 		Compiler->Constant3(0.0f, 0.0f, 0.0f),					// FuzzColor
 		RoughnessCodeChunk,										// FuzzRoughness
@@ -1417,6 +1427,10 @@ uint32 UMaterialExpressionSubstrateSimpleClearCoatBSDF::GetInputType(int32 Input
 	{
 		return MCT_Float3; // Emissive Color
 	}
+	else if (InputIndex == 7)
+	{
+		return MCT_Float3; // Bottom Normal
+	}
 
 	check(false);
 	return MCT_Float1;
@@ -1451,6 +1465,10 @@ FName UMaterialExpressionSubstrateSimpleClearCoatBSDF::GetInputName(int32 InputI
 	else if (InputIndex == 6)
 	{
 		return TEXT("Emissive Color");
+	}
+	else if (InputIndex == 7)
+	{
+		return TEXT("Bottom Normal");
 	}
 
 	return TEXT("Unknown");
