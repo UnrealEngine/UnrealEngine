@@ -4,6 +4,7 @@
 #include "ControlRigBlueprint.h"
 #include "RigVMModel/RigVMController.h"
 #include "Rigs/RigHierarchyPose.h"
+#include "Rigs/RigPhysics.h"
 #include "Curves/CurveFloat.h"
 #include "Units/RigUnitContext.h"
 #include "Units/Modules/RigUnit_ConnectorExecution.h"

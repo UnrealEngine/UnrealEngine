@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigPhysicsControlExecution.h"
-#include "RigPhysicsSolver.h"
+#include "RigPhysicsSimulation.h"
 #include "RigPhysicsControlComponent.h"
 
 #include "Rigs/RigHierarchyController.h"
@@ -15,42 +15,25 @@
 //======================================================================================================================
 FRigUnit_AddPhysicsControl_Execute()
 {
-	Result.Reset();
+	ControlComponentKey.Reset();
 
 	if (ExecuteContext.GetEventName() == FRigUnit_PrepareForExecution::EventName)
 	{
 		if (URigHierarchy* Hierarchy = ExecuteContext.Hierarchy)
 		{
-			if (UControlRig* ControlRig = Cast<UControlRig>(Hierarchy->GetOuter()))
+			if (URigHierarchyController* Controller = Hierarchy->GetController())
 			{
-				if (ControlRig->GetPhysicsSolver(SolverID) == nullptr)
+				FRigHierarchyControllerInstructionBracket InstructionBracket(
+					Controller, ExecuteContext.GetInstructionIndex());
+				ControlComponentKey = Controller->AddComponent(FRigPhysicsControlComponent::StaticStruct(), Name, Owner);
+				if (ControlComponentKey.IsValid())
 				{
-					UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(
-						TEXT("Physics Solver with guid '%s' cannot be found."), *SolverID.ToString());
-					return;
-				}
-
-				if (URigHierarchyController* Controller = Hierarchy->GetController())
-				{
-					FRigHierarchyControllerInstructionBracket InstructionBracket(
-						Controller, ExecuteContext.GetInstructionIndex());
-					Result = Controller->AddComponent(FRigPhysicsControlComponent::StaticStruct(), Name, Owner);
-					if (Result.IsValid())
+					if (FRigPhysicsControlComponent* Component = Cast<FRigPhysicsControlComponent>(
+						Hierarchy->FindComponent(ControlComponentKey)))
 					{
-						if (FRigPhysicsControlComponent* Component = Cast<FRigPhysicsControlComponent>(
-							Hierarchy->FindComponent(Result)))
-						{
-							Component->ParentBody = ParentBody;
-							Component->ControlData = ControlData;
-							Component->ControlTarget = ControlTarget;
-
-							if (FRigPhysicsSolver* PhysicsSolver = Cast<FRigPhysicsSolver>(
-								ControlRig->GetPhysicsSolver(SolverID)))
-							{
-								// Danny TODO
-								//PhysicsSolver->AddControl(Result, Set);
-							}
-						}
+						Component->ParentBodyComponentKey = ParentBodyComponentKey;
+						Component->ControlData = ControlData;
+						Component->ControlTarget = ControlTarget;
 					}
 				}
 			}
@@ -60,8 +43,4 @@ FRigUnit_AddPhysicsControl_Execute()
 	{
 		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("AddPhysicsControl can only be used during Setup"));
 	}
-
-
 }
-
-

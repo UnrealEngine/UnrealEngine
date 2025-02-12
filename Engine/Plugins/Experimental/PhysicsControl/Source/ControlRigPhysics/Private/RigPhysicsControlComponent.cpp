@@ -2,24 +2,20 @@
 
 #include "RigPhysicsControlComponent.h"
 
-////////////////////////////////////////////////////////////////////////////////
-// FRigPhysicsControlComponent
-////////////////////////////////////////////////////////////////////////////////
-
+//======================================================================================================================
 void FRigPhysicsControlComponent::Save(FArchive& Ar)
 {
 	FRigBaseComponent::Save(Ar);
-
-	Ar << ParentBody;
+	Ar << ParentBodyComponentKey;
 	Ar << ControlData;
 	Ar << ControlTarget;
 }
 
+//======================================================================================================================
 void FRigPhysicsControlComponent::Load(FArchive& Ar)
 {
 	FRigBaseComponent::Load(Ar);
-
-	Ar << ParentBody;
+	Ar << ParentBodyComponentKey;
 	Ar << ControlData;
 	Ar << ControlTarget;
 }

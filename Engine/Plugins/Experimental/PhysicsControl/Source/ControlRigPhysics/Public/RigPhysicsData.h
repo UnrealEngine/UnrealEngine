@@ -212,6 +212,26 @@ struct FRigPhysicsSimulationSpaceSettings
 {
 	GENERATED_BODY()
 
+	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsSimulationSpaceSettings& Data)
+	{
+		Ar << Data.SpaceMovementAmount;
+		Ar << Data.VelocityScaleZ;
+		Ar << Data.bClampLinearVelocity;
+		Ar << Data.MaxLinearVelocity;
+		Ar << Data.bClampAngularVelocity;
+		Ar << Data.MaxAngularVelocity;
+		Ar << Data.bClampLinearAcceleration;
+		Ar << Data.MaxLinearAcceleration;
+		Ar << Data.bClampAngularAcceleration;
+		Ar << Data.MaxAngularAcceleration;
+		Ar << Data.LinearAccelerationThresholdForTeleport;
+		Ar << Data.AngularAccelerationThresholdForTeleport;
+		Ar << Data.ExternalLinearDragV;
+		Ar << Data.ExternalLinearVelocity;
+		Ar << Data.ExternalAngularVelocity;
+		return Ar;
+	}
+
 	// Overall multiplier on the effects of simulation space movement on the simulation
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float SpaceMovementAmount = 1.0f;
@@ -312,6 +332,28 @@ USTRUCT(BlueprintType)
 struct CONTROLRIGPHYSICS_API FRigPhysicsSolverSettings
 {
 	GENERATED_BODY()
+
+	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsSolverSettings& Data)
+	{
+		Ar << Data.SimulationSpace;
+		Ar << Data.CollisionSpace;
+		Ar << Data.SpaceBone;
+		Ar << Data.Collision;
+		Ar << Data.Gravity;
+		Ar << Data.PositionIterations;
+		Ar << Data.VelocityIterations;
+		Ar << Data.ProjectionIterations;
+		Ar << Data.MaxNumRollingAverageStepTimes;
+		Ar << Data.MaxDepenetrationVelocity;
+		Ar << Data.FixedTimeStep;
+		Ar << Data.MaxTimeSteps;
+		Ar << Data.MaxDeltaTime;
+		Ar << Data.bUseLinearJointSolver;
+		Ar << Data.bSolveJointPositionsLast;
+		Ar << Data.bUseManifolds;
+		Ar << Data.DistanceThresholdForReset;
+		return Ar;
+	}
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings)
 	ERigPhysicsSimulationSpace SimulationSpace = ERigPhysicsSimulationSpace::Component;
@@ -636,19 +678,19 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsBodySolverSettings
 	GENERATED_BODY()
 
 	FRigPhysicsBodySolverSettings(
-		FRigPhysicsSolverID InSolverID = FRigPhysicsSolverID(), FRigElementKey InTargetBone = FRigElementKey())
-		: SolverID(InSolverID), TargetBone(InTargetBone) {}
+		FRigComponentKey InPhysicsSolverComponentKey = FRigComponentKey(), FRigElementKey InTargetBone = FRigElementKey())
+		: PhysicsSolverComponentKey(InPhysicsSolverComponentKey), TargetBone(InTargetBone) {}
 
 	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsBodySolverSettings& Data)
 	{
-		Ar << Data.SolverID;
+		Ar << Data.PhysicsSolverComponentKey;
 		Ar << Data.TargetBone;
 		Ar << Data.SourceBone;
 		return Ar;
 	}
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Solver)
-	FRigPhysicsSolverID SolverID;
+	FRigComponentKey PhysicsSolverComponentKey;
 
 	/// The bone that is used to initialize physics, as well as what to track when the body is set to be kinematic.
 	/// Note that if this is unset, the it will default to the parent of our owner.

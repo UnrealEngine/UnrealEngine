@@ -4,10 +4,14 @@
 
 #define LOCTEXT_NAMESPACE "FControlRigPhysicsModule"
 
+DEFINE_LOG_CATEGORY(LogControlRigPhysics);
+
+//======================================================================================================================
 void FControlRigPhysicsModule::StartupModule()
 {
 }
 
+//======================================================================================================================
 void FControlRigPhysicsModule::ShutdownModule()
 {
 }

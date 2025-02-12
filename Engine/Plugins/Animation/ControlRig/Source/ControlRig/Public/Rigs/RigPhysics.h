@@ -6,8 +6,37 @@
 #include "RigHierarchyComponents.h"
 #include "RigPhysics.generated.h"
 
-// This simply exposes FGuid to blueprint, and thus custom UI at some point.
-USTRUCT(BlueprintType)
+// Base class for physics simulations registered with the ControlRig. The concrete class will be
+// instantiated by a plugin, so there is casting support to ensure that the correct concrete class
+// is being used.
+USTRUCT()
+struct CONTROLRIG_API FRigPhysicsSimulationBase
+{
+	GENERATED_BODY()
+
+	FRigPhysicsSimulationBase(const UScriptStruct* InType = nullptr) : Type(InType) {}
+
+	template<typename T> friend
+		T* Cast(FRigPhysicsSimulationBase* BasePtr)
+	{
+		if (BasePtr && BasePtr->Type == T::StaticStruct())
+		{
+			return static_cast<T*>(BasePtr);
+		}
+		return nullptr;
+	}
+
+	virtual ~FRigPhysicsSimulationBase() {}
+
+	// Used to support casting from the base class to the concrete class
+	const UScriptStruct* Type;
+
+	// The component key will be set when the concrete class is registered with the control rig
+	FRigComponentKey PhysicsSolverComponentKey;
+};
+
+// Note - FRigPhysicsSolverID is no long used - solvers are referenced using their component key
+USTRUCT(BlueprintType, meta = (Deprecated = "5.6"))
 struct CONTROLRIG_API FRigPhysicsSolverID
 {
 public:
@@ -52,19 +81,7 @@ public:
 	}
 };
 
-// Danny TODO This is just inheriting from the base component to acquire the casting functions - is there a better way?
-USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigPhysicsSolverBase : public FRigBaseComponent
-{
-	GENERATED_BODY()
-	DECLARE_RIG_COMPONENT_METHODS(FRigPhysicsSolverBase)
-
-	virtual ~FRigPhysicsSolverBase() {}
-
-	FName               Name;
-	FRigPhysicsSolverID SolverID;
-};
-
+// Note - FRigPhysicsSolverDescription is no long used - solvers are referenced using their component key
 USTRUCT()
 struct CONTROLRIG_API FRigPhysicsSolverDescription
 {

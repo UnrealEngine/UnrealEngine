@@ -3,7 +3,7 @@
 #pragma once
 
 #include "RigPhysicsComponent.h"
-#include "RigPhysicsSolver.h"
+#include "RigPhysicsSimulation.h"
 #include "PhysicsControlData.h"
 
 #include "Units/Execution/RigUnit_DynamicHierarchy.h"
@@ -11,40 +11,31 @@
 #include "RigPhysicsExecution.generated.h"
 
 /**
- * Adds a new physics solver
+ * Adds a new physics solver as a component on the owner element.
  * Note: This node only runs as part of the construction event.
  */
-USTRUCT(meta=(Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", DisplayName="Spawn Physics Solver", Keywords="Construction,Create,New,Simulation,Physics", Varying))
+USTRUCT(meta=(Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", DisplayName="Add Physics Solver Component", Keywords="Construction,Create,New,Simulation,Physics", Varying))
 struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsSolver : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
-	FRigUnit_AddPhysicsSolver()
-	{
-		Name = TEXT("Solver");
-		SolverID = FRigPhysicsSolverID();
-	}
+	RIGVM_METHOD()
+	virtual void Execute() override;
 
-	/*
-	 * The name of the new solver to spawn
+	/**
+	 * The owner of the newly created component (must be set/valid)
 	 */
-	UPROPERTY(meta = (Input))
-	FName Name;
+	UPROPERTY(meta = (Input, BoneName))
+	FRigElementKey Owner;
+
+	UPROPERTY(meta = (Output))
+	FRigComponentKey PhysicsSolverComponentKey;
 
 	UPROPERTY(meta = (Input))
 	FRigPhysicsSolverSettings SolverSettings;
 
 	UPROPERTY(meta = (Input))
 	FRigPhysicsSimulationSpaceSettings SimulationSpaceSettings;
-
-	/*
-	 * The identifier of the solver
-	 */
-	UPROPERTY(meta = (Output))
-	FRigPhysicsSolverID SolverID;
-
-	RIGVM_METHOD()
-	virtual void Execute() override;
 };
 
 /**
@@ -59,13 +50,13 @@ struct CONTROLRIGPHYSICS_API FRigUnit_InstantiatePhysics : public FRigUnitMutabl
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-		virtual void Execute() override;
+	virtual void Execute() override;
 
 	/*
 	 * The solver to relate this new physics element to
 	 */
 	UPROPERTY(meta = (Input))
-	FRigPhysicsSolverID SolverID;
+	FRigComponentKey PhysicsSolverComponentKey;
 };
 
 
@@ -82,7 +73,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_StepPhysicsSolver : public FRigUnitMutable
 
 	// The solver to relate this new physics element to
 	UPROPERTY(meta = (Input))
-	FRigPhysicsSolverID SolverID;
+	FRigComponentKey PhysicsSolverComponentKey;
 	
 	// If this is zero, then the execute context time will be used. If this is positive then it will
 	// override the delta time. A negative value will prevent the solver from stepping, but there will
@@ -108,15 +99,8 @@ struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsBody : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
-	FRigUnit_AddPhysicsBody()
-	{
-		Owner = FRigElementKey();
-		Result = FRigComponentKey();
-		SolverID = FRigPhysicsSolverID();
-	}
-
 	RIGVM_METHOD()
-		virtual void Execute() override;
+	virtual void Execute() override;
 
 	/**
 	 * The owner of the newly created component (must be set/valid)
@@ -125,13 +109,13 @@ struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsBody : public FRigUnitMutable
 	FRigElementKey Owner;
 
 	UPROPERTY(meta = (Output))
-	FRigComponentKey Result;
+	FRigComponentKey PhysicsBodyComponentKey;
 
 	/*
 	 * The solver to relate this new physics element to
 	 */
 	UPROPERTY(meta = (Input))
-	FRigPhysicsSolverID SolverID;
+	FRigComponentKey PhysicsSolverComponentKey;
 
 	/*
 	 * The dynamics properties of the new physics element
@@ -171,7 +155,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodySourceBone : public
 	virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
-	FRigComponentKey PhysicsBody;
+	FRigComponentKey PhysicsBodyComponentKey;
 
 	UPROPERTY(meta = (Input))
 	FRigElementKey SourceBone;
@@ -189,7 +173,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyTargetBone : public
 	virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
-	FRigComponentKey PhysicsBody;
+	FRigComponentKey PhysicsBodyComponentKey;
 
 	UPROPERTY(meta = (Input))
 	FRigElementKey TargetBone;
@@ -210,10 +194,13 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodySparseData : public
 	virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
-	FRigComponentKey PhysicsBody;
+	FRigComponentKey PhysicsBodyComponentKey;
 
 	UPROPERTY(meta = (Input))
 	FPhysicsControlModifierSparseData Data;
+
+	UPROPERTY(meta = (Input))
+	bool bInitial = true;
 };
 
 /**
@@ -228,13 +215,16 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyKinematicTarget : p
 	virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
-	FRigComponentKey PhysicsBody;
+	FRigComponentKey PhysicsBodyComponentKey;
 
 	UPROPERTY(meta = (Input))
 	ERigPhysicsKinematicTargetSpace KinematicTargetSpace = ERigPhysicsKinematicTargetSpace::OffsetInBoneSpace;
 
 	UPROPERTY(meta = (Input))
 	FTransform KinematicTarget;
+
+	UPROPERTY(meta = (Input))
+	bool bInitial = true;
 };
 
 /**
@@ -250,10 +240,13 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyMovementType : publ
 	virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
-	FRigComponentKey PhysicsBody;
+	FRigComponentKey PhysicsBodyComponentKey;
 
 	UPROPERTY(meta = (Input))
 	EPhysicsMovementType MovementType = EPhysicsMovementType::Simulated;
+
+	UPROPERTY(meta = (Input))
+	bool bInitial = true;
 };
 
 /**
@@ -268,10 +261,13 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyCollisionType : pub
 	virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
-	FRigComponentKey PhysicsBody;
+	FRigComponentKey PhysicsBodyComponentKey;
 
 	UPROPERTY(meta = (Input))
 	TEnumAsByte<ECollisionEnabled::Type> CollisionType = ECollisionEnabled::QueryAndPhysics;
+
+	UPROPERTY(meta = (Input))
+	bool bInitial = true;
 };
 
 /**
@@ -286,10 +282,13 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyGravityMultiplier :
 	virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
-	FRigComponentKey PhysicsBody;
+	FRigComponentKey PhysicsBodyComponentKey;
 
 	UPROPERTY(meta = (Input))
 	float GravityMultiplier = 1.0f;
+
+	UPROPERTY(meta = (Input))
+	bool bInitial = true;
 };
 
 /**
@@ -305,10 +304,13 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyPhysicsBlendWeight 
 	virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
-	FRigComponentKey PhysicsBody;
+	FRigComponentKey PhysicsBodyComponentKey;
 
 	UPROPERTY(meta = (Input))
 	float PhysicsBlendWeight = 1.0f;
+
+	UPROPERTY(meta = (Input))
+	bool bInitial = true;
 };
 
 /**
@@ -324,10 +326,13 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyUseSkeletalAnimatio
 	virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
-	FRigComponentKey PhysicsBody;
+	FRigComponentKey PhysicsBodyComponentKey;
 
 	UPROPERTY(meta = (Input))
 	bool bUseSkeletalAnimation = true;
+
+	UPROPERTY(meta = (Input))
+	bool bInitial = true;
 };
 
 /**
@@ -344,10 +349,13 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyUpdateKinematicFrom
 	virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
-	FRigComponentKey PhysicsBody;
+	FRigComponentKey PhysicsBodyComponentKey;
 
 	UPROPERTY(meta = (Input))
 	bool bUpdateKinematicFromSimulation = true;
+
+	UPROPERTY(meta = (Input))
+	bool bInitial = true;
 };
 
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RigPhysicsSolver.h"
+#include "RigPhysicsSimulation.h"
+#include "RigPhysicsSolverComponent.h"
 
 #include "Rigs/RigHierarchy.h"
 #include "Rigs/RigHierarchyController.h"
@@ -36,7 +37,7 @@ FORCEINLINE_DEBUGGABLE FTransform GetSpaceTransform(
 }
 
 //======================================================================================================================
-FTransform FRigPhysicsSolver::GetSimulationSpaceTransform() const
+FTransform FRigPhysicsSimulation::GetSimulationSpaceTransform(const FRigPhysicsSolverSettings& SolverSettings) const
 {
 	switch (SolverSettings.SimulationSpace)
 	{
@@ -48,7 +49,8 @@ FTransform FRigPhysicsSolver::GetSimulationSpaceTransform() const
 }
 
 //======================================================================================================================
-FTransform FRigPhysicsSolver::ConvertComponentSpaceTransformToSimSpace(const FTransform& TM) const
+FTransform FRigPhysicsSimulation::ConvertComponentSpaceTransformToSimSpace(
+	const FRigPhysicsSolverSettings& SolverSettings, const FTransform& TM) const
 {
 	switch (SolverSettings.SimulationSpace)
 	{
@@ -60,7 +62,8 @@ FTransform FRigPhysicsSolver::ConvertComponentSpaceTransformToSimSpace(const FTr
 }
 
 //======================================================================================================================
-FTransform FRigPhysicsSolver::ConvertSimSpaceTransformToComponentSpace(const FTransform& TM) const
+FTransform FRigPhysicsSimulation::ConvertSimSpaceTransformToComponentSpace(
+	const FRigPhysicsSolverSettings& SolverSettings, const FTransform& TM) const
 {
 	switch (SolverSettings.SimulationSpace)
 	{
@@ -87,7 +90,8 @@ FORCEINLINE_DEBUGGABLE FVector ConvertWorldVectorToSimSpaceNoScale(
 }
 
 //======================================================================================================================
-FVector FRigPhysicsSolver::ConvertWorldVectorToSimSpaceNoScale(const FVector& WorldVector) const
+FVector FRigPhysicsSimulation::ConvertWorldVectorToSimSpaceNoScale(
+	const FRigPhysicsSolverSettings& SolverSettings, const FVector& WorldVector) const
 {
 	switch (SolverSettings.SimulationSpace)
 	{
@@ -101,19 +105,24 @@ FVector FRigPhysicsSolver::ConvertWorldVectorToSimSpaceNoScale(const FVector& Wo
 }
 
 //======================================================================================================================
-FTransform FRigPhysicsSolver::ConvertCollisionSpaceTransformToSimSpace(const FTransform& TM) const
+FTransform FRigPhysicsSimulation::ConvertCollisionSpaceTransformToSimSpace(
+	const FRigPhysicsSolverSettings& SolverSettings, const FTransform& TM) const
 {
 	FTransform SimSpaceTM = GetSpaceTransform(
-		SolverSettings.SimulationSpace, SimulationSpaceState.ComponentTM, SimulationSpaceState.BoneRelComponentTM);
+		SolverSettings.SimulationSpace, 
+		SimulationSpaceState.ComponentTM, 
+		SimulationSpaceState.BoneRelComponentTM);
 	FTransform CollisionSpaceTM = GetSpaceTransform(
-		SolverSettings.CollisionSpace, SimulationSpaceState.ComponentTM, SimulationSpaceState.BoneRelComponentTM);
+		SolverSettings.CollisionSpace, 
+		SimulationSpaceState.ComponentTM, 
+		SimulationSpaceState.BoneRelComponentTM);
 
 	FTransform WorldSpaceTM = TM * CollisionSpaceTM;
 	return WorldSpaceTM.GetRelativeTransform(SimSpaceTM);
 }
 
 //======================================================================================================================
-void FRigPhysicsSolver::InitSimulationSpace(
+void FRigPhysicsSimulation::InitSimulationSpace(
 	const FTransform& ComponentTM,
 	const FTransform& BoneRelComponentTM)
 {
@@ -134,9 +143,11 @@ FVector CalculateAngularVelocity(const FQuat& PrevQ, const FQuat& CurrentQ, floa
 
 //======================================================================================================================
 // Note - don't use the space conversion functions here as the state won't have been set yet.
-FRigPhysicsSolver::FSimulationSpaceData FRigPhysicsSolver::UpdateSimulationSpaceStateAndCalculateData(const float Dt)
+FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulationSpaceStateAndCalculateData(
+	const FRigPhysicsSolverComponent* SolverComponent, const float Dt)
 {
-	URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
+	const FRigPhysicsSolverSettings& SolverSettings = SolverComponent->SolverSettings;
+	const FRigPhysicsSimulationSpaceSettings& SimulationSpaceSettings = SolverComponent->SimulationSpaceSettings;
 
 	if (const USceneComponent* OwningSceneComponent = OwningControlRig->GetOwningSceneComponent())
 	{
@@ -149,14 +160,21 @@ FRigPhysicsSolver::FSimulationSpaceData FRigPhysicsSolver::UpdateSimulationSpace
 
 	if (SolverSettings.SimulationSpace == ERigPhysicsSimulationSpace::SpaceBone &&  SolverSettings.SpaceBone.IsValid())
 	{
+		URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
 		SimulationSpaceState.BoneRelComponentTM = Hierarchy->GetGlobalTransform(SolverSettings.SpaceBone);
 	}
 
-	SimulationSpaceState.PrevDt = SimulationSpaceState.Dt;
-	SimulationSpaceState.Dt = Dt;
+	// Record the history - but avoid polluting it with zero Dt updates. What that means is - if we
+	// get a zero-Dt update, then just update our current sim space TM, which means the time delta
+	// from the previous state is actually the current Dt (i.e. don't overwrite the current Dt).
+	if (Dt > SMALL_NUMBER)
+	{
+		SimulationSpaceState.PrevDt = SimulationSpaceState.Dt;
+		SimulationSpaceState.Dt = Dt;
 
-	SimulationSpaceState.PrevPrevSimulationSpaceTM = SimulationSpaceState.PrevSimulationSpaceTM;
-	SimulationSpaceState.PrevSimulationSpaceTM = SimulationSpaceState.SimulationSpaceTM;
+		SimulationSpaceState.PrevPrevSimulationSpaceTM = SimulationSpaceState.PrevSimulationSpaceTM;
+		SimulationSpaceState.PrevSimulationSpaceTM = SimulationSpaceState.SimulationSpaceTM;
+	}
 	SimulationSpaceState.SimulationSpaceTM = GetSpaceTransform(
 		SolverSettings.SimulationSpace, SimulationSpaceState.ComponentTM, SimulationSpaceState.BoneRelComponentTM);
 
@@ -174,9 +192,14 @@ FRigPhysicsSolver::FSimulationSpaceData FRigPhysicsSolver::UpdateSimulationSpace
 		return SimulationSpaceData;
 	}
 
-	// Don't estimate velocities if the timestep is effectively zero - just preserve them
+	// If the timestep is zero, then it doesn't actually matter what the velocity is - but make sure
+	// it doesn't corrupt anything.
 	if (SimulationSpaceState.Dt < SMALL_NUMBER || SimulationSpaceState.PrevDt < SMALL_NUMBER)
 	{
+		SimulationSpaceData.LinearVelocity = FVector::ZeroVector;
+		SimulationSpaceData.AngularVelocity = FVector::ZeroVector;
+		SimulationSpaceData.LinearAcceleration = FVector::ZeroVector;
+		SimulationSpaceData.AngularAcceleration = FVector::ZeroVector;
 		return SimulationSpaceData;
 	}
 

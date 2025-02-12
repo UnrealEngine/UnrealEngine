@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RigPhysicsSolver.h"
+#include "RigPhysicsSimulation.h"
 
 #include "Rigs/RigHierarchy.h"
 #include "Rigs/RigHierarchyController.h"
@@ -140,7 +140,6 @@ float GetLimitAngleRadians(float LimitAngle, Chaos::EJointMotionType LimitType)
 	default: return LimitAngle;
 	}
 }
-
 
 //======================================================================================================================
 static void DrawJoint(
@@ -300,8 +299,9 @@ static void DrawJoint(
 }
 
 //======================================================================================================================
-void FRigPhysicsSolver::Draw(
+void FRigPhysicsSimulation::Draw(
 	FRigVMDrawInterface*                    DI,
+	const FRigPhysicsSolverSettings&        SolverSettings,
 	const FRigPhysicsVisualizationSettings& VisualizationSettings,
 	const UWorld*                           DebugWorld) const
 {
@@ -322,7 +322,7 @@ void FRigPhysicsSolver::Draw(
 
 	// All rendering is done relative to the component, so convert the sim space (identity) into the
 	// component space.
-	const FTransform SpaceTransform = ConvertSimSpaceTransformToComponentSpace(FTransform());
+	const FTransform SpaceTransform = ConvertSimSpaceTransformToComponentSpace(SolverSettings, FTransform());
 
 	for (const ImmediatePhysics::FActorHandle* ActorHandle : AdditionalActorHandles)
 	{

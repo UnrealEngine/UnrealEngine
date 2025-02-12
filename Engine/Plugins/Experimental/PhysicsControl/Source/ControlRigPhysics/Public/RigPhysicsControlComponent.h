@@ -20,7 +20,7 @@ public:
 	DECLARE_RIG_COMPONENT_METHODS(FRigPhysicsControlComponent)
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Control)
-	FRigComponentKey ParentBody;
+	FRigComponentKey ParentBodyComponentKey;
 
 	/** Describes the initial strength etc of the new control */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Control)

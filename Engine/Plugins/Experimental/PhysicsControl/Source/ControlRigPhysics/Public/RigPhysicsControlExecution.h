@@ -3,7 +3,7 @@
 #pragma once
 
 #include "RigPhysicsComponent.h"
-#include "RigPhysicsSolver.h"
+#include "RigPhysicsSimulation.h"
 #include "PhysicsControlData.h"
 #include "RigPhysicsExecution.h"
 
@@ -20,12 +20,6 @@ struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsControl : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
-	FRigUnit_AddPhysicsControl()
-	{
-		Owner = FRigElementKey();
-		Result = FRigComponentKey();
-	}
-
 	RIGVM_METHOD()
 	virtual void Execute() override;
 
@@ -36,16 +30,16 @@ struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsControl : public FRigUnitMutable
 	FRigElementKey Owner;
 
 	UPROPERTY(meta = (Output))
-	FRigComponentKey Result;
+	FRigComponentKey ControlComponentKey;
 
 	/*
 	 * The solver to relate this new physics element to
 	 */
 	UPROPERTY(meta = (Input))
-	FRigPhysicsSolverID SolverID;
+	FRigComponentKey PhysicsSolverComponentKey;
 
 	UPROPERTY(meta = (Input))
-	FRigComponentKey ParentBody;
+	FRigComponentKey ParentBodyComponentKey;
 
 	/** Describes the initial strength etc of the new control */
 	UPROPERTY(meta = (Input))

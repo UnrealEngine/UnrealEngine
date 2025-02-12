@@ -21,7 +21,6 @@
 #include "Animation/MeshDeformerInstance.h"
 #include "Animation/MeshDeformerProducer.h"
 #include "Rigs/RigModuleDefines.h"
-#include "Rigs/RigPhysics.h"
 
 #if WITH_EDITOR
 #include "RigVMModel/RigVMPin.h"
@@ -46,7 +45,7 @@ class UControlRigReplay;
 struct FReferenceSkeleton;
 struct FRigUnit;
 struct FRigControl;
-struct FRigPhysicsSolverBase;
+struct FRigPhysicsSimulationBase;
 
 CONTROLRIG_API DECLARE_LOG_CATEGORY_EXTERN(LogControlRig, Log, All);
 
@@ -723,37 +722,32 @@ protected:
 private:
 	float DebugBoneRadiusMultiplier;
 
-	// Physics Solvers/Worlds
-	TMap<FRigPhysicsSolverID, TSharedPtr<FRigPhysicsSolverBase>> PhysicsSolvers;
+	// Physics Simulations (i.e. the simulations instantiated based on the Physics Solver components)
+	TMap<FRigComponentKey, TSharedPtr<FRigPhysicsSimulationBase>> PhysicsSimulations;
 
 public:
 
 	/**
-	 * Returns the physics world given a solver ID
-	 * @param InID The id identifying the physics solver
-	 * @return The physics solver (may be null)
+	 * Returns the physics simulation given the key of the component used to create it
+	 * @param InComponentKey The id identifying the physics simulation
+	 * @return The physics simulation (may be null)
 	 */
-	FRigPhysicsSolverBase* GetPhysicsSolver(const FRigPhysicsSolverID& InID);
+	FRigPhysicsSimulationBase* GetPhysicsSimulation(const FRigComponentKey& InComponentKey);
 
 	/**
-	 * Returns the physics world given a solver ID
-	 * @param InID The id identifying the physics solver
-	 * @return The physics solver (may be null)
+	 * Returns the physics simulation given the key of the component used to create it
+	 * @param InComponentKey The id identifying the physics simulation
+	 * @return The physics simulation (may be null)
 	 */
-	const FRigPhysicsSolverBase* GetPhysicsSolver(const FRigPhysicsSolverID& InID) const;
+	const FRigPhysicsSimulationBase* GetPhysicsSimulation(const FRigComponentKey& InComponentKey) const;
 
 	/**
-	 * Finds a physics solver given its name
-	 * @param InName The name identifying the physics solver in the scope of this control rig
-	 * @return The physics solver
+	 * Registers and stores (taking ownership) of a physics simulation. The simulation will be 
+	 * responsible for the low-level storage and simulation of objects. Returns false if the world 
+	 * can't be registered - e.g. if there is already a simulation registered with the key.
 	 */
-	const FRigPhysicsSolverBase* FindPhysicsSolverByName(FName InName) const; 
-
-	/**
-	 * Registers and stores (taking ownership) of a physics world, returning an ID for it. The world will be 
-	 * responsible for the low-level storage and simulation of objects.
-	 */
-	FRigPhysicsSolverID RegisterPhysicsSolver(TSharedPtr<FRigPhysicsSolverBase> PhysicsWorld, FName Name);
+	bool RegisterPhysicsSimulation(
+		TSharedPtr<FRigPhysicsSimulationBase> PhysicsSimulation, const FRigComponentKey& InComponentKey);
 
 #if WITH_EDITOR	
 

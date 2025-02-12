@@ -11,6 +11,7 @@
 #include "RigVMBlueprintGeneratedClass.h"
 #include "ControlRigObjectVersion.h"
 #include "Rigs/RigHierarchyController.h"
+#include "Rigs/RigPhysics.h"
 #include "Units/Execution/RigUnit_BeginExecution.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
 #include "Units/Execution/RigUnit_InverseExecution.h"
@@ -578,7 +579,7 @@ void UControlRig::InitializeFromCDO()
 			// Danny TODO this could copy the physics solvers from the CDO, but they are transient
 			// objects that only exist through construction, so I think we just need to start afresh
 			// each time. 
-			PhysicsSolvers.Empty();
+			PhysicsSimulations.Empty();
 
 			// copy hierarchy
 			{
@@ -1855,7 +1856,7 @@ void UControlRig::Serialize(FArchive& Ar)
 	}
 	else
 	{
-		PhysicsSolvers.Reset();
+		PhysicsSimulations.Reset();
 	}
 }
 
@@ -3644,51 +3645,27 @@ void UControlRig::OnHierarchyTransformUndoRedo(URigHierarchy* InHierarchy, const
 	}
 }
 
-FRigPhysicsSolverBase* UControlRig::GetPhysicsSolver(const FRigPhysicsSolverID& InID)
+FRigPhysicsSimulationBase* UControlRig::GetPhysicsSimulation(const FRigComponentKey& InComponentKey)
 {
-	TSharedPtr<FRigPhysicsSolverBase>* PhysicsSolver = PhysicsSolvers.Find(InID);
-	return PhysicsSolver ? PhysicsSolver->Get() : nullptr;
+	TSharedPtr<FRigPhysicsSimulationBase>* PhysicsSimulation = PhysicsSimulations.Find(InComponentKey);
+	return PhysicsSimulation ? PhysicsSimulation->Get() : nullptr;
 }
 
-const FRigPhysicsSolverBase* UControlRig::GetPhysicsSolver(const FRigPhysicsSolverID& InID) const
+const FRigPhysicsSimulationBase* UControlRig::GetPhysicsSimulation(const FRigComponentKey& InComponentKey) const
 {
-	const TSharedPtr<FRigPhysicsSolverBase>* PhysicsSolver = PhysicsSolvers.Find(InID);
-	return PhysicsSolver ? PhysicsSolver->Get() : nullptr;
+	const TSharedPtr<FRigPhysicsSimulationBase>* PhysicsSimulation = PhysicsSimulations.Find(InComponentKey);
+	return PhysicsSimulation ? PhysicsSimulation->Get() : nullptr;
 }
 
-const FRigPhysicsSolverBase* UControlRig::FindPhysicsSolverByName(FName InName) const
+bool UControlRig::RegisterPhysicsSimulation(TSharedPtr<FRigPhysicsSimulationBase> InPhysicsSimulation, const FRigComponentKey& InComponentKey)
 {
-	for (const TPair<FRigPhysicsSolverID, TSharedPtr<FRigPhysicsSolverBase>>& SolverPair : PhysicsSolvers)
+	if(!InPhysicsSimulation.IsValid())
 	{
-		if (SolverPair.Value.IsValid() && SolverPair.Value->Name == InName)
-		{
-			return SolverPair.Value.Get();
-		}
+		return false;
 	}
-	return nullptr;
-}
-
-FRigPhysicsSolverID UControlRig::RegisterPhysicsSolver(TSharedPtr<FRigPhysicsSolverBase> InPhysicsWorld, FName InName)
-{
-	if(InName.IsNone() || !InPhysicsWorld.IsValid())
-	{
-		return FRigPhysicsSolverID();
-	}
-
-	const FName Name = UtilityHelpers::CreateUniqueName(InName, [this](const FName& InName) -> bool
-	{
-		return FindPhysicsSolverByName(InName) == nullptr;
-	});
-
-	const FString CompletePath = FString::Printf(TEXT("%s|%s"), *GetPathName(), *Name.ToString());
-	FRigPhysicsSolverID SolverID(FGuid::NewDeterministicGuid(CompletePath));
-
-	PhysicsSolvers.FindOrAdd(SolverID, InPhysicsWorld);
-
-	InPhysicsWorld->Name = Name;
-	InPhysicsWorld->SolverID = SolverID;
-
-	return SolverID;
+	PhysicsSimulations.FindOrAdd(InComponentKey, InPhysicsSimulation);
+	InPhysicsSimulation->PhysicsSolverComponentKey = InComponentKey;
+	return true;
 }
 
 UControlRig::FPoseScope::FPoseScope(UControlRig* InControlRig, ERigElementType InFilter, const TArray<FRigElementKey>& InElements, const ERigTransformType::Type InTransformType)

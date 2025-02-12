@@ -2,7 +2,14 @@
 
 #pragma once
 
+#include "CoreMinimal.h"
 #include "Modules/ModuleManager.h"
+
+#if UE_BUILD_SHIPPING || UE_BUILD_TEST
+DECLARE_LOG_CATEGORY_EXTERN(LogControlRigPhysics, Log, Warning);
+#else
+DECLARE_LOG_CATEGORY_EXTERN(LogControlRigPhysics, Log, All);
+#endif
 
 class FControlRigPhysicsModule : public IModuleInterface
 {

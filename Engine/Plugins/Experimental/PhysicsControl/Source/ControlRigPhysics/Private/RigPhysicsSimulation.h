@@ -11,12 +11,13 @@
 #include "Physics/ImmediatePhysics/ImmediatePhysicsDeclares.h"
 #include "Chaos/PBDJointConstraintTypes.h"
 
-#include "RigPhysicsSolver.generated.h"
+#include "RigPhysicsSimulation.generated.h"
 
 class UControlRig;
 
 struct FRigVMDrawInterface;
 struct FRigVMExecuteContext;
+struct FRigPhysicsSolverComponent;
 
 struct FRigPhysicsCollision;
 struct FRigPhysicsDynamics;
@@ -44,13 +45,6 @@ struct FRigBodyRecord
 
 	// Things that are updated as the simulation progresses
 
-	// The target for when this body is kinematic
-	FTransform                      KinematicTarget;
-	ERigPhysicsKinematicTargetSpace KinematicTargetSpace = ERigPhysicsKinematicTargetSpace::OffsetInBoneSpace;
-
-	// Desired state of the physics body - this will be written to the simulation during UpdatePrePhysics
-	FPhysicsControlModifierData     BodyData;
-
 	// The drive works with velocities so we store the previous target transform, and when it was stored.
 	FTransform                      PreviousDriveTargetTM;
 	// This is stored from the main solver update counter, marking when the previous drive TM was valid.
@@ -58,45 +52,32 @@ struct FRigBodyRecord
 };
 
 
-USTRUCT(BlueprintType)
-struct FRigPhysicsSolver : public FRigPhysicsSolverBase
+USTRUCT()
+struct FRigPhysicsSimulation : public FRigPhysicsSimulationBase
 {
 public:
 	GENERATED_BODY()
 
-	FRigPhysicsSolver(
-		TObjectPtr<UControlRig>                   InOwningControlRig = nullptr, 
-		const FRigPhysicsSolverSettings&          InSolverSettings = FRigPhysicsSolverSettings(),
-		const FRigPhysicsSimulationSpaceSettings& InSimulationSpaceSettings = FRigPhysicsSimulationSpaceSettings());
-
-	// This adds an entry to our records - actual creation will happen at instantiation time
-	void AddBody(FRigComponentKey RigComponentKey);
-
-	void SetBodySparseData(FRigComponentKey RigComponentKey, const FPhysicsControlModifierSparseData& SparseData);
-	void SetBodyMovementType(FRigComponentKey RigComponentKey, EPhysicsMovementType MovementType);
-	void SetBodyCollisionType(FRigComponentKey RigComponentKey, ECollisionEnabled::Type CollisionType);
-	void SetBodyGravityMultiplier(FRigComponentKey RigComponentKey, float GravityMultiplier);
-	void SetBodyPhysicsBlendWeight(FRigComponentKey RigComponentKey, float PhysicsBlendWeight);
-	void SetBodyUseSkeletalAnimation(FRigComponentKey RigComponentKey, bool bUseSkeletalAnimation);
-	void SetBodyUpdateKinematicFromSimulation(FRigComponentKey RigComponentKey, bool bUpdateKinematicFromSimulation);
-
-	void SetBodyKinematicTarget(
-		FRigComponentKey                RigComponentKey, 
-		ERigPhysicsKinematicTargetSpace KinematicTargetSpace, 
-		const FTransform&               KinematicTarget);
+	FRigPhysicsSimulation(
+		TObjectPtr<UControlRig> InOwningControlRig = nullptr);
 
 	// This will initialise/create the simulation and then create everything we need in it. 
-	void Instantiate();
+	void Instantiate(const FRigPhysicsSolverComponent* SolverComponent);
 
 	// Integrates the simulation forwards.
 	// If DeltaTimeOverride is +ve, then that value is used.
 	// If it is zero, then delta time is taken from the execute context
 	// If it is negative, then the simulation isn't stepped.
-	void StepSimulation(FRigVMExecuteContext& ExecuteContext, const float DeltaTimeOverride, const float Alpha);
+	void StepSimulation(
+		const FRigVMExecuteContext&       ExecuteContext, 
+		const FRigPhysicsSolverComponent* SolverComponent, 
+		const float                       DeltaTimeOverride, 
+		const float                       Alpha);
 
 	// Draws shapes etc AND (potentially) enables the low-level Chaos debug draw
 	void Draw(
 		FRigVMDrawInterface*                    DI,
+		const FRigPhysicsSolverSettings&        SolverSettings,
 		const FRigPhysicsVisualizationSettings& VisualizationSettings,
 		const UWorld*                           DebugWorld) const;
 
@@ -133,14 +114,18 @@ private:
 		FVector Gravity;
 	};
 
-	void InitialiseSimulation();
+	// This collects all the bodies associated with the solver and makes records for them
+	void InitialiseSimulation(const FRigPhysicsSolverComponent* SolverComponent);
 
-	void InstantiatePhysicsJoints();
+	void InstantiateSolverCollision(const FRigPhysicsSolverComponent* SolverComponent);
 
-	void InstantiatePhysicsBodies();
+	void InstantiatePhysicsJoints(const FRigPhysicsSolverComponent* SolverComponent);
+
+	void InstantiatePhysicsBodies(const FRigPhysicsSolverComponent* SolverComponent);
 
 	// Creates an actor with collision. This will by dynamic if Dynamics is valid, or otherwise kinematic
 	ImmediatePhysics::FActorHandle* CreateBody(
+		const FName                 BodyName,
 		const FRigPhysicsCollision& Collision,
 		const FRigPhysicsDynamics*  Dynamics,
 		const FTransform&           BodyRelSimSpaceTM) const;
@@ -150,37 +135,43 @@ private:
 	void DestroyPhysicsSimulation();
 
 	void UpdatePrePhysics(
-		FRigVMExecuteContext& ExecuteContext, const float DeltaTime, const FSimulationSpaceData& SimulationSpaceData);
-	void UpdatePostPhysics(const float Alpha);
+		const FRigVMExecuteContext&       ExecuteContext, 
+		const FRigPhysicsSolverComponent* SolverComponent, 
+		const float                       DeltaTime, 
+		const FSimulationSpaceData&       SimulationSpaceData);
+	void UpdatePostPhysics(const FRigPhysicsSolverComponent* SolverComponent, const float Alpha);
 
 	void InitSimulationSpace(const FTransform& ComponentToWorld, const FTransform& BoneToComponent);
 
-	FSimulationSpaceData UpdateSimulationSpaceStateAndCalculateData(const float Dt);
+	FSimulationSpaceData UpdateSimulationSpaceStateAndCalculateData(
+		const FRigPhysicsSolverComponent* SolverComponent, const float Dt);
 
 	// Returns the simulation space transform, in world space
-	FTransform GetSimulationSpaceTransform() const;
+	FTransform GetSimulationSpaceTransform(const FRigPhysicsSolverSettings& SolverSettings) const;
 
 	// Converts a transform from component space (e.g. coming from the owning control rig) into the
 	// simulation space
-	FTransform ConvertComponentSpaceTransformToSimSpace(const FTransform& TM) const;
+	FTransform ConvertComponentSpaceTransformToSimSpace(
+		const FRigPhysicsSolverSettings& SolverSettings, const FTransform& TM) const;
 
 	// Converts a transform from the simulation space to component space (e.g. for writing back to
 	// the owning control rig)
-	FTransform ConvertSimSpaceTransformToComponentSpace(const FTransform& TM) const;
+	FTransform ConvertSimSpaceTransformToComponentSpace(
+		const FRigPhysicsSolverSettings& SolverSettings, const FTransform& TM) const;
 
 	// Converts a vector specified in world space to the simulation space (e.g. converting gravity)
-	FVector ConvertWorldVectorToSimSpaceNoScale(const FVector& WorldVector) const;
+	FVector ConvertWorldVectorToSimSpaceNoScale(
+		const FRigPhysicsSolverSettings& SolverSettings, const FVector& WorldVector) const;
 
-	FTransform ConvertCollisionSpaceTransformToSimSpace(const FTransform& TM) const;
+	FTransform ConvertCollisionSpaceTransformToSimSpace(
+		const FRigPhysicsSolverSettings& SolverSettings, const FTransform& TM) const;
 
 private:
 	TObjectPtr<UControlRig> OwningControlRig;
+	FRigComponentKey        PhysicsSolverComponentKey;
 
 	TMap<FRigComponentKey, FRigBodyRecord> BodyRecords;
 	TSharedPtr<ImmediatePhysics::FSimulation> Simulation;
-
-	FRigPhysicsSolverSettings SolverSettings;
-	FRigPhysicsSimulationSpaceSettings SimulationSpaceSettings;
 
 	// Used to store things like collision shapes.
 	TArray<ImmediatePhysics::FActorHandle*> AdditionalActorHandles;

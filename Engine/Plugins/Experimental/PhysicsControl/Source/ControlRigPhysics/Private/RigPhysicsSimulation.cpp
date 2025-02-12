@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RigPhysicsSolver.h"
+#include "RigPhysicsSimulation.h"
 #include "RigPhysicsComponent.h"
+#include "RigPhysicsSolverComponent.h"
 
 #include "AnimNode_RigidBodyWithControl.h"
 #include "PhysicsControlPoseData.h"
@@ -38,48 +39,52 @@
 DEFINE_LOG_CATEGORY(LogRigPhysics);
 
 //======================================================================================================================
-FRigPhysicsSolver::FRigPhysicsSolver(
-	TObjectPtr<UControlRig>                     InOwningControlRig,
-	const FRigPhysicsSolverSettings&            InSolverSettings,
-	const FRigPhysicsSimulationSpaceSettings&   InSimulationSpaceSettings)
-	: OwningControlRig(InOwningControlRig)
-	, SolverSettings(InSolverSettings)
-	, SimulationSpaceSettings(InSimulationSpaceSettings)
+FRigPhysicsSimulation::FRigPhysicsSimulation(TObjectPtr<UControlRig> InOwningControlRig)
+	: FRigPhysicsSimulationBase(FRigPhysicsSimulation::StaticStruct()), OwningControlRig(InOwningControlRig)
 {
 	// Danny TODO temporary hackery to allow creation in worker thread
 	Chaos::CVars::bEnableAsyncInitBody = true;
 }
 
 //======================================================================================================================
-void FRigPhysicsSolver::AddBody(FRigComponentKey RigComponentKey)
-{
-	// Just make the record for now. The body details may change, so only actually instantiate later.
-	FRigBodyRecord& Record = BodyRecords.Add(RigComponentKey);
-
-	// We keep track of the desired runtime state, so copy it here
-	if (const URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy())
-	{
-		const FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
-			Hierarchy->FindComponent(RigComponentKey));
-
-		if (PhysicsComponent)
-		{
-			Record.BodyData = PhysicsComponent->BodyData;
-		}
-	}
-
-}
-
-//======================================================================================================================
-void FRigPhysicsSolver::InitialiseSimulation()
+void FRigPhysicsSimulation::InitialiseSimulation(const FRigPhysicsSolverComponent* SolverComponent)
 {
 	DestroyPhysicsSimulation();
 
 	Simulation = MakeShared<ImmediatePhysics::FSimulation>();
+	// This is needed so that when using a fixed timestep, velocities are rewound as well as
+	// positions. This is not only more accurate, but it's needed in order to get soft constraint
+	// behavior (in particular, for controls) that behave fairly independently of the control-rig
+	// tick rate.
+	Simulation->SetRewindVelocities(true);
+
+	ensure(BodyRecords.IsEmpty());
+
+	const URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
+	if (!Hierarchy || !SolverComponent)
+	{
+		return;
+	}
+
+	FRigComponentKey SolverComponentKey = SolverComponent->GetKey();
+
+	TArray<FRigComponentKey> AllComponentKeys = Hierarchy->GetAllComponentKeys();
+	for (FRigComponentKey RigComponentKey : AllComponentKeys)
+	{
+		if (const FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
+			Hierarchy->FindComponent(RigComponentKey)))
+		{
+			if (PhysicsComponent->BodySolverSettings.PhysicsSolverComponentKey == SolverComponentKey)
+			{
+				// Just make the record for now - it will be instantiated later
+				BodyRecords.Add(RigComponentKey);
+			}
+		}
+	}
 }
 
 //======================================================================================================================
-void FRigPhysicsSolver::DestroyPhysicsSimulation()
+void FRigPhysicsSimulation::DestroyPhysicsSimulation()
 {
 	for (TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
 	{
@@ -87,21 +92,18 @@ void FRigPhysicsSolver::DestroyPhysicsSimulation()
 		if (Record.JointHandle)
 		{
 			Simulation->DestroyJoint(Record.JointHandle);
-			Record.JointHandle = nullptr;
 		}
 		if (Record.ActorHandle)
 		{
 			Simulation->DestroyActor(Record.ActorHandle);
-			Record.ActorHandle = nullptr;
 		}
 	}
-	// We don't clear out the BodyRecords because they tell us what we have been told to make.
+	BodyRecords.Empty();
 
 	for (ImmediatePhysics::FActorHandle* ActorHandle : AdditionalActorHandles)
 	{
 		Simulation->DestroyActor(ActorHandle);
 	}
-	// Additional actors are made/owned by us on instantiation, so need to be cleared out
 	AdditionalActorHandles.Empty();
 
 	Simulation.Reset();
@@ -139,8 +141,9 @@ static Chaos::EJointMotionType GetMotionTypeFromLimitValue(const float Value)
 }
 
 //======================================================================================================================
-ImmediatePhysics::FActorHandle* FRigPhysicsSolver::CreateBody(
-	const FRigPhysicsCollision& Collision, 
+ImmediatePhysics::FActorHandle* FRigPhysicsSimulation::CreateBody(
+	const FName                 BodyName,
+	const FRigPhysicsCollision& Collision,
 	const FRigPhysicsDynamics*  Dynamics, 
 	const FTransform&           BodyRelSimSpaceTM) const
 {
@@ -212,6 +215,8 @@ ImmediatePhysics::FActorHandle* FRigPhysicsSolver::CreateBody(
 	// Creation is guaranteed to return something
 	check(ActorHandle);
 
+	ActorHandle->SetName(BodyName);
+
 	Simulation->AddToCollidingPairs(ActorHandle);
 
 	if (bAddedCollision && Dynamics)
@@ -226,37 +231,52 @@ ImmediatePhysics::FActorHandle* FRigPhysicsSolver::CreateBody(
 
 
 //======================================================================================================================
-void FRigPhysicsSolver::Instantiate()
+void FRigPhysicsSimulation::Instantiate(const FRigPhysicsSolverComponent* SolverComponent)
 {
 	if (!bNeedToInstantiate || !OwningControlRig)
 	{
 		return;
 	}
 
-	InitialiseSimulation();
+	// We need the simulation space in order to instantiate properly. This is not ideal, as we may
+	// end up updating the simulation space data twice (thus inserting data into the history). This
+	// shouldn't really matter as it will only be on the first step.
+	UpdateSimulationSpaceStateAndCalculateData(SolverComponent, 0.0f);
 
-	if (!SolverSettings.Collision.IsEmpty())
-	{
-		// When we make these additional collision shapes, their actors are all considered to be at
-		// the origin, with the offsets being contained in the collision shapes.
-		FTransform BodyRelSimSpaceTM = ConvertCollisionSpaceTransformToSimSpace(FTransform());
+	InitialiseSimulation(SolverComponent);
 
-		ImmediatePhysics::FActorHandle* EnvironmentActorHandle = CreateBody(
-			SolverSettings.Collision, nullptr, BodyRelSimSpaceTM);
-		AdditionalActorHandles.Add(EnvironmentActorHandle);
-	}
+	InstantiateSolverCollision(SolverComponent);
 
-	InstantiatePhysicsBodies();
+	InstantiatePhysicsBodies(SolverComponent);
 
-	InstantiatePhysicsJoints();
+	InstantiatePhysicsJoints(SolverComponent);
 
 	bNeedToInstantiate = false;
 }
 
 //======================================================================================================================
-void FRigPhysicsSolver::InstantiatePhysicsJoints()
+void FRigPhysicsSimulation::InstantiateSolverCollision(const FRigPhysicsSolverComponent* SolverComponent)
+{
+	if (!SolverComponent->SolverSettings.Collision.IsEmpty())
+	{
+		// When we make these additional collision shapes, their actors are all considered to be at
+		// the origin, with the offsets being contained in the collision shapes.
+		FTransform BodyRelSimSpaceTM = ConvertCollisionSpaceTransformToSimSpace(
+			SolverComponent->SolverSettings, FTransform());
+
+		ImmediatePhysics::FActorHandle* EnvironmentActorHandle = CreateBody(
+			FName(TEXT("Environment")), SolverComponent->SolverSettings.Collision, nullptr, BodyRelSimSpaceTM);
+		AdditionalActorHandles.Add(EnvironmentActorHandle);
+	}
+}
+
+//======================================================================================================================
+void FRigPhysicsSimulation::InstantiatePhysicsJoints(const FRigPhysicsSolverComponent* SolverComponent)
 {
 	const URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
+
+	const FRigPhysicsSolverSettings& SolverSettings = SolverComponent->SolverSettings;
+	const FRigPhysicsSimulationSpaceSettings& SimulationSpaceSettings = SolverComponent->SimulationSpaceSettings;
 
 	// Once all the bodies are created, we can make their physics joints
 	for (TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
@@ -452,9 +472,12 @@ void FRigPhysicsSolver::InstantiatePhysicsJoints()
 }
 
 //======================================================================================================================
-void FRigPhysicsSolver::InstantiatePhysicsBodies()
+void FRigPhysicsSimulation::InstantiatePhysicsBodies(const FRigPhysicsSolverComponent* SolverComponent)
 {
 	const URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
+
+	const FRigPhysicsSolverSettings& SolverSettings = SolverComponent->SolverSettings;
+	const FRigPhysicsSimulationSpaceSettings& SimulationSpaceSettings = SolverComponent->SimulationSpaceSettings;
 
 	for (TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
 	{
@@ -466,8 +489,7 @@ void FRigPhysicsSolver::InstantiatePhysicsBodies()
 		{
 			const FRigPhysicsCollision& Collision = PhysicsComponent->Collision;
 			const FRigPhysicsDynamics& Dynamics = PhysicsComponent->Dynamics;
-			// Use the Record's BodyData as it may have been modified since the body was added
-			const FPhysicsControlModifierData& BodyData = Record.BodyData;
+			const FPhysicsControlModifierData& BodyData = PhysicsComponent->BodyData;
 
 			FRigElementKey SourceKey = PhysicsComponent->BodySolverSettings.SourceBone;
 			if (!SourceKey.IsValid())
@@ -480,101 +502,26 @@ void FRigPhysicsSolver::InstantiatePhysicsBodies()
 			{
 				FTransform SourceComponentSpaceTM = Hierarchy->GetGlobalTransform(SourceKey);
 				const FTransform SourceSimulationSpaceTM =
-					ConvertComponentSpaceTransformToSimSpace(SourceComponentSpaceTM);
-				Record.ActorHandle = CreateBody(Collision, &Dynamics, SourceSimulationSpaceTM);
+					ConvertComponentSpaceTransformToSimSpace(SolverComponent->SolverSettings, SourceComponentSpaceTM);
+				Record.ActorHandle = CreateBody(ComponentKey.ElementKey.Name, Collision, &Dynamics, SourceSimulationSpaceTM);
 			}
 		}
 	}
 }
 
 //======================================================================================================================
-void FRigPhysicsSolver::SetBodySparseData(
-	FRigComponentKey                         RigComponentKey,
-	const FPhysicsControlModifierSparseData& SparseData)
-{
-	if (FRigBodyRecord* Record = BodyRecords.Find(RigComponentKey))
-	{
-		Record->BodyData.UpdateFromSparseData(SparseData);
-	}
-}
-
-//======================================================================================================================
-void FRigPhysicsSolver::SetBodyMovementType(FRigComponentKey RigComponentKey, EPhysicsMovementType MovementType)
-{
-	if (FRigBodyRecord* Record = BodyRecords.Find(RigComponentKey))
-	{
-		Record->BodyData.MovementType = MovementType;
-	}
-}
-
-//======================================================================================================================
-void FRigPhysicsSolver::SetBodyCollisionType(FRigComponentKey RigComponentKey, ECollisionEnabled::Type CollisionType)
-{
-	if (FRigBodyRecord* Record = BodyRecords.Find(RigComponentKey))
-	{
-		Record->BodyData.CollisionType = CollisionType;
-	}
-}
-
-//======================================================================================================================
-void FRigPhysicsSolver::SetBodyGravityMultiplier(FRigComponentKey RigComponentKey, float GravityMultiplier)
-{
-	if (FRigBodyRecord* Record = BodyRecords.Find(RigComponentKey))
-	{
-		Record->BodyData.GravityMultiplier = GravityMultiplier;
-	}
-}
-
-//======================================================================================================================
-void FRigPhysicsSolver::SetBodyPhysicsBlendWeight(FRigComponentKey RigComponentKey, float PhysicsBlendWeight)
-{
-	if (FRigBodyRecord* Record = BodyRecords.Find(RigComponentKey))
-	{
-		Record->BodyData.PhysicsBlendWeight = PhysicsBlendWeight;
-	}
-}
-
-//======================================================================================================================
-void FRigPhysicsSolver::SetBodyUseSkeletalAnimation(FRigComponentKey RigComponentKey, bool bUseSkeletalAnimation)
-{
-	if (FRigBodyRecord* Record = BodyRecords.Find(RigComponentKey))
-	{
-		Record->BodyData.bUseSkeletalAnimation = bUseSkeletalAnimation;
-	}
-}
-
-//======================================================================================================================
-void FRigPhysicsSolver::SetBodyUpdateKinematicFromSimulation(
-	FRigComponentKey RigComponentKey, bool bUpdateKinematicFromSimulation)
-{
-	if (FRigBodyRecord* Record = BodyRecords.Find(RigComponentKey))
-	{
-		Record->BodyData.bUpdateKinematicFromSimulation = bUpdateKinematicFromSimulation;
-	}
-}
-
-//======================================================================================================================
-void FRigPhysicsSolver::SetBodyKinematicTarget(
-	FRigComponentKey                RigComponentKey,
-	ERigPhysicsKinematicTargetSpace KinematicTargetSpace,
-	const FTransform&               KinematicTarget)
-{
-	if (FRigBodyRecord* Record = BodyRecords.Find(RigComponentKey))
-	{
-		Record->KinematicTargetSpace = KinematicTargetSpace;
-		Record->KinematicTarget = KinematicTarget;
-	}
-}
-
-//======================================================================================================================
-void FRigPhysicsSolver::UpdatePrePhysics(
-	FRigVMExecuteContext& ExecuteContext, const float DeltaTime, const FSimulationSpaceData& SimulationSpaceData)
+void FRigPhysicsSimulation::UpdatePrePhysics(
+	const FRigVMExecuteContext&     ExecuteContext, 
+	const FRigPhysicsSolverComponent* SolverComponent, 
+	const float                     DeltaTime, 
+	const FSimulationSpaceData&     SimulationSpaceData)
 {
 	URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
 
 	for (ImmediatePhysics::FActorHandle* ActorHandle : AdditionalActorHandles)
 	{
-		FTransform BodyRelSimSpaceTM = ConvertCollisionSpaceTransformToSimSpace(FTransform());
+		FTransform BodyRelSimSpaceTM = ConvertCollisionSpaceTransformToSimSpace(
+			SolverComponent->SolverSettings, FTransform());
 		ActorHandle->SetKinematicTarget(BodyRelSimSpaceTM);
 	}
 
@@ -589,7 +536,7 @@ void FRigPhysicsSolver::UpdatePrePhysics(
 			if (Record.ActorHandle)
 			{
 				UpdateBodyFromModifierData(
-					Record.ActorHandle, Simulation.Get(), Record.BodyData, SimulationSpaceData.Gravity);
+					Record.ActorHandle, Simulation.Get(), PhysicsComponent->CurrentBodyData, SimulationSpaceData.Gravity);
 
 				if (Record.ActorHandle->GetIsKinematic())
 				{
@@ -597,17 +544,17 @@ void FRigPhysicsSolver::UpdatePrePhysics(
 
 					// If the target is already in component space, then that's all we need
 					FTransform KinematicTargetCS;
-					switch (Record.KinematicTargetSpace)
+					switch (PhysicsComponent->CurrentKinematicTargetSpace)
 					{
 						case ERigPhysicsKinematicTargetSpace::Component:
 						{
-							KinematicTargetCS = Record.KinematicTarget;
+							KinematicTargetCS = PhysicsComponent->CurrentKinematicTarget;
 							break;
 						}
 						case ERigPhysicsKinematicTargetSpace::World:
 						{
 							// Record.KinematicTarget * SimulationSpaceState.ComponentTM.Inverse();
-							KinematicTargetCS = Record.KinematicTarget.GetRelativeTransform(
+							KinematicTargetCS = PhysicsComponent->CurrentKinematicTarget.GetRelativeTransform(
 								SimulationSpaceState.ComponentTM);
 							break;
 						}
@@ -624,25 +571,25 @@ void FRigPhysicsSolver::UpdatePrePhysics(
 							{
 								FTransform SourceComponentSpaceTM = Hierarchy->GetGlobalTransform(SourceKey);
 
-								switch (Record.KinematicTargetSpace)
+								switch (PhysicsComponent->CurrentKinematicTargetSpace)
 								{
 									case ERigPhysicsKinematicTargetSpace::OffsetInBoneSpace:
 									{
-										KinematicTargetCS = Record.KinematicTarget * SourceComponentSpaceTM;
+										KinematicTargetCS = PhysicsComponent->CurrentKinematicTarget * SourceComponentSpaceTM;
 										break;
 									}
 									case ERigPhysicsKinematicTargetSpace::OffsetInWorldSpace:
 									{
 										// Convert the bone to WS, apply the target, and convert back
 										FTransform BoneWS = SourceComponentSpaceTM * SimulationSpaceState.ComponentTM;
-										FTransform KinematicTargetWS = BoneWS * Record.KinematicTarget;
+										FTransform KinematicTargetWS = BoneWS * PhysicsComponent->CurrentKinematicTarget;
 										// Danny TODO figure out which of the GetRelativeTransform versions this is
 										KinematicTargetCS = SimulationSpaceState.ComponentTM.Inverse() * KinematicTargetWS;
 										break;
 									}
 									case ERigPhysicsKinematicTargetSpace::OffsetInComponentSpace:
 									{
-										KinematicTargetCS = SourceComponentSpaceTM * Record.KinematicTarget;
+										KinematicTargetCS = SourceComponentSpaceTM * PhysicsComponent->CurrentKinematicTarget;
 										break;
 									}
 									default:
@@ -653,7 +600,8 @@ void FRigPhysicsSolver::UpdatePrePhysics(
 							}
 						}
 					}
-					FTransform KinematicTargetTM = ConvertComponentSpaceTransformToSimSpace(KinematicTargetCS);
+					FTransform KinematicTargetTM = ConvertComponentSpaceTransformToSimSpace(
+						SolverComponent->SolverSettings, KinematicTargetCS);
 					Record.ActorHandle->SetKinematicTarget(KinematicTargetTM);
 				}
 
@@ -753,12 +701,13 @@ void FRigPhysicsSolver::UpdatePrePhysics(
 //======================================================================================================================
 // Note that we read back into a target bone, which may have been specified explicitly, or will
 // otherwise default to the physics element parent.
-void FRigPhysicsSolver::UpdatePostPhysics(float Alpha)
+void FRigPhysicsSimulation::UpdatePostPhysics(const FRigPhysicsSolverComponent* SolverComponent, float Alpha)
 {
 	if (Alpha == 0.0f)
 	{
 		return;
 	}
+	const FRigPhysicsSolverSettings& SolverSettings = SolverComponent->SolverSettings;
 
 	bool bGotInvalidSimulationData = false;
 	URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
@@ -791,7 +740,8 @@ void FRigPhysicsSolver::UpdatePostPhysics(float Alpha)
 					}
 					else
 					{
-						FTransform TargetComponentSpaceTM = ConvertSimSpaceTransformToComponentSpace(TargetSimSpaceTM);
+						FTransform TargetComponentSpaceTM = ConvertSimSpaceTransformToComponentSpace(
+							SolverSettings, TargetSimSpaceTM);
 						if (Alpha < 0.999f)
 						{
 							// Danny TODO Note that this uses Alpha to blend in component space.
@@ -836,7 +786,7 @@ void FRigPhysicsSolver::UpdatePostPhysics(float Alpha)
 					{
 						FTransform SourceComponentSpaceTM = Hierarchy->GetGlobalTransform(SourceKey);
 						const FTransform SourceSimulationSpaceTM =
-							ConvertComponentSpaceTransformToSimSpace(SourceComponentSpaceTM);
+							ConvertComponentSpaceTransformToSimSpace(SolverSettings, SourceComponentSpaceTM);
 						Record.ActorHandle->SetWorldTransform(SourceSimulationSpaceTM);
 						Record.ActorHandle->SetLinearVelocity(FVector::ZeroVector);
 						Record.ActorHandle->SetAngularVelocity(FVector::ZeroVector);
@@ -848,8 +798,11 @@ void FRigPhysicsSolver::UpdatePostPhysics(float Alpha)
 }
 
 //======================================================================================================================
-void FRigPhysicsSolver::StepSimulation(
-	FRigVMExecuteContext& ExecuteContext, const float DeltaTimeOverride, const float Alpha)
+void FRigPhysicsSimulation::StepSimulation(
+	const FRigVMExecuteContext&     ExecuteContext, 
+	const FRigPhysicsSolverComponent* SolverComponent, 
+	const float                     DeltaTimeOverride, 
+	const float                     Alpha)
 {
 	float PhysicsDeltaTime = ExecuteContext.GetDeltaTime();
 	if (DeltaTimeOverride > 0.0f)
@@ -862,17 +815,21 @@ void FRigPhysicsSolver::StepSimulation(
 	}
 
 	// We need to know about the simulation space etc before we can instantiate anything into the right place
-	FSimulationSpaceData SimulationSpaceData = UpdateSimulationSpaceStateAndCalculateData(PhysicsDeltaTime);
+	FSimulationSpaceData SimulationSpaceData = UpdateSimulationSpaceStateAndCalculateData(
+		SolverComponent, PhysicsDeltaTime);
 
 	// We instantiate when we do the first simulation - this makes sure any changes applied by
 	// the user have been made. It also means there is no overhead if physics is never stepped.
 	// However, there may be a hitch due to the creation, so it may also happen during construction.
-	Instantiate(); // There is an early out if it's already been done
+	Instantiate(SolverComponent); // There is an early out if it's already been done
 
 	if (!Simulation)
 	{
 		return;
 	}
+
+	const FRigPhysicsSolverSettings& SolverSettings = SolverComponent->SolverSettings;
+	const FRigPhysicsSimulationSpaceSettings& SimulationSpaceSettings = SolverComponent->SimulationSpaceSettings;
 
 	// Set settings that might change
 	Simulation->SetSolverSettings(
@@ -884,6 +841,7 @@ void FRigPhysicsSolver::StepSimulation(
 		SolverSettings.VelocityIterations,
 		SolverSettings.ProjectionIterations,
 		SolverSettings.bUseManifolds);
+	// This gets reset to 100 after every simulation step!
 	Simulation->SetMaxNumRollingAverageStepTimes(SolverSettings.MaxNumRollingAverageStepTimes);
 
 	// Other settings - would normally be static (so Danny TODO move this)
@@ -902,16 +860,17 @@ void FRigPhysicsSolver::StepSimulation(
 		SimulationSpaceSettings.SpaceMovementAmount * SimulationSpaceData.LinearAcceleration,
 		SimulationSpaceSettings.SpaceMovementAmount * SimulationSpaceData.AngularAcceleration);
 
-	UpdatePrePhysics(ExecuteContext, PhysicsDeltaTime, SimulationSpaceData);
-
 	if (PhysicsDeltaTime > 0.0f)
 	{
+		UpdatePrePhysics(ExecuteContext, SolverComponent, PhysicsDeltaTime, SimulationSpaceData);
+
 		Simulation->Simulate(
 			PhysicsDeltaTime, SolverSettings.MaxDeltaTime, SolverSettings.MaxTimeSteps,
 			SimulationSpaceData.Gravity, &ChaosJointSolverSettings);
 	}
 
-	UpdatePostPhysics(Alpha);
+	// Always do a read-back, even for zero Dt
+	UpdatePostPhysics(SolverComponent, Alpha);
 
 	++UpdateCounter;
 }

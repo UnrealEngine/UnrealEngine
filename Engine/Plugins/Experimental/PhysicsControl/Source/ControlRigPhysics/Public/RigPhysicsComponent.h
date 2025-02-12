@@ -11,12 +11,6 @@
 
 #include "RigPhysicsComponent.generated.h"
 
-struct FRigVMExecuteContext;
-struct FRigBaseElement;
-struct FRigControlElement;
-class URigHierarchy;
-class FRigElementKeyRedirector;
-
 /**
  * A component that can be added to a joint/element that defines how a physical body can be "attached" to it.
  * The body supports dynamic movement, collision, and a physics joint with this body's parent in the hierarchy.
@@ -29,6 +23,9 @@ public:
 	GENERATED_BODY()
 	DECLARE_RIG_COMPONENT_METHODS(FRigPhysicsComponent)
 
+	//==================================================================================================================
+	// Initial data
+	//==================================================================================================================
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics, meta = (ShowOnlyInnerProperties))
 	FRigPhysicsBodySolverSettings BodySolverSettings;
 
@@ -44,7 +41,22 @@ public:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics)
 	FPhysicsControlModifierData BodyData;
 
-	virtual void Save(FArchive& A) override;
+	//==================================================================================================================
+	// Current data
+	//==================================================================================================================
+
+	// The target for when this body is kinematic
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = CurrentPhysics)
+	FTransform CurrentKinematicTarget;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = CurrentPhysics)
+	ERigPhysicsKinematicTargetSpace CurrentKinematicTargetSpace = ERigPhysicsKinematicTargetSpace::OffsetInBoneSpace;
+
+	// Desired state of the physics body - this will be written to the simulation during UpdatePrePhysics
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = CurrentPhysics)
+	FPhysicsControlModifierData CurrentBodyData;
+
+	virtual void Save(FArchive& Ar) override;
 	virtual void Load(FArchive& Ar) override;
 };
 
