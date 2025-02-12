@@ -13,7 +13,7 @@ struct FCameraAnimationParams;
  * World subsystem that holds global objects for handling camera animation sequences.
  */
 UCLASS()
-class UEngineCamerasSubsystem : public UWorldSubsystem
+class ENGINECAMERAS_API UEngineCamerasSubsystem : public UWorldSubsystem
 {
 	GENERATED_BODY()
 
