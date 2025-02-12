@@ -132,6 +132,9 @@ namespace uba
 			{
 				m_connected = false;
 			});
+
+		if (m_session.HasDetailedtrace())
+			m_client.SetWorkTracker(&m_session.GetTrace());
 	}
 
 	CacheClient::~CacheClient() = default;

@@ -81,7 +81,8 @@ namespace uba
 		const ApplicationRules* GetRules(const ProcessStartInfo& si); // Get application rules used for process
 		const tchar* GetTempPath(); // Path for temp files used for current session
 		const tchar* GetRootDir(); // Root dir for session files
-		bool ShouldStoreObjFilesCompressed() { return m_storeObjFilesCompressed; }
+		bool ShouldStoreObjFilesCompressed() const { return m_storeObjFilesCompressed; }
+		bool HasDetailedtrace() const { return m_detailedTrace; }
 
 		virtual ~Session();
 
