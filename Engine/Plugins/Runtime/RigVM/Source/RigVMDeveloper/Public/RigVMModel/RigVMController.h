@@ -1391,7 +1391,7 @@ private:
 
 	// recreate the CPP type strings for variables that reference a type object
 	// they can get out of sync when the variable references a user defined struct
-	void EnsureLocalVariableValidity();
+	bool EnsureLocalVariableValidity();
 	
 	FRigVMExternalVariable GetVariableByName(const FName& InExternalVariableName, const bool bIncludeInputArguments = false) const;
 	TArray<FRigVMExternalVariable> GetAllVariables(const bool bIncludeInputArguments = false) const;
@@ -1499,6 +1499,7 @@ protected:
 	FRigVMClientPatchResult PatchLazyPins();
 	FRigVMClientPatchResult PatchPinDefaultValues();
 	FRigVMClientPatchResult PatchUserDefinedStructPinNames();
+	FRigVMClientPatchResult PatchLocalVariableTypes();
 
 	ERigVMPinDefaultValueType GetDefaultValueType(const URigVMPin* InPin, const FString& InDefaultValue) const;
 

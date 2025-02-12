@@ -1242,6 +1242,7 @@ FRigVMClientPatchResult FRigVMClient::PatchModelsOnLoad()
 			Result.Merge(Controller->PatchExecutePins());
 			Result.Merge(Controller->PatchLazyPins());
 			Result.Merge(Controller->PatchUserDefinedStructPinNames());
+			Result.Merge(Controller->PatchLocalVariableTypes());
 		
 			if (URigVMCollapseNode* CollapseNode = Model->GetTypedOuter<URigVMCollapseNode>())
 			{

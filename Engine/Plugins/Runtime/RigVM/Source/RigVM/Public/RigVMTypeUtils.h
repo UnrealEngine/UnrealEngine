@@ -465,6 +465,18 @@ namespace RigVMTypeUtils
 		return CPPType;
 	}
 
+	static bool FixCPPTypeAndObject(FString& InOutCPPType, TObjectPtr<UObject>& InOutCPPTypeObject, const FRigVMUserDefinedTypeResolver* InResolvalInfo = nullptr)
+	{
+		const FString OldCPPType = InOutCPPType;
+		UObject* OldCPPTypeObject = InOutCPPTypeObject;
+		InOutCPPType = PostProcessCPPType(InOutCPPType, InOutCPPTypeObject, InResolvalInfo);
+
+		// Type object might have changed through a redirect
+		InOutCPPTypeObject = ObjectFromCPPType(InOutCPPType);
+		
+		return !InOutCPPType.Equals(OldCPPType) || InOutCPPTypeObject != OldCPPTypeObject;
+	}
+
 	// helper function to retrieve an object from a path
 	static UObject* FindObjectFromCPPTypeObjectPath(const FString& InObjectPath)
 	{

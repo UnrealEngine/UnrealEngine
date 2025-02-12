@@ -21088,17 +21088,22 @@ void URigVMController::ValidatePin(URigVMPin* InPin)
 	}
 }
 
-void URigVMController::EnsureLocalVariableValidity()
+bool URigVMController::EnsureLocalVariableValidity()
 {
+	bool bChanged = false;
 	if (URigVMGraph* Graph = GetGraph())
 	{
 		for (FRigVMGraphVariableDescription& Variable : Graph->LocalVariables)
 		{
 			// CPPType can become invalid when the type object is defined by
 			// an asset that have changed name or asset path, user defined struct is one possibility
-			Variable.CPPType = RigVMTypeUtils::PostProcessCPPType(Variable.CPPType, Variable.CPPTypeObject);
+			if (RigVMTypeUtils::FixCPPTypeAndObject(Variable.CPPType, Variable.CPPTypeObject))
+			{
+				bChanged = true;
+			}
 		}
 	}
+	return bChanged;
 }
 
 FRigVMExternalVariable URigVMController::GetVariableByName(const FName& InExternalVariableName, const bool bIncludeInputArguments) const
@@ -23150,6 +23155,19 @@ FRigVMClientPatchResult URigVMController::PatchUserDefinedStructPinNames()
 					}
 				}
 			}
+		}
+	}
+	return Result;
+}
+
+FRigVMClientPatchResult URigVMController::PatchLocalVariableTypes()
+{
+	FRigVMClientPatchResult Result;
+	if (const URigVMGraph* Graph = GetGraph())
+	{
+		if (EnsureLocalVariableValidity())
+		{
+			Result.bChangedContent = true;
 		}
 	}
 	return Result;
