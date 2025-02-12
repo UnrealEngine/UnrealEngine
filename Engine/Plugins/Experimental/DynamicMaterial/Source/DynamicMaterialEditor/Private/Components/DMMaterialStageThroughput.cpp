@@ -722,6 +722,7 @@ int32 UDMMaterialStageThroughput::ResolveInputChannel(const TSharedRef<FDMMateri
 			const TArray<UMaterialExpression*>& PreviousLayerExpressions = InBuildState->GetLayerExpressions(PreviousLayer);
 			check(!PreviousLayerExpressions.IsEmpty());
 			LastExpression = PreviousLayerExpressions.Last();
+			OutExpressions.Add(LastExpression);
 
 			UDMMaterialStage* PreviousStage = PreviousLayer->GetLastValidStage(EDMMaterialLayerStage::All);
 			check(PreviousStage);
