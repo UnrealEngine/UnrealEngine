@@ -88,7 +88,7 @@ namespace LumenShortRangeAO
 {
 	bool ShouldApplyDuringIntegration()
 	{
-		return CVarLumenShortRangeAOApplyDuringIntegration.GetValueOnRenderThread() != 0;
+		return CVarLumenShortRangeAOApplyDuringIntegration.GetValueOnAnyThread() != 0;
 	}
 
 	bool UseBentNormal()
