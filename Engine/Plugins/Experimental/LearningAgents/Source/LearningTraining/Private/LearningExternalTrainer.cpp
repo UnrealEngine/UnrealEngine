@@ -21,6 +21,7 @@
 
 #include "Sockets.h"
 #include "Common/TcpSocketBuilder.h"
+#include "IPAddressAsyncResolve.h"
 #include "SocketSubsystem.h"
 
 namespace UE::Learning
@@ -664,9 +665,10 @@ namespace UE::Learning
 		ETrainerResponse& OutResponse,
 		const TSharedPtr<FSocketTrainerServerProcess>& ExternalTrainerProcess,
 		const bool bUseExternalTrainerProcess,
-		const TCHAR* IpAddress,
+		const TCHAR* IpAddressOrHostname,
 		const uint32 Port,
-		const float InTimeout)
+		const float InTimeout,
+		const bool IsHostname)
 	{
 		Timeout = InTimeout;
 		bUseExternalTrainer = bUseExternalTrainerProcess;
@@ -681,18 +683,53 @@ namespace UE::Learning
 
 		bool bIsValid = false;
 		TSharedRef<FInternetAddr> Address = SocketSubsystem->CreateInternetAddr();
-		Address->SetIp(IpAddress, bIsValid);
 		Address->SetPort(Port);
+
+		if (IsHostname)
+		{
+			FResolveInfo* ResolveInfo = SocketSubsystem->GetHostByName(TCHAR_TO_ANSI(IpAddressOrHostname));
+			
+			const float SleepTime = 0.001f;
+			float WaitTime = 0.0f;
+			while (!ResolveInfo->IsComplete())
+			{
+				FPlatformProcess::Sleep(SleepTime);
+				WaitTime += SleepTime;
+
+				if (WaitTime > Timeout)
+				{
+					UE_LOG(LogLearning, Warning, TEXT("Timed-out waiting for DNS..."));
+					break;
+				}
+			}
+
+			if (ResolveInfo->IsComplete() && ResolveInfo->GetErrorCode() == 0)
+			{
+				uint32 Ip;
+				const FInternetAddr& ResolvedAddress = ResolveInfo->GetResolvedAddress();
+				ResolvedAddress.GetIp(Ip);
+				Address->SetIp(Ip);
+			}
+			else
+			{
+				UE_LOG(LogLearning, Error, TEXT("Unable to resolve hostname %s. Error code %d..."), IpAddressOrHostname, ResolveInfo->GetErrorCode());
+				OutResponse = ETrainerResponse::Unexpected;
+				return;
+			}
+		}
+		else
+		{
+			Address->SetIp(IpAddressOrHostname, bIsValid);
+		}
 
 		if (!bIsValid)
 		{
-			UE_LOG(LogLearning, Error, TEXT("Invalid Ip Address \"%s\"..."), IpAddress);
+			UE_LOG(LogLearning, Error, TEXT("Invalid Ip Address \"%s\"..."), IpAddressOrHostname);
 			OutResponse = ETrainerResponse::Unexpected;
 			return;
 		}
 
 		Socket = FTcpSocketBuilder(TEXT("LearningTrainerSocket")).AsBlocking().Build();
-
 		OutResponse = SocketTraining::WaitForConnection(
 			*Socket,
 			TrainingProcess.IsValid() ? TrainingProcess->GetTrainingSubprocess() : nullptr,

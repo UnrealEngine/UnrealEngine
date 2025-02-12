@@ -193,7 +193,15 @@ FLearningAgentsCommunicator ULearningAgentsCommunicatorLibrary::MakeSocketCommun
 	// Ip Address
 	FString CmdLineIpAddress;
 	bool bIpAddressOverridden = FParse::Value(FCommandLine::Get(), TEXT("LearningAgentsIpAddress="), CmdLineIpAddress);
-	if (bIpAddressOverridden)
+
+	// Hostname
+	FString CmdLineHostname;
+	bool bHostnameOverridden = FParse::Value(FCommandLine::Get(), TEXT("LearningAgentsHostname="), CmdLineHostname);
+	if (bHostnameOverridden)
+	{
+		UE_LOG(LogLearning, Display, TEXT("Using Hostname override from the cmdline: %s"), *CmdLineHostname);
+	}
+	else if (bIpAddressOverridden)
 	{
 		UE_LOG(LogLearning, Display, TEXT("Using Ip Address override from the cmdline: %s"), *CmdLineIpAddress);
 	}
@@ -219,9 +227,12 @@ FLearningAgentsCommunicator ULearningAgentsCommunicatorLibrary::MakeSocketCommun
 		Response,
 		TrainerProcess.TrainerProcess,
 		FParse::Param(FCommandLine::Get(), TEXT("LearningAgentsUseExternalTrainingProcess")) || SocketSettings.bUseExternalTrainingProcess,
-		bIpAddressOverridden ? *CmdLineIpAddress : *SocketSettings.IpAddress,
+		bHostnameOverridden
+			? *CmdLineHostname
+			: bIpAddressOverridden ? *CmdLineIpAddress: *SocketSettings.IpAddress,
 		bPortOverridden ? CmdLinePort : SocketSettings.Port,
-		bTimeoutOverridden ? CmdLineTimeout : SocketSettings.Timeout);
+		bTimeoutOverridden ? CmdLineTimeout : SocketSettings.Timeout,
+		bHostnameOverridden);
 
 	if (Response != UE::Learning::ETrainerResponse::Success)
 	{

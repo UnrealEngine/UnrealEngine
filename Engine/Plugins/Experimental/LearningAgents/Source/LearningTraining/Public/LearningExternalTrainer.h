@@ -379,9 +379,10 @@ namespace UE::Learning
 			ETrainerResponse& OutResponse,
 			const TSharedPtr<FSocketTrainerServerProcess>& ExternalTrainerProcess,
 			const bool bUseExternalTrainerProcess,
-			const TCHAR* IpAddress = Trainer::DefaultIp,
+			const TCHAR* IpAddressOrHostname = Trainer::DefaultIp,
 			const uint32 Port = Trainer::DefaultPort,
-			const float InTimeout = Trainer::DefaultTimeout);
+			const float InTimeout = Trainer::DefaultTimeout,
+			const bool IsHostname = false);
 
 		~FSocketTrainer();
 
