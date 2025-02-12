@@ -30,6 +30,7 @@ namespace UnrealBuildTool.Rules
 						"Slate",
 						"AnimNextUncookedOnly",
 						"RigVMDeveloper",
+						"AnimationCore",
 				   });
 			}
 		}
