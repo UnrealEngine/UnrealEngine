@@ -12,6 +12,7 @@ namespace UE::AnimNext
 	namespace Private
 	{
 		struct FSyncGroupState;
+		struct FSyncGroupUniqueName;
 	}
 
 	struct FSyncGroupParameters;
@@ -28,7 +29,16 @@ namespace UE::AnimNext
 		explicit FSyncGroupGraphInstanceComponent(FAnimNextGraphInstance& InOwnerInstance);
 		~FSyncGroupGraphInstanceComponent();
 
+		// Registers the specified trait with group based synchronization
 		void RegisterWithGroup(const FSyncGroupParameters& GroupParameters, const FWeakTraitPtr& TraitPtr, const FTraitUpdateState& TraitState);
+
+		// Create a unique group name suitable for spawned sub-graphs to self-synchronize
+		// Unique group names are a limited resource, when no longed needed they must be released
+		FName CreateUniqueGroupName();
+
+		// Releases a unique group name that is no longer needed. It will be recycled the
+		// next time one is needed
+		void ReleaseUniqueGroupName(FName GroupName);
 
 		// FGraphInstanceComponent impl
 		virtual void PreUpdate(FExecutionContext& Context) override;
@@ -41,7 +51,16 @@ namespace UE::AnimNext
 		// A list of groups and their data
 		TArray<Private::FSyncGroupState> SyncGroups;
 
+		// The first free unique group name
+		Private::FSyncGroupUniqueName* FirstFreeUniqueGroupName = nullptr;
+
+		// The map of currently used group names
+		TMap<FName, Private::FSyncGroupUniqueName*> UsedUniqueGroupNames;
+
 		// The number of members in the largest group
 		uint32 MaxNumMembers = 0;
+
+		// A counter tracking the next unique group name to allocate
+		int32 UniqueGroupNameCounter = 0;
 	};
 }

@@ -25,6 +25,10 @@ struct FAnimNextSynchronizeUsingGroupsTraitSharedData : public FAnimNextTraitSha
 	UPROPERTY(EditAnywhere, Category = "Default")
 	EAnimGroupSynchronizationRole GroupRole = EAnimGroupSynchronizationRole::CanBeLeader;
 
+	// The synchronization mode
+	UPROPERTY(EditAnywhere, Category = "Default")
+	EAnimGroupSynchronizationMode SyncMode = EAnimGroupSynchronizationMode::NoSynchronization;
+
 	// Whether or not to match the group sync point when joining as leader
 	// When disabled, the leader will snap the position of the group to its current position
 	UPROPERTY(EditAnywhere, Category = "Default")
@@ -34,6 +38,7 @@ struct FAnimNextSynchronizeUsingGroupsTraitSharedData : public FAnimNextTraitSha
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(GroupName) \
 		GeneratorMacro(GroupRole) \
+		GeneratorMacro(SyncMode) \
 		GeneratorMacro(bMatchSyncPoint) \
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FAnimNextSynchronizeUsingGroupsTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
@@ -42,6 +47,8 @@ struct FAnimNextSynchronizeUsingGroupsTraitSharedData : public FAnimNextTraitSha
 
 namespace UE::AnimNext
 {
+	struct FSyncGroupGraphInstanceComponent;
+
 	/**
 	 * FSynchronizeUsingGroupsTrait
 	 * 
@@ -56,6 +63,13 @@ namespace UE::AnimNext
 		struct FInstanceData : FTraitInstanceData
 		{
 			void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
+			void Destruct(const FExecutionContext& Context, const FTraitBinding& Binding);
+
+			// Cached pointer to our sync group component
+			FSyncGroupGraphInstanceComponent* SyncGroupComponent = nullptr;
+
+			// If our sync mode requires a unique group name, we'll cache it and re-use it as it is unique to our instance
+			FName UniqueGroupName;
 
 			bool bFreezeTimeline = false;
 			bool bHasReachedFullWeight = false;

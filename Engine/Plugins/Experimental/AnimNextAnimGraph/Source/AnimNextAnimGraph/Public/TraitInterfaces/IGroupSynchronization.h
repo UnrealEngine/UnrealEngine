@@ -11,26 +11,63 @@
 
 class FMarkerTickContext;
 
+/**
+ * Synchronization Role
+ * 
+ * Timelines part of a named group will synchronize together. To do so, a leader is first identified.
+ * The remaining members of the group will be followers. The synchronization role for a member of
+ * the group determines which role it can play within that group.
+ */
 UENUM(BlueprintType)
 enum class EAnimGroupSynchronizationRole : uint8
 {
-	/** This node can be the leader, as long as it has a higher blend weight than the previous best leader. */
+	/** This timeline host can be the leader, as long as it has a higher blend weight than the previous best leader. */
 	CanBeLeader,
 		
-	/** This node will always be a follower (unless there are only followers, in which case the first one ticked wins). */
+	/** This timeline host will always be a follower (unless there are only followers, in which case the first one ticked wins). */
 	AlwaysFollower,
 
-	/** This node will always be a leader (if more than one node is AlwaysLeader, the last one ticked wins). */
+	/** This timeline host will always be a leader (if more than one timeline host is AlwaysLeader, the last one ticked wins). */
 	AlwaysLeader,
 
-	/** This node will be excluded from the sync group while blending in. Once blended in it will be the sync group leader until blended out*/
+	/** This timeline host will be excluded from the sync group while blending in. Once blended in it will be the sync group leader until blended out*/
 	TransitionLeader,
 
-	/** This node will be excluded from the sync group while blending in. Once blended in it will be a follower until blended out*/
+	/** This timeline host will be excluded from the sync group while blending in. Once blended in it will be a follower until blended out*/
 	TransitionFollower,
 
-	/** This node will always be a leader. If it fails to be ticked as a leader it will be run as ungrouped asset player (EAnimSyncMethod::DoNotSync) .*/
+	/** This timeline host will always be a leader. If it fails to be ticked as a leader it will be run as ungrouped (EAnimGroupSynchronizationMode::NoSynchronization) .*/
 	ExclusiveAlwaysLeader,
+};
+
+/**
+ * Synchronization Mode
+ * 
+ * Timelines part of a named group can be synchronized together. When synchronization is enabled,
+ * two options are presented:
+ *     - A user specified group name can be used
+ *     - A uniquely generated group name can be used
+ * 
+ * Having an explicitly specified group name is useful to synchronize different things together (e.g. two anim sequences).
+ * However, sometimes we want certain things to synchronize only within themselves (e.g. blend space). This is called
+ * self-synchronization. This arises when we want to specify the synchronization behavior at a higher level than individual
+ * timelines. In such cases, we cannot use a user supplied group because every instance would then attempt to use the same
+ * group name, which can be problematic. Consider a blend space embedded within a sub-graph that can blend with itself (e.g. is re-entrant).
+ * This commonly occurs when blend stacks are used (e.g. through motion matching). We would like the anim sequences within
+ * the blend space to self-synchronize but we do not want those to synchronize with other instances of the same blend space.
+ * To solve this, every instance of the blend space needs a unique group name.
+ */
+UENUM(BlueprintType)
+enum class EAnimGroupSynchronizationMode : uint8
+{
+	/** This timeline host will not synchronize. */
+	NoSynchronization,
+
+	/** This timeline host will synchronize and use the provided group name. */
+	SynchronizeUsingGroupName,
+
+	/** This timeline host will synchronize and use a uniquely generated group name. */
+	SynchronizeUsingUniqueGroupName,
 };
 
 namespace UE::AnimNext
@@ -43,6 +80,9 @@ namespace UE::AnimNext
 
 		// The role within the group
 		EAnimGroupSynchronizationRole GroupRole = EAnimGroupSynchronizationRole::CanBeLeader;
+
+		// The synchronization mode
+		EAnimGroupSynchronizationMode SyncMode = EAnimGroupSynchronizationMode::NoSynchronization;
 
 		// Whether or not to match the group sync point when joining as leader
 		// When disabled, the leader will snap the position of the group to its current position

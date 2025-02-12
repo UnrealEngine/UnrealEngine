@@ -96,6 +96,16 @@ namespace UE::AnimNext
 			TBitArray<TMemStackAllocator<>> MemberSeenMarkers;
 		};
 
+		// A unique group name we've generated
+		struct FSyncGroupUniqueName
+		{
+			FName GroupName;
+
+			FSyncGroupUniqueName* NextFreeEntry = nullptr;
+		};
+
+		static FName NAME_UniqueGroupNamePrefix = TEXT("UE_UNIQUE_GROUP_NAME");
+
 		static void InitGroup(const FSyncGroupState& GroupState, TArray<FSyncGroupMemberContext, TMemStackAllocator<>>& ContextPool, FSyncGroupContext& GroupContext)
 		{
 			const int32 NumMembers = GroupState.Members.Num();
@@ -919,12 +929,17 @@ namespace UE::AnimNext
 				GroupContext.LeaderDeltaTime = DeltaTime;
 
 #if UE_LOG_ENABLE_MARKER_DEBUG
+				const bool bLooped = DeltaTime >= 0.0f
+					? (GroupContext.LeaderTimelineState.GetPosition() < GroupLeaderContext.TimelineState.GetPosition())
+					: (GroupContext.LeaderTimelineState.GetPosition() > GroupLeaderContext.TimelineState.GetPosition());
+
 				UE_LOG(LogAnimMarkerSync, Warning,
-					TEXT("[%p] Leader [Time] [%0.2f + %0.2f -> %0.2f / %0.2f (%0.2f%%)]"),
+					TEXT("[%p] Leader [Time] [%0.2f + %0.2f -> %0.2f / %0.2f (%0.2f%%)]%s"),
 					GroupLeader.TraitPtr.GetNodeInstance(),
 					GroupLeaderContext.TimelineState.GetPosition(), DeltaTime,
 					GroupContext.LeaderTimelineState.GetPosition(), GroupContext.LeaderTimelineState.GetDuration(),
-					GroupContext.LeaderTimelineState.GetPositionRatio());
+					GroupContext.LeaderTimelineState.GetPositionRatio(),
+					bLooped ? TEXT(" (looped)") : TEXT(""));
 #endif
 			}
 		}
@@ -967,6 +982,7 @@ namespace UE::AnimNext
 
 #if UE_LOG_ENABLE_MARKER_DEBUG
 				const TCHAR* SyncMode = TEXT("????");
+				bool bLooped = false;
 #endif
 
 				if (GroupMember.GroupParameters.GroupRole == EAnimGroupSynchronizationRole::ExclusiveAlwaysLeader)
@@ -998,6 +1014,10 @@ namespace UE::AnimNext
 						{
 							// We must have looped around but we still want a positive delta time to match our leader
 							CurrentPosition += GroupMemberContext.TimelineState.GetDuration();
+
+#if UE_LOG_ENABLE_MARKER_DEBUG
+							bLooped = true;
+#endif
 						}
 					}
 					else
@@ -1006,6 +1026,10 @@ namespace UE::AnimNext
 						{
 							// We must have looped around but we still want a negative delta time to match our leader
 							CurrentPosition -= GroupMemberContext.TimelineState.GetDuration();
+
+#if UE_LOG_ENABLE_MARKER_DEBUG
+							bLooped = true;
+#endif
 						}
 					}
 
@@ -1022,11 +1046,12 @@ namespace UE::AnimNext
 				const FTimelineState CurrTimelineState = GroupMemberContext.TimelineTrait.GetState(Context);
 
 				UE_LOG(LogAnimMarkerSync, Warning,
-					TEXT("[%p] Follower [%s] [%0.2f + %0.2f -> %0.2f / %0.2f (%0.2f%%)]"),
+					TEXT("[%p] Follower [%s] [%0.2f + %0.2f -> %0.2f / %0.2f (%0.2f%%)]%s"),
 					GroupMember.TraitPtr.GetNodeInstance(), SyncMode,
 					GroupMemberContext.TimelineState.GetPosition(), DeltaTime,
 					CurrTimelineState.GetPosition(), CurrTimelineState.GetDuration(),
-					CurrTimelineState.GetPositionRatio());
+					CurrTimelineState.GetPositionRatio(),
+					bLooped ? TEXT(" (looped)") : TEXT(""));
 #endif
 			}
 		}
@@ -1037,7 +1062,23 @@ namespace UE::AnimNext
 	{
 	}
 
-	FSyncGroupGraphInstanceComponent::~FSyncGroupGraphInstanceComponent() = default;
+	FSyncGroupGraphInstanceComponent::~FSyncGroupGraphInstanceComponent()
+	{
+		// We should have released all used group names before we are destroyed
+		check(UsedUniqueGroupNames.IsEmpty());
+
+		Private::FSyncGroupUniqueName* Entry = FirstFreeUniqueGroupName;
+		while (Entry != nullptr)
+		{
+			Private::FSyncGroupUniqueName* NextEntry = Entry->NextFreeEntry;
+
+			delete Entry;
+
+			Entry = NextEntry;
+		}
+
+		FirstFreeUniqueGroupName = nullptr;
+	}
 
 	void FSyncGroupGraphInstanceComponent::RegisterWithGroup(const FSyncGroupParameters& GroupParameters, const FWeakTraitPtr& TraitPtr, const FTraitUpdateState& TraitState)
 	{
@@ -1046,6 +1087,50 @@ namespace UE::AnimNext
 		GroupState.GroupName = GroupParameters.GroupName;
 		GroupState.Members.Add(Private::FSyncGroupMember{ TraitState, TraitPtr, GroupParameters });
 		MaxNumMembers = FMath::Max<uint32>(MaxNumMembers, GroupState.Members.Num());
+	}
+
+	FName FSyncGroupGraphInstanceComponent::CreateUniqueGroupName()
+	{
+		// We create a unique group name by incrementing a counter and using it to generate a new FName
+		// We also recycle them to keep the counter as low as possible because in some configurations
+		// FNames are 32-bit as the number is stored in the string table. Recycling the group names
+		// ensures we don't pollute the FName string table.
+		// The counter could be the same across multiple graph instances which is fine since we only
+		// synchronize using groups within a single graph instance.
+
+		Private::FSyncGroupUniqueName* Entry;
+
+		if (FirstFreeUniqueGroupName != nullptr)
+		{
+			// Recycle an old entry
+			Entry = FirstFreeUniqueGroupName;
+			FirstFreeUniqueGroupName = Entry->NextFreeEntry;
+		}
+		else
+		{
+			// Generate a new unique group name
+			FName UniqueGroupName = FName(Private::NAME_UniqueGroupNamePrefix, UniqueGroupNameCounter);
+			UniqueGroupNameCounter++;
+
+			Entry = new Private::FSyncGroupUniqueName();
+			Entry->GroupName = UniqueGroupName;
+		}
+
+		Entry->NextFreeEntry = nullptr;
+
+		UsedUniqueGroupNames.Add(Entry->GroupName, Entry);
+
+		return Entry->GroupName;
+	}
+
+	void FSyncGroupGraphInstanceComponent::ReleaseUniqueGroupName(FName GroupName)
+	{
+		Private::FSyncGroupUniqueName* Entry = nullptr;
+		if (ensure(UsedUniqueGroupNames.RemoveAndCopyValue(GroupName, Entry)))
+		{
+			Entry->NextFreeEntry = FirstFreeUniqueGroupName;
+			FirstFreeUniqueGroupName = Entry;
+		}
 	}
 
 	void FSyncGroupGraphInstanceComponent::PreUpdate(FExecutionContext& Context)
@@ -1058,7 +1143,7 @@ namespace UE::AnimNext
 			Private::FSyncGroupState& GroupState = SyncGroups[SyncGroupIndex];
 
 			const bool bWasActive = GroupState.Members.IsEmpty();
-			if (!GroupState.bWasActive && bWasActive)
+			if (!GroupState.bWasActive && !bWasActive)
 			{
 				// We have been inactive for two consecutive updates, time to purge this group
 				SyncGroups.RemoveAtSwap(SyncGroupIndex, EAllowShrinking::No);
@@ -1099,6 +1184,14 @@ namespace UE::AnimNext
 		// Now that we have discovered all groups and their memberships, we can perform synchronization
 		for (FSyncGroupState& GroupState : SyncGroups)
 		{
+			if (GroupState.Members.IsEmpty())
+			{
+				// Skip empty groups
+				// A group can be empty if it became inactive in the previous frame
+				check(!GroupState.bWasActive);
+				continue;
+			}
+
 			// Initialize our context for this new group
 			InitGroup(GroupState, MemberContexts, GroupContext);
 
