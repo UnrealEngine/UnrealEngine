@@ -64,13 +64,17 @@ public:
 	/** Resets entities that the component manages. */
 	virtual void ResetLearningComponent();
 
-	/** Spawns a single pooled entity. */
+	/** Spawns pooled entities at random locations. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	TScriptInterface<ILearningAgentsEntityInterface> SpawnEntity(const FEntityInfo& EntityInfo, const FTransform& Transform);
+	TScriptInterface<ILearningAgentsEntityInterface> SpawnEntitiesAtRandomLocations(TSubclassOf<AActor> EntityClass, float EntitySpawnZOffset, int32 SpawnCount);
+
+	/** Spawns a single pooled entity with a specified transform projected in the gym. */
+	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
+	TScriptInterface<ILearningAgentsEntityInterface> SpawnEntityAtProjectedLocation(TSubclassOf<AActor> EntityClass, float EntitySpawnZOffset, const FTransform& Transform);
 
 	/** Spawns multiple pooled entities. */
-	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (ClampMin = "0", UIMin = "0"))
-	TArray<TScriptInterface<ILearningAgentsEntityInterface>> SpawnEntities(const FEntityInfo& EntityInfo, int32 SpawnCount, bool bRandomizeTransformInGym = true, const FTransform& Transform = FTransform());
+	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
+	TArray<TScriptInterface<ILearningAgentsEntityInterface>> SpawnEntities(TSubclassOf<AActor> EntityClass, float EntitySpawnZOffset, int32 SpawnCount, const FTransform& Transform);
 
 protected:
 	virtual void BeginPlay() override;
