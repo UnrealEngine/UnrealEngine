@@ -147,6 +147,11 @@ namespace Chaos
 			return true;
 		}
 
+		FORCEINLINE bool Contains(const TAABB<T, d>& Other) const
+		{
+			return Contains(Other.Min()) && Contains(Other.Max());
+		}
+
 		FORCEINLINE const TAABB<T, d>& BoundingBox() const { return *this; }
 
 		FORCEINLINE uint16 GetMaterialIndex(uint32 HintIndex) const { return 0; }
