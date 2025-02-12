@@ -499,7 +499,7 @@ bool FField::IsNative() const
 bool FField::IsValidLowLevel() const
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return IsThisNull(this, "FField::IsValidLowLevel");
+	return IsThisNotNull(this, "FField::IsValidLowLevel");
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 

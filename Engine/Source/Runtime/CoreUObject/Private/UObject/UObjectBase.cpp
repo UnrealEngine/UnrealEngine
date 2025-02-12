@@ -365,7 +365,7 @@ void UObjectBase::SetClass(UClass* NewClass)
 bool UObjectBase::IsValidLowLevelForDestruction() const
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (!IsThisNull(this, "UObjectBase::IsValidLowLevelForDestruction"))
+	if (!IsThisNotNull(this, "UObjectBase::IsValidLowLevelForDestruction"))
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		UE_LOG(LogUObjectBase, Warning, TEXT("NULL object"));
@@ -395,7 +395,7 @@ bool UObjectBase::IsValidLowLevelFast(bool bRecursive /*= true*/) const
 
 	// Check 'this' pointer before trying to access any of the Object's members
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if ((!IsThisNull(this, "UObjectBase::IsValidLowLevelFast")) || (UPTRINT)this < 0x100)
+	if ((!IsThisNotNull(this, "UObjectBase::IsValidLowLevelFast")) || (UPTRINT)this < 0x100)
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		UE_LOG(LogUObjectBase, Error, TEXT("\'this\' pointer is invalid."));

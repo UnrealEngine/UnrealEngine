@@ -667,7 +667,7 @@ bool FDependsNode::ContainsDependency(FDependsNode* InDependency,
 void FDependsNode::PrintDependenciesRecursive(const FString& Indent, TSet<const FDependsNode*>& VisitedNodes) const
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (!IsThisNull(this, "FDependsNode::PrintDependenciesRecursive"))
+	if (!IsThisNotNull(this, "FDependsNode::PrintDependenciesRecursive"))
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		UE_LOG(LogAssetRegistry, Log, TEXT("%sNULL"), *Indent);
@@ -697,7 +697,7 @@ void FDependsNode::PrintDependenciesRecursive(const FString& Indent, TSet<const 
 void FDependsNode::PrintReferencersRecursive(const FString& Indent, TSet<const FDependsNode*>& VisitedNodes) const
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (!IsThisNull(this, "FDependsNode::PrintReferencersRecursive"))
+	if (!IsThisNotNull(this, "FDependsNode::PrintReferencersRecursive"))
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		UE_LOG(LogAssetRegistry, Log, TEXT("%sNULL"), *Indent);

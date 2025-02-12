@@ -20,7 +20,7 @@ void FNiagaraSharedObject::Destroy()
 {
 	FScopeLock Lock(&CritSec);
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	check(IsThisNull(this, "FNiagaraSharedObject::Destroy"));
+	check(IsThisNotNull(this, "FNiagaraSharedObject::Destroy"));
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	check(DeferredDeletionList.Contains(this) == false);
 	DeferredDeletionList.Add(this);

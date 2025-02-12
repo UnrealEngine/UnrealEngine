@@ -697,7 +697,7 @@ public:
 	FORCEINLINE FName GetFName() const
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (IsThisNull(this, "FField::GetFName"))
+		if (IsThisNotNull(this, "FField::GetFName"))
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			return NamePrivate;
@@ -711,7 +711,7 @@ public:
 	FORCEINLINE FString GetName() const
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (IsThisNull(this, "FField::GetName"))
+		if (IsThisNotNull(this, "FField::GetName"))
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			return NamePrivate.ToString();
@@ -725,7 +725,7 @@ public:
 	FORCEINLINE void GetName(FString& OutName) const
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (IsThisNull(this, "FField::GetName"))
+		if (IsThisNotNull(this, "FField::GetName"))
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			return NamePrivate.ToString(OutName);

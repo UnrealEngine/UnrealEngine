@@ -1077,7 +1077,7 @@ FString UObject::GetDetailedInfo() const
 {
 	FString Result;  
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (IsThisNull(this, "UObject::GetDetailedInfo"))
+	if (IsThisNotNull(this, "UObject::GetDetailedInfo"))
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		Result = GetDetailedInfoInternal();
@@ -2127,7 +2127,7 @@ bool UObject::CanCheckDefaultSubObjects(bool bForceCheck, bool& bResult) const
 	bResult = true;
 	
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (!IsThisNull(this, "UObject::CanCheckDefaultSubObjects"))
+	if (!IsThisNotNull(this, "UObject::CanCheckDefaultSubObjects"))
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		bResult = false; // these aren't in a suitable spot in their lifetime for testing

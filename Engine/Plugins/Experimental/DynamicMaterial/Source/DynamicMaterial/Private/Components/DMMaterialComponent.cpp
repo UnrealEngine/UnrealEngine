@@ -43,7 +43,7 @@ UObject* UDMMaterialComponent::GetOuterSafe() const
 bool UDMMaterialComponent::IsComponentValid() const
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS 
-	const bool bValid = IsThisNull(this,"UDMMaterialComponent::IsComponentValid")
+	const bool bValid = IsThisNotNull(this,"UDMMaterialComponent::IsComponentValid")
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		&& IsValidChecked(this)
 		&& !HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed);

@@ -833,8 +833,8 @@ namespace UE {
  * The aim is to give the opportunity to the client code to fix any potential causes of `this` being null and stop relying
  * on undefined behavior.
  */
-UE_DEPRECATED(5.6, "IsThisNull has been deprecated.")
-FORCENOINLINE static bool IsThisNull(const void* This, const ANSICHAR* Function)
+UE_DEPRECATED(5.6, "IsThisNotNull has been deprecated.")
+FORCENOINLINE static bool IsThisNotNull(const void* This, const ANSICHAR* Function)
 {
 	if (This)
 	{

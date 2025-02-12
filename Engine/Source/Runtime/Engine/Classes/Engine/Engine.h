@@ -3696,7 +3696,7 @@ public:
 	UEngineSubsystem* GetEngineSubsystemBase(TSubclassOf<UEngineSubsystem> SubsystemClass) const
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		checkSlow(IsThisNull(this, "UEngine::GetEditorSubsystemBase"));
+		checkSlow(IsThisNotNull(this, "UEngine::GetEditorSubsystemBase"));
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return EngineSubsystemCollection.GetSubsystem<UEngineSubsystem>(SubsystemClass);
 	}
@@ -3708,7 +3708,7 @@ public:
 	TSubsystemClass* GetEngineSubsystem() const
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		checkSlow(IsThisNull(this, "UEngine::GetEditorSubsystem"));
+		checkSlow(IsThisNotNull(this, "UEngine::GetEditorSubsystem"));
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return EngineSubsystemCollection.GetSubsystem<TSubsystemClass>(TSubsystemClass::StaticClass());
 	}

@@ -55,7 +55,7 @@ void UObjectBaseUtility::GetPathName(const UObject* StopOuter, FString& ResultSt
 void UObjectBaseUtility::GetPathName(const UObject* StopOuter, FStringBuilderBase& ResultString) const
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if(this != StopOuter && IsThisNull(this, "UObjectBaseUtility::GetPathName"))
+	if(this != StopOuter && IsThisNotNull(this, "UObjectBaseUtility::GetPathName"))
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		UObject* ObjOuter = GetOuter();
@@ -112,7 +112,7 @@ void UObjectBaseUtility::GetFullName(const UObject* StopOuter, FString& ResultSt
 void UObjectBaseUtility::GetFullName(FStringBuilderBase& ResultString, const UObject* StopOuter, EObjectFullNameFlags Flags) const
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (IsThisNull(this, "UObjectBaseUtility::GetFullName"))
+	if (IsThisNotNull(this, "UObjectBaseUtility::GetFullName"))
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		if (EnumHasAllFlags(Flags, EObjectFullNameFlags::IncludeClassPackage))
