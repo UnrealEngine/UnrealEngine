@@ -678,7 +678,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 namespace UE::StateTree
 {
 /** Describes a finished task waiting to be processed by an execution context. */
-struct FDelayedFinishedTask
+struct FFinishedTask
 {
 	enum class EReasonType : uint8
 	{
@@ -971,7 +971,7 @@ public:
 	TArray<FStateTreeTransitionDelayedState> DelayedTransitions;
 
 	/** Pending finished tasks that need processing. */
-	TArray<UE::StateTree::FDelayedFinishedTask> DelayedFinishedTasks;
+	TArray<UE::StateTree::FFinishedTask> FinishedTasks;
 
 	/** Used by state tree random-based operations. */
 	UPROPERTY()

@@ -585,12 +585,13 @@ public:
 	 */
 	void FinishTask(const FStateTreeTaskBase& Task, EStateTreeFinishTaskType FinishType);
 	
+	UE_DEPRECATED(5.6, "Use the weak context to finish a task async or FinishTask(FStateTreeTaskBase, EStateTreeFinishTaskType) to finish the current task.")
 	/**
 	 * Finishes a task.
 	 * If called during tick processing, then the state completes immediately.
 	 * If called outside of the tick processing, then the request is buffered and handled on the next tick.
 	 */
-	void FinishTask(const UE::StateTree::FDelayedFinishedTask& Task, EStateTreeFinishTaskType FinishType);
+	void FinishTask(const UE::StateTree::FFinishedTask& Task, EStateTreeFinishTaskType FinishType);
 
 	/** @return data view of the specified handle relative to given frame. */
 	static FStateTreeDataView GetDataViewFromInstanceStorage(FStateTreeInstanceStorage& InstanceDataStorage, FStateTreeInstanceStorage* CurrentlyProcessedSharedInstanceStorage, const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle);
@@ -798,11 +799,11 @@ protected:
 	 */
 	bool TriggerTransitions();
 
-	/** Adds a task to the finished and delayed list. */
-	void FinishTaskInternal(UE::StateTree::FDelayedFinishedTask::EReasonType Reason, UE::StateTree::FActiveFrameID ActiveFrameID, UE::StateTree::FActiveStateID ActiveStateID, int32 TaskIndex, EStateTreeRunStatus RunStatus);
+	/** Adds the state to the completed list and adds task to the finished list. */
+	void FinishTaskInternal(UE::StateTree::FFinishedTask::EReasonType Reason, UE::StateTree::FActiveFrameID ActiveFrameID, UE::StateTree::FActiveStateID ActiveStateID, int32 TaskIndex, EStateTreeRunStatus RunStatus);
 
 	/** Confirms that the frame and state ID are valid and the task index is correct. */
-	bool IsDelayedFinishedTaskValid(const UE::StateTree::FDelayedFinishedTask& Task) const;
+	bool IsFinishedTaskValid(const UE::StateTree::FFinishedTask& Task) const;
 
 	/**
 	 * Removes stale entries and fills the completed states list.
@@ -810,11 +811,8 @@ protected:
 	 */
 	void UpdateCompletedStateList();
 
-	/**
-	 * Adds uniquely the task to the finished.
-	 * Adds the task to the delayed list. The delayed list may contains duplicate. They will be filtered with UpdateCompletedStateList when ticked.
-	 */
-	void AddUniqueCompletedStateList(const UE::StateTree::FDelayedFinishedTask& DelayedFinisedTask);
+	/** Adds the state to the completed list from a completed task. */
+	void MarkStateCompleted(const UE::StateTree::FFinishedTask& FinisedTask);
 
 	/** In the list of completed states, returns the run status when it's completed by a global task. */
 	EStateTreeRunStatus GetGlobalTasksCompletedStatesStatus() const;
@@ -960,11 +958,12 @@ protected:
 	TOptional<EStateTreeRunStatus> CompletedStateRunStatus;
 
 	/** Helper struct to store the resolved FStateTreeExecutionState::FCompletedState */
-	struct FCompletedState : UE::StateTree::FDelayedFinishedTask
+	struct FCompletedState : UE::StateTree::FFinishedTask
 	{
 		FCompletedState() = default;
-		FCompletedState(const UE::StateTree::FDelayedFinishedTask& Other)
-			: UE::StateTree::FDelayedFinishedTask(Other)
+		FCompletedState(const UE::StateTree::FFinishedTask& Other, EStateTreeRunStatus InRunStatus)
+			: UE::StateTree::FFinishedTask(Other)
+			, RunStatus(InRunStatus)
 		{}
 		EStateTreeRunStatus RunStatus = EStateTreeRunStatus::Unset;
 	};
