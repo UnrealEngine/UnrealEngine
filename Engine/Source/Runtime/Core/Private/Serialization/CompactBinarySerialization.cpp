@@ -6,6 +6,7 @@
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/SharedString.h"
 #include "Containers/StringView.h"
+#include "Containers/Utf8String.h"
 #include "Containers/UnrealString.h"
 #include "CoreGlobals.h"
 #include "HAL/PlatformString.h"
@@ -320,9 +321,15 @@ bool LoadFromCompactBinary(FCbFieldView Field, UE::FWideSharedString& OutString)
 	return false;
 }
 
-bool LoadFromCompactBinary(FCbFieldView Field, FString& OutValue)
+bool LoadFromCompactBinary(FCbFieldView Field, FUtf8String& OutValue)
 {
-	OutValue = FString(Field.AsString());
+	OutValue = Field.AsString();
+	return !Field.HasError();
+}
+
+bool LoadFromCompactBinary(FCbFieldView Field, FWideString& OutValue)
+{
+	OutValue = FWideString(Field.AsString());
 	return !Field.HasError();
 }
 

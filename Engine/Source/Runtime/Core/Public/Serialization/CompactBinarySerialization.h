@@ -107,7 +107,8 @@ CORE_API bool LoadFromCompactBinary(FCbFieldView Field, FUtf8StringBuilderBase& 
 CORE_API bool LoadFromCompactBinary(FCbFieldView Field, FWideStringBuilderBase& OutValue);
 CORE_API bool LoadFromCompactBinary(FCbFieldView Field, UE::FUtf8SharedString& OutString);
 CORE_API bool LoadFromCompactBinary(FCbFieldView Field, UE::FWideSharedString& OutString);
-CORE_API bool LoadFromCompactBinary(FCbFieldView Field, FString& OutValue);
+CORE_API bool LoadFromCompactBinary(FCbFieldView Field, FUtf8String& OutValue);
+CORE_API bool LoadFromCompactBinary(FCbFieldView Field, FWideString& OutValue);
 CORE_API bool LoadFromCompactBinary(FCbFieldView Field, FName& OutValue);
 
 inline bool LoadFromCompactBinary(FCbFieldView Field, int8& OutValue, const int8 Default = 0)
