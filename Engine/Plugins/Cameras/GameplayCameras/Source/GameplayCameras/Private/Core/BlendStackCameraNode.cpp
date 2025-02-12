@@ -790,7 +790,8 @@ void FTransientBlendStackCameraNodeEvaluator::InternalPreBlendExecute(TArrayView
 
 		if (!Entry.bIsFrozen)
 		{
-			Entry.Result.VariableTable.Override(PreBlendVariableTable, VariableTableFilter | ECameraVariableTableFilter::KnownOnly);
+			// TEMP: disabled temporarily as it breaks blending between different prefabs.
+			//Entry.Result.VariableTable.Override(PreBlendVariableTable, VariableTableFilter | ECameraVariableTableFilter::KnownOnly);
 		}
 	}
 }
