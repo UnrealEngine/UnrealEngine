@@ -244,7 +244,19 @@ TOnlineAsyncOpHandle<FCommerceCheckout> FCommerceEOS::Checkout(FCommerceCheckout
 		EOS_EResult Result = Data->ResultCode;
 		if (Result != EOS_EResult::EOS_Success)
 		{
-			UE_LOG(LogOnlineServices, Error, TEXT("EOS_Ecom_Checkout: failed with error (%s)"), *LexToString(Data->ResultCode));
+			if (Result == EOS_EResult::EOS_Canceled)
+			{
+				UE_LOG(LogOnlineServices, Log, TEXT("EOS_Ecom_Checkout was canceled by user."));
+			}
+			else if (Result == EOS_EResult::EOS_Ecom_PurchaseProcessing)
+			{
+				// See header documentation for EOS_Ecom_PurchaseProcessing and online EOS documentation for more information
+				UE_LOG(LogOnlineServices, Log, TEXT("QueryEntitlements will need to be called to confirm the purchase. This can be done via a UI button."));
+			}
+			else
+			{
+				UE_LOG(LogOnlineServices, Error, TEXT("EOS_Ecom_Checkout: failed with error (%s)"), *LexToString(Data->ResultCode));
+			}
 			Op.SetError(Errors::FromEOSResult(Result));
 			return;
 		}
