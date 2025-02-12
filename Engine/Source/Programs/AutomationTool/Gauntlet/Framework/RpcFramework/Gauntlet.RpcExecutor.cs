@@ -3,6 +3,7 @@
 using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -11,12 +12,14 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using ThreadState = System.Threading.ThreadState;
 
 namespace Gauntlet
 {
 	/// <summary>
 	/// Contains all relevant information for a registered RPC route on a target
 	/// </summary>
+	[DebuggerDisplay("{Name}")]
 	public class RpcDefinition
 	{
 		public string Name;
@@ -38,6 +41,7 @@ namespace Gauntlet
 	/// <summary>
 	/// Definition of an individual argument expected by an RPC. 
 	/// </summary>
+	[DebuggerDisplay("{Name}")]
 	public class RpcArgumentDesc
 	{
 		public string Name;
@@ -97,7 +101,7 @@ namespace Gauntlet
 	/// <summary>
 	/// Singleton responsible for all of the communication from Gauntlet to the targets.
 	/// </summary>
-	public class RpcExecutor
+	public partial class RpcExecutor
 	{
 		private static RpcExecutor ExecutorInstance = null;
 		private static readonly object ThreadLock = new object();
