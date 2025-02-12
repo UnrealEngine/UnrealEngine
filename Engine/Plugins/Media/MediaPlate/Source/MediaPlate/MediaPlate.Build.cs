@@ -23,6 +23,7 @@ public class MediaPlate : ModuleRules
 				"Engine",
 				"MediaAssets",
 				"MediaUtils",
+				"HoldoutComposite"
 			}
 			);
 

@@ -580,5 +580,8 @@ FORTNITE_MAIN_VERSION(AddMaterialSubstrateSubsurfaceType, 188)
 // Added option to visualize runtime virtual textures' streamed mips only in PIE 
 FORTNITE_MAIN_VERSION(AddedRuntimeVirtualTextureUseStreamingMipsInEditorMode, 189)
 
+// Media plate holdout composite components have been replaced by a checkbox
+FORTNITE_MAIN_VERSION(MediaPlateHoldoutComponentRemoval, 190)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

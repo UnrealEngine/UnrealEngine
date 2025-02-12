@@ -4,6 +4,9 @@
 
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "HoldoutCompositeComponent.h"
+#include "HoldoutCompositeSubsystem.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -11,6 +14,7 @@
 #include "MediaPlateModule.h"
 #include "MediaTexture.h"
 #include "UObject/ConstructorHelpers.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -27,6 +31,7 @@ FLazyName AMediaPlate::MediaTextureName("MediaTexture");
 
 namespace UE::MediaPlate::Private
 {
+	// TODO: Could be removed (with associated materials) now that we've deprecated overlay compositing.
 	void ApplyTranslucencyScreenPercentageCVar(int32 InBasis)
 	{
 		static IConsoleVariable* TranslucencySPBasisCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Translucency.ScreenPercentage.Basis"));
@@ -90,6 +95,27 @@ AMediaPlate::AMediaPlate(const FObjectInitializer& ObjectInitializer)
 #endif // WITH_EDITOR
 }
 
+void AMediaPlate::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		// The holdout composite component was replaced with a checkbox.
+		if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::MediaPlateHoldoutComponentRemoval)
+		{
+			if (UHoldoutCompositeComponent* HoldoutCompositeComponent = FindComponentByClass<UHoldoutCompositeComponent>())
+			{
+				bEnableHoldoutComposite = HoldoutCompositeComponent->IsEnabled();
+
+				HoldoutCompositeComponent->DestroyComponent();
+			}
+		}
+	}
+#endif
+}
+
 void AMediaPlate::PostActorCreated()
 {
 	Super::PostActorCreated();
@@ -123,16 +149,45 @@ void AMediaPlate::PostRegisterAllComponents()
 	AddAssetUserData();
 #endif // WITH_EDITOR
 
-	if (IsValid(StaticMeshComponent) &&
-		IsValid(StaticMeshComponent->OverlayMaterial))
+	if (IsValid(StaticMeshComponent))
 	{
-		UE::MediaPlate::Private::ApplyTranslucencyScreenPercentageCVar(1);
+		if (IsValid(StaticMeshComponent->OverlayMaterial))
+		{
+			UE::MediaPlate::Private::ApplyTranslucencyScreenPercentageCVar(1);
+		}
+
+		ConditionallyEnableHoldoutComposite();
 	}
 }
 
 void AMediaPlate::BeginDestroy()
 {
 	Super::BeginDestroy();
+}
+
+void AMediaPlate::SetHoldoutCompositeEnabled(bool bInEnabled)
+{
+	bEnableHoldoutComposite = bInEnabled;
+
+	UHoldoutCompositeSubsystem* HoldoutCompositeSubsystem = UWorld::GetSubsystem<UHoldoutCompositeSubsystem>(GetWorld());
+	if (IsValid(HoldoutCompositeSubsystem))
+	{
+		if (bEnableHoldoutComposite)
+		{
+			// Note: re-registering the same component is safe.
+			HoldoutCompositeSubsystem->RegisterPrimitive(StaticMeshComponent);
+		}
+		else
+		{
+			// Note: destroyed components are also automatically removed by the system.
+			HoldoutCompositeSubsystem->UnregisterPrimitive(StaticMeshComponent);
+		}
+	}
+}
+
+bool AMediaPlate::IsHoldoutCompositeEnabled() const
+{
+	return bEnableHoldoutComposite;
 }
 
 UMaterialInterface* AMediaPlate::GetCurrentMaterial() const
@@ -155,7 +210,32 @@ UMaterialInterface* AMediaPlate::GetCurrentOverlayMaterial() const
 	return nullptr;
 }
 
+void AMediaPlate::ConditionallyEnableHoldoutComposite()
+{
+	if (bEnableHoldoutComposite)
+	{
+		SetHoldoutCompositeEnabled(true);
+	}
+}
+
 #if WITH_EDITOR
+
+void AMediaPlate::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, bEnableHoldoutComposite))
+	{
+		SetHoldoutCompositeEnabled(bEnableHoldoutComposite);
+	}
+}
+
+void AMediaPlate::OnStaticMeshChange()
+{
+	ApplyCurrentMaterial();
+
+	ConditionallyEnableHoldoutComposite();
+}
 
 void AMediaPlate::UseDefaultMaterial()
 {
@@ -369,7 +449,7 @@ void AMediaPlate::AddAssetUserData()
 	if (StaticMeshComponent != nullptr && !StaticMeshComponent->HasAssetUserDataOfClass(UMediaPlateAssetUserData::StaticClass()))
 	{
 		UMediaPlateAssetUserData* AssetUserData = NewObject<UMediaPlateAssetUserData>(GetTransientPackage());
-		AssetUserData->OnPostEditChangeOwner.BindUObject(this, &AMediaPlate::ApplyCurrentMaterial);
+		AssetUserData->OnPostEditChangeOwner.BindUObject(this, &AMediaPlate::OnStaticMeshChange);
 		StaticMeshComponent->AddAssetUserData(AssetUserData);
 	}
 }
@@ -382,7 +462,7 @@ void AMediaPlate::RemoveAssetUserData()
 	}
 }
 
-#endif
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE
 

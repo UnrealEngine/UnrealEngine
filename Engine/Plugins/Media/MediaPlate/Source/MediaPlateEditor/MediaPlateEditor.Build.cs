@@ -42,8 +42,7 @@ public class MediaPlateEditor : ModuleRules
 				"Sequencer",
 				"Slate",
 				"SlateCore",
-				"UnrealEd",
-				"HoldoutComposite"
+				"UnrealEd"
 			}
 		);
 	}

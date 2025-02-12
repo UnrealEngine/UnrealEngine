@@ -11,11 +11,6 @@ class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UMediaPlateComponent;
 
-namespace UE::MediaPlate::Private
-{
-	MEDIAPLATE_API void ApplyTranslucencyScreenPercentageCVar(int32 InBasis);
-}
-
 /**
  * MediaPlate is an actor that can play and show media in the world.
  */
@@ -25,6 +20,10 @@ class MEDIAPLATE_API AMediaPlate : public AActor
 	GENERATED_UCLASS_BODY()
 
 public:
+	//~ Begin UObject Interface.
+	virtual void PostLoad() override;
+	//~ End UObject Interface.
+
 	//~ Begin AActor Interface
 	virtual void PostActorCreated();
 	virtual void PostRegisterAllComponents() override;
@@ -38,9 +37,23 @@ public:
 	UPROPERTY(Category = MediaPlate, VisibleAnywhere, BlueprintReadOnly)
 	TObjectPtr<UStaticMeshComponent> StaticMeshComponent;
 
-#if WITH_EDITOR
+	/* Set the holdout composite state. */
+	UFUNCTION(BlueprintSetter)
+	void SetHoldoutCompositeEnabled(bool bInEnabled);
 
-	/*
+	/* Get the holdout composite state. */
+	UFUNCTION(BlueprintGetter)
+	bool IsHoldoutCompositeEnabled() const;
+
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+
+	/**
+	 * Callback upon static mesh component change (see UMediaPlateAssetUserData).
+	 */
+	void OnStaticMeshChange();
+
+	/**
 	 * Call this to change the static mesh to use the default media plate material and reset the overlay material.
 	 */
 	void UseDefaultMaterial();
@@ -76,6 +89,13 @@ public:
 	UMaterialInterface* GetCurrentOverlayMaterial() const;
 
 private:
+	/** If true, the mesh is rendered separately and composited after post-processing (see HoldoutComposite plugin). Using mip generation with this setting is also recommended if the cost is acceptable, given that the composite bypasses temporal anti-aliasing. */
+	UPROPERTY(EditAnywhere, BlueprintGetter = IsHoldoutCompositeEnabled, BlueprintSetter = SetHoldoutCompositeEnabled, Category = "Materials", meta = (AllowPrivateAccess = true))
+	bool bEnableHoldoutComposite = false;
+
+	/** Only enable registration with holdout composite subsytem if users have enabled holdout composite on the media plate.*/
+	void ConditionallyEnableHoldoutComposite();
+
 	/** Name for our media plate component. */
 	static FLazyName MediaPlateComponentName;
 	/** Name for the media texture parameter in the material. */
