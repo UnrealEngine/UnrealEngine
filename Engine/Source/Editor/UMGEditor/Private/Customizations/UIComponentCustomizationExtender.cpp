@@ -7,6 +7,7 @@
 #include "DetailWidgetRow.h"
 #include "Extensions/UIComponent.h"
 #include "Extensions/UIComponentUserWidgetExtension.h"
+#include "IDetailsView.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyHandle.h"
 #include "UIComponentUtils.h"
@@ -89,6 +90,23 @@ void FUIComponentCustomizationExtender::CustomizeDetails(IDetailLayoutBuilder& I
 					];				
 				ComponentCategory.HeaderContent(ComponentHeaderContent, true);				
 			}
+		}
+	}
+	else
+	{
+		TWeakPtr<IDetailsView> DetailsView = InDetailLayout.GetDetailsViewSharedPtr();
+		if (!UpdateQueuedForDetailsView.Contains(DetailsView))
+		{
+			TFunction<void()> UpdateDetailsPanel = [this, DetailsView]()
+				{
+					if (TSharedPtr<IDetailsView> PinnedDetailsView = DetailsView.Pin())
+					{
+						PinnedDetailsView->ForceRefresh();
+					}
+					UpdateQueuedForDetailsView.Remove(DetailsView);
+				};
+			InWidgetBlueprintEditor->AddPostDesignerLayoutAction(UpdateDetailsPanel);
+			UpdateQueuedForDetailsView.Add(DetailsView);
 		}
 	}
 }

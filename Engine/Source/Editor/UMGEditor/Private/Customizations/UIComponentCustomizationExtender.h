@@ -7,6 +7,7 @@
 #include "UObject/WeakObjectPtr.h"
 
 class SWidget;
+class IDetailsView;
 
 class FUIComponentCustomizationExtender : public IBlueprintWidgetCustomizationExtender
 {
@@ -18,5 +19,5 @@ private:
 	/** The selected widget in the details panel. */
 	TWeakObjectPtr<class UWidget> Widget;
 	TWeakPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor;
-
+	TArray<TWeakPtr<IDetailsView>> UpdateQueuedForDetailsView;
 };
