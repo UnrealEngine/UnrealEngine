@@ -1245,25 +1245,25 @@ FIoStatus FOnDemandIoStore::TickMountRequest(FMountRequest& MountRequest)
 					*Container->Name, *LexToString(ChunkId));
 
 				const uint32 RetryCount = 2;
-				TIoStatusOr<FIoBuffer> ContainerHeaderChunk = FHttpClient::Get(
+				TIoStatusOr<FMultiEndpointHttpClientResponse> Response = FMultiEndpointHttpClient::Get(
 					Private::GetChunkUrl(Args.HostGroup.PrimaryHost(), *Container, ChunkInfo.ChunkEntry(), ChunkUrlBuilder).ToView(),
-					RetryCount,
-					EHttpRedirects::Follow);
+					FMultiEndpointHttpClientConfig{.MaxRetryCount = RetryCount}
+					);
 
-				if (ContainerHeaderChunk.IsOk() == false)
+				if (Response.IsOk() == false)
 				{
-					return ContainerHeaderChunk.Status();
+					return Response.Status();
 				}
 
 				if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingEncryptionKey))
 				{
-					RequestedContainerHeaders.Add(Container->UniqueName(), ContainerHeaderChunk.ConsumeValueOrDie());
+					RequestedContainerHeaders.Add(Container->UniqueName(), Response.ConsumeValueOrDie().Body);
 					continue;
 				}
 
 				TIoStatusOr<FSharedContainerHeader> Header = Private::DeserializeContainerHeader(
 					ChunkInfo,
-					ContainerHeaderChunk.ValueOrDie().GetView());
+					Response.ConsumeValueOrDie().Body.GetView());
 
 				if (Header.IsOk() == false)
 				{

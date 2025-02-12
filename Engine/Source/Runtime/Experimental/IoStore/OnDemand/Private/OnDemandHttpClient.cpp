@@ -100,6 +100,7 @@ static void LogHttpResult(const TCHAR* Host, const TCHAR* Url, uint32 StatusCode
 	UE_LOG(LogIas, VeryVerbose, TEXT("http-%3u: %5" UINT64_FMT "ms %5" UINT64_FMT "KiB[%7" UINT64_FMT "] '%S' %s%s"), StatusCode, DurationMs, Size, Offset, Memo, Host, Url);
 };
 
+#if 0
 void FHttpClient::Get(FAnsiStringView Url, const FIoOffsetAndLength& Range, FGetCallback&& Callback)
 {
 	check(CurrentEndpoint != INDEX_NONE);
@@ -116,6 +117,7 @@ void FHttpClient::Get(FAnsiStringView Url, FGetCallback&& Callback)
 {
 	Get(Url, FIoOffsetAndLength(), MoveTemp(Callback));
 }
+#endif
 
 bool FHttpClient::Tick(int32 WaitTimeMs, uint32 MaxKiBPerSecond)
 {
@@ -412,6 +414,67 @@ FMultiEndpointHttpClient::FMultiEndpointHttpClient(const FMultiEndpointHttpClien
 TUniquePtr<FMultiEndpointHttpClient> FMultiEndpointHttpClient::Create(const FMultiEndpointHttpClientConfig& Config)
 {
 	return TUniquePtr<FMultiEndpointHttpClient>(new FMultiEndpointHttpClient(Config));
+}
+
+TIoStatusOr<FMultiEndpointHttpClientResponse> FMultiEndpointHttpClient::Get(FAnsiStringView Url, const FMultiEndpointHttpClientConfig& Config)
+{
+	using namespace UE::IoStore::HTTP;
+
+	FEventLoop::FRequestParams Params = FEventLoop::FRequestParams
+	{
+		.bAutoRedirect = Config.Redirects == EHttpRedirects::Follow
+	};
+
+	FEventLoop Loop;
+	FIoBuffer Body;
+	TStringBuilder<128> Reason;
+	uint32 StatusCode = 0;
+	const uint32 MaxAttempts = FMath::Min(Config.MaxRetryCount, 3u);
+
+	const uint64 StartTime = FPlatformTime::Cycles64();
+
+	for (uint32 Attempt = 0; Attempt <= MaxAttempts; ++Attempt)
+	{
+		Loop.Send(Loop.Request("GET", Url, &Params), [&Body, &Reason, &StatusCode](const FTicketStatus& Status)
+			{
+				if (Status.GetId() == FTicketStatus::EId::Response)
+				{
+					Status.GetResponse().SetDestination(&Body);
+					StatusCode = Status.GetResponse().GetStatusCode();
+					return;
+				}
+
+				if (Status.GetId() == FTicketStatus::EId::Error)
+				{
+					Reason << Status.GetError().Reason;
+				}
+			});
+
+		while (Loop.Tick(-1))
+		{
+			// Busy loop
+		}
+
+		if (StatusCode > 199 && StatusCode < 300)
+		{
+			FMultiEndpointHttpClientResponse Response
+			{
+				.Body = MoveTemp(Body),
+				.DurationMilliseconds = uint64(FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - StartTime)),
+				.StatusCode = StatusCode,
+				.RetryCount = Attempt,
+			};
+
+			return Response;
+		}
+	}
+
+	if (Reason.Len() == 0)
+	{
+		Reason << TEXT("StatusCode: ") << StatusCode;
+	}
+
+	return FIoStatus(EIoErrorCode::ReadError, Reason.ToView());
 }
 
 void FMultiEndpointHttpClient::Get(const FOnDemandHostGroup& Endpoint, FAnsiStringView RelativeUrl, FOnHttpResponse&& OnResponse)

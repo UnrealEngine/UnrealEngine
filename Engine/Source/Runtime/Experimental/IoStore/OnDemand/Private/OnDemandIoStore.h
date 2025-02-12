@@ -249,6 +249,7 @@ struct FOnDemandChunkInfo
 	inline TConstArrayView<FIoBlockHash>	BlockHashes() const;
 	FAnsiStringView							ChunksDirectory() const { return SharedContainer->ChunksDirectory; }
 	const FOnDemandChunkEntry&				ChunkEntry() const { return Entry; }
+	inline FOnDemandHostGroup				HostGroup() const;
 
 	bool									IsValid() const { return SharedContainer.IsValid(); }
 	operator								bool() const { return IsValid(); }
@@ -277,6 +278,11 @@ TConstArrayView<FIoBlockHash> FOnDemandChunkInfo::BlockHashes() const
 	return SharedContainer->BlockHashes.IsEmpty()
 		? TConstArrayView<FIoBlockHash>()
 		: TConstArrayView<FIoBlockHash>(SharedContainer->BlockHashes.GetData() + Entry.BlockOffset, Entry.BlockCount);
+}
+
+FOnDemandHostGroup FOnDemandChunkInfo::HostGroup() const
+{
+	return SharedContainer->HostGroup;
 }
 
 FOnDemandChunkInfo FOnDemandChunkInfo::Find(FSharedOnDemandContainer Container, const FIoChunkId& ChunkId)
