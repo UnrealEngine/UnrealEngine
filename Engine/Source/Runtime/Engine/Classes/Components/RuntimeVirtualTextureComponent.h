@@ -27,6 +27,14 @@ enum class ERuntimeVirtualTextureMaterialQuality : uint8
 	Epic = 3,
 };
 
+UENUM()
+enum class ERuntimeVirtualTextureUseStreamingMipsInEditorMode : uint8
+{
+	Never UMETA(ToolTip = "Never show the streaming low mips in the editor"),
+	PIEOnly UMETA(ToolTip = "Only show the streaming low mips when Play In Editor is active"),
+	Always UMETA(ToolTip = "Always show the streaming low mips in the editor"),
+};
+
 /** Component used to place a URuntimeVirtualTexture in the world. */
 UCLASS(Blueprintable, ClassGroup = Rendering, HideCategories = (Activation, Collision, Cooking, HLOD, Mobility, LOD, Navigation, Object, Physics), MinimalAPI)
 class URuntimeVirtualTextureComponent : public USceneComponent
@@ -116,9 +124,15 @@ protected:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = StreamingVirtualTexture, meta = (DisplayName = "Use Only Streaming Texture"))
 	bool bUseStreamingMipsOnly = false;
 
-	/** Use streaming low mips when rendering in editor. Set true to view and debug the baked streaming low mips. */
+	/** 
+	 * Use streaming low mips when rendering this runtime virtual texture in the editor. Allows to visualize the baked streaming low mips. 
+	 * r.VT.RVT.StreamingMips.UseInEditor can also be used to allow this across all RVT components (for debugging purposes)
+	*/
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = StreamingVirtualTexture, meta = (DisplayName = "View in Editor"))
-	bool bUseStreamingMipsInEditor = false;
+	ERuntimeVirtualTextureUseStreamingMipsInEditorMode UseStreamingMipsInEditorMode = ERuntimeVirtualTextureUseStreamingMipsInEditorMode::Never;
+
+	UPROPERTY()
+	bool bUseStreamingMipsInEditor_DEPRECATED = false;
 
 #if WITH_EDITOR
 	/** Delegate handle for our function called on PIE end. */
@@ -229,6 +243,7 @@ protected:
 	//~ Begin UObject Interface
 	ENGINE_API virtual void BeginDestroy() override;
 	ENGINE_API virtual bool IsReadyForFinishDestroy() override;
+	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITOR
 	ENGINE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif

@@ -16,6 +16,7 @@
 #include "SceneInterface.h"
 #include "SceneUtils.h"
 #include "UnrealEngine.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 #include "VT/RuntimeVirtualTexture.h"
@@ -94,6 +95,20 @@ bool URuntimeVirtualTextureComponent::IsActiveInWorld() const
 		&& ((World->WorldType == EWorldType::Game) 
 			|| (World->WorldType == EWorldType::Editor) 
 			|| (World->WorldType == EWorldType::PIE)));
+}
+
+void URuntimeVirtualTextureComponent::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
+	Super::Serialize(Ar);
+
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AddedRuntimeVirtualTextureUseStreamingMipsInEditorMode)
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		UseStreamingMipsInEditorMode = bUseStreamingMipsInEditor_DEPRECATED ? ERuntimeVirtualTextureUseStreamingMipsInEditorMode::Always : ERuntimeVirtualTextureUseStreamingMipsInEditorMode::Never;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 }
 
 #if WITH_EDITOR
@@ -306,9 +321,18 @@ bool URuntimeVirtualTextureComponent::IsStreamingLowMips(EShadingPath ShadingPat
 	if (GIsEditor)
 	{
 		const int32 ShowStreamingMipsInEditor = CVarVTStreamingMipsShowInEditor.GetValueOnAnyThread();
-		if (ShowStreamingMipsInEditor == 0 || (ShowStreamingMipsInEditor == 1 && !bUseStreamingMipsInEditor))
+		if (ShowStreamingMipsInEditor == 0)
 		{
 			return false;
+		}
+		else if (ShowStreamingMipsInEditor == 1)
+		{
+			UWorld* World = GetWorld();
+			if ((UseStreamingMipsInEditorMode == ERuntimeVirtualTextureUseStreamingMipsInEditorMode::Never)
+				|| ((UseStreamingMipsInEditorMode == ERuntimeVirtualTextureUseStreamingMipsInEditorMode::PIEOnly) && ((World == nullptr) || !World->IsPlayInEditor())))
+			{
+				return false;
+			}
 		}
 	}
 #endif
@@ -517,7 +541,7 @@ void URuntimeVirtualTextureComponent::InitializeStreamingTexture(EShadingPath Sh
 bool URuntimeVirtualTextureComponent::CanEditChange(const FProperty* InProperty) const
 {
 	bool bCanEdit = Super::CanEditChange(InProperty);
-	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(URuntimeVirtualTextureComponent, bUseStreamingMipsInEditor) || 
+	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(URuntimeVirtualTextureComponent, UseStreamingMipsInEditorMode) ||
 		InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(URuntimeVirtualTextureComponent, bUseStreamingMipsOnly))
 	{
 		bCanEdit &= GetVirtualTexture() != nullptr && GetStreamingTexture() != nullptr;

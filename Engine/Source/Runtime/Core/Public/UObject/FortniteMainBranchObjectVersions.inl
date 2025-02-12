@@ -577,5 +577,8 @@ FORTNITE_MAIN_VERSION(PCGInlineConstantDefaultValues, 187)
 // Add MaterialSubstrateSubsurfaceType type to UMaterialExpressionSubstrateSlabBSDF for replacing bUseSSSDifffusion
 FORTNITE_MAIN_VERSION(AddMaterialSubstrateSubsurfaceType, 188)
 
+// Added option to visualize runtime virtual textures' streamed mips only in PIE 
+FORTNITE_MAIN_VERSION(AddedRuntimeVirtualTextureUseStreamingMipsInEditorMode, 189)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION
