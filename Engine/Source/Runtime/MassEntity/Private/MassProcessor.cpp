@@ -116,7 +116,8 @@ public:
 
 	static ENamedThreads::Type GetDesiredThread()
 	{
-		return ENamedThreads::GameThread;
+		// Use a high priority task so processor chains that touch the game thread will take priority over normal ticks
+		return ENamedThreads::SetTaskPriority(ENamedThreads::GameThread, ENamedThreads::HighTaskPriority);
 	}
 };
 
