@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HAL/PlatformMisc.h"
+#include "HAL/IConsoleManager.h"
 #include "Iris/IrisConfig.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/CommandLine.h"
@@ -56,6 +57,11 @@ GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
 #endif
 
 	UE::Net::SetUseIrisReplication(true);
+
+	if (IConsoleVariable* PushModelCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Net.IsPushModelEnabled")))
+	{
+		PushModelCVar->Set(true);
+	}
 
 	{
 		// Find the engine directory before InitAll() enables the platform file stub. Prevents warnings.
