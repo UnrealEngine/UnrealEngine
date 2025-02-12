@@ -351,7 +351,7 @@ FText FTimeWarpTrackEditor::GetDisplayName() const
 	return LOCTEXT("TimeWarpTrackEditor_DisplayName", "Time Warp");
 }
 
-void FTimeWarpTrackEditor::BuildAddTrackMenu(FMenuBuilder& MenuBuilder)
+void FTimeWarpTrackEditor::BuildPinnedAddTrackMenu(FMenuBuilder& MenuBuilder)
 {
 	UMovieScene* FocusedMovieScene = GetFocusedMovieScene();
 	if (FocusedMovieScene == nullptr)

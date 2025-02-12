@@ -9326,22 +9326,6 @@ void FSequencer::AddFolder()
 	NotifyMovieSceneDataChanged( EMovieSceneDataChangeType::MovieSceneStructureItemAdded );
 }
 
-void FSequencer::AddTimeWarp()
-{
-	const TSharedPtr<ISequencerTrackEditor>* const TimeWarpEditorPtr = TrackEditors.FindByPredicate(
-	[](const TSharedPtr<ISequencerTrackEditor>& InTrackEditor)
-	{
-		return InTrackEditor->GetDisplayName().ToString().Equals(TEXT("Time Warp"));
-	});
-	if (TimeWarpEditorPtr)
-	{
-		if (const TSharedPtr<FTimeWarpTrackEditor> TimeWarpEditor = StaticCastSharedPtr<FTimeWarpTrackEditor>(*TimeWarpEditorPtr))
-		{
-			TimeWarpEditor->HandleAddTimeWarpTrack(UMovieSceneTimeWarpGetter::StaticClass());
-		}
-	}
-}
-
 void FixSortingOrders(UMovieSceneTrack* InTrack, const TArray<UMovieSceneTrack*>& Tracks)
 {
 	// Fix the sorting orders if InTrack is going to conflict with any of the given Tracks (ie. same class and same name)
@@ -12039,34 +12023,33 @@ void FSequencer::BuildAddTrackMenu(class FMenuBuilder& MenuBuilder)
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("ContentBrowser.AssetTreeFolderOpen")),
 		FUIAction(FExecuteAction::CreateRaw(this, &FSequencer::AddFolder)));
 
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("TimeWarp", "Add Time Warp Track"),
-		LOCTEXT("TimeWarpToolTip", "Adds a new time warp track."),
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.Tracks.TimeWarp")),
-		FUIAction(FExecuteAction::CreateRaw(this, &FSequencer::AddTimeWarp)));
+	TArray<TSharedPtr<ISequencerTrackEditor>> SortedAndFilteredTrackEditors = TrackEditors;
 
-	MenuBuilder.AddMenuSeparator(NAME_None);
-
-	TArray<TSharedPtr<ISequencerTrackEditor>> SortedTrackEditors = TrackEditors;
-
-	// UX design calls for some tracks to be forced to the top of the list
-	const TArray<FString> TrackEditorsToIgnore = { TEXT("Time Warp") };
-	SortedTrackEditors.RemoveAll([&TrackEditorsToIgnore](const TSharedPtr<ISequencerTrackEditor>& InTrackEditor)
+	// Filter unsupported
+	for (int32 Index = SortedAndFilteredTrackEditors.Num()-1; Index >= 0; --Index)
+	{
+		if (!SortedAndFilteredTrackEditors[Index]->SupportsSequence(GetFocusedMovieSceneSequence()))
 		{
-			return TrackEditorsToIgnore.Contains(InTrackEditor->GetDisplayName().ToString());
-		});
+			SortedAndFilteredTrackEditors.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+		}
+	}
 
-	SortedTrackEditors.Sort([](const TSharedPtr<ISequencerTrackEditor>& InA, const TSharedPtr<ISequencerTrackEditor>& InB)
+	// Sort by name
+	SortedAndFilteredTrackEditors.Sort([](const TSharedPtr<ISequencerTrackEditor>& InA, const TSharedPtr<ISequencerTrackEditor>& InB)
 		{
 			return InA->GetDisplayName().CompareTo(InB->GetDisplayName()) < 0;
 		});
 
-	for (const TSharedPtr<ISequencerTrackEditor>& TrackEditor : SortedTrackEditors)
+	for (TSharedPtr<ISequencerTrackEditor> TrackEditor : SortedAndFilteredTrackEditors)
 	{
-		if (TrackEditor->SupportsSequence(GetFocusedMovieSceneSequence()))
-		{
-			TrackEditor->BuildAddTrackMenu(MenuBuilder);
-		}
+		TrackEditor->BuildPinnedAddTrackMenu(MenuBuilder);
+	}
+
+	MenuBuilder.AddMenuSeparator(NAME_None);
+
+	for (const TSharedPtr<ISequencerTrackEditor>& TrackEditor : SortedAndFilteredTrackEditors)
+	{
+		TrackEditor->BuildAddTrackMenu(MenuBuilder);
 	}
 }
 

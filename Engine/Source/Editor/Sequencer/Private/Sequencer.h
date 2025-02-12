@@ -1100,9 +1100,6 @@ public:
 	/** Handles adding a new folder to the outliner tree. */
 	void AddFolder();
 
-	/** Adds a time warp track to the outliner tree. */
-	void AddTimeWarp();
-
 private:
 
 	/** Updates viewport clients' actor locks if they relate to sequencer cameras */

@@ -129,6 +129,13 @@ public:
 	virtual void BindCommands(TSharedRef<FUICommandList> SequencerCommandBindings) = 0;
 
 	/**
+	 * Builds up the sequencer's "Add Track" menu. for menu items pinned to the top
+	 *
+	 * @param MenuBuilder The menu builder to change.
+	 */
+	virtual void BuildPinnedAddTrackMenu(FMenuBuilder& MenuBuilder) = 0;
+
+	/**
 	 * Builds up the sequencer's "Add Track" menu.
 	 *
 	 * @param MenuBuilder The menu builder to change.

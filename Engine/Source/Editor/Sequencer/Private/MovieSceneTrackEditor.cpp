@@ -218,6 +218,10 @@ void FMovieSceneTrackEditor::BindCommands(TSharedRef<FUICommandList> SequencerCo
 { 
 }
 
+void FMovieSceneTrackEditor::BuildPinnedAddTrackMenu(FMenuBuilder& MenuBuilder)
+{
+}
+
 void FMovieSceneTrackEditor::BuildAddTrackMenu(FMenuBuilder& MenuBuilder) 
 { 
 }
