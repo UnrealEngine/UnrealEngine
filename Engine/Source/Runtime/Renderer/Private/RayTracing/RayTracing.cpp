@@ -1829,7 +1829,17 @@ namespace RayTracing
 
 		// Scene init task can run only when all pre-init tasks are complete (including culling tasks that are spawned while adding instances)
 		View.RayTracingSceneInitTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
-			[&View, &RayTracingScene, &RayTracingSBT]()
+			[&RayTracingScene]()
+			{
+				FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
+
+				TRACE_CPUPROFILER_EVENT_SCOPE(RayTracingSceneInitTask);
+				RayTracingScene.BuildInitializationData();
+			}, AddInstancesTask);
+
+		// Finalizing VisibleRayTracingShaderBindings can run only when all pre-init tasks are complete (including culling tasks that are spawned while adding instances)
+		View.VisibleRayTracingShaderBindingsFinalizeTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
+			[&View, &RayTracingSBT]()
 			{
 				FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
 
@@ -1854,9 +1864,6 @@ namespace RayTracing
 
 				// reset static allocation lock again now that the final array of dirty shader bindings is build
 				RayTracingSBT.ResetStaticAllocationLock();
-
-				TRACE_CPUPROFILER_EVENT_SCOPE(RayTracingSceneInitTask);
-				RayTracingScene.BuildInitializationData();
 			}, AddInstancesTask);
 
 		// wait for this task here, although it could be done later in the frame

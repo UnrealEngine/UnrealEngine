@@ -1296,6 +1296,7 @@ public:
 	FRayTracingCullingParameters RayTracingCullingParameters;
 
 	UE::Tasks::FTask RayTracingSceneInitTask; // Task to asynchronously call RayTracingScene.BuildInitializationData()
+	UE::Tasks::FTask VisibleRayTracingShaderBindingsFinalizeTask;
 
 	TArray<UE::Tasks::FTask> AddRayTracingMeshBatchTaskList;
 	TArray<FRayTracingShaderBindingDataOneFrameArray*, SceneRenderingAllocator> DynamicRayTracingShaderBindingsPerTask;
