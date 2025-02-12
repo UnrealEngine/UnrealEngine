@@ -107,7 +107,7 @@ FText UK2Node_MakeStateTreeReference::GetTooltipText() const
 		{
 			FFormatNamedArguments Args;
 			Args.Add(TEXT("StructName"), FStateTreeReference::StaticStruct()->GetDisplayNameText());
-			return FText::Format(LOCTEXT("MakeNodeTitle", "Adds a node that create a  {StructName} from its members"), Args);
+			return FText::Format(LOCTEXT("MakeNodeTooltip", "Adds a node that create a  {StructName} from its members"), Args);
 		};
 	static FText LocalCachedTooltip = MakeNodeTooltip();
 	return LocalCachedTooltip;

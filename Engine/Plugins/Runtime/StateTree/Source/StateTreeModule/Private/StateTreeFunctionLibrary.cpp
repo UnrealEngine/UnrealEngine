@@ -50,7 +50,7 @@ DEFINE_FUNCTION(UStateTreeFunctionLibrary::execK2_SetParametersProperty)
 	{
 		FBlueprintExceptionInfo ExceptionInfo(
 			EBlueprintExceptionType::AbortExecution,
-			LOCTEXT("GetParametersProperty_InvalidValueWarning", "Failed to resolve the Value for SetParametersProperty")
+			LOCTEXT("SetParametersProperty_InvalidValueWarning", "Failed to resolve the Value for SetParametersProperty")
 		);
 
 		FBlueprintCoreDelegates::ThrowScriptException(P_THIS, Stack, ExceptionInfo);
