@@ -1914,7 +1914,7 @@ namespace EpicGames.Serialization
 					}
 					break;
 				default:
-					throw new NotImplementedException($"Unhandled type in cb-json converter");
+					throw new NotImplementedException($"Unhandled type '{field.GetType().ToString()}' in cb-json converter");
 			}
 		}
 	}
