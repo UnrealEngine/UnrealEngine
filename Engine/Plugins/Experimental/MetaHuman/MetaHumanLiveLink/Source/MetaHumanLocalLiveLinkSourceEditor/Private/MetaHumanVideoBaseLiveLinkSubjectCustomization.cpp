@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetaHumanVideoBaseLiveLinkSubjectCust.h"
+#include "MetaHumanVideoBaseLiveLinkSubjectCustomization.h"
 #include "MetaHumanVideoBaseLiveLinkSubjectSettings.h"
 #include "MetaHumanVideoBaseLiveLinkSubjectMonitorWidget.h"
 

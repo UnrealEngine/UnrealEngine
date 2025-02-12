@@ -3,11 +3,11 @@
 #include "MetaHumanVideoLiveLinkSourceSettings.h"
 #include "MetaHumanVideoLiveLinkSourceCustomization.h"
 #include "MetaHumanVideoBaseLiveLinkSubjectSettings.h"
-#include "MetaHumanVideoBaseLiveLinkSubjectCust.h"
+#include "MetaHumanVideoBaseLiveLinkSubjectCustomization.h"
 #include "MetaHumanAudioLiveLinkSourceSettings.h"
 #include "MetaHumanAudioLiveLinkSourceCustomization.h"
 #include "MetaHumanAudioBaseLiveLinkSubjectSettings.h"
-#include "MetaHumanAudioBaseLiveLinkSubjectCust.h"
+#include "MetaHumanAudioBaseLiveLinkSubjectCustomization.h"
 
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
@@ -43,9 +43,6 @@ void FMetaHumanLocalLiveLinkSourceEditorModule::StartupModule()
 
 	PropertyEditorModule.RegisterCustomClassLayout(UMetaHumanAudioBaseLiveLinkSubjectSettings::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanAudioBaseLiveLinkSubjectCustomization::MakeInstance));
 	ClassesToUnregisterOnShutdown.Add(UMetaHumanAudioBaseLiveLinkSubjectSettings::StaticClass()->GetFName());
-
-	PropertyEditorModule.RegisterCustomClassLayout(UMetaHumanLocalLiveLinkSourceSettings::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanLocalLiveLinkSourceCustomization::MakeInstance));
-	ClassesToUnregisterOnShutdown.Add(UMetaHumanLocalLiveLinkSourceSettings::StaticClass()->GetFName());
 
 	PropertyEditorModule.RegisterCustomClassLayout(UMetaHumanLocalLiveLinkSubjectSettings::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanLocalLiveLinkSubjectCustomization::MakeInstance));
 	ClassesToUnregisterOnShutdown.Add(UMetaHumanLocalLiveLinkSubjectSettings::StaticClass()->GetFName());

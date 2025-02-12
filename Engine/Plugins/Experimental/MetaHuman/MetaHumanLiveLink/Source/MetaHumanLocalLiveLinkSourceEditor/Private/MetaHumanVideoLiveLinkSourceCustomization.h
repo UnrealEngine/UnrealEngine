@@ -2,11 +2,11 @@
 
 #pragma once
 
-#include "MetaHumanLocalLiveLinkSourceCustomization.h"
+#include "IDetailCustomization.h"
 
 
 
-class FMetaHumanVideoLiveLinkSourceCustomization : public FMetaHumanLocalLiveLinkSourceCustomization
+class FMetaHumanVideoLiveLinkSourceCustomization : public IDetailCustomization
 {
 public:
 
