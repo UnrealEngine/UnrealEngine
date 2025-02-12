@@ -88,6 +88,7 @@ bool FPCGDensityFilterElement::ExecuteInternal(FPCGContext* Context) const
 		{
 			FilteredData->SetNumPoints(OriginalData->GetNumPoints());
 			FilteredData->AllocateProperties(OriginalData->GetAllocatedProperties());
+			OriginalData->CopyUnallocatedPropertiesTo(FilteredData);
 		};
 
 		auto AsyncProcessRangeFunc = [FilteredData, OriginalData, MinBound, MaxBound, bInvertFilter, bKeepZeroDensityPoints](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)

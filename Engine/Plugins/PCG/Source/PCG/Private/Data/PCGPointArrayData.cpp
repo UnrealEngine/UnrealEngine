@@ -224,6 +224,21 @@ void UPCGPointArrayData::MoveRange(int32 RangeStartIndex, int32 MoveToIndex, int
 	PointArray.MoveRange(RangeStartIndex, MoveToIndex, NumElements);
 }
 
+void UPCGPointArrayData::CopyUnallocatedPropertiesTo(UPCGBasePointData* OutPointData) const
+{
+	if (UPCGPointArrayData* OutPointArrayData = Cast<UPCGPointArrayData>(OutPointData); OutPointArrayData && !OutPointArrayData->HasSpatialDataParent())
+	{
+		GetProperty<FTransform>(EPCGPointNativeProperties::Transform)->CopyUnallocatedProperty(*OutPointArrayData->GetProperty<FTransform>(EPCGPointNativeProperties::Transform, /*bWithInheritance=*/false));
+		GetProperty<float>(EPCGPointNativeProperties::Density)->CopyUnallocatedProperty(*OutPointArrayData->GetProperty<float>(EPCGPointNativeProperties::Density, /*bWithInheritance=*/false));
+		GetProperty<FVector>(EPCGPointNativeProperties::BoundsMin)->CopyUnallocatedProperty(*OutPointArrayData->GetProperty<FVector>(EPCGPointNativeProperties::BoundsMin, /*bWithInheritance=*/false));
+		GetProperty<FVector>(EPCGPointNativeProperties::BoundsMax)->CopyUnallocatedProperty(*OutPointArrayData->GetProperty<FVector>(EPCGPointNativeProperties::BoundsMax, /*bWithInheritance=*/false));
+		GetProperty<FVector4>(EPCGPointNativeProperties::Color)->CopyUnallocatedProperty(*OutPointArrayData->GetProperty<FVector4>(EPCGPointNativeProperties::Color, /*bWithInheritance=*/false));
+		GetProperty<float>(EPCGPointNativeProperties::Steepness)->CopyUnallocatedProperty(*OutPointArrayData->GetProperty<float>(EPCGPointNativeProperties::Steepness, /*bWithInheritance=*/false));
+		GetProperty<int32>(EPCGPointNativeProperties::Seed)->CopyUnallocatedProperty(*OutPointArrayData->GetProperty<int32>(EPCGPointNativeProperties::Seed, /*bWithInheritance=*/false));
+		GetProperty<int64>(EPCGPointNativeProperties::MetadataEntry)->CopyUnallocatedProperty(*OutPointArrayData->GetProperty<int64>(EPCGPointNativeProperties::MetadataEntry, /*bWithInheritance=*/false));
+	}
+}
+
 TPCGValueRange<FTransform> UPCGPointArrayData::GetTransformValueRange(bool bAllocate)
 { 
 	FlattenPropertiesIfNeeded(EPCGPointNativeProperties::Transform);

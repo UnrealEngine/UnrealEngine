@@ -114,6 +114,7 @@ bool FPCGSelectPointsElement::ExecuteInternal(FPCGContext* Context) const
 			{
 				SampledData->SetNumPoints(OriginalData->GetNumPoints());
 				SampledData->AllocateProperties(OriginalData->GetAllocatedProperties());
+				OriginalData->CopyUnallocatedPropertiesTo(SampledData);
 			};
 
 			auto AsyncProcessRangeFunc = [SampledData, OriginalData, Seed, Ratio, bKeepZeroDensityPoints](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)

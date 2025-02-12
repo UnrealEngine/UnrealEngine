@@ -211,10 +211,8 @@ bool FPCGCreatePointsGridElement::ExecuteInternal(FPCGContext* Context) const
 	const int32 NumIterations = static_cast<int32>(NumIterations64);
 		
 	UPCGBasePointData* PtData = nullptr;
-	TPCGValueRange<FTransform> TransformRange;
-	TPCGValueRange<int32> SeedRange;
 
-	auto InitFunc = [Context, Settings, CellSize, NumIterations, &PtData, &TransformRange, &SeedRange]()
+	auto InitFunc = [Context, Settings, CellSize, NumIterations, &PtData]()
 	{ 
 		PtData = FPCGContext::NewPointData_AnyThread(Context);
 		
@@ -229,12 +227,14 @@ bool FPCGCreatePointsGridElement::ExecuteInternal(FPCGContext* Context) const
 			PtData->SetExtents(CellSize * 0.5);
 		}
 						
-		TransformRange = PtData->GetTransformValueRange();
-		SeedRange = PtData->GetSeedValueRange();
+		PtData->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Seed);
 	};
 
-	auto ProcessFunc = [Settings, CullingShape, &PointCountX, &PointCountY, &PointOffsetX, &PointOffsetY, &PointOffsetZ, &CellSize, &GridExtents, &LocalTransform, &TransformRange, &SeedRange](int32 StartIndex, int32 StartWriteIndex, int32 Count)
+	auto ProcessFunc = [Settings, CullingShape, &PointCountX, &PointCountY, &PointOffsetX, &PointOffsetY, &PointOffsetZ, &CellSize, &GridExtents, &LocalTransform, &PtData](int32 StartIndex, int32 StartWriteIndex, int32 Count)
 	{
+		TPCGValueRange<FTransform> TransformRange = PtData->GetTransformValueRange(/*bAllocate=*/false);
+		TPCGValueRange<int32> SeedRange = PtData->GetSeedValueRange(/*bAllocate=*/false);
+
 		ensure(TransformRange.Num() == SeedRange.Num() && (StartWriteIndex + Count) <= TransformRange.Num());
 
 		int32 NumWritten = 0;

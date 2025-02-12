@@ -211,6 +211,14 @@ public:
 		}
 	}
 
+	FORCEINLINE void CopyUnallocatedProperty(FPCGPointArrayProperty<T>& OutProperty) const
+	{
+		if (!IsAllocated() && !OutProperty.IsAllocated())
+		{
+			OutProperty.Value = Value;
+		}
+	}
+
 private:
 	// Array containing values if allocated
 	TArray<T> Values;

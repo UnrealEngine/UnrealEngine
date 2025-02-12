@@ -233,13 +233,11 @@ bool FPCGTransformPointsElement::ExecuteInternal(FPCGContext* Context) const
 			return NumWritten;
 		};
 				
-		FPCGAsync::AsyncProcessingRangeEx(
+		FPCGAsync::AsyncProcessingOneToOneRangeEx(
 			&Context->AsyncState,
 			PointData->GetNumPoints(),
 			/*InitializeFunc=*/[](){},
 			ProcessRangeFunc,
-			/*MoveRangeFunc=*/[](int32 ReadIndex, int32 WriteIndex, int32 Count) {}, // This is a one to one element so no point get discarded, so empty lambda
-			/*FinalizeFunc=*/[](int32) {}, // Not useful here, so empty lambda
 			/*bTimeSliceEnabled=*/false);
 				
 		if (TargetAttribute)

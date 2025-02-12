@@ -130,13 +130,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return Count;
 		};
 
-		return FPCGAsync::AsyncProcessingRangeEx(
+		return FPCGAsync::AsyncProcessingOneToOneRangeEx(
 			&Context->AsyncState,
 			IterState.NumPoints,
 			/*InitializeFunc=*/[] {}, // Not useful for this context, since its preferred to initialize in PrepareDataInternal, so empty lambda
 			std::move(ProcessRangeFunc),
-			/*MoveRangeFunc=*/[](int32 ReadIndex, int32 WriteIndex, int32 Count) {}, // This is a one to one element so no point get discarded, so empty lambda
-			/*FinalizeFunc=*/[](int32) {}, // Not useful here, so empty lambda
 			Context->TimeSliceIsEnabled(),
 			PointsPerChunk);
 	}
