@@ -437,7 +437,7 @@ TUniformBuffer<FPrimitiveUniformShaderParameters>* FNiagaraSceneProxy::GetCustom
 				.UseVolumetricLightmap(bHasPrecomputedVolumetricLightmap)
 				.UseSingleSampleShadowFromStationaryLights(UseSingleSampleShadowFromStationaryLights())
 				.HasPixelAnimation(AnyMaterialHasPixelAnimation())
-				.IsFirstPerson(bIsFirstPerson);
+				.IsFirstPerson(IsFirstPerson());
 		if ( InstanceBounds.IsValid )
 		{
 			UBBuilder.InstanceLocalBounds(InstanceBounds);

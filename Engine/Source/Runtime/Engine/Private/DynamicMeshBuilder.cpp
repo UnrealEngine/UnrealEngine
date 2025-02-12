@@ -883,6 +883,7 @@ void FDynamicMeshBuilder::GetMesh(
 					.LocalBounds(FBoxSphereBounds(EForceInit::ForceInit))
 					.ReceivesDecals(Settings.bReceivesDecals)
 					.OutputVelocity(true)
+					.IsFirstPerson(Settings.bIsFirstPerson)
 				.Build();
 
 			

@@ -411,6 +411,7 @@ void FPaperRenderSceneProxy::GetNewBatchMeshes(const FSceneView* View, int32 Vie
 
 				Settings.CastShadow = bCastShadow;
 				Settings.bDisableBackfaceCulling = bDrawTwoSided;
+				Settings.bIsFirstPerson = IsFirstPerson();
 
 				FDynamicMeshDrawOffset DrawOffset;
 				DrawOffset.FirstIndex = Batch.VertexOffset;

@@ -492,6 +492,7 @@ void FParticleSystemSceneProxy::UpdateWorldSpacePrimitiveUniformBuffer(FRHIComma
 				.UseVolumetricLightmap(GetScene().HasPrecomputedVolumetricLightmap_RenderThread())
 				.CustomPrimitiveData(GetCustomPrimitiveData())
 				.HasPixelAnimation(AnyMaterialHasPixelAnimation())
+				.IsFirstPerson(IsFirstPerson())
 			.Build()
 		);
 	}

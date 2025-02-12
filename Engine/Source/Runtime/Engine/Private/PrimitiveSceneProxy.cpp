@@ -903,7 +903,7 @@ void FPrimitiveSceneProxy::BuildUniformShaderParameters(FPrimitiveUniformShaderP
 			.RayTracingFarField(IsRayTracingFarField())
 			.RayTracingHasGroupId(GetRayTracingGroupId() != FPrimitiveSceneProxy::InvalidRayTracingGroupId)
 			.MeshPaintTextureDescriptor(GetMeshPaintTextureDescriptor())
-			.IsFirstPerson(bIsFirstPerson);
+			.IsFirstPerson(IsFirstPerson());
 
 	if (PrimitiveSceneInfo != nullptr)
 	{

@@ -404,6 +404,7 @@ public:
 							Settings.bDisableBackfaceCulling = false;
 							Settings.bReceivesDecals = true;
 							Settings.bUseSelectionOutline = true;
+							Settings.bIsFirstPerson = IsFirstPerson();
 							MeshBuilder.GetMesh(ViewportLocalToWorld, PreviousLocalToWorld, ParentMaterialProxy, SDPG_World, Settings, nullptr, ViewIndex, Collector, FHitProxyId());
 						}
 					}
@@ -486,6 +487,7 @@ public:
 							Settings.bDisableBackfaceCulling = false;
 							Settings.bReceivesDecals = true;
 							Settings.bUseSelectionOutline = true;
+							Settings.bIsFirstPerson = IsFirstPerson();
 							MeshBuilder.GetMesh(ViewportLocalToWorld, PreviousLocalToWorld, ParentMaterialProxy, SDPG_World, Settings, nullptr, ViewIndex, Collector, FHitProxyId());
 						}
 					}
