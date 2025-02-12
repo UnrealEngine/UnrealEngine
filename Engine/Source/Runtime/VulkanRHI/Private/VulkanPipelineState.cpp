@@ -267,7 +267,10 @@ void FVulkanComputePipelineDescriptorState::UpdateBindlessDescriptors(FVulkanCom
 		check(WriteDescriptorSet.dstArrayElement == 0);
 		check(WriteDescriptorSet.descriptorCount == 1);
 		check(WriteDescriptorSet.descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
-		checkSlow(WriteDescriptorSet.pBufferInfo);
+		checkf(WriteDescriptorSet.pBufferInfo && WriteDescriptorSet.pBufferInfo->buffer, 
+			TEXT("Missing uniform buffer binding for [%s] at index [%d] of shader [%s]."),
+			*ComputePipeline->GetComputeShader()->GetUniformBufferName(UBIndex), UBIndex,
+			ComputePipeline->GetComputeShader()->GetShaderName());
 
 		VkBufferDeviceAddressInfo BufferInfo;
 		ZeroVulkanStruct(BufferInfo, VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO);
