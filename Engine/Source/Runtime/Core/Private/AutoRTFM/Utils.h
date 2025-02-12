@@ -77,6 +77,19 @@ FString GetFunctionDescription(TReturnType (*FunctionPtr)(TParameterTypes...))
 		AutoRTFM::DoAssert(Lambda); \
 	}
 
+// Same funkiness as ASSERT, except that it doesn't cause a fatal error.
+// TODO: Maybe upgrade the Display -> Warning?
+#define EXPECT(exp) \
+	if (UNLIKELY(!(exp))) \
+	{ \
+		auto Lambda = [] \
+		{ \
+			FDebug::DumpStackTraceToLog(TEXT("AutoRTFM expect backtrace"), ELogVerbosity::Display); \
+			UE_LOG(LogAutoRTFM, Display, TEXT("AutoRTFM expect %s!"), TEXT(#exp)); \
+		}; \
+		AutoRTFM::DoAssert(Lambda); \
+	}
+
 #if defined(__has_feature)
 #if __has_feature(address_sanitizer)
 #define AUTORTFM_NO_ASAN [[clang::no_sanitize("address")]]

@@ -539,7 +539,13 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 				// required be done before we attempt to re-execute.
 				PostAbortCallback();
 				PostAbortCallback.Reset();
-
+				
+				if (ForTheRuntime::GetInternalAbortAction() != ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort)
+				{
+					EXPECT(0 == NumAbortAndRetries);
+					NumAbortAndRetries += 1;
+				}
+				
 				ASSERT(Status == EContextStatus::InPostAbort);
 				Status = EContextStatus::OnTrack;
 
@@ -684,6 +690,7 @@ void FContext::Reset()
 	Status = EContextStatus::Idle;
 	StackLocalInitializerDepth = 0;
 	TaskPool.Reset();
+	NumAbortAndRetries = 0;
 }
 
 void FContext::Throw()
