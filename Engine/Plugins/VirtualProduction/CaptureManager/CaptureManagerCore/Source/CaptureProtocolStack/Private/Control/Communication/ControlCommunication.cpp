@@ -38,6 +38,8 @@ TProtocolResult<void> FControlCommunication::Start(const FString& InServerIp, co
 
 void FControlCommunication::Stop()
 {
+	Client.Stop();
+	
 	if (TSharedPtr<FCommunicationRunnable> CommunicationRunnable = Runnable.Pin(); CommunicationRunnable)
 	{
 		CommunicationRunnable->Stop();
@@ -48,7 +50,6 @@ void FControlCommunication::Stop()
 void FControlCommunication::CommunicationRunnableStopped()
 {
 	Runnable.Reset();
-	Client.Stop();
 	CommunicationStoppedHandler.ExecuteIfBound();
 }
 

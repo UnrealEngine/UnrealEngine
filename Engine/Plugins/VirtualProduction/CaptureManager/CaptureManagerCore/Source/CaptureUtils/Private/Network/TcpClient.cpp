@@ -86,7 +86,6 @@ TProtocolResult<void> FTcpClient::Stop()
 	{
 		TcpSocket->Shutdown(ESocketShutdownMode::ReadWrite);
 		TcpSocket->Close();
-		TcpSocket = nullptr;
 	}
 
 	bRunning = false;
