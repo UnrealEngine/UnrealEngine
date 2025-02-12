@@ -8,7 +8,7 @@
 #include "PCGCopyPointsDataInterface.generated.h"
 
 class FPCGCopyPointsDataInterfaceParameters;
-class UPCGCopyPointsKernel;
+class UPCGCopyPointsSettings;
 
 /** Data Interface to marshal Copy Points settings to the GPU. */
 UCLASS(ClassGroup = (Procedural))
@@ -27,47 +27,59 @@ public:
 };
 
 UCLASS()
-class UPCGCopyPointsDataProvider : public UComputeDataProvider
+class UPCGCopyPointsDataProvider : public UPCGComputeDataProvider
 {
 	GENERATED_BODY()
 
 public:
+	//~ Begin UPCGComputeDataProvider Interface
+	virtual bool PerformPreExecuteReadbacks_GameThread(UPCGDataBinding* InBinding) override;
+	virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) override;
+	//~ End UPCGComputeDataProvider Interface
+
 	//~ Begin UComputeDataProvider Interface
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	//~ End UComputeDataProvider Interface
 
+public:
 	UPROPERTY()
-	TObjectPtr<const UPCGCopyPointsKernel> ProducerKernel;
+	TObjectPtr<const UPCGComputeKernel> ProducerKernel;
+
+	UPROPERTY()
+	TArray<FUintVector2> SourceAndTargetDataIndices;
 };
 
 class FPCGCopyPointsDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	FPCGCopyPointsDataProviderProxy(uint32 InRotationInheritance, uint32 InApplyTargetRotationToPositions, uint32 InScaleInheritance, uint32 InApplyTargetScaleToPositions, uint32 InColorInheritance, uint32 InSeedInheritance, uint32 InAttributeInheritance, uint32 bInCopyEachSourceOnEveryTarget)
-		: RotationInheritance(InRotationInheritance)
-		, ApplyTargetRotationToPositions(InApplyTargetRotationToPositions)
-		, ScaleInheritance(InScaleInheritance)
-		, ApplyTargetScaleToPositions(InApplyTargetScaleToPositions)
-		, ColorInheritance(InColorInheritance)
-		, SeedInheritance(InSeedInheritance)
-		, AttributeInheritance(InAttributeInheritance)
-		, bCopyEachSourceOnEveryTarget(bInCopyEachSourceOnEveryTarget)
+	struct FCopyPointsData_RenderThread
+	{
+		uint32 RotationInheritance = 0;
+		uint32 ApplyTargetRotationToPositions = 0;
+		uint32 ScaleInheritance = 0;
+		uint32 ApplyTargetScaleToPositions = 0;
+		uint32 ColorInheritance = 0;
+		uint32 SeedInheritance = 0;
+		uint32 AttributeInheritance = 0;
+		uint32 bCopyEachSourceOnEveryTarget = 0;
+		TArray<FUintVector2> SourceAndTargetDataIndices;
+	};
+
+	FPCGCopyPointsDataProviderProxy(FCopyPointsData_RenderThread InData)
+		: Data(MoveTemp(InData))
 	{}
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;
+	void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData) override;
 	void GatherDispatchData(FDispatchData const& InDispatchData) override;
 	//~ End FComputeDataProviderRenderProxy Interface
 
 protected:
 	using FParameters = FPCGCopyPointsDataInterfaceParameters;
 
-	uint32 RotationInheritance = 0;
-	uint32 ApplyTargetRotationToPositions = 0;
-	uint32 ScaleInheritance = 0;
-	uint32 ApplyTargetScaleToPositions = 0;
-	uint32 ColorInheritance = 0;
-	uint32 SeedInheritance = 0;
-	uint32 AttributeInheritance = 0;
-	uint32 bCopyEachSourceOnEveryTarget = 0;
+	FCopyPointsData_RenderThread Data;
+
+	FRDGBufferRef SourceAndTargetDataIndicesBuffer = nullptr;
+	FRDGBufferSRVRef SourceAndTargetDataIndicesBufferSRV = nullptr;
 };

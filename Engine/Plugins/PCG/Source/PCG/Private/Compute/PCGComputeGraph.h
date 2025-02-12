@@ -98,6 +98,8 @@ public:
 	/** Bindings in compute graphs roughly map to a single API on a Data Interface, like GetNumData(). There can be multiple bindings per PCG edge. */
 	int32 GetBindingIndex(int32 InKernelIndex, FName InPinLabel, bool bInIsInput) const;
 
+	const FName* GetVirtualPinLabelFromBindingIndex(int32 InBindingIndex) const { return CPUDataBindingToVirtualPinLabel.Find(InBindingIndex); }
+
 	bool IsGraphValid(FPCGContext* InContext = nullptr, bool bQuiet = true) const;
 
 	void DebugLogDataDescriptions(const UPCGDataBinding* InBinding) const;

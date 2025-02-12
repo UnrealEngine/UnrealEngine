@@ -5,6 +5,7 @@
 #include "PCGContext.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
+#include "Elements/PCGCopyPointsAnalysisKernel.h"
 #include "Elements/PCGCopyPointsKernel.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Helpers/PCGAsync.h"
@@ -24,14 +25,25 @@ FText UPCGCopyPointsSettings::GetNodeTooltipText() const
 
 void UPCGCopyPointsSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
 {
-	UPCGCopyPointsKernel* Kernel = InOutContext.NewObject_AnyThread<UPCGCopyPointsKernel>(InObjectOuter);
-	Kernel->Initialize(this, bDumpDataDescriptions);
-	OutKernels.Add(Kernel);
+	UPCGCopyPointsKernel* CopyKernel = InOutContext.NewObject_AnyThread<UPCGCopyPointsKernel>(InObjectOuter);
+	CopyKernel->Initialize(this, bDumpDataDescriptions);
+	OutKernels.Add(CopyKernel);
 
-	// Connect node pins to kernel pins
-	OutEdges.Emplace(FPCGPinReference(PCGCopyPointsConstants::SourcePointsLabel), FPCGPinReference(Kernel, PCGCopyPointsConstants::SourcePointsLabel));
-	OutEdges.Emplace(FPCGPinReference(PCGCopyPointsConstants::TargetPointsLabel), FPCGPinReference(Kernel, PCGCopyPointsConstants::TargetPointsLabel));
-	OutEdges.Emplace(FPCGPinReference(Kernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(PCGPinConstants::DefaultOutputLabel));
+	OutEdges.Emplace(FPCGPinReference(PCGCopyPointsConstants::SourcePointsLabel), FPCGPinReference(CopyKernel, PCGCopyPointsConstants::SourcePointsLabel));
+	OutEdges.Emplace(FPCGPinReference(PCGCopyPointsConstants::TargetPointsLabel), FPCGPinReference(CopyKernel, PCGCopyPointsConstants::TargetPointsLabel));
+	OutEdges.Emplace(FPCGPinReference(CopyKernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(PCGPinConstants::DefaultOutputLabel));
+
+	if (bMatchBasedOnAttribute)
+	{
+		UPCGCopyPointsAnalysisKernel* AnalysisKernel = InOutContext.NewObject_AnyThread<UPCGCopyPointsAnalysisKernel>(InObjectOuter);
+		AnalysisKernel->Initialize(this, bDumpDataDescriptions);
+		OutKernels.Add(AnalysisKernel);
+
+		// Connect to node pins and the copy kernel.
+		OutEdges.Emplace(FPCGPinReference(PCGCopyPointsConstants::SourcePointsLabel), FPCGPinReference(AnalysisKernel, PCGCopyPointsConstants::SourcePointsLabel));
+		OutEdges.Emplace(FPCGPinReference(PCGCopyPointsConstants::TargetPointsLabel), FPCGPinReference(AnalysisKernel, PCGCopyPointsConstants::TargetPointsLabel));
+		OutEdges.Emplace(FPCGPinReference(AnalysisKernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(CopyKernel, PCGCopyPointsConstants::SelectedFlagsPinLabel));
+	}
 }
 #endif
 

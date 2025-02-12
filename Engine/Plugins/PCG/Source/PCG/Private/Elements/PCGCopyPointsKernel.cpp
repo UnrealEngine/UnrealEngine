@@ -4,10 +4,14 @@
 
 #include "PCGContext.h"
 #include "PCGModule.h"
+#include "PCGParamData.h"
 #include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGDataBinding.h"
 #include "Compute/DataInterfaces/Elements/PCGCopyPointsDataInterface.h"
+#include "Compute/Data/PCGProxyForGPUData.h"
+#include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Elements/PCGCopyPoints.h"
+#include "Elements/PCGCopyPointsKernelShared.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 
 #include "ShaderCompilerCore.h"
@@ -33,13 +37,26 @@ const UPCGSettings* UPCGCopyPointsKernel::GetSettings() const
 bool UPCGCopyPointsKernel::IsKernelValid(FPCGContext* InContext, bool bQuiet) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCopyPointsKernel::IsKernelValid);
+	const UPCGCopyPointsSettings* CopyPointSettings = Cast<UPCGCopyPointsSettings>(Settings);
 
-	if (!Super::IsKernelValid(InContext, bQuiet) || !ensure(Settings))
+	if (!Super::IsKernelValid(InContext, bQuiet) || !ensure(CopyPointSettings))
 	{
 		return false;
 	}
 
-	return ValidatePCGNode(InContext, bQuiet, Cast<UPCGSettings>(Settings));
+	if (!ValidatePCGNode(InContext, bQuiet, CopyPointSettings))
+	{
+		return false;
+	}
+
+	if (!InContext || !InContext->IsComputeContext())
+	{
+		return true;
+	}
+
+	const FPCGComputeGraphContext* Context = static_cast<FPCGComputeGraphContext*>(InContext);
+
+	return PCGCopyPointsKernel::IsKernelValid(this, CopyPointSettings, Context, bQuiet);
 }
 
 bool UPCGCopyPointsKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const
@@ -51,6 +68,64 @@ bool UPCGCopyPointsKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 	if (!ensure(InOutputPinLabel == PCGPinConstants::DefaultOutputLabel))
 	{
 		return false;
+	}
+
+	// A graph split was injected before this kernel. We expect to find selected flags
+	int NumSelected = INDEX_NONE;
+	TArray<bool> Selected;
+	
+	if (Settings->bMatchBasedOnAttribute)
+	{
+		int32 FirstAnalysisDataIndex = INDEX_NONE;
+
+		if (InBinding->Graph)
+		{
+			const int32 BindingIndex = InBinding->Graph->GetBindingIndex(KernelIndex, PCGCopyPointsConstants::SelectedFlagsPinLabel, /*bIsInput=*/true);
+			if (ensure(BindingIndex != INDEX_NONE))
+			{
+				if (const FName* VirtualLabel = InGraph->GetVirtualPinLabelFromBindingIndex(BindingIndex))
+				{
+					FirstAnalysisDataIndex = InBinding->InputDataCollection.TaggedData.IndexOfByPredicate([VirtualLabel](const FPCGTaggedData& InData)
+					{
+						return InData.Pin == *VirtualLabel;
+					});
+				}
+			}
+		}
+
+		if (FirstAnalysisDataIndex != INDEX_NONE)
+		{
+			const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(InBinding->InputDataCollection.TaggedData[FirstAnalysisDataIndex].Data);
+			const UPCGMetadata* AnalysisMetadata = AnalysisResultsData ? AnalysisResultsData->ConstMetadata() : nullptr;
+			const FPCGMetadataAttributeBase* AnalysisAttributeBase = AnalysisMetadata ? AnalysisMetadata->GetConstAttribute(PCGCopyPointsConstants::SelectedFlagAttributeName) : nullptr;
+
+			if (AnalysisAttributeBase && AnalysisAttributeBase->GetTypeId() == PCG::Private::MetadataTypes<bool>::Id)
+			{
+				const FPCGMetadataAttribute<bool>* AnalysisAttribute = static_cast<const FPCGMetadataAttribute<bool>*>(AnalysisAttributeBase);
+				const int32 NumElements = AnalysisMetadata->GetItemCountForChild();
+
+				Selected.SetNumUninitialized(NumElements);
+
+				NumSelected = 0;
+
+				for (int64 MetadataKey = 0; MetadataKey < NumElements; ++MetadataKey)
+				{
+					const bool bSelected = AnalysisAttribute->GetValue(MetadataKey);
+					Selected[MetadataKey] = bSelected;
+					NumSelected += bSelected ? 1 : 0;
+				}
+			}
+			else
+			{
+				UE_LOG(LogPCG, Warning, TEXT("No analysis data received by copy points kernel, no points will be copied."));
+				if (InBinding->InputDataCollection.TaggedData[FirstAnalysisDataIndex].Data->IsA<UPCGProxyForGPUData>())
+				{
+					UE_LOG(LogPCG, Error, TEXT("Data was not read back."));
+				}
+				OutDataDesc = {};
+				return true;
+			}
+		}
 	}
 
 	FPCGDataCollectionDesc SourcePinDesc;
@@ -68,6 +143,11 @@ bool UPCGCopyPointsKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 	{
 		for (int32 I = 0; I < NumIterations; ++I)
 		{
+			if (!Selected.IsEmpty() && !Selected[I])
+			{
+				continue;
+			}
+
 			const int32 SourceIndex = Settings->bCopyEachSourceOnEveryTarget ? (I / NumTargets) : FMath::Min(I, NumSources - 1);
 			const int32 TargetIndex = Settings->bCopyEachSourceOnEveryTarget ? (I % NumTargets) : FMath::Min(I, NumTargets - 1);
 
@@ -145,7 +225,17 @@ int UPCGCopyPointsKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) c
 FString UPCGCopyPointsKernel::GetCookedSource(const UPCGComputeGraph* InComputeGraph) const
 {
 	FString TemplateFile;
-	ensure(LoadShaderSourceFile(TEXT("/Plugin/PCG/Private/Elements/PCGCopyPoints.usf"), EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr));
+
+	// todo_pcg: Figure out how permutations work (GetPermutations/GatherPermutations) so we can unify the two shader files into one.
+	if (Settings && Settings->bMatchBasedOnAttribute)
+	{
+		ensure(LoadShaderSourceFile(TEXT("/Plugin/PCG/Private/Elements/PCGCopyPointsConditional.usf"), EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr));
+	}
+	else
+	{
+		ensure(LoadShaderSourceFile(TEXT("/Plugin/PCG/Private/Elements/PCGCopyPoints.usf"), EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr));
+	}
+
 	return TemplateFile;
 }
 
@@ -164,6 +254,12 @@ void UPCGCopyPointsKernel::GetInputPins(TArray<FPCGPinProperties>& OutPins) cons
 {
 	OutPins.Emplace(PCGCopyPointsConstants::SourcePointsLabel, EPCGDataType::Point);
 	OutPins.Emplace(PCGCopyPointsConstants::TargetPointsLabel, EPCGDataType::Point);
+
+	if (Settings->bMatchBasedOnAttribute)
+	{
+		// One bool flag per output data that signals if the output data should be computed or not.
+		OutPins.Emplace(PCGCopyPointsConstants::SelectedFlagsPinLabel, EPCGDataType::Param);
+	}
 }
 
 void UPCGCopyPointsKernel::GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const

@@ -155,6 +155,8 @@ public:
 
 	bool ContainsAttribute(FName InAttributeName) const;
 
+	bool ContainsAttribute(FName InAttributeName, EPCGKernelAttributeType InAttributeType) const;
+
 	void AddAttribute(FPCGKernelAttributeKey InAttribute, const UPCGDataBinding* InBinding, const TArray<int32>* InOptionalUniqueStringKeys = nullptr);
 
 public:

@@ -720,6 +720,14 @@ bool FPCGDataDesc::ContainsAttribute(FName InAttributeName) const
 	});
 }
 
+bool FPCGDataDesc::ContainsAttribute(FName InAttributeName, EPCGKernelAttributeType InAttributeType) const
+{
+	return AttributeDescs.ContainsByPredicate([InAttributeName, InAttributeType](const FPCGKernelAttributeDesc& AttributeDesc)
+	{
+		return AttributeDesc.Name == InAttributeName && AttributeDesc.Type == InAttributeType;
+	});
+}
+
 void FPCGDataDesc::AddAttribute(FPCGKernelAttributeKey InAttribute, const UPCGDataBinding* InBinding, const TArray<int32>* InOptionalUniqueStringKeys)
 {
 	const int32 AttributeId = InBinding->GetAttributeId(InAttribute);

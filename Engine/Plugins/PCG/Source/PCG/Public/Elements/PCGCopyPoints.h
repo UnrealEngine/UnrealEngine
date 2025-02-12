@@ -10,6 +10,8 @@ namespace PCGCopyPointsConstants
 {
 	const FName SourcePointsLabel = TEXT("Source");
 	const FName TargetPointsLabel = TEXT("Target");
+	const FName SelectedFlagsPinLabel = TEXT("SelectedFlags");
+	const FName SelectedFlagAttributeName = TEXT("SelectForCopy");
 }
 
 UENUM()
@@ -96,6 +98,20 @@ public:
 	/** If this option is set, each source point data will be copied to every target point data (cartesian product), producing N * M point data. Otherwise, will do a N:N (or N:1 or 1:N) operation, producing N point data. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	bool bCopyEachSourceOnEveryTarget = true;
+
+	// Note: Not overridable currently. Used to make compile time decision about which kernels to emit. If this needs to be overridable then we
+	// need to investigate how to deal with this at execution time.
+	/** Perform a conditional copy point where data pairs must have a matching attribute in order to participate in the copy operation.
+	* EXPERIMENTAL: This feature is work in progress and is currently GPU-only. It may not be stable, and may be removed in the future.
+	*/
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay, meta = (EditCondition = "bExecuteOnGPU", EditConditionHides))
+	bool bMatchBasedOnAttribute = false;
+
+	/** Attribute that must be present on both the source data and the target point, and have the same value.
+	* EXPERIMENTAL: This feature is work in progress and is currently GPU-only. It may not be stable, and may be removed in the future.
+	*/
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay, meta = (EditCondition = "bExecuteOnGPU && bMatchBasedOnAttribute", EditConditionHides))
+	FName MatchAttribute = NAME_None;
 };
 
 class FPCGCopyPointsElement : public IPCGElement

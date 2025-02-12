@@ -37,7 +37,7 @@ void Main(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 	const uint SourceNumData = Source_GetNumData();
 	const uint TargetNumData = Target_GetNumData();
 	const uint TargetPointsCount = Target_GetNumElements();
-	const uint bCopyEachSourceOnEveryTarget = GetCopyEachSourceOnEveryTarget();
+	const uint bCopyEachSourceOnEveryTarget = CopyPoints_GetCopyEachSourceOnEveryTarget();
 
 	// Data must be non-zero, and NxM (when bCopyEachSourceOnEveryTarget == true), N:N, 1:N, or N:1
 	if (SourceNumData == 0 || TargetNumData == 0 || (!bCopyEachSourceOnEveryTarget && SourceNumData != TargetNumData && SourceNumData != 1 && TargetNumData != 1))
@@ -135,13 +135,13 @@ void Main(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 	float4 TargetColor = Target_GetColor(TargetDataIndex, TargetPointIndexInData);
 	uint TargetSeed = Target_GetSeed(TargetDataIndex, TargetPointIndexInData);
 
-	const uint RotationInheritance = GetRotationInheritance();
-	const uint ApplyTargetRotationToPositions = GetApplyTargetRotationToPositions();
-	const uint ScaleInheritance = GetScaleInheritance();
-	const uint ApplyTargetScaleToPositions = GetApplyTargetScaleToPositions();
-	const uint ColorInheritance = GetColorInheritance();
-	const uint SeedInheritance = GetSeedInheritance();
-	const uint AttributeInheritance = GetAttributeInheritance();
+	const uint RotationInheritance = CopyPoints_GetRotationInheritance();
+	const uint ApplyTargetRotationToPositions = CopyPoints_GetApplyTargetRotationToPositions();
+	const uint ScaleInheritance = CopyPoints_GetScaleInheritance();
+	const uint ApplyTargetScaleToPositions = CopyPoints_GetApplyTargetScaleToPositions();
+	const uint ColorInheritance = CopyPoints_GetColorInheritance();
+	const uint SeedInheritance = CopyPoints_GetSeedInheritance();
+	const uint AttributeInheritance = CopyPoints_GetAttributeInheritance();
 
 	float3 ScaleForPosition = ApplyTargetScaleToPositions > 0 ? TargetScale : float3(1, 1, 1);
 
