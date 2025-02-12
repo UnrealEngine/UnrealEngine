@@ -4135,10 +4135,11 @@ void UGameFeaturesSubsystem::GetPluginsToCook(TSet<FString>& OutPlugins)
 			// check if it's a filename
 			if (CookPluginsStr.EndsWith(".txt"))
 			{
-				FFileHelper::LoadFileToStringWithLineVisitor(*CookPluginsStr, [&ReturnList](FStringView Line)
+				const bool bSuccess = FFileHelper::LoadFileToStringWithLineVisitor(*CookPluginsStr, [&ReturnList](FStringView Line)
 				{
 					ReturnList.Add(FString(Line));
 				});
+				ensureMsgf(bSuccess, TEXT("Failed to read - %s"), *CookPluginsStr);
 			}
 			else
 			{
@@ -4149,7 +4150,7 @@ void UGameFeaturesSubsystem::GetPluginsToCook(TSet<FString>& OutPlugins)
 		return ReturnList;
 	}();
 	
-	OutPlugins.Append(PluginsList);
+	OutPlugins.Append(PluginsList);	
 }
 
 void UGameFeaturesSubsystem::SetExplanationForNotMountingPlugin(const FString& PluginURL, const FString& Explanation)
