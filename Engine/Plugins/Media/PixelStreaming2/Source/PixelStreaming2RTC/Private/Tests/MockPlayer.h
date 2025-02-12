@@ -15,6 +15,14 @@ class EpicRtcPlatformInterface;
 
 namespace UE::PixelStreaming2
 {
+	enum class EMediaDirection : uint8
+	{
+		Disabled,
+		SendOnly,
+		RecvOnly,
+		Bidirectional
+	};
+
 	class FEpicRtcDataTrack;
 
 	struct FMockVideoFrameConfig
@@ -39,10 +47,16 @@ namespace UE::PixelStreaming2
 		FThreadSafeBool							  bReceivedFrame = false;
 	};
 
+	struct FMockPlayerConfig
+	{
+		EMediaDirection AudioDirection;
+		EMediaDirection VideoDirection;
+	};
+
 	class FMockPlayer : public TSharedFromThis<FMockPlayer>
 	{
 	public:
-		FMockPlayer();
+		FMockPlayer(FMockPlayerConfig Config = { .AudioDirection = EMediaDirection::RecvOnly, .VideoDirection = EMediaDirection::RecvOnly });
 		virtual ~FMockPlayer();
 
 		void Connect(int StreamerPort);
@@ -65,6 +79,11 @@ namespace UE::PixelStreaming2
 		void OnDataTrackRemoved(EpicRtcDataTrackInterface*);
 		void OnDataTrackState(EpicRtcDataTrackInterface*, const EpicRtcTrackState);
 		void OnDataTrackUpdate(EpicRtcParticipantInterface*, EpicRtcDataTrackInterface*);
+		void OnAudioTrackUpdate(EpicRtcParticipantInterface* Particpant, EpicRtcAudioTrackInterface* AudioTrack);
+		void OnAudioTrackMuted(EpicRtcAudioTrackInterface* AudioTrack, EpicRtcBool bIsMuted);
+		void OnAudioTrackFrame(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcAudioFrame& Frame);
+		void OnAudioTrackRemoved(EpicRtcAudioTrackInterface* AudioTrack);
+		void OnAudioTrackState(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcTrackState);
 
 		template <typename... Args>
 		bool SendMessage(FString MessageType, Args... VarArgs)
@@ -79,19 +98,20 @@ namespace UE::PixelStreaming2
 
 		bool DataChannelAvailable() { return DataTrack.IsValid(); };
 
-		TSharedPtr<FMockVideoSink>					   GetVideoSink() { return VideoSink; };
+		TSharedPtr<FMockVideoSink>				 GetVideoSink() { return VideoSink; };
 		TSharedPtr<IPixelStreaming2DataProtocol> GetToStreamerProtocol() { return ToStreamerProtocol; }
 
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnMessageReceived, const TArray<uint8>&);
 		FOnMessageReceived OnMessageReceived;
 
+		TSharedPtr<FEpicRtcManager> EpicRtcManager;
+
 	private:
-		TSharedPtr<FEpicRtcManager>					   EpicRtcManager;
-		TSharedPtr<FMockVideoSink>					   VideoSink;
-		TSharedPtr<FEpicRtcDataTrack>				   DataTrack;
-		TRefCountPtr<EpicRtcPlatformInterface>		   Platform;
-		TUniqueTaskPtr<FEpicRtcTickConferenceTask>	   TickConferenceTask;
-		TSharedPtr<IPixelStreaming2DataProtocol> ToStreamerProtocol;
+		TSharedPtr<FMockVideoSink>				   VideoSink;
+		TSharedPtr<FEpicRtcDataTrack>			   DataTrack;
+		TRefCountPtr<EpicRtcPlatformInterface>	   Platform;
+		TUniqueTaskPtr<FEpicRtcTickConferenceTask> TickConferenceTask;
+		TSharedPtr<IPixelStreaming2DataProtocol>   ToStreamerProtocol;
 
 		TArray<EpicRtcVideoEncoderInitializerInterface*> EpicRtcVideoEncoderInitializers;
 		TArray<EpicRtcVideoDecoderInitializerInterface*> EpicRtcVideoDecoderInitializers;
@@ -101,6 +121,9 @@ namespace UE::PixelStreaming2
 		FUtf8String		SubscribedStream;
 		FUtf8String		PlayerName;
 		static uint32_t PlayerId;
+
+		EMediaDirection AudioDirection;
+		EMediaDirection VideoDirection;
 	};
 } // namespace UE::PixelStreaming2
 

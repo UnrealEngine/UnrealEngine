@@ -13,6 +13,12 @@
 
 namespace UE::PixelStreaming2
 {
+	enum class EMediaType : uint8
+	{
+		Audio,
+		Video
+	};
+
 	namespace TestUtils
 	{
 		int32 NextStreamerPort();
@@ -64,9 +70,9 @@ namespace UE::PixelStreaming2
 		virtual bool Update() override;
 
 	private:
-		double									   TimeoutSeconds;
+		double								 TimeoutSeconds;
 		TSharedPtr<IPixelStreaming2Streamer> Streamer;
-		TSharedPtr<bool>						   bComplete;
+		TSharedPtr<bool>					 bComplete;
 	};
 
 	DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FWaitSeconds, double, WaitSeconds);
@@ -78,12 +84,14 @@ namespace UE::PixelStreaming2
 	DEFINE_LATENT_AUTOMATION_COMMAND_THREE_PARAMETER(FSendDataChannelMessageToStreamer, TSharedPtr<FMockPlayer>, Player, FString, MessageType, const FString, Body);
 	DEFINE_LATENT_AUTOMATION_COMMAND_THREE_PARAMETER(FSendDataChannelMessageFromStreamer, TSharedPtr<IPixelStreaming2Streamer>, Streamer, FString, MessageType, const FString, Body);
 	DEFINE_LATENT_AUTOMATION_COMMAND_THREE_PARAMETER(FSendCustomMessageToStreamer, TSharedPtr<FMockPlayer>, Player, FString, MessageType, uint16, Body);
+	DEFINE_LATENT_AUTOMATION_COMMAND_THREE_PARAMETER(FWaitForPlayerTrackOrTimeout, double, TimeoutSeconds, TSharedPtr<FMockPlayer>, Player, TSharedPtr<bool>, bComplete);
+	DEFINE_LATENT_AUTOMATION_COMMAND_FOUR_PARAMETER(FWaitAndCheckBool, double, WaitSeconds, TSharedPtr<FMockPlayer>, Player, TSharedPtr<bool>, bCheck, bool, bExpectedValue);
 
-	TSharedPtr<IPixelStreaming2Streamer>			  CreateStreamer(const FString& StreamerName, int StreamerPort);
-	TSharedPtr<FMockPlayer>								  CreatePlayer();
+	TSharedPtr<IPixelStreaming2Streamer>			CreateStreamer(const FString& StreamerName, int StreamerPort);
+	TSharedPtr<FMockPlayer>							CreatePlayer(FMockPlayerConfig Config = { .AudioDirection = EMediaDirection::RecvOnly, .VideoDirection = EMediaDirection::RecvOnly });
 	TSharedPtr<UE::PixelStreaming2Servers::IServer> CreateSignallingServer(int StreamerPort, int PlayerPort);
-	void												  SetCodec(EVideoCodec Codec);
-	void												  SetDisableTransmitVideo(bool bDisableTransmitVideo);
+	void											SetCodec(EVideoCodec Codec);
+	void											SetMediaDirection(EMediaType Media, EMediaDirection Direction);
 } // namespace UE::PixelStreaming2
 
 #endif // WITH_DEV_AUTOMATION_TESTS

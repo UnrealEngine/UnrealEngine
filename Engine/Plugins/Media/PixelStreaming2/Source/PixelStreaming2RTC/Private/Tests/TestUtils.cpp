@@ -218,6 +218,31 @@ namespace UE::PixelStreaming2
 		return *bComplete.Get(); // Not connected or timed out so run this latent test again next frame
 	}
 
+	bool FWaitForPlayerTrackOrTimeout::Update()
+	{
+		double DeltaTime = FPlatformTime::Seconds() - StartTime;
+		if (DeltaTime > TimeoutSeconds)
+		{
+			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Player timed out waiting for a track."));
+			return true;
+		}
+		return *bComplete.Get();
+	}
+
+	bool FWaitAndCheckBool::Update()
+	{
+		double DeltaTime = FPlatformTime::Seconds() - StartTime;
+		if (DeltaTime > WaitSeconds)
+		{
+			if ((*bCheck.Get()) != bExpectedValue)
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, Error, "FWaitAndCheckBool failed. Expected [{0}] but got [{1}]", bExpectedValue, *bCheck.Get());
+			}
+			return true;
+		}
+		return false; // We keep updating this until the timeout is complete and then we check that there's no tracks added
+	}
+
 	bool FWaitForStreamerDataChannelMessageOrTimeout::Update()
 	{
 		double DeltaTime = FPlatformTime::Seconds() - StartTime;
@@ -263,6 +288,10 @@ namespace UE::PixelStreaming2
 			OutSignallingServer->Stop();
 			OutSignallingServer.Reset();
 		}
+
+		// Restore media directions back to default
+		SetMediaDirection(EMediaType::Audio, EMediaDirection::Bidirectional);
+		SetMediaDirection(EMediaType::Video, EMediaDirection::Bidirectional);
 		return true;
 	}
 
@@ -276,11 +305,21 @@ namespace UE::PixelStreaming2
 		});
 	}
 
-	void SetDisableTransmitVideo(bool bDisableTransmitVideo)
+	void SetMediaDirection(EMediaType MediaType, EMediaDirection Direction)
 	{
-		// Set whether to transmit video
-		UE::PixelStreaming2::DoOnGameThreadAndWait(MAX_uint32, [bDisableTransmitVideo]() {
-			UPixelStreaming2PluginSettings::CVarWebRTCDisableTransmitVideo->Set(bDisableTransmitVideo, ECVF_SetByCode);
+		bool bTransmit = Direction == EMediaDirection::SendOnly || Direction == EMediaDirection::Bidirectional;
+		bool bReceive = Direction == EMediaDirection::RecvOnly || Direction == EMediaDirection::Bidirectional;
+		DoOnGameThreadAndWait(MAX_uint32, [MediaType, bTransmit, bReceive]() {
+			if (MediaType == EMediaType::Audio)
+			{
+				UPixelStreaming2PluginSettings::CVarWebRTCDisableTransmitAudio->SetWithCurrentPriority(!bTransmit);
+				UPixelStreaming2PluginSettings::CVarWebRTCDisableReceiveAudio->SetWithCurrentPriority(!bReceive);
+			}
+			else if (MediaType == EMediaType::Video)
+			{
+				UPixelStreaming2PluginSettings::CVarWebRTCDisableTransmitVideo->SetWithCurrentPriority(!bTransmit);
+				UPixelStreaming2PluginSettings::CVarWebRTCDisableReceiveVideo->SetWithCurrentPriority(!bReceive);
+			}
 		});
 	}
 
@@ -297,9 +336,9 @@ namespace UE::PixelStreaming2
 		return OutStreamer;
 	}
 
-	TSharedPtr<FMockPlayer> CreatePlayer()
+	TSharedPtr<FMockPlayer> CreatePlayer(FMockPlayerConfig Config)
 	{
-		TSharedPtr<FMockPlayer> OutPlayer = MakeShared<FMockPlayer>();
+		TSharedPtr<FMockPlayer> OutPlayer = MakeShared<FMockPlayer>(Config);
 
 		return OutPlayer;
 	}

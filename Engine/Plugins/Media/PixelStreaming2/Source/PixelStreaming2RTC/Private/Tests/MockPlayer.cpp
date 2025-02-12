@@ -30,7 +30,9 @@ namespace UE::PixelStreaming2
 		VideoBuffer.SafeRelease();
 	}
 
-	FMockPlayer::FMockPlayer()
+	FMockPlayer::FMockPlayer(FMockPlayerConfig Config)
+		: AudioDirection(Config.AudioDirection)
+		, VideoDirection(Config.VideoDirection)
 	{
 		PlayerName = FUtf8String::Printf("MockPlayer%d", PlayerId++);
 		FUtf8String ConferenceId = "test_conference";
@@ -54,6 +56,11 @@ namespace UE::PixelStreaming2
 		EpicRtcManager->OnVideoTrackMuted.AddRaw(this, &FMockPlayer::OnVideoTrackMuted);
 		EpicRtcManager->OnVideoTrackRemoved.AddRaw(this, &FMockPlayer::OnVideoTrackRemoved);
 		EpicRtcManager->OnVideoTrackState.AddRaw(this, &FMockPlayer::OnVideoTrackState);
+		EpicRtcManager->OnAudioTrackUpdate.AddRaw(this, &FMockPlayer::OnAudioTrackUpdate);
+		EpicRtcManager->OnAudioTrackFrame.AddRaw(this, &FMockPlayer::OnAudioTrackFrame);
+		EpicRtcManager->OnAudioTrackMuted.AddRaw(this, &FMockPlayer::OnAudioTrackMuted);
+		EpicRtcManager->OnAudioTrackRemoved.AddRaw(this, &FMockPlayer::OnAudioTrackRemoved);
+		EpicRtcManager->OnAudioTrackState.AddRaw(this, &FMockPlayer::OnAudioTrackState);
 
 		EpicRtcManager->OnDataTrackMessage.AddRaw(this, &FMockPlayer::OnDataTrackMessage);
 		EpicRtcManager->OnDataTrackRemoved.AddRaw(this, &FMockPlayer::OnDataTrackRemoved);
@@ -175,7 +182,7 @@ namespace UE::PixelStreaming2
 	{
 		FString ParticipantId{ (int32)Participant->GetId()._length, Participant->GetId()._ptr };
 		FString VideoTrackId{ (int32)VideoTrack->GetId()._length, VideoTrack->GetId()._ptr };
-		UE_LOG(LogPixelStreaming2RTC, VeryVerbose, TEXT("UPixelStreaming2Peer::OnVideoTrackUpdate(Participant [%s], VideoTrack [%s])"), *ParticipantId, *VideoTrackId);
+		UE_LOG(LogPixelStreaming2RTC, VeryVerbose, TEXT("FMockPlayer::OnVideoTrackUpdate(Participant [%s], VideoTrack [%s])"), *ParticipantId, *VideoTrackId);
 	}
 
 	void FMockPlayer::OnVideoTrackFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcVideoFrame& Frame)
@@ -215,6 +222,53 @@ namespace UE::PixelStreaming2
 	{
 		FString ParticipantId{ (int32)Participant->GetId()._length, Participant->GetId()._ptr };
 		UE_LOG(LogPixelStreaming2RTC, Log, TEXT("OnRoomJoinedUpdate: Player (%s) joined"), *ParticipantId);
+
+		TRefCountPtr<EpicRtcConnectionInterface> ParticipantConnection = Participant->GetConnection();
+		ParticipantConnection->SetManualNegotiation(true);
+
+		const bool bSyncVideoAndAudio = !UPixelStreaming2PluginSettings::CVarWebRTCDisableAudioSync.GetValueOnAnyThread();
+
+		if (VideoDirection == EMediaDirection::SendOnly || VideoDirection == EMediaDirection::Bidirectional)
+		{
+			TArray<EpicRtcVideoEncodingConfig> VideoEncodingConfigs;
+
+			VideoEncodingConfigs.Add({
+				._rid = EpicRtcStringView{ ._ptr = nullptr, ._length = 0 },
+				._scaleResolutionDownBy = 1.0,
+				._scalabilityMode = EpicRtcVideoScalabilityMode::L1T1,
+				._minBitrate = 1'000'000,
+				._maxBitrate = 10'000'000,
+				._maxFrameRate = 60 //
+			});
+
+			EpicRtcVideoEncodingConfigSpan VideoEncodingConfigSpan = {
+				._ptr = VideoEncodingConfigs.GetData(),
+				._size = (uint64_t)VideoEncodingConfigs.Num()
+			};
+
+			FUtf8String		   VideoStreamID = bSyncVideoAndAudio ? "pixelstreaming_av_stream_id" : "pixelstreaming_video_stream_id";
+			EpicRtcVideoSource VideoSource = {
+				._streamId = ToEpicRtcStringView(VideoStreamID),
+				._encodings = VideoEncodingConfigSpan,
+				._direction = EpicRtcMediaSourceDirection::SendRecv
+			};
+
+			ParticipantConnection->AddVideoSource(VideoSource);
+		}
+
+		if (AudioDirection == EMediaDirection::SendOnly || AudioDirection == EMediaDirection::Bidirectional)
+		{
+
+			FUtf8String		   AudioStreamID = bSyncVideoAndAudio ? "pixelstreaming_av_stream_id" : "pixelstreaming_audio_stream_id";
+			EpicRtcAudioSource AudioSource = {
+				._streamId = ToEpicRtcStringView(AudioStreamID),
+				._bitrate = 510000,
+				._channels = 2,
+				._direction = EpicRtcMediaSourceDirection::SendRecv
+			};
+
+			ParticipantConnection->AddAudioSource(AudioSource);
+		}
 	}
 
 	void FMockPlayer::OnRoomLeftUpdate(const EpicRtcStringView ParticipantId)
@@ -272,6 +326,26 @@ namespace UE::PixelStreaming2
 	void FMockPlayer::OnDataTrackUpdate(EpicRtcParticipantInterface*, EpicRtcDataTrackInterface* InDataTrack)
 	{
 		DataTrack = FEpicRtcDataTrack::Create(InDataTrack, ToStreamerProtocol);
+	}
+
+	void FMockPlayer::OnAudioTrackUpdate(EpicRtcParticipantInterface* Particpant, EpicRtcAudioTrackInterface* AudioTrack)
+	{
+	}
+
+	void FMockPlayer::OnAudioTrackMuted(EpicRtcAudioTrackInterface* AudioTrack, EpicRtcBool bIsMuted)
+	{
+	}
+
+	void FMockPlayer::OnAudioTrackFrame(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcAudioFrame& Frame)
+	{
+	}
+
+	void FMockPlayer::OnAudioTrackRemoved(EpicRtcAudioTrackInterface* AudioTrack)
+	{
+	}
+
+	void FMockPlayer::OnAudioTrackState(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcTrackState)
+	{
 	}
 
 	void FMockPlayer::Disconnect(const FString& Reason)
