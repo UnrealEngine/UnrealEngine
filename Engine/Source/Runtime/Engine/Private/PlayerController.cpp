@@ -1029,7 +1029,7 @@ void APlayerController::PostInitializeComponents()
 {
 	Super::PostInitializeComponents();
 
-	if ( IsValid(this) && (GetNetMode() != NM_Client) )
+	if (IsValidChecked(this) && (GetNetMode() != NM_Client) )
 	{
 		// create a new player replication info
 		InitPlayerState();
@@ -5032,7 +5032,7 @@ void APlayerController::TickActor( float DeltaSeconds, ELevelTick TickType, FAct
 		// Clear axis inputs from previous frame.
 		RotationInput = FRotator::ZeroRotator;
 
-		if (IsValid(this))
+		if (IsValidChecked(this))
 		{
 			Tick(DeltaSeconds);	// perform any tick functions unique to an actor subclass
 		}
@@ -5168,7 +5168,7 @@ void APlayerController::TickActor( float DeltaSeconds, ELevelTick TickType, FAct
 			PlayerTick(DeltaSeconds);
 		}
 
-		if (!IsValid(this))
+		if (!IsValidChecked(this))
 		{
 			return;
 		}
@@ -5199,7 +5199,7 @@ void APlayerController::TickActor( float DeltaSeconds, ELevelTick TickType, FAct
 		}
 	}
 
-	if (IsValid(this))
+	if (IsValidChecked(this))
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(Tick);
 		Tick(DeltaSeconds);	// perform any tick functions unique to an actor subclass

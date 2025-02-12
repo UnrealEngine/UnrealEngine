@@ -6237,7 +6237,7 @@ void UWorld::RemoveOnPreUnregisterAllActorComponentsHandler(FDelegateHandle InHa
 void UWorld::NotifyPreUnregisterAllActorComponents(AActor* Actor)
 {
 	// This may be called on inactive/GCing worlds, if so ignore it.
-	if (WorldType != EWorldType::Inactive && IsValid(this))
+	if (WorldType != EWorldType::Inactive && IsValidChecked(this))
 	{
 		OnPreUnregisterAllActorComponents.Broadcast(Actor);
 	}

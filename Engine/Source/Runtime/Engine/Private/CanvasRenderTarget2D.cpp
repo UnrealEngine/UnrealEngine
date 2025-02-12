@@ -151,7 +151,7 @@ void UCanvasRenderTarget2D::RepaintCanvas()
 		});
 	}
 
-	if (IsValid(this) && OnCanvasRenderTargetUpdate.IsBound())
+	if (IsValidChecked(this) && OnCanvasRenderTargetUpdate.IsBound())
 	{
 		OnCanvasRenderTargetUpdate.Broadcast(Canvas, GetSurfaceWidth(), GetSurfaceHeight());
 	}

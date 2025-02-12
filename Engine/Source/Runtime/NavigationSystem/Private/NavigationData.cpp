@@ -199,7 +199,7 @@ void ANavigationData::PostInitProperties()
 {
 	Super::PostInitProperties();
 
-	if (!IsValid(this))
+	if (!IsValidChecked(this))
 	{
 		return;
 	}
@@ -408,7 +408,9 @@ void ANavigationData::OnUnregistered()
 void ANavigationData::InstantiateAndRegisterRenderingComponent()
 {
 #if UE_ENABLE_DEBUG_DRAWING
-	if (IsValid(this) && !IsValid(RenderingComp))
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (IsThisNotNull(this, "ANavigationData::InstantiateAndRegisterRenderingComponent") && IsValidChecked(this) && !IsValid(RenderingComp))
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		const bool bRootIsRenderComp = (RenderingComp == RootComponent);
 		if (RenderingComp)

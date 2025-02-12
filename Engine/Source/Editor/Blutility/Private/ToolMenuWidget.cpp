@@ -63,7 +63,7 @@ void UToolMenuWidget::PostInitProperties()
 {
 	Super::PostInitProperties();
 
-	if (IsValid(this))
+	if (IsValidChecked(this))
 	{
 		UpdateFullMenuName();
 	}

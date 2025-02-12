@@ -300,7 +300,7 @@ void AController::PostInitializeComponents()
 {
 	Super::PostInitializeComponents();
 
-	if ( IsValid(this) )
+	if (IsValidChecked(this))
 	{
 		GetWorld()->AddController( this );
 

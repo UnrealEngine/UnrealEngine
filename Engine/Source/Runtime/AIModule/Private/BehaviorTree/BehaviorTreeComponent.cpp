@@ -516,7 +516,7 @@ void UBehaviorTreeComponent::HandleMessage(const FAIMessage& Message)
 
 void UBehaviorTreeComponent::OnTaskFinished(const UBTTaskNode* TaskNode, EBTNodeResult::Type TaskResult)
 {
-	if (TaskNode == NULL || InstanceStack.Num() == 0 || !IsValid(this))
+	if (TaskNode == NULL || InstanceStack.Num() == 0 || !IsValidChecked(this))
 	{
 		return;
 	}
@@ -1751,7 +1751,7 @@ void UBehaviorTreeComponent::TickComponent(float DeltaTime, const ELevelTick Tic
 	FScopedCsvStatExclusive _ScopedCsvStatExclusive_BehaviorTreeTick(CSVTickStatName);
 #endif
 
-	check(IsValid(this));
+	check(IsValidChecked(this));
 	float NextNeededDeltaTime = UE::BehaviorTree::DisableTick;
 
 	checkf(PendingBranchActionRequests.Num() == 0, TEXT("Pending branches action requests should always be flushed immediately with the new system"))
@@ -3155,7 +3155,7 @@ void UBehaviorTreeComponent::ForEachChildTask(UBTCompositeNode& StartNode, int32
 #if ENABLE_VISUAL_LOG
 void UBehaviorTreeComponent::DescribeSelfToVisLog(FVisualLogEntry* Snapshot) const
 {
-	if (!IsValid(this))
+	if (!IsValidChecked(this))
 	{
 		return;
 	}

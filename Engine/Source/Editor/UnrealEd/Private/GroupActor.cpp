@@ -78,7 +78,7 @@ void AGroupActor::PostEditUndo()
 {
 	Super::PostEditUndo();
 
-	if (!IsValid(this))
+	if (!IsValidChecked(this))
 	{
 		GetWorld()->ActiveGroupActors.RemoveSwap(this);
 	}

@@ -1320,7 +1320,7 @@ void USceneComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 						// We've gotten in to a bad state where the Child's AttachParent doesn't jive with the AttachChildren array
 						// so instead of crashing, gracefully handle and output an error. 
 						// We skip outputting the error if something is pending kill because this is likely a undo/redo situation that is not concerning.
-						if (IsValid(this) && IsValid(Child))
+						if (IsValidChecked(this) && IsValid(Child))
 						{
 							UE_LOG(LogSceneComponent, Error, TEXT("Component '%s' has '%s' in its AttachChildren array, however, '%s' believes it is not attached to anything"), *GetFullName(), *Child->GetFullName(), *Child->GetFullName());
 						}
@@ -1402,7 +1402,7 @@ void USceneComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 						// We've gotten in to a bad state where the Child's AttachParent doesn't jive with the AttachChildren array
 						// so instead of crashing, gracefully handle and output an error. 
 						// We skip outputting the error if something is pending kill because this is likely a undo/redo situation that is not concerning.
-						if (IsValid(this) && IsValid(Child))
+						if (IsValidChecked(this) && IsValid(Child))
 						{
 							UE_LOG(LogSceneComponent, Error, TEXT("Component '%s' has '%s' in its AttachChildren array, however, '%s' believes it is not attached to anything"), *GetFullName(), *Child->GetFullName(), *Child->GetFullName());
 						}
@@ -2890,7 +2890,7 @@ APhysicsVolume* USceneComponent::GetPhysicsVolume() const
 
 void USceneComponent::UpdatePhysicsVolume( bool bTriggerNotifiers )
 {
-	if ( bShouldUpdatePhysicsVolume && IsValid(this) )
+	if (bShouldUpdatePhysicsVolume && IsValidChecked(this))
 	{
 		if (UWorld* MyWorld = GetWorld())
 		{
@@ -3185,7 +3185,7 @@ bool USceneComponent::MoveComponentImpl(const FVector& Delta, const FQuat& NewRo
 	SCOPE_CYCLE_COUNTER(STAT_MoveComponentSceneComponentTime);
 
 	// static things can move before they are registered (e.g. immediately after streaming), but not after.
-	if (!IsValid(this) || CheckStaticMobilityAndWarn(SceneComponentStatics::MobilityWarnText))
+	if (!IsValidChecked(this) || CheckStaticMobilityAndWarn(SceneComponentStatics::MobilityWarnText))
 	{
 		if (OutHit)
 		{

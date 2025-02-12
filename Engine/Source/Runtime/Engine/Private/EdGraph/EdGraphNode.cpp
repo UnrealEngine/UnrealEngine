@@ -531,7 +531,7 @@ FText UEdGraphNode::GetVisualWarningTooltipText() const
 class UEdGraph* UEdGraphNode::GetGraph() const
 {
 	UEdGraph* Graph = Cast<UEdGraph>(GetOuter());
-	if (Graph == nullptr && IsValid(this))
+	if (Graph == nullptr && IsValidChecked(this))
 	{
 		if(GetOuter() != GetTransientPackage())
 		{

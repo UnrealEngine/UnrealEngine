@@ -401,7 +401,7 @@ void AController::TickActor( float DeltaSeconds, ELevelTick TickType, FActorTick
 		return;
 	}
 
-	if( IsValid(this) )
+	if(IsValidChecked(this))
 	{
 		Tick(DeltaSeconds);	// perform any tick functions unique to an actor subclass
 	}

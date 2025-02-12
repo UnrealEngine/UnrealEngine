@@ -2850,7 +2850,7 @@ bool FUpdatedComponentAsyncInput::MoveComponent(const FVector& Delta, const FQua
 
 	// Handle blocking hit notifications. Avoid if pending kill (which could happen after overlaps).
 	const bool bAllowHitDispatch = !BlockingHit.bStartPenetrating || !(MoveFlags & MOVECOMP_DisableBlockingOverlapDispatch);
-	if (BlockingHit.bBlockingHit && bAllowHitDispatch/* && IsValid(this)*/)
+	if (BlockingHit.bBlockingHit && bAllowHitDispatch)
 	{
 		check(bFilledHitResult);
 		/*if (IsDeferringMovementUpdates()) // TODO DeferredMovementUpdates

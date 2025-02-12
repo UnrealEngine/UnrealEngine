@@ -698,7 +698,7 @@ void UMRMeshComponent::SendBrickData_Internal(IMRMesh::FSendBrickDataArgs Args)
 	UE_LOG(LogMrMesh, Log, TEXT("SendBrickData_Internal() processing brick %llu with %i triangles"), Args.BrickId, Args.Indices.Num() / 3);
 	
 	// Collision generation.
-	if (IsValid(this) && !bNeverCreateCollisionMesh)
+	if (IsValidChecked(this) && !bNeverCreateCollisionMesh)
 	{
 			SCOPE_CYCLE_COUNTER(STAT_UpdateCollision);
 

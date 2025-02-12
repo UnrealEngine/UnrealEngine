@@ -136,7 +136,7 @@ void APawn::PostInitializeComponents()
 
 	Super::PostInitializeComponents();
 	
-	if (IsValid(this))
+	if (IsValidChecked(this))
 	{
 		UWorld* World = GetWorld();
 

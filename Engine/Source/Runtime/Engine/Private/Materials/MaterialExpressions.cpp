@@ -2144,8 +2144,6 @@ void UMaterialExpression::ConnectToPreviewMaterial(UMaterial* InMaterial, int32 
 
 void UMaterialExpression::ValidateState()
 {
-	// Disabled for now until issues can be tracked down
-	//check(IsValid(this));
 }
 
 #if WITH_EDITOR

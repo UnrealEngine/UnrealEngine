@@ -193,7 +193,7 @@ void UTickableConstraint::PostEditUndo()
 	Super::PostEditUndo();
 
 	// make sure we update ticking when undone
-	const bool bActiveTick = ::IsValid(this);
+	const bool bActiveTick = ::IsValidChecked(this);
 	for (TPair<TWeakObjectPtr<ULevel>, FConstraintTickFunction>& Pair : ConstraintTicks)
 	{
 		if (Pair.Key.IsValid())

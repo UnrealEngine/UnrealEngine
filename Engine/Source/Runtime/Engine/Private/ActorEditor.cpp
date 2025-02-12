@@ -754,7 +754,7 @@ bool AActor::InternalPostEditUndo()
 	}
 
 	// Restore OwnedComponents array
-	if (IsValid(this))
+	if (IsValidChecked(this))
 	{
 		ResetOwnedComponents();
 

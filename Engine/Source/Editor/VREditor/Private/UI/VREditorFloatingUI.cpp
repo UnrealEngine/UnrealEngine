@@ -197,7 +197,7 @@ void AVREditorFloatingUI::TickManually(float DeltaTime)
 
 void AVREditorFloatingUI::Destroyed()
 {
-	if (IsValid(this))
+	if (IsValidChecked(this))
 	{
 		CleanupWidgetReferences();
 	}

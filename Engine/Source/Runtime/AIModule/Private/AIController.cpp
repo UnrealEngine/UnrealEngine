@@ -66,7 +66,7 @@ void AAIController::PostInitializeComponents()
 {
 	Super::PostInitializeComponents();
 
-	if (bWantsPlayerState && IsValid(this) && (GetNetMode() != NM_Client))
+	if (bWantsPlayerState && IsValidChecked(this) && (GetNetMode() != NM_Client))
 	{
 		InitPlayerState();
 	}

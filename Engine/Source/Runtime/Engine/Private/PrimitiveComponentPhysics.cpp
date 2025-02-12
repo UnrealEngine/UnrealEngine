@@ -189,7 +189,7 @@ void UPrimitiveComponent::SetConstraintMode(EDOFMode::Type ConstraintMode)
 {
 	FBodyInstance * RootBI = GetBodyInstance(NAME_None, false);
 
-	if (RootBI == NULL || !IsValid(this))
+	if (RootBI == NULL || !IsValidChecked(this))
 	{
 		return;
 	}
@@ -889,7 +889,7 @@ void UPrimitiveComponent::SyncComponentToRBPhysics()
 		}
 	}
 
-	if (!IsValid(this) || !IsSimulatingPhysics() || !RigidBodyIsAwake())
+	if (!IsValidChecked(this) || !IsSimulatingPhysics() || !RigidBodyIsAwake())
 	{
 		return;
 	}

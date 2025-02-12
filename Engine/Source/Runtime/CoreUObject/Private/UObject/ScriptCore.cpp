@@ -2007,7 +2007,7 @@ void UObject::ProcessEvent( UFunction* Function, void* Parms )
 #endif // TOTAL_OVERHEAD_SCRIPT_STATS
 
 	// Reject.
-	if (!IsValid(this))
+	if (!IsValidChecked(this))
 	{
 		return;
 	}
