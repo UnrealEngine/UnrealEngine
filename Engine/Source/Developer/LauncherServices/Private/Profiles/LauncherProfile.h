@@ -3175,7 +3175,7 @@ private:
 	// This build generates a new tier patch file for modified content
 	bool AddPatchLevel;
 
-	// This build stages pak files from the release version it is based on
+	// This build stages pak files from the release version it is based on (deprecated)
 	bool StageBaseReleasePaks;
 
 	// This build will cook content for dlc See also DLCName

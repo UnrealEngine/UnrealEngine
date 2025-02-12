@@ -587,23 +587,6 @@ TSharedRef<SWidget> SProjectLauncherCookByTheBookSettings::MakeComplexWidget()
 						.AutoHeight()
 						.Padding(0.0f, 4.0f, 0.0f, 0.0f)
 						[
-							// stage base release pak files checkbox
-							SNew(SCheckBox)
-								.IsChecked(this, &SProjectLauncherCookByTheBookSettings::HandleStageBaseReleasePaksCheckBoxIsChecked)
-								.OnCheckStateChanged(this, &SProjectLauncherCookByTheBookSettings::HandleStageBaseReleasePaksCheckBoxCheckStateChanged)
-								.Padding(FMargin(4.0f, 0.0f))
-								.ToolTipText(LOCTEXT("StageBaseReleasePaksCheckBoxTooltip", "If checked, unchanged pak files present in the base release version will be staged."))
-								.Content()
-								[
-									SNew(STextBlock)
-										.Text(LOCTEXT("StageBaseReleasePaksCheckBoxText", "Stage base release pak files"))
-								]
-						]
-
-					+ SVerticalBox::Slot()
-						.AutoHeight()
-						.Padding(0.0f, 4.0f, 0.0f, 0.0f)
-						[
 							// Compress content checkbox
 							SNew(SCheckBox)
 								.IsChecked(this, &SProjectLauncherCookByTheBookSettings::HandleCompressedCheckBoxIsChecked)
@@ -1644,17 +1627,6 @@ void SProjectLauncherCookByTheBookSettings::HandleAddPatchLevelCheckBoxCheckStat
 }
 
 
-void SProjectLauncherCookByTheBookSettings::HandleStageBaseReleasePaksCheckBoxCheckStateChanged( ECheckBoxState NewState )
-{
-	ILauncherProfilePtr SelectedProfile = Model->GetSelectedProfile();
-
-	if (SelectedProfile.IsValid())
-	{
-		SelectedProfile->SetStageBaseReleasePaks(NewState == ECheckBoxState::Checked);
-	}
-}
-
-
 ECheckBoxState SProjectLauncherCookByTheBookSettings::HandleGeneratePatchCheckBoxIsChecked() const
 {
 	ILauncherProfilePtr SelectedProfile = Model->GetSelectedProfile();
@@ -1678,22 +1650,6 @@ ECheckBoxState SProjectLauncherCookByTheBookSettings::HandleAddPatchLevelCheckBo
 	if (SelectedProfile.IsValid())
 	{
 		if (SelectedProfile->ShouldAddPatchLevel())
-		{
-			return ECheckBoxState::Checked;
-		}
-	}
-
-	return ECheckBoxState::Unchecked;
-}
-
-
-ECheckBoxState SProjectLauncherCookByTheBookSettings::HandleStageBaseReleasePaksCheckBoxIsChecked( ) const
-{
-	ILauncherProfilePtr SelectedProfile = Model->GetSelectedProfile();
-
-	if (SelectedProfile.IsValid())
-	{
-		if (SelectedProfile->ShouldStageBaseReleasePaks())
 		{
 			return ECheckBoxState::Checked;
 		}

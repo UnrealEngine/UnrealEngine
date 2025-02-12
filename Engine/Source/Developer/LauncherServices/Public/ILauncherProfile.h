@@ -760,6 +760,7 @@ public:
 	/**
 	 * Should we stage the pak files from the base release version this patch is built on
 	 */
+	UE_DEPRECATED(5.6, "ShouldStageBaseReleasePaks is no longer used")
 	virtual bool ShouldStageBaseReleasePaks() const = 0;
 
 	/**
@@ -1166,6 +1167,7 @@ public:
 	 */
 	virtual void SetGeneratePatch( bool InShouldGeneratePatch ) = 0;
 	virtual void SetAddPatchLevel( bool InAddPatchLevel) = 0;
+	UE_DEPRECATED(5.6, "ShouldStageBaseReleasePaks is no longer used")
 	virtual void SetStageBaseReleasePaks(bool InStageBaseReleasePaks) = 0;
 
 	virtual bool IsCreatingDLC() const = 0;

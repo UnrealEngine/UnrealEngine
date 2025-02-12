@@ -307,7 +307,6 @@ namespace AutomationTool
             this.CreateReleaseVersion = InParams.CreateReleaseVersion;
             this.GeneratePatch = InParams.GeneratePatch;
 			this.AddPatchLevel = InParams.AddPatchLevel;
-			this.StageBaseReleasePaks = InParams.StageBaseReleasePaks;
 			this.DLCFile = InParams.DLCFile;
 			this.DiscVersion = InParams.DiscVersion;
             this.DLCIncludeEngineContent = InParams.DLCIncludeEngineContent;
@@ -528,7 +527,6 @@ namespace AutomationTool
 			string ReferenceContainerCryptoKeys = null,
 			bool? GeneratePatch = null,
 			bool? AddPatchLevel = null,
-			bool? StageBaseReleasePaks = null,
             string DiscVersion = null,
             string DLCName = null,
 			string DLCOverrideCookedSubDir = null,
@@ -722,7 +720,6 @@ namespace AutomationTool
             this.BasedOnReleaseVersion = ParseParamValueIfNotSpecified(Command, BasedOnReleaseVersion, "basedonreleaseversion", String.Empty);
             this.GeneratePatch = GetParamValueIfNotSpecified(Command, GeneratePatch, this.GeneratePatch, "GeneratePatch");
             this.AddPatchLevel = GetParamValueIfNotSpecified(Command, AddPatchLevel, this.AddPatchLevel, "AddPatchLevel");
-			this.StageBaseReleasePaks = GetParamValueIfNotSpecified(Command, StageBaseReleasePaks, this.StageBaseReleasePaks, "StageBaseReleasePaks");
 			this.DiscVersion = ParseParamValueIfNotSpecified(Command, DiscVersion, "DiscVersion", String.Empty);
 			this.AdditionalCookerOptions = ParseParamValueIfNotSpecified(Command, AdditionalCookerOptions, "AdditionalCookerOptions", String.Empty);
 		
@@ -1893,11 +1890,6 @@ namespace AutomationTool
         /// </summary>
         public bool AddPatchLevel;
 
-        /// <summary>
-        /// Are we staging the unmodified pak files from the base release
-		/// </summary>
-        public bool StageBaseReleasePaks;
-
 		/// <summary>
 		/// Name of dlc to cook and package (if this paramter is supplied cooks the dlc and packages it into the dlc directory)
 		/// </summary>
@@ -3021,14 +3013,6 @@ namespace AutomationTool
             get { return AddPatchLevel; }
         }
 
-        /// <summary>
-        /// True if we should stage pak files from the base release
-        /// </summary>
-        public bool ShouldStageBaseReleasePaks
-        {
-            get { return StageBaseReleasePaks; }
-        }
-
 		public List<Platform> ClientTargetPlatformInstances
 		{
 			get
@@ -3216,11 +3200,6 @@ namespace AutomationTool
                 throw new AutomationException("Creating a new patch tier requires patch generation");
             }
 
-			if (ShouldStageBaseReleasePaks && !HasBasedOnReleaseVersion)
-			{
-				throw new AutomationException("Staging pak files from the base release requires a base release version");
-			}
-
 			if (HasCreateReleaseVersion && HasDLCName)
             {
                 throw new AutomationException("Can't create a release version at the same time as creating dlc.");
@@ -3333,7 +3312,6 @@ namespace AutomationTool
 				Logger.LogDebug("SkipCookingEditorContent={SkipCookingEditorContent}", SkipCookingEditorContent);
                 Logger.LogDebug("GeneratePatch={GeneratePatch}", GeneratePatch);
 				Logger.LogDebug("AddPatchLevel={AddPatchLevel}", AddPatchLevel);
-				Logger.LogDebug("StageBaseReleasePaks={StageBaseReleasePaks}", StageBaseReleasePaks);
 				Logger.LogDebug("DiscVersion={DiscVersion}", DiscVersion);
 				Logger.LogDebug("CreateReleaseVersion={CreateReleaseVersion}", CreateReleaseVersion);
                 Logger.LogDebug("BasedOnReleaseVersion={BasedOnReleaseVersion}", BasedOnReleaseVersion);
