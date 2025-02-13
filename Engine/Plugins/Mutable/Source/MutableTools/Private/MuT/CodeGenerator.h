@@ -195,11 +195,6 @@ namespace mu
 			int32 LODIndex = -1;
 		};
 
-		struct FGenericGenerationResult
-		{
-			Ptr<ASTOp> Op;
-		};
-
 		struct FGeneratedCacheKey
 		{
 			Ptr<const Node> Node;
@@ -218,7 +213,15 @@ namespace mu
 
 
 		void GenerateGeneric(const FGenericGenerationOptions& Options, FGenericGenerationResult& OutResult, const Ptr<const Node> InNode);
-		void Generate_LOD(const FLODGenerationOptions&, FGenericGenerationResult&, const NodeLOD*);
+
+		/** Launch the tasks to generate a LOD subgraph. 
+		* Since LODs need to be generated in order a dependency task representing the previous LOD generation can be specified. 
+		*/
+		FLODTask GenerateLOD(const FLODGenerationOptions&, const NodeLOD*, FLODTask PreviousLODTask);
+
+		/** Launch the tasks to generate a Surface subgraph.
+		*/
+		FSurfaceTask GenerateSurface(const FSurfaceGenerationOptions&, Ptr<const NodeSurfaceNew>, FLODTask PreviousLODTask);
 
 
 		struct FGeneratedObjectCacheKey
@@ -293,6 +296,9 @@ namespace mu
         FStateList States;
 
     private:
+
+		/** Any task accessing generic CodeGenerator members or "serial" data should run in this pipe. */
+		UE::Tasks::FPipe LocalPipe;
 
 		/** This struct contains the generation state that can only be accessed when generating NodeMeshConstants.
 		* It should only be accessed from tasks running in the specific FPipe below.
@@ -521,19 +527,6 @@ namespace mu
         //-----------------------------------------------------------------------------------------
         // Meshes
 
-		/** */
-		struct FGeneratedLayout
-		{
-			TSharedPtr<const FLayout> Layout;
-			Ptr<const NodeLayout> Source;
-
-			FORCEINLINE bool operator==(const FGeneratedLayout& Other) const
-			{
-				return Layout == Other.Layout
-					&& Source == Other.Source;
-			}
-		};
-
 		/** Options that affect the generation of meshes. It is like list of what required data we want
 		* while parsing down the mesh node graph.
 		*/
@@ -589,38 +582,18 @@ namespace mu
 			TOptional<const void*> OverrideContext;
 		};
 
-		//! Store the results of the code generation of a mesh.
-		struct FMeshGenerationResult
-		{
-			//! Mesh after all code tree is applied
-			Ptr<ASTOp> MeshOp;
-
-			//! Original base mesh before removes, morphs, etc.
-			Ptr<ASTOp> BaseMeshOp;
-
-			/** Generated node layouts with their own block ids. */
-			TArray<FGeneratedLayout> GeneratedLayouts;
-
-			TArray<Ptr<ASTOp>> LayoutOps;
-
-			struct FExtraLayouts
-			{
-				/** Source node layouts to use with these extra mesh. They don't have block ids. */
-				TArray<FGeneratedLayout> GeneratedLayouts;
-				Ptr<ASTOp> Condition;
-				Ptr<ASTOp> MeshFragment;
-			};
-			TArray< FExtraLayouts > ExtraMeshLayouts;
-		};
-		
-
-		using FMeshTask = UE::Tasks::TTask<CodeGenerator::FMeshGenerationResult>;
 		using FMeshOptionsTask = UE::Tasks::TTask<CodeGenerator::FMeshGenerationDynamicOptions>;
 
 		/** Store the mesh generation data for surfaces that we intend to share across LODs. 
 		* The key is the SharedSurfaceId.
 		*/
 		TMap<int32, FMeshGenerationResult> SharedMeshOptionsMap;
+
+		/** Use this mutex to control acces to the SharedMeshOptionsMap attribute from any thread. 
+		* The task dependency will make sure that the actual order for data insert and retrieval is correct, but unrelated data can be added while 
+		* unrelated data is being retrieved so we need the mutex.
+		*/
+		UE::FMutex SharedMeshOptionsMapMutex;
 
 		/** This struct contains the generation state that can only be accessed when generating constant layouts.
 		* It should only be accessed after locking the included mutex.
@@ -812,15 +785,6 @@ namespace mu
 
         void GenerateRange(FRangeGenerationResult&, const FGenericGenerationOptions&, Ptr<const NodeRange>);
 
-
-        //-----------------------------------------------------------------------------------------
-        struct FSurfaceGenerationResult
-        {
-            Ptr<ASTOp> surfaceOp;
-        };
-
-        void GenerateSurface( FSurfaceGenerationResult&, const FSurfaceGenerationOptions&, Ptr<const NodeSurfaceNew> );
-
 		//-----------------------------------------------------------------------------------------
 
 		struct FLayoutBlockDesc
@@ -842,7 +806,7 @@ namespace mu
 			const FMeshGenerationStaticOptions&,
 			FMeshOptionsTask DynamicOptionsTask,
 			FMeshTask BaseTask,
-			const FMeshGenerationResult* SharedSurfaceResults, 
+			int32 SharedSurfaceId,
 			const void* ErrorContext,
 			const NodeMeshConstant* OriginalMeshNode);
 

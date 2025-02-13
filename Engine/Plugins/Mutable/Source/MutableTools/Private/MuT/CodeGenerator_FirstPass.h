@@ -31,6 +31,61 @@ namespace mu
 	class FLayout;
 	struct FObjectState;
 
+	/** */
+	struct FGeneratedLayout
+	{
+		TSharedPtr<const FLayout> Layout;
+		Ptr<const NodeLayout> Source;
+
+		FORCEINLINE bool operator==(const FGeneratedLayout& Other) const
+		{
+			return Layout == Other.Layout
+				&& Source == Other.Source;
+		}
+	};
+
+	/** Store the results of the code generation of a mesh. */
+	struct FMeshGenerationResult
+	{
+		//! Mesh after all code tree is applied
+		Ptr<ASTOp> MeshOp;
+
+		//! Original base mesh before removes, morphs, etc.
+		Ptr<ASTOp> BaseMeshOp;
+
+		/** Generated node layouts with their own block ids. */
+		TArray<FGeneratedLayout> GeneratedLayouts;
+
+		TArray<Ptr<ASTOp>> LayoutOps;
+
+		struct FExtraLayouts
+		{
+			/** Source node layouts to use with these extra mesh. They don't have block ids. */
+			TArray<FGeneratedLayout> GeneratedLayouts;
+			Ptr<ASTOp> Condition;
+			Ptr<ASTOp> MeshFragment;
+		};
+		TArray< FExtraLayouts > ExtraMeshLayouts;
+	};
+
+	using FMeshTask = UE::Tasks::TTask<FMeshGenerationResult>;
+
+	struct FSurfaceGenerationResult
+	{
+		Ptr<ASTOp> SurfaceOp;
+	};
+
+	using FSurfaceTask = UE::Tasks::TTask<FSurfaceGenerationResult>;
+
+
+	struct FGenericGenerationResult
+	{
+		Ptr<ASTOp> Op;
+	};
+
+	using FLODTask = UE::Tasks::TTask<FGenericGenerationResult>;
+	using FComponentTask = UE::Tasks::TTask<FGenericGenerationResult>;
+
 	/** First pass of the code generation process.
 	 * It collects data about the object hierarchy, the conditions for each object and the global modifiers.
 	 */
@@ -133,7 +188,7 @@ namespace mu
             Ptr<ASTOp> FinalCondition;
 
             // This is filled in the final code generation pass
-            Ptr<ASTOp> ResultSurfaceOp;
+			FSurfaceTask ResultSurfaceTask;
             Ptr<ASTOp> ResultMeshOp;
 
 			bool operator==(const FSurface&) const = default;
