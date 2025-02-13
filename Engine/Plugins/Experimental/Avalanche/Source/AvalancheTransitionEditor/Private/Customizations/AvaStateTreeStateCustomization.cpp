@@ -35,6 +35,7 @@ void FAvaStateTreeStateCustomization::CustomizeDetails(IDetailLayoutBuilder& InD
 	InDetailBuilder.HideCategory(TEXT("State"));
 	InDetailBuilder.HideCategory(TEXT("Transitions"));
 	InDetailBuilder.HideCategory(TEXT("Parameters"));
+	InDetailBuilder.HideCategory(TEXT("Selection Utility"));
 
 	InDetailBuilder.EditCategory(TEXT("Enter Conditions")).InitiallyCollapsed(false);
 	InDetailBuilder.EditCategory(TEXT("Task")).InitiallyCollapsed(false);
