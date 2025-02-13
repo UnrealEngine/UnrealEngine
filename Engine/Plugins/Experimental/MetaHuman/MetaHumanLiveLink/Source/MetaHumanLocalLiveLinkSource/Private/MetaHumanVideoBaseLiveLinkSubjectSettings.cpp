@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanVideoBaseLiveLinkSubjectSettings.h"
+
+#include "MetaHumanCalibrationPreProcessor.h"
 #include "MetaHumanVideoBaseLiveLinkSubject.h"
 #include "MetaHumanSmoothingPreProcessor.h"
-
-
 
 #if WITH_EDITOR
 void UMetaHumanVideoBaseLiveLinkSubjectSettings::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)
@@ -41,5 +41,6 @@ void UMetaHumanVideoBaseLiveLinkSubjectSettings::Setup()
 {
 	Super::Setup();
 
+	PreProcessors.Add(NewObject<UMetaHumanCalibrationPreProcessor>(this));
 	PreProcessors.Add(NewObject<UMetaHumanSmoothingPreProcessor>(this));
 }

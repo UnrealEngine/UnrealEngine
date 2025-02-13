@@ -1,22 +1,36 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "MetaHumanLiveLinkSourceEditorModule.h"
+
+#include "PropertyEditorModule.h"
 #include "Modules/ModuleManager.h"
 
+#include "MetaHumanCalibrationPreProcessor.h"
+#include "MetaHumanCalibrationPreProcessorCustomization.h"
+#include "MetaHumanSmoothingPreProcessor.h"
+#include "MetaHumanSmoothingPreProcessorCustomization.h"
 
-
-class FMetaHumanLiveLinkSourceEditorModule
-	: public IModuleInterface
+void FMetaHumanLiveLinkSourceEditorModule::StartupModule()
 {
-public:
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
-	//~ IModuleInterface interface
-	virtual void StartupModule() override
-	{
-	}
+	const FName& CalibrationPreProcessorClassName = UMetaHumanCalibrationPreProcessor::StaticClass()->GetFName();
+	const FName& SmoothingPreProcessorClassName = UMetaHumanSmoothingPreProcessor::StaticClass()->GetFName();
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(CalibrationPreProcessorClassName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMetaHumanCalibrationPreProcessorPropertyCustomization::MakeInstance));
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(SmoothingPreProcessorClassName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMetaHumanSmoothingPreProcessorCustomization::MakeInstance));
 
-	virtual void ShutdownModule() override
+	ClassesToUnregisterOnShutdown.Add(CalibrationPreProcessorClassName);
+	ClassesToUnregisterOnShutdown.Add(SmoothingPreProcessorClassName);
+}
+
+void FMetaHumanLiveLinkSourceEditorModule::ShutdownModule()
+{
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+
+	for (const FName& ClassToUnregisterOnShutdown : ClassesToUnregisterOnShutdown)
 	{
+		PropertyEditorModule.UnregisterCustomPropertyTypeLayout(ClassToUnregisterOnShutdown);
 	}
-};
+}
 
 IMPLEMENT_MODULE(FMetaHumanLiveLinkSourceEditorModule, MetaHumanLiveLinkSourceEditor)

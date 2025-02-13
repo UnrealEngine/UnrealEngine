@@ -18,7 +18,10 @@ public class MetaHumanLiveLinkSourceEditor : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
+			"Slate",
+			"SlateCore",
 			"MetaHumanLiveLinkSource",
+			"MetaHumanCoreTech"
 		});
 	}
 }

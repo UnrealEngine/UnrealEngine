@@ -2,6 +2,7 @@
 
 #include "MetaHumanNetworkLiveLinkSource.h"
 
+#include "MetaHumanCalibrationPreProcessor.h"
 #include "Async/Async.h"
 #include "Common/UdpSocketBuilder.h"
 #include "Common/UdpSocketReceiver.h"
@@ -131,18 +132,25 @@ void FMetaHumanNetworkLiveLinkSource::Connect(const UMetaHumanNetworkLiveLinkSou
 
 void FMetaHumanNetworkLiveLinkSource::Stop()
 {
-	if (Status == Disconnected)
+	UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Stopping"));
+
+	if (UdpSocket.IsValid())
 	{
-		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Cannot stop if current status is already disconnected"))
-		return;
+		UdpSocket->Close();
+		UdpSocket.Reset();
 	}
 	
-	UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Stopping"));
-	
-	Control.Reset();
-	UdpReceiver.Reset();
+	if (UdpReceiver.IsValid())
+	{
+		UdpReceiver->Stop();
+		UdpReceiver.Reset();
+	}
 
-	UdpSocket.Reset();
+	if (Control.IsValid())
+	{
+		Control->Stop();
+		Control.Reset();
+	}
 
 	Status = Disconnected;
 }
@@ -165,6 +173,7 @@ bool FMetaHumanNetworkLiveLinkSource::InitUdpReceiver()
 		return false;
 	}
 
+	
 	UdpSocket.Reset(Socket);
 
 	UdpReceiver = MakeUnique<FUdpSocketReceiver>(Socket, FTimespan::FromMilliseconds(100), TEXT("FMetaHumanNetworkLiveLinkSourceDataHandler-UdpSocketReceiver"));
@@ -226,6 +235,7 @@ void FMetaHumanNetworkLiveLinkSource::OnRemoteSubjectsReceived(const FMetaHumanN
 				const TSubclassOf<ULiveLinkRole> Role = UMetaHumanLiveLinkSourceRole::StaticClass();
 
 				UMetaHumanNetworkLiveLinkSubjectSettings* SubjectSettings = NewObject<UMetaHumanNetworkLiveLinkSubjectSettings>(GetTransientPackage(), UMetaHumanNetworkLiveLinkSubjectSettings::StaticClass());
+				SubjectSettings->PreProcessors.Add(NewObject<UMetaHumanCalibrationPreProcessor>(SubjectSettings));
 				SubjectSettings->PreProcessors.Add(NewObject<UMetaHumanSmoothingPreProcessor>(SubjectSettings));
 				SubjectSettings->InterpolationProcessor = NewObject<ULiveLinkBasicFrameInterpolationProcessor>(SubjectSettings);
 				SubjectSettings->Role = Role;
