@@ -1575,12 +1575,21 @@ static bool IsRiggingSettings(const FName PropertyName)
 
 static bool IsCardsAttributes(const FName PropertyName)
 {
-	return PropertyName == UGroomAsset::GetHairGroupsCardsMemberName();
+	return PropertyName == UGroomAsset::GetHairGroupsCardsMemberName()
+	|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairGroupsCardsSourceDescription, GuideType)
+	|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairGroupsCardsSourceDescription, ImportedMesh)
+//	|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairGroupsCardsSourceDescription, Textures)
+	|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairGroupsCardsSourceDescription, GroupIndex)
+	|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairGroupsCardsSourceDescription, LODIndex);
 }
 
 static bool IsMeshesAttributes(const FName PropertyName)
 {
-	return PropertyName == UGroomAsset::GetHairGroupsMeshesMemberName();
+	return PropertyName == UGroomAsset::GetHairGroupsMeshesMemberName()
+	|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairGroupsMeshesSourceDescription, ImportedMesh)
+//	|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairGroupsMeshesSourceDescription, Textures)
+	|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairGroupsMeshesSourceDescription, GroupIndex)
+	|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairGroupsMeshesSourceDescription, LODIndex);
 }
 
 bool UGroomAsset::Modify(bool bAlwaysMarkDirty)

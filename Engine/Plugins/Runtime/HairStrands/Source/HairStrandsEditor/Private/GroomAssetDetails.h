@@ -105,4 +105,16 @@ private:
 	IDetailLayoutBuilder* GroomDetailLayout = nullptr;
 	EMaterialPanelType PanelType = EMaterialPanelType::Strands;
 	bool bDeleteWarningConsumed; // This prevent showing the delete material slot warning dialog more then once per editor session
+
+	// Copy/Paste group
+	void OnCopyGroupItem(int32 CurrentSlot, EMaterialPanelType InType);
+	bool OnCanCopyGroupItem(int32 CurrentSlot, EMaterialPanelType InType) const;
+	void OnPasteGroupItem(int32 CurrentSlot, EMaterialPanelType InType);
+
+	// Copy/Paste LOD
+	void OnCopyLODItem(int32 CurrentSlot, int32 InLODIndex);
+	bool OnCanCopyLODItem(int32 CurrentSlot, int32 InLODIndex) const;
+	void OnPasteLODItem(int32 CurrentSlot, int32 InLODIndex);
+
+	void CallPostEditChange(FProperty* PropertyChanged=nullptr);
 };

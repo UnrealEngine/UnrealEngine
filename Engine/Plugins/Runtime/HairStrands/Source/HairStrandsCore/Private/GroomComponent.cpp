@@ -2811,6 +2811,51 @@ void UGroomComponent::InitResources(bool bIsBindingReloading)
 			{
 				LocalBindingAsset = nullptr;
 			}
+
+			if (LocalBindingAsset)
+			{
+				// Ensure the groom binding asset's resources match the groom asset's resources.
+				// They can mismatch when the groom asset has been edited and the groom binding hasn't been updated/finished to be built yet.
+				const uint32 NumGroup = LocalBindingAsset->GetHairGroupResources().Num();
+				check(NumGroup == GroomAsset->GetHairGroupsResources().Num());
+				for (uint32 GroupIt = 0; GroupIt < NumGroup; ++GroupIt)
+				{
+					const UGroomBindingAsset::FHairGroupResource& BindingResource = LocalBindingAsset->GetHairGroupResources()[GroupIt];
+					const FHairGroupResources& GroomResources = GroomAsset->GetHairGroupsResources()[GroupIt];
+
+					bool bValid = true;
+					// Check guides
+					if (GroomResources.Guides.IsValid())
+					{
+						bValid = bValid && BindingResource.SimRootResources && BindingResource.SimRootResources->GetLODCount() > 0;
+					}
+					// Check strands
+					if (bValid && GroomResources.Strands.IsValid())
+					{
+						bValid = bValid && BindingResource.RenRootResources && BindingResource.RenRootResources->GetLODCount() > 0;
+					}
+					// Check cards
+					if (bValid && GroomResources.Cards.LODs.Num() > 0)
+					{
+						bValid = bValid && GroomResources.Cards.LODs.Num() == BindingResource.CardsRootResources.Num();
+						if (bValid)
+						{
+							for (uint32 CardIt = 0, CardCount = GroomResources.Cards.LODs.Num(); CardIt < CardCount; ++CardIt)
+							{
+								if (GroomResources.Cards.LODs[CardIt].IsValid())
+								{
+									bValid = bValid && BindingResource.CardsRootResources[CardIt] && BindingResource.CardsRootResources[CardIt]->GetLODCount() > 0;
+								}
+							}
+						}
+					}
+
+					if (!bValid)
+					{
+						LocalBindingAsset = nullptr;
+					}
+				}
+			}
 		}
 	}
 
