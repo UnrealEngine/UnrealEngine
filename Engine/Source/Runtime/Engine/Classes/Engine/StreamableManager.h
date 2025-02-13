@@ -16,6 +16,16 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/SoftObjectPtr.h"
 
+enum class EStreamableProgressType : uint8
+{
+	/** Load progress */
+	Load,
+	/** Progress of downloading packages that were not installed when the request was issued. */
+	DownloadRelative,
+	/** Progress of the total percentage of installed packages for the request. */
+	DownloadAbsolute,
+};
+
 enum class EStreamableErrorType : uint8
 {
 	Unknown = 0,
@@ -36,7 +46,7 @@ struct FStreamableError
 		, ErrorType(InErrorType)
 	{}
 
-	FString ErrorMessage; // TODO: Can this just be a TCHAR* or string view ?
+	FString ErrorMessage;
 	EStreamableErrorType ErrorType = EStreamableErrorType::Unknown;
 };
 
@@ -376,7 +386,16 @@ struct FStreamableHandle : public TSharedFromThis<FStreamableHandle>
 	void ForEachLoadedAsset(CallableT Callable) const;
 
 	/** Returns progress as a value between 0.0 and 1.0. */
-	ENGINE_API float GetProgress() const;
+	ENGINE_API float GetProgress(EStreamableProgressType Type = EStreamableProgressType::Load) const;
+
+	/** Returns progress as a value between 0.0 and 1.0. */
+	float GetLoadProgress() const { return GetProgress(EStreamableProgressType::Load); }
+
+	/** Returns progress as a value between 0.0 and 1.0 representing progress of downloading packages that were not installed when the request was issued. */
+	float GetRelativeDownloadProgress() const { return GetProgress(EStreamableProgressType::DownloadRelative); }
+
+	/** Returns progress as a value between 0.0 and 1.0 representing the total percentage of installed packages for the request. */
+	float GetAbsoluteDownloadProgress() const { return GetProgress(EStreamableProgressType::DownloadAbsolute); }
 
 	/** Get the StreamableManager for this handle */
 	ENGINE_API struct FStreamableManager* GetOwningManager() const;
@@ -626,7 +645,7 @@ private:
 	/** If true, this handle will be released when it finishes loading */
 	bool bReleaseWhenLoaded;
 
-	/** If true, this handle will be released when it finishes loading */
+	/** If true, this is a combined handle that depends on child handles. */
 	bool bIsCombinedHandle;
 };
 

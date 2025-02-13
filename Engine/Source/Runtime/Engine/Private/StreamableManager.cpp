@@ -379,6 +379,7 @@ namespace UE::StreamableManager::Private
 	struct FDownloadContext
 	{
 		UE::IoStore::FOnDemandInstallRequest InstallRequest;
+		UE::IoStore::FOnDemandInstallProgress InstallProgress;
 		EStreamableDownloadPriority Priority = EStreamableDownloadPriority::Normal;
 		bool bInstallSoftReferences = false;
 
@@ -513,7 +514,12 @@ namespace UE::StreamableManager::Private
 
 		void OnInstallProgress(const TSharedRef<FStreamableHandle>& OwningHandle, const UE::IoStore::FOnDemandInstallProgress& InProgress)
 		{
-			// TODO: progress
+			InstallProgress = InProgress;
+
+			if (OwningHandle->OwningManager) // Make sure handle isn't canceled or released
+			{
+				OwningHandle->CallUpdateDelegate();
+			}
 		}
 	};
 
@@ -778,18 +784,56 @@ void FStreamableHandle::GetLoadedCount(int32& LoadedCount, int32& RequestedCount
 	}
 }
 
-float FStreamableHandle::GetProgress() const
+float FStreamableHandle::GetProgress(EStreamableProgressType Type) const
 {
-	if (HasLoadCompleted())
+	if (Type == EStreamableProgressType::Load)
 	{
-		return 1.0f;
+		if (HasLoadCompleted())
+		{
+			return 1.0f;
+		}
+
+		int32 Loaded, Total;
+
+		GetLoadedCount(Loaded, Total);
+
+		return (float)Loaded / Total;
 	}
 
-	int32 Loaded, Total;
+	int32 DownloadCount = 0;
+	float TotalProgress = 0.0f;
 
-	GetLoadedCount(Loaded, Total);
+	TArray<const FStreamableHandle*, TInlineAllocator<32>> Stack;
+	Stack.Push(this);
 
-	return (float)Loaded / Total;
+	do
+	{
+		const FStreamableHandle* Current = Stack.Pop(EAllowShrinking::No);
+		if (Current->DownloadContext)
+		{
+			++DownloadCount;
+			if (Type == EStreamableProgressType::DownloadRelative)
+			{
+				TotalProgress += DownloadContext->InstallProgress.GetRelativeProgress();
+			}
+			else
+			{
+				TotalProgress += DownloadContext->InstallProgress.GetAbsoluteProgress();
+			}
+		}
+
+		for (const TSharedPtr<FStreamableHandle>& ChildHandle : Current->ChildHandles)
+		{
+			Stack.Push(ChildHandle.Get());
+		}
+	} while (!Stack.IsEmpty());
+
+	if (DownloadCount > 0)
+	{
+		return TotalProgress / DownloadCount;
+	}
+
+	return 1.0f;
 }
 
 FStreamableManager* FStreamableHandle::GetOwningManager() const
@@ -1253,7 +1297,7 @@ TSharedPtr<FStreamableHandle> FStreamableHandle::CreateCombinedHandle(const TCon
 		TArray<TSharedPtr<FStreamableHandle>> HandlesToUse{OtherHandles};
 		HandlesToUse.AddUnique(ThisAsShared);
 
-		return Manager->CreateCombinedHandle(HandlesToUse, HandleDebugName_CombinedHandle, MergeOptions);		
+		return Manager->CreateCombinedHandle(HandlesToUse, HandleDebugName_CombinedHandle, MergeOptions);
 	}
 
 	return nullptr;
