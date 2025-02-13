@@ -1505,7 +1505,7 @@ namespace uba
 			{
 				FileEntry& fileEntry = pair.second;
 				//SCOPED_READ_LOCK(fileEntry.lock, entryLock); // TODO: Remove this? tsan complains about it
-				if (fileEntry.casKey == CasKeyZero || fileEntry.lastWritten == 0)
+				if (fileEntry.casKey == CasKeyZero || fileEntry.lastWritten == 0 || fileEntry.isTemp)
 					continue;
 				writer.WriteStringKey(pair.first);
 				writer.WriteU64(fileEntry.size);
@@ -2142,6 +2142,17 @@ namespace uba
 		CasEntry& casEntry = GetOrCreateCasEntry(casKey);
 		CasEntryAccessed(casEntry);
 
+		{
+			SCOPED_READ_LOCK(casEntry.lock, entryLock);
+			if (casEntry.verified)
+			{
+				if (casEntry.exists)
+					return true;
+				if (!fileName)
+					return false;
+			}
+		}
+
 		SCOPED_WRITE_LOCK(casEntry.lock, entryLock);
 
 		if (casEntry.verified)
@@ -2299,7 +2310,7 @@ namespace uba
 		return out != CasKeyZero;
 	}
 
-	bool StorageImpl::CopyOrLink(const CasKey& casKey, const tchar* destination, u32 fileAttributes, bool writeCompressed, const FormattingFunc& formattingFunc)
+	bool StorageImpl::CopyOrLink(const CasKey& casKey, const tchar* destination, u32 fileAttributes, bool writeCompressed, const FormattingFunc& formattingFunc, bool isTemp)
 	{
 		UBA_ASSERT(casKey != CasKeyZero);
 		UBA_ASSERT(fileAttributes);
@@ -2404,6 +2415,7 @@ namespace uba
 
 				SCOPED_WRITE_LOCK(fileEntry.lock, entryLock);
 				fileEntry.verified = false;
+				fileEntry.isTemp = isTemp;
 
 				// This is to reduce number of active CreateFiles.. seems like machines don't like tons of CreateFile at the same time
 				#if PLATFORM_WINDOWS

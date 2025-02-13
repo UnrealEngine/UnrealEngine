@@ -1025,7 +1025,7 @@ namespace uba
 		if (!success)
 		{
 			auto logType = connectionInfo.ShouldDisconnect() ? LogEntryType_Info : LogEntryType_Warning;
-			m_logger.Logf(logType, TC("Failed to retrieve cas for %s from client (Needed to write %s)"), CasKeyString(casKey).str, destination.data);
+			m_logger.Logf(logType, TC("Failed to retrieve cas for %s from client %u (Needed to write %s)"), CasKeyString(casKey).str, connectionInfo.GetId(), destination.data);
 		}
 
 		bool shouldWriteToDisk = ShouldWriteToDisk(destination);
@@ -1250,7 +1250,7 @@ namespace uba
 		u32 weight32 = reader.ReadU32();
 		float availableWeight = *(float*)&weight32;
 
-		Vector<RemoteProcess::KnownInput*> knownInputsToSend;
+		Vector<RemoteProcess*> processesWithKnownInputsToSend;
 
 		float weightLeft = availableWeight;
 		u32 addCount = 0;
@@ -1306,12 +1306,8 @@ namespace uba
 			writer.WriteU32(process->m_processId);
 			startInfo.Write(writer, applicationOverride);
 
-
 			if (process->m_knownInputsDone.IsCreated())
-				if (process->m_knownInputsDone.IsSet(50*1000))
-					for (auto kiIt = process->m_knownInputs, kiEnd = kiIt + process->m_knownInputsCount; kiIt!=kiEnd; ++kiIt)
-						if (session.sentKeys.insert(kiIt->key).second)
-							knownInputsToSend.push_back(kiIt);
+				processesWithKnownInputsToSend.push_back(process);
 
 			++addCount;
 
@@ -1365,6 +1361,15 @@ namespace uba
 		// Write in the needed dir and hash table offset to be up-to-date (to potentially avoid additional messages from client
 		writer.WriteU32(neededDirectoryTableSize);
 		writer.WriteU32(neededHashTableSize);
+
+
+		// Collect known inputs
+		Vector<RemoteProcess::KnownInput*> knownInputsToSend;
+		for (auto process : processesWithKnownInputsToSend)
+			if (process->m_knownInputsDone.IsSet(50*1000))
+				for (auto kiIt = process->m_knownInputs, kiEnd = kiIt + process->m_knownInputsCount; kiIt!=kiEnd; ++kiIt)
+					if (session.sentKeys.insert(kiIt->key).second)
+						knownInputsToSend.push_back(kiIt);
 
 		// Send caskeys of known inputs so client can start retrieving them straight away
 		u32 kiCapacity = u32(writer.GetCapacityLeft() - sizeof(u32)) / sizeof(RemoteProcess::KnownInput);

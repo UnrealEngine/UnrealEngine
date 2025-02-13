@@ -481,7 +481,9 @@ namespace uba
 				return false;
 		}
 
-		return m_storage.CopyOrLink(casKey, out.data, fileAttributes);
+		constexpr bool writeCompressed = false;
+		constexpr bool isTemp = true;
+		return m_storage.CopyOrLink(casKey, out.data, fileAttributes, writeCompressed, {}, isTemp);
 	}
 
 	bool SessionClient::ProcessThreadStart(ProcessImpl& process)
@@ -520,10 +522,10 @@ namespace uba
 
 		TrackWorkScope tws(m_client, AsView(TC("CreateFile")), ColorWork);
 		tws.AddHint(msg.fileName);
-		return CreateFileForRead(out, msg.fileName, msg.fileNameKey, msg.process.m_id, *msg.process.m_startInfo.rules);
+		return CreateFileForRead(out, tws, msg.fileName, msg.fileNameKey, msg.process.m_id, *msg.process.m_startInfo.rules);
 	}
 
-	bool SessionClient::CreateFileForRead(CreateFileResponse& out, const StringView& fileName, const StringKey& fileNameKey, u32 processId, const ApplicationRules& rules)
+	bool SessionClient::CreateFileForRead(CreateFileResponse& out, TrackWorkScope& tws, const StringView& fileName, const StringKey& fileNameKey, u32 processId, const ApplicationRules& rules)
 	{
 		CasKey casKey;
 		if (!GetCasKeyForFile(casKey, processId, fileName, fileNameKey))
@@ -620,6 +622,7 @@ namespace uba
 
 			if (newName[0] != '^')
 			{
+				TrackHintScope ths(tws, AsView(TC("CreateMemoryMap")));
 				if (!isDir && memoryMapAlignment)
 				{
 					if (retryEntry)
@@ -2113,7 +2116,7 @@ namespace uba
 					TrackWorkScope tws(m_client, AsView(TC("CrawlFile")), ColorWork);
 					tws.AddHint(fileName);
 
-					if (!CreateFileForRead(out, fileName, ToStringKey(fileName), processId, *rules))
+					if (!CreateFileForRead(out, tws, fileName, ToStringKey(fileName), processId, *rules))
 						return false;
 				}
 

@@ -627,8 +627,7 @@ namespace uba
 		if (!handleStrEnd)
 			return {};
 
-		FileMappingHandle h;
-		h.mh = (HANDLE)StringToValue(handleStr, handleStrEnd - handleStr);
+		FileMappingHandle h = FileMappingHandle::FromU64(StringToValue(handleStr, handleStrEnd - handleStr));
 		const tchar* mappingOffsetStr = handleStrEnd + 1;
 		u64 mappingOffset = StringToValue(mappingOffsetStr, wcslen(mappingOffsetStr));
 		
