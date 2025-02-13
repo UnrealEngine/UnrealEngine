@@ -93,11 +93,11 @@ namespace GeometryCollection::Facades
 		CHAOS_API TArray<int32> SelectRandom(bool bDeterministic, float RandomSeed, float RandomThresholdVal) const;
 
 		/**  */
-		bool CanSelectLeaf() const { return ParentAttribute.IsValid() && LevelAttribute.IsValid() && SimulationTypeAttribute.IsValid(); }
+		bool CanSelectLeaf() const { return SimulationTypeAttribute.IsValid(); }
 		CHAOS_API TArray<int32> SelectLeaf() const;
 
 		/**  */
-		bool CanSelectCluster() const { return ParentAttribute.IsValid() && LevelAttribute.IsValid() && SimulationTypeAttribute.IsValid(); }
+		bool CanSelectCluster() const { return SimulationTypeAttribute.IsValid(); }
 		CHAOS_API TArray<int32> SelectCluster() const;
 
 		/**  */

@@ -420,20 +420,17 @@ namespace GeometryCollection::Facades
 
 		if (CanSelectLeaf())
 		{
-			const TManagedArray<int32>& Levels = LevelAttribute.Get();
 			const TManagedArray<int32>& SimType = SimulationTypeAttribute.Get();
 
-			const int32 NumTransforms = ParentAttribute.Num();
-
-			const int32 ViewLevel = INDEX_NONE;
-
-			OutSelection = GetBonesByLevel(ViewLevel, true, true);
-
-			OutSelection.SetNum(Algo::RemoveIf(OutSelection, [&](int32 BoneIdx)
+			const int32 NumTransforms = SimType.Num();
+			for (int32 BoneIdx = 0; BoneIdx < NumTransforms; BoneIdx++)
+			{
+				bool bIsRigid = SimType[BoneIdx] == FGeometryCollection::ESimulationTypes::FST_Rigid;
+				if (bIsRigid)
 				{
-					return SimType[BoneIdx] != FGeometryCollection::ESimulationTypes::FST_Rigid
-						|| (ViewLevel != INDEX_NONE && Levels[BoneIdx] != ViewLevel);
-				}));
+					OutSelection.Add(BoneIdx);
+				}
+			}
 		}
 		
 		return OutSelection;
@@ -445,20 +442,17 @@ namespace GeometryCollection::Facades
 
 		if (CanSelectCluster())
 		{
-			const TManagedArray<int32>& Levels = LevelAttribute.Get();
 			const TManagedArray<int32>& SimType = SimulationTypeAttribute.Get();
 
-			const int32 NumTransforms = ParentAttribute.Num();
-
-			const int32 ViewLevel = INDEX_NONE;
-
-			OutSelection = GetBonesByLevel(ViewLevel, true, true);
-
-			OutSelection.SetNum(Algo::RemoveIf(OutSelection, [&](int32 BoneIdx)
+			const int32 NumTransforms = SimType.Num();
+			for (int32 BoneIdx = 0; BoneIdx < NumTransforms; BoneIdx++)
+			{
+				bool bIsCluster = SimType[BoneIdx] == FGeometryCollection::ESimulationTypes::FST_Clustered;
+				if (bIsCluster)
 				{
-					return SimType[BoneIdx] != FGeometryCollection::ESimulationTypes::FST_Clustered
-						|| (ViewLevel != INDEX_NONE && Levels[BoneIdx] != ViewLevel);
-				}));
+					OutSelection.Add(BoneIdx);
+				}
+			}
 		}
 		
 		return OutSelection;
