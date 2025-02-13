@@ -4,13 +4,14 @@
 
 #include "Containers/Array.h"
 #include "Templates/SharedPointer.h"
+#include "Delegates/Delegate.h"
 
 class UMetaHumanAssetReport;
 
 namespace UE::MetaHuman
 {
 /**
- * Interface for classes handling automation of the metahuman import process for e.g. scripting and tests
+ * Interface for classes handling automation of the MetaHuman import process for e.g. scripting and tests
  */
 class IMetaHumanImportAutomationHandler
 {
@@ -73,12 +74,28 @@ struct FMetaHumanImportDescription
 	bool bWarnOnQualityChange = false; // Warn if the user is importing a MetaHuman at a different quality level to the existing MetaHuman in the scene.
 };
 
+class FSourceMetaHuman;
+class FInstalledMetaHuman;
+
 /**
  * Utility class handling the import or MetaHumans into a project.
  */
 class METAHUMANSDKEDITOR_API FMetaHumanImport
 {
 public:
+
+	// Delegate called when a MetaHuman starts being imported into the project. If this delegate is bound and returns false it will skip the import process
+	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnImportStarted, const FSourceMetaHuman& InSourceMetaHuman);
+	FOnImportStarted OnImportStartedDelegate;
+
+	// Delegate called to check if given asset or file should be imported. This can be used to import a subset of assets of files into the project
+	DECLARE_DELEGATE_RetVal_ThreeParams(bool, FOnShouldImportAssetOrFile, const FSourceMetaHuman& InSourceMetaHuman, const FString& InDestPath, bool bInIsFile);
+	FOnShouldImportAssetOrFile OnShouldImportAssetOrFileDelegate;
+
+	// Delegate called at the end of the import process. It can be used to perform extra processing on the assets and files that were imported
+	DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnImportEnded, const FSourceMetaHuman& InSourceMetaHuman, const FInstalledMetaHuman& InTargetMetaHuman);
+	FOnImportEnded OnImportEndedDelegate;
+
 	/**
 	 * This method imports a MetaHuman into a project, handling asset unloading and re-loading and warning the
 	 * user of any asset-version mismatches for assets shared by multiple MetaHumans in the project.

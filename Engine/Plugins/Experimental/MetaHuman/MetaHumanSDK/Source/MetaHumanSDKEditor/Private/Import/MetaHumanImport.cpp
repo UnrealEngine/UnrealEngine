@@ -294,6 +294,13 @@ UMetaHumanAssetReport* FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportD
 		}
 	}
 
+	// If OnImportStartedDelegate is bound and returns false it means the import operation was canceled
+	if (OnImportStartedDelegate.IsBound() && !OnImportStartedDelegate.Execute(SourceMetaHuman))
+	{
+		Report->AddError({ LOCTEXT("OperationCancelledOverride", "The import operation was cancelled") });
+		return Report.Get();
+	}
+
 	Args.Add(TEXT("DestinationCommonAssetPath"), FText::FromString(DestinationCommonAssetPath));
 	Args.Add(TEXT("CharactersRootImportPath"), FText::FromString(CharactersRootImportPath));
 	// Check we are trying to import to a valid content root
@@ -534,7 +541,11 @@ UMetaHumanAssetReport* FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportD
 		}
 	}
 
-	Report->AddInfo({FText::Format(LOCTEXT("Import complete", "{MetaHumanName} has been imported successfully."), Args), LoadObject<UObject>(nullptr, *ImportPaths.DestinationCharacterAssetPath)});
+	if (OnImportEndedDelegate.IsBound() && !OnImportEndedDelegate.Execute(SourceMetaHuman, TargetMetaHuman))
+	{
+		Report->AddError({ FText::Format(LOCTEXT("ImportEndedError", "{MetaHumanName} not not been imported successfully."), Args) });
+		return Report.Get();
+	}
 
 	IContentBrowserSingleton::Get().SyncBrowserToFolders(TArray{ImportPaths.DestinationCharacterAssetPath});
 

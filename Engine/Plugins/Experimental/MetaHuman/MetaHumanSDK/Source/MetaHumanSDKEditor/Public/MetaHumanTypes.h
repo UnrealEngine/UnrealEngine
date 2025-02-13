@@ -156,6 +156,11 @@ public:
 		Version = FMetaHumanVersion::ReadFromFile(VersionFilePath);
 	}
 
+	const FString GetSourceAssetsPath() const
+	{
+		return CharacterPath / TEXT("SourceAssets");
+	}
+
 	const FString& GetName() const
 	{
 		return Name;
