@@ -1257,8 +1257,6 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 		FinalizeVirtualTextureFeedback(
 			MaterialParameters.VirtualTextureFeedback,
 			MaterialParameters.SvPosition,
-			Payload.BSDFOpacity,
-			View.FrameNumber,
 			View.VTFeedbackBuffer
 		);
 	}

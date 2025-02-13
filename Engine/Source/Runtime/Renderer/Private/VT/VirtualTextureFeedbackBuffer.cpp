@@ -4,8 +4,25 @@
 
 #include "RenderGraphUtils.h"
 #include "SceneView.h"
-#include "VT/VirtualTextureFeedback.h"
 #include "GlobalRenderResources.h"
+#include "GPUFeedbackCompaction.h"
+#include "VT/VirtualTextureFeedback.h"
+
+int32 GVirtualTextureFeedbackOverdrawFactor = 2;
+static FAutoConsoleVariableRef CVarVirtualTextureFeedbackOverdrawFactor(
+	TEXT("r.vt.FeedbackOverdrawFactor"),
+	GVirtualTextureFeedbackOverdrawFactor,
+	TEXT("A multiplicative factor to apply to virtual texture feedback buffer sizes to account for ")
+	TEXT("multiple layers of virtual texture feedback from Decal/Transparency/PostFX etc."),
+	ECVF_RenderThreadSafe);
+
+int32 GVirtualTextureFeedbackCompactionFactor = 16;
+static FAutoConsoleVariableRef CVarVirtualTextureFeedbackCompactionFactor(
+	TEXT("r.vt.FeedbackCompactionFactor"),
+	GVirtualTextureFeedbackCompactionFactor,
+	TEXT("A division factor to apply to the size of the virtual texture feedback compaction buffer ")
+	TEXT("to account for compaction of duplicate page ids."),
+	ECVF_RenderThreadSafe);
 
 int32 GetVirtualTextureFeedbackScale(FSceneViewFamily const* InViewFamily)
 {
@@ -14,9 +31,19 @@ int32 GetVirtualTextureFeedbackScale(FSceneViewFamily const* InViewFamily)
 	return FMath::RoundUpToPowerOfTwo(FMath::Max(VirtualTextureFeedbackFactor, 1));
 }
 
-FIntPoint GetVirtualTextureFeedbackBufferSize(FSceneViewFamily const* InViewFamily, FIntPoint InSceneTextureExtent)
+int32 GetVirtualTextureFeedbackBufferSize(FSceneViewFamily const* InViewFamily, FIntPoint InSceneTextureExtent)
 {
-	return FIntPoint::DivideAndRoundUp(InSceneTextureExtent, GetVirtualTextureFeedbackScale(InViewFamily));
+	FIntPoint ScaledExtent = FIntPoint::DivideAndRoundUp(InSceneTextureExtent, GetVirtualTextureFeedbackScale(InViewFamily));
+	return ScaledExtent.X * ScaledExtent.Y * GVirtualTextureFeedbackOverdrawFactor;
+}
+
+static uint32 GetVirtualTextureCompactedFeedbackBufferSize(uint32 InSourceBufferSize)
+{
+	// Could possibly do this dynamically according to some tracked recent high watermark?
+	const int32 CompactedBufferSize = InSourceBufferSize / GVirtualTextureFeedbackCompactionFactor;
+	// Size needs to be power of two for hash table wrapping.
+	const int32 AlignedCompactedBufferSize = FMath::RoundUpToPowerOfTwo(FMath::Clamp(CompactedBufferSize, 16, 16 * 1024));
+	return AlignedCompactedBufferSize;
 }
 
 uint32 SampleVirtualTextureFeedbackSequence(FSceneViewFamily const* InViewFamily, uint32 InFrameIndex)
@@ -32,52 +59,42 @@ uint32 SampleVirtualTextureFeedbackSequence(FSceneViewFamily const* InViewFamily
 	return PixelSequenceIndex;
 }
 
-void FVirtualTextureFeedbackBufferDesc::Init(int32 InBufferSize)
+void FVirtualTextureFeedbackBufferDesc::Init(uint32 InBufferSize)
 {
-	BufferSize = FIntPoint(InBufferSize, 1);
-	NumRects = 0;
-	TotalReadSize = InBufferSize;
+	BufferSize = InBufferSize;
+	bSizeInHeader = false;
+}
+
+void FVirtualTextureFeedbackBufferDesc::Init(uint32 InBufferSize, bool bInSizeInHeader)
+{
+	BufferSize = InBufferSize;
+	bSizeInHeader = bInSizeInHeader;
 }
 
 void FVirtualTextureFeedbackBufferDesc::Init2D(FIntPoint InBufferSize)
 {
-	BufferSize = InBufferSize;
-	NumRects = 0;
-	TotalReadSize = BufferSize.X * BufferSize.Y;
+	BufferSize = InBufferSize.X * InBufferSize.Y;
+	bSizeInHeader = false;
 }
 
 void FVirtualTextureFeedbackBufferDesc::Init2D(FIntPoint InUnscaledBufferSize, TArrayView<FIntRect> const& InUnscaledViewRects, int32 InBufferScale)
 {
 	const int32 BufferScale = FMath::Max(InBufferScale, 1);
-
-	BufferSize = FIntPoint::DivideAndRoundUp(InUnscaledBufferSize, BufferScale);
-	NumRects = 0;
-	TotalReadSize = BufferSize.X * BufferSize.Y;
-
-	if (InUnscaledViewRects.Num() > 0 && InUnscaledViewRects[0].Size() != InUnscaledBufferSize)
-	{
-		NumRects = FMath::Min((int32)MaxRectPerTransfer, InUnscaledViewRects.Num());
-		TotalReadSize = 0;
-
-		for (int32 RectIndex = 0; RectIndex < NumRects; ++RectIndex)
-		{
-			FIntRect const& Rect = InUnscaledViewRects[RectIndex];
-			Rects[RectIndex].Min = FIntPoint::DivideAndRoundDown(Rect.Min, BufferScale);
-			Rects[RectIndex].Max = FIntPoint::DivideAndRoundUp(Rect.Max, BufferScale);
-			TotalReadSize += Rects[RectIndex].Area();
-		}
-	}
+	const FIntPoint ScaledBufferSize = FIntPoint::DivideAndRoundUp(InUnscaledBufferSize, InBufferScale);
+	BufferSize = ScaledBufferSize.X * ScaledBufferSize.Y;
+	bSizeInHeader = false;
 }
 
-void FVirtualTextureFeedbackBuffer::Begin(FRDGBuilder& GraphBuilder, const FVirtualTextureFeedbackBufferDesc& InDesc)
+void FVirtualTextureFeedbackBuffer::Begin(FRDGBuilder& GraphBuilder, uint32 InFeedbackBufferSize, ERHIFeatureLevel::Type InFeatureLevel)
 {
 	// NOTE: Transitions and allocations are handled manually right now, because the VT feedback UAV is used by
 	// the view uniform buffer, which is not an RDG uniform buffer. If it can be factored out into its own RDG
 	// uniform buffer (or put on the pass uniform buffers), then the resource can be fully converted to RDG.
 
-	Desc = InDesc;
+	FeedbackBufferSize = InFeedbackBufferSize;
+	FeatureLevel = InFeatureLevel;
 
-	FRDGBufferDesc BufferDesc(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), Desc.BufferSize.X * Desc.BufferSize.Y));
+	FRDGBufferDesc BufferDesc(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FeedbackBufferSize));
 	BufferDesc.Usage |= BUF_SourceCopy;
 
 	if (AllocatePooledBuffer(BufferDesc, PooledBuffer, TEXT("VirtualTexture_FeedbackBuffer")))
@@ -90,7 +107,7 @@ void FVirtualTextureFeedbackBuffer::Begin(FRDGBuilder& GraphBuilder, const FVirt
 	{
 		// Clear virtual texture feedback to default value
 		RHICmdList.Transition(FRHITransitionInfo(UAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
-		RHICmdList.ClearUAVUint(UAV, FUintVector4(~0u, ~0u, ~0u, ~0u));
+		RHICmdList.ClearUAVUint(UAV, FUintVector4(0u, 0u, 0u, 0u));
 		RHICmdList.Transition(FRHITransitionInfo(UAV, ERHIAccess::UAVCompute, ERHIAccess::UAVMask));
 		RHICmdList.BeginUAVOverlap(UAV);
 	});
@@ -98,12 +115,127 @@ void FVirtualTextureFeedbackBuffer::Begin(FRDGBuilder& GraphBuilder, const FVirt
 
 void FVirtualTextureFeedbackBuffer::End(FRDGBuilder& GraphBuilder)
 {
-	AddPass(GraphBuilder, RDG_EVENT_NAME("VirtualTextureFeedbackCopy"), [UAV = UAV, BufferRHI = PooledBuffer->GetRHI(), Desc = Desc](FRHICommandListImmediate& RHICmdList)
+	FRDGBufferRef FeedbackBuffer = GraphBuilder.RegisterExternalBuffer(PooledBuffer);
+	FRDGBufferSRVRef FeedbackBufferSRV = GraphBuilder.CreateSRV(FeedbackBuffer);
+
+	AddPass(GraphBuilder, RDG_EVENT_NAME("VirtualTextureFeedbackTransition"), [UAV = UAV](FRHICommandListImmediate& RHICmdList)
 	{
 		RHICmdList.EndUAVOverlap(UAV);
-		RHICmdList.Transition(FRHITransitionInfo(UAV, ERHIAccess::UAVMask, ERHIAccess::CopySrc));
-		SubmitVirtualTextureFeedbackBuffer(RHICmdList, BufferRHI, Desc);
+		RHICmdList.Transition(FRHITransitionInfo(UAV, ERHIAccess::UAVMask, ERHIAccess::SRVCompute));
 	});
+
+	// Compact feedback before queuing for readback.
+	const uint32 CompactedFeedbackBufferSize = GetVirtualTextureCompactedFeedbackBufferSize(FeedbackBufferSize);
+	const uint32 HashTableSize = 2 * CompactedFeedbackBufferSize;
+	const uint32 HashTableIndexWrapMask = HashTableSize - 1;
+
+	FRDGBufferDesc CompactedFeedbackBufferDesc(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), CompactedFeedbackBufferSize));
+	CompactedFeedbackBufferDesc.Usage |= BUF_SourceCopy;
+	FRDGBufferRef CompactedFeedbackBuffer = GraphBuilder.CreateBuffer(CompactedFeedbackBufferDesc, TEXT("VirtualTexture.CompactedFeedback"));
+
+	// Need to clear this buffer, as first element will be used as an allocator
+	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(CompactedFeedbackBuffer, PF_R32_UINT), 0);
+
+	FRDGBufferDesc HashTableBufferDesc(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), HashTableSize));
+	FRDGBufferRef HashTableKeyBuffer = GraphBuilder.CreateBuffer(HashTableBufferDesc, TEXT("VirtualTexture.HashTableKeys"));
+	FRDGBufferRef HashTableElementIndexBuffer = GraphBuilder.CreateBuffer(HashTableBufferDesc, TEXT("VirtualTexture.HashTableElementIndices"));
+	FRDGBufferRef HashTableElementCountBuffer = GraphBuilder.CreateBuffer(HashTableBufferDesc, TEXT("VirtualTexture.HashTableElementCounts"));
+
+	// Hash table depends on empty slots to be 0
+	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(HashTableKeyBuffer, PF_R32_UINT), 0);
+	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(HashTableElementCountBuffer, PF_R32_UINT), 0);
+
+	FRDGBufferRef BuildHashTableIndirectArgBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("VirtualTexture.BuildHashTableIndirectArgs"));
+
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
+
+	// Set indirect dispatch arguments for hash table building
+	{
+		FBuildFeedbackHashTableIndirectArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FBuildFeedbackHashTableIndirectArgsCS::FParameters>();
+
+		PassParameters->RWBuildHashTableIndirectArgs = GraphBuilder.CreateUAV(BuildHashTableIndirectArgBuffer, PF_R32_UINT);
+
+		PassParameters->FeedbackBufferAllocator = FeedbackBufferSRV;
+		PassParameters->FeedbackBuffer = FeedbackBufferSRV;
+		PassParameters->FeedbackBufferSize = FeedbackBufferSize;
+
+		FBuildFeedbackHashTableIndirectArgsCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FBuildFeedbackHashTableIndirectArgsCS::FFeedbackBufferStride>(1);
+
+		auto ComputeShader = GlobalShaderMap->GetShader<FBuildFeedbackHashTableIndirectArgsCS>(PermutationVector);
+		const FIntVector GroupSize = FIntVector(1, 1, 1);
+
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("Hash table indirect arguments"),
+			ComputeShader,
+			PassParameters,
+			GroupSize);
+	}
+
+	// Build hash table of feedback elements
+	{
+		FBuildFeedbackHashTableCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FBuildFeedbackHashTableCS::FParameters>();
+
+		PassParameters->BuildHashTableIndirectArgs = BuildHashTableIndirectArgBuffer;
+
+		PassParameters->RWHashTableKeys = GraphBuilder.CreateUAV(HashTableKeyBuffer);
+		PassParameters->RWHashTableElementIndices = GraphBuilder.CreateUAV(HashTableElementIndexBuffer);
+		PassParameters->RWHashTableElementCounts = GraphBuilder.CreateUAV(HashTableElementCountBuffer);
+		PassParameters->HashTableSize = HashTableSize;
+		PassParameters->HashTableIndexWrapMask = HashTableIndexWrapMask;
+
+		PassParameters->FeedbackBufferAllocator = FeedbackBufferSRV;
+		PassParameters->FeedbackBuffer = FeedbackBufferSRV;
+		PassParameters->FeedbackBufferSize = FeedbackBufferSize;
+
+		FBuildFeedbackHashTableCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FBuildFeedbackHashTableCS::FFeedbackBufferStride>(1);
+
+		auto ComputeShader = GlobalShaderMap->GetShader<FBuildFeedbackHashTableCS>(PermutationVector);
+
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("Build feedback hash table"),
+			ComputeShader,
+			PassParameters,
+			BuildHashTableIndirectArgBuffer,
+			0);
+	}
+
+	// Compact hash table into an array of unique feedback elements
+	{
+		FCompactFeedbackHashTableCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompactFeedbackHashTableCS::FParameters>();
+
+		PassParameters->RWCompactedFeedbackBuffer = GraphBuilder.CreateUAV(CompactedFeedbackBuffer);
+		PassParameters->CompactedFeedbackBufferSize = CompactedFeedbackBufferSize;
+
+		PassParameters->HashTableElementIndices = GraphBuilder.CreateSRV(HashTableElementIndexBuffer, PF_R32_UINT);
+		PassParameters->HashTableElementCounts = GraphBuilder.CreateSRV(HashTableElementCountBuffer, PF_R32_UINT);
+		PassParameters->HashTableSize = HashTableSize;
+		PassParameters->HashTableIndexWrapMask = HashTableIndexWrapMask;
+
+		PassParameters->FeedbackBufferAllocator = FeedbackBufferSRV;
+		PassParameters->FeedbackBuffer = FeedbackBufferSRV;
+		PassParameters->FeedbackBufferSize = FeedbackBufferSize;
+
+		FCompactFeedbackHashTableCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FCompactFeedbackHashTableCS::FFeedbackBufferStride>(1);
+
+		auto ComputeShader = GlobalShaderMap->GetShader<FCompactFeedbackHashTableCS>(PermutationVector);
+		const FIntVector GroupSize = FComputeShaderUtils::GetGroupCount(HashTableSize, FCompactFeedbackHashTableCS::GetGroupSize());
+
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("Compact feedback hash table"),
+			ComputeShader,
+			PassParameters,
+			GroupSize);
+	}
+
+	FVirtualTextureFeedbackBufferDesc CompactedDesc;
+	CompactedDesc.Init(CompactedFeedbackBufferSize, true);
+	SubmitVirtualTextureFeedbackBuffer(GraphBuilder, CompactedFeedbackBuffer, CompactedDesc);
 }
 
 FRHIUnorderedAccessView* FVirtualTextureFeedbackBuffer::GetUAV() const

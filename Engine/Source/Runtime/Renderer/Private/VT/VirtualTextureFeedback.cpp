@@ -101,6 +101,12 @@ void FVirtualTextureFeedback::ReleaseRHI()
 
 void FVirtualTextureFeedback::TransferGPUToCPU(FRHICommandList& RHICmdList, FBufferRHIRef const& Buffer, FVirtualTextureFeedbackBufferDesc const& Desc)
 {
+	// Validate that we don't have an empty buffer.
+	if (!ensure(Desc.BufferSize > 0))
+	{
+		return;
+	}
+
 	if (NumPending >= MaxTransfers)
 	{
 		// If we have too many pending transfers, start throwing away the oldest in the ring buffer.
@@ -117,7 +123,7 @@ void FVirtualTextureFeedback::TransferGPUToCPU(FRHICommandList& RHICmdList, FBuf
 	FeedbackItem.GPUMask = FRHIGPUMask::FromIndex(RHICmdList.GetGPUMask().GetFirstIndex());
 	SCOPED_GPU_MASK(RHICmdList, FeedbackItem.GPUMask);
 
-	RHICmdList.CopyToStagingBuffer(Buffer, FeedbackItem.StagingBuffer, 0, Desc.BufferSize.X * Desc.BufferSize.Y * sizeof(uint32));
+	RHICmdList.CopyToStagingBuffer(Buffer, FeedbackItem.StagingBuffer, 0, Desc.BufferSize * sizeof(uint32));
 
 	Fences->Allocate(RHICmdList, WriteIndex);
 	Fences->Write(RHICmdList, WriteIndex);
@@ -167,8 +173,7 @@ FVirtualTextureFeedback::FMapResult FVirtualTextureFeedback::Map(FRHICommandList
 
 	// Calculate number and size of available results.
 	int32 NumResults = 0;
-	int32 NumRects = 0;
-	int32 TotalReadSize = 0;
+	uint32 TotalReadSize = 0;
 	for (int32 ResultIndex = 0; ResultIndex < MaxTransfersToMap && ResultIndex < NumPending; ++ResultIndex)
 	{
 		const int32 FeedbackIndex = (ReadIndex + ResultIndex) % MaxTransfers;
@@ -181,8 +186,7 @@ FVirtualTextureFeedback::FMapResult FVirtualTextureFeedback::Map(FRHICommandList
 		}
 
 		NumResults ++;
-		NumRects += FeedbackItemDesc.NumRects;
-		TotalReadSize += FeedbackItemDesc.TotalReadSize;
+		TotalReadSize += FeedbackItemDesc.BufferSize;
 	}
 
 	// Fetch the valid results.
@@ -191,7 +195,7 @@ FVirtualTextureFeedback::FMapResult FVirtualTextureFeedback::Map(FRHICommandList
 		// Get a FMapResources object to store anything that will need cleaning up on Unmap()
 		MapResult.MapHandle = FreeMapResources.Num() ? FreeMapResources.Pop() : MapResources.AddDefaulted();
 
-		if (NumResults == 1 && NumRects == 0)
+		if (NumResults == 1)
 		{
 			// If only one target with no rectangles then fast path is to return the locked buffer.
 			const int32 FeedbackIndex = ReadIndex;
@@ -200,9 +204,14 @@ FVirtualTextureFeedback::FMapResult FVirtualTextureFeedback::Map(FRHICommandList
 			FStagingBufferRHIRef StagingBuffer = FeedbackItems[FeedbackIndex].StagingBuffer;
 			
 			SCOPED_GPU_MASK(RHICmdList, GPUMask);
-			const int32 BufferSize = FeedbackItemDesc.BufferSize.X * FeedbackItemDesc.BufferSize.Y;
-			MapResult.Data = (uint32*)RHICmdList.LockStagingBuffer(StagingBuffer, Fences->GetMapFence(FeedbackIndex), 0, BufferSize * sizeof(uint32));
-			MapResult.Size = BufferSize;
+			MapResult.Data = (uint32*)RHICmdList.LockStagingBuffer(StagingBuffer, Fences->GetMapFence(FeedbackIndex), 0, FeedbackItemDesc.BufferSize * sizeof(uint32));
+			MapResult.Size = FeedbackItemDesc.BufferSize;
+
+			if (FeedbackItemDesc.bSizeInHeader)
+			{
+				MapResult.Size = FMath::Min(MapResult.Data[0], FeedbackItemDesc.BufferSize - 1);
+				MapResult.Data += 1;
+			}
 
 			// Store index so that we can unlock staging buffer when we call Unmap().
 			MapResources[MapResult.MapHandle].FeedbackItemToUnlockIndex = FeedbackIndex;
@@ -222,45 +231,25 @@ FVirtualTextureFeedback::FMapResult FVirtualTextureFeedback::Map(FRHICommandList
 				FStagingBufferRHIRef StagingBuffer = FeedbackItems[FeedbackIndex].StagingBuffer;
 
 				SCOPED_GPU_MASK(RHICmdList, GPUMask);
-				const int32 BufferSize = FeedbackItemDesc.BufferSize.X * FeedbackItemDesc.BufferSize.Y;
-				uint32 const* Data = (uint32*)RHICmdList.LockStagingBuffer(StagingBuffer, Fences->GetMapFence(FeedbackIndex), 0, BufferSize * sizeof(uint32));
+				uint32 const* Data = (uint32*)RHICmdList.LockStagingBuffer(StagingBuffer, Fences->GetMapFence(FeedbackIndex), 0, FeedbackItemDesc.BufferSize * sizeof(uint32));
 
-				if (FeedbackItemDesc.NumRects == 0)
+				if (!FeedbackItemDesc.bSizeInHeader)
 				{
-					// Copy full buffer
-					FMemory::Memcpy(MapResult.Data + MapResult.Size, Data, BufferSize * sizeof(uint32));
-					MapResult.Size += BufferSize;
+					FMemory::Memcpy(MapResult.Data + MapResult.Size, Data, FeedbackItemDesc.BufferSize * sizeof(uint32));
+					MapResult.Size += FeedbackItemDesc.BufferSize;
 				}
 				else
 				{
-					// Copy individual rectangles from the buffer
-					const int32 BufferWidth = FeedbackItemDesc.BufferSize.X;
-					for (int32 RectIndex = 0; RectIndex < FeedbackItemDesc.NumRects; ++RectIndex)
-					{
-						const FIntRect Rect = FeedbackItemDesc.Rects[RectIndex];
-						const int32 RectWidth = Rect.Width();
-						const int32 RectHeight = Rect.Height();
-
-						uint32 const* Src = Data + Rect.Min.Y * BufferWidth + Rect.Min.X;
-						uint32* Dst = MapResult.Data + MapResult.Size;
-
-						for (int32 y = 0; y < RectHeight; ++y)
-						{
-							FMemory::Memcpy(Dst, Src, RectWidth * sizeof(uint32));
-
-							Src += BufferWidth;
-							Dst += RectWidth;
-						}
-
-						MapResult.Size += RectWidth * RectHeight;
-					}
+					const int32 BufferSize = FMath::Min(Data[0], FeedbackItemDesc.BufferSize - 1);
+					FMemory::Memcpy(MapResult.Data + MapResult.Size, Data + 1, BufferSize * sizeof(uint32));
+					MapResult.Size += BufferSize;
 				}
 
 				RHICmdList.UnlockStagingBuffer(StagingBuffer);
 			}
 		}
 
-		check(MapResult.Size == TotalReadSize)
+		check(MapResult.Size <= TotalReadSize)
 	
 		// Increment the ring buffer read position.
 		NumPending -= NumResults;

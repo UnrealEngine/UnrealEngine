@@ -2016,16 +2016,14 @@ void FViewInfo::SetupUniformBufferParameters(
 
 	ViewUniformShaderParameters.GlobalVirtualTextureMipBias = FVirtualTextureSystem::Get().GetGlobalMipBias();
 
+	ViewUniformShaderParameters.VirtualTextureFeedbackBufferSize = GetVirtualTextureFeedbackBufferSize(Family, EffectiveBufferSize);
 	const uint32 VirtualTextureFeedbackScale = GetVirtualTextureFeedbackScale(Family);
 	check(VirtualTextureFeedbackScale == 1 << FMath::FloorLog2(VirtualTextureFeedbackScale));
 	ViewUniformShaderParameters.VirtualTextureFeedbackShift = FMath::FloorLog2(VirtualTextureFeedbackScale);
 	ViewUniformShaderParameters.VirtualTextureFeedbackMask = VirtualTextureFeedbackScale - 1;
-	ViewUniformShaderParameters.VirtualTextureFeedbackStride = GetVirtualTextureFeedbackBufferSize(Family, EffectiveBufferSize).X;
 	// Use some low(ish) discrepancy sequence to run over every pixel in the virtual texture feedback tile.
 	ViewUniformShaderParameters.VirtualTextureFeedbackJitterOffset = SampleVirtualTextureFeedbackSequence(Family, FrameIndex);
-	// Offset the selected sample index for each frame and add an additional offset each time we iterate over a full virtual texture feedback tile to ensure we get full coverage of sample indices over time.
-	const uint32 NumPixelsInTile = FMath::Square(VirtualTextureFeedbackScale);
-	ViewUniformShaderParameters.VirtualTextureFeedbackSampleOffset = (FrameIndex % NumPixelsInTile) + (FrameIndex / NumPixelsInTile);
+	ViewUniformShaderParameters.VirtualTextureFeedbackSampleOffset = FrameIndex % 1024;
 
 	// GGX/Sheen LTC (used as BSDF or for rect light integration)
 	if (GSystemTextures.GGXLTCMat.IsValid() && GSystemTextures.GGXLTCAmp.IsValid())
@@ -6043,16 +6041,13 @@ void AddResolveSceneDepthPass(FRDGBuilder& GraphBuilder, TArrayView<const FViewI
 
 void VirtualTextureFeedbackBegin(FRDGBuilder& GraphBuilder, TArrayView<const FViewInfo> Views, FIntPoint SceneTextureExtent)
 {
-	TArray<FIntRect, TInlineAllocator<4>> ViewRects;
-	ViewRects.AddUninitialized(Views.Num());
-	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
-	{
-		ViewRects[ViewIndex] = Views[ViewIndex].ViewRect;
-	}
-
-	FVirtualTextureFeedbackBufferDesc Desc;
-	Desc.Init2D(SceneTextureExtent, ViewRects, GetVirtualTextureFeedbackScale(Views.Num() > 0 ? Views[0].Family : nullptr));
-	GVirtualTextureFeedbackBuffer.Begin(GraphBuilder, Desc);
+	FIntPoint EffectiveBufferSize = SceneTextureExtent;
+	EffectiveBufferSize.X = FMath::Max(EffectiveBufferSize.X, 1);
+	EffectiveBufferSize.Y = FMath::Max(EffectiveBufferSize.Y, 1);
+	const int32 FeedbackBufferSize = GetVirtualTextureFeedbackBufferSize(Views.Num() > 0 ? Views[0].Family : nullptr, EffectiveBufferSize);
+	const ERHIFeatureLevel::Type FeatureLevel = Views.Num() > 0 ? Views[0].GetFeatureLevel() : GMaxRHIFeatureLevel;
+	
+	GVirtualTextureFeedbackBuffer.Begin(GraphBuilder, FeedbackBufferSize, FeatureLevel);
 }
 
 void VirtualTextureFeedbackEnd(FRDGBuilder& GraphBuilder)

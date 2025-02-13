@@ -158,8 +158,6 @@ RAY_TRACING_ENTRY_CALLABLE(RayTracingDecalMaterialShader, FDecalShaderPayload, P
 		FinalizeVirtualTextureFeedback(
 			MaterialParameters.VirtualTextureFeedback,
 			MaterialParameters.SvPosition,
-			Data.Opacity * DecalFading,
-			View.FrameNumber,
 			View.VTFeedbackBuffer
 		);
 	}
@@ -232,8 +230,6 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(RayTracingDecalMaterialCHS,
 		FinalizeVirtualTextureFeedback(
 			MaterialParameters.VirtualTextureFeedback,
 			MaterialParameters.SvPosition,
-			Data.Opacity,
-			View.FrameNumber,
 			View.VTFeedbackBuffer
 		);
 	}

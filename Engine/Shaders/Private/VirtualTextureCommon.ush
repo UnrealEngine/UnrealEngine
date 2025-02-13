@@ -31,13 +31,11 @@ struct FVirtualTextureFeedbackParams
 };
 
 /** Initializes the FVirtualTextureFeedbackParams for the pixel shader. */
-void InitializeVirtualTextureFeedback(in out FVirtualTextureFeedbackParams Params, uint2 SvPosition, uint FrameNumber)
+void InitializeVirtualTextureFeedback(in out FVirtualTextureFeedbackParams Params)
 {
 #if (NUM_VIRTUALTEXTURE_FEEDBACK_REQUESTS + LIGHTMAP_VT_ENABLED) > 1
 	const uint NumVTSamplesInShader = NUM_VIRTUALTEXTURE_FEEDBACK_REQUESTS + LIGHTMAP_VT_ENABLED;
-	const uint2 PixelPos = SvPosition >> View.VirtualTextureFeedbackShift;
-	const uint FeedbackPos = PixelPos.y * View.VirtualTextureFeedbackStride + PixelPos.x;
-	Params.RequestId = (View.VirtualTextureFeedbackSampleOffset + FeedbackPos) % NumVTSamplesInShader;
+	Params.RequestId = View.VirtualTextureFeedbackSampleOffset % NumVTSamplesInShader;
 	Params.Request = 0xFFFFFFFF;
 #else
 	Params.Request = 0xFFFFFFFF;	
@@ -54,57 +52,8 @@ void StoreVirtualTextureFeedback(in out FVirtualTextureFeedbackParams Params, ui
 #endif
 }
 
-/** Get if we need stochastic opacity for writing virtual texture feedback. Ideally this test is purely compile time. */
-bool UseVirtualTextureFeedbackOpacity()
-{
-#if MATERIALBLENDING_TRANSLUCENT || \
-	MATERIALBLENDING_ADDITIVE || \
-	MATERIALBLENDING_MODULATE || \
-	MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT || \
-	MATERIAL_SHADINGMODEL_SINGLELAYERWATER || \
-	IS_DECAL || \
-	(USE_DBUFFER && ((MATERIAL_DECAL_READ_MASK != 0) || (MATERIALDECALRESPONSEMASK !=0)))
-	return true;
-#else
-	return false;
-#endif
-}
-
-/** Get the final virtual texture feedback opacity with modifications for special material blend cases. */
-float GetFinalVirtualTextureFeedbackOpacity(float InOpacity, float InDBufferOpacityFactor)
-{
-	float Opacity = InOpacity;
-
-	// Set small ClampMin to always allow some feedback.
-	float ClampMin = 0.02f;
-	float ClampMax = 1.f;
-
-#if (MATERIALBLENDING_ADDITIVE || MATERIALBLENDING_MODULATE || MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT || MATERIAL_SHADINGMODEL_SINGLELAYERWATER)
-	// When doing additive and modulation blending the provide Opacity may not make sense to use as feedback opacity.
-	// Also we cannot know here how many layers that we are drawing.
-	// No value will is guaranteed to give a fair result so we just choose something!
-	Opacity = 0.25f;
-#endif
-
-#if MATERIALBLENDING_SOLID
-	// Fix a layered material compilation case where solid materials can pass in an Opacity value that isn't 1.
-	Opacity = 1.f;
-#endif
-
-#if (IS_DECAL && !IS_DBUFFER_DECAL)
-	// Fully opaque gbuffer decals may only write to subset of gbuffer channels, so we clamp to avoid full overwrite of previous feedback in the base pass.
-	ClampMax = 0.75f;
-#endif
-
-	// Dbuffer contribution is fully opaque when InDBufferOpacityFactor is 0.
-	// But fully opaque dbuffer decals may only feed a subset of material attributes, so we clamp to prevent dbuffer fully blocking feedback from this pass.
-	float DBufferOpacityFactor = max(InDBufferOpacityFactor, 0.25f);
-
-	return clamp(Opacity * DBufferOpacityFactor, ClampMin, ClampMax);
-}
-
 /** This should be called at the end of the pixel shader to write out the gathered VT feedback info to the OutputBuffer. */
-void FinalizeVirtualTextureFeedback(in FVirtualTextureFeedbackParams Params, float4 SvPosition, float Opacity, float DBufferOpacityFactor, uint FrameNumber, RWStructuredBuffer<uint> OutputBuffer)
+void FinalizeVirtualTextureFeedback(in FVirtualTextureFeedbackParams Params, float4 SvPosition, RWStructuredBuffer<uint> OutputBuffer)
 {
 	uint2 PixelTilePos = (uint2)SvPosition.xy & View.VirtualTextureFeedbackMask;
 	uint PixelTileIndex = (PixelTilePos.y << View.VirtualTextureFeedbackShift) + PixelTilePos.x;
@@ -112,37 +61,15 @@ void FinalizeVirtualTextureFeedback(in FVirtualTextureFeedbackParams Params, flo
 	// This code will only run every few pixels...
 	[branch] if (PixelTileIndex == View.VirtualTextureFeedbackJitterOffset)
 	{
-		uint2 PixelPos = (uint2)SvPosition.xy >> View.VirtualTextureFeedbackShift;
-		uint FeedbackPos = PixelPos.y * View.VirtualTextureFeedbackStride + PixelPos.x;
+		uint WriteOffset = 0;
+		InterlockedAdd(OutputBuffer[0], 1, WriteOffset);
+		WriteOffset += 1;
 
-		if (UseVirtualTextureFeedbackOpacity())
+		if (WriteOffset < View.VirtualTextureFeedbackBufferSize)
 		{
-			const float Alpha = GetFinalVirtualTextureFeedbackOpacity(Opacity, DBufferOpacityFactor);
-
-			// Stochastic alpha testing
-			const float AlphaThreshold = frac( 
-				PseudoRandom(PixelPos + FrameNumber) + // Random  value in 0-1 on feedback tile. Add in framenumber for extra jitter so the pseudorandom pattern changes over time.
-				SvPosition.w // Add in depth so we pick different thresholds on different depths
-				);  
-											
-			// Threshold is uniform pseudo random this conditional has a higher probability to succeed for higher apha values
-			// that means more opaque surfaces get more pixels in the feedback buffer which is what we want
-			[branch] if (Alpha > AlphaThreshold)				
-			{
-				OutputBuffer[FeedbackPos] = Params.Request;
-			}     
-		}
-		else
-		{
-			OutputBuffer[FeedbackPos] = Params.Request;
+			OutputBuffer[WriteOffset] = Params.Request;
 		}
 	}	
-}
-
-/* Version of FinalizeVirtualTextureFeedback with no DBufferOpacityFactor. */
-void FinalizeVirtualTextureFeedback(in FVirtualTextureFeedbackParams Params, float4 SvPosition, float Opacity, uint FrameNumber, RWStructuredBuffer<uint> OutputBuffer)
-{
-	FinalizeVirtualTextureFeedback(Params, SvPosition, Opacity, 1, FrameNumber, OutputBuffer);
 }
 
 /**

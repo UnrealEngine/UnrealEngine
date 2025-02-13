@@ -237,8 +237,6 @@ void FPixelShaderInOut_MainPS(
 	FinalizeVirtualTextureFeedback(
 		MaterialParameters.VirtualTextureFeedback,
 		MaterialParameters.SvPosition,
-		Opacity,
-		View.FrameNumber,
 		View.VTFeedbackBuffer
 	);
 #endif

@@ -176,7 +176,7 @@ void FPixelShaderInOut_MainPS(inout FPixelShaderIn In, inout FPixelShaderOut Out
 	MaterialParameters.LWCData = MakeMaterialLWCData(MaterialParameters);
 
 #if MATERIAL_VIRTUALTEXTURE_FEEDBACK
-	InitializeVirtualTextureFeedback(MaterialParameters.VirtualTextureFeedback, (uint2)In.SvPosition.xy, View.FrameNumber);
+	InitializeVirtualTextureFeedback(MaterialParameters.VirtualTextureFeedback);
 #endif
 
 	FPixelMaterialInputs PixelMaterialInputs;
@@ -307,8 +307,6 @@ void FPixelShaderInOut_MainPS(inout FPixelShaderIn In, inout FPixelShaderOut Out
 	FinalizeVirtualTextureFeedback(
 		MaterialParameters.VirtualTextureFeedback,
 		MaterialParameters.SvPosition,
-		Opacity,
-		View.FrameNumber,
 		View.VTFeedbackBuffer
 	);
 #endif

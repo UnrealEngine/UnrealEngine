@@ -475,8 +475,6 @@ void Main(
 	float SubsurfaceProfile = 0;
 #endif
 
-	// When applying DBuffer we need to modify the virtual texture feedback opacity so that we don't always overwrite any feedback already written in the DBuffer pass.
-	float DBufferVTFeedbackFactor = 1.0f;
 #if USE_DBUFFER && !MATERIALBLENDING_ANY_TRANSLUCENT && !MATERIAL_SHADINGMODEL_SINGLELAYERWATER
 	BRANCH
 	if ((GetPrimitiveData(MaterialParameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_DECAL_RECEIVER) != 0 && View.ShowDecalsMask > 0)
@@ -494,20 +492,14 @@ void Main(
 			#if SUBSTRATE_INLINE_SHADING && !SUBSTRATE_OPTIMIZED_UNLIT
 			const FSubstrateDBuffer SubstrateBufferData = SubstrateGetDBufferData(BufferUV, ValidDBufferTargetMask, EyeIndex);
 			ApplyDBufferData(SubstrateBufferData, SubstratePixelHeader, SubstrateData);
-			DBufferVTFeedbackFactor = SubstrateBufferData.Coverage;
 			#endif
 		#else
 			FDBufferData DBufferData = GetDBufferData(BufferUV, ValidDBufferTargetMask, EyeIndex);
 			ApplyDBufferData(DBufferData, MaterialParameters.WorldNormal, SubsurfaceColor, Roughness, BaseColor, Metallic, Specular);
-			DBufferVTFeedbackFactor = (DBufferData.ColorOpacity + DBufferData.NormalOpacity + DBufferData.RoughnessOpacity) * (1.0f / 3.0f);
 		#endif // SUBSTRATE_ENABLED
 			
 			MaterialParameters.ReflectionVector = ReflectionAboutCustomWorldNormal(MaterialParameters, MaterialParameters.WorldNormal, false);
 		}
-	#elif MATERIAL_DECAL_READ_MASK
-		// Material is reading DBuffer directly.
-		// We don't know the opacity that will be used so use a fixed value instead.
-		DBufferVTFeedbackFactor = 0.5f;
 	#endif
 	}
 #endif
@@ -1360,8 +1352,6 @@ void Main(
 	FinalizeVirtualTextureFeedback(
 		MaterialParameters.VirtualTextureFeedback,
 		MaterialParameters.SvPosition,
-		Opacity, DBufferVTFeedbackFactor,
-		View.FrameNumber,
 		View.VTFeedbackBuffer
 	);
 #endif

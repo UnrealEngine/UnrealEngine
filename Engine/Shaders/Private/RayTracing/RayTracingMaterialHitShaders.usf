@@ -700,8 +700,6 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 		FinalizeVirtualTextureFeedback(
 			MaterialParameters.VirtualTextureFeedback,
 			MaterialParameters.SvPosition,
-			Payload.Opacity,
-			View.FrameNumber,
 			View.VTFeedbackBuffer
 		);
 	}
