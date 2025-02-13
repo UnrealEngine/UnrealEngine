@@ -1441,6 +1441,9 @@ void UModelingToolsEditorMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
 						FModelingToolsManagerCommands::Get().BeginSelectionAction_SelectAll, CommandList));
 					SelectionEditsSection.AddEntry(
 					FToolMenuEntry::InitMenuEntryWithCommandList(
+						FModelingToolsManagerCommands::Get().BeginSelectionAction_ExpandToConnected, CommandList));
+					SelectionEditsSection.AddEntry(
+					FToolMenuEntry::InitMenuEntryWithCommandList(
 						FModelingToolsManagerCommands::Get().BeginSelectionAction_Invert, CommandList));
 					SelectionEditsSection.AddEntry(
 					FToolMenuEntry::InitMenuEntryWithCommandList(
