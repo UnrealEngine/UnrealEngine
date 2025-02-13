@@ -33,7 +33,7 @@
 #	define UE_LOG_REPLICATIONREADER_CONN(Format, ...)  UE_LOG(LogIris, Log, TEXT("Conn: %u ") Format, Parameters.ConnectionId, ##__VA_ARGS__)
 #else
 #	define UE_LOG_REPLICATIONREADER(...)
-#	define UE_LOG_REPLICATIONWRITER_CONN(Format, ...)
+#	define UE_LOG_REPLICATIONREADER_CONN(Format, ...)
 #endif
 
 #define UE_LOG_REPLICATIONREADER_CONN_WARNING(Format, ...) UE_LOG(LogIris, Warning, TEXT("Conn: %u ") Format, Parameters.ConnectionId, ##__VA_ARGS__)
