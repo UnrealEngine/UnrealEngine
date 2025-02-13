@@ -22,6 +22,7 @@ public:
 
 protected:
 	/** ISequencerTrackEditor interface */
+	virtual FText GetDisplayName() const override;
 	TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
 	bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
 	bool SupportsType(TSubclassOf<UMovieSceneTrack> Type) const override;

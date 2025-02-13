@@ -148,6 +148,11 @@ TSharedRef<ISequencerTrackEditor> FCinePrestreamingTrackEditor::CreateTrackEdito
 	return MakeShared<FCinePrestreamingTrackEditor>(InSequencer);
 }
 
+FText FCinePrestreamingTrackEditor::GetDisplayName() const
+{
+	return LOCTEXT("CinePrestreamingTrackEditor_DisplayName", "Cinematic Prestreaming");
+}
+
 bool FCinePrestreamingTrackEditor::SupportsSequence(UMovieSceneSequence* InSequence) const
 {
 	return InSequence ? InSequence->GetClass() == ULevelSequence::StaticClass() : false;
