@@ -56,3 +56,5 @@ TSharedRef<IPropertyTypeCustomization> FMetaHumanCalibrationPreProcessorProperty
 {
 	return MakeShareable(new FMetaHumanCalibrationPreProcessorPropertyCustomization);
 }
+
+#undef LOCTEXT_NAMESPACE
