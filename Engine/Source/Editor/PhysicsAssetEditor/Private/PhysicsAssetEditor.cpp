@@ -3350,7 +3350,7 @@ bool FPhysicsAssetEditor::CanDuplicatePrimitive() const
 
 void FPhysicsAssetEditor::OnConstrainChildBodiesToParentBody()
 {
-	const FPhysicsAssetEditorSharedData::FSelection* const LastSelectedBody = SharedData->GetSelectedBody();
+	const FPhysicsAssetEditorSharedData::FSelection* const LastSelectedBody = SharedData->GetSelectedBodyOrPrimitive();
 
 	if (LastSelectedBody && (SharedData->UniqueSelectionReferencingBodies().Num() > 1))
 	{
