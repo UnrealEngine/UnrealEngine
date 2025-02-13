@@ -1,4 +1,6 @@
-﻿#include "MetaHumanCalibrationPreProcessorWorker.h"
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MetaHumanCalibrationPreProcessorWorker.h"
 
 #include "MetaHumanLiveLinkSourceTypes.h"
 
