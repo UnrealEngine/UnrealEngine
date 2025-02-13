@@ -2280,7 +2280,7 @@ void FSkeletalMeshObjectGPUSkin::GetUsedVertexFactoryData(
 			FVertexDeclarationElementList VertexElements;
 			bool bOverrideColorVertexBuffer = false;
 			FGPUSkinPassthroughVertexFactory::FDataType Data;
-			LODRenderData.StaticVertexBuffers.InitCompVF(nullptr /*VertexFactory*/, 0, bOverrideColorVertexBuffer, Data);
+			LODRenderData.StaticVertexBuffers.InitComponentVF(nullptr /*VertexFactory*/, 0, bOverrideColorVertexBuffer, Data);
 			FGPUSkinPassthroughVertexFactory::GetVertexElements(GMaxRHIFeatureLevel, EVertexInputStreamType::Default, bSupportsManualVertexFetch, Data, VertexElements);
 			VertexFactoryDataList.AddUnique(FPSOPrecacheVertexFactoryData(GPUSkinVFType, VertexElements));
 		}
