@@ -984,7 +984,6 @@ TSharedPtr<SWidget> SMaterialEditor3DPreviewViewport::BuildViewportToolbar()
 			}
 
 			RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
-			RightSection.AddEntry(UE::MaterialEditor::CreateShowSubmenu());
 			RightSection.AddEntry(UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu());
 
 			// Add Preview Scene Submenu

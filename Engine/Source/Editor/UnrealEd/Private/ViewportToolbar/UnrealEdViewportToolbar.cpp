@@ -2722,19 +2722,18 @@ FToolMenuEntry CreateAssetViewerProfileSubmenu()
 
 				FToolMenuEntry& Entry = InnerSection.AddSubMenu(
 					"AssetViewerProfile",
-					TAttribute<FText>::CreateLambda(
-						[PreviewProfileControllerWeak]()
+					FText::GetEmpty(),
+					TAttribute<FText>::CreateLambda([PreviewProfileControllerWeak]
+					{
+						if (TSharedPtr<IPreviewProfileController> PreviewProfileController = PreviewProfileControllerWeak.Pin())
 						{
-							if (TSharedPtr<IPreviewProfileController> PreviewProfileController =
-									PreviewProfileControllerWeak.Pin())
-							{
-								return FText::FromString(PreviewProfileController->GetActiveProfile());
-							}
-
-							return LOCTEXT("AssetViewerDefaultProfileLabel", "Profile");
+							return FText::Format(
+								LOCTEXT("AssetViewerProfileSelectionSectionTooltipFormat", "Preview Scene: {0}"),
+								FText::FromString(PreviewProfileController->GetActiveProfile())
+							);
 						}
-					),
-					LOCTEXT("AssetViewerProfileSelectionSectionTooltip", "Select the Preview Scene Profile for this viewport."),
+						return LOCTEXT("AssetViewerProfileSelectionSectionNoneTooltip", "Select the Preview Scene Profile for this viewport.");	
+					}),
 					FNewToolMenuDelegate::CreateLambda(
 						[PreviewProfileControllerWeak](UToolMenu* Submenu) -> void
 						{
