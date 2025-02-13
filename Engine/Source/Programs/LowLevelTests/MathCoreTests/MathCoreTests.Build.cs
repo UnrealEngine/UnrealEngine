@@ -36,9 +36,14 @@ public class MathCoreTests : TestModuleRules
 	public MathCoreTests(ReadOnlyTargetRules Target) : base(Target, InUsesCatch2:true)
 	{
 		PrivateDependencyModuleNames.AddRange(
-			new string[] {
+			[
 				"Core",
 				"MathCore",
-			});
+			]);
+
+		if (Target.Platform == UnrealTargetPlatform.IOS)
+		{
+			PrivateDependencyModuleNames.AddRange([ "ApplicationCore", "CoreUObject" ]);
+		}
 	}
 }

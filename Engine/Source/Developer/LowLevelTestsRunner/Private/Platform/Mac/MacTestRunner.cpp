@@ -40,6 +40,14 @@ int main(int argc, const char* argv[])
 	
 	int Result = Helper.Result;
 	[Helper release];
+
+	if (GGameThreadId != FPlatformTLS::GetCurrentThreadId())
+	{
+		// Force Game thread to be the current one for proper cleanup at exit
+		FTaskTagScope Scope(ETaskTag::EGameThread);
+		GGameThreadId = FPlatformTLS::GetCurrentThreadId();
+	}
+
 	return Result;
 }
 #endif
