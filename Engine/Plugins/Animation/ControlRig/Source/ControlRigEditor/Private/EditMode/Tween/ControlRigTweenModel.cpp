@@ -80,11 +80,6 @@ bool FControlRigTweenModel::DoBlend(float InNormalizedValue)
 		const FFrameTime FrameTime = SequencerPin->GetLocalTime().Time;
 		const FFrameRate TickResolution = SequencerPin->GetFocusedTickResolution();
 		
-		const TArray<FKeyPosition> AllKeyPositions;
-		const TArray <int32> Indices;
-		const int32 CurrentIndex = -1;
-		TweeningUtilsEditor::FKeyBlendInfo BlendStruct(AllKeyPositions, Indices);
-
 		bool bDidBlend = false;
 		for (const FControlRigObjectSelection::FObjectChannels& ObjectChannels : ObjectSelection.ChannelsArray)
 		{
@@ -102,8 +97,19 @@ bool FControlRigTweenModel::DoBlend(float InNormalizedValue)
 					const double NextTime = TickResolution.AsSeconds(FFrameTime(ObjectChannels.KeyBounds[Index].NextFrame));
 					const double CurrentValue = ObjectChannels.KeyBounds[Index].CurrentValue;
 					const double CurrentTime = TickResolution.AsSeconds(FFrameTime(ObjectChannels.KeyBounds[Index].CurrentFrame));
-					BlendStruct.SetValues(PreviousTime, PreviousValue, CurrentTime, CurrentValue,
-						NextTime, NextValue, ScaledBlendValue, CurrentValue, CurrentValue, CurrentIndex);
+
+					const FVector2d BeforeBlendRange { PreviousTime, PreviousValue };
+					const FVector2d AfterBlendRange { NextTime, NextValue };
+					const FVector2d Current { CurrentTime, CurrentValue };
+					
+					// First and last blended are the same as current since we're only blending a single key
+					const TweeningUtilsEditor::FKeyBlendInfo BlendStruct(
+						BeforeBlendRange, Current, // Current is the last key to blend
+						// Key before current, current, and after current key
+						BeforeBlendRange, Current, AfterBlendRange, 
+						Current, AfterBlendRange, // Current is also the last key to blend
+						ScaledBlendValue
+						);
 					const double NewValue = GetTweenFunction().Blend(BlendStruct);
 					using namespace UE::MovieScene;
 					if (ObjectChannels.KeyBounds[Index].FloatChannel)

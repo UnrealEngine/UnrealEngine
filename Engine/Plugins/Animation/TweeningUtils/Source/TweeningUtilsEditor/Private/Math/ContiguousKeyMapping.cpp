@@ -52,6 +52,11 @@ static void AppendKeyArray(
 		TArray<FKeyPosition> AllKeyPositions;
 		AllKeyPositions.SetNum(AllKeyHandles.Num());
 		Curve->GetKeyPositions(AllKeyHandles, AllKeyPositions);
+		TArray<FVector2d> AllKeyPositionVectors;
+		Algo::Transform(AllKeyPositions, AllKeyPositionVectors, [](const FKeyPosition& InKeyPostition)
+		{
+			return FVector2d{ InKeyPostition.InputValue, InKeyPostition.OutputValue };
+		});
 
 		// Get all the selected keys
 		TArray<FKeyPosition> KeyPositions;
@@ -59,7 +64,7 @@ static void AppendKeyArray(
 		Curve->GetKeyPositions(KeysToBlend, KeyPositions);
 
 		FContiguousKeyMapping::FContiguousKeysArray& KeyArray = OutKeyMap.Add(
-			InCurveId, FContiguousKeyMapping::FContiguousKeysArray(AllKeyHandles, AllKeyPositions)
+			InCurveId, FContiguousKeyMapping::FContiguousKeysArray(AllKeyHandles, AllKeyPositionVectors)
 			);
 
 		TArray<int32> SelectedIndices;
@@ -112,30 +117,17 @@ static TMap<FCurveModelID, FContiguousKeyMapping::FContiguousKeysArray> ComputeK
 }
 
 FContiguousKeyMapping::FContiguousKeys::FContiguousKeys(
-	const TArray<FKeyHandle>& AllKeyHandles, const TArray<FKeyPosition>& AllKeyPositions, const TArray<int32>& InContiguousKeyIndices
+	const TArray<FKeyHandle>& AllKeyHandles, const TArray<FVector2d>& AllKeyPositions, const TArray<int32>& InContiguousKeyIndices
 	)
+	: Indices(InContiguousKeyIndices)
+	, PreviousIndex(AllKeyHandles.IsValidIndex(Indices[0] - 1) ? Indices[0] - 1 : INDEX_NONE)
+	, NextIndex(AllKeyHandles.IsValidIndex(Indices[Indices.Num() -1] + 1) ? Indices[Indices.Num() -1] + 1 : INDEX_NONE)
 {
-	Indices.Reset();
-	if (AllKeyHandles.Num() > 0 && AllKeyPositions.Num() == AllKeyHandles.Num() && InContiguousKeyIndices.Num() > 0)
-	{
-		Indices = InContiguousKeyIndices;
-		//Previous
-		PreviousIndex = Indices[0] - 1;
-		if (PreviousIndex < 0)
-		{
-			PreviousIndex = INDEX_NONE;
-		}		
-		//Next
-		NextIndex = Indices[Indices.Num() -1] + 1;
-		if (NextIndex >= AllKeyHandles.Num())
-		{
-			NextIndex = INDEX_NONE;
-		}
-	}
+	check(AllKeyHandles.Num() > 0 && AllKeyPositions.Num() == AllKeyHandles.Num() && InContiguousKeyIndices.Num() > 0);
 }
 
 FContiguousKeyMapping::FContiguousKeysArray::FContiguousKeysArray(
-	const TArray<FKeyHandle>& InAllKeyHandles, const TArray<FKeyPosition>& InAllKeyPositions
+	const TArray<FKeyHandle>& InAllKeyHandles, const TArray<FVector2d>& InAllKeyPositions
 	)
 	: AllKeyHandles(InAllKeyHandles)
 	, AllKeyPositions(InAllKeyPositions)

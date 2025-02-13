@@ -38,43 +38,40 @@ bool BlendCurves(float InBlendValue, const FCurveEditor& InCurveEditor, const FC
 	TArray<FKeyPosition> KeyPositions;
 	for (const TPair<FCurveModelID, FContiguousKeyMapping::FContiguousKeysArray>& KeysArray : InKeySelection.KeyMap)
 	{
-		if (FCurveModel* Curve = InCurveEditor.FindCurve(KeysArray.Key))
+		FCurveModel* Curve = InCurveEditor.FindCurve(KeysArray.Key);
+		if (!Curve)
 		{
-			Curve->Modify();
-			for (const FContiguousKeyMapping::FContiguousKeys& Keys : KeysArray.Value.KeysArray)
-			{
-				const int32 PreviousIndex = Keys.PreviousIndex != INDEX_NONE ? Keys.PreviousIndex : Keys.Indices[0];
-				const double PreviousTime = KeysArray.Value.AllKeyPositions[PreviousIndex].InputValue;
-				const double PreviousValue = KeysArray.Value.AllKeyPositions[PreviousIndex].OutputValue;
-				const int32 NextIndex = Keys.NextIndex != INDEX_NONE ? Keys.NextIndex : Keys.Indices[Keys.Indices.Num() - 1];
-				const double NextTime = KeysArray.Value.AllKeyPositions[NextIndex].InputValue;
-				const double NextValue = KeysArray.Value.AllKeyPositions[NextIndex].OutputValue;
+			continue;
+		}
+		Curve->Modify();
+		
+		const TConstArrayView<FKeyHandle>& AllKeyHandles = KeysArray.Value.AllKeyHandles;
+		const TConstArrayView<FVector2d>& AllKeyPositions = KeysArray.Value.AllKeyPositions;
+		for (const FContiguousKeyMapping::FContiguousKeys& Keys : KeysArray.Value.KeysArray)
+		{
+			const TConstArrayView<int32>& Indices = Keys.Indices;
+				
+			// Get the key before & after the blended keys
+			const int32 BeforeIndex = Keys.PreviousIndex != INDEX_NONE ? Keys.PreviousIndex : Keys.Indices[0];
+			const FVector2d& BeforeBlendRange = AllKeyPositions[BeforeIndex];
+			const int32 AfterIndex = Keys.NextIndex != INDEX_NONE ? Keys.NextIndex : Indices[Indices.Num() - 1];
+			const FVector2d& AfterBlendRange = AllKeyPositions[AfterIndex];
 
-				const int32 NumIndices = Keys.Indices.Num();
-				KeyHandles.SetNum(NumIndices);
-				KeyPositions.SetNum(NumIndices);
-				const double FirstValue = KeysArray.Value.AllKeyPositions[Keys.Indices[0]].OutputValue;
-				const double LastValue = KeysArray.Value.AllKeyPositions[Keys.Indices[Keys.Indices.Num() -1]].OutputValue;
-				FKeyBlendInfo BlendStruct(KeysArray.Value.AllKeyPositions, Keys.Indices);
-				int32 CurrentIndex = 0;
-				for (int32 Index = 0; Index < NumIndices; ++Index)
+			const int32 NumIndices = Indices.Num();
+			KeyHandles.SetNum(NumIndices);
+			KeyPositions.SetNum(NumIndices);
+
+			// Move through every blended key and blend it
+			FKeyBlendInfo::ForEachKey(InBlendValue, BeforeBlendRange, AfterBlendRange, AllKeyPositions, Indices,
+				[&InDoBlend, &KeyPositions, &KeyHandles, &AllKeyHandles, &Indices](int32 Index, const FKeyBlendInfo& BlendInfo)
 				{
-					const int32& KeyIndex = Keys.Indices[Index];
-					KeyHandles[Index] = KeysArray.Value.AllKeyHandles[KeyIndex];
-					const double CurrentValue = KeysArray.Value.AllKeyPositions[KeyIndex].OutputValue;
-					const double CurrentTime = KeysArray.Value.AllKeyPositions[KeyIndex].InputValue;
-					BlendStruct.SetValues(
-						PreviousTime, PreviousValue, CurrentTime, CurrentValue,
-						NextTime, NextValue, InBlendValue, FirstValue, LastValue, CurrentIndex
-						);
-					++CurrentIndex;
-
-					const double NewValue = InDoBlend(BlendStruct);
-					KeyPositions[Index] = FKeyPosition(KeysArray.Value.AllKeyPositions[KeyIndex].InputValue, NewValue);
-				}
-				Curve->SetKeyPositions(KeyHandles, KeyPositions);
-				bDidBlend = true;
-			}
+					const double NewValue = InDoBlend(BlendInfo);
+					KeyPositions[Index] = FKeyPosition(BlendInfo.Current.X, NewValue);
+					KeyHandles[Index] = AllKeyHandles[Indices[Index]];
+				});
+				
+			Curve->SetKeyPositions(KeyHandles, KeyPositions);
+			bDidBlend = true;
 		}
 	}
 
