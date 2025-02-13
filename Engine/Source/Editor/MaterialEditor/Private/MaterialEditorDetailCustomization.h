@@ -96,11 +96,12 @@ public:
 
 private:
 	/** Populates the group name that this parameter details uses */
-	void PopulateParameters();
+	void PopulateParameters(const FString& FilterText);
 
 	/** Functions used to make the custom combo button with editable text */
 	TSharedRef< ITableRow > MakeDetailsGroupViewWidget( TSharedPtr<FString> Item, const TSharedRef< STableViewBase >& OwnerTable );
 	void OnSelectionChanged( TSharedPtr<FString> ProposedSelection, ESelectInfo::Type SelectInfo );
+	void OnFilterTextChanged(const FText& InFilterText);
 
 	FText GetToolTipText() const;
 	FText GetParameterNameString() const;
@@ -116,6 +117,8 @@ private:
 
 	TWeakPtr<SComboButton> ParameterComboButton;
 	TWeakPtr<SListView<TSharedPtr<FString>>> ParameterListView;
+	/** Text entry to filter parameters */
+	TSharedPtr<class SSearchBox> ParameterSearchBox;
 
 	/** A list of all parameter names to choose from */
 	TArray<TSharedPtr<FString>> ParametersSource;

@@ -4,6 +4,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SEditableText.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Views/SListView.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialParameterCollection.h"
@@ -636,7 +637,7 @@ bool FMaterialExpressionCollectionParameterDetails::IsParameterNameComboEnabled(
 
 void FMaterialExpressionCollectionParameterDetails::OnCollectionChanged()
 {
-	PopulateParameters();
+	PopulateParameters(TEXT(""));
 }
 
 void FMaterialExpressionCollectionParameterDetails::CustomizeDetails( IDetailLayoutBuilder& DetailLayout )
@@ -658,7 +659,7 @@ void FMaterialExpressionCollectionParameterDetails::CustomizeDetails( IDetailLay
 	ParameterNamePropertyHandle->MarkHiddenByCustomization();
 	CollectionPropertyHandle->MarkHiddenByCustomization();
 
-	PopulateParameters();
+	PopulateParameters(TEXT(""));
 
 	TSharedPtr<SComboButton> NewComboButton;
 	TSharedPtr<SListView<TSharedPtr<FString>>> NewListView;
@@ -688,6 +689,13 @@ void FMaterialExpressionCollectionParameterDetails::CustomizeDetails( IDetailLay
 		[
 			SNew(SVerticalBox)
 			+SVerticalBox::Slot()
+			.Padding(FMargin(4.0f))
+			.AutoHeight()
+			[
+				SAssignNew(ParameterSearchBox, SSearchBox)
+				.OnTextChanged(this, &FMaterialExpressionCollectionParameterDetails::OnFilterTextChanged)
+			]
+			+SVerticalBox::Slot()
 			.AutoHeight()
 			.MaxHeight(400.0f)
 			[
@@ -705,7 +713,7 @@ void FMaterialExpressionCollectionParameterDetails::CustomizeDetails( IDetailLay
 	NewComboButton->SetToolTipText(GetToolTipText());
 }
 
-void FMaterialExpressionCollectionParameterDetails::PopulateParameters()
+void FMaterialExpressionCollectionParameterDetails::PopulateParameters(const FString& TextFilter)
 {
 	UMaterialParameterCollection* Collection = nullptr;
 	
@@ -742,7 +750,11 @@ void FMaterialExpressionCollectionParameterDetails::PopulateParameters()
 
 		for (const FName& Name : NameList)
 		{
-			ParametersSource.Add(MakeShareable(new FString(Name.ToString())));
+			TSharedPtr<FString> ParamNameString = MakeShareable(new FString(Name.ToString()));
+			if (TextFilter.Len() == 0 || ParamNameString->Contains(TextFilter))
+			{
+				ParametersSource.Add(ParamNameString);
+			}
 		}
 	}
 
@@ -768,6 +780,12 @@ void FMaterialExpressionCollectionParameterDetails::OnSelectionChanged( TSharedP
 		ParameterListView.Pin()->ClearSelection();
 		ParameterComboButton.Pin()->SetIsOpen(false);
 	}
+}
+
+void FMaterialExpressionCollectionParameterDetails::OnFilterTextChanged(const FText& InFilterText)
+{
+	PopulateParameters(InFilterText.ToString());
+	ParameterListView.Pin()->RequestListRefresh();
 }
 
 TSharedRef<class IDetailCustomization> FMaterialDetailCustomization::MakeInstance()
