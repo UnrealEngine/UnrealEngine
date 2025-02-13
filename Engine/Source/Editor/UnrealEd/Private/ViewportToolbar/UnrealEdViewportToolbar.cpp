@@ -2705,14 +2705,7 @@ FToolMenuEntry CreateAssetViewerProfileSubmenu()
 					return;
 				}
 
-				const TSharedPtr<SEditorViewport> EditorViewport = EditorViewportContext->Viewport.Pin();
-				if (!EditorViewport)
-				{
-					return;
-				}
-
-				TSharedPtr<IPreviewProfileController> PreviewProfileController =
-					EditorViewport->GetPreviewProfileController();
+				TSharedPtr<IPreviewProfileController> PreviewProfileController = EditorViewportContext->GetPreviewProfileController();
 				if (!PreviewProfileController)
 				{
 					return;
@@ -3432,8 +3425,7 @@ FToolMenuEntry CreateScalabilitySubmenu()
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.ViewportScalability")
 				);
 
-				ScalabilitySubmenu.SetShowInToolbarTopLevel(TAttribute<bool>::Create(&UE::UnrealEd::IsScalabilityWarningVisible
-				));
+				ScalabilitySubmenu.SetShowInToolbarTopLevel(TAttribute<bool>::Create(&UE::UnrealEd::IsScalabilityWarningVisible));
 
 				ScalabilitySubmenu.ToolBarData.ResizeParams.AllowClipping = TAttribute<bool>::CreateLambda(
 					[]() -> bool

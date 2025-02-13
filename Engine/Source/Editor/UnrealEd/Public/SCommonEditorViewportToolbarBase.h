@@ -13,6 +13,7 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
+#include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 
 #include "SCommonEditorViewportToolbarBase.generated.h"
 
@@ -71,12 +72,14 @@ namespace CommonEditorViewportUtils
 }
 
 UCLASS()
-class UNREALED_API UCommonViewportToolbarBaseMenuContext : public UObject
+class UNREALED_API UCommonViewportToolbarBaseMenuContext : public UUnrealEdViewportToolbarContext
 {
 	GENERATED_BODY()
 
 public:
 	TWeakPtr<const class SCommonEditorViewportToolbarBase> ToolbarWidget;
+	
+	virtual TSharedPtr<IPreviewProfileController> GetPreviewProfileController() const override;
 };
 
 class UNREALED_API SPreviewSceneProfileSelector : public SCompoundWidget
@@ -145,6 +148,9 @@ public:
 	UE_DEPRECATED(5.6, "Use the version taking UToolMenu as argument: UE::UnrealEd::ConstructScreenPercentageMenu(InMenu)")
 	static UNREALED_API void ConstructScreenPercentageMenu(FMenuBuilder& MenuBuilder, class FEditorViewportClient* ViewportClient);
 
+	/** Gets the preview profile controller explicitly set to this toolbar */
+	UNREALED_API const TSharedPtr<IPreviewProfileController>& GetPreviewProfileController() const { return PreviewProfileController; }
+
 private:
 	/**
 	 * Returns the label for the "Camera" tool bar menu, which changes depending on the viewport type
@@ -152,6 +158,8 @@ private:
 	 * @return	Label to use for this menu label
 	 */
 	UNREALED_API FText GetCameraMenuLabel() const;
+	
+	UNREALED_API FSlateIcon GetCameraMenuIcon() const;
 
 	/**
 	 * Generates the toolbar options menu content 
@@ -228,10 +236,10 @@ protected:
 	UNREALED_API void CreateViewMenuExtensions(FMenuBuilder& MenuBuilder);
 
 	/** Extension allowing derived classes to add to the options menu.*/	
-	virtual void ExtendOptionsMenu(FMenuBuilder& OptionsMenuBuilder) const {}
+	UNREALED_API virtual void ExtendOptionsMenu(FMenuBuilder& OptionsMenuBuilder) const;
 
 	/** Extension allowing derived classes to add to left-aligned portion of the toolbar slots.*/
-	virtual void ExtendLeftAlignedToolbarSlots(TSharedPtr<SHorizontalBox> MainBoxPtr, TSharedPtr<SViewportToolBar> ParentToolBarPtr) const {}
+	UNREALED_API virtual void ExtendLeftAlignedToolbarSlots(TSharedPtr<SHorizontalBox> MainBoxPtr, TSharedPtr<SViewportToolBar> ParentToolBarPtr) const;
 
 	UNREALED_API virtual void FillShowFlagsMenu(class UToolMenu* InMenu) const;
 
@@ -260,5 +268,20 @@ protected:
 private:
 	/** The viewport that we are in */
 	TWeakPtr<class ICommonEditorViewportToolbarInfoProvider> InfoProviderPtr;
+	TSharedPtr<IPreviewProfileController> PreviewProfileController;
+	
+	TSharedPtr<class SEditorViewportViewMenu> BlankViewMenu;
+	
+	/// Automatic Legacy Upgrade Support
+	// True when generating the tool menu widget for the first time.
+	// Used to avoid calling menu generation functions right on construction, as by default Tool Menus could call those function earlier than before. 
+	bool bIsGeneratingToolMenuWidget = false;
+	// Allows functions to modulate behavior depending on whether the toolbar is in the new context.
+	mutable bool bIsBuildingToolMenu = false;
+	mutable bool bHasExtendedSettingsMenu = true;
+	mutable bool bHasExtendedLeftSide = true;
+	mutable bool bUsesDefaultViewMenu = false;
+	TSharedPtr<SWidget> MakeLegacyShowMenu() const;
+	bool ShouldCreateOptionsMenu() const;
 };
 

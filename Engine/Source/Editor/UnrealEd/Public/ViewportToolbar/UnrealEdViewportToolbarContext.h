@@ -11,6 +11,7 @@
 #include "UnrealEdViewportToolbarContext.generated.h"
 
 class FAssetEditorToolkit;
+class IPreviewProfileController;
 
 namespace UE::UnrealEd
 {
@@ -64,4 +65,6 @@ public:
 	 * Identifier for the Preview Settings Tab
 	 */
 	FTabId PreviewSettingsTabId;
+	
+	virtual TSharedPtr<IPreviewProfileController> GetPreviewProfileController() const;
 };

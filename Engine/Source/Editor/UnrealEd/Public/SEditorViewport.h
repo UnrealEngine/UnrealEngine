@@ -116,6 +116,12 @@ public:
 
 	UNREALED_API TSharedPtr<IPreviewProfileController> GetPreviewProfileController();
 
+	/**
+	 * A legacy patch built to allow SCommonEditorViewportToolbarBase to automatically switch to the new viewport style.
+	 * This function will go away in the future.
+	 */
+	void MarkLegacyToolbarChildAsAutomaticallyUpgradable(const TSharedRef<SWidget>& ExpectedChild);
+
 ///////////////////////////////////////////////////////////////////////////////
 // begin feature level control functions block
 ///////////////////////////////////////////////////////////////////////////////
@@ -155,10 +161,7 @@ protected:
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() = 0;
 
 	// Implement this to add a viewport toolbar above the viewport that does not cover the viewport.
-	virtual TSharedPtr<SWidget> BuildViewportToolbar()
-	{
-		return TSharedPtr<SWidget>(nullptr);
-	}
+	virtual TSharedPtr<SWidget> BuildViewportToolbar() { return TSharedPtr<SWidget>(nullptr); }
 
 	// Implement this to add a viewport toolbar to the inside top of the viewport
 	virtual TSharedPtr<SWidget> MakeViewportToolbar() { return TSharedPtr<SWidget>(nullptr); }
@@ -332,4 +335,9 @@ private:
 
 	/** Whether the viewport needs to update, even without input or realtime (e.g. inertial camera movement) */
 	bool bInvalidated;
+	
+	/** For automatic legacy toolbar upgrades. Registers the child widget to expect in order to allow an automatic upgrade. */
+	TWeakPtr<SWidget> AutoUpgradeWidgetChild = nullptr;
+	/** A flag indicating that the automatic toolbar upgrade has been approved */
+	bool bLegacyToolbarIsAutomaticallyUpgradable = false;
 };
