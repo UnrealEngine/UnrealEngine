@@ -1117,7 +1117,63 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 		TSharedPtr<FState> State;
 	};
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	// With remote object support, we wrap the underlying FPhysSceneLockTransactionallySafe
+	// in an additional layer and expose callbacks to register additional logic to execute
+
+	struct FPhysSceneLockRemoteObject;
+
+	struct FPhysSceneLockCallbacks
+	{
+		void (*ReadLock)(FPhysSceneLockRemoteObject*) = nullptr;
+		void (*ReadUnlock)(FPhysSceneLockRemoteObject*) = nullptr;
+		void (*WriteLock)(FPhysSceneLockRemoteObject*) = nullptr;
+		void (*WriteUnlock)(FPhysSceneLockRemoteObject*) = nullptr;
+	};
+
+	extern FPhysSceneLockCallbacks GPhysSceneLockRemoteObjectCallbacks;
+
+	struct FPhysSceneLockRemoteObject
+	{
+		void ReadLock()
+		{
+			if (GPhysSceneLockRemoteObjectCallbacks.ReadLock)
+				GPhysSceneLockRemoteObjectCallbacks.ReadLock(this);
+			else
+				UnderlyingLock.ReadLock();
+		}
+
+		void ReadUnlock()
+		{
+			if (GPhysSceneLockRemoteObjectCallbacks.ReadUnlock)
+				GPhysSceneLockRemoteObjectCallbacks.ReadUnlock(this);
+			else
+				UnderlyingLock.ReadUnlock();
+		}
+
+		void WriteLock()
+		{
+			if (GPhysSceneLockRemoteObjectCallbacks.WriteLock)
+				GPhysSceneLockRemoteObjectCallbacks.WriteLock(this);
+			else
+				UnderlyingLock.WriteLock();
+		}
+
+		void WriteUnlock()
+		{
+			if (GPhysSceneLockRemoteObjectCallbacks.WriteUnlock)
+				GPhysSceneLockRemoteObjectCallbacks.WriteUnlock(this);
+			else
+				UnderlyingLock.WriteUnlock();
+		}
+
+		FPhysSceneLockTransactionallySafe UnderlyingLock;
+	};
+
+	using FPhysSceneLock = FPhysSceneLockRemoteObject;
+#else
 	using FPhysSceneLock = FPhysSceneLockTransactionallySafe;
+#endif
 #else
 	using FPhysSceneLock = FPhysSceneLockNonTransactional;
 #endif

@@ -17,6 +17,13 @@ TMulticastDelegate<void(FRemoteTransactionId)> OnTransactionCompletedDelegate;
 TMulticastDelegate<void(FRemoteTransactionId)> OnTransactionAbortedDelegate;
 }
 
+enum class ERemoteExecutorAbortReason : uint8
+{
+	Unspecified,
+	RequiresDependencies,
+	AbandonWork
+};
+
 FArchive& operator<<(FArchive& Ar, FRemoteTransactionId& Id)
 {
 	Ar << Id.Id;
@@ -29,6 +36,7 @@ struct FRemoteExecutorWork
 	FRemoteWorkPriority Priority;
 	TFunction<void(void)> Work;
 	TArray<void*> SubsystemRequests;
+	uint32 ExecutionAttempts = 0;
 };
 
 class FRemoteExecutor
@@ -40,7 +48,8 @@ class FRemoteExecutor
 	TArray<FRemoteExecutorWork> PendingWorks;
 
 public:
-	FString DebugLastAbortReason;
+	ERemoteExecutorAbortReason AbortReason = ERemoteExecutorAbortReason::Unspecified;
+	FString AbortReasonDescription;
 
 	void RegisterSubsystem(FRemoteSubsystemBase* Subsystem)
 	{
@@ -177,30 +186,54 @@ public:
 				}
 
 				// all of the subsystems are ready, try to perform the work
-				DebugLastAbortReason = TEXT("");
+				AbortReason = ERemoteExecutorAbortReason::Unspecified;
+				AbortReasonDescription = TEXT("");
+
+				ExecutingWork.ExecutionAttempts++;
 
 				FRemoteTransactionId RequestId = ExecutingWork.RequestId;
 				UE::RemoteExecutor::OnTransactionStartingDelegate.Broadcast(RequestId);
 				AutoRTFM::ETransactionResult WorkTransactResult = AutoRTFM::Transact([&ExecutingWork]() { ExecutingWork.Work(); });
+				bool bWorkComplete = false;
+				bool bWorkTransactionAborted = false;
 
 				if (WorkTransactResult == AutoRTFM::ETransactionResult::AbortedByRequest)
 				{
-					// the work aborted, it should have inserted a new requested object, retry
-					UE_LOG(LogRemoteExec, Verbose, TEXT("\twork ABORTED (%s)"), *DebugLastAbortReason);
+					bWorkTransactionAborted = true;
+
 					UE::RemoteExecutor::OnTransactionAbortedDelegate.Broadcast(RequestId);
 
-					PendingWorkIndex++;
+					if (AbortReason == ERemoteExecutorAbortReason::RequiresDependencies)
+					{
+						UE_LOG(LogRemoteExec, Verbose, TEXT("\twork ABORTED for required dependency '%s'"), *AbortReasonDescription);
+					}
+					else if (AbortReason == ERemoteExecutorAbortReason::AbandonWork)
+					{
+						UE_LOG(LogRemoteExec, Verbose, TEXT("\twork ABORTED for ABANDONMENT '%s'"), *AbortReasonDescription);
+						bWorkComplete = true;
+					}
+					else
+					{
+						UE_LOG(LogRemoteExec, Verbose, TEXT("\twork ABORTED for unknown reason '%s'"), *AbortReasonDescription);
+					}
 				}
 				else
 				{
-					UE_LOG(LogRemoteExec, VeryVerbose, TEXT("\twork COMPLETED!"));
+					check(AbortReason == ERemoteExecutorAbortReason::Unspecified);
+
+					UE_LOG(LogRemoteExec, VeryVerbose, TEXT("\twork COMPLETED after %u attempts"), ExecutingWork.ExecutionAttempts);
 					UE::RemoteExecutor::OnTransactionCompletedDelegate.Broadcast(RequestId);
 
+					bWorkComplete = true;
+				}
+
+				if (bWorkComplete)
+				{
 					for (int32 SubsystemIndex = 0; SubsystemIndex < Subsystems.Num(); SubsystemIndex++)
 					{
 						FRemoteSubsystemBase* Subsystem = Subsystems[SubsystemIndex];
 						UE_LOG(LogRemoteExec, VeryVerbose, TEXT("\tend request[%s]"), Subsystem->NameForDebug());
-						Subsystem->EndRequest();
+						Subsystem->EndRequest(!bWorkTransactionAborted);
 						Subsystem->ClearActiveRequest();
 					}
 
@@ -210,12 +243,13 @@ public:
 						Subsystem->DestroyRequest(ExecutingWork.RequestId);
 					}
 
-					UE_LOG(LogRemoteExec, VeryVerbose, TEXT("-- ExecuteTransactional %s DONE --"), *ExecutingWork.RequestId.ToString());
-
-					// remove this work from the list
+					// remove this work from the list and do not increment PendingWorkIndex
 					PendingWorks.RemoveAt(PendingWorkIndex, EAllowShrinking::No);
-
-					// do not increment PendingWorkIndex
+				}
+				else
+				{
+					// we will revisit this later, move on to the next work
+					PendingWorkIndex++;
 				}
 			}
 		}
@@ -249,12 +283,26 @@ void WaitForServersToSync()
 	WaitForServersToSyncDelegate.ExecuteIfBound();
 }
 
-void SetAbortReason(FStringView Reason)
+void AbortTransactionRequiresDependencies(FStringView Description)
 {
 	UE_AUTORTFM_OPEN
 	{
-		GRemoteExecutor.DebugLastAbortReason = Reason;
+		GRemoteExecutor.AbortReason = ERemoteExecutorAbortReason::RequiresDependencies;
+		GRemoteExecutor.AbortReasonDescription = Description;
 	};
+
+	AutoRTFM::AbortTransaction();
+}
+
+void AbortTransactionAndAbandonWork(FStringView Description)
+{
+	UE_AUTORTFM_OPEN
+	{
+		GRemoteExecutor.AbortReason = ERemoteExecutorAbortReason::AbandonWork;
+		GRemoteExecutor.AbortReasonDescription = Description;
+	};
+
+	AutoRTFM::AbortTransaction();
 }
 
 FRemoteWorkPriority CreateRootWorkPriority()

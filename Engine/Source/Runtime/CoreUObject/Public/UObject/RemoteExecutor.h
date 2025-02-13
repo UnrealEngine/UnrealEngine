@@ -108,7 +108,7 @@ public:
 	virtual void BeginRequest() = 0;
 	virtual void Tick() = 0;
 	virtual bool AreDependenciesSatisfied() const = 0;
-	virtual void EndRequest() = 0;
+	virtual void EndRequest(bool bTransactionCommitted) = 0;
 };
 
 template<typename RequestType>
@@ -117,17 +117,17 @@ class FRemoteSubsystem : public FRemoteSubsystemBase
 public:
 	RequestType* ActiveRequest = nullptr;
 
-	RequestType* GetRequestByIndex(int32 RequestIndex)
+	RequestType* GetRequestByIndex(int32 RequestIndex) const
 	{
-		TTuple<FRemoteTransactionId, void*> RequestData = Requests[RequestIndex];
+		const TTuple<FRemoteTransactionId, void*> RequestData = Requests[RequestIndex];
 		return static_cast<RequestType*>(RequestData.Get<1>());
 	}
 
-	RequestType* TryGetRequest(FRemoteTransactionId RequestId)
+	RequestType* TryGetRequest(FRemoteTransactionId RequestId) const
 	{
 		for (int32 RequestIndex = 0; RequestIndex < Requests.Num(); RequestIndex++)
 		{
-			TTuple<FRemoteTransactionId, void*>& RequestData = Requests[RequestIndex];
+			const TTuple<FRemoteTransactionId, void*>& RequestData = Requests[RequestIndex];
 			if (RequestData.Get<0>() == RequestId)
 				return static_cast<RequestType*>(RequestData.Get<1>());
 		}
@@ -135,13 +135,13 @@ public:
 		return nullptr;
 	}
 
-	int32 TryGetRequestIndex(FRemoteTransactionId RequestId)
+	int32 TryGetRequestIndex(FRemoteTransactionId RequestId) const
 	{
 		int32 Result = INDEX_NONE;
 
 		for (int32 RequestIndex = 0; RequestIndex < Requests.Num(); RequestIndex++)
 		{
-			TTuple<FRemoteTransactionId, void*>& RequestData = Requests[RequestIndex];
+			const TTuple<FRemoteTransactionId, void*>& RequestData = Requests[RequestIndex];
 			if (RequestData.Get<0>() == RequestId)
 			{
 				Result = RequestIndex;
@@ -207,7 +207,8 @@ namespace UE::RemoteExecutor
 	COREUOBJECT_API void ExecuteTransactional(const TFunctionRef<void(void)>& Work);
 	COREUOBJECT_API void ExecuteTransactionalWithExplicitPriority(FRemoteWorkPriority WorkPriority, const TFunctionRef<void(void)>& Work);
 
-	COREUOBJECT_API void SetAbortReason(FStringView Reason);
+	COREUOBJECT_API void AbortTransactionRequiresDependencies(FStringView Description);
+	COREUOBJECT_API void AbortTransactionAndAbandonWork(FStringView Description);
 	
 	/** Establishes a synchronization barrier across all servers */
 	COREUOBJECT_API void WaitForServersToSync();

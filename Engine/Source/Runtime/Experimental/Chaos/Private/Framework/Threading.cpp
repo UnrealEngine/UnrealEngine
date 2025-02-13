@@ -111,4 +111,8 @@ namespace Chaos
 		}
 
 	}
+
+#if UE_AUTORTFM && UE_WITH_REMOTE_OBJECT_HANDLE
+	FPhysSceneLockCallbacks GPhysSceneLockRemoteObjectCallbacks;
+#endif
 }

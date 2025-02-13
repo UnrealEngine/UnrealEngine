@@ -154,7 +154,7 @@ public:
 		return true;
 	}
 
-	void EndRequest() final
+	void EndRequest(bool bTransactionCommitted) final
 	{
 	}
 
@@ -358,8 +358,7 @@ void MigrateObjectFromRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId Cur
 	// TODO: DO we want to log when we're pulling over an object we've NEVER known about?!
 	// 
 	// abort so the outer handler can renegotiate object transfers and retry
-	UE::RemoteExecutor::SetAbortReason(TEXT("object migration"));
-	AutoRTFM::AbortTransaction();
+	UE::RemoteExecutor::AbortTransactionRequiresDependencies(TEXT("object migration"));
 }
 
 void MigrateObjectToRemoteServer(FRemoteTransactionId RequestId, UObject* Object, FRemoteServerId DestinationServerId)
