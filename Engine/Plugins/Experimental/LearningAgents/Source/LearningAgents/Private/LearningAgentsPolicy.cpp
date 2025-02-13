@@ -361,11 +361,13 @@ void ULearningAgentsPolicy::SetupPolicy(
 	}
 
 	// Create Encoder / Policy / Decoder Objects
+	UE::Learning::FNeuralNetworkInferenceSettings InferenceSettings;
+	InferenceSettings.bParallelEvaluation = PolicySettings.bUseParallelEvaluation;
 
 	EncoderObject = MakeShared<UE::Learning::FNeuralNetworkFunction>(
 		Manager->GetMaxAgentNum(),
 		EncoderNetwork->NeuralNetworkData->GetNetwork(),
-		UE::Learning::FNeuralNetworkInferenceSettings());
+		InferenceSettings);
 
 	PolicyObject = MakeShared<UE::Learning::FNeuralNetworkPolicy>(
 		Manager->GetMaxAgentNum(),
@@ -373,12 +375,12 @@ void ULearningAgentsPolicy::SetupPolicy(
 		ActionEncodedVectorSize,
 		MemoryStateSize,
 		PolicyNetwork->NeuralNetworkData->GetNetwork(),
-		UE::Learning::FNeuralNetworkInferenceSettings());
+		InferenceSettings);
 
 	DecoderObject = MakeShared<UE::Learning::FNeuralNetworkFunction>(
 		Manager->GetMaxAgentNum(),
 		DecoderNetwork->NeuralNetworkData->GetNetwork(),
-		UE::Learning::FNeuralNetworkInferenceSettings());
+		InferenceSettings);
 
 	// State Variables
 

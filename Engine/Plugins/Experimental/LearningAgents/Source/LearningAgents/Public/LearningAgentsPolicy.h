@@ -49,6 +49,10 @@ public:
 	/** Activation function to use on hidden layers of the policy network */
 	UPROPERTY(EditAnywhere, Category = "LearningAgents")
 	ELearningAgentsActivationFunction ActivationFunction = ELearningAgentsActivationFunction::ELU;
+
+	/** If true, policy can be evaluated on multiple threads to speed up large agent counts. */
+	UPROPERTY(EditAnywhere, Category = "LearningAgents")
+	bool bUseParallelEvaluation = true;
 };
 
 /** A policy that maps from observations to actions. */
