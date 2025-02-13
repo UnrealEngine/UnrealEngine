@@ -789,7 +789,8 @@ void UNiagaraSystem::UpdateSystemAfterLoad()
 				Modify();
 			}
 
-			const bool CompileOnLoad = !GNiagaraOnDemandCompileEnabled || (GIsEditor && GNiagaraOnDemandCompileEnabled == 1);
+			const bool CompileOnLoad = !GNiagaraOnDemandCompileEnabled || (!GIsEditor && GNiagaraOnDemandCompileEnabled == 1);
+
 			if (CompileOnLoad)
 			{
 				RequestCompile(false);

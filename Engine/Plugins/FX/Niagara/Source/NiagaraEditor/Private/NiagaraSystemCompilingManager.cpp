@@ -576,17 +576,19 @@ bool FNiagaraSystemCompilingManager::ConditionalLaunchTask()
 		}
 		else if (ActiveRequestCount >= GNiagaraCompilationMaxActiveTaskCount)
 		{
-			if (QueuedRequestCount > PeakReportedPendingTaskCount)
+			PeakPendingTaskCount = FMath::Max(PeakPendingTaskCount, QueuedRequestCount);
+
+			if (PeakPendingTaskCount > PeakReportedPendingTaskCount)
 			{
-				static const double MinTimeBetweenReports = 5.0;
+				constexpr double MinTimeBetweenReports = 5.0;
 				const double CurrentTime = FPlatformTime::Seconds();
 				if (CurrentTime - LastTaskCountReportTime >= MinTimeBetweenReports)
 				{
-					PeakReportedPendingTaskCount = QueuedRequestCount;
+					PeakReportedPendingTaskCount = PeakPendingTaskCount;
 					LastTaskCountReportTime = CurrentTime;
 
 					UE_LOG(LogNiagaraEditor, Display, TEXT("Wanted to launch a task, but there's already %d active tasks - keeping %d requests queued. Consider increasing fx.Niagara.Compilation.MaxActiveTaskCount which is currently %d"),
-						ActiveRequestCount, QueuedRequestCount, GNiagaraCompilationMaxActiveTaskCount);
+						ActiveRequestCount, PeakPendingTaskCount, GNiagaraCompilationMaxActiveTaskCount);
 				}
 			}
 			return false;
