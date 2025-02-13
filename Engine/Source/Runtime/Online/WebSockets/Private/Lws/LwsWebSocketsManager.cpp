@@ -246,6 +246,12 @@ void FLwsWebSocketsManager::ShutdownWebSockets()
 		OnChildEndFramePostForkHandle.Reset();
 	}
 
+	if (LwsContext)
+	{
+		// Cancel service which may be blocking the HTTP thread, before we attempt the kill Thread below 
+		lws_cancel_service(LwsContext);
+	}
+
 	if (Thread)
 	{
 		Thread->Kill(true);
@@ -255,11 +261,6 @@ void FLwsWebSocketsManager::ShutdownWebSockets()
 
 	if (LwsContext)
 	{
-		if (!Sockets.IsEmpty())
-		{
-			lws_cancel_service(LwsContext);
-		}
-
 		lws_context_destroy(LwsContext);
 		LwsContext = nullptr;
 	}
