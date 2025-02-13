@@ -381,7 +381,7 @@ struct FTextureBuildSettings
 
 	// If there is a choice to be had between two formats: one with alpha and one without, this returns which
 	// one the texture expects.
-	bool GetTextureExpectsAlphaInPixelFormat(bool bInSourceMipsAlphaDetected) const
+	bool GetTextureExpectsAlphaInPixelFormat(bool bTopMipAlphaDetected) const
 	{
 		// note the order of operations! ( ForceNo takes precedence )
 		if (bForceNoAlphaChannel)
@@ -392,7 +392,7 @@ struct FTextureBuildSettings
 		{
 			return true;
 		}
-		return bInSourceMipsAlphaDetected;
+		return bTopMipAlphaDetected;
 	}
 
 	// bUnknownSourceAlphaFallback is whether we should treat the source as having alpha, in cases where the source alpha is unknown
