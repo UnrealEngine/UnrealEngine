@@ -21,7 +21,10 @@ class FExternalProfiler : public IModularFeature
 
 public:
 
-	/** Constructor */
+	/**
+	 * Constructor. An external profiler being constructed must assume it starts out paused.
+	 * To start profiling, call FActiveExternalProfilerBase::SetActiveProfilerRecording(true).
+	 */
 	CORE_API FExternalProfiler();
 
 	/** Empty virtual destructor. */
@@ -30,9 +33,11 @@ public:
 	}
 
 	/** Pauses profiling. */
+	UE_DEPRECATED(5.6, "Use FActiveExternalProfilerBase::PauseActiveProfiler instead")
 	CORE_API void PauseProfiler();
 
 	/** Resumes profiling. */
+	UE_DEPRECATED(5.6, "Use FActiveExternalProfilerBase::ResumeActiveProfiler instead")
 	CORE_API void ResumeProfiler();
 
 	/**
@@ -67,17 +72,6 @@ public:
 	virtual void EndScopedEvent() {};
 
 	virtual void SetThreadName(const TCHAR* Name) {}
-
-private:
-
-	/** Number of timers currently running. Timers are always 'global inclusive'. */
-	int32 TimerCount;
-
-	/** Whether or not profiling is currently paused (as far as we know.) */
-	bool bIsPaused;
-
-	/** Friend class so we can access the private members directly. */
-	friend class FScopedExternalProfilerBase;
 };
 
 class FActiveExternalProfilerBase
@@ -86,13 +80,45 @@ public:
 
 	static FExternalProfiler* GetActiveProfiler() { return ActiveProfiler;	};
 
+	/**
+	 * Attach an external profiler, selected depending on configuration.
+	 *
+	 * Normally, no external profiler is selected, but one can be set using one of the following:
+	 *
+	 * 1. A command line argument `-ProfilerName`, where `ProfilerName` matches the string returned
+	 *    by `FExternalProfiler::GetProfilerName()`
+	 * 2. The environment variable `UE_EXTERNAL_PROFILER=ProfilerName`, where `ProfilerName` matches
+	 *    the string returned by `FExternalProfiler::GetProfilerName()`
+	 * 3. The DefaultEngine.ini config variable `[Core.ProfilingDebugging]:ExternalProfiler`, where
+	 *    the value is a string that matches the string returned by `FExternalProfiler::GetProfilerName()`.
+	 *
+	 * In that order of priority.
+	 * If no profiler is found matching these criteria, no profiler (nullptr) is attached.
+	 *
+	 * To make a profiler discoverable by this function, register it into the `FExternalProfiler`
+	 * modular feature.
+	 *
+	 * The search for a selected profiler is only performed once and then cached.
+	 * On subsequent calls, the cached result is returned.
+	 */
 	static CORE_API FExternalProfiler* InitActiveProfiler();
+
+	/**
+	 * Pauses or resumes the active profiler.
+	 * Returns the previous recording state (true if it was recording, false if it was paused.)
+	 */
+	static CORE_API bool SetActiveProfilerRecording(bool bRecording);
+	static CORE_API bool IsActiveProfilerRecording();
+
 private:
 	/** Static: True if we've tried to initialize a profiler already */
 	static CORE_API bool bDidInitialize;
 
 	/** Static: Active profiler instance that we're using */
 	static CORE_API FExternalProfiler* ActiveProfiler;
+
+	/** Static: Whether the active profiler is recording events, to our knowledge. */
+	static std::atomic<bool> bIsRecording;
 };
 
 /**
@@ -113,16 +139,21 @@ protected:
 	CORE_API void StopScopedTimer();
 
 private:
-	/** Stores the previous 'Paused' state of VTune before this scope started */
-	bool bWasPaused;
+	/** Stores the previous 'Paused' state of the current active external profiler before this scope started */
+	bool bWasRecording = false;
 };
 
 
 /**
- * FExternalProfilerIncluder
+ * Scoped guard that includes a body of code in the external profiler's captured session, by calling
+ * `SetActiveProfilerRecording(true)` in its constructor, and then
+ * `SetActiveProfilerRecording(false)` in its destructor.
  *
- * Use this to include a body of code in profiler's captured session using 'Resume' and 'Pause' cues.  It
- * can safely be embedded within another 'timer' or 'excluder' scope.
+ * It can safely be embedded within another `FExternalProfilerIncluder` or `Excluder`. However,
+ * `FActiveProfilerBase::SetActiveProfilerRecording` should not be called from within an `Includer`
+ * scope, because the `Includer` and `Excluder` mechanisms cannot record changes to the active
+ * profiler state once they're in scope---you should choose to use one mechanism or the other,
+ * but not both.
  */
 class FExternalProfilerIncluder : public FScopedExternalProfilerBase
 {
@@ -130,7 +161,6 @@ public:
 	/** Constructor */
 	FExternalProfilerIncluder()
 	{
-		// 'Timer' scopes will always 'resume' VTune
 		const bool bWantPause = false;
 		StartScopedTimer( bWantPause );
 	}
@@ -144,10 +174,15 @@ public:
 
 
 /**
- * FExternalProfilerExcluder
+ * Scoped guard that excludes a body of code in the external profiler's captured session, by calling
+ * `SetActiveProfilerRecording(false)` in its constructor, and then
+ * `SetActiveProfilerRecording(true)` in its destructor.
  *
- * Use this to EXCLUDE a body of code from profiler's captured session.  It can safely be embedded
- * within another 'timer' or 'excluder' scope.
+ * It can safely be embedded within another `FExternalProfilerExcluder` or `Includer`. However,
+ * `FActiveProfilerBase::SetActiveProfilerRecording` should not be called from within an `Includer`
+ * scope, because the `Includer` and `Excluder` mechanisms cannot record changes to the active
+ * profiler state once they're in scope---you should choose to use one mechanism or the other,
+ * but not both.
  */
 class FExternalProfilerExcluder : public FScopedExternalProfilerBase
 {
@@ -155,7 +190,6 @@ public:
 	/** Constructor */
 	FExternalProfilerExcluder()
 	{
-		// 'Excluder' scopes will always 'pause' VTune
 		const bool bWantPause = true;
 		StartScopedTimer( bWantPause );
 	}
@@ -174,30 +208,36 @@ public:
 	/** Starts a scoped event specific to the profiler. */
 	FORCEINLINE static void StartScopedEvent(const struct FColor& Color, const TCHAR* Text)
 	{
-		FExternalProfiler* Profiler = FActiveExternalProfilerBase::GetActiveProfiler();
-		if (Profiler)
+		if (FActiveExternalProfilerBase::IsActiveProfilerRecording())
 		{
-			Profiler->StartScopedEvent(Color, Text);
+			if (FExternalProfiler* Profiler = FActiveExternalProfilerBase::GetActiveProfiler())
+			{
+				Profiler->StartScopedEvent(Color, Text);
+			}
 		}
 	}
 
 	/** Starts a scoped event specific to the profiler. */
 	FORCEINLINE static void StartScopedEvent(const struct FColor& Color, const ANSICHAR* Text)
 	{
-		FExternalProfiler* Profiler = FActiveExternalProfilerBase::GetActiveProfiler();
-		if (Profiler)
+		if (FActiveExternalProfilerBase::IsActiveProfilerRecording())
 		{
-			Profiler->StartScopedEvent(Color, Text);
+			if (FExternalProfiler* Profiler = FActiveExternalProfilerBase::GetActiveProfiler())
+			{
+				Profiler->StartScopedEvent(Color, Text);
+			}
 		}
 	}
 
 	/** Ends a scoped event specific to the profiler. */
 	FORCEINLINE static void EndScopedEvent()
 	{
-		FExternalProfiler* Profiler = FActiveExternalProfilerBase::GetActiveProfiler();
-		if (Profiler)
+		if (FActiveExternalProfilerBase::IsActiveProfilerRecording())
 		{
-			Profiler->EndScopedEvent();
+			if (FExternalProfiler* Profiler = FActiveExternalProfilerBase::GetActiveProfiler())
+			{
+				Profiler->EndScopedEvent();
+			}
 		}
 	}
 };
