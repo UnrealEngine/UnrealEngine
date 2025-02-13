@@ -1,3 +1,4 @@
+{{- if .Values.enabled -}}
 {{ $fullname := include "common.names.fullname" . }}
 apiVersion: apps/v1
 kind: Deployment
@@ -277,3 +278,4 @@ spec:
       {{- if .Values.extraVolumes }}
       {{- include "common.tplvalues.render" ( dict "value" .Values.extraVolumes "context" $) | nindent 6 }}
       {{- end }}
+{{- end -}}

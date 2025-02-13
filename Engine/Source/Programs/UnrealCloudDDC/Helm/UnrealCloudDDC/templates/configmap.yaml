@@ -1,3 +1,4 @@
+{{- if .Values.enabled -}}
 {{- $baseSettings := include "jupiter.applicationSettings" . | fromYaml -}}
 {{- $overrides := include "storage.settings" . | fromYaml -}}
 {{- $newDict := merge $overrides $baseSettings -}}
@@ -9,6 +10,7 @@ metadata:
 data:
   appsettings.Local.yaml: |
 {{ $newDict | toYaml | indent 4 }} 
+{{ end }}
 
 {{- define "storage.settings" -}}
 {{- $serviceBaseName := .Release.Name | lower -}}
@@ -31,7 +33,7 @@ UnrealCloudDDC:
   BuildStoreImplementation :  {{ default "Scylla" $config.BuildStoreImplementation }}
 
 {{- if hasKey $config "EnableOnDemandReplication" }}
-  EnableOnDemandReplication :  {{ $config.EnableOnDemandReplication }}
+  EnableOnDemandReplication :  {{ $config.EnableOnDemandReplication }}  
 {{- end }}
 
 {{- if hasKey $config "EnableLastAccessTracking" }}
@@ -221,4 +223,3 @@ S3:
   {{- end }}
   
 {{ end }}
-
