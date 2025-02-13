@@ -833,7 +833,7 @@ UMovieSceneSubSection* ADaySequenceActor::InitializeDaySequence(const FDaySequen
 
 			const TFunction<void(void)> SetSubTrackMuteStateConditional = [this, SubSection, Conditions = SequenceAsset.Conditions.Conditions]()
 			{
-				if (!IsValid(this) || !IsValid(SubSection))
+				if (!IsValidChecked(this) || !IsValid(SubSection))
 				{
 					return;
 				}
@@ -853,7 +853,7 @@ UMovieSceneSubSection* ADaySequenceActor::InitializeDaySequence(const FDaySequen
 
 			const TFunction<void(void)> SetSubTrackMuteStateUnconditional = [this, SubSection]()
 			{
-				if (!IsValid(this) || !IsValid(SubSection))
+				if (!IsValidChecked(this) || !IsValid(SubSection))
 				{
 					return;
 				}

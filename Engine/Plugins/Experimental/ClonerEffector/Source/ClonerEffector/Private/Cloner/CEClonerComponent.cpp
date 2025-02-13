@@ -1536,7 +1536,9 @@ void UCEClonerComponent::CreateDefaultActorAttached()
 
 void UCEClonerComponent::ConvertToStaticMesh()
 {
-	if (!IsValid(this) || !bEnabled)
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (!IsThisNotNull(this, "UCEClonerComponent::ConvertToStaticMesh") || !IsValidChecked(this) || !bEnabled)
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return;
 	}
@@ -1558,7 +1560,9 @@ void UCEClonerComponent::ConvertToStaticMesh()
 
 void UCEClonerComponent::ConvertToDynamicMesh()
 {
-	if (!IsValid(this) || !bEnabled)
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (!IsThisNotNull(this, "UCEClonerComponent::ConvertToDynamicMesh") || !IsValidChecked(this) || !bEnabled)
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return;
 	}
@@ -1580,7 +1584,9 @@ void UCEClonerComponent::ConvertToDynamicMesh()
 
 void UCEClonerComponent::ConvertToStaticMeshes()
 {
-	if (!IsValid(this) || !bEnabled)
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (!IsThisNotNull(this, "UCEClonerComponent::ConvertToStaticMeshes") || !IsValidChecked(this) || !bEnabled)
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return;
 	}
@@ -1602,7 +1608,9 @@ void UCEClonerComponent::ConvertToStaticMeshes()
 
 void UCEClonerComponent::ConvertToDynamicMeshes()
 {
-	if (!IsValid(this) || !bEnabled)
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (!IsThisNotNull(this, "UCEClonerComponent::ConvertToDynamicMeshes") || !IsValidChecked(this) || !bEnabled)
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return;
 	}
@@ -1624,7 +1632,9 @@ void UCEClonerComponent::ConvertToDynamicMeshes()
 
 void UCEClonerComponent::ConvertToInstancedStaticMeshes()
 {
-	if (!IsValid(this) || !bEnabled)
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (!IsThisNotNull(this, "UCEClonerComponent::ConvertToInstancedStaticMeshes") || !IsValidChecked(this) || !bEnabled)
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return;
 	}

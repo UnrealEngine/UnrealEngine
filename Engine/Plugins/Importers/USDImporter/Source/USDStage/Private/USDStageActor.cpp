@@ -1013,7 +1013,7 @@ AUsdStageActor::AUsdStageActor()
 						&& !RootLayer.FilePath.IsEmpty())
 					{
 						// Other user deleted us
-						if (!IsValid(this))
+						if (!IsValidChecked(this))
 						{
 							Reset();
 						}

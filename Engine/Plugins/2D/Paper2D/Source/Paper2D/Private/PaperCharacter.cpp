@@ -35,7 +35,7 @@ void APaperCharacter::PostInitializeComponents()
 {
 	Super::PostInitializeComponents();
 
-	if (IsValid(this))
+	if (IsValidChecked(this))
 	{
 		if (Sprite)
 		{

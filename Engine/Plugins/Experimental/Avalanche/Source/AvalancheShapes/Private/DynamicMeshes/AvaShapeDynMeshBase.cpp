@@ -269,7 +269,9 @@ void UAvaShapeDynamicMeshBase::ToggleGizmo_Implementation(
 
 void UAvaShapeDynamicMeshBase::UpdateDynamicMesh()
 {
-	if (IsValid(this) && !HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed | RF_ClassDefaultObject))
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (IsThisNotNull(this, "UAvaShapeDynamicMeshBase::UpdateDynamicMesh") && IsValidChecked(this) && !HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed | RF_ClassDefaultObject))
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		RestoreCachedMesh();
 		CachedMesh.Reset();

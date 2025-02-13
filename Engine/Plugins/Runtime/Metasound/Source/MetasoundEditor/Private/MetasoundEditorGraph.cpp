@@ -201,7 +201,7 @@ void UMetasoundEditorGraphMember::PostEditUndo()
 
 	Super::PostEditUndo();
 
-	if (IsValid(this))
+	if (IsValidChecked(this))
 	{
 		constexpr bool bPostTransaction = false;
 		SetDataType(TypeName, bPostTransaction);
@@ -684,7 +684,7 @@ void UMetasoundEditorGraphMemberDefaultLiteral::PostEditUndo()
 
 	Super::PostEditUndo();
 
-	if (!IsValid(this))
+	if (!IsValidChecked(this))
 	{
 		return;
 	}

@@ -170,7 +170,9 @@ FCEClonerEffectorChannelData& UCEEffectorComponent::GetChannelData()
 
 void UCEEffectorComponent::RegisterToChannel()
 {
-	if (IsValid(this) && ChannelData.GetIdentifier() == INDEX_NONE)
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (IsThisNotNull(this, "UCEEffectorComponent::RegisterToChannel") && IsValidChecked(this) && ChannelData.GetIdentifier() == INDEX_NONE)
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		// Register this effector to the effector channel
 		if (UCEEffectorSubsystem* EffectorSubsystem = UCEEffectorSubsystem::Get())

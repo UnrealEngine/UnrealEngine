@@ -1061,57 +1061,57 @@ void UModularVehicleBaseComponent::ActionTreeUpdates(Chaos::FSimTreeUpdates* Nex
 	{
 		if (Chaos::FPBDRigidsSolver* Solver = Proxy->GetSolver<Chaos::FPBDRigidsSolver>())
 		{
-Solver->EnqueueCommandImmediate([Proxy, this, NextTreeUpdates = *NextTreeUpdates]() mutable
-	{
-		if (IsValid(this) && bPhysicsStateCreated && VehicleSimulationPT)
-		{
-			TUniquePtr<Chaos::FSimModuleTree>& SimModuleTree = VehicleSimulationPT->AccessSimComponentTree();
-			if(SimModuleTree.IsValid())
+			Solver->EnqueueCommandImmediate([Proxy, this, NextTreeUpdates = *NextTreeUpdates]() mutable
 			{
-				SimModuleTree->AppendTreeUpdates(NextTreeUpdates);
-				FModularVehicleBuilder::FixupTreeLinks(SimModuleTree);
+				if (IsValidChecked(this) && bPhysicsStateCreated && VehicleSimulationPT)
+				{
+					TUniquePtr<Chaos::FSimModuleTree>& SimModuleTree = VehicleSimulationPT->AccessSimComponentTree();
+					if(SimModuleTree.IsValid())
+					{
+						SimModuleTree->AppendTreeUpdates(NextTreeUpdates);
+						FModularVehicleBuilder::FixupTreeLinks(SimModuleTree);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-				if (bModularVehicle_DumpModuleTreeStructure_Enabled)
-				{
-					UE_LOG(LogModularBase, Warning, TEXT("SimTreeModules:") );
-					for (int I = 0; I < SimModuleTree->GetNumNodes(); I++)
-					{
-						if (Chaos::ISimulationModuleBase* Module = SimModuleTree->GetNode(I).SimModule)
+						if (bModularVehicle_DumpModuleTreeStructure_Enabled)
 						{
-							FString String;
-							Module->GetDebugString(String);
-							UE_LOG(LogModularBase, Warning, TEXT("..%s"), *String);
+							UE_LOG(LogModularBase, Warning, TEXT("SimTreeModules:") );
+							for (int I = 0; I < SimModuleTree->GetNumNodes(); I++)
+							{
+								if (Chaos::ISimulationModuleBase* Module = SimModuleTree->GetNode(I).SimModule)
+								{
+									FString String;
+									Module->GetDebugString(String);
+									UE_LOG(LogModularBase, Warning, TEXT("..%s"), *String);
+								}
+							}
 						}
-					}
-				}
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
-				// Network replication data needs to be updated, this is currently studily slow
-				if (NetworkPhysicsComponent)
-				{
-					TSharedPtr<Chaos::FBaseRewindHistory>& History = NetworkPhysicsComponent->GetStateHistory_Internal();
-					Chaos::TDataRewindHistory<FNetworkModularVehicleStates>* StateHistory = static_cast<Chaos::TDataRewindHistory<FNetworkModularVehicleStates>*>(History.Get());
-					if (StateHistory)
-					{
-						// #TODO: we are rebuilding from scratch every time there is a single change, there must be a better way!
-						// not sure of it is safe to update the data at this time?
-						for (int I = 0; I < StateHistory->GetDataHistory().Num(); I++)
+						// Network replication data needs to be updated, this is currently studily slow
+						if (NetworkPhysicsComponent)
 						{
-							FNetworkModularVehicleStates& State = StateHistory->GetDataHistory()[I];
-							State.ModuleData.Empty();
-							TUniquePtr<Chaos::FSimModuleTree>& InnerSimModuleTree = VehicleSimulationPT->AccessSimComponentTree();
-							if(InnerSimModuleTree.IsValid())
+							TSharedPtr<Chaos::FBaseRewindHistory>& History = NetworkPhysicsComponent->GetStateHistory_Internal();
+							Chaos::TDataRewindHistory<FNetworkModularVehicleStates>* StateHistory = static_cast<Chaos::TDataRewindHistory<FNetworkModularVehicleStates>*>(History.Get());
+							if (StateHistory)
 							{
-								InnerSimModuleTree->GenerateReplicationStructure(State.ModuleData);
+								// #TODO: we are rebuilding from scratch every time there is a single change, there must be a better way!
+								// not sure of it is safe to update the data at this time?
+								for (int I = 0; I < StateHistory->GetDataHistory().Num(); I++)
+								{
+									FNetworkModularVehicleStates& State = StateHistory->GetDataHistory()[I];
+									State.ModuleData.Empty();
+									TUniquePtr<Chaos::FSimModuleTree>& InnerSimModuleTree = VehicleSimulationPT->AccessSimComponentTree();
+									if(InnerSimModuleTree.IsValid())
+									{
+										InnerSimModuleTree->GenerateReplicationStructure(State.ModuleData);
+									}
+								}
 							}
 						}
 					}
 				}
-			}
+			});
 		}
-	});
-}
 	}
 }
 
@@ -1244,7 +1244,7 @@ void UModularVehicleBaseComponent::RemoveComponentFromSimulationImpl(UPrimitiveC
 		Chaos::FPBDRigidsSolver* Solver = Proxy->GetSolver<Chaos::FPBDRigidsSolver>();
 		Solver->EnqueueCommandImmediate([Proxy, this, LatestTreeUpdates = LatestTreeUpdates]() mutable
 			{
-				if (IsValid(this) && bPhysicsStateCreated && VehicleSimulationPT)
+				if (IsValidChecked(this) && bPhysicsStateCreated && VehicleSimulationPT)
 				{
 					TUniquePtr<Chaos::FSimModuleTree>& SimModuleTree = VehicleSimulationPT->AccessSimComponentTree();
 					if(SimModuleTree.IsValid())

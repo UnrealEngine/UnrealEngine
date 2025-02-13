@@ -410,7 +410,7 @@ void UPropertyAnimatorCoreComponent::PostEditUndo()
 {
 	Super::PostEditUndo();
 
-	if (!bRegistered && IsValid(this))
+	if (!bRegistered && IsValidChecked(this))
 	{
 		UPropertyAnimatorCoreBase::OnAnimatorAddedDelegate.Broadcast(this, nullptr, EPropertyAnimatorCoreUpdateEvent::Undo);
 	}

@@ -274,7 +274,9 @@ void UCineCaptureComponent2D::TickComponent(float DeltaTime, ELevelTick TickType
 
 void UCineCaptureComponent2D::ValidateCineCameraComponent()
 {
-	if (!IsValid(this))
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (!IsThisNotNull(this, "UCineCaptureComponent2D::ValidateCineCameraComponent") || !IsValidChecked(this))
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return;
 	}

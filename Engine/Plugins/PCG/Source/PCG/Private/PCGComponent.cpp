@@ -768,13 +768,13 @@ void UPCGComponent::PostProcessGraph(const FBox& InNewBounds, bool bInGenerated,
 		UpdateDynamicTracking();
 #endif // WITH_EDITOR
 
-		if (IsValid(this) && Context)
+		if (IsValidChecked(this) && Context)
 		{
 			CallPostGenerateFunctions(Context);
 		}
 
 		// If Generate function made the component invalid for whatever reason, we re-check if this is valid.
-		if (IsValid(this))
+		if (IsValidChecked(this))
 		{
 			PCGComponent::BroadcastDynamicDelegate(OnPCGGraphGeneratedExternal, this);
 		}
@@ -784,7 +784,7 @@ void UPCGComponent::PostProcessGraph(const FBox& InNewBounds, bool bInGenerated,
 #if WITH_EDITOR
 	const bool bHasGeneratedOutputAfter = GeneratedGraphOutput.TaggedData.Num() > 0;
 
-	if (IsValid(this) && (bHasGeneratedOutputAfter || bHadGeneratedOutputBefore))
+	if (IsValidChecked(this) && (bHasGeneratedOutputAfter || bHadGeneratedOutputBefore))
 	{
 		FProperty* GeneratedOutputProperty = FindFProperty<FProperty>(UPCGComponent::StaticClass(), GET_MEMBER_NAME_CHECKED(UPCGComponent, GeneratedGraphOutput));
 		check(GeneratedOutputProperty);
@@ -795,7 +795,7 @@ void UPCGComponent::PostProcessGraph(const FBox& InNewBounds, bool bInGenerated,
 	StopGenerationInProgress();
 
 	UPCGSubsystem* Subsystem = GetSubsystem();
-	Subsystem->OnPCGComponentGenerationDone.Broadcast(Subsystem, IsValid(this) ? this : nullptr, EPCGGenerationStatus::Completed);
+	Subsystem->OnPCGComponentGenerationDone.Broadcast(Subsystem, IsValidChecked(this) ? this : nullptr, EPCGGenerationStatus::Completed);
 #endif
 }
 
@@ -1725,7 +1725,7 @@ void UPCGComponent::OnUnregister()
 			Subsystem->CancelGeneration(this);
 		}
 
-		Subsystem->OnPCGComponentUnregistered.Broadcast(IsValid(this) ? this : nullptr);
+		Subsystem->OnPCGComponentUnregistered.Broadcast(IsValidChecked(this) ? this : nullptr);
 	}
 #endif // WITH_EDITOR
 
@@ -2146,7 +2146,7 @@ void UPCGComponent::PreEditChange(FProperty* PropertyAboutToChange)
 
 void UPCGComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	if (!PropertyChangedEvent.Property || !IsValid(this))
+	if (!PropertyChangedEvent.Property || !IsValidChecked(this))
 	{
 		Super::PostEditChangeProperty(PropertyChangedEvent);
 		return;
@@ -2173,7 +2173,7 @@ void UPCGComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	// BP actors will early out here as construction script will have created a new component.
-	if (!IsValid(this))
+	if (!IsValidChecked(this))
 	{
 		return;
 	}

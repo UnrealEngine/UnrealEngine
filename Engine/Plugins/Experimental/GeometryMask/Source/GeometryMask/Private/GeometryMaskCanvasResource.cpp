@@ -57,7 +57,7 @@ UGeometryMaskCanvasResource::UGeometryMaskCanvasResource()
 
 void UGeometryMaskCanvasResource::BeginDestroy()
 {
-	if (IsValid(this)
+	if (IsValidChecked(this)
 		&& CanvasObject
 		&& IsValid(CanvasObject)
 		&& CanvasObject->Canvas)

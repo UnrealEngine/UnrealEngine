@@ -134,7 +134,7 @@ int32 UGameplayAbility::GetFunctionCallspace(UFunction* Function, FFrame* Stack)
 bool UGameplayAbility::CallRemoteFunction(UFunction* Function, void* Parameters, FOutParmRec* OutParms, FFrame* Stack)
 {
 	// Make sure we are not invalid when being called
-	if (!IsValid(this))
+	if (!IsValidChecked(this))
 	{
 		ABILITY_LOG(Warning, TEXT("%s:CallRemoteFunction called while 'this' was invalid. Skipping the rest of the code."), *GetPathName());
 		return false;
@@ -215,7 +215,7 @@ bool UGameplayAbility::IsActive() const
 	}
 
 	// NonInstanced and Instanced-Per-Execution abilities are by definition active unless they are pending kill
-	return IsValid(this);
+	return IsValidChecked(this);
 }
 
 bool UGameplayAbility::IsSupportedForNetworking() const
@@ -2203,7 +2203,7 @@ float UGameplayAbility::GetCooldownTimeRemaining() const
 void UGameplayAbility::SetRemoteInstanceHasEnded()
 {
 	// This could potentially happen in shutdown corner cases
-	if (!IsValid(this) || CurrentActorInfo == nullptr)
+	if (!IsValidChecked(this) || CurrentActorInfo == nullptr)
 	{
 		return;
 	}
@@ -2232,7 +2232,7 @@ void UGameplayAbility::SetRemoteInstanceHasEnded()
 void UGameplayAbility::NotifyAvatarDestroyed()
 {
 	// This could potentially happen in shutdown corner cases
-	if (!IsValid(this) || CurrentActorInfo == nullptr)
+	if (!IsValidChecked(this) || CurrentActorInfo == nullptr)
 	{
 		return;
 	}

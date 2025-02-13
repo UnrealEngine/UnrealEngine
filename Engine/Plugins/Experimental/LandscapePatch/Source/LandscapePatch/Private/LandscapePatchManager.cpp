@@ -593,7 +593,7 @@ void ALandscapePatchManager::PostEditChangeProperty(FPropertyChangedEvent& Prope
 
 	// Do a bunch of checks to make sure that we don't try to do anything when the editing is happening inside the blueprint editor.
 	UWorld* World = GetWorld();
-	if (IsTemplate() || !IsValid(this) || !IsValid(World) || World->WorldType != EWorldType::Editor)
+	if (IsTemplate() || !IsValidChecked(this) || !IsValid(World) || World->WorldType != EWorldType::Editor)
 	{
 		return;
 	}

@@ -790,7 +790,7 @@ void URigVMBlueprint::Serialize(FArchive& Ar)
 	
 	Ar.UsingCustomVersion(FRigVMObjectVersion::GUID);
 	
-	if(IsValid(this))
+	if(IsValidChecked(this))
 	{
 		RigVMClient.SetOuterClientHost(this, GET_MEMBER_NAME_CHECKED(URigVMBlueprint, RigVMClient));
 	}

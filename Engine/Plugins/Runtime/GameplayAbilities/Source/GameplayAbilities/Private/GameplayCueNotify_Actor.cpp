@@ -372,7 +372,7 @@ void AGameplayCueNotify_Actor::GameplayCueFinishedCallback()
 
 bool AGameplayCueNotify_Actor::GameplayCuePendingRemove()
 {
-	return GetLifeSpan() > 0.f || FinishTimerHandle.IsValid() || !IsValid(this);
+	return GetLifeSpan() > 0.f || FinishTimerHandle.IsValid() || !IsValidChecked(this);
 }
 
 bool AGameplayCueNotify_Actor::Recycle()

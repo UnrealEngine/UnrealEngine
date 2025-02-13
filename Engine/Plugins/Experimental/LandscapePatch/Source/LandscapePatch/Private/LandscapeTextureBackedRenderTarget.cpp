@@ -582,7 +582,7 @@ void ULandscapeHeightTextureBackedRenderTarget::CopyBackFromInternalTexture()
 bool ULandscapeTextureBackedRenderTargetBase::IsCopyingBackAndForthAllowed()
 {
 	UWorld* World = GetWorld();
-	return IsValid(this) && !IsTemplate()
+	return IsValidChecked(this) && !IsTemplate()
 		// Note that having a null world is ok because we get that temporarily while rerunning construction
 		// scripts. However if we do have a world, it should be the normal editor one.
 		&& (!World || (IsValid(World) && World->WorldType == EWorldType::Editor))

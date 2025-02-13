@@ -572,7 +572,7 @@ void UDaySequenceModifierComponent::SetInitialTimeOfDay()
 			{
 				auto WantsStaticTime = [this]() -> bool
 				{
-					return IsValid(this) && bIsEnabled && bIsComponentEnabled &&
+					return IsValidChecked(this) && bIsEnabled && bIsComponentEnabled &&
 						(DayNightCycle == EDayNightCycleMode::FixedTime || DayNightCycle == EDayNightCycleMode::RandomFixedTime);
 				};
 
@@ -813,7 +813,7 @@ UMovieSceneSubSection* UDaySequenceModifierComponent::InitializeDaySequence(cons
 	
 	const TFunction<void(void)> SetSubTrackMuteStateConditional = [this, SubSection, Conditions = Entry.Conditions.Conditions]()
 	{
-		if (!IsValid(this) || !IsValid(SubSection))
+		if (!IsValidChecked(this) || !IsValid(SubSection))
 		{
 			return;
 		}
@@ -834,7 +834,7 @@ UMovieSceneSubSection* UDaySequenceModifierComponent::InitializeDaySequence(cons
 
 	const TFunction<void(void)> SetSubTrackMuteStateUnconditional = [this, SubSection]()
 	{
-		if (!IsValid(this) || !IsValid(SubSection))
+		if (!IsValidChecked(this) || !IsValid(SubSection))
 		{
 			return;
 		}

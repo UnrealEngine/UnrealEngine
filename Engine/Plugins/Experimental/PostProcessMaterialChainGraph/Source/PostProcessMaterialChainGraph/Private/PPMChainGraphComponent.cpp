@@ -57,7 +57,7 @@ void UPPMChainGraphExecutorComponent::TickComponent(float DeltaTime, enum ELevel
 			return;
 		}
 
-		bool bIsActiveLoc = IsValid(this)
+		bool bIsActiveLoc = IsValidChecked(this)
 #if WITH_EDITOR
 			&& !GetOwner()->IsHiddenEd()
 #endif 

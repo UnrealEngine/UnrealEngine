@@ -1898,7 +1898,9 @@ void UNiagaraComponent::DestroyInstanceNotComponent()
 
 void UNiagaraComponent::OnPooledReuse(UWorld* NewWorld)
 {
-	check(IsValid(this));
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	check(IsThisNotNull(this, "UNiagaraComponent::OnPooledReuse") && IsValidChecked(this));
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	SetUserParametersToDefaultValues();
 
 	//Need to reset the component's visibility in case it's returned to the pool while marked invisible.

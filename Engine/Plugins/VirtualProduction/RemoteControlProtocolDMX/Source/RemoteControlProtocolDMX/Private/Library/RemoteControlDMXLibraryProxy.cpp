@@ -89,7 +89,7 @@ void URemoteControlDMXLibraryProxy::Refresh()
 	FCoreDelegates::OnEndFrame.RemoveAll(this);
 
 	// Don't refresh if this object is no longer fully valid
-	if (!IsValid(this))
+	if (!IsValidChecked(this))
 	{
 		return;
 	}

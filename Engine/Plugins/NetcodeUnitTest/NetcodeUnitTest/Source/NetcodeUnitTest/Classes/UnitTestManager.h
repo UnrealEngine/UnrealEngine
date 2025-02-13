@@ -274,7 +274,7 @@ public:
 	virtual bool IsTickable() const override
 	{
 		// @todo #JohnBLowPri: Find out how the CDO is getting registered for ticking - this is odd
-		return IsValid(this) && !GIsServer && !HasAnyFlags(RF_ClassDefaultObject);
+		return IsValidChecked(this) && !GIsServer && !HasAnyFlags(RF_ClassDefaultObject);
 	}
 
 	virtual bool IsTickableWhenPaused() const override

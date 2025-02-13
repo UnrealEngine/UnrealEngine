@@ -115,7 +115,7 @@ void UMQTTClientObject::Connect(const FOnConnectDelegate& InOnConnect)
 		MQTTClient->Connect()
 		.Next([&](EMQTTConnectReturnCode InReturnCode)
 		{
-			if(IsValid(this))
+			if(IsValidChecked(this))
 			{
 				InOnConnect.ExecuteIfBound(InReturnCode);
 			}
@@ -132,7 +132,7 @@ void UMQTTClientObject::Disconnect(const FOnDisconnectDelegate& InOnDisconnect)
 		MQTTClient->Disconnect()
 		.Next([&]()
 		{
-			if(IsValid(this))
+			if(IsValidChecked(this))
 			{
 				InOnDisconnect.ExecuteIfBound();
 			}
@@ -162,7 +162,7 @@ UMQTTSubscriptionObject* UMQTTClientObject::Subscribe(const FString& InTopic, EM
 		MQTTClient->Subscribe({MakeTuple(InTopic, InQoS)})
 		.Next([&](TArray<FMQTTSubscribeResult> InSubscribeResults)
 		{
-			if(IsValid(this))
+			if(IsValidChecked(this))
 			{
 				if(InSubscribeResults.IsEmpty() || InSubscribeResults[0].ReturnCode == EMQTTSubscribeReturnCode::Failure)
 				{
@@ -208,7 +208,7 @@ TArray<UMQTTSubscriptionObject*> UMQTTClientObject::SubscribeMany(
 		MQTTClient->Subscribe(TopicQoSPairs)
 		.Next([&](TArray<FMQTTSubscribeResult> InSubscribeResults)
 		{
-			if(IsValid(this))
+			if(IsValidChecked(this))
 			{
 				if(InSubscribeResults.IsEmpty() || InSubscribeResults[0].ReturnCode == EMQTTSubscribeReturnCode::Failure)
 				{

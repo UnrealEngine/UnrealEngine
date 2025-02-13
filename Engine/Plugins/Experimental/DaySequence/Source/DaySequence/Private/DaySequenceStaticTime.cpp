@@ -322,7 +322,7 @@ void UDaySequenceStaticTimeContributor::BindToDaySequenceActor(ADaySequenceActor
 	UObject* Outer = GetOuter();
 	auto WantsStaticTime = [this, Outer]()
 	{
-		return IsValid(this) && IsValid(Outer) && bWantsStaticTime;
+		return IsValidChecked(this) && IsValid(Outer) && bWantsStaticTime;
 	};
 
 	auto GetStaticTime = [this, WantsStaticTime](UE::DaySequence::FStaticTimeInfo& OutRequest)

@@ -73,7 +73,7 @@ void UDisplayClusterSceneComponentSync::EndPlay(const EEndPlayReason::Type EndPl
 //////////////////////////////////////////////////////////////////////////////////////////////
 bool UDisplayClusterSceneComponentSync::IsActive() const
 {
-	return IsValid(this);
+	return IsValidChecked(this);
 }
 
 

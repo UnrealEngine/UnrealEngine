@@ -210,7 +210,7 @@ UDMMaterialValue* UDynamicMaterialModel::GetGlobalParameterValue(FName InName) c
 
 bool UDynamicMaterialModel::IsModelValid() const
 {
-	return (!HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed) && IsValid(this));
+	return (!HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed) && IsValidChecked(this));
 }
 
 UDMMaterialValue* UDynamicMaterialModel::GetGlobalParameterValueForMaterialProperty(EDMMaterialPropertyType InProperty) const
@@ -570,7 +570,9 @@ void UDynamicMaterialModel::OnTextureUVUpdated(UDMTextureUV* InTextureUV)
 		return;
 	}
 
-	if (IsValid(this) && IsValid(DynamicMaterialInstance))
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (IsThisNotNull(this, "UDynamicMaterialModel::OnTextureUVUpdated") && IsValidChecked(this) && IsValid(DynamicMaterialInstance))
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		InTextureUV->SetMIDParameters(DynamicMaterialInstance);
 	}

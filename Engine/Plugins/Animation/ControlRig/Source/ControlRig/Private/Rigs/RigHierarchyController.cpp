@@ -2577,7 +2577,9 @@ void URigHierarchyController::HandleHierarchyModified(ERigHierarchyNotification 
 
 bool URigHierarchyController::IsValid() const
 {
-	if(::IsValid(this))
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if(IsThisNotNull(this, "URigHierarchyController::IsValid") && IsValidChecked(this))
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return ::IsValid(GetHierarchy());
 	}

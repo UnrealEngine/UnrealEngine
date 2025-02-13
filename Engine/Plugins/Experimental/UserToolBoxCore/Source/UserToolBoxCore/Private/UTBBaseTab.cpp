@@ -222,7 +222,9 @@ UUTBTabSection* UUserToolBoxBaseTab::GetPlaceHolderSection()
 
 bool UUserToolBoxBaseTab::ContainsCommand(const UUTBBaseCommand* Command)const
 {
-	if (!IsValid(this))
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (!IsThisNotNull(this, "UUserToolBoxBaseTab::ContainsCommand") || !IsValidChecked(this))
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return false;
 	}

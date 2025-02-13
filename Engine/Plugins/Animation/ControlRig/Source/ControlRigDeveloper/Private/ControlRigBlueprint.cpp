@@ -855,7 +855,7 @@ void UControlRigBlueprint::Serialize(FArchive& Ar)
 {
 	UE_RIGVM_ARCHIVETRACE_SCOPE(Ar, FString::Printf(TEXT("UControlRigBlueprint(%s)"), *GetName()));
 
-	if(IsValid(this))
+	if(IsValidChecked(this))
 	{
 		RigVMClient.SetOuterClientHost(this, GET_MEMBER_NAME_CHECKED(UControlRigBlueprint, RigVMClient));
 		ModularRigModel.SetOuterClientHost(this);

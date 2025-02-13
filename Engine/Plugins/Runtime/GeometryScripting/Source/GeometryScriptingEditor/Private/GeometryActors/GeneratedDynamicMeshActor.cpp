@@ -104,7 +104,7 @@ void AGeneratedDynamicMeshActor::PostEditUndo()
 	// Currently (5.1) the checks below will tell us if the undo/redo has destroyed the
 	// Actor, and we assume otherwise it was created
 
-	if ( IsActorBeingDestroyed() || !IsValid(this) )	// equivalent to AActor::IsPendingKillPending()
+	if (IsActorBeingDestroyed() || !IsValidChecked(this))	// equivalent to AActor::IsPendingKillPending()
 	{
 		UnregisterWithGenerationManager();
 	}
@@ -122,7 +122,7 @@ void AGeneratedDynamicMeshActor::PostEditUndo(TSharedPtr<ITransactionObjectAnnot
 	// Currently (5.1) the checks below will tell us if the undo/redo has destroyed the
 	// Actor, and we assume otherwise it was created
 
-	if (IsActorBeingDestroyed() || !IsValid(this))	// equivalent to AActor::IsPendingKillPending()
+	if (IsActorBeingDestroyed() || !IsValidChecked(this))	// equivalent to AActor::IsPendingKillPending()
 	{
 		UnregisterWithGenerationManager();
 	}

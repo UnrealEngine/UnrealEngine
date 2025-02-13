@@ -785,7 +785,7 @@ void ULandscapePatchComponent::RequestLandscapeUpdate(bool bInUserTriggeredUpdat
 bool ULandscapePatchComponent::IsPatchInWorld() const
 {
 	UWorld* World = GetWorld();
-	return !IsTemplate() && IsValid(this) && IsValid(World) && World->WorldType == EWorldType::Editor;
+	return !IsTemplate() && IsValidChecked(this) && IsValid(World) && World->WorldType == EWorldType::Editor;
 }
 
 #if WITH_EDITOR

@@ -248,7 +248,9 @@ protected:
 	template <typename TCCActorType>
 	void ChangeShapeVisibilityForActorTypeInternal(TCCActorType InDesiredType)
 	{
-		if (!IsValid(this) || MeshComponents.Num() != (uint8)TCCActorType::MAX)
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (!IsThisNotNull(this, "AColorCorrectRegion::ChangeShapeVisibilityForActorTypeInternal") || !IsValidChecked(this) || MeshComponents.Num() != (uint8)TCCActorType::MAX)
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			return;
 		}
