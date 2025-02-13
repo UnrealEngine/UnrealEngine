@@ -26,9 +26,19 @@ namespace UnrealBuildTool.Rules
 			// CAD library is only available if TechSoft is available too
 			bool bHasTechSoft = System.Type.GetType("TechSoft") != null;
 
-			if ((Target.Platform == UnrealTargetPlatform.Win64 || Target.Platform == UnrealTargetPlatform.Linux) && bHasTechSoft)
+			if (Target.Platform == UnrealTargetPlatform.Win64 && bHasTechSoft)
 			{
 				PublicDependencyModuleNames.Add("TechSoft");
+			}
+			// System.Type.GetType("TechSoft") does not seem to work on Linux
+			// Temporary fix. I will investigate for 5.6
+			else if (Target.Platform == UnrealTargetPlatform.Linux)
+			{
+				string TechSoftPath = Path.Combine(EngineDirectory, "Restricted/NotForLicensees/Source/ThirdParty/Enterprise/TechSoft/TechSoft.Build.cs");
+				if(File.Exists(TechSoftPath))
+				{
+					PublicDependencyModuleNames.Add("TechSoft");
+				}
 			}
 		}
 	}
