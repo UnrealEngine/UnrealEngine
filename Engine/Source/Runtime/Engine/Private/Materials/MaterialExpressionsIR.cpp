@@ -231,6 +231,7 @@
 #include "Materials/MaterialExpressionVolumetricAdvancedMaterialInput.h"
 #include "Materials/MaterialExpressionVolumetricAdvancedMaterialOutput.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
+#include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "MaterialShared.h"
@@ -588,6 +589,19 @@ void UMaterialExpressionSquareRoot::Build(MIR::FEmitter& Emitter)
 void UMaterialExpressionTangent::Build(MIR::FEmitter& Emitter)
 {
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Tan, &Input);
+}
+
+void UMaterialExpressionExternalCodeBase::Build(MIR::FEmitter& Emitter)
+{
+	if (const FMaterialExternalCodeDeclaration* ExternalCodeDeclaration = MaterialExternalCodeRegistry::Get().FindExternalCode(ExternalCodeIdentifier))
+	{
+		MIR::FValue* Value = Emitter.EmitExternalCode(ExternalCodeDeclaration);
+		Emitter.Output(0, Value);
+	}
+	else
+	{
+		Emitter.Errorf(TEXT("Missing external code declaration for '%s'"), *ExternalCodeIdentifier.ToString());
+	}
 }
 
 /* Binary Operators */

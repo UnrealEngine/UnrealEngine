@@ -4,6 +4,7 @@
 #include "Materials/MaterialIRModule.h"
 #include "Materials/MaterialIRTypes.h"
 #include "Materials/MaterialIR.h"
+#include "Materials/MaterialExternalCodeRegistry.h"
 #include "MaterialIRInternal.h"
 
 #include "ShaderCore.h"
@@ -339,6 +340,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			case MIR::VK_Branch: LowerBranch(static_cast<MIR::FBranch*>(Instr)); break;
 			case MIR::VK_Subscript: LowerSubscript(static_cast<MIR::FSubscript*>(Instr)); break;
 			case MIR::VK_TextureSample: LowerTextureSample(static_cast<MIR::FTextureSample*>(Instr)); break;
+			case MIR::VK_ExternalCode: LowerExternalCode(static_cast<const MIR::FExternalCode*>(Instr)); break;
 
 			default:
 				UE_MIR_UNREACHABLE();
@@ -383,6 +385,12 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		{
 			UE_MIR_UNREACHABLE();
 		}
+	}
+
+	void LowerExternalCode(const MIR::FExternalCode* ExternalCode)
+	{
+		check(ExternalCode->ExternalCodeDeclaration != nullptr);
+		Printer.Buffer.Append(*ExternalCode->ExternalCodeDeclaration->Definition);
 	}
 
 	void LowerTextureObject(const MIR::FTextureObject* TextureObject)

@@ -4,6 +4,7 @@
 #include "Materials/MaterialIRModule.h"
 #include "Materials/MaterialIRModuleBuilder.h"
 #include "Materials/MaterialIRInternal.h"
+#include "Materials/MaterialExternalCodeRegistry.h"
 #include "Shader/ShaderTypes.h"
 #include "MaterialShared.h"
 #include "MaterialExpressionIO.h"
@@ -1790,6 +1791,15 @@ FValue* FEmitter::EmitTextureSample(FValue* Texture, FValue* TexCoord, ESamplerS
 	Prototype.MipValueMode = MipValueMode;
 	Prototype.SamplerType = SamplerType;
 
+	return EmitPrototype(this, Prototype);
+}
+
+FValue* FEmitter::EmitExternalCode(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration)
+{
+	check(InExternalCodeDeclaration != nullptr);
+	FTypePtr ReturnType = FType::FromMaterialValueType(InExternalCodeDeclaration->GetReturnTypeValue());
+	MIR::FExternalCode Prototype = MakePrototype<MIR::FExternalCode>(ReturnType);
+	Prototype.ExternalCodeDeclaration = InExternalCodeDeclaration;
 	return EmitPrototype(this, Prototype);
 }
 

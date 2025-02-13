@@ -6,6 +6,8 @@
 
 #if WITH_EDITOR
 
+struct FMaterialExternalCodeDeclaration;
+
 namespace MIR {
 
 enum EValueKind
@@ -29,6 +31,7 @@ enum EValueKind
 	VK_Subscript,
 	VK_Cast,
 	VK_TextureSample,
+	VK_ExternalCode,
 
 	VK_InstructionEnd,
 };
@@ -320,6 +323,12 @@ struct FSetMaterialOutput : TInstruction<VK_SetMaterialOutput>
 {
 	EMaterialProperty Property;
 	FValue* Arg;
+};
+
+// MIR instruction for external code declarations; See BaseMaterialExpressions.ini file.
+struct FExternalCode : TInstruction<VK_ExternalCode>
+{
+	const FMaterialExternalCodeDeclaration* ExternalCodeDeclaration;
 };
 
 // Note: if you modify this enum, update the implementations of the
