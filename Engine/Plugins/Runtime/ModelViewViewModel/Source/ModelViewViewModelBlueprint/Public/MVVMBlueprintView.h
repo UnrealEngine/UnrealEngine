@@ -109,6 +109,8 @@ public:
 	FMVVMBlueprintViewBinding* FindBinding(const UWidget* Widget, const FProperty* Property);
 
 	void RemoveBinding(const FMVVMBlueprintViewBinding* Binding);
+	const FMVVMBlueprintViewBinding* DuplicateBinding(const FMVVMBlueprintViewBinding* Binding);
+
 	void RemoveBindingAt(int32 Index);
 
 	FMVVMBlueprintViewBinding& AddDefaultBinding();
@@ -135,6 +137,7 @@ public:
 
 	UMVVMBlueprintViewEvent* AddDefaultEvent();
 	void RemoveEvent(UMVVMBlueprintViewEvent* Event);
+	UMVVMBlueprintViewEvent* DuplicateEvent(UMVVMBlueprintViewEvent* Event);
 
 	TArrayView<TObjectPtr<UMVVMBlueprintViewEvent>> GetEvents()
 	{
@@ -148,6 +151,7 @@ public:
 
 	UMVVMBlueprintViewCondition* AddDefaultCondition();
 	void RemoveCondition(UMVVMBlueprintViewCondition* Condition);
+	UMVVMBlueprintViewCondition* DuplicateCondition(UMVVMBlueprintViewCondition* Condition);
 
 	TArrayView<TObjectPtr<UMVVMBlueprintViewCondition>> GetConditions()
 	{

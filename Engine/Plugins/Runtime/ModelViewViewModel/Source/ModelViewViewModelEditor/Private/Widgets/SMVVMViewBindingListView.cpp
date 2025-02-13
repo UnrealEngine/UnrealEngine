@@ -176,6 +176,27 @@ namespace Private
 			FilteredRootGroups = RootGroups;
 		}
 	}
+
+	void SetBindingEntrySelection(const TSharedPtr<STreeView<TSharedPtr<FBindingEntry>>>& TreeView, TConstArrayView<TSharedPtr<FBindingEntry>> Entries, TConstArrayView<const TSharedPtr<FBindingEntry>> EntriesToSelect)
+	{
+		if (!TreeView || Entries.IsEmpty() || EntriesToSelect.IsEmpty())
+		{
+			return;
+		}
+
+		for (const TSharedPtr<FBindingEntry>& Entry : Entries)
+		{
+			TFunction<bool(TSharedPtr<FBindingEntry>)> EquivalenceFunc = [Entry](TSharedPtr<FBindingEntry> Other) { return *Entry == *Other; };;
+			if (EntriesToSelect.ContainsByPredicate(EquivalenceFunc))
+			{
+				TreeView->SetItemSelection(Entry, true);
+				TreeView->RequestScrollIntoView(Entry);
+			}
+
+			SetBindingEntrySelection(TreeView, Entry->GetAllChildren(), EntriesToSelect);
+		}
+	}
+
 } // namespace
 
 
@@ -643,7 +664,7 @@ void SBindingsList::HandleRefreshChildren(FObjectKey ObjectHolder)
 	}
 }
 
-TSharedRef<ITableRow> SBindingsList::GenerateEntryRow(TSharedPtr<FBindingEntry> Entry, const TSharedRef<STableViewBase>& OwnerTable) const
+TSharedRef<ITableRow> SBindingsList::GenerateEntryRow(TSharedPtr<FBindingEntry> Entry, const TSharedRef<STableViewBase>& OwnerTable)
 {
 	TSharedPtr<ITableRow> Row;
 
@@ -703,8 +724,9 @@ TSharedPtr<SWidget> SBindingsList::OnSourceConstructContextMenu()
 	UMVVMWidgetBlueprintExtension_View* MVVMExtensionPtr = MVVMExtension.Get();
 	UWidgetBlueprint* WidgetBlueprint = MVVMExtensionPtr ? MVVMExtensionPtr->GetWidgetBlueprint() : nullptr;
 	UMVVMBlueprintView* View = MVVMExtensionPtr ? MVVMExtensionPtr->GetBlueprintView() : nullptr;
+	BindingEntry::FOnContextMenuEntryCallback SelectionCallback = BindingEntry::FOnContextMenuEntryCallback::CreateSP(this, &SBindingsList::SetSelection);
 
-	return BindingEntry::FRowHelper::CreateContextMenu(WidgetBlueprint, View, TreeView->GetSelectedItems()).MakeWidget();
+	return BindingEntry::FRowHelper::CreateContextMenu(WidgetBlueprint, View, TreeView->GetSelectedItems(), SelectionCallback).MakeWidget();
 }
 
 void SBindingsList::RequestNavigateToBinding(FGuid BindingId)
@@ -768,6 +790,15 @@ void SBindingsList::SetBindingsExpansion(bool InIsExpanded)
 			TreeView->SetItemExpansion(Entry, InIsExpanded);
 			EntriesToVisit.Append(Entry->GetAllChildren());
 		}
+	}
+}
+
+void SBindingsList::SetSelection(TConstArrayView<const TSharedPtr<FBindingEntry>> InEntries)
+{
+	if (TreeView.IsValid())
+	{
+		TreeView->ClearSelection();
+		Private::SetBindingEntrySelection(TreeView, TreeView->GetRootItems(), InEntries);
 	}
 }
 

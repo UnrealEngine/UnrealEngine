@@ -209,6 +209,22 @@ void UMVVMBlueprintView::RemoveBinding(const FMVVMBlueprintViewBinding* Binding)
 	RemoveBindingAt(Index);
 }
 
+const FMVVMBlueprintViewBinding* UMVVMBlueprintView::DuplicateBinding(const FMVVMBlueprintViewBinding* Binding)
+{
+	FMVVMBlueprintViewBinding& NewBinding = Bindings.AddDefaulted_GetRef();
+
+	// Copy all existing binding properties except the BindingId
+	NewBinding = *Binding;
+	NewBinding.BindingId = FGuid::NewGuid();
+
+	OnBindingsAdded.Broadcast();
+	OnBindingsUpdated.Broadcast();
+
+	FBlueprintEditorUtils::MarkBlueprintAsModified(GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint());
+
+	return &NewBinding;
+}
+
 FMVVMBlueprintViewBinding& UMVVMBlueprintView::AddDefaultBinding()
 {
 	FMVVMBlueprintViewBinding& NewBinding = Bindings.AddDefaulted_GetRef();
@@ -257,6 +273,9 @@ UMVVMBlueprintViewEvent* UMVVMBlueprintView::AddDefaultEvent()
 
 	OnBindingsAdded.Broadcast();
 	OnBindingsUpdated.Broadcast();
+
+	FBlueprintEditorUtils::MarkBlueprintAsModified(GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint());
+
 	return Event;
 }
 
@@ -266,7 +285,21 @@ void UMVVMBlueprintView::RemoveEvent(UMVVMBlueprintViewEvent* Event)
 	{
 		Event->RemoveWrapperGraph();
 		OnBindingsUpdated.Broadcast();
+
+		FBlueprintEditorUtils::MarkBlueprintAsModified(GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint());
 	}
+}
+
+UMVVMBlueprintViewEvent* UMVVMBlueprintView::DuplicateEvent(UMVVMBlueprintViewEvent* Event)
+{
+	UMVVMBlueprintViewEvent* NewEvent = DuplicateObject<UMVVMBlueprintViewEvent>(Event, this);
+	Events.Add(NewEvent);
+
+	OnBindingsAdded.Broadcast();
+
+	FBlueprintEditorUtils::MarkBlueprintAsModified(GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint());
+
+	return NewEvent;
 }
 
 UMVVMBlueprintViewCondition* UMVVMBlueprintView::AddDefaultCondition()
@@ -276,6 +309,9 @@ UMVVMBlueprintViewCondition* UMVVMBlueprintView::AddDefaultCondition()
 
 	OnBindingsAdded.Broadcast();
 	OnBindingsUpdated.Broadcast();
+
+	FBlueprintEditorUtils::MarkBlueprintAsModified(GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint());
+
 	return Condition;
 }
 
@@ -285,7 +321,22 @@ void UMVVMBlueprintView::RemoveCondition(UMVVMBlueprintViewCondition* Condition)
 	{
 		Condition->RemoveWrapperGraph();
 		OnBindingsUpdated.Broadcast();
+
+		FBlueprintEditorUtils::MarkBlueprintAsModified(GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint());
 	}
+}
+
+UMVVMBlueprintViewCondition* UMVVMBlueprintView::DuplicateCondition(UMVVMBlueprintViewCondition* Condition)
+{
+	UMVVMBlueprintViewCondition* NewCondition = DuplicateObject<UMVVMBlueprintViewCondition>(Condition, this);
+	Conditions.Add(NewCondition);
+
+	OnBindingsAdded.Broadcast();
+	OnBindingsUpdated.Broadcast();
+
+	FBlueprintEditorUtils::MarkBlueprintAsModified(GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint());
+
+	return NewCondition;
 }
 
 TArray<FText> UMVVMBlueprintView::GetBindingMessages(FGuid Id, UE::MVVM::EBindingMessageType InMessageType) const

@@ -132,6 +132,60 @@ void FRowHelper::DeleteEntries(const UWidgetBlueprint* WidgetBlueprint, UMVVMBlu
 	}
 }
 
+void FRowHelper::DuplicateEntries(const UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintView* BlueprintView, TArrayView<const TSharedPtr<FBindingEntry>> Selection, TArray<const TSharedPtr<FBindingEntry>>& OutSelection)
+{
+	if (WidgetBlueprint && BlueprintView)
+	{
+		TArray<FGuid> BindingIdsToDuplicate;
+		TArray<UMVVMBlueprintViewEvent*> EventsToDuplicate;
+		TArray<UMVVMBlueprintViewCondition*> ConditionsToDuplicate;
+		GatherAllChildBindings(BlueprintView, Selection, BindingIdsToDuplicate, EventsToDuplicate, ConditionsToDuplicate);
+
+		if (BindingIdsToDuplicate.Num() == 0 && EventsToDuplicate.Num() == 0 && ConditionsToDuplicate.Num() == 0)
+		{
+			return;
+		}
+ 
+		OutSelection.Reserve(Selection.Num());
+
+		FScopedTransaction Transaction(LOCTEXT("DuplicateBindingsTransaction", "Duplicate Bindings"));
+		BlueprintView->Modify();
+
+		for (const FGuid& BindingId : BindingIdsToDuplicate)
+		{
+			if (FMVVMBlueprintViewBinding* Binding = BlueprintView->GetBinding(BindingId))
+			{
+				const FMVVMBlueprintViewBinding* NewBinding = BlueprintView->DuplicateBinding(Binding);
+
+				TSharedPtr<FBindingEntry> NewEntry = MakeShared<FBindingEntry>();
+				NewEntry->SetBindingId(NewBinding->BindingId);
+
+				OutSelection.Add(NewEntry);
+			}
+		}
+
+		for (UMVVMBlueprintViewEvent* Event : EventsToDuplicate)
+		{
+			UMVVMBlueprintViewEvent* NewEvent = BlueprintView->DuplicateEvent(Event);
+
+			TSharedPtr<FBindingEntry> NewEntry = MakeShared<FBindingEntry>();
+			NewEntry->SetEvent(NewEvent);
+
+			OutSelection.Add(NewEntry);
+		}
+		
+		for (UMVVMBlueprintViewCondition* Condition : ConditionsToDuplicate)
+		{
+			UMVVMBlueprintViewCondition* NewCondition = BlueprintView->DuplicateCondition(Condition);
+
+			TSharedPtr<FBindingEntry> NewEntry = MakeShared<FBindingEntry>();
+			NewEntry->SetCondition(NewCondition);
+
+			OutSelection.Add(NewEntry);
+		}
+	}
+}
+
 void FRowHelper::ShowBlueprintGraph(FBlueprintEditor* BlueprintEditor, UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintView* BlueprintView, TArrayView<const TSharedPtr<FBindingEntry>> Entries)
 {
 	auto ShowGraph = [WidgetBlueprint, BlueprintEditor](UEdGraph* Graph)
@@ -306,6 +360,14 @@ void HandleDeleteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintView* 
 	FRowHelper::DeleteEntries(WidgetBlueprint, View, WeakToSharedPtr(Entries));
 }
 
+void HandleDuplicateEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintView* View, TSharedPtr<TArray<TWeakPtr<FBindingEntry>>> Entries, FOnContextMenuEntryCallback OnSelectionChanged)
+{
+	TArray<const TSharedPtr<FBindingEntry>> NewSelection;
+	FRowHelper::DuplicateEntries(WidgetBlueprint, View, WeakToSharedPtr(Entries), NewSelection);
+
+	OnSelectionChanged.ExecuteIfBound(NewSelection);
+}
+
 void HandleResetSelectedPin(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintView* View, TSharedPtr<TArray<TWeakPtr<FBindingEntry>>> Entries)
 {
 	const UMVVMEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
@@ -388,7 +450,7 @@ void HandleResetOrphanedSelectedPin(UWidgetBlueprint* WidgetBlueprint, UMVVMBlue
 
 } //namespace
 
-FMenuBuilder FRowHelper::CreateContextMenu(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintView* View, TConstArrayView<TSharedPtr<FBindingEntry>> Entries)
+FMenuBuilder FRowHelper::CreateContextMenu(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintView* View, TConstArrayView<TSharedPtr<FBindingEntry>> Entries, FOnContextMenuEntryCallback OnSelectionChanged)
 {
 	const bool bShouldCloseWindowAfterMenuSelection = true;
 	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr);
@@ -406,17 +468,21 @@ FMenuBuilder FRowHelper::CreateContextMenu(UWidgetBlueprint* WidgetBlueprint, UM
 		const UMVVMEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
 		{
 			bool bCanRemoveEntry = true;
+			bool bCanDuplicateEntry = true;
 			for (const TSharedPtr<FBindingEntry>& Entry : Entries)
 			{
 				switch (Entry->GetRowType())
 				{
 				case FBindingEntry::ERowType::Group:
+					bCanDuplicateEntry = false;
+					break; 
 				case FBindingEntry::ERowType::Binding:
 				case FBindingEntry::ERowType::Event:
 				case FBindingEntry::ERowType::Condition:
 					break;
 				default:
 					bCanRemoveEntry = false;
+					bCanDuplicateEntry = false;
 					break;
 				}
 			}
@@ -428,6 +494,14 @@ FMenuBuilder FRowHelper::CreateContextMenu(UWidgetBlueprint* WidgetBlueprint, UM
 				LOCTEXT("RemoveBindingTooltip", "Remove bindings or events."),
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
 				RemoveAction);
+
+			FUIAction DuplicateAction;
+			DuplicateAction.ExecuteAction = FExecuteAction::CreateStatic(&Private::HandleDuplicateEntries, WidgetBlueprint, View, CopiedEntries, OnSelectionChanged);
+			DuplicateAction.CanExecuteAction = FCanExecuteAction::CreateLambda([bCanDuplicateEntry]() { return bCanDuplicateEntry; });
+			MenuBuilder.AddMenuEntry(LOCTEXT("DuplicateBinding", "Duplicate"),
+				LOCTEXT("DuplicateBindingTooltip", "Duplicate bindings or events."),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Duplicate"),
+				DuplicateAction);
 		}
 
 		{
