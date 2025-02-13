@@ -54,6 +54,9 @@ public:
 
 	bool bConstructed : 1 = false;
 	bool bConstructionComplete : 1 = false;
+
+	/** Whether or not this class is the source of a redirection.*/
+	bool bIsRedirected : 1 = false;
 };
 
 /** Threadsafe cache of ClassName -> Digest data for calculating EditorDomain Digests */

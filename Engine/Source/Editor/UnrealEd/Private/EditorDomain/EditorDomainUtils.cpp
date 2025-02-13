@@ -578,6 +578,8 @@ FClassDigestData* FPrecacheClassDigest::GetRecursive(FTopLevelAssetPath ClassPat
 			// The map has possibly been modified so we need to recalculate the address of ClassName's DigestData
 			DigestData = &ClassDigests.FindChecked(ClassPath);
 			*DigestData = *RedirectedDigest;
+			DigestData->bIsRedirected = true;
+
 			return DigestData;
 		}
 	}
@@ -1281,6 +1283,33 @@ void ConstructTargetIterativeClassAllowList()
 			if (DigestData)
 			{
 				DigestData->bTargetIterativeEnabled = true;
+			}
+		}
+
+		// The previous loop only set the flag bTargetIterativeEnabled to target classes of redirection, not to the source class.
+		// This is an issue in the case where class Source was renamed to class Target but a package was not resaved so it still contains references to class Source.
+		// So when bTargetIterativeEnabled is set to true for class Target, I need to find class Source and set the flag for it as well.
+		for (TPair<FTopLevelAssetPath, FClassDigestData>& Item : ClassDigests.Map)
+		{
+			FClassDigestData& OldClassDigest = Item.Value;
+			if (!OldClassDigest.bIsRedirected)
+			{
+				continue;
+			}
+			
+			FCoreRedirectObjectName OldName(Item.Key);
+			FCoreRedirectObjectName NewName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Type_Struct, OldName);
+				
+			if (NewName == OldName)
+			{
+				continue;
+			}
+
+			FTopLevelAssetPath NewNameClassPath(NewName.PackageName, NewName.ObjectName);
+			FClassDigestData* NewClassDigest = ClassDigests.Map.Find(NewNameClassPath);
+			if (NewClassDigest)
+			{
+				OldClassDigest.bTargetIterativeEnabled = NewClassDigest->bTargetIterativeEnabled;
 			}
 		}
 	}
