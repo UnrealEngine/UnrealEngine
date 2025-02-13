@@ -10,7 +10,7 @@ namespace UE::PixelStreaming2
 	 * FEpicRtcAudioCapturer overrides the default PushAudio behaviour of the FAudioCapturer in order to
 	 * break up the pushed audio into 10ms chunks
 	 */
-	class FEpicRtcAudioCapturer : public FAudioCapturer
+	class PIXELSTREAMING2RTC_API FEpicRtcAudioCapturer : public FAudioCapturer
 	{
 	public:
 		static TSharedPtr<FEpicRtcAudioCapturer> Create();

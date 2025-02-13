@@ -1183,7 +1183,7 @@ namespace UE::PixelStreaming2
 			}
 			else
 			{
-				PlayerContext->AudioSource = FEpicRtcAudioSource::Create(AudioTrack);
+				PlayerContext->AudioSource = FEpicRtcAudioSource::Create(AudioTrack, FPixelStreaming2RTCModule::GetModule()->GetAudioCapturer());
 			}
 
 			if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())

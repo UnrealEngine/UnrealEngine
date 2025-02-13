@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "RTCStatsCollector.h"
+#include "Delegates/Delegate.h"
 #include "Templates/RefCounting.h"
 #include "Templates/SharedPointer.h"
 
@@ -11,7 +11,7 @@
 
 namespace UE::PixelStreaming2
 {
-	class FEpicRtcStatsCollector : public EpicRtcStatsCollectorCallbackInterface
+	class PIXELSTREAMING2RTC_API FEpicRtcStatsCollector : public EpicRtcStatsCollectorCallbackInterface
 	{
 	public:
 		FEpicRtcStatsCollector() = default;

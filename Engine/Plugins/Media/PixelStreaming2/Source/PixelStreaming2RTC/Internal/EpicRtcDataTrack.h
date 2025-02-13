@@ -3,7 +3,6 @@
 #pragma once
 
 #include "IPixelStreaming2DataProtocol.h"
-#include "Logging.h"
 #include "Templates/SharedPointer.h"
 
 #include "epic_rtc/core/data_track.h"
@@ -32,7 +31,7 @@ namespace UE::PixelStreaming2
 		return *Value;
 	}
 
-	struct FBufferBuilder
+	struct PIXELSTREAMING2RTC_API FBufferBuilder
 	{
 		TArray<uint8> Buffer;
 		size_t		  Pos;
@@ -61,7 +60,7 @@ namespace UE::PixelStreaming2
 		}
 	};
 
-	class FEpicRtcDataTrack : public TSharedFromThis<FEpicRtcDataTrack>
+	class PIXELSTREAMING2RTC_API FEpicRtcDataTrack : public TSharedFromThis<FEpicRtcDataTrack>
 	{
 	public:
 		static TSharedPtr<FEpicRtcDataTrack> Create(TRefCountPtr<EpicRtcDataTrackInterface> InTrack, TWeakPtr<IPixelStreaming2DataProtocol> InDataProtocol);
@@ -147,7 +146,7 @@ namespace UE::PixelStreaming2
 		}
 	};
 
-	class FEpicRtcMutliplexDataTrack : public FEpicRtcDataTrack
+	class PIXELSTREAMING2RTC_API FEpicRtcMutliplexDataTrack : public FEpicRtcDataTrack
 	{
 	public:
 		static TSharedPtr<FEpicRtcMutliplexDataTrack> Create(TSharedPtr<FEpicRtcDataTrack> InTrack, TWeakPtr<IPixelStreaming2DataProtocol> InDataProtocol, const FString& InPlayerId);

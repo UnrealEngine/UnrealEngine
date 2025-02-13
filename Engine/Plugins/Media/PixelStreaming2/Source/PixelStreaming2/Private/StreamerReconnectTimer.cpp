@@ -62,7 +62,7 @@ namespace UE::PixelStreaming2
 		// If enough time has elapsed, try a reconnect
 		if (DeltaSeconds >= ReconnectInterval)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Log, TEXT("Streamer reconnecting..."))
+			UE_LOG(LogPixelStreaming2, Log, TEXT("Streamer reconnecting..."))
 				Streamer->StartStreaming();
 			LastReconnectCycles = CyclesNow;
 		}

@@ -14,7 +14,7 @@ namespace UE::PixelStreaming2
 	/**
 	 * Video sink class that receives a frame from EpicRtc and passes the frame to all added consumers
 	 */
-	class FEpicRtcVideoSink : public FVideoSink, public FEpicRtcVideoTrack
+	class PIXELSTREAMING2RTC_API FEpicRtcVideoSink : public FVideoSink, public FEpicRtcVideoTrack
 	{
 	public:
 		static TSharedPtr<FEpicRtcVideoSink> Create(TRefCountPtr<EpicRtcVideoTrackInterface> InTrack);

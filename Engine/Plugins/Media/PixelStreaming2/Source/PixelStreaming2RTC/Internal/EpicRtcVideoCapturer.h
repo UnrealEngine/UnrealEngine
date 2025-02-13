@@ -8,7 +8,7 @@
 
 namespace UE::PixelStreaming2
 {
-	class FEpicRtcVideoCapturer : public FVideoCapturer
+	class PIXELSTREAMING2RTC_API FEpicRtcVideoCapturer : public FVideoCapturer
 	{
 	public:
 		static TSharedPtr<FEpicRtcVideoCapturer> Create(TSharedPtr<FVideoProducer> VideoProducer = nullptr);

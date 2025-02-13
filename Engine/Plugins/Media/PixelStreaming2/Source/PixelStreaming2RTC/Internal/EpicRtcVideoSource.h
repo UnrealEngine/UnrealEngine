@@ -20,7 +20,7 @@ namespace UE::PixelStreaming2
 	 * will make sure that the adapter has valid output and if so will create a frame
 	 * for EpicRtc. Otherwise it will continue to wait until the next frame.
 	 */
-	class FEpicRtcVideoSource : public FVideoSource, public FEpicRtcVideoTrack
+	class PIXELSTREAMING2RTC_API FEpicRtcVideoSource : public FVideoSource, public FEpicRtcVideoTrack
 	{
 	public:
 		static TSharedPtr<FEpicRtcVideoSource> Create(TRefCountPtr<EpicRtcVideoTrackInterface> InVideoTrack, TSharedPtr<FEpicRtcVideoCapturer> InVideoCapturer, TSharedPtr<FVideoSourceGroup> InVideoSourceGroup);

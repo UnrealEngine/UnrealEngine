@@ -2,6 +2,7 @@
 
 #include "EpicRtcDataTrack.h"
 
+#include "Logging.h"
 #include "UtilsCommon.h"
 #include "UtilsString.h"
 

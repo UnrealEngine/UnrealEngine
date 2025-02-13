@@ -10,10 +10,10 @@
 
 namespace UE::PixelStreaming2
 {
-	class FEpicRtcAudioSource : public FAudioSource, public FEpicRtcAudioTrack
+	class PIXELSTREAMING2RTC_API FEpicRtcAudioSource : public FAudioSource, public FEpicRtcAudioTrack
 	{
 	public:
-		static TSharedPtr<FEpicRtcAudioSource> Create(TRefCountPtr<EpicRtcAudioTrackInterface> InTrack);
+		static TSharedPtr<FEpicRtcAudioSource> Create(TRefCountPtr<EpicRtcAudioTrackInterface> InTrack, TSharedPtr<class FEpicRtcAudioCapturer> InCapturer);
 
 		virtual void OnAudioBuffer(const int16_t* AudioData, int32 NumSamples, int32 NumChannels, const int32 SampleRate);
 

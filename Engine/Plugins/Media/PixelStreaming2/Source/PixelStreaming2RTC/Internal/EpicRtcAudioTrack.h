@@ -8,7 +8,7 @@
 
 namespace UE::PixelStreaming2
 {
-	class FEpicRtcAudioTrack
+	class PIXELSTREAMING2RTC_API FEpicRtcAudioTrack
 	{
 	public:
 		/**
