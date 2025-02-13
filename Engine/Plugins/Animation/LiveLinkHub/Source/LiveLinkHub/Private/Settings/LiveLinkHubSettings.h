@@ -55,6 +55,10 @@ public:
 	UPROPERTY(config)
 	TArray<FName> ProjectSettingsToDisplay;
 
+	/** If this is enabled, invalid subjects will be removed after loading a session. */
+	UPROPERTY(config, EditAnywhere, AdvancedDisplay, Category = "LiveLinkHub")
+	bool bRemoveInvalidSubjectsAfterLoadingSession = false;
+
 	/**
 	 * - Experimental - If this is disabled, LiveLinkHub's LiveLink Client will tick outside of the game thread.
 	 * This allows processing LiveLink frame snapshots without the risk of being blocked by the game / ui thread.
