@@ -55,6 +55,8 @@ void FRemapPoseData::Reinit(const UE::AnimNext::FReferencePose& InSourceRefPose,
 		const TArrayView<const FBoneIndexType> TargetPoseToMeshBoneIndexMap = InTargetRefPose.GetLODBoneIndexToMeshBoneIndexMap(LODLevel); // pose -> mesh
 		const int32 SourceNumBonesInLOD = SourceRefPose->GetNumBonesForLOD(LODLevel);
 
+		FBoneRemapping& SourceToTargetBoneIndexMap = SourceToTargetBoneIndexMapPerLOD[LODLevel];
+
 		// Iterate over the bones present in the given LOD on the target skeleton.
 		// These bones are candidates for our mapping table, only the bones from the target skeleton that are available in the source skeleton are of interest.
 		for (FBoneIndexType BoneIndex = 0; BoneIndex < TargetPoseToMeshBoneIndexMap.Num(); ++BoneIndex)
@@ -76,11 +78,43 @@ void FRemapPoseData::Reinit(const UE::AnimNext::FReferencePose& InSourceRefPose,
 					RemappedBone.SourceBoneIndex = RemappedIndex;
 					RemappedBone.TargetBoneIndex = BoneIndex;
 
-					SourceToTargetBoneIndexMapPerLOD[LODLevel].BoneIndexMap.Add(RemappedBone);
+					SourceToTargetBoneIndexMap.BoneIndexMap.Add(RemappedBone);
 				}
 			}
 		}
+
+		for (int32 MappingElementIndex = 0; MappingElementIndex < SourceToTargetBoneIndexMap.BoneIndexMap.Num(); ++MappingElementIndex)
+		{
+			const int32 SourceBoneIndex = SourceToTargetBoneIndexMap.BoneIndexMap[MappingElementIndex].SourceBoneIndex;
+			const int32 TargetBoneIndex = SourceToTargetBoneIndexMap.BoneIndexMap[MappingElementIndex].TargetBoneIndex;
+
+			if (TargetBoneIndex == UE::AnimNext::FReferencePose::RootBoneIndex)
+			{
+				SourceToTargetBoneIndexMap.TargetRootToSourceBoneIndex = SourceBoneIndex;
+				break;
+			}
+		}
 	}
+}
+
+FTransform FRemapPoseData::RecursiveCalcModelspaceTransform(const UE::AnimNext::FLODPoseHeap& Pose, FBoneIndexType BoneIndex) const
+{
+	if (BoneIndex == (uint16)INDEX_NONE)
+	{
+		return FTransform::Identity;
+	}
+
+	const FTransform LocalTransform = Pose.LocalTransforms[BoneIndex];
+
+	const TArrayView<const FBoneIndexType> BoneToParentBoneIndexMap = Pose.GetLODBoneIndexToParentLODBoneIndexMap();
+	FBoneIndexType ParentBoneIndex = BoneToParentBoneIndexMap[BoneIndex];
+	if (ParentBoneIndex == (uint16)INDEX_NONE)
+	{
+		return LocalTransform;
+	}
+
+	const FTransform ParentModelTransform = RecursiveCalcModelspaceTransform(Pose, ParentBoneIndex);
+	return LocalTransform * ParentModelTransform;
 }
 
 // TODO: Source pose dictates the LOD level of the target at the moment. What if the LOD levels of source and target are not in sync? We probably need to use the target skel mesh component LOD level when preparing the target pose.
@@ -107,6 +141,18 @@ void FRemapPoseData::RemapPose(const UE::AnimNext::FLODPoseHeap& SourcePose,
 
 		const auto& TargetTransform = SourcePose.LocalTransformsView[SourceBoneIndex];
 		OutTargetPose.LocalTransforms[TargetBoneIndex] = TargetTransform;
+	}
+
+	// For the cases where the target skeleton does not share the same root bone with the source, try to find the corresponding
+	// bone on the source skeleton for the target's root bone and sync the skeletons up from there by calculating the delta transform
+	// between the two and move it along with the source. This allows us to remap and attach skeletal meshes that only contain the
+	// bones it needs, like e.g. only skinned bones.
+	const int32 RootBoneOnSourceMapped = SourceToTargetBoneIndexMapPerLOD[SourceLODLevel].TargetRootToSourceBoneIndex;
+	if (RootBoneOnSourceMapped != INDEX_NONE)
+	{
+		// TODO: Replace with the generic method once we have access to the modelspace transform via the LOD pose.
+		const FTransform RootModelTransform = RecursiveCalcModelspaceTransform(SourcePose, RootBoneOnSourceMapped);
+		OutTargetPose.LocalTransforms[UE::AnimNext::FReferencePose::RootBoneIndex] = RootModelTransform;
 	}
 }
 

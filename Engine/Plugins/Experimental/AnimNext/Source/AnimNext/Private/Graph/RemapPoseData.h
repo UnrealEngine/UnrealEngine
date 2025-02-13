@@ -27,6 +27,12 @@ struct FBoneRemapping
 	 * This is a subset of the bones from the target pose. The smaller the subset, the less bones to remap.
 	 */
 	TArray<FRemappedBone> BoneIndexMap;
+
+	/**
+	 * Target root bone with index 0 mapped to the source skeletal mesh. The bone index stored here represents the bone index on the source
+	 * skeletal mesh of the bone with the same name as the root bone on the target. This is used as bone attachment point.
+	 */
+	int32 TargetRootToSourceBoneIndex = INDEX_NONE;
 };
 
 USTRUCT()
@@ -58,6 +64,11 @@ struct FRemapPoseData
 		const UE::Anim::FHeapAttributeContainer& InAttributes,
 		const UE::AnimNext::FLODPose& TargetLODPose,
 		UE::Anim::FHeapAttributeContainer& OutAttributes);
+
+	/**
+	 * Temporary calculate modelspace transform, until the LODPose is able to do that.
+	 */
+	FTransform RecursiveCalcModelspaceTransform(const UE::AnimNext::FLODPoseHeap& Pose, FBoneIndexType BoneIndex) const;
 
 	const UE::AnimNext::FReferencePose* SourceRefPose = nullptr;
 	const UE::AnimNext::FReferencePose* TargetRefPose = nullptr;

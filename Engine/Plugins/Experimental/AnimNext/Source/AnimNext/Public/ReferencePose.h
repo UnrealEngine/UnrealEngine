@@ -71,6 +71,8 @@ struct TReferencePose
 	TWeakObjectPtr<const USkeleton> Skeleton = nullptr;
 	EReferencePoseGenerationFlags GenerationFlags = EReferencePoseGenerationFlags::None;
 
+	static constexpr FBoneIndexType RootBoneIndex = 0;
+
 	TReferencePose() = default;
 
 	bool IsValid() const
