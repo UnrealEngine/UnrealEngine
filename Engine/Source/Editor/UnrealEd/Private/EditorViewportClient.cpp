@@ -3110,16 +3110,6 @@ bool FEditorViewportClient::ShouldScaleCameraSpeedByDistance() const
 	return GetDefault<ULevelEditorViewportSettings>()->bUseDistanceScaledCameraSpeed;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool FEditorViewportClient::InputKey(FViewport* InViewport, int32 ControllerId, FKey Key, EInputEvent Event, float AmountDepressed, bool bGamepad)
-{
-	FInputKeyEventArgs Args(InViewport, ControllerId, Key, Event);
-	Args.AmountDepressed = AmountDepressed;
-
-	return Internal_InputKey(Args);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 bool FEditorViewportClient::InputKey(const FInputKeyEventArgs& EventArgs)
 {
 	return Internal_InputKey(EventArgs);
@@ -4825,17 +4815,6 @@ FVector FEditorViewportClient::TranslateDelta( FKey InKey, float InDelta, bool I
 
 	return vec;
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool FEditorViewportClient::InputAxis(FViewport* InViewport, int32 ControllerId, FKey Key, float Delta, float DeltaTime, int32 NumSamples, bool bGamepad)
-{
-	FInputDeviceId DeviceID = INPUTDEVICEID_NONE;
-	FPlatformUserId UserId = FGenericPlatformMisc::GetPlatformUserForUserIndex(ControllerId);
-	IPlatformInputDeviceMapper::Get().RemapControllerIdToPlatformUserAndDevice(ControllerId, UserId, DeviceID);
-	
-	return Internal_InputAxis(InViewport, DeviceID, Key, Delta, DeltaTime, NumSamples, bGamepad);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool FEditorViewportClient::InputAxis(FViewport* InViewport, FInputDeviceId DeviceID, FKey Key, float Delta, float DeltaTime, int32 NumSamples, bool bGamepad)
 {

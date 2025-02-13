@@ -204,8 +204,6 @@ public:
 	static APPLICATIONCORE_API const FInputDeviceScope* GetCurrent();
 };
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 /** Interface that defines how to handle interaction with a user via hardware input and output */
 class FGenericApplicationMessageHandler
 {
@@ -304,28 +302,16 @@ public:
 
 	virtual bool OnControllerAnalog(FGamepadKeyNames::Type KeyName, FPlatformUserId PlatformUserId, FInputDeviceId InputDeviceId, float AnalogValue)
 	{
-		if (!ShouldUsePlatformUserId())
-		{
-			return OnControllerAnalog(KeyName, PlatformUserId.GetInternalId(), AnalogValue);
-		}
 		return false;
 	}
 
 	virtual bool OnControllerButtonPressed(FGamepadKeyNames::Type KeyName, FPlatformUserId PlatformUserId, FInputDeviceId InputDeviceId, bool IsRepeat)
 	{
-		if (!ShouldUsePlatformUserId())
-		{
-			return OnControllerButtonPressed(KeyName, PlatformUserId.GetInternalId(), IsRepeat);
-		}
 		return false;
 	}
 
 	virtual bool OnControllerButtonReleased(FGamepadKeyNames::Type KeyName, FPlatformUserId PlatformUserId, FInputDeviceId InputDeviceId, bool IsRepeat)
 	{
-		if (!ShouldUsePlatformUserId())
-		{
-			return OnControllerButtonReleased(KeyName, PlatformUserId.GetInternalId(), IsRepeat);
-		}
 		return false;
 	}
 
@@ -510,47 +496,7 @@ public:
 	{
 
 	}
-
-	// Deprecate these when engine code has been converted to handle platform user id
-	UE_DEPRECATED(5.1, "This version of OnControllerAnalog has been deprecated, please use the one that takes an FPlatformUser and FInputDeviceId instead.")
-	virtual bool OnControllerAnalog(FGamepadKeyNames::Type KeyName, int32 ControllerId, float AnalogValue)
-	{
-		if (ShouldUsePlatformUserId())
-		{
-			// Remap the old int32 ControlerId to the new Platform user for backwards compat
-			FPlatformUserId UserId = FGenericPlatformMisc::GetPlatformUserForUserIndex(ControllerId);
-			FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
-			IPlatformInputDeviceMapper::Get().RemapControllerIdToPlatformUserAndDevice(ControllerId, UserId, DeviceId);
-			return OnControllerAnalog(KeyName, UserId, DeviceId, AnalogValue);
-		}
-		return false;
-	}
-	UE_DEPRECATED(5.1, "This version of OnControllerButtonPressed has been deprecated, please use the one that takes an FPlatformUser and FInputDeviceId instead.")
-	virtual bool OnControllerButtonPressed(FGamepadKeyNames::Type KeyName, int32 ControllerId, bool IsRepeat)
-	{
-		if (ShouldUsePlatformUserId())
-		{
-			// Remap the old int32 ControlerId to the new Platform user for backwards compat
-			FPlatformUserId UserId = FGenericPlatformMisc::GetPlatformUserForUserIndex(ControllerId);
-			FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
-			IPlatformInputDeviceMapper::Get().RemapControllerIdToPlatformUserAndDevice(ControllerId, UserId, DeviceId);
-			return OnControllerButtonPressed(KeyName, UserId, DeviceId, IsRepeat);
-		}
-		return false;
-	}
-	UE_DEPRECATED(5.1, "This version of OnControllerButtonReleased has been deprecated, please use the one that takes an FPlatformUser and FInputDeviceId instead.")
-	virtual bool OnControllerButtonReleased(FGamepadKeyNames::Type KeyName, int32 ControllerId, bool IsRepeat)
-	{
-		if (ShouldUsePlatformUserId())
-		{
-			// Remap the old int32 ControlerId to the new Platform user for backwards compat
-			FPlatformUserId UserId = FGenericPlatformMisc::GetPlatformUserForUserIndex(ControllerId);
-			FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
-			IPlatformInputDeviceMapper::Get().RemapControllerIdToPlatformUserAndDevice(ControllerId, UserId, DeviceId);
-			return OnControllerButtonReleased(KeyName, UserId, DeviceId, IsRepeat);
-		}
-		return false;
-	}
+	
 	virtual bool OnTouchStarted(const TSharedPtr< FGenericWindow >& Window, const FVector2D& Location, float Force, int32 TouchIndex, int32 ControllerId)
 	{ 
 		if (ShouldUsePlatformUserId())
@@ -624,5 +570,3 @@ public:
 		return false;
 	}
 };
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

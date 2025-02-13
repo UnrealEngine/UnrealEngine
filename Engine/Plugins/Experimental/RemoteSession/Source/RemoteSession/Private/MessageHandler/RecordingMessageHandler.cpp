@@ -651,70 +651,41 @@ void FRecordingMessageHandler::PlayOnMotionDetected(FArchive& Ar)
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool FRecordingMessageHandler::OnControllerAnalog(FGamepadKeyNames::Type KeyName, int32 ControllerId, float AnalogValue)
-{
-	if (IsRecording())
-	{
-		ThreeParamMsg<FString, int32, float> Msg(KeyName.ToString(), ControllerId, AnalogValue);
-		RecordMessage(TEXT("OnControllerAnalog"), Msg.AsData());
-	}
-
-	if (bConsumeInput)
-	{
-		return true;
-	}
-
-	return FProxyMessageHandler::OnControllerAnalog(KeyName, ControllerId, AnalogValue);
-}
 
 void FRecordingMessageHandler::PlayOnControllerAnalog(FArchive& Ar)
 {
 	ThreeParamMsg<FString, int32, float > Msg(Ar);
-	OnControllerAnalog(FName(*Msg.Param1), Msg.Param2, Msg.Param3);
-}
-
-bool FRecordingMessageHandler::OnControllerButtonPressed(FGamepadKeyNames::Type KeyName, int32 ControllerId, bool IsRepeat)
-{
-	if (IsRecording())
-	{
-		ThreeParamMsg<FString, int32, bool> Msg(KeyName.ToString(), ControllerId, IsRepeat);
-		RecordMessage(TEXT("OnControllerButtonPressed"), Msg.AsData());
-	}
-
-	if (bConsumeInput)
-	{
-		return true;
-	}
-
-	return FProxyMessageHandler::OnControllerButtonPressed(KeyName, ControllerId, IsRepeat);
+	
+	const int32 LegacyControllerId = Msg.Param2;
+	FPlatformUserId PlatformUser = PLATFORMUSERID_NONE;
+	FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
+	IPlatformInputDeviceMapper::Get().RemapControllerIdToPlatformUserAndDevice(LegacyControllerId, PlatformUser, DeviceId);
+	
+	OnControllerAnalog(FName(*Msg.Param1), PlatformUser, DeviceId, Msg.Param3);
 }
 
 void FRecordingMessageHandler::PlayOnControllerButtonPressed(FArchive& Ar)
 {
 	ThreeParamMsg<FString, int32, bool > Msg(Ar);
-	OnControllerButtonPressed(FName(*Msg.Param1), Msg.Param2, Msg.Param3);
-}
 
-bool FRecordingMessageHandler::OnControllerButtonReleased(FGamepadKeyNames::Type KeyName, int32 ControllerId, bool IsRepeat)
-{
-	if (IsRecording())
-	{
-		ThreeParamMsg<FString, int32, bool> Msg(KeyName.ToString(), ControllerId, IsRepeat);
-		RecordMessage(TEXT("OnControllerButtonReleased"), Msg.AsData());
-	}
-
-	if (bConsumeInput)
-	{
-		return true;
-	}
-
-	return FProxyMessageHandler::OnControllerButtonReleased(KeyName, ControllerId, IsRepeat);
+	const int32 LegacyControllerId = Msg.Param2;
+	FPlatformUserId PlatformUser = PLATFORMUSERID_NONE;
+	FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
+	IPlatformInputDeviceMapper::Get().RemapControllerIdToPlatformUserAndDevice(LegacyControllerId, PlatformUser, DeviceId);
+	
+	OnControllerButtonPressed(FName(*Msg.Param1), PlatformUser, DeviceId, Msg.Param3);
 }
 
 void FRecordingMessageHandler::PlayOnControllerButtonReleased(FArchive& Ar)
 {
 	ThreeParamMsg<FString, int32, bool > Msg(Ar);
-	OnControllerButtonReleased(FName(*Msg.Param1), Msg.Param2, Msg.Param3);
+
+	const int32 LegacyControllerId = Msg.Param2;
+	FPlatformUserId PlatformUser = PLATFORMUSERID_NONE;
+	FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
+	IPlatformInputDeviceMapper::Get().RemapControllerIdToPlatformUserAndDevice(LegacyControllerId, PlatformUser, DeviceId);
+	
+	OnControllerButtonReleased(FName(*Msg.Param1), PlatformUser, DeviceId, Msg.Param3);
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 

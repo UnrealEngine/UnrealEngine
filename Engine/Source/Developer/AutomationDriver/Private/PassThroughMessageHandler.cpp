@@ -10,7 +10,7 @@ class FPassThroughMessageHandlerImpl
 {
 public:
 
-	virtual ~FPassThroughMessageHandlerImpl()
+	virtual ~FPassThroughMessageHandlerImpl() override
 	{ }
 
 	virtual bool IsHandlingMessages() const override
@@ -78,7 +78,7 @@ public:
 		return RealMessageHandler->OnMouseDown(Window, Button);
 	}
 
-	virtual bool OnMouseDown(const TSharedPtr< FGenericWindow >& Window, const EMouseButtons::Type Button, const FVector2D CursorPos)
+	virtual bool OnMouseDown(const TSharedPtr< FGenericWindow >& Window, const EMouseButtons::Type Button, const FVector2D CursorPos) override
 	{
 		if (!bAllowMessageHandling)
 		{
@@ -98,7 +98,7 @@ public:
 		return RealMessageHandler->OnMouseUp(Button);
 	}
 
-	virtual bool OnMouseUp(const EMouseButtons::Type Button, const FVector2D CursorPos)
+	virtual bool OnMouseUp(const EMouseButtons::Type Button, const FVector2D CursorPos) override
 	{
 		if (!bAllowMessageHandling)
 		{
@@ -118,7 +118,7 @@ public:
 		return RealMessageHandler->OnMouseDoubleClick(Window, Button);
 	}
 
-	virtual bool OnMouseDoubleClick(const TSharedPtr< FGenericWindow >& Window, const EMouseButtons::Type Button, const FVector2D CursorPos)
+	virtual bool OnMouseDoubleClick(const TSharedPtr< FGenericWindow >& Window, const EMouseButtons::Type Button, const FVector2D CursorPos) override
 	{
 		if (!bAllowMessageHandling)
 		{
@@ -138,7 +138,7 @@ public:
 		return RealMessageHandler->OnMouseWheel(Delta);
 	}
 
-	virtual bool OnMouseWheel(const float Delta, const FVector2D CursorPos)
+	virtual bool OnMouseWheel(const float Delta, const FVector2D CursorPos) override
 	{
 		if (!bAllowMessageHandling)
 		{
@@ -177,47 +177,8 @@ public:
 
 		return RealMessageHandler->OnCursorSet();
 	}
-
-	UE_DEPRECATED(5.1, "This version of OnControllerAnalog is deprecated, please use the version that takes an FPlatformUserId instead")
-	virtual bool OnControllerAnalog(FGamepadKeyNames::Type KeyName, int32 ControllerId, float AnalogValue) override
-	{
-		if (!bAllowMessageHandling)
-		{
-			return false;
-		}
-
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return RealMessageHandler->OnControllerAnalog(KeyName, ControllerId, AnalogValue);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	UE_DEPRECATED(5.1, "This version of OnControllerAnalog is deprecated, please use the version that takes an FPlatformUserId instead")
-	virtual bool OnControllerButtonPressed(FGamepadKeyNames::Type KeyName, int32 ControllerId, bool IsRepeat) override
-	{
-		if (!bAllowMessageHandling)
-		{
-			return false;
-		}
-
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return RealMessageHandler->OnControllerButtonPressed(KeyName, ControllerId, IsRepeat);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	UE_DEPRECATED(5.1, "This version of OnControllerAnalog is deprecated, please use the version that takes an FPlatformUserId instead")
-	virtual bool OnControllerButtonReleased(FGamepadKeyNames::Type KeyName, int32 ControllerId, bool IsRepeat) override
-	{
-		if (!bAllowMessageHandling)
-		{
-			return false;
-		}
-
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return RealMessageHandler->OnControllerButtonReleased(KeyName, ControllerId, IsRepeat);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
 	
-	virtual bool OnControllerAnalog(FGamepadKeyNames::Type KeyName, FPlatformUserId PlatformUserId, FInputDeviceId InputDeviceId, float AnalogValue)
+	virtual bool OnControllerAnalog(FGamepadKeyNames::Type KeyName, FPlatformUserId PlatformUserId, FInputDeviceId InputDeviceId, float AnalogValue) override
 	{
 		if (!bAllowMessageHandling)
 		{
@@ -227,7 +188,7 @@ public:
 		return RealMessageHandler->OnControllerAnalog(KeyName, PlatformUserId, InputDeviceId, AnalogValue);
 	}
 
-	virtual bool OnControllerButtonPressed(FGamepadKeyNames::Type KeyName, FPlatformUserId PlatformUserId, FInputDeviceId InputDeviceId, bool IsRepeat)
+	virtual bool OnControllerButtonPressed(FGamepadKeyNames::Type KeyName, FPlatformUserId PlatformUserId, FInputDeviceId InputDeviceId, bool IsRepeat) override
 	{
 		if (!bAllowMessageHandling)
 		{
@@ -237,7 +198,7 @@ public:
 		return RealMessageHandler->OnControllerButtonPressed(KeyName, PlatformUserId, InputDeviceId, IsRepeat);
 	}
 
-	virtual bool OnControllerButtonReleased(FGamepadKeyNames::Type KeyName, FPlatformUserId PlatformUserId, FInputDeviceId InputDeviceId, bool IsRepeat)
+	virtual bool OnControllerButtonReleased(FGamepadKeyNames::Type KeyName, FPlatformUserId PlatformUserId, FInputDeviceId InputDeviceId, bool IsRepeat) override
 	{
 		if (!bAllowMessageHandling)
 		{
@@ -519,7 +480,7 @@ class FPassThroughMessageHandlerFactory
 {
 public:
 
-	virtual ~FPassThroughMessageHandlerFactory()
+	virtual ~FPassThroughMessageHandlerFactory() override
 	{ }
 
 	virtual TSharedRef<FPassThroughMessageHandler> Create(
