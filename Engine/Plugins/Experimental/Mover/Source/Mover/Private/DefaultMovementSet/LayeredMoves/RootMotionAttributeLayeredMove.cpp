@@ -73,6 +73,7 @@ bool FLayeredMove_RootMotionAttribute::GenerateMove(const FMoverTickStartData& S
 				// NOTE this will only work for ticking modes that tick in time with the world tick, because it relies on the Mesh ticking at the same rate as the movement simulation. 
 				// For fixed-tick modes, the attribute would be better as an accumulator for the movement sim to consume, along with a time accumulation attribute.
 				LocalRootMotion = RootMotionAttribute->Value;
+				LocalRootMotion.SetScale3D(FVector::OneVector);	// sanitize any scaling factor
 				bDidAttrHaveRootMotion = true;
 			}
 		}

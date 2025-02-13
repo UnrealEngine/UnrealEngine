@@ -7,8 +7,8 @@
 #include "RootMotionAttributeLayeredMove.generated.h"
 
 /** 
- * Root Motion Attribute Move: handles root motion from a mesh's custom attribute. 
- * Currently only supports Independent ticking mode, and allows air control while jumping/falling.
+ * Root Motion Attribute Move: handles root motion from a mesh's custom attribute, ignoring scaling.
+ * Currently only supports Independent ticking mode, and allows controlled movement while jumping/falling or when a SkipAnimRootMotion tag is active.
  */
 USTRUCT(BlueprintType)
 struct MOVER_API FLayeredMove_RootMotionAttribute : public FLayeredMoveBase
