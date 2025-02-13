@@ -654,7 +654,7 @@ bool FInstancedStructDescriptorCache::IsSupportedType(const UScriptStruct* Struc
 
 TRefCountPtr<const FReplicationStateDescriptor> FInstancedStructDescriptorCache::FindDescriptor(FName StructPath)
 {
-	FScopeLock Lock(&Mutex);
+	UE::TScopeLock Lock(Mutex);
 	if (MaxCachedDescriptorCount > 0)
 	{
 		return DescriptorLruCache.FindAndTouchRef(StructPath);
@@ -735,7 +735,7 @@ TRefCountPtr<const FReplicationStateDescriptor> FInstancedStructDescriptorCache:
 	Descriptor = FReplicationStateDescriptorBuilder::CreateDescriptorForStruct(Struct, Params);
 
 	{
-		FScopeLock Lock(&Mutex);
+		UE::TScopeLock Lock(Mutex);
 		if (MaxCachedDescriptorCount > 0)
 		{
 			DescriptorLruCache.Add(StructPath, Descriptor);
