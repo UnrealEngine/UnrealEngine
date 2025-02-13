@@ -39,6 +39,10 @@ protected:
 
 	//~ Begin UObject
 	virtual void PostLoad() override;
+#if WITH_EDITOR
+	virtual bool CanEditChange(const FProperty* InProperty) const override;
+	virtual bool CanEditChange(const FEditPropertyChain& InPropertyChain) const;
+#endif
 	//~ End UObject
 
 private:
@@ -49,6 +53,6 @@ private:
 	UPROPERTY()
 	TObjectPtr<UAvaTransitionTree> TransitionTree;
 
-	UPROPERTY(VisibleAnywhere, Category="Transition Logic")
+	UPROPERTY(EditAnywhere, Category="Transition Logic")
 	FStateTreeReference StateTreeReference;
 };

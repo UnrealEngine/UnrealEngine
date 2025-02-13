@@ -44,6 +44,38 @@ void AAvaTransitionBehaviorActor::PostLoad()
 	ValidateTransitionTree();
 }
 
+#if WITH_EDITOR
+bool AAvaTransitionBehaviorActor::CanEditChange(const FProperty* InProperty) const
+{
+	return Super::CanEditChange(InProperty);
+}
+
+bool AAvaTransitionBehaviorActor::CanEditChange(const FEditPropertyChain& InPropertyChain) const
+{
+	if (!UObject::CanEditChange(InPropertyChain))
+	{
+		return false;
+	}
+
+	auto GetPropertyName =
+		[](TDoubleLinkedList<FProperty*>::TDoubleLinkedListNode* InChainNode)->FName
+		{
+			if (InChainNode && InChainNode->GetValue())
+			{
+				return InChainNode->GetValue()->GetFName();
+			}
+			return NAME_None;	
+		};
+
+	const FName MemberPropertyName = GetPropertyName(InPropertyChain.GetActiveMemberNode());
+	const FName ActivePropertyName = GetPropertyName(InPropertyChain.GetActiveNode());
+
+	// Disable change for StateTree in FStateTreeReference
+	return MemberPropertyName != GET_MEMBER_NAME_CHECKED(AAvaTransitionBehaviorActor, StateTreeReference)
+		|| ActivePropertyName != TEXT("StateTree");
+}
+#endif
+
 UAvaTransitionSubsystem* AAvaTransitionBehaviorActor::GetTransitionSubsystem() const
 {
 	UWorld* const World = GetWorld();
