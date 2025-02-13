@@ -179,8 +179,8 @@ private:
 	bool IsSingleNullSelected(bool bIncludeProcedural) const;
 	bool IsControlSelected(bool bIncludeProcedural) const;
 	bool IsControlOrNullSelected(bool bIncludeProcedural) const;
-	bool IsProceduralElementSelected() const;
-	bool IsNonProceduralElementSelected() const;
+	bool IsProceduralSelected() const;
+	bool IsNonProceduralSelected() const;
 	bool CanAddElement(const ERigElementType ElementType) const;
 	bool CanAddAnimationChannel() const;
 

@@ -936,6 +936,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
 	FString GetTopLevelComponentContent(int32 InTopLevelComponentIndex) const;
 
+	bool CanAddComponent(FRigElementKey InElementKey, const UScriptStruct* InComponentStruct, FString* OutFailureReason = nullptr) const;
+	bool CanAddComponent(FRigElementKey InElementKey, const FRigBaseComponent* InComponent, FString* OutFailureReason = nullptr) const;
+
 	static const FRigElementKey& GetTopLevelComponentElementKey();
 
 private:
@@ -2065,6 +2068,15 @@ public:
 	bool IsDisplayNameAvailable(const FRigElementKey& InParentElement, const FRigName& InPotentialNewDisplayName, FString* OutErrorMessage = nullptr) const;
 
 	/**
+	 * Returns true if a given component name is available.
+	 * @param InElementKey The element to check the component name for
+	 * @param InPotentialNewName The name to test for availability
+	 * @param OutErrorMessage An optional pointer to return a potential error message 
+	 * @return Returns true if the name is available.
+	 */
+	bool IsComponentNameAvailable(const FRigElementKey& InElementKey, const FRigName& InPotentialNewName, FString* OutErrorMessage = nullptr) const;
+
+	/**
 	 * Returns a valid new name for a to-be-added element.
 	 * @param InPotentialNewName The name to be sanitized and adjusted for availability
 	 * @param InType The type of the to-be-added element
@@ -2080,6 +2092,14 @@ public:
 	 * @return Returns the name to use for the to-be-added element.
 	 */
 	FRigName GetSafeNewDisplayName(const FRigElementKey& InParentElement, const FRigName& InPotentialNewDisplayName) const;
+
+	/**
+	 * Returns a valid new name for a to-be-added element.
+	 * @param InElementKey The element to check the component name for
+	 * @param InPotentialNewName The name to be sanitized and adjusted for availability
+	 * @return Returns the name to use for the to-be-added element.
+	 */
+	FRigName GetSafeNewComponentName(const FRigElementKey& InElementKey, const FRigName& InPotentialNewName) const;
 
 	/**
 	 * Returns the display label for an element to be used for the UI

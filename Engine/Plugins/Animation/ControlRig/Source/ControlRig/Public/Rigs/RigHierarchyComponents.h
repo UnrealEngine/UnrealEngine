@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "RigHierarchyDefines.h"
+#include "Textures/SlateIcon.h"
+#include "Styling/SlateColor.h"
 #include "RigHierarchyComponents.generated.h"
 
 #define DECLARE_RIG_COMPONENT_METHODS(ComponentType) \
@@ -33,6 +35,21 @@ static bool IsClassOf(const FRigBaseComponent* InComponent) \
 	return InComponent->GetScriptStruct()->IsChildOf(StaticStruct()); \
 }
 
+struct CONTROLRIG_API FRigComponentState
+{
+public:
+
+	bool IsValid() const;
+	const UScriptStruct* GetComponentStruct() const;
+
+private:
+
+	const UScriptStruct* ComponentStruct = nullptr;
+	TArray<uint8> Data;
+
+	friend struct FRigBaseComponent;
+};
+
 USTRUCT(BlueprintType)
 struct CONTROLRIG_API FRigBaseComponent
 {
@@ -60,13 +77,25 @@ public:
 		return *this;
 	}
 
+	// returns the default name to use when instantiating the component.
+	virtual FName GetDefaultComponentName() const;
+
+	// returns true if this component can be renamed
+	virtual bool CanBeRenamed() const { return true; }
+
 	// returns true if this component can only be added once
 	virtual bool IsSingleton() const { return false; }
 
 	// returns true if this component can be added to a given key.
 	// if you want to determine if a component can be added as a top level component
 	// you need to pass the URigHierarchy::GetTopLevelComponentElementKey() as InElementKey
-	virtual bool CanBeAddedTo(const FRigElementKey& InElementKey, const URigHierarchy* InHierarchy) const { return true; }
+	virtual bool CanBeAddedTo(const FRigElementKey& InElementKey, const URigHierarchy* InHierarchy, FString* OutFailureReason = nullptr) const { return true; }
+
+	// return the icon to use for this component in the UI
+	virtual const FSlateIcon& GetIconForUI() const;
+
+	// returns the color to use for this component in the UI
+	virtual FSlateColor GetColorForUI() const;
 	
 protected:
 
@@ -120,6 +149,9 @@ public:
 	bool Serialize(FArchive& Ar);
 	virtual void Save(FArchive& Ar);
 	virtual void Load(FArchive& Ar);
+
+	FRigComponentState GetState() const;
+	bool SetState(const FRigComponentState& InState);
 
 	FString GetContentAsText() const;
 

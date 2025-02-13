@@ -2,6 +2,8 @@
 
 #include "RigPhysicsSolverComponent.h"
 
+#include "Rigs/RigHierarchy.h"
+
 //======================================================================================================================
 void FRigPhysicsSolverComponent::Save(FArchive& Ar)
 {
@@ -16,11 +18,4 @@ void FRigPhysicsSolverComponent::Load(FArchive& Ar)
 	FRigBaseComponent::Load(Ar);
 	Ar << SolverSettings;
 	Ar << SimulationSpaceSettings;
-}
-
-//======================================================================================================================
-bool FRigPhysicsSolverComponent::CanBeAddedTo(
-	const FRigElementKey& InElementKey, const URigHierarchy* InHierarchy) const
-{
-	return InElementKey.IsTypeOf(ERigElementType::Bone);
 }

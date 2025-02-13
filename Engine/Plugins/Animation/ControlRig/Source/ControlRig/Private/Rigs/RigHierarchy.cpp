@@ -1727,6 +1727,10 @@ FRigBaseComponent* URigHierarchy::GetComponent(int32 InIndex)
 
 int32 URigHierarchy::NumComponents(FRigElementKey InElement) const
 {
+	if(InElement == GetTopLevelComponentElementKey())
+	{
+		return NumTopLevelComponents();
+	}
 	if(const FRigBaseElement* Element = Find(InElement))
 	{
 		return Element->NumComponents();
@@ -1743,6 +1747,10 @@ TArray<FRigComponentKey> URigHierarchy::GetAllComponentKeys() const
 
 TArray<FRigComponentKey> URigHierarchy::GetComponentKeys(FRigElementKey InElement) const
 {
+	if(InElement == GetTopLevelComponentElementKey())
+	{
+		return GetTopLevelComponentKeys();
+	}
 	if(const FRigBaseElement* Element = Find(InElement))
 	{
 		return Element->GetComponentKeys();
@@ -1813,18 +1821,14 @@ FString URigHierarchy::GetComponentContent(FRigElementKey InElement, int32 InCom
 	{
 		if(const FRigBaseComponent* Component = GetTopLevelComponent(InComponentIndex))
 		{
-			FString Content;
-			Component->GetScriptStruct()->ExportText(Content, Component, Component, nullptr, PPF_None, nullptr);
-			return Content;
+			return Component->GetContentAsText();
 		}
 	}
 	if(const FRigBaseElement* Element = Find(InElement))
 	{
 		if(const FRigBaseComponent* Component = Element->GetComponent(InComponentIndex))
 		{
-			FString Content;
-			Component->GetScriptStruct()->ExportText(Content, Component, Component, nullptr, PPF_None, nullptr);
-			return Content;
+			return Component->GetContentAsText();
 		}
 	}
 	return FString();
@@ -1864,6 +1868,103 @@ UScriptStruct* URigHierarchy::GetTopLevelComponentType(int32 InTopLevelComponent
 FString URigHierarchy::GetTopLevelComponentContent(int32 InTopLevelComponentIndex) const
 {
 	return GetComponentContent(GetTopLevelComponentElementKey(), InTopLevelComponentIndex);
+}
+
+bool URigHierarchy::CanAddComponent(FRigElementKey InElementKey, const UScriptStruct* InComponentStruct, FString* OutFailureReason) const
+{
+	check(InComponentStruct);
+
+	if(InElementKey != GetTopLevelComponentElementKey() && !InElementKey.IsValid())
+	{
+		if(OutFailureReason)
+		{
+			*OutFailureReason = FString::Printf(TEXT("InElementKey %s is not valid."), *InElementKey.ToString());
+		}
+		return false;
+	}
+
+	if(!InComponentStruct->IsChildOf(FRigBaseComponent::StaticStruct()))
+	{
+		if(OutFailureReason)
+		{
+			*OutFailureReason = FString::Printf(TEXT("The provided structure '%s' is not a component."), *InComponentStruct->GetName());
+		}
+		return false;
+	}
+
+	const FRigBaseElement* Element = Find(InElementKey);
+	if(Element == nullptr && InElementKey != GetTopLevelComponentElementKey())
+	{
+		if(OutFailureReason)
+		{
+			*OutFailureReason = FString::Printf(TEXT("The element %s cannot be found."), *InElementKey.ToString());
+		}
+		return false;
+	}
+
+	const FStructOnScope StructOnScope(InComponentStruct);
+	if(const FRigBaseComponent* StructMemory = reinterpret_cast<const FRigBaseComponent*>(StructOnScope.GetStructMemory()))
+	{
+		if(StructMemory->IsSingleton())
+		{
+			if(Element)
+			{
+				for(int32 Index = 0; Index < Element->NumComponents(); Index++)
+				{
+					if(const FRigBaseComponent* ExistingComponent = Element->GetComponent(Index))
+					{
+						if(ExistingComponent->GetScriptStruct() == InComponentStruct)
+						{
+							if(OutFailureReason)
+							{
+								*OutFailureReason = FString::Printf(TEXT("A component of type '%s' already exists on element '%s'."), *InComponentStruct->GetName(), *InElementKey.ToString());
+							}
+							return false;
+						}
+					}
+				}
+			}
+			else
+			{
+				for(int32 Index = 0; Index < NumTopLevelComponents(); Index++)
+				{
+					if(const FRigBaseComponent* ExistingComponent = GetTopLevelComponent(Index))
+					{
+						if(ExistingComponent->GetScriptStruct() == InComponentStruct)
+						{
+							if(OutFailureReason)
+							{
+								*OutFailureReason = FString::Printf(TEXT("A component of type '%s' already exists at the top level."), *InComponentStruct->GetName());
+							}
+							return false;
+						}
+					}
+				}
+			}
+		}
+		if(!StructMemory->CanBeAddedTo(InElementKey, this, OutFailureReason))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool URigHierarchy::CanAddComponent(FRigElementKey InElementKey, const FRigBaseComponent* InComponent, FString* OutFailureReason) const
+{
+	if(!CanAddComponent(InElementKey, InComponent->GetScriptStruct(), OutFailureReason))
+	{
+		return false;
+	}
+	if(InComponent->GetElementKey() == InElementKey)
+	{
+		if(OutFailureReason)
+		{
+			*OutFailureReason = TEXT("Component is already under target element.");
+		}
+		return false;
+	}
+	return true;
 }
 
 const FRigElementKey& URigHierarchy::GetTopLevelComponentElementKey()
@@ -2440,6 +2541,19 @@ bool URigHierarchy::IsDisplayNameAvailable(const FRigElementKey& InParentElement
 	return true;
 }
 
+bool URigHierarchy::IsComponentNameAvailable(const FRigElementKey& InElementKey, const FRigName& InPotentialNewName, FString* OutErrorMessage) const
+{
+	const int32 Count = NumComponents(InElementKey);
+	for(int32 Index = 0; Index < Count; Index++)
+	{
+		if(InPotentialNewName.GetFName() == GetComponentName(InElementKey, Index))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 FRigName URigHierarchy::GetSafeNewName(const FRigName& InPotentialNewName, ERigElementType InType, bool bAllowNameSpace) const
 {
 	FRigName SanitizedName = InPotentialNewName;
@@ -2566,6 +2680,29 @@ FRigName URigHierarchy::GetSafeNewDisplayName(const FRigElementKey& InParentElem
 	}));
 
 	return UniqueName;
+}
+
+FRigName URigHierarchy::GetSafeNewComponentName(const FRigElementKey& InElementKey, const FRigName& InPotentialNewName) const
+{
+	if(InPotentialNewName.IsNone())
+	{
+		return FRigName();
+	}
+
+	FRigName SanitizedName = InPotentialNewName;
+	SanitizeName(SanitizedName);
+
+	if (SanitizedName.Len() > GetMaxNameLength() - 4)
+	{
+		SanitizedName.SetName(SanitizedName.GetName().LeftChop(SanitizedName.Len() - (GetMaxNameLength() - 4)));
+	}
+
+	const FName UniqueName = FRigName(GetUniqueName(*SanitizedName.GetName(), [this, InElementKey](const FName& InName) -> bool
+	{
+		return IsComponentNameAvailable(InElementKey, InName);
+	}));
+
+	return FRigName(UniqueName);
 }
 
 FText URigHierarchy::GetDisplayNameForUI(const FRigBaseElement* InElement, bool bIncludeNameSpace) const
@@ -4350,6 +4487,8 @@ void URigHierarchy::Notify(ERigHierarchyNotification InNotifType, const FRigNoti
 		}
 		case ERigHierarchyNotification::ComponentAdded:
 		case ERigHierarchyNotification::ComponentRemoved:
+		case ERigHierarchyNotification::ComponentRenamed:
+		case ERigHierarchyNotification::ComponentReparented:
 		{
 			if (ensure(InComponent != nullptr))
 			{
@@ -4443,6 +4582,8 @@ void URigHierarchy::SendQueuedNotifications()
 			case ERigHierarchyNotification::ElementRemoved:
 			case ERigHierarchyNotification::ElementRenamed:
 			case ERigHierarchyNotification::ComponentRemoved:
+			case ERigHierarchyNotification::ComponentRenamed:
+			case ERigHierarchyNotification::ComponentReparented:
 			{
 				// we don't allow these to happen during the run of a VM
 				if(const URigHierarchyController* Controller = GetController())
@@ -6526,42 +6667,7 @@ FRigBaseComponent* URigHierarchy::MakeComponent(const UScriptStruct* InComponent
 		ComponentIndex = ElementComponents.Emplace(InComponentStruct);
 	}
 
-	FRigName SanitizedName = InName;
-	SanitizeName(SanitizedName, false);
-
-	FRigName UniqueName = SanitizedName;
-
-	TArray<FName> ExistingNames;
-	if(InElement)
-	{
-		ExistingNames.Reserve(InElement->NumComponents());
-		for(int32 ExistingComponentIndex = 0; ExistingComponentIndex < InElement->NumComponents(); ExistingComponentIndex++)
-		{
-			ExistingNames.Add(InElement->GetComponent(ExistingComponentIndex)->GetFName());
-		}
-	}
-	else
-	{
-		ExistingNames.Reserve(NumTopLevelComponents());
-		for(int32 ExistingComponentIndex = 0; ExistingComponentIndex < NumTopLevelComponents(); ExistingComponentIndex++)
-		{
-			ExistingNames.Add(GetTopLevelComponentName(ExistingComponentIndex));
-		}
-	}
-
-	int32 Suffix = 1;
-	while (ExistingNames.ContainsByPredicate([UniqueName](const FName& ExistingName) -> bool
-	{
-		return ExistingName == UniqueName.GetFName();
-	}))
-	{
-		FString BaseString = SanitizedName.GetName();
-		if (BaseString.Len() > GetMaxNameLength() - 4)
-		{
-			BaseString.LeftChopInline(BaseString.Len() - (GetMaxNameLength() - 4));
-		}
-		UniqueName.SetName(FString::Printf(TEXT("%s_%d"), *BaseString, ++Suffix));
-	}
+	const FRigName UniqueName = GetSafeNewComponentName(InElement ? InElement->GetKey() : GetTopLevelComponentElementKey(), InName);
 	
 	FRigBaseComponent* Component = ElementComponents[ComponentIndex].GetMutablePtr<FRigBaseComponent>();
 	Component->IndexInHierarchy = ComponentIndex;

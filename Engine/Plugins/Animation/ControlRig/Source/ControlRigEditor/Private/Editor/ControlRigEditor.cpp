@@ -63,6 +63,7 @@
 #include "Units/Hierarchy/RigUnit_GetControlTransform.h"
 #include "Units/Hierarchy/RigUnit_SetCurveValue.h"
 #include "Units/Hierarchy/RigUnit_AddBoneTransform.h"
+#include "Units/Hierarchy/RigUnit_Component.h"
 #include "EdGraph/NodeSpawners/RigVMEdGraphUnitNodeSpawner.h"
 #include "Graph/ControlRigGraphSchema.h"
 #include "ControlRigObjectVersion.h"
@@ -3892,8 +3893,8 @@ void FControlRigEditor::OnWrappedPropertyChangedChainEvent(URigVMDetailsViewWrap
 			InWrapperObject->GetContent(Content.GetStructMemory(), Content.GetStruct());
 
 			const FRigBaseComponent* WrappedComponent = reinterpret_cast<const FRigBaseComponent*>(Content.GetStructMemory());
-			FString TextContent = WrappedComponent->GetContentAsText();
-			(void)ControlRigBP->GetHierarchyController()->SetComponentContent(WrappedComponent->GetKey(), TextContent, true, true);
+			const FRigComponentState State = WrappedComponent->GetState();
+			(void)ControlRigBP->GetHierarchyController()->SetComponentState(WrappedComponent->GetKey(), State, true);
 		}
 	}
 }
@@ -4481,6 +4482,8 @@ void FControlRigEditor::OnHierarchyModified(ERigHierarchyNotification InNotif, U
 		}
 		case ERigHierarchyNotification::ComponentAdded:
 		case ERigHierarchyNotification::ComponentRemoved:
+		case ERigHierarchyNotification::ComponentRenamed:
+		case ERigHierarchyNotification::ComponentReparented:
 		{
 			OnHierarchyChanged();
 			break;
@@ -5021,288 +5024,329 @@ void FControlRigEditor::CreateRigHierarchyToGraphDragAndDropMenu() const
 
 					URigHierarchy* Hierarchy = ControlRigEditor->GetHierarchyBeingDebugged();
 					TArray<FRigElementKey> DraggedElements;
-					DraggedElements.Reserve(DragDropContext.DraggedHierarchyKeys.Num());
+					TArray<FRigComponentKey> DraggedComponents;
 					for(const FRigHierarchyKey& DraggedHierarchyKey : DragDropContext.DraggedHierarchyKeys)
 					{
 						if(DraggedHierarchyKey.IsElement())
 						{
 							DraggedElements.Add(DraggedHierarchyKey.GetElement());
 						}
+						if(DraggedHierarchyKey.IsComponent())
+						{
+							DraggedComponents.Add(DraggedHierarchyKey.GetComponent());
+						}
 					}
-
-					// todo: dropping components won't work for now.
-					
-					ControlRigEditor->FilterDraggedKeys(DraggedElements, true);
 					
 					UEdGraph* Graph = DragDropContext.Graph.Get();
 					const FVector2D& NodePosition = DragDropContext.NodePosition;
-					
-					// if multiple types are selected, we show Get Elements/Set Elements
-					bool bMultipleTypeSelected = false;
 
-					ERigElementType LastType = ERigElementType::None;
-			
-					if (DraggedElements.Num() > 0)
+					if(DraggedComponents.Num() > 0)
 					{
-						LastType = DraggedElements[0].Type;
+						const FText SectionText = FText::FromString(DragDropContext.GetSectionTitle());
+						FToolMenuSection& Section = InMenu->AddSection(NAME_None, SectionText);
+
+						FText GetterLabel = LOCTEXT("GetComponent","Get Component");
+						FText GetterTooltip = LOCTEXT("GetComponent_ToolTip", "Getter For Component");
+						FText SetterLabel = LOCTEXT("SetComponent","Set Component");
+						FText SetterTooltip = LOCTEXT("SetComponent_ToolTip", "Setter For Component");
+
+						FToolMenuEntry GetComponentsEntry = FToolMenuEntry::InitMenuEntry(
+							TEXT("GetComponents"),
+							GetterLabel,
+							GetterTooltip,
+							FSlateIcon(),
+							FUIAction(
+								FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeComponentGetterSetter, true, DraggedComponents, Graph, NodePosition),
+								FCanExecuteAction()
+							)
+						);
+						GetComponentsEntry.InsertPosition.Name = NAME_None;
+						GetComponentsEntry.InsertPosition.Position = EToolMenuInsertType::First;
+
+						Section.AddEntry(GetComponentsEntry);
+
+						FToolMenuEntry SetComponentsEntry = FToolMenuEntry::InitMenuEntry(
+							TEXT("SetComponents"),
+							SetterLabel,
+							SetterTooltip,
+							FSlateIcon(),
+							FUIAction(
+								FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeComponentGetterSetter, false, DraggedComponents, Graph, NodePosition),
+								FCanExecuteAction()
+							)
+						);
+						SetComponentsEntry.InsertPosition.Name = GetComponentsEntry.Name;
+						SetComponentsEntry.InsertPosition.Position = EToolMenuInsertType::After;	
+
+						Section.AddEntry(SetComponentsEntry);
 					}
-			
-					uint8 DraggedTypes = 0;
-					uint8 DraggedAnimationTypes = 2;
-					for (const FRigElementKey& DraggedKey : DraggedElements)
+
+					if(DraggedElements.Num() > 0)
 					{
-						if (DraggedKey.Type != LastType)
+						ControlRigEditor->FilterDraggedKeys(DraggedElements, true);
+					
+						// if multiple types are selected, we show Get Elements/Set Elements
+						bool bMultipleTypeSelected = false;
+
+						ERigElementType LastType = DraggedElements[0].Type;
+				
+						uint8 DraggedTypes = 0;
+						uint8 DraggedAnimationTypes = 2;
+						for (const FRigElementKey& DraggedKey : DraggedElements)
 						{
-							bMultipleTypeSelected = true;
-						}
-						else if(DraggedKey.Type == ERigElementType::Control)
-						{
-							if(const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(DraggedKey))
+							if (DraggedKey.Type != LastType)
 							{
-								const uint8 DraggedAnimationType = ControlElement->IsAnimationChannel() ? 1 : 0; 
-								if(DraggedAnimationTypes == 2)
+								bMultipleTypeSelected = true;
+							}
+							else if(DraggedKey.Type == ERigElementType::Control)
+							{
+								if(const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(DraggedKey))
 								{
-									DraggedAnimationTypes = DraggedAnimationType;
+									const uint8 DraggedAnimationType = ControlElement->IsAnimationChannel() ? 1 : 0; 
+									if(DraggedAnimationTypes == 2)
+									{
+										DraggedAnimationTypes = DraggedAnimationType;
+									}
+									else
+									{
+										if(DraggedAnimationTypes != DraggedAnimationType)
+										{
+											bMultipleTypeSelected = true;
+										}
+									}
+								}
+							}
+					
+							DraggedTypes = DraggedTypes | (uint8)DraggedKey.Type;
+						}
+						
+						const FText SectionText = FText::FromString(DragDropContext.GetSectionTitle());
+						FToolMenuSection& Section = InMenu->AddSection(NAME_None, SectionText);
+
+						FText GetterLabel = LOCTEXT("GetElement","Get Element");
+						FText GetterTooltip = LOCTEXT("GetElement_ToolTip", "Getter For Element");
+						FText SetterLabel = LOCTEXT("SetElement","Set Element");
+						FText SetterTooltip = LOCTEXT("SetElement_ToolTip", "Setter For Element");
+						// if multiple types are selected, we show Get Elements/Set Elements
+						if (bMultipleTypeSelected)
+						{
+							GetterLabel = LOCTEXT("GetElements","Get Elements");
+							GetterTooltip = LOCTEXT("GetElements_ToolTip", "Getter For Elements");
+							SetterLabel = LOCTEXT("SetElements","Set Elements");
+							SetterTooltip = LOCTEXT("SetElements_ToolTip", "Setter For Elements");
+						}
+						else
+						{
+							// otherwise, we show "Get Bone/NUll/Control"
+							if ((DraggedTypes & (uint8)ERigElementType::Bone) != 0)
+							{
+								GetterLabel = LOCTEXT("GetBone","Get Bone");
+								GetterTooltip = LOCTEXT("GetBone_ToolTip", "Getter For Bone");
+								SetterLabel = LOCTEXT("SetBone","Set Bone");
+								SetterTooltip = LOCTEXT("SetBone_ToolTip", "Setter For Bone");
+							}
+							else if ((DraggedTypes & (uint8)ERigElementType::Null) != 0)
+							{
+								GetterLabel = LOCTEXT("GetNull","Get Null");
+								GetterTooltip = LOCTEXT("GetNull_ToolTip", "Getter For Null");
+								SetterLabel = LOCTEXT("SetNull","Set Null");
+								SetterTooltip = LOCTEXT("SetNull_ToolTip", "Setter For Null");
+							}
+							else if ((DraggedTypes & (uint8)ERigElementType::Control) != 0)
+							{
+								if(DraggedAnimationTypes == 0)
+								{
+									GetterLabel = LOCTEXT("GetControl","Get Control");
+									GetterTooltip = LOCTEXT("GetControl_ToolTip", "Getter For Control");
+									SetterLabel = LOCTEXT("SetControl","Set Control");
+									SetterTooltip = LOCTEXT("SetControl_ToolTip", "Setter For Control");
 								}
 								else
 								{
-									if(DraggedAnimationTypes != DraggedAnimationType)
-									{
-										bMultipleTypeSelected = true;
-									}
+									GetterLabel = LOCTEXT("GetAnimationChannel","Get Animation Channel");
+									GetterTooltip = LOCTEXT("GetAnimationChannel_ToolTip", "Getter For Animation Channel");
+									SetterLabel = LOCTEXT("SetAnimationChannel","Set Animation Channel");
+									SetterTooltip = LOCTEXT("SetAnimationChannel_ToolTip", "Setter For Animation Channel");
 								}
 							}
-						}
-				
-						DraggedTypes = DraggedTypes | (uint8)DraggedKey.Type;
-					}
-					
-					const FText SectionText = FText::FromString(DragDropContext.GetSectionTitle());
-					FToolMenuSection& Section = InMenu->AddSection(NAME_None, SectionText);
-
-					FText GetterLabel = LOCTEXT("GetElement","Get Element");
-					FText GetterTooltip = LOCTEXT("GetElement_ToolTip", "Getter For Element");
-					FText SetterLabel = LOCTEXT("SetElement","Set Element");
-					FText SetterTooltip = LOCTEXT("SetElement_ToolTip", "Setter For Element");
-					// if multiple types are selected, we show Get Elements/Set Elements
-					if (bMultipleTypeSelected)
-					{
-						GetterLabel = LOCTEXT("GetElements","Get Elements");
-						GetterTooltip = LOCTEXT("GetElements_ToolTip", "Getter For Elements");
-						SetterLabel = LOCTEXT("SetElements","Set Elements");
-						SetterTooltip = LOCTEXT("SetElements_ToolTip", "Setter For Elements");
-					}
-					else
-					{
-						// otherwise, we show "Get Bone/NUll/Control"
-						if ((DraggedTypes & (uint8)ERigElementType::Bone) != 0)
-						{
-							GetterLabel = LOCTEXT("GetBone","Get Bone");
-							GetterTooltip = LOCTEXT("GetBone_ToolTip", "Getter For Bone");
-							SetterLabel = LOCTEXT("SetBone","Set Bone");
-							SetterTooltip = LOCTEXT("SetBone_ToolTip", "Setter For Bone");
-						}
-						else if ((DraggedTypes & (uint8)ERigElementType::Null) != 0)
-						{
-							GetterLabel = LOCTEXT("GetNull","Get Null");
-							GetterTooltip = LOCTEXT("GetNull_ToolTip", "Getter For Null");
-							SetterLabel = LOCTEXT("SetNull","Set Null");
-							SetterTooltip = LOCTEXT("SetNull_ToolTip", "Setter For Null");
-						}
-						else if ((DraggedTypes & (uint8)ERigElementType::Control) != 0)
-						{
-							if(DraggedAnimationTypes == 0)
+							else if ((DraggedTypes & (uint8)ERigElementType::Connector) != 0)
 							{
-								GetterLabel = LOCTEXT("GetControl","Get Control");
-								GetterTooltip = LOCTEXT("GetControl_ToolTip", "Getter For Control");
-								SetterLabel = LOCTEXT("SetControl","Set Control");
-								SetterTooltip = LOCTEXT("SetControl_ToolTip", "Setter For Control");
-							}
-							else
-							{
-								GetterLabel = LOCTEXT("GetAnimationChannel","Get Animation Channel");
-								GetterTooltip = LOCTEXT("GetAnimationChannel_ToolTip", "Getter For Animation Channel");
-								SetterLabel = LOCTEXT("SetAnimationChannel","Set Animation Channel");
-								SetterTooltip = LOCTEXT("SetAnimationChannel_ToolTip", "Setter For Animation Channel");
+								GetterLabel = LOCTEXT("GetConnector","Get Connector");
+								GetterTooltip = LOCTEXT("GetConnector_ToolTip", "Getter For Connector");
+								SetterLabel = LOCTEXT("SetConnector","Set Connector");
+								SetterTooltip = LOCTEXT("SetConnector_ToolTip", "Setter For Connector");
 							}
 						}
-						else if ((DraggedTypes & (uint8)ERigElementType::Connector) != 0)
+
+						FToolMenuEntry GetElementsEntry = FToolMenuEntry::InitMenuEntry(
+							TEXT("GetElements"),
+							GetterLabel,
+							GetterTooltip,
+							FSlateIcon(),
+							FUIAction(
+								FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Transform, true, DraggedElements, Graph, NodePosition),
+								FCanExecuteAction()
+							)
+						);
+						GetElementsEntry.InsertPosition.Name = NAME_None;
+						GetElementsEntry.InsertPosition.Position = EToolMenuInsertType::First;
+						
+
+						Section.AddEntry(GetElementsEntry);
+
+						FToolMenuEntry SetElementsEntry = FToolMenuEntry::InitMenuEntry(
+							TEXT("SetElements"),
+							SetterLabel,
+							SetterTooltip,
+							FSlateIcon(),
+							FUIAction(
+								FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Transform, false, DraggedElements, Graph, NodePosition),
+								FCanExecuteAction()
+							)
+						);
+						SetElementsEntry.InsertPosition.Name = GetElementsEntry.Name;
+						SetElementsEntry.InsertPosition.Position = EToolMenuInsertType::After;	
+
+						Section.AddEntry(SetElementsEntry);
+
+						if (((DraggedTypes & (uint8)ERigElementType::Bone) != 0) ||
+							((DraggedTypes & (uint8)ERigElementType::Control) != 0) ||
+							((DraggedTypes & (uint8)ERigElementType::Null) != 0) ||
+							((DraggedTypes & (uint8)ERigElementType::Connector) != 0))
 						{
-							GetterLabel = LOCTEXT("GetConnector","Get Connector");
-							GetterTooltip = LOCTEXT("GetConnector_ToolTip", "Getter For Connector");
-							SetterLabel = LOCTEXT("SetConnector","Set Connector");
-							SetterTooltip = LOCTEXT("SetConnector_ToolTip", "Setter For Connector");
-						}
-					}
+							FToolMenuEntry& RotationTranslationSeparator = Section.AddSeparator(TEXT("RotationTranslationSeparator"));
+							RotationTranslationSeparator.InsertPosition.Name = SetElementsEntry.Name;
+							RotationTranslationSeparator.InsertPosition.Position = EToolMenuInsertType::After;
 
-					FToolMenuEntry GetElementsEntry = FToolMenuEntry::InitMenuEntry(
-						TEXT("GetElements"),
-						GetterLabel,
-						GetterTooltip,
-						FSlateIcon(),
-						FUIAction(
-							FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Transform, true, DraggedElements, Graph, NodePosition),
-							FCanExecuteAction()
-						)
-					);
-					GetElementsEntry.InsertPosition.Name = NAME_None;
-					GetElementsEntry.InsertPosition.Position = EToolMenuInsertType::First;
-					
-
-					Section.AddEntry(GetElementsEntry);
-
-					FToolMenuEntry SetElementsEntry = FToolMenuEntry::InitMenuEntry(
-						TEXT("SetElements"),
-						SetterLabel,
-						SetterTooltip,
-						FSlateIcon(),
-						FUIAction(
-							FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Transform, false, DraggedElements, Graph, NodePosition),
-							FCanExecuteAction()
-						)
-					);
-					SetElementsEntry.InsertPosition.Name = GetElementsEntry.Name;
-					SetElementsEntry.InsertPosition.Position = EToolMenuInsertType::After;	
-
-					Section.AddEntry(SetElementsEntry);
-
-					if (((DraggedTypes & (uint8)ERigElementType::Bone) != 0) ||
-						((DraggedTypes & (uint8)ERigElementType::Control) != 0) ||
-						((DraggedTypes & (uint8)ERigElementType::Null) != 0) ||
-						((DraggedTypes & (uint8)ERigElementType::Connector) != 0))
-					{
-						FToolMenuEntry& RotationTranslationSeparator = Section.AddSeparator(TEXT("RotationTranslationSeparator"));
-						RotationTranslationSeparator.InsertPosition.Name = SetElementsEntry.Name;
-						RotationTranslationSeparator.InsertPosition.Position = EToolMenuInsertType::After;
-
-						FToolMenuEntry SetRotationEntry = FToolMenuEntry::InitMenuEntry(
-							TEXT("SetRotation"),
-							LOCTEXT("SetRotation","Set Rotation"),
-							LOCTEXT("SetRotation_ToolTip","Setter for Rotation"),
-							FSlateIcon(),
-							FUIAction(
-								FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Rotation, false, DraggedElements, Graph, NodePosition),
-								FCanExecuteAction()
-							)
-						);
-						
-						SetRotationEntry.InsertPosition.Name = RotationTranslationSeparator.Name;
-						SetRotationEntry.InsertPosition.Position = EToolMenuInsertType::After;		
-						Section.AddEntry(SetRotationEntry);
-
-						FToolMenuEntry SetTranslationEntry = FToolMenuEntry::InitMenuEntry(
-							TEXT("SetTranslation"),
-							LOCTEXT("SetTranslation","Set Translation"),
-							LOCTEXT("SetTranslation_ToolTip","Setter for Translation"),
-							FSlateIcon(),
-							FUIAction(
-								FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Translation, false, DraggedElements, Graph, NodePosition),
-								FCanExecuteAction()
-							)
-						);
-
-						SetTranslationEntry.InsertPosition.Name = SetRotationEntry.Name;
-						SetTranslationEntry.InsertPosition.Position = EToolMenuInsertType::After;		
-						Section.AddEntry(SetTranslationEntry);
-
-						FToolMenuEntry AddOffsetEntry = FToolMenuEntry::InitMenuEntry(
-							TEXT("AddOffset"),
-							LOCTEXT("AddOffset","Add Offset"),
-							LOCTEXT("AddOffset_ToolTip","Setter for Offset"),
-							FSlateIcon(),
-							FUIAction(
-								FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Offset, false, DraggedElements, Graph, NodePosition),
-								FCanExecuteAction()
-							)
-						);
-						
-						AddOffsetEntry.InsertPosition.Name = SetTranslationEntry.Name;
-						AddOffsetEntry.InsertPosition.Position = EToolMenuInsertType::After;						
-						Section.AddEntry(AddOffsetEntry);
-
-						FToolMenuEntry& RelativeTransformSeparator = Section.AddSeparator(TEXT("RelativeTransformSeparator"));
-						RelativeTransformSeparator.InsertPosition.Name = AddOffsetEntry.Name;
-						RelativeTransformSeparator.InsertPosition.Position = EToolMenuInsertType::After;
-						
-						FToolMenuEntry GetRelativeTransformEntry = FToolMenuEntry::InitMenuEntry(
-							TEXT("GetRelativeTransformEntry"),
-							LOCTEXT("GetRelativeTransform", "Get Relative Transform"),
-							LOCTEXT("GetRelativeTransform_ToolTip", "Getter for Relative Transform"),
-							FSlateIcon(),
-							FUIAction(
-								FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Relative, true, DraggedElements, Graph, NodePosition),
-								FCanExecuteAction()
-							)
-						);
-						
-						GetRelativeTransformEntry.InsertPosition.Name = RelativeTransformSeparator.Name;
-						GetRelativeTransformEntry.InsertPosition.Position = EToolMenuInsertType::After;	
-						Section.AddEntry(GetRelativeTransformEntry);
-						
-						FToolMenuEntry SetRelativeTransformEntry = FToolMenuEntry::InitMenuEntry(
-							TEXT("SetRelativeTransformEntry"),
-							LOCTEXT("SetRelativeTransform", "Set Relative Transform"),
-							LOCTEXT("SetRelativeTransform_ToolTip", "Setter for Relative Transform"),
-							FSlateIcon(),
-							FUIAction(
-								FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Relative, false, DraggedElements, Graph, NodePosition),
-								FCanExecuteAction()
-							)
-						);
-						SetRelativeTransformEntry.InsertPosition.Name = GetRelativeTransformEntry.Name;
-						SetRelativeTransformEntry.InsertPosition.Position = EToolMenuInsertType::After;		
-						Section.AddEntry(SetRelativeTransformEntry);
-					}
-
-					if (DraggedElements.Num() > 0 && Hierarchy != nullptr)
-					{
-						FToolMenuEntry& ItemArraySeparator = Section.AddSeparator(TEXT("ItemArraySeparator"));
-						ItemArraySeparator.InsertPosition.Name = TEXT("SetRelativeTransformEntry"),
-						ItemArraySeparator.InsertPosition.Position = EToolMenuInsertType::After;
-						
-						FToolMenuEntry CreateItemArrayEntry = FToolMenuEntry::InitMenuEntry(
-							TEXT("CreateItemArray"),
-							LOCTEXT("CreateItemArray", "Create Item Array"),
-							LOCTEXT("CreateItemArray_ToolTip", "Creates an item array from the selected elements in the hierarchy"),
-							FSlateIcon(),
-							FUIAction(
-								FExecuteAction::CreateLambda([ControlRigEditor, DraggedElements, NodePosition]()
-									{
-										if (URigVMController* Controller = ControlRigEditor->GetFocusedController())
-										{
-											Controller->OpenUndoBracket(TEXT("Create Item Array From Selection"));
-
-											if (URigVMNode* ItemsNode = Controller->AddUnitNode(FRigUnit_ItemArray::StaticStruct(), TEXT("Execute"), NodePosition))
-											{
-												if (URigVMPin* ItemsPin = ItemsNode->FindPin(TEXT("Items")))
-												{
-													Controller->SetArrayPinSize(ItemsPin->GetPinPath(), DraggedElements.Num());
-
-													TArray<URigVMPin*> ItemPins = ItemsPin->GetSubPins();
-													ensure(ItemPins.Num() == DraggedElements.Num());
-
-													for (int32 ItemIndex = 0; ItemIndex < DraggedElements.Num(); ItemIndex++)
-													{
-														FString DefaultValue;
-														FRigElementKey::StaticStruct()->ExportText(DefaultValue, &DraggedElements[ItemIndex], nullptr, nullptr, PPF_None, nullptr);
-														Controller->SetPinDefaultValue(ItemPins[ItemIndex]->GetPinPath(), DefaultValue, true, true, false, true);
-														Controller->SetPinExpansion(ItemPins[ItemIndex]->GetPinPath(), true, true, true);
-													}
-
-													Controller->SetPinExpansion(ItemsPin->GetPinPath(), true, true, true);
-												}
-											}
-
-											Controller->CloseUndoBracket();
-										}
-									}
+							FToolMenuEntry SetRotationEntry = FToolMenuEntry::InitMenuEntry(
+								TEXT("SetRotation"),
+								LOCTEXT("SetRotation","Set Rotation"),
+								LOCTEXT("SetRotation_ToolTip","Setter for Rotation"),
+								FSlateIcon(),
+								FUIAction(
+									FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Rotation, false, DraggedElements, Graph, NodePosition),
+									FCanExecuteAction()
 								)
-							)
-						);
-						
-						CreateItemArrayEntry.InsertPosition.Name = ItemArraySeparator.Name,
-						CreateItemArrayEntry.InsertPosition.Position = EToolMenuInsertType::After;
-						Section.AddEntry(CreateItemArrayEntry);
+							);
+							
+							SetRotationEntry.InsertPosition.Name = RotationTranslationSeparator.Name;
+							SetRotationEntry.InsertPosition.Position = EToolMenuInsertType::After;		
+							Section.AddEntry(SetRotationEntry);
+
+							FToolMenuEntry SetTranslationEntry = FToolMenuEntry::InitMenuEntry(
+								TEXT("SetTranslation"),
+								LOCTEXT("SetTranslation","Set Translation"),
+								LOCTEXT("SetTranslation_ToolTip","Setter for Translation"),
+								FSlateIcon(),
+								FUIAction(
+									FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Translation, false, DraggedElements, Graph, NodePosition),
+									FCanExecuteAction()
+								)
+							);
+
+							SetTranslationEntry.InsertPosition.Name = SetRotationEntry.Name;
+							SetTranslationEntry.InsertPosition.Position = EToolMenuInsertType::After;		
+							Section.AddEntry(SetTranslationEntry);
+
+							FToolMenuEntry AddOffsetEntry = FToolMenuEntry::InitMenuEntry(
+								TEXT("AddOffset"),
+								LOCTEXT("AddOffset","Add Offset"),
+								LOCTEXT("AddOffset_ToolTip","Setter for Offset"),
+								FSlateIcon(),
+								FUIAction(
+									FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Offset, false, DraggedElements, Graph, NodePosition),
+									FCanExecuteAction()
+								)
+							);
+							
+							AddOffsetEntry.InsertPosition.Name = SetTranslationEntry.Name;
+							AddOffsetEntry.InsertPosition.Position = EToolMenuInsertType::After;						
+							Section.AddEntry(AddOffsetEntry);
+
+							FToolMenuEntry& RelativeTransformSeparator = Section.AddSeparator(TEXT("RelativeTransformSeparator"));
+							RelativeTransformSeparator.InsertPosition.Name = AddOffsetEntry.Name;
+							RelativeTransformSeparator.InsertPosition.Position = EToolMenuInsertType::After;
+							
+							FToolMenuEntry GetRelativeTransformEntry = FToolMenuEntry::InitMenuEntry(
+								TEXT("GetRelativeTransformEntry"),
+								LOCTEXT("GetRelativeTransform", "Get Relative Transform"),
+								LOCTEXT("GetRelativeTransform_ToolTip", "Getter for Relative Transform"),
+								FSlateIcon(),
+								FUIAction(
+									FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Relative, true, DraggedElements, Graph, NodePosition),
+									FCanExecuteAction()
+								)
+							);
+							
+							GetRelativeTransformEntry.InsertPosition.Name = RelativeTransformSeparator.Name;
+							GetRelativeTransformEntry.InsertPosition.Position = EToolMenuInsertType::After;	
+							Section.AddEntry(GetRelativeTransformEntry);
+							
+							FToolMenuEntry SetRelativeTransformEntry = FToolMenuEntry::InitMenuEntry(
+								TEXT("SetRelativeTransformEntry"),
+								LOCTEXT("SetRelativeTransform", "Set Relative Transform"),
+								LOCTEXT("SetRelativeTransform_ToolTip", "Setter for Relative Transform"),
+								FSlateIcon(),
+								FUIAction(
+									FExecuteAction::CreateSP(ControlRigEditor, &FControlRigEditor::HandleMakeElementGetterSetter, ERigElementGetterSetterType_Relative, false, DraggedElements, Graph, NodePosition),
+									FCanExecuteAction()
+								)
+							);
+							SetRelativeTransformEntry.InsertPosition.Name = GetRelativeTransformEntry.Name;
+							SetRelativeTransformEntry.InsertPosition.Position = EToolMenuInsertType::After;		
+							Section.AddEntry(SetRelativeTransformEntry);
+						}
+
+						if (Hierarchy != nullptr)
+						{
+							FToolMenuEntry& ItemArraySeparator = Section.AddSeparator(TEXT("ItemArraySeparator"));
+							ItemArraySeparator.InsertPosition.Name = TEXT("SetRelativeTransformEntry"),
+							ItemArraySeparator.InsertPosition.Position = EToolMenuInsertType::After;
+							
+							FToolMenuEntry CreateItemArrayEntry = FToolMenuEntry::InitMenuEntry(
+								TEXT("CreateItemArray"),
+								LOCTEXT("CreateItemArray", "Create Item Array"),
+								LOCTEXT("CreateItemArray_ToolTip", "Creates an item array from the selected elements in the hierarchy"),
+								FSlateIcon(),
+								FUIAction(
+									FExecuteAction::CreateLambda([ControlRigEditor, DraggedElements, NodePosition]()
+										{
+											if (URigVMController* Controller = ControlRigEditor->GetFocusedController())
+											{
+												Controller->OpenUndoBracket(TEXT("Create Item Array From Selection"));
+
+												if (URigVMNode* ItemsNode = Controller->AddUnitNode(FRigUnit_ItemArray::StaticStruct(), TEXT("Execute"), NodePosition))
+												{
+													if (URigVMPin* ItemsPin = ItemsNode->FindPin(TEXT("Items")))
+													{
+														Controller->SetArrayPinSize(ItemsPin->GetPinPath(), DraggedElements.Num());
+
+														TArray<URigVMPin*> ItemPins = ItemsPin->GetSubPins();
+														ensure(ItemPins.Num() == DraggedElements.Num());
+
+														for (int32 ItemIndex = 0; ItemIndex < DraggedElements.Num(); ItemIndex++)
+														{
+															FString DefaultValue;
+															FRigElementKey::StaticStruct()->ExportText(DefaultValue, &DraggedElements[ItemIndex], nullptr, nullptr, PPF_None, nullptr);
+															Controller->SetPinDefaultValue(ItemPins[ItemIndex]->GetPinPath(), DefaultValue, true, true, false, true);
+															Controller->SetPinExpansion(ItemPins[ItemIndex]->GetPinPath(), true, true, true);
+														}
+
+														Controller->SetPinExpansion(ItemsPin->GetPinPath(), true, true, true);
+													}
+												}
+
+												Controller->CloseUndoBracket();
+											}
+										}
+									)
+								)
+							);
+							
+							CreateItemArrayEntry.InsertPosition.Name = ItemArraySeparator.Name,
+							CreateItemArrayEntry.InsertPosition.Position = EToolMenuInsertType::After;
+							Section.AddEntry(CreateItemArrayEntry);
+						}
 					}
 				}
 			})
@@ -5856,6 +5900,109 @@ void FControlRigEditor::HandleMakeElementGetterSetter(ERigElementGetterSetterTyp
 			NewNodeNames.Add(NewNode.Name);
 		}
 		GetFocusedController()->SetNodeSelection(NewNodeNames);
+		GetFocusedController()->CloseUndoBracket();
+	}
+	else
+	{
+		GetFocusedController()->CancelUndoBracket();
+	}
+}
+
+void FControlRigEditor::HandleMakeComponentGetterSetter(bool bIsGetter, TArray<FRigComponentKey> Keys, UEdGraph* Graph, FVector2D NodePosition)
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+
+	if (Keys.Num() == 0)
+	{
+		return;
+	}
+
+	URigHierarchy* Hierarchy = GetHierarchyBeingDebugged();
+	if (Hierarchy == nullptr)
+	{
+		return;
+	}
+	if (GetFocusedController() == nullptr)
+	{
+		return;
+	}
+
+	GetFocusedController()->OpenUndoBracket(TEXT("Adding Nodes from Hierarchy"));
+
+	static const FRigVMDispatchFactory* GetComponentFactory = FRigVMRegistry_RWLock::Get().FindDispatchFactory(FRigDispatch_GetComponentContent().GetFactoryName());
+	static const FRigVMDispatchFactory* SetComponentFactory = FRigVMRegistry_RWLock::Get().FindDispatchFactory(FRigDispatch_SetComponentContent().GetFactoryName());
+	static const FRigVMDispatchFactory* GetTopLevelComponentFactory = FRigVMRegistry_RWLock::Get().FindDispatchFactory(FRigDispatch_GetTopLevelComponentContent().GetFactoryName());
+	static const FRigVMDispatchFactory* SetTopLevelComponentFactory = FRigVMRegistry_RWLock::Get().FindDispatchFactory(FRigDispatch_SetTopLevelComponentContent().GetFactoryName());
+
+	TArray<FName> NewNodes;
+
+	for (int32 Index = 0; Index < Keys.Num(); Index++)
+	{
+		const FRigComponentKey& Key = Keys[Index];
+		const FRigBaseComponent* Component = Hierarchy->FindComponent(Key);
+		if(Component == nullptr)
+		{
+			continue;
+		}
+
+		const TRigVMTypeIndex ComponentTypeIndex = FRigVMRegistry_RWLock::Get().GetTypeIndex(Component->GetScriptStruct());
+		if(ComponentTypeIndex == INDEX_NONE)
+		{
+			continue;
+		}
+
+		const FRigVMDispatchFactory* Factory = nullptr;
+		if(Key.IsTopLevel())
+		{
+			Factory = bIsGetter ? GetTopLevelComponentFactory : SetTopLevelComponentFactory;
+		}
+		else
+		{
+			Factory = bIsGetter ? GetComponentFactory : SetComponentFactory;
+		}
+
+		check(Factory);
+
+		FVector2D NodePositionIncrement(0.f, 120.f);
+		if (!bIsGetter)
+		{
+			NodePositionIncrement = FVector2D(380.f, 0.f);
+		}
+
+		if (URigVMTemplateNode* ModelNode = GetFocusedController()->AddTemplateNode(Factory->GetTemplateNotation(), NodePosition, FString(), true, true))
+		{
+			if(URigVMPin* ComponentPin = ModelNode->FindPin(FRigDispatch_ComponentBase::ComponentArgName.ToString()))
+			{
+				GetFocusedController()->ResolveWildCardPin(ComponentPin, ComponentTypeIndex, true, true);
+				if(!bIsGetter)
+				{
+					GetFocusedController()->SetPinDefaultValue(ComponentPin->GetPinPath(), Component->GetContentAsText(), true, true, false, true);
+				}
+			}
+
+			if(const URigVMPin* NamePin = ModelNode->FindPin(FRigDispatch_ComponentBase::NameArgName.ToString()))
+			{
+				GetFocusedController()->SetPinDefaultValue(NamePin->GetPinPath(), Component->GetName(), true, true, false, true);
+			}
+
+			if(const URigVMPin* KeyPin = ModelNode->FindPin(FRigDispatch_ComponentBase::KeyArgName.ToString()))
+			{
+				FString DefaultValue;
+				FRigComponentKey::StaticStruct()->ExportText(DefaultValue, &Key, nullptr, nullptr, PPF_None, nullptr);
+				GetFocusedController()->SetPinDefaultValue(KeyPin->GetPinPath(), DefaultValue, true, true, false, true);
+			}
+
+			URigVMEdGraphUnitNodeSpawner::HookupMutableNode(ModelNode, GetControlRigBlueprint());
+
+			NewNodes.Add(ModelNode->GetFName());
+		}
+
+		NodePosition += NodePositionIncrement;
+	}
+
+	if (NewNodes.Num() > 0)
+	{
+		GetFocusedController()->SetNodeSelection(NewNodes);
 		GetFocusedController()->CloseUndoBracket();
 	}
 	else

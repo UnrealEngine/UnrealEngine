@@ -22,3 +22,16 @@ void FRigPhysicsComponent::Load(FArchive& Ar)
 	Ar << Joint;
 }
 
+//======================================================================================================================
+bool FRigPhysicsComponent::CanBeAddedTo(const FRigElementKey& InElementKey, const URigHierarchy* InHierarchy, FString* OutFailureReason) const
+{
+	if(InElementKey.Type != ERigElementType::Bone)
+	{
+		if(OutFailureReason)
+		{
+			*OutFailureReason = TEXT("Physics components can only be added to bones.");
+		}
+		return false;
+	}
+	return true;
+}

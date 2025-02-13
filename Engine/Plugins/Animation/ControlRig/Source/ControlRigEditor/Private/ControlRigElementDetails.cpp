@@ -6740,7 +6740,10 @@ void FRigBaseComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 			
 			for(TSharedRef<IPropertyHandle>& Property : Properties)
 			{
-				DetailBuilder.EditDefaultProperty(Property)->IsEnabled(false);
+				if(IDetailPropertyRow* Row = DetailBuilder.EditDefaultProperty(Property))
+				{
+					Row->IsEnabled(false);
+				}
 			}
 		}
 	}

@@ -943,12 +943,6 @@ FRigComponentKey URigHierarchyController::AddComponent(UScriptStruct* InComponen
 		return FRigComponentKey();
 	}
 
-	if(InName.IsNone())
-	{
-		ReportError(TEXT("The passed name is None."));
-		return FRigComponentKey();
-	}
-
 	URigHierarchy* Hierarchy = GetHierarchy();
 	check(Hierarchy);
 
@@ -963,45 +957,11 @@ FRigComponentKey URigHierarchyController::AddComponent(UScriptStruct* InComponen
 		}
 	}
 
-	const FStructOnScope StructOnScope(InComponentStruct);
-	if(const FRigBaseComponent* StructMemory = reinterpret_cast<const FRigBaseComponent*>(StructOnScope.GetStructMemory()))
+	FString FailureReason;
+	if(!Hierarchy->CanAddComponent(InElement, InComponentStruct, &FailureReason))
 	{
-		if(StructMemory->IsSingleton())
-		{
-			if(Element)
-			{
-				for(int32 Index = 0; Index < Element->NumComponents(); Index++)
-				{
-					if(const FRigBaseComponent* ExistingComponent = Element->GetComponent(Index))
-					{
-						if(ExistingComponent->GetScriptStruct() == InComponentStruct)
-						{
-							ReportErrorf(TEXT("A component of type '%s' already exists on element '%s'."), *InComponentStruct->GetName(), *InElement.ToString());
-							return FRigComponentKey();
-						}
-					}
-				}
-			}
-			else
-			{
-				for(int32 Index = 0; Index < Hierarchy->NumTopLevelComponents(); Index++)
-				{
-					if(const FRigBaseComponent* ExistingComponent = Hierarchy->GetTopLevelComponent(Index))
-					{
-						if(ExistingComponent->GetScriptStruct() == InComponentStruct)
-						{
-							ReportErrorf(TEXT("A component of type '%s' already exists at the top level."), *InComponentStruct->GetName());
-							return FRigComponentKey();
-						}
-					}
-				}
-			}
-		}
-		if(!StructMemory->CanBeAddedTo(InElement, Hierarchy))
-		{
-			ReportErrorf(TEXT("The component of type '%s' cannot be added to element '%s'."), *InComponentStruct->GetName(), *InElement.ToString());
-			return FRigComponentKey();
-		}
+		ReportError(FailureReason);
+		return FRigComponentKey();
 	}
 
 #if WITH_EDITOR
@@ -1012,6 +972,16 @@ FRigComponentKey URigHierarchyController::AddComponent(UScriptStruct* InComponen
 		Hierarchy->Modify();
 	}
 #endif
+
+	if(InName.IsNone())
+	{
+		const FStructOnScope StructOnScope(InComponentStruct);
+		if(const FRigBaseComponent* StructMemory = reinterpret_cast<const FRigBaseComponent*>(StructOnScope.GetStructMemory()))
+		{
+			InName = StructMemory->GetDefaultComponentName();
+			check(!InName.IsNone());
+		}
+	}
 
 	FRigBaseComponent* NewComponent = Hierarchy->MakeComponent(InComponentStruct, InName, Element);
 	NewComponent->CreatedAtInstructionIndex = CurrentInstructionIndex;
@@ -1100,6 +1070,121 @@ bool URigHierarchyController::RemoveComponent(FRigComponentKey InComponent, bool
 	return true;
 }
 
+FRigComponentKey URigHierarchyController::RenameComponent(FRigComponentKey InComponent, FName InName, bool bSetupUndo, bool bPrintPythonCommand,
+	bool bClearSelection)
+{
+	if(!IsValid())
+	{
+		return FRigComponentKey();
+	}
+
+	URigHierarchy* Hierarchy = GetHierarchy();
+
+	FRigBaseComponent* Component = Hierarchy->FindComponent(InComponent);
+	if(Component == nullptr)
+	{
+		ReportWarningf(TEXT("Cannot Rename Component: '%s' not found."), *InComponent.ToString());
+		return FRigComponentKey();
+	}
+
+#if WITH_EDITOR
+	TSharedPtr<FScopedTransaction> TransactionPtr;
+	if(bSetupUndo)
+	{
+		TransactionPtr = MakeShared<FScopedTransaction>(NSLOCTEXT("RigHierarchyController", "Rename Component", "Rename Component"));
+		Hierarchy->Modify();
+	}
+#endif
+
+	const bool bRenamed = RenameComponent(Component, InName, bClearSelection);
+
+#if WITH_EDITOR
+	if(!bRenamed && TransactionPtr.IsValid())
+	{
+		TransactionPtr->Cancel();
+	}
+	TransactionPtr.Reset();
+
+	if (bRenamed && bClearSelection)
+	{
+		ClearSelection();
+	}
+
+	if (bRenamed && bPrintPythonCommand && !bSuspendPythonPrinting)
+	{
+		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
+		if (Blueprint)
+		{
+			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(), 
+				FString::Printf(TEXT("hierarchy_controller.rename_component(%s, '%s')"),
+				*InComponent.ToPythonString(),
+				*InName.ToString()));
+		}
+	}
+#endif
+
+	return bRenamed ? Component->GetKey() : FRigComponentKey();
+}
+
+FRigComponentKey URigHierarchyController::ReparentComponent(FRigComponentKey InComponentKey, FRigElementKey InParentElementKey, bool bSetupUndo,
+	bool bPrintPythonCommand, bool bClearSelection)
+{
+	if(!IsValid())
+	{
+		return FRigComponentKey();
+	}
+
+	URigHierarchy* Hierarchy = GetHierarchy();
+
+	FRigBaseComponent* Component = Hierarchy->FindComponent(InComponentKey);
+	if(Component == nullptr)
+	{
+		ReportWarningf(TEXT("Cannot Reparent Component: '%s' not found."), *InComponentKey.ToString());
+		return FRigComponentKey();
+	}
+
+	// it's ok if this is nullptr
+	FRigBaseElement* ParentElement = Hierarchy->Find(InParentElementKey);
+
+#if WITH_EDITOR
+	TSharedPtr<FScopedTransaction> TransactionPtr;
+	if(bSetupUndo)
+	{
+		TransactionPtr = MakeShared<FScopedTransaction>(NSLOCTEXT("RigHierarchyController", "Reparent Component", "Reparent Component"));
+		Hierarchy->Modify();
+	}
+#endif
+
+	const bool bReparented = ReparentComponent(Component, ParentElement, bClearSelection);
+
+#if WITH_EDITOR
+	if(!bReparented && TransactionPtr.IsValid())
+	{
+		TransactionPtr->Cancel();
+	}
+	TransactionPtr.Reset();
+
+	if (bReparented && bClearSelection)
+	{
+		ClearSelection();
+	}
+
+	if (bReparented && bPrintPythonCommand && !bSuspendPythonPrinting)
+	{
+		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
+		if (Blueprint)
+		{
+			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(), 
+				FString::Printf(TEXT("hierarchy_controller.reparent_component(%s, '%s')"),
+				*InComponentKey.ToPythonString(),
+				*InParentElementKey.ToPythonString()));
+		}
+	}
+#endif
+
+	return bReparented ? Component->GetKey() : FRigComponentKey();
+}
+
 bool URigHierarchyController::SetComponentContent(FRigComponentKey InComponent, const FString& InContent, bool bSetupUndo, bool bPrintPythonCommand)
 {
 	if(!IsValid())
@@ -1164,6 +1249,69 @@ bool URigHierarchyController::SetComponentContent(FRigComponentKey InComponent, 
 				FString::Printf(TEXT("hierarchy_controller.set_component_content( %s, '%s'"), *InComponent.ToPythonString(), *InContent));
 		}
 	}
+#endif
+
+	return true;
+}
+
+bool URigHierarchyController::SetComponentState(FRigComponentKey InComponent, const FRigComponentState& InState, bool bSetupUndo)
+{
+	if(!IsValid())
+	{
+		return false;
+	}
+	
+	if(!InComponent.IsValid())
+	{
+		ReportError(TEXT("The passed component key is valid."));
+		return false;
+	}
+
+	if(!InState.IsValid())
+	{
+		ReportError(TEXT("The passed content is not valid."));
+		return false;
+	}
+
+	URigHierarchy* Hierarchy = GetHierarchy();
+	check(Hierarchy);
+	
+	FRigBaseComponent* Component = Hierarchy->FindComponent(InComponent);
+	if(Component == nullptr)
+	{
+		ReportErrorf(TEXT("The component '%s' cannot be found."), *InComponent.ToString());
+		return false;
+	}
+
+	if(InState.GetComponentStruct() != Component->GetScriptStruct())
+	{
+		ReportErrorf(TEXT("The passed content(%s) does not match the component(%s)."), *InState.GetComponentStruct()->GetName(), *Component->GetScriptStruct()->GetName());
+		return false;
+	}
+
+#if WITH_EDITOR
+	TSharedPtr<FScopedTransaction> TransactionPtr;
+	if(bSetupUndo)
+	{
+		TransactionPtr = MakeShared<FScopedTransaction>(NSLOCTEXT("RigHierarchyController", "Set Component State", "Set Component State"));
+		Hierarchy->Modify();
+	}
+#endif
+
+	if(!Component->SetState(InState))
+	{
+#if WITH_EDITOR
+		if(TransactionPtr)
+		{
+			TransactionPtr->Cancel();
+		}
+#endif
+		return false;
+	}
+	Notify(ERigHierarchyNotification::ComponentContentChanged, Component);
+
+#if WITH_EDITOR
+	TransactionPtr.Reset();
 #endif
 
 	return true;
@@ -3038,7 +3186,7 @@ bool URigHierarchyController::RenameElement(FRigBaseElement* InElement, const FN
 	// deselect the key that no longer exists
 	// no need to trigger a reselect since we always clear selection after rename
 	const bool bWasSelected = Hierarchy->IsSelected(InElement); 
-	if (Hierarchy->IsSelected(InElement))
+	if (bWasSelected)
 	{
 		DeselectElement(OldKey);
 	}
@@ -3113,6 +3261,145 @@ bool URigHierarchyController::RenameElement(FRigBaseElement* InElement, const FN
 	if (!bClearSelection && bWasSelected)
 	{
 		SelectElement(InElement->GetKey(), true);
+	}
+
+	return true;
+}
+
+bool URigHierarchyController::RenameComponent(FRigBaseComponent* InComponent, const FName& InName, bool bClearSelection)
+{
+	if(InComponent == nullptr)
+	{
+		return false;
+	}
+
+	if (InComponent->GetFName().IsEqual(InName, ENameCase::CaseSensitive))
+	{
+		return false;
+	}
+
+	const FRigComponentKey OldKey = InComponent->GetKey();
+
+	URigHierarchy* Hierarchy = GetHierarchy();
+
+	// deselect the key that no longer exists
+	// no need to trigger a reselect since we always clear selection after rename
+	const bool bWasSelected = Hierarchy->IsComponentSelected(InComponent); 
+	if (bWasSelected)
+	{
+		DeselectComponent(OldKey);
+	}
+
+	{
+		// create a temp copy of the map and remove the current item's key
+		TMap<FRigComponentKey, int32> TemporaryMap = Hierarchy->ComponentIndexLookup;
+		TemporaryMap.Remove(OldKey);
+   
+		TGuardValue<TMap<FRigComponentKey, int32>> MapGuard(Hierarchy->ComponentIndexLookup, TemporaryMap);
+		InComponent->Key.Name = Hierarchy->GetSafeNewComponentName(OldKey.ElementKey, InName);
+		InComponent->CachedNameString.Reset();
+	}
+	
+	const FRigComponentKey NewKey = InComponent->GetKey();
+
+	Hierarchy->ComponentIndexLookup.Remove(OldKey);
+	Hierarchy->ComponentIndexLookup.Add(NewKey, InComponent->IndexInHierarchy);
+
+	Hierarchy->IncrementTopologyVersion();
+	Notify(ERigHierarchyNotification::ComponentRenamed, InComponent);
+
+	if (!bClearSelection && bWasSelected)
+	{
+		SelectComponent(InComponent->GetKey(), true);
+	}
+
+	return true;
+}
+
+bool URigHierarchyController::ReparentComponent(FRigBaseComponent* InComponent, FRigBaseElement* InParentElement, bool bClearSelection)
+{
+	if(InComponent == nullptr)
+	{
+		return false;
+	}
+
+	if(InComponent->Element == InParentElement)
+	{
+		return false;
+	}
+
+	const FRigElementKey NewParentKey = InParentElement ? InParentElement->GetKey() : URigHierarchy::GetTopLevelComponentElementKey();
+
+	URigHierarchy* Hierarchy = GetHierarchy();
+	if(!Hierarchy->CanAddComponent(NewParentKey, InComponent))
+	{
+		return false;
+	}
+
+	const FRigComponentKey OldKey = InComponent->GetKey();
+
+	// deselect the key that no longer exists
+	// no need to trigger a reselect since we always clear selection after rename
+	const bool bWasSelected = Hierarchy->IsComponentSelected(InComponent); 
+	if (bWasSelected)
+	{
+		DeselectComponent(OldKey);
+	}
+
+	if(OldKey.ElementKey == URigHierarchy::GetTopLevelComponentElementKey())
+	{
+		verify(Hierarchy->TopLevelComponentIndices.Remove(InComponent->IndexInHierarchy) > 0);
+	}
+	else if(FRigBaseElement* OldParentElement = Hierarchy->Find(OldKey.ElementKey))
+	{
+		OldParentElement->ComponentIndices.Remove(InComponent->IndexInHierarchy);
+	}
+
+	InComponent->Key.Name = Hierarchy->GetSafeNewComponentName(NewParentKey, InComponent->Key.Name);
+	InComponent->Key.ElementKey = NewParentKey;
+	InComponent->CachedNameString.Reset();
+
+	if(NewParentKey == URigHierarchy::GetTopLevelComponentElementKey())
+	{
+		check(!Hierarchy->TopLevelComponentIndices.Contains(InComponent->IndexInHierarchy));
+		Hierarchy->TopLevelComponentIndices.Add(InComponent->IndexInHierarchy);
+		InComponent->Element = nullptr;
+		
+		for(int32 IndexInElement = 0; IndexInElement < Hierarchy->TopLevelComponentIndices.Num(); IndexInElement++)
+		{
+			if(FRigBaseComponent* RemainingComponent = Hierarchy->GetComponent(Hierarchy->TopLevelComponentIndices[IndexInElement]))
+			{
+				RemainingComponent->IndexInElement = IndexInElement;
+			}
+		}
+	}
+	else
+	{
+		check(InParentElement);
+		check(!InParentElement->ComponentIndices.Contains(InComponent->IndexInHierarchy));
+		InParentElement->ComponentIndices.Add(InComponent->IndexInHierarchy);
+		InComponent->Element = InParentElement;
+
+		for(int32 IndexInElement = 0; IndexInElement < InParentElement->ComponentIndices.Num(); IndexInElement++)
+		{
+			if(FRigBaseComponent* RemainingComponent = Hierarchy->GetComponent(InParentElement->ComponentIndices[IndexInElement]))
+			{
+				RemainingComponent->IndexInElement = IndexInElement;
+			}
+		}
+	}
+	
+	const FRigComponentKey NewKey = InComponent->GetKey();
+
+	Hierarchy->ComponentIndexLookup.Remove(OldKey);
+	Hierarchy->ComponentIndexLookup.Add(NewKey, InComponent->IndexInHierarchy);
+
+	Hierarchy->IncrementTopologyVersion();
+	Notify(ERigHierarchyNotification::ComponentReparented, InComponent);
+
+	if (!bClearSelection && bWasSelected)
+	{
+		SelectComponent(InComponent->GetKey(), true);
 	}
 
 	return true;

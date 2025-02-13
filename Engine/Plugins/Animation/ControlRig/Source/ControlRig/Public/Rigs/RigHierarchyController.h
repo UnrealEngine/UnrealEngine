@@ -357,6 +357,28 @@ public:
     bool RemoveComponent(FRigComponentKey InComponent, bool bSetupUndo = false, bool bPrintPythonCommand = false);
 
 	/**
+	 * Renames an existing component in the hierarchy
+	 * @param InComponent The key of the component to rename
+	 * @param InName The new name to set for the component
+	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
+	 * @param bPrintPythonCommand If set to true a python command equivalent to this call will be printed out
+	 * @param bClearSelection True if the selection should be cleared after a rename
+	 * @return Returns the new key used for the component
+	 */
+	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
+	FRigComponentKey RenameComponent(FRigComponentKey InComponent, FName InName, bool bSetupUndo = false, bool bPrintPythonCommand = false, bool bClearSelection = true);
+
+	/**
+	 * Reparents an existing component in the hierarchy
+	 * @param InComponentKey The component key to reparent
+	 * @param InParentElementKey The new element key to reparent to
+	 * @param bClearSelection True if the selection should be cleared after a reparenting
+	 * @return Returns the new component key if successful or an invalid key if unsuccessful
+	 */
+	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
+	FRigComponentKey ReparentComponent(FRigComponentKey InComponentKey, FRigElementKey InParentElementKey, bool bSetupUndo = false, bool bPrintPythonCommand = false, bool bClearSelection = true);
+
+	/**
 	 * Updates the content of a component in the hierarchy
 	 * @param InComponent The component to change the content for
 	 * @param InContent The serialized text default for the component
@@ -366,6 +388,15 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
 	bool SetComponentContent(FRigComponentKey InComponent, const FString& InContent, bool bSetupUndo = false, bool bPrintPythonCommand = false);
+
+	/**
+	 * Updates the state of a component in the hierarchy
+	 * @param InComponent The component to change the content for
+	 * @param InState The serialized state of the component
+	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
+	 * @return True if the component was updated correctly
+	 */
+	bool SetComponentState(FRigComponentKey InComponent, const FRigComponentState& InState, bool bSetupUndo = false);
 
 	/**
 	 * Imports an existing skeleton to the hierarchy
@@ -942,6 +973,24 @@ private:
 	 * @return Returns true if successful.
 	 */
     bool RenameElement(FRigBaseElement* InElement, const FName &InName, bool bClearSelection = true);
+
+	/**
+	 * Renames an existing component in the hierarchy
+	 * @param InComponent The component to rename
+	 * @param InName The new name to set for the component
+	 * @param bClearSelection True if the selection should be cleared after a rename
+	 * @return Returns true if successful.
+	 */
+	bool RenameComponent(FRigBaseComponent* InComponent, const FName &InName, bool bClearSelection = true);
+
+	/**
+	 * Reparents an existing component in the hierarchy
+	 * @param InComponent The component to reparent
+	 * @param InParentElement The new element to reparent to
+	 * @param bClearSelection True if the selection should be cleared after a reparenting
+	 * @return Returns true if successful.
+	 */
+	bool ReparentComponent(FRigBaseComponent* InComponent, FRigBaseElement* InParentElement, bool bClearSelection = true);
 
 	/**
 	 * Changes the element's index within its default parent (or the top level)

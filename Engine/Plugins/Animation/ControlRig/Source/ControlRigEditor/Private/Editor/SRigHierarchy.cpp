@@ -837,6 +837,8 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 		case ERigHierarchyNotification::ElementRenamed:
 		case ERigHierarchyNotification::ElementReordered:
 		case ERigHierarchyNotification::HierarchyReset:
+		case ERigHierarchyNotification::ComponentRenamed:
+		case ERigHierarchyNotification::ComponentReparented:
 		{
 			RefreshTreeView();
 			break;
@@ -1421,6 +1423,11 @@ void SRigHierarchy::CreateContextMenu()
 							{
 								SelectedKey = SelectedItems[0]->Key;
 							}
+							else
+							{
+								// we use an invalid key in case the user has clicked into the view but not on an element
+								SelectedKey = FRigHierarchyKey(FRigElementKey(), true);
+							}
 
 							if(SelectedKey.IsElement())
 							{
@@ -1477,31 +1484,67 @@ void SRigHierarchy::CreateContextMenu()
 								{
 									const FString ComponentName = RigComponentStruct->GetName();
 									const FText ComponentLabel = FText::Format(LOCTEXT("AddComponentLabelFormat", "Add {0}"), RigComponentStruct->GetDisplayNameText());
-									
+
+									const FStructOnScope StructOnScope(RigComponentStruct);
+									const FRigBaseComponent* DefaultComponent = reinterpret_cast<const FRigBaseComponent*>(StructOnScope.GetStructMemory());
+									const FSlateIcon& ComponentIcon = DefaultComponent->GetIconForUI();
+
+									TSharedPtr<FString> FailureReason = MakeShared<FString>();
+									FCanExecuteAction CanExecute = FCanExecuteAction::CreateLambda([RigHierarchyPanel, RigComponentStruct, SelectedElements, FailureReason]() {
+										const URigHierarchy* CurrentHierarchy = RigHierarchyPanel->GetHierarchy();
+										if(CurrentHierarchy == nullptr)
+										{
+											return false;
+										}
+
+										for(const FRigElementKey& SelectedElement : SelectedElements)
+										{
+											if(!CurrentHierarchy->CanAddComponent(SelectedElement, RigComponentStruct, FailureReason.Get()))
+											{
+												return false;
+											}
+										}
+										return true;
+									});
+
 									DefaultSection.AddMenuEntry(
 										*FString::Printf(TEXT("Add%s"), *ComponentName),
 										ComponentLabel,
-										FText(),
-										FSlateIcon(), // todo: we may want to see the icon here for each component
-										FUIAction(FExecuteAction::CreateLambda([RigHierarchyPanel, RigComponentStruct, SelectedElements, ComponentLabel]() {
-											if(!RigHierarchyPanel->ControlRigBlueprint.IsValid())
+										TAttribute<FText>::CreateLambda([RigComponentStruct, FailureReason, CanExecute]() -> FText
+										{
+											FText TooltipText = RigComponentStruct->GetToolTipText();
+											if(!CanExecute.Execute())
 											{
-												return;
+												if(!FailureReason->IsEmpty())
+												{
+													TooltipText = FText::Format(LOCTEXT("AddComponentTooltipTextFormat", "{0}\n\n{1}"), TooltipText, FText::FromString(*FailureReason.Get()));
+												}
 											}
+											return TooltipText;
+										}),
+										ComponentIcon,
+										FUIAction(
+											FExecuteAction::CreateLambda([RigHierarchyPanel, RigComponentStruct, SelectedElements, ComponentLabel]() {
+												if(!RigHierarchyPanel->ControlRigBlueprint.IsValid())
+												{
+													return;
+												}
 
-											RigHierarchyPanel->DisplaySettings.bShowComponents = true;
+												RigHierarchyPanel->DisplaySettings.bShowComponents = true;
 
-											FScopedTransaction Transaction(ComponentLabel);
-											UControlRigBlueprint* CurrentControlRigBlueprint = RigHierarchyPanel->ControlRigBlueprint.Get();
-											URigHierarchyController* Controller = CurrentControlRigBlueprint->GetHierarchyController();
-											TArray<FRigComponentKey> ComponentKeys;
-											for(const FRigElementKey& SelectedElementKey : SelectedElements)
-											{
-												ComponentKeys.Add(Controller->AddComponent(RigComponentStruct, *RigComponentStruct->GetDisplayNameText().ToString(), SelectedElementKey, FString(), true, true));
-											}
-											Controller->SetComponentSelection(ComponentKeys);
-										})
-									));
+												FScopedTransaction Transaction(ComponentLabel);
+												UControlRigBlueprint* CurrentControlRigBlueprint = RigHierarchyPanel->ControlRigBlueprint.Get();
+												URigHierarchyController* Controller = CurrentControlRigBlueprint->GetHierarchyController();
+												TArray<FRigComponentKey> ComponentKeys;
+												for(const FRigElementKey& SelectedElementKey : SelectedElements)
+												{
+													ComponentKeys.Add(Controller->AddComponent(RigComponentStruct, NAME_None, SelectedElementKey, FString(), true, true));
+												}
+												Controller->SetComponentSelection(ComponentKeys);
+											}),
+											CanExecute
+										)
+									);
 								}
 							})
 						);
@@ -1513,7 +1556,7 @@ void SRigHierarchy::CreateContextMenu()
 					ElementsSection.AddMenuEntry(Commands.RenameItem);
 					ElementsSection.AddMenuEntry(Commands.MirrorItem);
 
-					if(RigHierarchyPanel->IsProceduralElementSelected() && RigHierarchyPanel->ControlRigBlueprint.IsValid())
+					if(RigHierarchyPanel->IsProceduralSelected() && RigHierarchyPanel->ControlRigBlueprint.IsValid())
 					{
 						ElementsSection.AddMenuEntry(
 							"SelectSpawnerNode",
@@ -1991,7 +2034,7 @@ bool SRigHierarchy::IsMultiSelected(bool bIncludeProcedural) const
 {
 	if(GetSelectedKeys().Num() > 0)
 	{
-		if(!bIncludeProcedural && IsProceduralElementSelected())
+		if(!bIncludeProcedural && IsProceduralSelected())
 		{
 			return false;
 		}
@@ -2004,7 +2047,7 @@ bool SRigHierarchy::IsSingleSelected(bool bIncludeProcedural) const
 {
 	if(GetSelectedKeys().Num() == 1)
 	{
-		if(!bIncludeProcedural && IsProceduralElementSelected())
+		if(!bIncludeProcedural && IsProceduralSelected())
 		{
 			return false;
 		}
@@ -2041,7 +2084,7 @@ bool SRigHierarchy::IsSingleNullSelected(bool bIncludeProcedural) const
 
 bool SRigHierarchy::IsControlSelected(bool bIncludeProcedural) const
 {
-	if(!bIncludeProcedural && IsProceduralElementSelected())
+	if(!bIncludeProcedural && IsProceduralSelected())
 	{
 		return false;
 	}
@@ -2062,7 +2105,7 @@ bool SRigHierarchy::IsControlSelected(bool bIncludeProcedural) const
 
 bool SRigHierarchy::IsControlOrNullSelected(bool bIncludeProcedural) const
 {
-	if(!bIncludeProcedural && IsProceduralElementSelected())
+	if(!bIncludeProcedural && IsProceduralSelected())
 	{
 		return false;
 	}
@@ -2085,7 +2128,7 @@ bool SRigHierarchy::IsControlOrNullSelected(bool bIncludeProcedural) const
 	return false;
 }
 
-bool SRigHierarchy::IsProceduralElementSelected() const
+bool SRigHierarchy::IsProceduralSelected() const
 {
 	TArray<FRigHierarchyKey> SelectedKeys = GetSelectedKeys();
 	if (SelectedKeys.IsEmpty())
@@ -2107,7 +2150,7 @@ bool SRigHierarchy::IsProceduralElementSelected() const
 	return true;
 }
 
-bool SRigHierarchy::IsNonProceduralElementSelected() const
+bool SRigHierarchy::IsNonProceduralSelected() const
 {
 	TArray<FRigHierarchyKey> SelectedKeys = GetSelectedKeys();
 	if (SelectedKeys.IsEmpty())
@@ -2510,6 +2553,15 @@ bool SRigHierarchy::CanDuplicateItem() const
 		return false;
 	}
 
+	// don't allow duplication on components
+	if(GetSelectedKeys().ContainsByPredicate([](const FRigHierarchyKey& Key)
+	{
+		return Key.IsComponent();
+	}))
+	{
+		return false;
+	}
+
 	if (ControlRigBlueprint->IsControlRigModule())
 	{
 		bool bAnyNonConnector = GetSelectedElementKeys().ContainsByPredicate([](const FRigElementKey& Key)
@@ -2643,9 +2695,15 @@ bool SRigHierarchy::CanRenameItem() const
 			}
 			return true;
 		}
-		else
+		if(Key.IsComponent())
 		{
-			// todo: not going to allow renaming of components for now
+			if(URigHierarchy* DebuggedHierarchy = GetHierarchy())
+			{
+				if(const FRigBaseComponent* Component = DebuggedHierarchy->FindComponent(Key.GetComponent()))
+				{
+					return Component->CanBeRenamed();
+				}
+			}
 		}
 	}
 	return false;
@@ -2920,8 +2978,7 @@ TOptional<EItemDropZone> SRigHierarchy::OnCanAcceptDrop(const FDragDropEvent& Dr
 					}
 					else if(TargetItem->Key.IsComponent())
 					{
-						// the element the component belongs to
-						TargetKey = TargetItem->Key.GetElement();
+						return InvalidDropZone;
 					}
 					break;
 				}
@@ -2975,9 +3032,15 @@ TOptional<EItemDropZone> SRigHierarchy::OnCanAcceptDrop(const FDragDropEvent& Dr
 					}
 					if(DraggedKey.IsComponent())
 					{
-						// todo: perform more validation here - as to where we are allowed to drag components
-						// return DraggedKey.GetElement() != TargetKey;
-						return InvalidDropZone;
+						const FRigBaseComponent* Component = Hierarchy->FindComponent(DraggedKey.GetComponent());
+						if(Component == nullptr)
+						{
+							return InvalidDropZone;
+						}
+						if(!Hierarchy->CanAddComponent(TargetKey.GetElement(), Component))
+						{
+							return InvalidDropZone;
+						}
 					}
 				}
 			}
@@ -3440,27 +3503,34 @@ FName SRigHierarchy::HandleRenameElement(const FRigHierarchyKey& OldKey, const F
 
 		FRigName SanitizedName(NewName);
 		Hierarchy->SanitizeName(SanitizedName);
-		FName ResultingName = NAME_None;
 
-		bool bUseDisplayName = false;
+		FName ResultingName = NAME_None;
 		if(OldKey.IsElement())
 		{
-			if(const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(OldKey.GetElement()))
+			bool bUseDisplayName = false;
+			if(OldKey.IsElement())
 			{
-				if(ControlElement->IsAnimationChannel())
+				if(const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(OldKey.GetElement()))
 				{
-					bUseDisplayName = true;
+					if(ControlElement->IsAnimationChannel())
+					{
+						bUseDisplayName = true;
+					}
+				}
+
+				if(bUseDisplayName)
+				{
+					ResultingName = Controller->SetDisplayName(OldKey.GetElement(), SanitizedName, true, true, true);
+				}
+				else
+				{
+					ResultingName = Controller->RenameElement(OldKey.GetElement(), SanitizedName, true, true, false).Name;
 				}
 			}
-
-			if(bUseDisplayName)
-			{
-				ResultingName = Controller->SetDisplayName(OldKey.GetElement(), SanitizedName, true, true, true);
-			}
-			else
-			{
-				ResultingName = Controller->RenameElement(OldKey.GetElement(), SanitizedName, true, true, false).Name;
-			}
+		}
+		else if(OldKey.IsComponent())
+		{
+			ResultingName = Controller->RenameComponent(OldKey.GetComponent(), SanitizedName, true, true, false).Name;
 		}
 		ControlRigBlueprint->PropagateHierarchyFromBPToInstances();
 		return ResultingName;
@@ -3537,8 +3607,12 @@ bool SRigHierarchy::HandleVerifyNameChanged(const FRigHierarchyKey& OldKey, cons
 		}
 		else if(OldKey.IsComponent())
 		{
-			// todo: not allowing renaming of components for now
-			return false;
+			FString OutErrorString;
+			if (!Hierarchy->IsComponentNameAvailable(OldKey.GetElement(), FRigName(NewName), &OutErrorString))
+			{
+				OutErrorMessage = FText::FromString(OutErrorString);
+				return false;
+			}
 		}
 	}
 	return true;
@@ -3902,46 +3976,52 @@ FReply SRigHierarchy::ReparentOrMatchTransform(const TArray<FRigHierarchyKey>& D
 				return FReply::Unhandled();
 			}
 
-			if(!DraggedKey.IsElement())
+			if(DraggedKey.IsElement())
 			{
-				continue;
-			}
-
-			if (bReparentItems)
-			{
-				if(Hierarchy->IsParentedTo(TargetKey.GetElement(), DraggedKey.GetElement()))
+				if (bReparentItems)
 				{
-					if(LocalIndex == INDEX_NONE)
+					if(Hierarchy->IsParentedTo(TargetKey.GetElement(), DraggedKey.GetElement()))
 					{
-						return FReply::Unhandled();
-					}
-				}
-			}
-
-			if (DraggedKey.GetElement().Type == ERigElementType::Bone)
-			{
-				if(FRigBoneElement* BoneElement = Hierarchy->Find<FRigBoneElement>(DraggedKey.GetElement()))
-				{
-					if (BoneElement->BoneType == ERigBoneType::Imported && BoneElement->ParentElement != nullptr)
-					{
-						FText ConfirmText = bMatchTransforms ?
-							LOCTEXT("ConfirmMatchTransform", "Matching transforms of imported(white) bones can cause issues with animation - are you sure ?") :
-							LOCTEXT("ConfirmReparentBoneHierarchy", "Reparenting imported(white) bones can cause issues with animation - are you sure ?");
-
-						FText TitleText = bMatchTransforms ?
-							LOCTEXT("MatchTransformImportedBone", "Match Transform on Imported Bone") :
-							LOCTEXT("ReparentImportedBone", "Reparent Imported Bone");
-
-						FSuppressableWarningDialog::FSetupInfo Info(ConfirmText, TitleText, "SRigHierarchy_Warning");
-						Info.ConfirmText = LOCTEXT("SRigHierarchy_Warning_Yes", "Yes");
-						Info.CancelText = LOCTEXT("SRigHierarchy_Warning_No", "No");
-
-						FSuppressableWarningDialog ChangeImportedBonesInHierarchy(Info);
-						if (ChangeImportedBonesInHierarchy.ShowModal() == FSuppressableWarningDialog::Cancel)
+						if(LocalIndex == INDEX_NONE)
 						{
 							return FReply::Unhandled();
 						}
 					}
+				}
+
+				if (DraggedKey.GetElement().Type == ERigElementType::Bone)
+				{
+					if(FRigBoneElement* BoneElement = Hierarchy->Find<FRigBoneElement>(DraggedKey.GetElement()))
+					{
+						if (BoneElement->BoneType == ERigBoneType::Imported && BoneElement->ParentElement != nullptr)
+						{
+							FText ConfirmText = bMatchTransforms ?
+								LOCTEXT("ConfirmMatchTransform", "Matching transforms of imported(white) bones can cause issues with animation - are you sure ?") :
+								LOCTEXT("ConfirmReparentBoneHierarchy", "Reparenting imported(white) bones can cause issues with animation - are you sure ?");
+
+							FText TitleText = bMatchTransforms ?
+								LOCTEXT("MatchTransformImportedBone", "Match Transform on Imported Bone") :
+								LOCTEXT("ReparentImportedBone", "Reparent Imported Bone");
+
+							FSuppressableWarningDialog::FSetupInfo Info(ConfirmText, TitleText, "SRigHierarchy_Warning");
+							Info.ConfirmText = LOCTEXT("SRigHierarchy_Warning_Yes", "Yes");
+							Info.CancelText = LOCTEXT("SRigHierarchy_Warning_No", "No");
+
+							FSuppressableWarningDialog ChangeImportedBonesInHierarchy(Info);
+							if (ChangeImportedBonesInHierarchy.ShowModal() == FSuppressableWarningDialog::Cancel)
+							{
+								return FReply::Unhandled();
+							}
+						}
+					}
+				}
+			}
+
+			if(DraggedKey.IsComponent())
+			{
+				if(DraggedKey.GetElement() == TargetKey.GetElement())
+				{
+					return FReply::Unhandled();
 				}
 			}
 		}
@@ -3984,59 +4064,61 @@ FReply SRigHierarchy::ReparentOrMatchTransform(const TArray<FRigHierarchyKey>& D
 
 			if(DraggedKey.IsComponent())
 			{
-				// todo: reparent the component
-				continue;
+				Controller->ReparentComponent(DraggedKey.GetComponent(), ParentKey, true, true);
 			}
 
-			const FTransform InitialGlobalTransform = DebuggedHierarchy->GetInitialGlobalTransform(DraggedKey.GetElement());
-			const FTransform CurrentGlobalTransform = DebuggedHierarchy->GetGlobalTransform(DraggedKey.GetElement());
-			const FTransform InitialLocalTransform = DebuggedHierarchy->GetInitialLocalTransform(DraggedKey.GetElement());
-			const FTransform CurrentLocalTransform = DebuggedHierarchy->GetLocalTransform(DraggedKey.GetElement());
-			const FTransform CurrentGlobalOffsetTransform = DebuggedHierarchy->GetGlobalControlOffsetTransform(DraggedKey.GetElement(), false);
+			if(DraggedKey.IsElement())
+			{
+				const FTransform InitialGlobalTransform = DebuggedHierarchy->GetInitialGlobalTransform(DraggedKey.GetElement());
+				const FTransform CurrentGlobalTransform = DebuggedHierarchy->GetGlobalTransform(DraggedKey.GetElement());
+				const FTransform InitialLocalTransform = DebuggedHierarchy->GetInitialLocalTransform(DraggedKey.GetElement());
+				const FTransform CurrentLocalTransform = DebuggedHierarchy->GetLocalTransform(DraggedKey.GetElement());
+				const FTransform CurrentGlobalOffsetTransform = DebuggedHierarchy->GetGlobalControlOffsetTransform(DraggedKey.GetElement(), false);
 
-			bool bElementWasReparented = false;
-			if(ParentKey.IsValid() && (Hierarchy->GetFirstParent(DraggedKey.GetElement()) != ParentKey))
-			{
-				bElementWasReparented = Controller->SetParent(DraggedKey.GetElement(), ParentKey, true, true, true);
-			}
-			else if(!ParentKey.IsValid() && (Hierarchy->GetNumberOfParents(DraggedKey.GetElement()) > 0))
-			{
-				bElementWasReparented = Controller->RemoveAllParents(DraggedKey.GetElement(), true, true, true);
-			}
-
-			if(LocalIndex != INDEX_NONE)
-			{
-				Controller->ReorderElement(DraggedKey.GetElement(), LocalIndex, true, true);
-			}
-
-			if(bElementWasReparented)
-			{
-				if (DraggedKey.GetElement().Type == ERigElementType::Control)
+				bool bElementWasReparented = false;
+				if(ParentKey.IsValid() && (Hierarchy->GetFirstParent(DraggedKey.GetElement()) != ParentKey))
 				{
-					int32 ControlIndex = DebuggedHierarchy->GetIndex(DraggedKey.GetElement());
-					if (ControlIndex == INDEX_NONE)
-					{
-						continue;
-					}
-
-					const FTransform GlobalParentTransform = DebuggedHierarchy->GetGlobalTransform(ParentKey, false);
-					const FTransform LocalOffsetTransform = CurrentGlobalOffsetTransform.GetRelativeTransform(GlobalParentTransform);
-
-					Hierarchy->SetControlOffsetTransformByIndex(ControlIndex, LocalOffsetTransform, ERigTransformType::InitialLocal, true, true, true);
-					Hierarchy->SetControlOffsetTransformByIndex(ControlIndex, LocalOffsetTransform, ERigTransformType::CurrentLocal, true, true, true);
-					Hierarchy->SetLocalTransform(DraggedKey.GetElement(), CurrentLocalTransform, true, true, true, true);
-					Hierarchy->SetInitialLocalTransform(DraggedKey.GetElement(), InitialLocalTransform, true, true, true);
-					DebuggedHierarchy->SetControlOffsetTransformByIndex(ControlIndex, LocalOffsetTransform, ERigTransformType::InitialLocal, true, true);
-					DebuggedHierarchy->SetControlOffsetTransformByIndex(ControlIndex, LocalOffsetTransform, ERigTransformType::CurrentLocal, true, true);
-					DebuggedHierarchy->SetLocalTransform(DraggedKey.GetElement(), CurrentLocalTransform, true, true, true);
-					DebuggedHierarchy->SetInitialLocalTransform(DraggedKey.GetElement(), InitialLocalTransform, true, true);
+					bElementWasReparented = Controller->SetParent(DraggedKey.GetElement(), ParentKey, true, true, true);
 				}
-				else
+				else if(!ParentKey.IsValid() && (Hierarchy->GetNumberOfParents(DraggedKey.GetElement()) > 0))
 				{
-					DebuggedHierarchy->SetInitialGlobalTransform(DraggedKey.GetElement(), InitialGlobalTransform, true, true);
-					DebuggedHierarchy->SetGlobalTransform(DraggedKey.GetElement(), CurrentGlobalTransform, false, true, true);
-					Hierarchy->SetInitialGlobalTransform(DraggedKey.GetElement(), InitialGlobalTransform, true, true);
-					Hierarchy->SetGlobalTransform(DraggedKey.GetElement(), CurrentGlobalTransform, false, true, true);
+					bElementWasReparented = Controller->RemoveAllParents(DraggedKey.GetElement(), true, true, true);
+				}
+
+				if(LocalIndex != INDEX_NONE)
+				{
+					Controller->ReorderElement(DraggedKey.GetElement(), LocalIndex, true, true);
+				}
+
+				if(bElementWasReparented)
+				{
+					if (DraggedKey.GetElement().Type == ERigElementType::Control)
+					{
+						int32 ControlIndex = DebuggedHierarchy->GetIndex(DraggedKey.GetElement());
+						if (ControlIndex == INDEX_NONE)
+						{
+							continue;
+						}
+
+						const FTransform GlobalParentTransform = DebuggedHierarchy->GetGlobalTransform(ParentKey, false);
+						const FTransform LocalOffsetTransform = CurrentGlobalOffsetTransform.GetRelativeTransform(GlobalParentTransform);
+
+						Hierarchy->SetControlOffsetTransformByIndex(ControlIndex, LocalOffsetTransform, ERigTransformType::InitialLocal, true, true, true);
+						Hierarchy->SetControlOffsetTransformByIndex(ControlIndex, LocalOffsetTransform, ERigTransformType::CurrentLocal, true, true, true);
+						Hierarchy->SetLocalTransform(DraggedKey.GetElement(), CurrentLocalTransform, true, true, true, true);
+						Hierarchy->SetInitialLocalTransform(DraggedKey.GetElement(), InitialLocalTransform, true, true, true);
+						DebuggedHierarchy->SetControlOffsetTransformByIndex(ControlIndex, LocalOffsetTransform, ERigTransformType::InitialLocal, true, true);
+						DebuggedHierarchy->SetControlOffsetTransformByIndex(ControlIndex, LocalOffsetTransform, ERigTransformType::CurrentLocal, true, true);
+						DebuggedHierarchy->SetLocalTransform(DraggedKey.GetElement(), CurrentLocalTransform, true, true, true);
+						DebuggedHierarchy->SetInitialLocalTransform(DraggedKey.GetElement(), InitialLocalTransform, true, true);
+					}
+					else
+					{
+						DebuggedHierarchy->SetInitialGlobalTransform(DraggedKey.GetElement(), InitialGlobalTransform, true, true);
+						DebuggedHierarchy->SetGlobalTransform(DraggedKey.GetElement(), CurrentGlobalTransform, false, true, true);
+						Hierarchy->SetInitialGlobalTransform(DraggedKey.GetElement(), InitialGlobalTransform, true, true);
+						Hierarchy->SetGlobalTransform(DraggedKey.GetElement(), CurrentGlobalTransform, false, true, true);
+					}
 				}
 			}
 		}

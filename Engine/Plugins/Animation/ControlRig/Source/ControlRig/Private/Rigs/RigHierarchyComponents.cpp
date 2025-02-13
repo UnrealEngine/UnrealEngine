@@ -1,10 +1,28 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Rigs/RigHierarchyComponents.h"
+
+#include "Rigs/RigHierarchy.h"
 #include "Rigs/RigHierarchyElements.h"
 #include "UObject/UObjectIterator.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigHierarchyComponents)
+
+////////////////////////////////////////////////////////////////////////////////
+// FRigComponentState
+////////////////////////////////////////////////////////////////////////////////
+
+bool FRigComponentState::IsValid() const
+{
+	return ComponentStruct != nullptr && !Data.IsEmpty();
+}
+
+const UScriptStruct* FRigComponentState::GetComponentStruct() const
+{
+	return ComponentStruct;
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 // FRigBaseComponent
@@ -12,6 +30,27 @@
 
 FRigBaseComponent::~FRigBaseComponent()
 {
+}
+
+FName FRigBaseComponent::GetDefaultComponentName() const
+{
+#if WITH_EDITORONLY_DATA
+	return *GetScriptStruct()->GetDisplayNameText().ToString();
+#else
+	return TEXT("Component");
+#endif
+}
+
+const FSlateIcon& FRigBaseComponent::GetIconForUI() const
+{
+	// todo
+	static const FSlateIcon ComponentIcon = FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.Tree.RigidBody"));
+	return ComponentIcon;
+}
+
+FSlateColor FRigBaseComponent::GetColorForUI() const
+{
+	return FSlateColor::UseForeground();
 }
 
 TArray<UScriptStruct*> FRigBaseComponent::GetAllComponentScriptStructs(bool bSorted)
@@ -61,6 +100,26 @@ void FRigBaseComponent::Load(FArchive& Ar)
 {
 	Ar << Key;
 	CachedNameString.Reset();
+}
+
+FRigComponentState FRigBaseComponent::GetState() const
+{
+	FRigComponentState State;
+	State.ComponentStruct = GetScriptStruct();
+	FMemoryWriter Writer(State.Data);
+	const_cast<FRigBaseComponent*>(this)->Save(Writer);
+	return State;
+}
+
+bool FRigBaseComponent::SetState(const FRigComponentState& InState)
+{
+	if(InState.IsValid() && InState.GetComponentStruct() == GetScriptStruct())
+	{
+		FMemoryReader Reader(InState.Data);
+		Load(Reader);
+		return true;
+	}
+	return false;
 }
 
 FString FRigBaseComponent::GetContentAsText() const

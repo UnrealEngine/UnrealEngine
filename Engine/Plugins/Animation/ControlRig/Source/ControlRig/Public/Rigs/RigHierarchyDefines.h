@@ -106,6 +106,8 @@ enum class ERigHierarchyNotification : uint8
 	ComponentContentChanged,
 	ComponentSelected,
 	ComponentDeselected,
+	ComponentRenamed,
+	ComponentReparented,
 
 	/** MAX - invalid */
 	Max UMETA(Hidden),
@@ -1777,17 +1779,17 @@ public:
 	{
 	}
 
-	FRigHierarchyKey(const FRigElementKey& InElementKey)
+	FRigHierarchyKey(const FRigElementKey& InElementKey, bool bForce = false)
 	{
-		if(InElementKey.IsValid())
+		if(InElementKey.IsValid() || bForce)
 		{
 			Element = InElementKey;
 		}
 	}
 	
-	FRigHierarchyKey(const FRigComponentKey& InComponentKey)
+	FRigHierarchyKey(const FRigComponentKey& InComponentKey, bool bForce = false)
 	{
-		if(InComponentKey.IsValid())
+		if(InComponentKey.IsValid() || bForce)
 		{
 			Component = InComponentKey;
 		}

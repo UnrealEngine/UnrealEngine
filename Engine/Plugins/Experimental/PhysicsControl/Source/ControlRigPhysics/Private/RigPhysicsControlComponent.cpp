@@ -20,3 +20,12 @@ void FRigPhysicsControlComponent::Load(FArchive& Ar)
 	Ar << ControlTarget;
 }
 
+//======================================================================================================================
+bool FRigPhysicsControlComponent::CanBeAddedTo(const FRigElementKey& InElementKey, const URigHierarchy* InHierarchy, FString* OutFailureReason) const
+{
+	if(OutFailureReason)
+	{
+		*OutFailureReason = TEXT("Physics control component is currently not supported.");
+	}
+	return false;
+}

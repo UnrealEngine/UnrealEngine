@@ -25,8 +25,6 @@ public:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics, meta = (ShowOnlyInnerProperties))
 	FRigPhysicsSimulationSpaceSettings SimulationSpaceSettings;
 
-	virtual bool CanBeAddedTo(const FRigElementKey& InElementKey, const URigHierarchy* InHierarchy) const;
-
 	virtual void Save(FArchive& Ar) override;
 	virtual void Load(FArchive& Ar) override;
 };

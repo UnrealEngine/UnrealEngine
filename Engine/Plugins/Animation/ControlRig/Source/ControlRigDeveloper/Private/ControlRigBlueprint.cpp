@@ -2762,6 +2762,8 @@ void UControlRigBlueprint::HandleHierarchyModified(ERigHierarchyNotification InN
 		case ERigHierarchyNotification::HierarchyReset:
 		case ERigHierarchyNotification::ComponentAdded:
 		case ERigHierarchyNotification::ComponentRemoved:
+		case ERigHierarchyNotification::ComponentRenamed:
+		case ERigHierarchyNotification::ComponentReparented:
 		case ERigHierarchyNotification::ComponentContentChanged:
 		{
 			Modify();

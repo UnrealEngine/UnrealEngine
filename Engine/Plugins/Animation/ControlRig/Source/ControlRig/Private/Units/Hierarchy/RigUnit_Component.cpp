@@ -75,7 +75,7 @@ FText FRigDispatch_ComponentBase::GetArgumentTooltip(const FName& InArgumentName
 {
 	if(InArgumentName == NameArgName)
 	{
-		return NSLOCTEXT("FRigDispatch_ComponentBase", "NameArgTooltip", "The name of the component");
+		return NSLOCTEXT("FRigDispatch_ComponentBase", "NameArgTooltip", "The name of the component (can be empty)");
 	}
 	if(InArgumentName == ItemArgName)
 	{
@@ -100,7 +100,7 @@ FString FRigDispatch_ComponentBase::GetArgumentDefaultValue(const FName& InArgum
 {
 	if(InArgumentName == NameArgName)
 	{
-		return TEXT("Component");
+		return FString();
 	}
 	if(InArgumentName == ItemArgName)
 	{
