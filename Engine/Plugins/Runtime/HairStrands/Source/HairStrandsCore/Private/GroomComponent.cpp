@@ -2853,6 +2853,7 @@ void UGroomComponent::InitResources(bool bIsBindingReloading)
 					if (!bValid)
 					{
 						LocalBindingAsset = nullptr;
+						break;
 					}
 				}
 			}
