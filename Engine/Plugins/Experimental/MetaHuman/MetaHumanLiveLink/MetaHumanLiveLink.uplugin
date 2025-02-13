@@ -18,26 +18,22 @@
 		{
 			"Name": "MetaHumanLiveLinkSource",
 			"Type": "Runtime",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [ "Win64" ]
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "MetaHumanLiveLinkSourceEditor",
 			"Type": "Editor",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [ "Win64" ]
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "MetaHumanNetworkLiveLinkSource",
 			"Type": "Runtime",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [ "Win64" ]
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "MetaHumanNetworkLiveLinkSourceEditor",
 			"Type": "Editor",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [ "Win64" ]
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "MetaHumanLocalLiveLinkSource",
