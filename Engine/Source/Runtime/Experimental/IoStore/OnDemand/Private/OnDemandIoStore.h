@@ -83,7 +83,6 @@ public:
 	FOnDemandInstallArgs		Args;
 	FOnDemandInstallCompleted	OnCompleted;
 	FOnDemandInstallProgressed	OnProgress;
-	FOnDemandInstallProgress	Progress;
 	double						StartTime = FPlatformTime::Seconds();
 	uint32						SeqNo = NextSeqNo++;
 	std::atomic<EStatus>		Status{EStatus::Pending};
