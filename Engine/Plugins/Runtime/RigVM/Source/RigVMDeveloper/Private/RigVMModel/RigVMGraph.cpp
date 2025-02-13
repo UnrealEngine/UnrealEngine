@@ -384,6 +384,10 @@ TArray<FRigVMGraphVariableDescription> URigVMGraph::GetInputArguments() const
 			Description.Name = Pin->GetFName();
 			Description.CPPType = Pin->GetCPPType();
 			Description.CPPTypeObject = Pin->GetCPPTypeObject();
+			if (Description.CPPTypeObject)
+			{
+				Description.CPPTypeObjectPath = *Description.CPPTypeObject->GetPathName();
+			}
 			Inputs.Add(Description);
 		}
 	}
@@ -405,7 +409,11 @@ TArray<FRigVMGraphVariableDescription> URigVMGraph::GetOutputArguments() const
 			Description.Name = Pin->GetFName();
 			Description.CPPType = Pin->GetCPPType();
 			Description.CPPTypeObject = Pin->GetCPPTypeObject();
-			Outputs.Add(Description);			
+			if (Description.CPPTypeObject)
+			{
+				Description.CPPTypeObjectPath = *Description.CPPTypeObject->GetPathName();
+			}
+			Outputs.Add(Description);
 		}
 	}
 	return Outputs;

@@ -2700,6 +2700,10 @@ TArray<FRigVMGraphVariableDescription> URigVMBlueprint::GetMemberVariables() con
 		RigVMTypeUtils::CPPTypeFromPinType(BPVariable.VarType, CPPType, &CPPTypeObject);
 		NewVariable.CPPType = CPPType;
 		NewVariable.CPPTypeObject = CPPTypeObject;
+		if (NewVariable.CPPTypeObject)
+		{
+			NewVariable.CPPTypeObjectPath = *NewVariable.CPPTypeObject->GetPathName();
+		}
 		Variables.Add(NewVariable);
 	}
 

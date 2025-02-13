@@ -37,6 +37,9 @@ public:
 	// The Struct of the C++ data type of the variable (or nullptr)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = RigVMGraphVariableDescription)
 	TObjectPtr<UObject> CPPTypeObject = nullptr;
+	
+	UPROPERTY()
+	FName CPPTypeObjectPath;
 
 	// The default value of the variable
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = RigVMGraphVariableDescription)
@@ -62,6 +65,14 @@ public:
 		UObject* Object = nullptr;
 		const bool bSuccess = RigVMTypeUtils::CPPTypeFromPinType(PinType, CPPType, &Object);
 		CPPTypeObject = Object;
+		if (CPPTypeObject)
+		{
+			CPPTypeObjectPath = *CPPTypeObject->GetPathName();
+		}
+		else
+		{
+			CPPTypeObjectPath = NAME_None;
+		}
 		return bSuccess;
 	}
 	

@@ -1231,6 +1231,7 @@ FRigVMClientPatchResult FRigVMClient::PatchModelsOnLoad()
 		TGuardValue<bool> GuardIsTransacting(Controller->bIsTransacting, true);
 		{
 			FRigVMDefaultValueTypeGuard DefaultValueTypeGuard(Controller, ERigVMPinDefaultValueType::KeepValueType);
+			Result.Merge(Controller->PatchLocalVariableTypes());
 			Result.Merge(Controller->PatchRerouteNodesOnLoad());
 			Result.Merge(Controller->PatchUnitNodesOnLoad());
 			Result.Merge(Controller->PatchDispatchNodesOnLoad());
@@ -1242,7 +1243,6 @@ FRigVMClientPatchResult FRigVMClient::PatchModelsOnLoad()
 			Result.Merge(Controller->PatchExecutePins());
 			Result.Merge(Controller->PatchLazyPins());
 			Result.Merge(Controller->PatchUserDefinedStructPinNames());
-			Result.Merge(Controller->PatchLocalVariableTypes());
 		
 			if (URigVMCollapseNode* CollapseNode = Model->GetTypedOuter<URigVMCollapseNode>())
 			{

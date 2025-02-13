@@ -14630,6 +14630,10 @@ FRigVMGraphVariableDescription URigVMController::AddLocalVariable(const FName& I
 	NewVariable.Name = VariableName;
 	NewVariable.CPPType = InCPPType;
 	NewVariable.CPPTypeObject = InCPPTypeObject;
+	if (InCPPTypeObject)
+	{
+		NewVariable.CPPTypeObjectPath = *InCPPTypeObject->GetPathName();
+	}
 	NewVariable.DefaultValue = InDefaultValue;
 
 	Graph->LocalVariables.Add(NewVariable);
@@ -14982,6 +14986,14 @@ bool URigVMController::SetLocalVariableType(const FName& InVariableName, const F
 	
 	LocalVariables[FoundIndex].CPPType = InCPPType;
 	LocalVariables[FoundIndex].CPPTypeObject = InCPPTypeObject;
+	if (InCPPTypeObject)
+	{
+		LocalVariables[FoundIndex].CPPTypeObjectPath = *InCPPTypeObject->GetPathName();
+	}
+	else
+	{
+		LocalVariables[FoundIndex].CPPTypeObjectPath = NAME_None;
+	}
 
 	// Set default value
 	if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(InCPPTypeObject))
@@ -21100,6 +21112,25 @@ bool URigVMController::EnsureLocalVariableValidity()
 			if (RigVMTypeUtils::FixCPPTypeAndObject(Variable.CPPType, Variable.CPPTypeObject))
 			{
 				bChanged = true;
+			}
+			
+			if (Variable.CPPTypeObject)
+			{
+				Variable.CPPTypeObjectPath = *Variable.CPPTypeObject.GetPathName();
+			}
+			else if(!Variable.CPPTypeObjectPath.IsNone())
+			{
+				Variable.CPPTypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(Variable.CPPTypeObjectPath.ToString());
+				RigVMTypeUtils::FixCPPTypeAndObject(Variable.CPPType, Variable.CPPTypeObject);
+				if (Variable.CPPTypeObject)
+				{
+					bChanged = true;
+				}
+			}
+			
+			if (!Variable.CPPTypeObject)
+			{
+				Variable.CPPTypeObjectPath = NAME_None;
 			}
 		}
 	}

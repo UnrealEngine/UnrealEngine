@@ -119,6 +119,10 @@ FRigVMGraphVariableDescription URigVMVariableNode::GetVariableDescription() cons
 	Variable.Name = GetVariableName();
 	Variable.CPPType = GetCPPType();
 	Variable.CPPTypeObject = GetCPPTypeObject();
+	if(Variable.CPPTypeObject)
+	{
+		Variable.CPPTypeObjectPath = *Variable.CPPTypeObject->GetPathName();
+	}
 	Variable.DefaultValue = GetDefaultValue();
 	return Variable;
 }
