@@ -143,11 +143,7 @@ struct FChaosVDFRigidParticleControlFlags : public FChaosVDWrapperDataBase
 	uint8 ProjectionSolverIterationCount;
 };
 
-inline FArchive& operator<<(FArchive& Ar, FChaosVDFRigidParticleControlFlags& Data)
-{
-	Data.Serialize(Ar);
-	return Ar;
-}
+CVD_IMPLEMENT_SERIALIZER(FChaosVDFRigidParticleControlFlags)
 
 template<>
 struct TStructOpsTypeTraits<FChaosVDFRigidParticleControlFlags> : public TStructOpsTypeTraitsBase2<FChaosVDFRigidParticleControlFlags>
@@ -188,20 +184,7 @@ struct FChaosVDParticlePositionRotation : public FChaosVDWrapperDataBase
 	FQuat MR = FQuat(ForceInit);
 };
 
-inline FArchive& operator<<(FArchive& Ar, FChaosVDParticlePositionRotation& Data)
-{
-	Data.Serialize(Ar);
-	return Ar;
-}
-
-template<>
-struct TStructOpsTypeTraits<FChaosVDParticlePositionRotation> : public TStructOpsTypeTraitsBase2<FChaosVDParticlePositionRotation>
-{
-	enum
-	{
-		WithSerializer = true,
-	};
-};
+CVD_IMPLEMENT_SERIALIZER(FChaosVDParticlePositionRotation)
 
 /** Simplified UStruct version of FParticleVelocities.
  * Used to be able to show the values in the editor and allow changes via the Property Editor.
@@ -239,20 +222,7 @@ struct FChaosVDParticleVelocities : public FChaosVDWrapperDataBase
 	FVector MW = FVector(ForceInit);
 };
 
-inline FArchive& operator<<(FArchive& Ar, FChaosVDParticleVelocities& Data)
-{
-	Data.Serialize(Ar);
-	return Ar;
-}
-
-template<>
-struct TStructOpsTypeTraits<FChaosVDParticleVelocities> : public TStructOpsTypeTraitsBase2<FChaosVDParticleVelocities>
-{
-	enum
-	{
-		WithSerializer = true,
-	};
-};
+CVD_IMPLEMENT_SERIALIZER(FChaosVDParticleVelocities)
 
 /** Simplified UStruct version of FParticleDynamics.
  * Used to be able to show the values in the editor and allow changes via the Property Editor.
@@ -301,21 +271,7 @@ struct FChaosVDParticleDynamics : public FChaosVDWrapperDataBase
 	FVector MAngularImpulseVelocity = FVector(ForceInit);
 };
 
-inline FArchive& operator<<(FArchive& Ar, FChaosVDParticleDynamics& Data)
-{
-	Data.Serialize(Ar);
-	return Ar;
-}
-
-template<>
-struct TStructOpsTypeTraits<FChaosVDParticleDynamics> : public TStructOpsTypeTraitsBase2<FChaosVDParticleDynamics>
-{
-	enum
-	{
-		WithSerializer = true,
-	};
-};
-
+CVD_IMPLEMENT_SERIALIZER(FChaosVDParticleDynamics)
 
 /** Simplified UStruct version of FParticleMassProps.
  * Used to be able to show the values in the editor and allow changes via the Property Editor.
@@ -374,20 +330,7 @@ struct FChaosVDParticleMassProps : public FChaosVDWrapperDataBase
 	double MInvM = 0.0;
 };
 
-inline FArchive& operator<<(FArchive& Ar, FChaosVDParticleMassProps& Data)
-{
-	Data.Serialize(Ar);
-	return Ar;
-}
-
-template<>
-struct TStructOpsTypeTraits<FChaosVDParticleMassProps> : public TStructOpsTypeTraitsBase2<FChaosVDParticleMassProps>
-{
-	enum
-	{
-		WithSerializer = true,
-	};
-};
+CVD_IMPLEMENT_SERIALIZER(FChaosVDParticleMassProps)
 
 /** Simplified UStruct version of FParticleDynamicMisc.
  * Used to be able to show the values in the editor and allow changes via the Property Editor.
@@ -485,20 +428,7 @@ struct FChaosVDParticleDynamicMisc : public FChaosVDWrapperDataBase
 	bool bDisabled;
 };
 
-inline FArchive& operator<<(FArchive& Ar, FChaosVDParticleDynamicMisc& Data)
-{
-	Data.Serialize(Ar);
-	return Ar;
-}
-
-template<>
-struct TStructOpsTypeTraits<FChaosVDParticleDynamicMisc> : public TStructOpsTypeTraitsBase2<FChaosVDParticleDynamicMisc>
-{
-	enum
-	{
-		WithSerializer = true,
-	};
-};
+CVD_IMPLEMENT_SERIALIZER(FChaosVDParticleDynamicMisc)
 
 /** Represents the data of a connectivity Edge that CVD can use to reconstruct it during playback */
 USTRUCT()
@@ -521,20 +451,7 @@ struct FChaosVDConnectivityEdge
 	}
 };
 
-inline FArchive& operator<<(FArchive& Ar, FChaosVDConnectivityEdge& Data)
-{
-	Data.Serialize(Ar);
-	return Ar;
-}
-
-template<>
-struct TStructOpsTypeTraits<FChaosVDConnectivityEdge> : public TStructOpsTypeTraitsBase2<FChaosVDConnectivityEdge>
-{
-	enum
-	{
-		WithSerializer = true,
-	};
-};
+CVD_IMPLEMENT_SERIALIZER(FChaosVDConnectivityEdge)
 
 /** Structure contained data from a Clustered Particle.
  * Used to be able to show the values in the editor and allow changes via the Property Editor.
@@ -626,21 +543,7 @@ struct FChaosVDParticleCluster : public FChaosVDWrapperDataBase
 	bool bIsChildToParentLocked = false;
 };
 
-inline FArchive& operator<<(FArchive& Ar, FChaosVDParticleCluster& Data)
-{
-	Data.Serialize(Ar);
-	return Ar;
-}
-
-template<>
-struct TStructOpsTypeTraits<FChaosVDParticleCluster> : public TStructOpsTypeTraitsBase2<FChaosVDParticleCluster>
-{
-	enum
-	{
-		WithSerializer = true,
-	};
-};
-
+CVD_IMPLEMENT_SERIALIZER(FChaosVDParticleCluster)
 
 /** Simplified UStruct version of FChaosVDParticleDataWrapper.
  * Used to be able to show the values in the editor and allow changes via the Property Editor.
@@ -706,17 +609,4 @@ struct FChaosVDParticleDataWrapper : public FChaosVDWrapperDataBase
 	CHAOSVDRUNTIME_API bool Serialize(FArchive& Ar);
 };
 
-inline FArchive& operator<<(FArchive& Ar,FChaosVDParticleDataWrapper& Data)
-{
-	Data.Serialize(Ar);
-	return Ar;
-}
-
-template<>
-struct TStructOpsTypeTraits<FChaosVDParticleDataWrapper> : public TStructOpsTypeTraitsBase2<FChaosVDParticleDataWrapper>
-{
-	enum
-	{
-		WithSerializer = true,
-	};
-};
+CVD_IMPLEMENT_SERIALIZER(FChaosVDParticleDataWrapper)

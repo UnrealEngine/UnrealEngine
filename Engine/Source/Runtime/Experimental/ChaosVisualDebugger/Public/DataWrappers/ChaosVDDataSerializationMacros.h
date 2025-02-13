@@ -32,14 +32,5 @@
 		{\
 			Data.Serialize(Ar); \
 			return Ar; \
-		} \
-		template<>\
-		struct TStructOpsTypeTraits<Type> : public TStructOpsTypeTraitsBase2<Type> \
-		{\
-			enum\
-			{\
-				WithSerializer = true,\
-			};\
-		};\
-
+		} 
 #endif

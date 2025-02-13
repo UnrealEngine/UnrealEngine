@@ -23,6 +23,11 @@ namespace Chaos
 			return DataBuffer;
 		}
 
+		int32 GetSize() const
+		{
+			return DataBuffer.Num();
+		}
+
 		void Serialize(FArchive& Ar)
 		{
 			Ar << DataBuffer;

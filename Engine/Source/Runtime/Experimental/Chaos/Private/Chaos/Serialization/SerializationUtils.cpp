@@ -16,6 +16,9 @@ namespace Chaos
 {
 	namespace Serialization::Private
 	{
+		static bool bUseFastStructSerializer = false;
+		static FAutoConsoleVariableRef CVarSolverSerializerUseFastStructSerializer(TEXT("p.chaos.serialization.UseBuiltInSerializer"), bUseFastStructSerializer, TEXT("If set to true, solver serialization will use the new fast struct serializer. Otherwise it will use the built in serializer"));
+	
 		static bool CanBulkSerialize(FProperty* Property)
 		{
 	#if PLATFORM_LITTLE_ENDIAN
@@ -83,8 +86,15 @@ namespace Chaos
 			}
 		}
 
-		void FastStructSerialize(UScriptStruct* Struct, void* SourceData, FArchive& Ar)
+		void FastStructSerialize(UScriptStruct* Struct, void* SourceData, FArchive& Ar, void* Defaults)
 		{
+			if (!bUseFastStructSerializer)
+			{
+				Ar.SetUseUnversionedPropertySerialization(true);
+				Struct->SerializeTaggedProperties(Ar, static_cast<uint8*>(SourceData), Struct, static_cast<uint8*>(Defaults));
+				return;
+			}
+	
 			for (FProperty* Property = Struct->PropertyLink; Property != nullptr; Property = Property->PropertyLinkNext)
 			{
 				for (int32 Idx = 0; Idx < Property->ArrayDim; Idx++)

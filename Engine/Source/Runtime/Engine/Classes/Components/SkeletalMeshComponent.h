@@ -1992,11 +1992,16 @@ private:
 		template<typename ElementType>
 		void AppendDataFromElement(ElementType& InElement)
 		{
-			DataOffsetsPerElementIndex.Emplace(MigratedStateAsBytes.GetDataAsByteArrayRef().Num());
+			DataOffsetsPerElementIndex.Emplace(GetSize());
 			InElement.SerializeState(MigratedStateAsBytes);
 		}
 
 		void Serialize(FArchive& Ar);
+
+		int32 GetSize() const
+		{
+			return MigratedStateAsBytes.GetSize();
+		}
 
 	private:
 		int32 GetDataSizeForElementIndex(int32 ElementIndex) const;

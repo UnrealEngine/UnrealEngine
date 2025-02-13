@@ -14,13 +14,14 @@ namespace Chaos
 	namespace Serialization::Private
 	{
 		/** Lightweight unversioned ustruct serializer */
-		UE_INTERNAL CHAOS_API void FastStructSerialize(UScriptStruct* Struct, void* SourceData, FArchive& Ar);
+		UE_INTERNAL CHAOS_API void FastStructSerialize(UScriptStruct* Struct, void* SourceData, FArchive& Ar, void* Defaults = nullptr);
 
 		/** Lightweight unversioned ustruct serializer */
 		template<typename StructType>
 		UE_INTERNAL void FastStructSerialize(FArchive& Ar, StructType* Data)
 		{
-			FastStructSerialize(StructType::StaticStruct(), reinterpret_cast<void*>(Data), Ar);
+			StructType DefaultStruct = StructType();
+			FastStructSerialize(StructType::StaticStruct(), reinterpret_cast<void*>(Data), Ar, &DefaultStruct);
 		}
 	}
 }

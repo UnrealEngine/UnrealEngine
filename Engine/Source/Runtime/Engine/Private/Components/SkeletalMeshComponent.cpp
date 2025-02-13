@@ -3801,9 +3801,13 @@ void USkeletalMeshComponent::FMigratedPhysicsState::ReadElementDataIntoBuffer(Ch
 
 	TArray<uint8>& AsByteArray = MigratedStateAsBytes.GetDataAsByteArrayRef();
 
-	if (StartPos + SizeToCopy < AsByteArray.Num())
+	if (ensure(StartPos + SizeToCopy < AsByteArray.Num()))
 	{
 		TargetBuffer.GetDataAsByteArrayRef().Append(&AsByteArray[StartPos], SizeToCopy);
+	}
+	else
+	{
+		UE_LOG(LogSkeletalMesh, Error, TEXT("[Physics State Migration] Attempted to read data out of bounds! | Buffer size [%d] | Start Pos [%d]| SizeToCopy [%d]"), AsByteArray.Num(), StartPos, SizeToCopy);
 	}
 	
 	CurrentReadElementIndex++;
@@ -3811,13 +3815,28 @@ void USkeletalMeshComponent::FMigratedPhysicsState::ReadElementDataIntoBuffer(Ch
 
 int32 USkeletalMeshComponent::FMigratedPhysicsState::GetDataSizeForElementIndex(int32 ElementIndex) const
 {
-	if (!DataOffsetsPerElementIndex.IsValidIndex(ElementIndex))
+	if (!ensure(DataOffsetsPerElementIndex.IsValidIndex(ElementIndex)))
 	{
+		UE_LOG(LogSkeletalMesh, Error, TEXT("[Physics State Migration] Attempted to get the data size for an invalid element index | Requested Index [%d] | Max Element Index [%d] "), ElementIndex, DataOffsetsPerElementIndex.Num());
 		return 0;
 	}
 
-	int32 NextIndex = ElementIndex + 1;
-	return DataOffsetsPerElementIndex.IsValidIndex(NextIndex) ? DataOffsetsPerElementIndex[NextIndex] - DataOffsetsPerElementIndex[ElementIndex] : 0;
+	const int32 NextIndex = ElementIndex + 1;
+
+	if (DataOffsetsPerElementIndex.IsValidIndex(NextIndex))
+	{
+		return DataOffsetsPerElementIndex[NextIndex] - DataOffsetsPerElementIndex[ElementIndex];
+	}
+
+	if (ensure(DataOffsetsPerElementIndex.Num() == NextIndex))
+	{
+		// If this is the last element, the size of data to read is the remaining of the buffer from where we currently are at
+		const int32 TotalInnerBufferSizeMinusOne = GetSize() - 1;
+		return TotalInnerBufferSizeMinusOne - DataOffsetsPerElementIndex[ElementIndex];
+	}
+
+	UE_LOG(LogSkeletalMesh, Error, TEXT("[Physics State Migration] Failed to get the data size for Index [%d] "), ElementIndex);
+	return 0;
 }
 
 int32 USkeletalMeshComponent::FMigratedPhysicsState::GetDataOffset(int32 ElementIndex) const
