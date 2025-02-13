@@ -440,7 +440,7 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 
 				if (TagData.IsValid() && TagToAttributeMap.Contains(FName(TagData.GetOriginalAttribute())))
 				{
-					PCG::Private::SetAttributeFromTag(TagData, PointMetadata, MetadataEntry, /*bCanCreateAttribute=*/false);
+					PCG::Private::SetAttributeFromTag(TagData, PointMetadata, MetadataEntry);
 				}
 			}
 		};

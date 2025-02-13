@@ -6,6 +6,7 @@
 #include "PCGDataAsset.h"
 #include "PCGSettings.h"
 #include "Elements/PCGLoadObjectsContext.h"
+#include "Helpers/PCGTagHelpers.h"
 
 struct FAssetData;
 
@@ -89,6 +90,17 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bLoadFromInput", EditConditionHides))
 	FName DataIndexTag = NAME_None;
 
+	// Exposes an attribute set pin to override defaults of the loaded data assets.
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	bool bSetDefaultAttributeOverridesFromInput = false;
+
+	// List of Tag:Value default value overrides to apply on the loaded data assets.
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (Tooltip="Tag:Value default overrides to be applied to the loaded data.", EditCondition = "!bSetDefaultOverridesFromInput", EditConditionHides))
+	TArray<FString> DefaultAttributeOverrides;
+
+	UPROPERTY(meta = (Tooltip="Overridable-only value to set multiple tags from a single string. If provided, the entries in the Default Value Overrides will be ignored.", PCG_Overridable))
+	FString CommaSeparatedDefaultAttributeOverrides;
+
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (Tooltip="Warns if asset is null or couldn't be loaded"))
 	bool bWarnIfNoAsset = true;
 
@@ -101,7 +113,14 @@ public:
 	bool bSynchronousLoad = false;
 };
 
-struct FPCGLoadDataAssetContext : public FPCGLoadObjectsFromPathContext {};
+struct FPCGLoadDataAssetContext : public FPCGLoadObjectsFromPathContext 
+{
+	TArray<TObjectPtr<const UPCGParamData>> DefaultProviders;
+	TArray<PCG::Private::FParseTagResult> DefaultValueTags;
+
+	bool bDefaultsMatchInput = false;
+	bool bShouldApplyDefaults = false;
+};
 
 class PCG_API FPCGLoadDataAssetElement : public IPCGElementWithCustomContext<FPCGLoadDataAssetContext>
 {

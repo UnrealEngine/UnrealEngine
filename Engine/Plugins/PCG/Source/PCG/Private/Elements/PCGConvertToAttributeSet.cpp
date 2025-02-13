@@ -124,7 +124,7 @@ bool FPCGTagsToAttributeSetElement::ExecuteInternal(FPCGContext* Context) const
 
 		for (const FString& DataTag : Input.Tags)
 		{
-			PCG::Private::SetAttributeFromTag(DataTag, ParamData->Metadata, EntryKey, /*bCanCreateAttribute=*/true);
+			PCG::Private::SetAttributeFromTag(DataTag, ParamData->Metadata, EntryKey, PCG::Private::ESetAttributeFromTagFlags::CreateAttribute);
 		}
 	}
 

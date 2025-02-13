@@ -1048,7 +1048,7 @@ void UPCGBasePointData::AddSinglePointFromActor(AActor* InActor, bool* bOutOptio
 	for (FName Tag : InActor->Tags)
 	{
 		PCG::Private::FParseTagResult TagData(Tag);
-		if (PCG::Private::SetAttributeFromTag(TagData, Metadata, PointMetadataEntry, /*bCanCreateAttribute=*/true))
+		if (PCG::Private::SetAttributeFromTag(TagData, Metadata, PointMetadataEntry, PCG::Private::ESetAttributeFromTagFlags::CreateAttribute))
 		{
 			bSanitizedAttributeNames |= TagData.HasBeenSanitized();
 		}

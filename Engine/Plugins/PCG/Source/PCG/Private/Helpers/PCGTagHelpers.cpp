@@ -37,11 +37,11 @@ namespace Private
 				{
 					Result.NumericValue = FCString::Atod(*RightSide);
 				}
-				else if (RightSide.Equals(TEXT("True")))
+				else if (RightSide.Equals(TEXT("True"), ESearchCase::IgnoreCase))
 				{
 					Result.BooleanValue = true;
 				}
-				else if (RightSide.Equals(TEXT("False")))
+				else if (RightSide.Equals(TEXT("False"), ESearchCase::IgnoreCase))
 				{
 					Result.BooleanValue = false;
 				}
@@ -85,13 +85,13 @@ namespace Private
 
 	bool CreateAttributeFromTag(const FParseTagResult& InTagData, UPCGMetadata* InMetadata)
 	{
-		return SetAttributeFromTag(InTagData, InMetadata, PCGInvalidEntryKey, /*bCanCreateAttribute=*/true);
+		return SetAttributeFromTag(InTagData, InMetadata, PCGInvalidEntryKey, ESetAttributeFromTagFlags::OverwriteAttributeIfDifferentType);
 	}
 
-	bool SetAttributeFromTag(const FString& InTag, UPCGMetadata* InMetadata, PCGMetadataEntryKey InEntryKey, bool bInCanCreateAttribute, FParseTagResult* OutResult)
+	bool SetAttributeFromTag(const FString& InTag, UPCGMetadata* InMetadata, PCGMetadataEntryKey InEntryKey, ESetAttributeFromTagFlags Flags, FParseTagResult* OutResult)
 	{
 		FParseTagResult TagData = ParseTag(InTag);
-		const bool bSetSuccess = SetAttributeFromTag(TagData, InMetadata, InEntryKey, bInCanCreateAttribute);
+		const bool bSetSuccess = SetAttributeFromTag(TagData, InMetadata, InEntryKey, Flags);
 
 		if (OutResult)
 		{
@@ -101,7 +101,7 @@ namespace Private
 		return bSetSuccess;
 	}
 
-	bool SetAttributeFromTag(const FParseTagResult& TagData, UPCGMetadata* InMetadata, PCGMetadataEntryKey InEntryKey, bool bInCanCreateAttribute)
+	bool SetAttributeFromTag(const FParseTagResult& TagData, UPCGMetadata* InMetadata, PCGMetadataEntryKey InEntryKey, ESetAttributeFromTagFlags Flags)
 	{
 		check(InMetadata);
 
@@ -109,56 +109,72 @@ namespace Private
 		{
 			FName AttributeName(TagData.Attribute);
 
-			auto GetAttribute = [InMetadata, bInCanCreateAttribute, &AttributeName](auto DefaultValue)
+			auto SetValue = [InMetadata, &AttributeName, InEntryKey, Flags](auto DefaultValue, auto Value)
 			{
-				using AttributeType = decltype(DefaultValue);
-				if (bInCanCreateAttribute)
+				using AttributeType = decltype(Value);
+
+				const bool bCanCreateAttribute = !!((Flags & ESetAttributeFromTagFlags::CreateAttribute) | (Flags & ESetAttributeFromTagFlags::OverwriteAttributeIfDifferentType));
+				const bool bCanOverwriteAttribute = !!(Flags & ESetAttributeFromTagFlags::OverwriteAttributeIfDifferentType);
+
+				FPCGMetadataAttribute<AttributeType>* Attribute = nullptr;
+
+				if (bCanCreateAttribute)
 				{
-					return InMetadata->FindOrCreateAttribute<AttributeType>(AttributeName, DefaultValue, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false, /*bOverwriteIfTypeMismatch=*/true);
+					Attribute = InMetadata->FindOrCreateAttribute<AttributeType>(AttributeName, DefaultValue, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false, /*bOverwriteIfTypeMismatch=*/bCanOverwriteAttribute);
 				}
 				else
 				{
-					return InMetadata->GetMutableTypedAttribute<AttributeType>(AttributeName);
+					Attribute = InMetadata->GetMutableTypedAttribute<AttributeType>(AttributeName);
 				}
+
+				if (Attribute)
+				{
+					if (InEntryKey != PCGInvalidEntryKey)
+					{
+						Attribute->SetValue(InEntryKey, Value);
+						return true;
+					}
+					else if (!!(Flags & ESetAttributeFromTagFlags::SetDefaultValue))
+					{
+						Attribute->SetDefaultValue(Value);
+						return true;
+					}
+				}
+
+				return false;
 			};
 
 			if (TagData.HasNumericValue())
 			{
-				FPCGMetadataAttribute<double>* Attribute = GetAttribute(0.0);
-				if (Attribute && InEntryKey != PCGInvalidEntryKey)
-				{
-					Attribute->SetValue(InEntryKey, TagData.NumericValue.GetValue());
-				}
+				return SetValue(0.0, TagData.NumericValue.GetValue());
 			}
 			else if (TagData.HasBooleanValue())
 			{
-				FPCGMetadataAttribute<bool>* Attribute = GetAttribute(false);
-				if (Attribute && InEntryKey != PCGInvalidEntryKey)
-				{
-					Attribute->SetValue(InEntryKey, TagData.BooleanValue.GetValue());
-				}
+				return SetValue(false, TagData.BooleanValue.GetValue());
 			}
 			else if (TagData.HasValue())
 			{
-				FPCGMetadataAttribute<FString>* Attribute = GetAttribute(FString());
-				if (Attribute && InEntryKey != PCGInvalidEntryKey)
-				{
-					Attribute->SetValue(InEntryKey, TagData.Value.GetValue());
-				}
+				return SetValue(FString(), TagData.Value.GetValue());
 			}
-			else
+			else // Default boolean tag, assumes default is false.
 			{
-				FPCGMetadataAttribute<bool>* Attribute = GetAttribute(false);
-				if (Attribute && InEntryKey != PCGInvalidEntryKey)
-				{
-					Attribute->SetValue(InEntryKey, true);
-				}
+				return SetValue(false, true);
 			}
-
-			return true;
 		}
 		
 		return false;
+	}
+
+	// DEPRECATED 5.6
+	bool SetAttributeFromTag(const FString& InTag, UPCGMetadata* InMetadata, PCGMetadataEntryKey InEntryKey, bool bInCanCreateAttribute, FParseTagResult* OutResult)
+	{
+		return SetAttributeFromTag(InTag, InMetadata, InEntryKey, bInCanCreateAttribute ? ESetAttributeFromTagFlags::OverwriteAttributeIfDifferentType : ESetAttributeFromTagFlags::None, OutResult);
+	}
+
+	// DEPRECATED 5.6
+	bool SetAttributeFromTag(const FParseTagResult& TagData, UPCGMetadata* InMetadata, PCGMetadataEntryKey InEntryKey, bool bInCanCreateAttribute)
+	{
+		return SetAttributeFromTag(TagData, InMetadata, InEntryKey, bInCanCreateAttribute ? ESetAttributeFromTagFlags::OverwriteAttributeIfDifferentType : ESetAttributeFromTagFlags::None);
 	}
 }
 }

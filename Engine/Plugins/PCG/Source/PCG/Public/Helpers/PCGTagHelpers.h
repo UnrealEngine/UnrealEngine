@@ -29,6 +29,15 @@ namespace Private
 		TOptional<bool> BooleanValue;
 	};
 
+	enum class ESetAttributeFromTagFlags : uint8
+	{
+		None = 0,
+		CreateAttribute = 1,
+		OverwriteAttributeIfDifferentType = 2,
+		SetDefaultValue = 4
+	};
+	ENUM_CLASS_FLAGS(ESetAttributeFromTagFlags);
+
 	// Builds the tag result structure from the provided tag.
 	PCG_API FParseTagResult ParseTag(const FString& InTag);
 	PCG_API FParseTagResult ParseTag(FName InTag);
@@ -38,7 +47,14 @@ namespace Private
 	PCG_API bool CreateAttributeFromTag(const FParseTagResult& InTagData, UPCGMetadata* InMetadata);
 
 	// Parses a tag, optionally creates the corresponding attribute on the provided metadata and sets the value. If the name is invalid or the predicate rejects it, will return false.
+	PCG_API bool SetAttributeFromTag(const FString& InTag, UPCGMetadata* InMetadata, PCGMetadataEntryKey InKey, ESetAttributeFromTagFlags Flags = ESetAttributeFromTagFlags::None, FParseTagResult* OutResult = nullptr);
+	PCG_API bool SetAttributeFromTag(const FParseTagResult& InTagData, UPCGMetadata* InMetadata, PCGMetadataEntryKey InKey, ESetAttributeFromTagFlags Flags = ESetAttributeFromTagFlags::None);
+
+	// Deprecated methods
+	UE_DEPRECATED(5.6, "Use the version with the flags parameters")
 	PCG_API bool SetAttributeFromTag(const FString& InTag, UPCGMetadata* InMetadata, PCGMetadataEntryKey InKey, bool bInCanCreateAttribute, FParseTagResult* OutResult = nullptr);
+
+	UE_DEPRECATED(5.6, "Use the version with the flags parameter")
 	PCG_API bool SetAttributeFromTag(const FParseTagResult& InTagData, UPCGMetadata* InMetadata, PCGMetadataEntryKey InKey, bool bInCanCreateAttribute);
 }
 }
