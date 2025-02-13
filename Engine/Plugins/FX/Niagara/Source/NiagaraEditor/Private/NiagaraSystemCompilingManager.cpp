@@ -15,7 +15,7 @@
 
 #define LOCTEXT_NAMESPACE "NiagaraCompilationManager"
 
-static int GNiagaraCompilationMaxActiveTaskCount = 16;
+static int GNiagaraCompilationMaxActiveTaskCount = 24;
 static FAutoConsoleVariableRef CVarNiagaraCompilationMaxActiveTaskCount(
 	TEXT("fx.Niagara.Compilation.MaxActiveTaskCount"),
 	GNiagaraCompilationMaxActiveTaskCount,
@@ -567,8 +567,28 @@ bool FNiagaraSystemCompilingManager::ConditionalLaunchTask()
 	{
 		FReadScopeLock Read(QueueLock);
 
-		if (QueuedRequests.IsEmpty() || ActiveTasks.Num() >= GNiagaraCompilationMaxActiveTaskCount)
+		const int32 ActiveRequestCount = ActiveTasks.Num();
+		const int32 QueuedRequestCount = QueuedRequests.Num();
+
+		if (QueuedRequestCount == 0)
 		{
+			return false;
+		}
+		else if (ActiveRequestCount >= GNiagaraCompilationMaxActiveTaskCount)
+		{
+			if (QueuedRequestCount > PeakReportedPendingTaskCount)
+			{
+				static const double MinTimeBetweenReports = 5.0;
+				const double CurrentTime = FPlatformTime::Seconds();
+				if (CurrentTime - LastTaskCountReportTime >= MinTimeBetweenReports)
+				{
+					PeakReportedPendingTaskCount = QueuedRequestCount;
+					LastTaskCountReportTime = CurrentTime;
+
+					UE_LOG(LogNiagaraEditor, Display, TEXT("Wanted to launch a task, but there's already %d active tasks - keeping %d requests queued. Consider increasing fx.Niagara.Compilation.MaxActiveTaskCount which is currently %d"),
+						ActiveRequestCount, QueuedRequestCount, GNiagaraCompilationMaxActiveTaskCount);
+				}
+			}
 			return false;
 		}
 	}

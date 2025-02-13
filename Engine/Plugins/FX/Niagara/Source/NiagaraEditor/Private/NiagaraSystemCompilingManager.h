@@ -68,4 +68,7 @@ protected:
 
 	mutable FRWLock GameThreadFunctionLock;
 	TArray<FGameThreadFunction> GameThreadFunctions;
+
+	int32 PeakReportedPendingTaskCount = 0;
+	double LastTaskCountReportTime = 0;
 };

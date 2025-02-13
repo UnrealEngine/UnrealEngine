@@ -181,11 +181,11 @@ FAutoConsoleVariableRef CVarNiagaraPrecachePSOAtAssetLoadingTime(
 	ECVF_Default);
 
 #if WITH_EDITORONLY_DATA
-static int GNiagaraOnDemandCompileEnabled = 1;
+static int GNiagaraOnDemandCompileEnabled = 2;
 static FAutoConsoleVariableRef CVarNiagaraOnDemandCompileEnabled(
 	TEXT("fx.Niagara.OnDemandCompileEnabled"),
 	GNiagaraOnDemandCompileEnabled,
-	TEXT("Compiles Niagara Systems on demand rather than on post load."),
+	TEXT("Compiles Niagara Systems on demand rather than on post load.  1 - Will defer when in editor; 2 - Will defer in editor & game"),
 	ECVF_Default
 );
 
@@ -788,7 +788,9 @@ void UNiagaraSystem::UpdateSystemAfterLoad()
 				// commandlet. We don't need it for normal post-loading.
 				Modify();
 			}
-			if ( !GIsEditor || GNiagaraOnDemandCompileEnabled == 0 )
+
+			const bool CompileOnLoad = !GNiagaraOnDemandCompileEnabled || (GIsEditor && GNiagaraOnDemandCompileEnabled == 1);
+			if (CompileOnLoad)
 			{
 				RequestCompile(false);
 			}
