@@ -630,6 +630,10 @@ void UAnimLayer::SetSelectedInList(bool bInValue)
 							{
 								for (const TPair<FName, FAnimLayerPropertyAndChannels>& ControlName : SectionItem.AnimLayerSet.Names)
 								{
+									if (bIsSelectedInList && ControlRig->IsControlSelected(ControlName.Key) == false)
+									{
+										continue; //don't select it if not selected
+									}
 									FChannelMapInfo* pChannelIndex = CRSection->ControlChannelMap.Find(ControlName.Key);
 									if (pChannelIndex != nullptr)
 									{
