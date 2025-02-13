@@ -59,6 +59,10 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
 	//~End UPCGSettings interface
 
+	//~Begin IPCGSettingsDefaultValueProvider interface
+	virtual EPCGMetadataTypes GetPinInitialDefaultValueType(FName PinLabel) const override { return EPCGMetadataTypes::Double; }
+	//~End IPCGSettingsDefaultValueProvider interface
+
 public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	EPCGMetadataTrigOperation Operation = EPCGMetadataTrigOperation::Acos;

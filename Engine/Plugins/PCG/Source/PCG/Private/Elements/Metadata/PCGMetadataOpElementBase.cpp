@@ -381,7 +381,13 @@ FString UPCGMetadataSettingsBase::GetPinDefaultValueAsString(const FName PinLabe
 
 EPCGMetadataTypes UPCGMetadataSettingsBase::GetPinInitialDefaultValueType(const FName PinLabel) const
 {
-	return EPCGMetadataTypes::Double;
+	// All overrides should exist for clarity and robustness.
+#if WITH_EDITOR
+	ensure(false);
+	PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("GetPinInitialDefaultValueTypeNotOverridden", "GetPinInitialDefaultValueType not overridden by node: {0}"), FText::FromName(GetDefaultNodeName())));
+#endif // WITH_EDITOR
+
+	return EPCGMetadataTypes::Unknown;
 }
 
 bool UPCGMetadataSettingsBase::IsInputPinRequiredByExecution(const UPCGPin* InPin) const

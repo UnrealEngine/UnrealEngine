@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Elements/PCGParseString.h"
+#include "Elements/Metadata/PCGParseString.h"
 
 #include "PCGContext.h"
 

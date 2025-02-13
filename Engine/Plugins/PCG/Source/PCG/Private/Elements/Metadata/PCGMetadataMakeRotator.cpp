@@ -9,6 +9,34 @@
 
 #define LOCTEXT_NAMESPACE "PCGMetadataMakeRotatorSettings"
 
+namespace PCGMetadataMakeRotator::Helpers
+{
+	FVector GetAxisAlignedVector(const FName PinLabel)
+	{
+		if (PinLabel == PCGMetadataMakeRotatorConstants::XLabel || PinLabel == PCGMetadataMakeRotatorConstants::ForwardLabel)
+		{
+			return FVector::ForwardVector;
+		}
+		else if (PinLabel == PCGMetadataMakeRotatorConstants::YLabel || PinLabel == PCGMetadataMakeRotatorConstants::RightLabel)
+		{
+			return FVector::RightVector;
+		}
+		else if (PinLabel == PCGMetadataMakeRotatorConstants::ZLabel || PinLabel == PCGMetadataMakeRotatorConstants::UpLabel)
+		{
+			return FVector::UpVector;
+		}
+		else
+		{
+			return FVector::ZeroVector;
+		}
+	}
+
+	FString GetAxisAlignedVectorString(const FName PinLabel)
+	{
+		return PCG::Private::MetadataTraits<FVector>::ToString(GetAxisAlignedVector(PinLabel));
+	}
+}
+
 FName UPCGMetadataMakeRotatorSettings::GetInputPinLabel(uint32 Index) const
 {
 	switch (Operation)
@@ -145,26 +173,54 @@ FString UPCGMetadataMakeRotatorSettings::GetPinInitialDefaultValueString(FName P
 {
 	switch (Operation)
 	{
-		case EPCGMetadataMakeRotatorOp::MakeRotFromX: // fall-through
-		case EPCGMetadataMakeRotatorOp::MakeRotFromY: // fall-through
-		case EPCGMetadataMakeRotatorOp::MakeRotFromZ: // fall-through
-		case EPCGMetadataMakeRotatorOp::MakeRotFromAngles:
-			return PCG::Private::MetadataTraits<double>::ZeroValueString();
+		case EPCGMetadataMakeRotatorOp::MakeRotFromAxes:
+		case EPCGMetadataMakeRotatorOp::MakeRotFromX:  // fall-through
+		case EPCGMetadataMakeRotatorOp::MakeRotFromY:  // fall-through
+		case EPCGMetadataMakeRotatorOp::MakeRotFromZ:  // fall-through
 		case EPCGMetadataMakeRotatorOp::MakeRotFromXY: // fall-through
 		case EPCGMetadataMakeRotatorOp::MakeRotFromYX: // fall-through
 		case EPCGMetadataMakeRotatorOp::MakeRotFromXZ: // fall-through
 		case EPCGMetadataMakeRotatorOp::MakeRotFromZX: // fall-through
 		case EPCGMetadataMakeRotatorOp::MakeRotFromYZ: // fall-through
-		case EPCGMetadataMakeRotatorOp::MakeRotFromZY:
-			return PCG::Private::MetadataTraits<FVector2D>::ZeroValueString();
-		case EPCGMetadataMakeRotatorOp::MakeRotFromAxes:
-			return PCG::Private::MetadataTraits<FVector>::ZeroValueString();
+		case EPCGMetadataMakeRotatorOp::MakeRotFromZY: // fall-through
+			return PCGMetadataMakeRotator::Helpers::GetAxisAlignedVectorString(PinLabel);
+		case EPCGMetadataMakeRotatorOp::MakeRotFromAngles:
+			return PCG::Private::MetadataTraits<double>::ZeroValueString();
 		default:
 			checkNoEntry();
 			return FString();
 	}
 }
 #endif // WITH_EDITOR
+
+bool UPCGMetadataMakeRotatorSettings::CreateInitialDefaultValueAttribute(const FName PinLabel, UPCGMetadata* OutMetadata) const
+{
+	const FVector Value = PCGMetadataMakeRotator::Helpers::GetAxisAlignedVector(PinLabel);
+	return nullptr != OutMetadata->CreateAttribute(NAME_None, Value, /*bAllowsInterpolation=*/true, /*bOverrideParent=*/false);
+}
+
+EPCGMetadataTypes UPCGMetadataMakeRotatorSettings::GetPinInitialDefaultValueType(FName PinLabel) const
+{
+	switch (Operation)
+	{
+		case EPCGMetadataMakeRotatorOp::MakeRotFromAxes: // fall-through
+		case EPCGMetadataMakeRotatorOp::MakeRotFromX:    // fall-through
+		case EPCGMetadataMakeRotatorOp::MakeRotFromY:    // fall-through
+		case EPCGMetadataMakeRotatorOp::MakeRotFromZ:    // fall-through
+		case EPCGMetadataMakeRotatorOp::MakeRotFromXY:   // fall-through
+		case EPCGMetadataMakeRotatorOp::MakeRotFromYX:   // fall-through
+		case EPCGMetadataMakeRotatorOp::MakeRotFromXZ:   // fall-through
+		case EPCGMetadataMakeRotatorOp::MakeRotFromZX:   // fall-through
+		case EPCGMetadataMakeRotatorOp::MakeRotFromYZ:   // fall-through
+		case EPCGMetadataMakeRotatorOp::MakeRotFromZY:
+			return EPCGMetadataTypes::Vector;
+		case EPCGMetadataMakeRotatorOp::MakeRotFromAngles:
+			return EPCGMetadataTypes::Double;
+		default:
+			checkNoEntry();
+			return EPCGMetadataTypes::Unknown;
+	}
+}
 
 void UPCGMetadataMakeRotatorSettings::ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfiguredInfo)
 {

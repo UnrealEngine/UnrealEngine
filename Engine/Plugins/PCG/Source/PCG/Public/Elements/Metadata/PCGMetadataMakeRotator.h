@@ -71,6 +71,8 @@ protected:
 #if WITH_EDITOR
 	virtual FString GetPinInitialDefaultValueString(FName PinLabel) const override;
 #endif // WITH_EDITOR
+	virtual bool CreateInitialDefaultValueAttribute(FName PinLabel, UPCGMetadata* OutMetadata) const override;
+	virtual EPCGMetadataTypes GetPinInitialDefaultValueType(FName PinLabel) const override;
 	//~End IPCGSettingsDefaultValueProvider interface
 
 public:

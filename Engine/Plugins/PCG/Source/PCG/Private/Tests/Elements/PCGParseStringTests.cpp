@@ -4,7 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGParamData.h"
-#include "Elements/PCGParseString.h"
+#include "Elements/Metadata/PCGParseString.h"
 
 class FPCGParseStringTestsBase : public FPCGTestBaseClass
 {

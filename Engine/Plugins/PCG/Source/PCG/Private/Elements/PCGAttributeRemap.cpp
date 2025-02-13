@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Elements/PCGAttributeRemap.h"
+#include "Elements/Metadata/PCGAttributeRemap.h"
 
 #include "PCGContext.h"
 #include "Helpers/PCGAsync.h"

@@ -6,7 +6,7 @@
 #include "PCGComponent.h"
 
 #include "Data/PCGPointData.h"
-#include "Elements/PCGAttributeRemap.h"
+#include "Elements/Metadata/PCGAttributeRemap.h"
 #include "PCGContext.h"
 
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGDensityRemapTest, FPCGTestBaseClass, "Plugins.PCG.DensityRemap.Basic", PCGTestsCommon::TestFlags)
