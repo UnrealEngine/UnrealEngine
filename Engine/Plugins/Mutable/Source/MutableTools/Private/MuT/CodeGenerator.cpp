@@ -107,8 +107,7 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
 	CodeGenerator::CodeGenerator(CompilerOptions::Private* Options)
-		: LocalPipe(TEXT("CodeGeneratorPipe")),
-		GenerateMeshConstantPipe(TEXT("GenerateMeshConstantPipe"))
+		: GenerateMeshConstantPipe(TEXT("GenerateMeshConstantPipe"))
 	{
 		CompilerOptions = Options;
 
@@ -206,8 +205,13 @@ namespace mu
 
 		else if (InNode->GetType()->IsA(NodeSurfaceNew::GetStaticType()))
 		{
-			// This no longer happens with the current tools.
-			check(false);
+			const NodeSurfaceNew* surfNode = static_cast<const NodeSurfaceNew*>(InNode.get());
+
+			// This happens only if we generate a node graph that has a NodeSurfaceNew at the root.
+			FSurfaceGenerationResult SurfResult;
+			FSurfaceGenerationOptions SurfaceOptions(Options);
+			GenerateSurface(SurfResult, SurfaceOptions, surfNode);
+			OutResult.Op = SurfResult.surfaceOp;
 			return;
 		}
 
@@ -407,11 +411,11 @@ namespace mu
 		// This can run in any thread.
 		UE::TUniqueLock Lock(GenerateLayoutConstantState.Mutex);
 		
-		TSharedPtr<const FLayout>* CachedLayout = GenerateLayoutConstantState.GeneratedLayouts.Find({ SourceLayout,MeshIDPrefix });
+		TSharedPtr<const FLayout>* it = GenerateLayoutConstantState.GeneratedLayouts.Find({ SourceLayout,MeshIDPrefix });
 
-		if (CachedLayout)
+		if (it)
 		{
-			return *CachedLayout;
+			return *it;
 		}
 
 		TSharedPtr<FLayout> GeneratedLayout = MakeShared<FLayout>();
@@ -590,98 +594,70 @@ namespace mu
 
 	void CodeGenerator::GenerateComponent_New(const FComponentGenerationOptions& Options, FGenericGenerationResult& Result, const NodeComponentNew* InNode)
 	{
-		TArray<FLODTask> LODTasks;
-		LODTasks.Reserve(InNode->LODs.Num());
+		const NodeComponentNew& node = *InNode;
 
-		// Launch tasks for each lod, making sure each LOD depends on the previous one.
-		FLODTask LastLODTask;
-		for (int32 LODIndex = 0; LODIndex < InNode->LODs.Num(); ++LODIndex)
+		// Create the expression for each component in this object
+		Ptr<ASTOpAddLOD> LODsOp = new ASTOpAddLOD();
+
+		for (int32 LODIndex = 0; LODIndex < node.LODs.Num(); ++LODIndex)
 		{
-			if (const NodeLOD* LODNode = InNode->LODs[LODIndex].get())
+			if (const NodeLOD* LODNode = node.LODs[LODIndex].get())
 			{
 				FLODGenerationOptions LODOptions(Options, LODIndex, InNode );
-				
-				bool bWasEmpty = false;
-				LastLODTask = GenerateLOD(LODOptions, LODNode, LastLODTask);
-				LODTasks.Add(LastLODTask);
+				FGenericGenerationResult LODResult;
+				Generate_LOD(LODOptions, LODResult, LODNode);
+
+				LODsOp->lods.Emplace(LODsOp, LODResult.Op);
 			}
 		}
 
-		// Launch the task that generates the component
-		// There could be more concurrency here, but it doesn't look like it is relevant yet.
-		FComponentTask ComponentTask = LocalPipe.Launch(TEXT("MutableComponentNew"),
-			[
-				LODTasks, InNode, Options,
-				this
-			]
-			() mutable
+		Ptr<ASTOp> LastInstOp = LODsOp;
+
+		if (NodeScalarPtr pScalarNode = InNode->OverlayMaterial)
+		{
+			Ptr<ASTOpAddOverlayMaterial> AddOverlayMaterialOp = new ASTOpAddOverlayMaterial();
+			AddOverlayMaterialOp->Instance = LastInstOp;
+
+			// Scalar
+			FScalarGenerationResult ScalarResult;
+			GenerateScalar(ScalarResult, Options, pScalarNode);
+			AddOverlayMaterialOp->OverlayMaterialId = ScalarResult.op;
+
+			LastInstOp = AddOverlayMaterialOp;
+		}
+
+		Ptr<ASTOpInstanceAdd> InstanceOp = new ASTOpInstanceAdd();
+		InstanceOp->type = EOpType::IN_ADDCOMPONENT;
+		InstanceOp->instance = Options.BaseInstance;
+		InstanceOp->value = LastInstOp;
+		InstanceOp->ExternalId = node.Id;
+
+		Result.Op = InstanceOp;
+
+		// Add a conditional if this component has conditions
+		for (const FirstPassGenerator::FComponent& Component: FirstPass.Components)
+		{
+			if (Component.Component != InNode)
 			{
-				FGenericGenerationResult Result;
+				continue;
+			}
 
-				// Create the expression for each component in this object
-				Ptr<ASTOpAddLOD> LODsOp = new ASTOpAddLOD();
-				for (FLODTask& LODTask : LODTasks)
-				{
-					FGenericGenerationResult LODResult = LODTask.GetResult();
-					LODsOp->lods.Emplace(LODsOp, LODResult.Op);
-				}
+			if (Component.ComponentCondition || Component.ObjectCondition)
+			{
+				// TODO: This could be done earlier?
+				Ptr<ASTOpBoolAnd> ConditionOp = new ASTOpBoolAnd();
+				ConditionOp->A = Component.ObjectCondition;
+				ConditionOp->B = Component.ComponentCondition;
 
-				Ptr<ASTOp> LastInstOp = LODsOp;
+				Ptr<ASTOpConditional> IfOp = new ASTOpConditional();
+				IfOp->type = EOpType::IN_CONDITIONAL;
+				IfOp->no = Options.BaseInstance;
+				IfOp->yes = Result.Op;
+				IfOp->condition = ConditionOp;
 
-				if (Ptr<NodeScalar> pScalarNode = InNode->OverlayMaterial)
-				{
-					Ptr<ASTOpAddOverlayMaterial> AddOverlayMaterialOp = new ASTOpAddOverlayMaterial();
-					AddOverlayMaterialOp->Instance = LastInstOp;
-
-					// Scalar
-					FScalarGenerationResult ScalarResult;
-					GenerateScalar(ScalarResult, Options, pScalarNode);
-					AddOverlayMaterialOp->OverlayMaterialId = ScalarResult.op;
-
-					LastInstOp = AddOverlayMaterialOp;
-				}
-
-				Ptr<ASTOpInstanceAdd> InstanceOp = new ASTOpInstanceAdd();
-				InstanceOp->type = EOpType::IN_ADDCOMPONENT;
-				InstanceOp->instance = Options.BaseInstance;
-				InstanceOp->value = LastInstOp;
-				InstanceOp->ExternalId = InNode->Id;
-
-				Result.Op = InstanceOp;
-
-				// Add a conditional if this component has conditions
-				for (const FirstPassGenerator::FComponent& Component : FirstPass.Components)
-				{
-					if (Component.Component != InNode)
-					{
-						continue;
-					}
-
-					if (Component.ComponentCondition || Component.ObjectCondition)
-					{
-						// TODO: This could be done earlier?
-						Ptr<ASTOpBoolAnd> ConditionOp = new ASTOpBoolAnd();
-						ConditionOp->A = Component.ObjectCondition;
-						ConditionOp->B = Component.ComponentCondition;
-
-						Ptr<ASTOpConditional> IfOp = new ASTOpConditional();
-						IfOp->type = EOpType::IN_CONDITIONAL;
-						IfOp->no = Options.BaseInstance;
-						IfOp->yes = Result.Op;
-						IfOp->condition = ConditionOp;
-
-						Result.Op = IfOp;
-					}
-				}
-
-				return Result;
-			},
-			LODTasks
-			);
-
-		// Sync point: we currently don't support task-based generation beyond components so we wait here.
-		// Otherwise we could return the component task to be chained with higher level tasks.
-		Result = ComponentTask.GetResult();
+				Result.Op = IfOp;
+			}
+		}
 	}
 
 
@@ -894,12 +870,19 @@ namespace mu
 	}
 
 
-	FSurfaceTask CodeGenerator::GenerateSurface( const FSurfaceGenerationOptions& Options, Ptr<const NodeSurfaceNew> SurfaceNode, FLODTask PreviousLODTask )
+    //---------------------------------------------------------------------------------------------
+    void CodeGenerator::GenerateSurface( FSurfaceGenerationResult& SurfaceResult, 
+										 const FSurfaceGenerationOptions& Options,
+                                         Ptr<const NodeSurfaceNew> SurfaceNode )
     {
         MUTABLE_CPUPROFILER_SCOPE(GenerateSurface);
 
+        // Build a series of operations to assemble the surface
+        Ptr<ASTOp> LastSurfOp;
+
         // Generate the mesh
         //------------------------------------------------------------------------
+        FMeshGenerationResult MeshResults;
 
 		// We don't add the mesh here, since it will be added directly at the top of the
 		// component expression in the NodeComponentNew generator with the right merges
@@ -928,10 +911,11 @@ namespace mu
 				continue;
 			}
 
-			if (Surface.ResultSurfaceTask.IsValid())
+			if (Surface.ResultSurfaceOp)
 			{
 				// Reuse the entire surface
-				return Surface.ResultSurfaceTask;
+				SurfaceResult.surfaceOp = Surface.ResultSurfaceOp;
+				return;
 			}
 			else
 			{
@@ -942,8 +926,16 @@ namespace mu
 
         if (TargetSurfaces.IsEmpty())
         {
-            return UE::Tasks::MakeCompletedTask<FSurfaceGenerationResult>();
+            return;
         }
+
+		// This assumes that the lods are processed in order. It checks it this way because some platforms may have empty lods at the top.
+		const bool bIsBaseForSharedSurface = 
+			SurfaceNode->SharedSurfaceId != INDEX_NONE && 
+			!SharedMeshOptionsMap.Contains(SurfaceNode->SharedSurfaceId);
+
+		// If this is true, we will reuse the surface properties from a higher LOD, se we can skip the generation of material properties and images.
+		const bool bShareSurface = SurfaceNode->SharedSurfaceId != INDEX_NONE && !bIsBaseForSharedSurface;
 
 		// Gather all modifiers that apply to this surface
 		TArray<FirstPassGenerator::FModifier> Modifiers;
@@ -957,889 +949,789 @@ namespace mu
 		// This pass on the modifiers is only to detect errors that cannot be detected at the point they are applied.
 		CheckModifiersForSurface(*SurfaceNode, Modifiers, Options.LODIndex);
 		
-        // Generate the mesh
-		FMeshGenerationStaticOptions MeshStaticOptions(ComponentId, Options.LODIndex);
-		MeshStaticOptions.ActiveTags = SurfaceNode->Tags;
-		MeshStaticOptions.State = Options.State;
-		FMeshGenerationDynamicOptions MeshDynamicOptions;
-		MeshDynamicOptions.bLayouts = true;
+		TBitArray<> LayoutFromExtension;
+        //if (SurfaceNode->Mesh)
+        {
+            MUTABLE_CPUPROFILER_SCOPE(SurfaceMesh);
 
-		// Normalize UVs if we're going to work with images and layouts.
-		// TODO: This should come from per-layout settings!
-		const bool bNormalizeUVs = false; // !SurfaceNode->Images.IsEmpty();
-		MeshDynamicOptions.bNormalizeUVs = bNormalizeUVs;
+            // Generate the mesh
+			FMeshGenerationStaticOptions MeshStaticOptions(ComponentId, Options.LODIndex);
+			MeshStaticOptions.ActiveTags = SurfaceNode->Tags;
+			MeshStaticOptions.State = Options.State;
+			FMeshGenerationDynamicOptions MeshDynamicOptions;
+			MeshDynamicOptions.bLayouts = true;
 
-		// The options depenend on the shared surface being generated, so we need to add the previous lod dependency
-		FMeshOptionsTask MeshOptionsTask = LocalPipe.Launch(TEXT("MutableSurfaceMeshOptions"),
-			[MeshDynamicOptions, SharedSurfaceId=SurfaceNode->SharedSurfaceId, this]() mutable
+			const FMeshGenerationResult* SharedMeshResults = nullptr;
+			if (bShareSurface)
 			{
-				// This assumes that the lods are processed in order. It checks it this way because some platforms may have empty lods at the top.
-				bool bIsBaseForSharedSurface = SharedSurfaceId != INDEX_NONE;
-				if (bIsBaseForSharedSurface)
-				{
-					UE::TUniqueLock Lock(SharedMeshOptionsMapMutex);
-					bIsBaseForSharedSurface = !SharedMeshOptionsMap.Contains(SharedSurfaceId);
-				}
+				// Do we have the surface we need to share it with?
+				SharedMeshResults = SharedMeshOptionsMap.Find(SurfaceNode->SharedSurfaceId);
+				check(SharedMeshResults);
 
-				// If this is true, we will reuse the surface properties from a higher LOD, se we can skip the generation of material properties and images.
-				const bool bShareSurface = SharedSurfaceId != INDEX_NONE && !bIsBaseForSharedSurface;
+				// Override the layouts with the ones from the surface we share
+				MeshDynamicOptions.OverrideLayouts = SharedMeshResults->GeneratedLayouts;
+			}
 
-				const FMeshGenerationResult* SharedMeshResults = nullptr;
-				if (bShareSurface)
-				{
-					UE::TUniqueLock Lock(SharedMeshOptionsMapMutex);
+			// Normalize UVs if we're going to work with images and layouts.
+			// TODO: This should come from per-layout settings!
+			const bool bNormalizeUVs = false; // !SurfaceNode->Images.IsEmpty();
+			MeshDynamicOptions.bNormalizeUVs = bNormalizeUVs;
 
-					// Do we have the surface we need to share it with?
-					SharedMeshResults = SharedMeshOptionsMap.Find(SharedSurfaceId);
-					check(SharedMeshResults);
+			// Ensure UV islands remain within their main layout block on lower LODs to avoid unexpected reordering 
+			// of the layout blocks when reusing a surface between LODs. Used to fix small displacements on vertices
+			// that may cause them to fall on a different block.
+			MeshDynamicOptions.bClampUVIslands = bShareSurface;
 
-					// Override the layouts with the ones from the surface we share
-					MeshDynamicOptions.OverrideLayouts = SharedMeshResults->GeneratedLayouts;
-				}
+            FMeshTask MeshTask = GenerateMesh(MeshStaticOptions, UE::Tasks::MakeCompletedTask<FMeshGenerationDynamicOptions>(MeshDynamicOptions), SurfaceNode->Mesh);
 
-				// Ensure UV islands remain within their main layout block on lower LODs to avoid unexpected reordering 
-				// of the layout blocks when reusing a surface between LODs. Used to fix small displacements on vertices
-				// that may cause them to fall on a different block.
-				MeshDynamicOptions.bClampUVIslands = bShareSurface;
+			// Apply the modifier for the post-normal operations stage.
+			MeshTask = ApplyMeshModifiers(Modifiers,
+				MeshStaticOptions, UE::Tasks::MakeCompletedTask<FMeshGenerationDynamicOptions>(MeshDynamicOptions),
+				MeshTask, SharedMeshResults, SurfaceNode->GetMessageContext(), nullptr);
 
-				return MeshDynamicOptions;
-			},
-			PreviousLODTask
-		);
+			// TODO
+			MeshResults = MeshTask.GetResult();
 
-        FMeshTask MeshTask = GenerateMesh(MeshStaticOptions, MeshOptionsTask, SurfaceNode->Mesh);
+			// Base mesh is allowed to be missing, aggregate all layouts and operations per layout indices in the
+			// generated mesh, base and extends.
+			TArray<CodeGenerator::FGeneratedLayout> SurfaceReferenceLayouts;
+			TArray<Ptr<ASTOp>> SurfaceLayoutOps;
 
-		// Apply the modifier for the post-normal operations stage.
-		MeshTask = ApplyMeshModifiers(Modifiers,
-			MeshStaticOptions, UE::Tasks::MakeCompletedTask<FMeshGenerationDynamicOptions>(MeshDynamicOptions),
-			MeshTask, SurfaceNode->SharedSurfaceId, SurfaceNode->GetMessageContext(), nullptr);
-
-		FSurfaceTask SurfaceTask = LocalPipe.Launch(TEXT("MutableSurface"),
-			[
-				MeshTask,
-					SurfaceNode,
-					ComponentId, Options, 
-					Modifiers,
-					TargetSurfaces,
-					// We need to call some local methods which should be fine sinc4e. 
-					this
-			] 
-			() mutable
+			int32 MaxLayoutNum = MeshResults.GeneratedLayouts.Num();
+			for (const FMeshGenerationResult::FExtraLayouts& ExtraLayoutData : MeshResults.ExtraMeshLayouts)
 			{
-				FMeshGenerationResult MeshResults = MeshTask.GetResult();
+				MaxLayoutNum = FMath::Max(MaxLayoutNum, ExtraLayoutData.GeneratedLayouts.Num());
+			}
 
-				// Base mesh is allowed to be missing, aggregate all layouts and operations per layout indices in the
-				// generated mesh, base and extends.
-				TArray<FGeneratedLayout> SurfaceReferenceLayouts;
-				TArray<Ptr<ASTOp>> SurfaceLayoutOps;
+			SurfaceReferenceLayouts.SetNum(MaxLayoutNum);
+			SurfaceLayoutOps.SetNum(MaxLayoutNum);
+			LayoutFromExtension.Init(false, MaxLayoutNum);
 
-				int32 MaxLayoutNum = MeshResults.GeneratedLayouts.Num();
-				for (const FMeshGenerationResult::FExtraLayouts& ExtraLayoutData : MeshResults.ExtraMeshLayouts)
+			// Add layouts form the base mesh.	
+            for (int32 LayoutIndex = 0; LayoutIndex < MeshResults.GeneratedLayouts.Num(); ++LayoutIndex)
+			{
+				if (!MeshResults.GeneratedLayouts[LayoutIndex].Layout)
 				{
-					MaxLayoutNum = FMath::Max(MaxLayoutNum, ExtraLayoutData.GeneratedLayouts.Num());
+					continue;
 				}
 
-				SurfaceReferenceLayouts.SetNum(MaxLayoutNum);
-				SurfaceLayoutOps.SetNum(MaxLayoutNum);
+				SurfaceReferenceLayouts[LayoutIndex] = MeshResults.GeneratedLayouts[LayoutIndex];
 
-				TBitArray<> LayoutFromExtension;
-				LayoutFromExtension.Init(false, MaxLayoutNum);
+				bool bSharedHasThisLayout = SharedMeshResults 
+					&& 
+					SharedMeshResults->LayoutOps.IsValidIndex(LayoutIndex)
+					&&
+					SharedMeshResults->LayoutOps[LayoutIndex];
 
-				// Scope for access control to shared data
-				bool bIsBaseForSharedSurface = false;
-				bool bShareSurface = false;
-				TArray<Ptr<ASTOp>> SharedResultLayoutOps;
+				if (bSharedHasThisLayout)
 				{
-					UE::TUniqueLock Lock(SharedMeshOptionsMapMutex);
+					SurfaceLayoutOps[LayoutIndex] = SharedMeshResults->LayoutOps[LayoutIndex];
+				}
+				else
+				{
+					Ptr<ASTOpConstantResource> ConstantLayoutOp = new ASTOpConstantResource();
+					ConstantLayoutOp->Type = EOpType::LA_CONSTANT;
 
-					bIsBaseForSharedSurface = SurfaceNode->SharedSurfaceId!=INDEX_NONE 
-						&& 
-						!SharedMeshOptionsMap.Contains(SurfaceNode->SharedSurfaceId);
+					ConstantLayoutOp->SetValue(
+							SurfaceReferenceLayouts[LayoutIndex].Layout, 
+							CompilerOptions->OptimisationOptions.DiskCacheContext);
+					SurfaceLayoutOps[LayoutIndex] = ConstantLayoutOp;
+				}
+			}
 
-					// If this is true, we will reuse the surface properties from a higher LOD, se we can skip the generation of material properties and images.
-					bShareSurface = SurfaceNode->SharedSurfaceId != INDEX_NONE && !bIsBaseForSharedSurface;
-
-					const FMeshGenerationResult* SharedMeshResults = nullptr;
-					if (bShareSurface)
-					{
-						// Do we have the surface we need to share it with?
-						SharedMeshResults = SharedMeshOptionsMap.Find(SurfaceNode->SharedSurfaceId);
-						check(SharedMeshResults);
-
-						SharedResultLayoutOps = SharedMeshResults->LayoutOps;
-
-					}
-
-					// Add layouts form the base mesh.	
-					for (int32 LayoutIndex = 0; LayoutIndex < MeshResults.GeneratedLayouts.Num(); ++LayoutIndex)
-					{
-						if (!MeshResults.GeneratedLayouts[LayoutIndex].Layout)
-						{
-							continue;
-						}
-
-						SurfaceReferenceLayouts[LayoutIndex] = MeshResults.GeneratedLayouts[LayoutIndex];
-
-						bool bSharedHasThisLayout = SharedMeshResults
-							&&
-							SharedMeshResults->LayoutOps.IsValidIndex(LayoutIndex)
-							&&
-							SharedMeshResults->LayoutOps[LayoutIndex];
-
-						if (bSharedHasThisLayout)
-						{
-							SurfaceLayoutOps[LayoutIndex] = SharedMeshResults->LayoutOps[LayoutIndex];
-						}
-						else
-						{
-							Ptr<ASTOpConstantResource> ConstantLayoutOp = new ASTOpConstantResource();
-							ConstantLayoutOp->Type = EOpType::LA_CONSTANT;
-
-							ConstantLayoutOp->SetValue(
-								SurfaceReferenceLayouts[LayoutIndex].Layout,
-								CompilerOptions->OptimisationOptions.DiskCacheContext);
-							SurfaceLayoutOps[LayoutIndex] = ConstantLayoutOp;
-						}
-					}
+			// Add extra layouts. In case there is a missing reference layout, the first visited will
+			// take the role.
+			for (const FMeshGenerationResult::FExtraLayouts& ExtraLayoutsData : MeshResults.ExtraMeshLayouts)
+			{
+				if (!ExtraLayoutsData.MeshFragment)
+				{
+					// No mesh to add, we assume there are no layouts to add either.
+					check(ExtraLayoutsData.GeneratedLayouts.IsEmpty());
+					continue;
 				}
 
-				// Add extra layouts. In case there is a missing reference layout, the first visited will
-				// take the role.
-				for (const FMeshGenerationResult::FExtraLayouts& ExtraLayoutsData : MeshResults.ExtraMeshLayouts)
+				const TArray<CodeGenerator::FGeneratedLayout>& ExtraGeneratedLayouts = ExtraLayoutsData.GeneratedLayouts;
+            	for (int32 LayoutIndex = 0; LayoutIndex < ExtraGeneratedLayouts.Num(); ++LayoutIndex)
 				{
-					if (!ExtraLayoutsData.MeshFragment)
+					if (!ExtraGeneratedLayouts[LayoutIndex].Layout)
 					{
-						// No mesh to add, we assume there are no layouts to add either.
-						check(ExtraLayoutsData.GeneratedLayouts.IsEmpty());
 						continue;
 					}
 
-					const TArray<FGeneratedLayout>& ExtraGeneratedLayouts = ExtraLayoutsData.GeneratedLayouts;
-					for (int32 LayoutIndex = 0; LayoutIndex < ExtraGeneratedLayouts.Num(); ++LayoutIndex)
+					bool bLayoutSetByThisExtension = false;
+					if (!SurfaceReferenceLayouts[LayoutIndex].Layout)
 					{
-						if (!ExtraGeneratedLayouts[LayoutIndex].Layout)
+						// This Layout slot is not set by the base surface, set it as reference.
+						SurfaceReferenceLayouts[LayoutIndex] = ExtraGeneratedLayouts[LayoutIndex];
+						bLayoutSetByThisExtension = true;
+
+						LayoutFromExtension[LayoutIndex] = bLayoutSetByThisExtension;
+					}
+					
+					if (SharedMeshResults)
+					{
+						if (!SurfaceLayoutOps[LayoutIndex] && bLayoutSetByThisExtension)
 						{
-							continue;
+							check(SharedMeshResults->LayoutOps.IsValidIndex(LayoutIndex));
+							SurfaceLayoutOps[LayoutIndex] = SharedMeshResults->LayoutOps[LayoutIndex];
 						}
+					}
+					else
+					{
+						Ptr<ASTOpConstantResource> LayoutFragmentConstantOp = new ASTOpConstantResource();
+						LayoutFragmentConstantOp->Type = EOpType::LA_CONSTANT;
 
-						bool bLayoutSetByThisExtension = false;
-						if (!SurfaceReferenceLayouts[LayoutIndex].Layout)
-						{
-							// This Layout slot is not set by the base surface, set it as reference.
-							SurfaceReferenceLayouts[LayoutIndex] = ExtraGeneratedLayouts[LayoutIndex];
-							bLayoutSetByThisExtension = true;
-
-							LayoutFromExtension[LayoutIndex] = bLayoutSetByThisExtension;
-						}
-
-						if (bShareSurface)
-						{
-							if (!SurfaceLayoutOps[LayoutIndex] && bLayoutSetByThisExtension)
-							{
-								check(SharedResultLayoutOps.IsValidIndex(LayoutIndex));
-								SurfaceLayoutOps[LayoutIndex] = SharedResultLayoutOps[LayoutIndex];
-							}
-						}
-						else
-						{
-							Ptr<ASTOpConstantResource> LayoutFragmentConstantOp = new ASTOpConstantResource();
-							LayoutFragmentConstantOp->Type = EOpType::LA_CONSTANT;
-
-							LayoutFragmentConstantOp->SetValue(
+						LayoutFragmentConstantOp->SetValue(
 								ExtraLayoutsData.GeneratedLayouts[LayoutIndex].Layout,
 								CompilerOptions->OptimisationOptions.DiskCacheContext);
 
-							Ptr<ASTOpLayoutMerge> LayoutMergeOp = new ASTOpLayoutMerge();
-							// Base may be null if the base does not have  a mesh with a layout at LayoutIndex.
-							// In that case, when applying the condition this can generate null layouts.
-							LayoutMergeOp->Base = SurfaceLayoutOps[LayoutIndex];
-							LayoutMergeOp->Added = LayoutFragmentConstantOp;
+						Ptr<ASTOpLayoutMerge> LayoutMergeOp = new ASTOpLayoutMerge();
+						// Base may be null if the base does not have  a mesh with a layout at LayoutIndex.
+						// In that case, when applying the condition this can generate null layouts.
+						LayoutMergeOp->Base = SurfaceLayoutOps[LayoutIndex];
+						LayoutMergeOp->Added = LayoutFragmentConstantOp;
 
-							if (ExtraLayoutsData.Condition)
-							{
-								Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
-								ConditionalOp->type = EOpType::LA_CONDITIONAL;
-								ConditionalOp->no = SurfaceLayoutOps[LayoutIndex];
-								ConditionalOp->yes = LayoutMergeOp;
-								ConditionalOp->condition = ExtraLayoutsData.Condition;
+						if (ExtraLayoutsData.Condition)
+						{
+							Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
+							ConditionalOp->type = EOpType::LA_CONDITIONAL;
+							ConditionalOp->no = SurfaceLayoutOps[LayoutIndex];
+							ConditionalOp->yes = LayoutMergeOp;
+							ConditionalOp->condition = ExtraLayoutsData.Condition;
 
-								SurfaceLayoutOps[LayoutIndex] = ConditionalOp;
-							}
-							else
-							{
-								SurfaceLayoutOps[LayoutIndex] = LayoutMergeOp;
-							}
+							SurfaceLayoutOps[LayoutIndex] = ConditionalOp;
+						}
+						else
+						{
+							SurfaceLayoutOps[LayoutIndex] = LayoutMergeOp;
 						}
 					}
 				}
+			}
 
-				Ptr<ASTOp> LastMeshOp = MeshResults.MeshOp;
+			Ptr<ASTOp> LastMeshOp = MeshResults.MeshOp;
 
-				check(SurfaceReferenceLayouts.Num() == SurfaceLayoutOps.Num());
-				for (int32 LayoutIndex = 0; LayoutIndex < SurfaceReferenceLayouts.Num(); ++LayoutIndex)
+			check(SurfaceReferenceLayouts.Num() == SurfaceLayoutOps.Num());
+            for (int32 LayoutIndex = 0; LayoutIndex < SurfaceReferenceLayouts.Num(); ++LayoutIndex)
+			{
+				if (!SurfaceReferenceLayouts[LayoutIndex].Layout)
 				{
-					if (!SurfaceReferenceLayouts[LayoutIndex].Layout)
-					{
-						continue;
-					}
-
-					if (SurfaceReferenceLayouts[LayoutIndex].Layout->GetLayoutPackingStrategy() == mu::EPackStrategy::Overlay)
-					{
-						continue;
-					}
-
-					// Add layout packing instructions
-					if (!bShareSurface)
-					{
-						// Make sure we removed unnecessary blocks
-						Ptr<ASTOpLayoutFromMesh> ExtractOp = new ASTOpLayoutFromMesh();
-						ExtractOp->Mesh = LastMeshOp;
-						check(LayoutIndex < 256);
-						ExtractOp->LayoutIndex = uint8(LayoutIndex);
-
-						Ptr<ASTOpLayoutRemoveBlocks> RemoveOp = new ASTOpLayoutRemoveBlocks();
-						RemoveOp->Source = SurfaceLayoutOps[LayoutIndex];
-						RemoveOp->ReferenceLayout = ExtractOp;
-						SurfaceLayoutOps[LayoutIndex] = RemoveOp;
-
-						// Pack uv blocks
-						Ptr<ASTOpLayoutPack> LayoutPackOp = new ASTOpLayoutPack();
-						LayoutPackOp->Source = SurfaceLayoutOps[LayoutIndex];
-						SurfaceLayoutOps[LayoutIndex] = LayoutPackOp;
-					}
-
-					// Create the expression to apply the layout to the mesh
-					{
-						Ptr<ASTOpMeshApplyLayout> ApplyLayoutOp = new ASTOpMeshApplyLayout();
-						ApplyLayoutOp->Mesh = LastMeshOp;
-						ApplyLayoutOp->Layout = SurfaceLayoutOps[LayoutIndex];
-						ApplyLayoutOp->Channel = (uint16)LayoutIndex;
-
-						LastMeshOp = ApplyLayoutOp;
-					}
+					continue;
 				}
 
-				MeshResults.GeneratedLayouts = MoveTemp(SurfaceReferenceLayouts);
-				MeshResults.LayoutOps = MoveTemp(SurfaceLayoutOps);
-
-				// Store in the surface for later use.
-				for (FirstPassGenerator::FSurface* TargetSurface : TargetSurfaces)
+				if (SurfaceReferenceLayouts[LayoutIndex].Layout->GetLayoutPackingStrategy() == mu::EPackStrategy::Overlay)
 				{
-					TargetSurface->ResultMeshOp = LastMeshOp;
+					continue;
 				}
 
-				// Build a series of operations to assemble the surface
-				Ptr<ASTOp> LastSurfOp;
-
-				// Create the expression for each texture, if we are not reusing the surface from another LOD.
-				//------------------------------------------------------------------------
-				if (!bShareSurface)
+				// Add layout packing instructions
+				if (!SharedMeshResults)
 				{
-					for (int32 ImageIndex = 0; ImageIndex < SurfaceNode->Images.Num(); ++ImageIndex)
+					// Make sure we removed unnecessary blocks
+					Ptr<ASTOpLayoutFromMesh> ExtractOp = new ASTOpLayoutFromMesh();
+					ExtractOp->Mesh = LastMeshOp;
+					check(LayoutIndex < 256);
+					ExtractOp->LayoutIndex = uint8(LayoutIndex);
+
+					Ptr<ASTOpLayoutRemoveBlocks> RemoveOp = new ASTOpLayoutRemoveBlocks();
+					RemoveOp->Source = SurfaceLayoutOps[LayoutIndex];
+					RemoveOp->ReferenceLayout = ExtractOp;
+					SurfaceLayoutOps[LayoutIndex] = RemoveOp;
+
+					// Pack uv blocks
+					Ptr<ASTOpLayoutPack> LayoutPackOp = new ASTOpLayoutPack();
+					LayoutPackOp->Source = SurfaceLayoutOps[LayoutIndex];
+					SurfaceLayoutOps[LayoutIndex] = LayoutPackOp;
+				}
+
+				// Create the expression to apply the layout to the mesh
+				{
+					Ptr<ASTOpMeshApplyLayout> ApplyLayoutOp = new ASTOpMeshApplyLayout();
+					ApplyLayoutOp->Mesh = LastMeshOp;
+					ApplyLayoutOp->Layout = SurfaceLayoutOps[LayoutIndex];
+					ApplyLayoutOp->Channel = (uint16)LayoutIndex;
+					
+					LastMeshOp = ApplyLayoutOp;
+				}
+			}
+
+			MeshResults.GeneratedLayouts = MoveTemp(SurfaceReferenceLayouts);
+			MeshResults.LayoutOps = MoveTemp(SurfaceLayoutOps); 
+
+            // Store in the surface for later use.
+			for (FirstPassGenerator::FSurface* TargetSurface : TargetSurfaces)
+			{
+				TargetSurface->ResultMeshOp = LastMeshOp;
+			}
+        }
+
+        // Create the expression for each texture, if we are not reusing the surface from another LOD.
+        //------------------------------------------------------------------------
+		if (!bShareSurface)
+		{
+			for (int32 ImageIndex = 0; ImageIndex < SurfaceNode->Images.Num(); ++ImageIndex)
+			{
+				MUTABLE_CPUPROFILER_SCOPE(SurfaceTexture);
+
+				// Any image-specific format or mipmapping needs to be applied at the end
+				Ptr<NodeImageMipmap> mipmapNode;
+				Ptr<NodeImageFormat> formatNode;
+				Ptr<NodeImageSwizzle> swizzleNode;
+
+				bool bFound = false;
+				Ptr<NodeImage> pImageNode = SurfaceNode->Images[ImageIndex].Image;
+
+				while (!bFound && pImageNode)
+				{
+					if (pImageNode->GetType()==NodeImageMipmap::GetStaticType())
 					{
-						MUTABLE_CPUPROFILER_SCOPE(SurfaceTexture);
+						NodeImageMipmap* tm = static_cast<NodeImageMipmap*>(pImageNode.get());
+						if (!mipmapNode) mipmapNode = tm;
+						pImageNode = tm->GetSource();
+					}
+					else if (pImageNode->GetType() == NodeImageFormat::GetStaticType())
+					{
+						NodeImageFormat* tf = static_cast<NodeImageFormat*>(pImageNode.get());
+						if (!formatNode) formatNode = tf;
+						pImageNode = tf->GetSource();
+					}
+					else if (pImageNode->GetType() == NodeImageSwizzle::GetStaticType())
+					{
+						NodeImageSwizzle* ts = static_cast<NodeImageSwizzle*>(pImageNode.get());
 
-						// Any image-specific format or mipmapping needs to be applied at the end
-						Ptr<NodeImageMipmap> mipmapNode;
-						Ptr<NodeImageFormat> formatNode;
-						Ptr<NodeImageSwizzle> swizzleNode;
-
-						bool bFound = false;
-						Ptr<NodeImage> pImageNode = SurfaceNode->Images[ImageIndex].Image;
-
-						while (!bFound && pImageNode)
+						if (!ts->GetPrivate()->m_sources.IsEmpty())
 						{
-							if (pImageNode->GetType() == NodeImageMipmap::GetStaticType())
+							NodeImage* Source = ts->GetSource(0).get();
+							
+							bool bAllSourcesAreTheSame = true;
+							for (int32 SourceIndex=1; SourceIndex<ts->GetPrivate()->m_sources.Num(); ++SourceIndex)
 							{
-								NodeImageMipmap* tm = static_cast<NodeImageMipmap*>(pImageNode.get());
-								if (!mipmapNode) mipmapNode = tm;
-								pImageNode = tm->GetSource();
+								bAllSourcesAreTheSame = bAllSourcesAreTheSame && (Source == ts->GetSource(SourceIndex));
 							}
-							else if (pImageNode->GetType() == NodeImageFormat::GetStaticType())
+
+							if (!swizzleNode && bAllSourcesAreTheSame)
 							{
-								NodeImageFormat* tf = static_cast<NodeImageFormat*>(pImageNode.get());
-								if (!formatNode) formatNode = tf;
-								pImageNode = tf->GetSource();
-							}
-							else if (pImageNode->GetType() == NodeImageSwizzle::GetStaticType())
-							{
-								NodeImageSwizzle* ts = static_cast<NodeImageSwizzle*>(pImageNode.get());
-
-								if (!ts->GetPrivate()->m_sources.IsEmpty())
-								{
-									NodeImage* Source = ts->GetSource(0).get();
-
-									bool bAllSourcesAreTheSame = true;
-									for (int32 SourceIndex = 1; SourceIndex < ts->GetPrivate()->m_sources.Num(); ++SourceIndex)
-									{
-										bAllSourcesAreTheSame = bAllSourcesAreTheSame && (Source == ts->GetSource(SourceIndex));
-									}
-
-									if (!swizzleNode && bAllSourcesAreTheSame)
-									{
-										swizzleNode = ts;
-										pImageNode = Source;
-									}
-									else
-									{
-										bFound = true;
-									}
-								}
-								else
-								{
-									// break loop if swizzle has no sources.
-									bFound = true;
-								}
+								swizzleNode = ts;
+								pImageNode = Source;
 							}
 							else
 							{
 								bFound = true;
 							}
 						}
-
-						if (bFound)
+						else
 						{
-							const NodeSurfaceNew::FImageData& ImageData = SurfaceNode->Images[ImageIndex];
-
-							const int32 LayoutIndex = ImageData.LayoutIndex;
-
-							// If the layout index has been set to negative, it means we should ignore the layout for this image.
-							CompilerOptions::TextureLayoutStrategy ImageLayoutStrategy = (LayoutIndex < 0)
-								? CompilerOptions::TextureLayoutStrategy::None
-								: CompilerOptions::TextureLayoutStrategy::Pack
-								;
-
-							if (ImageLayoutStrategy == CompilerOptions::TextureLayoutStrategy::None)
-							{
-								// Generate the image
-								FImageGenerationOptions ImageOptions(ComponentId, Options.LODIndex);
-								ImageOptions.State = Options.State;
-								ImageOptions.ImageLayoutStrategy = ImageLayoutStrategy;
-								ImageOptions.ActiveTags = SurfaceNode->Tags;
-								ImageOptions.RectSize = { 0, 0 };
-
-								// TODO: To tasks
-								FImageGenerationResult Result;
-								GenerateImage(ImageOptions, Result, pImageNode);
-								Ptr<ASTOp> imageAd = Result.op;
-
-								// Placeholder block. Ideally this should be the actual image size
-								constexpr int32 FakeLayoutSize = 256;
-								FIntPoint GridSize(FakeLayoutSize, FakeLayoutSize);
-								FLayoutBlockDesc LayoutBlockDesc;
-								LayoutBlockDesc.BlockPixelsX = 1;
-								LayoutBlockDesc.BlockPixelsY = 1;
-								box< FIntVector2 > RectInCells;
-								RectInCells.min = { 0,0 };
-								RectInCells.size = { FakeLayoutSize ,FakeLayoutSize };
-
-								imageAd = ApplyImageBlockModifiers(Modifiers, ImageOptions, imageAd, ImageData, GridSize, LayoutBlockDesc, RectInCells, SurfaceNode->GetMessageContext());
-
-								check(imageAd);
-
-								if (swizzleNode)
-								{
-									Ptr<ASTOpImageSwizzle> fop = new ASTOpImageSwizzle();
-									fop->Format = swizzleNode->GetPrivate()->m_format;
-									fop->Sources[0] = imageAd;
-									fop->Sources[1] = imageAd;
-									fop->Sources[2] = imageAd;
-									fop->Sources[3] = imageAd;
-									fop->SourceChannels[0] = swizzleNode->GetPrivate()->m_sourceChannels[0];
-									fop->SourceChannels[1] = swizzleNode->GetPrivate()->m_sourceChannels[1];
-									fop->SourceChannels[2] = swizzleNode->GetPrivate()->m_sourceChannels[2];
-									fop->SourceChannels[3] = swizzleNode->GetPrivate()->m_sourceChannels[3];
-									check(fop->Format != EImageFormat::None);
-									imageAd = fop;
-								}
-
-								if (mipmapNode)
-								{
-									Ptr<ASTOpImageMipmap> op = new ASTOpImageMipmap();
-									op->Levels = 0;
-									op->Source = imageAd;
-									op->BlockLevels = 0;
-
-									op->AddressMode = mipmapNode->GetPrivate()->m_settings.AddressMode;
-									op->FilterType = mipmapNode->GetPrivate()->m_settings.FilterType;
-									imageAd = op;
-								}
-
-								if (formatNode)
-								{
-									Ptr<ASTOpImagePixelFormat> fop = new ASTOpImagePixelFormat();
-									fop->Format = formatNode->GetPrivate()->m_format;
-									fop->FormatIfAlpha = formatNode->GetPrivate()->m_formatIfAlpha;
-									fop->Source = imageAd;
-									check(fop->Format != EImageFormat::None);
-									imageAd = fop;
-								}
-
-								Ptr<ASTOpInstanceAdd> op = new ASTOpInstanceAdd();
-								op->type = EOpType::IN_ADDIMAGE;
-								op->instance = LastSurfOp;
-								op->value = imageAd;
-								op->name = SurfaceNode->Images[ImageIndex].Name;
-
-								LastSurfOp = op;
-							}
-
-							else if (ImageLayoutStrategy == CompilerOptions::TextureLayoutStrategy::Pack) //-V547
-							{
-								if (LayoutIndex >= MeshResults.GeneratedLayouts.Num() ||
-									LayoutIndex >= MeshResults.LayoutOps.Num())
-								{
-									ErrorLog->Add("Missing layout in object, or its parent.", ELMT_ERROR, SurfaceNode->GetMessageContext());
-								}
-								else
-								{
-									TSharedPtr<const FLayout> pLayout = MeshResults.GeneratedLayouts[LayoutIndex].Layout;
-									check(pLayout);
-
-									Ptr<ASTOpInstanceAdd> op = new ASTOpInstanceAdd();
-									op->type = EOpType::IN_ADDIMAGE;
-									op->instance = LastSurfOp;
-
-									// Image
-									//-------------------------------------
-
-									// Size of a layout block in pixels
-									FIntPoint GridSize = pLayout->GetGridSize();
-
-									// Try to guess the layout block description from the first valid block that is generated.
-									FLayoutBlockDesc LayoutBlockDesc;
-									if (formatNode)
-									{
-										LayoutBlockDesc.FinalFormat = formatNode->GetPrivate()->m_formatIfAlpha;
-										if (LayoutBlockDesc.FinalFormat == EImageFormat::None)
-										{
-											LayoutBlockDesc.FinalFormat = formatNode->GetPrivate()->m_format;
-										}
-									}
-
-									bool bImageSizeWarning = false;
-
-									// Start with a blank image. It will be completed later with the blockSize, format and mips information
-									Ptr<ASTOpImageBlankLayout> BlankImageOp;
-									Ptr<ASTOp> imageAd;
-									{
-										BlankImageOp = new ASTOpImageBlankLayout();
-										BlankImageOp->Layout = MeshResults.LayoutOps[LayoutIndex];
-										// The rest ok the op will be completed below
-										BlankImageOp->MipmapCount = 0;
-										imageAd = BlankImageOp;
-									}
-
-									// Skip the block addition for this image if the layout was from a extension.
-									if (!LayoutFromExtension[LayoutIndex])
-									{
-										for (int32 BlockIndex = 0; BlockIndex < pLayout->GetBlockCount(); ++BlockIndex)
-										{
-											// Generate the image
-											FImageGenerationOptions ImageOptions(ComponentId, Options.LODIndex);
-											ImageOptions.State = Options.State;
-											ImageOptions.ImageLayoutStrategy = ImageLayoutStrategy;
-											ImageOptions.RectSize = { 0,0 };
-											ImageOptions.ActiveTags = SurfaceNode->Tags;
-											ImageOptions.LayoutToApply = pLayout;
-											ImageOptions.LayoutBlockId = pLayout->Blocks[BlockIndex].Id;
-											FImageGenerationResult ImageResult;
-											GenerateImage(ImageOptions, ImageResult, pImageNode);
-											Ptr<ASTOp> blockAd = ImageResult.op;
-
-											if (!blockAd)
-											{
-												// The GenerateImage(...) above has failed, skip this block
-												continue;
-											}
-
-											// Calculate the desc of the generated block.
-											constexpr bool bReturnBestOption = true;
-											FImageDesc BlockDesc = blockAd->GetImageDesc(bReturnBestOption, nullptr);
-
-											// Block in layout grid units (cells)
-											box< FIntVector2 > RectInCells;
-											RectInCells.min = pLayout->Blocks[BlockIndex].Min;
-											RectInCells.size = pLayout->Blocks[BlockIndex].Size;
-
-											// Try to update the layout block desc if we don't know it yet.
-											UpdateLayoutBlockDesc(LayoutBlockDesc, BlockDesc, RectInCells.size);
-
-											// Even if we force the size afterwards, we need some size hint in some cases, like image projections.
-											ImageOptions.RectSize = UE::Math::TIntVector2<int32>(BlockDesc.m_size);
-
-											blockAd = ApplyImageBlockModifiers(Modifiers, ImageOptions, blockAd, ImageData, GridSize, LayoutBlockDesc, RectInCells, SurfaceNode->GetMessageContext());
-
-											// Enforce block size and optimizations
-											blockAd = GenerateImageSize(blockAd, FIntVector2(BlockDesc.m_size));
-
-											EImageFormat baseFormat = imageAd->GetImageDesc().m_format;
-											// Actually don't do it, it will be propagated from the top format operation.
-											//Ptr<ASTOp> blockAd = GenerateImageFormat(blockAd, baseFormat);
-
-											// Apply tiling to avoid generating chunks of image that are too big.
-											blockAd = ApplyTiling(blockAd, ImageOptions.RectSize, LayoutBlockDesc.FinalFormat);
-
-											// Compose layout operation
-											Ptr<ASTOpImageCompose> composeOp = new ASTOpImageCompose();
-											composeOp->Layout = MeshResults.LayoutOps[LayoutIndex];
-											composeOp->Base = imageAd;
-											composeOp->BlockImage = blockAd;
-
-											// Set the absolute block index.
-											check(pLayout->Blocks[BlockIndex].Id != FLayoutBlock::InvalidBlockId);
-											composeOp->BlockId = pLayout->Blocks[BlockIndex].Id;
-
-											imageAd = composeOp;
-										}
-									}
-									check(imageAd);
-
-									FMeshGenerationStaticOptions ModifierOptions(ComponentId, Options.LODIndex);
-									ModifierOptions.State = Options.State;
-									ModifierOptions.ActiveTags = SurfaceNode->Tags;
-									imageAd = ApplyImageExtendModifiers(Modifiers, ModifierOptions, MeshResults, imageAd, ImageLayoutStrategy,
-										LayoutIndex, ImageData, GridSize, LayoutBlockDesc,
-										SurfaceNode->GetMessageContext());
-
-									// Complete the base op
-									BlankImageOp->BlockSize[0] = uint16(LayoutBlockDesc.BlockPixelsX);
-									BlankImageOp->BlockSize[1] = uint16(LayoutBlockDesc.BlockPixelsY);
-									BlankImageOp->Format = GetUncompressedFormat(LayoutBlockDesc.FinalFormat);
-									BlankImageOp->GenerateMipmaps = LayoutBlockDesc.bBlocksHaveMips;
-									BlankImageOp->MipmapCount = 0;
-
-									if (swizzleNode)
-									{
-										Ptr<ASTOpImageSwizzle> fop = new ASTOpImageSwizzle();
-										fop->Format = swizzleNode->GetPrivate()->m_format;
-
-										for (int32 ChannelIndex = 0; ChannelIndex < swizzleNode->GetPrivate()->m_sourceChannels.Num(); ++ChannelIndex)
-										{
-											fop->Sources[ChannelIndex] = imageAd;
-											fop->SourceChannels[ChannelIndex] = swizzleNode->GetPrivate()->m_sourceChannels[ChannelIndex];
-										}
-										check(fop->Format != EImageFormat::None);
-										imageAd = fop;
-									}
-
-									// Apply mipmap and format if necessary, skip if format is None (possibly because a block was skipped above)
-									bool bNeedsMips =
-										(mipmapNode && LayoutBlockDesc.FinalFormat != EImageFormat::None)
-										||
-										LayoutBlockDesc.bBlocksHaveMips;
-
-									if (bNeedsMips)
-									{
-										Ptr<ASTOpImageMipmap> mop = new ASTOpImageMipmap();
-
-										// At the end of the day, we want all the mipmaps. Maybe the code
-										// optimiser will split the process later.
-										mop->Levels = 0;
-										mop->bOnlyTail = false;
-										mop->Source = imageAd;
-
-										// We have to avoid mips smaller than the image format block size, so
-										// we will devide the layout block by the format block
-										const FImageFormatData& PixelFormatInfo = GetImageFormatData(LayoutBlockDesc.FinalFormat);
-
-										int32 mipsX = FMath::CeilLogTwo(LayoutBlockDesc.BlockPixelsX / PixelFormatInfo.PixelsPerBlockX);
-										int32 mipsY = FMath::CeilLogTwo(LayoutBlockDesc.BlockPixelsY / PixelFormatInfo.PixelsPerBlockY);
-										mop->BlockLevels = (uint8)FMath::Max(mipsX, mipsY);
-
-										if (LayoutBlockDesc.BlockPixelsX < PixelFormatInfo.PixelsPerBlockX || LayoutBlockDesc.BlockPixelsY < PixelFormatInfo.PixelsPerBlockY)
-										{
-											// In this case, the mipmap will never be useful for blocks, so we indicate that
-											// it should make the mips at the root of the expression.
-											mop->bOnlyTail = true;
-										}
-
-										mop->AddressMode = EAddressMode::ClampToEdge;
-										mop->FilterType = EMipmapFilterType::SimpleAverage;
-
-										if (mipmapNode)
-										{
-											mop->AddressMode = mipmapNode->GetPrivate()->m_settings.AddressMode;
-											mop->FilterType = mipmapNode->GetPrivate()->m_settings.FilterType;
-										}
-
-										imageAd = mop;
-									}
-
-									if (formatNode)
-									{
-										Ptr<ASTOpImagePixelFormat> fop = new ASTOpImagePixelFormat();
-										fop->Format = formatNode->GetPrivate()->m_format;
-										fop->FormatIfAlpha = formatNode->GetPrivate()->m_formatIfAlpha;
-										fop->Source = imageAd;
-										check(fop->Format != EImageFormat::None);
-										imageAd = fop;
-									}
-
-									op->value = imageAd;
-
-									// Name
-									op->name = SurfaceNode->Images[ImageIndex].Name;
-
-									LastSurfOp = op;
-								}
-							}
-
-							else
-							{
-								// Unimplemented texture layout strategy
-								check(false);
-							}
+							// break loop if swizzle has no sources.
+							bFound = true;
 						}
-					}
-
-					// Create the expression for each vector
-					//------------------------------------------------------------------------
-					for (int32 t = 0; t < SurfaceNode->Vectors.Num(); ++t)
-					{
-						//MUTABLE_CPUPROFILER_SCOPE(SurfaceVector);
-
-						if (Ptr<NodeColour> pVectorNode = SurfaceNode->Vectors[t].Vector)
-						{
-							Ptr<ASTOpInstanceAdd> op = new ASTOpInstanceAdd();
-							op->type = EOpType::IN_ADDVECTOR;
-							op->instance = LastSurfOp;
-
-							// Vector
-							FColorGenerationResult VectorResult;
-							GenerateColor(VectorResult, Options, pVectorNode);
-							op->value = VectorResult.op;
-
-							// Name
-							op->name = SurfaceNode->Vectors[t].Name;
-
-							LastSurfOp = op;
-						}
-					}
-
-					// Create the expression for each scalar
-					//------------------------------------------------------------------------
-					for (int32 t = 0; t < SurfaceNode->Scalars.Num(); ++t)
-					{
-						// MUTABLE_CPUPROFILER_SCOPE(SurfaceScalar);
-
-						if (NodeScalarPtr pScalarNode = SurfaceNode->Scalars[t].Scalar)
-						{
-							Ptr<ASTOpInstanceAdd> op = new ASTOpInstanceAdd();
-							op->type = EOpType::IN_ADDSCALAR;
-							op->instance = LastSurfOp;
-
-							// Scalar
-							FScalarGenerationResult ScalarResult;
-							GenerateScalar(ScalarResult, Options, pScalarNode);
-							op->value = ScalarResult.op;
-
-							// Name
-							op->name = SurfaceNode->Scalars[t].Name;
-
-							LastSurfOp = op;
-						}
-					}
-
-					// Create the expression for each string
-					//------------------------------------------------------------------------
-					for (int32 t = 0; t < SurfaceNode->Strings.Num(); ++t)
-					{
-						if (NodeStringPtr pStringNode = SurfaceNode->Strings[t].String)
-						{
-							Ptr<ASTOpInstanceAdd> op = new ASTOpInstanceAdd();
-							op->type = EOpType::IN_ADDSTRING;
-							op->instance = LastSurfOp;
-
-							FStringGenerationResult StringResult;
-							GenerateString(StringResult, Options, pStringNode);
-							op->value = StringResult.op;
-
-							// Name
-							op->name = SurfaceNode->Strings[t].Name;
-
-							LastSurfOp = op;
-						}
-					}
-				}
-
-				FSurfaceGenerationResult SurfaceResult;
-				SurfaceResult.SurfaceOp = LastSurfOp;
-
-				// If we are going to share this surface properties, remember it.
-				if (bIsBaseForSharedSurface)
-				{
-					UE::TUniqueLock Lock(SharedMeshOptionsMapMutex);
-
-					check(!SharedMeshOptionsMap.Contains(SurfaceNode->SharedSurfaceId));
-					SharedMeshOptionsMap.Add(SurfaceNode->SharedSurfaceId, MeshResults);
-				}
-
-				return SurfaceResult;
-			}
-			, 
-			UE::Tasks::Prerequisites(MeshTask, PreviousLODTask)
-		);
-
-		for (FirstPassGenerator::FSurface* TargetSurface : TargetSurfaces)
-		{
-			TargetSurface->ResultSurfaceTask = SurfaceTask;
-		}
-
-		return SurfaceTask;
-	}
-
-
-	FLODTask CodeGenerator::GenerateLOD(const FLODGenerationOptions& Options, const NodeLOD* InNode, FLODTask PreviousLODTask )
-	{
-		MUTABLE_CPUPROFILER_SCOPE(GenerateLOD);
-
-        // Look for all surfaces that belong to this component
-		TArray<int32> SurfaceIndices;
-		SurfaceIndices.Reserve(FirstPass.Surfaces.Num());
-		TArray<FSurfaceTask> SurfaceTasks;
-		SurfaceTasks.Reserve(FirstPass.Surfaces.Num());
-		for (int32 SurfaceIndex = 0; SurfaceIndex < FirstPass.Surfaces.Num(); ++SurfaceIndex)
-		{
-			const FirstPassGenerator::FSurface& SurfaceData = FirstPass.Surfaces[SurfaceIndex];
-			if (SurfaceData.Component == Options.Component
-				&&
-				SurfaceData.LOD == Options.LODIndex)
-			{
-				// Apply state conditions: only generate it if it enabled in this state
-				{
-					bool bEnabledInThisState = true;
-					if (SurfaceData.StateCondition.Num() && Options.State >= 0)
-					{
-						bEnabledInThisState =
-							(Options.State < SurfaceData.StateCondition.Num())
-							&&
-							(SurfaceData.StateCondition[Options.State]);
-					}
-					if (!bEnabledInThisState)
-					{
-						continue;
-					}
-				}
-
-
-				FSurfaceGenerationOptions SurfaceOptions(Options);
-				FSurfaceTask SurfaceTask = GenerateSurface(SurfaceOptions, SurfaceData.Node, PreviousLODTask);
-
-				SurfaceTasks.Add(SurfaceTask);
-				SurfaceIndices.Add(SurfaceIndex);
-			}
-		}
-
-		TArray<UE::Tasks::FTask> Requisites;
-		Requisites.Reserve( SurfaceTasks.Num() + 1);
-		Requisites.Append(SurfaceTasks);
-		if (PreviousLODTask.IsValid())
-		{
-			Requisites.Add(PreviousLODTask);
-		}
-
-		FLODTask LODTask = LocalPipe.Launch(TEXT("MutableLOD"),
-			[
-				SurfaceTasks, SurfaceIndices, 
-					this
-			]
-			() mutable
-			{
-				// Build a series of operations to assemble the component
-				Ptr<ASTOp> LastCompOp;
-				Ptr<ASTOp> LastMeshOp;
-
-				// This generates a different ID for each surface in the LOD and the component. It can be used to match it to the
-				// mesh surface. It cannot be 0 because it is a special case for the merge operation.
-				int32 surfaceID = 1;
-
-				for (int32 SelectedSurfaceIndex=0; SelectedSurfaceIndex <SurfaceTasks.Num(); ++SelectedSurfaceIndex)
-				{
-					FSurfaceTask& SurfaceTask = SurfaceTasks[SelectedSurfaceIndex];
-					FSurfaceGenerationResult SurfaceGenerationResult = SurfaceTask.GetResult();
-
-					const FirstPassGenerator::FSurface& SurfaceData = FirstPass.Surfaces[SurfaceIndices[SelectedSurfaceIndex]];
-
-					Ptr<ASTOpInstanceAdd> SurfaceOp = new ASTOpInstanceAdd();
-					SurfaceOp->type = EOpType::IN_ADDSURFACE;
-					SurfaceOp->name = SurfaceData.Node->Name;
-					SurfaceOp->instance = LastCompOp;
-					SurfaceOp->value = SurfaceGenerationResult.SurfaceOp;
-					SurfaceOp->id = surfaceID;
-					SurfaceOp->ExternalId = SurfaceData.Node->ExternalId;
-					SurfaceOp->SharedSurfaceId = SurfaceData.Node->SharedSurfaceId;
-
-					Ptr<ASTOp> SurfaceConditionOp = SurfaceData.FinalCondition;
-
-					{
-						Ptr<ASTOpConditional> op = new ASTOpConditional();
-						op->type = EOpType::IN_CONDITIONAL;
-						op->no = LastCompOp;
-						op->yes = SurfaceOp;
-						op->condition = SurfaceConditionOp;
-						LastCompOp = op;
-					}
-
-					// Add the mesh with its condition
-
-					// We add the merge op even for the first mesh, so that we set the surface id.
-					Ptr<ASTOp> mergeAd;
-					{
-						Ptr<ASTOp> Added = SurfaceData.ResultMeshOp;
-
-						Ptr<ASTOpMeshMerge> MergeOp = new ASTOpMeshMerge();
-						MergeOp->Base = LastMeshOp;
-						MergeOp->Added = Added;
-						MergeOp->NewSurfaceID = surfaceID;
-						mergeAd = MergeOp;
-					}
-
-					if (SurfaceConditionOp)
-					{
-						Ptr<ASTOpConditional> op = new ASTOpConditional();
-						op->type = EOpType::ME_CONDITIONAL;
-						op->no = LastMeshOp;
-						op->yes = mergeAd;
-						op->condition = SurfaceConditionOp;
-						LastMeshOp = op;
 					}
 					else
 					{
-						LastMeshOp = mergeAd;
+						bFound = true;
+					}
+				}
+
+				if (bFound)
+				{
+					const NodeSurfaceNew::FImageData& ImageData = SurfaceNode->Images[ImageIndex];
+
+					const int32 LayoutIndex = ImageData.LayoutIndex;
+
+					// If the layout index has been set to negative, it means we should ignore the layout for this image.
+					CompilerOptions::TextureLayoutStrategy ImageLayoutStrategy = (LayoutIndex < 0)
+						? CompilerOptions::TextureLayoutStrategy::None
+						: CompilerOptions::TextureLayoutStrategy::Pack
+						;
+
+					if (ImageLayoutStrategy == CompilerOptions::TextureLayoutStrategy::None)
+					{
+						// Generate the image
+						FImageGenerationOptions ImageOptions(ComponentId, Options.LODIndex);
+						ImageOptions.State = Options.State;
+						ImageOptions.ImageLayoutStrategy = ImageLayoutStrategy;
+						ImageOptions.ActiveTags = SurfaceNode->Tags;
+						ImageOptions.RectSize = { 0, 0 };
+						FImageGenerationResult Result;
+						GenerateImage(ImageOptions, Result, pImageNode);
+						Ptr<ASTOp> imageAd = Result.op;
+
+						// Placeholder block. Ideally this should be the actual image size
+						constexpr int32 FakeLayoutSize = 256;
+						FIntPoint GridSize(FakeLayoutSize, FakeLayoutSize);
+						FLayoutBlockDesc LayoutBlockDesc;
+						LayoutBlockDesc.BlockPixelsX = 1;
+						LayoutBlockDesc.BlockPixelsY = 1;
+						box< FIntVector2 > RectInCells;
+						RectInCells.min = { 0,0 };
+						RectInCells.size = { FakeLayoutSize ,FakeLayoutSize };
+						
+						imageAd = ApplyImageBlockModifiers(Modifiers, ImageOptions, imageAd, ImageData, GridSize, LayoutBlockDesc, RectInCells, SurfaceNode->GetMessageContext());
+						
+						check(imageAd);
+
+						if (swizzleNode)
+						{
+							Ptr<ASTOpImageSwizzle> fop = new ASTOpImageSwizzle();
+							fop->Format = swizzleNode->GetPrivate()->m_format;
+							fop->Sources[0] = imageAd;
+							fop->Sources[1] = imageAd;
+							fop->Sources[2] = imageAd;
+							fop->Sources[3] = imageAd;
+							fop->SourceChannels[0] = swizzleNode->GetPrivate()->m_sourceChannels[0];
+							fop->SourceChannels[1] = swizzleNode->GetPrivate()->m_sourceChannels[1];
+							fop->SourceChannels[2] = swizzleNode->GetPrivate()->m_sourceChannels[2];
+							fop->SourceChannels[3] = swizzleNode->GetPrivate()->m_sourceChannels[3];
+							check(fop->Format != EImageFormat::None);
+							imageAd = fop;
+						}
+
+						if (mipmapNode)
+						{
+							Ptr<ASTOpImageMipmap> op = new ASTOpImageMipmap();
+							op->Levels = 0;
+							op->Source = imageAd;
+							op->BlockLevels = 0;
+
+							op->AddressMode = mipmapNode->GetPrivate()->m_settings.AddressMode;
+							op->FilterType = mipmapNode->GetPrivate()->m_settings.FilterType;
+							imageAd = op;
+						}
+
+						if (formatNode)
+						{
+							Ptr<ASTOpImagePixelFormat> fop = new ASTOpImagePixelFormat();
+							fop->Format = formatNode->GetPrivate()->m_format;
+							fop->FormatIfAlpha = formatNode->GetPrivate()->m_formatIfAlpha;
+							fop->Source = imageAd;
+							check(fop->Format != EImageFormat::None);
+							imageAd = fop;
+						}
+
+						Ptr<ASTOpInstanceAdd> op = new ASTOpInstanceAdd();
+						op->type = EOpType::IN_ADDIMAGE;
+						op->instance = LastSurfOp;
+						op->value = imageAd;
+						op->name = SurfaceNode->Images[ImageIndex].Name;
+
+						LastSurfOp = op;
 					}
 
-					++surfaceID;
-				}
+					else if (ImageLayoutStrategy == CompilerOptions::TextureLayoutStrategy::Pack) //-V547
+					{						
+						if (LayoutIndex >= MeshResults.GeneratedLayouts.Num() ||
+							LayoutIndex >= MeshResults.LayoutOps.Num())
+						{
+							ErrorLog->Add("Missing layout in object, or its parent.", ELMT_ERROR, SurfaceNode->GetMessageContext());
+						}
+						else
+						{
+							TSharedPtr<const FLayout> pLayout = MeshResults.GeneratedLayouts[LayoutIndex].Layout;
+							check(pLayout);
 
-				// Add op to optimize the skinning of the resulting mesh
+							Ptr<ASTOpInstanceAdd> op = new ASTOpInstanceAdd();
+							op->type = EOpType::IN_ADDIMAGE;
+							op->instance = LastSurfOp;
+
+							// Image
+							//-------------------------------------
+
+							// Size of a layout block in pixels
+							FIntPoint GridSize = pLayout->GetGridSize();
+	
+							// Try to guess the layout block description from the first valid block that is generated.
+							FLayoutBlockDesc LayoutBlockDesc;
+							if (formatNode)
+							{
+								LayoutBlockDesc.FinalFormat = formatNode->GetPrivate()->m_formatIfAlpha;
+								if (LayoutBlockDesc.FinalFormat == EImageFormat::None)
+								{
+									LayoutBlockDesc.FinalFormat = formatNode->GetPrivate()->m_format;
+								}
+							}
+
+							bool bImageSizeWarning = false;
+
+							// Start with a blank image. It will be completed later with the blockSize, format and mips information
+							Ptr<ASTOpImageBlankLayout> BlankImageOp;
+							Ptr<ASTOp> imageAd;
+							{
+								BlankImageOp = new ASTOpImageBlankLayout();
+								BlankImageOp->Layout = MeshResults.LayoutOps[LayoutIndex];
+								// The rest ok the op will be completed below
+								BlankImageOp->MipmapCount = 0;
+								imageAd = BlankImageOp;
+							}
+
+							// Skip the block addition for this image if the layout was from a extension.
+							if (!LayoutFromExtension[LayoutIndex])
+							{
+								for (int32 BlockIndex = 0; BlockIndex < pLayout->GetBlockCount(); ++BlockIndex)
+								{
+									// Generate the image
+									FImageGenerationOptions ImageOptions(ComponentId, Options.LODIndex);
+									ImageOptions.State = Options.State;
+									ImageOptions.ImageLayoutStrategy = ImageLayoutStrategy;
+									ImageOptions.RectSize = { 0,0 };
+									ImageOptions.ActiveTags = SurfaceNode->Tags;
+									ImageOptions.LayoutToApply = pLayout;
+									ImageOptions.LayoutBlockId = pLayout->Blocks[BlockIndex].Id;
+									FImageGenerationResult ImageResult;
+									GenerateImage(ImageOptions, ImageResult, pImageNode);
+									Ptr<ASTOp> blockAd = ImageResult.op;
+
+									if (!blockAd)
+									{
+										// The GenerateImage(...) above has failed, skip this block
+										SurfaceResult.surfaceOp = nullptr;
+										continue;
+									}
+
+									// Calculate the desc of the generated block.
+									constexpr bool bReturnBestOption = true;
+									FImageDesc BlockDesc = blockAd->GetImageDesc(bReturnBestOption, nullptr);
+
+									// Block in layout grid units (cells)
+									box< FIntVector2 > RectInCells;
+									RectInCells.min = pLayout->Blocks[BlockIndex].Min;
+									RectInCells.size = pLayout->Blocks[BlockIndex].Size;
+
+									// Try to update the layout block desc if we don't know it yet.
+									UpdateLayoutBlockDesc(LayoutBlockDesc, BlockDesc, RectInCells.size);
+
+									// Even if we force the size afterwards, we need some size hint in some cases, like image projections.
+									ImageOptions.RectSize = UE::Math::TIntVector2<int32>(BlockDesc.m_size);
+
+									blockAd = ApplyImageBlockModifiers(Modifiers, ImageOptions, blockAd, ImageData, GridSize, LayoutBlockDesc, RectInCells, SurfaceNode->GetMessageContext());
+
+									// Enforce block size and optimizations
+									blockAd = GenerateImageSize(blockAd, FIntVector2(BlockDesc.m_size));
+
+									EImageFormat baseFormat = imageAd->GetImageDesc().m_format;
+									// Actually don't do it, it will be propagated from the top format operation.
+									//Ptr<ASTOp> blockAd = GenerateImageFormat(blockAd, baseFormat);
+
+									// Apply tiling to avoid generating chunks of image that are too big.
+									blockAd = ApplyTiling(blockAd, ImageOptions.RectSize, LayoutBlockDesc.FinalFormat);
+
+									// Compose layout operation
+									Ptr<ASTOpImageCompose> composeOp = new ASTOpImageCompose();
+									composeOp->Layout = MeshResults.LayoutOps[LayoutIndex];
+									composeOp->Base = imageAd;
+									composeOp->BlockImage = blockAd;
+
+									// Set the absolute block index.
+									check(pLayout->Blocks[BlockIndex].Id != FLayoutBlock::InvalidBlockId);
+									composeOp->BlockId = pLayout->Blocks[BlockIndex].Id;
+
+									imageAd = composeOp;
+								}
+							}
+							check(imageAd);
+
+							FMeshGenerationStaticOptions ModifierOptions(ComponentId, Options.LODIndex);
+							ModifierOptions.State = Options.State;
+							ModifierOptions.ActiveTags = SurfaceNode->Tags;
+							imageAd = ApplyImageExtendModifiers( Modifiers, ModifierOptions, MeshResults, imageAd, ImageLayoutStrategy, 
+								LayoutIndex, ImageData, GridSize, LayoutBlockDesc, 
+								SurfaceNode->GetMessageContext());
+
+							// Complete the base op
+							BlankImageOp->BlockSize[0] = uint16(LayoutBlockDesc.BlockPixelsX);
+							BlankImageOp->BlockSize[1] = uint16(LayoutBlockDesc.BlockPixelsY);
+							BlankImageOp->Format = GetUncompressedFormat(LayoutBlockDesc.FinalFormat);
+							BlankImageOp->GenerateMipmaps = LayoutBlockDesc.bBlocksHaveMips;
+							BlankImageOp->MipmapCount = 0;
+
+							if (swizzleNode)
+							{
+								Ptr<ASTOpImageSwizzle> fop = new ASTOpImageSwizzle();
+								fop->Format = swizzleNode->GetPrivate()->m_format;
+
+								for (int32 ChannelIndex = 0; ChannelIndex < swizzleNode->GetPrivate()->m_sourceChannels.Num(); ++ChannelIndex)
+								{
+									fop->Sources[ChannelIndex] = imageAd;
+									fop->SourceChannels[ChannelIndex] = swizzleNode->GetPrivate()->m_sourceChannels[ChannelIndex];
+								}
+								check(fop->Format != EImageFormat::None);
+								imageAd = fop;
+							}
+
+							// Apply mipmap and format if necessary, skip if format is None (possibly because a block was skipped above)
+							bool bNeedsMips =
+								(mipmapNode && LayoutBlockDesc.FinalFormat != EImageFormat::None)
+								||
+								LayoutBlockDesc.bBlocksHaveMips;
+
+							if (bNeedsMips)
+							{
+								Ptr<ASTOpImageMipmap> mop = new ASTOpImageMipmap();
+
+								// At the end of the day, we want all the mipmaps. Maybe the code
+								// optimiser will split the process later.
+								mop->Levels = 0;
+								mop->bOnlyTail = false;
+								mop->Source = imageAd;
+
+								// We have to avoid mips smaller than the image format block size, so
+								// we will devide the layout block by the format block
+								const FImageFormatData& PixelFormatInfo = GetImageFormatData(LayoutBlockDesc.FinalFormat);
+
+								int32 mipsX = FMath::CeilLogTwo(LayoutBlockDesc.BlockPixelsX / PixelFormatInfo.PixelsPerBlockX);
+								int32 mipsY = FMath::CeilLogTwo(LayoutBlockDesc.BlockPixelsY / PixelFormatInfo.PixelsPerBlockY);
+								mop->BlockLevels = (uint8)FMath::Max(mipsX, mipsY);
+								
+								if (LayoutBlockDesc.BlockPixelsX < PixelFormatInfo.PixelsPerBlockX || LayoutBlockDesc.BlockPixelsY < PixelFormatInfo.PixelsPerBlockY)
+								{
+									// In this case, the mipmap will never be useful for blocks, so we indicate that
+									// it should make the mips at the root of the expression.
+									mop->bOnlyTail = true;
+								}
+
+								mop->AddressMode = EAddressMode::ClampToEdge;
+								mop->FilterType = EMipmapFilterType::SimpleAverage;
+
+								if (mipmapNode)
+								{
+									mop->AddressMode = mipmapNode->GetPrivate()->m_settings.AddressMode;
+									mop->FilterType = mipmapNode->GetPrivate()->m_settings.FilterType;
+								}
+
+								imageAd = mop;
+							}
+
+							if (formatNode)
+							{
+								Ptr<ASTOpImagePixelFormat> fop = new ASTOpImagePixelFormat();
+								fop->Format = formatNode->GetPrivate()->m_format;
+								fop->FormatIfAlpha = formatNode->GetPrivate()->m_formatIfAlpha;
+								fop->Source = imageAd;
+								check(fop->Format != EImageFormat::None);
+								imageAd = fop;
+							}
+
+							op->value = imageAd;
+
+							// Name
+							op->name = SurfaceNode->Images[ImageIndex].Name;
+
+							LastSurfOp = op;
+						}
+					}
+
+					else
+					{
+						// Unimplemented texture layout strategy
+						check(false);
+					}
+				}
+			}
+
+			// Create the expression for each vector
+			//------------------------------------------------------------------------
+			for (int32 t = 0; t < SurfaceNode->Vectors.Num(); ++t)
+			{
+				//MUTABLE_CPUPROFILER_SCOPE(SurfaceVector);
+
+				if (Ptr<NodeColour> pVectorNode = SurfaceNode->Vectors[t].Vector)
 				{
-					Ptr<ASTOpMeshOptimizeSkinning> mop = new ASTOpMeshOptimizeSkinning();
-					mop->Source = LastMeshOp;
-					LastMeshOp = mop;
-				}
+					Ptr<ASTOpInstanceAdd> op = new ASTOpInstanceAdd();
+					op->type = EOpType::IN_ADDVECTOR;
+					op->instance = LastSurfOp;
 
-				// Add the component mesh
+					// Vector
+					FColorGenerationResult VectorResult;
+					GenerateColor(VectorResult, Options, pVectorNode);
+					op->value = VectorResult.op;
+
+					// Name
+					op->name = SurfaceNode->Vectors[t].Name;
+
+					LastSurfOp = op;
+				}
+			}
+
+			// Create the expression for each scalar
+			//------------------------------------------------------------------------
+			for (int32 t = 0; t < SurfaceNode->Scalars.Num(); ++t)
+			{
+				// MUTABLE_CPUPROFILER_SCOPE(SurfaceScalar);
+
+				if (NodeScalarPtr pScalarNode = SurfaceNode->Scalars[t].Scalar)
 				{
-					Ptr<ASTOpInstanceAdd> iop = new ASTOpInstanceAdd();
-					iop->type = EOpType::IN_ADDMESH;
-					iop->instance = LastCompOp;
-					iop->value = LastMeshOp;
+					Ptr<ASTOpInstanceAdd> op = new ASTOpInstanceAdd();
+					op->type = EOpType::IN_ADDSCALAR;
+					op->instance = LastSurfOp;
 
-					LastCompOp = iop;
+					// Scalar
+					FScalarGenerationResult ScalarResult;
+					GenerateScalar(ScalarResult, Options, pScalarNode);
+					op->value = ScalarResult.op;
+
+					// Name
+					op->name = SurfaceNode->Scalars[t].Name;
+
+					LastSurfOp = op;
 				}
+			}
 
-				FGenericGenerationResult Result;
-				Result.Op = LastCompOp;
-				return Result;
-			},
-			Requisites
-		);
+			// Create the expression for each string
+			//------------------------------------------------------------------------
+			for (int32 t = 0; t < SurfaceNode->Strings.Num(); ++t)
+			{
+				if (NodeStringPtr pStringNode = SurfaceNode->Strings[t].String)
+				{
+					Ptr<ASTOpInstanceAdd> op = new ASTOpInstanceAdd();
+					op->type = EOpType::IN_ADDSTRING;
+					op->instance = LastSurfOp;
 
-		return LODTask;
+					FStringGenerationResult StringResult;
+					GenerateString(StringResult, Options, pStringNode);
+					op->value = StringResult.op;
+
+					// Name
+					op->name = SurfaceNode->Strings[t].Name;
+
+					LastSurfOp = op;
+				}
+			}
+		}
+
+        SurfaceResult.surfaceOp = LastSurfOp;
+
+		for (FirstPassGenerator::FSurface* TargetSurface : TargetSurfaces)
+		{
+			TargetSurface->ResultSurfaceOp = LastSurfOp;
+		}
+
+		// If we are going to share this surface properties, remember it.
+		if (bIsBaseForSharedSurface)
+		{
+			check(!SharedMeshOptionsMap.Contains(SurfaceNode->SharedSurfaceId));
+			SharedMeshOptionsMap.Add(SurfaceNode->SharedSurfaceId, MeshResults);
+		}
     }
 
 
+    //---------------------------------------------------------------------------------------------
+	void CodeGenerator::Generate_LOD(const FLODGenerationOptions& Options, FGenericGenerationResult& Result, const NodeLOD* InNode)
+	{
+		const NodeLOD& node = *InNode;
+
+		MUTABLE_CPUPROFILER_SCOPE(Generate_LOD);
+
+		// Build a series of operations to assemble the component
+        Ptr<ASTOp> lastCompOp;
+        Ptr<ASTOp> lastMeshOp;
+        FString lastMeshName;
+
+        // This generates a different ID for each surface in the LOD and the component. It can be used to match it to the
+        // mesh surface. It cannot be 0 because it is a special case for the merge operation.
+        int32 surfaceID=1;
+
+        // Look for all surfaces that belong to this component
+		for (int32 i = 0; i<FirstPass.Surfaces.Num(); ++i)
+		{
+			const FirstPassGenerator::FSurface& its = FirstPass.Surfaces[i];
+			if (its.Component==Options.Component
+				&&
+				its.LOD==Options.LODIndex)
+			{
+                // Apply state conditions: only generate it if it enabled in this state
+                {
+                    bool enabledInThisState = true;
+                    if (its.StateCondition.Num() && Options.State >= 0)
+                    {
+                        enabledInThisState =
+                                (Options.State < its.StateCondition.Num())
+                                &&
+                                ( its.StateCondition[Options.State] );
+                    }
+                    if (!enabledInThisState)
+                    {
+                        continue;
+                    }
+                }
+
+                Ptr<ASTOpInstanceAdd> SurfaceOp = new ASTOpInstanceAdd();
+				SurfaceOp->type = EOpType::IN_ADDSURFACE;
+				SurfaceOp->name = its.Node->Name;
+				SurfaceOp->instance = lastCompOp;
+
+				FSurfaceGenerationOptions SurfaceOptions(Options);
+				FSurfaceGenerationResult surfaceGenerationResult;
+                GenerateSurface( surfaceGenerationResult, SurfaceOptions, its.Node );
+				SurfaceOp->value = surfaceGenerationResult.surfaceOp;
+
+				SurfaceOp->id = surfaceID;
+				SurfaceOp->ExternalId = its.Node->ExternalId;
+				SurfaceOp->SharedSurfaceId = its.Node->SharedSurfaceId;
+
+                Ptr<ASTOp> SurfaceConditionOp = its.FinalCondition;
+
+                {
+                    Ptr<ASTOpConditional> op = new ASTOpConditional();
+                    op->type = EOpType::IN_CONDITIONAL;
+                    op->no = lastCompOp;
+                    op->yes = SurfaceOp;
+                    op->condition = SurfaceConditionOp;
+                    lastCompOp = op;
+                }
+
+                // Add the mesh with its condition
+ 
+                // We add the merge op even for the first mesh, so that we set the surface id.
+				Ptr<ASTOp> mergeAd;
+				{
+                    Ptr<ASTOp> Added = its.ResultMeshOp;
+ 
+                    Ptr<ASTOpMeshMerge> MergeOp = new ASTOpMeshMerge();
+					MergeOp->Base = lastMeshOp;
+					MergeOp->Added = Added;
+					MergeOp->NewSurfaceID = surfaceID;
+                    mergeAd = MergeOp;
+                }
+
+                if (SurfaceConditionOp)
+                {
+                    Ptr<ASTOpConditional> op = new ASTOpConditional();
+                    op->type = EOpType::ME_CONDITIONAL;
+                    op->no = lastMeshOp;
+                    op->yes = mergeAd;
+                    op->condition = SurfaceConditionOp;
+                    lastMeshOp = op;
+                }
+                else
+                {
+                    lastMeshOp = mergeAd;
+                }
+
+				++surfaceID;
+			}
+		}
+
+		// Add op to optimize the skinning of the resulting mesh
+		{
+			Ptr<ASTOpMeshOptimizeSkinning> mop = new ASTOpMeshOptimizeSkinning();
+			mop->Source = lastMeshOp;
+			lastMeshOp = mop;
+		}
+
+        // Add the component mesh
+        {
+            Ptr<ASTOpInstanceAdd> iop = new ASTOpInstanceAdd();
+            iop->type = EOpType::IN_ADDMESH;
+            iop->instance = lastCompOp;
+            iop->value = lastMeshOp;
+
+            lastCompOp = iop;
+        }
+
+        Result.Op = lastCompOp;
+    }
+
+
+    //---------------------------------------------------------------------------------------------
+   // Ptr<ASTOp> CodeGenerator::Visit( const NodeObjectNew::Private& node )
 	void CodeGenerator::GenerateObject_New(const FObjectGenerationOptions& Options, FObjectGenerationResult& OutResult, const NodeObjectNew* InNode)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(NodeObjectNew);
@@ -2136,12 +2028,12 @@ namespace mu
 	}
 
 	//---------------------------------------------------------------------------------------------
-	FMeshTask CodeGenerator::ApplyMeshModifiers(
+	CodeGenerator::FMeshTask CodeGenerator::ApplyMeshModifiers(
 		const TArray<FirstPassGenerator::FModifier>& Modifiers,
 		const FMeshGenerationStaticOptions& StaticOptions, 
 		FMeshOptionsTask Options,
 		FMeshTask BaseTask,
-		int32 SharedSurfaceId,
+		const FMeshGenerationResult* SharedMeshResults,
 		const void* ErrorContext,
 		const NodeMeshConstant* OriginalMeshNode)
 	{
@@ -2176,31 +2068,15 @@ namespace mu
 					MergedMeshStaticOptions.ModifiersToIgnore.Add(Modifier);
 
 					FMeshOptionsTask MergedMeshOptionsTask = UE::Tasks::Launch(TEXT("MutableMergedMeshOptions"),
-						[Options, SharedSurfaceId, EditIndex, this]() mutable
+						[Options, SharedMeshResults, EditIndex]() mutable
 						{
 							FMeshGenerationDynamicOptions Result = Options.GetResult();
 							Result.bEnsureAllVerticesHaveLayoutBlock = false;
 
-							UE::TUniqueLock Lock(SharedMeshOptionsMapMutex);
-
-							// This assumes that the lods are processed in order. It checks it this way because some platforms may have empty lods at the top.
-							const bool bIsBaseForSharedSurface = SharedSurfaceId != INDEX_NONE && !SharedMeshOptionsMap.Contains(SharedSurfaceId);
-
-							// If this is true, we will reuse the surface properties from a higher LOD, se we can skip the generation of material properties and images.
-							const bool bShareSurface = SharedSurfaceId != INDEX_NONE && !bIsBaseForSharedSurface;
-
-							const FMeshGenerationResult* SharedMeshResults = nullptr;
-							if (bShareSurface)
+							if (SharedMeshResults)
 							{
-								// Do we have the surface we need to share it with?
-								SharedMeshResults = SharedMeshOptionsMap.Find(SharedSurfaceId);
-								check(SharedMeshResults);
-
-								if (SharedMeshResults)
-								{
-									check(SharedMeshResults->ExtraMeshLayouts.IsValidIndex(EditIndex));
-									Result.OverrideLayouts = SharedMeshResults->ExtraMeshLayouts[EditIndex].GeneratedLayouts;
-								}
+								check(SharedMeshResults->ExtraMeshLayouts.IsValidIndex(EditIndex));
+								Result.OverrideLayouts = SharedMeshResults->ExtraMeshLayouts[EditIndex].GeneratedLayouts;
 							}
 
 							return Result;
@@ -2274,7 +2150,7 @@ namespace mu
 					constexpr bool bModifiersForBeforeOperations = false;
 					GetModifiersFor(StaticOptions.ComponentId, ModifierOptions.ActiveTags, bModifiersForBeforeOperations, ChildModifiers);
 
-					FMeshTask AddWithModifiersTask = ApplyMeshModifiers(ChildModifiers, ModifierOptions, Options, AddTask, SharedSurfaceId, ErrorContext, nullptr);
+					FMeshTask AddWithModifiersTask = ApplyMeshModifiers(ChildModifiers, ModifierOptions, Options, AddTask, SharedMeshResults, ErrorContext, nullptr);
 
 					LastMeshTask = UE::Tasks::Launch(TEXT("MutableMeshMergeModifier"),
 						[AddBaseTask, AddWithModifiersTask, LastMeshTask, Modifier, EditIndex]() mutable
