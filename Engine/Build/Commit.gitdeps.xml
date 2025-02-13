@@ -39438,6 +39438,7 @@
     <File Name="Engine/Content/Editor/Slate/Starship/Splines/Spline_SelectLast.svg" Hash="82a05e653602541b0e5c99f997a3a8720a89a28e" />
     <File Name="Engine/Content/Editor/Slate/Starship/Splines/Spline_SelectNext.svg" Hash="bb485327545df47fbfdca5b0f13bf88e8ebfc805" />
     <File Name="Engine/Content/Editor/Slate/Starship/Splines/Spline_SelectPrevious.svg" Hash="d7346b5ee2997e54acb2156abcd937ad31b667d4" />
+    <File Name="Engine/Content/Editor/Slate/Starship/Splines/Spline_ToggleSelectMode.svg" Hash="9379178c2b043e27d75df915dc11f7bde3db6717" />
     <File Name="Engine/Content/Editor/Slate/Starship/StaticMeshEditor/AdditionalData.svg" Hash="69a9b61e50ad324211736fd2c09b28d82878de0e" />
     <File Name="Engine/Content/Editor/Slate/Starship/StaticMeshEditor/ConvexDecomposition.svg" Hash="b4fce1503d3a97d20ad894c068bcded990cee041" />
     <File Name="Engine/Content/Editor/Slate/Starship/StaticMeshEditor/Properties.svg" Hash="d9aa226ea5e8e7ce9ade9fefbe4d14024ef04602" />

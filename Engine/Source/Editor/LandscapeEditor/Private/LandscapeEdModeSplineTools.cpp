@@ -51,6 +51,11 @@ public:
 		, LandscapeInfo(nullptr)
 		, SelectedSplineControlPoints()
 		, SelectedSplineSegments()
+		, LastSelectedControlPoint(nullptr)
+		, LastSelectedSegment(nullptr)
+		, LinearControlPoints()
+		, LinearSegments()
+		, ControlPointWidgetMode()
 		, DraggingTangent_Segment(nullptr)
 		, DraggingTangent_Length(0.0f)
 		, DraggingTangent_CacheCoordSpace(ECoordSystem::COORD_None)
@@ -161,7 +166,15 @@ public:
 
 	void SelectControlPoint(ULandscapeSplineControlPoint* ControlPoint)
 	{
+		SelectNavigationControlPoint(ControlPoint);
+
 		checkSlow(!ControlPoint->IsSplineSelected());
+
+		// When switching from segment mode, restore the last used control point mode
+		if (SelectedSplineSegments.Num() > 0 && ControlPointWidgetMode.IsSet())
+		{
+			GLevelEditorModeTools().SetWidgetMode(ControlPointWidgetMode.GetValue());
+		}
 		SelectedSplineControlPoints.Add(ControlPoint);
 		ControlPoint->Modify(false);
 		ControlPoint->SetSplineSelected(true);
@@ -169,7 +182,15 @@ public:
 
 	void SelectSegment(ULandscapeSplineSegment* Segment)
 	{
+		SelectNavigationSegment(Segment);
+
 		checkSlow(!Segment->IsSplineSelected());
+
+		// Before entering segment mode, save the control point mode for persistence
+		if (SelectedSplineSegments.Num() == 0)
+		{
+			ControlPointWidgetMode = GLevelEditorModeTools().GetWidgetMode();
+		}
 		SelectedSplineSegments.Add(Segment);
 		Segment->Modify(false);
 		Segment->SetSplineSelected(true);
@@ -278,6 +299,240 @@ public:
 				}
 			}
 		}
+	}
+
+	ULandscapeSplineControlPoint* GetLinearEndControlPoint(ULandscapeSplineControlPoint* SelectedControlPoint)
+	{
+		TSet<ULandscapeSplineControlPoint*> ControlPointsVisited;
+		TArray<ULandscapeSplineControlPoint*> ControlPointsToProcess;
+		ControlPointsToProcess.Add(SelectedControlPoint);
+
+		// Reset the linear path before it gets rebuilt below
+		LinearControlPoints.Empty();
+
+		// Control points with zero/multi node connections are not part of a valid linear path
+		if (SelectedControlPoint->ConnectedSegments.IsEmpty() || SelectedControlPoint->ConnectedSegments.Num() > 2)
+		{
+			LinearControlPoints.Add(SelectedControlPoint);
+			return SelectedControlPoint;
+		}
+
+		while (ControlPointsToProcess.Num() > 0)
+		{
+			ULandscapeSplineControlPoint* ControlPoint = ControlPointsToProcess.Pop();
+			ControlPointsVisited.Add(ControlPoint);
+
+			// Store nodes in order of visiting to create the linear path
+			if (!LinearControlPoints.Contains(ControlPoint))
+			{
+				LinearControlPoints.Add(ControlPoint);
+			}
+
+			// Valid end points only have one connection
+			if (ControlPoint->ConnectedSegments.Num() == 1 && ControlPoint != SelectedControlPoint)
+			{
+				return ControlPoint;
+			}
+
+			for (const FLandscapeSplineConnection& Connection : ControlPoint->ConnectedSegments)
+			{
+				ULandscapeSplineControlPoint* OtherEnd = Connection.GetFarConnection().ControlPoint;
+				check(OtherEnd != nullptr);
+
+				if (OtherEnd->ConnectedSegments.IsEmpty() || OtherEnd->ConnectedSegments.Num() > 2)
+				{
+					continue;
+				}
+
+				if (!ControlPointsVisited.Contains(OtherEnd))
+				{
+					ControlPointsToProcess.Add(OtherEnd);
+				}
+			}
+		}
+
+		return SelectedControlPoint;
+	}
+
+	void ResetNavigationPath()
+	{
+		// Clear cached path
+		LinearControlPoints.Empty();
+		LinearSegments.Empty();
+
+		LastSelectedControlPoint = nullptr;
+		LastSelectedSegment = nullptr;
+	}
+
+	void BuildLinearPathFromLastSelectedPoint()
+	{
+		LinearControlPoints.Empty();
+		LinearSegments.Empty();
+
+		ULandscapeSplineControlPoint* StartControlPoint = GetLinearEndControlPoint(LastSelectedControlPoint);
+		ULandscapeSplineControlPoint* EndControlPoint = GetLinearEndControlPoint(StartControlPoint);
+
+		for (const ULandscapeSplineControlPoint* Point : LinearControlPoints)
+		{
+			for (const FLandscapeSplineConnection& Connection : Point->ConnectedSegments)
+			{
+				if (!LinearSegments.Contains(Connection.Segment))
+				{
+					LinearSegments.Add(Connection.Segment);
+				}
+			}
+		}
+	}
+
+	void SelectNavigationSegment(ULandscapeSplineSegment* Segment)
+	{
+		LastSelectedSegment = Segment;
+		LastSelectedControlPoint = Segment->Connections[0].ControlPoint;
+
+		if (!LinearSegments.Contains(Segment))
+		{
+			BuildLinearPathFromLastSelectedPoint();
+		}
+	}
+
+	void SelectNavigationControlPoint(ULandscapeSplineControlPoint* ControlPoint)
+	{
+		LastSelectedControlPoint = ControlPoint;
+
+		if (!LinearControlPoints.Contains(ControlPoint))
+		{
+			BuildLinearPathFromLastSelectedPoint();
+		}
+	}
+
+	bool IsSelectionValidForNavigation() const
+	{
+		// If any elements in selection are part of different linear paths, disable navigation
+		for (ULandscapeSplineControlPoint* ControlPoint : SelectedSplineControlPoints)
+		{
+			if (!LinearControlPoints.Contains(ControlPoint))
+			{
+				return false;
+			}
+		}
+
+		for (ULandscapeSplineSegment* Segment : SelectedSplineSegments)
+		{
+			if (!LinearSegments.Contains(Segment))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	ULandscapeSplineSegment* GetEndSegmentInLinearPath(ESplineNavigationFlags Flags) const
+	{
+		check(EnumHasAllFlags(Flags, ESplineNavigationFlags::SegmentSelectModeEnabled));
+		check(FMath::CountBits(static_cast<uint8>(Flags & ESplineNavigationFlags::DirectionMask)) == 1);
+
+		if (LinearSegments.IsEmpty())
+		{
+			return nullptr;
+		}
+
+		if (EnumHasAllFlags(Flags, ESplineNavigationFlags::DirectionForward))
+		{
+			return LinearSegments.Top();
+		}
+
+		return LinearSegments[0];
+	}
+
+	ULandscapeSplineControlPoint* GetEndControlPointInLinearPath(ESplineNavigationFlags Flags) const
+	{
+		check(EnumHasAllFlags(Flags, ESplineNavigationFlags::ControlPointSelectModeEnabled));
+		check(FMath::CountBits(static_cast<uint8>(Flags & ESplineNavigationFlags::SelectModeMask)) == 1);
+
+		if (LinearControlPoints.IsEmpty())
+		{
+			return nullptr;
+		}
+
+		if (EnumHasAllFlags(Flags, ESplineNavigationFlags::DirectionForward))
+		{
+			return LinearControlPoints.Top();
+		}
+
+		return LinearControlPoints[0];
+	}
+
+	bool HasAdjacentSegmentInLinearPath(ESplineNavigationFlags Flags) const
+	{
+		check(EnumHasAllFlags(Flags, ESplineNavigationFlags::SegmentSelectModeEnabled));
+		check(FMath::CountBits(static_cast<uint8>(Flags & ESplineNavigationFlags::SelectModeMask)) == 1);
+
+		const ULandscapeSplineSegment* AdjacentSegment = GetAdjacentSegmentInLinearPath(Flags);
+
+		if (!AdjacentSegment || !IsSelectionValidForNavigation())
+		{
+			return false;
+		}
+
+		if (EnumHasAllFlags(Flags, ESplineNavigationFlags::AddToSelection))
+		{
+			return !AdjacentSegment->IsSplineSelected();
+		}
+
+		return true;
+	}
+
+	bool HasAdjacentControlPointInLinearPath(ESplineNavigationFlags Flags) const
+	{
+		check(EnumHasAllFlags(Flags, ESplineNavigationFlags::ControlPointSelectModeEnabled));
+		check(FMath::CountBits(static_cast<uint8>(Flags & ESplineNavigationFlags::SelectModeMask)) == 1);
+
+		const ULandscapeSplineControlPoint* AdjacentPoint = GetAdjacentControlPointInPath(Flags);
+
+		if (!AdjacentPoint || !IsSelectionValidForNavigation())
+		{
+			return false;
+		}
+
+		if (EnumHasAllFlags(Flags, ESplineNavigationFlags::AddToSelection))
+		{
+			return !AdjacentPoint->IsSplineSelected();
+		}
+
+		return true;
+	}
+
+	ULandscapeSplineSegment* GetAdjacentSegmentInLinearPath(ESplineNavigationFlags Flags) const
+	{
+		check(EnumHasAllFlags(Flags, ESplineNavigationFlags::SegmentSelectModeEnabled));
+		check(FMath::CountBits(static_cast<uint8>(Flags & ESplineNavigationFlags::SelectModeMask)) == 1);
+
+		const int32 LastSelectedSegmentIndex = LinearSegments.Find(LastSelectedSegment);
+		const int32 NextIndexOffset = EnumHasAllFlags(Flags, ESplineNavigationFlags::DirectionForward) ? 1 : -1;
+		check(LastSelectedSegmentIndex != INDEX_NONE); // last selected should always be part of the linear path
+
+		if (LinearSegments.IsValidIndex(LastSelectedSegmentIndex + NextIndexOffset))
+		{
+			return LinearSegments[LastSelectedSegmentIndex + NextIndexOffset];
+		}
+		return nullptr;
+	}
+
+	ULandscapeSplineControlPoint* GetAdjacentControlPointInPath(ESplineNavigationFlags Flags) const
+	{
+		check(EnumHasAllFlags(Flags, ESplineNavigationFlags::ControlPointSelectModeEnabled));
+		check(FMath::CountBits(static_cast<uint8>(Flags & ESplineNavigationFlags::SelectModeMask)) == 1);
+
+		const int32 LastSelectedControlPointIndex = LinearControlPoints.Find(LastSelectedControlPoint);
+		const int32 NextIndexOffset = EnumHasAllFlags(Flags, ESplineNavigationFlags::DirectionForward) ? 1 : -1;
+		check(LastSelectedControlPointIndex != INDEX_NONE); // last selected should always be part of the linear path
+
+		if (LinearControlPoints.IsValidIndex(LastSelectedControlPointIndex + NextIndexOffset))
+		{
+			return LinearControlPoints[LastSelectedControlPointIndex + NextIndexOffset];
+		}
+		return nullptr;
 	}
 
 	void AddSegment(ULandscapeSplineControlPoint* Start, ULandscapeSplineControlPoint* End, bool bAutoRotateStart, bool bAutoRotateEnd)
@@ -399,6 +654,10 @@ public:
 		{
 			NewSegment->UpdateSplinePoints();
 		}
+
+		// Adding a segment will change the linear navigation path, reset it
+		ResetNavigationPath();
+		SelectNavigationControlPoint(Start);
 	}
 
 	void FlipSelectedSplineSegments()
@@ -476,6 +735,10 @@ public:
 		ULandscapeSplinesComponent* SplinesComponent = ControlPoint->GetOuterULandscapeSplinesComponent();
 		SplinesComponent->MarkRenderStateDirty();
 
+		// Adding a segment will change the linear navigation path, reset it
+		ResetNavigationPath();
+		SelectNavigationControlPoint(Start);
+
 		return true;
 	}
 
@@ -540,6 +803,7 @@ public:
 			NewControlPoint->UpdateSplinePoints();
 		}
 
+		ResetNavigationPath();
 		ClearSelection();
 		SelectControlPoint(NewControlPoint);
 		UpdatePropertiesWindows();
@@ -584,6 +848,7 @@ public:
 		}
 
 		SplinesComponent->Segments.Remove(ToDelete);
+		ResetNavigationPath();
 
 		ToDelete->Connections[0].ControlPoint->UpdateSplinePoints();
 		ToDelete->Connections[1].ControlPoint->UpdateSplinePoints();
@@ -601,6 +866,7 @@ public:
 
 		ToDelete->Modify();
 		ToDelete->DeleteSplinePoints();
+		ResetNavigationPath();
 
 		if (ToDelete->ConnectedSegments.Num() == 2
 			&& ToDelete->ConnectedSegments[0].Segment != ToDelete->ConnectedSegments[1].Segment)
@@ -2313,6 +2579,17 @@ protected:
 	TSet<TObjectPtr<ULandscapeSplineControlPoint>> SelectedSplineControlPoints;
 	TSet<TObjectPtr<ULandscapeSplineSegment>> SelectedSplineSegments;
 
+	// Last Selected
+	ULandscapeSplineControlPoint* LastSelectedControlPoint;
+	ULandscapeSplineSegment* LastSelectedSegment;
+
+	// Control Points and Segments stored in sequential order
+	TArray<ULandscapeSplineControlPoint*> LinearControlPoints;
+	TArray<ULandscapeSplineSegment*> LinearSegments;
+
+	// Persistent control point mode
+	TOptional<UE::Widget::EWidgetMode> ControlPointWidgetMode;
+
 	TObjectPtr<ULandscapeSplineSegment> DraggingTangent_Segment;
 	float DraggingTangent_Length;
 	ECoordSystem DraggingTangent_CacheCoordSpace;
@@ -2363,6 +2640,47 @@ protected:
 bool FEdModeLandscape::HasSelectedSplineSegments() const
 {
 	return SplinesTool && (SplinesTool->SelectedSplineSegments.Num() > 0);
+}
+
+bool FEdModeLandscape::HasAdjacentLinearSplineConnection(ESplineNavigationFlags Flags) const
+{
+	if (!SplinesTool)
+	{
+		return false;
+	}
+
+	// check only one selection mode is set
+	check(FMath::CountBits(static_cast<uint8>(Flags & ESplineNavigationFlags::SelectModeMask)) == 1);
+
+	if (EnumHasAllFlags(Flags, ESplineNavigationFlags::SegmentSelectModeEnabled))
+	{
+		return SplinesTool->HasAdjacentSegmentInLinearPath(Flags);
+	}
+	else
+	{
+		return SplinesTool->HasAdjacentControlPointInLinearPath(Flags);
+	}
+}
+
+bool FEdModeLandscape::HasEndLinearSplineConnection(ESplineNavigationFlags Flags) const
+{
+	if (!SplinesTool)
+	{
+		return false;
+	}
+	// check only one selection mode is set
+	check(FMath::CountBits(static_cast<uint8>(Flags & ESplineNavigationFlags::SelectModeMask)) == 1);
+
+	if (EnumHasAllFlags(Flags, ESplineNavigationFlags::SegmentSelectModeEnabled))
+	{
+		const ULandscapeSplineSegment* EndSegment = SplinesTool->GetEndSegmentInLinearPath(Flags);
+		return EndSegment != nullptr && !EndSegment->IsSplineSelected() && SplinesTool->IsSelectionValidForNavigation();
+	}
+	else
+	{
+		const ULandscapeSplineControlPoint* EndControlPoint = SplinesTool->GetEndControlPointInLinearPath(Flags);
+		return EndControlPoint != nullptr && !EndControlPoint->IsSplineSelected() && SplinesTool->IsSelectionValidForNavigation();
+	}
 }
 
 void FEdModeLandscape::FlipSelectedSplineSegments()
@@ -2444,6 +2762,115 @@ void FEdModeLandscape::SelectAllConnectedSplineSegments()
 		SplinesTool->ClearSelectedControlPoints();
 		SplinesTool->SelectConnected();
 
+		SplinesTool->UpdatePropertiesWindows();
+		GUnrealEd->RedrawLevelEditingViewports();
+	}
+}
+
+void FEdModeLandscape::SelectAdjacentLinearSplineElement(ESplineNavigationFlags Flags) const
+{
+	if (SplinesTool /*&& SplinesTool == CurrentTool*/)
+	{
+		// check only one selection mode is set
+		check(FMath::CountBits(static_cast<uint8>(Flags & ESplineNavigationFlags::SelectModeMask)) == 1);
+
+		if (EnumHasAllFlags(Flags, ESplineNavigationFlags::SegmentSelectModeEnabled))
+		{
+			ULandscapeSplineSegment* AdjacentSegment = SplinesTool->GetAdjacentSegmentInLinearPath(Flags);
+
+			// Clear all other selections if the user only wants the next segment selected
+			if (!EnumHasAllFlags(Flags, ESplineNavigationFlags::AddToSelection))
+			{
+				SplinesTool->ClearSelectedSegments();
+			}
+
+			if (!AdjacentSegment->IsSelected())
+			{
+				SplinesTool->SelectSegment(AdjacentSegment);
+			}
+
+			SplinesTool->ClearSelectedControlPoints();
+		}
+		else 
+		{
+			ULandscapeSplineControlPoint* AdjacentPoint = SplinesTool->GetAdjacentControlPointInPath(Flags);
+
+			// Clear all other selections if the user only wants the next point selected
+			if (!EnumHasAllFlags(Flags, ESplineNavigationFlags::AddToSelection))
+			{
+				SplinesTool->ClearSelectedControlPoints();
+			}
+
+			if (!AdjacentPoint->IsSplineSelected())
+			{
+				SplinesTool->SelectControlPoint(AdjacentPoint);
+			}
+
+			SplinesTool->ClearSelectedSegments();
+		}
+		
+		SplinesTool->UpdatePropertiesWindows();
+		GUnrealEd->RedrawLevelEditingViewports();
+	}
+}
+
+void FEdModeLandscape::SelectEndLinearSplineElement(ESplineNavigationFlags Flags) const
+{
+	if (SplinesTool /*&& SplinesTool == CurrentTool*/)
+	{
+		// check only one selection mode is set
+		check(FMath::CountBits(static_cast<uint8>(Flags & ESplineNavigationFlags::SelectModeMask)) == 1);
+
+		if (EnumHasAllFlags(Flags, ESplineNavigationFlags::SegmentSelectModeEnabled))
+		{
+			ULandscapeSplineSegment* EndSegment = SplinesTool->GetEndSegmentInLinearPath(Flags);
+
+			if (EndSegment != nullptr)
+			{
+				SplinesTool->ClearSelectedSegments();
+				if (!EndSegment->IsSplineSelected())
+				{
+					SplinesTool->SelectSegment(EndSegment);
+				}
+				SplinesTool->ClearSelectedControlPoints();
+			}
+		}
+		else
+		{
+			ULandscapeSplineControlPoint* EndPoint = SplinesTool->GetEndControlPointInLinearPath(Flags);
+			if (EndPoint != nullptr)
+			{
+				SplinesTool->ClearSelectedControlPoints();
+				if (!EndPoint->IsSplineSelected())
+				{
+					SplinesTool->SelectControlPoint(EndPoint);
+				}
+				SplinesTool->ClearSelectedSegments();
+			}
+		}
+
+		SplinesTool->UpdatePropertiesWindows();
+		GUnrealEd->RedrawLevelEditingViewports();
+	}
+}
+
+void FEdModeLandscape::SelectSplineControlPointsFromCurrentSegmentSelection() const
+{
+	if (SplinesTool /*&& SplinesTool == CurrentTool*/)
+	{
+		SplinesTool->SelectAdjacentControlPoints();
+		SplinesTool->ClearSelectedSegments();
+		SplinesTool->UpdatePropertiesWindows();
+		GUnrealEd->RedrawLevelEditingViewports();
+	}
+}
+
+void FEdModeLandscape::SelectSplineSegmentsFromCurrentControlPointSelection() const
+{
+	if (SplinesTool /*&& SplinesTool == CurrentTool*/)
+	{
+		SplinesTool->SelectAdjacentSegments();
+		SplinesTool->ClearSelectedControlPoints();
 		SplinesTool->UpdatePropertiesWindows();
 		GUnrealEd->RedrawLevelEditingViewports();
 	}

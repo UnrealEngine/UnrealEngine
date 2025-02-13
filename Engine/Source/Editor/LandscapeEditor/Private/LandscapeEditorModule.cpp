@@ -92,6 +92,9 @@ public:
 		PropertyModule.RegisterCustomClassLayout("LandscapeSplineControlPoint", FOnGetDetailCustomizationInstance::CreateStatic(&FLandscapeSplineDetails::MakeInstance));
 		PropertyModule.RegisterCustomClassLayout("LandscapeSplineSegment", FOnGetDetailCustomizationInstance::CreateStatic(&FLandscapeSplineDetails::MakeInstance));
 
+		// register property sections
+		RegisterPropertySectionMappings();
+		
 		GlobalUICommandList = MakeShareable(new FUICommandList);
 		const FLandscapeEditorCommands& LandscapeActions = FLandscapeEditorCommands::Get();
 		GlobalUICommandList->MapAction(LandscapeActions.ViewModeNormal, FExecuteAction::CreateStatic(&ChangeLandscapeViewMode, ELandscapeViewMode::Normal), FCanExecuteAction(), FIsActionChecked::CreateStatic(&IsLandscapeViewModeSelected, ELandscapeViewMode::Normal));
@@ -173,6 +176,9 @@ public:
 
 		PropertyModule.UnregisterCustomClassLayout("LandscapeSplineControlPoint");
 		PropertyModule.UnregisterCustomClassLayout("LandscapeSplineSegment");
+
+		// unregister property sections
+		UnregisterPropertySectionMappings();
 
 		// remove menu extension
 		FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
@@ -295,6 +301,11 @@ public:
 	virtual int32 GetOrCreateEditLayer(FName InEditLayerName, ALandscape* InTargetLandscape, const TSubclassOf<ULandscapeEditLayerBase>& InEditLayerClass) override;
 	virtual void RefreshDetailPanel() override;
 
+private:
+	TSharedRef<FPropertySection> RegisterPropertySection(FPropertyEditorModule& PropertyModule, FName ClassName, FName SectionName, FText DisplayName);
+	void RegisterPropertySectionMappings();
+	void UnregisterPropertySectionMappings();
+
 protected:
 	TSharedPtr<FUICommandList> GlobalUICommandList;
 	TArray<FRegisteredLandscapeHeightmapFileFormat> HeightmapFormats;
@@ -304,6 +315,9 @@ protected:
 	mutable FString HeightmapExportDialogTypeString;
 	mutable FString WeightmapExportDialogTypeString;
 	TUniquePtr<FLandscapeImageFileCache> LandscapeImageFileCache;
+
+	TMultiMap<FName, FName> RegisteredPropertySections;
+	TArray<FName> PropertyTypesToUnregisterOnShutdown;
 };
 
 IMPLEMENT_MODULE(FLandscapeEditorModule, LandscapeEditor);
@@ -340,6 +354,71 @@ FRegisteredLandscapeWeightmapFileFormat::FRegisteredLandscapeWeightmapFileFormat
 		ConcatenatedFileExtensions += Extension;
 		bJoin = true;
 	}
+}
+
+TSharedRef<FPropertySection> FLandscapeEditorModule::RegisterPropertySection(FPropertyEditorModule& PropertyModule, FName ClassName, FName SectionName, FText DisplayName)
+{
+	TSharedRef<FPropertySection> PropertySection = PropertyModule.FindOrCreateSection(ClassName, SectionName, DisplayName);
+	RegisteredPropertySections.Add(ClassName, SectionName);
+
+	return PropertySection;
+}
+
+void FLandscapeEditorModule::RegisterPropertySectionMappings()
+{
+	const FName PropertyEditorModuleName("PropertyEditor");
+	FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(PropertyEditorModuleName);
+
+	// Segment Physics
+	{
+		TSharedRef<FPropertySection> Section = RegisterPropertySection(PropertyModule, "LandscapeSplineSegment", "Physics", LOCTEXT("Physics", "Physics"));
+		Section->AddCategory("Collision");
+		Section->AddCategory("Physics");
+	}
+
+	// Segment Rendering
+	{
+		TSharedRef<FPropertySection> Section = RegisterPropertySection(PropertyModule, "LandscapeSplineSegment", "Rendering", LOCTEXT("Rendering", "Rendering"));
+		Section->AddCategory("VirtualTexture");
+		Section->AddCategory("Mesh");
+		Section->AddCategory("LandscapeSplineMeshes");
+		Section->AddCategory("LandscapeSplineMeshEntry");
+		Section->AddCategory("Rendering");
+	}
+
+	// Control Point Physics
+	{
+		TSharedRef<FPropertySection> Section = RegisterPropertySection(PropertyModule, "LandscapeSplineControlPoint", "Physics", LOCTEXT("Physics", "Physics"));
+		Section->AddCategory("Collision");
+		Section->AddCategory("Physics");
+	}
+
+	// Control Point Rendering
+	{
+		TSharedRef<FPropertySection> Section = RegisterPropertySection(PropertyModule, "LandscapeSplineControlPoint", "Rendering", LOCTEXT("Rendering", "Rendering"));
+		Section->AddCategory("VirtualTexture");
+		Section->AddCategory("Mesh");
+		Section->AddCategory("Rendering");
+	}
+}
+
+void FLandscapeEditorModule::UnregisterPropertySectionMappings()
+{
+	const FName PropertyEditorModuleName("PropertyEditor");
+	FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>(PropertyEditorModuleName);
+
+	if (!PropertyModule)
+	{
+		return;
+	}
+
+	for (TMultiMap<FName, FName>::TIterator PropertySectionIterator = RegisteredPropertySections.CreateIterator(); PropertySectionIterator; ++PropertySectionIterator)
+	{
+		PropertyModule->RemoveSection(PropertySectionIterator->Key, PropertySectionIterator->Value);
+		PropertySectionIterator.RemoveCurrent();
+	}
+
+	check(RegisteredPropertySections.IsEmpty());
 }
 
 const TCHAR* FLandscapeEditorModule::GetHeightmapImportDialogTypeString() const

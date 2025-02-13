@@ -275,6 +275,22 @@ enum class ELandscapeEditingState : uint8
 	NoLandscape,
 };
 
+enum class ESplineNavigationFlags : uint8
+{
+	None = 0,
+	DirectionForward = 1 << 0,
+	DirectionBackward = 1 << 1,
+
+	SegmentSelectModeEnabled = 1 << 2,
+	ControlPointSelectModeEnabled = 1 << 3,
+
+	AddToSelection = 1 << 4,
+
+	SelectModeMask = SegmentSelectModeEnabled | ControlPointSelectModeEnabled,
+	DirectionMask = DirectionForward | DirectionBackward
+};
+ENUM_CLASS_FLAGS(ESplineNavigationFlags);
+
 /**
  * Landscape editor mode
  */
@@ -313,12 +329,18 @@ public:
 	FLandscapeToolSplines* SplinesTool;
 	void ShowSplineProperties();
 	bool HasSelectedSplineSegments() const;
+	bool HasAdjacentLinearSplineConnection(ESplineNavigationFlags Flags) const;
+	bool HasEndLinearSplineConnection(ESplineNavigationFlags Flags) const;
 	void FlipSelectedSplineSegments();
 	void GetSelectedSplineOwners(TSet<AActor*>& SelectedSplineOwners) const;
 	virtual void SelectAllSplineControlPoints();
 	virtual void SelectAllSplineSegments();
 	virtual void SelectAllConnectedSplineControlPoints();
 	virtual void SelectAllConnectedSplineSegments();
+	virtual void SelectAdjacentLinearSplineElement(ESplineNavigationFlags Flags) const;
+	virtual void SelectEndLinearSplineElement(ESplineNavigationFlags Flags) const;
+	virtual void SelectSplineControlPointsFromCurrentSegmentSelection() const;
+	virtual void SelectSplineSegmentsFromCurrentControlPointSelection() const;
 	virtual void SplineMoveToCurrentLevel();
 	virtual bool CanMoveSplineToCurrentLevel() const;
 	virtual void UpdateSplineMeshLevels();

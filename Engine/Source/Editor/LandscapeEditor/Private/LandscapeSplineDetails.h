@@ -8,6 +8,7 @@
 
 class FEdModeLandscape;
 class IDetailLayoutBuilder;
+enum class ESplineNavigationFlags : uint8;
 
 class FLandscapeSplineDetails : public IDetailCustomization
 {
@@ -21,14 +22,21 @@ public:
 private:
 	FEdModeLandscape* GetEditorMode() const;
 	FText OnGetSplineOwningLandscapeText() const;
-	FReply OnSelectConnectedControlPointsButtonClicked();
-	FReply OnSelectConnectedSegmentsButtonClicked();
 	FReply OnMoveToCurrentLevelButtonClicked();
 	bool IsMoveToCurrentLevelButtonEnabled() const;
+	bool IsSegmentSelectModeEnabled() const;
 
 	FReply OnUpdateSplineMeshLevelsButtonClicked();
 	bool IsUpdateSplineMeshLevelsButtonEnabled() const;
 	
 	FReply OnFlipSegmentButtonClicked();
 	bool IsFlipSegmentButtonEnabled() const;
+
+	bool HasAdjacentLinearSplineElement(ESplineNavigationFlags Flags) const;
+	bool HasEndLinearSplineElement(ESplineNavigationFlags Flags) const;
+	FReply OnSelectAdjacentLinearSplineElementButtonClicked(ESplineNavigationFlags Flags) const;
+	FReply OnSelectEndLinearSplineElementButtonClicked(ESplineNavigationFlags Flags) const;
+
+	FReply OnSelectAllConnectedSplineElementsButtonClicked() const;
+	FReply OnToggleSplineSelectionTypeButtonClicked() const;
 };

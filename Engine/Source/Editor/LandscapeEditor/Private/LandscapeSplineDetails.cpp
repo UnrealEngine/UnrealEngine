@@ -6,6 +6,8 @@
 #include "LandscapeEdMode.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SSeparator.h"
+#include "Widgets/Input/SButton.h"
 #include "EditorModeManager.h"
 #include "EditorModes.h"
 #include "DetailWidgetRow.h"
@@ -38,36 +40,141 @@ void FLandscapeSplineDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 		]
 	];
 
-	LandscapeSplineCategory.AddCustomRow(FText::GetEmpty())
+	FMargin ButtonPadding(2.f, 0.f);
+
+	LandscapeSplineCategory.AddCustomRow(LOCTEXT("SelectSplineElements", "Select Spline Elements"))
+	.RowTag("SelectSplineElements")
+	.NameContent()
+	[
+		SNew(STextBlock)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Text(IsSegmentSelectModeEnabled() ? LOCTEXT("SelectSplineSegments", "Select Spline Segments") : LOCTEXT("SelectSplineControlPoints", "Select Spline Control Points"))
+	]
+	.ValueContent()
+	.VAlign(VAlign_Fill)
+	.MaxDesiredWidth(170.f)
+	.MinDesiredWidth(170.f)
 	[
 		SNew(SHorizontalBox)
+		.Clipping(EWidgetClipping::ClipToBounds)
+
 		+ SHorizontalBox::Slot()
-		.Padding(0, 0, 2, 0)
 		.VAlign(VAlign_Center)
-		.FillWidth(1)
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("SelectAll", "Select all connected:"))
-		]
-		+ SHorizontalBox::Slot()
-		.Padding(0, 2, 0, 2)
-		.FillWidth(1)
+		.AutoWidth()
+		.Padding(ButtonPadding)
 		[
 			SNew(SButton)
-			.Text(LOCTEXT("ControlPoints", "Control Points"))
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
-			.OnClicked(this, &FLandscapeSplineDetails::OnSelectConnectedControlPointsButtonClicked)
+				.ButtonStyle(FAppStyle::Get(), "SplineComponentDetails.SelectFirst")
+				.ContentPadding(2.0f)
+				.ToolTipText(IsSegmentSelectModeEnabled() ? LOCTEXT("SelectFirstSplineSegmentToolTip", "Select first spline segment.") : LOCTEXT("SelectFirstSplinePointToolTip", "Select first spline control point."))
+				.OnClicked(this, &FLandscapeSplineDetails::OnSelectEndLinearSplineElementButtonClicked, ESplineNavigationFlags::DirectionBackward)
+				.IsEnabled(this, &FLandscapeSplineDetails::HasEndLinearSplineElement, ESplineNavigationFlags::DirectionBackward)
 		]
 		+ SHorizontalBox::Slot()
-		.Padding(0, 2, 0, 2)
-		.FillWidth(1)
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(ButtonPadding)
 		[
 			SNew(SButton)
-			.Text(LOCTEXT("Segments", "Segments"))
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
-			.OnClicked(this, &FLandscapeSplineDetails::OnSelectConnectedSegmentsButtonClicked)
+				.ButtonStyle(FAppStyle::Get(), "SplineComponentDetails.AddPrev")
+				.ContentPadding(2.f)
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Center)
+				.ToolTipText(IsSegmentSelectModeEnabled() ? LOCTEXT("SelectAddPrevSplineSegmentToolTip", "Add previous segment to current selection.") : LOCTEXT("SelectAddPrevSplinePointToolTip", "Add previous control point to current selection."))
+				.OnClicked(this, &FLandscapeSplineDetails::OnSelectAdjacentLinearSplineElementButtonClicked, (ESplineNavigationFlags::DirectionBackward | ESplineNavigationFlags::AddToSelection))
+				.IsEnabled(this, &FLandscapeSplineDetails::HasAdjacentLinearSplineElement, (ESplineNavigationFlags::DirectionBackward | ESplineNavigationFlags::AddToSelection))
+		]
+		+ SHorizontalBox::Slot()
+		.VAlign(VAlign_Center)
+		.AutoWidth()
+		[
+			SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SplineComponentDetails.SelectPrev")
+				.ContentPadding(2.f)
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Center)
+				.ToolTipText(IsSegmentSelectModeEnabled() ? LOCTEXT("SelectPrevSplineSegmentToolTip", "Select previous segment.") : LOCTEXT("SelectPrevPointToolTip", "Select previous control point."))
+				.OnClicked(this, &FLandscapeSplineDetails::OnSelectAdjacentLinearSplineElementButtonClicked, ESplineNavigationFlags::DirectionBackward)
+				.IsEnabled(this, &FLandscapeSplineDetails::HasAdjacentLinearSplineElement, ESplineNavigationFlags::DirectionBackward)
+
+		]
+		+ SHorizontalBox::Slot()
+		.VAlign(VAlign_Center)
+		.AutoWidth()
+		.Padding(ButtonPadding)
+		[
+			SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SplineComponentDetails.SelectAll")
+				.ContentPadding(2.f)
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Center)
+				.ToolTipText(IsSegmentSelectModeEnabled() ? LOCTEXT("SelectAllSplineSegmentToolTip", "Select all segments.") : LOCTEXT("SelectAllSplinePointsToolTip", "Select all control points."))
+				.OnClicked(this, &FLandscapeSplineDetails::OnSelectAllConnectedSplineElementsButtonClicked)
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(ButtonPadding)
+		[
+			SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SplineComponentDetails.SelectNext")
+				.ContentPadding(2.f)
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Center)
+				.ToolTipText(IsSegmentSelectModeEnabled() ? LOCTEXT("SelectNextSplineSegmentToolTip", "Select next segment.") : LOCTEXT("SelectNextSplinePointToolTip", "Select next control point."))
+				.OnClicked(this, &FLandscapeSplineDetails::OnSelectAdjacentLinearSplineElementButtonClicked, ESplineNavigationFlags::DirectionForward)
+				.IsEnabled(this, &FLandscapeSplineDetails::HasAdjacentLinearSplineElement, ESplineNavigationFlags::DirectionForward)
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(ButtonPadding)
+		[
+			SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SplineComponentDetails.AddNext")
+				.ContentPadding(2.f)
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Center)
+				.ToolTipText(IsSegmentSelectModeEnabled() ? LOCTEXT("SelectAddNextSplineSegmentToolTip", "Add next segment to current selection.") : LOCTEXT("SelectAddNextSplinePointToolTip", "Add next control point to current selection."))
+				.OnClicked(this, &FLandscapeSplineDetails::OnSelectAdjacentLinearSplineElementButtonClicked, (ESplineNavigationFlags::DirectionForward | ESplineNavigationFlags::AddToSelection))
+				.IsEnabled(this, &FLandscapeSplineDetails::HasAdjacentLinearSplineElement, (ESplineNavigationFlags::DirectionForward | ESplineNavigationFlags::AddToSelection))
+		]
+		+ SHorizontalBox::Slot()
+		.VAlign(VAlign_Center)
+		.AutoWidth()
+		.Padding(ButtonPadding)
+		[
+			SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SplineComponentDetails.SelectLast")
+				.ContentPadding(2.0f)
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Center)
+				.ToolTipText(IsSegmentSelectModeEnabled() ? LOCTEXT("SelectLastSplineSegmentToolTip", "Select last spline segment.") : LOCTEXT("SelectLastSplinePointToolTip", "Select last spline control point."))
+				.OnClicked(this, &FLandscapeSplineDetails::OnSelectEndLinearSplineElementButtonClicked, ESplineNavigationFlags::DirectionForward)
+				.IsEnabled(this, &FLandscapeSplineDetails::HasEndLinearSplineElement, ESplineNavigationFlags::DirectionForward)
+		]
+
+		// Add a vertical divider to separate navigation with conversion
+		+ SHorizontalBox::Slot()
+		.VAlign(VAlign_Center)
+		.AutoWidth()
+		.Padding(ButtonPadding * 3)
+		[
+			SNew(SSeparator)
+			.Orientation(EOrientation::Orient_Vertical)
+			.Thickness(2.f)
+		]
+		+ SHorizontalBox::Slot()
+		.VAlign(VAlign_Center)
+		.AutoWidth()
+		[
+			SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SplineComponentDetails.Convert")
+				.ContentPadding(ButtonPadding)
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Center)
+				.ToolTipText(IsSegmentSelectModeEnabled() ? LOCTEXT("SelectConvertSplineSegmentsToPoints", "Convert selected spline segments into control points.") : LOCTEXT("SelectConvertSplinePointsToSegments", "Convert selected spline control points into segments."))
+				.OnClicked(this, &FLandscapeSplineDetails::OnToggleSplineSelectionTypeButtonClicked)
 		]
 	];
 
@@ -123,20 +230,59 @@ class FEdModeLandscape* FLandscapeSplineDetails::GetEditorMode() const
 	return (FEdModeLandscape*)GLevelEditorModeTools().GetActiveMode(FBuiltinEditorModes::EM_Landscape);
 }
 
+bool FLandscapeSplineDetails::IsSegmentSelectModeEnabled() const
+{
+	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+	if (LandscapeEdMode && LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid() && LandscapeEdMode->CurrentToolTarget.LandscapeInfo->GetCurrentLevelLandscapeProxy(true))
+	{
+		return LandscapeEdMode->HasSelectedSplineSegments();
+	}
+
+	return false;
+}
+
 FReply FLandscapeSplineDetails::OnFlipSegmentButtonClicked()
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode)
+	if (LandscapeEdMode && LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid() && LandscapeEdMode->CurrentToolTarget.LandscapeInfo->GetCurrentLevelLandscapeProxy(true))
 	{
 		LandscapeEdMode->FlipSelectedSplineSegments();
 	}
 	return FReply::Handled();
 }
 
+bool FLandscapeSplineDetails::HasAdjacentLinearSplineElement(ESplineNavigationFlags Flags) const
+{
+	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+	if (LandscapeEdMode && LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid() && LandscapeEdMode->CurrentToolTarget.LandscapeInfo->GetCurrentLevelLandscapeProxy(true))
+	{
+		// check flags have one direction set
+		check(FMath::CountBits(static_cast<uint8>(Flags & ESplineNavigationFlags::DirectionMask)) == 1);
+		return LandscapeEdMode->HasAdjacentLinearSplineConnection(Flags | (IsSegmentSelectModeEnabled() ? ESplineNavigationFlags::SegmentSelectModeEnabled : ESplineNavigationFlags::ControlPointSelectModeEnabled));
+	}
+	return false;
+}
+
+bool FLandscapeSplineDetails::HasEndLinearSplineElement(ESplineNavigationFlags Flags) const
+{
+	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+	if (LandscapeEdMode && LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid() && LandscapeEdMode->CurrentToolTarget.LandscapeInfo->GetCurrentLevelLandscapeProxy(true))
+	{
+		// check flags have one direction set
+		check(FMath::CountBits(static_cast<uint8>(Flags & ESplineNavigationFlags::DirectionMask)) == 1);
+		return LandscapeEdMode->HasEndLinearSplineConnection(Flags | (IsSegmentSelectModeEnabled() ? ESplineNavigationFlags::SegmentSelectModeEnabled : ESplineNavigationFlags::ControlPointSelectModeEnabled));
+	}
+	return false;
+}
+
 bool FLandscapeSplineDetails::IsFlipSegmentButtonEnabled() const
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	return LandscapeEdMode && LandscapeEdMode->HasSelectedSplineSegments();
+	if (LandscapeEdMode && LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid() && LandscapeEdMode->CurrentToolTarget.LandscapeInfo->GetCurrentLevelLandscapeProxy(true))
+	{
+		return LandscapeEdMode->HasSelectedSplineSegments();
+	}
+	return false;
 }
 
 FText FLandscapeSplineDetails::OnGetSplineOwningLandscapeText() const
@@ -165,23 +311,49 @@ FText FLandscapeSplineDetails::OnGetSplineOwningLandscapeText() const
 	return FText::FromString("Owner: " + SplineOwnersStr);
 }
 
-FReply FLandscapeSplineDetails::OnSelectConnectedControlPointsButtonClicked()
+FReply FLandscapeSplineDetails::OnSelectAdjacentLinearSplineElementButtonClicked(ESplineNavigationFlags Flags) const
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode && LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid())
+	if (LandscapeEdMode && LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid() && LandscapeEdMode->CurrentToolTarget.LandscapeInfo->GetCurrentLevelLandscapeProxy(true))
 	{
-		LandscapeEdMode->SelectAllConnectedSplineControlPoints();
+		// check flags have one direction set
+		check(FMath::CountBits(static_cast<uint8>(Flags & ESplineNavigationFlags::DirectionMask)) == 1);
+		LandscapeEdMode->SelectAdjacentLinearSplineElement(Flags | (IsSegmentSelectModeEnabled() ? ESplineNavigationFlags::SegmentSelectModeEnabled : ESplineNavigationFlags::ControlPointSelectModeEnabled));
 	}
 
 	return FReply::Handled();
 }
 
-FReply FLandscapeSplineDetails::OnSelectConnectedSegmentsButtonClicked()
+FReply FLandscapeSplineDetails::OnSelectEndLinearSplineElementButtonClicked(ESplineNavigationFlags Flags) const
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode && LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid())
+	if (LandscapeEdMode && LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid() && LandscapeEdMode->CurrentToolTarget.LandscapeInfo->GetCurrentLevelLandscapeProxy(true))
 	{
-		LandscapeEdMode->SelectAllConnectedSplineSegments();
+		// check flags have one direction set
+		check(FMath::CountBits(static_cast<uint8>(Flags & ESplineNavigationFlags::DirectionMask)) == 1);
+		LandscapeEdMode->SelectEndLinearSplineElement(Flags | (IsSegmentSelectModeEnabled() ? ESplineNavigationFlags::SegmentSelectModeEnabled : ESplineNavigationFlags::ControlPointSelectModeEnabled));
+	}
+
+	return FReply::Handled();
+}
+
+FReply FLandscapeSplineDetails::OnToggleSplineSelectionTypeButtonClicked() const
+{
+	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+	if (LandscapeEdMode && LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid() && LandscapeEdMode->CurrentToolTarget.LandscapeInfo->GetCurrentLevelLandscapeProxy(true))
+	{
+		IsSegmentSelectModeEnabled() ? LandscapeEdMode->SelectSplineControlPointsFromCurrentSegmentSelection() : LandscapeEdMode->SelectSplineSegmentsFromCurrentControlPointSelection();
+	}
+
+	return FReply::Handled();
+}
+
+FReply FLandscapeSplineDetails::OnSelectAllConnectedSplineElementsButtonClicked() const
+{
+	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+	if (LandscapeEdMode && LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid() && LandscapeEdMode->CurrentToolTarget.LandscapeInfo->GetCurrentLevelLandscapeProxy(true))
+	{
+		IsSegmentSelectModeEnabled() ? LandscapeEdMode->SelectAllConnectedSplineSegments() : LandscapeEdMode->SelectAllConnectedSplineControlPoints();
 	}
 
 	return FReply::Handled();
@@ -223,7 +395,11 @@ FReply FLandscapeSplineDetails::OnUpdateSplineMeshLevelsButtonClicked()
 bool FLandscapeSplineDetails::IsUpdateSplineMeshLevelsButtonEnabled() const
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	return (LandscapeEdMode && LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid());
+	if (LandscapeEdMode && LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid())
+	{
+		return LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid();
+	}
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE
