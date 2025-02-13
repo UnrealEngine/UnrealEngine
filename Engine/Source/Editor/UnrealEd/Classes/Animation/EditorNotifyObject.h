@@ -30,4 +30,13 @@ class UEditorNotifyObject : public UEditorAnimBaseObj
 	/** The notify event to modify */
 	UPROPERTY(EditAnywhere, Category=Event)
 	FAnimNotifyEvent Event;
+	
+	/** 
+	 * Query and cache the generated notify name.
+	 * @return true if the name changed from previous cached value.
+	 */
+	bool TryToCacheNotifyName();
+	
+	/** Used to determine if we should rebuild the notify ui when its properties are changed. If it affects the name is the exception and a rebuild will be kicked. */
+	FName CachedNotifyName;
 };
