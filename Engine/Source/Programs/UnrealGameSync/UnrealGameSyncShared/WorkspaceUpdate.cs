@@ -146,6 +146,10 @@ namespace UnrealGameSync
 			{
 				options |= WorkspaceUpdateOptions.UprojectSpecificSolution;
 			}
+			if (globalSettings.Perforce.UseFastSync is true)
+			{
+				options |= WorkspaceUpdateOptions.FastSync;
+			}
 			return options;
 		}
 	}
