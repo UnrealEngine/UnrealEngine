@@ -112,19 +112,34 @@ enum ELevelViewportType : int
 {
 	/** Top */
 	LVT_OrthoXY = 0,
-	/** Front */
+	/** Right */
 	LVT_OrthoXZ = 1,
-	/** Left */
+	/** Back */
 	LVT_OrthoYZ = 2,
+	
 	LVT_Perspective = 3,
 	LVT_OrthoFreelook = 4,
 	/** Bottom */
 	LVT_OrthoNegativeXY = 5,
-	/** Back */
+	/** Left */
 	LVT_OrthoNegativeXZ = 6,
-	/** Right */
+	/** Front */
 	LVT_OrthoNegativeYZ = 7,
-	LVT_MAX,
+
+	/** Alias semantic meaning of viewport types for orthographic views */
+	/** Top */
+	LVT_OrthoTop = LVT_OrthoXY,
+	/** Right */
+	LVT_OrthoRight = LVT_OrthoXZ,
+	/** Front */
+	LVT_OrthoFront = LVT_OrthoNegativeYZ,
+	/** Back */
+	LVT_OrthoBack = LVT_OrthoYZ,
+	/** Bottom */
+	LVT_OrthoBottom = LVT_OrthoNegativeXY,
+	/** Left */
+	LVT_OrthoLeft = LVT_OrthoNegativeXZ,
+	LVT_MAX = 8,
 
 	LVT_None = 255,
 };

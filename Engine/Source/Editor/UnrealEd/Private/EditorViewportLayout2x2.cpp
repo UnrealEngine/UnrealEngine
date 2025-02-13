@@ -18,9 +18,9 @@ namespace ViewportLayout2x2Defs
 
 TSharedRef<SWidget> FEditorViewportLayout2x2::MakeViewportLayout(TSharedPtr<FAssetEditorViewportLayout> InParentLayout, const FString& LayoutString)
 {
-	FString TopLeftKey, BottomLeftKey, TopRightKey, BottomRightKey;
+	FString FrontConfigKey, PerspectiveConfigKey, RightConfigKey, TopConfigKey;
 
-	FString TopLeftType = TEXT("Default"), BottomLeftType = TEXT("Default"), TopRightType = TEXT("Default"), BottomRightType = TEXT("Default");
+	FString RightTypeName = TEXT("Default"), PerspectiveTypeName = TEXT("Default"), FrontTypeName = TEXT("Default"), TopTypeName = TEXT("Default");
 
 	TArray<FVector2D> SplitterPercentages;
 	
@@ -30,15 +30,15 @@ TSharedRef<SWidget> FEditorViewportLayout2x2::MakeViewportLayout(TSharedPtr<FAss
 		// The Layout String only holds the unique ID of the Additional Layout Configs to use
 		const FString& IniSection = FLayoutSaveRestore::GetAdditionalLayoutConfigIni();
 
-		TopLeftKey = SpecificLayoutString + TEXT(".Viewport0");
-		BottomLeftKey = SpecificLayoutString + TEXT(".Viewport1");
-		TopRightKey = SpecificLayoutString + TEXT(".Viewport2");
-		BottomRightKey = SpecificLayoutString + TEXT(".Viewport3");
+		FrontConfigKey = SpecificLayoutString + TEXT(".Viewport0");
+		PerspectiveConfigKey = SpecificLayoutString + TEXT(".Viewport1");
+		RightConfigKey = SpecificLayoutString + TEXT(".Viewport2");
+		TopConfigKey = SpecificLayoutString + TEXT(".Viewport3");
 
-		GConfig->GetString(*IniSection, *(TopLeftKey + TEXT(".TypeWithinLayout")), TopLeftType, GEditorPerProjectIni);
-		GConfig->GetString(*IniSection, *(TopRightKey + TEXT(".TypeWithinLayout")), TopRightType, GEditorPerProjectIni);
-		GConfig->GetString(*IniSection, *(BottomLeftKey + TEXT(".TypeWithinLayout")), BottomLeftType, GEditorPerProjectIni);
-		GConfig->GetString(*IniSection, *(BottomRightKey + TEXT(".TypeWithinLayout")), BottomRightType, GEditorPerProjectIni);
+		GConfig->GetString(*IniSection, *(FrontConfigKey + TEXT(".TypeWithinLayout")), FrontTypeName, GEditorPerProjectIni);
+		GConfig->GetString(*IniSection, *(PerspectiveConfigKey + TEXT(".TypeWithinLayout")), PerspectiveTypeName, GEditorPerProjectIni);
+		GConfig->GetString(*IniSection, *(RightConfigKey + TEXT(".TypeWithinLayout")), RightTypeName, GEditorPerProjectIni);
+		GConfig->GetString(*IniSection, *(TopConfigKey + TEXT(".TypeWithinLayout")), TopTypeName, GEditorPerProjectIni);
 
 		for (int32 i = 0; i < 4; ++i)
 		{
@@ -56,49 +56,49 @@ TSharedRef<SWidget> FEditorViewportLayout2x2::MakeViewportLayout(TSharedPtr<FAss
 	FAssetEditorViewportConstructionArgs Args;
  	Args.ParentLayout = InParentLayout;
 
-	// Left viewport
+	// Front viewport
 	Args.bRealtime = false;
-	Args.ConfigKey = *TopLeftKey;
-	Args.ViewportType = LVT_OrthoYZ;
-	TSharedRef< SWidget > ViewportTL = InParentLayout->FactoryViewport(*TopLeftType, Args);
+	Args.ConfigKey = *FrontConfigKey;
+	Args.ViewportType = LVT_OrthoFront;
+	TSharedRef< SWidget > FrontViewport = InParentLayout->FactoryViewport(*FrontTypeName, Args);
 
 	// Persp viewport
 	Args.bRealtime = !FPlatformMisc::IsRemoteSession();
-	Args.ConfigKey = *BottomLeftKey;
+	Args.ConfigKey = *PerspectiveConfigKey;
 	Args.ViewportType = LVT_Perspective;
-	TSharedRef< SWidget > ViewportBL = InParentLayout->FactoryViewport(*BottomLeftType, Args);
-	PerspectiveViewportConfigKey = *BottomLeftKey;
+	TSharedRef< SWidget > PerspectiveViewport = InParentLayout->FactoryViewport(*PerspectiveTypeName, Args);
+	PerspectiveViewportConfigKey = *PerspectiveConfigKey;
 
-	// Front viewport
+	// Right viewport
 	Args.bRealtime = false;
-	Args.ConfigKey = *TopRightKey;
-	Args.ViewportType = LVT_OrthoXZ;
-	TSharedRef< SWidget > ViewportTR = InParentLayout->FactoryViewport(*TopRightType, Args);
+	Args.ConfigKey = *RightConfigKey;
+	Args.ViewportType = LVT_OrthoRight;
+	TSharedRef< SWidget > RightViewport = InParentLayout->FactoryViewport(*RightTypeName, Args);
 
 	// Top Viewport
 	Args.bRealtime = false;
-	Args.ConfigKey = *BottomRightKey;
-	Args.ViewportType = LVT_OrthoXY;
-	TSharedRef< SWidget > ViewportBR = InParentLayout->FactoryViewport(*BottomRightType, Args);
+	Args.ConfigKey = *TopConfigKey;
+	Args.ViewportType = LVT_OrthoTop;
+	TSharedRef< SWidget > TopViewport = InParentLayout->FactoryViewport(*TopTypeName, Args);
 
 	// Set up the splitter
 	SplitterWidget = 
 	SNew( SSplitter2x2 )
 	.TopLeft()
 	[
-		ViewportTL
+		PerspectiveViewport
 	]
 	.BottomLeft()
 	[
-		ViewportBL
+		RightViewport
 	]
 	.TopRight()
 	[
-		ViewportTR
+		TopViewport
 	]
 	.BottomRight()
 	[
-		ViewportBR
+		FrontViewport
 	];
 	
 	if (SplitterPercentages.Num() > 0)
