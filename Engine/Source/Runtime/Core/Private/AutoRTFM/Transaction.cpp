@@ -513,18 +513,19 @@ void FTransaction::ValidateWriteHash() const
 
 FTransaction::FWriteHash FTransaction::CalculateNestedWriteHash() const
 {
-	FOpenHashThrottler::FHashScope Profile(Context->GetOpenHashThrottler(), CurrentOpenReturnAddress, WriteLog);
-	return CalculateNestedWriteHashWithLimit(NumWriteLogsHashed);
+	return CalculateNestedWriteHashWithLimit(NumWriteLogsHashed, CurrentOpenReturnAddress);
 }
 
-FTransaction::FWriteHash FTransaction::CalculateNestedWriteHashWithLimit(size_t NumWriteEntries) const
+FTransaction::FWriteHash FTransaction::CalculateNestedWriteHashWithLimit(size_t NumWriteEntries, const void *OpenReturnAddress) const
 {
 	FXxHash64Builder Hasher;
 	if (nullptr != Parent)
 	{
-		FWriteHash ParentHash = Parent->CalculateNestedWriteHashWithLimit(Parent->WriteLog.Num());
+		FWriteHash ParentHash = Parent->CalculateNestedWriteHashWithLimit(Parent->WriteLog.Num(), OpenReturnAddress);
 		Hasher.Update(&ParentHash, sizeof(ParentHash));
 	}
+
+	FOpenHashThrottler::FHashScope Profile(Context->GetOpenHashThrottler(), OpenReturnAddress, WriteLog);
 
 	size_t WriteIndex = 0;
 

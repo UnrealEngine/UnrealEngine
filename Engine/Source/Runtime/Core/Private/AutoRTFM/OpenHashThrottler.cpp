@@ -37,11 +37,16 @@ FOpenHashThrottler::FOpenHashThrottler(FSeconds LogInterval, FSeconds AdjustThro
 void FOpenHashThrottler::OnHash(FSeconds StartTime, FSeconds EndTime, const void* OpenReturnAddress, const FWriteLog& WriteLog)
 {
 	const FSeconds HashDuration = EndTime - StartTime;
+	ThrottlingData.TotalTimeSpentHashing += HashDuration;
+	
 	FOpenAddressInfo& OpenInfo = ThrottlingData.Opens.FindOrAdd(OpenReturnAddress);
 	OpenInfo.TimeSpentHashing += HashDuration;
 	OpenInfo.bActive = true;
-	ThrottlingData.TotalTimeSpentHashing += HashDuration;
-
+	if (OpenInfo.Probability == 0)
+	{
+		OpenInfo.Probability = ThrottlingData.DefaultHashProbability;
+	}
+	
 	LogStats.TimeSpentHashing += HashDuration;
 	LogStats.NumHashCalls++;
 	LogStats.NumBytesHashed += WriteLog.TotalSize();
@@ -50,14 +55,13 @@ void FOpenHashThrottler::OnHash(FSeconds StartTime, FSeconds EndTime, const void
 
 double FOpenHashThrottler::HashProbabilityFor(const void* OpenReturnAddress)
 {
-	if (FOpenAddressInfo* Info = ThrottlingData.Opens.Find(OpenReturnAddress))
+	FOpenAddressInfo& OpenInfo = ThrottlingData.Opens.FindOrAdd(OpenReturnAddress);
+	if (OpenInfo.Probability == 0)
 	{
-		Info->bActive = true;
-		return Info->Probability;
+		OpenInfo.Probability = ThrottlingData.DefaultHashProbability;
 	}
-
-	// No data for this open return address - default to 1.
-	return 1.0;
+	OpenInfo.bActive = true;
+	return OpenInfo.Probability;
 }
 
 bool FOpenHashThrottler::ShouldHashFor(const void* OpenReturnAddress)
@@ -128,63 +132,94 @@ void FOpenHashThrottler::UpdateThrottlingData()
 
 	// Probability multiplier to reach the target time spent hashing.
 	const double TotalGain = TargetFractionHashing * ThrottlingData.TimeSinceLastUpdate / ThrottlingData.TotalTimeSpentHashing;
+	
+	// Something non-zero, so we can scale probabilities back up with multiplications.
+	const double MinProbability = 1e-6;
 
-	// Average time spent hashing per open
-	const double AverageTimeSpentHashingPerOpen =
-		ThrottlingData.TotalTimeSpentHashing / static_cast<double>(FMath::Max<size_t>(NumOpensThatHashed, 1));
-
-	// Apply the probability multiplier and normalize the time spent in each open.
-	for (auto& It : ThrottlingData.Opens)
+	if (TotalGain < 0.5)
 	{
-		if (!It.Value.bActive)
+		// We've exceeded our budget by 2x or greater.
+		// Instead of adjusting each of the open hash probabilities individually
+		// to normalize the probabilities based on time spent hashing, apply the
+		// total gain to all opens. This is done to prevent long hashing stalls
+		// when there are sudden increases of the write log size. In this
+		// situation, newly active active can have a probability that is
+		// substantially higher than those that have been tuned, and allowing
+		// each of these opens to hash even once in an update can dramatically
+		// exceed the budgeted time.
+		for (auto& It : ThrottlingData.Opens)
 		{
-			continue;
+			It.Value.Probability = FMath::Max(It.Value.Probability * TotalGain, MinProbability);
+			It.Value.TimeSpentHashing = 0;
+			It.Value.bActive = false;
+		}
+		ThrottlingData.DefaultHashProbability = FMath::Max(ThrottlingData.DefaultHashProbability * TotalGain, MinProbability);
+	}
+	else
+	{
+		// Average time spent hashing per open
+		const double AverageTimeSpentHashingPerOpen =
+			ThrottlingData.TotalTimeSpentHashing / static_cast<double>(FMath::Max<size_t>(NumOpensThatHashed, 1));
+
+		// The new lowest probability across all active opens.
+		double LowestProbability = 1;
+
+		// Apply the probability multiplier and normalize the time spent in each open.
+		for (auto& It : ThrottlingData.Opens)
+		{
+			if (!It.Value.bActive)
+			{
+				continue;
+			}
+
+			// Calculate the target probability to normalize the time spent in each open, and
+			// to aim for the target total fractional time spent in hashing (TargetFractionHashing).
+
+			// The time spent hashing this open this update
+			const FSeconds TimeSpentHashing = It.Value.TimeSpentHashing;
+			
+			// Target probability starts with the current probability
+			double TargetProbability = FMath::Max(It.Value.Probability, MinProbability);
+
+			// Adjust for the relative time spent hashing this open compared to the others.
+			if (TimeSpentHashing > 0)
+			{
+				TargetProbability *= AverageTimeSpentHashingPerOpen / TimeSpentHashing;
+			}
+
+			// If the open was hashed this update, or probabilities are being raised
+			// then adjust by the total gain for all opens.
+			if (TimeSpentHashing > 0 || TotalGain > 1)
+			{
+				TargetProbability *= TotalGain;
+			}
+
+			// Finally clamp between 0..1
+			TargetProbability = FMath::Clamp(TargetProbability, 0, 1);
+			
+			if (TargetProbability < It.Value.Probability)
+			{
+				// Probability is being reduced.
+				// Apply target probability immediately to ensure the application doesn't stall.
+				It.Value.Probability = TargetProbability;
+			}
+			else
+			{
+				// Probability is being increased.
+				// Interpolate to the new target probability at 15% per second.
+				It.Value.Probability = FMath::Lerp(TargetProbability, It.Value.Probability, FMath::Pow(0.85, ThrottlingData.TimeSinceLastUpdate));
+			}
+
+			// Update LowestProbability if this is the new lowest probability.
+			LowestProbability = FMath::Min(LowestProbability, It.Value.Probability);
+
+			// Reset the TimeSpentHashing and bActive state for this open.
+			It.Value.TimeSpentHashing = 0;
+			It.Value.bActive = false;
 		}
 
-		// Calculate the target probability to normalize the time spent in each open, and
-		// to aim for the target total fractional time spent in hashing (TargetFractionHashing).
-
-		// Something non-zero, so we can scale probabilities back up with multiplications.
-		const double MinProbability = 1e-6;
-
-		// The time spent hashing this open this update
-		const FSeconds TimeSpentHashing = It.Value.TimeSpentHashing;
-		
-		// Target probability starts with the current probability
-		double TargetProbability = FMath::Max(It.Value.Probability, MinProbability);
-
-		// Adjust for the relative time spent hashing this open compared to the others.
-		if (TimeSpentHashing > 0)
-		{
-			TargetProbability *= AverageTimeSpentHashingPerOpen / TimeSpentHashing;
-		}
-
-		// If the open was hashed this update, or probabilities are being raised
-		// then adjust by the total gain for all opens.
-		if (TimeSpentHashing > 0 || TotalGain > 1)
-		{
-			TargetProbability *= TotalGain;
-		}
-
-		// Finally clamp between 0..1
-		TargetProbability = FMath::Clamp(TargetProbability, 0, 1);
-		
-		if (TargetProbability < It.Value.Probability)
-		{
-			// Probability is being reduced.
-			// Apply target probability immediately to ensure the application doesn't stall.
-			It.Value.Probability = TargetProbability;
-		}
-		else
-		{
-			// Probability is being increased.
-			// Interpolate to the new target probability at 15% per second.
-			It.Value.Probability = FMath::Lerp(TargetProbability, It.Value.Probability, FMath::Pow(0.85, ThrottlingData.TimeSinceLastUpdate));
-		}
-
-		// Reset the TimeSpentHashing and bActive state for this open.
-		It.Value.TimeSpentHashing = 0;
-		It.Value.bActive = false;
+		// Default new opens with the lowest probability of all active opens.
+		ThrottlingData.DefaultHashProbability = LowestProbability;
 	}
 
 	ThrottlingData.TotalTimeSpentHashing = 0;

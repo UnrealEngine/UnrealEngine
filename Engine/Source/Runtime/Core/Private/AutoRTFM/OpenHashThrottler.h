@@ -78,7 +78,7 @@ private:
 		// Total time spent hashing this open since last reset.
 		FSeconds TimeSpentHashing = 0;
 		// Throttled probability to hash this open.
-		double Probability = 1;
+		double Probability = 0;
 		// True if the open address was queried or hashed since last throttling update.
 		bool bActive = true;
 	};
@@ -92,6 +92,9 @@ private:
 		FSeconds TotalTimeSpentHashing = 0;
 		// A map of open return address to open info.
 		THashMap<const void*, FOpenAddressInfo> Opens;
+		// The default hash probability if the open return address is not found
+		// in Opens.
+		double DefaultHashProbability = 1;
 	};
 	
 	// Statistics for logging
