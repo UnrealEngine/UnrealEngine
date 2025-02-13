@@ -868,7 +868,7 @@ namespace Private
 #if WITH_EDITOR
 	static bool bEnablePropertyBagPlaceholderObjectSupport = 0;
 	static FAutoConsoleVariableRef CVarEnablePropertyBagPlaceholderObjectSupport(
-		TEXT("SceneGraph.EnablePropertyBagPlaceholderObjectSupport"),
+		TEXT("IDO.Placeholder.Enable"),
 		bEnablePropertyBagPlaceholderObjectSupport,
 		TEXT("If true, allows placeholder types to be created in place of missing types in order to redirect serialization into a property bag."),
 		ECVF_Default
