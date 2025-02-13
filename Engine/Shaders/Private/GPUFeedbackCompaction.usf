@@ -1,13 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "../../Common.ush"
-#include "../../Hash.ush"
+#include "Common.ush"
+#include "Hash.ush"
 
-RWStructuredBuffer<uint2> RWCompactedFeedbackBuffer;
+#if FEEDBACK_BUFFER_STRIDE == 1
+#define FeedbackType uint
+#elif FEEDBACK_BUFFER_STRIDE == 2
+#define FeedbackType uint2
+#endif
+
+// Output compacted buffer
+RWStructuredBuffer<FeedbackType> RWCompactedFeedbackBuffer;
 uint CompactedFeedbackBufferSize;
 
+// Input feedback buffer and allocation size count
 StructuredBuffer<uint> FeedbackBufferAllocator;
-StructuredBuffer<uint2> FeedbackBuffer;
+StructuredBuffer<FeedbackType> FeedbackBuffer;
 uint FeedbackBufferSize;
 
 // Feedback element hashes
@@ -128,8 +136,11 @@ void CompactFeedbackHashTableCS(
 		if (ElementCount > 0)
 		{
 			uint WriteOffset = 0;
+#if FEEDBACK_BUFFER_STRIDE == 1
+			InterlockedAdd(RWCompactedFeedbackBuffer[0], 1, WriteOffset);
+#else
 			InterlockedAdd(RWCompactedFeedbackBuffer[0].x, 1, WriteOffset);
-
+#endif
 			// Skip header element
 			WriteOffset += 1;
 
@@ -139,11 +150,11 @@ void CompactFeedbackHashTableCS(
 
 				if (ElementIndex < FeedbackBufferSize)
 				{
-					uint2 PackedFeedback = FeedbackBuffer[ElementIndex];
-
+					FeedbackType PackedFeedback = FeedbackBuffer[ElementIndex];
+#if WRITE_FEEDBACK_COUNT
 					// Append element count
 					PackedFeedback.y |= ((ElementCount & 0xFFFF) << 16);
-
+#endif
 					RWCompactedFeedbackBuffer[WriteOffset] = PackedFeedback;
 				}
 			}

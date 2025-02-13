@@ -3,6 +3,7 @@
 #include "LumenSurfaceCacheFeedback.h"
 #include "SceneRendering.h"
 #include "DeferredShadingRenderer.h"
+#include "GPUFeedbackCompaction.h"
 #include "LumenSceneData.h"
 #include "Lumen.h"
 #include "LumenReflections.h"
@@ -134,110 +135,6 @@ FRDGBufferUAVRef FLumenSurfaceCacheFeedback::GetDummyFeedbackUAV(FRDGBuilder& Gr
 	return GraphBuilder.CreateUAV(DummyBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
 }
 
-// Setups FBuildFeedbackHashTableCS arguments to run one lane per feedback element
-class FBuildFeedbackHashTableIndirectArgsCS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FBuildFeedbackHashTableIndirectArgsCS);
-	SHADER_USE_PARAMETER_STRUCT(FBuildFeedbackHashTableIndirectArgsCS, FGlobalShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWBuildHashTableIndirectArgs)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, FeedbackBufferAllocator)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, FeedbackBuffer)
-		SHADER_PARAMETER(uint32, FeedbackBufferSize)
-	END_SHADER_PARAMETER_STRUCT()
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), 1);
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FBuildFeedbackHashTableIndirectArgsCS, "/Engine/Private/Lumen/SurfaceCache/LumenSurfaceCacheFeedback.usf", "BuildFeedbackHashTableIndirectArgsCS", SF_Compute);
-
-
-// Takes a list of feedback elements and builds a hash table with element counts
-class FBuildFeedbackHashTableCS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FBuildFeedbackHashTableCS)
-	SHADER_USE_PARAMETER_STRUCT(FBuildFeedbackHashTableCS, FGlobalShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		RDG_BUFFER_ACCESS(BuildHashTableIndirectArgs, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWHashTableKeys)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWHashTableElementIndices)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWHashTableElementCounts)
-		SHADER_PARAMETER(uint32, HashTableSize)
-		SHADER_PARAMETER(uint32, HashTableIndexWrapMask)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, FeedbackBufferAllocator)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, FeedbackBuffer)
-		SHADER_PARAMETER(uint32, FeedbackBufferSize)
-	END_SHADER_PARAMETER_STRUCT()
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
-	}
-
-	static uint32 GetGroupSize()
-	{
-		return 64;
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FBuildFeedbackHashTableCS, "/Engine/Private/Lumen/SurfaceCache/LumenSurfaceCacheFeedback.usf", "BuildFeedbackHashTableCS", SF_Compute);
-
-// Compacts feedback element hash table into a unique and tightly packed array of feedback elements with counts
-class FCompactFeedbackHashTableCS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FCompactFeedbackHashTableCS)
-	SHADER_USE_PARAMETER_STRUCT(FCompactFeedbackHashTableCS, FGlobalShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint2>, RWCompactedFeedbackBuffer)
-		SHADER_PARAMETER(uint32, CompactedFeedbackBufferSize)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, HashTableElementIndices)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, HashTableElementCounts)
-		SHADER_PARAMETER(uint32, HashTableSize)
-		SHADER_PARAMETER(uint32, HashTableIndexWrapMask)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, FeedbackBufferAllocator)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, FeedbackBuffer)
-		SHADER_PARAMETER(uint32, FeedbackBufferSize)
-	END_SHADER_PARAMETER_STRUCT()
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
-	}
-
-	static uint32 GetGroupSize()
-	{
-		return 64;
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FCompactFeedbackHashTableCS, "/Engine/Private/Lumen/SurfaceCache/LumenSurfaceCacheFeedback.usf", "CompactFeedbackHashTableCS", SF_Compute);
-
 void FLumenSurfaceCacheFeedback::SubmitFeedbackBuffer(
 	const FViewInfo& View,
 	FRDGBuilder& GraphBuilder,
@@ -284,7 +181,10 @@ void FLumenSurfaceCacheFeedback::SubmitFeedbackBuffer(
 		PassParameters->FeedbackBuffer = FeedbackResources.BufferSRV;
 		PassParameters->FeedbackBufferSize = FeedbackResources.BufferSize;
 
-		auto ComputeShader = View.ShaderMap->GetShader<FBuildFeedbackHashTableIndirectArgsCS>();
+		FBuildFeedbackHashTableIndirectArgsCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FBuildFeedbackHashTableIndirectArgsCS::FFeedbackBufferStride>(Lumen::FeedbackBufferElementStride);
+
+		auto ComputeShader = View.ShaderMap->GetShader<FBuildFeedbackHashTableIndirectArgsCS>(PermutationVector);
 		const FIntVector GroupSize = FIntVector(1, 1, 1);
 
 		FComputeShaderUtils::AddPass(
@@ -299,7 +199,6 @@ void FLumenSurfaceCacheFeedback::SubmitFeedbackBuffer(
 	{
 		FBuildFeedbackHashTableCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FBuildFeedbackHashTableCS::FParameters>();
 
-		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->BuildHashTableIndirectArgs = BuildHashTableIndirectArgBuffer;
 
 		PassParameters->RWHashTableKeys = GraphBuilder.CreateUAV(HashTableKeyBuffer);
@@ -312,7 +211,10 @@ void FLumenSurfaceCacheFeedback::SubmitFeedbackBuffer(
 		PassParameters->FeedbackBuffer = FeedbackResources.BufferSRV;
 		PassParameters->FeedbackBufferSize = FeedbackResources.BufferSize;
 
-		auto ComputeShader = View.ShaderMap->GetShader<FBuildFeedbackHashTableCS>();
+		FBuildFeedbackHashTableCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FBuildFeedbackHashTableCS::FFeedbackBufferStride>(Lumen::FeedbackBufferElementStride);
+
+		auto ComputeShader = View.ShaderMap->GetShader<FBuildFeedbackHashTableCS>(PermutationVector);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -327,8 +229,6 @@ void FLumenSurfaceCacheFeedback::SubmitFeedbackBuffer(
 	{
 		FCompactFeedbackHashTableCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompactFeedbackHashTableCS::FParameters>();
 
-		PassParameters->View = View.ViewUniformBuffer;
-
 		PassParameters->RWCompactedFeedbackBuffer = GraphBuilder.CreateUAV(CompactedFeedbackBuffer);
 		PassParameters->CompactedFeedbackBufferSize = CompactedFeedbackBufferSize;
 
@@ -341,7 +241,11 @@ void FLumenSurfaceCacheFeedback::SubmitFeedbackBuffer(
 		PassParameters->FeedbackBuffer = FeedbackResources.BufferSRV;
 		PassParameters->FeedbackBufferSize = FeedbackResources.BufferSize;
 
-		auto ComputeShader = View.ShaderMap->GetShader<FCompactFeedbackHashTableCS>();
+		FCompactFeedbackHashTableCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FCompactFeedbackHashTableCS::FFeedbackBufferStride>(Lumen::FeedbackBufferElementStride);
+		PermutationVector.Set<FCompactFeedbackHashTableCS::FWriteFeedbackCount>(true);
+
+		auto ComputeShader = View.ShaderMap->GetShader<FCompactFeedbackHashTableCS>(PermutationVector);
 		const FIntVector GroupSize = FComputeShaderUtils::GetGroupCount(HashTableSize, FCompactFeedbackHashTableCS::GetGroupSize());
 
 		FComputeShaderUtils::AddPass(
