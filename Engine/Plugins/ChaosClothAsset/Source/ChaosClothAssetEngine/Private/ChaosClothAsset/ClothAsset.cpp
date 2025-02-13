@@ -176,6 +176,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UChaosClothAsset::Serialize(FArchive& Ar)
 {
+	LLM_SCOPE_BYNAME(TEXT("Physics/Cloth"));
 	Super::Serialize(Ar);
 
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
@@ -203,11 +204,14 @@ void UChaosClothAsset::Serialize(FArchive& Ar)
 
 	if (bCooked && !IsTemplate() && !Ar.IsCountingMemory())  // Counting of these resources are done in GetResourceSizeEx, so skip these when counting memory
 	{
-		if (Ar.IsLoading())
 		{
-			SetResourceForRendering(MakeUnique<FSkeletalMeshRenderData>());
+			LLM_SCOPE_BYNAME(TEXT("Physics/ClothRendering"));
+			if (Ar.IsLoading())
+			{
+				SetResourceForRendering(MakeUnique<FSkeletalMeshRenderData>());
+			}
+			GetResourceForRendering()->Serialize(Ar, this);
 		}
-		GetResourceForRendering()->Serialize(Ar, this);
 
 		if (!ClothSimulationModel.IsValid())
 		{

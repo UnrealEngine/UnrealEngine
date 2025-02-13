@@ -152,6 +152,7 @@ namespace UE::Chaos::ClothAsset
 
 	void FClothSimulationProxy::BeginInitialization_GameThread()
 	{
+		LLM_SCOPE_BYNAME(TEXT("Physics/Cloth"));
 		using namespace ::Chaos;
 
 		check(IsInGameThread());
@@ -222,6 +223,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FClothSimulationProxy::ExecuteInitialization()
 	{
+		LLM_SCOPE_BYNAME(TEXT("Physics/Cloth"));
 		int32 LocalNumCloths = 0;
 		int32 LocalNumKinematicParticles = 0;
 		int32 LocalNumDynamicParticles = 0;
