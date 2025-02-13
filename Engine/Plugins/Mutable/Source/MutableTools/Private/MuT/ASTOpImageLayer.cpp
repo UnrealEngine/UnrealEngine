@@ -12,8 +12,6 @@
 #include "MuT/ASTOpImageDisplace.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuR/ModelPrivate.h"
-#include "MuR/RefCounted.h"
-#include "MuR/Types.h"
 
 #include "Containers/Map.h"
 #include "HAL/PlatformMath.h"

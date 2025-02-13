@@ -7,11 +7,9 @@
 #include "MuR/Mesh.h"
 #include "MuR/ModelPrivate.h"
 #include "MuR/ImagePrivate.h"
-#include "MuR/MutableMath.h"
 #include "MuR/PhysicsBody.h"
 #include "MuR/Serialisation.h"
 #include "MuR/Skeleton.h"
-#include "MuR/Types.h"
 
 #include "Containers/Array.h"
 #include "HAL/PlatformMath.h"
@@ -55,7 +53,7 @@ namespace mu
 		/** Shared context with cache settings and stats. */
 		FProxyFileContext& Options;
 
-		/** Prevent concurrent access to a signel resource. */
+		/** Prevent concurrent access to a signal resource. */
 		FCriticalSection Mutex;
 
 	public:
@@ -611,7 +609,7 @@ namespace mu
 
 		case EOpType::IM_CONSTANT:
 		{
-			const FImage* pImage = static_cast<const FImage*>(GetValue().Get());
+			TSharedPtr<const FImage> pImage = StaticCastSharedPtr<const FImage>(GetValue());
 			if (pImage->GetSizeX() <= 0 || pImage->GetSizeY() <= 0)
 			{
 				res = true;
@@ -799,7 +797,7 @@ namespace mu
 		ASTOp::EClosedMeshTest Result = EClosedMeshTest::Unknown;
 		if (Type == EOpType::ME_CONSTANT)
 		{
-			const FMesh* Mesh = static_cast<const FMesh*>(GetValue().Get());
+			TSharedPtr<const FMesh> Mesh = StaticCastSharedPtr<const FMesh>(GetValue());
 			if (Mesh)
 			{
 				if (Mesh->IsClosed())

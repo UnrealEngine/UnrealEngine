@@ -47,7 +47,7 @@ namespace mu
 		//! Get a hash of the stored value.
 		uint64 GetValueHash() const;
 
-		//! Get a copy of the stored value
+		//! Get a pointer to the stored value.
 		TSharedPtr<const FResource> GetValue() const;
 
 		/** Set the value to store in this op.
