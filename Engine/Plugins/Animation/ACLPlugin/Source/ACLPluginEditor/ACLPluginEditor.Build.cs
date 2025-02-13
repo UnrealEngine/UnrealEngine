@@ -9,8 +9,6 @@ namespace UnrealBuildTool.Rules
 	{
 		public ACLPluginEditor(ReadOnlyTargetRules Target) : base(Target)
 		{
-			CppStandard = CppStandardVersion.Cpp17;
-
 			string ACLSDKDir = Path.GetFullPath(Path.Combine(ModuleDirectory, "../ThirdParty"));
 
 			PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "Public"));

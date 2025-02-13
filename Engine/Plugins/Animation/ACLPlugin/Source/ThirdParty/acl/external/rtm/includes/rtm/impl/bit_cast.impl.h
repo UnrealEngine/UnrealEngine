@@ -28,7 +28,10 @@
 #include "rtm/impl/compiler_utils.h"
 #include "rtm/impl/detect_cpp_version.h"
 
-#if RTM_CPP_VERSION >= RTM_CPP_VERSION_20
+// Epic Games - Some toolchains do not support the <bit> header and std::bit_cast
+// For those, we use UE_RTM_NO_BIT_CAST
+
+#if RTM_CPP_VERSION >= RTM_CPP_VERSION_20 && !defined(UE_RTM_NO_BIT_CAST)	// Epic Games
 	#include <bit>
 #endif
 
@@ -44,7 +47,7 @@ namespace rtm
 		// C++20 introduced std::bit_cast which is safer than reinterpret_cast
 		//////////////////////////////////////////////////////////////////////////
 
-	#if RTM_CPP_VERSION >= RTM_CPP_VERSION_20
+	#if RTM_CPP_VERSION >= RTM_CPP_VERSION_20 && !defined(UE_RTM_NO_BIT_CAST)	// Epic Games
 		using std::bit_cast;
 	#else
 		template<class dest_type_t, class src_type_t>
