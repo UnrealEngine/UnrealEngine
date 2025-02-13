@@ -4,6 +4,10 @@
 
 #include "CoreMinimal.h"
 
+namespace UE
+{
+namespace Geometry
+{
 /**
  * Vector type policies based on dimension and numeric type
  */
@@ -55,12 +59,22 @@ struct TChooseVectorType
 };
 
 // Forward declarations
-template<typename AttrType>
-class FAttributeChannel;
+template<typename ValueType>
+class TAttributeChannel;
 
-template<typename AttrType>
-struct FStorageEntry
+template<typename ValueType>
+struct TStorageEntry
 {
 	float Parameter;
-	AttrType Value;
+	ValueType Value;
+
+	friend FArchive& operator<<(FArchive& Ar, TStorageEntry& Entry)
+	{
+		Ar << Entry.Parameter;
+		Ar << Entry.Value;
+		return Ar;
+	}
 };
+
+} // end namespace UE::Geometry
+} // end namespace UE

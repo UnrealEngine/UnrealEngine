@@ -5,6 +5,11 @@
 #include "CoreMinimal.h"
 #include "InterpolationPolicies.h"
 
+namespace UE
+{
+namespace Geometry
+{
+	
 DEFINE_LOG_CATEGORY_STATIC(LogSpline, Log, All);
 /** 
  * Enum for handling out-of-bounds parameter values
@@ -49,7 +54,7 @@ public:
 	 */
 	/**  */
 	virtual TArray<const ValueType*> FindWindow(
-		TArrayView<const FStorageEntry<ValueType>> Entries,
+		TArrayView<const TStorageEntry<ValueType>> Entries,
 		float Parameter) const
 	{
 		TArray<const ValueType*> Window;
@@ -100,7 +105,7 @@ public:
 
 	/** Evaluates first derivative at parameter */
 	virtual ValueType EvaluateDerivative(
-		TArrayView<const FStorageEntry<ValueType>> Entries,
+		TArrayView<const TStorageEntry<ValueType>> Entries,
 		float Parameter) const
 	{
 		TArray<const ValueType*> Window = FindWindow(Entries, Parameter);
@@ -119,7 +124,7 @@ public:
 
 	/** Evaluates second derivative at parameter */
 	virtual ValueType EvaluateSecondDerivative(
-		TArrayView<const FStorageEntry<ValueType>> Entries,
+		TArrayView<const TStorageEntry<ValueType>> Entries,
 		float Parameter) const
 	{
 		TArray<const ValueType*> Window = FindWindow(Entries, Parameter);
@@ -137,9 +142,9 @@ public:
 	}
 
 	/** Clone the evaluator */
-	virtual TUniquePtr<TBaseEvaluator<ValueType>> Clone() const
+	virtual TUniquePtr<TBaseEvaluator> Clone() const
 	{
-		return MakeUnique<TBaseEvaluator<ValueType>>(*this);
+		return MakeUnique<TBaseEvaluator>(*this);
 	}
 	
 	/** Convert from normalized [0,1] to parent space with bounds handling */
@@ -209,6 +214,26 @@ public:
 		OutStart = ParentStart;
 		OutEnd = ParentEnd;
 	}
+
+	virtual FArchive& operator<<(FArchive& Ar)
+	{
+		Ar << ParentStart;
+		Ar << ParentEnd;
+        
+		uint8 PreMode = static_cast<uint8>(PreInfinityMode);
+		uint8 PostMode = static_cast<uint8>(PostInfinityMode);
+        
+		Ar << PreMode;
+		Ar << PostMode;
+        
+		if (Ar.IsLoading())
+		{
+			PreInfinityMode = static_cast<EOutOfBoundsHandlingMode>(PreMode);
+			PostInfinityMode = static_cast<EOutOfBoundsHandlingMode>(PostMode);
+		}
+        
+		return Ar;
+	}
 	
 protected:
 	/** Override to implement specific parent space mapping */
@@ -260,3 +285,6 @@ private:
 		return Parameter;
 	}
 };
+
+} // end namespace UE::Geometry
+} // end namespace UE

@@ -3,20 +3,42 @@
 #pragma once
 
 #include "ParameterizedTypes.h"
+#include "Serialization/Archive.h"
+namespace UE
+{
+namespace Geometry
+{
+	
 /**
  * Pure storage class - no evaluation logic
  */
-template<typename AttrType>
-class FAttributeStorage
+template<typename ValueType>
+class TAttributeStorage
 {
-    TArray<FStorageEntry<AttrType>> Entries;
+    TArray<TStorageEntry<ValueType>> Entries;
 
 public:
-    int32 AddValue(const AttrType& Value, float Parameter)
+	/**
+	 * Serialization support for storage entries
+	 */
+	friend FArchive& operator<<(FArchive& Ar, TAttributeStorage& Storage)
+	{
+		Ar << Storage.Entries;
+		return Ar;
+	}
+
+    /**
+     * Add a value to the storage with a given parameter
+     * @param Value - Value to add
+     * @param Parameter - Parameter value in channel's local space
+     * @return Index of the added value
+     */
+    int32 AddValue(const ValueType& Value, float Parameter)
     {
         const int32 Index = Algo::LowerBound(
             Entries, Parameter,
-            [](const FStorageEntry<AttrType>& Entry, float Param) { 
+            [](const TStorageEntry<ValueType>& Entry, float Param)
+            { 
                 return Entry.Parameter <= Param; 
             }
         );
@@ -24,7 +46,7 @@ public:
     	return Index;
     }
 
-    TArrayView<const FStorageEntry<AttrType>> GetEntries() const 
+    TArrayView<const TStorageEntry<ValueType>> GetEntries() const 
     { 
         return Entries; 
     }
@@ -34,3 +56,6 @@ public:
         Entries.Reset();
     }
 };
+
+} // end namespace UE::Geometry
+} // end namespace UE

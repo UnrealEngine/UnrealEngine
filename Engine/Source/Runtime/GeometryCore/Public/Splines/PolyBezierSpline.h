@@ -3,7 +3,10 @@
 #pragma once
 
 #include "BSpline.h"
-
+namespace UE
+{
+namespace Geometry
+{
 /**
  * Custom evaluator for PolyBezier splines.
  * Handles parameter mapping and control point selection for proper Bezier evaluation.
@@ -11,7 +14,7 @@
 template<typename T, int32 D>
 class TPolyBezierEvaluator : public TBSplineEvaluator<T, D, 3>
 {
-	using FValue = typename TChooseVectorType<T, D>::Type;
+	using ValueType = typename TChooseVectorType<T, D>::Type;
 	using Base = TBSplineEvaluator<T, D, 3>;
 
 private:
@@ -24,17 +27,28 @@ public:
         this->SetKnotGenerationMode(EBSplineKnotMode::Custom);
         this->SetClampedEnds(true);
     }
+
+    virtual FArchive& operator<<(FArchive& Ar) override
+    {
+        // Serialize base evaluator first
+        Base::operator<<(Ar);
+        
+        // Serialize PolyBezier-specific data
+        Ar << NumSegments;
+        
+        return Ar;
+    }
     
-    virtual TUniquePtr<TBaseEvaluator<FValue>> Clone() const override
+    virtual TUniquePtr<TBaseEvaluator<ValueType>> Clone() const override
     {
         return MakeUnique<TPolyBezierEvaluator<T, D>>(*this);
     }
     
     virtual int32 GetDegree() const override { return 3; }
 
-    virtual TArray<const FValue*> FindWindow(TArrayView<const FStorageEntry<FValue>> Entries, float Parameter) const override
+    virtual TArray<const ValueType*> FindWindow(TArrayView<const TStorageEntry<ValueType>> Entries, float Parameter) const override
     {
-        TArray<const FValue*> Window;
+        TArray<const ValueType*> Window;
         if (Entries.Num() < 4)  // Need at least one complete Bezier segment
         {
             return Window;
@@ -63,11 +77,11 @@ public:
         return Window;
     }
 
-    virtual FValue InterpolateWindow(TArrayView<const FValue* const> Window, float Parameter) const override
+    virtual ValueType InterpolateWindow(TArrayView<const ValueType* const> Window, float Parameter) const override
     {
         if (Window.Num() < 4)
         {
-            return FValue();
+            return ValueType();
         }
 
         // Map to parent space (segment space)
@@ -97,7 +111,7 @@ public:
         Basis[2] = 3.0f * t2 * OneMinusT;      // 3t²(1-t)
         Basis[3] = t * t2;                     // t³
 
-        return TSplineInterpolationPolicy<FValue>::InterpolateWithBasis(Window, Basis);
+        return TSplineInterpolationPolicy<ValueType>::InterpolateWithBasis(Window, Basis);
     }
 
     virtual bool SetCustomKnots(const TArray<float>& NewKnots, int32 InNumValues) override
@@ -139,12 +153,12 @@ public:
         return Base::SetCustomKnots(BezierKnots, InNumValues);
     }
     
-    FValue EvaluateDerivative(TArrayView<const FStorageEntry<FValue>> Entries, float Parameter) const override
+    ValueType EvaluateDerivative(TArrayView<const TStorageEntry<ValueType>> Entries, float Parameter) const override
     {
-        TArray<const FValue*> Window = FindWindow(Entries, Parameter);
+        TArray<const ValueType*> Window = FindWindow(Entries, Parameter);
         if (Window.Num() < 4)  // Need all 4 control points for a cubic segment
         {
-            return FValue();
+            return ValueType();
         }
 
         // Get local parameter within segment [0,1]
@@ -160,15 +174,15 @@ public:
         TArray<float> DerivBasis = { c0, c1, c2, c3 };
 
         // Scale for parameter space and apply basis
-        return TSplineInterpolationPolicy<FValue>::InterpolateWithBasis(Window, DerivBasis) * NumSegments;
+        return TSplineInterpolationPolicy<ValueType>::InterpolateWithBasis(Window, DerivBasis) * NumSegments;
     }
 
-    FValue EvaluateSecondDerivative(TArrayView<const FStorageEntry<FValue>> Entries, float Parameter) const override
+    ValueType EvaluateSecondDerivative(TArrayView<const TStorageEntry<ValueType>> Entries, float Parameter) const override
     {
-        TArray<const FValue*> Window = FindWindow(Entries, Parameter);
+        TArray<const ValueType*> Window = FindWindow(Entries, Parameter);
         if (Window.Num() < 4)
         {
-            return FValue();
+            return ValueType();
         }
 
         // Get local parameter for this segment
@@ -185,7 +199,7 @@ public:
 
         // Scale for parameter space and apply basis
         const float SegmentScale = NumSegments;
-        return TSplineInterpolationPolicy<FValue>::InterpolateWithBasis(Window, SecondDerivBasis) 
+        return TSplineInterpolationPolicy<ValueType>::InterpolateWithBasis(Window, SecondDerivBasis) 
             * (SegmentScale * SegmentScale);
     }
 
@@ -209,7 +223,7 @@ template<typename ScalarType, int32 Dimensions>
 class TPolyBezierSpline: public TSplineBase<ScalarType, Dimensions, TPolyBezierEvaluator<ScalarType, Dimensions>>
 {
 public:
-    using FValue = typename TChooseVectorType<ScalarType, Dimensions>::Type;
+    using ValueType = typename TChooseVectorType<ScalarType, Dimensions>::Type;
     using FEvaluator = TPolyBezierEvaluator<ScalarType, Dimensions>;
     using Base = TSplineBase<ScalarType, Dimensions, TPolyBezierEvaluator<ScalarType, Dimensions>>;
 
@@ -233,14 +247,14 @@ public:
      * @param P3 End point
      * @return Index of the new segment
      */
-    int32 AddBezierSegment(const FValue& P0, const FValue& P1, const FValue& P2, const FValue& P3)
+    int32 AddBezierSegment(const ValueType& P0, const ValueType& P1, const ValueType& P2, const ValueType& P3)
     {
         const int32 NumPoints = Base::GetNumKeys();
         
         // Validate continuity with previous segment if this isn't the first one
         if (NumPoints > 0)
         {
-            const FValue& LastPoint = Base::GetValueAt(NumPoints - 1);
+            const ValueType& LastPoint = Base::GetValueAt(NumPoints - 1);
             if (!LastPoint.Equals(P0))
             {
                 UE_LOG(LogSpline, Warning, TEXT("PolyBezier segment start point doesn't match previous end point"));
@@ -262,8 +276,8 @@ public:
     }
 
     /** Gets the control points for a specific Bezier segment */
-    bool GetSegmentControlPoints(int32 SegmentIndex, FValue& OutP0, FValue& OutP1, 
-        FValue& OutP2, FValue& OutP3) const
+    bool GetSegmentControlPoints(int32 SegmentIndex, ValueType& OutP0, ValueType& OutP1, 
+        ValueType& OutP2, ValueType& OutP3) const
     {
         if (!IsValidSegmentIndex(SegmentIndex))
         {
@@ -285,11 +299,11 @@ public:
     }
 
     /** Gets the endpoint of a segment */
-    FValue GetSegmentEndPoint(int32 SegmentIndex) const
+    ValueType GetSegmentEndPoint(int32 SegmentIndex) const
     {
         if (!IsValidSegmentIndex(SegmentIndex))
         {
-            return FValue();
+            return ValueType();
         }
         return Base::GetValueAt(SegmentIndex * 4 + 3);
     }
@@ -307,3 +321,6 @@ using FPolyBezierSpline2f = TPolyBezierSpline<float, 2>;
 using FPolyBezierSpline3f = TPolyBezierSpline<float, 3>;
 using FPolyBezierSpline2d = TPolyBezierSpline<double, 2>;
 using FPolyBezierSpline3d = TPolyBezierSpline<double, 3>;
+
+} // end namespace UE::Geometry
+} // end namespace UE

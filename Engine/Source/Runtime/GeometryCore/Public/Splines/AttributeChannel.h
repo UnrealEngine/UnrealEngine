@@ -4,7 +4,11 @@
 
 #include "ParameterizedStorage.h"
 #include "BaseEvaluator.h"
-
+namespace UE
+{
+namespace Geometry
+{
+	
 /** Base interface for attribute channels **/
 class IAttributeChannelBase
 {
@@ -19,23 +23,33 @@ public:
 	 * @return A new instance of the channel
 	 */
 	virtual TUniquePtr<IAttributeChannelBase> Clone() const = 0;
+
+	/**
+	 * Serializes the channel to/from an archive
+	 * @param Ar - Archive to serialize to/from
+	 */
+	virtual FArchive& operator<<(FArchive& Ar) = 0;
 };
 
 /**
  * Represents a single attribute channel with its own evaluation scheme
  */
-template<typename AttrType>
-class FAttributeChannel : public IAttributeChannelBase
+template<typename ValueType>
+class TAttributeChannel : public IAttributeChannelBase
 {
-    FAttributeStorage<AttrType> Storage;
-    TUniquePtr<TBaseEvaluator<AttrType>> Evaluator;
+    TAttributeStorage<ValueType> Storage;
+    TUniquePtr<TBaseEvaluator<ValueType>> Evaluator;
 
     // Optional overrides:
-    TFunction<TArray<const AttrType*>(TArrayView<const FStorageEntry<AttrType>>, float)> FindWindowOverride;
-    TFunction<AttrType(TArrayView<const AttrType* const>, float)> InterpolateOverride;
+    TFunction<TArray<const ValueType*>(TArrayView<const TStorageEntry<ValueType>>, float)> FindWindowOverride;
+    TFunction<ValueType(TArrayView<const ValueType* const>, float)> InterpolateOverride;
 
 public:
-    explicit FAttributeChannel(TUniquePtr<TBaseEvaluator<AttrType>> InEvaluator)
+	TAttributeChannel() 
+		: Evaluator(MakeUnique<TBaseEvaluator<ValueType>>())
+	{}
+	
+    explicit TAttributeChannel(TUniquePtr<TBaseEvaluator<ValueType>> InEvaluator)
         : Evaluator(MoveTemp(InEvaluator))
     {
     }
@@ -43,11 +57,11 @@ public:
 	// Make copying logic live in the channel class
 	virtual TUniquePtr<IAttributeChannelBase> Clone() const override
 	{
-    	return MakeUnique<FAttributeChannel>(*this);
+    	return MakeUnique<TAttributeChannel>(*this);
     }
 	
 	// Add copy constructor to properly clone the evaluator
-	FAttributeChannel(const FAttributeChannel& Other)
+	TAttributeChannel(const TAttributeChannel& Other)
 		: Storage(Other.Storage)
 		, FindWindowOverride(Other.FindWindowOverride)
 		, InterpolateOverride(Other.InterpolateOverride)
@@ -59,7 +73,7 @@ public:
     }
 
 	// Add copy assignment
-	FAttributeChannel& operator=(const FAttributeChannel& Other)
+	TAttributeChannel& operator=(const TAttributeChannel& Other)
     {
     	if (this != &Other)
     	{
@@ -79,6 +93,38 @@ public:
     	return *this;
     }
 
+    virtual FArchive& operator<<(FArchive& Ar) override
+    {
+    	// Serialize storage
+    	Ar << Storage;
+        
+    	// Handle evaluator serialization
+    	bool bHasEvaluator = Evaluator != nullptr;
+    	Ar << bHasEvaluator;
+        
+    	if (Ar.IsSaving())
+    	{
+    		if (bHasEvaluator)
+    		{
+    			*Evaluator << Ar;
+    		}
+    	}
+    	else
+    	{
+    		if (bHasEvaluator)
+    		{
+    			// Create appropriate evaluator type and serialize
+    			if (!Evaluator)
+    			{
+    				Evaluator = MakeUnique<TBaseEvaluator<ValueType>>();
+    			}
+    			*Evaluator << Ar;
+    		}
+    	}
+        
+    	return Ar;
+    }
+
 	/**
 	 * Clears all values from this channel
 	 */
@@ -93,7 +139,7 @@ public:
      * @param Parameter
      * @return Index of the added value
      */
-    int32 AddValue(const AttrType& Value, float Parameter)
+    int32 AddValue(const ValueType& Value, float Parameter)
     {
         return Storage.AddValue(Value, Parameter);
     }
@@ -102,13 +148,13 @@ public:
      * Evaluates the channel at the given parameter in channel space
      * @param Parameter - Parameter value in channel's local space
      */
-    AttrType Evaluate(float Parameter) const
+    ValueType Evaluate(float Parameter) const
     {
-        if (Storage.GetEntries().Num() == 0) return AttrType();
+        if (Storage.GetEntries().Num() == 0) return ValueType();
         if (Storage.GetEntries().Num() == 1) return Storage.GetEntries()[0].Value;
 
         // Get window using override or evaluator
-        TArray<const AttrType*> Window;
+        TArray<const ValueType*> Window;
         if (FindWindowOverride)
         {
             Window = FindWindowOverride(Storage.GetEntries(), Parameter);
@@ -117,7 +163,7 @@ public:
         {
             Window = Evaluator->FindWindow(Storage.GetEntries(), Parameter);
         }
-        if (Window.Num() == 0) return AttrType();
+        if (Window.Num() == 0) return ValueType();
         
         if (InterpolateOverride)
         {
@@ -126,30 +172,30 @@ public:
         return Evaluator->InterpolateWindow(Window, Parameter);
     }
 
-    TBaseEvaluator<AttrType>& GetEvaluator()
+    TBaseEvaluator<ValueType>& GetEvaluator()
     {
         return *Evaluator;
     }
     
-    const TBaseEvaluator<AttrType>& GetEvaluator() const
+    const TBaseEvaluator<ValueType>& GetEvaluator() const
     {
         return *Evaluator;
     }
     
     // Access to underlying storage
-    const FAttributeStorage<AttrType>& GetStorage() const
+    const TAttributeStorage<ValueType>& GetStorage() const
     {
         return Storage;
     }
     
 
     // Set overrides
-    void SetFindWindowOverride(TFunction<TArray<const AttrType*>(TArrayView<const FStorageEntry<AttrType>>, float)> Override)
+    void SetFindWindowOverride(TFunction<TArray<const ValueType*>(TArrayView<const TStorageEntry<ValueType>>, float)> Override)
     {
         FindWindowOverride = MoveTemp(Override);
     }
 
-    void SetInterpolateOverride(TFunction<AttrType(TArrayView<const AttrType* const>, float)> Override)
+    void SetInterpolateOverride(TFunction<ValueType(TArrayView<const ValueType* const>, float)> Override)
     {
         InterpolateOverride = MoveTemp(Override);
     }
@@ -161,3 +207,6 @@ public:
         InterpolateOverride = nullptr;
     }
 };
+
+} // end namespace UE::Geometry
+} // end namespace UE

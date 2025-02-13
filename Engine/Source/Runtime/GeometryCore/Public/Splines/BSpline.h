@@ -4,7 +4,10 @@
 
 #include "Spline.h"
 #include "BaseEvaluator.h"
-
+namespace UE
+{
+namespace Geometry
+{
 
 enum class EBSplineKnotMode 
 {
@@ -31,8 +34,8 @@ class TBSplineEvaluator : public TBaseEvaluator<typename TChooseVectorType<Scala
 	static_assert(Degree > 0, "BSpline degree must be positive");
 	
 public:
-	using FValue = typename TChooseVectorType<ScalarType, Dimensions>::Type;
-	using Base = TBaseEvaluator<FValue>;
+	using ValueType = typename TChooseVectorType<ScalarType, Dimensions>::Type;
+	using Base = TBaseEvaluator<ValueType>;
 	
 private:
 	
@@ -52,14 +55,14 @@ public:
 	TBSplineEvaluator() = default;
 	virtual ~TBSplineEvaluator() override = default;
 
-	virtual TUniquePtr<TBaseEvaluator<FValue>> Clone() const override
+	virtual TUniquePtr<TBaseEvaluator<ValueType>> Clone() const override
 	{
 		return MakeUnique<TBSplineEvaluator>(*this);
 	}
 
-	virtual TArray<const FValue*> FindWindow(TArrayView<const FStorageEntry<FValue>> Entries, float Parameter) const override
+	virtual TArray<const ValueType*> FindWindow(TArrayView<const TStorageEntry<ValueType>> Entries, float Parameter) const override
 	{
-		TArray<const FValue*> Window;
+		TArray<const ValueType*> Window;
 		if (Entries.Num() < Degree + 1)
 		{
 			return Window;
@@ -81,21 +84,21 @@ public:
 		return Window;
 	}
 
-	virtual FValue InterpolateWindow(TArrayView<const FValue* const> Window, float Parameter) const override
+	virtual ValueType InterpolateWindow(TArrayView<const ValueType* const> Window, float Parameter) const override
 	{
 		TArray<float> Basis;
 		const float MappedParam = Base::MapToParentSpace(Parameter);
 		ComputeBasisFunctions(FindKnotSpan(MappedParam), MappedParam, Basis);
-		return TSplineInterpolationPolicy<FValue>::InterpolateWithBasis(Window, Basis);
+		return TSplineInterpolationPolicy<ValueType>::InterpolateWithBasis(Window, Basis);
 	}
 
-	virtual FValue EvaluateDerivative(TArrayView<const FStorageEntry<FValue>> Entries, float Parameter) const override 
+	virtual ValueType EvaluateDerivative(TArrayView<const TStorageEntry<ValueType>> Entries, float Parameter) const override 
 	{
 		// Find window using existing window logic
-		TArray<const FValue*> Window = FindWindow(Entries, Parameter);
+		TArray<const ValueType*> Window = FindWindow(Entries, Parameter);
 		if (Window.Num() < GetDegree() + 1)
 		{
-			return FValue();
+			return ValueType();
 		}
 
 		// Calculate derivative basis functions
@@ -105,15 +108,15 @@ public:
 		ComputeDerivativeBasisFunctions(k, u, DerivBasis);
 
 		// Apply basis using type-specific policy interpolation
-		return TSplineInterpolationPolicy<FValue>::InterpolateWithBasis(Window, DerivBasis);
+		return TSplineInterpolationPolicy<ValueType>::InterpolateWithBasis(Window, DerivBasis);
 	}
 
-	virtual FValue EvaluateSecondDerivative(TArrayView<const FStorageEntry<FValue>> Entries, float Parameter) const override
+	virtual ValueType EvaluateSecondDerivative(TArrayView<const TStorageEntry<ValueType>> Entries, float Parameter) const override
 	{
-		TArray<const FValue*> Window = FindWindow(Entries, Parameter);
+		TArray<const ValueType*> Window = FindWindow(Entries, Parameter);
 		if (Window.Num() < GetDegree() + 1)
 		{
-			return FValue();
+			return ValueType();
 		}
 
 		// Calculate second derivative basis functions 
@@ -123,7 +126,7 @@ public:
 		ComputeSecondDerivativeBasisFunctions(k, u, SecondDerivBasis);
 
 		// Apply basis using type-specific policy interpolation
-		return TSplineInterpolationPolicy<FValue>::InterpolateWithBasis(Window, SecondDerivBasis);
+		return TSplineInterpolationPolicy<ValueType>::InterpolateWithBasis(Window, SecondDerivBasis);
 	}
 
 	virtual int32 GetDegree() const override
@@ -131,6 +134,27 @@ public:
 		return Degree;
 	}
 
+	virtual FArchive& operator<<(FArchive& Ar) override
+	{
+		// Serialize base evaluator first
+		Base::operator<<(Ar);
+        
+		// Serialize BSpline-specific data
+		Ar << KnotVector;
+		Ar << NumValues;
+        
+		uint8 KnotModeInt = static_cast<uint8>(this->KnotMode);
+		Ar << KnotModeInt;
+        
+		if (Ar.IsLoading())
+		{
+			this->KnotMode = static_cast<EBSplineKnotMode>(KnotModeInt);
+		}
+        
+		Ar << bClampEnds;
+        
+		return Ar;
+	}
 
 	/**
 	 * Sets a custom knot vector and switches to custom knot mode
@@ -183,7 +207,7 @@ public:
 	 * 
 	 * @param Points - Array of control points and their parameters
 	 */
-	void UpdateKnotVector(const TArrayView<const FStorageEntry<FValue>>& Points)
+	void UpdateKnotVector(const TArrayView<const TStorageEntry<ValueType>>& Points)
 	{
 		NumValues = Points.Num();
 		if (NumValues < Degree + 1)
@@ -537,7 +561,7 @@ private:
      * Generates a knot vector based on chord lengths between control points
      * This gives better parameterization when control points are unevenly spaced
      */
-    void GenerateChordLengthKnots(int32 KnotCount, const TArrayView<const FStorageEntry<FValue>>& Points)
+    void GenerateChordLengthKnots(int32 KnotCount, const TArrayView<const TStorageEntry<ValueType>>& Points)
     {
         if (Points.Num() < 2)
         {
@@ -597,7 +621,7 @@ private:
      * Uses square root of chord lengths which helps prevent cusps and unwanted loops
      * Often provides the most visually pleasing results for interactive curve editing
      */
-    void GenerateCentripetalKnots(int32 KnotCount, const TArrayView<const FStorageEntry<FValue>>& Points)
+    void GenerateCentripetalKnots(int32 KnotCount, const TArrayView<const TStorageEntry<ValueType>>& Points)
 	{
 		if (Points.Num() < 2)
 		{
@@ -665,7 +689,7 @@ protected:
 		return MakeShared<TBSpline>();
 	}
 public:
-	using typename Base::FValue;
+	using typename Base::ValueType;
 	explicit TBSpline(TUniquePtr<EvaluatorType> InEvaluator = nullptr)
 			: Base(MoveTemp(InEvaluator))
 	{
@@ -695,7 +719,7 @@ public:
 	 * @param Parameter - Parameter value for the point
 	 * @return Index of the added value
 	 */
-	virtual int32 AddValue(const FValue& Value, float Parameter) override
+	virtual int32 AddValue(const ValueType& Value, float Parameter) override
 	{
 		UE_LOG(LogSpline, Verbose, TEXT("TBSpline::AddValue - Evaluator: %p, KnotMode: %d"), 
 			&this->GetEvaluator(), static_cast<int32>(this->GetEvaluator().GetKnotMode()));
@@ -741,3 +765,6 @@ using FQuadraticBSpline2f = TBSpline<float, 2, 2>;
 using FCubicBSpline3f = TBSpline<float, 3, 3>;
 using FQuarticBSpline3f = TBSpline<float, 3, 4>;
 using FQuinticBSpline2d = TBSpline<double, 2, 5>;
+
+} // end namespace UE::Geometry
+} // end namespace UE	

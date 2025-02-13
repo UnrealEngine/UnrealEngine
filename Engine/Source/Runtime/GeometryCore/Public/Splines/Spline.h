@@ -5,13 +5,18 @@
 #include "AttributeChannel.h"
 #include "BaseEvaluator.h"
 
+namespace UE
+{
+namespace Geometry
+{
+
 /** Flags controlling what data gets copied during spline cloning */
 enum class ESplineCloneFlags : uint32
 {
 	None               = 0,
 	CoreData           = 1 << 0,   // Core spline data (points, tangents etc.)
 	Attributes		   = 1 << 1,   // Attribute channels
-    
+
 	// Common combinations
 	All = CoreData | Attributes,
 	CoreOnly = CoreData
@@ -39,7 +44,7 @@ public:
 	{
 		return MakeUnique<TAttributeChannelEvaluator<ValueType, SplineT, SplineD>>(ParentEvaluator);
 	}
-	
+
 	virtual int32 GetDegree() const override
 	{
 		return ParentEvaluator.GetDegree();
@@ -65,12 +70,10 @@ template <typename ScalarType, int32 Dimensions, typename EvaluatorType>
 class TSplineBase
 {
 public:
-	using FValue = typename TChooseVectorType<ScalarType, Dimensions>::Type;
+	using ValueType = typename TChooseVectorType<ScalarType, Dimensions>::Type;
 
-	
 protected:
-	
-	FAttributeChannel<FValue> Values;
+	TAttributeChannel<ValueType> Values;
 	TMap<FName, TUniquePtr<IAttributeChannelBase>> AttributeChannels;
 
 public:
@@ -108,7 +111,45 @@ public:
 	// Move operations can be defaulted
 	TSplineBase(TSplineBase&&) noexcept = default;
 	TSplineBase& operator=(TSplineBase&&) noexcept = default;
-	
+
+	FArchive& operator<<(FArchive& Ar)
+	{
+		// Serialize main value channel
+		Values << Ar;
+        
+		// Serialize attribute channels
+		int32 NumChannels = AttributeChannels.Num();
+		Ar << NumChannels;
+        
+		if (Ar.IsSaving())
+		{
+			for (auto& Pair : AttributeChannels)
+			{
+				// Save channel name and data
+				Ar << Pair.Key;
+				*Pair.Value << Ar;
+			}
+		}
+		else
+		{
+			AttributeChannels.Empty();
+            
+			for (int32 i = 0; i < NumChannels; ++i)
+			{
+				FName ChannelName;
+				Ar << ChannelName;
+                
+				// Create new channel
+				TUniquePtr<IAttributeChannelBase> Channel = 
+					MakeUnique<TAttributeChannel<ValueType>>();
+				*Channel << Ar;
+                
+				AttributeChannels.Add(ChannelName, MoveTemp(Channel));
+			}
+		}
+        
+		return Ar;
+	}
 	/**
 	  * Creates an attribute channel with a custom evaluator
 	  */
@@ -124,11 +165,11 @@ public:
 			// Log an explicit error
 			UE_LOG(LogSpline, Error, TEXT("Attribute channel '%s' has a degree (%d) greater than the spline degree (%d). This is not allowed."),
 				*Name.ToString(), AttrDegree, SplineDegree);
-			
+	
 			return;
 		}
 
-		TUniquePtr<FAttributeChannel<AttrType>> Channel = MakeUnique<FAttributeChannel<AttrType>>(MoveTemp(AttrEvaluator));
+		TUniquePtr<TAttributeChannel<AttrType>> Channel = MakeUnique<TAttributeChannel<AttrType>>(MoveTemp(AttrEvaluator));
 		AttributeChannels.Add(Name, MoveTemp(Channel));
 	}
 
@@ -139,39 +180,39 @@ public:
 	void CreateAttributeChannel(const FName& Name)
 	{
 		using AttributeEvaluator = TAttributeChannelEvaluator<AttrType, ScalarType, Dimensions>;
-    
+
 		// Create the evaluator
 		TUniquePtr<AttributeEvaluator> ChannelEvaluator = MakeUnique<AttributeEvaluator>(GetEvaluator());
-    
+
 		// Release ownership and create new unique ptr of base type
 		TUniquePtr<TBaseEvaluator<AttrType>> BaseEvaluator(ChannelEvaluator.Release());
-    
+
 		CreateAttributeChannel(Name, MoveTemp(BaseEvaluator));
 	}
 
 	template <typename AttrType>
 	int32 AddAttributeValue(FName Name,	const AttrType& Value, float Parameter)
 	{
-		if (FAttributeChannel<AttrType>* Channel = GetAttributeChannel<AttrType>(Name))
+		if (TAttributeChannel<AttrType>* Channel = GetAttributeChannel<AttrType>(Name))
 		{
 			return Channel->AddValue(Value, Parameter);
 		}
 		return INDEX_NONE;
 	}
 
-	virtual int32 AddValue(const FValue& Value, float Parameter)
+	virtual int32 AddValue(const ValueType& Value, float Parameter)
 	{
 		GetEvaluator().ExpandRangeToInclude(Parameter);
 		return Values.AddValue(Value, Parameter);		
 	}
 
-	virtual FValue Evaluate(float Parameter) const
+	virtual ValueType Evaluate(float Parameter) const
 	{
 		return Values.Evaluate(Parameter);
 	}
 
 	/** Evaluates first derivative at parameter */
-	virtual FValue EvaluateDerivative(float Parameter) const
+	virtual ValueType EvaluateDerivative(float Parameter) const
 	{
 		return GetEvaluator().EvaluateDerivative(
 			Values.GetStorage().GetEntries(), 
@@ -179,7 +220,7 @@ public:
 	}
 
 	/** Evaluates second derivative at parameter */
-	virtual FValue EvaluateSecondDerivative(float Parameter) const
+	virtual ValueType EvaluateSecondDerivative(float Parameter) const
 	{
 		return GetEvaluator().EvaluateSecondDerivative(
 			Values.GetStorage().GetEntries(), 
@@ -194,7 +235,7 @@ public:
 	template <typename AttrType>
 	AttrType EvaluateAttribute(FName Name, float Parameter) const
 	{
-		if (const FAttributeChannel<AttrType>* Channel = GetAttributeChannel<AttrType>(Name))
+		if (const TAttributeChannel<AttrType>* Channel = GetAttributeChannel<AttrType>(Name))
 		{
 			// Convert from parent space to channel's local space
 			const float ChannelParam = Channel->GetEvaluator().MapFromParentSpace(Parameter);
@@ -209,7 +250,7 @@ public:
 		Values.Clear();
 		for (TTuple<FName, TUniquePtr<IAttributeChannelBase>>& Pair : AttributeChannels)
 		{
-			static_cast<FAttributeChannel<FValue>*>(Pair.Value.Get())->Clear();
+			static_cast<TAttributeChannel<ValueType>*>(Pair.Value.Get())->Clear();
 		}
 	}
 
@@ -239,10 +280,10 @@ public:
 		const auto& Entries = Values.GetStorage().GetEntries();
 		const float NewStart = Entries[0].Parameter;
 		const float NewEnd = Entries.Last().Parameter;
-        
+
 		SetParameterRange(NewStart, NewEnd);
 	}
-	
+
 	/** 
 	 * Sets the parameter range for evaluation. This remaps how parameters are interpreted
 	 * but does not move control points.
@@ -287,7 +328,7 @@ public:
 	{
 		return GetEvaluator().GetPostInfinityMode();
 	}
-	
+
 	/** Retrieves the main evaluator from the Values channel */
 	EvaluatorType& GetEvaluator()
 	{
@@ -304,7 +345,7 @@ public:
 		return Values.GetStorage().GetEntries().Num();
 	}
 
-	FValue GetValueAt(int32 Index) const
+	ValueType GetValueAt(int32 Index) const
 	{
 		return Values.GetStorage().GetEntries()[Index].Value;
 	}
@@ -325,46 +366,46 @@ public:
 		OnClone(NewSpline, CloneFlags);
 		return NewSpline;
 	}
-	
+
 protected:
 	template <typename AttrType>
-	FAttributeChannel<AttrType>* GetAttributeChannel(const FName Name)
+	TAttributeChannel<AttrType>* GetAttributeChannel(const FName Name)
 	{
 		TUniquePtr<IAttributeChannelBase>* Found = AttributeChannels.Find(Name);
-		return Found ? static_cast<FAttributeChannel<AttrType>*>(Found->Get()) : nullptr;
+		return Found ? static_cast<TAttributeChannel<AttrType>*>(Found->Get()) : nullptr;
 	}
 
 	template <typename AttrType>
-	const FAttributeChannel<AttrType>* GetAttributeChannel(const FName Name) const
+	const TAttributeChannel<AttrType>* GetAttributeChannel(const FName Name) const
 	{
 		const TUniquePtr<IAttributeChannelBase>* Found = AttributeChannels.Find(Name);
-		return Found ? static_cast<const FAttributeChannel<AttrType>*>(Found->Get()) : nullptr;
+		return Found ? static_cast<const TAttributeChannel<AttrType>*>(Found->Get()) : nullptr;
 	}
 
 	/** Hook for derived classes to copy their specific data after base data is copied */
 	virtual void OnClone(TSharedPtr<TSplineBase> NewSpline, ESplineCloneFlags CloneFlags) const {}
-	
+
 private:
 	/**
 	 * Creates a new instance of the correct derived type for cloning.
 	 */
 	virtual TSharedPtr<TSplineBase> CreateNewInstance() const = 0;
-	
+
 	/** Creates a new instance and copies common base class state */
 	TSharedPtr<TSplineBase> CopyBaseData(ESplineCloneFlags CloneFlags) const
 	{
 		// Core data is always required for a valid clone
 		check(EnumHasAnyFlags(CloneFlags, ESplineCloneFlags::CoreData));
-        
+
 		// Create new instance of correct derived type
-        TSharedPtr<TSplineBase> NewSpline = CreateNewInstance();
-        NewSpline->Values = MakeUnique<FAttributeChannel<FValue>>(*Values);
-		
+		TSharedPtr<TSplineBase> NewSpline = CreateNewInstance();
+		NewSpline->Values = MakeUnique<TAttributeChannel<ValueType>>(*Values);
+
 		// Copy parameter range settings
 		float Start, End;
 		GetParameterRange(Start, End);
 		NewSpline->SetParameterRange(Start, End);
-			
+	
 		// Copy out-of-bounds handling mode
 		NewSpline->SetPostInfinityMode(GetPostInfinityMode());
 		NewSpline->SetPreInfinityMode(GetPreInfinityMode());
@@ -378,9 +419,9 @@ private:
 				const TUniquePtr<IAttributeChannelBase>& Channel = AttributePair.Value;
 
 				// Use type erasure to copy the channel without knowing its concrete type
-				if (const FAttributeChannel<FValue>* TypedChannel = static_cast<const FAttributeChannel<FValue>*>(Channel.Get()))
+				if (const TAttributeChannel<ValueType>* TypedChannel = static_cast<const TAttributeChannel<ValueType>*>(Channel.Get()))
 				{
-					NewSpline->AttributeChannels.Add(Name, MakeUnique<FAttributeChannel<FValue>>(*TypedChannel));
+					NewSpline->AttributeChannels.Add(Name, MakeUnique<TAttributeChannel<ValueType>>(*TypedChannel));
 				}
 			}
 		}
@@ -394,3 +435,6 @@ using FSpline2f = TSplineBase<float, 2, TBaseEvaluator<FVector2f>>;
 using FSpline3f = TSplineBase<float, 3, TBaseEvaluator<FVector3f>>;
 using FSpline2d = TSplineBase<double, 2, TBaseEvaluator<FVector2D>>;
 using FSpline3d = TSplineBase<double, 3, TBaseEvaluator<FVector>>;
+
+} // end namespace UE::Geometry
+} // end namespace UE
