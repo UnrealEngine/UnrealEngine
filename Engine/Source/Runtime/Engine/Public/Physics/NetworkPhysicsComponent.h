@@ -15,6 +15,10 @@
 
 #include "NetworkPhysicsComponent.generated.h"
 
+#ifndef DEBUG_NETWORK_PHYSICS_DELTASERIALIZATION
+#define DEBUG_NETWORK_PHYSICS_DELTASERIALIZATION 0
+#endif
+
 class FAsyncNetworkPhysicsComponent;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnPreProcessInputsInternal, const int32);
