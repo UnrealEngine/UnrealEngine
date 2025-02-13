@@ -1100,9 +1100,10 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 								StaticMeshInstanceRenderStates.Elements.Num() + InstanceGroupRenderStates.Elements.Num() + LandscapeIndex
 							);
 
+							PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 							DynamicGeometryUpdateManager.Update(*ReferenceView.Get());
 
-							PRAGMA_DISABLE_DEPRECATION_WARNINGS
 							const uint32 BLASScratchSize = DynamicGeometryUpdateManager.ComputeScratchBufferSize();
 
 							const FRHIBufferCreateDesc CreateDesc =
@@ -1114,6 +1115,8 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 
 							RHICmdList.SetStaticUniformBuffers({ReferenceView->ViewUniformBuffer, SceneUniforms.GetBufferRHI(GraphBuilder)});
 							DynamicGeometryUpdateManager.DispatchUpdates(RHICmdList, ScratchBuffer);
+							DynamicGeometryUpdateManager.EndUpdate();
+
 							PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 							// Landscape VF doesn't really use the vertex buffer in HitGroupSystemParameters

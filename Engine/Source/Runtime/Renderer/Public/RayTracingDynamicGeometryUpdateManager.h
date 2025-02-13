@@ -18,12 +18,15 @@ class FSceneView;
 class FViewInfo;
 class FRDGBuilder;
 class FRayTracingGeometry;
+class FRayTracingDynamicGeometryConverterCS;
 struct FRayTracingDynamicGeometryUpdateParams;
+
+DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)
 
 struct FMeshComputeDispatchCommand
 {
 	FMeshDrawShaderBindings ShaderBindings;
-	TShaderRef<class FRayTracingDynamicGeometryConverterCS> MaterialShader;
+	TShaderRef<FRayTracingDynamicGeometryConverterCS> MaterialShader;
 
 	uint32 NumMaxVertices;
 	uint32 NumCPUVertices;
@@ -57,6 +60,15 @@ public:
 	RENDERER_API int64 BeginUpdate();
 
 	/** Add RDG pass which will dispatch all dynamic geometry vertex updates and then request BLAS build and update for all pending requests */
+	RENDERER_API void AddDynamicGeometryUpdatePass(
+		FRDGBuilder& GraphBuilder,
+		ERDGPassFlags ComputePassFlags,
+		const TRDGUniformBufferRef<FSceneUniformParameters>& SceneUB,
+		bool bUseTracingFeedback, 
+		ERHIPipeline ResourceAccessPipelines,
+		FRDGBufferRef& OutDynamicGeometryScratchBuffer);
+
+	UE_DEPRECATED(5.6, "Provide SceneUB and bUseTracingFeedback instead of View.")
 	RENDERER_API void AddDynamicGeometryUpdatePass(const FViewInfo& View, FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags, ERHIPipeline ResourceAccessPipelines, FRDGBufferRef& OutDynamicGeometryScratchBuffer);
 
 	/** Clears the working arrays to not hold any references. */
@@ -71,22 +83,29 @@ public:
 	UE_DEPRECATED(5.5, "Use AddDynamicGeometryUpdatePass instead which allocates scratch buffer internally.")
 	RENDERER_API uint32 ComputeScratchBufferSize();
 
+	UE_DEPRECATED(5.6, "Use AddDynamicGeometryUpdatePass(...) which internally handles the full update.")
 	RENDERER_API void Update(const FViewInfo& View);
 private:
+
+	void ScheduleUpdates(bool bUseTracingFeedback);
+	static void DispatchUpdates(FRHICommandList& RHICmdList, TConstArrayView<FMeshComputeDispatchCommand> DispatchCommands, ERHIPipeline SrcResourceAccessPipelines = ERHIPipeline::Graphics, ERHIPipeline DstResourceAccessPipelines = ERHIPipeline::Graphics);
+
 	FCriticalSection RTGeometriesToUpdateCS;
 	TMap<FRayTracingGeometry*, EAccelerationStructureBuildMode> RTGeometriesToUpdate;
 
 	struct FRayTracingDynamicGeometryBuildParams
 	{
 		TArray<FMeshComputeDispatchCommand> DispatchCommands;
-		FRayTracingGeometry* Geometry;
+		FRHIUniformBuffer* ViewUniformBuffer = nullptr;
+		FRayTracingGeometry* Geometry = nullptr;
 		int32 SegmentOffset = -1;
 	};
 
 	TArray<FRayTracingDynamicGeometryBuildParams> DynamicGeometryBuilds;
 	TArray<FRayTracingDynamicGeometryBuildParams> DynamicGeometryUpdates;
 
-	TArray<FMeshComputeDispatchCommand> DispatchCommands;
+	// Group dispatch commands per view uniform buffer since it is specified when creating the RDG passes
+	TMap<FRHIUniformBuffer*, TArray<FMeshComputeDispatchCommand>> DispatchCommandsPerView;
 	TArray<FRayTracingGeometryBuildParams> BuildParams;
 	TArray<FRayTracingGeometrySegment> Segments;
 

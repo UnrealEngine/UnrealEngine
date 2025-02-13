@@ -885,7 +885,7 @@ bool FDeferredShadingSceneRenderer::DispatchRayTracingWorldUpdates(FRDGBuilder& 
 	RDG_GPU_MASK_SCOPE(GraphBuilder, GRayTracingMultiGpuTLASMask ? GraphBuilder.RHICmdList.GetGPUMask() : FRHIGPUMask::All());
 
 	FRayTracingDynamicGeometryUpdateManager* DynamicGeometryUpdateManager = (FRayTracingDynamicGeometryUpdateManager*)Scene->GetRayTracingDynamicGeometryUpdateManager();
-	DynamicGeometryUpdateManager->AddDynamicGeometryUpdatePass(ReferenceView, GraphBuilder, ComputePassFlags, ResourceAccessPipelines, OutDynamicGeometryScratchBuffer);
+	DynamicGeometryUpdateManager->AddDynamicGeometryUpdatePass(GraphBuilder, ComputePassFlags, GetSceneUniformBufferRef(GraphBuilder), RayTracingScene.bTracingFeedbackEnabled, ResourceAccessPipelines, OutDynamicGeometryScratchBuffer);
 
 	((FRayTracingGeometryManager*)GRayTracingGeometryManager)->ResetVisibleGeometries();
 
