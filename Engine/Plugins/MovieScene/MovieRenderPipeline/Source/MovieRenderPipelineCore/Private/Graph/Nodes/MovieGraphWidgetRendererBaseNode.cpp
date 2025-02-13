@@ -113,9 +113,12 @@ void UMovieGraphWidgetRendererBaseNode::FMovieGraphWidgetPass::Render(const FMov
 		return;
 	}
 
+	UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = Renderer->GetCameraInfo(LayerData.CameraIndex);
+	// 0.f will preserve original behavior (where aspect ratio is assumed to be the output aspect ratio)
+	const float CameraAspectRatio = CameraInfo.bAllowCameraAspectRatio && CameraInfo.ViewInfo.bConstrainAspectRatio ? CameraInfo.ViewInfo.AspectRatio : 0.f;
 	const float CameraOverscan = Renderer->GetCameraOverscan(LayerData.CameraIndex);
-	const FIntPoint OverscannedResolution = UMovieGraphBlueprintLibrary::GetOverscannedResolution(InTimeData.EvaluatedConfig, CameraOverscan);
-	const FIntRect CropRect = UMovieGraphBlueprintLibrary::GetOverscanCropRectangle(InTimeData.EvaluatedConfig, CameraOverscan);
+	const FIntPoint OverscannedResolution = UMovieGraphBlueprintLibrary::GetOverscannedResolution(InTimeData.EvaluatedConfig, CameraOverscan, CameraAspectRatio);
+	const FIntRect CropRect = UMovieGraphBlueprintLibrary::GetOverscanCropRectangle(InTimeData.EvaluatedConfig, CameraOverscan, CameraAspectRatio);
 	
 	// Composited elements should be sized to the original frustum size, as the final image is either cropped to that size, or the composite will be offset
 	// to match the original frustum

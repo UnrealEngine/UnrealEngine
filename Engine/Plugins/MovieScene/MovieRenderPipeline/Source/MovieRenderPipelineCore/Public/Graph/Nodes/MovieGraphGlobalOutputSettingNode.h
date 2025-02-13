@@ -65,6 +65,49 @@ public:
 	int32 Value;
 };
 
+UENUM(BlueprintType)
+enum class EMovieGraphAspectRatioAdaptBehavior : uint8
+{
+	/** 
+	* Output resolution will not be modified. If the camera has Constrain Aspect Ratio enabled, then 
+	* letterboxing may be shown to preserve that aspect ratio within the specified Output Resolution.
+	*/
+	Disabled,
+
+	/**
+	* If the camera has Constrain Aspect Ratio enabled, then this should match Disabled, except the letterboxing
+	* will be cropped off. No behavior change if Constrain Aspect Ratio is not enabled.
+	*
+	* The output resolution will be resized to respect the camera aspect ratio, matching either the specified Width,
+	* or Height. Which dimension is picked will depend on the aspect ratio (ie: a tall camera aspect ratio will 
+	* preserve the height of the output, and crop the width, while a wide camera aspect ratio will preserve 
+	* the width of the output and crop the height.)
+	*/
+	Automatic,
+
+	/**
+	* If the camera has Constrain Aspect Ratio enabled, then the width of the output resolution will be preserved,
+	* and the height will automatically be adjusted based on the camera aspect ratio.
+	* 
+	* ie: If you have a 1.77 (16:9) Camera Aspect Ratio and target a 1.0 (1:1) output image, then the output image
+	* will have its height adjusted to preserve the 1.77 aspect ratio of the camera, without showing letterboxing.
+	* For example, a 1.77 Camera Aspect Ratio and a 1024x1024 output resolution will produce a render that is
+	* 1024x576, which preserves the existing aspect ratio and the given width. No behavior change if Constrain Aspect Ratio is not enabled.
+	*/
+	ScaleToWidth,
+
+	/**
+	* If the camera has Constrain Aspect Ratio enabled, then the height of the output resolution will be preserved,
+	* and the width will automatically be adjusted based on the camera aspect ratio.
+	*
+	* ie: If you have a 1.77 (16:9) Camera Aspect Ratio and target a 1.0 (1:1) output image, then the output image
+	* will have its width adjusted to preserve the 1.77 aspect ratio of the camera, without showing letterboxing.
+	* For example, a 1.77 Camera Aspect Ratio and a 1024x1024 output resolution will produce a render that is
+	* 1820x1024, which preserves the existing aspect ratio and the given height. No behavior change if Constrain Aspect Ratio is not enabled.
+	*/
+	ScaleToHeight
+};
+
 UCLASS()
 class MOVIERENDERPIPELINECORE_API UMovieGraphGlobalOutputSettingNode : public UMovieGraphSettingNode
 {
@@ -104,6 +147,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_OutputResolution : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_AdaptResolution : 1;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_OutputFrameRate : 1;
@@ -153,6 +199,10 @@ public:
 	/** What resolution should our output files be exported at? */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "File Output", meta = (EditCondition = "bOverride_OutputResolution"))
 	FMovieGraphNamedResolution OutputResolution;
+
+	/** Should the output resolution be automatically adjusted to match the aspect ratio on cameras with Constrain Aspect Ratio? */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "File Output", meta = (EditCondition = "bOverride_AdaptResolution"))
+	EMovieGraphAspectRatioAdaptBehavior AdaptResolution;
 	
 	/** What frame rate should the output files be exported at? This overrides the Display Rate of the target sequence. If not overwritten, uses the default Sequence Display Rate. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "File Output", meta=(EditCondition="bOverride_OutputFrameRate"))

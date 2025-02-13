@@ -76,37 +76,45 @@ public:
 	 * and is the target resolution that the pipeline will generally output (e.g. when cropping overscan in non-EXR formats). Use GetOverscannedResolution or
 	 * GetBackbufferResolution to get resolutions that factor in overscan and tiling, respectively
 	 * @param	InEvaluatedGraph	- The evaluated graph that will provide context for resolving the resolution
+	 * @param	CameraAspectRatio	- The aspect ratio for the camera. Set to zero if you want to adapt to the output resolution's 
+	 *								  aspect ratio (otherwise resolution may be adapted to fit aspect ratio based on config settings).
 	 * @return						- The desired output resolution
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	static FIntPoint GetDesiredOutputResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph);
+	static FIntPoint GetDesiredOutputResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float CameraAspectRatio = 0.0f);
 
 	/**
 	* Gets the desired output resolution scaled by any configured overscan for the movie render graph
 	* @param	InEvaluatedGraph	- The evaluated graph that will provide context for resolving the resolution
 	* @param	DefaultOverscan		- The default overscan to use if there are no camera settings that provide an overscan override value, from 0.0 to 1.0
+	* @param	CameraAspectRatio	- The aspect ratio for the camera. Set to zero if you want to adapt to the output resolution's
+	*								  aspect ratio (otherwise resolution may be adapted to fit aspect ratio based on config settings).
 	* @return						- The overscan-scaled resolution
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	static FIntPoint GetOverscannedResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan = 0.0f);
+	static FIntPoint GetOverscannedResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan = 0.0f, float CameraAspectRatio = 0.0f);
 
 	/**
 	 * Gets the resolution that frames will actually be rendered at in MRG, which includes factors such as overscan and tiling
 	 * @param	InEvaluatedGraph	- The evaluated graph that will provide context for resolving the resolution
 	 * @param	DefaultOverscan		- The default overscan to use if there are no camera settings that provide an overscan override value, from 0.0 to 1.0
+	 * @param	CameraAspectRatio	- The aspect ratio for the camera. Set to zero if you want to adapt to the output resolution's
+	 *								  aspect ratio (otherwise resolution may be adapted to fit aspect ratio based on config settings).
 	 * @return						- The resolution of a rendered frame
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	static FIntPoint GetBackbufferResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan = 0.0f);
+	static FIntPoint GetBackbufferResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan = 0.0f, float CameraAspectRatio = 0.0f);
 	
 	/**
 	 * Gets a rectangle that will crop out any overscan applied to the scene. If there is no overscan, the rectangle returned will match the backbuffer rectangle
 	 * @param InEvaluatedGraph		- The evaluated graph that will provide context for resolving the resolution
 	 * @param DefaultOverscan		- The default overscan to use if there are no camera settings that provide an overscan override value, from 0.0 to 1.0
+	 * @param	CameraAspectRatio	- The aspect ratio for the camera. Set to zero if you want to adapt to the output resolution's
+	 *								  aspect ratio (otherwise resolution may be adapted to fit aspect ratio based on config settings).
 	 * @return						- The crop rectangle, which will have a resolution matching the requested output resolution
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	static FIntRect GetOverscanCropRectangle(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan = 0.0f);
+	static FIntRect GetOverscanCropRectangle(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan = 0.0f, float CameraAspectRatio = 0.0f);
 	
 	/**
 	* Gets the name of the current job.

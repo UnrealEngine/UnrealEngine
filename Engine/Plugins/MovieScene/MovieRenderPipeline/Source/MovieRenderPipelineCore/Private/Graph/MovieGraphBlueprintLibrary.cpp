@@ -378,7 +378,7 @@ FIntPoint UMovieGraphBlueprintLibrary::GetEffectiveOutputResolution(UMovieGraphE
 	return GetOverscannedResolution(InEvaluatedGraph, DefaultOverscan);
 }
 
-FIntPoint UMovieGraphBlueprintLibrary::GetDesiredOutputResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph)
+FIntPoint UMovieGraphBlueprintLibrary::GetDesiredOutputResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float CameraAspectRatio)
 {
 	if (!InEvaluatedGraph)
 	{
@@ -405,10 +405,58 @@ FIntPoint UMovieGraphBlueprintLibrary::GetDesiredOutputResolution(UMovieGraphEva
 		NamedResolution = OutputSetting->OutputResolution;
 	}
 
-	return NamedResolution.Resolution;
+	EMovieGraphAspectRatioAdaptBehavior ResizeBehavior = OutputSetting->AdaptResolution;
+	if (ResizeBehavior == EMovieGraphAspectRatioAdaptBehavior::Disabled)
+	{
+		return NamedResolution.Resolution;
+	}
+
+	float TargetAspectRatio = NamedResolution.Resolution.X / (float)NamedResolution.Resolution.Y;
+
+	// For backwards compatibility reasons, if they did not specify an aspect ratio, then we use the aspect ratio of the
+	// output image. This should result in no change for previous callers that do not specify the camera aspect ratio.
+	if (FMath::IsNearlyZero(CameraAspectRatio))
+	{
+		CameraAspectRatio = TargetAspectRatio;
+	}
+
+	// Automatic works by inspecting the aspect ratio and picking the 'correct' behavior that matches
+	// what you would see in the viewport, but without the letterboxing.
+	if (ResizeBehavior == EMovieGraphAspectRatioAdaptBehavior::Automatic)
+	{
+		if (CameraAspectRatio > TargetAspectRatio)
+		{
+			ResizeBehavior = EMovieGraphAspectRatioAdaptBehavior::ScaleToWidth;
+		}
+		else
+		{
+			ResizeBehavior = EMovieGraphAspectRatioAdaptBehavior::ScaleToHeight;
+		}
+	}
+
+	FIntPoint OutputResolution = NamedResolution.Resolution;
+	switch (ResizeBehavior)
+	{
+		case EMovieGraphAspectRatioAdaptBehavior::ScaleToWidth:
+		{
+			OutputResolution.Y = FMath::RoundToInt(OutputResolution.X / CameraAspectRatio);
+			break;
+
+		}
+		case EMovieGraphAspectRatioAdaptBehavior::ScaleToHeight:
+		{
+			OutputResolution.X = FMath::RoundToInt(OutputResolution.Y * CameraAspectRatio);
+			break;
+		}
+
+	default:
+		check(0); // Unsupported
+	}
+
+	return OutputResolution;
 }
 
-FIntPoint UMovieGraphBlueprintLibrary::GetOverscannedResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan)
+FIntPoint UMovieGraphBlueprintLibrary::GetOverscannedResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan, float CameraAspectRatio)
 {
 	if (!InEvaluatedGraph)
     {
@@ -416,7 +464,7 @@ FIntPoint UMovieGraphBlueprintLibrary::GetOverscannedResolution(UMovieGraphEvalu
     	return FIntPoint();
     }
 
-	FIntPoint DesiredOutputResolution = GetDesiredOutputResolution(InEvaluatedGraph);
+	FIntPoint DesiredOutputResolution = GetDesiredOutputResolution(InEvaluatedGraph, CameraAspectRatio);
 	
     constexpr bool bIncludeCDOs = false;
     float RescaledOverscan = DefaultOverscan;
@@ -432,7 +480,7 @@ FIntPoint UMovieGraphBlueprintLibrary::GetOverscannedResolution(UMovieGraphEvalu
 	return UMoviePipelineBlueprintLibrary::ScaleResolutionByOverscan(RescaledOverscan, DesiredOutputResolution);
 }
 
-FIntPoint UMovieGraphBlueprintLibrary::GetBackbufferResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan)
+FIntPoint UMovieGraphBlueprintLibrary::GetBackbufferResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan, float CameraAspectRatio)
 {
 	if (!InEvaluatedGraph)
 	{
@@ -440,13 +488,13 @@ FIntPoint UMovieGraphBlueprintLibrary::GetBackbufferResolution(UMovieGraphEvalua
 		return FIntPoint();
 	}
 
-	FIntPoint OverscannedResolution = GetOverscannedResolution(InEvaluatedGraph, DefaultOverscan);
+	FIntPoint OverscannedResolution = GetOverscannedResolution(InEvaluatedGraph, DefaultOverscan, CameraAspectRatio);
 
 	// TODO: When tiling support is added, compute the appropriate backbuffer resolution from OverscannedResolution using tile count and return it
 	return OverscannedResolution;
 }
 
-FIntRect UMovieGraphBlueprintLibrary::GetOverscanCropRectangle(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan)
+FIntRect UMovieGraphBlueprintLibrary::GetOverscanCropRectangle(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan, float CameraAspectRatio)
 {
 	if (!InEvaluatedGraph)
 	{
@@ -454,8 +502,8 @@ FIntRect UMovieGraphBlueprintLibrary::GetOverscanCropRectangle(UMovieGraphEvalua
 		return FIntRect();
 	}
 
-	const FIntPoint DesiredOutputResolution = GetDesiredOutputResolution(InEvaluatedGraph);
-	const FIntPoint OverscannedResolution = GetOverscannedResolution(InEvaluatedGraph, DefaultOverscan);
+	const FIntPoint DesiredOutputResolution = GetDesiredOutputResolution(InEvaluatedGraph, CameraAspectRatio);
+	const FIntPoint OverscannedResolution = GetOverscannedResolution(InEvaluatedGraph, DefaultOverscan, CameraAspectRatio);
 
 	FIntRect CropRect;
 

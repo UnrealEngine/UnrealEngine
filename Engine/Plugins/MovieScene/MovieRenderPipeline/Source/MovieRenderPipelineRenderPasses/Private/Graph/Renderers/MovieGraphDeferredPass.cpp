@@ -178,18 +178,24 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 		bOverrideCameraOverscan = CameraNode->bOverride_OverscanPercentage;
 	}
 
+	// We need the aspect ratio from the camera, but below it ends up getting modified and we pass references around
+	// so they need to stay unique instances below.
+	UE::MovieGraph::DefaultRenderer::FCameraInfo GlobalCameraInfo = GetRenderer()->GetCameraInfo(LayerData.CameraIndex);
+
 	// ToDo: When tiling is used, this should be the size of the per-tile backbuffer
 	const float CameraOverscan = GetRenderer()->GetCameraOverscan(LayerData.CameraIndex);
-	FIntPoint OverscannedResolution = UMovieGraphBlueprintLibrary::GetOverscannedResolution(InTimeData.EvaluatedConfig, CameraOverscan);
+	// 0.f will preserve original behavior (where aspect ratio is assumed to be the output aspect ratio)
+	const float CameraAspectRatio = GlobalCameraInfo.bAllowCameraAspectRatio && GlobalCameraInfo.ViewInfo.bConstrainAspectRatio ? GlobalCameraInfo.ViewInfo.AspectRatio : 0.f;
+	FIntPoint OverscannedResolution = UMovieGraphBlueprintLibrary::GetOverscannedResolution(InTimeData.EvaluatedConfig, CameraOverscan, CameraAspectRatio);
 	FIntPoint AccumulatorResolution = OverscannedResolution;
-	FIntPoint BackbufferResolution = UMovieGraphBlueprintLibrary::GetBackbufferResolution(InTimeData.EvaluatedConfig, CameraOverscan);
+	FIntPoint BackbufferResolution = UMovieGraphBlueprintLibrary::GetBackbufferResolution(InTimeData.EvaluatedConfig, CameraOverscan, CameraAspectRatio);
 	
 	DefaultRenderer::FRenderTargetInitParams RenderTargetInitParams = GetRenderTargetInitParams(InTimeData, AccumulatorResolution);
 	UTextureRenderTarget2D* RenderTarget = GraphRenderer->GetOrCreateViewRenderTarget(RenderTargetInitParams, RenderDataIdentifier);
 	FRenderTarget* RenderTargetResource = RenderTarget->GameThread_GetRenderTargetResource();
 	check(RenderTargetResource);
 
-	const FIntRect CropRect = UMovieGraphBlueprintLibrary::GetOverscanCropRectangle(InTimeData.EvaluatedConfig, CameraOverscan);
+	const FIntRect CropRect = UMovieGraphBlueprintLibrary::GetOverscanCropRectangle(InTimeData.EvaluatedConfig, CameraOverscan, CameraAspectRatio);
 	
 	// Now we can actually construct our ViewFamily, SceneView, and submit it for Rendering + Readback
 	for(int32 SpatialIndex = 0; SpatialIndex < NumSpatialSamples; SpatialIndex++)
