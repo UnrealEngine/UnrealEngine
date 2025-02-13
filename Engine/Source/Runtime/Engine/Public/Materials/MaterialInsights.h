@@ -45,12 +45,11 @@ struct FMaterialInsights
 	*/
 	struct FUniformParameterAllocationInsight
 	{
-		uint32 UniformIndex;							///< Index of the preshader buffer constant vec4 (e.g. PreshaderBuffer[0])
-		uint32 FirstUniformComponent;					///< First component of the vec4 above (e.g. 0 for .x, 1 for .y, etc)
-		FName ParameterName;							///< The parameter name
-		uint32 FirstParameterComponent;					///< First component of the parameter (eg. 0 for .x, etc)
-		uint32 ComponentsCount;							///< Number of components stored, same for the Uniform and the Parameter
-		FUniformBufferSlotComponentType ComponentType;  ///< Parameter component type
+		uint16 BufferSlotIndex;								///< Index of the preshader buffer constant float4 slot (e.g. PreshaderBuffer[0])
+		uint16 BufferSlotOffset;							///< First component of the float4 above (e.g. 0 for .x, 1 for .y, etc)
+		uint16 ComponentsCount;								///< Number of components stored, same for the Uniform and the Parameter
+		FUniformBufferSlotComponentType ComponentType : 8;  ///< Parameter component type
+		FName ParameterName;								///< The parameter name
 	};
 
 	/// Array of connection insights.

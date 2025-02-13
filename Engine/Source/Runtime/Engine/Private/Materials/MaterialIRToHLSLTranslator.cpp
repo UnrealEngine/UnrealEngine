@@ -406,14 +406,37 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 	{
 		MIR::FPrimitiveTypePtr PrimitiveType = UniformParameter->Type->AsPrimitive();
 		check(PrimitiveType);
+		check(PrimitiveType->IsScalar() || PrimitiveType->IsVector()); // no matrices yet
 
 		if (PrimitiveType->ScalarKind == MIR::EScalarKind::ScalarKind_Int)
 		{
 			Printer << "asint(";
 		}
 
-		Printer << TEXT("Material.PreshaderBuffer[") << UniformParameter->Analysis_UniformParameterIndex << TEXT("]");
-		check(PrimitiveType->IsScalar() || PrimitiveType->IsVector()); // no matrices yet
+		const FUniformExpressionSet& UniformExpressionSet = Module->GetCompilationOutput().UniformExpressionSet;
+		
+		// Get the global float4 component index (e.g. if this is 13, it refer to PreshaderBuffer[3].y)
+		uint32 GlobalComponentOffset = UniformExpressionSet.GetNumericParameterEvaluationOffset(UniformParameter->Analysis_UniformParameterIndex);
+		
+		// Index of the float4 slot
+		uint32 BufferSlotIndex = GlobalComponentOffset / 4;
+
+		// Starting component of the float4 slot
+		uint32 BufferSlotOffset = GlobalComponentOffset % 4;
+
+		Printer << TEXT("Material.PreshaderBuffer[") << BufferSlotIndex << TEXT("]");
+
+		if (PrimitiveType->GetNumComponents() < 4)
+		{
+			Printer << TEXT(".");
+
+			static const TCHAR* Components = TEXT("xyzw");
+			for (int32 i = 0; i < PrimitiveType->GetNumComponents(); ++i)
+			{
+				check(BufferSlotOffset + i < sizeof(Components));
+				Printer.Buffer.AppendChar(Components[BufferSlotOffset + i]);
+			}
+		}
 
 		if (PrimitiveType->ScalarKind != MIR::EScalarKind::ScalarKind_Float)
 		{

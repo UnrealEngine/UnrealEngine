@@ -696,7 +696,14 @@ public:
 	int32 FindOrAddExternalTextureParameter(const FMaterialExternalTextureParameterInfo& Info);
 	int32 FindOrAddNumericParameter(EMaterialParameterType Type, const FMaterialParameterInfo& ParameterInfo, uint32 DefaultValueOffset);
 	uint32 AddDefaultParameterValue(const UE::Shader::FValue& Value);
+	
+	/// Adds a new direct parameter evaluation for parameter with specified index (returned by FindOrAddNumericParameter)
+	/// BufferOffset is the location in the uniform buffer in which to evaluate the parameter (in multiple of float components).
 	void AddNumericParameterEvaluation(uint32 ParameterIndex, uint32 BufferOffset);
+	
+	/// Returns the offset of specified parameter given with AddNumericParameterEvaluation.
+	uint32 GetNumericParameterEvaluationOffset(uint32 ParameterIndex) const;
+	
 	uint32 AllocateFromUniformBuffer(uint32 SizeInBytes);
 	
 	TConstArrayView<FMaterialVirtualTextureStack> GetVTStacks() const { return VTStacks; }

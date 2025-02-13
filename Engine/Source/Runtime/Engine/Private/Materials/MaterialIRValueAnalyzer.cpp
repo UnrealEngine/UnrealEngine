@@ -79,8 +79,16 @@ static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer,
 	// Only int and float parameters supported for now (TODO)
 	check(ParameterType->ScalarKind == MIR::ScalarKind_Int || ParameterType->ScalarKind == MIR::ScalarKind_Float);
 
-	// Depending on the number of compoents this parameter has, try to find a previous allocation that may fit it.
-	uint32 ParameterUniformBufferOffset = UINT32_MAX;
+	// Following code calculates GlobalComponentOffset.
+	// GlobalComponentOffset is the i-th component in the array of float4s that make the uniform buffer.
+	// For example a GlobalComponentOffset of 13 references PreshaderBuffer[3].y.
+	// First, try to find an available sequence of free components in any previous allocation, in
+	// order to reduce the number of allocations and thus preshader buffer memory footprint.
+	// If the parameter type is too large and we can't find space for it in previous allocations,
+	// allocate a new uniform buffer slot (a float4, 16 bytes) and put any unused component
+	// in the appropriate freelist.
+
+	uint32 GlobalComponentOffset = UINT32_MAX;
 	uint32 NumComponents = ParameterType->GetNumComponents();
 	check(NumComponents > 0);
 	check(NumComponents <= 4); // Only vectors supported for now
@@ -92,12 +100,13 @@ static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer,
 		auto& FreeOffsetsForCurrentNumComponents = Analyzer.FreeOffsetsPerNumComponents[UsedNumComponents - 1];
 
 		// If there are no available slots at this nubmer of components, try with a larger one
-		if (FreeOffsetsForCurrentNumComponents.IsEmpty()) {
+		if (FreeOffsetsForCurrentNumComponents.IsEmpty())
+		{
 			continue;
 		}
 		
 		// There is space for this number `NumComponents` in a a chunk with `i` free components
-		ParameterUniformBufferOffset = FreeOffsetsForCurrentNumComponents.Last();
+		GlobalComponentOffset = FreeOffsetsForCurrentNumComponents.Last();
 		FreeOffsetsForCurrentNumComponents.Pop();
 
 		break;
@@ -105,40 +114,29 @@ static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer,
 	
 	// If UsedNumComponents is 4, it means we looked for all possible components sizes (1, 2 and 3) and
 	// could not find a chunk that would fit this parameter. Allocate a new chunk.
-	if (UsedNumComponents >= 4) {
+	if (UsedNumComponents >= 4)
+	{
 		check(UsedNumComponents == 4); 
-		ParameterUniformBufferOffset = UniformExpressionSet.AllocateFromUniformBuffer(16);
+		GlobalComponentOffset = UniformExpressionSet.AllocateFromUniformBuffer(16) / 4;
 	}
 
-	// Finally, check whether in the used slot there's any slack left, and if so, record it in the
-	// appropriate free-list.
+	// Finally, check whether in the used slot there's any slack left, and if so, record it in the appropriate free-list.
 	int NumComponentsLeft = UsedNumComponents - NumComponents;
-	if (NumComponentsLeft > 0) {
-		int LeftOverOffset = ParameterUniformBufferOffset + NumComponents * 4;
+	if (NumComponentsLeft > 0)
+	{
+		int LeftOverOffset = GlobalComponentOffset + NumComponents;
 		Analyzer.FreeOffsetsPerNumComponents[NumComponentsLeft - 1].Push(LeftOverOffset);
 	}
 
 	// Add the parameter evaluation to the uniform data
-	UniformExpressionSet.AddNumericParameterEvaluation(Parameter->Analysis_UniformParameterIndex, ParameterUniformBufferOffset);
+	UniformExpressionSet.AddNumericParameterEvaluation(Parameter->Analysis_UniformParameterIndex, GlobalComponentOffset);
 
 	if (Analyzer.Insights)
 	{
 		// Push information about this parameter allocation to the insights.
-		// ParameterUniformBufferOffset is the byte offset of where the parameter will be inside
-		// the uniform buffer. Since the uniform buffer is an array of 4D vectors of 4-byte components,
-		// we first calculate UniformComponentIndexFromStart being the offset of the allocated
-		// parameter in the uniform buffer expressed in "components" by dividing the byte offset by 4 bytes.
-		// From this, we can work out the index of the 4D vector in the whole uniform buffer (stored in
-		// SlotInsight.UniformIndex) and the first component occupied (SlotInsight.UniformComponetOffset).
-		// Currently the allocation algorithm does not spread parameters across multiple uniform 4D constants,
-		// hence SlotInsight.ParameterComponentOffset is always zero.
-
-		uint32 UniformComponentIndexFromStart = ParameterUniformBufferOffset / 4;
-
 		FMaterialInsights::FUniformParameterAllocationInsight ParamInsight;
-		ParamInsight.UniformIndex = UniformComponentIndexFromStart / 4;
-		ParamInsight.FirstUniformComponent = UniformComponentIndexFromStart % 4;
-		ParamInsight.FirstParameterComponent = 0; // Explained above
+		ParamInsight.BufferSlotIndex = GlobalComponentOffset / 4;
+		ParamInsight.BufferSlotOffset = GlobalComponentOffset % 4;
 		ParamInsight.ComponentsCount = NumComponents;
 		ParamInsight.ParameterName = Parameter->Info.Name;
 

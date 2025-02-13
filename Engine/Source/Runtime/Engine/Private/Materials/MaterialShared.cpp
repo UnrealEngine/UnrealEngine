@@ -3281,17 +3281,17 @@ static void EmitDebugInfoComment(const FMaterialInsights& Insights, FString& Sha
 	else {
 		for (auto& ParamInsight : Insights.UniformParameterAllocationInsights)
 		{
-			ShaderCode.Appendf(TEXT(" - UniformBuffer[%d]."), ParamInsight.UniformIndex);
+			ShaderCode.Appendf(TEXT(" - UniformBuffer[%d]."), ParamInsight.BufferSlotIndex);
 			for (uint32 i = 0; i < ParamInsight.ComponentsCount; ++i)
 			{
-				check(i >= 0 && i < 4);
-				ShaderCode.AppendChar(TEXT("xyzw")[ParamInsight.FirstUniformComponent + i]);
+				check(ParamInsight.BufferSlotOffset + i < 4);
+				ShaderCode.AppendChar(TEXT("xyzw")[ParamInsight.BufferSlotOffset + i]);
 			}
 			ShaderCode.Appendf(TEXT(" = %s."), *ParamInsight.ParameterName.ToString());
 			for (uint32 i = 0; i < ParamInsight.ComponentsCount; ++i)
 			{
-				check(i >= 0 && i < 4);
-				ShaderCode.AppendChar(TEXT("xyzw")[ParamInsight.FirstParameterComponent + i]);
+				check(i < 4);
+				ShaderCode.AppendChar(TEXT("xyzw")[i]);
 			}
 			ShaderCode.AppendChar('\n');
 		}

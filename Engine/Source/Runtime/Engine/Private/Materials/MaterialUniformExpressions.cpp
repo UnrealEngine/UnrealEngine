@@ -714,6 +714,11 @@ void FUniformExpressionSet::AddNumericParameterEvaluation(uint32 ParameterIndex,
 	});
 }
 
+uint32 FUniformExpressionSet::GetNumericParameterEvaluationOffset(uint32 ParameterIndex) const
+{
+	return UniformParameterEvaluations[ParameterIndex].BufferOffset;
+}
+
 uint32 FUniformExpressionSet::AllocateFromUniformBuffer(uint32 SizeInBytes)
 {
 	uint32 Temp = UniformPreshaderBufferSize;
