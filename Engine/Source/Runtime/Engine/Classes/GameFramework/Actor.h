@@ -159,7 +159,7 @@ private:
 	friend struct FPrimitiveSceneInfoAdapter;
 };
 
-ENGINE_API DECLARE_LOG_CATEGORY_EXTERN(LogActor, Log, Warning);
+ENGINE_API DECLARE_LOG_CATEGORY_EXTERN(LogActor, Log, All);
 
 // Delegate signatures
 DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_FiveParams( FTakeAnyDamageSignature, AActor, OnTakeAnyDamage, AActor*, DamagedActor, float, Damage, const class UDamageType*, DamageType, class AController*, InstigatedBy, AActor*, DamageCauser );
