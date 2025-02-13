@@ -933,11 +933,17 @@ void UDiffAssetRegistriesCommandlet::LogClassSummary(FArchive *CSVFile, const FS
 		});
 	}
 
+	int64 TotalChangesSize = 0;
+	int64 TotalSize = 0;
+
 	//Overall Class Summary
 	bool bChangesPastThreshold = false;
 	for (FName ClassName : ClassNames)
 	{
 		const FChangeInfo& Changes = InChangeInfoByAsset[ClassName];
+
+		TotalSize += Changes.GetTotalSize();
+		TotalChangesSize += Changes.GetTotalChangeSize();
 
 		if (Changes.GetTotalChangeSize() == 0)
 		{
@@ -1039,6 +1045,10 @@ void UDiffAssetRegistriesCommandlet::LogClassSummary(FArchive *CSVFile, const FS
 				*TargetPlatform, *ClassName.ToString(), Changes.GetChangePercentage() * 100.0, Changes.ChangedBytes * InvToMB);
 		}
 	}
+
+	// log summary & change
+	UE_LOG(LogDiffAssets, Display, TEXT("%s%s FullSummary: "), *HeaderPrefix, *HeaderSpacer);
+	UE_LOG(LogDiffAssets, Display, TEXT("  : %.02f%% changes (%.02f MB Changed out of %.02f MB Total)"), TotalSize ? (float)TotalChangesSize / (float)TotalSize * 100.0 : 0.0f, TotalChangesSize * InvToMB, TotalSize * InvToMB);
 
 	//If we didn't find any changes of sufficient size, note as much instead of the header
 	if (!bChangesPastThreshold)
