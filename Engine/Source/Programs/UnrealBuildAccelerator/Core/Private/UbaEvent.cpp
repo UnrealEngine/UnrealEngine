@@ -321,8 +321,13 @@ namespace uba
 	void Event::Destroy()
 	{
 		#if PLATFORM_WINDOWS
-		CloseHandle(m_ev);
-		m_ev = nullptr;
+		if (m_ev)
+		{
+			u32 lastError = GetLastError();
+			CloseHandle(m_ev);
+			SetLastError(lastError);
+			m_ev = nullptr;
+		}
 		#else
 		((EventImpl&)m_data).Destroy();
 		#endif

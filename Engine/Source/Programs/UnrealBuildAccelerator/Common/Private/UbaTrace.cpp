@@ -464,7 +464,7 @@ namespace uba
 		m_memHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE, 256, channelName, TC("TraceChannel"));
 		if (!m_memHandle.IsValid())
 		{
-			MessageBox(NULL, TC("Failed to create file mapping for trace channel"), TC("UbaVisualizer"), 0);
+			m_logger.Error(TC("Failed to create file mapping %s for trace channel (%s)"), channelName, LastErrorToText().data);
 			return false;
 		}
 		bool isCreator = GetLastError() != ERROR_ALREADY_EXISTS;
@@ -474,7 +474,7 @@ namespace uba
 		m_mem = MapViewOfFile(m_logger, m_memHandle, FILE_MAP_WRITE, 0, 256);
 		if (!m_mem)
 		{
-			MessageBox(NULL, TC("Failed to map file mapping for uba trace channel"), TC("UbaVisualizer"), 0);
+			m_logger.Error(TC("Failed to map file mapping for uba trace channel"));
 			return false;
 		}
 

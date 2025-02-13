@@ -290,6 +290,7 @@ namespace uba
 				if (!traceName.Equals(m_newTraceName.data) && traceName.EndsWith(filter.data))
 				{
 					m_newTraceName.Clear().Append(traceName);
+					m_usingNamed = true;
 					PostNewTrace(0, false);
 				}
 			}
@@ -307,8 +308,8 @@ namespace uba
 		m_looping = true;
 		if (!StartHwndThread())
 			return true;
-		m_usingNamed = true;
 		m_newTraceName.Append(namedTrace);
+		m_usingNamed = true;
 		PostNewTrace(0, false);
 		return true;
 	}
