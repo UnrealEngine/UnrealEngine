@@ -11,7 +11,7 @@
 
 bool USingleSelectionTool::SupportsWorldSpaceFocusBox()
 {
-	return Target && Cast<UPrimitiveComponentToolTarget>(Target) != nullptr;
+	return Target && Cast<ISceneComponentBackedTarget>(Target) != nullptr;
 }
 
 
@@ -19,10 +19,10 @@ FBox USingleSelectionTool::GetWorldSpaceFocusBox()
 {
 	if (Target)
 	{
-		UPrimitiveComponentToolTarget* PrimTarget = Cast<UPrimitiveComponentToolTarget>(Target);
+		ISceneComponentBackedTarget* PrimTarget = Cast<ISceneComponentBackedTarget>(Target);
 		if (PrimTarget)
 		{
-			UPrimitiveComponent* Component = PrimTarget->GetOwnerComponent();
+			USceneComponent* Component = PrimTarget->GetOwnerSceneComponent();
 			if (Component)
 			{
 				return Component->Bounds.GetBox();
@@ -35,14 +35,14 @@ FBox USingleSelectionTool::GetWorldSpaceFocusBox()
 
 bool USingleSelectionTool::SupportsWorldSpaceFocusPoint()
 {
-	return Target && Cast<UPrimitiveComponentToolTarget>(Target) != nullptr;
+	return Target && Cast<IPrimitiveComponentBackedTarget>(Target) != nullptr;
 
 }
 bool USingleSelectionTool::GetWorldSpaceFocusPoint(const FRay& WorldRay, FVector& PointOut)
 {
 	if (Target)
 	{
-		UPrimitiveComponentToolTarget* PrimTarget = Cast<UPrimitiveComponentToolTarget>(Target);
+		IPrimitiveComponentBackedTarget* PrimTarget = Cast<IPrimitiveComponentBackedTarget>(Target);
 		if (PrimTarget)
 		{
 			FHitResult HitResult;

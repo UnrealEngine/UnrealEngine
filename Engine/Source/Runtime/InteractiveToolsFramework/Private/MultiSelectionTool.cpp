@@ -11,7 +11,7 @@ bool UMultiSelectionTool::SupportsWorldSpaceFocusBox()
 	int32 PrimitiveCount = 0;
 	for (const TObjectPtr<UToolTarget>& Target : Targets)
 	{
-		if (Cast<UPrimitiveComponentToolTarget>(Target) != nullptr)
+		if (Cast<ISceneComponentBackedTarget>(Target) != nullptr)
 		{
 			PrimitiveCount++;
 		}
@@ -25,10 +25,10 @@ FBox UMultiSelectionTool::GetWorldSpaceFocusBox()
 	FBox AccumBox(EForceInit::ForceInit);
 	for (const TObjectPtr<UToolTarget>& Target : Targets)
 	{
-		UPrimitiveComponentToolTarget* PrimTarget = Cast<UPrimitiveComponentToolTarget>(Target);
+		ISceneComponentBackedTarget* PrimTarget = Cast<ISceneComponentBackedTarget>(Target);
 		if (PrimTarget)
 		{
-			UPrimitiveComponent* Component = PrimTarget->GetOwnerComponent();
+			USceneComponent* Component = PrimTarget->GetOwnerSceneComponent();
 			if (Component)
 			{
 				FBox ComponentBounds = Component->Bounds.GetBox();
@@ -45,7 +45,7 @@ bool UMultiSelectionTool::SupportsWorldSpaceFocusPoint()
 	int32 PrimitiveCount = 0;
 	for (const TObjectPtr<UToolTarget>& Target : Targets)
 	{
-		if (Cast<UPrimitiveComponentToolTarget>(Target) != nullptr)
+		if (Cast<IPrimitiveComponentBackedTarget>(Target) != nullptr)
 		{
 			PrimitiveCount++;
 		}
@@ -60,7 +60,7 @@ bool UMultiSelectionTool::GetWorldSpaceFocusPoint(const FRay& WorldRay, FVector&
 
 	for (const TObjectPtr<UToolTarget>& Target : Targets)
 	{
-		UPrimitiveComponentToolTarget* PrimTarget = Cast<UPrimitiveComponentToolTarget>(Target);
+		IPrimitiveComponentBackedTarget* PrimTarget = Cast<IPrimitiveComponentBackedTarget>(Target);
 		if (PrimTarget)
 		{
 			FHitResult HitResult;
