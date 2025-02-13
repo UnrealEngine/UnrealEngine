@@ -36,9 +36,13 @@ public:
 	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FActionableMessage> InActionableMessage, const TSharedRef<STableViewBase>& OwnerTable);
 
 private:
+	bool IsExpanded() const { return bExpanded || bForceExpand;	}
+
+private:
 	TSharedPtr<SListView<TSharedPtr<FActionableMessage>>> ActionableMessageList;
 	TSharedPtr<STextBlock> TextBlock;
 	TArray<TSharedPtr<FActionableMessage>> ActionableMessages;
 	uint32 CachedStateID = 0;
 	bool bExpanded = false;
+	bool bForceExpand = false;
 };

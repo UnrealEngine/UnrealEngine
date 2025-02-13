@@ -28,6 +28,11 @@ struct FActionableMessage
 	 * The callback associated with the action button, if any. 
 	 */
 	TFunction<void()> ActionCallback;
+
+	/**
+	 * If true, this message requires the panel to be expanded.
+	 */
+	bool bForceExpand = false;
 };
 
 FORCEINLINE bool operator!=(const FActionableMessage& LHS, const FActionableMessage& RHS);
