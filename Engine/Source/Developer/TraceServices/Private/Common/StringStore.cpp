@@ -11,6 +11,34 @@ FStringStore::FStringStore(FSlabAllocator& InAllocator)
 {
 }
 
+FStringStore::~FStringStore()
+{
+}
+
+const TCHAR* FStringStore::Find(const TCHAR* String) const
+{
+	return Find(FStringView(String));
+}
+
+const TCHAR* FStringStore::Find(const FStringView& String) const
+{
+	FScopeLock _(&Cs);
+
+	uint32 Hash = GetTypeHash(String);
+
+	FindStoredStrings.Reset();
+	StoredStrings.MultiFind(Hash, FindStoredStrings);
+	for (const TCHAR* FoundStoredString : FindStoredStrings)
+	{
+		if (!String.Compare(FStringView(FoundStoredString)))
+		{
+			return FoundStoredString;
+		}
+	}
+
+	return nullptr;
+}
+
 const TCHAR* FStringStore::Store(const TCHAR* String)
 {
 	return Store(FStringView(String));

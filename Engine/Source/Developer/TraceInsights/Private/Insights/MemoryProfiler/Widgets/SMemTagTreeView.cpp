@@ -102,13 +102,8 @@ TSharedPtr<SWidget> SMemTagTreeView::ConstructFilterToolbar()
 
 	+ SHorizontalBox::Slot()
 	.FillWidth(1.0f)
-	[
-		SNew(SBox)
-	]
-
-	+ SHorizontalBox::Slot()
-	.AutoWidth()
-	.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+	.Padding(0.0f, 0.0f, 0.0f, 0.0f)
+	.HAlign(HAlign_Right)
 	.VAlign(VAlign_Center)
 	[
 		SNew(STextBlock)
@@ -1940,10 +1935,16 @@ void SMemTagTreeView::BudgetFile_OnSelectionChanged(TSharedPtr<FMemTagBudgetFile
 		if (!SelectedBudgetFile.IsValid() || *SelectedBudgetFile != *InBudgetFile)
 		{
 			SelectedBudgetFile = InBudgetFile;
-			CurrentBudget = MakeShared<FMemTagBudget>(InBudgetFile->Name);
-			if (!CurrentBudget->LoadFromFile(InBudgetFile->FileName))
+			CurrentBudget = nullptr;
+			if (Session.IsValid())
 			{
-				// error
+				TraceServices::IStringStore* StringStore = &const_cast<TraceServices::IAnalysisSession*>(Session.Get())->GetStringStore();
+				CurrentBudget = MakeShared<FMemTagBudget>(StringStore);
+				CurrentBudget->SetName(InBudgetFile->Name);
+				if (!CurrentBudget->LoadFromFile(InBudgetFile->FileName))
+				{
+					// error
+				}
 			}
 			OnBudgetChanged();
 		}
@@ -2171,23 +2172,22 @@ void SMemTagTreeView::OnBudgetChanged()
 		AvailablePlatforms.Add(AvailableBudgetPlatforms[0]->Name);
 
 		// Add modes and platforms available in the current budget.
-		for (const auto& BudgetMode : CurrentBudget->GetModes())
-		{
-			const FString& ModeName = BudgetMode->GetName();
-			AvailableBudgetModes.Add(MakeShared<FMemTagBudgetModeDesc>(ModeName));
-
-			TArray<FString> Platforms;
-			BudgetMode->GetPlatforms(Platforms);
-			for (const FString& Platform : Platforms)
+		CurrentBudget->EnumerateModes([this](const TCHAR* CachedModeName, const FMemTagBudgetMode& BudgetMode)
 			{
-				bool bIsAlreadyInSet = false;
-				AvailablePlatforms.Add(Platform, &bIsAlreadyInSet);
-				if (!bIsAlreadyInSet)
-				{
-					AvailableBudgetPlatforms.Add(MakeShared<FMemTagBudgetPlatformDesc>(Platform));
-				}
-			}
-		}
+				FString ModeName(CachedModeName);
+				AvailableBudgetModes.Add(MakeShared<FMemTagBudgetModeDesc>(ModeName));
+
+				BudgetMode.EnumeratePlatforms([this](const TCHAR* CachedPlatformName, const FMemTagBudgetPlatform& Platform)
+					{
+						FString PlatformName(CachedPlatformName);
+						bool bIsAlreadyInSet = false;
+						AvailablePlatforms.Add(PlatformName, &bIsAlreadyInSet);
+						if (!bIsAlreadyInSet)
+						{
+							AvailableBudgetPlatforms.Add(MakeShared<FMemTagBudgetPlatformDesc>(PlatformName));
+						}
+					});
+			});
 	}
 
 	// Restore selection for Budget Mode.
@@ -2267,6 +2267,13 @@ void SMemTagTreeView::ApplyBudgetToNodes()
 		return;
 	}
 
+	TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = GetProfilerWindow();
+	if (!ProfilerWindow.IsValid())
+	{
+		return;
+	}
+	FMemorySharedState& SharedState = ProfilerWindow->GetSharedState();
+
 	if (!CurrentBudget.IsValid())
 	{
 		ResetBudgetForAllNodes();
@@ -2280,16 +2287,38 @@ void SMemTagTreeView::ApplyBudgetToNodes()
 		return;
 	}
 	const FMemTagBudgetMode& BudgetMode = *FoundBudgetMode;
-
-	const FMemTagBudgetValueSet& DefaultValues = BudgetMode.GetDefaultValues();
-	const FMemTagBudgetValueSet* PlatformOverrides = SelectedBudgetPlatform.IsValid() ? BudgetMode.FindPlatform(SelectedBudgetPlatform->Name) : nullptr;
-
-	TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = GetProfilerWindow();
-	if (!ProfilerWindow.IsValid())
+	
+	const TCHAR* CachedTagSetName = nullptr;
+	const FMemoryTagSet* TagSet = SharedState.GetTagSetById(TagSetFilter);
+	if (TagSet)
 	{
+		CachedTagSetName = CurrentBudget->FindString(TagSet->GetName());
+	}
+
+	const TCHAR* CachedDefaultTrackerName = CurrentBudget->FindString(TEXTVIEW("Default"));
+	const TCHAR* CachedPlatformTrackerName = CurrentBudget->FindString(TEXTVIEW("Platform"));
+
+	const FMemTagBudgetPlatform& DefaultPlatform = BudgetMode.GetDefaultPlatform();
+	const FMemTagBudgetTagSet* DefaultTagSet = DefaultPlatform.FindTagSet(CachedDefaultTrackerName, CachedTagSetName);
+	const FMemTagBudgetTagSet* PlatformTagSet = DefaultPlatform.FindTagSet(CachedPlatformTrackerName, CachedTagSetName);
+	const FMemTagBudgetTagSet* DefaultTagSetOverride = nullptr;
+	const FMemTagBudgetTagSet* PlatformTagSetOverride = nullptr;
+	if (SelectedBudgetPlatform.IsValid())
+	{
+		const TCHAR* CachedPlatformName = CurrentBudget->FindString(SelectedBudgetPlatform->Name);
+		const FMemTagBudgetPlatform* PlatformOverride = BudgetMode.FindPlatformOverride(CachedPlatformName);
+		if (PlatformOverride)
+		{
+			DefaultTagSetOverride = PlatformOverride->FindTagSet(CachedDefaultTrackerName, CachedTagSetName);
+			PlatformTagSetOverride = PlatformOverride->FindTagSet(CachedPlatformTrackerName, CachedTagSetName);
+		}
+	}
+
+	if (!DefaultTagSet && !PlatformTagSet && !DefaultTagSetOverride && !PlatformTagSetOverride)
+	{
+		ResetBudgetForAllNodes();
 		return;
 	}
-	FMemorySharedState& SharedState = ProfilerWindow->GetSharedState();
 
 	for (const FTableTreeNodePtr& NodePtr : TableRowNodes)
 	{
@@ -2305,9 +2334,14 @@ void SMemTagTreeView::ApplyBudgetToNodes()
 			continue;
 		}
 
-		if (PlatformOverrides)
+		const TCHAR* CachedTagName = CurrentBudget->FindString(MemoryTag->GetStatFullName());
+
+		bool bIsDefaultTracker = MemoryTag->GetTrackerId() == SharedState.GetDefaultTrackerId();
+
+		const FMemTagBudgetTagSet* BudgetTagSetOverride = bIsDefaultTracker ? DefaultTagSetOverride : PlatformTagSetOverride;
+		if (BudgetTagSetOverride)
 		{
-			const int64* ValuePtr = PlatformOverrides->FindValue(MemoryTag->GetStatFullName());
+			const int64* ValuePtr = BudgetTagSetOverride->FindValue(CachedTagName);
 			if (ValuePtr)
 			{
 				MemTagNode.SetSizeBudget(*ValuePtr);
@@ -2316,9 +2350,10 @@ void SMemTagTreeView::ApplyBudgetToNodes()
 			}
 		}
 
-		// DefaultValues
+		const FMemTagBudgetTagSet* BudgetTagSet = bIsDefaultTracker ? DefaultTagSet : PlatformTagSet;
+		if (BudgetTagSet)
 		{
-			const int64* ValuePtr = DefaultValues.FindValue(MemoryTag->GetStatFullName());
+			const int64* ValuePtr = BudgetTagSet->FindValue(CachedTagName);
 			if (ValuePtr)
 			{
 				MemTagNode.SetSizeBudget(*ValuePtr);

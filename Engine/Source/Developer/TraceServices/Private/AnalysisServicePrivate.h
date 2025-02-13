@@ -64,6 +64,7 @@ public:
 	virtual TArray<FAnalysisMessage> DrainPendingMessages() override;
 
 	virtual ILinearAllocator& GetLinearAllocator() override { return Allocator; }
+	virtual IStringStore& GetStringStore() override { return StringStore; }
 	virtual const TCHAR* StoreString(const TCHAR* String) override { return StringStore.Store(String); }
 	virtual const TCHAR* StoreString(const FStringView& String) override { return StringStore.Store(String); }
 

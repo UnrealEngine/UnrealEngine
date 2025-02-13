@@ -322,8 +322,6 @@ private:
 	//////////////////////////////////////////////////
 	// Filters
 
-	TSharedPtr<SComboBox<TSharedPtr<FMemoryTracker>>> TrackerComboBox;
-
 	/** Filter the LLM tags by tracker. */
 	uint64 TrackersFilter = uint64(-1);
 

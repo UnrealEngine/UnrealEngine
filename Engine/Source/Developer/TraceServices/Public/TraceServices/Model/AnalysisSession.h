@@ -22,8 +22,9 @@ class IAnalyzer;
 namespace TraceServices
 {
 
-class ILinearAllocator;
 class IAnalysisCache;
+class ILinearAllocator;
+class IStringStore;
 
 class IProvider
 {
@@ -111,6 +112,7 @@ public:
 	virtual void WriteAccessCheck() = 0;
 
 	virtual ILinearAllocator& GetLinearAllocator() = 0;
+	virtual IStringStore& GetStringStore() = 0;
 	virtual const TCHAR* StoreString(const TCHAR* String) = 0;
 	virtual const TCHAR* StoreString(const FStringView& String) = 0;
 

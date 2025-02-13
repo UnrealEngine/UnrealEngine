@@ -13,22 +13,27 @@
 namespace TraceServices
 {
 
-class FStringStore
+class FStringStore : public IStringStore
 {
 public:
 	FStringStore(FSlabAllocator& Allocator);
-	const TCHAR* Store(const TCHAR* String);
-	const TCHAR* Store(const FStringView& String);
+	virtual ~FStringStore();
+
+	virtual const TCHAR* Find(const TCHAR* String) const override;
+	virtual const TCHAR* Find(const FStringView& String) const override;
+
+	virtual const TCHAR* Store(const TCHAR* String) override;
+	virtual const TCHAR* Store(const FStringView& String) override;
 
 private:
 	enum
 	{
 		BlockSize = 4 << 20
 	};
-	FCriticalSection Cs;
+	mutable FCriticalSection Cs;
 	FSlabAllocator& Allocator;
 	TMultiMap<uint32, const TCHAR*> StoredStrings;
-	TArray<const TCHAR*> FindStoredStrings;
+	mutable TArray<const TCHAR*> FindStoredStrings;
 	TCHAR* BufferPtr = nullptr;
 	uint64 BufferLeft = 0;
 	uint64 BlockCount = 0;
