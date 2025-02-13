@@ -671,6 +671,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	DATAFLOWCORE_API virtual bool ShouldInvalidateOnPropertyChanged(const FPropertyChangedEvent& InPropertyChangedEvent) const { return true; };
 
+	// returns true to disable node properties in its detail view when the corresponding input is connected ( default is true )
+	DATAFLOWCORE_API virtual bool MakeConnectedPropertiesReadOnly() const { return true; }
+
 	bool HasValidConnections() const { return bHasValidConnections; }
 
 	virtual bool IsA(FName InType) const 

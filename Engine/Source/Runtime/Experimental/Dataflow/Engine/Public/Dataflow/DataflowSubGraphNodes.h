@@ -130,6 +130,9 @@ private:
 	virtual bool SupportsDropConnectionOnNode(FName TypeName, UE::Dataflow::FPin::EDirection Direction) const override;
 	virtual const FDataflowConnection* OnDropConnectionOnNode(const FDataflowConnection& DroppedConnection) override;
 
+	// we want the user to be able to change the type of the properties in the property bag or rename them 
+	virtual bool MakeConnectedPropertiesReadOnly() const override { return false; }
+
 	UPROPERTY()
 	FDataflowDynamicConnections DynamicConnections;
 

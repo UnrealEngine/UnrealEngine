@@ -438,16 +438,36 @@ void FDataflowEditorCommands::OnSelectedNodesChanged(TSharedPtr<IStructureDetail
 					{
 						if (TSharedPtr<FDataflowNode> DataflowNode = DataflowGraph->FindBaseNode(EdNode->GetDataflowNodeGuid()))
 						{
-							FIsPropertyReadOnly Delegate = FIsPropertyReadOnly::CreateLambda(
+							FIsPropertyReadOnly IsPropertyReadOnlyLambda = FIsPropertyReadOnly::CreateLambda(
 								[DataflowNode](const FPropertyAndParent& PropertyAndParent)
 								{
-									if (const FDataflowInput* Input = DataflowNode->FindInput(PropertyAndParent.Property.GetFName()))
+									if (DataflowNode->MakeConnectedPropertiesReadOnly())
 									{
-										return (Input->GetConnection() != nullptr);
+										if (const FDataflowInput* Input = DataflowNode->FindInput(PropertyAndParent.Property.GetFName()))
+										{
+											if (Input->IsConnected())
+											{
+												return true;
+											}
+										}
+										// let's check the parents so that we can disable cghildren properties of structures ( Vectors for example )
+										for (const FProperty* ParentProperty : PropertyAndParent.ParentProperties)
+										{
+											if (ParentProperty)
+											{
+												if (const FDataflowInput* Input = DataflowNode->FindInput(ParentProperty->GetFName()))
+												{
+													if (Input->IsConnected())
+													{
+														return true;
+													}
+												}
+											}
+										}
 									}
 									return false;
 								});
-							PropertiesEditor->GetDetailsView()->SetIsPropertyReadOnlyDelegate(Delegate);
+							PropertiesEditor->GetDetailsView()->SetIsPropertyReadOnlyDelegate(IsPropertyReadOnlyLambda);
 
 							StructData.Emplace(DataflowNode->NewStructOnScope());
 						}
