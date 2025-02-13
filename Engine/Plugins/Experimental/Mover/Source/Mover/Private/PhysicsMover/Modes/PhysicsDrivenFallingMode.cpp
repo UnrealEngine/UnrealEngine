@@ -148,8 +148,6 @@ void UPhysicsDrivenFallingMode::SimulationTick_Implementation(const FSimulationT
 		TargetVel -= (CurPhysVolume->GetGravityZ() * FVector::UpVector * DeltaSeconds);
 	}
 
-	FVector TargetPos = StartingSyncState->GetLocation_WorldSpace() + TargetVel * DeltaSeconds;
-
 	constexpr float FloorDistanceTolerance = 2.0f;
 	const FVector ProjectedGroundVelocity = UPhysicsMovementUtils::ComputeIntegratedGroundVelocityFromHitResult(StartingSyncState->GetLocation_WorldSpace(), FloorResult.HitResult, DeltaSeconds);
 	const float ProjectedRelativeVerticalVelocity = FloorResult.HitResult.ImpactNormal.Dot(ProposedMove.LinearVelocity - ProjectedGroundVelocity);
@@ -157,13 +155,15 @@ void UPhysicsDrivenFallingMode::SimulationTick_Implementation(const FSimulationT
 	const bool bIsFloorWithinReach = ProjectedFloorDistance < TargetHeight + FloorDistanceTolerance;
 	const bool bIsMovingUpRelativeToFloor = ProjectedRelativeVerticalVelocity > UE_KINDA_SMALL_NUMBER;
 
+	FVector TargetPos = StartingSyncState->GetLocation_WorldSpace();
 	if (FloorResult.IsWalkableFloor() && bIsFloorWithinReach && !bIsMovingUpRelativeToFloor)
 	{
 		OutputState.MovementEndState.NextModeName = CommonLegacySettings->GroundMovementModeName;
-		//TargetVel = FVector::VectorPlaneProject(TargetVel, FloorResult.HitResult.Normal);
-		const FPlane MovementPlane(FVector::ZeroVector, UpDir);
-		TargetVel = UMovementUtils::ConstrainToPlane(TargetVel, MovementPlane, false);
-		TargetPos -= (UpDir.Dot(TargetVel * DeltaSeconds) + (FloorResult.FloorDist - TargetHeight)) * UpDir;
+		TargetPos += UpDir * (TargetHeight - FloorResult.FloorDist);
+	}
+	else
+	{
+		TargetPos += TargetVel * DeltaSeconds;
 	}
 
 	OutputState.MovementEndState.RemainingMs = 0.0f;
