@@ -157,6 +157,8 @@ public:
 	TSharedPtr<FUICommandInfo> DeleteNotify;
 
 	TSharedPtr<FUICommandInfo> CopyNotifies;
+	
+	TSharedPtr<FUICommandInfo> CutNotifies;
 
 	TSharedPtr<FUICommandInfo> PasteNotifies;
 
@@ -230,6 +232,8 @@ public:
 
 	virtual float GetSequenceLength() const override;
 
+	void CutSelectedNodesToClipboard();
+	
 	void CopySelectedNodesToClipboard() const;
 	void OnPasteNodes(SAnimNotifyTrack* RequestTrack, float ClickTime, ENotifyPasteMode::Type PasteMode, ENotifyPasteMultipleMode::Type MultiplePasteType);
 
