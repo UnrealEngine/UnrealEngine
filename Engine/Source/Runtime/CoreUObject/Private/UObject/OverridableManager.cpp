@@ -297,11 +297,6 @@ void FOverridableManager::PostOverrideProperty(UObject& Object, const FPropertyV
 void FOverridableManager::NotifyPropertyChange(const EPropertyNotificationType Notification, UObject& Object, FPropertyVisitorPath::Iterator PropertyIterator, const EPropertyChangeType::Type ChangeType)
 {
 #if WITH_EDITORONLY_DATA
-	if (UE::IsClassOfInstanceDataObjectClass(Object.GetClass()))
-	{
-		// IDOs share override keys with their associated instances so override events are handled by the instance
-		return;
-	}
 	if (FOverriddenPropertySet* ThisObjectOverriddenProperties = OverriddenObjectAnnotations.Find(Object))
 	{
 		ThisObjectOverriddenProperties->NotifyPropertyChange(Notification, PropertyIterator, ChangeType, &Object);

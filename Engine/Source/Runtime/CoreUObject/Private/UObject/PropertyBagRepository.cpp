@@ -504,6 +504,12 @@ public:
 				PropertyChain.SetActiveMemberPropertyNode(ResolvedChainNode->GetValue());
 			}
 		}
+
+		// For add changes, SourceField probably has one more array index that needs to be added. Add that here
+		if (int32 AddChangeIndex = SourceEvent.GetArrayIndex(SourceField.GetName()); AddChangeIndex != INDEX_NONE)
+		{
+			ResolvedArrayIndices[SourceEvent.ObjectIteratorIndex].Add(ResolvedField.GetName(), AddChangeIndex);
+		}
 		
 		// make sure the Property and MemberProperty members were remapped as well
 		check(SourceEvent.Property != Property);
