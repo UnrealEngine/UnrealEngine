@@ -10,6 +10,8 @@ struct PHYSICSCONTROL_API FPhysicsControlObjectVersion
 		// Before any version changes were made
 		BeforeCustomVersionWasAdded,
 
+		IncludeDriveInJoint,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
