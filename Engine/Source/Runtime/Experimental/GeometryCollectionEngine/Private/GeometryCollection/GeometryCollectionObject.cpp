@@ -240,6 +240,14 @@ void FGeometryCollectionSizeSpecificData::PostSerialize(const FArchive& Ar)
 }
 #endif
 
+const FTransform3f& FGeometryCollectionProxyMeshData::GetMeshTransform(int32 MeshIndex) const
+{
+	if (MeshTransforms.IsValidIndex(MeshIndex))
+	{
+		return MeshTransforms[MeshIndex];
+	}
+	return FTransform3f::Identity;
+}
 
 
 void FillSharedSimulationSizeSpecificData(FSharedSimulationSizeSpecificData& ToData, const FGeometryCollectionSizeSpecificData& FromData)

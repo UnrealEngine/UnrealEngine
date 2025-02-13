@@ -165,15 +165,18 @@ void UNavModifierComponent::CalculateBounds() const
     			{
     				Bounds += GeometryCollection->Bounds.GetBox();
 
-    				for (const TObjectPtr<UStaticMesh>& ProxyMesh : RestCollection->RootProxyData.ProxyMeshes)
+					const FGeometryCollectionProxyMeshData& ProxyMeshData = RestCollection->RootProxyData;
+					for (int32 MeshIdx = 0; MeshIdx < ProxyMeshData.ProxyMeshes.Num(); ++MeshIdx)
     				{
+						const TObjectPtr<UStaticMesh>& ProxyMesh = ProxyMeshData.ProxyMeshes[MeshIdx];
     					if (ProxyMesh != nullptr)
     					{
     						const UBodySetup* Body = ProxyMesh->GetBodySetup();
     						if (Body)
     						{
     							const FTransform& ParentTM = PrimComp->GetComponentTransform();
-    							PopulateComponentBounds(ParentTM, *Body);	
+								const FTransform LocalMeshTransform(ProxyMeshData.GetMeshTransform(MeshIdx));
+    							PopulateComponentBounds(LocalMeshTransform* ParentTM, *Body);
     						}
     					}
     				}

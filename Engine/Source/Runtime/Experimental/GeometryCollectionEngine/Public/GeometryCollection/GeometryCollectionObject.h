@@ -326,15 +326,24 @@ struct TStructOpsTypeTraits<FGeometryCollectionSizeSpecificData> : public TStruc
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
 
-
-
 USTRUCT(BlueprintType)
 struct FGeometryCollectionProxyMeshData
 {
 	GENERATED_BODY()
 
+	/** References to meshes to be used as proxies for rendering when the geometry collection is not broken yet */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering", meta = (AllowedClasses = "/Script/Engine.StaticMesh"))
 	TArray<TObjectPtr<UStaticMesh>> ProxyMeshes;
+
+	/** 
+	* Transform of the mesh relative to the geometry collection it belongs to 
+	* if an entry is missing or if the arary is empty , those transforms are assume to be identity
+	* making any proxy mesh done before 5.6 be fully backward compatible
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering")
+	TArray<FTransform3f> MeshTransforms;
+
+	GEOMETRYCOLLECTIONENGINE_API const FTransform3f& GetMeshTransform(int32 MeshIndex) const;
 };
 
 USTRUCT()
