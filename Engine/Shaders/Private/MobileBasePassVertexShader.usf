@@ -64,6 +64,8 @@ void Main(
 	
 	WorldPosition.xyz += WorldPositionOffset;
 
+	ApplyMaterialFirstPersonTransform(VertexParameters, WorldPosition.xyz);
+
 	float4 RasterizedWorldPosition = VertexFactoryGetRasterizedWorldPosition(Input, VFIntermediates, WorldPosition);
 	Output.Position = INVARIANT(mul(RasterizedWorldPosition, ResolvedView.TranslatedWorldToClip));
 	Output.BasePassInterpolants.PixelPosition = WorldPosition;

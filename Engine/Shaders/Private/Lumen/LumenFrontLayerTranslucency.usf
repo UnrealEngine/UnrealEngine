@@ -44,6 +44,7 @@ void MainVS(
 	ISOLATE
 	{
 		WorldPosition.xyz += GetMaterialWorldPositionOffset(VertexParameters);
+		ApplyMaterialFirstPersonTransform(VertexParameters, WorldPosition.xyz);
 		float4 RasterizedWorldPosition = VertexFactoryGetRasterizedWorldPosition(Input, VFIntermediates, WorldPosition);
 		ClipSpacePosition = INVARIANT(mul(RasterizedWorldPosition, ResolvedView.TranslatedWorldToClip));
 		Output.Position = INVARIANT(ClipSpacePosition);

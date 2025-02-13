@@ -53,6 +53,7 @@ void Main(
 	// This is only necessary for shaders used in passes that have depth testing enabled.
 	{
 		WorldPos.xyz += GetMaterialWorldPositionOffset(VertexParameters);
+		ApplyMaterialFirstPersonTransform(VertexParameters, WorldPos.xyz);
 	}
 
 	{

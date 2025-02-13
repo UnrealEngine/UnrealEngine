@@ -3795,7 +3795,11 @@ half GetMaterialMaskedOpacity(FPixelMaterialInputs PixelMaterialInputs)
 
 bool IsFirstPerson_FromFlags(uint Flags)
 {
+#if SUPPORT_FIRST_PERSON_RENDERING
 	return (Flags & PRIMITIVE_SCENE_DATA_FLAG_IS_FIRST_PERSON) != 0;
+#else
+	return false;
+#endif
 }
 
 bool IsFirstPerson(FMaterialVertexParameters Parameters)
@@ -3810,23 +3814,29 @@ bool IsFirstPerson(FMaterialPixelParameters Parameters)
 
 float3 TransformToFirstPerson(float3 TranslatedWorldPosition, float FirstPersonInterpolationAlpha)
 {
+#if SUPPORT_FIRST_PERSON_RENDERING
 	const float3 FirstPersonPosition = mul(TranslatedWorldPosition, (float3x3)ResolvedView.FirstPersonTransform);
 	const float3 InterpolatedPosition = lerp(TranslatedWorldPosition, FirstPersonPosition, FirstPersonInterpolationAlpha);
 	return InterpolatedPosition;
+#else
+	return TranslatedWorldPosition;
+#endif
 }
 
 float3 TransformToPreviousFirstPerson(float3 TranslatedWorldPosition, float FirstPersonInterpolationAlpha)
 {
+#if SUPPORT_FIRST_PERSON_RENDERING
 	const float3 FirstPersonPosition = mul(TranslatedWorldPosition, (float3x3)ResolvedView.PrevFirstPersonTransform);
 	const float3 InterpolatedPosition = lerp(TranslatedWorldPosition, FirstPersonPosition, FirstPersonInterpolationAlpha);
 	return InterpolatedPosition;
+#else
+	return TranslatedWorldPosition;
+#endif
 }
-
-#if SUPPORT_FIRST_PERSON_RENDERING
 
 float GetMaterialFirstPersonInterpolationAlpha(FMaterialVertexParameters Parameters)
 {
-#if HAVE_GetFirstPersonOutput0
+#if SUPPORT_FIRST_PERSON_RENDERING && HAVE_GetFirstPersonOutput0
 	return saturate(GetFirstPersonOutput0(Parameters));
 #else
 	return 1.0f;
@@ -3835,14 +3845,38 @@ float GetMaterialFirstPersonInterpolationAlpha(FMaterialVertexParameters Paramet
 
 float GetMaterialPreviousFirstPersonInterpolationAlpha(FMaterialVertexParameters Parameters)
 {
-#if HAVE_GetFirstPersonOutput0Prev
+#if SUPPORT_FIRST_PERSON_RENDERING && HAVE_GetFirstPersonOutput0Prev
 	return saturate(GetFirstPersonOutput0Prev(Parameters));
 #else
 	return 1.0f;
 #endif
 }
 
-#endif // SUPPORT_FIRST_PERSON_RENDERING
+void ApplyMaterialFirstPersonTransform(FMaterialVertexParameters Parameters, inout float3 WorldPositionWithWPO)
+{
+#if SUPPORT_FIRST_PERSON_RENDERING
+	BRANCH
+	if (IsFirstPerson(Parameters))
+	{
+		const float LerpAlpha = GetMaterialFirstPersonInterpolationAlpha(Parameters);
+		const float3 FirstPersonPosition = TransformToFirstPerson(WorldPositionWithWPO, LerpAlpha);
+		WorldPositionWithWPO = FirstPersonPosition;
+	}
+#endif
+}
+
+void ApplyMaterialPreviousFirstPersonTransform(FMaterialVertexParameters Parameters, inout float3 PreviousWorldPositionWithWPO)
+{
+#if SUPPORT_FIRST_PERSON_RENDERING
+	BRANCH
+	if (IsFirstPerson(Parameters))
+	{
+		const float LerpAlpha = GetMaterialPreviousFirstPersonInterpolationAlpha(Parameters);
+		const float3 PreviousFirstPersonPosition = TransformToPreviousFirstPerson(PreviousWorldPositionWithWPO, LerpAlpha);
+		PreviousWorldPositionWithWPO = PreviousFirstPersonPosition;
+	}
+#endif
+}
 
 bool ShouldEnableWorldPositionOffset(FMaterialVertexParameters Parameters)
 {
@@ -3881,22 +3915,12 @@ SHADER_POP_WARNINGS_STATE
 
 float3 GetMaterialWorldPositionOffset(FMaterialVertexParameters Parameters)
 {
-	float3 WPO = float3(0, 0, 0);
 	BRANCH
 	if (ShouldEnableWorldPositionOffset(Parameters))
 	{
-		WPO = ClampWorldPositionOffset(Parameters, GetMaterialWorldPositionOffsetRaw(Parameters));
+		return ClampWorldPositionOffset(Parameters, GetMaterialWorldPositionOffsetRaw(Parameters));
 	}
-#if SUPPORT_FIRST_PERSON_RENDERING
-	BRANCH
-	if (IsFirstPerson(Parameters))
-	{
-		const float LerpAlpha = GetMaterialFirstPersonInterpolationAlpha(Parameters);
-		const float3 FirstPersonPosition = TransformToFirstPerson(Parameters.WorldPosition + WPO, LerpAlpha);
-		WPO = FirstPersonPosition - Parameters.WorldPosition;
-	}
-#endif // SUPPORT_FIRST_PERSON_RENDERING
-	return WPO;
+	return float3(0, 0, 0);
 }
 
 float3 GetMaterialPreviousWorldPositionOffsetRaw(FMaterialVertexParameters Parameters)
@@ -3909,22 +3933,12 @@ SHADER_POP_WARNINGS_STATE
 
 float3 GetMaterialPreviousWorldPositionOffset(FMaterialVertexParameters Parameters)
 {
-	float3 WPO = float3(0, 0, 0);
 	BRANCH
 	if (ShouldEnableWorldPositionOffset(Parameters))
 	{
-		WPO = ClampWorldPositionOffset(Parameters, GetMaterialPreviousWorldPositionOffsetRaw(Parameters));
+		return ClampWorldPositionOffset(Parameters, GetMaterialPreviousWorldPositionOffsetRaw(Parameters));
 	}
-#if SUPPORT_FIRST_PERSON_RENDERING
-	BRANCH
-	if (IsFirstPerson(Parameters))
-	{
-		const float LerpAlpha = GetMaterialPreviousFirstPersonInterpolationAlpha(Parameters);
-		const float3 FirstPersonPosition = TransformToPreviousFirstPerson(Parameters.WorldPosition + WPO, LerpAlpha);
-		WPO = FirstPersonPosition - Parameters.WorldPosition;
-	}
-#endif // SUPPORT_FIRST_PERSON_RENDERING
-	return WPO;
+	return float3(0, 0, 0);
 }
 
 // .rgb:SubsurfaceColor, .a:SSProfileId in 0..1 range

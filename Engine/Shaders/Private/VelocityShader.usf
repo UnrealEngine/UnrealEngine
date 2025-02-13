@@ -65,6 +65,7 @@ void MainVertexShader(
 	// This is only necessary for shaders used in passes that have depth testing enabled.
 	{
 		TranslatedWorldPosition.xyz += GetMaterialWorldPositionOffset(VertexParameters);
+		ApplyMaterialFirstPersonTransform(VertexParameters, TranslatedWorldPosition.xyz);
 	}
 
 	Output.Interps.FactoryInterpolants = VertexFactoryGetInterpolants( Input, VFIntermediates, VertexParameters );
@@ -72,6 +73,7 @@ void MainVertexShader(
 	float4 PrevTranslatedWorldPosition = VertexFactoryGetPreviousWorldPosition( Input, VFIntermediates );	
 	VertexParameters = GetMaterialVertexParameters(Input, VFIntermediates, PrevTranslatedWorldPosition.xyz, TangentToLocal, true);
 	PrevTranslatedWorldPosition.xyz += GetMaterialPreviousWorldPositionOffset(VertexParameters);
+	ApplyMaterialPreviousFirstPersonTransform(VertexParameters, PrevTranslatedWorldPosition.xyz);
 	
 	{
 		// compute the old screen pos with the old world position and the old camera matrix

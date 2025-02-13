@@ -51,6 +51,7 @@ void Main(
 	// This is only necessary for shaders used in passes that have depth testing enabled.
 	{
 		WorldPosition.xyz += GetMaterialWorldPositionOffset(VertexParameters);
+		ApplyMaterialFirstPersonTransform(VertexParameters, WorldPosition.xyz);
 	}
 	
 	Output.Position = mul(WorldPosition, ResolvedView.TranslatedWorldToClip);
