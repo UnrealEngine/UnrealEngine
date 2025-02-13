@@ -36,3 +36,5 @@ TSharedRef<IPropertyTypeCustomization> FMetaHumanSmoothingPreProcessorCustomizat
 {
 	return MakeShareable(new FMetaHumanSmoothingPreProcessorCustomization);
 }
+
+#undef LOCTEXT_NAMESPACE
