@@ -52,10 +52,13 @@ public class UbaAgentTarget : TargetRules
 
 		var BinariesFolder = Path.Combine("Binaries", Target.Platform.ToString(), "UnrealBuildAccelerator");
 
+		string BinaryName = null;
+
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
 			string BinaryExt = Rules.bShouldCompileAsDLL ? ".dll" : ".exe";
-			Rules.OutputFile = Path.Combine(BinariesFolder, Target.Architectures.SingleArchitecture.bIsX64 ? "x64" : "arm64", $"{Rules.LaunchModuleName}{BinaryExt}");
+			BinaryName = $"{Rules.LaunchModuleName}{BinaryExt}";
+			Rules.OutputFile = Path.Combine(BinariesFolder, Target.Architectures.SingleArchitecture.bIsX64 ? "x64" : "arm64", BinaryName);
 
 			Rules.GlobalDefinitions.AddRange(new string[] {
 				"UBA_DETOURS_LIBRARY=L\"UbaDetours.dll\"",
@@ -72,7 +75,8 @@ public class UbaAgentTarget : TargetRules
 		{
 			string BinaryPrefix = Rules.bShouldCompileAsDLL ? "lib" : string.Empty;
 			string BinaryExt = Rules.bShouldCompileAsDLL ? ".so" : string.Empty;
-			Rules.OutputFile = Path.Combine(BinariesFolder, $"{BinaryPrefix}{Rules.LaunchModuleName}{BinaryExt}");
+			BinaryName = $"{BinaryPrefix}{Rules.LaunchModuleName}{BinaryExt}";
+			Rules.OutputFile = Path.Combine(BinariesFolder, BinaryName);
 
 			Rules.GlobalDefinitions.AddRange(new string[] {
 				"UBA_DETOURS_LIBRARY=\"libUbaDetours.so\"",
@@ -97,7 +101,8 @@ public class UbaAgentTarget : TargetRules
 			}
 			string BinaryPrefix = Rules.bShouldCompileAsDLL ? "lib" : string.Empty;
 			string BinaryExt = Rules.bShouldCompileAsDLL ? ".dylib" : string.Empty;
-			Rules.OutputFile = Path.Combine(BinariesFolder, $"{BinaryPrefix}{Rules.LaunchModuleName}{BinaryExt}");
+			BinaryName = $"{BinaryPrefix}{Rules.LaunchModuleName}{BinaryExt}";
+			Rules.OutputFile = Path.Combine(BinariesFolder, BinaryName);
 			Rules.GlobalDefinitions.AddRange(new string[] {
 				"UBA_DETOURS_LIBRARY=\"libUbaDetours.dylib\"",
 				"UBA_AGENT_EXECUTABLE=\"UbaAgent\"",
@@ -107,6 +112,8 @@ public class UbaAgentTarget : TargetRules
 		{
 			Rules.GlobalDefinitions.Add("PLATFORM_MAC=0");
 		}
+
+		Rules.GlobalDefinitions.Add($"UBA_BINARY=\"{BinaryName}\"");
 
 		int useMiMalloc = 0;
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) || (!Rules.bShouldCompileAsDLL && Target.Platform.IsInGroup(UnrealPlatformGroup.Linux)))

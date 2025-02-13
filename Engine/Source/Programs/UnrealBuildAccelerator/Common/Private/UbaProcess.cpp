@@ -300,7 +300,9 @@ namespace uba
 
 				ImageInfo imageInfo;
 				bool machineIsArm = IsArmBinary;
-				if (!GetImageInfo(imageInfo, m_session.m_logger, m_realApplication.c_str(), true))
+				if (exitCode == 1398)
+					err.Appendf(TC("UbaDetours.dll has a different version than " UBA_BINARY));
+				else if (!GetImageInfo(imageInfo, m_session.m_logger, m_realApplication.c_str(), true))
 					err.Appendf(TC("Failed to load %s"), m_realApplication.c_str());
 				else if (!imageInfo.is64Bit)
 					err.Append(TC("Doesn't seem to be a 64-bit executable"));
@@ -311,7 +313,8 @@ namespace uba
 				else if (!machineIsArm && imageInfo.isArm64)
 					err.Appendf(TC("Machine is x64 and image is arm64"));
 
-				err.Appendf(TC(" (GetExitCodeProcess returned 0x%x (%s Size: %llu, CasKey: %s)"), exitCode, m_realApplication.c_str(), imageInfo.fileSize, CasKeyString(imageInfo.key).str);
+				if (exitCode != 1398)
+					err.Appendf(TC(" (GetExitCodeProcess returned 0x%x (%s Size: %llu, CasKey: %s)"), exitCode, m_realApplication.c_str(), imageInfo.fileSize, CasKeyString(imageInfo.key).str);
 			}
 
 			if (err.IsEmpty())

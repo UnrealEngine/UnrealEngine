@@ -154,7 +154,7 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD dwReason, LPVOID reserved)
 		if (!payload)
 			TerminateCurrentProcess(1342);
 		if (payload->version != ProcessMessageVersion)
-			TerminateCurrentProcess(1354);
+			TerminateCurrentProcess(1398);
 
 		PreInit(*payload);
 
