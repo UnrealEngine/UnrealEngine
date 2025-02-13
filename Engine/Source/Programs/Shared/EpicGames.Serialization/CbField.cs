@@ -1884,6 +1884,7 @@ namespace EpicGames.Serialization
 					}
 					break;
 				case CbFieldType.Uuid:
+				case CbFieldType.ObjectId:
 					if (field.HasName())
 					{
 						writer.WriteString(field.Name.Span, field.AsUuid().ToString());
