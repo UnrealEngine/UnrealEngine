@@ -7,12 +7,18 @@
 #include "NiagaraGraph.h"
 #include "NiagaraScriptSource.h"
 #include "ScopedTransaction.h"
+#include "Logging/StructuredLog.h"
 #include "ViewModels/NiagaraScriptViewModel.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraScriptParameterHierarchyEditor"
 
 void UNiagaraHierarchyScriptParameter::Initialize(const UNiagaraScriptVariable& InParameterScriptVariable)
 {
+	if(InParameterScriptVariable.Metadata.GetVariableGuid().IsValid() == false)
+	{
+		UE_LOGFMT(LogNiagaraEditor, Warning, "Invalid hierarchy script parameter initialization. No valid guid found. This hierarchy element will be deleted on next refresh.");
+	}
+	
 	SetIdentity(FHierarchyElementIdentity({InParameterScriptVariable.Metadata.GetVariableGuid()}, {}));
 }
 

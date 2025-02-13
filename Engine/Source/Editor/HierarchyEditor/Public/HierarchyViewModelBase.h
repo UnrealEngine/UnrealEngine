@@ -319,6 +319,7 @@ public:
 	void RemoveSectionByIdentity(FHierarchyElementIdentity SectionIdentity);
 	
 	virtual bool Modify(bool bAlwaysMarkDirty = true) override;
+	virtual void Serialize(FStructuredArchive::FRecord Record) override;
 
 	virtual void EmptyAllData();
 protected:

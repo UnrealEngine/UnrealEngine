@@ -17,6 +17,7 @@
 #include "ScopedTransaction.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "ToolMenus.h"
+#include "Logging/StructuredLog.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "HierarchyEditor"
@@ -142,6 +143,22 @@ void UHierarchyElement::PostLoad()
 		SetIdentity(FHierarchyElementIdentity({Guid_DEPRECATED}, {}));
 	}
 
+	bool bAnyChildNullptr = false;		
+	for(auto It = Children.CreateIterator(); It; ++It)
+	{
+		if(*It == nullptr)
+		{
+			bAnyChildNullptr = true;
+			It.RemoveCurrent();
+		}
+	}
+
+	if(bAnyChildNullptr)
+	{
+		UPackage* Package = GetPackage();
+		UE_LOG(LogHierarchyEditor, Warning, TEXT("HierarchyElement %s found nullptr child in asset %s. Removed all nullptr children. This is indicative of something wrong. Check if the hierarchy is still correct and fix it, if necessary."), *ToString(), *GetNameSafe(Package))	
+	}
+	
 	Super::PostLoad();
 }
 
@@ -250,6 +267,25 @@ void UHierarchyRoot::EmptyAllData()
 {
 	Children.Empty();
 	Sections.Empty();
+}
+
+void UHierarchyRoot::Serialize(FStructuredArchive::FRecord Record)
+{
+	// If the root isn't transient, neither should any of its hierarchy elements be.
+	// This is expected to happen as the source elements are transient by default.
+	// When source hierarchy elements are put into the hierarchy we have to make sure to remove the flag after
+	if(Record.GetArchiveState().IsSaving() && this->HasAnyFlags(RF_Transient) == false)
+	{
+		TArray<UHierarchyElement*> AllElements;
+		GetChildrenOfType(AllElements, true);
+
+		for(UHierarchyElement* Element : AllElements)
+		{
+			Element->ClearFlags(RF_Transient);
+		}
+	}
+	
+	Super::Serialize(Record);
 }
 
 bool FHierarchyCategoryViewModel::IsTopCategoryActive() const
@@ -752,6 +788,7 @@ void FHierarchyElementViewModel::RefreshChildrenData()
 	{
 		if(Child->RepresentsExternalData() && Child->DoesExternalDataStillExist(HierarchyViewModel->GetRefreshContext()) == false)
 		{
+			UE_LOGFMT(LogHierarchyEditor, Verbose, "Hierarchy Element {ElementName} no longer has valid external data. Deleting.", Child->ToString());
 			Child->Delete();
 		}
 	}
