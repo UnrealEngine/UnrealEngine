@@ -8,6 +8,7 @@
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/Skeleton.h"
+#include "AutoRTFM/AutoRTFM.h"
 #include "BoneControllers/AnimNode_RigidBody.h"
 #include "ClothConfig.h"
 #include "ClothingAsset.h"
@@ -333,7 +334,11 @@ void UCustomizableInstancePrivate::PrepareForUpdate(const TSharedRef<FUpdateCont
 
 UCustomizableInstancePrivate::UCustomizableInstancePrivate()
 {
-	AssetAsyncLoadCompletionEvent.Trigger(); // MakeCompletedEvent does not exist. Trigger the placeholder event.
+	UE_AUTORTFM_ONCOMMIT(this)
+	{
+		// MakeCompletedEvent does not exist. Trigger the placeholder event outside of transactional work.
+		AssetAsyncLoadCompletionEvent.Trigger();
+	};
 }
 
 
