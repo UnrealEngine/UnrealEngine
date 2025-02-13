@@ -17203,10 +17203,11 @@ private:
     {
         CExprIdentifierUnresolved& Identifier = *ElementAnalysis.IdentifierAst;
 
-        RequireUnqualifiedIdentifier(Identifier);
-
         // Create the type alias
         TSRef<CTypeAlias> TypeAlias = _Context._Scope->CreateTypeAlias(Identifier._Symbol);
+
+        // Process the type alias's qualifier.
+        ProcessQualifier(_Context._Scope, TypeAlias.Get(), Identifier.Qualifier(), &DefinitionAst, ExprCtx);
 
         TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
         _Context._EnclosingDefinitions.Add(TypeAlias.Get());
