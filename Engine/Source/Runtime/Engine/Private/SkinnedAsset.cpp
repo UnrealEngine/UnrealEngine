@@ -175,7 +175,7 @@ void USkinnedAsset::PostLoad()
 	}
 }
 
-FPSOPrecacheVertexFactoryDataPerMaterialIndexList USkinnedAsset::GetVertexFactoryTypesPerMaterialIndex(
+void USkinnedAsset::GetVertexFactoryTypesPerMaterialIndex(FPSOPrecacheVertexFactoryDataPerMaterialIndexList& OutList,
 	USkinnedMeshComponent* SkinnedMeshComponent, int32 MinLODIndex, bool bCPUSkin, ERHIFeatureLevel::Type FeatureLevel)
 {
 	FSkeletalMeshRenderData* SkelMeshRenderData = GetResourceForRendering();
@@ -218,7 +218,7 @@ FPSOPrecacheVertexFactoryDataPerMaterialIndexList USkinnedAsset::GetVertexFactor
 					FVertexDeclarationElementList VertexElements;
 					bool bOverrideColorVertexBuffer = false;
 					FLocalVertexFactory::FDataType Data;
-					LODRenderData.StaticVertexBuffers.InitComponentVF(nullptr /*VertexFactory*/, 0, bOverrideColorVertexBuffer, Data);
+					LODRenderData.StaticVertexBuffers.InitCompVF(nullptr /*VertexFactory*/, 0, bOverrideColorVertexBuffer, Data);
 					FLocalVertexFactory::GetVertexElements(GMaxRHIFeatureLevel, EVertexInputStreamType::Default, bSupportsManualVertexFetch, Data, VertexElements);
 					VFsPerMaterial->VertexFactoryDataList.AddUnique(FPSOPrecacheVertexFactoryData(CPUSkinVFType, VertexElements));
 				}

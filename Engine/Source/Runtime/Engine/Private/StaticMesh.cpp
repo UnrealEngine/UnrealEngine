@@ -1130,7 +1130,7 @@ static inline void InitOrUpdateResource(FRHICommandListBase& RHICmdList, FRender
 	}
 }
 
-void FStaticMeshVertexBuffers::InitComponentVF(FLocalVertexFactory* VertexFactory, int32 LightMapCoordinateIndex, bool bOverrideColorVertexBuffer, FLocalVertexFactory::FDataType& OutData) const
+void FStaticMeshVertexBuffers::InitCompVF(FLocalVertexFactory* VertexFactory, int32 LightMapCoordinateIndex, bool bOverrideColorVertexBuffer, FLocalVertexFactory::FDataType& OutData) const
 {
 	PositionVertexBuffer.BindPositionVertexBuffer(VertexFactory, OutData);
 	StaticMeshVertexBuffer.BindTangentVertexBuffer(VertexFactory, OutData);
