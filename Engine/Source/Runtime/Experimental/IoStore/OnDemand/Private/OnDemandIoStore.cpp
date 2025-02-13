@@ -1449,9 +1449,7 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(FOnDemandInternalIns
 	FMultiEndpointHttpClientConfig HttpConfig;
 	HttpConfig.MaxConnectionCount = 8;
 	HttpConfig.MaxRetryCount = 2;
-#if !NO_LOGGING
-	HttpConfig.LogCategoryName = LogIoStoreOnDemand.GetCategoryName();
-#endif // !NO_LOGGING
+	HttpConfig.LogCategory = &LogIoStoreOnDemand;
 
 	TUniquePtr<FMultiEndpointHttpClient> HttpClient = FMultiEndpointHttpClient::Create(MoveTemp(HttpConfig));
 	if (HttpClient.IsValid() == false)

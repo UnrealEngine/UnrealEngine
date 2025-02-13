@@ -414,8 +414,7 @@ FMultiEndpointHttpClient::FConnection* FMultiEndpointHttpClient::FindConnection(
 void FMultiEndpointHttpClient::Log(const FRequest& Request) const
 {
 #if !NO_LOGGING
-	auto ShouldLogCategory = [](FName Name)->bool {return !Name.IsNone();}; // For LogCategoryName to resolve to a FName if UE_LOG_LAZY_CATEGORY_NAMES if defined and enabled
-	if (!ShouldLogCategory(Config.LogCategoryName))
+	if (Config.LogCategory == nullptr || Config.LogCategory->IsSuppressed(ELogVerbosity::VeryVerbose))
 	{
 		return;
 	}
@@ -423,7 +422,7 @@ void FMultiEndpointHttpClient::Log(const FRequest& Request) const
 	const uint64 DurationMs = (uint64)FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Request.StartTime);
 	const uint64 Size = Request.Body.GetSize() >> 10;
 
-	FMsg::Logf(__FILE__, __LINE__, Config.LogCategoryName, Config.LogVerbosity,
+	FMsg::Logf(__FILE__, __LINE__, Config.LogCategory->GetCategoryName(), ELogVerbosity::VeryVerbose,
 		TEXT("http-%3u: %5" UINT64_FMT "ms %5" UINT64_FMT "KiB %s (Attempt %d/%d)"),
 		Request.StatusCode,
 		DurationMs,

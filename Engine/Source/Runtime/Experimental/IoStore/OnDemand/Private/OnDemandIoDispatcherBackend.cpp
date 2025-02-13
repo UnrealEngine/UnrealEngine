@@ -1666,11 +1666,7 @@ uint32 FOnDemandIoBackend::Run()
 			.TimeoutMs = GIasHttpFailTimeOutMs,
 			.bEnableThreadSafetyChecks = true,
 			.bAllowChunkedTransfer = GIasHttpAllowChunkedXfer,
-
-#if !NO_LOGGING
-			.LogCategoryName = LogIas.GetCategoryName(),
-			.LogVerbosity = ELogVerbosity::VeryVerbose
-#endif // !NO_LOGGING
+			.LogCategory = &LogIas
 		});
 	check(HttpClient.IsValid());
 

@@ -13,6 +13,15 @@
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 
+// When NO_LOGGING is enabled, then log categories will change type to 'FNoLoggingCategory' which does
+// not inherit from 'FLogCategoryBase' so in order to keep code compiling we need to be able to switch
+// types as well.
+#if !NO_LOGGING
+	#define UE_LOG_CATEGORY_TYPE FLogCategoryBase
+#else
+	#define UE_LOG_CATEGORY_TYPE FNoLoggingCategory
+#endif //!NO_LOGGING
+
 namespace UE::IoStore
 {
 
@@ -28,19 +37,15 @@ enum class EHttpRedirects
 
 struct FMultiEndpointHttpClientConfig
 {
-	int32				MaxConnectionCount = 4;
-	int32				ReceiveBufferSize = -1;
-	uint32				MaxRetryCount = 0;
-	int32				TimeoutMs = 0;
-	EHttpRedirects		Redirects = EHttpRedirects::Follow;
-	bool				bEnableThreadSafetyChecks = false;
-	bool				bAllowChunkedTransfer = true;
-
-#if !NO_LOGGING
-	/** When not set (the default) this will disable logging, it is up to the system creating the client to assign a LogCategory */
-	FLogCategoryName	LogCategoryName;
-	ELogVerbosity::Type	LogVerbosity = ELogVerbosity::Log;
-#endif //!NO_LOGGING
+	int32						MaxConnectionCount = 4;
+	int32						ReceiveBufferSize = -1;
+	uint32						MaxRetryCount = 0;
+	int32						TimeoutMs = 0;
+	EHttpRedirects				Redirects = EHttpRedirects::Follow;
+	bool						bEnableThreadSafetyChecks = false;
+	bool						bAllowChunkedTransfer = true;
+	/** Logging will be disabled if this is set to a nullptr, it is up to the calling system to assign a LogCategory */
+	const UE_LOG_CATEGORY_TYPE*	LogCategory = nullptr;
 };
 
 struct FMultiEndpointHttpClientResponse
@@ -129,3 +134,5 @@ private:
 };
 
 } // namespace UE::IoStore
+
+#undef UE_LOG_CATEGORY_TYPE
