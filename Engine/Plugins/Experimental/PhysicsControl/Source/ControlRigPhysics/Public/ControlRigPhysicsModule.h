@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HAL/IConsoleManager.h"
 #include "Modules/ModuleManager.h"
 
 #if UE_BUILD_SHIPPING || UE_BUILD_TEST
@@ -19,3 +20,5 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 };
+
+extern CONTROLRIGPHYSICS_API TAutoConsoleVariable<bool> CVarControlRigPhysicsAutomaticallySetSolver;

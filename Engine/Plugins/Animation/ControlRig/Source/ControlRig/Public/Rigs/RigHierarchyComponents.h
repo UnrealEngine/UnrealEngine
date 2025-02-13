@@ -6,7 +6,11 @@
 #include "RigHierarchyDefines.h"
 #include "Textures/SlateIcon.h"
 #include "Styling/SlateColor.h"
+#include "Serialization/CustomVersion.h"
 #include "RigHierarchyComponents.generated.h"
+
+class URigHierarchy;
+class URigHierarchyController;
 
 #define DECLARE_RIG_COMPONENT_METHODS(ComponentType) \
 virtual UScriptStruct* GetScriptStruct() const override { return ComponentType::StaticStruct(); } \
@@ -46,6 +50,7 @@ private:
 
 	const UScriptStruct* ComponentStruct = nullptr;
 	TArray<uint8> Data;
+	FCustomVersionContainer Versions;
 
 	friend struct FRigBaseComponent;
 };
@@ -90,6 +95,9 @@ public:
 	// if you want to determine if a component can be added as a top level component
 	// you need to pass the URigHierarchy::GetTopLevelComponentElementKey() as InElementKey
 	virtual bool CanBeAddedTo(const FRigElementKey& InElementKey, const URigHierarchy* InHierarchy, FString* OutFailureReason = nullptr) const { return true; }
+
+	// allows the component to react to it being spawned
+	virtual void OnAddedToHierarchy(URigHierarchy* InHierarchy, URigHierarchyController* InController) {}
 
 	// return the icon to use for this component in the UI
 	virtual const FSlateIcon& GetIconForUI() const;

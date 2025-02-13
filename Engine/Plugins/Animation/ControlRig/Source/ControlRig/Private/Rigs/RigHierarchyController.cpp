@@ -992,6 +992,9 @@ FRigComponentKey URigHierarchyController::AddComponent(UScriptStruct* InComponen
 	Hierarchy->IncrementTopologyVersion();
 	Notify(ERigHierarchyNotification::ComponentAdded, NewComponent);
 
+	// allow the component to react to it being spawned
+	NewComponent->OnAddedToHierarchy(Hierarchy, this);
+
 #if WITH_EDITOR
 	TransactionPtr.Reset();
 

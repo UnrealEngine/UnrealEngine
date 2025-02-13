@@ -816,7 +816,28 @@ public:
 	{
 		return CastChecked<T>(GetComponent(InIndex));
 	}
-	
+
+	/**
+	 * Returns all components of a given type
+	 * @param InComponentStruct The component type to look up
+	 * @return All components of type InComponentStruct
+	 */
+	TArray<const FRigBaseComponent*> GetComponents(const UScriptStruct* InComponentStruct) const;
+
+	/**
+	 * Returns all components of the template type
+	 * @return All components of the template type
+	 */
+	template<typename T>
+	TArray<const T*> GetComponents() const
+	{
+		TArray<const FRigBaseComponent*> Components = GetComponents(T::StaticStruct());
+		TArray<const T*> Result;
+		Result.SetNumZeroed(Components.Num());
+		FMemory::Memcpy(Result.GetData(), Components.GetData(), Components.GetTypeSize() * Components.Num());
+		return Result;
+	}
+
 	/**
 	 * Returns a component for a given top level name
 	 * @param InName The name of the component to retrieve.
@@ -895,6 +916,29 @@ public:
     T* GetTopLevelComponentChecked(int32 InTopLevelComponentIndex)
 	{
 		return CastChecked<T>(GetTopLevelComponent(InTopLevelComponentIndex));
+	}
+
+	/**
+	 * Returns the count of all components
+	 * @return The count of all components
+	 */
+	int32 NumComponents() const;
+
+	/**
+	 * Returns the count of all components of a given type
+	 * @param InComponentStruct The component type to look up
+	 * @return The count of all components of type InComponentStruct
+	 */
+	int32 NumComponents(const UScriptStruct* InComponentStruct) const;
+
+	/**
+	 * Returns the count of all components of the template type
+	 * @return The count of all components of the template type
+	 */
+	template<typename T>
+	int32 NumComponents() const
+	{
+		return NumComponents(T::StaticStruct());
 	}
 
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)

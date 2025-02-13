@@ -60,5 +60,7 @@ public:
 	virtual void Load(FArchive& Ar) override;
 
 	virtual bool CanBeAddedTo(const FRigElementKey& InElementKey, const URigHierarchy* InHierarchy, FString* OutFailureReason) const override;
+
+	virtual void OnAddedToHierarchy(URigHierarchy* InHierarchy, URigHierarchyController* InController) override;
 };
 

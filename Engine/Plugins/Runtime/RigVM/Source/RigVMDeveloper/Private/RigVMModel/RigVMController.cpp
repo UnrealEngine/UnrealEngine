@@ -4371,7 +4371,7 @@ TArray<FName> URigVMController::ImportNodesFromText(const FString& InText, bool 
 		}
 	}
 
-	FRigVMUnitNodeCreatedContext::FScope UnitNodeCreatedScope(UnitNodeCreatedContext, ERigVMNodeCreatedReason::Paste);
+	FRigVMUnitNodeCreatedContext::FScope UnitNodeCreatedScope(UnitNodeCreatedContext, ERigVMNodeCreatedReason::Paste, GetClientHost());
 	for (URigVMNode* CreatedNode : Factory.CreatedNodes)
 	{
 		URigVMGraph* Graph = CreatedNode->GetTypedOuter<URigVMGraph>();

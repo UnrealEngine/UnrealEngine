@@ -8,10 +8,83 @@
 #include "Rigs/RigHierarchyController.h"
 #include "Units/RigUnitContext.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
+#include "ControlRigPhysicsModule.h"
 
 #include "ControlRig.h"
+#if WITH_EDITOR
+#include "RigVMModel/RigVMController.h"
+#include "ControlRigBlueprint.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigPhysicsExecution)
+
+//======================================================================================================================
+#if WITH_EDITOR
+void FRigUnit_PhysicsBaseMutable::OnUnitNodeCreated(FRigVMUnitNodeCreatedContext& InContext) const
+{
+	FRigUnitMutable::OnUnitNodeCreated(InContext);
+	
+	if(!CVarControlRigPhysicsAutomaticallySetSolver.GetValueOnAnyThread())
+	{
+		return;
+	}
+
+	// if the user has dropped the node manually
+	if(InContext.GetReason() != ERigVMNodeCreatedReason::NodeSpawner)
+	{
+		return;
+	}
+
+	const UControlRigBlueprint* Blueprint = Cast<UControlRigBlueprint>(InContext.GetHost());
+	if(Blueprint == nullptr)
+	{
+		return;
+	}
+
+	const URigHierarchy* Hierarchy = Blueprint->GetHierarchy();
+	if(Hierarchy == nullptr)
+	{
+		return;
+	}
+
+	URigVMController* Controller = InContext.GetController();
+	if(Controller == nullptr)
+	{
+		return;
+	}
+
+	const URigVMGraph* Graph = Controller->GetGraph();
+	if(Graph == nullptr)
+	{
+		return;
+	}
+
+	const URigVMNode* MyNode = Graph->FindNodeByName(InContext.GetNodeName());
+	if(MyNode == nullptr)
+	{
+		return;
+	}
+
+	const URigVMPin* SolverKeyPin = MyNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_AddPhysicsSolver, PhysicsSolverComponentKey));
+	if(SolverKeyPin == nullptr)
+	{
+		return;
+	}
+
+	if(SolverKeyPin->GetDirection() != ERigVMPinDirection::Input)
+	{
+		return;
+	}
+	
+	TArray<const FRigPhysicsSolverComponent*> SolverComponents = Hierarchy->GetComponents<FRigPhysicsSolverComponent>();
+	if(!SolverComponents.IsEmpty())
+	{
+		FString ContentAsString;
+		FRigComponentKey::StaticStruct()->ExportText(ContentAsString, &SolverComponents[0]->GetKey(), nullptr, nullptr, PPF_ExternalEditor, nullptr);
+		Controller->SetPinDefaultValue(SolverKeyPin->GetPinPath(), ContentAsString);
+	}
+}
+#endif
 
 //======================================================================================================================
 FRigUnit_AddPhysicsSolver_Execute()
@@ -341,4 +414,3 @@ FRigUnit_HierarchySetPhysicsBodyUpdateKinematicFromSimulation_Execute()
 		}
 	}
 }
-

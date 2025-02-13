@@ -29,5 +29,16 @@ public class ControlRigPhysics : ModuleRules
 				"RigVM"
 			}
 		);
+		
+		if (Target.bBuildEditor == true)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"RigVMDeveloper",
+					"ControlRigDeveloper",
+				}
+			);
+		}
 	}
 }

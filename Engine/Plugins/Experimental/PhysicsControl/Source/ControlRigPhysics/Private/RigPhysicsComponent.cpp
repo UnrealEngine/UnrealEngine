@@ -2,6 +2,10 @@
 
 #include "RigPhysicsComponent.h"
 #include "PhysicsControlObjectVersion.h"
+#include "RigPhysicsSolverComponent.h"
+#include "Rigs/RigHierarchy.h"
+#include "Rigs/RigHierarchyController.h"
+#include "ControlRigPhysicsModule.h"
 
 //======================================================================================================================
 void FRigPhysicsComponent::Save(FArchive& Ar)
@@ -45,4 +49,26 @@ bool FRigPhysicsComponent::CanBeAddedTo(const FRigElementKey& InElementKey, cons
 		return false;
 	}
 	return true;
+}
+
+//======================================================================================================================
+void FRigPhysicsComponent::OnAddedToHierarchy(URigHierarchy* InHierarchy, URigHierarchyController* InController)
+{
+	if(!CVarControlRigPhysicsAutomaticallySetSolver.GetValueOnAnyThread())
+	{
+		return;
+	}
+	
+	// add a solver if there isn't any
+	TArray<const FRigPhysicsSolverComponent*> SolverComponents = InHierarchy->GetComponents<FRigPhysicsSolverComponent>();
+	if(SolverComponents.IsEmpty())
+	{
+		BodySolverSettings.PhysicsSolverComponentKey = InController->AddTopLevelComponent(FRigPhysicsSolverComponent::StaticStruct(), NAME_None);
+	}
+	else
+	{
+		BodySolverSettings.PhysicsSolverComponentKey = SolverComponents[0]->GetKey();
+	}
+	// let the system know we changed something
+	InHierarchy->Notify(ERigHierarchyNotification::ComponentContentChanged, this);
 }

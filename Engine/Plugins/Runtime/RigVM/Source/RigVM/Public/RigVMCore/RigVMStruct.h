@@ -36,6 +36,7 @@ DECLARE_DELEGATE_RetVal_TwoParams(bool, FRigVMBindPinToExternalVariableDelegate,
 
 struct FRigVMStruct;
 class URigVMController;
+class IRigVMClientHost;
 
 /** Context as of why the node was created */
 enum class ERigVMNodeCreatedReason : uint8
@@ -57,21 +58,33 @@ public:
 	struct FScope
 	{
 	public:
-		FScope(FRigVMUnitNodeCreatedContext& InContext, ERigVMNodeCreatedReason InReason)
+		FScope(FRigVMUnitNodeCreatedContext& InContext, ERigVMNodeCreatedReason InReason, IRigVMClientHost* InHost)
 			: Context(InContext)
 			, PreviousReason(InContext.GetReason())
+#if WITH_EDITOR
+			, PreviousHost(InContext.GetHost())
+#endif
 		{
 			Context.Reason = InReason;
+#if WITH_EDITOR
+			Context.Host = InHost;
+#endif
 		}
 
 		~FScope()
 		{
 			Context.Reason = PreviousReason;
+#if WITH_EDITOR
+			Context.Host = PreviousHost;
+#endif
 		}
 
 	private:
 		FRigVMUnitNodeCreatedContext& Context;
 		ERigVMNodeCreatedReason PreviousReason;
+#if WITH_EDITOR
+		IRigVMClientHost* PreviousHost = nullptr;
+#endif
 	};
 
 	/** Returns true if this context is valid to use */
@@ -82,6 +95,7 @@ public:
 
 #if WITH_EDITOR
 	URigVMController* GetController() const { return Controller; }
+	IRigVMClientHost* GetHost() const { return Host; }
 #endif
 
 	/** Get the name of this node */
@@ -149,7 +163,8 @@ public:
 private:
 
 #if WITH_EDITOR
-	URigVMController* Controller;
+	URigVMController* Controller = nullptr;
+	IRigVMClientHost* Host = nullptr;
 #endif
 	FName NodeName = NAME_None;
 	ERigVMNodeCreatedReason Reason = ERigVMNodeCreatedReason::Unknown;

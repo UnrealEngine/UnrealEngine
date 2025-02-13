@@ -1648,6 +1648,22 @@ FRigBaseComponent* URigHierarchy::FindComponent(const FRigComponentKey& InKey)
 	return nullptr;
 }
 
+TArray<const FRigBaseComponent*> URigHierarchy::GetComponents(const UScriptStruct* InComponentStruct) const
+{
+	check(InComponentStruct);
+	check(InComponentStruct->IsChildOf(FRigBaseComponent::StaticStruct()));
+	
+	TArray<const FRigBaseComponent*> Result;
+	for(const FInstancedStruct& ComponentInstancedStruct : ElementComponents)
+	{
+		if(ComponentInstancedStruct.GetScriptStruct() == InComponentStruct)
+		{
+			Result.Add(reinterpret_cast<const FRigBaseComponent*>(ComponentInstancedStruct.GetMemory()));
+		}
+	}
+	return Result;
+}
+
 const FRigBaseComponent* URigHierarchy::FindTopLevelComponent(const FName& InName) const
 {
 	return FindComponent(FRigComponentKey(GetTopLevelComponentElementKey(), InName));
@@ -1723,6 +1739,25 @@ FRigBaseComponent* URigHierarchy::GetComponent(int32 InIndex)
 		}
 	}
 	return nullptr;
+}
+
+int32 URigHierarchy::NumComponents() const
+{
+	return Algo::CountIf(ElementComponents, [](const FInstancedStruct& InComponentInstancedStruct)
+	{
+		return InComponentInstancedStruct.IsValid();
+	});
+}
+
+int32 URigHierarchy::NumComponents(const UScriptStruct* InComponentStruct) const
+{
+	check(InComponentStruct);
+	check(InComponentStruct->IsChildOf(FRigBaseComponent::StaticStruct()));
+
+	return Algo::CountIf(ElementComponents, [InComponentStruct](const FInstancedStruct& InComponentInstancedStruct)
+	{
+		return InComponentInstancedStruct.GetScriptStruct() == InComponentStruct;
+	});
 }
 
 int32 URigHierarchy::NumComponents(FRigElementKey InElement) const

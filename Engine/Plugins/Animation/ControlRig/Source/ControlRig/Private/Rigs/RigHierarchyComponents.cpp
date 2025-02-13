@@ -7,6 +7,8 @@
 #include "UObject/UObjectIterator.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "UObject/AnimObjectVersion.h"
+#include "ControlRigObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigHierarchyComponents)
 
@@ -80,6 +82,9 @@ TArray<UScriptStruct*> FRigBaseComponent::GetAllComponentScriptStructs(bool bSor
 
 bool FRigBaseComponent::Serialize(FArchive& Ar)
 {
+	Ar.UsingCustomVersion(FAnimObjectVersion::GUID);
+	Ar.UsingCustomVersion(FControlRigObjectVersion::GUID);
+
 	if(Ar.IsLoading())
 	{
 		Load(Ar);
@@ -108,6 +113,7 @@ FRigComponentState FRigBaseComponent::GetState() const
 	State.ComponentStruct = GetScriptStruct();
 	FMemoryWriter Writer(State.Data);
 	const_cast<FRigBaseComponent*>(this)->Save(Writer);
+	State.Versions = Writer.GetCustomVersions();
 	return State;
 }
 
@@ -116,6 +122,7 @@ bool FRigBaseComponent::SetState(const FRigComponentState& InState)
 	if(InState.IsValid() && InState.GetComponentStruct() == GetScriptStruct())
 	{
 		FMemoryReader Reader(InState.Data);
+		Reader.SetCustomVersions(InState.Versions);
 		Load(Reader);
 		return true;
 	}
