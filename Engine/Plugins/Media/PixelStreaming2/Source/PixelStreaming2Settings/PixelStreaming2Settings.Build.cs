@@ -16,6 +16,7 @@ namespace UnrealBuildTool.Rules
 				"DeveloperSettings",
 				"Engine",
 				"EngineSettings",
+				"PixelStreaming2Core"
 			});
 
 			PublicDependencyModuleNames.AddRange(new string[]

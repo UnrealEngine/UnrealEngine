@@ -5,7 +5,6 @@
 #include "CoreTypes.h"
 #include "Features/IModularFeature.h"
 #include "IPixelStreaming2AudioSink.h"
-#include "IPixelStreaming2InputHandler.h"
 #include "IPixelStreaming2VideoProducer.h"
 #include "IPixelStreaming2VideoSink.h"
 #include "Templates/SharedPointer.h"
@@ -22,7 +21,7 @@ namespace UE::PixelStreaming2
  * This class manages the core operations of streaming, such as setting the framerate, handling video input,
  * and interacting with the signalling server. It also allows for control over connected players and sending data to them.
  */
-class PIXELSTREAMING2_API IPixelStreaming2Streamer
+class PIXELSTREAMING2CORE_API IPixelStreaming2Streamer
 {
 public:
 	virtual ~IPixelStreaming2Streamer() = default;
@@ -213,7 +212,7 @@ public:
 	 * @brief Get the streamer's input handler
 	 * @return The streamer's input handler
 	 */
-	virtual TWeakPtr<IPixelStreaming2InputHandler> GetInputHandler() = 0;
+	virtual TWeakPtr<class IPixelStreaming2InputHandler> GetInputHandler() = 0;
 
 	/**
 	 * @brief Get the audio sink associated with a specific peer/player.
@@ -272,7 +271,7 @@ public:
  * The IPixelStreaming2StreamerFactory interface provides functionality for creating custom streamers based on an identifier.
  *
  */
-class PIXELSTREAMING2_API IPixelStreaming2StreamerFactory : public IModularFeature
+class PIXELSTREAMING2CORE_API IPixelStreaming2StreamerFactory : public IModularFeature
 {
 public:
 	IPixelStreaming2StreamerFactory();

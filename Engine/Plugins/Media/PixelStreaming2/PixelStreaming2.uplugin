@@ -16,6 +16,13 @@
 	"Installed": false,
 	"Modules": [
 		{
+			"Name": "PixelStreaming2Core",
+			"Type": "Runtime",
+			"LoadingPhase": "PreDefault",
+			"PlatformAllowList": [ "Win64", "Linux", "Mac" ],
+			"TargetDenyList": [ ]
+		},
+		{
 			"Name": "PixelStreaming2",
 			"Type": "Runtime",
 			"LoadingPhase": "PreDefault",

@@ -2,6 +2,7 @@
 
 #include "PixelStreaming2PluginSettings.h"
 
+#include "IPixelStreaming2Streamer.h"
 #include "Logging.h"
 #include "Misc/CommandLine.h"
 #include "UObject/ReflectedTypeAccessors.h"
@@ -56,6 +57,34 @@ namespace
 		{
 			UE_LOGFMT(LogPixelStreaming2Settings, Warning, "Selected codec doesn't support the {0} scalability mode! Resetting scalability mode to {1}", ScalabilityMode, ScalabilityModeCVar->GetDefaultValue());
 			ScalabilityModeCVar->Set(*ScalabilityModeCVar->GetDefaultValue(), ECVF_SetByConsole);
+		}
+	}
+
+	static void VerifyCVarDefaultStreamerType(IConsoleVariable* CVar)
+	{
+		TArray<FString> AvailableFactoryTypes = IPixelStreaming2StreamerFactory::GetAvailableFactoryTypes();
+		FString SpecifiedFactory = CVar->GetString();
+
+		if(AvailableFactoryTypes.Num() == 0)
+		{
+			// This code path executes when the cvar is initially set and no factories have been registered
+			return;
+		}
+
+		bool bValid = false;
+		for(const FString& AvailableFactory : AvailableFactoryTypes)
+		{
+			if(SpecifiedFactory == AvailableFactory)
+			{
+				bValid =  true;
+				break;
+			}
+		}
+
+		if(!bValid)
+		{
+			UE_LOGFMT(LogPixelStreaming2Settings, Warning, "\"{0}\" isn't a registered streamer type. Valid types: [{1}]. Restoring to \"{2}\"", SpecifiedFactory, FString::Join(AvailableFactoryTypes, TEXT(",")), CVar->GetDefaultValue());
+			CVar->SetWithCurrentPriority(*CVar->GetDefaultValue());
 		}
 	}
 
@@ -274,6 +303,7 @@ TAutoConsoleVariable<FString> UPixelStreaming2PluginSettings::CVarDefaultStreame
 	TEXT("PixelStreaming2.DefaultStreamerType"),
 	TEXT("DefaultRtc"),
 	TEXT("Default Streamer Type to be used when not specified elsewhere."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Var) { VerifyCVarDefaultStreamerType(Var); }),
 	ECVF_Default);
 
 TAutoConsoleVariable<FString> UPixelStreaming2PluginSettings::CVarConnectionURL(
@@ -1372,4 +1402,9 @@ TArray<FString> UPixelStreaming2PluginSettings::GetWebRTCCodecPreferencesOptions
 	}
 
 	return PossibleCodecs.Array();
+}
+
+TArray<FString> UPixelStreaming2PluginSettings::GetDefaultStreamerTypeOptions() const
+{
+	return IPixelStreaming2StreamerFactory::GetAvailableFactoryTypes();
 }

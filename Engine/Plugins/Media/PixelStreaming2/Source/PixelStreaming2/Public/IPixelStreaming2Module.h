@@ -8,6 +8,7 @@
 #include "Templates/RefCounting.h"
 #include "Templates/SharedPointer.h"
 #include "IPixelStreaming2AudioProducer.h"
+#include "IPixelStreaming2InputHandler.h"
 #include "IPixelStreaming2Streamer.h"
 #include "IPixelStreaming2VideoProducer.h"
 

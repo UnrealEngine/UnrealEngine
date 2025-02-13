@@ -22,6 +22,7 @@ namespace UnrealBuildTool.Rules
                 "MediaUtils",
                 "PixelCapture",
                 "PixelStreaming2Input",
+                "PixelStreaming2Core",
                 "RHI",
                 "Renderer",
                 "RenderCore",

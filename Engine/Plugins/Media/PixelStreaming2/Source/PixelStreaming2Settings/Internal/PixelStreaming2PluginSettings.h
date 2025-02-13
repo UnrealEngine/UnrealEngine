@@ -140,7 +140,8 @@ public:
 	static TAutoConsoleVariable<FString> CVarDefaultStreamerType;
 	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
 		DisplayName = "Default Streamer Type",
-		ToolTip = "Default Streamer Type to be used when not specified elsewhere. This value should match a type registered by an IPixelStreaming2StreamerFactory"
+		ToolTip = "Default Streamer Type to be used when not specified elsewhere. This value should match a type registered by an IPixelStreaming2StreamerFactory",
+		GetOptions = "GetDefaultStreamerTypeOptions"
 		))
 	FString DefaultStreamerType = TEXT("DefaultRtc");
 
@@ -626,4 +627,7 @@ private:
 
 	UFUNCTION()
 	TArray<FString> GetWebRTCCodecPreferencesOptions() const;
+
+	UFUNCTION()
+	TArray<FString> GetDefaultStreamerTypeOptions() const;
 };

@@ -33,7 +33,8 @@ namespace UnrealBuildTool.Rules
 				"ApplicationCore",
 				"PixelStreaming2Input",
 				"AVCodecsCore",
-				"PixelStreaming2"
+				"PixelStreaming2",
+				"PixelStreaming2Core"
 			});
 
 			if (Target.bBuildEditor)

@@ -22,7 +22,7 @@ class UPixelStreaming2AudioProducer : public UInterface
  *
  * Note: Any audio you push in with `PushAudio` will be mixed with other audio producers before being streamed
  */
-class PIXELSTREAMING2_API IPixelStreaming2AudioProducer
+class PIXELSTREAMING2CORE_API IPixelStreaming2AudioProducer
 {
 	GENERATED_BODY()
 

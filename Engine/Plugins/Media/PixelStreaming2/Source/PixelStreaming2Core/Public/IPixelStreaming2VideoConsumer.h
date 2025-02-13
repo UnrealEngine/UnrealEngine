@@ -18,7 +18,7 @@ class UPixelStreaming2VideoConsumer : public UInterface
  * An "Video Consumer" is an object that is responsible for outputting the video received from a peer. For example, by
  * rendering to a render target.
  */
-class PIXELSTREAMING2_API IPixelStreaming2VideoConsumer
+class PIXELSTREAMING2CORE_API IPixelStreaming2VideoConsumer
 {
 	GENERATED_BODY()
 
