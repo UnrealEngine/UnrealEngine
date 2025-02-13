@@ -52,6 +52,15 @@ public class PropertyEditor : ModuleRules
 			}
         );
 
+		if (Target.WithAutomationTests)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[] {
+					"CQTest",
+				}
+			);
+		}
+
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[] {
                 "AssetRegistry",
