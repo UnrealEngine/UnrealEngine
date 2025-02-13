@@ -157,7 +157,7 @@ static FAutoConsoleVariable CVarAutoRTFMRetryTransactions(
 	TEXT("Enables the AutoRTFM sanitizer-like mode where we can force an abort-and-retry on transactions (useful to test abort codepaths work as intended)"),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
 	{
-		AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState Value = static_cast<AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState>(Variable->GetInt());
+		const AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState Value = static_cast<AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState>(Variable->GetInt());
 		AutoRTFM::ForTheRuntime::SetRetryTransaction(Value);
 	}),
 	ECVF_Default
@@ -169,7 +169,7 @@ static FAutoConsoleVariable CVarAutoRTFMMemoryValidationLevel(
 	TEXT("Detects potential memory corruption due to writes made both by a transaction and open-code"),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
 	{
-		int Value = Variable->GetInt();
+		const int Value = Variable->GetInt();
 		AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(static_cast<AutoRTFM::EMemoryValidationLevel>(Value));
 	}),
 	ECVF_Default
@@ -181,8 +181,8 @@ static FAutoConsoleVariable CVarAutoRTFMMemoryValidationThrottlingEnabled(
 	TEXT("Automatically skips memory validation on opens if validation is taking an excessive amount of time"),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
 	{
-		bool Value = Variable->GetBool();
-		AutoRTFM::ForTheRuntime::SetMemoryValidationThrottlingEnabled(Value);
+		const bool bValue = Variable->GetBool();
+		AutoRTFM::ForTheRuntime::SetMemoryValidationThrottlingEnabled(bValue);
 	}),
 	ECVF_Default
 );
@@ -193,8 +193,20 @@ static FAutoConsoleVariable CVarAutoRTFMMemoryValidationStatisticsEnabled(
 	TEXT("Disable logging of memory validation statistics"),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
 	{
-		bool Value = Variable->GetBool();
-		AutoRTFM::ForTheRuntime::SetMemoryValidationStatisticsEnabled(Value);
+		const bool bValue = Variable->GetBool();
+		AutoRTFM::ForTheRuntime::SetMemoryValidationStatisticsEnabled(bValue);
+	}),
+	ECVF_Default
+);
+
+static FAutoConsoleVariable CVarAutoRTFMEnabledProbability(
+	TEXT("AutoRTFMEnabledProbability"),
+	0.0f,
+	TEXT("A rational percentage from [0..100] of what threshold to `CoinTossDisable` AutoRTFM. 100 means always enable, 0 means always disable"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
+	{
+		const float Value = Variable->GetFloat();
+		AutoRTFM::ForTheRuntime::SetAutoRTFMEnabledProbability(Value);
 	}),
 	ECVF_Default
 );

@@ -7,6 +7,8 @@
 #include "HAL/Platform.h"
 #include "Transaction.h"
 
+#include <random>
+
 #if UE_AUTORTFM
 static_assert(UE_AUTORTFM_ENABLED, "AutoRTFM/API.cpp requires the compiler flag '-fautortfm'");
 #endif
@@ -24,6 +26,8 @@ namespace
 
 	int GAutoRTFMInternalAbortAction = AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash;
 	int GAutoRTFMRetryTransactions = AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry;
+
+	float GAutoRTFMEnabledProbability = 100.0f;
 
 	// Note: GMemoryValidationLevel should never be EMemoryValidationLevel::Default.
 	// EMemoryValidationLevel::Default is a special enumerator that can be used
@@ -163,6 +167,42 @@ namespace AutoRTFM
 #endif
 		}
 
+		void SetAutoRTFMEnabledProbability(float Chance)
+		{
+#if UE_AUTORTFM
+			ASSERT(Chance >= 0.0f && Chance <= 100.0f);
+			GAutoRTFMEnabledProbability = Chance;
+#endif
+		}
+
+		bool CoinTossDisable()
+		{
+#if UE_AUTORTFM
+			if (!IsAutoRTFMRuntimeEnabled())
+			{
+				return false;
+			}
+
+			static std::random_device Device;
+			static std::mt19937 Generator(Device());
+			static std::uniform_real_distribution<float> Distribution(0.0f, 100.0f);
+
+			// A value in the range [0..100), EG. inclusive of 0, exclusive of 100.
+			// So a `GAutoRTFMEnabledProbability` of 100 is always greater than the
+			// potential random range, and `GAutoRTFMEnabledProbability` of 0 is
+			// always less than or equal to the range.
+			const float Random = Distribution(Generator);
+
+			if (GAutoRTFMEnabledProbability <= Random)
+			{
+				// If we have the runtime cvar set to `ForcedEnabled` then it'll ignore this call!
+				return AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::AutoRTFM_ForcedDisabled);
+			}
+#endif
+
+			return false;
+		}
+
 		void SetInternalAbortAction(EAutoRTFMInternalAbortActionState State)
 		{
 			GAutoRTFMInternalAbortAction = State;
@@ -173,7 +213,6 @@ namespace AutoRTFM
 			return static_cast<EAutoRTFMInternalAbortActionState>(GAutoRTFMInternalAbortAction);
 		}
 
-		
 		bool GetEnsureOnInternalAbort()
 		{
 			return GAutoRTFMEnsureOnInternalAbort;
