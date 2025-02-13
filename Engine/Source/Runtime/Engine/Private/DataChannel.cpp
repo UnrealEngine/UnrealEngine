@@ -3759,7 +3759,11 @@ int64 UActorChannel::ReplicateActor()
 	}
 
 	// Possibly downgrade role of actor if this connection doesn't own it
-	FScopedRoleDowngrade ScopedRoleDowngrade( Actor, RepFlags );
+	TUniquePtr<FScopedRoleDowngrade> ScopedRoleDowngrade;
+	if (Connection->Driver->CanDowngradeActorRole(Connection, Actor))
+	{
+		ScopedRoleDowngrade = MakeUnique<FScopedRoleDowngrade>(Actor, RepFlags);
+	}
 
 	RepFlags.bNetSimulated	= (Actor->GetRemoteRole() == ROLE_SimulatedProxy);
 

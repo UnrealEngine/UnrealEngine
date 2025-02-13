@@ -799,7 +799,7 @@ class UNetDriver : public UObject, public FExec
 
 protected:
 
-	ENGINE_API void InternalProcessRemoteFunction(
+	virtual ENGINE_API void InternalProcessRemoteFunction(
 		class AActor* Actor,
 		class UObject* SubObject,
 		class UNetConnection* Connection,
@@ -1471,13 +1471,16 @@ protected:
 
 public:
 
-	/** Enable/disable the execution of received RPC functions. */
+	/** (Generic Replicaton Only) Enable/disable the execution of received RPC functions. */
 	ENGINE_API void EnableExecuteRPCFunctions(bool bEnable);
 	ENGINE_API bool IsExecuteRPCFunctionsEnabled() const;
 
-	/** Treat actors with ROLE_AutonomousProxy as ROLE_SimulatedProxy when replicating state (applies to all client connections). */
+	/** (Generic Replicaton Only) Treat actors with ROLE_AutonomousProxy as ROLE_SimulatedProxy when replicating state (applies to all client connections). */
 	ENGINE_API void ReplicateAutonomousAsSimulated(bool bEnabled);
 	ENGINE_API bool IsReplicatingAutonomousAsSimulated() const;
+
+	/** (Generic Replicaton Only) Return true if an actor's role can be downgraded during replication to a given connection.  */
+	virtual bool CanDowngradeActorRole(UNetConnection* Connection, AActor* Actor) const { return true; };
 
 private:
 

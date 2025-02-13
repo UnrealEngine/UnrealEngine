@@ -82,14 +82,14 @@ public:
 	{
 		SetConnectionState(Parent->GetConnectionState());
 	}
-	virtual void GracefulClose(FNetCloseResult&& CloseReason) override;
-	virtual void HandleClientPlayer(class APlayerController* PC, class UNetConnection* NetConnection) override;
-	virtual void CleanUp() override;
+	ENGINE_API virtual void GracefulClose(FNetCloseResult&& CloseReason) override;
+	ENGINE_API virtual void HandleClientPlayer(class APlayerController* PC, class UNetConnection* NetConnection) override;
+	ENGINE_API virtual void CleanUp() override;
 
 	virtual void InitRemoteConnection(UNetDriver* InDriver, class FSocket* InSocket, const FURL& InURL, const class FInternetAddr& InRemoteAddr, EConnectionState InState, int32 InMaxPacket = 0, int32 InPacketOverhead = 0) override {}
 	virtual void InitLocalConnection(UNetDriver* InDriver, class FSocket* InSocket, const FURL& InURL, EConnectionState InState, int32 InMaxPacket = 0, int32 InPacketOverhead = 0) override {}
 
-	virtual void InitChildConnection(UNetDriver* InDriver, UNetConnection* InParent);
+	ENGINE_API virtual void InitChildConnection(UNetDriver* InDriver, UNetConnection* InParent);
 
 private:
 	void AssignConnectionHandle();

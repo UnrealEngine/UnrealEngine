@@ -4,7 +4,9 @@
 #include "UnrealEngine.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/GameInstance.h"
+#include "Engine/NetworkObjectList.h"
 #include "Engine/World.h"
+#include "GameFramework/GameModeBase.h"
 #include "Misc/CommandLine.h"
 #include "Net/DataChannel.h"
 
@@ -74,6 +76,8 @@ void UProxyListenerNotify::NotifyControlMessage(UNetConnection* ProxyConnection,
 
 	auto ProcessConnectionJoin = [this, ProxyConnection](int32 GameServerConnectionStateIndex, FGameServerConnectionState* GameServerConnectionState, bool bIsPrimaryGameServer)
 	{
+		// If this is the first connection to the game server, instantiate the backend network driver that will manage all
+		// connections from proxy connections to that server.
 		if (GameServerConnectionState->NetDriver == nullptr)
 		{
 			static int32 GameServerDriverIndex = 0;
@@ -86,18 +90,12 @@ void UProxyListenerNotify::NotifyControlMessage(UNetConnection* ProxyConnection,
 
 			UE_LOG(LogNetProxy, Log, TEXT("Created a game server NetDriver (name=%s, port=%d)"), *GameServerConnectionState->NetDriver->GetName(), GameServerConnectionState->Port);
 		}
+		
+		UE_LOG(LogNetProxy, Log, TEXT("Client starting connection handshake on %s:%s"), *ProxyConnection->Driver->GetName(), *ProxyConnection->GetName());
 
-		// Spawn a temporary, placeholder controller and add it to the world.
-		FActorSpawnParameters SpawnInfo;
-		SpawnInfo.ObjectFlags |= RF_Transient;
-		SpawnInfo.bDeferConstruction = true;
-		APlayerController* NewController = ProxyNetDriver->GetWorld()->SpawnActor<APlayerController>(APlayerController::StaticClass(), SpawnInfo);
-		ProxyNetDriver->GetWorld()->AddController(NewController);
-					
 		// Add a player to use on the game server.
 		const FPlatformUserId GameServerClientId = FPlatformUserId::CreateFromInternalId(ProxyNetDriver->GetNextGameServerClientId());
 		ULocalPlayer* NewPlayer = NewObject<ULocalPlayer>(GEngine, ULocalPlayer::StaticClass());
-		NewController->SetPlayer(NewPlayer);
 		ProxyNetDriver->GetWorld()->GetGameInstance()->AddLocalPlayer(NewPlayer, GameServerClientId);
 
 		// The new player will use the same unique identifier as the incoming proxy connection so that it will be propogated up to 
@@ -127,26 +125,14 @@ void UProxyListenerNotify::NotifyControlMessage(UNetConnection* ProxyConnection,
 			GameServerConnectionState->GameServerNotify->SetFirstPlayer(NewPlayer);
 			GameServerConnection = GameServerConnectionState->NetDriver->ServerConnection;
 
-			ProxyNetDriver->PrepareGameServerConnection(GameServerConnection);
-
 			// UNetDriver::Notify will be reset in UPendingNetGame above so it's important that we override
 			// it here again to point to the proxy.
 			GameServerConnectionState->NetDriver->Notify = GameServerConnectionState->GameServerNotify;
 
-			// Use this placeholder controller on the incoming connection to the proxy and the outgoing
-			// connection to the game server.
-			GameServerConnection->PlayerController = NewController;
-			GameServerConnection->OwningActor = NewController;
-					
-			// Register a delegate callback when a new connection is successfully established with the game server
-			// to bind the connection to the game server to the proxy connection using a common player controller.
-			GameServerConnection->GetOnConnectionOpened().AddUObject(ProxyNetDriver, &UProxyNetDriver::ConnectionHandshakeComplete);
-
-			UE_LOG(LogNetProxy, Log, TEXT("Connecting to game server: %s:%s -> %s (controller=%s player=%s"), 
+			UE_LOG(LogNetProxy, Log, TEXT("Connecting to game server: %s:%s -> %s (player=%s)"), 
 				   *ProxyConnection->GetName(),
 				   *ProxyConnection->GetDriver()->GetName(), 
 				   *GameServerConnection->GetDriver()->GetName(),
-				   *NewController->GetName(),
 				   *NewPlayer->GetName());
 		}
 		else
@@ -157,28 +143,26 @@ void UProxyListenerNotify::NotifyControlMessage(UNetConnection* ProxyConnection,
 
 			// ULocalPlayer::SendSplitJoin() can only be called when the parent connection has been successfully opened. If 
 			// the parent connection is not open yet, this player will be queued up and processed when the parent connection
-			// has been opened (see UMultiProxyServer::ConnectionHandshakeComplete()).
+			// has been opened (see UMultiProxyServer::GameServerConnectionHandshakeComplete()).
 			if (GameServerConnectionState->NetDriver->ServerConnection->GetConnectionState() == USOCK_Open)
 			{
 				GameServerConnectionState->PendingSplitJoinRequests.Add(Request);
 				ProxyNetDriver->FlushSplitJoinRequests(GameServerConnectionState);
 
-				UE_LOG(LogNetProxy, Log, TEXT("Connecting (multiplexed) to game server: %s:%s -> %s (controller=%s player=%s"), 
+				UE_LOG(LogNetProxy, Log, TEXT("Connecting (multiplexed) to game server: %s:%s -> %s (player=%s"), 
 					   *ProxyConnection->GetName(),
 					   *ProxyConnection->GetDriver()->GetName(), 
 					   *GameServerConnection->GetDriver()->GetName(),
-					   *NewController->GetName(),
 					   *NewPlayer->GetName());
 			}
 			else
 			{
 				GameServerConnectionState->PendingSplitJoinRequests.Add(Request);
 	
-				UE_LOG(LogNetProxy, Log, TEXT("Queuing up connection (multiplexed) to game server: %s:%s -> %s (controller=%s player=%s"), 
+				UE_LOG(LogNetProxy, Log, TEXT("Queuing up connection (multiplexed) to game server: %s:%s -> %s (player=%s)"), 
 					   *ProxyConnection->GetName(),
-					   *ProxyConnection->GetDriver()->GetName(), 
+					   *ProxyConnection->GetDriver()->GetName(),
 					   *GameServerConnection->GetDriver()->GetName(),
-					   *NewController->GetName(),
 					   *NewPlayer->GetName());
 			}
 		}
@@ -186,6 +170,9 @@ void UProxyListenerNotify::NotifyControlMessage(UNetConnection* ProxyConnection,
 		const int32 NewPlayerIndex = GameServerConnectionState->Players.Num();
 		GameServerConnectionState->Players.Add(NewPlayer);
 		
+		// Associate this proxy connection with the parent game server connection when beginning the handshake because
+		// the child connection hasn't been created yet. Once the handshake is complete, it's expected that this entry will
+		// be updated with the new child connection.
 		FGameServerAndPlayerIndex Key; 
 		Key.GameServerConnection = GameServerConnection;
 		Key.PlayerIndex = NewPlayerIndex;
@@ -193,20 +180,7 @@ void UProxyListenerNotify::NotifyControlMessage(UNetConnection* ProxyConnection,
 
 		if (bIsPrimaryGameServer)
 		{
-			ensure(ProxyNetDriver->ProxyConnectionToPrimaryPlayer.Find(ProxyConnection) == nullptr);
-
-			ProxyConnection->PlayerController = NewController;
-			ProxyConnection->OwningActor = NewController;
-
-			UE_LOG(LogNetProxy, Log, TEXT("Configuring primary game server %s for player (player=%s:%d proxy_connection=%s:%s)"),
-				   *GameServerConnection->GetDriver()->GetName(),
-				   *NewPlayer->GetName(),
-				   NewPlayerIndex,
-				   *ProxyConnection->GetDriver()->GetName(),
-				   *ProxyConnection->GetName());
-
-			ProxyNetDriver->ProxyPlayerToPrimaryGameServer.Add(NewPlayer, GameServerConnectionStateIndex);
-			ProxyNetDriver->ProxyConnectionToPrimaryPlayer.Add(ProxyConnection, NewPlayer);
+			ProxyNetDriver->RegisterPrimaryGameServer(ProxyConnection, NewPlayer, GameServerConnectionStateIndex);
 		}
 	};
 
@@ -217,7 +191,7 @@ void UProxyListenerNotify::NotifyControlMessage(UNetConnection* ProxyConnection,
 
 		for (int32 Index = 0; Index < ProxyNetDriver->GetGameServerConnectionCount(); Index++)
 		{
-			const bool bIsPrimaryGameServer = Index == PrimaryGameServerIndex;
+			const bool bIsPrimaryGameServer = (Index == PrimaryGameServerIndex);
 			ProcessConnectionJoin(PrimaryGameServerIndex, ProxyNetDriver->GetGameServerConnection(Index), bIsPrimaryGameServer);
 		}
 	}
@@ -228,9 +202,36 @@ void UProxyListenerNotify::NotifyControlMessage(UNetConnection* ProxyConnection,
 	}
 }
 
+void UProxyBackendNetConnection::HandleClientPlayer(APlayerController* NewPlayerController, UNetConnection* GameServerConnection)
+{
+	ensure(GameServerConnection == this);
+
+	UProxyBackendNetDriver* BackendNetDriver = Cast<UProxyBackendNetDriver>(Driver);
+	if (ensure(BackendNetDriver))
+	{
+		BackendNetDriver->GetProxyNetDriver()->GameServerConnectionHandshakeComplete(this, NewPlayerController, GameServerConnection);
+	}
+}
+
+void UProxyBackendChildNetConnection::HandleClientPlayer(APlayerController* NewPlayerController, UNetConnection* GameServerConnection)
+{
+	ensure(GameServerConnection != this);
+
+	UProxyBackendNetDriver* BackendNetDriver = Cast<UProxyBackendNetDriver>(Driver);
+	if (ensure(BackendNetDriver))
+	{
+		BackendNetDriver->GetProxyNetDriver()->GameServerConnectionHandshakeComplete(this, NewPlayerController, GameServerConnection);
+	}
+}
+
 void UProxyBackendNetDriver::SetProxyNetDriver(TObjectPtr<UProxyNetDriver> InProxyNetDriver)
 {
 	ProxyNetDriver = InProxyNetDriver;
+}
+
+TObjectPtr<UProxyNetDriver> UProxyBackendNetDriver::GetProxyNetDriver()
+{
+	return ProxyNetDriver;
 }
 
 bool UProxyBackendNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FURL& URL, bool bReuseAddressAndPort, FString& Error)
@@ -239,6 +240,8 @@ bool UProxyBackendNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNoti
 
 	if (bSuccess)
 	{
+		NetConnectionClass = UProxyBackendNetConnection::StaticClass();
+
 		// Don't allow any RPCs received game servers to be executed on the proxy.
 		EnableExecuteRPCFunctions(false);
 	}
@@ -258,19 +261,101 @@ void UProxyBackendNetDriver::ForwardRemoteFunction(UObject* RootObject, UObject*
 	AActor* OwningActor = Cast<AActor>(RootObject);
 	if (!ensure(OwningActor != nullptr))
 	{
+		UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Ignoring %s on %s from game server %s because it has no owner."), *Function->GetName(), *RootObject->GetName(), *GetName());
 		return;
+	}
+
+	// If the owner is a PlayerController it is one that represents a connection to a game server and must be mapped
+	// to a PlayerController for an incoming proxy connection. If no such mapping exists it means that the RPC comes 
+	// from a game server that isn't the primary game server.
+	if (APlayerController* GameServerController = Cast<APlayerController>(OwningActor))
+	{
+		APlayerController* ProxyController = ProxyNetDriver->GetProxyControllerFromPrimaryGameServerController(GameServerController);
+		if (ProxyController == nullptr)
+		{
+			UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Ignoring %s on %s from game server %s because it's owning game server controller %s cannot map to a proxy controller."), *Function->GetName(), *RootObject->GetName(), *GetName(), *GameServerController->GetName());
+			return;
+		}
+		else
+		{
+			UE_LOG(LogNetProxy, VeryVerbose, TEXT("RPC: Remapping game server controller %s to proxy controller %s when forwarding RPC %s on %s."), *GameServerController->GetName(), *ProxyController->GetName(), *Function->GetName(), *RootObject->GetName());
+		}
+
+		OwningActor = ProxyController;
 	}
 
 	ULocalPlayer* OwningPlayer = Cast<ULocalPlayer>(OwningActor->GetNetOwningPlayerAnyRole());
 	if (OwningPlayer == nullptr)
 	{
+		UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Ignoring %s on %s from game server %s because it's owning actor %s doesn't have an owning player."), *Function->GetName(), *RootObject->GetName(), *GetName(), *OwningActor->GetName());
 		return;
 	}
 
-	int32* GameServerConnectionIndex = ProxyNetDriver->ProxyPlayerToPrimaryGameServer.Find(OwningPlayer);
-	if (GameServerConnectionIndex && *GameServerConnectionIndex < ProxyNetDriver->GameServerConnections.Num())
+	UE_LOG(LogNetProxy, VeryVerbose, TEXT("RPC: Pre-forwarding %s on %s from game server %s to proxy connection."), *Function->GetName(), *OwningActor->GetName(), *GetName());
+
+	// The OwningActor actor will be associated with a connection (the return value of AActor::GetNetConnection()) to the backend game server, but
+	// when UProxyNetDriver::InternalProcessRemoteFunction() is called the owning player will be used to lookup the actual proxy connection to
+	// forward the RPC.
+	ProxyNetDriver->ProcessRemoteFunction(OwningActor, Function, Parms, static_cast<FOutParmRec*>(nullptr), static_cast<FFrame*>(nullptr), SubObject);
+}
+
+bool UProxyBackendNetDriver::ShouldSkipRepNotifies() const
+{
+	return true;
+}
+
+UChildConnection* UProxyBackendNetDriver::CreateChild(UNetConnection* Parent)
+{
+	UChildConnection* Child = NewObject<UProxyBackendChildNetConnection>();
+	Child->InitChildConnection(this, Parent);
+	Parent->Children.Add(Child);
+	return Child;
+}
+
+
+void UProxyBackendNetDriver::InternalProcessRemoteFunction(
+	class AActor* Actor,
+	class UObject* SubObject,
+	class UNetConnection* Connection,
+	class UFunction* Function,
+	void* Parms,
+	FOutParmRec* OutParms,
+	FFrame* Stack,
+	bool bIsServer)
+{
+	AActor* DestinationActor = Actor;
+
+	// The majority of the actors on the proxy are replicated from the game servers so their owners will be game server player
+	// controllers. The exception are proxy player controllers which are spawned by the proxy and will have an owner that is
+	// the proxy player controller. In this case we must forward the RPC to the primary game server player controller.
+	if (ProxyNetDriver->IsProxySpawned(Actor))
 	{
-		ProxyNetDriver->ProcessRemoteFunction(OwningActor, Function, Parms, static_cast<FOutParmRec*>(nullptr), static_cast<FFrame*>(nullptr), SubObject);
+		if (APlayerController* ProxyPlayerController = Cast<APlayerController>(Actor))
+		{
+			if (ULocalPlayer* Player = Cast<ULocalPlayer>(ProxyPlayerController->Player))
+			{
+				if (TObjectPtr<APlayerController>* GameServerPlayerControllerPtr = ProxyNetDriver->ProxyPlayerToPrimaryGameServerPlayerController.Find(Player))
+				{
+					UNetConnection* GameServerConnection = GameServerPlayerControllerPtr->Get()->NetConnection;
+					ensure(GameServerConnection->PlayerController->Player == Player);
+					DestinationActor = GameServerConnection->PlayerController;
+					SubObject = nullptr;
+
+					UE_LOG(LogNetProxy, VeryVerbose, TEXT("RPC: Remapping proxy player controller %s to game server player controller %s when forwarding RPC %s on %s"), 
+						   *ProxyPlayerController->GetName(), *GameServerConnection->PlayerController->GetName(), *Function->GetName(), *DestinationActor->GetName());
+				}
+			}
+		}
+	}
+
+	if (!ProxyNetDriver->IsProxySpawned(DestinationActor))
+	{
+		UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Forwarding %s on %s to game server connection %s"), *Function->GetName(), *DestinationActor->GetName(), *Connection->GetName());
+		Super::InternalProcessRemoteFunction(DestinationActor, SubObject, Connection, Function, Parms, OutParms, Stack, bIsServer);
+	}
+	else
+	{
+		UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Ignoring %s on %s to game server connection %s because it's not owned by a game server."), *Function->GetName(), *DestinationActor->GetName(), *Connection->GetName());
 	}
 }
 
@@ -368,23 +453,27 @@ void UProxyNetDriver::ForwardRemoteFunction(UObject* RootObject, UObject* SubObj
 	// This function is called when the proxy receives an RPC from a game client and will forward the function on
 	// to the owning player's primary game server.
 
+	// If the owner is a PlayerController it will be for a proxy connection. There is no need to map it to the PlayerController
+	// on the game server because UNetDriver::ProcessRemoteFunction() will automatically send the RPC to the server connection
+	// and ignores the value of AActor::GetNetConnection().
 	AActor* OwningActor = Cast<AActor>(RootObject);
 	if (!ensure(OwningActor != nullptr))
 	{
+		UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Ignoring %s on %s from proxy client because it doesn't have an owner."), *Function->GetName(), *RootObject->GetName());
 		return;
 	}
 
 	ULocalPlayer* OwningPlayer = Cast<ULocalPlayer>(OwningActor->GetNetOwningPlayerAnyRole());
 	if (OwningPlayer == nullptr)
 	{
+		UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Ignoring %s on %s from proxy client because it owner %s doesn't have an owning player"), *Function->GetName(), *RootObject->GetName(), *OwningActor->GetName());
 		return;
 	}
 
-	int32* GameServerConnectionIndex = ProxyPlayerToPrimaryGameServer.Find(OwningPlayer);
-	if (GameServerConnectionIndex && *GameServerConnectionIndex < GameServerConnections.Num())
+	if (TObjectPtr<APlayerController>* GamePlayerControllerPtr = ProxyPlayerToPrimaryGameServerPlayerController.Find(OwningPlayer))
 	{
-		FGameServerConnectionState& GameServerConnection = GameServerConnections[*GameServerConnectionIndex];
-		GameServerConnection.NetDriver->ProcessRemoteFunction(OwningActor, Function, Parms, static_cast<FOutParmRec*>(nullptr), static_cast<FFrame*>(nullptr), SubObject);
+		UNetConnection* GameConnection = GamePlayerControllerPtr->Get()->NetConnection;
+		GameConnection->Driver->ProcessRemoteFunction(OwningActor, Function, Parms, static_cast<FOutParmRec*>(nullptr), static_cast<FFrame*>(nullptr), SubObject);
 	}
 }
 
@@ -416,7 +505,9 @@ void UProxyNetDriver::AddNetworkActor(AActor* Actor)
 	// loaded by the proxy and those replicated from the connected game servers. It's assumed that 
 	// the actors replicated from the game servers will not have a role of ROLE_Authority and will
 	// therefore be unaffacted by this code and replicate as normal.
-	if (Actor->GetIsReplicated())
+	//
+	// Actors that are explicitly spawned as part of the proxy functionality are allowed to be replicated.
+	if (Actor->GetIsReplicated() && !IsProxySpawned(Actor))
 	{
 		if (Actor->GetLocalRole() == ROLE_Authority)
 		{
@@ -428,97 +519,251 @@ void UProxyNetDriver::AddNetworkActor(AActor* Actor)
 	Super::AddNetworkActor(Actor);
 }
 
+bool UProxyNetDriver::ShouldCallRemoteFunction(UObject* Object, UFunction* Function, const FReplicationFlags& RepFlags) const
+{
+	return !RepFlags.bIgnoreRPCs;
+}
+
+void UProxyNetDriver::InternalProcessRemoteFunction(
+	class AActor* Actor,
+	class UObject* SubObject,
+	class UNetConnection* Connection,
+	class UFunction* Function,
+	void* Parms,
+	FOutParmRec* OutParms,
+	FFrame* Stack,
+	bool bIsServer)
+{
+	if (ULocalPlayer* Player = Cast<ULocalPlayer>(Actor->GetNetOwningPlayerAnyRole()))
+	{
+		// RPCs from game servers will be routed to proxy connections. Only RPCs from a connections primary game server will
+		// be routed to the game client; other RPCs will be ignored.
+		if (UNetConnection* ProxyConnection = GetProxyConnectionFromPrimaryPlayer(Player))
+		{
+			UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Forwarding %s on %s to proxy connection %s for player %s"), *Function->GetName(), *Actor->GetName(), *ProxyConnection->GetName(), *Player->GetName());
+			Super::InternalProcessRemoteFunction(Actor, SubObject, ProxyConnection, Function, Parms, OutParms, Stack, bIsServer);
+		}
+		else
+		{
+			UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Ignoring %s on %s because player %s isn't a primary player."), *Function->GetName(), *Actor->GetName(), *Player->GetName());
+		}
+	}
+	else
+	{
+		UE_LOG(LogNetProxy, Verbose, TEXT("RPC: Ignoring %s on %s because there is no actor owning player."), *Function->GetName(), *Actor->GetName());
+	}
+}
+
+int32 UProxyNetDriver::ServerReplicateActors(float DeltaSeconds)
+{
+	// The owners are actors in the world are going to be game server player controlers. Since these controllers 
+	// aren't replicated ot the client, and the client has it's own proxy player controller, we need to map an
+	// acor's game server player controller owner to the corresponding proxy player controller during replication.
+	TMap<AActor*, AActor*> OriginalActorOwners;
+	for (const TSharedPtr<FNetworkObjectInfo>& ObjectInfo : GetNetworkObjectList().GetAllObjects())
+	{
+		AActor* Owner = ObjectInfo->Actor->Owner;
+		if (APlayerController* GameServerController = Cast<APlayerController>(Owner))
+		{
+			OriginalActorOwners.Add(ObjectInfo->Actor, GameServerController);
+
+			APlayerController* ProxyController = GetProxyControllerFromPrimaryGameServerController(GameServerController);
+			AActor* Actor = const_cast<TSharedPtr<FNetworkObjectInfo>*>(&ObjectInfo)->Get()->Actor;
+			Actor->Owner = ProxyController;
+		}
+	}
+
+	int32 ActorCount = Super::ServerReplicateActors(DeltaSeconds);
+
+	// Restore actor owners to game server player controllers.
+	for (TPair<AActor*, AActor*>& Pair : OriginalActorOwners)
+	{
+		AActor* OriginalActor = Pair.Key;
+		AActor* OriginalOwner = Pair.Value;
+		if (const TSharedPtr<FNetworkObjectInfo>* ObjectInfo = GetNetworkObjectList().GetAllObjects().Find(OriginalActor))
+		{
+			AActor* Actor = const_cast<TSharedPtr<FNetworkObjectInfo>*>(ObjectInfo)->Get()->Actor;
+			Actor->Owner = OriginalOwner;
+		}
+	}
+
+	return ActorCount;
+}
+
+bool UProxyNetDriver::CanDowngradeActorRole(UNetConnection* ProxyConnection, AActor* Actor) const
+{
+	if (ULocalPlayer* Player = Cast<ULocalPlayer>(Actor->GetNetOwningPlayerAnyRole()))
+	{
+		// If this autonomous actor is owned by a player that is bound to the same proxy connection
+		// as the attached proxy player controller, don't downgrade from ROLE_AutonomousProxy to ROLE_SimulatedProxy.
+		if (Actor->GetRemoteRole() == ROLE_AutonomousProxy)
+		{
+			if (UNetConnection* PlayerProxyConnection = GetProxyConnectionFromPrimaryPlayer(Player))
+			{
+				if (PlayerProxyConnection == ProxyConnection)
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+	}
+
+	return false;
+}
+
 int32 UProxyNetDriver::GetNextGameServerClientId()
 {
 	return NextGameServerClientId++;
 }
 
-ULocalPlayer* UProxyNetDriver::GetPlayer(UNetConnection* GameServerConnection, APlayerController* PlayerController)
+bool UProxyNetDriver::IsProxySpawned(AActor* Actor) const
 {
-	const int32 PlayerIndex = PlayerController->NetPlayerIndex;
-	ULocalPlayer* FoundPlayer = nullptr;
-
-	for (FGameServerConnectionState& GameServerConnectionState : GameServerConnections)
-	{
-		if (GameServerConnectionState.NetDriver == GameServerConnection->GetDriver())
-		{
-			if (ensure(PlayerIndex < GameServerConnectionState.Players.Num()))
-			{
-				FoundPlayer = GameServerConnectionState.Players[PlayerIndex];
-			}
-		}
-	}
-
-	return FoundPlayer;
+	return ProxySpawnedActors.Contains(Actor);
 }
 
-void UProxyNetDriver::PrepareGameServerConnection(UNetConnection* GameServerConnection)
+void UProxyNetDriver::GameServerConnectionHandshakeComplete(UNetConnection* ChildGameServerConnection,
+															APlayerController* GameServerPlayerController,
+															UNetConnection* ParentGameServerConnection)
 {
-	// Register a callback to retrieve the correct local player for this connection based on the player controller.
-	GameServerConnection->SetLocalPlayerFunction([this](
-		UNetConnection* GameServerConnection,
-		APlayerController* PlayerController)
-	{
-		return GetPlayer(GameServerConnection, PlayerController);
-	});
-}
+	ULocalPlayer* NewPlayer = GetPlayerOnGameServer(ParentGameServerConnection, GameServerPlayerController->NetPlayerIndex);
+	ensure(NewPlayer);
 
-void UProxyNetDriver::ConnectionHandshakeComplete(UNetConnection* ChildGameServerConnection,
-												  APlayerController* PlayerController,
-												  UNetConnection* ParentGameServerConnection)
-{
-	const int32 PlayerIndex = PlayerController->NetPlayerIndex;
-	FGameServerAndPlayerIndex Key; 
+	// If a new player controller is spawned on the proxy from a game server it's assumed it will replace any
+	// existing game server player controllers used by connections and players on the proxy. For this reason
+	// always detach an existing game server player controllers from the connection.
+	DetachPlayerController(ChildGameServerConnection->PlayerController);
+	AttachPlayerController(GameServerPlayerController, ChildGameServerConnection, NewPlayer);
+	
+	// The game server player controller is used as a client connection to the game server so must be ROLE_AutonomousProxy.
+	// NOTE: A proxy player controller will still be ROLE_Authority since it's spawned by the proxy.
+	GameServerPlayerController->SetRole(ROLE_AutonomousProxy);
+
+	// The player should only reference a proxy player controller if this game server connection
+	// is the primary game server for the proxy connection (decided later in this function).
+	NewPlayer->PlayerController = nullptr;
+
+	const int32 PlayerIndex = GameServerPlayerController->NetPlayerIndex;
+	FGameServerAndPlayerIndex Key;
 	Key.GameServerConnection = ParentGameServerConnection;
-	Key.PlayerIndex = PlayerIndex;
+ 	Key.PlayerIndex = PlayerIndex;
 
+	UE_LOG(LogNetProxy, VeryVerbose, TEXT("Lookup proxy connection associated with game server connection %s and player index %d (game_server_controller=%s"), 
+		   *ParentGameServerConnection->GetName(), 
+		   PlayerIndex,
+		   *GameServerPlayerController->GetName());
+
+	// Find the proxy connection that established this connection to the game server.
 	TObjectPtr<UNetConnection>* ProxyConnectionPtr = GameToProxyConnection.Find(Key);
-	if (ProxyConnectionPtr)
+	if (ensure(ProxyConnectionPtr))
 	{
 		TObjectPtr<UNetConnection> ProxyConnection = *ProxyConnectionPtr;
-		check(ProxyConnection->Driver == this);
 
-		ULocalPlayer* LocalPlayer = GetPlayer(ParentGameServerConnection, PlayerController);
-		if (ensure(LocalPlayer))
+		bool bBindProxyConnectionToPrimaryGameServer = false;
+
+		if (int32* PlayerPrimaryGameServerIdx = ProxyPlayerToPrimaryGameServer.Find(NewPlayer))
 		{
-			int32* PlayerPrimaryGameServerIdx = ProxyPlayerToPrimaryGameServer.Find(LocalPlayer);
-			if (PlayerPrimaryGameServerIdx && *PlayerPrimaryGameServerIdx < GameServerConnections.Num())
+			if (ensure(*PlayerPrimaryGameServerIdx < GameServerConnections.Num()))
 			{
 				FGameServerConnectionState& PlayerPrimaryGameServer = GameServerConnections[*PlayerPrimaryGameServerIdx];
 				if (PlayerPrimaryGameServer.NetDriver->ServerConnection == ParentGameServerConnection)
 				{
-					UE_LOG(LogNetProxy, Log, TEXT("Binding proxy connection %s:%s to game server connection %s:%s (controller=%s player=%s:%d)"),
-						   *ProxyConnection->GetDriver()->GetName(),
-						   *ProxyConnection->GetName(),
-						   *ChildGameServerConnection->GetDriver()->GetName(),
-						   *ChildGameServerConnection->GetName(),
-						   *PlayerController->GetName(),
-						   *LocalPlayer->GetName(),
-						   PlayerIndex);
-
-					// Called here because this is the first time we have a pointer to the child connection.
-					PrepareGameServerConnection(ChildGameServerConnection);
-
-					// Ensure that the proxy connection always uses the local player associated with this game connection.
-					ProxyConnection->SetLocalPlayerFunction([LocalPlayer](
-						UNetConnection* GameServerConnection,
-						APlayerController* PlayerController)
-					{
-						return LocalPlayer;
-					});
-
-					// Complete the proxy connection handshake using the player controller replicated from the game server.
-					ProxyConnection->HandleClientPlayer(PlayerController, ProxyConnection);
+					bBindProxyConnectionToPrimaryGameServer = true;
 				}
 			}
-			
-			// Remap the proxy connection to the new child connection.
-			FGameServerAndPlayerIndex NewKey; 
-			NewKey.GameServerConnection = ChildGameServerConnection; 
-			NewKey.PlayerIndex = PlayerIndex;
-			GameToProxyConnection.Remove(Key);
-			GameToProxyConnection.Add(NewKey, ProxyConnection);
 		}
+
+		// If the proxy connection has already been bound to a primary game server player controller, and the new player has the 
+		// same player id as the existing player id, then change the primary game server and rebind the two connections.
+		/*else if(ProxyConnection->PlayerController)
+		{
+			if (ULocalPlayer* ExistingPlayer = Cast<ULocalPlayer>(ProxyConnection->PlayerController->Player))
+			{
+				if (ProxyPlayerToPrimaryGameServerPlayerController.Contains(ExistingPlayer))
+				{
+					int32* PreviousPrimaryGameServerIdx = ProxyPlayerToPrimaryGameServer.Find(ExistingPlayer);
+					if (ensure(PreviousPrimaryGameServerIdx))
+					{
+						if (NewPlayer->GetCachedUniqueNetId() == ExistingPlayer->GetCachedUniqueNetId())
+						{
+							int32 NewPrimaryGameServerIdx = GetGameServerWithPlayer(NewPlayer);
+
+							UE_LOG(LogNetProxy, Log, TEXT("Changing primary game server for proxy connection %s:%s from player %s to %s (prev_game_server_idx=%d new_game_server_idx=%d)."),
+								   *ProxyConnection->Driver->GetName(),
+								   *ProxyConnection->GetName(),
+								   *ExistingPlayer->GetName(),
+								   *NewPlayer->GetName(),
+								   *PreviousPrimaryGameServerIdx,
+								   NewPrimaryGameServerIdx);
+					
+							ProxyPlayerToPrimaryGameServerPlayerController.Remove(ExistingPlayer);
+
+							DeregisterPrimaryGameServer(ProxyConnection);
+							RegisterPrimaryGameServer(ProxyConnection, NewPlayer, NewPrimaryGameServerIdx);
+				
+							bBindProxyConnectionToPrimaryGameServer = true;
+						}
+					}
+				}
+			}
+		}*/
+
+		if (bBindProxyConnectionToPrimaryGameServer)
+		{
+			UPlayer* PreviousPlayer = GameServerPlayerController->Player;
+			
+			APlayerController* ProxyPlayerController = SpawnPlayerController();
+
+			if (ProxyPlayerController)
+			{
+				DetachAndDestroyPlayerController(ProxyConnection->PlayerController);
+				AttachPlayerController(ProxyPlayerController, ProxyConnection, NewPlayer);
+
+				// The player always points to the proxy player controller if that player is
+				// considered the primary player for the proxy connection.
+				NewPlayer->PlayerController = ProxyPlayerController;
+
+				ProxyPlayerToPrimaryGameServerPlayerController.Add(NewPlayer, GameServerPlayerController);
+
+				UE_LOG(LogNetProxy, Log, TEXT("Binding proxy connection %s:%s to primary game server connection %s:%s (game_server_controller=%s proxy_controller=%s player=%s:%d)"),
+					   *ProxyConnection->GetDriver()->GetName(),
+					   *ProxyConnection->GetName(),
+					   *ChildGameServerConnection->GetDriver()->GetName(),
+					   *ChildGameServerConnection->GetName(),
+					   *GameServerPlayerController->GetName(),
+					   *ProxyPlayerController->GetName(),
+					   *NewPlayer->GetName(),
+					   PlayerIndex);
+			}
+			else
+			{
+				UE_LOG(LogNetProxy, Error, TEXT("Failed to bind a proxy connection %s:%s to a new primary game server %s:%s."),
+					   *ProxyConnection->GetDriver()->GetName(),
+					   *ProxyConnection->GetName(),
+					   *ChildGameServerConnection->GetDriver()->GetName(),
+					   *ChildGameServerConnection->GetName());
+			}
+		}
+		else
+		{
+			UE_LOG(LogNetProxy, Log, TEXT("Ignoring connection %s:%s to non-primary game server %s:%s (game_server_controller=%s player=%s:%d)"),
+				*ProxyConnection->GetDriver()->GetName(),
+				*ProxyConnection->GetName(),
+				*ChildGameServerConnection->GetDriver()->GetName(),
+				*ChildGameServerConnection->GetName(),
+				*GameServerPlayerController->GetName(),
+				*NewPlayer->GetName(),
+				PlayerIndex);
+		}
+			
+		// Update the mapping of proxy connection to game server connection to use the new child game server connection (if it's 
+		// different from the parent connection).
+		FGameServerAndPlayerIndex NewKey; 
+		NewKey.GameServerConnection = ChildGameServerConnection; 
+		NewKey.PlayerIndex = PlayerIndex;
+		GameToProxyConnection.Remove(Key);
+		GameToProxyConnection.Add(NewKey, ProxyConnection);
 	}
 
 	// If this was a parent connection send any join requests for any pending multiplexed connections.
@@ -568,4 +813,207 @@ void UProxyNetDriver::FlushSplitJoinRequests(FGameServerConnectionState* GameSer
 	}
 
 	GameServerConnectionState->PendingSplitJoinRequests.Reset();
+}
+
+int32 UProxyNetDriver::GetGameServerWithPlayer(ULocalPlayer* Player)
+{
+	for (int32 GameServerIdx = 0; GameServerIdx < GameServerConnections.Num(); GameServerIdx++)
+	{
+		if (GameServerConnections[GameServerIdx].Players.Find(Player) != INDEX_NONE)
+		{
+			return GameServerIdx;
+		}
+	}
+
+	return -1;
+}
+
+void UProxyNetDriver::DeregisterPrimaryGameServer(UNetConnection* ProxyConnection)
+{
+	if (ensure(ProxyConnection->PlayerController))
+	{
+		ULocalPlayer* OldPlayer = Cast<ULocalPlayer>(ProxyConnection->PlayerController->Player);
+		if (OldPlayer)
+		{
+			FUniqueNetIdRepl& PlayerId = ProxyConnection->PlayerId;
+
+			UE_LOG(LogNetProxy, Log, TEXT("Clearing player %s primary game server (proxy_connection=%s:%s)"),
+				   *OldPlayer->GetName(),
+				   *ProxyConnection->GetDriver()->GetName(),
+				   *ProxyConnection->GetName());
+
+			ensure(ProxyPlayerToPrimaryGameServer.Contains(OldPlayer));
+		
+			ProxyPlayerToPrimaryGameServer.Remove(OldPlayer);
+		}
+	}
+}
+
+void UProxyNetDriver::RegisterPrimaryGameServer(UNetConnection* ProxyConnection, class ULocalPlayer* PrimaryPlayer, int32 GameServerConnectionStateIndex)
+{
+	if (ensure(GameServerConnectionStateIndex < GameServerConnections.Num()))
+	{
+		FUniqueNetIdRepl& PlayerId = ProxyConnection->PlayerId;
+
+		UE_LOG(LogNetProxy, Log, TEXT("Configuring primary game server %d for player (player=%s proxy_connection=%s:%s)"),
+			GameServerConnectionStateIndex,
+			*PrimaryPlayer->GetName(),
+			*ProxyConnection->GetDriver()->GetName(),
+			*ProxyConnection->GetName());
+
+		ensure(!ProxyPlayerToPrimaryGameServer.Contains(PrimaryPlayer));
+
+		ProxyPlayerToPrimaryGameServer.Add(PrimaryPlayer, GameServerConnectionStateIndex);
+	}
+}
+
+void UProxyNetDriver::AttachPlayerController(APlayerController* PlayerController, UNetConnection* Connection, ULocalPlayer* Player)
+{
+	// The presumed relationships between connection, player controller and player:
+	//	
+	//	ProxyConnection <-> ProxyPlayerController -> LocalPlayer
+	//	LocalPlayer <- GameServerPlayerController <-> Game Server Connection
+	//
+	// This function doesn't associate the player with a player controller since it differs between
+	// proxy and game server player controllers.
+
+	Connection->SetConnectionState(EConnectionState::USOCK_Open);
+
+	// It's assumed the connection is not associated with a player controller.	
+	ensure(Connection->PlayerController == nullptr);
+	ensure(Connection->OwningActor == nullptr);
+
+	Connection->PlayerController = PlayerController;
+	Connection->OwningActor = PlayerController;
+	
+	PlayerController->NetConnection = Connection;
+	PlayerController->Player = Player;
+	
+	Connection->LastReceiveTime = GetElapsedTime();
+}
+
+void UProxyNetDriver::DetachPlayerController(APlayerController* PlayerController)
+{
+	if (PlayerController)
+	{
+		UPlayer* Player = PlayerController->Player;
+
+		UE_LOG(LogNetProxy, Log, TEXT("Destroying old controller %s on %s attached to player %s."),
+			*PlayerController->GetName(),
+			*this->GetName(),
+			*Player->GetName());
+
+		if (UNetConnection* Connection = PlayerController->NetConnection)
+		{
+			Connection->PlayerController = nullptr;
+			Connection->OwningActor = nullptr;
+		}
+
+		PlayerController->NetConnection = nullptr;
+		PlayerController->Player = nullptr;
+
+		// Only detach the player controller from the player if it's the one referenced by the player.
+		if (Player->PlayerController == PlayerController)
+		{
+			Player->PlayerController = nullptr;
+		}
+	}
+}
+
+void UProxyNetDriver::DetachAndDestroyPlayerController(APlayerController* PlayerController)
+{
+	DetachPlayerController(PlayerController);
+	DestroyPlayerController(PlayerController);
+}
+
+APlayerController* UProxyNetDriver::SpawnPlayerController()
+{
+	AGameModeBase* GameMode = GetWorld()->GetAuthGameMode();
+
+	if (ensure(GameMode))
+	{
+		FActorSpawnParameters SpawnInfo;
+		SpawnInfo.ObjectFlags |= RF_Transient;
+		SpawnInfo.bDeferConstruction = true;
+	
+		APlayerController* PlayerController = GetWorld()->SpawnActor<APlayerController>(GameMode->PlayerControllerClass, SpawnInfo);
+
+		if (PlayerController)
+		{
+			UE_LOG(LogNetProxy, Log, TEXT("Spawning player controller %s of type %s."), *PlayerController->GetName(), *GameMode->PlayerControllerClass->GetName());
+
+			ProxySpawnedActors.Add(PlayerController);
+	
+			GetWorld()->AddController(PlayerController);
+
+			PlayerController->SetRole(ROLE_Authority);
+			PlayerController->SetReplicates(true);
+			PlayerController->SetAutonomousProxy(true); // Sets AActor::RemoteRole.
+			PlayerController->FinishSpawning(FTransform());
+		}
+
+		return PlayerController;
+	}
+
+	return nullptr;
+}
+
+void UProxyNetDriver::DestroyPlayerController(APlayerController* PlayerController)
+{
+	if (PlayerController)
+	{
+		// Only player controllers spawned by the proxy should be destroyed.
+		if (ensure(ProxySpawnedActors.Contains(PlayerController)))
+		{
+			if (ensure(PlayerController->GetLocalRole() == ROLE_Authority))
+			{
+				ProxySpawnedActors.Remove(PlayerController);
+
+				PlayerController->GetWorld()->RemoveController(PlayerController);
+				PlayerController->GetWorld()->DestroyActor(PlayerController);
+			}
+		}
+	}
+}
+
+ULocalPlayer* UProxyNetDriver::GetPlayerOnGameServer(UNetConnection* ParentGameServerConnection, int32 PlayerIndex)
+{
+	ULocalPlayer* FoundPlayer = nullptr;
+
+	for (FGameServerConnectionState& GameServerConnectionState : GameServerConnections)
+	{
+		if (GameServerConnectionState.NetDriver == ParentGameServerConnection->GetDriver())
+		{
+			if (ensure(PlayerIndex < GameServerConnectionState.Players.Num()))
+			{
+				FoundPlayer = GameServerConnectionState.Players[PlayerIndex];
+			}
+		}
+	}
+
+	return FoundPlayer;
+}
+
+UNetConnection* UProxyNetDriver::GetProxyConnectionFromPrimaryPlayer(UPlayer* Player)
+{
+	if (ULocalPlayer* LocalPlayer = Cast<ULocalPlayer>(Player))
+	{
+		if (APlayerController* ProxyPlayerController = LocalPlayer->PlayerController)
+		{
+			return ProxyPlayerController->NetConnection;
+		}
+	}
+
+	return nullptr;
+}
+
+APlayerController* UProxyNetDriver::GetProxyControllerFromPrimaryGameServerController(APlayerController* GameServerController)
+{
+	if (ULocalPlayer* Player = Cast<ULocalPlayer>(GameServerController->Player))
+	{
+		// The player's controller will always point to the proxy player controller.
+		return Player->PlayerController;
+	}
+
+	return nullptr;
 }
