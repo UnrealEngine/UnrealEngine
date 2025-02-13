@@ -29,6 +29,7 @@ void FWorldConditionQueryDefinitionDetails::CustomizeHeader(TSharedRef<IProperty
 			StructPropertyHandle->CreatePropertyNameWidget()
 		]
 		.ValueContent()
+		.MinDesiredWidth(170.f)
 		[
 			EditableConditionsProperty->CreatePropertyValueWidget()
 		];
