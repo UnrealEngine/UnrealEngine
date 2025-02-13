@@ -65,7 +65,7 @@ void ALearningAgentsGymsManager::SpawnGyms()
 				CurrentSpawnCount++;
 			}
 		}
-		TemplateSpawnLocation.X += (GymsSpacing + (MaxBounds.X - MinBounds.X)) * (GridSize);
+		TemplateSpawnLocation.X += (GymsSpacing + (MaxBounds.X - MinBounds.X)) * (GridSize - 1);
 	}
 	
 	if (TObjectPtr<UNavigationSystemV1> NavigationSystem = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
