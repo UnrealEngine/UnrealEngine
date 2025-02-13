@@ -56,11 +56,15 @@ def _http_get(url, dest_dir, progress_cb=None):
     try:
         import certifi
         cafile_path = certifi.where()
+
+        import ssl
+        ssl_context = ssl.SSLContext()
+        ssl_context.load_verify_locations(cafile=cafile_path)
     except ImportError:
-        cafile_path = None
+        ssl_context = None
 
     # Fire up an http client to get the url.
-    client = urlopen(url, cafile=cafile_path)
+    client = urlopen(url, context=ssl_context)
     if (client.status // 100) != 2:
         assert False, f"Error creating HTTP client for {url}"
 

@@ -41,7 +41,7 @@ class _Builder(object):
         self._ue_context = ue_context
         self._targets = ()
         self._projected = False
-        self.set_platform(unreal.Platform.get_host())
+        self._platform = None
         self.set_variant("development")
 
     def set_targets(self, *targets):    self._targets = targets
@@ -53,10 +53,20 @@ class _Builder(object):
         self._args += list(args)
 
     def read_actions(self):
-        platform = self._platform
         variant = self._variant
-
         args = self._args
+
+        platform = self._platform
+        if not platform:
+            platform = unreal.Platform.get_host()
+
+        """
+        if platform.lower() == unreal.Platform.get_host().lower():
+            from platform import machine as get_machine
+            if get_machine() in ("arm64", "ARM64"):
+                args = (*args, "-Architecture=arm64")
+        """
+
         if len(self._targets) > 1:
             targets = []
             for target in self._targets:

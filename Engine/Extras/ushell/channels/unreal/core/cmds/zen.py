@@ -96,4 +96,4 @@ class ImportSnapshot(unreal.zencmd.ZenUtilityBaseCmd):
 
         snapshot = descriptor["snapshots"][self.args.snapshotindex]
 
-        return self.import_snapshot(snapshot, self.args.sourcehost, self.args.projectid, self.args.oplogid, self.args.asyncimport, self.args.forceimport)
+        return self.import_snapshot(snapshot, self.args.sourcehost, self.args.projectid, self.args.oplog, self.args.asyncimport, self.args.forceimport)

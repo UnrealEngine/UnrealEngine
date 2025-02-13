@@ -37,6 +37,20 @@ def _get_ips_osx():
         pass
     return ret
 
+def _get_ips_powershell():
+    import subprocess as sp
+    ps_cmd = (
+        "powershell.exe",
+        "-NoProfile",
+        "-NoLogo",
+        "-Command",
+        r'(Get-CimInstance -Query "SELECT * FROM Win32_NetworkAdapterConfiguration WHERE IPEnabled=true"|Sort -Property IPConnectionMetric).IPAddress',
+    )
+    with sp.Popen(ps_cmd, stdout=sp.PIPE, stderr=sp.DEVNULL, stdin=sp.DEVNULL) as proc:
+        ret = [x.strip().decode() for x in proc.stdout]
+        proc.stdout.close()
+    return ret if proc.returncode == 0 else None
+
 def _get_ips_wmic():
     import subprocess as sp
     ret = []
@@ -53,11 +67,19 @@ def _get_ips_wmic():
                     for ip in eval(current_ips):
                         ret.append((connection_metric, ip))
     ret.sort(key=lambda p: p[0])
-    ret = [item[1] for item in ret]
+    return [item[1] for item in ret]
+
+def _get_ips_nt():
+    try:
+        ret = _get_ips_powershell()
+        if not ret:
+            ret = _get_ips_wmic()
+    except:
+        ret = _get_ips_socket()
     ret.sort(key=lambda x: "." in x) # sort ipv4 last
     return ret
 
-_get_ips = _get_ips_wmic if os.name == "nt" else (_get_ips_osx if sys.platform == "darwin" else _get_ips_socket)
+_get_ips = _get_ips_nt if os.name == "nt" else (_get_ips_osx if sys.platform == "darwin" else _get_ips_socket)
 
 #-------------------------------------------------------------------------------
 class ZenBaseCmd(unrealcmd.Cmd):
