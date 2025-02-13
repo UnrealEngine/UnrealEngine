@@ -65,6 +65,21 @@ public:
 	UPROPERTY(EditAnywhere, Transient, Category = "ClothComponent", Meta = (UIMin = 0.0, UIMax = 10.0, ClampMin = 0.0, ClampMax = 10000.0))
 	float SolverGeometryScale = 1.f;
 
+	/**
+	* Conduct teleportation if the character's movement is greater than this threshold in 1 frame.
+	* Zero or negative values will skip the check.
+	*/
+	UPROPERTY(EditAnywhere, Transient, Category = ClothComponent)
+	float TeleportDistanceThreshold = 0.f;
+
+	/**
+	* Rotation threshold in degrees, ranging from 0 to 180.
+	* Conduct teleportation if the character's rotation is greater than this threshold in 1 frame.
+	* Zero or negative values will skip the check.
+	*/
+	UPROPERTY(EditAnywhere, Transient, Category = ClothComponent)
+	float TeleportRotationThreshold = 0.f;
+
 	UPROPERTY(Transient)
 	bool bValidSelectionForTransform = false;
 

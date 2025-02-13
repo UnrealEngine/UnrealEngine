@@ -299,6 +299,30 @@ void FChaosClothPreviewScene::SceneDescriptionPropertyChanged(const FName& Prope
 			ClothComponent->SetClothGeometryScale(PreviewSceneDescription->SolverGeometryScale);
 		}
 	}
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UChaosClothPreviewSceneDescription, SolverGeometryScale))
+	{
+		if (ClothComponent)
+		{
+			ClothComponent->SetClothGeometryScale(PreviewSceneDescription->SolverGeometryScale);
+		}
+	}
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UChaosClothPreviewSceneDescription, TeleportDistanceThreshold))
+	{
+		if (ClothComponent)
+		{
+			ClothComponent->SetTeleportDistanceThreshold(PreviewSceneDescription->TeleportDistanceThreshold);
+		}
+	}
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UChaosClothPreviewSceneDescription, TeleportRotationThreshold))
+	{
+		if (ClothComponent)
+		{
+			ClothComponent->SetTeleportRotationThreshold(PreviewSceneDescription->TeleportRotationThreshold);
+		}
+	}
 }
 
 UChaosClothComponent* FChaosClothPreviewScene::GetClothComponent()

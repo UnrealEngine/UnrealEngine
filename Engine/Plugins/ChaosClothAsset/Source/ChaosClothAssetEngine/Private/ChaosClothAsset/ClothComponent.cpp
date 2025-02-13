@@ -51,6 +51,7 @@ UChaosClothComponent::UChaosClothComponent(const FObjectInitializer& ObjectIniti
 	, TeleportRotationThreshold(0.f)
 	, ClothTeleportDistThresholdSquared(UE::ClothingSimulation::TeleportHelpers::ComputeTeleportDistanceThresholdSquared(TeleportDistanceThreshold))
 	, ClothTeleportCosineThresholdInRad(UE::ClothingSimulation::TeleportHelpers::ComputeTeleportCosineRotationThreshold(TeleportRotationThreshold))
+	, ClothTeleportMode(EClothingTeleportMode::None)
 	, CollisionSources(MakeUnique<UE::Chaos::ClothAsset::FCollisionSources>(this, (bool)bCollideWithEnvironment))
 {
 	PrimaryComponentTick.EndTickGroup = TG_PostPhysics;
@@ -646,23 +647,8 @@ void UChaosClothComponent::StartNewParallelSimulation(float DeltaTime)
 void UChaosClothComponent::UpdateClothTeleport()
 {
 	const FMatrix CurRootBoneMat = GetBoneMatrix(0);
-	EClothingTeleportMode TeleportMode = bTeleport ? (bReset ? EClothingTeleportMode::TeleportAndReset : EClothingTeleportMode::Teleport) : EClothingTeleportMode::None;
-	TeleportMode = UE::ClothingSimulation::TeleportHelpers::CalculateClothingTeleport(TeleportMode, CurRootBoneMat, PrevRootBoneMatrix, bReset, ClothTeleportDistThresholdSquared, ClothTeleportCosineThresholdInRad);
-
-	switch (TeleportMode)
-	{
-	default:
-	case EClothingTeleportMode::None:
-		bTeleport = false;
-		break;
-	case EClothingTeleportMode::TeleportAndReset:
-		bReset = true;
-		// fallthrough
-	case EClothingTeleportMode::Teleport:
-		bTeleport = true;
-		break;
-	}
-
+	ClothTeleportMode = bTeleport ? (bReset ? EClothingTeleportMode::TeleportAndReset : EClothingTeleportMode::Teleport) : EClothingTeleportMode::None;
+	ClothTeleportMode = UE::ClothingSimulation::TeleportHelpers::CalculateClothingTeleport(ClothTeleportMode, CurRootBoneMat, PrevRootBoneMatrix, bReset, ClothTeleportDistThresholdSquared, ClothTeleportCosineThresholdInRad);
 	PrevRootBoneMatrix = CurRootBoneMat;
 }
 

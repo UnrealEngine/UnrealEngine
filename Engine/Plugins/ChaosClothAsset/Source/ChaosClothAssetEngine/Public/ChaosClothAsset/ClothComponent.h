@@ -94,11 +94,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Teleport Reset"))
 	void ForceNextUpdateTeleportAndReset() { bTeleport = bReset = true; }
 
-	/** Return whether teleport is currently requested. */
+	/** Return whether teleport is currently requested. Use GetClothTeleportMode to get teleport mode including any auto-teleport based on teleport thresholds. */
 	bool NeedsTeleport() const { return bTeleport; }
 
-	/** Return whether reseting the pose is currently requested. */
+	/** Return whether reseting the pose is currently requested. Use GetClothTeleportMode to get teleport mode including any auto-teleport based on teleport thresholds*/
 	bool NeedsReset() const { return bReset; }
+
+	/** Get currently calculated teleport mode. */
+	EClothingTeleportMode GetClothTeleportMode() const { return ClothTeleportMode; }
 
 	/** Stop the simulation, and keep the cloth in its last pose. */
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "ClothComponent", Meta = (UnsafeDuringActorConstruction, Keywords = "Chaos Cloth Simulation Suspend"))
@@ -394,6 +397,9 @@ private:
 
 	/** previous root bone matrix to compare the difference and decide to do clothing teleport  */
 	FMatrix	PrevRootBoneMatrix;
+
+	/** Currently calculated ClothTeleport based on bTeleport, bReset as well as any teleport calculated based on TeleportDistanceThreshold and TeleportRotationThreshold */
+	EClothingTeleportMode ClothTeleportMode;
 
 	/**
 	 * Simulation properties per cloth model. 

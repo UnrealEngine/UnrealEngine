@@ -24,8 +24,11 @@ namespace UE::Chaos::ClothAsset
 		constexpr float MaxDeltaTimeTeleportMultiplierDefault = 1.5f;
 		const float MaxDeltaTimeTeleportMultiplier = CVarMaxDeltaTimeTeleportMultiplier ? CVarMaxDeltaTimeTeleportMultiplier->GetFloat() : MaxDeltaTimeTeleportMultiplierDefault;
 
-		bTeleport = (InDeltaTime > MaxDeltaTime * MaxDeltaTimeTeleportMultiplier) ? true : ClothComponent.NeedsTeleport();
-		bReset = ClothComponent.NeedsReset();
+		const EClothingTeleportMode ComponentTeleportMode = ClothComponent.GetClothTeleportMode();
+
+		bTeleport = (InDeltaTime > MaxDeltaTime * MaxDeltaTimeTeleportMultiplier) ? true : 
+			(ComponentTeleportMode >= EClothingTeleportMode::Teleport);
+		bReset = ComponentTeleportMode == EClothingTeleportMode::TeleportAndReset;
 
 		VelocityScale = (!bTeleport && !bReset && InDeltaTime > 0.f) ?
 			FMath::Min(InDeltaTime, MaxDeltaTime) / InDeltaTime :
