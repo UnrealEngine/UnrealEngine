@@ -10,10 +10,10 @@
 class ILearningAgentsEntityInterface;
 
 /**
- * FEntityInfo holds spawn information of a single entity type.
+ * FLearningAgentsEntityInfo holds spawn information of a single entity type.
  */
 USTRUCT(BlueprintType)
-struct FEntityInfo
+struct FLearningAgentsEntityInfo
 {
 	GENERATED_BODY()
 
@@ -21,13 +21,21 @@ struct FEntityInfo
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "LearningAgents")
 	TSubclassOf<AActor> EntityClass;
 
+	/** Specify the spawner data class. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "LearningAgents")
+	TSubclassOf<UObject> SpawnerDataClass;
+
 	/** Specify the Z offset to apply to spawn locations. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "LearningAgents")
 	float EntitySpawnZOffset = 0.0f;
 
-	/** The number of entities to spawn at the start of an episode. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "LearningAgents")
-	int32 EpisodeStartEntitySpawnCount = 0;
+	/** The min number of entities to spawn at the start of an episode. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "LearningAgents", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	int32 EpisodeEntitySpawnCountMin = 0;
+
+	/** The max number of entities to spawn at the start of an episode. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "LearningAgents", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	int32 EpisodeEntitySpawnCountMax = 0;
 };
 
 /**
@@ -39,7 +47,7 @@ struct FSpawnedEntitiesInfo
 	GENERATED_BODY()
 
 	UPROPERTY(VisibleAnywhere, Category = "LearningAgents")
-	FEntityInfo EntityInfo;
+	FLearningAgentsEntityInfo EntityInfo;
 
 	UPROPERTY(VisibleAnywhere, Category = "LearningAgents")
 	TArray<TScriptInterface<ILearningAgentsEntityInterface>> SpawnedEntities;
@@ -56,7 +64,7 @@ class LEARNINGAGENTSTRAINING_API ULearningAgentsEntitiesManagerComponent : publi
 public:
 	/** Specify the entity types to spawn. */
 	UPROPERTY(EditDefaultsOnly, Category = "LearningAgents")
-	TArray<FEntityInfo> Entities;
+	TArray<FLearningAgentsEntityInfo> Entities;
 
 	/** Initializes the entities that the component manages. */
 	virtual void InitializeLearningComponent();

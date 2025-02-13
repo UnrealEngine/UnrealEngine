@@ -18,9 +18,14 @@ void ULearningAgentsEntitiesManagerComponent::InitializeLearningComponent()
 
 		if (Gym->GetLocalRole() == ROLE_Authority)
 		{
-			for (FEntityInfo& EntityInfo : Entities)
+			for (FLearningAgentsEntityInfo& EntityInfo : Entities)
 			{
-				SpawnEntitiesAtRandomLocations(EntityInfo.EntityClass, EntityInfo.EntitySpawnZOffset, EntityInfo.EpisodeStartEntitySpawnCount);
+				int32 SpawnCount = 0;
+				if (ensure(Gym->GetRandomStream()))
+				{
+					SpawnCount = Gym->GetRandomStream()->RandRange(EntityInfo.EpisodeEntitySpawnCountMin, EntityInfo.EpisodeEntitySpawnCountMax);
+				}
+				SpawnEntitiesAtRandomLocations(EntityInfo.EntityClass, EntityInfo.EntitySpawnZOffset, SpawnCount);
 			}
 		}
 
@@ -47,9 +52,14 @@ void ULearningAgentsEntitiesManagerComponent::ResetLearningComponent()
 		}
 		for (TPair<FName, FSpawnedEntitiesInfo>& UniqueTypeEntities : EntitiesPool)
 		{
+			int32 SpawnCount = 0;
+			if (ensure(Gym->GetRandomStream()))
+			{
+				SpawnCount = Gym->GetRandomStream()->RandRange(UniqueTypeEntities.Value.EntityInfo.EpisodeEntitySpawnCountMin, UniqueTypeEntities.Value.EntityInfo.EpisodeEntitySpawnCountMax);
+			}
 			for (int32 i = 0; i < UniqueTypeEntities.Value.SpawnedEntities.Num(); ++i)
 			{
-				if (i < UniqueTypeEntities.Value.EntityInfo.EpisodeStartEntitySpawnCount)
+				if (i < SpawnCount)
 				{
 					// Make sure transform is applied before reset to wipe all data (ex: distance traveled)
 					if (TObjectPtr<AActor> ActorEntity = Cast<AActor>(UniqueTypeEntities.Value.SpawnedEntities[i].GetObject()))
@@ -61,6 +71,8 @@ void ULearningAgentsEntitiesManagerComponent::ResetLearningComponent()
 
 					ILearningAgentsEntityInterface::Execute_ResetEntity(UniqueTypeEntities.Value.SpawnedEntities[i].GetObject(), Gym);
 					ILearningAgentsEntityInterface::Execute_EnableEntity(UniqueTypeEntities.Value.SpawnedEntities[i].GetObject());
+
+					SpawnEntitiesAtRandomLocations(UniqueTypeEntities.Value.EntityInfo.EntityClass, UniqueTypeEntities.Value.EntityInfo.EntitySpawnZOffset, SpawnCount - i - 1);
 				}
 				else
 				{
@@ -165,10 +177,9 @@ TArray<TScriptInterface<ILearningAgentsEntityInterface>> ULearningAgentsEntities
 	else
 	{
 		FSpawnedEntitiesInfo NewSpawnEntitiesInfo;
-		FEntityInfo NewEntityInfo;
+		FLearningAgentsEntityInfo NewEntityInfo;
 		NewEntityInfo.EntityClass = EntityClass;
 		NewEntityInfo.EntitySpawnZOffset = EntitySpawnZOffset;
-		NewEntityInfo.EpisodeStartEntitySpawnCount = 0;
 		NewSpawnEntitiesInfo.EntityInfo = NewEntityInfo;
 
 		for (int32 Index = 0; Index < SpawnCount; ++Index)
@@ -189,13 +200,14 @@ TArray<TScriptInterface<ILearningAgentsEntityInterface>> ULearningAgentsEntities
 void ULearningAgentsEntitiesManagerComponent::BeginPlay()
 {
 	Super::BeginPlay();
-	CheckEntityClasses();
-
-	for (FEntityInfo& EntityInfo : Entities)
+	if (CheckEntityClasses())
 	{
-		FSpawnedEntitiesInfo SpawnedEntitiesInfo;
-		SpawnedEntitiesInfo.EntityInfo = EntityInfo;
-		EntitiesPool.Add(EntityInfo.EntityClass->GetFName(), SpawnedEntitiesInfo);
+		for (FLearningAgentsEntityInfo& EntityInfo : Entities)
+		{
+			FSpawnedEntitiesInfo SpawnedEntitiesInfo;
+			SpawnedEntitiesInfo.EntityInfo = EntityInfo;
+			EntitiesPool.Add(EntityInfo.EntityClass->GetFName(), SpawnedEntitiesInfo);
+		}
 	}
 }
 
@@ -234,7 +246,7 @@ bool ULearningAgentsEntitiesManagerComponent::CheckEntityClasses() const
 		return false;
 	}
 
-	for (const FEntityInfo& EntityInfo : Entities)
+	for (const FLearningAgentsEntityInfo& EntityInfo : Entities)
 	{
 		if (!EntityInfo.EntityClass)
 		{
