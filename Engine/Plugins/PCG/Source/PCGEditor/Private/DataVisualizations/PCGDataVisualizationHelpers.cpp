@@ -2,7 +2,7 @@
 
 #include "DataVisualizations/PCGDataVisualizationHelpers.h"
 
-#include "SPCGEditorGraphAttributeListView.h"
+#include "Widgets/SPCGEditorGraphAttributeListView.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
