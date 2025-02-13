@@ -121,7 +121,8 @@ public:
 	void AppendProcessor(UMassProcessor& InProcessor);
 	void AppendProcessors(TArrayView<TObjectPtr<UMassProcessor>> InProcessors);
 
-	void AppendUniqueProcessor(UMassProcessor& Processor);
+	/** @return true if the given processor has indeed been added, i.e. will return false if Processor was already part of the pipeline. */
+	bool AppendUniqueProcessor(UMassProcessor& Processor);
 
 	/** Creates an instance of ProcessorClass and adds it to Processors without any additional checks */
 	void AppendProcessor(TSubclassOf<UMassProcessor> ProcessorClass, UObject& InOwner);

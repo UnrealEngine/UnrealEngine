@@ -342,12 +342,16 @@ void FMassObserverManager::AddObserverInstance(const UScriptStruct& FragmentOrTa
 		Pipeline = &(*TagObservers[(uint8)Operation]).FindOrAdd(&FragmentOrTagType);
 		ObservedTags[(uint8)Operation].Add(FragmentOrTagType);
 	}
-	Pipeline->AppendProcessor(ObserverProcessor);
 
-	// calling initialize to ensure the given processor is related to the same EntityManager
-	if (UObject* Owner = EntityManager.GetOwner())
-	{	
-		ObserverProcessor.CallInitialize(Owner, EntityManager.AsShared());
+	// AppendUniqueProcessor will return true only if ObserverProcessor has not been a part of Pipeline yet.
+	// Otherwise, we don't need to CallInitialize.
+	if (Pipeline->AppendUniqueProcessor(ObserverProcessor))
+	{
+		// calling initialize to ensure the given processor is related to the same EntityManager
+		if (UObject* Owner = EntityManager.GetOwner())
+		{	
+			ObserverProcessor.CallInitialize(Owner, EntityManager.AsShared());
+		}
 	}
 }
 
