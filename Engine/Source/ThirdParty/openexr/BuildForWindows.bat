@@ -6,6 +6,11 @@ rem Copyright Epic Games, Inc. All Rights Reserved.
 set LIBRARY_NAME=OpenEXR
 set REPOSITORY_NAME=openexr
 
+rem If building OpenEXR version 3.3.2, be sure to apply this patch to address
+rem an issue with reading very small images using the stream API.
+rem From the "openexr-3.3.2" source directory, run:
+rem     git apply ../openexr_v3.3.2_small_images_PR_1985.patch
+
 set BUILD_SCRIPT_NAME=%~n0%~x0
 set BUILD_SCRIPT_LOCATION=%~dp0
 

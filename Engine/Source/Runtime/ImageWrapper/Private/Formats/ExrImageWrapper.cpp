@@ -161,6 +161,12 @@ public:
 		Pos = pos;
 	}
 
+	int64_t size() override
+	{
+		// Size was verified as non-negative in the constructor.
+		return static_cast<int64_t>(Size);
+	}
+
 private:
 
 	const char* Data;

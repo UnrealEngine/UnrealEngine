@@ -8,10 +8,16 @@ REPOSITORY_NAME="openexr"
 # Informational, for the usage message.
 CURRENT_LIBRARY_VERSION=3.3.2
 
+# If building OpenEXR version 3.3.2, be sure to apply this patch to address
+# an issue with reading very small images using the stream API.
+# From the "openexr-3.3.2" source directory, run:
+#     git apply ../openexr_v3.3.2_small_images_PR_1985.patch
+
 # If building OpenEXR version 3.3.2, be sure to apply this patch to disable
 # building the website example code. It does not link correctly, but it does
-# not get installed anyway:
-#     patch --directory=openexr-3.3.2/ --strip=1 < openexr_v3.3.2_disable_website_example.patch
+# not get installed anyway.
+# From the "openexr-3.3.2" source directory, run:
+#     git apply ../openexr_v3.3.2_disable_website_example.patch
 
 BUILD_SCRIPT_NAME="$(basename $BASH_SOURCE)"
 BUILD_SCRIPT_DIR=`cd $(dirname "$BASH_SOURCE"); pwd`
