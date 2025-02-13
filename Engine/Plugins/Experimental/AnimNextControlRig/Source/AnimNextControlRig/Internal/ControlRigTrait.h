@@ -204,6 +204,8 @@ struct FControlRigTrait : FBaseTrait, IEvaluate, IUpdate, IHierarchy, IGarbageCo
 		FDelegateHandle OnObjectsReinstancedHandle;
 		FDelegateHandle OnInitializedHandle;
 
+		int32 LastLOD = INDEX_NONE;
+
 		bool bExecute = true;
 		bool bClearEventQueueRequired = false;
 		bool bUpdateInputOutputMapping = false;
