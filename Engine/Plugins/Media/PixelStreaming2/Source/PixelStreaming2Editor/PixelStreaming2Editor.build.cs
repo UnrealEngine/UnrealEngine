@@ -22,7 +22,6 @@ namespace UnrealBuildTool.Rules
 				"PixelStreaming2RTC",
 				"PixelStreaming2Settings",
 				"Slate",
-				"SlateCore",
 				"EngineSettings",
 				"InputCore",
 				"Json",
@@ -35,6 +34,11 @@ namespace UnrealBuildTool.Rules
 				"AVCodecsCore",
 				"PixelStreaming2",
 				"PixelStreaming2Core"
+			});
+
+			PublicDependencyModuleNames.AddRange(new string[] 
+			{
+				"SlateCore"
 			});
 
 			if (Target.bBuildEditor)

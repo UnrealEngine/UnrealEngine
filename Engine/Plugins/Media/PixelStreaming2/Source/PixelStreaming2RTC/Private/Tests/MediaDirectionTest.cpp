@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+	#include "Logging.h"
 	#include "Misc/AutomationTest.h"
 	#include "PixelStreaming2PluginSettings.h"
 	#include "TestUtils.h"

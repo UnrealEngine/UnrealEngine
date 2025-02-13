@@ -2,10 +2,11 @@
 
 #pragma once
 
-#include "VideoProducer.h"
-#include "IPixelStreaming2Streamer.h"
 #include "Delegates/IDelegateInstance.h"
+#include "IPixelStreaming2Streamer.h"
 #include "UnrealClient.h"
+#include "VideoProducer.h"
+#include "Widgets/SWindow.h"
 
 namespace UE::EditorPixelStreaming2
 {

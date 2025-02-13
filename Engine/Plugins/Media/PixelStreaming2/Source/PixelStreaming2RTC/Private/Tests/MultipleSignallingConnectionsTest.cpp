@@ -1,12 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Misc/AutomationTest.h"
-#include "Tests/AutomationCommon.h"
-#include "PixelStreaming2Servers.h"
-#include "Misc/Paths.h"
 #include "IPixelStreaming2Module.h"
 #include "IPixelStreaming2Streamer.h"
+#include "Logging.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/Paths.h"
+#include "PixelStreaming2Servers.h"
 #include "TestUtils.h"
+#include "Tests/AutomationCommon.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 

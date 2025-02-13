@@ -5,6 +5,7 @@
 #include "IPixelStreaming2EditorModule.h"
 #include "IPixelStreaming2RTCModule.h"
 #include "PixelStreaming2Servers.h"
+#include "Widgets/SWindow.h"
 
 namespace UE::EditorPixelStreaming2
 {
