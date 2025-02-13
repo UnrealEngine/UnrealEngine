@@ -229,6 +229,17 @@ struct PHYSICSCONTROL_API FPhysicsControlModifierData
 
 	bool operator==(const FPhysicsControlModifierData& other) const = default;
 
+	friend FArchive& operator <<(FArchive& Ar, FPhysicsControlModifierData& Data)
+	{
+		Ar << Data.MovementType;
+		Ar << Data.CollisionType;
+		Ar << Data.GravityMultiplier;
+		Ar << Data.PhysicsBlendWeight;
+		Ar << Data.bUseSkeletalAnimation;
+		Ar << Data.bUpdateKinematicFromSimulation;
+		return Ar;
+	}
+
 	void UpdateFromSparseData(const FPhysicsControlModifierSparseData& SparseData);
 
 	/**
@@ -263,7 +274,7 @@ struct PHYSICSCONTROL_API FPhysicsControlModifierData
 	 * NOTE This is currently only used in the PhysicsControlComponent implementation
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
-	uint8 bUseSkeletalAnimation : 1;
+	bool bUseSkeletalAnimation;
 
 	/**
 	 * If true then the associated actor's transform will be updated from the simulation when it is
@@ -272,7 +283,7 @@ struct PHYSICSCONTROL_API FPhysicsControlModifierData
 	 * NOTE This is currently only used in the PhysicsControlComponent implementation (is it needed in RBWC?)
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
-	uint8 bUpdateKinematicFromSimulation : 1;
+	bool bUpdateKinematicFromSimulation;
 };
 
 
