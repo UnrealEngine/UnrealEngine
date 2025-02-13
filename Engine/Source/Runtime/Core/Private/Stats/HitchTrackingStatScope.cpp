@@ -10,7 +10,6 @@
 
 namespace UE::Stats
 {
-	UE_AUTORTFM_ALWAYS_OPEN
 	void FHitchTrackingStatScope::ReportHitch()
 	{
 		if (StatString)
