@@ -197,7 +197,7 @@ public:
 					std::apply([RDGEvent, &GraphBuilder](auto&&... InnerArgs)
 						{
 							// Allocate the TOptional<TRDGEventScopeGuard> now in order to insert the tag : 
-							RDGEvent->Emplace(GraphBuilder, ERDGScopeFlags::None, FRHIBreadcrumbData(__FILE__, __LINE__, TStatId(), NAME_None), std::forward<TArgs>(InnerArgs)...);
+							RDGEvent->Emplace(GraphBuilder, ERDGScopeFlags::None, FRHIBreadcrumbData(__FILE__, __LINE__), std::forward<TArgs>(InnerArgs)...);
 						}, Values);
 				});
 		}
