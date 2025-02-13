@@ -726,32 +726,31 @@ bool UNiagaraDataInterfaceRenderTargetVolume::SimCacheEndWrite(UObject* StorageO
 	return true;
 }
 
-bool UNiagaraDataInterfaceRenderTargetVolume::SimCacheReadFrame(UObject* StorageObject, int FrameA, int FrameB, float Interp, FNiagaraSystemInstance* SystemInstance, void* OptionalPerInstanceData)
+bool UNiagaraDataInterfaceRenderTargetVolume::SimCacheReadFrame(const FNiagaraSimCacheDataInterfaceReadContext& ReadContext)
 {
-	FRenderTargetVolumeRWInstanceData_GameThread* InstanceData_GT = reinterpret_cast<FRenderTargetVolumeRWInstanceData_GameThread*>(OptionalPerInstanceData);
+	FRenderTargetVolumeRWInstanceData_GameThread* InstanceData_GT = ReadContext.GetPerInstanceData<FRenderTargetVolumeRWInstanceData_GameThread>();
 
-	if (Cast<UVolumeCache>(StorageObject))
+	if (ReadContext.GetOptionalStorageObject<UVolumeCache>())
 	{
 		UE_LOG(LogNiagara, Error, TEXT("vdb caches are no longer supported.  Regenerate your Sim Cache, which will use SVT to store volume data."));
 
 	}
-	else if (Cast<UAnimatedSparseVolumeTexture>(StorageObject))
+	else if (UAnimatedSparseVolumeTexture* SVT = ReadContext.GetOptionalStorageObject<UAnimatedSparseVolumeTexture>())
 	{			
-		UAnimatedSparseVolumeTexture* SVT = Cast<UAnimatedSparseVolumeTexture>(StorageObject);
-		
 		const int32 MipLevel = 0;
 		const float FrameRate = 0.0f;
 		const bool bBlocking = true;
 		const bool bHasFrameRate = false;
-		USparseVolumeTextureFrame *SVTFrame = USparseVolumeTextureFrame::GetFrameAndIssueStreamingRequest(SVT, GetTypeHash(this), MipLevel, FMath::RoundToInt(FrameA + Interp), MipLevel, bBlocking, bHasFrameRate);
+		const float SVYFrameIndex = FMath::RoundToFloat(float(ReadContext.GetFrameIndexA()) + ReadContext.GetFrameInterp());
+		USparseVolumeTextureFrame *SVTFrame = USparseVolumeTextureFrame::GetFrameAndIssueStreamingRequest(SVT, GetTypeHash(this), FrameRate, SVYFrameIndex, MipLevel, bBlocking, bHasFrameRate);
 		
 		// The streaming manager normally ticks in FDeferredShadingSceneRenderer::Render(), but the SVT->DenseTexture conversion compute shader happens in a render command before that.
 		// At execution time of that command, the streamer hasn't had the chance to do any streaming yet, so we force another tick here.
 		// Assuming blocking requests are used, this guarantees that the requested frame is fully streamed in (if there is memory available).
 		UE::SVT::GetStreamingManager().Update_GameThread();
 
-		FIntVector VolumeResolution = SVT->GetVolumeResolution();						
-
+		FNiagaraSystemInstance* SystemInstance = ReadContext.GetSystemInstance();
+		const FIntVector VolumeResolution = SVT->GetVolumeResolution();						
 		InstanceData_GT->Size = VolumeResolution;
 		InstanceData_GT->Format = SVT->GetFormat(0);
 		InstanceData_GT->Filter = TextureFilter::TF_Default;
@@ -760,7 +759,6 @@ bool UNiagaraDataInterfaceRenderTargetVolume::SimCacheReadFrame(UObject* Storage
 		PerInstanceTickPostSimulate(InstanceData_GT, SystemInstance, 0.0f);
 
 		FNiagaraDataInterfaceProxyRenderTargetVolumeProxy* RT_Proxy = GetProxyAs<FNiagaraDataInterfaceProxyRenderTargetVolumeProxy>();
-
 
 		// Execute compute shader
 		ENQUEUE_RENDER_COMMAND(NDIRenderTargetVolumeUpdate)
@@ -852,15 +850,15 @@ bool UNiagaraDataInterfaceRenderTargetVolume::SimCacheReadFrame(UObject* Storage
 					}					
 				});	
 	}
-	else
+	else if (UNDIRenderTargetSimCacheData* SimCacheData = ReadContext.GetOptionalStorageObject<UNDIRenderTargetSimCacheData>())
 	{
-		UNDIRenderTargetSimCacheData* SimCacheData = CastChecked<UNDIRenderTargetSimCacheData>(StorageObject);
-
-		const int FrameIndex = Interp >= 0.5f ? FrameB : FrameA;
+		const int FrameIndex = ReadContext.GetFrameInterp() >= 0.5f ? ReadContext.GetFrameIndexB() : ReadContext.GetFrameIndexA();
 		if (!SimCacheData->IsValidFrame(FrameIndex))
 		{
 			return false;
 		}
+
+		FNiagaraSystemInstance* SystemInstance = ReadContext.GetSystemInstance();
 
 		InstanceData_GT->Size   = SimCacheData->GetTextureSize(FrameIndex);
 		InstanceData_GT->Format = SimCacheData->GetTextureFormat(FrameIndex);

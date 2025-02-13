@@ -1009,14 +1009,13 @@ bool UNiagaraDataInterfaceMemoryBuffer::SimCacheWriteFrame(UObject* StorageObjec
 	return true;
 }
 
-bool UNiagaraDataInterfaceMemoryBuffer::SimCacheReadFrame(UObject* StorageObject, int FrameA, int FrameB, float Interp, FNiagaraSystemInstance* SystemInstance, void* OptionalPerInstanceData)
+bool UNiagaraDataInterfaceMemoryBuffer::SimCacheReadFrame(const FNiagaraSimCacheDataInterfaceReadContext& ReadContext)
 {
 	using namespace NDIMemoryBufferLocal;
 
-	check(OptionalPerInstanceData && StorageObject);
-	UNDIMemoryBufferSimCacheData* CacheData = CastChecked<UNDIMemoryBufferSimCacheData>(StorageObject);
+	UNDIMemoryBufferSimCacheData* CacheData = ReadContext.GetStorageObject<UNDIMemoryBufferSimCacheData>();
 
-	const int FrameIndex = FrameA;
+	const int FrameIndex = ReadContext.GetFrameIndexA();
 	if (!CacheData->FrameData.IsValidIndex(FrameIndex))
 	{
 		return false;
@@ -1024,7 +1023,7 @@ bool UNiagaraDataInterfaceMemoryBuffer::SimCacheReadFrame(UObject* StorageObject
 
 	const FNDIMemoryBufferSimCacheDataFrame& FrameData = CacheData->FrameData[FrameIndex];
 
-	FNDIInstanceData_GameThread* InstanceData_GT = static_cast<FNDIInstanceData_GameThread*>(OptionalPerInstanceData);
+	FNDIInstanceData_GameThread* InstanceData_GT = ReadContext.GetPerInstanceData<FNDIInstanceData_GameThread>();
 	if (FrameData.CpuBufferSize > 0 && InstanceData_GT->bUsedWithCpu)
 	{		
 		InstanceData_GT->NumElements = FrameData.CpuBufferSize;
@@ -1034,6 +1033,7 @@ bool UNiagaraDataInterfaceMemoryBuffer::SimCacheReadFrame(UObject* StorageObject
 
 	if (FrameData.GpuBufferSize > 0 && InstanceData_GT->bUsedWithGpu)
 	{
+		FNiagaraSystemInstance* SystemInstance = ReadContext.GetSystemInstance();
 		TConstArrayView<uint32> GpuData(&CacheData->BufferData[FrameData.GpuDataOffset], FrameData.GpuBufferSize);
 		ENQUEUE_RENDER_COMMAND(FNDIMemoryBuffer_UpdateData)
 		(

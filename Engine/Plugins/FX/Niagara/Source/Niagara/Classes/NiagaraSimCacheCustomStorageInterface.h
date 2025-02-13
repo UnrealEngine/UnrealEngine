@@ -10,6 +10,64 @@
 struct FNiagaraSimCacheFeedbackContext;
 class FNiagaraSystemInstance;
 
+// Context used when reading data for a data interface
+// Contains all the information requires to find the data / interpolate / rebase information
+struct FNiagaraSimCacheDataInterfaceReadContext
+{
+	friend class UNiagaraSimCache;
+
+public:
+	// Get the stored data interface object, will assert on nullptr
+	template<typename T> T* GetStorageObject() const  { return CastChecked<T>(StorageObject); }
+	// Get the stored data interface object, can return nullptr if the cast fails
+	template<typename T> T* GetOptionalStorageObject() const { return Cast<T>(StorageObject); }
+
+	// Get the system instance the cache read is attached to
+	FNiagaraSystemInstance* GetSystemInstance() const { return SystemInstance; }
+
+	// Get the system instance data interface per instance data, will assert on nullptr
+	template<typename T> T* GetPerInstanceData() const { check(OptionalPerInstanceData); return static_cast<T*>(OptionalPerInstanceData); }
+
+	// Test to see if we should interpolate the data or not
+	// The default value is expected to be the 'just works' case for when the user did not set force include / exlucde and interpolation is enabled
+	bool ShouldInterpolate(bool DefaultValue) const { return InterpolateData.Get(DefaultValue); }
+
+	// Get the currrent frame we are interpolating from
+	int32 GetFrameIndexA() const { return(FrameIndexA); }
+	// Get the currrent frame we are interpolating to
+	int32 GetFrameIndexB() const { return(FrameIndexB); }
+	// Get the currrent frame interpolation fraction
+	int32 GetFrameInterp() const { return(FrameInterp); }
+
+	// Test to see if we should rebase the data or not
+	// The default value is expected to be the 'just works' case for when the user did not set force include / exlucde and rebasing is enabled
+	bool ShouldRebaseData(bool DefaultValue) const { return RebaseData.Get(DefaultValue); }
+
+	// Get the transform to rebase data, this is not world space but LWC tile space
+	const FTransform& GetRebaseTransformA() const { return RebaseTransformA; }
+	// Get the transform to rebase data, this is not world space but LWC tile space
+	const FTransform& GetRebaseTransformB() const { return RebaseTransformB; }
+
+	// Get the LWC tile the instance was in during caching for frame A
+	FVector3f GetLWCTileA() const { return LWCTileA; }
+	// Get the LWC tile the instance was in during caching for frame B
+	FVector3f GetLWCTileB() const { return LWCTileB; }
+
+private:
+	UObject*				StorageObject = nullptr;
+	FNiagaraSystemInstance*	SystemInstance = nullptr;
+	void*					OptionalPerInstanceData = nullptr;
+	TOptional<bool>			InterpolateData;
+	int						FrameIndexA = 0;
+	int						FrameIndexB = 0;
+	float					FrameInterp = 0.0f;
+	TOptional<bool>			RebaseData;
+	FTransform				RebaseTransformA;
+	FTransform				RebaseTransformB;
+	FVector3f				LWCTileA = FVector3f::ZeroVector;
+	FVector3f				LWCTileB = FVector3f::ZeroVector;
+};
+
 // Interface for UObjects to implement renderable mesh
 UINTERFACE(MinimalAPI)
 class UNiagaraSimCacheCustomStorageInterface : public UInterface
@@ -50,6 +108,14 @@ public:
 	/**
 	Read a frame of data from the simulation cache.
 	*/
+	virtual bool SimCacheReadFrame(const FNiagaraSimCacheDataInterfaceReadContext& ReadContext)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return SimCacheReadFrame(ReadContext.GetStorageObject<UObject>(), ReadContext.GetFrameIndexA(), ReadContext.GetFrameIndexB(), ReadContext.GetFrameInterp(), ReadContext.GetSystemInstance(), ReadContext.GetPerInstanceData<void>());
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	UE_DEPRECATED(5.6, "This function has been deprecated in favor of one which uses a context")
 	virtual bool SimCacheReadFrame(UObject* StorageObject, int FrameA, int FrameB, float Interp, FNiagaraSystemInstance* SystemInstance, void* OptionalPerInstanceData) { return true; }
 
 	/**

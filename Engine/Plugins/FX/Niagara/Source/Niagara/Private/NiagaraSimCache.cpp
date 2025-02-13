@@ -1084,6 +1084,18 @@ bool UNiagaraSimCache::ReadFrame(int32 FrameIndex, float FrameFraction, FNiagara
 	if (DataInterfaceStorage.IsEmpty() == false)
 	{
 		TSet<FNiagaraVariableBase> VisitedDataInterfaces;
+		VisitedDataInterfaces.Reserve(DataInterfaceStorage.Num());
+
+		FNiagaraSimCacheDataInterfaceReadContext DIReadContext;
+		DIReadContext.SystemInstance		= Helper.SystemInstance;
+		DIReadContext.FrameIndexA			= FrameIndex;
+		DIReadContext.FrameIndexB			= NextFrameIndex;
+		DIReadContext.FrameInterp			= FrameFraction;
+		DIReadContext.RebaseTransformA		= RebaseATransform;
+		DIReadContext.RebaseTransformB		= RebaseBTransform;
+		DIReadContext.LWCTileA				= CacheFrames[FrameIndex].LWCTile;
+		DIReadContext.LWCTileB				= CacheFrames[NextFrameIndex].LWCTile;
+
 		bool bDataInterfacesSucess = true;
 
 		ForEachDataInterface(
@@ -1100,8 +1112,52 @@ bool UNiagaraSimCache::ReadFrame(int32 FrameIndex, float FrameFraction, FNiagara
 						}
 						VisitedDataInterfaces.Add(Variable);
 
-						void* PerInstanceData = Helper.SystemInstance->FindDataInterfaceInstanceData(DataInterface);
-						bDataInterfacesSucess &= SimCacheCustomStorageInterface->SimCacheReadFrame(StorageObject, FrameIndex, NextFrameIndex, FrameFraction, Helper.SystemInstance, PerInstanceData);
+						DIReadContext.StorageObject				= StorageObject;
+						DIReadContext.OptionalPerInstanceData	= Helper.SystemInstance->FindDataInterfaceInstanceData(DataInterface);
+
+						// Determine the interpolation state for the data interface
+						if (CreateParameters.bAllowInterpolation)
+						{
+							if (CreateParameters.InterpolationIncludeAttributes.Contains(Variable.GetName()))
+							{
+								DIReadContext.InterpolateData = true;
+							}
+							else if (CreateParameters.InterpolationExcludeAttributes.Contains(Variable.GetName()))
+							{
+								DIReadContext.InterpolateData = false;
+							}
+							else
+							{
+								DIReadContext.InterpolateData.Reset();
+							}
+						}
+						else
+						{
+							DIReadContext.InterpolateData = false;
+						}
+
+						// Determine the rebasing state for the data interface
+						if (CreateParameters.bAllowRebasing)
+						{
+							if (CreateParameters.RebaseIncludeAttributes.Contains(Variable.GetName()))
+							{
+								DIReadContext.RebaseData = true;
+							}
+							else if (CreateParameters.RebaseExcludeAttributes.Contains(Variable.GetName()))
+							{
+								DIReadContext.RebaseData = false;
+							}
+							else
+							{
+								DIReadContext.RebaseData.Reset();
+							}
+						}
+						else
+						{
+							DIReadContext.RebaseData = false;
+						}
+
+						bDataInterfacesSucess &= SimCacheCustomStorageInterface->SimCacheReadFrame(DIReadContext);
 					}
 				}
 				return true;

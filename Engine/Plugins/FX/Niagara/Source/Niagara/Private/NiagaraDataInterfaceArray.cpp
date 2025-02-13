@@ -108,13 +108,10 @@ bool UNiagaraDataInterfaceArray::SimCacheWriteFrame(UObject* StorageObject, int 
 	return ArrayProxy->SimCacheWriteFrame(CacheData, FrameIndex, SystemInstance);
 }
 
-bool UNiagaraDataInterfaceArray::SimCacheReadFrame(UObject* StorageObject, int FrameA, int FrameB, float Interp, FNiagaraSystemInstance* SystemInstance, void* OptionalPerInstanceData)
+bool UNiagaraDataInterfaceArray::SimCacheReadFrame(const FNiagaraSimCacheDataInterfaceReadContext& ReadContext)
 {
-	check(OptionalPerInstanceData && StorageObject);
-	UNDIArraySimCacheData* CacheData = CastChecked<UNDIArraySimCacheData>(StorageObject);
-
 	INDIArrayProxyBase* ArrayProxy = GetProxyAs<INDIArrayProxyBase>();
-	return ArrayProxy->SimCacheReadFrame(CacheData, FrameA, SystemInstance);
+	return ArrayProxy->SimCacheReadFrame(ReadContext.GetStorageObject<UNDIArraySimCacheData>(), ReadContext.GetFrameIndexA(), ReadContext.GetSystemInstance());
 }
 
 bool UNiagaraDataInterfaceArray::SimCacheCompareFrame(const UObject* LhsStorageObject, const UObject* RhsStorageObject, int FrameIndex, TOptional<float> InTolerance, FString& OutErrors) const

@@ -663,13 +663,13 @@ NIAGARA_API bool UNiagaraDataInterfaceRenderTarget2D::SimCacheEndWrite(UObject* 
 	return true;
 }
 
-NIAGARA_API bool UNiagaraDataInterfaceRenderTarget2D::SimCacheReadFrame(UObject* StorageObject, int FrameA, int FrameB, float Interp, FNiagaraSystemInstance* SystemInstance, void* OptionalPerInstanceData)
+NIAGARA_API bool UNiagaraDataInterfaceRenderTarget2D::SimCacheReadFrame(const FNiagaraSimCacheDataInterfaceReadContext& ReadContext)
 {
-	UNDIRenderTargetSimCacheData* SimCacheData = CastChecked<UNDIRenderTargetSimCacheData>(StorageObject);
+	UNDIRenderTargetSimCacheData* SimCacheData = ReadContext.GetStorageObject<UNDIRenderTargetSimCacheData>();
 
-	FRenderTarget2DRWInstanceData_GameThread* InstanceData_GT = reinterpret_cast<FRenderTarget2DRWInstanceData_GameThread*>(OptionalPerInstanceData);
+	FRenderTarget2DRWInstanceData_GameThread* InstanceData_GT = ReadContext.GetPerInstanceData<FRenderTarget2DRWInstanceData_GameThread>();
 
-	const int FrameIndex = Interp >= 0.5f ? FrameB : FrameA;
+	const int FrameIndex = ReadContext.GetFrameInterp() >= 0.5f ? ReadContext.GetFrameIndexB() : ReadContext.GetFrameIndexA();
 	if (!SimCacheData->IsValidFrame(FrameIndex))
 	{
 		return false;
@@ -683,6 +683,8 @@ NIAGARA_API bool UNiagaraDataInterfaceRenderTarget2D::SimCacheReadFrame(UObject*
 		InstanceData_GT->Format = NiagaraDataInterfaceRenderTargetCommon::GetRenderTargetFormatFromPixelFormat(TextureFormat);
 		InstanceData_GT->Filter = TextureFilter::TF_Default;
 	}
+
+	FNiagaraSystemInstance* SystemInstance = ReadContext.GetSystemInstance();
 
 	PerInstanceTick(InstanceData_GT, SystemInstance, 0.0f);
 	PerInstanceTickPostSimulate(InstanceData_GT, SystemInstance, 0.0f);
