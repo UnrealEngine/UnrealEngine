@@ -39,6 +39,23 @@ FSkeletonTreePhysicsShapeItem::FSkeletonTreePhysicsShapeItem(USkeletalBodySetup*
 		ShapeBrush = FAppStyle::GetBrush("PhysicsAssetEditor.Tree.TaperedCapsule");
 		DefaultLabel = *FText::Format(LOCTEXT("TaperedCapsuleLabel", "{0} Tapered Capsule {1}"), FText::FromName(InBoneName), FText::AsNumber(ShapeIndex)).ToString();
 		break;
+	case EAggCollisionShape::LevelSet:
+		ShapeBrush = FAppStyle::GetBrush("PhysicsAssetEditor.Tree.Box");
+		DefaultLabel = *FText::Format(LOCTEXT("LevelSetLabel", "{0} Level Set {1}"), FText::FromName(InBoneName), FText::AsNumber(ShapeIndex)).ToString();
+		break;
+	case EAggCollisionShape::SkinnedLevelSet:
+		ShapeBrush = FAppStyle::GetBrush("PhysicsAssetEditor.Tree.Box");
+		DefaultLabel = *FText::Format(LOCTEXT("SkinnedLevelSetLabel", "{0} Skinned Level Set {1}"), FText::FromName(InBoneName), FText::AsNumber(ShapeIndex)).ToString();
+		break;
+	case EAggCollisionShape::MLLevelSet:
+		ShapeBrush = FAppStyle::GetBrush("PhysicsAssetEditor.Tree.Box");
+		DefaultLabel = *FText::Format(LOCTEXT("MLLevelSetLabel", "{0} ML Level Set {1}"), FText::FromName(InBoneName), FText::AsNumber(ShapeIndex)).ToString();
+		break;
+	case EAggCollisionShape::SkinnedTriangleMesh:
+		ShapeBrush = FAppStyle::GetBrush("PhysicsAssetEditor.Tree.Box");
+		DefaultLabel = *FText::Format(LOCTEXT("SkinnedTriangleMeshLabel", "{0} Skinned Triangle Mesh {1}"), FText::FromName(InBoneName), FText::AsNumber(ShapeIndex)).ToString();
+		break;
+
 	default:
 		check(false);
 		break;
@@ -110,37 +127,42 @@ FString FSkeletonTreePhysicsShapeItem::GetNameAsString() const
 {
 	FString StringName;
 
+	auto GetPrimitiveName = [this, &StringName](const auto& GeometryCollection)
+		{
+			if (GeometryCollection.IsValidIndex(ShapeIndex))
+			{
+				StringName = GeometryCollection[ShapeIndex].GetName().GetPlainNameString();
+			}
+		};
+
 	switch (ShapeType)
 	{
 	case EAggCollisionShape::Sphere:
-		if(BodySetup->AggGeom.SphereElems.IsValidIndex(ShapeIndex))
-		{
-			StringName = BodySetup->AggGeom.SphereElems[ShapeIndex].GetName().GetPlainNameString();
-		}
+		GetPrimitiveName(BodySetup->AggGeom.SphereElems);
 		break;
 	case EAggCollisionShape::Box:
-		if(BodySetup->AggGeom.BoxElems.IsValidIndex(ShapeIndex))
-		{
-			StringName = BodySetup->AggGeom.BoxElems[ShapeIndex].GetName().GetPlainNameString();
-		}
+		GetPrimitiveName(BodySetup->AggGeom.BoxElems);
 		break;
 	case EAggCollisionShape::Sphyl:
-		if(BodySetup->AggGeom.SphylElems.IsValidIndex(ShapeIndex))
-		{
-			StringName = BodySetup->AggGeom.SphylElems[ShapeIndex].GetName().GetPlainNameString();
-		}
+		GetPrimitiveName(BodySetup->AggGeom.SphylElems);
 		break;
 	case EAggCollisionShape::Convex:
-		if(BodySetup->AggGeom.ConvexElems.IsValidIndex(ShapeIndex))
-		{
-			StringName = BodySetup->AggGeom.ConvexElems[ShapeIndex].GetName().GetPlainNameString();
-		}
+		GetPrimitiveName(BodySetup->AggGeom.ConvexElems);
 		break;
 	case EAggCollisionShape::TaperedCapsule:
-		if(BodySetup->AggGeom.TaperedCapsuleElems.IsValidIndex(ShapeIndex))
-		{
-			StringName = BodySetup->AggGeom.TaperedCapsuleElems[ShapeIndex].GetName().GetPlainNameString();
-		}
+		GetPrimitiveName(BodySetup->AggGeom.TaperedCapsuleElems);
+		break;
+	case EAggCollisionShape::LevelSet:
+		GetPrimitiveName(BodySetup->AggGeom.LevelSetElems);
+		break;
+	case EAggCollisionShape::SkinnedLevelSet:
+		GetPrimitiveName(BodySetup->AggGeom.SkinnedLevelSetElems);
+		break;
+	case EAggCollisionShape::MLLevelSet:
+		GetPrimitiveName(BodySetup->AggGeom.MLLevelSetElems);
+		break;
+	case EAggCollisionShape::SkinnedTriangleMesh:
+		GetPrimitiveName(BodySetup->AggGeom.SkinnedTriangleMeshElems);
 		break;
 	}
 
@@ -165,37 +187,42 @@ void FSkeletonTreePhysicsShapeItem::HandleTextCommitted(const FText& InText, ETe
 
 		BodySetup->Modify();
 
+		auto SetPrimitiveName = [this, InText](auto& GeometryCollection)
+			{
+				if (GeometryCollection.IsValidIndex(ShapeIndex))
+				{
+					GeometryCollection[ShapeIndex].SetName(*InText.ToString());
+				}
+			};
+
 		switch (ShapeType)
 		{
 		case EAggCollisionShape::Sphere:
-			if(BodySetup->AggGeom.SphereElems.IsValidIndex(ShapeIndex))
-			{
-				BodySetup->AggGeom.SphereElems[ShapeIndex].SetName(*InText.ToString());
-			}
+			SetPrimitiveName(BodySetup->AggGeom.SphereElems);
 			break;
 		case EAggCollisionShape::Box:
-			if(BodySetup->AggGeom.BoxElems.IsValidIndex(ShapeIndex))
-			{
-				BodySetup->AggGeom.BoxElems[ShapeIndex].SetName(*InText.ToString());
-			}
+			SetPrimitiveName(BodySetup->AggGeom.BoxElems);
 			break;
 		case EAggCollisionShape::Sphyl:
-			if(BodySetup->AggGeom.SphylElems.IsValidIndex(ShapeIndex))
-			{
-				BodySetup->AggGeom.SphylElems[ShapeIndex].SetName(*InText.ToString());
-			}
+			SetPrimitiveName(BodySetup->AggGeom.SphylElems);
 			break;
 		case EAggCollisionShape::Convex:
-			if(BodySetup->AggGeom.ConvexElems.IsValidIndex(ShapeIndex))
-			{
-				BodySetup->AggGeom.ConvexElems[ShapeIndex].SetName(*InText.ToString());
-			}
+			SetPrimitiveName(BodySetup->AggGeom.ConvexElems);
 			break;
 		case EAggCollisionShape::TaperedCapsule:
-			if(BodySetup->AggGeom.TaperedCapsuleElems.IsValidIndex(ShapeIndex))
-			{
-				BodySetup->AggGeom.TaperedCapsuleElems[ShapeIndex].SetName(*InText.ToString());
-			}
+			SetPrimitiveName(BodySetup->AggGeom.TaperedCapsuleElems);
+			break;
+		case EAggCollisionShape::LevelSet:
+			SetPrimitiveName(BodySetup->AggGeom.LevelSetElems);
+			break;
+		case EAggCollisionShape::SkinnedLevelSet:
+			SetPrimitiveName(BodySetup->AggGeom.SkinnedLevelSetElems);
+			break;
+		case EAggCollisionShape::MLLevelSet:
+			SetPrimitiveName(BodySetup->AggGeom.MLLevelSetElems);
+			break;
+		case EAggCollisionShape::SkinnedTriangleMesh:
+			SetPrimitiveName(BodySetup->AggGeom.SkinnedTriangleMeshElems);
 			break;
 		default:
 			check(false);

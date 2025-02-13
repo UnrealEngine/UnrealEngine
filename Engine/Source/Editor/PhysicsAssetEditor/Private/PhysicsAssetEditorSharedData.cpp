@@ -1787,6 +1787,9 @@ EAggCollisionShape::Type ConvertPhysicsAssetGeomTypeToAggCollisionShapeType(EPhy
 	case EPhysAssetFitGeomType::EFG_SingleConvexHull:	return EAggCollisionShape::Type::Convex;
 	case EPhysAssetFitGeomType::EFG_MultiConvexHull:	return EAggCollisionShape::Type::Convex;
 	case EPhysAssetFitGeomType::EFG_LevelSet:			return EAggCollisionShape::Type::LevelSet;
+	case EPhysAssetFitGeomType::EFG_SkinnedLevelSet:	return EAggCollisionShape::Type::SkinnedLevelSet;
+	case EPhysAssetFitGeomType::EFG_MLLevelSet:			return EAggCollisionShape::Type::MLLevelSet;
+	case EPhysAssetFitGeomType::EFG_SkinnedTriangleMesh:return EAggCollisionShape::Type::SkinnedTriangleMesh;
 	default:											return EAggCollisionShape::Type::Unknown;
 	}
 }
@@ -1801,6 +1804,9 @@ EPhysAssetFitGeomType ConvertAggCollisionShapeTypeToPhysicsAssetGeomType(const E
 	case EAggCollisionShape::Type::TaperedCapsule:		return EPhysAssetFitGeomType::EFG_TaperedCapsule;
 	case EAggCollisionShape::Type::Convex:				return EPhysAssetFitGeomType::EFG_SingleConvexHull;
 	case EAggCollisionShape::Type::LevelSet:			return EPhysAssetFitGeomType::EFG_LevelSet;
+	case EAggCollisionShape::Type::SkinnedLevelSet:		return EPhysAssetFitGeomType::EFG_SkinnedLevelSet;
+	case EAggCollisionShape::Type::MLLevelSet:			return EPhysAssetFitGeomType::EFG_MLLevelSet;
+	case EAggCollisionShape::Type::SkinnedTriangleMesh:	return EPhysAssetFitGeomType::EFG_SkinnedTriangleMesh;
 	default:											return EPhysAssetFitGeomType(INDEX_NONE);
 	}
 }
@@ -1838,6 +1844,18 @@ void FPhysicsAssetEditorSharedData::AutoNameAllPrimitives(int32 BodyIndex, EAggC
 		case EAggCollisionShape::TaperedCapsule:
 			PrimitiveCount = BodySetup->AggGeom.TaperedCapsuleElems.Num();
 			break;
+		case EAggCollisionShape::LevelSet:
+			PrimitiveCount = BodySetup->AggGeom.LevelSetElems.Num();
+			break;
+		case EAggCollisionShape::SkinnedLevelSet:
+			PrimitiveCount = BodySetup->AggGeom.SkinnedLevelSetElems.Num();
+			break;
+		case EAggCollisionShape::MLLevelSet:
+			PrimitiveCount = BodySetup->AggGeom.MLLevelSetElems.Num();
+			break;
+		case EAggCollisionShape::SkinnedTriangleMesh:
+			PrimitiveCount = BodySetup->AggGeom.SkinnedTriangleMeshElems.Num();
+			break;
 		}
 
 		for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveCount; PrimitiveIndex++)
@@ -1856,65 +1874,54 @@ void FPhysicsAssetEditorSharedData::AutoNamePrimitive(int32 BodyIndex, EAggColli
 
 	if (UBodySetup* BodySetup = PhysicsAsset->SkeletalBodySetups[BodyIndex])
 	{
+		auto SetElementName = [BodySetup, PrimitiveType, &PrimitiveIndex](auto& GeometryCollection, const TCHAR* NamePostfixText)
+			{
+				if (PrimitiveIndex == INDEX_NONE)
+				{
+					PrimitiveIndex = GeometryCollection.Num() - 1;
+				}
+				if (GeometryCollection.IsValidIndex(PrimitiveIndex))
+				{
+					FName PrimitiveName(FString::Printf(TEXT("%s_%s"), *BodySetup->BoneName.ToString(), NamePostfixText));
+					GeometryCollection[PrimitiveIndex].SetName(PrimitiveName);
+				}
+			};
+
 		if (PrimitiveType == EAggCollisionShape::Sphere)
 		{
-			if (PrimitiveIndex == INDEX_NONE)
-			{
-				PrimitiveIndex = BodySetup->AggGeom.SphereElems.Num() - 1;
-			}
-			if (BodySetup->AggGeom.SphereElems.IsValidIndex(PrimitiveIndex))
-			{
-				FName PrimitiveName(FString::Printf(TEXT("%s_sphere"), *BodySetup->BoneName.ToString()));
-				BodySetup->AggGeom.SphereElems[PrimitiveIndex].SetName(PrimitiveName);
-			}
+			SetElementName(BodySetup->AggGeom.SphereElems, TEXT("sphere"));
 		}
 		else if (PrimitiveType == EAggCollisionShape::Box)
 		{
-			if (PrimitiveIndex == INDEX_NONE)
-			{
-				PrimitiveIndex = BodySetup->AggGeom.BoxElems.Num() - 1;
-			}
-			if (BodySetup->AggGeom.BoxElems.IsValidIndex(PrimitiveIndex))
-			{
-				FName PrimitiveName(FString::Printf(TEXT("%s_box"), *BodySetup->BoneName.ToString()));
-				BodySetup->AggGeom.BoxElems[PrimitiveIndex].SetName(PrimitiveName);
-			}
+			SetElementName(BodySetup->AggGeom.BoxElems, TEXT("box"));
 		}
 		else if (PrimitiveType == EAggCollisionShape::Sphyl)
 		{
-			if (PrimitiveIndex == INDEX_NONE)
-			{
-				PrimitiveIndex = BodySetup->AggGeom.SphylElems.Num() - 1;
-			}
-			if (BodySetup->AggGeom.SphylElems.IsValidIndex(PrimitiveIndex))
-			{
-				FName PrimitiveName(FString::Printf(TEXT("%s_capsule"), *BodySetup->BoneName.ToString()));
-				BodySetup->AggGeom.SphylElems[PrimitiveIndex].SetName(PrimitiveName);
-			}
+			SetElementName(BodySetup->AggGeom.SphylElems, TEXT("capsule"));
 		}
 		else if (PrimitiveType == EAggCollisionShape::Convex)
 		{
-			if (PrimitiveIndex == INDEX_NONE)
-			{
-				PrimitiveIndex = BodySetup->AggGeom.ConvexElems.Num() - 1;
-			}
-			if (BodySetup->AggGeom.ConvexElems.IsValidIndex(PrimitiveIndex))
-			{
-				FName PrimitiveName(FString::Printf(TEXT("%s_convex"), *BodySetup->BoneName.ToString()));
-				BodySetup->AggGeom.ConvexElems[PrimitiveIndex].SetName(PrimitiveName);
-			}
+			SetElementName(BodySetup->AggGeom.ConvexElems, TEXT("convex"));
 		}
 		else if (PrimitiveType == EAggCollisionShape::TaperedCapsule)
 		{
-			if (PrimitiveIndex == INDEX_NONE)
-			{
-				PrimitiveIndex = BodySetup->AggGeom.TaperedCapsuleElems.Num() - 1;
-			}
-			if (BodySetup->AggGeom.TaperedCapsuleElems.IsValidIndex(PrimitiveIndex))
-			{
-				FName PrimitiveName(FString::Printf(TEXT("%s_tapered_capsule"), *BodySetup->BoneName.ToString()));
-				BodySetup->AggGeom.TaperedCapsuleElems[PrimitiveIndex].SetName(PrimitiveName);
-			}
+			SetElementName(BodySetup->AggGeom.TaperedCapsuleElems, TEXT("tapered_capsule"));
+		}
+		else if (PrimitiveType == EAggCollisionShape::LevelSet)
+		{
+			SetElementName(BodySetup->AggGeom.LevelSetElems, TEXT("level_set"));
+		}
+		else if (PrimitiveType == EAggCollisionShape::SkinnedLevelSet)
+		{
+			SetElementName(BodySetup->AggGeom.SkinnedLevelSetElems, TEXT("skinned_level_set"));
+		}
+		else if (PrimitiveType == EAggCollisionShape::MLLevelSet)
+		{
+			SetElementName(BodySetup->AggGeom.MLLevelSetElems, TEXT("ml_level_set"));
+		}
+		else if (PrimitiveType == EAggCollisionShape::SkinnedTriangleMesh)
+		{
+			SetElementName(BodySetup->AggGeom.SkinnedTriangleMeshElems, TEXT("skinned_triangle_mesh"));
 		}
 	}
 }
@@ -3104,16 +3111,23 @@ void FPhysicsAssetEditorSharedData::DeleteCurrentPrim()
 
 	const FScopedTransaction Transaction( NSLOCTEXT("UnrealEd", "DeletePrimitive", "Delete Primitive") );
 
-	for (TMap<UBodySetup*, TArray<FSelection> >::TConstIterator It(BodySelectionMap); It; ++It)
+	for (TMap<UBodySetup*, TArray<FSelection> >::TIterator It(BodySelectionMap); It; ++It)
 	{
 		UBodySetup * BodySetup = It.Key();
-		const TArray<FSelection> & SelectedPrimitives = It.Value();
+		TArray<FSelection>& SelectedPrimitives = It.Value();
+
+		// Sort selected primitives by primitive index to ensure we update element indexes correctly as we modify the geometry arrays.
+		SelectedPrimitives.Sort([](const FSelection& LhsElement, const FSelection& RhsElement) -> bool { return LhsElement.GetPrimitiveIndex() < RhsElement.GetPrimitiveIndex(); });
 
 		int32 SphereDeletedCount = 0;
 		int32 BoxDeletedCount = 0;
 		int32 SphylDeletedCount = 0;
 		int32 ConvexDeletedCount = 0;
 		int32 TaperedCapsuleDeletedCount = 0;
+		int32 LevelSetDeletedCount = 0;
+		int32 SkinnedLevelSetDeletedCount = 0;
+		int32 MLLevelSetDeletedCount = 0;
+		int32 SkinnedTriangleMeshDeletedCount = 0;
 
 		for (int32 i = 0; i < SelectedPrimitives.Num(); ++i)
 		{
@@ -3143,6 +3157,22 @@ void FPhysicsAssetEditorSharedData::DeleteCurrentPrim()
 			else if (SelectedBody.GetPrimitiveType() == EAggCollisionShape::TaperedCapsule)
 			{
 				BodySetup->AggGeom.TaperedCapsuleElems.RemoveAt(SelectedBody.PrimitiveIndex - (TaperedCapsuleDeletedCount++));
+			}
+			else if (SelectedBody.GetPrimitiveType() == EAggCollisionShape::LevelSet)
+			{
+				BodySetup->AggGeom.LevelSetElems.RemoveAt(SelectedBody.PrimitiveIndex - (LevelSetDeletedCount++));
+			}
+			else if (SelectedBody.GetPrimitiveType() == EAggCollisionShape::SkinnedLevelSet)
+			{
+				BodySetup->AggGeom.SkinnedLevelSetElems.RemoveAt(SelectedBody.PrimitiveIndex - (SkinnedLevelSetDeletedCount++));
+			}
+			else if (SelectedBody.GetPrimitiveType() == EAggCollisionShape::MLLevelSet)
+			{
+				BodySetup->AggGeom.MLLevelSetElems.RemoveAt(SelectedBody.PrimitiveIndex - (MLLevelSetDeletedCount++));
+			}
+			else if (SelectedBody.GetPrimitiveType() == EAggCollisionShape::SkinnedTriangleMesh)
+			{
+				BodySetup->AggGeom.SkinnedTriangleMeshElems.RemoveAt(SelectedBody.PrimitiveIndex - (SkinnedTriangleMeshDeletedCount++));
 			}
 
 			// If this bone has no more geometry - remove it totally.

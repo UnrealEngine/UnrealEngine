@@ -842,16 +842,17 @@ bool FPhysicsAssetEditorEditMode::GetCustomInputCoordinateSystem(FMatrix& InMatr
 FVector FPhysicsAssetEditorEditMode::GetWidgetLocation() const
 {
 	// Don't draw widget if nothing selected.
-	if (SharedData->GetSelectedBodyOrPrimitive())
+	if (const FPhysicsAssetEditorSharedData::FSelection* const SelectedObject = SharedData->GetSelectedBodyOrPrimitive())
 	{
-		int32 BoneIndex = SharedData->EditorSkelComp->GetBoneIndex(SharedData->PhysicsAsset->SkeletalBodySetups[SharedData->GetSelectedBodyOrPrimitive()->Index]->BoneName);
-		if(BoneIndex != INDEX_NONE)
+		const int32 BoneIndex = SharedData->EditorSkelComp->GetBoneIndex(SharedData->PhysicsAsset->SkeletalBodySetups[SelectedObject->GetIndex()]->BoneName);
+		check(SelectedObject->GetPrimitiveIndex() != INDEX_NONE); // Expected valid primitive index - all body selections should reference a valid primitive
+		if((BoneIndex != INDEX_NONE) && (SelectedObject->GetPrimitiveIndex() != INDEX_NONE))
 		{
 			FTransform BoneTM = SharedData->EditorSkelComp->GetBoneTransform(BoneIndex);
 			const float Scale = BoneTM.GetScale3D().GetAbsMax();
 			BoneTM.RemoveScaling();
 
-			return SharedData->EditorSkelComp->GetPrimitiveTransform(BoneTM, SharedData->GetSelectedBodyOrPrimitive()->GetIndex(), SharedData->GetSelectedBodyOrPrimitive()->GetPrimitiveType(), SharedData->GetSelectedBodyOrPrimitive()->GetPrimitiveIndex(), Scale).GetTranslation();
+			return SharedData->EditorSkelComp->GetPrimitiveTransform(BoneTM, SelectedObject->GetIndex(), SelectedObject->GetPrimitiveType(), SelectedObject->GetPrimitiveIndex(), Scale).GetTranslation();
 		}
 	}
 	else if (SharedData->GetSelectedCoM())

@@ -4121,7 +4121,7 @@ void FPhysicsAssetEditor::GenerateSkinnedTriangleMesh()
 		}
 		else
 		{
-			SharedData->AutoNameAllPrimitives(BodyIndex, EFG_SkinnedTriangleMesh);
+			SharedData->AutoNamePrimitive(BodyIndex, EAggCollisionShape::SkinnedTriangleMesh);
 			SharedData->ModifySelectedBodies(BodyIndex, true);
 		}
 	}

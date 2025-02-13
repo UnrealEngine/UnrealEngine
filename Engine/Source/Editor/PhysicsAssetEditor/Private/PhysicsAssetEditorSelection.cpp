@@ -103,6 +103,10 @@ void InitializeSelectionWithFirstPrimitive(FPhysicsAssetEditorSelectedElement& S
 		InitializeSelectionWithFirstPrimitive(Selection, AggGeom.SphylElems);
 		InitializeSelectionWithFirstPrimitive(Selection, AggGeom.ConvexElems);
 		InitializeSelectionWithFirstPrimitive(Selection, AggGeom.TaperedCapsuleElems);
+		InitializeSelectionWithFirstPrimitive(Selection, AggGeom.LevelSetElems);
+		InitializeSelectionWithFirstPrimitive(Selection, AggGeom.SkinnedLevelSetElems);
+		InitializeSelectionWithFirstPrimitive(Selection, AggGeom.MLLevelSetElems);
+		InitializeSelectionWithFirstPrimitive(Selection, AggGeom.SkinnedTriangleMeshElems);
 	}
 }
 
