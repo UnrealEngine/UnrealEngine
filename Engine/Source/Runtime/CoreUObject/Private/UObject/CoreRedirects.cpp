@@ -2464,6 +2464,11 @@ bool FCoreRedirects::ReadRedirectsFromIni(const FString& IniName)
 				FParse::Bool(*ValueString, TEXT("MatchSubstring="), bMatchSubstring);
 				FParse::Bool(*ValueString, TEXT("MatchWildcard="), bMatchWildcard);
 
+				// This works around UE-247674.
+				bool bMatchWildcardStrict = false;
+				FParse::Bool(*ValueString, TEXT("MatchWildcardStrict="), bMatchWildcardStrict);
+				bMatchWildcard |= bMatchWildcardStrict;
+
 				FParse::Value(*ValueString, TEXT("OldName="), OldName);
 				FParse::Value(*ValueString, TEXT("NewName="), NewName);
 
@@ -2529,7 +2534,7 @@ bool FCoreRedirects::ReadRedirectsFromIni(const FString& IniName)
 						}
 
 						// UE-209583 - Convert prefix and suffix matches to substring matches since prefix/suffix is currently unoptimized
-						if (bMatchPrefix || bMatchSuffix)
+						if (!bMatchWildcardStrict && (bMatchPrefix || bMatchSuffix))
 						{
 							bMatchSubstring = true;
 						}
@@ -2776,7 +2781,8 @@ bool FCoreRedirects::RemoveRedirectList(TArrayView<const FCoreRedirect> Redirect
 			continue;
 		}
 
-		if (!RedirectToRemove.OldName.HasValidCharacters(RedirectToRemove.RedirectFlags) || !RedirectToRemove.NewName.HasValidCharacters(RedirectToRemove.RedirectFlags))
+		if ((!RedirectToRemove.OldName.HasValidCharacters(RedirectToRemove.RedirectFlags) && !FPackageName::IsVersePackage(RedirectToRemove.OldName.PackageName.ToString()))
+			|| (!RedirectToRemove.NewName.HasValidCharacters(RedirectToRemove.RedirectFlags) && !FPackageName::IsVersePackage(RedirectToRemove.NewName.PackageName.ToString())))
 		{
 			UE_LOG(LogCoreRedirects, Error, TEXT("RemoveRedirect(%s) failed to remove redirect from %s to %s with invalid characters!"), *SourceString, *RedirectToRemove.OldName.ToString(), *RedirectToRemove.NewName.ToString());
 			continue;
