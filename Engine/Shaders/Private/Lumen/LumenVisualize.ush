@@ -5,6 +5,7 @@
 #include "../EyeAdaptationCommon.ush"
 #include "../TonemapCommon.ush"
 #include "LumenReflectionsCombine.ush"
+#include "LumenMaterial.ush"
 
 uint VisualizeHiResSurface;
 uint2 InputViewSize;
@@ -55,20 +56,18 @@ void LumenVisualizationFinalize(
 	if (VisualizeMode == VISUALIZE_MODE_DEDICATED_REFLECTION_RAYS)
 	{
 		const float2 GBufferUV = (ViewportUV * View.ViewRectMinAndSize.zw + 0.5f) * View.BufferSizeAndInvSize.zw;
-		const FGBufferData GBuffer = GetGBufferData(GBufferUV);
-
-		FinalColor.rgb = Luminance(sqrt(GBuffer.BaseColor));
-
-		const bool bFoliage = GBuffer.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE || GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE;
-
+		const uint2 PixelPos = ViewportUV * View.BufferSizeAndInvSize.xy;
+		const FLumenMaterialData Material = ReadMaterialDataFromSceneTextures(PixelPos, GBufferUV);
+		FinalColor.rgb = Luminance(sqrt(Material.DiffuseAlbedo));
+			
 		// Mark pixels which require dedicated reflection rays
-		if (LumenCombineReflectionsAlpha(GBuffer.Roughness, bFoliage) > 0.0f || GBuffer.ShadingModelID == SHADINGMODELID_CLEAR_COAT)
+		if (LumenCombineReflectionsAlpha(Material.Roughness, Material.bHasBackfaceDiffuse) > 0.0f ||  IsClearCoat(Material))
 		{
-			FinalColor.rgb = bFoliage ? float3(0, 1, 0) : float3(1, 0, 0);
+			FinalColor.rgb = Material.bHasBackfaceDiffuse ? float3(0, 1, 0) : float3(1, 0, 0);
 		}
-	
+		
 		// Add sky as a background
-		if (GBuffer.Depth > 1e6)
+		if (Material.SceneDepth > 1e6)
 		{
 			FinalColor.rgb = VisualizeTonemap(EvaluateSkyRadiance(CameraVector));
 		}

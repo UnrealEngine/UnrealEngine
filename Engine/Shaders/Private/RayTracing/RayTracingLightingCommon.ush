@@ -295,10 +295,14 @@ bool HasBackfaceDiffuse(FPackedMaterialClosestHitPayload Payload)
 {
 	#if SUBSTRATE_ENABLED
 	{
+		#if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE == 0
 		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(0,0,0);
 		FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Payload.SubstrateData, SubstrateAddressing, Payload.SubstrateData);
 		const uint BSDFType = SubstratePixelHeader.SubstrateGetBSDFType();
 		return BSDFType == SUBSTRATE_BSDF_TYPE_SLAB && SubstratePixelHeader.HasSubsurface();
+		#else
+		return false;
+		#endif
 	}
 	#else
 	{

@@ -695,6 +695,7 @@ FLumenHitLightingMaterial GetLumenHitLightingMaterial(FRayTracedLightingContext 
 
 	#if SUBSTRATE_ENABLED
 	{
+		#if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE == 0
 		const float3 V = -Ray.Direction;
 
 		const FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(false /*bForceFullyRough*/, true /*bRoughDiffuseEnabled*/, 0 /*PeelLayersAboveDepth*/, false/*bRoughnessTracking*/);
@@ -725,6 +726,7 @@ FLumenHitLightingMaterial GetLumenHitLightingMaterial(FRayTracedLightingContext 
 		LumenMaterial.TopLayerRoughness = SubstrateTopLayerData.Roughness;
 		LumenMaterial.TopLayerSpecularColor = SpecularColor;
 		LumenMaterial.RefractedThroughputPreCoverage = PackedPayload.GetTransmittancePreCoverage();
+		#endif
 	}
 	#else
 	{
