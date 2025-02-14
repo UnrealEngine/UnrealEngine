@@ -15,6 +15,7 @@
 #include "Internationalization/TextHistory.h"
 #include "Logging/LogMacros.h"
 #include "Logging/StructuredLog.h"
+#include "Modules/ModuleManager.h"
 #include "Serialization/CustomVersion.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/LinkerInstancingContext.h"
@@ -2901,4 +2902,51 @@ TEST_CASE("UECore.ParallelFor")
 	});
 
 	REQUIRE(Count == Parallelism);
+}
+
+TEST_CASE("UECore.ModuleManager")
+{
+	struct RAII final
+	{
+		~RAII()
+		{
+			// We've unloaded the module so of course it isn't loaded!
+			REQUIRE(!FModuleManager::Get().IsModuleLoaded(TEXT("CoreUObject")));
+
+			REQUIRE(FModuleManager::Get().LoadModule(TEXT("CoreUObject")));
+			REQUIRE(FModuleManager::Get().IsModuleLoaded(TEXT("CoreUObject")));
+		}
+	};
+
+	SECTION("POD FName")
+	{
+		RAII _;
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(FModuleManager::Get().UnloadModule(TEXT("CoreUObject")));
+			AutoRTFM::AbortTransaction();
+		});
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(FModuleManager::Get().UnloadModule(TEXT("CoreUObject")));
+		});
+	}
+
+	SECTION("FName")
+	{
+		RAII _;
+		AutoRTFM::Testing::Abort([&]
+		{
+			FName Name(TEXT("CoreUObject"));
+			REQUIRE(FModuleManager::Get().UnloadModule(Name));
+			AutoRTFM::AbortTransaction();
+		});
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			FName Name(TEXT("CoreUObject"));
+			REQUIRE(FModuleManager::Get().UnloadModule(Name));
+		});
+	}
 }

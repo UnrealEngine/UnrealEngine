@@ -1090,6 +1090,17 @@ bool FModuleManager::UnloadModule( const FName InModuleName, bool bIsShutdown, b
 		// Only if already loaded
 		if( ModuleInfo.Module.IsValid() )
 		{
+			// If we are running in a transaction we defer the unload until we know the body of
+			// the transaction is definitely going to be committed.
+			if (AutoRTFM::IsClosed())
+			{
+				AutoRTFM::OnCommit([this, InModuleName, bIsShutdown, bAllowUnloadCode]
+				{
+					this->UnloadModule(InModuleName, bIsShutdown, bAllowUnloadCode);
+				});
+				return true;
+			}
+
 			// Will offer use-before-ready protection at next reload
 			ModuleInfo.bIsReady = false;
 
