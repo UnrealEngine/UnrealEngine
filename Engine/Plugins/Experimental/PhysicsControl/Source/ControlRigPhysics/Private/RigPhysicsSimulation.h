@@ -170,7 +170,12 @@ private:
 	TObjectPtr<UControlRig> OwningControlRig;
 	FRigComponentKey        PhysicsSolverComponentKey;
 
+	// All the bodies, but in no particular order
 	TMap<FRigComponentKey, FRigBodyRecord> BodyRecords;
+
+	// Ordering so that we can traverse from root to leaf bones
+	TArray<FRigComponentKey> SortedBodyComponentKeys;
+
 	TSharedPtr<ImmediatePhysics::FSimulation> Simulation;
 
 	// Used to store things like collision shapes.
