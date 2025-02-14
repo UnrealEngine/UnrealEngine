@@ -1007,8 +1007,11 @@ void FPeerGroup::TickSend(FTickState& State, FHost& Host, FPoller& Poller)
 		FOutcome Outcome = FOutcome::None();
 
 		FSocket Socket;
-		if (Socket.Create(Poller))
+		if (Socket.Create())
 		{
+			FWaitable Waitable = Socket.GetWaitable();
+			Poller.Register(Waitable);
+
 			Outcome = Host.Connect(Socket);
 		}
 		else
