@@ -168,7 +168,16 @@ ETransactionResult FContext::RollbackTransaction(EContextStatus NewStatus)
 		   NewStatus == EContextStatus::AbortedByCascadingRetry);
 
 	Status = NewStatus;
-
+		
+	if (Status == EContextStatus::AbortedByCascadingRetry)
+	{
+		if (ForTheRuntime::GetInternalAbortAction() != ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort)
+		{
+			EXPECT(0 == NumAbortAndRetries);
+			NumAbortAndRetries += 1;
+		}
+	}
+	
 	ETransactionResult Result = ETransactionResult::AbortedByRequest;
 
 	if (GetNumDeferredTransactions())
@@ -539,12 +548,6 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 				// required be done before we attempt to re-execute.
 				PostAbortCallback();
 				PostAbortCallback.Reset();
-				
-				if (ForTheRuntime::GetInternalAbortAction() != ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort)
-				{
-					EXPECT(0 == NumAbortAndRetries);
-					NumAbortAndRetries += 1;
-				}
 				
 				ASSERT(Status == EContextStatus::InPostAbort);
 				Status = EContextStatus::OnTrack;
