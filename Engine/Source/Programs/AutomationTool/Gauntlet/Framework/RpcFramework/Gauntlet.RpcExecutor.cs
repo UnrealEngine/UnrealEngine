@@ -755,18 +755,13 @@ namespace Gauntlet
 			{
 				foreach (RpcArgumentDesc ArgDesc in RpcEntry.Args)
 				{
-					object ArgValue;
-
-					if (!InArgs.TryGetValue(ArgDesc.Name, out ArgValue))
+					if (!InArgs.ContainsKey(ArgDesc.Name) && !ArgDesc.Optional)
 					{
-						if ( !ArgDesc.Optional )
-						{
-							Log.Warning(string.Format("RPC {0} lists mandatory argument {1} of type {2} which was not provided. Please either repair argument list or update RPC Definition.",
-								RpcName, ArgDesc.Name, ArgDesc.Type));
-						}
+						Log.Warning(string.Format("RPC {0} lists mandatory argument {1} of type {2} which was not provided. Please either repair argument list or update RPC Definition.",
+							RpcName, ArgDesc.Name, ArgDesc.Type));
 						continue;
 					}
-
+					object ArgValue = InArgs[ArgDesc.Name];
 					if (ArgValue == null)
 					{
 						Log.Warning(string.Format("RPC {0} argument {1} of expected type {2} is null. If null is a possible value please make value optional in RPC instead.",
