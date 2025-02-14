@@ -495,6 +495,10 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnCSVProfileEndFrame);
 	FOnCSVProfileEndFrame& OnCSVProfileEndFrame() { return OnCSVProfileEndFrameDelegate; }
 
+	/** Called when an event is emitted */
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnCSVEvent, const FString& /* CategoryName */, const FString& /* EventText */);
+	FOnCSVEvent& OnCSVProfileEvent() { return OnCSVProfileEventDelegate; }
+
 	void SetRenderThreadId(uint32 InRenderThreadId)
 	{
 		RenderThreadId = InRenderThreadId;
@@ -566,6 +570,7 @@ private:
 	FOnCSVProfileEnd OnCSVProfileEndDelegate;
 	FOnCSVProfileEndFrame OnCSVProfileEndFrameDelegate;
 	FOnCSVProfileFinished OnCSVProfileFinishedDelegate;
+	FOnCSVEvent OnCSVProfileEventDelegate;
 
 	std::atomic<uint32> RenderThreadId{ 0 };
 	std::atomic<uint32> RHIThreadId{ 0 };

@@ -4273,7 +4273,20 @@ void FCsvProfiler::RecordEvent(int32 CategoryIndex, const FString& EventText)
 	if (GCsvProfilerIsCapturing && GCsvCategoriesEnabled[CategoryIndex])
 	{
 		LLM_SCOPE(ELLMTag::CsvProfiler);
-		UE_LOG(LogCsvProfiler, Display, TEXT("CSVEvent \"%s\" [Frame %d]"), *EventText, FCsvProfiler::Get()->GetCaptureFrameNumber());
+
+		// Log the event and broadcast to delegates
+		if (CategoryIndex == CSV_CATEGORY_INDEX_GLOBAL)
+		{
+			UE_LOG(LogCsvProfiler, Display, TEXT("CSVEvent \"%s\" [Frame %d]"), *EventText, FCsvProfiler::Get()->GetCaptureFrameNumber());
+			FCsvProfiler::Get()->OnCSVProfileEvent().Broadcast(FString(), EventText);
+		}
+		else
+		{
+			FString CategoryName = FCsvCategoryData::Get()->GetCategoryNameByIndex(CategoryIndex);
+			UE_LOG(LogCsvProfiler, Display, TEXT("CSVEvent \"%s/%s\" [Frame %d]"), *CategoryName, *EventText, FCsvProfiler::Get()->GetCaptureFrameNumber());
+			FCsvProfiler::Get()->OnCSVProfileEvent().Broadcast(CategoryName, EventText);
+		}
+
 		FCsvProfilerThreadData::Get().AddEvent(EventText, CategoryIndex);
 		if (GCsvEventExecCmds)
 		{
