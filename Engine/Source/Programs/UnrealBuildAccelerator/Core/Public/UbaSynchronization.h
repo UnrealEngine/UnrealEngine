@@ -16,6 +16,8 @@ namespace uba
 	template<typename Type>
 	using Atomic = std::atomic<Type>;
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	struct AtomicU64 : Atomic<u64>
 	{
 		AtomicU64(u64 initialValue = 0) : Atomic<u64>(initialValue) {}
@@ -24,16 +26,16 @@ namespace uba
 		void operator=(const AtomicU64& o) { store(o); }
 	};
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	class CriticalSection
 	{
 	public:
-		CriticalSection();
+		CriticalSection(bool recursive = true);
 		~CriticalSection();
 
 		void Enter();
 		void Leave();
-
-		template<class Functor> auto Scoped(const Functor& f);
 
 	private:
 		#if PLATFORM_WINDOWS
@@ -46,19 +48,7 @@ namespace uba
 		CriticalSection& operator=(const CriticalSection&) = delete;
 	};
 
-	class ScopedCriticalSection 
-	{
-	public:
-		ScopedCriticalSection(CriticalSection& cs) : m_cs(cs), m_active(true) { cs.Enter(); }
-		~ScopedCriticalSection() { Leave(); }
-		void Enter() { if (m_active) return; m_cs.Enter(); m_active = true; }
-		void Leave() { if (!m_active) return; m_cs.Leave(); m_active = false; }
-	private:
-		CriticalSection& m_cs;
-		bool m_active;
-	};
-
-	template<class Functor> auto CriticalSection::Scoped(const Functor& f) { ScopedCriticalSection c(*this); return f(); }
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	class ReaderWriterLock
 	{
@@ -88,10 +78,13 @@ namespace uba
 		ReaderWriterLock& operator=(const ReaderWriterLock&) = delete;
 	};
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	#if !UBA_TRACK_CONTENTION
 	#define SCOPED_READ_LOCK(readerWriterLock, name) ScopedReadLock name(readerWriterLock);
 	#define SCOPED_WRITE_LOCK(readerWriterLock, name) ScopedWriteLock name(readerWriterLock);
 	#define SCOPED_CRITICAL_SECTION(cs, name) ScopedCriticalSection name(cs);
+	#define SCOPED_FUTEX(cs, name) ScopedFutex name(cs);
 	#else
 	u64 GetTime();
 	struct ContentionTracker { void Add(u64 t) { time += t; ++count; }; Atomic<u64> time; Atomic<u64> count; const char* file; u64 line; };
@@ -105,9 +98,25 @@ namespace uba
 
 	#define SCOPED_READ_LOCK(readerWriterLock, name) SCOPED_LOCK_INTERNAL(readerWriterLock, ScopedReadLock, name)
 	#define SCOPED_WRITE_LOCK(readerWriterLock, name) SCOPED_LOCK_INTERNAL(readerWriterLock, ScopedWriteLock, name)
-	#define SCOPED_CRITICAL_SECTION(cs, name) SCOPED_LOCK_INTERNAL(cs, ScopedCriticalSection,  name)
+	#define SCOPED_CRITICAL_SECTION(cs, name) SCOPED_LOCK_INTERNAL(cs, ScopedCriticalSection, name)
+	#define SCOPED_FUTEX(futex, name) SCOPED_LOCK_INTERNAL(futex, ScopedFutex, name)
 	#endif
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	class ScopedCriticalSection 
+	{
+	public:
+		ScopedCriticalSection(CriticalSection& cs) : m_cs(cs), m_active(true) { cs.Enter(); }
+		~ScopedCriticalSection() { Leave(); }
+		void Enter() { if (m_active) return; m_cs.Enter(); m_active = true; }
+		void Leave() { if (!m_active) return; m_cs.Leave(); m_active = false; }
+	private:
+		CriticalSection& m_cs;
+		bool m_active;
+	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	class ScopedReadLock
 	{
@@ -121,6 +130,8 @@ namespace uba
 		bool m_active = true;
 	};
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	class ScopedWriteLock
 	{
 	public:
@@ -132,6 +143,19 @@ namespace uba
 		ReaderWriterLock& m_lock;
 		bool m_active = true;
 	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	#if PLATFORM_WINDOWS
+	using Futex = ReaderWriterLock;
+	using ScopedFutex = ScopedWriteLock;
+	#else
+	class Futex : public CriticalSection { Futex() : CriticalSection(false) {} };
+	using ScopedFutex = ScopedCriticalSection;
+	#endif
+
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	template<typename Lambda>
 	struct ScopeGuard
@@ -152,4 +176,6 @@ namespace uba
 	};
 	template<typename Lambda>
 	ScopeGuard<Lambda> MakeGuard(Lambda&& lambda) { return ScopeGuard<Lambda>(std::move(lambda)); }
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 }

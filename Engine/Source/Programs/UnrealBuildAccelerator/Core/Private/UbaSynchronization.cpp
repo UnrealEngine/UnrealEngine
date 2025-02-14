@@ -9,7 +9,7 @@
 
 namespace uba
 {
-	CriticalSection::CriticalSection()
+	CriticalSection::CriticalSection(bool recursive)
 	{
 		#if PLATFORM_WINDOWS
 		static_assert(alignof(CRITICAL_SECTION) == alignof(CriticalSection));
@@ -18,11 +18,18 @@ namespace uba
 		#else
 		static_assert(alignof(pthread_mutex_t) == alignof(CriticalSection));
 		static_assert(sizeof(data) >= sizeof(pthread_mutex_t));
-		pthread_mutexattr_t attr;
-		pthread_mutexattr_init(&attr);
-		pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
-		int res = pthread_mutex_init((pthread_mutex_t*)data, &attr);(void)res;
-		UBA_ASSERTF(res == 0, TC("pthread_mutex_init failed: %i"), res);
+		int res;
+		if (recursive)
+		{
+			pthread_mutexattr_t attr;
+			pthread_mutexattr_init(&attr);
+			pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+			res = pthread_mutex_init((pthread_mutex_t*)data, &attr);
+		}
+		else
+			res = pthread_mutex_init((pthread_mutex_t*)data, nullptr);
+
+		UBA_ASSERTF(res == 0, TC("pthread_mutex_init failed: %i"), res);(void)res;
 		#endif
 	}
 
