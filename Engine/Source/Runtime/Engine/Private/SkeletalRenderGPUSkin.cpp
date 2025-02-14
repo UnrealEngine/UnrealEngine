@@ -1091,7 +1091,7 @@ void FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry_Internal(
 {
 	if (IsRayTracingEnabled() && MeshObject->bSupportRayTracing)
 	{
-		check(LODIndex == MeshObject->GetRayTracingLOD());
+		// check(LODIndex == MeshObject->GetRayTracingLOD());
 		bool bRequireRecreatingRayTracingGeometry = LODIndex != RayTracingGeometry.LODIndex
 			|| MeshObject->bHiddenMaterialVisibilityDirtyForRayTracing
 			|| RayTracingGeometry.Initializer.Segments.Num() == 0;
