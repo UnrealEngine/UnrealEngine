@@ -3531,7 +3531,7 @@ bool UGameFeaturesSubsystem::FindOrCreatePluginDependencyStateMachines(const FSt
 			OutDependencyMachines.Add(ResolvedDependency);
 		}
 
-		OutDependencyMachines.Sort();
+		Algo::Sort(OutDependencyMachines);
 		OutDependencyMachines.SetNum(Algo::Unique(OutDependencyMachines));
 		return true;
 	}
@@ -3555,7 +3555,7 @@ bool UGameFeaturesSubsystem::FindPluginDependencyStateMachinesToActivate(const F
 			return false;
 		}
 	});
-	OutDependencyMachines.Sort();
+	Algo::Sort(OutDependencyMachines);
 	OutDependencyMachines.SetNum(Algo::Unique(OutDependencyMachines));
 
 	return bResult;
@@ -3576,7 +3576,7 @@ bool UGameFeaturesSubsystem::FindPluginDependencyStateMachinesToDeactivate(const
 		}
 		return true;
 	});
-	OutDependencyMachines.Sort();
+	Algo::Sort(OutDependencyMachines);
 	OutDependencyMachines.SetNum(Algo::Unique(OutDependencyMachines));
 
 	return bResult;
