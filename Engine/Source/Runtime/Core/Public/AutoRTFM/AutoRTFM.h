@@ -1196,6 +1196,9 @@ namespace ForTheRuntime
 	// all but 1/1000's calls via `CoinTossDisable`.
 	UE_AUTORTFM_API void SetAutoRTFMEnabledProbability(float Chance);
 
+	// Get the enabled probability set via `SetAutoRTFMEnabledProbability`.
+	UE_AUTORTFM_API float GetAutoRTFMEnabledProbability();
+
 	// Call to randomly disable AutoRTFM with a probability set with `SetAutoRTFMEnabledProbability`.
 	// Returns true if AutoRTFM was disabled by this call.
 	UE_AUTORTFM_API bool CoinTossDisable();

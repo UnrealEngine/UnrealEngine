@@ -201,7 +201,7 @@ static FAutoConsoleVariable CVarAutoRTFMMemoryValidationStatisticsEnabled(
 
 static FAutoConsoleVariable CVarAutoRTFMEnabledProbability(
 	TEXT("AutoRTFMEnabledProbability"),
-	0.0f,
+	AutoRTFM::ForTheRuntime::GetAutoRTFMEnabledProbability(),
 	TEXT("A rational percentage from [0..100] of what threshold to `CoinTossDisable` AutoRTFM. 100 means always enable, 0 means always disable"),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
 	{

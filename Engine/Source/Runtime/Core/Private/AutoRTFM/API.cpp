@@ -175,6 +175,15 @@ namespace AutoRTFM
 #endif
 		}
 
+		float GetAutoRTFMEnabledProbability()
+		{
+#if UE_AUTORTFM
+			return GAutoRTFMEnabledProbability;
+#else
+			return 0.0f;
+#endif
+		}
+
 		bool CoinTossDisable()
 		{
 #if UE_AUTORTFM
