@@ -112,8 +112,8 @@ public:
 	TArray<FString> FilePaths;
 	
 	/**
-	 * The "frame templated" file paths. This groups together a set of output frames by frame number, eg "Seq.Shot.#.exr" if the frame template was
-	 * "#". If the render layer has more than one output type in it (eg, EXR and JPEG), there may be more than one path here, but there should only
+	 * The "frame templated" file paths. This groups together a set of output frames by frame number, eg "Seq.Shot.{frame_placeholder}.exr".
+	 * If the render layer has more than one output type in it (eg, EXR and JPEG), there may be more than one path here, but there should only
 	 * be one per output type.
 	 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Movie Pipeline")

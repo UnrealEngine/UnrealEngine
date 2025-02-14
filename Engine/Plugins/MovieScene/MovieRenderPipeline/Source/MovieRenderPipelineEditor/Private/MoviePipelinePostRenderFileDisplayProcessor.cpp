@@ -2,7 +2,10 @@
 
 #include "MoviePipelinePostRenderFileDisplayProcessor.h"
 
+#include "Graph/MovieRenderGraphEditorSettings.h"
+#include "Internationalization/Regex.h"
 #include "MovieGraphImageSequenceOutputNode.h"
+#include "MoviePipelineUtils.h"
 #include "MovieRenderPipelineCoreModule.h"
 
 FMoviePipelinePostRenderFileDisplayProcessor::FMoviePipelinePostRenderFileDisplayProcessor(const FMovieGraphPostRenderSettings& InPostRenderSettings)
@@ -20,6 +23,11 @@ void FMoviePipelinePostRenderFileDisplayProcessor::OpenFiles() const
 {
 	TArray<FString> FinalListOfFilesToOpen;
 	const FMovieGraphPostRenderVideoPlayOptions* FinalPlayOptions = nullptr;
+
+	// The start and end frames to use for opening files. Currently only one set of start and end frames is supported, mostly due to restrictions on
+	// how they can be passed to third-party image viewers.
+	FString StartFrame;
+	FString EndFrame;
 	
 	for (FMoviePipelineOutputData& OutputData : PipelineOutputData)
 	{
@@ -28,6 +36,12 @@ void FMoviePipelinePostRenderFileDisplayProcessor::OpenFiles() const
 		// FindFilesToOpen() may return files we want to filter out; this is the final list of what should be opened, as well as the settings that
 		// contain the application executable to use for opening the files.
 		GetFilteredFilesToOpen(FilesToOpen, FinalListOfFilesToOpen, FinalPlayOptions);
+
+		if (StartFrame.IsEmpty() && EndFrame.IsEmpty())
+		{
+			StartFrame = FilesToOpen.StartFrameString;
+			EndFrame = FilesToOpen.EndFrameString;
+		}
 
 		// Settings may dictate that only one job's worth of media should be opened
 		if (PostRenderSettings.PostRenderImageSequencePlayOptions.JobPlayback != EMovieGraphJobPlaybackRange::AllJobs)
@@ -39,7 +53,7 @@ void FMoviePipelinePostRenderFileDisplayProcessor::OpenFiles() const
 	// Open the application with the filtered list of files
 	if (!FinalListOfFilesToOpen.IsEmpty() && FinalPlayOptions)
 	{
-		LaunchFilesWithSettings(FinalListOfFilesToOpen, FinalPlayOptions);
+		LaunchFilesWithSettings(FinalListOfFilesToOpen, FinalPlayOptions, TTuple<FString, FString>(StartFrame, EndFrame));
 	}
 }
 
@@ -85,9 +99,19 @@ FMoviePipelinePostRenderFileDisplayProcessor::FFilesToOpen FMoviePipelinePostRen
 		{
 			for (const FString& ImagePath : InImagePaths)
 			{
-				if (FrameTemplateToFilePaths.Value.Contains(ImagePath))
+				const TArray<FString>& ImagesAssociatedWithFrameTemplate = FrameTemplateToFilePaths.Value;
+				const FString& FrameTemplatedPath = FrameTemplateToFilePaths.Key;
+				
+				// Get the frame range of this image sequence. This will merge this image sequence's frame range with other image sequences found.
+				// For example, if shot1 has a frame range of 0-100, and shot2 has a frame range of 101-200, and this method is called on both shots,
+				// FFilesToOpen will have a frame range of 0-200.
+				GetStartAndEndFrames(FrameTemplatedPath, InImagePaths, FilesToOpen);
+				
+				// Add the frame-templated path if the templated path is associated with this non-templated path AND the templated path has not already
+				// been added to the list of files to open
+				if (ImagesAssociatedWithFrameTemplate.Contains(ImagePath) && !FilesToOpen.Images.Contains(FrameTemplatedPath))
 				{
-					FilesToOpen.Images.Add(FrameTemplateToFilePaths.Key);
+					FilesToOpen.Images.Add(FrameTemplatedPath);
 
 					// Found an image that matched this frame templated path; move on to the next frame template and see if a path matches it
 					break;
@@ -395,8 +419,67 @@ void FMoviePipelinePostRenderFileDisplayProcessor::GetHighestPriorityExtensions(
 	}
 }
 
-void FMoviePipelinePostRenderFileDisplayProcessor::LaunchFilesWithSettings(const TArray<FString>& InFilesToOpen, const FMovieGraphPostRenderVideoPlayOptions* InPlayOptions) const
+void FMoviePipelinePostRenderFileDisplayProcessor::LaunchFilesWithSettings(const TArray<FString>& InFilesToOpen, const FMovieGraphPostRenderVideoPlayOptions* InPlayOptions, const TTuple<FString, FString>& InFrameRangeToOpen) const
 {
+	const FString StartFrame = InFrameRangeToOpen.Key;
+	const FString EndFrame = InFrameRangeToOpen.Value;
+	
+	auto ReplaceFramePlaceholderInFiles = [&StartFrame, &InFilesToOpen]()
+	{
+		FString FramePlaceholder;
+		
+		const EMovieGraphFrameRangeNotation FrameRangeNotationType = GetDefault<UMovieRenderGraphEditorSettings>()->PostRenderSettings.PostRenderImageSequencePlayOptions.FrameRangeNotation;
+		switch (FrameRangeNotationType)
+		{
+		case EMovieGraphFrameRangeNotation::Hash:
+		case EMovieGraphFrameRangeNotation::HashWithStartEndFrame:
+			FramePlaceholder = TEXT("#");
+			break;
+		case EMovieGraphFrameRangeNotation::DollarF:
+			FramePlaceholder = TEXT("$F");
+			break;
+		case EMovieGraphFrameRangeNotation::StartFrame:
+			{
+				FramePlaceholder = StartFrame;
+				break;
+			}
+		}
+		
+		// Make sure the paths are in the right format for the platform, and have any frame templating applied
+		TArray<FString> TransformedFilePaths = InFilesToOpen;
+		for (FString& FileToOpen : TransformedFilePaths)
+		{
+			FPaths::MakePlatformFilename(FileToOpen);
+
+			if (!FramePlaceholder.IsEmpty())
+			{
+				FileToOpen.ReplaceInline(TEXT("{frame_placeholder}"), *FramePlaceholder);
+			}
+		}
+
+		return TransformedFilePaths;
+	};
+
+	auto InjectFrameRange = [this, &StartFrame, &EndFrame](FString& InConcatenatedFilePaths)
+	{
+		if (!StartFrame.IsEmpty() && !EndFrame.IsEmpty())
+		{
+			const FString FrameRangeString = FString::Format(TEXT("{0}-{1}"), { StartFrame, EndFrame });
+
+			const EMovieGraphFrameRangeNotation FrameRangeNotation = PostRenderSettings.PostRenderImageSequencePlayOptions.FrameRangeNotation;
+			if (FrameRangeNotation == EMovieGraphFrameRangeNotation::HashWithStartEndFrame)
+			{
+				// If using # with frame ranges, specify the frame range after the file path(s). This is how RV expects it.
+				InConcatenatedFilePaths = FString::Format(TEXT("{0} {1}"), { InConcatenatedFilePaths, FrameRangeString });
+			}
+			else if (FrameRangeNotation == EMovieGraphFrameRangeNotation::DollarF)
+			{
+				// $F is used exclusively by MPlay, so provide the frame range via -f with a 1-frame step (eg, "-f 0 150 1")
+				InConcatenatedFilePaths = FString::Format(TEXT("-f {0} 1 {1}"), { FrameRangeString, InConcatenatedFilePaths });
+			}
+		}
+	};
+	
 	if (InPlayOptions->PlaybackMethod == EMovieGraphPlaybackMethod::OperatingSystem)
 	{
 		// Only one frame will be displayed if the OS is being used to open images
@@ -409,17 +492,20 @@ void FMoviePipelinePostRenderFileDisplayProcessor::LaunchFilesWithSettings(const
 		FString ExecutablePathNoQuotes = ExecutablePath.Replace(TEXT("\""), TEXT(""));
 		FPaths::NormalizeFilename(ExecutablePathNoQuotes);
 		
-		// Make sure the paths are in the right format for the platform
-		TArray<FString> TransformedFilePaths = InFilesToOpen;
-		for (FString& FileToOpen : TransformedFilePaths)
-		{
-			FPaths::MakePlatformFilename(FileToOpen);
-		}
+		// Replace {frame_placeholder}, if present, with the appropriate symbol (like '#')
+		const TArray<FString> TransformedFilePaths = ReplaceFramePlaceholderInFiles();
+
+		// Depending on the frame range notation chosen, the command line arguments may need to be augmented with the frame range that was rendered
+		FString ConcatenatedFilePaths = FString::Join(TransformedFilePaths, TEXT(" "));
+		InjectFrameRange(ConcatenatedFilePaths);
 		
 		const FString CommandLineArguments = FString::Format(TEXT("{0} {1}"), {
 			InPlayOptions->AdditionalCommandLineArguments,
-			FString::Join(TransformedFilePaths, TEXT(" "))
+			ConcatenatedFilePaths
 		});
+		
+		const FString FinalCommandString = FString::Format(TEXT("{0} {1}"), {ExecutablePathNoQuotes, CommandLineArguments});
+		UE_LOG(LogMovieRenderPipeline, Display, TEXT("Quick Render: Opening external viewer with command: %s"), *FinalCommandString);
 		
 		// Open the images in the selected application
 		constexpr bool bLaunchDetached = true;
@@ -428,7 +514,6 @@ void FMoviePipelinePostRenderFileDisplayProcessor::LaunchFilesWithSettings(const
 		const FProcHandle ProcHandle = FPlatformProcess::CreateProc(*ExecutablePathNoQuotes, *CommandLineArguments, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, nullptr, 0, nullptr, nullptr, nullptr);
 		if (!ProcHandle.IsValid())
 		{
-			const FString FinalCommandString = FString::Format(TEXT("{0} {1}"), {ExecutablePathNoQuotes, CommandLineArguments});
 			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Unable to open the post-render media viewer. Ensure the executable and its command line arguments have been specified correctly in Editor Preferences. The command that was run: [%s]"), *FinalCommandString);
 		}
 	}
@@ -441,4 +526,49 @@ int32 FMoviePipelinePostRenderFileDisplayProcessor::GetExtensionPriorityIndex(co
 	// Extensions that have a lower index in the array have the highest priority, thus if the extension was not found (-1), it should be
 	// assigned a very high priority number so it is not considered a high priority (10000 is arbitrary).
 	return (ExtensionPriority == INDEX_NONE) ? 10000 : ExtensionPriority;
+}
+
+void FMoviePipelinePostRenderFileDisplayProcessor::GetStartAndEndFrames(const FString& InTemplatedPath, const TArray<FString>& InImagePaths, FFilesToOpen& InOutFilesToOpen) const
+{
+	if (InImagePaths.IsEmpty())
+	{
+		return;
+	}
+
+	// Turn the frame template path into a regex pattern. Eg, C:\SomeFolder\Shot1\Layer1.{frame_placeholder}.exr -> \EC:\SomeFolder\Shot1\Layer1.\Q(\d+)\E.exr\Q
+	// Putting the path parts, excluding the frame number (which has been placed in a capture group), inside an \E\Q group allows us to avoid the need
+	// to escape different characters within the path.
+	// First, surround the entire path with \E\Q, then replace {frame_placeholder} with \Q(\d+)\E to capture the frame number. 
+	const FString ReplacementToken = TEXT(R"(\E(\d+)\Q)");
+	FString RegexString = FString::Format(TEXT(R"(\Q{0}\E)"), {InTemplatedPath});
+	RegexString.ReplaceInline(TEXT("{frame_placeholder}"), *ReplacementToken);
+	const FRegexPattern RegexPattern(RegexString);
+
+	// If this is the first time this method is called, init the Start/End frame numbers with bogus numbers so the loop below knows to immediately
+	// initialize them with frame numbers found within the image paths.
+	if ((InOutFilesToOpen.StartFrame == 0) && (InOutFilesToOpen.EndFrame == 0))
+	{
+		InOutFilesToOpen.StartFrame = 100000;
+		InOutFilesToOpen.EndFrame = -100000;
+	}
+
+	for (const FString& ImagePathTest : InImagePaths)
+	{
+		FRegexMatcher FrameMatcher(RegexPattern, ImagePathTest);
+		if (FrameMatcher.FindNext())
+		{
+			const FString FrameNumberString = FrameMatcher.GetCaptureGroup(1);
+			const int32 FrameNumber = FCString::Atoi(*FrameNumberString);
+			if (FrameNumber < InOutFilesToOpen.StartFrame)
+			{
+				InOutFilesToOpen.StartFrame = FrameNumber;
+				InOutFilesToOpen.StartFrameString = FrameNumberString;
+			}
+			if (FrameNumber > InOutFilesToOpen.EndFrame)
+			{
+				InOutFilesToOpen.EndFrame = FrameNumber;
+				InOutFilesToOpen.EndFrameString = FrameNumberString;
+			}
+		}
+	}
 }

@@ -43,12 +43,6 @@
 
 #define LOCTEXT_NAMESPACE "FMovieGraphQuickRender"
 
-// Quick Render should be hidden in the UI while under development.
-static TAutoConsoleVariable<bool> CVarMoviePipelineEnableQuickRender(
-	TEXT("MoviePipeline.EnableQuickRender"),
-	false,
-	TEXT("Enables or disables whether the Quick Render feature is exposed in the UI (defaults to off)."));
-
 void FMovieGraphQuickRender::BeginQuickRender(const UMovieGraphQuickRenderSettings& InQuickRenderSettings)
 {
 	UMoviePipelineQueueSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMoviePipelineQueueSubsystem>();
@@ -216,27 +210,27 @@ void FMovieGraphQuickRender::ApplyQuickRenderUpdatesToDuplicateGraph(const UMovi
 {
 	check(TemporaryGraph.IsValid());
 
-	// Global Output Settings
+	// Apply changes to Global Output Settings
 	{
 		UMovieGraphGlobalOutputSettingNode* GlobalOutputSettings = Cast<UMovieGraphGlobalOutputSettingNode>(InjectNodeIntoBranch(UMovieGraphGlobalOutputSettingNode::StaticClass(), UMovieGraphNode::GlobalsPinName));
 
-		// If the frame range type is StartEnd, the frame range doesn't need to be modified
-		if ((InQuickRenderSettings.FrameRangeType == EMovieGraphQuickRenderFrameRangeType::SelectionRange) || (InQuickRenderSettings.FrameRangeType == EMovieGraphQuickRenderFrameRangeType::Custom))
+		auto SetStartFrame = [&GlobalOutputSettings](const int32 StartFrame) -> void
 		{
-			const int32 StartFrame = (InQuickRenderSettings.FrameRangeType == EMovieGraphQuickRenderFrameRangeType::SelectionRange)
-				? ULevelSequenceEditorBlueprintLibrary::GetSelectionRangeStart()
-				: InQuickRenderSettings.CustomStartFrame;
-			const int32 EndFrame = (InQuickRenderSettings.FrameRangeType == EMovieGraphQuickRenderFrameRangeType::SelectionRange)
-				? ULevelSequenceEditorBlueprintLibrary::GetSelectionRangeEnd()
-				: InQuickRenderSettings.CustomEndFrame;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			GlobalOutputSettings->bOverride_CustomPlaybackRangeStartFrame = true;
-			GlobalOutputSettings->CustomPlaybackRangeStartFrame = StartFrame;
+			GlobalOutputSettings->bOverride_CustomPlaybackRangeStart = true;
+			GlobalOutputSettings->CustomPlaybackRangeStart.Type = EMovieGraphSequenceRangeType::Custom;
+			GlobalOutputSettings->CustomPlaybackRangeStart.Value = StartFrame;
+		};
 
-			GlobalOutputSettings->bOverride_CustomPlaybackRangeEndFrame = true;
-			GlobalOutputSettings->CustomPlaybackRangeEndFrame = EndFrame;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		}
+		auto SetEndFrame = [&GlobalOutputSettings](const int32 EndFrame) -> void
+		{
+			GlobalOutputSettings->bOverride_CustomPlaybackRangeEnd = true;
+			GlobalOutputSettings->CustomPlaybackRangeEnd.Type = EMovieGraphSequenceRangeType::Custom;
+			GlobalOutputSettings->CustomPlaybackRangeEnd.Value = EndFrame;
+		};
+
+		const TRange<FFrameNumber> PlaybackRange = GetPlaybackRange(InQuickRenderSettings);
+		SetStartFrame(PlaybackRange.GetLowerBoundValue().Value);
+		SetEndFrame(PlaybackRange.GetUpperBoundValue().Value);
 	}
 
 	// Inject an Apply Viewport Look node if any viewport look flags were specified. Logic outside of Quick Render will for look this node in order to
@@ -618,6 +612,38 @@ UWorld* FMovieGraphQuickRender::GetWorldOfType(EWorldType::Type WorldType)
 	}
 
 	return World;
+}
+
+TRange<FFrameNumber> FMovieGraphQuickRender::GetPlaybackRange(const UMovieGraphQuickRenderSettings& InQuickRenderSettings)
+{
+	const UMovieScene* MovieScene = RenderingLevelSequence->GetMovieScene();
+
+	const TRange<FFrameNumber> PlaybackRange = MovieScene->GetPlaybackRange();
+	FFrameNumber StartFrame = FFrameRate::TransformTime(PlaybackRange.GetLowerBoundValue(), MovieScene->GetTickResolution(), MovieScene->GetDisplayRate()).GetFrame();
+	FFrameNumber EndFrame = FFrameRate::TransformTime(PlaybackRange.GetUpperBoundValue(), MovieScene->GetTickResolution(), MovieScene->GetDisplayRate()).GetFrame();
+
+	if (InQuickRenderSettings.FrameRangeType == EMovieGraphQuickRenderFrameRangeType::SelectionRange)
+	{
+		const int32 SelectionStartFrame = ULevelSequenceEditorBlueprintLibrary::GetSelectionRangeStart();
+		const int32 SelectionEndFrame = ULevelSequenceEditorBlueprintLibrary::GetSelectionRangeEnd();
+
+		if (SelectionStartFrame != 0)
+		{
+			StartFrame = FFrameNumber(SelectionStartFrame);
+		}
+
+		if (SelectionEndFrame != 0)
+		{
+			EndFrame = FFrameNumber(SelectionEndFrame);
+		}
+	}
+	else if (InQuickRenderSettings.FrameRangeType == EMovieGraphQuickRenderFrameRangeType::Custom)
+	{
+		StartFrame = FFrameNumber(InQuickRenderSettings.CustomStartFrame);
+		EndFrame = FFrameNumber(InQuickRenderSettings.CustomEndFrame);
+	}
+
+	return TRange<FFrameNumber>::Inclusive(StartFrame, EndFrame);
 }
 
 void FMovieGraphQuickRender::PerformPreRenderSetup(const UMovieGraphQuickRenderSettings& InQuickRenderSettings)

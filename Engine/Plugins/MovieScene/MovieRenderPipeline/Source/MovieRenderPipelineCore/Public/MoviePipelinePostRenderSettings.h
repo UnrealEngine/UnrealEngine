@@ -54,8 +54,28 @@ enum class EMovieGraphRenderLayerPlaybackRange : uint8
 UENUM(BlueprintType)
 enum class EMovieGraphFrameRangeNotation : uint8
 {
-	Hash UMETA(DisplayName = "#"),
+	/**
+	 * Hash symbol. Includes the rendered frame range after the file path(s) are given on the command line.
+	 * For example, "Layer1.#.exr 100-150" for an image sequence that included the frame number in the file name, and a frame range of 100-150 was rendered. 
+	 */
+	HashWithStartEndFrame UMETA(DisplayName = "# with Start/End Frame"),
+
+	/**
+	 * Hash symbol. Does not include the rendered frame range on the command line.
+	 * For example, "Layer1.#.exr" for an image sequence that included the frame number in the file name. 
+	 */
+	Hash UMETA(DisplayName = "# without Start/End Frame"),
+
+	/**
+	 * $F. Includes the rendered frame range before the file paths(s) are given on the command line.
+	 * For example, "-f 100 150 1 Layer1.$F.exr" for an image sequence that included the frame number in the file name, and a frame range of 100-150 was rendered. 
+	 */
 	DollarF UMETA(DisplayName = "$F"),
+
+	/**
+	 * Use the path for the first rendered frame only.
+	 * For example, "Layer1.100.exr", if frame 100 was the first frame rendered. 
+	 */
 	StartFrame
 };
 

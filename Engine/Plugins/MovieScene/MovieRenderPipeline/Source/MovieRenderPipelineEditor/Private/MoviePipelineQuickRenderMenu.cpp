@@ -14,6 +14,7 @@
 #include "MovieRenderPipelineEditorModule.h"
 #include "MovieRenderPipelineEditorUtils.h"
 #include "MovieRenderPipelineSettings.h"
+#include "MovieRenderPipelineStyle.h"
 #include "PropertyEditorModule.h"
 #include "SActionButton.h"
 #include "Styling/ToolBarStyle.h"
@@ -26,16 +27,6 @@ class UMovieGraphVariable;
 class UMovieGraphConfig;
 
 #define LOCTEXT_NAMESPACE "FMoviePipelineQuickRenderMenu"
-
-bool FMoviePipelineQuickRenderMenu::IsVisible()
-{
-	if (const IConsoleVariable* EnableQuickRenderCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("MoviePipeline.EnableQuickRender")))
-	{
-		return EnableQuickRenderCVar->GetBool();
-	}
-
-	return false;
-}
 
 void FMoviePipelineQuickRenderMenu::AddQuickRenderButtonToToolMenu(UToolMenu* InMenu)
 {
@@ -59,7 +50,7 @@ void FMoviePipelineQuickRenderMenu::AddQuickRenderButtonToToolMenu(UToolMenu* In
 					return LOCTEXT("BeginQuickRender", "Begin Quick Render\n\nQuick Render performs a render without having to manually configure a queue and a graph. A typical quick render uses the current map and level sequence, the level sequence's playback range, and the viewport's look, to generate frames. Several different types of quick renders are available -- see the options drop-down.");
 				})
 			),
-			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "LevelEditor.OpenCinematic")
+			FSlateIcon(FMovieRenderPipelineStyle::Get().GetStyleSetName(), "MovieRenderPipeline.QuickRender.Icon.Toolbar")
 		);
 	
 	Section.AddEntry(QuickRenderLaunchButton);
@@ -337,12 +328,13 @@ void FMoviePipelineQuickRenderMenu::GenerateQuickRenderMenuSection(UToolMenu* In
 		FSlateIcon("LevelSequenceEditorStyle", "LevelSequenceEditor.CreateNewLevelSequenceInLevel"),
 		EMovieGraphQuickRenderMode::CurrentSequence);
 
-	AddQuickRenderModeAction(
+	// The "Current Shot at Playhead" mode is disabled for now, may be added in the future.
+	/*AddQuickRenderModeAction(
 		FName("QuickRender_CurrentShotAtPlayhead"),
 		LOCTEXT("QuickRender_CurrentShotAtPlayheadLabel", "Current Shot at Playhead"),
 		LOCTEXT("QuickRender_CurrentShotAtPlayheadToolTip", "Render the current shot starting at the playhead."),
 		FSlateIcon("LevelSequenceEditorStyle", "LevelSequenceEditor.CreateNewLevelSequenceWithShotsInLevel"),
-		EMovieGraphQuickRenderMode::CurrentShotAtPlayhead);
+		EMovieGraphQuickRenderMode::CurrentShotAtPlayhead);*/
 
 	AddQuickRenderModeAction(
 		FName("QuickRender_CurrentViewport"),

@@ -241,10 +241,7 @@ void FMovieRenderPipelineEditorModule::RegisterToolbarItem()
 	
 	UnregisterToolbarItem();
 	
-	if (FMoviePipelineQuickRenderMenu::IsVisible())
-	{
-		FMoviePipelineQuickRenderMenu::AddQuickRenderButtonToToolMenu(Menu);
-	}
+	FMoviePipelineQuickRenderMenu::AddQuickRenderButtonToToolMenu(Menu);
 }
 
 void FMovieRenderPipelineEditorModule::UnregisterToolbarItem()

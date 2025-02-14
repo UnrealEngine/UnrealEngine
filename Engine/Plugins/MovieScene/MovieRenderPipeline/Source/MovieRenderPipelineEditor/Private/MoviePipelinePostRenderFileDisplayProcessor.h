@@ -30,6 +30,16 @@ private:
 		TArray<FString> AppleProResMovies;
 		TArray<FString> AvidDNxHRMovies;
 
+		// The start and end frame of the first image sequence contained in Images. Representing these as strings is a little strange. It's
+		// to preserve the padding found in the source filename so it doesn't have to be re-derived later in the pipeline (where determining what that
+		// padding is may be tricky). For example, instead of storing an int-based start frame of 10, we can store it as "0010", which is how it
+		// appears in the filename.
+		FString StartFrameString;
+		FString EndFrameString;
+
+		int32 StartFrame = 0;
+		int32 EndFrame = 0;
+
 		FString HighestPriorityImageExtension;
 		FString HighestPriorityVideoExtension;
 	};
@@ -53,14 +63,17 @@ private:
 		FString& OutHighestPriorityImageExtension,
 		FString& OutHighestPriorityVideoExtension) const;
 
-	/** Opens the given files according to the playback settings provided. */
-	void LaunchFilesWithSettings(const TArray<FString>& InFilesToOpen, const FMovieGraphPostRenderVideoPlayOptions* InPlayOptions) const;
+	/** Opens the given files according to the playback settings provided. The frame range of files to open must be specified, but can be empty strings (to open all frames). */
+	void LaunchFilesWithSettings(const TArray<FString>& InFilesToOpen, const FMovieGraphPostRenderVideoPlayOptions* InPlayOptions, const TTuple<FString, FString>& InFrameRangeToOpen) const;
 
 	/**
 	 * Gets the extension's priority according to the Output Type Priority Order list, or 10000 if the extension was not found. A lower index indicates
 	 * higher priority.
 	 */
 	int32 GetExtensionPriorityIndex(const FString& InExtension) const;
+
+	/** Gets the start and end frame of the images provided, based on the frame-templated path. The string and int-based frame numbers in InOutFilesToOpen are updated. */
+	void GetStartAndEndFrames(const FString& InTemplatedPath, const TArray<FString>& InImagePaths, FFilesToOpen& InOutFilesToOpen) const;
 
 private:
 	/** The post-render settings the class was initialized with. Usually sourced from the editor preferences. */

@@ -106,6 +106,9 @@ FMovieRenderPipelineStyle::FMovieRenderPipelineStyle()
 	Set("MovieRenderGraph.CollectionsTree.SmallComboButton", FComboButtonStyle(FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
 		.SetDownArrowPadding(FMargin(0)));
 
+	// Quick Render icons
+	Set("MovieRenderPipeline.QuickRender.Icon.Toolbar", new IMAGE_BRUSH_SVG("QuickRender/QuickRenderToolbar_16", Icon16x16));
+
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }
 

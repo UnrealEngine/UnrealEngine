@@ -89,43 +89,35 @@ FString UMovieGraphImageSequenceOutputNode::CreateFileName(
 	// Take our string path from the Output Setting and resolve it.
 	const FString ResolvedFileName = UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(FileNameFormatString, Params, OutMergedFormatArgs);
 
-	OutFrameTemplatedFileName = GetFrameTemplatedFileName(InPipeline, Params, FileNameFormatString, OutMergedFormatArgs);
+	OutFrameTemplatedFileName = GetFrameTemplatedFileName(Params, FileNameFormatString, OutMergedFormatArgs);
 
 	return ResolvedFileName;
 }
 
 FString UMovieGraphImageSequenceOutputNode::GetFrameTemplatedFileName(
-	const UMovieGraphPipeline* InPipeline, const FMovieGraphFilenameResolveParams& InParams, const FString& InFileNameFormatString, FMovieGraphResolveArgs& OutMergedFormatArgs) const
+	const FMovieGraphFilenameResolveParams& InParams, const FString& InFileNameFormatString, FMovieGraphResolveArgs& OutMergedFormatArgs) const
 {
-	const EMovieGraphFrameRangeNotation FrameRangeNotationType = GetDefault<UMovieRenderGraphEditorSettings>()->PostRenderSettings.PostRenderImageSequencePlayOptions.FrameRangeNotation;
-	FString FramePlaceholder;
+	const FString FramePlaceholder = TEXT("{frame_placeholder}");
 
-	switch (FrameRangeNotationType)
+	FString FrameTemplatedFormatString = InFileNameFormatString;
+	if (FrameTemplatedFormatString.Contains(TEXT("{frame_number}")))
 	{
-	case EMovieGraphFrameRangeNotation::Hash:
-		FramePlaceholder = TEXT("#");
-		break;
-	case EMovieGraphFrameRangeNotation::DollarF:
-		FramePlaceholder = TEXT("$F");
-		break;
-	case EMovieGraphFrameRangeNotation::StartFrame:
-		{
-			const int32 RootStartFrameNumber = InPipeline->GetActiveShotList()[InPipeline->GetCurrentShotIndex()]->ShotInfo.TotalOutputRangeRoot.GetLowerBoundValue().Value;
-			FramePlaceholder = UE::MoviePipeline::GetPaddingFormatString(InParams.ZeroPadFrameNumberCount, RootStartFrameNumber);
-			break;
-		}
-	default:
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("An invalid value was specified for the Frame Range Notation property. This property will be ignored."));
-		break;
+		FrameTemplatedFormatString = InFileNameFormatString.Replace(TEXT("{frame_number}"), *FramePlaceholder);
 	}
-
-	if (!FramePlaceholder.IsEmpty())
+	else if (FrameTemplatedFormatString.Contains(TEXT("{frame_number_rel}")))
 	{
-		const FString FrameTemplatedFormatString = InFileNameFormatString.Replace(TEXT("{frame_number}"), *FramePlaceholder);
-		return UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(FrameTemplatedFormatString, InParams, OutMergedFormatArgs);
+		FrameTemplatedFormatString = InFileNameFormatString.Replace(TEXT("{frame_number_rel}"), *FramePlaceholder);
 	}
-
-	return FString();
+	else if (FrameTemplatedFormatString.Contains(TEXT("{frame_number_shot}")))
+	{
+		FrameTemplatedFormatString = InFileNameFormatString.Replace(TEXT("{frame_number_shot}"), *FramePlaceholder);
+	}
+	else if (FrameTemplatedFormatString.Contains(TEXT("{frame_number_shot_rel}")))
+	{
+		FrameTemplatedFormatString = InFileNameFormatString.Replace(TEXT("{frame_number_shot_rel}"), *FramePlaceholder);
+	}
+	
+	return UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(FrameTemplatedFormatString, InParams, OutMergedFormatArgs);
 }
 
 void UMovieGraphImageSequenceOutputNode::OnReceiveImageDataImpl(UMovieGraphPipeline* InPipeline, UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData, const TSet<FMovieGraphRenderDataIdentifier>& InMask)
@@ -802,7 +794,7 @@ FString UMovieGraphImageSequenceOutputNode_MultiLayerEXR::ResolveOutputFilename(
 
 	FString FinalFilePath = UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(FilePathFormatString, Params, OutResolveArgs);
 
-	OutFrameTemplatedFilename = GetFrameTemplatedFileName(InPipeline, Params, FileNameFormatString, OutResolveArgs);
+	OutFrameTemplatedFilename = GetFrameTemplatedFileName(Params, FileNameFormatString, OutResolveArgs);
 
 	if (FPaths::IsRelative(FinalFilePath))
 	{

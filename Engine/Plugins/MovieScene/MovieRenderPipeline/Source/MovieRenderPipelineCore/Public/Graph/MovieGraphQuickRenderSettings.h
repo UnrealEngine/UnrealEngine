@@ -26,10 +26,19 @@ enum class EMovieGraphQuickRenderButtonMode : uint8
 UENUM(BlueprintType)
 enum class EMovieGraphQuickRenderMode : uint8
 {
+	/** Renders the level sequence that is currently active in Sequencer. */
 	CurrentSequence,
-	CurrentShotAtPlayhead,
+
+	/** Renders the shot that Sequencer's playhead is currently at. This mode is currently not implemented. */
+	/* CurrentShotAtPlayhead, */
+
+	/** Renders a single frame using the current viewport's camera. */
 	CurrentViewport,
+
+	/** Renders one frame for each camera actor selected in the Outliner. */
 	SelectedCameras,
+
+	/** Renders the level sequence active in Sequencer, but uses the viewport's camera instead (for the entire duration of the render). */
 	UseViewportCameraInSequence
 };
 
@@ -149,11 +158,11 @@ public:
 	EMovieGraphQuickRenderFrameRangeType FrameRangeType = EMovieGraphQuickRenderFrameRangeType::PlaybackRange;
 
 	/** The frame in the level sequence that the render will begin on. */
-	UPROPERTY(BlueprintReadWrite, Category="Quick Render")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Quick Render", meta=(EditCondition="FrameRangeType == EMovieGraphQuickRenderFrameRangeType::Custom", EditConditionHides))
 	int32 CustomStartFrame = 0;
 
 	/** The frame in the level sequence that the render will end on. */
-	UPROPERTY(BlueprintReadWrite, Category="Quick Render")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Quick Render", meta=(EditCondition="FrameRangeType == EMovieGraphQuickRenderFrameRangeType::Custom", EditConditionHides))
 	int32 CustomEndFrame = 0;
 
 	/** Values that are set on the variables contained within the graph preset. See note on RefreshVariableAssignments(). */

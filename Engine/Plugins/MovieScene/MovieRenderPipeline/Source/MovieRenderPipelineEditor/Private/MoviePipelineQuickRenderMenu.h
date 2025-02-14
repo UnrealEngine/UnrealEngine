@@ -16,9 +16,6 @@ class FMoviePipelineQuickRenderMenu
 public:
 	FMoviePipelineQuickRenderMenu() = default;
 
-	/** Determines if the Quick Render button should be visible. */
-	static bool IsVisible();
-
 	/** Adds the Quick Render button to the specified tool menu. */
 	static void AddQuickRenderButtonToToolMenu(UToolMenu* InMenu);
 

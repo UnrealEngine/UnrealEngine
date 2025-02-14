@@ -11,7 +11,7 @@ FMovieGraphPostRenderVideoPlayOptions::FMovieGraphPostRenderVideoPlayOptions()
 }
 
 FMovieGraphPostRenderImageSequencePlayOptions::FMovieGraphPostRenderImageSequencePlayOptions()
-	: FrameRangeNotation(EMovieGraphFrameRangeNotation::Hash)
+	: FrameRangeNotation(EMovieGraphFrameRangeNotation::HashWithStartEndFrame)
 	, PlaybackRange(EMovieGraphImageSequencePlaybackRange::FirstFrameOnly)
 {
 	

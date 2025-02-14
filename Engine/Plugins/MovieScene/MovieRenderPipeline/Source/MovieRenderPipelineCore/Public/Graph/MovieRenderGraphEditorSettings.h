@@ -18,6 +18,10 @@ class MOVIERENDERPIPELINECORE_API UMovieRenderGraphEditorSettings : public UDeve
 public:
 	UMovieRenderGraphEditorSettings();
 
+#if WITH_EDITOR
+	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+#endif
+
 	/** If PostRenderBehavior is set to PlayRenderOutput, these settings are used to determine how to play media. */
 	UPROPERTY(Config, EditAnywhere, Category="Play Render Output", meta=(ShowOnlyInnerProperties))
 	FMovieGraphPostRenderSettings PostRenderSettings;

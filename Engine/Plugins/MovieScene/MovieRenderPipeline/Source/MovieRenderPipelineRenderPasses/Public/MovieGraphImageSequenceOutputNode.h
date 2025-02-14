@@ -69,9 +69,8 @@ protected:
 		FMovieGraphResolveArgs& OutMergedFormatArgs,
 		FString& OutFrameTemplatedFileName) const;
 
-	/** Gets a "frame-number templated" filename (eg, Seq.Shot.#.exr) where '#' is used in place of the frame number. */
+	/** Gets a "frame-number templated" filename (eg, Seq.Shot.{frame_placeholder}.exr) where '{frame_placeholder}' is used in place of the frame number. */
 	FString GetFrameTemplatedFileName(
-		const UMovieGraphPipeline* InPipeline,
 		const FMovieGraphFilenameResolveParams& InParams,
 		const FString& InFileNameFormatString,
 		FMovieGraphResolveArgs& OutMergedFormatArgs) const;
