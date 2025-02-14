@@ -940,6 +940,47 @@ bool SPropertyEditorAsset::Supports(const FProperty* NodeProperty)
 	return false;
 }
 
+bool SPropertyEditorAsset::ParseAssetText(const FString& InText, FAssetData& OutAssetData)
+{
+	OutAssetData = {};
+
+	FString PossibleObjectPath = FPackageName::ExportTextPathToObjectPath(InText);
+
+	if (PossibleObjectPath.IsEmpty())
+	{
+		return false;
+	}
+
+	if (PossibleObjectPath == TEXT("None"))
+	{
+		return true;
+	}
+	
+	// All supported paths start with a /
+	if (PossibleObjectPath[0] == TEXT('/'))
+	{
+		const bool bTextIsExportTextPath = PossibleObjectPath != InText;
+
+		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::Get().LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+
+		// Check if we just have a package name.
+		int32 ObjectNameDelimiterIndex;
+		if (!bTextIsExportTextPath && !PossibleObjectPath.FindChar(TEXT('.'), ObjectNameDelimiterIndex))
+		{
+			// Assume that the object we're trying to load is the main asset inside of the package 
+			// which usually has the same name as the short package name.
+			PossibleObjectPath = PossibleObjectPath + TEXT('.') + FPackageName::GetShortName(PossibleObjectPath);
+		}
+
+		if (PossibleObjectPath.Len() < NAME_SIZE)
+		{
+			OutAssetData = AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath(PossibleObjectPath));
+		}
+	}
+
+	return OutAssetData.IsValid();
+}
+
 TSharedRef<SWidget> SPropertyEditorAsset::OnGetMenuContent()
 {
 	FObjectOrAssetData Value;
@@ -1596,7 +1637,7 @@ void SPropertyEditorAsset::OnPaste()
 	FString DestPath;
 	FPlatformApplicationMisc::ClipboardPaste(DestPath);
 	
-	PasteFromText(TEXT(""), DestPath);
+	OnPasteFromText(TEXT(""), DestPath, {});
 }
 
 void SPropertyEditorAsset::OnPasteFromText(
@@ -1604,30 +1645,31 @@ void SPropertyEditorAsset::OnPasteFromText(
 	const FString& InText,
 	const TOptional<FGuid>& InOperationId)
 {
-	if (CanPasteFromText(InTag, InText))
+	FAssetData AssetData;
+	if (CanPasteFromText(InTag, InText, AssetData))
 	{
-		PasteFromText(InTag, InText);
+		PasteFromText(InTag, AssetData);
 	}
 }
 
 void SPropertyEditorAsset::PasteFromText(
 	const FString& InTag,
-	const FString& InText)
+	const FAssetData& InAssetData)
 {
-	if(InText == TEXT("None"))
+	if (!InAssetData.IsValid())
 	{
 		SetValue(nullptr);
 	}
 	else
 	{
-		UObject* Object = LoadObject<UObject>(nullptr, *InText);
+		UObject* Object = InAssetData.GetAsset();
 		if(Object && Object->IsA(ObjectClass))
 		{
 			// Check against custom asset filter
 			if (!OnShouldFilterAsset.IsBound()
-				|| !OnShouldFilterAsset.Execute(FAssetData(Object)))
+				|| !OnShouldFilterAsset.Execute(InAssetData))
 			{
-				SetValue(Object);
+				SetValue(InAssetData);
 			}
 		}
 	}
@@ -1638,36 +1680,26 @@ bool SPropertyEditorAsset::CanPaste()
 	FString ClipboardText;
 	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
 
-	return CanPasteFromText(TEXT(""), ClipboardText);
+	FAssetData AssetData;
+	return CanPasteFromText(TEXT(""), ClipboardText, AssetData);
 }
 
 bool SPropertyEditorAsset::CanPasteFromText(
 	const FString& InTag,
-	const FString& InText) const
+	const FString& InText,
+	FAssetData& OutAssetData) const
 {
 	if (!UE::PropertyEditor::TagMatchesProperty(InTag, PropertyHandle))
 	{
 		return false;
 	}
 
-	const FString PossibleObjectPath = FPackageName::ExportTextPathToObjectPath(InText);
-
-	bool bCanPaste = false;
-
-	if( CanEdit() )
+	if (!CanEdit())
 	{
-		if( PossibleObjectPath == TEXT("None") )
-		{
-			bCanPaste = true;
-		}
-		else
-		{
-			FAssetRegistryModule& AssetRegistryModule = FModuleManager::Get().LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-			bCanPaste = PossibleObjectPath.Len() < NAME_SIZE && AssetRegistryModule.Get().GetAssetByObjectPath( FSoftObjectPath(PossibleObjectPath) ).IsValid();
-		}
+		return false;
 	}
 
-	return bCanPaste;
+	return ParseAssetText(InText, OutAssetData);
 }
 
 FReply SPropertyEditorAsset::OnAssetThumbnailDoubleClick( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent )

@@ -2,7 +2,6 @@
 
 #include "UserInterface/PropertyEditor/SPropertyMenuAssetPicker.h"
 
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "ContentBrowserModule.h"
 #include "Editor.h"
@@ -16,6 +15,7 @@
 #include "PropertyEditorClipboard.h"
 #include "PropertyEditorCopyPastePrivate.h"
 #include "Styling/SlateIconFinder.h"
+#include "UserInterface/PropertyEditor/SPropertyEditorAsset.h"
 #include "UserInterface/PropertyEditor/PropertyEditorAssetConstants.h"
 #include "Widgets/Layout/SBox.h"
 
@@ -240,7 +240,7 @@ void SPropertyMenuAssetPicker::OnPaste()
 	FString DestPath;
 	FPropertyEditorClipboard::ClipboardPaste(DestPath);
 
-	PasteFromText(TEXT(""), DestPath);
+	OnPasteFromText(TEXT(""), DestPath, {});
 }
 
 void SPropertyMenuAssetPicker::OnPasteFromText(
@@ -249,21 +249,22 @@ void SPropertyMenuAssetPicker::OnPasteFromText(
 	const TOptional<FGuid>& InOperationId)
 {
 	// Naive check done elsewhere, guard with proper check here 
-	if (CanPasteFromText(InTag, InText))
+	FAssetData AssetData;
+	if (CanPasteFromText(InTag, InText, AssetData))
 	{
-		PasteFromText(InTag, InText);
+		PasteFromText(InTag, AssetData);
 	}
 }
 
-void SPropertyMenuAssetPicker::PasteFromText(const FString& InTag, const FString& InText)
+void SPropertyMenuAssetPicker::PasteFromText(const FString& InTag, const FAssetData& InAssetData)
 {
-	if(InText == TEXT("None"))
+	if (!InAssetData.IsValid())
 	{
 		SetValue(nullptr);
 	}
 	else
 	{
-		UObject* Object = LoadObject<UObject>(nullptr, *InText);
+		UObject* Object = InAssetData.GetAsset();
 		bool PassesAllowedClassesFilter = true;
 		if (Object && AllowedClasses.Num())
 		{
@@ -281,13 +282,11 @@ void SPropertyMenuAssetPicker::PasteFromText(const FString& InTag, const FString
 		}
 		if( Object && PassesAllowedClassesFilter )
 		{
-			FAssetData ObjectAssetData(Object);
-
 			// Check against custom asset filter
 			if (!OnShouldFilterAsset.IsBound()
-				|| !OnShouldFilterAsset.Execute(ObjectAssetData))
+				|| !OnShouldFilterAsset.Execute(InAssetData))
 			{
-				SetValue(ObjectAssetData);
+				SetValue(InAssetData);
 			}
 		}
 	}
@@ -299,10 +298,11 @@ bool SPropertyMenuAssetPicker::CanPaste()
 	FString ClipboardText;
 	FPropertyEditorClipboard::ClipboardPaste(ClipboardText);
 	
-	return CanPasteFromText(TEXT(""), ClipboardText);
+	FAssetData AssetData;
+	return CanPasteFromText(TEXT(""), ClipboardText, AssetData);
 }
 
-bool SPropertyMenuAssetPicker::CanPasteFromText(const FString& InTag, const FString& InText) const
+bool SPropertyMenuAssetPicker::CanPasteFromText(const FString& InTag, const FString& InText, FAssetData& OutAssetData) const
 {
 	if (!bAllowCopyPaste)
 	{
@@ -314,26 +314,7 @@ bool SPropertyMenuAssetPicker::CanPasteFromText(const FString& InTag, const FStr
 		return false;
 	}
 
-	FString Class;
-	FString PossibleObjectPath = InText;
-	if( InText.Split( TEXT("'"), &Class, &PossibleObjectPath, ESearchCase::CaseSensitive) )
-	{
-		// Remove the last item
-		PossibleObjectPath.LeftChopInline( 1, EAllowShrinking::No );
-	}
-
-	bool bCanPaste = false;
-	if( PossibleObjectPath == TEXT("None") )
-	{
-		bCanPaste = true;
-	}
-	else
-	{
-		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::Get().LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-		bCanPaste = PossibleObjectPath.Len() < NAME_SIZE && AssetRegistryModule.Get().GetAssetByObjectPath( FSoftObjectPath(PossibleObjectPath) ).IsValid();
-	}
-
-	return bCanPaste;
+	return SPropertyEditorAsset::ParseAssetText(InText, OutAssetData);
 }
 
 void SPropertyMenuAssetPicker::OnClear()

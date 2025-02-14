@@ -93,6 +93,13 @@ public:
 	static bool Supports( const FProperty* NodeProperty );
 
 	/**
+	 * Parses the input text and finds the corrisponding asset in the asset registry.
+	 * Supports various types of paths, such as export text, object and package paths.
+	 * @returns True if OutAssetData contains a valid asset, or the input text was None.
+	 */
+	static bool ParseAssetText(const FString& InText, FAssetData& OutAssetData);
+
+	/**
 	 * Construct the widget.
 	 * @param	InArgs				Arguments for widget construction
 	 * @param	InPropertyEditor	The property editor that this widget will operate on. If this is NULL, we expect
@@ -310,7 +317,7 @@ private:
 	/**
 	 * @return True if the (optionally tagged) input contents can be pasted
 	 */
-	bool CanPasteFromText(const FString& InTag, const FString& InText) const;
+	bool CanPasteFromText(const FString& InTag, const FString& InText, FAssetData& OutAssetData) const;
 
 	/**
 	 * Delegate handling pasting an optionally tagged text snippet
@@ -320,7 +327,7 @@ private:
 	/**
 	 * Handle pasting an optionally tagged text snippet
 	 */
-	void PasteFromText(const FString& InTag, const FString& InText);
+	void PasteFromText(const FString& InTag, const FAssetData& InAssetData);
 
 	/**
 	 * @return True of the current clipboard contents can be pasted

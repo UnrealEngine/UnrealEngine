@@ -56,7 +56,7 @@ private:
 	/**
 	 * @return True if the (optionally tagged) input contents can be pasted
 	 */
-	bool CanPasteFromText(const FString& InTag, const FString& InText) const;
+	bool CanPasteFromText(const FString& InTag, const FString& InText, FAssetData& OutAssetData) const;
 
 	/**
 	 * Delegate handling pasting an optionally tagged text snippet
@@ -66,7 +66,7 @@ private:
 	/**
 	 * Handle pasting an optionally tagged text snippet
 	 */
-	void PasteFromText(const FString& InTag, const FString& InText);
+	void PasteFromText(const FString& InTag, const FAssetData& InAssetData);
 
 	/**
 	 * @return True of the current clipboard contents can be pasted
