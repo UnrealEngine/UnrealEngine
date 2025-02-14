@@ -220,7 +220,7 @@ namespace UnrealGameSync
 			if (TryGetWorkspaceName(out workspaceName))
 			{
 				string? workspacePath = WorkspacePathTextBox.Text.Trim();
-				if (SelectProjectFromWorkspaceWindow.ShowModal(this, Perforce, workspaceName, workspacePath, _serviceProvider, out workspacePath))
+				if (SelectProjectFromWorkspaceWindow.ShowModal(this, Perforce, workspaceName, workspacePath, _serviceProvider, _settings.Global.AllowUEFNProjects, out workspacePath))
 				{
 					WorkspacePathTextBox.Text = workspacePath;
 					UpdateOkButton();
@@ -345,7 +345,15 @@ namespace UnrealGameSync
 			LocalFileRadioBtn.Checked = true;
 
 			using OpenFileDialog dialog = new OpenFileDialog();
-			dialog.Filter = "Project files (*.uproject)|*.uproject|Project directory lists (*.uprojectdirs)|*.uprojectdirs|All supported files (*.uproject;*.uprojectdirs)|*.uproject;*.uprojectdirs|All files (*.*)|*.*";
+
+			string filter = "Project files (*.uproject)|*.uproject|Project directory lists (*.uprojectdirs)|*.uprojectdirs|All supported files (*.uproject;*.uprojectdirs)|*.uproject;*.uprojectdirs|All files (*.*)|*.*";
+
+			if (_settings.Global.AllowUEFNProjects)
+			{
+				filter = "Project files (*.uproject;*.uefnproject)|*.uproject;*.uefnproject|Project directory lists (*.uprojectdirs)|*.uprojectdirs|All supported files (*.uproject;*.uefnproject;*.uprojectdirs)|*.uproject;*.uefnproject;*.uprojectdirs|All files (*.*)|*.*";
+			}
+
+			dialog.Filter = filter;
 			dialog.FilterIndex = _settings.FilterIndex;
 
 			if (!String.IsNullOrEmpty(LocalFileTextBox.Text))

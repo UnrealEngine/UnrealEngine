@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -354,9 +355,11 @@ namespace UnrealGameSync
 			{
 				throw new ArgumentException("Project path must start with a slash", nameof(projectPath));
 			}
-			if (!projectPath.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase) && !projectPath.EndsWith(".uprojectdirs", StringComparison.OrdinalIgnoreCase))
+			if (!projectPath.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase) && 
+				!projectPath.EndsWith(".uprojectdirs", StringComparison.OrdinalIgnoreCase) &&
+				!projectPath.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase))
 			{
-				throw new ArgumentException("Project path must be to a .uproject or .uprojectdirs file", nameof(projectPath));
+				throw new ArgumentException("Project path must be to a .uproject, .uefnproject or .uprojectdirs file", nameof(projectPath));
 			}
 		}
 	}
@@ -1661,9 +1664,18 @@ namespace UnrealGameSync
 
 			// Add the default project paths
 			int lastSlashIdx = project.ClientFileName.LastIndexOf('/');
-			if (syncAllProjects || !project.ClientFileName.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase) || lastSlashIdx <= project.ClientRootPath.Length)
+			if (syncAllProjects ||
+				(!project.ClientFileName.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase) &&
+				!project.ClientFileName.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase))
+				|| lastSlashIdx <= project.ClientRootPath.Length)
 			{
 				syncPaths.Add("/...");
+			}
+			else if (project.ClientFileName.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase))
+			{
+				syncPaths.Add("/*");
+				syncPaths.Add("/Engine/...");
+				syncPaths.Add(project.ClientFileName.Substring(project.ClientRootPath.Length, lastSlashIdx - project.ClientRootPath.Length) + "/...");
 			}
 			else
 			{

@@ -26,10 +26,17 @@ namespace UnrealGameSync
 			static readonly string[] Patterns =
 			{
 				"....uproject",
-				"....uprojectdirs",
+				"....uprojectdirs"
 			};
 
-			public static async Task<List<string>> RunAsync(IPerforceConnection perforce, string clientName, CancellationToken cancellationToken)
+			static readonly string[] UEFNPatterns =
+			{
+				"....uproject",
+				"....uprojectdirs",
+				"....uefnproject"
+			};
+
+			public static async Task<List<string>> RunAsync(IPerforceConnection perforce, string clientName, bool allowUEFNProjects, CancellationToken cancellationToken)
 			{
 				ClientRecord clientSpec = await perforce.GetClientAsync(perforce.Settings.ClientName, cancellationToken);
 
@@ -39,8 +46,10 @@ namespace UnrealGameSync
 					throw new UserErrorException($"Client '{clientName}' does not have a valid root directory.");
 				}
 
+				string[] patterns = allowUEFNProjects ? UEFNPatterns : Patterns;
+
 				List<FStatRecord> fileRecords = new List<FStatRecord>();
-				foreach (string pattern in Patterns)
+				foreach (string pattern in patterns)
 				{
 					string filter = String.Format("//{0}/{1}", clientName, pattern);
 
@@ -196,13 +205,13 @@ namespace UnrealGameSync
 			return nextNode;
 		}
 
-		public static bool ShowModal(IWin32Window owner, IPerforceSettings perforce, string workspaceName, string workspacePath, IServiceProvider serviceProvider, [NotNullWhen(true)] out string? newWorkspacePath)
+		public static bool ShowModal(IWin32Window owner, IPerforceSettings perforce, string workspaceName, string workspacePath, IServiceProvider serviceProvider, bool allowUEFNProjects, [NotNullWhen(true)] out string? newWorkspacePath)
 		{
 			perforce = new PerforceSettings(perforce) { ClientName = workspaceName };
 
 			ILogger logger = serviceProvider.GetRequiredService<ILogger<SelectProjectFromWorkspaceWindow>>();
 
-			ModalTask<List<string>>? pathsTask = PerforceModalTask.Execute(owner, "Finding Projects", "Finding projects, please wait...", perforce, (p, c) => EnumerateWorkspaceProjectsTask.RunAsync(p, workspaceName, c), logger);
+			ModalTask<List<string>>? pathsTask = PerforceModalTask.Execute(owner, "Finding Projects", "Finding projects, please wait...", perforce, (p, c) => EnumerateWorkspaceProjectsTask.RunAsync(p, workspaceName, allowUEFNProjects, c), logger);
 			if (pathsTask == null || !pathsTask.Succeeded)
 			{
 				newWorkspacePath = null;
