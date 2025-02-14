@@ -957,15 +957,9 @@ protected:
 	/** Run status set in FinishTask and that used after the task ticks. */
 	TOptional<EStateTreeRunStatus> CompletedStateRunStatus;
 
-	/** Helper struct to store the resolved FStateTreeExecutionState::FCompletedState */
+	/** State that was completed in this frame. */
 	struct FCompletedState : UE::StateTree::FFinishedTask
 	{
-		FCompletedState() = default;
-		FCompletedState(const UE::StateTree::FFinishedTask& Other, EStateTreeRunStatus InRunStatus)
-			: UE::StateTree::FFinishedTask(Other)
-			, RunStatus(InRunStatus)
-		{}
-		EStateTreeRunStatus RunStatus = EStateTreeRunStatus::Unset;
 	};
 
 	/**

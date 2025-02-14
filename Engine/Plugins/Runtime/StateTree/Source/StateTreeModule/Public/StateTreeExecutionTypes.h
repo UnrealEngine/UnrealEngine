@@ -696,7 +696,7 @@ struct FFinishedTask
 	/** Task that is finished and needs to be processed. */
 	FStateTreeIndex16 TaskIndex = FStateTreeIndex16::Invalid;
 	/** The result of the finished task. */
-	EStateTreeFinishTaskType Type = EStateTreeFinishTaskType::Failed;
+	EStateTreeRunStatus RunStatus = EStateTreeRunStatus::Failed;
 	/** The reason of the finished task. */
 	EReasonType Reason = EReasonType::GlobalTask;
 };
