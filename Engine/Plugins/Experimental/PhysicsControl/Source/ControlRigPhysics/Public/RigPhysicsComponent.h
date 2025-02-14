@@ -41,20 +41,12 @@ public:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics)
 	FPhysicsControlModifierData BodyData;
 
-	//==================================================================================================================
-	// Current data
-	//==================================================================================================================
-
 	// The target for when this body is kinematic
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = CurrentPhysics)
-	FTransform CurrentKinematicTarget;
+	FTransform KinematicTarget;
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = CurrentPhysics)
-	ERigPhysicsKinematicTargetSpace CurrentKinematicTargetSpace = ERigPhysicsKinematicTargetSpace::OffsetInBoneSpace;
-
-	// Desired state of the physics body - this will be written to the simulation during UpdatePrePhysics
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = CurrentPhysics)
-	FPhysicsControlModifierData CurrentBodyData;
+	ERigPhysicsKinematicTargetSpace KinematicTargetSpace = ERigPhysicsKinematicTargetSpace::OffsetInBoneSpace;
 
 	virtual void Save(FArchive& Ar) override;
 	virtual void Load(FArchive& Ar) override;

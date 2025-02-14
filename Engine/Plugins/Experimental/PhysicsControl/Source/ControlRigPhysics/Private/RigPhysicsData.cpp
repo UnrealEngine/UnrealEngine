@@ -17,7 +17,7 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsJoint& Data)
 	Ar << Data.LinearProjectionAmount;
 	Ar << Data.AngularProjectionAmount;
 	Ar << Data.ParentInverseMassScale;
-	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::IncludeDriveInJoint)
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigIncludeDriveInJoint)
 	{
 		Ar << Data.Drive;
 	}

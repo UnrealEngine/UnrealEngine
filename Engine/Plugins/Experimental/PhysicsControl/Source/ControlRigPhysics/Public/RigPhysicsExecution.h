@@ -211,9 +211,6 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodySparseData : public
 
 	UPROPERTY(meta = (Input))
 	FPhysicsControlModifierSparseData Data;
-
-	UPROPERTY(meta = (Input))
-	bool bInitial = true;
 };
 
 /**
@@ -235,9 +232,6 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyKinematicTarget : p
 
 	UPROPERTY(meta = (Input))
 	FTransform KinematicTarget;
-
-	UPROPERTY(meta = (Input))
-	bool bInitial = true;
 };
 
 /**
@@ -257,9 +251,6 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyMovementType : publ
 
 	UPROPERTY(meta = (Input))
 	EPhysicsMovementType MovementType = EPhysicsMovementType::Simulated;
-
-	UPROPERTY(meta = (Input))
-	bool bInitial = true;
 };
 
 /**
@@ -278,9 +269,6 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyCollisionType : pub
 
 	UPROPERTY(meta = (Input))
 	TEnumAsByte<ECollisionEnabled::Type> CollisionType = ECollisionEnabled::QueryAndPhysics;
-
-	UPROPERTY(meta = (Input))
-	bool bInitial = true;
 };
 
 /**
@@ -299,9 +287,6 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyGravityMultiplier :
 
 	UPROPERTY(meta = (Input))
 	float GravityMultiplier = 1.0f;
-
-	UPROPERTY(meta = (Input))
-	bool bInitial = true;
 };
 
 /**
@@ -321,9 +306,6 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyPhysicsBlendWeight 
 
 	UPROPERTY(meta = (Input))
 	float PhysicsBlendWeight = 1.0f;
-
-	UPROPERTY(meta = (Input))
-	bool bInitial = true;
 };
 
 /**
@@ -343,9 +325,6 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyUseSkeletalAnimatio
 
 	UPROPERTY(meta = (Input))
 	bool bUseSkeletalAnimation = true;
-
-	UPROPERTY(meta = (Input))
-	bool bInitial = true;
 };
 
 /**
@@ -366,9 +345,6 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyUpdateKinematicFrom
 
 	UPROPERTY(meta = (Input))
 	bool bUpdateKinematicFromSimulation = true;
-
-	UPROPERTY(meta = (Input))
-	bool bInitial = true;
 };
 
 

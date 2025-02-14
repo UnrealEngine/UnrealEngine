@@ -209,7 +209,6 @@ FRigUnit_AddPhysicsBody_Execute()
 						Component->Collision = Collision;
 						Component->Joint = Joint;
 						Component->BodyData = BodyData;
-						Component->CurrentBodyData = BodyData;
 					}
 				}
 			}
@@ -261,8 +260,8 @@ FRigUnit_HierarchySetPhysicsBodyKinematicTarget_Execute()
 		if (FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
 			ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
 		{
-			PhysicsComponent->CurrentKinematicTarget = KinematicTarget;
-			PhysicsComponent->CurrentKinematicTargetSpace = KinematicTargetSpace;
+			PhysicsComponent->KinematicTarget = KinematicTarget;
+			PhysicsComponent->KinematicTargetSpace = KinematicTargetSpace;
 		}
 	}
 }
@@ -277,14 +276,7 @@ FRigUnit_HierarchySetPhysicsBodySparseData_Execute()
 		if (FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
 			ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
 		{
-			if (bInitial)
-			{
-				PhysicsComponent->BodyData.UpdateFromSparseData(Data);
-			}
-			else
-			{
-				PhysicsComponent->CurrentBodyData.UpdateFromSparseData(Data);
-			}
+			PhysicsComponent->BodyData.UpdateFromSparseData(Data);
 		}
 	}
 }
@@ -298,14 +290,7 @@ FRigUnit_HierarchySetPhysicsBodyMovementType_Execute()
 		if (FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
 			ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
 		{
-			if (bInitial)
-			{
-				PhysicsComponent->BodyData.MovementType = MovementType;
-			}
-			else
-			{
-				PhysicsComponent->CurrentBodyData.MovementType = MovementType;
-			}
+			PhysicsComponent->BodyData.MovementType = MovementType;
 		}
 	}
 }
@@ -319,14 +304,7 @@ FRigUnit_HierarchySetPhysicsBodyCollisionType_Execute()
 		if (FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
 			ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
 		{
-			if (bInitial)
-			{
-				PhysicsComponent->BodyData.CollisionType = CollisionType;
-			}
-			else
-			{
-				PhysicsComponent->CurrentBodyData.CollisionType = CollisionType;
-			}
+			PhysicsComponent->BodyData.CollisionType = CollisionType;
 		}
 	}
 }
@@ -340,14 +318,7 @@ FRigUnit_HierarchySetPhysicsBodyGravityMultiplier_Execute()
 		if (FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
 			ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
 		{
-			if (bInitial)
-			{
-				PhysicsComponent->BodyData.GravityMultiplier = GravityMultiplier;
-			}
-			else
-			{
-				PhysicsComponent->CurrentBodyData.GravityMultiplier = GravityMultiplier;
-			}
+			PhysicsComponent->BodyData.GravityMultiplier = GravityMultiplier;
 		}
 	}
 }
@@ -361,14 +332,7 @@ FRigUnit_HierarchySetPhysicsBodyPhysicsBlendWeight_Execute()
 		if (FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
 			ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
 		{
-			if (bInitial)
-			{
-				PhysicsComponent->BodyData.PhysicsBlendWeight = PhysicsBlendWeight;
-			}
-			else
-			{
-				PhysicsComponent->CurrentBodyData.PhysicsBlendWeight = PhysicsBlendWeight;
-			}
+			PhysicsComponent->BodyData.PhysicsBlendWeight = PhysicsBlendWeight;
 		}
 	}
 }
@@ -382,14 +346,7 @@ FRigUnit_HierarchySetPhysicsBodyUseSkeletalAnimation_Execute()
 		if (FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
 			ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
 		{
-			if (bInitial)
-			{
-				PhysicsComponent->BodyData.bUseSkeletalAnimation = bUseSkeletalAnimation;
-			}
-			else
-			{
-				PhysicsComponent->CurrentBodyData.bUseSkeletalAnimation = bUseSkeletalAnimation;
-			}
+			PhysicsComponent->BodyData.bUseSkeletalAnimation = bUseSkeletalAnimation;
 		}
 	}
 }
@@ -403,14 +360,7 @@ FRigUnit_HierarchySetPhysicsBodyUpdateKinematicFromSimulation_Execute()
 		if (FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
 			ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
 		{
-			if (bInitial)
-			{
-				PhysicsComponent->BodyData.bUpdateKinematicFromSimulation = bUpdateKinematicFromSimulation;
-			}
-			else
-			{
-				PhysicsComponent->CurrentBodyData.bUpdateKinematicFromSimulation = bUpdateKinematicFromSimulation;
-			}
+			PhysicsComponent->BodyData.bUpdateKinematicFromSimulation = bUpdateKinematicFromSimulation;
 		}
 	}
 }

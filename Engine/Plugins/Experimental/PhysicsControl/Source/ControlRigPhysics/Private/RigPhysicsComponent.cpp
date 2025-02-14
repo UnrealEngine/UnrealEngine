@@ -21,9 +21,8 @@ void FRigPhysicsComponent::Save(FArchive& Ar)
 	Ar << Collision;
 	Ar << Joint;
 	Ar << BodyData;
-	Ar << CurrentKinematicTarget;
-	Ar << CurrentKinematicTargetSpace;
-	Ar << CurrentBodyData;
+	Ar << KinematicTarget;
+	Ar << KinematicTargetSpace;
 }
 
 //======================================================================================================================
@@ -35,9 +34,18 @@ void FRigPhysicsComponent::Load(FArchive& Ar)
 	Ar << Collision;
 	Ar << Joint;
 	Ar << BodyData;
-	Ar << CurrentKinematicTarget;
-	Ar << CurrentKinematicTargetSpace;
-	Ar << CurrentBodyData;
+	Ar << KinematicTarget;
+	Ar << KinematicTargetSpace;
+
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) <
+		FPhysicsControlObjectVersion::ControlRigRemoveCurrentDataFromPhysicsComponent)
+	{
+		FPhysicsControlModifierData CurrentBodyData;
+		Ar << CurrentBodyData;
+		// Previously people needed to set things in the current data for initial properties, as
+		// this would override. So do the override here.
+		BodyData = CurrentBodyData;
+	}
 }
 
 //======================================================================================================================

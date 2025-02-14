@@ -10,7 +10,9 @@ struct PHYSICSCONTROL_API FPhysicsControlObjectVersion
 		// Before any version changes were made
 		BeforeCustomVersionWasAdded,
 
-		IncludeDriveInJoint,
+		ControlRigIncludeDriveInJoint,
+
+		ControlRigRemoveCurrentDataFromPhysicsComponent,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
