@@ -91,7 +91,7 @@ class FGpuFencesTimingTrack : public FThreadTimingTrackImpl
 	INSIGHTS_DECLARE_RTTI(FGpuFencesTimingTrack, FThreadTimingTrackImpl)
 
 public:
-	explicit FGpuFencesTimingTrack(FThreadTimingSharedState& InSharedState, const FString& InName, uint32 InTimelineIndex, uint32 InQueueId);
+	explicit FGpuFencesTimingTrack(FThreadTimingSharedState& InSharedState, const FString& InName, uint32 InQueueId);
 
 	uint32 GetQueueId() const { return GetThreadId(); }
 

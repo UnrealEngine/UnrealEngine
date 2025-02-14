@@ -27,6 +27,11 @@ void FBaseTimingTrack::AddChildTrack(TSharedRef<FBaseTimingTrack> Track)
 	ChildTracks.AddUnique(Track);
 }
 
+void FBaseTimingTrack::AddChildTrack(TSharedRef<FBaseTimingTrack> Track, int32 Index)
+{
+	ChildTracks.Insert(Track, Index);
+}
+
 void FBaseTimingTrack::RemoveChildTrack(TSharedRef<FBaseTimingTrack> Track)
 {
 	ChildTracks.Remove(Track);

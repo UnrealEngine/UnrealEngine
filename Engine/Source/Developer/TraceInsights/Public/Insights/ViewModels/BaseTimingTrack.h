@@ -305,6 +305,12 @@ public:
 	void AddChildTrack(TSharedRef<FBaseTimingTrack> Track);
 
 	/**
+	 * Inserts a child track to this track at the specified index.
+	 * @note This invalidates the result of `GetChildTracks`.
+	 */
+	void AddChildTrack(TSharedRef<FBaseTimingTrack> Track, int32 Index);
+
+	/**
 	 * Removes the provided track from this track's child tracks.
 	 *
 	 * @note This invalidates the result of `GetChildTracks`.

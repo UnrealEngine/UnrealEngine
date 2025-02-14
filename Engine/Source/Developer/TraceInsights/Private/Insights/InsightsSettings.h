@@ -73,6 +73,33 @@ public:
 	void SetAndSaveAutoScrollMinDelay(double Delay) { SET_AND_SAVE(AutoScrollMinDelay, Delay); }
 
 	//////////////////////////////////////////////////
+	// [Insights.TimingProfiler.TimingView]
+
+	bool GetTimingViewShowGpuWorkTracks() const { return bTimingViewShowGpuWorkTracks; }
+	void SetTimingViewShowGpuWorkTracks(bool InValue) { bTimingViewShowGpuWorkTracks = InValue; }
+	void SetAndSaveTimingViewShowGpuWorkTracks(bool InValue) { SET_AND_SAVE(bTimingViewShowGpuWorkTracks, InValue); }
+
+	bool GetTimingViewShowGpuWorkOverlays() const { return bTimingViewShowGpuWorkOverlays; }
+	void SetTimingViewShowGpuWorkOverlays(bool InValue) { bTimingViewShowGpuWorkOverlays = InValue; }
+	void SetAndSaveTimingViewShowGpuWorkOverlays(bool InValue) { SET_AND_SAVE(bTimingViewShowGpuWorkOverlays, InValue); }
+
+	bool GetTimingViewShowGpuWorkExtendedLines() const { return bTimingViewShowGpuWorkExtendedLines; }
+	void SetTimingViewShowGpuWorkExtendedLines(bool InValue) { bTimingViewShowGpuWorkExtendedLines = InValue; }
+	void SetAndSaveTimingViewShowGpuWorkExtendedLines(bool InValue) { SET_AND_SAVE(bTimingViewShowGpuWorkExtendedLines, InValue); }
+
+	bool GetTimingViewShowGpuFencesTracks() const { return bTimingViewShowGpuFencesTracks; }
+	void SetTimingViewShowGpuFencesTracks(bool InValue) { bTimingViewShowGpuFencesTracks = InValue; }
+	void SetAndSaveTimingViewShowGpuFencesTracks(bool InValue) { SET_AND_SAVE(bTimingViewShowGpuFencesTracks, InValue); }
+
+	bool GetTimingViewShowGpuFencesExtendedLines() const { return bTimingViewShowGpuFencesExtendedLines; }
+	void SetTimingViewShowGpuFencesExtendedLines(bool InValue) { bTimingViewShowGpuFencesExtendedLines = InValue; }
+	void SetAndSaveTimingViewShowGpuFencesExtendedLines(bool InValue) { SET_AND_SAVE(bTimingViewShowGpuFencesExtendedLines, InValue); }
+
+	bool GetTimingViewShowGpuFencesRelations() const { return bTimingViewShowGpuFencesRelations; }
+	void SetTimingViewShowGpuFencesRelations(bool InValue) { bTimingViewShowGpuFencesRelations = InValue; }
+	void SetAndSaveTimingViewShowGpuFencesRelations(bool InValue) { SET_AND_SAVE(bTimingViewShowGpuFencesRelations, InValue); }
+
+	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler.FramesView]
 
 	bool IsShowUpperThresholdLineEnabled() const { return bShowUpperThresholdLine; }
@@ -253,6 +280,27 @@ private:
 
 	/** Minimum time between two auto-scroll updates, in [seconds]. */
 	double AutoScrollMinDelay = 0.3; // [seconds]
+
+	//////////////////////////////////////////////////
+	// [Insights.TimingProfiler.TimingView]
+
+	/** Toggles visibility for GPU work header tracks. */
+	bool bTimingViewShowGpuWorkTracks = true;
+
+	/** Extends the visualization of GPU work events over the GPU timing tracks. */
+	bool bTimingViewShowGpuWorkOverlays = true;
+
+	/** Shows/hides the extended vertical lines at the edges of each GPU work event. */
+	bool bTimingViewShowGpuWorkExtendedLines = true;
+
+	/** Shows/hides the gpu fences child track. */
+	bool bTimingViewShowGpuFencesTracks = true;
+
+	/** Shows/hides the extended vertical lines at the location of gpu fences. */
+	bool bTimingViewShowGpuFencesExtendedLines = true;
+
+	/** If enabled, relations between Signal and Wait fences will be displayed when selecting a Timing Event in a Gpu Queue Track. */
+	bool bTimingViewShowGpuFencesRelations = true;
 
 	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler.FramesView]

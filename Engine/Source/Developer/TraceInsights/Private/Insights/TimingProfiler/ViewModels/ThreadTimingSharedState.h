@@ -10,6 +10,7 @@
 #include "Templates/SharedPointer.h"
 
 // TraceInsights
+#include "Insights/InsightsManager.h"
 #include "Insights/ITimingViewExtender.h"
 
 namespace TraceServices
@@ -39,6 +40,86 @@ private:
 		int32 Order; //**< Order index used for sorting. Inherited from last thread timeline associated with this group. **/
 
 		int32 GetOrder() const { return Order; }
+	};
+
+	class IThreadSharedStateSetting
+	{
+	public:
+		virtual ~IThreadSharedStateSetting() {}
+
+		virtual bool GetTimingViewShowGpuWorkTracks() const = 0;
+		virtual void SetTimingViewShowGpuWorkTracks(bool InValue) = 0;
+
+		virtual bool GetTimingViewShowGpuWorkOverlays() const = 0;
+		virtual void SetTimingViewShowGpuWorkOverlays(bool InValue) = 0;
+
+		virtual bool GetTimingViewShowGpuWorkExtendedLines() const = 0;
+		virtual void SetTimingViewShowGpuWorkExtendedLines(bool InValue) = 0;
+
+		virtual bool GetTimingViewShowGpuFencesTracks() const = 0;
+		virtual void SetTimingViewShowGpuFencesTracks(bool InValue) = 0;
+
+		virtual bool GetTimingViewShowGpuFencesExtendedLines() const = 0;
+		virtual void SetTimingViewShowGpuFencesExtendedLines(bool InValue) = 0;
+
+		virtual bool GetTimingViewShowGpuFencesRelations() const = 0;
+		virtual void SetTimingViewShowGpuFencesRelations(bool InValue) = 0;
+	};
+
+	class FThreadSharedStatePersistentSettings : public IThreadSharedStateSetting
+	{
+	public:
+		virtual bool GetTimingViewShowGpuWorkTracks() const override { return GetInsightsSettings().GetTimingViewShowGpuWorkTracks(); }
+		virtual void SetTimingViewShowGpuWorkTracks(bool InValue) override { GetInsightsSettings().SetAndSaveTimingViewShowGpuWorkTracks(InValue); }
+
+		virtual bool GetTimingViewShowGpuWorkOverlays() const override { return GetInsightsSettings().GetTimingViewShowGpuWorkOverlays(); }
+		virtual void SetTimingViewShowGpuWorkOverlays(bool InValue) override { GetInsightsSettings().SetAndSaveTimingViewShowGpuWorkOverlays(InValue); }
+
+		virtual bool GetTimingViewShowGpuWorkExtendedLines() const override { return GetInsightsSettings().GetTimingViewShowGpuWorkExtendedLines(); }
+		virtual void SetTimingViewShowGpuWorkExtendedLines(bool InValue) override { GetInsightsSettings().SetAndSaveTimingViewShowGpuWorkExtendedLines(InValue); }
+
+		virtual bool GetTimingViewShowGpuFencesTracks() const override { return  GetInsightsSettings().GetTimingViewShowGpuFencesTracks(); }
+		virtual void SetTimingViewShowGpuFencesTracks(bool InValue) override { GetInsightsSettings().SetAndSaveTimingViewShowGpuFencesTracks(InValue); }
+
+		virtual bool GetTimingViewShowGpuFencesExtendedLines() const override { return GetInsightsSettings().GetTimingViewShowGpuFencesExtendedLines(); }
+		virtual void SetTimingViewShowGpuFencesExtendedLines(bool InValue) override { GetInsightsSettings().SetAndSaveTimingViewShowGpuFencesExtendedLines(InValue); }
+
+		virtual bool GetTimingViewShowGpuFencesRelations() const override { return GetInsightsSettings().GetTimingViewShowGpuFencesRelations(); }
+		virtual void SetTimingViewShowGpuFencesRelations(bool InValue) override { GetInsightsSettings().SetAndSaveTimingViewShowGpuFencesRelations(InValue); };
+
+		FInsightsSettings& GetInsightsSettings() { return UE::Insights::FInsightsManager::Get()->GetSettings(); }
+		const FInsightsSettings& GetInsightsSettings() const { return UE::Insights::FInsightsManager::Get()->GetSettings(); }
+	};
+
+	class FThreadSharedStateLocalSettings : public IThreadSharedStateSetting
+	{
+	public:
+		virtual bool GetTimingViewShowGpuWorkTracks() const override { return bTimingViewShowGpuWorkTracks; }
+		virtual void SetTimingViewShowGpuWorkTracks(bool InValue) override { bTimingViewShowGpuWorkTracks = InValue; }
+
+		virtual bool GetTimingViewShowGpuWorkOverlays() const override { return bTimingViewShowGpuWorkOverlays; }
+		virtual void SetTimingViewShowGpuWorkOverlays(bool InValue) override { bTimingViewShowGpuWorkOverlays = InValue; }
+
+		virtual bool GetTimingViewShowGpuWorkExtendedLines() const override { return bTimingViewShowGpuWorkExtendedLines; }
+		virtual void SetTimingViewShowGpuWorkExtendedLines(bool InValue) override { bTimingViewShowGpuWorkExtendedLines = InValue; }
+
+		virtual bool GetTimingViewShowGpuFencesTracks() const override { return bTimingViewShowGpuFencesTracks; }
+		virtual void SetTimingViewShowGpuFencesTracks(bool InValue) override { bTimingViewShowGpuFencesTracks = InValue; }
+
+		virtual bool GetTimingViewShowGpuFencesExtendedLines() const override { return bTimingViewShowGpuFencesExtendedLines; }
+		virtual void SetTimingViewShowGpuFencesExtendedLines(bool InValue) override { bTimingViewShowGpuFencesExtendedLines = InValue; }
+
+		virtual bool GetTimingViewShowGpuFencesRelations() const override { return bTimingViewShowGpuFencesRelations; }
+		virtual void SetTimingViewShowGpuFencesRelations(bool InValue) override { bTimingViewShowGpuFencesRelations = InValue; };
+
+	private:
+		bool bTimingViewShowGpuWorkTracks = true;
+		bool bTimingViewShowGpuWorkOverlays = true;
+		bool bTimingViewShowGpuWorkExtendedLines = true;
+
+		bool bTimingViewShowGpuFencesTracks = true;
+		bool bTimingViewShowGpuFencesExtendedLines = true;
+		bool bTimingViewShowGpuFencesRelations = true;
 	};
 
 public:
@@ -86,11 +167,17 @@ public:
 	void HideAllCpuTracks() { SetAllCpuTracksToggle(false); }
 	void ShowHideAllCpuTracks() { SetAllCpuTracksToggle(!IsAllCpuTracksToggleOn()); }
 
-	bool AreOverlaysVisibleInGpuQueueTracks() { return bShowOverlaysInGpuQueueTracks; }
-	bool AreExtendedLinesVisibleInGpuQueueTracks() { return bShowExtendedLinesInGpuQueueTracks; }
+	bool AreOverlaysVisibleInGpuQueueTracks() const { return Settings->GetTimingViewShowGpuWorkOverlays(); }
+	bool AreExtendedLinesVisibleInGpuQueueTracks() const { return Settings->GetTimingViewShowGpuWorkExtendedLines(); }
 
-	bool AreGpuWorkTracksVisible() const { return bShowGpuWorkTracks; }
+	bool AreGpuWorkTracksVisible() const { return Settings->GetTimingViewShowGpuWorkTracks(); }
 	void SetGpuWorkTracksVisibility(bool bOnOff);
+
+	bool AreGpuFencesTracksVisible() const { return Settings->GetTimingViewShowGpuFencesTracks(); }
+	void SetGpuFencesTracksVisibility(bool bOnOff);
+
+	bool AreGpuFencesExtendedLinesVisible() const { return Settings->GetTimingViewShowGpuFencesExtendedLines(); }
+	bool AreGpuFenceRelationsVisible() const { return Settings->GetTimingViewShowGpuFencesRelations(); }
 
 	TSharedPtr<const ITimingEvent> FindMaxEventInstance(uint32 TimerId, double StartTime, double EndTime);
 	TSharedPtr<const ITimingEvent> FindMinEventInstance(uint32 TimerId, double StartTime, double EndTime);
@@ -101,20 +188,35 @@ private:
 	bool ToggleTrackVisibilityByGroup_IsChecked(const TCHAR* InGroupName) const;
 	void ToggleTrackVisibilityByGroup_Execute(const TCHAR* InGroupName);
 
-	void Command_ShowGpuWorkTracks_Execute() { SetGpuWorkTracksVisibility(!bShowGpuWorkTracks); }
+	void Command_ShowGpuWorkTracks_Execute() { SetGpuWorkTracksVisibility(!Settings->GetTimingViewShowGpuWorkTracks()); }
 	bool Command_ShowGpuWorkTracks_CanExecute() { return GpuTracks.Num() > 0; }
-	bool Command_ShowGpuWorkTracks_IsChecked() { return bShowGpuWorkTracks; }
+	bool Command_ShowGpuWorkTracks_IsChecked() { return AreGpuWorkTracksVisible(); }
 
-	void Command_ShowOverlays_Execute() { bShowOverlaysInGpuQueueTracks = !bShowOverlaysInGpuQueueTracks; }
-	bool Command_ShowOverlays_CanExecute() { return bShowGpuWorkTracks && GpuTracks.Num() > 0; }
-	bool Command_ShowOverlays_IsChecked() { return bShowOverlaysInGpuQueueTracks; }
+	void Command_ShowGpuWorkOverlays_Execute() { Settings->SetTimingViewShowGpuWorkOverlays(!Settings->GetTimingViewShowGpuWorkOverlays()); }
+	bool Command_ShowGpuWorkOverlays_CanExecute() { return AreGpuWorkTracksVisible() && GpuTracks.Num() > 0; }
+	bool Command_ShowGpuWorkOverlays_IsChecked() { return AreOverlaysVisibleInGpuQueueTracks(); }
 
-	void Command_ShowExtendedLines_Execute() { bShowExtendedLinesInGpuQueueTracks = !bShowExtendedLinesInGpuQueueTracks; }
-	bool Command_ShowExtendedLines_CanExecute() { return bShowGpuWorkTracks && GpuTracks.Num() > 0; }
-	bool Command_ShowExtendedLines_IsChecked() { return bShowExtendedLinesInGpuQueueTracks; }
+	void Command_ShowGpuWorkExtendedLines_Execute() { Settings->SetTimingViewShowGpuWorkExtendedLines(!Settings->GetTimingViewShowGpuWorkExtendedLines()); }
+	bool Command_ShowGpuWorkExtendedLines_CanExecute() { return AreGpuWorkTracksVisible() && GpuTracks.Num() > 0; }
+	bool Command_ShowGpuWorkExtendedLines_IsChecked() { return AreExtendedLinesVisibleInGpuQueueTracks(); }
+
+	void Command_ShowGpuFencesExtendedLines_Execute() { Settings->SetTimingViewShowGpuFencesExtendedLines(!Settings->GetTimingViewShowGpuFencesExtendedLines()); }
+	bool Command_ShowGpuFencesExtendedLines_CanExecute() { return AreGpuFencesTracksVisible() && GpuTracks.Num() > 0; }
+	bool Command_ShowGpuFencesExtendedLines_IsChecked() { return AreGpuFencesExtendedLinesVisible(); }
+
+	void Command_ShowGpuFencesRelations_Execute();
+	bool Command_ShowGpuFencesRelations_CanExecute() { return GpuTracks.Num() > 0; }
+	bool Command_ShowGpuFencesRelations_IsChecked() { return AreGpuFenceRelationsVisible(); }
+
+	void Command_ShowGpuFencesTracks_Execute() { SetGpuFencesTracksVisibility(!Settings->GetTimingViewShowGpuFencesTracks()); }
+	bool Command_ShowGpuFencesTracks_CanExecute() { return GpuTracks.Num() > 0; }
+	bool Command_ShowGpuFencesTracks_IsChecked() { return AreGpuFencesTracksVisible(); }
 
 	void AddGpuWorkChildTracks();
 	void RemoveGpuWorkChildTracks();
+
+	void AddGpuFencesChildTracks();
+	void RemoveGpuFencesChildTracks();
 
 	void OnTimingEventSelected(TSharedPtr<const ITimingEvent> InSelectedEvent);
 
@@ -122,9 +224,6 @@ private:
 	STimingView* TimingView = nullptr;
 
 	bool bShowHideAllGpuTracks = false;
-	bool bShowGpuWorkTracks = true;
-	bool bShowOverlaysInGpuQueueTracks = true;
-	bool bShowExtendedLinesInGpuQueueTracks = true;
 	bool bShowHideAllCpuTracks = false;
 
 	TSharedPtr<FGpuTimingTrack> OldGpu1Track;
@@ -141,6 +240,8 @@ private:
 
 	uint64 TimingProfilerTimelineCount = 0;
 	uint64 LoadTimeProfilerTimelineCount = 0;
+
+	TSharedRef<IThreadSharedStateSetting> Settings;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

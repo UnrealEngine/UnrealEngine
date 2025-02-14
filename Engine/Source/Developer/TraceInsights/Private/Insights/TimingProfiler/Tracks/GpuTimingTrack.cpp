@@ -314,8 +314,8 @@ void FGpuFencesTrackBuilder::AddTimeMarker(const float X, TraceServices::EGpuFen
 // FGpuFencesTimingTrack
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FGpuFencesTimingTrack::FGpuFencesTimingTrack(FThreadTimingSharedState& InSharedState, const FString& InName, uint32 InTimelineIndex, uint32 InQueueId)
-	: FThreadTimingTrackImpl(InSharedState, InName, nullptr, InTimelineIndex, InQueueId)
+FGpuFencesTimingTrack::FGpuFencesTimingTrack(FThreadTimingSharedState& InSharedState, const FString& InName, uint32 InQueueId)
+	: FThreadTimingTrackImpl(InSharedState, InName, nullptr, 0, InQueueId)
 	, WhiteBrush(FAppStyle::Get().GetBrush("WhiteBrush"))
 	, Font(FAppStyle::Get().GetFontStyle("SmallFont"))
 {
@@ -429,7 +429,9 @@ void FGpuFencesTimingTrack::PostDraw(const ITimingTrackDrawContext& Context) con
 
 	DrawContext.LayerId++;
 
-	bool bExtentFenceLines = Viewport.GetDuration() < 3.0f;
+	constexpr double MaxViewportSizeForExtendedLines = 3.0;
+	const bool bExtentFenceLines = GetSharedState().AreGpuFencesExtendedLinesVisible() && Viewport.GetDuration() < MaxViewportSizeForExtendedLines;
+
 	float BoxY1 = GetPosY();
 	float BoxY2 = GetPosY() + GetHeight();
 	ETimingTrackLocation LocalLocation = GetLocation();
