@@ -5,6 +5,7 @@
 #include "AudioInsightsModule.h"
 #include "AudioInsightsStyle.h"
 #include "DSP/Dsp.h"
+#include "Features/IModularFeatures.h"
 #include "Framework/Docking/LayoutService.h"
 #include "Framework/Docking/TabManager.h"
 #include "Internationalization/Text.h"
@@ -65,11 +66,22 @@ namespace UE::Audio::Insights
 
 	FMixerSourceDashboardViewFactory::FMixerSourceDashboardViewFactory()
 	{
-		const FTraceModule& TraceModule = static_cast<FTraceModule&>(FAudioInsightsModule::GetChecked().GetTraceModule());
+		FTraceModule& TraceModule = static_cast<FTraceModule&>(FAudioInsightsModule::GetChecked().GetTraceModule());
 		Providers = TArray<TSharedPtr<FTraceProviderBase>>
 		{
 			TraceModule.FindAudioTraceProvider<FMixerSourceTraceProvider>()
 		};
+
+		TraceModule.OnAnalysisStarting.AddRaw(this, &FMixerSourceDashboardViewFactory::OnAnalysisStarting);
+	}
+
+	FMixerSourceDashboardViewFactory::~FMixerSourceDashboardViewFactory()
+	{
+		if (FModuleManager::Get().IsModuleLoaded("AudioInsights") && IModularFeatures::Get().IsModularFeatureAvailable(TraceServices::ModuleFeatureName))
+		{
+			FTraceModule& TraceModule = static_cast<FTraceModule&>(FAudioInsightsModule::GetChecked().GetTraceModule());
+			TraceModule.OnAnalysisStarting.RemoveAll(this);
+		}
 	}
 
 	FName FMixerSourceDashboardViewFactory::GetName() const
@@ -401,8 +413,17 @@ namespace UE::Audio::Insights
 			PlotWidgetMetadataPerCurve->Empty();
 		}
 
-		BeginTimestamp = TNumericLimits<double>::Max();
-		CurrentTimestamp = 0;
+		BeginTimestamp   = TNumericLimits<double>::Max();
+		CurrentTimestamp = TNumericLimits<double>::Lowest();
+	}
+
+	void FMixerSourceDashboardViewFactory::OnAnalysisStarting(const double Timestamp)
+	{
+#if WITH_EDITOR
+		BeginTimestamp = Timestamp - GStartTime;
+#else
+		BeginTimestamp = 0.0;
+#endif // WITH_EDITOR
 	}
 
 #if WITH_EDITOR
@@ -520,7 +541,6 @@ namespace UE::Audio::Insights
 					
 					for (const auto& [Timestamp, Value] : TimeStampedValuesDisjointedArrayView.FirstBuffer)
 					{
-						BeginTimestamp   = FMath::Min(BeginTimestamp, Timestamp);
 						CurrentTimestamp = FMath::Max(CurrentTimestamp, Timestamp);
 
 #if WITH_EDITOR
@@ -720,27 +740,48 @@ namespace UE::Audio::Insights
 				return TRange<double>(0, MaxPlotHistorySeconds);
 			}
 
-			if (GameState == EGameState::Running)
+			double RangeUpperBound = 0.0;
+
+#if WITH_EDITOR
+			const double CurrentTime = FPlatformTime::Seconds() - GStartTime;
+
+			double TimestampsDiff = 0.0;
+
+			const bool bAnyMessageReceived = CurrentTimestamp != TNumericLimits<double>::Lowest();
+
+			if (GameState == EGameState::Running && bAnyMessageReceived)
 			{
-				const FTraceModule& TraceModule = static_cast<FTraceModule&>(FAudioInsightsModule::GetChecked().GetTraceModule());
-				const double FirstTimestamp = TraceModule.GetFirstTimeStamp();
-
-				const double CurrentTime = FPlatformTime::Seconds();
-				const double RelativeCurrentTime = CurrentTime - FirstTimestamp;
-				const double TimestampsDiff = RelativeCurrentTime - (CurrentTimestamp - BeginTimestamp);
-
-				CurrentTimestamp += TimestampsDiff;
+				const double RelativeCurrentTime = CurrentTime - BeginTimestamp;
+				TimestampsDiff = RelativeCurrentTime - (CurrentTimestamp - BeginTimestamp);
 			}
 
-#if !WITH_EDITOR
+			const double FinalCurrentTime = bAnyMessageReceived ? CurrentTimestamp : CurrentTime;
+
+			constexpr double RangeAlignmentOffset = 0.2;
+			RangeUpperBound = FinalCurrentTime - BeginTimestamp + TimestampsDiff - RangeAlignmentOffset;
+#else
 			const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
 			if (AudioInsightsComponent.IsValid() && !AudioInsightsComponent->GetIsLiveSession())
 			{
 				return TRange<double>(CurrentTimestamp - MaxPlotHistorySeconds, CurrentTimestamp);
 			}
-#endif // !WITH_EDITOR
+			else
+			{
+				const double CurrentTime = FPlatformTime::Seconds();
+				const double DeltaTime   = CurrentTime - PreviousTime;
 
-			return TRange<double>(CurrentTimestamp - MaxPlotHistorySeconds - BeginTimestamp, CurrentTimestamp - BeginTimestamp);
+				PreviousTime = CurrentTime;
+
+				const double TraceCurrentDurationSeconds = FAudioInsightsModule::GetChecked().GetTimingViewExtender().GetCurrentDurationSeconds();
+
+				CurrentRangeUpperBound = FMath::FInterpTo(CurrentRangeUpperBound, TraceCurrentDurationSeconds, DeltaTime, 1.0);
+
+				constexpr double RangeAlignmentOffset = 0.9;
+				RangeUpperBound = CurrentRangeUpperBound + RangeAlignmentOffset;
+			}
+#endif // WITH_EDITOR
+
+			return TRange<double>(RangeUpperBound - MaxPlotHistorySeconds, RangeUpperBound);
 		};
 
 		if (PlotWidgets.IsEmpty())

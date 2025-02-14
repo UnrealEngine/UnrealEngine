@@ -19,6 +19,16 @@ namespace UE::Audio::Insights
 	void FAudioInsightsTimingViewExtender::Tick(UE::Insights::Timing::ITimingViewSession& InSession, const TraceServices::IAnalysisSession& InAnalysisSession)
 	{
 		AnalysisSession = &InAnalysisSession;
+
+		{
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(InAnalysisSession);
+			TraceDurationSeconds = InAnalysisSession.GetDurationSeconds();
+		}
+	}
+
+	double FAudioInsightsTimingViewExtender::GetCurrentDurationSeconds() const
+	{
+		return TraceDurationSeconds;
 	}
 
 	void FAudioInsightsTimingViewExtender::OnTimeMarkerChanged(UE::Insights::Timing::ETimeChangedFlags InFlags, double InTimeMarker)

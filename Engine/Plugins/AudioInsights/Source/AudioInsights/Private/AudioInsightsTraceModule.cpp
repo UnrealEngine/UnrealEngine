@@ -80,7 +80,7 @@ namespace UE::Audio::Insights
 			InSession.AddAnalyzer(Provider->ConstructAnalyzer(InSession));
 		}
 
-		FirstTimeStamp = -TNumericLimits<double>::Min();
+		OnAnalysisStarting.Broadcast(FPlatformTime::Seconds());
 	}
 
 	void FTraceModule::StartTraceAnalysis() const

@@ -22,6 +22,8 @@ namespace UE::Audio::Insights
 		virtual void OnEndSession(UE::Insights::Timing::ITimingViewSession& InSession) override;
 		virtual void Tick(UE::Insights::Timing::ITimingViewSession& InSession, const TraceServices::IAnalysisSession& InAnalysisSession) override;
 
+		double GetCurrentDurationSeconds() const;
+
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnTimingViewTimeMarkerChanged, double /*TimeMarker*/);
 		FOnTimingViewTimeMarkerChanged OnTimingViewTimeMarkerChanged;
 
@@ -29,5 +31,7 @@ namespace UE::Audio::Insights
 		void OnTimeMarkerChanged(UE::Insights::Timing::ETimeChangedFlags InFlags, double InTimeMarker);
 
 		const TraceServices::IAnalysisSession* AnalysisSession = nullptr;
+
+		double TraceDurationSeconds = 0.0;
 	};
 } // namespace UE::Audio::Insights

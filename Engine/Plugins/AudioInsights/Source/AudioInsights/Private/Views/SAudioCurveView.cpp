@@ -287,7 +287,7 @@ float SAudioCurveView::LocalYToValue(const FVector2f AllottedLocalSize, const fl
 	return FMath::GetMappedRangeValueUnclamped(FVector2f(MarginTop, MarginBase), YDataRange, LocalY);
 }
 
-int32 SAudioCurveView::PaintGridLines(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled, const SSimpleTimeSlider::FScrubRangeToScreen RangeToScreen) const
+int32 SAudioCurveView::PaintGridLines(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled, const SSimpleTimeSlider::FScrubRangeToScreen& RangeToScreen) const
 {
 	const FVector2f Size = AllottedGeometry.GetLocalSize();
 	const int32 GridLineLayer = LayerId++;
@@ -299,8 +299,8 @@ int32 SAudioCurveView::PaintGridLines(const FGeometry& AllottedGeometry, const F
 	{
 		const double Factor = 1.0 / HorizontalAxisIncrement.Get();
 		// Start at rounded nearest HorizontalAxisIncrement from the lower bound and increment by HorizontalAxisIncrement (ex. 1.5, 2.0, 2.5... if increment is 0.5)
-		double VerticalLineValue = FMath::RoundToDouble(ViewRange.Get().GetLowerBoundValue() * Factor) / Factor;
-		while (VerticalLineValue < ViewRange.Get().GetUpperBoundValue())
+		double VerticalLineValue = FMath::RoundToDouble(RangeToScreen.ViewInput.GetLowerBoundValue() * Factor) / Factor;
+		while (VerticalLineValue < RangeToScreen.ViewInput.GetUpperBoundValue())
 		{
 			const float WidgetX = RangeToScreen.InputToLocalX(VerticalLineValue);
 			GridPoints[0].X = WidgetX;

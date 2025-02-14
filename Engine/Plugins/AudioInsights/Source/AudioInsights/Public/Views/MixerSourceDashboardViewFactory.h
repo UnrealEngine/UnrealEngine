@@ -19,7 +19,7 @@ namespace UE::Audio::Insights
 			const FNumberFormattingOptions* FormatOptions;
 		};
 
-		virtual ~FMixerSourceDashboardViewFactory() = default;
+		virtual ~FMixerSourceDashboardViewFactory();
 
 		virtual FName GetName() const override;
 		virtual FText GetDisplayName() const override;
@@ -48,6 +48,8 @@ namespace UE::Audio::Insights
 		using FPlotCurvePoint = SAudioCurveView::FCurvePoint;
 		using FPointDataPerCurveMap = TMap<int32, TArray<FPlotCurvePoint>>; // Map of source id to data point array 
 		using FPlotCurveMetadata = SAudioCurveView::FCurveMetadata;
+
+		void OnAnalysisStarting(const double Timestamp);
 
 #if WITH_EDITOR
 		void OnPIEStarted(bool bSimulating);
@@ -124,7 +126,7 @@ namespace UE::Audio::Insights
 		EGameState GameState = EGameState::Stopped;
 
 		double BeginTimestamp = TNumericLimits<double>::Max();
-		double CurrentTimestamp = 0.0;
+		double CurrentTimestamp = TNumericLimits<double>::Lowest();
 
 		const static int32 NumPlotWidgets = 1;
 		TArray<FName> SelectedPlotColumnNames;
@@ -140,6 +142,9 @@ namespace UE::Audio::Insights
 		ECheckBoxState MuteState = ECheckBoxState::Unchecked;
 		ECheckBoxState SoloState = ECheckBoxState::Unchecked;
 		FString CurrentFilterString;
+#else
+		double PreviousTime = 0.0;
+		double CurrentRangeUpperBound = 0.0;
 #endif // WITH_EDITOR
 	};
 } // namespace UE::Audio::Insights
