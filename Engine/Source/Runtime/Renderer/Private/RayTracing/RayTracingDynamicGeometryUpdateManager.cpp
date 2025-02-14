@@ -874,7 +874,8 @@ void FRayTracingDynamicGeometryUpdateManager::DispatchUpdates(FRHICommandList& R
 			FRWBuffer* CurrentBuffer = nullptr;
 
 			// Transition to writeable for each cmd list and enable UAV overlap, because several dispatches can update non-overlapping portions of the same buffer.
-			RHICmdList.Transition(TransitionsBefore);
+			// Mark as no fence because these resources have been fenced already at the beginning of the frame by RDG
+			RHICmdList.Transition(TransitionsBefore, ERHITransitionCreateFlags::NoFence);
 			RHICmdList.BeginUAVOverlap(OverlapUAVs);
 
 			// Cache the bound uniform buffers because a lot are the same between dispatches
