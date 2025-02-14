@@ -588,8 +588,9 @@
 		<Property Name="CookPlatform" Value="$(CookPlatform)_ETC2" If="'$(TargetPlatform)' == 'Android'"/>
 		<Property Name="CookPlatform" Value="$(CookPlatform)Client" If="'$(TargetType)' == 'Client'" />
 
-		<Property Name="BCRCookFlavor" Value="" If="" />
-		<Property Name="BCRCookFlavor" Value="ETC2" If="'$(TargetPlatform)' == 'Android'" />
+		<!-- Only use Cook Flavor for Android -->
+		<Property Name="BCRCookFlavor" Value=""/>
+        <Property Name="BCRCookFlavor" Value="$(AndroidCookFlavor)" If="'$(TargetPlatform)' == 'Android'" />
 		
 		<Property Name="StagedPlatformFolder" Value="$(CookPlatform)"  />
 		<!-- <Property Name="StagedPlatformFolder" Value="$(StagedPlatformFolder)Client" If="'$(TargetType)' == 'Client'" /> -->

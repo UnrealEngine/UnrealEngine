@@ -84,6 +84,8 @@
 <Option Name="WithTVOS" DefaultValue="false" Description="Build and test TVOS"/>
 <Option Name="WithWin64" DefaultValue="false" Description="Build and test Win64"/>
 
+<Option Name="AndroidCookFlavor" DefaultValue="ETC2" Description="Cook flavor to use for build/cook/run when target platform is Android"/>
+
 <Do If="'$(EditorPlatforms)' == ''" >
 	<Property Name="EditorPlatforms" Value="" />
 	<Property Name="EditorPlatforms" Value="$(EditorPlatforms)Win64+" If="$(WithWin64Editor)" />
