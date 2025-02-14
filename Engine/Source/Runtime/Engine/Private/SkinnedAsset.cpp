@@ -218,7 +218,7 @@ void USkinnedAsset::GetVertexFactoryTypesPerMaterialIndex(FPSOPrecacheVertexFact
 					FVertexDeclarationElementList VertexElements;
 					bool bOverrideColorVertexBuffer = false;
 					FLocalVertexFactory::FDataType Data;
-					LODRenderData.StaticVertexBuffers.InitCompVF(nullptr /*VertexFactory*/, 0, bOverrideColorVertexBuffer, Data);
+					LODRenderData.StaticVertexBuffers.InitComponentVF(nullptr /*VertexFactory*/, 0, bOverrideColorVertexBuffer, Data);
 					FLocalVertexFactory::GetVertexElements(GMaxRHIFeatureLevel, EVertexInputStreamType::Default, bSupportsManualVertexFetch, Data, VertexElements);
 					VFsPerMaterial->VertexFactoryDataList.AddUnique(FPSOPrecacheVertexFactoryData(CPUSkinVFType, VertexElements));
 				}
