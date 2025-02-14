@@ -278,4 +278,7 @@ ValidateBlockListT(const std::vector<BlockType>& Blocks)
 	return true;
 }
 
+bool ValidateTarget(FIOReader& Reader, const FNeedList& NeedList, EStrongHashAlgorithmID StrongHasher);
+bool ValidateTarget(FIOReader& Reader, const FGenericBlockArray& ValidationBlocks, EStrongHashAlgorithmID StrongHasher);
+
 }  // namespace unsync

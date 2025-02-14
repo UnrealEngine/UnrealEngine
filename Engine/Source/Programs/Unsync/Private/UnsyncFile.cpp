@@ -546,7 +546,14 @@ FWindowsAsyncFileReader::CompleteReadCommand(FOverlappedCommand& Cmd)
 	}
 
 	// TODO: retry read command a few times to retry from errors
-	UNSYNC_ASSERT(ReadBytes == ExpectedReadBytes);
+	UNSYNC_ASSERTF(ReadBytes == ExpectedReadBytes,
+				   L"Expected to read %llu bytes, but read %llu [FileSize=%llu, Cmd.SourceOffset=%llu, Cmd.ReadSize=%llu, Cmd.ErrorCode=%u]",
+				   llu(ExpectedReadBytes),
+				   llu(ReadBytes),
+				   llu(FileSize),
+				   llu(Cmd.SourceOffset),
+				   llu(Cmd.ReadSize),
+				   Cmd.ErrorCode);
 
 	const uint64 ReadBytesClamped = std::min<uint64>(Cmd.Buffer.GetSize(), ReadBytes);
 

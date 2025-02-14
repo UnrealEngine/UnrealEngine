@@ -11,6 +11,7 @@
 #include "UnsyncCmdQuery.h"
 #include "UnsyncCmdSync.h"
 #include "UnsyncCmdInfo.h"
+#include "UnsyncCmdVerify.h"
 #include "UnsyncCore.h"
 #include "UnsyncFile.h"
 #include "UnsyncMemory.h"
@@ -187,6 +188,12 @@ InnerMain(int Argc, char** Argv)
 		bPackFiles,
 		"Input files will be copied to compressed pack files during manifest generation and stored next to the manifest file.");
 	SubCommands.push_back(SubHash);
+
+	// Configure verify
+
+	CLI::App* SubVerify = Cli.add_subcommand("verify", "Verify directory contents against its manifest");
+	SubVerify->add_option("Input", InputFilenameUtf8, "Input directory path")->required();
+	SubCommands.push_back(SubVerify);
 
 	// Configure pack
 
@@ -971,6 +978,13 @@ InnerMain(int Argc, char** Argv)
 		}
 
 		return CmdHash(HashOptions);
+	}
+	else if (Cli.got_subcommand(SubVerify))
+	{
+		FCmdVerifyOptions Options;
+		Options.Input = InputFilename;
+
+		return CmdVerify(Options);
 	}
 	else if (Cli.got_subcommand(SubPack))
 	{

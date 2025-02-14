@@ -184,10 +184,16 @@ ValidateTarget(FIOReader& Reader, const FNeedList& NeedList, EStrongHashAlgorith
 		ValidationBlocks.push_back(Block);
 	}
 
-	std::sort(ValidationBlocks.begin(), ValidationBlocks.end(), [](const FGenericBlock& A, const FGenericBlock& B) {
-		return A.Offset < B.Offset;
-	});
+	std::sort(ValidationBlocks.begin(),
+			  ValidationBlocks.end(),
+			  [](const FGenericBlock& A, const FGenericBlock& B) { return A.Offset < B.Offset; });
 
+	return ValidateTarget(Reader, ValidationBlocks, StrongHasher);
+}
+
+bool
+ValidateTarget(FIOReader& Reader, const FGenericBlockArray& ValidationBlocks, EStrongHashAlgorithmID StrongHasher)
+{
 	const uint64		TotalStreamBytes = Reader.GetSize();
 	std::atomic<uint64> NumInvalidBlocks = {};
 	FSchedulerSemaphore IoSemaphore(*GScheduler, 16);
