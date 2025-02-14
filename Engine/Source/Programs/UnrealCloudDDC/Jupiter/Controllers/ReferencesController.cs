@@ -162,12 +162,14 @@ namespace Jupiter.Controllers
 				Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
 				Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
 
-				(RefRecord objectRecord, BlobContents? blob) = await _refService.GetAsync(ns, bucket, key, Array.Empty<string>());
+				(RefRecord objectRecord, BlobContents? maybeBlob) = await _refService.GetAsync(ns, bucket, key, Array.Empty<string>());
 
-				if (blob == null)
+				if (maybeBlob == null)
 				{
 					throw new InvalidOperationException($"Blob was null when attempting to fetch {ns} {bucket} {key}");
 				}
+
+				await using BlobContents blob = maybeBlob;
 
 				if (!objectRecord.IsFinalized)
 				{

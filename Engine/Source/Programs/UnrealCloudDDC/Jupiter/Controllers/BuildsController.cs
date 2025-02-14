@@ -408,12 +408,14 @@ namespace Jupiter.Controllers
 				Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
 
 				RefId refId = RefId.FromName($"{buildId}/{partId}");
-				(RefRecord objectRecord, BlobContents? blob) = await _refService.GetAsync(ns, bucket, refId, Array.Empty<string>());
+				(RefRecord objectRecord, BlobContents? maybeBlob) = await _refService.GetAsync(ns, bucket, refId, Array.Empty<string>());
 
-				if (blob == null)
+				if (maybeBlob == null)
 				{
 					throw new InvalidOperationException($"Blob was null when attempting to fetch {ns} {bucket} {buildId}");
 				}
+
+				await using BlobContents blob = maybeBlob;
 
 				if (!objectRecord.IsFinalized)
 				{
@@ -798,6 +800,7 @@ namespace Jupiter.Controllers
 			{
 				(BlobContents blobContents, string mediaType) = await _blobStore.GetCompressedObjectAsync(ns, id, HttpContext.RequestServices, supportsRedirectUri: supportsRedirect);
 
+				await using BlobContents blob = blobContents;
 				StringValues acceptHeader = Request.Headers["Accept"];
 				if (!acceptHeader.Contains("*/*") && acceptHeader.Count != 0 && !acceptHeader.Contains(mediaType))
 				{

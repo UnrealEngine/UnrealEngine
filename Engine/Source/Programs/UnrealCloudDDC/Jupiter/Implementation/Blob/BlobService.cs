@@ -784,7 +784,7 @@ public class BlobService : IBlobService
 			throw new Exception($"Failed to find multipart blob {blobName}");
 		}
 
-		IBufferedPayload bufferedPayload = await _bufferedPayloadFactory.CreateFromStreamAsync(blobContents.Stream, blobContents.Length, cancellationToken);
+		using IBufferedPayload bufferedPayload = await _bufferedPayloadFactory.CreateFromStreamAsync(blobContents.Stream, blobContents.Length, cancellationToken);
 		ContentId cid;
 		BlobId blobId;
 		if (isCompressed)
