@@ -54,6 +54,8 @@ Level.cpp: Level-related functions
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "PieFixupSerializer.h"
 #include "Editor.h"
+#include "Elements/Common/EditorDataStorageFeatures.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Subsystems/EditorActorSubsystem.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Settings/LevelEditorMiscSettings.h"
@@ -1187,6 +1189,15 @@ void ULevel::RemoveLoadedActors(const TArray<AActor*>& ActorList, const FTransfo
 			Actor->OnLoadedActorRemovedFromLevel();
 
 			OnLoadedActorRemovedFromLevelEvent.Broadcast(*Actor);
+
+			using namespace UE::Editor::DataStorage;
+			// NOTE: we do have to remove the actor from TEDS explicitly here as an actor unloading doesn't always trigger GC immediately,
+			// but for our purposes it is considered dead already
+			if (IEditorDataStorageCompatibilityProvider* TedsCompat =
+					GetMutableDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName))
+			{
+				TedsCompat->RemoveCompatibleObject(Actor);
+			}
 
 			if (TransformToRemove)
 			{
