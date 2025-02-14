@@ -15,19 +15,6 @@ static FAutoConsoleVariableRef CVarRefreshPrimitivesOnTick(
 	TEXT("Read-only and to be set in a config file (requires restart)."),
 	ECVF_ReadOnly);
 
-FHoldoutCompositeSettings::FHoldoutCompositeSettings()
-	: bFollowSceneExposure(false)
-	, bUpdateSSR(true)
-	, bEnableUnlitViewmode(true)
-	, bApplyTSRLensDistortion(true)
-	, bApplyFXAA(false)
-	, CompositePassLocation(EHoldoutCompositePassLocation::AfterTonemap)
-	, CompositePassPriority(100 + 1 /* OPENCOLORIO_SCENE_VIEW_EXTENSION_PRIORITY + 1 */)
-	, bOverridesViewUserFlags(false)
-	, CompositeViewUserFlags(0)
-	, bLinearComposite(true)
-{ }
-
 UHoldoutCompositePluginSettings::UHoldoutCompositePluginSettings()
 	: DisabledPrimitiveClasses(
 		{
@@ -38,8 +25,10 @@ UHoldoutCompositePluginSettings::UHoldoutCompositePluginSettings()
 			FSoftClassPath("/Script/Engine.LineBatchComponent")
 		}
 	)
-	, DefaultCompositeSettings()
+	, bEnableUnlitViewmode(true)
+	, SceneViewExtensionPriority(100 + 1 /* OPENCOLORIO_SCENE_VIEW_EXTENSION_PRIORITY + 1 */)
 { }
+
 
 FName UHoldoutCompositePluginSettings::GetCategoryName() const
 {
@@ -60,11 +49,7 @@ void UHoldoutCompositePluginSettings::PostEditChangeProperty(FPropertyChangedEve
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, DefaultCompositeSettings))
-	{
-		OnDefaultCompositeSettingsChanged.Broadcast();
-	}
-	else if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, DisabledPrimitiveClasses))
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, DisabledPrimitiveClasses))
 	{
 		CacheDisabledClasses();
 	}

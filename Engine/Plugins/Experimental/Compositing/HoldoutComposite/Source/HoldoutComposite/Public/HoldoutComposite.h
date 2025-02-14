@@ -6,6 +6,8 @@
 #include "GameFramework/Actor.h"
 #include "HoldoutCompositeSettings.h"
 
+#include "Passes/HoldoutCompositePassBase.h"
+
 #include "HoldoutComposite.generated.h"
 
 class ACameraActor;
@@ -15,12 +17,29 @@ class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UTexture;
 
+/* Struct used to pre-process composite texture inputs with a series of passes. */
+USTRUCT(BlueprintType)
+struct HOLDOUTCOMPOSITE_API FHoldoutCompositeProcessingPasses
+{
+	GENERATED_BODY()
+
+	/* Composite texture input type. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (ValidEnumValues = "CompositeRenderPass, CompositeTexture"))
+	EHoldoutCompositePassInput InputToProcess = EHoldoutCompositePassInput::CompositeRenderPass;
+
+	/* Passes applied onto the input texture. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "", meta = (DisallowedClasses = "/Script/HoldoutComposite.HoldoutCompositePassMerge"))
+	TArray<TObjectPtr<UHoldoutCompositePassBase>> Passes;
+};
+
+/* Composite actor used to control properties of the built-in rendering & (holdout) compositing functionality. */
 UCLASS()
 class HOLDOUTCOMPOSITE_API AHoldoutComposite : public AActor
 {
 	GENERATED_BODY()
 
 public:
+
 	AHoldoutComposite(const FObjectInitializer& ObjectInitializer);
 	~AHoldoutComposite();
 
@@ -34,7 +53,7 @@ public:
 
 #if WITH_EDITOR
 	virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
 	virtual void SetIsTemporarilyHiddenInEditor(bool bIsHidden) override;
 	virtual bool ShouldTickIfViewportsOnly() const override;
 #endif // WITH_EDITOR
@@ -55,37 +74,22 @@ public:
 	UFUNCTION(BlueprintSetter)
 	void SetCompositeTexture(UTexture* InCompositeTexture);
 
-	/* Set the override settings. */
-	UFUNCTION(BlueprintSetter)
-	void SetEnableOverrideSettings(bool InEnable);
-
-	/* Get the override settings. */
-	UFUNCTION(BlueprintGetter)
-	bool GetEnableOverrideSettings() const;
-
 private:
-	/* Whether or not the holdout composite is active. */
+	/* Whether or not the holdout composite behavior is active. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = IsEnabled, BlueprintSetter = SetEnabled, Category = "HoldoutComposite", meta = (AllowPrivateAccess = true, DisplayPriority="0"))
 	bool bIsEnabled = true;
 
 public:
-	/* Actors whose primitive (mesh) components will be marked as primitive alpha holdout, rendered separately and composited with scene color after post-processing. */
+	/* Actors whose primitive mesh components will be marked as primitive alpha holdout, rendered separately and composited with scene color during post-processing. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HoldoutComposite")
 	TArray<TObjectPtr<AActor>> CompositeMeshActors;
 
-	/** Post-process material(s) to be applied on the separate composited render.*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HoldoutComposite")
-	TArray<TObjectPtr<UMaterialInterface>> CompositePostProcessMaterials;
-
 private:
-	/* Texture to be used directly for alpha holdout composite and/or to be projected onto composite meshes. */
+	/* Texture to be used directly as an input for the alpha holdout composite. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetCompositeTexture, BlueprintSetter = SetCompositeTexture, Category = "HoldoutComposite")
 	TObjectPtr<UTexture> CompositeTexture;
 
 public:
-	/** Directly sample the specified composite texture in screen space for the final post-processing composite, instead of using the separate built-in custom render pass. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HoldoutComposite", meta = (EditCondition = "CompositeTexture != nullptr"))
-	bool bCompositeTextureOverrideRender = false;
 
 	/** Activate projection of the composite texture onto the composite mesh actors. Continuously updates four material parameters called "XPlane", "YPlane", "ZPlane" & "WPlane" representing the view-projection matrix. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HoldoutComposite")
@@ -95,14 +99,29 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HoldoutComposite")
 	TWeakObjectPtr<ACameraActor> ProjectionCamera;
 
-	/** Enable local settings override.*/
-	UPROPERTY(EditAnywhere, BlueprintGetter = GetEnableOverrideSettings, BlueprintSetter = SetEnableOverrideSettings, Category = "HoldoutComposite")
-	bool bEnableOverrideSettings = false;
+	/* Passes to pre-process the specified composite texture inputs. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HoldoutComposite", meta = (DisplayName = "Composite Processing"))
+	TArray<FHoldoutCompositeProcessingPasses> CompositeProcessing;
 
-	/** Post process settings to use for this holdout composite. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "HoldoutComposite", meta = (EditCondition = bOverrideDefaultSettings, DisplayAfter = "bOverrideDefaultSettings"))
-	FHoldoutCompositeSettings OverrideSettings = {};
+	/* Post-processing passes to update the engine SSR (NOTE: Runs before any existing post-process material at the same location). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "HoldoutComposite|PostProcessing", meta = (DisplayName = "SSR Input"))
+	TArray<TObjectPtr<UHoldoutCompositePassBase>> Passes_SSRInput;
 
+	/* Post-processing passes to update scene color after tonemap (NOTE: Runs before any existing post-process material at the same location). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "HoldoutComposite|PostProcessing", meta = (DisplayName = "After Tone Map"))
+	TArray<TObjectPtr<UHoldoutCompositePassBase>> Passes_AfterToneMap;
+
+	/* Post-processing passes to update scene color after all of post-processing. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "HoldoutComposite|PostProcessing", meta = (DisplayName = "After Post-Processing"))
+	TArray<TObjectPtr<UHoldoutCompositePassBase>> Passes_AfterPostProcessing;
+
+	/* Override default view user flags. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HoldoutComposite", AdvancedDisplay)
+	bool bOverridesViewUserFlags;
+
+	/* Custom user flags value used to alter materials in the composite render pass. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HoldoutComposite", AdvancedDisplay, meta = (EditCondition = "bOverridesViewUserFlags"))
+	int32 ViewUserFlags;
 private:
 
 	/* Returns true if the holdout composite is active. */

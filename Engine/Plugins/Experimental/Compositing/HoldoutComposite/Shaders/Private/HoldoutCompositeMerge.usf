@@ -1,0 +1,162 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/GammaCorrectionCommon.ush"
+#include "/Engine/Private/ScreenPass.ush"
+#include "/Engine/Private/LensDistortion.ush"
+
+#define ESourceEncoding_None  0
+#define ESourceEncoding_Gamma 1
+#define ESourceEncoding_sRGB  2
+
+#define EDistortionUV_None        0
+#define EDistortionUV_Distorted   1
+#define EDistortionUV_Undistorted 2
+
+#define EHoldoutCompositePassMergeOp_Over 0
+#define EHoldoutCompositePassMergeOp_Add  1
+
+SCREEN_PASS_TEXTURE_VIEWPORT(Input0)
+SCREEN_PASS_TEXTURE_VIEWPORT(Input1)
+SCREEN_PASS_TEXTURE_VIEWPORT(Output)
+
+#define INPUT_PASS_TEXTURE_MEMBER(StructName, MemberType, MemberName) MemberType StructName##_##MemberName;
+
+#define INPUT_PASS_TEXTURE(StructName) \
+	INPUT_PASS_TEXTURE_MEMBER(StructName, Texture2D, Texture) \
+	INPUT_PASS_TEXTURE_MEMBER(StructName, SamplerState, Sampler) \
+    INPUT_PASS_TEXTURE_MEMBER(StructName, uint, bAlphaIsOpacity) \
+    INPUT_PASS_TEXTURE_MEMBER(StructName, uint, SourceEncoding) \
+    INPUT_PASS_TEXTURE_MEMBER(StructName, uint, DistortionUV)
+    
+
+INPUT_PASS_TEXTURE(Tex0);
+INPUT_PASS_TEXTURE(Tex1);
+
+Texture2D<float2> DistortingDisplacementTexture;
+SamplerState DistortingDisplacementSampler;
+Texture2D<float2> UndistortingDisplacementTexture;
+SamplerState UndistortingDisplacementSampler;
+
+float2 DisplayGamma; // DisplayGamma, 1/DisplayGamma
+uint MergeOp;
+uint OutputEncoding;
+uint bFlags; // 0: bOutputSceneColor, 1: bUnpremulInput1
+
+float SafeRcp(float x)
+{
+	return x > 0.0 ? rcp(x) : 0.0;
+}
+
+float4 Unpremultiply(float4 InColor)
+{
+	return float4(InColor.xyz * SafeRcp(InColor.w), InColor.w);
+}
+
+float3 Decode(float3 InColor, uint InEncoding)
+{
+    // TODO: HDR cases will need to be handled explicitely.
+    BRANCH
+    if(InEncoding == ESourceEncoding_Gamma)
+    {
+        return pow(InColor, DisplayGamma.x);
+    }
+    else if(InEncoding == ESourceEncoding_sRGB)
+    {
+        return sRGBToLinear(InColor);
+    }
+    else
+    {
+        return InColor;
+    }
+}
+
+float3 Encode(float3 InColor, uint InEncoding)
+{
+    BRANCH
+    if(InEncoding == ESourceEncoding_Gamma)
+    {
+        return pow(InColor, DisplayGamma.y);
+    }
+    else if(InEncoding == ESourceEncoding_sRGB)
+    {
+        return LinearToSrgb(InColor);
+    }
+    else
+    {
+        return InColor;
+    }
+}
+
+float2 CalcInputUVs(float2 ViewportUV, float2 ViewportSize, float2 ViewportMin, float2 ExtentInverse, uint DistortionUVType)
+{
+#if USE_DISTORTION
+    BRANCH
+    if(DistortionUVType == EDistortionUV_Distorted)
+    {
+        ViewportUV = ApplyLensDistortionOnViewportUV(DistortingDisplacementTexture, DistortingDisplacementSampler, ViewportUV);
+    }
+    else if(DistortionUVType == EDistortionUV_Undistorted)
+    {
+        ViewportUV = ApplyLensDistortionOnViewportUV(UndistortingDisplacementTexture, UndistortingDisplacementSampler, ViewportUV);
+    }
+#endif
+
+    return (ViewportUV * ViewportSize + ViewportMin) * ExtentInverse;
+}
+
+float GetOpacity(float InAlpha, uint bAlphaIsOpacity)
+{
+	return select(bAlphaIsOpacity > 0, InAlpha, 1.0 - InAlpha);
+}
+
+void MainPS(
+    float4 SvPosition : SV_POSITION,
+    out float4 OutColor : SV_Target0
+    )
+{
+    float2 ViewportUV = (SvPosition.xy - Output_ViewportMin) * Output_ViewportSizeInverse;
+
+    // Calculate texture UVs, with/without distortion
+    float2 Tex0_UV = CalcInputUVs(ViewportUV, Input0_ViewportSize, Input0_ViewportMin, Input0_ExtentInverse, Tex0_DistortionUV);
+    float2 Tex1_UV = CalcInputUVs(ViewportUV, Input1_ViewportSize, Input1_ViewportMin, Input1_ExtentInverse, Tex1_DistortionUV);
+
+    // Sample textures
+    float4 Color0 = Tex0_Texture.SampleLevel(Tex0_Sampler, Tex0_UV, 0);
+    float4 Color1 = Tex1_Texture.SampleLevel(Tex1_Sampler, Tex1_UV, 0);
+
+    // Linearize source colors
+    Color0.rgb = Decode(Color0.rgb, Tex0_SourceEncoding);
+    Color1.rgb = Decode(Color1.rgb, Tex1_SourceEncoding);
+
+    // Normalize alpha as opacity
+    Color0.a = GetOpacity(Color0.a, Tex0_bAlphaIsOpacity);
+    Color1.a = GetOpacity(Color1.a, Tex1_bAlphaIsOpacity);
+
+    {
+        // NOTE: This is necessary to extract the solid colors behind translucent alpha holdout masks.
+        // Could be moved elsewhere as a separate pre-processing step, with minor added cost.
+        const bool bUnpremulInput1 = ((bFlags >> 1) & 1);
+        Color1 = select(bUnpremulInput1, Unpremultiply(Color1), Color1);
+    }
+    
+    if(MergeOp == EHoldoutCompositePassMergeOp_Over)
+    {
+        OutColor = Color0 + Color1 * (1.0 - Color0.a);
+    }
+    else if(MergeOp == EHoldoutCompositePassMergeOp_Add)
+    {
+        OutColor = Color0 + Color1;
+    }
+    else
+    {
+        OutColor = Color0;
+    }
+
+    // Re-encode color
+    OutColor.rgb = Encode(OutColor.rgb, OutputEncoding);
+
+    // Optionally re-invert alpha
+    const bool bOutputSceneColor = (bFlags & 1);
+    OutColor.a = saturate((bOutputSceneColor > 0, 1.0 - OutColor.a, OutColor.a));
+}

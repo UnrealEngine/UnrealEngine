@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HoldoutCompositeSubsystem.h"
+
+#include "HoldoutComposite.h"
 #include "HoldoutCompositeModule.h"
 #include "HoldoutCompositeSceneViewExtension.h"
+#include "Passes/HoldoutCompositePassBase.h"
 
 #include "Engine/RendererSettings.h"
 
@@ -66,6 +69,65 @@ void UHoldoutCompositeSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
+void UHoldoutCompositeSubsystem::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+	if (!HoldoutCompositeViewExtension.IsValid())
+	{
+		return;
+	}
+
+	if (AHoldoutComposite* CompositeActor = CompositeActorPtr.Get())
+	{
+		TOptional<int32> UserFlagsOverride = CompositeActor->bOverridesViewUserFlags ? CompositeActor->ViewUserFlags : TOptional<int32>{};
+
+		// Every frame, we record  render work which the SVE moves for render-thread only access.
+		UE::HoldoutComposite::Private::FRenderWork RenderWork;
+		for (FHoldoutCompositeProcessingPasses& CompositeProcessing : CompositeActor->CompositeProcessing)
+		{
+			RenderWork.AddCompositeProcessing(CompositeProcessing.InputToProcess, CompositeProcessing.Passes);
+		}
+		RenderWork.AddPostProcessing(ISceneViewExtension::EPostProcessingPass::SSRInput, CompositeActor->Passes_SSRInput);
+		RenderWork.AddPostProcessing(ISceneViewExtension::EPostProcessingPass::Tonemap, CompositeActor->Passes_AfterToneMap);
+		RenderWork.AddPostProcessing(ISceneViewExtension::EPostProcessingPass::VisualizeDepthOfField, CompositeActor->Passes_AfterPostProcessing);
+		HoldoutCompositeViewExtension->RegisterActorRenderWork_GameThread(MoveTemp(RenderWork), UserFlagsOverride);
+	}
+}
+
+void UHoldoutCompositeSubsystem::RegisterActor(AHoldoutComposite* InActor)
+{
+	CompositeActorPtr = InActor;
+
+#if WITH_EDITOR
+	CompositeActorCount++;
+
+	if (CompositeActorCount > 1)
+	{
+		if (GEngine)
+		{
+			GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Red, TEXT("No more than one holdout composite actor is allowed."));
+		}
+
+		UE_LOG(LogHoldoutComposite, Error, TEXT("No more than one holdout composite actor is allowed."));
+	}
+#endif // WITH_EDITOR
+}
+
+void UHoldoutCompositeSubsystem::ResetActor()
+{
+	CompositeActorPtr.Reset();
+
+#if WITH_EDITOR
+	CompositeActorCount--;
+#endif
+
+	if (HoldoutCompositeViewExtension.IsValid())
+	{
+		HoldoutCompositeViewExtension->RegisterActorRenderWork_GameThread();
+	}
+}
+
 void UHoldoutCompositeSubsystem::RegisterPrimitive(UPrimitiveComponent* InPrimitiveComponent)
 {
 	TArray<UPrimitiveComponent*> PrimitiveComponents = { InPrimitiveComponent };
@@ -98,49 +160,12 @@ void UHoldoutCompositeSubsystem::UnregisterPrimitives(const TArray<UPrimitiveCom
 	}
 }
 
-void UHoldoutCompositeSubsystem::SetCompositePostProcessMaterials(const TArray<UMaterialInterface*>& InMaterials)
-{
-	if (HoldoutCompositeViewExtension.IsValid())
-	{
-		HoldoutCompositeViewExtension->SetCompositePostProcessMaterials_GameThread(InMaterials);
-	}
-}
-
-void UHoldoutCompositeSubsystem::ResetCompositePostProcessMaterials()
-{
-	if (HoldoutCompositeViewExtension.IsValid())
-	{
-		HoldoutCompositeViewExtension->ResetCompositePostProcessMaterials_GameThread();
-	}
-}
-
-void UHoldoutCompositeSubsystem::OverrideCompositeSettings(const FHoldoutCompositeSettings& InSettings, int32 InPriority)
-{
-	if (HoldoutCompositeViewExtension.IsValid())
-	{
-		HoldoutCompositeViewExtension->OverrideCompositeSettings_GameThread(InSettings, InPriority);
-	}
-}
-
-void UHoldoutCompositeSubsystem::ResetCompositeSettings()
-{
-	if (HoldoutCompositeViewExtension.IsValid())
-	{
-		HoldoutCompositeViewExtension->ResetCompositeSettings_GameThread();
-	}
-}
-
 void UHoldoutCompositeSubsystem::SetCompositeTextureOverride(UTexture* InTextureOverride)
 {
 	if (HoldoutCompositeViewExtension.IsValid())
 	{
 		HoldoutCompositeViewExtension->SetCompositeTextureOverride_GameThread(InTextureOverride);
 	}
-}
-
-bool UHoldoutCompositeSubsystem::EnableHoldoutSettingsNotification() const
-{
-	return true;
 }
 
 bool UHoldoutCompositeSubsystem::IsProjectSettingsValid()
@@ -159,7 +184,7 @@ bool UHoldoutCompositeSubsystem::ValidateProjectSettings()
 {
 	const bool bValidSettings = IsProjectSettingsValid();
 
-	if (!bValidSettings && EnableHoldoutSettingsNotification())
+	if (!bValidSettings )
 	{
 #if WITH_EDITOR
 		URendererSettings* RendererSettings = GetMutableDefault<URendererSettings>();

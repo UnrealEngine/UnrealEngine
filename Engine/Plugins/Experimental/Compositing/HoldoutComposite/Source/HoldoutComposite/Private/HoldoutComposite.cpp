@@ -5,6 +5,8 @@
 #include "HoldoutCompositeModule.h"
 #include "HoldoutCompositeSettings.h"
 
+#include "Passes/HoldoutCompositePassMerge.h"
+
 #include "Components/PrimitiveComponent.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -72,6 +74,10 @@ AHoldoutComposite::AHoldoutComposite(const FObjectInitializer& ObjectInitializer
 	}
 
 	SetActorEnableCollision(false);
+
+	// Note: Default setup here should match UE::HoldoutComposite::Private::FRenderWork::GetDefault();
+	Passes_SSRInput.Add(CreateDefaultSubobject<UHoldoutCompositePassMerge>(TEXT("MergePass_SSRInput")));
+	Passes_AfterToneMap.Add(CreateDefaultSubobject<UHoldoutCompositePassMerge>(TEXT("MergePass_AfterTonemap")));
 }
 
 AHoldoutComposite::~AHoldoutComposite() = default;
@@ -79,25 +85,6 @@ AHoldoutComposite::~AHoldoutComposite() = default;
 void AHoldoutComposite::PostActorCreated()
 {
 	Super::PostActorCreated();
-
-#if WITH_EDITOR
-	int32 HoldoutCompositeCount = 0;
-	for (TObjectIterator<AHoldoutComposite> It; It; ++It)
-	{
-		HoldoutCompositeCount++;
-	}
-
-	if (HoldoutCompositeCount > 1)
-	{
-		if (GEngine)
-		{
-			GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Red, TEXT("No more than one holdout composite actor is allowed."));
-		}
-
-		UE_LOG(LogHoldoutComposite, Error, TEXT("No more than one holdout composite actor is allowed, disabling. Please remove."));
-		bIsEnabled = false;
-	}
-#endif // WITH_EDITOR
 }
 
 void AHoldoutComposite::PostRegisterAllComponents()
@@ -120,11 +107,22 @@ void AHoldoutComposite::PostRegisterAllComponents()
 	*/
 	OnWorldPreSendAllEndOfFrameUpdatesHandle = FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.AddUObject(this, &AHoldoutComposite::EndOfFrameUpdate);
 
+	UHoldoutCompositeSubsystem* Subsystem = UWorld::GetSubsystem<UHoldoutCompositeSubsystem>(GetWorld());
+	if (IsValid(Subsystem))
+	{
+		Subsystem->RegisterActor(this);
+	}
 }
 
 void AHoldoutComposite::PostUnregisterAllComponents()
 {
 	using namespace UE::HoldoutComposite::Private;
+
+	UHoldoutCompositeSubsystem* Subsystem = UWorld::GetSubsystem<UHoldoutCompositeSubsystem>(GetWorld());
+	if (IsValid(Subsystem))
+	{
+		Subsystem->ResetActor();
+	}
 
 	FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.Remove(OnWorldPreSendAllEndOfFrameUpdatesHandle);
 
@@ -139,10 +137,14 @@ void AHoldoutComposite::Tick(float DeltaTime)
 
 	SCOPE_CYCLE_COUNTER(STAT_HoldoutComposite_Actor_Tick);
 
-	if (IsActive() && UE::HoldoutComposite::Private::GRegisterPrimitivesOnTick)
+	if (!IsActive())
+	{
+		return;
+	}
+
+	if (UE::HoldoutComposite::Private::GRegisterPrimitivesOnTick)
 	{
 		UHoldoutCompositeSubsystem* Subsystem = UWorld::GetSubsystem<UHoldoutCompositeSubsystem>(GetWorld());
-
 		if (ensureMsgf(IsValid(Subsystem), TEXT("Unexpected invalid holdout composite subsystem.")))
 		{
 			Subsystem->RegisterPrimitives(UE::HoldoutComposite::Private::GetPrimitives(CompositeMeshActors));
@@ -240,10 +242,6 @@ void AHoldoutComposite::EndOfFrameUpdate(UWorld* InWorld)
 					MID->SetVectorParameterValue(TEXT("YPlane"), YPlane);
 					MID->SetVectorParameterValue(TEXT("ZPlane"), ZPlane);
 					MID->SetVectorParameterValue(TEXT("WPlane"), WPlane);
-
-					// Also continuously update the composite texture, in case of user changes on composite meshes.
-					// TODO: Could be improved by only updating parameter upon dirty primitive deletages?
-					MID->SetTextureParameterValue(TEXT("CompositeTexture"), CompositeTexture.Get());
 				}
 			);
 
@@ -263,9 +261,27 @@ void AHoldoutComposite::PreEditChange(FProperty* PropertyThatWillChange)
 	Super::PreEditChange(PropertyThatWillChange);
 }
 
-void AHoldoutComposite::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+void AHoldoutComposite::PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent)
 {
-	Super::PostEditChangeProperty(PropertyChangedEvent);
+	Super::PostEditChangeChainProperty(PropertyChangedEvent);
+
+	const FName BasePropertyName = (PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.MemberProperty->GetFName() : NAME_None);
+	const FName PropertyName = (PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None);
+
+	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FHoldoutCompositeProcessingPasses, Passes))
+	{
+		for (FHoldoutCompositeProcessingPasses& Processing : CompositeProcessing)
+		{
+			for (TObjectPtr<UHoldoutCompositePassBase>& Pass : Processing.Passes)
+			{
+				if (IsValid(Pass))
+				{
+					// Disallow input change on input processing passes...
+					Pass->SetCanEditInput(false);
+				}
+			}
+		}
+	}
 }
 
 void AHoldoutComposite::SetIsTemporarilyHiddenInEditor(bool bIsHidden)
@@ -324,35 +340,6 @@ void AHoldoutComposite::SetCompositeTexture(UTexture* InCompositeTexture)
 	}
 }
 
-void AHoldoutComposite::SetEnableOverrideSettings(bool InEnable)
-{
-	if (bEnableOverrideSettings != InEnable)
-	{
-		bEnableOverrideSettings = InEnable;
-
-		UHoldoutCompositeSubsystem* Subsystem = UWorld::GetSubsystem<UHoldoutCompositeSubsystem>(GetWorld());
-
-		if (ensureMsgf(IsValid(Subsystem), TEXT("Unexpected invalid holdout composite subsystem.")))
-		{
-			if (bEnableOverrideSettings)
-			{
-				// We leave the default holdout composite priority at 0, since only be one actor per level is allowed.
-				constexpr int32 DefaultPriority = 0;
-				Subsystem->OverrideCompositeSettings(OverrideSettings, DefaultPriority);
-			}
-			else
-			{
-				Subsystem->ResetCompositeSettings();
-			}
-		}
-	}
-}
-
-bool AHoldoutComposite::GetEnableOverrideSettings() const
-{
-	return bEnableOverrideSettings;
-}
-
 bool AHoldoutComposite::IsActive() const
 {
 	bool bIsActive = bIsEnabled;
@@ -375,29 +362,7 @@ void AHoldoutComposite::ApplyAllState()
 	{
 		Subsystem->RegisterPrimitives(UE::HoldoutComposite::Private::GetPrimitives(CompositeMeshActors));
 
-		if (!CompositePostProcessMaterials.IsEmpty())
-		{
-			Subsystem->SetCompositePostProcessMaterials(CompositePostProcessMaterials);
-		}
-
-		if (bEnableOverrideSettings)
-		{
-			// We leave the default holdout composite priority at 0, since only be one actor per level is allowed.
-			constexpr int32 DefaultPriority = 0;
-			Subsystem->OverrideCompositeSettings(OverrideSettings, DefaultPriority);
-		}
-
-		if (bCompositeTextureOverrideRender)
-		{
-			Subsystem->SetCompositeTextureOverride(CompositeTexture);
-		}
-
-		SetMaterialParameterOnCompositeMeshes(
-			[this](UMaterialInstanceDynamic* MID)
-			{
-				MID->SetTextureParameterValue(TEXT("CompositeTexture"), CompositeTexture.Get());
-			}
-		);
+		Subsystem->SetCompositeTextureOverride(CompositeTexture);
 	}
 }
 
@@ -409,8 +374,7 @@ void AHoldoutComposite::RemoveAllState()
 	{
 		// TODO: We probably want an unregister all method instead, since there can only be one actor anyway.
 		Subsystem->UnregisterPrimitives(UE::HoldoutComposite::Private::GetPrimitives(CompositeMeshActors));
-		Subsystem->ResetCompositePostProcessMaterials();
-		Subsystem->ResetCompositeSettings();
+		
 		Subsystem->SetCompositeTextureOverride(nullptr);
 	}
 }
@@ -441,4 +405,3 @@ void AHoldoutComposite::SetMaterialParameterOnCompositeMeshes(TFunction<void(UMa
 		}
 	}
 }
-
