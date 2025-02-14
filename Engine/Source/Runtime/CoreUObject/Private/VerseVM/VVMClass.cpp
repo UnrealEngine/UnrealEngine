@@ -241,7 +241,8 @@ VClass::VClass(
 
 	Archetype.Set(Context, VArchetype::NewUninitialized(Context, InArchetype.NumEntries));
 
-	// NOTE: (yiliang.siew) We're not interested in structs/interfaces, since they can't have methods anyway.
+	// We only link the archetypes of base-classes as we rely on them to run ctors correctly
+	// For inherited interfaces we look directly at our `Inherited` array when walking archetype fields as we have no ctor ordering to worry about
 	VClass* BaseClass = nullptr;
 	if (NumInherited > 0 && Inherited[0]->GetKind() == VClass::EKind::Class)
 	{
@@ -405,11 +406,11 @@ void VClass::WalkArchetypeFields(
 	}
 	BaseIndex += InArchetype.NumEntries;
 
-	if (VArchetype* NextArchetype = InArchetype.NextArchetype.Get(Context).DynamicCast<VArchetype>())
+	VClass& InArchetypeClass = InArchetype.Class.Get(Context).StaticCast<VClass>();
+	VArchetype* NextArchetype = InArchetype.NextArchetype.Get(Context).DynamicCast<VArchetype>();
+	if (NextArchetype)
 	{
-		VClass& InArchetypeClass = InArchetype.Class.Get(Context).StaticCast<VClass>();
 		VClass& NextArchetypeClass = NextArchetype->Class.Get(Context).StaticCast<VClass>();
-
 		// If NextArchetype corresponds to a constructor function for a base class, finish constructing the current class first.
 		bool bNextArchetypeForConstructor = NextArchetype != &NextArchetypeClass.GetArchetype();
 		bool bNextArchetypeForBase = &InArchetypeClass != &NextArchetypeClass;
@@ -422,6 +423,16 @@ void VClass::WalkArchetypeFields(
 		if (bConstructBases)
 		{
 			WalkArchetypeFields(Context, *NextArchetype, BaseIndex, /*bConstructBases*/ true, FieldCallbackProc);
+		}
+	}
+
+	bool bIsClassArchetype = &InArchetype == &InArchetypeClass.GetArchetype();
+	if (bConstructBases && bIsClassArchetype && InArchetypeClass.NumInherited > 0)
+	{
+		uint32 Index = InArchetypeClass.Inherited[0]->GetKind() == VClass::EKind::Class;
+		for (; Index < InArchetypeClass.NumInherited; ++Index)
+		{
+			WalkArchetypeFields(Context, InArchetypeClass.Inherited[Index]->GetArchetype(), BaseIndex, /*bConstructBases*/ true, FieldCallbackProc);
 		}
 	}
 }
@@ -528,9 +539,6 @@ void VClass::CreateShapeForUStruct(
 			// UObjects store data fields as properties in the object, and methods in the function map.
 			if (!Entry.IsConstant() || !Entry.IsMethod())
 			{
-				// Dynamic fields are not allowed in interfaces.
-				V_DIE_UNLESS(GetKind() != VClass::EKind::Interface);
-
 				const VShape::VEntry* SuperEntry = SuperShape ? SuperShape->GetField(*Entry.Name) : nullptr;
 				if (SuperEntry)
 				{
