@@ -43,7 +43,6 @@ public:
 	void OnSuccessfulResponse();
 	bool OnFailedResponse();
 
-	void SetPrimaryHost(int32 Index) const;
 	FAnsiStringView GetPrimaryHostUrl() const;
 	int32 GetPrimaryHostIndex() const;
 
@@ -52,6 +51,8 @@ public:
 	TConstArrayView<FAnsiString> GetHostUrls() const;
 private:
 	FIASHostGroup(FSharedImpl&& Impl);
+
+	void SetPrimaryHost(int32 Index) const;
 
 	FSharedImpl Impl;
 	
