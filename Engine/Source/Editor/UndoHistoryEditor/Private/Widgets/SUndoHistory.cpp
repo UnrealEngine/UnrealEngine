@@ -298,7 +298,7 @@ void SUndoHistory::SelectLastTransaction()
 			if (InnerTransaction)
 			{
 				UndoListView->SetSelection(TransactionInfo);
-				UndoDetailsView->SetSelectedTransaction(InnerTransaction->GenerateDiff());
+				UndoDetailsView->SetSelectedTransaction(InnerTransaction->GetHistoricDiff());
 			}
 		}
 		else
@@ -406,7 +406,7 @@ void SUndoHistory::HandleUndoListSelectionChanged(TSharedPtr<FTransactionInfo> I
 
 	if (const FTransaction* InnerTransaction = InItem->GetTransaction())
 	{
-		UndoDetailsView->SetSelectedTransaction(InnerTransaction->GenerateDiff());
+		UndoDetailsView->SetSelectedTransaction(InnerTransaction->GetHistoricDiff());
 	}
 
 	if (SelectInfo == ESelectInfo::OnMouseClick || SelectInfo == ESelectInfo::Direct)

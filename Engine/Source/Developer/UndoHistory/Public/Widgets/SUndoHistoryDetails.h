@@ -49,26 +49,28 @@ private:
 	struct FUndoDetailsTreeNode
 	{
 		FString Name;
-		TOptional<FString> Type;
-		TOptional<FText> ToolTip;
+		FString Type;
+		FText ToolTip;
 		TSharedPtr<FTransactionObjectEvent> TransactionEvent;
 		TArray<FUndoDetailsTreeNodePtr> Children;
+		int32 PathDepth = 0;
 
-		FUndoDetailsTreeNode(FString InName, TOptional<FString> InType, TOptional<FText> InToolTip, TSharedPtr<FTransactionObjectEvent> InTransactionEvent = nullptr)
+		FUndoDetailsTreeNode(FString InName, FString InType, FText InToolTip, TSharedPtr<FTransactionObjectEvent> InTransactionEvent = nullptr, int32 InPathDepth = 0)
 			: Name(MoveTemp(InName))
 			, Type(MoveTemp(InType))
 			, ToolTip(MoveTemp(InToolTip))
 			, TransactionEvent(MoveTemp(InTransactionEvent))
+			, PathDepth(InPathDepth)
 		{}
 	};
 
 private:
 
 	/** Create a changed object node. */
-	FUndoDetailsTreeNodePtr CreateTreeNode(const FString& InObjectName, const FSoftClassPath& InObjectClass, const TSharedPtr<FTransactionObjectEvent>& InEvent) const;
+	FUndoDetailsTreeNodePtr CreateTreeNode(const FString& InObjectPathName, const FSoftClassPath& InObjectClass, const TSharedPtr<FTransactionObjectEvent>& InEvent) const;
 
 	/** Create a tooltip text for a property. */
-	TOptional<FText> CreateToolTipText(TOptional<EPropertyFlags> InFlags) const;
+	FText CreateToolTipText(EPropertyFlags InFlags) const;
 
 	/** Whether the type row will be generated */
 	bool SupportsTypeRow() const;

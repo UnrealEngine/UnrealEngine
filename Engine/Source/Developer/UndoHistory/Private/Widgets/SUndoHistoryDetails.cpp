@@ -17,6 +17,8 @@
 #include "Widgets/Layout/SSeparator.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "UndoHistoryUtils.h"
+#include "Misc/AsciiSet.h"
+#include "Misc/PackageName.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Algo/Transform.h"
 
@@ -29,45 +31,51 @@ namespace TransactionDetailsUI
 	static const FName TypeLabel(TEXT("Type"));
 	static const FName ChangeFlagsLabel(TEXT("ChangeFlags"));
  
-	TSharedRef<SImage> CreateRenameIcon()
+	TSharedRef<SWidget> CreateIconSpacer()
 	{
-		return SNew(SImage)
-			.Image(FAppStyle::Get().GetBrush("Icons.Rename"))
-			.ToolTipText(LOCTEXT("RenameChangeToolTip", "Renamed."))
-			.ColorAndOpacity(FSlateColor::UseForeground()); 
+		return SNew(SBox)
+			.WidthOverride(16)
+			.HeightOverride(16);
 	}
 
-	TSharedRef<SImage> CreateOuterChangeIcon()
+	TSharedRef<SWidget> CreateRenameIcon(const FName OriginalName)
+	{
+		return SNew(SImage)
+			.Image(FAppStyle::Get().GetBrush("Icons.Edit"))
+			.ToolTipText(FText::Format(LOCTEXT("RenameChangeToolTip", "Renamed.\nOriginal Name: {0}"), FText::FromName(OriginalName)))
+			.ColorAndOpacity(FSlateColor::UseForeground());
+	}
+
+	TSharedRef<SWidget> CreateOuterChangeIcon(const FName OriginalOuter)
 	{
 		return SNew(SImage)
 			.Image(FAppStyle::Get().GetBrush("Icons.CircleArrowUp"))
- 
-			.ToolTipText(LOCTEXT("OuterChangeToolTip", "Has an outer change."))
-			.ColorAndOpacity(FSlateColor::UseForeground()); 
+			.ToolTipText(FText::Format(LOCTEXT("OuterChangeToolTip", "Has an outer change.\nOriginal Outer: {0}"), FText::FromName(OriginalOuter)))
+			.ColorAndOpacity(FSlateColor::UseForeground());
 	}
-	TSharedRef<SImage> CreatePendingKillIcon()
+
+	TSharedRef<SWidget> CreatePendingKillIcon()
 	{
 		return SNew(SImage)
 			.Image(FAppStyle::Get().GetBrush("Icons.FilledCircle"))
- 
 			.ToolTipText(LOCTEXT("PendingKillToolTip", "Has a pending kill change."))
 			.ColorAndOpacity(FSlateColor::UseForeground());
 	}
-	TSharedRef<SImage> CreateNonPropertyChangeIcon()
+
+	TSharedRef<SWidget> CreateNonPropertyChangeIcon()
 	{
 		return SNew(SImage)
 			.Image(FAppStyle::Get().GetBrush("Icons.Settings"))
- 
 			.ToolTipText(LOCTEXT("NonPropertyChangeToolTip", "Has a non-property change."))
 			.ColorAndOpacity(FSlateColor::UseForeground());
 	}
-	TSharedRef<SImage> CreateAnnotationIcon()
+
+	TSharedRef<SWidget> CreateAnnotationIcon()
 	{
 		return SNew(SImage)
 			.Image(FAppStyle::Get().GetBrush("Icons.Info"))
- 
 			.ToolTipText(LOCTEXT("AnnotationToolTip", "Has an annotation."))
-			.ColorAndOpacity(FSlateColor::UseForeground()); 
+			.ColorAndOpacity(FSlateColor::UseForeground());
 	}
 };
 
@@ -85,7 +93,7 @@ public:
 	{ }
 		SLATE_ARGUMENT(TSharedPtr<FTransactionObjectEvent>, TransactionEvent)
 		SLATE_ARGUMENT(FString, Name)
-		SLATE_ARGUMENT(TOptional<FString>, Type)
+		SLATE_ARGUMENT(FString, Type)
 		SLATE_ATTRIBUTE(FText, FilterText)
 	SLATE_END_ARGS()
 
@@ -131,10 +139,10 @@ public:
 							.HighlightText(FilterText)
 					];
 		}
-		else if (ColumnName == TransactionDetailsUI::TypeLabel && ensure(Type))
+		else if (ColumnName == TransactionDetailsUI::TypeLabel)
 		{
 			return SNew(STextBlock)
-				.Text(FText::FromString(*Type));
+				.Text(FText::FromString(Type));
 		}
 		else if (ColumnName == TransactionDetailsUI::ChangeFlagsLabel)
 		{
@@ -161,50 +169,35 @@ private:
 	{
 		TSharedRef<SHorizontalBox> HorizontalBox = SNew(SHorizontalBox);
 
-		if (TransactionEvent->HasNameChange())
-		{
-			HorizontalBox->AddSlot()
-				.Padding(FMargin(2.0f, 0.0f))
-				[
-					TransactionDetailsUI::CreateRenameIcon()
-				];
-		}
+		HorizontalBox->AddSlot()
+			.Padding(FMargin(2.0f, 0.0f))
+			[
+				TransactionEvent->HasNameChange() ? TransactionDetailsUI::CreateRenameIcon(TransactionEvent->GetOriginalObjectName()) : TransactionDetailsUI::CreateIconSpacer()
+			];
 
-		if (TransactionEvent->HasOuterChange())
-		{
-			HorizontalBox->AddSlot()
-				.Padding(FMargin(2.0f, 0.0f))
-				[
-					TransactionDetailsUI::CreateOuterChangeIcon()
-				];
-		}
+		HorizontalBox->AddSlot()
+			.Padding(FMargin(2.0f, 0.0f))
+			[
+				TransactionEvent->HasOuterChange() ? TransactionDetailsUI::CreateOuterChangeIcon(TransactionEvent->GetOriginalObjectOuterPathName()) : TransactionDetailsUI::CreateIconSpacer()
+			];
 
-		if (TransactionEvent->HasPendingKillChange())
-		{
-			HorizontalBox->AddSlot()
-				.Padding(FMargin(2.0f, 0.0f))
-				[
-					TransactionDetailsUI::CreatePendingKillIcon()
-				];
-		}
+		HorizontalBox->AddSlot()
+			.Padding(FMargin(2.0f, 0.0f))
+			[
+				TransactionEvent->HasPendingKillChange() ? TransactionDetailsUI::CreatePendingKillIcon() : TransactionDetailsUI::CreateIconSpacer()
+			];
 
-		if (TransactionEvent->HasNonPropertyChanges())
-		{
-			HorizontalBox->AddSlot()
-				.Padding(FMargin(2.0f, 0.0f))
-				[
-					TransactionDetailsUI::CreateNonPropertyChangeIcon()
-				];
-		}
+		HorizontalBox->AddSlot()
+			.Padding(FMargin(2.0f, 0.0f))
+			[
+				TransactionEvent->HasNonPropertyChanges() ? TransactionDetailsUI::CreateNonPropertyChangeIcon() : TransactionDetailsUI::CreateIconSpacer()
+			];
 
-		if (TransactionEvent->GetAnnotation().IsValid())
-		{
-			HorizontalBox->AddSlot()
-				.Padding(FMargin(2.0f, 0.0f))
-				[
-					TransactionDetailsUI::CreateAnnotationIcon()
-				];
-		}
+		HorizontalBox->AddSlot()
+			.Padding(FMargin(2.0f, 0.0f))
+			[
+				TransactionEvent->GetAnnotation().IsValid() ? TransactionDetailsUI::CreateAnnotationIcon() : TransactionDetailsUI::CreateIconSpacer()
+			];
 
 		return HorizontalBox;
 	}
@@ -213,7 +206,7 @@ private:
 
 	TSharedPtr<FTransactionObjectEvent> TransactionEvent;
 	FString Name;
-	TOptional<FString> Type;
+	FString Type;
 	TAttribute<FText> FilterText;
 
 };
@@ -352,9 +345,15 @@ void SUndoHistoryDetails::SetSelectedTransaction(const FTransactionDiff& InTrans
 		const FSoftClassPath ClassPath = ObjectIt.Value->GetOriginalObjectClassPathName().ToString();
 		if (ReflectionData->HasClassDisplayName(ClassPath))
 		{
-			ChangedObjects.Emplace(CreateTreeNode(ObjectIt.Value->GetOriginalObjectName().ToString(), ClassPath, ObjectIt.Value));
+			ChangedObjects.Emplace(CreateTreeNode(ObjectIt.Key.ToString(), ClassPath, ObjectIt.Value));
 		}
 	}
+
+	// Sort the list so that outer objects appear before inner objects
+	ChangedObjects.StableSort([](const FUndoDetailsTreeNodePtr& A, const FUndoDetailsTreeNodePtr& B)
+	{
+		return A->PathDepth < B->PathDepth;
+	});
 
 	Populate();
 }
@@ -365,12 +364,21 @@ void SUndoHistoryDetails::Reset()
 	ChangedObjectsTreeView->RequestTreeRefresh();
 }
 
-SUndoHistoryDetails::FUndoDetailsTreeNodePtr SUndoHistoryDetails::CreateTreeNode(const FString& InObjectName, const FSoftClassPath& InObjectClass, const TSharedPtr<FTransactionObjectEvent>& InEvent) const
+SUndoHistoryDetails::FUndoDetailsTreeNodePtr SUndoHistoryDetails::CreateTreeNode(const FString& InObjectPathName, const FSoftClassPath& InObjectClass, const TSharedPtr<FTransactionObjectEvent>& InEvent) const
 {
 	const TOptional<FString> ClassName = ReflectionData->GetClassDisplayName(InObjectClass);
 	check(ClassName);
 	
-	FUndoDetailsTreeNodePtr ObjectNode = MakeShared<FUndoDetailsTreeNode>(InObjectName, *ClassName, FText::FromName(InEvent->GetOriginalObjectPathName()), InEvent);
+	int32 ObjectPathDepth = 0;
+	{
+		constexpr FAsciiSet PathSepratorCharacters(".:");
+		for (const TCHAR* It = *InObjectPathName; *It != 0; It = FAsciiSet::FindFirstOrEnd(It + 1, PathSepratorCharacters))
+		{
+			++ObjectPathDepth;
+		}
+	}
+
+	FUndoDetailsTreeNodePtr ObjectNode = MakeShared<FUndoDetailsTreeNode>(FPackageName::ObjectPathToObjectName(InObjectPathName), *ClassName, FText::AsCultureInvariant(InObjectPathName), InEvent, ObjectPathDepth);
 
 	TArray<FUndoHistoryUtils::FBasicPropertyInfo> BasicPropertyInfo = FUndoHistoryUtils::GetChangedPropertiesInfo(*ReflectionData, InObjectClass, InEvent->GetChangedProperties());
 
@@ -382,27 +390,17 @@ SUndoHistoryDetails::FUndoDetailsTreeNodePtr SUndoHistoryDetails::CreateTreeNode
 	return ObjectNode;
 }
 
-TOptional<FText> SUndoHistoryDetails::CreateToolTipText(TOptional<EPropertyFlags> InFlags) const
+FText SUndoHistoryDetails::CreateToolTipText(EPropertyFlags InFlags) const
 {
-	if (!InFlags)
+	if (InFlags == CPF_None)
 	{
 		return {};
 	}
 	
-	TArray<const TCHAR*> Flags = ParsePropertyFlags(*InFlags);
-	FString ToolTipString = "Flags:\n";
+	FString ToolTipString = TEXT("Flags:\n");
+	ToolTipString += FString::Join(ParsePropertyFlags(InFlags), TEXT("\n"));
 
-	for (int32 Index = 0; Index < Flags.Num(); Index++)
-	{
-		ToolTipString += FString(Flags[Index]);
-
-		if (Index != Flags.Num() - 1)
-		{
-			ToolTipString += "\n";
-		}
-	}
-
-	return FText::FromString(ToolTipString);
+	return FText::FromString(MoveTemp(ToolTipString));
 }
 
 bool SUndoHistoryDetails::SupportsTypeRow() const
@@ -459,21 +457,12 @@ void SUndoHistoryDetails::Populate()
 
 TSharedRef<ITableRow> SUndoHistoryDetails::HandleGenerateRow(FUndoDetailsTreeNodePtr InNode, const TSharedRef<STableViewBase>& OwnerTable) const
 {
-	if (InNode->TransactionEvent.IsValid())
-	{
-		return SNew(SUndoHistoryDetailsRow, OwnerTable)
-			.Name(InNode->Name)
-			.Type(InNode->Type)
-			.ToolTipText(FText::FromName(InNode->TransactionEvent->GetOriginalObjectPathName()))
-			.FilterText(this, &SUndoHistoryDetails::HandleGetFilterHighlightText)
-			.TransactionEvent(InNode->TransactionEvent);
-	}
-
 	return SNew(SUndoHistoryDetailsRow, OwnerTable)
 		.Name(InNode->Name)
 		.Type(InNode->Type)
 		.FilterText(this, &SUndoHistoryDetails::HandleGetFilterHighlightText)
-		.ToolTipText(InNode->ToolTip.Get(FText::GetEmpty()));
+		.ToolTipText(InNode->ToolTip)
+		.TransactionEvent(InNode->TransactionEvent);
 }
 
 FText SUndoHistoryDetails::HandleGetFilterHighlightText() const

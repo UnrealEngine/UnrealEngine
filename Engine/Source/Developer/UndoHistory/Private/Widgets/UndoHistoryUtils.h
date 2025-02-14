@@ -14,10 +14,10 @@ public:
 	struct FBasicPropertyInfo
 	{
 		FString PropertyName;
-		TOptional<FString> PropertyType;
-		TOptional<EPropertyFlags> PropertyFlags;
+		FString PropertyType;
+		EPropertyFlags PropertyFlags = CPF_None;
 
-		FBasicPropertyInfo(FString InPropertyName, TOptional<FString> InPropertyType, TOptional<EPropertyFlags> InPropertyFlags)
+		FBasicPropertyInfo(FString InPropertyName, FString InPropertyType = FString(), EPropertyFlags InPropertyFlags = CPF_None)
 			: PropertyName(MoveTemp(InPropertyName))
 			, PropertyType(MoveTemp(InPropertyType))
 			, PropertyFlags(InPropertyFlags)
@@ -69,7 +69,7 @@ private:
 			}
 			else
 			{
-				Properties.Emplace(PropertyName.ToString(), TOptional<FString>{}, TOptional<EPropertyFlags>{});
+				Properties.Emplace(PropertyName.ToString());
 			}
 		}
 		
@@ -81,7 +81,7 @@ private:
 		TArray<FBasicPropertyInfo> Properties;
 		for (const FName& PropertyName : InChangedProperties)
 		{
-			Properties.Emplace(PropertyName.ToString(), TOptional<FString>{}, TOptional<EPropertyFlags>{});
+			Properties.Emplace(PropertyName.ToString());
 		}
 		return Properties;
 	}

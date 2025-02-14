@@ -322,6 +322,9 @@ protected:
 	/** Objects that will be changed directly by the transaction, empty when not transacting */
 	TMap<UObject*, FChangedObjectValue> ChangedObjects;
 
+	/** Cached state of the diff the last time this transaction was applied to an object (via PostTransacted for non-snapshot transactions) to allow historic introspection of the diff regardless of the current state of the object */
+	TMap<FName, TSharedPtr<FTransactionObjectEvent>> HistoricDiffMap;
+
 public:
 	// Constructor.
 	FTransaction(  const TCHAR* InContext=nullptr, const FText& InTitle=FText(), bool bInFlip=false )
@@ -485,9 +488,17 @@ public:
 	UNREALED_API void DumpObjectMap(FOutputDevice& Ar) const;
 
 	/**
-	 * Create a map that holds information about objects of a given transaction.
+	 * Create a map that holds information about objects of a given transaction compared to the current state of the object.
 	 */
 	UNREALED_API FTransactionDiff GenerateDiff() const;
+
+	/**
+	 * Create a map that holds information about objects of a given transaction compared to their previous state the last time this transaction was applied to those objects (via PostTransacted).
+	 */
+	UNREALED_API FTransactionDiff GetHistoricDiff() const;
+
+private:
+	void PostTransactAndSaveHistoricDiff(UObject* Obj, FTransactionObjectEvent&& TransactionEvent);
 
 	// Transaction friends.
 	friend FArchive& operator<<( FArchive& Ar, FTransaction::FObjectRecord& R );
