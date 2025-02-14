@@ -1467,6 +1467,7 @@ void UCommonButtonBase::NativeOnSelected(bool bBroadcast)
 	{
 		OnIsSelectedChanged().Broadcast(true);
 		OnSelectedChangedBase.Broadcast(this, true);
+		OnButtonBaseSelected.Broadcast(this);
 	}
 	NativeOnCurrentTextStyleChanged();
 }
@@ -1479,6 +1480,7 @@ void UCommonButtonBase::NativeOnDeselected(bool bBroadcast)
 	{
 		OnIsSelectedChanged().Broadcast(false);
 		OnSelectedChangedBase.Broadcast(this, false);
+		OnButtonBaseUnselected.Broadcast(this);
 	}
 	NativeOnCurrentTextStyleChanged();
 }

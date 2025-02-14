@@ -894,6 +894,12 @@ protected:
 	UPROPERTY(BlueprintAssignable, Category = "Events", meta = (AllowPrivateAccess = true, DisplayName = "On Lock Double Clicked"))
 	FCommonButtonBaseClicked OnButtonBaseLockDoubleClicked;
 
+	UPROPERTY(BlueprintAssignable, Category = "Events", meta = (AllowPrivateAccess = true, DisplayName = "On Selected"))
+	FCommonButtonBaseClicked OnButtonBaseSelected;
+
+	UPROPERTY(BlueprintAssignable, Category = "Events", meta = (AllowPrivateAccess = true, DisplayName = "On Unselected"))
+	FCommonButtonBaseClicked OnButtonBaseUnselected;
+
 	FUIActionBindingHandle TriggeringBindingHandle;
 	
 	/** Press and hold time in seconds */
