@@ -879,7 +879,10 @@ void FBodyInstanceCustomization::OnCollisionProfileChanged(TSharedPtr<FString> N
 		if( NewSelection == CollisionProfileComboList[GetCustomIndex()])
 		{
 			// Force expansion when the user chooses the selected item
-			DetailBuilder->EditPropertyFromRoot(BodyInstanceHandle)->ShouldAutoExpand(true);
+			if (IDetailPropertyRow* BodyInstanceProperty = DetailBuilder->EditPropertyFromRoot(BodyInstanceHandle))
+			{
+				BodyInstanceProperty->ShouldAutoExpand(true);
+			}
 		}
 
 		// if none of them found, clear it
