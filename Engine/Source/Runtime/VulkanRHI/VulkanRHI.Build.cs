@@ -72,6 +72,7 @@ public class VulkanRHI : ModuleRules
 			|| Target.IsInPlatformGroup(UnrealPlatformGroup.Unix) || Target.Platform == UnrealTargetPlatform.Mac)
 		{
             AddEngineThirdPartyPrivateStaticDependencies(Target, "Vulkan");
+			PublicIncludePathModuleNames.Add("Vulkan");
         }
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
