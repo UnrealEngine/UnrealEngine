@@ -92,6 +92,11 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 		}
 	}
 
+	// Clear our curves and attributes or we'll have leftovers from our last write.
+	OutputComponent->AnimCurves.Empty();
+	OutputComponent->GetEditableCustomAttributes().Empty();
+
+
 	// Map LOD pose into local-space scratch buffer
 	FGenerationTools::RemapPose(Pose.LODPose, LocalSpaceTransforms);
 
