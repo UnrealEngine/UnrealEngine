@@ -960,6 +960,11 @@ protected:
 	/** State that was completed in this frame. */
 	struct FCompletedState : UE::StateTree::FFinishedTask
 	{
+		FCompletedState() = default;
+		FCompletedState(UE::StateTree::FFinishedTask Other)
+			: UE::StateTree::FFinishedTask(Other)
+		{
+		};
 	};
 
 	/**
