@@ -22,6 +22,7 @@
 class FPaintArgs;
 class FSlateWindowElementList;
 class FUICommandList;
+class IPropertyHandle;
 class IPropertyUtilities;
 class IMenu;
 class SBox;
@@ -257,6 +258,8 @@ public:
 	{
 		PropertyUtilitiesWeak = InPropertyUtils;
 	}
+
+	UNREALED_API void RegisterToPropertyChangedEvent(const TSharedPtr<IPropertyHandle>& InRootPropertyHandle);
 
 	/** Set new zoom to fit **/
 	UNREALED_API void SetZoomToFit(bool bNewZoomToFitVertical, bool bNewZoomToFitHorizontal);
@@ -613,6 +616,9 @@ private:
 	/** Perform redo*/
 	void	RedoAction();
 
+	/** Refresh the Details View and respawn this widget when Curve Data goes stale */
+	void RefreshDetailsView();
+
 	//~ Begin FEditorUndoClient Interface
 	UNREALED_API virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
@@ -647,6 +653,7 @@ private:
 	TSharedPtr<FCurveViewModel> GetViewModelForCurve(FRealCurve* InCurve);
 
 	void OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
+	void OnRootPropertyChanged(const FPropertyChangedEvent& PropertyChangedEvent);
 
 	void HandlePackageReloaded(const EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent);
 
@@ -873,4 +880,5 @@ protected:
 private:
 	bool bIsPendingRebuilt;
 	TWeakPtr<IPropertyUtilities> PropertyUtilitiesWeak;
+	TWeakPtr<IPropertyHandle> RootPropertyHandleWeak;
 };

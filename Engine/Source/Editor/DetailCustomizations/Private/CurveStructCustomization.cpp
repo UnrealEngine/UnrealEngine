@@ -88,7 +88,6 @@ FCurveStructCustomization::FCurveStructCustomization()
 void FCurveStructCustomization::CustomizeHeader( TSharedRef<IPropertyHandle> InStructPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils )
 {
 	this->StructPropertyHandle = InStructPropertyHandle;
-
 	TArray<UObject*> OuterObjects;
 	StructPropertyHandle->GetOuterObjects(OuterObjects);
 
@@ -145,18 +144,30 @@ void FCurveStructCustomization::CustomizeHeader( TSharedRef<IPropertyHandle> InS
 			];
 
 		check(CurveWidget.IsValid());
+
+		FCurveOwnerInterface* CurveOwner = nullptr;
+		bool bCanEdit = true;
 		if (RuntimeCurve && RuntimeCurve->ExternalCurve)
 		{
-			CurveWidget->SetCurveOwner(RuntimeCurve->ExternalCurve, false);
+			CurveOwner = RuntimeCurve->ExternalCurve;
+			bCanEdit = false;
 		}
 		else
 		{
-			CurveWidget->SetCurveOwner(this, InStructPropertyHandle->IsEditable());
-			CurveWidget->SetPropertyUtils(StructCustomizationUtils.GetPropertyUtilities());
+			CurveOwner = this;
 		}
 
-		const FSimpleDelegate OnPropertyReset = FSimpleDelegate::CreateSP(this, &FCurveStructCustomization::HandleCurveStructReset);
-		StructPropertyHandle->SetOnPropertyResetToDefault(OnPropertyReset);
+		CurveWidget->SetCurveOwner(CurveOwner, bCanEdit);
+		CurveWidget->SetPropertyUtils(StructCustomizationUtils.GetPropertyUtilities());
+
+		// If any property on the chain gets reset while the Curve Owner is set  
+		TSharedPtr<IPropertyHandle> RootHandle = StructPropertyHandle;
+		while (RootHandle->GetParentHandle().IsValid())
+		{
+			RootHandle = RootHandle->GetParentHandle();
+		}
+
+		CurveWidget->RegisterToPropertyChangedEvent(RootHandle);
 	}
 	else
 	{
@@ -532,10 +543,4 @@ void FCurveStructCustomization::DestroyPopOutWindow()
 		CurveEditorWindow.Reset();
 	}
 }
-
-void FCurveStructCustomization::HandleCurveStructReset()
-{
-	CurveWidget->SetCurveOwner(this, StructPropertyHandle->IsEditable());
-}
-
 #undef LOCTEXT_NAMESPACE

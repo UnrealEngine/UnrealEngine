@@ -117,11 +117,6 @@ private:
 	 */
 	void DestroyPopOutWindow();
 
-	/**
-	 * Reset the curve view models of the curve editor to be this, after resetting the property
-	 */
-	void HandleCurveStructReset();
-
 private:
 	/** Cached RuntimeFloatCurve struct handle */
 	TSharedPtr<IPropertyHandle> StructPropertyHandle;

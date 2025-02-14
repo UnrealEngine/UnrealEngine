@@ -37,6 +37,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "IPropertyUtilities.h"
+#include "PropertyHandle.h"
 
 #define LOCTEXT_NAMESPACE "SCurveEditor"
  
@@ -1311,6 +1312,17 @@ void SCurveEditor::SetCurveOwner(FCurveOwnerInterface* InCurveOwner, bool bCanEd
 	}
 
 	CurveSelectionWidget.Pin()->SetContent(CreateCurveSelectionWidget());
+}
+
+void SCurveEditor::RegisterToPropertyChangedEvent(const TSharedPtr<IPropertyHandle>& InRootPropertyHandle)
+{
+	RootPropertyHandleWeak = InRootPropertyHandle.ToWeakPtr();
+	const auto OnChildPropertyChanged = TDelegate<void(const FPropertyChangedEvent&)>::CreateSP(this, &SCurveEditor::OnRootPropertyChanged);
+
+	if (const TSharedPtr<IPropertyHandle> RootPropertyHandle = RootPropertyHandleWeak.Pin())
+	{
+		RootPropertyHandle->SetOnChildPropertyValueChangedWithData(OnChildPropertyChanged);
+	}
 }
 
 void SCurveEditor::SetZoomToFit(bool bNewZoomToFitVertical, bool bNewZoomToFitHorizontal)
@@ -3812,44 +3824,67 @@ void SCurveEditor::RedoAction()
 	GEditor->RedoTransaction();
 }
 
+void SCurveEditor::RefreshDetailsView()
+{
+	check(!bIsPendingRebuilt);
+
+	bIsPendingRebuilt = true;
+
+	//To clean up dangling references
+	EmptyAllSelection();
+	EmptyAllCurveViewModels();
+	RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSPLambda(
+		this,
+		[this](double, float)
+		{
+			if(const TSharedPtr<IPropertyUtilities> PropertyUtilities = PropertyUtilitiesWeak.Pin())
+			{
+				//Rebuild the widget so it will reference to the new correct address of Curves, and show things correctly
+				PropertyUtilities->ForceRefresh();
+			}
+
+			return EActiveTimerReturnType::Stop;
+		}
+	));
+
+	ValidateSelection();
+}
+
 void SCurveEditor::OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
 {
 	if (CurveOwner && CurveOwner->GetOwners().Contains(Object))
 	{
-		// CurveEditor will hold dangling references to CurveData and access them in some cases:
+		if (!bIsPendingRebuilt)
+		{
+			if (GIsTransacting)
+			{
+				RefreshDetailsView();
+			}
+		}
+	}
+}
+
+void SCurveEditor::OnRootPropertyChanged(const FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (!bIsPendingRebuilt)
+	{
+		// CurveEditor will hold dangling references to CurveData and access them in some cases :
 		// - Curve Data is inline allocated, or wrapped by InstancedStruct, in a container. And we do Array Remove/Clear op, or Add that causes resize
 		// - Curve Data is wrapped by InstancedStruct in a Container, and we do undo/redo(will trigger emptying and refilling the container, causing address changed)
 		// - Curve Data is wrapped by InstancedStruct and InstancedStruct is being reset/replaced, causing actual memory address changed
 		// todo: should only rebuild when it's the InstanceStruct with ValueSet. But currently there is no way to detect if there is an InstanceStruct in the PropertyNode Hierarchy.
-		if (!bIsPendingRebuilt
-			&& (GIsTransacting
-			|| PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd
-			|| PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayRemove
-			|| PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayClear
-			|| PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet
-			))
+		if (PropertyChangedEvent.ChangeType
+			& (EPropertyChangeType::ArrayAdd
+			| EPropertyChangeType::ArrayRemove
+			| EPropertyChangeType::ArrayClear
+			| EPropertyChangeType::ValueSet
+			| EPropertyChangeType::ResetToDefault))
 		{
-			bIsPendingRebuilt = true;
-
-			//To clean up dangling references
-			EmptyAllSelection();
-			EmptyAllCurveViewModels();
-			RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSPLambda(
-				this,
-				[this](double, float)
-				{
-					if(const TSharedPtr<IPropertyUtilities> PropertyUtilities = PropertyUtilitiesWeak.Pin())
-					{
-						//Rebuild the widget so it will reference to the new correct address of Curves, and show things correctly
-						PropertyUtilities->ForceRefresh();
-					}
-					return EActiveTimerReturnType::Stop;
-				}
-				));
+			RefreshDetailsView();
 		}
-
-		ValidateSelection();
 	}
+
+	ValidateSelection();
 }
 
 void SCurveEditor::HandlePackageReloaded(const EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent)

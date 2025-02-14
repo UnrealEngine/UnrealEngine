@@ -143,18 +143,29 @@ void FCurveColorCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> InStr
 			];
 
 		check(CurveWidget.IsValid());
+		FCurveOwnerInterface* CurveOwner = nullptr;
+		bool bCanEdit = true;
 		if (RuntimeCurve && RuntimeCurve->ExternalCurve)
 		{
-			CurveWidget->SetCurveOwner(RuntimeCurve->ExternalCurve, false);
+			CurveOwner = RuntimeCurve->ExternalCurve;
+			bCanEdit = false;
 		}
 		else
 		{
-			CurveWidget->SetCurveOwner(this, InStructPropertyHandle->IsEditable());
-			CurveWidget->SetPropertyUtils(StructCustomizationUtils.GetPropertyUtilities());
+			CurveOwner = this;
 		}
 
-		const FSimpleDelegate OnPropertyReset = FSimpleDelegate::CreateSP(this, &FCurveColorCustomization::HandleCurveColorReset);
-		StructPropertyHandle->SetOnPropertyResetToDefault(OnPropertyReset);
+		CurveWidget->SetCurveOwner(CurveOwner, bCanEdit);
+		CurveWidget->SetPropertyUtils(StructCustomizationUtils.GetPropertyUtilities());
+
+		// If any property on the chain gets reset while the Curve Owner is set  
+		TSharedPtr<IPropertyHandle> RootHandle = StructPropertyHandle;
+		while (RootHandle->GetParentHandle().IsValid())
+		{
+			RootHandle = RootHandle->GetParentHandle();
+		}
+
+		CurveWidget->RegisterToPropertyChangedEvent(RootHandle);
 	}
 	else
 	{
@@ -522,11 +533,6 @@ void FCurveColorCustomization::DestroyPopOutWindow()
 		CurveEditorWindow.Pin()->RequestDestroyWindow();
 		CurveEditorWindow.Reset();
 	}
-}
-
-void FCurveColorCustomization::HandleCurveColorReset()
-{
-	CurveWidget->SetCurveOwner(this, StructPropertyHandle->IsEditable());
 }
 
 #undef LOCTEXT_NAMESPACE
