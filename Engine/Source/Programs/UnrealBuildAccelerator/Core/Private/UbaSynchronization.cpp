@@ -65,7 +65,7 @@ namespace uba
 		#if PLATFORM_WINDOWS
 		static_assert(sizeof(data) >= sizeof(SRWLOCK));
 		static_assert(alignof(SRWLOCK) == alignof(ReaderWriterLock));
-		InitializeSRWLock((SRWLOCK*)&data);
+		*(SRWLOCK*)&data = SRWLOCK_INIT;
 		#elif UBA_USE_SHARED_MUTEX
 		static_assert(alignof(std::shared_mutex) == alignof(ReaderWriterLock));
 		static_assert(sizeof(data) >= sizeof(std::shared_mutex));
