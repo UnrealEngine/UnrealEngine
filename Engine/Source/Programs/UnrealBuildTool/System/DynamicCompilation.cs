@@ -230,6 +230,7 @@ namespace UnrealBuildTool
 				"System.IO",
 				"System.IO.FileSystem",
 				"System.Linq",
+				"System.Text.Json",
 				"System.Threading.Tasks",
 				"System.Threading.Tasks.Parallel",
 				"System.Collections.Concurrent",
