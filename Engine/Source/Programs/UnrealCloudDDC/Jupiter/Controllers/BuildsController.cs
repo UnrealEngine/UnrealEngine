@@ -107,7 +107,7 @@ namespace Jupiter.Controllers
 			CbObject buildObject;
 			try
 			{
-				using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, HttpContext.RequestAborted);
+				using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, "put-build", HttpContext.RequestAborted);
 
 				switch (Request.ContentType)
 				{
@@ -534,7 +534,7 @@ namespace Jupiter.Controllers
 			BlobId payloadHash;
 			try
 			{
-				using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, HttpContext.RequestAborted);
+				using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, "put-build-part", HttpContext.RequestAborted);
 
 				switch (Request.ContentType)
 				{
@@ -863,10 +863,11 @@ namespace Jupiter.Controllers
 			try
 			{
 				bool? bypassCache = _namespacePolicyResolver.GetPoliciesForNs(ns).BypassCacheOnWrite;
+				
+				using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, "put-build-blob", HttpContext.RequestAborted);
 				if (Request.ContentType == CustomMediaTypeNames.UnrealCompressedBuffer)
 				{
 					ContentId cid = ContentId.FromBlobIdentifier(id);
-					using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, HttpContext.RequestAborted);
 
 					ContentId identifier = await _blobStore.PutCompressedObjectAsync(ns, payload, cid, HttpContext.RequestServices, bucketHint: bucket, bypassCache: bypassCache, cancellationToken: HttpContext.RequestAborted);
 
@@ -879,7 +880,6 @@ namespace Jupiter.Controllers
 					{
 						return Ok(new BlobUploadUriResponse(id, uri));
 					}
-					using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, HttpContext.RequestAborted);
 
 					BlobId identifier = await _blobStore.PutObjectAsync(ns, payload, id, bucketHint: bucket, bypassCache: bypassCache, cancellationToken: HttpContext.RequestAborted);
 					return Ok(new BlobUploadResponse(identifier));
@@ -978,7 +978,7 @@ namespace Jupiter.Controllers
 				}
 			}
 
-			using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, HttpContext.RequestAborted);
+			using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, "put-blob-multipart", HttpContext.RequestAborted);
 			await using Stream s = payload.GetStream();
 			byte[] payloadData = await s.ReadAllBytesAsync();
 			await _blobStore.PutMultipartUploadAsync(ns, blobName, uploadId, partId, payloadData);
@@ -1065,7 +1065,7 @@ namespace Jupiter.Controllers
 			
 			try
 			{
-				using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, HttpContext.RequestAborted);
+				using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, "put-block-metadata", HttpContext.RequestAborted);
 
 				await using MemoryStream ms = new MemoryStream();
 				await using Stream payloadStream = payload.GetStream();

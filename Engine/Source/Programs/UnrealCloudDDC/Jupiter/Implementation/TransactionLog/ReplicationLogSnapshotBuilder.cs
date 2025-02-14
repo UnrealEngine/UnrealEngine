@@ -58,7 +58,7 @@ namespace Jupiter.Implementation.TransactionLog
 					}
 
 					using IBufferedPayload snapshotPayload =
-						await _bufferedPayloadFactory.CreateFilesystemBufferedPayloadAsync(blobContents.Stream, cancellationToken);
+						await _bufferedPayloadFactory.CreateFilesystemBufferedPayloadAsync(blobContents.Stream, "snapshot-build", cancellationToken);
 					await using Stream s = snapshotPayload.GetStream();
 					snapshot = _replicationLogFactory.DeserializeSnapshotFromStream(s);
 					lastBucket = snapshot.LastBucket;
@@ -96,7 +96,7 @@ namespace Jupiter.Implementation.TransactionLog
 				}
 
 				Stream tempFileStream = tempFile.OpenRead();
-				using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromStreamAsync(tempFileStream, tempFile.Length, cancellationToken);
+				using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromStreamAsync(tempFileStream, tempFile.Length, "snapshot-serialize", cancellationToken);
 				tempFileStream.Close();
 
 				{

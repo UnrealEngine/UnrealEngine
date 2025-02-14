@@ -111,9 +111,9 @@ namespace Jupiter.Common.Implementation
 
 		public FileInfo TempFile => _tempFile;
 
-		private FilesystemBufferedPayload(string filesystemRoot)
+		private FilesystemBufferedPayload(string filesystemRoot, string debugPrefix)
 		{
-			_tempFile = new FileInfo(Path.Combine(filesystemRoot, Path.GetRandomFileName()));
+			_tempFile = new FileInfo(Path.Combine(filesystemRoot, $"{debugPrefix}-{Path.GetRandomFileName()}"));
 		}
 
 		internal FilesystemBufferedPayload(FileInfo bufferFile)
@@ -123,9 +123,9 @@ namespace Jupiter.Common.Implementation
 			_length = _tempFile.Length;
 		}
 
-		public static async Task<FilesystemBufferedPayload> CreateAsync(Tracer tracer, Stream s, string filesystemRoot, CancellationToken cancellationToken)
+		public static async Task<FilesystemBufferedPayload> CreateAsync(Tracer tracer, Stream s, string filesystemRoot, string debugPrefix, CancellationToken cancellationToken)
 		{
-			FilesystemBufferedPayload payload = new FilesystemBufferedPayload(filesystemRoot);
+			FilesystemBufferedPayload payload = new FilesystemBufferedPayload(filesystemRoot, debugPrefix);
 
 			{
 				using TelemetrySpan? scope = tracer.StartActiveSpan("payload.buffer")
@@ -183,7 +183,7 @@ namespace Jupiter.Common.Implementation
 			Directory.CreateDirectory(options.CurrentValue.FilesystemTempPayloadRoot);
 		}
 
-		public Task<IBufferedPayload> CreateFromRequestAsync(HttpRequest request, CancellationToken cancellationToken)
+		public Task<IBufferedPayload> CreateFromRequestAsync(HttpRequest request, string debugPrefix, CancellationToken cancellationToken)
 		{
 			long? contentLength = request.ContentLength;
 
@@ -192,10 +192,10 @@ namespace Jupiter.Common.Implementation
 				throw new Exception("Expected content-length on all requests");
 			}
 
-			return CreateFromStreamAsync(request.Body, contentLength.Value, cancellationToken);
+			return CreateFromStreamAsync(request.Body, contentLength.Value, debugPrefix, cancellationToken);
 		}
 
-		public async Task<IBufferedPayload> CreateFromStreamAsync(Stream s, long contentLength, CancellationToken cancellationToken)
+		public async Task<IBufferedPayload> CreateFromStreamAsync(Stream s, long contentLength, string debugPrefix, CancellationToken cancellationToken)
 		{
 			// blob is small enough to fit into memory we just read it as is
 			if (contentLength < _options.CurrentValue.MemoryBufferSize)
@@ -203,12 +203,12 @@ namespace Jupiter.Common.Implementation
 				return await MemoryBufferedPayload.CreateAsync(_tracer, s, cancellationToken);
 			}
 
-			return await FilesystemBufferedPayload.CreateAsync(_tracer, s, _options.CurrentValue.FilesystemTempPayloadRoot, cancellationToken);
+			return await FilesystemBufferedPayload.CreateAsync(_tracer, s, _options.CurrentValue.FilesystemTempPayloadRoot, debugPrefix, cancellationToken);
 		}
 
-		public async Task<IBufferedPayload> CreateFilesystemBufferedPayloadAsync(Stream s, CancellationToken cancellationToken)
+		public async Task<IBufferedPayload> CreateFilesystemBufferedPayloadAsync(Stream s, string debugPrefix, CancellationToken cancellationToken)
 		{
-			return await FilesystemBufferedPayload.CreateAsync(_tracer, s, _options.CurrentValue.FilesystemTempPayloadRoot, cancellationToken);
+			return await FilesystemBufferedPayload.CreateAsync(_tracer, s, _options.CurrentValue.FilesystemTempPayloadRoot, debugPrefix, cancellationToken);
 		}
 
 		public FilesystemBufferedPayloadWriter CreateFilesystemBufferedPayloadWriter()
