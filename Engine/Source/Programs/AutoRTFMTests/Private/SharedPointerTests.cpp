@@ -3,6 +3,7 @@
 #include "Catch2Includes.h"
 #include <AutoRTFM/AutoRTFM.h>
 #include "Templates/SharedPointer.h"
+#include "HAL/UnrealMemory.h"
 
 TEST_CASE("SharedPointer.PreviouslyAllocated")
 {
@@ -144,7 +145,7 @@ TEST_CASE("SharedPointer.AbortNestedTransactionWithNewlyAllocated")
 
 template<typename T> FORCENOINLINE void* MakeMemoryForT()
 {
-	return malloc(sizeof(T));
+	return FMemory::Malloc(sizeof(T));
 }
 
 TEST_CASE("SharedPointer.NestedTransactionWithPlacementNewlyAllocated")
@@ -161,7 +162,7 @@ TEST_CASE("SharedPointer.NestedTransactionWithPlacementNewlyAllocated")
 					Ptr Copy = *Foo;
 					Result = *Copy;
 					reinterpret_cast<Ptr*>(Foo)->~Ptr();
-					free(Memory);
+					FMemory::Free(Memory);
 				});
 		});
 
