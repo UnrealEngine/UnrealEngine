@@ -137,7 +137,7 @@ namespace UE::AnimNext
 			{
 				if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = MotionMatchingState.CurrentSearchResult.Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
 				{
-					const UObject* AnimationAsset = DatabaseAnimationAssetBase->GetAnimationAsset();
+					const UObject* AnimationAsset = DatabaseAnimationAssetBase->GetAnimationAssetForRole(MotionMatchingState.CurrentSearchResult.Database->Schema->GetDefaultRole());
 					if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(AnimationAsset))
 					{
 						// Convert to normalized time.
