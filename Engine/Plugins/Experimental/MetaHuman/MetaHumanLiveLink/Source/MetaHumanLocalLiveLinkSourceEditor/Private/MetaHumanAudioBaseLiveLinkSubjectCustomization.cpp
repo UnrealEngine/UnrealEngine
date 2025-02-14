@@ -25,6 +25,11 @@ void FMetaHumanAudioBaseLiveLinkSubjectCustomization::CustomizeDetails(IDetailLa
 	check(Objects.Num() == 1);
 	UMetaHumanAudioBaseLiveLinkSubjectSettings* Settings = Cast<UMetaHumanAudioBaseLiveLinkSubjectSettings>(Objects[0]);
 
+	if (!Settings->bHasSubject)
+	{
+		return;
+	}
+
 	IDetailCategoryBuilder& MonitorCategory = InDetailBuilder.EditCategory("Monitor", LOCTEXT("Monitor", "Monitor"), ECategoryPriority::Important);
 
 	MonitorCategory.AddCustomRow(LOCTEXT("Monitor", "Monitor"))

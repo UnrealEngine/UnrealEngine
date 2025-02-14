@@ -98,6 +98,7 @@ void FMetaHumanLocalLiveLinkSource::SubjectAdded(FLiveLinkSubjectKey InSubject)
 		TSharedPtr<FMetaHumanLocalLiveLinkSubject> Subject = CreateSubject(InSubject.SubjectName, SubjectSettings);
 
 		SubjectSettings->Subject = Subject.Get();
+		SubjectSettings->bHasSubject = true;
 
 		Subject->Start();
 

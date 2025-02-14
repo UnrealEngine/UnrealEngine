@@ -34,12 +34,12 @@ public:
 
 	virtual void Setup() override;
 
-	UPROPERTY(EditAnywhere, Category = "Params")
+	UPROPERTY(EditAnywhere, Category = "Params", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides))
 	bool bHeadPose = true;
 
-	UPROPERTY(EditAnywhere, Category = "Monitor")
+	UPROPERTY(EditAnywhere, Category = "Monitor", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides))
 	EHyprsenseRealtimeNodeDebugImage MonitorImage = EHyprsenseRealtimeNodeDebugImage::None;
 
-	UPROPERTY(EditAnywhere, Category = "Params")
+	UPROPERTY(EditAnywhere, Category = "Params", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides))
 	EMetaHumanVideoRotation Rotation = EMetaHumanVideoRotation::Zero;
 };

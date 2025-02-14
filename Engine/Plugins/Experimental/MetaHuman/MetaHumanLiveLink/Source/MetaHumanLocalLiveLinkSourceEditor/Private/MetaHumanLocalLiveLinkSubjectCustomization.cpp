@@ -28,6 +28,11 @@ void FMetaHumanLocalLiveLinkSubjectCustomization::CustomizeDetails(IDetailLayout
 	check(Objects.Num() == 1);
 	UMetaHumanLocalLiveLinkSubjectSettings* Settings = Cast<UMetaHumanLocalLiveLinkSubjectSettings>(Objects[0]);
 
+	if (!Settings->bHasSubject)
+	{
+		return;
+	}
+
 	IDetailCategoryBuilder& MonitorCategory = InDetailBuilder.EditCategory("Monitor", LOCTEXT("Monitor", "Monitor"), ECategoryPriority::Important);
 
 	MonitorCategory.AddCustomRow(LOCTEXT("Monitor", "Monitor"))

@@ -25,4 +25,7 @@ public:
 	FOnUpdate UpdateDelegate;
 
 	class FMetaHumanLocalLiveLinkSubject* Subject = nullptr;
+
+	UPROPERTY(Transient)
+	bool bHasSubject = false;
 };
