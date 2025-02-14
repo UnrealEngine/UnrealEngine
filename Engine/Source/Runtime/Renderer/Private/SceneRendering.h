@@ -107,6 +107,12 @@ struct FPersistentViewId
 	int32 Index = INDEX_NONE;
 };
 
+DECLARE_LOG_CATEGORY_EXTERN(LogSceneCapture, Log, All);
+
+struct FSceneCaptureLogUtils
+{
+	static bool bEnableSceneCaptureLogging;
+};
 
 extern bool ShouldUseStereoLumenOptimizations();
 

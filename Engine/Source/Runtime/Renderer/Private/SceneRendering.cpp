@@ -120,6 +120,8 @@
 	Globals
 -----------------------------------------------------------------------------*/
 
+DEFINE_LOG_CATEGORY(LogSceneCapture);
+
 static TGlobalResource<FVirtualTextureFeedbackBuffer> GVirtualTextureFeedbackBuffer;
 
 // This is an experimental optimization switch to render pre-pass depth for scene capture without calling the entire FDeferredShadingSceneRenderer::Render()
@@ -172,6 +174,13 @@ static TAutoConsoleVariable<int32> CVarMeshDrawCommandsDynamicInstancing(
 	1,
 	TEXT("Whether to dynamically combine multiple compatible visible Mesh Draw Commands into one instanced draw on vertex factories that support it."),
 	ECVF_RenderThreadSafe);
+
+bool FSceneCaptureLogUtils::bEnableSceneCaptureLogging = false;
+
+FAutoConsoleVariableRef CVarEnableSceneCaptureLogging(
+	TEXT("r.SceneCapture.EnableLogging"),
+	FSceneCaptureLogUtils::bEnableSceneCaptureLogging,
+	TEXT("Enable logging of scene captures."));
 
 bool IsDynamicInstancingEnabled(ERHIFeatureLevel::Type FeatureLevel)
 {

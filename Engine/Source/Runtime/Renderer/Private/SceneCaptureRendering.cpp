@@ -471,6 +471,8 @@ static void UpdateSceneCaptureContent_RenderThread(
 		View.bIgnoreExistingQueries = true;
 	}
 
+	UE_CLOG(FSceneCaptureLogUtils::bEnableSceneCaptureLogging, LogSceneCapture, Log, TEXT("Running UpdateSceneCaptureContent_RenderThread."));
+
 	SceneRenderer->Render(GraphBuilder, SceneUpdateInputs);
 
 	if (ShadingPath == EShadingPath::Mobile)

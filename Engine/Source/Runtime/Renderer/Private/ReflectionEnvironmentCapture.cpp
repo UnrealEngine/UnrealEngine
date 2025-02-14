@@ -549,6 +549,8 @@ void CaptureSceneToScratchCubemap(
 {
 	const ERHIFeatureLevel::Type FeatureLevel = SceneRenderer->FeatureLevel;
 
+	UE_CLOG(FSceneCaptureLogUtils::bEnableSceneCaptureLogging, LogSceneCapture, Log, TEXT("Starting CaptureSceneToScratchCubemap Face: %d, Size: %d, bCapturingForSkylight: %d"), CubeFace, CubemapSize, (int32) bCapturingForSkyLight);
+
 	// Render the scene normally for one face of the cubemap
 	SceneRenderer->Render(GraphBuilder, SceneUpdateInputs);
 
@@ -594,6 +596,8 @@ void CaptureSceneToScratchCubemap(
 		}
 
 		PassParameters->SkyLightCaptureParameters = SkyLightParametersValue;
+
+		UE_CLOG(FSceneCaptureLogUtils::bEnableSceneCaptureLogging, LogSceneCapture, Log, TEXT("Ending CaptureSceneToScratchCubemap Face: %d, Size: %d, bCapturingForSkylight: %d"), CubeFace, CubemapSize, (int32) bCapturingForSkyLight);
 	}
 
 	const FMinimalSceneTextures& SceneTextures = View.GetSceneTextures();

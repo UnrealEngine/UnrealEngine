@@ -394,6 +394,8 @@ static bool UpdatePlanarReflectionContents_RenderThread(
 		}
 	}
 
+	UE_CLOG(FSceneCaptureLogUtils::bEnableSceneCaptureLogging, LogSceneCapture, Log, TEXT("Running UpdatePlanarReflectionContents_RenderThread."));
+
 	SceneRenderer->Render(GraphBuilder, SceneUpdateInputs);
 
 	FRDGTextureRef ReflectionOutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Inputs.RenderTarget->TextureRHI, TEXT("ReflectionOutputTexture")));
