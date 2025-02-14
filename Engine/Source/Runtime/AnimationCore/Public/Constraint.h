@@ -58,6 +58,12 @@ struct FFilterOptionPerAxis
 		, bZ(true)
 	{}
 
+	FFilterOptionPerAxis(bool X, bool Y, bool Z)
+		: bX(X)
+		, bY(Y)
+		, bZ(Z)
+	{}
+
 	void FilterVector(FVector& Input, const FVector& ResetValue = FVector::ZeroVector) const
 	{
 		if (!bX)

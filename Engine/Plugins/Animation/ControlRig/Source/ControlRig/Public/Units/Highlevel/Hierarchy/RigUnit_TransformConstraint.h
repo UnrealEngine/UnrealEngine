@@ -207,7 +207,7 @@ struct FRigUnit_ParentConstraint_AdvancedSettings
 * Constrains an item's transform to multiple items' transforms
 */
 USTRUCT(meta=(DisplayName="Parent Constraint", Category="Constraints", Keywords = "Parent,Orient,Scale"))
-struct FRigUnit_ParentConstraint : public FRigUnit_HighlevelBaseMutable
+struct CONTROLRIG_API FRigUnit_ParentConstraint : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -306,7 +306,7 @@ struct FRigUnit_ParentConstraintMath : public FRigUnit_HighlevelBase
 * Constrains an item's position to multiple items' positions 
 */
 USTRUCT(meta=(DisplayName="Position Constraint", Category="Constraints", Keywords = "Parent,Translation", Deprecated = "5.0"))
-struct FRigUnit_PositionConstraint : public FRigUnit_HighlevelBaseMutable
+struct CONTROLRIG_API FRigUnit_PositionConstraint : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 

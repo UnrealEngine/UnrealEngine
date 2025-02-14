@@ -27,6 +27,14 @@ struct CONTROLRIG_API FRegionScaleFactors
 	{
 	}
 
+	FRegionScaleFactors(float InPositiveWidth, float InNegativeWidth, float InPositiveHeight, float InNegativeHeight)
+		: PositiveWidth(InPositiveWidth)
+		, NegativeWidth(InNegativeWidth)
+		, PositiveHeight(InPositiveHeight)
+		, NegativeHeight(InNegativeHeight)
+	{
+	}
+
 	// Scale the region in the POSITIVE width direction. Range is 0-1. Default is 1.0.
 	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	float PositiveWidth = 1.0f;
