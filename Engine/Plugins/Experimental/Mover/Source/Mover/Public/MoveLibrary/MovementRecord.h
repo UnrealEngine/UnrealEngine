@@ -8,7 +8,7 @@
 USTRUCT(BlueprintType)
 struct MOVER_API FMovementSubstep
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	FMovementSubstep() {}
 	FMovementSubstep(FName InMoveName, FVector InMoveDelta, bool InIsRelevant = true)
@@ -29,7 +29,7 @@ struct MOVER_API FMovementSubstep
 USTRUCT(BlueprintType)
 struct MOVER_API FMovementRecord
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	void Append(FMovementSubstep Substep);
 

@@ -39,7 +39,7 @@ namespace CommonBlackboard
 USTRUCT(BlueprintType)
 struct MOVER_API FMovementModeTickEndState
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 	
 	FMovementModeTickEndState() 
 	{ 
@@ -70,7 +70,7 @@ struct MOVER_API FMovementModeTickEndState
 USTRUCT(BlueprintType)
 struct MOVER_API FMoverInputCmdContext
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 public:
 	UPROPERTY(BlueprintReadWrite, Category = Mover)
@@ -103,7 +103,7 @@ public:
 USTRUCT(BlueprintType)
 struct MOVER_API FMoverSyncState
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 public:
 
@@ -179,7 +179,7 @@ public:
 USTRUCT(BlueprintType)
 struct MOVER_API FMoverAuxStateContext
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 public:
 	UScriptStruct* GetStruct() const { return StaticStruct(); }
@@ -209,7 +209,7 @@ public:
 USTRUCT(BlueprintType)
 struct MOVER_API FMoverTickStartData
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	FMoverTickStartData() {}
 	FMoverTickStartData(
@@ -234,7 +234,7 @@ struct MOVER_API FMoverTickStartData
 USTRUCT(BlueprintType)
 struct MOVER_API FMoverTickEndData
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	FMoverTickEndData() {}
 	FMoverTickEndData(

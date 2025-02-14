@@ -25,7 +25,7 @@ enum class EMoveMixMode : uint8
 USTRUCT(BlueprintType)
 struct MOVER_API FProposedMove
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	FProposedMove() : 
 		bHasDirIntent(false)
@@ -68,18 +68,18 @@ struct MOVER_API FProposedMove
 USTRUCT(BlueprintType)
 struct MOVER_API FMovingComponentSet
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	FMovingComponentSet() {}
 	FMovingComponentSet(USceneComponent* InUpdatedComponent);
 	FMovingComponentSet(UMoverComponent* InMoverComponent);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
-	TWeakObjectPtr<USceneComponent> UpdatedComponent = nullptr;
+	TWeakObjectPtr<USceneComponent> UpdatedComponent;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
-	TWeakObjectPtr<UPrimitiveComponent> UpdatedPrimitive = nullptr;
+	TWeakObjectPtr<UPrimitiveComponent> UpdatedPrimitive;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
-	TWeakObjectPtr<UMoverComponent> MoverComponent = nullptr;
+	TWeakObjectPtr<UMoverComponent> MoverComponent;
 };
