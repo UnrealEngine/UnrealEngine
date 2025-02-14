@@ -19,7 +19,8 @@ namespace UnrealBuildTool.Rules
                     "MovieSceneTracks",
                     "PropertyPath",
 					"TimeManagement",
-					"DeveloperSettings"
+					"DeveloperSettings",
+					"SlateCore"
 				}
             );
 
