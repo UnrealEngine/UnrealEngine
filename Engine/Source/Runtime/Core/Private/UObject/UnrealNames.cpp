@@ -15,6 +15,7 @@
 #include "Misc/Crc.h"
 #include "Misc/StringBuilder.h"
 #include "Containers/UnrealString.h"
+#include "Containers/Utf8String.h"
 #include "UObject/NameTypes.h"
 #include "Logging/LogMacros.h"
 #include "Misc/ByteSwap.h"
@@ -2332,6 +2333,19 @@ FORCEINLINE ANSICHAR const* FNameEntry::GetUnterminatedName(ANSICHAR(&OptionalDe
 #endif
 }
 
+int32 FNameEntry::GetNameLengthUtf8() const
+{
+	if (Header.bIsWide)
+	{
+		FNameBuffer Temp;
+		return FPlatformString::ConvertedLength<UTF8CHAR>(GetUnterminatedName(Temp.WideName), Header.Len);
+	}
+	else
+	{
+		return Header.Len;
+	}
+}
+
 FORCEINLINE FNameStringView FNameEntry::MakeView(FNameBuffer& OptionalDecodeBuffer) const
 {
 #if UE_FNAME_OUTLINE_NUMBER
@@ -2418,7 +2432,28 @@ FString FNameEntry::GetPlainNameString() const
 	}
 }
 
+FUtf8String FNameEntry::GetPlainNameUtf8String() const
+{
+	checkName(Header.Len != 0);
+	FNameBuffer Temp;
+	if (Header.bIsWide)
+	{
+		return FUtf8String::ConstructFromPtrSize(GetUnterminatedName(Temp.WideName), Header.Len);
+	}
+	else
+	{
+		return FUtf8String::ConstructFromPtrSize(GetUnterminatedName(Temp.AnsiName), Header.Len);
+	}
+}
+
 void FNameEntry::AppendNameToString(FString& Out) const
+{
+	checkName(Header.Len != 0);
+	FNameBuffer Temp;
+	Out.Append(EntryToCString(*this, Temp), Header.Len);
+}
+
+void FNameEntry::AppendNameToString(FUtf8String& Out) const
 {
 	checkName(Header.Len != 0);
 	FNameBuffer Temp;
@@ -3500,7 +3535,23 @@ FString FName::ToString() const
 	}
 #endif // !UE_FNAME_OUTLINE_NUMBER
 	
-	FString Out;	
+	FString Out;
+	ToString(Out);
+	return Out;
+}
+
+FUtf8String FName::ToUtf8String() const
+{
+// With UE_FNAME_OUTLINE_NUMBER reading number isn't free so skip this check
+#if !UE_FNAME_OUTLINE_NUMBER
+	if (GetNumber() == NAME_NO_NUMBER_INTERNAL)
+	{
+		// Avoids some extra allocations in non-number case
+		return GetDisplayNameEntry()->GetPlainNameUtf8String();
+	}
+#endif // !UE_FNAME_OUTLINE_NUMBER
+	
+	FUtf8String Out;
 	ToString(Out);
 	return Out;
 }
@@ -3510,10 +3561,10 @@ FString LexToString(const FName& Name)
 	return Name.ToString();
 }
 
-void FName::ToString(FString& Out) const
+void FName::ToString(FWideString& Out) const
 {
 #if UE_FNAME_OUTLINE_NUMBER
-	FNameEntryId Id = GetDisplayIndexInternal();	
+	FNameEntryId Id = GetDisplayIndexInternal();
 	const FNameEntry* ThisNameEntry = ResolveEntry(Id);
 	if (ThisNameEntry->Header.Len != 0)
 	{
@@ -3538,13 +3589,53 @@ void FName::ToString(FString& Out) const
 	{
 		Out.Reset(NameEntry->GetNameLength());
 		NameEntry->AppendNameToString(Out);
-	}	
+	}
 	else
 	{
 		Out.Reset(NameEntry->GetNameLength() + 6);
 		NameEntry->AppendNameToString(Out);
 
 		Out += TEXT('_');
+		Out.AppendInt(NAME_INTERNAL_TO_EXTERNAL(GetNumber()));
+	}
+#endif // UE_FNAME_OUTLINE_NUMBER
+}
+
+void FName::ToString(FUtf8String& Out) const
+{
+#if UE_FNAME_OUTLINE_NUMBER
+	FNameEntryId Id = GetDisplayIndexInternal();
+	const FNameEntry* ThisNameEntry = ResolveEntry(Id);
+	if (ThisNameEntry->Header.Len != 0)
+	{
+		// No number
+		Out.Reset(ThisNameEntry->GetNameLengthUtf8());
+		ThisNameEntry->AppendNameToString(Out);
+	}
+	else
+	{
+		const FNameEntry* BaseEntry = ResolveEntry(ThisNameEntry->GetNumberedName().Id);
+		Out.Reset(BaseEntry->GetNameLengthUtf8() + 6);
+		BaseEntry->AppendNameToString(Out);
+
+		Out += '_';
+		Out.AppendInt(NAME_INTERNAL_TO_EXTERNAL(ThisNameEntry->GetNumber()));
+	}
+#else // UE_FNAME_OUTLINE_NUMBER
+	// A version of ToString that saves at least one string copy
+	const FNameEntry* const NameEntry = GetDisplayNameEntry();
+
+	if (GetNumber() == NAME_NO_NUMBER_INTERNAL)
+	{
+		Out.Reset(NameEntry->GetNameLengthUtf8());
+		NameEntry->AppendNameToString(Out);
+	}
+	else
+	{
+		Out.Reset(NameEntry->GetNameLengthUtf8() + 6);
+		NameEntry->AppendNameToString(Out);
+
+		Out += '_';
 		Out.AppendInt(NAME_INTERNAL_TO_EXTERNAL(GetNumber()));
 	}
 #endif // UE_FNAME_OUTLINE_NUMBER
@@ -3613,7 +3704,7 @@ uint32 FName::ToStringInternal(TCHAR* Out, const uint32 OutSize) const
 	}
 }
 
-void FName::AppendString(FString& Out) const
+void FName::AppendString(FWideString& Out) const
 {
 	const FNameEntry* const NameEntry = GetDisplayNameEntry();
 
@@ -3621,6 +3712,18 @@ void FName::AppendString(FString& Out) const
 	if (GetNumber() != NAME_NO_NUMBER_INTERNAL)
 	{
 		Out += TEXT('_');
+		Out.AppendInt(NAME_INTERNAL_TO_EXTERNAL(GetNumber()));
+	}
+}
+
+void FName::AppendString(FUtf8String& Out) const
+{
+	const FNameEntry* const NameEntry = GetDisplayNameEntry();
+
+	NameEntry->AppendNameToString( Out );
+	if (GetNumber() != NAME_NO_NUMBER_INTERNAL)
+	{
+		Out += '_';
 		Out.AppendInt(NAME_INTERNAL_TO_EXTERNAL(GetNumber()));
 	}
 }
@@ -4404,6 +4507,16 @@ FName FLazyName::Resolve() const
 #else // UE_FNAME_OUTLINE_NUMBER
 	return FName(ComparisonId, DisplayId, Number);
 #endif // UE_FNAME_OUTLINE_NUMBER
+}
+
+CORE_API FString FLazyName::ToString() const
+{
+	return Resolve().ToString();
+}
+
+CORE_API FUtf8String FLazyName::ToUtf8String() const
+{
+	return Resolve().ToUtf8String();
 }
 
 uint32 FLazyName::ParseNumber(const ANSICHAR* Str, int32 Len)

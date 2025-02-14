@@ -259,6 +259,7 @@ public:
 	/** Returns whether this name entry is represented via WIDECHAR or ANSICHAR. */
 	FORCEINLINE bool IsWide() const								{ return Header.bIsWide; }
 	FORCEINLINE int32 GetNameLength() const 					{ return Header.Len; }
+	CORE_API int32 GetNameLengthUtf8() const;
 #if UE_FNAME_OUTLINE_NUMBER
 	FORCEINLINE bool IsNumbered() const 						{ return Header.Len == 0; }
 #else
@@ -280,8 +281,12 @@ public:
 	/** Copy name to a dynamically allocated FString. */
 	CORE_API FString GetPlainNameString() const;
 
+	/** Copy name to a dynamically allocated FString. */
+	CORE_API FUtf8String GetPlainNameUtf8String() const;
+
 	/** Appends name to string. May allocate. */
-	CORE_API void AppendNameToString(FString& OutString) const;
+	CORE_API void AppendNameToString(FWideString& OutString) const;
+	CORE_API void AppendNameToString(FUtf8String& OutString) const;
 
 	/** Appends name to string builder. */
 	CORE_API void AppendNameToString(FWideStringBuilderBase& OutString) const;
@@ -465,6 +470,7 @@ struct FScriptName
 	inline bool operator==(EName Name) { return *this == FScriptName(Name); }
 
 	CORE_API FString ToString() const;
+	CORE_API FUtf8String ToUtf8String() const;
 
 	// The internal structure of FScriptName is private in order to handle UE_FNAME_OUTLINE_NUMBER
 private: 
@@ -642,11 +648,19 @@ public:
 	[[nodiscard]] CORE_API FString ToString() const;
 
 	/**
+	 * Converts an FName to a readable format
+	 *
+	 * @return String representation of the name
+	 */
+	[[nodiscard]] CORE_API FUtf8String ToUtf8String() const;
+
+	/**
 	 * Converts an FName to a readable format, in place
 	 * 
 	 * @param Out String to fill with the string representation of the name
 	 */
-	CORE_API void ToString(FString& Out) const;
+	CORE_API void ToString(FWideString& Out) const;
+	CORE_API void ToString(FUtf8String& Out) const;
 
 	/**
 	 * Converts an FName to a readable format, in place
@@ -734,7 +748,8 @@ public:
 	 * 
 	 * @param Out String to append with the string representation of the name
 	 */
-	CORE_API void AppendString(FString& Out) const;
+	CORE_API void AppendString(FWideString& Out) const;
+	CORE_API void AppendString(FUtf8String& Out) const;
 
 	/**
 	 * Converts an FName to a readable format, in place, appending to an existing string (ala GetFullName)
@@ -1695,10 +1710,8 @@ public:
 
 	CORE_API FName Resolve() const;
 
-	CORE_API FString ToString() const
-	{
-		return Resolve().ToString();
-	}
+	CORE_API FString ToString() const;
+	CORE_API FUtf8String ToUtf8String() const;
 
 private:
 	struct FLiteralOrName
