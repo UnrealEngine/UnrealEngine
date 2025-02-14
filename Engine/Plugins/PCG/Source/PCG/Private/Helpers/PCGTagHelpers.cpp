@@ -132,16 +132,18 @@ namespace Private
 					if (InEntryKey != PCGInvalidEntryKey)
 					{
 						Attribute->SetValue(InEntryKey, Value);
-						return true;
 					}
 					else if (!!(Flags & ESetAttributeFromTagFlags::SetDefaultValue))
 					{
 						Attribute->SetDefaultValue(Value);
-						return true;
 					}
-				}
 
-				return false;
+					return true;
+				}
+				else
+				{
+					return false;
+				}
 			};
 
 			if (TagData.HasNumericValue())
