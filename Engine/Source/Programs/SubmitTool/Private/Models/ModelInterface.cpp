@@ -957,7 +957,7 @@ void FModelInterface::OnGetUsersFromSwarmCompleted(const TUniquePtr<FSwarmReview
 
 	for (const FTag* Tag : TagService->GetTagsArray())
 	{
-		if (Tag->Definition.InputSubType.Equals(TEXT("Swarm"), ESearchCase::IgnoreCase))
+		if (Tag->Definition.InputSubType.Equals(TEXT("SwarmApproved"), ESearchCase::IgnoreCase))
 		{
 			TargetTags.Add(Tag);
 		}

@@ -6,6 +6,7 @@
 #include "Models/ModelInterface.h"
 #include "Models/Tag.h"
 #include "View/Widgets/SJiraWidget.h"
+#include "Widgets/Layout/SScrollBox.h"
 
 
 #define LOCTEXT_NAMESPACE "TagSectionWidget"
@@ -21,14 +22,20 @@ void STagSectionWidget::Construct(const FArguments& InArgs)
 
 	ChildSlot
 	[
-		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
+		SNew(SScrollBox)
+		.Orientation(EOrientation::Orient_Vertical)
+		+SScrollBox::Slot()
+		.AutoSize()
 		[
-			SAssignNew(ColumnOne, SVerticalBox)
-		]
-		+ SHorizontalBox::Slot()
-		[
-			SAssignNew(ColumnTwo, SVerticalBox)
+			SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
+			[
+				SAssignNew(ColumnOne, SVerticalBox)
+			]
+			+SHorizontalBox::Slot()
+			[
+				SAssignNew(ColumnTwo, SVerticalBox)
+			]
 		]
 	];
 

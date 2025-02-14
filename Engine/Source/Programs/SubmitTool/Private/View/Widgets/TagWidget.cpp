@@ -170,8 +170,8 @@ void STagWidget::Construct(const FArguments& InArgs)
 
 	// optionally add the perforce users input
 	if (this->Tag->Definition.InputType.Equals("PerforceUser", ESearchCase::IgnoreCase))
-	{	
-		if (this->Tag->Definition.InputSubType.Equals("Swarm", ESearchCase::IgnoreCase))
+	{
+		if (this->Tag->Definition.InputSubType.Equals("SwarmApproved", ESearchCase::IgnoreCase))
 		{
 			HorizontalBox->AddSlot()
 				.Padding(3, 0, 0, 0)
@@ -203,7 +203,9 @@ void STagWidget::Construct(const FArguments& InArgs)
 								]
 						]
 				];
-
+		}
+		else if (this->Tag->Definition.InputSubType.Equals("Swarm", ESearchCase::IgnoreCase))
+		{
 			HorizontalBox->AddSlot()
 				.Padding(3, 0, 0, 0)
 				.AutoWidth()

@@ -96,6 +96,8 @@ void SubmitToolWidget::Construct(const FArguments& InArgs)
 	/**** Tags ****/
 	Contents->AddSlot()
 		.AutoHeight()
+		.MaxHeight(150)
+		.Padding(0,0,0,3)
 		[
 			SNew(STagSectionWidget)
 			.ParentWindow(InArgs._ParentWindow)
