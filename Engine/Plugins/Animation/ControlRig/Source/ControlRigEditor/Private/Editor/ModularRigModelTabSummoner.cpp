@@ -56,6 +56,10 @@ TSharedRef<SDockTab> FModularRigModelTabSummoner::SpawnTab(const FWorkflowTabSpa
 				{
 					HierarchyTabCount = ControlRigEditorForTab->GetModularRigHierarchyTabCount();
 				}
+				else
+				{
+					return true; // if the editor has been already destroyed, allow closing the tab, so it does not stay alive and crash next frame
+				}
 			}
 		}
 		return HierarchyTabCount > 0;
