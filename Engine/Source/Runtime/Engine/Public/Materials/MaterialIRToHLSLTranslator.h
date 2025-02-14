@@ -10,16 +10,16 @@
 struct FMaterialIRToHLSLTranslation
 {
 	//
-	const FMaterialIRModule* Module;
+	const FMaterialIRModule* Module{};
 
 	//
-	const FMaterial* Material;
+	const FMaterial* Material{};
 	
 	//
-	const FStaticParameterSet* StaticParameters;
+	const FStaticParameterSet* StaticParameters{};
 	
 	//
-	const ITargetPlatform* TargetPlatform;
+	const ITargetPlatform* TargetPlatform{};
 	
 	//
 	void Run(TMap<FString, FString>& OutParameters, FShaderCompilerEnvironment& OutEnvironment);

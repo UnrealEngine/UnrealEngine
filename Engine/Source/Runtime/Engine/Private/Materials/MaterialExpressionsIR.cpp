@@ -845,6 +845,20 @@ static void BuildTextureSampleExpression(MIR::FValue* Texture, UMaterialExpressi
 	Emitter.Output(5, OutputValue); 
 }
 
+// Returns this value's textures if it has one (nullptr otherwise).
+static EMaterialSamplerType GetValueMaterialSamplerType(const MIR::FValue* Value)
+{
+	if (auto TextureObject = MIR::As<MIR::FTextureObject>(Value))
+	{
+		return TextureObject->SamplerType;
+	}
+	else if (auto UniformParameter = MIR::As<MIR::FUniformParameter>(Value))
+	{
+		return UniformParameter->SamplerType;
+	}
+	return SAMPLERTYPE_MAX;
+}
+
 void UMaterialExpressionTextureSample::Build(MIR::FEmitter& Emitter)
 {
 	MIR::FValue* TextureValue = Emitter.TryInput(&TextureObject);
@@ -865,7 +879,7 @@ void UMaterialExpressionTextureSample::Build(MIR::FEmitter& Emitter)
 
 	UE_MIR_CHECKPOINT();
 
-	if (TextureValue && TextureValue->GetTexture()->Get<EMaterialSamplerType>() != SAMPLERTYPE_Color)
+	if (TextureValue && GetValueMaterialSamplerType(TextureValue) != SAMPLERTYPE_Color)
 	{
 		Emitter.Error(TEXT("Input texture sampler type must be color."));
 		return;

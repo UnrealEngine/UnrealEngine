@@ -32,16 +32,16 @@ struct FMaterialParameterInfo
 {
 	GENERATED_USTRUCT_BODY()
 
-		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ParameterInfo)
-		FName Name;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ParameterInfo)
+	FName Name;
 
 	/** Whether this is a global parameter, or part of a layer or blend */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ParameterInfo)
-		TEnumAsByte<EMaterialParameterAssociation> Association;
+	TEnumAsByte<EMaterialParameterAssociation> Association;
 
 	/** Layer or blend index this parameter is part of. INDEX_NONE for global parameters. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ParameterInfo)
-		int32 Index;
+	int32 Index;
 
 	FMaterialParameterInfo(const TCHAR* InName, EMaterialParameterAssociation InAssociation = EMaterialParameterAssociation::GlobalParameter, int32 InIndex = INDEX_NONE)
 		: Name(InName)

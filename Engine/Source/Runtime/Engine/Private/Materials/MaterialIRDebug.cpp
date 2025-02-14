@@ -175,6 +175,9 @@ void DebugDumpIRUseGraph(const FMaterialIRModule& Module)
 /// Helper struct to wrap the state used during IR to text dumping.
 struct FDebugDumpIRState
 {
+	/// The module we are printing the IR for.
+	const FMaterialIRModule* Module{};
+
 	/// Output string containing the generated result.
 	FString Out; 
 
@@ -332,7 +335,8 @@ struct FDebugDumpIRState
 		}
 		else if (const FUniformParameter* UniformParameter = Value->As<FUniformParameter>())
 		{
-			Out.Appendf(TEXT("[Parameter #%d \"%s\"]"), UniformParameter->Analysis_UniformParameterIndex, *UniformParameter->Info.Name.ToString());
+			FName ParameterName = Module->GetParameterInfo(UniformParameter->ParameterIdInModule).Name;
+			Out.Appendf(TEXT("[Parameter #%d \"%s\"]"), UniformParameter->Analysis_UniformParameterIndex, *ParameterName.ToString());
 			ReferencedParameters.AddUnique({ UniformParameter->Analysis_UniformParameterIndex, UniformParameter });
 		}
 		else
@@ -389,10 +393,12 @@ struct FDebugDumpIRState
 			const FValue* Value = ParamPair.Value;
 			if (const FUniformParameter* Param = Value->As<FUniformParameter>())
 			{
+				FName ParameterName = Module->GetParameterInfo(Param->ParameterIdInModule).Name;
+				EMaterialParameterType ParameterType = Module->GetParameterMetadata(Param->ParameterIdInModule).Value.Type;
 				Out.Appendf(TEXT("#%d = Name=\"%s\" Type=\"%s\"\n"),
 					Param->Analysis_UniformParameterIndex,
-					*Param->Info.Name.ToString(),
-					*MaterialParameterTypeToString(Param->Metadata.Value.Type));
+					*ParameterName.ToString(),
+					*MaterialParameterTypeToString(ParameterType));
 			}
 			else if (const FTextureObject* TextureObject = Value->As<FTextureObject>())
 			{
@@ -408,6 +414,7 @@ struct FDebugDumpIRState
 FString DebugDumpIR(FStringView MaterialName, const FMaterialIRModule& Module)
 {
 	FDebugDumpIRState State{};
+	State.Module = &Module;
 	State.Out.Append(TEXT("; Material IR module dump.\n"));
 	State.Out.Appendf(TEXT(";    Material: %s\n"), MaterialName.GetData());
 	State.Out.Append(TEXT("\n"));

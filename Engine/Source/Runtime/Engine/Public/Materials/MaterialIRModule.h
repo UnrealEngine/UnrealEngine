@@ -6,7 +6,6 @@
 
 #if WITH_EDITOR
 
-
 /// This class represents the intermediate representation (IR) of a material build.
 /// The `IRModule` includes an IR value graph, produced through expression analysis,
 /// as well as metadata on resource usage and reflection. The IR graph serves as an
@@ -44,6 +43,8 @@ public:
 	TArrayView<const FError> GetErrors() const { return Errors; }
 	const FStatistics& GetStatistics() const { return Statistics; }
 	FStatistics& GetStatistics() { return Statistics; }
+	const FMaterialParameterInfo& GetParameterInfo(uint32 ParameterId) const { return ParameterIdToData[ParameterId].Key; }
+	const FMaterialParameterMetadata& GetParameterMetadata(uint32 ParameterId) const { return ParameterIdToData[ParameterId].Value; }
 
 private:
 	EShaderPlatform ShaderPlatform;
@@ -54,7 +55,9 @@ private:
 	TArray<FError> Errors;
 	MIR::FBlock* RootBlock;
 	FStatistics Statistics;
-	
+	TMap<FMaterialParameterInfo, uint32> ParameterInfoToId;
+	TArray<TPair<FMaterialParameterInfo, FMaterialParameterMetadata>> ParameterIdToData;
+
 	friend MIR::FEmitter;
 	friend FMaterialIRModuleBuilder;
 	friend FMaterialIRModuleBuilderImpl;

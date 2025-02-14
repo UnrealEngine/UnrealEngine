@@ -49,9 +49,9 @@ enum EValueFlags
 //
 struct FValue
 {
-	EValueKind Kind : 8{};
-	EValueFlags Flags : 8{};
-	FTypePtr  Type{};
+	EValueKind Kind : 8;
+	EValueFlags Flags : 8;
+	FTypePtr  Type;
 
 	// Returns the size in bytes of this value instance.
 	uint32 GetSizeInBytes() const;
@@ -98,9 +98,6 @@ struct FValue
 	// Returns whether this value is arithmetic and approximately one.
 	bool AreAllNearlyOne() const;
 	
-	// Returns this value's textures if it has one (nullptr otherwise).
-	TOptional<TPair<UTexture*, EMaterialSamplerType>> GetTexture();
-
 	// Tries to cast this value to specified type T and returns the casted pointer, if possible (nullptr otherwise).
 	template <typename T>
 	T* As() { return IsA(T::TypeKind) ? static_cast<T*>(this) : nullptr; }
@@ -250,17 +247,20 @@ struct FExternalInput : TValue<VK_ExternalInput>
 struct FTextureObject : TValue<VK_TextureObject>
 {
 	UTexture* Texture;
+
 	EMaterialSamplerType SamplerType;
 
 	/// Index of this parameter in the uniform expression set
 	uint32 Analysis_UniformParameterIndex;
 };
 
-//
+// 
 struct FUniformParameter: TValue<VK_UniformParameter>
 {
-	FMaterialParameterInfo Info;
-	FMaterialParameterMetadata Metadata;
+	// Index of the parameter as registered in the module.
+	uint32 ParameterIdInModule;
+
+	// Eventual sampler type to use to sample this parameter's texture (if it is one)
 	EMaterialSamplerType SamplerType;
 
 	/// Index of this parameter in the uniform expression set
@@ -273,9 +273,9 @@ struct FUniformParameter: TValue<VK_UniformParameter>
 //
 struct FBlock
 {
-	FBlock* Parent{};
-	FInstruction* Instructions{};
-	int32 Level{};
+	FBlock* Parent;
+	FInstruction* Instructions;
+	int32 Level;
 
 	FBlock* FindCommonParentWith(MIR::FBlock* Other);
 };
@@ -283,10 +283,10 @@ struct FBlock
 //
 struct FInstruction : FValue
 {
-	FInstruction* Next{};
-	FBlock* Block{};
-	uint32 NumUsers{};
-	uint32 NumProcessedUsers{};
+	FInstruction* Next;
+	FBlock* Block;
+	uint32 NumUsers;
+	uint32 NumProcessedUsers;
 
 	FBlock* GetDesiredBlockForUse(int32 UseIndex); 
 };
@@ -424,20 +424,20 @@ const TCHAR* OperatorToString(EOperator Op);
 //
 struct FOperator : TInstruction<VK_Operator>
 {
-	EOperator Op = O_Invalid;
-	FValue* AArg{};
-	FValue* BArg{};
-	FValue* CArg{};
+	EOperator Op;
+	FValue* AArg;
+	FValue* BArg;
+	FValue* CArg;
 };
 
 //
 struct FBranch : TInstruction<VK_Branch>
 {
-	FValue* ConditionArg{};
-	FValue* TrueArg{};
-	FValue* FalseArg{};
-	FBlock TrueBlock{};
-	FBlock FalseBlock{};
+	FValue* ConditionArg;
+	FValue* TrueArg;
+	FValue* FalseArg;
+	FBlock TrueBlock;
+	FBlock FalseBlock;
 };
 
 //
@@ -450,7 +450,7 @@ struct FSubscript : TInstruction<VK_Subscript>
 //
 struct FCast : TInstruction<VK_Cast>
 {
-	FValue* Arg{};
+	FValue* Arg;
 };
 
 //

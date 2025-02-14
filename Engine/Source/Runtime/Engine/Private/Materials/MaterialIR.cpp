@@ -238,21 +238,6 @@ bool FValue::AreAllNearlyOne() const
 	return false;
 }
 
-TOptional<TPair<UTexture*, EMaterialSamplerType>> FValue::GetTexture()
-{
-	using FPair = TPair<UTexture*, EMaterialSamplerType>;
-	if (auto TextureObject = As<MIR::FTextureObject>())
-	{
-		return FPair{ TextureObject->Texture, TextureObject->SamplerType };
-	}
-	else if (auto UniformParameter = As<MIR::FUniformParameter>())
-	{
-		check(UniformParameter->Metadata.Value.Type == EMaterialParameterType::Texture);
-		return FPair{ UniformParameter->Metadata.Value.Texture, UniformParameter->SamplerType };
-	}
-	return {};
-}
-
 FInstruction* AsInstruction(FValue* Value)
 {
 	return Value && (Value->Kind > VK_InstructionBegin && Value->Kind < VK_InstructionEnd) ? static_cast<FInstruction*>(Value) : nullptr;

@@ -179,7 +179,7 @@ public:
 	}
 
 	void Error(FStringView Message);
-	
+
 	struct FPrivate;
 
 private:
@@ -206,7 +206,6 @@ private:
 	friend FMaterialIRModuleBuilder;
 	friend FMaterialIRModuleBuilderImpl;
 };
-
 
 } // namespace MIR
 

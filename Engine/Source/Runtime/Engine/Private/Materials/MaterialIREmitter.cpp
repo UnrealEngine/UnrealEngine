@@ -123,6 +123,9 @@ static FValue* EmitNew(FEmitter* Emitter, FValue* Value)
 template <typename T>
 static T MakePrototype(FTypePtr InType)
 {
+	static_assert(std::is_trivially_constructible_v<T> && std::is_trivially_destructible_v<T> &&  std::is_trivially_copy_constructible_v<T> && std::is_trivially_copy_assignable_v<T>,
+		"FValues are expected to be trivial types.");
+
 	T Value;
 	FMemory::Memzero(Value);
 	Value.Kind = T::TypeKind;
@@ -692,6 +695,25 @@ FValue* FEmitter::EmitTextureObject(UTexture* Texture, EMaterialSamplerType Samp
 
 FValue* FEmitter::EmitParameter(FName Name, FMaterialParameterMetadata& Metadata, EMaterialSamplerType SamplerType)
 {
+	// Helper local function that register a parameter (info and metadata) to the module, and returns some uint32 ID.
+	auto RegisterParameter = [] (FMaterialIRModule* Module, FMaterialParameterInfo Info, const FMaterialParameterMetadata& Metadata) -> uint32
+	{
+		uint32 Id;
+		if (Internal::Find(Module->ParameterInfoToId, Info, Id))
+		{
+			check(Module->ParameterIdToData[Id].Get<FMaterialParameterMetadata>().Value == Metadata.Value);
+			return Id;
+		}
+
+		Id = Module->ParameterIdToData.Num();
+		Module->ParameterInfoToId.Add(Info, Id);
+		Module->ParameterIdToData.Push({ Info, Metadata });
+
+		return Id;
+	};
+
+	FMaterialParameterInfo Info{ Name };
+
 	switch (Metadata.Value.Type)
 	{
 		case EMaterialParameterType::Scalar:
@@ -702,8 +724,7 @@ FValue* FEmitter::EmitParameter(FName Name, FMaterialParameterMetadata& Metadata
 			}
 
 			MIR::FUniformParameter Prototype = MakePrototype<MIR::FUniformParameter>(FPrimitiveType::GetFloat1());
-			Prototype.Info.Name = Name;
-			Prototype.Metadata = Metadata;
+			Prototype.ParameterIdInModule = RegisterParameter(Module, Info, Metadata);
 			return EmitPrototype(this, Prototype);
 		}
 
@@ -719,8 +740,7 @@ FValue* FEmitter::EmitParameter(FName Name, FMaterialParameterMetadata& Metadata
 			}
 
 			MIR::FUniformParameter Prototype = MakePrototype<MIR::FUniformParameter>(FPrimitiveType::GetFloat4());
-			Prototype.Info.Name = Name;
-			Prototype.Metadata = Metadata;
+			Prototype.ParameterIdInModule = RegisterParameter(Module, Info, Metadata);
 			return EmitPrototype(this, Prototype);
 		}
 
@@ -733,10 +753,7 @@ FValue* FEmitter::EmitParameter(FName Name, FMaterialParameterMetadata& Metadata
 			}
 
 			MIR::FUniformParameter Prototype = MakePrototype<MIR::FUniformParameter>(FObjectType::GetTexture2D());
-			Prototype.Info.Name = Name;
-			Prototype.Info.Index = -1;
-			Prototype.Info.Association = GlobalParameter;
-			Prototype.Metadata = Metadata;
+			Prototype.ParameterIdInModule = RegisterParameter(Module, Info, Metadata);
 			Prototype.SamplerType = SamplerType;
 			return EmitPrototype(this, Prototype);
 		}

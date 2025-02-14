@@ -402,7 +402,8 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 	{
 		if (UniformParameter->Type->IsObjectOfKind(MIR::ObjectKind_Texture2D))
 		{
-			LowerTextureReference(UniformParameter->Metadata.Value.Texture->GetMaterialType(), UniformParameter->Analysis_UniformParameterIndex);
+		 	EMaterialValueType TextureType = Module->GetParameterMetadata(UniformParameter->ParameterIdInModule).Value.Texture->GetMaterialType();
+			LowerTextureReference(TextureType, UniformParameter->Analysis_UniformParameterIndex);
 		}
 		else
 		{

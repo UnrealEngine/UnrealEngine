@@ -38,14 +38,16 @@ static void AnalyzeTextureObject(FMaterialIRValueAnalyzer& Analyzer, MIR::FTextu
 
 static void AnalyzeTextureUniformParameter(FMaterialIRValueAnalyzer& Analyzer, MIR::FUniformParameter* Parameter)
 {
-	EMaterialTextureParameterType ParamType = MIR::Internal::TextureMaterialValueTypeToParameterType(Parameter->Metadata.Value.Texture->GetMaterialType());
-	
+	UTexture* Texture = Analyzer.Module->GetParameterMetadata(Parameter->ParameterIdInModule).Value.Texture;
+
 	FMaterialTextureParameterInfo ParamInfo {
-		.ParameterInfo = Parameter->Info,
-		.TextureIndex = Analyzer.Material->GetReferencedTextures().Find(Parameter->Metadata.Value.Texture),
+		.ParameterInfo = Analyzer.Module->GetParameterInfo(Parameter->ParameterIdInModule),
+		.TextureIndex = Analyzer.Material->GetReferencedTextures().Find(Texture),
 		.SamplerSource = SSM_FromTextureAsset, // TODO - Is this needed?
 		.VirtualTextureLayerIndex = 0xff,
 	};
+
+	EMaterialTextureParameterType ParamType = MIR::Internal::TextureMaterialValueTypeToParameterType(Texture->GetMaterialType());
 	
 	Parameter->Analysis_UniformParameterIndex = Analyzer.CompilationOutput->UniformExpressionSet.FindOrAddTextureParameter(ParamType, ParamInfo);
 }
@@ -53,12 +55,14 @@ static void AnalyzeTextureUniformParameter(FMaterialIRValueAnalyzer& Analyzer, M
 static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer, MIR::FUniformParameter* Parameter)
 {
 	FUniformExpressionSet& UniformExpressionSet = Analyzer.CompilationOutput->UniformExpressionSet;
+	FMaterialParameterInfo ParameterInfo = Analyzer.Module->GetParameterInfo(Parameter->ParameterIdInModule);
+	FMaterialParameterMetadata ParameterMetadata = Analyzer.Module->GetParameterMetadata(Parameter->ParameterIdInModule);
 
 	UE::Shader::FValue DefaultValue;
-	switch (Parameter->Metadata.Value.Type)
+	switch (ParameterMetadata.Value.Type)
 	{
-		case EMaterialParameterType::Scalar: DefaultValue = Parameter->Metadata.Value.AsScalar(); break;
-		case EMaterialParameterType::Vector: DefaultValue = Parameter->Metadata.Value.AsLinearColor(); break;
+		case EMaterialParameterType::Scalar: DefaultValue = ParameterMetadata.Value.AsScalar(); break;
+		case EMaterialParameterType::Vector: DefaultValue = ParameterMetadata.Value.AsLinearColor(); break;
 		default: UE_MIR_TODO();
 	}
 
@@ -71,7 +75,7 @@ static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer,
 		Analyzer.UniformDefaultValueOffsets.Add(DefaultValue, DefaultValueOffset);
 	}
 
-	Parameter->Analysis_UniformParameterIndex = UniformExpressionSet.FindOrAddNumericParameter(Parameter->Metadata.Value.Type, Parameter->Info, DefaultValueOffset);
+	Parameter->Analysis_UniformParameterIndex = UniformExpressionSet.FindOrAddNumericParameter(ParameterMetadata.Value.Type, ParameterInfo, DefaultValueOffset);
 
 	// Get the parameter type as primitive
 	MIR::FPrimitiveTypePtr ParameterType = Parameter->Type->AsPrimitive();
@@ -138,7 +142,7 @@ static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer,
 		ParamInsight.BufferSlotIndex = GlobalComponentOffset / 4;
 		ParamInsight.BufferSlotOffset = GlobalComponentOffset % 4;
 		ParamInsight.ComponentsCount = NumComponents;
-		ParamInsight.ParameterName = Parameter->Info.Name;
+		ParamInsight.ParameterName = ParameterInfo.Name;
 
 		switch (ParameterType->ScalarKind)
 		{
