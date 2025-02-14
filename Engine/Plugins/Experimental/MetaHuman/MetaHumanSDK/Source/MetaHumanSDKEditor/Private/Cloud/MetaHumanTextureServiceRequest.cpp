@@ -1,0 +1,234 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#include "JsonDomBuilder.h"
+#include "Misc/ScopeLock.h"
+#include "Cloud/MetaHumanTextureSynthesisServiceRequest.h"
+#include "Cloud/MetaHumanCloudServicesSettings.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
+#include "ImageUtils.h"
+#include "Logging/StructuredLog.h"
+#include "Async/Async.h"
+
+#include "Misc/EngineVersion.h"
+
+#include "DerivedDataCacheInterface.h"
+#include "DerivedDataCache.h"
+#include "DerivedDataCacheModule.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataRequestOwner.h"
+#include "DerivedDataRequestTypes.h"
+#include "DerivedDataValueId.h"
+#include "Settings/EditorProjectSettings.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanTextureSynthesisRequest, Log, All)
+
+namespace UE::MetaHuman
+{
+	class FRequestContext : public FMetaHumanServiceRequestBase::FRequestContextBase
+	{
+	public:
+		TSharedPtr<FHighFrequencyData> HighFrequencyData;
+		ESynthesisedTextureType MapType = ESynthesisedTextureType::Basecolor;
+		int32 HighFrequencyIndex = 0;
+		int32 MapId = 0;
+		int32 RequestedResolution = 1024;
+		int32 TotalTextureCount = 0;
+
+		FRequestContext() = default;
+		FRequestContext(const FRequestContext& Rhs)
+			: MapType(Rhs.MapType),
+			HighFrequencyIndex(Rhs.HighFrequencyIndex),
+			MapId(Rhs.MapId),
+			RequestedResolution(Rhs.RequestedResolution),
+			TotalTextureCount(Rhs.TotalTextureCount)
+		{
+		}
+		~FRequestContext() = default;
+	};
+
+	TSharedRef<FTextureSynthesisServiceRequest> FTextureSynthesisServiceRequest::CreateRequest(const FTextureSynthesisRequestParams& Params)
+	{
+		TSharedRef<FTextureSynthesisServiceRequest> Client = MakeShared<FTextureSynthesisServiceRequest>();
+		Client->TextureSynthesisRequestParams = Params;
+		return Client;
+	}
+
+	FString FTextureSynthesisServiceRequest::GetCacheKey(int32 HighFrequency, ESynthesisedTextureType Type, int32 Resolution) const
+	{
+		// if the data format provided by the TS service changes this version 
+		// must also change in order to invalidate older DDC TS content
+		return FString::Format(TEXT("UEMHCTS{0}{1}{2}{3}"),
+			{ 
+				FEngineVersion::Current().GetMajor(), 
+				HighFrequency, static_cast<int32>(Type), Resolution>>10u
+			});
+	}
+
+	void FTextureSynthesisServiceRequest::TryHighFrequencyTextureCache(TConstArrayView<ESynthesisedTextureType> TextureTypesToRequest,
+		TArray<ESynthesisedTextureType>& OutUncachedTextures, TSharedRef<FHighFrequencyData> InOutHighFrequencyData)
+	{
+		if (!CacheAvailable())
+		{
+			OutUncachedTextures = TextureTypesToRequest;
+		}
+		else
+		{
+			OutUncachedTextures.Reserve(TextureTypesToRequest.Num());
+			for (const ESynthesisedTextureType Type : TextureTypesToRequest)
+			{
+				const FString CacheKeyString = GetCacheKey(TextureSynthesisRequestParams.HighFrequency, Type, TextureSynthesisRequestParams.Resolution);
+				FSharedBuffer HighFrequencyDataBuffer = TryCacheFetch(CacheKeyString);
+				if (!HighFrequencyDataBuffer.IsNull())
+				{
+					// in the cache, use it as is
+					TArray<uint8>& Data = InOutHighFrequencyData->Get(Type);
+					Data.SetNumUninitialized(HighFrequencyDataBuffer.GetSize());
+					FMemory::Memcpy(Data.GetData(), HighFrequencyDataBuffer.GetData(), HighFrequencyDataBuffer.GetSize());
+					MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(static_cast<float>(Type) / TextureTypesToRequest.Num());
+					UE_LOGFMT(LogMetaHumanTextureSynthesisRequest, Display, "Cache hit for {CacheKey}", *CacheKeyString);
+				}
+				else
+				{
+					OutUncachedTextures.Add(Type);
+				}
+			}
+		}
+	}
+
+	void FTextureSynthesisServiceRequest::UpdateHighFrequencyTextureCacheAsync(FRequestContextBasePtr Context)
+	{	
+		FRequestContext* RequestDetails = reinterpret_cast<FRequestContext*>(Context.Get());
+		const FString CacheKeyString = GetCacheKey(TextureSynthesisRequestParams.HighFrequency, RequestDetails->MapType, TextureSynthesisRequestParams.Resolution);
+		TConstArrayView<uint8> Data = (*RequestDetails->HighFrequencyData)[RequestDetails->MapType];
+		check(Data.Num());
+		const FSharedBuffer SharedBuffer = FSharedBuffer::Clone(Data.GetData(), Data.Num());
+		UpdateCacheAsync(CacheKeyString, FSharedString(TEXT("MetaHumanTextureSynthesis")), SharedBuffer);
+	}
+
+	void FTextureSynthesisServiceRequest::RequestSynthesisAsync()
+	{
+		TSharedRef<FHighFrequencyData> HighFrequencyData = MakeShared<FHighFrequencyData>();
+
+		// since we might not use all the type slots we initialise to a known empty state first
+		for (ESynthesisedTextureType Type : TEnumRange<ESynthesisedTextureType>())
+		{
+			TArray<uint8>& Data = HighFrequencyData->Get(Type);
+			// probably not really needed...?
+			Data.SetNumUninitialized(0);
+		}
+
+		// TODO: make this selectable?
+		// submit requests for a subset of the maps (for now)
+		const TArray<ESynthesisedTextureType, TInlineAllocator<5>> TextureTypesToRequest =
+		{
+			ESynthesisedTextureType::Normal,
+			ESynthesisedTextureType::Normal_Animated_WM1,
+			ESynthesisedTextureType::Normal_Animated_WM2,
+			ESynthesisedTextureType::Normal_Animated_WM3,
+			ESynthesisedTextureType::Cavity,
+		};
+		TArray<ESynthesisedTextureType> UncachedTexturesToRequest;
+		// check if the cache contains some or all of the textures we will need and fetch the ones that are missing
+		TryHighFrequencyTextureCache(MakeConstArrayView<ESynthesisedTextureType>(TextureTypesToRequest.GetData(), 
+																				TextureTypesToRequest.Num()), 
+																				UncachedTexturesToRequest, 
+																				HighFrequencyData);
+		if (UncachedTexturesToRequest.Num()==0)
+		{
+			// everything we needed was in the cache
+			FTextureSynthesisResponse Response(HighFrequencyData);
+			TextureSynthesisRequestCompleteDelegate.ExecuteIfBound(Response);
+			// done
+		}
+		else
+		{
+			for (const ESynthesisedTextureType Type : UncachedTexturesToRequest)
+			{
+				TSharedRef<FRequestContext> Request = MakeShared<FRequestContext>();
+				Request->HighFrequencyData = HighFrequencyData;
+				Request->MapType = Type;
+				switch (Type)
+				{
+				case ESynthesisedTextureType::Normal_Animated_WM1:
+				case ESynthesisedTextureType::Normal_Animated_WM2:
+				case ESynthesisedTextureType::Normal_Animated_WM3:
+					Request->MapId = (static_cast<int32>(Type) - static_cast<int32>(ESynthesisedTextureType::Normal));
+					break;
+				case ESynthesisedTextureType::Normal:
+				case ESynthesisedTextureType::Basecolor:
+				case ESynthesisedTextureType::Cavity:
+				default:
+					Request->MapId = 0;
+					break;
+				}
+				Request->HighFrequencyIndex = TextureSynthesisRequestParams.HighFrequency;
+				Request->RequestedResolution = TextureSynthesisRequestParams.Resolution;
+				Request->TotalTextureCount = UncachedTexturesToRequest.Num();
+				ExecuteRequestAsync(Request);
+			}
+		}
+	}
+
+	bool FTextureSynthesisServiceRequest::DoBuildRequest(TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context)
+	{
+		check(Context.IsValid());
+		FRequestContext* RequestDetails = reinterpret_cast<FRequestContext*>(Context.Get());
+		const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();
+
+		FString RequestUrl = Settings->TextureSynthesisServiceUrl + "/v1/highFrequencyIds/" + FString::FromInt(RequestDetails->HighFrequencyIndex) + "/maps/" + FString::FromInt(RequestDetails->MapId) + "/textureTypes/";
+		bool bSupportedTextureType = true;
+		switch (RequestDetails->MapType)
+		{
+		case ESynthesisedTextureType::Cavity:
+			RequestUrl += "cavity";
+			break;
+		case ESynthesisedTextureType::Normal:
+		case ESynthesisedTextureType::Normal_Animated_WM1:
+		case ESynthesisedTextureType::Normal_Animated_WM2:
+		case ESynthesisedTextureType::Normal_Animated_WM3:
+			RequestUrl += "normal";
+			break;
+		case ESynthesisedTextureType::Basecolor:
+			RequestUrl += "albedo";
+			break;
+		default:
+			bSupportedTextureType = false;
+			break;
+		}
+		check(bSupportedTextureType);
+
+		RequestUrl += "/resolutions/" + FString::FromInt(RequestDetails->RequestedResolution >> 10u) + "k";
+		HttpRequest->SetURL(RequestUrl);
+		HttpRequest->SetVerb("GET");
+		HttpRequest->SetHeader("Content-Type", TEXT("application/json"));
+		HttpRequest->SetHeader("Accept-Encoding", TEXT("gzip"));
+
+		return true;
+	}
+
+	
+	void FTextureSynthesisServiceRequest::OnRequestCompleted(const TArray<uint8>& Content, FRequestContextBasePtr Context)
+	{
+		FRequestContext* RequestDetails = reinterpret_cast<FRequestContext*>(Context.Get());
+		{
+			TArray<uint8>& Data = RequestDetails->HighFrequencyData->Get(RequestDetails->MapType);
+			Data = Content;
+			if ( Data.Num() )
+			{
+				const bool bInvokeDelegate = ++GatherCount == RequestDetails->TotalTextureCount;
+				MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(GatherCount / static_cast<float>(RequestDetails->TotalTextureCount));
+				UpdateHighFrequencyTextureCacheAsync(Context);
+
+				if (bInvokeDelegate)
+				{
+					FTextureSynthesisResponse Response(RequestDetails->HighFrequencyData.ToSharedRef());
+					TextureSynthesisRequestCompleteDelegate.ExecuteIfBound(Response);
+				}
+			}
+			else
+			{
+				// we don't really have much context in this case, but something invalid has come back from the server
+				OnRequestFailed(EMetaHumanServiceRequestResult::ServerError, Context);
+			}
+		}
+	}
+}

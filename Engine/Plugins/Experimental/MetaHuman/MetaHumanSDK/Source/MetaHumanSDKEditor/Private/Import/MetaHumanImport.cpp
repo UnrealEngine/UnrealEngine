@@ -4,7 +4,7 @@
 
 #include "Import/MetaHumanImportUI.h"
 #include "MetaHumanAssetReport.h"
-#include "MetaHumanTypes.h"
+#include "MetaHumanTypesEditor.h"
 #include "MetaHumanSDKSettings.h"
 #include "ProjectUtilities/MetaHumanProjectUtilities.h"
 

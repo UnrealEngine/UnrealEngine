@@ -54,6 +54,8 @@ public class MetaHumanSDKEditor : ModuleRules
 				"ControlRig",
 				"ControlRigDeveloper",
 				"MetaHumanSDKRuntime",
+
+				"DerivedDataCache",
 			}
 			);
 		
@@ -64,5 +66,8 @@ public class MetaHumanSDKEditor : ModuleRules
 				// ... add any modules that your module loads dynamically here ...
 			}
 			);
+
+		// for MH cloud service request compression
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "zlib");
 	}
 }

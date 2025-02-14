@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#include "MetaHumanTypes.h"
+#include "MetaHumanTypesEditor.h"
 #include "Internationalization/Text.h"
 
 // Gets live data from the cloud about the current deployed versions of MetaHumans

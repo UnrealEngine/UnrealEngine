@@ -1,0 +1,112 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/TimerHandle.h"
+#include "TimerManager.h"
+#include "Templates/SharedPointer.h"
+#include "Interfaces/IHttpRequest.h"
+
+#include "MetaHumanServiceRequest.generated.h"
+
+class FSharedBuffer;
+
+// service results that can be used by all services
+UENUM()
+enum class EMetaHumanServiceRequestResult
+{
+	Ok,
+	Busy,
+	Unauthorized,
+	EulaNotAccepted,
+	InvalidArguments,
+	ServerError,
+	LoginFailed,
+	Timeout,
+	GatewayError,
+};
+
+namespace UE::MetaHuman
+{
+	// These are relatively generic and can be used across all services
+
+	// service request failed
+	DECLARE_DELEGATE_OneParam(FMetaHumanServiceRequestFailedDelegate, EMetaHumanServiceRequestResult RequestResult);
+	// service request in progress (percentage might not be accurate)
+	DECLARE_DELEGATE_OneParam(FMetaHumanServiceRequestProgressDelegate, float Percentage);
+	// service request succeeded, payload is available
+	DECLARE_DELEGATE_OneParam(FMetaHumanServiceRequestFinishedDelegate, const TArray<uint8>& ServiceResponse);
+
+	DECLARE_DELEGATE_OneParam(FMetaHumanServiceUserEulaAcceptedCheck, bool Accepted);
+
+	/*
+		Base class for MH Service Clients
+		Implements the core "message loop" and delegates to specific handlers as needed.
+		Handles:
+		 1. Request building (delegates to subclass for payload details)
+		 2. Success and Error response delegation
+
+		NOTE: This class is not intended to be used directly (and indeed it can't)
+	*/
+	class METAHUMANSDKEDITOR_API FMetaHumanServiceRequestBase : public TSharedFromThis<FMetaHumanServiceRequestBase, ESPMode::ThreadSafe>
+	{
+	public:
+		// Subclass contexts must derive from this class for appropriate lifetimes
+		struct FRequestContextBase : TSharedFromThis<FRequestContextBase, ESPMode::ThreadSafe>
+		{
+			virtual ~FRequestContextBase() {}
+		};
+		using FRequestContextBasePtr = TSharedPtr<FRequestContextBase>;
+
+		virtual ~FMetaHumanServiceRequestBase();
+
+		FSimpleDelegate OnMetaHumanServiceRequestBeginDelegate;
+		FMetaHumanServiceRequestFailedDelegate OnMetaHumanServiceRequestFailedDelegate;
+		FMetaHumanServiceRequestProgressDelegate MetaHumanServiceRequestProgressDelegate;
+
+	protected:
+		FMetaHumanServiceRequestBase();
+		// build a request packet for a particular MH service 
+		// Note that this can be called multiple times during an ExecuteRequest (for the same request), 
+		// if for example the user first has to accept a EULA.
+		// MaybeContext can be used to pass context specific information to the subclass' delegates
+		virtual bool DoBuildRequest(TSharedRef<IHttpRequest> Request, FRequestContextBasePtr MaybeContext) = 0;
+		// invoked when the request is complete and a response payload is available
+		// the subclass is expected to package this into a adapter and forward to a service specific user delegate
+		virtual void OnRequestCompleted(const TArray<uint8>& Response, FRequestContextBasePtr MaybeContext) = 0;
+		// create a request, but don't start executing it
+		TSharedPtr<IHttpRequest> CreateRequest(FRequestContextBasePtr Context);
+		// Create and execute a request directly
+		void ExecuteRequestAsync(FRequestContextBasePtr Context);
+		// can be overriden in the subclass if a context is needed
+		// should always be super:: invoked
+		virtual void OnRequestFailed(EMetaHumanServiceRequestResult Result, FRequestContextBasePtr MaybeContext)
+		{
+			(void)MaybeContext;
+			OnMetaHumanServiceRequestFailedDelegate.ExecuteIfBound(Result);
+		}
+
+		// returns true if at least a DDC is available
+		bool CacheAvailable() const;
+		// tries to find the given key in the cache and returns its contents if found
+		FSharedBuffer TryCacheFetch(const FString& KeyString);
+		// tries to update the cache entry for the given key with the given content (can silently fail)
+		void UpdateCacheAsync(const FString& KeyString, FSharedString InRequestName, FSharedBuffer InOutSharedBuffer);
+
+	private:
+		FTimerHandle PollTimerHandle;
+		FTimerDelegate PollTimerDelegate;
+		FString PollUri;
+		float PollIntervalSeconds = 1.0f;
+		float PollTimeout = 1.0f;
+		float PollTime = 5.0f;
+		bool bPollInProgress = false;
+		bool bPollResultReady = false;
+
+		// start a timer to poll for a result redirect URL
+		void StartRequestPoll(float Timeout, FRequestContextBasePtr MaybeContext);
+		// check if the request is ready at the PollUri endpoint. If so redirect to the download link and complete the request
+		void CheckRequestStatus(FRequestContextBasePtr MaybeContext);
+		void StopPolling();
+	};
+}

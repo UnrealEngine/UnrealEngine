@@ -6,11 +6,8 @@
 #include "Misc/PackagePath.h"
 #include "Misc/Paths.h"
 
-// Common data types used in various parts of the MetaHumanProjectUtilities module
-
 namespace UE::MetaHuman
 {
-
 struct FMetaHumanAssetVersion
 {
 	int32 Major;
@@ -38,12 +35,12 @@ struct FMetaHumanAssetVersion
 		FString MajorPart;
 		FString MinorPart;
 		String.Split(TEXT("."), &MajorPart, &MinorPart);
-		return FMetaHumanAssetVersion{FCString::Atoi(*MajorPart), FCString::Atoi(*MinorPart)};
+		return FMetaHumanAssetVersion{ FCString::Atoi(*MajorPart), FCString::Atoi(*MinorPart) };
 	}
 
 	FString AsString() const
 	{
-		return FString::Format(TEXT("{0}.{1}"), {Major, Minor});
+		return FString::Format(TEXT("{0}.{1}"), { Major, Minor });
 	}
 };
 
@@ -81,17 +78,17 @@ struct FImportPaths
 
 	static FString FilenameToAssetName(const FString& Filename)
 	{
-		return FString::Format(TEXT("{0}.{0}"), {FPaths::GetBaseFilename(Filename)});
+		return FString::Format(TEXT("{0}.{0}"), { FPaths::GetBaseFilename(Filename) });
 	}
 
 	static FString AssetNameToFilename(const FString& AssetName)
 	{
-		return FString::Format(TEXT("{0}{1}"), {AssetName, LexToString(EPackageExtension::Asset)});
+		return FString::Format(TEXT("{0}{1}"), { AssetName, LexToString(EPackageExtension::Asset) });
 	}
 
 	FString CharacterNameToBlueprintAssetPath(const FString& CharacterName) const
 	{
-		return DestinationCharacterAssetPath / FString::Format(TEXT("BP_{0}.BP_{0}"), {CharacterName});
+		return DestinationCharacterAssetPath / FString::Format(TEXT("BP_{0}.BP_{0}"), { CharacterName });
 	}
 
 	/** Given a relative path from the manifest, calculate the full path to the corresponding source file. */
@@ -140,6 +137,7 @@ struct FImportPaths
 	FString DestinationCharacterAssetPath;
 	FString DestinationCommonAssetPath;
 };
+
 
 
 // Class that handles the layout on-disk of a MetaHuman being used as the source of an Import operation
