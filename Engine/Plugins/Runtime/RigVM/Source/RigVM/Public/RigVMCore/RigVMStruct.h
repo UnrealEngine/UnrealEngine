@@ -195,6 +195,9 @@ struct FRigVMStruct
 
 public:
 
+	/** return the execute script struct this unit wants to use */
+	virtual const UScriptStruct* GetExecuteContextStruct() const { return FRigVMExecuteContext::StaticStruct(); }
+
 	/** initialize logic for this struct */
 	virtual void Initialize() {}
 

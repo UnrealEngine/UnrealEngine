@@ -170,7 +170,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append("#define ").Append(scriptStruct.SourceName).Append('_').Append(methodInfo.Name).Append("() \\\r\n");
 					builder.Append('\t').Append(methodInfo.ReturnType).Append(' ').Append(scriptStruct.SourceName).Append("::Static").Append(methodInfo.Name).Append("( \\\r\n");
 					builder.Append("\t\t");
-					if (String.IsNullOrEmpty(scriptStruct.RigVMStructInfo.ExecuteContextMember))
+					if (!scriptStruct.RigVMStructInfo.HasAnyExecuteContextMember)
 					{
 						builder.Append("const ");
 					}
@@ -206,10 +206,19 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					if (scriptStruct.RigVMStructInfo != null)
 					{
 						string constPrefix = "";
-						if (String.IsNullOrEmpty(scriptStruct.RigVMStructInfo.ExecuteContextMember))
+						if (!scriptStruct.RigVMStructInfo.HasAnyExecuteContextMember)
 						{
 							constPrefix = "const ";
 						}
+
+						builder.Append('\t');
+						if (!scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.RequiredAPI))
+						{
+							builder.Append(Module.Api);
+						}
+						builder.Append("virtual const UScriptStruct* GetExecuteContextStruct() const override { return ");
+						builder.Append(scriptStruct.RigVMStructInfo.ExecuteContextType);
+						builder.Append("::StaticStruct(); } \\\r\n");
 						
 						foreach (UhtRigVMMethodInfo methodInfo in scriptStruct.RigVMStructInfo.Methods)
 						{
@@ -267,7 +276,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							builder.Append('\t').Append(methodInfo.ReturnType).Append(' ').Append(methodInfo.Name).Append('(').Append(constPrefix).Append(scriptStruct.RigVMStructInfo.ExecuteContextType).Append("& InExecuteContext); \\\r\n");
 							builder.Append("\tstatic ").Append(methodInfo.ReturnType).Append(" Static").Append(methodInfo.Name).Append("( \\\r\n");
 							builder.Append("\t\t");
-							if (String.IsNullOrEmpty(scriptStruct.RigVMStructInfo.ExecuteContextMember))
+							if (!scriptStruct.RigVMStructInfo.HasAnyExecuteContextMember)
 							{
 								builder.Append("const ");
 							}

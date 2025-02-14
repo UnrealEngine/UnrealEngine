@@ -443,7 +443,7 @@ namespace EpicGames.UHT.Types
 		/// <returns>True if the parameter requires a cast</returns>
 		public bool RequiresCast()
 		{
-			return CastType != null && CastName != null;
+			return !IsEmptyExecuteContext() && CastType != null && CastName != null;
 		}
 
 		/// <summary>
@@ -458,6 +458,27 @@ namespace EpicGames.UHT.Types
 				while (scriptStruct != null)
 				{
 					if (scriptStruct.SourceName == "FRigVMExecuteContext")
+					{
+						return true;
+					}
+					scriptStruct = scriptStruct.SuperScriptStruct;
+				}
+			}
+			return false;
+		}
+
+		/// <summary>
+		/// Return true if the parameter is an empty execute context
+		/// </summary>
+		/// <returns>True if the parameter is an empty execute context</returns>
+		public bool IsEmptyExecuteContext()
+		{
+			if (Property is UhtStructProperty structProperty)
+			{
+				UhtScriptStruct? scriptStruct = structProperty.ScriptStruct;
+				while (scriptStruct != null)
+				{
+					if (scriptStruct.SourceName == "FRigVMEmptyExecuteContext")
 					{
 						return true;
 					}
@@ -538,6 +559,11 @@ namespace EpicGames.UHT.Types
 		/// The name of a member on the struct providing an execute context
 		/// </summary>
 		public string ExecuteContextMember { get; set; } = String.Empty;
+
+		/// <summary>
+		/// true if any of this structs members is an execute context (also an empty one)
+		/// </summary>
+		public bool HasAnyExecuteContextMember { get; set; } = false;
 
 		/// <summary>
 		/// List of the members
@@ -956,6 +982,11 @@ namespace EpicGames.UHT.Types
 							{
 								this.LogError($"RigVM Struct {SourceName} contains properties of varying execute context type {RigVMStructInfo.ExecuteContextType} vs {parameter.Type}.");
 							}
+							RigVMStructInfo.HasAnyExecuteContextMember = true;
+						}
+						else if (parameter.IsEmptyExecuteContext())
+						{
+							RigVMStructInfo.HasAnyExecuteContextMember = true;
 						}
 						else
 						{
