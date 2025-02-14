@@ -563,6 +563,22 @@ UE::AnimNext::FModuleEventTickFunction* FAnimNextModuleInstance::FindTickFunctio
 	return nullptr;
 }
 
+const UE::AnimNext::FModuleEventTickFunction* FAnimNextModuleInstance::FindTickFunction(FName InEventName) const
+{
+	using namespace UE::AnimNext;
+
+	FModuleWriteGuard Guard(this);
+
+	for(const FModuleEventTickFunction& TickFunction : TickFunctions)
+	{
+		if(TickFunction.EventName == InEventName)
+		{
+			return &TickFunction;
+		}
+	}
+	return nullptr;
+}
+
 void FAnimNextModuleInstance::EndExecution(float InDeltaTime)
 {
 	UE::AnimNext::FModuleWriteGuard Guard(this);

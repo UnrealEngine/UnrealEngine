@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextInteractionIslandDependency.h"
 
@@ -13,6 +13,12 @@ FAnimNextInteractionIslandDependency FAnimNextInteractionIslandDependency::Modul
 bool FAnimNextInteractionIslandDependency::CanMakeDependency(const UObject* InIslandObject, const UObject* InObject) const
 {
 	return InObject->IsA<UAnimNextComponent>();
+}
+	
+const FTickFunction* FAnimNextInteractionIslandDependency::FindTickFunction(UObject* InObject) const
+{
+	const UAnimNextComponent* AnimNextComponent = CastChecked<UAnimNextComponent>(InObject);
+	return AnimNextComponent->FindTickFunction(FRigUnit_AnimNextPrePhysicsEvent::EventName);
 }
 
 void FAnimNextInteractionIslandDependency::AddPrerequisite(UObject* InIslandObject, FTickFunction& InIslandTickFunction, UObject* InObject) const

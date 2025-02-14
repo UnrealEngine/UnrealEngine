@@ -905,6 +905,15 @@ void UAnimNextComponent::QueueInputTraitEvent(FAnimNextTraitEventPtr Event)
 	}
 }
 
+const FTickFunction* UAnimNextComponent::FindTickFunction(FName InEventName) const
+{
+	if(Subsystem)
+	{
+		return Subsystem->FindTickFunction(this, InEventName);
+	}
+	return nullptr;
+}
+
 void UAnimNextComponent::AddPrerequisite(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
 {
 	if(Subsystem)

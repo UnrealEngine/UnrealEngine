@@ -205,6 +205,10 @@ public:
 	// Get the handle to the registered module
 	ANIMNEXT_API UE::AnimNext::FModuleHandle GetModuleHandle() const { return ModuleHandle; }
 
+	// Find the tick function for the specified event
+	// @param	InEventName			The event associated to the wanted tick function
+	ANIMNEXT_API const FTickFunction* FindTickFunction(FName InEventName) const;
+
 	// Add a prerequisite tick function dependency to the specified event
 	// @param	InObject			The object that owns the tick function
 	// @param	InTickFunction		The tick function to depend on

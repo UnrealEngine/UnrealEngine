@@ -137,6 +137,7 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 
 	// Find the tick function for the specified event
 	UE::AnimNext::FModuleEventTickFunction* FindTickFunction(FName InEventName);
+	const UE::AnimNext::FModuleEventTickFunction* FindTickFunction(FName InEventName) const;
 
 	// Run the specified RigVM event
 	ANIMNEXT_API void RunRigVMEvent(FName InEventName, float InDeltaTime);

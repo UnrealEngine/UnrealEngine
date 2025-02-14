@@ -67,6 +67,14 @@ void UAnimNextComponentWorldSubsystem::QueueInputTraitEvent(UAnimNextComponent* 
 	QueueInputTraitEventHandle(InComponent->ModuleHandle, Event);
 }
 
+const FTickFunction* UAnimNextComponentWorldSubsystem::FindTickFunction(const UAnimNextComponent* InComponent, FName InEventName) const
+{
+	using namespace UE::AnimNext;
+	check(IsInGameThread());
+	check(InComponent);
+	return FindTickFunctionHandle(InComponent->ModuleHandle, InEventName);
+}
+
 void UAnimNextComponentWorldSubsystem::AddDependency(UAnimNextComponent* InComponent, UObject* InObject, FTickFunction& InTickFunction, FName InEventName, EDependency InDependency)
 {
 	using namespace UE::AnimNext;

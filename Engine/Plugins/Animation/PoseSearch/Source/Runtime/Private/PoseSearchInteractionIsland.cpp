@@ -474,23 +474,35 @@ IInteractionIslandDependency* FInteractionIsland::FindCustomDependency(UActorCom
 
 void FInteractionIsland::AddTickDependencies(UActorComponent* TickActorComponent, bool bInIsMainActor)
 {
+	check(TickActorComponent);
+
 	if (IInteractionIslandDependency* IslandDependency = FindCustomDependency(TickActorComponent))
 	{
-		unimplemented();
-		//IslandDependency->AddPrerequisite(InteractionSubsystem, PreTickFunction, InPreTickComponent);
-		//if (bInIsMainActor)
-		//{
-		//	IslandDependency->AddSubsequent(InteractionSubsystem, PreTickFunction, InPostTickComponent);
-		//	IslandDependency->AddPrerequisite(InteractionSubsystem, PostTickFunction, InPostTickComponent);
+		if (const FTickFunction* TickActorComponentTickFunction = IslandDependency->FindTickFunction(TickActorComponent))
+		{
+			for (const FTickPrerequisite& TickActorComponentPrerequisite : TickActorComponentTickFunction->GetPrerequisites())
+			{
+				AddPrerequisite(PreTickFunction, TickActorComponentPrerequisite.PrerequisiteObject.Get(), *TickActorComponentPrerequisite.PrerequisiteTickFunction);
+			}
+		}
+		else
+		{
+			UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::AddTickDependencies, error while retrieving the tick function for %s"), *TickActorComponent->GetName());
+		}
 
-		//	check(!bHasTickDependencies);
-		//	bHasTickDependencies = true;
-		//}
-		//else
-		//{
-		//	IslandDependency->AddSubsequent(InteractionSubsystem, PostTickFunction, InPostTickComponent);
-		//	check(bHasTickDependencies);
-		//}
+		if(bInIsMainActor)
+		{
+			IslandDependency->AddSubsequent(InteractionSubsystem, PreTickFunction, TickActorComponent);
+			IslandDependency->AddPrerequisite(InteractionSubsystem, PostTickFunction, TickActorComponent);
+
+			check(!bHasTickDependencies);
+			bHasTickDependencies = true;
+		}
+		else
+		{
+			IslandDependency->AddSubsequent(InteractionSubsystem, PostTickFunction, TickActorComponent);
+			check(bHasTickDependencies);
+		}
 	}
 	else
 	{
@@ -576,17 +588,15 @@ void FInteractionIsland::RemoveTickDependencies(bool bValidateTickDependencies)
 			{
 				if(IInteractionIslandDependency* IslandDependency = FindCustomDependency(TickActorComponent))
 				{
-					unimplemented();
-
-					//if (bMainActor)
-					//{
-					//	IslandDependency->RemoveSubsequent(InteractionSubsystem, PreTickFunction, PostTickComponent);
-					//	IslandDependency->RemovePrerequisite(InteractionSubsystem, PostTickFunction, PostTickComponent);
-					//}
-					//else
-					//{
-					//	IslandDependency->RemoveSubsequent(InteractionSubsystem, PostTickFunction, PostTickComponent);
-					//}
+					if (bMainActor)
+					{
+						IslandDependency->RemoveSubsequent(InteractionSubsystem, PreTickFunction, TickActorComponent);
+						IslandDependency->RemovePrerequisite(InteractionSubsystem, PostTickFunction, TickActorComponent);
+					}
+					else
+					{
+						IslandDependency->RemoveSubsequent(InteractionSubsystem, PostTickFunction, TickActorComponent);
+					}
 				}
 				else
 				{
@@ -742,9 +752,14 @@ void FInteractionIsland::LogTickDependencies() const
 			if (IInteractionIslandDependency* IslandDependency = FindCustomDependency(TickActorComponent))
 			{
 				// AnimNextComponent case
-				// @todo: figure out a better way of gathering AnimNextComponent tick function
-				UE_LOG(LogPoseSearch, Log, TEXT("tick %s"), *TickActorComponent->GetName());
-				const_cast<FPostTickFunction&>(PostTickFunction).LogTickFunction(Type, true, 1);
+				if (const FTickFunction* TickActorComponentTickFunction = IslandDependency->FindTickFunction(TickActorComponent))
+				{
+					const_cast<FTickFunction*>(TickActorComponentTickFunction)->LogTickFunction(Type, true, 1);
+				}
+				else
+				{
+					UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::LogTickDependencies, error while retrieving the tick function for to %s"), *TickActorComponent->GetName());
+				}
 			}
 			else
 			{

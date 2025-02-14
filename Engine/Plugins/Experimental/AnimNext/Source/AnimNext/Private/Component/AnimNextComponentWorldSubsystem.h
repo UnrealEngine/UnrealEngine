@@ -49,6 +49,11 @@ class UAnimNextComponentWorldSubsystem : public UAnimNextWorldSubsystem
 	// Queue an input trait event
 	void QueueInputTraitEvent(UAnimNextComponent* InComponent, FAnimNextTraitEventPtr Event);
 
+	// Find the component tick function for the specified event
+	// @param	InComponent			The component being searched for the tick function
+	// @param	InEventName			The event associated to the wanted tick function
+	const FTickFunction* FindTickFunction(const UAnimNextComponent* InComponent, FName InEventName) const;
+
 	// Add a dependency on a tick function to the specified event
 	// @param	InComponent			The component whose dependencies are being modified
 	// @param	InObject			The object that owns the tick function

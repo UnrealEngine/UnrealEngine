@@ -172,6 +172,8 @@ struct IInteractionIslandDependency : public IModularFeature
 	virtual ~IInteractionIslandDependency() = default;
 
 	virtual bool CanMakeDependency(const UObject* InIslandObject, const UObject* InObject) const = 0;
+	virtual const FTickFunction* FindTickFunction(UObject* InObject) const = 0;
+
 	virtual void AddPrerequisite(UObject* InIslandObject, FTickFunction& InIslandTickFunction, UObject* InObject) const = 0;
 	virtual void AddSubsequent(UObject* InIslandObject, FTickFunction& InIslandTickFunction, UObject* InObject) const = 0;
 	virtual void RemovePrerequisite(UObject* InIslandObject, FTickFunction& InIslandTickFunction, UObject* InObject) const = 0;
