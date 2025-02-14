@@ -68,8 +68,10 @@ public:
 	//~ End IDataflowContentOwner interface 
 
 	//~ Begin IDataflowInstanceInterface interface
-	virtual const FDataflowInstance& GetDataflowInstance() const;
+	virtual const FDataflowInstance& GetDataflowInstance() const override;
+	virtual FDataflowInstance& GetDataflowInstance() override;
 	//~ End IDataflowInstanceInterface interface
+
 
 	//~ Begin UObject interface
 	virtual void BeginDestroy() override;

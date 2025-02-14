@@ -189,7 +189,7 @@ const FInstancedPropertyBag& FDataflowVariableOverrides::GetVariables() const
 	return Variables;
 }
 
-const FInstancedPropertyBag& FDataflowVariableOverrides::GetVariables()
+FInstancedPropertyBag& FDataflowVariableOverrides::GetVariables()
 {
 	return Variables;
 }
@@ -343,17 +343,17 @@ const FInstancedPropertyBag& FDataflowInstance::GetVariables() const
 	return VariableOverrides.GetVariables();
 }
 
-const FInstancedPropertyBag& FDataflowInstance::GetVariables()
+FInstancedPropertyBag& FDataflowInstance::GetVariables()
 {
 	return VariableOverrides.GetVariables();
 }
 
-FDataflowVariableOverrides& FDataflowInstance::GetVariableOverrides()
+const FDataflowVariableOverrides& FDataflowInstance::GetVariableOverrides() const
 {
 	return VariableOverrides;
 }
 
-const FDataflowVariableOverrides& FDataflowInstance::GetVariableOverrides() const
+FDataflowVariableOverrides& FDataflowInstance::GetVariableOverrides()
 {
 	return VariableOverrides;
 }

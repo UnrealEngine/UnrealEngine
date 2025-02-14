@@ -863,7 +863,8 @@ public:
 	UDataflow* GetDataflowAsset() const;
 
 	//~ Begin IDataflowGeneratedAssetInterface
-	virtual const FDataflowInstance& GetDataflowInstance() const { return DataflowInstance; };
+	virtual const FDataflowInstance& GetDataflowInstance() const override { return DataflowInstance; };
+	virtual FDataflowInstance& GetDataflowInstance() override { return DataflowInstance; };
 	//~ End IDataflowGeneratedAssetInterface
 
 	//~ Begin IDataflowContentOwner interface

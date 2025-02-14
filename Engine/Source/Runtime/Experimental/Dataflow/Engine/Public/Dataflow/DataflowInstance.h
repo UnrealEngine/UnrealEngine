@@ -41,7 +41,7 @@ struct FDataflowVariableOverrides
 
 	DATAFLOWENGINE_API const FInstancedPropertyBag& GetVariables() const;
 
-	DATAFLOWENGINE_API const FInstancedPropertyBag& GetVariables();
+	DATAFLOWENGINE_API FInstancedPropertyBag& GetVariables();
 
 	DATAFLOWENGINE_API static FName GetVariablePropertyName();
 
@@ -100,7 +100,7 @@ public:
 
 	DATAFLOWENGINE_API const FInstancedPropertyBag& GetVariables() const;
 
-	DATAFLOWENGINE_API const FInstancedPropertyBag& GetVariables();
+	DATAFLOWENGINE_API FInstancedPropertyBag& GetVariables();
 
 	/** Get the dataflow terminal member property name */
 	DATAFLOWENGINE_API static FName GetDataflowTerminalPropertyName();
@@ -109,6 +109,8 @@ public:
 	DATAFLOWENGINE_API static FName GetDataflowAssetPropertyName();
 
 	DATAFLOWENGINE_API const FDataflowVariableOverrides& GetVariableOverrides() const;
+
+	DATAFLOWENGINE_API FDataflowVariableOverrides& GetVariableOverrides();
 
 	DATAFLOWENGINE_API void SyncVariables();
 
@@ -137,7 +139,6 @@ private:
 
 private:
 	friend class UE::Dataflow::Private::FVariablesOverridesDetails;
-	DATAFLOWENGINE_API FDataflowVariableOverrides& GetVariableOverrides();
 
 #if WITH_EDITOR
 	void OnOwnerPostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);
@@ -162,6 +163,7 @@ class IDataflowInstanceInterface
 
 public:
 	virtual const FDataflowInstance& GetDataflowInstance() const = 0;
+	virtual FDataflowInstance& GetDataflowInstance() = 0;
 };
 
 namespace UE::Dataflow::InstanceUtils

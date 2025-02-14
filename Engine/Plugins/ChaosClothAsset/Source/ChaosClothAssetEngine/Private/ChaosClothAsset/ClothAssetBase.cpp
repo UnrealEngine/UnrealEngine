@@ -145,6 +145,13 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
+FDataflowInstance& UChaosClothAssetBase::GetDataflowInstance()
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return DataflowInstance;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
 void UChaosClothAssetBase::BeginDestroy()
 {
 	check(IsInGameThread());
