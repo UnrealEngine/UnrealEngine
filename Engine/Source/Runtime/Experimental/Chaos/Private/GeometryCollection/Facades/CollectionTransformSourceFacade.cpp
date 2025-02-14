@@ -17,17 +17,20 @@ namespace GeometryCollection::Facades
 	const FName FTransformSource::SourceNameAttributeName = "Name";
 	const FName FTransformSource::SourceGuidAttributeName = "GuidID";
 	const FName FTransformSource::SourceRootsAttributeName = "Roots";
+	const FName FTransformSource::SourceSkeletalMeshNameAttributeName = "SkeletalMeshName";
 
 	FTransformSource::FTransformSource(FManagedArrayCollection& InCollection)
 		: SourceNameAttribute(InCollection, SourceNameAttributeName, TransformSourceGroupName)
 		, SourceGuidAttribute(InCollection, SourceGuidAttributeName, TransformSourceGroupName)
 		, SourceRootsAttribute(InCollection, SourceRootsAttributeName, TransformSourceGroupName, FTransformCollection::TransformGroup)
+		, SourceSkeletalMeshNameAttribute(InCollection, SourceSkeletalMeshNameAttributeName, TransformSourceGroupName)
 	{}
 
 	FTransformSource::FTransformSource(const FManagedArrayCollection& InCollection)
 		: SourceNameAttribute(InCollection, SourceNameAttributeName, TransformSourceGroupName)
 		, SourceGuidAttribute(InCollection, SourceGuidAttributeName, TransformSourceGroupName)
 		, SourceRootsAttribute(InCollection, SourceRootsAttributeName, TransformSourceGroupName, FTransformCollection::TransformGroup)
+		, SourceSkeletalMeshNameAttribute(InCollection, SourceSkeletalMeshNameAttributeName, TransformSourceGroupName)
 	{}
 	//
 	//  Initialization
@@ -39,6 +42,7 @@ namespace GeometryCollection::Facades
 		SourceNameAttribute.Add();
 		SourceGuidAttribute.Add();
 		SourceRootsAttribute.Add();
+		SourceSkeletalMeshNameAttribute.Add();
 	}
 
 	bool FTransformSource::IsValid() const
@@ -49,7 +53,7 @@ namespace GeometryCollection::Facades
 	//
 	//  Add Data
 	//
-	void FTransformSource::AddTransformSource(const FString& InName, const FString& InGuid, const TSet<int32>& InRoots)
+	void FTransformSource::AddTransformSource(const FString& InName, const FString& InGuid, const TSet<int32>& InRoots, const FString& SKMName)
 	{
 		check(!IsConst());
 		DefineSchema();
@@ -58,12 +62,13 @@ namespace GeometryCollection::Facades
 		SourceNameAttribute.Modify()[Idx] = InName;
 		SourceGuidAttribute.Modify()[Idx] = InGuid;
 		SourceRootsAttribute.Modify()[Idx] = InRoots;
+		SourceSkeletalMeshNameAttribute.Modify()[Idx] = SKMName;
 	}
 
 	//
 	//  Get Data
 	//
-	TSet<int32> FTransformSource::GetTransformSource(const FString& InName, const FString& InGuid) const
+	TSet<int32> FTransformSource::GetTransformSource(const FString& InName, const FString& InGuid, const FString& SKMName) const
 	{
 		if (IsValid())
 		{
@@ -76,7 +81,10 @@ namespace GeometryCollection::Facades
 			{
 				if (Guids[i] == InGuid && Names[i].Equals(InName))
 				{
-					return Roots[i];
+					if (!SourceSkeletalMeshNameAttribute.IsValid() || SourceSkeletalMeshNameAttribute[i].IsEmpty() || SourceSkeletalMeshNameAttribute[i].Equals(SKMName))
+					{
+						return Roots[i];
+					}
 				}
 			}
 		}

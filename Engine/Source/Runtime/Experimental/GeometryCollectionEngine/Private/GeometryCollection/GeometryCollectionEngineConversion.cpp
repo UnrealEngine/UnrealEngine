@@ -1202,7 +1202,7 @@ bool FGeometryCollectionEngineConversion::AppendSkeletalMesh(const USkeletalMesh
 		GeometryCollection::Facades::FTransformSource TransformSourceFacade(*InManagedArrayCollection);
 		TSet<int32> Roots;
 		Roots.Add(RootIndex);
-		TransformSourceFacade.AddTransformSource(Skeleton->GetName(), Skeleton->GetGuid().ToString(), Roots);
+		TransformSourceFacade.AddTransformSource(Skeleton->GetName(), Skeleton->GetGuid().ToString(), Roots, InSkeletalMesh->GetName());
 	}
 
 	if (bImportTransformOnly)
@@ -1276,7 +1276,7 @@ bool FGeometryCollectionEngineConversion::AppendSkeletalMesh(const USkeletalMesh
 		if (RootIndex != INDEX_NONE)
 		{
 			Children[RootIndex].Add(ComponentTransformIndex);
-			BaseName = FString::Printf(TEXT("%s_SplitMesh"), *BoneName[RootIndex]);
+			BaseName = FString::Printf(TEXT("%s_SplitMesh"), *InSkeletalMesh->GetName());
 		}
 
 		BoneName[ComponentTransformIndex] = MakeUnique(BaseName, SplitMeshIndex);
@@ -1472,7 +1472,7 @@ void FGeometryCollectionEngineConversion::AppendSkeleton(const USkeleton* InSkel
 		}
 
 		ensure(Roots.Num());
-		TransformSourceFacade.AddTransformSource(InSkeleton->GetName(), InSkeleton->GetGuid().ToString(), Roots);
+		TransformSourceFacade.AddTransformSource(InSkeleton->GetName(), InSkeleton->GetGuid().ToString(), Roots, FString() /*SKMName*/);
 	}
 }
 
@@ -1811,7 +1811,10 @@ void FGeometryCollectionEngineConversion::ConvertCollectionToSkeleton(const FMan
 				FMeshBoneInfo Info(BoneName, BoneName.ToString(), SkeletionParentIndex);
 				{
 					FReferenceSkeletonModifier Edit(OutSkeleton);
-					Edit.Add(Info, Transform, true /*bAllowMultipleRoots*/);
+					if (Edit.FindBoneIndex(BoneName) == INDEX_NONE) //Bone does not exist
+					{
+						Edit.Add(Info, Transform, true /*bAllowMultipleRoots*/);
+					}
 				}
 				AddMapping(CurrentIndex, OutSkeleton->GetReferenceSkeleton().GetRawBoneNum());
 

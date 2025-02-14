@@ -40,7 +40,7 @@ namespace GeometryCollection::Facades
 		static CHAOS_API const FName SourceNameAttributeName;
 		static CHAOS_API const FName SourceGuidAttributeName;
 		static CHAOS_API const FName SourceRootsAttributeName;
-
+		static CHAOS_API const FName SourceSkeletalMeshNameAttributeName;
 		/**
 		* FSelectionFacade Constuctor
 		* @param VertixDependencyGroup : GroupName the index attribute is dependent on. 
@@ -62,21 +62,22 @@ namespace GeometryCollection::Facades
 		* @param Name : Name of the owner of the transform set.
 		* @param Guid : Guid of the owner of the transform set.
 		* @param Roots : Root indices of the transform set.
+		* @param SKMName : Name of the skeletal mesh owner of the transform set.
 		*/
-		CHAOS_API void AddTransformSource(const FString& Name, const FString& Guid, const TSet<int32>& Roots);
+		CHAOS_API void AddTransformSource(const FString& Name, const FString& Guid, const TSet<int32>& Roots, const FString& SKMName = FString());
 
 		/**
 		* Query for root indices.  
 		* @param Name : Name of the owner of the transform set.  
 		* @param Guid : Guid of the owner of the transform set.
 		*/
-		CHAOS_API TSet<int32> GetTransformSource(const FString& Name, const FString& Guid) const;
+		CHAOS_API TSet<int32> GetTransformSource(const FString& Name, const FString& Guid, const FString& SKMName = FString()) const;
 
 	private:
 		TManagedArrayAccessor<FString> SourceNameAttribute;
 		TManagedArrayAccessor<FString> SourceGuidAttribute;
 		TManagedArrayAccessor< TSet<int32 > > SourceRootsAttribute;
-		
+		TManagedArrayAccessor<FString> SourceSkeletalMeshNameAttribute;
 	};
 
 }

@@ -178,7 +178,7 @@ UDeformablePhysicsComponent::FDataMapValue UDeformableTetrahedralComponent::NewD
 							{
 								if (const USkeleton* Skeleton = SkeletalMesh->GetSkeleton())
 								{
-									TSet<int32> Roots = TransformSource.GetTransformSource(Skeleton->GetName(), Skeleton->GetGuid().ToString());
+									TSet<int32> Roots = TransformSource.GetTransformSource(Skeleton->GetName(), Skeleton->GetGuid().ToString(), SkeletalMesh->GetName());
 									if (!Roots.IsEmpty() && ensureMsgf(Roots.Num() == 1, TEXT("Error: Only supports a single root per skeleton.(%s)"), *Skeleton->GetName()))
 									{
 										TArray<FTransform> ComponentLocalPose;
@@ -187,7 +187,7 @@ UDeformablePhysicsComponent::FDataMapValue UDeformableTetrahedralComponent::NewD
 										const TArray<FTransform>& ComponentTransforms = SkeletalMeshComponent->GetComponentSpaceTransforms();
 										if (ComponentLocalPose.Num() == ComponentTransforms.Num())
 										{
-											for (int Adx = Roots.Array()[0], Cdx = 0; Adx <= AnimationTransforms.Num() && Cdx < ComponentTransforms.Num(); Adx++, Cdx++)
+											for (int Adx = Roots.Array()[0], Cdx = 0; Adx < AnimationTransforms.Num() && Cdx < ComponentTransforms.Num(); Adx++, Cdx++)
 											{
 												// @todo(flesh) : Can we just use one array?
 												AnimationTransforms[Adx] = ComponentTransforms[Cdx];
@@ -775,7 +775,7 @@ bool UDeformableTetrahedralComponent::IsSkeletalMeshAnimationCompatible(const US
 					{
 						if (const USkeleton* Skeleton = SkeletalMesh->GetSkeleton())
 						{
-							TSet<int32> Roots = TransformSource.GetTransformSource(Skeleton->GetName(), Skeleton->GetGuid().ToString());
+							TSet<int32> Roots = TransformSource.GetTransformSource(Skeleton->GetName(), Skeleton->GetGuid().ToString(), SkeletalMesh->GetName());
 							if (!Roots.IsEmpty() && ensureMsgf(Roots.Num() == 1, TEXT("Error: Only supports a single root per skeleton.(%s)"), *Skeleton->GetName()))
 							{
 								return true;

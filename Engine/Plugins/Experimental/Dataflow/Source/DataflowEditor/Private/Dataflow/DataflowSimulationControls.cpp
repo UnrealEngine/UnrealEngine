@@ -158,7 +158,8 @@ namespace UE::Dataflow
 			BoneIndices.SetNumUninitialized(NumBones);
 			for (int32 Index = 0; Index < NumBones; ++Index)
 			{
-				BoneIndices[Index] = StaticCast<FBoneIndexType>(Index);
+				int32 SkeletonBoneIndex = InSkeletalMesh->GetSkeleton()->GetReferenceSkeleton().FindBoneIndex(ReferenceSkeleton->GetBoneName(Index));
+				BoneIndices[Index] = StaticCast<FBoneIndexType>(SkeletonBoneIndex);
 			}
 
 			FBoneContainer BoneContainer;
