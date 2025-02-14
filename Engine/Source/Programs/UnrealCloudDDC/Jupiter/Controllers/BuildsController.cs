@@ -148,10 +148,22 @@ namespace Jupiter.Controllers
 				return BadRequest(e.Message);
 			}
 
-			uint ttl = (uint)_namespacePolicyResolver.GetPoliciesForNs(ns).DefaultTTL.TotalSeconds;
-			await _buildStore.PutBuildAsync(ns, bucket, buildId, buildObject, ttl);
+			// copy the cb object to a writer so that we can append useful metadata fields
+			CbWriter newObjectWriter = new CbWriter();
+			newObjectWriter.BeginObject();
+			foreach (CbField field in buildObject)
+			{
+				newObjectWriter.WriteField(field);
+			}
+			uint idealChunkSize = _blobStore.GetMultipartLimits(ns)?.IdealChunkSize ?? DefaultChunkSize;
+			newObjectWriter.WriteInteger("chunkSize", idealChunkSize);
+			newObjectWriter.EndObject();
+			CbObject mutatedObject = newObjectWriter.ToObject();
 
-			return Ok(new PutBuildResponse {ChunkSize = _blobStore.GetMultipartLimits(ns)?.IdealChunkSize ?? DefaultChunkSize});
+			uint ttl = (uint)_namespacePolicyResolver.GetPoliciesForNs(ns).DefaultTTL.TotalSeconds;
+			await _buildStore.PutBuildAsync(ns, bucket, buildId, mutatedObject, ttl);
+
+			return Ok(new PutBuildResponse {ChunkSize = idealChunkSize});
 		}
 
 		private const int DefaultChunkSize = 32 * 1024 * 1024; // Default to 32 MB chunks
