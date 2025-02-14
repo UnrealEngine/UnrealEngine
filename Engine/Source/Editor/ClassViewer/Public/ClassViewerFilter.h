@@ -28,6 +28,9 @@ class UObject;
 /** Delegate used to respond to a filter option change. The argument will indicate whether the option was enabled or disabled. */
 DECLARE_DELEGATE_OneParam(FOnClassViewerFilterOptionChanged, bool);
 
+/** Called to check if a class should be filtered out by external code. Return true to exclude the class from the view. */
+DECLARE_DELEGATE_RetVal_OneParam(bool, FOnShouldFilterClass, const UClass* /*Class*/);
+
 /** Used to define a custom class viewer filter option. */
 class FClassViewerFilterOption
 {
@@ -134,7 +137,7 @@ public:
 
 	TArray<UClass*> InternalClasses;
 	TArray<FDirectoryPath> InternalPaths;
-
+	FOnShouldFilterClass FilterDelegate;
 	TSharedRef<FTextFilterExpressionEvaluator> TextFilter;
 	TSharedRef<FClassViewerFilterFuncs> FilterFunctions;
 	TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter;

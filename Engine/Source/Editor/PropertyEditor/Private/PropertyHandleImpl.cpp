@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PropertyHandleImpl.h"
+#include "ClassViewerFilter.h"
 #include "GameFramework/Actor.h"
 #include "Editor.h"
 #include "Presentation/PropertyEditor/PropertyEditor.h"
@@ -4539,6 +4540,30 @@ FPropertyAccess::Result FPropertyHandleObject::SetObjectValueFromSelection()
 			const UClass* const SelectedClass = GEditor->GetFirstSelectedClass(RequiredClass);
 			if (SelectedClass)
 			{
+				// MetaData class filter
+				if (NodeProperty && NodeProperty->GetOwnerProperty()->HasMetaData("GetClassFilter"))
+				{
+					const FString& GetClassFilterFunctionName = NodeProperty->GetOwnerProperty()->GetMetaData("GetClassFilter");
+					if (!GetClassFilterFunctionName.IsEmpty())
+					{
+						TArray<UObject*> ObjectList;
+						GetOuterObjects(ObjectList);
+						if (const UClass* OuterBaseClass = GetOuterBaseClass())
+						{
+							UObject* OuterBaseCDO = OuterBaseClass->GetDefaultObject<UObject>();
+							const UFunction* GetClassFilterFunction = OuterBaseCDO ? OuterBaseCDO->FindFunction(*GetClassFilterFunctionName) : nullptr;
+							if (ensure(GetClassFilterFunction && GetClassFilterFunction->HasAllFunctionFlags(FUNC_Static)))
+							{
+								if (FOnShouldFilterClass::CreateUFunction(OuterBaseCDO, GetClassFilterFunction->GetFName()).Execute(SelectedClass))
+								{
+									// The class fails the metadata filters
+									return FPropertyAccess::Fail;
+								}
+							}
+						}
+					}
+				}
+				
 				if (!InterfaceThatMustBeImplemented || SelectedClass->ImplementsInterface(InterfaceThatMustBeImplemented))
 				{
 					FString const ClassPathName = SelectedClass->GetPathName();

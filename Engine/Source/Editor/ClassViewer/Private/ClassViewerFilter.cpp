@@ -410,6 +410,25 @@ FClassViewerFilter::FClassViewerFilter(const FClassViewerInitializationOptions& 
 		AssetReferenceFilterContext.AddReferencingAssetsFromPropertyHandle(InInitOptions.PropertyHandle);
 		AssetReferenceFilter = GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
 	}
+	
+	// MetaData class filter
+	FProperty* Property = InInitOptions.PropertyHandle.IsValid() ? InInitOptions.PropertyHandle->GetProperty() : nullptr;
+	if (Property && Property->GetOwnerProperty()->HasMetaData("GetClassFilter"))
+	{
+		const FString& GetClassFilterFunctionName = Property->GetOwnerProperty()->GetMetaData("GetClassFilter");
+		if (!GetClassFilterFunctionName.IsEmpty())
+		{
+			if (const UClass* OuterBaseClass = InInitOptions.PropertyHandle->GetOuterBaseClass())
+			{
+				UObject* OuterBaseCDO = OuterBaseClass->GetDefaultObject<UObject>();
+				const UFunction* GetClassFilterFunction = OuterBaseCDO ? OuterBaseCDO->FindFunction(*GetClassFilterFunctionName) : nullptr;
+				if (ensure(GetClassFilterFunction && GetClassFilterFunction->HasAllFunctionFlags(FUNC_Static)))
+				{
+					FilterDelegate = FOnShouldFilterClass::CreateUFunction(OuterBaseCDO, GetClassFilterFunction->GetFName());
+				}
+			}
+		}
+	}
 }
 
 bool FClassViewerFilter::IsNodeAllowed(const FClassViewerInitializationOptions& InInitOptions, const TSharedRef<FClassViewerNode>& InNode, const bool bCheckTextFilter)
@@ -515,6 +534,14 @@ bool FClassViewerFilter::IsClassAllowed(const FClassViewerInitializationOptions&
 	if (IsReinstClass(InClass))
 	{
 		return false;
+	}
+
+	if (FilterDelegate.IsBound())
+	{
+		if (FilterDelegate.Execute(InClass))
+		{
+			return false;
+		}
 	}
 	
 	for (const TSharedRef<IClassViewerFilter>& CustomFilter : InInitOptions.ClassFilters)

@@ -1520,6 +1520,12 @@ namespace UM
 		/// bool FuncName(const FAssetData& AssetData) const;
 		GetAssetFilter,
 		
+		/// [PropertyMetadata] Causes classes to be filtered through a static UFunction, e.g. meta=(GetClassFilter="FuncName"). The UFunction should return true to exclude the class.
+		///
+		/// UFUNCTION()
+		/// bool FuncName(const UClass* Class) const;
+		GetClassFilter,
+		
 		/// [PropertyMetadata] Get allowed classes through a UFunction, e.g. meta=(GetAllowedClasses="FuncName").
 		///
 		/// UFUNCTION()
