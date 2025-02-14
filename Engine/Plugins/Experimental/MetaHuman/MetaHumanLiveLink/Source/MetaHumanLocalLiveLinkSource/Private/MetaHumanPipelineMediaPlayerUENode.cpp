@@ -341,8 +341,26 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 
 	if (!AudioURL.IsEmpty())
 	{
-		AudioPlayer = NewObject<UMediaPlayer>(GetTransientPackage());
-		check(AudioPlayer);
+		bIsBundle = AudioURL.StartsWith(BundleURL);
+		if (bIsBundle)
+		{
+			Bundle = LoadObject<UMediaBundle>(GetTransientPackage(), *AudioURL.Mid(BundleURL.Len()));
+			if (!Bundle)
+			{
+				return false;
+			}
+
+			AudioPlayer = Bundle->GetMediaPlayer();
+			if (!AudioPlayer)
+			{
+				return false;
+			}
+		}
+		else
+		{
+			AudioPlayer = NewObject<UMediaPlayer>(GetTransientPackage());
+			check(AudioPlayer);
+		}
 
 		AudioPlayer->PlayOnOpen = false;
 
@@ -351,7 +369,7 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 
 		AudioPlayer->GetPlayerFacade()->AddAudioSampleSink(AudioFrames.ToSharedRef());
 
-		bOpenedOk &= AudioPlayer->OpenUrl(AudioURL); // OpenUrl is an async call
+		bOpenedOk &= bIsBundle ? Bundle->OpenMediaSource() : AudioPlayer->OpenUrl(AudioURL); // OpenUrl is an async call
 	}
 
 	return bOpenedOk;

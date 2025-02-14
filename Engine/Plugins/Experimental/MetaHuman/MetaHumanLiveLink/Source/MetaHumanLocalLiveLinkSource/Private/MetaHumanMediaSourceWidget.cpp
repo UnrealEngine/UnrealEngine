@@ -126,9 +126,11 @@ void SMetaHumanMediaSourceWidgetImpl::Construct(const FArguments& InArgs, SMetaH
 					   .OnItemSelected(this, &SMetaHumanMediaSourceWidgetImpl::OnAudioDeviceSelected);
 
 	AudioTrackCombo = SNew(SMetaHumanStringCombo, &AudioTrackItems)
+					  .Visibility(this, &SMetaHumanMediaSourceWidgetImpl::GetTrackVisibility)
 					  .OnItemSelected(this, &SMetaHumanMediaSourceWidgetImpl::OnAudioTrackSelected);
 
 	AudioTrackFormatCombo = SNew(SMetaHumanStringCombo, &AudioTrackFormatItems)
+						    .Visibility(this, &SMetaHumanMediaSourceWidgetImpl::GetTrackVisibility)
 							.OnItemSelected(this, &SMetaHumanMediaSourceWidgetImpl::OnAudioTrackFormatSelected);
 
 	AdvancedCheckBox = SNew(SCheckBox);
@@ -239,6 +241,7 @@ void SMetaHumanMediaSourceWidgetImpl::Construct(const FArguments& InArgs, SMetaH
 					[
 						SNew(STextBlock)
 						.Text(LOCTEXT("AudioTrack", "Audio Track"))
+						.Visibility(this, &SMetaHumanMediaSourceWidgetImpl::GetTrackVisibility)
 						.MinDesiredWidth(FirstColWidth)
 					]
 					+ SHorizontalBox::Slot()
@@ -257,6 +260,7 @@ void SMetaHumanMediaSourceWidgetImpl::Construct(const FArguments& InArgs, SMetaH
 					[
 						SNew(STextBlock)
 						.Text(LOCTEXT("AudioTrackFormat", "Audio Track Format"))
+						.Visibility(this, &SMetaHumanMediaSourceWidgetImpl::GetTrackVisibility)
 						.MinDesiredWidth(FirstColWidth)
 					]
 					+ SHorizontalBox::Slot()
@@ -468,6 +472,12 @@ void SMetaHumanMediaSourceWidgetImpl::PopulateDevices()
 		AudioDeviceItems.Add(MakeShared<TPair<FString, FString>>(AudioDeviceInfo.DisplayName.ToString(), AudioDeviceInfo.Url));
 	}
 
+	for (const FAssetData& MediaBundle : MediaBundles)
+	{
+		UObject* Bundle = MediaBundle.GetAsset();
+		AudioDeviceItems.Add(MakeShared<TPair<FString, FString>>(Bundle->GetName(), UE::MetaHuman::Pipeline::FMediaPlayerNode::BundleURL + Bundle->GetPathName()));
+	}
+
 	AudioDeviceCombo->RefreshOptions();
 
 	OnAudioDeviceSelected(AudioDeviceItems.IsEmpty() ? nullptr : AudioDeviceItems[0]);
@@ -650,7 +660,7 @@ bool SMetaHumanMediaSourceWidgetImpl::CanCreate() const
 	}
 	else
 	{
-		return AudioDeviceCombo->CurrentItem.IsValid() && AudioTrackCombo->CurrentItem.IsValid() && AudioTrackFormatCombo->CurrentItem.IsValid();
+		return AudioDeviceCombo->CurrentItem.IsValid() && (IsBundle() || (AudioTrackCombo->CurrentItem.IsValid() && AudioTrackFormatCombo->CurrentItem.IsValid()));
 	}
 }
 
@@ -667,7 +677,18 @@ FString SMetaHumanMediaSourceWidgetImpl::GetReferencerName() const
 
 bool SMetaHumanMediaSourceWidgetImpl::IsBundle() const
 {
-	return VideoDeviceCombo->CurrentItem ? VideoDeviceCombo->CurrentItem->Value.StartsWith(UE::MetaHuman::Pipeline::FMediaPlayerNode::BundleURL) : false;
+	SMetaHumanStringCombo::FComboItemType CurrentItem;
+	
+	if (MediaType == SMetaHumanMediaSourceWidget::EMediaType::Video || MediaType == SMetaHumanMediaSourceWidget::EMediaType::VideoAndAudio)
+	{
+		CurrentItem = VideoDeviceCombo->CurrentItem;
+	}
+	else
+	{
+		CurrentItem = AudioDeviceCombo->CurrentItem;
+	}
+
+	return CurrentItem.IsValid() ? CurrentItem->Value.StartsWith(UE::MetaHuman::Pipeline::FMediaPlayerNode::BundleURL) : false;
 }
 
 EVisibility SMetaHumanMediaSourceWidgetImpl::GetTrackVisibility() const
