@@ -52,7 +52,7 @@ class UEditorActorSubsystem : public UEditorSubsystem
 
 public:
 
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UNREALED_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UNREALED_API virtual void Deinitialize() override;
 
 	UPROPERTY(BlueprintAssignable, Category = "Editor Scripting | Level Utility")
