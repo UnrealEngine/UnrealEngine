@@ -117,7 +117,8 @@ public:
 		return PlatformTracker.IsValid() ? PlatformTracker->GetId() : FMemoryTracker::InvalidTrackerId;
 	}
 
-	const TArray<TSharedPtr<FMemoryTagSet>>& GetTagSets() const { return TagSets; }
+	uint32 GetNumTagSets() const { return NumValidTagSets; }
+	void EnumerateTagSets(TFunctionRef<void(const FMemoryTagSet& InTagSet)> Callback) const;
 	const FMemoryTagSet* GetTagSetById(FMemoryTagSetId InMemTagSetId) const;
 
 	TSharedPtr<FMemoryGraphTrack> GetMainGraphTrack() const { return MainGraphTrack; }
@@ -190,6 +191,8 @@ private:
 	TSharedPtr<FMemoryTracker> PlatformTracker;
 
 	TArray<TSharedPtr<FMemoryTagSet>> TagSets;
+	uint32 NumSyncedTagSets = 0;
+	uint32 NumValidTagSets = 0;
 
 	TSharedPtr<FMemoryGraphTrack> MainGraphTrack; // the Main Memory Graph track; also hosts the Total Allocated Memory series
 	TSharedPtr<FMemoryGraphTrack> LiveAllocsGraphTrack; // the graph track for the Live Allocation Count series
@@ -198,9 +201,9 @@ private:
 	TSharedPtr<FMemoryGraphTrack> PageSwapGraphTrack; // the graph track for the Page In Event Count and the Page Out Event Count series
 	TSet<TSharedPtr<FMemoryGraphTrack>> AllTracks;
 
-	EMemoryTrackHeightMode TrackHeightMode;
+	EMemoryTrackHeightMode TrackHeightMode = EMemoryTrackHeightMode::Medium;
 
-	bool bShowHideAllMemoryTracks;
+	bool bShowHideAllMemoryTracks = false;
 
 	TBitArray<> CreatedDefaultTracks;
 

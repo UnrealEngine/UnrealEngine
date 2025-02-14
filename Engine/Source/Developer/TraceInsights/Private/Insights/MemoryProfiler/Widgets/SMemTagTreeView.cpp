@@ -994,14 +994,13 @@ void SMemTagTreeView::RebuildTree(bool bResync)
 			ApplyBudgetToNodes();
 		}
 
-		const auto& TagSets = SharedState.GetTagSets();
-		if (AvailableTagSets.Num() != TagSets.Num())
+		if (AvailableTagSets.Num() != SharedState.GetNumTagSets())
 		{
 			AvailableTagSets.Reset();
-			for (const auto& TagSet : TagSets)
-			{
-				AvailableTagSets.Add(MakeShared<FMemoryTagSetId>(TagSet->GetId()));
-			}
+			SharedState.EnumerateTagSets([this](const FMemoryTagSet& InTagSet)
+				{
+					AvailableTagSets.Add(MakeShared<FMemoryTagSetId>(InTagSet.GetId()));
+				});
 		}
 	}
 

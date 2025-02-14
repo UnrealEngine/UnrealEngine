@@ -82,18 +82,6 @@ UE_ENABLE_OPTIMIZATION_SHIP
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FMemorySharedState::FMemorySharedState()
-	: TimingView(nullptr)
-	, DefaultTracker(nullptr)
-	, PlatformTracker(nullptr)
-	, MainGraphTrack(nullptr)
-	, LiveAllocsGraphTrack(nullptr)
-	, AllocFreeGraphTrack(nullptr)
-	, SwapMemoryGraphTrack(nullptr)
-	, PageSwapGraphTrack(nullptr)
-	, TrackHeightMode(EMemoryTrackHeightMode::Medium)
-	, bShowHideAllMemoryTracks(false)
-	, CreatedDefaultTracks()
-	, CurrentMemoryRule(nullptr)
 {
 	InitMemoryRules();
 
@@ -123,6 +111,8 @@ void FMemorySharedState::OnBeginSession(Timing::ITimingViewSession& InSession)
 	PlatformTracker = nullptr;
 
 	TagSets.Reset();
+	NumSyncedTagSets = 0;
+	NumValidTagSets = 0;
 
 	MainGraphTrack = nullptr;
 	LiveAllocsGraphTrack = nullptr;
@@ -152,6 +142,8 @@ void FMemorySharedState::OnEndSession(Timing::ITimingViewSession& InSession)
 	PlatformTracker = nullptr;
 
 	TagSets.Reset();
+	NumSyncedTagSets = 0;
+	NumValidTagSets = 0;
 
 	MainGraphTrack = nullptr;
 	LiveAllocsGraphTrack = nullptr;
@@ -460,8 +452,10 @@ void FMemorySharedState::UpdateTagSets()
 		const TraceServices::IMemoryProvider* MemoryProvider = TraceServices::ReadMemoryProvider(*Session.Get());
 		if (MemoryProvider)
 		{
-			if ((int32)MemoryProvider->GetTagSetCount() != TagSets.Num())
+			const uint32 NumProviderTagSets = MemoryProvider->GetTagSetCount();
+			if (NumProviderTagSets != NumSyncedTagSets)
 			{
+				NumSyncedTagSets = NumProviderTagSets;
 				MemoryProvider->EnumerateTagSets([this](const TraceServices::FMemoryTagSetInfo& TagSet)
 				{
 					int32 Index = (int32)TagSet.Id;
@@ -470,6 +464,10 @@ void FMemorySharedState::UpdateTagSets()
 						if (TagSets.Num() <= Index)
 						{
 							TagSets.AddDefaulted(Index - TagSets.Num() + 1);
+						}
+						if (!TagSets[Index].IsValid())
+						{
+							++NumValidTagSets;
 						}
 						TagSets[Index] = MakeShared<FMemoryTagSet>(static_cast<FMemoryTagSetId>(TagSet.Id), TagSet.Name);
 					}
@@ -480,6 +478,21 @@ void FMemorySharedState::UpdateTagSets()
 	else
 	{
 		TagSets.Reset();
+		NumSyncedTagSets = 0;
+		NumValidTagSets = 0;
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FMemorySharedState::EnumerateTagSets(TFunctionRef<void(const FMemoryTagSet& InTagSet)> Callback) const
+{
+	for (const TSharedPtr<FMemoryTagSet>& TagSet : TagSets)
+	{
+		if (TagSet.IsValid())
+		{
+			Callback(*TagSet);
+		}
 	}
 }
 
