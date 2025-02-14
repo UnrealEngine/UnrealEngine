@@ -7197,12 +7197,15 @@ int32 FHLSLMaterialTranslator::TextureSample(
 	const bool bVirtualTexture = bMeshPaint || TextureType == MCT_TextureVirtual;
 	if (bVirtualTexture)
 	{
-		if (Material->GetMaterialDomain() != MD_Surface && Material->GetMaterialDomain() != MD_DeferredDecal)
+		const EMaterialDomain Domain = Material->GetMaterialDomain();
+		switch (Domain)
 		{
-			if (GetDefault<URendererSettings>()->bEnableVirtualTexturePostProcessing == false)
-			{
-				return Errorf(TEXT("Sampling a virtual texture is currently only supported for surface and decal materials."));
-			}
+			case MD_Surface:
+			case MD_DeferredDecal:
+			case MD_PostProcess:
+				break;
+			default:
+				return Errorf(TEXT("Sampling a virtual texture is not supported for the %s material domain."), *MaterialDomainString(Domain));
 		}
 	}
 

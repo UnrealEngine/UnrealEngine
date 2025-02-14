@@ -1511,13 +1511,6 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			}
 		}
 
-		if (bUseVirtualTexturing)
-		{
-			RDG_EVENT_SCOPE_STAT(GraphBuilder, VirtualTextureUpdate, "VirtualTextureUpdate");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, VirtualTextureUpdate);
-			VirtualTextureFeedbackEnd(GraphBuilder);
-		}
-	
 		if (ViewFamily.bResolveScene)
 		{
 			if (bRenderToSceneColor && !bTonemapSubpassInline)
@@ -1560,6 +1553,13 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 
 	GEngine->GetPostRenderDelegateEx().Broadcast(GraphBuilder);
 	GetSceneExtensionsRenderers().PostRender(GraphBuilder);
+
+	if (bUseVirtualTexturing)
+	{
+		RDG_EVENT_SCOPE_STAT(GraphBuilder, VirtualTextureUpdate, "VirtualTextureUpdate");
+		RDG_GPU_STAT_SCOPE(GraphBuilder, VirtualTextureUpdate);
+		VirtualTextureFeedbackEnd(GraphBuilder);
+	}
 
 	if (bRendererOutputFinalSceneColor && bShouldRenderHZB && !bRequiresMultiPass)
 	{

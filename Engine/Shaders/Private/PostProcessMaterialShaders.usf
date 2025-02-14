@@ -6,6 +6,7 @@
 
 #include "Common.ush"
 #include "ScreenPass.ush"
+#include "VirtualTextureCommon.ush"
 
 #pragma message("UESHADERMETADATA_VERSION 02E0E449-2223-45B4-8CD0-93AB087FBEE3")
 
@@ -354,6 +355,10 @@ void MainPS(
 	Alpha = SceneTextureLookup(float2(0,0), PPI_PropagatedAlpha, false).r;
 #endif
 
+#if MATERIAL_VIRTUALTEXTURE_FEEDBACK
+	FinalizeVirtualTextureFeedback(Parameters.VirtualTextureFeedback, Parameters.SvPosition, View.VTFeedbackBuffer);
+#endif
+
 	OutColor = float4(EmissiveColor, Alpha );
 
 #if !MATERIALBLENDING_MODULATE && POST_PROCESS_MATERIAL_BEFORE_TONEMAP && !POST_PROCESS_DISABLE_PRE_EXPOSURE_SCALE
@@ -533,6 +538,10 @@ void MainPS(
   #endif
 
 #endif // SUBSTRATE_ENABLED
+
+#if MATERIAL_VIRTUALTEXTURE_FEEDBACK
+	FinalizeVirtualTextureFeedback(Parameters.VirtualTextureFeedback, Parameters.SvPosition, View.VTFeedbackBuffer);
+#endif
 
 	half4 FullSceneColor = half4(EmissiveColor, Alpha);
 	   

@@ -3337,14 +3337,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			}
 		}
 #endif
-		if (bUseVirtualTexturing)
-		{
-			RDG_EVENT_SCOPE_STAT(GraphBuilder, VirtualTextureUpdate, "VirtualTextureUpdate");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, VirtualTextureUpdate);
-
-			VirtualTextureFeedbackEnd(GraphBuilder);
-		}
-
 		RendererModule.RenderOverlayExtensions(GraphBuilder, Views, SceneTextures);
 
 		if (ViewFamily.EngineShowFlags.PhysicsField && Scene->PhysicsField)
@@ -3517,6 +3509,14 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 					}
 				}
 			}
+		}
+
+		if (bUseVirtualTexturing)
+		{
+			RDG_EVENT_SCOPE_STAT(GraphBuilder, VirtualTextureUpdate, "VirtualTextureUpdate");
+			RDG_GPU_STAT_SCOPE(GraphBuilder, VirtualTextureUpdate);
+
+			VirtualTextureFeedbackEnd(GraphBuilder);
 		}
 
 		// After AddPostProcessingPasses in case of Lumen Visualizations writing to feedback
