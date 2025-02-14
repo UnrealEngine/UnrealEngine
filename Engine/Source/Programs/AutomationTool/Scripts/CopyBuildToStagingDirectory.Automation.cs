@@ -5833,19 +5833,7 @@ namespace AutomationScripts
 					string Exe = Target;
 					if (Config != UnrealTargetConfiguration.Development)
 					{
-						string Separator = "-";
-						foreach (var ProjectTarget in Params.ProjectTargets)
-						{
-							if (Target == ProjectTarget.TargetName)
-							{
-								TargetRules ValidatedRules = ProjectTarget.Rules;
-								TargetRules.ValidateTarget(ValidatedRules, StagePlatform.Type);
-								Separator = ValidatedRules.DecoratedSeparator;
-								break;
-							}
-						}
-
-						Exe = Target + Separator + PlatformName + Separator + Config.ToString();
+						Exe = Target + "-" + PlatformName + "-" + Config.ToString();
 					}
 
 					// append the architecture part if needed

@@ -3138,17 +3138,6 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Validate the target rules for its current platform
-		/// <param name="target">Rules to validate</param>
-		/// <param name="platform">Explicit platform to use</param>
-		/// </summary>
-		public static void ValidateTarget(TargetRules target, UnrealTargetPlatform platform)
-		{
-			UEBuildPlatform BuildPlatform = UEBuildPlatform.GetBuildPlatform(platform);
-			BuildPlatform.ValidateTarget(target);
-		}
-
-		/// <summary>
 		/// Constructor.
 		/// </summary>
 		/// <param name="target">Information about the target being built</param>
