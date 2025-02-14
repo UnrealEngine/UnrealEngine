@@ -27,5 +27,9 @@ public:
 
 	virtual void Save(FArchive& Ar) override;
 	virtual void Load(FArchive& Ar) override;
+
+#if WITH_EDITOR
+	virtual const FSlateIcon& GetIconForUI() const override;
+#endif
 };
 

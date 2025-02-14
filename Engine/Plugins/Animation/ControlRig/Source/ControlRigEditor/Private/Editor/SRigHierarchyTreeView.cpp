@@ -1338,8 +1338,10 @@ TPair<const FSlateBrush*, FSlateColor> SRigHierarchyItem::GetBrushForElementType
 	}
 	else if(InKey.IsComponent())
 	{
-		// todo: offer virtuals on the components to customize their look.
-		Brush = PhysicsBrush; // for now
+		if(const FRigBaseComponent* Component = InHierarchy->FindComponent(InKey.GetComponent()))
+		{
+			Brush = Component->GetIconForUI().GetIcon();
+		}
 	}
 
 	return TPair<const FSlateBrush*, FSlateColor>(Brush, Color);

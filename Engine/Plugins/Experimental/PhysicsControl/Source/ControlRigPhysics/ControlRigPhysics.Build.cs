@@ -37,6 +37,9 @@ public class ControlRigPhysics : ModuleRules
 				{
 					"RigVMDeveloper",
 					"ControlRigDeveloper",
+					"Slate",
+					"SlateCore",
+					"EditorStyle",
 				}
 			);
 		}

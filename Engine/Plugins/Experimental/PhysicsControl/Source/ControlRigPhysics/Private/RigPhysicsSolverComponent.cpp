@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigPhysicsSolverComponent.h"
-
 #include "Rigs/RigHierarchy.h"
+#if WITH_EDITOR
+#include "ControlRigPhysicsEditorStyle.h"
+#endif
 
 //======================================================================================================================
 void FRigPhysicsSolverComponent::Save(FArchive& Ar)
@@ -19,3 +21,12 @@ void FRigPhysicsSolverComponent::Load(FArchive& Ar)
 	Ar << SolverSettings;
 	Ar << SimulationSpaceSettings;
 }
+
+//======================================================================================================================
+#if WITH_EDITOR
+const FSlateIcon& FRigPhysicsSolverComponent::GetIconForUI() const
+{
+	static const FSlateIcon SolverIcon = FSlateIcon(FControlRigPhysicsEditorStyle::Get().GetStyleSetName(), "ControlRigPhysics.Component.Solver");
+	return SolverIcon;
+}
+#endif

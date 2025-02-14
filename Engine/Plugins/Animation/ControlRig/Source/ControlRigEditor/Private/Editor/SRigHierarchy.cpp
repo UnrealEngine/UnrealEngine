@@ -906,6 +906,22 @@ void SRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigH
 			}
 			break;
 		}
+		case ERigHierarchyNotification::ComponentContentChanged:
+		{
+			if(InComponent)
+			{
+				for (int32 RootIndex = 0; RootIndex < TreeView->RootElements.Num(); ++RootIndex)
+				{
+					TSharedPtr<FRigTreeElement> TreeElement = TreeView->FindElement(InComponent->GetKey(), TreeView->RootElements[RootIndex]);
+					if (TreeElement.IsValid())
+					{
+						const FRigTreeDisplaySettings& Settings = TreeView->GetRigTreeDelegates().GetDisplaySettings();
+						TreeElement->RefreshDisplaySettings(InHierarchy, Settings);
+					}
+				}
+			}
+			break;
+		}
 		default:
 		{
 			break;

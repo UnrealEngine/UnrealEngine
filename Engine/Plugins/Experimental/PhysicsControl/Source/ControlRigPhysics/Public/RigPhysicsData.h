@@ -195,6 +195,7 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsCollision
 	TArray<FRigPhysicsCollisionCapsule> Capsules;
 
 	bool IsEmpty() const { return Boxes.IsEmpty() && Spheres.IsEmpty() && Capsules.IsEmpty(); }
+	int32 NumShapes() const { return Boxes.Num() + Capsules.Num() + Spheres.Num(); }
 };
 
 /**
