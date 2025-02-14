@@ -2211,6 +2211,11 @@ TArray<TTuple<FString, FString, FText>> UEdGraphSchema_Niagara::GetDataInterface
 					continue;
 				}
 
+				if (!FunctionSignature.bSupportsGPU && !FunctionSignature.bSupportsCPU)
+				{
+					continue;
+				}
+
 				FString Prototype = FNiagaraHlslTranslator::GenerateFunctionHlslPrototype(DataInterfaceName, FunctionSignature);
 				if ( Prototype.Len() > 0 )
 				{
