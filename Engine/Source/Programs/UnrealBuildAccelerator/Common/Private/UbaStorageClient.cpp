@@ -568,7 +568,8 @@ namespace uba
 			}
 			else
 			{
-				UBA_ASSERT(isCompressed); // Not implemented. Receiving non compressed and want to store it compressed.
+				if (!isCompressed)
+					return m_logger.Error(TC("Code path not implemented. Receiving non compressed cas %s and want to store it compressed (%s)"), casFile.data, hint);
 
 				bool sendSegmentMessage = responseSize == 0;
 				u64 leftUncompressed = actualSize;

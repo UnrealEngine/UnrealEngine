@@ -43,10 +43,21 @@ namespace uba
 		u16 PopId();
 		void PushId(u16 id);
 		bool HandleMessage(const ConnectionInfo& connectionInfo, const WorkContext& workContext, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer);
+		bool HandleConnect(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer);
 
-		struct MessageInFlight;
-		void HandleReceivedData(MessageInFlight& mif);
+		struct BeginMessage;
+		bool HandleFetchBegin(const ConnectionInfo& connectionInfo, const WorkContext& workContext, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer);
+		void HandleFetchBeginReceived(BeginMessage& m, bool error);
 
+		struct SegmentMessage;
+		bool HandleFetchSegment(const ConnectionInfo& connectionInfo, const WorkContext& workContext, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer);
+		void HandleFetchSegmentReceived(SegmentMessage& mif);
+
+		bool HandleDefault(MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer);
+
+		struct FileEntry;
+		bool GetFileFromLocalStorage(u32 clientId, const CasKey& casKey, FileEntry& file, ScopedWriteLock& fileLock);
+		bool SendFetchBeginResponse(u32 clientId, FileEntry& file, BinaryWriter& writer, bool writeData = true);
 		bool UpdateFetch(u32 clientId, u16 fetchId, u64 segmentSize);
 		bool SendEnd(const CasKey& key);
 
@@ -77,7 +88,8 @@ namespace uba
 			bool sendEnd = false;
 			bool error = false;
 			bool available = false;
-			Vector<MessageInFlight*> messagesInFlight;
+			BeginMessage* beginMessage = nullptr;
+			Vector<SegmentMessage*> segmentMessages;
 		};
 
 		ReaderWriterLock m_filesLock;
