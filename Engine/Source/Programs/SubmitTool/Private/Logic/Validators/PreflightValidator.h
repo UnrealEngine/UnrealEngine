@@ -28,5 +28,6 @@ protected:
 
 	virtual void ValidationFinished(bool bSuccess) override;
 	FDelegateHandle PreflightUpdateHandler;
+	FDelegateHandle HordeConnectionFailedHandler;
 	FDelegateHandle TagUpdateHandler;
 };

@@ -263,6 +263,8 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 					{
 						UE_LOG(LogSubmitTool, Warning, TEXT("Unable to connect to horde. Connection error, no response."));
 					}
+
+					OnHordeConnectionFailed.Broadcast();
 					return;
 				}
 

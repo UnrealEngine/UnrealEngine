@@ -68,6 +68,7 @@ public:
 	bool SelectPreflightTemplate(FPreflightTemplateDefinition& OutTemplate) const;
 
 	FOnPreflightDataUpdated OnPreflightDataUpdated;
+	FSimpleMulticastDelegate OnHordeConnectionFailed;
 
 private:
 	void QueueFetch(bool bRequeue, float InSeconds);

@@ -44,6 +44,12 @@ bool FPreflightValidator::Validate(const FString& InCLDescription, const TArray<
 		PreflightUpdateHandler = PreflightService->OnPreflightDataUpdated.AddRaw(this, &FPreflightValidator::ValidatePreflights);
 	}
 
+	// If horde connections fails in a way that cannot be recovered, fail the validator
+	if (!HordeConnectionFailedHandler.IsValid())
+	{
+		HordeConnectionFailedHandler = PreflightService->OnHordeConnectionFailed.AddLambda([this](){ ValidationFinished(false); });
+	}
+
 	if(!TagUpdateHandler.IsValid())
 	{
 		TagUpdateHandler = PreflightTag->OnTagUpdated.AddLambda([this, PreflightService](const FTag&){ ValidatePreflights(PreflightService->GetPreflightData(), PreflightService->GetUnlinkedPreflights()); });
@@ -233,10 +239,16 @@ void FPreflightValidator::Skip()
 
 void FPreflightValidator::RemoveCallbacks()
 {
-	if(PreflightUpdateHandler.IsValid())
+	if (PreflightUpdateHandler.IsValid())
 	{
 		ServiceProvider.Pin()->GetService<FPreflightService>()->OnPreflightDataUpdated.Remove(PreflightUpdateHandler);
 		PreflightUpdateHandler.Reset();
+	}
+
+	if (HordeConnectionFailedHandler.IsValid())
+	{
+		ServiceProvider.Pin()->GetService<FPreflightService>()->OnHordeConnectionFailed.Remove(HordeConnectionFailedHandler);
+		HordeConnectionFailedHandler.Reset();
 	}
 
 	if(TagUpdateHandler.IsValid())
