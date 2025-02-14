@@ -128,6 +128,7 @@ namespace Nanite
 
 		// Geometries to be built this frame
 		TArray<uint32> ScheduledBuilds;
+		int32 ScheduledBuildsNumPrimitives = 0;
 
 		// Geometries pending BLAS build due to r.RayTracing.Nanite.MaxBlasBuildsPerFrame throttling
 		TArray<FPendingBuild> PendingBuilds;

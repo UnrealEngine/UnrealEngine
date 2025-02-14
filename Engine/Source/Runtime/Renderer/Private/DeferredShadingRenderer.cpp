@@ -1770,9 +1770,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		if (IsRayTracingEnabled(ViewFamily.GetShaderPlatform()) && GRHISupportsRayTracingShaders)
 		{
-			// Nanite raytracing manager update must run before GPUScene update since it can modify primitive data
-			Nanite::GRayTracingManager.Update();
-
 			if (!ViewFamily.EngineShowFlags.PathTracing)
 			{
 				// get the default lighting miss shader (to implicitly fill in the MissShader library before the RT pipeline is created)

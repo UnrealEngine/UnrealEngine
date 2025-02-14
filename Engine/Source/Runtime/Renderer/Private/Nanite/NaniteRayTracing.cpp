@@ -611,15 +611,15 @@ namespace Nanite
 			Swap(PendingRemoves, StillPendingRemoves);
 		}
 
-		int32 NumPrimitivesScheduled = 0;
+		const uint32 PrevScheduledBuildsNumPrimitives = ScheduledBuildsNumPrimitives;
 
 		// scheduling pending builds
 		{
-			checkf(ScheduledBuilds.IsEmpty(), TEXT("Scheduled builds were not dispatched last frame."));
-
+			const uint32 PrevNumScheduled = ScheduledBuilds.Num();
+			
 			for (const FPendingBuild& PendingBuild : PendingBuilds)
 			{
-				if (NumPrimitivesScheduled >= GNaniteRayTracingMaxBuiltPrimitivesPerFrame)
+				if (ScheduledBuildsNumPrimitives >= GNaniteRayTracingMaxBuiltPrimitivesPerFrame)
 				{
 					break;
 				}
@@ -629,7 +629,7 @@ namespace Nanite
 
 				const FRayTracingGeometryInitializer& Initializer = Data.RayTracingGeometryRHI->GetInitializer();
 
-				NumPrimitivesScheduled += Initializer.TotalPrimitiveCount;
+				ScheduledBuildsNumPrimitives += Initializer.TotalPrimitiveCount;
 
 				if (Data.AuxiliaryDataOffset != INDEX_NONE)
 				{
@@ -656,9 +656,9 @@ namespace Nanite
 
 			// not using RemoveAtSwap to avoid starving requests in the middle
 			// not expecting significant number of elements remaining anyway
-			PendingBuilds.RemoveAt(0, ScheduledBuilds.Num());
+			PendingBuilds.RemoveAt(0, ScheduledBuilds.Num() - PrevNumScheduled);
 
-			DEC_DWORD_STAT_BY(STAT_NaniteRayTracingPendingBuilds, ScheduledBuilds.Num());
+			DEC_DWORD_STAT_BY(STAT_NaniteRayTracingPendingBuilds, ScheduledBuilds.Num() - PrevNumScheduled);
 		}
 
 		while (ReadbackBuffersNumPending > 0)
@@ -732,9 +732,9 @@ namespace Nanite
 
 					FRayTracingGeometryRHIRef RayTracingGeometryRHI = RHICreateRayTracingGeometry(Initializer);
 
-					if (NumPrimitivesScheduled < GNaniteRayTracingMaxBuiltPrimitivesPerFrame)
+					if (ScheduledBuildsNumPrimitives < GNaniteRayTracingMaxBuiltPrimitivesPerFrame)
 					{
-						NumPrimitivesScheduled += RayTracingGeometryRHI->GetInitializer().TotalPrimitiveCount;
+						ScheduledBuildsNumPrimitives += RayTracingGeometryRHI->GetInitializer().TotalPrimitiveCount;
 
 						Data.RayTracingGeometryRHI = MoveTemp(RayTracingGeometryRHI);
 
@@ -781,7 +781,7 @@ namespace Nanite
 			}
 		}
 
-		INC_DWORD_STAT_BY(STAT_NaniteRayTracingScheduledBuildsNumPrimitives, NumPrimitivesScheduled);
+		INC_DWORD_STAT_BY(STAT_NaniteRayTracingScheduledBuildsNumPrimitives, ScheduledBuildsNumPrimitives - PrevScheduledBuildsNumPrimitives);
 	}
 
 	bool FRayTracingManager::ProcessBuildRequests(FRDGBuilder& GraphBuilder)
@@ -853,6 +853,7 @@ namespace Nanite
 		INC_DWORD_STAT_BY(STAT_NaniteRayTracingScheduledBuilds, ScheduledBuilds.Num());
 
 		ScheduledBuilds.Empty();
+		ScheduledBuildsNumPrimitives = 0;
 
 		bool bAnyBlasRebuilt = false;
 
