@@ -748,7 +748,7 @@ void FBodyInstanceCustomization::OnObjectTypeChanged( TSharedPtr<FString> NewSel
 				NewEnumVal = ObjectTypeValues[Iter.GetIndex()];
 			}
 		}
-		ensure(ObjectTypeHandle->SetValue(NewEnumVal) == FPropertyAccess::Result::Success);
+		ensure(ObjectTypeHandle->SetValue((uint8)NewEnumVal) == FPropertyAccess::Result::Success);
 	}
 }
 
