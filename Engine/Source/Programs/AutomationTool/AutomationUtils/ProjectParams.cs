@@ -449,6 +449,7 @@ namespace AutomationTool
 			this.ProjectDescriptor = InParams.ProjectDescriptor;
 			this.Upload = InParams.Upload;
 			this.XcodeBuildOptions = InParams.XcodeBuildOptions;
+			this.bMakeMacNative = InParams.bMakeMacNative;
 		}
 
 		/// <summary>
@@ -622,7 +623,8 @@ namespace AutomationTool
 			ParamList<string> InMapsToRebuildHLOD = null,
 			ParamList<string> TitleID = null,
 			string Upload = null,
-			string XcodeBuildOptions = null
+			string XcodeBuildOptions = null,
+			bool bMakeMacNative = false
 			)
 		{
 			//
@@ -1070,6 +1072,7 @@ namespace AutomationTool
 			}
 
 			this.XcodeBuildOptions = ParseParamValueIfNotSpecified(Command, XcodeBuildOptions, "xcodebuildoptions", null);
+			this.bMakeMacNative = GetParamValueIfNotSpecified(Command, null, this.bMakeMacNative, "macnative");
 
 			if (ClientConfigsToBuild == null)
 			{
@@ -2408,6 +2411,9 @@ namespace AutomationTool
 
 		[Help("XcodeBuildOptions", "Extra options to pass to xcodebuild")]
 		public string XcodeBuildOptions { get; set; }
+
+		[Help("macnative", "Generate a \"Designed for iPad\" .app that can be run natively on a silicon Mac")]
+		public bool bMakeMacNative { get; set; }
 
 		private List<SingleTargetProperties> DetectedTargets;
 		private Dictionary<UnrealTargetPlatform, ConfigHierarchy> LoadedEngineConfigs;

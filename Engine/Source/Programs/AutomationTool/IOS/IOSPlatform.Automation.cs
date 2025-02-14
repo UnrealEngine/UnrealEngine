@@ -1045,13 +1045,8 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 
 				// now generate the ipa
 				PackageIPA(Params, ProjectGameExeFilename, SC);
-
-				// generate a .app that can be run directly on an Apple Silicon Mac (the Mac needs to be in the mobileprovision, just like an IOS device)
-				// @todo IOSOnMac
-				// CreateIOSOnMacApp(ProjectGameExeFilename, Params, SC);
 			}
 		}
-
 
 		PrintRunTime();
 	}
@@ -1313,26 +1308,6 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 			Zip.Save(IPAName);
 		}
 	}
-
-	// Generate a .app that can be run directly on an Apple Silicon Mac (the Mac needs to be in the mobileprovision, just like an IOS device)
-	private void CreateIOSOnMacApp(string ProjectGameExeFilename, ProjectParams Params, DeploymentContext SC)
-	{
-		// make a version that can run on the Mac directly
-		string ExeName = Params.IsCodeBasedProject ? SC.StageExecutables[0] : Path.GetFileNameWithoutExtension(ProjectGameExeFilename);
-		string GameName = ExeName.Split("-".ToCharArray())[0];
-		string SourceApp = Path.Combine(Path.GetDirectoryName(ProjectGameExeFilename), "Payload", $"{GameName}.app");
-		string DestOuterApp = Path.Combine(Path.GetDirectoryName(ProjectGameExeFilename), "IOSOnMac", $"{GameName}.app");
-		string DestSymlink = Path.Combine(DestOuterApp, "WrappedBundle");
-		string DestInnerApp = Path.Combine(DestOuterApp, "Wrapper", $"{GameName}.app");
-
-		Logger.LogInformation("Creating IOSOnMac app {DestOuterApp}", DestOuterApp);
-
-		DeleteDirectory_NoExceptions(DestOuterApp);
-		CopyDirectory_NoExceptions(SourceApp, DestInnerApp);
-		// the link uses path relative to the symlink itself
-		File.CreateSymbolicLink(DestSymlink, $"Wrapper/{GameName}.app");
-	}
-
 
 	public override void GetFilesToDeployOrStage(ProjectParams Params, DeploymentContext SC)
 	{
