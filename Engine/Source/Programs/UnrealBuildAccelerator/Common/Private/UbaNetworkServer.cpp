@@ -64,7 +64,7 @@ namespace uba
 		void Stop(NetworkServer& server)
 		{
 			m_loop = false;
-			SCOPED_WRITE_LOCK(server.m_availableWorkersLock, lock);
+			SCOPED_FUTEX(server.m_availableWorkersLock, lock);
 			while (m_inUse)
 			{
 				m_context->workAvailable.Set();
@@ -212,7 +212,7 @@ namespace uba
 			}
 			else
 			{
-				SCOPED_WRITE_LOCK(conn.m_server.m_cryptoKeysLock, lock);
+				SCOPED_FUTEX(conn.m_server.m_cryptoKeysLock, lock);
 				auto& keys = conn.m_server.m_cryptoKeys;
 				u64 time = GetTime();
 				for (auto it=keys.begin(); it!=keys.end();)
@@ -284,7 +284,7 @@ namespace uba
 			if (!conn.SendInitialResponse(0))
 				return false;
 
-			SCOPED_WRITE_LOCK(conn.m_shutdownLock, shutdownLock);
+			SCOPED_FUTEX(conn.m_shutdownLock, shutdownLock);
 
 			SCOPED_WRITE_LOCK(server.m_clientsLock, clientsLock);
 			u32 clientId = 0;
@@ -378,7 +378,7 @@ namespace uba
 
 		bool SetShouldDisconnect()
 		{
-			SCOPED_WRITE_LOCK(m_shutdownLock, lock);
+			SCOPED_FUTEX(m_shutdownLock, lock);
 			bool isConnected = !m_shouldDisconnect;
 			m_shouldDisconnect = true;
 			return isConnected;
@@ -392,7 +392,7 @@ namespace uba
 
 		void TestDisconnect()
 		{
-			SCOPED_WRITE_LOCK(m_shutdownLock, lock);
+			SCOPED_FUTEX(m_shutdownLock, lock);
 			if (!m_shouldDisconnect)
 				return;
 			if (m_disconnected)
@@ -412,7 +412,7 @@ namespace uba
 
 		NetworkServer& m_server;
 		NetworkBackend& m_backend;
-		ReaderWriterLock m_shutdownLock;
+		Futex m_shutdownLock;
 		Client* m_client = nullptr;
 		sockaddr m_remoteSockAddr;
 		CryptoKey m_cryptoKey;
@@ -459,7 +459,7 @@ namespace uba
 	bool ConnectionInfo::ShouldDisconnect() const
 	{
 		auto& conn = *(NetworkServer::Connection*)internalData;
-		SCOPED_WRITE_LOCK(conn.m_shutdownLock, lock);
+		SCOPED_FUTEX(conn.m_shutdownLock, lock);
 		return conn.m_shouldDisconnect;
 	}
 
@@ -575,7 +575,7 @@ namespace uba
 			while (true)
 			{
 				AdditionalWork work;
-				SCOPED_WRITE_LOCK(server.m_additionalWorkLock, lock);
+				SCOPED_FUTEX(server.m_additionalWorkLock, lock);
 				if (server.m_additionalWork.empty())
 					break;
 				work = std::move(server.m_additionalWork.front());
@@ -590,8 +590,8 @@ namespace uba
 			// is present before making ourself available to avoid
 			// a race where AddWork would not see this thread in the
 			// available list after adding some work.
-			SCOPED_WRITE_LOCK(server.m_availableWorkersLock, lock1);
-			SCOPED_READ_LOCK(server.m_additionalWorkLock, lock2);
+			SCOPED_FUTEX(server.m_availableWorkersLock, lock1);
+			SCOPED_FUTEX_READ(server.m_additionalWorkLock, lock2);
 			// Verify there is not additional work while we hold both lock
 			// and only add ourself as available if no additional work is present.
 			if (!server.m_additionalWork.empty())
@@ -669,12 +669,12 @@ namespace uba
 	void NetworkServer::DisconnectClients()
 	{
 		{
-			SCOPED_WRITE_LOCK(m_availableWorkersLock, lock);
+			SCOPED_FUTEX(m_availableWorkersLock, lock);
 			m_workersEnabled = false;
 			m_workerAvailable.Set();
 		}
 		{
-			SCOPED_WRITE_LOCK(m_addConnectionsLock, lock);
+			SCOPED_FUTEX(m_addConnectionsLock, lock);
 			m_addConnections.clear();
 		}
 
@@ -711,7 +711,7 @@ namespace uba
 		CryptoKey key = Crypto::CreateKey(m_logger, cryptoKey128);
 		if (key == InvalidCryptoKey)
 			return false;
-		SCOPED_WRITE_LOCK(m_cryptoKeysLock, lock);
+		SCOPED_FUTEX(m_cryptoKeysLock, lock);
 		m_cryptoKeys.push_back(CryptoEntry{key, expirationTime});
 		return true;
 	}
@@ -723,7 +723,7 @@ namespace uba
 
 	bool NetworkServer::AddClient(NetworkBackend& backend, const tchar* ip, u16 port, const u8* cryptoKey128)
 	{
-		SCOPED_WRITE_LOCK(m_addConnectionsLock, lock);
+		SCOPED_FUTEX(m_addConnectionsLock, lock);
 		if (!m_workersEnabled)
 			return false;
 
@@ -840,7 +840,7 @@ namespace uba
 
 	void NetworkServer::AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color, bool highPriority)
 	{
-		SCOPED_WRITE_LOCK(m_additionalWorkLock, lock);
+		SCOPED_FUTEX(m_additionalWorkLock, lock);
 		for (u32 i = 0; i != count; ++i)
 		{
 			if (highPriority)
@@ -858,7 +858,7 @@ namespace uba
 		}
 		lock.Leave();
 
-		SCOPED_WRITE_LOCK(m_availableWorkersLock, lock2);
+		SCOPED_FUTEX(m_availableWorkersLock, lock2);
 		if (!m_workersEnabled)
 			return;
 		while (count--)
@@ -941,12 +941,12 @@ namespace uba
 
 	bool NetworkServer::DoAdditionalWork()
 	{
-		SCOPED_WRITE_LOCK(m_additionalWorkLock, lock);
+		SCOPED_FUTEX(m_additionalWorkLock, lock);
 		if (m_additionalWork.empty())
 		{
 			lock.Leave();
 
-			SCOPED_WRITE_LOCK(m_availableWorkersLock, lock2);
+			SCOPED_FUTEX(m_availableWorkersLock, lock2);
 			if (m_createdWorkerCount != m_maxWorkerCount)
 				return false;
 			lock2.Leave();
@@ -1060,7 +1060,7 @@ namespace uba
 	{
 		while (true)
 		{
-			SCOPED_WRITE_LOCK(m_availableWorkersLock, lock);
+			SCOPED_FUTEX(m_availableWorkersLock, lock);
 			if (!m_workersEnabled)
 				return nullptr;
 			if (auto worker = PopWorkerNoLock())
@@ -1101,7 +1101,7 @@ namespace uba
 
 	void NetworkServer::PushWorker(Worker* worker)
 	{
-		SCOPED_WRITE_LOCK(m_availableWorkersLock, lock);
+		SCOPED_FUTEX(m_availableWorkersLock, lock);
 		PushWorkerNoLock(worker);
 	}
 
@@ -1127,7 +1127,7 @@ namespace uba
 
 	void NetworkServer::FlushWorkers()
 	{
-		SCOPED_WRITE_LOCK(m_availableWorkersLock, lock);
+		SCOPED_FUTEX(m_availableWorkersLock, lock);
 		while (auto worker = m_firstActiveWorker)
 		{
 			lock.Leave();
@@ -1207,7 +1207,7 @@ namespace uba
 				u32 toAdd = connectionCount - c.connectionCount;
 
 				auto connPtr = (NetworkServer::Connection*)connectionInfo.internalData;
-				SCOPED_WRITE_LOCK(m_addConnectionsLock, lock2);
+				SCOPED_FUTEX(m_addConnectionsLock, lock2);
 				for (u32 i = 0; i != toAdd; ++i)
 				{
 					m_addConnections.emplace_back([this, connPtr]()

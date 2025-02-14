@@ -867,10 +867,10 @@ namespace uba
 		TString key(dir, dir + dirLen);
 		dir = key.c_str();
 
-		SCOPED_WRITE_LOCK(m_createdDirsLock, lock);
+		SCOPED_FUTEX(m_createdDirsLock, lock);
 		CreatedDir& cd = m_createdDirs.try_emplace(key).first->second;
 		lock.Leave();
-		SCOPED_WRITE_LOCK(cd.lock, dirLock);
+		SCOPED_FUTEX(cd.lock, dirLock);
 		if (cd.handled)
 			return true;
 		cd.handled = true;
@@ -898,7 +898,7 @@ namespace uba
 
 	void DirectoryCache::Clear()
 	{
-		SCOPED_WRITE_LOCK(m_createdDirsLock, lock);
+		SCOPED_FUTEX(m_createdDirsLock, lock);
 		m_createdDirs.clear();
 	}
 

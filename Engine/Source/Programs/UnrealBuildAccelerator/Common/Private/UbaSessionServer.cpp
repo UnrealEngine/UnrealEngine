@@ -63,7 +63,7 @@ namespace uba
 
 		void CallProcessExit(ProcessHandle& h)
 		{
-			SCOPED_WRITE_LOCK(m_exitedLock, lock);
+			SCOPED_FUTEX(m_exitedLock, lock);
 			if (!m_startInfo.exitedFunc)
 				return;
 			auto exitedFunc = m_startInfo.exitedFunc;
@@ -75,7 +75,7 @@ namespace uba
 
 		SessionServer* m_server;
 		ProcessStartInfoHolder m_startInfo;
-		ReaderWriterLock m_exitedLock;
+		Futex m_exitedLock;
 		u32 m_processId;
 		u32 m_exitCode = ~0u;
 		u64 m_processorTime = 0;
@@ -443,7 +443,7 @@ namespace uba
 		FixFileName(fileName, fileName_, workingDir.data);
 		StringKey fileNameKey = ToStringKey(fileName);
 		
-		SCOPED_WRITE_LOCK(m_customCasKeysLock, lock);
+		SCOPED_FUTEX(m_customCasKeysLock, lock);
 		auto insres = m_customCasKeys.try_emplace(fileNameKey);
 		CustomCasKey& customKey = insres.first->second;
 		customKey.casKey = CasKeyZero;
@@ -529,7 +529,7 @@ namespace uba
 		{
 			Vector<ProcessHandle> processes;
 			{
-				SCOPED_WRITE_LOCK(m_processesLock, lock);
+				SCOPED_FUTEX(m_processesLock, lock);
 				isEmpty = m_processes.empty();
 				processes.reserve(m_processes.size());
 				for (auto& pair : m_processes)
@@ -705,7 +705,7 @@ namespace uba
 
 		bool binAsVersion = clientAgentKey != CasKeyZero;
 		{
-			SCOPED_WRITE_LOCK(m_binKeysLock, lock);
+			SCOPED_FUTEX(m_binKeysLock, lock);
 
 			detoursBinaryKey[0] = m_detoursBinaryKey[0];
 			detoursBinaryKey[1] = m_detoursBinaryKey[1];
@@ -828,12 +828,12 @@ namespace uba
 		lookupStr.MakeLower();
 		StringKey lookupKey = ToStringKeyNoCheck(lookupStr.data, lookupStr.count);
 
-		SCOPED_WRITE_LOCK(m_applicationDataLock, lock);
+		SCOPED_FUTEX(m_applicationDataLock, lock);
 		auto insres = m_applicationData.try_emplace(lookupKey);
 		ApplicationData& data = insres.first->second;
 		lock.Leave();
 
-		SCOPED_WRITE_LOCK(data.lock, lock2);
+		SCOPED_FUTEX(data.lock, lock2);
 		if (!data.bytes.empty())
 		{
 			writer.WriteBytes(data.bytes.data(), data.bytes.size());
@@ -908,12 +908,12 @@ namespace uba
 		reader.ReadString(applicationName);
 		StringKey applicationKey = ToStringKeyLower(applicationName);
 
-		SCOPED_WRITE_LOCK(m_applicationDataLock, lock);
+		SCOPED_FUTEX(m_applicationDataLock, lock);
 		auto insres = m_applicationData.try_emplace(applicationKey);
 		ApplicationData& data = insres.first->second;
 		lock.Leave();
 				
-		SCOPED_WRITE_LOCK(data.lock, lock2);
+		SCOPED_FUTEX(data.lock, lock2);
 		if (!data.bytes.empty())
 		{
 			writer.WriteBytes(data.bytes.data(), data.bytes.size());
@@ -1110,7 +1110,7 @@ namespace uba
 			RegisterCreateFileForWrite(StringKeyZero, destination, shouldWriteToDisk, 0, 0, invalidateStorage);
 
 
-			SCOPED_READ_LOCK(m_processesLock, lock);
+			SCOPED_FUTEX_READ(m_processesLock, lock);
 			auto findIt = m_processes.find(processId);
 			if (findIt != m_processes.end())
 			{
@@ -1254,7 +1254,7 @@ namespace uba
 
 		float weightLeft = availableWeight;
 		u32 addCount = 0;
-		SCOPED_WRITE_LOCK(m_fillUpOneAtTheTimeLock, fillLock); // This is a lock to group files better (all clients connect at the same time);
+		SCOPED_FUTEX(m_fillUpOneAtTheTimeLock, fillLock); // This is a lock to group files better (all clients connect at the same time);
 		while (weightLeft > 0)
 		{
 			RemoteProcess* process = DequeueProcess(session, sessionId, connectionInfo.GetId());
@@ -1535,7 +1535,7 @@ namespace uba
 		u32 remotePos = reader.ReadU32();
 		u32 localPos;
 		{
-			SCOPED_READ_LOCK(m_trace.m_memoryLock, l);
+			SCOPED_FUTEX_READ(m_trace.m_memoryLock, l);
 			localPos = u32(m_trace.m_memoryPos);
 		}
 
@@ -1595,7 +1595,7 @@ namespace uba
 			return m_logger.Error(TC("Failed to find process for id %u when receiving GetNextProcess message"), processId);
 
 		auto& remoteProcess = *(RemoteProcess*)h.m_process;
-		SCOPED_WRITE_LOCK(remoteProcess.m_exitedLock, exitedLock);
+		SCOPED_FUTEX(remoteProcess.m_exitedLock, exitedLock);
 		NextProcessInfo nextProcess;
 		bool newProcess;
 		remoteProcess.m_exitCode = prevExitCode;
@@ -1624,7 +1624,7 @@ namespace uba
 		if (!h.IsValid())
 			return m_logger.Error(TC("Failed to find process for id %u when receiving custom message"), processId);
 		auto& remoteProcess = *(RemoteProcess*)h.m_process;
-		SCOPED_WRITE_LOCK(remoteProcess.m_exitedLock, exitedLock);
+		SCOPED_FUTEX(remoteProcess.m_exitedLock, exitedLock);
 		CustomMessage(remoteProcess, reader, writer);
 		return true;
 	}
@@ -1740,7 +1740,7 @@ namespace uba
 
 		bool deferCreation = true;
 		{
-			SCOPED_WRITE_LOCK(m_customCasKeysLock, lock);
+			SCOPED_FUTEX(m_customCasKeysLock, lock);
 			auto findIt = m_customCasKeys.find(fileNameKey);
 			if (findIt != m_customCasKeys.end())
 			{
@@ -1766,7 +1766,7 @@ namespace uba
 	{
 		auto& dirTable = m_directoryTable;
 
-		SCOPED_WRITE_LOCK(session.dirTablePosLock, lock2);
+		SCOPED_FUTEX(session.dirTablePosLock, lock2);
 
 		//m_logger.Info(TC("WritePos: %llu"), session.dirTablePos);
 		writer.WriteU32(session.dirTablePos); // We can figure out on the other side if everything was written based on if the message is full or not.
@@ -1833,7 +1833,7 @@ namespace uba
 			bool allGood = false;
 			while (memAvail >= m_memRequiredToSpawn)
 			{
-				SCOPED_WRITE_LOCK(m_waitingProcessesLock, lock);
+				SCOPED_FUTEX(m_waitingProcessesLock, lock);
 				WaitingProcess* wp = m_oldestWaitingProcess;
 				if (!wp)
 				{
@@ -1855,7 +1855,7 @@ namespace uba
 			{
 				lastMessageTime = time;
 				u32 delayCount = 0;
-				SCOPED_WRITE_LOCK(m_waitingProcessesLock, lock);
+				SCOPED_FUTEX(m_waitingProcessesLock, lock);
 				for (auto it = m_oldestWaitingProcess; it; it = it->next)
 					++delayCount;
 				lock.Leave();
@@ -1896,7 +1896,7 @@ namespace uba
 			{
 				u64 newestTime = 0;
 				ProcessImpl* newestProcess = nullptr;
-				SCOPED_WRITE_LOCK(m_processesLock, lock);
+				SCOPED_FUTEX(m_processesLock, lock);
 				for (auto& kv : m_processes)
 				{
 					ProcessHandle& h = kv.second;
@@ -1919,7 +1919,7 @@ namespace uba
 			}
 		}
 
-		SCOPED_WRITE_LOCK(m_waitingProcessesLock, lock);
+		SCOPED_FUTEX(m_waitingProcessesLock, lock);
 		for (auto it = m_oldestWaitingProcess; it; it = it->next)
 			it->event.Set();
 		m_oldestWaitingProcess = nullptr;
@@ -2002,7 +2002,7 @@ namespace uba
 			m_logger.Warning(TC("Cancelling remote active processes has not been tested. Notify devs"));
 
 			{
-				SCOPED_WRITE_LOCK(m_processesLock, lock);
+				SCOPED_FUTEX(m_processesLock, lock);
 				m_processes.erase(process->m_processId);
 			}
 		}
@@ -2013,7 +2013,7 @@ namespace uba
 
 	ProcessHandle SessionServer::ProcessRemoved(u32 processId)
 	{
-		SCOPED_WRITE_LOCK(m_processesLock, lock);
+		SCOPED_FUTEX(m_processesLock, lock);
 		auto findIt = m_processes.find(processId);
 		if (findIt == m_processes.end())
 			return {};
@@ -2024,7 +2024,7 @@ namespace uba
 
 	ProcessHandle SessionServer::GetProcess(u32 processId)
 	{
-		SCOPED_READ_LOCK(m_processesLock, lock);
+		SCOPED_FUTEX_READ(m_processesLock, lock);
 		auto findIt = m_processes.find(processId);
 		if (findIt == m_processes.end())
 			return {};
@@ -2034,7 +2034,7 @@ namespace uba
 	TString SessionServer::GetProcessDescription(u32 processId)
 	{
 		StringBuffer<512> str;
-		SCOPED_READ_LOCK(m_processesLock, lock);
+		SCOPED_FUTEX_READ(m_processesLock, lock);
 		auto findIt = m_processes.find(processId);
 		if (findIt == m_processes.end())
 			return str.Appendf(TC("<Process with id %u not found>"), processId).data;
@@ -2057,7 +2057,7 @@ namespace uba
 		WaitingProcess wp;
 		wp.event.Create(true);
 
-		SCOPED_WRITE_LOCK(m_waitingProcessesLock, lock);
+		SCOPED_FUTEX(m_waitingProcessesLock, lock);
 		if (m_memoryThreadEvent.IsSet(0))
 			return false;
 

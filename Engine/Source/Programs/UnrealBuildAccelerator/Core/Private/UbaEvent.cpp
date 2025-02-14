@@ -290,7 +290,7 @@ namespace uba
 			bool manualReset;
 		};
 	};
-	ReaderWriterLock g_firstEventLock[2];
+	Futex g_firstEventLock[2];
 	EventImpl* g_firstEvent[2];
 #endif
 
@@ -325,7 +325,7 @@ namespace uba
 	{
 		#if PLATFORM_WINDOWS
 		EventImpl* impl = nullptr;
-		SCOPED_WRITE_LOCK(g_firstEventLock[manualReset], lock);
+		SCOPED_FUTEX(g_firstEventLock[manualReset], lock);
 		auto*& first = g_firstEvent[manualReset];
 		if (first)
 		{
@@ -360,7 +360,7 @@ namespace uba
 			m_ev = nullptr;
 			bool manualReset = impl->manualReset;
 			auto*& first = g_firstEvent[manualReset];
-			SCOPED_WRITE_LOCK(g_firstEventLock[manualReset], l);
+			SCOPED_FUTEX(g_firstEventLock[manualReset], l);
 			impl->next = first;
 			first = impl;
 		}

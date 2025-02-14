@@ -30,14 +30,14 @@ namespace uba
 
 	u32 CompactPathTable::Add(const tchar* str, u64 strLen)
 	{
-		SCOPED_WRITE_LOCK(m_lock, lock);
+		SCOPED_FUTEX(m_lock, lock);
 		u32 res = AddNoLock(str, strLen);
 		return res;
 	}
 
 	u32 CompactPathTable::Add(const tchar* str, u64 strLen, u32& outRequiredPathTableSize)
 	{
-		SCOPED_WRITE_LOCK(m_lock, lock);
+		SCOPED_FUTEX(m_lock, lock);
 		u32 res = AddNoLock(str, strLen);
 		outRequiredPathTableSize = u32(m_pathTableMem.writtenSize);
 		return res;
@@ -412,7 +412,7 @@ namespace uba
 	{
 		#if UBA_DEBUG
 		{
-			SCOPED_READ_LOCK(const_cast<CompactPathTable*>(this)->m_lock, lock)
+			SCOPED_FUTEX_READ(const_cast<CompactPathTable*>(this)->m_lock, lock)
 			UBA_ASSERTF(offset < m_pathTableMem.writtenSize, TC("Reading path key from offset %llu which is out of bounds (Max %llu)"), offset, m_pathTableMem.writtenSize);
 		}
 		#endif
@@ -536,7 +536,7 @@ namespace uba
 
 	u32 CompactPathTable::GetSize() const
 	{
-		SCOPED_READ_LOCK(m_lock, lock2)
+		SCOPED_FUTEX_READ(m_lock, lock2)
 		return u32(m_pathTableMem.writtenSize);
 	}
 
@@ -636,7 +636,7 @@ namespace uba
 
 	u32 CompactCasKeyTable::Add(const CasKey& casKey, u64 stringOffset, u32& outRequiredCasTableSize)
 	{
-		SCOPED_WRITE_LOCK(m_lock, lock2)
+		SCOPED_FUTEX(m_lock, lock2)
 		if (!m_casKeyTableMem.memory)
 			m_casKeyTableMem.Init(CasKeyTableMaxSize);
 		if (!m_offsets.IsInitialized())
@@ -786,7 +786,7 @@ namespace uba
 	{
 		#if UBA_DEBUG
 		{
-			SCOPED_READ_LOCK(const_cast<CompactCasKeyTable*>(this)->m_lock, lock)
+			SCOPED_FUTEX_READ(const_cast<CompactCasKeyTable*>(this)->m_lock, lock)
 			UBA_ASSERTF(offset + sizeof(CasKey) < m_casKeyTableMem.writtenSize, TC("Reading cas key from offset %llu which is out of bounds (Max %llu)"), offset + sizeof(CasKey), m_casKeyTableMem.writtenSize);
 		}
 		#endif
@@ -804,7 +804,7 @@ namespace uba
 
 	u32 CompactCasKeyTable::GetSize()
 	{
-		SCOPED_READ_LOCK(m_lock, lock2)
+		SCOPED_FUTEX_READ(m_lock, lock2)
 		return u32(m_casKeyTableMem.writtenSize);
 	}
 

@@ -102,7 +102,7 @@ namespace uba
 		ProcessStartInfoHolder m_startInfo;
 		Session& m_session;
 		ProcessImpl* m_parentProcess;
-		ReaderWriterLock m_initLock;
+		Futex m_initLock;
 		u32 m_id;
 		FileMappingAllocator::Allocation m_comMemory;
 
@@ -111,7 +111,7 @@ namespace uba
 		Event m_writeEvent;
 		Event m_readEvent;
 	#else
-		ReaderWriterLock m_comMemoryLock;
+		Futex m_comMemoryLock;
 		Atomic<bool> m_cancelled;
 		Event& m_cancelEvent;
 		Event& m_writeEvent;
@@ -145,12 +145,12 @@ namespace uba
 		const tchar* m_realWorkingDir = nullptr;
 		u64 m_startTime = 0;
 		Event m_waitForParent;
-		ReaderWriterLock m_logLinesLock;
+		Futex m_logLinesLock;
 		Vector<ProcessLogLine> m_logLines;
 		Vector<u8> m_trackedInputs;
 		Vector<u8> m_trackedOutputs;
 		Vector<ProcessHandle> m_childProcesses;
-		ReaderWriterLock& m_writtenFilesLock;
+		Futex& m_writtenFilesLock;
 		UnorderedMap<TString, WrittenFile>& m_writtenFiles;
 		ReaderWriterLock& m_tempFilesLock;
 		UnorderedMap<StringKey, WrittenFile>& m_tempFiles;

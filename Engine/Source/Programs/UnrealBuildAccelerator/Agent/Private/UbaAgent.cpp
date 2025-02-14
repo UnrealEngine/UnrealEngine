@@ -142,12 +142,12 @@ namespace uba
 		g_shouldExit = true;
 		g_ctrlPressed = true;
 
-		g_exitLock->EnterWrite();
+		g_exitLock->Enter();
 		if (g_logger)
 			g_logger->Info(TC("  Exiting..."));
 		if (g_sessionClient)
 			g_sessionClient->Stop();
-		g_exitLock->LeaveWrite();
+		g_exitLock->Leave();
 	}
 
 	#if PLATFORM_WINDOWS
@@ -714,10 +714,10 @@ namespace uba
 		FilteredLogWriter logWriter(g_consoleLogWriter, verbose ? LogEntryType_Debug : LogEntryType_Detail);
 		LoggerWithWriter logger(logWriter, TC(""));
 
-		g_exitLock->EnterWrite();
+		g_exitLock->Enter();
 		g_logger = &logger;
-		g_exitLock->LeaveWrite();
-		auto glg = MakeGuard([]() { g_exitLock->EnterWrite(); g_logger = nullptr; g_exitLock->LeaveWrite(); });
+		g_exitLock->Leave();
+		auto glg = MakeGuard([]() { g_exitLock->Enter(); g_logger = nullptr; g_exitLock->Leave(); });
 
 #if UBA_AUTO_UPDATE
 		if (waitProcessId != ~0u)
@@ -929,7 +929,7 @@ namespace uba
 
 		Vector<ProcessLogLine> logLines[2];
 		u32 logLinesIndex = 0;
-		ReaderWriterLock logLinesLock;
+		Futex logLinesLock;
 		Event logLinesAvailable(false);
 
 		auto processFinished = [&](const ProcessHandle& process)
@@ -941,7 +941,7 @@ namespace uba
 			const Vector<ProcessLogLine>& processLogLines = process.GetLogLines();
 			if (!processLogLines.empty())
 			{
-				SCOPED_WRITE_LOCK(logLinesLock, lock);
+				SCOPED_FUTEX(logLinesLock, lock);
 				for (auto& line : processLogLines)
 					logLines[logLinesIndex].push_back(line);
 				if (errorCode)
@@ -965,7 +965,7 @@ namespace uba
 					name.Appendf(TC(" (exit code: %u)"), errorCode);
 					entryType = LogEntryType_Error;
 				}
-				SCOPED_WRITE_LOCK(logLinesLock, lock);
+				SCOPED_FUTEX(logLinesLock, lock);
 				logLines[logLinesIndex].push_back({ TString(name.data), entryType });
 			}
 
@@ -1199,7 +1199,7 @@ namespace uba
 						logLinesAvailable.IsSet();
 						u32 logLinesIndexPrev;
 						{
-							SCOPED_WRITE_LOCK(logLinesLock, l);
+							SCOPED_FUTEX(logLinesLock, l);
 							logLinesIndexPrev = logLinesIndex;
 							logLinesIndex = (logLinesIndex + 1) % 2;
 						}
@@ -1216,9 +1216,9 @@ namespace uba
 
 			auto disconnectAndStopLoggingThread = MakeGuard([&]()
 			{
-				g_exitLock->EnterWrite();
+				g_exitLock->Enter();
 				g_sessionClient = nullptr;
-				g_exitLock->LeaveWrite();
+				g_exitLock->Leave();
 
 				networkBackend->StopListen();
 				storageClient->StopProxy();

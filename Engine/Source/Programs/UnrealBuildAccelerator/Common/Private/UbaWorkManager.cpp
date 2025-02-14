@@ -61,7 +61,7 @@ namespace uba
 				{
 					while (true)
 					{
-						SCOPED_WRITE_LOCK(manager.m_workLock, lock);
+						SCOPED_FUTEX(manager.m_workLock, lock);
 						if (manager.m_work.empty())
 							break;
 						Work work = manager.m_work.front();
@@ -76,8 +76,8 @@ namespace uba
 						work.func({tws});
 					}
 
-					SCOPED_WRITE_LOCK(manager.m_availableWorkersLock, lock1);
-					SCOPED_READ_LOCK(manager.m_workLock, lock2);
+					SCOPED_FUTEX(manager.m_availableWorkersLock, lock1);
+					SCOPED_FUTEX_READ(manager.m_workLock, lock2);
 					if (!manager.m_work.empty())
 						continue;
 
@@ -114,7 +114,7 @@ namespace uba
 	void WorkManagerImpl::AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color, bool highPriority)
 	{
 		UBA_ASSERT(!m_workers.empty());
-		SCOPED_WRITE_LOCK(m_workLock, lock);
+		SCOPED_FUTEX(m_workLock, lock);
 		bool trackWork = m_workTracker.load();
 		for (u32 i = 0; i != count; ++i)
 		{
@@ -133,7 +133,7 @@ namespace uba
 		}
 		lock.Leave();
 
-		SCOPED_WRITE_LOCK(m_availableWorkersLock, lock2);
+		SCOPED_FUTEX(m_availableWorkersLock, lock2);
 		while (count--)
 		{
 			Worker* worker = PopWorkerNoLock();
@@ -150,7 +150,7 @@ namespace uba
 
 	void WorkManagerImpl::PushWorker(Worker* worker)
 	{
-		SCOPED_WRITE_LOCK(m_availableWorkersLock, lock);
+		SCOPED_FUTEX(m_availableWorkersLock, lock);
 		PushWorkerNoLock(worker);
 	}
 
@@ -168,7 +168,7 @@ namespace uba
 	{
 		while (count--)
 		{
-			SCOPED_WRITE_LOCK(m_workLock, lock);
+			SCOPED_FUTEX(m_workLock, lock);
 			if (m_work.empty())
 				break;
 			Work work = m_work.front();
@@ -188,7 +188,7 @@ namespace uba
 	{
 		while (true)
 		{
-			SCOPED_READ_LOCK(m_workLock, lock);
+			SCOPED_FUTEX_READ(m_workLock, lock);
 			bool workEmpty = m_work.empty();
 			lock.Leave();
 			if (workEmpty)

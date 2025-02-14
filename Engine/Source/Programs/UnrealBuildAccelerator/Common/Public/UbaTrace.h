@@ -125,7 +125,7 @@ namespace uba
 		LoggerWithWriter m_logger;
 		TString m_namedTrace;
 		TraceChannel m_channel;
-		ReaderWriterLock m_memoryLock;
+		Futex m_memoryLock;
 		FileMappingHandle m_memoryHandle;
 		u8* m_memoryBegin = nullptr;
 		u64 m_memoryPos = 0;
@@ -133,7 +133,7 @@ namespace uba
 		u64 m_memoryCapacity = 0;
 		u64 m_startTime = ~u64(0);
 
-		ReaderWriterLock m_stringsLock;
+		Futex m_stringsLock;
 		UnorderedMap<StringKey, u32> m_strings;
 
 		Atomic<u32> m_workCounter;

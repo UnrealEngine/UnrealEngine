@@ -212,7 +212,6 @@ namespace uba
 
 		Logger& m_logger;
 		TraceChannel m_channel;
-		ReaderWriterLock m_memoryLock;
 		FileMappingHandle m_memoryHandle;
 		TString m_namedTrace;
 		u8* m_memoryBegin = nullptr;

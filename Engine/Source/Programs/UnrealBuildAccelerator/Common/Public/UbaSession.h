@@ -236,11 +236,10 @@ namespace uba
 		ReaderWriterLock m_fileMappingTableMemLock;
 		u8* m_fileMappingTableMem;
 		u32 m_fileMappingTableSize = 0;
-		ReaderWriterLock m_fileMappingTableLookupLock;
-		struct FileMappingEntry { ReaderWriterLock lock; FileMappingHandle mapping; u64 mappingOffset = 0; u64 size = 0; u64 lastWriteTime = 0; bool isDir = false; bool handled = false; bool success = false; bool owned = false; };
+		Futex m_fileMappingTableLookupLock;
+		struct FileMappingEntry { Futex lock; FileMappingHandle mapping; u64 mappingOffset = 0; u64 size = 0; u64 lastWriteTime = 0; bool isDir = false; bool handled = false; bool success = false; bool owned = false; };
 		UnorderedMap<StringKey, FileMappingEntry> m_fileMappingTableLookup;
 
-		ReaderWriterLock m_nameToHashTableHandleLock;
 		static constexpr u64 NameToHashMemSize = 48*1024*1024;
 		MemoryBlock m_nameToHashTableMem;
 
@@ -249,22 +248,22 @@ namespace uba
 		FileMappingAllocator m_processCommunicationAllocator;
 		std::string m_detoursLibrary[2]; // x64 and arm64
 
-		ReaderWriterLock m_processStatsLock;
+		Futex m_processStatsLock;
 		ProcessStats m_processStats;
 
-		ReaderWriterLock m_processesLock;
+		Futex m_processesLock;
 		UnorderedMap<u32, ProcessHandle> m_processes;
 		Vector<ProcessHandle> m_deadProcesses;
 		UnorderedMap<TString, Timer> m_applicationStats;
 
-		ReaderWriterLock m_outputFilesLock;
+		Futex m_outputFilesLock;
 		UnorderedMap<TString, TString> m_outputFiles;
 
-		ReaderWriterLock m_activeFilesLock;
+		Futex m_activeFilesLock;
 		struct ActiveFile { TString name; StringKey nameKey; };
 		UnorderedMap<u32, ActiveFile> m_activeFiles;
 
-		ReaderWriterLock m_virtualSourceFilesLock;
+		Futex m_virtualSourceFilesLock;
 		UnorderedMap<StringKey, FileMappingHandle> m_virtualSourceFiles;
 
 		ReaderWriterLock m_rootsLookupLock;
@@ -284,13 +283,13 @@ namespace uba
 		float m_cpuLoad = 0;
 
 		#if PLATFORM_WINDOWS
-		ReaderWriterLock m_processJobObjectLock;
+		Futex m_processJobObjectLock;
 		HANDLE m_processJobObject = NULL;
 		#endif
 
 		Vector<u8> m_environmentMemory;
 
-		ReaderWriterLock m_environmentVariablesLock;
+		Futex m_environmentVariablesLock;
 		Vector<tchar> m_environmentVariables;
 		UnorderedSet<const tchar*, HashStringNoCase, EqualStringNoCase> m_localEnvironmentVariables;
 
@@ -306,7 +305,7 @@ namespace uba
 		#endif
 
 		#if PLATFORM_WINDOWS
-		ReaderWriterLock m_isX64ApplicationLock;
+		Futex m_isX64ApplicationLock;
 		UnorderedMap<TString, bool> m_isX64Application;
 		#endif
 

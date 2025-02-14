@@ -109,13 +109,13 @@ namespace uba
 
 		Atomic<bool> m_connected;
 
-		ReaderWriterLock m_bucketsLock;
+		Futex m_bucketsLock;
 		UnorderedMap<u32, Bucket> m_buckets;
 
-		ReaderWriterLock m_sendOneAtTheTimeLock;
+		Futex m_sendOneAtTheTimeLock;
 
-		ReaderWriterLock m_directoryPreparserLock;
-		struct PreparedDir { ReaderWriterLock lock; Atomic<bool> done; };
+		Futex m_directoryPreparserLock;
+		struct PreparedDir { Futex lock; Atomic<bool> done; };
 		UnorderedMap<StringKey, PreparedDir> m_directoryPreparser;
 
 		CacheClient(const CacheClient&) = delete;

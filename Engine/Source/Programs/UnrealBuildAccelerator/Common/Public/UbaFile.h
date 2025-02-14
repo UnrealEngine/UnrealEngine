@@ -87,8 +87,8 @@ namespace uba
 		void Clear();
 
 	private:
-		ReaderWriterLock m_createdDirsLock;
-		struct CreatedDir { ReaderWriterLock lock; bool handled = false; };
+		Futex m_createdDirsLock;
+		struct CreatedDir { Futex lock; bool handled = false; };
 		UnorderedMap<TString, CreatedDir> m_createdDirs;
 	};
 

@@ -139,23 +139,23 @@ namespace uba
 		Atomic<u32> m_maxProcessCount;
 		Atomic<float> m_cpuUsage;
 
-		struct ApplicationEnvironment { ReaderWriterLock lock; TString virtualApplication; TString realApplication; };
-		ReaderWriterLock m_handledApplicationEnvironmentsLock;
+		struct ApplicationEnvironment { Futex lock; TString virtualApplication; TString realApplication; };
+		Futex m_handledApplicationEnvironmentsLock;
 		UnorderedMap<TString, ApplicationEnvironment> m_handledApplicationEnvironments;
 
-		ReaderWriterLock m_binFileLock;
+		Futex m_binFileLock;
 		UnorderedMap<TString, CasKey> m_writtenBinFiles;
 
-		ReaderWriterLock m_nameToNameLookupLock;
-		struct NameRec { TString name; TString virtualName; ReaderWriterLock lock; bool handled = false; };
+		Futex m_nameToNameLookupLock;
+		struct NameRec { TString name; TString virtualName; Futex lock; bool handled = false; };
 		UnorderedMap<TString, NameRec> m_nameToNameLookup;
 
-		struct HashRec { CasKey key; u64 serverTime = 0; ReaderWriterLock lock; };
+		struct HashRec { CasKey key; u64 serverTime = 0; Futex lock; };
 		UnorderedMap<StringKey, HashRec> m_nameToHashLookup;
-		ReaderWriterLock m_nameToHashLookupLock;
+		Futex m_nameToHashLookupLock;
 		ReaderWriterLock m_nameToHashMemLock;
 
-		ReaderWriterLock m_directoryTableLock;
+		Futex m_directoryTableLock;
 		u32 m_directoryTableMemPos = 0;
 		bool m_directoryTableError = false;
 		struct ActiveUpdateDirectoryEntry;
@@ -179,12 +179,12 @@ namespace uba
 		Atomic<u64> m_memTotal;
 
 		UnorderedMap<CasKey, Vector<u8>> m_hostRunCache;
-		ReaderWriterLock m_hostRunCacheLock;
+		Futex m_hostRunCacheLock;
 
 		IncludeCrawler m_includeCrawler;
 		u32 m_dirtableParsedPosition = 0;
-		ReaderWriterLock m_dirVisitedLock;
-		struct DirVisitedEntry { ReaderWriterLock lock; bool handled = false; };
+		Futex m_dirVisitedLock;
+		struct DirVisitedEntry { Futex lock; bool handled = false; };
 		UnorderedMap<StringKey, DirVisitedEntry> m_dirVisited;
 	};
 }

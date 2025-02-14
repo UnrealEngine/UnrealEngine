@@ -134,7 +134,7 @@ namespace uba
 		u32 m_availableRemoteSlotCount = 0;
 		u32 m_connectionCount = 0;
 
-		ReaderWriterLock m_binKeysLock;
+		Futex m_binKeysLock;
 		CasKey m_detoursBinaryKey[2];
 		CasKey m_agentBinaryKey[2];
 
@@ -142,7 +142,7 @@ namespace uba
 		{
 			TString name;
 			UnorderedSet<CasKey> sentKeys;
-			ReaderWriterLock dirTablePosLock;
+			Futex dirTablePosLock;
 			u32 dirTablePos = 0;
 			u32 clientId = ~0u;
 			u32 processSlotCount = 1;
@@ -167,7 +167,7 @@ namespace uba
 			TString workingDir;
 			Vector<u8> trackedInputs;
 		};
-		ReaderWriterLock m_customCasKeysLock;
+		Futex m_customCasKeysLock;
 		UnorderedMap<StringKey, CustomCasKey> m_customCasKeys;
 
 		UnorderedMap<StringKey, CasKey> m_nameToHashLookup;
@@ -177,10 +177,10 @@ namespace uba
 		ReaderWriterLock m_receivedFilesLock;
 		UnorderedMap<StringKey, CasKey> m_receivedFiles;
 
-		ReaderWriterLock m_fillUpOneAtTheTimeLock;
+		Futex m_fillUpOneAtTheTimeLock;
 
-		ReaderWriterLock m_applicationDataLock;
-		struct ApplicationData { ReaderWriterLock lock; Vector<u8> bytes; };
+		Futex m_applicationDataLock;
+		struct ApplicationData { Futex lock; Vector<u8> bytes; };
 		UnorderedMap<StringKey, ApplicationData> m_applicationData;
 
 		NetworkTrafficProvider m_provider;
@@ -198,7 +198,7 @@ namespace uba
 		struct WaitingProcess { Event event; WaitingProcess* next = nullptr; };
 		WaitingProcess* m_oldestWaitingProcess = nullptr;
 		WaitingProcess* m_newestWaitingProcess = nullptr;
-		ReaderWriterLock m_waitingProcessesLock;
+		Futex m_waitingProcessesLock;
 		bool m_allowWaitOnMem = false;
 		bool m_allowKillOnMem = false;
 		bool m_remoteLogEnabled = false;

@@ -128,7 +128,7 @@ namespace uba
 			CryptoKey key;
 			u64 expirationTime;
 		};
-		ReaderWriterLock m_cryptoKeysLock;
+		Futex m_cryptoKeysLock;
 		List<CryptoEntry> m_cryptoKeys;
 
 		Guid m_uid;
@@ -144,11 +144,11 @@ namespace uba
 
 		u32 m_maxWorkerCount = 0;
 
-		ReaderWriterLock m_additionalWorkLock;
+		Futex m_additionalWorkLock;
 		struct AdditionalWork { WorkFunction func; TString desc; };
 		List<AdditionalWork> m_additionalWork;
 
-		ReaderWriterLock m_availableWorkersLock;
+		Futex m_availableWorkersLock;
 		Worker* m_firstAvailableWorker = nullptr;
 		Worker* m_firstActiveWorker = nullptr;
 		Event m_workerAvailable;
@@ -160,7 +160,7 @@ namespace uba
 		bool m_logConnections = true;
 		bool m_allClientsDisconnected = false;
 
-		ReaderWriterLock m_addConnectionsLock;
+		Futex m_addConnectionsLock;
 		List<Thread> m_addConnections;
 
 		ReaderWriterLock m_connectionsLock;

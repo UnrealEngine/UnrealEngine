@@ -19,7 +19,7 @@ namespace uba
 
 		void Enter(BottleneckTicket& ticket)
 		{
-			SCOPED_WRITE_LOCK(m_lock, lock);
+			SCOPED_FUTEX(m_lock, lock);
 			if (m_activeCount < m_maxCount)
 			{
 				UBA_ASSERT(!m_first);
@@ -43,7 +43,7 @@ namespace uba
 
 		void Leave(BottleneckTicket& ticket)
 		{
-			SCOPED_WRITE_LOCK(m_lock, lock);
+			SCOPED_FUTEX(m_lock, lock);
 			BottleneckTicket* first = m_first;
 			if (!first)
 			{
@@ -58,7 +58,7 @@ namespace uba
 		}
 
 	private:
-		ReaderWriterLock m_lock;
+		Futex m_lock;
 		BottleneckTicket* m_first = nullptr;
 		BottleneckTicket* m_last = nullptr;
 		u32 m_activeCount = 0;

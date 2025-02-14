@@ -144,7 +144,7 @@ namespace uba
 	,	m_readEvent(*(m_comMemory.memory ? (new (m_comMemory.memory + sizeof(Event)*2) Event) : (Event*)nullptr))
 		#endif
 	,	m_detourEnabled(detourEnabled)
-	,	m_writtenFilesLock(parent ? parent->m_writtenFilesLock : *new ReaderWriterLock())
+	,	m_writtenFilesLock(parent ? parent->m_writtenFilesLock : *new Futex())
 	,	m_writtenFiles(parent ? parent->m_writtenFiles : *new UnorderedMap<TString, WrittenFile>())
 	,	m_tempFilesLock(parent ? parent->m_tempFilesLock : *new ReaderWriterLock())
 	,	m_tempFiles(parent ? parent->m_tempFiles : *new UnorderedMap<StringKey, WrittenFile>)
@@ -162,7 +162,7 @@ namespace uba
 		UBA_ASSERT(m_refCount == 0);
 		{
 			#if !PLATFORM_WINDOWS
-			SCOPED_WRITE_LOCK(m_comMemoryLock, lock);
+			SCOPED_FUTEX(m_comMemoryLock, lock);
 			#endif
 			if (m_comMemory.memory)
 				m_cancelEvent.Set();
@@ -448,7 +448,7 @@ namespace uba
 		m_cancelEvent.Set();
 		#else
 		m_cancelled = true;
-		SCOPED_WRITE_LOCK(m_comMemoryLock, lock);
+		SCOPED_FUTEX(m_comMemoryLock, lock);
 		if (m_comMemory.memory)
 			m_cancelEvent.Set();
 		#endif
@@ -605,7 +605,7 @@ namespace uba
 		if (m_comMemory.memory)
 		{
 			#if !PLATFORM_WINDOWS
-			SCOPED_WRITE_LOCK(m_comMemoryLock, lock);
+			SCOPED_FUTEX(m_comMemoryLock, lock);
 			m_cancelEvent.~Event();
 			m_writeEvent.~Event();
 			m_readEvent.~Event();
@@ -738,7 +738,7 @@ namespace uba
 			m_session.m_logger.Log(LogEntryType_Warning, line.c_str(), u32(line.size()));
 		if (m_startInfo.logLineFunc)
 			m_startInfo.logLineFunc(m_startInfo.logLineUserData, line.c_str(), u32(line.size()), logType);
-		SCOPED_WRITE_LOCK(m_logLinesLock, l);
+		SCOPED_FUTEX(m_logLinesLock, l);
 		m_logLines.push_back({ std::move(line), logType });
 	}
 
@@ -1389,7 +1389,7 @@ namespace uba
 	{
 		Vector<WrittenFile*> files;
 		TimerScope ts(m_processStats.writeFiles);
-		SCOPED_WRITE_LOCK(m_writtenFilesLock, lock);
+		SCOPED_FUTEX(m_writtenFilesLock, lock);
 		for (auto& kv : m_writtenFiles)
 		{
 			if (kv.second.owner != this)
@@ -1449,7 +1449,7 @@ namespace uba
 
 	u32 ProcessImpl::InternalCreateProcess(void* environment, FileMappingHandle communicationHandle, u64 communicationOffset)
 	{
-		SCOPED_WRITE_LOCK(m_initLock, initLock);
+		SCOPED_FUTEX(m_initLock, initLock);
 		Logger& logger = m_session.m_logger;
 
 #if PLATFORM_WINDOWS
@@ -1463,7 +1463,7 @@ namespace uba
 		{
 			if (IsRunningArm())
 			{
-				SCOPED_WRITE_LOCK(m_session.m_isX64ApplicationLock, lock);
+				SCOPED_FUTEX(m_session.m_isX64ApplicationLock, lock);
 				auto insres = m_session.m_isX64Application.try_emplace(m_realApplication);
 				if (insres.second)
 				{
@@ -2019,7 +2019,7 @@ namespace uba
 
 	u32 ProcessImpl::InternalExitProcess(bool cancel)
 	{
-		SCOPED_WRITE_LOCK(m_initLock, lock);
+		SCOPED_FUTEX(m_initLock, lock);
 		Logger& logger = m_session.m_logger;
 
 		ProcHandle handle = m_nativeProcessHandle;

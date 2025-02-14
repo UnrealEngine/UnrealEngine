@@ -234,7 +234,7 @@ namespace uba
 		virtual void Log(LogEntryType type, const tchar* str, u32 strLen, const tchar* prefix = nullptr, u32 prefixLen = 0) override;
 	private:
 		void LogNoLock(LogEntryType type, const tchar* str, u32 strLen, const tchar* prefix, u32 prefixLen);
-		ReaderWriterLock m_lock;
+		Futex m_lock;
 #if PLATFORM_WINDOWS
 		HANDLE m_stdout = 0;
 		u32 m_defaultAttributes = 0;
@@ -269,7 +269,7 @@ namespace uba
 	void ConsoleLogWriter::BeginScope()
 	{
 		if (!t_consoleLogScopeCount++)
-			m_lock.EnterWrite();
+			m_lock.Enter();
 	}
 
 	void ConsoleLogWriter::EndScope()
@@ -280,14 +280,14 @@ namespace uba
 		if (!m_stdout)
 #endif
 			fflush(stdout);
-		m_lock.LeaveWrite();
+		m_lock.Leave();
 	}
 
 	void ConsoleLogWriter::Log(LogEntryType type, const tchar* str, u32 strLen, const tchar* prefix, u32 prefixLen)
 	{
 		if (t_consoleLogScopeCount)
 			return LogNoLock(type, str, strLen, prefix, prefixLen);
-		SCOPED_WRITE_LOCK(m_lock, lock);
+		SCOPED_FUTEX(m_lock, lock);
 		LogNoLock(type, str, strLen, prefix, prefixLen);
 #if PLATFORM_WINDOWS
 		if (!m_stdout)
@@ -399,7 +399,7 @@ namespace uba
 			if (!m_file)
 				return;
 			if (!t_debugLogScopeCount++)
-				m_logLock.EnterWrite();
+				m_logLock.Enter();
 		}
 
 		virtual void EndScope() override
@@ -410,7 +410,7 @@ namespace uba
 				return;
 			//
 
-			m_logLock.LeaveWrite();
+			m_logLock.Leave();
 		}
 
 		virtual void Log(LogEntryType type, const tchar* str, u32 strLen, const tchar* prefix = nullptr, u32 prefixLen = 0) override
@@ -419,7 +419,7 @@ namespace uba
 				return;
 			if (t_debugLogScopeCount)
 				return LogNoLock(type, str, strLen, prefix, prefixLen);
-			SCOPED_WRITE_LOCK(m_logLock, lock);
+			SCOPED_FUTEX(m_logLock, lock);
 			LogNoLock(type, str, strLen, prefix, prefixLen);
 		}
 
@@ -446,7 +446,7 @@ namespace uba
 
 		TString m_fileName;
 		FileAccessor* m_file = nullptr;
-		ReaderWriterLock m_logLock;
+		Futex m_logLock;
 
 	};
 

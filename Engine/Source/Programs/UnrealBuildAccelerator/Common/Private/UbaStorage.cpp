@@ -27,7 +27,7 @@ namespace uba
 
 	u8* BufferSlots::Pop()
 	{
-		SCOPED_WRITE_LOCK(m_slotsLock, lock);
+		SCOPED_FUTEX(m_slotsLock, lock);
 		if (!m_slots.empty())
 		{
 			auto back = m_slots.back();
@@ -55,7 +55,7 @@ namespace uba
 		UBA_ASSERT(*(u32*)(slot + BufferSlotSize) == 0xdeadbeef);
 #endif
 
-		SCOPED_WRITE_LOCK(m_slotsLock, lock);
+		SCOPED_FUTEX(m_slotsLock, lock);
 		m_slots.push_back(slot);
 	}
 
@@ -124,7 +124,7 @@ namespace uba
 			//	return;
 		}
 
-		SCOPED_WRITE_LOCK(m_accessLock, lock);
+		SCOPED_FUTEX(m_accessLock, lock);
 
 		CasEntry* prevAccessed = casEntry.prevAccessed;
 		if (prevAccessed == nullptr)
@@ -151,7 +151,7 @@ namespace uba
 
 	void StorageImpl::CasEntryWritten(CasEntry& casEntry, u64 size)
 	{
-		SCOPED_WRITE_LOCK(m_accessLock, lock);
+		SCOPED_FUTEX(m_accessLock, lock);
 
 		m_casTotalBytes += size - casEntry.size;
 		m_casMaxBytes = Max(m_casTotalBytes, m_casMaxBytes);
@@ -183,10 +183,10 @@ namespace uba
 		for (CasEntry* it = m_oldestAccessed; it;)
 		{
 			CasEntry& ce = *it;
-			ce.lock.EnterWrite();
+			ce.lock.Enter();
 			if (ce.verified) // Can't remove these since they might be in mapping tables and actively being used. It is tempting to delete dropped cas files but we can't
 			{
-				ce.lock.LeaveWrite();
+				ce.lock.Leave();
 				break;
 			}
 			UBA_ASSERT(ce.key != CasKeyZero);
@@ -227,11 +227,11 @@ namespace uba
 					m_logger.Error(TC("Failed to delete %s while handling overflow (%s)"), casFile.data, LastErrorToText(error).data);
 					rec.casEntry.exists = true;
 					rec.casEntry.size = rec.size;
-					rec.casEntry.lock.LeaveWrite();
+					rec.casEntry.lock.Leave();
 
 					// TODO: Should this instead set some overflow
 					/*
-					SCOPED_WRITE_LOCK(m_accessLock, lock);
+					SCOPED_FUTEX(m_accessLock, lock);
 					m_casEvictedBytes -= rec.size;
 					--m_casEvictedCount;
 					m_casTotalBytes += rec.size;
@@ -245,13 +245,13 @@ namespace uba
 
 			casEntry.verified = true; // Verified to be deleted
 
-			rec.casEntry.lock.LeaveWrite();
+			rec.casEntry.lock.Leave();
 		}
 	}
 
 	void StorageImpl::CasEntryDeleted(CasEntry& casEntry, u64 size)
 	{
-		SCOPED_WRITE_LOCK(m_accessLock, lock);
+		SCOPED_FUTEX(m_accessLock, lock);
 		m_casTotalBytes -= size;
 		casEntry.size = 0;
 		DetachEntry(casEntry);
@@ -668,7 +668,7 @@ namespace uba
 				u8* readPos = nullptr;
 				u8* writePos = nullptr;
 
-				ReaderWriterLock lock;
+				Futex lock;
 				u64 decompressedSize = 0;
 				u64 decompressedLeft = 0;
 				u64 written = 0;
@@ -691,7 +691,7 @@ namespace uba
 					u64 lastWritten = 0;
 					while (true)
 					{
-						SCOPED_WRITE_LOCK(rec->lock, lock);
+						SCOPED_FUTEX(rec->lock, lock);
 						rec->written += lastWritten;
 						if (!rec->decompressedLeft)
 						{
@@ -1299,7 +1299,7 @@ namespace uba
 
 		CreateDirectory(m_rootDir.data);
 
-		SCOPED_WRITE_LOCK(m_casTableLoadSaveLock, loadSaveLock);
+		SCOPED_FUTEX(m_casTableLoadSaveLock, loadSaveLock);
 
 		UBA_ASSERT(!m_casTableLoaded);
 		m_casTableLoaded = true;
@@ -1461,7 +1461,7 @@ namespace uba
 
 	bool StorageImpl::SaveCasTable(bool deleteIsRunningfile, bool deleteDropped)
 	{
-		SCOPED_WRITE_LOCK(m_casTableLoadSaveLock, loadSaveLock);
+		SCOPED_FUTEX(m_casTableLoadSaveLock, loadSaveLock);
 		if (!m_casTableLoaded)
 			return true;
 
@@ -1481,7 +1481,7 @@ namespace uba
 			
 			SCOPED_WRITE_LOCK(m_fileTableLookupLock, fileTableLock);
 			SCOPED_WRITE_LOCK(m_casLookupLock, casLookupLock);
-			SCOPED_WRITE_LOCK(m_accessLock, accessLock);
+			SCOPED_FUTEX(m_accessLock, accessLock);
 
 			Vector<u8> buffer;
 
@@ -1596,7 +1596,7 @@ namespace uba
 		u32 entryCount = 0;
 		u32 errorCount = 0;
 		u64 newestWrittenError = 0;
-		ReaderWriterLock lock;
+		Futex lock;
 		TraverseAllCasFiles(casRoot.data, [&](const StringBufferBase& fullPath, const DirectoryEntry& e)
 			{
 				++entryCount;
@@ -1611,7 +1611,7 @@ namespace uba
 
 						auto reportError = MakeGuard([&]()
 							{
-								SCOPED_WRITE_LOCK(lock, l);
+								SCOPED_FUTEX(lock, l);
 								++errorCount;
 								if (lastWritten > newestWrittenError)
 									newestWrittenError = lastWritten;
@@ -1814,7 +1814,7 @@ namespace uba
 		FileEntry& fileEntry = findIt->second;
 		lookupLock.Leave();
 
-		SCOPED_WRITE_LOCK(fileEntry.lock, entryLock);
+		SCOPED_FUTEX(fileEntry.lock, entryLock);
 		
 		fileEntry.verified = fileEntry.lastWritten == verifiedLastWriteTime && fileEntry.size == verifiedSize && fileEntry.casKey != CasKeyInvalid;
 
@@ -1833,7 +1833,7 @@ namespace uba
 		FileEntry& fileEntry = findIt->second;
 		lookupLock.Leave();
 
-		SCOPED_WRITE_LOCK(fileEntry.lock, entryLock);
+		SCOPED_FUTEX(fileEntry.lock, entryLock);
 		fileEntry.verified = false;
 		fileEntry.casKey = CasKeyInvalid;
 		return true;
@@ -1848,7 +1848,7 @@ namespace uba
 		StringKey fileNameKey = ToStringKey(forKey);
 
 		FileEntry& fileEntry = GetOrCreateFileEntry(fileNameKey);
-		SCOPED_WRITE_LOCK(fileEntry.lock, entryLock);
+		SCOPED_FUTEX(fileEntry.lock, entryLock);
 	
 		if (fileEntry.verified)
 		{
@@ -1966,7 +1966,7 @@ namespace uba
 			return false;
 		FileEntry& fileEntry = findIt->second;
 		lookupLock.Leave();
-		SCOPED_READ_LOCK(fileEntry.lock, entryLock);
+		SCOPED_FUTEX_READ(fileEntry.lock, entryLock);
 		return fileEntry.verified;
 	}
 
@@ -1979,7 +1979,7 @@ namespace uba
 		FileEntry& fileEntry = findIt->second;
 		lookupLock.Leave();
 
-		SCOPED_WRITE_LOCK(fileEntry.lock, entryLock);
+		SCOPED_FUTEX(fileEntry.lock, entryLock);
 		if (fileEntry.verified)
 			return;
 		fileEntry.verified = fileEntry.lastWritten == verifiedLastWriteTime && fileEntry.size == verifiedSize && fileEntry.casKey != CasKeyInvalid;
@@ -2005,18 +2005,7 @@ namespace uba
 	{
 		FileEntry& fileEntry = GetOrCreateFileEntry(fileNameKey);
 
-		#if !PLATFORM_WINDOWS
-		{
-			SCOPED_READ_LOCK(fileEntry.lock, entryLock);
-			if (fileEntry.verified)
-			{
-				out = fileEntry.casKey;
-				return true;
-			}
-		}
-		#endif
-
-		SCOPED_WRITE_LOCK(fileEntry.lock, entryLock);
+		SCOPED_FUTEX(fileEntry.lock, entryLock);
 	
 		if (fileEntry.verified)
 		{
@@ -2319,7 +2308,7 @@ namespace uba
 		
 		u32 maxParallelCopyOrLink = m_maxParallelCopyOrLink;
 		{
-			SCOPED_WRITE_LOCK(m_activeCopyOrLinkLock, lock);
+			SCOPED_FUTEX(m_activeCopyOrLinkLock, lock);
 			if (m_activeCopyOrLink > maxParallelCopyOrLink)
 			{
 				TimerScope ts(stats.copyOrLinkWait);
@@ -2335,7 +2324,7 @@ namespace uba
 		
 		auto activeGuard = MakeGuard([&]()
 			{
-				SCOPED_WRITE_LOCK(m_activeCopyOrLinkLock, lock);
+				SCOPED_FUTEX(m_activeCopyOrLinkLock, lock);
 				--m_activeCopyOrLink;
 				m_activeCopyOrLinkEvent.Set();
 			});
@@ -2413,7 +2402,7 @@ namespace uba
 
 				FileAccessor destinationFile(m_logger, destination);
 
-				SCOPED_WRITE_LOCK(fileEntry.lock, entryLock);
+				SCOPED_FUTEX(fileEntry.lock, entryLock);
 				fileEntry.verified = false;
 				fileEntry.isTemp = isTemp;
 
@@ -2524,7 +2513,7 @@ namespace uba
 
 			if (casEntry->mappingHandle.IsValid())
 			{
-				SCOPED_WRITE_LOCK(fileEntry.lock, entryLock);
+				SCOPED_FUTEX(fileEntry.lock, entryLock);
 				fileEntry.verified = false;
 
 				MappedView mappedView = m_casDataBuffer.MapView(casEntry->mappingHandle, casEntry->mappingOffset, casEntry->mappingSize, TC(""));
@@ -2554,7 +2543,7 @@ namespace uba
 			if (!GetCasFileName(casFile, actualKey))
 				return false;
 
-			SCOPED_WRITE_LOCK(fileEntry.lock, entryLock);
+			SCOPED_FUTEX(fileEntry.lock, entryLock);
 			fileEntry.verified = false;
 
 			bool firstTry = true;
@@ -2610,7 +2599,7 @@ namespace uba
 			forKey.MakeLower();
 		StringKey key = ToStringKey(forKey);
 		FileEntry& fileEntry = GetOrCreateFileEntry(key);
-		SCOPED_WRITE_LOCK(fileEntry.lock, lock2);
+		SCOPED_FUTEX(fileEntry.lock, lock2);
 		fileEntry.casKey = casKey;
 		fileEntry.lastWritten = lastWritten;
 		fileEntry.size = size;
@@ -2842,7 +2831,7 @@ namespace uba
 		FileEntry& fileEntry = findIt->second;
 		lookupLock.Leave();
 
-		SCOPED_WRITE_LOCK(fileEntry.lock, entryLock);
+		SCOPED_FUTEX(fileEntry.lock, entryLock);
 		fileEntry.verified = false;
 
 		return DropCasFile(fileEntry.casKey, true, file);

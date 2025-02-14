@@ -89,7 +89,7 @@ namespace uba
 		if (!memory)
 			return aligned_alloc(alignment, bytes);
 
-		SCOPED_WRITE_LOCK(lock, l);
+		SCOPED_FUTEX(lock, l);
 		return AllocateNoLock(bytes, alignment, hint);
 	}
 

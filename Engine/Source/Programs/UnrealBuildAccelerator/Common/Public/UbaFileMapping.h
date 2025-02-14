@@ -93,7 +93,7 @@ namespace uba
 			File files[128];
 			u32 fileCount = 0;
 
-			ReaderWriterLock availableFilesLock;
+			Futex availableFilesLock;
 			Event availableFilesEvent;
 			File* availableFiles[128] = { 0 };
 			u32 availableFilesCount = 0;
@@ -142,7 +142,7 @@ namespace uba
 		u64 m_capacity = 0;
 		u64 m_blockSize = 0;
 
-		ReaderWriterLock m_mappingLock;
+		Futex m_mappingLock;
 		FileMappingHandle m_mappingHandle;
 		u64 m_mappingCount = 0;
 

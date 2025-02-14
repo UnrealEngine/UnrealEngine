@@ -107,7 +107,7 @@ namespace uba
 		void Swap(MemoryBlock& other);
 		
 
-		ReaderWriterLock lock;
+		Futex lock;
 		u8* memory;
 		u64 reserveSize = 0;
 		u64 writtenSize = 0;
@@ -201,7 +201,7 @@ namespace uba
 
 		void* Allocate()
 		{
-			SCOPED_WRITE_LOCK(m_lock, lock);
+			SCOPED_FUTEX(m_lock, lock);
 			if (m_nextFree)
 			{
 				void* ptr = (void*)m_nextFree;
@@ -217,12 +217,12 @@ namespace uba
 			#if UBA_DEBUG
 			memset(mem, 0xFE, sizeof(Type));
 			#endif
-			SCOPED_WRITE_LOCK(m_lock, lock);
+			SCOPED_FUTEX(m_lock, lock);
 			*(u64*)mem = m_nextFree;
 			m_nextFree = u64(mem);
 		}
 
-		ReaderWriterLock m_lock;
+		Futex m_lock;
 		MemoryBlock& m_memory;
 		u64 m_nextFree = 0;
 	};
@@ -288,6 +288,32 @@ namespace uba
 		v++;
 		return v;
 	}
+
+	#if 0
+	template<typename Key, typename Value, typename Hash = std::hash<Key>, typename EqualTo = std::equal_to<Key>>
+	struct SafeUnorderedMap
+	{
+		using InternalMap = UnorderedMap<Key, Value, Hash, EqualTo>;
+
+		template <typename... Args>
+		Value& GetOrCreate(const Key& key, Args&&... args)
+		{
+			SCOPED_READ_LOCK(lock, read);
+			auto findIt = map.find(key);
+			if (findIt != map.end())
+				return findIt->second;
+			read.Leave();
+			SCOPED_WRITE_LOCK(lock, write);
+			return map.try_emplace(key, std::forward<Args>(args)...).first->second;
+		}
+
+		InternalMap::iterator find(const Key& key) { return map.find(key); }
+		InternalMap::iterator end() { return map.end(); }
+
+		ReaderWriterLock lock;
+		InternalMap map;
+	};
+	#endif
 
 	bool SupportsHugePages();
 	u64 GetHugePageCount();

@@ -65,7 +65,7 @@ namespace uba
 		u32 InternalAddWithNewSegment(u32 offset, u32 parentOffset, bool separator, const StringView& segment);
 		void InternalAddWithExistingSegment(u32 offset, u32 parentOffset, bool separator, u32 segmentOffset);
 
-		ReaderWriterLock m_lock;
+		Futex m_lock;
 		MemoryBlock m_pathTableMem;
 		HashMap<StringKey, u32, true> m_offsets;
 		HashMap<StringKey, u32, true> m_segmentOffsets;
@@ -94,7 +94,6 @@ namespace uba
 
 		u8* GetMemory();
 		u32 GetSize();
-		ReaderWriterLock& GetLock() { return m_lock; }
 
 		void ReadMem(BinaryReader& reader, bool populateLookup);
 		u8* BeginCommit(u64 size);
@@ -108,7 +107,7 @@ namespace uba
 	private:
 		u32* InternalAdd(const CasKey& casKey, u64 stringOffset, bool& outAdded);
 
-		ReaderWriterLock m_lock;
+		Futex m_lock;
 		MemoryBlock m_casKeyTableMem;
 
 		struct StringAndKey

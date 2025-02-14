@@ -27,7 +27,7 @@ namespace uba
 		NetworkClient& m_client;
 		BufferSlots& m_bufferSlots;
 		StorageStats& m_stats;
-		ReaderWriterLock& m_sendOneAtTheTimeLock;
+		Futex& m_sendOneAtTheTimeLock;
 		u8 m_casCompressor = DefaultCompressor;
 		u8 m_casCompressionLevel = DefaultCompressionLevel;
 		bool m_sendOneBigFileAtTheTime = true;

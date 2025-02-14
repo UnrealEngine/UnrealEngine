@@ -49,7 +49,7 @@ namespace uba
 		#endif
 	}
 
-	void CriticalSection::Enter()
+	void CriticalSection::Enter() const
 	{
 		#if PLATFORM_WINDOWS
 		EnterCriticalSection((CRITICAL_SECTION*)&data);
@@ -58,7 +58,7 @@ namespace uba
 		#endif
 	}
 
-	void CriticalSection::Leave()
+	void CriticalSection::Leave() const
 	{
 		#if PLATFORM_WINDOWS
 		LeaveCriticalSection((CRITICAL_SECTION*)&data);
@@ -124,7 +124,7 @@ namespace uba
 		#endif
 	}
 
-	void ReaderWriterLock::EnterWrite()
+	void ReaderWriterLock::Enter()
 	{
 		#if PLATFORM_WINDOWS
 		AcquireSRWLockExclusive((SRWLOCK*)&data);
@@ -135,7 +135,7 @@ namespace uba
 		#endif
 	}
 
-	bool ReaderWriterLock::TryEnterWrite()
+	bool ReaderWriterLock::TryEnter()
 	{
 		#if PLATFORM_WINDOWS
 		return TryAcquireSRWLockExclusive((SRWLOCK*)&data) != 0;
@@ -146,7 +146,7 @@ namespace uba
 		#endif
 	}
 
-	void ReaderWriterLock::LeaveWrite()
+	void ReaderWriterLock::Leave()
 	{
 		#if PLATFORM_WINDOWS
 		ReleaseSRWLockExclusive((SRWLOCK*)&data);
@@ -168,8 +168,8 @@ namespace uba
 
 	ContentionTracker& GetContentionTracker(const char* file, u64 line)
 	{
-		static ReaderWriterLock rwl;
-		ScopedWriteLock l(rwl);
+		static Futex rwl;
+		ScopedFutex l(rwl);
 		ContentionTracker& ct = GetContentionTrackerList().emplace_back();
 		ct.file = file;
 		ct.line = line;

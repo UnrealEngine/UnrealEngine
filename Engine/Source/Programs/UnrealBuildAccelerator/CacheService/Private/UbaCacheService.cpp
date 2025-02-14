@@ -76,10 +76,10 @@ namespace uba
 	{
 		g_shouldExit = true;
 
-		g_exitLock->EnterWrite();
+		g_exitLock->Enter();
 		if (g_logger)
 			g_logger->Info(TC("  Exiting..."));
-		g_exitLock->LeaveWrite();
+		g_exitLock->Leave();
 	}
 
 	#if PLATFORM_WINDOWS
@@ -217,10 +217,10 @@ namespace uba
 		FilteredLogWriter logWriter(g_consoleLogWriter, quiet ? LogEntryType_Info : LogEntryType_Detail);
 		LoggerWithWriter logger(logWriter, TC(""));
 
-		g_exitLock->EnterWrite();
+		g_exitLock->Enter();
 		g_logger = &logger;
-		g_exitLock->LeaveWrite();
-		auto glg = MakeGuard([]() { g_exitLock->EnterWrite(); g_logger = nullptr; g_exitLock->LeaveWrite(); });
+		g_exitLock->Leave();
+		auto glg = MakeGuard([]() { g_exitLock->Enter(); g_logger = nullptr; g_exitLock->Leave(); });
 
 		Config config;
 		if (!configFile.empty())

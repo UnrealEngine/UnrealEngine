@@ -62,7 +62,7 @@ namespace uba
 		virtual void PrintSummary(Logger& logger) override;
 
 	private:
-		bool PopulateCasFromDirsRecursive(const tchar* dir, WorkManager& workManager, UnorderedSet<u64>& seenIds, ReaderWriterLock& seenIdsLock, const Function<bool()>& shouldExit);
+		bool PopulateCasFromDirsRecursive(const tchar* dir, WorkManager& workManager, UnorderedSet<u64>& seenIds, Futex& seenIdsLock, const Function<bool()>& shouldExit);
 
 		NetworkClient& m_client;
 		bool m_sendCompressed;
@@ -79,8 +79,8 @@ namespace uba
 		struct LocalFile { CasEntry casEntry; TString fileName; Event hasBeenSent; LocalFile() : casEntry(CasKeyZero) {} };
 		UnorderedMap<CasKey, LocalFile> m_localStorageFiles;
 
-		ReaderWriterLock m_sendOneAtTheTimeLock;
-		ReaderWriterLock m_retrieveOneBatchAtTheTimeLock;
+		Futex m_sendOneAtTheTimeLock;
+		Futex m_retrieveOneBatchAtTheTimeLock;
 
 		static constexpr u8 ServiceId = StorageServiceId;
 

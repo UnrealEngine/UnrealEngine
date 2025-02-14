@@ -108,7 +108,7 @@ namespace uba
 
 				if (!rc.error)
 				{
-					SCOPED_WRITE_LOCK(rc.client.m_serverUidLock, lock);
+					SCOPED_FUTEX(rc.client.m_serverUidLock, lock);
 					if (rc.client.m_serverUid == Guid())
 						rc.client.m_serverUid = serverUid;
 					else if (rc.client.m_serverUid != serverUid) // Seems like two different servers tried to connect to this client.. keep the first one and ignore the others
@@ -188,7 +188,7 @@ namespace uba
 		if (m_connectionCount.fetch_add(1) != 0)
 			return true;
 
-		SCOPED_WRITE_LOCK(m_onConnectedFunctionsLock, lock);
+		SCOPED_FUTEX(m_onConnectedFunctionsLock, lock);
 		for (auto& f : m_onConnectedFunctions)
 			f();
 		m_isConnected.Set();
@@ -218,7 +218,7 @@ namespace uba
 		connection->connected = 1;
 		connection->backend = &backend;
 
-		SCOPED_WRITE_LOCK(m_connectionsItLock, l); // Take this lock to make sure callbacks are set before connection is used
+		SCOPED_FUTEX(m_connectionsItLock, l); // Take this lock to make sure callbacks are set before connection is used
 		m_connectionsIt = --m_connections.end();
 
 		m_logger.Detail(TC("Connected to server... (0x%p)"), backendConnection);
@@ -391,7 +391,7 @@ namespace uba
 
 	void NetworkClient::RegisterOnConnected(const OnConnectedFunction& function)
 	{
-		SCOPED_WRITE_LOCK(m_onConnectedFunctionsLock, lock);
+		SCOPED_FUTEX(m_onConnectedFunctionsLock, lock);
 		m_onConnectedFunctions.push_back(function);
 		if (!m_isConnected.IsSet(0))
 			return;
@@ -471,7 +471,7 @@ namespace uba
 	bool NetworkClient::Send(NetworkMessage& message, void* response, u32 responseCapacity, bool async)
 	{
 		SCOPED_READ_LOCK(m_connectionsLock, connectionLock);
-		SCOPED_WRITE_LOCK(m_connectionsItLock, connectionItLock);
+		SCOPED_FUTEX(m_connectionsItLock, connectionItLock);
 		if (m_connectionsIt == m_connections.end())
 		{
 			if (m_isDisconnecting)

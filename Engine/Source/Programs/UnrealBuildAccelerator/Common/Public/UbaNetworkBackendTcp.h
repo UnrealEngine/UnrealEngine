@@ -49,10 +49,10 @@ namespace uba
 		void ThreadRecv(Connection& connection);
 
 		LoggerWithWriter m_logger;
-		ReaderWriterLock m_listenEntriesLock;
+		Futex m_listenEntriesLock;
 		List<ListenEntry> m_listenEntries;
 
-		ReaderWriterLock m_connectionsLock;
+		Futex m_connectionsLock;
 		List<Connection> m_connections;
 
 		Atomic<u64> m_totalSend;

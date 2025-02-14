@@ -498,12 +498,12 @@ namespace uba
 	u32 Session::AddFileMapping(StringKey fileNameKey, const tchar* fileName, const tchar* newFileName, u64 fileSize)
 	{
 		UBA_ASSERT(fileNameKey != StringKeyZero);
-		SCOPED_WRITE_LOCK(m_fileMappingTableLookupLock, lookupLock);
+		SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
 		auto insres = m_fileMappingTableLookup.try_emplace(fileNameKey);
 		FileMappingEntry& entry = insres.first->second;
 		lookupLock.Leave();
 
-		SCOPED_WRITE_LOCK(entry.lock, entryCs);
+		SCOPED_FUTEX(entry.lock, entryCs);
 
 		if (entry.handled)
 		{
@@ -532,12 +532,12 @@ namespace uba
 	{
 		TimerScope ts(Stats().waitMmapFromFile);
 
-		SCOPED_WRITE_LOCK(m_fileMappingTableLookupLock, lookupLock);
+		SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
 		auto insres = m_fileMappingTableLookup.try_emplace(fileNameKey);
 		FileMappingEntry& entry = insres.first->second;
 		lookupLock.Leave();
 
-		SCOPED_WRITE_LOCK(entry.lock, entryCs);
+		SCOPED_FUTEX(entry.lock, entryCs);
 
 		if (entry.handled)
 		{
@@ -656,12 +656,12 @@ namespace uba
 		//workName.Append(TC("MM:")).Append(len > 30 ? fileName + (len - 30) : fileName);
 		//TrackWorkScope tws(*m_workManager, workName.data);
 
-		SCOPED_WRITE_LOCK(m_fileMappingTableLookupLock, lookupLock);
+		SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
 		auto insres = m_fileMappingTableLookup.try_emplace(fileNameKey);
 		FileMappingEntry& entry = insres.first->second;
 		lookupLock.Leave();
 
-		SCOPED_WRITE_LOCK(entry.lock, entryCs);
+		SCOPED_FUTEX(entry.lock, entryCs);
 
 		if (entry.handled)
 		{
@@ -769,13 +769,13 @@ namespace uba
 			
 		#if 0//_DEBUG  // Bring this back, turned off right now because a few lines above the call to this method we add a mapping
 		{
-			SCOPED_WRITE_LOCK(m_fileMappingTableLookupLock, lookupLock);
+			SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
 			auto findIt = m_fileMappingTableLookup.find(fileNameKey);
 			if (findIt != m_fileMappingTableLookup.end())
 			{
 				FileMappingEntry& entry = findIt->second;
 				lookupLock.Leave();
-				SCOPED_WRITE_LOCK(entry.lock, entryCs);
+				SCOPED_FUTEX(entry.lock, entryCs);
 				UBA_ASSERT(!entry.mapping);
 			}
 		}
@@ -1305,13 +1305,13 @@ namespace uba
 
 		m_storage.RegisterExternalFileMappingsProvider([this](Storage::ExternalFileMapping& out, StringKey fileNameKey, const tchar* fileName)
 			{
-				SCOPED_READ_LOCK(m_fileMappingTableLookupLock, lookupLock);
+				SCOPED_FUTEX_READ(m_fileMappingTableLookupLock, lookupLock);
 				auto findIt = m_fileMappingTableLookup.find(fileNameKey);
 				if (findIt == m_fileMappingTableLookup.end())
 					return false;
 				FileMappingEntry& entry = findIt->second;
 				lookupLock.Leave();
-				SCOPED_READ_LOCK(entry.lock, entryLock);
+				SCOPED_FUTEX_READ(entry.lock, entryLock);
 				if (!entry.handled || !entry.success || !entry.mapping.IsValid())
 					return false;
 				out.handle = entry.mapping;
@@ -1366,7 +1366,7 @@ namespace uba
 		{
 			Vector<ProcessHandle> processes;
 			{
-				SCOPED_WRITE_LOCK(m_processesLock, lock);
+				SCOPED_FUTEX(m_processesLock, lock);
 				isEmpty = m_processes.empty();
 				processes.reserve(m_processes.size());
 				for (auto& pair : m_processes)
@@ -1387,7 +1387,7 @@ namespace uba
 			#if PLATFORM_WINDOWS
 			if (m_processJobObject != NULL)
 			{
-				SCOPED_WRITE_LOCK(m_processJobObjectLock, lock);
+				SCOPED_FUTEX(m_processJobObjectLock, lock);
 				CloseHandle(m_processJobObject);
 				m_processJobObject = NULL;
 			}
@@ -1831,7 +1831,7 @@ namespace uba
 		if (!process.IsChild() || m_traceChildProcesses)
 			m_trace.ProcessAdded(sessionId, processId, ToView(startInfo.GetDescription()), ToView(startInfo.breadcrumbs));
 
-		SCOPED_WRITE_LOCK(m_processesLock, lock);
+		SCOPED_FUTEX(m_processesLock, lock);
 		bool success = m_processes.try_emplace(processId, ProcessHandle(&process)).second;
 		UBA_ASSERT(success);(void)success;
 	}
@@ -1857,12 +1857,12 @@ namespace uba
 			Vector<ProcessLogLine> emptyLines;
 			auto& logLines = (exitCode != 0 || m_detailedTrace) ? process.m_logLines : emptyLines;
 			m_trace.ProcessExited(id, exitCode, writer.GetData(), writer.GetPosition(), logLines);
-			SCOPED_WRITE_LOCK(m_processStatsLock, lock);
+			SCOPED_FUTEX(m_processStatsLock, lock);
 			m_processStats.Add(process.m_processStats);
 			m_stats.Add(process.m_sessionStats);
 		}
 
-		SCOPED_WRITE_LOCK(m_processesLock, lock);
+		SCOPED_FUTEX(m_processesLock, lock);
 		m_deadProcesses.emplace_back(&process); // Here to prevent Process thread call trigger a delete of Process which causes a deadlock
 		auto& stats = m_applicationStats[applicationName.data];
 		stats.count++;
@@ -1873,7 +1873,7 @@ namespace uba
 
 	void Session::FlushDeadProcesses()
 	{
-		SCOPED_WRITE_LOCK(m_processesLock, lock);
+		SCOPED_FUTEX(m_processesLock, lock);
 		Vector<ProcessHandle> deadProcesses;
 		deadProcesses.swap(m_deadProcesses);
 		lock.Leave();
@@ -1901,7 +1901,7 @@ namespace uba
 			out.mappedFileTableSize = m_fileMappingTableSize;
 		}
 		{
-			SCOPED_READ_LOCK(m_fileMappingTableLookupLock, l);
+			SCOPED_FUTEX_READ(m_fileMappingTableLookupLock, l);
 			out.mappedFileTableCount = (u32)m_fileMappingTableLookup.size();
 		}
 		return true;
@@ -1928,7 +1928,7 @@ namespace uba
 
 	u32 Session::GetActiveProcessCount()
 	{
-		SCOPED_READ_LOCK(m_processesLock, cs);
+		SCOPED_FUTEX_READ(m_processesLock, cs);
 		return u32(m_processes.size());
 	}
 
@@ -2093,7 +2093,7 @@ namespace uba
 
 	void* Session::GetProcessEnvironmentVariables()
 	{
-		SCOPED_WRITE_LOCK(m_environmentVariablesLock, lock);
+		SCOPED_FUTEX(m_environmentVariablesLock, lock);
 		if (!m_environmentVariables.empty())
 			return m_environmentVariables.data();
 
@@ -2262,7 +2262,7 @@ namespace uba
 
 		if (m_runningRemote && !fileName.StartsWith(m_tempPath.data))
 		{
-			SCOPED_WRITE_LOCK(m_outputFilesLock, lock);
+			SCOPED_FUTEX(m_outputFilesLock, lock);
 			auto insres = m_outputFiles.try_emplace(fileName.data);
 			if (insres.second)
 			{
@@ -2279,7 +2279,7 @@ namespace uba
 			out.fileName.Append(fileName);
 		}
 
-		SCOPED_WRITE_LOCK(m_activeFilesLock, lock);
+		SCOPED_FUTEX(m_activeFilesLock, lock);
 		u32 wantsOnCloseId = m_wantsOnCloseIdCounter++;
 		out.closeId = wantsOnCloseId;
 		auto insres = m_activeFiles.try_emplace(wantsOnCloseId);
@@ -2293,7 +2293,7 @@ namespace uba
 
 	void RemoveWrittenFile(ProcessImpl& process, const TString& name)
 	{
-		SCOPED_WRITE_LOCK(process.m_writtenFilesLock, writtenLock);
+		SCOPED_FUTEX(process.m_writtenFilesLock, writtenLock);
 		auto& writtenFiles = process.m_writtenFiles;
 		auto findIt = writtenFiles.find(name);
 		if (findIt == writtenFiles.end())
@@ -2308,7 +2308,7 @@ namespace uba
 
 	bool Session::CloseFile(CloseFileResponse& out, const CloseFileMessage& msg)
 	{
-		SCOPED_WRITE_LOCK(m_activeFilesLock, lock);
+		SCOPED_FUTEX(m_activeFilesLock, lock);
 		auto findIt = m_activeFiles.find(msg.closeId);
 		if (findIt == m_activeFiles.end())
 			return m_logger.Error(TC("This should not happen. Got unknown closeId %u - %s"), msg.closeId, msg.fileName.data);
@@ -2344,7 +2344,7 @@ namespace uba
 					msgName = msg.newName.data;
 			}
 
-			SCOPED_WRITE_LOCK(msg.process.m_writtenFilesLock, writtenLock);
+			SCOPED_FUTEX(msg.process.m_writtenFilesLock, writtenLock);
 			auto insres = msg.process.m_writtenFiles.try_emplace(name);
 			WrittenFile& writtenFile = insres.first->second;
 
@@ -2460,12 +2460,12 @@ namespace uba
 	{
 		if (msg.closeId != 0)
 		{
-			SCOPED_WRITE_LOCK(m_activeFilesLock, lock);
+			SCOPED_FUTEX(m_activeFilesLock, lock);
 			m_activeFiles.erase(msg.closeId);
 		}
 
 		{
-			SCOPED_WRITE_LOCK(m_outputFilesLock, lock);
+			SCOPED_FUTEX(m_outputFilesLock, lock);
 			m_outputFiles.erase(msg.fileName.data);
 		}
 
@@ -2482,7 +2482,7 @@ namespace uba
 		out.fromName.Append(msg.fromName);
 		out.toName.Append(msg.toName);
 
-		SCOPED_WRITE_LOCK(m_activeFilesLock, lock);
+		SCOPED_FUTEX(m_activeFilesLock, lock);
 		u32 closeId = m_wantsOnCloseIdCounter++;
 		if (!m_activeFiles.try_emplace(closeId, ActiveFile{ msg.toName.data, msg.toKey }).second)
 		{
@@ -2749,11 +2749,11 @@ namespace uba
 			{
 				StringBuffer<> name;
 				Storage::GetMappingString(name, file.mappingHandle, 0);
-				SCOPED_WRITE_LOCK(m_fileMappingTableLookupLock, lookupLock);
+				SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
 				auto insres = m_fileMappingTableLookup.try_emplace(file.key);
 				FileMappingEntry& entry = insres.first->second;
 				lookupLock.Leave();
-				SCOPED_WRITE_LOCK(entry.lock, entryCs);
+				SCOPED_FUTEX(entry.lock, entryCs);
 				entry.handled = true;
 				entry.mapping = file.mappingHandle;
 				entry.mappingOffset = 0;
@@ -2941,7 +2941,7 @@ namespace uba
 
 		{
 			StringKey sourceFileKey = CaseInsensitiveFs ? ToStringKeyLower(ToView(sourceFile)) : ToStringKey(ToView(sourceFile));
-			SCOPED_WRITE_LOCK(m_virtualSourceFilesLock, virtualSourceFilesLock);
+			SCOPED_FUTEX(m_virtualSourceFilesLock, virtualSourceFilesLock);
 			auto insres = m_virtualSourceFiles.try_emplace(sourceFileKey);
 			if (insres.second)
 			{
@@ -2957,12 +2957,12 @@ namespace uba
 		}
 
 
-		SCOPED_WRITE_LOCK(m_fileMappingTableLookupLock, lookupLock);
+		SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
 		auto insres = m_fileMappingTableLookup.try_emplace(fileNameKey);
 		FileMappingEntry& entry = insres.first->second;
 		lookupLock.Leave();
 
-		SCOPED_WRITE_LOCK(entry.lock, entryLock);
+		SCOPED_FUTEX(entry.lock, entryLock);
 		
 		if (entry.handled)
 			return m_logger.Error(TC("Virtual file %s has already been registered"), filePath.data);

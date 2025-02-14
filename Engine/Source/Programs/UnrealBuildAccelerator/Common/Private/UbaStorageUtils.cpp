@@ -363,7 +363,7 @@ namespace uba
 			};
 
 		bool hasSendOneAtTheTimeLock = false;
-		auto lockGuard = MakeGuard([&]() { if (hasSendOneAtTheTimeLock) m_sendOneAtTheTimeLock.LeaveWrite(); });
+		auto lockGuard = MakeGuard([&]() { if (hasSendOneAtTheTimeLock) m_sendOneAtTheTimeLock.Leave(); });
 
 		while (sendLeft)
 		{
@@ -395,7 +395,7 @@ namespace uba
 
 			if (isFirst && !isDone && m_sendOneBigFileAtTheTime)
 			{
-				m_sendOneAtTheTimeLock.EnterWrite();
+				m_sendOneAtTheTimeLock.Enter();
 				hasSendOneAtTheTimeLock = true;
 			}
 

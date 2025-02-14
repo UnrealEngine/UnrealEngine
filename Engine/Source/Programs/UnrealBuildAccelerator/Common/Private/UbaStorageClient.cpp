@@ -129,10 +129,9 @@ namespace uba
 		u64 start = GetTime();
 
 		WorkManagerImpl workManager(workerCount, TC("UbaWorker(PopulateCasFromDirs)"));
-		ReaderWriterLock lock;
 		bool success = true;
 		UnorderedSet<u64> seenIds;
-		ReaderWriterLock seenIdsLock;
+		Futex seenIdsLock;
 
 		for (auto& dir : directories)
 			success = PopulateCasFromDirsRecursive(dir.c_str(), workManager, seenIds, seenIdsLock, shouldExit) && success;
@@ -238,7 +237,7 @@ namespace uba
 
 		StorageStats& stats = Stats();
 		CasEntry* casEntry = nullptr;
-		auto casEntryLock = MakeGuard([&]() { if (casEntry) casEntry->lock.LeaveWrite(); });
+		auto casEntryLock = MakeGuard([&]() { if (casEntry) casEntry->lock.Leave(); });
 		if (shouldStore)
 		{
 			TimerScope ts(stats.ensureCas);
@@ -250,7 +249,7 @@ namespace uba
 			casEntry = &m_casLookup.find(casKey)->second;
 			lock.Leave();
 
-			casEntry->lock.EnterWrite();
+			casEntry->lock.Enter();
 			if (casEntry->verified && casEntry->exists)
 				return true;
 
@@ -513,8 +512,8 @@ namespace uba
 			// So worst case in that scenario would be 10*48*64 = 30000 messages.
 			bool oneAtTheTime = false;//left > client->GetMessageMaxSize() * 2;
 			if (oneAtTheTime)
-				m_retrieveOneBatchAtTheTimeLock.EnterWrite();
-			auto oatg = MakeGuard([&]() { if (oneAtTheTime) m_retrieveOneBatchAtTheTimeLock.LeaveWrite(); });
+				m_retrieveOneBatchAtTheTimeLock.Enter();
+			auto oatg = MakeGuard([&]() { if (oneAtTheTime) m_retrieveOneBatchAtTheTimeLock.Leave(); });
 
 
 			if (isCompressed == IsCompressed(casKey))
@@ -953,7 +952,7 @@ namespace uba
 			m_proxyClient->client.PrintSummary(logger);
 	}
 
-	bool StorageClient::PopulateCasFromDirsRecursive(const tchar* dir, WorkManager& workManager, UnorderedSet<u64>& seenIds, ReaderWriterLock& seenIdsLock, const Function<bool()>& shouldExit)
+	bool StorageClient::PopulateCasFromDirsRecursive(const tchar* dir, WorkManager& workManager, UnorderedSet<u64>& seenIds, Futex& seenIdsLock, const Function<bool()>& shouldExit)
 	{
 		if (shouldExit && shouldExit())
 			return true;
@@ -966,7 +965,7 @@ namespace uba
 				fullPath.Resize(dirLen).Append(e.name);
 				if (IsDirectory(e.attributes))
 				{
-					SCOPED_WRITE_LOCK(seenIdsLock, lock);
+					SCOPED_FUTEX(seenIdsLock, lock);
 					if (!seenIds.insert(e.id).second)
 						return;
 					lock.Leave();
@@ -983,12 +982,12 @@ namespace uba
 					forKey.MakeLower();
 				StringKey fileNameKey = ToStringKey(forKey);
 				FileEntry& fileEntry = GetOrCreateFileEntry(fileNameKey);
-				fileEntry.lock.EnterWrite();
+				fileEntry.lock.Enter();
 				if (e.size == fileEntry.size && e.lastWritten == fileEntry.lastWritten)
 				{
 					fileEntry.verified = true;
 					fileEntry.casKey = AsCompressed(fileEntry.casKey, false); // TODO: Remove this when machines have flushed their db
-					fileEntry.lock.LeaveWrite();
+					fileEntry.lock.Leave();
 
 					SCOPED_WRITE_LOCK(m_localStorageFilesLock, lookupLock);
 					auto insres = m_localStorageFiles.try_emplace(fileEntry.casKey);
@@ -1005,7 +1004,7 @@ namespace uba
 
 				workManager.AddWork([&, fe = &fileEntry, lw = e.lastWritten, s = e.size, filePath = TString(fullPath.data)](const WorkContext& context)
 					{
-						auto feLockLeave = MakeGuard([fe]() { fe->lock.LeaveWrite(); });
+						auto feLockLeave = MakeGuard([fe]() { fe->lock.Leave(); });
 
 						if (shouldExit && shouldExit())
 							return;

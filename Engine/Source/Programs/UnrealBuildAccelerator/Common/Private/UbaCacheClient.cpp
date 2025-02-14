@@ -71,20 +71,20 @@ namespace uba
 
 		u32 id = 0;
 
-		ReaderWriterLock serverPathTableNetworkLock;
+		Futex serverPathTableNetworkLock;
 		CompactPathTable serverPathTable;
 		Atomic<u32> serverPathTableSize;
 
-		ReaderWriterLock serverCasKeyTableNetworkLock;
+		Futex serverCasKeyTableNetworkLock;
 		CompactCasKeyTable serverCasKeyTable;
 		Atomic<u32> serverCasKeyTableSize;
 
 		CompactPathTable sendPathTable;
-		ReaderWriterLock sendPathTableNetworkLock;
+		Futex sendPathTableNetworkLock;
 		u32 pathTableSizeSent = 0;
 
 		CompactCasKeyTable sendCasKeyTable;
-		ReaderWriterLock sendCasKeyTableNetworkLock;
+		Futex sendCasKeyTableNetworkLock;
 		u32 casKeyTableSizeSent = 0;
 	};
 
@@ -202,7 +202,7 @@ namespace uba
 		u32 requiredCasTableSize = 0;
 		bool success = true;
 
-		SCOPED_WRITE_LOCK(m_bucketsLock, bucketsLock);
+		SCOPED_FUTEX(m_bucketsLock, bucketsLock);
 		Bucket& bucket = m_buckets.try_emplace(bucketId, bucketId).first->second;
 		if (!bucket.sendPathTable.GetMemory())
 			bucket.sendPathTable.AddCommonStringSegments();
@@ -364,7 +364,7 @@ namespace uba
 						fa.GetFileInformationByHandle(fileInfo);
 
 						auto& fileEntry = m_storage.GetOrCreateFileEntry(CaseInsensitiveFs ? ToStringKeyLower(path) : ToStringKey(path));
-						SCOPED_READ_LOCK(fileEntry.lock, lock);
+						SCOPED_FUTEX_READ(fileEntry.lock, lock);
 
 						auto ToString = [](bool b) { return b ? TC("true") : TC("false"); };
 						return m_logger.Warning(TC("CasDb claims file %s has caskey %s but recalculating it gives us %s (FileEntry: %llu/%llu/%s, Real: %llu/%llu). Will not populate cache for %s"),
@@ -486,7 +486,7 @@ namespace uba
 
 		BinaryReader reader(memory, 0, SendMaxSize);
 
-		SCOPED_WRITE_LOCK(m_bucketsLock, bucketsLock);
+		SCOPED_FUTEX(m_bucketsLock, bucketsLock);
 		Bucket& bucket = m_buckets.try_emplace(bucketId, bucketId).first->second;
 		bucketsLock.Leave();
 
@@ -978,7 +978,7 @@ namespace uba
 
 	bool CacheClient::SendPathTable(Bucket& bucket, u32 requiredPathTableSize)
 	{
-		SCOPED_WRITE_LOCK(bucket.sendPathTableNetworkLock, lock);
+		SCOPED_FUTEX(bucket.sendPathTableNetworkLock, lock);
 		if (requiredPathTableSize <= bucket.pathTableSizeSent)
 			return true;
 
@@ -1003,7 +1003,7 @@ namespace uba
 
 	bool CacheClient::SendCasTable(Bucket& bucket, u32 requiredCasTableSize)
 	{
-		SCOPED_WRITE_LOCK(bucket.sendCasKeyTableNetworkLock, lock);
+		SCOPED_FUTEX(bucket.sendCasKeyTableNetworkLock, lock);
 		if (requiredCasTableSize <= bucket.casKeyTableSizeSent)
 			return true;
 
@@ -1206,7 +1206,7 @@ namespace uba
 		TimerScope ts2(stats.fetchCasTable);
 		u32 requiredPathTableOffset = 0;
 		{
-			SCOPED_WRITE_LOCK(bucket.serverCasKeyTableNetworkLock, lock);
+			SCOPED_FUTEX(bucket.serverCasKeyTableNetworkLock, lock);
 			while (!HasEnoughCasData(bucket, requiredCasTableOffset, requiredPathTableOffset))
 			{
 				if (!FetchCompactTable(bucket.id, bucket.serverCasKeyTable, requiredCasTableOffset + sizeof(CasKey) + 8, CacheMessageType_FetchCasTable2))
@@ -1215,7 +1215,7 @@ namespace uba
 			}
 		}
 		{
-			SCOPED_WRITE_LOCK(bucket.serverPathTableNetworkLock, lock);
+			SCOPED_FUTEX(bucket.serverPathTableNetworkLock, lock);
 			while (!HasEnoughPathData(bucket, requiredPathTableOffset))
 			{
 				u32 targetSize = requiredPathTableOffset + 200;
@@ -1498,25 +1498,17 @@ namespace uba
 		StringKey pathKey = ToStringKey(dirHasher);
 
 		PreparedDir* dir = nullptr;
-		#if !PLATFORM_WINDOWS
-		{
-			SCOPED_READ_LOCK(m_directoryPreparserLock, preparserLock);
-			auto findIt = m_directoryPreparser.find(pathKey);
-			if (findIt != m_directoryPreparser.end())
-				dir = &findIt->second;
-		}
-		#endif
 
 		if (!dir)
 		{
-			SCOPED_WRITE_LOCK(m_directoryPreparserLock, preparserLock);
+			SCOPED_FUTEX(m_directoryPreparserLock, preparserLock);
 			dir = &m_directoryPreparser.try_emplace(pathKey).first->second;
 		}
 
 		if (dir->done)
 			return;
 
-		SCOPED_WRITE_LOCK(dir->lock, lock);
+		SCOPED_FUTEX(dir->lock, lock);
 		if (dir->done)
 			return;
 		dir->done = true;

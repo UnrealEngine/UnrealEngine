@@ -34,8 +34,8 @@ namespace uba
 		CriticalSection(bool recursive = true);
 		~CriticalSection();
 
-		void Enter();
-		void Leave();
+		void Enter() const;
+		void Leave() const;
 
 	private:
 		#if PLATFORM_WINDOWS
@@ -59,10 +59,10 @@ namespace uba
 		void EnterRead() const;
 		void LeaveRead() const;
 
-		void EnterWrite();
-		void LeaveWrite();
+		void Enter();
+		void Leave();
 
-		bool TryEnterWrite();
+		bool TryEnter();
 
 	private:
 
@@ -85,6 +85,7 @@ namespace uba
 	#define SCOPED_WRITE_LOCK(readerWriterLock, name) ScopedWriteLock name(readerWriterLock);
 	#define SCOPED_CRITICAL_SECTION(cs, name) ScopedCriticalSection name(cs);
 	#define SCOPED_FUTEX(cs, name) ScopedFutex name(cs);
+	#define SCOPED_FUTEX_READ(cs, name) ScopedFutexRead name(cs);
 	#else
 	u64 GetTime();
 	struct ContentionTracker { void Add(u64 t) { time += t; ++count; }; Atomic<u64> time; Atomic<u64> count; const char* file; u64 line; };
@@ -100,6 +101,7 @@ namespace uba
 	#define SCOPED_WRITE_LOCK(readerWriterLock, name) SCOPED_LOCK_INTERNAL(readerWriterLock, ScopedWriteLock, name)
 	#define SCOPED_CRITICAL_SECTION(cs, name) SCOPED_LOCK_INTERNAL(cs, ScopedCriticalSection, name)
 	#define SCOPED_FUTEX(futex, name) SCOPED_LOCK_INTERNAL(futex, ScopedFutex, name)
+	#define SCOPED_FUTEX_READ(futex, name) SCOPED_LOCK_INTERNAL(futex, ScopedFutex, name)
 	#endif
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -107,12 +109,12 @@ namespace uba
 	class ScopedCriticalSection 
 	{
 	public:
-		ScopedCriticalSection(CriticalSection& cs) : m_cs(cs), m_active(true) { cs.Enter(); }
+		ScopedCriticalSection(const CriticalSection& cs) : m_cs(cs), m_active(true) { cs.Enter(); }
 		~ScopedCriticalSection() { Leave(); }
 		void Enter() { if (m_active) return; m_cs.Enter(); m_active = true; }
 		void Leave() { if (!m_active) return; m_cs.Leave(); m_active = false; }
 	private:
-		CriticalSection& m_cs;
+		const CriticalSection& m_cs;
 		bool m_active;
 	};
 
@@ -135,10 +137,10 @@ namespace uba
 	class ScopedWriteLock
 	{
 	public:
-		ScopedWriteLock(ReaderWriterLock& lock) : m_lock(lock) { lock.EnterWrite(); }
+		ScopedWriteLock(ReaderWriterLock& lock) : m_lock(lock) { lock.Enter(); }
 		~ScopedWriteLock() { Leave(); }
-		inline void Enter() { if (m_active) return; m_active = true; m_lock.EnterWrite(); }
-		inline void Leave() { if (!m_active) return; m_active = false; m_lock.LeaveWrite(); }
+		inline void Enter() { if (m_active) return; m_active = true; m_lock.Enter(); }
+		inline void Leave() { if (!m_active) return; m_active = false; m_lock.Leave(); }
 
 		ReaderWriterLock& m_lock;
 		bool m_active = true;
@@ -149,9 +151,11 @@ namespace uba
 	#if PLATFORM_WINDOWS
 	using Futex = ReaderWriterLock;
 	using ScopedFutex = ScopedWriteLock;
+	using ScopedFutexRead = ScopedReadLock;
 	#else
-	class Futex : public CriticalSection { Futex() : CriticalSection(false) {} };
+	class Futex : public CriticalSection { public: Futex() : CriticalSection(false) {} };
 	using ScopedFutex = ScopedCriticalSection;
+	using ScopedFutexRead = ScopedCriticalSection;
 	#endif
 
 

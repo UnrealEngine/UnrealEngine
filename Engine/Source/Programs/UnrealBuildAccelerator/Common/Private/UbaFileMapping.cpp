@@ -18,7 +18,7 @@
 namespace uba
 {
 	#if UBA_DEBUG_FILE_MAPPING
-	ReaderWriterLock g_fileMappingsLock;
+	Futex g_fileMappingsLock;
 	struct DebugFileMapping { TString hint; Atomic<u64> viewCount; };
 	UnorderedMap<HANDLE, DebugFileMapping> g_fileMappings;
 	UnorderedMap<const void*, HANDLE> g_viewMappings;
@@ -45,7 +45,7 @@ namespace uba
 		#if UBA_DEBUG_FILE_MAPPING
 		if (res)
 		{
-			SCOPED_WRITE_LOCK(g_fileMappingsLock, lock);
+			SCOPED_FUTEX(g_fileMappingsLock, lock);
 			auto insres = g_fileMappings.try_emplace(res, hint);(void)insres;
 			UBA_ASSERT(insres.second);
 			//logger.Info(TC("FILEMAPPING CREAT: %s %llu (%llu)"), hint, u64(res), g_fileMappings.size());
@@ -57,7 +57,7 @@ namespace uba
 #else
 	int asFileDescriptor(FileHandle fh);
 
-	ReaderWriterLock g_mappingUidCounterLock;
+	Futex g_mappingUidCounterLock;
 	Atomic<u64> g_mappingUidCounter;
 #endif
 
@@ -74,7 +74,7 @@ namespace uba
 		StringBuffer<64> lockDir;
 		lockDir.Append("/tmp/uba_shm_locks");
 
-		SCOPED_WRITE_LOCK(g_mappingUidCounterLock, lock);
+		SCOPED_FUTEX(g_mappingUidCounterLock, lock);
 		if (!g_mappingUidCounter)
 		{
 			// Create dir
@@ -259,7 +259,7 @@ namespace uba
 
 		#if UBA_DEBUG_FILE_MAPPING
 		{
-			SCOPED_WRITE_LOCK(g_fileMappingsLock, lock);
+			SCOPED_FUTEX(g_fileMappingsLock, lock);
 			auto findIt = g_fileMappings.find(fileMappingObject.handle);
 			UBA_ASSERTF(findIt != g_fileMappings.end(), TC("Mapping nonexisting handle: %llu"), u64(fileMappingObject.handle));
 			auto insres = g_viewMappings.try_emplace(res, fileMappingObject.handle);
@@ -287,7 +287,7 @@ namespace uba
 
 		#if UBA_DEBUG_FILE_MAPPING
 		{
-			SCOPED_WRITE_LOCK(g_fileMappingsLock, lock);
+			SCOPED_FUTEX(g_fileMappingsLock, lock);
 			auto findIt = g_viewMappings.find(lpBaseAddress);
 			UBA_ASSERT(findIt != g_viewMappings.end());
 			auto findIt2 = g_fileMappings.find(findIt->second);
@@ -314,7 +314,7 @@ namespace uba
 		#if UBA_DEBUG_FILE_MAPPING
 		if (h.IsValid())
 		{
-			SCOPED_WRITE_LOCK(g_fileMappingsLock, lock);
+			SCOPED_FUTEX(g_fileMappingsLock, lock);
 			auto findIt = g_fileMappings.find(h.handle);
 			UBA_ASSERTF(findIt != g_fileMappings.end(), TC("Handle: %llu"), u64(h.handle));
 			UBA_ASSERTF(!findIt->second.viewCount.load(), TC("Closing file mapping with %llu open views (%s)"), findIt->second.viewCount.load(), findIt->second.hint.c_str());
@@ -368,7 +368,7 @@ namespace uba
 
 		#if UBA_DEBUG_FILE_MAPPING
 		{
-			SCOPED_WRITE_LOCK(g_fileMappingsLock, lock);
+			SCOPED_FUTEX(g_fileMappingsLock, lock);
 			auto insres = g_fileMappings.try_emplace(targetHandle.mh, hint);(void)insres;
 			UBA_ASSERT(insres.second);
 			//logger.Info(TC("FILEMAPPING DUPLI: %s %llu (%llu)"), hint, targetHandle.mh, g_fileMappings.size());
@@ -523,7 +523,7 @@ namespace uba
 	{
 		while (true)
 		{
-			SCOPED_WRITE_LOCK(storage.availableFilesLock, lock);
+			SCOPED_FUTEX(storage.availableFilesLock, lock);
 			for (u32 i = storage.availableFilesCount; i!=0; --i)
 			{
 				u32 index = i - 1;
@@ -561,7 +561,7 @@ namespace uba
 
 	void FileMappingBuffer::PushFile(MappingStorage& storage, File* file)
 	{
-		SCOPED_WRITE_LOCK(storage.availableFilesLock, lock);
+		SCOPED_FUTEX(storage.availableFilesLock, lock);
 		storage.availableFiles[storage.availableFilesCount++] = file;
 		storage.availableFilesEvent.Set();
 	}
@@ -571,7 +571,7 @@ namespace uba
 		u32 locksTaken = 0;
 		while (locksTaken < storage.fileCount)
 		{
-			SCOPED_WRITE_LOCK(storage.availableFilesLock, lock);
+			SCOPED_FUTEX(storage.availableFilesLock, lock);
 			if (storage.availableFilesCount == 0)
 			{
 				lock.Leave();
@@ -724,7 +724,7 @@ namespace uba
 
 	FileMappingAllocator::Allocation FileMappingAllocator::Alloc(const tchar* hint)
 	{
-		SCOPED_WRITE_LOCK(m_mappingLock, lock);
+		SCOPED_FUTEX(m_mappingLock, lock);
 
 		u64 index = m_mappingCount;
 		bool needCommit = false;
@@ -769,7 +769,7 @@ namespace uba
 		if (!UnmapViewOfFile(m_logger, allocation.memory, m_blockSize, m_name))
 			m_logger.Error(TC("%s - Failed to unmap view of file (%s)"), m_name, LastErrorToText().data);
 		u64 index = allocation.offset / m_blockSize;
-		SCOPED_WRITE_LOCK(m_mappingLock, lock);
+		SCOPED_FUTEX(m_mappingLock, lock);
 		m_availableBlocks.insert(index);
 	}
 }

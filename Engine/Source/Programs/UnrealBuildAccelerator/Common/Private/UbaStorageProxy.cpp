@@ -179,13 +179,13 @@ namespace uba
 
 		workContext.tracker.AddHint(StringView(hint).GetFileName());
 
-		SCOPED_WRITE_LOCK(m_filesLock, filesLock);
+		SCOPED_FUTEX(m_filesLock, filesLock);
 		FileEntry& file = m_files.try_emplace(casKey).first->second;
 		filesLock.Leave();
 
 		u32 clientId = connectionInfo.GetId();
 
-		SCOPED_WRITE_LOCK(file.lock, fileLock);
+		SCOPED_FUTEX(file.lock, fileLock);
 		if (file.memory || file.error)
 		{
 			fileLock.Leave();
@@ -247,7 +247,7 @@ namespace uba
 
 		auto sendResponses = MakeGuard([&]()
 			{
-				SCOPED_WRITE_LOCK(file.lock, fileLock);
+				SCOPED_FUTEX(file.lock, fileLock);
 				file.error = error;
 				file.memory = memory;
 				auto f = file.beginMessage;
@@ -358,7 +358,7 @@ namespace uba
 		activeLock.Leave();
 
 		FileEntry& file = *fetch.file;
-		SCOPED_WRITE_LOCK(file.lock, fileLock);
+		SCOPED_FUTEX(file.lock, fileLock);
 		if (file.error)
 			return false;
 
@@ -389,7 +389,7 @@ namespace uba
 		auto& file = mif.file;
 		if (mif.error)
 		{
-			SCOPED_WRITE_LOCK(file.lock, fileLock);
+			SCOPED_FUTEX(file.lock, fileLock);
 			file.error = true;
 		}
 		else
@@ -397,7 +397,7 @@ namespace uba
 			mif.message.ProcessAsyncResults(mif.reader);
 		}
 
-		SCOPED_WRITE_LOCK(file.lock, fileLock);
+		SCOPED_FUTEX(file.lock, fileLock);
 
 		UBA_ASSERT(file.segmentMessages[mif.fetchIndex] == &mif);
 		file.segmentMessages[mif.fetchIndex] = nullptr;
@@ -438,7 +438,7 @@ namespace uba
 		return true;
 	}
 
-	bool StorageProxy::GetFileFromLocalStorage(u32 clientId, const CasKey& casKey, FileEntry& file, ScopedWriteLock& fileLock)
+	bool StorageProxy::GetFileFromLocalStorage(u32 clientId, const CasKey& casKey, FileEntry& file, ScopedFutex& fileLock)
 	{
 		if (!m_useLocalStorage || !m_localStorage || !IsCompressed(casKey) || !m_inProcessClientId || clientId == m_inProcessClientId)
 			return true;

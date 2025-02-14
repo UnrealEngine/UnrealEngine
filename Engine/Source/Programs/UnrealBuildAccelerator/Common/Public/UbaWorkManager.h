@@ -70,12 +70,12 @@ namespace uba
 
 		Vector<Worker*> m_workers;
 		struct Work { WorkFunction func; TString desc; };
-		ReaderWriterLock m_workLock;
+		Futex m_workLock;
 		List<Work> m_work;
 		Atomic<u32> m_activeWorkerCount;
 		Atomic<u32> m_workCounter;
 
-		ReaderWriterLock m_availableWorkersLock;
+		Futex m_availableWorkersLock;
 		Worker* m_firstAvailableWorker = nullptr;
 	};
 
@@ -110,7 +110,7 @@ namespace uba
 			u32 refCount;
 			u32 activeCount;
 			bool isDone;
-			ReaderWriterLock lock;
+			Futex lock;
 			Event* doneEvent;
 		};
 
@@ -129,7 +129,7 @@ namespace uba
 				u32 active = 0;
 				while (true)
 				{
-					SCOPED_WRITE_LOCK(context->lock, l);
+					SCOPED_FUTEX(context->lock, l);
 					context->activeCount -= active;
 					context->isDone = context->it == context->end;
 					if (context->isDone)

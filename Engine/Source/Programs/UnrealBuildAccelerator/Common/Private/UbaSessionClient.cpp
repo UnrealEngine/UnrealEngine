@@ -218,11 +218,11 @@ namespace uba
 	bool SessionClient::GetCasKeyForFile(CasKey& out, u32 processId, const StringView& fileName, const StringKey& fileNameKey)
 	{
 		TimerScope waitTimer(Stats().waitGetFileMsg);
-		SCOPED_WRITE_LOCK(m_nameToHashLookupLock, lock);
+		SCOPED_FUTEX(m_nameToHashLookupLock, lock);
 		auto insres = m_nameToHashLookup.try_emplace(fileNameKey);
 		HashRec& rec = insres.first->second;
 		lock.Leave();
-		SCOPED_WRITE_LOCK(rec.lock, lock2);
+		SCOPED_FUTEX(rec.lock, lock2);
 		if (rec.key == CasKeyZero)//!rec.serverTime)
 		{
 			waitTimer.Cancel();
@@ -328,12 +328,12 @@ namespace uba
 		UBA_ASSERT(application && *application);
 		bool isAbsolute = IsAbsolutePath(startInfo.application);
 
-		SCOPED_WRITE_LOCK(m_handledApplicationEnvironmentsLock, environmentslock);
+		SCOPED_FUTEX(m_handledApplicationEnvironmentsLock, environmentslock);
 		auto insres = m_handledApplicationEnvironments.try_emplace(application);
 		environmentslock.Leave();
 
 		ApplicationEnvironment& appEnv = insres.first->second;
-		SCOPED_WRITE_LOCK(appEnv.lock, lock);
+		SCOPED_FUTEX(appEnv.lock, lock);
 
 		if (!appEnv.realApplication.empty())
 		{
@@ -456,7 +456,7 @@ namespace uba
 		StringBuffer<> lower;
 		lower.Append(applicationDir).Append(PathSeparator).Append(binaryName);
 		lower.MakeLower();
-		SCOPED_WRITE_LOCK(m_binFileLock, lock);
+		SCOPED_FUTEX(m_binFileLock, lock);
 
 		auto insres = m_writtenBinFiles.try_emplace(lower.data, casKey);
 		if (!insres.second)
@@ -544,7 +544,7 @@ namespace uba
 		// Code for doing retry if failing to decompress casfile. We've seen cases of corrupt cas files on clients
 		bool shouldRetry = true;
 		FileMappingEntry* retryEntry = nullptr;
-		auto retryEntryGuard = MakeGuard([&]() { if (retryEntry) retryEntry->lock.LeaveWrite(); });
+		auto retryEntryGuard = MakeGuard([&]() { if (retryEntry) retryEntry->lock.Leave(); });
 
 		while (true)
 		{
@@ -582,12 +582,12 @@ namespace uba
 					StorageStats& stats = m_storage.Stats();
 					TimerScope ts(stats.ensureCas);
 
-					SCOPED_WRITE_LOCK(m_fileMappingTableLookupLock, lookupLock);
+					SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
 					auto insres = m_fileMappingTableLookup.try_emplace(fileNameKey);
 					FileMappingEntry& entry = insres.first->second;
 					lookupLock.Leave();
 
-					SCOPED_WRITE_LOCK(entry.lock, entryCs);
+					SCOPED_FUTEX(entry.lock, entryCs);
 					ts.Leave();
 
 					if (entry.handled)
@@ -637,10 +637,10 @@ namespace uba
 
 						// We need to take a lock around the file map entry since there might be another thread also wanting to map this
 						{
-							SCOPED_WRITE_LOCK(m_fileMappingTableLookupLock, lookupLock);
+							SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
 							retryEntry = &m_fileMappingTableLookup.try_emplace(fileNameKey).first->second;
 							lookupLock.Leave();
-							retryEntry->lock.EnterWrite();
+							retryEntry->lock.Enter();
 							retryEntry->handled = false;
 						}
 
@@ -731,12 +731,12 @@ namespace uba
 		if (msg.closeId != 0)
 		{
 			UBA_ASSERTF(false, TC("This has not been tested properly"));
-			SCOPED_WRITE_LOCK(m_activeFilesLock, lock);
+			SCOPED_FUTEX(m_activeFilesLock, lock);
 			sendDelete = m_activeFiles.erase(msg.closeId) == 0;
 		}
 
 		{
-			SCOPED_WRITE_LOCK(m_outputFilesLock, lock);
+			SCOPED_FUTEX(m_outputFilesLock, lock);
 			sendDelete = m_outputFiles.erase(msg.fileName.data) == 0 && sendDelete;
 		}
 
@@ -777,7 +777,7 @@ namespace uba
 
 	bool SessionClient::CopyFile(CopyFileResponse& out, const CopyFileMessage& msg)
 	{
-		SCOPED_WRITE_LOCK(m_outputFilesLock, lock);
+		SCOPED_FUTEX(m_outputFilesLock, lock);
 		auto findIt = m_outputFiles.find(msg.fromName.data);
 		if (findIt == m_outputFiles.end())
 		{
@@ -826,7 +826,7 @@ namespace uba
 		auto& process = msg.process;
 
 		{
-			SCOPED_WRITE_LOCK(process.m_writtenFilesLock, lock);
+			SCOPED_FUTEX(process.m_writtenFilesLock, lock);
 			auto& writtenFiles = process.m_writtenFiles;
 			auto findIt = writtenFiles.find(fromName);
 			if (findIt != writtenFiles.end())
@@ -846,7 +846,7 @@ namespace uba
 
 		bool sendMove = true;
 		{
-			SCOPED_WRITE_LOCK(m_outputFilesLock, lock);
+			SCOPED_FUTEX(m_outputFilesLock, lock);
 			auto findIt = m_outputFiles.find(fromName);
 			if (findIt != m_outputFiles.end())
 			{
@@ -878,7 +878,7 @@ namespace uba
 		const tchar* fromName = msg.fileName.data;
 
 		{
-			SCOPED_WRITE_LOCK(msg.process.m_writtenFilesLock, lock);
+			SCOPED_FUTEX(msg.process.m_writtenFilesLock, lock);
 			auto& writtenFiles = msg.process.m_writtenFiles;
 			auto findIt = writtenFiles.find(fromName);
 			if (findIt != writtenFiles.end())
@@ -943,11 +943,11 @@ namespace uba
 		// TODO: There is a potential risk here where two different applications asks for the full name of a file
 		// and they have different bin/working dir.. and there are two versions of this file.
 
-		SCOPED_WRITE_LOCK(m_nameToNameLookupLock, lock);
+		SCOPED_FUTEX(m_nameToNameLookupLock, lock);
 		auto insres = m_nameToNameLookup.try_emplace(msg.fileName.data);
 		NameRec& rec = insres.first->second;
 		lock.Leave();
-		SCOPED_WRITE_LOCK(rec.lock, lock2);
+		SCOPED_FUTEX(rec.lock, lock2);
 
 		if (rec.handled)
 		{
@@ -1031,7 +1031,7 @@ namespace uba
 		ActiveUpdateDirectoryEntry* next = nullptr;
 		bool success = true;
 
-		static bool Wait(SessionClient& client, ActiveUpdateDirectoryEntry*& first, ScopedWriteLock& lock, u32 readPos, const tchar* hint)
+		static bool Wait(SessionClient& client, ActiveUpdateDirectoryEntry*& first, ScopedFutex& lock, u32 readPos, const tchar* hint)
 		{
 			ActiveUpdateDirectoryEntry item;
 			item.next = first;
@@ -1111,7 +1111,7 @@ namespace uba
 			u8* pos = m_directoryTableMem + readPos;
 			u32 toRead = u32(reader.GetLeft());
 
-			SCOPED_WRITE_LOCK(m_directoryTableLock, lock);
+			SCOPED_FUTEX(m_directoryTableLock, lock);
 
 			if (m_directoryTableError)
 				return false;
@@ -1213,14 +1213,14 @@ namespace uba
 
 		u32 addCount = 0;
 		BinaryReader r(m_nameToHashTableMem.memory, readStartPos, NameToHashMemSize);
-		SCOPED_WRITE_LOCK(m_nameToHashLookupLock, lock);
+		SCOPED_FUTEX(m_nameToHashLookupLock, lock);
 		while (r.GetPosition() < localTableSize)
 		{
 			StringKey name = r.ReadStringKey();
 			CasKey hash = r.ReadCasKey();
 
 			HashRec& rec = m_nameToHashLookup[name];
-			SCOPED_WRITE_LOCK(rec.lock, lock2);
+			SCOPED_FUTEX(rec.lock, lock2);
 			if (serverTime < rec.serverTime)
 				continue;
 			rec.key = hash;
@@ -1688,7 +1688,7 @@ namespace uba
 		{
 			ProcessRec(ProcessImpl* impl) : handle(impl) {}
 			ProcessHandle handle;
-			ReaderWriterLock lock;
+			Futex lock;
 			Atomic<bool> isKilled;
 			Atomic<bool> isDone;
 			float weight = 1.0f;
@@ -1727,8 +1727,8 @@ namespace uba
 					++it;
 					continue;
 				}
-				r.lock.EnterWrite();
-				r.lock.LeaveWrite();
+				r.lock.Enter();
+				r.lock.Leave();
 				it = activeProcesses.erase(it);
 			}
 
@@ -1777,7 +1777,7 @@ namespace uba
 					ProcessRec& rec = *it;
 					if (rec.isKilled || rec.isDone)
 						continue;
-					SCOPED_WRITE_LOCK(rec.lock, lock);
+					SCOPED_FUTEX(rec.lock, lock);
 					if (rec.isDone)
 						continue;
 					rec.handle.Cancel(true);
@@ -1913,7 +1913,7 @@ namespace uba
 								session.m_waitToSendEvent.Set();
 							});
 
-						SCOPED_WRITE_LOCK(rec->lock, lock);
+						SCOPED_FUTEX(rec->lock, lock);
 						auto doneGuard = MakeGuard([&]() { rec->isDone = true; session.m_waitToSendEvent.Set(); });
 
 						if (rec->isKilled)
@@ -2018,7 +2018,7 @@ namespace uba
 						break;
 					}
 
-					SCOPED_READ_LOCK(m_processesLock, processesLock);
+					SCOPED_FUTEX_READ(m_processesLock, processesLock);
 					if (m_processes.empty())
 						break;
 					processesLock.Leave();
@@ -2190,11 +2190,11 @@ namespace uba
 				StringKey dirKey = ToStringKey(dirName);
 
 				{	// Optimization to reduce number of messages
-					SCOPED_WRITE_LOCK(m_dirVisitedLock, l);
+					SCOPED_FUTEX(m_dirVisitedLock, l);
 					DirVisitedEntry& entry = m_dirVisited[dirKey];
 					l.Leave();
 				
-					SCOPED_WRITE_LOCK(entry.lock, l2);
+					SCOPED_FUTEX(entry.lock, l2);
 					if (!entry.handled)
 					{
 						ListDirectoryResponse out;
@@ -2328,7 +2328,7 @@ namespace uba
 
 		CasKey key = ToCasKey(CasKeyHasher().Update(data, size), false);
 
-		SCOPED_WRITE_LOCK(m_hostRunCacheLock, l);
+		SCOPED_FUTEX(m_hostRunCacheLock, l);
 		auto insres = m_hostRunCache.try_emplace(key);
 		auto& buffer = insres.first->second;
 		if (!insres.second)
@@ -2384,10 +2384,10 @@ namespace uba
 
 	bool SessionClient::FlushWrittenFiles(ProcessImpl& process)
 	{
-		SCOPED_WRITE_LOCK(process.m_writtenFilesLock, lock);
+		SCOPED_FUTEX(process.m_writtenFilesLock, lock);
 		bool success = SendFiles(process, process.m_processStats.sendFiles);
 		{
-			SCOPED_WRITE_LOCK(m_outputFilesLock, lock2);
+			SCOPED_FUTEX(m_outputFilesLock, lock2);
 			for (auto& kv : process.m_writtenFiles)
 				m_outputFiles.erase(kv.first);
 		}

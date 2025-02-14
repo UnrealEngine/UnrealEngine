@@ -56,7 +56,7 @@ namespace uba
 		bool HandleDefault(MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer);
 
 		struct FileEntry;
-		bool GetFileFromLocalStorage(u32 clientId, const CasKey& casKey, FileEntry& file, ScopedWriteLock& fileLock);
+		bool GetFileFromLocalStorage(u32 clientId, const CasKey& casKey, FileEntry& file, ScopedFutex& fileLock);
 		bool SendFetchBeginResponse(u32 clientId, FileEntry& file, BinaryWriter& writer, bool writeData = true);
 		bool UpdateFetch(u32 clientId, u16 fetchId, u64 segmentSize);
 		bool SendEnd(const CasKey& key);
@@ -77,7 +77,7 @@ namespace uba
 
 		struct FileEntry
 		{
-			ReaderWriterLock lock;
+			Futex lock;
 			u8* memory = nullptr;
 			u64 size = 0;
 			Atomic<u64> received;
@@ -92,7 +92,7 @@ namespace uba
 			Vector<SegmentMessage*> segmentMessages;
 		};
 
-		ReaderWriterLock m_filesLock;
+		Futex m_filesLock;
 		UnorderedMap<CasKey, FileEntry> m_files;
 
 		struct ActiveFetch

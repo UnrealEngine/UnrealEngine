@@ -43,7 +43,7 @@ namespace uba
 
 		m_server.RegisterOnClientConnected(ServiceId, [this](const Guid& clientUid, u32 clientId)
 			{
-				SCOPED_WRITE_LOCK(m_loadCasTableLock, lock);
+				SCOPED_FUTEX(m_loadCasTableLock, lock);
 				if (!m_casTableLoaded)
 					LoadCasTable(true);
 			});
@@ -94,14 +94,14 @@ namespace uba
 		//if (m_storeCompressed)
 		//	actualKey = AsCompressed(casKey, true);
 
-		SCOPED_WRITE_LOCK(m_waitEntriesLock, waitLock);
+		SCOPED_FUTEX(m_waitEntriesLock, waitLock);
 		WaitEntry& waitEntry = m_waitEntries[actualKey];
 		++waitEntry.refCount;
 		waitLock.Leave();
 
 		auto g = MakeGuard([&]()
 			{
-				SCOPED_WRITE_LOCK(m_waitEntriesLock, waitLock2);
+				SCOPED_FUTEX(m_waitEntriesLock, waitLock2);
 				if (!--waitEntry.refCount)
 					m_waitEntries.erase(actualKey);
 			});
@@ -461,7 +461,7 @@ namespace uba
 							{
 								FileEntry& fileEntry = findIt->second;
 								lookupLock.Leave();
-								SCOPED_READ_LOCK(fileEntry.lock, entryLock);
+								SCOPED_FUTEX_READ(fileEntry.lock, entryLock);
 								if (fileEntry.verified)
 									checkedCasKey = fileEntry.casKey;
 							}
@@ -959,7 +959,7 @@ namespace uba
 					stats.recvCasBytesComp += activeStore.fileSize;
 					stats.recvCasBytesRaw += activeStore.actualSize;
 
-					SCOPED_WRITE_LOCK(m_waitEntriesLock, waitLock);
+					SCOPED_FUTEX(m_waitEntriesLock, waitLock);
 					auto waitFindIt = m_waitEntries.find(casEntry.key);
 					if (waitFindIt != m_waitEntries.end())
 					{
@@ -1038,7 +1038,7 @@ namespace uba
 
 	u16 StorageServer::PopId()
 	{
-		SCOPED_WRITE_LOCK(m_availableIdsLock, lock);
+		SCOPED_FUTEX(m_availableIdsLock, lock);
 		if (m_availableIds.empty())
 		{
 			UBA_ASSERT(m_availableIdsHigh < u16(~0) - 1);
@@ -1051,7 +1051,7 @@ namespace uba
 
 	void StorageServer::PushId(u16 id)
 	{
-		SCOPED_WRITE_LOCK(m_availableIdsLock, lock);
+		SCOPED_FUTEX(m_availableIdsLock, lock);
 		m_availableIds.push_back(id);
 	}
 

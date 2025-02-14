@@ -102,10 +102,10 @@ namespace uba
 		Atomic<bool> m_isRunningMaintenance;
 		Atomic<bool> m_bucketIsOverflowing;
 
-		ReaderWriterLock m_bucketsLock;
+		Futex m_bucketsLock;
 		Map<u64, Bucket> m_buckets;
 
-		ReaderWriterLock m_connectionsLock;
+		Futex m_connectionsLock;
 		Map<u32, Connection> m_connections;
 
 		Atomic<bool> m_shutdownRequested = false;

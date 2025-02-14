@@ -99,7 +99,7 @@ namespace uba
 
 		~BufferSlots();
 
-		ReaderWriterLock m_slotsLock;
+		Futex m_slotsLock;
 		Vector<u8*> m_slots;
 	};
 
@@ -199,7 +199,7 @@ namespace uba
 		ReaderWriterLock m_fileTableLookupLock;
 		struct FileEntry
 		{
-			ReaderWriterLock lock;
+			Futex lock;
 			CasKey casKey;
 			u64 size = 0;
 			u64 lastWritten = 0;
@@ -229,7 +229,7 @@ namespace uba
 		};
 
 		UnorderedMap<CasKey, CasEntry> m_casLookup;
-		ReaderWriterLock m_accessLock;
+		Futex m_accessLock;
 		CasEntry* m_newestAccessed = nullptr;
 		CasEntry* m_oldestAccessed = nullptr;
 		u64 m_casTotalBytes = 0;
@@ -249,11 +249,11 @@ namespace uba
 		ExternalFileMappingsProvider m_externalFileMappingsProvider;
 
 		u32 m_maxParallelCopyOrLink;
-		ReaderWriterLock m_activeCopyOrLinkLock;
+		Futex m_activeCopyOrLinkLock;
 		Event m_activeCopyOrLinkEvent;
 		u32 m_activeCopyOrLink = 0;
 
-		ReaderWriterLock m_casTableLoadSaveLock;
+		Futex m_casTableLoadSaveLock;
 		bool m_casTableLoaded = false;
 
 		FileMappingBuffer m_casDataBuffer;

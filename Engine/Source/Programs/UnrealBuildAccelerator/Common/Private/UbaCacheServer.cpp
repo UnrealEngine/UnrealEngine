@@ -134,7 +134,7 @@ namespace uba
 		CompactPathTable pathTable;
 		CompactCasKeyTable casKeyTable;
 
-		ReaderWriterLock cacheEntryLookupLock;
+		Futex cacheEntryLookupLock;
 		UnorderedMap<CasKey, CacheEntry> cacheEntryLookup;
 		u64 id;
 		u32 index = ~0u;
@@ -584,7 +584,7 @@ namespace uba
 
 		do
 		{
-			SCOPED_WRITE_LOCK(m_connectionsLock, lock2);
+			SCOPED_FUTEX(m_connectionsLock, lock2);
 			if (!m_connections.empty())
 				return true;
 			m_isRunningMaintenance = true;
@@ -594,7 +594,7 @@ namespace uba
 
 			auto g = MakeGuard([&]()
 				{
-					SCOPED_WRITE_LOCK(m_connectionsLock, lock2);
+					SCOPED_FUTEX(m_connectionsLock, lock2);
 					m_isRunningMaintenance = false;
 				});
 
@@ -738,7 +738,7 @@ namespace uba
 			});
 
 
-		ReaderWriterLock globalStatsLock;
+		Futex globalStatsLock;
 		u64 now = GetSystemTimeAsFileTime();
 		u64 oldest = 0;
 		u64 oldestUsedTime = 0;
@@ -798,7 +798,7 @@ namespace uba
 
 				auto& deletedOffsets = context->deletedOffsets;
 
-				ReaderWriterLock bucketLock;
+				Futex bucketLock;
 				Vector<CasKey> keysToErase;
 
 
@@ -1002,7 +1002,7 @@ namespace uba
 
 
 					{
-						SCOPED_WRITE_LOCK(bucketLock, lock2);
+						SCOPED_FUTEX(bucketLock, lock2);
 						if (!bucket.oldestUsedTime || entriesOldestUsed < bucket.oldestUsedTime)
 							bucket.oldestUsedTime = entriesOldestUsed;
 						if (!bucketOldest || entriesOldest < bucketOldest)
@@ -1019,7 +1019,7 @@ namespace uba
 				});
 
 				{
-					SCOPED_WRITE_LOCK(globalStatsLock, l);
+					SCOPED_FUTEX(globalStatsLock, l);
 					if (!oldestUsedTime || bucketOldest < oldestUsedTime)
 						oldestUsedTime = bucket.oldestUsedTime;
 					if (!oldest || bucketOldest < oldest)
@@ -1239,7 +1239,7 @@ namespace uba
 				longestUnusedSeconds = GetFileTimeAsSeconds(now - m_creationTime - bucket.oldestUsedTime);
 			m_logger.Info(TC("    Bucket %u Done (%s). CacheEntries: %s (%s) PathTable: %s CasTable: %s LongestUnused: %s"), bucket.index, TimeToText(GetTime() - bucketStartTime).str, CountToText(bucket.totalEntryCount).str, BytesToText(bucket.totalEntrySize).str, BytesToText(bucket.m_pathTable.GetSize()).str, BytesToText(bucket.m_casKeyTable.GetSize()).str, TimeToText(MsToTime(longestUnusedSeconds*1000), true).str);
 
-			SCOPED_WRITE_LOCK(globalStatsLock, l);
+			SCOPED_FUTEX(globalStatsLock, l);
 			maxCommittedMemory = Max(maxCommittedMemory, memoryBlock.writtenSize);
 
 		}, AsView(TC("")), true);
@@ -1276,7 +1276,7 @@ namespace uba
 	{
 		if (!m_shutdownRequested)
 			return false;
-		SCOPED_READ_LOCK(m_connectionsLock, lock2);
+		SCOPED_FUTEX(m_connectionsLock, lock2);
 		if (!m_connections.empty() || m_addsSinceMaintenance)
 			return false;
 		return true;
@@ -1287,7 +1287,7 @@ namespace uba
 		StringBuffer<> log;
 		log.Appendf(TC("Client %u disconnected"), clientId);
 
-		SCOPED_WRITE_LOCK(m_connectionsLock, lock);
+		SCOPED_FUTEX(m_connectionsLock, lock);
 		auto it = m_connections.find(clientId);
 		if (it != m_connections.end())
 		{
@@ -1309,7 +1309,7 @@ namespace uba
 	{
 		u64 id = reader.Read7BitEncoded();
 		u32 bucketVersion = u32(id >> 35u);
-		SCOPED_WRITE_LOCK(m_connectionsLock, lock);
+		SCOPED_FUTEX(m_connectionsLock, lock);
 		auto& connection = m_connections[connectionInfo.GetId()];
 		if (outClientVersion)
 		{
@@ -1329,7 +1329,7 @@ namespace uba
 	CacheServer::Bucket& CacheServer::GetBucket(u64 id, const tchar* reason, bool addCommon)
 	{
 		u32 bucketVersion = u32(id >> 35u);
-		SCOPED_WRITE_LOCK(m_bucketsLock, bucketsLock);
+		SCOPED_FUTEX(m_bucketsLock, bucketsLock);
 		auto insres = m_buckets.try_emplace(id, id, bucketVersion);
 		auto& bucket = insres.first->second;
 		if (!insres.second)
@@ -1365,7 +1365,7 @@ namespace uba
 			if (reader.GetLeft())
 				hint = reader.ReadString();
 
-			SCOPED_WRITE_LOCK(m_connectionsLock, lock);
+			SCOPED_FUTEX(m_connectionsLock, lock);
 			if (m_isRunningMaintenance)
 			{
 				writer.WriteBool(false);
@@ -1414,7 +1414,7 @@ namespace uba
 			if (reader.GetLeft())
 				success = reader.ReadBool();
 
-			SCOPED_WRITE_LOCK(connectionBucket.cacheEntryLookupLock, lock2);
+			SCOPED_FUTEX(connectionBucket.cacheEntryLookupLock, lock2);
 			auto findIt = connectionBucket.cacheEntryLookup.find(cmdKey);
 			if (findIt == connectionBucket.cacheEntryLookup.end())
 				return true;
@@ -1711,7 +1711,7 @@ namespace uba
 		}
 		else
 		{
-			SCOPED_WRITE_LOCK(connectionBucket.cacheEntryLookupLock, lock3);
+			SCOPED_FUTEX(connectionBucket.cacheEntryLookupLock, lock3);
 			bool res = connectionBucket.cacheEntryLookup.try_emplace(cmdKey, std::move(newEntry)).second;
 			UBA_ASSERT(res);(void)res;
 		}
@@ -1773,7 +1773,7 @@ namespace uba
 
 		u32 clientVersion;
 		{
-			SCOPED_WRITE_LOCK(m_connectionsLock, lock);
+			SCOPED_FUTEX(m_connectionsLock, lock);
 			auto& conn = m_connections[clientId];
 			conn.fetchBuckets.insert(bucket.index);
 			++conn.fetchEntryCount;
@@ -1804,7 +1804,7 @@ namespace uba
 
 		u32 clientVersion;
 		{
-			SCOPED_WRITE_LOCK(m_connectionsLock, lock);
+			SCOPED_FUTEX(m_connectionsLock, lock);
 			auto& conn = m_connections[clientId];
 			++conn.fetchEntryHitCount;
 			clientVersion = conn.clientVersion;
@@ -1948,7 +1948,7 @@ namespace uba
 
 			Vector<u8> temp;
 
-			SCOPED_WRITE_LOCK(m_bucketsLock, bucketsLock);
+			SCOPED_FUTEX(m_bucketsLock, bucketsLock);
 			for (auto& kv : m_buckets)
 			{
 				Bucket& bucket = kv.second;
@@ -2037,7 +2037,7 @@ namespace uba
 			u32 index = 0;
 
 			{
-				SCOPED_WRITE_LOCK(m_bucketsLock, bucketsLock);
+				SCOPED_FUTEX(m_bucketsLock, bucketsLock);
 				for (auto& kv : m_buckets)
 				{
 					Bucket& bucket = kv.second;
@@ -2094,7 +2094,7 @@ namespace uba
 			writeLine(line.Clear().Appendf(TC("  Buckets:")));
 			{
 				u32 index = 0;
-				SCOPED_WRITE_LOCK(m_bucketsLock, bucketsLock);
+				SCOPED_FUTEX(m_bucketsLock, bucketsLock);
 				for (auto& kv : m_buckets)
 				{
 					bool printInvalid = true;
@@ -2260,7 +2260,7 @@ namespace uba
 			Vector<u8> temp2;
 			Vector<u8> temp3;
 
-			SCOPED_WRITE_LOCK(m_bucketsLock, bucketsLock);
+			SCOPED_FUTEX(m_bucketsLock, bucketsLock);
 			for (auto& kv : m_buckets)
 			{
 				Bucket& bucket = kv.second;
@@ -2275,7 +2275,7 @@ namespace uba
 		}
 		else if (command.Equals(TC("pathtable")))
 		{
-			SCOPED_WRITE_LOCK(m_bucketsLock, bucketsLock);
+			SCOPED_FUTEX(m_bucketsLock, bucketsLock);
 			for (auto& kv : m_buckets)
 			{
 				Bucket& bucket = kv.second;
@@ -2297,7 +2297,7 @@ namespace uba
 		}
 		else if (command.Equals(TC("usedpaths")))
 		{
-			SCOPED_WRITE_LOCK(m_bucketsLock, bucketsLock);
+			SCOPED_FUTEX(m_bucketsLock, bucketsLock);
 			for (auto& kv : m_buckets)
 			{
 				Bucket& bucket = kv.second;
@@ -2323,7 +2323,7 @@ namespace uba
 		}
 		else if (command.Equals(TC("usedsegments")))
 		{
-			SCOPED_WRITE_LOCK(m_bucketsLock, bucketsLock);
+			SCOPED_FUTEX(m_bucketsLock, bucketsLock);
 			for (auto& kv : m_buckets)
 			{
 				UnorderedMap<u32, u32> segments;
@@ -2368,7 +2368,7 @@ namespace uba
 			CacheEntries* largestEntries = nullptr;
 			Bucket* largestEntriesBucket = nullptr;
 			u64 largestSize = 0;
-			SCOPED_WRITE_LOCK(m_bucketsLock, bucketsLock);
+			SCOPED_FUTEX(m_bucketsLock, bucketsLock);
 			for (auto& kv : m_buckets)
 			{
 				Bucket& bucket = kv.second;

@@ -34,12 +34,12 @@ namespace uba
 		Logger& m_logger;
 		WorkManager& m_workManager;
 
-		ReaderWriterLock m_codeFilesHandledLock;
-		struct HandledFile { ReaderWriterLock lock; bool handled = false; };
+		Futex m_codeFilesHandledLock;
+		struct HandledFile { Futex lock; bool handled = false; };
 		UnorderedMap<StringKey, HandledFile> m_codeFilesHandled;
 
-		ReaderWriterLock m_pchLookupLock;
-		struct Pch { ReaderWriterLock lock; bool handled = false; UnorderedSet<StringKey> files; };
+		Futex m_pchLookupLock;
+		struct Pch { Futex lock; bool handled = false; UnorderedSet<StringKey> files; };
 		UnorderedMap<StringKey, Pch> m_pchLookup;
 
 		struct IncludeRoot
@@ -65,9 +65,9 @@ namespace uba
 			Pch* pch = nullptr;
 		};
 
-		ReaderWriterLock m_instancesLock;
+		Futex m_instancesLock;
 		List<Instance> m_instances;
-		ReaderWriterLock m_builtIncludesHandledLock;
+		Futex m_builtIncludesHandledLock;
 		UnorderedSet<u32> m_builtIncludesHandled;
 		FileExistsFunc m_fileExistsFunc;
 		TraverseFilesFunc m_traverseFilesFunc;
@@ -98,7 +98,7 @@ namespace uba
 
 	bool IncludeCrawler::Add(const tchar* rsp, const tchar* workDir, CreateFileFunc&& createFileFunc, DevirtualizePathFunc&& devirtualizePathFunc, const tchar* app, const ApplicationRules* rules)
 	{
-		SCOPED_WRITE_LOCK(m_instancesLock, lock);
+		SCOPED_FUTEX(m_instancesLock, lock);
 		Instance& instance = m_instances.emplace_back();
 		lock.Leave();
 
@@ -129,11 +129,11 @@ namespace uba
 
 						StringKey pchKey = ToStringKeyLower(fixedFile);
 
-						SCOPED_WRITE_LOCK(m_pchLookupLock, lock);
+						SCOPED_FUTEX(m_pchLookupLock, lock);
 						Pch& pch = m_pchLookup[pchKey];
 						lock.Leave();
 
-						SCOPED_WRITE_LOCK(pch.lock, lock2);
+						SCOPED_FUTEX(pch.lock, lock2);
 						if (!pch.handled)
 						{
 							fixedFile.Append(TC(".dep.json"));
@@ -160,7 +160,7 @@ namespace uba
 
 				if (rules && !instance.builtinIncludesDir.empty())
 				{
-					SCOPED_WRITE_LOCK(m_builtIncludesHandledLock, lock);
+					SCOPED_FUTEX(m_builtIncludesHandledLock, lock);
 					bool shouldHandle = m_builtIncludesHandled.insert(rules->index).second;
 					lock.Leave();
 					if (shouldHandle)
@@ -288,12 +288,12 @@ namespace uba
 							fixedFile.MakeLower();
 
 						StringKey key = ToStringKey(fixedFile);
-						SCOPED_WRITE_LOCK(m_codeFilesHandledLock, lock);
+						SCOPED_FUTEX(m_codeFilesHandledLock, lock);
 						auto insres = m_codeFilesHandled.try_emplace(key);
 						lock.Leave();
 
 						HandledFile& handledFile = insres.first->second;
-						SCOPED_WRITE_LOCK(handledFile.lock, fileLock);
+						SCOPED_FUTEX(handledFile.lock, fileLock);
 						if (!handledFile.handled)
 						{
 							handledFile.handled = true;
@@ -595,11 +595,11 @@ namespace uba
 			StringKey key = ToStringKey(fullPath);
 			if (instance.pch)
 			{
-				SCOPED_READ_LOCK(instance.pch->lock, lock);
+				SCOPED_FUTEX_READ(instance.pch->lock, lock);
 				if (instance.pch->files.find(key) != instance.pch->files.end())
 					return true;
 			}
-			SCOPED_WRITE_LOCK(m_codeFilesHandledLock, lock);
+			SCOPED_FUTEX(m_codeFilesHandledLock, lock);
 			if (!m_codeFilesHandled.try_emplace(key).second)
 				return true;
 		}

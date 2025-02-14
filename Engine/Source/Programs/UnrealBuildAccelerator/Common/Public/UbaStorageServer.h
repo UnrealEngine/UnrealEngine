@@ -59,7 +59,7 @@ namespace uba
 		static constexpr u8 ServiceId = StorageServiceId;
 
 
-		ReaderWriterLock m_waitEntriesLock;
+		Futex m_waitEntriesLock;
 
 		struct WaitEntry
 		{
@@ -106,7 +106,7 @@ namespace uba
 		Atomic<u32> m_activeUnmap;
 
 
-		ReaderWriterLock m_availableIdsLock;
+		Futex m_availableIdsLock;
 		Vector<u16> m_availableIds;
 		u16 m_availableIdsHigh = 1;
 
@@ -132,7 +132,7 @@ namespace uba
 		ReaderWriterLock m_connectionInfoLock;
 		UnorderedMap<u32, Info> m_connectionInfo;
 
-		ReaderWriterLock m_loadCasTableLock;
+		Futex m_loadCasTableLock;
 
 		Trace* m_trace = nullptr;
 

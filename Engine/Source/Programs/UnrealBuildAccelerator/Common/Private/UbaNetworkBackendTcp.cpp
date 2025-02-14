@@ -80,7 +80,7 @@ namespace uba
 		void* disconnectContext = nullptr;
 		DisconnectCallback* disconnectCallback = nullptr;
 
-		ReaderWriterLock sendLock;
+		Futex sendLock;
 		CriticalSection shutdownLock;
 
 		Thread recvThread;
@@ -169,7 +169,7 @@ namespace uba
 	{
 		StopListen();
 
-		SCOPED_WRITE_LOCK(m_connectionsLock, lock);
+		SCOPED_FUTEX(m_connectionsLock, lock);
 		for (auto& conn : m_connections)
 		{
 			SCOPED_CRITICAL_SECTION(conn.shutdownLock, lock2);
@@ -204,7 +204,7 @@ namespace uba
 		auto& conn = *(Connection*)connection;
 		sendContext.isUsed = true;
 
-		SCOPED_WRITE_LOCK(conn.sendLock, lock);
+		SCOPED_FUTEX(conn.sendLock, lock);
 		if (conn.socket == INVALID_SOCKET)
 			return false;
 		bool res = SendSocket(logger, conn.socket, data, dataSize);
@@ -268,7 +268,7 @@ namespace uba
 		if (!EnsureInitialized(logger))
 			return false;
 
-		SCOPED_WRITE_LOCK(m_listenEntriesLock, lock);
+		SCOPED_FUTEX(m_listenEntriesLock, lock);
 
 		auto prevListenEntryCount = int(m_listenEntries.size());
 
@@ -331,7 +331,7 @@ namespace uba
 
 	void NetworkBackendTcp::StopListen()
 	{
-		SCOPED_WRITE_LOCK(m_listenEntriesLock, lock);
+		SCOPED_FUTEX(m_listenEntriesLock, lock);
 		for (auto& e : m_listenEntries)
 			e.socket = INVALID_SOCKET;
 		for (auto& e : m_listenEntries)
@@ -453,7 +453,7 @@ namespace uba
 			//SetRecvBuf(logger, clientSocket, 50*1024*1024);
 			//SetSendBuf(logger, clientSocket, 50*1024*1024);
 
-			SCOPED_WRITE_LOCK(m_connectionsLock, lock);
+			SCOPED_FUTEX(m_connectionsLock, lock);
 			auto it = m_connections.emplace(m_connections.end(), logger, clientSocket);
 			auto& conn = *it;
 			conn.recvThread.Start([this, connPtr = &conn] { ThreadRecv(*connPtr); return 0; }, TC("UbaTcpRecv"));
@@ -464,7 +464,7 @@ namespace uba
 				ShutdownSocket(logger, clientSocket, TC("ThreadListen"));
 				conn.ready.Set();
 				conn.recvThread.Wait();
-				SCOPED_WRITE_LOCK(m_connectionsLock, lock2);
+				SCOPED_FUTEX(m_connectionsLock, lock2);
 				m_connections.erase(it);
 				continue;
 			}
@@ -540,7 +540,7 @@ namespace uba
 		SOCKET s = connection.socket;
 
 		{
-			SCOPED_WRITE_LOCK(connection.sendLock, lock);
+			SCOPED_FUTEX(connection.sendLock, lock);
 			connection.socket = INVALID_SOCKET;
 		}
 		if (auto cb = connection.disconnectCallback)
@@ -713,7 +713,7 @@ namespace uba
 		// Socket is good, cancel the socket close scope and break out of the loop.
 		socketClose.Cancel();
 
-		SCOPED_WRITE_LOCK(m_connectionsLock, lock);
+		SCOPED_FUTEX(m_connectionsLock, lock);
 		auto it = m_connections.emplace(m_connections.end(), logger, socketFd);
 		auto& conn = *it;
 		conn.recvThread.Start([this, connPtr = &conn] { ThreadRecv(*connPtr); return 0; }, TC("UbaTcpRecv"));
@@ -724,7 +724,7 @@ namespace uba
 			ShutdownSocket(logger, conn.socket, TC("Connect"));
 			conn.ready.Set();
 			conn.recvThread.Wait();
-			SCOPED_WRITE_LOCK(m_connectionsLock, lock2);
+			SCOPED_FUTEX(m_connectionsLock, lock2);
 			m_connections.erase(it);
 			return false;
 		}
@@ -740,7 +740,7 @@ namespace uba
 
 	void NetworkBackendTcp::DeleteConnection(void* connection)
 	{
-		SCOPED_WRITE_LOCK(m_connectionsLock, lock);
+		SCOPED_FUTEX(m_connectionsLock, lock);
 		for (auto it=m_connections.begin();it!=m_connections.end(); ++it)
 		{
 			Connection& c = *it;

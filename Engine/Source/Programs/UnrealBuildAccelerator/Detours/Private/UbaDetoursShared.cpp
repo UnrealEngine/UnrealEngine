@@ -60,7 +60,7 @@ namespace uba
 	thread_local char t_b[LogBufSize];
 	thread_local u32 t_b_size;
 	thread_local u32 t_logScopeCount;
-	ReaderWriterLock g_logScopeLock;
+	Futex g_logScopeLock;
 
 	void GetPrefixExtra(StringBufferBase& out)
 	{
@@ -140,7 +140,7 @@ namespace uba
 	{
 		if (++t_logScopeCount > 1)
 			return;
-		//g_logScopeLock.EnterWrite(); // Deadlocks in a few places
+		//g_logScopeLock.Enter(); // Deadlocks in a few places
 	}
 	LogScope::~LogScope()
 	{
@@ -148,7 +148,7 @@ namespace uba
 			return;
 		if (t_b_size)
 			Flush();
-		//g_logScopeLock.LeaveWrite();
+		//g_logScopeLock.Leave();
 	}
 	void LogScope::Flush()
 	{
@@ -334,7 +334,7 @@ namespace uba
 		bool hasLock = false;
 		while (tryCount++ < 5)
 		{
-			hasLock = g_communicationLock.TryEnterWrite();
+			hasLock = g_communicationLock.TryEnter();
 			if (hasLock)
 				break;
 			Sleep(100);
@@ -353,7 +353,7 @@ namespace uba
 			out.Append(TC("\n   Failed to resolve callstack\n"));
 		}
 		// Note, we leave the lock even though we might not have it because we want to be able to report
-		g_communicationLock.LeaveWrite();
+		g_communicationLock.Leave();
 	}
 
 	//TODO: Implement SetConsoleTextAttribute.. clang is using it to color errors

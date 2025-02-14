@@ -106,13 +106,13 @@ namespace uba
 		Atomic<bool> m_isDisconnecting;
 		Timer m_sendTimer;
 
-		ReaderWriterLock m_serverUidLock;
+		Futex m_serverUidLock;
 		Guid m_serverUid;
 
 		Event m_isConnected;
 		Event m_isOrWasConnected;
 		Atomic<u32> m_connectionCount;
-		ReaderWriterLock m_onConnectedFunctionsLock;
+		Futex m_onConnectedFunctionsLock;
 		Vector<OnConnectedFunction> m_onConnectedFunctions;
 		ReaderWriterLock m_onDisconnectedFunctionsLock;
 		Vector<OnDisconnectedFunction> m_onDisconnectedFunctions;
@@ -120,7 +120,7 @@ namespace uba
 
 		ReaderWriterLock m_connectionsLock;
 		List<Connection> m_connections;
-		ReaderWriterLock m_connectionsItLock;
+		Futex m_connectionsItLock;
 		List<Connection>::iterator m_connectionsIt;
 
 

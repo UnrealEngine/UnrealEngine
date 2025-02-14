@@ -24,9 +24,9 @@ namespace uba
 		FreeMemory();
 	}
 
-	struct Trace::WriterScope : ScopedWriteLock, BinaryWriter
+	struct Trace::WriterScope : ScopedFutex, BinaryWriter
 	{
-		WriterScope(Trace& trace) : ScopedWriteLock(trace.m_memoryLock), BinaryWriter(trace.m_memoryBegin, trace.m_memoryPos, trace.m_memoryCapacity), m_trace(trace)
+		WriterScope(Trace& trace) : ScopedFutex(trace.m_memoryLock), BinaryWriter(trace.m_memoryBegin, trace.m_memoryPos, trace.m_memoryCapacity), m_trace(trace)
 		{
 			EnsureMemory(TraceMessageMaxSize);
 		}
@@ -186,7 +186,7 @@ namespace uba
 		if (!m_memoryBegin)
 			return 0;
 
-		SCOPED_WRITE_LOCK(m_stringsLock, lock);
+		SCOPED_FUTEX(m_stringsLock, lock);
 		auto insres = m_strings.try_emplace(ToStringKeyNoCheck(string.data, string.count));
 		if (insres.second)
 		{
