@@ -71,7 +71,8 @@
 							<setElement result="vrIntent" value="category"/>
 							<addAttribute tag="$vrIntent" name="android:name" value="com.oculus.intent.category.VR"/>
 							<addAttribute tag="$vrIntent" name="__ExcludeFromAFS" value="true" />
-							<addElement tag="intent-filter" name="vrIntent"/>
+							<!-- only add to first intent-filter which should be the activity -->
+							<addElement tag="intent-filter" name="vrIntent" once="true"/>
 
 							<addFeature android:name="android.hardware.usb.host" __ExcludeFromAFS="true"/>
 
