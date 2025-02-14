@@ -14,6 +14,79 @@ UMusicTempometerComponent::UMusicTempometerComponent()
 	PrimaryComponentTick.SetPriorityIncludingPrerequisites(true);
 }
 
+void UMusicTempometerComponent::PostLoad()
+{
+	Super::PostLoad();
+
+	// Fix up deprecated properties
+	const FName DeprecatedErroneousName = GetFName();
+	if (SecondsIncludingCountInParameterName_DEPRECATED != DeprecatedErroneousName)
+	{
+		MPCParameters.CurrentFrameParameterNames.SecondsIncludingCountInParameterName = SecondsIncludingCountInParameterName_DEPRECATED;
+		SecondsIncludingCountInParameterName_DEPRECATED = DeprecatedErroneousName;
+	}
+
+	if (BarsIncludingCountInParameterName_DEPRECATED != DeprecatedErroneousName)
+	{
+		MPCParameters.CurrentFrameParameterNames.BarsIncludingCountInParameterName = BarsIncludingCountInParameterName_DEPRECATED;
+		BarsIncludingCountInParameterName_DEPRECATED = DeprecatedErroneousName;
+	}
+	
+	if (BeatsIncludingCountInParameterName_DEPRECATED != DeprecatedErroneousName)
+	{
+		MPCParameters.CurrentFrameParameterNames.BeatsIncludingCountInParameterName = BeatsIncludingCountInParameterName_DEPRECATED;
+		BeatsIncludingCountInParameterName_DEPRECATED = DeprecatedErroneousName;
+	}
+	
+	if (SecondsFromBarOneParameterName_DEPRECATED != DeprecatedErroneousName)
+	{
+		MPCParameters.CurrentFrameParameterNames.SecondsFromBarOneParameterName = SecondsFromBarOneParameterName_DEPRECATED;
+		SecondsFromBarOneParameterName_DEPRECATED = DeprecatedErroneousName;
+	}
+	
+	if (TimestampBarParameterName_DEPRECATED != DeprecatedErroneousName)
+	{
+		MPCParameters.CurrentFrameParameterNames.TimestampBarParameterName = TimestampBarParameterName_DEPRECATED;
+		TimestampBarParameterName_DEPRECATED = DeprecatedErroneousName;
+	}
+
+	if (TimestampBeatInBarParameterName_DEPRECATED != DeprecatedErroneousName)
+	{
+		MPCParameters.CurrentFrameParameterNames.TimestampBeatInBarParameterName = TimestampBeatInBarParameterName_DEPRECATED;
+		TimestampBeatInBarParameterName_DEPRECATED = DeprecatedErroneousName;
+	}
+
+	if (BarProgressParameterName_DEPRECATED != DeprecatedErroneousName)
+	{
+		MPCParameters.CurrentFrameParameterNames.BarProgressParameterName = BarProgressParameterName_DEPRECATED;
+		BarProgressParameterName_DEPRECATED = DeprecatedErroneousName;
+	}
+
+	if (BeatProgressParameterName_DEPRECATED != DeprecatedErroneousName)
+	{
+		MPCParameters.CurrentFrameParameterNames.BeatProgressParameterName = BeatProgressParameterName_DEPRECATED;
+		BeatProgressParameterName_DEPRECATED = DeprecatedErroneousName;
+	}
+
+	if (TimeSignatureNumeratorParameterName_DEPRECATED != DeprecatedErroneousName)
+	{
+		MPCParameters.CurrentFrameParameterNames.TimeSignatureNumeratorParameterName = TimeSignatureNumeratorParameterName_DEPRECATED;
+		TimeSignatureNumeratorParameterName_DEPRECATED = DeprecatedErroneousName;
+	}
+
+	if (TimeSignatureDenominatorParameterName_DEPRECATED != DeprecatedErroneousName)
+	{
+		MPCParameters.CurrentFrameParameterNames.TimeSignatureDenominatorParameterName = TimeSignatureDenominatorParameterName_DEPRECATED;
+		TimeSignatureDenominatorParameterName_DEPRECATED = DeprecatedErroneousName;
+	}
+
+	if (TempoParameterName_DEPRECATED != DeprecatedErroneousName)
+	{
+		MPCParameters.CurrentFrameParameterNames.TempoParameterName = TempoParameterName_DEPRECATED;
+		TempoParameterName_DEPRECATED = DeprecatedErroneousName;
+	}
+}
+
 void UMusicTempometerComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
@@ -54,37 +127,16 @@ void UMusicTempometerComponent::UpdateCachedSongPos() const
 		SongPos.Reset();
 	}
 
-	// Find a MaterialParameterCollectionInstance to update
-	if (!IsValid(MaterialParameterCollectionInstance))
+	MusicTempometerUtilities::UpdateMaterialParameterCollectionFromSongPos(GetOwner(), MaterialParameterCollectionInstance, MaterialParameterCollection, MPCParameters, SongPos);
+}
+
+void UMusicTempometerComponent::UpdateCachedSongPosIfNeeded() const
+{
+	FScopeLock lock(&SongPosUpdateMutex);
+	if (GFrameCounter != LastFrameCounter)
 	{
-		if (MaterialParameterCollection)
-		{
-			if (UWorld* World = GetWorld())
-			{
-				MaterialParameterCollectionInstance = World->GetParameterCollectionInstance(MaterialParameterCollection);
-			}
-		}
-
-		if (!IsValid(MaterialParameterCollectionInstance))
-		{
-			return;
-		}
+		UpdateCachedSongPos();
 	}
-
-	MaterialParameterCollectionInstance->SetScalarParameterValue(SecondsIncludingCountInParameterName, SongPos.SecondsIncludingCountIn);
-	MaterialParameterCollectionInstance->SetScalarParameterValue(BarsIncludingCountInParameterName, SongPos.BarsIncludingCountIn);
-	MaterialParameterCollectionInstance->SetScalarParameterValue(BeatsIncludingCountInParameterName, SongPos.BeatsIncludingCountIn);
-
-	MaterialParameterCollectionInstance->SetScalarParameterValue(SecondsFromBarOneParameterName, SongPos.SecondsFromBarOne);
-	MaterialParameterCollectionInstance->SetScalarParameterValue(TimestampBarParameterName, (float)SongPos.Timestamp.Bar);
-	MaterialParameterCollectionInstance->SetScalarParameterValue(TimestampBeatInBarParameterName, SongPos.Timestamp.Beat);
-
-	MaterialParameterCollectionInstance->SetScalarParameterValue(BarProgressParameterName, FMath::Fractional(SongPos.BarsIncludingCountIn));
-	MaterialParameterCollectionInstance->SetScalarParameterValue(BeatProgressParameterName, FMath::Fractional(SongPos.BeatsIncludingCountIn));
-
-	MaterialParameterCollectionInstance->SetScalarParameterValue(TimeSignatureNumeratorParameterName, SongPos.TimeSigNumerator);
-	MaterialParameterCollectionInstance->SetScalarParameterValue(TimeSignatureDenominatorParameterName, SongPos.TimeSigDenominator);
-	MaterialParameterCollectionInstance->SetScalarParameterValue(TempoParameterName, SongPos.Tempo);
 }
 
 UMusicClockComponent* UMusicTempometerComponent::FindClock(AActor* Actor) const
