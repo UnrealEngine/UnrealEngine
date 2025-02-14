@@ -413,17 +413,6 @@ void UVerseClass::PostLoadInstance(UObject* InObj)
 	AddSessionVars(InObj);
 }
 
-namespace VerseClassPrivate
-{
-enum ETraverseSubobjectsFlag : uint32
-{
-	None = 0,
-	NoNameGeneration = (1 << 0)
-};
-
-void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty* RefProperty, const FString& Prefix, const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation, ETraverseSubobjectsFlag Flags);
-} // namespace VerseClassPrivate
-
 #if WITH_EDITORONLY_DATA
 bool UVerseClass::CanCreateInstanceDataObject() const
 {
@@ -435,55 +424,6 @@ void UVerseClass::SerializeDefaultObject(UObject* Object, FStructuredArchive::FS
 	Super::SerializeDefaultObject(Object, Slot);
 
 	TrackDefaultInitializedProperties(Object);
-}
-
-static void TrackDefaultInitializedPropertiesInSubobject(UObject* Subobject, const UObject* CDO)
-{
-	// Keep track of visited property-owner pairs to avoid referencing cycles.
-	TSet<TTuple<const FProperty*, void*>> VisitedPropOwners;
-
-	Subobject->GetClass()->Visit(Subobject, [&VisitedPropOwners, &CDO](const FPropertyVisitorPath& PropertyPath, const FPropertyVisitorData& Data) -> EPropertyVisitorControlFlow {
-		const FProperty* Property = PropertyPath.Top().Property;
-		void* Owner = Data.ParentStructData;
-		TTuple<const FProperty*, void*> PropOwner(Property, Owner);
-
-		if (!Property || VisitedPropOwners.Contains(PropOwner))
-		{
-			return EPropertyVisitorControlFlow::StepOver;
-		}
-
-		bool bIsInCDO = true;
-
-		const UStruct* OwnerType = PropertyPath.Top().ParentStructType;
-
-		if (OwnerType && OwnerType->IsChildOf<UObject>())
-		{
-			const UObject* OwnerObject = (const UObject*)Owner;
-
-			if (OwnerObject)
-			{
-				bIsInCDO = OwnerObject->IsInOuter(CDO);
-			}
-		}
-
-		// It is possible for the property and owner types to differ during re-instancing
-		// when a new CDO is created. Skip tracking in this case.
-		if (bIsInCDO && OwnerType && Property->HasAnyPropertyFlags(CPF_RequiredParm) && OwnerType->IsChildOf(Property->GetOwnerStruct()))
-		{
-			UE::FInitializedPropertyValueState(OwnerType, Owner).Set(Property);
-		}
-
-		VisitedPropOwners.Add(PropOwner);
-
-		if (bIsInCDO)
-		{
-			return EPropertyVisitorControlFlow::StepInto;
-		}
-		else
-		{
-			return EPropertyVisitorControlFlow::StepOver;
-		}
-	});
 }
 
 void UVerseClass::TrackDefaultInitializedProperties(void* DefaultData) const
@@ -523,11 +463,62 @@ void UVerseClass::TrackDefaultInitializedProperties(void* DefaultData) const
 		}
 
 		// Recursively mark every sub-object in the property as initialized.
-		VerseClassPrivate::TraverseSubobjectsInternal(
-			CDO, CDO, Property, /*Prefix*/ FString(), [CDO](UObject* Subobject, const FString& CanonicalSubobjectName) {
-				TrackDefaultInitializedPropertiesInSubobject(Subobject, CDO);
-			},
-			VerseClassPrivate::ETraverseSubobjectsFlag::NoNameGeneration);
+		if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
+		{
+			UObject* PropertyValue = ObjectProperty->LoadObjectPropertyValue_InContainer(CDO);
+			if (PropertyValue)
+			{
+				// We don't want to track objects not owned by the CDO.
+				if (PropertyValue->IsInOuter(CDO))
+				{
+					// Keep track of visited property-owner pairs to avoid referencing cycles.
+					TSet<TTuple<const FProperty*, void*>> VisitedPropOwners;
+
+					PropertyValue->GetClass()->Visit(PropertyValue, [&VisitedPropOwners, &CDO](const FPropertyVisitorPath& PropertyPath, const FPropertyVisitorData& Data) -> EPropertyVisitorControlFlow {
+						const FProperty* Property = PropertyPath.Top().Property;
+						void* Owner = Data.ParentStructData;
+						TTuple<const FProperty*, void*> PropOwner(Property, Owner);
+
+						if (!Property || VisitedPropOwners.Contains(PropOwner))
+						{
+							return EPropertyVisitorControlFlow::StepOver;
+						}
+
+						bool bIsInCDO = true;
+
+						const UStruct* OwnerType = PropertyPath.Top().ParentStructType;
+
+						if (OwnerType && OwnerType->IsChildOf<UObject>())
+						{
+							const UObject* OwnerObject = (const UObject*)Owner;
+
+							if (OwnerObject)
+							{
+								bIsInCDO = OwnerObject->IsInOuter(CDO);
+							}
+						}
+
+						// It is possible for the property and owner types to differ during re-instancing
+						// when a new CDO is created. Skip tracking in this case.
+						if (bIsInCDO && OwnerType && Property->HasAnyPropertyFlags(CPF_RequiredParm) && OwnerType->IsChildOf(Property->GetOwnerStruct()))
+						{
+							UE::FInitializedPropertyValueState(OwnerType, Owner).Set(Property);
+						}
+
+						VisitedPropOwners.Add(PropOwner);
+
+						if (bIsInCDO)
+						{
+							return EPropertyVisitorControlFlow::StepInto;
+						}
+						else
+						{
+							return EPropertyVisitorControlFlow::StepOver;
+						}
+					});
+				}
+			}
+		}
 	}
 }
 
@@ -713,9 +704,9 @@ void RenameSubobject(UObject* Subobject, const FString& InName)
 	Subobject->Rename(*InName, nullptr, RenameFlags);
 }
 
-void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, UStruct* Struct, const FString& Prefix, const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation, ETraverseSubobjectsFlag Flags = ETraverseSubobjectsFlag::None);
+void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, UStruct* Struct, const FString& Prefix, const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation);
 
-void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty* RefProperty, const FString& Prefix, const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation, ETraverseSubobjectsFlag Flags)
+void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty* RefProperty, const FString& Prefix, const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation)
 {
 	{
 		UStruct* OwnerStruct = RefProperty ? RefProperty->GetOwner<UStruct>() : nullptr;
@@ -728,8 +719,6 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty
 		}
 	}
 
-	bool bShouldGenerateSubobjectName = !(Flags & ETraverseSubobjectsFlag::NoNameGeneration);
-
 	if (FObjectProperty* ObjProp = CastField<FObjectProperty>(RefProperty))
 	{
 		// Traverse all subobjects referenced by this property (potentially in a C-style array)
@@ -740,11 +729,7 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty
 			if (Subobject && Subobject->GetOuter() == InObject)
 			{
 				FString CanonicalSubobjectName;
-
-				if (bShouldGenerateSubobjectName)
-				{
-					GenerateSubobjectName(CanonicalSubobjectName, Prefix, ObjProp, ObjectIndex);
-				}
+				GenerateSubobjectName(CanonicalSubobjectName, Prefix, ObjProp, ObjectIndex);
 
 				Operation(Subobject, CanonicalSubobjectName);
 			}
@@ -759,14 +744,9 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty
 			for (int32 ElementIndex = 0; ElementIndex < ArrayHelper.Num(); ++ElementIndex)
 			{
 				FString NewPrefix;
-
-				if (bShouldGenerateSubobjectName)
-				{
-					GenerateSubobjectName(NewPrefix, Prefix, ArrayProp, ElementIndex);
-				}
-
+				GenerateSubobjectName(NewPrefix, Prefix, ArrayProp, ElementIndex);
 				void* ElementAddress = ArrayHelper.GetRawPtr(ElementIndex);
-				TraverseSubobjectsInternal(InObject, ElementAddress, ArrayProp->Inner, NewPrefix, Operation, Flags);
+				TraverseSubobjectsInternal(InObject, ElementAddress, ArrayProp->Inner, NewPrefix, Operation);
 			}
 		}
 	}
@@ -780,14 +760,9 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty
 				if (SetHelper.IsValidIndex(ElementIndex))
 				{
 					FString NewPrefix;
-
-					if (bShouldGenerateSubobjectName)
-					{
-						GenerateSubobjectName(NewPrefix, Prefix, SetProp, ElementIndex);
-					}
-
+					GenerateSubobjectName(NewPrefix, Prefix, SetProp, ElementIndex);
 					void* ElementAddress = SetHelper.GetElementPtr(ElementIndex);
-					TraverseSubobjectsInternal(InObject, ElementAddress, SetProp->ElementProp, NewPrefix, Operation, Flags);
+					TraverseSubobjectsInternal(InObject, ElementAddress, SetProp->ElementProp, NewPrefix, Operation);
 					--Count;
 				}
 			}
@@ -803,16 +778,11 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty
 				if (MapHelper.IsValidIndex(ElementIndex))
 				{
 					FString NewPrefix;
-
-					if (bShouldGenerateSubobjectName)
-					{
-						GenerateSubobjectName(NewPrefix, Prefix, MapProp, ElementIndex);
-					}
-
+					GenerateSubobjectName(NewPrefix, Prefix, MapProp, ElementIndex);
 					uint8* ValuePairPtr = MapHelper.GetPairPtr(ElementIndex);
 
-					TraverseSubobjectsInternal(InObject, ValuePairPtr, MapProp->KeyProp, NewPrefix + TEXT("_Key"), Operation, Flags);
-					TraverseSubobjectsInternal(InObject, ValuePairPtr, MapProp->ValueProp, NewPrefix + TEXT("_Value"), Operation, Flags);
+					TraverseSubobjectsInternal(InObject, ValuePairPtr, MapProp->KeyProp, NewPrefix + TEXT("_Key"), Operation);
+					TraverseSubobjectsInternal(InObject, ValuePairPtr, MapProp->ValueProp, NewPrefix + TEXT("_Value"), Operation);
 
 					--Count;
 				}
@@ -824,14 +794,9 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty
 		for (int32 Index = 0; Index < StructProp->ArrayDim; ++Index)
 		{
 			FString NewPrefix;
-
-			if (bShouldGenerateSubobjectName)
-			{
-				GenerateSubobjectName(NewPrefix, Prefix, StructProp, Index);
-			}
-
+			GenerateSubobjectName(NewPrefix, Prefix, StructProp, Index);
 			void* StructAddress = StructProp->ContainerPtrToValuePtr<void>(ContainerPtr, Index);
-			TraverseSubobjectsInternal(InObject, StructAddress, StructProp->Struct, NewPrefix, Operation, Flags);
+			TraverseSubobjectsInternal(InObject, StructAddress, StructProp->Struct, NewPrefix, Operation);
 		}
 	}
 	else if (FOptionalProperty* OptionProp = CastField<FOptionalProperty>(RefProperty))
@@ -846,21 +811,18 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty
 			// Update the prefix only if this is an actual C-style array
 			if (OptionProp->ArrayDim > 1)
 			{
-				if (bShouldGenerateSubobjectName)
-				{
-					GenerateSubobjectName(NewPrefix, Prefix, OptionProp, Index);
-				}
+				GenerateSubobjectName(NewPrefix, Prefix, OptionProp, Index);
 			}
-			TraverseSubobjectsInternal(InObject, ValueAddress, ValueProp, NewPrefix, Operation, Flags);
+			TraverseSubobjectsInternal(InObject, ValueAddress, ValueProp, NewPrefix, Operation);
 		}
 	}
 }
 
-void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, UStruct* Struct, const FString& Prefix, const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation, ETraverseSubobjectsFlag Flags)
+void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, UStruct* Struct, const FString& Prefix, const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation)
 {
 	for (FProperty* RefProperty = Struct->RefLink; RefProperty; RefProperty = RefProperty->NextRef)
 	{
-		TraverseSubobjectsInternal(InObject, ContainerPtr, RefProperty, Prefix, Operation, Flags);
+		TraverseSubobjectsInternal(InObject, ContainerPtr, RefProperty, Prefix, Operation);
 	}
 }
 
