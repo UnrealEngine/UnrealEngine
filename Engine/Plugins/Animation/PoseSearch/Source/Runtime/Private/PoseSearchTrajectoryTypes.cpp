@@ -232,9 +232,9 @@ FPoseSearchQueryTrajectory::operator FTransformTrajectory() const
 {
 	FTransformTrajectory OutTrajectory;
 
-	for (const auto & Sample : Samples)
+	for (const FPoseSearchQueryTrajectorySample& Sample : Samples)
 	{
-		OutTrajectory.Samples.Emplace(Sample.Facing, Sample.Position, Sample.AccumulatedSeconds);
+		OutTrajectory.Samples.Add(FTransformTrajectorySample(Sample.Facing, Sample.Position, Sample.AccumulatedSeconds));
 	}
 
 	return OutTrajectory;

@@ -190,7 +190,6 @@ void UPoseSearchTrajectoryLibrary::InitTrajectorySamples(
 }
 
 // Deprecated
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UPoseSearchTrajectoryLibrary::InitTrajectorySamples(
 	FPoseSearchQueryTrajectory& Trajectory,
 	const FPoseSearchTrajectoryData& TrajectoryData,	// Unused parameter
@@ -207,7 +206,6 @@ void UPoseSearchTrajectoryLibrary::InitTrajectorySamples(
 }
 
 // Deprecated
-
 void UPoseSearchTrajectoryLibrary::InitTrajectorySamples(
 	FPoseSearchQueryTrajectory& Trajectory,
 	FVector DefaultPosition, FQuat DefaultFacing,
