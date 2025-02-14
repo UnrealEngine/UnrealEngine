@@ -26,6 +26,7 @@ void StoreSceneHistoryCS(
 		FNormalAndShadingInfo Info;
 		Info.Normal = LumenMaterial.WorldNormal;
 		Info.bIsHair = LumenMaterial.bIsHair;
+		Info.bHasBackfaceDiffuse = LumenMaterial.bHasBackfaceDiffuse;
 		RWNormalTexture[DispatchThreadId + View.ViewRectMinAndSize.xy] = PackNormalAndShadingInfo(Info);
 	}
 	#endif

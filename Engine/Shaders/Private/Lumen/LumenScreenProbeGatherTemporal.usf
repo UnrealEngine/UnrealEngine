@@ -68,6 +68,7 @@ Texture2D DiffuseIndirectDepthHistory;
 Texture2D DiffuseIndirectNormalHistory;
 
 float HistoryDistanceThreshold;
+float HistoryDistanceThresholdForFoliage;
 
 float4 HistoryScreenPositionScaleBias;
 float4 HistoryUVToScreenPositionScaleBias;
@@ -497,7 +498,9 @@ void ScreenProbeTemporalReprojectionCS(
 	}
 #endif
 
-	float DisocclusionDistanceThreshold = HistoryDistanceThreshold * lerp(.5f, 1.5f, RandomScalar);
+	float DisocclusionDistanceThreshold = Material.bHasBackfaceDiffuse ? HistoryDistanceThresholdForFoliage : HistoryDistanceThreshold;
+	DisocclusionDistanceThreshold *= lerp(.5f, 1.5f, RandomScalar);
+
 	const float PrevSceneDepth = ConvertFromDeviceZ(HistoryScreenPosition.z);
 	FGatherUV HistoryGather  = GetGatherUV(BilinearFilterAtHistoryScreenUV, View.BufferSizeAndInvSize.zw);
 
@@ -564,6 +567,18 @@ void ScreenProbeTemporalReprojectionCS(
 
 	OcclusionWeights = saturate(HistoryNormalWeights + OcclusionWeights);
 #endif
+
+	// Reject based on the foliage material flag (bHasBackfaceDiffuse)
+	{
+		const float4 PackedW = DiffuseIndirectNormalHistory.GatherAlpha(GlobalPointClampedSampler, HistoryGatherUV).wzxy;
+
+		const bool4 bHasBackfaceDiffuse = bool4(
+			UnpackNormalAndShadingInfo(float4(0,0,0,PackedW.x)).bHasBackfaceDiffuse,
+			UnpackNormalAndShadingInfo(float4(0,0,0,PackedW.y)).bHasBackfaceDiffuse,
+			UnpackNormalAndShadingInfo(float4(0,0,0,PackedW.z)).bHasBackfaceDiffuse,
+			UnpackNormalAndShadingInfo(float4(0,0,0,PackedW.w)).bHasBackfaceDiffuse);
+		OcclusionWeights = saturate(OcclusionWeights + select(Material.bHasBackfaceDiffuse.xxxx == bHasBackfaceDiffuse, 0.0f, 1.0f));
+	}
 
 	//@todo - calculate for each texel in the footprint to avoid tossing history around screen edges
 	float4 VisibilityWeights = saturate((bHistoryWasOnscreen ? 1.0f : 0.0f) - OcclusionWeights);
@@ -731,7 +746,9 @@ void ScreenProbeTemporalReprojectionCS(
 	#endif
 
 	// Debug visualizations
-	//OutRoughSpecularIndirect.xyz = OutDiffuseIndirect.xyz = bHistoryWasOnscreen ? (dot(VisibilityWeights, 1) > 0.0f) : 0.0f;
+#if VALID_HISTORY
+	//OutRoughSpecularIndirect.xyz = dot(VisibilityWeights, 1) > 0.0f ? float3(0, 1, 0) : float3(1, 0, 0);
+#endif
 	//OutRoughSpecularIndirect.xyz = OutDiffuseIndirect.xyz = FastUpdateModeAmount; 
 	//if (!bLightingIsValid) { OutRoughSpecularIndirect.xyz = OutDiffuseIndirect.xyz = float3(1, 0, 0); }
 	//OutRoughSpecularIndirect.xyz = OutDiffuseIndirect.xyz = bHistoryWasOnscreen ? saturate(HistoryNormalWeights.xyz - OriginalOcclusionWeights.xyz) : 0.0f;

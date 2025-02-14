@@ -139,11 +139,17 @@ FAutoConsoleVariableRef CVarLumenScreenProbeClearHistoryEveryFrame(
 	ECVF_RenderThreadSafe
 	);
 
-float GLumenScreenProbeHistoryDistanceThreshold = .005f;
-FAutoConsoleVariableRef CVarLumenScreenProbeHistoryDistanceThreshold(
+TAutoConsoleVariable<float> CVarLumenScreenProbeHistoryDistanceThreshold(
 	TEXT("r.Lumen.ScreenProbeGather.Temporal.DistanceThreshold"),
-	GLumenScreenProbeHistoryDistanceThreshold,
+	0.01f,
 	TEXT("Relative distance threshold needed to discard last frame's lighting results.  Lower values reduce ghosting from characters when near a wall but increase flickering artifacts."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+	);
+
+TAutoConsoleVariable<float> CVarLumenScreenProbeHistoryDistanceThresholdForFoliage(
+	TEXT("r.Lumen.ScreenProbeGather.Temporal.DistanceThresholdForFoliage"),
+	0.1f,
+	TEXT("r.Lumen.ScreenProbeGather.Temporal.DistanceThreshold which only affects foliage pixels. Often foliage has lots of discontinuities and edges and it's beneficial to be more agressive with keeping history there."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 	);
 
@@ -1002,7 +1008,8 @@ class FScreenProbeTemporalReprojectionCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, FastUpdateModeHistory)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DiffuseIndirectDepthHistory)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DiffuseIndirectNormalHistory)
-		SHADER_PARAMETER(float,HistoryDistanceThreshold)
+		SHADER_PARAMETER(float, HistoryDistanceThreshold)
+		SHADER_PARAMETER(float, HistoryDistanceThresholdForFoliage)
 		SHADER_PARAMETER(float,PrevSceneColorPreExposureCorrection)
 		SHADER_PARAMETER(float,InvFractionOfLightingMovingForFastUpdateMode)
 		SHADER_PARAMETER(float,MaxFastUpdateModeAmount)
@@ -1651,7 +1658,8 @@ void UpdateHistoryScreenProbeGather(
 		PassParameters->DiffuseIndirectNormalHistory = OldNormalHistory;
 		PassParameters->ShortRangeAOHistory = OldShortRangeAOHistory;
 
-		PassParameters->HistoryDistanceThreshold = GLumenScreenProbeHistoryDistanceThreshold;
+		PassParameters->HistoryDistanceThreshold = CVarLumenScreenProbeHistoryDistanceThreshold.GetValueOnRenderThread();
+		PassParameters->HistoryDistanceThresholdForFoliage = CVarLumenScreenProbeHistoryDistanceThresholdForFoliage.GetValueOnRenderThread();
 		PassParameters->PrevSceneColorPreExposureCorrection = View.PreExposure / View.PrevViewInfo.SceneColorPreExposure;
 		PassParameters->InvFractionOfLightingMovingForFastUpdateMode = 1.0f / FMath::Max(GLumenScreenProbeFractionOfLightingMovingForFastUpdateMode, .001f);
 		PassParameters->MaxFastUpdateModeAmount = GLumenScreenProbeTemporalMaxFastUpdateModeAmount;
