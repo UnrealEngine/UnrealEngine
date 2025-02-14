@@ -58,7 +58,6 @@ private:
 	public:
 		DECLARE_SCENE_EXTENSION_UPDATER(FUpdater, FShadowScene);
 
-		// I really don't know why I can't use an initializer for this shit
 		FUpdater(FShadowScene& InShadowScene) : ShadowScene(InShadowScene) {}
 
 		// Handle all scene changes wrt lights
