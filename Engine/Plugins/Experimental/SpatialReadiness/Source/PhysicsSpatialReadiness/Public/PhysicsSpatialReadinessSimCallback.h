@@ -3,11 +3,18 @@
 #pragma once
 
 #include "Chaos/SimCallbackObject.h"
-#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
-#include "Chaos/Framework/HashMappedArray.h"
+#include "Chaos/PBDRigidsEvolutionFwd.h"
+#include "Chaos/Particle/ObjectState.h"
+#include "PhysicsSolver.h"
 #include "SpatialReadinessAPI.h"
 
 using namespace Chaos;
+
+class FChaosScene;
+namespace Chaos
+{
+	class FSingleParticlePhysicsProxy;
+}
 
 struct FPhysicsSpatialReadinessSimCallbackInput : public FSimCallbackInput
 {
@@ -27,32 +34,44 @@ struct FPhysicsSpatialReadinessSimCallback
 		FSimCallbackNoOutput,
 		ESimCallbackOptions::Presimulate |
 		ESimCallbackOptions::MidPhaseModification |
+		ESimCallbackOptions::PreIntegrate |
 		ESimCallbackOptions::PostIntegrate>
 {
 	using This = FPhysicsSpatialReadinessSimCallback;
 
 public:
-	FPhysicsSpatialReadinessSimCallback()
-		: SpatialReadiness(this, &This::AddUnreadyVolume_Internal, &This::RemoveUnreadyVolume_Internal)
-		, HashSize(1024)
-		, ParticleDataCache_PT(HashSize)
+	FPhysicsSpatialReadinessSimCallback(FChaosScene& InPhysicsScene)
+		: PhysicsScene(InPhysicsScene)
+		, SpatialReadiness(this, &This::AddUnreadyVolume_GT, &This::RemoveUnreadyVolume_GT)
+		, ParticleDataCache_PT()
 	{ }
+
+	FSpatialReadinessHandle AddReadinessVolume(const FBox& Bounds, const FString& Description);
 
 	/* begin: TSimCallbackObject */
 protected:
 	virtual void OnPreSimulate_Internal() override;
 	virtual void OnMidPhaseModification_Internal(FMidPhaseModifierAccessor& Accessor) override;
+	virtual void OnPreIntegrate_Internal() override;
 	virtual void OnPostIntegrate_Internal() override;
 	/* end: TSimCallbackObject */
 
-public:
-	FSpatialReadinessHandle AddReadinessVolume(const FBox& Bounds, const FString& Description);
+	// Helpers
+	FPBDRigidsEvolution* GetEvolution();
 
-private:
+	// The functions to bind to the spatial readiness API.
+	int32 AddUnreadyVolume_GT(const FBox& Bounds, const FString& Description);
+	void RemoveUnreadyVolume_GT(int32 UnreadyVolumeIndex);
 
+	// Functions for freezing and unfreezing all particles in the
+	// UnreadyRigidParticles_PT set.
+	void FreezeParticles_PT();
+	void UnFreezeParticles_PT();
+
+	FChaosScene& PhysicsScene;
+
+	// The spatial readiness API object which
 	FSpatialReadinessAPI SpatialReadiness;
-	int32 AddUnreadyVolume_Internal(const FBox& Bounds, const FString& Description);
-	void RemoveUnreadyVolume_Internal(int32 UnreadyVolumeIndex);
 
 	// List of unready volume physics proxies. We directly use single particle
 	// physics proxy rather than something more generic because we know that
@@ -60,28 +79,13 @@ private:
 	TSparseArray<FSingleParticlePhysicsProxy*> UnreadyVolumeParticles_GT;
 
 	// List of particle handles which represent unready volumes
-	TSet<FGeometryParticleHandle*> UnreadyVolumeParticles_PT;
+	TSet<FSingleParticlePhysicsProxy*> UnreadyVolumeParticles_PT;
 
-	// Size of the ParticleDataCache
-	const uint32 HashSize;
-
-	// This type data is used to create per-particle readiness data.
-	struct FParticleDataCacheTraits
-	{
-		static uint32 GetIDHash(const FGeometryParticleHandle* Particle)
-		{
-			return MurmurFinalize32(uint32(Particle->UniqueIdx().Idx));
-		}
-		static bool ElementHasID(const FGeometryParticleHandle* A, const FGeometryParticleHandle* B)
-		{
-			return A == B;
-		}
-	};
-
-	using FParticleDataCache = Private::THashMappedArray<FGeometryParticleHandle*, EObjectStateType, FParticleDataCacheTraits>;
+	// List of particle handles which represent particles that interacted with unready volumes
+	TSet<FPBDRigidParticleHandle*> UnreadyRigidParticles_PT;
 
 	// "Unready" particles are forced to be stationary in PreSimulate, and restored
 	// to their previous state in PostIntegrate. The values needed for restoration
 	// are stored and mapped back to particle id's in this hash-mapped array.
-	FParticleDataCache ParticleDataCache_PT;
+	TArray<TPair<FGeometryParticleHandle*, EObjectStateType>> ParticleDataCache_PT;
 };

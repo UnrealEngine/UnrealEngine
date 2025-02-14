@@ -27,6 +27,7 @@ public:
 private:
 	bool CreateSimCallback();
 	bool DestroySimCallback();
+	FPhysScene_Chaos* GetScene();
 	Chaos::FPhysicsSolver* GetSolver();
 
 	FPhysicsSpatialReadinessSimCallback* SimCallback = nullptr;

@@ -55,10 +55,16 @@ bool UPhysicsSpatialReadinessSubsystem::CreateSimCallback()
 		return false;
 	}
 
-	if (Chaos::FPhysicsSolver* Solver = GetSolver())
+	if (FPhysScene_Chaos* Scene = GetScene())
 	{
-		SimCallback = Solver->CreateAndRegisterSimCallbackObject_External<FPhysicsSpatialReadinessSimCallback>();
-		return true;
+		if (Chaos::FPhysicsSolver* Solver = GetSolver())
+		{
+			SimCallback = Solver->CreateAndRegisterSimCallbackObject_External<FPhysicsSpatialReadinessSimCallback>(static_cast<FChaosScene&>(*Scene));
+			if (ensureMsgf(SimCallback, TEXT("Sim callback creation failed")))
+			{
+				return true;
+			}
+		}
 	}
 
 	return false;
@@ -79,16 +85,25 @@ bool UPhysicsSpatialReadinessSubsystem::DestroySimCallback()
 	return false;
 }
 
-Chaos::FPhysicsSolver* UPhysicsSpatialReadinessSubsystem::GetSolver()
+FPhysScene_Chaos* UPhysicsSpatialReadinessSubsystem::GetScene()
 {
 	if (UWorld* World = GetWorld())
 	{
 		if (FPhysScene* Scene = World->GetPhysicsScene())
 		{
-			if (Chaos::FPhysicsSolver* Solver = Scene->GetSolver())
-			{
-				return Solver;
-			}
+			return static_cast<FPhysScene_Chaos*>(Scene);
+		}
+	}
+	return nullptr;
+}
+
+Chaos::FPhysicsSolver* UPhysicsSpatialReadinessSubsystem::GetSolver()
+{
+	if (FPhysScene* Scene = GetScene())
+	{
+		if (Chaos::FPhysicsSolver* Solver = Scene->GetSolver())
+		{
+			return Solver;
 		}
 	}
 

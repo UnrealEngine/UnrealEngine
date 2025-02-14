@@ -368,10 +368,10 @@ namespace Chaos
 		}
 
 		/** Creates a new sim callback object of the type given. Caller expected to free using FreeSimCallbackObject_External*/
-		template <typename TSimCallbackObjectType>
-		inline TSimCallbackObjectType* CreateAndRegisterSimCallbackObject_External()
+		template <typename TSimCallbackObjectType, typename... ConstructorArgTypes>
+		inline TSimCallbackObjectType* CreateAndRegisterSimCallbackObject_External(ConstructorArgTypes&&... ConstructorArgs)
 		{
-			auto NewCallbackObject = new TSimCallbackObjectType();
+			auto NewCallbackObject = new TSimCallbackObjectType(Forward<ConstructorArgTypes>(ConstructorArgs)...);
 			//If at least one callback is on frozen GT we mark it as such
 			//Note this is never cleaned up (to avoid race conditions of register/unregister).
 			//Expectation is that there's typically just one of these on frozen gt that triggers all the fixed tick on gt (maybe two if another system wants direct control)
