@@ -24,7 +24,7 @@ class UObject;
 /**
  * Defines the types of particle keys.
  */
-UENUM()
+UENUM(BlueprintType)
 enum class EParticleKey : uint8
 {
 	Activate   = 0,
