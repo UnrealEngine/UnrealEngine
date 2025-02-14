@@ -1520,7 +1520,7 @@ void FStateTreeExecutionContext::MarkStateCompleted(const UE::StateTree::FFinish
 
 	if (bAdd)
 	{
-		CompletedStates.Emplace(NewFinishedTask);
+		CompletedStates.Add(FCompletedState(NewFinishedTask));
 	}
 }
 
