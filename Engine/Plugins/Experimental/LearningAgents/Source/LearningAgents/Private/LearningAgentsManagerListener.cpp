@@ -71,19 +71,19 @@ ULearningAgentsManager* ULearningAgentsManagerListener::GetAgentManager() const
 
 const UObject* ULearningAgentsManagerListener::GetAgent(const int32 AgentId) const
 {
-	UE_LEARNING_CHECKF(Manager, TEXT("Manager variable not set."));
+	checkf(Manager, TEXT("Manager variable not set."));
 	return Manager->GetAgent(AgentId);
 }
 
 UObject* ULearningAgentsManagerListener::GetAgent(const int32 AgentId)
 {
-	UE_LEARNING_CHECKF(Manager, TEXT("Manager variable not set."));
+	checkf(Manager, TEXT("Manager variable not set."));
 	return Manager->GetAgent(AgentId);
 }
 
 bool ULearningAgentsManagerListener::HasAgent(const int32 AgentId) const
 {
-	UE_LEARNING_CHECKF(Manager, TEXT("Manager variable not set."));
+	checkf(Manager, TEXT("Manager variable not set."));
 	return Manager->HasAgent(AgentId);
 }
 

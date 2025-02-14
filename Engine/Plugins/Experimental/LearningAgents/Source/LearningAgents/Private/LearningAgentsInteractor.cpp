@@ -284,7 +284,7 @@ void ULearningAgentsInteractor::MakeAgentActionModifiers_Implementation(
 
 void ULearningAgentsInteractor::GatherObservations(const UE::Learning::FIndexSet AgentSet, bool bIncrementIteration)
 {
-	UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsInteractor::GatherObservations);
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsInteractor::GatherObservations);
 
 	if (!IsSetup())
 	{
@@ -337,7 +337,7 @@ void ULearningAgentsInteractor::GatherObservations(const UE::Learning::FIndexSet
 
 void ULearningAgentsInteractor::MakeActionModifiers(const UE::Learning::FIndexSet AgentSet, bool bIncrementIteration)
 {
-	UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsInteractor::MakeActionModifiers);
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsInteractor::MakeActionModifiers);
 
 	if (!IsSetup())
 	{
@@ -413,7 +413,7 @@ void ULearningAgentsInteractor::MakeActionModifiers(const UE::Learning::FIndexSe
 
 void ULearningAgentsInteractor::PerformActions(const UE::Learning::FIndexSet AgentSet)
 {
-	UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsInteractor::PerformActions);
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsInteractor::PerformActions);
 
 	if (!IsSetup())
 	{

@@ -99,7 +99,7 @@ namespace UE::Learning::SharedMemoryTraining
 		{
 			FScopeNullableWriteLock ScopeLock(NetworkLock);
 
-			UE_LEARNING_CHECKF(Controls[(uint8)EControls::NetworkId] == NetworkId, TEXT("Received unexpected NetworkId!"));
+			checkf(Controls[(uint8)EControls::NetworkId] == NetworkId, TEXT("Received unexpected NetworkId!"));
 
 			if (NetworkData.Num() != OutNetwork.GetSnapshotByteNum())
 			{

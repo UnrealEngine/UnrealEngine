@@ -80,7 +80,7 @@ namespace UE::Learning::SocketTraining
 		FRWLock* NetworkLock,
 		const ELogSetting LogSettings)
 	{
-		UE_LEARNING_CHECK(OutNetworkBuffer.Num() == OutNetwork.GetSnapshotByteNum());
+		check(OutNetworkBuffer.Num() == OutNetwork.GetSnapshotByteNum());
 
 		if (LogSettings != ELogSetting::Silent)
 		{

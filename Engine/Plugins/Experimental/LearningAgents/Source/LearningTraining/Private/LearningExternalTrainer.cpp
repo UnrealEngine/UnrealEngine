@@ -37,8 +37,8 @@ namespace UE::Learning
 		const ESubprocessFlags TrainingProcessFlags,
 		const ELogSetting LogSettings)
 	{
-		UE_LEARNING_CHECK(FPaths::FileExists(PythonExecutablePath));
-		UE_LEARNING_CHECK(FPaths::DirectoryExists(PythonContentPath));
+		check(FPaths::FileExists(PythonExecutablePath));
+		check(FPaths::DirectoryExists(PythonContentPath));
 
 		Timeout = InTimeout;
 		IntermediatePath = InIntermediatePath;
@@ -600,8 +600,8 @@ namespace UE::Learning
 	{
 		Timeout = InTimeout;
 
-		UE_LEARNING_CHECK(FPaths::FileExists(PythonExecutablePath));
-		UE_LEARNING_CHECK(FPaths::DirectoryExists(PythonContentPath));
+		check(FPaths::FileExists(PythonExecutablePath));
+		check(FPaths::DirectoryExists(PythonContentPath));
 
 		IFileManager& FileManager = IFileManager::Get();
 		const FString CommandLineArguments = FString::Printf(TEXT("\"%s\" Training -p \"%s\" -m \"%s\" \"%s\" Socket \"%s:%i\" \"%s\""),

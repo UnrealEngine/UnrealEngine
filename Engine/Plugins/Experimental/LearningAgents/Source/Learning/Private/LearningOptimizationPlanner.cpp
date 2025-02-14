@@ -30,7 +30,7 @@ namespace UE::Learning
 			const TLearningArrayView<3, const float> ActionVectors,
 			const FIndexSet Instances)
 		{
-			UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::OptimizationPlanner::RunPlan);
+			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::OptimizationPlanner::RunPlan);
 
 			const int32 StepNum = ActionVectors.Num<0>();
 
@@ -99,7 +99,7 @@ namespace UE::Learning
 			const TFunctionRef<void(const FIndexSet Instances)> RewardFunction,
 			const FIndexSet SampleInstances)
 		{
-			UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::OptimizationPlanner::ComputePlanLosses);
+			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::OptimizationPlanner::ComputePlanLosses);
 
 			// Zero Losses
 
@@ -162,13 +162,13 @@ namespace UE::Learning
 			FRWLock* ActionVectorsLock,
 			TAtomic<bool>* bActionVectorsUpdatedFlag)
 		{
-			UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::OptimizationPlanner::Plan);
+			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::OptimizationPlanner::Plan);
 
-			UE_LEARNING_CHECKF(OptimizationPlannerBuffer.Samples.Num<0>() == SampleInstances.Num(),
+			checkf(OptimizationPlannerBuffer.Samples.Num<0>() == SampleInstances.Num(),
 				TEXT("Number of samples in OptimizationPlannerBuffer (%i) must match the number of SampleInstances (%i)."),
 				OptimizationPlannerBuffer.Samples.Num<0>(), SampleInstances.Num());
 
-			UE_LEARNING_CHECKF(OptimizationPlannerBuffer.Samples.Num<1>() == InOutActionVectors.Num<0>(),
+			checkf(OptimizationPlannerBuffer.Samples.Num<1>() == InOutActionVectors.Num<0>(),
 				TEXT("Number of steps in OptimizationPlannerBuffer (%i) must match the number of steps in InOutActionVectors (%i)."),
 				OptimizationPlannerBuffer.Samples.Num<1>(), InOutActionVectors.Num<0>());
 
@@ -245,21 +245,21 @@ namespace UE::Learning
 			FRWLock* ActionVectorsLock,
 			TAtomic<bool>* bActionVectorsUpdatedFlag)
 		{
-			UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::OptimizationPlanner::PlanWindowed);
+			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::OptimizationPlanner::PlanWindowed);
 
-			UE_LEARNING_CHECKF(WindowStepNum <= InOutActionVectors.Num<0>(),
+			checkf(WindowStepNum <= InOutActionVectors.Num<0>(),
 				TEXT("WindowStepNum (%i) must be less than or equal to the number of steps in the action vectors (%i)"),
 				WindowStepNum, InOutActionVectors.Num<0>());
 
-			UE_LEARNING_CHECKF(OptimizationPlannerBuffer.Losses.Num() == SampleInstances.Num(),
+			checkf(OptimizationPlannerBuffer.Losses.Num() == SampleInstances.Num(),
 				TEXT("Number of samples in OptimizationPlannerBuffer (%i) must match the number of SampleInstances (%i)."),
 				OptimizationPlannerBuffer.Losses.Num(), SampleInstances.Num());
 
-			UE_LEARNING_CHECKF(OptimizationPlannerBuffer.Samples.Num<1>() == WindowStepNum,
+			checkf(OptimizationPlannerBuffer.Samples.Num<1>() == WindowStepNum,
 				TEXT("Number of steps in OptimizationPlannerBuffer (%i) must match WindowStepNum (%i)."),
 				OptimizationPlannerBuffer.Samples.Num<1>(), WindowStepNum);
 
-			UE_LEARNING_CHECK(!SampleInstances.Contains(PlanInstance));
+			check(!SampleInstances.Contains(PlanInstance));
 
 			const int32 TotalStepNum = InOutActionVectors.Num<0>();
 

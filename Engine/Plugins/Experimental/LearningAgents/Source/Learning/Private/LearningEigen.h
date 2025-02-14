@@ -22,7 +22,7 @@
 // In general there is not much harm in enabling this since it does
 // not perform expensive checks however this can still be disabled 
 // in editor mode to give some small improvement to performance
-#define UE_LEARNING_EIGEN_DEBUG_ENABLE UE_LEARNING_DEVELOPMENT
+#define UE_LEARNING_EIGEN_DEBUG_ENABLE (!UE_BUILD_SHIPPING)
 //#define UE_LEARNING_EIGEN_DEBUG_ENABLE 0
 
 #if UE_LEARNING_EIGEN_DEBUG_ENABLE
@@ -38,7 +38,7 @@
 	#undef eigen_assert
 	#endif
 
-	#define eigen_assert(x) UE_LEARNING_CHECK(x)
+	#define eigen_assert(x) check(x)
 #else
 	#ifdef EIGEN_MPL2_ONLY
 	#undef EIGEN_MPL2_ONLY

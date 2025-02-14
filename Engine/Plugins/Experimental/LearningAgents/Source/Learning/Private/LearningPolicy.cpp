@@ -15,8 +15,8 @@ namespace UE::Learning
 		, ActionEncodedNum(InActionEncodedNum)
 		, MemoryStateNum(InMemoryStateNum)
 	{
-		UE_LEARNING_CHECK(InNeuralNetwork->GetInputSize() == ObservationEncodedNum + MemoryStateNum);
-		UE_LEARNING_CHECK(InNeuralNetwork->GetOutputSize() == ActionEncodedNum + MemoryStateNum);
+		check(InNeuralNetwork->GetInputSize() == ObservationEncodedNum + MemoryStateNum);
+		check(InNeuralNetwork->GetOutputSize() == ActionEncodedNum + MemoryStateNum);
 
 		Input.SetNumUninitialized({ InMaxInstanceNum, ObservationEncodedNum + MemoryStateNum });
 		Output.SetNumUninitialized({ InMaxInstanceNum, ActionEncodedNum + MemoryStateNum });
@@ -34,7 +34,7 @@ namespace UE::Learning
 		const TLearningArrayView<2, const float> InputMemoryState, 
 		const FIndexSet Instances)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FNeuralNetworkPolicy::Evaluate);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FNeuralNetworkPolicy::Evaluate);
 
 		const int32 InstanceNum = Instances.Num();
 

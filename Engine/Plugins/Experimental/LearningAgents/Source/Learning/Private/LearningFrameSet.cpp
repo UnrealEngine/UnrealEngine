@@ -13,9 +13,9 @@ namespace UE::Learning
 			const int32 FrameNum = Frames.Num();
 			for (int32 FrameIdx = 0; FrameIdx < FrameNum - 1; FrameIdx++)
 			{
-				UE_LEARNING_CHECK(Frames[FrameIdx + 0] >= 0);
-				UE_LEARNING_CHECK(Frames[FrameIdx + 1] >= 0);
-				UE_LEARNING_CHECK(Frames[FrameIdx + 0] < Frames[FrameIdx + 1]);
+				check(Frames[FrameIdx + 0] >= 0);
+				check(Frames[FrameIdx + 1] >= 0);
+				check(Frames[FrameIdx + 0] < Frames[FrameIdx + 1]);
 			}
 		}
 
@@ -62,7 +62,7 @@ namespace UE::Learning
 				// Frame from lhs and rhs coming at same time
 				else
 				{
-					UE_LEARNING_CHECK(LhsT == RhsT);
+					check(LhsT == RhsT);
 					OutFrames[OutIndex] = LhsT;
 					OutIndex++;
 					LhsIndex++;
@@ -131,7 +131,7 @@ namespace UE::Learning
 				// Frame from lhs and rhs coming at same time
 				else
 				{
-					UE_LEARNING_CHECK(LhsT == RhsT);
+					check(LhsT == RhsT);
 					OutFrames[OutIndex] = LhsT;
 					OutIndex++;
 					LhsIndex++;
@@ -186,7 +186,7 @@ namespace UE::Learning
 				// Frame from lhs and rhs coming at same time
 				else
 				{
-					UE_LEARNING_CHECK(LhsT == RhsT);
+					check(LhsT == RhsT);
 					LhsIndex++;
 					RhsIndex++;
 				}
@@ -214,12 +214,12 @@ namespace UE::Learning
 
 		for (int32 EntryIdx = 0; EntryIdx < EntryNum - 1; EntryIdx++)
 		{
-			UE_LEARNING_CHECK(EntrySequences[EntryIdx + 0] < EntrySequences[EntryIdx + 1]);
+			check(EntrySequences[EntryIdx + 0] < EntrySequences[EntryIdx + 1]);
 		}
 
 		for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
 		{
-			UE_LEARNING_CHECK(EntryFrameNums[EntryIdx] > 0);
+			check(EntryFrameNums[EntryIdx] > 0);
 			FrameSet::Private::FramesCheck(GetEntryFrames(EntryIdx));
 		}
 	}
@@ -316,7 +316,7 @@ namespace UE::Learning
 
 	bool FFrameSet::FindNearestInRange(int32& OutEntryIdx, int32& OutFrameIdx, int32& OutFrameDifference, const int32 Sequence, const int32 Frame, const int32 RangeStart, const int32 RangeLength) const
 	{
-		UE_LEARNING_CHECK(Frame >= RangeStart && Frame < RangeStart + RangeLength);
+		check(Frame >= RangeStart && Frame < RangeStart + RangeLength);
 
 		const int32 EntryIdx = FindSequenceEntry(Sequence);
 
@@ -380,7 +380,7 @@ namespace UE::Learning
 		const int32 InSequence,
 		const TLearningArrayView<1, const int32> InFrames)
 	{
-		UE_LEARNING_CHECK(!EntrySequences.ArrayView().Contains(InSequence));
+		check(!EntrySequences.ArrayView().Contains(InSequence));
 		UE::Learning::FrameSet::Private::FramesCheck(InFrames);
 
 		if (InFrames.IsEmpty()) { return; }
@@ -477,7 +477,7 @@ namespace UE::Learning
 				// If both contain the same entry
 				else
 				{
-					UE_LEARNING_CHECK(Rhs.GetEntrySequence(RhsIndex) == Lhs.GetEntrySequence(LhsIndex));
+					check(Rhs.GetEntrySequence(RhsIndex) == Lhs.GetEntrySequence(LhsIndex));
 
 					// Append union to output
 					const int32 FrameNum = Private::FramesUnion(
@@ -485,7 +485,7 @@ namespace UE::Learning
 						Lhs.GetEntryFrames(LhsIndex),
 						Rhs.GetEntryFrames(RhsIndex));
 
-					UE_LEARNING_CHECK(FrameNum <= Lhs.GetEntryFrameNum(LhsIndex) + Rhs.GetEntryFrameNum(RhsIndex));
+					check(FrameNum <= Lhs.GetEntryFrameNum(LhsIndex) + Rhs.GetEntryFrameNum(RhsIndex));
 
 					if (FrameNum > 0)
 					{
@@ -583,7 +583,7 @@ namespace UE::Learning
 				// If both contain the same entry
 				else
 				{
-					UE_LEARNING_CHECK(Rhs.GetEntrySequence(RhsIndex) == Lhs.GetEntrySequence(LhsIndex));
+					check(Rhs.GetEntrySequence(RhsIndex) == Lhs.GetEntrySequence(LhsIndex));
 
 					// Append intersection to output
 					const int32 FrameNum = Private::FramesIntersection(
@@ -591,7 +591,7 @@ namespace UE::Learning
 						Lhs.GetEntryFrames(LhsIndex),
 						Rhs.GetEntryFrames(RhsIndex));
 
-					UE_LEARNING_CHECK(FrameNum <= Lhs.GetEntryFrameNum(LhsIndex) + Rhs.GetEntryFrameNum(RhsIndex));
+					check(FrameNum <= Lhs.GetEntryFrameNum(LhsIndex) + Rhs.GetEntryFrameNum(RhsIndex));
 
 					if (FrameNum > 0)
 					{
@@ -666,7 +666,7 @@ namespace UE::Learning
 				// If both contain the same entry
 				else
 				{
-					UE_LEARNING_CHECK(Rhs.GetEntrySequence(RhsIndex) == Lhs.GetEntrySequence(LhsIndex));
+					check(Rhs.GetEntrySequence(RhsIndex) == Lhs.GetEntrySequence(LhsIndex));
 
 					// Append difference to output
 					const int32 FrameNum = Private::FramesDifference(
@@ -674,7 +674,7 @@ namespace UE::Learning
 						Lhs.GetEntryFrames(LhsIndex),
 						Rhs.GetEntryFrames(RhsIndex));
 
-					UE_LEARNING_CHECK(FrameNum <= Lhs.GetEntryFrameNum(LhsIndex) + Rhs.GetEntryFrameNum(RhsIndex));
+					check(FrameNum <= Lhs.GetEntryFrameNum(LhsIndex) + Rhs.GetEntryFrameNum(RhsIndex));
 
 					if (FrameNum > 0)
 					{
@@ -718,7 +718,7 @@ namespace UE::Learning
 			TLearningArrayView<1, int32> OutFrameEntries,
 			const FFrameSet& FrameSet)
 		{
-			UE_LEARNING_CHECK(OutFrameEntries.Num() == FrameSet.GetTotalFrameNum());
+			check(OutFrameEntries.Num() == FrameSet.GetTotalFrameNum());
 
 			const int32 TotalFrameNum = FrameSet.GetTotalFrameNum();
 			const int32 EntryNum = FrameSet.GetEntryNum();
@@ -731,14 +731,14 @@ namespace UE::Learning
 				FrameOffset += FrameNum;
 			}
 
-			UE_LEARNING_CHECK(FrameOffset == TotalFrameNum);
+			check(FrameOffset == TotalFrameNum);
 		}
 
 		void AllFrameIndices(
 			TLearningArrayView<1, int32> OutFrameIndices,
 			const FFrameSet& FrameSet)
 		{
-			UE_LEARNING_CHECK(OutFrameIndices.Num() == FrameSet.GetTotalFrameNum());
+			check(OutFrameIndices.Num() == FrameSet.GetTotalFrameNum());
 
 			const int32 TotalFrameNum = FrameSet.GetTotalFrameNum();
 			const int32 EntryNum = FrameSet.GetEntryNum();
@@ -754,14 +754,14 @@ namespace UE::Learning
 				FrameOffset += FrameNum;
 			}
 
-			UE_LEARNING_CHECK(FrameOffset == TotalFrameNum);
+			check(FrameOffset == TotalFrameNum);
 		}
 
 		void AllFrameSequences(
 			TLearningArrayView<1, int32> OutFrameSequences,
 			const FFrameSet& FrameSet)
 		{
-			UE_LEARNING_CHECK(OutFrameSequences.Num() == FrameSet.GetTotalFrameNum());
+			check(OutFrameSequences.Num() == FrameSet.GetTotalFrameNum());
 
 			const int32 TotalFrameNum = FrameSet.GetTotalFrameNum();
 			const int32 EntryNum = FrameSet.GetEntryNum();
@@ -774,7 +774,7 @@ namespace UE::Learning
 				FrameOffset += FrameNum;
 			}
 
-			UE_LEARNING_CHECK(FrameOffset == TotalFrameNum);
+			check(FrameOffset == TotalFrameNum);
 		}
 
 		void AllFrameTimes(
@@ -782,7 +782,7 @@ namespace UE::Learning
 			const FFrameSet& FrameSet,
 			const float FrameDeltaTime)
 		{
-			UE_LEARNING_CHECK(OutFrameTimes.Num() == FrameSet.GetTotalFrameNum());
+			check(OutFrameTimes.Num() == FrameSet.GetTotalFrameNum());
 
 			const int32 TotalFrameNum = FrameSet.GetTotalFrameNum();
 			for (int32 FrameIdx = 0; FrameIdx < TotalFrameNum; FrameIdx++)

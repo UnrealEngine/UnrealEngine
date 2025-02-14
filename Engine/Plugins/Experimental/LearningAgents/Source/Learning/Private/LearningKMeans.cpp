@@ -72,7 +72,7 @@ namespace UE::Learning::KMeans
 		const bool bParallelEvaluation,
 		const uint16 MinParallelBatchSize)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::KMeans::UpdateAssignmentsFromCenters);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::KMeans::UpdateAssignmentsFromCenters);
 
 		const int32 SampleNum = Samples.Num<0>();
 		const int32 ClusterNum = Centers.Num<0>();
@@ -115,8 +115,8 @@ namespace UE::Learning::KMeans
 					}
 				}
 
-				UE_LEARNING_CHECK(BestDistance != MAX_flt);
-				UE_LEARNING_CHECK(BestIndex != INDEX_NONE);
+				check(BestDistance != MAX_flt);
+				check(BestIndex != INDEX_NONE);
 
 				OutAssignments[SampleIdx] = BestIndex;
 			}
@@ -141,7 +141,7 @@ namespace UE::Learning::KMeans
 		const bool bParallelEvaluation,
 		const uint16 MinParallelBatchSize)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::KMeans::UpdateAssignmentsFromBounds);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::KMeans::UpdateAssignmentsFromBounds);
 
 		const int32 SampleNum = Samples.Num<0>();
 		const int32 ClusterNum = Mins.Num<0>();
@@ -186,8 +186,8 @@ namespace UE::Learning::KMeans
 					}
 				}
 
-				UE_LEARNING_CHECK(BestDistance != MAX_flt);
-				UE_LEARNING_CHECK(BestIndex != INDEX_NONE);
+				check(BestDistance != MAX_flt);
+				check(BestIndex != INDEX_NONE);
 
 				OutAssignments[SampleIdx] = BestIndex;
 			}
@@ -208,7 +208,7 @@ namespace UE::Learning::KMeans
 		TLearningArrayView<1, int32> OutAssignmentCounts,
 		const TLearningArrayView<1, const int32> Assignments)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::KMeans::CountClusterAssignments);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::KMeans::CountClusterAssignments);
 
 		const int32 SampleNum = Assignments.Num();
 
@@ -226,7 +226,7 @@ namespace UE::Learning::KMeans
 		const TLearningArrayView<1, const int32> AssignmentCounts,
 		const TLearningArrayView<2, const float> Samples)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::KMeans::UpdateCenters);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::KMeans::UpdateCenters);
 
 		const int32 SampleNum = Samples.Num<0>();
 		const int32 ClusterNum = OutCenters.Num<0>();
@@ -264,7 +264,7 @@ namespace UE::Learning::KMeans
 		const TLearningArrayView<1, const int32> Assignments,
 		const TLearningArrayView<2, const float> Samples)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::KMeans::UpdateBounds);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::KMeans::UpdateBounds);
 
 		const int32 SampleNum = Samples.Num<0>();
 		const int32 ClusterNum = OutMins.Num<0>();
@@ -306,7 +306,7 @@ namespace UE::Learning::KMeans
 		const TLearningArrayView<1, const int32> AssignmentCounts,
 		const TLearningArrayView<2, const float> Samples)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::KMeans::ComputeClusteredIndex);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::KMeans::ComputeClusteredIndex);
 
 		const int32 SampleNum = Samples.Num<0>();
 		const int32 ClusterNum = OutClusterStarts.Num();
@@ -351,7 +351,7 @@ namespace UE::Learning::KMeans
 		// Validate Number of assignments matched
 		for (int32 ClusterIdx = 0; ClusterIdx < ClusterNum; ClusterIdx++)
 		{
-			UE_LEARNING_CHECK(OutClusterLengths[ClusterIdx] == AssignmentCounts[ClusterIdx]);
+			check(OutClusterLengths[ClusterIdx] == AssignmentCounts[ClusterIdx]);
 		}
 #endif
 	}

@@ -160,8 +160,8 @@ namespace UE::Learning::Action
 
 	FSchemaElement FSchema::CreateContinuous(const FSchemaContinuousParameters Parameters, const FName Tag)
 	{
-		UE_LEARNING_CHECK(Parameters.Num >= 0);
-		UE_LEARNING_CHECK(Parameters.Scale >= 0.0f);
+		check(Parameters.Num >= 0);
+		check(Parameters.Scale >= 0.0f);
 
 		FContinuousData ElementData;
 		ElementData.Num = Parameters.Num;
@@ -180,8 +180,8 @@ namespace UE::Learning::Action
 
 	FSchemaElement FSchema::CreateDiscreteExclusive(const FSchemaDiscreteExclusiveParameters Parameters, const FName Tag)
 	{
-		UE_LEARNING_CHECK(Parameters.PriorProbabilities.Num() == Parameters.Num);
-		UE_LEARNING_CHECK(Private::CheckPriorProbabilitiesExclusive(Parameters.PriorProbabilities));
+		check(Parameters.PriorProbabilities.Num() == Parameters.Num);
+		check(Private::CheckPriorProbabilitiesExclusive(Parameters.PriorProbabilities));
 
 		FDiscreteExclusiveData ElementData;
 		ElementData.Num = Parameters.Num;
@@ -202,8 +202,8 @@ namespace UE::Learning::Action
 
 	FSchemaElement FSchema::CreateDiscreteInclusive(const FSchemaDiscreteInclusiveParameters Parameters, const FName Tag)
 	{
-		UE_LEARNING_CHECK(Parameters.PriorProbabilities.Num() == Parameters.Num);
-		UE_LEARNING_CHECK(Private::CheckPriorProbabilitiesInclusive(Parameters.PriorProbabilities));
+		check(Parameters.PriorProbabilities.Num() == Parameters.Num);
+		check(Private::CheckPriorProbabilitiesInclusive(Parameters.PriorProbabilities));
 
 		FDiscreteInclusiveData ElementData;
 		ElementData.Num = Parameters.Num;
@@ -224,9 +224,9 @@ namespace UE::Learning::Action
 
 	FSchemaElement FSchema::CreateAnd(const FSchemaAndParameters Parameters, const FName Tag)
 	{
-		UE_LEARNING_CHECK(Parameters.Elements.Num() == Parameters.ElementNames.Num());
-		UE_LEARNING_CHECK(!Private::ContainsDuplicates(Parameters.ElementNames));
-		UE_LEARNING_CHECK(Private::CheckAllValid(*this, Parameters.Elements));
+		check(Parameters.Elements.Num() == Parameters.ElementNames.Num());
+		check(!Private::ContainsDuplicates(Parameters.ElementNames));
+		check(Private::CheckAllValid(*this, Parameters.Elements));
 
 		FAndData ElementData;
 		ElementData.Num = Parameters.Elements.Num();
@@ -248,11 +248,11 @@ namespace UE::Learning::Action
 
 	FSchemaElement FSchema::CreateOrExclusive(const FSchemaOrExclusiveParameters Parameters, const FName Tag)
 	{
-		UE_LEARNING_CHECK(Parameters.Elements.Num() == Parameters.ElementNames.Num());
-		UE_LEARNING_CHECK(!Private::ContainsDuplicates(Parameters.ElementNames));
-		UE_LEARNING_CHECK(Private::CheckAllValid(*this, Parameters.Elements));
-		UE_LEARNING_CHECK(Parameters.PriorProbabilities.Num() == Parameters.Elements.Num());
-		UE_LEARNING_CHECK(Private::CheckPriorProbabilitiesExclusive(Parameters.PriorProbabilities));
+		check(Parameters.Elements.Num() == Parameters.ElementNames.Num());
+		check(!Private::ContainsDuplicates(Parameters.ElementNames));
+		check(Private::CheckAllValid(*this, Parameters.Elements));
+		check(Parameters.PriorProbabilities.Num() == Parameters.Elements.Num());
+		check(Private::CheckPriorProbabilitiesExclusive(Parameters.PriorProbabilities));
 
 		FOrExclusiveData ElementData;
 		ElementData.Num = Parameters.Elements.Num();
@@ -276,11 +276,11 @@ namespace UE::Learning::Action
 
 	FSchemaElement FSchema::CreateOrInclusive(const FSchemaOrInclusiveParameters Parameters, const FName Tag)
 	{
-		UE_LEARNING_CHECK(Parameters.Elements.Num() == Parameters.ElementNames.Num());
-		UE_LEARNING_CHECK(!Private::ContainsDuplicates(Parameters.ElementNames));
-		UE_LEARNING_CHECK(Private::CheckAllValid(*this, Parameters.Elements));
-		UE_LEARNING_CHECK(Parameters.PriorProbabilities.Num() == Parameters.Elements.Num());
-		UE_LEARNING_CHECK(Private::CheckPriorProbabilitiesInclusive(Parameters.PriorProbabilities));
+		check(Parameters.Elements.Num() == Parameters.ElementNames.Num());
+		check(!Private::ContainsDuplicates(Parameters.ElementNames));
+		check(Private::CheckAllValid(*this, Parameters.Elements));
+		check(Parameters.PriorProbabilities.Num() == Parameters.Elements.Num());
+		check(Private::CheckPriorProbabilitiesInclusive(Parameters.PriorProbabilities));
 
 		FOrInclusiveData ElementData;
 		ElementData.Num = Parameters.Elements.Num();
@@ -304,8 +304,8 @@ namespace UE::Learning::Action
 
 	FSchemaElement FSchema::CreateArray(const FSchemaArrayParameters Parameters, const FName Tag)
 	{
-		UE_LEARNING_CHECK(IsValid(Parameters.Element));
-		UE_LEARNING_CHECK(Parameters.Num >= 0);
+		check(IsValid(Parameters.Element));
+		check(Parameters.Num >= 0);
 
 		FArrayData ElementData;
 		ElementData.Num = Parameters.Num;
@@ -327,7 +327,7 @@ namespace UE::Learning::Action
 
 	FSchemaElement FSchema::CreateEncoding(const FSchemaEncodingParameters Parameters, const FName Tag)
 	{
-		UE_LEARNING_CHECK(IsValid(Parameters.Element));
+		check(IsValid(Parameters.Element));
 
 		FEncodingData ElementData;
 		ElementData.EncodingSize = Parameters.EncodingSize;
@@ -356,43 +356,43 @@ namespace UE::Learning::Action
 
 	EType FSchema::GetType(const FSchemaElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element));
+		check(IsValid(Element));
 		return Types[Element.Index];
 	}
 
 	FName FSchema::GetTag(const FSchemaElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element));
+		check(IsValid(Element));
 		return Tags[Element.Index];
 	}
 
 	int32 FSchema::GetEncodedVectorSize(const FSchemaElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element));
+		check(IsValid(Element));
 		return EncodedVectorSizes[Element.Index];
 	}
 
 	int32 FSchema::GetActionVectorSize(const FSchemaElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element));
+		check(IsValid(Element));
 		return ActionVectorSizes[Element.Index];
 	}
 
 	int32 FSchema::GetActionDistributionVectorSize(const FSchemaElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element));
+		check(IsValid(Element));
 		return ActionDistributionVectorSizes[Element.Index];
 	}
 
 	int32 FSchema::GetActionModifierVectorSize(const FSchemaElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element));
+		check(IsValid(Element));
 		return ActionModifierVectorSizes[Element.Index];
 	}
 
 	FSchemaContinuousParameters FSchema::GetContinuous(const FSchemaElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::Continuous);
+		check(IsValid(Element) && GetType(Element) == EType::Continuous);
 		const FContinuousData& ElementData = ContinuousData[TypeDataIndices[Element.Index]];
 
 		FSchemaContinuousParameters Parameters;
@@ -403,7 +403,7 @@ namespace UE::Learning::Action
 
 	FSchemaDiscreteExclusiveParameters FSchema::GetDiscreteExclusive(const FSchemaElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::DiscreteExclusive);
+		check(IsValid(Element) && GetType(Element) == EType::DiscreteExclusive);
 		const FDiscreteExclusiveData& ElementData = DiscreteExclusiveData[TypeDataIndices[Element.Index]];
 
 		FSchemaDiscreteExclusiveParameters Parameters;
@@ -414,7 +414,7 @@ namespace UE::Learning::Action
 
 	FSchemaDiscreteInclusiveParameters FSchema::GetDiscreteInclusive(const FSchemaElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::DiscreteInclusive);
+		check(IsValid(Element) && GetType(Element) == EType::DiscreteInclusive);
 		const FDiscreteInclusiveData& ElementData = DiscreteInclusiveData[TypeDataIndices[Element.Index]];
 
 		FSchemaDiscreteInclusiveParameters Parameters;
@@ -425,7 +425,7 @@ namespace UE::Learning::Action
 
 	FSchemaAndParameters FSchema::GetAnd(const FSchemaElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::And);
+		check(IsValid(Element) && GetType(Element) == EType::And);
 		const FAndData& ElementData = AndData[TypeDataIndices[Element.Index]];
 
 		FSchemaAndParameters Parameters;
@@ -436,7 +436,7 @@ namespace UE::Learning::Action
 
 	FSchemaOrExclusiveParameters FSchema::GetOrExclusive(const FSchemaElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::OrExclusive);
+		check(IsValid(Element) && GetType(Element) == EType::OrExclusive);
 		const FOrExclusiveData& ElementData = OrExclusiveData[TypeDataIndices[Element.Index]];
 
 		FSchemaOrExclusiveParameters Parameters;
@@ -448,7 +448,7 @@ namespace UE::Learning::Action
 
 	FSchemaOrInclusiveParameters FSchema::GetOrInclusive(const FSchemaElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::OrInclusive);
+		check(IsValid(Element) && GetType(Element) == EType::OrInclusive);
 		const FOrInclusiveData& ElementData = OrInclusiveData[TypeDataIndices[Element.Index]];
 
 		FSchemaOrInclusiveParameters Parameters;
@@ -460,7 +460,7 @@ namespace UE::Learning::Action
 
 	FSchemaArrayParameters FSchema::GetArray(const FSchemaElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::Array);
+		check(IsValid(Element) && GetType(Element) == EType::Array);
 		const FArrayData& ElementData = ArrayData[TypeDataIndices[Element.Index]];
 
 		FSchemaArrayParameters Parameters;
@@ -471,7 +471,7 @@ namespace UE::Learning::Action
 
 	FSchemaEncodingParameters FSchema::GetEncoding(const FSchemaElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::Encoding);
+		check(IsValid(Element) && GetType(Element) == EType::Encoding);
 		const FEncodingData& ElementData = EncodingData[TypeDataIndices[Element.Index]];
 
 		FSchemaEncodingParameters Parameters;
@@ -618,9 +618,9 @@ namespace UE::Learning::Action
 
 	FObjectElement FObject::CreateAnd(const FObjectAndParameters Parameters, const FName Tag)
 	{
-		UE_LEARNING_CHECK(Parameters.Elements.Num() == Parameters.ElementNames.Num());
-		UE_LEARNING_CHECK(!Private::ContainsDuplicates(Parameters.ElementNames));
-		UE_LEARNING_CHECK(Private::CheckAllValid(*this, Parameters.Elements));
+		check(Parameters.Elements.Num() == Parameters.ElementNames.Num());
+		check(!Private::ContainsDuplicates(Parameters.ElementNames));
+		check(Private::CheckAllValid(*this, Parameters.Elements));
 
 		const int32 Index = Types.Add(EType::And);
 		Tags.Add(Tag);
@@ -642,7 +642,7 @@ namespace UE::Learning::Action
 
 	FObjectElement FObject::CreateOrExclusive(const FObjectOrExclusiveParameters Parameters, const FName Tag)
 	{
-		UE_LEARNING_CHECK(IsValid(Parameters.Element));
+		check(IsValid(Parameters.Element));
 
 		const int32 Index = Types.Add(EType::OrExclusive);
 		Tags.Add(Tag);
@@ -664,9 +664,9 @@ namespace UE::Learning::Action
 
 	FObjectElement FObject::CreateOrInclusive(const FObjectOrInclusiveParameters Parameters, const FName Tag)
 	{
-		UE_LEARNING_CHECK(Parameters.Elements.Num() == Parameters.ElementNames.Num());
-		UE_LEARNING_CHECK(!Private::ContainsDuplicates(Parameters.ElementNames));
-		UE_LEARNING_CHECK(Private::CheckAllValid(*this, Parameters.Elements));
+		check(Parameters.Elements.Num() == Parameters.ElementNames.Num());
+		check(!Private::ContainsDuplicates(Parameters.ElementNames));
+		check(Private::CheckAllValid(*this, Parameters.Elements));
 
 		const int32 Index = Types.Add(EType::OrInclusive);
 		Tags.Add(Tag);
@@ -688,7 +688,7 @@ namespace UE::Learning::Action
 
 	FObjectElement FObject::CreateArray(const FObjectArrayParameters Parameters, const FName Tag)
 	{
-		UE_LEARNING_CHECK(Private::CheckAllValid(*this, Parameters.Elements));
+		check(Private::CheckAllValid(*this, Parameters.Elements));
 
 		const int32 Index = Types.Add(EType::Array);
 		Tags.Add(Tag);
@@ -713,7 +713,7 @@ namespace UE::Learning::Action
 
 	FObjectElement FObject::CreateEncoding(const FObjectEncodingParameters Parameters, const FName Tag)
 	{
-		UE_LEARNING_CHECK(IsValid(Parameters.Element));
+		check(IsValid(Parameters.Element));
 
 		const int32 Index = Types.Add(EType::Encoding);
 		Tags.Add(Tag);
@@ -740,19 +740,19 @@ namespace UE::Learning::Action
 
 	EType FObject::GetType(const FObjectElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element));
+		check(IsValid(Element));
 		return Types[Element.Index];
 	}
 	
 	FName FObject::GetTag(const FObjectElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element));
+		check(IsValid(Element));
 		return Tags[Element.Index];
 	}
 
 	FObjectContinuousParameters FObject::GetContinuous(const FObjectElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::Continuous);
+		check(IsValid(Element) && GetType(Element) == EType::Continuous);
 
 		FObjectContinuousParameters Parameters;
 		Parameters.Values = TArrayView<const float>(ContinuousValues.GetData() + ContinuousDataOffsets[Element.Index], ContinuousDataNums[Element.Index]);
@@ -761,7 +761,7 @@ namespace UE::Learning::Action
 
 	FObjectDiscreteExclusiveParameters FObject::GetDiscreteExclusive(const FObjectElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::DiscreteExclusive);
+		check(IsValid(Element) && GetType(Element) == EType::DiscreteExclusive);
 
 		FObjectDiscreteExclusiveParameters Parameters;
 		Parameters.DiscreteIndex = DiscreteValues[DiscreteDataOffsets[Element.Index]];
@@ -770,7 +770,7 @@ namespace UE::Learning::Action
 
 	FObjectDiscreteInclusiveParameters FObject::GetDiscreteInclusive(const FObjectElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::DiscreteInclusive);
+		check(IsValid(Element) && GetType(Element) == EType::DiscreteInclusive);
 
 		FObjectDiscreteInclusiveParameters Parameters;
 		Parameters.DiscreteIndices = TArrayView<const int32>(DiscreteValues.GetData() + DiscreteDataOffsets[Element.Index], DiscreteDataNums[Element.Index]);
@@ -779,7 +779,7 @@ namespace UE::Learning::Action
 
 	FObjectAndParameters FObject::GetAnd(const FObjectElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::And);
+		check(IsValid(Element) && GetType(Element) == EType::And);
 
 		FObjectAndParameters Parameters;
 		Parameters.ElementNames = TArrayView<const FName>(SubElementNames.GetData() + ElementDataOffsets[Element.Index], ElementDataNums[Element.Index]);
@@ -789,7 +789,7 @@ namespace UE::Learning::Action
 
 	FObjectOrExclusiveParameters FObject::GetOrExclusive(const FObjectElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::OrExclusive);
+		check(IsValid(Element) && GetType(Element) == EType::OrExclusive);
 
 		FObjectOrExclusiveParameters Parameters;
 		Parameters.ElementName = SubElementNames[ElementDataOffsets[Element.Index]];
@@ -799,7 +799,7 @@ namespace UE::Learning::Action
 
 	FObjectOrInclusiveParameters FObject::GetOrInclusive(const FObjectElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::OrInclusive);
+		check(IsValid(Element) && GetType(Element) == EType::OrInclusive);
 
 		FObjectOrInclusiveParameters Parameters;
 		Parameters.ElementNames = TArrayView<const FName>(SubElementNames.GetData() + ElementDataOffsets[Element.Index], ElementDataNums[Element.Index]);
@@ -809,7 +809,7 @@ namespace UE::Learning::Action
 
 	FObjectArrayParameters FObject::GetArray(const FObjectElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::Array);
+		check(IsValid(Element) && GetType(Element) == EType::Array);
 		
 		FObjectArrayParameters Parameters;
 		Parameters.Elements = TArrayView<const FObjectElement>(SubElementObjects.GetData() + ElementDataOffsets[Element.Index], ElementDataNums[Element.Index]);
@@ -818,7 +818,7 @@ namespace UE::Learning::Action
 
 	FObjectEncodingParameters FObject::GetEncoding(const FObjectElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::Encoding);
+		check(IsValid(Element) && GetType(Element) == EType::Encoding);
 
 		FObjectEncodingParameters Parameters;
 		Parameters.Element = SubElementObjects[ElementDataOffsets[Element.Index]];
@@ -963,9 +963,9 @@ namespace UE::Learning::Action
 
 	FModifierElement FModifier::CreateAnd(const FModifierAndParameters Parameters, const FName Tag)
 	{
-		UE_LEARNING_CHECK(Parameters.Elements.Num() == Parameters.ElementNames.Num());
-		UE_LEARNING_CHECK(!Private::ContainsDuplicates(Parameters.ElementNames));
-		UE_LEARNING_CHECK(Private::CheckAllValid(*this, Parameters.Elements));
+		check(Parameters.Elements.Num() == Parameters.ElementNames.Num());
+		check(!Private::ContainsDuplicates(Parameters.ElementNames));
+		check(Private::CheckAllValid(*this, Parameters.Elements));
 
 		const int32 Index = Types.Add(EType::And);
 		Tags.Add(Tag);
@@ -990,10 +990,10 @@ namespace UE::Learning::Action
 
 	FModifierElement FModifier::CreateOrExclusive(const FModifierOrExclusiveParameters Parameters, const FName Tag)
 	{
-		UE_LEARNING_CHECK(Parameters.Elements.Num() == Parameters.ElementNames.Num());
-		UE_LEARNING_CHECK(!Private::ContainsDuplicates(Parameters.ElementNames));
-		UE_LEARNING_CHECK(!Private::ContainsDuplicates(Parameters.MaskedElements));
-		UE_LEARNING_CHECK(Private::CheckAllValid(*this, Parameters.Elements));
+		check(Parameters.Elements.Num() == Parameters.ElementNames.Num());
+		check(!Private::ContainsDuplicates(Parameters.ElementNames));
+		check(!Private::ContainsDuplicates(Parameters.MaskedElements));
+		check(Private::CheckAllValid(*this, Parameters.Elements));
 
 		const int32 Index = Types.Add(EType::OrExclusive);
 		Tags.Add(Tag);
@@ -1020,10 +1020,10 @@ namespace UE::Learning::Action
 
 	FModifierElement FModifier::CreateOrInclusive(const FModifierOrInclusiveParameters Parameters, const FName Tag)
 	{
-		UE_LEARNING_CHECK(Parameters.Elements.Num() == Parameters.ElementNames.Num());
-		UE_LEARNING_CHECK(!Private::ContainsDuplicates(Parameters.ElementNames));
-		UE_LEARNING_CHECK(!Private::ContainsDuplicates(Parameters.MaskedElements));
-		UE_LEARNING_CHECK(Private::CheckAllValid(*this, Parameters.Elements));
+		check(Parameters.Elements.Num() == Parameters.ElementNames.Num());
+		check(!Private::ContainsDuplicates(Parameters.ElementNames));
+		check(!Private::ContainsDuplicates(Parameters.MaskedElements));
+		check(Private::CheckAllValid(*this, Parameters.Elements));
 
 		const int32 Index = Types.Add(EType::OrInclusive);
 		Tags.Add(Tag);
@@ -1050,7 +1050,7 @@ namespace UE::Learning::Action
 
 	FModifierElement FModifier::CreateArray(const FModifierArrayParameters Parameters, const FName Tag)
 	{
-		UE_LEARNING_CHECK(Private::CheckAllValid(*this, Parameters.Elements));
+		check(Private::CheckAllValid(*this, Parameters.Elements));
 
 		const int32 Index = Types.Add(EType::Array);
 		Tags.Add(Tag);
@@ -1078,7 +1078,7 @@ namespace UE::Learning::Action
 
 	FModifierElement FModifier::CreateEncoding(const FModifierEncodingParameters Parameters, const FName Tag)
 	{
-		UE_LEARNING_CHECK(IsValid(Parameters.Element));
+		check(IsValid(Parameters.Element));
 
 		const int32 Index = Types.Add(EType::Encoding);
 		Tags.Add(Tag);
@@ -1108,19 +1108,19 @@ namespace UE::Learning::Action
 
 	EType FModifier::GetType(const FModifierElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element));
+		check(IsValid(Element));
 		return Types[Element.Index];
 	}
 
 	FName FModifier::GetTag(const FModifierElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element));
+		check(IsValid(Element));
 		return Tags[Element.Index];
 	}
 
 	FModifierContinuousParameters FModifier::GetContinuous(const FModifierElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::Continuous);
+		check(IsValid(Element) && GetType(Element) == EType::Continuous);
 
 		FModifierContinuousParameters Parameters;
 		Parameters.Masked = TArrayView<const bool>(ContinuousMaskeds.GetData() + ContinuousDataOffsets[Element.Index], ContinuousDataNums[Element.Index]);
@@ -1130,7 +1130,7 @@ namespace UE::Learning::Action
 
 	FModifierDiscreteExclusiveParameters FModifier::GetDiscreteExclusive(const FModifierElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::DiscreteExclusive);
+		check(IsValid(Element) && GetType(Element) == EType::DiscreteExclusive);
 
 		FModifierDiscreteExclusiveParameters Parameters;
 		Parameters.MaskedIndices = TArrayView<const int32>(DiscreteValues.GetData() + DiscreteDataOffsets[Element.Index], DiscreteDataNums[Element.Index]);
@@ -1139,7 +1139,7 @@ namespace UE::Learning::Action
 
 	FModifierDiscreteInclusiveParameters FModifier::GetDiscreteInclusive(const FModifierElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::DiscreteInclusive);
+		check(IsValid(Element) && GetType(Element) == EType::DiscreteInclusive);
 
 		FModifierDiscreteInclusiveParameters Parameters;
 		Parameters.MaskedIndices = TArrayView<const int32>(DiscreteValues.GetData() + DiscreteDataOffsets[Element.Index], DiscreteDataNums[Element.Index]);
@@ -1148,7 +1148,7 @@ namespace UE::Learning::Action
 
 	FModifierAndParameters FModifier::GetAnd(const FModifierElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::And);
+		check(IsValid(Element) && GetType(Element) == EType::And);
 
 		FModifierAndParameters Parameters;
 		Parameters.ElementNames = TArrayView<const FName>(SubElementNames.GetData() + ElementDataOffsets[Element.Index], ElementDataNums[Element.Index]);
@@ -1158,7 +1158,7 @@ namespace UE::Learning::Action
 
 	FModifierOrExclusiveParameters FModifier::GetOrExclusive(const FModifierElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::OrExclusive);
+		check(IsValid(Element) && GetType(Element) == EType::OrExclusive);
 
 		FModifierOrExclusiveParameters Parameters;
 		Parameters.ElementNames = TArrayView<const FName>(SubElementNames.GetData() + ElementDataOffsets[Element.Index], ElementDataNums[Element.Index]);
@@ -1169,7 +1169,7 @@ namespace UE::Learning::Action
 
 	FModifierOrInclusiveParameters FModifier::GetOrInclusive(const FModifierElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::OrInclusive);
+		check(IsValid(Element) && GetType(Element) == EType::OrInclusive);
 
 		FModifierOrInclusiveParameters Parameters;
 		Parameters.ElementNames = TArrayView<const FName>(SubElementNames.GetData() + ElementDataOffsets[Element.Index], ElementDataNums[Element.Index]);
@@ -1180,7 +1180,7 @@ namespace UE::Learning::Action
 
 	FModifierArrayParameters FModifier::GetArray(const FModifierElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::Array);
+		check(IsValid(Element) && GetType(Element) == EType::Array);
 
 		FModifierArrayParameters Parameters;
 		Parameters.Elements = TArrayView<const FModifierElement>(SubElementModifiers.GetData() + ElementDataOffsets[Element.Index], ElementDataNums[Element.Index]);
@@ -1189,7 +1189,7 @@ namespace UE::Learning::Action
 
 	FModifierEncodingParameters FModifier::GetEncoding(const FModifierElement Element) const
 	{
-		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::Encoding);
+		check(IsValid(Element) && GetType(Element) == EType::Encoding);
 
 		FModifierEncodingParameters Parameters;
 		Parameters.Element = SubElementModifiers[ElementDataOffsets[Element.Index]];
@@ -1263,7 +1263,7 @@ namespace UE::Learning::Action
 			case EEncodingActivationFunction::ELU: return NNE::RuntimeBasic::FModelBuilder::EActivationFunction::ELU;
 			case EEncodingActivationFunction::TanH: return NNE::RuntimeBasic::FModelBuilder::EActivationFunction::TanH;
 			case EEncodingActivationFunction::GELU: return NNE::RuntimeBasic::FModelBuilder::EActivationFunction::GELU;
-			default: UE_LEARNING_NOT_IMPLEMENTED(); return NNE::RuntimeBasic::FModelBuilder::EActivationFunction::ReLU;
+			default: checkNoEntry(); return NNE::RuntimeBasic::FModelBuilder::EActivationFunction::ReLU;
 			}
 		}
 
@@ -1312,7 +1312,7 @@ namespace UE::Learning::Action
 		const FSchemaElement SchemaElement,
 		const int32 Salt)
 	{
-		UE_LEARNING_CHECK(Schema.IsValid(SchemaElement));
+		check(Schema.IsValid(SchemaElement));
 		const EType SchemaElementType = Schema.GetType(SchemaElement);
 
 		const int32 Hash = Private::HashCombine({ Salt, Private::HashInt((int32)SchemaElementType) });
@@ -1359,7 +1359,7 @@ namespace UE::Learning::Action
 
 		default:
 		{
-			UE_LEARNING_NOT_IMPLEMENTED();
+			checkNoEntry();
 			return 0;
 		}
 
@@ -1372,8 +1372,8 @@ namespace UE::Learning::Action
 		const FSchema& SchemaB,
 		const FSchemaElement SchemaElementB)
 	{
-		UE_LEARNING_CHECK(SchemaA.IsValid(SchemaElementA));
-		UE_LEARNING_CHECK(SchemaB.IsValid(SchemaElementB));
+		check(SchemaA.IsValid(SchemaElementA));
+		check(SchemaB.IsValid(SchemaElementB));
 
 		const EType SchemaElementTypeA = SchemaA.GetType(SchemaElementA);
 		const EType SchemaElementTypeB = SchemaB.GetType(SchemaElementB);
@@ -1459,13 +1459,13 @@ namespace UE::Learning::Action
 
 		case EType::Encoding:
 		{
-			UE_LEARNING_CHECKF(false, TEXT("Encoding elements should always be forwarded..."));
+			checkf(false, TEXT("Encoding elements should always be forwarded..."));
 			return false;
 		}
 
 		default:
 		{
-			UE_LEARNING_NOT_IMPLEMENTED();
+			checkNoEntry();
 			return false;
 		}
 
@@ -1644,7 +1644,7 @@ namespace UE::Learning::Action
 				NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingGaussian; break;
 			case EWeightInitialization::KaimingUniform: LinearLayerSettings.WeightInitializationSettings.Type =
 				NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingUniform; break;
-			default: UE_LEARNING_NOT_IMPLEMENTED();
+			default: checkNoEntry();
 			}
 
 			OutElement = Builder.MakeSequence({
@@ -1665,15 +1665,15 @@ namespace UE::Learning::Action
 
 		default:
 		{
-			UE_LEARNING_NOT_IMPLEMENTED();
+			checkNoEntry();
 		}
 		}
 
-		UE_LEARNING_CHECKF(OutElement.GetInputSize() == Schema.GetEncodedVectorSize(SchemaElement),
+		checkf(OutElement.GetInputSize() == Schema.GetEncodedVectorSize(SchemaElement),
 			TEXT("Decoder Network Input unexpected size. Got %i, expected %i according to Schema."),
 			OutElement.GetInputSize(), Schema.GetEncodedVectorSize(SchemaElement));
 
-		UE_LEARNING_CHECKF(OutElement.GetOutputSize() == Schema.GetActionDistributionVectorSize(SchemaElement),
+		checkf(OutElement.GetOutputSize() == Schema.GetActionDistributionVectorSize(SchemaElement),
 			TEXT("Decoder Network Output unexpected size. Got %i, expected %i according to Schema."),
 			OutElement.GetOutputSize(), Schema.GetActionDistributionVectorSize(SchemaElement));
 	}
@@ -1687,7 +1687,7 @@ namespace UE::Learning::Action
 		const FNetworkSettings& NetworkSettings,
 		const uint32 Seed)
 	{
-		UE_LEARNING_CHECK(Schema.IsValid(SchemaElement));
+		check(Schema.IsValid(SchemaElement));
 
 		NNE::RuntimeBasic::FModelBuilder Builder(Seed);
 		NNE::RuntimeBasic::FModelBuilderElement Element;
@@ -1704,7 +1704,7 @@ namespace UE::Learning::Action
 		const FSchemaElement SchemaElement,
 		const float ActionNoiseScale)
 	{
-		UE_LEARNING_CHECK(Schema.IsValid(SchemaElement));
+		check(Schema.IsValid(SchemaElement));
 
 		const EType SchemaElementType = Schema.GetType(SchemaElement);
 
@@ -1715,9 +1715,9 @@ namespace UE::Learning::Action
 		case EType::Continuous:
 		{
 			const int32 ValueNum = Schema.GetContinuous(SchemaElement).Num;
-			UE_LEARNING_CHECK(ValueNum == OutActionVector.Num());
-			UE_LEARNING_CHECK(ValueNum * 2 == ActionDistributionVector.Num());
-			UE_LEARNING_CHECK(1 + ValueNum * 2 == ActionModifierVector.Num());
+			check(ValueNum == OutActionVector.Num());
+			check(ValueNum * 2 == ActionDistributionVector.Num());
+			check(1 + ValueNum * 2 == ActionModifierVector.Num());
 
 			if (ActionModifierVector[0])
 			{
@@ -1753,9 +1753,9 @@ namespace UE::Learning::Action
 		case EType::DiscreteExclusive:
 		{
 			const int32 ValueNum = Schema.GetDiscreteExclusive(SchemaElement).Num;
-			UE_LEARNING_CHECK(ValueNum == OutActionVector.Num());
-			UE_LEARNING_CHECK(ValueNum == ActionDistributionVector.Num());
-			UE_LEARNING_CHECK(1 + ValueNum == ActionModifierVector.Num());
+			check(ValueNum == OutActionVector.Num());
+			check(ValueNum == ActionDistributionVector.Num());
+			check(1 + ValueNum == ActionModifierVector.Num());
 
 			if (ActionModifierVector[0])
 			{
@@ -1765,7 +1765,7 @@ namespace UE::Learning::Action
 				{
 					Masked[ValueIdx] = ActionModifierVector[1 + ValueIdx] == 1.0f;
 				}
-				UE_LEARNING_CHECK(Private::CheckExclusiveMaskValid(Masked));
+				check(Private::CheckExclusiveMaskValid(Masked));
 
 				Random::SampleDistributionMultinoulliMasked(
 					OutActionVector,
@@ -1789,9 +1789,9 @@ namespace UE::Learning::Action
 		case EType::DiscreteInclusive:
 		{
 			const int32 ValueNum = Schema.GetDiscreteInclusive(SchemaElement).Num;
-			UE_LEARNING_CHECK(ValueNum == OutActionVector.Num());
-			UE_LEARNING_CHECK(ValueNum == ActionDistributionVector.Num());
-			UE_LEARNING_CHECK(1 + ValueNum == ActionModifierVector.Num());
+			check(ValueNum == OutActionVector.Num());
+			check(ValueNum == ActionDistributionVector.Num());
+			check(1 + ValueNum == ActionModifierVector.Num());
 
 			if (ActionModifierVector[0])
 			{
@@ -1849,9 +1849,9 @@ namespace UE::Learning::Action
 				SubElementActionModifierVectorOffset += SubElementActionModifierVectorSize;
 			}
 
-			UE_LEARNING_CHECK(SubElementActionVectorOffset == OutActionVector.Num());
-			UE_LEARNING_CHECK(SubElementActionDistributionVectorOffset == ActionDistributionVector.Num());
-			UE_LEARNING_CHECK(SubElementActionModifierVectorOffset == ActionModifierVector.Num());
+			check(SubElementActionVectorOffset == OutActionVector.Num());
+			check(SubElementActionDistributionVectorOffset == ActionDistributionVector.Num());
+			check(SubElementActionModifierVectorOffset == ActionModifierVector.Num());
 
 			break;
 		}
@@ -1865,9 +1865,9 @@ namespace UE::Learning::Action
 			const int32 SubElementActionModifierVectorTotal = Private::GetTotalActionModifierVectorSize(Schema, Parameters.Elements);
 			const int32 ElementNum = Parameters.Elements.Num();
 
-			UE_LEARNING_CHECK(SubElementActionVectorMax + ElementNum == OutActionVector.Num());
-			UE_LEARNING_CHECK(SubElementActionDistributionVectorTotal + ElementNum == ActionDistributionVector.Num());
-			UE_LEARNING_CHECK(1 + ElementNum + SubElementActionModifierVectorTotal == ActionModifierVector.Num());
+			check(SubElementActionVectorMax + ElementNum == OutActionVector.Num());
+			check(SubElementActionDistributionVectorTotal + ElementNum == ActionDistributionVector.Num());
+			check(1 + ElementNum + SubElementActionModifierVectorTotal == ActionModifierVector.Num());
 
 			// Zero main part of vector
 			Array::Zero(OutActionVector.Slice(0, SubElementActionVectorMax));
@@ -1880,7 +1880,7 @@ namespace UE::Learning::Action
 				{
 					Masked[ElementIdx] = ActionModifierVector[1 + ElementIdx] == 1.0f;
 				}
-				UE_LEARNING_CHECK(Private::CheckExclusiveMaskValid(Masked));
+				check(Private::CheckExclusiveMaskValid(Masked));
 
 				// Sample which sub-element to generate
 				Random::SampleDistributionMultinoulliMasked(
@@ -1911,7 +1911,7 @@ namespace UE::Learning::Action
 				const int32 SubElementActionDistributionVectorSize = Schema.GetActionDistributionVectorSize(SubElement);
 				const int32 SubElementActionModifierVectorSize = Schema.GetActionModifierVectorSize(SubElement);
 
-				UE_LEARNING_CHECK(SubElementActionVectorSize <= SubElementActionVectorMax);
+				check(SubElementActionVectorSize <= SubElementActionVectorMax);
 
 				if (OutActionVector[SubElementActionVectorMax + SubElementIdx])
 				{
@@ -1932,9 +1932,9 @@ namespace UE::Learning::Action
 				SubElementActionModifierVectorOffset += SubElementActionModifierVectorSize;
 			}
 
-			UE_LEARNING_CHECK(SubElementsSampled == 1); // Exactly one sub-element should have been sampled
-			UE_LEARNING_CHECK(SubElementActionDistributionVectorOffset == SubElementActionDistributionVectorTotal);
-			UE_LEARNING_CHECK(SubElementActionModifierVectorOffset == 1 + ElementNum + SubElementActionModifierVectorTotal);
+			check(SubElementsSampled == 1); // Exactly one sub-element should have been sampled
+			check(SubElementActionDistributionVectorOffset == SubElementActionDistributionVectorTotal);
+			check(SubElementActionModifierVectorOffset == 1 + ElementNum + SubElementActionModifierVectorTotal);
 
 			break;
 		}
@@ -1948,9 +1948,9 @@ namespace UE::Learning::Action
 			const int32 SubElementActionModifierVectorTotal = Private::GetTotalActionModifierVectorSize(Schema, Parameters.Elements);
 			const int32 ElementNum = Parameters.Elements.Num();
 
-			UE_LEARNING_CHECK(SubElementActionVectorTotal + ElementNum == OutActionVector.Num());
-			UE_LEARNING_CHECK(SubElementActionDistributionVectorTotal + ElementNum == ActionDistributionVector.Num());
-			UE_LEARNING_CHECK(1 + ElementNum + SubElementActionModifierVectorTotal == ActionModifierVector.Num());
+			check(SubElementActionVectorTotal + ElementNum == OutActionVector.Num());
+			check(SubElementActionDistributionVectorTotal + ElementNum == ActionDistributionVector.Num());
+			check(1 + ElementNum + SubElementActionModifierVectorTotal == ActionModifierVector.Num());
 
 			// Zero main part of vector
 			Array::Zero(OutActionVector.Slice(0, SubElementActionVectorTotal));
@@ -2011,9 +2011,9 @@ namespace UE::Learning::Action
 				SubElementActionModifierVectorOffset += SubElementActionModifierVectorSize;
 			}
 
-			UE_LEARNING_CHECK(SubElementActionVectorOffset == SubElementActionVectorTotal);
-			UE_LEARNING_CHECK(SubElementActionDistributionVectorOffset == SubElementActionDistributionVectorTotal);
-			UE_LEARNING_CHECK(SubElementActionModifierVectorOffset == 1 + ElementNum + SubElementActionModifierVectorTotal);
+			check(SubElementActionVectorOffset == SubElementActionVectorTotal);
+			check(SubElementActionDistributionVectorOffset == SubElementActionDistributionVectorTotal);
+			check(SubElementActionModifierVectorOffset == 1 + ElementNum + SubElementActionModifierVectorTotal);
 
 			break;
 		}
@@ -2026,9 +2026,9 @@ namespace UE::Learning::Action
 			const int32 SubElementActionDistributionVectorSize = Schema.GetActionDistributionVectorSize(Parameters.Element);
 			const int32 SubElementActionModifierVectorSize = Schema.GetActionModifierVectorSize(Parameters.Element);
 
-			UE_LEARNING_CHECK(SubElementActionVectorSize * Parameters.Num == OutActionVector.Num());
-			UE_LEARNING_CHECK(SubElementActionDistributionVectorSize * Parameters.Num == ActionDistributionVector.Num());
-			UE_LEARNING_CHECK(1 + SubElementActionModifierVectorSize * Parameters.Num == ActionModifierVector.Num());
+			check(SubElementActionVectorSize * Parameters.Num == OutActionVector.Num());
+			check(SubElementActionDistributionVectorSize * Parameters.Num == ActionDistributionVector.Num());
+			check(1 + SubElementActionModifierVectorSize * Parameters.Num == ActionModifierVector.Num());
 
 			for (int32 ElementIdx = 0; ElementIdx < Parameters.Num; ElementIdx++)
 			{
@@ -2072,15 +2072,15 @@ namespace UE::Learning::Action
 		const FObject& Object,
 		const FObjectElement ObjectElement)
 	{
-		UE_LEARNING_CHECK(Schema.IsValid(SchemaElement));
-		UE_LEARNING_CHECK(Object.IsValid(ObjectElement));
-		UE_LEARNING_CHECK(OutActionVector.Num() == Schema.GetActionVectorSize(SchemaElement));
+		check(Schema.IsValid(SchemaElement));
+		check(Object.IsValid(ObjectElement));
+		check(OutActionVector.Num() == Schema.GetActionVectorSize(SchemaElement));
 
 		// Check that the types match
 
 		const EType SchemaElementType = Schema.GetType(SchemaElement);
 		const EType ObjectElementType = Object.GetType(ObjectElement);
-		UE_LEARNING_CHECK(ObjectElementType == SchemaElementType);
+		check(ObjectElementType == SchemaElementType);
 
 		// Zero Action Vector
 
@@ -2100,9 +2100,9 @@ namespace UE::Learning::Action
 			const FSchemaContinuousParameters SchemaParameters = Schema.GetContinuous(SchemaElement);
 
 			TArrayView<const float> ActionValues = Object.GetContinuous(ObjectElement).Values;
-			UE_LEARNING_CHECK(Schema.GetActionVectorSize(SchemaElement) == ActionValues.Num());
-			UE_LEARNING_CHECK(Schema.GetActionVectorSize(SchemaElement) == OutActionVector.Num());
-			UE_LEARNING_CHECK(Schema.GetActionVectorSize(SchemaElement) == SchemaParameters.Num);
+			check(Schema.GetActionVectorSize(SchemaElement) == ActionValues.Num());
+			check(Schema.GetActionVectorSize(SchemaElement) == OutActionVector.Num());
+			check(Schema.GetActionVectorSize(SchemaElement) == SchemaParameters.Num);
 
 			// Copy in and scale the values from the action object
 
@@ -2120,8 +2120,8 @@ namespace UE::Learning::Action
 		case EType::DiscreteExclusive:
 		{
 			int32 ActionValue = Object.GetDiscreteExclusive(ObjectElement).DiscreteIndex;
-			UE_LEARNING_CHECK(Schema.GetActionVectorSize(SchemaElement) > ActionValue && ActionValue >= 0);
-			UE_LEARNING_CHECK(Schema.GetActionVectorSize(SchemaElement) == OutActionVector.Num());
+			check(Schema.GetActionVectorSize(SchemaElement) > ActionValue && ActionValue >= 0);
+			check(Schema.GetActionVectorSize(SchemaElement) == OutActionVector.Num());
 
 			// Set the single value in the action vector
 
@@ -2132,14 +2132,14 @@ namespace UE::Learning::Action
 		case EType::DiscreteInclusive:
 		{
 			TArrayView<const int32> ActionValues = Object.GetDiscreteInclusive(ObjectElement).DiscreteIndices;
-			UE_LEARNING_CHECK(Schema.GetActionVectorSize(SchemaElement) >= ActionValues.Num());
-			UE_LEARNING_CHECK(Schema.GetActionVectorSize(SchemaElement) == OutActionVector.Num());
+			check(Schema.GetActionVectorSize(SchemaElement) >= ActionValues.Num());
+			check(Schema.GetActionVectorSize(SchemaElement) == OutActionVector.Num());
 
 			// Set values in the action vector
 
 			for (int32 ActionValueIdx = 0; ActionValueIdx < ActionValues.Num(); ActionValueIdx++)
 			{
-				UE_LEARNING_CHECK(Schema.GetActionVectorSize(SchemaElement) > ActionValues[ActionValueIdx] && ActionValues[ActionValueIdx] >= 0);
+				check(Schema.GetActionVectorSize(SchemaElement) > ActionValues[ActionValueIdx] && ActionValues[ActionValueIdx] >= 0);
 				OutActionVector[ActionValues[ActionValueIdx]] = 1.0f;
 			}
 
@@ -2152,7 +2152,7 @@ namespace UE::Learning::Action
 
 			const FSchemaAndParameters SchemaParameters = Schema.GetAnd(SchemaElement);
 			const FObjectAndParameters ObjectParameters = Object.GetAnd(ObjectElement);
-			UE_LEARNING_CHECK(SchemaParameters.Elements.Num() == ObjectParameters.Elements.Num());
+			check(SchemaParameters.Elements.Num() == ObjectParameters.Elements.Num());
 
 			// Set the Sub-elements
 
@@ -2161,7 +2161,7 @@ namespace UE::Learning::Action
 			for (int32 SchemaElementIdx = 0; SchemaElementIdx < SchemaParameters.Elements.Num(); SchemaElementIdx++)
 			{
 				const int32 ObjectElementIndex = ObjectParameters.ElementNames.Find(SchemaParameters.ElementNames[SchemaElementIdx]);
-				UE_LEARNING_CHECK(ObjectElementIndex != INDEX_NONE);
+				check(ObjectElementIndex != INDEX_NONE);
 
 				const int32 SubElementSize = Schema.GetActionVectorSize(SchemaParameters.Elements[SchemaElementIdx]);
 
@@ -2175,7 +2175,7 @@ namespace UE::Learning::Action
 				SubElementOffset += SubElementSize;
 			}
 
-			UE_LEARNING_CHECK(SubElementOffset == OutActionVector.Num());
+			check(SubElementOffset == OutActionVector.Num());
 			return;
 		}
 
@@ -2187,7 +2187,7 @@ namespace UE::Learning::Action
 			const FObjectOrExclusiveParameters ObjectParameters = Object.GetOrExclusive(ObjectElement);
 
 			const int32 SchemaElementIndex = SchemaParameters.ElementNames.Find(ObjectParameters.ElementName);
-			UE_LEARNING_CHECK(SchemaElementIndex != INDEX_NONE);
+			check(SchemaElementIndex != INDEX_NONE);
 
 			// Set the sub-element
 
@@ -2206,7 +2206,7 @@ namespace UE::Learning::Action
 
 			OutActionVector[MaxSubElementSize + SchemaElementIndex] = 1.0f;
 
-			UE_LEARNING_CHECK(OutActionVector.Num() == MaxSubElementSize + SchemaParameters.Elements.Num());
+			check(OutActionVector.Num() == MaxSubElementSize + SchemaParameters.Elements.Num());
 			return;
 		}
 
@@ -2216,7 +2216,7 @@ namespace UE::Learning::Action
 
 			const FSchemaOrInclusiveParameters SchemaParameters = Schema.GetOrInclusive(SchemaElement);
 			const FObjectOrInclusiveParameters ObjectParameters = Object.GetOrInclusive(ObjectElement);
-			UE_LEARNING_CHECK(ObjectParameters.Elements.Num() <= SchemaParameters.Elements.Num());
+			check(ObjectParameters.Elements.Num() <= SchemaParameters.Elements.Num());
 
 			// Update sub-elements
 
@@ -2225,7 +2225,7 @@ namespace UE::Learning::Action
 			for (int32 ObjectElementIdx = 0; ObjectElementIdx < ObjectParameters.Elements.Num(); ObjectElementIdx++)
 			{
 				const int32 SchemaElementIdx = SchemaParameters.ElementNames.Find(ObjectParameters.ElementNames[ObjectElementIdx]);
-				UE_LEARNING_CHECK(SchemaElementIdx != INDEX_NONE);
+				check(SchemaElementIdx != INDEX_NONE);
 
 				const int32 SubElementSize = Schema.GetActionVectorSize(SchemaParameters.Elements[SchemaElementIdx]);
 
@@ -2241,12 +2241,12 @@ namespace UE::Learning::Action
 
 			// Set Mask
 
-			UE_LEARNING_CHECK(SubElementOffset + SchemaParameters.Elements.Num() == OutActionVector.Num());
+			check(SubElementOffset + SchemaParameters.Elements.Num() == OutActionVector.Num());
 
 			for (int32 ObjectElementIdx = 0; ObjectElementIdx < ObjectParameters.Elements.Num(); ObjectElementIdx++)
 			{
 				const int32 SchemaElementIdx = SchemaParameters.ElementNames.Find(ObjectParameters.ElementNames[ObjectElementIdx]);
-				UE_LEARNING_CHECK(SchemaElementIdx != INDEX_NONE);
+				check(SchemaElementIdx != INDEX_NONE);
 
 				OutActionVector[SubElementOffset + SchemaElementIdx] = 1.0f;
 			}
@@ -2260,7 +2260,7 @@ namespace UE::Learning::Action
 
 			const FSchemaArrayParameters SchemaParameters = Schema.GetArray(SchemaElement);
 			const FObjectArrayParameters ObjectParameters = Object.GetArray(ObjectElement);
-			UE_LEARNING_CHECK(SchemaParameters.Num == ObjectParameters.Elements.Num());
+			check(SchemaParameters.Num == ObjectParameters.Elements.Num());
 
 			// Update sub-elements
 
@@ -2296,7 +2296,7 @@ namespace UE::Learning::Action
 
 		default:
 		{
-			UE_LEARNING_NOT_IMPLEMENTED();
+			checkNoEntry();
 			return;
 		}
 
@@ -2310,7 +2310,7 @@ namespace UE::Learning::Action
 		const FSchemaElement SchemaElement,
 		const TLearningArrayView<1, const float> ActionVector)
 	{
-		UE_LEARNING_CHECK(Schema.IsValid(SchemaElement));
+		check(Schema.IsValid(SchemaElement));
 
 		// Check that the types match
 
@@ -2320,7 +2320,7 @@ namespace UE::Learning::Action
 		// Get Action Vector Size
 
 		const int32 ActionVectorSize = ActionVector.Num();
-		UE_LEARNING_CHECK(ActionVectorSize == Schema.GetActionVectorSize(SchemaElement));
+		check(ActionVectorSize == Schema.GetActionVectorSize(SchemaElement));
 
 		// Logic for each specific element type
 
@@ -2336,7 +2336,7 @@ namespace UE::Learning::Action
 		case EType::Continuous:
 		{
 			const FSchemaContinuousParameters SchemaParameters = Schema.GetContinuous(SchemaElement);
-			UE_LEARNING_CHECK(ActionVectorSize == SchemaParameters.Num);
+			check(ActionVectorSize == SchemaParameters.Num);
 
 			const int32 ValueNum = SchemaParameters.Num;
 			const float ValueScale = FMath::Max(SchemaParameters.Scale, UE_SMALL_NUMBER);
@@ -2354,20 +2354,20 @@ namespace UE::Learning::Action
 
 		case EType::DiscreteExclusive:
 		{
-			UE_LEARNING_CHECK(ActionVectorSize == Schema.GetDiscreteExclusive(SchemaElement).Num);
+			check(ActionVectorSize == Schema.GetDiscreteExclusive(SchemaElement).Num);
 
 			// Find Index
 			int32 ExclusiveIndex = INDEX_NONE;
 			for (int32 Idx = 0; Idx < ActionVectorSize; Idx++)
 			{
-				UE_LEARNING_CHECK(ActionVector[Idx] == 0.0f || ActionVector[Idx] == 1.0f);
+				check(ActionVector[Idx] == 0.0f || ActionVector[Idx] == 1.0f);
 				if (ActionVector[Idx])
 				{
 					ExclusiveIndex = Idx;
 					break;
 				}
 			}
-			UE_LEARNING_CHECK(ExclusiveIndex != INDEX_NONE);
+			check(ExclusiveIndex != INDEX_NONE);
 
 			OutObjectElement = OutObject.CreateDiscreteExclusive({ ExclusiveIndex }, SchemaElementTag);
 			return;
@@ -2375,14 +2375,14 @@ namespace UE::Learning::Action
 
 		case EType::DiscreteInclusive:
 		{
-			UE_LEARNING_CHECK(ActionVectorSize == Schema.GetDiscreteInclusive(SchemaElement).Num);
+			check(ActionVectorSize == Schema.GetDiscreteInclusive(SchemaElement).Num);
 
 			// Find Indices
 			TArray<int32, TInlineAllocator<8>> InclusiveIndices;
 			InclusiveIndices.Reserve(ActionVectorSize);
 			for (int32 Idx = 0; Idx < ActionVectorSize; Idx++)
 			{
-				UE_LEARNING_CHECK(ActionVector[Idx] == 0.0f || ActionVector[Idx] == 1.0f);
+				check(ActionVector[Idx] == 0.0f || ActionVector[Idx] == 1.0f);
 				if (ActionVector[Idx])
 				{
 					InclusiveIndices.Add(Idx);
@@ -2416,7 +2416,7 @@ namespace UE::Learning::Action
 
 				SubElementOffset += SubElementSize;
 			}
-			UE_LEARNING_CHECK(SubElementOffset == ActionVectorSize);
+			check(SubElementOffset == ActionVectorSize);
 
 			OutObjectElement = OutObject.CreateAnd({ Parameters.ElementNames, SubElements }, SchemaElementTag);
 			return;
@@ -2433,14 +2433,14 @@ namespace UE::Learning::Action
 			int32 SchemaElementIndex = INDEX_NONE;
 			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.Elements.Num(); SubElementIdx++)
 			{
-				UE_LEARNING_CHECK(ActionVector[MaxSubElementSize + SubElementIdx] == 0.0f || ActionVector[MaxSubElementSize + SubElementIdx] == 1.0f);
+				check(ActionVector[MaxSubElementSize + SubElementIdx] == 0.0f || ActionVector[MaxSubElementSize + SubElementIdx] == 1.0f);
 				if (ActionVector[MaxSubElementSize + SubElementIdx])
 				{
 					SchemaElementIndex = SubElementIdx;
 					break;
 				}
 			}
-			UE_LEARNING_CHECK(SchemaElementIndex != INDEX_NONE);
+			check(SchemaElementIndex != INDEX_NONE);
 
 			// Create sub-element
 
@@ -2478,7 +2478,7 @@ namespace UE::Learning::Action
 			{
 				const int32 SubElementSize = Schema.GetActionVectorSize(Parameters.Elements[SubElementIdx]);
 
-				UE_LEARNING_CHECK(ActionVector[TotalSubElementSize + SubElementIdx] == 0.0f || ActionVector[TotalSubElementSize + SubElementIdx] == 1.0f);
+				check(ActionVector[TotalSubElementSize + SubElementIdx] == 0.0f || ActionVector[TotalSubElementSize + SubElementIdx] == 1.0f);
 				if (ActionVector[TotalSubElementSize + SubElementIdx])
 				{
 					FObjectElement SubElement;
@@ -2495,7 +2495,7 @@ namespace UE::Learning::Action
 
 				SubElementOffset += SubElementSize;
 			}
-			UE_LEARNING_CHECK(SubElementOffset + Parameters.Elements.Num() == ActionVectorSize);
+			check(SubElementOffset + Parameters.Elements.Num() == ActionVectorSize);
 
 			OutObjectElement = OutObject.CreateOrInclusive({ SubElementNames, SubElements }, SchemaElementTag);
 			return;
@@ -2544,7 +2544,7 @@ namespace UE::Learning::Action
 
 		default:
 		{
-			UE_LEARNING_NOT_IMPLEMENTED();
+			checkNoEntry();
 			OutObjectElement = FObjectElement();
 			return;
 		}
@@ -2558,15 +2558,15 @@ namespace UE::Learning::Action
 		const FModifier& Modifier,
 		const FModifierElement ModifierElement)
 	{
-		UE_LEARNING_CHECK(Schema.IsValid(SchemaElement));
-		UE_LEARNING_CHECK(Modifier.IsValid(ModifierElement));
-		UE_LEARNING_CHECK(OutActionModifierVector.Num() == Schema.GetActionModifierVectorSize(SchemaElement));
+		check(Schema.IsValid(SchemaElement));
+		check(Modifier.IsValid(ModifierElement));
+		check(OutActionModifierVector.Num() == Schema.GetActionModifierVectorSize(SchemaElement));
 
 		// Check that the types match
 
 		const EType SchemaElementType = Schema.GetType(SchemaElement);
 		const EType ModifierElementType = Modifier.GetType(ModifierElement);
-		UE_LEARNING_CHECK(ModifierElementType == EType::Null || ModifierElementType == SchemaElementType);
+		check(ModifierElementType == EType::Null || ModifierElementType == SchemaElementType);
 
 		// Zero Action Modifier Vector and return early if we have a null Type
 
@@ -2589,7 +2589,7 @@ namespace UE::Learning::Action
 		case EType::Null:
 		{
 			// This should never be reached
-			UE_LEARNING_NOT_IMPLEMENTED();
+			checkNoEntry();
 			break;
 		}
 
@@ -2602,9 +2602,9 @@ namespace UE::Learning::Action
 
 			const TArrayView<const bool> Masked = Modifier.GetContinuous(ModifierElement).Masked;
 			const TArrayView<const float> MaskedValues = Modifier.GetContinuous(ModifierElement).MaskedValues;
-			UE_LEARNING_CHECK(Masked.Num() == ValueNum);
-			UE_LEARNING_CHECK(MaskedValues.Num() == ValueNum);
-			UE_LEARNING_CHECK(Schema.GetActionModifierVectorSize(SchemaElement) == 1 + Masked.Num() + MaskedValues.Num());
+			check(Masked.Num() == ValueNum);
+			check(MaskedValues.Num() == ValueNum);
+			check(Schema.GetActionModifierVectorSize(SchemaElement) == 1 + Masked.Num() + MaskedValues.Num());
 
 			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
 			{
@@ -2618,11 +2618,11 @@ namespace UE::Learning::Action
 		case EType::DiscreteExclusive:
 		{
 			const TArrayView<const int32> MaskIndices = Modifier.GetDiscreteExclusive(ModifierElement).MaskedIndices;
-			UE_LEARNING_CHECK(Schema.GetDiscreteExclusive(SchemaElement).Num >= MaskIndices.Num());
+			check(Schema.GetDiscreteExclusive(SchemaElement).Num >= MaskIndices.Num());
 
 			for (int32 MaskIndicesIdx = 0; MaskIndicesIdx < MaskIndices.Num(); MaskIndicesIdx++)
 			{
-				UE_LEARNING_CHECK(Schema.GetDiscreteExclusive(SchemaElement).Num > MaskIndices[MaskIndicesIdx] && MaskIndices[MaskIndicesIdx] >= 0);
+				check(Schema.GetDiscreteExclusive(SchemaElement).Num > MaskIndices[MaskIndicesIdx] && MaskIndices[MaskIndicesIdx] >= 0);
 				OutActionModifierVector[1 + MaskIndices[MaskIndicesIdx]] = 1.0f;
 			}
 
@@ -2632,11 +2632,11 @@ namespace UE::Learning::Action
 		case EType::DiscreteInclusive:
 		{
 			const TArrayView<const int32> MaskIndices = Modifier.GetDiscreteInclusive(ModifierElement).MaskedIndices;
-			UE_LEARNING_CHECK(Schema.GetDiscreteInclusive(SchemaElement).Num >= MaskIndices.Num());
+			check(Schema.GetDiscreteInclusive(SchemaElement).Num >= MaskIndices.Num());
 
 			for (int32 MaskIndicesIdx = 0; MaskIndicesIdx < MaskIndices.Num(); MaskIndicesIdx++)
 			{
-				UE_LEARNING_CHECK(Schema.GetDiscreteInclusive(SchemaElement).Num > MaskIndices[MaskIndicesIdx] && MaskIndices[MaskIndicesIdx] >= 0);
+				check(Schema.GetDiscreteInclusive(SchemaElement).Num > MaskIndices[MaskIndicesIdx] && MaskIndices[MaskIndicesIdx] >= 0);
 				OutActionModifierVector[1 + MaskIndices[MaskIndicesIdx]] = 1.0f;
 			}
 
@@ -2648,7 +2648,7 @@ namespace UE::Learning::Action
 			const FSchemaAndParameters SchemaParameters = Schema.GetAnd(SchemaElement);
 			const FModifierAndParameters ModifierParameters = Modifier.GetAnd(ModifierElement);
 
-			UE_LEARNING_CHECK(OutActionModifierVector.Num() == 1 + Private::GetTotalActionModifierVectorSize(Schema, SchemaParameters.Elements));
+			check(OutActionModifierVector.Num() == 1 + Private::GetTotalActionModifierVectorSize(Schema, SchemaParameters.Elements));
 
 			// Set the Sub-elements
 
@@ -2672,7 +2672,7 @@ namespace UE::Learning::Action
 				SubElementOffset += SubElementSize;
 			}
 
-			UE_LEARNING_CHECK(SubElementOffset == OutActionModifierVector.Num());
+			check(SubElementOffset == OutActionModifierVector.Num());
 			return;
 		}
 
@@ -2681,14 +2681,14 @@ namespace UE::Learning::Action
 			const FSchemaOrExclusiveParameters SchemaParameters = Schema.GetOrExclusive(SchemaElement);
 			const FModifierOrExclusiveParameters ModifierParameters = Modifier.GetOrExclusive(ModifierElement);
 
-			UE_LEARNING_CHECK(OutActionModifierVector.Num() == 1 + SchemaParameters.Elements.Num() + Private::GetTotalActionModifierVectorSize(Schema, SchemaParameters.Elements));
+			check(OutActionModifierVector.Num() == 1 + SchemaParameters.Elements.Num() + Private::GetTotalActionModifierVectorSize(Schema, SchemaParameters.Elements));
 
 			// Set the Mask
 
 			for (int32 MaskElementIdx = 0; MaskElementIdx < ModifierParameters.MaskedElements.Num(); MaskElementIdx++)
 			{
 				const int32 SchemaMaskElementIdx = SchemaParameters.ElementNames.Find(ModifierParameters.MaskedElements[MaskElementIdx]);
-				UE_LEARNING_CHECK(SchemaMaskElementIdx != INDEX_NONE);
+				check(SchemaMaskElementIdx != INDEX_NONE);
 				OutActionModifierVector[1 + SchemaMaskElementIdx] = 1.0f;
 			}
 
@@ -2714,7 +2714,7 @@ namespace UE::Learning::Action
 				SubElementOffset += SubElementSize;
 			}
 
-			UE_LEARNING_CHECK(SubElementOffset == OutActionModifierVector.Num());
+			check(SubElementOffset == OutActionModifierVector.Num());
 			return;
 		}
 
@@ -2723,14 +2723,14 @@ namespace UE::Learning::Action
 			const FSchemaOrInclusiveParameters SchemaParameters = Schema.GetOrInclusive(SchemaElement);
 			const FModifierOrInclusiveParameters ModifierParameters = Modifier.GetOrInclusive(ModifierElement);
 
-			UE_LEARNING_CHECK(OutActionModifierVector.Num() == 1 + SchemaParameters.Elements.Num() + Private::GetTotalActionModifierVectorSize(Schema, SchemaParameters.Elements));
+			check(OutActionModifierVector.Num() == 1 + SchemaParameters.Elements.Num() + Private::GetTotalActionModifierVectorSize(Schema, SchemaParameters.Elements));
 
 			// Set the Mask
 
 			for (int32 MaskElementIdx = 0; MaskElementIdx < ModifierParameters.MaskedElements.Num(); MaskElementIdx++)
 			{
 				const int32 SchemaMaskElementIdx = SchemaParameters.ElementNames.Find(ModifierParameters.MaskedElements[MaskElementIdx]);
-				UE_LEARNING_CHECK(SchemaMaskElementIdx != INDEX_NONE);
+				check(SchemaMaskElementIdx != INDEX_NONE);
 				OutActionModifierVector[1 + SchemaMaskElementIdx] = 1.0f;
 			}
 
@@ -2756,7 +2756,7 @@ namespace UE::Learning::Action
 				SubElementOffset += SubElementSize;
 			}
 
-			UE_LEARNING_CHECK(SubElementOffset == OutActionModifierVector.Num());
+			check(SubElementOffset == OutActionModifierVector.Num());
 			return;
 		}
 
@@ -2766,7 +2766,7 @@ namespace UE::Learning::Action
 
 			const FSchemaArrayParameters SchemaParameters = Schema.GetArray(SchemaElement);
 			const FModifierArrayParameters ModifierParameters = Modifier.GetArray(ModifierElement);
-			UE_LEARNING_CHECK(SchemaParameters.Num == ModifierParameters.Elements.Num());
+			check(SchemaParameters.Num == ModifierParameters.Elements.Num());
 
 			// Update sub-elements
 
@@ -2804,7 +2804,7 @@ namespace UE::Learning::Action
 
 		default:
 		{
-			UE_LEARNING_NOT_IMPLEMENTED();
+			checkNoEntry();
 			return;
 		}
 
@@ -2818,7 +2818,7 @@ namespace UE::Learning::Action
 		const FSchemaElement SchemaElement,
 		const TLearningArrayView<1, const float> ActionModifierVector)
 	{
-		UE_LEARNING_CHECK(Schema.IsValid(SchemaElement));
+		check(Schema.IsValid(SchemaElement));
 
 		// Get Type and Tag
 
@@ -2828,12 +2828,12 @@ namespace UE::Learning::Action
 		// Get Action Modifier Vector Size
 
 		const int32 ActionModifierVectorSize = ActionModifierVector.Num();
-		UE_LEARNING_CHECK(ActionModifierVectorSize == Schema.GetActionModifierVectorSize(SchemaElement));
+		check(ActionModifierVectorSize == Schema.GetActionModifierVectorSize(SchemaElement));
 
 		// We always have at least one element in the ActionModifierVector which says if the element is provided
 		// if this first value is zero then it means nothing below is masked and we always just return the null element
 
-		UE_LEARNING_CHECK(ActionModifierVectorSize > 0);
+		check(ActionModifierVectorSize > 0);
 
 		if (ActionModifierVector[0] == 0.0f)
 		{
@@ -2842,7 +2842,7 @@ namespace UE::Learning::Action
 		}
 		else
 		{
-			UE_LEARNING_CHECK(ActionModifierVector[0] == 1.0f);
+			check(ActionModifierVector[0] == 1.0f);
 		}
 
 		// Logic for each specific element type
@@ -2859,7 +2859,7 @@ namespace UE::Learning::Action
 		case EType::Continuous:
 		{
 			const FSchemaContinuousParameters SchemaParameters = Schema.GetContinuous(SchemaElement);
-			UE_LEARNING_CHECK(ActionModifierVectorSize == 1 + 2 * SchemaParameters.Num);
+			check(ActionModifierVectorSize == 1 + 2 * SchemaParameters.Num);
 
 			const int32 ValueNum = SchemaParameters.Num;
 
@@ -2885,14 +2885,14 @@ namespace UE::Learning::Action
 		{
 			const int32 ValueNum = Schema.GetDiscreteExclusive(SchemaElement).Num;
 
-			UE_LEARNING_CHECK(ActionModifierVectorSize == 1 + ValueNum);
+			check(ActionModifierVectorSize == 1 + ValueNum);
 
 			// Find Indices
 			TArray<int32, TInlineAllocator<8>> MaskedIndices;
 			MaskedIndices.Reserve(ValueNum);
 			for (int32 Idx = 0; Idx < ValueNum; Idx++)
 			{
-				UE_LEARNING_CHECK(ActionModifierVector[1 + Idx] == 0.0f || ActionModifierVector[1 + Idx] == 1.0f);
+				check(ActionModifierVector[1 + Idx] == 0.0f || ActionModifierVector[1 + Idx] == 1.0f);
 				if (ActionModifierVector[1 + Idx] == 1.0f)
 				{
 					MaskedIndices.Add(Idx);
@@ -2907,14 +2907,14 @@ namespace UE::Learning::Action
 		{
 			const int32 ValueNum = Schema.GetDiscreteInclusive(SchemaElement).Num;
 
-			UE_LEARNING_CHECK(ActionModifierVectorSize == 1 + ValueNum);
+			check(ActionModifierVectorSize == 1 + ValueNum);
 
 			// Find Indices
 			TArray<int32, TInlineAllocator<8>> MaskedIndices;
 			MaskedIndices.Reserve(ValueNum);
 			for (int32 Idx = 0; Idx < ValueNum; Idx++)
 			{
-				UE_LEARNING_CHECK(ActionModifierVector[1 + Idx] == 0.0f || ActionModifierVector[1 + Idx] == 1.0f);
+				check(ActionModifierVector[1 + Idx] == 0.0f || ActionModifierVector[1 + Idx] == 1.0f);
 				if (ActionModifierVector[1 + Idx] == 1.0f)
 				{
 					MaskedIndices.Add(Idx);
@@ -2948,7 +2948,7 @@ namespace UE::Learning::Action
 
 				SubElementOffset += SubElementSize;
 			}
-			UE_LEARNING_CHECK(SubElementOffset == ActionModifierVectorSize);
+			check(SubElementOffset == ActionModifierVectorSize);
 
 			OutModifierElement = OutModifier.CreateAnd({ Parameters.ElementNames, SubElements }, SchemaElementTag);
 			return;
@@ -2966,7 +2966,7 @@ namespace UE::Learning::Action
 
 			for (int32 Idx = 0; Idx < SubElementNum; Idx++)
 			{
-				UE_LEARNING_CHECK(ActionModifierVector[1 + Idx] == 0.0f || ActionModifierVector[1 + Idx] == 1.0f);
+				check(ActionModifierVector[1 + Idx] == 0.0f || ActionModifierVector[1 + Idx] == 1.0f);
 				if (ActionModifierVector[1 + Idx] == 1.0f)
 				{
 					MaskedElements.Add(Parameters.ElementNames[Idx]);
@@ -2992,7 +2992,7 @@ namespace UE::Learning::Action
 
 				SubElementOffset += SubElementSize;
 			}
-			UE_LEARNING_CHECK(SubElementOffset == ActionModifierVectorSize);
+			check(SubElementOffset == ActionModifierVectorSize);
 
 			OutModifierElement = OutModifier.CreateOrExclusive({ Parameters.ElementNames, SubElements, MaskedElements }, SchemaElementTag);
 			return;
@@ -3010,7 +3010,7 @@ namespace UE::Learning::Action
 
 			for (int32 Idx = 0; Idx < SubElementNum; Idx++)
 			{
-				UE_LEARNING_CHECK(ActionModifierVector[1 + Idx] == 0.0f || ActionModifierVector[1 + Idx] == 1.0f);
+				check(ActionModifierVector[1 + Idx] == 0.0f || ActionModifierVector[1 + Idx] == 1.0f);
 				if (ActionModifierVector[1 + Idx] == 1.0f)
 				{
 					MaskedElements.Add(Parameters.ElementNames[Idx]);
@@ -3036,7 +3036,7 @@ namespace UE::Learning::Action
 
 				SubElementOffset += SubElementSize;
 			}
-			UE_LEARNING_CHECK(SubElementOffset == ActionModifierVectorSize);
+			check(SubElementOffset == ActionModifierVectorSize);
 
 			OutModifierElement = OutModifier.CreateOrInclusive({ Parameters.ElementNames, SubElements, MaskedElements }, SchemaElementTag);
 			return;
@@ -3086,7 +3086,7 @@ namespace UE::Learning::Action
 
 		default:
 		{
-			UE_LEARNING_NOT_IMPLEMENTED();
+			checkNoEntry();
 			OutModifierElement = FModifierElement();
 			return;
 		}

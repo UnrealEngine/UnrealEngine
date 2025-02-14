@@ -499,7 +499,7 @@ void ULearningAgentsPPOTrainer::EndTraining()
 
 void ULearningAgentsPPOTrainer::ProcessExperience(const bool bResetAgentsOnUpdate)
 {
-	UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsPPOTrainer::ProcessExperience);
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsPPOTrainer::ProcessExperience);
 
 	if (!IsSetup())
 	{

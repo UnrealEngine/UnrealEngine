@@ -198,7 +198,7 @@ void ULearningAgentsTrainingEnvironment::ResetAgentEpisodes_Implementation(const
 
 void ULearningAgentsTrainingEnvironment::GatherRewards()
 {
-	UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsTrainingEnvironment::GatherRewards);
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsTrainingEnvironment::GatherRewards);
 
 	if (!IsSetup())
 	{
@@ -242,7 +242,7 @@ void ULearningAgentsTrainingEnvironment::GatherRewards()
 
 void ULearningAgentsTrainingEnvironment::GatherCompletions()
 {
-	UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsTrainingEnvironment::GatherCompletions);
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsTrainingEnvironment::GatherCompletions);
 
 	if (!IsSetup())
 	{

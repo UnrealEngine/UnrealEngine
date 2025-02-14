@@ -186,8 +186,8 @@ void ULearningAgentsCritic::SetupCritic(
 				CriticSettings.HiddenLayerNum + 2, // Add 2 to account for input and output layers
 				UE::Learning::Agents::Critic::Private::GetBuilderActivationFunction(CriticSettings.ActivationFunction)));
 
-		UE_LEARNING_CHECK(CriticInputSize == ObservationEncodedVectorSize + MemoryStateSize);
-		UE_LEARNING_CHECK(CriticOutputSize == 1);
+		check(CriticInputSize == ObservationEncodedVectorSize + MemoryStateSize);
+		check(CriticOutputSize == 1);
 
 		CriticNetwork->NeuralNetworkData->Init(CriticInputSize, CriticOutputSize, CriticCompatibilityHash, FileData);
 		CriticNetwork->ForceMarkDirty();
@@ -266,7 +266,7 @@ ULearningAgentsNeuralNetwork* ULearningAgentsCritic::GetCriticNetworkAsset()
 
 void ULearningAgentsCritic::EvaluateCritic()
 {
-	UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsCritic::EvaluateCritic);
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsCritic::EvaluateCritic);
 
 	if (!IsSetup())
 	{

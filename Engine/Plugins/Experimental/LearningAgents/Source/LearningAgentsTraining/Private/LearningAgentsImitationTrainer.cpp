@@ -249,8 +249,8 @@ void ULearningAgentsImitationTrainer::BeginTraining(
 		StepIdx += Record.StepNum;
 	}
 
-	UE_LEARNING_CHECK(EpisodeIdx == TotalEpisodeNum);
-	UE_LEARNING_CHECK(StepIdx == TotalStepNum);
+	check(EpisodeIdx == TotalEpisodeNum);
+	check(StepIdx == TotalStepNum);
 
 	const int32 ObservationSchemaId = 0;
 	const int32 ActionSchemaId = 0;
@@ -486,7 +486,7 @@ void ULearningAgentsImitationTrainer::EndTraining()
 
 void ULearningAgentsImitationTrainer::IterateTraining()
 {
-	UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsImitationTrainer::IterateTraining);
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsImitationTrainer::IterateTraining);
 
 	if (!IsSetup())
 	{

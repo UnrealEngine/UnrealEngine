@@ -51,7 +51,7 @@ namespace UE::Learning
 			case ECompletionMode::Running: return TEXT("Running");
 			case ECompletionMode::Truncated: return TEXT("Truncated");
 			case ECompletionMode::Terminated: return TEXT("Terminated");
-			default: UE_LEARNING_NOT_IMPLEMENTED(); return TEXT("Unknown");
+			default: checkNoEntry(); return TEXT("Unknown");
 			}
 		}
 

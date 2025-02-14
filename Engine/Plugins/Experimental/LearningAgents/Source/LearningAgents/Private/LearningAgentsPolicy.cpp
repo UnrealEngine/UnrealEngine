@@ -206,8 +206,8 @@ void ULearningAgentsPolicy::SetupPolicy(
 			UE::Learning::Observation::FNetworkSettings(),
 			UE::Learning::Random::Int(Seed ^ 0x658868dd));
 
-		UE_LEARNING_CHECK(EncoderInputSize == ObservationVectorSize);
-		UE_LEARNING_CHECK(EncoderOutputSize == ObservationEncodedVectorSize);
+		check(EncoderInputSize == ObservationVectorSize);
+		check(EncoderOutputSize == ObservationEncodedVectorSize);
 
 		EncoderNetwork->NeuralNetworkData->Init(EncoderInputSize, EncoderOutputSize, ObservationCompatibilityHash, FileData);
 		EncoderNetwork->ForceMarkDirty();
@@ -295,8 +295,8 @@ void ULearningAgentsPolicy::SetupPolicy(
 					})
 			));
 
-		UE_LEARNING_CHECK(PolicyInputSize == ObservationEncodedVectorSize + MemoryStateSize);
-		UE_LEARNING_CHECK(PolicyOutputSize == ActionEncodedVectorSize + MemoryStateSize);
+		check(PolicyInputSize == ObservationEncodedVectorSize + MemoryStateSize);
+		check(PolicyOutputSize == ActionEncodedVectorSize + MemoryStateSize);
 
 		PolicyNetwork->NeuralNetworkData->Init(PolicyInputSize, PolicyOutputSize, PolicyCompatibilityHash, FileData);
 		PolicyNetwork->ForceMarkDirty();
@@ -353,8 +353,8 @@ void ULearningAgentsPolicy::SetupPolicy(
 			UE::Learning::Action::FNetworkSettings(),
 			UE::Learning::Random::Int(Seed ^ 0xfa88bb7f));
 
-		UE_LEARNING_CHECK(DecoderInputSize == ActionEncodedVectorSize);
-		UE_LEARNING_CHECK(DecoderOutputSize == ActionDistributionVectorSize);
+		check(DecoderInputSize == ActionEncodedVectorSize);
+		check(DecoderOutputSize == ActionDistributionVectorSize);
 
 		DecoderNetwork->NeuralNetworkData->Init(DecoderInputSize, DecoderOutputSize, ActionCompatibilityHash, FileData);
 		DecoderNetwork->ForceMarkDirty();
@@ -539,7 +539,7 @@ ULearningAgentsNeuralNetwork* ULearningAgentsPolicy::GetDecoderNetworkAsset()
 
 void ULearningAgentsPolicy::EncodeObservations()
 {
-	UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsPolicy::EncodeObservations);
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsPolicy::EncodeObservations);
 
 	if (!IsSetup())
 	{
@@ -595,7 +595,7 @@ void ULearningAgentsPolicy::EncodeObservations()
 
 void ULearningAgentsPolicy::EvaluatePolicy()
 {
-	UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsPolicy::EvaluatePolicy);
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsPolicy::EvaluatePolicy);
 
 	if (!IsSetup())
 	{
@@ -664,7 +664,7 @@ void ULearningAgentsPolicy::EvaluatePolicy()
 
 void ULearningAgentsPolicy::DecodeAndSampleActions(const float ActionNoiseScale)
 {
-	UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsPolicy::DecodeAndSampleActions);
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsPolicy::DecodeAndSampleActions);
 
 	if (!IsSetup())
 	{
@@ -741,7 +741,7 @@ void ULearningAgentsPolicy::DecodeAndSampleActions(const float ActionNoiseScale)
 
 void ULearningAgentsPolicy::RunInference(const float ActionNoiseScale)
 {
-	UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsPolicy::RunInference);
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsPolicy::RunInference);
 
 	if (!IsSetup())
 	{

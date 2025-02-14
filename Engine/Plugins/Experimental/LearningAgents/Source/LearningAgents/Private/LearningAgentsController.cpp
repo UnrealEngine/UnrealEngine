@@ -109,7 +109,7 @@ void ULearningAgentsController::SetupController(ULearningAgentsManager*& InManag
 
 void ULearningAgentsController::EvaluateController()
 {
-	UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsController::EvaluateController);
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsController::EvaluateController);
 
 	if (!IsSetup())
 	{
@@ -180,7 +180,7 @@ ULearningAgentsInteractor* ULearningAgentsController::GetInteractor(const TSubcl
 
 void ULearningAgentsController::RunController()
 {
-	UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsController::RunController);
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsController::RunController);
 
 	if (!IsSetup())
 	{

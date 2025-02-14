@@ -20,7 +20,7 @@ namespace UE::Learning
 
 	void FCMAOptimizer::Resize(const int32 SampleNum, const int32 DimensionsNum)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FCMAOptimizer::Resize);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FCMAOptimizer::Resize);
 
 		PathSigma.SetNumUninitialized({ DimensionsNum });
 		PathCovariance.SetNumUninitialized({ DimensionsNum });
@@ -60,7 +60,7 @@ namespace UE::Learning
 		TLearningArrayView<2, float> OutSamples,
 		const TLearningArrayView<1, const float> InitialGuess)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FCMAOptimizer::Reset);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FCMAOptimizer::Reset);
 
 		const int32 SampleNum = Weights.Num<0>();
 		const int32 DimNum = InitialGuess.Num<0>();
@@ -142,7 +142,7 @@ namespace UE::Learning
 		const TLearningArrayView<1, const float> Losses,
 		const ELogSetting LogSettings)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FCMAOptimizer::Update);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FCMAOptimizer::Update);
 
 		Array::Check(InOutSamples);
 		Array::Check(Losses);
@@ -184,7 +184,7 @@ namespace UE::Learning
 		// Update Mean as weighted sum of controls
 
 		{
-			UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FCMAOptimizer::Update::AdjustMean);
+			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FCMAOptimizer::Update::AdjustMean);
 
 #if UE_LEARNING_ISPC
 			ispc::LearningAdjustCMAMean(
@@ -215,7 +215,7 @@ namespace UE::Learning
 		// Compute Update Direction
 
 		{
-			UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FCMAOptimizer::Update::ComputeUpdateDirection);
+			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FCMAOptimizer::Update::ComputeUpdateDirection);
 
 #if UE_LEARNING_ISPC
 			ispc::LearningComputeCMAUpdateDirection(
@@ -234,7 +234,7 @@ namespace UE::Learning
 		bool bHsig = false;
 
 		{
-			UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FCMAOptimizer::Update::UpdatePaths);
+			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FCMAOptimizer::Update::UpdatePaths);
 
 			float SumSquarePs = 0.0f;
 
@@ -265,7 +265,7 @@ namespace UE::Learning
 		// Update Covariance and Sigma
 
 		{
-			UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FCMAOptimizer::Update::UpdateCovariance);
+			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FCMAOptimizer::Update::UpdateCovariance);
 
 			// Original reference code here squares the bool... no idea why
 			const float C1A = C1 * (1 - (1 - FMath::Square((float)bHsig)) * CC * (2 - CC));
@@ -299,7 +299,7 @@ namespace UE::Learning
 
 		// Update Sampling Transform
 		{
-			UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FCMAOptimizer::Update::SamplingTransform);
+			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FCMAOptimizer::Update::SamplingTransform);
 
 			Eigen::SelfAdjointEigenSolver<Eigen::MatrixXf> EigenSolver(InEigenColMatrix(Covariance));
 			check(EigenSolver.info() == Eigen::Success);

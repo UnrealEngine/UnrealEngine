@@ -44,7 +44,7 @@ namespace UE::Learning
 		const ELogSetting LogSettings,
 		FProgress* Progress)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FPCAEncoder::Fit);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FPCAEncoder::Fit);
 
 		Array::Check(Data);
 
@@ -129,7 +129,7 @@ namespace UE::Learning
 				UE_LOG(LogLearning, Display, TEXT("--------------------"));
 			}
 
-			UE_LEARNING_CHECK(ComponentsToKeepNum > 0);
+			check(ComponentsToKeepNum > 0);
 
 			if (LogSettings != ELogSetting::Silent)
 			{
@@ -168,7 +168,7 @@ namespace UE::Learning
 		const TLearningArrayView<2, const float> Data,
 		FProgress* Progress) const
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FPCAEncoder::Transform);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FPCAEncoder::Transform);
 
 		if (Progress)
 		{
@@ -180,7 +180,7 @@ namespace UE::Learning
 
 		SlicedParallelFor(Data.Num<0>(), 128, [&](const int32 RowStart, const int32 RowSliceNum)
 		{
-			UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::PCA::Transform::Batch);
+			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::PCA::Transform::Batch);
 
 			OutEigenMatrix(OutData.Slice(RowStart, RowSliceNum)).noalias() =
 				(InEigenMatrix(Matrix).transpose() * InEigenMatrix(Data.Slice(RowStart, RowSliceNum)).transpose()).transpose();
@@ -198,9 +198,9 @@ namespace UE::Learning
 		TLearningArrayView<1, float> OutData,
 		const TLearningArrayView<1, const float> Data) const
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FPCAEncoder::Transform);
-		UE_LEARNING_CHECK(Data.Num() == DimensionNum());
-		UE_LEARNING_CHECK(OutData.Num() == FeatureNum());
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FPCAEncoder::Transform);
+		check(Data.Num() == DimensionNum());
+		check(OutData.Num() == FeatureNum());
 
 		Array::Check(Data);
 
@@ -213,9 +213,9 @@ namespace UE::Learning
 		TLearningArrayView<1, float> OutData,
 		const TLearningArrayView<1, const float> Data) const
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FPCAEncoder::InverseTransform);
-		UE_LEARNING_CHECK(Data.Num() == FeatureNum());
-		UE_LEARNING_CHECK(OutData.Num() == DimensionNum());
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FPCAEncoder::InverseTransform);
+		check(Data.Num() == FeatureNum());
+		check(OutData.Num() == DimensionNum());
 
 		Array::Check(Data);
 

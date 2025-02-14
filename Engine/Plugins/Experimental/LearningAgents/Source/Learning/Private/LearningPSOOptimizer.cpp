@@ -14,7 +14,7 @@ namespace UE::Learning
 
 	void FPSOOptimizer::Resize(const int32 SampleNum, const int32 DimensionsNum)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FPSOOptimizer::Resize);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FPSOOptimizer::Resize);
 
 		LocalBestPositions.SetNumUninitialized({ SampleNum, DimensionsNum });
 		LocalBestLoss.SetNumUninitialized({ SampleNum });
@@ -28,7 +28,7 @@ namespace UE::Learning
 		TLearningArrayView<2, float> OutSamples,
 		const TLearningArrayView<1, const float> InitialGuess)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FPSOOptimizer::Reset);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FPSOOptimizer::Reset);
 
 		const int32 SampleNum = OutSamples.Num<0>();
 		const int32 DimensionNum = OutSamples.Num<1>();
@@ -61,7 +61,7 @@ namespace UE::Learning
 		const TLearningArrayView<1, const float> Losses,
 		const ELogSetting LogSettings)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FPSOOptimizer::Update);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FPSOOptimizer::Update);
 
 		const int32 SampleNum = InOutSamples.Num<0>();
 		const int32 DimNum = InOutSamples.Num<1>();
@@ -89,7 +89,7 @@ namespace UE::Learning
 		// performing it instead at the beginning of the next loop iteration.
 
 		{
-			UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FPSOOptimizer::Update::UpdateBest);
+			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FPSOOptimizer::Update::UpdateBest);
 
 #if UE_LEARNING_ISPC
 			ispc::LearningUpdatePSOBest(
@@ -120,7 +120,7 @@ namespace UE::Learning
 		}
 
 		{
-			UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FPSOOptimizer::Update::UpdateVelocitiesSamples);
+			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FPSOOptimizer::Update::UpdateVelocitiesSamples);
 
 #if UE_LEARNING_ISPC
 			ispc::LearningUpdatePSOVelocitiesSamples(

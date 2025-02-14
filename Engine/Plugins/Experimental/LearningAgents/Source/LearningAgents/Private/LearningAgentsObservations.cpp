@@ -63,7 +63,7 @@ namespace UE::Learning::Agents::Observation::Private
 		case  Learning::Observation::EType::Set: return TEXT("Set");
 		case  Learning::Observation::EType::Encoding: return TEXT("Encoding");
 		default:
-			UE_LEARNING_NOT_IMPLEMENTED();
+			checkNoEntry();
 			return TEXT("Unimplemented");
 		}
 	}
@@ -140,8 +140,8 @@ namespace UE::Learning::Agents::Observation::Private
 		{
 			const Learning::Observation::FSchemaAndParameters SchemaParameters = Schema.GetAnd(SchemaElement);
 			const Learning::Observation::FObjectAndParameters ObjectParameters = Object.GetAnd(ObjectElement);
-			UE_LEARNING_CHECK(SchemaParameters.Elements.Num() == SchemaParameters.ElementNames.Num());
-			UE_LEARNING_CHECK(ObjectParameters.Elements.Num() == ObjectParameters.ElementNames.Num());
+			check(SchemaParameters.Elements.Num() == SchemaParameters.ElementNames.Num());
+			check(ObjectParameters.Elements.Num() == ObjectParameters.ElementNames.Num());
 
 			if (SchemaParameters.Elements.Num() != ObjectParameters.Elements.Num())
 			{
@@ -181,7 +181,7 @@ namespace UE::Learning::Agents::Observation::Private
 		{
 			const Learning::Observation::FSchemaOrExclusiveParameters SchemaParameters = Schema.GetOrExclusive(SchemaElement);
 			const Learning::Observation::FObjectOrExclusiveParameters ObjectParameters = Object.GetOrExclusive(ObjectElement);
-			UE_LEARNING_CHECK(SchemaParameters.Elements.Num() == SchemaParameters.ElementNames.Num());
+			check(SchemaParameters.Elements.Num() == SchemaParameters.ElementNames.Num());
 
 			const int32 SchemaSubElementIdx = SchemaParameters.ElementNames.Find(ObjectParameters.ElementName);
 
@@ -311,7 +311,7 @@ namespace UE::Learning::Agents::Observation::Private
 
 		default:
 		{
-			UE_LEARNING_NOT_IMPLEMENTED();
+			checkNoEntry();
 			return true;
 		}
 		}
@@ -445,7 +445,7 @@ namespace UE::Learning::Agents::Observation::Private
 		case ELearningAgentsActivationFunction::ReLU: return Learning::Observation::EEncodingActivationFunction::ReLU;
 		case ELearningAgentsActivationFunction::ELU: return Learning::Observation::EEncodingActivationFunction::ELU;
 		case ELearningAgentsActivationFunction::TanH: return Learning::Observation::EEncodingActivationFunction::TanH;
-		default: UE_LEARNING_NOT_IMPLEMENTED(); return Learning::Observation::EEncodingActivationFunction::ReLU;
+		default: checkNoEntry(); return Learning::Observation::EEncodingActivationFunction::ReLU;
 		}
 	}
 }

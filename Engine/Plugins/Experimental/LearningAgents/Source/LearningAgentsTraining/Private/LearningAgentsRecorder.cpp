@@ -72,7 +72,7 @@ void ULearningAgentsRecorder::FAgentRecordBuffer::Empty()
 
 void ULearningAgentsRecorder::FAgentRecordBuffer::CopyToRecord(FLearningAgentsRecord& Record) const
 {
-	UE_LEARNING_CHECK(StepNum > 0);
+	check(StepNum > 0);
 
 	Record.StepNum = StepNum;
 	Record.ObservationDimNum = GetObservation(0).Num();

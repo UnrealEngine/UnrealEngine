@@ -14,7 +14,7 @@ namespace UE::Learning
 
 	void FAdamOptimizer::Resize(const int32 SampleNum, const int32 DimensionsNum)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FAdamOptimizer::Resize);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FAdamOptimizer::Resize);
 
 		Iterations.SetNumUninitialized({ DimensionsNum });
 		Estimate.SetNumUninitialized({ DimensionsNum });
@@ -29,7 +29,7 @@ namespace UE::Learning
 
 	void FAdamOptimizer::Sample(TLearningArrayView<2, float> OutSamples)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FAdamOptimizer::Sample);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FAdamOptimizer::Sample);
 
 		const int32 SampleNum = OutSamples.Num<0>();
 		const int32 DimNum = OutSamples.Num<1>();
@@ -65,7 +65,7 @@ namespace UE::Learning
 
 	void FAdamOptimizer::Reset(TLearningArrayView<2, float> OutSamples, const TLearningArrayView<1, const float> InitialGuess)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FAdamOptimizer::Reset);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FAdamOptimizer::Reset);
 
 		Array::Zero(Iterations);
 		Array::Copy(Estimate, InitialGuess);
@@ -83,7 +83,7 @@ namespace UE::Learning
 		const TLearningArrayView<1, const float> Losses,
 		const ELogSetting LogSettings)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FAdamOptimizer::Update);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FAdamOptimizer::Update);
 
 		const int32 SampleNum = InOutSamples.Num<0>();
 		const int32 DimNum = InOutSamples.Num<1>();
@@ -92,7 +92,7 @@ namespace UE::Learning
 		Array::Check(Losses);
 
 		{
-			UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FAdamOptimizer::Update::EstimateGradient);
+			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FAdamOptimizer::Update::EstimateGradient);
 
 #if UE_LEARNING_ISPC
 			ispc::LearningEstimateGradient(
@@ -130,7 +130,7 @@ namespace UE::Learning
 		}
 
 		{
-			UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FAdamOptimizer::Update::UpdateEstimate);
+			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FAdamOptimizer::Update::UpdateEstimate);
 
 #if UE_LEARNING_ISPC
 			ispc::LearningUpdateAdamEstimate(

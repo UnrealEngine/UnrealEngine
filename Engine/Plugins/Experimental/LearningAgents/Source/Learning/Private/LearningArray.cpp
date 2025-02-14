@@ -52,16 +52,16 @@ namespace UE::Learning
 
 	void SlicedParallelFor(const int32 Num, const int32 MinSliceElementNum, const TFunctionRef<void(int32 Start, int32 Length)> Body)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::SlicedParallelFor);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::SlicedParallelFor);
 
-		UE_LEARNING_CHECK(Num >= 0);
+		check(Num >= 0);
 
 		if (Num <= 0)
 		{
 			return;
 		}
 
-		UE_LEARNING_CHECK(MinSliceElementNum >= 1);
+		check(MinSliceElementNum >= 1);
 
 		const int32 IdealTaskNum = ParallelForImpl::GetNumberOfThreadTasks(Num, MinSliceElementNum, EParallelForFlags::None);
 		const int32 IdealSliceLength = FMath::DivideAndRoundUp(Num, IdealTaskNum);

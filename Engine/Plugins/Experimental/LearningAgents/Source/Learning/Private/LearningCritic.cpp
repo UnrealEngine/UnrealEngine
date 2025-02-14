@@ -13,8 +13,8 @@ namespace UE::Learning
 		: ObservationEncodedNum(InObservationEncodedNum)
 		, MemoryStateNum(InMemoryStateNum)
 	{
-		UE_LEARNING_CHECK(InNeuralNetwork->GetInputSize() == ObservationEncodedNum + MemoryStateNum);
-		UE_LEARNING_CHECK(InNeuralNetwork->GetOutputSize() == 1);
+		check(InNeuralNetwork->GetInputSize() == ObservationEncodedNum + MemoryStateNum);
+		check(InNeuralNetwork->GetOutputSize() == 1);
 
 		Input.SetNumUninitialized({ InMaxInstanceNum, ObservationEncodedNum + MemoryStateNum });
 		Array::Zero(Input);
@@ -28,7 +28,7 @@ namespace UE::Learning
 		const TLearningArrayView<2, const float> InputMemoryState,
 		const FIndexSet Instances)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FNeuralNetworkCritic::Evaluate);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FNeuralNetworkCritic::Evaluate);
 
 		Array::Check(InputObservationVectorsEncoded, Instances);
 		Array::Check(InputMemoryState, Instances);

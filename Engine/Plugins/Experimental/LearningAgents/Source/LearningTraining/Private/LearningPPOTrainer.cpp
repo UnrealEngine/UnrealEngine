@@ -68,7 +68,7 @@ int32 ULearningSocketPPOTrainerServerCommandlet::Main(const FString& Commandline
 		}
 		else
 		{
-			UE_LEARNING_NOT_IMPLEMENTED();
+			checkNoEntry();
 			return 1;
 		}
 	}
@@ -99,7 +99,7 @@ int32 ULearningSocketPPOTrainerServerCommandlet::Main(const FString& Commandline
 	}
 
 #else
-	UE_LEARNING_NOT_IMPLEMENTED();
+	checkNoEntry();
 #endif
 
 	return 0;

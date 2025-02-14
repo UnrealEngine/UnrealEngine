@@ -176,7 +176,7 @@ void ULearningAgentsManager::RemoveAgent(const int32 AgentId)
 		return;
 	}
 
-	UE_LEARNING_CHECKF(RemovedCount == 1, TEXT("Somehow agent id was included multiple times in set."));
+	checkf(RemovedCount == 1, TEXT("Somehow agent id was included multiple times in set."));
 
 	// Remove Agent
 
@@ -217,7 +217,7 @@ void ULearningAgentsManager::RemoveAgents(const TArray<int32>& AgentIds)
 			continue;
 		}
 
-		UE_LEARNING_CHECKF(RemovedCount == 1, TEXT("Somehow agent id was included multiple times in set."));
+		checkf(RemovedCount == 1, TEXT("Somehow agent id was included multiple times in set."));
 
 		// Remove Agent
 
@@ -420,13 +420,13 @@ bool ULearningAgentsManager::HasAgent(const int32 AgentId) const
 
 const UObject* ULearningAgentsManager::GetAgent(const int32 AgentId) const
 {
-	UE_LEARNING_CHECK(HasAgent(AgentId));
+	check(HasAgent(AgentId));
 	return Agents[AgentId];
 }
 
 UObject* ULearningAgentsManager::GetAgent(const int32 AgentId)
 {
-	UE_LEARNING_CHECK(HasAgent(AgentId));
+	check(HasAgent(AgentId));
 	return Agents[AgentId];
 }
 

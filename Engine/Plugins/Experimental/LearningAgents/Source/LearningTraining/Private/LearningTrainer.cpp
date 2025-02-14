@@ -217,7 +217,7 @@ namespace UE::Learning::Trainer
 		}
 
 		default:
-			UE_LEARNING_NOT_IMPLEMENTED();
+			checkNoEntry();
 		}
 
 		return Object;
@@ -343,7 +343,7 @@ namespace UE::Learning::Trainer
 		}
 
 		default:
-			UE_LEARNING_NOT_IMPLEMENTED();
+			checkNoEntry();
 		}
 
 		return Object;
@@ -355,7 +355,7 @@ namespace UE::Learning::Trainer
 		{
 		case ETrainerDevice::GPU: return TEXT("GPU");
 		case ETrainerDevice::CPU: return TEXT("CPU");
-		default: UE_LEARNING_NOT_IMPLEMENTED(); return TEXT("Unknown");
+		default: checkNoEntry(); return TEXT("Unknown");
 		}
 	}
 
@@ -368,7 +368,7 @@ namespace UE::Learning::Trainer
 		case ETrainerResponse::Completed: return TEXT("Training completed");
 		case ETrainerResponse::Stopped: return TEXT("Training stopped");
 		case ETrainerResponse::Timeout: return TEXT("Communication timeout");
-		default: UE_LEARNING_NOT_IMPLEMENTED(); return TEXT("Unknown");
+		default: checkNoEntry(); return TEXT("Unknown");
 		}
 	}
 
@@ -379,21 +379,21 @@ namespace UE::Learning::Trainer
 
 	float DiscountFactorFromHalfLifeSteps(const int32 HalfLifeSteps)
 	{
-		UE_LEARNING_CHECKF(HalfLifeSteps >= 1, TEXT("Number of HalfLifeSteps should be at least 1 but got %i"), HalfLifeSteps);
+		checkf(HalfLifeSteps >= 1, TEXT("Number of HalfLifeSteps should be at least 1 but got %i"), HalfLifeSteps);
 
 		return FMath::Pow(0.5f, 1.0f / FMath::Max(HalfLifeSteps, 1));
 	}
 
 	FString GetPythonExecutablePath(const FString& IntermediateDir)
 	{
-		UE_LEARNING_CHECKF(PLATFORM_WINDOWS || PLATFORM_MAC || PLATFORM_LINUX, TEXT("Python only supported on Windows, Mac, and Linux."));
+		checkf(PLATFORM_WINDOWS || PLATFORM_MAC || PLATFORM_LINUX, TEXT("Python only supported on Windows, Mac, and Linux."));
 
 		return IntermediateDir / TEXT("PipInstall") / (PLATFORM_WINDOWS ? TEXT("Scripts/python.exe") : TEXT("bin/python3"));
 	}
 
 	FString GetSitePackagesPath(const FString& EngineDir)
 	{
-		UE_LEARNING_CHECKF(PLATFORM_WINDOWS || PLATFORM_MAC || PLATFORM_LINUX, TEXT("Python only supported on Windows, Mac, and Linux."));
+		checkf(PLATFORM_WINDOWS || PLATFORM_MAC || PLATFORM_LINUX, TEXT("Python only supported on Windows, Mac, and Linux."));
 
 		return EngineDir / TEXT("Plugins/Experimental/PythonFoundationPackages/Content/Python/Lib") / FPlatformMisc::GetUBTPlatform() / TEXT("site-packages");
 	}

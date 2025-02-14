@@ -71,7 +71,7 @@ void ULearningAgentsRecording::LoadRecordingFromFile(const FFilePath& File)
 			UE::Learning::Array::DeserializeFromBytes32<2, float>(Offset, RecordingData, Records[RecordIdx].ActionData);
 		}
 
-		UE_LEARNING_CHECK(Offset == RecordingData.Num());
+		check(Offset == RecordingData.Num());
 
 		ForceMarkDirty();
 	}
@@ -120,7 +120,7 @@ void ULearningAgentsRecording::SaveRecordingToFile(const FFilePath& File) const
 		UE::Learning::Array::SerializeToBytes32<2, float>(Offset, RecordingData, { Records[RecordIdx].StepNum, Records[RecordIdx].ActionDimNum }, Records[RecordIdx].ActionData);
 	}
 
-	UE_LEARNING_CHECK(Offset == RecordingData.Num());
+	check(Offset == RecordingData.Num());
 
 	if (!FFileHelper::SaveArrayToFile(RecordingData, *File.FilePath))
 	{

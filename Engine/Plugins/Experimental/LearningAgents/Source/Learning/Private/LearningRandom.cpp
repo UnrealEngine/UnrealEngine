@@ -145,7 +145,7 @@ namespace UE::Learning::Random
 		TLearningArrayView<1, uint32> Output,
 		const uint32 State)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::IntArray);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::IntArray);
 
 		const int32 ElementNum = Output.Num();
 
@@ -167,7 +167,7 @@ namespace UE::Learning::Random
 		const uint32 State,
 		const FIndexSet Indices)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::IntArray);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::IntArray);
 
 		if (Indices.IsSlice() && Indices.Num() > 4)
 		{
@@ -188,7 +188,7 @@ namespace UE::Learning::Random
 		TLearningArrayView<1, float> Output,
 		const uint32 State)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::FloatArray);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::FloatArray);
 
 		const int32 ElementNum = Output.Num();
 
@@ -211,7 +211,7 @@ namespace UE::Learning::Random
 		const float Min,
 		const float Max)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::UniformArray);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::UniformArray);
 
 		const int32 ElementNum = Output.Num();
 
@@ -236,7 +236,7 @@ namespace UE::Learning::Random
 		const float Mean,
 		const float Std)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::GaussianArray);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::GaussianArray);
 
 		const int32 ElementNum = Output.Num();
 
@@ -262,7 +262,7 @@ namespace UE::Learning::Random
 		const float Std,
 		const float Clip)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::ClippedGaussianArray);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::ClippedGaussianArray);
 
 		const int32 ElementNum = Output.Num();
 
@@ -281,7 +281,7 @@ namespace UE::Learning::Random
 		const FVector Axis0,
 		const FVector Axis1)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::PlanarClippedGaussianArray);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::PlanarClippedGaussianArray);
 
 		const int32 ElementNum = Output.Num();
 
@@ -297,7 +297,7 @@ namespace UE::Learning::Random
 		const FVector Axis0,
 		const FVector Axis1)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::PlanarDirectionArray);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::PlanarDirectionArray);
 
 		const int32 ElementNum = Output.Num();
 
@@ -314,7 +314,7 @@ namespace UE::Learning::Random
 		const TLearningArrayView<1, const float> LogStd,
 		const float Scale)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::DistributionIndependantNormal);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::DistributionIndependantNormal);
 
 		const int32 ElementNum = Output.Num();
 
@@ -353,7 +353,7 @@ namespace UE::Learning::Random
 		const TLearningArrayView<1, const float> MaskedValues,
 		const float Scale)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::DistributionIndependantNormalMasked);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::DistributionIndependantNormalMasked);
 
 		const int32 ElementNum = Output.Num();
 
@@ -391,9 +391,9 @@ namespace UE::Learning::Random
 		const TLearningArrayView<1, const float> Logits,
 		const float Scale)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::DistributionMultinoulli);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::DistributionMultinoulli);
 
-		UE_LEARNING_CHECK(Output.Num() == Logits.Num());
+		check(Output.Num() == Logits.Num());
 
 		const int32 ElementNum = Output.Num();
 		if (ElementNum == 0)
@@ -429,7 +429,7 @@ namespace UE::Learning::Random
 			}
 		}
 
-		UE_LEARNING_CHECK(MaxIdx != INDEX_NONE);
+		check(MaxIdx != INDEX_NONE);
 
 		Array::Zero(Output);
 		Output[MaxIdx] = 1.0f;
@@ -442,10 +442,10 @@ namespace UE::Learning::Random
 		const TLearningArrayView<1, const bool> Masked,
 		const float Scale)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::DistributionMultinoulliMasked);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::DistributionMultinoulliMasked);
 
-		UE_LEARNING_CHECK(Output.Num() == Logits.Num());
-		UE_LEARNING_CHECK(Logits.Num() == Masked.Num());
+		check(Output.Num() == Logits.Num());
+		check(Logits.Num() == Masked.Num());
 
 		const int32 ElementNum = Output.Num();
 		if (ElementNum == 0)
@@ -484,7 +484,7 @@ namespace UE::Learning::Random
 			}
 		}
 
-		UE_LEARNING_CHECK(MaxIdx != INDEX_NONE);
+		check(MaxIdx != INDEX_NONE);
 
 		Array::Zero(Output);
 		Output[MaxIdx] = 1.0f;
@@ -496,9 +496,9 @@ namespace UE::Learning::Random
 		const TLearningArrayView<1, const float> Logits,
 		const float Scale)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::DistributionBernoulli);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::DistributionBernoulli);
 
-		UE_LEARNING_CHECK(Output.Num() == Logits.Num());
+		check(Output.Num() == Logits.Num());
 
 		const int32 ElementNum = Output.Num();
 
@@ -535,10 +535,10 @@ namespace UE::Learning::Random
 		const TLearningArrayView<1, const bool> Masked,
 		const float Scale)
 	{
-		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::DistributionBernoulliMasked);
+		TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::DistributionBernoulliMasked);
 
-		UE_LEARNING_CHECK(Output.Num() == Logits.Num());
-		UE_LEARNING_CHECK(Logits.Num() == Masked.Num());
+		check(Output.Num() == Logits.Num());
+		check(Logits.Num() == Masked.Num());
 
 		const int32 ElementNum = Output.Num();
 
@@ -577,7 +577,7 @@ namespace UE::Learning::Random
 		const int32 TotalFrameNum = FrameSet.GetTotalFrameNum();
 		const int32 FrameOffset = IntInRange(0x26810f69 ^ State, 0, TotalFrameNum - 1);
 		const bool bFound = FrameSet.FindFrameOffset(OutEntryIdx, OutFrameIdx, FrameOffset);
-		UE_LEARNING_CHECK(bFound);
+		check(bFound);
 	}
 
 	void FrameInFrameRangeSet(
@@ -590,7 +590,7 @@ namespace UE::Learning::Random
 		const int32 TotalFrameNum = FrameRangeSet.GetTotalFrameNum();
 		const int32 FrameOffset = IntInRange(0x76ad14bb ^ State, 0, TotalFrameNum - 1);
 		const bool bFound = FrameRangeSet.FindFrameOffset(OutEntryIdx, OutRangeIdx, OutRangeFrame, FrameOffset);
-		UE_LEARNING_CHECK(bFound);
+		check(bFound);
 	}
 
 	////////////

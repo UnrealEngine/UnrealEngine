@@ -70,7 +70,7 @@ namespace UE::Learning::Agents::Action::Private
 		case Learning::Action::EType::Array: return TEXT("Array");
 		case Learning::Action::EType::Encoding: return TEXT("Encoding");
 		default:
-			UE_LEARNING_NOT_IMPLEMENTED();
+			checkNoEntry();
 			return TEXT("Unimplemented");
 		}
 	}
@@ -193,8 +193,8 @@ namespace UE::Learning::Agents::Action::Private
 		{
 			const Learning::Action::FSchemaAndParameters SchemaParameters = Schema.GetAnd(SchemaElement);
 			const Learning::Action::FObjectAndParameters ObjectParameters = Object.GetAnd(ObjectElement);
-			UE_LEARNING_CHECK(SchemaParameters.Elements.Num() == SchemaParameters.ElementNames.Num());
-			UE_LEARNING_CHECK(ObjectParameters.Elements.Num() == ObjectParameters.ElementNames.Num());
+			check(SchemaParameters.Elements.Num() == SchemaParameters.ElementNames.Num());
+			check(ObjectParameters.Elements.Num() == ObjectParameters.ElementNames.Num());
 
 			if (SchemaParameters.Elements.Num() != ObjectParameters.Elements.Num())
 			{
@@ -234,7 +234,7 @@ namespace UE::Learning::Agents::Action::Private
 		{
 			const Learning::Action::FSchemaOrExclusiveParameters SchemaParameters = Schema.GetOrExclusive(SchemaElement);
 			const Learning::Action::FObjectOrExclusiveParameters ObjectParameters = Object.GetOrExclusive(ObjectElement);
-			UE_LEARNING_CHECK(SchemaParameters.Elements.Num() == SchemaParameters.ElementNames.Num());
+			check(SchemaParameters.Elements.Num() == SchemaParameters.ElementNames.Num());
 
 			const int32 SchemaSubElementIdx = SchemaParameters.ElementNames.Find(ObjectParameters.ElementName);
 
@@ -335,7 +335,7 @@ namespace UE::Learning::Agents::Action::Private
 
 		default:
 		{
-			UE_LEARNING_NOT_IMPLEMENTED();
+			checkNoEntry();
 			return true;
 		}
 		}
@@ -490,8 +490,8 @@ namespace UE::Learning::Agents::Action::Private
 		{
 			const Learning::Action::FSchemaAndParameters SchemaParameters = Schema.GetAnd(SchemaElement);
 			const Learning::Action::FModifierAndParameters ModifierParameters = Modifier.GetAnd(ModifierElement);
-			UE_LEARNING_CHECK(SchemaParameters.Elements.Num() == SchemaParameters.ElementNames.Num());
-			UE_LEARNING_CHECK(ModifierParameters.Elements.Num() == ModifierParameters.ElementNames.Num());
+			check(SchemaParameters.Elements.Num() == SchemaParameters.ElementNames.Num());
+			check(ModifierParameters.Elements.Num() == ModifierParameters.ElementNames.Num());
 
 			if (SchemaParameters.Elements.Num() < ModifierParameters.Elements.Num())
 			{
@@ -531,7 +531,7 @@ namespace UE::Learning::Agents::Action::Private
 		{
 			const Learning::Action::FSchemaOrExclusiveParameters SchemaParameters = Schema.GetOrExclusive(SchemaElement);
 			const Learning::Action::FModifierOrExclusiveParameters ModifierParameters = Modifier.GetOrExclusive(ModifierElement);
-			UE_LEARNING_CHECK(SchemaParameters.Elements.Num() == SchemaParameters.ElementNames.Num());
+			check(SchemaParameters.Elements.Num() == SchemaParameters.ElementNames.Num());
 
 			// For exclusive action we must have one less than the schema size or it means all are masked.
 			if (ModifierParameters.MaskedElements.Num() > SchemaParameters.Elements.Num() - 1)
@@ -687,7 +687,7 @@ namespace UE::Learning::Agents::Action::Private
 
 		default:
 		{
-			UE_LEARNING_NOT_IMPLEMENTED();
+			checkNoEntry();
 			return false;
 		}
 		}
@@ -869,7 +869,7 @@ namespace UE::Learning::Agents::Action::Private
 		case ELearningAgentsActivationFunction::ReLU: return Learning::Action::EEncodingActivationFunction::ReLU;
 		case ELearningAgentsActivationFunction::ELU: return Learning::Action::EEncodingActivationFunction::ELU;
 		case ELearningAgentsActivationFunction::TanH: return Learning::Action::EEncodingActivationFunction::TanH;
-		default: UE_LEARNING_NOT_IMPLEMENTED(); return Learning::Action::EEncodingActivationFunction::ReLU;
+		default: checkNoEntry(); return Learning::Action::EEncodingActivationFunction::ReLU;
 		}
 	}
 }
