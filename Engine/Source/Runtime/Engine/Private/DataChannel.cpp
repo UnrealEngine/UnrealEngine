@@ -1908,17 +1908,23 @@ void UControlChannel::ReceivedBunch( FInBunch& Bunch )
 			FString MessageStr;
 			if (FNetControlMessage<NMT_GameSpecific>::Receive(Bunch, MessageByte, MessageStr))
 			{
+				UGameInstance* GameInstance = nullptr;
 				if (Connection->Driver->World != NULL && Connection->Driver->World->GetGameInstance() != NULL)
 				{
-					Connection->Driver->World->GetGameInstance()->HandleGameNetControlMessage(Connection, MessageByte, MessageStr);
+					GameInstance = Connection->Driver->World->GetGameInstance();
 				}
 				else
 				{
 					FWorldContext* Context = GEngine->GetWorldContextFromPendingNetGameNetDriver(Connection->Driver);
-					if (Context != NULL && Context->OwningGameInstance != NULL)
-					{
-						Context->OwningGameInstance->HandleGameNetControlMessage(Connection, MessageByte, MessageStr);
-					}
+					GameInstance = Context ? Context->OwningGameInstance.Get() : nullptr;
+				}
+				if (GameInstance)
+				{
+					LLM_SCOPE_BYNAME(TEXT("Networking/GameControlMessage"));
+					LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(GameInstance->GetPackage(), ELLMTagSet::Assets);
+					LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(GameInstance->GetClass(), ELLMTagSet::AssetClasses);
+					UE_TRACE_METADATA_SCOPE_ASSET(GameInstance, GameInstance->GetClass());
+					GameInstance->HandleGameNetControlMessage(Connection, MessageByte, MessageStr);
 				}
 			}
 		}

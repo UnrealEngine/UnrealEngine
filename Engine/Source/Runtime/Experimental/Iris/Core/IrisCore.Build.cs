@@ -4,7 +4,7 @@ namespace UnrealBuildTool.Rules
 {
 	public class IrisCore : ModuleRules
 	{
-        public IrisCore(ReadOnlyTargetRules Target) : base(Target)
+		public IrisCore(ReadOnlyTargetRules Target) : base(Target)
 		{
 			PublicDependencyModuleNames.AddRange(
 				new string[]
@@ -12,8 +12,9 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"CoreUObject",
 					"NetCore",
-                }
-            );
+					"TraceLog"
+				}
+			);
 
 			if (Target.bUseIris == true)
 			{

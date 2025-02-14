@@ -3,6 +3,7 @@
 #include "DequantizeAndApplyHelper.h"
 #include "Containers/ArrayView.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/LowLevelMemStats.h"
 #include "Iris/Core/IrisProfiler.h"
 #include "Net/Core/NetBitArray.h"
 #include "Iris/ReplicationState/ReplicationStateDescriptor.h"
@@ -14,6 +15,8 @@
 #include "Iris/Serialization/NetSerializer.h"
 #include "Misc/MemStack.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "ProfilingDebugging/AssetMetadataTrace.h"
+#include "UObject/Package.h"
 
 namespace UE::Net::Private
 {
@@ -51,6 +54,10 @@ static void CallLegacyFunctionForEachOwner(const FDequantizeAndApplyHelper::FCon
 	{
 		for (UObject* Object : MakeArrayView(Context.OwnerCollector->GetOwners(), Context.OwnerCollector->GetOwnerCount()))
 		{
+			LLM_SCOPE_BYNAME(TEXT("UObject/NetworkReceive"));
+			LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Object->GetPackage(), ELLMTagSet::Assets);
+			LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Object->GetClass(), ELLMTagSet::AssetClasses);
+			UE_TRACE_METADATA_SCOPE_ASSET(Object, Object->GetClass());
 			Functor(Object);
 		}
 	}

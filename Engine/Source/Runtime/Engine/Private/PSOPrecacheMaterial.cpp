@@ -16,6 +16,8 @@
 #include "SceneInterface.h"
 #include "ShaderCodeArchive.h"
 #include "ODSC/ODSCManager.h"
+#include "HAL/LowLevelMemTracker.h"
+#include "ProfilingDebugging/MetadataTrace.h"
 
 int32 GPSOUseBackgroundThreadForCollection = 1;
 static FAutoConsoleVariableRef CVarPSOUseBackgroundThreadForCollection(
@@ -185,6 +187,10 @@ public:
 
 	FMaterialPSOPrecacheRequestID PrecachePSOs(const FMaterialPSOPrecacheParams& Params, EPSOPrecachePriority Priority, FGraphEventArray& OutGraphEvents)
 	{
+		LLM_SCOPE(ELLMTag::PSO);
+		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
+		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
+		UE_TRACE_METADATA_CLEAR_SCOPE();
 		FMaterialPSOPrecacheRequestID RequestID = INDEX_NONE;		
 
 		if (GetPSOPrecacheMode() == EPSOPrecacheMode::PreloadShader)
@@ -350,6 +356,10 @@ public:
 
 	void MarkCollectionComplete(const FMaterialPSOPrecacheParams& Params, const FPSOPrecacheDataArray& PrecacheData, const FPSOPrecacheRequestResultArray& PrecacheRequestResults, uint32 RequestLifecycleID)
 	{
+		LLM_SCOPE(ELLMTag::PSO);
+		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
+		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
+		UE_TRACE_METADATA_CLEAR_SCOPE();
 		FRWScopeLock WriteLock(RWLock, SLT_Write);
 		
 		// Ignore requests not coming from current life cycle ID
@@ -384,6 +394,10 @@ public:
 
 	void ReleasePrecacheData(FMaterialPSOPrecacheRequestID MaterialPSORequestID)
 	{
+		LLM_SCOPE(ELLMTag::PSO);
+		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
+		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
+		UE_TRACE_METADATA_CLEAR_SCOPE();
 		check(MaterialPSORequestID != INDEX_NONE);
 
 		FRWScopeLock WriteLock(RWLock, SLT_Write);
@@ -396,6 +410,10 @@ public:
 
 	void BoostPriority(EPSOPrecachePriority NewPri, FMaterialPSOPrecacheRequestID MaterialPSORequestID)
 	{
+		LLM_SCOPE(ELLMTag::PSO);
+		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
+		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
+		UE_TRACE_METADATA_CLEAR_SCOPE();
 		check(MaterialPSORequestID != INDEX_NONE);
 
 		{
@@ -427,6 +445,10 @@ public:
 
 	void ClearMaterialPSORequests()
 	{
+		LLM_SCOPE(ELLMTag::PSO);
+		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
+		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
+		UE_TRACE_METADATA_CLEAR_SCOPE();
 		check(IsInGameThread());
 
 		FRWScopeLock WriteLock(RWLock, SLT_Write);
@@ -561,6 +583,10 @@ FMaterialPSORequestManager GMaterialPSORequestManager;
 
 void FMaterialPSOPrecacheCollectionTask::DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
+	LLM_SCOPE(ELLMTag::PSO);
+	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
+	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
+	UE_TRACE_METADATA_CLEAR_SCOPE();
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialPSOPrecacheCollectionTask);
 
 #if WITH_ODSC
@@ -608,6 +634,10 @@ void FMaterialPSOPrecacheCollectionTask::DoTask(ENamedThreads::Type CurrentThrea
 
 void FShaderMapPreloadTask::DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
+	LLM_SCOPE(ELLMTag::PSO);
+	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
+	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
+	UE_TRACE_METADATA_CLEAR_SCOPE();
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderMapPreloadTask);
 
 	FTaskTagScope ParallelGTScope(ETaskTag::EParallelGameThread);
@@ -627,6 +657,10 @@ void FShaderMapPreloadTask::DoTask(ENamedThreads::Type CurrentThread, const FGra
 
 void FShaderPreloadCollectionTask::DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
+	LLM_SCOPE(ELLMTag::PSO);
+	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
+	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
+	UE_TRACE_METADATA_CLEAR_SCOPE();
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderPreloadCollectionTask);
 
 	FTaskTagScope ParallelGTScope(ETaskTag::EParallelGameThread);

@@ -61,6 +61,8 @@
 #include "UObject/MetaData.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/SCS_Node.h"
+#include "HAL/LowLevelMemStats.h"
+#include "ProfilingDebugging/AssetMetadataTrace.h"
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 #include "UObject/RemoteExecutor.h"
@@ -1912,6 +1914,9 @@ void AActor::CallPreReplication(UNetDriver* NetDriver)
 	{
 		return;
 	}
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(GetPackage(), ELLMTagSet::Assets);
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(GetClass(), ELLMTagSet::AssetClasses);
+	UE_TRACE_METADATA_SCOPE_ASSET(this, GetClass());
 	
 	const bool bPreReplication = ShouldCallPreReplication();
 	const bool bPreReplicationForReplay = ShouldCallPreReplicationForReplay();
@@ -3078,6 +3083,8 @@ void AActor::RouteEndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		if (ActorHasBegunPlay == EActorBeginPlayState::HasBegunPlay)
 		{
+			SCOPE_CYCLE_UOBJECT(EndPlay, this);
+
 			EndPlay(EndPlayReason);
 			ensureMsgf(ActorHasBegunPlay == EActorBeginPlayState::HasNotBegunPlay, TEXT("EndPlay on %s failed. Make sure to call Super::EndPlay() in your override function."), *GetName());
 		}
@@ -3104,7 +3111,10 @@ void AActor::RouteEndPlay(const EEndPlayReason::Type EndPlayReason)
 		}
 	}
 
-	UninitializeComponents();
+	{
+		SCOPE_CYCLE_UOBJECT(UninitializeComponents, this);
+		UninitializeComponents();
+	}
 }
 
 void AActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -3983,6 +3993,9 @@ static void DispatchOnComponentsCreated(AActor* NewActor)
 	TInlineComponentArray<UActorComponent*> Components;
 	NewActor->GetComponents(Components);
 
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(NewActor->GetPackage(), ELLMTagSet::Assets);
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(NewActor->GetClass(), ELLMTagSet::AssetClasses);
+	UE_TRACE_METADATA_SCOPE_ASSET(NewActor, NewActor->GetClass());
 	for (UActorComponent* ActorComp : Components)
 	{
 		if (!ActorComp->HasBeenCreated())
@@ -4266,6 +4279,9 @@ void AActor::FinishSpawning(const FTransform& UserTransform, bool bIsDefaultTran
 
 void AActor::PostActorConstruction()
 {
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(GetPackage(), ELLMTagSet::Assets);
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(GetClass(), ELLMTagSet::AssetClasses);
+	UE_TRACE_METADATA_SCOPE_ASSET(this, GetClass());
 	UWorld* const World = GetWorld();
 	bool const bActorsInitialized = World && World->AreActorsInitialized();
 
@@ -4560,6 +4576,11 @@ void AActor::DispatchBeginPlay(bool bFromLevelStreaming)
 
 	if (World)
 	{
+		SCOPE_CYCLE_UOBJECT(BeginPlay, this);
+		LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(GetPackage(), ELLMTagSet::Assets);
+		LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(GetClass(), ELLMTagSet::AssetClasses);
+		UE_TRACE_METADATA_SCOPE_ASSET(this, GetClass());
+
 		ensureMsgf(ActorHasBegunPlay == EActorBeginPlayState::HasNotBegunPlay, TEXT("BeginPlay was called on actor %s which was in state %d"), *GetPathName(), (int32)ActorHasBegunPlay);
 		const uint32 CurrentCallDepth = BeginPlayCallDepth++;
 
@@ -5963,6 +5984,9 @@ void AActor::IncrementalPreRegisterComponents()
 
 bool AActor::IncrementalRegisterComponents(int32 NumComponentsToRegister, FRegisterComponentContext* Context)
 {
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(GetPackage(), ELLMTagSet::Assets);
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(GetClass(), ELLMTagSet::AssetClasses);
+	UE_TRACE_METADATA_SCOPE_ASSET(this, GetClass());
 	if (NumComponentsToRegister == 0)
 	{
 		// 0 - means register all components

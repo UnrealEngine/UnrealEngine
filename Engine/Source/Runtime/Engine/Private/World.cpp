@@ -139,6 +139,8 @@
 #endif // UE_WITH_IRIS
 
 #include "ChaosSolversModule.h"
+#include "HAL/LowLevelMemStats.h"
+#include "ProfilingDebugging/AssetMetadataTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(World)
 
@@ -2653,6 +2655,9 @@ void UWorld::RemoveActor(AActor* Actor, bool bShouldModifyLevel) const
 
 			CheckLevel->Actors[ActorListIndex] = nullptr;
 
+			LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(GetPackage(), ELLMTagSet::Assets);
+			LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(GetClass(), ELLMTagSet::AssetClasses);
+			UE_TRACE_METADATA_SCOPE_ASSET(this, GetClass());
 			CheckLevel->ActorsForGC.RemoveSwap(Actor);
 		}
 	}
