@@ -2950,17 +2950,13 @@ FNiagaraEmitterInstance* FNiagaraSystemInstance::GetEmitterByID(FNiagaraEmitterI
 
 void FNiagaraSystemInstance::SetForceSolo(bool bInForceSolo)
 {
-	// We may be forced into solo mode so if we match nothing to do here
-	bForceSolo = bInForceSolo;
-	if ( bSolo == bInForceSolo )
+	if (bForceSolo == bInForceSolo)
 	{
 		return;
 	}
 
-	if (bForceSolo != bSolo)
-	{
-		SetSolo(bForceSolo);
-	}
+	bForceSolo = bInForceSolo;
+	SetSolo(bForceSolo);
 }
 
 void FNiagaraSystemInstance::EvaluateBoundFunction(FName FunctionName, bool& UsedOnCpu, bool& UsedOnGpu) const

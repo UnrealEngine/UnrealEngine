@@ -765,6 +765,12 @@ void FNiagaraSystemSimulation::TransferInstance(FNiagaraSystemInstance* Instance
 			AddToInstanceList(Instance, ENiagaraSystemInstanceState::PendingSpawn);
 			break;
 
+		case ENiagaraSystemInstanceState::PendingSpawnPaused:
+			SourceSimulation->RemoveFromInstanceList(Instance);
+			Instance->SystemSimulation = this->AsShared();
+			AddToInstanceList(Instance, ENiagaraSystemInstanceState::PendingSpawnPaused);
+			break;
+
 		// Should never get here!
 		case ENiagaraSystemInstanceState::Spawning:
 			UE_LOG(LogNiagara, Fatal, TEXT("Attempting to transfer an instance that is in the spawning state"));
@@ -794,6 +800,9 @@ void FNiagaraSystemSimulation::TransferInstance(FNiagaraSystemInstance* Instance
 			check(Instance->SystemInstanceIndex == NewDataSetIndex);
 			break;
 		}
+
+		default:
+			checkNoEntry();
 	}
 
 	if (!bBindingsInitialized)
