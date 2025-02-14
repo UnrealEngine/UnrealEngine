@@ -11,6 +11,7 @@
 #include "PoseSearch/PoseSearchFeatureChannel_Heading.h"
 #include "PoseSearch/PoseSearchFeatureChannel_PermutationTime.h"
 #include "PoseSearch/PoseSearchFeatureChannel_Position.h"
+#include "BoneContainer.h"
 
 namespace UE::PoseSearch
 {
@@ -63,6 +64,50 @@ const USkeleton* GetContextSkeleton(const UObject* AnimContext)
 
 	unimplemented();
 	return nullptr;
+}
+
+const USkeletalMeshComponent* GetContextSkeletalMeshComponent(const UObject* AnimContext)
+{
+	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
+	{
+		return AnimInstance->GetSkelMeshComponent();
+	}
+	
+	if (const UActorComponent* ActorComponent = Cast<UActorComponent>(AnimContext))
+	{
+		const AActor* Actor = ActorComponent->GetOwner();
+		check(Actor);
+		// @todo: this code depends on how AnimNext gather its context object, and will likely change in the future
+		return Actor->GetComponentByClass<USkeletalMeshComponent>();
+	}
+
+	return nullptr;
+}
+
+const FBoneContainer GetBoneContainer(const UObject* AnimContext)
+{
+	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
+	{
+		return AnimInstance->GetRequiredBonesOnAnyThread();
+	}
+
+	if (const UActorComponent* ActorComponent = Cast<UActorComponent>(AnimContext))
+	{
+		const AActor* Actor = ActorComponent->GetOwner();
+		check(Actor);
+		// @todo: this code depends on how AnimNext gather its context object, and will likely change in the future
+		if (const USkeletalMeshComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
+		{
+			if (USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset())
+			{
+				return FBoneContainer(SkeletalMeshComponent->RequiredBones, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *SkeletalMesh->GetSkeleton());
+			}
+		}
+		return FBoneContainer();
+	}
+
+	unimplemented();
+	return FBoneContainer();
 }
 
 const AActor* GetContextOwningActor(const UObject* AnimContext)

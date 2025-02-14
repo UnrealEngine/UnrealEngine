@@ -121,10 +121,34 @@ public:
 };
 
 // multi character interaction notifies
-UCLASS(Experimental, Blueprintable, meta = (DisplayName = "Pose Search: Warping"))
-class POSESEARCH_API UAnimNotifyState_PoseSearchWarping : public UAnimNotifyState_PoseSearchBase
+USTRUCT(Experimental, Blueprintable)
+struct POSESEARCH_API FPoseSearchIKWindowConstraint
 {
 	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere, Category = Config)
+	FName FromGoalName;
+
+	UPROPERTY(EditAnywhere, Category = Config)
+	FName FromGoalRole;
+	
+	UPROPERTY(EditAnywhere, Category = Config)
+	FName ToGoalName;
+	
+	UPROPERTY(EditAnywhere, Category = Config)
+	FName ToGoalRole;
+
+	UPROPERTY(EditAnywhere, Category = Config, meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))
+	float TranslationWeight = 0.f;
+	
+	UPROPERTY(EditAnywhere, Category = Config, meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))
+	float RotationWeight = 0.f;
+	
+	UPROPERTY(EditAnywhere, Category = Config, meta = (ClampMin = "0", UIMin = "0"))
+	float ActivationTime = 0.f;
+	
+	UPROPERTY(EditAnywhere, Category = Config, meta = (ClampMin = "0", UIMin = "0"))
+	float DeactivationTime = 0.f;
 };
 
 UCLASS(Experimental, Blueprintable, meta = (DisplayName = "Pose Search: IKWindow"))
@@ -133,9 +157,8 @@ class POSESEARCH_API UAnimNotifyState_PoseSearchIKWindow : public UAnimNotifySta
 	GENERATED_BODY()
 
 public:
-	// list of IK goals to update with transforms from the fully aligned pose
 	UPROPERTY(EditAnywhere, Category = Config)
-	TArray<FName> GoalNames;
+	TArray<FPoseSearchIKWindowConstraint> Constraints;
 };
 
 UCLASS(Experimental, Blueprintable, meta = (DisplayName = "Pose Search: Event"))

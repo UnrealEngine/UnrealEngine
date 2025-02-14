@@ -4,7 +4,6 @@
 
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "PoseSearch/PoseSearchInteractionIsland.h"
-#include "PoseSearch/PoseSearchLibrary.h"
 #include "PoseSearchInteractionLibrary.generated.h"
 
 // input for MotionMatchInteraction_Pure: it declares that the associated character ("AnimContext" that could be an AnimInstance or an AnimNextCharacterComponent)
@@ -42,6 +41,12 @@ struct POSESEARCH_API FPoseSearchInteractionAvailability
 	// if true, the system will disable collsions between interacting characters
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Settings)
 	bool bDisableCollisions = false;
+
+	// the Actor with the higher TickPriority of any Availability request will be elected as the MainActor of the interaction island (containing all the actors that could interact with each other)
+	// the main Actor will tick first and all the other interacting actors will tick after in a concurrently from each other. TickPriority is useful if your setup is already enforcing tick dependency 
+	// between actors, and the motion matching interaction system needs to play nicely with them.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Settings)
+	int32 TickPriority = UE::PoseSearch::DefaultTickPriority;
 
 	bool IsTagValid() const { return !Tag.IsNone(); }
 };
@@ -93,13 +98,17 @@ public:
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
 	FName Role;
 
-	// cached actors root transforms for all the roles in SelectedAnimation (as UMultiAnimAsset)
+	// cached actors root transforms for all the roles in SelectedAnimation (as UMultiAnimAsset). If the role is missing because optional the ActorRootTransform will be identity
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
 	TArray<FTransform> ActorRootTransforms;
 
-	// cached actors root bone transforms for all the roles in SelectedAnimation (as UMultiAnimAsset)
+	// cached actors root bone transforms for all the roles in SelectedAnimation (as UMultiAnimAsset). If the role is missing because optional the ActorRootBoneTransform will be identity
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
 	TArray<FTransform> ActorRootBoneTransforms;
+
+	// AnimContexts involved in this interaction for all the roles in SelectedAnimation (as UMultiAnimAsset). If the role is missing because optional the AnimContext will be null
+	// BE CAREFUL HOW YOU USE THEM! since accessing data from other actors without proper tick dependencies leads to threading problems!
+	TArray<TWeakObjectPtr<const UObject>> AnimContexts;
 };
 
 // Experimental, this feature might be removed without warning, not for production use
@@ -130,6 +139,8 @@ public:
 	// version of MotionMatchInteraction_Pure referencing directly the HistoryCollector rather than looking for it by name
 	static FPoseSearchInteractionBlueprintResult MotionMatchInteraction(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, const FPoseSearchContinuingProperties& ContinuingProperties, const UE::PoseSearch::IPoseHistory* PoseHistory, bool bValidateResultAgainstAvailabilities = true);
 
+	static FPoseSearchInteractionBlueprintResult GetCachedInteraction(const UObject* AnimContext, bool bCompareOwningActors = false);
+	
 	UFUNCTION(Experimental, BlueprintPure, Category = "Animation|Pose Search", meta = (BlueprintThreadSafe))
 	static FPoseSearchContinuingProperties GetMontageContinuingProperties(UAnimInstance* AnimInstance);
 };

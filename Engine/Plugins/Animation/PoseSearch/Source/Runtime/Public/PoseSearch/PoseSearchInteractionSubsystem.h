@@ -145,6 +145,8 @@ public:
 		const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchInteractionBlueprintResult& Result,
 		FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory, bool bValidateResultAgainstAvailabilities);
 
+	void GetResult_AnyThread(const UObject* AnimContext, FPoseSearchInteractionBlueprintResult& Result, bool bCompareOwningActors = false);
+
 	// returns and array containing all the other AnimContext(s) that the input AnimContext is currently interacting with
 	TArray<const UObject*> GetInteractingAnimContextsWith(const UObject* AnimContext) const;
 
@@ -167,7 +169,7 @@ private:
 #endif // DO_CHECK
 
 	void PopulateContinuingProperties(float DeltaSeconds, TArrayView<UE::PoseSearch::FInteractionSearchContext> SearchContexts) const;
-	UE::PoseSearch::FInteractionIsland* FindIsland(const UObject* AnimContext);
+	UE::PoseSearch::FInteractionIsland* FindIsland(const UObject* AnimContext, bool bCompareOwningActors = false);
 	
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 	void DebugDrawIslands() const;

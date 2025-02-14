@@ -11,6 +11,7 @@
 
 namespace UE::PoseSearch
 {
+
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 static bool GVarPoseSearchInteractionShowIslands = false;
 static FAutoConsoleVariableRef CVarPoseSearchInteractionShowIslands(TEXT("a.PoseSearchInteraction.ShowIslands"), GVarPoseSearchInteractionShowIslands, TEXT("Show Pose Search Interaction Islands"));
@@ -96,6 +97,7 @@ struct FAnimContextInfo
 	}
 
 	const UObject* AnimContext = nullptr;
+	int32 TickPriority = DefaultTickPriority;
 	const FInteractionAvailabilities* Availabilities = nullptr;
 	FVector Location = FVector::ZeroVector;
 	float MaxDistanceSquared = 0.f;
@@ -199,7 +201,7 @@ void UPoseSearchInteractionSubsystem::RegenerateAllIslands(TConstArrayView<UE::P
 		{
 			for (const TWeakObjectPtr<const UObject>& AnimContext : SearchContext.AnimContexts)
 			{
-				if (AnimContexts.Find(AnimContext.Get()))
+				if (AnimContextToTickPriority.Find(AnimContext.Get()))
 				{
 					return true;
 				}
@@ -209,11 +211,18 @@ void UPoseSearchInteractionSubsystem::RegenerateAllIslands(TConstArrayView<UE::P
 
 		void Add(const FInteractionSearchContext& SearchContext, int32 SearchContextIndex)
 		{
-			for (const TWeakObjectPtr<const UObject>& AnimContext : SearchContext.AnimContexts)
+			for (int32 AnimContextIndex = 0; AnimContextIndex < SearchContext.AnimContexts.Num(); ++AnimContextIndex)
 			{
-				if (AnimContext.Get())
+				if (const UObject* AnimContext = SearchContext.AnimContexts[AnimContextIndex].Get())
 				{
-					AnimContexts.Add(AnimContext.Get());
+					if (int32* TickPriority = AnimContextToTickPriority.Find(AnimContext))
+					{
+						*TickPriority = FMath::Max(*TickPriority, SearchContext.TickPriorities[AnimContextIndex]);
+					}
+					else
+					{
+						AnimContextToTickPriority.Add(AnimContext) = SearchContext.TickPriorities[AnimContextIndex];
+					}
 				}
 			}
 
@@ -222,10 +231,16 @@ void UPoseSearchInteractionSubsystem::RegenerateAllIslands(TConstArrayView<UE::P
 
 		void Merge(const FInteractionSearchContextGroup& SearchContextGroup)
 		{
-			for (const UObject* AnimContext : SearchContextGroup.AnimContexts)
+			for (const FAnimContextToTickPriorityPair& AnimContextToTickPriorityPair : SearchContextGroup.AnimContextToTickPriority)
 			{
-				check(AnimContext);
-				AnimContexts.Add(AnimContext);
+				if (int32* TickPriority = AnimContextToTickPriority.Find(AnimContextToTickPriorityPair.Key))
+				{
+					*TickPriority = FMath::Max(*TickPriority, AnimContextToTickPriorityPair.Value);
+				}
+				else
+				{
+					AnimContextToTickPriority.Add(AnimContextToTickPriorityPair.Key) = AnimContextToTickPriorityPair.Value;
+				}
 			}
 
 			for (int32 SearchContextsIndex : SearchContextGroup.SearchContextsIndices)
@@ -234,7 +249,12 @@ void UPoseSearchInteractionSubsystem::RegenerateAllIslands(TConstArrayView<UE::P
 			}
 		}
 
-		TSet<const UObject*, DefaultKeyFuncs<const UObject*>, TInlineSetAllocator<16, TMemStackSetAllocator<>>> AnimContexts;
+		// all the AnimContexts in this group with their TickPriority
+		typedef TPair<const UObject*, int32> FAnimContextToTickPriorityPair;
+		typedef TMap<const UObject*, int32, TInlineSetAllocator<16, TMemStackSetAllocator<>>> FAnimContextToTickPriority;
+		FAnimContextToTickPriority AnimContextToTickPriority;
+
+		// indexes to the searchcontexts assigned to this group
 		TArray<int32, TInlineAllocator<16, TMemStackAllocator<>>> SearchContextsIndices;
 	};
 
@@ -272,6 +292,7 @@ void UPoseSearchInteractionSubsystem::RegenerateAllIslands(TConstArrayView<UE::P
 		}
 	}
 
+	TArray<FInteractionSearchContextGroup::FAnimContextToTickPriorityPair, TInlineAllocator<16, TMemStackAllocator<>>> SortedByTickPriorityAnimContexts;
 	for (FInteractionSearchContextGroup& SearchContextGroup : SearchContextGroups)
 	{
 		// @todo: search for the most suitable island to reuse to avoid having to Uninitialize/RemoveTickDependencies and InjectToActor right away
@@ -290,13 +311,23 @@ void UPoseSearchInteractionSubsystem::RegenerateAllIslands(TConstArrayView<UE::P
 			Island.AddSearchContext(SearchContext);
 		}
 
-		// @todo: we sort SearchContextGroup.AnimContexts depending on how much any of them want 
-		//        to be the MainAnimContext, to avoid external conflicting tick dependencies
-		
-		// injecting tick dependencies between island AnimContext
-		for (const UObject* AnimContext : SearchContextGroup.AnimContexts)
+		// sorting SearchContextGroup.AnimContextToTickPriority by TickPriority
+		SortedByTickPriorityAnimContexts.Reset();
+		SortedByTickPriorityAnimContexts.Reserve(SearchContextGroup.AnimContextToTickPriority.Num());
+		for (const FInteractionSearchContextGroup::FAnimContextToTickPriorityPair& AnimContextToTickPriorityPair : SearchContextGroup.AnimContextToTickPriority)
 		{
-			Island.InjectToActor(AnimContext, bAreTickDependenciesRequired);
+			SortedByTickPriorityAnimContexts.Add(AnimContextToTickPriorityPair);
+		}
+		SortedByTickPriorityAnimContexts.Sort(
+			[](const FInteractionSearchContextGroup::FAnimContextToTickPriorityPair& A, const FInteractionSearchContextGroup::FAnimContextToTickPriorityPair& B)
+			{
+				return B.Value < A.Value;
+			});
+
+		// injecting tick dependencies between island AnimContext
+		for (const FInteractionSearchContextGroup::FAnimContextToTickPriorityPair& SortedByTickPriorityAnimContext : SortedByTickPriorityAnimContexts)
+		{
+			Island.InjectToActor(SortedByTickPriorityAnimContext.Key, bAreTickDependenciesRequired);
 		}
 	}
 }
@@ -395,17 +426,35 @@ void UPoseSearchInteractionSubsystem::PopulateContinuingProperties(float DeltaSe
 	}
 }
 
-UE::PoseSearch::FInteractionIsland* UPoseSearchInteractionSubsystem::FindIsland(const UObject* AnimContext)
+UE::PoseSearch::FInteractionIsland* UPoseSearchInteractionSubsystem::FindIsland(const UObject* AnimContext, bool bCompareOwningActors)
 {
 	using namespace UE::PoseSearch;
 
 	if (AnimContext)
 	{
-		for (FInteractionIsland* Island : Islands)
+		if (bCompareOwningActors)
 		{
-			if (Island->GetIslandAnimContexts().Contains(AnimContext))
+			const AActor* Actor = GetContextOwningActor(AnimContext);
+
+			for (FInteractionIsland* Island : Islands)
 			{
-				return Island;
+				for (const TWeakObjectPtr<const UObject>& IslandAnimContext : Island->GetIslandAnimContexts())
+				{ 
+					if (GetContextOwningActor(IslandAnimContext.Get()) == Actor)
+					{
+						return Island;
+					}
+				}
+			}
+		}
+		else
+		{
+			for (FInteractionIsland* Island : Islands)
+			{
+				if (Island->GetIslandAnimContexts().Contains(AnimContext))
+				{
+					return Island;
+				}
 			}
 		}
 	}
@@ -567,13 +616,15 @@ void UPoseSearchInteractionSubsystem::GenerateAnimContextInfosAndTagToDatabases(
 
 		AnimContextInfo.AnimContext = AnimContextsWithAvailabilities[AnimContextInfoIndex].Key;
 		AnimContextInfo.Availabilities = AnimContextsWithAvailabilities[AnimContextInfoIndex].Value;
-		check(AnimContextInfo.AnimContext && AnimContextInfo.Availabilities);
+		check(AnimContextInfo.AnimContext && AnimContextInfo.Availabilities && !AnimContextInfo.Availabilities->IsEmpty());
 
 		AnimContextInfo.Location = GetContextLocation(AnimContextInfo.AnimContext);
 
+		AnimContextInfo.TickPriority = -MAX_int32;
 		for (const FInteractionAvailability& Availability : *AnimContextInfo.Availabilities)
 		{
 			AnimContextInfo.MaxDistanceSquared = FMath::Max(AnimContextInfo.MaxDistanceSquared, Availability.BroadPhaseRadius);
+			AnimContextInfo.TickPriority = FMath::Max(AnimContextInfo.TickPriority, Availability.TickPriority);
 		}
 		AnimContextInfo.MaxDistanceSquared *= AnimContextInfo.MaxDistanceSquared;
 	}
@@ -859,6 +910,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(UE::PoseSearch::FIn
 							SearchContext.Roles.Add(RoledAnimContextInfo.Role);
 							SearchContext.PoseHistories.Add(RoledAnimContextInfo.PoseHistory);
 							SearchContext.bDisableCollisions |= RoledAnimContextInfo.bDisableCollisions;
+							SearchContext.TickPriorities.Add(RoledAnimContextInfo.AnimContextInfo->TickPriority);
 						}
 
 						// does SearchContext cover all the roles required by this interaction?
@@ -1162,6 +1214,20 @@ void UPoseSearchInteractionSubsystem::Query_AnyThread(const TArrayView<const FPo
 	if (!Availabilities.IsEmpty())
 	{
 		AddAvailabilities(Availabilities, AnimContext, PoseHistoryName, PoseHistory);
+	}
+}
+
+void UPoseSearchInteractionSubsystem::GetResult_AnyThread(const UObject* AnimContext, FPoseSearchInteractionBlueprintResult& Result, bool bCompareOwningActors)
+{
+	using namespace UE::PoseSearch;
+
+	if (FInteractionIsland* Island = FindIsland(AnimContext, bCompareOwningActors))
+	{
+		Island->GetResult_AnyThread(AnimContext, Result, bCompareOwningActors);
+	}
+	else
+	{
+		Result = FPoseSearchInteractionBlueprintResult();
 	}
 }
 

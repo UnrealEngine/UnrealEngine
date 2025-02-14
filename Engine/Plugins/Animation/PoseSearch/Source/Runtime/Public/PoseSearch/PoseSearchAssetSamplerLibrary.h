@@ -3,10 +3,11 @@
 #pragma once
 
 #include "Animation/AnimCurveTypes.h"
+#include "DrawDebugHelpers.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "PoseSearch/PoseSearchAssetSampler.h"
 #include "PoseSearch/PoseSearchDefines.h"
-#include "DrawDebugHelpers.h"
+#include "VisualLogger/VisualLogger.h"
 #include "PoseSearchAssetSamplerLibrary.generated.h"
 
 USTRUCT(Experimental, BlueprintType, Category="Animation|Pose Search")
@@ -123,7 +124,7 @@ public:
 
 #if ENABLE_DRAW_DEBUG
 	template<typename FComponentSpacePoseType>
-	static void Draw(const UWorld* World, FComponentSpacePoseType& ComponentSpacePose, const FTransform& RootTransform, float DebugDrawSamplerRootAxisLength = 20.f, float DebugDrawSamplerSize = 6.f)
+	static void Draw(const UWorld* World, FComponentSpacePoseType& ComponentSpacePose, const FTransform& RootTransform, const FColor Color = FColor::Red, float DebugDrawSamplerRootAxisLength = 20.f, float DebugDrawSamplerSize = 6.f)
 	{
 		if (World)
 		{
@@ -138,10 +139,41 @@ public:
 			for (int32 BoneIndex = 0; BoneIndex < ComponentSpacePose.GetPose().GetNumBones(); ++BoneIndex)
 			{
 				const FTransform BoneWorldTransform = GetTransform(ComponentSpacePose, RootTransform, FCompactPoseBoneIndex(BoneIndex), EPoseSearchAssetSamplerSpace::World);
-				DrawDebugPoint(World, BoneWorldTransform.GetTranslation(), DebugDrawSamplerSize, FColor::Red, false, 0.f, SDPG_Foreground);
+				DrawDebugPoint(World, BoneWorldTransform.GetTranslation(), DebugDrawSamplerSize, Color, false, 0.f, SDPG_Foreground);
 			}
 		}
 	}
 #endif // ENABLE_DRAW_DEBUG
+
+#if ENABLE_VISUAL_LOG
+	template<typename FComponentSpacePoseType>
+	static void VLogDraw(const UObject* VLogContext, FComponentSpacePoseType& ComponentSpacePose, const FTransform& RootTransform, const TCHAR* VLogName, const FColor Color = FColor::Red, float DebugDrawSamplerRootAxisLength = 20.f)
+	{
+		check(VLogName);
+		if (VLogContext)
+		{
+			if (DebugDrawSamplerRootAxisLength > 0.f)
+			{
+				const FTransform AxisWorldTransform = GetTransform(ComponentSpacePose, RootTransform);
+				UE_VLOG_SEGMENT(VLogContext, VLogName, Display, AxisWorldTransform.GetTranslation(), AxisWorldTransform.GetTranslation() + AxisWorldTransform.GetScaledAxis(EAxis::X) * DebugDrawSamplerRootAxisLength, FColor::Red, TEXT(""));
+				UE_VLOG_SEGMENT(VLogContext, VLogName, Display, AxisWorldTransform.GetTranslation(), AxisWorldTransform.GetTranslation() + AxisWorldTransform.GetScaledAxis(EAxis::Y) * DebugDrawSamplerRootAxisLength, FColor::Green, TEXT(""));
+				UE_VLOG_SEGMENT(VLogContext, VLogName, Display, AxisWorldTransform.GetTranslation(), AxisWorldTransform.GetTranslation() + AxisWorldTransform.GetScaledAxis(EAxis::Z) * DebugDrawSamplerRootAxisLength, FColor::Blue, TEXT(""));
+			}
+
+			for (int32 BoneIndex = 0; BoneIndex < ComponentSpacePose.GetPose().GetNumBones(); ++BoneIndex)
+			{
+				const FCompactPoseBoneIndex CompactPoseBoneIndex(BoneIndex);
+				const FCompactPoseBoneIndex ParentCompactPoseBoneIndex = ComponentSpacePose.GetPose().GetParentBoneIndex(CompactPoseBoneIndex);
+				
+				const FTransform BoneWorldTransform = GetTransform(ComponentSpacePose, RootTransform, CompactPoseBoneIndex, EPoseSearchAssetSamplerSpace::World);
+				const FTransform ParentBoneWorldTransform = GetTransform(ComponentSpacePose, RootTransform, ParentCompactPoseBoneIndex, EPoseSearchAssetSamplerSpace::World);
+				UE_VLOG_SEGMENT(VLogContext, VLogName, Display, BoneWorldTransform.GetTranslation(), ParentBoneWorldTransform.GetTranslation(), Color, TEXT(""));
+			}
+		}
+	}
+
+	static void VLogDraw(const UObject* VLogContext, const USkeletalMeshComponent* Mesh, const TCHAR* VLogName, const FColor Color = FColor::Red, float DebugDrawSamplerRootAxisLength = 20.f);
+
+#endif // ENABLE_VISUAL_LOG
 };
 

@@ -23,6 +23,11 @@ const USkeleton* GetContextSkeleton(const UObject* AnimContext);
 const AActor* GetContextOwningActor(const UObject* AnimContext);
 FVector GetContextLocation(const UObject* AnimContext);
 
+// Experimental, this feature might be removed without warning, not for production use
+const USkeletalMeshComponent* GetContextSkeletalMeshComponent(const UObject* AnimContext);
+// Experimental, this feature might be removed without warning, not for production use
+const FBoneContainer GetBoneContainer(const UObject* AnimContext);
+
 struct FPoseIndicesHistory;
 struct IPoseHistory;
 

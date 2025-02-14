@@ -23,27 +23,14 @@ struct POSESEARCH_API FAnimNode_MotionMatchingInteraction : public FAnimNode_Ble
 	UPROPERTY(EditAnywhere, Category = Warping, meta = (PinHiddenByDefault, ClampMin = "0", ClampMax = "1"))
 	float WarpingTranslationRatio = 1.f;
 
-	// Controls how fast the warp translation offset is blended in
-	// Values closer to 0 make it faster. if 0 the warp translation is applied in full
-	UPROPERTY(EditAnywhere, Category = Warping, meta = (PinHiddenByDefault))
-	float WarpingTranslationHalflife = 0.05f;
-
 	// amount or rotation warping to apply
 	UPROPERTY(EditAnywhere, Category = Warping, meta = (PinHiddenByDefault, ClampMin = "0", ClampMax = "1"))
 	float WarpingRotationRatio = 1.f;
 
-	// Controls how fast the warp rotation offset is blended in
-	// Values closer to 0 make it faster. if 0 the warp rotation is applied in full
-	UPROPERTY(EditAnywhere, Category = Warping, meta = (PinHiddenByDefault))
-	float WarpingRotationHalfLife = 0.05f;
-
-	// enable / disable the usage of UAnimNotifyState_PoseSearchWarping(s) to change the WarpingAlignmentExtractionTime (time we sample the full alignment transforms at)
-	UPROPERTY(EditAnywhere, Category = Warping, meta = (PinHiddenByDefault))
-	bool bUsePoseSearchWarpingNotifyStates = true;
-
-	// enable / disable the usage of UAnimNotifyState_PoseSearchIKWindow(s) to calculate IK constraints and feed them to the related Goals
-	UPROPERTY(EditAnywhere, Category = Warping, meta = (PinHiddenByDefault))
-	bool bUsePoseSearchIKWindowNotifyStates = true;
+	// if bWarpUsingRootBone is true, warping will be calculated using the interacting actors previous frame root bone transforms (effective for setups with OffsetRootBone node allowing root bone drifting from capsule)
+	// if bWarpUsingRootBone is true, warping will be calculated using the previous frame root transforms (effective root motion driven for setups)
+	UPROPERTY(EditAnywhere, Category = Settings)
+	bool bWarpUsingRootBone = true;
 
 	// Reset the blend stack if it has become relevant to the graph after not being updated on previous frames.
 	UPROPERTY(EditAnywhere, Category = Settings)
@@ -81,6 +68,8 @@ protected:
 	bool NeedsReset(const FAnimationUpdateContext& Context) const;
 
 	FPoseSearchInteractionBlueprintResult CurrentResult;
+	FTransform MeshWithOffset = FTransform::Identity;
+	FTransform MeshWithoutOffset = FTransform::Identity;
 
 	// Update Counter for detecting being relevant
 	FGraphTraversalCounter UpdateCounter;

@@ -738,6 +738,52 @@ bool FInteractionIsland::CanPerformSearch(const UObject* AnimContext) const
 }
 
 #if ENABLE_ANIM_DEBUG
+// recursion safe FTickFunction logging functions
+static void ShowPrerequistes(const FTickFunction& NestedTick, int32 Indent, int32 MaxIndent)
+{
+	if (Indent >= MaxIndent)
+	{
+		UE_LOG(LogPoseSearch, Log, TEXT("%s==== REACHED MAX INDENT ===="), FCString::Spc(Indent * 2));
+	}
+	else
+	{
+		for (const FTickPrerequisite& Prereq : NestedTick.GetPrerequisites())
+		{
+			if (Prereq.PrerequisiteTickFunction)
+			{
+				UE_LOG(LogPoseSearch, Log, TEXT("%s prereq %s"), FCString::Spc(Indent * 2), *Prereq.PrerequisiteTickFunction->DiagnosticMessage());
+				ShowPrerequistes(*Prereq.PrerequisiteTickFunction, Indent + 1, MaxIndent);
+			}
+		}
+	}
+}
+
+static void LogTickFunction(FTickFunction& Tick, ENamedThreads::Type CurrentThread, bool bLogPrerequisites, int32 Indent, int32 MaxIndent = 50)
+{
+	if (Indent >= MaxIndent)
+	{
+		UE_LOG(LogPoseSearch, Log, TEXT("%s==== REACHED MAX INDENT ===="), FCString::Spc(Indent * 2));
+	}
+	else
+	{
+		// scoping brackets to save some heap for the recursion
+		{
+			UE_LOG(LogPoseSearch, Log, TEXT("%stick %s [%1d, %1d] %6llu %2d %s"), FCString::Spc(Indent * 2), Tick.bHighPriority ? TEXT("*") : TEXT(" "), (int32)Tick.GetActualTickGroup(), (int32)Tick.GetActualEndTickGroup(), (uint64)GFrameCounter, (int32)CurrentThread, *Tick.DiagnosticMessage());
+			if (bLogPrerequisites)
+			{
+				ShowPrerequistes(Tick, Indent, MaxIndent);
+			}
+		}
+
+		// Handle nested ticks
+		Tick.ForEachNestedTick([CurrentThread, bLogPrerequisites, Indent, MaxIndent](FTickFunction& NestedTick)
+			{
+				LogTickFunction(NestedTick, CurrentThread, bLogPrerequisites, Indent + 1, MaxIndent);
+			});
+	}
+}
+
+
 void FInteractionIsland::LogTickDependencies() const
 {
 	const ENamedThreads::Type Type = IsInGameThread() ? ENamedThreads::GameThread : ENamedThreads::AnyThread;
@@ -754,7 +800,7 @@ void FInteractionIsland::LogTickDependencies() const
 				// AnimNextComponent case
 				if (const FTickFunction* TickActorComponentTickFunction = IslandDependency->FindTickFunction(TickActorComponent))
 				{
-					const_cast<FTickFunction*>(TickActorComponentTickFunction)->LogTickFunction(Type, true, 1);
+					LogTickFunction(*const_cast<FTickFunction*>(TickActorComponentTickFunction), Type, true, 1);
 				}
 				else
 				{
@@ -764,7 +810,7 @@ void FInteractionIsland::LogTickDependencies() const
 			else
 			{
 				// SkeletalMeshComponent / AnimInstance case
-				TickActorComponent->PrimaryComponentTick.LogTickFunction(Type, true, 1);
+				LogTickFunction(TickActorComponent->PrimaryComponentTick, Type, true, 1);
 			}
 		}
 	}
@@ -925,7 +971,7 @@ bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, const FP
 	return false;
 }
 
-bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSearchInteractionBlueprintResult& Result)
+bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSearchInteractionBlueprintResult& Result, bool bCompareOwningActors)
 {
 	check(AnimContext);
 
@@ -934,13 +980,25 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 	FScopeLock Lock(&SearchResultsMutex);
 #endif // UE_POSE_SEARCH_ENABLE_ISLAND_CRITICAL_SECTION
 
+	const AActor* Actor = bCompareOwningActors ? GetContextOwningActor(AnimContext) : nullptr;
+
 	// looking for AnimContext in SearchResults to fill up Result
 	for (const FInteractionSearchResult& SearchResult : SearchResults)
 	{
 		const FInteractionSearchContext& SearchContext = SearchContexts[SearchResult.SearchIndex];
 		for (int32 AnimContextIndex = 0; AnimContextIndex < SearchContext.AnimContexts.Num(); ++AnimContextIndex)
 		{
-			if (SearchContext.AnimContexts[AnimContextIndex].Get() == AnimContext)
+			bool bAnimContextFound = false;
+			if (bCompareOwningActors)
+			{
+				bAnimContextFound = GetContextOwningActor(SearchContext.AnimContexts[AnimContextIndex].Get()) == Actor;
+			}
+			else
+			{
+				bAnimContextFound = SearchContext.AnimContexts[AnimContextIndex].Get() == AnimContext;
+			}		
+
+			if (bAnimContextFound)
 			{
 				const UPoseSearchDatabase* Database = SearchResult.Database.Get();
 				check(Database);
@@ -963,8 +1021,6 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 				Result.SearchCost = SearchResult.PoseCost;
 				Result.Role = Role;
 
-				//Result.bIsFromContinuingPlaying = SearchResult.bIsContinuingPoseSearch;
-
 				// figuring out the WantedPlayRate
 				Result.WantedPlayRate = 1.f;
 				//if (Future.Animation && Future.IntervalTime > 0.f)
@@ -986,6 +1042,7 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 					const int32 NumRoles = MultiAnimAsset->GetNumRoles();
 					Result.ActorRootTransforms.SetNum(NumRoles);
 					Result.ActorRootBoneTransforms.SetNum(NumRoles);
+					Result.AnimContexts.SetNum(NumRoles);
 
 					const FRoleToIndex InteractionSearchContextRoleToIndex = MakeRoleToIndex(SearchContext.Roles);
 
@@ -995,8 +1052,24 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 						{
 							Result.ActorRootTransforms[MultiAnimAssetRoleIndex] = SearchResult.ActorRootTransforms[*InteractionSearchContextRoleIndex];
 							Result.ActorRootBoneTransforms[MultiAnimAssetRoleIndex] = SearchResult.ActorRootBoneTransforms[*InteractionSearchContextRoleIndex];
+							Result.AnimContexts[MultiAnimAssetRoleIndex] = SearchContext.AnimContexts[*InteractionSearchContextRoleIndex];
+						}
+						else
+						{
+							Result.ActorRootTransforms[MultiAnimAssetRoleIndex] = FTransform::Identity;
+							Result.ActorRootBoneTransforms[MultiAnimAssetRoleIndex] = FTransform::Identity;
+							Result.AnimContexts[MultiAnimAssetRoleIndex] = nullptr;
 						}
 					}
+				}
+				else
+				{
+					// @todo: should we support trivial "interactions" with only a character defined using some other assets rather then UMultiAnimAsset?
+					check(Result.AnimContexts.Num() == 1);
+
+					Result.ActorRootTransforms = SearchResult.ActorRootTransforms;
+					Result.ActorRootBoneTransforms = SearchResult.ActorRootBoneTransforms;
+					Result.AnimContexts = SearchContext.AnimContexts;
 				}
 
 				// we found our AnimContext: we can stop searching

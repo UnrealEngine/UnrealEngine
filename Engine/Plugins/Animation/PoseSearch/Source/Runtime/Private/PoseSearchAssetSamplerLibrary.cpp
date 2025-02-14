@@ -3,6 +3,7 @@
 #include "PoseSearch/PoseSearchAssetSamplerLibrary.h"
 #include "Animation/AnimInstance.h"
 #include "DrawDebugHelpers.h"
+#include "Engine/SkinnedAsset.h"
 #include "PoseSearch/PoseSearchDefines.h"
 #include "PoseSearch/PoseSearchMirrorDataCache.h"
 
@@ -98,5 +99,41 @@ void UPoseSearchAssetSamplerLibrary::Draw(const UAnimInstance* AnimInstance, UPA
 	}
 #endif // ENABLE_DRAW_DEBUG
 }
+
+#if ENABLE_VISUAL_LOG
+void UPoseSearchAssetSamplerLibrary::VLogDraw(const UObject* VLogContext, const USkeletalMeshComponent* Mesh, const TCHAR* VLogName, const FColor Color, float DebugDrawSamplerRootAxisLength)
+{
+	if (!Mesh)
+	{
+		return;
+	}
+		
+	const USkinnedAsset* SkinnedAsset = Mesh->GetSkinnedAsset();
+	if (!SkinnedAsset)
+	{
+		return;
+	}
+	
+	if (DebugDrawSamplerRootAxisLength > 0.f)
+	{
+		const FTransform& AxisWorldTransform = Mesh->GetComponentTransform();
+		UE_VLOG_SEGMENT(VLogContext, VLogName, Display, AxisWorldTransform.GetTranslation(), AxisWorldTransform.GetTranslation() + AxisWorldTransform.GetScaledAxis(EAxis::X) * DebugDrawSamplerRootAxisLength, FColor::Red, TEXT(""));
+		UE_VLOG_SEGMENT(VLogContext, VLogName, Display, AxisWorldTransform.GetTranslation(), AxisWorldTransform.GetTranslation() + AxisWorldTransform.GetScaledAxis(EAxis::Y) * DebugDrawSamplerRootAxisLength, FColor::Green, TEXT(""));
+		UE_VLOG_SEGMENT(VLogContext, VLogName, Display, AxisWorldTransform.GetTranslation(), AxisWorldTransform.GetTranslation() + AxisWorldTransform.GetScaledAxis(EAxis::Z) * DebugDrawSamplerRootAxisLength, FColor::Blue, TEXT(""));
+	}
+
+	const int NumBones = Mesh->GetNumBones();
+	for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+	{
+		const int32 ParentBoneIndex = SkinnedAsset->GetRefSkeleton().GetParentIndex(BoneIndex);
+		if (ParentBoneIndex != INDEX_NONE)
+		{
+			const FTransform BoneWorldTransform = Mesh->GetBoneTransform(BoneIndex);
+			const FTransform ParentBoneWorldTransform = Mesh->GetBoneTransform(ParentBoneIndex);
+			UE_VLOG_SEGMENT(VLogContext, VLogName, Display, BoneWorldTransform.GetTranslation(), ParentBoneWorldTransform.GetTranslation(), Color, TEXT(""));
+		}
+	}
+}
+#endif // ENABLE_VISUAL_LOG
 
 

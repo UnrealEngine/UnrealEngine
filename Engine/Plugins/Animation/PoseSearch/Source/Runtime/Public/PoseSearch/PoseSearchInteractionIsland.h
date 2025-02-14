@@ -46,6 +46,7 @@ struct FInteractionSearchContext : FInteractionSearchContextBase
 	TWeakObjectPtr<const UObject> PlayingAsset = nullptr;
 	float PlayingAssetAccumulatedTime = 0.f;
 	EPoseSearchInterruptMode InterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
+	TArray<int32, TInlineAllocator<PreallocatedRolesNum>> TickPriorities;
 
 	FPoseSearchContinuingProperties GetContinuingProperties() const
 	{
@@ -88,6 +89,7 @@ struct FInteractionIsland
 	~FInteractionIsland();
 
 	bool DoSearch_AnyThread(const UObject* AnimContext, const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchInteractionBlueprintResult& Result);
+	bool GetResult_AnyThread(const UObject* AnimContext, FPoseSearchInteractionBlueprintResult& Result, bool bCompareOwningActors = false);
 
 	const TArray<TWeakObjectPtr<UActorComponent>>& GetTickActorComponents() const { return TickActorComponents; }
 	const TArray<TWeakObjectPtr<const UObject>>& GetIslandAnimContexts() const { return IslandAnimContexts; }
@@ -112,7 +114,6 @@ private:
 	void RemoveTickDependencies(bool bValidateTickDependencies);
 	IInteractionIslandDependency* FindCustomDependency(UActorComponent* InTickComponent) const;
 
-	bool GetResult_AnyThread(const UObject* AnimContext, FPoseSearchInteractionBlueprintResult& Result);
 	const UObject* GetMainAnimContext() const;
 	const AActor* GetMainActor() const;
 	bool CanPerformSearch(const UObject* AnimContext) const;
