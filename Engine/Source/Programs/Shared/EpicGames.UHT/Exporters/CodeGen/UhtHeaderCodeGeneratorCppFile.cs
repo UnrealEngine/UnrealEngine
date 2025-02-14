@@ -799,7 +799,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			if (scriptStruct.RigVMStructInfo != null)
 			{
 				string constPrefix = "";
-				if (String.IsNullOrEmpty(scriptStruct.RigVMStructInfo.ExecuteContextMember))
+				if (!scriptStruct.RigVMStructInfo.HasAnyExecuteContextMember)
 				{
 					constPrefix = "const ";
 				}
