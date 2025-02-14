@@ -52,30 +52,30 @@ struct FMovieSceneSkeletalAnimationParams
 	TObjectPtr<UAnimSequenceBase> Animation;
 
 	/** The offset into the beginning of the animation clip for the first loop of play. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Animation")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Animation|Offset")
 	FFrameNumber FirstLoopStartFrameOffset;
 
 	/** The offset into the beginning of the animation clip */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Animation")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Animation|Offset")
 	FFrameNumber StartFrameOffset;
 
 	/** The offset into the end of the animation clip */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Animation")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Animation|Offset")
 	FFrameNumber EndFrameOffset;
 
 	/** The playback rate of the animation clip */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Animation")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Animation|Playback")
 	FMovieSceneTimeWarpVariant PlayRate;
 
 	/** Reverse the playback of the animation clip */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Animation")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Animation|Playback")
 	uint32 bReverse:1;
 
 	/** The slot name to use for the animation */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Animation" )
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Animation|Playback" )
 	FName SlotName;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Animation")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Animation|Playback")
 	TObjectPtr<class UMirrorDataTable> MirrorDataTable;
 
 	/** The weight curve for this animation section */
@@ -83,15 +83,15 @@ struct FMovieSceneSkeletalAnimationParams
 	FMovieSceneFloatChannel Weight;
 
 	/** If on will skip sending animation notifies */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Animation")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Animation|Playback")
 	bool bSkipAnimNotifiers;
 
 	/** If on animation sequence will always play when active even if the animation is controlled by a Blueprint or Anim Instance Class*/
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Animation")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Animation|Playback")
 	bool bForceCustomMode;
 
 	/** If on the root bone transform will be swapped to the specified root*/
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Animation")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Animation|Playback")
 	ESwapRootBone SwapRootBone;
 
 	UPROPERTY()
