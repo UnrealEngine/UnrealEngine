@@ -494,7 +494,7 @@ namespace RayTracing
 		TaskVisibleShaderBindings->Reserve(NumPendingMeshBatches);
 		View.DynamicRayTracingShaderBindingsPerTask.Add(TaskVisibleShaderBindings);
 
-		View.AddRayTracingMeshBatchTaskList.Add(UE::Tasks::Launch(UE_SOURCE_LOCATION,
+		View.AddDynamicRayTracingMeshBatchTaskList.Add(UE::Tasks::Launch(UE_SOURCE_LOCATION,
 			[TaskDataHead = MeshBatchTaskHead, &View, &Scene, TaskDynamicCommandStorage, TaskVisibleShaderBindings]()
 			{
 				FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);

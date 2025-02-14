@@ -1304,7 +1304,7 @@ public:
 	UE::Tasks::FTask RayTracingSceneInitTask; // Task to asynchronously call RayTracingScene.BuildInitializationData()
 	UE::Tasks::FTask VisibleRayTracingShaderBindingsFinalizeTask;
 
-	TArray<UE::Tasks::FTask> AddRayTracingMeshBatchTaskList;
+	TArray<UE::Tasks::FTask> AddDynamicRayTracingMeshBatchTaskList;
 	TArray<FRayTracingShaderBindingDataOneFrameArray*, SceneRenderingAllocator> DynamicRayTracingShaderBindingsPerTask;
 	TArray<FDynamicRayTracingMeshCommandStorage*, SceneRenderingAllocator> DynamicRayTracingMeshCommandStoragePerTask;
 #endif

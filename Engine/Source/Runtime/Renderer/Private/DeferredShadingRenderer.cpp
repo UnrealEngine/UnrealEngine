@@ -924,6 +924,15 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 		}
 	}
 
+	if (ReferenceView.AddDynamicRayTracingMeshBatchTaskList.Num() > 0)
+	{
+		SCOPE_CYCLE_COUNTER(STAT_WaitRayTracingDynamicBindings);
+
+		// need to wait for dynamic mesh batches tasks to finish before executing SetupRayTracingPipelineStatesAndSBT(...)
+		// since they can request new materials that need to be included in RTPSO 
+		UE::Tasks::Wait(ReferenceView.AddDynamicRayTracingMeshBatchTaskList);
+	}
+
 	bool bIsUsingFallbackRTPSO = false;
 	SetupRayTracingPipelineStatesAndSBT(GraphBuilder, bAnyLumenHardwareInlineRayTracingPassEnabled, bIsUsingFallbackRTPSO);
 
@@ -932,20 +941,14 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 		ReferenceView.VisibleRayTracingShaderBindingsFinalizeTask.Wait();
 	}
 
-	if (ReferenceView.AddRayTracingMeshBatchTaskList.Num() > 0)
+	if (ReferenceView.AddDynamicRayTracingMeshBatchTaskList.Num() > 0)
 	{
-		{
-			SCOPE_CYCLE_COUNTER(STAT_WaitRayTracingDynamicBindings);
-
-			UE::Tasks::Wait(ReferenceView.AddRayTracingMeshBatchTaskList);
-		}
-
-		for (int32 TaskIndex = 0; TaskIndex < ReferenceView.AddRayTracingMeshBatchTaskList.Num(); TaskIndex++)
+		for (int32 TaskIndex = 0; TaskIndex < ReferenceView.AddDynamicRayTracingMeshBatchTaskList.Num(); TaskIndex++)
 		{
 			ReferenceView.VisibleRayTracingShaderBindings.Append(*ReferenceView.DynamicRayTracingShaderBindingsPerTask[TaskIndex]);
 		}
 
-		ReferenceView.AddRayTracingMeshBatchTaskList.Empty();
+		ReferenceView.AddDynamicRayTracingMeshBatchTaskList.Empty();
 	}
 	
 	// Build the dirty persistent shader bindings from the visible shader bindings (SBT version is updated after the PSO and SBTs have been created)
