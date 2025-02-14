@@ -11,10 +11,10 @@
 #include "Chaos/ImplicitObjectType.h"
 #include "Chaos/ParticleHandle.h"
 
+typedef uint8 FMaskFilter;
+
 namespace Chaos
 {
-	typedef uint8 FMaskFilter;
-
 	/**
 	 * Check whether the two particles need to be considered in the broadphase.
 	 * @return true if the particle pair should be considered by the broadphase
