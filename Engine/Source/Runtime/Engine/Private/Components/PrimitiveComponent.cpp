@@ -1785,8 +1785,16 @@ void UPrimitiveComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 	// Prevent future overlap events. Any later calls to UpdateOverlaps will only allow this to end overlaps.
 	SetGenerateOverlapEvents(false);
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	// We can be destroying an object set to be Remote if we're evicting it (e.g. migrating or GC), or reconstructing a received object in-place (ConstructRemoteObject)
+	// In that case, the we don't want to call any End Overlaps because it's still overlapping on another server.
+	const bool bClearComponentOverlaps = (OverlappingComponents.Num() > 0) && !HasAnyInternalFlags(EInternalObjectFlags::Remote);
+#else
+	const bool bClearComponentOverlaps = (OverlappingComponents.Num() > 0);
+#endif
+
 	// End all current overlaps
-	if (OverlappingComponents.Num() > 0)
+	if (bClearComponentOverlaps)
 	{
 		const bool bDoNotifies = true;
 		const bool bSkipNotifySelf = false;
