@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <tuple>
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "LearningAgentsLearningComponentInterface.h"
@@ -19,11 +20,7 @@ struct FLearningAgentsEntityInfo
 
 	/** Specify the entity class to spawn. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "LearningAgents")
-	TSubclassOf<AActor> EntityClass;
-
-	/** Specify the spawner data class. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "LearningAgents")
-	TSubclassOf<UObject> SpawnerDataClass;
+	TSubclassOf<UObject> EntityClass;
 
 	/** Specify the Z offset to apply to spawn locations. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "LearningAgents")
@@ -74,15 +71,15 @@ public:
 
 	/** Spawns pooled entities at random locations. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	TScriptInterface<ILearningAgentsEntityInterface> SpawnEntitiesAtRandomLocations(TSubclassOf<AActor> EntityClass, float EntitySpawnZOffset, int32 SpawnCount);
+	TScriptInterface<ILearningAgentsEntityInterface> SpawnEntitiesAtRandomLocations(TSubclassOf<UObject> EntityClass, float EntitySpawnZOffset, int32 SpawnCount);
 
 	/** Spawns a single pooled entity with a specified transform projected in the gym. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	TScriptInterface<ILearningAgentsEntityInterface> SpawnEntityAtProjectedLocation(TSubclassOf<AActor> EntityClass, float EntitySpawnZOffset, const FTransform& Transform);
+	TScriptInterface<ILearningAgentsEntityInterface> SpawnEntityAtProjectedLocation(TSubclassOf<UObject> EntityClass, float EntitySpawnZOffset, const FTransform& Transform);
 
 	/** Spawns multiple pooled entities. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	TArray<TScriptInterface<ILearningAgentsEntityInterface>> SpawnEntities(TSubclassOf<AActor> EntityClass, float EntitySpawnZOffset, int32 SpawnCount, const FTransform& Transform);
+	TArray<TScriptInterface<ILearningAgentsEntityInterface>> SpawnEntities(TSubclassOf<UObject> EntityClass, float EntitySpawnZOffset, int32 SpawnCount, const FTransform& Transform);
 
 protected:
 	virtual void BeginPlay() override;
