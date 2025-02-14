@@ -21,6 +21,7 @@
 #include "DataflowObject.generated.h"
 
 class FArchive;
+struct FDataflowNode;
 class UDataflow;
 class UObject;
 class UDataflowEdNode;
@@ -48,6 +49,9 @@ struct FDataflowAssetDelegates
 	/** Called when sub-graphs are edited ( add, remove ) */
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnSubGraphsChanged, const UDataflow*, const FGuid&, UE::Dataflow::ESubGraphChangedReason);
 	static DATAFLOWENGINE_API FOnSubGraphsChanged OnSubGraphsChanged;
+
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnNodeInvalidated, UDataflow&, FDataflowNode&);
+	static DATAFLOWENGINE_API FOnNodeInvalidated OnNodeInvalidated;
 };
 
 /**

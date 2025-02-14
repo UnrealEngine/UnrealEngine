@@ -16,6 +16,7 @@
 
 FDataflowAssetDelegates::FOnVariablesChanged FDataflowAssetDelegates::OnVariablesChanged;
 FDataflowAssetDelegates::FOnSubGraphsChanged FDataflowAssetDelegates::OnSubGraphsChanged;
+FDataflowAssetDelegates::FOnNodeInvalidated FDataflowAssetDelegates::OnNodeInvalidated;
 
 namespace UE::Dataflow::CVars
 {
@@ -183,6 +184,7 @@ void UDataflow::PostLoad()
 			if (UDataflowEdNode* DataflowEdNode = Cast<UDataflowEdNode>(&EdNode))
 			{
 				DataflowEdNode->SetDataflowGraph(Dataflow);
+				DataflowEdNode->SetDataflowNodeGuid(DataflowEdNode->DataflowNodeGuid);
 				DataflowEdNode->UpdatePinsFromDataflowNode();
 			}
 
