@@ -17,6 +17,7 @@ class MESHMODELINGTOOLS_API UBasePlaneBrushOpProps : public UMeshSculptBrushOpPr
 	GENERATED_BODY()
 public:
 	virtual EPlaneBrushSideMode GetWhichSide() { return EPlaneBrushSideMode::BothSides; }
+	virtual bool SupportsStrengthPressure() override { return true; }
 };
 
 UCLASS()

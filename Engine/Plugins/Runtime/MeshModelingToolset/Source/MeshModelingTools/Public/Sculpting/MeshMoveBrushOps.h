@@ -33,6 +33,7 @@ public:
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
 	virtual float GetFalloff() override { return Falloff; }
 	virtual float GetDepth() override { return Depth; }
+	virtual bool SupportsStrengthPressure() override { return true; }
 
 	/** Axis filters restrict mesh movement to World X/Y/Z axes */
 	UPROPERTY(EditAnywhere, Category = MoveBrush)

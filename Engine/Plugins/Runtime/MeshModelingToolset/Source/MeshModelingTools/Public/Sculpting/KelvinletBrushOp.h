@@ -204,6 +204,7 @@ public:
 
 	virtual float GetStrength() override { return Strength; }
 	virtual float GetFalloff() override { return Falloff; }
+	virtual bool SupportsStrengthPressure() override { return true; }
 };
 
 class FScaleKelvinletBrushOp : public  FBaseKelvinletBrushOp
@@ -217,7 +218,7 @@ public:
 
 		float Strength = GetPropertySetAs<UScaleKelvinletBrushOpProps>()->GetStrength();
 
-		float Speed = Strength * 0.025 * FMath::Sqrt(Stamp.Radius) * Stamp.Direction;
+		float Speed = Strength * 0.25 * FMath::Sqrt(Stamp.Radius) * Stamp.Direction;
 		FScaleKelvinlet ScaleKelvinlet(Speed, 0.35 * Size, Mu, Nu);
 
 		ApplyKelvinlet(ScaleKelvinlet, Stamp.LocalFrame, Vertices, NewPositionsOut);
@@ -410,6 +411,7 @@ public:
 
 	virtual float GetStrength() override { return Strength; }
 	virtual float GetFalloff() override { return Falloff; }
+	virtual bool SupportsStrengthPressure() override { return true; }
 };
 
 class FTwistKelvinletBrushOp : public FBaseKelvinletBrushOp
@@ -423,7 +425,7 @@ public:
 
 		float Strength = GetPropertySetAs<UTwistKelvinletBrushOpProps>()->GetStrength();
 
-		float Speed = Strength * Stamp.Direction;
+		float Speed = Strength * Stamp.Direction * 10;
 		
 		// In the local frame, twist axis is in "z" direction 
 		FVector3d LocalTwistAxis = FVector3d(0., 0., Speed);

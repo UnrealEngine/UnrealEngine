@@ -24,6 +24,13 @@
 #include "BakeMultiMeshAttributeMapsTool.h"
 #include "BakeMeshAttributeVertexTool.h"
 #include "BakeTransformTool.h"
+#include "Sculpting/KelvinletBrushOp.h"
+#include "Sculpting/MeshInflateBrushOps.h"
+#include "Sculpting/MeshMoveBrushOps.h"
+#include "Sculpting/MeshPinchBrushOps.h"
+#include "Sculpting/MeshPlaneBrushOps.h"
+#include "Sculpting/MeshSculptBrushOps.h"
+#include "Sculpting/MeshSmoothingBrushOps.h"
 
 
 #define LOCTEXT_NAMESPACE "FModelingToolsEditorModeModule"
@@ -89,6 +96,44 @@ void FModelingToolsEditorModeModule::OnPostEngineInit()
 	ClassesToUnregisterOnShutdown.Add(UVertexBrushSculptProperties::StaticClass()->GetFName());
 	PropertyModule.RegisterCustomClassLayout("VertexBrushAlphaProperties", FOnGetDetailCustomizationInstance::CreateStatic(&FVertexBrushAlphaPropertiesDetails::MakeInstance));
 	ClassesToUnregisterOnShutdown.Add(UVertexBrushAlphaProperties::StaticClass()->GetFName());
+	// Sculpt - BrushOpProps
+	PropertyModule.RegisterCustomClassLayout("PinchBrushOpProps", FOnGetDetailCustomizationInstance::CreateStatic(&FMeshSculptBrushOpPropertiesDetails<UPinchBrushOpProps>::MakeInstance));
+	ClassesToUnregisterOnShutdown.Add(UPinchBrushOpProps::StaticClass()->GetFName());
+	PropertyModule.RegisterCustomClassLayout("InflateBrushOpProps", FOnGetDetailCustomizationInstance::CreateStatic(&FMeshSculptBrushOpPropertiesDetails<UInflateBrushOpProps>::MakeInstance));
+	ClassesToUnregisterOnShutdown.Add(UInflateBrushOpProps::StaticClass()->GetFName());
+	PropertyModule.RegisterCustomClassLayout("SmoothBrushOpProps", FOnGetDetailCustomizationInstance::CreateStatic(&FMeshSculptBrushOpPropertiesDetails<USmoothBrushOpProps>::MakeInstance));
+	ClassesToUnregisterOnShutdown.Add(USmoothBrushOpProps::StaticClass()->GetFName());
+	PropertyModule.RegisterCustomClassLayout("SmoothFillBrushOpProps", FOnGetDetailCustomizationInstance::CreateStatic(&FMeshSculptBrushOpPropertiesDetails<USmoothFillBrushOpProps>::MakeInstance));
+	ClassesToUnregisterOnShutdown.Add(USmoothFillBrushOpProps::StaticClass()->GetFName());
+	PropertyModule.RegisterCustomClassLayout("FlattenBrushOpProps", FOnGetDetailCustomizationInstance::CreateStatic(&FMeshSculptBrushOpPropertiesDetails<UFlattenBrushOpProps>::MakeInstance));
+	ClassesToUnregisterOnShutdown.Add(UFlattenBrushOpProps::StaticClass()->GetFName());
+	PropertyModule.RegisterCustomClassLayout("EraseBrushOpProps", FOnGetDetailCustomizationInstance::CreateStatic(&FMeshSculptBrushOpPropertiesDetails<UEraseBrushOpProps>::MakeInstance));
+	ClassesToUnregisterOnShutdown.Add(UEraseBrushOpProps::StaticClass()->GetFName());
+	PropertyModule.RegisterCustomClassLayout("StandardSculptBrushOpProps", FOnGetDetailCustomizationInstance::CreateStatic(&FMeshSculptBrushOpPropertiesDetails<UStandardSculptBrushOpProps>::MakeInstance));
+	ClassesToUnregisterOnShutdown.Add(UStandardSculptBrushOpProps::StaticClass()->GetFName());
+	PropertyModule.RegisterCustomClassLayout("ViewAlignedSculptBrushOpProps", FOnGetDetailCustomizationInstance::CreateStatic(&FMeshSculptBrushOpPropertiesDetails<UViewAlignedSculptBrushOpProps>::MakeInstance));
+	ClassesToUnregisterOnShutdown.Add(UViewAlignedSculptBrushOpProps::StaticClass()->GetFName());
+	PropertyModule.RegisterCustomClassLayout("SculptMaxBrushOpProps", FOnGetDetailCustomizationInstance::CreateStatic(&FMeshSculptBrushOpPropertiesDetails<USculptMaxBrushOpProps>::MakeInstance));
+	ClassesToUnregisterOnShutdown.Add(USculptMaxBrushOpProps::StaticClass()->GetFName());
+	PropertyModule.RegisterCustomClassLayout("FixedPlaneBrushOpProps", FOnGetDetailCustomizationInstance::CreateStatic(&FMeshSculptBrushOpPropertiesDetails<UFixedPlaneBrushOpProps>::MakeInstance));
+	ClassesToUnregisterOnShutdown.Add(UFixedPlaneBrushOpProps::StaticClass()->GetFName());
+	PropertyModule.RegisterCustomClassLayout("ViewAlignedPlaneBrushOpProps", FOnGetDetailCustomizationInstance::CreateStatic(&FMeshSculptBrushOpPropertiesDetails<UViewAlignedPlaneBrushOpProps>::MakeInstance));
+	ClassesToUnregisterOnShutdown.Add(UViewAlignedPlaneBrushOpProps::StaticClass()->GetFName());
+	PropertyModule.RegisterCustomClassLayout("PlaneBrushOpProps", FOnGetDetailCustomizationInstance::CreateStatic(&FMeshSculptBrushOpPropertiesDetails<UPlaneBrushOpProps>::MakeInstance));
+	ClassesToUnregisterOnShutdown.Add(UPlaneBrushOpProps::StaticClass()->GetFName());
+	PropertyModule.RegisterCustomClassLayout("MoveBrushOpProps", FOnGetDetailCustomizationInstance::CreateStatic(&FMeshSculptBrushOpPropertiesDetails<UMoveBrushOpProps>::MakeInstance));
+	ClassesToUnregisterOnShutdown.Add(UMoveBrushOpProps::StaticClass()->GetFName());
+	PropertyModule.RegisterCustomClassLayout("SecondarySmoothBrushOpProps", FOnGetDetailCustomizationInstance::CreateStatic(&FMeshSculptBrushOpPropertiesDetails<USecondarySmoothBrushOpProps>::MakeInstance));
+	ClassesToUnregisterOnShutdown.Add(USecondarySmoothBrushOpProps::StaticClass()->GetFName());
+	PropertyModule.RegisterCustomClassLayout("ScaleKelvinletBrushOpProps", FOnGetDetailCustomizationInstance::CreateStatic(&FMeshSculptBrushOpPropertiesDetails<UScaleKelvinletBrushOpProps>::MakeInstance));
+	ClassesToUnregisterOnShutdown.Add(UScaleKelvinletBrushOpProps::StaticClass()->GetFName());
+	PropertyModule.RegisterCustomClassLayout("PullKelvinletBrushOpProps", FOnGetDetailCustomizationInstance::CreateStatic(&FMeshSculptBrushOpPropertiesDetails<UPullKelvinletBrushOpProps>::MakeInstance));
+	ClassesToUnregisterOnShutdown.Add(UPullKelvinletBrushOpProps::StaticClass()->GetFName());
+	PropertyModule.RegisterCustomClassLayout("SharpPullKelvinletBrushOpProps", FOnGetDetailCustomizationInstance::CreateStatic(&FMeshSculptBrushOpPropertiesDetails<USharpPullKelvinletBrushOpProps>::MakeInstance));
+	ClassesToUnregisterOnShutdown.Add(USharpPullKelvinletBrushOpProps::StaticClass()->GetFName());
+	PropertyModule.RegisterCustomClassLayout("TwistKelvinletBrushOpProps", FOnGetDetailCustomizationInstance::CreateStatic(&FMeshSculptBrushOpPropertiesDetails<UTwistKelvinletBrushOpProps>::MakeInstance));
+	ClassesToUnregisterOnShutdown.Add(UTwistKelvinletBrushOpProps::StaticClass()->GetFName());
+
 	/// Bake
 	PropertyModule.RegisterCustomClassLayout("BakeMeshAttributeMapsToolProperties", FOnGetDetailCustomizationInstance::CreateStatic(&FBakeMeshAttributeMapsToolDetails::MakeInstance));
 	ClassesToUnregisterOnShutdown.Add(UBakeMeshAttributeMapsToolProperties::StaticClass()->GetFName());

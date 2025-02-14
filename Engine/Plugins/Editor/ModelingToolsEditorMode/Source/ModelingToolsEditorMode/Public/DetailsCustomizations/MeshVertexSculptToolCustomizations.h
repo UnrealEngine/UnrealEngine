@@ -4,6 +4,7 @@
 
 #include "IDetailCustomization.h"
 #include "UObject/WeakObjectPtr.h"
+#include "DetailLayoutBuilder.h"
 
 class FReply;
 class SButton;
@@ -76,4 +77,21 @@ protected:
 	TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
 	TSharedPtr<SToolInputAssetComboPanel> AlphaAssetPicker;
 	FDelegateHandle AlphaTextureUpdateHandle;
+};
+
+// customization for UMeshSculptBrushOpProps
+// - creates custom brush strength w/ pressure sensitivity toggle, when applicable
+template<typename BrushClass>
+class FMeshSculptBrushOpPropertiesDetails : public IDetailCustomization
+{
+public:
+	static TSharedRef<IDetailCustomization> MakeInstance();
+	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
+private:
+	// helper to build strength widget, with pressure sensitivity toggle when applicable
+	static void BuildStrengthPressureWidget(
+		IDetailLayoutBuilder& DetailBuilder,
+		const TSharedPtr<IPropertyHandle>& StrengthHandle,
+		TSharedPtr<IPropertyHandle> EnablePressureSensitivityHandle
+	);
 };

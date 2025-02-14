@@ -497,7 +497,7 @@ void UMeshVertexSculptTool::OnBeginStroke(const FRay& WorldRay)
 	LastStamp.Falloff = GetCurrentBrushFalloff();
 	LastStamp.Direction = GetInInvertStroke() ? -1.0 : 1.0;
 	LastStamp.Depth = GetCurrentBrushDepth();
-	LastStamp.Power = GetActivePressure() * GetCurrentBrushStrength();
+	LastStamp.Power = GetActiveBrushStrength();
 	LastStamp.TimeStamp = FDateTime::Now();
 
 	PreviousRayDirection = FVector3d::ZeroVector;
@@ -917,7 +917,7 @@ bool UMeshVertexSculptTool::UpdateStampPosition(const FRay& WorldRay)
 	CurrentStamp.WorldFrame = GetBrushFrameWorld();
 	CurrentStamp.Radius = GetActiveBrushRadius();
 	CurrentStamp.LocalFrame = GetBrushFrameLocal();
-	CurrentStamp.Power = GetActivePressure() * GetCurrentBrushStrength();
+	CurrentStamp.Power = GetActiveBrushStrength();
 
 	if (bHaveBrushAlpha && (AlphaProperties->RotationAngle != 0 || AlphaProperties->bRandomize))
 	{

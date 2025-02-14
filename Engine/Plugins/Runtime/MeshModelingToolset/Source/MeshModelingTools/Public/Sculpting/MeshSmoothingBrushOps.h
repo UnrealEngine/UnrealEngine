@@ -16,6 +16,7 @@ class MESHMODELINGTOOLS_API UBaseSmoothBrushOpProps : public UMeshSculptBrushOpP
 	GENERATED_BODY()
 public:
 	virtual bool GetPreserveUVFlow() { return false; }
+	virtual bool SupportsStrengthPressure() override { return true; }
 };
 
 
@@ -206,6 +207,7 @@ public:
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
 	virtual float GetFalloff() override { return Falloff; }
 	virtual float GetDepth() override { return Depth; }
+	virtual bool SupportsStrengthPressure() override { return true; }
 };
 
 
@@ -277,6 +279,7 @@ public:
 	virtual float GetStrength() override { return Strength; }
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
 	virtual float GetFalloff() override { return Falloff; }
+	virtual bool SupportsStrengthPressure() override { return true; }
 };
 
 

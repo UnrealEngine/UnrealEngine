@@ -93,6 +93,16 @@ public:
 	// support for this is optional, used by UI level to edit brush props via hotkeys/etc
 	virtual void SetStrength(float NewStrength) { }
 	virtual void SetFalloff(float NewFalloff) { }
+
+	// is Pressure Sensitivity for Brush Strength currently toggled on?
+	virtual bool GetStrengthPressureEnabled() { return  SupportsStrengthPressure() && bIsStrengthPressureEnabled; }
+
+	// is Pressure Sensitivity for Brush Strength supported?
+	virtual bool SupportsStrengthPressure() { return false; }
+
+	/** Should pressure affect brush strength? */
+	UPROPERTY(EditAnywhere, Category = BrushOp)
+	bool bIsStrengthPressureEnabled = true;
 };
 
 

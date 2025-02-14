@@ -668,6 +668,15 @@ bool UMeshSculptToolBase::GetBrushSizePressureSensitivityEnabled() const
 	return false;
 }
 
+bool UMeshSculptToolBase::GetBrushStrengthPressureEnabled()
+{
+	TUniquePtr<FMeshSculptBrushOp>& BrushOp = GetActiveBrushOp();
+	if (BrushOp->PropertySet.IsValid())
+	{
+		return BrushOp->PropertySet->GetStrengthPressureEnabled();
+	}
+	return false;
+}
 
 void UMeshSculptToolBase::UpdateBrushFrameWorld(const FVector3d& NewPosition, const FVector3d& NewNormal)
 {
@@ -1003,6 +1012,21 @@ double UMeshSculptToolBase::GetActiveBrushRadius()
 	return CurrentBrushRadius;
 }
 
+double UMeshSculptToolBase::GetActiveBrushStrength()
+{
+	TUniquePtr<FMeshSculptBrushOp>& BrushOp = GetActiveBrushOp();
+	if (BrushOp->PropertySet.IsValid())
+	{
+		double Strength = GetCurrentBrushStrength();
+		if (GetBrushStrengthPressureEnabled())
+		{
+			Strength *= GetActivePressure();
+		}
+
+		return FMathd::Clamp(Strength, 0.0, 1.0);
+	}
+	return 1.0;
+}
 
 
 double UMeshSculptToolBase::GetCurrentBrushStrength()

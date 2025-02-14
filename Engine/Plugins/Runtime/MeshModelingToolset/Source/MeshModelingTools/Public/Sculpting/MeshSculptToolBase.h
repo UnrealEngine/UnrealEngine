@@ -294,6 +294,9 @@ protected:
 	/** Returns true if BrushSize Pressure Sensitivity is both supported by the tool and currently enabled. */
 	bool GetBrushSizePressureSensitivityEnabled() const;
 
+	/** Returns true if Pressure Sensitivity for Brush Strength is both supported by the tool and currently enabled. */
+	bool GetBrushStrengthPressureEnabled();
+
 	/**
 	 * Subclass must implement this and return relevant rendering component
 	 */
@@ -407,6 +410,8 @@ protected:
 	double ActivePressure = 1.0;
 	virtual double GetActivePressure() const { return ActivePressure; }
 
+	// returns brush strength, factoring in pressure sensitivity if applicable
+	virtual double GetActiveBrushStrength();
 	virtual double GetCurrentBrushStrength();
 	virtual double GetCurrentBrushDepth();
 
