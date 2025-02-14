@@ -472,7 +472,21 @@ namespace RigVMTypeUtils
 		InOutCPPType = PostProcessCPPType(InOutCPPType, InOutCPPTypeObject, InResolvalInfo);
 
 		// Type object might have changed through a redirect
-		InOutCPPTypeObject = ObjectFromCPPType(InOutCPPType);
+		bool bFindObjectAgain = true;
+
+		// If its a user defined enum, do not attempt to find the object from the cpp type
+		if (const UEnum* Enum = Cast<UEnum>(InOutCPPTypeObject))
+		{
+			if (Enum->CppType.IsEmpty())
+			{
+				bFindObjectAgain = false;
+			}
+		}
+
+		if (bFindObjectAgain)
+		{
+			InOutCPPTypeObject = ObjectFromCPPType(InOutCPPType);
+		}
 		
 		return !InOutCPPType.Equals(OldCPPType) || InOutCPPTypeObject != OldCPPTypeObject;
 	}
