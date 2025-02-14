@@ -237,7 +237,7 @@ bool URigVMSchema::ShouldUnfoldStruct(URigVMController* InController, const UStr
 	{
 		return false;
 	}
-	if(InStruct->IsChildOf(FRigVMExecuteContext::StaticStruct()))
+	if(InStruct->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()))
 	{
 		return false;
 	}

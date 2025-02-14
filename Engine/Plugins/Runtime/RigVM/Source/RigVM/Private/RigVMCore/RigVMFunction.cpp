@@ -146,38 +146,13 @@ const UScriptStruct* FRigVMFunction::GetExecuteContextStruct(bool bLockRegistry)
 	{
 		return Factory->GetExecuteContextStruct();
 	}
-	if(Struct)
+	if(Struct && Struct->IsChildOf(FRigVMStruct::StaticStruct()))
 	{
-#if WITH_EDITOR
-		FString ExecuteContextName;
-		if(Struct->GetStringMetaDataHierarchical(FRigVMStruct::ExecuteContextName, &ExecuteContextName))
-		{
-			const FRigVMTemplateArgumentType& Type = FRigVMRegistry_RWLock::Get().FindTypeFromCPPType(ExecuteContextName, bLockRegistry);
-			if(const UScriptStruct* ExecuteContextStruct = Cast<UScriptStruct>(Type.CPPTypeObject))
-			{
-				return ExecuteContextStruct;
-			}
-		}
-#endif
-
-		for (TFieldIterator<FProperty> It(Struct); It; ++It)
-		{
-			const FProperty* Property = *It;
-
-			if(const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
-			{
-				Property = ArrayProperty->Inner;
-			}
-			if(const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
-			{
-				if(StructProperty->Struct->IsChildOf(FRigVMExecuteContext::StaticStruct()))
-				{
-					return StructProperty->Struct;
-				}
-			}
-		}
+		FStructOnScope StructOnScope(Struct);
+		const FRigVMStruct* StructOnScopeMemory = reinterpret_cast<const FRigVMStruct*>(StructOnScope.GetStructMemory());
+		return StructOnScopeMemory->GetExecuteContextStruct();
+		
 	}
-
 	return FRigVMExecuteContext::StaticStruct();
 }
 

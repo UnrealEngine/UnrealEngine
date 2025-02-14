@@ -453,11 +453,12 @@ bool FRigVMStruct::CheckPinType(UScriptStruct* InStruct, const FName& PinName, c
 	{
 		if (Property->GetCPPType() != ExpectedType)
 		{
-			if(ExpectedType == FRigVMExecuteContext::StaticStruct()->GetStructCPPName())
+			if(ExpectedType == FRigVMExecuteContext::StaticStruct()->GetStructCPPName() ||
+				ExpectedType == FRigVMEmptyExecuteContext::StaticStruct()->GetStructCPPName())
 			{
 				if(const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 				{
-					if(StructProperty->Struct->IsChildOf(FRigVMExecuteContext::StaticStruct()))
+					if(StructProperty->Struct->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()))
 					{
 						return true;
 					}

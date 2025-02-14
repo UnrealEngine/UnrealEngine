@@ -385,7 +385,7 @@ void URigVMEdGraphUnitNodeSpawner::HookupMutableNode(URigVMNode* InModelNode, UR
 	{
 		if (Pin->GetScriptStruct())
 		{
-			if (Pin->GetScriptStruct()->IsChildOf(FRigVMExecuteContext::StaticStruct()))
+			if (Pin->GetScriptStruct()->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()))
 			{
 				if (Pin->GetDirection() == ERigVMPinDirection::IO || Pin->GetDirection() == ERigVMPinDirection::Input)
 				{
@@ -428,21 +428,18 @@ void URigVMEdGraphUnitNodeSpawner::HookupMutableNode(URigVMNode* InModelNode, UR
 
 				for (URigVMPin* Pin : OtherModelNode->GetPins())
 				{
-					if (Pin->GetScriptStruct())
+					if (Pin->IsExecuteContext())
 					{
-						if (Pin->GetScriptStruct()->IsChildOf(FRigVMExecuteContext::StaticStruct()))
+						if (Pin->GetDirection() == ERigVMPinDirection::IO || Pin->GetDirection() == ERigVMPinDirection::Output)
 						{
-							if (Pin->GetDirection() == ERigVMPinDirection::IO || Pin->GetDirection() == ERigVMPinDirection::Output)
+							if (Pin->GetLinkedTargetPins().Num() == 0)
 							{
-								if (Pin->GetLinkedTargetPins().Num() == 0)
+								float Distance = (OtherModelNode->GetPosition() - InModelNode->GetPosition()).Size();
+								if (Distance < ClosestDistance)
 								{
-									float Distance = (OtherModelNode->GetPosition() - InModelNode->GetPosition()).Size();
-									if (Distance < ClosestDistance)
-									{
-										ClosestOtherModelNodeExecutePin = Pin;
-										ClosestDistance = Distance;
-										break;
-									}
+									ClosestOtherModelNodeExecutePin = Pin;
+									ClosestDistance = Distance;
+									break;
 								}
 							}
 						}

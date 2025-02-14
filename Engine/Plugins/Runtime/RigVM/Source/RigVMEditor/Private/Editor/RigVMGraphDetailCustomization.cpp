@@ -171,7 +171,7 @@ public:
 		RigVMTypeUtils::CPPTypeFromPinType(InItem.Get()->GetPinType(false), CPPType, &CPPTypeObject);
 		if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(CPPTypeObject))
 		{
-			if (ScriptStruct->IsChildOf(FRigVMExecuteContext::StaticStruct()))
+			if (ScriptStruct->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()))
 			{
 				if (GraphPtr.IsValid())
 				{

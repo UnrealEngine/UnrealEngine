@@ -691,12 +691,9 @@ bool URigVMNode::IsMutable() const
 {
 	for (const URigVMPin* Pin : GetPins())
 	{
-		if(const UScriptStruct* ScriptStruct = Pin->GetScriptStruct())
+		if(Pin->IsExecuteContext())
 		{
-			if (ScriptStruct->IsChildOf(FRigVMExecuteContext::StaticStruct()))
-			{
-				return true;
-			}
+			return true;
 		}
 	}
 	return false;

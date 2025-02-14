@@ -55,7 +55,7 @@ bool FRigVMGraphFunctionArgument::IsExecuteContext() const
 	{
 		if(const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(CPPTypeObject.Get()))
 		{
-			if(ScriptStruct->IsChildOf(FRigVMExecuteContext::StaticStruct()))
+			if(ScriptStruct->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()))
 			{
 				return true;
 			}
@@ -217,7 +217,7 @@ bool FRigVMGraphFunctionHeader::IsMutable() const
 		{
 			if(UScriptStruct* Struct = Cast<UScriptStruct>(Arg.CPPTypeObject.Get()))
 			{
-				if(Struct->IsChildOf(FRigVMExecuteContext::StaticStruct()))
+				if(Struct->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()))
 				{
 					return true;
 				}

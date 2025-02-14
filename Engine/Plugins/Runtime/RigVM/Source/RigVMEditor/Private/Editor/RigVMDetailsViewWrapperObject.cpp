@@ -133,7 +133,7 @@ UClass* URigVMDetailsViewWrapperObject::GetClassForStruct(UScriptStruct* InStruc
 			bool bIsEditable = true;
 			if (FStructProperty* StructProperty = CastField<FStructProperty>(NewProperty))
 			{
-				if (StructProperty->Struct->IsChildOf(FRigVMExecuteContext::StaticStruct()))
+				if (StructProperty->Struct->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()))
 				{
 					bIsEditable = false;
 				}

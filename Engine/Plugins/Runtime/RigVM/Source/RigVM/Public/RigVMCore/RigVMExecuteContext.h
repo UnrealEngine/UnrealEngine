@@ -250,15 +250,25 @@ struct FRigVMExecuteContextFixLayout
 	virtual ~FRigVMExecuteContextFixLayout() = default;
 };
 
+// This structure is used for semantically describing a pin
+// on a RigVMStruct - but without any content. So rather than
+// adding an actual FRigVMExecuteContext this can be added as
+// the type for a pin and it won't use any memory. 
+USTRUCT(BlueprintType)
+struct RIGVM_API FRigVMEmptyExecuteContext
+#if CPP
+	: public FRigVMExecuteContextFixLayout
+#endif
+{
+	GENERATED_BODY()
+};
+
 /**
  * The execute context is used for mutable nodes to
  * indicate execution order.
  */
 USTRUCT(BlueprintType, meta=(DisplayName="Execute Context"))
-struct FRigVMExecuteContext 
-#if CPP
-	: public FRigVMExecuteContextFixLayout
-#endif
+struct FRigVMExecuteContext : public FRigVMEmptyExecuteContext
 {
 	GENERATED_BODY()
 

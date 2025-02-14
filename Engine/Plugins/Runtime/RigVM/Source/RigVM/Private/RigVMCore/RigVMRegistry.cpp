@@ -385,7 +385,7 @@ void FRigVMRegistry_NoLock::RefreshEngineTypes_NoLock()
 		UScriptStruct* ScriptStruct = *ScriptStructIt;
 		
 		// if this is a C++ type - skip it
-		if(ScriptStruct->IsA<UUserDefinedStruct>() || ScriptStruct->IsChildOf(FRigVMExecuteContext::StaticStruct()))
+		if(ScriptStruct->IsA<UUserDefinedStruct>() || ScriptStruct->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()))
 		{
 			// this check for example makes sure we don't add structs defined in verse
 			if(IsAllowedType_NoLock(ScriptStruct))
@@ -615,7 +615,7 @@ TRigVMTypeIndex FRigVMRegistry_NoLock::FindOrAddType_NoLock(const FRigVMTemplate
 		bool bIsExecute = false;
 		if(const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(CPPTypeObject))
 		{
-			bIsExecute = ScriptStruct->IsChildOf(FRigVMExecuteContext::StaticStruct());
+			bIsExecute = ScriptStruct->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct());
 		}
 
 		TArray<TRigVMTypeIndex> Indices;
@@ -751,7 +751,7 @@ TRigVMTypeIndex FRigVMRegistry_NoLock::FindOrAddType_NoLock(const FRigVMTemplate
 			}
 			else if(const UStruct* Struct = Cast<UStruct>(CPPTypeObject))
 			{
-				if(Struct->IsChildOf(FRigVMExecuteContext::StaticStruct()))
+				if(Struct->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()))
 				{
 					if(ArrayDimension == 0)
 					{
