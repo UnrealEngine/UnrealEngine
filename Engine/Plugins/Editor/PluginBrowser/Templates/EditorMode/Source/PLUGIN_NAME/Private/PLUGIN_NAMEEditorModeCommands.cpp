@@ -10,7 +10,7 @@ FPLUGIN_NAMEEditorModeCommands::FPLUGIN_NAMEEditorModeCommands()
 	: TCommands<FPLUGIN_NAMEEditorModeCommands>("PLUGIN_NAMEEditorMode",
 		NSLOCTEXT("PLUGIN_NAMEEditorMode", "PLUGIN_NAMEEditorModeCommands", "PLUGIN_NAME Editor Mode"),
 		NAME_None,
-		FEditorStyle::GetStyleSetName())
+		FAppStyle::GetAppStyleSetName())
 {
 }
 

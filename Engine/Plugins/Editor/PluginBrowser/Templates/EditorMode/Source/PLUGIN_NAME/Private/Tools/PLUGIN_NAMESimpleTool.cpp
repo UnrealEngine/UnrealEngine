@@ -5,6 +5,8 @@
 #include "ToolBuilderUtil.h"
 #include "CollisionQueryParams.h"
 #include "Engine/World.h"
+#include "Engine/HitResult.h"
+#include "Misc/MessageDialog.h"
 
 // localization namespace
 #define LOCTEXT_NAMESPACE "PLUGIN_NAMESimpleTool"

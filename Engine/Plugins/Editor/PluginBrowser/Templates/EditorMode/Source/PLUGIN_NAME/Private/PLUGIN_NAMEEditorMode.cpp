@@ -5,6 +5,7 @@
 #include "EdModeInteractiveToolsContext.h"
 #include "InteractiveToolManager.h"
 #include "PLUGIN_NAMEEditorModeCommands.h"
+#include "Modules/ModuleManager.h"
 
 
 //////////////////////////////////////////////////////////////////////////

@@ -8,6 +8,7 @@
 // for raycast into World
 #include "CollisionQueryParams.h"
 #include "Engine/World.h"
+#include "Engine/HitResult.h"
 
 #include "SceneManagement.h"
 
