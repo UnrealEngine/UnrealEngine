@@ -34,6 +34,7 @@ private:
 
 	TSharedRef<SDockTab> CreateStallLogTab(const FSpawnTabArgs& InArgs);
 	const FSlateBrush* GetStatusBarBadgeIcon() const;
+	const FSlateBrush* GetStatusBarBadgeNotificationIcon() const;
 
 	void RegisterStallDetectedDelegates();
 	void UnregisterStallDetectedDelegates();
