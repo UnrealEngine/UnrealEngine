@@ -35,10 +35,12 @@ public:
 
 	virtual FTimespan GetDuration() const override;
 	virtual FIntPoint GetDimensions() const override;
+	virtual FFrameRate GetFrameRate() const override;
 
 private:
 
 	TUniquePtr<IFileHandle> ReadHandle;
 	FIntPoint Dimensions;
+	FFrameRate FrameRate = FFrameRate(30'000, 1'000);
 	EMediaOrientation Orientation;
 };

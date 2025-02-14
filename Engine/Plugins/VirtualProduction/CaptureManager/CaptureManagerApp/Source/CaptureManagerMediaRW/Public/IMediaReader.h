@@ -34,6 +34,7 @@ public:
 
 	virtual FTimespan GetDuration() const = 0;
 	virtual FIntPoint GetDimensions() const = 0;
+	virtual FFrameRate GetFrameRate() const = 0;
 };
 
 class CAPTUREMANAGERMEDIARW_API ICalibrationReader

@@ -10,6 +10,8 @@
 #include "HAL/PlatformFileManager.h"
 #include "Misc/FileHelper.h"
 
+#include "Utils/ParseTakeUtils.h"
+
 #include <oodle2.h>
 
 #define LOCTEXT_NAMESPACE "MHADepthVideoReader"
@@ -154,6 +156,14 @@ TOptional<FText> FMHADepthVideoReader::Open(const FString& InFileName)
 			DepthDimensions->ToSharedRef()->TryGetNumberField(TEXT("Width"), Dimensions.X);
 			DepthDimensions->ToSharedRef()->TryGetNumberField(TEXT("Height"), Dimensions.Y);
 		}
+
+		float FloatFrameRate = 0.f;
+		MetadataJson->TryGetNumberField(TEXT("DepthFrameRate"), FloatFrameRate);
+
+		if (!FMath::IsNearlyZero(FloatFrameRate))
+		{
+			FrameRate = UE::CaptureManager::ParseFrameRate(FloatFrameRate);
+		}
 	}
 
 	// Return the seek pointer to the start
@@ -251,6 +261,11 @@ FTimespan FMHADepthVideoReader::GetDuration() const
 FIntPoint FMHADepthVideoReader::GetDimensions() const
 {
 	return Dimensions;
+}
+
+FFrameRate FMHADepthVideoReader::GetFrameRate() const
+{
+	return FrameRate;
 }
 
 #undef LOCTEXT_NAMESPACE

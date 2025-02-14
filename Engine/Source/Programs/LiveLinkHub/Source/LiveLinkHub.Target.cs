@@ -58,7 +58,8 @@ public class LiveLinkHubTarget : TargetRules
 
 			"LiveLinkOpenVR",
 
-			"CaptureManagerApp"
+			"CaptureManagerApp",
+			"CaptureManagerDevices"
 		});
 
 		if (bEnableMetaHumanLiveLinkPlugin)

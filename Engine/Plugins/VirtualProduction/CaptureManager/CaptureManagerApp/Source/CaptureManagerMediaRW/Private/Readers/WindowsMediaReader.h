@@ -77,6 +77,7 @@ public:
 
 	virtual FTimespan GetDuration() const override;
 	virtual FIntPoint GetDimensions() const override;
+	virtual FFrameRate GetFrameRate() const override;
 
 private:
 
@@ -84,6 +85,7 @@ private:
 
 	FTimespan Duration;
 	FIntPoint Dimensions;
+	FFrameRate FrameRate;
 	UE::CaptureManager::EMediaTexturePixelFormat PixelFormat;
 	GUID InputVideoSubType;
 };

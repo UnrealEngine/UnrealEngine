@@ -315,6 +315,28 @@ ULiveLinkHubCaptureDevice* ULiveLinkHubCaptureDeviceFactory::CreateNetworkDevice
 	return Device;
 }
 
+ULiveLinkHubCaptureDevice* ULiveLinkHubCaptureDeviceFactory::CreateDeviceByClass(FString InName, UClass* InDeviceClass, ULiveLinkDeviceSettings* InSettings)
+{
+	TSubclassOf<ULiveLinkDevice> DeviceClass = InDeviceClass;
+
+	ULiveLinkDeviceSubsystem* DeviceSubsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>();
+	check(DeviceSubsystem);
+
+	TObjectPtr<ULiveLinkDevice> NewDevice = NewObject<ULiveLinkDevice>(DeviceSubsystem, DeviceClass);
+
+	check(NewDevice->Implements<ULiveLinkDeviceCapability_Ingest>());
+
+	const FGuid DeviceGuid = DeviceSubsystem->AddDevice(NewDevice);
+
+	NewDevice->OnDeviceAdded(DeviceGuid, InSettings);
+
+	TObjectPtr<ULiveLinkHubCaptureDevice> Device = NewObject<ULiveLinkHubCaptureDevice>(this);
+	Device->Name = MoveTemp(InName);
+	Device->ImplPtr->BackgroundDevice = MoveTemp(NewDevice);
+
+	return Device;
+}
+
 ULiveLinkHubCaptureDevice::ULiveLinkHubCaptureDevice() :
 	ImplPtr(MakePimpl<FImpl>())
 {

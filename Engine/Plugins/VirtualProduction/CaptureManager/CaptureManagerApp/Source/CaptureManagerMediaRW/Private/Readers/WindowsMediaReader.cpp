@@ -251,6 +251,12 @@ TOptional<FText> FWindowsVideoReader::Open(const FString& InFileName)
 	Result = ::MFGetAttributeSize(VideoMediaType, MF_MT_FRAME_SIZE, &VideoWidth, &VideoHeight);
 	WINAR_CHECK_AND_RETURN_ERROR_MESSAGE(Result, LOCTEXT("OpenVideo_FailedToObtainDimensions", "Failed to obtain the video resolution"));
 
+	UINT32 FrameRateNumerator = 0;
+	UINT32 FrameRateDenominator = 0;
+
+	Result = ::MFGetAttributeRatio(VideoMediaType, MF_MT_FRAME_RATE, &FrameRateNumerator, &FrameRateDenominator);
+	WINAR_CHECK_AND_RETURN_ERROR_MESSAGE(Result, LOCTEXT("OpenVideo_FailedToObtainFrameRate", "Failed to obtain the video frame rate"));
+
 	Result = VideoMediaType->GetGUID(MF_MT_SUBTYPE, &InputVideoSubType);
 	WINAR_CHECK_AND_RETURN_ERROR_MESSAGE(Result, LOCTEXT("OpenVideo_FailedToObtainMediaSubtype", "Failed to obtain the video subtype"));
 
@@ -287,6 +293,7 @@ TOptional<FText> FWindowsVideoReader::Open(const FString& InFileName)
 	WINAR_CHECK_AND_RETURN_ERROR_MESSAGE(Result, LOCTEXT("OpenVideo_FailedToSetMediaType", "Failed to set the media type to the reader"));
 
 	Dimensions = FIntPoint(VideoWidth, VideoHeight);
+	FrameRate = FFrameRate(FrameRateNumerator, FrameRateDenominator);
 
 	return {};
 }
@@ -401,6 +408,11 @@ FTimespan FWindowsVideoReader::GetDuration() const
 FIntPoint FWindowsVideoReader::GetDimensions() const
 {
 	return Dimensions;
+}
+
+FFrameRate FWindowsVideoReader::GetFrameRate() const
+{
+	return FrameRate;
 }
 
 #undef LOCTEXT_NAMESPACE
