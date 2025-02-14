@@ -10,7 +10,6 @@ namespace UE::RemoteExecutor
 {
 TDelegate<void()> TickNetworkDelegate;
 TDelegate<TTuple<FRemoteWorkPriority, TFunction<void(void)>>(void)> FetchNextDeferredRPCDelegate;
-TDelegate<void()> WaitForServersToSyncDelegate;
 
 TMulticastDelegate<void(FRemoteTransactionId)> OnTransactionStartingDelegate;
 TMulticastDelegate<void(FRemoteTransactionId)> OnTransactionCompletedDelegate;
@@ -275,12 +274,6 @@ namespace UE::RemoteExecutor
 void RegisterRemoteSubsystem(FRemoteSubsystemBase* Subsystem)
 {
 	GRemoteExecutor.RegisterSubsystem(Subsystem);
-}
-
-void WaitForServersToSync()
-{
-	UE_LOG(LogRemoteExec, VeryVerbose, TEXT("-- WaitForServersToSync --"));
-	WaitForServersToSyncDelegate.ExecuteIfBound();
 }
 
 void AbortTransactionRequiresDependencies(FStringView Description)

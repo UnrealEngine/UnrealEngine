@@ -131,8 +131,6 @@ void InitRemoteObjects()
 	{
 		UE::RemoteExecutor::FetchNextDeferredRPCDelegate.BindStatic([]() { return TTuple<FRemoteWorkPriority, TFunction<void(void)>>(); });
 	}
-
-	FCoreDelegates::OnEndFrame.AddStatic(&UE::RemoteExecutor::WaitForServersToSync);
 }
 
 void RegisterRemoteObjectId(FRemoteObjectId ObjectId, FRemoteServerId ResidentServerId)

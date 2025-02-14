@@ -190,9 +190,6 @@ namespace UE::RemoteExecutor
 	/** Fetch the next deferred RPC request **/
 	extern COREUOBJECT_API TDelegate<TTuple<FRemoteWorkPriority, TFunction<void(void)>>(void)> FetchNextDeferredRPCDelegate;
 
-	/** Delegate that syncs all servers */
-	extern COREUOBJECT_API TDelegate<void()> WaitForServersToSyncDelegate;
-
 	/** Delegate executed when a ExecuteTransactional starts an AutoRTFM transaction */
 	extern COREUOBJECT_API TMulticastDelegate<void(FRemoteTransactionId)> OnTransactionStartingDelegate;
 
@@ -211,7 +208,9 @@ namespace UE::RemoteExecutor
 	COREUOBJECT_API void AbortTransactionAndAbandonWork(FStringView Description);
 	
 	/** Establishes a synchronization barrier across all servers */
-	COREUOBJECT_API void WaitForServersToSync();
-	
+	COREUOBJECT_API void GlobalServerSync(FName SyncName);
+	COREUOBJECT_API void GlobalServerSyncAndReturnBorrowedObjects(FName SyncName);
+	COREUOBJECT_API void GlobalServerSyncAndRecomputeObjectOwners(FName SyncName);
+
 	COREUOBJECT_API FRemoteWorkPriority CreateRootWorkPriority();
 }
