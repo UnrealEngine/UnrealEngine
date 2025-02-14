@@ -151,7 +151,7 @@ FVector FCharacterTrajectoryData::StepCharacterMovementGroundPrediction(float De
 	return OutVelocity;
 }
 
-void FMotionTrajectoryLibrary::InitTrajectorySamples(FPoseSearchQueryTrajectory& Trajectory,
+void FMotionTrajectoryLibrary::InitTrajectorySamples(FTransformTrajectory& Trajectory,
 	const FTrajectorySamplingData& SamplingData, const FVector& Position, const FQuat& Facing)
 {
 	// History + current sample + prediction
@@ -162,7 +162,7 @@ void FMotionTrajectoryLibrary::InitTrajectorySamples(FPoseSearchQueryTrajectory&
 	{
 		Trajectory.Samples[i].Position = Position;
 		Trajectory.Samples[i].Facing = Facing;
-		Trajectory.Samples[i].AccumulatedSeconds = SamplingData.SecondsPerHistorySample * (i - SamplingData.NumHistorySamples);
+		Trajectory.Samples[i].TimeInSeconds = SamplingData.SecondsPerHistorySample * (i - SamplingData.NumHistorySamples);
 	}
 
 	// Initialize current sample and prediction
@@ -170,11 +170,11 @@ void FMotionTrajectoryLibrary::InitTrajectorySamples(FPoseSearchQueryTrajectory&
 	{
 		Trajectory.Samples[i].Position = Position;
 		Trajectory.Samples[i].Facing = Facing;
-		Trajectory.Samples[i].AccumulatedSeconds = SamplingData.SecondsPerPredictionSample * (i - SamplingData.NumHistorySamples);
+		Trajectory.Samples[i].TimeInSeconds = SamplingData.SecondsPerPredictionSample * (i - SamplingData.NumHistorySamples);
 	}
 }
 
-void FMotionTrajectoryLibrary::UpdateHistory_TransformHistory(FPoseSearchQueryTrajectory& Trajectory, TArrayView<FVector> TranslationHistory,
+void FMotionTrajectoryLibrary::UpdateHistory_TransformHistory(FTransformTrajectory& Trajectory, TArrayView<FVector> TranslationHistory,
 	const FCharacterTrajectoryData& CharacterTrajectoryData, const FTrajectorySamplingData& SamplingData, float DeltaSeconds)
 {
 	check(SamplingData.NumHistorySamples <= Trajectory.Samples.Num());
@@ -183,16 +183,16 @@ void FMotionTrajectoryLibrary::UpdateHistory_TransformHistory(FPoseSearchQueryTr
 	FVector CurrentTranslation = CharacterTrajectoryData.Velocity * DeltaSeconds;
 
 	// Shift history Samples when it's time to record a new one.
-	if (SamplingData.NumHistorySamples > 0 && FMath::Abs(Trajectory.Samples[SamplingData.NumHistorySamples - 1].AccumulatedSeconds) >= SamplingData.SecondsPerHistorySample)
+	if (SamplingData.NumHistorySamples > 0 && FMath::Abs(Trajectory.Samples[SamplingData.NumHistorySamples - 1].TimeInSeconds) >= SamplingData.SecondsPerHistorySample)
 	{
 		for (int32 Index = 0; Index < SamplingData.NumHistorySamples - 1; ++Index)
 		{
-			Trajectory.Samples[Index].AccumulatedSeconds = Trajectory.Samples[Index + 1].AccumulatedSeconds;
+			Trajectory.Samples[Index].TimeInSeconds = Trajectory.Samples[Index + 1].TimeInSeconds;
 			TranslationHistory[Index] = TranslationHistory[Index + 1] + CurrentTranslation;
 			Trajectory.Samples[Index].Facing = Trajectory.Samples[Index + 1].Facing;
 		}
 
-		Trajectory.Samples[SamplingData.NumHistorySamples - 1].AccumulatedSeconds = 0.f;
+		Trajectory.Samples[SamplingData.NumHistorySamples - 1].TimeInSeconds = 0.f;
 		TranslationHistory[SamplingData.NumHistorySamples - 1] = CurrentTranslation;
 		Trajectory.Samples[SamplingData.NumHistorySamples - 1].Facing = CharacterTrajectoryData.Facing;
 	}
@@ -207,7 +207,7 @@ void FMotionTrajectoryLibrary::UpdateHistory_TransformHistory(FPoseSearchQueryTr
 	// Update trajectory samples by applying the tracked translations to the current world position.
 	for (int32 Index = 0; Index < SamplingData.NumHistorySamples; ++Index)
 	{
-		Trajectory.Samples[Index].AccumulatedSeconds -= DeltaSeconds;
+		Trajectory.Samples[Index].TimeInSeconds -= DeltaSeconds;
 		Trajectory.Samples[Index].Position = CharacterTrajectoryData.Position - TranslationHistory[Index];
 	}
 }
@@ -227,7 +227,7 @@ FVector FMotionTrajectoryLibrary::RemapVectorMagnitudeWithCurve(const FVector& V
 	return Vector;
 }
 
-void FMotionTrajectoryLibrary::UpdatePrediction_SimulateCharacterMovement(FPoseSearchQueryTrajectory& Trajectory,
+void FMotionTrajectoryLibrary::UpdatePrediction_SimulateCharacterMovement(FTransformTrajectory& Trajectory,
 	const FCharacterTrajectoryData& CharacterTrajectoryData, const FTrajectorySamplingData& SamplingData)
 {
 	FVector CurrentPositionWS = CharacterTrajectoryData.Position;
@@ -275,7 +275,7 @@ void FMotionTrajectoryLibrary::UpdatePrediction_SimulateCharacterMovement(FPoseS
 		{
 			Trajectory.Samples[Index].Position = CurrentPositionWS;
 			Trajectory.Samples[Index].Facing = CurrentFacingWS;
-			Trajectory.Samples[Index].AccumulatedSeconds = AccumulatedSeconds;
+			Trajectory.Samples[Index].TimeInSeconds = AccumulatedSeconds;
 
 			if (Index == LastIndex)
 			{

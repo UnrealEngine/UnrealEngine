@@ -7,6 +7,7 @@
 #include "Serialization/MemoryReader.h"
 #include "PoseSearch/Trace/PoseSearchTraceLogger.h"
 #include "TraceServices/Model/AnalysisSession.h"
+#include "PoseSearch/PoseSearchCustomVersion.h"
 
 namespace UE::PoseSearch
 {
@@ -19,14 +20,9 @@ FTraceAnalyzer::FTraceAnalyzer(TraceServices::IAnalysisSession& InSession, FTrac
 void FTraceAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 {
 	FInterfaceBuilder& Builder = Context.InterfaceBuilder;
-
-	ANSICHAR LoggerName[NAME_SIZE];
-	ANSICHAR MotionMatchingStateName[NAME_SIZE];
-
-	FTraceLogger::Name.GetPlainANSIString(LoggerName);
-	FTraceMotionMatchingStateMessage::Name.GetPlainANSIString(MotionMatchingStateName);
-
-	Builder.RouteEvent(RouteId_MotionMatchingState, LoggerName, MotionMatchingStateName);
+	
+	Builder.RouteEvent(RouteId_MotionMatchingState, "PoseSearch", "MotionMatchingState");
+	Builder.RouteEvent(RouteId_MotionMatchingState2, "PoseSearch", "MotionMatchingState2");
 }
 
 bool FTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
@@ -39,6 +35,24 @@ bool FTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 	{
 		FTraceMotionMatchingStateMessage Message;
 		FMemoryReaderView Archive(Context.EventData.GetArrayView<uint8>("Data"));
+
+		// Ensure we have not versions.
+		FCustomVersionContainer CustomVersionContainer;
+		Archive.SetCustomVersions(CustomVersionContainer);
+		
+		Archive << Message;
+		TraceProvider.AppendMotionMatchingState(Message, Context.EventTime.AsSeconds(Message.Cycle));
+	}
+	else if (RouteId == RouteId_MotionMatchingState2)
+	{
+		FTraceMotionMatchingStateMessage Message;
+		FMemoryReaderView Archive(Context.EventData.GetArrayView<uint8>("Data"));
+
+		// Ensure we have the version that matches this RouteId event.
+		FCustomVersionContainer CustomVersionContainer;
+		CustomVersionContainer.SetVersion(FPoseSearchCustomVersion::GUID, FPoseSearchCustomVersion::DeprecatedTrajectoryTypes, TEXT("Dev-PoseSearch-Version"));
+		Archive.SetCustomVersions(CustomVersionContainer);
+
 		Archive << Message;
 		TraceProvider.AppendMotionMatchingState(Message, Context.EventTime.AsSeconds(Message.Cycle));
 	}

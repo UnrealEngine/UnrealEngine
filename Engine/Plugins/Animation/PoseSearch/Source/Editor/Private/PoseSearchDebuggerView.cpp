@@ -14,6 +14,7 @@
 #include "PoseSearchDebuggerViewModel.h"
 #include "PoseSearchEditor.h"
 #include "PropertyEditorModule.h"
+#include "Animation/TrajectoryTypes.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Trace/PoseSearchTraceProvider.h"
 #include "Widgets/Input/SButton.h"
@@ -274,11 +275,11 @@ void SDebuggerView::Tick(const FGeometry& AllottedGeometry, const double InCurre
 		{
 			for (int32 RoleIndex = 0; RoleIndex < NumRoles; ++RoleIndex)
 			{
-				const FPoseSearchQueryTrajectory& Trajectory = State->PoseHistories[RoleIndex].Trajectory;
+				const FTransformTrajectory& Trajectory = State->PoseHistories[RoleIndex].Trajectory;
 				
 				if (bDrawTrajectory)
 				{
-					Trajectory.DebugDrawTrajectory(World);
+					UTransformTrajectoryBlueprintLibrary::DebugDrawTrajectory(Trajectory, World);
 				}
 
 				if (bDrawHistory)

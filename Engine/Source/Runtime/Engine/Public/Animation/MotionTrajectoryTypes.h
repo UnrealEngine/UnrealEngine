@@ -7,7 +7,7 @@
 #include "MotionTrajectoryTypes.generated.h"
 
 USTRUCT(BlueprintType, Category="Motion Trajectory")
-struct FTrajectorySample
+struct UE_DEPRECATED(5.6, "FTrajectorySample has been deprecated. Instead use FTransformTrajectorySample.") FTrajectorySample
 {
 	GENERATED_BODY()
 
@@ -24,6 +24,7 @@ struct FTrajectorySample
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Motion Trajectory")
 	FVector LinearVelocity = FVector::ZeroVector;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// Linear interpolation of all parameters of two trajectory samples
 	ENGINE_API FTrajectorySample Lerp(const FTrajectorySample& Sample, float Alpha) const;
 
@@ -32,7 +33,8 @@ struct FTrajectorySample
 		, const FTrajectorySample& Sample
 		, const FTrajectorySample& NextSample
 		, float Alpha) const;
-
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
 	// Concatenates DeltaTransform before the current transform is applied and shifts the accumulated time by 
 	// DeltaSeconds
 	ENGINE_API void PrependOffset(const FTransform DeltaTransform, float DeltaSeconds);
@@ -41,47 +43,4 @@ struct FTrajectorySample
 
 	// Determines if all sample properties are zeroed
 	ENGINE_API bool IsZeroSample() const;
-};
-
-// A container of ordered trajectory samples and associated sampling rate
-USTRUCT(BlueprintType, Category="Motion Trajectory")
-struct UE_DEPRECATED(5.3, "Use FPoseSearchQueryTrajectory instead") ENGINE_API FTrajectorySampleRange
-{
-	GENERATED_BODY()
-
-	// Linearly ordered container for past, present, and future trajectory samples
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Motion Trajectory")
-	TArray<FTrajectorySample> Samples;
-
-	// Removes history samples from trajectory (retains present and future)
-	void RemoveHistory();
-
-	// Rotates all samples in the trajectory
-	void Rotate(const FQuat& Rotation);
-
-	// Interpolates transform over time
-	void TransformOverTime(const FTransform& Transform, float StartTime, float DeltaTime);
-
-	// Rotates all samples in the trajectory
-	void TransformReferenceFrame(const FTransform& Transform);
-
-	// Determine if any trajectory samples are present
-	bool HasSamples() const;
-
-	// Determine if all trajectory samples are default values
-	bool HasOnlyZeroSamples() const;
-
-	FTrajectorySample GetSampleAtTime(float Time, bool bExtrapolate = true) const;
-
-	// Debug draw in-world trajectory samples and optional corresponding information
-	void DebugDrawTrajectory(bool bEnable
-		, const UWorld* World
-		, const FTransform& WorldTransform
-		, const FLinearColor PredictionColor = { 0.f, 1.f, 0.f }
-		, const FLinearColor HistoryColor = { 0.f, 0.f, 1.f }
-		, float TransformScale = 10.f
-		, float TransformThickness = 2.f
-		, float VelArrowScale = 0.025f
-		, float VelArrowSize = 40.f
-		, float VelArrowThickness = 2.f) const;
 };

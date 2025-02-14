@@ -4,7 +4,7 @@
 
 #include "Components/ActorComponent.h"
 #include "MotionTrajectoryLibrary.h"
-#include "PoseSearch/PoseSearchTrajectoryTypes.h"
+#include "Animation/TrajectoryTypes.h"
 #include "CharacterTrajectoryComponent.generated.h"
 
 // Component for generating trajectories usable by Motion Matching. This component generates trajectories from ACharacter.
@@ -31,7 +31,7 @@ protected:
 
 	// Trajectory stored in world space so it can be directly passed to Motion Matching.
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "Trajectory")
-	FPoseSearchQueryTrajectory Trajectory;
+	FTransformTrajectory Trajectory;
 
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "Trajectory Settings")
 	FTrajectorySamplingData SamplingData;

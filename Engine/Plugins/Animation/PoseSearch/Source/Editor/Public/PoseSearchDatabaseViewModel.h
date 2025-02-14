@@ -8,7 +8,7 @@
 #include "PoseSearch/PoseSearchAssetSampler.h"
 #include "PoseSearch/PoseSearchMirrorDataCache.h"
 #include "PoseSearch/PoseSearchRole.h"
-#include "PoseSearch/PoseSearchTrajectoryTypes.h"
+#include "Animation/TrajectoryTypes.h"
 #include "PoseSearchDatabasePreviewScene.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "UObject/GCObject.h"
@@ -59,7 +59,7 @@ namespace UE::PoseSearch
 		float QuantizedTime = 0.f;
 
 		FAnimationAssetSampler Sampler;
-		FPoseSearchQueryTrajectory Trajectory;
+		FTransformTrajectory Trajectory;
 		TArray<float> TrajectorySpeed;
 
 		FRole ActorRole = DefaultRole;

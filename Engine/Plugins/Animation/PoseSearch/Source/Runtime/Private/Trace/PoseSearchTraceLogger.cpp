@@ -8,18 +8,26 @@
 #include "Serialization/MemoryWriter.h"
 #include "Trace/Trace.inl"
 #include "TraceFilter.h"
+#include "PoseSearch/PoseSearchCustomVersion.h"
 
 UE_TRACE_CHANNEL_DEFINE(PoseSearchChannel);
 
+// No custom versions applied when loading.
 UE_TRACE_EVENT_BEGIN(PoseSearch, MotionMatchingState)
+	UE_TRACE_EVENT_FIELD(uint8[], Data)
+UE_TRACE_EVENT_END()
+
+// We apply the FPoseSearchCustomVersion::DeprecatedTrajectoryTypes version when loading.
+UE_TRACE_EVENT_BEGIN(PoseSearch, MotionMatchingState2)
 	UE_TRACE_EVENT_FIELD(uint8[], Data)
 UE_TRACE_EVENT_END()
 
 namespace UE::PoseSearch
 {
 
+// @todo: These should be deprecated. No need to expose them.
 const FName FTraceLogger::Name("PoseSearch");
-const FName FTraceMotionMatchingStateMessage::Name("MotionMatchingState");
+const FName FTraceMotionMatchingStateMessage::Name("MotionMatchingState2");
 
 FArchive& operator<<(FArchive& Ar, FTraceMessage& State)
 {
@@ -77,8 +85,14 @@ void FTraceMotionMatchingStateMessage::Output()
 #if OBJECT_TRACE_ENABLED
 	TArray<uint8> ArchiveData;
 	FMemoryWriter Archive(ArchiveData);
+
+	// Ensure we have the latest version.
+	FCustomVersionContainer CustomVersionContainer;
+	CustomVersionContainer.SetVersion(FPoseSearchCustomVersion::GUID, FPoseSearchCustomVersion::LatestVersion, TEXT("Dev-PoseSearch-Version"));
+	Archive.SetCustomVersions(CustomVersionContainer);
+	
 	Archive << *this;
-	UE_TRACE_LOG(PoseSearch, MotionMatchingState, PoseSearchChannel) << MotionMatchingState.Data(ArchiveData.GetData(), ArchiveData.Num());
+	UE_TRACE_LOG(PoseSearch, MotionMatchingState2, PoseSearchChannel) << MotionMatchingState2.Data(ArchiveData.GetData(), ArchiveData.Num());
 #endif
 }
 

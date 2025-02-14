@@ -9,7 +9,9 @@
 #include "Animation/SkeletonRemappingRegistry.h"
 #include "BonePose.h"
 #include "DrawDebugHelpers.h"
+#include "Animation/TrajectoryTypes.h"
 #include "Engine/SkeletalMesh.h"
+#include "PoseSearch/PoseSearchCustomVersion.h"
 #include "PoseSearch/PoseSearchResult.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchDefines.h"
@@ -638,7 +640,21 @@ FArchive& operator<<(FArchive& Ar, FArchivedPoseHistory& Entry)
 	Ar << Entry.BoneToTransformMap;
 	Ar << Entry.CollectedCurves;
 	Ar << Entry.Entries;
-	Ar << Entry.Trajectory;
+	
+	// Convert old FPoseSearchTrajectory to new FTransformTrajectory type at load time.
+	if (Ar.CustomVer(FPoseSearchCustomVersion::GUID) < FPoseSearchCustomVersion::DeprecatedTrajectoryTypes)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FPoseSearchQueryTrajectory OldTrajectoryType;
+		Ar << OldTrajectoryType;
+		Entry.Trajectory = OldTrajectoryType;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}	
+	else
+	{
+		Ar << Entry.Trajectory;
+	}
+	
 	return Ar;
 }
 
@@ -705,8 +721,8 @@ void FPoseHistory::Initialize_AnyThread(int32 InNumPoses, float InSamplingInterv
 
 	MaxNumPoses = InNumPoses;
 	SamplingInterval = InSamplingInterval;
-
-	Trajectory = FPoseSearchQueryTrajectory();
+	
+	Trajectory = FTransformTrajectory();
 	TrajectoryDataState = FPoseSearchTrajectoryData::FState();
 	TrajectorySpeedMultiplier = 1.f;
 
@@ -798,7 +814,7 @@ bool FPoseHistory::GetCurveValueAtTime(float Time, const FName& CurveName, float
 	return false;
 }
 
-const FPoseSearchQueryTrajectory& FPoseHistory::GetTrajectory() const
+const FTransformTrajectory& FPoseHistory::GetTrajectory() const
 {
 	UE_MT_SCOPED_READ_ACCESS(PoseDataThreadSafeCounter);
 	return Trajectory;
@@ -828,6 +844,13 @@ const TConstArrayView<FName> FPoseHistory::GetCollectedCurves() const
 	return MakeConstArrayView(PoseData.CollectedCurves);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void FPoseHistory::SetTrajectory(const FPoseSearchQueryTrajectory& InTrajectory, float InTrajectorySpeedMultiplier)
+{
+	SetTrajectory(FTransformTrajectory(InTrajectory), InTrajectorySpeedMultiplier);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
 int32 FPoseHistory::GetNumEntries() const
 {
 	UE_MT_SCOPED_READ_ACCESS(PoseDataThreadSafeCounter);
@@ -860,7 +883,7 @@ void FPoseHistory::GenerateTrajectory(const UObject* AnimContext, float DeltaTim
 	GenerateTrajectory(AnimContext, DeltaTime, FPoseSearchTrajectoryData(), FPoseSearchTrajectoryData::FSampling());
 }
 
-void FPoseHistory::SetTrajectory(const FPoseSearchQueryTrajectory& InTrajectory, float InTrajectorySpeedMultiplier)
+void FPoseHistory::SetTrajectory(const FTransformTrajectory& InTrajectory, float InTrajectorySpeedMultiplier)
 {
 	if (!InTrajectory.Samples.IsEmpty())
 	{
@@ -874,9 +897,9 @@ void FPoseHistory::SetTrajectory(const FPoseSearchQueryTrajectory& InTrajectory,
 		if (!FMath::IsNearlyEqual(TrajectorySpeedMultiplier, 1.f))
 		{
 			const float TrajectorySpeedMultiplierInv = FMath::IsNearlyZero(TrajectorySpeedMultiplier) ? 1.f : 1.f / TrajectorySpeedMultiplier;
-			for (FPoseSearchQueryTrajectorySample& Sample : Trajectory.Samples)
+			for (FTransformTrajectorySample& Sample : Trajectory.Samples)
 			{
-				Sample.AccumulatedSeconds *= TrajectorySpeedMultiplierInv;
+				Sample.TimeInSeconds *= TrajectorySpeedMultiplierInv;
 			}
 		}
 	}
@@ -1006,7 +1029,7 @@ void FPoseHistory::DebugDraw(FAnimInstanceProxy& AnimInstanceProxy, FColor Color
 		const float DebugThickness = GVarAnimPoseHistoryDebugDrawTrajectoryThickness;
 		const int MaxHistorySamples = GVarAnimPoseHistoryDebugDrawTrajectoryMaxNumOfHistorySamples;
 		const int MaxPredictionSamples = GVarAnimPoseHistoryDebugDrawTrajectoryMaxNumOfPredictionSamples;
-		Trajectory.DebugDrawTrajectory(AnimInstanceProxy, DebugThickness, 0, MaxHistorySamples, MaxPredictionSamples);
+		UTransformTrajectoryBlueprintLibrary::DebugDrawTrajectory(Trajectory, AnimInstanceProxy, DebugThickness, 0, MaxHistorySamples, MaxPredictionSamples);
 	}
 
 	if (Color.A > 0 && GVarAnimPoseHistoryDebugDrawPose)
@@ -1048,7 +1071,7 @@ void FMemStackPoseHistory::Init(const IPoseHistory* InPoseHistory)
 	PoseHistory = InPoseHistory;
 }
 
-void FMemStackPoseHistory::SetTrajectory(const FPoseSearchQueryTrajectory& InTrajectory, float InTrajectorySpeedMultiplier)
+void FMemStackPoseHistory::SetTrajectory(const FTransformTrajectory& InTrajectory, float InTrajectorySpeedMultiplier)
 {
 	check(PoseHistory);
 	// FMemStackPoseHistory should never change the trajectory!
@@ -1179,7 +1202,7 @@ void FMemStackPoseHistory::DebugDraw(FAnimInstanceProxy& AnimInstanceProxy, FCol
 
 	if (Color.A > 0 && !FutureEntries.IsEmpty() && GVarAnimPoseHistoryDebugDrawPose)
 	{
-		const FPoseSearchQueryTrajectory& Trajectory = GetTrajectory();
+		const FTransformTrajectory& Trajectory = GetTrajectory();
 		const bool bValidTrajectory = !Trajectory.Samples.IsEmpty();
 		TArray<FTransform, TInlineAllocator<128>> PrevGlobalTransforms;
 

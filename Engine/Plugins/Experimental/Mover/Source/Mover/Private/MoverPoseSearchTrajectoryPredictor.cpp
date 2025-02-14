@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MoverPoseSearchTrajectoryPredictor.h"
- #include "PoseSearch/PoseSearchTrajectoryTypes.h"
+ #include "Animation/TrajectoryTypes.h"
  #include "MoverComponent.h"
  #include "MoveLibrary/MovementUtils.h"
  
-void UMoverTrajectoryPredictor::Predict(FPoseSearchQueryTrajectory& InOutTrajectory,
+void UMoverTrajectoryPredictor::Predict(FTransformTrajectory& InOutTrajectory,
 	int32 NumPredictionSamples, float SecondsPerPredictionSample, int NumHistorySamples)
 {
 	if (!MoverComponent)
@@ -17,7 +17,7 @@ void UMoverTrajectoryPredictor::Predict(FPoseSearchQueryTrajectory& InOutTraject
 	Predict(*MoverComponent, InOutTrajectory, NumPredictionSamples, SecondsPerPredictionSample, NumHistorySamples);
 }
 
-void UMoverTrajectoryPredictor::Predict(UMoverComponent& MoverComponent, FPoseSearchQueryTrajectory& InOutTrajectory, int32 NumPredictionSamples, float SecondsPerPredictionSample, int32 NumHistorySamples)
+void UMoverTrajectoryPredictor::Predict(UMoverComponent& MoverComponent, FTransformTrajectory& InOutTrajectory, int32 NumPredictionSamples, float SecondsPerPredictionSample, int32 NumHistorySamples)
 {
 	FMoverPredictTrajectoryParams PredictParams;
 	PredictParams.NumPredictionSamples = NumPredictionSamples;
@@ -42,7 +42,7 @@ void UMoverTrajectoryPredictor::Predict(UMoverComponent& MoverComponent, FPoseSe
 
 			InOutTrajectory.Samples[PoseSampleIdx].Position = MoverPredictionSamples[PredictedSampleIdx].Transform.GetLocation();
 			InOutTrajectory.Samples[PoseSampleIdx].Facing = MoverPredictionSamples[PredictedSampleIdx].Transform.GetRotation();
-			InOutTrajectory.Samples[PoseSampleIdx].AccumulatedSeconds = AccumulatedSeconds;
+			InOutTrajectory.Samples[PoseSampleIdx].TimeInSeconds = AccumulatedSeconds;
 
 			AccumulatedSeconds += SecondsPerPredictionSample;
 		}

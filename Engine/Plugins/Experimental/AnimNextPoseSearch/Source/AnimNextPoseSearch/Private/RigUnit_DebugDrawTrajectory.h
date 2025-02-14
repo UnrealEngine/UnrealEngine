@@ -4,7 +4,7 @@
 
 #include "AnimNextExecuteContext.h"
 #include "Graph/RigUnit_AnimNextBase.h"
-#include "PoseSearch/PoseSearchTrajectoryTypes.h"
+#include "Animation/TrajectoryTypes.h"
 
 #include "RigUnit_DebugDrawTrajectory.generated.h"
 
@@ -17,7 +17,7 @@ struct FRigUnit_DebugDrawTrajectory: public FRigUnit_AnimNextBase
 	void Execute();
 
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input, Output))
-	FPoseSearchQueryTrajectory Trajectory;
+	FTransformTrajectory Trajectory;
 
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
 	float DebugThickness = 0.f;

@@ -5,7 +5,7 @@
 #include "UObject/Interface.h"
 #include "PoseSearchTrajectoryPredictor.generated.h"
 
-struct FPoseSearchQueryTrajectory;
+struct FTransformTrajectory;
 
 
 UINTERFACE(BlueprintType, NotBlueprintable, Experimental)
@@ -22,9 +22,9 @@ class IPoseSearchTrajectoryPredictorInterface : public IInterface
 	GENERATED_BODY()
 
 public:
-
+	
 	UFUNCTION(BlueprintCallable, Category = "Animation|PoseSearch|Experimental")
-	virtual void Predict(FPoseSearchQueryTrajectory& InOutTrajectory, int32 NumPredictionSamples, float SecondsPerPredictionSample, int32 NumHistorySamples) = 0;
+	virtual void Predict(FTransformTrajectory& InOutTrajectory, int32 NumPredictionSamples, float SecondsPerPredictionSample, int32 NumHistorySamples) = 0;
 
 	UFUNCTION(BlueprintCallable, Category="Animation|PoseSearch|Experimental")
 	virtual void GetGravity(FVector& OutGravityAccel) = 0;

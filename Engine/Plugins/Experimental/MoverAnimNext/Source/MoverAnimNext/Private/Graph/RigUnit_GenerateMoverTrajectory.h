@@ -4,7 +4,7 @@
 
 #include "AnimNextExecuteContext.h"
 #include "Graph/RigUnit_AnimNextBase.h"
-#include "PoseSearch/PoseSearchTrajectoryLibrary.h"
+#include "Animation/TrajectoryTypes.h"
 
 #include "RigUnit_GenerateMoverTrajectory.generated.h"
 
@@ -38,6 +38,5 @@ struct FRigUnit_GenerateMoverTrajectory : public FRigUnit_AnimNextBase
 	int32 NumPredictionSamples = 15;
 
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input, Output))
-	FPoseSearchQueryTrajectory InOutTrajectory;
-
+	FTransformTrajectory InOutTrajectory;
 };

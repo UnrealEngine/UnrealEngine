@@ -553,6 +553,9 @@ public:
 	// Check whether the specified property is bound via PropertyBindings
 	virtual bool HasBinding(FName InPropertyName) const;
 
+	// Update the property binding name
+	bool RedirectBinding(FName OldPropertyBindingName, FName NewPropertyBindingName);
+	
 	// Get the bindings for this node
 	const UAnimGraphNodeBinding* GetBinding() const { return Binding; }
 

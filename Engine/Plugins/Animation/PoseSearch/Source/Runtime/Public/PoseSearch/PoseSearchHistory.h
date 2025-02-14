@@ -9,6 +9,7 @@
 #include "PoseSearch/PoseHistoryProvider.h"
 #include "PoseSearch/PoseSearchDefines.h"
 #include "PoseSearch/PoseSearchTrajectoryLibrary.h"
+#include "Animation/TrajectoryTypes.h"
 #include "UObject/ObjectKey.h"
 
 struct FAnimInstanceProxy;
@@ -83,9 +84,14 @@ struct POSESEARCH_API IPoseHistory
 	virtual bool GetTransformAtTime(float Time, FTransform& OutBoneTransform, const USkeleton* BoneIndexSkeleton = nullptr, FBoneIndexType BoneIndexType = RootBoneIndexType, FBoneIndexType ReferenceBoneIndexType = ComponentSpaceIndexType, bool bExtrapolate = false) const = 0;
 	// @todo: consider consolidating into a (templated?) get X value at time once we add custom attributes to pose history.
 	virtual bool GetCurveValueAtTime(float Time, const FName& CurveName, float& OutCurveValue, bool bExtrapolate = false) const = 0;
-	virtual const FPoseSearchQueryTrajectory& GetTrajectory() const = 0;
+	
+	// @note for review: Here we are just changing the return type to force users to update immediately. Will cause project to not compile for users who override the pure virtual func getter, not sure how we can gracefully deprecate this.
+	// Another option is to just have a new function signature GetTransformTrajectory() and add a final tag to the GetTrajectory() to also force users to upgrade.
+	// Lastly, to me this seems like a struct not many licensees would inherent from tbh.
+	virtual const FTransformTrajectory& GetTrajectory() const = 0;
+	
 	// Experimental, this feature might be removed without warning, not for production use
-	virtual void SetTrajectory(const FPoseSearchQueryTrajectory& InTrajectory, float InTrajectorySpeedMultiplier = 1.f) = 0;
+	virtual void SetTrajectory(const FTransformTrajectory& InTrajectory, float InTrajectorySpeedMultiplier = 1.f) = 0;
 	// Experimental, this feature might be removed without warning, not for production use
 	virtual void GenerateTrajectory(const UObject* AnimContext, float DeltaTime) = 0;
 	// @todo: deprecate this API. TrajectorySpeedMultiplier should be a global query scaling value passed as input parameter of FSearchContext during config BuildQuery
@@ -111,9 +117,9 @@ struct POSESEARCH_API FArchivedPoseHistory : public IPoseHistory
 	// IPoseHistory interface
 	virtual bool GetTransformAtTime(float Time, FTransform& OutBoneTransform, const USkeleton* BoneIndexSkeleton = nullptr, FBoneIndexType BoneIndexType = RootBoneIndexType, FBoneIndexType ReferenceBoneIndexType = ComponentSpaceIndexType, bool bExtrapolate = false) const override;
 	virtual bool GetCurveValueAtTime(float Time, const FName& CurveName, float& outcurvevalue, bool bExtrapolate = false) const override;
-	virtual const FPoseSearchQueryTrajectory& GetTrajectory() const override { return Trajectory; }
+	virtual const FTransformTrajectory& GetTrajectory() const override { return Trajectory; }
 	// Experimental, this feature might be removed without warning, not for production use
-	virtual void SetTrajectory(const FPoseSearchQueryTrajectory& InTrajectory, float InTrajectorySpeedMultiplier = 1.f) override { Trajectory = InTrajectory; }
+	virtual void SetTrajectory(const FTransformTrajectory& InTrajectory, float InTrajectorySpeedMultiplier = 1.f) override { Trajectory = InTrajectory; }
 	// Experimental, this feature might be removed without warning, not for production use
 	virtual void GenerateTrajectory(const UObject* AnimContext, float DeltaTime) override { checkNoEntry(); }
 	virtual float GetTrajectorySpeedMultiplier() const override { return 1.f; }
@@ -133,13 +139,18 @@ struct POSESEARCH_API FArchivedPoseHistory : public IPoseHistory
 	// @todo: Make this a map if this is expected to be big.
 	TArray<FName> CollectedCurves;
 	TArray<FPoseHistoryEntry> Entries;
-	FPoseSearchQueryTrajectory Trajectory;
+	
+	FTransformTrajectory Trajectory;
 };
 FArchive& operator<<(FArchive& Ar, FArchivedPoseHistory& Entry);
 
 struct POSESEARCH_API FPoseHistory : public IPoseHistory
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FPoseHistory() = default;
+	virtual ~FPoseHistory() override = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	FPoseHistory(const FPoseHistory& Other);
 	FPoseHistory(FPoseHistory&& Other);
 	FPoseHistory& operator=(const FPoseHistory& Other);
@@ -165,15 +176,21 @@ struct POSESEARCH_API FPoseHistory : public IPoseHistory
 	// IPoseHistory interface
 	virtual bool GetTransformAtTime(float Time, FTransform& OutBoneTransform, const USkeleton* BoneIndexSkeleton = nullptr, FBoneIndexType BoneIndexType = RootBoneIndexType, FBoneIndexType ReferenceBoneIndexType = ComponentSpaceIndexType, bool bExtrapolate = false) const override;
 	virtual bool GetCurveValueAtTime(float Time, const FName& CurveName, float& outcurvevalue, bool bExtrapolate = false) const override;
-	virtual const FPoseSearchQueryTrajectory& GetTrajectory() const override;
+	virtual const FTransformTrajectory& GetTrajectory() const override;
 	// Experimental, this feature might be removed without warning, not for production use
-	virtual void SetTrajectory(const FPoseSearchQueryTrajectory& InTrajectory, float InTrajectorySpeedMultiplier = 1.f) override;
+	virtual void SetTrajectory(const FTransformTrajectory& InTrajectory, float InTrajectorySpeedMultiplier = 1.f) override;
 	// Experimental, this feature might be removed without warning, not for production use
 	virtual void GenerateTrajectory(const UObject* AnimContext, float DeltaTime) override;
 	virtual float GetTrajectorySpeedMultiplier() const override;
 	virtual bool IsEmpty() const override;
 	virtual const FBoneToTransformMap& GetBoneToTransformMap() const override;
 	virtual const TConstArrayView<FName> GetCollectedCurves() const override;
+
+	// We need to handle the changes from CL 39422514 since licensees still haven't gotten the move of this function to the IPoseHistory, as of 5.5, therefore this function still needs to be marked as deprecated even tho it was deleted later on.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "SetTrajectory() that takes in FPoseSearchQueryTrajectory is deprecated. Use version that takes FTransformTrajectory instead.")
+	void SetTrajectory(const FPoseSearchQueryTrajectory& InTrajectory, float InTrajectorySpeedMultiplier = 1.f);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	virtual int32 GetNumEntries() const override;
 	virtual const FPoseHistoryEntry& GetEntry(int32 EntryIndex) const override;
@@ -193,8 +210,9 @@ private:
 	int32 MaxNumPoses = 0;
 
 	float SamplingInterval = 0.f;
-
-	FPoseSearchQueryTrajectory Trajectory;
+	
+	FTransformTrajectory Trajectory;
+	
 	FPoseSearchTrajectoryData::FState TrajectoryDataState;
 	// @todo: deprecate this member and expose it via blue print logic or as global query scaling multiplier
 	float TrajectorySpeedMultiplier = 1.f;
@@ -228,9 +246,9 @@ struct POSESEARCH_API FMemStackPoseHistory : public IPoseHistory
 	// IPoseHistory interface
 	virtual bool GetTransformAtTime(float Time, FTransform& OutBoneTransform, const USkeleton* BoneIndexSkeleton = nullptr, FBoneIndexType BoneIndexType = RootBoneIndexType, FBoneIndexType ReferenceBoneIndexType = ComponentSpaceIndexType, bool bExtrapolate = false) const override;
 	virtual bool GetCurveValueAtTime(float Time, const FName& CurveName, float& outcurvevalue, bool bExtrapolate = false) const override;
-	virtual const FPoseSearchQueryTrajectory& GetTrajectory() const override { check(PoseHistory); return PoseHistory->GetTrajectory(); }
+	virtual const FTransformTrajectory& GetTrajectory() const override { check(PoseHistory); return PoseHistory->GetTrajectory(); }
 	// Experimental, this feature might be removed without warning, not for production use
-	virtual void SetTrajectory(const FPoseSearchQueryTrajectory& InTrajectory, float InTrajectorySpeedMultiplier = 1.f) override;
+	virtual void SetTrajectory(const FTransformTrajectory& InTrajectory, float InTrajectorySpeedMultiplier = 1.f) override;
 	// Experimental, this feature might be removed without warning, not for production use
 	virtual void GenerateTrajectory(const UObject* AnimContext, float DeltaTime) override;
 	virtual float GetTrajectorySpeedMultiplier() const override { check(PoseHistory); return PoseHistory->GetTrajectorySpeedMultiplier(); }

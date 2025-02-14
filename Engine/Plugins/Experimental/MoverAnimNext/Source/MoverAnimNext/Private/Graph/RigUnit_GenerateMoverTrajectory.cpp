@@ -5,6 +5,7 @@
 #include "Component/AnimNextComponent.h"
 #include "MoverComponent.h"
 #include "MoverPoseSearchTrajectoryPredictor.h"
+#include "PoseSearch/PoseSearchTrajectoryLibrary.h"
 
 FRigUnit_GenerateMoverTrajectory_Execute()
 {

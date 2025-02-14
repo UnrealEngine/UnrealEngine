@@ -7,6 +7,7 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace.h"
 #include "Animation/DebugSkelMeshComponent.h"
+#include "Animation/TrajectoryTypes.h"
 #include "Animation/MirrorDataTable.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -22,7 +23,6 @@
 #include "PoseSearch/PoseSearchDerivedData.h"
 #include "PoseSearch/PoseSearchHistory.h"
 #include "PoseSearch/PoseSearchSchema.h"
-#include "PoseSearch/PoseSearchTrajectoryTypes.h"
 #include "PoseSearchDatabaseAssetTreeNode.h"
 #include "PoseSearchDatabaseDataDetails.h"
 #include "PoseSearchDatabasePreviewScene.h"
@@ -146,12 +146,12 @@ bool FDatabasePreviewActor::SpawnPreviewActor(UWorld* World, const UPoseSearchDa
 			const FTransform IndexAssetPoseTransform = MirrorDataCache.MirrorTransform(Sampler.ExtractRootTransform(IndexAssetPoseTime));
 
 			Trajectory.Samples[Index].SetTransform(IndexAssetPoseTransform);
-			Trajectory.Samples[Index].AccumulatedSeconds = IndexAssetPoseTime;
+			Trajectory.Samples[Index].TimeInSeconds = IndexAssetPoseTime;
 		}
 
 		for (int32 Index = 1; Index < NumPoses; ++Index)
 		{
-			const float DeltaAccumulatedSeconds = FMath::Max(UE_KINDA_SMALL_NUMBER, Trajectory.Samples[Index].AccumulatedSeconds - Trajectory.Samples[Index - 1].AccumulatedSeconds);
+			const float DeltaAccumulatedSeconds = FMath::Max(UE_KINDA_SMALL_NUMBER, Trajectory.Samples[Index].TimeInSeconds - Trajectory.Samples[Index - 1].TimeInSeconds);
 			const FVector& Start = Trajectory.Samples[Index - 1].Position;
 			const FVector& End = Trajectory.Samples[Index].Position;
 			TrajectorySpeed[Index] = (Start - End).Length() / DeltaAccumulatedSeconds;
@@ -335,9 +335,9 @@ bool FDatabasePreviewActor::DrawPreviewActors(TConstArrayView<FDatabasePreviewAc
 			PoseHistoryEntry.SetComponentSpaceTransform(RootBoneIndexType, RefRootBone);
 		}
 
-		for (FPoseSearchQueryTrajectorySample& TrajectorySample : ArchivedPoseHistory.Trajectory.Samples)
+		for (FTransformTrajectorySample& TrajectorySample : ArchivedPoseHistory.Trajectory.Samples)
 		{
-			TrajectorySample.AccumulatedSeconds -= PreviewActor.QuantizedTime;
+			TrajectorySample.TimeInSeconds -= PreviewActor.QuantizedTime;
 		}
 
 		PoseHistories.Add(&ArchivedPoseHistory);

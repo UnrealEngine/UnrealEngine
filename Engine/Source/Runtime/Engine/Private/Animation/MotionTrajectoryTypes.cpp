@@ -4,6 +4,7 @@
 #include "Algo/AllOf.h"
 #include "Animation/AnimTypes.h"
 #include "DrawDebugHelpers.h"
+#include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimTypes.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/StringFormatArg.h"
@@ -62,6 +63,8 @@ bool FTrajectorySample::IsZeroSample() const
 		&& Transform.GetRotation().IsIdentity();
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 FTrajectorySample FTrajectorySample::Lerp(const FTrajectorySample& Sample, float Alpha) const
 {
 	FTrajectorySample Interp;
@@ -119,169 +122,4 @@ void FTrajectorySample::TransformReferenceFrame(const FTransform DeltaTransform)
 	LinearVelocity = DeltaTransform.TransformVectorNoScale(LinearVelocity);
 }
 
-bool FTrajectorySampleRange::HasSamples() const
-{
-	return !Samples.IsEmpty();
-}
-
-bool FTrajectorySampleRange::HasOnlyZeroSamples() const
-{
-	return Algo::AllOf(Samples, [](const FTrajectorySample& Sample)
-		{
-			return Sample.IsZeroSample();
-		});
-}
-
-void FTrajectorySampleRange::RemoveHistory()
-{
-	Samples.RemoveAll([](const FTrajectorySample& Sample)
-		{
-			return Sample.AccumulatedSeconds < 0.f;
-		});
-}
-
-void FTrajectorySampleRange::Rotate(const FQuat& Rotation)
-{
-	for (auto& Sample : Samples)
-	{
-		Sample.PrependOffset(FTransform(Rotation), 0.0f);
-	}
-}
-
-void FTrajectorySampleRange::TransformReferenceFrame(const FTransform& Transform)
-{
-	for (auto& Sample : Samples)
-	{
-		Sample.TransformReferenceFrame(Transform);
-	}
-}
-
-FTrajectorySample FTrajectorySampleRange::GetSampleAtTime(float Time, bool bExtrapolate) const
-{
-	const int32 Num = Samples.Num();
-	if (Num > 1)
-	{
-		const int32 LowerBoundIdx = Algo::LowerBound(Samples, Time, [](const FTrajectorySample& TrajectorySample, float Value)
-			{
-				return Value > TrajectorySample.AccumulatedSeconds;
-			});
-
-		const int32 NextIdx = FMath::Clamp(LowerBoundIdx, 1, Samples.Num() - 1);
-		const int32 PrevIdx = NextIdx - 1;
-
-		const float Denominator = Samples[NextIdx].AccumulatedSeconds - Samples[PrevIdx].AccumulatedSeconds;
-		if (!FMath::IsNearlyZero(Denominator))
-		{
-			const float Numerator = Time - Samples[PrevIdx].AccumulatedSeconds;
-			const float LerpValue = bExtrapolate ? Numerator / Denominator : FMath::Clamp(Numerator / Denominator, 0.f, 1.f);
-			return Samples[PrevIdx].Lerp(Samples[NextIdx], LerpValue);
-		}
-
-		return Samples[PrevIdx];
-	}
-
-	if (Num > 0)
-	{
-		return Samples[0];
-	}
-
-	return FTrajectorySample();
-}
-
-void FTrajectorySampleRange::DebugDrawTrajectory(bool bEnable
-	, const UWorld* World
-	, const FTransform& WorldTransform
-	, const FLinearColor PredictionColor
-	, const FLinearColor HistoryColor
-	, float TransformScale
-	, float TransformThickness
-	, float VelArrowScale
-	, float VelArrowSize
-	, float VelArrowThickness) const
-{
-	if (bEnable
-#if ENABLE_ANIM_DEBUG
-		|| CVarMotionTrajectoryDebug.GetValueOnAnyThread()
-#endif
-		)
-	{
-		if (World)
-		{
-#if ENABLE_ANIM_DEBUG
-			const int32 DebugSampleStride = CVarMotionTrajectoryDebugStride.GetValueOnAnyThread();
-			const int32 DebugSampleOptions = CVarMotionTrajectoryDebugOptions.GetValueOnAnyThread();
-#endif
-			for (int32 Idx = 0, Num = Samples.Num(); Idx < Num; Idx++)
-			{
-				const FTransform SampleTransformWS = Samples[Idx].Transform * WorldTransform;
-				const FVector SamplePositionWS = SampleTransformWS.GetTranslation();
-
-				const FVector WorldVelocity =
-					(WorldTransform.TransformVector(Samples[Idx].LinearVelocity) * VelArrowScale) + SamplePositionWS;
-
-				// Interpolate the history and prediction color over the entire trajectory range
-				const float ColorLerp = static_cast<float>(Idx) / static_cast<float>(Num);
-				const FLinearColor Color = FLinearColor::LerpUsingHSV(PredictionColor, HistoryColor, ColorLerp);
-
-				if (VelArrowScale > 0.0f)
-				{
-					DrawDebugDirectionalArrow(
-						World, SamplePositionWS, WorldVelocity, 
-						VelArrowSize, Color.ToFColor(true), false, 0.f, 0, VelArrowThickness);
-				}
-
-				if (TransformScale > 0.0f)
-				{
-					DrawDebugCoordinateSystem(
-						World, SampleTransformWS.GetLocation(), SampleTransformWS.Rotator(),
-						TransformScale, false, 0.f, 0, TransformThickness);
-
-					if (VelArrowScale == 0.0f)
-					{
-						DrawDebugSphere(
-							World, SamplePositionWS,										
-							TransformScale * 0.5f, 4, Color.ToFColor(true), false, 0.f, 0, TransformThickness * 0.5f);
-					}
-				}
-
-#if ENABLE_ANIM_DEBUG
-				FString DebugString;
-				FString DebugSampleString;
-				switch (DebugSampleOptions)
-				{
-				case DebugTrajectorySampleCount: // Sample Index
-					DebugString = "Sample Index:";
-					DebugSampleString = DebugSampleString.Format(TEXT("{0}"), { Idx });
-;					break;
-				case DebugTrajectorySampleTime: // Sample Accumulated Time
-					DebugString = "Sample Time:";
-					DebugSampleString = DebugSampleString.Format(TEXT("{0}"), { Samples[Idx].AccumulatedSeconds });
-					break;
-				case DebugTrajectorySamplePosition: // Sample Position
-					DebugString = "Sample Position:";
-					DebugSampleString = DebugSampleString.Format(TEXT("{0}"), { Samples[Idx].Transform.GetLocation().ToCompactString() });
-					break;
-				case DebugTrajectorySampleVelocity: // Sample Velocity
-					DebugString = "Sample Velocity:";
-					DebugSampleString = DebugSampleString.Format(TEXT("{0}"), { Samples[Idx].LinearVelocity.ToCompactString() });
-					break;
-				default:
-					break;
-				}
-
-				// Conditionally display per-sample information against a specified stride
-				if (!DebugSampleString.IsEmpty() && !!DebugSampleStride && (Idx % DebugSampleStride == 0))
-				{
-					// One time debug drawing of the per-sample type description
-					if (!DebugString.IsEmpty() && Idx == 0)
-					{
-						DrawDebugString(World, WorldTransform.GetLocation() + DebugSampleTypeOffset, DebugString, nullptr, FColor::White, 0.f, false, 1.f);
-					}
-
-					DrawDebugString(World, WorldVelocity + DebugSampleOffset, DebugSampleString, nullptr, FColor::White, 0.f, false, 1.f);
-				}
-#endif
-			}
-		}
-	}
-}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

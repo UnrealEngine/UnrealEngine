@@ -4,7 +4,7 @@
 
 #include "AnimNextExecuteContext.h"
 #include "Graph/RigUnit_AnimNextBase.h"
-#include "PoseSearch/PoseSearchTrajectoryLibrary.h"
+#include "Animation/TrajectoryTypes.h"
 
 #include "RigUnit_TrajectoryAnalysis.generated.h"
 
@@ -17,10 +17,10 @@ struct FRigUnit_GetTrajectorySampleAtTime : public FRigUnit_AnimNextBase
 	void Execute();
 
 	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Output))
-	FPoseSearchQueryTrajectorySample OutTrajectorySample;
+	FTransformTrajectorySample OutTrajectorySample;
 
 	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Input))
-	FPoseSearchQueryTrajectory InTrajectory;
+	FTransformTrajectory InTrajectory;
 
 	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Input))
 	float Time = 0.0f;
@@ -38,7 +38,7 @@ struct FRigUnit_GetTrajectoryVelocity : public FRigUnit_AnimNextBase
 	void Execute();
 
 	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Input))
-	FPoseSearchQueryTrajectory InTrajectory;
+	FTransformTrajectory InTrajectory;
 
 	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Output))
 	FVector OutVelocity = FVector::ZeroVector;
@@ -62,7 +62,7 @@ struct FRigUnit_GetTrajectoryAngularVelocity : public FRigUnit_AnimNextBase
 	void Execute();
 
 	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Input))
-	FPoseSearchQueryTrajectory InTrajectory;
+	FTransformTrajectory InTrajectory;
 
 	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Output))
 	FVector OutAngularVelocity = FVector::ZeroVector;

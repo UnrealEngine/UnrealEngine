@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigUnit_DebugDrawTrajectory.h"
-#include "PoseSearch/PoseSearchTrajectoryLibrary.h"
+
+#include "Animation/TrajectoryTypes.h"
 #include "Component/AnimNextComponent.h"
 #include "PoseSearch/PoseSearchDefines.h"
 
@@ -20,6 +21,6 @@ FRigUnit_DebugDrawTrajectory_Execute()
 	// into a module component that can be used to access GT data where needed. 
 	UAnimNextComponent* Component = Cast<UAnimNextComponent>(ModuleInstance.GetObject());
 
-	Trajectory.DebugDrawTrajectory(Component, LogPoseSearch, ELogVerbosity::Display, DebugThickness, DebugOffset);
+	UTransformTrajectoryBlueprintLibrary::DebugDrawTrajectory(Trajectory, Component, LogPoseSearch, ELogVerbosity::Display, DebugThickness, DebugOffset);
 #endif
 }

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Curves/CurveFloat.h"
-#include "PoseSearch/PoseSearchTrajectoryTypes.h"
+#include "Animation/TrajectoryTypes.h"
 #include "MotionTrajectoryLibrary.generated.h"
 
 class ACharacter;
@@ -103,17 +103,17 @@ public:
 struct MOTIONTRAJECTORY_API FMotionTrajectoryLibrary
 {
 public:
-	static void InitTrajectorySamples(FPoseSearchQueryTrajectory& Trajectory,
+	static void InitTrajectorySamples(FTransformTrajectory& Trajectory,
 		const FTrajectorySamplingData& SamplingData, const FVector& Position, const FQuat& Facing);
 
 	// Update history by tracking offsets that result from character intent (e.g. movement component velocity) and applying
 	// that to the current world transform. This works well on moving platforms as it only stores a history of movement
 	// that results from character intent, not movement from platforms.
-	static void UpdateHistory_TransformHistory(FPoseSearchQueryTrajectory& Trajectory, TArrayView<FVector> TranslationHistory,
+	static void UpdateHistory_TransformHistory(FTransformTrajectory& Trajectory, TArrayView<FVector> TranslationHistory,
 		const FCharacterTrajectoryData& CharacterTrajectoryData, const FTrajectorySamplingData& SamplingData, float DeltaSeconds);
 
 	// Update prediction by simulating the movement math for ground locomotion from UCharacterMovementComponent.
-	static void UpdatePrediction_SimulateCharacterMovement(FPoseSearchQueryTrajectory& Trajectory,
+	static void UpdatePrediction_SimulateCharacterMovement(FTransformTrajectory& Trajectory,
 		const FCharacterTrajectoryData& CharacterTrajectoryData, const FTrajectorySamplingData& SamplingData);
 
 private:

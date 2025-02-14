@@ -12,7 +12,7 @@
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchInteractionLibrary.h"
 #include "PoseSearch/PoseSearchSchema.h"
-#include "PoseSearch/PoseSearchTrajectoryTypes.h"
+#include "Animation/TrajectoryTypes.h"
 
 namespace UE::AnimNext::PoseSearch
 {
@@ -30,10 +30,10 @@ public:
 
 		static UScriptStruct* const AllowedStructTypes[] =
 		{
+			FTransformTrajectorySample::StaticStruct(),
+			FTransformTrajectory::StaticStruct(),
 			FAlphaBlendArgs::StaticStruct(),
 			FPoseSearchInteractionAvailability::StaticStruct(),
-			FPoseSearchQueryTrajectory::StaticStruct(),
-			FPoseSearchQueryTrajectorySample::StaticStruct(),
 		};
 
 		FRigVMRegistry& RigVMRegistry = FRigVMRegistry::Get();

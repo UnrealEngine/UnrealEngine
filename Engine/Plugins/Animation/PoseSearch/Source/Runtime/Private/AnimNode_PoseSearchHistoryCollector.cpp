@@ -25,12 +25,12 @@ bool FAnimNode_PoseSearchHistoryCollector_Base::GetCurveValueAtTime(float Time, 
 	return PoseHistory.GetCurveValueAtTime(Time, CurveName, OutCurveValue, bExtrapolate);
 }
 
-const FPoseSearchQueryTrajectory& FAnimNode_PoseSearchHistoryCollector_Base::GetTrajectory() const
+const FTransformTrajectory& FAnimNode_PoseSearchHistoryCollector_Base::GetTrajectory() const
 {
 	return PoseHistory.GetTrajectory();
 }
 
-void FAnimNode_PoseSearchHistoryCollector_Base::SetTrajectory(const FPoseSearchQueryTrajectory& InTrajectory, float InTrajectorySpeedMultiplier)
+void FAnimNode_PoseSearchHistoryCollector_Base::SetTrajectory(const FTransformTrajectory& InTrajectory, float InTrajectorySpeedMultiplier)
 {
 	PoseHistory.SetTrajectory(InTrajectory, InTrajectorySpeedMultiplier);
 }
@@ -154,7 +154,7 @@ void FAnimNode_PoseSearchHistoryCollector_Base::Update_AnyThread(const FAnimatio
 	}
 	else
 	{
-		PoseHistory.SetTrajectory(Trajectory, TrajectorySpeedMultiplier);
+		PoseHistory.SetTrajectory(TransformTrajectory, TrajectorySpeedMultiplier);
 	}
 
 	bIsTrajectoryGeneratedBeforePreUpdate = false;

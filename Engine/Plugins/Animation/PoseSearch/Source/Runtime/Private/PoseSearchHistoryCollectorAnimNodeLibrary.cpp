@@ -8,6 +8,30 @@ FPoseSearchHistoryCollectorAnimNodeReference UPoseSearchHistoryCollectorAnimNode
 	return FAnimNodeReference::ConvertToType<FPoseSearchHistoryCollectorAnimNodeReference>(Node, Result);
 }
 
+void UPoseSearchHistoryCollectorAnimNodeLibrary::ConvertToPoseHistoryNodePure(const FAnimNodeReference& Node, FPoseSearchHistoryCollectorAnimNodeReference& PoseSearchHistoryCollectorNode, bool& Result)
+{
+	EAnimNodeReferenceConversionResult ConversionResult;
+	PoseSearchHistoryCollectorNode = ConvertToPoseHistoryNode(Node, ConversionResult);
+	Result = (ConversionResult == EAnimNodeReferenceConversionResult::Succeeded);
+}
+
+void UPoseSearchHistoryCollectorAnimNodeLibrary::GetPoseHistoryNodeTransformTrajectory(const FPoseSearchHistoryCollectorAnimNodeReference& PoseSearchHistoryCollectorNode, FTransformTrajectory& Trajectory)
+{
+	if (FAnimNode_PoseSearchHistoryCollector* PoseSearchHistoryCollectorNodePtr = PoseSearchHistoryCollectorNode.GetAnimNodePtr<FAnimNode_PoseSearchHistoryCollector>())
+	{
+		Trajectory = PoseSearchHistoryCollectorNodePtr->GetTrajectory();
+	}
+}
+
+void UPoseSearchHistoryCollectorAnimNodeLibrary::SetPoseHistoryNodeTransformTrajectory(const FPoseSearchHistoryCollectorAnimNodeReference& PoseSearchHistoryCollectorNode, const FTransformTrajectory& Trajectory)
+{
+	if (FAnimNode_PoseSearchHistoryCollector* PoseSearchHistoryCollectorNodePtr = PoseSearchHistoryCollectorNode.GetAnimNodePtr<FAnimNode_PoseSearchHistoryCollector>())
+	{
+		PoseSearchHistoryCollectorNodePtr->SetTrajectory(Trajectory);
+	}
+}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UPoseSearchHistoryCollectorAnimNodeLibrary::GetPoseHistoryNodeTrajectory(const FPoseSearchHistoryCollectorAnimNodeReference& PoseSearchHistoryCollectorNode, FPoseSearchQueryTrajectory& Trajectory)
 {
 	if (FAnimNode_PoseSearchHistoryCollector* PoseSearchHistoryCollectorNodePtr = PoseSearchHistoryCollectorNode.GetAnimNodePtr<FAnimNode_PoseSearchHistoryCollector>())
@@ -23,3 +47,4 @@ void UPoseSearchHistoryCollectorAnimNodeLibrary::SetPoseHistoryNodeTrajectory(co
 		PoseSearchHistoryCollectorNodePtr->SetTrajectory(Trajectory);
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

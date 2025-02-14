@@ -10,7 +10,7 @@
 #include "PoseSearch/PoseSearchIndex.h"
 #include "PoseSearch/PoseSearchResult.h"
 
-struct FPoseSearchQueryTrajectory;
+struct FTransformTrajectory;
 class UPoseSearchDatabase;
 class UPoseSearchFeatureChannel_Position;
 

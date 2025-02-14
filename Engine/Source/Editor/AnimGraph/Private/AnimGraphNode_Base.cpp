@@ -934,6 +934,43 @@ bool UAnimGraphNode_Base::HasBinding(FName InBindingName) const
 	return false;
 }
 
+bool UAnimGraphNode_Base::RedirectBinding(FName OldPropertyBindingName, FName NewPropertyBindingName)
+{
+	bool bRenamed = false;
+
+	if (Binding)
+	{
+		const FString OldPropertyBindingNameStr = OldPropertyBindingName.ToString();
+		const FString NewPropertyBindingNameStr = NewPropertyBindingName.ToString();
+		
+		Binding->UpdateBindingNames([this, &bRenamed, &OldPropertyBindingNameStr, &NewPropertyBindingNameStr](const FString& InBindingName) -> FString
+		{
+			// Ignore any property binding that does not match exactly with what we requested.
+			if (InBindingName != OldPropertyBindingNameStr)
+			{
+				return InBindingName;
+			}
+
+			// We found our target binding name, replace it!
+			bRenamed = true;
+			return NewPropertyBindingNameStr;
+		});
+
+		if (bRenamed)
+		{
+			// Remove old binding name if it still exists (UpdateBindingNames() doesn't remove old binding entry).
+			if (HasBinding(OldPropertyBindingName))
+			{
+				Binding->RemoveBindings(OldPropertyBindingName);
+			}
+			
+			Binding->Modify();
+		}
+	}
+
+	return bRenamed;
+}
+
 void UAnimGraphNode_Base::RemoveBindings(FName InBindingName)
 {
 	if (Binding)

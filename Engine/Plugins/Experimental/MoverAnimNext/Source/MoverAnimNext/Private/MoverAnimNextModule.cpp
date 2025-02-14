@@ -6,9 +6,10 @@
 #include "MoveLibrary/MovementUtils.h"
 #include "MoverComponent.h"
 #include "MoverPoseSearchTrajectoryPredictor.h"
-#include "PoseSearch/PoseSearchTrajectoryLibrary.h"
+#include "Animation/TrajectoryTypes.h"
 
 #include "Modules/ModuleManager.h"
+#include "PoseSearch/PoseSearchTrajectoryLibrary.h"
 
 
 void FMoverAnimNextModule::StartupModule()
@@ -18,7 +19,7 @@ void FMoverAnimNextModule::StartupModule()
 		FMoverPredictTrajectoryParams::StaticStruct(),	// Todo: remove
 		FTrajectorySampleInfo::StaticStruct(),			// Todo: remove
 		FPoseSearchTrajectoryData::StaticStruct(),
-		FPoseSearchQueryTrajectory::StaticStruct(),
+		FTransformTrajectory::StaticStruct(),
 
 	};
 

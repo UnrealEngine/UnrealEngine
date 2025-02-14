@@ -6,6 +6,7 @@
 #include "GameFramework/Character.h"
 #include "HAL/IConsoleManager.h"
 #include "MotionTrajectory.h"
+#include "Animation/TrajectoryTypes.h"
 
 #if ENABLE_ANIM_DEBUG
 TAutoConsoleVariable<int32> CVarCharacterTrajectoryDebug(TEXT("a.CharacterTrajectory.Debug"), 0, TEXT("Turn on debug drawing for Character trajectory"));
@@ -102,7 +103,7 @@ void UCharacterTrajectoryComponent::OnMovementUpdated(float DeltaSeconds, FVecto
 #if ENABLE_ANIM_DEBUG
 	if (CVarCharacterTrajectoryDebug.GetValueOnAnyThread())
 	{
-		Trajectory.DebugDrawTrajectory(GetWorld());
+		UTransformTrajectoryBlueprintLibrary::DebugDrawTrajectory(Trajectory, GetWorld());
 	}
 #endif // ENABLE_ANIM_DEBUG
 }

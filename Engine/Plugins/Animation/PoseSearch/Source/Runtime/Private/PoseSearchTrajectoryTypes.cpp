@@ -8,6 +8,14 @@
 #include "PoseSearch/PoseSearchDefines.h"
 #include "Math/Axis.h"
 #include "VisualLogger/VisualLogger.h"
+#include "Animation/TrajectoryTypes.h"
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+FPoseSearchQueryTrajectorySample::FPoseSearchQueryTrajectorySample(const FQuat& InFacing, const FVector& InPosition, float InAccumulatedSeconds)
+	: Facing(InFacing), Position(InPosition), AccumulatedSeconds(InAccumulatedSeconds)
+{
+}
 
 FPoseSearchQueryTrajectorySample FPoseSearchQueryTrajectorySample::Lerp(const FPoseSearchQueryTrajectorySample& Other, float Alpha) const
 {
@@ -208,8 +216,34 @@ FArchive& operator<<(FArchive& Ar, FPoseSearchQueryTrajectorySample& TrajectoryS
 	return Ar;
 }
 
+FPoseSearchQueryTrajectory::FPoseSearchQueryTrajectory(const FTransformTrajectory& InTrajectory)
+{
+	Samples.Reset(InTrajectory.Samples.Num());
+		
+	for (int i = 0; i < InTrajectory.Samples.Num(); ++i)
+	{
+		Samples[i].Position = InTrajectory.Samples[i].Position;
+		Samples[i].Facing = InTrajectory.Samples[i].Facing;
+		Samples[i].AccumulatedSeconds = InTrajectory.Samples[i].TimeInSeconds;
+	}
+}
+
+FPoseSearchQueryTrajectory::operator FTransformTrajectory() const
+{
+	FTransformTrajectory OutTrajectory;
+
+	for (const auto & Sample : Samples)
+	{
+		OutTrajectory.Samples.Emplace(Sample.Facing, Sample.Position, Sample.AccumulatedSeconds);
+	}
+
+	return OutTrajectory;
+}
+
 FArchive& operator<<(FArchive& Ar, FPoseSearchQueryTrajectory& Trajectory)
 {
 	Ar << Trajectory.Samples;
 	return Ar;
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

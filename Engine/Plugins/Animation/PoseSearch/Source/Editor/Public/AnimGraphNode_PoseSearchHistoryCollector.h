@@ -15,6 +15,14 @@ class UAnimGraphNode_PoseSearchHistoryCollector_Base : public UAnimGraphNode_Bas
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual FText GetTooltipText() const override;
 	virtual FText GetMenuCategory() const override;
+
+public:
+
+	//~ Begin UK2Node Interface.
+	virtual void ValidateNodeDuringCompilation(FCompilerResultsLog& MessageLog) const override;
+	virtual void PostReconstructNode() override;
+	virtual ERedirectType DoPinsMatchForReconstruction(const UEdGraphPin* NewPin, int32 NewPinIndex, const UEdGraphPin* OldPin, int32 OldPinIndex) const override;
+	//~ End UK2Node Interface.
 };
 
 UCLASS(MinimalAPI)

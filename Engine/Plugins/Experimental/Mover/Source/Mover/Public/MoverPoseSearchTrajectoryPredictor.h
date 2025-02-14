@@ -7,6 +7,7 @@
 
 
 class UMoverComponent;
+struct FTransformTrajectory;
 
 /**
  * Trajectory predictor that can query from a Mover-driven actor, for use with Pose Search
@@ -21,7 +22,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Animation|PoseSearch|Experimental")
 	void Setup(UMoverComponent* InMoverComponent) { MoverComponent = InMoverComponent; }
 
-	virtual void Predict(FPoseSearchQueryTrajectory& InOutTrajectory, int32 NumPredictionSamples, float SecondsPerPredictionSample, int32 NumHistorySamples) override;
+	virtual void Predict(FTransformTrajectory& InOutTrajectory, int32 NumPredictionSamples, float SecondsPerPredictionSample, int32 NumHistorySamples) override;
 
 	virtual void GetGravity(FVector& OutGravityAccel) override;
 
@@ -30,7 +31,7 @@ public:
 	virtual void GetVelocity(FVector& OutVelocity) override;
 
 	// Share code in static helper functions so we can call it from AnimNext, which doesn't support interfaces
-	static void Predict(UMoverComponent& Mover, FPoseSearchQueryTrajectory& InOutTrajectory, int32 NumPredictionSamples, float SecondsPerPredictionSample, int32 NumHistorySamples);
+	static void Predict(UMoverComponent& Mover, FTransformTrajectory& InOutTrajectory, int32 NumPredictionSamples, float SecondsPerPredictionSample, int32 NumHistorySamples);
 	static void GetCurrentState(UMoverComponent& Mover, FVector& OutPosition, FQuat& OutFacing, FVector& OutVelocity);
 
 
