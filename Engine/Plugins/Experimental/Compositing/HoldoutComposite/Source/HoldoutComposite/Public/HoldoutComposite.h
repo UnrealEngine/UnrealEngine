@@ -91,14 +91,6 @@ private:
 
 public:
 
-	/** Activate projection of the composite texture onto the composite mesh actors. Continuously updates four material parameters called "XPlane", "YPlane", "ZPlane" & "WPlane" representing the view-projection matrix. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HoldoutComposite")
-	bool bCompositeTextureProjection = false;
-
-	/* Camera used for material projection. If none, the active viewport camera is used. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HoldoutComposite")
-	TWeakObjectPtr<ACameraActor> ProjectionCamera;
-
 	/* Passes to pre-process the specified composite texture inputs. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HoldoutComposite", meta = (DisplayName = "Composite Processing"))
 	TArray<FHoldoutCompositeProcessingPasses> CompositeProcessing;
@@ -133,19 +125,7 @@ private:
 	/* Remove all actor state from the holdout composite subsystem. */
 	void RemoveAllState();
 
-	/* End-of-frame update, primarily used for updating MID parameters on all composite mesh primitives (after viewport ticks). */
-	void EndOfFrameUpdate(UWorld* InWorld);
-
-	/* Convenience function to visit all composite meshes and update parameters on their MIDs. */
-	void SetMaterialParameterOnCompositeMeshes(TFunction<void(UMaterialInstanceDynamic* MID)> ApplyFn);
-
-	/* Cached view projection matrix to avoid unecessary reprojections. */
-	FMatrix CachedViewProjectionMatrix = FMatrix::Identity;
-
 	/* Cached previous frame counter to avoid double updates on the same frame. */
 	uint64 PreviousFrameCounter = 0;
-
-	/* Post-viewport update callback. */
-	FDelegateHandle OnWorldPreSendAllEndOfFrameUpdatesHandle;
 };
 

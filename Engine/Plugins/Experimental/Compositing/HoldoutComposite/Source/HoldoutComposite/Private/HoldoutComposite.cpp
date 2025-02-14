@@ -97,16 +97,6 @@ void AHoldoutComposite::PostRegisterAllComponents()
 	{
 		ApplyAllState();
 	}
-
-	/*
-	* NOTE: We must (unfortunately) rely on this after-tick event to update the view matrix projection,
-	* since viewport camera transform updates after ticking all world objects.
-	*
-	* The CompositePlane plugin updated this information on tick, but a lag becomes visible when
-	* piloting the source projection camera for example.
-	*/
-	OnWorldPreSendAllEndOfFrameUpdatesHandle = FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.AddUObject(this, &AHoldoutComposite::EndOfFrameUpdate);
-
 	UHoldoutCompositeSubsystem* Subsystem = UWorld::GetSubsystem<UHoldoutCompositeSubsystem>(GetWorld());
 	if (IsValid(Subsystem))
 	{
@@ -123,8 +113,6 @@ void AHoldoutComposite::PostUnregisterAllComponents()
 	{
 		Subsystem->ResetActor();
 	}
-
-	FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.Remove(OnWorldPreSendAllEndOfFrameUpdatesHandle);
 
 	RemoveAllState();
 
@@ -148,104 +136,6 @@ void AHoldoutComposite::Tick(float DeltaTime)
 		if (ensureMsgf(IsValid(Subsystem), TEXT("Unexpected invalid holdout composite subsystem.")))
 		{
 			Subsystem->RegisterPrimitives(UE::HoldoutComposite::Private::GetPrimitives(CompositeMeshActors));
-		}
-	}
-}
-
-void AHoldoutComposite::EndOfFrameUpdate(UWorld* InWorld)
-{
-	SCOPE_CYCLE_COUNTER(STAT_HoldoutComposite_Actor_EndOfFrameUpdate);
-
-	if (!IsActive())
-	{
-		return;
-	}
-
-	// Only update materials once per frame
-	if (PreviousFrameCounter == GFrameCounter)
-	{
-		return;
-	}
-	else
-	{
-		PreviousFrameCounter = GFrameCounter;
-	}
-
-	if (bCompositeTextureProjection)
-	{
-		bool bUpdateViewProjection = false;
-
-		FMinimalViewInfo DesiredView;
-		FMatrix ViewMatrix, ProjectionMatrix, ViewProjectionMatrix;
-
-		TStrongObjectPtr<ACameraActor> CameraActor = ProjectionCamera.Pin();
-		if (CameraActor.IsValid())
-		{
-			if (UCameraComponent* CameraComponent = CameraActor->GetCameraComponent())
-			{
-				CameraComponent->GetCameraView(FApp::GetDeltaTime(), DesiredView);
-
-				UGameplayStatics::GetViewProjectionMatrix(DesiredView, ViewMatrix, ProjectionMatrix, ViewProjectionMatrix);
-				bUpdateViewProjection = true;
-			}
-		}
-		else if (const APlayerController* PlayerController = GetWorld()->GetFirstPlayerController())
-		{
-			if (AActor* ViewTarget = PlayerController->GetViewTarget())
-			{
-				UGameplayStatics::CalculateViewProjectionMatricesFromViewTarget(ViewTarget, ViewMatrix, ProjectionMatrix, ViewProjectionMatrix);
-				bUpdateViewProjection = true;
-			}
-		}
-#if WITH_EDITOR
-		else if (GCurrentLevelEditingViewportClient)
-		{
-			if (UCameraComponent* CameraComponent = GCurrentLevelEditingViewportClient->GetCameraComponentForView())
-			{
-				CameraComponent->GetCameraView(FApp::GetDeltaTime(), DesiredView);
-
-				UGameplayStatics::GetViewProjectionMatrix(DesiredView, ViewMatrix, ProjectionMatrix, ViewProjectionMatrix);
-				bUpdateViewProjection = true;
-			}
-			else
-			{
-				static FSceneViewFamily::ConstructionValues CVS(nullptr, nullptr, FEngineShowFlags(EShowFlagInitMode::ESFIM_Game));
-				CVS.SetTime(FGameTime::GetTimeSinceAppStart());
-
-				FSceneViewFamilyContext ViewFamily(CVS);
-				FSceneView* View = GCurrentLevelEditingViewportClient->CalcSceneView(&ViewFamily);
-
-				ViewProjectionMatrix = View->ViewMatrices.GetViewProjectionMatrix();
-				bUpdateViewProjection = true;
-			}
-		}
-#endif
-
-#if 0
-		if (CachedViewProjectionMatrix.Equals(ViewProjectionMatrix, UE_SMALL_NUMBER))
-		{
-			bUpdateViewProjection = false;
-		}
-#endif
-
-		if (bUpdateViewProjection)
-		{
-			SetMaterialParameterOnCompositeMeshes(
-				[this, &ViewProjectionMatrix](UMaterialInstanceDynamic* MID)
-				{
-					const FVector4 XPlane{ ViewProjectionMatrix.M[0][0], ViewProjectionMatrix.M[0][1], ViewProjectionMatrix.M[0][2], ViewProjectionMatrix.M[0][3] };
-					const FVector4 YPlane{ ViewProjectionMatrix.M[1][0], ViewProjectionMatrix.M[1][1], ViewProjectionMatrix.M[1][2], ViewProjectionMatrix.M[1][3] };
-					const FVector4 ZPlane{ ViewProjectionMatrix.M[2][0], ViewProjectionMatrix.M[2][1], ViewProjectionMatrix.M[2][2], ViewProjectionMatrix.M[2][3] };
-					const FVector4 WPlane{ ViewProjectionMatrix.M[3][0], ViewProjectionMatrix.M[3][1], ViewProjectionMatrix.M[3][2], ViewProjectionMatrix.M[3][3] };
-
-					MID->SetVectorParameterValue(TEXT("XPlane"), XPlane);
-					MID->SetVectorParameterValue(TEXT("YPlane"), YPlane);
-					MID->SetVectorParameterValue(TEXT("ZPlane"), ZPlane);
-					MID->SetVectorParameterValue(TEXT("WPlane"), WPlane);
-				}
-			);
-
-			CachedViewProjectionMatrix = ViewProjectionMatrix;
 		}
 	}
 }
@@ -379,29 +269,3 @@ void AHoldoutComposite::RemoveAllState()
 	}
 }
 
-void AHoldoutComposite::SetMaterialParameterOnCompositeMeshes(TFunction<void(UMaterialInstanceDynamic* MID)> ApplyFn)
-{
-	using namespace UE::HoldoutComposite::Private;
-
-	TArray<UPrimitiveComponent*> Primitives = GetPrimitives(CompositeMeshActors);
-	
-	for (UPrimitiveComponent* Primitive : Primitives)
-	{
-		if (!IsValid(Primitive))
-		{
-			continue;
-		}
-
-		for (int32 ElementIndex = 0; ElementIndex < Primitive->GetNumMaterials(); ElementIndex++)
-		{
-			UMaterialInterface* Material = Primitive->GetMaterial(ElementIndex);
-			UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Material);
-			if (!MID)
-			{
-				MID = Primitive->CreateAndSetMaterialInstanceDynamicFromMaterial(ElementIndex, Material);
-			}
-
-			ApplyFn(MID);
-		}
-	}
-}
