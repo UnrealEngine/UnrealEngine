@@ -91,6 +91,7 @@ UControlRig::UControlRig(const FObjectInitializer& ObjectInitializer)
 	, InterRigSyncBracket(0)
 	, ControlUndoBracketIndex(0)
 	, InteractionType((uint8)EControlRigInteractionType::None)
+	, bEvaluationTriggeredFromInteraction(false)
 	, bInteractionJustBegan(false)
 	, bIsAdditive(false)
 	, DebugBoneRadiusMultiplier(1.f)
@@ -829,7 +830,11 @@ bool UControlRig::Execute(const FName& InEventName)
 	// setup the draw interface for debug drawing
 	if(!bIsEventInQueue || bIsEventFirstInQueue)
 	{
-		DrawInterface.Reset();
+		// only reset the draw interface if we are not running the rig during interaction with simulation present. 
+		if(InEventName != FRigUnit_InteractionExecution::EventName || !bEvaluationTriggeredFromInteraction || !ContainsSimulation())
+		{
+			DrawInterface.Reset();
+		}
 	}
 
 	if (bEnableDrawInterface)
@@ -1471,7 +1476,7 @@ bool UControlRig::Execute(const FName& InEventName)
 	{
 		bInteractionJustBegan = false;
 	}
-
+	
 	if(bIsConstructionEvent)
 	{
 		RemoveRunOnceEvent(FRigUnit_PrepareForExecution::EventName);
@@ -1713,6 +1718,13 @@ void UControlRig::AdaptEventQueueForEvaluate(TArray<FName>& InOutEventQueueToRun
 				// forward solve or backwards solve.
 				InOutEventQueueToRun.Insert(InteractionEvent, InOutEventQueueToRun.Num() - 1);
 			}
+		}
+
+		if(ContainsSimulation() && bEvaluationTriggeredFromInteraction)
+		{
+			InOutEventQueueToRun.Remove(FRigUnit_BeginExecution::EventName);
+			InOutEventQueueToRun.Remove(FRigUnit_PreBeginExecution::EventName);
+			InOutEventQueueToRun.Remove(FRigUnit_PostBeginExecution::EventName);
 		}
 	}
 }
@@ -3769,6 +3781,11 @@ void UControlRig::SetReplay(UControlRigReplay* InReplay)
 		return;
 	}
 	Replay = InReplay;
+}
+
+bool UControlRig::ContainsSimulation() const
+{
+	return !PhysicsSimulations.IsEmpty();
 }
 
 #undef LOCTEXT_NAMESPACE

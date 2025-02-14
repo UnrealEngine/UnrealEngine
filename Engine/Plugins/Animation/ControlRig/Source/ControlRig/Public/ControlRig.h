@@ -623,6 +623,7 @@ protected:
 	int32 InterRigSyncBracket;
 	int32 ControlUndoBracketIndex;
 	uint8 InteractionType;
+	bool bEvaluationTriggeredFromInteraction;
 	TArray<FRigElementKey> ElementsBeingInteracted;
 #if WITH_EDITOR
 	TArray<TSharedPtr<FRigDirectManipulationInfo>> RigUnitManipulationInfos;
@@ -915,6 +916,8 @@ public:
 	void DisableReplay();
 	bool IsReplayEnabled() const;
 	void SetReplay(UControlRigReplay* InReplay);
+
+	bool ContainsSimulation() const;
 
 private:
 	int32 ReplayTimeIndex;
