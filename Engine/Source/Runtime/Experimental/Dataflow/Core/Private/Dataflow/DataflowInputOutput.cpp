@@ -375,7 +375,7 @@ void FDataflowOutput::ForwardInput(const FDataflowInput* Input, UE::Dataflow::FC
 			if (const FDataflowOutput* ConnectionOut = Input->GetConnection())
 			{
 				Input->PullValue(Context);
-				Context.SetDataReference(CacheKey(), Property, ConnectionOut->CacheKey());
+				Context.SetDataReference(CacheKey(), Property, ConnectionOut->CacheKey(), GetOwningNodeTimestamp());
 			}
 		}
 		else

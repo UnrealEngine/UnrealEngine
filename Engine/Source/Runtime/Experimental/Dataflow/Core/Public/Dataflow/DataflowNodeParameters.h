@@ -417,12 +417,13 @@ namespace UE::Dataflow
 			SetDataImpl(InKey, MoveTemp(DataStoreEntry));
 		}
 
-		void SetDataReference(FContextCacheKey Key, const FProperty* Property, FContextCacheKey ReferenceKey)
+		void SetDataReference(FContextCacheKey Key, const FProperty* Property, FContextCacheKey ReferenceKey, const FTimestamp& InTimestamp)
 		{
 			// find the reference key to get 
 			if (const TUniquePtr<FContextCacheElementBase>* CacheElement = GetDataImpl(ReferenceKey))
 			{
 				TUniquePtr<FContextCacheElementBase> CacheReferenceElement = (*CacheElement)->CreateReference(ReferenceKey);
+				CacheReferenceElement->SetTimestamp(InTimestamp);
 
 				SetDataImpl(Key, MoveTemp(CacheReferenceElement));
 			}
