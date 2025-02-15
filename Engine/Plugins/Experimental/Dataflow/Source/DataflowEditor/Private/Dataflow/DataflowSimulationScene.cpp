@@ -247,7 +247,7 @@ void FDataflowSimulationScene::UpdateSimulationCache(float DeltaSeconds)
 		{
 			// Update the cached simulation at some point in time
 			const float ScrollBarTime = SimulationTime - TimeRange[0];
-			if (!SimulationGenerator->IsSimulating() || ScrollBarTime != CacheManager->StartTime)
+			if (ScrollBarTime != CacheManager->StartTime)
 			{
 				CacheManager->SetStartTime(ScrollBarTime);
 			}

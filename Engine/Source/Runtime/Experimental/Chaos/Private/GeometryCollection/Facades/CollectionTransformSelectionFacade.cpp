@@ -1236,12 +1236,19 @@ namespace GeometryCollection::Facades
 
 			for (int32 TransformIdx : InTransformSelection)
 			{
-				const int32 FaceIdxStart = FaceStarts[TransformToGeometryIndices[TransformIdx]];
-
-				for (int32 Offset = 0; Offset < FaceCounts[TransformToGeometryIndices[TransformIdx]]; ++Offset)
+				if (TransformToGeometryIndices.IsValidIndex(TransformIdx))
 				{
-					const int32 FaceIdx = FaceIdxStart + Offset;
-					OutSelection.Add(FaceIdx);
+					const int32 GeometryIdx = TransformToGeometryIndices[TransformIdx];
+					if (FaceStarts.IsValidIndex(GeometryIdx))
+					{
+						const int32 FaceIdxStart = FaceStarts[GeometryIdx];
+
+						for (int32 Offset = 0; Offset < FaceCounts[GeometryIdx]; ++Offset)
+						{
+							const int32 FaceIdx = FaceIdxStart + Offset;
+							OutSelection.Add(FaceIdx);
+						}
+					}
 				}
 			}
 		}
@@ -1280,12 +1287,19 @@ namespace GeometryCollection::Facades
 
 			for (int32 TransformIdx : InTransformSelection)
 			{
-				const int32 VertexIndexStart = VertexStarts[TransformToGeometryIndices[TransformIdx]];
-
-				for (int32 Offset = 0; Offset < VertexCounts[TransformToGeometryIndices[TransformIdx]]; ++Offset)
+				if (TransformToGeometryIndices.IsValidIndex(TransformIdx))
 				{
-					const int32 VertexIdx = VertexIndexStart + Offset;
-					OutSelection.Add(VertexIdx);
+					const int32 GeometryIdx = TransformToGeometryIndices[TransformIdx];
+					if (VertexStarts.IsValidIndex(GeometryIdx))
+					{
+						const int32 VertexIndexStart = VertexStarts[TransformToGeometryIndices[TransformIdx]];
+
+						for (int32 Offset = 0; Offset < VertexCounts[TransformToGeometryIndices[TransformIdx]]; ++Offset)
+						{
+							const int32 VertexIdx = VertexIndexStart + Offset;
+							OutSelection.Add(VertexIdx);
+						}
+					}
 				}
 			}
 		}

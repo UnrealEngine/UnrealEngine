@@ -70,10 +70,10 @@ struct FDeleteFleshVerticesDataflowNode : public FDataflowNode
 	DATAFLOW_NODE_DEFINE_INTERNAL(FDeleteFleshVerticesDataflowNode, "DeleteFleshVertices", "Flesh", "")
 	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FGeometryCollection::StaticType(), "Collection")
 public:
-	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection"));
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic, DataflowOutput, DataflowPassthrough = "Collection"));
 	FManagedArrayCollection Collection;
 
-	UPROPERTY(meta = (DataflowInput))
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
 	FDataflowVertexSelection VertexSelection;
 
 	FDeleteFleshVerticesDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
