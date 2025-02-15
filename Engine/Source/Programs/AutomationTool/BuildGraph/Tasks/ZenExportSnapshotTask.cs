@@ -15,7 +15,6 @@ using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.ProjectStore;
 using EpicGames.Serialization;
-using UnrealBuildTool;
 using Microsoft.Extensions.Logging;
 
 namespace AutomationTool.Tasks
@@ -456,13 +455,6 @@ namespace AutomationTool.Tasks
 			return StringId.Sanitize(inString).ToString();
 		}
 
-		private struct CloudConfiguration
-		{
-			public string Host = "";
-			public string BuildsNamespace = "";
-			public CloudConfiguration() {}
-		}
-
 		/// <summary>
 		/// ExecuteAsync the task.
 		/// </summary>
@@ -556,27 +548,13 @@ namespace AutomationTool.Tasks
 			{
 				case SnapshotStorageType.Builds:
 				case SnapshotStorageType.Cloud:
-					ProjectProperties properties = ProjectUtils.GetProjectProperties(_parameters.Project);
-					ConfigHierarchy config = properties.EngineConfigs[HostPlatform.Current.HostEditorPlatform];
-					bool foundConfig = config.TryGetValueGeneric("StorageServers", "Cloud", out CloudConfiguration cloudConfig);
-
 					if (String.IsNullOrEmpty(_parameters.DestinationCloudHost))
 					{
-						if (!foundConfig || String.IsNullOrEmpty(cloudConfig.Host))
-						{
-							throw new AutomationException("Missing destination cloud host");
-						}
-
-						_parameters.DestinationCloudHost = cloudConfig.Host.Split(";")[0];
+						throw new AutomationException("Missing destination cloud host");
 					}
 					if (String.IsNullOrEmpty(_parameters.DestinationCloudNamespace))
 					{
-						if (!foundConfig || String.IsNullOrEmpty(cloudConfig.BuildsNamespace))
-						{
-							throw new AutomationException(String.Format("Missing destination cloud namespace {0}", cloudConfig.BuildsNamespace));
-						}
-
-						_parameters.DestinationCloudNamespace = cloudConfig.BuildsNamespace;
+						throw new AutomationException("Missing destination cloud namespace");
 					}
 					if (String.IsNullOrEmpty(_parameters.DestinationIdentifier))
 					{
