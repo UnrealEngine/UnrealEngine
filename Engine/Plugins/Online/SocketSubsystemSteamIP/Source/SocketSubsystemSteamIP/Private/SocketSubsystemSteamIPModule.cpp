@@ -18,7 +18,7 @@ void FSocketSubsystemSteamIPModule::StartupModule()
 	if (SharedModule.AreSteamDllsLoaded() && bIsNotEditor)
 	{
 		// Settings flags
-		bool bOverrideSocketSubsystem = true;
+		bool bOverrideSocketSubsystem = false;
 
 		// Use this flag from the SteamNetworking configuration so that the IPNetDrivers can be used as needed.
 		if (GConfig)
