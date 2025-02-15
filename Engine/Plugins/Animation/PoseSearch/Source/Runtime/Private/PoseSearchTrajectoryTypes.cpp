@@ -234,7 +234,7 @@ FPoseSearchQueryTrajectory::operator FTransformTrajectory() const
 
 	for (const FPoseSearchQueryTrajectorySample& Sample : Samples)
 	{
-		OutTrajectory.Samples.Add(FTransformTrajectorySample(Sample.Facing, Sample.Position, Sample.AccumulatedSeconds));
+		OutTrajectory.Samples.Add({ Sample.Facing, Sample.Position, Sample.AccumulatedSeconds });
 	}
 
 	return OutTrajectory;
