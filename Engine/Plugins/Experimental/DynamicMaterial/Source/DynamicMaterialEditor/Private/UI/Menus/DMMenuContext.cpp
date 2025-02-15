@@ -26,6 +26,7 @@ UDMMenuContext* UDMMenuContext::Create(const TWeakPtr<SDMMaterialEditor>& InEdit
 UToolMenu* UDMMenuContext::GenerateContextMenu(const FName InMenuName, const TWeakPtr<SDMMaterialEditor>& InEditorWidget, const TWeakPtr<SDMMaterialStage>& InStageWidget, UDMMaterialLayerObject* InLayerObject)
 {
 	UToolMenu* NewMenu = UToolMenus::Get()->RegisterMenu(InMenuName, NAME_None, EMultiBoxType::Menu, false);
+
 	if (!NewMenu)
 	{
 		return nullptr;

@@ -21,8 +21,8 @@
 namespace UE::DynamicMaterialEditor::Private
 {
 	const FLazyName StageSettingsMenuName = TEXT("MaterialDesigner.MaterialStage");
-	const FLazyName StageMenuToggleName = TEXT("StageToggle");
-	const FLazyName StageSourceMenuName = TEXT("MaterialDesigner.MaterialStageSource");
+	const FLazyName StageSettingsSectionName = TEXT("ChangeStageSettings");
+	const FLazyName StageSourceSectionName = TEXT("ChangeStageSource");
 }
 
 TSharedRef<SWidget> FDMMaterialStageMenus::GenerateStageMenu(const TSharedPtr<SDMMaterialSlotEditor>& InSlotWidget,
@@ -41,10 +41,11 @@ TSharedRef<SWidget> FDMMaterialStageMenus::GenerateStageMenu(const TSharedPtr<SD
 			return SNullWidget::NullWidget;
 		}
 
-		//FToolMenuSection& NewSection = NewToolMenu->FindOrAddSection("ChangeMaterialStage");
-		FToolMenuSection& NewSection = NewToolMenu->FindOrAddSection(NAME_None);
-		NewSection.AddDynamicEntry(StageMenuToggleName, FNewToolMenuSectionDelegate::CreateStatic(&FDMMaterialStageMenus::AddStageSettingsSection));
-		NewSection.AddDynamicEntry(StageSourceMenuName, FNewToolMenuSectionDelegate::CreateStatic(&FDMMaterialStageMenus::AddStageSourceSection));
+		FToolMenuSection& ChangeSection = NewToolMenu->FindOrAddSection(StageSettingsSectionName, LOCTEXT("ModifyStage", "Modify Stage"));
+		ChangeSection.AddDynamicEntry(StageSettingsSectionName, FNewToolMenuSectionDelegate::CreateStatic(&FDMMaterialStageMenus::AddStageSettingsSection));
+
+		FToolMenuSection& SourceSection = NewToolMenu->FindOrAddSection(StageSourceSectionName, LOCTEXT("ChangeStageSource", "Change Stage Source"));
+		SourceSection.AddDynamicEntry(StageSourceSectionName, FNewToolMenuSectionDelegate::CreateStatic(&FDMMaterialStageMenus::AddStageSourceSection));
 	}
 
 	FToolMenuContext MenuContext(UDMMenuContext::CreateStage(InSlotWidget->GetEditorWidget(), InStageWidget));
@@ -85,13 +86,14 @@ void FDMMaterialStageMenus::AddStageSettingsSection(FToolMenuSection& InSection)
 	// Only if we can remove a layer can we toggle the base stage.
 	const bool bAllowRemoveLayer = Slot->CanRemoveLayer(Layer);
 
-	InSection.InitSection(StageMenuToggleName, LOCTEXT("MaterialStageMenu", "Stage Actions"), FToolMenuInsert());
+	InSection.InitSection(StageSettingsSectionName, LOCTEXT("MaterialStageMenu", "Stage Actions"), FToolMenuInsert());
 
 	if (bAllowRemoveLayer)
 	{
 		if (StageType == EDMMaterialLayerStage::Base)
 		{
-			InSection.AddMenuEntry(NAME_None,
+			InSection.AddMenuEntry(
+				TEXT("ToggleBase"),
 				LOCTEXT("ToggleLayerBase", "Toggle Base"),
 				LOCTEXT("ToggleLayerBaseTooltip", "Toggle the Layer Base.\n\nAlt+Shift+Left Click"),
 				FSlateIcon(FDynamicMaterialEditorStyle::Get().GetStyleSetName(), TEXT("Icons.Stage.Enabled")),
@@ -114,7 +116,8 @@ void FDMMaterialStageMenus::AddStageSettingsSection(FToolMenuSection& InSection)
 
 	if (StageType == EDMMaterialLayerStage::Mask)
 	{
-		InSection.AddMenuEntry(NAME_None,
+		InSection.AddMenuEntry(
+			TEXT("ToggleMask"),
 			LOCTEXT("ToggleLayerMask", "Toggle Mask"),
 			LOCTEXT("ToggleLayerMaskTooltip", "Toggle the Layer Mask.\n\nAlt+Shift+Left Click"),
 			FSlateIcon(FDynamicMaterialEditorStyle::Get().GetStyleSetName(), TEXT("Icons.Stage.Enabled")),
@@ -139,7 +142,7 @@ void FDMMaterialStageMenus::AddStageSourceSection(FToolMenuSection& InSection)
 {
 	using namespace UE::DynamicMaterialEditor::Private;
 
-	InSection.InitSection(StageSourceMenuName, LOCTEXT("MaterialStageSource", "Change Stage Source"), FToolMenuInsert());
+	InSection.InitSection(StageSourceSectionName, LOCTEXT("MaterialStageSource", "Change Stage Source"), FToolMenuInsert());
 
 	FDMMaterialStageSourceMenus::CreateChangeMaterialStageSource(InSection);
 }

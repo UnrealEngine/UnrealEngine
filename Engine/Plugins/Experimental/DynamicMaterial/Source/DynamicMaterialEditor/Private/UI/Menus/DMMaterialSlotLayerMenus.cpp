@@ -30,7 +30,9 @@
 #include "ScopedTransaction.h"
 #include "Styling/SlateIconFinder.h"
 #include "Templates/SharedPointer.h"
+#include "ToolMenu.h"
 #include "ToolMenus.h"
+#include "ToolMenuSection.h"
 #include "UI/Menus/DMMenuContext.h"
 #include "UI/Widgets/Editor/SDMMaterialSlotEditor.h"
 #include "UI/Widgets/SDMMaterialEditor.h"
@@ -41,12 +43,55 @@
 namespace UE::DynamicMaterialEditor::Private
 {
 	static const FName SlotLayerMenuName = TEXT("MaterialDesigner.MaterialSlot.Layer");
+	static const FName SlotLayerAddMenuName = TEXT("MaterialDesigner.MaterialSlot.AddLayer");
 	static const FName SlotLayerAddSectionName = TEXT("AddLayer");
 	static const FName SlotLayerModifySectionName = TEXT("ModifyLayer");
 	static const FName GlobalValuesSectionName = TEXT("GlobalValues");
 }
 
 TSharedRef<SWidget> FDMMaterialSlotLayerMenus::GenerateSlotLayerMenu(const TSharedPtr<SDMMaterialSlotEditor>& InSlotWidget, UDMMaterialLayerObject* InLayer)
+{
+	return InLayer
+		? GenerateSlotLayerMenu_Layer(InSlotWidget, InLayer)
+		: GenerateSlotLayerMenu_AddLayer(InSlotWidget);
+}
+
+TSharedRef<SWidget> FDMMaterialSlotLayerMenus::GenerateSlotLayerMenu_AddLayer(const TSharedPtr<SDMMaterialSlotEditor>& InSlotWidget)
+{
+	using namespace UE::DynamicMaterialEditor::Private;
+
+	if (!UToolMenus::Get()->IsMenuRegistered(SlotLayerAddMenuName))
+	{
+		UToolMenu* NewToolMenu = UDMMenuContext::GenerateContextMenuDefault(SlotLayerAddMenuName);
+
+		if (!NewToolMenu)
+		{
+			return SNullWidget::NullWidget;
+		}
+
+		FToolMenuSection& AddLayerSection = NewToolMenu->FindOrAddSection(SlotLayerAddSectionName, LOCTEXT("AddLayer", "Add Layer"));
+		AddLayerSection.AddDynamicEntry(SlotLayerAddSectionName, FNewToolMenuSectionDelegate::CreateStatic(&FDMMaterialSlotLayerMenus::AddAddLayerSection));
+		AddLayerSection.InsertPosition.Position = EToolMenuInsertType::First;
+
+		if constexpr (UE::DynamicMaterialEditor::bGlobalValuesEnabled)
+		{
+			FToolMenuSection& GlobalValueSection = NewToolMenu->FindOrAddSection(GlobalValuesSectionName, LOCTEXT("GlobalValue", "Add Global Value Layer"));
+			GlobalValueSection.AddDynamicEntry(GlobalValuesSectionName, FNewToolMenuSectionDelegate::CreateStatic(&FDMMaterialSlotLayerMenus::AddGlobalValueSection));
+		}
+	}
+
+	FToolMenuContext MenuContext(UDMMenuContext::CreateLayer(InSlotWidget->GetEditorWidget(), nullptr));
+
+	if (TSharedPtr<SDMMaterialEditor> EditorWidget = InSlotWidget->GetEditorWidget())
+	{
+		MenuContext.AppendCommandList(EditorWidget->GetCommandList());
+	}
+
+	return UToolMenus::Get()->GenerateWidget(SlotLayerAddMenuName, MenuContext);
+}
+
+TSharedRef<SWidget> FDMMaterialSlotLayerMenus::GenerateSlotLayerMenu_Layer(const TSharedPtr<SDMMaterialSlotEditor>& InSlotWidget,
+	UDMMaterialLayerObject* InLayer)
 {
 	using namespace UE::DynamicMaterialEditor::Private;
 
@@ -59,14 +104,19 @@ TSharedRef<SWidget> FDMMaterialSlotLayerMenus::GenerateSlotLayerMenu(const TShar
 			return SNullWidget::NullWidget;
 		}
 
-		NewToolMenu->AddDynamicSection(TEXT("AddLayer"), FNewToolMenuDelegate::CreateStatic(&FDMMaterialSlotLayerMenus::AddAddLayerSection));
+		FToolMenuSection& AddLayerSection = NewToolMenu->FindOrAddSection(SlotLayerAddSectionName, LOCTEXT("AddLayer", "Add Layer"));
+		AddLayerSection.AddDynamicEntry(SlotLayerAddSectionName, FNewToolMenuSectionDelegate::CreateStatic(&FDMMaterialSlotLayerMenus::AddAddLayerSection));
+		AddLayerSection.InsertPosition.Position = EToolMenuInsertType::First;
 
 		if constexpr (UE::DynamicMaterialEditor::bGlobalValuesEnabled)
 		{
-			NewToolMenu->AddDynamicSection(NAME_None, FNewToolMenuDelegate::CreateStatic(&FDMMaterialSlotLayerMenus::AddGlobalValueSection));
+			FToolMenuSection& GlobalValueSection = NewToolMenu->FindOrAddSection(GlobalValuesSectionName, LOCTEXT("GlobalValue", "Add Global Value Layer"));
+			GlobalValueSection.AddDynamicEntry(GlobalValuesSectionName, FNewToolMenuSectionDelegate::CreateStatic(&FDMMaterialSlotLayerMenus::AddGlobalValueSection));
 		}
 
-		NewToolMenu->AddDynamicSection(NAME_None, FNewToolMenuDelegate::CreateStatic(&FDMMaterialSlotLayerMenus::AddLayerModifySection));
+		FToolMenuSection& ModifyLayerSection = NewToolMenu->FindOrAddSection(SlotLayerModifySectionName, LOCTEXT("ModifyLayer", "Modify Layer"));
+		ModifyLayerSection.AddDynamicEntry(SlotLayerModifySectionName, FNewToolMenuSectionDelegate::CreateStatic(&FDMMaterialSlotLayerMenus::AddLayerModifySection));
+		ModifyLayerSection.InsertPosition.Position = EToolMenuInsertType::Last;
 	}
 
 	FToolMenuContext MenuContext(UDMMenuContext::CreateLayer(InSlotWidget->GetEditorWidget(), InLayer));
@@ -79,16 +129,11 @@ TSharedRef<SWidget> FDMMaterialSlotLayerMenus::GenerateSlotLayerMenu(const TShar
 	return UToolMenus::Get()->GenerateWidget(SlotLayerMenuName, MenuContext);
 }
 
-void FDMMaterialSlotLayerMenus::AddAddLayerSection(UToolMenu* InMenu)
+void FDMMaterialSlotLayerMenus::AddAddLayerSection(FToolMenuSection& InSection)
 {
 	using namespace UE::DynamicMaterialEditor::Private;
 
-	if (!IsValid(InMenu) || InMenu->ContainsSection(SlotLayerAddSectionName))
-	{
-		return;
-	}
-
-	UDMMenuContext* MenuContext = InMenu->FindContext<UDMMenuContext>();
+	UDMMenuContext* MenuContext = InSection.FindContext<UDMMenuContext>();
 
 	if (!MenuContext)
 	{
@@ -123,52 +168,8 @@ void FDMMaterialSlotLayerMenus::AddAddLayerSection(UToolMenu* InMenu)
 		return;
 	}
 
-	FToolMenuSection& NewSection = InMenu->AddSection(SlotLayerAddSectionName, LOCTEXT("AddLayer", "Add Layer"));
-
-	NewSection.AddMenuEntry(
-		NAME_None,
-		LOCTEXT("AddTextureSample", "Texture"),
-		LOCTEXT("AddTextureSampleTooltip", "Add a Material Stage based on a Texture."),
-		GetDefault<UDMMaterialStageExpressionTextureSample>()->GetComponentIcon(),
-		FUIAction(FExecuteAction::CreateWeakLambda(
-			Slot,
-			[Slot, ExpressionClass = TSubclassOf<UDMMaterialStageExpression>(UDMMaterialStageExpressionTextureSample::StaticClass())]
-			{
-				UDMMaterialSlotFunctionLibrary::AddNewLayer_Expression(Slot, ExpressionClass);
-			}
-		))
-	);
-
-	NewSection.AddMenuEntry(
-		NAME_None,
-		LOCTEXT("AddColor", "Solid Color"),
-		LOCTEXT("AddColorTooltip", "Add a new Material Layer with a solid RGB color."),
-		GetDefault<UDMMaterialValueFloat3RGB>()->GetComponentIcon(),
-		FUIAction(FExecuteAction::CreateWeakLambda(
-			Slot,
-			[Slot]
-			{
-				UDMMaterialSlotFunctionLibrary::AddNewLayer_NewLocalValue(Slot, EDMValueType::VT_Float3_RGB);
-			}
-		))
-	);
-
-	NewSection.AddMenuEntry(
-		NAME_None,
-		LOCTEXT("AddEdgeColor", "Texture Edge Color"),
-		LOCTEXT("AddEdgeColorTooltip", "Add a new Material Layer with a solid color based on the edge color on a texture."),
-		GetDefault<UDMMaterialStageExpressionTextureSampleEdgeColor>()->GetComponentIcon(),
-		FUIAction(FExecuteAction::CreateWeakLambda(
-			Slot,
-			[Slot]
-			{
-				UDMMaterialSlotFunctionLibrary::AddNewLayer_Expression(Slot, TSubclassOf<UDMMaterialStageExpression>(UDMMaterialStageExpressionTextureSampleEdgeColor::StaticClass()));
-			}
-		))
-	);
-
-	NewSection.AddMenuEntry(
-		NAME_None,
+	InSection.AddMenuEntry(
+		TEXT("Noise"),
 		LOCTEXT("AddNoise", "Noise"),
 		LOCTEXT("AddNoiseTooltip", "Add a new Material Layer with a noise pattern."),
 		GetDefault<UDMMaterialStageExpressionWorldPositionNoise>()->GetComponentIcon(),
@@ -183,8 +184,8 @@ void FDMMaterialSlotLayerMenus::AddAddLayerSection(UToolMenu* InMenu)
 
 	if (ModelEditorOnlyData->GetDomain() == EMaterialDomain::MD_PostProcess)
 	{
-		NewSection.AddMenuEntry(
-			NAME_None,
+		InSection.AddMenuEntry(
+			TEXT("PostProcess"),
 			LOCTEXT("AddSceneTexture", "Post Process"),
 			LOCTEXT("AddSceneTextureTooltip", "Add a new Material Layer that represents the Scene Texture for a post process material."),
 			GetDefault<UDMMaterialStageExpressionSceneTexture>()->GetComponentIcon(),
@@ -198,12 +199,54 @@ void FDMMaterialSlotLayerMenus::AddAddLayerSection(UToolMenu* InMenu)
 		);
 	}
 
+	InSection.AddMenuEntry(
+		TEXT("SolidColor"),
+		LOCTEXT("AddColor", "Solid Color"),
+		LOCTEXT("AddColorTooltip", "Add a new Material Layer with a solid RGB color."),
+		GetDefault<UDMMaterialValueFloat3RGB>()->GetComponentIcon(),
+		FUIAction(FExecuteAction::CreateWeakLambda(
+			Slot,
+			[Slot]
+			{
+				UDMMaterialSlotFunctionLibrary::AddNewLayer_NewLocalValue(Slot, EDMValueType::VT_Float3_RGB);
+			}
+		))
+	);
+
+	InSection.AddMenuEntry(
+		TEXT("Texture"),
+		LOCTEXT("AddTextureSample", "Texture"),
+		LOCTEXT("AddTextureSampleTooltip", "Add a Material Stage based on a Texture."),
+		GetDefault<UDMMaterialStageExpressionTextureSample>()->GetComponentIcon(),
+		FUIAction(FExecuteAction::CreateWeakLambda(
+			Slot,
+			[Slot, ExpressionClass = TSubclassOf<UDMMaterialStageExpression>(UDMMaterialStageExpressionTextureSample::StaticClass())]
+			{
+				UDMMaterialSlotFunctionLibrary::AddNewLayer_Expression(Slot, ExpressionClass);
+			}
+		))
+	);
+
+	InSection.AddMenuEntry(
+		TEXT("TextureEdgeColor"),
+		LOCTEXT("AddEdgeColor", "Texture Edge Color"),
+		LOCTEXT("AddEdgeColorTooltip", "Add a new Material Layer with a solid color based on the edge color on a texture."),
+		GetDefault<UDMMaterialStageExpressionTextureSampleEdgeColor>()->GetComponentIcon(),
+		FUIAction(FExecuteAction::CreateWeakLambda(
+			Slot,
+			[Slot]
+			{
+				UDMMaterialSlotFunctionLibrary::AddNewLayer_Expression(Slot, TSubclassOf<UDMMaterialStageExpression>(UDMMaterialStageExpressionTextureSampleEdgeColor::StaticClass()));
+			}
+		))
+	);
+
 	const TArray<TStrongObjectPtr<UClass>>& Gradients = UDMMaterialStageGradient::GetAvailableGradients();
 
 	if (!Gradients.IsEmpty())
 	{
-		NewSection.AddSubMenu(
-			NAME_None,
+		InSection.AddSubMenu(
+			TEXT("GradientMenu"),
 			LOCTEXT("AddGradientStage", "Gradient"),
 			LOCTEXT("AddGradientStageTooltip", "Add a Material Stage based on a Material Gradient."),
 			FNewToolMenuDelegate::CreateStatic(&AddLayerMenu_Gradients)
@@ -212,27 +255,22 @@ void FDMMaterialSlotLayerMenus::AddAddLayerSection(UToolMenu* InMenu)
 
 	if constexpr (UE::DynamicMaterialEditor::bGlobalValuesEnabled)
 	{
-		AddGlobalValueSection(InMenu);
+		AddGlobalValueSection(InSection);
 	}
 
-	NewSection.AddSubMenu(
-		TEXT("Advanced"),
+	InSection.AddSubMenu(
+		TEXT("AdvancedMenu"),
 		LOCTEXT("AddAdvancedStage", "Advanced"),
 		LOCTEXT("AddAdvancedStageTooltip", "Add an advanced Material Stage."),
 		FNewToolMenuDelegate::CreateStatic(&AddLayerMenu_Advanced)
 	);
 }
 
-void FDMMaterialSlotLayerMenus::AddLayerModifySection(UToolMenu* InMenu)
+void FDMMaterialSlotLayerMenus::AddLayerModifySection(FToolMenuSection& InSection)
 {
 	using namespace UE::DynamicMaterialEditor::Private;
 
-	if (!IsValid(InMenu) || InMenu->ContainsSection(SlotLayerModifySectionName))
-	{
-		return;
-	}
-
-	const UDMMenuContext* const MenuContext = InMenu->FindContext<UDMMenuContext>();
+	const UDMMenuContext* const MenuContext = InSection.FindContext<UDMMenuContext>();
 	if (!MenuContext)
 	{
 		return;
@@ -250,15 +288,14 @@ void FDMMaterialSlotLayerMenus::AddLayerModifySection(UToolMenu* InMenu)
 		return;
 	}
 
-	FToolMenuSection& NewSection = InMenu->AddSection(SlotLayerModifySectionName, LOCTEXT("LayerActions", "Layer Actions"));
-
 	if (Slot->CanRemoveLayer(Layer))
 	{
 		FSlateIcon ToggleLayerIcon = Layer->IsEnabled()
 			? FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Kismet.VariableList.HideForInstance"))
 			: FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Kismet.VariableList.ExposeForInstance"));
 
-		NewSection.AddMenuEntry(NAME_None,
+		InSection.AddMenuEntry(
+			TEXT("ToggleLayer"),
 			LOCTEXT("ToggleLayer", "Toggle Layer"),
 			LOCTEXT("ToggleLayerTooltip", "Toggle the Layer.\n\nAlt+Left Click"),
 			ToggleLayerIcon,
@@ -278,30 +315,25 @@ void FDMMaterialSlotLayerMenus::AddLayerModifySection(UToolMenu* InMenu)
 		);
 	}
 
-	NewSection.AddMenuEntry(
+	InSection.AddMenuEntry(
 		FDynamicMaterialEditorCommands::Get().InsertDefaultLayerAbove,
 		TAttribute<FText>(),
 		TAttribute<FText>(),
 		FSlateIconFinder::FindIcon("EditableComboBox.Add")
 	);
 
-	NewSection.AddMenuEntry(FGenericCommands::Get().Copy);
-	NewSection.AddMenuEntry(FGenericCommands::Get().Cut);
-	NewSection.AddMenuEntry(FGenericCommands::Get().Paste);
-	NewSection.AddMenuEntry(FGenericCommands::Get().Duplicate);
-	NewSection.AddMenuEntry(FGenericCommands::Get().Delete);
+	InSection.AddMenuEntry(FGenericCommands::Get().Copy);
+	InSection.AddMenuEntry(FGenericCommands::Get().Cut);
+	InSection.AddMenuEntry(FGenericCommands::Get().Paste);
+	InSection.AddMenuEntry(FGenericCommands::Get().Duplicate);
+	InSection.AddMenuEntry(FGenericCommands::Get().Delete);
 }
 
-void FDMMaterialSlotLayerMenus::AddGlobalValueSection(UToolMenu* InMenu)
+void FDMMaterialSlotLayerMenus::AddGlobalValueSection(FToolMenuSection& InSection)
 {
 	using namespace UE::DynamicMaterialEditor::Private;
 
-	if (!IsValid(InMenu))
-	{
-		return;
-	}
-
-	UDMMenuContext* MenuContext = InMenu->FindContext<UDMMenuContext>();
+	UDMMenuContext* MenuContext = InSection.FindContext<UDMMenuContext>();
 
 	if (!MenuContext)
 	{
@@ -322,10 +354,8 @@ void FDMMaterialSlotLayerMenus::AddGlobalValueSection(UToolMenu* InMenu)
 		return;
 	}
 
-	FToolMenuSection& NewSection = InMenu->AddSection(GlobalValuesSectionName, LOCTEXT("GlobalValues", "Add Global Value"));
-
-	NewSection.AddSubMenu(
-		NAME_None,
+	InSection.AddSubMenu(
+		TEXT("GlobalValueMenu"),
 		LOCTEXT("AddValueStage", "Global Value"),
 		LOCTEXT("AddValueStageTooltip", "Add a Material Stage based on a Material Value defined above."),
 		FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
@@ -356,9 +386,9 @@ void FDMMaterialSlotLayerMenus::AddGlobalValueSection(UToolMenu* InMenu)
 				for (UDMMaterialValue* Value : Values)
 				{
 					InMenu->AddMenuEntry(
-						NAME_None,
+						TEXT("Value"),
 						FToolMenuEntry::InitMenuEntry(
-							NAME_None,
+							Value->GetFName(),
 							Value->GetDescription(),
 							LOCTEXT("AddValueStageSpecificTooltip", "Add a Material Stage based on this Material Value."),
 							Value->GetComponentIcon(),
@@ -374,8 +404,8 @@ void FDMMaterialSlotLayerMenus::AddGlobalValueSection(UToolMenu* InMenu)
 			})
 	);
 
-	NewSection.AddSubMenu(
-		NAME_None,
+	InSection.AddSubMenu(
+		TEXT("NewGlobalValue"),
 		LOCTEXT("AddNewValueStage", "New Global Value"),
 		LOCTEXT("AddNewValueStageTooltip", "Add a new global Material Value as use it as a Material Stage."),
 		FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
@@ -409,9 +439,9 @@ void FDMMaterialSlotLayerMenus::AddGlobalValueSection(UToolMenu* InMenu)
 					const FSlateIcon ValueIcon = UDMValueDefinitionLibrary::GetValueIcon(ValueType);
 
 					InMenu->AddMenuEntry(
-						NAME_None,
+						TEXT("NewGlobalValue"),
 						FToolMenuEntry::InitMenuEntry(
-							NAME_None,
+							*Name.ToString(),
 							Name,
 							FormattedTooltip,
 							ValueIcon,
@@ -440,9 +470,9 @@ void FDMMaterialSlotLayerMenus::AddSlotMenuEntry(const TSharedPtr<SDMMaterialSlo
 	}
 
 	InMenu->AddMenuEntry(
-		NAME_None,
+		TEXT("Slot"),
 		FToolMenuEntry::InitMenuEntry(
-			NAME_None,
+			TargetSlot->GetFName(),
 			InName,
 			LOCTEXT("AddSlotStageSpecificTooltip", "Add a Material Stage based on this Material Slot."),
 			FSlateIcon(),
@@ -591,9 +621,9 @@ void FDMMaterialSlotLayerMenus::AddLayerInputsMenu_Slots(UToolMenu* InMenu)
 		else
 		{
 			InMenu->AddMenuEntry(
-				NAME_None,
+				TEXT("Slot"),
 				FToolMenuEntry::InitSubMenu(
-					NAME_None,
+					CurrentSlot->GetFName(),
 					LOCTEXT("AddSlotStage2", "Add Slot Output"),
 					LOCTEXT("AddSlotStageTooltip2", "Add a Material Stage based on the output of another Material Slot."),
 					FNewToolMenuDelegate::CreateStatic(&AddLayerInputsMenu_Slot_Properties, CurrentSlot))
@@ -632,6 +662,11 @@ void FDMMaterialSlotLayerMenus::AddLayerMenu_Gradients(UToolMenu* InMenu)
 
 	const TArray<TStrongObjectPtr<UClass>>& Gradients = UDMMaterialStageGradient::GetAvailableGradients();
 
+	FToolMenuSection& NewSection = InMenu->AddSection(
+		TEXT("Gradient"),
+		LOCTEXT("Gradients", "Gradients")
+	);
+
 	for (const TStrongObjectPtr<UClass>& Gradient : Gradients)
 	{
 		UDMMaterialStageGradient* GradientCDO = Cast<UDMMaterialStageGradient>(Gradient->GetDefaultObject());
@@ -643,39 +678,33 @@ void FDMMaterialSlotLayerMenus::AddLayerMenu_Gradients(UToolMenu* InMenu)
 
 		const FText MenuName = GradientCDO->GetDescription();
 
-		InMenu->AddMenuEntry(
-			NAME_None,
-			FToolMenuEntry::InitMenuEntry(
-				NAME_None,
-				MenuName,
-				LOCTEXT("ChangeGradientSourceTooltip", "Change the source of this stage to a Material Gradient."),
-				GradientCDO->GetComponentIcon(),
-				FUIAction(FExecuteAction::CreateWeakLambda(
-					Slot,
-					[Slot, GradientClass = TSubclassOf<UDMMaterialStageGradient>(Gradient.Get())]
-					{
-						UDMMaterialSlotFunctionLibrary::AddNewLayer_Gradient(Slot, GradientClass);
-					}
-				))
-			)
+		NewSection.AddMenuEntry(
+			GradientCDO->GetFName(),
+			MenuName,
+			LOCTEXT("ChangeGradientSourceTooltip", "Change the source of this stage to a Material Gradient."),
+			GradientCDO->GetComponentIcon(),
+			FUIAction(FExecuteAction::CreateWeakLambda(
+				Slot,
+				[Slot, GradientClass = TSubclassOf<UDMMaterialStageGradient>(Gradient.Get())]
+				{
+					UDMMaterialSlotFunctionLibrary::AddNewLayer_Gradient(Slot, GradientClass);
+				}
+			))
 		);
 	}
 
-	InMenu->AddMenuEntry(
-		NAME_None,
-		FToolMenuEntry::InitMenuEntry(
-			NAME_None,
-			LOCTEXT("AddColorAtlas", "Color Atlas"),
-			LOCTEXT("AddColorAtlasTooltip", "Add a new Material Layer with a Color Atlas."),
-			GetDefault<UDMMaterialValueColorAtlas>()->GetComponentIcon(),
-			FUIAction(FExecuteAction::CreateWeakLambda(
-				Slot,
-				[Slot]
-				{
-					UDMMaterialSlotFunctionLibrary::AddNewLayer_NewLocalValue(Slot, EDMValueType::VT_ColorAtlas);
-				}
-			))
-		)
+	NewSection.AddMenuEntry(
+		TEXT("ColorAtlas"),
+		LOCTEXT("AddColorAtlas", "Color Atlas"),
+		LOCTEXT("AddColorAtlasTooltip", "Add a new Material Layer with a Color Atlas."),
+		GetDefault<UDMMaterialValueColorAtlas>()->GetComponentIcon(),
+		FUIAction(FExecuteAction::CreateWeakLambda(
+			Slot,
+			[Slot]
+			{
+				UDMMaterialSlotFunctionLibrary::AddNewLayer_NewLocalValue(Slot, EDMValueType::VT_ColorAtlas);
+			}
+		))
 	);
 }
 
@@ -724,12 +753,12 @@ void FDMMaterialSlotLayerMenus::AddLayerMenu_Advanced(UToolMenu* InMenu)
 	}
 
 	FToolMenuSection& NewSection = InMenu->AddSection(
-		NAME_None,
+		TEXT("Advanced"),
 		LOCTEXT("Advanced", "Advanced")
 	);
 
 	NewSection.AddMenuEntry(
-		NAME_None,
+		TEXT("Text"),
 		LOCTEXT("AddText", "Text"),
 		LOCTEXT("AddTextTooltip", "Add a Material Stage based on a Text Renderer."),
 		GetDefault<UDMRenderTargetTextRenderer>()->GetComponentIcon(),
@@ -743,7 +772,7 @@ void FDMMaterialSlotLayerMenus::AddLayerMenu_Advanced(UToolMenu* InMenu)
 	);
 
 	NewSection.AddMenuEntry(
-		NAME_None,
+		TEXT("Widget"),
 		LOCTEXT("AddWidget", "Widget"),
 		LOCTEXT("AddWidgetTooltip", "Add a Material Stage based on a Widget Renderer."),
 		GetDefault<UDMRenderTargetUMGWidgetRenderer>()->GetComponentIcon(),
@@ -757,7 +786,7 @@ void FDMMaterialSlotLayerMenus::AddLayerMenu_Advanced(UToolMenu* InMenu)
 	);
 
 	NewSection.AddMenuEntry(
-		NAME_None,
+		TEXT("MaterialFunction"),
 		LOCTEXT("AddMaterialFunction", "Material Function"),
 		LOCTEXT("AddMaterialFunctionTooltip", "Add a new Material Layer based on a Material Function."),
 		GetDefault<UDMMaterialStageFunction>()->GetComponentIcon(),
@@ -801,7 +830,7 @@ void FDMMaterialSlotLayerMenus::AddLayerMenu_Advanced(UToolMenu* InMenu)
 		if (bHasValidSlot)
 		{
 			NewSection.AddSubMenu(
-				NAME_None,
+				TEXT("SlotOutput"),
 				LOCTEXT("AddSlotStage", "Slot Output"),
 				LOCTEXT("AddSlotStageTooltip", "Add a Material Stage based on the output of another Material Slot."),
 				FNewToolMenuDelegate::CreateStatic(&AddLayerInputsMenu_Slots)

@@ -3,7 +3,6 @@
 #pragma once
 
 class UDMMenuContext;
-class UToolMenu;
 struct FToolMenuSection;
 
 class FDMMediaStreamStageSourceMenuExtender
@@ -16,9 +15,9 @@ public:
 private:
 	bool bIntegrated = false;
 
-	void ExtendMenu_ChangeSource(UToolMenu* InMenu);
+	void ExtendMenu_ChangeSource(FToolMenuSection& InSection);
 
-	void ExtendMenu_AddLayer(UToolMenu* InMenu);
+	void ExtendMenu_AddLayer(FToolMenuSection& InSection);
 
 	void ChangeSourceToMediaStreamFromContext(UDMMenuContext* InMenuContext);
 

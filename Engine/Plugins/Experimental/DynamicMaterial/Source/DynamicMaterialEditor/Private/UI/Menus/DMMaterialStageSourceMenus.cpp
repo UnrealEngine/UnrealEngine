@@ -64,8 +64,8 @@ TSharedRef<SWidget> FDMMaterialStageSourceMenus::MakeChangeSourceMenu(const TSha
 			return SNullWidget::NullWidget;
 		}
 
-		FToolMenuSection& NewSection = NewToolMenu->FindOrAddSection("ChangeMaterialStage", LOCTEXT("ChangeStageSource", "Change Stage Source"));
-		NewSection.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateStatic(&CreateChangeMaterialStageSource));
+		FToolMenuSection& NewSection = NewToolMenu->FindOrAddSection(TEXT("ChangeStageSource"), LOCTEXT("ChangeStageSource", "Change Stage Source"));
+		NewSection.AddDynamicEntry(TEXT("ChangeStageSource"), FNewToolMenuSectionDelegate::CreateStatic(&CreateChangeMaterialStageSource));
 	}
 
 	FToolMenuContext MenuContext(UDMMenuContext::CreateStage(InSlotWidget->GetEditorWidget(), InStageWidget));
@@ -706,6 +706,11 @@ void FDMMaterialStageSourceMenus::GenerateChangeSourceMenu_Gradients(UToolMenu* 
 		return;
 	}
 
+	FToolMenuSection& NewSection = InMenu->AddSection(
+		TEXT("Gradient"),
+		LOCTEXT("Gradients", "Gradients")
+	);
+
 	for (TStrongObjectPtr<UClass> GradientClass : Gradients)
 	{
 		UDMMaterialStageGradient* GradientCDO = Cast<UDMMaterialStageGradient>(GradientClass->GetDefaultObject());
@@ -714,75 +719,69 @@ void FDMMaterialStageSourceMenus::GenerateChangeSourceMenu_Gradients(UToolMenu* 
 		{
 			const FText MenuName = GradientCDO->GetDescription();
 
-			InMenu->AddMenuEntry(
-				NAME_None,
-				FToolMenuEntry::InitMenuEntry(
-					NAME_None,
-					MenuName,
-					LOCTEXT("ChangeSourceGradientTooltip", "Change the source of this stage to a Material Gradient."),
-					GradientCDO->GetComponentIcon(),
-					FUIAction(FExecuteAction::CreateWeakLambda(
-						MenuContext,
-						[MenuContext, GradientClass]()
+			NewSection.AddMenuEntry(
+				GradientCDO->GetFName(),
+				MenuName,
+				LOCTEXT("ChangeSourceGradientTooltip", "Change the source of this stage to a Material Gradient."),
+				GradientCDO->GetComponentIcon(),
+				FUIAction(FExecuteAction::CreateWeakLambda(
+					MenuContext,
+					[MenuContext, GradientClass]()
+					{
+						UDMMaterialStage* const Stage = MenuContext->GetStage();
+						if (!Stage)
 						{
-							UDMMaterialStage* const Stage = MenuContext->GetStage();
-							if (!Stage)
-							{
-								return;
-							}
+							return;
+						}
 
-							UDMMaterialStageSource* const StageSource = Stage->GetSource();
-							if (!StageSource)
-							{
-								return;
-							}
+						UDMMaterialStageSource* const StageSource = Stage->GetSource();
+						if (!StageSource)
+						{
+							return;
+						}
 
-							if (StageSource->IsA<UDMMaterialStageBlend>())
-							{
-								FScopedTransaction Transaction(LOCTEXT("SetStageInputBase", "Set Material Designer Base Source"));
-								Stage->Modify();
+						if (StageSource->IsA<UDMMaterialStageBlend>())
+						{
+							FScopedTransaction Transaction(LOCTEXT("SetStageInputBase", "Set Material Designer Base Source"));
+							Stage->Modify();
 
-								UDMMaterialStageInputGradient::ChangeStageInput_Gradient(
-									Stage,
-									GradientClass.Get(), UDMMaterialStageBlend::InputB,
-									FDMMaterialStageConnectorChannel::WHOLE_CHANNEL,
-									FDMMaterialStageConnectorChannel::WHOLE_CHANNEL
-								);
-							}
-							else if (StageSource->IsA<UDMMaterialStageThroughputLayerBlend>())
-							{
-								FScopedTransaction Transaction(LOCTEXT("SetStageInputMask", "Set Material Designer Mask Source"));
-								Stage->Modify();
-								UDMMaterialStageInputGradient::ChangeStageInput_Gradient(
-									Stage,
-									GradientClass.Get(), 
-									UDMMaterialStageThroughputLayerBlend::InputMaskSource,
-									FDMMaterialStageConnectorChannel::WHOLE_CHANNEL,
-									FDMMaterialStageConnectorChannel::WHOLE_CHANNEL
-								);
-							}
-							else
-							{
-								ensureMsgf(false, TEXT("Invalid stage type (%s)"), *StageSource->GetClass()->GetName());
-							}
-						})
-					)
+							UDMMaterialStageInputGradient::ChangeStageInput_Gradient(
+								Stage,
+								GradientClass.Get(), UDMMaterialStageBlend::InputB,
+								FDMMaterialStageConnectorChannel::WHOLE_CHANNEL,
+								FDMMaterialStageConnectorChannel::WHOLE_CHANNEL
+							);
+						}
+						else if (StageSource->IsA<UDMMaterialStageThroughputLayerBlend>())
+						{
+							FScopedTransaction Transaction(LOCTEXT("SetStageInputMask", "Set Material Designer Mask Source"));
+							Stage->Modify();
+							UDMMaterialStageInputGradient::ChangeStageInput_Gradient(
+								Stage,
+								GradientClass.Get(), 
+								UDMMaterialStageThroughputLayerBlend::InputMaskSource,
+								FDMMaterialStageConnectorChannel::WHOLE_CHANNEL,
+								FDMMaterialStageConnectorChannel::WHOLE_CHANNEL
+							);
+						}
+						else
+						{
+							ensureMsgf(false, TEXT("Invalid stage type (%s)"), *StageSource->GetClass()->GetName());
+						}
+					})
 			));
 		}
 	}
 
-	InMenu->AddMenuEntry(
-		NAME_None,
-		FToolMenuEntry::InitMenuEntry(
-			NAME_None,
-			LOCTEXT("ChangeSourceColorAtlas", "Color Atlas"),
-			LOCTEXT("ChangeSourceColorAtlasTooltip", "Change the source of this stage to a Color Atlas."),
-			GetDefault<UDMMaterialValueColorAtlas>()->GetComponentIcon(),
-			FUIAction(
-				FExecuteAction::CreateStatic(
-					&ChangeSourceToColorAtlasFromContext,
-					MenuContext
-				)
+	NewSection.AddMenuEntry(
+		TEXT("ColorAtlas"),
+		LOCTEXT("ChangeSourceColorAtlas", "Color Atlas"),
+		LOCTEXT("ChangeSourceColorAtlasTooltip", "Change the source of this stage to a Color Atlas."),
+		GetDefault<UDMMaterialValueColorAtlas>()->GetComponentIcon(),
+		FUIAction(
+			FExecuteAction::CreateStatic(
+				&ChangeSourceToColorAtlasFromContext,
+				MenuContext
 			)
 		)
 	);
@@ -1465,42 +1464,6 @@ void FDMMaterialStageSourceMenus::CreateChangeMaterialStageSource(FToolMenuSecti
 
 	const TArray<TStrongObjectPtr<UClass>>& Gradients = UDMMaterialStageGradient::GetAvailableGradients();
 
-	InSection.AddMenuEntry("TextureSample",
-		LOCTEXT("TextureSample", "Texture"),
-		LOCTEXT("ChangeSourceTextureSampleTooltip", "Change the source of this stage to a texture."),
-		GetDefault<UDMMaterialStageExpressionTextureSample>()->GetComponentIcon(),
-		FUIAction(
-			FExecuteAction::CreateStatic(
-				&ChangeSourceToTextureSampleFromContext,
-				MenuContext
-			)
-		)
-	);
-
-	InSection.AddMenuEntry("SolidColor",
-		LOCTEXT("ChangeSourceColorRGB", "Solid Color"),
-		LOCTEXT("ChangeSourceColorRGBTooltip", "Change the source of this stage to a Solid Color."),
-		GetDefault<UDMMaterialValueFloat3RGB>()->GetComponentIcon(),
-		FUIAction(
-			FExecuteAction::CreateStatic(
-				&ChangeSourceToSolidColorRGBFromContext,
-				MenuContext
-			)
-		)
-	);
-
-	InSection.AddMenuEntry("TextureSample_EdgeColor",
-		LOCTEXT("AddTextureSampleEgdeColor", "Texture Edge Color"),
-		LOCTEXT("ChangeSourceTextureSampleEdgeColorTooltip", "Change the source of this stage to the edge color of a texture."),
-		GetDefault<UDMMaterialStageExpressionTextureSampleEdgeColor>()->GetComponentIcon(),
-		FUIAction(
-			FExecuteAction::CreateStatic(
-				&ChangeSourceToTextureSampleEdgeColorFromContext,
-				MenuContext
-			)
-		)
-	);
-
 	InSection.AddMenuEntry("Noise",
 		LOCTEXT("ChangeSourceNoise", "Noise"),
 		LOCTEXT("ChangeSourceNoiseTooltip", "Change the source of this stage to a Noise Renderer."),
@@ -1531,6 +1494,42 @@ void FDMMaterialStageSourceMenus::CreateChangeMaterialStageSource(FToolMenuSecti
 			)
 		);
 	}
+
+	InSection.AddMenuEntry("SolidColor",
+		LOCTEXT("ChangeSourceColorRGB", "Solid Color"),
+		LOCTEXT("ChangeSourceColorRGBTooltip", "Change the source of this stage to a Solid Color."),
+		GetDefault<UDMMaterialValueFloat3RGB>()->GetComponentIcon(),
+		FUIAction(
+			FExecuteAction::CreateStatic(
+				&ChangeSourceToSolidColorRGBFromContext,
+				MenuContext
+			)
+		)
+	);
+
+	InSection.AddMenuEntry("TextureSample",
+		LOCTEXT("TextureSample", "Texture"),
+		LOCTEXT("ChangeSourceTextureSampleTooltip", "Change the source of this stage to a texture."),
+		GetDefault<UDMMaterialStageExpressionTextureSample>()->GetComponentIcon(),
+		FUIAction(
+			FExecuteAction::CreateStatic(
+				&ChangeSourceToTextureSampleFromContext,
+				MenuContext
+			)
+		)
+	);
+
+	InSection.AddMenuEntry("TextureSample_EdgeColor",
+		LOCTEXT("AddTextureSampleEgdeColor", "Texture Edge Color"),
+		LOCTEXT("ChangeSourceTextureSampleEdgeColorTooltip", "Change the source of this stage to the edge color of a texture."),
+		GetDefault<UDMMaterialStageExpressionTextureSampleEdgeColor>()->GetComponentIcon(),
+		FUIAction(
+			FExecuteAction::CreateStatic(
+				&ChangeSourceToTextureSampleEdgeColorFromContext,
+				MenuContext
+			)
+		)
+	);
 
 	if constexpr (UE::DynamicMaterialEditor::bGlobalValuesEnabled)
 	{
