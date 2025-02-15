@@ -40,7 +40,7 @@ namespace uba
 		bool IsSet(u32 timeOutMs = ~0u);
 		void* GetHandle();
 	private:
-		#if defined(__aarch64__)
+		#if PLATFORM_MAC || defined(__aarch64__)
 		u64 m_data[16];
 		#else
 		u64 m_data[13];
