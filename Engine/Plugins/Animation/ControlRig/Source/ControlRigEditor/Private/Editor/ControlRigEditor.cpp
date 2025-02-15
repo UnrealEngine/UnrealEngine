@@ -1590,7 +1590,7 @@ void FControlRigEditor::RefreshDetailView()
 
 bool FControlRigEditor::DetailViewShowsAnyRigElement() const
 {
-	return DetailViewShowsStruct(FRigBaseElement::StaticStruct());
+	return DetailViewShowsStruct(FRigBaseElement::StaticStruct()) || DetailViewShowsStruct(FRigBaseComponent::StaticStruct());
 }
 
 bool FControlRigEditor::DetailViewShowsRigElement(FRigHierarchyKey InKey) const
@@ -1758,7 +1758,9 @@ void FControlRigEditor::Compile()
 			return;
 		}
 
-		TArray< TWeakObjectPtr<UObject> > SelectedObjects = GetSelectedObjectsFromDetailView();
+		const TArray< TWeakObjectPtr<UObject> > SelectedObjects = GetSelectedObjectsFromDetailView();
+		const TArray<FRigHierarchyKey> SelectedHierarchyKeysInDetailsView = GetSelectedRigElementsFromDetailView();
+		const TArray<FRigHierarchyKey> SelectedHierarchyKeysInHierarchy = ControlRigBlueprint->GetHierarchy()->GetSelectedHierarchyKeys();
 
 		if(IsConstructionModeEnabled())
 		{
@@ -1792,11 +1794,6 @@ void FControlRigEditor::Compile()
 				OnAnimInitialized();
 			}
 		}
-		
-		if (SelectedObjects.Num() > 0)
-		{
-			RefreshDetailView();
-		}
 
 		if (UControlRigEditorSettings::Get()->bResetControlTransformsOnCompile)
 		{
@@ -1823,6 +1820,19 @@ void FControlRigEditor::Compile()
 		if (FControlRigEditMode* EditMode = GetEditMode())
 		{
 			EditMode->RecreateControlShapeActors();
+		}
+		
+		if (!SelectedHierarchyKeysInDetailsView.IsEmpty())
+		{
+			SetDetailViewForRigElements(SelectedHierarchyKeysInDetailsView);
+		}
+		else if (!SelectedObjects.IsEmpty())
+		{
+			RefreshDetailView();
+		}
+		if(!SelectedHierarchyKeysInHierarchy.IsEmpty())
+		{
+			ControlRigBlueprint->GetHierarchyController()->SetHierarchySelection(SelectedHierarchyKeysInHierarchy);
 		}
 	}
 }

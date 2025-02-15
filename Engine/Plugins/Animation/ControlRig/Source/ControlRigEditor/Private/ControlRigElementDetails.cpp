@@ -1672,20 +1672,30 @@ void FRigBaseElementDetails::CustomizeComponents(IDetailLayoutBuilder& DetailBui
 			{
 				DetailPropertyRow->IsEnabled(false);
 			}
-			DetailPropertyRow->GetPropertyHandle()->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([this, ComponentName]()
-			{
-				for(int32 ElementIndex = 0; ElementIndex < PerElementInfos.Num(); ElementIndex++)
-				{
-					if(URigHierarchy* Hierarchy = PerElementInfos[ElementIndex].GetHierarchy())
-					{
-						const FRigComponentKey ComponentKey(PerElementInfos[ElementIndex].Element.GetKey(), ComponentName);
-						if(const FRigBaseComponent* Component = Hierarchy->FindComponent(ComponentKey))
-						{
-							Hierarchy->Notify(ERigHierarchyNotification::ComponentContentChanged, Component);
-						}
-					}
-				}
-			}));
+
+			FSimpleDelegate OnThisOrChildPropertyChanged = FSimpleDelegate::CreateLambda([this, ComponentName]()
+            {
+            	for(int32 ElementIndex = 0; ElementIndex < PerElementInfos.Num(); ElementIndex++)
+            	{
+            		if(URigHierarchy* Hierarchy = PerElementInfos[ElementIndex].GetHierarchy())
+            		{
+            			const FRigComponentKey ComponentKey(PerElementInfos[ElementIndex].Element.GetKey(), ComponentName);
+            			if(const FRigBaseComponent* Component = Hierarchy->FindComponent(ComponentKey))
+            			{
+            				if(URigHierarchy* DefaultHierarchy = PerElementInfos[ElementIndex].GetDefaultHierarchy())
+            				{
+            					if(URigHierarchyController* Controller = DefaultHierarchy->GetController())
+            					{
+            						FRigComponentState State = Component->GetState();
+            						Controller->SetComponentState(ComponentKey, State, true);
+            					}
+            				}
+            			}
+            		}
+            	}
+            });
+			DetailPropertyRow->GetPropertyHandle()->SetOnPropertyValueChanged(OnThisOrChildPropertyChanged);
+			DetailPropertyRow->GetPropertyHandle()->SetOnChildPropertyValueChanged(OnThisOrChildPropertyChanged);
 		}
 	}
 }

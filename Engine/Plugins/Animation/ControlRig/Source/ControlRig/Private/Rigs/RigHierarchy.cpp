@@ -878,6 +878,9 @@ void URigHierarchy::CopyHierarchy(URigHierarchy* InHierarchy)
 		return;
 	}
 
+	// remember the previous selection
+	const TArray<FRigHierarchyKey> PreviousSelection = GetSelectedHierarchyKeys();
+
 	// unlink any existing pose adapter
 	UnlinkPoseAdapter();
 
@@ -1156,6 +1159,14 @@ void URigHierarchy::CopyHierarchy(URigHierarchy* InHierarchy)
 
 	bIsCopyingHierarchy = false;
 	Notify(ERigHierarchyNotification::HierarchyCopied, {});
+
+	if(!PreviousSelection.IsEmpty())
+	{
+		if(URigHierarchyController* Controller = GetController())
+		{
+			Controller->SetHierarchySelection(PreviousSelection, false);
+		}
+	}
 }
 
 uint32 URigHierarchy::GetNameHash() const
@@ -2290,7 +2301,7 @@ TArray<FRigElementKey> URigHierarchy::GetSelectedKeys(ERigElementType InTypeFilt
 	return Selection;
 }
 
-TArray<FRigHierarchyKey> URigHierarchy::GetSelectedHierarchyKeys() const
+const TArray<FRigHierarchyKey>& URigHierarchy::GetSelectedHierarchyKeys() const
 {
 	LLM_SCOPE_BYNAME(TEXT("Animation/ControlRig"));
 	

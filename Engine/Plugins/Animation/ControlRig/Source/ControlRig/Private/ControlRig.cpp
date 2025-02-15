@@ -991,8 +991,8 @@ bool UControlRig::Execute(const FName& InEventName)
 	{
 		check(Hierarchy);
 		
-		// remember the previous selection
-		const TArray<FRigElementKey> PreviousSelection = Hierarchy->GetSelectedKeys();
+		// remember the previous selection (copy here since it may change during the code path below)
+		const TArray<FRigHierarchyKey> PreviousSelection = Hierarchy->GetSelectedHierarchyKeys();
 
 		// construction mode means that we are running the construction event
 		// constantly for testing purposes.
@@ -1089,7 +1089,7 @@ bool UControlRig::Execute(const FName& InEventName)
 			
 			// set it here to reestablish the selection. the notifications
 			// will be eaten since we still have the bSuspend flag on in the controller.
-			Hierarchy->GetController()->SetSelection(PreviousSelection);
+			Hierarchy->GetController()->SetHierarchySelection(PreviousSelection);
 			
 		} // destroy DisableSelectionNotifications
 
@@ -1113,21 +1113,44 @@ bool UControlRig::Execute(const FName& InEventName)
 		}
 
 		// synchronize the selection now with the new hierarchy after running construction
-		const TArray<const FRigBaseElement*> CurrentSelection = Hierarchy->GetSelectedElements();
-		for(const FRigBaseElement* SelectedElement : CurrentSelection)
+		const TArray<FRigHierarchyKey>& CurrentSelection = Hierarchy->GetSelectedHierarchyKeys();
+		for(const FRigHierarchyKey& SelectedHierarchyKey : CurrentSelection)
 		{
-			if(!PreviousSelection.Contains(SelectedElement->GetKey()))
+			if(!PreviousSelection.Contains(SelectedHierarchyKey))
 			{
-				Hierarchy->Notify(ERigHierarchyNotification::ElementSelected, SelectedElement);
+				if(SelectedHierarchyKey.IsElement())
+				{
+					if(const FRigBaseElement* SelectedElement = Hierarchy->Find(SelectedHierarchyKey.GetElement()))
+					{
+						Hierarchy->Notify(ERigHierarchyNotification::ElementSelected, SelectedElement);
+					}
+				}
+				if(SelectedHierarchyKey.IsComponent())
+				{
+					if(const FRigBaseComponent* SelectedComponent = Hierarchy->FindComponent(SelectedHierarchyKey.GetComponent()))
+					{
+						Hierarchy->Notify(ERigHierarchyNotification::ComponentSelected, SelectedComponent);
+					}
+				}
 			}
 		}
-		for(const FRigElementKey& PreviouslySelectedKey : PreviousSelection)
+		for(const FRigHierarchyKey& PreviouslySelectedKey : PreviousSelection)
 		{
-			if(const FRigBaseElement* PreviouslySelectedElement = Hierarchy->Find(PreviouslySelectedKey))
+			if(!CurrentSelection.Contains(PreviouslySelectedKey))
 			{
-				if(!CurrentSelection.Contains(PreviouslySelectedElement))
+				if(PreviouslySelectedKey.IsElement())
 				{
-					Hierarchy->Notify(ERigHierarchyNotification::ElementDeselected, PreviouslySelectedElement);
+					if(const FRigBaseElement* SelectedElement = Hierarchy->Find(PreviouslySelectedKey.GetElement()))
+					{
+						Hierarchy->Notify(ERigHierarchyNotification::ElementDeselected, SelectedElement);
+					}
+				}
+				if(PreviouslySelectedKey.IsComponent())
+				{
+					if(const FRigBaseComponent* SelectedComponent = Hierarchy->FindComponent(PreviouslySelectedKey.GetComponent()))
+					{
+						Hierarchy->Notify(ERigHierarchyNotification::ComponentDeselected, SelectedComponent);
+					}
 				}
 			}
 		}

@@ -151,14 +151,7 @@ struct CONTROLRIGEDITOR_API FRigTreeDelegates
 		}
 		if (const URigHierarchy* Hierarchy = GetHierarchy())
 		{
-			const TArray<FRigElementKey> SelectedElementKeys = Hierarchy->GetSelectedKeys(); 
-			TArray<FRigHierarchyKey> Selection;
-			Selection.Reserve(SelectedElementKeys.Num());
-			for(const FRigElementKey& SelectedElementKey : SelectedElementKeys)
-			{
-				Selection.Emplace(SelectedElementKey);
-			}
-			return Selection;
+			return Hierarchy->GetSelectedHierarchyKeys(); 
 		}
 		return {};
 	}

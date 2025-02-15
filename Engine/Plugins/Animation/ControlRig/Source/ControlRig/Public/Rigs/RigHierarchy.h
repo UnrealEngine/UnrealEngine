@@ -1972,8 +1972,13 @@ public:
 	 * Returns the keys of selected elements and components
 	 * @return An array of the currently selected elements
 	 */
-	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	TArray<FRigHierarchyKey> GetSelectedHierarchyKeys() const;
+	UFUNCTION(BlueprintCallable, Category = URigHierarchy, meta = (DisplayName = "Get Selected Hierarchy Keys", ScriptName = "GetSelectedHierarchyKeys"))
+	TArray<FRigHierarchyKey> GetSelectedHierarchyKeys_ForBlueprint() const
+	{
+		return GetSelectedHierarchyKeys();
+	}
+
+	const TArray<FRigHierarchyKey>& GetSelectedHierarchyKeys() const;
 
 	/**
 	 * Returns true if any element is selected and respects the provided predicate 
