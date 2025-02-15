@@ -40,7 +40,11 @@ namespace uba
 		bool IsSet(u32 timeOutMs = ~0u);
 		void* GetHandle();
 	private:
+		#if PLATFORM_LINUX
+		u64 m_data[13];
+		#else
 		u64 m_data[16];
+		#endif
 		SharedEvent(const SharedEvent&) = delete;
 		void operator=(const SharedEvent&) = delete;
 	};
