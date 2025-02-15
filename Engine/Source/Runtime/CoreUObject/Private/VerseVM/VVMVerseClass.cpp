@@ -117,6 +117,7 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 {
 	Super::Link(Ar, bRelinkExistingProperties);
 
+#if WITH_SERVER_CODE
 	UPackage* Package = GetPackage();
 	EVersePackageType PackageType;
 	(void)Verse::FPackageName::GetVersePackageNameFromUPackagePath(Package->GetFName(), &PackageType);
@@ -134,14 +135,13 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 
 		TStringBuilder<Verse::Names::DefaultNameLength> OldPackageName(InPlace, Package->GetName(), '/', OldName);
 		TStringBuilder<Verse::Names::DefaultNameLength> PackageName(InPlace, Package->GetName());
-		Redirects.Emplace(ECoreRedirectFlags::Type_Package, OldPackageName.ToString(), PackageName.ToString());
-
 		TStringBuilder<Verse::Names::DefaultNameLength> OldFullName(InPlace, OldPackageName, '.', OldShortName);
 		TStringBuilder<Verse::Names::DefaultNameLength> FullName(InPlace, PackageName, '.', Name);
 		Redirects.Emplace(ECoreRedirectFlags::Type_Class, OldFullName.ToString(), FullName.ToString());
 
 		FCoreRedirects::AddRedirectList(Redirects, FullName.ToString());
 	}
+#endif
 
 	// Properties which represent native C++ members need to be removed from the
 	// destruct chain, as they will be destructed by the native C++ destructor.
