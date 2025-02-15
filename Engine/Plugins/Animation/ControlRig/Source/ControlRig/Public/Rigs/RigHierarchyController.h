@@ -693,7 +693,7 @@ public:
 	 * @return Returns true if successful.
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
-	bool AddParent(FRigElementKey InChild, FRigElementKey InParent, float InWeight = 0.f, bool bMaintainGlobalTransform = true, const FName& InDisplayLabel = NAME_None, bool bSetupUndo = false);
+	bool AddParent(FRigElementKey InChild, FRigElementKey InParent, float InWeight = 0.f, bool bMaintainGlobalTransform = true, FName InDisplayLabel = NAME_None, bool bSetupUndo = false);
 
 	/**
 	* Adds a new parent to an element. For elements that allow only one parent the parent will be replaced (Same as ::SetParent).
@@ -752,7 +752,7 @@ public:
 	 * @return Returns true if successful.
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
-	bool AddAvailableSpace(FRigElementKey InControl, FRigElementKey InSpace, const FName& InDisplayLabel = NAME_None, bool bSetupUndo = false, bool bPrintPythonCommand = false);
+	bool AddAvailableSpace(FRigElementKey InControl, FRigElementKey InSpace, FName InDisplayLabel = NAME_None, bool bSetupUndo = false, bool bPrintPythonCommand = false);
 
 	/**
 	 * Adds a new available space to the given control

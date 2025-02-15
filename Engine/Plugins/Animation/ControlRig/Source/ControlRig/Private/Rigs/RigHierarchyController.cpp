@@ -3524,7 +3524,7 @@ FName URigHierarchyController::SetDisplayName(FRigControlElement* InControlEleme
 	return InControlElement->Settings.DisplayName;
 }
 
-bool URigHierarchyController::AddParent(FRigElementKey InChild, FRigElementKey InParent, float InWeight, bool bMaintainGlobalTransform, const FName& InDisplayLabel, bool bSetupUndo)
+bool URigHierarchyController::AddParent(FRigElementKey InChild, FRigElementKey InParent, float InWeight, bool bMaintainGlobalTransform, FName InDisplayLabel, bool bSetupUndo)
 {
 	if(!IsValid())
 	{
@@ -4101,7 +4101,7 @@ bool URigHierarchyController::SetParent(FRigElementKey InChild, FRigElementKey I
 	return bParentSet;
 }
 
-bool URigHierarchyController::AddAvailableSpace(FRigElementKey InControl, FRigElementKey InSpace, const FName& InDisplayLabel, bool bSetupUndo, bool bPrintPythonCommand)
+bool URigHierarchyController::AddAvailableSpace(FRigElementKey InControl, FRigElementKey InSpace, FName InDisplayLabel, bool bSetupUndo, bool bPrintPythonCommand)
 {
 	if(!IsValid())
 	{
