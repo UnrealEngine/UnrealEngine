@@ -7,6 +7,7 @@
 #include "Chaos/TriangleCollisionPoint.h"
 #include "GeometryCollection/Facades/CollectionMeshFacade.h"
 #include "GeometryCollection/Facades/CollectionPositionTargetFacade.h"
+#include "GeometryCollection/Facades/CollectionCollisionFacade.h"
 #include "ChaosFlesh/TetrahedralCollection.h"
 #include "ChaosFlesh/ChaosFleshCollectionFacade.h"
 
@@ -157,6 +158,21 @@ void FSetVertexTrianglePositionTargetBindingDataflowNode::Evaluate(UE::Dataflow:
 					}
 				}
 			}
+		}
+		SetValue(Context, MoveTemp(InCollection), &Collection);
+	}
+}
+
+void FSetCollidableVerticesDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA<DataType>(&Collection))
+	{
+		DataType InCollection = GetValue<DataType>(Context, &Collection);
+		if (IsConnected(&VertexSelection))
+		{
+			GeometryCollection::Facades::FCollisionFacade CollisionFacade(InCollection);
+			const FDataflowVertexSelection& InDataflowVertexSelection = GetValue(Context, &VertexSelection);
+			CollisionFacade.SetCollisionEnabled(InDataflowVertexSelection.AsArray());
 		}
 		SetValue(Context, MoveTemp(InCollection), &Collection);
 	}

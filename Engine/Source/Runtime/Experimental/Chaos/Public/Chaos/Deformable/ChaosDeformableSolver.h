@@ -220,7 +220,7 @@ namespace Chaos::Softs
 		TUniquePtr <TArray<TVec3<int32>>> TetmeshSurfaceElements;
 		TUniquePtr <TArray<Chaos::TVec4<int32>>> AllElements;
 		TUniquePtr <FTriangleMesh> SurfaceTriangleMesh;
-		TUniquePtr <TArray<int32>> SurfaceVertices;
+		TUniquePtr <TArray<int32>> SurfaceCollisionVertices;
 		TUniquePtr <TArray<TArray<int32>>> AllIncidentElements;
 		TUniquePtr <TArray<TArray<int32>>> AllIncidentElementsLocal;
 		TUniquePtr <TArray<FSolverReal>> AllTetEMeshArray;

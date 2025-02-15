@@ -35,6 +35,7 @@
 #include "GeometryCollection/Facades/CollectionKinematicBindingFacade.h"
 #include "GeometryCollection/Facades/CollectionVertexBoneWeightsFacade.h"
 #include "GeometryCollection/Facades/CollectionPositionTargetFacade.h"
+#include "GeometryCollection/Facades/CollectionCollisionFacade.h"
 #include "GeometryCollection/Facades/CollectionConstraintOverrideFacade.h"
 #include "GeometryCollection/Facades/CollectionMeshFacade.h"
 #include "GeometryCollection/Facades/CollectionMuscleActivationFacade.h"
@@ -164,7 +165,7 @@ namespace Chaos::Softs
 		{
 			ParticleComponentIndex.Reset(new TArray<int32>());
 			SurfaceTriangleMesh.Reset(new Chaos::FTriangleMesh());
-			SurfaceVertices.Reset(new TArray<int32>);
+			SurfaceCollisionVertices.Reset(new TArray<int32>);
 		}
 		if (Property.bUseGridBasedConstraints)
 		{
@@ -1451,16 +1452,34 @@ namespace Chaos::Softs
 						{
 							int32 SurfaceOffset = SurfaceElements->Num();
 							SurfaceElements->SetNum(SurfaceOffset + Indices->Num());
+							TArray<int32> SurfaceVertices;
 							for (int32 i = 0; i < Indices->Num(); i++)
 							{
 								for (int32 j = 0; j < 3; j++)
 								{
 									(*SurfaceElements)[i + SurfaceOffset][j] = VertexOffset + (*Indices)[i][j];
+									SurfaceVertices.Add(VertexOffset + (*Indices)[i][j]);
 								}
 							}
+							TSet<int32> UniqueSurfaceVertices(SurfaceVertices);
+							GeometryCollection::Facades::FCollisionFacade CollisionFacade(*Rest);
+							if (CollisionFacade.IsValid()) //Collision vertices are specified
+							{
+								for (int32 SurfaceVertexIdx: UniqueSurfaceVertices)
+								{
+									if (CollisionFacade.IsCollisionEnabled(SurfaceVertexIdx - VertexOffset))
+									{
+										SurfaceCollisionVertices->Add(SurfaceVertexIdx);
+									}
+								}
+							}
+							else
+							{
+								SurfaceCollisionVertices->Append(UniqueSurfaceVertices.Array());
+							}
 						}
-						VertexOffset += Vertex->Num();
 
+						VertexOffset += Vertex->Num();
 						
 						if (!Property.bDoInComponentSpringCollision || Property.bDoSphereRepulsion) //Component-Component collisions or sphere repulsion
 						{
@@ -1491,7 +1510,6 @@ namespace Chaos::Softs
 		}
 
 		SurfaceTriangleMesh->Init(*SurfaceElements);
-		SurfaceTriangleMesh->GetVertexSetAsArray(*SurfaceVertices);
 
 		VertexOffset = 0;
 
@@ -1567,11 +1585,11 @@ namespace Chaos::Softs
 			int32 NRadius = Property.NRingExcluded;
 			SurfaceTriangleMesh->GetPointToNeighborsMap();
 			SurfaceTriangleMesh->GetPointToTriangleMap(); //Initialize Maps before parallel
-			ParticleTriangleExclusionMap.Reserve(SurfaceVertices->Num());
-			PhysicsParallelFor(SurfaceVertices->Num(),
+			ParticleTriangleExclusionMap.Reserve(SurfaceCollisionVertices->Num());
+			PhysicsParallelFor(SurfaceCollisionVertices->Num(),
 				[this, &NRadius](int32 i)
 				{
-					int32 VertexId = (*SurfaceVertices)[i];
+					int32 VertexId = (*SurfaceCollisionVertices)[i];
 					TSet<int32>& TriangleSet = ParticleTriangleExclusionMap.FindOrAdd(VertexId);
 					TSet<int32> NRing;
 					if (NRadius > 1)
@@ -1835,11 +1853,11 @@ namespace Chaos::Softs
 					this->TriangleMeshCollisions->InitFlesh(InParticles, Property.SpringCollisionSearchRadius, this->Property.bCollideWithFullMesh);
 					if (Property.bDoInComponentSpringCollision)
 					{
-						this->GSWeakConstraints->CollisionDetectionSpatialHashInComponent(this->Evolution->Particles(), *SurfaceVertices, *SurfaceTriangleMesh, ParticleTriangleExclusionMap, TriangleMeshCollisions->GetDynamicSpatialHash(), Property.SpringCollisionSearchRadius, Property.SpringCollisionStiffness, Property.bAllowSliding);
+						this->GSWeakConstraints->CollisionDetectionSpatialHashInComponent(this->Evolution->Particles(), *SurfaceCollisionVertices, *SurfaceTriangleMesh, ParticleTriangleExclusionMap, TriangleMeshCollisions->GetDynamicSpatialHash(), Property.SpringCollisionSearchRadius, Property.SpringCollisionStiffness, Property.bAllowSliding);
 					}
 					else
 					{
-						this->GSWeakConstraints->CollisionDetectionSpatialHash(this->Evolution->Particles(), *SurfaceVertices, *SurfaceTriangleMesh, *ParticleComponentIndex, TriangleMeshCollisions->GetDynamicSpatialHash(), Property.SpringCollisionSearchRadius, Property.SpringCollisionStiffness, Property.bAllowSliding);
+						this->GSWeakConstraints->CollisionDetectionSpatialHash(this->Evolution->Particles(), *SurfaceCollisionVertices, *SurfaceTriangleMesh, *ParticleComponentIndex, TriangleMeshCollisions->GetDynamicSpatialHash(), Property.SpringCollisionSearchRadius, Property.SpringCollisionStiffness, Property.bAllowSliding);
 					}
 					TArray<TArray<int32>> WCCollisionConstraints, WCCollisionIncidentElements, WCCollisionIncidentElementsLocal;
 					this->GSWeakConstraints->ComputeCollisionWCDataSimplified(WCCollisionConstraints, WCCollisionIncidentElements, WCCollisionIncidentElementsLocal);
@@ -1855,7 +1873,7 @@ namespace Chaos::Softs
 			Evolution->ConstraintInits()[InitIndex] 
 				= [this](FSolverParticles& InParticles, const FSolverReal Dt)
 				{
-					this->GSSphereRepulsionConstraints->UpdateSphereRepulsionConstraints(this->Evolution->Particles(), *SurfaceVertices, *ParticleComponentIndex);
+					this->GSSphereRepulsionConstraints->UpdateSphereRepulsionConstraints(this->Evolution->Particles(), *SurfaceCollisionVertices, *ParticleComponentIndex);
 					TArray<TArray<int32>> SphereRepulsionConstraints, SphereRepulsionIncidentElements, SphereRepulsionIncidentElementsLocal;
 					this->GSSphereRepulsionConstraints->ReturnSphereRepulsionConstraints(SphereRepulsionConstraints, SphereRepulsionIncidentElements, SphereRepulsionIncidentElementsLocal);
 					this->GSMainConstraint->AddTransientConstraints(SphereRepulsionConstraints, SphereRepulsionIncidentElements, SphereRepulsionIncidentElementsLocal);
