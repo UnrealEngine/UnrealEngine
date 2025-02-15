@@ -1401,7 +1401,6 @@ void FDataflowNode::ForwardInput(UE::Dataflow::FContext& Context, const UE::Data
 		if (const FDataflowInput* Input = FindInput(InputReference))
 		{
 			// we need to pull the value first so the upstream of the graph evaluate 
-			Input->PullValue(Context);
 			Output->ForwardInput(Input, Context);
 		}
 		else
