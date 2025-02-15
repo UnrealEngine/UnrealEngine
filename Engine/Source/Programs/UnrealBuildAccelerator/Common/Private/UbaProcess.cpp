@@ -139,9 +139,9 @@ namespace uba
 	,	m_id(id)
 	,	m_comMemory(detourEnabled ? m_session.m_processCommunicationAllocator.Alloc(TC("")) : FileMappingAllocator::Allocation())
 		#if !PLATFORM_WINDOWS
-	,	m_cancelEvent(*(m_comMemory.memory ? (new (m_comMemory.memory) Event) : (Event*)nullptr))
-	,	m_writeEvent(*(m_comMemory.memory ? (new (m_comMemory.memory + sizeof(Event)) Event) : (Event*)nullptr))
-	,	m_readEvent(*(m_comMemory.memory ? (new (m_comMemory.memory + sizeof(Event)*2) Event) : (Event*)nullptr))
+	,	m_cancelEvent(*(m_comMemory.memory ? (new (m_comMemory.memory) SharedEvent) : (SharedEvent*)nullptr))
+	,	m_writeEvent(*(m_comMemory.memory ? (new (m_comMemory.memory + sizeof(SharedEvent)) SharedEvent) : (SharedEvent*)nullptr))
+	,	m_readEvent(*(m_comMemory.memory ? (new (m_comMemory.memory + sizeof(SharedEvent)*2) SharedEvent) : (SharedEvent*)nullptr))
 		#endif
 	,	m_detourEnabled(detourEnabled)
 	,	m_writtenFilesLock(parent ? parent->m_writtenFilesLock : *new Futex())
@@ -151,9 +151,9 @@ namespace uba
 	{
 		if (m_comMemory.memory)
 		{
-			m_cancelEvent.Create(true, true);
-			m_writeEvent.Create(false, true);
-			m_readEvent.Create(false, true);
+			m_cancelEvent.Create(true);
+			m_writeEvent.Create(false);
+			m_readEvent.Create(false);
 		}
 	}
 
@@ -173,9 +173,9 @@ namespace uba
 		if (m_comMemory.memory)
 		{
 			#if !PLATFORM_WINDOWS
-			m_cancelEvent.~Event();
-			m_writeEvent.~Event();
-			m_readEvent.~Event();
+			m_cancelEvent.~SharedEvent();
+			m_writeEvent.~SharedEvent();
+			m_readEvent.~SharedEvent();
 			#endif
 			m_session.m_processCommunicationAllocator.Free(m_comMemory);
 		}
@@ -496,8 +496,8 @@ namespace uba
 		u8* comMemory = m_comMemory.memory;
 		u64 comMemorySize = CommunicationMemSize;
 		#if !PLATFORM_WINDOWS
-		comMemory += sizeof(Event) * 3;
-		comMemorySize -= sizeof(Event) * 3;
+		comMemory += sizeof(SharedEvent) * 3;
+		comMemorySize -= sizeof(SharedEvent) * 3;
 		#endif
 
 		u32 retryCount = 0; // Do not allow retry
@@ -606,9 +606,9 @@ namespace uba
 		{
 			#if !PLATFORM_WINDOWS
 			SCOPED_FUTEX(m_comMemoryLock, lock);
-			m_cancelEvent.~Event();
-			m_writeEvent.~Event();
-			m_readEvent.~Event();
+			m_cancelEvent.~SharedEvent();
+			m_writeEvent.~SharedEvent();
+			m_readEvent.~SharedEvent();
 			#endif
 			m_session.m_processCommunicationAllocator.Free(m_comMemory);
 			m_comMemory = {};

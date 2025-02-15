@@ -113,9 +113,9 @@ namespace uba
 	#else
 		Futex m_comMemoryLock;
 		Atomic<bool> m_cancelled;
-		Event& m_cancelEvent;
-		Event& m_writeEvent;
-		Event& m_readEvent;
+		SharedEvent& m_cancelEvent;
+		SharedEvent& m_writeEvent;
+		SharedEvent& m_readEvent;
 
 		int m_stdOutPipe = -1;
 		int m_stdErrPipe = -1;

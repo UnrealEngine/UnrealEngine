@@ -50,49 +50,57 @@ namespace uba
 		return true;
 	}
 
+	template<class EventType>
+	bool TestEventsImpl(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	{
+		EventType ev;
+		if (!ev.Create(true))
+			return logger.Error(TC("Failed to create event"));
+
+		Thread t([&]()
+			{
+				Sleep(500);
+				//logger.Info(TC("Setting event"));
+				ev.Set();
+				Sleep(500);
+				return true;
+			});
+
+		if (ev.IsSet(1))
+			return logger.Error(TC("Event was set after 1ms timeout where it should take 500ms"));
+
+		if (ev.IsSet(0))
+			return logger.Error(TC("Event was set after no timeout where it should take 500ms"));
+
+		//logger.Info(TC("Waiting for event"));
+		if (!ev.IsSet(2000))
+			return logger.Error(TC("Event was not set after 2000ms where it should take 500ms"));
+		//logger.Info(TC("Event was set"));
+
+		if (t.Wait(0))
+			return logger.Error(TC("Thread wait timed out. Should already be done after 2000ms"));
+
+		if (!t.Wait(2000))
+			return logger.Error(TC("Thread wait did not timed out should be done after 2000ms"));
+
+		#if 0 // Long time test... disabled by default
+		u64 time = GetTime();
+		EventType ev2(true);
+		ev2.IsSet(10 * 60 * 1000);
+		if (TimeToMs((GetTime() - time) < 9 * 60 * 1000))
+			return logger.Error(TC("Event timeout was way too fast"));
+		#endif
+		return true;
+	}
+
 	bool TestEvents(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
-		for (u32 i=0; i!=2; ++i)
-		{
-			Event ev;
-			if (!ev.Create(true, i == 1))
-				return logger.Error(TC("Failed to create event"));
-
-			Thread t([&]()
-				{
-					Sleep(500);
-					//logger.Info(TC("Setting event"));
-					ev.Set();
-					Sleep(500);
-					return true;
-				});
-
-			if (ev.IsSet(1))
-				return logger.Error(TC("Event was set after 1ms timeout where it should take 500ms"));
-
-			if (ev.IsSet(0))
-				return logger.Error(TC("Event was set after no timeout where it should take 500ms"));
-
-			//logger.Info(TC("Waiting for event"));
-			if (!ev.IsSet(2000))
-				return logger.Error(TC("Event was not set after 2000ms where it should take 500ms"));
-			//logger.Info(TC("Event was set"));
-
-			if (t.Wait(0))
-				return logger.Error(TC("Thread wait timed out. Should already be done after 2000ms"));
-
-			if (!t.Wait(2000))
-				return logger.Error(TC("Thread wait did not timed out should be done after 2000ms"));
-
-			#if 0 // Long time test... disabled by default
-			u64 time = GetTime();
-			Event ev2(true);
-			ev2.IsSet(10 * 60 * 1000);
-			if (TimeToMs((GetTime() - time) < 9 * 60 * 1000))
-				return logger.Error(TC("Event timeout was way too fast"));
-			#endif
-		}
-
+		if (!TestEventsImpl<Event>(logger, rootDir))
+			return false;
+		#if !PLATFORM_WINDOWS
+		if (!TestEventsImpl<SharedEvent>(logger, rootDir))
+			return false;
+		#endif
 		return true;
 	}
 

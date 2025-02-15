@@ -9,10 +9,10 @@ namespace uba
 	class Event
 	{
 	public:
-		Event();
+		Event() = default;
 		Event(bool manualReset);
 		~Event();
-		bool Create(bool manualReset, bool shared = false);
+		bool Create(bool manualReset);
 		void Destroy();
 		void Set();
 		void Reset();
@@ -20,13 +20,29 @@ namespace uba
 		bool IsSet(u32 timeOutMs = ~0u);
 		void* GetHandle();
 	private:
-		#if PLATFORM_WINDOWS
-		void* m_ev;
-		#else
-		u64 m_data[16];
-		#endif
-
+		struct EventImpl* m_impl = nullptr;
 		Event(const Event&) = delete;
 		void operator=(const Event&) = delete;
 	};
+
+#if !PLATFORM_WINDOWS
+	class SharedEvent
+	{
+	public:
+		SharedEvent();
+		SharedEvent(bool manualReset);
+		~SharedEvent();
+		bool Create(bool manualReset);
+		void Destroy();
+		void Set();
+		void Reset();
+		bool IsCreated();
+		bool IsSet(u32 timeOutMs = ~0u);
+		void* GetHandle();
+	private:
+		u64 m_data[16];
+		SharedEvent(const SharedEvent&) = delete;
+		void operator=(const SharedEvent&) = delete;
+	};
+#endif
 }

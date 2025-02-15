@@ -15,9 +15,9 @@ namespace uba
 {
 	int g_comFd = -1;
 	int g_sessionPid = -1;
-	Event* g_cancelEvent;
-	Event* g_readEvent;
-	Event* g_writeEvent;
+	SharedEvent* g_cancelEvent;
+	SharedEvent* g_readEvent;
+	SharedEvent* g_writeEvent;
 	u8* g_messageMappingMem;
 
 	void PreInit(const char* logFile);
@@ -76,10 +76,10 @@ static void __attribute__((constructor(102))) PreInitCtor()
 		return;
 	}
 
-	g_cancelEvent = ((Event*)rptr);
-	g_readEvent = ((Event*)rptr) + 1;
-	g_writeEvent = ((Event*)rptr) + 2;
-	g_messageMappingMem = rptr + sizeof(Event) * 3;
+	g_cancelEvent = ((SharedEvent*)rptr);
+	g_readEvent = ((SharedEvent*)rptr) + 1;
+	g_writeEvent = ((SharedEvent*)rptr) + 2;
+	g_messageMappingMem = rptr + sizeof(SharedEvent) * 3;
 
 	AddExceptionHandler();
 
@@ -126,7 +126,7 @@ namespace uba
 	{
 		m_begin = g_messageMappingMem;
 		m_pos = m_begin;
-		m_end = m_begin + CommunicationMemSize - sizeof(Event) * 3;
+		m_end = m_begin + CommunicationMemSize - sizeof(SharedEvent) * 3;
 	}
 
 	void BinaryWriter::Flush(bool waitOnResponse)
@@ -155,6 +155,6 @@ namespace uba
 	{
 		m_begin = g_messageMappingMem;
 		m_pos = m_begin;
-		m_end = m_begin + CommunicationMemSize - sizeof(Event) * 3;
+		m_end = m_begin + CommunicationMemSize - sizeof(SharedEvent) * 3;
 	}
 }

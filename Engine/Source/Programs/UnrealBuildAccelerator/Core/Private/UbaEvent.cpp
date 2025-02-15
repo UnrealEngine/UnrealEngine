@@ -23,14 +23,14 @@ namespace uba
 		EventImpl() = default;
 		~EventImpl() { Destroy(); }
 
-		bool Create(bool manualReset, bool shared = false)
+		bool Create(bool mr, bool shared = false)
 		{
 			static_assert(Atomic<u32>::is_always_lock_free, "atomic<T> not lock free, can't work in shared mem");
 			static_assert(Atomic<TriggerType>::is_always_lock_free, "atomic<T> not lock free, can't work in shared mem");
 			static_assert(Atomic<bool>::is_always_lock_free, "atomic<T> not lock free, can't work in shared mem");
 
 			UBA_ASSERTF(!m_initialized, "Can't create already created Event");
-			m_manualReset = manualReset;
+			m_manualReset = mr;
 
 			pthread_mutexattr_t attrmutex;
 			if (pthread_mutexattr_init(&attrmutex) != 0)
@@ -257,6 +257,12 @@ namespace uba
 			return false;
 		}
 
+		union
+		{
+			EventImpl* next;
+			bool manualReset;
+		};
+
 	private:
 		enum TriggerType { TriggerType_None, TriggerType_One, TriggerType_All };
 
@@ -289,41 +295,30 @@ namespace uba
 			EventImpl* next;
 			bool manualReset;
 		};
+
+		bool Create(bool mr) { handle = CreateEvent(nullptr, mr, false, NULL); return handle != 0; }
+		void Set() { SetEvent(handle); }
+		void Reset() { ResetEvent(handle); }
+		bool IsSet(u32 timeOutMs) { return WaitForSingleObject(handle, timeOutMs) == 0;} 
 	};
-	Futex g_firstEventLock[2];
-	EventImpl* g_firstEvent[2];
 #endif
 
+	Futex g_firstEventLock[2];
+	EventImpl* g_firstEvent[2];
 
-	Event::Event()
-	{
-		#if PLATFORM_WINDOWS
-		m_ev = nullptr;
-		#else
-		static_assert(sizeof(m_data) >= sizeof(EventImpl));
-		new (m_data) EventImpl();
-		#endif
-	}
 
 	Event::Event(bool manualReset)
 	{
-		#if !PLATFORM_WINDOWS
-		new (m_data) EventImpl();
-		#endif
-		Create(manualReset, false);
+		Create(manualReset);
 	}
 
 	Event::~Event()
 	{
 		Destroy();
-		#if !PLATFORM_WINDOWS
-		((EventImpl&)m_data).~EventImpl();
-		#endif
 	}
 
-	bool Event::Create(bool manualReset, bool shared)
+	bool Event::Create(bool manualReset)
 	{
-		#if PLATFORM_WINDOWS
 		EventImpl* impl = nullptr;
 		SCOPED_FUTEX(g_firstEventLock[manualReset], lock);
 		auto*& first = g_firstEvent[manualReset];
@@ -336,91 +331,120 @@ namespace uba
 
 		if (!impl)
 		{
-			impl = new EventImpl;
-			impl->handle = CreateEvent(nullptr, manualReset, false, NULL);
-			UBA_ASSERT(impl->handle);
+			impl = new EventImpl();
+			impl->Create(manualReset);
 		}
 		else
-			ResetEvent(impl->handle);
+			impl->Reset();
 
 		impl->manualReset = manualReset;
-		m_ev = impl;
+		m_impl = impl;
 		return true;
-		#else
-		return ((EventImpl&)m_data).Create(manualReset, shared);
-		#endif
 	}
 
 	void Event::Destroy()
 	{
-		#if PLATFORM_WINDOWS
-		if (m_ev)
-		{
-			auto impl = (EventImpl*)m_ev;
-			m_ev = nullptr;
-			bool manualReset = impl->manualReset;
-			auto*& first = g_firstEvent[manualReset];
-			SCOPED_FUTEX(g_firstEventLock[manualReset], l);
-			impl->next = first;
-			first = impl;
-		}
-		#else
-		((EventImpl&)m_data).Destroy();
-		#endif
+		if (!m_impl)
+			return;
+		auto impl = m_impl;
+		m_impl = nullptr;
+		bool manualReset = impl->manualReset;
+		auto*& first = g_firstEvent[manualReset];
+		SCOPED_FUTEX(g_firstEventLock[manualReset], l);
+		impl->next = first;
+		first = impl;
 	}
 
 	void Event::Set()
 	{
-		#if PLATFORM_WINDOWS
-		if (!m_ev)
-			return;
-		SetEvent(((EventImpl*)m_ev)->handle);
-		#else
-		((EventImpl&)m_data).Set();
-		#endif
+		if (m_impl)
+			m_impl->Set();
 	}
 
 	void Event::Reset()
 	{
-		#if PLATFORM_WINDOWS
-		if (!m_ev)
-			return;
-		ResetEvent(((EventImpl*)m_ev)->handle);
-		#else
-		((EventImpl&)m_data).Reset();
-		#endif
+		if (m_impl)
+			m_impl->Reset();
 	}
 
 	bool Event::IsCreated()
 	{
-		#if PLATFORM_WINDOWS
-		return m_ev != nullptr;
-		#else
-		return ((EventImpl&)m_data).IsCreated();
-		#endif
+		return m_impl != nullptr;
 	}
 
 	bool Event::IsSet(u32 timeOutMs)
 	{
-		#if PLATFORM_WINDOWS
-		if (!m_ev)
-			return false;
-		return WaitForSingleObject(((EventImpl*)m_ev)->handle, timeOutMs) == 0;
-		#else
-		return ((EventImpl&)m_data).IsSet(timeOutMs);
-		#endif
+		if (m_impl)
+			return m_impl->IsSet(timeOutMs);
+		return false;
 	}
 
 	void* Event::GetHandle()
 	{
 		#if PLATFORM_WINDOWS
-		if (!m_ev)
+		if (!m_impl)
 			return nullptr;
-		return ((EventImpl*)m_ev)->handle;
+		return m_impl->handle;
 		#else
 		UBA_ASSERTF(false, "Event::GetHandle not available");
 		return 0;
 		#endif
 	}
 
+
+#if !PLATFORM_WINDOWS
+	SharedEvent::SharedEvent()
+	{
+		static_assert(sizeof(m_data) >= sizeof(EventImpl));
+		new (m_data) EventImpl();
+	}
+
+	SharedEvent::SharedEvent(bool manualReset)
+	{
+		new (m_data) EventImpl();
+		Create(manualReset);
+	}
+
+	SharedEvent::~SharedEvent()
+	{
+		Destroy();
+		((EventImpl&)m_data).~EventImpl();
+	}
+
+	bool SharedEvent::Create(bool manualReset)//, bool shared)
+	{
+		return ((EventImpl&)m_data).Create(manualReset, true);
+	}
+
+	void SharedEvent::Destroy()
+	{
+		((EventImpl&)m_data).Destroy();
+	}
+
+	void SharedEvent::Set()
+	{
+		((EventImpl&)m_data).Set();
+	}
+
+	void SharedEvent::Reset()
+	{
+		((EventImpl&)m_data).Reset();
+	}
+
+	bool SharedEvent::IsCreated()
+	{
+		return ((EventImpl&)m_data).IsCreated();
+	}
+
+	bool SharedEvent::IsSet(u32 timeOutMs)
+	{
+		return ((EventImpl&)m_data).IsSet(timeOutMs);
+	}
+
+	void* SharedEvent::GetHandle()
+	{
+		UBA_ASSERTF(false, "Event::GetHandle not available");
+		return 0;
+	}
+#endif
 }
