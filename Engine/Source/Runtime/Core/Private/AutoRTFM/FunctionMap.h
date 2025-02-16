@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "GlobalData.h"
 
 namespace AutoRTFM
@@ -74,3 +76,5 @@ auto FunctionMapTryLookup(TReturnType (*Function)(TParameterTypes...)) -> TRetur
 }
 
 } // namespace AutoRTFM
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

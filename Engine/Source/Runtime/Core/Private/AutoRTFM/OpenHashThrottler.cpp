@@ -233,14 +233,14 @@ void FOpenHashThrottler::UpdateLogStats()
 	}
 
 	const double TimeSinceLastLog = LogStats.TimeSinceLastReset;
-	UE_LOG(LogAutoRTFM, Display,
-		TEXT("Transaction Hash Statistics\n")
-		TEXT("-----------------------------\n")
-		/* a */ TEXT("%f / %f seconds spent hashing (%.1f%%, target: %.1f%%)\n")
-		/* b */ TEXT(" * %zu hash calls (avr: %.1f calls/second)\n")
-		/* c */ TEXT(" * %zu / %zu open validations skipped (%.1f%%)\n")
-		/* d */ TEXT(" * %zu bytes hashed (avr: %.1f bytes/call, %.1f bytes/second)\n")
-		/* e */ TEXT(" * %zu write records (avr: %.1f records/call)\n"),
+	AUTORTFM_LOG(
+		"Transaction Hash Statistics\n"
+		"-----------------------------\n"
+		/* a */ "%f / %f seconds spent hashing (%.1f%%, target: %.1f%%)\n"
+		/* b */ " * %zu hash calls (avr: %.1f calls/second)\n"
+		/* c */ " * %zu / %zu open validations skipped (%.1f%%)\n"
+		/* d */ " * %zu bytes hashed (avr: %.1f bytes/call, %.1f bytes/second)\n"
+		/* e */ " * %zu write records (avr: %.1f records/call)\n",
 		/* a.0 */ LogStats.TimeSpentHashing,
 		/* a.1 */ TimeSinceLastLog,
 		/* a.2 */ 100 * LogStats.TimeSpentHashing / TimeSinceLastLog,

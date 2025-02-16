@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "Toggles.h"
 #include "Utils.h"
 
@@ -145,7 +147,7 @@ struct FStats final
 			else if constexpr (IsStatsKindMaximum<Kind>())
 			{
 				uint64_t* const Ptr = &Datas[static_cast<size_t>(Kind)];
-				*Ptr = FMath::Max(*Ptr, Data);
+				*Ptr = std::max<uint64_t>(*Ptr, Data);
 			}
 		}
 	}
@@ -179,3 +181,5 @@ private:
 };
 
 } // namespace AutoRTFM
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

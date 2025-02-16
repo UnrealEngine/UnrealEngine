@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "Utils.h"
+#include "ContextInlines.h"
 
 #if PLATFORM_WINDOWS
 #include "Windows/WindowsHWrapper.h"
@@ -10,15 +12,11 @@
 #include <execinfo.h>
 #endif
 
-#include "Containers/StringConv.h"
-#include "Misc/CoreMiscDefines.h"
-
-DEFINE_LOG_CATEGORY(LogAutoRTFM)
 
 namespace AutoRTFM
 {
 
-FString GetFunctionDescription(void* FunctionPtr)
+std::string GetFunctionDescription(void* FunctionPtr)
 {
 #if PLATFORM_WINDOWS
     // This is gross, but it works. It's possible for someone to have SymInitialized before. But if they had, then this
@@ -37,14 +35,62 @@ FString GetFunctionDescription(void* FunctionPtr)
     }
     else
     {
-        return TEXT("<error getting description>");
+        return "<error getting description>";
     }
 #else // PLATFORM_WINDOWS -> so !PLATFORM_WINDOWS
     char** const symbols = backtrace_symbols(&FunctionPtr, 1);
-    FString Name(ANSI_TO_TCHAR(*symbols));
+    std::string Name(*symbols);
     free(symbols);
     return Name;
 #endif // PLATFORM_WINDOWS -> so !PLATFORM_WINDOWS
+}
+
+UE_AUTORTFM_API FORCENOINLINE void ReportError(const char* Format, ...)
+{
+	FContext* const Context = FContext::Get();
+
+	AUTORTFM_FATAL_IF(!Context->IsTransactional(), "AutoRTFM::ReportError() was called from outside a transaction");
+
+	const ForTheRuntime::EAutoRTFMInternalAbortActionState InternalAbortAction = ForTheRuntime::GetInternalAbortAction();
+
+	if (Format)
+	{
+		if (InternalAbortAction == ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash)
+		{
+			va_list Args;
+			va_start(Args, Format);
+			AUTORTFM_FATAL_V(Format, Args);
+			va_end(Args);
+		}
+		else
+		{
+			va_list Args;
+			va_start(Args, Format);
+			AUTORTFM_ENSURE_MSG_V(!ForTheRuntime::GetEnsureOnInternalAbort(), Format, Args);
+			va_end(Args);
+		}
+	}
+	else
+	{
+		if (InternalAbortAction == ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash)
+		{
+			AUTORTFM_FATAL("Transaction failing because of internal issue");
+		}
+		else
+		{
+			AUTORTFM_ENSURE_MSG(!ForTheRuntime::GetEnsureOnInternalAbort(), "Transaction failing because of internal issue");
+		}
+	}
+
+	if (InternalAbortAction == ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort)
+	{
+		Context->AbortByLanguageAndThrow();
+	}
+	else
+	{
+		TTask<void()> Task = [] { AUTORTFM_ENSURE(ForTheRuntime::SetAutoRTFMRuntime(ForTheRuntime::AutoRTFM_ForcedDisabled)); };
+		Context->AbortTransactionWithPostAbortCallback(EContextStatus::AbortedByCascadingRetry, MoveTemp(Task));
+	}
 }
 
 } // namespace AutoRTFM

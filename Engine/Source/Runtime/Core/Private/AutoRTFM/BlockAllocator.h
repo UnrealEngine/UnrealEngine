@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "AutoRTFM/Utils.h"
 #include "ExternAPI.h"
 #include <cstddef>
@@ -48,7 +50,7 @@ public:
 	// Alignment must be a power of two and no larger than DataAlignment.
 	inline void* Allocate(size_t Size, size_t Alignment)
 	{
-		ASSERT(Alignment <= DataAlignment);
+		AUTORTFM_ASSERT(Alignment <= DataAlignment);
 
 		if (void* Allocation = Tail->TryAllocate(Size, Alignment))
 		{
@@ -61,7 +63,7 @@ public:
 		Tail = NewBlock;
 
 		void* Allocation = NewBlock->TryAllocate(Size, Alignment);
-		ASSERT(Allocation);
+		AUTORTFM_ASSERT(Allocation);
 		return Allocation;
 	}
 
@@ -123,3 +125,5 @@ private:
 };
 
 }
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

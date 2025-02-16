@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "ExternAPI.h"
 #include "Utils.h"
 #include <cstdint>
@@ -144,7 +146,7 @@ namespace AutoRTFM
 			SixtyFourMinusLogCapacity -= 1;
 
 			// Check that we haven't overflowed our capacity!
-			ASSERT(0 != SixtyFourMinusLogCapacity);
+			AUTORTFM_ASSERT(0 != SixtyFourMinusLogCapacity);
 		}
 
 		bool Resize()
@@ -168,7 +170,7 @@ namespace AutoRTFM
 				IncreaseCapacity();
 
 				Payload = static_cast<uintptr_t*>(AutoRTFM::AllocateZeroed(Capacity() * sizeof(uintptr_t), alignof(uintptr_t)));
-				ASSERT(nullptr != Payload);
+				AUTORTFM_ASSERT(nullptr != Payload);
 
 				// Now we need to rehash and reinsert all the items.
 				for (size_t I = 0; I < OldCapacity; I++)
@@ -188,7 +190,7 @@ namespace AutoRTFM
 					}
 					else
 					{
-						ASSERT(EInsertResult::Inserted == Result);
+						AUTORTFM_ASSERT(EInsertResult::Inserted == Result);
 					}
 				}
 
@@ -204,7 +206,7 @@ namespace AutoRTFM
 				break;
 			}
 
-			ASSERT(OldCount == Count);
+			AUTORTFM_ASSERT(OldCount == Count);
 
 			if (OldPayload != SmallPayload)
 			{
@@ -286,3 +288,5 @@ namespace AutoRTFM
 		}
 	};
 }
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

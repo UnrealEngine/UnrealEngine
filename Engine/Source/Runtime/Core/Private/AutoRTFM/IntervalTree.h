@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "BitStack.h"
 #include "ContainerValidation.h"
 #include "Stack.h"
@@ -162,7 +164,7 @@ private:
     {
         if (UNLIKELY(IntervalTreeNodeIndexNone == Root))
         {
-            ASSERT(NodeRanges.IsEmpty());
+            AUTORTFM_ASSERT(NodeRanges.IsEmpty());
 			Root = AddNode(MoveTemp(NewRange));
             return true;
         }
@@ -182,7 +184,7 @@ private:
             {
                 if (UNLIKELY(NewRange.End == Range.Start))
                 {
-                    ASSERT(NewRange.Start < Range.Start);
+                    AUTORTFM_ASSERT(NewRange.Start < Range.Start);
 
 					// We can just modify the existing node in place.
 					NodeRanges[Current].Start = NewRange.Start;
@@ -202,7 +204,7 @@ private:
             {
                 if (UNLIKELY(NewRange.Start == Range.End))
                 {
-                    ASSERT(NewRange.End > Range.End);
+                    AUTORTFM_ASSERT(NewRange.End > Range.End);
 
 					// We can just modify the existing node in place.
 					NodeRanges[Current].End = NewRange.End;
@@ -219,7 +221,7 @@ private:
                 Current = NodeRights[Current];
             }
 
-            ASSERT(Root != Current);
+            AUTORTFM_ASSERT(Root != Current);
         }
 
         auto IsBlack = [this](FIntervalTreeNodeIndex Index)
@@ -257,7 +259,7 @@ private:
 
             if (!IsBlack(Uncle))
             {
-                ASSERT(IsBlack(GrandParent));
+                AUTORTFM_ASSERT(IsBlack(GrandParent));
                 NodeColors[Parent] = EColor::Black;
                 NodeColors[Uncle] = EColor::Black;
 
@@ -387,8 +389,8 @@ private:
 		// allocations within the checker itself!
 		if constexpr (bExtraDebugging)
 		{
-			ASSERT(IntervalTreeNodeIndexNone != Index);
-			ASSERT(Index < NodeRanges.Num());
+			AUTORTFM_ASSERT(IntervalTreeNodeIndexNone != Index);
+			AUTORTFM_ASSERT(Index < NodeRanges.Num());
 
 			const FIntervalTreeNodeIndex Parent = NodeParents[Index];
 			const FIntervalTreeNodeIndex Left = NodeLefts[Index];
@@ -396,16 +398,16 @@ private:
 
 			if (IntervalTreeNodeIndexNone == Parent)
 			{
-				ASSERT(Root == Index);
+				AUTORTFM_ASSERT(Root == Index);
 			}
 			else
 			{
-				ASSERT(NodeColors[Parent] || NodeColors[Index]);
-				ASSERT((NodeLefts[Parent] == Index) ^ (NodeRights[Parent] == Index));
+				AUTORTFM_ASSERT(NodeColors[Parent] || NodeColors[Index]);
+				AUTORTFM_ASSERT((NodeLefts[Parent] == Index) ^ (NodeRights[Parent] == Index));
 			}
 
-			ASSERT(Left != Index);
-			ASSERT(Right != Index);
+			AUTORTFM_ASSERT(Left != Index);
+			AUTORTFM_ASSERT(Right != Index);
 
 			if (IntervalTreeNodeIndexNone != Left)
 			{
@@ -421,3 +423,5 @@ private:
 };
 
 } // namespace AutoRTFM
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

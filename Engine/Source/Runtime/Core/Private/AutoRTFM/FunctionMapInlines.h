@@ -2,12 +2,12 @@
 
 #pragma once
 
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "AutoRTFM/AutoRTFMConstants.h"
 #include "Context.h"
 #include "FunctionMap.h"
 #include "Utils.h"
-
-#include "Containers/StringConv.h"
 
 namespace AutoRTFM
 {
@@ -58,3 +58,4 @@ auto FunctionMapLookup(TReturnType (*Function)(TParameterTypes...), const char* 
 
 } // namespace AutoRTFM
 
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

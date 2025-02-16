@@ -3,6 +3,7 @@
 #pragma once
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "LongJump.h"
 
 namespace AutoRTFM
@@ -26,6 +27,6 @@ public:
 	void Try(const TTryFunctor& TryFunctor);
 };
 
-
 } // namespace AutoRTFM
-#endif
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "StlAllocator.h"
 #include <functional>
 #include <type_traits>
@@ -195,3 +197,5 @@ private:
 };
 
 }  // AutoRTFM
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

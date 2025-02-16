@@ -6,6 +6,7 @@
 #include "ContextInlines.h"
 #include "Utils.h"
 
+#include <algorithm>
 #include <charconv>
 #include <functional> // note: introduces additional math overloads
 #include "Memcpy.h"
@@ -23,6 +24,13 @@
 
 #if PLATFORM_WINDOWS
 #include "Windows/WindowsHWrapper.h"
+#endif
+
+#if PLATFORM_LINUX
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/types.h>
+#include <unistd.h>
 #endif
 
 #if PLATFORM_HAS_ASAN_INCLUDE
@@ -74,7 +82,7 @@ private:
 
 void ThrowErrorFormatContainsPercentN()
 {
-    UE_LOG(LogAutoRTFM, Warning, TEXT("AutoRTFM does not support format strings containing '%%n'"));
+    AUTORTFM_WARN("AutoRTFM does not support format strings containing '%%n'");
     FContext* Context = FContext::Get();
     Context->AbortByLanguageAndThrow();
 }
@@ -158,7 +166,7 @@ FILE* RTFM___acrt_iob_func(unsigned Index)
         return __acrt_iob_func(Index);
     default:
 	{
-		UE_LOG(LogAutoRTFM, Warning, TEXT("Attempt to get file descriptor %d (not 1 or 2) in __acrt_iob_func."), Index);
+		AUTORTFM_WARN("Attempt to get file descriptor %d (not 1 or 2) in __acrt_iob_func.", Index);
 		FContext* Context = FContext::Get();
         Context->AbortByLanguageAndThrow();
         return NULL;
@@ -199,7 +207,7 @@ int RTFM___stdio_common_vsprintf(
 
         if (Count >= 0)
         {
-            size_t NumBytes = FMath::Min<size_t>(BufferCount, (1 + Count)) * sizeof(char);
+            size_t NumBytes = std::min(BufferCount, static_cast<size_t>(1 + Count)) * sizeof(char);
             FContext* Context = FContext::Get();
             Context->RecordWrite(Buffer, NumBytes);
         }
@@ -228,7 +236,7 @@ int RTFM___stdio_common_vswprintf(
 
         if (Count >= 0)
         {
-            size_t NumBytes = FMath::Min<size_t>(BufferCount, (1 + Count)) * sizeof(wchar_t);
+            size_t NumBytes = std::min(BufferCount, static_cast<size_t>(1 + Count)) * sizeof(wchar_t);
             FContext* Context = FContext::Get();
             Context->RecordWrite(Buffer, NumBytes);
         }
@@ -369,7 +377,7 @@ void* RTFM_realloc(void* Ptr, size_t Size) throw()
 		const size_t OldSize = malloc_usable_size(Ptr);
 #endif
 		FContext* Context = FContext::Get();
-        MemcpyToNew(NewObject, Ptr,  FMath::Min(OldSize, Size), Context);
+        MemcpyToNew(NewObject, Ptr, std::min(OldSize, Size), Context);
         RTFM_free(Ptr);
     }
     return NewObject;
@@ -472,7 +480,7 @@ int RTFM_vsnprintf(char* Str, size_t Size, const char* Format, va_list ArgList) 
 
         if (Count >= 0)
         {
-            size_t NumBytes = FMath::Min<size_t>(Size, (1 + Count)) * sizeof(char);
+            size_t NumBytes = std::min(Size, static_cast<size_t>(1 + Count)) * sizeof(char);
             FContext* Context = FContext::Get();
             Context->RecordWrite(Str, NumBytes);
         }
@@ -501,7 +509,7 @@ int RTFM_vswprintf(wchar_t* Str, size_t Size, const wchar_t* Format, va_list Arg
 
         va_end(ArgList2);
 
-        size_t NumChars = FMath::Min<size_t>(Size, (1 + FMath::Max(Count, 0)));
+        size_t NumChars = std::min(Size, static_cast<size_t>(1 + std::max(Count, 0)));
         size_t NumBytes = NumChars * sizeof(wchar_t);
         if (NumBytes >= 0)
         {

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include <atomic>
 
 namespace AutoRTFM
@@ -33,3 +35,5 @@ private:
 };
 
 } // namespace AutoRTFM
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

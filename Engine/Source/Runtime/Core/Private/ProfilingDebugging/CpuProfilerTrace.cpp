@@ -165,7 +165,7 @@ void FCpuProfilerTraceInternal::FlushThreadBuffer(FThreadBuffer* InThreadBuffer)
 	}
 
 #define INSIGHTS_AUTORTFM_UNREACHABLE() \
-	do { if (AutoRTFM::IsClosed()) { AutoRTFM::Unreachable(TEXT("Unreachable transactional codepath in FCpuProfilerTrace")); } } while (0)
+	do { if (AutoRTFM::IsClosed()) { AutoRTFM::Unreachable("Unreachable transactional codepath in FCpuProfilerTrace"); } } while (0)
 
 uint8 FCpuProfilerTrace::OnAbortKey = 42;
 

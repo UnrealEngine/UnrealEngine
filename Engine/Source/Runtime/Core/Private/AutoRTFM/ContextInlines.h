@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "Context.h"
 #include "TransactionInlines.h"
 
@@ -55,7 +57,7 @@ UE_AUTORTFM_FORCEINLINE void FContext::DidFree(void* LogicalAddress)
 
 UE_AUTORTFM_FORCEINLINE bool FContext::AttemptToCommitTransaction(FTransaction* const Transaction)
 {
-    ASSERT(EContextStatus::OnTrack == Status);
+    AUTORTFM_ASSERT(EContextStatus::OnTrack == Status);
 
     Status = EContextStatus::Committing;
 
@@ -70,3 +72,5 @@ UE_AUTORTFM_FORCEINLINE bool FContext::AttemptToCommitTransaction(FTransaction* 
 }
 
 } // namespace AutoRTFM
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

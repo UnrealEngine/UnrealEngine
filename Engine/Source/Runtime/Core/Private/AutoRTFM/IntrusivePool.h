@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "BlockAllocator.h"
 #include <cstddef>
 #include <utility>
@@ -52,7 +54,7 @@ public:
 			Item = new (Memory) FItem(std::forward<ArgumentTypes>(Arguments)...);
 		}
 
-		ASSERT(NumInUse < NumAllocated);
+		AUTORTFM_ASSERT(NumInUse < NumAllocated);
 		NumInUse++;
 
 		return Item;
@@ -68,7 +70,7 @@ public:
 		*Item->GetIntrusiveAddress() = FreeList;
 		FreeList = Item;
 
-		ASSERT(NumInUse > 0);
+		AUTORTFM_ASSERT(NumInUse > 0);
 		NumInUse--;
 	}
     
@@ -92,3 +94,5 @@ private:
 };
 
 }  // namespace AutoRTFM
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

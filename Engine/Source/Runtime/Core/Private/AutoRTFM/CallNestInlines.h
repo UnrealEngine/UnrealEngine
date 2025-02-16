@@ -3,6 +3,7 @@
 #pragma once
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "Context.h"
 #include "CallNest.h"
 
@@ -16,14 +17,15 @@ void FCallNest::Try(const TTryFunctor& TryFunctor)
 		[&]()
 		{
 			TryFunctor();
-			ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
+			AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
 		},
 		[&]()
 		{
-			ASSERT(Context->GetStatus() != EContextStatus::Idle);
-			ASSERT(Context->GetStatus() != EContextStatus::OnTrack);
+			AUTORTFM_ASSERT(Context->GetStatus() != EContextStatus::Idle);
+			AUTORTFM_ASSERT(Context->GetStatus() != EContextStatus::OnTrack);
 		});
 }
 
 } // namespace AutoRTFM
-#endif
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

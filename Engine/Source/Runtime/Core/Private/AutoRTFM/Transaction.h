@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "AutoRTFM/AutoRTFM.h"
 #include "AutoRTFM/AutoRTFMTask.h"
 #include "HAL/Platform.h"
@@ -230,3 +232,5 @@ private:
 };
 
 } // namespace AutoRTFM
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

@@ -8,8 +8,6 @@
 #include "GlobalData.h"
 #include "HAL/Platform.h"
 #include "Hash/xxhash.h"
-#include "Logging/LogMacros.h"
-#include "Logging/LogVerbosity.h"
 #include "Misc/AssertionMacros.h"
 #include "TransactionInlines.h"
 #include "HitSet.h"
@@ -24,7 +22,7 @@ namespace AutoRTFM
 	
 void FTransaction::Resurrect(FContext* const InContext)
 {
-	ASSERT(Context == InContext)
+	AUTORTFM_ASSERT(Context == InContext)
 	Parent = nullptr;
 	StatDepth = 1;
 	RecordedWriteHash = 0;
@@ -62,7 +60,7 @@ FTransaction::~FTransaction()
 
 void FTransaction::Initialize(FTransaction* Parent_, bool bIsStackScoped_, FStackRange StackRange_)
 {
-	ASSERT(CurrentState == EState::Uninitialized);
+	AUTORTFM_ASSERT(CurrentState == EState::Uninitialized);
 
 	Parent = Parent_;
 	bIsStackScoped = bIsStackScoped_;
@@ -80,7 +78,7 @@ void FTransaction::Initialize(FTransaction* Parent_, bool bIsStackScoped_, FStac
 
 void FTransaction::Reset()
 {
-	ASSERT(IsDone());
+	AUTORTFM_ASSERT(IsDone());
 
 	CommitTasks.Reset();
 	AbortTasks.Reset();
@@ -97,7 +95,7 @@ void FTransaction::Reset()
 	DeferredPopAllOnCommitHandlers.Reset();
 	DeferredPopAllOnAbortHandlers.Reset();
 
-	ASSERT(IsFresh());
+	AUTORTFM_ASSERT(IsFresh());
 }
 
 bool FTransaction::IsFresh() const
@@ -116,9 +114,9 @@ bool FTransaction::IsFresh() const
 
 void FTransaction::AbortWithoutThrowing()
 {
-	UE_LOG(LogAutoRTFM, Verbose, TEXT("Aborting '%hs'!"), GetContextStatusName(Context->GetStatus()));
+	AUTORTFM_VERBOSE("Aborting '%hs'!", GetContextStatusName(Context->GetStatus()));
 
-    ASSERT(Context->IsAborting());
+    AUTORTFM_ASSERT(Context->IsAborting());
 
     Stats.Collect<EStatsKind::Abort>();
     CollectStats();
@@ -141,11 +139,11 @@ void FTransaction::AbortWithoutThrowing()
 
     if (IsNested())
     {
-		ASSERT(Parent);
+		AUTORTFM_ASSERT(Parent);
     }
     else
     {
-		ASSERT(Context->IsAborting());
+		AUTORTFM_ASSERT(Context->IsAborting());
     }
 }
 
@@ -157,8 +155,8 @@ void FTransaction::AbortAndThrow()
 
 bool FTransaction::AttemptToCommit()
 {
-    ASSERT(Context->GetStatus() == EContextStatus::Committing);
-    ASSERT(Context->GetCurrentTransaction() == this);
+    AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::Committing);
+    AUTORTFM_ASSERT(Context->GetCurrentTransaction() == this);
 
     Stats.Collect<EStatsKind::Commit>();
     CollectStats();
@@ -184,54 +182,28 @@ bool FTransaction::AttemptToCommit()
 
 void FTransaction::Undo()
 {
-	UE_LOG(LogAutoRTFM, Verbose, TEXT("Undoing a transaction..."));
-	ASSERT(IsDone());
+	AUTORTFM_VERBOSE("Undoing a transaction...");
+	AUTORTFM_ASSERT(IsDone());
 
 	int VerboseCounter = 0;
 	int Num = WriteLog.Num();
 	for(auto Iter = WriteLog.rbegin(); Iter != WriteLog.rend(); ++Iter)
     {
 		FWriteLogEntry Entry = *Iter;
-        // No write records should be within the transaction's stack range.
-        ensure(!IsOnStack(Entry.LogicalAddress));
+		// No write records should be within the transaction's stack range.
+		ensure(!IsOnStack(Entry.LogicalAddress));
 
-		if (UE_LOG_ACTIVE(LogAutoRTFM, Verbose))
-		{
-			TStringBuilder<1024> Builder;
-
-			Builder.Appendf(TEXT("%4d [UNDO] %p %4llu : [ "), Num - VerboseCounter - 1, Entry.LogicalAddress, Entry.Size);
-
-			std::byte* Current = Entry.LogicalAddress;
-			std::byte* Old = Entry.Data;
-
-			for (size_t i = 0; i < Entry.Size; i++)
-			{
-				Builder.Appendf(TEXT("%02X "), Current[i]);
-			}
-
-			Builder << TEXT("] -> [ ");
-
-			for (size_t i = 0; i < Entry.Size; i++)
-			{
-				Builder.Appendf(TEXT("%02X "), Old[i]);
-			}
-
-			Builder << TEXT("]");
-
-			UE_LOG(LogAutoRTFM, Verbose, TEXT("%s"), Builder.ToString());
-		}
-
-        memcpy(Entry.LogicalAddress, Entry.Data, Entry.Size);
+		memcpy(Entry.LogicalAddress, Entry.Data, Entry.Size);
 
 		VerboseCounter++;
     }
 
-	UE_LOG(LogAutoRTFM, Verbose, TEXT("Undone a transaction!"));
+	AUTORTFM_VERBOSE("Undone a transaction!");
 }
 
 void FTransaction::CommitNested()
 {
-    ASSERT(Parent);
+    AUTORTFM_ASSERT(Parent);
 
 	// We need to pass our write log to our parent transaction, but with care!
 	// We need to discard any writes if the memory location is on the parent
@@ -301,11 +273,11 @@ void FTransaction::CommitNested()
 
 bool FTransaction::AttemptToCommitOuterNest()
 {
-    ASSERT(!Parent);
+    AUTORTFM_ASSERT(!Parent);
 
-	UE_LOG(LogAutoRTFM, Verbose, TEXT("About to run commit tasks!"));
+	AUTORTFM_VERBOSE("About to run commit tasks!");
 	Context->DumpState();
-	UE_LOG(LogAutoRTFM, Verbose, TEXT("Running commit tasks..."));
+	AUTORTFM_VERBOSE("Running commit tasks...");
 
     AbortTasks.Reset();
 
@@ -372,7 +344,7 @@ void FTransaction::SetActive()
 			SetState<EState::ClosedActive>();
 			break;
 		default:
-			UE_LOG(LogAutoRTFM, Fatal, TEXT("Invalid state"));
+			AUTORTFM_FATAL("Invalid state");
 	}
 }
 
@@ -390,7 +362,7 @@ void FTransaction::SetInactive()
 			SetState<EState::ClosedInactive>();
 			break;
 		default:
-			UE_LOG(LogAutoRTFM, Fatal, TEXT("Invalid state"));
+			AUTORTFM_FATAL("Invalid state");
 	}
 }
 
@@ -402,17 +374,17 @@ void FTransaction::SetDone()
 template<FTransaction::EState NewState>
 void FTransaction::SetState()
 {
-	ASSERT(NewState != CurrentState);
+	AUTORTFM_ASSERT(NewState != CurrentState);
 
 	switch (CurrentState)
 	{
 		case EState::Uninitialized:
-			ASSERT(NewState == EState::OpenActive || NewState == EState::ClosedActive);
+			AUTORTFM_ASSERT(NewState == EState::OpenActive || NewState == EState::ClosedActive);
 			break;
 
 		// OpenActive -> OpenInactive, ClosedActive or Done
 		case EState::OpenActive:
-			ASSERT(NewState == EState::OpenInactive || NewState == EState::ClosedActive || NewState == EState::Done);
+			AUTORTFM_ASSERT(NewState == EState::OpenInactive || NewState == EState::ClosedActive || NewState == EState::Done);
 			if (CurrentMemoryValidationLevel != EMemoryValidationLevel::Disabled)
 			{
 				ValidateWriteHash();
@@ -421,31 +393,31 @@ void FTransaction::SetState()
 			}
 			else
 			{
-				ASSERT(RecordedWriteHash == 0 && NumWriteLogsHashed == 0);
+				AUTORTFM_ASSERT(RecordedWriteHash == 0 && NumWriteLogsHashed == 0);
 			}
 			break;
 
 		// ClosedActive -> ClosedInactive, OpenActive or Done
 		case EState::ClosedActive:
-			ASSERT(NewState == EState::ClosedInactive || NewState == EState::OpenActive || NewState == EState::Done);
+			AUTORTFM_ASSERT(NewState == EState::ClosedInactive || NewState == EState::OpenActive || NewState == EState::Done);
 			break;
 
 		// ClosedActive -> OpenActive
 		case EState::OpenInactive:
-			ASSERT(NewState == EState::OpenActive);
+			AUTORTFM_ASSERT(NewState == EState::OpenActive);
 			break;
 
 		// ClosedInactive -> ClosedActive
 		case EState::ClosedInactive:
-			ASSERT(NewState == EState::ClosedActive);
+			AUTORTFM_ASSERT(NewState == EState::ClosedActive);
 			break;
 
 		case EState::Done:
-			UE_LOG(LogAutoRTFM, Fatal, TEXT("Once Done, the transaction cannot change state without a call to Reset()"));
+			AUTORTFM_FATAL("Once Done, the transaction cannot change state without a call to Reset()");
 			break;
 
 		default:
-			UE_LOG(LogAutoRTFM, Fatal, TEXT("Invalid state"));
+			AUTORTFM_FATAL("Invalid state");
 			break;
 	}
 
@@ -453,7 +425,7 @@ void FTransaction::SetState()
 	if (NewState == EState::OpenActive) {
 		if (CurrentMemoryValidationLevel != EMemoryValidationLevel::Disabled)
 		{
-			ASSERT(RecordedWriteHash == 0 && NumWriteLogsHashed == 0);
+			AUTORTFM_ASSERT(RecordedWriteHash == 0 && NumWriteLogsHashed == 0);
 			RecordWriteHash();
 		}
 	}
@@ -469,7 +441,7 @@ void FTransaction::DebugBreakIfMemoryValidationFails()
 		FWriteHash NewHash = CalculateNestedWriteHash();
 		if (OldHash != NewHash)
 		{
-			UE_LOG(LogAutoRTFM, Warning, TEXT("DebugBreakIfInvalidMemoryHash() detected a change in hash"));
+			AUTORTFM_WARN("DebugBreakIfInvalidMemoryHash() detected a change in hash");
 			PLATFORM_BREAK();
 		}
 	}
@@ -488,24 +460,24 @@ void FTransaction::ValidateWriteHash() const
 	FWriteHash NewHash = CalculateNestedWriteHash();
 	Context->GetOpenHashThrottler().Update();
 
-	static constexpr TCHAR Message[] =
-		TEXT("Memory modified in a transaction was also modified in an call to AutoRTFM::Open(). ")
-		TEXT("This may lead to memory corruption if the transaction is aborted.");
+	static constexpr const char Message[] =
+		"Memory modified in a transaction was also modified in an call to AutoRTFM::Open(). "
+		"This may lead to memory corruption if the transaction is aborted.";
 	if (UNLIKELY(OldHash != NewHash))
 	{
 		if (CurrentMemoryValidationLevel == EMemoryValidationLevel::Warn)
 		{
-			UE_LOG(LogAutoRTFM, Warning, Message);
+			AUTORTFM_WARN(Message);
 		}
 		else
 		{
 			if (!ForTheRuntime::GetEnsureOnInternalAbort())
 			{
-				UE_LOG(LogAutoRTFM, Fatal, Message);
+				AUTORTFM_FATAL(Message);
 			}
 			else
 			{
-				ensureMsgf(OldHash == NewHash, Message);
+				AUTORTFM_ENSURE_MSG(OldHash == NewHash, Message);
 			}
 		}
 	}

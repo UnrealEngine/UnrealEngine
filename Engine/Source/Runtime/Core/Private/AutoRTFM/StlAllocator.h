@@ -2,7 +2,9 @@
 
 #pragma once
 
-#include "AutoRTFM/ExternAPI.h"
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
+#include "ExternAPI.h"
 #include <cstddef>
 
 namespace AutoRTFM
@@ -47,3 +49,5 @@ bool operator!=(const StlAllocator<T>&, const StlAllocator<U>&)
 }
 
 }  // AutoRTFM
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

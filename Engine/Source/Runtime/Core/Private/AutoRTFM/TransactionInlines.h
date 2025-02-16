@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "Context.h"
 #include "ScopedGuard.h"
 #include "HitSet.h"
@@ -92,7 +94,7 @@ UE_AUTORTFM_FORCEINLINE bool FTransaction::ShouldRecordWrite(void* LogicalAddres
     // Consider moving the variable being written to an inner scoped
     // transaction, or move the variable outside of the nearest parent
     // scoped-transaction.
-    ASSERT(bIsStackScoped || LogicalAddress < FContext::Get()->GetClosedStackAddress());
+    AUTORTFM_ASSERT(bIsStackScoped || LogicalAddress < FContext::Get()->GetClosedStackAddress());
 
     return false;
 }
@@ -225,19 +227,19 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::DidAllocate(void* LogicalAddress, con
 
 	AutoRTFM::TScopedGuard<bool> RecursionGuard(bIsInAllocateFn, true);
 	const bool DidInsert = NewMemoryTracker.Insert(LogicalAddress, Size);
-	ASSERT(DidInsert);
+	AUTORTFM_ASSERT(DidInsert);
 }
 
 UE_AUTORTFM_FORCEINLINE void FTransaction::DidFree(void* LogicalAddress)
 {
-	ASSERT(bTrackAllocationLocations);
+	AUTORTFM_ASSERT(bTrackAllocationLocations);
 
 	// Checking if one byte is in the interval map is enough to ascertain if it
 	// is new memory and we should be worried.
 	if (!bIsInAllocateFn)
 	{
 		AutoRTFM::TScopedGuard<bool> RecursionGuard(bIsInAllocateFn, true);
-		ASSERT(!NewMemoryTracker.Contains(LogicalAddress, 1));
+		AUTORTFM_ASSERT(!NewMemoryTracker.Contains(LogicalAddress, 1));
 	}
 }
 
@@ -334,3 +336,5 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::CollectStats() const
 } // namespace AutoRTFM
 
 #undef AUTORTFM_CHECK_ASAN_FAKE_STACKS
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

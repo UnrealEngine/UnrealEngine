@@ -69,7 +69,6 @@
 #define PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
 #define LIKELY(EXPR) __builtin_expect(!!(EXPR), 1)
 #define PLATFORM_RETURN_ADDRESS() __builtin_return_address(0)
-#define UE_AUTORTFM_TCHAR char
 #else
 #include <HAL/Platform.h>
 #include <HAL/PlatformMemory.h>
@@ -78,7 +77,6 @@
 #define UE_AUTORTFM_FORCEINLINE FORCEINLINE
 #define UE_AUTORTFM_MEMCPY FPlatformMemory::Memcpy
 #define UE_AUTORTFM_MOVE MoveTemp
-#define UE_AUTORTFM_TCHAR TCHAR
 #endif
 
 #if defined(UE_BUILD_DEBUG) && UE_BUILD_DEBUG
@@ -137,42 +135,79 @@ typedef enum
 	autortfm_status_in_post_abort
 } autortfm_status;
 
+// AutoRTFM logging severity.
+typedef enum
+{
+	autortfm_log_verbose = 0,
+	autortfm_log_info,
+	autortfm_log_warn,
+	autortfm_log_error,
+	autortfm_log_fatal,
+} autortfm_log_severity;
+
 // Function pointers used by AutoRTFM for heap allocations, etc.
 typedef struct
 {
 	// The function used to allocate memory from the heap.
 	// Must not be null.
 	void* (*Allocate)(size_t Size, size_t Alignment);
+
 	// The function used to reallocate memory from the heap.
 	// Must not be null.
 	void* (*Reallocate)(void* Pointer, size_t Size, size_t Alignment);
+
 	// The function used to allocate zeroed memory from the heap.
 	// Must not be null.
 	void* (*AllocateZeroed)(size_t Size, size_t Alignment);
+
 	// The function used to free memory allocated by Allocate() and AllocateZeroed().
 	// Must not be null.
 	void (*Free)(void* Pointer);
+
+	// Function used to log messages using a printf-style format string and va_list arguments.
+	// Strings use UTF-8 encoding.
+	// Must not be null.
+	void (*Log)(const char* File, int Line, autortfm_log_severity Severity, const char* Format, va_list Args);
+
+	// Function used to log messages with a callstack using a printf-style format string and va_list arguments.
+	// Strings use UTF-8 encoding.
+	// Must not be null.
+	void (*LogWithCallstack)(autortfm_log_severity Severity, const char* Format, va_list Args);
 	
+	// Function used to report an ensure failure using a printf-style format string and va_list arguments.
+	// Strings use UTF-8 encoding.
+	// Must not be null.
+	void (*EnsureFailure)(const char* File, int Line, const char* Condition, void* ProgramCounter, const char* Format, va_list Args);
+
+	// Function used to query whether a log severity is active.
+	// Must not be null.
+	bool (*IsLogActive)(autortfm_log_severity Severity);
+
 	// Optional callback to be informed when the value returned by
 	// ForTheRuntime::IsAutoRTFMRuntimeEnabled() changes.
 	// Can be null.
 	void (*OnRuntimeEnabledChanged)();
+
 	// Optional callback to be informed when the value returned by
 	// ForTheRuntime::GetRetryTransaction() changes.
 	// Can be null.
 	void (*OnRetryTransactionsChanged)();
+
 	// Optional callback to be informed when the value returned by
 	// ForTheRuntime::GetMemoryValidationLevel() changes.
 	// Can be null.
 	void (*OnMemoryValidationLevelChanged)();
+
 	// Optional callback to be informed when the value returned by
 	// ForTheRuntime::GetMemoryValidationThrottlingEnabled() changes.
 	// Can be null.
 	void (*OnMemoryValidationThrottlingChanged)();
+
 	// Optional callback to be informed when the value returned by
 	// ForTheRuntime::GetMemoryValidationStatisticsEnabled() changes.
 	// Can be null.
 	void (*OnMemoryValidationStatisticsChanged)();
+
 } autortfm_extern_api;
 
 #if UE_AUTORTFM_ENABLED
@@ -454,9 +489,9 @@ static UE_AUTORTFM_FORCEINLINE void autortfm_check_abi(void* ptr, size_t size)
 #endif
 
 #if UE_AUTORTFM_ENABLED
-UE_AUTORTFM_API void autortfm_unreachable(const UE_AUTORTFM_TCHAR* const Message);
+UE_AUTORTFM_API void autortfm_unreachable(const char* Message);
 #else
-static UE_AUTORTFM_FORCEINLINE void autortfm_unreachable(const UE_AUTORTFM_TCHAR* const Message)
+static UE_AUTORTFM_FORCEINLINE void autortfm_unreachable(const char* Message)
 {
 	UE_AUTORTFM_UNUSED(Message);
 }
@@ -1097,13 +1132,13 @@ template<typename Type> static UE_AUTORTFM_FORCEINLINE void RecordOpenWriteNoMem
 
 // Report that a unreachable codepath is being hit. Used to manually ban certain codepaths
 // from being transactionally safe.
-static UE_AUTORTFM_FORCEINLINE void Unreachable(const UE_AUTORTFM_TCHAR* const Message = nullptr)
+static UE_AUTORTFM_FORCEINLINE void Unreachable(const char* Message = nullptr)
 {
 	autortfm_unreachable(Message);
 }
 
 // If we are running within a transaction, call `AutoRTFM::Unreachable`.
-static UE_AUTORTFM_FORCEINLINE void UnreachableIfTransactional(const UE_AUTORTFM_TCHAR* const Message = nullptr)
+static UE_AUTORTFM_FORCEINLINE void UnreachableIfTransactional(const char* Message = nullptr)
 {
 	if (AutoRTFM::IsTransactional())
 	{

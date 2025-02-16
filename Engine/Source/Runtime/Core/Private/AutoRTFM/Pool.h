@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "BlockAllocator.h"
 #include <cstddef>
 #include <utility>
@@ -46,7 +48,7 @@ public:
 			NumAllocated++;
 		}
 
-		ASSERT(NumInUse < NumAllocated);
+		AUTORTFM_ASSERT(NumInUse < NumAllocated);
 		NumInUse++;
 
 		return new (Memory) FItem(std::forward<ArgumentTypes>(Arguments)...);
@@ -64,7 +66,7 @@ public:
 		FreeEntry->Next = FreeList;
 		FreeList = FreeEntry;
 
-		ASSERT(NumInUse > 0);
+		AUTORTFM_ASSERT(NumInUse > 0);
 		NumInUse--;
 	}
 
@@ -72,7 +74,7 @@ public:
 	// No items can be in use when calling.
 	void Reset(bool bIgnoreNonReturned = false)
 	{
-		ASSERT(bIgnoreNonReturned || NumInUse == 0);
+		AUTORTFM_ASSERT(bIgnoreNonReturned || NumInUse == 0);
 		Allocator.FreeAll();
 		NumInUse = 0;
 		NumAllocated = 0;
@@ -113,3 +115,5 @@ private:
 };
 
 }  // namespace AutoRTFM
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

@@ -3,6 +3,7 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "AutoRTFM/AutoRTFM.h"
+#include "ExternAPI.h"
 #include "ContextInlines.h"
 #include "FunctionMapInlines.h"
 #include "Memcpy.h"
@@ -135,62 +136,20 @@ extern "C" UE_AUTORTFM_API void autortfm_memset(void* Dst, int Value, size_t Siz
     Memset(Dst, Value, Size, Context);
 }
 
-extern "C" UE_AUTORTFM_API FORCENOINLINE void autortfm_report_error(const UE_AUTORTFM_TCHAR* const Message)
+extern "C" UE_AUTORTFM_API void autortfm_unreachable(const char* Message)
 {
-	FContext* const Context = FContext::Get();
-
-	UE_CLOG(!Context->IsTransactional(), LogAutoRTFM, Fatal, TEXT("The function `autortfm_report_error` was called from outside a transact."));
-
-	const ForTheRuntime::EAutoRTFMInternalAbortActionState InternalAbortAction = ForTheRuntime::GetInternalAbortAction();
-
-    if (Message)
-    {
-		if (InternalAbortAction == ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash)
-		{
-			UE_LOG(LogAutoRTFM, Fatal, TEXT("Transaction failing because of internal issue '%s'."), Message);
-		}
-		else
-		{
-			ensureMsgf(!ForTheRuntime::GetEnsureOnInternalAbort(), TEXT("Transaction failing because of internal issue '%s'."), Message);
-		}
-    }
-    else
-    {
-		if (InternalAbortAction == ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash)
-		{
-			UE_LOG(LogAutoRTFM, Fatal, TEXT("Transaction failing because of internal issue."));
-		}
-		else
-		{
-			ensureMsgf(!ForTheRuntime::GetEnsureOnInternalAbort(), TEXT("Transaction failing because of internal issue."));
-		}
-	}
-
-	if (InternalAbortAction == ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort)
-	{
-		Context->AbortByLanguageAndThrow();
-	}
-	else
-	{
-		TTask<void()> Task = [] { ensure(ForTheRuntime::SetAutoRTFMRuntime(ForTheRuntime::AutoRTFM_ForcedDisabled)); };
-		Context->AbortTransactionWithPostAbortCallback(EContextStatus::AbortedByCascadingRetry, MoveTemp(Task));
-	}
+	ReportError("AutoRTFM Unreachable: %s", Message);
 }
 
-extern "C" UE_AUTORTFM_API void autortfm_unreachable(const UE_AUTORTFM_TCHAR* const Message)
-{
-	autortfm_report_error(Message);
-}
-
-extern "C" UE_AUTORTFM_API void autortfm_llvm_fail(const char* const Message)
+extern "C" UE_AUTORTFM_API void autortfm_llvm_fail(const char* Message)
 {
 	if (Message)
 	{
-		autortfm_report_error(ANSI_TO_TCHAR(Message));
+		ReportError("AutoRTFM LLVM Failure: %s", Message);
 	}
 	else
 	{
-		autortfm_report_error(nullptr);
+		ReportError("AutoRTFM LLVM Failure");
 	}
 }
 
@@ -198,11 +157,11 @@ extern "C" UE_AUTORTFM_API void autortfm_llvm_missing_function()
 {
 	if (ForTheRuntime::GetInternalAbortAction() == ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash)
 	{
-		UE_LOG(LogAutoRTFM, Fatal, TEXT("Transaction failing because of missing function."));
+		AUTORTFM_FATAL("Transaction failing because of missing function");
 	}
 	else
 	{
-		ensureMsgf(!ForTheRuntime::GetEnsureOnInternalAbort(), TEXT("Transaction failing because of missing function."));
+		AUTORTFM_ENSURE_MSG(!ForTheRuntime::GetEnsureOnInternalAbort(), "Transaction failing because of missing function");
 	}
 
 	FContext* Context = FContext::Get();
@@ -218,11 +177,11 @@ extern "C" UE_AUTORTFM_API void autortfm_llvm_error(const char* Message)
 {
 	if (Message)
 	{
-		UE_LOG(LogAutoRTFM, Fatal, TEXT("Transaction failing because of LLVM issue '%s'."), ANSI_TO_TCHAR(Message));
+		AUTORTFM_FATAL("Transaction failing because of LLVM issue '%s'", Message);
 	}
 	else
 	{
-		UE_LOG(LogAutoRTFM, Fatal, TEXT("Transaction failing because of LLVM issue."));
+		AUTORTFM_FATAL("Transaction failing because of LLVM issue");
 	}
 }
 

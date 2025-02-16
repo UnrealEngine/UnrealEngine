@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "HashMap.h"
 #include "Pool.h"
 #include "Stack.h"
@@ -53,7 +55,7 @@ class TTaskArray
 		// This entry must be unlinked before calling.
 		void Link(FEntry*& ListHead, FEntry*& ListTail)
 		{
-			ASSERT(Next == nullptr && Prev == nullptr);
+			AUTORTFM_ASSERT(Next == nullptr && Prev == nullptr);
 			if (!ListHead)
 			{
 				ListHead = this;
@@ -265,3 +267,5 @@ private:
 };
 
 } // namespace AutoRTFM
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

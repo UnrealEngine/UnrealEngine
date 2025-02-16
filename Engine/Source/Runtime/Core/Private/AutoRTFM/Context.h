@@ -2,7 +2,8 @@
 
 #pragma once
 
-#include "AutoRTFM/AutoRTFM.h"
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "IntrusivePool.h"
 #include "StackRange.h"
 #include "OpenHashThrottler.h"
@@ -80,7 +81,7 @@ public:
 	}
 	inline FTransaction* GetCurrentTransactionAssumingNoMaterialization()
 	{
-		ASSERT(!MustMaterializeDeferredTransactions());
+		AUTORTFM_ASSERT(!MustMaterializeDeferredTransactions());
 		return CurrentTransaction;
 	}
 
@@ -107,7 +108,7 @@ public:
 
 		if (Status == EContextStatus::OnTrack)
 		{
-			ASSERT(0 == StackLocalInitializerDepth);
+			AUTORTFM_ASSERT(0 == StackLocalInitializerDepth);
 			Status = EContextStatus::InStaticLocalInitializer;
 			StackLocalInitializerDepth++;
 		}
@@ -124,7 +125,7 @@ public:
 			return;
 		}
 
-		ASSERT(Status != EContextStatus::OnTrack);
+		AUTORTFM_ASSERT(Status != EContextStatus::OnTrack);
 
 		if (Status == EContextStatus::InStaticLocalInitializer)
 		{
@@ -184,3 +185,5 @@ private:
 };
 
 } // namespace AutoRTFM
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

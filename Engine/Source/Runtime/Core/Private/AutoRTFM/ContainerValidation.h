@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 namespace AutoRTFM
 {
 
@@ -14,3 +16,5 @@ enum class EContainerValidation
 };
 
 }
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

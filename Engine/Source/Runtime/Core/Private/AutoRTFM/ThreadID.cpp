@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "ThreadID.h"
 
 #include <thread>
@@ -16,3 +18,5 @@ FThreadID FThreadID::GetCurrent()
 }
 
 }
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

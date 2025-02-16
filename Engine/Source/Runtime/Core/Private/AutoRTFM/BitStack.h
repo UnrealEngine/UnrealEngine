@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "ContainerValidation.h"
 #include "Stack.h"
 #include "Utils.h"
@@ -124,13 +126,13 @@ public:
 			Word = Bit ? (Word | Mask) : (Word & ~Mask);
 		}
 		++Count;
-		ASSERT(Validation == EContainerValidation::Disabled || NumWordsFor(Count) == Words.Num());
+		AUTORTFM_ASSERT(Validation == EContainerValidation::Disabled || NumWordsFor(Count) == Words.Num());
 	}
 
 	// Removes the last item on the stack.
 	inline bool Pop()
 	{
-		ASSERT(Validation == EContainerValidation::Disabled || Count > 0);
+		AUTORTFM_ASSERT(Validation == EContainerValidation::Disabled || Count > 0);
 		--Count;
 		const WordType WordBitIndex = Count & (NumWordBits - 1);
 		const WordType Word = Words.Back();
@@ -139,7 +141,7 @@ public:
 		{
 			Words.Pop();
 		}
-		ASSERT(Validation == EContainerValidation::Disabled || NumWordsFor(Count) == Words.Num());
+		AUTORTFM_ASSERT(Validation == EContainerValidation::Disabled || NumWordsFor(Count) == Words.Num());
 		return Value;
 	}
 
@@ -159,7 +161,7 @@ public:
 	// Returns a reference to the bit with the given index in the stack.
 	FBitRef operator[](size_t Index)
 	{
-		ASSERT(Validation == EContainerValidation::Disabled || Index < Count);
+		AUTORTFM_ASSERT(Validation == EContainerValidation::Disabled || Index < Count);
 		WordType& Word = Words[Index / NumWordBits];
 		WordType Mask = static_cast<WordType>(1) << (Index & (NumWordBits-1));
 		return FBitRef{Word, Mask};
@@ -169,7 +171,7 @@ public:
 	// Returns true if the bit with the given index is set.
 	bool operator[](size_t Index) const
 	{
-		ASSERT(Validation == EContainerValidation::Disabled || Index < Count);
+		AUTORTFM_ASSERT(Validation == EContainerValidation::Disabled || Index < Count);
 		WordType Word = Words[Index / NumWordBits];
 		WordType Mask = static_cast<WordType>(1) << (Index & (NumWordBits-1));
 		return (Word & Mask) != 0;
@@ -186,3 +188,5 @@ private:
 };
 
 }
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

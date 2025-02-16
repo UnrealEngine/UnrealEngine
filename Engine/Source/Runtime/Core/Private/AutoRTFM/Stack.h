@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "ExternAPI.h"
 #include "Utils.h"
 #include "ContainerValidation.h"
@@ -140,7 +142,7 @@ public:
 	// Removes the last item on the stack.
 	inline void Pop()
 	{
-		ASSERT(Validation == EContainerValidation::Disabled || Count > 0);
+		AUTORTFM_ASSERT(Validation == EContainerValidation::Disabled || Count > 0);
 		--Count;
 		Data[Count].~T();
 	}
@@ -190,37 +192,37 @@ public:
 
 	T& operator[](size_t Index)
 	{
-		ASSERT(Validation == EContainerValidation::Disabled || Index < Count);
+		AUTORTFM_ASSERT(Validation == EContainerValidation::Disabled || Index < Count);
 		return Data[Index];
 	}
 
 	const T& operator[](size_t Index) const
 	{
-		ASSERT(Validation == EContainerValidation::Disabled || Index < Count);
+		AUTORTFM_ASSERT(Validation == EContainerValidation::Disabled || Index < Count);
 		return Data[Index];
 	}
 
 	T& Front()
 	{
-		ASSERT(Validation == EContainerValidation::Disabled || Count > 0);
+		AUTORTFM_ASSERT(Validation == EContainerValidation::Disabled || Count > 0);
 		return Data[0];
 	}
 
 	const T& Front() const
 	{
-		ASSERT(Validation == EContainerValidation::Disabled || Count > 0);
+		AUTORTFM_ASSERT(Validation == EContainerValidation::Disabled || Count > 0);
 		return Data[0];
 	}
 
 	T& Back()
 	{
-		ASSERT(Validation == EContainerValidation::Disabled || Count > 0);
+		AUTORTFM_ASSERT(Validation == EContainerValidation::Disabled || Count > 0);
 		return Data[Count - 1];
 	}
 
 	const T& Back() const
 	{
-		ASSERT(Validation == EContainerValidation::Disabled || Count > 0);
+		AUTORTFM_ASSERT(Validation == EContainerValidation::Disabled || Count > 0);
 		return Data[Count - 1];
 	}
 
@@ -234,7 +236,7 @@ private:
 	// This stack must be empty before calling.
 	void CopyFrom(const TStack& Other)
 	{
-		ASSERT(IsEmpty());
+		AUTORTFM_ASSERT(IsEmpty());
 		Reserve(Other.Count);
 		if constexpr (std::is_trivial_v<T>)
 		{
@@ -254,7 +256,7 @@ private:
 	// This stack must be empty before calling.
 	void MoveFrom(TStack&& Other)
 	{
-		ASSERT(IsEmpty());
+		AUTORTFM_ASSERT(IsEmpty());
 		if (Other.Data == Other.InlineData())
 		{
 			if constexpr (std::is_trivial_v<T>)
@@ -299,3 +301,5 @@ private:
 };
 
 }
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

@@ -1,16 +1,27 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM/AutoRTFMUE.h"
-#include "AutoRTFM/AutoRTFM.h"
 
 #if UE_AUTORTFM
+
+#include "AutoRTFM/AutoRTFM.h"
+#include "Containers/StringConv.h"
+#include "Logging/LogVerbosity.h"
+#include "Misc/AssertionMacros.h"
+#include <cstdarg>
+#include <cstdio>
+#include <memory>
 
 #include "Containers/UnrealString.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/UnrealMemory.h"
+#include "Logging/LogMacros.h"
+#include "Misc/AssertionMacros.h"
 
-#include "Utils.h" // TODO(SOL-7652) Remove this include once all logging is abstracted
+DECLARE_LOG_CATEGORY_EXTERN(LogAutoRTFM, Display, All)
+
+DEFINE_LOG_CATEGORY(LogAutoRTFM)
 
 static_assert(UE_AUTORTFM_ENABLED, "AutoRTFM/AutoRTFMUE.cpp requires the compiler flag '-fautortfm'");
 
@@ -211,6 +222,146 @@ static FAutoConsoleVariable CVarAutoRTFMEnabledProbability(
 	ECVF_Default
 );
 
+bool IsSeverityActive(autortfm_log_severity Severity)
+{
+	switch (Severity)
+	{
+		case autortfm_log_verbose:
+			return UE_LOG_ACTIVE(LogAutoRTFM, Verbose);
+		case autortfm_log_info:
+			return UE_LOG_ACTIVE(LogAutoRTFM, Display);
+		case autortfm_log_warn:
+			return UE_LOG_ACTIVE(LogAutoRTFM, Warning);
+		case autortfm_log_error:
+			return UE_LOG_ACTIVE(LogAutoRTFM, Error);
+		case autortfm_log_fatal:
+			return UE_LOG_ACTIVE(LogAutoRTFM, Fatal);
+	}
+}
+
+ELogVerbosity::Type SeverityToVerbosity(autortfm_log_severity Severity)
+{
+	switch (Severity)
+	{
+		case autortfm_log_verbose:
+			return ELogVerbosity::Verbose;
+		case autortfm_log_info:
+			return ELogVerbosity::Display;
+		case autortfm_log_warn:
+			return ELogVerbosity::Warning;
+		case autortfm_log_error:
+			return ELogVerbosity::Error;
+		case autortfm_log_fatal:
+			return ELogVerbosity::Fatal;
+	}
+}
+
+UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
+TStringConversion<TStringConvert<UTF8CHAR, TCHAR>, 128> FmtToTChar(const char* Format, va_list Args)
+{
+	static constexpr size_t InlineBufferLength = 256;
+	char InlineBuffer[InlineBufferLength];
+
+	va_list Args2;
+	va_copy(Args2, Args);
+	int Count = vsnprintf(InlineBuffer, InlineBufferLength, Format, Args);
+
+	if (Count < InlineBufferLength)
+	{
+		va_end(Args2);
+		return StringCast<TCHAR>(reinterpret_cast<const UTF8CHAR*>(InlineBuffer));
+	}
+	else
+	{
+		std::unique_ptr<char[]> Buffer{new char[Count+1]};
+		vsnprintf(Buffer.get(), Count+1, Format, Args2);
+		va_end(Args2);
+		return StringCast<TCHAR>(reinterpret_cast<const UTF8CHAR*>(Buffer.get()));
+	}
+}
+
+UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
+void AutoRTFMLog(const char* File, int Line, autortfm_log_severity Severity, const char* Format, va_list Args)
+{
+	if (!IsSeverityActive(Severity))
+	{
+		return;
+	}
+
+	static ::UE::Logging::Private::FStaticBasicLogDynamicData DynamicData;
+	UE::Logging::Private::FStaticBasicLogRecord Record(
+		/* Format */ TEXT("%s"),
+		/* File */ File,
+		/* Line */ Line,
+		/* Verbosity */ SeverityToVerbosity(Severity),
+		/* DynamicData */ DynamicData
+	);
+
+	switch (Severity)
+	{
+		case autortfm_log_verbose:
+		case autortfm_log_info:
+		case autortfm_log_warn:
+		case autortfm_log_error:
+			UE::Logging::Private::BasicLog(LogAutoRTFM, &Record, FmtToTChar(Format, Args).Get());
+			break;
+		case autortfm_log_fatal:
+			FDebug::DumpStackTraceToLog(TEXT("AutoRTFM backtrace"), ELogVerbosity::Error);
+			UE::Logging::Private::BasicFatalLog(LogAutoRTFM, &Record, FmtToTChar(Format, Args).Get());
+			break;
+	}
+
+	va_end(Args);
+}
+
+UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
+void AutoRTFMLogWithCallstack(autortfm_log_severity Severity, const char* Format, va_list Args)
+{
+	if (!IsSeverityActive(Severity))
+	{
+		return;
+	}
+
+	static ::UE::Logging::Private::FStaticBasicLogDynamicData DynamicData;
+	UE::Logging::Private::FStaticBasicLogRecord Record(
+		/* Format */ TEXT("%s"),
+		/* File */ "",
+		/* Line */ 0,
+		/* Verbosity */ SeverityToVerbosity(Severity),
+		/* DynamicData */ DynamicData
+	);
+
+	switch (Severity)
+	{
+		case autortfm_log_verbose:
+		case autortfm_log_info:
+		case autortfm_log_warn:
+		case autortfm_log_error:
+			FDebug::DumpStackTraceToLog(TEXT("AutoRTFM backtrace"), Record.Verbosity);
+			UE::Logging::Private::BasicLog(LogAutoRTFM, &Record, FmtToTChar(Format, Args).Get());
+			break;
+		case autortfm_log_fatal:
+			FDebug::DumpStackTraceToLog(TEXT("AutoRTFM backtrace"), ELogVerbosity::Error);
+			UE::Logging::Private::BasicFatalLog(LogAutoRTFM, &Record, FmtToTChar(Format, Args).Get());
+			break;
+	}
+
+	va_end(Args);
+}
+
+UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
+void AutoRTFMEnsureFailure(const char* File, int Line, const char* Condition, void* ProgramCounter, const char* Format, va_list Args)
+{
+#if DO_ENSURE
+	if (Format == nullptr)
+	{
+		Format = "";
+	}
+	FDebug::DumpStackTraceToLog(TEXT("AutoRTFM backtrace"), ELogVerbosity::Error);
+	FDebug::EnsureFailed(Condition, File, Line, ProgramCounter, FmtToTChar(Format, Args).Get());
+#endif
+}
+
 } // anonymous namespace
 
 UE_AUTORTFM_API void AutoRTFM::InitializeForUE()
@@ -229,6 +380,11 @@ UE_AUTORTFM_API void AutoRTFM::InitializeForUE()
 		return FMemory::MallocZeroed(Size, Alignment);
 	};
 	ExternAPI.Free = FMemory::Free;
+	ExternAPI.EnsureFailure = AutoRTFMEnsureFailure;
+	ExternAPI.Log = AutoRTFMLog;
+	ExternAPI.LogWithCallstack = AutoRTFMLogWithCallstack;
+	ExternAPI.IsLogActive = IsSeverityActive;
+
 	ExternAPI.OnRuntimeEnabledChanged = OnAutoRTFMRuntimeEnabledChanged;
 	ExternAPI.OnRetryTransactionsChanged = OnAutoRTFMRetryTransactionsChanged;
 	ExternAPI.OnMemoryValidationLevelChanged = OnAutoRTFMMemoryValidationLevelChanged;

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "FunctionMap.h"
 #include "FunctionMapInlines.h"
 #include "ContextInlines.h"
@@ -45,7 +46,7 @@ static inline void* FollowRelocation(void* Function)
 
 FFunctionMap* AllocateFunctionMap(size_t Size)
 {
-    ASSERT(Size && !(Size & (Size - 1)));
+    AUTORTFM_ASSERT(Size && !(Size & (Size - 1)));
     size_t TotalSize = offsetof(FFunctionMap, Entries) + sizeof(FFunctionEntry) * Size;
     FFunctionMap* Result = static_cast<FFunctionMap*>(malloc(TotalSize));
     Result->KeyCount = 0;
@@ -140,18 +141,15 @@ void* FunctionMapLookupTryFollowingRelocation(void* Function, const char* Where)
 
 void* FunctionMapReportError(void* OldFunction, const char* Where)
 {
-	FString Message;
-
+    std::string FunctionDescription = GetFunctionDescription(OldFunction);
 	if (Where)
 	{
-		Message = FString::Printf(TEXT("Could not find function %p '%s' where '%s'."), OldFunction, *GetFunctionDescription(OldFunction), ANSI_TO_TCHAR(Where));
+		ReportError("Could not find function %p '%s' where '%s'.", OldFunction, FunctionDescription.c_str(), Where);
 	}
 	else
 	{
-		Message = FString::Printf(TEXT("Could not find function %p '%s'."), OldFunction, *GetFunctionDescription(OldFunction));
+		ReportError("Could not find function %p '%s'.", OldFunction, FunctionDescription.c_str());
 	}
-
-	autortfm_report_error(*Message);
 	return nullptr;
 }
 

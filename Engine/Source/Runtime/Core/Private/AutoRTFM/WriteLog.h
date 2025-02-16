@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "AutoRTFM/AutoRTFM.h"
 #include "HAL/Platform.h"
 #include "Misc/CoreMiscDefines.h"
@@ -86,7 +88,7 @@ namespace AutoRTFM
 			// the FBlock header.
 			static FBlock* Allocate(size_t TotalSize)
 			{
-				ASSERT(TotalSize > (sizeof(FBlock) + sizeof(FRecord)));
+				AUTORTFM_ASSERT(TotalSize > (sizeof(FBlock) + sizeof(FRecord)));
 				std::byte* Memory = new std::byte[TotalSize];
 				// Disable false-positive warning C6386: Buffer overrun while writing to 'Memory'
 				CA_SUPPRESS(6386)
@@ -169,7 +171,7 @@ namespace AutoRTFM
 				DataEnd += Entry.Size;
 
 #if UE_BUILD_DEBUG
-				ASSERT(DataEnd <= reinterpret_cast<std::byte*>(LastRecord));
+				AUTORTFM_ASSERT(DataEnd <= reinterpret_cast<std::byte*>(LastRecord));
 #endif
 
 				return Result;
@@ -206,8 +208,8 @@ namespace AutoRTFM
 		// The log will make a copy of the FWriteLogEntry's data.
 		void Push(FWriteLogEntry Entry)
 		{
-			ASSERT(Entry.Size <= FWriteLogEntry::MaxSize);
-			ASSERT((reinterpret_cast<uintptr_t>(Entry.LogicalAddress) & 0xffff0000'00000000) == 0);
+			AUTORTFM_ASSERT(Entry.Size <= FWriteLogEntry::MaxSize);
+			AUTORTFM_ASSERT((reinterpret_cast<uintptr_t>(Entry.LogicalAddress) & 0xffff0000'00000000) == 0);
 
 			FBlock::EPushResult PushResult = TailBlock->Push(Entry);
 			if (PushResult == FBlock::EPushResult::Added)
@@ -223,7 +225,7 @@ namespace AutoRTFM
 				TailBlock = NewBlock;
 
 				PushResult = NewBlock->Push(Entry);
-				ASSERT(PushResult == FBlock::EPushResult::Added);
+				AUTORTFM_ASSERT(PushResult == FBlock::EPushResult::Added);
 				NumEntries++;
 			}
 
@@ -383,3 +385,5 @@ namespace AutoRTFM
 		alignas(alignof(FBlock)) std::byte HeadBlockMemory[HeadBlockSize];
 	};
 }
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

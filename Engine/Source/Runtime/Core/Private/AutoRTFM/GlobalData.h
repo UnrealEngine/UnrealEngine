@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "FastLock.h"
 
 namespace AutoRTFM
@@ -21,3 +23,4 @@ void InitializeGlobalDataIfNecessary();
 
 } // namespace AutoRTFM
 
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

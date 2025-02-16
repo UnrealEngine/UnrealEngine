@@ -409,7 +409,7 @@ private:
 	static constexpr int32 PackageCacheHit = INT_MIN;
 	static constexpr int32 PackageCacheMiss = PackageCacheHit + 1;
 
-	static const TCHAR* const UnreachableMessage;
+	static const char* const UnreachableMessage;
 	IAsyncPackageLoader* const WrappedPackageLoader;
 	
 	struct FTransactionallyDeferredLoadPackagePayload final 
@@ -526,7 +526,7 @@ private:
 	}
 };
 
-const TCHAR* const FTransactionallySafeAsyncPackageLoader::UnreachableMessage = TEXT("Cannot call function within a transaction!");
+const char* const FTransactionallySafeAsyncPackageLoader::UnreachableMessage = "Cannot call function within a transaction!";
 
 IAsyncPackageLoader* MakeTransactionallySafeAsyncPackageLoader(IAsyncPackageLoader* const InWrappedPackageLoader)
 {

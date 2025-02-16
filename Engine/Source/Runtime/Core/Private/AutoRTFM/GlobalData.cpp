@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "GlobalData.h"
-#include "Context.h"
+#include "Utils.h"
 #include <inttypes.h>
 
 #ifdef _MSC_VER
@@ -45,7 +46,7 @@ void InitializeGlobalDataIfNecessary()
         if (char* EnvString = getenv(EnvName))
         {
             sscanf(EnvString, "%p", &GlobalData);
-            ASSERT(GlobalData);
+            AUTORTFM_ASSERT(GlobalData);
         }
         else
         {

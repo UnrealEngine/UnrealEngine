@@ -2,34 +2,33 @@
 
 #pragma once
 
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "AutoRTFM/AutoRTFM.h"
+#include "ExternAPI.h"
 
-#include "Containers/UnrealString.h"
-#include "Logging/LogMacros.h"
-#include "Misc/AssertionMacros.h"
+#include <cstdarg>
+#include <string>
 
-DECLARE_LOG_CATEGORY_EXTERN(LogAutoRTFM, Display, All)
-
-extern "C" UE_AUTORTFM_API void autortfm_report_error(const UE_AUTORTFM_TCHAR* const Message);
+// If 0 then verbose logging is compiled-out.
+#define AUTORTFM_VERBOSE_ENABLED 0
 
 namespace AutoRTFM
 {
 
+__attribute__((__format__(__printf__, 1, 2)))
+UE_AUTORTFM_API void ReportError(const char* Format, ...);
+
 [[noreturn]] inline void InternalUnreachable() //-V1082 Silence PVS [[noreturn]] false positive warning
 {
 	LowLevelFatalError(TEXT("Unreachable encountered!"));
-
-#if defined(_MSC_VER) && !defined(__clang__)
-    __assume(false);
-#else
-    __builtin_unreachable();
-#endif
+	__builtin_unreachable();
 }
 
-FString GetFunctionDescription(void* FunctionPtr);
+std::string GetFunctionDescription(void* FunctionPtr);
 
 template<typename TReturnType, typename... TParameterTypes>
-FString GetFunctionDescription(TReturnType (*FunctionPtr)(TParameterTypes...))
+std::string GetFunctionDescription(TReturnType (*FunctionPtr)(TParameterTypes...))
 {
     return GetFunctionDescription(reinterpret_cast<void*>(FunctionPtr));
 }
@@ -38,66 +37,164 @@ FString GetFunctionDescription(TReturnType (*FunctionPtr)(TParameterTypes...))
 // the cost of calling this function (which is super unlikely to
 // be called because it is the asserting true codepath, EG. only
 // fatal process destroying explosions happen here).
-#if UE_AUTORTFM
 [[clang::preserve_most]]
-#endif
-[[noreturn]] FORCENOINLINE inline void DoAssert(void(*Logger)()) //-V1082 Silence PVS [[noreturn]] false positive warning
+[[noreturn]]
+FORCENOINLINE inline void DoAssert(void(*Logger)()) //-V1082 Silence PVS [[noreturn]] false positive warning
 {
 	Logger();
-
-#if defined(_MSC_VER) && !defined(__clang__)
-	__assume(false);
-#else
 	__builtin_unreachable();
-#endif
 }
 
 // We use a special calling convention for this call to minimize
 // the cost of calling this function (which is super unlikely to
 // be called because it is the expecting true codepath, EG. only
 // things we don't expect to happen get here).
-#if UE_AUTORTFM
 [[clang::preserve_most]]
-#endif
 FORCENOINLINE inline void DoExpect(void(*Logger)())
 {
 	Logger();
 }
 
+// Logs a message using a printf-style format string and va_list arguments.
+inline void LogV(const char* File, int Line, autortfm_log_severity Severity, const char* Format, va_list Args)
+{
+	GExternAPI.Log(File, Line, Severity, Format, Args);
+}
+
+// Logs a message using a printf-style format string and variadic arguments.
+__attribute__((__format__(__printf__, 4, 5)))
+inline void Log(const char* File, int Line, autortfm_log_severity Severity, const char* Format, ...)
+{
+	va_list Args;
+	va_start(Args, Format);
+	GExternAPI.Log(File, Line, Severity, Format, Args);
+	va_end(Args);
+}
+
+// Logs a message with a callstack using a printf-style format string and va_list arguments.
+inline void LogWithCallstackV(autortfm_log_severity Severity, const char* Format, va_list Args)
+{
+	GExternAPI.LogWithCallstack(Severity, Format, Args);
+}
+
+// Logs a message with a callstack using a printf-style format string and variadic arguments.
+__attribute__((__format__(__printf__, 2, 3)))
+inline void LogWithCallstack(autortfm_log_severity Severity, const char* Format, ...)
+{
+	va_list Args;
+	va_start(Args, Format);
+	GExternAPI.LogWithCallstack(Severity, Format, Args);
+	va_end(Args);
+}
+
+// Reports an ensure failure using a printf-style format string and va_list arguments.
+inline void EnsureFailureV(const char* File, int Line, const char* Condition, const char* Format, va_list Args)
+{
+	GExternAPI.EnsureFailure(File, Line, Condition, __builtin_return_address(0), Format, Args);
+}
+
+// Reports an ensure failure using a printf-style format string and variadic arguments.
+__attribute__((__format__(__printf__, 4, 5)))
+inline void EnsureFailure(const char* File, int Line, const char* Condition, const char* Format, ...)
+{
+	va_list Args;
+	va_start(Args, Format);
+	GExternAPI.EnsureFailure(File, Line, Condition, __builtin_return_address(0), Format, Args);
+	va_end(Args);
+}
+
 } // namespace AutoRTFM
 
-// This is all a bit funky - but for good reason! We want `ASSERT`
+#define AUTORTFM_LIKELY(x) __builtin_expect(!!(x), 1)
+#define AUTORTFM_UNLIKELY(x) __builtin_expect(!!(x), 0)
+
+#define AUTORTFM_REQUIRE_SEMICOLON static_assert(true)
+
+#define AUTORTFM_VERBOSE(Format, ...) ::AutoRTFM::Log(__FILE__, __LINE__, autortfm_log_verbose, Format, ##__VA_ARGS__)
+#define AUTORTFM_LOG(Format, ...) ::AutoRTFM::Log(__FILE__, __LINE__, autortfm_log_info, Format, ##__VA_ARGS__)
+#define AUTORTFM_WARN(Format, ...) ::AutoRTFM::Log(__FILE__, __LINE__, autortfm_log_warn, Format, ##__VA_ARGS__)
+#define AUTORTFM_ERROR(Format, ...) ::AutoRTFM::Log(__FILE__, __LINE__, autortfm_log_error, Format, ##__VA_ARGS__)
+#define AUTORTFM_FATAL(Format, ...) ::AutoRTFM::Log(__FILE__, __LINE__, autortfm_log_fatal, Format, ##__VA_ARGS__)
+
+#define AUTORTFM_VERBOSE_V(Format, Args) ::AutoRTFM::LogV(__FILE__, __LINE__, autortfm_log_verbose, Format, Args)
+#define AUTORTFM_LOG_V(Format, Args) ::AutoRTFM::LogV(__FILE__, __LINE__, autortfm_log_info, Format, Args)
+#define AUTORTFM_WARN_V(Format, Args) ::AutoRTFM::LogV(__FILE__, __LINE__, autortfm_log_warn, Format, Args)
+#define AUTORTFM_ERROR_V(Format, Args) ::AutoRTFM::LogV(__FILE__, __LINE__, autortfm_log_error, Format, Args)
+#define AUTORTFM_FATAL_V(Format, Args) ::AutoRTFM::LogV(__FILE__, __LINE__, autortfm_log_fatal, Format, Args)
+
+#define AUTORTFM_VERBOSE_IF(Condition, Format, ...) do { if (Condition) { AUTORTFM_VERBOSE(Format, ##__VA_ARGS__); } } while(false)
+#define AUTORTFM_LOG_IF(Condition, Format, ...) do { if (Condition) { AUTORTFM_LOG(Format, ##__VA_ARGS__); } } while(false)
+#define AUTORTFM_WARN_IF(Condition, Format, ...) do { if (Condition) { AUTORTFM_WARN(Format, ##__VA_ARGS__); } } while(false)
+#define AUTORTFM_ERROR_IF(Condition, Format, ...) do { if (AUTORTFM_UNLIKELY(Condition)) { AUTORTFM_ERROR(Format, ##__VA_ARGS__); } } while(false)
+#define AUTORTFM_FATAL_IF(Condition, Format, ...) do { if (AUTORTFM_UNLIKELY(Condition)) { AUTORTFM_FATAL(Format, ##__VA_ARGS__); } } while(false)
+
+// If AUTORTFM_VERBOSE_ENABLED is 0, then replace all the verbose logging macros
+// with no-ops.
+#if !AUTORTFM_VERBOSE_ENABLED
+#undef AUTORTFM_VERBOSE
+#undef AUTORTFM_VERBOSE_V
+#undef AUTORTFM_VERBOSE_IF
+#define AUTORTFM_VERBOSE(...) AUTORTFM_REQUIRE_SEMICOLON
+#define AUTORTFM_VERBOSE_V(...) AUTORTFM_REQUIRE_SEMICOLON
+#define AUTORTFM_VERBOSE_IF(...) AUTORTFM_REQUIRE_SEMICOLON
+#endif
+
+#define AUTORTFM_ENSURE(Condition) do { \
+	if (AUTORTFM_UNLIKELY(!(Condition))) { \
+		static bool bCalled = [] { \
+			::AutoRTFM::EnsureFailure(__FILE__, __LINE__, #Condition, nullptr); \
+			return true; \
+		}(); \
+	} } while(false)
+
+#define AUTORTFM_ENSURE_MSG(Condition, Format, ...) do { \
+	if (AUTORTFM_UNLIKELY(!(Condition))) { \
+		static bool bCalled = [&] { \
+			::AutoRTFM::EnsureFailure(__FILE__, __LINE__, #Condition, Format, ##__VA_ARGS__); \
+			return true; \
+		}(); \
+	} } while(false)
+
+#define AUTORTFM_ENSURE_MSG_V(Condition, Format, Args) do { \
+	if (AUTORTFM_UNLIKELY(!(Condition))) { \
+		static bool bCalled = [&] { \
+			::AutoRTFM::EnsureFailureV(__FILE__, __LINE__, #Condition, Format, Args); \
+			return true; \
+		}(); \
+	} } while(false)
+
+#define AUTORTFM_DUMP_STACKTRACE(Message) ::AutoRTFM::Log(Message, ##__VA_ARGS__)
+
+// This is all a bit funky - but for good reason! We want `AUTORTFM_ASSERT`
 // to be as close to *zero* cost if the assert wouldn't trigger.
 // We will always pay the cost of the unlikely branch, but we need
 // to make the body of taking the assert happen in another function
 // so as not to affect codegen, register allocation, and stack
-// reservation. But we also want the `ASSERT` to give us accurate
+// reservation. But we also want the `AUTORTFM_ASSERT` to give us accurate
 // `__FILE__` and `__LINE__` information for the line that it was
 // triggered on. So what we do is have a lambda at the line that
 // actually does the assert (but crucially gets the correct file
 // and line numbers), but then pass this to another function
 // `DoAssert` which has a special calling convention that makes
 // the caller as optimal as possible (at the expense of the callee).
-#define ASSERT(exp) \
-	if (UNLIKELY(!(exp))) \
+#define AUTORTFM_ASSERT(exp) \
+	if (AUTORTFM_UNLIKELY(!(exp))) \
 	{ \
 		auto Lambda = [] \
 		{ \
-			FDebug::DumpStackTraceToLog(TEXT("AutoRTFM assert backtrace"), ELogVerbosity::Error); \
-			UE_LOG(LogAutoRTFM, Fatal, TEXT("AutoRTFM assert %s!"), TEXT(#exp)); \
+			AUTORTFM_FATAL("AUTORTFM_ASSERT(%s) failure", #exp); \
 		}; \
 		AutoRTFM::DoAssert(Lambda); \
 	}
 
-// Same funkiness as ASSERT, except that it doesn't cause a fatal error.
-// TODO: Maybe upgrade the Display -> Warning?
-#define EXPECT(exp) \
+// Same funkiness as AUTORTFM_ASSERT, except that it doesn't cause a fatal error.
+// TODO: Maybe upgrade the Info -> Warning?
+#define AUTORTFM_EXPECT(exp) \
 	if (UNLIKELY(!(exp))) \
 	{ \
 		auto Lambda = [] \
 		{ \
-			FDebug::DumpStackTraceToLog(TEXT("AutoRTFM expect backtrace"), ELogVerbosity::Display); \
-			UE_LOG(LogAutoRTFM, Display, TEXT("AutoRTFM expect %s!"), TEXT(#exp)); \
+			::AutoRTFM::LogWithCallstack(autortfm_log_info, "AUTORTFM_EXPECT(%s) failure", #exp); \
 		}; \
 		AutoRTFM::DoExpect(Lambda); \
 	}
@@ -119,3 +216,5 @@ FORCENOINLINE inline void DoExpect(void(*Logger)())
 #if !defined(AUTORTFM_MUST_TAIL)
 #define AUTORTFM_MUST_TAIL
 #endif
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

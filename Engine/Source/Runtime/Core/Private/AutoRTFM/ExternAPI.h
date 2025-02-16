@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "AutoRTFM/AutoRTFM.h"
 
 namespace AutoRTFM
@@ -31,3 +33,4 @@ inline void Free(void* Pointer)
 
 } // namespace AutoRTFM
 
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

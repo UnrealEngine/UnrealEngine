@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include "AutoRTFM/AutoRTFM.h"
 #include <thread>
 
@@ -35,3 +37,5 @@ struct FThreadID
 };
 
 }
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

@@ -2,7 +2,9 @@
 
 #pragma once
 
-#include "AutoRTFM/AutoRTFMConstants.h"
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
+#include "AutoRTFM/AutoRTFM.h"
 #include "Utils.h"
 
 namespace AutoRTFM
@@ -26,7 +28,17 @@ inline const char* GetContextStatusName(EContextStatus Status)
         return "AbortedByRequest";
     case EContextStatus::Committing:
         return "Committing";
+    case EContextStatus::AbortedByCascadingAbort:
+        return "AbortedByCascadingAbort";
+    case EContextStatus::AbortedByCascadingRetry:
+        return "AbortedByCascadingRetry";
+    case EContextStatus::InStaticLocalInitializer:
+        return "InStaticLocalInitializer";
+    case EContextStatus::InPostAbort:
+        return "InPostAbort";
     }
 }
 
 } // namespace AutoRTFM
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

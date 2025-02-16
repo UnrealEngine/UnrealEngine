@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if (defined(__AUTORTFM) && __AUTORTFM)
+
 #include <stdlib.h>
 
 namespace AutoRTFM
@@ -16,3 +18,4 @@ void* Memset(void* Dst, int Value, size_t Size, FContext* Context);
 
 } // namespace AutoRTFM
 
+#endif // (defined(__AUTORTFM) && __AUTORTFM)

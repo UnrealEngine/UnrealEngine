@@ -3,7 +3,7 @@
 #pragma once
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
-#include "AutoRTFM/AutoRTFM.h"
+
 #include "Utils.h"
 #include <setjmp.h>
 
@@ -34,7 +34,7 @@ private:
 template<typename TTryFunctor, typename TCatchFunctor>
 void FLongJump::TryCatch(const TTryFunctor& TryFunctor, const TCatchFunctor& CatchFunctor)
 {
-    ASSERT(!bIsSet);
+    AUTORTFM_ASSERT(!bIsSet);
 #if PLATFORM_WINDOWS
 	if (!setjmp(JmpBuf))
 #else
@@ -47,7 +47,7 @@ void FLongJump::TryCatch(const TTryFunctor& TryFunctor, const TCatchFunctor& Cat
     }
     else
     {
-        ASSERT(bIsSet);
+        AUTORTFM_ASSERT(bIsSet);
         bIsSet = false;
         CatchFunctor();
     }
@@ -55,7 +55,7 @@ void FLongJump::TryCatch(const TTryFunctor& TryFunctor, const TCatchFunctor& Cat
 
 inline void FLongJump::Throw()
 {
-    ASSERT(bIsSet);
+    AUTORTFM_ASSERT(bIsSet);
 #if PLATFORM_WINDOWS
 	longjmp(JmpBuf, 1);
 #else
@@ -64,4 +64,6 @@ inline void FLongJump::Throw()
 }
 
 } // namespace AutoRTFM
-#endif
+
+#endif // (defined(__AUTORTFM) && __AUTORTFM)
+
