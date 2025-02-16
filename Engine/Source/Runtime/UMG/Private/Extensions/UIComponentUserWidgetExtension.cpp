@@ -10,45 +10,51 @@
 
 void UUIComponentUserWidgetExtension::PreConstruct(bool bIsDesignTime)
 {
-	Super::Construct();
+	Super::PreConstruct(bIsDesignTime);
 
-	InitializeComponents();
-	
-	ComponentContainer->ForEachComponent([bIsDesignTime](UUIComponent* Component)
-		{
-			if(ensure(Component))
+	if (ComponentContainer)
+	{		
+		InitializeComponents();
+		ComponentContainer->ForEachComponent([bIsDesignTime](UUIComponent* Component)
 			{
-				Component->PreConstruct(bIsDesignTime);
+				if(ensure(Component))
+				{
+					Component->PreConstruct(bIsDesignTime);
+				}
 			}
-		}
-	);
+		);
+	}
 }
 void UUIComponentUserWidgetExtension::Construct()
 {
 	Super::Construct();
-
-	ComponentContainer->ForEachComponent([](UUIComponent* Component)
-		{
-			if (ensure(Component))
+	if (ComponentContainer)
+	{
+		ComponentContainer->ForEachComponent([](UUIComponent* Component)
 			{
-				Component->Construct();
+				if (ensure(Component))
+				{
+					Component->Construct();
+				}
 			}
-		}
-	);
+		);
+	}
 }
 
 void UUIComponentUserWidgetExtension::Destruct()
 {	
 	Super::Destruct();
-
-	ComponentContainer->ForEachComponent([](UUIComponent* Component)
-		{
-			if (ensure(Component))
+	if (ComponentContainer)
+	{
+		ComponentContainer->ForEachComponent([](UUIComponent* Component)
 			{
-				Component->Destruct();
+				if (ensure(Component))
+				{
+					Component->Destruct();
+				}
 			}
-		}
-	);
+		);
+	}
 }
 
 void UUIComponentUserWidgetExtension::InitializeContainer(UUIComponentContainer* InComponentContainer)
@@ -60,11 +66,10 @@ void UUIComponentUserWidgetExtension::InitializeContainer(UUIComponentContainer*
 
 void UUIComponentUserWidgetExtension::InitializeComponents()
 {
-	const UUserWidget* UserWidget = GetUserWidget();
-	check(UserWidget);
-	check(ComponentContainer);
 	if (ComponentContainer)
 	{
+		const UUserWidget* UserWidget = GetUserWidget();
+		check(UserWidget);
 		ComponentContainer->InitializeComponents(UserWidget);
 	}
 }

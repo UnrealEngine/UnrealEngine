@@ -5,11 +5,11 @@
 #include "CoreGlobals.h"
 #include "Components/Widget.h"
 #include "Blueprint/UserWidget.h"
-//#include "UMGPrivate.h"
 
 void UUIComponent::Initialize(UWidget* Target)
 {
 	ensure(Target);
+	ensure(Owner.IsExplicitlyNull());
 	Owner = Target;
 	OnInitialize();
 }
