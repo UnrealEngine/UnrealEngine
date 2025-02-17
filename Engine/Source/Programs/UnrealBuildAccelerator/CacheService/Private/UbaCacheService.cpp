@@ -347,6 +347,9 @@ namespace uba
 		}
 
 		cacheServer.RunMaintenance(false, {});
+
+		storageServer.DeleteIsRunningFile();
+
 		return 0;
 	}
 }

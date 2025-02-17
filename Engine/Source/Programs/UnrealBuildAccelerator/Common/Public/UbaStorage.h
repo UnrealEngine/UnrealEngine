@@ -184,6 +184,8 @@ namespace uba
 		bool CheckAllCasFiles(u64 checkContentOfFilesNewerThanTime = ~u64(0));
 		void HandleOverflow(UnorderedSet<CasKey>* outDeletedFiles);
 
+		bool DeleteIsRunningFile();
+
 		struct FileEntry;
 		FileEntry& GetOrCreateFileEntry(const StringKey& fileNameKey);
 		CasEntry& GetOrCreateCasEntry(const CasKey& casKey);
