@@ -19,23 +19,23 @@ struct CONTROLRIG_API FRigUnit_SequenceExecution : public FRigUnit
 
 	// The execution input
 	UPROPERTY(EditAnywhere, Transient, DisplayName = "Execute", Category = "SequenceExecution", meta = (Input))
-	FControlRigExecuteContext ExecuteContext;
+	FRigVMEmptyExecuteContext ExecuteContext;
 
 	// The execution result A
 	UPROPERTY(EditAnywhere, Transient, Category = "SequenceExecution", meta = (Output))
-	FControlRigExecuteContext A;
+	FRigVMEmptyExecuteContext A;
 
 	// The execution result B
 	UPROPERTY(EditAnywhere, Transient, Category = "SequenceExecution", meta = (Output))
-	FControlRigExecuteContext B;
+	FRigVMEmptyExecuteContext B;
 
 	// The execution result C
 	UPROPERTY(EditAnywhere, Transient, Category = "SequenceExecution", meta = (Output))
-	FControlRigExecuteContext C;
+	FRigVMEmptyExecuteContext C;
 
 	// The execution result D
 	UPROPERTY(EditAnywhere, Transient, Category = "SequenceExecution", meta = (Output))
-	FControlRigExecuteContext D;
+	FRigVMEmptyExecuteContext D;
 
 	RIGVM_METHOD()
 	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;

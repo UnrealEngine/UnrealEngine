@@ -119,7 +119,7 @@ struct CONTROLRIG_API FRigUnitMutable : public FRigUnit
 	 * This property is used to chain multiple mutable units together
 	 */
 	UPROPERTY(DisplayName = "Execute", Transient, meta = (Input, Output))
-	FControlRigExecuteContext ExecuteContext;
+	FRigVMEmptyExecuteContext ExecuteContext;
 };
 
 #if WITH_EDITOR

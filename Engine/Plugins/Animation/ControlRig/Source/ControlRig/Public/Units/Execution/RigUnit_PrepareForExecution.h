@@ -22,7 +22,7 @@ struct CONTROLRIG_API FRigUnit_PrepareForExecution : public FRigUnit
 
 	// The execution result
 	UPROPERTY(EditAnywhere, Transient, DisplayName = "Execute", Category = "PrepareForExecution", meta = (Output))
-	FControlRigExecuteContext ExecuteContext;
+	FRigVMEmptyExecuteContext ExecuteContext;
 
 	static inline const FLazyName EventName = FLazyName(TEXT("Construction"));
 };
@@ -43,7 +43,7 @@ struct CONTROLRIG_API FRigUnit_PostPrepareForExecution : public FRigUnit
 
 	// The execution result
 	UPROPERTY(EditAnywhere, Transient, DisplayName = "Execute", Category = "PostPrepareForExecution", meta = (Output))
-	FControlRigExecuteContext ExecuteContext;
+	FRigVMEmptyExecuteContext ExecuteContext;
 
 	static inline const FLazyName EventName = FLazyName(TEXT("PostConstruction"));
 };

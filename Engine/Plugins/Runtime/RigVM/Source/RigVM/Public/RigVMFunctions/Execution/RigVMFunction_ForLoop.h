@@ -46,5 +46,5 @@ struct RIGVM_API FRigVMFunction_ForLoopCount : public FRigVMStructMutable
 	float Ratio;
 
 	UPROPERTY(EditAnywhere, Transient, Category = "ForLoop", meta = (Output))
-	FRigVMExecuteContext Completed;
+	FRigVMEmptyExecuteContext Completed;
 };
