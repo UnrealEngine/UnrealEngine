@@ -518,6 +518,8 @@ public:
 		OutVisibilityTexture = nullptr;
 	}
 
+	virtual TConstArrayView<FPrimitiveComponentId> GetSourceLandscapeComponentIds() const { return {}; }
+
 	/**
 	 *	Called when the rendering thread adds the proxy to the scene.
 	 *	This function allows for generating renderer-side resources.
@@ -815,6 +817,7 @@ public:
 	inline bool HasValidSettingsForStaticLighting() const { return bHasValidSettingsForStaticLighting; }
 	inline bool SupportsDistanceFieldRepresentation() const { return bSupportsDistanceFieldRepresentation; }
 	inline bool SupportsHeightfieldRepresentation() const { return bSupportsHeightfieldRepresentation; }
+	inline bool IsLandscapeNaniteProxy() const { return bIsLandscapeNaniteProxy; }
 	inline bool SupportsInstanceDataBuffer() const { return InstanceSceneDataBuffersInternal != nullptr; }
 	inline bool SupportsSortedTriangles() const { return bSupportsSortedTriangles; }
 	inline bool TreatAsBackgroundForOcclusion() const { return bTreatAsBackgroundForOcclusion; }
@@ -1435,6 +1438,9 @@ protected:
 
 	/** Whether the primitive implements GetHeightfieldRepresentation() */
 	uint8 bSupportsHeightfieldRepresentation : 1;
+
+	/** Whether this is FLandscapeNaniteSceneProxy and implements GetSourceLandscapeComponentIds(). */
+	uint8 bIsLandscapeNaniteProxy : 1;
 
 	/** Whether the object support triangles when rendered with translucent material */
 	uint8 bSupportsSortedTriangles : 1;

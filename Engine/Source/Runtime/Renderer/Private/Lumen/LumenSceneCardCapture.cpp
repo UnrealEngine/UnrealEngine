@@ -33,7 +33,17 @@ static TAutoConsoleVariable<float> GLumenSceneSurfaceCacheNaniteLODScaleFactor(
 	{
 		Lumen::DebugResetSurfaceCache();
 	}),
-	ECVF_RenderThreadSafe);
+	ECVF_RenderThreadSafe | ECVF_Scalability);
+
+static TAutoConsoleVariable<float> GLumenSceneSurfaceCacheNaniteLandscapeLODScaleFactor(
+	TEXT("r.LumenScene.SurfaceCache.NaniteLandscapeLODScaleFactor"),
+	1.0f,
+	TEXT("Controls which LOD level will be used to capture Nanite landscape meshes into surface cache."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+	{
+		Lumen::DebugResetSurfaceCache();
+	}),
+	ECVF_RenderThreadSafe | ECVF_Scalability);
 
 namespace LumenCardCapture
 {
@@ -634,7 +644,9 @@ FCardPageRenderData::FCardPageRenderData(
 {
 	ensure(CardIndex >= 0 && PageTableIndex >= 0);
 
-	NaniteLODScaleFactor = GLumenSceneSurfaceCacheNaniteLODScaleFactor.GetValueOnRenderThread();
+	NaniteLODScaleFactor = InLumenCard.bHeightfield ?
+		GLumenSceneSurfaceCacheNaniteLandscapeLODScaleFactor.GetValueOnRenderThread() :
+		GLumenSceneSurfaceCacheNaniteLODScaleFactor.GetValueOnRenderThread();
 
 	UpdateViewMatrices(InMainView);
 }
@@ -738,6 +750,16 @@ void LumenScene::AddCardCaptureDraws(
 			&& PrimitiveSceneInfo->Proxy->AffectsDynamicIndirectLighting()
 			&& WorldSpaceCardBox.Intersect(PrimitiveSceneInfo->Proxy->GetBounds().GetBox()))
 		{
+			if (PrimitiveGroup.bHeightfield)
+			{
+				// Capture using the Nanite proxy if there is matching one
+				FPrimitiveSceneInfo const* const* Found = Scene->LandscapeToNaniteProxyMap.Find(PrimitiveSceneInfo->PrimitiveComponentId);
+				if (Found)
+				{
+					PrimitiveSceneInfo = *Found;
+				}
+			}
+
 			if (PrimitiveSceneInfo->Proxy->IsNaniteMesh())
 			{
 				if (PrimitiveGroup.PrimitiveInstanceIndex >= 0)

@@ -3178,6 +3178,9 @@ public:
 	FLumenSceneData* DefaultLumenSceneData;
 	FLumenSceneDataMap PerViewOrGPULumenSceneData;
 
+	/** Maps regular landscape component IDs to their Nanite proxies. */
+	TMap<FPrimitiveComponentId, FPrimitiveSceneInfo*> LandscapeToNaniteProxyMap;
+
 	/** Map from light id to the cached shadowmap data for that light. */
 	TMap<int32, TArray<FCachedShadowMapData>> CachedShadowMaps;
 	

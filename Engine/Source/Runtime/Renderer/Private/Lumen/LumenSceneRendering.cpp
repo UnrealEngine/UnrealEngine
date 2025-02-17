@@ -356,7 +356,10 @@ IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FLumenCardPassUniformParameters, "LumenCa
 
 bool LumenScene::HasPrimitiveNaniteMeshBatches(const FPrimitiveSceneProxy* Proxy)
 {
-	return Proxy && Proxy->ShouldRenderInMainPass() && Proxy->AffectsDynamicIndirectLighting();
+	return Proxy
+		&& Proxy->ShouldRenderInMainPass()
+		&& (Proxy->AffectsDynamicIndirectLighting()
+			|| (Proxy->IsLandscapeNaniteProxy() && Proxy->GetSourceLandscapeComponentIds().Num() > 0));
 }
 
 struct FMeshCardsAdd

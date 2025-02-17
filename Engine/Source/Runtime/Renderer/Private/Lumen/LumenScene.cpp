@@ -642,6 +642,17 @@ void FScene::LumenAddPrimitive(FPrimitiveSceneInfo* InPrimitive)
 				LumenSceneData->PendingAddOperations.Add(InPrimitive);
 			}
 		}
+
+		if (Proxy->IsLandscapeNaniteProxy())
+		{
+			for (FPrimitiveComponentId SourceComponentId : Proxy->GetSourceLandscapeComponentIds())
+			{
+				if (SourceComponentId.IsValid())
+				{
+					LandscapeToNaniteProxyMap.Add(SourceComponentId, InPrimitive);
+				}
+			}
+		}
 	}
 }
 
@@ -705,6 +716,21 @@ void FScene::LumenRemovePrimitive(FPrimitiveSceneInfo* InPrimitive, int32 Primit
 		}
 
 		InPrimitive->LumenPrimitiveGroupIndices.Reset();
+	}
+
+	if (DefaultLumenSceneData->bTrackAllPrimitives && Proxy->IsLandscapeNaniteProxy())
+	{
+		for (FPrimitiveComponentId SourceComponentId : Proxy->GetSourceLandscapeComponentIds())
+		{
+			LandscapeToNaniteProxyMap.Remove(SourceComponentId);
+		}
+
+#if DO_CHECK
+		for (const auto& Pair : LandscapeToNaniteProxyMap)
+		{
+			check(Pair.Value != InPrimitive);
+		}
+#endif
 	}
 }
 

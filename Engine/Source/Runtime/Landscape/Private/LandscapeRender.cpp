@@ -76,6 +76,14 @@ static void OnCVarNeedingRenderStateInvalidationChanged(IConsoleVariable* CVar)
 	}
 }
 
+static void InvalidateRenderStateForLandscapeNaniteComponents(IConsoleVariable* CVar)
+{
+	for (ULandscapeNaniteComponent* LandscapeComponent : TObjectRange<ULandscapeNaniteComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+	{
+		LandscapeComponent->MarkRenderStateDirty();
+	}
+}
+
 #if !UE_BUILD_SHIPPING
 float GLandscapeLOD0ScreenSizeOverride = -1.f;
 FAutoConsoleVariableRef CVarLandscapeLOD0ScreenSizeOverride(
@@ -184,6 +192,14 @@ static FAutoConsoleVariableRef CVarDisableLandscapeNaniteGI(
 	TEXT("Disable Landscape Nanite GI"),
 	FConsoleVariableDelegate::CreateStatic(&OnCVarNeedingRenderStateInvalidationChanged), 
 	ECVF_Scalability
+);
+
+static TAutoConsoleVariable<int32> CVarLumenSceneSurfaceCacheCaptureNaniteLandscape(
+	TEXT("r.LumenScene.SurfaceCache.CaptureNaniteLandscapes"),
+	1,
+	TEXT("Whether to use Nanite landscape meshes when capturing landscape Lumen cards."),
+	FConsoleVariableDelegate::CreateStatic(&InvalidateRenderStateForLandscapeNaniteComponents),
+	ECVF_RenderThreadSafe | ECVF_Scalability
 );
 
 bool GLandscapeAllowNonNaniteVirtualShadowMapInvalidation = true;
@@ -4877,6 +4893,8 @@ public:
 
 	FLandscapeNaniteSceneProxy(const ::Nanite::FMaterialAudit& MaterialAudit, ULandscapeNaniteComponent* Component) : Super(MaterialAudit, Component)
 	{
+		bIsLandscapeNaniteProxy = true;
+
 		// Disable Nanite landscape representation for Lumen, distance fields, and ray tracing
 		if (GDisableLandscapeNaniteGI != 0)
 		{
@@ -4884,6 +4902,21 @@ public:
 			bSupportsDistanceFieldRepresentation = false;
 			bAffectDynamicIndirectLighting = false;
 			bAffectDistanceFieldLighting = false;
+
+			// Remember the IDs of source components so they can find this Nanite proxy during Lumen card capture
+			if (CVarLumenSceneSurfaceCacheCaptureNaniteLandscape.GetValueOnAnyThread() != 0)
+			{
+				const TArray<TObjectPtr<ULandscapeComponent>>& SourceComponents = Component->GetSourceLandscapeComponents();
+				SourceComponentIds.Reserve(SourceComponents.Num());
+
+				for (TObjectPtr<ULandscapeComponent> SourceComponent : SourceComponents)
+				{
+					if (SourceComponent)
+					{
+						SourceComponentIds.Add(SourceComponent->GetSceneData().PrimitiveSceneId);
+					}
+				}
+			}
 		}
 
 		// Remove masking for any materials that are only pixel programmable because of masking
@@ -4921,6 +4954,14 @@ public:
 		// Overwrite filter flags to specify landscape instead of static mesh
 		FilterFlags = ::Nanite::EFilterFlags::Landscape;
 	}
+
+	virtual TConstArrayView<FPrimitiveComponentId> GetSourceLandscapeComponentIds() const override
+	{
+		return SourceComponentIds;
+	}
+
+private:
+	TArray<FPrimitiveComponentId, TInlineAllocator<1>> SourceComponentIds;
 };
 
 FPrimitiveSceneProxy* ULandscapeNaniteComponent::CreateSceneProxy()
