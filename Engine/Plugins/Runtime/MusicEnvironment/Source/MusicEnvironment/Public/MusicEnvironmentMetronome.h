@@ -11,7 +11,7 @@
 
 // This class does not need to be modified.
 UINTERFACE()
-class UMusicEnvironmentMetronome : public UInterface
+class UMusicEnvironmentMetronome : public UMusicEnvironmentClockSource
 {
 	GENERATED_BODY()
 };
