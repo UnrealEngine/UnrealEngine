@@ -138,7 +138,13 @@ UE_TRACE_EVENT_BEGIN(Memory, ReallocFreeSystem)
 	UE_TRACE_EVENT_FIELD(uint32, CallstackId)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(Memory, MemorySwapOp)
+UE_TRACE_EVENT_BEGIN(Memory, UpdateAlloc) // added in UE 5.6
+	UE_TRACE_EVENT_FIELD(uint64, Address)
+	UE_TRACE_EVENT_FIELD(uint32, CallstackId)
+	UE_TRACE_EVENT_FIELD(uint8, RootHeap)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Memory, MemorySwapOp) // added in UE 5.5
 	UE_TRACE_EVENT_FIELD(uint64, Address) // page fault real address
 	UE_TRACE_EVENT_FIELD(uint32, CallstackId)
 	UE_TRACE_EVENT_FIELD(uint32, CompressedSize)
@@ -371,12 +377,12 @@ static EMemoryTraceInit MemoryTrace_ShouldEnable(int32 ArgC, const ArgCharType* 
 FMalloc* MemoryTrace_CreateInternal(FMalloc* InMalloc, EMemoryTraceInit Mode)
 {
 	// If allocation events are not desired we don't need to do anything, even
-	// if user has enabled only callstacks it will be enabled later. 
+	// if user has enabled only callstacks it will be enabled later.
 	if (!EnumHasAnyFlags(Mode, EMemoryTraceInit::AllocEvents))
 	{
 		return InMalloc;
 	}
-	
+
 	// Some OSes (i.e. Windows) will terminate all threads except the main
 	// one as part of static deinit. However we may receive more memory
 	// trace events that would get lost as Trace's worker thread has been
@@ -645,6 +651,26 @@ void MemoryTrace_ReallocFree(uint64 Address, HeapId RootHeap, uint32 ExternalCal
 			break;
 		}
 	}
+
+	MemoryTrace_UpdateInternal();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void MemoryTrace_UpdateAlloc(uint64 Address, HeapId RootHeap, uint32 ExternalCallstackId)
+{
+	if (!GTraceAllowed)
+	{
+		return;
+	}
+
+	checkSlow(RootHeap < 16);
+
+	const uint32 CallstackId = ExternalCallstackId ? ExternalCallstackId : GDoNotAllocateInTrace ? 0 : CallstackTrace_GetCurrentId();
+
+	UE_TRACE_LOG(Memory, UpdateAlloc, MemAllocChannel)
+		<< UpdateAlloc.Address(uint64(Address))
+		<< UpdateAlloc.CallstackId(CallstackId)
+		<< UpdateAlloc.RootHeap(uint8(RootHeap));
 
 	MemoryTrace_UpdateInternal();
 }
