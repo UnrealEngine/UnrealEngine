@@ -129,7 +129,7 @@ void InitRemoteObjects()
 
 	if (!UE::RemoteExecutor::FetchNextDeferredRPCDelegate.IsBound())
 	{
-		UE::RemoteExecutor::FetchNextDeferredRPCDelegate.BindStatic([]() { return TTuple<FRemoteWorkPriority, TFunction<void(void)>>(); });
+		UE::RemoteExecutor::FetchNextDeferredRPCDelegate.BindStatic([]() { return TTuple<FName, FRemoteWorkPriority, TFunction<void(void)>>(); });
 	}
 }
 

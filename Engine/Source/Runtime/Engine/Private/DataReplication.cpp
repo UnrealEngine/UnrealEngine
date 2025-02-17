@@ -1390,7 +1390,8 @@ bool FObjectReplicator::ReceivedRPC(FNetBitReader& Reader, const FReplicationFla
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 					if (Connection->Driver->bReplicateTransactionally)
 					{
-						UE::RemoteExecutor::ExecuteTransactional([Object, Function, Parms]()
+						static FName TransactionalWorkName(TEXT("FObjectReplicator ProcessEvent"));
+						UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [Object, Function, Parms]()
 							{
 								CallProcessEventForReceivedRPC(Object, Function, Parms);
 							});

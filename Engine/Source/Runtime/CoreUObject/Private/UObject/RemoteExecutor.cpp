@@ -9,9 +9,9 @@ DEFINE_LOG_CATEGORY(LogRemoteExec);
 namespace UE::RemoteExecutor
 {
 TDelegate<void()> TickNetworkDelegate;
-TDelegate<TTuple<FRemoteWorkPriority, TFunction<void(void)>>(void)> FetchNextDeferredRPCDelegate;
+TDelegate<TTuple<FName, FRemoteWorkPriority, TFunction<void(void)>>(void)> FetchNextDeferredRPCDelegate;
 
-TMulticastDelegate<void(FRemoteTransactionId)> OnTransactionStartingDelegate;
+TMulticastDelegate<void(FRemoteTransactionId, FName)> OnTransactionStartingDelegate;
 TMulticastDelegate<void(FRemoteTransactionId)> OnTransactionCompletedDelegate;
 TMulticastDelegate<void(FRemoteTransactionId)> OnTransactionAbortedDelegate;
 }
@@ -31,6 +31,7 @@ FArchive& operator<<(FArchive& Ar, FRemoteTransactionId& Id)
 
 struct FRemoteExecutorWork
 {
+	FName Name;
 	FRemoteTransactionId RequestId;
 	FRemoteWorkPriority Priority;
 	TFunction<void(void)> Work;
@@ -61,9 +62,10 @@ public:
 		return FRemoteTransactionId((RawRequestId++ % 0x800000u) + 1000u);
 	}
 
-	void EnqueueWork(FRemoteWorkPriority InWorkPriority, const TFunction<void(void)>& InWork)
+	void EnqueueWork(FName WorkName, FRemoteWorkPriority InWorkPriority, const TFunction<void(void)>& InWork)
 	{
 		FRemoteExecutorWork& NewWork = PendingWorks.Emplace_GetRef();
+		NewWork.Name = WorkName;
 		NewWork.Priority = InWorkPriority;
 		NewWork.Work = InWork;
 	}
@@ -85,10 +87,10 @@ public:
 			// fetch pending RPC work
 			for (;;)
 			{
-				TTuple<FRemoteWorkPriority, TFunction<void(void)>> NewWork = UE::RemoteExecutor::FetchNextDeferredRPCDelegate.Execute();
-				if (NewWork.Get<0>().IsValid())
+				TTuple<FName, FRemoteWorkPriority, TFunction<void(void)>> NewWork = UE::RemoteExecutor::FetchNextDeferredRPCDelegate.Execute();
+				if (NewWork.Get<1>().IsValid())
 				{
-					EnqueueWork(NewWork.Get<0>(), NewWork.Get<1>());
+					EnqueueWork(NewWork.Get<0>(), NewWork.Get<1>(), NewWork.Get<2>());
 				}
 				else
 				{
@@ -100,8 +102,9 @@ public:
 			{
 				FRemoteExecutorWork& PendingWork = PendingWorks[PendingWorkIndex];
 
-				UE_LOG(LogRemoteExec, VeryVerbose, TEXT("PendingWork[%d] RequestId %s %s"),
+				UE_LOG(LogRemoteExec, VeryVerbose, TEXT("PendingWork[%d] '%s' RequestId %s %s"),
 					PendingWorkIndex,
+					*PendingWork.Name.ToString(),
 					*PendingWork.RequestId.ToString(),
 					*PendingWork.Priority.ToString());
 			}
@@ -191,7 +194,7 @@ public:
 				ExecutingWork.ExecutionAttempts++;
 
 				FRemoteTransactionId RequestId = ExecutingWork.RequestId;
-				UE::RemoteExecutor::OnTransactionStartingDelegate.Broadcast(RequestId);
+				UE::RemoteExecutor::OnTransactionStartingDelegate.Broadcast(RequestId, ExecutingWork.Name);
 				AutoRTFM::ETransactionResult WorkTransactResult = AutoRTFM::Transact([&ExecutingWork]() { ExecutingWork.Work(); });
 				bool bWorkComplete = false;
 				bool bWorkTransactionAborted = false;
@@ -257,12 +260,12 @@ public:
 
 FRemoteExecutor GRemoteExecutor;
 
-void ExecuteTransactionalInternal(FRemoteWorkPriority InWorkPriority, const TFunctionRef<void(void)>& InWork)
+void ExecuteTransactionalInternal(FName WorkName, FRemoteWorkPriority InWorkPriority, const TFunctionRef<void(void)>& InWork)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	check(!AutoRTFM::IsClosed());
 
-	GRemoteExecutor.EnqueueWork(InWorkPriority, [&InWork]() { InWork(); });
+	GRemoteExecutor.EnqueueWork(WorkName, InWorkPriority, [&InWork]() { InWork(); });
 	GRemoteExecutor.ExecutePendingWork();
 #else
 	InWork();
@@ -304,19 +307,19 @@ FRemoteWorkPriority CreateRootWorkPriority()
 	return RootWorkPriority;
 }
 
-void ExecuteTransactionalWithExplicitPriority(FRemoteWorkPriority WorkPriority, const TFunctionRef<void(void)>& Work)
+void ExecuteTransactionalWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPriority, const TFunctionRef<void(void)>& Work)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	ExecuteTransactionalInternal(WorkPriority, Work);
+	ExecuteTransactionalInternal(WorkName, WorkPriority, Work);
 #else
 	Work();
 #endif
 }
 
-void ExecuteTransactional(const TFunctionRef<void(void)>& Work)
+void ExecuteTransactional(FName WorkName, const TFunctionRef<void(void)>& Work)
 {
 	FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(UE::RemoteObject::GetGlobalServerId(), GRemoteExecutor.GenerateNextTransactionId());
-	ExecuteTransactionalWithExplicitPriority(RootWorkPriority, Work);
+	ExecuteTransactionalWithExplicitPriority(WorkName, RootWorkPriority, Work);
 }
 
 } // namespace UE::RemoteExecutor

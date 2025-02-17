@@ -1036,7 +1036,8 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 			if (bReplicateTransactionally)
 			{
-				UE::RemoteExecutor::ExecuteTransactional([this, DeltaSeconds]()
+				static FName TransactionalWorkName(TEXT("ServerReplicateActors"));
+				UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [this, DeltaSeconds]()
 				{
 					ServerReplicateActors(DeltaSeconds);
 				});

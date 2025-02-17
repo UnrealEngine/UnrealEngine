@@ -320,7 +320,8 @@ public:
 
 			if (Target->bRunTransactionally)
 			{
-				UE::RemoteExecutor::ExecuteTransactional(ExecuteTickWork);
+				static FName TransactionalWorkName(TEXT("FTickFunction"));
+				UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, ExecuteTickWork);
 			}
 			else
 			{

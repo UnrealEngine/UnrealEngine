@@ -6381,7 +6381,8 @@ void AActor::LifeSpanExpired()
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	// World Timer Manager is not yet transactional, so let's make this call transactional to make up for it
-	UE::RemoteExecutor::ExecuteTransactional([this] { Destroy(); });
+	static FName TransactionalWorkName(TEXT("AActor::LifeSpanExpired"));
+	UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [this] { Destroy(); });
 #else
 	Destroy();
 #endif

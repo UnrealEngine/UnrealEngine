@@ -808,7 +808,8 @@ void UWorld::FinishAsyncTrace()
 	};
 	if (PhysicsQueryHandler != nullptr)
 	{
-		UE::RemoteExecutor::ExecuteTransactional(DoWorkCallback);
+		static FName TransactionalWorkName(TEXT("UWorld::FinishAsyncTrace"));
+		UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, DoWorkCallback);
 	}
 #endif
 
