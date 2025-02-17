@@ -167,7 +167,7 @@ namespace UE::MediaCapture::Private
 		}
 		
 		/** Only returns a valid texture for scene viewports and render targets as the RHI Sources don't keep a pointer to the RHI texture. */
-		virtual FTextureRHIRef GetSourceTextureForInput_RenderThread(FRHICommandListImmediate& RHICmdList)
+		virtual FTextureRHIRef GetSourceTextureForInput_RenderThread()
 		{
 			return nullptr;
 		}
@@ -278,7 +278,7 @@ namespace UE::MediaCapture::Private
 			return false;
 		}
 
-		virtual FTextureRHIRef GetSourceTextureForInput_RenderThread(FRHICommandListImmediate& RHICmdList) override
+		virtual FTextureRHIRef GetSourceTextureForInput_RenderThread() override
 		{
 			FTextureRHIRef SourceTexture;
 			if (TSharedPtr<FSceneViewport> Viewport = WeakViewport.Pin())
@@ -402,7 +402,7 @@ namespace UE::MediaCapture::Private
 			return false;
 		}
 
-		virtual FTextureRHIRef GetSourceTextureForInput_RenderThread(FRHICommandListImmediate& RHICmdList)
+		virtual FTextureRHIRef GetSourceTextureForInput_RenderThread()
 		{
 			constexpr bool bEvenIfPendingKill = false;
 			constexpr bool bThreadSafeTest = true;

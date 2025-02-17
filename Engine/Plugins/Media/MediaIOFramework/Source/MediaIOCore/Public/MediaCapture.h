@@ -142,6 +142,7 @@ enum class EMediaCapturePhase : uint8
 	AfterMotionBlur,
 	AfterToneMap,
 	AfterFXAA,
+	PostRender,
 	EndFrame
 };
 
@@ -436,6 +437,9 @@ public:
 	virtual FString GetDesc() override;
 
 protected:
+	/** Implementations can return false when the output sdk is not ready. When this function returns false, the current output frame will be discarded. */
+	virtual bool IsReadyToOutput() const { return true; }
+
 	//~ UMediaCapture interface
 	virtual bool ValidateMediaOutput() const;
 
@@ -682,9 +686,10 @@ protected:
 	/** Type of capture currently being done. i.e Viewport, RT, RHI Resource */
 	EMediaCaptureSourceType CaptureSourceType = EMediaCaptureSourceType::SCENE_VIEWPORT;
 
+	int32 NumberOfCaptureFrame = 2;
+
 private:	
 	TPimplPtr<UE::MediaCaptureData::FFrameManager> FrameManager;
-	int32 NumberOfCaptureFrame = 2;
 	int32 CaptureRequestCount = 0;
 	std::atomic<EMediaCaptureState> MediaState = EMediaCaptureState::Stopped;
 
@@ -702,6 +707,8 @@ private:
 	EMediaCaptureResourceType DesiredOutputResourceType = EMediaCaptureResourceType::Texture;
 	FString MediaOutputName = FString(TEXT("[undefined]"));
 	bool bUseRequestedTargetSize = false;
+	/** Used to avoid repeatedly logging while the underlying sdk is not ready to output. */
+	bool bLoggedOutputNotReady = false;
 
 	bool bViewportHasFixedViewportSize = false;
 	std::atomic<bool> bOutputResourcesInitialized;

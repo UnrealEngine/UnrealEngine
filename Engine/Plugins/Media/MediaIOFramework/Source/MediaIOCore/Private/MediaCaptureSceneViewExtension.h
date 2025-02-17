@@ -86,6 +86,22 @@ public:
 	{
 		return true;
 	}
+
+	virtual void PostRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView) override
+	{
+		if (CapturePhase == EMediaCapturePhase::PostRender)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(MediaCaptureExtensionCallback);
+
+			FTextureRHIRef RenderTarget = InView.Family->RenderTarget->GetRenderTargetTexture();
+
+			RDG_EVENT_SCOPE(GraphBuilder, "MediaCaptureSceneExtension");
+			if (WeakCapture.IsValid())
+			{
+				WeakCapture->TryCaptureImmediate_RenderThread(GraphBuilder, RenderTarget, InView.UnscaledViewRect);
+			}
+		}
+	}
 	//~ End FSceneViewExtensionBase Interface
 
 	FScreenPassTexture PostProcessCallback_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& InOutInputs)

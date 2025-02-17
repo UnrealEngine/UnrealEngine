@@ -287,6 +287,8 @@ namespace UE::MediaCaptureData
 		TSharedPtr<FMediaCaptureUserData> UserData;
 		/** Resources used by the media capture render pipeline (ie. Color conversion render target ) */
 		UE::MediaCapture::FRenderPassFrameResources RenderPassResources;
+		/** Whether this frame is used to preroll the output. Preroll frames are only used to create render resources to avoid a startup hitch. */
+		bool bPrerollFrame = true;
 	};
 
 	/** Parameter to make our sync pass needing the convert pass as a prereq */
