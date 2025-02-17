@@ -142,6 +142,7 @@ public:
 
     SClassVarAccessorFunctions _OptionalAccessors;
     bool CanHaveCustomAccessors() const;
+    bool HasCustomAccessors() const;
 
     bool HasPredictsAttribute() const;
     bool CanBeAccessedFromPredicts() const;

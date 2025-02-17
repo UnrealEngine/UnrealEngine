@@ -842,7 +842,10 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 				FieldProperty->PropertyFlags |= EPropertyFlags::CPF_RequiredParm;
 			}
 
-			AttributeElements.Emplace(1 + Index, FAttributeElement(FieldProperty));
+			if (bHasAttributes)
+			{
+				AttributeElements.Emplace(1 + Index, FAttributeElement(FieldProperty));
+			}
 
 			// Link the newly created property to the property list
 			PropertyListBuilder.AppendNoTerminate(*FieldProperty);

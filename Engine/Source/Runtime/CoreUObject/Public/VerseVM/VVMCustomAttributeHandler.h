@@ -88,7 +88,7 @@ public:
 	{
 	}
 
-	TSharedPtr<CAttributeTypeValue> Type;
+	TSharedPtr<CAttributeTypeValue> ClassType;
 	CAttributeValueMap Value;
 };
 

@@ -81,6 +81,12 @@ bool CDataDefinition::CanHaveCustomAccessors() const
         && GetType()->GetNormalType().AsChecked<uLang::CPointerType>().NegativeValueType()->CanBeCustomAccessorDataType();
 }
 
+bool CDataDefinition::HasCustomAccessors() const
+{
+	const uLang::CDataDefinition* OverriddenDefinition = GetOverriddenDefinition();
+	return !!(OverriddenDefinition ? OverriddenDefinition : this)->_OptionalAccessors;
+}
+
 bool CDataDefinition::HasPredictsAttribute() const
 {
     return HasAttributeClass(_EnclosingScope.GetProgram()._predictsClass, _EnclosingScope.GetProgram());

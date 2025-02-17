@@ -59,7 +59,7 @@ TSharedPtr<CAttributeValue> AttributeFromVValue(FAllocationContext Context, VVal
 		VEmergentType* EmergentType = AttributeClass->GetEmergentType();
 
 		TSharedPtr<CAttributeClassValue> ClassPayload = MakeShared<CAttributeClassValue>();
-		ClassPayload->Type = StaticCastSharedPtr<CAttributeTypeValue>(AttributeFromVValue(Context, *EmergentType->Type));
+		ClassPayload->ClassType = StaticCastSharedPtr<CAttributeTypeValue>(AttributeFromVValue(Context, *EmergentType->Type));
 		for (VShape::FieldsMap::TIterator I = EmergentType->Shape->CreateFieldsIterator(); I; ++I)
 		{
 			if (I->Value.Type == EFieldType::Offset)
@@ -80,7 +80,7 @@ TSharedPtr<CAttributeValue> AttributeFromVValue(FAllocationContext Context, VVal
 		VShape* Shape = AttributeUVerseClass->Shape.Get();
 
 		TSharedPtr<CAttributeClassValue> ClassPayload = MakeShared<CAttributeClassValue>();
-		ClassPayload->Type = StaticCastSharedPtr<CAttributeTypeValue>(AttributeFromVValue(Context, *Class));
+		ClassPayload->ClassType = StaticCastSharedPtr<CAttributeTypeValue>(AttributeFromVValue(Context, *Class));
 		for (VShape::FieldsMap::TIterator I = Shape->CreateFieldsIterator(); I; ++I)
 		{
 			VUniqueString& Name = *I->Key;
@@ -136,7 +136,7 @@ void FAttributeElement::Apply(FAllocationContext Context, VValue AttributeValue,
 	}
 	else if (Payload->Type == EAttributeValueType::Class)
 	{
-		AttributeName = FName(static_cast<CAttributeClassValue*>(Payload.Get())->Type->TypeName);
+		AttributeName = FName(static_cast<CAttributeClassValue*>(Payload.Get())->ClassType->TypeName);
 	}
 
 	ICustomAttributeHandler* Handler = ICustomAttributeHandler::FindHandlerForAttribute(AttributeName);
