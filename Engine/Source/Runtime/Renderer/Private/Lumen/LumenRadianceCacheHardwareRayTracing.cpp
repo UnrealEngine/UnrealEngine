@@ -30,8 +30,8 @@ static TAutoConsoleVariable<int32> CVarLumenRadianceCacheTemporaryBufferAllocati
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarLumenRadianceCacheHardwareRayTracingRetraceFarField(
-	TEXT("r.Lumen.RadianceCache.HardwareRayTracing.Retrace.FarField"),
+static TAutoConsoleVariable<int32> CVarLumenRadianceCacheHardwareRayTracingFarField(
+	TEXT("r.Lumen.RadianceCache.HardwareRayTracing.FarField"),
 	1,
 	TEXT("Determines whether a second trace will be fired for far-field contribution (Default = 1)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
@@ -44,7 +44,7 @@ namespace Lumen
 #if RHI_RAYTRACING
 		return IsRayTracingEnabled()
 			&& Lumen::UseHardwareRayTracing(ViewFamily)
-			&& (CVarLumenRadianceCacheHardwareRayTracing.GetValueOnRenderThread() != 0);
+			&& (CVarLumenRadianceCacheHardwareRayTracing.GetValueOnRenderThread() != 0 || Lumen::UseLumenTranslucencyRadianceCacheReflections(ViewFamily) || Lumen::UseHardwareRayTracedTranslucencyVolume(ViewFamily));
 #else
 		return false;
 #endif
@@ -102,8 +102,9 @@ class FLumenRadianceCacheHardwareRayTracing : public FLumenHardwareRayTracingSha
 
 	class FRayTracingPass : SHADER_PERMUTATION_ENUM_CLASS("RAY_TRACING_PASS", LumenRadianceCache::ERayTracingPass);
 	class FSurfaceCacheAlphaMasking : SHADER_PERMUTATION_BOOL("SURFACE_CACHE_ALPHA_MASKING");
+	class FFarFieldOcclusionOnly : SHADER_PERMUTATION_BOOL("FAR_FIELD_OCCLUSION_ONLY");
 	class FRadianceCacheBatchSize : SHADER_PERMUTATION_RANGE_INT("RADIANCE_CACHE_BATCH_SIZE", 1, LumenRadianceCache::MaxBatchSize);
-	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FRayTracingPass, FSurfaceCacheAlphaMasking, FRadianceCacheBatchSize>;
+	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FRayTracingPass, FSurfaceCacheAlphaMasking, FFarFieldOcclusionOnly, FRadianceCacheBatchSize>;
 
 	// Parameters
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -133,22 +134,23 @@ class FLumenRadianceCacheHardwareRayTracing : public FLumenHardwareRayTracingSha
 		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);
 
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-
-		if (PermutationVector.Get<FRayTracingPass>() == LumenRadianceCache::ERayTracingPass::Default)
-		{
-			OutEnvironment.SetDefine(TEXT("ENABLE_NEAR_FIELD_TRACING"), 1);
-		}
-
-		if (PermutationVector.Get<FRayTracingPass>() == LumenRadianceCache::ERayTracingPass::FarField)
-		{
-			OutEnvironment.SetDefine(TEXT("ENABLE_FAR_FIELD_TRACING"), 1);
-		}
+		OutEnvironment.SetDefine(TEXT("ENABLE_NEAR_FIELD_TRACING"), PermutationVector.Get<FRayTracingPass>() == LumenRadianceCache::ERayTracingPass::Default ? 1 : 0);
+		OutEnvironment.SetDefine(TEXT("ENABLE_FAR_FIELD_TRACING"), PermutationVector.Get<FRayTracingPass>() == LumenRadianceCache::ERayTracingPass::FarField ? 1 : 0);
 	}
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
 	{
-		if (PermutationVector.Get<FRayTracingPass>() != LumenRadianceCache::ERayTracingPass::Default)
+		if (PermutationVector.Get<FRayTracingPass>() == LumenRadianceCache::ERayTracingPass::Default)
 		{
+			PermutationVector.Set<FFarFieldOcclusionOnly>(false);
+		}
+		else if (PermutationVector.Get<FRayTracingPass>() == LumenRadianceCache::ERayTracingPass::FarField)
+		{
+			PermutationVector.Set<FSurfaceCacheAlphaMasking>(false);
+		}
+		else
+		{
+			PermutationVector.Set<FFarFieldOcclusionOnly>(false);
 			PermutationVector.Set<FSurfaceCacheAlphaMasking>(false);
 		}
 
@@ -292,7 +294,7 @@ IMPLEMENT_GLOBAL_SHADER(FRadianceCacheCompactTracesCS, "/Engine/Private/Lumen/Lu
 
 bool UseFarFieldForRadianceCache(const FSceneViewFamily& ViewFamily)
 {
-	return Lumen::UseFarField(ViewFamily) && CVarLumenRadianceCacheHardwareRayTracingRetraceFarField.GetValueOnRenderThread();
+	return Lumen::UseFarField(ViewFamily) && CVarLumenRadianceCacheHardwareRayTracingFarField.GetValueOnRenderThread();
 }
 
 void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingRadianceCache(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
@@ -304,6 +306,7 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingRadianceCache(
 			FLumenRadianceCacheHardwareRayTracingRGS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FLumenRadianceCacheHardwareRayTracingRGS::FRayTracingPass>(LumenRadianceCache::ERayTracingPass::HitLighting);
 			PermutationVector.Set<FLumenRadianceCacheHardwareRayTracingRGS::FSurfaceCacheAlphaMasking>(LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking());
+			PermutationVector.Set<FLumenRadianceCacheHardwareRayTracingRGS::FFarFieldOcclusionOnly>(false);
 			PermutationVector.Set<FLumenRadianceCacheHardwareRayTracingRGS::FRadianceCacheBatchSize>(BatchSize);
 			PermutationVector = FLumenRadianceCacheHardwareRayTracingRGS::RemapPermutation(PermutationVector);
 
@@ -324,6 +327,7 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingRadianceCacheL
 				FLumenRadianceCacheHardwareRayTracingRGS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FLumenRadianceCacheHardwareRayTracingRGS::FRayTracingPass>(LumenRadianceCache::ERayTracingPass::Default);
 				PermutationVector.Set<FLumenRadianceCacheHardwareRayTracingRGS::FSurfaceCacheAlphaMasking>(LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking());
+				PermutationVector.Set<FLumenRadianceCacheHardwareRayTracingRGS::FFarFieldOcclusionOnly>(false);
 				PermutationVector.Set<FLumenRadianceCacheHardwareRayTracingRGS::FRadianceCacheBatchSize>(BatchSize);
 				PermutationVector = FLumenRadianceCacheHardwareRayTracingRGS::RemapPermutation(PermutationVector);
 
@@ -337,6 +341,7 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingRadianceCacheL
 				FLumenRadianceCacheHardwareRayTracingRGS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FLumenRadianceCacheHardwareRayTracingRGS::FRayTracingPass>(LumenRadianceCache::ERayTracingPass::FarField);
 				PermutationVector.Set<FLumenRadianceCacheHardwareRayTracingRGS::FSurfaceCacheAlphaMasking>(LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking());
+				PermutationVector.Set<FLumenRadianceCacheHardwareRayTracingRGS::FFarFieldOcclusionOnly>(Lumen::UseFarFieldOcclusionOnly());
 				PermutationVector.Set<FLumenRadianceCacheHardwareRayTracingRGS::FRadianceCacheBatchSize>(BatchSize);
 				PermutationVector = FLumenRadianceCacheHardwareRayTracingRGS::RemapPermutation(PermutationVector);
 
@@ -552,6 +557,7 @@ void LumenRadianceCache::RenderLumenHardwareRayTracingRadianceCache(
 			FLumenRadianceCacheHardwareRayTracing::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FLumenRadianceCacheHardwareRayTracing::FRayTracingPass>(bUseHitLighting ? ERayTracingPass::HitLighting : ERayTracingPass::Default);
 			PermutationVector.Set<FLumenRadianceCacheHardwareRayTracing::FSurfaceCacheAlphaMasking>(LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking());
+			PermutationVector.Set<FLumenRadianceCacheHardwareRayTracingRGS::FFarFieldOcclusionOnly>(false);
 			PermutationVector.Set<FLumenRadianceCacheHardwareRayTracing::FRadianceCacheBatchSize>(BatchSize);
 			PermutationVector = FLumenRadianceCacheHardwareRayTracing::RemapPermutation(PermutationVector);
 
@@ -644,6 +650,7 @@ void LumenRadianceCache::RenderLumenHardwareRayTracingRadianceCache(
 			FLumenRadianceCacheHardwareRayTracing::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FLumenRadianceCacheHardwareRayTracing::FRayTracingPass>(ERayTracingPass::FarField);
 			PermutationVector.Set<FLumenRadianceCacheHardwareRayTracing::FSurfaceCacheAlphaMasking>(LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking());
+			PermutationVector.Set<FLumenRadianceCacheHardwareRayTracing::FFarFieldOcclusionOnly>(Lumen::UseFarFieldOcclusionOnly());
 			PermutationVector.Set<FLumenRadianceCacheHardwareRayTracing::FRadianceCacheBatchSize>(BatchSize);
 			PermutationVector = FLumenRadianceCacheHardwareRayTracing::RemapPermutation(PermutationVector);
 

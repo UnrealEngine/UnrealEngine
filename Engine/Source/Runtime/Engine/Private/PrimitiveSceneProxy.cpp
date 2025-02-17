@@ -1748,11 +1748,13 @@ void FPrimitiveSceneProxy::UpdateVisibleInLumenScene()
 #if RHI_RAYTRACING
 	static const auto LumenUseHardwareRayTracingCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Lumen.HardwareRayTracing"));
 	static const auto LumenUseFarFieldCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.LumenScene.FarField"));
+	static const auto LumenUseFarFieldOcclusionOnlyCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.LumenScene.FarField.OcclusionOnly"));
 	bLumenUsesHardwareRayTracing = IsRayTracingEnabled()
 		&& (GRHISupportsRayTracingShaders || GRHISupportsInlineRayTracing)
 		&& LumenUseHardwareRayTracingCVar->GetValueOnAnyThread() != 0;
 #endif
 
+	bool bAffectsLumen = AffectsDynamicIndirectLighting();
 	bool bCanBeTraced = false;
 	if (bLumenUsesHardwareRayTracing)
 	{
@@ -1763,6 +1765,11 @@ void FPrimitiveSceneProxy::UpdateVisibleInLumenScene()
 				|| (IsRayTracingFarField() && LumenUseFarFieldCVar->GetValueOnAnyThread() != 0))
 			{
 				bCanBeTraced = true;
+			}
+
+			if (IsRayTracingFarField() && LumenUseFarFieldOcclusionOnlyCVar->GetValueOnAnyThread() != 0)
+			{
+				bAffectsLumen = false;
 			}
 		}
 #endif
@@ -1778,7 +1785,6 @@ void FPrimitiveSceneProxy::UpdateVisibleInLumenScene()
 		}
 	}
 
-	const bool bAffectsLumen = AffectsDynamicIndirectLighting();
 	bVisibleInLumenScene = bAffectsLumen && bCanBeTraced;
 }
 

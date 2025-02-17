@@ -58,15 +58,15 @@ static TAutoConsoleVariable<int32> CVarLumenVisualizeHardwareRayTracingGroupCoun
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarLumenVisualizeHardwareRayTracingRetraceHitLighting(
-	TEXT("r.Lumen.Visualize.HardwareRayTracing.Retrace.HitLighting"),
+static TAutoConsoleVariable<int32> CVarLumenVisualizeHardwareRayTracingHitLighting(
+	TEXT("r.Lumen.Visualize.HardwareRayTracing.HitLighting"),
 	0,
 	TEXT("Determines whether a second trace will be fired for hit-lighting for invalid surface-cache hits (default = 1"),
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarLumenVisualizeHardwareRayTracingRetraceFarField(
-	TEXT("r.Lumen.Visualize.HardwareRayTracing.Retrace.FarField"),
+static TAutoConsoleVariable<int32> CVarLumenVisualizeHardwareRayTracingFarField(
+	TEXT("r.Lumen.Visualize.HardwareRayTracing.FarField"),
 	1,
 	TEXT("Determines whether a second trace will be fired for far-field contribution (default = 1"),
 	ECVF_RenderThreadSafe
@@ -109,7 +109,7 @@ namespace LumenVisualize
 {
 	bool UseFarField(const FSceneViewFamily& ViewFamily)
 	{
-		return Lumen::UseFarField(ViewFamily) && CVarLumenVisualizeHardwareRayTracingRetraceFarField.GetValueOnRenderThread() != 0;
+		return Lumen::UseFarField(ViewFamily) && CVarLumenVisualizeHardwareRayTracingFarField.GetValueOnRenderThread() != 0;
 	}
 
 	bool IsHitLightingForceEnabled(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod)
@@ -122,7 +122,7 @@ namespace LumenVisualize
 		if (LumenHardwareRayTracing::IsRayGenSupported())
 		{
 			return LumenVisualize::IsHitLightingForceEnabled(View, DiffuseIndirectMethod)
-				|| CVarLumenVisualizeHardwareRayTracingRetraceHitLighting.GetValueOnRenderThread() != 0;
+				|| CVarLumenVisualizeHardwareRayTracingHitLighting.GetValueOnRenderThread() != 0;
 		}
 
 		return false;

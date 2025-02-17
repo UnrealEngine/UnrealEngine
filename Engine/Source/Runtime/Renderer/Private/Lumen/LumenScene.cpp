@@ -24,13 +24,25 @@ FAutoConsoleVariableRef CVarLumenSceneGlobalDFClipmapExtent(
 );
 
 static TAutoConsoleVariable<int32> CVarLumenFarField(
-	TEXT("r.LumenScene.FarField"), 0,
+	TEXT("r.LumenScene.FarField"),
+	0,
 	TEXT("Enable/Disable Lumen far-field ray tracing."),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
 	{
 		// Recreate proxies so that FPrimitiveSceneProxy::UpdateVisibleInLumenScene() can pick up any changed state
 		FGlobalComponentRecreateRenderStateContext Context;
 	}),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarLumenFarFieldOcclusionOnly(
+	TEXT("r.LumenScene.FarField.OcclusionOnly"),
+	0,
+	TEXT("Whether to speedup Far Field traces by only calculating occlusion."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+		{
+			// Recreate proxies so that FPrimitiveSceneProxy::UpdateVisibleInLumenScene() can pick up any changed state
+			FGlobalComponentRecreateRenderStateContext Context;
+		}),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<float> CVarLumenFarFieldMaxTraceDistance(
@@ -47,8 +59,8 @@ static TAutoConsoleVariable<float> CVarLumenFarFieldDitherScale(
 
 static TAutoConsoleVariable<float> CVarLumenFarFieldReferencePosZ(
 	TEXT("r.LumenScene.FarField.ReferencePos.Z"),
-	100000.0f,
-	TEXT("Far-field reference position in Z (default = 100000.0)"),
+	-100000.0f,
+	TEXT("Far-field reference position in Z."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -72,6 +84,11 @@ namespace Lumen
 	{
 		return CVarLumenFarField.GetValueOnRenderThread() != 0 
 			&& ViewFamily.EngineShowFlags.LumenFarFieldTraces;
+	}
+
+	bool UseFarFieldOcclusionOnly()
+	{
+		return CVarLumenFarFieldOcclusionOnly.GetValueOnRenderThread() != 0;
 	}
 
 	float GetFarFieldMaxTraceDistance()

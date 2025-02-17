@@ -127,6 +127,7 @@ namespace Lumen
 	float GetHardwareRayTracingPullbackBias();
 
 	bool UseFarField(const FSceneViewFamily& ViewFamily);
+	bool UseFarFieldOcclusionOnly();
 	float GetFarFieldMaxTraceDistance();
 	float GetNearFieldMaxTraceDistanceDitherScale(bool bUseFarField);
 	float GetNearFieldSceneRadius(const FViewInfo& View, bool bUseFarField);

@@ -106,11 +106,31 @@ FAutoConsoleVariableRef CVarLumenReflectionsSampleSceneColorAtHit(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-float GLumenReflectionSampleSceneColorRelativeDepthThreshold = .01f;
-FAutoConsoleVariableRef GVarLumenReflectionSampleSceneColorRelativeDepthThreshold(
+TAutoConsoleVariable<float> GVarLumenReflectionSampleSceneColorRelativeDepthThreshold(
 	TEXT("r.Lumen.Reflections.SampleSceneColorRelativeDepthThickness"),
-	GLumenReflectionSampleSceneColorRelativeDepthThreshold,
+	0.01f,
 	TEXT("Depth threshold that controls how close ray hits have to be to the depth buffer, before sampling SceneColor is allowed."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarLumenReflectionsSampleSceneColorNormalTreshold(
+	TEXT("r.Lumen.Reflections.SampleSceneColorNormalTreshold"),
+	85.0f,
+	TEXT("Normal threshold in degrees that controls how close ray hit normal and screen normal have to be, before sampling SceneColor is allowed. 0 - only exactly matching normals allowed. 180 - all normals allowed."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> GVarLumenReflectionsFarFieldSampleSceneColorRelativeDepthThreshold(
+	TEXT("r.Lumen.Reflections.FarField.SampleSceneColorRelativeDepthThickness"),
+	0.1f,
+	TEXT("Depth threshold for far field traces that controls how close ray hits have to be to the depth buffer, before sampling SceneColor is allowed."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarLumenReflectionsFarFieldSampleSceneColorNormalTreshold(
+	TEXT("r.Lumen.Reflections.FarField.SampleSceneColorNormalTreshold"),
+	85.0f,
+	TEXT("Normal threshold in degrees for far field traces that controls how close ray hit normal and screen normal have to be, before sampling SceneColor is allowed. 0 - only exactly matching normals allowed. 180 - all normals allowed."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -142,13 +162,6 @@ TAutoConsoleVariable<float> CVarLumenReflectionDistantScreenTraceStepOffsetBias(
 	TEXT("r.Lumen.Reflections.DistantScreenTraces.StepOffsetBias"),
 	0.f,
 	TEXT("A bias added to the ray step offset to shift the center of jittering."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<float> CVarLumenReflectionsSampleSceneColorNormalTreshold(
-	TEXT("r.Lumen.Reflections.SampleSceneColorNormalTreshold"),
-	85.0f,
-	TEXT("Normal threshold in degrees that controls how close ray hit normal and screen normal have to be, before sampling SceneColor is allowed. 0 - only exactly matching normals allowed. 180 - all normals allowed."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -232,9 +245,25 @@ float LumenReflections::GetDistantScreenTraceStepOffsetBias()
 	return CVarLumenReflectionDistantScreenTraceStepOffsetBias.GetValueOnRenderThread();
 }
 
+float LumenReflections::GetSampleSceneColorDepthTreshold()
+{
+	return GVarLumenReflectionSampleSceneColorRelativeDepthThreshold.GetValueOnRenderThread();
+}
+
 float LumenReflections::GetSampleSceneColorNormalTreshold()
 {
 	const float Radians = FMath::DegreesToRadians(FMath::Clamp(CVarLumenReflectionsSampleSceneColorNormalTreshold.GetValueOnRenderThread(), 0.0f, 180.0f));
+	return FMath::Cos(Radians);
+}
+
+float LumenReflections::GetFarFieldSampleSceneColorDepthTreshold()
+{
+	return GVarLumenReflectionsFarFieldSampleSceneColorRelativeDepthThreshold.GetValueOnRenderThread();
+}
+
+float LumenReflections::GetFarFieldSampleSceneColorNormalTreshold()
+{
+	const float Radians = FMath::DegreesToRadians(FMath::Clamp(CVarLumenReflectionsFarFieldSampleSceneColorNormalTreshold.GetValueOnRenderThread(), 0.0f, 180.0f));
 	return FMath::Cos(Radians);
 }
 
@@ -1245,7 +1274,7 @@ void TraceReflections(
 				PassParameters->SceneTextures.GBufferVelocityTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
 			}
 
-			PassParameters->RelativeDepthThickness = GLumenReflectionSampleSceneColorRelativeDepthThreshold * View.ViewMatrices.GetPerProjectionDepthThicknessScale();
+			PassParameters->RelativeDepthThickness = LumenReflections::GetSampleSceneColorDepthTreshold() * View.ViewMatrices.GetPerProjectionDepthThicknessScale();
 			PassParameters->SampleSceneColorNormalTreshold = LumenReflections::GetSampleSceneColorNormalTreshold();
 
 			PassParameters->DistantScreenTraceFurthestHZBTexture = GetHZBTexture(View, EHZBType::FurthestHZB);

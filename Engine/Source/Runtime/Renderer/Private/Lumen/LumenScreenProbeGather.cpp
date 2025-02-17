@@ -2175,7 +2175,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 					});
 			}
 
-			if (Lumen::UseLumenTranslucencyRadianceCacheReflections(View))
+			if (Lumen::UseLumenTranslucencyRadianceCacheReflections(ViewFamily))
 			{
 				const FSceneRenderer& SceneRenderer = *this;
 				FViewInfo& ViewNonConst = View;
@@ -2237,7 +2237,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 				LumenCardRenderer.bPropagateGlobalLightingChange,
 				ComputePassFlags);
 
-			if (Lumen::UseLumenTranslucencyRadianceCacheReflections(View))
+			if (Lumen::UseLumenTranslucencyRadianceCacheReflections(ViewFamily))
 			{
 				View.GetOwnLumenTranslucencyGIVolume().RadianceCacheInterpolationParameters = RadianceCacheParameters;
 

@@ -8,6 +8,10 @@
 #define SUPPORT_CONTACT_SHADOWS 0
 #define USE_HAIR_LIGHTING 0
 
+#ifndef FAR_FIELD_OCCLUSION_ONLY
+	#define FAR_FIELD_OCCLUSION_ONLY 0
+#endif
+
 // Do not override the SSS material, so that hit lighting surface get proper diffuse color
 #define SUBSTRATE_SSS_MATERIAL_OVERRIDE 0
 
@@ -1162,13 +1166,18 @@ FRayTracedLightingResult TraceSurfaceCacheFarFieldRay(
 	Ray.TMin = Ray.TMax;
 	Ray.TMax = Context.FarFieldMaxTraceDistance;
 	Context.InstanceMask = RAY_TRACING_MASK_FAR_FIELD;
+	#if FAR_FIELD_OCCLUSION_ONLY
+	{
+		Context.bAcceptFirstHitAndEndSearch = true;
+	}
+	#endif
 
 	FLumenMinimalRayResult MinimalRayResult = TraceLumenMinimalRay(TLAS, Ray, Context);
 
 	Ray.Origin = NonRebasedRayOrigin;
 
 	FSurfaceCacheSample SurfaceCacheSample = InitSurfaceCacheSample();
-	if (MinimalRayResult.bHit)
+	if (!FAR_FIELD_OCCLUSION_ONLY && MinimalRayResult.bHit)
 	{
 		SurfaceCacheSample = SampleLumenMinimalRayHit(Ray, Context, MinimalRayResult);
 	}

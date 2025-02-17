@@ -49,17 +49,17 @@ static TAutoConsoleVariable<int32> CVarLumenReflectionsHardwareRayTracingBucketM
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarLumenReflectionsHardwareRayTracingRetraceHitLighting(
-	TEXT("r.Lumen.Reflections.HardwareRayTracing.Retrace.HitLighting"),
+static TAutoConsoleVariable<int32> CVarLumenReflectionsHardwareRayTracingHitLighting(
+	TEXT("r.Lumen.Reflections.HardwareRayTracing.HitLighting"),
 	0,
 	TEXT("Determines whether a second trace will be fired for hit-lighting for invalid surface-cache hits (Default = 0)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarLumenReflectionsHardwareRayTracingRetraceFarField(
-	TEXT("r.Lumen.Reflections.HardwareRayTracing.Retrace.FarField"),
+static TAutoConsoleVariable<int32> CVarLumenReflectionsHardwareRayTracingFarField(
+	TEXT("r.Lumen.Reflections.HardwareRayTracing.FarField"),
 	1,
-	TEXT("Determines whether a second trace will be fired for far-field contribution (Default = 1)"),
+	TEXT("Determines whether a second trace will be fired for far-field contribution."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -83,7 +83,7 @@ bool LumenReflections::UseHitLighting(const FViewInfo& View, EDiffuseIndirectMet
 	if (LumenHardwareRayTracing::IsRayGenSupported())
 	{
 		return IsHitLightingForceEnabled(View, DiffuseIndirectMethod)
-			|| (CVarLumenReflectionsHardwareRayTracingRetraceHitLighting.GetValueOnRenderThread() != 0);
+			|| (CVarLumenReflectionsHardwareRayTracingHitLighting.GetValueOnRenderThread() != 0);
 	}
 
 	return false;
@@ -102,7 +102,7 @@ bool LumenReflections::UseTranslucentRayTracing(const FViewInfo& View)
 
 bool LumenReflections::UseFarField(const FSceneViewFamily& ViewFamily)
 {
-	return Lumen::UseFarField(ViewFamily) && CVarLumenReflectionsHardwareRayTracingRetraceFarField.GetValueOnRenderThread();
+	return Lumen::UseFarField(ViewFamily) && CVarLumenReflectionsHardwareRayTracingFarField.GetValueOnRenderThread();
 }
 
 namespace LumenReflections
@@ -130,7 +130,8 @@ class FLumenReflectionHardwareRayTracing : public FLumenHardwareRayTracingShader
 	class FRecursiveRefractionTraces : SHADER_PERMUTATION_BOOL("RECURSIVE_REFRACTION_TRACES");
 	class FSurfaceCacheAlphaMasking : SHADER_PERMUTATION_BOOL("SURFACE_CACHE_ALPHA_MASKING");
 	class FDistantScreenTraces : SHADER_PERMUTATION_BOOL("DISTANT_SCREEN_TRACES");
-	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FRayTracingPass, FWriteDataForHitLightingPass, FRadianceCache, FHairStrandsOcclusionDim, FRecursiveReflectionTraces, FRecursiveRefractionTraces, FSurfaceCacheAlphaMasking, FDistantScreenTraces>;
+	class FFarFieldOcclusionOnly : SHADER_PERMUTATION_BOOL("FAR_FIELD_OCCLUSION_ONLY");
+	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FRayTracingPass, FWriteDataForHitLightingPass, FRadianceCache, FHairStrandsOcclusionDim, FRecursiveReflectionTraces, FRecursiveRefractionTraces, FSurfaceCacheAlphaMasking, FDistantScreenTraces, FFarFieldOcclusionOnly>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenHardwareRayTracingShaderBase::FSharedParameters, SharedParameters)
@@ -174,6 +175,7 @@ class FLumenReflectionHardwareRayTracing : public FLumenHardwareRayTracingShader
 		if (PermutationVector.Get<FRayTracingPass>() == LumenReflections::ERayTracingPass::Default)
 		{
 			PermutationVector.Set<FRecursiveReflectionTraces>(false);
+			PermutationVector.Set<FFarFieldOcclusionOnly>(false);
 		}
 		else if (PermutationVector.Get<FRayTracingPass>() == LumenReflections::ERayTracingPass::FarField)
 		{
@@ -189,6 +191,7 @@ class FLumenReflectionHardwareRayTracing : public FLumenHardwareRayTracingShader
 			PermutationVector.Set<FWriteDataForHitLightingPass>(false);
 			PermutationVector.Set<FSurfaceCacheAlphaMasking>(false);
 			PermutationVector.Set<FDistantScreenTraces>(false);
+			PermutationVector.Set<FFarFieldOcclusionOnly>(false);
 		}
 
 		if (PermutationVector.Get<FWriteDataForHitLightingPass>())
@@ -228,16 +231,8 @@ class FLumenReflectionHardwareRayTracing : public FLumenHardwareRayTracingShader
 		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::HighResPages, OutEnvironment);
 
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-
-		if (PermutationVector.Get<FRayTracingPass>() == LumenReflections::ERayTracingPass::Default)
-		{
-			OutEnvironment.SetDefine(TEXT("ENABLE_NEAR_FIELD_TRACING"), 1);
-		}
-
-		if (PermutationVector.Get<FRayTracingPass>() == LumenReflections::ERayTracingPass::FarField)
-		{
-			OutEnvironment.SetDefine(TEXT("ENABLE_FAR_FIELD_TRACING"), 1);
-		}
+		OutEnvironment.SetDefine(TEXT("ENABLE_NEAR_FIELD_TRACING"), PermutationVector.Get<FRayTracingPass>() == LumenReflections::ERayTracingPass::Default ? 1 : 0);
+		OutEnvironment.SetDefine(TEXT("ENABLE_FAR_FIELD_TRACING"), PermutationVector.Get<FRayTracingPass>() == LumenReflections::ERayTracingPass::FarField ? 1 : 0);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -292,6 +287,8 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingReflections(co
 {
 	if (Lumen::UseHardwareRayTracedReflections(*View.Family) && LumenReflections::UseHitLighting(View, GetViewPipelineState(View).DiffuseIndirectMethod))
 	{
+		const bool bFarFieldOcclusionOnly = Lumen::UseFarFieldOcclusionOnly();
+
 		for (int32 HairOcclusion = 0; HairOcclusion < 2; HairOcclusion++)
 		{
 			for (int32 RayTracingTranslucent = 0; RayTracingTranslucent < 2; RayTracingTranslucent++)
@@ -305,6 +302,7 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingReflections(co
 				PermutationVector.Set<FLumenReflectionHardwareRayTracingRGS::FRecursiveRefractionTraces>(RayTracingTranslucent > 0);
 				PermutationVector.Set<FLumenReflectionHardwareRayTracingRGS::FSurfaceCacheAlphaMasking>(LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking());
 				PermutationVector.Set<FLumenReflectionHardwareRayTracingRGS::FDistantScreenTraces>(false);
+				PermutationVector.Set<FLumenReflectionHardwareRayTracingRGS::FFarFieldOcclusionOnly>(bFarFieldOcclusionOnly);
 				PermutationVector = FLumenReflectionHardwareRayTracingRGS::RemapPermutation(PermutationVector);
 
 				TShaderRef<FLumenReflectionHardwareRayTracingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenReflectionHardwareRayTracingRGS>(PermutationVector);
@@ -347,6 +345,7 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingReflectionsLum
 					PermutationVector.Set<FLumenReflectionHardwareRayTracingRGS::FRecursiveRefractionTraces>(RayTracingTranslucent > 0);
 					PermutationVector.Set<FLumenReflectionHardwareRayTracingRGS::FSurfaceCacheAlphaMasking>(LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking());
 					PermutationVector.Set<FLumenReflectionHardwareRayTracingRGS::FDistantScreenTraces>(bUseDistantScreenTraces);
+					PermutationVector.Set<FLumenReflectionHardwareRayTracingRGS::FFarFieldOcclusionOnly>(false);
 					PermutationVector = FLumenReflectionHardwareRayTracingRGS::RemapPermutation(PermutationVector);
 
 					TShaderRef<FLumenReflectionHardwareRayTracingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenReflectionHardwareRayTracingRGS>(PermutationVector);
@@ -367,6 +366,7 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingReflectionsLum
 			PermutationVector.Set<FLumenReflectionHardwareRayTracingRGS::FRecursiveRefractionTraces>(false);
 			PermutationVector.Set<FLumenReflectionHardwareRayTracingRGS::FSurfaceCacheAlphaMasking>(LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking());
 			PermutationVector.Set<FLumenReflectionHardwareRayTracingRGS::FDistantScreenTraces>(false);
+			PermutationVector.Set<FLumenReflectionHardwareRayTracingRGS::FFarFieldOcclusionOnly>(Lumen::UseFarFieldOcclusionOnly());
 			PermutationVector = FLumenReflectionHardwareRayTracingRGS::RemapPermutation(PermutationVector);
 
 			TShaderRef<FLumenReflectionHardwareRayTracingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenReflectionHardwareRayTracingRGS>(PermutationVector);
@@ -412,6 +412,8 @@ void DispatchRayGenOrComputeShader(
 	bool bUseRadianceCache,
 	bool bInlineRayTracing,
 	bool bSampleSceneColorAtHit,
+	float SampleSceneColorRelativeDepthThickness,
+	float SampleSceneColorNormalTreshold,
 	bool bNeedTraceHairVoxel,
 	ERDGPassFlags ComputePassFlags)
 {
@@ -450,9 +452,8 @@ void DispatchRayGenOrComputeShader(
 		Parameters->DistantScreenTraceStepOffsetBias = LumenReflections::GetDistantScreenTraceStepOffsetBias();
 		Parameters->DistantScreenTracesStartDistance = RayTracing::GetCullingMode(View.Family->EngineShowFlags) != RayTracing::ECullingMode::Disabled ? GetRayTracingCullingRadius() : FLT_MAX;
 
-		extern float GLumenReflectionSampleSceneColorRelativeDepthThreshold;
-		Parameters->RelativeDepthThickness = GLumenReflectionSampleSceneColorRelativeDepthThreshold * View.ViewMatrices.GetPerProjectionDepthThicknessScale();
-		Parameters->SampleSceneColorNormalTreshold = LumenReflections::GetSampleSceneColorNormalTreshold();
+		Parameters->RelativeDepthThickness = SampleSceneColorRelativeDepthThickness * View.ViewMatrices.GetPerProjectionDepthThicknessScale();
+		Parameters->SampleSceneColorNormalTreshold = SampleSceneColorNormalTreshold;
 		Parameters->SampleSceneColor = bSampleSceneColorAtHit ? 1 : 0;
 		
 		Parameters->HitLightingShadowMode = LumenHardwareRayTracing::GetHitLightingShadowMode();
@@ -568,10 +569,16 @@ void RenderLumenHardwareRayTracingReflections(
 		PermutationVector.Set<FLumenReflectionHardwareRayTracing::FRecursiveRefractionTraces>(bTraceTranslucent);
 		PermutationVector.Set<FLumenReflectionHardwareRayTracing::FSurfaceCacheAlphaMasking>(LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking());
 		PermutationVector.Set<FLumenReflectionHardwareRayTracing::FDistantScreenTraces>(bUseDistantScreenTraces);
+		PermutationVector.Set<FLumenReflectionHardwareRayTracing::FFarFieldOcclusionOnly>(false);
 		PermutationVector = FLumenReflectionHardwareRayTracing::RemapPermutation(PermutationVector);
 
 		DispatchRayGenOrComputeShader(GraphBuilder, SceneTextures, SceneTextureParameters, Scene, View, TracingParameters, ReflectionTracingParameters, ReflectionTileParameters, CompactedTraceParameters, RadianceCacheParameters,
-			PermutationVector, DiffuseIndirectMethod, RayCount, bApplySkyLight, bIsHitLightingForceEnabled, bUseRadianceCache, bInlineRayTracing, bSampleSceneColorAtHit, bNeedTraceHairVoxel, ComputePassFlags);
+			PermutationVector, DiffuseIndirectMethod, RayCount, bApplySkyLight, bIsHitLightingForceEnabled, bUseRadianceCache, bInlineRayTracing,
+			bSampleSceneColorAtHit,
+			LumenReflections::GetSampleSceneColorDepthTreshold(),
+			LumenReflections::GetSampleSceneColorNormalTreshold(),
+			bNeedTraceHairVoxel,
+			ComputePassFlags);
 	}
 
 	// Far Field
@@ -600,11 +607,17 @@ void RenderLumenHardwareRayTracingReflections(
 		PermutationVector.Set<FLumenReflectionHardwareRayTracing::FRecursiveRefractionTraces>(false);
 		PermutationVector.Set<FLumenReflectionHardwareRayTracing::FSurfaceCacheAlphaMasking>(LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking());
 		PermutationVector.Set<FLumenReflectionHardwareRayTracing::FDistantScreenTraces>(false);
+		PermutationVector.Set<FLumenReflectionHardwareRayTracing::FFarFieldOcclusionOnly>(Lumen::UseFarFieldOcclusionOnly());
 		PermutationVector = FLumenReflectionHardwareRayTracing::RemapPermutation(PermutationVector);
 
 		// Trace continuation rays
 		DispatchRayGenOrComputeShader(GraphBuilder, SceneTextures, SceneTextureParameters, Scene, View, TracingParameters, ReflectionTracingParameters, ReflectionTileParameters, CompactedTraceParameters, RadianceCacheParameters,
-			PermutationVector, DiffuseIndirectMethod, RayCount, bApplySkyLight, bIsHitLightingForceEnabled, bUseRadianceCache, bInlineRayTracing, bSampleSceneColorAtHit, bNeedTraceHairVoxel, ComputePassFlags);
+			PermutationVector, DiffuseIndirectMethod, RayCount, bApplySkyLight, bIsHitLightingForceEnabled, bUseRadianceCache, bInlineRayTracing,
+			bSampleSceneColorAtHit,
+			LumenReflections::GetFarFieldSampleSceneColorDepthTreshold(),
+			LumenReflections::GetFarFieldSampleSceneColorNormalTreshold(),
+			bNeedTraceHairVoxel,
+			ComputePassFlags);
 	}
 
 	// Hit Lighting
@@ -637,10 +650,15 @@ void RenderLumenHardwareRayTracingReflections(
 			PermutationVector.Set<FLumenReflectionHardwareRayTracing::FRecursiveRefractionTraces>(bTraceTranslucent);
 			PermutationVector.Set<FLumenReflectionHardwareRayTracing::FSurfaceCacheAlphaMasking>(LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking());
 			PermutationVector.Set<FLumenReflectionHardwareRayTracing::FDistantScreenTraces>(false);
+			PermutationVector.Set<FLumenReflectionHardwareRayTracing::FFarFieldOcclusionOnly>(false);
 			PermutationVector = FLumenReflectionHardwareRayTracing::RemapPermutation(PermutationVector);
 
 			DispatchRayGenOrComputeShader(GraphBuilder, SceneTextures, SceneTextureParameters, Scene, View, TracingParameters, ReflectionTracingParameters, ReflectionTileParameters, CompactedTraceParameters, RadianceCacheParameters,
-				PermutationVector, DiffuseIndirectMethod, RayCount, bApplySkyLight, bIsHitLightingForceEnabled, bUseRadianceCache, bUseInline, bSampleSceneColorAtHit, bNeedTraceHairVoxel, ComputePassFlags);
+				PermutationVector, DiffuseIndirectMethod, RayCount, bApplySkyLight, bIsHitLightingForceEnabled, bUseRadianceCache, bUseInline,
+				bSampleSceneColorAtHit,
+				LumenReflections::GetSampleSceneColorDepthTreshold(),
+				LumenReflections::GetSampleSceneColorNormalTreshold(),
+				bNeedTraceHairVoxel, ComputePassFlags);
 		}
 	}
 #endif
