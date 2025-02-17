@@ -147,16 +147,17 @@ bool FStateTreeTraceAnalyzer::OnEvent(const uint16 RouteId, EStyle Style, const 
 		}
 	case RouteId_Task:
 		{
-			FString TypePath, DataAsText;
+			FString TypePath, DataAsText, DebugText;
 			FMemoryReaderView Archive(EventData.GetArrayView<uint8>("DataView"));
 			Archive << TypePath;
 			Archive << DataAsText;
+			Archive << DebugText;
 
 			const FStateTreeTraceTaskEvent Event(WorldTime,
 				FStateTreeIndex16(EventData.GetValue<uint16>("NodeIndex")),
 				EventData.GetValue<EStateTreeTraceEventType>("EventType"),
 				EventData.GetValue<EStateTreeRunStatus>("Status"),
-				TypePath, DataAsText);
+				TypePath, DataAsText, DebugText);
 
 			Provider.AppendEvent(FStateTreeInstanceDebugId(EventData.GetValue<uint32>("InstanceId"), EventData.GetValue<uint32>("InstanceSerial")),
 				Context.EventTime.AsSeconds(EventData.GetValue<uint64>("Cycle")),
@@ -165,15 +166,16 @@ bool FStateTreeTraceAnalyzer::OnEvent(const uint16 RouteId, EStyle Style, const 
 		}
 	case RouteId_Evaluator:
 		{
-			FString TypePath, DataAsText;
+			FString TypePath, DataAsText, DebugText;
 			FMemoryReaderView Archive(EventData.GetArrayView<uint8>("DataView"));
 			Archive << TypePath;
 			Archive << DataAsText;
+			Archive << DebugText;
 
 			const FStateTreeTraceEvaluatorEvent Event(WorldTime,
 				FStateTreeIndex16(EventData.GetValue<uint16>("NodeIndex")),
 				EventData.GetValue<EStateTreeTraceEventType>("EventType"),
-				TypePath, DataAsText);
+				TypePath, DataAsText, DebugText);
 
 			Provider.AppendEvent(FStateTreeInstanceDebugId(EventData.GetValue<uint32>("InstanceId"), EventData.GetValue<uint32>("InstanceSerial")),
 				Context.EventTime.AsSeconds(EventData.GetValue<uint64>("Cycle")),
@@ -182,15 +184,16 @@ bool FStateTreeTraceAnalyzer::OnEvent(const uint16 RouteId, EStyle Style, const 
 		}
 	case RouteId_Condition:
 		{
-			FString TypePath, DataAsText;
+			FString TypePath, DataAsText, DebugText;
 			FMemoryReaderView Archive(EventData.GetArrayView<uint8>("DataView"));
 			Archive << TypePath;
 			Archive << DataAsText;
+			Archive << DebugText;
 
 			const FStateTreeTraceConditionEvent Event(WorldTime,
 				FStateTreeIndex16(EventData.GetValue<uint16>("NodeIndex")),
 				EventData.GetValue<EStateTreeTraceEventType>("EventType"),
-				TypePath, DataAsText);
+				TypePath, DataAsText, DebugText);
 			
 			Provider.AppendEvent(FStateTreeInstanceDebugId(EventData.GetValue<uint32>("InstanceId"), EventData.GetValue<uint32>("InstanceSerial")),
 				Context.EventTime.AsSeconds(EventData.GetValue<uint64>("Cycle")),

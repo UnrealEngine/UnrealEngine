@@ -13,7 +13,7 @@ struct FGameplayTagQuery;
 
 namespace UE::StateTree::DescHelpers
 {
-#if WITH_EDITOR
+#if WITH_EDITOR || WITH_STATETREE_TRACE
 
 /** @return description for a EGenericAICheck. */
 extern STATETREEMODULE_API FText GetOperatorText(const EGenericAICheck Operator, EStateTreeNodeFormatting Formatting);
@@ -56,6 +56,12 @@ extern STATETREEMODULE_API FText GetText(const UObject* Value, EStateTreeNodeFor
 
 extern STATETREEMODULE_API FText GetMathOperationText(const FText& OperationText, const FText& LeftText, const FText& RightText, EStateTreeNodeFormatting Formatting);
 
+extern STATETREEMODULE_API FText GetSingleParamFunctionText(const FText& FunctionText, const FText& ParamText, EStateTreeNodeFormatting Formatting);
+
+#endif // WITH_EDITOR || WITH_STATETREE_TRACE
+
+#if WITH_EDITOR
+
 /** @return description in the form of (Left OperationText Right).
 *	Expect TInstanceDataType to have a member Left and Right whose types have an overloaded UE::StateTree::DescHelpers::GetText function.
 */
@@ -78,8 +84,6 @@ FText GetDescriptionForMathOperation(FText OperationText, const FGuid& ID, FStat
 
 	return GetMathOperationText(OperationText, LeftValue, RightValue, Formatting);
 }
-
-extern STATETREEMODULE_API FText GetSingleParamFunctionText(const FText& FunctionText, const FText& ParamText, EStateTreeNodeFormatting Formatting);
 
 /** @return description in the form of OperationText(Input).
  *	Expect TInstanceDataType to have a member input whose type has an overloaded UE::StateTree::DescHelpers::GetText function.

@@ -8,6 +8,7 @@
 #include "StateTreeNodeBase.h"
 #include "StateTreeNodeRef.h"
 #include "StateTreeReference.h"
+#include "Debugger/StateTreeTrace.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "Templates/IsInvocable.h"
 
@@ -105,13 +106,30 @@ public:
 	/** Sends event for the StateTree. */
 	void SendEvent(const FGameplayTag Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName());
 
+#if WITH_STATETREE_TRACE
+	void SetNodeCustomDebugTraceData(UE::StateTreeTrace::FNodeCustomDebugData&& DebugData)
+	{
+		ensureMsgf(!NodeCustomDebugTraceData .IsSet()
+			, TEXT("CustomData is not expected to be already set."
+				" This might indicate nested calls to SetNodeCustomDebugTraceData without calls to a trace macro"));
+		NodeCustomDebugTraceData = MoveTemp(DebugData);
+	}
+#endif //WITH_STATETREE_TRACE
+
 protected:
 	/** @return Prefix that will be used by STATETREE_LOG and STATETREE_CLOG, Owner name by default. */
 	FString GetInstanceDescriptionInternal() const;
 
 #if WITH_STATETREE_TRACE
-	/** A unique Id used by debuging tools to identify the instance. */
+	/** A unique Id used by debugging tools to identify the instance. */
 	FStateTreeInstanceDebugId GetInstanceDebugId() const;
+
+	UE::StateTreeTrace::FNodeCustomDebugData StealNodeCustomDebugTraceData()
+	{
+		return MoveTemp(NodeCustomDebugTraceData);
+	}
+
+	UE::StateTreeTrace::FNodeCustomDebugData NodeCustomDebugTraceData;
 #endif // WITH_STATETREE_TRACE
 
 	/** Informs the owner when the instance of the tree must woke up from a scheduled tick sleep. */

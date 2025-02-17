@@ -610,7 +610,7 @@ void TraceBufferedEvents(const FStateTreeInstanceDebugId InstanceId)
 	GBufferedEvents.Flush_AnyThread(InstanceId);
 }
 
-void SerializeDataViewToArchive(FBufferArchive& Ar, const FStateTreeDataView DataView)
+void SerializeDebugDataToArchive(FBufferArchive& Ar, FNodeCustomDebugData&& CustomDebugData, const FStateTreeDataView DataView)
 {
 	constexpr uint32 PortFlags = 
 		PPF_PropertyWindow // limit to properties visible in Editor 
@@ -620,31 +620,45 @@ void SerializeDataViewToArchive(FBufferArchive& Ar, const FStateTreeDataView Dat
 		| PPF_SimpleObjectText // object property values should be exported without the package or class information
 		| PPF_ForDiff; // do not emit object path
 
+	FString TypePath;
+	FString InstanceDataAsText;
+	FString DebugText;
+
 	if (const UScriptStruct* ScriptStruct = Cast<const UScriptStruct>(DataView.GetStruct()))
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UE::StateTree::ExportStructAsText)
-		FString StructPath = ScriptStruct->GetPathName();
-		FString TextValue;
-
-		ScriptStruct->ExportText(TextValue, DataView.GetMemory(), DataView.GetMemory(), /*OwnerObject*/nullptr, PortFlags | PPF_SeparateDefine, /*ExportRootScope*/nullptr);
-
-		Ar << StructPath;
-		Ar << TextValue;
+		TRACE_CPUPROFILER_EVENT_SCOPE(UE::StateTree::ExportStructAsText);
+		TypePath = ScriptStruct->GetPathName();
+		
+		if (!CustomDebugData.ShouldOverrideDataView())
+		{
+			ScriptStruct->ExportText(InstanceDataAsText, DataView.GetMemory(), DataView.GetMemory(), /*OwnerObject*/nullptr, PortFlags | PPF_SeparateDefine, /*ExportRootScope*/nullptr);
+		}
 	}
 	else if (const UClass* Class = Cast<const UClass>(DataView.GetStruct()))
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UE::StateTree::ExportObjectAsText)
-		FString StructPath = Class->GetPathName();
-		FStringOutputDevice OutputDevice;
-		UObject* Object = DataView.GetMutablePtr<UObject>();
+		TRACE_CPUPROFILER_EVENT_SCOPE(UE::StateTree::ExportObjectAsText);
+		TypePath = Class->GetPathName();
 
-		// Not using on scope FExportObjectInnerContext since it is very costly to build.
-		// Passing a null context will make the export use an already built thread local context.
-		UExporter::ExportToOutputDevice(nullptr, Object, /*Exporter*/nullptr, OutputDevice, TEXT("copy"), 0, PortFlags, false, Object->GetOuter());
+		if (!CustomDebugData.ShouldOverrideDataView())
+		{
+			FStringOutputDevice OutputDevice;
+			UObject* Object = DataView.GetMutablePtr<UObject>();
 
-		Ar << StructPath;
-		Ar << OutputDevice;
+			// Not using on scope FExportObjectInnerContext since it is very costly to build.
+			// Passing a null context will make the export use an already built thread local context.
+			UExporter::ExportToOutputDevice(nullptr, Object, /*Exporter*/nullptr, OutputDevice, TEXT("copy"), 0, PortFlags, false, Object->GetOuter());
+			InstanceDataAsText = OutputDevice;
+		}
 	}
+
+	if (CustomDebugData.IsSet())
+	{
+		DebugText = CustomDebugData.GetTraceDebuggerString();
+	}
+
+	Ar << TypePath;
+	Ar << InstanceDataAsText;
+	Ar << DebugText;
 }
 
 void RegisterGlobalDelegates()
@@ -807,14 +821,12 @@ void OutputStateEventTrace(
 
 void OutputTaskEventTrace(
 	const FStateTreeInstanceDebugId InstanceId,
-	const FStateTreeIndex16 TaskIdx,
-	const FStateTreeDataView DataView,
-	const EStateTreeTraceEventType EventType,
-	const EStateTreeRunStatus Status
-	)
+	FNodeCustomDebugData&& CustomDebugData,
+	FStateTreeIndex16 TaskIdx, FStateTreeDataView DataView,
+	EStateTreeTraceEventType EventType, EStateTreeRunStatus Status)
 {
 	FBufferArchive Archive;
-	SerializeDataViewToArchive(Archive, DataView);
+	SerializeDebugDataToArchive(Archive, MoveTemp(CustomDebugData), DataView);
 
 	TraceBufferedEvents(InstanceId);
 
@@ -830,13 +842,13 @@ void OutputTaskEventTrace(
 
 void OutputEvaluatorEventTrace(
 	const FStateTreeInstanceDebugId InstanceId,
-	const FStateTreeIndex16 EvaluatorIdx,
-	const FStateTreeDataView DataView,
-	const EStateTreeTraceEventType EventType
-	)
+	FNodeCustomDebugData&& CustomDebugData,
+	FStateTreeIndex16 EvaluatorIdx,
+	FStateTreeDataView DataView,
+	EStateTreeTraceEventType EventType)
 {
 	FBufferArchive Archive;
-	SerializeDataViewToArchive(Archive, DataView);
+	SerializeDebugDataToArchive(Archive, MoveTemp(CustomDebugData), DataView);
 
 	TraceBufferedEvents(InstanceId);
 
@@ -879,13 +891,13 @@ void OutputTransitionEventTrace(
 
 void OutputConditionEventTrace(
 	const FStateTreeInstanceDebugId InstanceId,
-	const FStateTreeIndex16 ConditionIdx,
-	const FStateTreeDataView DataView,
-	const EStateTreeTraceEventType EventType
-	)
+	FNodeCustomDebugData&& CustomDebugData,
+	FStateTreeIndex16 ConditionIdx,
+	FStateTreeDataView DataView,
+	EStateTreeTraceEventType EventType)
 {
 	FBufferArchive Archive;
-	SerializeDataViewToArchive(Archive, DataView);
+	SerializeDebugDataToArchive(Archive, MoveTemp(CustomDebugData), DataView);
 
 	TraceBufferedEvents(InstanceId);
 

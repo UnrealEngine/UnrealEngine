@@ -171,9 +171,18 @@ const FTextBlockStyle& SStateTreeDebuggerViewRow::GetEventTextStyle() const
 		return StyleSet.GetWidgetStyle<FTextBlockStyle>("StateTreeDebugger.Element.Bold");
 	}
 
-	 if (Item->Event.IsType<FStateTreeTracePropertyEvent>())
+	if (Item->Event.IsType<FStateTreeTracePropertyEvent>())
 	{
 		return StyleSet.GetWidgetStyle<FTextBlockStyle>("StateTreeDebugger.Element.Subdued");
+	}
+
+	if (const FStateTreeTraceLogEvent* LogEvent = Item->Event.TryGet<FStateTreeTraceLogEvent>())
+	{
+		// Make verbose logs more subtle
+		if (LogEvent->Verbosity >= ELogVerbosity::Verbose)
+		{
+			return StyleSet.GetWidgetStyle<FTextBlockStyle>("StateTreeDebugger.Element.Subdued");
+		}
 	}
 
 	return StyleSet.GetWidgetStyle<FTextBlockStyle>("StateTreeDebugger.Element.Normal");

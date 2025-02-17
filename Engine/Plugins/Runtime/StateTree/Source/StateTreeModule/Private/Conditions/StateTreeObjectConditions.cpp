@@ -64,6 +64,13 @@ bool FStateTreeObjectIsChildOfClassCondition::TestCondition(FStateTreeExecutionC
 	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 	const bool bResult = InstanceData.Object && InstanceData.Class
 						&& InstanceData.Object->GetClass()->IsChildOf(InstanceData.Class);
+
+	SET_NODE_CUSTOM_TRACE_TEXT(Context, Override, TEXT("%s of type '%s' is%s child of '%s'")
+		, *GetNameSafe(InstanceData.Object)
+		, *GetNameSafe(InstanceData.Object ? InstanceData.Object->GetClass() : nullptr)
+		, bResult ? TEXT("") : TEXT(" not")
+		, *GetNameSafe(InstanceData.Class));
+
 	return bResult ^ bInvert;
 }
 

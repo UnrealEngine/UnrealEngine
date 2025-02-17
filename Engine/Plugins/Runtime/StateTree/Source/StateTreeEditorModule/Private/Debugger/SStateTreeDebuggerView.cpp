@@ -979,33 +979,39 @@ void SStateTreeDebuggerView::GenerateElementsForProperties(const FStateTreeTrace
 {
 	FString TypePath;
 	FString InstanceDataAsString;
+	FString DebugText;
 
-	Visit([&TypePath, &InstanceDataAsString](auto& TypedEvent)
+	Visit([&TypePath, &InstanceDataAsString, &DebugText](auto& TypedEvent)
 		{
 			TypePath = TypedEvent.GetDataTypePath();
 			InstanceDataAsString = TypedEvent.GetDataAsText();
+			DebugText = TypedEvent.GetDebugText();
 		}, Event);
+
+	auto CreateTreeElement = [ParentElement]<typename EventType>(const FString& Line)
+		{
+			// Create new event
+			EventType Event(/*RecordingWorldTime*/0, ELogVerbosity::Verbose, *Line);
+
+			// Create Tree element to hold the event
+			const TSharedPtr<FStateTreeDebuggerEventTreeElement> NewChildElement = MakeShareable(new FStateTreeDebuggerEventTreeElement(
+				ParentElement->Frame,
+				FStateTreeTraceEventVariantType(TInPlaceType<EventType>(), Event),
+				ParentElement->WeakStateTree.Get()));
+
+			ParentElement->Children.Add(NewChildElement);
+		};
 
 	if (!InstanceDataAsString.IsEmpty())
 	{
-		auto CreatePropertyElement = [ParentElement](const FStringView Line, const int32 NestedCount = 0)
+		auto CreatePropertyElement = [ParentElement, &CreateTreeElement](const FStringView Line, const int32 NestedCount = 0)
 			{
 				constexpr int32 Indent = 4;
-				FString ConvertedString = FString::Printf(TEXT("%*s"), NestedCount*Indent, TEXT(""));
+				FString ConvertedString = FString::Printf(TEXT("%*s"), NestedCount * Indent, TEXT(""));
 				ConvertedString.Append(Line);
 				ConvertedString.ReplaceInline(TEXT("="), TEXT(" = "));
 				ConvertedString.ReplaceInline(TEXT("\""), TEXT(""));
-
-				// Create new property event
-				FStateTreeTracePropertyEvent PropertyEvent(/*RecordingWorldTime*/0, *ConvertedString);
-
-				// Create Tree element to hold the event
-				const TSharedPtr<FStateTreeDebuggerEventTreeElement> NewChildElement = MakeShareable(new FStateTreeDebuggerEventTreeElement(
-					ParentElement->Frame,
-					FStateTreeTraceEventVariantType(TInPlaceType<FStateTreeTracePropertyEvent>(), PropertyEvent),
-					ParentElement->WeakStateTree.Get()));
-
-				ParentElement->Children.Add(NewChildElement);
+				CreateTreeElement.template operator()<FStateTreeTracePropertyEvent>(ConvertedString);
 			};
 
 		// Try to parse Struct for which properties are exported between '(' and ')' 
@@ -1062,6 +1068,11 @@ void SStateTreeDebuggerView::GenerateElementsForProperties(const FStateTreeTrace
 			}
 		}
 	}
+
+	if (!DebugText.IsEmpty())
+	{
+		CreateTreeElement.template operator()<FStateTreeTraceLogEvent>(DebugText);
+	}
 }
 
 void SStateTreeDebuggerView::ExpandAll(const TArray<TSharedPtr<FStateTreeDebuggerEventTreeElement>>& Items)
@@ -1071,11 +1082,18 @@ void SStateTreeDebuggerView::ExpandAll(const TArray<TSharedPtr<FStateTreeDebugge
 		bool bExpand = true;
 		if (Item->Children.Num() > 0)
 		{
-			const FStateTreeDebuggerEventTreeElement* FirstChild = Item->Children[0].Get();
-			if (FirstChild && FirstChild->Event.IsType<FStateTreeTracePropertyEvent>())
+			if (const FStateTreeDebuggerEventTreeElement* FirstChild = Item->Children[0].Get())
 			{
-				bExpand = false;
-			}	
+				if (const FStateTreeTraceLogEvent* LogEvent = FirstChild->Event.TryGet<FStateTreeTraceLogEvent>())
+				{
+					// Do not auto expand verbose logs
+					bExpand = (LogEvent->Verbosity < ELogVerbosity::Verbose);
+				}
+				else if (FirstChild->Event.IsType<FStateTreeTracePropertyEvent>())
+				{
+					bExpand = false;
+				}
+			}
 		}
 
 		if (bExpand)

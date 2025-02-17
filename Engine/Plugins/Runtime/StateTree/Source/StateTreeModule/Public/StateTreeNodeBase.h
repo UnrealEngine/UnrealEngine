@@ -10,6 +10,18 @@ struct FPropertyBindingPath;
 struct FStateTreePropertyPath;
 struct IStateTreeBindingLookup;
 
+#if WITH_STATETREE_TRACE
+#define SET_NODE_CUSTOM_TRACE_TEXT(Context, MergePolicy, Format, ...) \
+	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(StateTreeDebugChannel)) \
+	{ \
+		Context.SetNodeCustomDebugTraceData( \
+			UE::StateTreeTrace::FNodeCustomDebugData(FString::Printf(Format, ##__VA_ARGS__) \
+													, ::UE::StateTreeTrace::FNodeCustomDebugData::EMergePolicy::MergePolicy)); \
+	}
+#else
+#define SET_NODE_CUSTOM_TRACE_TEXT(...)
+#endif //WITH_STATETREE_TRACE
+
 /**
  * Enum describing in what format a text is expected to be returned.
  *

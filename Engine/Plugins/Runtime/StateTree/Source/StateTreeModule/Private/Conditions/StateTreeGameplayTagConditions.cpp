@@ -25,7 +25,13 @@ namespace UE::StateTree::Conditions
 bool FGameplayTagMatchCondition::TestCondition(FStateTreeExecutionContext& Context) const
 {
 	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
-	
+
+	SET_NODE_CUSTOM_TRACE_TEXT(Context, Override, TEXT("%s'%s' contains '%s%s'")
+		, *UE::StateTree::DescHelpers::GetInvertText(bInvert, EStateTreeNodeFormatting::Text).ToString()
+		, *UE::StateTree::DescHelpers::GetGameplayTagContainerAsText(InstanceData.TagContainer).ToString()
+		, *UE::StateTree::DescHelpers::GetExactMatchText(bExactMatch, EStateTreeNodeFormatting::Text).ToString()
+		, *InstanceData.Tag.ToString());
+
 	return (bExactMatch ? InstanceData.TagContainer.HasTagExact(InstanceData.Tag) : InstanceData.TagContainer.HasTag(InstanceData.Tag)) ^ bInvert;
 }
 
@@ -82,7 +88,14 @@ bool FGameplayTagContainerMatchCondition::TestCondition(FStateTreeExecutionConte
 	default:
 		ensureMsgf(false, TEXT("Unhandled match type %s."), *UEnum::GetValueAsString(MatchType));
 	}
-	
+
+	SET_NODE_CUSTOM_TRACE_TEXT(Context, Override, TEXT("%s'%s' contains '%s %s%s'")
+		, *UE::StateTree::DescHelpers::GetInvertText(bInvert, EStateTreeNodeFormatting::Text).ToString()
+		, *UE::StateTree::DescHelpers::GetGameplayTagContainerAsText(InstanceData.TagContainer).ToString()
+		, *UEnum::GetValueAsString(MatchType)
+		, *UE::StateTree::DescHelpers::GetExactMatchText(bExactMatch, EStateTreeNodeFormatting::Text).ToString()
+		, *UE::StateTree::DescHelpers::GetGameplayTagContainerAsText(InstanceData.OtherContainer).ToString());
+
 	return bResult ^ bInvert;
 }
 
@@ -128,6 +141,11 @@ FText FGameplayTagContainerMatchCondition::GetDescription(const FGuid& ID, FStat
 bool FGameplayTagQueryCondition::TestCondition(FStateTreeExecutionContext& Context) const
 {
 	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+
+	SET_NODE_CUSTOM_TRACE_TEXT(Context, Override, TEXT("%s'%s' matches %s")
+		, *UE::StateTree::DescHelpers::GetInvertText(bInvert, EStateTreeNodeFormatting::Text).ToString()
+		, *UE::StateTree::DescHelpers::GetGameplayTagContainerAsText(InstanceData.TagContainer).ToString()
+		, *UE::StateTree::DescHelpers::GetGameplayTagQueryAsText(TagQuery).ToString());
 
 	return TagQuery.Matches(InstanceData.TagContainer) ^ bInvert;
 }

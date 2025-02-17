@@ -4,7 +4,7 @@
 #include "GameplayTagContainer.h"
 #include "StateTreeNodeBase.h"
 
-#if WITH_EDITOR
+#if WITH_EDITOR || WITH_STATETREE_TRACE
 #define LOCTEXT_NAMESPACE "StateTree"
 
 namespace UE::StateTree::DescHelpers
@@ -41,13 +41,13 @@ FText GetOperatorText(const EGenericAICheck Operator, EStateTreeNodeFormatting F
 		case EGenericAICheck::NotEqual:
 			return FText::FromString(TEXT("!="));
 		case EGenericAICheck::Less:
-			return FText::FromString(TEXT("&lt;"));
+			return FText::FromString(TEXT("<"));
 		case EGenericAICheck::LessOrEqual:
-			return FText::FromString(TEXT("&lt;="));
+			return FText::FromString(TEXT("<="));
 		case EGenericAICheck::Greater:
-			return FText::FromString(TEXT("&gt;"));
+			return FText::FromString(TEXT(">"));
 		case EGenericAICheck::GreaterOrEqual:
-			return FText::FromString(TEXT("&gt;="));
+			return FText::FromString(TEXT(">="));
 		default:
 			break;
 		}
@@ -220,4 +220,4 @@ FText GetSingleParamFunctionText(const FText& FunctionText, const FText& ParamTe
 } // UE::StateTree::Helpers
 
 #undef LOCTEXT_NAMESPACE
-#endif // WITH_EDITOR
+#endif // WITH_EDITOR || WITH_STATETREE_TRACE
