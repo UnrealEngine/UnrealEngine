@@ -5172,7 +5172,7 @@ static void LoadSeparatedNameBatchInShardOrder(	TArray<FDisplayNameEntryId>& Out
 #endif
 }
 
-void LoadNameBatch(TArray<FDisplayNameEntryId>& OutNames, TArrayView<const uint8> NameData, TArrayView<const uint8> HashData)
+void LoadNameBatch(TArray<FDisplayNameEntryId>& OutNames, TArrayView<const uint8> NameData, TArrayView<const uint8> HashData, ENameBatchLoadingFlags Flags)
 {
 	check(IsAligned(NameData.GetData(), sizeof(uint64)));
 	check(IsAligned(HashData.GetData(), sizeof(uint64)));
@@ -5190,7 +5190,7 @@ void LoadNameBatch(TArray<FDisplayNameEntryId>& OutNames, TArrayView<const uint8
 	{
 		LoadInterleavedNameBatchInInputOrder(OutNames, NameData);
 	}
-	else if (Num < FNamePoolShards)
+	else if (Num < FNamePoolShards || EnumHasAnyFlags(Flags, ENameBatchLoadingFlags::RespectOrder))
 	{
 		LoadInterleavedNameBatchInInputOrder(OutNames, Hashes, NameData);
 	}
@@ -5206,6 +5206,12 @@ struct FNameBatchLoader
 	TArrayView<const FSerializedNameHeader> Headers;
 	TArrayView<const uint8> Strings;
 	TArray<uint8> Data;
+	ENameBatchLoadingFlags Flags;
+	
+	FNameBatchLoader(ENameBatchLoadingFlags InFlags)
+		: Flags(InFlags)
+	{
+	}
 
 	// @return true if there's anything to load
 	bool Read(FArchive& Ar)
@@ -5250,7 +5256,7 @@ struct FNameBatchLoader
 		{
 			LoadSeparatedNameBatchInInputOrder(Out, Headers, Strings);
 		}
-		else if (Headers.Num() < FNamePoolShards)
+		else if (Headers.Num() < FNamePoolShards || EnumHasAnyFlags(Flags, ENameBatchLoadingFlags::RespectOrder))
 		{
 			LoadSeparatedNameBatchInInputOrder(Out, Hashes.GetData(), Headers, Strings);
 		}
@@ -5263,9 +5269,9 @@ struct FNameBatchLoader
 	}
 };
 
-TArray<FDisplayNameEntryId> LoadNameBatch(FArchive& Ar)
+TArray<FDisplayNameEntryId> LoadNameBatch(FArchive& Ar, ENameBatchLoadingFlags Flags)
 {
-	FNameBatchLoader Loader;
+	FNameBatchLoader Loader(Flags);
 
 	if (Loader.Read(Ar))
 	{
@@ -5276,7 +5282,12 @@ TArray<FDisplayNameEntryId> LoadNameBatch(FArchive& Ar)
 }
 
 struct FNameBatchAsyncLoader : FNameBatchLoader
-{	
+{
+	FNameBatchAsyncLoader(ENameBatchLoadingFlags InFlags)
+		: FNameBatchLoader(InFlags)
+	{
+	}
+	
 	~FNameBatchAsyncLoader()
 	{
 		FGenericPlatformProcess::ReturnSynchEventToPool(/* can be null */ DoneEvent);
@@ -5295,7 +5306,14 @@ struct FNameBatchAsyncLoader : FNameBatchLoader
 
 	void DoWork()
 	{
-		LoadSeparatedNameBatchInShardOrder(Out, Hashes.GetData(), Headers, Strings);
+		if (EnumHasAnyFlags(Flags, ENameBatchLoadingFlags::RespectOrder))
+		{
+			LoadSeparatedNameBatchInInputOrder(Out, Hashes.GetData(), Headers, Strings);
+		}
+		else
+		{
+			LoadSeparatedNameBatchInShardOrder(Out, Hashes.GetData(), Headers, Strings);
+		}
 		DoneEvent->Trigger();
 	}
 
@@ -5314,12 +5332,12 @@ struct FNameBatchAsyncLoader : FNameBatchLoader
 	TArray<FDisplayNameEntryId> Out;
 };
 
-TFunction<TArray<FDisplayNameEntryId>()> LoadNameBatchAsync(FArchive& Ar, uint32 MaxWorkers)
+TFunction<TArray<FDisplayNameEntryId>()> LoadNameBatchAsync(FArchive& Ar, uint32 MaxWorkers, ENameBatchLoadingFlags Flags)
 {
 	check(MaxWorkers > 0);
 
 	// Ref-count since worker tasks may outlive the returned function
-	TSharedPtr<FNameBatchAsyncLoader, ESPMode::ThreadSafe> Loader(new FNameBatchAsyncLoader);
+	TSharedPtr<FNameBatchAsyncLoader, ESPMode::ThreadSafe> Loader(new FNameBatchAsyncLoader(Flags));
 
 	if (Loader->Read(Ar))
 	{

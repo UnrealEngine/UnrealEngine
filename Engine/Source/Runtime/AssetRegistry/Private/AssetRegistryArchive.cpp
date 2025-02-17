@@ -6,6 +6,9 @@
 #include "AssetRegistryPrivate.h"
 #include "AssetRegistry/AssetRegistryState.h"
 
+#ifndef ASSET_REGISTRY_LOAD_NAMES_IN_ORDER
+#define ASSET_REGISTRY_LOAD_NAMES_IN_ORDER 1 //0
+#endif
 
 constexpr uint32 AssetRegistryNumberedNameBit = 0x80000000;
 
@@ -269,7 +272,11 @@ FAssetRegistryReader::FAssetRegistryReader(FArchive& Inner, int32 NumWorkers, FA
 	// Use parallel loading if requested and available; the parallel path is only for latest version
 	if (NumWorkers > 0 && Header.Version == FAssetRegistryVersion::LatestVersion)
 	{
-		TFunction<TArray<FDisplayNameEntryId> ()> GetFutureNames = LoadNameBatchAsync(*this, NumWorkers);
+		ENameBatchLoadingFlags LoadingFlags = ENameBatchLoadingFlags::None;
+#if ASSET_REGISTRY_LOAD_NAMES_IN_ORDER
+		LoadingFlags |= ENameBatchLoadingFlags::RespectOrder;
+#endif
+		TFunction<TArray<FDisplayNameEntryId> ()> GetFutureNames = LoadNameBatchAsync(*this, NumWorkers, LoadingFlags);
 
 		FixedTagPrivate::FAsyncStoreLoader StoreLoader;
 		Task = StoreLoader.ReadInitialDataAndKickLoad(*this, NumWorkers, Header.Version);
@@ -279,7 +286,7 @@ FAssetRegistryReader::FAssetRegistryReader(FArchive& Inner, int32 NumWorkers, FA
 	}
 	else
 	{
-		Names = LoadNameBatch(Inner);
+		Names = LoadNameBatch(Inner, ENameBatchLoadingFlags::RespectOrder);
 		Tags = FixedTagPrivate::LoadStore(*this, Header.Version);
 	}
 }

@@ -25,17 +25,23 @@ CORE_API void SaveNameBatch(TArrayView<const FDisplayNameEntryId> Names, FArchiv
 // @param Bytes for existing and new names.
 CORE_API void ReserveNameBatch(uint32 NameDataBytes, uint32 HashDataBytes);
 
+enum class ENameBatchLoadingFlags : uint32 {
+	None         = 0,
+	RespectOrder = 1 << 0,
+};
+ENUM_CLASS_FLAGS(ENameBatchLoadingFlags);
+
 // Load a name blob with precalculated hashes.
 //
 // Names are rehashed if hash algorithm version doesn't match.
 //
 // @param NameData, HashData must be 8-byte aligned.
-CORE_API void LoadNameBatch(TArray<FDisplayNameEntryId>& OutNames, TArrayView<const uint8> NameData, TArrayView<const uint8> HashData);
+CORE_API void LoadNameBatch(TArray<FDisplayNameEntryId>& OutNames, TArrayView<const uint8> NameData, TArrayView<const uint8> HashData, ENameBatchLoadingFlags Flags = ENameBatchLoadingFlags::None);
 
 // Load names and precalculated hashes from an archive
 //
 // Names are rehashed if hash algorithm version doesn't match.
-CORE_API TArray<FDisplayNameEntryId> LoadNameBatch(FArchive& Ar);
+CORE_API TArray<FDisplayNameEntryId> LoadNameBatch(FArchive& Ar, ENameBatchLoadingFlags Flags = ENameBatchLoadingFlags::None);
 
 // Load names and precalculated hashes from an archive using multiple workers
 //
@@ -46,6 +52,6 @@ CORE_API TArray<FDisplayNameEntryId> LoadNameBatch(FArchive& Ar);
 // @param Ar is drained synchronously
 // @param MaxWorkers > 0
 // @return function that waits before returning result, like a simple future.
-CORE_API TFunction<TArray<FDisplayNameEntryId>()> LoadNameBatchAsync(FArchive& Ar, uint32 MaxWorkers);
+CORE_API TFunction<TArray<FDisplayNameEntryId>()> LoadNameBatchAsync(FArchive& Ar, uint32 MaxWorkers, ENameBatchLoadingFlags Flags = ENameBatchLoadingFlags::None);
 
 //////////////////////////////////////////////////////////////////////////
