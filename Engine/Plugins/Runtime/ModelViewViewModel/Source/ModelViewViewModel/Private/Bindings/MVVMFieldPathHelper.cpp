@@ -3,6 +3,9 @@
 #include "Bindings/MVVMFieldPathHelper.h"
 
 #include "Bindings/MVVMBindingHelper.h"
+#include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetBlueprintGeneratedClass.h"
+#include "Extensions/UIComponent.h"
 #include "Misc/MemStack.h"
 #include "MVVMSubsystem.h"
 #include "Templates/ValueOrError.h"
@@ -515,6 +518,31 @@ TValueOrError<const UStruct*, void> GetFieldAsContainer(const UE::MVVM::FMVVMCon
 		}
 	}
 	return MakeError();
+}
+
+const UWidgetBlueprintGeneratedClass* GetComponentPropertyPathSource(TArray<UE::MVVM::FMVVMConstFieldVariant> ComponentPaths, const UWidgetBlueprintGeneratedClass* Accessor)
+{
+	const UWidgetBlueprintGeneratedClass* ResultWidgetBlueprintGeneratedClass = Accessor;
+
+	for (int32 Index = 0; Index < ComponentPaths.Num(); ++Index)
+	{
+		const UE::MVVM::FMVVMConstFieldVariant& Field = ComponentPaths[Index];
+		if (Field.IsProperty())
+		{
+			if (const FObjectPropertyBase* ObjectProperty = CastField<const FObjectPropertyBase>(Field.GetProperty()))
+			{
+				if (ObjectProperty->PropertyClass->IsChildOf(UUIComponent::StaticClass()))
+				{
+					if (const UWidgetBlueprintGeneratedClass* OwnerWidgetBlueprintGeneratedClass = Cast<UWidgetBlueprintGeneratedClass>(ObjectProperty->GetOwnerClass()))
+					{
+						ResultWidgetBlueprintGeneratedClass = OwnerWidgetBlueprintGeneratedClass;
+						break;
+					}
+				}
+			}
+		}
+	}
+	return ResultWidgetBlueprintGeneratedClass;
 }
 
 } // namespace

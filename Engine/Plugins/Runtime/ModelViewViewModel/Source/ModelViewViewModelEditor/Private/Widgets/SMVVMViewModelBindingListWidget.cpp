@@ -554,87 +554,63 @@ void SSourceBindingList::AddSources(TArrayView<const FBindingSource> InSources)
 
 bool IsPropertyPathComponent(TArrayView<const FFieldVariant> FieldPath, FMVVMBlueprintPropertyPath& PropertyPath, const UWidgetBlueprint* WidgetBlueprintPtr)
 {
-	if (ensure(WidgetBlueprintPtr))
+	if (!ensure(WidgetBlueprintPtr))
 	{
-		const FObjectPropertyBase* WidgetProperty = nullptr;
-		if (PropertyPath.GetSource(WidgetBlueprintPtr) == EMVVMBlueprintFieldPathSource::Widget)
+		return false;
+	}
+
+	const FObjectPropertyBase* WidgetProperty = nullptr;
+	if (PropertyPath.GetSource(WidgetBlueprintPtr) == EMVVMBlueprintFieldPathSource::Widget)
+	{
+		if (UClass* GeneratedClass = WidgetBlueprintPtr->SkeletonGeneratedClass ? WidgetBlueprintPtr->SkeletonGeneratedClass : WidgetBlueprintPtr->GeneratedClass)
 		{
-			if (UClass* GeneratedClass = WidgetBlueprintPtr->SkeletonGeneratedClass ? WidgetBlueprintPtr->SkeletonGeneratedClass : WidgetBlueprintPtr->GeneratedClass)
-			{
-				WidgetProperty = CastField<const FObjectPropertyBase>(GeneratedClass->FindPropertyByName(PropertyPath.GetWidgetName()));
-			}
+			WidgetProperty = CastField<const FObjectPropertyBase>(GeneratedClass->FindPropertyByName(PropertyPath.GetWidgetName()));
 		}
+	}
+	const FObjectPropertyBase* OwningWidget = WidgetProperty;
 
-		const UWidgetBlueprint* CurrentWidgetBP = WidgetBlueprintPtr;
-		const UWidgetBlueprint* LastWidgetBP = nullptr;
-		if (WidgetProperty && WidgetProperty->PropertyClass->IsChildOf(UUserWidget::StaticClass()))
+	/* We need 3 pieces of information to decide if this property path includes a valid component that is registered with a UIComponentWidgetBlueprintExtension:
+		1. The widget blueprint that holds a component extension. This is the parent class of the component property.
+		We need to use LastWidgetBP when the component object is on a userwidget.  
+		2. OwningWidget: The widget that owns this component. We care about the name of this widget so we can verify it with the widget blueprint extension.
+		3. The component itself. 
+	*/
+	for (const FFieldVariant& FieldVariant : FieldPath)
+	{
+		const FObjectPropertyBase* ObjectProperty = FieldVariant.Get<FObjectPropertyBase>();
+			
+		if (!ObjectProperty)
 		{
-			if (UWidgetBlueprintGeneratedClass* UserWidget = Cast<UWidgetBlueprintGeneratedClass>(WidgetProperty->PropertyClass))
-			{
-				LastWidgetBP = CurrentWidgetBP;
-				CurrentWidgetBP = Cast<UWidgetBlueprint>(UserWidget->ClassGeneratedBy);
-			}
+			continue;
 		}
-
-		const FObjectPropertyBase* OwningWidget = WidgetProperty;
-
-		/* We need 3 pieces of information to decide if this property path includes a valid component that is registered with a UIComponentWidgetBlueprintExtension:
-			1. CurrentWidgetBP: The widget blueprint that holds a component extension. 
-			There might be multiple of these in the path, we only care about the last one we encounter before finding the component itself.
-			We need to use LastWidgetBP when the component object is on a userwidget.  
-			2. OwningWidget: The widget that owns this component. We care about the name of this widget so we can verify it with the widget blueprint extension.
-			3. The component itself. 
-		*/
-		for (const FFieldVariant& FieldVariant : FieldPath)
+		if (ObjectProperty->PropertyClass->IsChildOf(UWidget::StaticClass()))
 		{
-			if (ensure(CurrentWidgetBP))
+			OwningWidget = ObjectProperty;
+		}
+		else if (ObjectProperty->PropertyClass->IsChildOf(UUIComponent::StaticClass()))
+		{
+			if (!OwningWidget)
 			{
-				if (const FProperty* PropertyPtr = FieldVariant.Get<FProperty>())
+				continue;
+			}
+			if (UWidgetBlueprintGeneratedClass* OwnerWidgetBlueprintGeneratedClass = Cast<UWidgetBlueprintGeneratedClass>(ObjectProperty->GetOwnerClass()))
+			{
+				UWidgetBlueprint* OwnerWidgetBlueprint = Cast<UWidgetBlueprint>(OwnerWidgetBlueprintGeneratedClass->ClassGeneratedBy);
+				if (UUIComponentWidgetBlueprintExtension* ComponentWidgetBlueprintExtension = UWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(OwnerWidgetBlueprint))
 				{
-					if (const FObjectPropertyBase* ObjectProperty = CastField<const FObjectPropertyBase>(PropertyPtr))
+					if (UWidget* Widget = OwnerWidgetBlueprint->WidgetTree->FindWidget(OwningWidget->GetFName()))
 					{
-						if (ObjectProperty->PropertyClass->IsChildOf(UUserWidget::StaticClass()))
+						TArray<UUIComponent*> ComponentsList = ComponentWidgetBlueprintExtension->GetComponentsFor(Widget);
+						for (UUIComponent* Component : ComponentsList)
 						{
-							if (UWidgetBlueprintGeneratedClass* UserWidget = Cast<UWidgetBlueprintGeneratedClass>(ObjectProperty->PropertyClass))
+							check(Component);
+							FName ComponentPropertyName = UUIComponentContainer::GetPropertyNameForComponent(Component, Widget->GetFName());
+							if (ObjectProperty->PropertyClass == Component->GetClass() && ObjectProperty->GetFName() == ComponentPropertyName)
 							{
-								LastWidgetBP = CurrentWidgetBP;
-								CurrentWidgetBP = Cast<UWidgetBlueprint>(UserWidget->ClassGeneratedBy);
+									return true;
 							}
 						}
-
-						if (ObjectProperty->PropertyClass->IsChildOf(UWidget::StaticClass()))
-						{
-							OwningWidget = ObjectProperty;
-						}
-						else if (ObjectProperty->PropertyClass->IsChildOf(UUIComponent::StaticClass()))
-						{
-							if (OwningWidget)
-							{
-								const UWidgetBlueprint* BlueprintOwningExtension = CurrentWidgetBP;
-								if (LastWidgetBP && OwningWidget->PropertyClass->IsChildOf(UUserWidget::StaticClass()) && OwningWidget->PropertyClass->ClassGeneratedBy == CurrentWidgetBP)
-								{
-									BlueprintOwningExtension = LastWidgetBP;
-								}
-
-								if (UUIComponentWidgetBlueprintExtension* ComponentWidgetBlueprintExtension = UWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(BlueprintOwningExtension))
-								{
-									if (UWidget* Widget = BlueprintOwningExtension->WidgetTree->FindWidget(OwningWidget->GetFName()))
-									{
-										TArray<UUIComponent*> ComponentsList = ComponentWidgetBlueprintExtension->GetComponentsFor(Widget);
-										for (UUIComponent* Component : ComponentsList)
-										{
-											check(Component);
-											FName ComponentPropertyName = UUIComponentContainer::GetPropertyNameForComponent(Component, Widget->GetFName());
-											if (ObjectProperty->PropertyClass == Component->GetClass() && ObjectProperty->GetFName() == ComponentPropertyName)
-											{
-												return true;
-											}
-										}
-									}
-								}
-							}
-						}
-					}
+					}			
 				}
 			}
 		}

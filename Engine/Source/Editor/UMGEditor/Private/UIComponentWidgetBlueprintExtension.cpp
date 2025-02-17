@@ -165,8 +165,9 @@ void UUIComponentWidgetBlueprintExtension::HandlePopulateGeneratedVariables(cons
 				ComponentVariableDesc.VarGuid = FGuid::NewGuid();
 				ComponentVariableDesc.VarType = FEdGraphPinType(UEdGraphSchema_K2::PC_Object, NAME_None, ComponentTarget.GetComponent()->GetClass(), EPinContainerType::None, true, FEdGraphTerminalType());
 				ComponentVariableDesc.FriendlyName = ComponentTarget.GetComponent()->GetName();
-				ComponentVariableDesc.PropertyFlags = (CPF_BlueprintVisible | CPF_BlueprintReadOnly | CPF_Transient | CPF_RepSkip);
+				ComponentVariableDesc.PropertyFlags = (CPF_PersistentInstance | CPF_InstancedReference | CPF_BlueprintVisible | CPF_BlueprintReadOnly | CPF_Transient | CPF_RepSkip);
 				ComponentVariableDesc.SetMetaData(UUIComponentWidgetBlueprintExtension::MD_ComponentVariable, TEXT("true"));
+				ComponentVariableDesc.SetMetaData(FBlueprintMetadata::MD_FieldNotify, TEXT("true"));
 				ComponentVariableDesc.Category = FText::FromString(TEXT("Component"));
 				Context.AddGeneratedVariable(MoveTemp(ComponentVariableDesc));
 			}

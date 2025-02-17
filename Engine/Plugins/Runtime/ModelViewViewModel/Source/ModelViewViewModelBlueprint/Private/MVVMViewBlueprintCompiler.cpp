@@ -9,6 +9,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Widget.h"
 #include "Extensions/MVVMBlueprintViewExtension.h"
+#include "Extensions/UIComponent.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "K2Node_ComponentBoundEvent.h"
@@ -1002,15 +1003,38 @@ void FMVVMViewBlueprintCompiler::CreateRequiredProperties(const FWidgetBlueprint
 
 	auto GenerateCompilerContext = [Self = this, WidgetBP = Context.GetWidgetBlueprint(), &ViewModelGuids, &WidgetSourcesCreated, &WidgetUserPropertyCreated, &bSelfBindingSourceCreated](bool bInCreateSource, const FMVVMBlueprintPropertyPath& PropertyPath) -> TValueOrError<void, FText>
 	{
+		auto CreateSourceForSelf = [Self, &bSelfBindingSourceCreated]() -> TSharedRef<FCompilerBindingSource>
+		{
+			TSharedRef<FCompilerBindingSource> SourceContext = MakeShared<FCompilerBindingSource>();
+			SourceContext->AuthoritativeClass = nullptr;
+			SourceContext->Name = Self->WidgetBlueprintCompilerContext.WidgetBlueprint()->GetFName();
+			SourceContext->Type = FCompilerBindingSource::EType::Self;
+			SourceContext->bIsOptional = false;
+
+			if (!bSelfBindingSourceCreated)
+			{
+				Self->NeededBindingSources.Add(SourceContext);
+				bSelfBindingSourceCreated = true;
+			}
+			return SourceContext;
+		};
 		FName PropertyPathWidgetName = PropertyPath.GetWidgetName();
 		FGuid PropertyPathViewModelId = PropertyPath.GetViewModelId();
+
+		bool bIsComponentOnSelf = false;
+		if (PropertyPath.IsComponent())
+		{
+			const UWidgetBlueprintGeneratedClass* WidgetBPGeneratedClass = Cast<UWidgetBlueprintGeneratedClass>(WidgetBP->GeneratedClass);
+			const UWidgetBlueprintGeneratedClass* ComponentOwningWidgetBlueprint = UE::MVVM::FieldPathHelper::GetComponentPropertyPathSource(PropertyPath.GetFields(WidgetBPGeneratedClass), WidgetBPGeneratedClass);
+			bIsComponentOnSelf = ComponentOwningWidgetBlueprint == WidgetBPGeneratedClass;
+		}
 
 		// If the path is "self.widget.property", "self.viewmodel.property", then remove the "self".
 		EMVVMBlueprintFieldPathSource FieldPathSource = PropertyPath.GetSource(Self->WidgetBlueprintCompilerContext.WidgetBlueprint());
 		if (FieldPathSource == EMVVMBlueprintFieldPathSource::SelfContext)
 		{
 			const TArrayView<const FMVVMBlueprintFieldPath> FieldPaths = PropertyPath.GetFieldPaths();
-			if (FieldPaths.Num() >= 2 && !PropertyPath.IsComponent())
+			if (FieldPaths.Num() >= 2 && !bIsComponentOnSelf)
 			{
 				if (FieldPaths[0].GetBindingKind() == EBindingKind::Property && FieldPaths[0].IsFieldSelfContext())
 				{
@@ -1033,17 +1057,7 @@ void FMVVMViewBlueprintCompiler::CreateRequiredProperties(const FWidgetBlueprint
 		{
 		case EMVVMBlueprintFieldPathSource::SelfContext:
 		{
-			if (!bSelfBindingSourceCreated)
-			{
-				bSelfBindingSourceCreated = true;
-
-				TSharedRef<FCompilerBindingSource> SourceContext = MakeShared<FCompilerBindingSource>();
-				SourceContext->AuthoritativeClass = nullptr;
-				SourceContext->Name = Self->WidgetBlueprintCompilerContext.WidgetBlueprint()->GetFName();
-				SourceContext->Type = FCompilerBindingSource::EType::Self;
-				SourceContext->bIsOptional = false;
-				Self->NeededBindingSources.Add(SourceContext);
-			}
+			CreateSourceForSelf();
 			return MakeValue();
 		}
 		case EMVVMBlueprintFieldPathSource::Widget:
@@ -1101,6 +1115,11 @@ void FMVVMViewBlueprintCompiler::CreateRequiredProperties(const FWidgetBlueprint
 					SourceVariable.bInstanceExposed = false;
 
 					WidgetUserPropertyCreated.Add(Widget->GetFName());
+				}
+
+				if (bIsComponentOnSelf)
+				{
+					CreateSourceForSelf();
 				}
 			}
 			break;
@@ -2176,7 +2195,14 @@ void FMVVMViewBlueprintCompiler::CreateReadFieldContexts(UWidgetBlueprintGenerat
 							bool bValidWidget = CreateFieldResult.GetValue()->Source->Type == FCompilerBindingSource::EType::Widget && PathSource == EMVVMBlueprintFieldPathSource::Widget;
 							bool bDynamic = CreateFieldResult.GetValue()->Source->Type == FCompilerBindingSource::EType::DynamicViewmodel;
 							bool bSelf = CreateFieldResult.GetValue()->Source->Type == FCompilerBindingSource::EType::Self && PathSource == EMVVMBlueprintFieldPathSource::SelfContext;
-							if (!(bValidViewModel || bValidWidget || bDynamic || bSelf))
+							bool bIsComponentOnSelf = false;
+							if (ReadFieldContext->bIsComponent)
+							{
+								const UWidgetBlueprintGeneratedClass* ComponentOwningWidgetBlueprint = UE::MVVM::FieldPathHelper::GetComponentPropertyPathSource(ReadFieldContext->SkeletalGeneratedFields, Class);
+								bIsComponentOnSelf = ComponentOwningWidgetBlueprint == Class;
+							}
+							bIsComponentOnSelf = bIsComponentOnSelf && CreateFieldResult.GetValue()->Source->Type == FCompilerBindingSource::EType::Self && PathSource == EMVVMBlueprintFieldPathSource::Widget;
+							if (!(bValidViewModel || bValidWidget || bDynamic || bSelf || bIsComponentOnSelf))
 							{
 								Self->AddMessageForBinding(Binding
 									, FText::Format(LOCTEXT("CreateNotifyFieldIdFailedInvalidInvalidContext", "Internal error. The property path '{0}' is invalid. The context is invalid."), PropertyPathToText(Class, Self->BlueprintView.Get(), PropertyPath))
@@ -2212,6 +2238,7 @@ void FMVVMViewBlueprintCompiler::CreateReadFieldContexts(UWidgetBlueprintGenerat
 				Found->GeneratedFields = MoveTemp(CreateSourceResult.GetValue().GeneratedFields);
 				Found->SkeletalGeneratedFields = MoveTemp(CreateSourceResult.GetValue().SkeletalGeneratedFields);
 				Found->GeneratedFrom = MoveTemp(CreateSourceResult.GetValue().GeneratedFrom);
+				Found->bIsComponent = MoveTemp(CreateSourceResult.GetValue().bIsComponent);
 
 				if (CreateFieldId(BindingSourcePath, Found, FMVVMBlueprintPinId()).HasError())
 				{
@@ -2249,6 +2276,7 @@ void FMVVMViewBlueprintCompiler::CreateReadFieldContexts(UWidgetBlueprintGenerat
 							Found->GeneratedFields = MoveTemp(CreateSourceResult.GetValue().GeneratedFields);
 							Found->SkeletalGeneratedFields = MoveTemp(CreateSourceResult.GetValue().SkeletalGeneratedFields);
 							Found->GeneratedFrom = MoveTemp(CreateSourceResult.GetValue().GeneratedFrom);
+							Found->bIsComponent = MoveTemp(CreateSourceResult.GetValue().bIsComponent);
 
 							if (CreateFieldId(Pin.GetPath(), Found, Pin.GetId()).HasError())
 							{
@@ -2295,6 +2323,7 @@ void FMVVMViewBlueprintCompiler::CreateReadFieldContexts(UWidgetBlueprintGenerat
 					Found->GeneratedFields = MoveTemp(CreateSourceResult.GetValue().GeneratedFields);
 					Found->GeneratedFrom = MoveTemp(CreateSourceResult.GetValue().GeneratedFrom);
 					Found->SkeletalGeneratedFields = MoveTemp(CreateSourceResult.GetValue().SkeletalGeneratedFields);
+					Found->bIsComponent = MoveTemp(CreateSourceResult.GetValue().bIsComponent);
 					GeneratedReadFieldPaths.Add(Found.ToSharedRef());
 				}
 
@@ -2330,6 +2359,8 @@ void FMVVMViewBlueprintCompiler::CreateReadFieldContexts(UWidgetBlueprintGenerat
 				FoundReadFieldPath->GeneratedFrom = MoveTemp(CreateConditionSourceResult.GetValue().GeneratedFrom);
 				FoundReadFieldPath->GeneratedFields = MoveTemp(CreateConditionSourceResult.GetValue().GeneratedFields);
 				FoundReadFieldPath->SkeletalGeneratedFields = MoveTemp(CreateConditionSourceResult.GetValue().SkeletalGeneratedFields);
+				FoundReadFieldPath->bIsComponent = MoveTemp(CreateConditionSourceResult.GetValue().bIsComponent);
+
 				GeneratedReadFieldPaths.Add(FoundReadFieldPath.ToSharedRef());
 			}
 
@@ -4194,10 +4225,16 @@ TValueOrError<FMVVMViewBlueprintCompiler::FGetFieldsResult, FText> FMVVMViewBlue
 	TArray<UE::MVVM::FMVVMConstFieldVariant> PropertyPathFields = PropertyPath.GetFields(Class);
 	FGuid ViewModelId = PropertyPath.GetViewModelId();
 	FName DestinationWidgetName = PropertyPath.GetWidgetName();
+	bool bIsComponentOnSelf = false;
+	if (PropertyPath.IsComponent())
+	{
+		const UWidgetBlueprintGeneratedClass* ComponentOwningWidgetBlueprint = UE::MVVM::FieldPathHelper::GetComponentPropertyPathSource(PropertyPath.GetFields(Class), Class);
+		bIsComponentOnSelf = ComponentOwningWidgetBlueprint == Class;
+	}
 
 	if (FieldPathSource == EMVVMBlueprintFieldPathSource::SelfContext)
 	{
-		if (PropertyPathFields.Num() >= 2 && PropertyPathFields[0].IsProperty())
+		if (PropertyPathFields.Num() >= 2 && PropertyPathFields[0].IsProperty() && !bIsComponentOnSelf)
 		{
 			FName FieldName = PropertyPathFields[0].GetName();
 			if (WidgetNameToWidgetPointerMap.Contains(FieldName))
@@ -4263,19 +4300,16 @@ TValueOrError<FMVVMViewBlueprintCompiler::FGetFieldsResult, FText> FMVVMViewBlue
 		check(WidgetNameToWidgetPointerMap.Contains(DestinationWidgetName));
 		checkf(!DestinationWidgetName.IsNone(), TEXT("The destination should have been checked and set bAreSourceContextsValid."));
 
-		if (!PropertyPath.IsComponent())
-		{
-			const FCompilerUserWidgetProperty* FoundUserWidgetProperty = NeededUserWidgetProperties.FindByPredicate([DestinationWidgetName](const FCompilerUserWidgetProperty& Other) { return Other.Name == DestinationWidgetName; });
-			check(FoundUserWidgetProperty);
-		}
+		const FCompilerUserWidgetProperty* FoundUserWidgetProperty = NeededUserWidgetProperties.FindByPredicate([DestinationWidgetName](const FCompilerUserWidgetProperty& Other) { return Other.Name == DestinationWidgetName; });
+		check(FoundUserWidgetProperty);
 
-		TValueOrError<TSharedPtr<FCompilerBindingSource>, FText> FindSourceResult = FindSource(DestinationWidgetName, FCompilerBindingSource::EType::Widget);
+		TValueOrError<TSharedPtr<FCompilerBindingSource>, FText> FindSourceResult = bIsComponentOnSelf ? FindSource(WidgetBlueprintCompilerContext.WidgetBlueprint()->GetFName(), FCompilerBindingSource::EType::Self) : FindSource(DestinationWidgetName, FCompilerBindingSource::EType::Widget);
 		if (FindSourceResult.HasError())
 		{
 			return MakeError(FindSourceResult.StealError());
 		}
 
-		Result.GeneratedFields = PropertyPath.IsComponent() ? AppendBaseField(Class, FName(), PropertyPathFields) : AppendBaseField(Class, DestinationWidgetName, PropertyPathFields);
+		Result.GeneratedFields = bIsComponentOnSelf ? AppendBaseField(Class, FName(), PropertyPathFields) : AppendBaseField(Class, DestinationWidgetName, PropertyPathFields);
 		Result.OptionalSource = FindSourceResult.StealValue();
 		break;
 	}
@@ -4319,6 +4353,7 @@ TValueOrError<FMVVMViewBlueprintCompiler::FCreateFieldsResult, FText> FMVVMViewB
 		Result.GeneratedFrom = MoveTemp(GetFieldResult.GetValue().GeneratedFrom);
 		Result.OptionalSource = MoveTemp(GetFieldResult.GetValue().OptionalSource);
 		Result.GeneratedFields = MoveTemp(GetFieldResult.GetValue().GeneratedFields);
+		Result.bIsComponent = PropertyPath.IsComponent();
 	}
 
 	if (!IsPropertyPathValid(WidgetBlueprintCompilerContext.WidgetBlueprint(), Result.GeneratedFields))
@@ -4386,14 +4421,25 @@ TValueOrError<TSharedPtr<FMVVMViewBlueprintCompiler::FCompilerNotifyFieldId>, FT
 		return nullptr;
 	};
 
+	// If the source type is Self, we don't include "self" as a field in SkeletalGeneratedFields, so the ViewModelIndex will not consider that. Meanwhile, we do include the widget if source type is Widget.
+	// So a ViewModelIndex of 0 with source type Self is equivalent to a ViewModelIndex of 1 with source type widget.
+ 	bool bIsSelf = ReadFieldContext->Source->Type == FCompilerBindingSource::EType::Self && ReadFieldContext->SkeletalGeneratedFields.Num() > 1;
+	bool bIsComponentOnSelf = false;
+	if (ReadFieldContext->bIsComponent)
+	{
+		const UWidgetBlueprintGeneratedClass* ComponentOwningWidgetBlueprint = UE::MVVM::FieldPathHelper::GetComponentPropertyPathSource(ReadFieldContext->SkeletalGeneratedFields, Class);
+		bIsComponentOnSelf = ComponentOwningWidgetBlueprint == Class;
+	}
+
+	int32 ViewModelIndexIncludingSource = (bIsSelf || bIsComponentOnSelf) ? BindingInfo.ViewModelIndex + 1 : BindingInfo.ViewModelIndex;
 	// Sanity check
 	{
 		const UClass* ExpectedClass = nullptr;
-		if (BindingInfo.ViewModelIndex < 1 && BindingInfo.NotifyFieldClass)
+		if (ViewModelIndexIncludingSource < 1 && BindingInfo.NotifyFieldClass)
 		{
 			ExpectedClass = ReadFieldContext->Source->AuthoritativeClass;
 		}
-		else if (BindingInfo.ViewModelIndex >= 0)
+		else if (ViewModelIndexIncludingSource >= 0 && BindingInfo.ViewModelIndex != INDEX_NONE)
 		{
 			ExpectedClass = GetClassFromField(ReadFieldContext->SkeletalGeneratedFields[BindingInfo.ViewModelIndex]);
 		}
@@ -4407,14 +4453,14 @@ TValueOrError<TSharedPtr<FMVVMViewBlueprintCompiler::FCompilerNotifyFieldId>, FT
 	// The INotifyFieldValueChanged/viewmodel is not the first and only INotifyFieldValueChanged/viewmodel property path.
 	//Create a new source in PropertyPath creator mode. Create a special binding to update the viewmodel when it changes.
 	//This binding (calling this function) will use the new source.
-	if (BindingInfo.ViewModelIndex >= 1)
+	if (ViewModelIndexIncludingSource >= 1)
 	{
 		if (!GetDefault<UMVVMDeveloperProjectSettings>()->bAllowLongSourcePath)
 		{
 			return MakeError(LOCTEXT("DynamicSourceEntryNotSupport", "Long source entry is not supported. Add the viewmodel manually."));
 		}
 
-		for (int32 DynamicIndex = 1; DynamicIndex <= BindingInfo.ViewModelIndex; ++DynamicIndex)
+		for (int32 DynamicIndex = (bIsSelf || bIsComponentOnSelf) && BindingInfo.ViewModelIndex == 0 ? 0 : 1 ; DynamicIndex <= BindingInfo.ViewModelIndex; ++DynamicIndex)
 		{
 			if (!ReadFieldContext->SkeletalGeneratedFields.IsValidIndex(DynamicIndex))
 			{
@@ -4457,6 +4503,11 @@ TValueOrError<TSharedPtr<FMVVMViewBlueprintCompiler::FCompilerNotifyFieldId>, FT
 				{
 					return MakeError(LOCTEXT("DVM_AuthoritativeClassInvalid", "Internal error. No authoritative class."));
 				}
+			}
+
+			if (bIsComponentOnSelf || bIsSelf)
+			{
+				NewParentSourceName = NewParentSourceName.IsNone() ? Class->ClassGeneratedBy->GetFName() : NewParentSourceName;
 			}
 
 			// Does the parent exist

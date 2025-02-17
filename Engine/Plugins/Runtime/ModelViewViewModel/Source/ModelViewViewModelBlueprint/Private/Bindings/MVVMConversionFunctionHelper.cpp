@@ -4,6 +4,7 @@
 
 #include "Bindings/MVVMBindingHelper.h"
 #include "Bindings/MVVMFieldPathHelper.h"
+#include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Components/Widget.h"
 #include "Containers/Deque.h"
 #include "MVVMBlueprintView.h"
@@ -457,12 +458,15 @@ namespace NamedNodes
 				case EMVVMBlueprintFieldPathSource::Widget:
 					if (PropertyPath.IsComponent())
 					{
-						bCreateSelfNodeForRootProperty = true;
+						const UWidgetBlueprintGeneratedClass* ComponentSource = FieldPathHelper::GetComponentPropertyPathSource(PropertyPath.GetFields(BlueprintClass), Cast<UWidgetBlueprintGeneratedClass>(BlueprintClass));
+						if (ComponentSource == BlueprintClass)
+						{
+							bCreateSelfNodeForRootProperty = true;
+							break;
+						}
 					}
-					else
-					{
-						RootProperty = Blueprint->SkeletonGeneratedClass->FindPropertyByName(PropertyPath.GetWidgetName());
-					}
+
+					RootProperty = Blueprint->SkeletonGeneratedClass->FindPropertyByName(PropertyPath.GetWidgetName());
 					break;
 				default:
 					check(false);
