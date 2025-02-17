@@ -481,7 +481,7 @@ TSharedRef<SWidget> FAvaLevelViewportComponentTransformDetails::GetPreserveScale
 		.IsEnabled(this, &FAvaLevelViewportComponentTransformDetails::GetIsEnabled)
 		.OnCheckStateChanged(this, &FAvaLevelViewportComponentTransformDetails::OnPreserveScaleRatioToggled)
 		.Style(FAppStyle::Get(), "TransparentCheckBox")
-		.ToolTipText(LOCTEXT("PreserveScaleToolTip", "When locked, scales uniformly based on the current xyz scale values so the object maintains its shape in each direction when scaled"))
+		.ToolTipText(LOCTEXT("PreserveScaleToolTip", "When locked, all axis values scale together so the object maintains its proportions in all directions."))
 		[
 			SNew(SImage)
 			.Image(this, &FAvaLevelViewportComponentTransformDetails::GetPreserveScaleRatioImage)
