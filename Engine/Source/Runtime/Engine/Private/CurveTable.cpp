@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/CurveTable.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/Csv/CsvParser.h"
 #include "HAL/IConsoleManager.h"
@@ -54,16 +55,16 @@ namespace
 		static TMap<UCurveTable*, int32> ScopeCount;
 
 	public:
-		static FCriticalSection CriticalSection;
+		static FTransactionallySafeCriticalSection CriticalSection;
 	};
 
 	TMap<UCurveTable*, int32> FScopedCurveTableChange::ScopeCount;
-	FCriticalSection FScopedCurveTableChange::CriticalSection;
+	FTransactionallySafeCriticalSection FScopedCurveTableChange::CriticalSection;
 
 #define CURVETABLE_CHANGE_SCOPE()	FScopedCurveTableChange ActiveScope(this);
 }
 
-FCriticalSection& UCurveTable::GetCurveTableChangeCriticalSection()
+FTransactionallySafeCriticalSection& UCurveTable::GetCurveTableChangeCriticalSection()
 {
 	return FScopedCurveTableChange::CriticalSection;
 }

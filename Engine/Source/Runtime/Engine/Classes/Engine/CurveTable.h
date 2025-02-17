@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "UObject/Class.h"
@@ -74,7 +75,7 @@ protected:
 	 */
 	TMap<FName, FRealCurve*>	RowMap;
 
-	static FCriticalSection& GetCurveTableChangeCriticalSection();
+	static FTransactionallySafeCriticalSection& GetCurveTableChangeCriticalSection();
 
 public:
 	//~ Begin UObject Interface.
