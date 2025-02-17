@@ -107,17 +107,17 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "Horde", Name = "Requirements")]
 		[CommandLine("-UBAHordeRequirements=")]
 		public string? HordeCondition { get; set; }
-		
+
 		/// <summary>
 		/// Default compute cluster ID if nothing is set
 		/// </summary>
 		public const string ClusterDefault = "default";
-		
+
 		/// <summary>
 		/// Compute cluster ID for automatically resolving the most suitable cluster
 		/// </summary>
 		public const string ClusterAuto = "_auto";
-		
+
 		/// <summary>
 		/// Compute cluster ID to use in Horde. Set to "_auto" to let Horde server resolve a suitable cluster.
 		/// In multi-region setups this is can simplify configuration of UBT/UBA a lot.
@@ -197,6 +197,20 @@ namespace UnrealBuildTool
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "Horde", "UbaEnabled")]
 		public string? HordeEnabled { get; set; } = null;
+	}
 
+	class UnrealBuildAcceleratorHordeConfig2
+	{
+		/// <summary>
+		/// Uri of the Horde server
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "Horde2", "ServerUrl")]
+		[XmlConfigFile(Category = "Horde2", Name = "Server")]
+		[CommandLine("-UBAHorde2=")]
+		public string? HordeServer { get; set; }
+
+		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[CommandLine("-UBADisableHorde")]
+		public bool bDisableHorde { get; set; } = false;
 	}
 }

@@ -237,6 +237,13 @@ namespace UnrealBuildTool
 		public bool bWriteCache { get; set; }
 
 		/// <summary>
+		/// Disable all detouring making all actions run outside uba
+		/// </summary>
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "AllowDetour")]
+		[CommandLine("-UBANoDetour", Value = "false")]
+		public bool bAllowDetour { get; set; } = true;
+
+		/// <summary>
 		/// Max number of cache download tasks that can execute in parallel
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "CacheMaxWorkers")]

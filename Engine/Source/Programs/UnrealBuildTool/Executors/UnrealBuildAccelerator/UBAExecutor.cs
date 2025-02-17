@@ -124,22 +124,7 @@ namespace UnrealBuildTool
 			XmlConfig.ApplyTo(UBAConfig);
 			CommandLine.ParseArguments(Environment.GetCommandLineArgs(), this, logger);
 
-			List<UBAAgentCoordinatorHorde> hordeAgentCoordinators = new();
-			foreach (TargetDescriptor targetDescriptor in targetDescriptors)
-			{
-				if (targetDescriptor.HotReloadMode != HotReloadMode.Disabled)
-				{
-					UBAConfig.bStoreObjFilesCompressed = false;
-					UBAConfig.CacheServer = null;
-				}
-				targetDescriptor.AdditionalArguments.ApplyTo(this);
-				targetDescriptor.AdditionalArguments.ApplyTo(UBAConfig);
-				hordeAgentCoordinators.Add(new UBAAgentCoordinatorHorde(logger, UBAConfig, targetDescriptor.AdditionalArguments, targetDescriptor.ProjectFile?.Directory));
-			}
-			hordeAgentCoordinators.RemoveAll(x => !x.Enabled);
-			_remoteConnectionMode = hordeAgentCoordinators.FirstOrDefault()?.ConnectionModeString ?? "Local";
-			_agentCoordinators.AddRange(hordeAgentCoordinators.DistinctBy(x => x.Server));
-
+			_agentCoordinators.AddRange(UBAAgentCoordinatorHorde.Init(logger, this, targetDescriptors, UBAConfig, ref _remoteConnectionMode));
 			_threadedLogger = new ThreadedLogger(logger);
 		}
 
@@ -452,6 +437,8 @@ namespace UnrealBuildTool
 								}
 								else
 								{
+									_cacheClient.Dispose();
+									_cacheClient = null;
 									_session.UpdateStatus(1, 6, "Not connected", LogEntryType.Info);
 								}
 							}
@@ -644,8 +631,13 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="action">The action to check</param>
 		/// <returns>If this action must be local, non-detoured</returns>
-		static bool ForceLocalNoDetour(LinkedAction action)
+		bool ForceLocalNoDetour(LinkedAction action)
 		{
+			if (!UBAConfig.bAllowDetour)
+			{
+				return true;
+			}
+
 			if (!OperatingSystem.IsMacOS()) // Below code is slow, so early out
 			{
 				return false;
@@ -679,12 +671,22 @@ namespace UnrealBuildTool
 			if (!String.IsNullOrEmpty(action.CommandDescription))
 				description = $"{action.StatusDescription} ({action.CommandDescription})";
 
+			// Let pch compile at higher priority
+			System.Diagnostics.ProcessPriorityClass priority = ProcessPriority;
+			if (ProcessPriority == System.Diagnostics.ProcessPriorityClass.BelowNormal)
+			{
+				if (action.StatusDescription.Contains("PCH."))
+				{
+					priority = System.Diagnostics.ProcessPriorityClass.Normal;
+				}
+			}
+				
 			ProcessStartInfo startInfo = new()
 			{
 				Application = action.CommandPath.FullName,
 				WorkingDirectory = action.WorkingDirectory.FullName,
 				Arguments = action.CommandArguments,
-				Priority = ProcessPriority,
+				Priority = priority,
 				UserData = action,
 				Description = description,
 				Configuration = action.bIsGCCCompiler ? EpicGames.UBA.ProcessStartInfo.CommonProcessConfigs.CompileClang : EpicGames.UBA.ProcessStartInfo.CommonProcessConfigs.CompileMsvc,
@@ -705,6 +707,8 @@ namespace UnrealBuildTool
 
 		string GetCacheClientHint()
 		{
+			// This is extra information sent to cache server when fetching stuff. This way it will be possible to backtrack from cache server log to who connected
+			// These environment variables are set when UBT is running on a horde machine.
 			string? jobId = Environment.GetEnvironmentVariable("UE_HORDE_JOBID");
 			if (jobId == null)
 			{
@@ -830,10 +834,18 @@ namespace UnrealBuildTool
 
 				if (action.DependencyListFile != null)
 				{
-					CppDependencyCache.DependencyInfo info = CppDependencyCache.ReadDependencyInfo(action.DependencyListFile);
-					foreach (FileItem f in info.Files)
+					try
 					{
-						writer.Write(f.FullName);
+						CppDependencyCache.DependencyInfo info = CppDependencyCache.ReadDependencyInfo(action.DependencyListFile);
+						foreach (FileItem f in info.Files)
+						{
+							writer.Write(f.FullName);
+						}
+					}
+					catch (Exception)
+					{
+						_threadedLogger.LogInformation("{Description} {StatusDescription}: Failed to read dependency file {DependencyFile} for WriteCache", action.CommandDescription, action.StatusDescription, action.DependencyListFile);
+						return false;
 					}
 				}
 			}
