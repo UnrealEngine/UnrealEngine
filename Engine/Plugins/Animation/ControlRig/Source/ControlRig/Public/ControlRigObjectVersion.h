@@ -122,6 +122,9 @@ struct CONTROLRIG_API FControlRigObjectVersion
 		// Parent constraints offering a display label
 		RigHierarchyParentContraintWithLabel,
 
+		// Previous name and parent maps serialized as FRigHierarchyKey
+		RigHierarchyPreviousNameAndParentMapUsingHierarchyKey,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

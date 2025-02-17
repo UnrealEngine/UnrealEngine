@@ -4467,11 +4467,25 @@ public:
 	FName GetPreviousName(const FRigElementKey& InKey) const;
 
 	/**
+	 * Returns the previous name of an element or a component prior to a rename operation
+	 * @param InKey The key to request the old name for
+	 */
+	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
+	FName GetPreviousHierarchyName(const FRigHierarchyKey& InKey) const;
+
+	/**
 	 * Returns the previous parent of an element prior to a reparent operation
 	 * @param InKey The key of the element to request the old parent  for
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
 	FRigElementKey GetPreviousParent(const FRigElementKey& InKey) const;
+
+	/**
+	 * Returns the previous parent of an element or a component prior to a reparent operation
+	 * @param InKey The key to request the old parent  for
+	 */
+	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
+	FRigHierarchyKey GetPreviousHierarchyParent(const FRigHierarchyKey& InKey) const;
 
 	/**
 	 * Returns true if an element is parented to another element
@@ -4929,11 +4943,10 @@ private:
 	UPROPERTY(Transient)
 	mutable TObjectPtr<UModularRigRuleManager> RuleManager;
 
-	TMap<FRigElementKey, FRigElementKey> PreviousParentMap;
+	TMap<FRigHierarchyKey, FRigHierarchyKey> PreviousHierarchyParentMap;
 
 	/*We save this so Sequencer can remap this after load*/
-	UPROPERTY()
-	TMap<FRigElementKey, FRigElementKey> PreviousNameMap;
+	TMap<FRigHierarchyKey, FRigHierarchyKey> PreviousHierarchyNameMap;
 
 	int32 ResetPoseHash;
 	TArray<bool> ResetPoseIsFilteredOut;

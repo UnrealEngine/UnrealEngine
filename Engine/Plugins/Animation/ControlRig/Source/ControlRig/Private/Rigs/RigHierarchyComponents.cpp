@@ -9,6 +9,7 @@
 #include "Serialization/MemoryWriter.h"
 #include "UObject/AnimObjectVersion.h"
 #include "ControlRigObjectVersion.h"
+#include "HAL/UnrealMemory.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigHierarchyComponents)
 
@@ -24,6 +25,34 @@ bool FRigComponentState::IsValid() const
 const UScriptStruct* FRigComponentState::GetComponentStruct() const
 {
 	return ComponentStruct;
+}
+
+bool FRigComponentState::operator==(const FRigComponentState& InOther) const
+{
+	if(IsValid() != InOther.IsValid())
+	{
+		return false;
+	}
+
+	if(IsValid())
+	{
+		if(GetComponentStruct() != InOther.GetComponentStruct())
+		{
+			return false;
+		}
+
+		if(Data.Num() != InOther.Data.Num())
+		{
+			return false;
+		}
+
+		if(FMemory::Memcmp(Data.GetData(), InOther.Data.GetData(), Data.Num()) != 0)
+		{
+			return false;
+		}
+	}
+	
+	return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

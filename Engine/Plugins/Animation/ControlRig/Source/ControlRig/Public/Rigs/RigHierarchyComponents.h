@@ -46,6 +46,8 @@ public:
 	bool IsValid() const;
 	const UScriptStruct* GetComponentStruct() const;
 
+	bool operator == (const FRigComponentState& InOther) const;
+
 private:
 
 	const UScriptStruct* ComponentStruct = nullptr;
@@ -104,6 +106,9 @@ public:
 
 	// returns the color to use for this component in the UI
 	virtual FSlateColor GetColorForUI() const;
+
+	// react to an element or component being renamed / reparented in the hierarchy
+	virtual void OnRigHierarchyKeyChanged(const FRigHierarchyKey& InOldKey, const FRigHierarchyKey& InNewKey) {}
 	
 protected:
 

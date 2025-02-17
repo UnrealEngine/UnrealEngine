@@ -110,3 +110,11 @@ void FRigPhysicsComponent::OnAddedToHierarchy(URigHierarchy* InHierarchy, URigHi
 	// let the system know we changed something
 	InHierarchy->Notify(ERigHierarchyNotification::ComponentContentChanged, this);
 }
+
+//======================================================================================================================
+void FRigPhysicsComponent::OnRigHierarchyKeyChanged(const FRigHierarchyKey& InOldKey, const FRigHierarchyKey& InNewKey)
+{
+	FRigBaseComponent::OnRigHierarchyKeyChanged(InOldKey, InNewKey);
+
+	BodySolverSettings.OnRigHierarchyKeyChanged(InOldKey, InNewKey);
+}

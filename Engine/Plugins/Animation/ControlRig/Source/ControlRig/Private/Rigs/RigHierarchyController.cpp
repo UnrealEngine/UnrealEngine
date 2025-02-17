@@ -1099,7 +1099,7 @@ FRigComponentKey URigHierarchyController::RenameComponent(FRigComponentKey InCom
 	}
 #endif
 
-	const bool bRenamed = RenameComponent(Component, InName, bClearSelection);
+	const bool bRenamed = RenameComponent(Component, InName, bClearSelection, bSetupUndo);
 
 #if WITH_EDITOR
 	if(!bRenamed && TransactionPtr.IsValid())
@@ -1158,7 +1158,7 @@ FRigComponentKey URigHierarchyController::ReparentComponent(FRigComponentKey InC
 	}
 #endif
 
-	const bool bReparented = ReparentComponent(Component, ParentElement, bClearSelection);
+	const bool bReparented = ReparentComponent(Component, ParentElement, bClearSelection, bSetupUndo);
 
 #if WITH_EDITOR
 	if(!bReparented && TransactionPtr.IsValid())
@@ -1289,6 +1289,12 @@ bool URigHierarchyController::SetComponentState(FRigComponentKey InComponent, co
 	if(InState.GetComponentStruct() != Component->GetScriptStruct())
 	{
 		ReportErrorf(TEXT("The passed content(%s) does not match the component(%s)."), *InState.GetComponentStruct()->GetName(), *Component->GetScriptStruct()->GetName());
+		return false;
+	}
+
+	const FRigComponentState CurrentState = Component->GetState();
+	if(CurrentState == InState)
+	{
 		return false;
 	}
 
@@ -1749,6 +1755,38 @@ USkeleton* URigHierarchyController::GetSkeletonFromAssetPath(const FString& InAs
 }
 
 #endif
+
+void URigHierarchyController::UpdateComponentsOnHierarchyKeyChange(const TArray<TPair<FRigHierarchyKey, FRigHierarchyKey>>& InKeyMap, bool bSetupUndoRedo)
+{
+	URigHierarchy* Hierarchy = GetHierarchy();
+
+	// let all components know that their content may have changed
+	const int32 NumComponents = Hierarchy->NumComponents();
+	for(int32 ComponentIndex = 0; ComponentIndex < NumComponents; ComponentIndex++)
+	{
+		const FRigBaseComponent* CurrentComponent = Hierarchy->GetComponent(ComponentIndex);
+		if(CurrentComponent->IsProcedural())
+		{
+			continue;
+		}
+
+		const FRigComponentState OldState = CurrentComponent->GetState();
+		FStructOnScope StructOnScope(CurrentComponent->GetScriptStruct());
+		FRigBaseComponent* TempComponent = reinterpret_cast<FRigBaseComponent*>(StructOnScope.GetStructMemory());
+		TempComponent->SetState(OldState);
+
+		for(const TPair<FRigHierarchyKey, FRigHierarchyKey>& Pair : InKeyMap)
+		{
+			TempComponent->OnRigHierarchyKeyChanged(Pair.Key, Pair.Value);
+		}
+
+		const FRigComponentState NewState = TempComponent->GetState();
+		if(NewState != OldState)
+		{
+			SetComponentState(CurrentComponent->GetKey(), NewState, bSetupUndoRedo);
+		}
+	}
+}
 
 TArray<FRigElementKey> URigHierarchyController::ImportCurves(UAnimCurveMetaData* InAnimCurvesMetadata, FName InNameSpace, bool bSetupUndo)
 {
@@ -3035,7 +3073,7 @@ FRigElementKey URigHierarchyController::RenameElement(FRigElementKey InElement, 
 	}
 #endif
 
-	const bool bRenamed = RenameElement(Element, InName, bClearSelection);
+	const bool bRenamed = RenameElement(Element, InName, bClearSelection, bSetupUndo);
 
 #if WITH_EDITOR
 	if(!bRenamed && TransactionPtr.IsValid())
@@ -3169,7 +3207,7 @@ FName URigHierarchyController::SetDisplayName(FRigElementKey InControl, FName In
 	return NewDisplayName;
 }
 
-bool URigHierarchyController::RenameElement(FRigBaseElement* InElement, const FName &InName, bool bClearSelection)
+bool URigHierarchyController::RenameElement(FRigBaseElement* InElement, const FName &InName, bool bClearSelection, bool bSetupUndoRedo)
 {
 	if(InElement == nullptr)
 	{
@@ -3213,13 +3251,20 @@ bool URigHierarchyController::RenameElement(FRigBaseElement* InElement, const FN
 	{
 		Hierarchy->ComponentIndexLookup.Remove(ComponentKey);
 	}
+
+	TArray<TPair<FRigHierarchyKey, FRigHierarchyKey>> ChangedHierarchyKeys;
+	ChangedHierarchyKeys.Reserve(InElement->NumComponents() + 1);
+	ChangedHierarchyKeys.Emplace(OldKey, NewKey);
+	
 	for(int32 ComponentIndex = 0; ComponentIndex < InElement->NumComponents(); ComponentIndex++)
 	{
 		FRigBaseComponent* Component = InElement->GetComponent(ComponentIndex);
 		if(ensure(Component))
 		{
+			const FRigComponentKey OldComponentKey = Component->GetKey();
 			Component->Key.ElementKey = NewKey;
 			Hierarchy->ComponentIndexLookup.Add(Component->GetKey(), Component->GetIndexInHierarchy());
+			ChangedHierarchyKeys.Emplace(OldComponentKey, Component->GetKey());
 		}
 	}
 
@@ -3257,8 +3302,11 @@ bool URigHierarchyController::RenameElement(FRigBaseElement* InElement, const FN
 		}
 	}
 
-	Hierarchy->PreviousNameMap.FindOrAdd(NewKey) = OldKey;
+	Hierarchy->PreviousHierarchyNameMap.FindOrAdd(NewKey) = OldKey;
 	Hierarchy->IncrementTopologyVersion();
+
+	UpdateComponentsOnHierarchyKeyChange(ChangedHierarchyKeys, bSetupUndoRedo);
+
 	Notify(ERigHierarchyNotification::ElementRenamed, InElement);
 
 	if (!bClearSelection && bWasSelected)
@@ -3269,7 +3317,7 @@ bool URigHierarchyController::RenameElement(FRigBaseElement* InElement, const FN
 	return true;
 }
 
-bool URigHierarchyController::RenameComponent(FRigBaseComponent* InComponent, const FName& InName, bool bClearSelection)
+bool URigHierarchyController::RenameComponent(FRigBaseComponent* InComponent, const FName& InName, bool bClearSelection, bool bSetupUndoRedo)
 {
 	if(InComponent == nullptr)
 	{
@@ -3307,8 +3355,12 @@ bool URigHierarchyController::RenameComponent(FRigBaseComponent* InComponent, co
 
 	Hierarchy->ComponentIndexLookup.Remove(OldKey);
 	Hierarchy->ComponentIndexLookup.Add(NewKey, InComponent->IndexInHierarchy);
+	Hierarchy->PreviousHierarchyNameMap.FindOrAdd(NewKey) = OldKey;
 
 	Hierarchy->IncrementTopologyVersion();
+
+	UpdateComponentsOnHierarchyKeyChange({{OldKey, NewKey}}, bSetupUndoRedo);
+
 	Notify(ERigHierarchyNotification::ComponentRenamed, InComponent);
 
 	if (!bClearSelection && bWasSelected)
@@ -3319,7 +3371,7 @@ bool URigHierarchyController::RenameComponent(FRigBaseComponent* InComponent, co
 	return true;
 }
 
-bool URigHierarchyController::ReparentComponent(FRigBaseComponent* InComponent, FRigBaseElement* InParentElement, bool bClearSelection)
+bool URigHierarchyController::ReparentComponent(FRigBaseComponent* InComponent, FRigBaseElement* InParentElement, bool bClearSelection, bool bSetupUndoRedo)
 {
 	if(InComponent == nullptr)
 	{
@@ -3396,8 +3448,12 @@ bool URigHierarchyController::ReparentComponent(FRigBaseComponent* InComponent, 
 
 	Hierarchy->ComponentIndexLookup.Remove(OldKey);
 	Hierarchy->ComponentIndexLookup.Add(NewKey, InComponent->IndexInHierarchy);
+	Hierarchy->PreviousHierarchyParentMap.Add(NewKey, FRigHierarchyKey(OldKey.ElementKey, true));
 
 	Hierarchy->IncrementTopologyVersion();
+
+	UpdateComponentsOnHierarchyKeyChange({{OldKey, NewKey}}, bSetupUndoRedo);
+
 	Notify(ERigHierarchyNotification::ComponentReparented, InComponent);
 
 	if (!bClearSelection && bWasSelected)
@@ -3862,7 +3918,7 @@ bool URigHierarchyController::RemoveParent(FRigBaseElement* InChild, FRigBaseEle
 			}
 
 			const FRigElementKey PreviousParentKey = SingleParentElement->ParentElement->GetKey();
-			Hierarchy->PreviousParentMap.FindOrAdd(SingleParentElement->GetKey()) = PreviousParentKey;
+			Hierarchy->PreviousHierarchyParentMap.FindOrAdd(SingleParentElement->GetKey()) = PreviousParentKey;
 			
 			// remove the previous parent
 			SingleParentElement->ParentElement = nullptr;
@@ -3924,7 +3980,7 @@ bool URigHierarchyController::RemoveParent(FRigBaseElement* InChild, FRigBaseEle
 			RemoveElementToDirty(InParent, MultiParentElement); 
 
 			const FRigElementKey PreviousParentKey = MultiParentElement->ParentConstraints[ParentIndex].ParentElement->GetKey();
-			Hierarchy->PreviousParentMap.FindOrAdd(MultiParentElement->GetKey()) = PreviousParentKey;
+			Hierarchy->PreviousHierarchyParentMap.FindOrAdd(MultiParentElement->GetKey()) = PreviousParentKey;
 
 			MultiParentElement->ParentConstraints.RemoveAt(ParentIndex);
 			MultiParentElement->IndexLookup.Remove(ParentTransformElement->GetKey());

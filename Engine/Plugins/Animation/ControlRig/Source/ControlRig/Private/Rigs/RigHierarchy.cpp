@@ -265,8 +265,8 @@ void URigHierarchy::Save(FArchive& Ar)
 		Element->Serialize(*ArchiveForElements, SerializationSettings);
 	}
 
-	*ArchiveForElements << PreviousNameMap;
-	*ArchiveForElements << PreviousParentMap;
+	*ArchiveForElements << PreviousHierarchyNameMap;
+	*ArchiveForElements << PreviousHierarchyNameMap;
 
 	{
 		TMap<FRigElementKey, FMetadataStorage> ElementMetadataToSave;
@@ -625,13 +625,35 @@ void URigHierarchy::Load(FArchive& Ar)
 
 	if (ArchiveForElements->CustomVer(FControlRigObjectVersion::GUID) >= FControlRigObjectVersion::RigHierarchyStoringPreviousNames)
 	{
-		*ArchiveForElements << PreviousNameMap;
-		*ArchiveForElements << PreviousParentMap;
+		if (ArchiveForElements->CustomVer(FControlRigObjectVersion::GUID) >= FControlRigObjectVersion::RigHierarchyPreviousNameAndParentMapUsingHierarchyKey)
+		{
+			*ArchiveForElements << PreviousHierarchyNameMap;
+			*ArchiveForElements << PreviousHierarchyParentMap;
+		}
+		else
+		{
+			TMap<FRigElementKey, FRigElementKey> PreviousNameMap;
+			TMap<FRigElementKey, FRigElementKey> PreviousParentMap;
+			*ArchiveForElements << PreviousNameMap;
+			*ArchiveForElements << PreviousParentMap;
+
+			PreviousHierarchyNameMap.Reset();
+			for(const TPair<FRigElementKey, FRigElementKey>& Pair : PreviousNameMap)
+			{
+				PreviousHierarchyNameMap.Add(Pair.Key, Pair.Value);
+			}
+
+			PreviousHierarchyParentMap.Reset();
+			for(const TPair<FRigElementKey, FRigElementKey>& Pair : PreviousParentMap)
+			{
+				PreviousHierarchyParentMap.Add(Pair.Key, Pair.Value);
+			}
+		}
 	}
 	else
 	{
-		PreviousNameMap.Reset();
-		PreviousParentMap.Reset();
+		PreviousHierarchyNameMap.Reset();
+		PreviousHierarchyParentMap.Reset();
 	}
 
 	if (ArchiveForElements->CustomVer(FControlRigObjectVersion::GUID) >= FControlRigObjectVersion::RigHierarchyStoresElementMetadata)
@@ -1101,7 +1123,8 @@ void URigHierarchy::CopyHierarchy(URigHierarchy* InHierarchy)
 
 		(void)SortElementStorage();
 
-		PreviousNameMap.Append(InHierarchy->PreviousNameMap);
+		PreviousHierarchyNameMap.Append(InHierarchy->PreviousHierarchyNameMap);
+		PreviousHierarchyParentMap.Append(InHierarchy->PreviousHierarchyParentMap);
 
 		// make sure the curves are marked as unset after copying
 		UnsetCurveValues();
@@ -6034,20 +6057,30 @@ void URigHierarchy::UnsetCurveValue(FRigCurveElement* InCurveElement, bool bSetu
 
 FName URigHierarchy::GetPreviousName(const FRigElementKey& InKey) const
 {
-	if(const FRigElementKey* OldKeyPtr = PreviousNameMap.Find(InKey))
+	return GetPreviousHierarchyName(InKey);
+}
+
+FName URigHierarchy::GetPreviousHierarchyName(const FRigHierarchyKey& InKey) const
+{
+	if(const FRigHierarchyKey* OldKeyPtr = PreviousHierarchyNameMap.Find(InKey))
 	{
-		return OldKeyPtr->Name;
+		return OldKeyPtr->GetFName();
 	}
 	return NAME_None;
 }
 
 FRigElementKey URigHierarchy::GetPreviousParent(const FRigElementKey& InKey) const
 {
-	if(const FRigElementKey* OldParentPtr = PreviousParentMap.Find(InKey))
+	return GetPreviousHierarchyParent(InKey).GetElement();
+}
+
+FRigHierarchyKey URigHierarchy::GetPreviousHierarchyParent(const FRigHierarchyKey& InKey) const
+{
+	if(const FRigHierarchyKey* OldParentPtr = PreviousHierarchyParentMap.Find(InKey))
 	{
 		return *OldParentPtr;
 	}
-	return FRigElementKey();
+	return FRigHierarchyKey();
 }
 
 bool URigHierarchy::IsParentedTo(FRigBaseElement* InChild, FRigBaseElement* InParent, const TElementDependencyMap& InDependencyMap) const

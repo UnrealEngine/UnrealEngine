@@ -624,5 +624,7 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsBodySolverSettings
 	/// default to the parent of our owner.
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Solver)
 	FRigElementKey TargetBone;
+
+	void OnRigHierarchyKeyChanged(const FRigHierarchyKey& InOldKey, const FRigHierarchyKey& InNewKey);
 };
 

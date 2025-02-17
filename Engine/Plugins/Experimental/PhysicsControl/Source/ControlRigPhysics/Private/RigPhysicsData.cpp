@@ -96,3 +96,25 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsCollision& Data)
 	Ar << Data.Capsules;
 	return Ar;
 }
+
+void FRigPhysicsBodySolverSettings::OnRigHierarchyKeyChanged(const FRigHierarchyKey& InOldKey, const FRigHierarchyKey& InNewKey)
+{
+	if(InOldKey.IsComponent() && InNewKey.IsComponent())
+	{
+		if(PhysicsSolverComponentKey == InOldKey.GetComponent())
+		{
+			PhysicsSolverComponentKey = InNewKey.GetComponent();
+		}
+	}
+	if(InOldKey.IsElement() && InNewKey.IsElement())
+	{
+		if(SourceBone == InOldKey.GetElement())
+		{
+			SourceBone = InNewKey.GetElement();
+		}
+		if(TargetBone == InOldKey.GetElement())
+		{
+			TargetBone = InNewKey.GetElement();
+		}
+	}
+}

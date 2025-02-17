@@ -3978,8 +3978,18 @@ FReply SRigHierarchy::ReparentOrMatchTransform(const TArray<FRigHierarchyKey>& D
 			return FReply::Unhandled();
 		}
 
+		// only suspend blueprint notifs if we are dragging non-components
+		bool bBlueprintSuspensionFlag = ControlRigBlueprint->bSuspendAllNotifications;
+		for (const FRigHierarchyKey& DraggedKey : DraggedKeys)
+		{
+			if (!DraggedKey.IsComponent())
+			{
+				bBlueprintSuspensionFlag = true;
+			}
+		}
+
 		TGuardValue<bool> GuardRigHierarchyChanges(bIsChangingRigHierarchy, true);
-		TGuardValue<bool> SuspendBlueprintNotifs(ControlRigBlueprint->bSuspendAllNotifications, true);
+		TGuardValue<bool> SuspendBlueprintNotifs(ControlRigBlueprint->bSuspendAllNotifications, bBlueprintSuspensionFlag);
 		FScopedTransaction Transaction(LOCTEXT("HierarchyDragAndDrop", "Drag & Drop"));
 		FRigHierarchyInteractionBracket InteractionBracket(Hierarchy);
 

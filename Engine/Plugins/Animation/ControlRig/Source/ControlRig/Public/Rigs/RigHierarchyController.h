@@ -972,7 +972,7 @@ private:
 	 * @param bClearSelection True if the selection should be cleared after a rename
 	 * @return Returns true if successful.
 	 */
-    bool RenameElement(FRigBaseElement* InElement, const FName &InName, bool bClearSelection = true);
+    bool RenameElement(FRigBaseElement* InElement, const FName &InName, bool bClearSelection = true, bool bSetupUndoRedo = false);
 
 	/**
 	 * Renames an existing component in the hierarchy
@@ -981,7 +981,7 @@ private:
 	 * @param bClearSelection True if the selection should be cleared after a rename
 	 * @return Returns true if successful.
 	 */
-	bool RenameComponent(FRigBaseComponent* InComponent, const FName &InName, bool bClearSelection = true);
+	bool RenameComponent(FRigBaseComponent* InComponent, const FName &InName, bool bClearSelection = true, bool bSetupUndoRedo = false);
 
 	/**
 	 * Reparents an existing component in the hierarchy
@@ -990,7 +990,7 @@ private:
 	 * @param bClearSelection True if the selection should be cleared after a reparenting
 	 * @return Returns true if successful.
 	 */
-	bool ReparentComponent(FRigBaseComponent* InComponent, FRigBaseElement* InParentElement, bool bClearSelection = true);
+	bool ReparentComponent(FRigBaseComponent* InComponent, FRigBaseElement* InParentElement, bool bClearSelection = true, bool bSetupUndoRedo = false);
 
 	/**
 	 * Changes the element's index within its default parent (or the top level)
@@ -1082,6 +1082,8 @@ private:
 	static USkeletalMesh* GetSkeletalMeshFromAssetPath(const FString& InAssetPath);
 	static USkeleton* GetSkeletonFromAssetPath(const FString& InAssetPath);
 #endif
+
+	void UpdateComponentsOnHierarchyKeyChange(const TArray<TPair<FRigHierarchyKey, FRigHierarchyKey>>& InKeyMap, bool bSetupUndoRedo);
 
 	/** 
 	 * If set to true all notifications coming from this hierarchy will be suspended

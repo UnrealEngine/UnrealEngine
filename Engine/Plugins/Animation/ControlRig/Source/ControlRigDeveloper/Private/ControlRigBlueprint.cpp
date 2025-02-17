@@ -2743,17 +2743,12 @@ void UControlRigBlueprint::HandleHierarchyModified(ERigHierarchyNotification InN
 		case ERigHierarchyNotification::ElementRenamed:
 		{
 			Modify();
-			const FRigElementKey OldKey(InHierarchy->GetPreviousName(InElement->GetKey()), InElement->GetType());
-			Influences.OnKeyRenamed(OldKey, InElement->GetKey());
-			if (IsControlRigModule() && InElement->IsTypeOf(ERigElementType::Connector))
+			if(InElement)
 			{
-				if (FRigElementKeyCollection* Targets = ArrayConnectionMap.Find(OldKey))
-				{
-					ArrayConnectionMap.FindOrAdd(InElement->GetKey(), *Targets);
-					ArrayConnectionMap.Remove(OldKey);
-				}
+				const FName PreviousName = InHierarchy->GetPreviousHierarchyName(InElement->GetKey());
+				const FRigElementKey OldKey(PreviousName, InElement->GetType());
+				HandleHierarchyElementKeyChanged(OldKey, InElement->GetKey());
 			}
-			PropagateHierarchyFromBPToInstances();
 			break;
 		}
 		case ERigHierarchyNotification::ElementAdded:
@@ -2762,12 +2757,35 @@ void UControlRigBlueprint::HandleHierarchyModified(ERigHierarchyNotification InN
 		case ERigHierarchyNotification::HierarchyReset:
 		case ERigHierarchyNotification::ComponentAdded:
 		case ERigHierarchyNotification::ComponentRemoved:
-		case ERigHierarchyNotification::ComponentRenamed:
-		case ERigHierarchyNotification::ComponentReparented:
 		case ERigHierarchyNotification::ComponentContentChanged:
 		{
 			Modify();
 			PropagateHierarchyFromBPToInstances();
+			break;
+		}
+		case ERigHierarchyNotification::ComponentRenamed:
+		{
+			Modify();
+			if(InComponent)
+			{
+				const FName PreviousName = InHierarchy->GetPreviousHierarchyName(InComponent->GetKey());
+				const FRigComponentKey OldKey(InComponent->GetElementKey(), PreviousName);
+				HandleHierarchyComponentKeyChanged(OldKey, InComponent->GetKey());
+			}
+			break;
+		}
+		case ERigHierarchyNotification::ComponentReparented:
+		{
+			Modify();
+			if(InComponent)
+			{
+				const FRigHierarchyKey PreviousParent = InHierarchy->GetPreviousHierarchyParent(InComponent->GetKey());
+				if(PreviousParent.IsElement())
+				{
+					const FRigComponentKey OldKey(PreviousParent.GetElement(), InComponent->GetFName());
+					HandleHierarchyComponentKeyChanged(OldKey, InComponent->GetKey());
+				}
+			}
 			break;
 		}
 		case ERigHierarchyNotification::ElementSelected:
@@ -2823,6 +2841,154 @@ void UControlRigBlueprint::HandleHierarchyModified(ERigHierarchyNotification InN
 	HierarchyModifiedEvent.Broadcast(InNotification, InHierarchy, InElement);
 	
 #endif
+}
+
+void UControlRigBlueprint::HandleHierarchyElementKeyChanged(const FRigElementKey& InOldKey, const FRigElementKey& InNewKey)
+{
+	if(InOldKey == InNewKey)
+	{
+		return;
+	}
+	
+	static UEnum* RigElementTypeEnum = StaticEnum<ERigElementType>();
+	check(RigElementTypeEnum);
+
+	const FString OldNameStr = InOldKey.Name.ToString();
+	const FString NewNameStr = InNewKey.Name.ToString();
+	const ERigElementType ElementType = InNewKey.Type; 
+
+	// update all of the graphs with the new key
+	TArray<UEdGraph*> EdGraphs;
+	GetAllGraphs(EdGraphs);
+	for (UEdGraph* Graph : EdGraphs)
+	{
+		URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(Graph);
+		if (RigGraph == nullptr)
+		{
+			continue;
+		}
+
+		URigVMController* Controller = RigGraph->GetController();
+		if(Controller == nullptr)
+		{
+			continue;
+		}
+
+		{
+			FRigVMBlueprintCompileScope CompileScope(this);
+			for (UEdGraphNode* Node : RigGraph->Nodes)
+			{
+				if (URigVMEdGraphNode* RigNode = Cast<URigVMEdGraphNode>(Node))
+				{
+					if (URigVMNode* ModelNode = RigNode->GetModelNode())
+					{
+						TArray<URigVMPin*> ModelPins = ModelNode->GetAllPinsRecursively();
+						for (URigVMPin * ModelPin : ModelPins)
+						{
+							if(ModelPin->GetCPPType() == RigVMTypeUtils::FNameType)
+							{
+								if ((ModelPin->GetCustomWidgetName() == TEXT("BoneName") && ElementType == ERigElementType::Bone) ||
+									(ModelPin->GetCustomWidgetName() == TEXT("ControlName") && ElementType == ERigElementType::Control) ||
+									(ModelPin->GetCustomWidgetName() == TEXT("SpaceName") && ElementType == ERigElementType::Null) ||
+									(ModelPin->GetCustomWidgetName() == TEXT("CurveName") && ElementType == ERigElementType::Curve) ||
+									(ModelPin->GetCustomWidgetName() == TEXT("ConnectorName") && ElementType == ERigElementType::Connector))
+								{
+									if (ModelPin->GetDefaultValue() == OldNameStr)
+									{
+										Controller->SetPinDefaultValue(ModelPin->GetPinPath(), NewNameStr, false);
+									}
+								}
+							}
+							else if (ModelPin->GetCPPTypeObject() == FRigElementKey::StaticStruct())
+							{
+								const FString OldDefaultValueString = ModelPin->GetDefaultValue();
+								FRigElementKey OldDefaultKey;
+								FRigElementKey::StaticStruct()->ImportText(*OldDefaultValueString, &OldDefaultKey, nullptr, EPropertyPortFlags::PPF_None, nullptr, FRigElementKey::StaticStruct()->GetName(), true);
+
+								if(OldDefaultKey == InOldKey)
+								{
+									FString NewDefaultKeyString;
+									FRigElementKey::StaticStruct()->ExportText(NewDefaultKeyString, &InNewKey, nullptr, nullptr, PPF_ExternalEditor, nullptr);
+									Controller->SetPinDefaultValue(ModelPin->GetPinPath(), NewDefaultKeyString, false);
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// update all of the influences
+	Influences.OnKeyRenamed(InOldKey, InNewKey);
+	if (IsControlRigModule() && InNewKey.Type == ERigElementType::Connector)
+	{
+		if (FRigElementKeyCollection* Targets = ArrayConnectionMap.Find(InOldKey))
+		{
+			ArrayConnectionMap.FindOrAdd(InNewKey, *Targets);
+			ArrayConnectionMap.Remove(InOldKey);
+		}
+	}
+	
+	PropagateHierarchyFromBPToInstances();
+}
+
+void UControlRigBlueprint::HandleHierarchyComponentKeyChanged(const FRigComponentKey& InOldKey, const FRigComponentKey& InNewKey)
+{
+	if(InOldKey == InNewKey)
+	{
+		return;
+	}
+	
+	// update all of the graphs with the new key
+	TArray<UEdGraph*> EdGraphs;
+	GetAllGraphs(EdGraphs);
+	for (UEdGraph* Graph : EdGraphs)
+	{
+		URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(Graph);
+		if (RigGraph == nullptr)
+		{
+			continue;
+		}
+
+		URigVMController* Controller = RigGraph->GetController();
+		if(Controller == nullptr)
+		{
+			continue;
+		}
+
+		{
+			FRigVMBlueprintCompileScope CompileScope(this);
+			for (UEdGraphNode* Node : RigGraph->Nodes)
+			{
+				if (URigVMEdGraphNode* RigNode = Cast<URigVMEdGraphNode>(Node))
+				{
+					if (URigVMNode* ModelNode = RigNode->GetModelNode())
+					{
+						TArray<URigVMPin*> ModelPins = ModelNode->GetAllPinsRecursively();
+						for (URigVMPin * ModelPin : ModelPins)
+						{
+							if (ModelPin->GetCPPTypeObject() == FRigComponentKey::StaticStruct())
+							{
+								const FString OldDefaultValueString = ModelPin->GetDefaultValue();
+								FRigComponentKey OldDefaultKey;
+								FRigComponentKey::StaticStruct()->ImportText(*OldDefaultValueString, &OldDefaultKey, nullptr, EPropertyPortFlags::PPF_None, nullptr, FRigComponentKey::StaticStruct()->GetName(), true);
+
+								if(OldDefaultKey == InOldKey)
+								{
+									FString NewDefaultKeyString;
+									FRigComponentKey::StaticStruct()->ExportText(NewDefaultKeyString, &InNewKey, nullptr, nullptr, PPF_ExternalEditor, nullptr);
+									Controller->SetPinDefaultValue(ModelPin->GetPinPath(), NewDefaultKeyString, false);
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	PropagateHierarchyFromBPToInstances();
 }
 
 void UControlRigBlueprint::HandleRigModulesModified(EModularRigNotification InNotification, const FRigModuleReference* InModule)
