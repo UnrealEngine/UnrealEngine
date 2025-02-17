@@ -479,6 +479,8 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 	{
 		if (IsOperatorInfix(Operator->Op))
 		{
+			Printer << "(";
+
 			LowerValue(Operator->AArg);
 
 			const TCHAR* OpString;
@@ -499,6 +501,8 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			Printer << OpString;
 
 			LowerValue(Operator->BArg);
+
+			Printer << ")";
 		}
 		else
 		{
