@@ -81,6 +81,12 @@ public:
 	void EvaluateNode();
 
 	/** */
+	void FreezeNodes();
+
+	/** */
+	void UnfreezeNodes();
+
+	/** */
 	void DeleteNode();
 
 	/** */

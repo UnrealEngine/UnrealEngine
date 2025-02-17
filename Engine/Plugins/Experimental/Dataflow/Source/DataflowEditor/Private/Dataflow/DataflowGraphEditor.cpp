@@ -149,6 +149,14 @@ void SDataflowGraphEditor::Construct(const FArguments& InArgs, UObject* InAssetO
 				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::EvaluateNode)
 			);
 			GraphEditorCommands->MapAction(
+				FDataflowEditorCommands::Get().FreezeNodes,
+				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::FreezeNodes)
+			);
+			GraphEditorCommands->MapAction(
+				FDataflowEditorCommands::Get().UnfreezeNodes,
+				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::UnfreezeNodes)
+			);
+			GraphEditorCommands->MapAction(
 				FGraphEditorCommands::Get().CreateComment,
 				FExecuteAction::CreateRaw(this, &SDataflowGraphEditor::CreateComment)
 			);
@@ -368,6 +376,22 @@ void SDataflowGraphEditor::EvaluateNode()
 				}
 			}
 		}
+	}
+}
+
+void SDataflowGraphEditor::FreezeNodes()
+{
+	if (UE::Dataflow::FContext* const DataflowContext = GetDataflowContext().Get())
+	{
+		FDataflowEditorCommands::FreezeNodes(*DataflowContext, GetSelectedNodes());
+	}
+}
+
+void SDataflowGraphEditor::UnfreezeNodes()
+{
+	if (UE::Dataflow::FContext* const DataflowContext = GetDataflowContext().Get())
+	{
+		FDataflowEditorCommands::UnfreezeNodes(*DataflowContext, GetSelectedNodes());
 	}
 }
 
