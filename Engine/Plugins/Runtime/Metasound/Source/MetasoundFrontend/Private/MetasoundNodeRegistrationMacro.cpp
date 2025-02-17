@@ -37,6 +37,11 @@ namespace Metasound::Frontend
 			return nullptr;
 		}
 
+		FVertexInterface FNodeRegistryEntryBase::GetDefaultVertexInterface() const
+		{
+			return ClassMetadata->DefaultInterface;
+		}
+
 		bool FNodeRegistryEntryBase::IsNative() const
 		{
 			return true;

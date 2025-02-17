@@ -252,6 +252,18 @@ namespace Metasound::Frontend
 				return &Interfaces;
 			}
 
+			virtual FVertexInterface GetDefaultVertexInterface() const override
+			{
+				if (ensure(Graph.IsValid()))
+				{
+					return Graph->GetMetadata().DefaultInterface;
+				}
+				else
+				{
+					return FVertexInterface();
+				}
+			}
+
 			virtual bool IsNative() const override
 			{
 				return false;
@@ -264,88 +276,6 @@ namespace Metasound::Frontend
 			FNodeClassInfo ClassInfo;
 			TSharedPtr<const IGraph> Graph;
 		};
-
-		// This method is here to support back compatability for node registration.
-		// Originally, nodes did not take in a FVertexInterface on construction,
-		// but with the introduction of node configuration in 5.6, they now do take
-		// in a FVertexInterface. 
-		FDataVertexMetadata CreateVertexMetadata(const FMetasoundFrontendClassVertex& InClassVertex)
-		{
-#if WITH_EDITORONLY_DATA
-			return FDataVertexMetadata{InClassVertex.Metadata.GetDescription(), InClassVertex.Metadata.GetDisplayName(), InClassVertex.Metadata.bIsAdvancedDisplay};
-#else
-			return {};
-#endif
-		}
-
-		// This method is here to support back compatability for node registration.
-		// Originally, nodes did not take in a FVertexInterface on construction,
-		// but with the introduction of node configuration in 5.6, they now do take
-		// in a FVertexInterface. 
-		FVertexInterface CreateVertexInterfaceFromClass(const FMetasoundFrontendClass& InNodeClass)
-		{
-			FVertexInterface Interface;
-
-			FInputVertexInterface& Inputs = Interface.GetInputInterface();
-			for (const FMetasoundFrontendClassInput& ClassInput : InNodeClass.Interface.Inputs)
-			{
-				const FMetasoundFrontendLiteral* DefaultLiteral = ClassInput.FindConstDefault(::Metasound::Frontend::DefaultPageID);
-				if (DefaultLiteral)
-				{
-					EMetasoundFrontendLiteralType LiteralType = DefaultLiteral->GetType();
-					if ((EMetasoundFrontendLiteralType::UObject == LiteralType) || (EMetasoundFrontendLiteralType::UObjectArray == LiteralType))
-					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Ignoring default literal set on vertex %s of node %s. Please update construct of node to use FNodeData"), *ClassInput.Name.ToString(), *InNodeClass.Metadata.GetClassName().ToString());
-						DefaultLiteral = nullptr; 
-					}
-				}
-
-				if (DefaultLiteral)
-				{
-					Inputs.Add(
-						FInputDataVertex
-						{
-							ClassInput.Name, 
-							ClassInput.TypeName, 
-							CreateVertexMetadata(ClassInput),
-							FrontendVertexAccessTypeToCoreVertexAccessType(ClassInput.AccessType),
-							DefaultLiteral->ToLiteralNoProxy()
-						});
-				}
-				else
-				{
-					Inputs.Add(
-						FInputDataVertex
-						{
-							ClassInput.Name, 
-							ClassInput.TypeName, 
-							CreateVertexMetadata(ClassInput),
-							FrontendVertexAccessTypeToCoreVertexAccessType(ClassInput.AccessType)
-						});
-				}
-			}
-
-			FOutputVertexInterface& Outputs = Interface.GetOutputInterface();
-			for (const FMetasoundFrontendClassOutput& ClassOutput : InNodeClass.Interface.Outputs)
-			{
-				Outputs.Add(
-					FOutputDataVertex
-					{
-						ClassOutput.Name, 
-						ClassOutput.TypeName, 
-						CreateVertexMetadata(ClassOutput),
-						FrontendVertexAccessTypeToCoreVertexAccessType(ClassOutput.AccessType)
-					});
-			}
-
-			FEnvironmentVertexInterface& Environments = Interface.GetEnvironmentInterface();
-			for (const FMetasoundFrontendClassEnvironmentVariable& ClassEnvironment : InNodeClass.Interface.Environment)
-			{
-				Environments.Add(FEnvironmentVertex{ ClassEnvironment.Name, FText::GetEmpty() });
-			}
-
-			return Interface;
-		}
 	} // namespace RegistryPrivate
 	  
 	TUniquePtr<INode> INodeClassRegistryEntry::CreateNode(FNodeData InNodeData) const
@@ -585,7 +515,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				InInitData.InstanceName,
 				InInitData.InstanceID,
-				RegistryPrivate::CreateVertexInterfaceFromClass(FrontendClass) // This is an attempt to maintain backwards compatibility. It creates an FVertexInterface from the class definition because none was provided. 
+				Entry.GetDefaultVertexInterface()
 			};
 			Node = Entry.CreateNode(MoveTemp(NodeData)); 
 		};
@@ -1183,6 +1113,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return false;
 	}
 
+	bool FNodeClassRegistry::FindDefaultVertexInterface(const FNodeClassRegistryKey& InKey, FVertexInterface& OutVertexInterface) const 
+	{
+		auto GetDefaultVertexInterface = [&OutVertexInterface](const INodeClassRegistryEntry& Entry)
+		{
+			OutVertexInterface = Entry.GetDefaultVertexInterface();
+		};
+
+		if (AccessNodeEntryThreadSafe(InKey, GetDefaultVertexInterface))
+		{
+			return true;
+		}
+
+		return false;
+	}
+
 	bool FNodeClassRegistry::FindFrontendClassFromRegistered(const FNodeClassRegistryKey& InKey, FMetasoundFrontendClass& OutClass)
 	{
 		auto SetFrontendClass = [&OutClass](const INodeClassRegistryEntry& Entry)
@@ -1445,5 +1390,4 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		return false;
 	}
-
 } // namespace Metasound::Frontend

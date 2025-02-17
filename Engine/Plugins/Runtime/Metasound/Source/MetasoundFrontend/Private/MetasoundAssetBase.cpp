@@ -110,6 +110,12 @@ namespace Metasound
 					return &Interfaces;
 				}
 
+				virtual FVertexInterface GetDefaultVertexInterface() const override
+				{
+					UE_LOG(LogMetaSound, Warning, TEXT("Proxy data is not available for non runtime node %s only used for serialization, so interface will not include object literals. Please ensure calling this function is intended."), *FrontendClass.Metadata.GetClassName().ToString())
+					return CreateVertexInterfaceFromClassNoProxy(FrontendClass);
+				}
+
 				virtual bool IsNative() const override
 				{
 					return false;

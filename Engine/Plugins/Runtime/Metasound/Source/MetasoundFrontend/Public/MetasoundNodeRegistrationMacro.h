@@ -39,6 +39,8 @@ namespace Metasound::Frontend
 
 			virtual const TSet<FMetasoundFrontendVersion>* GetImplementedInterfaces() const override;
 
+			virtual FVertexInterface GetDefaultVertexInterface() const override;
+			
 			virtual bool IsNative() const override;
 
 		protected:

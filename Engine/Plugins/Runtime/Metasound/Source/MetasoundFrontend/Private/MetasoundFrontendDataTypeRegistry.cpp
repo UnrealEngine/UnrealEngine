@@ -132,6 +132,11 @@ namespace Metasound
 					return nullptr;
 				}
 
+				virtual FVertexInterface GetDefaultVertexInterface() const override
+				{
+					return FVertexInterface();
+				}
+
 				virtual bool IsNative() const override
 				{
 					return true;
@@ -189,6 +194,16 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 
+				virtual FVertexInterface GetDefaultVertexInterface() const override
+				{
+					TSharedPtr<const FNodeClassMetadata> NodeClassMetadata = DataTypeEntry->GetInputClassMetadata();
+					if (ensure(NodeClassMetadata))
+					{
+						return NodeClassMetadata->DefaultInterface;
+					}
+					return FVertexInterface();
+				}
+
 			private:
 				
 				TSharedRef<IDataTypeRegistryEntry, ESPMode::ThreadSafe> DataTypeEntry;
@@ -234,6 +249,16 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 
+				virtual FVertexInterface GetDefaultVertexInterface() const override
+				{
+					TSharedPtr<const FNodeClassMetadata> NodeClassMetadata = DataTypeEntry->GetConstructorInputClassMetadata();
+					if (ensure(NodeClassMetadata))
+					{
+						return NodeClassMetadata->DefaultInterface;
+					}
+					return FVertexInterface();
+				}
+
 			private:
 				
 				TSharedRef<IDataTypeRegistryEntry, ESPMode::ThreadSafe> DataTypeEntry;
@@ -265,6 +290,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					return DataTypeEntry->CreateOutputNode(MoveTemp(InNodeData));
 				}
 
+				virtual FVertexInterface GetDefaultVertexInterface() const override
+				{
+					TSharedPtr<const FNodeClassMetadata> NodeClassMetadata = DataTypeEntry->GetOutputClassMetadata();
+					if (ensure(NodeClassMetadata))
+					{
+						return NodeClassMetadata->DefaultInterface;
+					}
+					return FVertexInterface();
+				}
+
 			private:
 				
 				TSharedRef<IDataTypeRegistryEntry, ESPMode::ThreadSafe> DataTypeEntry;
@@ -294,6 +329,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				virtual TUniquePtr<INode> CreateNode(FNodeData InNodeData) const override
 				{
 					return DataTypeEntry->CreateConstructorOutputNode(MoveTemp(InNodeData));
+				}
+
+				virtual FVertexInterface GetDefaultVertexInterface() const override
+				{
+					TSharedPtr<const FNodeClassMetadata> NodeClassMetadata = DataTypeEntry->GetConstructorOutputClassMetadata();
+					if (ensure(NodeClassMetadata))
+					{
+						return NodeClassMetadata->DefaultInterface;
+					}
+					return FVertexInterface();
 				}
 
 			private:
@@ -381,6 +426,16 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 
+				virtual FVertexInterface GetDefaultVertexInterface() const override
+				{
+					TSharedPtr<const FNodeClassMetadata> NodeClassMetadata = DataTypeEntry->GetVariableClassMetadata();
+					if (ensure(NodeClassMetadata))
+					{
+						return NodeClassMetadata->DefaultInterface;
+					}
+					return FVertexInterface();
+				}
+
 			private:
 				
 				TSharedRef<IDataTypeRegistryEntry, ESPMode::ThreadSafe> DataTypeEntry;
@@ -415,6 +470,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				virtual TUniquePtr<INode> CreateNode(FNodeData InNodeData) const override
 				{
 					return DataTypeEntry->CreateVariableMutatorNode(MoveTemp(InNodeData));
+				}
+
+				virtual FVertexInterface GetDefaultVertexInterface() const override
+				{
+					TSharedPtr<const FNodeClassMetadata> NodeClassMetadata = DataTypeEntry->GetVariableMutatorClassMetadata();
+					if (ensure(NodeClassMetadata))
+					{
+						return NodeClassMetadata->DefaultInterface;
+					}
+					return FVertexInterface();
 				}
 
 			private:
@@ -453,6 +518,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					return DataTypeEntry->CreateVariableAccessorNode(MoveTemp(InNodeData));
 				}
 
+				virtual FVertexInterface GetDefaultVertexInterface() const override
+				{
+					TSharedPtr<const FNodeClassMetadata> NodeClassMetadata = DataTypeEntry->GetVariableAccessorClassMetadata();
+					if (ensure(NodeClassMetadata))
+					{
+						return NodeClassMetadata->DefaultInterface;
+					}
+					return FVertexInterface();
+				}
+
 			private:
 				
 				TSharedRef<IDataTypeRegistryEntry, ESPMode::ThreadSafe> DataTypeEntry;
@@ -487,6 +562,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				virtual TUniquePtr<INode> CreateNode(FNodeData InNodeData) const override
 				{
 					return DataTypeEntry->CreateVariableDeferredAccessorNode(MoveTemp(InNodeData));
+				}
+
+				virtual FVertexInterface GetDefaultVertexInterface() const override
+				{
+					TSharedPtr<const FNodeClassMetadata> NodeClassMetadata = DataTypeEntry->GetVariableDeferredAccessorClassMetadata();
+					if (ensure(NodeClassMetadata))
+					{
+						return NodeClassMetadata->DefaultInterface;
+					}
+					return FVertexInterface();
 				}
 
 			private:

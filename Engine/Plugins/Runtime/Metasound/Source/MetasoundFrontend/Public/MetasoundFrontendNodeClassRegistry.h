@@ -103,6 +103,8 @@ namespace Metasound::Frontend
 			*/
 		virtual const TSet<FMetasoundFrontendVersion>* GetImplementedInterfaces() const = 0;
 
+		virtual FVertexInterface GetDefaultVertexInterface() const = 0;
+
 		/** Whether or not the node is natively defined */
 		virtual bool IsNative() const = 0;
 	};
@@ -254,11 +256,9 @@ namespace Metasound::Frontend
 
 		static bool GetFrontendClassFromRegistered(const FNodeClassRegistryKey& InKey, FMetasoundFrontendClass& OutClass);
 
-
 		static bool GetInputNodeRegistryKeyForDataType(const FName& InDataTypeName, const EMetasoundFrontendVertexAccessType InAccessType, FNodeClassRegistryKey& OutKey);
 		static bool GetVariableNodeRegistryKeyForDataType(const FName& InDataTypeName, FNodeClassRegistryKey& OutKey);
 		static bool GetOutputNodeRegistryKeyForDataType(const FName& InDataTypeName, const EMetasoundFrontendVertexAccessType InAccessType, FNodeClassRegistryKey& OutKey);
-
 
 	protected:
 		INodeClassRegistry() = default;
@@ -316,6 +316,11 @@ namespace Metasound::Frontend
 		virtual void IterateRegistry(FIterateMetasoundFrontendClassFunction InIterFunc, EMetasoundFrontendClassType InClassType = EMetasoundFrontendClassType::Invalid) const = 0;
 
 		// Query for MetaSound Frontend document objects.
+
+		// Get the default vertex interface for the node class entry for the given key, 
+		// returning true on success, false otherwise 
+		virtual bool FindDefaultVertexInterface(const FNodeClassRegistryKey& InKey, FVertexInterface& OutVertexInterface) const = 0;
+
 		virtual bool FindFrontendClassFromRegistered(const FNodeClassRegistryKey& InKey, FMetasoundFrontendClass& OutClass) = 0;
 
 		virtual bool FindImplementedInterfacesFromRegistered(const FNodeClassRegistryKey& InKey, TSet<FMetasoundFrontendVersion>& OutInterfaceVersions) const = 0;
