@@ -337,10 +337,17 @@ public:
 	CORE_API void SetMigratingRemoteObjects(bool bMigrating);
 
 	/** Returns true if this Archive is migrating remote object */
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	FORCEINLINE bool IsMigratingRemoteObjects() const
 	{
 		return ArIsMigratingRemoteObjects;
 	}
+#else
+	FORCEINLINE constexpr bool IsMigratingRemoteObjects() const
+	{
+		return false;
+	}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 	/** Returns true if this archive contains errors, which means that further serialization is generally not safe. */
 	FORCEINLINE bool IsError() const
@@ -831,8 +838,10 @@ private:
 	 * Setting this to true should improve serialization performance by skipping the step entirely */
 	uint8 ArShouldSkipUpdateCustomVersion : 1;
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	/** If true this archive is migrating remote object data. */
 	uint8 ArIsMigratingRemoteObjects : 1;
+#endif
 
 public:
 	/** Quickly tell if an archive contains script code. */

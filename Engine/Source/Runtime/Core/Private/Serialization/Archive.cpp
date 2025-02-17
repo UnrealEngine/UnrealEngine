@@ -196,7 +196,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ArMergeOverrides					= false;
 	ArPreserveArrayElements				= false;
 	ArShouldSkipUpdateCustomVersion		= false;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	ArIsMigratingRemoteObjects			= false;
+#endif
 	SavePackageData						= nullptr;
 	SerializedProperty					= nullptr;
 
@@ -260,7 +262,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ArMergeOverrides					 = ArchiveToCopy.ArMergeOverrides;
 	ArPreserveArrayElements					 = ArchiveToCopy.ArPreserveArrayElements;
 	ArShouldSkipUpdateCustomVersion		 = ArchiveToCopy.ArShouldSkipUpdateCustomVersion;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	ArIsMigratingRemoteObjects			 = ArchiveToCopy.ArIsMigratingRemoteObjects;
+#endif
 	SavePackageData						 = ArchiveToCopy.SavePackageData;
 	SerializedProperty					 = ArchiveToCopy.SerializedProperty;
 #if USE_STABLE_LOCALIZATION_KEYS
@@ -611,7 +615,11 @@ void FArchiveState::SetShouldSkipUpdateCustomVersion(bool bShouldSkip)
 
 void FArchiveState::SetMigratingRemoteObjects(bool bMigrating)
 {
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	ForEachState([bMigrating](FArchiveState& State) { State.ArIsMigratingRemoteObjects = bMigrating; });
+#else
+	checkf(false, TEXT("SetMigratingRemoteObjects() can only be used in a build with remote object handles enabled"))
+#endif
 }
 
 void FArchiveState::SetCustomVersion(const FGuid& Key, int32 Version, FName FriendlyName)
