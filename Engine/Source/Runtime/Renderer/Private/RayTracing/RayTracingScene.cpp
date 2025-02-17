@@ -51,6 +51,8 @@ const FRayTracingScene::FInstanceHandle FRayTracingScene::INVALID_INSTANCE_HANDL
 static constexpr uint32 AllocationGranularity = 8 * 1024;
 static constexpr uint64 BufferAllocationGranularity = 16 * 1024 * 1024;
 
+using FInstanceBufferStats = uint32;
+
 FRayTracingScene::FRayTracingScene()
 {
 	const uint8 NumLayers = uint8(ERayTracingSceneLayer::NUM);
@@ -101,6 +103,18 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 	FRHICommandListBase& RHICmdList = GraphBuilder.RHICmdList;
 
 	const uint8 NumLayers = uint8(ERayTracingSceneLayer::NUM);
+
+	FRDGBufferUAVRef InstanceStatsBufferUAV = nullptr;
+	{
+		// one counter per layer in the stats buffer
+		FRDGBufferDesc InstanceStatsBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FInstanceBufferStats), NumLayers);
+		InstanceStatsBufferDesc.Usage |= BUF_SourceCopy;
+
+		InstanceStatsBuffer = GraphBuilder.CreateBuffer(InstanceStatsBufferDesc, TEXT("FRayTracingScene::InstanceStatsBuffer"));
+		InstanceStatsBufferUAV = GraphBuilder.CreateUAV(InstanceStatsBuffer);
+
+		AddClearUAVPass(GraphBuilder, InstanceStatsBufferUAV, 0, ComputePassFlags);
+	}
 
 	for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
 	{
@@ -272,15 +286,6 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 			}
 		}
 
-#if STATS
-		FRDGBufferDesc OutputStatsBufferDesc(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1));
-		OutputStatsBufferDesc.Usage |= BUF_SourceCopy;
-
-		FRDGBufferRef OutputStatsBuffer = GraphBuilder.CreateBuffer(OutputStatsBufferDesc, TEXT("FRayTracingScene::OutputStatsBuffer"));
-		FRDGBufferUAVRef OutputStatsBufferUAV = GraphBuilder.CreateUAV(OutputStatsBuffer);
-		AddClearUAVPass(GraphBuilder, OutputStatsBufferUAV, 0, ComputePassFlags);
-#endif
-
 		FRDGBufferUAVRef DebugInstanceGPUSceneIndexBufferUAV = nullptr;
 		if (bNeedsDebugInstanceGPUSceneIndexBuffer)
 		{
@@ -432,10 +437,7 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 			PassParams->InstanceBuffer = GraphBuilder.CreateUAV(Layer.InstanceBuffer);
 			PassParams->DebugInstanceGPUSceneIndexBuffer = DebugInstanceGPUSceneIndexBufferUAV;
 			PassParams->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
-
-#if STATS
-			PassParams->OutputStats = OutputStatsBufferUAV;
-#endif
+			PassParams->OutputStats = STATS ? InstanceStatsBufferUAV : nullptr;
 
 			GraphBuilder.AddPass(
 				RDG_EVENT_NAME("RayTracingBuildInstanceBuffer"),
@@ -444,6 +446,7 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 				[PassParams,
 				this,
 				&Layer,
+				LayerIndex,
 				GPUScene,
 				NumNativeGPUSceneInstances = Layer.InitializationData.NumNativeGPUSceneInstances,
 				NumNativeCPUInstances = Layer.InitializationData.NumNativeCPUInstances,
@@ -471,63 +474,10 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 						NumCPUInstanceDescriptors,
 						&CullingParameters,
 						PassParams->OutputStats ? PassParams->OutputStats->GetRHI() : nullptr,
+						LayerIndex,
 						PassParams->DebugInstanceGPUSceneIndexBuffer ? PassParams->DebugInstanceGPUSceneIndexBuffer->GetRHI() : nullptr);
 				});
 		}
-
-#if STATS
-		// Update stats
-		// Currently only supported for Base Layer
-		if(LayerIndex == uint8(ERayTracingSceneLayer::Base))
-		{
-			//  if necessary create readback buffers
-			if (StatsReadbackBuffers.IsEmpty())
-			{
-				StatsReadbackBuffers.SetNum(MaxReadbackBuffers);
-
-				for (uint32 Index = 0; Index < MaxReadbackBuffers; ++Index)
-				{
-					StatsReadbackBuffers[Index] = new FRHIGPUBufferReadback(TEXT("FRayTracingScene::StatsReadbackBuffer"));
-				}
-			}
-
-			// copy stats to readback buffer
-			{
-				AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("FRayTracingScene::StatsReadback"), OutputStatsBuffer,
-					[ReadbackBuffer = StatsReadbackBuffers[StatsReadbackBuffersWriteIndex], OutputStatsBuffer](FRDGAsyncTask, FRHICommandList& RHICmdList)
-					{
-						ReadbackBuffer->EnqueueCopy(RHICmdList, OutputStatsBuffer->GetRHI(), 0u);
-					});
-
-				StatsReadbackBuffersWriteIndex = (StatsReadbackBuffersWriteIndex + 1u) % MaxReadbackBuffers;
-				StatsReadbackBuffersNumPending = FMath::Min(StatsReadbackBuffersNumPending + 1u, MaxReadbackBuffers);
-			}
-
-			// process ready results
-			while (StatsReadbackBuffersNumPending > 0)
-			{
-				uint32 Index = (StatsReadbackBuffersWriteIndex + MaxReadbackBuffers - StatsReadbackBuffersNumPending) % MaxReadbackBuffers;
-				FRHIGPUBufferReadback* ReadbackBuffer = StatsReadbackBuffers[Index];
-				if (ReadbackBuffer->IsReady())
-				{
-					StatsReadbackBuffersNumPending--;
-
-					auto ReadbackBufferPtr = (const uint32*)ReadbackBuffer->Lock(sizeof(uint32));
-
-					NumActiveInstances = ReadbackBufferPtr[0];
-
-					ReadbackBuffer->Unlock();
-				}
-				else
-				{
-					break;
-				}
-			}
-
-			SET_DWORD_STAT(STAT_RayTracingTotalInstances, NumNativeInstances);
-			SET_DWORD_STAT(STAT_RayTracingActiveInstances, FMath::Min(NumActiveInstances, NumNativeInstances));
-		}
-#endif
 	}
 
 #if DO_CHECK
@@ -802,6 +752,78 @@ void FRayTracingScene::FinishTracingFeedback(FRDGBuilder& GraphBuilder, ERDGPass
 	}
 }
 
+void FRayTracingScene::FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags)
+{
+	//  if necessary create readback buffers
+	if (StatsReadbackBuffers.IsEmpty())
+	{
+		StatsReadbackBuffers.SetNum(MaxReadbackBuffers);
+
+		for (uint32 Index = 0; Index < MaxReadbackBuffers; ++Index)
+		{
+			StatsReadbackBuffers[Index] = new FRHIGPUBufferReadback(TEXT("FRayTracingScene::StatsReadbackBuffer"));
+		}
+	}
+
+	// copy stats to readback buffer
+	if (InstanceStatsBuffer != nullptr)
+	{
+		AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("FRayTracingScene::StatsReadback"), InstanceStatsBuffer,
+			[ReadbackBuffer = StatsReadbackBuffers[StatsReadbackBuffersWriteIndex], InstanceStatsBuffer = InstanceStatsBuffer](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			{
+				ReadbackBuffer->EnqueueCopy(RHICmdList, InstanceStatsBuffer->GetRHI(), 0u);
+			});
+
+		StatsReadbackBuffersWriteIndex = (StatsReadbackBuffersWriteIndex + 1u) % MaxReadbackBuffers;
+		StatsReadbackBuffersNumPending = FMath::Min(StatsReadbackBuffersNumPending + 1u, MaxReadbackBuffers);
+	}
+
+	uint32 TotalNumNativeInstances = 0;
+	uint32 TotalNumActiveInstances = 0;
+
+	const uint8 NumLayers = uint8(ERayTracingSceneLayer::NUM);
+
+	// process ready results
+	while (StatsReadbackBuffersNumPending > 0)
+	{
+		uint32 Index = (StatsReadbackBuffersWriteIndex + MaxReadbackBuffers - StatsReadbackBuffersNumPending) % MaxReadbackBuffers;
+		FRHIGPUBufferReadback* ReadbackBuffer = StatsReadbackBuffers[Index];
+		if (ReadbackBuffer->IsReady())
+		{
+			StatsReadbackBuffersNumPending--;
+
+			auto ReadbackBufferPtr = (const FInstanceBufferStats*)ReadbackBuffer->Lock(sizeof(FInstanceBufferStats) * NumLayers);
+
+			for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
+			{
+				FLayer& Layer = Layers[LayerIndex];
+
+				const uint32 LayerNumNativeInstances = GetNumNativeInstances(ERayTracingSceneLayer(LayerIndex));
+
+				Layer.NumActiveInstances = FMath::Min(ReadbackBufferPtr[LayerIndex], LayerNumNativeInstances);
+
+				TotalNumNativeInstances += LayerNumNativeInstances;
+				TotalNumActiveInstances += Layer.NumActiveInstances;
+			}
+
+			ReadbackBuffer->Unlock();
+		}
+		else
+		{
+			break;
+		}
+	}
+
+	SET_DWORD_STAT(STAT_RayTracingTotalInstances, TotalNumNativeInstances);
+	SET_DWORD_STAT(STAT_RayTracingActiveInstances, TotalNumActiveInstances);
+}
+
+void FRayTracingScene::PostRender(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags)
+{
+	FinishTracingFeedback(GraphBuilder, ComputePassFlags);
+	FinishStats(GraphBuilder, ComputePassFlags);
+}
+
 bool FRayTracingScene::IsCreated() const
 {
 	return bUsedThisFrame;
@@ -958,6 +980,8 @@ void FRayTracingScene::Reset(bool bInInstanceDebugDataEnabled)
 		Layer.GeometryHandles.Reset();		
 	}
 
+	InstanceStatsBuffer = nullptr;
+
 	CallableCommands.Reset();
 	UniformBuffers.Reset();
 	GeometriesToBuild.Reset();
@@ -990,14 +1014,7 @@ void FRayTracingScene::EndFrame()
 		GeometriesToBuild.Empty();
 
 		ReleaseFeedbackReadbackBuffers();
-#if STATS
 		ReleaseReadbackBuffers();
-
-		StatsReadbackBuffersWriteIndex = 0;
-		StatsReadbackBuffersNumPending = 0;
-
-		NumActiveInstances = 0;
-#endif
 	}
 
 	bUsedThisFrame = false;
@@ -1006,14 +1023,15 @@ void FRayTracingScene::EndFrame()
 
 void FRayTracingScene::ReleaseReadbackBuffers()
 {
-#if STATS
 	for (auto& ReadbackBuffer : StatsReadbackBuffers)
 	{
 		delete ReadbackBuffer;
 	}
 
 	StatsReadbackBuffers.Empty();
-#endif
+
+	StatsReadbackBuffersWriteIndex = 0;
+	StatsReadbackBuffersNumPending = 0;
 }
 
 void FRayTracingScene::ReleaseFeedbackReadbackBuffers()

@@ -109,7 +109,7 @@ public:
 
 	void Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags, FRDGBufferRef DynamicGeometryScratchBuffer);
 
-	void FinishTracingFeedback(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute);
+	void PostRender(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute);
 
 	// Resets the instance list and reserves memory for this frame.
 	void Reset(bool bInstanceDebugDataEnabled);
@@ -178,7 +178,12 @@ public:
 
 	// Used for transforming to translated world space in which TLAS was built.
 	FVector PreViewTranslation {};
+
 private:
+
+	void FinishTracingFeedback(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags);
+	void FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags);
+
 	void ReleaseReadbackBuffers();
 	void ReleaseFeedbackReadbackBuffers();
 
@@ -223,6 +228,8 @@ private:
 		TArray<FRayTracingGeometryInstance> Instances;
 
 		TArray<FRayTracingInstanceDebugData> InstancesDebugData;
+
+		uint32 NumActiveInstances = 0;
 	};
 
 	TArray<FLayer> Layers;
@@ -243,17 +250,15 @@ private:
 
 	const uint32 MaxReadbackBuffers = 4;
 
+	FRDGBufferRef InstanceStatsBuffer;
+
 	TArray<FFeedbackReadbackData> FeedbackReadback;
 	uint32 FeedbackReadbackWriteIndex = 0;
 	uint32 FeedbackReadbackNumPending = 0;
 
-#if STATS
 	TArray<FRHIGPUBufferReadback*> StatsReadbackBuffers;
 	uint32 StatsReadbackBuffersWriteIndex = 0;
 	uint32 StatsReadbackBuffersNumPending = 0;
-
-	uint32 NumActiveInstances = 0;
-#endif
 };
 
 #endif // RHI_RAYTRACING

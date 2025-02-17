@@ -297,6 +297,7 @@ bool RunRayTracingTestbed_RenderThread(const FString& Parameters)
 		RayTracingSceneInitializationData.NumCPUInstanceDescriptors,
 		nullptr,
 		nullptr,
+		0,
 		nullptr);
 
 	RHICmdList.BindAccelerationStructureMemory(RayTracingSceneRHI, SceneBuffer, 0);

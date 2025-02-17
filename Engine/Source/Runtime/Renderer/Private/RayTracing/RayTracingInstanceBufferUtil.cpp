@@ -480,6 +480,7 @@ struct FRayTracingBuildInstanceBufferCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, CullingMode)
 
 		SHADER_PARAMETER_UAV(RWStructuredBuffer<uint>, RWOutputStats)
+		SHADER_PARAMETER(uint32, OutputStatsOffset)
 
 		// Debug parameters
 		SHADER_PARAMETER_UAV(RWStructuredBuffer<uint>, RWDebugInstanceGPUSceneIndices)
@@ -538,6 +539,7 @@ void BuildRayTracingInstanceBuffer(
 	FRHIShaderResourceView* InstanceTransformSRV,
 	const FRayTracingCullingParameters* CullingParameters,
 	FRHIUnorderedAccessView* OutputStatsUAV,
+	uint32 OutputStatsOffset,
 	FRHIUnorderedAccessView* DebugInstanceGPUSceneIndexUAV)
 {
 	FRayTracingBuildInstanceBufferCS::FParameters PassParams;
@@ -570,6 +572,7 @@ void BuildRayTracingInstanceBuffer(
 	}
 
 	PassParams.RWOutputStats = OutputStatsUAV;
+	PassParams.OutputStatsOffset = OutputStatsOffset;
 
 	PassParams.RWDebugInstanceGPUSceneIndices = DebugInstanceGPUSceneIndexUAV;
 
@@ -613,6 +616,7 @@ void BuildRayTracingInstanceBuffer(
 	uint32 NumCPUInstanceDescriptors,
 	const FRayTracingCullingParameters* CullingParameters,
 	FRHIUnorderedAccessView* OutputStatsUAV,
+	uint32 OutputStatsOffset,
 	FRHIUnorderedAccessView* DebugInstanceGPUSceneIndexUAV)
 {
 	if (NumNativeGPUSceneInstances > 0)
@@ -633,6 +637,7 @@ void BuildRayTracingInstanceBuffer(
 			nullptr,
 			CullingParameters,
 			OutputStatsUAV,
+			OutputStatsOffset,
 			DebugInstanceGPUSceneIndexUAV);
 	}
 
@@ -654,6 +659,7 @@ void BuildRayTracingInstanceBuffer(
 			CPUInstanceTransformSRV,
 			nullptr,
 			OutputStatsUAV,
+			OutputStatsOffset,
 			nullptr);
 	}
 }

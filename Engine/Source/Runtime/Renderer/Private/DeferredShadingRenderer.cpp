@@ -3517,7 +3517,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		FinishGatheringLumenSurfaceCacheFeedback(GraphBuilder, Views[0], LumenFrameTemporaries);
 
 #if RHI_RAYTRACING
-		RayTracingScene.FinishTracingFeedback(GraphBuilder);
+		RayTracingScene.PostRender(GraphBuilder);
 #endif
 
 		if (ViewFamily.bResolveScene && ViewFamilyTexture)

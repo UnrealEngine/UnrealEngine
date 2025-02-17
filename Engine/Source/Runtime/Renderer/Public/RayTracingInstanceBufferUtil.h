@@ -142,6 +142,7 @@ RENDERER_API void BuildRayTracingInstanceBuffer(
 	uint32 NumCPUInstanceDescriptors,
 	const FRayTracingCullingParameters* CullingParameters,
 	FRHIUnorderedAccessView* OutputStatsUAV,
+	uint32 OutputStatsOffset,
 	FRHIUnorderedAccessView* DebugInstanceGPUSceneIndexUAV);
 
 UE_DEPRECATED(5.6, "Need to provide InstanceGroupUploadSRV.")
@@ -176,6 +177,7 @@ inline void BuildRayTracingInstanceBuffer(
 		0,
 		CullingParameters,
 		OutputStatsUAV,
+		0,
 		DebugInstanceGPUSceneIndexUAV);
 }
 

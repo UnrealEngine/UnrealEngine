@@ -50,6 +50,7 @@ RWStructuredBuffer<uint> RWDebugInstanceGPUSceneIndices;
 
 #if OUTPUT_STATS
 RWStructuredBuffer<uint> RWOutputStats;
+uint OutputStatsOffset;
 #endif
 
 #if GPU_CULLING
@@ -212,9 +213,9 @@ void ProcessInstance(FRayTracingInstanceDescriptor InputDesc)
 	if (!bCulled)
 	{
 #if USE_WAVE_OPS
-		WaveInterlockedAddScalar(RWOutputStats[0], 1);
+		WaveInterlockedAddScalar(RWOutputStats[OutputStatsOffset + 0], 1);
 #else
-		InterlockedAdd(RWOutputStats[0], 1);
+		InterlockedAdd(RWOutputStats[OutputStatsOffset + 0], 1);
 #endif
 	}
 #endif
