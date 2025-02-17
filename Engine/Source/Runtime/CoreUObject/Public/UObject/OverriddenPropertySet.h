@@ -179,7 +179,7 @@ inline TOptional<EOverriddenPropertyOperation> GetOverriddenOperationFromString(
 	int64 EnumValue = StaticEnum<EOverriddenPropertyOperation>()->GetValueByNameString(StaticEnum<EOverriddenPropertyOperation>()->GetName() + FString(TEXT("::")) + OverriddenOperationString);
 	if (EnumValue == INDEX_NONE)
 	{
-		TOptional<EOverriddenPropertyOperation>();
+		return TOptional<EOverriddenPropertyOperation>();
 	}
 
 	return TOptional((EOverriddenPropertyOperation)EnumValue);
