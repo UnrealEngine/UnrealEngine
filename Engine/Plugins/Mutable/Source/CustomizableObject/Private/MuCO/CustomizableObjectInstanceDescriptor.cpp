@@ -1351,10 +1351,11 @@ void FCustomizableObjectInstanceDescriptor::SetIntParameterSelectedOption(const 
 	}
 	else
 	{
+		// Contingency in case the RangeIndex can not be used as an index of the "ParameterRangeValueNames" array
 		if (!IntParameters[ParameterIndexInInstance].ParameterRangeValueNames.IsValidIndex(RangeIndex))
 		{
 			const int32 InsertionIndex = IntParameters[ParameterIndexInInstance].ParameterRangeValueNames.Num();
-			const int32 NumInsertedElements = RangeIndex + 1 - IntParameters[ParameterIndexInInstance].ParameterRangeValueNames.Num();
+			const int32 NumInsertedElements = RangeIndex + 1 - InsertionIndex;
 			IntParameters[ParameterIndexInInstance].ParameterRangeValueNames.InsertDefaulted(InsertionIndex, NumInsertedElements);
 		}
 
@@ -2676,7 +2677,7 @@ void FCustomizableObjectInstanceDescriptor::RemoveLayerAt(const FName& Projector
 	RemoveValueFromIntRange(ParamName + IMAGE_PARAMETER_POSTFIX, RangeIndex);
 
 	// Opacity Range.
-	RemoveValueFromFloatRange(ParamName + OPACITY_PARAMETER_POSTFIX);
+	RemoveValueFromFloatRange(ParamName + OPACITY_PARAMETER_POSTFIX, RangeIndex);
 }
 
 

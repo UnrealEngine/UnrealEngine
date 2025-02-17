@@ -2267,7 +2267,7 @@ FReply FCustomizableInstanceDetails::OnProjectorLayerAdded(FString ParamName)
 	FScopedTransaction LocalTransaction(LOCTEXT("AddProjectorLayer", "Add Projector Layer"));
 	CustomInstance->Modify();
 
-	const int32 NumLayers = CustomInstance->MultilayerProjectorNumLayers(*ParamName) + 1;
+	const int32 NumLayers = CustomInstance->MultilayerProjectorNumLayers(*ParamName);
 	CustomInstance->MultilayerProjectorCreateLayer(*ParamName, NumLayers);
 
 	UpdateInstance();
