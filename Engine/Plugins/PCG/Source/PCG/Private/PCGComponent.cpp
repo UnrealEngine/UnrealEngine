@@ -2011,12 +2011,8 @@ void UPCGComponent::OnRegister()
 	{
 		if (UWorld* World = GetWorld())
 		{
-			// We won't be able to spawn any actors if we are currently running a construction script.
-			if (!World->bIsRunningConstructionScript)
-			{
-				ensure(!bGenerated || LastGeneratedBounds.IsValid);
-				GetSubsystem()->RegisterOrUpdatePCGComponent(this, bGenerated);
-			}
+			ensure(!bGenerated || LastGeneratedBounds.IsValid);
+			GetSubsystem()->RegisterOrUpdatePCGComponent(this, bGenerated);
 		}
 	}
 #endif //WITH_EDITOR

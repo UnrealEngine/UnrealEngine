@@ -19,6 +19,7 @@
 #include "StaticMeshCompiler.h"
 #include "TextureCompiler.h"
 #include "Algo/AnyOf.h"
+#include "Algo/ForEach.h"
 #include "Engine/DataTable.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
@@ -99,11 +100,6 @@ namespace PCGActorAndComponentMapping
 		false,
 		TEXT("Disable the optimization that keep track of components depending on others, as a safety measure."));
 #endif // WITH_EDITOR
-
-	static TAutoConsoleVariable<bool> CVarDisableDelayedUnregister(
-		TEXT("pcg.DisableDelayedUnregister"),
-		true,
-		TEXT("If delayed unregister for all is introducing bad behavior, disables it, allowing people to continue working while we investigate."));
 
 #if WITH_EDITOR
 	bool ShouldIgnoreActor(AActor* InActor)
@@ -199,16 +195,17 @@ void FPCGActorAndComponentMapping::Tick()
 {
 #if WITH_EDITOR
 
-	TSet<UPCGComponent*> ComponentToUnregister;
+	// Process delayed Registrations
+	TSet<UPCGComponent*> ComponentsToUnregister;
+	TSet<UPCGComponent*> ComponentsToRegister;
 	{
-		FScopeLock Lock(&DelayedComponentToUnregisterLock);
-		ComponentToUnregister = MoveTemp(DelayedComponentToUnregister);
+		FScopeLock Lock(&DelayedComponentsRegistrationLock);
+		ComponentsToUnregister = MoveTemp(DelayedComponentsToUnregister);
+		ComponentsToRegister = MoveTemp(DelayedComponentsToRegister);
 	}
 
-	for (UPCGComponent* Component : ComponentToUnregister)
-	{
-		UnregisterPCGComponent(Component, /*bForce=*/true);
-	}
+	Algo::ForEach(ComponentsToRegister, [this](UPCGComponent* Component) { RegisterOrUpdatePCGComponent(Component, Component->bGenerated, /*bForce=*/true); });
+	Algo::ForEach(ComponentsToUnregister, [this](UPCGComponent* Component) { UnregisterPCGComponent(Component, /*bForce=*/true); });
 
 	ProcessDelayedEvents();
 
@@ -304,6 +301,11 @@ TArray<FPCGTaskId> FPCGActorAndComponentMapping::DispatchToLocalComponents(UPCGC
 
 bool FPCGActorAndComponentMapping::RegisterOrUpdatePCGComponent(UPCGComponent* InComponent, bool bDoActorMapping)
 {
+	return RegisterOrUpdatePCGComponent(InComponent, bDoActorMapping, /*bForce=*/false);
+}
+
+bool FPCGActorAndComponentMapping::RegisterOrUpdatePCGComponent(UPCGComponent* InComponent, bool bDoActorMapping, bool bForce)
+{
 	check(InComponent);
 
 	// Discard BP templates, local components and invalid component
@@ -318,6 +320,24 @@ bool FPCGActorAndComponentMapping::RegisterOrUpdatePCGComponent(UPCGComponent* I
 		UE_LOG(LogPCG, Error, TEXT("[RegisterOrUpdatePCGComponent] Component has invalid bounds, not registered nor updated."));
 		return false;
 	}
+
+#if WITH_EDITOR
+	{
+		FScopeLock Lock(&DelayedComponentsRegistrationLock);
+
+		DelayedComponentsToUnregister.Remove(InComponent);
+		DelayedComponentsToRegister.Remove(InComponent);
+
+		// When we are running Construction Script there are 2 possibilities
+		// 1. This component is replacing an existing PCG Component and we don't want to register, we want to replace in the RemapPCGComponent call (remap will remove this component from the Delayed list)
+		// 2. This comopnent is new and so it will be registered after the potential replacement call on the next frame in FPCGActorAndComponentMapping::Tick
+		if (!bForce && GetWorld()->bIsRunningConstructionScript && InComponent->IsCreatedByConstructionScript())
+		{
+			DelayedComponentsToRegister.Add(InComponent);
+			return true;
+		}
+	}
+#endif // WITH_EDITOR
 
 	const bool bWasAlreadyRegistered = IsComponentRegistered(InComponent);
 
@@ -346,12 +366,6 @@ bool FPCGActorAndComponentMapping::RegisterOrUpdatePCGComponent(UPCGComponent* I
 	}
 
 #if WITH_EDITOR
-	// If the component was previously marked as to be unregistered, remove it here.
-	{
-		FScopeLock Lock(&DelayedComponentToUnregisterLock);
-		DelayedComponentToUnregister.Remove(InComponent);
-	}
-
 	// And finally handle the tracking. Only do it when the component is registered for the first time.
 	if (!bWasAlreadyRegistered && bHasChanged)
 	{
@@ -441,8 +455,9 @@ bool FPCGActorAndComponentMapping::RemapPCGComponent(const UPCGComponent* OldCom
 #if WITH_EDITOR
 	// Remove it from the delayed
 	{
-		FScopeLock Lock(&DelayedComponentToUnregisterLock);
-		DelayedComponentToUnregister.Remove(OldComponent);
+		FScopeLock Lock(&DelayedComponentsRegistrationLock);
+		DelayedComponentsToUnregister.Remove(OldComponent);
+		DelayedComponentsToRegister.Remove(NewComponent);
 	}
 #endif
 
@@ -488,23 +503,23 @@ void FPCGActorAndComponentMapping::UnregisterPCGComponent(UPCGComponent* InCompo
 	}
 
 #if WITH_EDITOR
+	{
+		FScopeLock Lock(&DelayedComponentsRegistrationLock);
+		DelayedComponentsToRegister.Remove(InComponent);
+		DelayedComponentsToUnregister.Remove(InComponent);
+	}
+
 	if ((PartitionedOctree.Contains(InComponent) || NonPartitionedOctree.Contains(InComponent)))
 	{
-		bool bShouldBeDelayed = true;
-		if (PCGActorAndComponentMapping::CVarDisableDelayedUnregister.GetValueOnAnyThread())
+		// We also need to check that our current PCG Component is not deleted while being reconstructed by a construction script.
+		// If so, it will be "re-created" at some point with the same properties.
+		// In this particular case, we don't remove the PCG component from the octree and we won't delete the mapping, but mark it to be removed
+		// at next Subsystem tick. If we call "RemapPCGComponent" before, we will re-connect everything correctly.
+		// Ignore this if we force (aka when we actually unregister the delayed one)		
+		if (!bForce && InComponent->IsCreatedByConstructionScript())
 		{
-			// We also need to check that our current PCG Component is not deleted while being reconstructed by a construction script.
-			// If so, it will be "re-created" at some point with the same properties.
-			// In this particular case, we don't remove the PCG component from the octree and we won't delete the mapping, but mark it to be removed
-			// at next Subsystem tick. If we call "RemapPCGComponent" before, we will re-connect everything correctly.
-			// Ignore this if we force (aka when we actually unregister the delayed one)
-			bShouldBeDelayed = InComponent->IsCreatedByConstructionScript();
-		}
-
-		if (!bForce && bShouldBeDelayed)
-		{
-			FScopeLock Lock(&DelayedComponentToUnregisterLock);
-			DelayedComponentToUnregister.Add(InComponent);
+			FScopeLock Lock(&DelayedComponentsRegistrationLock);
+			DelayedComponentsToUnregister.Add(InComponent);
 			return;
 		}
 
@@ -514,14 +529,6 @@ void FPCGActorAndComponentMapping::UnregisterPCGComponent(UPCGComponent* InCompo
 
 	UnregisterPartitionedPCGComponent(InComponent);
 	UnregisterNonPartitionedPCGComponent(InComponent);
-
-#if WITH_EDITOR
-	FScopeLock Lock(&DelayedComponentToUnregisterLock);
-	if (DelayedComponentToUnregister.Contains(InComponent))
-	{
-		DelayedComponentToUnregister.Remove(InComponent);
-	}
-#endif
 }
 
 void FPCGActorAndComponentMapping::UnregisterPartitionedPCGComponent(UPCGComponent* InComponent)

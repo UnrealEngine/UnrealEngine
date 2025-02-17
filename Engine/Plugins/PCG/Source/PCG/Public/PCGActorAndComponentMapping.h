@@ -117,6 +117,7 @@ private:
 	void ProcessDelayedEvents();
 	bool ShouldDelayActor(AActor* InActor) const;
 #endif
+	bool RegisterOrUpdatePCGComponent(UPCGComponent* InComponent, bool bDoActorMapping, bool bForce);
 
 	// This class is only meant to be used as part of the PCG Subsytem and owned by it.
 	// So we put constructors private.
@@ -238,9 +239,10 @@ private:
 	FPCGComponentOctreeAndMap NonPartitionedOctree;
 
 #if WITH_EDITOR
-	/** Components to be unregister at the next frame. cf. UnregisterComponent for a better understanding on why it is needed. */
-	TSet<UPCGComponent*> DelayedComponentToUnregister;
-	mutable FCriticalSection DelayedComponentToUnregisterLock;
+	/** Components to be registered/unregistered on the next frame. see RegisterOrUpdatePCGComponent/UnregisterPCGComponent for a better understanding on why it is needed. */
+	mutable FCriticalSection DelayedComponentsRegistrationLock;
+	TSet<UPCGComponent*> DelayedComponentsToUnregister;
+	TSet<UPCGComponent*> DelayedComponentsToRegister;
 	
 	// Tracking actors
 	/** Keep a mapping between tracked keys and the components that track them, and the tracking needs to be culled.*/
