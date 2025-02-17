@@ -566,8 +566,14 @@ void SGraphNodeMaterialBase::SetDefaultTitleAreaWidget(TSharedRef<SOverlay> Defa
 				.OnClicked(this, &SGraphNodeMaterialBase::OnTogglePreviewClicked)
 				.Cursor(EMouseCursor::Default)
 				[
-					SNew(SImage)
-					.Image(FAppStyle::GetBrush(TEXT("Icons.Preview")))
+					SNew(SHorizontalBox)
+					+SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.HAlign(HAlign_Center)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush(TEXT("Icons.Preview")))
+					]
 				]
 			]
 			+ SHorizontalBox::Slot()
