@@ -387,7 +387,6 @@ FSubstrateData SubstrateConvertLegacyMaterialDynamic(
 		LegacySlab.Emissive = Emissive;
 		LegacySlab.SSSType = SSS_TYPE_TWO_SIDED_WRAP;
 		LegacySlab.Thickness = Thickness;
-		LegacySlab.bIsThinSurface = true;
 
 		FinalWeight = 1.0f;
 #if SUBSTRATE_LEGACYCONVERT_OUTPUT_OPACITY

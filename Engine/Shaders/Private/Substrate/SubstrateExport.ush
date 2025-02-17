@@ -335,6 +335,10 @@ void PackSubstrateOut(
 				const uint SingleIsSSSProfile		= 0x80;
 				// No need to add anisotropy since it is not supported by the simple mode.
 
+				// If a surface has IsThin bit, opt-out legacy format.
+				// Legacy mode doesn't need support for IsThin, and their storage format does not have space for storing IsThin bit. 
+				const bool bIsThinSurface = BSDF_GETISTHIN(BSDF);
+
 				uint OptimisedModeMask = 0;
 				if (BSDF_GETHASHAZINESS(BSDF))
 				{
@@ -375,17 +379,17 @@ void PackSubstrateOut(
 				{
 					OptimisedLegacyMode = SINGLE_OPTLEGACYMODE_CLOTH;
 				}				
-				else if ((OptimisedModeMask & SingleIsTwoSidedWrap) == SingleIsTwoSidedWrap && !BSDF_GETHASFUZZ(BSDF))
+				else if ((OptimisedModeMask & SingleIsTwoSidedWrap) == SingleIsTwoSidedWrap && !BSDF_GETHASFUZZ(BSDF) && !bIsThinSurface)
 				{
 					OptimisedLegacyMode = SINGLE_OPTLEGACYMODE_TWO_SIDED_SSSWRAP;
 					SSSData.Header.Bytes = 0; // Force to skip SSSData writing
 				}
-				else if ((OptimisedModeMask & SingleIsWrap) == SingleIsWrap && !BSDF_GETHASFUZZ(BSDF))
+				else if ((OptimisedModeMask & SingleIsWrap) == SingleIsWrap && !BSDF_GETHASFUZZ(BSDF) && !bIsThinSurface)
 				{
 					OptimisedLegacyMode = SINGLE_OPTLEGACYMODE_SSSWRAP;
 					SSSData.Header.Bytes = 0; // Force to skip SSSData writing
 				}
-				else if ((OptimisedModeMask & SingleIsSSSProfile) == SingleIsSSSProfile && !BSDF_GETHASFUZZ(BSDF))
+				else if ((OptimisedModeMask & SingleIsSSSProfile) == SingleIsSSSProfile && !bIsThinSurface)
 				{
 					OptimisedLegacyMode = SINGLE_OPTLEGACYMODE_SSSPROFILE;
 					SSSData.Header.Bytes = 0; // Force to skip SSSData writing

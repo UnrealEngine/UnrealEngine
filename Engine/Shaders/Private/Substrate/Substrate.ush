@@ -963,7 +963,7 @@ uint PackSSSProfile(float InProfileId, float InRadius, half InThickness)
 	return Out;
 }
 
-void UnpackSSSProfile(uint In, inout float OutProfileId, inout float OutRadius, inout float OutThickness)
+void UnpackSSSProfile(uint In, inout float OutProfileId, inout float OutRadius, inout half OutThickness)
 {
 	OutProfileId = UnpackR8(In);
 	OutRadius = UnpackR8(In >> 8);
@@ -4386,7 +4386,7 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 				SLAB_SSSPHASEANISOTROPY(OutBSDF)= saturate(1.f - Opacity);
 			#endif
 
-				const bool bTwoSided = OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_TWO_SIDED_SSSWRAP;
+				const bool bTwoSidedWrap = OptimisedLegacyMode == SINGLE_OPTLEGACYMODE_TWO_SIDED_SSSWRAP;
 
 				// Force a BSDF state to be a single layer on top.
 				BSDF_SETTYPE(OutBSDF, SUBSTRATE_BSDF_TYPE_SLAB);
@@ -4394,10 +4394,10 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 				BSDF_SETHASF90(OutBSDF, 0);
 				BSDF_SETHASANISOTROPY(OutBSDF, 0);
 				BSDF_SETISTOPLAYER(OutBSDF, 1);
-				BSDF_SETSSSTYPE(OutBSDF, bTwoSided ? SSS_TYPE_TWO_SIDED_WRAP : SSS_TYPE_WRAP);
+				BSDF_SETSSSTYPE(OutBSDF, bTwoSidedWrap ? SSS_TYPE_TWO_SIDED_WRAP : SSS_TYPE_WRAP);
 				BSDF_SETHASMFP(OutBSDF, 1);
 				BSDF_SETHASHAZINESS(OutBSDF, 0);
-				BSDF_SETISTHIN(OutBSDF, (bTwoSided ? 1 : 0));
+				BSDF_SETISTHIN(OutBSDF, 0);
 				BSDF_SETHASFUZZ(OutBSDF, 0);
 				BSDF_SETHASTRANSABOVE(OutBSDF, 0);
 				BSDF_SETHASGLINT(OutBSDF, 0);
