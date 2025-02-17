@@ -531,6 +531,10 @@ void FDeferredShadingSceneRenderer::RenderPrePass(FRDGBuilder& GraphBuilder, TAr
 							Pass->Dispatch(DispatchPassBuilder, &PassParameters->InstanceCullingDrawParams);
 						});
 					}
+					else
+					{
+						InstanceCullingManager.SetDummyCullingParams(GraphBuilder, PassParameters->InstanceCullingDrawParams);
+					}
 
 					RenderPrePassEditorPrimitives(GraphBuilder, View, PassParameters, DrawRenderState, DepthPass.EarlyZPassMode);
 				}
@@ -567,6 +571,10 @@ void FDeferredShadingSceneRenderer::RenderPrePass(FRDGBuilder& GraphBuilder, TAr
 							SetStereoViewport(RHICmdList, View, 1.0f);
 							Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
 						});
+					}
+					else
+					{
+						InstanceCullingManager.SetDummyCullingParams(GraphBuilder, PassParameters->InstanceCullingDrawParams);
 					}
 
 					RenderPrePassEditorPrimitives(GraphBuilder, View, PassParameters, DrawRenderState, DepthPass.EarlyZPassMode);

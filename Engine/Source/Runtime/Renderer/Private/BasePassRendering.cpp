@@ -1648,6 +1648,10 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 						Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
 					});
 				}
+				else
+				{
+					InstanceCullingManager.SetDummyCullingParams(GraphBuilder, PassParameters->InstanceCullingDrawParams);
+				}
 
 				const bool bShouldRenderViewForNanite = bNaniteEnabled && (!bDrawSceneViewsInOneNanitePass || ViewIndex == 0); // when bDrawSceneViewsInOneNanitePass, the first view should cover all the other atlased ones
 				if (bShouldRenderViewForNanite)
