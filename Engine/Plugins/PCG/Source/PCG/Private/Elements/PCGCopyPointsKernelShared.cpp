@@ -44,7 +44,8 @@ bool PCGCopyPointsKernel::IsKernelValid(const UPCGComputeKernel* InKernel, const
 					}
 				}
 
-				return true;
+				// Valid for execution if we have some data to process.
+				return !PinDataDesc.DataDescs.IsEmpty();
 			};
 
 			if (!ValidateAttributeExists(PCGCopyPointsConstants::SourcePointsLabel) || !ValidateAttributeExists(PCGCopyPointsConstants::TargetPointsLabel))

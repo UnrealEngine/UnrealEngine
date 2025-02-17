@@ -60,7 +60,7 @@ bool UPCGMetadataPartitionKernel::IsKernelValid(FPCGContext* InContext, bool bQu
 
 	if (Context && Context->DataBinding)
 	{
-		FName AttributeName = Settings->PartitionAttributeSelectors[0].GetAttributeName();
+		const FName AttributeName = Settings->PartitionAttributeSelectors[0].GetAttributeName();
 
 		FPCGDataCollectionDesc InputDesc;
 		ensure(Context->DataBinding->GetKernelPinDataDesc_GameThread(this, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true, InputDesc));
@@ -71,14 +71,21 @@ bool UPCGMetadataPartitionKernel::IsKernelValid(FPCGContext* InContext, bool bQu
 
 		if (!bAttributePresent)
 		{
-			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, LOCTEXT("PartitionAttributeMissing", "Partition attribute was not present in GPU data."));
+			if (!InputDesc.DataDescs.IsEmpty())
+			{
+				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, FText::Format(
+					LOCTEXT("PartitionAttributeMissing", "Partition attribute was not present in GPU data."),
+					FText::FromName(AttributeName)));
+			}
+
 			return false;
 		}
 
 		if (bConflictingTypesInData)
 		{
-			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet,
-				FText::Format(LOCTEXT("PartitionAttributeTypeConflict", "Attribute '{0}' encountered with multiple different types in input data."), FText::FromName(AttributeName)));
+			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, FText::Format(
+				LOCTEXT("PartitionAttributeTypeConflict", "Attribute '{0}' encountered with multiple different types in input data."),
+				FText::FromName(AttributeName)));
 			return false;
 		}
 
