@@ -151,15 +151,12 @@ TEST_CASE("Sim Callback", "[physics spatial readiness]")
 		REQUIRE(SimCallback->GetUnreadyRigidParticles_PT().Num() == 1);
 	}
 
-	/*
-	* NOTE: This test will fail until  
-	* 
 	SECTION("Spawn dynamic particle overlapping unready volume, with gravity")
 	{
 		// Make a volume
 		FSpatialReadinessHandle Handle = SimCallback->AddReadinessVolume(UnitBounds, TEXT("Test Volume"));
 		AdvanceAndWait(Solver);
-		REQUIRE(SimCallback->GetParticleDataCache_PT().Num() == 0);
+		REQUIRE(SimCallback->GetUnreadyRigidParticles_PT().Num() == 0);
 
 		// Make a particle which should overlap that volume
 		FSingleParticlePhysicsProxy* BoxProxy = MakeDynamicBox(Scene, UnitBounds, true);
@@ -167,9 +164,8 @@ TEST_CASE("Sim Callback", "[physics spatial readiness]")
 
 		// Advance one more tick to detect the midphase
 		AdvanceAndWait(Solver);
-		REQUIRE(SimCallback->GetParticleDataCache_PT().Num() == 1);
+		REQUIRE(SimCallback->GetUnreadyRigidParticles_PT().Num() == 1);
 	}
-	*/
 
 	SECTION("Dynamic particle with gravity stops falling when it hits an unready volume")
 	{

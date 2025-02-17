@@ -4,12 +4,14 @@
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "Chaos/ChaosEngineInterface.h"
 #include "Chaos/ChaosScene.h"
+#include "Chaos/Collision/SimSweep.h"
 #include "Chaos/MidPhaseModification.h"
 #include "Chaos/ParticleHandle.h"
 #include "SpatialReadinessHandle.h"
 #include "PBDRigidsSolver.h"
 #include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Physics/PhysicsFiltering.h"
+#include "PhysicsSpatialReadinessStats.h"
 
 using namespace Chaos;
 
@@ -30,6 +32,8 @@ FPBDRigidsEvolution* FPhysicsSpatialReadinessSimCallback::GetEvolution()
 
 int32 FPhysicsSpatialReadinessSimCallback::AddUnreadyVolume_GT(const FBox& Bounds, const FString& Description)
 {
+	SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_AddUnreadyVolumeGT)
+
 	// Get a pointer to the input struct - if this is null just cancel. If we create a
 	// particle without the input, then we'll lose track of it.
 	FPhysicsSpatialReadinessSimCallbackInput* SimInputPtr = GetProducerInputData_External();
@@ -103,6 +107,8 @@ int32 FPhysicsSpatialReadinessSimCallback::AddUnreadyVolume_GT(const FBox& Bound
 
 void FPhysicsSpatialReadinessSimCallback::RemoveUnreadyVolume_GT(int32 UnreadyVolumeIndex)
 {
+	SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_RemoveUnreadyVolumeGT)
+
 	if (!ensureMsgf(UnreadyVolumeParticles_GT.IsValidIndex(UnreadyVolumeIndex), TEXT("Trying to remove unready volume whose index is not being tracked")))
 	{
 		return;
@@ -132,6 +138,8 @@ void FPhysicsSpatialReadinessSimCallback::RemoveUnreadyVolume_GT(int32 UnreadyVo
 
 void FPhysicsSpatialReadinessSimCallback::FreezeParticles_PT()
 {
+	SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_FreezeParticlesPT)
+
 	FPBDRigidsEvolution* Evolution = GetEvolution();
 	if (!ensureMsgf(Evolution, TEXT("Attempted to freeze particle, but had no evolution")))
 	{
@@ -159,6 +167,8 @@ void FPhysicsSpatialReadinessSimCallback::FreezeParticles_PT()
 
 void FPhysicsSpatialReadinessSimCallback::UnFreezeParticles_PT()
 {
+	SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_UnFreezeParticlesPT)
+
 	FPBDRigidsEvolution* Evolution = GetEvolution();
 	if (!ensureMsgf(Evolution, TEXT("Attempted to un-freeze particles, but had no evolution")))
 	{
@@ -184,6 +194,8 @@ void FPhysicsSpatialReadinessSimCallback::UnFreezeParticles_PT()
 
 void FPhysicsSpatialReadinessSimCallback::OnPreSimulate_Internal()
 {
+	SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_PreSimulate)
+
 	// Process inputs we may have gotten from the game thread
 	if (const FPhysicsSpatialReadinessSimCallbackInput* Input = GetConsumerInput_Internal())
 	{
@@ -201,8 +213,91 @@ void FPhysicsSpatialReadinessSimCallback::OnPreSimulate_Internal()
 	}
 }
 
+void FPhysicsSpatialReadinessSimCallback::OnParticlesRegistered_Internal(TArray<FSingleParticlePhysicsProxy*>& RegisteredProxies)
+{
+	SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_ParticlesRegistered)
+
+	// Get the evolution, and get the acceleration structure from it
+	FPBDRigidsEvolution* Evolution = GetEvolution();
+	if (Evolution == nullptr)
+	{
+		return;
+	}
+
+	// For each newly added particle, query against unready volumes to see if
+	// it should be frozen.
+	for (FSingleParticlePhysicsProxy* ParticleProxy : RegisteredProxies)
+	{
+		FGeometryParticleHandle* GeometryParticle = ParticleProxy->GetHandle_LowLevel();
+		if (GeometryParticle == nullptr)
+		{
+			continue;
+		}
+
+		FPBDRigidParticleHandle* RigidParticle = GeometryParticle->CastToRigidParticle();
+		if (RigidParticle == nullptr)
+		{
+			continue;
+		}
+
+		// Get the bounds to use for the query
+		const FAABB3 QueryBounds = RigidParticle->WorldSpaceInflatedBounds();
+
+		// Set up particle filters for the query, so that we only get unready volumes
+		// NOTE: If we could speed up this bit here, that'd be great
+		const auto& ParticleFilter = [this](const FGeometryParticleHandle* Particle) -> bool
+		{
+			// If the particle has a single particle physics proxy (and it does,
+			// I can almost guarantee it), then count it as a hit if it's in our
+			// list of unready volume particles.
+			const IPhysicsProxyBase* Proxy = Particle->PhysicsProxy();
+			if (Proxy->GetType() == EPhysicsProxyType::SingleParticleProxy)
+			{
+				return UnreadyVolumeParticles_PT.Contains(
+					static_cast<const Chaos::FSingleParticlePhysicsProxy*>(Proxy));
+			}
+			return false;
+		};
+
+		// We know that unready volumes will all be boxes, so in theory we could
+		// probably filter a bunch of interactions before getting to the particle
+		// filter, however the particle filter is applied first so there's no point
+		// in implementing a shape filter.
+		const auto& ShapeFilter = [](const FPerShapeData* Shape, const FImplicitObject* Implicit)
+		{
+			return true;
+		};
+
+		// Make a lambda for collecting 
+		TArray<Private::FSimOverlapParticleShape> Overlaps;
+		const auto& OverlapCollector = [&Overlaps](const Private::FSimOverlapParticleShape& Overlap)
+		{
+			Overlaps.Add(Overlap);
+		};
+
+		// Get the broadphase and query against it to see if this new rigid particle
+		// generates midphases with any unready volumes.
+		//
+		// NOTE: In theory we could have a first-hit version of this function which
+		// would potentially avoid some unnecessary checking.
+		//
+		// NOTE: The above note is only valid until we actually start registering
+		// freeze locks with unready volumes...
+		Private::SimOverlapBounds(Evolution->GetSpatialAcceleration(), QueryBounds, ParticleFilter, ShapeFilter, OverlapCollector);
+
+		// The overlaps have already been filtered for unready volume interaction,
+		// so if there were _any_ overlaps, all we need to do is freeze the particle
+		if (Overlaps.Num() > 0)
+		{
+			UnreadyRigidParticles_PT.Add(RigidParticle);
+		}
+	}
+}
+
 void FPhysicsSpatialReadinessSimCallback::OnMidPhaseModification_Internal(FMidPhaseModifierAccessor& Accessor)
 {
+	SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_MidPhase)
+
 	// Clear the list of unready particles
 	UnreadyRigidParticles_PT.Reset();
 

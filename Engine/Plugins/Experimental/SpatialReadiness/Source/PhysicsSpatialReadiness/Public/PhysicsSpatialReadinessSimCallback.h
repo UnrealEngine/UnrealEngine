@@ -33,6 +33,7 @@ struct FPhysicsSpatialReadinessSimCallback
 		FPhysicsSpatialReadinessSimCallbackInput,
 		FSimCallbackNoOutput,
 		ESimCallbackOptions::Presimulate |
+		ESimCallbackOptions::ParticleRegister |
 		ESimCallbackOptions::MidPhaseModification |
 		ESimCallbackOptions::PreIntegrate |
 		ESimCallbackOptions::PostIntegrate>
@@ -51,6 +52,7 @@ public:
 	/* begin: TSimCallbackObject */
 protected:
 	virtual void OnPreSimulate_Internal() override;
+	virtual void OnParticlesRegistered_Internal(TArray<FSingleParticlePhysicsProxy*>& RegisteredProxies) override;
 	virtual void OnMidPhaseModification_Internal(FMidPhaseModifierAccessor& Accessor) override;
 	virtual void OnPreIntegrate_Internal() override;
 	virtual void OnPostIntegrate_Internal() override;
