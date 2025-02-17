@@ -26,7 +26,7 @@ using namespace UE::Geometry;
 
 static TAutoConsoleVariable<bool> CVarEnableModelingSelectionVolumeLocking(
 	TEXT("modeling.Selection.EnableVolumeLocking"),
-	true,
+	false,
 	TEXT("Control whether Selection Locking is enabled by default for Volumes"));
 
 
