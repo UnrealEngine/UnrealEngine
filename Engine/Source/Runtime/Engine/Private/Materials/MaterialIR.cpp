@@ -15,6 +15,7 @@ const TCHAR* ValueKindToString(EValueKind Kind)
 	{
 		case VK_Constant: return TEXT("Constant");
 		case VK_ExternalInput: return TEXT("ExternalInput");
+		case VK_ExternalCode: return TEXT("ExternalCode");
 		case VK_TextureObject: return TEXT("TextureObject");
 		case VK_UniformParameter: return TEXT("UniformParameter");
 		case VK_Dimensional: return TEXT("Dimensional");
@@ -34,6 +35,7 @@ uint32 FValue::GetSizeInBytes() const
 	{
 		case VK_Constant: return sizeof(FConstant);
 		case VK_ExternalInput: return sizeof(FExternalInput);
+		case VK_ExternalCode: return sizeof(FExternalCode);
 		case VK_TextureObject: return sizeof(FTextureObject);
 		case VK_UniformParameter: return sizeof(FUniformParameter);
 		case VK_SetMaterialOutput: return sizeof(FSetMaterialOutput);
@@ -130,6 +132,11 @@ TArrayView<FValue*> FValue::GetUses()
 		{
 			auto This = static_cast<FTextureSample*>(this);
 			return { &This->TextureObject, 4 };
+		}
+
+		case VK_ExternalCode:
+		{
+			return {}; // @todo-laura.hermanns - Add input arguments as soon as external code expressions support parameters
 		}
 
 		default: UE_MIR_UNREACHABLE();

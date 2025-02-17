@@ -6,6 +6,7 @@
 #include "Materials/MaterialIRTypes.h"
 #include "Materials/MaterialIRInternal.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialExternalCodeRegistry.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "Engine/Texture.h"
@@ -288,6 +289,17 @@ struct FDebugDumpIRState
 			Out.Appendf(TEXT(" SamplerSourceMode=\"%s\""), *StaticEnum<ESamplerSourceMode>()->GetDisplayNameTextByValue(TextureSample->SamplerSourceMode).ToString());
 			Out.Appendf(TEXT(" MipValueMode=\"%s\""), *StaticEnum<ETextureMipValueMode>()->GetDisplayNameTextByValue(TextureSample->MipValueMode).ToString());
 			Out.Appendf(TEXT(" SamplerType=\"%s\""), *StaticEnum<EMaterialSamplerType>()->GetDisplayNameTextByValue(TextureSample->SamplerType).ToString());
+		}
+		else if (const FExternalCode* ExternalCode = Instr->As<FExternalCode>())
+		{
+			if (const FMaterialExternalCodeDeclaration* ExternalCodeDeclaration = ExternalCode->ExternalCodeDeclaration)
+			{
+				Out.Appendf(TEXT(" \"%s\""), *ExternalCodeDeclaration->Definition);
+			}
+			else
+			{
+				Out.Append(TEXT(" <Missing Definition>"));
+			}
 		}
 	}
 
