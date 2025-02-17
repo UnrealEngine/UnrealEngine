@@ -67,8 +67,19 @@ EMeshLODIdentifier UStaticMeshReadOnlyToolTarget::GetValidEditingLOD(const UStat
 			int32 MaxExistingLOD = StaticMeshIn->GetNumSourceModels() - 1;
 			if ((int32)ValidEditingLOD > MaxExistingLOD)
 			{
-				DisplayCriticalWarningMessage(FString::Printf(TEXT("LOD%d Requested but not available - Falling Back to LOD%d"), (int32)ValidEditingLOD, MaxExistingLOD));
-				ValidEditingLOD = (EMeshLODIdentifier)MaxExistingLOD;
+				DisplayCriticalWarningMessage(FString::Printf(TEXT("LOD%d Requested but not available - Falling Back to LOD%d"), (int32)ValidEditingLOD, 0));
+				ValidEditingLOD = EMeshLODIdentifier::LOD0;
+			}
+		}
+
+		// Ensure the selected Editing LOD is a non-generated LOD
+		if (ValidEditingLOD != EMeshLODIdentifier::HiResSource)
+		{
+			const int32 LODint = static_cast<int32>(ValidEditingLOD);
+			if (!StaticMeshIn->GetSourceModel(LODint).IsSourceModelInitialized())
+			{
+				DisplayCriticalWarningMessage(FString::Printf(TEXT("LOD%d Requested but is a generated LOD - Falling Back to LOD%d"), LODint, 0));
+				ValidEditingLOD = EMeshLODIdentifier::LOD0;
 			}
 		}
 	}
@@ -114,39 +125,11 @@ TArray<EMeshLODIdentifier> UStaticMeshReadOnlyToolTarget::GetAvailableLODs(const
 
 bool UStaticMeshReadOnlyToolTarget::IsValid() const
 {
-	// The StaticMesh.Get() call here will give a nullptr if object is not alive, which 
-	// HasNonGeneratedLOD checks for.
-	return HasNonGeneratedLOD(StaticMesh.Get(), EditingLOD);
-}
-
-bool UStaticMeshReadOnlyToolTarget::IsValid(const UStaticMesh* StaticMeshIn, EMeshLODIdentifier EditingLODIn)
-{
-	if (!StaticMeshIn || !IsValidChecked(StaticMeshIn) || StaticMeshIn->IsUnreachable() || !StaticMeshIn->IsValidLowLevel())
+	if (UStaticMesh* Mesh = StaticMesh.Get())
 	{
-		return false;
+		return ::IsValid(Mesh) && !Mesh->IsUnreachable() && Mesh->IsValidLowLevel();
 	}
-
-	// Early out if the static mesh is still compiling. A significant number of functions checking the state of the static mesh are
-	// blocking on static mesh builds such as `GetNumSourceModels` used below. It is best to avoid long blocking calls in IsValid to
-	// ensure editor interactions are smooth. A tool target can't be properly initialized until the static mesh is finished building anyways.
-	if (StaticMeshIn->IsCompiling())
-	{
-		return false;
-	}
-
-	if (EditingLODIn == EMeshLODIdentifier::HiResSource)
-	{
-		if (StaticMeshIn->IsHiResMeshDescriptionValid() == false)
-		{
-			return false;
-		}
-	}
-	else if ((int32)EditingLODIn >= StaticMeshIn->GetNumSourceModels())
-	{
-		return false;
-	}
-
-	return true;
+	return false;
 }
 
 bool UStaticMeshReadOnlyToolTarget::HasNonGeneratedLOD(const UStaticMesh* StaticMeshIn, EMeshLODIdentifier MeshLOD)
@@ -157,7 +140,7 @@ bool UStaticMeshReadOnlyToolTarget::HasNonGeneratedLOD(const UStaticMesh* Static
 	}
 
 	// Early out if the static mesh is still compiling. A significant number of functions checking the state of the static mesh are
-	// blocking on static mesh builds such as `GetNumSourceModels` used below. It is best to avoid long blocking calls in IsValid to
+	// blocking on static mesh builds such as `GetNumSourceModels` used below. It is best to avoid long blocking calls in CanBuildTarget to
 	// ensure editor interactions are smooth. A tool target can't be properly initialized until the static mesh is finished building anyways.
 	if (StaticMeshIn->IsCompiling())
 	{
@@ -283,7 +266,7 @@ const FMeshDescription* UStaticMeshReadOnlyToolTarget::GetMeshDescription(const 
 		EMeshLODIdentifier UseLOD = EditingLOD;
 		if (GetMeshParams.bHaveRequestLOD)
 		{
-			UseLOD = UStaticMeshReadOnlyToolTarget::GetValidEditingLOD(StaticMesh.Get(), GetMeshParams.RequestLOD);
+			UseLOD = GetValidEditingLOD(StaticMesh.Get(), GetMeshParams.RequestLOD);
 			ensure(UseLOD == GetMeshParams.RequestLOD);		// probably a bug somewhere if this is not true
 		}
 

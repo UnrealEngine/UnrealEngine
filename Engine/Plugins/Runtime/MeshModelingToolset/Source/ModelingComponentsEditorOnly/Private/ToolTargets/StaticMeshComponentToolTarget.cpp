@@ -46,8 +46,7 @@ bool UStaticMeshComponentReadOnlyToolTarget::IsValid() const
 		return false;
 	}
 	UStaticMesh* StaticMesh = StaticMeshComponent->GetStaticMesh();
-	
-	return UStaticMeshReadOnlyToolTarget::HasNonGeneratedLOD(StaticMesh, EditingLOD);
+	return ::IsValid(StaticMesh) && !StaticMesh->IsUnreachable() && StaticMesh->IsValidLowLevel();
 }
 
 
