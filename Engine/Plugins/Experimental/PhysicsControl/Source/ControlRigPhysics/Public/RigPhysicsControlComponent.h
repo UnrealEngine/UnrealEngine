@@ -33,6 +33,7 @@ public:
 	virtual void Save(FArchive& A) override;
 	virtual void Load(FArchive& Ar) override;
 
-	virtual bool CanBeAddedTo(const FRigElementKey& InElementKey, const URigHierarchy* InHierarchy, FString* OutFailureReason) const override;
+	virtual bool CanBeAddedTo(
+		const FRigElementKey& InElementKey, const URigHierarchy* InHierarchy, FString* OutFailureReason) const override;
 };
 

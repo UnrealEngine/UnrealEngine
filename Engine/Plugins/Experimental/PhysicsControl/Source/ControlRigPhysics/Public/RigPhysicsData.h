@@ -312,6 +312,11 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsSolverSettings
 
 	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsSolverSettings& Data);
 
+	// If true, then any physics component below (the element owning this one) will be automatically
+	// added to this solver, if its UseAutomaticSolver flag is set.
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = SolverSettings)
+	bool bAutomaticallyAddPhysicsComponents = true;
+
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings)
 	ERigPhysicsSimulationSpace SimulationSpace = ERigPhysicsSimulationSpace::Component;
 
@@ -612,16 +617,24 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsBodySolverSettings
 
 	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsBodySolverSettings& Data);
 
+	// Note that setting the solver component, if known, has the benefit of avoiding the need to
+	// search for an automatic solver.
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Solver)
 	FRigComponentKey PhysicsSolverComponentKey;
 
-	/// The bone that is used to initialize physics, as well as what to track when the body is set to be kinematic.
-	/// Note that if this is unset, the it will default to the parent of our owner.
+	// If true (and the physics solver is not explicitly set), then this component will be added to
+	// any physics solver that exists above it in the hierarchy, if that solver allows automatically
+	// adding physics components.
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Solver)
+	bool bUseAutomaticSolver = true;
+
+	// The bone that is used to initialize physics, as well as what to track when the body is set to be kinematic.
+	// Note that if this is unset, the it will default to the parent of our owner.
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Solver)
 	FRigElementKey SourceBone;
 
-	/// The bone that is written to following simulation. Note that if this is unset, the it will
-	/// default to the parent of our owner.
+	// The bone that is written to following simulation. Note that if this is unset, the it will
+	// default to the parent of our owner.
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Solver)
 	FRigElementKey TargetBone;
 

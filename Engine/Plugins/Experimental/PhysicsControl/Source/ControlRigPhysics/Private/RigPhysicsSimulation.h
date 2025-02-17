@@ -123,6 +123,11 @@ private:
 
 	void InstantiatePhysicsBodies(const FRigPhysicsSolverComponent* SolverComponent);
 
+	// Returns true if the component is physics, and its solver matches the solver component
+	// (directly, or automatically)
+	bool ShouldComponentBeInSimulation(
+		FRigComponentKey SolverComponentKey, FRigComponentKey ComponentKey) const;
+
 	// Creates an actor with collision. This will by dynamic if Dynamics is valid, or otherwise kinematic
 	ImmediatePhysics::FActorHandle* CreateBody(
 		const FName                 BodyName,

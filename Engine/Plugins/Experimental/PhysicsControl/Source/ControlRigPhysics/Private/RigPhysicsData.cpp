@@ -3,6 +3,7 @@
 #include "RigPhysicsData.h"
 #include "PhysicsControlObjectVersion.h"
 
+//======================================================================================================================
 FArchive& operator <<(FArchive& Ar, FRigPhysicsJoint& Data)
 {
 	Ar << Data.bEnable;
@@ -24,6 +25,7 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsJoint& Data)
 	return Ar;
 }
 
+//======================================================================================================================
 FArchive& operator <<(FArchive& Ar, FRigPhysicsSimulationSpaceSettings& Data)
 {
 	Ar << Data.SpaceMovementAmount;
@@ -44,6 +46,7 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsSimulationSpaceSettings& Data)
 	return Ar;
 }
 
+//======================================================================================================================
 FArchive& operator <<(FArchive& Ar, FRigPhysicsSolverSettings& Data)
 {
 	Ar << Data.SimulationSpace;
@@ -63,9 +66,14 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsSolverSettings& Data)
 	Ar << Data.bSolveJointPositionsLast;
 	Ar << Data.bUseManifolds;
 	Ar << Data.DistanceThresholdForReset;
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigAutomaticallyAddPhysicsComponents)
+	{
+		Ar << Data.bAutomaticallyAddPhysicsComponents;
+	}
 	return Ar;
 }
 
+//======================================================================================================================
 FArchive& operator <<(FArchive& Ar, FRigPhysicsDrive& Data)
 {
 	Ar << Data.bEnable;
@@ -81,14 +89,20 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsDrive& Data)
 	return Ar;
 }
 
+//======================================================================================================================
 FArchive& operator <<(FArchive& Ar, FRigPhysicsBodySolverSettings& Data)
 {
 	Ar << Data.PhysicsSolverComponentKey;
 	Ar << Data.TargetBone;
 	Ar << Data.SourceBone;
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigUseAutomaticSolver)
+	{
+		Ar << Data.bUseAutomaticSolver;
+	}
 	return Ar;
 }
 
+//======================================================================================================================
 FArchive& operator <<(FArchive& Ar, FRigPhysicsCollision& Data)
 {
 	Ar << Data.Boxes;
@@ -97,7 +111,9 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsCollision& Data)
 	return Ar;
 }
 
-void FRigPhysicsBodySolverSettings::OnRigHierarchyKeyChanged(const FRigHierarchyKey& InOldKey, const FRigHierarchyKey& InNewKey)
+//======================================================================================================================
+void FRigPhysicsBodySolverSettings::OnRigHierarchyKeyChanged(
+	const FRigHierarchyKey& InOldKey, const FRigHierarchyKey& InNewKey)
 {
 	if(InOldKey.IsComponent() && InNewKey.IsComponent())
 	{

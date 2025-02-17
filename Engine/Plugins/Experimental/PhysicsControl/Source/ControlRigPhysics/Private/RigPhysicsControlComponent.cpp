@@ -21,7 +21,8 @@ void FRigPhysicsControlComponent::Load(FArchive& Ar)
 }
 
 //======================================================================================================================
-bool FRigPhysicsControlComponent::CanBeAddedTo(const FRigElementKey& InElementKey, const URigHierarchy* InHierarchy, FString* OutFailureReason) const
+bool FRigPhysicsControlComponent::CanBeAddedTo(
+	const FRigElementKey& InElementKey, const URigHierarchy* InHierarchy, FString* OutFailureReason) const
 {
 	if(OutFailureReason)
 	{

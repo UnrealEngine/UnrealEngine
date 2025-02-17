@@ -14,6 +14,10 @@ struct PHYSICSCONTROL_API FPhysicsControlObjectVersion
 
 		ControlRigRemoveCurrentDataFromPhysicsComponent,
 
+		ControlRigUseAutomaticSolver,
+
+		ControlRigAutomaticallyAddPhysicsComponents,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

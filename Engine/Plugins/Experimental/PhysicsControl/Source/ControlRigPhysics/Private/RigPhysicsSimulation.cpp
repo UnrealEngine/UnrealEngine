@@ -49,6 +49,61 @@ FRigPhysicsSimulation::FRigPhysicsSimulation(TObjectPtr<UControlRig> InOwningCon
 }
 
 //======================================================================================================================
+bool FRigPhysicsSimulation::ShouldComponentBeInSimulation(
+	FRigComponentKey SolverComponentKey, FRigComponentKey ComponentKey) const
+{
+	const URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
+
+	const FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
+		Hierarchy->FindComponent(ComponentKey));
+
+	const FRigPhysicsSolverComponent* PhysicsSolverComponent = Cast<FRigPhysicsSolverComponent>(
+		Hierarchy->FindComponent(SolverComponentKey));
+
+	if (!PhysicsComponent || !PhysicsSolverComponent)
+	{
+		return false;
+	}
+
+	if (PhysicsComponent->BodySolverSettings.PhysicsSolverComponentKey == SolverComponentKey)
+	{
+		return true;
+	}
+
+	if (!PhysicsSolverComponent->SolverSettings.bAutomaticallyAddPhysicsComponents)
+	{
+		return false;
+	}
+
+	if (PhysicsComponent->BodySolverSettings.bUseAutomaticSolver)
+	{
+		FRigElementKey ElementKey = PhysicsComponent->GetElementKey();
+		while (ElementKey.IsValid())
+		{
+			for (FRigComponentKey CK : Hierarchy->GetComponentKeys(ElementKey))
+			{
+				if (CK == SolverComponentKey)
+				{
+					return true;
+				}
+			}
+			// Note that getting the parent of an element at the root doesn't return the top-level element
+			ElementKey = Hierarchy->GetFirstParent(ElementKey);
+		}
+
+		for (FRigComponentKey CK : Hierarchy->GetTopLevelComponentKeys())
+		{
+			if (CK == SolverComponentKey)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+
+//======================================================================================================================
 void FRigPhysicsSimulation::InitialiseSimulation(const FRigPhysicsSolverComponent* SolverComponent)
 {
 	DestroyPhysicsSimulation();
@@ -77,15 +132,11 @@ void FRigPhysicsSimulation::InitialiseSimulation(const FRigPhysicsSolverComponen
 
 	for (FRigComponentKey RigComponentKey : AllComponentKeys)
 	{
-		if (const FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
-			Hierarchy->FindComponent(RigComponentKey)))
+		if (ShouldComponentBeInSimulation(SolverComponentKey, RigComponentKey))
 		{
-			if (PhysicsComponent->BodySolverSettings.PhysicsSolverComponentKey == SolverComponentKey)
-			{
-				// Just make the record for now - it will be instantiated later
-				BodyRecords.Add(RigComponentKey);
-				UnsortedBodyComponentKeys.Add(RigComponentKey);
-			}
+			// Just make the record for now - it will be instantiated later
+			BodyRecords.Add(RigComponentKey);
+			UnsortedBodyComponentKeys.Add(RigComponentKey);
 		}
 	}
 

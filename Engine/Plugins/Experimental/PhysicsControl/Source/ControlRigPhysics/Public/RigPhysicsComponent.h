@@ -55,7 +55,8 @@ public:
 	virtual const FSlateIcon& GetIconForUI() const override;
 #endif
 
-	virtual bool CanBeAddedTo(const FRigElementKey& InElementKey, const URigHierarchy* InHierarchy, FString* OutFailureReason) const override;
+	virtual bool CanBeAddedTo(
+		const FRigElementKey& InElementKey, const URigHierarchy* InHierarchy, FString* OutFailureReason) const override;
 
 	virtual void OnAddedToHierarchy(URigHierarchy* InHierarchy, URigHierarchyController* InController) override;
 

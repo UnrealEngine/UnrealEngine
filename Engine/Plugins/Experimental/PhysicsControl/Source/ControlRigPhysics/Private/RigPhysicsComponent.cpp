@@ -52,12 +52,18 @@ void FRigPhysicsComponent::Load(FArchive& Ar)
 #if WITH_EDITOR
 const FSlateIcon& FRigPhysicsComponent::GetIconForUI() const
 {
-	static const FSlateIcon BodyMultipleDefaultIcon = FSlateIcon(FControlRigPhysicsEditorStyle::Get().GetStyleSetName(), "ControlRigPhysics.Component.BodyMultipleDefault");
-	static const FSlateIcon BodyMultipleKinematicIcon = FSlateIcon(FControlRigPhysicsEditorStyle::Get().GetStyleSetName(), "ControlRigPhysics.Component.BodyMultipleKinematic");
-	static const FSlateIcon BodyMultipleSimulatedIcon = FSlateIcon(FControlRigPhysicsEditorStyle::Get().GetStyleSetName(), "ControlRigPhysics.Component.BodyMultipleSimulated");
-	static const FSlateIcon BodySingleDefaultIcon = FSlateIcon(FControlRigPhysicsEditorStyle::Get().GetStyleSetName(), "ControlRigPhysics.Component.BodySingleDefault");
-	static const FSlateIcon BodySingleKinematicIcon = FSlateIcon(FControlRigPhysicsEditorStyle::Get().GetStyleSetName(), "ControlRigPhysics.Component.BodySingleKinematic");
-	static const FSlateIcon BodySingleSimulatedIcon = FSlateIcon(FControlRigPhysicsEditorStyle::Get().GetStyleSetName(), "ControlRigPhysics.Component.BodySingleSimulated");
+	static const FSlateIcon BodyMultipleDefaultIcon = FSlateIcon(
+		FControlRigPhysicsEditorStyle::Get().GetStyleSetName(), "ControlRigPhysics.Component.BodyMultipleDefault");
+	static const FSlateIcon BodyMultipleKinematicIcon = FSlateIcon(
+FControlRigPhysicsEditorStyle::Get().GetStyleSetName(), "ControlRigPhysics.Component.BodyMultipleKinematic");
+	static const FSlateIcon BodyMultipleSimulatedIcon = FSlateIcon(
+		FControlRigPhysicsEditorStyle::Get().GetStyleSetName(), "ControlRigPhysics.Component.BodyMultipleSimulated");
+	static const FSlateIcon BodySingleDefaultIcon = FSlateIcon(
+		FControlRigPhysicsEditorStyle::Get().GetStyleSetName(), "ControlRigPhysics.Component.BodySingleDefault");
+	static const FSlateIcon BodySingleKinematicIcon = FSlateIcon(
+FControlRigPhysicsEditorStyle::Get().GetStyleSetName(), "ControlRigPhysics.Component.BodySingleKinematic");
+	static const FSlateIcon BodySingleSimulatedIcon = FSlateIcon(
+		FControlRigPhysicsEditorStyle::Get().GetStyleSetName(), "ControlRigPhysics.Component.BodySingleSimulated");
 
 	const int32 NumShapes = Collision.NumShapes();;
 	if(NumShapes == 0)
@@ -76,7 +82,8 @@ const FSlateIcon& FRigPhysicsComponent::GetIconForUI() const
 #endif
 
 //======================================================================================================================
-bool FRigPhysicsComponent::CanBeAddedTo(const FRigElementKey& InElementKey, const URigHierarchy* InHierarchy, FString* OutFailureReason) const
+bool FRigPhysicsComponent::CanBeAddedTo(
+	const FRigElementKey& InElementKey, const URigHierarchy* InHierarchy, FString* OutFailureReason) const
 {
 	if(InElementKey.Type != ERigElementType::Bone)
 	{
@@ -101,7 +108,8 @@ void FRigPhysicsComponent::OnAddedToHierarchy(URigHierarchy* InHierarchy, URigHi
 	TArray<const FRigPhysicsSolverComponent*> SolverComponents = InHierarchy->GetComponents<FRigPhysicsSolverComponent>();
 	if(SolverComponents.IsEmpty())
 	{
-		BodySolverSettings.PhysicsSolverComponentKey = InController->AddTopLevelComponent(FRigPhysicsSolverComponent::StaticStruct(), NAME_None);
+		BodySolverSettings.PhysicsSolverComponentKey = InController->AddTopLevelComponent(
+			FRigPhysicsSolverComponent::StaticStruct(), NAME_None);
 	}
 	else
 	{

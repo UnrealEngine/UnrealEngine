@@ -9,6 +9,10 @@
 
 DEFINE_LOG_CATEGORY(LogControlRigPhysics);
 
+TAutoConsoleVariable<bool> CVarControlRigPhysicsAutomaticallySetSolver(
+	TEXT("ControlRig.Physics.AutomaticallySetSolver"), false,
+	TEXT("if this is set to true component and nodes will pick the solver automatically."));
+
 //======================================================================================================================
 void FControlRigPhysicsModule::StartupModule()
 {
@@ -27,4 +31,3 @@ void FControlRigPhysicsModule::ShutdownModule()
 	
 IMPLEMENT_MODULE(FControlRigPhysicsModule, ControlRigPhysics)
 
-TAutoConsoleVariable<bool> CVarControlRigPhysicsAutomaticallySetSolver(TEXT("ControlRig.Physics.AutomaticallySetSolver"), false, TEXT("if this is set to true component and nodes will pick the solver automatically."));
