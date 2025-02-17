@@ -411,7 +411,7 @@ extern "C"
 		info->allowWaitOnMem = allowWaitOnMem;
 		info->allowKillOnMem = allowKillOnMem;
 		info->storeObjFilesCompressed = storeObjFilesCompressed;
-		//info->remoteTraceEnabled = true;
+		info->remoteTraceEnabled = true;
 		info->remoteLogEnabled = true;
 		return info;
 	}
@@ -681,6 +681,11 @@ extern "C"
 	void Scheduler_GetStats(uba::Scheduler* scheduler, uba::u32& outQueued, uba::u32& outActiveLocal, uba::u32& outActiveRemote, uba::u32& outFinished)
 	{
 		scheduler->GetStats(outQueued, outActiveLocal, outActiveRemote, outFinished);
+	}
+
+	bool Scheduler_IsEmpty(uba::Scheduler* scheduler)
+	{
+		return scheduler->IsEmpty();
 	}
 
 	uba::CacheClient* CacheClient_Create(uba::SessionServer* session, bool reportMissReason, const uba::tchar* crypto, const uba::tchar* hint)

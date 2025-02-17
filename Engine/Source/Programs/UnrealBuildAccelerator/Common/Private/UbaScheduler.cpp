@@ -212,6 +212,12 @@ namespace uba
 		outQueued = m_queuedProcesses;
 	}
 
+	bool Scheduler::IsEmpty()
+	{
+		SCOPED_READ_LOCK(m_processEntriesLock, lock);
+		return m_processEntries.size() == m_finishedProcesses;
+	}
+
 	void Scheduler::SetProcessFinishedCallback(const Function<void(const ProcessHandle&)>& processFinished)
 	{
 		m_processFinished = processFinished;
@@ -617,9 +623,9 @@ namespace uba
 
 	void Scheduler::FinishProcess(const ProcessHandle& handle)
 	{
-		++m_finishedProcesses;
 		if (m_processFinished)
 			m_processFinished(handle);
+		++m_finishedProcesses;
 		m_session.UpdateProgress(m_queuedProcesses + m_activeLocalProcesses + m_activeRemoteProcesses + m_finishedProcesses, m_finishedProcesses, 0);
 	}
 
