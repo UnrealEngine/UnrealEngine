@@ -117,6 +117,7 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 {
 	Super::Link(Ar, bRelinkExistingProperties);
 
+// TODO: Move this to compiled package registry.  See https://jira.it.epicgames.com/browse/SOL-7734.
 #if WITH_SERVER_CODE
 	UPackage* Package = GetPackage();
 	EVersePackageType PackageType;
