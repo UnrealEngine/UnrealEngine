@@ -103,9 +103,9 @@ struct UESwiftApp: App {
 	// VisionOS 1.x only supports full immersion style in Metal rendering apps.
 	@State private var style: ImmersionStyle = .full
 #else
-	// VisonOS 2+ also supported mixed immersion.
-	@State private var style: ImmersionStyle = .full
-	//@State private var style: ImmersionStyle = .mixed
+	// VisonOS 2+ also supports mixed immersion, which we enable by default.
+	//@State private var style: ImmersionStyle = .full
+	@State private var style: ImmersionStyle = .mixed
 #endif
 	
 	@UIApplicationDelegateAdaptor(IOSAppDelegate.self) var delegate
