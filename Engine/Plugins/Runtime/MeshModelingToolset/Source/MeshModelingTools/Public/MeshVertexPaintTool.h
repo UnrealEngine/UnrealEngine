@@ -258,7 +258,7 @@ public:
 
 	/** Specify which Materials should be used to render the Mesh */
 	UPROPERTY(EditAnywhere, Category = Visualization)
-	EMeshVertexPaintMaterialMode MaterialMode = EMeshVertexPaintMaterialMode::LitVertexColor;
+	EMeshVertexPaintMaterialMode MaterialMode = EMeshVertexPaintMaterialMode::UnlitVertexColor;
 
 	/** Display the Color under the cursor */
 	UPROPERTY(EditAnywhere, Category = Visualization, meta=(DisplayName="Show Color Under Cursor"))
