@@ -70,6 +70,10 @@ public:
 	UPROPERTY(EditAnywhere, Category=Comment)
 	TEnumAsByte<ECommentBoxMode::Type> MoveMode;
 
+	/** Details field if more info is needed to be communicated (will show up in tooltip) */
+	UPROPERTY(EditAnywhere, Category=Comment, meta=(DisplayName="Details", MultiLine=true))
+	FText NodeDetails;
+
 	/** comment Depth */
 	UPROPERTY()
 	int32 CommentDepth;
