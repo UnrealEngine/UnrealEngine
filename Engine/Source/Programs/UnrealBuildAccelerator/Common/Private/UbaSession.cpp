@@ -1275,6 +1275,13 @@ namespace uba
 			OwnerInfo ownerInfo = GetOwnerInfo();
 			if (ownerInfo.pid)
 				traceName.Appendf(TC("_%s%u"), ownerInfo.id, ownerInfo.pid);
+
+			if (!info.useUniqueId)
+			{
+				Guid guid;
+				CreateGuid(guid);
+				traceName.Append(GuidToString(guid).str);
+			}
 		}
 
 		if (!traceName.IsEmpty())

@@ -326,6 +326,8 @@ namespace uba
 			if (traceSystemStartTimeUs)
 				out.realStartTime = GetTime() - UsToTime(GetSystemTimeUs() - traceSystemStartTimeUs);
 
+			out.traceSystemStartTimeUs = traceSystemStartTimeUs;
+
 			out.startTime = out.realStartTime;
 			if (replay)
 				out.startTime = GetTime();
@@ -386,6 +388,23 @@ namespace uba
 				return false;
 			Guid clientUid = ReadClientId(out, reader);
 			u32 sessionIndex = reader.ReadU32();
+			TString hyperlink;
+
+			const tchar* hyperlinkPos = nullptr;
+			if (!sessionInfo.Contains(TC("http://"), true, &hyperlinkPos))
+				sessionInfo.Contains(TC("https://"), true, &hyperlinkPos);
+			if (hyperlinkPos)
+			{
+				const tchar* hyperlinkEnd = sessionInfo.data + sessionInfo.count;
+				if (const tchar* space = TStrchr(hyperlinkPos, ' '))
+					hyperlinkEnd = space;
+
+				hyperlink.assign(hyperlinkPos, hyperlinkEnd);
+				if (*hyperlinkEnd == ' ')
+					++hyperlinkEnd;
+				memmove(const_cast<tchar*>(hyperlinkPos), hyperlinkEnd, (sessionInfo.data + sessionInfo.count - hyperlinkEnd)*sizeof(tchar));
+				sessionInfo.Resize(sessionInfo.count - (hyperlinkEnd - hyperlinkPos));
+			}
 
 			StringBuffer<> fullName;
 			fullName.Append(sessionName).Append(L" (").Append(sessionInfo).Append(L")");
@@ -422,6 +441,7 @@ namespace uba
 			TraceView::Session& session = GetSession(out, sessionIndex);
 			session.name = sessionName.data;
 			session.fullName = fullName.data;
+			session.hyperlink = hyperlink;
 			session.clientUid = clientUid;
 
 			++out.activeSessionCount;
@@ -1104,7 +1124,7 @@ namespace uba
 		{
 			out.remoteExecutionDisabled = true;
 			if (!out.sessions.empty())
-				out.sessions[0].notification = TC("(Remote execution disabled)");
+				out.sessions[0].notification = TC("(Remote scheduling finished)");
 			break;
 		}
 		case TraceType_String:

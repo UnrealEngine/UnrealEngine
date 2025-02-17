@@ -664,7 +664,8 @@ namespace uba
 				{
 					destroyWin();
 					m_looping = false;
-					m_listenTimeout.Set();
+					if (m_listenTimeout.IsCreated())
+						m_listenTimeout.Set();
 					break;
 				}
 			}
@@ -1235,6 +1236,10 @@ namespace uba
 
 					if (selected)
 						SetBkMode(hdc, OPAQUE);
+
+					SIZE textSize;
+					if (GetTextExtentPoint32W(hdc, text.data, text.count, &textSize))
+						session.fullNameWidth = u32(textSize.cx);
 					ExtTextOutW(hdc, 5, posY+2, ETO_CLIPPED, &rect, text.data, text.count, NULL);
 					if (selected)
 						SetBkMode(hdc, TRANSPARENT);
@@ -2098,7 +2103,6 @@ namespace uba
 		{
 			SetActiveFont(m_popupFont);
 			DrawTextLogger logger(m_hwnd, hdc, m_popupFont.height, m_tooltipBackgroundBrush);
-			logger.AddTextOffset(-10); // Remove spaces in the front
 			logger.AddWidth(3);
 			logger.AddSpace(2);
 
@@ -2106,10 +2110,13 @@ namespace uba
 			if (summary.empty())
 			{
 				if (m_traceView.finished)
-					logger.Info(L" Session summary not available on this trace version");
+					logger.Info(L" Session summary was never received");
 				else
 					logger.Info(L" Session summary not available until session is done");
 			}
+			else
+				logger.AddTextOffset(-10); // Remove spaces in the front
+
 			for (auto& line : summary)
 				logger.Log(LogEntryType_Info, line);
 			logger.AddSpace(3);
@@ -2753,7 +2760,7 @@ namespace uba
 			{
 				if (pos.y >= posY && pos.y < posY + m_sessionStepY)
 				{
-					if (pos.x < 500)
+					if (pos.x < int(session.fullNameWidth) + 5)
 					{
 						outResult.sessionSelectedIndex = sessionIndex;
 						return;
@@ -3300,7 +3307,8 @@ namespace uba
 				else if (m_usingNamed)
 				{
 					if (!m_trace.UpdateReadNamed(m_traceView, m_replay ? timeOffset : ~u64(0), changed))
-						m_listenTimeout.Set();
+						if (m_listenTimeout.IsCreated())
+							m_listenTimeout.Set();
 				}
 			}
 
@@ -3614,6 +3622,10 @@ namespace uba
 			{
 				ShellExecuteW(NULL, L"open", m_hyperLinkSelected.c_str(), NULL, NULL, SW_SHOW);
 			}
+			else if (m_sessionSelectedIndex != ~0u && !m_traceView.sessions[m_sessionSelectedIndex].hyperlink.empty())
+			{
+				ShellExecuteW(NULL, L"open", m_traceView.sessions[m_sessionSelectedIndex].hyperlink.c_str(), NULL, NULL, SW_SHOW);
+			}
 			else
 			{
 				POINTS p = MAKEPOINTS(lParam);
@@ -3626,7 +3638,7 @@ namespace uba
 		{
 			static HCURSOR arrow = LoadCursorW(NULL, IDC_ARROW);
 			static HCURSOR hand = LoadCursorW(NULL, IDC_HAND);
-			if (!m_hyperLinkSelected.empty())
+			if (!m_hyperLinkSelected.empty() || (m_sessionSelectedIndex != ~0u && !m_traceView.sessions[m_sessionSelectedIndex].hyperlink.empty()))
 				SetCursor(hand);
 			else
 				SetCursor(arrow);

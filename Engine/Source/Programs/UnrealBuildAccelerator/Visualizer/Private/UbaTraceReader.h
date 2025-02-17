@@ -96,6 +96,7 @@ namespace uba
 		{
 			TString name;
 			TString fullName;
+			TString hyperlink;
 			Guid clientUid;
 			Vector<Processor> processors;
 			Vector<SessionUpdate> updates;
@@ -108,6 +109,7 @@ namespace uba
 			u64 fetchedFilesBytes = 0;
 			u64 storedFilesBytes = 0;
 			u32 maxVisibleFiles = 0;
+			u32 fullNameWidth = 0;
 
 			float highestSendPerS = 0;
 			float highestRecvPerS = 0;
