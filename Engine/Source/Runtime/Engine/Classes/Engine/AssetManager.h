@@ -706,6 +706,13 @@ public:
 	 * @param ChunkIdStringOverride - Out parameter for the override information of a chunkID to string.
 	 */
 	virtual void GetPakChunkIdToStringMapping(TMap<int32, FString>& ChunkIdStringOverride) {}
+	/**
+	 * Helper to make it easy to get the ChunkId based on the string override for a pakchunk.
+	 * see "GetPakChunkIdToStringMapping" for more information
+	 *
+	 * @param ChunkIdStringOverride - Out parameter for getting the chunkID based on the string override.
+	 */
+	ENGINE_API void GetPakStringToChunkIdMapping(TMap<FString, int32>& StringOverrideToChunkId);
 
 protected:
 	friend class FAssetManagerEditorModule;

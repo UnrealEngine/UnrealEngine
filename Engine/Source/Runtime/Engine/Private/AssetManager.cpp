@@ -3056,6 +3056,17 @@ FSoftObjectPath UAssetManager::GetAssetPathForData(const FAssetData& AssetData) 
 	return Result;
 }
 
+void UAssetManager::GetPakStringToChunkIdMapping(TMap<FString, int32>& StringOverrideToChunkId)
+{
+	TMap<int32, FString> ChunkIdStringOverride;
+	GetPakChunkIdToStringMapping(ChunkIdStringOverride);
+
+	for (const TPair<int32, FString>& IdAndStringPair : ChunkIdStringOverride)
+	{
+		StringOverrideToChunkId.Add(IdAndStringPair.Value, IdAndStringPair.Key);
+	}
+}
+
 void UAssetManager::GetAssetDataForPathInternal(IAssetRegistry& AssetRegistry, const FString& AssetPath, OUT FAssetData& OutAssetData) const
 {
 	// We're a class if our path is foo.foo_C
