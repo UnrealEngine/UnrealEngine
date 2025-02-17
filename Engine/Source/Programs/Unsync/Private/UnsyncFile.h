@@ -92,6 +92,12 @@ struct FIOBuffer
 		return DataSize;
 	}
 
+	uint64 GetMemorySize() const
+	{
+		UNSYNC_ASSERT(Canary == CANARY);
+		return MemorySize;
+	}
+
 	void Clear();
 
 	void SetDataRange(uint64 Offset, uint64 Size)
