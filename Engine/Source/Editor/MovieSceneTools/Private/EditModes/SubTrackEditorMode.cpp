@@ -75,6 +75,36 @@ bool FSubTrackEditorMode::InputDelta(FEditorViewportClient* InViewportClient, FV
 
 bool FSubTrackEditorMode::StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport)
 {
+	if (HandleBeginTransform())
+	{
+		return true;
+	}
+	
+	return FEdMode::StartTracking(InViewportClient, InViewport);
+}
+
+bool FSubTrackEditorMode::EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport)
+{
+	if (HandleEndTransform())
+	{
+		return true;
+	}
+	
+	return FEdMode::EndTracking(InViewportClient, InViewport);
+}
+
+bool FSubTrackEditorMode::BeginTransform(const FGizmoState& InState)
+{
+	return HandleBeginTransform();
+}
+
+bool FSubTrackEditorMode::EndTransform(const FGizmoState& InState)
+{
+	return HandleEndTransform();
+}
+
+bool FSubTrackEditorMode::HandleBeginTransform()
+{
 	if (const UMovieSceneSubSection* SubSection = GetSectionToEdit())
 	{
 		bIsTracking = true;
@@ -85,13 +115,13 @@ bool FSubTrackEditorMode::StartTracking(FEditorViewportClient* InViewportClient,
 		}
 		return true;
 	}
-	
-	return FEdMode::StartTracking(InViewportClient, InViewport);
+
+	return false;
 }
 
-bool FSubTrackEditorMode::EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport)
+bool FSubTrackEditorMode::HandleEndTransform()
 {
-	if(bIsTracking)
+	if (bIsTracking)
 	{
 		bIsTracking = false;
 		// Only reset the preview rotation. Resetting the preview location here could interfere with multiple rotation edits in a row.
@@ -99,8 +129,8 @@ bool FSubTrackEditorMode::EndTracking(FEditorViewportClient* InViewportClient, F
 		PreviewCoordinateSpaceRotation.Reset();
 		return true;
 	}
-	
-	return FEdMode::EndTracking(InViewportClient, InViewport);
+
+	return false;
 }
 
 bool FSubTrackEditorMode::UsesTransformWidget() const

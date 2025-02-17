@@ -34,6 +34,11 @@ public:
 
 	void ClearCachedCoordinates();
 
+	// Start IGizmoEdModeInterface overrides
+	virtual bool BeginTransform(const FGizmoState& InState) override;
+	virtual bool EndTransform(const FGizmoState& InState) override;
+	// End IGizmoEdModeInterface overrides
+
 private:
 	// Returns true if there are any sub tracks with active transform origin overrides.
 	static bool DoesSubSectionHaveTransformOverrides(const UMovieSceneSubSection& SubSection);
@@ -80,4 +85,8 @@ private:
 	TOptional<FVector> PreviewLocation;
 
 	const TArray<FName> IncompatibleEditorModes = TArray<FName>({ "EditMode.ControlRig", "EM_Landscape" });
+
+	/** Manages the start and end of a transform action in the viewport */
+	bool HandleBeginTransform();
+	bool HandleEndTransform();
 };
