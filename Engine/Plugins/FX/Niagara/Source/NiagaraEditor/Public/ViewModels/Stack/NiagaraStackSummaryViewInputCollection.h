@@ -4,7 +4,7 @@
 
 #include "NiagaraEmitter.h"
 #include "NiagaraStackValueCollection.h"
-#include "HierarchyViewModelBase.h"
+#include "DataHierarchyViewModelBase.h"
 #include "NiagaraStackSummaryViewInputCollection.generated.h"
 
 UCLASS(MinimalAPI)

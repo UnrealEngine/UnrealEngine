@@ -15,7 +15,7 @@
 #include "IDetailTreeNode.h"
 
 #include "NiagaraPlatformSet.h"
-#include "HierarchyViewModelBase.h"
+#include "DataHierarchyViewModelBase.h"
 #include "ViewModels/Stack/NiagaraStackObjectIssueGenerator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStackObject)

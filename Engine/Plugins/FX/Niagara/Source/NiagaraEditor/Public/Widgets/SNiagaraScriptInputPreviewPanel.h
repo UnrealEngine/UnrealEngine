@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "NiagaraGraph.h"
 #include "NiagaraScriptVariable.h"
-#include "HierarchyViewModelBase.h"
+#include "DataHierarchyViewModelBase.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Views/STreeView.h"

@@ -6,7 +6,7 @@
 #include "CoreMinimal.h"
 #include "Input/Reply.h"
 #include "ViewModels/TNiagaraViewModelManager.h"
-#include "HierarchyViewModelBase.h"
+#include "DataHierarchyViewModelBase.h"
 #include "ViewModels/HierarchyEditor/NiagaraUserParametersHierarchyViewModel.h"
 
 class IDetailLayoutBuilder;

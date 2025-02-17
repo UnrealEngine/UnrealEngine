@@ -76,7 +76,7 @@ void UNiagaraHierarchyScriptParametersViewModel::Initialize(TSharedRef<FNiagaraS
 	ScriptViewModelWeak = InScriptViewModel;
 
 	Cast<UNiagaraScriptSource>(ScriptViewModelWeak.Pin()->GetStandaloneScript().GetScriptData()->GetSource())->NodeGraph->OnParametersChanged().AddUObject(this, &UNiagaraHierarchyScriptParametersViewModel::OnParametersChanged);
-	UHierarchyViewModelBase::Initialize();
+	UDataHierarchyViewModelBase::Initialize();
 
 	UNiagaraHierarchyScriptParameterRefreshContext* ScriptParameterRefreshContext = NewObject<UNiagaraHierarchyScriptParameterRefreshContext>(this);
 	ScriptParameterRefreshContext->SetNiagaraGraph(Cast<UNiagaraScriptSource>(InScriptViewModel->GetStandaloneScript().GetScriptData()->GetSource())->NodeGraph);

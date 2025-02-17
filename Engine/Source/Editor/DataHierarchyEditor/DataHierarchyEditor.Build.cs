@@ -2,9 +2,9 @@
 
 using UnrealBuildTool;
 
-public class HierarchyEditor : ModuleRules
+public class DataHierarchyEditor : ModuleRules
 {
-    public HierarchyEditor(ReadOnlyTargetRules Target) : base(Target)
+    public DataHierarchyEditor(ReadOnlyTargetRules Target) : base(Target)
     {
         PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 

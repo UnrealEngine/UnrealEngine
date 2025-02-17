@@ -37,6 +37,7 @@
 #include "Modules/ModuleManager.h"
 #include "String/ParseTokens.h"
 #include "ViewModels/NiagaraScriptViewModel.h"
+#include "DataHierarchyViewModelBase.h"
 #include "ViewModels/HierarchyEditor/NiagaraHierarchyScriptParametersViewModel.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraGraph)

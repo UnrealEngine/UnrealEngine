@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "HierarchyViewModelBase.h"
+#include "DataHierarchyViewModelBase.h"
 #include "NiagaraScriptVariable.h"
 #include "NiagaraUserParametersHierarchyViewModel.generated.h"
 
@@ -44,7 +44,7 @@ private:
 
 struct FNiagaraHierarchyUserParameterViewModel : public FHierarchyItemViewModel
 {
-	FNiagaraHierarchyUserParameterViewModel(UNiagaraHierarchyUserParameter* InItem, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UHierarchyViewModelBase> InHierarchyViewModel)
+	FNiagaraHierarchyUserParameterViewModel(UNiagaraHierarchyUserParameter* InItem, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UDataHierarchyViewModelBase> InHierarchyViewModel)
 	: FHierarchyItemViewModel(InItem, InParent, InHierarchyViewModel) {}
 	
 	/** For editing in the details panel we want to handle the script variable that is represented by the hierarchy item, not the hierarchy item itself. */
@@ -57,7 +57,7 @@ struct FNiagaraHierarchyUserParameterViewModel : public FHierarchyItemViewModel
 };
 
 UCLASS()
-class UNiagaraUserParametersHierarchyViewModel : public UHierarchyViewModelBase
+class UNiagaraUserParametersHierarchyViewModel : public UDataHierarchyViewModelBase
 {
 	GENERATED_BODY()
 public:

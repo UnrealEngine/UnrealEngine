@@ -5,24 +5,24 @@
 #include "CoreMinimal.h"
 #include "SDropTarget.h"
 #include "IDetailsView.h"
-#include "HierarchyEditorStyle.h"
+#include "DataHierarchyEditorStyle.h"
 #include "Widgets/Views/STreeView.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Input/SMenuAnchor.h"
 #include "Styling/SlateTypes.h"
-#include "HierarchyViewModelBase.h"
+#include "DataHierarchyViewModelBase.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Misc/NotifyHook.h"
 #include "UObject/GCObject.h"
 
-class UHierarchyViewModelBase;
+class UDataHierarchyViewModelBase;
 class UHierarchySection;
 struct FHierarchyElementViewModel;
 struct FHierarchySectionViewModel;
 
-class HIERARCHYEDITOR_API SHierarchySection : public SCompoundWidget
+class DATAHIERARCHYEDITOR_API SHierarchySection : public SCompoundWidget
 {
 	DECLARE_DELEGATE_OneParam(FOnSectionActivated, TSharedPtr<FHierarchySectionViewModel> SectionViewModel)
 	
@@ -35,7 +35,7 @@ class HIERARCHYEDITOR_API SHierarchySection : public SCompoundWidget
 	SLATE_END_ARGS()
 
 public:
-	void Construct(const FArguments& InArgs, TSharedPtr<struct FHierarchySectionViewModel> InSection, TWeakObjectPtr<UHierarchyViewModelBase> HierarchyViewModel);
+	void Construct(const FArguments& InArgs, TSharedPtr<struct FHierarchySectionViewModel> InSection, TWeakObjectPtr<UDataHierarchyViewModelBase> HierarchyViewModel);
 	virtual ~SHierarchySection() override;
 
 	bool OnCanAcceptDrop(TSharedPtr<FDragDropOperation> DragDropOperation, EItemDropZone ItemDropZone) const;
@@ -72,7 +72,7 @@ private:
 	TSharedPtr<SMenuAnchor> MenuAnchor;
 	TSharedPtr<SCheckBox> CheckBox;
 	TSharedPtr<SInlineEditableTextBlock> InlineEditableTextBlock;
-	TWeakObjectPtr<UHierarchyViewModelBase> HierarchyViewModel;
+	TWeakObjectPtr<UDataHierarchyViewModelBase> HierarchyViewModel;
 	TSharedPtr<FHierarchySectionViewModel> SectionViewModel;
 private:
 	TAttribute<ECheckBoxState> IsSectionActive;
@@ -81,15 +81,15 @@ private:
 	mutable bool bDraggedOn = false;
 };
 
-class HIERARCHYEDITOR_API SHierarchyEditor : public SCompoundWidget, public FNotifyHook
+class DATAHIERARCHYEDITOR_API SDataHierarchyEditor : public SCompoundWidget, public FNotifyHook
 {
 	DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnGenerateRowContentWidget, TSharedRef<FHierarchyElementViewModel> HierarchyElement);
 	DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnGenerateCustomDetailsPanelNameWidget, TSharedPtr<FHierarchyElementViewModel> HierarchyElement);
 
-	SLATE_BEGIN_ARGS(SHierarchyEditor)
+	SLATE_BEGIN_ARGS(SDataHierarchyEditor)
 		: _bReadOnly(true)
 		, _ItemRowStyle(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row"))
-		, _CategoryRowStyle(&FHierarchyEditorStyle::Get().GetWidgetStyle<FTableRowStyle>("HierarchyEditor.Row.Category"))
+		, _CategoryRowStyle(&FDataHierarchyEditorStyle::Get().GetWidgetStyle<FTableRowStyle>("HierarchyEditor.Row.Category"))
 	{}
 		SLATE_ARGUMENT(bool, bReadOnly)
 		SLATE_EVENT(FOnGenerateRowContentWidget, OnGenerateRowContentWidget)
@@ -99,8 +99,8 @@ class HIERARCHYEDITOR_API SHierarchyEditor : public SCompoundWidget, public FNot
 	SLATE_END_ARGS()
 
 public:
-	void Construct(const FArguments& InArgs, TObjectPtr<UHierarchyViewModelBase> InHierarchyViewModel);
-	virtual ~SHierarchyEditor() override;
+	void Construct(const FArguments& InArgs, TObjectPtr<UDataHierarchyViewModelBase> InHierarchyViewModel);
+	virtual ~SDataHierarchyEditor() override;
 
 	void RefreshSourceItems();
 	void RefreshAllViews(bool bFullRefresh = false);
@@ -211,7 +211,7 @@ private:
 
 	virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
 private:
-	TWeakObjectPtr<UHierarchyViewModelBase> HierarchyViewModel;
+	TWeakObjectPtr<UDataHierarchyViewModelBase> HierarchyViewModel;
 	
 	TArray<FSearchItem> SourceSearchResults;
 	TOptional<FSearchItem> FocusedSearchResult;
@@ -239,7 +239,7 @@ private:
 	TSharedPtr<FActiveTimerHandle> RefreshSectionsViewNextFrameHandle;
 };
 
-class HIERARCHYEDITOR_API SHierarchyCategory : public SCompoundWidget
+class DATAHIERARCHYEDITOR_API SHierarchyCategory : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SHierarchyCategory)
 	{}

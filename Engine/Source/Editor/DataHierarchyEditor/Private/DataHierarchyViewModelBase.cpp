@@ -1,16 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "HierarchyViewModelBase.h"
+#include "DataHierarchyViewModelBase.h"
 #include "SDropTarget.h"
 #include "Widgets/Views/STableRow.h"
-#include "Widgets/SHierarchyEditor.h"
+#include "Widgets/SDataHierarchyEditor.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/SToolTip.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Editor.h"
-#include "HierarchyEditorCommands.h"
-#include "HierarchyEditorMisc.h"
-#include "HierarchyEditorModule.h"
+#include "DataHierarchyEditorCommands.h"
+#include "DataHierarchyEditorMisc.h"
+#include "DataHierarchyEditorModule.h"
 #include "IPropertyRowGenerator.h"
 #include "ScopedTransaction.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -20,7 +20,7 @@
 #include "Logging/StructuredLog.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
-#define LOCTEXT_NAMESPACE "HierarchyEditor"
+#define LOCTEXT_NAMESPACE "DataHierarchyEditor"
 
 const TArray<UHierarchyElement*>& UHierarchyElement::GetChildren() const
 {
@@ -94,7 +94,7 @@ bool UHierarchyElement::RemoveChildWithIdentity(FHierarchyElementIdentity ChildI
 
 	if(RemovedChildrenCount > 1)
 	{
-		UE_LOG(LogHierarchyEditor, Warning, TEXT("More than one child with the same identity has been found in parent %s"), *ToString());
+		UE_LOG(LogDataHierarchyEditor, Warning, TEXT("More than one child with the same identity has been found in parent %s"), *ToString());
 	}
 	
 	bool bChildrenRemoved = RemovedChildrenCount > 0;
@@ -156,7 +156,7 @@ void UHierarchyElement::PostLoad()
 	if(bAnyChildNullptr)
 	{
 		UPackage* Package = GetPackage();
-		UE_LOG(LogHierarchyEditor, Warning, TEXT("HierarchyElement %s found nullptr child in asset %s. Removed all nullptr children. This is indicative of something wrong. Check if the hierarchy is still correct and fix it, if necessary."), *ToString(), *GetNameSafe(Package))	
+		UE_LOG(LogDataHierarchyEditor, Warning, TEXT("HierarchyElement %s found nullptr child in asset %s. Removed all nullptr children. This is indicative of something wrong. Check if the hierarchy is still correct and fix it, if necessary."), *ToString(), *GetNameSafe(Package))	
 	}
 	
 	Super::PostLoad();
@@ -171,7 +171,7 @@ UHierarchySection* UHierarchyRoot::AddSection(FText InNewSectionName, int32 Inse
 		ExistingSectionNames.Add(SectionName);
 	}
 	
-	FName NewName = UE::HierarchyEditor::GetUniqueName(FName(InNewSectionName.ToString()), ExistingSectionNames);
+	FName NewName = UE::DataHierarchyEditor::GetUniqueName(FName(InNewSectionName.ToString()), ExistingSectionNames);
 	UHierarchySection* NewSectionItem = NewObject<UHierarchySection>(this, SectionClass);
 	NewSectionItem->SetSectionName(NewName);
 	NewSectionItem->SetFlags(RF_Transactional);
@@ -416,19 +416,19 @@ void UHierarchySection::SetSectionNameAsText(const FText& Text)
 	Section = FName(Text.ToString());
 }
 
-UHierarchyViewModelBase::UHierarchyViewModelBase()
+UDataHierarchyViewModelBase::UDataHierarchyViewModelBase()
 {
 	Commands = MakeShared<FUICommandList>();
 }
 
-UHierarchyViewModelBase::~UHierarchyViewModelBase()
+UDataHierarchyViewModelBase::~UDataHierarchyViewModelBase()
 {
 	RefreshSourceViewDelegate.Unbind();
 	RefreshHierarchyWidgetDelegate.Unbind();
 	RefreshSectionsViewDelegate.Unbind();
 }
 
-void UHierarchyViewModelBase::Initialize()
+void UDataHierarchyViewModelBase::Initialize()
 {		
 	HierarchyRoot = GetHierarchyRoot();
 	HierarchyRoot->SetFlags(RF_Transactional);
@@ -451,7 +451,7 @@ void UHierarchyViewModelBase::Initialize()
 	if(!ToolMenus->IsMenuRegistered(MenuName))
 	{
 		UToolMenu* HierarchyMenu = ToolMenus->RegisterMenu(MenuName, NAME_None, EMultiBoxType::Menu);
-		HierarchyMenu->AddDynamicSection(NAME_None, FNewToolMenuDelegate::CreateStatic(&UHierarchyViewModelBase::GenerateDynamicContextMenu));
+		HierarchyMenu->AddDynamicSection(NAME_None, FNewToolMenuDelegate::CreateStatic(&UDataHierarchyViewModelBase::GenerateDynamicContextMenu));
 	}
 	
 	SetupCommands();
@@ -464,8 +464,8 @@ void UHierarchyViewModelBase::Initialize()
 	}
 	
 	HierarchyRootViewModel->Initialize();
-	HierarchyRootViewModel->AddChildFilter(FHierarchyElementViewModel::FOnFilterChild::CreateUObject(this, &UHierarchyViewModelBase::FilterForHierarchySection));
-	HierarchyRootViewModel->AddChildFilter(FHierarchyElementViewModel::FOnFilterChild::CreateUObject(this, &UHierarchyViewModelBase::FilterForUncategorizedRootItemsInAllSection));
+	HierarchyRootViewModel->AddChildFilter(FHierarchyElementViewModel::FOnFilterChild::CreateUObject(this, &UDataHierarchyViewModelBase::FilterForHierarchySection));
+	HierarchyRootViewModel->AddChildFilter(FHierarchyElementViewModel::FOnFilterChild::CreateUObject(this, &UDataHierarchyViewModelBase::FilterForUncategorizedRootItemsInAllSection));
 	HierarchyRootViewModel->SyncViewModelsToData();
 	
 	SetActiveHierarchySection(nullptr);
@@ -477,7 +477,7 @@ void UHierarchyViewModelBase::Initialize()
 	OnInitializedDelegate.ExecuteIfBound();
 }
 
-void UHierarchyViewModelBase::Finalize()
+void UDataHierarchyViewModelBase::Finalize()
 {	
 	HierarchyRootViewModel.Reset();
 	HierarchyRoot = nullptr;
@@ -487,7 +487,7 @@ void UHierarchyViewModelBase::Finalize()
 	bIsFinalized = true;
 }
 
-TSharedPtr<FHierarchyElementViewModel> UHierarchyViewModelBase::CreateViewModelForElement(UHierarchyElement* Element, TSharedPtr<FHierarchyElementViewModel> Parent)
+TSharedPtr<FHierarchyElementViewModel> UDataHierarchyViewModelBase::CreateViewModelForElement(UHierarchyElement* Element, TSharedPtr<FHierarchyElementViewModel> Parent)
 {
 	// We first give the internal implementation a chance to create view models
 	if(TSharedPtr<FHierarchyElementViewModel> CustomViewModel = CreateCustomViewModelForElement(Element, Parent))
@@ -522,18 +522,18 @@ TSharedPtr<FHierarchyElementViewModel> UHierarchyViewModelBase::CreateViewModelF
 	return nullptr;
 }
 
-TSubclassOf<UHierarchyCategory> UHierarchyViewModelBase::GetCategoryDataClass() const
+TSubclassOf<UHierarchyCategory> UDataHierarchyViewModelBase::GetCategoryDataClass() const
 {
 	return UHierarchyCategory::StaticClass();
 }
 
-TSubclassOf<UHierarchySection> UHierarchyViewModelBase::GetSectionDataClass() const
+TSubclassOf<UHierarchySection> UDataHierarchyViewModelBase::GetSectionDataClass() const
 {
 	return UHierarchySection::StaticClass();
 }
 
 
-void UHierarchyViewModelBase::ForceFullRefresh()
+void UDataHierarchyViewModelBase::ForceFullRefresh()
 {
 	RefreshSourceItemsRequestedDelegate.ExecuteIfBound();
 	// todo (me) during merge at startup this can be nullptr for some reason
@@ -544,52 +544,52 @@ void UHierarchyViewModelBase::ForceFullRefresh()
 	RefreshAllViewsRequestedDelegate.ExecuteIfBound(true);
 }
 
-void UHierarchyViewModelBase::ForceFullRefreshOnTimer()
+void UDataHierarchyViewModelBase::ForceFullRefreshOnTimer()
 {
 	ensure(FullRefreshNextFrameHandle.IsValid());
 	ForceFullRefresh();
 	FullRefreshNextFrameHandle.Invalidate();
 }
 
-void UHierarchyViewModelBase::RequestFullRefreshNextFrame()
+void UDataHierarchyViewModelBase::RequestFullRefreshNextFrame()
 {
 	if(!FullRefreshNextFrameHandle.IsValid() && GEditor != nullptr)
 	{
-		FullRefreshNextFrameHandle = GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateUObject(this, &UHierarchyViewModelBase::ForceFullRefreshOnTimer));
+		FullRefreshNextFrameHandle = GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateUObject(this, &UDataHierarchyViewModelBase::ForceFullRefreshOnTimer));
 	}
 }
 
-void UHierarchyViewModelBase::RefreshAllViews(bool bFullRefresh) const
+void UDataHierarchyViewModelBase::RefreshAllViews(bool bFullRefresh) const
 {
 	RefreshAllViewsRequestedDelegate.ExecuteIfBound(bFullRefresh);
 }
 
-void UHierarchyViewModelBase::RefreshSourceView(bool bFullRefresh) const
+void UDataHierarchyViewModelBase::RefreshSourceView(bool bFullRefresh) const
 {
 	RefreshSourceViewDelegate.ExecuteIfBound(bFullRefresh);
 }
 
-void UHierarchyViewModelBase::RefreshHierarchyView(bool bFullRefresh) const
+void UDataHierarchyViewModelBase::RefreshHierarchyView(bool bFullRefresh) const
 {
 	RefreshHierarchyWidgetDelegate.ExecuteIfBound(bFullRefresh);
 }
 
-void UHierarchyViewModelBase::RefreshSectionsView() const
+void UDataHierarchyViewModelBase::RefreshSectionsView() const
 {
 	RefreshSectionsViewDelegate.ExecuteIfBound();
 }
 
-void UHierarchyViewModelBase::PostUndo(bool bSuccess)
+void UDataHierarchyViewModelBase::PostUndo(bool bSuccess)
 {
 	ForceFullRefresh();
 }
 
-void UHierarchyViewModelBase::PostRedo(bool bSuccess)
+void UDataHierarchyViewModelBase::PostRedo(bool bSuccess)
 {
 	PostUndo(bSuccess);
 }
 
-bool UHierarchyViewModelBase::MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const
+bool UDataHierarchyViewModelBase::MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const
 {
 	for(const TPair<UObject*, FTransactionObjectEvent>& TransactionObjectContext : TransactionObjectContexts)
 	{
@@ -602,7 +602,7 @@ bool UHierarchyViewModelBase::MatchesContext(const FTransactionContext& InContex
 	return false;
 }
 
-bool UHierarchyViewModelBase::FilterForHierarchySection(TSharedPtr<const FHierarchyElementViewModel> ViewModel) const
+bool UDataHierarchyViewModelBase::FilterForHierarchySection(TSharedPtr<const FHierarchyElementViewModel> ViewModel) const
 {
 	if(ActiveHierarchySection.IsValid())
 	{
@@ -612,7 +612,7 @@ bool UHierarchyViewModelBase::FilterForHierarchySection(TSharedPtr<const FHierar
 	return true;
 }
 
-bool UHierarchyViewModelBase::FilterForUncategorizedRootItemsInAllSection(TSharedPtr<const FHierarchyElementViewModel> ViewModel) const
+bool UDataHierarchyViewModelBase::FilterForUncategorizedRootItemsInAllSection(TSharedPtr<const FHierarchyElementViewModel> ViewModel) const
 {
 	// we want to filter out all items that are directly added to the root if we aren't in the 'All' section
 	if(ActiveHierarchySection.IsValid())
@@ -623,7 +623,7 @@ bool UHierarchyViewModelBase::FilterForUncategorizedRootItemsInAllSection(TShare
 	return true;
 }
 
-void UHierarchyViewModelBase::ToolMenuRequestRename(const FToolMenuContext& Context) const
+void UDataHierarchyViewModelBase::ToolMenuRequestRename(const FToolMenuContext& Context) const
 {
 	UHierarchyMenuContext* HierarchyMenuContext = Context.FindContext<UHierarchyMenuContext>();
 	if(HierarchyMenuContext->MenuHierarchyElements.Num() == 1)
@@ -632,7 +632,7 @@ void UHierarchyViewModelBase::ToolMenuRequestRename(const FToolMenuContext& Cont
 	}
 }
 
-bool UHierarchyViewModelBase::ToolMenuCanRequestRename(const FToolMenuContext& Context) const
+bool UDataHierarchyViewModelBase::ToolMenuCanRequestRename(const FToolMenuContext& Context) const
 {
 	UHierarchyMenuContext* HierarchyMenuContext = Context.FindContext<UHierarchyMenuContext>();
 	if(HierarchyMenuContext->MenuHierarchyElements.Num() == 1)
@@ -643,13 +643,13 @@ bool UHierarchyViewModelBase::ToolMenuCanRequestRename(const FToolMenuContext& C
 	return false;
 }
 
-void UHierarchyViewModelBase::ToolMenuDelete(const FToolMenuContext& Context) const
+void UDataHierarchyViewModelBase::ToolMenuDelete(const FToolMenuContext& Context) const
 {
 	UHierarchyMenuContext* HierarchyMenuContext = Context.FindContext<UHierarchyMenuContext>();
 	DeleteElements(HierarchyMenuContext->MenuHierarchyElements);
 }
 
-bool UHierarchyViewModelBase::ToolMenuCanDelete(const FToolMenuContext& Context) const
+bool UDataHierarchyViewModelBase::ToolMenuCanDelete(const FToolMenuContext& Context) const
 {
 	UHierarchyMenuContext* HierarchyMenuContext = Context.FindContext<UHierarchyMenuContext>();
 	
@@ -664,7 +664,7 @@ bool UHierarchyViewModelBase::ToolMenuCanDelete(const FToolMenuContext& Context)
 	return HierarchyMenuContext->MenuHierarchyElements.Num() > 0;
 }
 
-void UHierarchyViewModelBase::ToolMenuNavigateTo(const FToolMenuContext& Context) const
+void UDataHierarchyViewModelBase::ToolMenuNavigateTo(const FToolMenuContext& Context) const
 {
 	UHierarchyMenuContext* HierarchyMenuContext = Context.FindContext<UHierarchyMenuContext>();
 
@@ -677,7 +677,7 @@ void UHierarchyViewModelBase::ToolMenuNavigateTo(const FToolMenuContext& Context
 	}
 }
 
-bool UHierarchyViewModelBase::ToolMenuCanNavigateTo(const FToolMenuContext& Context) const
+bool UDataHierarchyViewModelBase::ToolMenuCanNavigateTo(const FToolMenuContext& Context) const
 {
 	UHierarchyMenuContext* HierarchyMenuContext = Context.FindContext<UHierarchyMenuContext>();
 
@@ -700,51 +700,51 @@ bool UHierarchyViewModelBase::ToolMenuCanNavigateTo(const FToolMenuContext& Cont
 	return false;
 }
 
-const TArray<TSharedPtr<FHierarchyElementViewModel>>& UHierarchyViewModelBase::GetHierarchyItems() const
+const TArray<TSharedPtr<FHierarchyElementViewModel>>& UDataHierarchyViewModelBase::GetHierarchyItems() const
 {
 	return HierarchyRootViewModel->GetFilteredChildren();
 }
 
-FName UHierarchyViewModelBase::GetContextMenuName() const
+FName UDataHierarchyViewModelBase::GetContextMenuName() const
 {
 	return FName(FString(TEXT("HierarchyEditor.") + GetClass()->GetName()));
 }
 
-TSharedRef<FHierarchyDragDropOp> UHierarchyViewModelBase::CreateDragDropOp(TSharedRef<FHierarchyElementViewModel> Item)
+TSharedRef<FHierarchyDragDropOp> UDataHierarchyViewModelBase::CreateDragDropOp(TSharedRef<FHierarchyElementViewModel> Item)
 {
 	TSharedRef<FHierarchyDragDropOp> DragDropOp = MakeShared<FHierarchyDragDropOp>(Item);
 	DragDropOp->Construct();
 	return DragDropOp;
 }
 
-void UHierarchyViewModelBase::OnGetChildren(TSharedPtr<FHierarchyElementViewModel> Element, TArray<TSharedPtr<FHierarchyElementViewModel>>& OutChildren) const
+void UDataHierarchyViewModelBase::OnGetChildren(TSharedPtr<FHierarchyElementViewModel> Element, TArray<TSharedPtr<FHierarchyElementViewModel>>& OutChildren) const
 {
 	OutChildren.Append(Element->GetFilteredChildren());
 }
 
-void UHierarchyViewModelBase::SetActiveHierarchySection(TSharedPtr<FHierarchySectionViewModel> Section)
+void UDataHierarchyViewModelBase::SetActiveHierarchySection(TSharedPtr<FHierarchySectionViewModel> Section)
 {
 	ActiveHierarchySection = Section;	
 	RefreshHierarchyView(true);
 	OnHierarchySectionActivatedDelegate.ExecuteIfBound(Section);
 }
 
-TSharedPtr<FHierarchySectionViewModel> UHierarchyViewModelBase::GetActiveHierarchySection() const
+TSharedPtr<FHierarchySectionViewModel> UDataHierarchyViewModelBase::GetActiveHierarchySection() const
 {
 	return ActiveHierarchySection.IsValid() ? ActiveHierarchySection.Pin() : nullptr;
 }
 
-UHierarchySection* UHierarchyViewModelBase::GetActiveHierarchySectionData() const
+UHierarchySection* UDataHierarchyViewModelBase::GetActiveHierarchySectionData() const
 {
 	return ActiveHierarchySection.IsValid() ? ActiveHierarchySection.Pin()->GetDataMutable<UHierarchySection>() : nullptr;
 }
 
-bool UHierarchyViewModelBase::IsHierarchySectionActive(const UHierarchySection* Section) const
+bool UDataHierarchyViewModelBase::IsHierarchySectionActive(const UHierarchySection* Section) const
 {
 	return ActiveHierarchySection == nullptr || ActiveHierarchySection.Pin()->GetData() == Section;
 }
 
-FString UHierarchyViewModelBase::OnElementToStringDebug(TSharedPtr<FHierarchyElementViewModel> ElementViewModel) const
+FString UDataHierarchyViewModelBase::OnElementToStringDebug(TSharedPtr<FHierarchyElementViewModel> ElementViewModel) const
 {
 	return ElementViewModel->ToString();	
 }
@@ -788,7 +788,7 @@ void FHierarchyElementViewModel::RefreshChildrenData()
 	{
 		if(Child->RepresentsExternalData() && Child->DoesExternalDataStillExist(HierarchyViewModel->GetRefreshContext()) == false)
 		{
-			UE_LOGFMT(LogHierarchyEditor, Verbose, "Hierarchy Element {ElementName} no longer has valid external data. Deleting.", Child->ToString());
+			UE_LOGFMT(LogDataHierarchyEditor, Verbose, "Hierarchy Element {ElementName} no longer has valid external data. Deleting.", Child->ToString());
 			Child->Delete();
 		}
 	}
@@ -1632,7 +1632,7 @@ void FHierarchyCategoryViewModel::OnDroppedOnInternal(TSharedPtr<FHierarchyEleme
 	}
 }
 
-void UHierarchyViewModelBase::AddCategory(TSharedPtr<FHierarchyElementViewModel> CategoryParent) const
+void UDataHierarchyViewModelBase::AddCategory(TSharedPtr<FHierarchyElementViewModel> CategoryParent) const
 {
 	// If no category parent was specified, we add it to the root
 	if(CategoryParent == nullptr)
@@ -1668,7 +1668,7 @@ void UHierarchyViewModelBase::AddCategory(TSharedPtr<FHierarchyElementViewModel>
 			CategoryNames.Add(SiblingCategory->GetCategoryName());
 		}
 
-		Category->SetCategoryName(UE::HierarchyEditor::GetUniqueName(FName("New Category"), CategoryNames));
+		Category->SetCategoryName(UE::DataHierarchyEditor::GetUniqueName(FName("New Category"), CategoryNames));
 		
 		// we only set the section property if the current section isn't set to "All"
 		Category->SetSection(GetActiveHierarchySectionData());
@@ -1679,14 +1679,14 @@ void UHierarchyViewModelBase::AddCategory(TSharedPtr<FHierarchyElementViewModel>
 	}
 }
 
-void UHierarchyViewModelBase::AddSection() const
+void UDataHierarchyViewModelBase::AddSection() const
 {
 	TSharedPtr<FHierarchySectionViewModel> SectionViewModel = GetHierarchyRootViewModel()->AddSection();	
 	OnElementAddedDelegate.ExecuteIfBound(SectionViewModel);
 	OnHierarchyChangedDelegate.Broadcast();
 }
 
-void UHierarchyViewModelBase::GenerateDynamicContextMenu(UToolMenu* ToolMenu)
+void UDataHierarchyViewModelBase::GenerateDynamicContextMenu(UToolMenu* ToolMenu)
 {
 	UHierarchyMenuContext* HierarchyMenuContext = ToolMenu->FindContext<UHierarchyMenuContext>();
 
@@ -1695,7 +1695,7 @@ void UHierarchyViewModelBase::GenerateDynamicContextMenu(UToolMenu* ToolMenu)
 		return;
 	}
 
-	UHierarchyViewModelBase* HierarchyViewModel = HierarchyMenuContext->HierarchyViewModel.Get();
+	UDataHierarchyViewModelBase* HierarchyViewModel = HierarchyMenuContext->HierarchyViewModel.Get();
 	HierarchyViewModel->GenerateDynamicContextMenuInternal(ToolMenu);
 	
 	if(HierarchyMenuContext->MenuHierarchyElements.Num() == 1)
@@ -1704,7 +1704,7 @@ void UHierarchyViewModelBase::GenerateDynamicContextMenu(UToolMenu* ToolMenu)
 	}
 }
 
-void UHierarchyViewModelBase::GenerateDynamicContextMenuInternal(UToolMenu* DynamicToolMenu) const
+void UDataHierarchyViewModelBase::GenerateDynamicContextMenuInternal(UToolMenu* DynamicToolMenu) const
 {
 	UHierarchyMenuContext* HierarchyMenuContext = DynamicToolMenu->FindContext<UHierarchyMenuContext>();
 
@@ -1713,21 +1713,21 @@ void UHierarchyViewModelBase::GenerateDynamicContextMenuInternal(UToolMenu* Dyna
 		return;
 	}
 
-	UHierarchyViewModelBase* HierarchyViewModel = HierarchyMenuContext->HierarchyViewModel.Get();
+	UDataHierarchyViewModelBase* HierarchyViewModel = HierarchyMenuContext->HierarchyViewModel.Get();
 
-	DynamicToolMenu->AddMenuEntry("Dynamic", FToolMenuEntry::InitMenuEntryWithCommandList(FHierarchyEditorCommands::Get().FindInHierarchy, HierarchyViewModel->GetCommands(), TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Find")));
+	DynamicToolMenu->AddMenuEntry("Dynamic", FToolMenuEntry::InitMenuEntryWithCommandList(FDataHierarchyEditorCommands::Get().FindInHierarchy, HierarchyViewModel->GetCommands(), TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Find")));
 	DynamicToolMenu->AddMenuEntry("Dynamic", FToolMenuEntry::InitMenuEntryWithCommandList(FGenericCommands::Get().Rename, HierarchyViewModel->GetCommands()));
 	DynamicToolMenu->AddMenuEntry("Dynamic", FToolMenuEntry::InitMenuEntryWithCommandList(FGenericCommands::Get().Delete, HierarchyViewModel->GetCommands()));
 }
 
-UHierarchyElement* UHierarchyViewModelBase::AddElementUnderRoot(TSubclassOf<UHierarchyElement> NewChildClass, FHierarchyElementIdentity ChildIdentity)
+UHierarchyElement* UDataHierarchyViewModelBase::AddElementUnderRoot(TSubclassOf<UHierarchyElement> NewChildClass, FHierarchyElementIdentity ChildIdentity)
 {
 	FScopedTransaction Transaction(LOCTEXT("Transaction_AddItem", "Add hierarchy item"));
 	HierarchyRoot->Modify();
 	return GetHierarchyRootViewModel()->AddChild(NewChildClass, ChildIdentity);
 }
 
-void UHierarchyViewModelBase::DeleteElementWithIdentity(FHierarchyElementIdentity Identity)
+void UDataHierarchyViewModelBase::DeleteElementWithIdentity(FHierarchyElementIdentity Identity)
 {
 	FScopedTransaction Transaction(LOCTEXT("Transaction_DeleteItem", "Deleted hierarchy item"));
 	HierarchyRoot->Modify();
@@ -1759,7 +1759,7 @@ void UHierarchyViewModelBase::DeleteElementWithIdentity(FHierarchyElementIdentit
 	}
 }
 
-void UHierarchyViewModelBase::DeleteElementsWithIdentities(TArray<FHierarchyElementIdentity> Identities)
+void UDataHierarchyViewModelBase::DeleteElementsWithIdentities(TArray<FHierarchyElementIdentity> Identities)
 {
 	TArray<TSharedPtr<FHierarchyElementViewModel>> ViewModelsToDelete;
 	
@@ -1783,7 +1783,7 @@ void UHierarchyViewModelBase::DeleteElementsWithIdentities(TArray<FHierarchyElem
 	DeleteElements(ViewModelsToDelete);
 }
 
-void UHierarchyViewModelBase::DeleteElements(TArray<TSharedPtr<FHierarchyElementViewModel>> ViewModels) const
+void UDataHierarchyViewModelBase::DeleteElements(TArray<TSharedPtr<FHierarchyElementViewModel>> ViewModels) const
 {
 	FScopedTransaction Transaction(LOCTEXT("Transaction_DeleteHierarchyElements", "Deleted hierarchy elements"));
 	HierarchyRoot->Modify();
@@ -1805,12 +1805,12 @@ void UHierarchyViewModelBase::DeleteElements(TArray<TSharedPtr<FHierarchyElement
 	}
 }
 
-void UHierarchyViewModelBase::NavigateToElementInHierarchy(const FHierarchyElementIdentity& HierarchyIdentity) const
+void UDataHierarchyViewModelBase::NavigateToElementInHierarchy(const FHierarchyElementIdentity& HierarchyIdentity) const
 {
 	OnNavigateToElementIdentityInHierarchyRequestedDelegate.ExecuteIfBound(HierarchyIdentity);
 }
 
-void UHierarchyViewModelBase::NavigateToElementInHierarchy(const TSharedRef<FHierarchyElementViewModel> HierarchyElement) const
+void UDataHierarchyViewModelBase::NavigateToElementInHierarchy(const TSharedRef<FHierarchyElementViewModel> HierarchyElement) const
 {
 	OnNavigateToElementInHierarchyRequestedDelegate.ExecuteIfBound(HierarchyElement);
 }

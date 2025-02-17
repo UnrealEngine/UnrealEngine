@@ -128,7 +128,7 @@ void UNiagaraSummaryViewViewModel::Initialize(TSharedRef<FNiagaraEmitterViewMode
 		EmitterViewModel->GetEmitter().Emitter->OnSimStagesChanged().AddUObject(this, &UNiagaraSummaryViewViewModel::OnSimStagesChanged);
 		EmitterViewModel->GetEmitter().Emitter->OnEventHandlersChanged().AddUObject(this, &UNiagaraSummaryViewViewModel::OnEventHandlersChanged);
 
-		UHierarchyViewModelBase::Initialize();
+		UDataHierarchyViewModelBase::Initialize();
 	}
 }
 
@@ -153,7 +153,7 @@ TSharedRef<FNiagaraEmitterViewModel> UNiagaraSummaryViewViewModel::GetEmitterVie
 
 TWeakObjectPtr<UNiagaraNodeFunctionCall> FNiagaraFunctionViewModel::GetFunctionCallNode() const
 {
-	TWeakObjectPtr<UHierarchyViewModelBase> ViewModel = GetHierarchyViewModel();
+	TWeakObjectPtr<UDataHierarchyViewModelBase> ViewModel = GetHierarchyViewModel();
 	UNiagaraSummaryViewViewModel* SummaryViewModel = CastChecked<UNiagaraSummaryViewViewModel>(ViewModel.Get());
 	return SummaryViewModel->GetFunctionCallNode(GetData()->GetPersistentIdentity().Guids[0]);
 }
@@ -169,7 +169,7 @@ void FNiagaraFunctionViewModel::OnScriptApplied(UNiagaraScript* NiagaraScript, F
 
 void FNiagaraFunctionViewModel::ClearCache() const
 {
-	TWeakObjectPtr<UHierarchyViewModelBase> ViewModel = GetHierarchyViewModel();
+	TWeakObjectPtr<UDataHierarchyViewModelBase> ViewModel = GetHierarchyViewModel();
 	UNiagaraSummaryViewViewModel* SummaryViewModel = CastChecked<UNiagaraSummaryViewViewModel>(ViewModel.Get());
 	SummaryViewModel->ClearFunctionCallNodeCache(GetData()->GetPersistentIdentity().Guids[0]);
 }
@@ -471,7 +471,7 @@ void FNiagaraModuleInputViewModel::AppendDynamicContextMenuForSingleElement(UToo
 
 TWeakObjectPtr<UNiagaraNodeFunctionCall> FNiagaraModuleInputViewModel::GetModuleNode() const
 {
-	TWeakObjectPtr<UHierarchyViewModelBase> ViewModel = GetHierarchyViewModel();
+	TWeakObjectPtr<UDataHierarchyViewModelBase> ViewModel = GetHierarchyViewModel();
 	UNiagaraSummaryViewViewModel* SummaryViewModel = CastChecked<UNiagaraSummaryViewViewModel>(ViewModel.Get());
 	return SummaryViewModel->GetFunctionCallNode(GetData()->GetPersistentIdentity().Guids[0]);
 }
@@ -598,7 +598,7 @@ void FNiagaraModuleInputViewModel::RefreshChildrenDataInternal()
 
 TOptional<FInputData> FNiagaraModuleInputViewModel::FindInputDataInternal() const
 {
-	TWeakObjectPtr<UHierarchyViewModelBase> ViewModel = GetHierarchyViewModel();
+	TWeakObjectPtr<UDataHierarchyViewModelBase> ViewModel = GetHierarchyViewModel();
 	UNiagaraSummaryViewViewModel* SummaryViewModel = CastChecked<UNiagaraSummaryViewViewModel>(ViewModel.Get());
 	return SummaryViewModel->GetInputData(*GetData<UNiagaraHierarchyModuleInput>());
 }
@@ -724,7 +724,7 @@ FHierarchyElementViewModel::FCanPerformActionResults FNiagaraAssignmentInputView
 
 TWeakObjectPtr<UNiagaraNodeAssignment> FNiagaraAssignmentInputViewModel::GetAssignmentNode() const
 {
-	TWeakObjectPtr<UHierarchyViewModelBase> ViewModel = GetHierarchyViewModel();
+	TWeakObjectPtr<UDataHierarchyViewModelBase> ViewModel = GetHierarchyViewModel();
 	UNiagaraSummaryViewViewModel* SummaryViewModel = CastChecked<UNiagaraSummaryViewViewModel>(ViewModel.Get());
 	return Cast<UNiagaraNodeAssignment>(SummaryViewModel->GetFunctionCallNode(GetData()->GetPersistentIdentity().Guids[0]));
 }
@@ -771,7 +771,7 @@ bool FNiagaraAssignmentInputViewModel::IsFromBaseEmitter() const
 void FNiagaraAssignmentInputViewModel::ClearCache() const
 {
 	InputDataCache.Reset();
-	TWeakObjectPtr<UHierarchyViewModelBase> ViewModel = GetHierarchyViewModel();
+	TWeakObjectPtr<UDataHierarchyViewModelBase> ViewModel = GetHierarchyViewModel();
 	UNiagaraSummaryViewViewModel* SummaryViewModel = CastChecked<UNiagaraSummaryViewViewModel>(ViewModel.Get());
 	SummaryViewModel->ClearFunctionCallNodeCache(GetData()->GetPersistentIdentity().Guids[0]);
 }
@@ -795,7 +795,7 @@ FHierarchyElementViewModel::FCanPerformActionResults FNiagaraAssignmentInputView
 
 TOptional<FNiagaraStackGraphUtilities::FMatchingFunctionInputData> FNiagaraAssignmentInputViewModel::FindInputDataInternal() const
 {
-	TWeakObjectPtr<UHierarchyViewModelBase> ViewModel = GetHierarchyViewModel();
+	TWeakObjectPtr<UDataHierarchyViewModelBase> ViewModel = GetHierarchyViewModel();
 	UNiagaraSummaryViewViewModel* SummaryViewModel = CastChecked<UNiagaraSummaryViewViewModel>(ViewModel.Get());
 	
 	if(GetAssignmentNode().IsValid())
@@ -956,7 +956,7 @@ FString FNiagaraHierarchyEventHandlerViewModel::ToString() const
 
 FNiagaraEventScriptProperties* FNiagaraHierarchyEventHandlerViewModel::GetEventScriptProperties() const
 {
-	TWeakObjectPtr<UHierarchyViewModelBase> ViewModel = GetHierarchyViewModel();
+	TWeakObjectPtr<UDataHierarchyViewModelBase> ViewModel = GetHierarchyViewModel();
 	UNiagaraSummaryViewViewModel* SummaryViewModel = CastChecked<UNiagaraSummaryViewViewModel>(ViewModel.Get());
 	FGuid UsageID = GetData()->GetPersistentIdentity().Guids[0];
 	
@@ -1057,7 +1057,7 @@ const UHierarchySection* FNiagaraHierarchyEventHandlerViewModel::GetSectionInter
 
 UNiagaraRendererProperties* FNiagaraHierarchyRendererViewModel::GetRendererProperties() const
 {
-	TWeakObjectPtr<UHierarchyViewModelBase> ViewModel = GetHierarchyViewModel();
+	TWeakObjectPtr<UDataHierarchyViewModelBase> ViewModel = GetHierarchyViewModel();
 	UNiagaraSummaryViewViewModel* SummaryViewModel = CastChecked<UNiagaraSummaryViewViewModel>(ViewModel.Get());
 	FGuid RendererGuid = GetData()->GetPersistentIdentity().Guids[0];
 
@@ -1082,7 +1082,7 @@ FString FNiagaraHierarchyEventHandlerPropertiesViewModel::ToString() const
 
 FNiagaraEventScriptProperties* FNiagaraHierarchyEventHandlerPropertiesViewModel::GetEventScriptProperties() const
 {
-	TWeakObjectPtr<UHierarchyViewModelBase> ViewModel = GetHierarchyViewModel();
+	TWeakObjectPtr<UDataHierarchyViewModelBase> ViewModel = GetHierarchyViewModel();
 	UNiagaraSummaryViewViewModel* SummaryViewModel = CastChecked<UNiagaraSummaryViewViewModel>(ViewModel.Get());
 	FGuid UsageID = GetData()->GetPersistentIdentity().Guids[0];
 	
@@ -1165,7 +1165,7 @@ FString FNiagaraHierarchySimStageViewModel::ToString() const
 
 UNiagaraSimulationStageBase* FNiagaraHierarchySimStageViewModel::GetSimStage() const
 {
-	TWeakObjectPtr<UHierarchyViewModelBase> ViewModel = GetHierarchyViewModel();
+	TWeakObjectPtr<UDataHierarchyViewModelBase> ViewModel = GetHierarchyViewModel();
 	UNiagaraSummaryViewViewModel* SummaryViewModel = CastChecked<UNiagaraSummaryViewViewModel>(ViewModel.Get());
 	FGuid SimStageGuid = GetData()->GetPersistentIdentity().Guids[0];
 
@@ -1272,7 +1272,7 @@ FString FNiagaraHierarchySimStagePropertiesViewModel::ToString() const
 
 UNiagaraSimulationStageBase* FNiagaraHierarchySimStagePropertiesViewModel::GetSimStage() const
 {
-	TWeakObjectPtr<UHierarchyViewModelBase> ViewModel = GetHierarchyViewModel();
+	TWeakObjectPtr<UDataHierarchyViewModelBase> ViewModel = GetHierarchyViewModel();
 	UNiagaraSummaryViewViewModel* SummaryViewModel = CastChecked<UNiagaraSummaryViewViewModel>(ViewModel.Get());
 	FGuid SimStageGuid = GetData()->GetPersistentIdentity().Guids[0];
 

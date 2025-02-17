@@ -3,7 +3,7 @@
 #pragma once
 
 #include "NiagaraGraph.h"
-#include "HierarchyViewModelBase.h"
+#include "DataHierarchyViewModelBase.h"
 #include "NiagaraScriptVariable.h"
 #include "ViewModels/NiagaraScriptViewModel.h"
 #include "NiagaraHierarchyScriptParametersViewModel.generated.h"
@@ -53,14 +53,14 @@ class UNiagaraHierarchyScriptCategory : public UHierarchyCategory
  * The view model that defines the script editor's hierarchy editor for input parameters.
  */
 UCLASS()
-class NIAGARAEDITOR_API UNiagaraHierarchyScriptParametersViewModel : public UHierarchyViewModelBase
+class NIAGARAEDITOR_API UNiagaraHierarchyScriptParametersViewModel : public UDataHierarchyViewModelBase
 {
 	GENERATED_BODY()
 public:
 	void Initialize(TSharedRef<FNiagaraScriptViewModel> InScriptViewModel);
 	TSharedRef<FNiagaraScriptViewModel> GetScriptViewModel() const;
 
-	/** UHierarchyViewModelBase */
+	/** UDataHierarchyViewModelBase */
 	virtual UHierarchyRoot* GetHierarchyRoot() const override;
 	/** We set the outer for the source root to the graph, so that both source & hierarchy items have the same outer. */
 	virtual UObject* GetOuterForSourceRoot() const override;

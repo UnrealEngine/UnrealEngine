@@ -46,7 +46,7 @@ TSharedRef<FNiagaraSystemViewModel> UNiagaraUserParametersHierarchyViewModel::Ge
 void UNiagaraUserParametersHierarchyViewModel::Initialize(TSharedRef<FNiagaraSystemViewModel> InSystemViewModel)
 {
 	SystemViewModelWeak = InSystemViewModel;
-	UHierarchyViewModelBase::Initialize();
+	UDataHierarchyViewModelBase::Initialize();
 
 	UNiagaraHierarchyUserParameterRefreshContext* UserParameterRefreshContext = NewObject<UNiagaraHierarchyUserParameterRefreshContext>(this);
 	UserParameterRefreshContext->SetSystem(&InSystemViewModel->GetSystem());

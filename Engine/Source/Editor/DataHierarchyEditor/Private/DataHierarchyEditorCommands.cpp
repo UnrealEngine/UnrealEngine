@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "HierarchyEditorCommands.h"
+#include "DataHierarchyEditorCommands.h"
 
-#define LOCTEXT_NAMESPACE "HierarchyEditorCommands"
+#define LOCTEXT_NAMESPACE "DataHierarchyEditorCommands"
 
-void FHierarchyEditorCommands::RegisterCommands()
+void FDataHierarchyEditorCommands::RegisterCommands()
 {
 	UI_COMMAND(FindInHierarchy, "Find in Hierarchy", "Find the element in the hierarchy", EUserInterfaceActionType::Button, FInputChord(EKeys::F));
 }

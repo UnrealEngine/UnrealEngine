@@ -5,7 +5,7 @@
 #include "Misc/FrameRate.h"
 #include "NiagaraEditorDataBase.h"
 #include "NiagaraEditorData.h"
-#include "HierarchyViewModelBase.h"
+#include "DataHierarchyViewModelBase.h"
 
 #include "NiagaraSystemEditorData.generated.h"
 

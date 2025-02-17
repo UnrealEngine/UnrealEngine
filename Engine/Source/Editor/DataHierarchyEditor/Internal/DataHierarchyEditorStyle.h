@@ -5,7 +5,7 @@
 #include "Styling/SlateStyle.h"
 
 /** Manages the style which provides resources for Hierarchy Editor widgets. */
-class HIERARCHYEDITOR_API FHierarchyEditorStyle : public FSlateStyleSet
+class DATAHIERARCHYEDITOR_API FDataHierarchyEditorStyle : public FSlateStyleSet
 {
 public:
 	static void Register();
@@ -16,14 +16,14 @@ public:
 	static void ReloadTextures();
 
 	/** @return The Slate style set for Hierarchy Editor widgets */
-	static const FHierarchyEditorStyle& Get();
+	static const FDataHierarchyEditorStyle& Get();
 
 	static void ReinitializeStyle();
 
 private:	
-	FHierarchyEditorStyle();
+	FDataHierarchyEditorStyle();
 
-	void InitHierarchyEditor();
+	void InitDataHierarchyEditor();
 
-	static TSharedPtr<FHierarchyEditorStyle> HierarchyEditorStyle;
+	static TSharedPtr<FDataHierarchyEditorStyle> DataHierarchyEditorStyle;
 };

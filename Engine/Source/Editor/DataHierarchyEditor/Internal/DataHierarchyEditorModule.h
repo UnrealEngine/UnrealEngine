@@ -5,9 +5,9 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleManager.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogHierarchyEditor, Log, All)
+DECLARE_LOG_CATEGORY_EXTERN(LogDataHierarchyEditor, Log, All)
 
-class FHierarchyEditorModule : public IModuleInterface
+class FDataHierarchyEditorModule : public IModuleInterface
 {
 public:
     virtual void StartupModule() override;

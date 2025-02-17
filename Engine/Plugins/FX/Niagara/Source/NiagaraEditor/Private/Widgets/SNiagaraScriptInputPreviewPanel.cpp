@@ -2,8 +2,8 @@
 
 #include "Widgets/SNiagaraScriptInputPreviewPanel.h"
 
-#include "HierarchyEditorStyle.h"
-#include "HierarchyViewModelBase.h"
+#include "DataHierarchyEditorStyle.h"
+#include "DataHierarchyViewModelBase.h"
 #include "NiagaraEditorStyle.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraObjectSelection.h"
@@ -133,7 +133,7 @@ TSharedRef<ITableRow> SNiagaraScriptInputPreviewPanel::OnGenerateRow(UHierarchyE
 	{		
 		TableRow = SNew(STableRow<UHierarchyElement*>, TableViewBase)
 		.ToolTipText_UObject(Category, &UHierarchyCategory::GetTooltip)
-		.Style(FHierarchyEditorStyle::Get(), "HierarchyEditor.Row.Category")
+		.Style(FDataHierarchyEditorStyle::Get(), "HierarchyEditor.Row.Category")
 		.Padding(FMargin(0.f, 6.f))
 		[
 			SNew(SRichTextBlock)

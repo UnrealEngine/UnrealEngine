@@ -6,7 +6,7 @@
 #include "IDetailCustomNodeBuilder.h"
 #include "NiagaraComponent.h"
 #include "SNiagaraParameterEditor.h"
-#include "HierarchyViewModelBase.h"
+#include "DataHierarchyViewModelBase.h"
 
 class UNiagaraScriptVariable;
 

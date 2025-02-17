@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "HierarchyEditorStyle.h"
+#include "DataHierarchyEditorStyle.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "Styling/SlateStyleMacros.h"
@@ -11,25 +11,25 @@
 #include "Styling/StarshipCoreStyle.h"
 #include "Styling/StyleColors.h"
 
-TSharedPtr<FHierarchyEditorStyle> FHierarchyEditorStyle::HierarchyEditorStyle = nullptr;
+TSharedPtr<FDataHierarchyEditorStyle> FDataHierarchyEditorStyle::DataHierarchyEditorStyle = nullptr;
 
-void FHierarchyEditorStyle::Register()
+void FDataHierarchyEditorStyle::Register()
 {
 	FSlateStyleRegistry::RegisterSlateStyle(Get());
 }
 
-void FHierarchyEditorStyle::Unregister()
+void FDataHierarchyEditorStyle::Unregister()
 {
 	FSlateStyleRegistry::UnRegisterSlateStyle(Get());
 }
 
-void FHierarchyEditorStyle::Shutdown()
+void FDataHierarchyEditorStyle::Shutdown()
 {
 	Unregister();
-	HierarchyEditorStyle.Reset();
+	DataHierarchyEditorStyle.Reset();
 }
 
-void FHierarchyEditorStyle::InitHierarchyEditor()
+void FDataHierarchyEditorStyle::InitDataHierarchyEditor()
 {
 	const FTextBlockStyle NormalText = FAppStyle::GetWidgetStyle<FTextBlockStyle>("NormalText");
 	FSlateFontInfo CategoryFont = FAppStyle::Get().GetFontStyle(TEXT("DetailsView.CategoryFontStyle"));
@@ -97,30 +97,30 @@ void FHierarchyEditorStyle::InitHierarchyEditor()
 	Set("HierarchyEditor.RootDropIcon", new IMAGE_BRUSH_SVG("Starship/Common/caret-down", CoreStyleConstants::Icon20x20));
 }
 
-FHierarchyEditorStyle::FHierarchyEditorStyle() : FSlateStyleSet("HierarchyEditorStyle")
+FDataHierarchyEditorStyle::FDataHierarchyEditorStyle() : FSlateStyleSet("DataHierarchyEditorStyle")
 {
 	SetContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
-	InitHierarchyEditor();
+	InitDataHierarchyEditor();
 }
 
-void FHierarchyEditorStyle::ReloadTextures()
+void FDataHierarchyEditorStyle::ReloadTextures()
 {
 	FSlateApplication::Get().GetRenderer()->ReloadTextureResources();
 }
 
-const FHierarchyEditorStyle& FHierarchyEditorStyle::Get()
+const FDataHierarchyEditorStyle& FDataHierarchyEditorStyle::Get()
 {
-	if(!HierarchyEditorStyle.IsValid())
+	if(!DataHierarchyEditorStyle.IsValid())
 	{
-		HierarchyEditorStyle = MakeShareable(new FHierarchyEditorStyle());
+		DataHierarchyEditorStyle = MakeShareable(new FDataHierarchyEditorStyle());
 	}
 	
-	return *HierarchyEditorStyle;
+	return *DataHierarchyEditorStyle;
 }
 
-void FHierarchyEditorStyle::ReinitializeStyle()
+void FDataHierarchyEditorStyle::ReinitializeStyle()
 {
 	Unregister();
-	HierarchyEditorStyle.Reset();
+	DataHierarchyEditorStyle.Reset();
 	Register();	
 }

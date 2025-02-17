@@ -1513,7 +1513,7 @@ void UEditorEngine::LoadDefaultEditorModules()
 			TEXT("StructUtilsTestSuite"),
 			TEXT("MassEntityEditor"),
 			TEXT("SVGDistanceField"),
-			TEXT("HierarchyEditor")
+			TEXT("DataHierarchyEditor")
 		};
 
 	FScopedSlowTask ModuleSlowTask((float)UE_ARRAY_COUNT(ModuleNames));

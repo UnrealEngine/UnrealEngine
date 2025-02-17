@@ -1,8 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "HierarchyEditorMisc.h"
+#include "DataHierarchyEditorMisc.h"
 
-FName UE::HierarchyEditor::GetUniqueName(FName CandidateName, const TSet<FName>& ExistingNames)
+FName UE::DataHierarchyEditor::GetUniqueName(FName CandidateName, const TSet<FName>& ExistingNames)
 {
 	// This utility function needs to generate a unique name while only considering the text portion of the name and
 	// not the index, so generate names with 0 indices before using them for comparison.

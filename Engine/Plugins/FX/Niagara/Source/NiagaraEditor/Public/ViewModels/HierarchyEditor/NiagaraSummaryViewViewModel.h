@@ -6,7 +6,7 @@
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeAssignment.h"
 #include "NiagaraSimulationStageBase.h"
-#include "HierarchyViewModelBase.h"
+#include "DataHierarchyViewModelBase.h"
 #include "NiagaraSummaryViewViewModel.generated.h"
 
 class UNiagaraStackEventHandlerPropertiesItem;
@@ -137,7 +137,7 @@ public:
 };
 
 UCLASS(MinimalAPI)
-class UNiagaraSummaryViewViewModel : public UHierarchyViewModelBase
+class UNiagaraSummaryViewViewModel : public UDataHierarchyViewModelBase
 {
 	GENERATED_BODY()
 public:

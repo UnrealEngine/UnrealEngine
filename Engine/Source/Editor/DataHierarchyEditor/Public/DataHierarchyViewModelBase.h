@@ -14,7 +14,7 @@
 #include "Templates/SubclassOf.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
-#include "HierarchyViewModelBase.generated.h"
+#include "DataHierarchyViewModelBase.generated.h"
 
 /** HIERARCHY EDITOR
  *	The hierarchy editor is a generic tool to organize and structure all kinds of data.
@@ -27,8 +27,8 @@
  *  
  *	To use the Hierarchy Editor, you need multiple things:
  *	1) A UHierarchyRoot object that the Hierarchy Editor uses to store the created hierarchy
- *	2) A UHierarchyViewModelBase-derived object that defines core hierarchy rules. This is the main object responsible for configuring your hierarchy.
- *	-- The UHierarchyViewModelBase-derived class has multiple virtual functions you need to override. The key functions are:
+ *	2) A UDataHierarchyViewModelBase-derived object that defines core hierarchy rules. This is the main object responsible for configuring your hierarchy.
+ *	-- The UDataHierarchyViewModelBase-derived class has multiple virtual functions you need to override. The key functions are:
  *	--- a) GetHierarchyRoot(), pointing to the UHierarchyRoot object you created in 1)
  *	--- b) PrepareSourceItems(UHierarchyRoot* SourceRoot, ...), which you need to use to populate the list of elements to be organized.
  *	------ These are transient items and a transient root. You can also add sections and categories here if you wish to structure the source element view.
@@ -38,14 +38,14 @@
  *	------ You can also add categories and sections to the SourceRoot
  *	--- c) Optionally but likely: CreateCustomViewModelForData(UHierarchyElement* Element, ...), which is used to create and assign non-default view models for each hierarchy element
  *	------ You don't need to implement this, but any slightly advanced use case that requires modification to hierarchy logic will need to implement this
- *	3) An SHierarchyEditor widget, which takes in the UHierarchyViewModelBase-derived object you created in 2). This way, the hierarchy editor knows where to store data, and how to initialize.
+ *	3) An SHierarchyEditor widget, which takes in the UDataHierarchyViewModelBase-derived object you created in 2). This way, the hierarchy editor knows where to store data, and how to initialize.
  *	--- Additionally, it has arguments such as 'OnGenerateRowContentWidget', which gives you an ElementViewModel.
  *	--- After determining the type, you can use this to define widgets for each hierarchy element.
  *
  *	Tips and tricks:
  *	1) Each hierarchy element can have a FHierarchyElementIdentity consisting of guid(s) and/or name(s).
  *	--- This can be used to uniquely identify an element, navigate to it and so on.
- *	2) To deal with automated cleanup of stale hierarchy elements that represent external data, you can set a UHierarchyDataRefreshContext-derived object on the UHierarchyViewModelBase object.
+ *	2) To deal with automated cleanup of stale hierarchy elements that represent external data, you can set a UHierarchyDataRefreshContext-derived object on the UDataHierarchyViewModelBase object.
  *	--- The idea is to create a new derived class with objects and properties of the system that uses the Hierarchy Editor.
  *	--- For example, in a graph based system, the DataRefreshContext object can point to the graph.
  *	--- In an FHierarchyElementViewModel's 'DoesExternalDataStillExist' function,
@@ -135,14 +135,14 @@ FORCEINLINE uint32 GetTypeHash(const FHierarchyElementIdentity& Identity)
 }
 
 /** A base class that is used to refresh data that represents external data. Inherit from this class if you need more context data. */
-UCLASS()
-class HIERARCHYEDITOR_API UHierarchyDataRefreshContext : public UObject
+UCLASS(Transient)
+class DATAHIERARCHYEDITOR_API UHierarchyDataRefreshContext : public UObject
 {
 	GENERATED_BODY()
 };
 
 UCLASS()
-class HIERARCHYEDITOR_API UHierarchyElement : public UObject
+class DATAHIERARCHYEDITOR_API UHierarchyElement : public UObject
 {
 	GENERATED_BODY()
 
@@ -270,7 +270,7 @@ void UHierarchyElement::SortChildren(const PREDICATE_CLASS& Predicate, bool bRec
 
 /** A minimal implementation of a section. */
 UCLASS()
-class HIERARCHYEDITOR_API UHierarchySection : public UHierarchyElement
+class DATAHIERARCHYEDITOR_API UHierarchySection : public UHierarchyElement
 {
 	GENERATED_BODY()
 
@@ -298,7 +298,7 @@ private:
 
 /** UHierarchyRoot is used as the main object for serialization purposes, and a transient root is created automatically by the widget to populate the source list of items. */
 UCLASS()
-class HIERARCHYEDITOR_API UHierarchyRoot : public UHierarchyElement
+class DATAHIERARCHYEDITOR_API UHierarchyRoot : public UHierarchyElement
 {
 	GENERATED_BODY()
 public:
@@ -341,7 +341,7 @@ public:
 /** A category, potentially pointing at the section it belongs to. Only top-level categories can belong to sections by default.
  *  Inherit from this to add your own properties.  */
 UCLASS()
-class HIERARCHYEDITOR_API UHierarchyCategory : public UHierarchyElement
+class DATAHIERARCHYEDITOR_API UHierarchyCategory : public UHierarchyElement
 {
 	GENERATED_BODY()
 public:
@@ -380,7 +380,7 @@ struct FHierarchyElementViewModel;
 struct FHierarchySectionViewModel;
 
 /** Inherit from this to allow UI customization for your drag & drop operation by overriding CreateCustomDecorator. */
-class HIERARCHYEDITOR_API FHierarchyDragDropOp : public FDragDropOperation
+class DATAHIERARCHYEDITOR_API FHierarchyDragDropOp : public FDragDropOperation
 {
 public:
 	DRAG_DROP_OPERATOR_TYPE(FHierarchyDragDropOp, FDragDropOperation)
@@ -415,19 +415,19 @@ protected:
 };
 
 UCLASS(BlueprintType)
-class HIERARCHYEDITOR_API UHierarchyMenuContext : public UObject
+class DATAHIERARCHYEDITOR_API UHierarchyMenuContext : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	TWeakObjectPtr<class UHierarchyViewModelBase> HierarchyViewModel;
+	TWeakObjectPtr<class UDataHierarchyViewModelBase> HierarchyViewModel;
 	TArray<TSharedPtr<FHierarchyElementViewModel>> MenuHierarchyElements;
 };
 
 /** The main controller class for the SHierarchyEditor widget. Defines core hierarchy rules.
  *  Inherit from this and override the required virtual functions, instantiate an object, Initialize it and pass it to the SHierarchyEditor widget. */
 UCLASS(Abstract, Transient)
-class HIERARCHYEDITOR_API UHierarchyViewModelBase : public UObject, public FSelfRegisteringEditorUndoClient
+class DATAHIERARCHYEDITOR_API UDataHierarchyViewModelBase : public UObject, public FSelfRegisteringEditorUndoClient
 {
 public:
 	DECLARE_MULTICAST_DELEGATE(FOnHierarchyChanged)
@@ -440,8 +440,8 @@ public:
 
 	GENERATED_BODY()
 
-	UHierarchyViewModelBase();
-	virtual ~UHierarchyViewModelBase() override;
+	UDataHierarchyViewModelBase();
+	virtual ~UDataHierarchyViewModelBase() override;
 
 	/** Initialize is called automatically for you, but it is recommended to call it manually after creating the HierarchyViewModel in your own Initialize function. This lets you access external data. */
 	void Initialize();
@@ -463,12 +463,12 @@ public:
 
 public:
 	/** The hierarchy root the widget is editing. This should point to persistent data stored somewhere else as the serialized root of the hierarchy. */
-	virtual UHierarchyRoot* GetHierarchyRoot() const PURE_VIRTUAL(UHierarchyViewModelBase::GetHierarchyRoot, return nullptr;);
+	virtual UHierarchyRoot* GetHierarchyRoot() const PURE_VIRTUAL(UDataHierarchyViewModelBase::GetHierarchyRoot, return nullptr;);
 	/** The outer for the transient source root creation can be overridden. */
 	virtual UObject* GetOuterForSourceRoot() const { return GetTransientPackage(); }
 	/** Prepares the items we want to create a hierarchy for. Primary purpose is to add children to the source root to gather the items to display in the source panel.
 	 * The root view model is also given as a way to forcefully sync view models to access additional functionality, if needed */
-	virtual void PrepareSourceItems(UHierarchyRoot* SourceRoot, TSharedPtr<FHierarchyRootViewModel> SourceRootViewModel) PURE_VIRTUAL(UHierarchyViewModelBase::PrepareSourceItems,);
+	virtual void PrepareSourceItems(UHierarchyRoot* SourceRoot, TSharedPtr<FHierarchyRootViewModel> SourceRootViewModel) PURE_VIRTUAL(UDataHierarchyViewModelBase::PrepareSourceItems,);
 	/** The class used for creating categories. You can subclass UHierarchyCategory to add new properties. */
 	virtual TSubclassOf<UHierarchyCategory> GetCategoryDataClass() const;
 	/** The class used for creating sections. You can subclass UHierarchySection to add new properties. */
@@ -609,13 +609,13 @@ private:
 /** The base view model for all elements in the hierarchy. There are four base view models inheriting from this; for roots, items, categories, and sections.
  *  When creating a new view model, you should inherit from one of those four base view models.
  */
-struct HIERARCHYEDITOR_API FHierarchyElementViewModel : TSharedFromThis<FHierarchyElementViewModel>, public FTickableEditorObject
+struct DATAHIERARCHYEDITOR_API FHierarchyElementViewModel : TSharedFromThis<FHierarchyElementViewModel>, public FTickableEditorObject
 {
 	DECLARE_DELEGATE(FOnSynced)
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnFilterChild, const TSharedPtr<const FHierarchyElementViewModel> Child);
 	DECLARE_DELEGATE_OneParam(FOnChildRequestedDeletion, TSharedPtr<FHierarchyElementViewModel> Child)
 	
-	FHierarchyElementViewModel(UHierarchyElement* InElement, TSharedPtr<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UHierarchyViewModelBase> InHierarchyViewModel, bool bInIsForHierarchy)
+	FHierarchyElementViewModel(UHierarchyElement* InElement, TSharedPtr<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UDataHierarchyViewModelBase> InHierarchyViewModel, bool bInIsForHierarchy)
 		: Element(InElement)
 		, Parent(InParent)
 		, HierarchyViewModel(InHierarchyViewModel)
@@ -679,7 +679,7 @@ struct HIERARCHYEDITOR_API FHierarchyElementViewModel : TSharedFromThis<FHierarc
 	void Delete();
 	void DeleteChild(TSharedPtr<FHierarchyElementViewModel> Child);
 
-	TWeakObjectPtr<UHierarchyViewModelBase> GetHierarchyViewModel() const { return HierarchyViewModel; }
+	TWeakObjectPtr<UDataHierarchyViewModelBase> GetHierarchyViewModel() const { return HierarchyViewModel; }
 
 	/** Returns a set result if the item can accept a drop either above/onto/below the item.  */
 	TOptional<EItemDropZone> OnCanRowAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone ItemDropZone, TSharedPtr<FHierarchyElementViewModel> Item);
@@ -815,7 +815,7 @@ protected:
 	TWeakPtr<FHierarchyElementViewModel> Parent;
 	TArray<TSharedPtr<FHierarchyElementViewModel>> Children;
 	
-	TWeakObjectPtr<UHierarchyViewModelBase> HierarchyViewModel;
+	TWeakObjectPtr<UDataHierarchyViewModelBase> HierarchyViewModel;
 	
 	TArray<FOnFilterChild> ChildFilters;
 	mutable TArray<TSharedPtr<FHierarchyElementViewModel>> FilteredChildren;
@@ -848,13 +848,13 @@ void FHierarchyElementViewModel::GetChildrenViewModelsForType(TArray<TSharedPtr<
 	}
 }
 
-struct HIERARCHYEDITOR_API FHierarchyRootViewModel : FHierarchyElementViewModel
+struct DATAHIERARCHYEDITOR_API FHierarchyRootViewModel : FHierarchyElementViewModel
 {
 	DECLARE_DELEGATE(FOnSyncPropagated)
 	DECLARE_DELEGATE(FOnSectionsChanged)
 	DECLARE_DELEGATE_OneParam(FOnSingleSectionChanged, TSharedPtr<FHierarchySectionViewModel> AddedSection)
 	
-	FHierarchyRootViewModel(UHierarchyElement* InItem, TWeakObjectPtr<UHierarchyViewModelBase> InHierarchyViewModel, bool bInIsForHierarchy) : FHierarchyElementViewModel(InItem, nullptr, InHierarchyViewModel, bInIsForHierarchy) {}
+	FHierarchyRootViewModel(UHierarchyElement* InItem, TWeakObjectPtr<UDataHierarchyViewModelBase> InHierarchyViewModel, bool bInIsForHierarchy) : FHierarchyElementViewModel(InItem, nullptr, InHierarchyViewModel, bInIsForHierarchy) {}
 	virtual ~FHierarchyRootViewModel() override;
 
 	virtual void Initialize() override;
@@ -887,9 +887,9 @@ private:
 	FOnSectionsChanged OnSectionsChangedDelegate;
 };
 
-struct HIERARCHYEDITOR_API FHierarchySectionViewModel : FHierarchyElementViewModel
+struct DATAHIERARCHYEDITOR_API FHierarchySectionViewModel : FHierarchyElementViewModel
 {
-	FHierarchySectionViewModel(UHierarchySection* InItem, TSharedRef<FHierarchyRootViewModel> InParent, TWeakObjectPtr<UHierarchyViewModelBase> InHierarchyViewModel) : FHierarchyElementViewModel(InItem, InParent, InHierarchyViewModel, InParent->IsForHierarchy()) {}
+	FHierarchySectionViewModel(UHierarchySection* InItem, TSharedRef<FHierarchyRootViewModel> InParent, TWeakObjectPtr<UDataHierarchyViewModelBase> InHierarchyViewModel) : FHierarchyElementViewModel(InItem, InParent, InHierarchyViewModel, InParent->IsForHierarchy()) {}
 	
 	virtual ~FHierarchySectionViewModel() override {}
 
@@ -921,9 +921,9 @@ private:
 	const FSlateBrush* SectionImage = nullptr;
 };
 
-struct HIERARCHYEDITOR_API FHierarchyItemViewModel : FHierarchyElementViewModel
+struct DATAHIERARCHYEDITOR_API FHierarchyItemViewModel : FHierarchyElementViewModel
 {
-	FHierarchyItemViewModel(UHierarchyItem* InElement, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UHierarchyViewModelBase> InHierarchyViewModel) : FHierarchyElementViewModel(InElement, InParent, InHierarchyViewModel, InParent->IsForHierarchy()) {}
+	FHierarchyItemViewModel(UHierarchyItem* InElement, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UDataHierarchyViewModelBase> InHierarchyViewModel) : FHierarchyElementViewModel(InElement, InParent, InHierarchyViewModel, InParent->IsForHierarchy()) {}
 	
 	virtual ~FHierarchyItemViewModel() override {}
 
@@ -935,9 +935,9 @@ struct HIERARCHYEDITOR_API FHierarchyItemViewModel : FHierarchyElementViewModel
 	virtual void OnDroppedOnInternal(TSharedPtr<FHierarchyElementViewModel> DroppedItem, EItemDropZone ItemDropZone) override;
 };
 
-struct HIERARCHYEDITOR_API FHierarchyCategoryViewModel : FHierarchyElementViewModel
+struct DATAHIERARCHYEDITOR_API FHierarchyCategoryViewModel : FHierarchyElementViewModel
 {
-	FHierarchyCategoryViewModel(UHierarchyCategory* InCategory, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UHierarchyViewModelBase> InHierarchyViewModel) : FHierarchyElementViewModel(InCategory, InParent, InHierarchyViewModel, InParent->IsForHierarchy()) {}
+	FHierarchyCategoryViewModel(UHierarchyCategory* InCategory, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UDataHierarchyViewModelBase> InHierarchyViewModel) : FHierarchyElementViewModel(InCategory, InParent, InHierarchyViewModel, InParent->IsForHierarchy()) {}
 	virtual ~FHierarchyCategoryViewModel() override{}
 
 	FText GetCategoryName() const { return GetData<UHierarchyCategory>()->GetCategoryAsText(); }
@@ -955,7 +955,7 @@ struct HIERARCHYEDITOR_API FHierarchyCategoryViewModel : FHierarchyElementViewMo
 	virtual void OnDroppedOnInternal(TSharedPtr<FHierarchyElementViewModel> DroppedItem, EItemDropZone ItemDropZone) override;
 };
 
-class HIERARCHYEDITOR_API FSectionDragDropOp : public FHierarchyDragDropOp
+class DATAHIERARCHYEDITOR_API FSectionDragDropOp : public FHierarchyDragDropOp
 {
 public:
 	DRAG_DROP_OPERATOR_TYPE(FSectionDragDropOp, FHierarchyDragDropOp)

@@ -89,7 +89,7 @@ public class NiagaraEditor : ModuleRules
                 "AppFramework",
 				"ToolWidgets",
 				"Sequencer",
-				"HierarchyEditor"
+				"DataHierarchyEditor"
             }
         );
 
