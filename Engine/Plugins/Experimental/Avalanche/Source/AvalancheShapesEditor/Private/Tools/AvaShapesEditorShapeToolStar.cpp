@@ -31,13 +31,3 @@ void UAvaShapesEditorShapeToolStar::OnRegisterTool(IAvalancheInteractiveToolsMod
 	
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(ToolParameters));
 }
-
-void UAvaShapesEditorShapeToolStar::InitShape(UAvaShapeDynamicMeshBase* InShape) const
-{
-	UAvaShapeStarDynamicMesh* Star = Cast<UAvaShapeStarDynamicMesh>(InShape);
-	check(Star);
-
-	Star->SetSize2D({DefaultDim, DefaultDim});
-
-	Super::InitShape(InShape);
-}

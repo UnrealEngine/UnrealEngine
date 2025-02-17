@@ -31,13 +31,3 @@ void UAvaShapesEditorShapeToolChevron::OnRegisterTool(IAvalancheInteractiveTools
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(ToolParameters));
 }
-
-void UAvaShapesEditorShapeToolChevron::InitShape(UAvaShapeDynamicMeshBase* InShape) const
-{
-	UAvaShapeChevronDynamicMesh* Chevron = Cast<UAvaShapeChevronDynamicMesh>(InShape);
-	check(Chevron);
-
-	Chevron->SetSize2D({DefaultDim, DefaultDim});
-
-	Super::InitShape(InShape);
-}

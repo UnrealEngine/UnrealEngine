@@ -11,17 +11,10 @@ class UAvaShapesEditorShapeToolCone : public UAvaShapesEditorShapeAreaToolBase
 	GENERATED_BODY()
 
 public:
-	static const TCHAR* ConeToolIdentifier;
-	static const TCHAR* CylinderToolIdentifier;
-
 	UAvaShapesEditorShapeToolCone();
 
+protected:
 	//~ Begin UAvaInteractiveToolsToolBase
 	virtual void OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule) override;
 	//~ End UAvaInteractiveToolsToolBase
-
-protected:
-	//~ Begin UAvaShapesEditorShapeToolBase
-	virtual void InitShape(UAvaShapeDynamicMeshBase* InShape) const override;
-	//~ End UAvaShapesEditorShapeToolBase
 };

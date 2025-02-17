@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tools/AvaInteractiveToolsToolBase.h"
+
+#include "ActorFactories/ActorFactory.h"
 #include "AvaInteractiveToolsSettings.h"
 #include "AvalancheInteractiveToolsModule.h"
 #include "AvaViewportUtils.h"
@@ -228,54 +230,66 @@ AActor* UAvaInteractiveToolsToolBase::SpawnActor(TSubclassOf<AActor> InActorClas
 AActor* UAvaInteractiveToolsToolBase::SpawnActor(TSubclassOf<AActor> InActorClass, EAvaViewportStatus InViewportStatus, 
 	const FVector2f& InViewportPosition, bool bInPreview, FString* InActorLabelOverride)
 {
-	UWorld* World = nullptr;;
-	FVector SpawnLocation = FVector::ZeroVector;
-	FRotator SpawnRotation = FRotator::ZeroRotator;
-	if (IToolsContextQueriesAPI* ContextAPI = GetToolManager()->GetContextQueriesAPI())
+	auto GetSpawnContext = [this, &InViewportPosition, &InViewportStatus](UWorld*& OutWorld, FVector& OutSpawnLocation, FRotator& OutSpawnRotation)->bool
 	{
-		const bool bUseIdentityLocation = UseIdentityLocation();
-		const bool bUseIdentityRotation = UseIdentityRotation();
+		bool bSuccess = false;
 
-		if (FViewport* Viewport = ContextAPI->GetFocusedViewport())
+		if (const IToolsContextQueriesAPI* ContextAPI = GetToolManager()->GetContextQueriesAPI())
 		{
-			FVector CameraForward = FVector(1, 0, 0);
+			const bool bUseIdentityLocation = UseIdentityLocation();
+			const bool bUseIdentityRotation = UseIdentityRotation();
 
-			if (TSharedPtr<IAvaViewportClient> AvaViewportClient = FAvaViewportUtils::GetAvaViewportClient(Viewport))
+			if (FViewport* Viewport = ContextAPI->GetFocusedViewport())
 			{
-				CameraForward = AvaViewportClient->GetViewportViewTransform().TransformVectorNoScale(FVector::ForwardVector);
-				CameraForward.Z = 0;
-			}
+				FVector CameraForward = FVector(1, 0, 0);
 
-			const bool bSuccess = ViewportPositionToWorldPositionAndOrientation(
-				InViewportStatus,
-				InViewportPosition,
-				World,
-				SpawnLocation,
-				SpawnRotation
-			);
-
-			if (!bSuccess)
-			{
-				return nullptr;
-			}
-
-			if (bUseIdentityLocation)
-			{
-				SpawnLocation = FVector::ZeroVector;
-			}
-
-			if (bUseIdentityRotation)
-			{
-				if (CameraForward.Dot(FVector::ForwardVector) >= 0)
+				if (const TSharedPtr<IAvaViewportClient> AvaViewportClient = FAvaViewportUtils::GetAvaViewportClient(Viewport))
 				{
-					SpawnRotation = FRotator::ZeroRotator;
+					CameraForward = AvaViewportClient->GetViewportViewTransform().TransformVectorNoScale(FVector::ForwardVector);
+					CameraForward.Z = 0;
 				}
-				else
+
+				bSuccess = ViewportPositionToWorldPositionAndOrientation(
+					InViewportStatus,
+					InViewportPosition,
+					OutWorld,
+					OutSpawnLocation,
+					OutSpawnRotation
+				);
+
+				if (!bSuccess || !IsValid(OutWorld))
 				{
-					SpawnRotation = FRotator(0, 180, 0);
+					return false;
+				}
+
+				if (bUseIdentityLocation)
+				{
+					OutSpawnLocation = FVector::ZeroVector;
+				}
+
+				if (bUseIdentityRotation)
+				{
+					if (CameraForward.Dot(FVector::ForwardVector) >= 0)
+					{
+						OutSpawnRotation = FRotator::ZeroRotator;
+					}
+					else
+					{
+						OutSpawnRotation = FRotator(0, 180, 0);
+					}
 				}
 			}
 		}
+
+		return bSuccess;
+	};
+	
+	UWorld* World = nullptr;
+	FVector SpawnLocation = FVector::ZeroVector;
+	FRotator SpawnRotation = FRotator::ZeroRotator;
+	if (!GetSpawnContext(World, SpawnLocation, SpawnRotation))
+	{
+		return nullptr;
 	}
 
 	FActorSpawnParameters SpawnParams;
@@ -298,7 +312,38 @@ AActor* UAvaInteractiveToolsToolBase::SpawnActor(TSubclassOf<AActor> InActorClas
 		SpawnParams.ObjectFlags |= RF_Transactional;
 	}
 
-	AActor* NewActor = World->SpawnActor<AActor>(InActorClass, SpawnLocation, SpawnRotation, SpawnParams);
+	UActorFactory* ActorFactory = nullptr;
+	const FAvaInteractiveToolsToolParameters* ActiveToolParameters = GetActiveToolParameters();
+
+	if (ActiveToolParameters)
+	{
+		if (ActiveToolParameters->Factory)
+		{
+			ActorFactory = ActiveToolParameters->Factory;
+		}
+		else if (ActiveToolParameters->FactoryClass)
+		{
+			ActorFactory = GEditor->FindActorFactoryByClass(ActiveToolParameters->FactoryClass);
+		}
+	}
+
+	if (!ActorFactory)
+	{
+		ActorFactory = GEditor->FindActorFactoryForActorClass(InActorClass);
+	}
+
+	AActor* NewActor = nullptr;
+
+	if (ActorFactory)
+	{
+		const FTransform SpawnTransform(SpawnRotation, SpawnLocation);
+		NewActor = ActorFactory->CreateActor(InActorClass.Get(), World->PersistentLevel, SpawnTransform, SpawnParams);
+	}
+
+	if (!NewActor)
+	{
+		NewActor = World->SpawnActor<AActor>(InActorClass, SpawnLocation, SpawnRotation, SpawnParams);
+	}
 
 	if (bUseOverride)
 	{

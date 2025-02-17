@@ -31,13 +31,3 @@ void UAvaShapesEditorShapeToolRing::OnRegisterTool(IAvalancheInteractiveToolsMod
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(ToolParameters));
 }
-
-void UAvaShapesEditorShapeToolRing::InitShape(UAvaShapeDynamicMeshBase* InShape) const
-{
-	UAvaShapeRingDynamicMesh* Ring = Cast<UAvaShapeRingDynamicMesh>(InShape);
-	check(Ring);
-
-	Ring->SetSize2D({DefaultDim, DefaultDim});
-
-	Super::InitShape(InShape);
-}

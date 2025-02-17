@@ -14,11 +14,22 @@
 UAvaShapeFactory::UAvaShapeFactory()
 {
 	NewActorClass = AAvaShapeActor::StaticClass();
+	MeshSize = FVector(UAvaShapesEditorShapeToolBase::DefaultDim);
 }
 
 void UAvaShapeFactory::SetMeshClass(TSubclassOf<UAvaShapeDynamicMeshBase> InMeshClass)
 {
 	MeshClass = InMeshClass;
+}
+
+void UAvaShapeFactory::SetMeshSize(const FVector& InMeshSize)
+{
+	MeshSize = InMeshSize;
+}
+
+void UAvaShapeFactory::SetMeshFunction(TFunction<void(UAvaShapeDynamicMeshBase*)> InFunction)
+{
+	MeshFunction = InFunction;
 }
 
 bool UAvaShapeFactory::CanCreateActorFrom(const FAssetData& AssetData, FText& OutErrorMsg)
@@ -59,25 +70,15 @@ AActor* UAvaShapeFactory::SpawnActor(UObject* InAsset, ULevel* InLevel, const FT
 	AAvaShapeActor* ShapeActor = World->SpawnActor<AAvaShapeActor>(AAvaShapeActor::StaticClass(), InTransform, Params);
 
 	UAvaShapeDynamicMeshBase* MeshBase = NewObject<UAvaShapeDynamicMeshBase>(ShapeActor, MeshClass.Get());
-
-	if (UAvaShape2DDynMeshBase* Mesh2D = Cast<UAvaShape2DDynMeshBase>(MeshBase))
-	{
-		Mesh2D->SetSize2D({
-			UAvaShapesEditorShapeToolBase::DefaultDim,
-			UAvaShapesEditorShapeToolBase::DefaultDim
-		});
-	}
-	else if (UAvaShape3DDynMeshBase* Mesh3D = Cast<UAvaShape3DDynMeshBase>(MeshBase))
-	{
-		Mesh3D->SetSize3D({
-			UAvaShapesEditorShapeToolBase::DefaultDim,
-			UAvaShapesEditorShapeToolBase::DefaultDim,
-			UAvaShapesEditorShapeToolBase::DefaultDim
-		});
-	}
+	MeshBase->SetSize3D(MeshSize);
 
 	const FAvaShapeParametricMaterial DefaultParametricMaterial;
 	MeshBase->SetParametricMaterial(UAvaShapeDynamicMeshBase::MESH_INDEX_PRIMARY, DefaultParametricMaterial);
+
+	if (MeshFunction.IsSet())
+	{
+		MeshFunction(MeshBase);
+	}
 
 	ShapeActor->SetDynamicMesh(MeshBase);
 

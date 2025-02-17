@@ -23,6 +23,9 @@ protected:
 	//~ Begin IToolkit
 	virtual FName GetToolkitFName() const override;
 	virtual FText GetBaseToolkitName() const override;
+	virtual void GetToolPaletteNames(TArray<FName>& PaletteNames) const override;
+	virtual FText GetToolPaletteDisplayName(FName Palette) const override;
+	virtual void OnToolPaletteChanged(FName PaletteName) override;
 	//~ End IToolkit
 
 	//~ Begin FModeToolkit
@@ -31,7 +34,6 @@ protected:
 	virtual bool HasExclusiveToolPalettes() const override { return false; }
 	virtual void OnToolStarted(UInteractiveToolManager* InManager, UInteractiveTool* InTool) override;
 	virtual void OnToolEnded(UInteractiveToolManager* InManager, UInteractiveTool* InTool) override;
-	virtual void InvokeUI() override;
 	//~ End FModeToolkit
 
 	//~ Begin FModeToolkit

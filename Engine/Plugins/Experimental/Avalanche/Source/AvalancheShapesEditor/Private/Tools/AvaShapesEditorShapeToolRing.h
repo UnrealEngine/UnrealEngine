@@ -13,12 +13,8 @@ class UAvaShapesEditorShapeToolRing : public UAvaShapesEditorShapeAreaToolBase
 public:
 	UAvaShapesEditorShapeToolRing();
 
+protected:
 	//~ Begin UAvaInteractiveToolsToolBase
 	virtual void OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule) override;
 	//~ End UAvaInteractiveToolsToolBase
-
-protected:
-	//~ Begin UAvaShapesEditorShapeToolBase
-	virtual void InitShape(UAvaShapeDynamicMeshBase* InShape) const override;
-	//~ End UAvaShapesEditorShapeToolBase
 };

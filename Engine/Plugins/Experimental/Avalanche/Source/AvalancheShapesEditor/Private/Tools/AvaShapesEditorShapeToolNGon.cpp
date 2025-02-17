@@ -31,13 +31,3 @@ void UAvaShapesEditorShapeToolNGon::OnRegisterTool(IAvalancheInteractiveToolsMod
 	
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(ToolParameters));
 }
-
-void UAvaShapesEditorShapeToolNGon::InitShape(UAvaShapeDynamicMeshBase* InShape) const
-{
-	UAvaShapeNGonDynamicMesh* NGon = Cast<UAvaShapeNGonDynamicMesh>(InShape);
-	check(NGon);
-
-	NGon->SetSize2D({DefaultDim, DefaultDim});
-
-	Super::InitShape(InShape);
-}

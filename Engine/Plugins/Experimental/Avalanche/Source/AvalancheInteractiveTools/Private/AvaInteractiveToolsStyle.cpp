@@ -7,6 +7,7 @@
 #include "Math/MathFwd.h"
 #include "Misc/Paths.h"
 #include "Styling/AppStyle.h"
+#include "Styling/CoreStyle.h"
 #include "Styling/StyleColors.h"
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
@@ -23,21 +24,33 @@ FAvaInteractiveToolsStyle::FAvaInteractiveToolsStyle()
 	SetContentRoot(Plugin->GetBaseDir() / TEXT("Resources"));
 	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
 
-	FToolBarStyle ToolbarStyle = FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("EditorViewportToolBar");
-	FTextBlockStyle TextStyle = FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("SmallText");
+	const FTextBlockStyle TextStyle = FTextBlockStyle()
+		.SetFont(FCoreStyle::GetDefaultFontStyle("Regular", 6))
+		.SetColorAndOpacity(FLinearColor(0.4f, 0.4f, 0.4f))
+		.SetOverflowPolicy(ETextOverflowPolicy::Clip);
 
+	const FMargin Margin(0.5f);
+	FToolBarStyle ToolbarStyle = FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("EditorViewportToolBar");
 	ToolbarStyle
-		.SetButtonPadding(FMargin(2.f))
+	    .SetComboLabelMaxWidth(38.f)
+		.SetComboLabelMinWidth(38.f)
+		.SetButtonContentMaxWidth(38.f)
 		.SetAllowWrapButton(true)
 		.SetIconSize(Icon16x16)
-		.SetIconPadding(FMargin(2.f))
-		.SetLabelPadding(FMargin(2.f))
+		.SetButtonPadding(Margin)
+		.SetIconPadding(Margin)
+		.SetLabelPadding(Margin)
 		.SetLabelStyle(TextStyle)
-		.SetBackground(FSlateColorBrush(FStyleColors::Panel));
+		.SetBlockPadding(Margin)
+		.SetBackgroundPadding(Margin)
+		.SetCheckBoxPadding(Margin)
+		.SetBackground(FSlateColorBrush(FStyleColors::Transparent));
 
 	Set("ViewportToolbar", ToolbarStyle);
+
 	Set("AvaInteractiveTools.ToggleViewportToolbar", new IMAGE_BRUSH_SVG("Icons/EditorIcons/visible", Icon16x16));
 	Set("AvaInteractiveTools.OpenViewportToolbarSettings", new IMAGE_BRUSH_SVG("Icons/EditorIcons/settings", Icon16x16));
+	Set("AvaInteractiveTools.Dropdown", new IMAGE_BRUSH_SVG("Icons/EditorIcons/chevron-down", Icon16x16));
 
 	Set("Icons.Toolbox", new IMAGE_BRUSH(TEXT("Icons/ToolboxIcons/toolbox"), Icon16x16));
 

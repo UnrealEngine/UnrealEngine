@@ -74,7 +74,14 @@ void UAvaShapesEditorShapeToolLine::OnRegisterTool(IAvalancheInteractiveToolsMod
 				return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaShapesEditorShapeToolLine>(InEdMode);
 			}),
 		nullptr,
-		CreateFactory<UAvaShapeLineDynamicMesh>()
+		CreateFactory<UAvaShapeLineDynamicMesh>(
+			DefaultDim,
+			[](UAvaShapeDynamicMeshBase* InMesh)
+			{
+				UAvaShapeLineDynamicMesh* Line = Cast<UAvaShapeLineDynamicMesh>(InMesh);
+				Line->SetLineWidth(3.f);
+			}
+		)
 	};
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(ToolParameters));
@@ -132,16 +139,6 @@ void UAvaShapesEditorShapeToolLine::OnViewportPlannerUpdate()
 				checkNoEntry();
 		}
 	}
-}
-
-void UAvaShapesEditorShapeToolLine::InitShape(UAvaShapeDynamicMeshBase* InShape) const
-{
-	UAvaShapeLineDynamicMesh* Line = Cast<UAvaShapeLineDynamicMesh>(InShape);
-	check(Line);
-
-	Line->SetLineWidth(3.f);
-
-	Super::InitShape(InShape);
 }
 
 void UAvaShapesEditorShapeToolLine::SetShapeSize(AAvaShapeActor* InShapeActor, const FVector2D& InShapeSize) const

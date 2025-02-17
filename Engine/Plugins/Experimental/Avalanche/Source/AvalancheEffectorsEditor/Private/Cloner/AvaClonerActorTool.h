@@ -15,6 +15,5 @@ public:
 
 	//~ Begin UAvaInteractiveToolsToolBase
 	virtual void OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule) override;
-	virtual void OnActorSpawned(AActor* InActor) override;
 	//~ End UAvaInteractiveToolsToolBase
 };

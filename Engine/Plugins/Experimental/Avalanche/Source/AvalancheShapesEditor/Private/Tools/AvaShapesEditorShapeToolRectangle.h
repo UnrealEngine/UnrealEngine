@@ -11,17 +11,10 @@ class UAvaShapesEditorShapeToolRectangle : public UAvaShapesEditorShapeAreaToolB
 	GENERATED_BODY()
 
 public:
-	static const TCHAR* SquareToolIdentifier;
-	static const TCHAR* RectangleToolIdentifier;
-	
 	UAvaShapesEditorShapeToolRectangle();
 
+protected:
 	//~ Begin UAvaInteractiveToolsToolBase
 	virtual void OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule) override;
 	//~ End UAvaInteractiveToolsToolBase
-
-protected:
-	//~ Begin UAvaShapesEditorShapeToolBase
-	virtual void InitShape(UAvaShapeDynamicMeshBase* InShape) const override;
-	//~ End UAvaShapesEditorShapeToolBase
 };

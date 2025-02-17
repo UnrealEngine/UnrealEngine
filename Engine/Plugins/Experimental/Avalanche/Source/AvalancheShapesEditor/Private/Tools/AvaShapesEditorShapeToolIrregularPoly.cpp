@@ -34,7 +34,9 @@ void UAvaShapesEditorShapeToolIrregularPoly::OnRegisterTool(IAvalancheInteractiv
 			[](UEdMode* InEdMode)
 			{
 				return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaShapesEditorShapeToolIrregularPoly>(InEdMode);
-			})
+			}),
+		nullptr,
+		CreateFactory<UAvaShapeIrregularPolygonDynamicMesh>()
 	};
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(ToolParameters));
@@ -127,14 +129,6 @@ void UAvaShapesEditorShapeToolIrregularPoly::OnViewportPlannerUpdate()
 			}
 		}
 	}
-}
-
-void UAvaShapesEditorShapeToolIrregularPoly::InitShape(UAvaShapeDynamicMeshBase* InShape) const
-{
-	UAvaShapeIrregularPolygonDynamicMesh* IrregularPoly = Cast<UAvaShapeIrregularPolygonDynamicMesh>(InShape);
-	check(IrregularPoly);
-
-	Super::InitShape(InShape);
 }
 
 int32 UAvaShapesEditorShapeToolIrregularPoly::FindOverlappingPointIndex(const FVector2f& InPosition) const

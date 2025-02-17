@@ -31,13 +31,3 @@ void UAvaShapesEditorShapeToolEllipse::OnRegisterTool(IAvalancheInteractiveTools
 	
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(ToolParameters));
 }
-
-void UAvaShapesEditorShapeToolEllipse::InitShape(UAvaShapeDynamicMeshBase* InShape) const
-{
-	UAvaShapeEllipseDynamicMesh* Ellipse = Cast<UAvaShapeEllipseDynamicMesh>(InShape);
-	check(Ellipse);
-
-	Ellipse->SetSize2D({DefaultDim, DefaultDim});
-
-	Super::InitShape(InShape);
-}

@@ -5,7 +5,6 @@
 #include "Builders/AvaInteractiveToolsToolBuilder.h"
 #include "Cloner/CEClonerActor.h"
 #include "Cloner/CEClonerActorFactory.h"
-#include "Cloner/CEClonerComponent.h"
 
 UAvaClonerActorTool::UAvaClonerActorTool()
 {
@@ -22,6 +21,9 @@ void UAvaClonerActorTool::OnRegisterTool(IAvalancheInteractiveToolsModule* InAIT
 	const FString ToolIdentifier = TEXT("Clone Actor Tool ");
 	for (const TPair<FName, TSharedPtr<FUICommandInfo>>& ClonerCommandPair : FAvaEffectorsEditorCommands::Get().Tool_Actor_Cloners)
 	{
+		UCEClonerActorFactory* ClonerActorFactory = CreateActorFactory<UCEClonerActorFactory>();
+		ClonerActorFactory->SetClonerLayout(ClonerCommandPair.Key);
+		
 		FAvaInteractiveToolsToolParameters ToolParameters =
 		{
 			ClonerCommandPair.Value,
@@ -33,25 +35,10 @@ void UAvaClonerActorTool::OnRegisterTool(IAvalancheInteractiveToolsModule* InAIT
 					return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaClonerActorTool>(InEdMode);
 				}),
 			ActorClass,
-			CreateActorFactory<UCEClonerActorFactory>(),
+			ClonerActorFactory,
 			FText::FromString(ClonerCommandPair.Key.ToString()),
 		};
 
 		InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryNameCloner, MoveTemp(ToolParameters));
-	}
-}
-
-void UAvaClonerActorTool::OnActorSpawned(AActor* InActor)
-{
-	Super::OnActorSpawned(InActor);
-
-	if (const ACEClonerActor* ClonerActor = Cast<ACEClonerActor>(InActor))
-	{
-		const FAvaInteractiveToolsToolParameters* ActiveTool = GetActiveToolParameters();
-
-		if (ActiveTool && ActiveTool->Label.IsSet())
-		{
-			ClonerActor->GetClonerComponent()->SetLayoutName(FName(ActiveTool->Label.GetValue().ToString()));
-		}
 	}
 }

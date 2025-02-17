@@ -19,7 +19,7 @@ void UAvaInteractiveToolsActorToolNull::OnRegisterTool(IAvalancheInteractiveTool
 	{
 		FAvaInteractiveToolsCommands::Get().Tool_Actor_Null,
 		TEXT("Null Actor Tool"),
-		1000,
+		2000,
 		FAvalancheInteractiveToolsCreateBuilder::CreateLambda(
 			[](UEdMode* InEdMode)
 			{

@@ -11,6 +11,9 @@
 #include "InteractiveToolManager.h"
 #include "ToolContextInterfaces.h"
 
+const FVector UAvaShapesEditorShapeToolBase::DefaultDim = FVector(100);
+TFunction<void(UAvaShapeDynamicMeshBase*)> UAvaShapesEditorShapeToolBase::DefaultFunction = [](UAvaShapeDynamicMeshBase*){};
+
 UAvaShapesEditorShapeToolBase::UAvaShapesEditorShapeToolBase()
 {
 	ActorClass = AAvaShapeActor::StaticClass();
@@ -26,27 +29,14 @@ bool UAvaShapesEditorShapeToolBase::OnBegin()
 	return Super::OnBegin();
 }
 
-AActor* UAvaShapesEditorShapeToolBase::SpawnActor(TSubclassOf<AActor> InActorClass, EAvaViewportStatus InViewportStatus,
-	const FVector2f& InViewportPosition, bool bInPreview, FString* InActorLabelOverride)
+void UAvaShapesEditorShapeToolBase::OnActorSpawned(AActor* InActor)
 {
-	FString ActorLabelOverride = (InActorLabelOverride && !InActorLabelOverride->IsEmpty())
-		? *InActorLabelOverride
-		: GetActorNameOverride();
+	Super::OnActorSpawned(InActor);
 
-	AActor* NewActor = Super::SpawnActor(InActorClass, InViewportStatus, InViewportPosition, bInPreview, &ActorLabelOverride);
-
-	if (AAvaShapeActor* ShapeActor = Cast<AAvaShapeActor>(NewActor))
+	if (const AAvaShapeActor* ShapeActor = Cast<AAvaShapeActor>(InActor))
 	{
-		UAvaShapeDynamicMeshBase* NewShape = NewObject<UAvaShapeDynamicMeshBase>(ShapeActor, ShapeClass);
-		SetShapeSize(ShapeActor, FVector2D(DefaultDim, DefaultDim));
-		InitShape(NewShape);
-
-		ShapeActor->SetDynamicMesh(NewShape);
-
-		SetToolkitSettingsObject(NewShape);
+		SetToolkitSettingsObject(ShapeActor->GetDynamicMesh());
 	}
-
-	return NewActor;
 }
 
 FString UAvaShapesEditorShapeToolBase::GetActorNameOverride() const
@@ -57,11 +47,6 @@ FString UAvaShapesEditorShapeToolBase::GetActorNameOverride() const
 	}
 
 	return "";
-}
-
-void UAvaShapesEditorShapeToolBase::InitShape(UAvaShapeDynamicMeshBase* InShape) const
-{
-	InShape->SetParametricMaterial(UAvaShapeDynamicMeshBase::MESH_INDEX_PRIMARY, DefaultMaterialParams);
 }
 
 void UAvaShapesEditorShapeToolBase::SetShapeSize(AAvaShapeActor* InShapeActor, const FVector2D& InShapeSize) const
@@ -84,7 +69,8 @@ void UAvaShapesEditorShapeToolBase::SetShapeSize(AAvaShapeActor* InShapeActor, c
 	}
 	else if (UAvaShape3DDynMeshBase* Mesh3D = Cast<UAvaShape3DDynMeshBase>(MeshBase))
 	{
-		Mesh3D->SetSize3D({DefaultDim, InShapeSize.X, InShapeSize.Y});
+		const FVector Size3D = Mesh3D->GetSize3D();
+		Mesh3D->SetSize3D({Size3D.X, InShapeSize.X, InShapeSize.Y});
 	}
 	else
 	{

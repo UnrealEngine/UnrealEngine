@@ -13,12 +13,8 @@ class UAvaShapesEditorShapeToolEllipse : public UAvaShapesEditorShapeAreaToolBas
 public:
 	UAvaShapesEditorShapeToolEllipse();
 
+protected:
 	//~ Begin UAvaInteractiveToolsToolBase
 	virtual void OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule) override;
 	//~ End UAvaInteractiveToolsToolBase
-
-protected:
-	//~ Begin UAvaShapesEditorShapeToolBase
-	virtual void InitShape(UAvaShapeDynamicMeshBase* InShape) const override;
-	//~ End UAvaShapesEditorShapeToolBase
 };

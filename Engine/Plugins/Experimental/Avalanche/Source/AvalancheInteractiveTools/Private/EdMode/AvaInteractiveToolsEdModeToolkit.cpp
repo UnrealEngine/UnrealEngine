@@ -7,6 +7,7 @@
 #include "AvaInteractiveToolsSettings.h"
 #include "AvaInteractiveToolsStyle.h"
 #include "IAvalancheInteractiveToolsModule.h"
+#include "Toolkits/AssetEditorModeUILayer.h"
 #include "Tools/UEdMode.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -43,6 +44,32 @@ FText FAvaInteractiveToolsEdModeToolkit::GetBaseToolkitName() const
 	return LOCTEXT("DisplayName", "AvaInteractiveToolsEdMode Tool");
 }
 
+void FAvaInteractiveToolsEdModeToolkit::GetToolPaletteNames(TArray<FName>& InPaletteName) const
+{
+	const TMap<FName, TSharedPtr<FUICommandInfo>>& Categories = IAvalancheInteractiveToolsModule::Get().GetCategories();
+	Categories.GetKeys(InPaletteName);
+}
+
+FText FAvaInteractiveToolsEdModeToolkit::GetToolPaletteDisplayName(FName InPaletteName) const
+{
+	const TMap<FName, TSharedPtr<FUICommandInfo>>& Categories = IAvalancheInteractiveToolsModule::Get().GetCategories();
+
+	if (const TSharedPtr<FUICommandInfo>* CommandInfo = Categories.Find(InPaletteName))
+	{
+		return CommandInfo->Get()->GetLabel();
+	}
+
+	return FText::FromName(InPaletteName);
+}
+
+void FAvaInteractiveToolsEdModeToolkit::OnToolPaletteChanged(FName InPaletteName)
+{
+	if (UAvaInteractiveToolsEdMode* AvaInteractiveToolsEdMode = Cast<UAvaInteractiveToolsEdMode>(GetScriptableEditorMode().Get()))
+	{
+		AvaInteractiveToolsEdMode->OnToolPaletteChanged(InPaletteName);
+	}
+}
+
 void FAvaInteractiveToolsEdModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode)
 {
 	FModeToolkit::Init(InitToolkitHost, InOwningMode);
@@ -60,14 +87,16 @@ void FAvaInteractiveToolsEdModeToolkit::OnToolEnded(UInteractiveToolManager* InM
 	// Nothing
 }
 
-void FAvaInteractiveToolsEdModeToolkit::InvokeUI()
-{
-	// Nothing
-}
-
 void FAvaInteractiveToolsEdModeToolkit::RequestModeUITabs()
 {
-	// Nothing
+	if (!HasIntegratedToolPalettes() && !HasToolkitBuilder())
+	{
+		const TSharedPtr<FAssetEditorModeUILayer> ModeUILayerPtr = ModeUILayer.Pin();
+		ToolbarInfo.OnSpawnTab = FOnSpawnTab::CreateSP(SharedThis(this), &FAvaInteractiveToolsEdModeToolkit::MakeModeToolbarTab);
+		ToolbarInfo.TabLabel = LOCTEXT("MotionDesignToolboxTab", "Motion Design Toolbox");
+		ToolbarInfo.TabTooltip = LOCTEXT("MotionDesignToolboxTabTooltipText", "Opens the Motion Design Toolbox tab.");
+		ModeUILayerPtr->SetModePanelInfo(UAssetEditorUISubsystem::VerticalToolbarID, ToolbarInfo);
+	}
 }
 
 void FAvaInteractiveToolsEdModeToolkit::MakeViewportOverlayToolbar()
@@ -115,13 +144,25 @@ void FAvaInteractiveToolsEdModeToolkit::MakeViewportOverlayToolbar()
 				SNew(SAvaInteractiveToolsToolbarCategoryButton)
 				.CommandList(ToolkitCommandList)
 				.ShowLabel(Settings->bViewportToolbarLabelEnabled)
-				.Category(Category.Key)
+				.ToolCategory(Category.Key)
 			);
 		}
 
 		InToolbarBuilder.AddSeparator();
-		InToolbarBuilder.AddToolBarButton(FAvaInteractiveToolsCommands::Get().ToggleViewportToolbar);
-		InToolbarBuilder.AddToolBarButton(FAvaInteractiveToolsCommands::Get().OpenViewportToolbarSettings);
+
+		InToolbarBuilder.AddWidget(
+			SNew(SAvaInteractiveToolsToolbarCategoryButton)
+			.CommandList(ToolkitCommandList)
+			.ShowLabel(Settings->bViewportToolbarLabelEnabled)
+			.Command(FAvaInteractiveToolsCommands::Get().ToggleViewportToolbar)
+		);
+
+		InToolbarBuilder.AddWidget(
+			SNew(SAvaInteractiveToolsToolbarCategoryButton)
+			.CommandList(ToolkitCommandList)
+			.ShowLabel(Settings->bViewportToolbarLabelEnabled)
+			.Command(FAvaInteractiveToolsCommands::Get().OpenViewportToolbarSettings)
+		);
 	};
 
 	TSharedPtr<SWidget> ToolbarWidget;
@@ -157,16 +198,15 @@ void FAvaInteractiveToolsEdModeToolkit::MakeViewportOverlayToolbar()
 		VAlign = VAlign_Center;
 	}
 
-	SAssignNew(ViewportToolbarWidget, SBorder)
+	SAssignNew(ViewportToolbarWidget, SVerticalBox)
+		+ SVerticalBox::Slot()
 		.HAlign(HAlign)
 		.VAlign(VAlign)
-		.BorderBackgroundColor(FSlateColor(EStyleColor::Panel))
 		.Padding(0.f)
 		[
-			SNew(SBox)
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
-			.Padding(5.f)
+			SNew(SBorder)
+			.BorderImage(FAppStyle::Get().GetBrush("EditorViewport.OverlayBrush"))
+			.Padding(FMargin(3.0f, 6.0f, 3.f, 6.f))
 			[
 				ToolbarWidget.ToSharedRef()
 			]

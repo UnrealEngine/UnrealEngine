@@ -2,12 +2,34 @@
 
 #include "Effector/CEEffectorActorFactory.h"
 #include "Effector/CEEffectorActor.h"
+#include "Effector/CEEffectorComponent.h"
 #include "EngineAnalytics.h"
 #include "Subsystems/PlacementSubsystem.h"
 
 UCEEffectorActorFactory::UCEEffectorActorFactory()
 {
 	NewActorClass = ACEEffectorActor::StaticClass();
+}
+
+void UCEEffectorActorFactory::SetEffectorTypeName(FName InEffectorTypeName)
+{
+	EffectorTypeName = InEffectorTypeName;
+}
+
+void UCEEffectorActorFactory::PostSpawnActor(UObject* InAsset, AActor* InNewActor)
+{
+	Super::PostSpawnActor(InAsset, InNewActor);
+
+	if (!EffectorTypeName.IsNone())
+	{
+		if (const ACEEffectorActor* EffectorActor = Cast<ACEEffectorActor>(InNewActor))
+		{
+			if (UCEEffectorComponent* EffectorComponent = EffectorActor->GetEffectorComponent())
+			{
+				EffectorComponent->SetTypeName(EffectorTypeName);
+			}
+		}
+	}
 }
 
 void UCEEffectorActorFactory::PostPlaceAsset(TArrayView<const FTypedElementHandle> InHandle, const FAssetPlacementInfo& InPlacementInfo, const FPlacementOptions& InPlacementOptions)

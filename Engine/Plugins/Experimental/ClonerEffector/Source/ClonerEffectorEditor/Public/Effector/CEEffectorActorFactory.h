@@ -13,7 +13,13 @@ class UCEEffectorActorFactory : public UActorFactory
 public:
 	UCEEffectorActorFactory();
 
+	CLONEREFFECTOREDITOR_API void SetEffectorTypeName(FName InEffectorTypeName);
+
+protected:
 	//~ Begin UActorFactory
+	virtual void PostSpawnActor(UObject* InAsset, AActor* InNewActor) override;
 	virtual void PostPlaceAsset(TArrayView<const FTypedElementHandle> InHandle, const FAssetPlacementInfo& InPlacementInfo, const FPlacementOptions& InPlacementOptions) override;
 	//~ End UActorFactory
+
+	FName EffectorTypeName;
 };

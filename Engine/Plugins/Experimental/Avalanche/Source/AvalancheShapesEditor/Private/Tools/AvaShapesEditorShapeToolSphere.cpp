@@ -31,13 +31,3 @@ void UAvaShapesEditorShapeToolSphere::OnRegisterTool(IAvalancheInteractiveToolsM
 	
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName3D, MoveTemp(ToolParameters));
 }
-
-void UAvaShapesEditorShapeToolSphere::InitShape(UAvaShapeDynamicMeshBase* InShape) const
-{
-	UAvaShapeSphereDynamicMesh* Sphere = Cast<UAvaShapeSphereDynamicMesh>(InShape);
-	check(Sphere);
-
-	Sphere->SetSize3D({DefaultDim, DefaultDim, DefaultDim});
-
-	Super::InitShape(InShape);
-}

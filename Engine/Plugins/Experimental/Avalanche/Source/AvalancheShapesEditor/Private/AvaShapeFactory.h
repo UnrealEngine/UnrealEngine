@@ -17,10 +17,10 @@ public:
 	UAvaShapeFactory();
 
 	void SetMeshClass(TSubclassOf<UAvaShapeDynamicMeshBase> InMeshClass);
+	void SetMeshSize(const FVector& InMeshSize);
+	void SetMeshFunction(TFunction<void(UAvaShapeDynamicMeshBase*)> InFunction);
 
 protected:
-	TSubclassOf<UAvaShapeDynamicMeshBase> MeshClass;
-
 	//~ Begin UActorFactory
 	virtual bool CanCreateActorFrom(const FAssetData& AssetData, FText& OutErrorMsg) override;
 	virtual AActor* GetDefaultActor(const FAssetData& AssetData) override;
@@ -28,4 +28,8 @@ protected:
 	virtual void PostSpawnActor(UObject* InAsset, AActor* InNewActor) override;
 	virtual void PostPlaceAsset(TArrayView<const FTypedElementHandle> InHandle, const FAssetPlacementInfo& InPlacementInfo, const FPlacementOptions& InPlacementOptions) override;
 	//~ End UActorFactory
+
+	TSubclassOf<UAvaShapeDynamicMeshBase> MeshClass;
+	FVector MeshSize = FVector::ZeroVector;
+	TFunction<void(UAvaShapeDynamicMeshBase*)> MeshFunction;
 };

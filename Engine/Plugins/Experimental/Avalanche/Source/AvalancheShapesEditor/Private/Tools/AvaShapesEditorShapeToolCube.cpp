@@ -31,13 +31,3 @@ void UAvaShapesEditorShapeToolCube::OnRegisterTool(IAvalancheInteractiveToolsMod
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName3D, MoveTemp(ToolParameters));
 }
-
-void UAvaShapesEditorShapeToolCube::InitShape(UAvaShapeDynamicMeshBase* InShape) const
-{
-	UAvaShapeCubeDynamicMesh* Cube = Cast<UAvaShapeCubeDynamicMesh>(InShape);
-	check(Cube);
-
-	Cube->SetSize3D({DefaultDim, DefaultDim, DefaultDim});
-
-	Super::InitShape(InShape);
-}

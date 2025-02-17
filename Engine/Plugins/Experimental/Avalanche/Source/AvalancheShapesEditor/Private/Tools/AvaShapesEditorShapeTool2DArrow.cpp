@@ -31,13 +31,3 @@ void UAvaShapesEditorShapeTool2DArrow::OnRegisterTool(IAvalancheInteractiveTools
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(ToolParameters));
 }
-
-void UAvaShapesEditorShapeTool2DArrow::InitShape(UAvaShapeDynamicMeshBase* InShape) const
-{
-	UAvaShape2DArrowDynamicMesh* Arrow2D = Cast<UAvaShape2DArrowDynamicMesh>(InShape);
-	check(Arrow2D);
-
-	Arrow2D->SetSize2D({DefaultDim, DefaultDim});
-
-	Super::InitShape(InShape);
-}

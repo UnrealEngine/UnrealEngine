@@ -21,7 +21,7 @@ void UAvaTextActorTool::OnRegisterTool(IAvalancheInteractiveToolsModule* InAITMo
 	{
 		FAvaTextEditorCommands::Get().Tool_Actor_Text3D,
 		TEXT("Text Actor Tool"),
-		2000,
+		1000,
 		FAvalancheInteractiveToolsCreateBuilder::CreateLambda(
 			[](UEdMode* InEdMode)
 			{

@@ -8,9 +8,6 @@
 
 #define LOCTEXT_NAMESPACE "AvaShapesEditorShapeToolRectangle"
 
-const TCHAR* UAvaShapesEditorShapeToolRectangle::SquareToolIdentifier = TEXT("Parametric Square Tool");
-const TCHAR* UAvaShapesEditorShapeToolRectangle::RectangleToolIdentifier = TEXT("Parametric Rectangle Tool");
-
 UAvaShapesEditorShapeToolRectangle::UAvaShapesEditorShapeToolRectangle()
 {
 	ShapeClass = UAvaShapeRectangleDynamicMesh::StaticClass();
@@ -20,10 +17,10 @@ void UAvaShapesEditorShapeToolRectangle::OnRegisterTool(IAvalancheInteractiveToo
 {
 	Super::OnRegisterTool(InAITModule);
 
-	FAvaInteractiveToolsToolParameters SquareToolParameters = 
+	FAvaInteractiveToolsToolParameters RectangleToolParameters = 
 	{
-		FAvaShapesEditorCommands::Get().Tool_Shape_Square,
-		SquareToolIdentifier,
+		FAvaShapesEditorCommands::Get().Tool_Shape_Rectangle,
+		TEXT("Parametric Rectangle Tool"),
 		1000,
 		FAvalancheInteractiveToolsCreateBuilder::CreateLambda(
 			[](UEdMode* InEdMode)
@@ -31,15 +28,21 @@ void UAvaShapesEditorShapeToolRectangle::OnRegisterTool(IAvalancheInteractiveToo
 				return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaShapesEditorShapeToolRectangle>(InEdMode);
 			}),
 		nullptr,
-		CreateFactory<UAvaShapeRectangleDynamicMesh>()
+		CreateFactory<UAvaShapeRectangleDynamicMesh>(
+			FVector(0, 160, 90),
+			[](UAvaShapeDynamicMeshBase* InMesh)
+			{
+				InMesh->SetMaterialUVMode(UAvaShapeDynamicMeshBase::MESH_INDEX_PRIMARY, EAvaShapeUVMode::Stretch);
+			}
+		)
 	};
 
-	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(SquareToolParameters));
+	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(RectangleToolParameters));
 
-	FAvaInteractiveToolsToolParameters RectangleToolParameters = 
+	FAvaInteractiveToolsToolParameters SquareToolParameters = 
 	{
-		FAvaShapesEditorCommands::Get().Tool_Shape_Rectangle,
-		RectangleToolIdentifier,
+		FAvaShapesEditorCommands::Get().Tool_Shape_Square,
+		TEXT("Parametric Square Tool"),
 		1001,
 		FAvalancheInteractiveToolsCreateBuilder::CreateLambda(
 			[](UEdMode* InEdMode)
@@ -50,24 +53,7 @@ void UAvaShapesEditorShapeToolRectangle::OnRegisterTool(IAvalancheInteractiveToo
 		CreateFactory<UAvaShapeRectangleDynamicMesh>()
 	};
 
-	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(RectangleToolParameters));
-}
-
-void UAvaShapesEditorShapeToolRectangle::InitShape(UAvaShapeDynamicMeshBase* InShape) const
-{
-	UAvaShapeRectangleDynamicMesh* Rectangle = Cast<UAvaShapeRectangleDynamicMesh>(InShape);
-	check(Rectangle);
-
-	if (GetActiveToolIdentifier().Equals(SquareToolIdentifier))
-	{
-		Rectangle->SetSize2D({DefaultDim, DefaultDim});
-	}
-	else
-	{
-		Rectangle->SetSize2D({160, 90});
-	}
-
-	Super::InitShape(InShape);
+	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName2D, MoveTemp(SquareToolParameters));
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -6,9 +6,6 @@
 #include "DynamicMeshes/AvaShapeConeDynMesh.h"
 #include "UObject/ConstructorHelpers.h"
 
-const TCHAR* UAvaShapesEditorShapeToolCone::ConeToolIdentifier = TEXT("Parametric Cone Tool");
-const TCHAR* UAvaShapesEditorShapeToolCone::CylinderToolIdentifier = TEXT("Parametric Cylinder Tool");
-
 UAvaShapesEditorShapeToolCone::UAvaShapesEditorShapeToolCone()
 {
 	ShapeClass = UAvaShapeConeDynamicMesh::StaticClass();
@@ -21,7 +18,7 @@ void UAvaShapesEditorShapeToolCone::OnRegisterTool(IAvalancheInteractiveToolsMod
 	FAvaInteractiveToolsToolParameters ConeToolParameters = 
 	{
 		FAvaShapesEditorCommands::Get().Tool_Shape_Cone,
-		ConeToolIdentifier,
+		TEXT("Parametric Cone Tool"),
 		3000,
 		FAvalancheInteractiveToolsCreateBuilder::CreateLambda(
 			[](UEdMode* InEdMode)
@@ -37,7 +34,7 @@ void UAvaShapesEditorShapeToolCone::OnRegisterTool(IAvalancheInteractiveToolsMod
 	FAvaInteractiveToolsToolParameters CylinderToolParameters = 
 	{
 		FAvaShapesEditorCommands::Get().Tool_Shape_Cylinder,
-		CylinderToolIdentifier,
+		TEXT("Parametric Cylinder Tool"),
 		3000,
 		FAvalancheInteractiveToolsCreateBuilder::CreateLambda(
 			[](UEdMode* InEdMode)
@@ -45,24 +42,15 @@ void UAvaShapesEditorShapeToolCone::OnRegisterTool(IAvalancheInteractiveToolsMod
 				return UAvaInteractiveToolsToolBuilder::CreateToolBuilder<UAvaShapesEditorShapeToolCone>(InEdMode);
 			}),
 		nullptr,
-		CreateFactory<UAvaShapeConeDynamicMesh>()
+		CreateFactory<UAvaShapeConeDynamicMesh>(
+		DefaultDim,
+			[](UAvaShapeDynamicMeshBase* InMesh)
+			{
+				UAvaShapeConeDynamicMesh* Cone = Cast<UAvaShapeConeDynamicMesh>(InMesh);
+				Cone->SetTopRadius(1.f);
+			}
+		)
 	};
 
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName3D, MoveTemp(CylinderToolParameters));
-}
-
-void UAvaShapesEditorShapeToolCone::InitShape(UAvaShapeDynamicMeshBase* InShape) const
-{
-	UAvaShapeConeDynamicMesh* Cone = Cast<UAvaShapeConeDynamicMesh>(InShape);
-
-	check(Cone);
-
-	Cone->SetSize3D({DefaultDim, DefaultDim, DefaultDim});
-
-	if (GetActiveToolIdentifier().Equals(CylinderToolIdentifier))
-	{
-		Cone->SetTopRadius(1.f);
-	}
-
-	Super::InitShape(InShape);
 }

@@ -4,7 +4,6 @@
 
 #include "Tools/AvaInteractiveToolsActorToolBase.h"
 #include "AvaShapeFactory.h"
-#include "AvaShapeParametricMaterial.h"
 #include "Templates/SubclassOf.h"
 #include "AvaShapesEditorShapeToolBase.generated.h"
 
@@ -19,39 +18,35 @@ class UAvaShapesEditorShapeToolBase : public UAvaInteractiveToolsActorToolBase
 public:
 	using UAvaInteractiveToolsActorToolBase::SpawnActor;
 
-	static constexpr float DefaultDim = 100;
+	static const FVector DefaultDim;
+	static TFunction<void(UAvaShapeDynamicMeshBase*)> DefaultFunction;
 
 	UAvaShapesEditorShapeToolBase();
-
-	//~ Begin UAvaInteractiveToolsToolBase
-	virtual bool OnBegin() override;
-	//~ End UAvaInteractiveToolsToolBase
 
 protected:
 	template<typename InMeshClass
 		UE_REQUIRES(std::derived_from<InMeshClass, UAvaShapeDynamicMeshBase>)>
-	static UAvaShapeFactory* CreateFactory()
+	static UAvaShapeFactory* CreateFactory(const FVector& InMeshSize = DefaultDim, TFunction<void(UAvaShapeDynamicMeshBase*)> InFunction = DefaultFunction)
 	{
 		UAvaShapeFactory* Factory = CreateActorFactory<UAvaShapeFactory>();
 		Factory->SetMeshClass(InMeshClass::StaticClass());
+		Factory->SetMeshSize(InMeshSize);
+		Factory->SetMeshFunction(InFunction);
 		return Factory;
 	}
 
-	UPROPERTY()
-	TSubclassOf<UAvaShapeDynamicMeshBase> ShapeClass = nullptr;
-
-	FAvaShapeParametricMaterial DefaultMaterialParams;
-
-	virtual void InitShape(UAvaShapeDynamicMeshBase* InShape) const;
-
-	virtual void SetShapeSize(AAvaShapeActor* InShapeActor, const FVector2D& InShapeSize) const;
-
+	//~ Begin UAvaInteractiveToolsToolBase
+	virtual bool OnBegin() override;
+	//~ End UAvaInteractiveToolsToolBase
+	
 	//~ Begin UAvaInteractiveToolsToolBase
 	virtual bool UseIdentityLocation() const override;
-
-	virtual AActor* SpawnActor(TSubclassOf<AActor> InActorClass, EAvaViewportStatus InViewportStatus, 
-		const FVector2f& InViewportPosition, bool bInPreview, FString* InActorLabelOverride = nullptr) override;
+	virtual void OnActorSpawned(AActor* InActor) override;
 	//~ End UAvaInteractiveToolsToolBase
 
+	virtual void SetShapeSize(AAvaShapeActor* InShapeActor, const FVector2D& InShapeSize) const;
 	virtual FString GetActorNameOverride() const;
+
+	UPROPERTY()
+	TSubclassOf<UAvaShapeDynamicMeshBase> ShapeClass = nullptr;
 };

@@ -31,13 +31,3 @@ void UAvaShapesEditorShapeToolTorus::OnRegisterTool(IAvalancheInteractiveToolsMo
 	
 	InAITModule->RegisterTool(IAvalancheInteractiveToolsModule::CategoryName3D, MoveTemp(ToolParameters));
 }
-
-void UAvaShapesEditorShapeToolTorus::InitShape(UAvaShapeDynamicMeshBase* InShape) const
-{
-	UAvaShapeTorusDynamicMesh* Torus = Cast<UAvaShapeTorusDynamicMesh>(InShape);
-	check(Torus);
-
-	Torus->SetSize3D({DefaultDim, DefaultDim, DefaultDim});
-
-	Super::InitShape(InShape);
-}

@@ -2,6 +2,7 @@
 
 #include "Widgets/SAvaInteractiveToolsToolbarCategoryButton.h"
 
+#include "AvaInteractiveToolsSettings.h"
 #include "Application/ThrottleManager.h"
 #include "AvaInteractiveToolsStyle.h"
 #include "Framework/Application/IMenu.h"
@@ -9,18 +10,27 @@
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IAvalancheInteractiveToolsModule.h"
+#include "Widgets/Images/SImage.h"
 
 void SAvaInteractiveToolsToolbarCategoryButton::Construct(const FArguments& InArgs)
 {
 	CommandList = InArgs._CommandList;
 	bShowLabel = InArgs._ShowLabel;
-	Category = InArgs._Category;
+	ToolCategory = InArgs._ToolCategory;
+	Command = InArgs._Command;
 
-	IAvalancheInteractiveToolsModule& AITModule = IAvalancheInteractiveToolsModule::Get();
+	check(CommandList.IsValid())
 
-	check(CommandList.IsValid() && AITModule.GetCategories().Contains(Category) && !AITModule.GetTools(Category)->IsEmpty())
-
-	ActiveToolIdentifier = (*AITModule.GetTools(Category))[0].ToolIdentifier;
+	if (!ToolCategory.IsNone())
+	{
+		IAvalancheInteractiveToolsModule& AITModule = IAvalancheInteractiveToolsModule::Get();
+		check(AITModule.GetCategories().Contains(ToolCategory) && !AITModule.GetTools(ToolCategory)->IsEmpty())
+		ActiveToolIdentifier = (*AITModule.GetTools(ToolCategory))[0].ToolIdentifier;
+	}
+	else
+	{
+		check(Command.IsValid())
+	}
 
 	CreateActiveCommandWidget();
 
@@ -36,7 +46,11 @@ FReply SAvaInteractiveToolsToolbarCategoryButton::OnMouseButtonDown(const FGeome
 {
 	if (InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 	{
-		ShowCommandsContextMenu();
+		if (!ToolCategory.IsNone())
+		{
+			ShowCommandsContextMenu();
+		}
+
 		return FReply::Handled();
 	}
 
@@ -45,30 +59,60 @@ FReply SAvaInteractiveToolsToolbarCategoryButton::OnMouseButtonDown(const FGeome
 
 void SAvaInteractiveToolsToolbarCategoryButton::CreateActiveCommandWidget()
 {
-	IAvalancheInteractiveToolsModule& AITModule = IAvalancheInteractiveToolsModule::Get();
-	const FAvaInteractiveToolsToolParameters* Tool = AITModule.GetTool(ActiveToolIdentifier);
+	FVerticalToolBarBuilder CategoryToolbarBuilder(
+			CommandList,
+			FMultiBoxCustomization::None,
+			TSharedPtr<FExtender>()
+			, /* ForceSmallIcons */ true);
 
-	if (Tool && Tool->UICommand.IsValid())
+	CategoryToolbarBuilder.SetStyle(&FAvaInteractiveToolsStyle::Get(), "ViewportToolbar");
+	CategoryToolbarBuilder.SetLabelVisibility(bShowLabel ? EVisibility::Visible : EVisibility::Collapsed);
+
+	if (!ToolCategory.IsNone())
 	{
-		FVerticalToolBarBuilder CategoryToolbarBuilder(
-		CommandList,
-		FMultiBoxCustomization::None,
-		TSharedPtr<FExtender>()
-		, /* ForceSmallIcons */ true);
+		IAvalancheInteractiveToolsModule& AITModule = IAvalancheInteractiveToolsModule::Get();
+		const FAvaInteractiveToolsToolParameters* Tool = AITModule.GetTool(ActiveToolIdentifier);
 
-		CategoryToolbarBuilder.SetStyle(&FAvaInteractiveToolsStyle::Get(), "ViewportToolbar");
-		CategoryToolbarBuilder.SetLabelVisibility(bShowLabel ? EVisibility::Visible : EVisibility::Collapsed);
-
-		TAttribute<FText> LabelAttribute = Tool->Label.IsSet() ? Tool->Label.GetValue() : TAttribute<FText>();
-		TAttribute<FText> TooltipAttribute = Tool->Tooltip.IsSet() ? Tool->Tooltip.GetValue() : TAttribute<FText>();
-		TAttribute<FSlateIcon> IconAttribute = Tool->Icon.IsSet() ? Tool->Icon.GetValue() : TAttribute<FSlateIcon>();
-		CategoryToolbarBuilder.AddToolBarButton(Tool->UICommand, NAME_None, LabelAttribute, TooltipAttribute, IconAttribute);
-
-		ChildSlot
-		[
-			CategoryToolbarBuilder.MakeWidget()
-		];
+		if (Tool && Tool->UICommand.IsValid())
+		{
+			TAttribute<FText> LabelAttribute = Tool->Label.IsSet() ? Tool->Label.GetValue() : TAttribute<FText>();
+			TAttribute<FText> TooltipAttribute = Tool->Tooltip.IsSet() ? Tool->Tooltip.GetValue() : TAttribute<FText>();
+			TAttribute<FSlateIcon> IconAttribute = Tool->Icon.IsSet() ? Tool->Icon.GetValue() : TAttribute<FSlateIcon>();
+			CategoryToolbarBuilder.AddToolBarButton(Tool->UICommand, NAME_None, LabelAttribute, TooltipAttribute, IconAttribute);
+		}
 	}
+	else
+	{
+		CategoryToolbarBuilder.AddToolBarButton(Command);
+	}
+
+	ChildSlot
+	[
+		SNew(SOverlay)
+		+ SOverlay::Slot()
+		.ZOrder(1)
+		.HAlign(HAlign_Right)
+		.VAlign(bShowLabel ? VAlign_Top : VAlign_Bottom)
+		.Padding(1.f)
+		[
+			SNew(SImage)
+			.DesiredSizeOverride(FVector2D(8, 8))
+			// Show dropdown chevron
+			.Visibility(!ToolCategory.IsNone() ? EVisibility::HitTestInvisible : EVisibility::Collapsed)
+			.Image(FAvaInteractiveToolsStyle::Get().GetBrush("AvaInteractiveTools.Dropdown"))
+			.ColorAndOpacity(FSlateColor::UseForeground())
+		]
+		+ SOverlay::Slot()
+		.ZOrder(0)
+		[
+			SNew(SBox)
+			.WidthOverride(bShowLabel ? 38.f : FOptionalSize())
+			.HeightOverride(bShowLabel ? 38.f : FOptionalSize())
+			[
+				CategoryToolbarBuilder.MakeWidget()
+			]
+		]
+	];
 }
 
 void SAvaInteractiveToolsToolbarCategoryButton::ShowCommandsContextMenu()
@@ -78,18 +122,33 @@ void SAvaInteractiveToolsToolbarCategoryButton::ShowCommandsContextMenu()
 	// Needed otherwise cannot select entries in context toolbar below
 	FSlateThrottleManager::Get().DisableThrottle(true);
 
-	const FVector2D MousePosition = FSlateApplication::Get().GetLastCursorPos();
+	FVector2D MenuPosition = FSlateApplication::Get().GetLastCursorPos();
 
-	FVerticalToolBarBuilder CategoryToolbarBuilder(
-		CommandList,
-		FMultiBoxCustomization::None,
-		TSharedPtr<FExtender>()
-		, /* ForceSmallIcons */ false);
+	if (UAvaInteractiveToolsSettings* ToolsSettings = UAvaInteractiveToolsSettings::Get())
+	{
+		const FGeometry& WidgetGeometry = GetCachedGeometry();
 
-	CategoryToolbarBuilder.SetStyle(&FAvaInteractiveToolsStyle::Get(), "ViewportToolbar");
+		FVector2D LocalPosition;
+		if (ToolsSettings->ViewportToolbarPosition == EAvaInteractiveToolsViewportToolbarPosition::Bottom
+			|| ToolsSettings->ViewportToolbarPosition == EAvaInteractiveToolsViewportToolbarPosition::Top)
+		{
+			LocalPosition = FVector2D(0, WidgetGeometry.GetLocalSize().Y);
+		}
+		else if (ToolsSettings->ViewportToolbarPosition == EAvaInteractiveToolsViewportToolbarPosition::Left
+			|| ToolsSettings->ViewportToolbarPosition == EAvaInteractiveToolsViewportToolbarPosition::Right)
+		{
+			LocalPosition = FVector2D(WidgetGeometry.GetLocalSize().X, 0);
+		}
+
+        MenuPosition = WidgetGeometry.LocalToAbsolute(LocalPosition);
+	}
+
+	FMenuBuilder CategoryToolbarBuilder(/** CloseAfterSelection */true, CommandList);
+	CategoryToolbarBuilder.SetSearchable(false);
+	CategoryToolbarBuilder.SetCheckBoxStyle("TransparentCheckBox");
 
 	IAvalancheInteractiveToolsModule& AITModule = IAvalancheInteractiveToolsModule::Get();
-	for (const FAvaInteractiveToolsToolParameters& Tool : (*AITModule.GetTools(Category)))
+	for (const FAvaInteractiveToolsToolParameters& Tool : (*AITModule.GetTools(ToolCategory)))
 	{
 		if (Tool.UICommand.IsValid())
 		{
@@ -97,7 +156,7 @@ void SAvaInteractiveToolsToolbarCategoryButton::ShowCommandsContextMenu()
 			TAttribute<FText> TooltipAttribute = Tool.Tooltip.IsSet() ? Tool.Tooltip.GetValue() : TAttribute<FText>();
 			TAttribute<FSlateIcon> IconAttribute = Tool.Icon.IsSet() ? Tool.Icon.GetValue() : TAttribute<FSlateIcon>();
 
-			CategoryToolbarBuilder.AddToolBarButton(Tool.UICommand, NAME_None, LabelAttribute, TooltipAttribute, IconAttribute);
+			CategoryToolbarBuilder.AddMenuEntry(Tool.UICommand, NAME_None, LabelAttribute, TooltipAttribute, IconAttribute.Get());
 		}
 	}
 
@@ -105,10 +164,10 @@ void SAvaInteractiveToolsToolbarCategoryButton::ShowCommandsContextMenu()
 		FSlateApplication::Get().GetActiveTopLevelWindow().ToSharedRef(),
 		FWidgetPath(),
 		CategoryToolbarBuilder.MakeWidget(),
-		MousePosition,
+		MenuPosition,
 		FPopupTransitionEffect(FPopupTransitionEffect::None)
 	);
-	
+
 	ContextMenu->GetOnMenuDismissed().AddLambda([this](TSharedRef<IMenu>)
 	{
 		FSlateThrottleManager::Get().DisableThrottle(false);
@@ -127,8 +186,8 @@ void SAvaInteractiveToolsToolbarCategoryButton::HideCommandsContextMenu()
 
 void SAvaInteractiveToolsToolbarCategoryButton::OnToolActivated(const FString& InToolIdentifier)
 {
-	const FName ToolCategory = IAvalancheInteractiveToolsModule::Get().GetToolCategory(InToolIdentifier);
-	if (ToolCategory.IsEqual(Category))
+	const FName ActiveToolCategory = IAvalancheInteractiveToolsModule::Get().GetToolCategory(InToolIdentifier);
+	if (ActiveToolCategory.IsEqual(ToolCategory))
 	{
 		ActiveToolIdentifier = InToolIdentifier;
 		CreateActiveCommandWidget();

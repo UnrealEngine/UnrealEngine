@@ -2,12 +2,34 @@
 
 #include "Cloner/CEClonerActorFactory.h"
 #include "Cloner/CEClonerActor.h"
+#include "Cloner/CEClonerComponent.h"
 #include "EngineAnalytics.h"
 #include "Subsystems/PlacementSubsystem.h"
 
 UCEClonerActorFactory::UCEClonerActorFactory()
 {
 	NewActorClass = ACEClonerActor::StaticClass();
+}
+
+void UCEClonerActorFactory::SetClonerLayout(FName InLayoutName)
+{
+	ClonerLayoutName = InLayoutName;
+}
+
+void UCEClonerActorFactory::PostSpawnActor(UObject* InAsset, AActor* InNewActor)
+{
+	Super::PostSpawnActor(InAsset, InNewActor);
+
+	if (!ClonerLayoutName.IsNone())
+	{
+		if (const ACEClonerActor* ClonerActor = Cast<ACEClonerActor>(InNewActor))
+		{
+			if (UCEClonerComponent* ClonerComponent = ClonerActor->GetClonerComponent())
+			{
+				ClonerComponent->SetLayoutName(ClonerLayoutName);
+			}
+		}
+	}
 }
 
 void UCEClonerActorFactory::PostPlaceAsset(TArrayView<const FTypedElementHandle> InHandle, const FAssetPlacementInfo& InPlacementInfo, const FPlacementOptions& InPlacementOptions)
