@@ -25,6 +25,7 @@
 #include "Modules/ModuleManager.h"
 #include "IO/IoContainerHeader.h"
 #include "IO/IoDispatcherConfig.h"
+#include "IO/IoDispatcherFilesystemStats.h"
 #include "Serialization/MemoryReader.h"
 #include "FileCache/FileCache.h"
 
@@ -2191,86 +2192,14 @@ uint32 FFileIoStore::GetThreadId() const
 	return Thread ? Thread->GetThreadID() : 0; 
 }
 
-CSV_DEFINE_CATEGORY(IoDispatcherFileBackend, true);
-CSV_DEFINE_CATEGORY(IoDispatcherFileBackendVerbose, false);
-
-// These stats go to both insights and csv by default
-// TODO: Ideally these should go to insights even if CSV is not capturing, but not be doubled-up if both CSV and Insights are capturing
-// TODO: It would also be nice to send these to insights as int64 without unit conversion where appropriate
-// IoDispatcher thread
-CSV_DEFINE_STAT(IoDispatcherFileBackend,			FrameBytesScatteredKB);
-CSV_DEFINE_STAT(IoDispatcherFileBackend,			QueuedFilesystemReadMB);
-CSV_DEFINE_STAT(IoDispatcherFileBackendVerbose,	QueuedFilesystemReads);
-CSV_DEFINE_STAT(IoDispatcherFileBackendVerbose,	QueuedUncompressBlocks);	
-CSV_DEFINE_STAT(IoDispatcherFileBackendVerbose,	QueuedUncompressInMB);		
-CSV_DEFINE_STAT(IoDispatcherFileBackendVerbose,	QueuedUncompressOutMB);	
-CSV_DEFINE_STAT(IoDispatcherFileBackendVerbose,	FrameBytesReadKB);				
-CSV_DEFINE_STAT(IoDispatcherFileBackendVerbose,	FrameBytesUncompressedInKB);	
-CSV_DEFINE_STAT(IoDispatcherFileBackendVerbose,	FrameBytesUncompressedOutKB);	
-
-// FileIoStore thread			
-CSV_DEFINE_STAT(IoDispatcherFileBackend,			FrameFilesystemBytesReadKB);	
-CSV_DEFINE_STAT(IoDispatcherFileBackend,			FrameSequentialReads);
-CSV_DEFINE_STAT(IoDispatcherFileBackend,			FrameSeeks);
-CSV_DEFINE_STAT(IoDispatcherFileBackendVerbose,	FrameFilesystemReads);
-CSV_DEFINE_STAT(IoDispatcherFileBackendVerbose,	FrameForwardSeeks);
-CSV_DEFINE_STAT(IoDispatcherFileBackendVerbose,	FrameBackwardSeeks);
-CSV_DEFINE_STAT(IoDispatcherFileBackendVerbose,	FrameHandleChangeSeeks);
-CSV_DEFINE_STAT(IoDispatcherFileBackendVerbose,	FrameSeekDistanceMB);	
-CSV_DEFINE_STAT(IoDispatcherFileBackendVerbose,	FrameBlockCacheStores);
-CSV_DEFINE_STAT(IoDispatcherFileBackendVerbose,	FrameBlockCacheStoresKB);
-CSV_DEFINE_STAT(IoDispatcherFileBackendVerbose,	FrameBlockCacheHits);	
-CSV_DEFINE_STAT(IoDispatcherFileBackendVerbose,	FrameBlockCacheHitKB);	
-CSV_DEFINE_STAT(IoDispatcherFileBackendVerbose,	FrameBlockCacheMisses);
-CSV_DEFINE_STAT(IoDispatcherFileBackendVerbose,	FrameBlockCacheMissKB);
-
 #if UE_FILEIOSTORE_STATS_ENABLED
 
 FFileIoStoreStats::FFileIoStoreStats()
-#if COUNTERSTRACE_ENABLED
-	: QueuedReadRequestsSizeCounter(TEXT("FileIoStore/QueuedReadRequestsSize"), TraceCounterDisplayHint_Memory)
-	, CompletedReadRequestsSizeCounter(TEXT("FileIoStore/CompletedReadRequestsSize"), TraceCounterDisplayHint_Memory)
-	, QueuedCompressedSizeCounter(TEXT("FileIoStore/QueuedCompressedSize"), TraceCounterDisplayHint_Memory)
-	, QueuedUncompressedSizeCounter(TEXT("FileIoStore/QueuedUncompressedSize"), TraceCounterDisplayHint_Memory)
-	, CompletedCompressedSizeCounter(TEXT("FileIoStore/CompletedCompressedSize"), TraceCounterDisplayHint_Memory)
-	, CompletedUncompressedSizeCounter(TEXT("FileIoStore/CompletedUncompressedSize"), TraceCounterDisplayHint_Memory)
-	, FileSystemSeeksTotalDistanceCounter(TEXT("FileIoStore/FileSystemSeeksTotalDistance"), TraceCounterDisplayHint_Memory)
-	, FileSystemSeeksForwardCountCounter(TEXT("FileIoStore/FileSystemSeeksForwardCount"), TraceCounterDisplayHint_None)
-	, FileSystemSeeksBackwardCountCounter(TEXT("FileIoStore/FileSystemSeeksBackwardCount"), TraceCounterDisplayHint_None)
-	, FileSystemSeeksChangeHandleCountCounter(TEXT("FileIoStore/FileSystemSeeksChangeHandleCount"), TraceCounterDisplayHint_None)
-	, FileSystemCompletedRequestsSizeCounter(TEXT("FileIoStore/FileSystemCompletedRequestsSize"), TraceCounterDisplayHint_Memory)
-	, BlockCacheStoredSizeCounter(TEXT("FileIoStore/BlockCacheStoredSize"), TraceCounterDisplayHint_Memory)
-	, BlockCacheHitSizeCounter(TEXT("FileIoStore/BlockCacheHitSize"), TraceCounterDisplayHint_Memory)
-	, BlockCacheMissedSizeCounter(TEXT("FileIoStore/BlockCacheMissedSize"), TraceCounterDisplayHint_Memory)
-	, ScatteredSizeCounter(TEXT("FileIoStore/ScatteredSize"), TraceCounterDisplayHint_Memory)
-	, TocMemoryCounter(TEXT("FileIoStore/TocMemory"), TraceCounterDisplayHint_Memory)
-	, AvailableBuffersCounter(TEXT("FileIoStore/AvailableBuffers"), TraceCounterDisplayHint_None)
-#endif
 {
-#if CSV_PROFILER_STATS
-	TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FFileIoStoreStats::CsvTick));
-#endif
 }
 
 FFileIoStoreStats::~FFileIoStoreStats()
 {
-#if CSV_PROFILER_STATS
-	FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
-#endif
-}
-
-bool FFileIoStoreStats::CsvTick(float DeltaTime)
-{
-#if CSV_PROFILER_STATS
-	CSV_CUSTOM_STAT_DEFINED(QueuedFilesystemReadMB, BytesToApproxMB(QueuedFilesystemReadBytes), ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT_DEFINED(QueuedFilesystemReads, (int32)QueuedFilesystemReads, ECsvCustomStatOp::Set);
-
-	CSV_CUSTOM_STAT_DEFINED(QueuedUncompressBlocks, int32(QueuedUncompressBlocks), ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT_DEFINED(QueuedUncompressInMB, BytesToApproxMB(QueuedUncompressBytesIn), ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT_DEFINED(QueuedUncompressOutMB, BytesToApproxMB(QueuedUncompressBytesOut), ECsvCustomStatOp::Set);
-#endif
-
-	return true;
 }
 
 void FFileIoStoreStats::OnReadRequestsQueued(const FFileIoStoreReadRequestList& Requests)
@@ -2283,89 +2212,33 @@ void FFileIoStoreStats::OnReadRequestsQueued(const FFileIoStoreReadRequestList& 
 		TotalBytes += Request->Size;
 	}
 
-#if CSV_PROFILER_STATS
-	QueuedFilesystemReadBytes += TotalBytes;
-	QueuedFilesystemReads += NumReads;
-#endif
-
-#if COUNTERSTRACE_ENABLED
-	QueuedReadRequestsSizeCounter.Add(TotalBytes);
-#endif
+	Stats.OnReadRequestsQueued(TotalBytes, NumReads);
 }
 
 void FFileIoStoreStats::OnFilesystemReadStarted(const FFileIoStoreReadRequest* Request)
 {
-	CSV_CUSTOM_STAT_DEFINED(FrameFilesystemReads, 1, ECsvCustomStatOp::Accumulate);
-
-	if (LastContainerFilePartition != Request->ContainerFilePartition)
-	{
-		OnHandleChangeSeek();
-	}
-	else if (LastOffset == Request->Offset)
-	{
-		OnSequentialRead();
-	}
-	else
-	{
-		OnSeek(LastOffset, Request->Offset);
-	}
-	LastOffset = Request->Offset + Request->Size;
-	LastContainerFilePartition = Request->ContainerFilePartition;
-
-	CSV_CUSTOM_STAT_DEFINED(FrameFilesystemReads, 1, ECsvCustomStatOp::Accumulate);
+	Stats.OnFilesystemReadStarted(uint64(Request->ContainerFilePartition), Request->Offset, Request->Size);
 }
 
 void FFileIoStoreStats::OnFilesystemReadsStarted(const FFileIoStoreReadRequestList& Requests)
 {
-	int64 TotalBytes = 0;
-	int32 NumReads = 0;
 	for (const FFileIoStoreReadRequest* Request : Requests)
 	{
-		if (LastContainerFilePartition != Request->ContainerFilePartition)
-		{
-			OnHandleChangeSeek();
-		}
-		else if (LastOffset == Request->Offset)
-		{
-			OnSequentialRead();
-		}
-		else
-		{
-			OnSeek(LastOffset, Request->Offset);
-		}
-
-		LastOffset = Request->Offset + Request->Size;
-		LastContainerFilePartition = Request->ContainerFilePartition;
-
-		++NumReads;
-		TotalBytes += Request->Size;
+		Stats.OnFilesystemReadStarted(uint64(Request->ContainerFilePartition), Request->Offset, Request->Size);
 	}
-
-	CSV_CUSTOM_STAT_DEFINED(FrameFilesystemReads, NumReads, ECsvCustomStatOp::Accumulate);
 }
 
 void FFileIoStoreStats::OnFilesystemReadCompleted(const FFileIoStoreReadRequest* CompletedRequest)
 {
-	CSV_CUSTOM_STAT_DEFINED(FrameFilesystemBytesReadKB, BytesToApproxKB(CompletedRequest->Size), ECsvCustomStatOp::Accumulate);
-#if COUNTERSTRACE_ENABLED
-	FileSystemCompletedRequestsSizeCounter.Add(CompletedRequest->Size);
-#endif
+	Stats.OnFilesystemReadCompleted(uint64(CompletedRequest->ContainerFilePartition), CompletedRequest->Offset, CompletedRequest->Size);
 }
 
 void FFileIoStoreStats::OnFilesystemReadsCompleted(const FFileIoStoreReadRequestList& CompletedRequests)
 {
-	int64 TotalBytes = 0;
-	int32 NumReads = 0;
 	for (const FFileIoStoreReadRequest* Request : CompletedRequests)
 	{
-		++NumReads;
-		TotalBytes += Request->Size;
+		Stats.OnFilesystemReadCompleted(uint64(Request->ContainerFilePartition), Request->Offset, Request->Size);
 	}
-
-	CSV_CUSTOM_STAT_DEFINED(FrameFilesystemBytesReadKB, BytesToApproxKB(TotalBytes), ECsvCustomStatOp::Accumulate);
-#if COUNTERSTRACE_ENABLED
-	FileSystemCompletedRequestsSizeCounter.Add(TotalBytes);
-#endif
 }
 
 void FFileIoStoreStats::OnReadRequestsCompleted(const FFileIoStoreReadRequestList& CompletedRequests)
@@ -2377,162 +2250,57 @@ void FFileIoStoreStats::OnReadRequestsCompleted(const FFileIoStoreReadRequestLis
 		++NumReads;
 		TotalBytes += Request->Size;
 	}
-
-#if CSV_PROFILER_STATS
-	QueuedFilesystemReadBytes -= TotalBytes;
-	QueuedFilesystemReads -= NumReads;
-#endif
-
-	CSV_CUSTOM_STAT_DEFINED(FrameBytesReadKB, BytesToApproxKB(TotalBytes), ECsvCustomStatOp::Accumulate); // TODO: Send to insights if CSV is disabled
-
-#if COUNTERSTRACE_ENABLED
-	QueuedReadRequestsSizeCounter.Subtract(TotalBytes);
-	CompletedReadRequestsSizeCounter.Add(TotalBytes);
-#endif
+	Stats.OnReadRequestsCompleted(TotalBytes, NumReads);
 }
 
 void FFileIoStoreStats::OnDecompressQueued(const FFileIoStoreCompressedBlock* CompressedBlock)
 {
-#if CSV_PROFILER_STATS
-	++QueuedUncompressBlocks;
-	QueuedUncompressBytesIn += CompressedBlock->CompressedSize;
-	QueuedUncompressBytesOut += CompressedBlock->UncompressedSize;
-#endif
-
-#if COUNTERSTRACE_ENABLED
-	QueuedCompressedSizeCounter.Add(CompressedBlock->CompressedSize);
-	QueuedUncompressedSizeCounter.Add(CompressedBlock->UncompressedSize);
-#endif
+	Stats.OnDecompressQueued(CompressedBlock->CompressedSize, CompressedBlock->UncompressedSize);
 }
 
 void FFileIoStoreStats::OnDecompressComplete(const FFileIoStoreCompressedBlock* CompressedBlock)
 {
-#if CSV_PROFILER_STATS
-	--QueuedUncompressBlocks;
-	QueuedUncompressBytesIn -= CompressedBlock->CompressedSize;
-	QueuedUncompressBytesOut -= CompressedBlock->UncompressedSize;
-#endif
-
-	CSV_CUSTOM_STAT_DEFINED(FrameBytesUncompressedInKB, BytesToApproxKB(CompressedBlock->CompressedSize), ECsvCustomStatOp::Accumulate); 
-	CSV_CUSTOM_STAT_DEFINED(FrameBytesUncompressedOutKB, BytesToApproxKB(CompressedBlock->UncompressedSize), ECsvCustomStatOp::Accumulate);
-
-#if COUNTERSTRACE_ENABLED
-	QueuedCompressedSizeCounter.Subtract(CompressedBlock->CompressedSize);
-	QueuedUncompressedSizeCounter.Subtract(CompressedBlock->UncompressedSize);
-
-	CompletedCompressedSizeCounter.Add(CompressedBlock->CompressedSize);
-	CompletedUncompressedSizeCounter.Add(CompressedBlock->UncompressedSize);
-#endif
+	Stats.OnDecompressComplete(CompressedBlock->CompressedSize, CompressedBlock->UncompressedSize);
 }
 
 void FFileIoStoreStats::OnBytesScattered(int64 NumBytes)
 {
-	CSV_CUSTOM_STAT_DEFINED(FrameBytesScatteredKB, BytesToApproxKB(NumBytes), ECsvCustomStatOp::Accumulate);
-#if COUNTERSTRACE_ENABLED
-	ScatteredSizeCounter.Add(NumBytes);
-#endif
-}
-
-void FFileIoStoreStats::OnSequentialRead()
-{
-	CSV_CUSTOM_STAT_DEFINED(FrameSequentialReads, 1, ECsvCustomStatOp::Accumulate);
-}
-
-void FFileIoStoreStats::OnSeek(uint64 PrevOffset, uint64 NewOffset)
-{
-	if (NewOffset > PrevOffset)
-	{
-		int64 Delta = NewOffset - PrevOffset;
-
-		CSV_CUSTOM_STAT_DEFINED(FrameForwardSeeks, 1, ECsvCustomStatOp::Accumulate);
-		CSV_CUSTOM_STAT_DEFINED(FrameSeekDistanceMB, BytesToApproxMB(Delta), ECsvCustomStatOp::Accumulate);
-
-#if COUNTERSTRACE_ENABLED
-		FileSystemSeeksTotalDistanceCounter.Add(Delta);
-		FileSystemSeeksForwardCountCounter.Increment();
-#endif
-	}
-	else
-	{
-		int64 Delta = PrevOffset - NewOffset;
-		CSV_CUSTOM_STAT_DEFINED(FrameBackwardSeeks, 1, ECsvCustomStatOp::Accumulate);
-		CSV_CUSTOM_STAT_DEFINED(FrameSeekDistanceMB, BytesToApproxMB(Delta), ECsvCustomStatOp::Accumulate);
-
-#if COUNTERSTRACE_ENABLED
-		FileSystemSeeksTotalDistanceCounter.Add(Delta);
-		FileSystemSeeksBackwardCountCounter.Increment();
-#endif
-	}
-
-	CSV_CUSTOM_STAT_DEFINED(FrameSeeks, 1, ECsvCustomStatOp::Accumulate);
-}
-
-void FFileIoStoreStats::OnHandleChangeSeek()
-{
-	CSV_CUSTOM_STAT_DEFINED(FrameHandleChangeSeeks, 1, ECsvCustomStatOp::Accumulate);
-	CSV_CUSTOM_STAT_DEFINED(FrameSeeks, 1, ECsvCustomStatOp::Accumulate);
-
-#if COUNTERSTRACE_ENABLED
-	FileSystemSeeksChangeHandleCountCounter.Increment();
-#endif
+	Stats.OnBytesScattered(NumBytes);
 }
 
 void FFileIoStoreStats::OnBlockCacheStore(uint64 NumBytes)
 {
-	CSV_CUSTOM_STAT_DEFINED(FrameBlockCacheStores, 1, ECsvCustomStatOp::Accumulate);
-	CSV_CUSTOM_STAT_DEFINED(FrameBlockCacheStoresKB, BytesToApproxKB(NumBytes), ECsvCustomStatOp::Accumulate);
-
-#if COUNTERSTRACE_ENABLED
-	BlockCacheStoredSizeCounter.Add(NumBytes);
-#endif
+	Stats.OnBlockCacheStore(NumBytes);
 }
 
 void FFileIoStoreStats::OnBlockCacheHit(uint64 NumBytes)
 {
-	CSV_CUSTOM_STAT_DEFINED(FrameBlockCacheHits, 1, ECsvCustomStatOp::Accumulate);
-	CSV_CUSTOM_STAT_DEFINED(FrameBlockCacheHitKB, BytesToApproxKB(NumBytes), ECsvCustomStatOp::Accumulate);
-
-#if COUNTERSTRACE_ENABLED
-	BlockCacheHitSizeCounter.Add(NumBytes);
-#endif
+	Stats.OnBlockCacheHit(NumBytes);
 }
 
 void FFileIoStoreStats::OnBlockCacheMiss(uint64 NumBytes)
 {
-	CSV_CUSTOM_STAT_DEFINED(FrameBlockCacheMisses, 1, ECsvCustomStatOp::Accumulate);
-	CSV_CUSTOM_STAT_DEFINED(FrameBlockCacheMissKB, BytesToApproxKB(NumBytes), ECsvCustomStatOp::Accumulate);
-
-#if COUNTERSTRACE_ENABLED
-	BlockCacheMissedSizeCounter.Add(NumBytes);
-#endif
+	Stats.OnBlockCacheMiss(NumBytes);
 }
 
 void FFileIoStoreStats::OnTocMounted(uint64 AllocatedSize)
 {
-#if COUNTERSTRACE_ENABLED
-	TocMemoryCounter.Add(AllocatedSize);
-#endif
+	Stats.OnTocMounted(AllocatedSize);
 }
 
 void FFileIoStoreStats::OnTocUnmounted(uint64 AllocatedSize)
 {
-#if COUNTERSTRACE_ENABLED
-	TocMemoryCounter.Subtract(AllocatedSize);
-#endif
+	Stats.OnTocUnmounted(AllocatedSize);
 }
 
 void FFileIoStoreStats::OnBufferReleased()
 {
-#if COUNTERSTRACE_ENABLED
-	AvailableBuffersCounter.Increment();
-#endif
+	Stats.OnBufferReleased();
 }
 
 void FFileIoStoreStats::OnBufferAllocated()
 {
-#if COUNTERSTRACE_ENABLED
-	AvailableBuffersCounter.Decrement();
-#endif
+	Stats.OnBufferAllocated();
 }
 
 #endif
