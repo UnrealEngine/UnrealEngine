@@ -76,7 +76,7 @@
 #else
 #	define GMallocBinnedPerThreadCaches					UE_DEFAULT_GMallocBinnedPerThreadCaches
 #	define GMallocBinnedBundleSize						UE_DEFAULT_GMallocBinnedBundleSize
-#	define GMallocBinnedBundleCount						UE_DEFAULT_GMallocBinnedBundleSize
+#	define GMallocBinnedBundleCount						UE_DEFAULT_GMallocBinnedBundleCount
 #	define GMallocBinnedAllocExtra						UE_DEFAULT_GMallocBinnedAllocExtra
 #	define GMallocBinnedMaxBundlesBeforeRecycle			UE_DEFAULT_GMallocBinnedMaxBundlesBeforeRecycle
 #endif	//~UE_MBC_ALLOW_RUNTIME_TWEAKING
