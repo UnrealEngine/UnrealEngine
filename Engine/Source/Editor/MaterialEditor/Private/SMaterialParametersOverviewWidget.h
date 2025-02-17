@@ -6,6 +6,7 @@
 #include "DetailColumnSizeData.h"
 #include "Engine/EngineTypes.h"
 #include "IDetailTreeNode.h"
+#include "MaterialEditorDelegates.h"
 #include "MaterialPropertyHelpers.h"
 #include "Materials/Material.h"
 #include "PropertyCustomizationHelpers.h"
@@ -73,6 +74,7 @@ public:
 
 	SLATE_ARGUMENT(UMaterialEditorPreviewParameters*, InMaterialEditorInstance)
 	SLATE_ARGUMENT(TSharedPtr<class IPropertyRowGenerator>, InGenerator)
+	SLATE_EVENT(FSelectMaterialNode, SelectMaterialNode)
 	SLATE_END_ARGS()
 	void Refresh();
 	void Construct(const FArguments& InArgs);
@@ -112,6 +114,7 @@ public:
 	SLATE_ARGUMENT(UMaterialEditorPreviewParameters*, InMaterialEditorInstance)
 	SLATE_ARGUMENT(TSharedPtr<SMaterialParametersOverviewPanel>, InOwner)
 	SLATE_ARGUMENT(TSharedPtr<SScrollBar>, InScrollbar)
+	SLATE_EVENT(FSelectMaterialNode, SelectMaterialNode)
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
@@ -134,6 +137,8 @@ public:
 
 	FDetailColumnSizeData& GetColumnSizeData() { return ColumnSizeData; }
 
+	virtual bool Private_OnItemDoubleClicked(TSharedPtr<FSortedParamData> TheItem) override;
+
 protected:
 
 	void ShowSubParameters();
@@ -149,4 +154,7 @@ private:
 	bool bHasAnyParameters;
 	
 	FDetailColumnSizeData ColumnSizeData;
+
+	/** Called when a node should be selected in the material editor. */
+	FSelectMaterialNode SelectMaterialNodeDelegate;
 };

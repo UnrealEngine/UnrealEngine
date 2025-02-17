@@ -1782,7 +1782,9 @@ void FMaterialEditor::CreateInternalWidgets()
 
 	MaterialParametersOverviewWidget = SNew(SMaterialParametersOverviewPanel)
 		.InMaterialEditorInstance(MaterialEditorInstance)
-		.InGenerator(Generator);
+		.InGenerator(Generator)
+		.SelectMaterialNode(this, &FMaterialEditor::JumpToNodeByGuid);
+
 	Generator->OnFinishedChangingProperties().AddSP(this, &FMaterialEditor::OnFinishedChangingParametersFromOverview);
 	Generator->OnRowsRefreshed().AddSP(this, &FMaterialEditor::GeneratorRowsRefreshed);
 	MaterialCustomPrimitiveDataWidget = SNew(SMaterialCustomPrimitiveDataPanel, MaterialEditorInstance);
@@ -6291,7 +6293,10 @@ void FMaterialEditor::JumpToExpression(UMaterialExpression* Expression)
 		ExpressionNode = GraphExpression ? ToRawPtr((*GraphExpression)->GraphNode) : nullptr;
 	}
 
-	JumpToNode(ExpressionNode);
+	if (ExpressionNode)
+	{
+		JumpToNode(ExpressionNode);
+	}
 }
 
 void FMaterialEditor::ModifyMaterial()
@@ -8283,6 +8288,101 @@ void FMaterialEditor::SetEditorInstanceForWidgets() const
 {
 	MaterialCustomPrimitiveDataWidget->SetEditorInstance(MaterialEditorInstance);
 	MaterialExpressionsOverviewWidget->SetEditorInstance(MaterialEditorInstance);
+}
+
+void FMaterialEditor::JumpToNodeByGuid(const FGuid& InGuid)
+{
+	if (!InGuid.IsValid() || !IsValid(Material))
+	{
+		return;
+	}
+
+	UMaterialExpression* Expression = Material->FindExpressionByGUID<UMaterialExpression>(InGuid);
+
+	if (!Expression)
+	{
+		return;
+	}
+
+	// A parameter with a valid opened graph node can be jumped to straight away.
+	if (IsValid(Expression->GraphNode))
+	{
+		JumpToExpression(Expression);
+		return;
+	}
+
+	if (!GEngine)
+	{
+		return;
+	}
+
+	UMaterial* ParentMaterial = Cast<UMaterial>(Expression->GetOuter());
+	UMaterialFunction* ParentFunction = Cast<UMaterialFunction>(Expression->GetOuter());
+	UObject* AssetToOpen = nullptr;
+
+	if (ParentMaterial && ParentMaterial != OriginalMaterial)
+	{
+		AssetToOpen = ParentMaterial;
+	}
+	else if (ParentFunction && ParentFunction != MaterialFunction)
+	{
+		AssetToOpen = ParentFunction;
+	}
+
+	if (!AssetToOpen)
+	{
+		return;
+	}
+		
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+
+	if (!AssetEditorSubsystem)
+	{
+		return;
+	}
+
+	IAssetEditorInstance* CurrentInstance = AssetEditorSubsystem->FindEditorForAsset(AssetToOpen, /* Focus */ true);
+
+	if (!CurrentInstance || CurrentInstance->GetEditorName() != GetEditorName())
+	{
+		IMaterialEditorModule& MaterialEditorModule = FModuleManager::LoadModuleChecked<IMaterialEditorModule>("MaterialEditor");
+
+		if (ParentMaterial)
+		{
+			if (TSharedPtr<IMaterialEditor> NewEditor = MaterialEditorModule.CreateMaterialEditor(EToolkitMode::Standalone, nullptr, ParentMaterial))
+			{
+				CurrentInstance = NewEditor.Get();
+			}
+		}
+		else if (ParentFunction)
+		{
+			if (TSharedPtr<IMaterialEditor> NewEditor = MaterialEditorModule.CreateMaterialEditor(EToolkitMode::Standalone, nullptr, ParentFunction))
+			{
+				CurrentInstance = NewEditor.Get();
+			}
+		}
+
+		if (!CurrentInstance)
+		{
+			return;
+		}
+	}
+
+	// We've ensured that this is a valid cast by checking GetEditorName()
+	IMaterialEditor* MaterialAssetEditor = static_cast<IMaterialEditor*>(CurrentInstance);
+	UMaterial* PreviewMaterial = Cast<UMaterial>(MaterialAssetEditor->GetMaterialInterface());
+
+	if (!PreviewMaterial)
+	{
+		return;
+	}
+
+	Expression = PreviewMaterial->FindExpressionByGUID<UMaterialExpression>(InGuid);
+
+	if (Expression)
+	{
+		MaterialAssetEditor->JumpToExpression(Expression);
+	}
 }
 
 void FMaterialEditor::UpdateDetailView()

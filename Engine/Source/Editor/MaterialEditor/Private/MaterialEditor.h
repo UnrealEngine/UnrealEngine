@@ -979,6 +979,9 @@ private:
 	/* Updates internal material editor widgets */
 	void SetEditorInstanceForWidgets() const;
 
+	/* Jumps to and selects the node corresponding to the given guid, even if it exists in another asset. */
+	void JumpToNodeByGuid(const FGuid& InGuid);
+
 private:
 	TSharedRef<SDockTab> SpawnTab_Preview(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_MaterialProperties(const FSpawnTabArgs& Args);

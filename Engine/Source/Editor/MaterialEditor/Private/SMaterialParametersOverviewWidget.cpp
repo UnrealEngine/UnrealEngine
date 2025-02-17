@@ -528,12 +528,10 @@ void SMaterialParametersOverviewTreeItem::Construct(const FArguments& InArgs, co
 			];
 	}
 
-
 	this->ChildSlot
 		[
 			WrapperWidget
 		];
-
 
 	STableRow< TSharedPtr<FSortedParamData> >::ConstructInternal(
 		STableRow::FArguments()
@@ -548,6 +546,7 @@ void SMaterialParametersOverviewTree::Construct(const FArguments& InArgs)
 	bHasAnyParameters = false;
 	MaterialEditorInstance = InArgs._InMaterialEditorInstance;
 	Owner = InArgs._InOwner;
+	SelectMaterialNodeDelegate = InArgs._SelectMaterialNode;
 	CreateGroupsWidget();
 
 	STreeView<TSharedPtr<FSortedParamData>>::Construct(
@@ -746,6 +745,23 @@ void SMaterialParametersOverviewTree::CreateGroupsWidget()
 }
 
 
+bool SMaterialParametersOverviewTree::Private_OnItemDoubleClicked(TSharedPtr<FSortedParamData> TheItem)
+{
+	if (STreeView<TSharedPtr<FSortedParamData>>::Private_OnItemDoubleClicked(TheItem))
+	{
+		return true;
+	}
+
+	if (!SelectMaterialNodeDelegate.IsBound() || !TheItem.IsValid() || !TheItem->Parameter || 
+		!TheItem->Parameter->ExpressionId.IsValid())
+	{
+		return false;
+	}
+
+	SelectMaterialNodeDelegate.Execute(TheItem->Parameter->ExpressionId);
+
+	return true;
+}
 
 void SMaterialParametersOverviewTree::ShowSubParameters()
 {
@@ -934,7 +950,8 @@ void SMaterialParametersOverviewPanel::Construct(const FArguments& InArgs)
 	NestedTree = SNew(SMaterialParametersOverviewTree)
 		.InMaterialEditorInstance(InArgs._InMaterialEditorInstance)
 		.InOwner(SharedThis(this))
-		.InScrollbar(ExternalScrollbar);
+		.InScrollbar(ExternalScrollbar)
+		.SelectMaterialNode(InArgs._SelectMaterialNode);
 
 	MaterialEditorInstance = InArgs._InMaterialEditorInstance;
 	Refresh();
