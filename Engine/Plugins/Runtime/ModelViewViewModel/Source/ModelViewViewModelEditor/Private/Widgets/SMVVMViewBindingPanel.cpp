@@ -12,6 +12,7 @@
 #include "MVVMWidgetBlueprintExtension_View.h"
 #include "WidgetBlueprintEditor.h"
 #include "MVVMBlueprintViewCondition.h"
+#include "MVVMBlueprintViewEvent.h"
 #include "WidgetBlueprintToolMenuContext.h"
 
 #include "Customizations/MVVMConversionPathCustomization.h"
@@ -46,6 +47,7 @@ namespace UE::MVVM
 
 namespace Private
 {
+
 struct FStructDetailNotifyHook : FNotifyHook
 {
 	virtual ~FStructDetailNotifyHook() = default;
@@ -209,41 +211,95 @@ void SBindingsPanel::HandleBlueprintViewChangedDelegate()
 	];
 }
 
-void SBindingsPanel::OnBindingListSelectionChanged(TConstArrayView<FMVVMBlueprintViewBinding*> Selection)
+void SBindingsPanel::OnBindingListSelectionChanged(TConstArrayView<FBindingsSelectionVariantType> Selection)
 {
 	NotifyHook->Binding = FMVVMBlueprintViewBinding();
 
-	// Currently only supports single object selection
-	if (FMVVMBlueprintViewBinding* Binding = Selection.Num() == 1 ? Selection.Last() : nullptr)
+	const int SelectionCount = Selection.Num();
+
+	if (Selection.Num() == 1)
 	{
-		NotifyHook->Binding = *Binding;
-		TSharedRef<FStructOnScope> StructScope = MakeShared<FStructOnScope>(FMVVMBlueprintViewBinding::StaticStruct(), reinterpret_cast<uint8*>(Binding));
-		StructDetailsView->SetStructureData(StructScope);
-		DetailContainer->SetContent(StructDetailsView->GetWidget().ToSharedRef());
+		TUnion<UObject*, TSharedPtr<FStructOnScope>> ObjectOrStruct;
+		FBindingsSelectionVariantType SelectionVariant = Selection.Last();
+
+		if (FMVVMBlueprintViewBinding* Binding = SelectionVariant.Get<FMVVMBlueprintViewBinding*>(nullptr))
+		{
+			NotifyHook->Binding = *Binding;
+
+			TSharedRef<FStructOnScope> StructScope = MakeShared<FStructOnScope>(FMVVMBlueprintViewBinding::StaticStruct(), reinterpret_cast<uint8*>(Binding));
+			ObjectOrStruct.SetSubtype<TSharedPtr<FStructOnScope>>(StructScope);
+		}
+
+		if (UMVVMBlueprintViewCondition* Condition = SelectionVariant.Get<UMVVMBlueprintViewCondition*>(nullptr))
+		{
+			ObjectOrStruct.SetSubtype<UObject*>(Condition);
+		}
+
+		if (UMVVMBlueprintViewEvent* Event = SelectionVariant.Get<UMVVMBlueprintViewEvent*>(nullptr))
+		{
+			ObjectOrStruct.SetSubtype<UObject*>(Event);
+		}
+
+		SetDetailsView(ObjectOrStruct);
+
 	}
 	else if(Selection.Num() > 1)
+	{
+		TUnion<UObject*, TSharedPtr<FStructOnScope>> EmptyObjectOrStruct;
+		SetDetailsView(EmptyObjectOrStruct, LOCTEXT("DetailsNotAvailable", "Details are not available when multiple bindings are selected.\nSelect only one binding to view details"));
+	}
+	else
+	{
+		TUnion<UObject*, TSharedPtr<FStructOnScope>> EmptyObjectOrStruct;
+		SetDetailsView(EmptyObjectOrStruct);
+	}
+}
+
+void SBindingsPanel::SetDetailsView(TUnion<UObject*, TSharedPtr<FStructOnScope>> ObjectOrStruct, const FText& ErrorMessage)
+{
+	if (!ErrorMessage.IsEmpty())
 	{
 		DetailsView->SetObject(nullptr);
 		StructDetailsView->SetStructureData(nullptr);
 		DetailContainer->SetContent(
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Center)
-				.AutoWidth()
-				[
-					SNew(STextBlock)
-						.Text(LOCTEXT("DetailsNotAvailable", "Details are not available when multiple bindings are selected.\nSelect only one binding to view details"))
-				]
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Center)
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+					.Text(ErrorMessage)
+			]
 		);
+
+		return;
 	}
-	else
+
+	if (ObjectOrStruct.HasSubtype<UObject*>())
 	{
-		// show empty details view
-		DetailsView->SetObject(nullptr);
+		UObject* Object = ObjectOrStruct.GetSubtype<UObject*>();
+		DetailsView->SetObject(Object);
 		StructDetailsView->SetStructureData(nullptr);
 		DetailContainer->SetContent(DetailsView.ToSharedRef());
+
+		return;
 	}
+
+	if (ObjectOrStruct.HasSubtype<TSharedPtr<FStructOnScope>>())
+	{
+		TSharedPtr<FStructOnScope> SctructScope = ObjectOrStruct.GetSubtype<TSharedPtr<FStructOnScope>>();
+		DetailsView->SetObject(nullptr);
+		StructDetailsView->SetStructureData(SctructScope);
+		DetailContainer->SetContent(StructDetailsView->GetWidget().ToSharedRef());
+
+		return;
+	}
+
+	// Show empty details
+	DetailsView->SetObject(nullptr);
+	StructDetailsView->SetStructureData(nullptr);
+	DetailContainer->SetContent(DetailsView.ToSharedRef());
 }
 
 void SBindingsPanel::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)

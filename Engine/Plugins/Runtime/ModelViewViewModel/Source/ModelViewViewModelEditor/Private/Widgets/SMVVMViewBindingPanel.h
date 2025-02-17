@@ -2,9 +2,9 @@
 
 #pragma once
 
+#include "Containers/Union.h"
 #include "WidgetReference.h"
 #include "Widgets/SCompoundWidget.h"
-
 
 struct FMVVMBlueprintViewBinding;
 class FWidgetBlueprintEditor;
@@ -12,6 +12,8 @@ class IDetailsView;
 class IStructureDetailsView;
 class SBorder;
 class UBlueprintExtension;
+class UMVVMBlueprintViewCondition;
+class UMVVMBlueprintViewEvent;
 class UMVVMWidgetBlueprintExtension_View;
 
 enum class ECheckBoxState : uint8;
@@ -20,6 +22,8 @@ namespace UE::MVVM
 {
 class SBindingsList;
 namespace Private { struct FStructDetailNotifyHook; }
+
+using FBindingsSelectionVariantType = TVariant<FMVVMBlueprintViewBinding*, UMVVMBlueprintViewCondition*, UMVVMBlueprintViewEvent*>;
 
 class SBindingsPanel : public SCompoundWidget
 {
@@ -42,7 +46,7 @@ public:
 	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 	//~ End SWidget Interface
 
-	void OnBindingListSelectionChanged(TConstArrayView<FMVVMBlueprintViewBinding*> Selection);
+	void OnBindingListSelectionChanged(TConstArrayView<FBindingsSelectionVariantType> Selection);
 
 	static void RegisterSettingsMenu();
 
@@ -84,6 +88,7 @@ private:
 	bool IsDetailsViewEditingEnabled() const;
 	void RefreshDetailsView();
 	void RefreshNotifyHookBinding();
+	void SetDetailsView(TUnion<UObject*, TSharedPtr<FStructOnScope>> ObjectOrStruct, const FText& ErrorMessage = FText::GetEmpty());
 
 	EVisibility GetViewModelMessageVisibility() const;
 	EVisibility GetBindingMessageVisibility() const;

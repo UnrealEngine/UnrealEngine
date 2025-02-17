@@ -835,17 +835,50 @@ void SBindingsList::OnSourceListSelectionChanged(TSharedPtr<FBindingEntry> Entry
 			if (UMVVMBlueprintView* View = MVVMExtensionPtr->GetBlueprintView())
 			{
 				TArray<TSharedPtr<FBindingEntry>> SelectedEntries = TreeView->GetSelectedItems();
-				TArray<FMVVMBlueprintViewBinding*> SelectedBindings;
+				TArray<FBindingsSelectionVariantType> SelectionVariants;
 
 				for (const TSharedPtr<FBindingEntry>& SelectedEntry : SelectedEntries)
 				{
-					if (FMVVMBlueprintViewBinding* SelectedBinding = Entry->GetBinding(View))
+					switch (Entry->GetRowType())
 					{
-						SelectedBindings.Add(SelectedBinding);
+					case FBindingEntry::ERowType::Binding:
+					{
+						if (FMVVMBlueprintViewBinding* SelectedBinding = Entry->GetBinding(View))
+						{
+							FBindingsSelectionVariantType SelectionVariant;
+							SelectionVariant.Set<FMVVMBlueprintViewBinding*>(SelectedBinding);
+							SelectionVariants.Add(SelectionVariant);
+						}
+						break;
+					}
+					case FBindingEntry::ERowType::Condition:
+					{
+						if (UMVVMBlueprintViewCondition* SelectedCondition = Entry->GetCondition())
+						{
+							FBindingsSelectionVariantType SelectionVariant;
+							SelectionVariant.Set<UMVVMBlueprintViewCondition*>(SelectedCondition);
+							SelectionVariants.Add(SelectionVariant);
+						}
+						break;
+					}
+					case FBindingEntry::ERowType::Event:
+					{
+						if (UMVVMBlueprintViewEvent* SelectedEvent = Entry->GetEvent())
+						{
+							FBindingsSelectionVariantType SelectionVariant;
+							SelectionVariant.Set<UMVVMBlueprintViewEvent*>(SelectedEvent);
+							SelectionVariants.Add(SelectionVariant);
+						}
+						break;
+					}
+					default:
+					{
+						break;
+					}
 					}
 				}
 
-				BindingPanelPtr->OnBindingListSelectionChanged(SelectedBindings);
+				BindingPanelPtr->OnBindingListSelectionChanged(SelectionVariants);
 			}
 		}
 	}
