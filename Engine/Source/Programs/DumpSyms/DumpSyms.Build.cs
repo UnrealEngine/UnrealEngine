@@ -16,13 +16,15 @@ public class DumpSyms : ModuleRules
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			string ToolChainDir = Target.WindowsPlatform.ToolChainDir;
+			string ToolChainArch = (Target.Architecture == UnrealArch.Arm64) ? "arm64" : "x64";
 			PrivateIncludePaths.Add(Path.Combine(ToolChainDir, "atlmfc", "include"));
-			PublicAdditionalLibraries.Add(Path.Combine(ToolChainDir, "atlmfc", "lib", "x64", "atls.lib"));
+			PublicAdditionalLibraries.Add(Path.Combine(ToolChainDir, "atlmfc", "lib", ToolChainArch, "atls.lib"));
 
 			string DiaSdkDir = Target.WindowsPlatform.DiaSdkDir;
+			string DiaArch = (Target.Architecture == UnrealArch.Arm64) ? "arm64" : "amd64";
 			PrivateIncludePaths.Add(Path.Combine(DiaSdkDir, "include"));
-			PublicAdditionalLibraries.Add(Path.Combine(DiaSdkDir, "lib", "amd64", "diaguids.lib"));
-			RuntimeDependencies.Add("$(TargetOutputDir)/msdia140.dll", Path.Combine(DiaSdkDir, "bin", "amd64", "msdia140.dll"));
+			PublicAdditionalLibraries.Add(Path.Combine(DiaSdkDir, "lib", DiaArch, "diaguids.lib"));
+			RuntimeDependencies.Add("$(TargetOutputDir)/msdia140.dll", Path.Combine(DiaSdkDir, "bin", DiaArch, "msdia140.dll"));
 
 			string WindowsSdkDir = Target.WindowsPlatform.WindowsSdkDir;
 			PublicAdditionalLibraries.Add(Path.Combine(WindowsSdkDir, "Lib", Target.WindowsPlatform.WindowsSdkVersion, "um", "x64", "imagehlp.lib"));
