@@ -161,6 +161,10 @@ public:
 
 	static void ComputeTotalSelfAndInclusiveSizes(const FAssetTable& OwningTable, const TSet<int32>& RootPlugins, int64& OutTotalSelfSize, int64& OutTotalInclusiveSize);
 
+	TSet<int32> GetPluginAssets() const { return PluginAssets; };
+
+	void AddPluginAsset(const int32 RowIndex) { PluginAssets.Add(RowIndex); };
+
 	template<typename T> const T* TryGetDataByKey(int32 Key) const
 	{
 		// In general there are expected to be very few keys since each key corresponds to a custom implemented
@@ -185,6 +189,7 @@ private:
 
 	TArray<int32> PluginDependencies;
 	TArray<int32> PluginReferencers;
+	TSet<int32> PluginAssets;
 
 	typedef TVariant<bool, const TCHAR*> CustomFieldVariantType;
 
@@ -334,6 +339,8 @@ public:
 		PluginNameToIndexMap.Empty();
 		CustomColumns.Empty();
 	}
+
+	void PopulateAssetsInPlugins();
 
 	enum class ECustomColumnDefinitionType
 	{

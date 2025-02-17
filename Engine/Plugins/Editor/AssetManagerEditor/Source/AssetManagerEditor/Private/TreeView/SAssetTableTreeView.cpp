@@ -2082,6 +2082,8 @@ void SAssetTableTreeView::RefreshAssets()
 				UE_LOG(LogInsights, Display, TEXT("Found root plugin %s"), StoredPluginName);
 				PluginInfo.bIsRootPlugin = true;
 			}
+
+			AssetTable->PopulateAssetsInPlugins();
 		}
 	}
 	else
