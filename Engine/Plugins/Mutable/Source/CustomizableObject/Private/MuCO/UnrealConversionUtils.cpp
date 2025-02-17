@@ -291,6 +291,11 @@ namespace UnrealConversionUtils
 			LODResource.SkinWeightVertexBuffer.SetNeedsCPUAccess(bAllowCPUAccess);
 
 			FSkinWeightDataVertexBuffer* VertexBuffer = LODResource.SkinWeightVertexBuffer.GetDataVertexBuffer();
+
+			// NumBoneInfluences must be equal to MaxBoneInfluences. Set and then GetMaxBoneInfluences to know the number of bone influences to use (at least MAX_INFLUENCES_PER_STREAM).
+			VertexBuffer->SetMaxBoneInfluences(NumBoneInfluences);
+			NumBoneInfluences = VertexBuffer->GetMaxBoneInfluences();
+			
 			VertexBuffer->Init(NumBoneInfluences, DummyNumVertices);
 			VertexBuffer->SetMetaData(NumVertices, NumBoneInfluences, bUse16BitBoneIndex, bUse16BitBoneWeights);
 

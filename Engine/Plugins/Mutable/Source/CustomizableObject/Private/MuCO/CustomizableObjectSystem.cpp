@@ -411,16 +411,10 @@ void FUpdateContextPrivate::SetMinLOD(const TMap<FName, uint8>& MinLOD)
 }
 
 
-void FUpdateContextPrivate::SetFirstLODAvailable(const TMap<FName, uint8>& FirstLODs)
+void FUpdateContextPrivate::SetQualitySettingMinLODs(const TMap<FName, uint8>& QualitySettingsMinLODs)
 {
-	CapturedDescriptor.FirstLODAvailable = FirstLODs;
-	CapturedDescriptorHash.FirstLODAvailable = FirstLODs;
-}
-
-
-const TMap<FName, uint8>& FUpdateContextPrivate::GetFirstLODAvailable() const
-{
-	return CapturedDescriptor.FirstLODAvailable;
+	CapturedDescriptor.QualitySettingMinLODs = QualitySettingsMinLODs;
+	CapturedDescriptorHash.QualitySettingMinLODs = QualitySettingsMinLODs;
 }
 
 
@@ -2040,7 +2034,6 @@ namespace impl
 
 		TMap<FName, uint8> MinLODs = Operation->bStreamMeshLODs ? TMap<FName, uint8>() : Operation->GetMinLOD();
 		TMap<FName, uint8> RequestedLODs = Operation->GetRequestedLODs();
-		TMap<FName, uint8> FirstLODsAvailable = Operation->GetFirstLODAvailable();
 		
 		for (int32 InstanceComponentIndex = 0; InstanceComponentIndex < Operation->NumInstanceComponents; ++InstanceComponentIndex)
 		{
@@ -2051,7 +2044,7 @@ namespace impl
 			uint8& RequestedLOD = RequestedLODs.FindOrAdd(ComponentName, 0);
 			uint8& NumLODsAvailable = Operation->NumLODsAvailable.FindOrAdd(ComponentName, 0);
 			uint8& FirstResidentLOD = Operation->FirstResidentLOD.FindOrAdd(ComponentName, 0);
-			uint8& FirstLODAvailable = FirstLODsAvailable.FindOrAdd(ComponentName, 0);
+			const uint8& FirstLODAvailable = Operation->FirstLODAvailable.FindOrAdd(ComponentName, 0);
 
 			NumLODsAvailable = Operation->MutableInstance->GetLODCount(InstanceComponentIndex);
 			MinLOD = FMath::Clamp(MinLOD, FirstLODAvailable, NumLODsAvailable - 1);
@@ -2070,7 +2063,6 @@ namespace impl
 		
 		Operation->SetMinLOD(MinLODs);
 		Operation->SetRequestedLODs(RequestedLODs);
-		Operation->SetFirstLODAvailable(FirstLODsAvailable);
 	}
 	
 
@@ -4137,8 +4129,8 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 
 						FDescriptorHash LODUpdateDescriptorHash = CustomizableInstancePrivate->CommittedDescriptorHash;
 						LODUpdateDescriptorHash.MinLODs = LODUpdateCandidate.MinLOD;
+						LODUpdateDescriptorHash.QualitySettingMinLODs = LODUpdateCandidate.QualitySettingMinLODs;
 						LODUpdateDescriptorHash.RequestedLODsPerComponent = LODUpdateCandidate.RequestedLODLevels;
-						LODUpdateDescriptorHash.FirstLODAvailable = LODUpdateCandidate.FirstLODAvailable;
 
 						if (CustomizableInstancePrivate->MinSquareDistFromComponentToPlayer < MaxSquareDistanceFound &&
 							!LODUpdateDescriptorHash.IsSubset(CustomizableInstancePrivate->CommittedDescriptorHash))

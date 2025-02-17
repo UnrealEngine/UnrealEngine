@@ -90,9 +90,10 @@ public:
 	// These are the LODs that would be applied if this candidate is chosen
 	TMap<FName, uint8> MinLOD;
 
-	TMap<FName, uint8> RequestedLODLevels;
+	// These are the LODs that would be copied to the descriptor to trigger mesh updates on quality setting changes.
+	TMap<FName, uint8> QualitySettingMinLODs;
 
-	TMap<FName, uint8> FirstLODAvailable;
+	TMap<FName, uint8> RequestedLODLevels;
 
 	FMutableUpdateCandidate(UCustomizableObjectInstance* InCustomizableObjectInstance);
 	
@@ -513,9 +514,7 @@ public:
 	
 	void SetRequestedLODs(const TMap<FName, uint8>& RequestedLODs);
 
-	void SetFirstLODAvailable(const TMap<FName, uint8>& FirstLODs);
-
-	const TMap<FName, uint8>& GetFirstLODAvailable() const;
+	void SetQualitySettingMinLODs(const TMap<FName, uint8>& FirstLODs);
 
 	const FCustomizableObjectInstanceDescriptor& GetCapturedDescriptor() const;
 
@@ -607,6 +606,7 @@ public:
 	
 	TMap<FName, uint8> NumLODsAvailable;
 
+	/** Copy of UModelResources::ComponentFirstLODAvailable. First compiled LOD per component for the running platform. Constant. */
 	TMap<FName, uint8> FirstLODAvailable;
 	
 	TMap<FName, uint8> FirstResidentLOD;

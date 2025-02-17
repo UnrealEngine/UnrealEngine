@@ -53,7 +53,7 @@ FDescriptorHash::FDescriptorHash(const FCustomizableObjectInstanceDescriptor& De
 	Hash = HashCombine(Hash, GetTypeHash(Descriptor.GetBuildParameterRelevancy()));
 	
 	MinLODs = Descriptor.MinLOD;
-	FirstLODAvailable = Descriptor.FirstLODAvailable;
+	QualitySettingMinLODs = Descriptor.QualitySettingMinLODs;
 	RequestedLODsPerComponent = Descriptor.RequestedLODLevels;
 }
 
@@ -80,7 +80,7 @@ bool FDescriptorHash::IsSubset(const FDescriptorHash& Other) const
 	}
 	
 	// Scalability quality change : Do not care if it is a subset, always update
-	if (FirstLODAvailable != Other.FirstLODAvailable)
+	if (QualitySettingMinLODs != Other.QualitySettingMinLODs)
 	{
 		return false;
 	}
@@ -122,9 +122,9 @@ FString FDescriptorHash::ToString() const
 	Builder.Appendf(TEXT("])"));
 
 	Builder.Appendf(TEXT("FirstLODAvailable=["));
-	for (const TTuple<FName, uint8>& FirstLOD : FirstLODAvailable)
+	for (const TTuple<FName, uint8>& QualitySetting : QualitySettingMinLODs)
 	{
-		Builder.Appendf(TEXT("(%s, %i),"), *FirstLOD.Key.ToString(), FirstLOD.Value);
+		Builder.Appendf(TEXT("(%s, %i),"), *QualitySetting.Key.ToString(), QualitySetting.Value);
 	}
 	Builder.Appendf(TEXT("])"));
 

@@ -2393,11 +2393,11 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 
 		if (OperationData->bStreamMeshLODs)
 		{
-			SkeletalMesh = UCustomizableObjectSkeletalMesh::CreateSkeletalMesh(*Public);
+			SkeletalMesh = UCustomizableObjectSkeletalMesh::CreateSkeletalMesh(*Public, ComponentName);
 		}
 		else
 		{
-			FName SkeletalMeshName = GenerateUniqueNameFromCOInstance(*Public);
+			FName SkeletalMeshName = GenerateUniqueNameFromCOInstance(*Public, ComponentName);
 			SkeletalMesh = NewObject<USkeletalMesh>(GetTransientPackage(), SkeletalMeshName, RF_Transient);
 		}
 		
@@ -3301,7 +3301,7 @@ FMutableUpdateCandidate::FMutableUpdateCandidate(UCustomizableObjectInstance* In
 {
 	const FCustomizableObjectInstanceDescriptor& Descriptor = InCustomizableObjectInstance->GetPrivate()->GetDescriptor();
 	MinLOD = Descriptor.MinLOD;
-	FirstLODAvailable = Descriptor.FirstLODAvailable;
+	QualitySettingMinLODs = Descriptor.QualitySettingMinLODs;
 	RequestedLODLevels = Descriptor.GetRequestedLODLevels();
 }
 
@@ -3321,11 +3321,11 @@ void FMutableUpdateCandidate::Issue()
 void FMutableUpdateCandidate::ApplyLODUpdateParamsToInstance(FUpdateContextPrivate& Context)
 {
 	CustomizableObjectInstance->Descriptor.MinLOD = MinLOD;
-	CustomizableObjectInstance->Descriptor.FirstLODAvailable = FirstLODAvailable;
+	CustomizableObjectInstance->Descriptor.QualitySettingMinLODs = QualitySettingMinLODs;
 	CustomizableObjectInstance->Descriptor.RequestedLODLevels = RequestedLODLevels;
 
 	Context.SetMinLOD(MinLOD);
-	Context.SetFirstLODAvailable(FirstLODAvailable);
+	Context.SetQualitySettingMinLODs(QualitySettingMinLODs);
 	Context.SetRequestedLODs(RequestedLODLevels);
 }
 
@@ -4016,7 +4016,7 @@ void UCustomizableInstancePrivate::BuildMeshSockets(const TSharedRef<FUpdateCont
 		{
 			const FMutableRefSocket& RefSocket = RefSkeletalMeshData.Sockets[SocketIndex];
 
-			USkeletalMeshSocket* Socket = NewObject<USkeletalMeshSocket>(SkeletalMesh);
+			USkeletalMeshSocket* Socket = NewObject<USkeletalMeshSocket>(SkeletalMesh, RefSocket.SocketName);
 
 			Socket->SocketName = RefSocket.SocketName;
 			Socket->BoneName = RefSocket.BoneName;
@@ -4063,7 +4063,7 @@ void UCustomizableInstancePrivate::BuildMeshSockets(const TSharedRef<FUpdateCont
 					else
 					{
 						// New Socket
-						USkeletalMeshSocket* Socket = NewObject<USkeletalMeshSocket>(SkeletalMesh);
+						USkeletalMeshSocket* Socket = NewObject<USkeletalMeshSocket>(SkeletalMesh, MutableSocket.SocketName);
 						IndexToWriteSocket = Sockets.Add(Socket);
 						SocketMap.Add(MutableSocket.SocketName, TTuple<int32, int32>(IndexToWriteSocket, MutableSocket.Priority));
 					}
@@ -7318,7 +7318,8 @@ void UCustomizableObjectInstance::SetRequestedLODs(const TMap<FName, uint8>& InM
 
 	// DOCUMENTATION 
 	// MinLod =					Hard limit set by the budgeter or the user (artifical limit).			Per Skeletal Mesh Component.
-	// First LOD Available =	First available lod per platform and quality (scalability) settings.	Per Skeletal Mesh.
+	// QualitySettingMinLODs =	MinLOD based on the active quality settings.							COI Descriptor.
+	// First LOD Available =	First available lod per platform.										Per Skeletal Mesh.
 	// Requested LODs =			What the renderer wants to render.										Per Skeletal Mesh Component.
 
 	if (!GetPrivate()->CanUpdateInstance())
@@ -7359,8 +7360,6 @@ void UCustomizableObjectInstance::SetRequestedLODs(const TMap<FName, uint8>& InM
 	// Save the new LODs
 	MutableUpdateCandidate.MinLOD = InMinLODs;
 	MutableUpdateCandidate.RequestedLODLevels = Descriptor.GetRequestedLODLevels();
-
-	MutableUpdateCandidate.FirstLODAvailable.Reset();
 	
 	const TMap<FName, uint8>& GeneratedLODsPerComponent = GetPrivate()->CommittedDescriptorHash.RequestedLODsPerComponent;
 	
@@ -7373,7 +7372,8 @@ void UCustomizableObjectInstance::SetRequestedLODs(const TMap<FName, uint8>& InM
 		}
 
 		const uint8 MinLODIdx = CustomizableObject->GetPrivate()->GetMinLODIndex(ComponentName);
-		MutableUpdateCandidate.FirstLODAvailable.Add(ComponentName, MinLODIdx);
+		MutableUpdateCandidate.QualitySettingMinLODs.Add(ComponentName, MinLODIdx);
+
 		const int32 MaxLODIdx = ModelResources->ComponentLODs[ComponentName] - 1;
 		InMinLOD = FMath::Clamp(InMinLOD, MinLODIdx, MaxLODIdx);
 

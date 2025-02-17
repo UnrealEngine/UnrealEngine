@@ -12,9 +12,9 @@
 
 #include "Animation/SkinWeightProfile.h"
 
-FName GenerateUniqueNameFromCOInstance(const UCustomizableObjectInstance& Instance)
+FName GenerateUniqueNameFromCOInstance(const UCustomizableObjectInstance& Instance, FName ComponentName)
 {
-	FString BaseName = FString("MutableSkMesh-") + Instance.GetCustomizableObject()->GetName();
+	FString BaseName = FString("SK_") + Instance.GetCustomizableObject()->GetName()+ FString("_") + ComponentName.ToString();
 	FName SkeletalMeshName = MakeUniqueObjectName(GetTransientPackage(), USkeletalMesh::StaticClass(), FName(BaseName), 
 							                      EUniqueObjectNameOptions::GloballyUnique);
 
@@ -22,9 +22,9 @@ FName GenerateUniqueNameFromCOInstance(const UCustomizableObjectInstance& Instan
 }
 
 
-UCustomizableObjectSkeletalMesh* UCustomizableObjectSkeletalMesh::CreateSkeletalMesh(const UCustomizableObjectInstance& Instance)
+UCustomizableObjectSkeletalMesh* UCustomizableObjectSkeletalMesh::CreateSkeletalMesh(const UCustomizableObjectInstance& Instance, FName ComponentName)
 {
-	FName SkeletalMeshName = GenerateUniqueNameFromCOInstance(Instance);
+	FName SkeletalMeshName = GenerateUniqueNameFromCOInstance(Instance, ComponentName);
 	UCustomizableObjectSkeletalMesh* OutSkeletalMesh = NewObject<UCustomizableObjectSkeletalMesh>(GetTransientPackage(), SkeletalMeshName, RF_Transient);
 	
 	return OutSkeletalMesh;
