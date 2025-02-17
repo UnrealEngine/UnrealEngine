@@ -1526,7 +1526,7 @@ bool UDynamicMeshComponent::GetPhysicsTriMeshData(struct FTriMeshCollisionData* 
 		else
 		{
 			// map vertices per wedge
-			VertexMap.SetNumZeroed(Mesh.TriangleCount() * 3);
+			VertexMap.SetNumZeroed(Mesh.MaxTriangleID() * 3);
 			// temp array to store the UVs on a vertex (per triangle)
 			TArray<FVector2D> VertUVs;
 			const FDynamicMeshAttributeSet* Attribs = Mesh.Attributes();
