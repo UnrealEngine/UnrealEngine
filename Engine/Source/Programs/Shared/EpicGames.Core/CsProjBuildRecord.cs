@@ -66,9 +66,45 @@ namespace EpicGames.Core
 		public List<CsProjBuildRecordRef> ProjectReferencesAndTimes { get; set; } = [];
 
 		/// <summary>
-		/// file dependencies
+		/// file dependencies from non-glob sources
 		/// </summary>
 		public HashSet<string> Dependencies { get; set; } = [];
+
+		/// <summary>
+		/// file dependencies from globs
+		/// </summary>
+		public HashSet<string> GlobbedDependencies { get; set; } = [];
+
+		/// <summary>
+		/// A glob pattern
+		/// </summary>
+		public class Glob
+		{
+			/// <summary>
+			/// Type of item
+			/// </summary>
+			public string? ItemType { get; set; }
+
+			/// <summary>
+			/// Paths to include
+			/// </summary>
+			public List<string>? Include { get; set; }
+
+			/// <summary>
+			/// Paths to exclude
+			/// </summary>
+			public List<string>? Exclude { get; set; }
+
+			/// <summary>
+			/// 
+			/// </summary>
+			public List<string>? Remove { get; set; }
+		}
+
+		/// <summary>
+		/// List of globs
+		/// </summary>
+		public List<Glob> Globs { get; set; } = [];
 	}
 
 	/// <summary>
