@@ -21,12 +21,17 @@ public:
 	static TIoStatusOr<FIASHostGroup> Create(FName Name, TConstArrayView<FString> HostUrls);
 
 	FIASHostGroup();
+	FIASHostGroup(FName Name);
 	FIASHostGroup(FName Name, FOnDemandHostGroup&& HostGroup);
 	~FIASHostGroup() = default;
 
 	FName GetName() const;
 
+	bool IsResolved() const;
 	bool IsConnected() const;
+
+	FIoStatus Resolve(TConstArrayView<FAnsiString> HostUrls);
+	FIoStatus Resolve(TConstArrayView<FString> HostUrls);
 	
 	void Connect(int32 HostIndex);
 	void Disconnect();

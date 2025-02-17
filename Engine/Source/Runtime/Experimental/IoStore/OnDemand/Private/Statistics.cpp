@@ -299,6 +299,10 @@ FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
 					Text << HostGroup.GetPrimaryHostUrl();
 					Text << TEXT(" (") << HostGroup.GetPrimaryHostIndex() << TEXT("/") << HostGroup.GetHostUrls().Num() << TEXT(")");
 				}
+				else if (HostGroup.IsResolved())
+				{
+					Text << TEXT("Resolving...");
+				}
 				else
 				{
 					Text << TEXT("Disconnected");

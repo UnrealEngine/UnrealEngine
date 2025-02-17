@@ -899,6 +899,7 @@ FOnDemandIoBackend::FOnDemandIoBackend(const FOnDemandEndpointConfig& Config, FO
 	: IoStore(InIoStore)
 	, Cache(MoveTemp(InCache))
 	, Stats(BackendStatus)
+	, DefaultHostGroup(FName("Default"))
 	, CurrentThreadPriority(EThreadPriority::TPri_Num)
 {
 	EndpointTestPath = Config.TocPath;
@@ -1398,16 +1399,14 @@ bool FOnDemandIoBackend::CreateDefaultHostGroup()
 		Algo::Rotate(DefaultUrls, GIasHttpPrimaryEndpoint);
 	}
 
-	TIoStatusOr<FIASHostGroup> HostResult = FIASHostGroup::Create(FName("Default"), DefaultUrls);
+	FIoStatus HostResult = DefaultHostGroup.Resolve(DefaultUrls);
 	DefaultUrls.Empty(); // No longer needed
-
+	
 	if (!HostResult.IsOk())
 	{
-		UE_LOG(LogIas, Error, TEXT("HTTP streaming disabled, could not create the default host group (%s)"), *HostResult.Status().ToString());
+		UE_LOG(LogIas, Error, TEXT("HTTP streaming disabled, could not create the default host group (%s)"), *HostResult.ToString());
 		return false;
 	}
-
-	DefaultHostGroup = HostResult.ConsumeValueOrDie();
 
 	Stats.AddHostGroup(DefaultHostGroup);
 

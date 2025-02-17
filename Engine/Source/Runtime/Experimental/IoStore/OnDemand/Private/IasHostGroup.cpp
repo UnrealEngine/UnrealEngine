@@ -60,12 +60,23 @@ private:
 struct FIASHostGroup::FImpl
 {
 	FImpl() = default;
+	FImpl(FName InName)
+		: Name(InName)
+	{
+	}
 	FImpl(FName InName, FOnDemandHostGroup& InHostGroup)
 		: HostGroup(InHostGroup)
 		, Name(InName)
 		{
 		}
 	~FImpl() = default;
+
+	void Reset(FOnDemandHostGroup&& InHostGroup)
+	{
+		HostGroup = MoveTemp(InHostGroup);
+		HttpErrorHistory.Reset(GIasHttpErrorSampleCount);
+		bHttpEnabled = true;
+	}
 
 	FOnDemandHostGroup HostGroup;
 	FBitWindow HttpErrorHistory;
@@ -108,6 +119,11 @@ FIASHostGroup::FIASHostGroup()
 {
 }
 
+FIASHostGroup::FIASHostGroup(FName Name)
+	: Impl(MakeShared<FImpl>(Name))
+{
+}
+
 FIASHostGroup::FIASHostGroup(FName Name, FOnDemandHostGroup&& HostGroup)
 	: Impl(MakeShared<FImpl>(Name, HostGroup))
 {
@@ -123,10 +139,54 @@ FName FIASHostGroup::GetName() const
 	return Impl->Name;
 }
 
+bool FIASHostGroup::IsResolved() const
+{
+	return !Impl->HostGroup.IsEmpty();
+}
+
 bool FIASHostGroup::IsConnected() const
 {
 	return Impl->HostGroup.PrimaryHostIndex() != INDEX_NONE;
 }
+
+FIoStatus FIASHostGroup::Resolve(TConstArrayView<FAnsiString> HostUrls)
+{
+	if (IsResolved())
+	{
+		return FIoStatus(EIoErrorCode::InvalidCode, TEXT("Host group is already resolved"));
+	}
+
+	TIoStatusOr<FOnDemandHostGroup> Result = FOnDemandHostGroup::Create(HostUrls);
+
+	if (!Result.IsOk())
+	{
+		return Result.Status();
+	}
+
+	Impl->Reset(Result.ConsumeValueOrDie());
+
+	return FIoStatus(EIoErrorCode::Ok);
+}
+
+FIoStatus FIASHostGroup::Resolve(TConstArrayView<FString> HostUrls)
+{
+	if (IsResolved())
+	{
+		return FIoStatus(EIoErrorCode::InvalidCode, TEXT("Host group is already resolved"));
+	}
+
+	TIoStatusOr<FOnDemandHostGroup> Result = FOnDemandHostGroup::Create(HostUrls);
+
+	if (!Result.IsOk())
+	{
+		return Result.Status();
+	}
+
+	Impl->Reset(Result.ConsumeValueOrDie());
+
+	return FIoStatus(EIoErrorCode::Ok);
+}
+
 
 void FIASHostGroup::Connect(int32 HostIndex)
 {
