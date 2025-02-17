@@ -18,13 +18,13 @@ struct RIGVM_API FRigVMFunction_Sequence : public FRigVMStruct
 
 	// The execution input
 	UPROPERTY(EditAnywhere, Transient, DisplayName = "Execute", Category = "SequenceExecution", meta = (Input, Aggregate))
-	FRigVMEmptyExecuteContext ExecuteContext;
+	FRigVMExecuteContext ExecuteContext;
 
 	// The execution result A
 	UPROPERTY(EditAnywhere, Transient, Category = "SequenceExecution", meta = (Output, Aggregate))
-	FRigVMEmptyExecuteContext A;
+	FRigVMExecuteContext A;
 
 	// The execution result B
 	UPROPERTY(EditAnywhere, Transient, Category = "SequenceExecution", meta = (Output, Aggregate))
-	FRigVMEmptyExecuteContext B;
+	FRigVMExecuteContext B;
 };

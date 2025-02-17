@@ -23,7 +23,7 @@ namespace EControlRigDrawHierarchyMode
 /**
  * Draws vectors on each bone in the viewport across the entire hierarchy
  */
-USTRUCT(meta=(DisplayName="Draw Hierarchy", ExecuteContext="FControlRigExecuteContext"))
+USTRUCT(meta=(DisplayName="Draw Hierarchy"))
 struct CONTROLRIG_API FRigUnit_DebugHierarchy : public FRigVMFunction_DebugBase
 {
 	GENERATED_BODY()
@@ -41,7 +41,7 @@ struct CONTROLRIG_API FRigUnit_DebugHierarchy : public FRigVMFunction_DebugBase
 	virtual void Execute() override;
 
 	UPROPERTY(DisplayName = "Execute", Transient, meta = (Input, Output))
-	FRigVMEmptyExecuteContext ExecuteContext;
+	FControlRigExecuteContext ExecuteContext;
 
 	// the items to draw the pose for.
 	// if this is empty we'll draw the whole hierarchy
@@ -72,7 +72,7 @@ struct CONTROLRIG_API FRigUnit_DebugHierarchy : public FRigVMFunction_DebugBase
 /**
 * Draws vectors on each bone in the viewport across the entire pose
 */
-USTRUCT(meta=(DisplayName="Draw Pose Cache", ExecuteContext="FControlRigExecuteContext"))
+USTRUCT(meta=(DisplayName="Draw Pose Cache"))
 struct CONTROLRIG_API FRigUnit_DebugPose : public FRigVMFunction_DebugBase
 {
 	GENERATED_BODY()
@@ -90,7 +90,7 @@ struct CONTROLRIG_API FRigUnit_DebugPose : public FRigVMFunction_DebugBase
 	virtual void Execute() override;
 
 	UPROPERTY(DisplayName = "Execute", Transient, meta = (Input, Output))
-	FRigVMEmptyExecuteContext ExecuteContext;
+	FControlRigExecuteContext ExecuteContext;
 
 	UPROPERTY(meta = (Input))
 	FRigPose Pose;

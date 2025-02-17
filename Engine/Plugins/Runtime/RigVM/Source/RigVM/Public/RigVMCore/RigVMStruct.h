@@ -331,5 +331,5 @@ public:
 	 * This property is used to chain multiple mutable nodes together
 	 */
 	UPROPERTY(DisplayName = "Execute", Transient, meta = (Input, Output))
-	FRigVMEmptyExecuteContext ExecuteContext;
+	FRigVMExecuteContext ExecuteContext;
 };

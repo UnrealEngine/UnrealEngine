@@ -22,7 +22,7 @@ struct CONTROLRIG_API FRigUnit_InverseExecution : public FRigUnit
 
 	// The execution result
 	UPROPERTY(EditAnywhere, Transient, DisplayName = "Execute", Category = "InverseExecution", meta = (Output))
-	FRigVMEmptyExecuteContext ExecuteContext;
+	FControlRigExecuteContext ExecuteContext;
 
 	static inline const FLazyName EventName = FLazyName(TEXT("Backwards Solve"));
 };

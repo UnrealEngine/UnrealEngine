@@ -21,7 +21,7 @@ struct CONTROLRIG_API FRigUnit_InteractionExecution : public FRigUnit
 
 	// The execution result
 	UPROPERTY(EditAnywhere, Transient, DisplayName = "Execute", Category = "BeginExecution", meta = (Output))
-	FRigVMEmptyExecuteContext ExecuteContext;
+	FControlRigExecuteContext ExecuteContext;
 
 	static inline const FLazyName EventName = FLazyName(TEXT("Interaction"));
 };

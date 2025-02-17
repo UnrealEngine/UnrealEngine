@@ -193,7 +193,7 @@ struct CONTROLRIG_API FRigUnit_SetAnimationChannelBaseFromItem : public FRigUnit
 	}
 
 	UPROPERTY(DisplayName = "Execute", Transient, meta = (Input, Output))
-	FRigVMEmptyExecuteContext ExecuteContext;
+	FControlRigExecuteContext ExecuteContext;
 };
 
 /**

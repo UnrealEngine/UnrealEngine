@@ -27,7 +27,7 @@ struct RIGVM_API FRigVMFunction_UserDefinedEvent : public FRigVMStruct
 
 	// The execution result
 	UPROPERTY(EditAnywhere, Transient, DisplayName = "Execute", Category = "UserDefinedEvent", meta = (Output))
-	FRigVMEmptyExecuteContext ExecuteContext;
+	FRigVMExecuteContext ExecuteContext;
 
 	// True if the current interaction is a rotation
 	UPROPERTY(EditAnywhere, Transient, Category = "UserDefinedEvent", meta = (Input,Constant,DetailsOnly))
