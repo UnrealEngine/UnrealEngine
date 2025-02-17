@@ -1181,8 +1181,7 @@ private:
 	void RenderNanite(FRDGBuilder& GraphBuilder, const TArray<FViewInfo>& InViews, FSceneTextures& SceneTextures, bool bIsEarlyDepthComplete,
 		FNaniteBasePassVisibility& InNaniteBasePassVisibility,
 		TArray<Nanite::FRasterResults, TInlineAllocator<2>>& NaniteRasterResults,
-		TArray<Nanite::FPackedView, SceneRenderingAllocator>& PrimaryNaniteViews,
-		FRDGTextureRef FirstStageDepthBuffer);
+		TArray<Nanite::FPackedView, SceneRenderingAllocator>& PrimaryNaniteViews);
 
 	// FSceneRendererBase interface
 	virtual FDeferredShadingSceneRenderer* GetDeferredShadingSceneRenderer() override { return this; }
