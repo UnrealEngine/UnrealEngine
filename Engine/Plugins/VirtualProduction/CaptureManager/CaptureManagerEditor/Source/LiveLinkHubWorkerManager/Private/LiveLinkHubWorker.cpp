@@ -67,11 +67,16 @@ FLiveLinkHubImportWorker::FLiveLinkHubImportWorker(TWeakPtr<FEditorMessenger> In
 
 FLiveLinkHubImportWorker::~FLiveLinkHubImportWorker()
 {
-	TSharedPtr<FEditorMessenger> SharedMessenger = Messenger.Pin();
-	if (SharedMessenger.IsValid())
+	FLiveLinkHubExportServerModule* Module = FModuleManager::GetModulePtr<FLiveLinkHubExportServerModule>(TEXT("LiveLinkHubExportServer"));
+
+	if (Module)
 	{
-		FLiveLinkHubExportServerModule& Module = FModuleManager::LoadModuleChecked<FLiveLinkHubExportServerModule>("LiveLinkHubExportServer");
-		Module.UnregisterExportServerHandler(SharedMessenger->GetAddress().ToString());
+		TSharedPtr<FEditorMessenger> SharedMessenger = Messenger.Pin();
+
+		if (SharedMessenger.IsValid())
+		{
+			Module->UnregisterExportServerHandler(SharedMessenger->GetAddress().ToString());
+		}
 	}
 }
 
