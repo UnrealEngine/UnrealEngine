@@ -128,9 +128,13 @@ IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FTranslucentBasePassUniformParameters, "T
 	typedef TBasePassVS< LightMapPolicyType > TBasePassVS##LightMapPolicyName ; \
 	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>,TBasePassVS##LightMapPolicyName,TEXT("/Engine/Private/BasePassVertexShader.usf"),TEXT("Main"),SF_Vertex);
 
+// This macro allows templated arguments usage in macro definitions
+#define WRAP(...) __VA_ARGS__
+
 #define IMPLEMENT_BASEPASS_PIXELSHADER_TYPE(LightMapPolicyType,LightMapPolicyName,bEnableSkyLight,SkyLightName,GBufferLayout,LayoutName) \
 	typedef TBasePassPS<LightMapPolicyType, bEnableSkyLight, GBufferLayout> TBasePassPS##LightMapPolicyName##SkyLightName##LayoutName; \
-	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>,TBasePassPS##LightMapPolicyName##SkyLightName##LayoutName,TEXT("/Engine/Private/BasePassPixelShader.usf"),TEXT("MainPS"),SF_Pixel);
+	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>,TBasePassPS##LightMapPolicyName##SkyLightName##LayoutName,TEXT("/Engine/Private/BasePassPixelShader.usf"),TEXT("MainPS"),SF_Pixel); \
+	IMPLEMENT_SHADERPIPELINE_TYPE_VSPS(BasePassPipeline##LightMapPolicyName##bEnableSkyLight##SkyLightName##GBufferLayout##LayoutName, WRAP(TBasePassVS<LightMapPolicyType>), WRAP(TBasePassPS<LightMapPolicyType, bEnableSkyLight, GBufferLayout>), true);
 
 #define IMPLEMENT_BASEPASS_COMPUTESHADER_TYPE(LightMapPolicyType,LightMapPolicyName,bEnableSkyLight,SkyLightName) \
 	typedef TBasePassCS<LightMapPolicyType, bEnableSkyLight, SF_Compute> TBasePassCS##LightMapPolicyName##SkyLightName; \
@@ -152,6 +156,7 @@ IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FTranslucentBasePassUniformParameters, "T
 	IMPLEMENT_BASEPASS_WORKGRAPHSHADER_TYPE(LightMapPolicyType,LightMapPolicyName,true,Skylight) \
 	IMPLEMENT_BASEPASS_WORKGRAPHSHADER_TYPE(LightMapPolicyType,LightMapPolicyName,false,)
 
+// New IMPLEMENT_BASEPASS_LIGHTMAPPED_SHADER_TYPE statements should be also handled in GetUniformBasePassShaders and GetBasePassShaders
 // Implement shader types per lightmap policy
 // If renaming or refactoring these, remember to update FMaterialResource::GetRepresentativeInstructionCounts and FPreviewMaterial::ShouldCache().
 IMPLEMENT_BASEPASS_LIGHTMAPPED_SHADER_TYPE( FSelfShadowedTranslucencyPolicy, FSelfShadowedTranslucencyPolicy );
@@ -183,6 +188,8 @@ void F128BitRTBasePassPS::ModifyCompilationEnvironment(const FMeshMaterialShader
 }
 
 IMPLEMENT_MATERIAL_SHADER_TYPE(, F128BitRTBasePassPS, TEXT("/Engine/Private/BasePassPixelShader.usf"), TEXT("MainPS"), SF_Pixel);
+// New 128 bit RT Base Pass statements should be also handled in GetUniformBasePassShaders and GetBasePassShaders
+IMPLEMENT_SHADERPIPELINE_TYPE_VSPS(BasePassPipeline128BitRT, WRAP(TBasePassVS<TUniformLightMapPolicy<LMP_NO_LIGHTMAP>>), F128BitRTBasePassPS, true);
 
 DEFINE_GPU_DRAWCALL_STAT(Basepass);
 
@@ -190,6 +197,37 @@ DECLARE_CYCLE_STAT(TEXT("DeferredShadingSceneRenderer ClearGBufferAtMaxZ"), STAT
 DECLARE_CYCLE_STAT(TEXT("DeferredShadingSceneRenderer ViewExtensionPostRenderBasePass"), STAT_FDeferredShadingSceneRenderer_ViewExtensionPostRenderBasePass, STATGROUP_SceneRendering);
 
 DEFINE_GPU_STAT(NaniteBasePass);
+
+#define LIGHTMAPPED_SHADER_PIPELINE_FILL_INTERNAL(Condition, DesiredPolicy, DesiredPolicyName) \
+	constexpr (Condition) \
+	{ \
+		if (bUse128bitRT) \
+		{ \
+			checkf(bEnableSkyLight == false && GBufferLayout == GBL_Default, TEXT("New 128bitRT Base Pass was added? / \
+						Currently supporting just the F128BitRTBasePassPS. Handle new ones analogically.")); \
+			ShaderTypes.PipelineType = &(BasePassPipeline128BitRT); \
+		} \
+		else if (bEnableSkyLight) \
+		{ \
+			if (GBufferLayout == GBL_Default) \
+				ShaderTypes.PipelineType = &(BasePassPipeline##DesiredPolicyName##trueSkylightGBL_Default); \
+			else if (GBufferLayout == GBL_ForceVelocity) \
+				ShaderTypes.PipelineType = &(BasePassPipeline##DesiredPolicyName##trueSkylightGBL_ForceVelocityForceVelocity); \
+		} \
+		else \
+		{ \
+			if (GBufferLayout == GBL_Default) \
+				ShaderTypes.PipelineType = &(BasePassPipeline##DesiredPolicyName##falseGBL_Default); \
+			else if (GBufferLayout == GBL_ForceVelocity) \
+				ShaderTypes.PipelineType = &(BasePassPipeline##DesiredPolicyName##falseGBL_ForceVelocityForceVelocity); \
+		} \
+	}
+
+#define LIGHTMAPPED_SHADER_PIPELINE_FILL(Policy, DesiredPolicy, DesiredPolicyName) \
+	LIGHTMAPPED_SHADER_PIPELINE_FILL_INTERNAL((std::is_same<Policy, DesiredPolicy>::value), DesiredPolicy, DesiredPolicyName)
+
+#define LIGHTMAPPED_SHADER_PIPELINE_FILL_INDIRECT_POLICY_TYPES(Policy, DesiredPolicy, DesiredPolicyName, IndirectPolicyType, DesiredIndirectPolicyType) \
+	LIGHTMAPPED_SHADER_PIPELINE_FILL_INTERNAL((std::is_same<Policy, DesiredPolicy>::value && IndirectPolicyType == DesiredIndirectPolicyType), DesiredPolicy, DesiredPolicyName)
 
 static bool IsStandardTranslucenyPassSeparated()
 {
@@ -601,6 +639,15 @@ bool GetUniformBasePassShaders(
 )
 {
 	FMaterialShaderTypes ShaderTypes;
+
+	if LIGHTMAPPED_SHADER_PIPELINE_FILL(TUniformLightMapPolicy<Policy>, TUniformLightMapPolicy<LMP_NO_LIGHTMAP>, FNoLightMapPolicy)
+	else if LIGHTMAPPED_SHADER_PIPELINE_FILL(TUniformLightMapPolicy<Policy>, TUniformLightMapPolicy<LMP_PRECOMPUTED_IRRADIANCE_VOLUME_INDIRECT_LIGHTING>, FPrecomputedVolumetricLightmapLightingPolicy)
+	else if LIGHTMAPPED_SHADER_PIPELINE_FILL(TUniformLightMapPolicy<Policy>, TUniformLightMapPolicy<LMP_CACHED_VOLUME_INDIRECT_LIGHTING>, FCachedVolumeIndirectLightingPolicy)
+	else if LIGHTMAPPED_SHADER_PIPELINE_FILL(TUniformLightMapPolicy<Policy>, TUniformLightMapPolicy<LMP_CACHED_POINT_INDIRECT_LIGHTING>, FCachedPointIndirectLightingPolicy)
+	else if LIGHTMAPPED_SHADER_PIPELINE_FILL(TUniformLightMapPolicy<Policy>, TUniformLightMapPolicy<LMP_LQ_LIGHTMAP>, TLightMapPolicyLQ)
+	else if LIGHTMAPPED_SHADER_PIPELINE_FILL(TUniformLightMapPolicy<Policy>, TUniformLightMapPolicy<LMP_HQ_LIGHTMAP>, TLightMapPolicyHQ)
+	else if LIGHTMAPPED_SHADER_PIPELINE_FILL(TUniformLightMapPolicy<Policy>, TUniformLightMapPolicy<LMP_DISTANCE_FIELD_SHADOWS_AND_HQ_LIGHTMAP>, TDistanceFieldShadowsAndLightMapPolicyHQ)
+	
 	if (VertexShader)
 	{
 		ShaderTypes.AddShaderType<TBasePassVS<TUniformLightMapPolicy<Policy>>>();
@@ -615,6 +662,64 @@ bool GetUniformBasePassShaders(
 			break;
 		case GBL_ForceVelocity:
 			AddUniformBasePassPixelShader<Policy, GBL_ForceVelocity>(bEnableSkyLight, bUse128bitRT, ShaderTypes, bIsForOITPass);
+			break;
+		default:
+			check(false);
+			break;
+		}
+	}
+
+	FMaterialShaders Shaders;
+	if (!Material.TryGetShaders(ShaderTypes, VertexFactoryType, Shaders))
+	{
+		return false;
+	}
+
+	Shaders.TryGetVertexShader(VertexShader);
+	Shaders.TryGetPixelShader(PixelShader);
+	return true;
+}
+
+template <typename LightMapPolicyType>
+bool GetBasePassShaders(
+	const FMaterial& Material,
+	const FVertexFactoryType* VertexFactoryType,
+	LightMapPolicyType LightMapPolicy,
+	ERHIFeatureLevel::Type FeatureLevel,
+	bool bEnableSkyLight,
+	bool bUse128bitRT,
+	EGBufferLayout GBufferLayout,
+	TShaderRef<TBasePassVertexShaderPolicyParamType<LightMapPolicyType>>* VertexShader,
+	TShaderRef<TBasePassPixelShaderPolicyParamType<LightMapPolicyType>>* PixelShader,
+	bool bIsForOITPass)
+{
+	FMaterialShaderTypes ShaderTypes;
+
+	if LIGHTMAPPED_SHADER_PIPELINE_FILL(LightMapPolicyType, FSelfShadowedTranslucencyPolicy, FSelfShadowedTranslucencyPolicy)
+	else if LIGHTMAPPED_SHADER_PIPELINE_FILL(LightMapPolicyType, FSelfShadowedCachedPointIndirectLightingPolicy, FSelfShadowedCachedPointIndirectLightingPolicy) 
+	else if LIGHTMAPPED_SHADER_PIPELINE_FILL(LightMapPolicyType, FSelfShadowedVolumetricLightmapPolicy, FSelfShadowedVolumetricLightmapPolicy)
+	else if LIGHTMAPPED_SHADER_PIPELINE_FILL_INDIRECT_POLICY_TYPES(LightMapPolicyType, FUniformLightMapPolicy, FNoLightMapPolicy, LightMapPolicy.GetIndirectPolicy(), LMP_NO_LIGHTMAP)
+	else if LIGHTMAPPED_SHADER_PIPELINE_FILL_INDIRECT_POLICY_TYPES(LightMapPolicyType, FUniformLightMapPolicy, FPrecomputedVolumetricLightmapLightingPolicy, LightMapPolicy.GetIndirectPolicy(), LMP_PRECOMPUTED_IRRADIANCE_VOLUME_INDIRECT_LIGHTING)
+	else if LIGHTMAPPED_SHADER_PIPELINE_FILL_INDIRECT_POLICY_TYPES(LightMapPolicyType, FUniformLightMapPolicy, FCachedVolumeIndirectLightingPolicy, LightMapPolicy.GetIndirectPolicy(), LMP_CACHED_VOLUME_INDIRECT_LIGHTING)
+	else if LIGHTMAPPED_SHADER_PIPELINE_FILL_INDIRECT_POLICY_TYPES(LightMapPolicyType, FUniformLightMapPolicy, FCachedPointIndirectLightingPolicy, LightMapPolicy.GetIndirectPolicy(), LMP_CACHED_POINT_INDIRECT_LIGHTING)
+	else if LIGHTMAPPED_SHADER_PIPELINE_FILL_INDIRECT_POLICY_TYPES(LightMapPolicyType, FUniformLightMapPolicy, TLightMapPolicyLQ, LightMapPolicy.GetIndirectPolicy(), LMP_LQ_LIGHTMAP)
+	else if LIGHTMAPPED_SHADER_PIPELINE_FILL_INDIRECT_POLICY_TYPES(LightMapPolicyType, FUniformLightMapPolicy, TLightMapPolicyHQ, LightMapPolicy.GetIndirectPolicy(), LMP_HQ_LIGHTMAP)
+	else if LIGHTMAPPED_SHADER_PIPELINE_FILL_INDIRECT_POLICY_TYPES(LightMapPolicyType, FUniformLightMapPolicy, TDistanceFieldShadowsAndLightMapPolicyHQ, LightMapPolicy.GetIndirectPolicy(), LMP_DISTANCE_FIELD_SHADOWS_AND_HQ_LIGHTMAP)
+
+	if (VertexShader)
+	{
+		ShaderTypes.AddShaderType<TBasePassVS<LightMapPolicyType>>();
+	}
+
+	if (PixelShader)
+	{
+		switch (GBufferLayout)
+		{
+		case GBL_Default:
+			AddBasePassPixelShader<LightMapPolicyType, GBL_Default>(bEnableSkyLight, ShaderTypes, bIsForOITPass);
+			break;
+		case GBL_ForceVelocity:
+			AddBasePassPixelShader<LightMapPolicyType, GBL_ForceVelocity>(bEnableSkyLight, ShaderTypes, bIsForOITPass);
 			break;
 		default:
 			check(false);
