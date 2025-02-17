@@ -255,12 +255,12 @@ struct FDeferredAndroidMessage
 	{
 		struct
 		{
-			int32 keyId;
-			int32 unichar;
-			uint32 modifier;
-			bool  isRepeat;
+			int32 keyId{};
+			int32 unichar{};
+			uint32 modifier{};
+			bool isRepeat{};
 		}
-		KeyEventData;
+		KeyEventData{};
 
 	};
 };
