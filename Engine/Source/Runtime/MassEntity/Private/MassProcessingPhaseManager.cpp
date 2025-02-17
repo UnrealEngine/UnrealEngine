@@ -79,7 +79,7 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 
 	bIsDuringMassProcessing = true;
 
-	if (bRunInParallelMode)
+	if (bRunInParallelMode && PhaseManager->IsPaused() == false)
 	{
 		bool bWorkRequested = false;
 		if (PhaseProcessor->IsEmpty() == false)
@@ -103,7 +103,10 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 	}
 	else
 	{
-		UE::Mass::Executor::Run(*PhaseProcessor, Context);
+		if (PhaseManager->IsPaused() == false)
+		{
+			UE::Mass::Executor::Run(*PhaseProcessor, Context);
+		}
 
 		{
 			LLM_SCOPE_BYNAME(TEXT("Mass/PhaseEndDelegate"));
@@ -463,10 +466,46 @@ void FMassProcessingPhaseManager::Stop()
 	}
 }
 
+void FMassProcessingPhaseManager::Pause()
+{
+	check(IsInGameThread());
+
+	if (bIsPaused == false)
+	{
+		bIsPauseTogglePending = true;
+
+		UE_VLOG_UELOG(Owner.Get(), LogMass, Log, TEXT("Scheduling Pause for next FrameEnd phase"));
+	}
+}
+
+void FMassProcessingPhaseManager::Resume()
+{
+	check(IsInGameThread());
+
+	if (bIsPaused == true)
+	{
+		bIsPauseTogglePending = true;
+
+		UE_VLOG_UELOG(Owner.Get(), LogMass, Log, TEXT("Scheduling Resume for next PrePhysics phase"));
+	}
+}
+
 void FMassProcessingPhaseManager::OnPhaseStart(FMassProcessingPhase& Phase)
 {
 	ensure(CurrentPhase == EMassProcessingPhase::MAX);
 	CurrentPhase = Phase.Phase;
+
+	const int32 PhaseAsInt = int32(Phase.Phase);
+
+	// The VERY FIRST thing we do in the first phase is to change the Pause state if needed.
+	// This way any code that depends on knowing the pause state (if any) gets consistent results.
+	if (bIsPauseTogglePending && bIsPaused == true && PhaseAsInt == 0)
+	{
+		bIsPaused = false;
+		bIsPauseTogglePending = false;
+
+		UE_VLOG_UELOG(Owner.Get(), LogMass, Log, TEXT("Phase Processing is now Resumed"));
+	}
 
 	// switch between parallel and single-thread versions only after a given batch of processing has been wrapped up	
 	if (Phase.IsConfiguredForParallelMode() != UE::Mass::Tweakables::bFullyParallel)
@@ -480,8 +519,6 @@ void FMassProcessingPhaseManager::OnPhaseStart(FMassProcessingPhase& Phase)
 			Phase.ConfigureForSingleThreadMode();
 		}
 	}
-
-	const int32 PhaseAsInt = int32(Phase.Phase);
 
 	if (PendingDynamicProcessors[PhaseAsInt].IsEmpty() == false)
 	{
@@ -532,6 +569,19 @@ void FMassProcessingPhaseManager::OnPhaseEnd(FMassProcessingPhase& Phase)
 {
 	ensure(CurrentPhase == Phase.Phase);
 	CurrentPhase = EMassProcessingPhase::MAX;
+
+	// The VERY LAST thing we do in FrameEnd is change the Pause state if needed.
+	// This way any code that depends on knowing the pause state (if any) gets consistent results.
+	if (bIsPauseTogglePending && bIsPaused == false
+		&& Phase.Phase == EMassProcessingPhase::FrameEnd)
+	{
+		bIsPaused = true;
+		bIsPauseTogglePending = false;
+
+#if WITH_MASSENTITY_DEBUG
+		UE_VLOG_UELOG(Owner.Get(), LogMass, Log, TEXT("Phase Processing is now Paused"));
+#endif // WITH_MASSENTITY_DEBUG
+	}
 }
 
 FString FMassProcessingPhaseManager::GetName() const

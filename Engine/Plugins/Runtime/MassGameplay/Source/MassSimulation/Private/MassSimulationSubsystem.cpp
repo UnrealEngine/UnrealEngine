@@ -228,6 +228,34 @@ void UMassSimulationSubsystem::StopSimulation()
 	bSimulationStarted = false;
 }
 
+void UMassSimulationSubsystem::PauseSimulation()
+{
+	if (bSimulationPaused == true)
+	{
+		return;
+	}
+
+	bSimulationPaused = true;
+
+	PhaseManager->Pause();
+
+	OnSimulationPaused.Broadcast(this);
+}
+
+void UMassSimulationSubsystem::ResumeSimulation()
+{
+	if (bSimulationPaused == false)
+	{
+		return;
+	}
+
+	bSimulationPaused = false;
+
+	PhaseManager->Resume();
+
+	OnSimulationResumed.Broadcast(this);
+}
+
 void UMassSimulationSubsystem::OnProcessingPhaseStarted(const float DeltaSeconds, const EMassProcessingPhase Phase) const
 {
 	switch (Phase)

@@ -20,6 +20,7 @@ class UMassSimulationSubsystem : public UMassSubsystemBase
 	GENERATED_BODY()
 public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSimulationStarted, UWorld* /*World*/);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSimulationPauseEvent, TNotNull<UMassSimulationSubsystem*> /*this*/);
 	
 	MASSSIMULATION_API UMassSimulationSubsystem(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
@@ -29,6 +30,9 @@ public:
 	MASSSIMULATION_API FMassProcessingPhase::FOnPhaseEvent& GetOnProcessingPhaseStarted(const EMassProcessingPhase Phase);
 	MASSSIMULATION_API FMassProcessingPhase::FOnPhaseEvent& GetOnProcessingPhaseFinished(const EMassProcessingPhase Phase);
 	MASSSIMULATION_API static FOnSimulationStarted& GetOnSimulationStarted();
+
+	FOnSimulationPauseEvent& GetOnSimulationPaused();
+	FOnSimulationPauseEvent& GetOnSimulationResumed();
 
 	MASSSIMULATION_API void RegisterDynamicProcessor(UMassProcessor& Processor);
 	MASSSIMULATION_API void UnregisterDynamicProcessor(UMassProcessor& Processor);
@@ -40,6 +44,22 @@ public:
 
 	/** Starts/stops simulation ticking for all worlds, based on new `mass.SimulationTickingEnabled` cvar value */
 	MASSSIMULATION_API static void HandleSimulationTickingEnabledCVarChange(IConsoleVariable*);
+
+	/**
+	 * Determine if this Simulation is currently paused.
+	 * 
+	 * While paused, phases will transition as usual, but processors
+	 * will not be executed.
+	 * 
+	 * @return True if this Simulation is currently paused; else False
+	 */
+	bool IsSimulationPaused() const;
+
+	/** Pause the simulation from executing processors during phase ticks */
+	MASSSIMULATION_API void PauseSimulation();
+
+	/** Resume the simulation executing processors during phase ticks */
+	MASSSIMULATION_API void ResumeSimulation();
 
 protected:
 	// UWorldSubsystem BEGIN
@@ -77,12 +97,16 @@ protected:
 
 	static MASSSIMULATION_API FOnSimulationStarted OnSimulationStarted;
 
+	FOnSimulationPauseEvent OnSimulationPaused;
+	FOnSimulationPauseEvent OnSimulationResumed;
+
 	UPROPERTY()
 	FMassRuntimePipeline RuntimePipeline;
 
 	float CurrentDeltaSeconds = 0.f;
 	bool bTickInProgress = false;
 	bool bSimulationStarted = false;
+	bool bSimulationPaused = false;
 
 #if WITH_EDITOR
 	FDelegateHandle PieBeginEventHandle;
@@ -95,6 +119,21 @@ protected:
 //-----------------------------------------------------------------------------
 // INLINES
 //-----------------------------------------------------------------------------
+inline UMassSimulationSubsystem::FOnSimulationPauseEvent& UMassSimulationSubsystem::GetOnSimulationPaused()
+{
+	return OnSimulationPaused;
+}
+
+inline UMassSimulationSubsystem::FOnSimulationPauseEvent& UMassSimulationSubsystem::GetOnSimulationResumed()
+{
+	return OnSimulationResumed;
+}
+
+inline bool UMassSimulationSubsystem::IsSimulationPaused() const
+{
+	return bSimulationPaused;
+}
+
 inline const FMassProcessingPhaseManager& UMassSimulationSubsystem::GetPhaseManager() const
 {
 	return PhaseManager.Get();

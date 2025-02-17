@@ -177,6 +177,27 @@ public:
 	void Stop();
 	bool IsRunning() const { return EntityManager.IsValid(); }
 
+	/**
+	 * Determine if this Phase Manager is currently paused.
+	 * 
+	 * While paused, phases will transition as usual, but processors
+	 * will not be executed.
+	 * 
+	 * @return True if this PhaseManager is currently paused; else False
+	 */
+	bool IsPaused() const;
+
+	/**
+	 * Pause this phase manager at the earliest opportunity (on next FrameEnd phase end).
+	 * This allows the current phase cycle to complete before the pause takes effect.
+	 */
+	void Pause();
+
+	/**
+	 * Unpause this phase manager at the earliest opportunity (on next PrePhysics phase start).
+	 */
+	void Resume();
+
 	FString GetName() const;
 
 	/** Registers a dynamic processor. This needs to be a fully formed processor and will be slotted in during the next tick. */
@@ -260,6 +281,9 @@ protected:
 	EProcessorExecutionFlags ProcessorExecutionFlags = EProcessorExecutionFlags::None;
 	bool bIsAllowedToTick = false;
 
+	bool bIsPaused = false;
+	bool bIsPauseTogglePending = false;
+
 #if WITH_MASSENTITY_DEBUG
 	FDelegateHandle OnDebugEntityManagerInitializedHandle;
 	FDelegateHandle OnDebugEntityManagerDeinitializedHandle;
@@ -293,3 +317,7 @@ inline TConstArrayView<FMassProcessingPhaseManager::FPhaseGraphBuildState> FMass
 }
 #endif // WITH_MASSENTITY_DEBUG
 
+inline bool FMassProcessingPhaseManager::IsPaused() const 
+{
+	return bIsPaused; 
+}
