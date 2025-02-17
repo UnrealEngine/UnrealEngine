@@ -112,13 +112,18 @@ void UPixelStreamingAudioComponent::Reset()
 {
 	PlayerToHear = FString();
 	StreamerToHear = FString();
-	SoundGenerator->bShouldGenerateAudio = false;
+
 	if (AudioSink)
 	{
 		AudioSink->RemoveAudioConsumer(this);
 	}
 	AudioSink = nullptr;
-	SoundGenerator->EmptyBuffers();
+
+	if (SoundGenerator)
+	{
+		SoundGenerator->bShouldGenerateAudio = false;
+		SoundGenerator->EmptyBuffers();
+	}
 }
 
 bool UPixelStreamingAudioComponent::IsListeningToPlayer()
