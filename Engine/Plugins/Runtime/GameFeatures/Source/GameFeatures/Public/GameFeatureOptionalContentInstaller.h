@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "BundlePrereqCombinedStatusHelper.h"
 #include "GameFeatureStateChangeObserver.h"
 #include "HAL/IConsoleManager.h"
 #include "InstallBundleManagerInterface.h"
@@ -42,6 +43,12 @@ public:
 	
 	bool GAMEFEATURES_API HasOngoingInstalls() const;
 
+	/**
+	 * Returns the total progress (between 0 and 1) of all the optional bundles currently being installed.
+	 * Returns 0 while the progress tracker is starting which happens the first time it is called while bundles are being installed.
+	 */
+	float GAMEFEATURES_API GetAllInstallsProgress();
+
 private:
 	bool UpdateContent(const FString& PluginName, bool bIsPredownload);
 
@@ -55,6 +62,8 @@ private:
 	bool IsEnabled() const;
 
 	void OnCVarsChanged();
+
+	void StartTotalProgressTracker();
 
 	// IGameFeatureStateChangeObserver Interface
 	virtual void OnGameFeaturePredownloading(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier) override;
@@ -75,6 +84,8 @@ private:
 	TSharedPtr<IInstallBundleManager> BundleManager;
 	TSet<FString> RelevantGFPs;
 	TMap<FString, FGFPInstall> ActiveGFPInstalls;
+	TOptional<FInstallBundleCombinedProgressTracker> TotalProgressTracker;
+	static const FName GFOContentRequestName;
 
 	/** Delegate handle for a console variable sink */
 	FConsoleVariableSinkHandle CVarSinkHandle;
