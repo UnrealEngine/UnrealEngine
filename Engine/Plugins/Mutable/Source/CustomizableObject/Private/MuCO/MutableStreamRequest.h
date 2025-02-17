@@ -38,6 +38,9 @@ public:
 private:
 	struct FBlockReadInfo
 	{
+		FBlockReadInfo() = default;
+		FBlockReadInfo(uint64 InOffset, IAsyncReadFileHandle* InFileHandle, TArrayView<uint8>& InAllocatedMemoryView, uint32 InFileId);
+
 		uint64 Offset;
 		IAsyncReadFileHandle* FileHandle;
 		TArrayView<uint8> AllocatedMemoryView;

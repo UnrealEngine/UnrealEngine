@@ -201,3 +201,12 @@ void FMutableStreamRequest::Cancel()
 		}
 	}
 }
+
+
+FMutableStreamRequest::FBlockReadInfo::FBlockReadInfo(uint64 InOffset, IAsyncReadFileHandle* InFileHandle, TArrayView<uint8>& InAllocatedMemoryView, uint32 InFileId)
+	: Offset(InOffset)
+	, FileHandle(InFileHandle)
+	, AllocatedMemoryView(InAllocatedMemoryView)
+	, FileId(InFileId)
+{
+}
