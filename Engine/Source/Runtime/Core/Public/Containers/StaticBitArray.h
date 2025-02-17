@@ -364,6 +364,20 @@ public:
 		return Str;
 	}
 
+	void Serialize(FArchive& Ar)
+	{
+		uint32 ArchivedNumWords = NumWords;
+		Ar << ArchivedNumWords;
+
+		if (Ar.IsLoading())
+		{
+			FMemory::Memset(Words, 0, sizeof(Words));
+			ArchivedNumWords = FMath::Min(NumWords, ArchivedNumWords);
+		}
+
+		Ar.Serialize(Words, ArchivedNumWords * sizeof(Words[0]));
+	}
+
 	static constexpr uint32 NumOfBits = NumBits;
 
 private:
@@ -417,15 +431,6 @@ private:
 template<uint32 NumBits>
 FArchive& operator<<(FArchive& Ar, TStaticBitArray<NumBits>& BitArray)
 {
-	uint32 ArchivedNumWords = BitArray.NumWords;
-	Ar << ArchivedNumWords;
-
-	if(Ar.IsLoading())
-	{
-		FMemory::Memset(BitArray.Words, 0, sizeof(BitArray.Words));
-		ArchivedNumWords = FMath::Min(BitArray.NumWords, ArchivedNumWords);
-	}
-
-	Ar.Serialize(BitArray.Words, ArchivedNumWords * sizeof(BitArray.Words[0]));
+	BitArray.Serialize(Ar);
 	return Ar;
 }

@@ -2,9 +2,11 @@
 
 #if WITH_LOW_LEVEL_TESTS
 
+#include "Containers/StaticBitArray.h"
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
-#include "Containers/StaticBitArray.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 #include "TestHarness.h"
 
 #include <catch2/generators/catch_generators.hpp>
@@ -43,6 +45,27 @@ TEST_CASE("System::Core::Containers::TStaticBitArray", "[Containers][Smoke]")
 		BitsDifferent[44] = true;
 		CHECK(Bits != BitsDifferent);
 		CHECK(!(Bits == BitsDifferent));
+	}
+
+	SECTION("Serialization")
+	{
+		TStaticBitArray<128> SourceBits;
+		for (int32 Index = 0; Index < 128; ++Index)
+		{
+			SourceBits[Index] = (Index % 2 == 0);
+		}
+
+		TArray<uint8> MemoryBlob;
+		FMemoryWriter WriterAr(MemoryBlob);
+
+		WriterAr << SourceBits;
+
+		FMemoryReader ReaderAr(MemoryBlob);
+
+		TStaticBitArray<128> DstBits;
+		ReaderAr << DstBits;
+
+		CHECK(SourceBits == DstBits);
 	}
 }
 
