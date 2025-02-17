@@ -8,7 +8,8 @@ namespace UE
 {
 namespace Geometry
 {
-	
+namespace Spline
+{
 /** Base interface for attribute channels **/
 class IAttributeChannelBase
 {
@@ -24,11 +25,12 @@ public:
 	 */
 	virtual TUniquePtr<IAttributeChannelBase> Clone() const = 0;
 
+	
 	/**
 	 * Serializes the channel to/from an archive
 	 * @param Ar - Archive to serialize to/from
 	 */
-	virtual FArchive& operator<<(FArchive& Ar) = 0;
+	virtual void Serialize(FArchive& Ar) {};
 };
 
 /**
@@ -93,20 +95,20 @@ public:
     	return *this;
     }
 
-    virtual FArchive& operator<<(FArchive& Ar) override
+    friend FArchive& operator<<(FArchive& Ar, TAttributeChannel& Channel)
     {
     	// Serialize storage
-    	Ar << Storage;
+    	Ar << Channel.Storage;
         
     	// Handle evaluator serialization
-    	bool bHasEvaluator = Evaluator != nullptr;
+    	bool bHasEvaluator = Channel.Evaluator != nullptr;
     	Ar << bHasEvaluator;
         
     	if (Ar.IsSaving())
     	{
     		if (bHasEvaluator)
     		{
-    			*Evaluator << Ar;
+    			Ar << *Channel.Evaluator;
     		}
     	}
     	else
@@ -114,11 +116,11 @@ public:
     		if (bHasEvaluator)
     		{
     			// Create appropriate evaluator type and serialize
-    			if (!Evaluator)
+    			if (!Channel.Evaluator)
     			{
-    				Evaluator = MakeUnique<TBaseEvaluator<ValueType>>();
+    				Channel.Evaluator = MakeUnique<TBaseEvaluator<ValueType>>();
     			}
-    			*Evaluator << Ar;
+    			Ar << *Channel.Evaluator;
     		}
     	}
         
@@ -172,6 +174,29 @@ public:
         return Evaluator->InterpolateWindow(Window, Parameter);
     }
 
+	// Evaluate nth derivative of attribute
+	template<int32 Order>
+	ValueType EvaluateDerivative(float Parameter) const
+    {
+    	if (Storage.GetEntries().Num() == 0) return ValueType();
+        
+    	// Use policy for derivative calculation
+    	auto Window = Evaluator->FindWindow(Storage.GetEntries(), Parameter);
+
+    	// Get parameter range from evaluator
+    	float Start, End;
+    	Evaluator->GetParentSpaceRange(Start, End);
+    	const float ParamScale = End - Start;
+        
+    	if (FMath::IsNearlyZero(ParamScale))
+    	{
+    		return ValueType();
+    	}
+        
+    	return TSplineInterpolationPolicy<ValueType>::CalculateDerivative<Order>(
+			Window, Parameter, 1.0f / ParamScale);
+    }
+
     TBaseEvaluator<ValueType>& GetEvaluator()
     {
         return *Evaluator;
@@ -183,6 +208,11 @@ public:
     }
     
     // Access to underlying storage
+	TAttributeStorage<ValueType>& GetStorage() 
+    {
+        return Storage;
+    }
+    
     const TAttributeStorage<ValueType>& GetStorage() const
     {
         return Storage;
@@ -206,7 +236,15 @@ public:
         FindWindowOverride = nullptr;
         InterpolateOverride = nullptr;
     }
+
+    virtual void Serialize(FArchive& Ar) override
+    {
+		IAttributeChannelBase::Serialize(Ar);
+		
+		Ar << *this;
+    }
 };
 
+} // end namespace UE::Geometry::Spline
 } // end namespace UE::Geometry
 } // end namespace UE

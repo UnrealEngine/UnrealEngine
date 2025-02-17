@@ -1,12 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-
+#include "CoreMinimal.h"
+#include "SplineMath.h"
 #include "ParameterizedTypes.h"
 
-/**
- * Common interpolation policies for built-in types
- */
+namespace UE
+{
+namespace Geometry
+{
+namespace Spline
+{
 /**
  * Base spline interpolation policy that works across all spline types
  * Extends the existing parameter-based interpolation with window-based methods
@@ -15,40 +19,37 @@ template<typename T>
 class TSplineInterpolationPolicy
 {
 public:
-    // Keep existing parameter-based interpolation (used by attribute channels)
-    static T Interpolate(TArrayView<const T* const> Window, float Parameter)
-    {
-        if (Window.Num() < 2)
-        {
-            return Window.Num() == 1 ? *Window[0] : T();
-        }
-        return FMath::Lerp(*Window[0], *Window[1], Parameter);
-    }
+	// Keep existing parameter-based interpolation (used by attribute channels)
+	static T Interpolate(TArrayView<const T* const> Window, float Parameter)
+	{
+		if (Window.Num() < 2)
+		{
+			return Window.Num() == 1 ? *Window[0] : T();
+		}
+		return FMath::Lerp(*Window[0], *Window[1], Parameter);
+	}
 
-    // Add window-based interpolation for spline implementations
-    static T InterpolateWithBasis(TArrayView<const T* const> Window, TArrayView<const float> Basis)
-    {
-        T Result = T();
-        for (int32 i = 0; i < FMath::Min(Window.Num(), Basis.Num()); ++i)
-        {
-            Result += *Window[i] * Basis[i];
-        }
-        return Result;
-    }
+	// Add window-based interpolation for spline implementations
+	static T InterpolateWithBasis(TArrayView<const T* const> Window, TArrayView<const float> Basis)
+	{
+		T Result = T();
+		for (int32 i = 0; i < FMath::Min(Window.Num(), Basis.Num()); ++i)
+		{
+			Result += *Window[i] * Basis[i];
+		}
+		return Result;
+	}
 
-	// Default derivative calculation
-	static T CalculateDerivative(const T& Start, const T& End, float ParamSpaceScale)
-    {
-    	return (End - Start) * ParamSpaceScale;
-    }
-
-	// Default second derivative calculation
-	static T CalculateSecondDerivative(const T& Start, const T& Mid, const T& End, float ParamSpaceScale)
-    {
-    	T FirstDeriv1 = Mid - Start;
-    	T FirstDeriv2 = End - Mid;
-    	return (FirstDeriv2 - FirstDeriv1) * ParamSpaceScale;
-    }
+	// Template-based n-th derivative calculation
+	template<int32 Order>
+	static T EvaluateDerivative(TArrayView<const T* const> Window, float Parameter)
+	{
+		if (Order == 0)
+		{
+			return Interpolate(Window, Parameter);
+		}
+		return Math::TGenericDerivativeHelper<T>::Compute<Order>(Window, Parameter);
+	}
 };
 
 // FLinearColor interpolation policy
@@ -56,53 +57,48 @@ template<>
 class TSplineInterpolationPolicy<FLinearColor>
 {
 public:
-    static FLinearColor Interpolate(TArrayView<const FLinearColor* const> Window, float Parameter)
-    {
-        if (Window.Num() < 2)
-        {
-            return Window.Num() == 1 ? *Window[0] : FLinearColor();
-        }
-        
-        // Convert to linear color for better interpolation
-        return FLinearColor::LerpUsingHSV(
-            *Window[0],
-            *Window[1],
-            Parameter
-        ).ToFColor(true);
-    }
+	static FLinearColor Interpolate(TArrayView<const FLinearColor* const> Window, float Parameter)
+	{
+		if (Window.Num() < 2)
+		{
+			return Window.Num() == 1 ? *Window[0] : FLinearColor();
+		}
 
-    static FLinearColor InterpolateWithBasis(TArrayView<const FLinearColor* const> Window, TArrayView<const float> Basis)
-    {
-        // Convert all colors to linear space first
-        TArray<FLinearColor> LinearColors;
-        LinearColors.Reserve(Window.Num());
-        for (const FLinearColor* Color : Window)
-        {
-            LinearColors.Add(*Color);
-        }
+		// Convert to linear color for better interpolation
+		return FLinearColor::LerpUsingHSV(*Window[0],*Window[1], Parameter).ToFColor(true);
+	}
 
-        // Perform weighted sum in linear space
-        FLinearColor Result = FLinearColor::Black;
-        for (int32 i = 0; i < FMath::Min(Window.Num(), Basis.Num()); ++i)
-        {
-            Result += LinearColors[i] * Basis[i];
-        }
+	static FLinearColor InterpolateWithBasis(TArrayView<const FLinearColor* const> Window, TArrayView<const float> Basis)
+	{
+		// Convert all colors to linear space first
+		TArray<FLinearColor> LinearColors;
+		LinearColors.Reserve(Window.Num());
+		for (const FLinearColor* Color : Window)
+		{
+			LinearColors.Add(*Color);
+		}
 
-        // Convert back to FColor
-        return Result;
-    }
+		// Perform weighted sum in linear space
+		FLinearColor Result = FLinearColor::Black;
+		for (int32 i = 0; i < FMath::Min(Window.Num(), Basis.Num()); ++i)
+		{
+			Result += LinearColors[i] * Basis[i];
+		}
 
-	static FLinearColor CalculateDerivative(const FLinearColor& Start, const FLinearColor& End, float ParamSpaceScale)
-    {
-    	return (End - Start) * ParamSpaceScale;
-    }
+		// Convert back to FColor
+		return Result;
+	}
 
-	static FLinearColor CalculateSecondDerivative(const FLinearColor& Start, const FLinearColor& Mid, const FLinearColor& End, float ParamSpaceScale)
-    {
-    	FLinearColor FirstDeriv1 = Mid - Start;
-    	FLinearColor FirstDeriv2 = End - Mid;
-    	return (FirstDeriv2 - FirstDeriv1) * ParamSpaceScale;
-    }
+	// Template-based n-th derivative calculation
+	template<int32 Order>
+	static FLinearColor EvaluateDerivative(TArrayView<const FLinearColor* const> Window, float Parameter)
+	{
+		if (Order == 0)
+		{
+			return Interpolate(Window, Parameter);
+		}
+		return Math::TGenericDerivativeHelper<FLinearColor>::Compute<Order>(Window, Parameter);
+	}
 };
 
 // FQuat interpolation policy
@@ -110,132 +106,83 @@ template<>
 class TSplineInterpolationPolicy<FQuat>
 {
 public:
-    // Existing parameter-based interpolation
-    static FQuat Interpolate(TArrayView<const FQuat* const> Window, float Parameter)
-    {
-        if (Window.Num() < 2)
-        {
-            return Window.Num() == 1 ? *Window[0] : FQuat::Identity;
-        }
-        return FQuat::Slerp(*Window[0], *Window[1], Parameter);
-    }
+	// Existing parameter-based interpolation
+	static FQuat Interpolate(TArrayView<const FQuat* const> Window, float Parameter)
+	{
+		if (Window.Num() < 2)
+		{
+			return Window.Num() == 1 ? *Window[0] : FQuat::Identity;
+		}
+		return FQuat::Slerp(*Window[0], *Window[1], Parameter);
+	}
 
-    // Window-based interpolation for spline implementations
-    static FQuat InterpolateWithBasis(TArrayView<const FQuat* const> Window, TArrayView<const float> Basis)
-    {
-        FQuat Result = FQuat::Identity;
-        float TotalWeight = 0.0f;
-        
-        for (int32 i = 0; i < FMath::Min(Window.Num(), Basis.Num()); ++i)
-        {
-            const float Weight = Basis[i];
-            if (Weight > UE_SMALL_NUMBER)
-            {
-                const FQuat& Q = *Window[i];
-                const double Dot = Result.W * Q.W + Result.X * Q.X + Result.Y * Q.Y + Result.Z * Q.Z;
-                Result += (Dot >= 0.0f ? Q : -Q) * Weight;
-                TotalWeight += Weight;
-            }
-        }
+	// Window-based interpolation for spline implementations
+	static FQuat InterpolateWithBasis(TArrayView<const FQuat* const> Window, TArrayView<const float> Basis)
+	{
+		FQuat Result = FQuat::Identity;
+		float TotalWeight = 0.0f;
 
-        if (TotalWeight > UE_SMALL_NUMBER)
-        {
-            Result.Normalize();
-        }
-        return Result;
-    }
+		for (int32 i = 0; i < FMath::Min(Window.Num(), Basis.Num()); ++i)
+		{
+			const float Weight = Basis[i];
+			if (Weight > UE_SMALL_NUMBER)
+			{
+				const FQuat& Q = *Window[i];
+				const double Dot = Result.W * Q.W + Result.X * Q.X + Result.Y * Q.Y + Result.Z * Q.Z;
+				Result += (Dot >= 0.0f ? Q : -Q) * Weight;
+				TotalWeight += Weight;
+			}
+		}
 
-	static FQuat CalculateDerivative(const FQuat& Start, const FQuat& End, float ParamSpaceScale)
-    {
-    	const double Dot = Start | End;
-    	const FQuat TargetQuat = (Dot < 0) ? -End : End;
-    	FQuat Delta = TargetQuat * Start.Inverse();
-        
-    	FVector Axis;
-    	float Angle;
-    	Delta.ToAxisAndAngle(Axis, Angle);
-        
-    	const FVector AngularVelocity = Axis * Angle * ParamSpaceScale;
-    	return FQuat(AngularVelocity.X, AngularVelocity.Y, AngularVelocity.Z, 0.0f);
-    }
+		if (TotalWeight > UE_SMALL_NUMBER)
+		{
+			Result.Normalize();
+		}
+		return Result;
+	}
 
-	static FQuat CalculateSecondDerivative(const FQuat& Start, const FQuat& Mid, const FQuat& End, float ParamSpaceScale)
-    {
-    	auto CalcAngularVelocity = [](const FQuat& q0, const FQuat& q1) -> FVector
-    	{
-    		const double Dot = q0 | q1;
-    		const FQuat TargetQuat = (Dot < 0) ? -q1 : q1;
-    		FQuat Delta = TargetQuat * q0.Inverse();
-            
-    		FVector Axis;
-    		float Angle;
-    		Delta.ToAxisAndAngle(Axis, Angle);
-    		return Axis * Angle;
-    	};
+	// Template-based n-th derivative calculation
+	template<int32 Order>
+	static FQuat EvaluateDerivative(TArrayView<const FQuat* const> Window, float Parameter)
+	{
+		if (Order == 0)
+		{
+			return Interpolate(Window, Parameter);
+		}
 
-    	FVector AngVel1 = CalcAngularVelocity(Start, Mid);
-    	FVector AngVel2 = CalcAngularVelocity(Mid, End);
-    	const FVector AngularVelocity = (AngVel2 - AngVel1) * ParamSpaceScale;
-    	return FQuat(AngularVelocity.X, AngularVelocity.Y, AngularVelocity.Z, 0.0f);
-    }
-	
-};
+		// First derivative - angular velocity
+		if (Order == 1)
+		{
+			// Adaptive h based on the difference between quaternions at Parameter and Parameter + base_h
+			float base_h = 0.01f; // Start with a reasonable base value
+			FQuat Q0 = Interpolate(Window, Parameter);
+			FQuat Q1base = Interpolate(Window, Parameter + base_h);
+			float diff = static_cast<float>(Q0.AngularDistance(Q1base)); // Use a suitable distance metric
+			float h = base_h * FMath::Clamp(diff, 0.001f, 0.1f); // Adjust h based on the difference
 
-// FRotator interpolation policy
-template<>
-class TSplineInterpolationPolicy<FRotator>
-{
-public:
-    static FRotator Interpolate(TArrayView<const FRotator* const> Window, float Parameter)
-    {
-        if (Window.Num() < 2)
-        {
-            return Window.Num() == 1 ? *Window[0] : FRotator::ZeroRotator;
-        }
-        
-        return FMath::LerpRange(*Window[0], *Window[1], Parameter);
-    }
+			FQuat Q1 = Interpolate(Window, Parameter + h);
+			return (Q1 * Q0.Inverse()).Log() * (1.0f / h);
+		}
 
-    static FRotator InterpolateWithBasis(TArrayView<const FRotator* const> Window, TArrayView<const float> Basis)
-    {
-        // Convert to quaternions for better interpolation
-        TArray<FQuat> Quats;
-        Quats.Reserve(Window.Num());
-        for (const FRotator* Rot : Window)
-        {
-            Quats.Add(Rot->Quaternion());
-        }
+		// Second derivative - angular acceleration
+		if (Order == 2)
+		{
+			// Use the same adaptive h as the first derivative, centered around the parameter
+			float base_h = 0.01f;
+			FQuat Q_m1 = Interpolate(Window, Parameter - base_h);
+			FQuat Q_p1 = Interpolate(Window, Parameter + base_h);
+			float diff = static_cast<float>(Q_m1.AngularDistance(Q_p1));
+			float h = base_h * FMath::Clamp(diff / 2.0f, 0.001f, 0.1f);  // Divide diff by 2 for centering
 
-        // Use quaternion interpolation
-        FQuat Result = TSplineInterpolationPolicy<FQuat>::InterpolateWithBasis(
-            MakeArrayView((const FQuat**)Quats.GetData(), Quats.Num()),
-            Basis
-        );
+			FQuat V0 = EvaluateDerivative<1>(Window, Parameter - h);
+			FQuat V1 = EvaluateDerivative<1>(Window, Parameter + h);
+			return (V1 * V0.Inverse()).Log() * (1.0f / (2.0f * h));
+		}
 
-        return FRotator(Result);
-    }
-	static FRotator CalculateDerivative(const FRotator& Start, const FRotator& End, float ParamSpaceScale)
-    {
-    	// Convert to quaternions for better interpolation
-    	FQuat StartQuat = Start.Quaternion();
-    	FQuat EndQuat = End.Quaternion();
-        
-    	// Use quaternion derivative calculation and convert back to rotator
-    	FQuat QuatDeriv = TSplineInterpolationPolicy<FQuat>::CalculateDerivative(StartQuat, EndQuat, ParamSpaceScale);
-    	return FRotator(QuatDeriv);
-    }
+		// Higher orders generally not meaningful for rotations
+		return FQuat::Identity;
+	}
 
-	static FRotator CalculateSecondDerivative(const FRotator& Start, const FRotator& Mid, const FRotator& End, float ParamSpaceScale)
-    {
-    	// Convert to quaternions for better interpolation
-    	FQuat StartQuat = Start.Quaternion();
-    	FQuat MidQuat = Mid.Quaternion();
-    	FQuat EndQuat = End.Quaternion();
-        
-    	// Use quaternion second derivative calculation and convert back to rotator
-    	FQuat QuatSecondDeriv = TSplineInterpolationPolicy<FQuat>::CalculateSecondDerivative(StartQuat, MidQuat, EndQuat, ParamSpaceScale);
-    	return FRotator(QuatSecondDeriv);
-    }
 };
 
 // FTransform interpolation policy
@@ -243,98 +190,112 @@ template<>
 class TSplineInterpolationPolicy<FTransform>
 {
 public:
-    static FTransform Interpolate(TArrayView<const FTransform* const> Window, float Parameter)
-    {
-        if (Window.Num() < 2)
-        {
-            return Window.Num() == 1 ? *Window[0] : FTransform::Identity;
-        }
+	static FTransform Interpolate(TArrayView<const FTransform* const> Window, float Parameter)
+	{
+		if (Window.Num() < 2)
+		{
+			return Window.Num() == 1 ? *Window[0] : FTransform::Identity;
+		}
+
+		const FTransform& A = *Window[0];
+		const FTransform& B = *Window[1];
+
+		FTransform Result;
+		Result.SetLocation(FMath::Lerp(A.GetLocation(), B.GetLocation(), Parameter));
+		Result.SetRotation(FQuat::Slerp(A.GetRotation(), B.GetRotation(), Parameter));
+		Result.SetScale3D(FMath::Lerp(A.GetScale3D(), B.GetScale3D(), Parameter));
+
+		return Result;
+	}
+
+	static FTransform InterpolateWithBasis(TArrayView<const FTransform* const> Window, TArrayView<const float> Basis)
+	{
+		// Handle empty case
+		if (Window.Num() == 0 || Basis.Num() == 0)
+		{
+			return FTransform::Identity;
+		}
+
+		// Interpolate components separately
+		FVector Location = FVector::ZeroVector;
+		FQuat Rotation = FQuat::Identity;
+		FVector Scale = FVector(1.0f);
+
+		float TotalRotWeight = 0.0f;
+
+		// Weighted sum of locations
+		for (int32 i = 0; i < FMath::Min(Window.Num(), Basis.Num()); ++i)
+		{
+			const float Weight = Basis[i];
+			if (Weight > UE_SMALL_NUMBER)
+			{
+				Location += Window[i]->GetLocation() * Weight;
+				Scale += Window[i]->GetScale3D() * Weight;
+
+				// Handle rotation separately with proper quaternion blending
+				const FQuat& Q = Window[i]->GetRotation();
+				const double Dot = Rotation.W * Q.W + Rotation.X * Q.X + Rotation.Y * Q.Y + Rotation.Z * Q.Z;
+				Rotation += (Dot >= 0.0f ? Q : -Q) * Weight;
+				TotalRotWeight += Weight;
+			}
+		}
+
+		// Normalize the quaternion if we accumulated any weights
+		if (TotalRotWeight > UE_SMALL_NUMBER)
+		{
+			Rotation.Normalize();
+		}
+
+		return FTransform(Rotation, Location, Scale);
+	}
+
+	template<int32 Order>
+	static FTransform EvaluateDerivative(TArrayView<const FTransform* const> Window, float Parameter)
+	{
+		if (Order == 0)
+		{
+			return Interpolate(Window, Parameter);
+		}
+
+		// Split into components
+		TArray<FVector> Translations;
+		TArray<FQuat> Rotations;
+		TArray<FVector> Scales;
         
-        const FTransform& A = *Window[0];
-        const FTransform& B = *Window[1];
+		Translations.SetNum(Window.Num());
+		Rotations.SetNum(Window.Num());
+		Scales.SetNum(Window.Num());
         
-        FTransform Result;
-        Result.SetLocation(FMath::Lerp(A.GetLocation(), B.GetLocation(), Parameter));
-        Result.SetRotation(FQuat::Slerp(A.GetRotation(), B.GetRotation(), Parameter));
-        Result.SetScale3D(FMath::Lerp(A.GetScale3D(), B.GetScale3D(), Parameter));
-        
-        return Result;
-    }
+		for (int32 i = 0; i < Window.Num(); ++i)
+		{
+			Translations[i] = Window[i]->GetTranslation();
+			Rotations[i] = Window[i]->GetRotation();
+			Scales[i] = Window[i]->GetScale3D();
+		}
 
-    static FTransform InterpolateWithBasis(TArrayView<const FTransform* const> Window, TArrayView<const float> Basis)
-    {
-        // Handle empty case
-        if (Window.Num() == 0 || Basis.Num() == 0)
-        {
-            return FTransform::Identity;
-        }
+		// Calculate derivatives for each component
+		TArrayView<const FVector> TransView(Translations.GetData(), Translations.Num());
+		TArrayView<const FQuat> RotView(Rotations.GetData(), Rotations.Num());
+		TArrayView<const FVector> ScaleView(Scales.GetData(), Scales.Num());
 
-        // Interpolate components separately
-        FVector Location = FVector::ZeroVector;
-        FQuat Rotation = FQuat::Identity;
-        FVector Scale = FVector(1.0f);
+		FVector TransResult = TSplineInterpolationPolicy<FVector>::EvaluateDerivative<Order>(TransView, Parameter);
+		FQuat RotResult = TSplineInterpolationPolicy<FQuat>::EvaluateDerivative<Order>(RotView, Parameter);
+		FVector ScaleResult = TSplineInterpolationPolicy<FVector>::EvaluateDerivative<Order>(ScaleView, Parameter);
 
-        float TotalRotWeight = 0.0f;
-        
-        // Weighted sum of locations
-        for (int32 i = 0; i < FMath::Min(Window.Num(), Basis.Num()); ++i)
-        {
-            const float Weight = Basis[i];
-            if (Weight > UE_SMALL_NUMBER)
-            {
-                Location += Window[i]->GetLocation() * Weight;
-                Scale += Window[i]->GetScale3D() * Weight;
-
-                // Handle rotation separately with proper quaternion blending
-                const FQuat& Q = Window[i]->GetRotation();
-                const double Dot = Rotation.W * Q.W + Rotation.X * Q.X + Rotation.Y * Q.Y + Rotation.Z * Q.Z;
-                Rotation += (Dot >= 0.0f ? Q : -Q) * Weight;
-                TotalRotWeight += Weight;
-            }
-        }
-
-        // Normalize the quaternion if we accumulated any weights
-        if (TotalRotWeight > UE_SMALL_NUMBER)
-        {
-            Rotation.Normalize();
-        }
-
-        return FTransform(Rotation, Location, Scale);
-    }
-
-	static FTransform CalculateDerivative(const FTransform& Start, const FTransform& End, float ParamSpaceScale)
-    {
-    	FTransform Result;
-    	Result.SetLocation((End.GetLocation() - Start.GetLocation()) * ParamSpaceScale);
-        
-    	// Use quaternion derivative for rotation
-    	const FQuat& StartRot = Start.GetRotation();
-    	const FQuat& EndRot = End.GetRotation();
-    	Result.SetRotation(TSplineInterpolationPolicy<FQuat>::CalculateDerivative(StartRot, EndRot, ParamSpaceScale));
-        
-    	Result.SetScale3D((End.GetScale3D() - Start.GetScale3D()) * ParamSpaceScale);
-    	return Result;
-    }
-
-	static FTransform CalculateSecondDerivative(const FTransform& Start, const FTransform& Mid, const FTransform& End, float ParamSpaceScale)
-    {
-    	FTransform Result;
-        
-    	// Location and scale use standard second derivative
-    	FVector LocationDeriv1 = Mid.GetLocation() - Start.GetLocation();
-    	FVector LocationDeriv2 = End.GetLocation() - Mid.GetLocation();
-    	Result.SetLocation((LocationDeriv2 - LocationDeriv1) * ParamSpaceScale);
-
-    	// Use quaternion second derivative for rotation
-    	const FQuat& StartRot = Start.GetRotation();
-    	const FQuat& MidRot = Mid.GetRotation();
-    	const FQuat& EndRot = End.GetRotation();
-    	Result.SetRotation(TSplineInterpolationPolicy<FQuat>::CalculateSecondDerivative(StartRot, MidRot, EndRot, ParamSpaceScale));
-
-    	FVector ScaleDeriv1 = Mid.GetScale3D() - Start.GetScale3D();
-    	FVector ScaleDeriv2 = End.GetScale3D() - Mid.GetScale3D();
-    	Result.SetScale3D((ScaleDeriv2 - ScaleDeriv1) * ParamSpaceScale);
-
-    	return Result;
-    }
+		return FTransform(RotResult, TransResult, ScaleResult);
+	}
 };
+
+
+// Base derivative calculator
+template <typename T, int32 Order>
+struct TDerivativePolicy
+{
+	static T Compute(TArrayView<const T* const> Window, float Parameter)
+	{
+		return TSplineInterpolationPolicy<T>::template EvaluateDerivative<Order>(Window, Parameter);
+	}
+};
+} // end namespace UE::Geometry::Spline
+} // end namespace UE::Geometry
+} // end namespace UE

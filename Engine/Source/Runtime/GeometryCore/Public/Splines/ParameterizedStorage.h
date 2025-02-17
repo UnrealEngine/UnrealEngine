@@ -8,7 +8,8 @@ namespace UE
 {
 namespace Geometry
 {
-	
+namespace Spline
+{
 /**
  * Pure storage class - no evaluation logic
  */
@@ -46,16 +47,23 @@ public:
     	return Index;
     }
 
-    TArrayView<const TStorageEntry<ValueType>> GetEntries() const 
-    { 
-        return Entries; 
-    }
+	// Read-only access through view
+	TArrayView<const TStorageEntry<ValueType>> GetEntries() const
+	{
+		return Entries;
+	}
+
+	// Modifiable access through reference
+	TArray<TStorageEntry<ValueType>>& GetEntries()
+	{
+		return Entries;
+	}
 
     void Clear()
     {
         Entries.Reset();
     }
 };
-
+} // end namespace UE::Geometry::Spline
 } // end namespace UE::Geometry
 } // end namespace UE

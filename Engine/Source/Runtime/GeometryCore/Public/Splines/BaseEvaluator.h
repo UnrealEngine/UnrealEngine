@@ -4,13 +4,16 @@
 
 #include "CoreMinimal.h"
 #include "InterpolationPolicies.h"
+#include "SplineMath.h"
+DEFINE_LOG_CATEGORY_STATIC(LogSpline, Log, All);
 
 namespace UE
 {
 namespace Geometry
 {
-	
-DEFINE_LOG_CATEGORY_STATIC(LogSpline, Log, All);
+namespace Spline
+{
+
 /** 
  * Enum for handling out-of-bounds parameter values
  */
@@ -20,7 +23,7 @@ enum class EOutOfBoundsHandlingMode
 	Constant,   // Choose the nearest of the first/last value
 	Cycle       // Repeat the curve indefinitely (mod of the parameter space)
 };
-
+	
 /**
  * Base evaluator class providing parameter mapping and bounds handling
  */
@@ -43,6 +46,34 @@ public:
 	{
 	}
 	virtual ~TBaseEvaluator() = default;
+	
+	/**
+	 * Serializes evaluator data to/from an archive
+	 * @param Ar - Archive to serialize to/from
+	 * @param Evaluator 
+	 */
+	friend void operator<<(FArchive& Ar, TBaseEvaluator& Evaluator)
+	{
+		// Serialize parameter range
+		Ar << Evaluator.ParentStart;
+		Ar << Evaluator.ParentEnd;
+        
+		// Serialize infinity modes
+		uint8 PreMode = static_cast<uint8>(Evaluator.PreInfinityMode);
+		uint8 PostMode = static_cast<uint8>(Evaluator.PostInfinityMode);
+		Ar << PreMode;
+		Ar << PostMode;
+        
+		if (Ar.IsLoading())
+		{
+			Evaluator.PreInfinityMode = static_cast<EOutOfBoundsHandlingMode>(PreMode);
+			Evaluator.PostInfinityMode = static_cast<EOutOfBoundsHandlingMode>(PostMode);
+		}
+	}
+	void Serialize(FArchive& Ar)
+	{
+		Ar << *this;
+	}
 	
 	/** Get the polynomial degree of the evaluator */
 	virtual int32 GetDegree() const{ return 1; }
@@ -103,43 +134,28 @@ public:
 		return TSplineInterpolationPolicy<ValueType>::Interpolate(Window, MappedParam);
 	}
 
-	/** Evaluates first derivative at parameter */
-	virtual ValueType EvaluateDerivative(
-		TArrayView<const TStorageEntry<ValueType>> Entries,
-		float Parameter) const
-	{
+	/** 
+     * Evaluate nth derivative at parameter
+     * @param Order - The derivative order (0 = position, 1 = first derivative, etc.)
+     * @param Entries - Spline control points
+     * @param Parameter - Parameter in normalized space [0,1]
+     * @return nth derivative vector
+     */
+    template<int32 Order>
+    ValueType EvaluateDerivative(
+        TArrayView<const TStorageEntry<ValueType>> Entries,
+        float Parameter) const
+    {
+        // Order 0 is just regular evaluation
+        if constexpr (Order == 0)
+        {
+            return InterpolateWindow(FindWindow(Entries, Parameter), Parameter);
+        }
+
 		TArray<const ValueType*> Window = FindWindow(Entries, Parameter);
-		if (Window.Num() < 2)
-		{
-			return ValueType();
-		}
-
-		float Start, End;
-		GetParentSpaceRange(Start, End);
-		const float ParamSpaceScale = 1.0f / (End - Start);
-
-		return TSplineInterpolationPolicy<ValueType>::CalculateDerivative(
-			*Window[0], *Window[1], ParamSpaceScale);
-	}
-
-	/** Evaluates second derivative at parameter */
-	virtual ValueType EvaluateSecondDerivative(
-		TArrayView<const TStorageEntry<ValueType>> Entries,
-		float Parameter) const
-	{
-		TArray<const ValueType*> Window = FindWindow(Entries, Parameter);
-		if (Window.Num() < 3)
-		{
-			return ValueType();
-		}
-
-		float Start, End;
-		GetParentSpaceRange(Start, End);
-		const float ParamSpaceScale = 1.0f / FMath::Square(End - Start);
-
-		return TSplineInterpolationPolicy<ValueType>::CalculateSecondDerivative(
-			*Window[0], *Window[1], *Window[2], ParamSpaceScale);
-	}
+		const float MappedParam = MapToParentSpace(Parameter);
+		return TDerivativePolicy<ValueType, Order>::Compute(Window, MappedParam);
+    }
 
 	/** Clone the evaluator */
 	virtual TUniquePtr<TBaseEvaluator> Clone() const
@@ -285,6 +301,6 @@ private:
 		return Parameter;
 	}
 };
-
+} // end namespace UE::Geometry::Spline
 } // end namespace UE::Geometry
 } // end namespace UE

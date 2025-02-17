@@ -9,7 +9,8 @@ namespace UE
 {
 namespace Geometry
 {
-
+namespace Spline
+{
 /** Flags controlling what data gets copied during spline cloning */
 enum class ESplineCloneFlags : uint32
 {
@@ -112,27 +113,27 @@ public:
 	TSplineBase(TSplineBase&&) noexcept = default;
 	TSplineBase& operator=(TSplineBase&&) noexcept = default;
 
-	FArchive& operator<<(FArchive& Ar)
+	friend FArchive& operator<<(FArchive& Ar, TSplineBase& Spline)
 	{
 		// Serialize main value channel
-		Values << Ar;
+		Ar << Spline.Values;
         
 		// Serialize attribute channels
-		int32 NumChannels = AttributeChannels.Num();
+		int32 NumChannels = Spline.AttributeChannels.Num();
 		Ar << NumChannels;
         
 		if (Ar.IsSaving())
 		{
-			for (auto& Pair : AttributeChannels)
+			for (auto& Pair : Spline.AttributeChannels)
 			{
 				// Save channel name and data
 				Ar << Pair.Key;
-				*Pair.Value << Ar;
+				Pair.Value->Serialize(Ar);
 			}
 		}
 		else
 		{
-			AttributeChannels.Empty();
+			Spline.AttributeChannels.Empty();
             
 			for (int32 i = 0; i < NumChannels; ++i)
 			{
@@ -142,9 +143,9 @@ public:
 				// Create new channel
 				TUniquePtr<IAttributeChannelBase> Channel = 
 					MakeUnique<TAttributeChannel<ValueType>>();
-				*Channel << Ar;
+				Channel->Serialize(Ar);
                 
-				AttributeChannels.Add(ChannelName, MoveTemp(Channel));
+				Spline.AttributeChannels.Add(ChannelName, MoveTemp(Channel));
 			}
 		}
         
@@ -152,6 +153,9 @@ public:
 	}
 	/**
 	  * Creates an attribute channel with a custom evaluator
+	  * @tparam AttrType - Custom attribute type
+	  * @param Name - Name of the attribute channel
+	  * @param AttrEvaluator - Custom evaluator for the attribute channel
 	  */
 	template <typename AttrType>
 	void CreateAttributeChannel( const FName& Name,	TUniquePtr<TBaseEvaluator<AttrType>> AttrEvaluator)
@@ -175,6 +179,8 @@ public:
 
 	/**
 	 * Creates an attribute channel that follows the spline's evaluation pattern
+	 * @tparam AttrType - Custom attribute type
+	 * @param Name - Name of the attribute channel 
 	 */
 	template <typename AttrType>
 	void CreateAttributeChannel(const FName& Name)
@@ -190,6 +196,14 @@ public:
 		CreateAttributeChannel(Name, MoveTemp(BaseEvaluator));
 	}
 
+	/**
+	 * Adds a new value to an attribute channel
+	 * @tparam AttrType - Custom attribute type
+	 * @param Name - Name of the attribute channel
+	 * @param Value - Value to add
+	 * @param Parameter - Parameter value in parent spline space
+	 * @return Index of the added value
+	 */
 	template <typename AttrType>
 	int32 AddAttributeValue(FName Name,	const AttrType& Value, float Parameter)
 	{
@@ -200,35 +214,84 @@ public:
 		return INDEX_NONE;
 	}
 
+	/**
+	 * Adds a new value to the spline's main storage channel.
+	 * Also expands the parameter range if necessary.
+	 * @param Value - The value to add
+	 * @param Parameter - The parameter value in parent spline space
+	 * @return 
+	 */
 	virtual int32 AddValue(const ValueType& Value, float Parameter)
 	{
 		GetEvaluator().ExpandRangeToInclude(Parameter);
 		return Values.AddValue(Value, Parameter);		
 	}
 
+	/**
+     * Updates an existing value at the specified index
+     * @param Index - Index of the value to update
+     * @param NewValue - New value to set
+     * @return true if the index was valid and value was updated
+     */
+    virtual bool UpdateValue(int32 Index, const ValueType& NewValue)
+    {
+        TArray<TStorageEntry<ValueType>>& Entries = Values.GetStorage().GetEntries();
+        if (!Entries.IsValidIndex(Index))
+        {
+            return false;
+        }
+        
+        Entries[Index].Value = NewValue;
+        return true;
+    }
+
+	/**
+	 * Evaluates the spline at the given parameter in parent space
+	 * @param Parameter - Parameter value in parent spline space
+	 * @return Value at the given parameter
+	 */ 
 	virtual ValueType Evaluate(float Parameter) const
 	{
 		return Values.Evaluate(Parameter);
 	}
 
-	/** Evaluates first derivative at parameter */
-	virtual ValueType EvaluateDerivative(float Parameter) const
+	/**
+	 * Evaluates a derivative at the given parameter in parent space
+	 * @tparam Order Derivative order
+	 * @param Parameter Parameter value in parent spline space
+	 * @return Derivative value
+	 */
+	template<int32 Order>
+	ValueType EvaluateDerivative(float Parameter) const
 	{
-		return GetEvaluator().EvaluateDerivative(
-			Values.GetStorage().GetEntries(), 
-			Parameter);
+		return Values.GetEvaluator().template EvaluateDerivative<Order>(
+			Values.GetStorage().GetEntries(), Parameter);
 	}
 
-	/** Evaluates second derivative at parameter */
-	virtual ValueType EvaluateSecondDerivative(float Parameter) const
+	/**
+	 * Evaluates an attribute derivative at the given parameter in parent space
+	 * @tparam AttrType Custom attribute type
+	 * @tparam Order Derivative order
+	 * @param Name Name of the channel to evaluate
+	 * @param Parameter Parameter value in parent spline space
+	 * @return Derivative value
+	 */
+	template<typename AttrType, int32 Order>
+	AttrType EvaluateAttributeDerivative(FName Name, float Parameter) const
 	{
-		return GetEvaluator().EvaluateSecondDerivative(
-			Values.GetStorage().GetEntries(), 
-			Parameter);
+		if (const TAttributeChannel<AttrType>* Channel = GetAttributeChannel<AttrType>(Name))
+		{
+			// Convert from parent space to channel's local space
+			const float ChannelParam = Channel->GetEvaluator().MapFromParentSpace(Parameter);
+			// Evaluate in channel's local space
+			return Channel->template EvaluateDerivative<Order>(ChannelParam);
+		}
+		return AttrType();
 	}
 	
 	/** 
 	 * Evaluates an attribute at the given parameter in parent space
+	 * @tparam AttrType - Custom attribute type
 	 * @param Name - Name of the attribute channel
 	 * @param Parameter - Parameter value in parent spline space
 	 */
@@ -245,6 +308,9 @@ public:
 		return AttrType();
 	}
 
+	/**
+	 * Clears all values from the spline including custom attribute channels
+	 */
 	virtual void Clear()
 	{
 		Values.Clear();
@@ -399,7 +465,7 @@ private:
 
 		// Create new instance of correct derived type
 		TSharedPtr<TSplineBase> NewSpline = CreateNewInstance();
-		NewSpline->Values = MakeUnique<TAttributeChannel<ValueType>>(*Values);
+        NewSpline->Values = MakeUnique<TAttributeChannel<ValueType>>(*Values);
 
 		// Copy parameter range settings
 		float Start, End;
@@ -435,6 +501,6 @@ using FSpline2f = TSplineBase<float, 2, TBaseEvaluator<FVector2f>>;
 using FSpline3f = TSplineBase<float, 3, TBaseEvaluator<FVector3f>>;
 using FSpline2d = TSplineBase<double, 2, TBaseEvaluator<FVector2D>>;
 using FSpline3d = TSplineBase<double, 3, TBaseEvaluator<FVector>>;
-
+} // end namespace UE::Geometry::Spline
 } // end namespace UE::Geometry
 } // end namespace UE

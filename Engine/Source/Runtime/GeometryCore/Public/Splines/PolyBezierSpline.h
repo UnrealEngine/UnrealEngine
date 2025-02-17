@@ -7,6 +7,8 @@ namespace UE
 {
 namespace Geometry
 {
+namespace Spline
+{
 /**
  * Custom evaluator for PolyBezier splines.
  * Handles parameter mapping and control point selection for proper Bezier evaluation.
@@ -28,13 +30,13 @@ public:
         this->SetClampedEnds(true);
     }
 
-    virtual FArchive& operator<<(FArchive& Ar) override
+    friend FArchive& operator<<(FArchive& Ar, TPolyBezierEvaluator& Evaluator)
     {
         // Serialize base evaluator first
-        Base::operator<<(Ar);
+        Ar << static_cast<Base&>(Evaluator);
         
         // Serialize PolyBezier-specific data
-        Ar << NumSegments;
+        Ar << Evaluator.NumSegments;
         
         return Ar;
     }
@@ -152,58 +154,29 @@ public:
 
         return Base::SetCustomKnots(BezierKnots, InNumValues);
     }
-    
-    ValueType EvaluateDerivative(TArrayView<const TStorageEntry<ValueType>> Entries, float Parameter) const override
+    /** 
+     * Evaluate nth derivative at parameter
+     * @param Order - The derivative order (0 = position, 1 = first derivative, etc.)
+     * @param Entries - Spline control points
+     * @param Parameter - Parameter in normalized space [0,1]
+     * @return nth derivative vector
+     */
+    template<int32 Order>
+    ValueType EvaluateDerivative(
+        TArrayView<const TStorageEntry<ValueType>> Entries,
+        float Parameter) const
     {
-        TArray<const ValueType*> Window = FindWindow(Entries, Parameter);
-        if (Window.Num() < 4)  // Need all 4 control points for a cubic segment
+        // Order 0 is just regular evaluation
+        if constexpr (Order == 0)
         {
-            return ValueType();
+            return InterpolateWindow(FindWindow(Entries, Parameter), Parameter);
         }
 
-        // Get local parameter within segment [0,1]
-        const float t = FMath::Frac(Base::MapToParentSpace(Parameter));
-
-        // First derivative coefficients for cubic Bezier
-        const float c0 = -3.0f * (1.0f-t) * (1.0f-t);
-        const float c1 = 3.0f * (1.0f-t) * (1.0f-3.0f*t);
-        const float c2 = 3.0f * t * (2.0f-3.0f*t);
-        const float c3 = 3.0f * t * t;
-
-        // Build basis array
-        TArray<float> DerivBasis = { c0, c1, c2, c3 };
-
-        // Scale for parameter space and apply basis
-        return TSplineInterpolationPolicy<ValueType>::InterpolateWithBasis(Window, DerivBasis) * NumSegments;
-    }
-
-    ValueType EvaluateSecondDerivative(TArrayView<const TStorageEntry<ValueType>> Entries, float Parameter) const override
-    {
         TArray<const ValueType*> Window = FindWindow(Entries, Parameter);
-        if (Window.Num() < 4)
-        {
-            return ValueType();
-        }
-
-        // Get local parameter for this segment
-        const float t = FMath::Frac(Base::MapToParentSpace(Parameter));
-
-        // Second derivative coefficients for cubic Bezier
-        const float c0 = 6.0f * (1.0f-t);
-        const float c1 = -12.0f + 18.0f*t;
-        const float c2 = 6.0f - 18.0f*t;
-        const float c3 = 6.0f * t;
-
-        // Build basis array
-        TArray<float> SecondDerivBasis = { c0, c1, c2, c3 };
-
-        // Scale for parameter space and apply basis
-        const float SegmentScale = NumSegments;
-        return TSplineInterpolationPolicy<ValueType>::InterpolateWithBasis(Window, SecondDerivBasis) 
-            * (SegmentScale * SegmentScale);
+        const float MappedParam = Base::MapToParentSpace(Parameter);
+        return Math::TBezierDerivativeCalculator<ValueType, Order>::Compute(Window, MappedParam);
     }
-
-protected:
+   
     virtual float GetParentSpaceMapping(float NormalizedParam) const override
     {
         return NormalizedParam * NumSegments;
@@ -275,22 +248,55 @@ public:
         return NumPoints / 4;
     }
 
-    /** Gets the control points for a specific Bezier segment */
-    bool GetSegmentControlPoints(int32 SegmentIndex, ValueType& OutP0, ValueType& OutP1, 
-        ValueType& OutP2, ValueType& OutP3) const
+    /**
+ * Updates a single control point within a Bezier segment
+ * @param SegmentIndex - Which cubic Bezier segment (each has 4 points)
+ * @param PointIndex - Which point in the segment (0=P0, 1=P1, 2=P2, 3=P3)
+ * @param NewValue - New position for the control point
+ * @return true if successfully updated
+ */
+    bool UpdateSegmentPoint(int32 SegmentIndex, int32 PointIndex, const ValueType& NewValue)
     {
-        if (!IsValidSegmentIndex(SegmentIndex))
+        const int32 NumSegments = GetNumSegments();
+        if (SegmentIndex < 0 || SegmentIndex >= NumSegments ||
+            PointIndex < 0 || PointIndex > 3)
+        {
+            return false;
+        }
+
+        // Convert segment+point index to global index in spline values
+        const int32 GlobalIndex = SegmentIndex * 4 + PointIndex;
+        return UpdateValue(GlobalIndex, NewValue);
+    }
+
+    /**
+     * Updates all control points of a Bezier segment at once
+     * @param SegmentIndex - Which cubic Bezier segment to update
+     * @param P0 - Start point of segment
+     * @param P1 - First control point
+     * @param P2 - Second control point
+     * @param P3 - End point of segment
+     * @return true if successfully updated
+     */
+    bool UpdateSegment(int32 SegmentIndex, const ValueType& P0, const ValueType& P1, 
+        const ValueType& P2, const ValueType& P3)
+    {
+        const int32 NumSegments = GetNumSegments();
+        if (SegmentIndex < 0 || SegmentIndex >= NumSegments)
         {
             return false;
         }
 
         const int32 BaseIndex = SegmentIndex * 4;
-        OutP0 = Base::GetValueAt(BaseIndex);
-        OutP1 = Base::GetValueAt(BaseIndex + 1);
-        OutP2 = Base::GetValueAt(BaseIndex + 2);
-        OutP3 = Base::GetValueAt(BaseIndex + 3);
-        return true;
+        bool bSuccess = true;
+        bSuccess &= Base::UpdateValue(BaseIndex, P0);
+        bSuccess &= Base::UpdateValue(BaseIndex + 1, P1);
+        bSuccess &= Base::UpdateValue(BaseIndex + 2, P2);
+        bSuccess &= Base::UpdateValue(BaseIndex + 3, P3);
+    
+        return bSuccess;
     }
+
 
     /** Returns the number of Bezier segments in the spline */
     int32 GetNumSegments() const
@@ -307,10 +313,7 @@ public:
         }
         return Base::GetValueAt(SegmentIndex * 4 + 3);
     }
-
-private:
-
-     bool IsValidSegmentIndex(int32 Index) const
+    bool IsValidSegmentIndex(int32 Index) const
     {
         return Index >= 0 && Index < GetNumSegments();
     }
@@ -321,6 +324,6 @@ using FPolyBezierSpline2f = TPolyBezierSpline<float, 2>;
 using FPolyBezierSpline3f = TPolyBezierSpline<float, 3>;
 using FPolyBezierSpline2d = TPolyBezierSpline<double, 2>;
 using FPolyBezierSpline3d = TPolyBezierSpline<double, 3>;
-
+} // end namespace UE::Geometry::Spline
 } // end namespace UE::Geometry
 } // end namespace UE

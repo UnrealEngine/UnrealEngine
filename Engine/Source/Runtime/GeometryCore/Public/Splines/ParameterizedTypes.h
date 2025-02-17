@@ -8,6 +8,9 @@ namespace UE
 {
 namespace Geometry
 {
+namespace Spline
+{
+
 /**
  * Vector type policies based on dimension and numeric type
  */
@@ -76,5 +79,6 @@ struct TStorageEntry
 	}
 };
 
+} // end namespace UE::Geometry::Spline
 } // end namespace UE::Geometry
 } // end namespace UE
