@@ -389,7 +389,7 @@ public:
 	 * In Windows 11 24H2 a new api was added which can change this setting only for this app.
 	 * 
 	 * We reccomend that this feature be exposed as a user setting which is enabled by default and hidden/disabled if SupportsForceMaxTouchpadSensitivity() returns false and that the CVar be used to activate it rather than directly calling 
-	 * ApplyForceMaxTouchpadSensitivity/RemoveForceMaxTouchpadSensitivity due to the complexity of handling the focus/exit/crash cases with the 22H2 api.
+	 * ApplyForceMaxTouchpadSensitivity/RemoveForceMaxTouchpadSensitivity due to the complexity of handling the focus/exit/crash cases with the SetTouchpadParameters api.
 	 * 
 	 * See WindowsApplication.cpp namespace UE::WindowsApplication::TouchpadSensitivity for more information about this system.
 	 */
@@ -399,7 +399,7 @@ public:
 		RequireBlocking // This function will not return until the system call returns.
 	};
 	APPLICATIONCORE_API bool SupportsForceMaxTouchpadSensitivity();
-	APPLICATIONCORE_API void ApplyForceMaxTouchpadSensitivity(EForceMaxTouchpadSensitivityAsyncBehavior AsyncBehavior);
+	APPLICATIONCORE_API void ApplyForceMaxTouchpadSensitivity();
 	APPLICATIONCORE_API void RemoveForceMaxTouchpadSensitivity();
 
 	/** If we are using the system wide setting it is possible that we could crash and fail to set it back.  Call this function to
