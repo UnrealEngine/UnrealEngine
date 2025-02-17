@@ -65,6 +65,9 @@ protected:
 
 	TSharedPtr<FBasicDynamicMeshSelectionTransformer> ActiveTransformer;
 	void CommitMeshTransform();
+
+private:
+	FDelegateHandle ParentVolumeChangedHandle;
 };
 
 
