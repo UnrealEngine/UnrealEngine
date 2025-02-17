@@ -600,9 +600,6 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT);
 
-	const int32 ReferenceViewIndex = 0;
-	FViewInfo& ReferenceView = Views[ReferenceViewIndex];
-
 	if (!GRHISupportsRayTracingShaders && !GRHISupportsInlineRayTracing)
 	{
 		return false;
@@ -668,7 +665,7 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 		if (RayGenShaders.Num())
 		{
 			// Create RTPSO and kick off high-level material parameter binding tasks which will be consumed during RDG execution in BindRayTracingMaterialPipeline()			
-			CreateMaterialRayTracingMaterialPipeline(GraphBuilder, ReferenceView, RayGenShaders, MaxLocalBindingDataSize, bOutIsUsingFallbackRTPSO);
+			CreateMaterialRayTracingMaterialPipeline(GraphBuilder, RayGenShaders, MaxLocalBindingDataSize, bOutIsUsingFallbackRTPSO);
 			
 			// Need RTPSO
 			EnumAddFlags(ShaderBindingMode, ERayTracingShaderBindingMode::RTPSO);
@@ -726,7 +723,7 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 
 			if (LumenHardwareRayTracingRayGenShaders.Num())
 			{
-				CreateLumenHardwareRayTracingMaterialPipeline(GraphBuilder, ReferenceView, LumenHardwareRayTracingRayGenShaders, MaxLocalBindingDataSize);
+				CreateLumenHardwareRayTracingMaterialPipeline(GraphBuilder, LumenHardwareRayTracingRayGenShaders, MaxLocalBindingDataSize);
 				EnumAddFlags(LumenShaderBindingMode, ERayTracingShaderBindingMode::RTPSO);
 			}
 		}
@@ -750,6 +747,9 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 		EnumAddFlags(ShaderBindingMode, LumenShaderBindingMode);
 	}
 
+	FRHIShaderBindingTable* RayTracingSBT = nullptr;
+	FRHIShaderBindingTable* LumenHardwareRayTracingSBT = nullptr;
+
 	if (ShaderBindingMode != ERayTracingShaderBindingMode::Disabled)
 	{
 		// Path tracer doesn't support persistent SBT yet because it doesn't use the shader binding layout yet
@@ -764,25 +764,20 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 			RayTracingScene.NumCallableShaderSlots,
 			MaxLocalBindingDataSize);
 
-		ReferenceView.RayTracingSBT = Scene->MaterialRayTracingSBTID != INDEX_NONE ? Scene->RayTracingSBT.GetPersistentSBT(Scene->MaterialRayTracingSBTID) : nullptr;
-		ReferenceView.LumenHardwareRayTracingSBT = Scene->LumenRayTracingSBTID != INDEX_NONE ? Scene->RayTracingSBT.GetPersistentSBT(Scene->LumenRayTracingSBTID) : nullptr;
+		RayTracingSBT = Scene->MaterialRayTracingSBTID != INDEX_NONE ? Scene->RayTracingSBT.GetPersistentSBT(Scene->MaterialRayTracingSBTID) : nullptr;
+		LumenHardwareRayTracingSBT = Scene->LumenRayTracingSBTID != INDEX_NONE ? Scene->RayTracingSBT.GetPersistentSBT(Scene->LumenRayTracingSBTID) : nullptr;
 	}
 
-	// Initialize common resources used for lighting in ray tracing effects
-	EnumerateLinkedViews([&ReferenceView] (FViewInfo& View)
-	{
-		// Send common ray tracing resources from reference view to all others.
-		if (View.bHasAnyRayTracingPass)
+	// Send SBTs to all views since they all share the same ones
+	EnumerateLinkedViews([RayTracingSBT, LumenHardwareRayTracingSBT](FViewInfo& View)
 		{
-			View.RayTracingMaterialPipeline = ReferenceView.RayTracingMaterialPipeline;
-			View.RayTracingSBT = ReferenceView.RayTracingSBT;
-
-			View.LumenHardwareRayTracingMaterialPipeline = ReferenceView.LumenHardwareRayTracingMaterialPipeline;
-			View.LumenHardwareRayTracingSBT = ReferenceView.LumenHardwareRayTracingSBT;
-		}
-		return true;
-
-	}, &ReferenceView);
+			if (View.bHasAnyRayTracingPass)
+			{
+				View.RayTracingSBT = RayTracingSBT;
+				View.LumenHardwareRayTracingSBT = LumenHardwareRayTracingSBT;
+			}
+			return true;
+		});
 
 	return true;
 }
@@ -896,59 +891,58 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 	// Keep mask the same as what's already set (which will be the view mask) if TLAS updates should be masked to the view
 	RDG_GPU_MASK_SCOPE(GraphBuilder, GRayTracingMultiGpuTLASMask ? GraphBuilder.RHICmdList.GetGPUMask() : FRHIGPUMask::All());
 
-	const int32 ReferenceViewIndex = 0;
-	FViewInfo& ReferenceView = Views[ReferenceViewIndex];
-	
-	SetupLumenHardwareRayTracingUniformBuffer(ReferenceView);
+	bool bAnyLumenHardwareInlineRayTracingPassEnabled = false;
 
-	// Send ray tracing resources from reference view to all others.
-	EnumerateLinkedViews([&ReferenceView] (FViewInfo& View)
+	for (FViewInfo& View : Views)
 	{
-		// See comment above where we copy "RayTracingSubSurfaceProfileTexture" to each view...
 		if (View.bHasAnyRayTracingPass)
 		{
-			View.LumenHardwareRayTracingMaterialPipeline = ReferenceView.LumenHardwareRayTracingMaterialPipeline;
-			View.LumenHardwareRayTracingUniformBuffer = ReferenceView.LumenHardwareRayTracingUniformBuffer;
+			SetupLumenHardwareRayTracingUniformBuffer(View);
 		}
-		return true;
-
-	}, &ReferenceView);
-	
-	bool bAnyLumenHardwareInlineRayTracingPassEnabled = false;
-	for (const FViewInfo& View : Views)
-	{
-		if (Lumen::AnyLumenHardwareInlineRayTracingPassEnabled(Scene, View) 
+		
+		if (Lumen::AnyLumenHardwareInlineRayTracingPassEnabled(Scene, View)
 			|| MegaLights::UseInlineHardwareRayTracing(ViewFamily))
 		{
 			bAnyLumenHardwareInlineRayTracingPassEnabled = true;
 		}
 	}
 
-	if (ReferenceView.AddDynamicRayTracingMeshBatchTaskList.Num() > 0)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_WaitRayTracingDynamicBindings);
 
-		// need to wait for dynamic mesh batches tasks to finish before executing SetupRayTracingPipelineStatesAndSBT(...)
-		// since they can request new materials that need to be included in RTPSO 
-		UE::Tasks::Wait(ReferenceView.AddDynamicRayTracingMeshBatchTaskList);
+		for (FViewInfo& View : Views)
+		{
+			if (View.AddDynamicRayTracingMeshBatchTaskList.IsEmpty())
+			{
+				continue;
+			}
+
+			// need to wait for dynamic mesh batches tasks to finish before executing SetupRayTracingPipelineStatesAndSBT(...)
+			// since they can request new materials that need to be included in RTPSO 
+			UE::Tasks::Wait(View.AddDynamicRayTracingMeshBatchTaskList);
+		}
 	}
 
 	bool bIsUsingFallbackRTPSO = false;
 	SetupRayTracingPipelineStatesAndSBT(GraphBuilder, bAnyLumenHardwareInlineRayTracingPassEnabled, bIsUsingFallbackRTPSO);
+
+	const int32 ReferenceViewIndex = 0;
+	FViewInfo& ReferenceView = Views[ReferenceViewIndex];
 
 	{
 		SCOPE_CYCLE_COUNTER(STAT_WaitRayTracingVisibleShaderBindingsFinalizeTask);
 		ReferenceView.VisibleRayTracingShaderBindingsFinalizeTask.Wait();
 	}
 
-	if (ReferenceView.AddDynamicRayTracingMeshBatchTaskList.Num() > 0)
+	// merge dynamic bindings from all views into ReferenceView visible bindings
+	for (FViewInfo& View : Views)
 	{
-		for (int32 TaskIndex = 0; TaskIndex < ReferenceView.AddDynamicRayTracingMeshBatchTaskList.Num(); TaskIndex++)
+		for (int32 TaskIndex = 0; TaskIndex < View.AddDynamicRayTracingMeshBatchTaskList.Num(); TaskIndex++)
 		{
-			ReferenceView.VisibleRayTracingShaderBindings.Append(*ReferenceView.DynamicRayTracingShaderBindingsPerTask[TaskIndex]);
+			ReferenceView.VisibleRayTracingShaderBindings.Append(*View.DynamicRayTracingShaderBindingsPerTask[TaskIndex]);
 		}
 
-		ReferenceView.AddDynamicRayTracingMeshBatchTaskList.Empty();
+		View.AddDynamicRayTracingMeshBatchTaskList.Empty();
 	}
 	
 	// Build the dirty persistent shader bindings from the visible shader bindings (SBT version is updated after the PSO and SBTs have been created)
@@ -964,11 +958,11 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 	// Prepare the local ray tracing shader binding data to update on RHI timeline for Material, Lumen and InlineLumen
 	if (ReferenceView.RayTracingSBT)
 	{
-		SetupMaterialRaytracingHitGroupBindings(GraphBuilder, ReferenceView);
+		SetupMaterialRayTracingHitGroupBindings(GraphBuilder, ReferenceView);
 	}
 	if (ReferenceView.LumenHardwareRayTracingSBT)
 	{
-		SetupLumenHardwareRaytracingHitGroupBindings(GraphBuilder, ReferenceView);	
+		SetupLumenHardwareRayTracingHitGroupBindings(GraphBuilder, ReferenceView);	
 	}
 	if (bAnyLumenHardwareInlineRayTracingPassEnabled)
 	{
@@ -1056,7 +1050,7 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 
 				if (ReferenceView.LumenHardwareRayTracingSBT)
 				{
-					BindLumenHardwareRaytracingHitGroupBindings(RHICmdList, ReferenceView);
+					BindLumenHardwareRayTracingHitGroupBindings(RHICmdList, ReferenceView);
 					RHICmdList.CommitShaderBindingTable(ReferenceView.LumenHardwareRayTracingSBT);
 				}
 			}

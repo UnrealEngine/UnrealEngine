@@ -663,13 +663,14 @@ FRHIRayTracingShader* GetRayTracingDefaultHiddenShader(const FGlobalShaderMap* S
 
 void FDeferredShadingSceneRenderer::CreateMaterialRayTracingMaterialPipeline(
 	FRDGBuilder& GraphBuilder,
-	FViewInfo& View,
 	const TArrayView<FRHIRayTracingShader*>& RayGenShaderTable,
 	uint32& OutMaxLocalBindingDataSize,
 	bool& bOutIsUsingFallbackRTPSO)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::CreateRayTracingMaterialPipeline);
 	SCOPE_CYCLE_COUNTER(STAT_CreateRayTracingPipeline);
+
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(ShaderPlatform);
 
 	FRHICommandList& RHICmdList = GraphBuilder.RHICmdList;
 
@@ -689,7 +690,7 @@ void FDeferredShadingSceneRenderer::CreateMaterialRayTracingMaterialPipeline(
 		Initializer.ShaderBindingLayout = &ShaderBindingLayout->RHILayout;
 	}
 
-	FRHIRayTracingShader* DefaultMissShader = bIsPathTracing ? GetPathTracingDefaultMissShader(View.ShaderMap) : GetRayTracingDefaultMissShader(View.ShaderMap);
+	FRHIRayTracingShader* DefaultMissShader = bIsPathTracing ? GetPathTracingDefaultMissShader(ShaderMap) : GetRayTracingDefaultMissShader(ShaderMap);
 
 	TArray<FRHIRayTracingShader*> RayTracingMissShaderLibrary;
 	FShaderMapResource::GetRayTracingMissShaderLibrary(ShaderPlatform, RayTracingMissShaderLibrary, DefaultMissShader);
@@ -701,16 +702,16 @@ void FDeferredShadingSceneRenderer::CreateMaterialRayTracingMaterialPipeline(
 
 	Initializer.SetRayGenShaderTable(RayGenShaderTable);
 
-	const bool bMaterialsCompiled = AreRayTracingMaterialsCompiled(View.GetShaderPlatform());
+	const bool bMaterialsCompiled = AreRayTracingMaterialsCompiled(ShaderPlatform);
 	const bool bEnableMaterials = bMaterialsCompiled && GEnableRayTracingMaterials != 0;
 	static auto CVarEnableShadowMaterials = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing.Shadows.EnableMaterials"));
 	const bool bEnableShadowMaterials = bMaterialsCompiled && (CVarEnableShadowMaterials ? CVarEnableShadowMaterials->GetInt() != 0 : true);
 
-	FRHIRayTracingShader* OpaqueShadowShader   = bIsPathTracing ? GetPathTracingDefaultOpaqueHitShader(View.ShaderMap) : GetRayTracingDefaultOpaqueShader(View.ShaderMap);
-	FRHIRayTracingShader* HiddenMaterialShader = bIsPathTracing ? GetPathTracingDefaultHiddenHitShader(View.ShaderMap) : GetRayTracingDefaultHiddenShader(View.ShaderMap);
+	FRHIRayTracingShader* OpaqueShadowShader   = bIsPathTracing ? GetPathTracingDefaultOpaqueHitShader(ShaderMap) : GetRayTracingDefaultOpaqueShader(ShaderMap);
+	FRHIRayTracingShader* HiddenMaterialShader = bIsPathTracing ? GetPathTracingDefaultHiddenHitShader(ShaderMap) : GetRayTracingDefaultHiddenShader(ShaderMap);
 
-	FRHIRayTracingShader* OpaqueMeshDecalHitShader = bSupportMeshDecals ? GetDefaultOpaqueMeshDecalHitShader(View.ShaderMap) : nullptr;
-	FRHIRayTracingShader* HiddenMeshDecalHitShader = bSupportMeshDecals ? GetDefaultHiddenMeshDecalHitShader(View.ShaderMap) : nullptr;
+	FRHIRayTracingShader* OpaqueMeshDecalHitShader = bSupportMeshDecals ? GetDefaultOpaqueMeshDecalHitShader(ShaderMap) : nullptr;
+	FRHIRayTracingShader* HiddenMeshDecalHitShader = bSupportMeshDecals ? GetDefaultHiddenMeshDecalHitShader(ShaderMap) : nullptr;
 	
 	TArray<FRHIRayTracingShader*> RayTracingHitGroupLibrary;
 	if (bEnableMaterials)
@@ -735,13 +736,13 @@ void FDeferredShadingSceneRenderer::CreateMaterialRayTracingMaterialPipeline(
 	Initializer.SetHitGroupTable(RayTracingHitGroupLibrary);
 
 	// For now, only path tracing uses callable shaders (for decals). This is only enabled if the current platform supports callable shaders.
-	const bool bCallableShadersRequired = bIsPathTracing && RHISupportsRayTracingCallableShaders(View.Family->GetShaderPlatform());
+	const bool bCallableShadersRequired = bIsPathTracing && RHISupportsRayTracingCallableShaders(ShaderPlatform);
 	TArray<FRHIRayTracingShader*> RayTracingCallableShaderLibrary;
 	FRHIRayTracingShader* DefaultCallableShader = nullptr;
 
 	if (bCallableShadersRequired)
 	{
-		DefaultCallableShader = View.ShaderMap->GetShader<FDefaultCallableShader>().GetRayTracingShader();
+		DefaultCallableShader = ShaderMap->GetShader<FDefaultCallableShader>().GetRayTracingShader();
 		check(DefaultCallableShader != nullptr);
 
 		if (bEnableMaterials)
@@ -756,15 +757,25 @@ void FDeferredShadingSceneRenderer::CreateMaterialRayTracingMaterialPipeline(
 		Initializer.SetCallableTable(RayTracingCallableShaderLibrary);
 	}
 
-	const bool bAllowNonBlockingPipelineCreation = GRayTracingNonBlockingPipelineCreation && !View.bIsOfflineRender;
-	FRayTracingPipelineState* FallbackPipelineState = bAllowNonBlockingPipelineCreation && View.ViewState
+	bool bIsOfflineRender = false;
+
+	for(const FViewInfo& View : Views)
+	{
+		if (View.bIsOfflineRender)
+		{
+			bIsOfflineRender = true;
+			break;
+		}
+	}
+	
+	const bool bAllowNonBlockingPipelineCreation = GRayTracingNonBlockingPipelineCreation && !bIsOfflineRender;
+	FRayTracingPipelineState* FallbackPipelineState = bAllowNonBlockingPipelineCreation
 		? PipelineStateCache::GetRayTracingPipelineState(Scene->LastRayTracingMaterialPipelineSignature)
 		: nullptr;
 
 	ERayTracingPipelineCacheFlags PipelineCacheFlags = ERayTracingPipelineCacheFlags::Default;
 	const bool bCompatiblePipelineSignatures = FallbackPipelineState ? IsCompatibleFallbackPipelineSignature(Scene->LastRayTracingMaterialPipelineSignature, Initializer) : false;
 	if (FallbackPipelineState
-		&& View.ViewState
 		&& bCompatiblePipelineSignatures
 		&& PipelineContainsHitShaders(FallbackPipelineState, RequiredHitShaders)
 		&& (!bSupportMeshDecals || PipelineContainsHitShaders(FallbackPipelineState, RequiredHitDecalShaders))
@@ -778,11 +789,8 @@ void FDeferredShadingSceneRenderer::CreateMaterialRayTracingMaterialPipeline(
 
 	if (PipelineState)
 	{
-		if (View.ViewState)
-		{
-			// Save the current pipeline to be used as fallback in future frames
-			Scene->LastRayTracingMaterialPipelineSignature = static_cast<FRayTracingPipelineStateSignature&>(Initializer);
-		}
+		// Save the current pipeline to be used as fallback in future frames
+		Scene->LastRayTracingMaterialPipelineSignature = static_cast<FRayTracingPipelineStateSignature&>(Initializer);
 	}
 	else
 	{
@@ -797,7 +805,7 @@ void FDeferredShadingSceneRenderer::CreateMaterialRayTracingMaterialPipeline(
 	// and then we are using the RTPSO from the previous frame
 	OutMaxLocalBindingDataSize = FMath::Max(OutMaxLocalBindingDataSize, GetRHIRayTracingPipelineStateMaxLocalBindingDataSize(PipelineState));
 
-	if (FallbackPipelineState != nullptr && PipelineState != FallbackPipelineState && bIsPathTracing && !View.bIsOfflineRender)
+	if (FallbackPipelineState != nullptr && PipelineState != FallbackPipelineState && bIsPathTracing && !bIsOfflineRender)
 	{
 		// When using path tracing, a change in pipeline state compared to the previous frame means some new materials got added to the RTPSO
 		// and we should restart sample accumulation.
@@ -809,12 +817,19 @@ void FDeferredShadingSceneRenderer::CreateMaterialRayTracingMaterialPipeline(
 	}
 
 	check(PipelineState);
-	
-	FViewInfo& ReferenceView = Views[0];
-	ReferenceView.RayTracingMaterialPipeline = PipelineState;
+
+	// Send RTPSO to all views since they all share the same one
+	EnumerateLinkedViews([PipelineState](FViewInfo& View)
+		{
+			if (View.bHasAnyRayTracingPass)
+			{
+				View.RayTracingMaterialPipeline = PipelineState;
+			}
+			return true;
+		});
 }
 
-void FDeferredShadingSceneRenderer::SetupMaterialRaytracingHitGroupBindings(FRDGBuilder& GraphBuilder, FViewInfo& View)
+void FDeferredShadingSceneRenderer::SetupMaterialRayTracingHitGroupBindings(FRDGBuilder& GraphBuilder, FViewInfo& View)
 {
 	FRayTracingPipelineState* PipelineState = View.RayTracingMaterialPipeline;
 

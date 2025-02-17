@@ -188,12 +188,13 @@ void FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGroupBuffer(F
 
 void FDeferredShadingSceneRenderer::CreateLumenHardwareRayTracingMaterialPipeline(
 	FRDGBuilder& GraphBuilder, 
-	FViewInfo& View, 
 	const TArrayView<FRHIRayTracingShader*>& RayGenShaderTable,
 	uint32& OutMaxLocalBindingDataSize)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::CreateLumenHardwareRayTracingMaterialPipeline);
 	SCOPE_CYCLE_COUNTER(STAT_CreateLumenRayTracingPipeline);
+
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(ShaderPlatform);
 
 	FRHICommandList& RHICmdList = GraphBuilder.RHICmdList;
 
@@ -214,19 +215,19 @@ void FDeferredShadingSceneRenderer::CreateLumenHardwareRayTracingMaterialPipelin
 
 	PermutationVector.Set<FLumenHardwareRayTracingMaterialHitGroup::FAvoidSelfIntersectionsMode>(LumenHardwareRayTracing::EAvoidSelfIntersectionsMode::Disabled);
 	PermutationVector.Set<FLumenHardwareRayTracingMaterialHitGroup::FNaniteRayTracing>(false);
-	auto HitGroupShader = View.ShaderMap->GetShader<FLumenHardwareRayTracingMaterialHitGroup>(PermutationVector);
+	auto HitGroupShader = ShaderMap->GetShader<FLumenHardwareRayTracingMaterialHitGroup>(PermutationVector);
 
 	PermutationVector.Set<FLumenHardwareRayTracingMaterialHitGroup::FAvoidSelfIntersectionsMode>(LumenHardwareRayTracing::EAvoidSelfIntersectionsMode::AHS);
 	PermutationVector.Set<FLumenHardwareRayTracingMaterialHitGroup::FNaniteRayTracing>(false);
-	auto HitGroupShaderWithAvoidSelfIntersections = View.ShaderMap->GetShader<FLumenHardwareRayTracingMaterialHitGroup>(PermutationVector);
+	auto HitGroupShaderWithAvoidSelfIntersections = ShaderMap->GetShader<FLumenHardwareRayTracingMaterialHitGroup>(PermutationVector);
 
 	PermutationVector.Set<FLumenHardwareRayTracingMaterialHitGroup::FAvoidSelfIntersectionsMode>(LumenHardwareRayTracing::EAvoidSelfIntersectionsMode::Disabled);
 	PermutationVector.Set<FLumenHardwareRayTracingMaterialHitGroup::FNaniteRayTracing>(true);
-	auto HitGroupShaderNaniteRT = View.ShaderMap->GetShader<FLumenHardwareRayTracingMaterialHitGroup>(PermutationVector);
+	auto HitGroupShaderNaniteRT = ShaderMap->GetShader<FLumenHardwareRayTracingMaterialHitGroup>(PermutationVector);
 
 	PermutationVector.Set<FLumenHardwareRayTracingMaterialHitGroup::FAvoidSelfIntersectionsMode>(LumenHardwareRayTracing::EAvoidSelfIntersectionsMode::AHS);
 	PermutationVector.Set<FLumenHardwareRayTracingMaterialHitGroup::FNaniteRayTracing>(true);
-	auto HitGroupShaderNaniteRTWithAvoidSelfIntersections = View.ShaderMap->GetShader<FLumenHardwareRayTracingMaterialHitGroup>(PermutationVector);
+	auto HitGroupShaderNaniteRTWithAvoidSelfIntersections = ShaderMap->GetShader<FLumenHardwareRayTracingMaterialHitGroup>(PermutationVector);
 
 	FRHIRayTracingShader* HitShaderTable[] = {
 		HitGroupShader.GetRayTracingShader(),
@@ -236,7 +237,7 @@ void FDeferredShadingSceneRenderer::CreateLumenHardwareRayTracingMaterialPipelin
 	};
 	Initializer.SetHitGroupTable(HitShaderTable);
 
-	auto MissShader = View.ShaderMap->GetShader<FLumenHardwareRayTracingMaterialMS>();
+	auto MissShader = ShaderMap->GetShader<FLumenHardwareRayTracingMaterialMS>();
 	FRHIRayTracingShader* MissShaderTable[] = { MissShader.GetRayTracingShader() };
 	Initializer.SetMissShaderTable(MissShaderTable);
 
@@ -244,12 +245,20 @@ void FDeferredShadingSceneRenderer::CreateLumenHardwareRayTracingMaterialPipelin
 
 	FRayTracingPipelineState* PipelineState = PipelineStateCache::GetAndOrCreateRayTracingPipelineState(RHICmdList, Initializer);
 
-	View.LumenHardwareRayTracingMaterialPipeline = PipelineState;
+	// Send RTPSO to all views since they all share the same one
+	EnumerateLinkedViews([PipelineState](FViewInfo& View)
+		{
+			if (View.bHasAnyRayTracingPass)
+			{
+				View.LumenHardwareRayTracingMaterialPipeline = PipelineState;
+			}
+			return true;
+		});
 }
 
-void FDeferredShadingSceneRenderer::SetupLumenHardwareRaytracingHitGroupBindings(FRDGBuilder& GraphBuilder, FViewInfo& View)
+void FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGroupBindings(FRDGBuilder& GraphBuilder, FViewInfo& View)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::SetupLumenHardwareRaytracingHitGroupBindings);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGroupBindings);
 
 	ERayTracingShaderBindingMode ShaderBindingMode = View.LumenHardwareRayTracingSBT->GetInitializer().ShaderBindingMode;
 
@@ -387,9 +396,9 @@ void FDeferredShadingSceneRenderer::SetupLumenHardwareRaytracingHitGroupBindings
 	}
 }
 
-void FDeferredShadingSceneRenderer::BindLumenHardwareRaytracingHitGroupBindings(FRHICommandList& RHICmdList, FViewInfo& View)
+void FDeferredShadingSceneRenderer::BindLumenHardwareRayTracingHitGroupBindings(FRHICommandList& RHICmdList, FViewInfo& View)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(BindLumenHardwareRaytracingHitGroupBindings);
+	TRACE_CPUPROFILER_EVENT_SCOPE(BindLumenHardwareRayTracingHitGroupBindings);
 	MergeAndSetRayTracingBindings(RHICmdList, Allocator, View.LumenHardwareRayTracingSBT, View.LumenHardwareRayTracingMaterialPipeline, View.LumenRayTracingMaterialBindings, ERayTracingBindingType::HitGroup);
 
 	// Move the ray tracing binding container ownership to the command list, so that memory will be
