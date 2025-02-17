@@ -810,7 +810,7 @@ struct FGenericPlatformMath
 	/** @return Rounds the given number up to the next highest power of two. */
 	[[nodiscard]] static constexpr FORCEINLINE uint32 RoundUpToPowerOfTwo(uint32 Arg)
 	{
-		return 1 << CeilLogTwo(Arg);
+		return 1u << CeilLogTwo(Arg);
 	}
 
 	[[nodiscard]] static constexpr FORCEINLINE uint64 RoundUpToPowerOfTwo64(uint64 V)

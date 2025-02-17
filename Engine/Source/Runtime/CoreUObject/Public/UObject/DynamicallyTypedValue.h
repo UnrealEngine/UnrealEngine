@@ -49,7 +49,7 @@ namespace UE
 
 		SIZE_T GetNumBytes() const { return NumBytes; }
 		uint8 GetMinAlignmentLogTwo() const { return MinAlignmentLogTwo; }
-		uint32 GetMinAlignment() const { return 1 << MinAlignmentLogTwo; }
+		uint32 GetMinAlignment() const { return 1u << MinAlignmentLogTwo; }
 		EContainsReferences GetContainsReferences() const { return ContainsReferences; }
 
 	private:

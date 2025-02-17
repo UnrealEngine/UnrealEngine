@@ -57,7 +57,7 @@ struct FMicrosoftPlatformMathBase : public TUnrealPlatformMathSSE4Base<FGenericP
 
 	static FORCEINLINE uint32 RoundUpToPowerOfTwo(uint32 Arg)
 	{
-		return 1 << CeilLogTwo(Arg);
+		return 1u << CeilLogTwo(Arg);
 	}
 
 	static FORCEINLINE uint64 RoundUpToPowerOfTwo64(uint64 Arg)
