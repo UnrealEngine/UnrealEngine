@@ -1539,11 +1539,11 @@ void UpdateHistoryScreenProbeGather(
 	FIntPoint HistoryEffectiveResolution(0, 0);
 	FVector4f DiffuseIndirectHistoryScreenPositionScaleBias(0.0f, 0.0f, 0.0f, 0.0f);
 	FIntRect DiffuseIndirectHistoryViewRect(0, 0, 0, 0);
+	FRDGTextureRef OldDepthHistory = nullptr;
 	FRDGTextureRef OldNormalHistory = nullptr;
 	FRDGTextureRef OldDiffuseIndirectHistory = nullptr;
 	FRDGTextureRef OldBackfaceDiffuseIndirectHistory = nullptr;
 	FRDGTextureRef OldRoughSpecularIndirectHistory = nullptr;
-	FRDGTextureRef OldDepthHistory = nullptr;
 	FRDGTextureRef OldHistoryNumFramesAccumulated = nullptr;
 	FRDGTextureRef OldFastUpdateModeHistory = nullptr;
 	FRDGTextureRef OldShortRangeAOHistory = nullptr;
@@ -1568,10 +1568,11 @@ void UpdateHistoryScreenProbeGather(
 		{
 			OldDiffuseIndirectHistory = GraphBuilder.RegisterExternalTexture(ScreenProbeGatherState.DiffuseIndirectHistoryRT);
 			OldBackfaceDiffuseIndirectHistory = bSupportBackfaceDiffuse ? GraphBuilder.RegisterExternalTexture(ScreenProbeGatherState.BackfaceDiffuseIndirectHistoryRT) : nullptr;
+
+			OldDepthHistory = View.ViewState->StochasticLighting.SceneDepthHistory ? GraphBuilder.RegisterExternalTexture(View.ViewState->StochasticLighting.SceneDepthHistory) : nullptr;
 			OldNormalHistory = View.ViewState->StochasticLighting.SceneNormalHistory ? GraphBuilder.RegisterExternalTexture(View.ViewState->StochasticLighting.SceneNormalHistory) : nullptr;
 
 			OldRoughSpecularIndirectHistory = GraphBuilder.RegisterExternalTexture(ScreenProbeGatherState.RoughSpecularIndirectHistoryRT);
-			OldDepthHistory = View.ViewState->StochasticLighting.SceneDepthHistory ? GraphBuilder.RegisterExternalTexture(View.ViewState->StochasticLighting.SceneDepthHistory) : SceneTextures.Depth.Target;
 			OldHistoryNumFramesAccumulated = GraphBuilder.RegisterExternalTexture(ScreenProbeGatherState.NumFramesAccumulatedRT);
 			OldFastUpdateModeHistory = GraphBuilder.RegisterExternalTexture(ScreenProbeGatherState.FastUpdateModeHistoryRT);
 			OldShortRangeAOHistory = ScreenProbeGatherState.ShortRangeAOHistoryRT ? GraphBuilder.RegisterExternalTexture(ScreenProbeGatherState.ShortRangeAOHistoryRT) : nullptr;
@@ -1622,7 +1623,7 @@ void UpdateHistoryScreenProbeGather(
 	auto ScreenProbeTemporalReprojection = [&](bool bOverflow)
 	{
 		FScreenProbeTemporalReprojectionCS::FPermutationDomain PermutationVector;
-		PermutationVector.Set< FScreenProbeTemporalReprojectionCS::FValidHistory >(OldDiffuseIndirectHistory != nullptr);
+		PermutationVector.Set< FScreenProbeTemporalReprojectionCS::FValidHistory >(OldDiffuseIndirectHistory != nullptr && OldDepthHistory != nullptr);
 		PermutationVector.Set< FScreenProbeTemporalReprojectionCS::FOverflowTile>(bOverflow);
 		PermutationVector.Set< FScreenProbeTemporalReprojectionCS::FFastUpdateModeNeighborhoodClamp>(GLumenScreenProbeTemporalFastUpdateModeUseNeighborhoodClamp != 0);
 		PermutationVector.Set< FScreenProbeTemporalReprojectionCS::FHistoryRejectBasedOnNormal>(bRejectBasedOnNormal);
