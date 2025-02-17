@@ -96,3 +96,24 @@ protected:
 	virtual UClass* GetInputResourceClass() const override;
 	//~ End UMVVMK2Node_LoadSoftResource Interface.
 };
+
+UCLASS(MinimalAPI)
+class UMVVMK2Node_LoadSoftInputAction : public UMVVMK2Node_LoadSoftResource
+{
+	GENERATED_BODY()
+
+public:
+	//~ Begin UEdGraphNode Interface.
+	virtual FText GetTooltipText() const override;
+	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	//~ End UEdGraphNode Interface.
+
+protected:
+	//~ Begin UK2Node_LoadAsset Interface.
+	virtual const FName& GetInputPinName() const;
+	//~ End UK2Node_LoadAsset Interface.
+
+	//~ Begin UMVVMK2Node_LoadSoftResource Interface.
+	virtual UClass* GetInputResourceClass() const override;
+	//~ End UMVVMK2Node_LoadSoftResource Interface.
+};

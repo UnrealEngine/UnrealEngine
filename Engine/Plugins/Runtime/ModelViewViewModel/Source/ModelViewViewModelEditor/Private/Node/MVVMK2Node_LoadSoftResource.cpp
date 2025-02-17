@@ -20,6 +20,7 @@
 #include "K2Node_Self.h"
 
 #include "Engine/Texture2D.h"
+#include "InputAction.h"
 #include "Materials/MaterialInterface.h"
 
 
@@ -156,6 +157,31 @@ const FName& UMVVMK2Node_LoadSoftMaterial::GetInputPinName() const
 UClass* UMVVMK2Node_LoadSoftMaterial::GetInputResourceClass() const
 {
 	return UMaterialInterface::StaticClass();
+}
+
+
+//////////////////////////////////////////////////////////////////////////
+
+
+FText UMVVMK2Node_LoadSoftInputAction::GetTooltipText() const
+{
+	return FText(LOCTEXT("UMVVMK2Node_LoadSoftInputActionGetTooltipText", "Asynchronously loads a Soft Input Action Reference and returns that Input Action on successful load"));
+}
+
+FText UMVVMK2Node_LoadSoftInputAction::GetNodeTitle(ENodeTitleType::Type TitleType) const
+{
+	return FText(LOCTEXT("UMVVMK2Node_LoadSoftInputActionGetNodeTitle", "Load From Soft Input Action"));
+}
+
+const FName& UMVVMK2Node_LoadSoftInputAction::GetInputPinName() const
+{
+	static const FName InputPinName("InputAction");
+	return InputPinName;
+}
+
+UClass* UMVVMK2Node_LoadSoftInputAction::GetInputResourceClass() const
+{
+	return UInputAction::StaticClass();
 }
 
 #undef LOCTEXT_NAMESPACE
