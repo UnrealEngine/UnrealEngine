@@ -3919,7 +3919,7 @@ bool FName::IsValidXName(const FStringView& InName, const FString& InInvalidChar
 			if (bHasMatchedInvalidWhitespaceChars)
 			{
 				Args.Add(TEXT("InvalidWhitespaceChars"), InvalidWhiteSpaceCharsFText);
-				*OutReason =  FText::Format(NSLOCTEXT("Core", "NameContainsInvalidWhitespaceCharacters", "Name may not contain whitespace characters ({InvalidWhitespaceChars})"), Args);	
+				*OutReason =  FText::Format(NSLOCTEXT("Core", "NameContainsInvalidWhitespaceCharacters", "{ErrorCtx} may not contain whitespace characters ({InvalidWhitespaceChars})"), Args);	
 			}
 			if (bHasMatchedInvalidChars)
 			{
