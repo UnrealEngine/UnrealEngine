@@ -24,7 +24,7 @@ UToolMenu::UToolMenu() :
 	, bRegistered(false)
 	, bIsRegistering(false)
 	, bExtendersEnabled(true)
-	, MaxHeight(1000.f)
+	, MaxHeight(1000)
 {
 }
 

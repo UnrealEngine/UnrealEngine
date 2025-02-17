@@ -24,7 +24,7 @@ class SSidebarDrawer : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SSidebarDrawer)
-		: _ShadowOffset(FVector2D(8.f, 8.f))
+		: _ShadowOffset(FVector2f(8.f, 8.f))
 		, _ExpanderHandleSize(5.f)
 	{
 		_Clipping = EWidgetClipping::ClipToBounds;
@@ -36,7 +36,7 @@ public:
 		/** The size that the drawer should be, clamped to the above min/max values. This unit is in window space */
 		SLATE_ARGUMENT(float, TargetDrawerSize)
 		/** The side of the drop shadow surrounding the drawer */
-		SLATE_ARGUMENT(FVector2D, ShadowOffset)
+		SLATE_ARGUMENT(FDeprecateSlateVector2D, ShadowOffset)
 		/** The size of the handle used to resize the drawer */
 		SLATE_ARGUMENT(float, ExpanderHandleSize)
 		/** Called when the drawer size is changed by the user */
@@ -113,7 +113,7 @@ protected:
 	float MinDrawerSize = 0.f;
 	float MaxDrawerSize = 0.f;
 	float TargetDrawerSize = 0.f;
-	FVector2D ShadowOffset = FVector2D::ZeroVector;
+	FVector2f ShadowOffset = FVector2f::ZeroVector;
 	float ExpanderHandleSize = 5.f;
 
 	FOnSidebarDrawerTargetSizeChanged OnDrawerSizeChanged;

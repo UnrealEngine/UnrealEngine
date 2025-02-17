@@ -21,7 +21,7 @@ public:
 		, _DecoratorStyleSet(nullptr)
 		, _Icon(nullptr)
 		, _UseScrollBox(true)
-		, _ScrollBoxMaxHeight(300)
+		, _ScrollBoxMaxHeight(300.f)
 		, _WrapMessageAt(512.f)
 	{}
 
@@ -63,7 +63,7 @@ public:
 		SLATE_ARGUMENT(bool, UseScrollBox)
 
 		/** Max height for the scroll box (default: 300) */
-		SLATE_ARGUMENT(int32, ScrollBoxMaxHeight)
+		SLATE_ARGUMENT(float, ScrollBoxMaxHeight)
 
 		/** When to wrap the message text (default: 512) */
 		SLATE_ATTRIBUTE(float, WrapMessageAt)

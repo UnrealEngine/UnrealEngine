@@ -20,15 +20,15 @@ public:
 
 	SLATE_BEGIN_ARGS(SSimpleTimeSlider)
 		: _MirrorLabels( false )
-		, _ScrubPosition(0)
-		, _ViewRange(TRange<double>(0,10))
-		, _ClampRange(TRange<double>(0,10))
+		, _ScrubPosition(0.0)
+		, _ViewRange(TRange<double>(0.0,10.0))
+		, _ClampRange(TRange<double>(0.0,10.0))
 		, _AllowZoom (true)
 		, _AllowPan (true)
-		, _CursorSize(0)
+		, _CursorSize(0.f)
 		, _ClampRangeHighlightColor(FLinearColor(0.05f,0.05f,0.05f,1.0f))
-		, _ClampRangeHighlightSize(1.0)
-		, _DesiredSize(100,22)
+		, _ClampRangeHighlightSize(1.0f)
+		, _DesiredSize(FVector2f(100.f,22.f))
 	{}
 		/* If we should mirror the labels on the timeline */
 		SLATE_ATTRIBUTE( bool, MirrorLabels )
@@ -58,7 +58,7 @@ public:
 		SLATE_ATTRIBUTE(float, ClampRangeHighlightSize);
 
 		/* Widget desired size */
-		SLATE_ARGUMENT(FVector2d, DesiredSize);
+		SLATE_ARGUMENT(FVector2f, DesiredSize);
     
 	
 		/** Called when the scrub position changes */
@@ -91,32 +91,32 @@ public:
 	/** Utility struct for converting between scrub range space and local/absolute screen space */
 	struct FScrubRangeToScreen
 	{
-		FVector2D WidgetSize;
+		FVector2f WidgetSize;
 	
 		TRange<double> ViewInput;
 		double ViewInputRange;
 		float PixelsPerInput;
 	
-		FScrubRangeToScreen(TRange<double> InViewInput, const FVector2D& InWidgetSize )
+		FScrubRangeToScreen(TRange<double> InViewInput, const UE::Slate::FDeprecateVector2DParameter& InWidgetSize )
 		{
 			WidgetSize = InWidgetSize;
 	
 			ViewInput = InViewInput;
 			ViewInputRange = ViewInput.Size<double>();
-			PixelsPerInput = static_cast<float>(ViewInputRange > 0 ? (WidgetSize.X / ViewInputRange) : 0);
+			PixelsPerInput = ViewInputRange > 0.0 ? static_cast<float>(static_cast<double>(WidgetSize.X) / ViewInputRange) : 0.f;
 		}
 	
 		/** Local Widget Space -> Curve Input domain. */
-		float LocalXToInput(const float ScreenX) const
+		double LocalXToInput(const float ScreenX) const
 		{
 			const float LocalX = ScreenX;
-			return (LocalX/PixelsPerInput) + static_cast<float>(ViewInput.GetLowerBoundValue());
+			return static_cast<double>(LocalX/PixelsPerInput) + ViewInput.GetLowerBoundValue();
 		}
 	
 		/** Curve Input domain -> local Widget Space */
-		float InputToLocalX(const float Input) const
+		float InputToLocalX(const double Input) const
 		{
-			return (Input - static_cast<float>(ViewInput.GetLowerBoundValue())) * PixelsPerInput;
+			return static_cast<float>(Input - ViewInput.GetLowerBoundValue()) * PixelsPerInput;
 		}
 	};
 
@@ -163,7 +163,7 @@ protected:
 	 */
 	void DrawTicks( FSlateWindowElementList& OutDrawElements, const FScrubRangeToScreen& RangeToScreen, FDrawTickArgs& InArgs ) const;
 
-	float GetTimeAtCursorPosition(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) const;
+	double GetTimeAtCursorPosition(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) const;
 	
 	/**
 	 * Call this method when the user's interaction has changed the scrub position
@@ -171,7 +171,7 @@ protected:
 	 * @param NewValue				Value resulting from the user's interaction
 	 * @param bIsScrubbing			True if done via scrubbing, false if just releasing scrubbing
 	 */
-	void CommitScrubPosition( float NewValue, bool bIsScrubbing );
+	void CommitScrubPosition( double NewValue, bool bIsScrubbing );
 
 	TAttribute<double> ScrubPosition;
 	TAttribute<TRange<double>> ViewRange;
@@ -201,8 +201,8 @@ protected:
 	bool bPanning;
 	/***/
 	TSharedPtr<SScrollBar> Scrollbar;
-	FVector2D SoftwareCursorPosition;
-	FVector2D DesiredSize;
+	FVector2f SoftwareCursorPosition;
+	FVector2f DesiredSize;
 
 	
 };

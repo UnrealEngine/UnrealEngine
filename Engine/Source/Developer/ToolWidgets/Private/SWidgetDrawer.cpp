@@ -33,7 +33,7 @@ class SDrawerOverlay : public SCompoundWidget
 	SLATE_BEGIN_ARGS(SDrawerOverlay)
 	{
 		_Clipping = EWidgetClipping::ClipToBounds;
-		_ShadowOffset = FVector2D(10.0f, 20.0f);
+		_ShadowOffset = FVector2f(10.0f, 20.0f);
 	}
 		SLATE_DEFAULT_SLOT(FArguments, Content)
 		SLATE_ARGUMENT(float, MinDrawerHeight)
@@ -41,7 +41,7 @@ class SDrawerOverlay : public SCompoundWidget
 		SLATE_ARGUMENT(float, TargetDrawerHeight)
 		SLATE_EVENT(FOnStatusBarDrawerTargetHeightChanged, OnTargetHeightChanged)
 		SLATE_EVENT(FSimpleDelegate, OnDismissComplete)
-		SLATE_ARGUMENT(FVector2D, ShadowOffset)
+		SLATE_ARGUMENT(FDeprecateSlateVector2D, ShadowOffset)
 	SLATE_END_ARGS()
 
 	~SDrawerOverlay()
@@ -97,7 +97,7 @@ class SDrawerOverlay : public SCompoundWidget
 
 	virtual FVector2D ComputeDesiredSize(float) const
 	{
-		return FVector2D(1.0f, TargetHeight + ShadowOffset.Y);
+		return UE::Slate::FDeprecateVector2DResult(1.0f, TargetHeight + ShadowOffset.Y);
 	}
 
 	virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override
@@ -109,7 +109,7 @@ class SDrawerOverlay : public SCompoundWidget
 				AllottedGeometry.MakeChild(
 					ChildSlot.GetWidget(),
 					ShadowOffset,
-					FVector2D(AllottedGeometry.GetLocalSize().X - (ShadowOffset.X * 2), TargetHeight)
+					FVector2f(AllottedGeometry.GetLocalSize().X - (ShadowOffset.X * 2), TargetHeight)
 				)
 			);
 		}
@@ -159,8 +159,8 @@ class SDrawerOverlay : public SCompoundWidget
 
 		if (bIsResizing && this->HasMouseCapture() && !MouseEvent.GetCursorDelta().IsZero())
 		{
-			const FVector2D LocalMousePos = InitialResizeGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-			const float DeltaHeight = (InitialResizeGeometry.GetLocalPositionAtCoordinates(FVector2D::ZeroVector) - LocalMousePos).Y;
+			const FVector2f LocalMousePos = InitialResizeGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+			const float DeltaHeight = (InitialResizeGeometry.GetLocalPositionAtCoordinates(FVector2f::ZeroVector) - LocalMousePos).Y;
 
 			TargetHeight = FMath::Clamp(InitialHeightAtResize + DeltaHeight, MinHeight, MaxHeight);
 			SetHeight(InitialHeightAtResize + DeltaHeight);
@@ -275,14 +275,14 @@ class SDrawerOverlay : public SCompoundWidget
 private:
 	FGeometry GetRenderTransformedGeometry(const FGeometry& AllottedGeometry) const
 	{
-		return AllottedGeometry.MakeChild(FSlateRenderTransform(FVector2D(0.0f, TargetHeight - CurrentHeight)));
+		return AllottedGeometry.MakeChild(FSlateRenderTransform(FVector2f(0.0f, TargetHeight - CurrentHeight)));
 	}
 
 	FGeometry GetResizeHandleGeometry(const FGeometry& AllottedGeometry) const
 	{
 		return GetRenderTransformedGeometry(AllottedGeometry).MakeChild(
-			FVector2D(AllottedGeometry.GetLocalSize().X-ShadowOffset.X*2, ExpanderSize),
-			FSlateLayoutTransform(ShadowOffset - FVector2D(0.0f, ExpanderSize))
+			FVector2f(AllottedGeometry.GetLocalSize().X-ShadowOffset.X*2.f, ExpanderSize),
+			FSlateLayoutTransform(ShadowOffset - FVector2f(0.0f, ExpanderSize))
 		);
 	}
 
@@ -321,7 +321,7 @@ private:
 	const FSlateBrush* ShadowBrush;
 	const FSlateBrush* BorderBrush;
 	const FSplitterStyle* SplitterStyle;
-	FVector2D ShadowOffset;
+	FVector2f ShadowOffset;
 	FThrottleRequest AnimationThrottle;
 	FThrottleRequest ResizeThrottleHandle;
 	float ExpanderSize;

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Sidebar/SSidebarContainer.h"
 #include "Framework/Application/SlateApplication.h"
@@ -308,7 +308,7 @@ float SSidebarContainer::GetCurrentDrawerSize() const
 	return SidebarSizePercent;
 }
 
-FVector2D SSidebarContainer::GetOverlaySize() const
+UE::Slate::FDeprecateVector2DResult SSidebarContainer::GetOverlaySize() const
 {
 	return DrawersOverlay->GetTickSpaceGeometry().GetLocalSize();
 }

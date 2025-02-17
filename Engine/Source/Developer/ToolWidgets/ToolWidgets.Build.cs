@@ -6,6 +6,9 @@ public class ToolWidgets : ModuleRules
 {
 	public ToolWidgets(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// Enable truncation warnings in this module
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
+
 		/** NOTE: THIS MODULE SHOULD NOT EVER DEPEND ON UNREALED. 
 		 * If you are adding a reusable widget that depends on UnrealEd, add it to EditorWidgets instead
 		 */

@@ -85,7 +85,7 @@ TSharedRef<SWidget> SCustomDialog::CreateContentBox(const FArguments& InArgs)
 		.HAlign(InArgs._HAlignIcon)
 		[
 			SNew(SBox)
-			.Padding(0, 0, 8, 0)
+			.Padding(0.f, 0.f, 8.f, 0.f)
 			.Visibility_Lambda([IconAttr = InArgs._Icon]() { return IconAttr.Get(nullptr) ? EVisibility::Visible : EVisibility::Collapsed; })
 			[
 				SNew(SImage)

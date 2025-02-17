@@ -24,7 +24,7 @@ int32 SSegmentedTimelineView::OnPaint(const FPaintArgs& Args, const FGeometry& A
 
 FVector2D SSegmentedTimelineView::ComputeDesiredSize(float) const
 {
-	return DesiredSize.Get();
+	return UE::Slate::FDeprecateVector2DResult(DesiredSize.Get());
 }
 
 int32 SSegmentedTimelineView::PaintBlock(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
@@ -34,7 +34,7 @@ int32 SSegmentedTimelineView::PaintBlock(const FGeometry& AllottedGeometry, cons
 	FLinearColor Color = FillColor.Get();
 
 	SSimpleTimeSlider::FScrubRangeToScreen RangeToScreen(DebugTimeRange, AllottedGeometry.GetLocalSize());
-	FVector2D Size = AllottedGeometry.GetLocalSize();
+	FVector2f Size = AllottedGeometry.GetLocalSize();
 
 	if (TSharedPtr<FSegmentData> SegmentDataPtr = SegmentData.Get())
 	{
@@ -45,7 +45,7 @@ int32 SSegmentedTimelineView::PaintBlock(const FGeometry& AllottedGeometry, cons
 		{
 			double LowerBound = SegmentRange.HasLowerBound() ? SegmentRange.GetLowerBoundValue() : 0;
 			double UpperBound = SegmentRange.HasUpperBound() ? SegmentRange.GetUpperBoundValue() : Size.X;
-			float BoxMin = FMath::Max(0, RangeToScreen.InputToLocalX(LowerBound));
+			float BoxMin = FMath::Max(0.f, RangeToScreen.InputToLocalX(LowerBound));
 			float BoxMax = FMath::Min(Size.X, RangeToScreen.InputToLocalX(UpperBound));
 
 			FPaintGeometry BoxGeometry = AllottedGeometry.ToPaintGeometry(FVector2f(BoxMax - BoxMin, Size.Y - 2), FSlateLayoutTransform(FVector2f(BoxMin, 1.f)));

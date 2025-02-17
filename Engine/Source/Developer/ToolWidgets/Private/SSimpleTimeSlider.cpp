@@ -45,7 +45,7 @@ int32 SSimpleTimeSlider::OnPaint( const FPaintArgs& Args, const FGeometry& Allot
 
 FVector2D SSimpleTimeSlider::ComputeDesiredSize( float ) const
 {
-	return DesiredSize;
+	return UE::Slate::FDeprecateVector2DResult(DesiredSize);
 }
 
 namespace ScrubConstants
@@ -85,7 +85,7 @@ static float GetNextSpacing( uint32 CurrentStep )
 * @param MinTickSpacing	The minimum tick spacing in time units allowed
 * @return the optimal spacing in time units
 */
-static double DetermineOptimalSpacing(float InPixelsPerInput, uint32 InMinTick, double InMinTickSpacing)
+static float DetermineOptimalSpacing(float InPixelsPerInput, uint32 InMinTick, float InMinTickSpacing)
 {
 	if (InPixelsPerInput <= 0.0f)
 		return InMinTickSpacing;
@@ -93,8 +93,8 @@ static double DetermineOptimalSpacing(float InPixelsPerInput, uint32 InMinTick, 
 	uint32 CurStep = 0;
 
 	// Start with the smallest spacing
-	double Spacing = InMinTickSpacing;
-	double MinTick = InMinTick;
+	float Spacing = InMinTickSpacing;
+	float MinTick = static_cast<float>(InMinTick);
 
 	while( Spacing * InPixelsPerInput < MinTick )
 	{
@@ -116,15 +116,15 @@ void SSimpleTimeSlider::DrawTicks( FSlateWindowElementList& OutDrawElements, con
 	// For slightly larger halfway tick mark
 	const int32 HalfDivider = Divider / 2;
 	// Find out where to start from
-	int32 OffsetNum = FMath::FloorToInt(RangeToScreen.ViewInput.GetLowerBoundValue() / Spacing);
+	int32 OffsetNum = FMath::FloorToInt32(RangeToScreen.ViewInput.GetLowerBoundValue() / Spacing);
 	
 	FSlateFontInfo SmallLayoutFont = FCoreStyle::GetDefaultFontStyle("Regular", 8);
 
-	TArray<FVector2D> LinePoints;
+	TArray<FVector2f> LinePoints;
 	LinePoints.AddUninitialized(2);
 
 	double Seconds = 0;
-	while( (Seconds = OffsetNum*Spacing) < RangeToScreen.ViewInput.GetUpperBoundValue() )
+	while( (Seconds = static_cast<float>(OffsetNum)*Spacing) < RangeToScreen.ViewInput.GetUpperBoundValue() )
 	{
 		// X position local to start of the widget area
 		float XPos = RangeToScreen.InputToLocalX( Seconds );
@@ -135,8 +135,8 @@ void SSimpleTimeSlider::DrawTicks( FSlateWindowElementList& OutDrawElements, con
 			FVector2f Offset( XPos, InArgs.TickOffset );
 			FVector2f TickSize( 1.0f, InArgs.MajorTickHeight );
 
-			LinePoints[0] = FVector2D(1.0f,1.0f);
-			LinePoints[1] = FVector2D(TickSize);
+			LinePoints[0] = FVector2f(1.0f,1.0f);
+			LinePoints[1] = FVector2f(TickSize);
 
 			// lines should not need anti-aliasing
 			const bool bAntiAliasLines = false;
@@ -180,8 +180,8 @@ void SSimpleTimeSlider::DrawTicks( FSlateWindowElementList& OutDrawElements, con
 			FVector2f Offset(XPos, InArgs.bMirrorLabels ? 0.0f : FMath::Abs( InArgs.AllottedGeometry.GetLocalSize().Y - MinorTickHeight ) );
 			FVector2f TickSize(1.f, MinorTickHeight);
 
-			LinePoints[0] = FVector2D(1.0f,1.0f);
-			LinePoints[1] = FVector2D(TickSize);
+			LinePoints[0] = FVector2f(1.0f,1.0f);
+			LinePoints[1] = FVector2f(TickSize);
 
 			const bool bAntiAlias = false;
 			// Draw each sub mark
@@ -206,12 +206,12 @@ int32 SSimpleTimeSlider::OnPaintTimeSlider( bool bMirrorLabels, const FGeometry&
 	const ESlateDrawEffect DrawEffects = bEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
 
 	TRange<double> LocalViewRange = ViewRange.Get();
-	const float LocalViewRangeMin = LocalViewRange.GetLowerBoundValue();
-	const float LocalViewRangeMax = LocalViewRange.GetUpperBoundValue();
-	const float LocalSequenceLength = LocalViewRangeMax-LocalViewRangeMin;
+	const double LocalViewRangeMin = LocalViewRange.GetLowerBoundValue();
+	const double LocalViewRangeMax = LocalViewRange.GetUpperBoundValue();
+	const double LocalSequenceLength = LocalViewRangeMax-LocalViewRangeMin;
 	
-	FVector2D Scale = FVector2D(1.0f,1.0f);
-	if ( LocalSequenceLength > 0)
+	FVector2f Scale = FVector2f(1.0f,1.0f);
+	if ( LocalSequenceLength > 0.0)
 	{
 		FScrubRangeToScreen RangeToScreen( LocalViewRange, AllottedGeometry.GetLocalSize() );
 		
@@ -317,7 +317,7 @@ FReply SSimpleTimeSlider::OnPreviewMouseButtonDown(const FGeometry& MyGeometry, 
 	if ( bHandleLeftMouseButton )
 	{
 		// Always capture mouse if we left or right click on the widget
-		const float NewValue = GetTimeAtCursorPosition(MyGeometry, MouseEvent);
+		const double NewValue = GetTimeAtCursorPosition(MyGeometry, MouseEvent);
 		CommitScrubPosition(NewValue, /*bIsScrubbing=*/false);
 		return FReply::Handled().CaptureMouse(AsShared()).PreventThrottling();
 	}
@@ -349,7 +349,7 @@ FReply SSimpleTimeSlider::OnMouseButtonUp(const FGeometry& MyGeometry, const FPo
 	{
 		if( !bDraggingScrubber )
 		{
-			const float NewValue = GetTimeAtCursorPosition(MyGeometry, MouseEvent);
+			const double NewValue = GetTimeAtCursorPosition(MyGeometry, MouseEvent);
 			CommitScrubPosition( NewValue, /*bIsScrubbing=*/false );
 		}
 
@@ -361,14 +361,14 @@ FReply SSimpleTimeSlider::OnMouseButtonUp(const FGeometry& MyGeometry, const FPo
 	return FReply::Unhandled();
 }
 
-float SSimpleTimeSlider::GetTimeAtCursorPosition(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) const
+double SSimpleTimeSlider::GetTimeAtCursorPosition(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) const
 {
 	FScrubRangeToScreen RangeToScreen(ViewRange.Get(), MyGeometry.GetLocalSize());
-	FVector2D CursorPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetLastScreenSpacePosition());
-	float NewValue = RangeToScreen.LocalXToInput(CursorPos.X);
+	FVector2f CursorPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetLastScreenSpacePosition());
+	double NewValue = RangeToScreen.LocalXToInput(CursorPos.X);
 
-	float LocalClampMin = ClampRange.Get().GetLowerBoundValue();
-	float LocalClampMax = ClampRange.Get().GetUpperBoundValue();
+	double LocalClampMin = ClampRange.Get().GetLowerBoundValue();
+	double LocalClampMax = ClampRange.Get().GetUpperBoundValue();
 
 	if (NewValue < LocalClampMin)
 	{
@@ -405,14 +405,14 @@ FReply SSimpleTimeSlider::OnMouseMove( const FGeometry& MyGeometry, const FPoint
 
 				TRange<double> LocalViewRange = ViewRange.Get();
 				double LocalViewRangeMin = LocalViewRange.GetLowerBoundValue();
-				float LocalViewRangeMax = LocalViewRange.GetUpperBoundValue();
+				double LocalViewRangeMax = LocalViewRange.GetUpperBoundValue();
 
 				FScrubRangeToScreen ScaleInfo( LocalViewRange, MyGeometry.GetLocalSize() );
-				FVector2D ScreenDelta = MouseEvent.GetCursorDelta();
-				FVector2D InputDelta;
+				FVector2f ScreenDelta = MouseEvent.GetCursorDelta();
+				FVector2f InputDelta;
 				InputDelta.X = ScreenDelta.X/ScaleInfo.PixelsPerInput;
 
-				const TRange<double> NewViewRange = TRange<double>(LocalViewRangeMin - InputDelta.X, LocalViewRangeMax - InputDelta.X);
+				const TRange<double> NewViewRange = TRange<double>(LocalViewRangeMin - static_cast<double>(InputDelta.X), LocalViewRangeMax - static_cast<double>(InputDelta.X));
 				TRange<double> LocalClampRange = ClampRange.Get();
 
 				OnViewRangeChanged.ExecuteIfBound(NewViewRange);
@@ -436,7 +436,7 @@ FReply SSimpleTimeSlider::OnMouseMove( const FGeometry& MyGeometry, const FPoint
 			}
 			else
 			{
-				const float NewValue = GetTimeAtCursorPosition(MyGeometry, MouseEvent);
+				const double NewValue = GetTimeAtCursorPosition(MyGeometry, MouseEvent);
 				CommitScrubPosition(NewValue, /*bIsScrubbing=*/true);
 			}
 		}
@@ -446,7 +446,7 @@ FReply SSimpleTimeSlider::OnMouseMove( const FGeometry& MyGeometry, const FPoint
 	return FReply::Unhandled();
 }
 
-void SSimpleTimeSlider::CommitScrubPosition( float NewValue, bool bIsScrubbing )
+void SSimpleTimeSlider::CommitScrubPosition( double NewValue, bool bIsScrubbing )
 {
 	// Manage the scrub position ourselves if its not bound to a delegate
 	if ( !ScrubPosition.IsBound() )

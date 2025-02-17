@@ -139,26 +139,26 @@ void SSidebarDrawer::OnArrangeChildren(const FGeometry& InAllottedGeometry, FArr
 		return;
 	}
 
-	FVector2D ChildOffset;
-	FVector2D LocalSize;
+	FVector2f ChildOffset;
+	FVector2f LocalSize;
 
 	switch (TabLocation)
 	{
 	case ESidebarTabLocation::Left:
-		ChildOffset = FVector2D(0.f, ShadowOffset.Y);
-		LocalSize = FVector2D(TargetDrawerSize, InAllottedGeometry.GetLocalSize().Y - (ShadowOffset.Y * 2));
+		ChildOffset = FVector2f(0.f, ShadowOffset.Y);
+		LocalSize = FVector2f(TargetDrawerSize, InAllottedGeometry.GetLocalSize().Y - (ShadowOffset.Y * 2));
 		break;
 	case ESidebarTabLocation::Right:
 		ChildOffset = ShadowOffset;
-		LocalSize = FVector2D(TargetDrawerSize, InAllottedGeometry.GetLocalSize().Y - (ShadowOffset.Y * 2));
+		LocalSize = FVector2f(TargetDrawerSize, InAllottedGeometry.GetLocalSize().Y - (ShadowOffset.Y * 2));
 		break;
 	case ESidebarTabLocation::Top:
-		ChildOffset = FVector2D(ShadowOffset.X, 0.f);
-		LocalSize = FVector2D(InAllottedGeometry.GetLocalSize().X - (ShadowOffset.X * 2), TargetDrawerSize);
+		ChildOffset = FVector2f(ShadowOffset.X, 0.f);
+		LocalSize = FVector2f(InAllottedGeometry.GetLocalSize().X - (ShadowOffset.X * 2), TargetDrawerSize);
 		break;
 	case ESidebarTabLocation::Bottom:
 		ChildOffset = ShadowOffset;
-		LocalSize = FVector2D(InAllottedGeometry.GetLocalSize().X - (ShadowOffset.X * 2), TargetDrawerSize);
+		LocalSize = FVector2f(InAllottedGeometry.GetLocalSize().X - (ShadowOffset.X * 2), TargetDrawerSize);
 		break;
 	}
 
@@ -210,8 +210,8 @@ FReply SSidebarDrawer::OnMouseMove(const FGeometry& InAllottedGeometry, const FP
 
 	if (bIsResizing && this->HasMouseCapture() && !InMouseEvent.GetCursorDelta().IsZero())
 	{
-		const FVector2D MousePosition = InMouseEvent.GetScreenSpacePosition();
-		const FVector2D LocalMousePosition = InitialResizeGeometry.AbsoluteToLocal(MousePosition);
+		const FVector2f MousePosition = InMouseEvent.GetScreenSpacePosition();
+		const FVector2f LocalMousePosition = InitialResizeGeometry.AbsoluteToLocal(MousePosition);
 
 		float DeltaSize = 0.f;
 
@@ -291,25 +291,25 @@ int32 SSidebarDrawer::OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllot
 
 	const FGeometry RenderTransformedChildGeometry = GetRenderTransformedGeometry(InAllottedGeometry);
 	const FGeometry ResizeHandleGeometry = GetResizeHandleGeometry(InAllottedGeometry);
-	const FVector2D LocalSize = InAllottedGeometry.GetLocalSize();
+	const FVector2f LocalSize = InAllottedGeometry.GetLocalSize();
 
-	FVector2D ContentsLocalOrigin;
-	FVector2D ContentsLocalSize;
+	FVector2f ContentsLocalOrigin;
+	FVector2f ContentsLocalSize;
 
 	switch (TabLocation)
 	{
 	case ESidebarTabLocation::Left:
-		ContentsLocalOrigin = FVector2D(0.f, ShadowOffset.Y);
-		ContentsLocalSize = FVector2D(TargetDrawerSize, LocalSize.Y - (ShadowOffset.Y * 2));
+		ContentsLocalOrigin = FVector2f(0.f, ShadowOffset.Y);
+		ContentsLocalSize = FVector2f(TargetDrawerSize, LocalSize.Y - (ShadowOffset.Y * 2));
 		break;
 	case ESidebarTabLocation::Right:
 		ContentsLocalOrigin = ShadowOffset;
-		ContentsLocalSize = FVector2D(TargetDrawerSize, LocalSize.Y - (ShadowOffset.Y * 2));
+		ContentsLocalSize = FVector2f(TargetDrawerSize, LocalSize.Y - (ShadowOffset.Y * 2));
 		break;
 	case ESidebarTabLocation::Top:
 	case ESidebarTabLocation::Bottom:
 		ContentsLocalOrigin = ShadowOffset;
-		ContentsLocalSize = FVector2D(LocalSize.X - (ShadowOffset.X * 2), TargetDrawerSize);
+		ContentsLocalSize = FVector2f(LocalSize.X - (ShadowOffset.X * 2), TargetDrawerSize);
 		break;
 	}
 
@@ -391,12 +391,12 @@ int32 SSidebarDrawer::OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllot
 
 			// Compute the top/bottom of the tab in our local space.
 			const float BorderWidth = BorderBrush->OutlineSettings.Width;
-			const float TabTopY = RenderTransformedChildGeometry.AbsoluteToLocal(TabButtonGeometry.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector)).Y + 0.5f * BorderWidth;
-			const float TabBottomY = RenderTransformedChildGeometry.AbsoluteToLocal(TabButtonGeometry.GetAbsolutePositionAtCoordinates(FVector2D::UnitVector)).Y - 0.5f * BorderWidth;
+			const float TabTopY = RenderTransformedChildGeometry.AbsoluteToLocal(TabButtonGeometry.GetAbsolutePositionAtCoordinates(FVector2f::ZeroVector)).Y + 0.5f * BorderWidth;
+			const float TabBottomY = RenderTransformedChildGeometry.AbsoluteToLocal(TabButtonGeometry.GetAbsolutePositionAtCoordinates(FVector2f::UnitVector)).Y - 0.5f * BorderWidth;
 
 			// Create the geometry for the notched portion, where one edge extends past the clipping rect.
-			const FVector2D NotchOffsetSize(TabButtonGeometry.GetLocalSize().X, 0.f);
-			const FVector2D NotchOffsetTranslate = TabLocation == ESidebarTabLocation::Left ? -NotchOffsetSize : FVector2D::ZeroVector;
+			const FVector2f NotchOffsetSize(TabButtonGeometry.GetLocalSize().X, 0.f);
+			const FVector2f NotchOffsetTranslate = TabLocation == ESidebarTabLocation::Left ? -NotchOffsetSize : FVector2f::ZeroVector;
 			const FPaintGeometry NotchOffsetPaintGeom = RenderTransformedChildGeometry.ToPaintGeometry(ContentsLocalSize + NotchOffsetSize
 				, FSlateLayoutTransform(ContentsLocalOrigin + NotchOffsetTranslate));
 
@@ -456,13 +456,13 @@ FGeometry SSidebarDrawer::GetRenderTransformedGeometry(const FGeometry& InAllott
 	switch (TabLocation)
 	{
 	case ESidebarTabLocation::Left:
-		return InAllottedGeometry.MakeChild(FSlateRenderTransform(FVector2D(CurrentSize - TargetDrawerSize, 0.f)));
+		return InAllottedGeometry.MakeChild(FSlateRenderTransform(FVector2f(CurrentSize - TargetDrawerSize, 0.f)));
 	case ESidebarTabLocation::Right:
-		return InAllottedGeometry.MakeChild(FSlateRenderTransform(FVector2D(TargetDrawerSize - CurrentSize, 0.f)));
+		return InAllottedGeometry.MakeChild(FSlateRenderTransform(FVector2f(TargetDrawerSize - CurrentSize, 0.f)));
 	case ESidebarTabLocation::Top:
-		return InAllottedGeometry.MakeChild(FSlateRenderTransform(FVector2D(0.f, CurrentSize - TargetDrawerSize)));
+		return InAllottedGeometry.MakeChild(FSlateRenderTransform(FVector2f(0.f, CurrentSize - TargetDrawerSize)));
 	case ESidebarTabLocation::Bottom:
-		return InAllottedGeometry.MakeChild(FSlateRenderTransform(FVector2D(0.f, TargetDrawerSize - CurrentSize)));
+		return InAllottedGeometry.MakeChild(FSlateRenderTransform(FVector2f(0.f, TargetDrawerSize - CurrentSize)));
 	}
 	return FGeometry();
 }
@@ -471,26 +471,26 @@ FGeometry SSidebarDrawer::GetResizeHandleGeometry(const FGeometry& InAllottedGeo
 {
 	const FGeometry RenderTransformedGeometry = GetRenderTransformedGeometry(InAllottedGeometry);
 
-	FVector2D LocalSize;
-	FVector2D Translation;
+	FVector2f LocalSize;
+	FVector2f Translation;
 
 	switch (TabLocation)
 	{
 	case ESidebarTabLocation::Left:
-		LocalSize = FVector2D(ExpanderHandleSize, InAllottedGeometry.GetLocalSize().Y - (ShadowOffset.Y * 2));
-		Translation = FVector2D(RenderTransformedGeometry.GetLocalSize().X - ShadowOffset.X, ShadowOffset.Y);
+		LocalSize = FVector2f(ExpanderHandleSize, InAllottedGeometry.GetLocalSize().Y - (ShadowOffset.Y * 2));
+		Translation = FVector2f(RenderTransformedGeometry.GetLocalSize().X - ShadowOffset.X, ShadowOffset.Y);
 		break;
 	case ESidebarTabLocation::Right:
-		LocalSize = FVector2D(ExpanderHandleSize, InAllottedGeometry.GetLocalSize().Y - (ShadowOffset.Y * 2));
-		Translation = ShadowOffset - FVector2D(ExpanderHandleSize, 0.f);
+		LocalSize = FVector2f(ExpanderHandleSize, InAllottedGeometry.GetLocalSize().Y - (ShadowOffset.Y * 2));
+		Translation = ShadowOffset - FVector2f(ExpanderHandleSize, 0.f);
 		break;
 	case ESidebarTabLocation::Top:
-		LocalSize = FVector2D(InAllottedGeometry.GetLocalSize().X - (ShadowOffset.X * 2), ExpanderHandleSize);
-		Translation = FVector2D(ShadowOffset.X, RenderTransformedGeometry.GetLocalSize().Y - ShadowOffset.Y);
+		LocalSize = FVector2f(InAllottedGeometry.GetLocalSize().X - (ShadowOffset.X * 2), ExpanderHandleSize);
+		Translation = FVector2f(ShadowOffset.X, RenderTransformedGeometry.GetLocalSize().Y - ShadowOffset.Y);
 		break;
 	case ESidebarTabLocation::Bottom:
-		LocalSize = FVector2D(InAllottedGeometry.GetLocalSize().X - (ShadowOffset.X * 2), ExpanderHandleSize);
-		Translation = ShadowOffset - FVector2D(0.f, ExpanderHandleSize);
+		LocalSize = FVector2f(InAllottedGeometry.GetLocalSize().X - (ShadowOffset.X * 2), ExpanderHandleSize);
+		Translation = ShadowOffset - FVector2f(0.f, ExpanderHandleSize);
 		break;
 	}
 

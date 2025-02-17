@@ -28,8 +28,8 @@ void SCustomTextFilterDialog::Construct( const FArguments& InArgs )
 	{
 	    // Button to modify the current filter
        	ButtonBox->AddSlot()
-		.FillWidth(1.0)
-       	.Padding(0, 0, 16, 0)
+		.FillWidth(1.0f)
+       	.Padding(0.f, 0.f, 16.f, 0.f)
        	.HAlign(HAlign_Right)
        	[
        		SNew(SPrimaryButton)
@@ -40,7 +40,7 @@ void SCustomTextFilterDialog::Construct( const FArguments& InArgs )
 		// Button to delete the current filter
 		ButtonBox->AddSlot()
 		.AutoWidth()
-		.Padding(0, 0, 16, 0)
+		.Padding(0.f, 0.f, 16.f, 0.f)
 		.HAlign(HAlign_Right)
 		[
 			SNew(SButton)
@@ -52,8 +52,8 @@ void SCustomTextFilterDialog::Construct( const FArguments& InArgs )
 	{
 		// Button to create a new filter and enable it
 		ButtonBox->AddSlot()
-		.FillWidth(1.0)
-		.Padding(0, 0, 16, 0)
+		.FillWidth(1.0f)
+		.Padding(0.f, 0.f, 16.f, 0.f)
 		.HAlign(HAlign_Right)
 		[
 			SNew(SButton)
@@ -64,7 +64,7 @@ void SCustomTextFilterDialog::Construct( const FArguments& InArgs )
 		// Button to create a new filter
 		ButtonBox->AddSlot()
 		.AutoWidth()
-		.Padding(0, 0, 16, 0)
+		.Padding(0.f, 0.f, 16.f, 0.f)
 		.HAlign(HAlign_Right)
 		[
 			SNew(SPrimaryButton)
@@ -77,7 +77,7 @@ void SCustomTextFilterDialog::Construct( const FArguments& InArgs )
 	// Button to close the dialog box, common to both modes
 	ButtonBox->AddSlot()
 	.AutoWidth()
-	.Padding(0, 0, 16, 0)
+	.Padding(0.f, 0.f, 16.f, 0.f)
 	.HAlign(HAlign_Right)
 	[
 		SNew(SButton)
@@ -94,7 +94,7 @@ void SCustomTextFilterDialog::Construct( const FArguments& InArgs )
 
 			// Filter Name and Color
 			+ SVerticalBox::Slot()
-			.Padding(0, 38, 0, 0)
+			.Padding(0.f, 38.f, 0.f, 0.f)
 			.AutoHeight()
 			[
 				SNew(SHorizontalBox)
@@ -103,7 +103,7 @@ void SCustomTextFilterDialog::Construct( const FArguments& InArgs )
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
-				.Padding(34, 0, 0, 0)
+				.Padding(34.f, 0.f, 0.f, 0.f)
 				[
 					SNew(STextBlock)
 					.Text(LOCTEXT("FilterLabelText", "Filter Label"))
@@ -111,10 +111,10 @@ void SCustomTextFilterDialog::Construct( const FArguments& InArgs )
 				// Filter Name Input Box
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
-				.Padding(21, 0, 0, 0)
+				.Padding(21.f, 0.f, 0.f, 0.f)
 				[
 					SNew(SBox)
-					.WidthOverride(254)
+					.WidthOverride(254.f)
 					[
 						SAssignNew(FilterLabelTextBox, SEditableTextBox)
 						.Text_Lambda([this] ()
@@ -133,7 +133,7 @@ void SCustomTextFilterDialog::Construct( const FArguments& InArgs )
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
-				.Padding(21, 0, 0, 0)
+				.Padding(21.f, 0.f, 0.f, 0.f)
 				[
 					SNew(STextBlock)
 					.Text(LOCTEXT("FilterColorText", "Color"))
@@ -141,7 +141,7 @@ void SCustomTextFilterDialog::Construct( const FArguments& InArgs )
 				// Filter Color
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
-				.Padding(21, 0, 0, 0)
+				.Padding(21.f, 0.f, 0.f, 0.f)
 				[
 					SAssignNew(ColorBlock, SColorBlock )
 					.Color_Lambda([this] ()
@@ -158,14 +158,14 @@ void SCustomTextFilterDialog::Construct( const FArguments& InArgs )
 			// Filter String
 			+ SVerticalBox::Slot()
 			.AutoHeight()
-			.Padding(0, 21, 0, 0)
+			.Padding(0.f, 21.f, 0.f, 0.f)
 			[
 				SNew(SHorizontalBox)
 				// Filter String Text
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
-				.Padding(31, 0, 0, 0)
+				.Padding(31.f, 0.f, 0.f, 0.f)
 				[
 					SNew(STextBlock)
 					.Text(LOCTEXT("FilterStringText", "Filter String"))
@@ -173,10 +173,10 @@ void SCustomTextFilterDialog::Construct( const FArguments& InArgs )
 				// Filter Name Input Box
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
-				.Padding(21, 0, 0, 0)
+				.Padding(21.f, 0.f, 0.f, 0.f)
 				[
 					SNew(SBox)
-					.WidthOverride(556)
+					.WidthOverride(556.f)
 					[
 						SNew(SEditableTextBox)
 						.Text_Lambda([this] ()
@@ -194,7 +194,7 @@ void SCustomTextFilterDialog::Construct( const FArguments& InArgs )
 			// Buttons
 			+ SVerticalBox::Slot()
 			.VAlign(VAlign_Bottom)
-			.Padding(0, 0, 0, 16)
+			.Padding(0.f, 0.f, 0.f, 16.f)
 			[
 				ButtonBox.ToSharedRef()
 			]

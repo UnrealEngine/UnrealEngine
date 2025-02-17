@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -33,7 +33,7 @@ public:
 	EOrientation GetSplitterOrientation() const;
 	ESidebarTabLocation GetTabLocation() const;
 	float GetCurrentDrawerSize() const;
-	FVector2D GetOverlaySize() const;
+	UE::Slate::FDeprecateVector2DResult GetOverlaySize() const;
 
 	void CloseAllDrawerWidgets(const bool bInAnimate);
 

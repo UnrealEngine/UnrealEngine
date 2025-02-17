@@ -67,7 +67,7 @@ public:
 		, _RootPadding(FMargin(4.f))
 		, _ButtonAreaPadding(FMargin(20.f, 16.f, 0.f, 0.f))
 		, _UseScrollBox(true)
-		, _ScrollBoxMaxHeight(300)
+		, _ScrollBoxMaxHeight(300.f)
 		, _HAlignContent(HAlign_Left)
 		, _VAlignContent(VAlign_Center)
 	{
@@ -132,7 +132,7 @@ public:
 		SLATE_ARGUMENT(bool, UseScrollBox)
 
 		/** Max height for the scroll box (default: 300) */
-		SLATE_ARGUMENT(int32, ScrollBoxMaxHeight)
+		SLATE_ARGUMENT(float, ScrollBoxMaxHeight)
 
 	
 		/** HAlign to use for Content slot (default: HAlign_Left) */

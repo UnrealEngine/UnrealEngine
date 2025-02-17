@@ -25,8 +25,8 @@ public:
 	};
 
 	SLATE_BEGIN_ARGS(SSegmentedTimelineView)
-		: _ViewRange(TRange<double>(0,10))
-		, _DesiredSize(FVector2D(100.f,20.f))
+		: _ViewRange(TRange<double>(0.0,10.0))
+		, _DesiredSize(FVector2f(100.f,20.f))
 	{}
     	/** View time range */
     	SLATE_ATTRIBUTE(TRange<double>, ViewRange);
@@ -35,7 +35,7 @@ public:
 		SLATE_ATTRIBUTE(TSharedPtr<FSegmentData>, SegmentData);
 
 		/** Desired widget size */
-		SLATE_ATTRIBUTE(FVector2D, DesiredSize);
+		SLATE_ATTRIBUTE(FVector2f, DesiredSize);
 	
 		/** Fill Color */
 		SLATE_ATTRIBUTE(FLinearColor, FillColor);
@@ -59,7 +59,7 @@ protected:
 	
 	TAttribute<TRange<double>> ViewRange;
 	TAttribute<TSharedPtr<FSegmentData>> SegmentData;
-	TAttribute<FVector2D> DesiredSize;
+	TAttribute<FVector2f> DesiredSize;
 	TAttribute<FLinearColor> FillColor;
 	
 	const FSlateBrush* WhiteBrush;

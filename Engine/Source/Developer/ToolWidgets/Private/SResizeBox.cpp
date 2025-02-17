@@ -28,7 +28,7 @@ FReply SVerticalResizeBox::OnMouseButtonDown(const FGeometry& MyGeometry, const 
 {
 	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
-		FVector2D MouseLocation = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+		FVector2f MouseLocation = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 		if (MyGeometry.GetLocalSize().Y - MouseLocation.Y < HandleHeight)
 		{
 			DragStartLocation = MouseLocation.Y;
@@ -50,7 +50,7 @@ FReply SVerticalResizeBox::OnMouseButtonUp(const FGeometry& MyGeometry, const FP
 
 FReply SVerticalResizeBox::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	FVector2D MouseLocation = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	FVector2f MouseLocation = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 	LastMouseLocation = MouseLocation.Y;
 	if (this->HasMouseCapture())
 	{
@@ -70,7 +70,7 @@ FReply SVerticalResizeBox::OnMouseMove(const FGeometry& MyGeometry, const FPoint
 
 FCursorReply SVerticalResizeBox::OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
 {
-	FVector2D CursorLocation = MyGeometry.AbsoluteToLocal(CursorEvent.GetScreenSpacePosition());
+	FVector2f CursorLocation = MyGeometry.AbsoluteToLocal(CursorEvent.GetScreenSpacePosition());
 	if (MyGeometry.GetLocalSize().Y - CursorLocation.Y < HandleHeight)
 	{
 		return FCursorReply::Cursor(EMouseCursor::ResizeUpDown);
@@ -82,7 +82,7 @@ int32 SVerticalResizeBox::OnPaint(const FPaintArgs& Args, const FGeometry& Allot
 {
 	FLinearColor HandleBoxColor;
 	int32 HandleLayerId = LayerId + 1;
-	FVector2D LocalSize = AllottedGeometry.GetLocalSize();
+	FVector2f LocalSize = AllottedGeometry.GetLocalSize();
 	if (IsHovered() && LastMouseLocation.IsSet() && LastMouseLocation.GetValue() >= LocalSize.Y - HandleHeight && LastMouseLocation.GetValue() <= LocalSize.Y)
 	{
 		HandleBoxColor = HandleHighlightColor.Get();
@@ -92,8 +92,8 @@ int32 SVerticalResizeBox::OnPaint(const FPaintArgs& Args, const FGeometry& Allot
 		HandleBoxColor = HandleColor.Get();
 	}
 
-	FVector2D HandleLocation(0, AllottedGeometry.GetLocalSize().Y - HandleHeight);
-	FVector2D HandleSize(AllottedGeometry.GetLocalSize().X, HandleHeight);
+	FVector2f HandleLocation(0, AllottedGeometry.GetLocalSize().Y - HandleHeight);
+	FVector2f HandleSize(AllottedGeometry.GetLocalSize().X, HandleHeight);
 	FSlateDrawElement::MakeBox
 	(
 		OutDrawElements,
