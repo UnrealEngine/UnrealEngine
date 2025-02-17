@@ -22,7 +22,6 @@
 #include "Misc/NetworkVersion.h"
 #include "Misc/Paths.h"
 #include "Misc/ConfigCacheIni.h"
-#include "Online/OnlineBase.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/CallstackTrace.h"
 #include "Stats/Stats.h"
@@ -151,11 +150,6 @@ namespace
 		}
 	}
 #endif // !NO_LOGGING
-}
-
-namespace EOnlineInitDependencies
-{
-const FName EOSSDK = TEXT("EOSSDK");
 }
 
 #if EOSSDK_RUNTIME_LOAD_REQUIRED
@@ -313,7 +307,6 @@ EOS_EResult FEOSSDKManager::Initialize()
 			UE_LOG(LogEOSShared, Warning, TEXT("%hs EOS_Initialize failed error:%s"), __FUNCTION__, *LexToString(EosResult));
 		}
 
-		FOnlineInitDependencies::NotifyDependencyResolved(EOnlineInitDependencies::EOSSDK);
 		OnPostInitializeSDK.Broadcast(EosResult);
 		return EosResult;
 	}

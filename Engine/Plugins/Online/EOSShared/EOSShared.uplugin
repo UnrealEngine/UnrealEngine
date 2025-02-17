@@ -31,10 +31,6 @@
 			"Name": "SteamShared",
 			"Enabled": false,
 			"Optional": true
-		},
-		{
-			"Name": "OnlineBase",
-			"Enabled": true
 		}
 	]
 }
