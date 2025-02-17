@@ -137,6 +137,8 @@ struct FMutableImageReference
 	uint8 Image = 0;
 
 	uint8 BaseMip = 0;
+
+	TArray<int32> ConstantImagesNeededToGenerate;
 };
 
 

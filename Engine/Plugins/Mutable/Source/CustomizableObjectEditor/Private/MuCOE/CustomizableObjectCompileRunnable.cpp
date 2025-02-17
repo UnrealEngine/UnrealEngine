@@ -367,6 +367,7 @@ FCustomizableObjectSaveDDRunnable::FCustomizableObjectSaveDDRunnable(const TShar
 	{
 		// We will be saving all compilation data in two separate files, write CO Data
 		FullFileName = CustomizableObject->GetPrivate()->GetCompiledDataFileName(Options.TargetPlatform);
+		PlatformData->ModelStreamableBulkData->FullFilePath = FullFileName;
 	}
 }
 

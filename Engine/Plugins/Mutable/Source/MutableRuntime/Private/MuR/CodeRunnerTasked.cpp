@@ -154,7 +154,8 @@ namespace mu
 
 		HeapData.SetNum(0, EAllowShrinking::No);
 		ImageDescResults.Reset();
-		
+		ImageDescConstantImages.Reset();
+
 		RunnerCompletionEvent = UE::Tasks::FTaskEvent(TEXT("CodeRunnerCompletionEvent"));
 		
 		bool bProfile = false;
@@ -489,7 +490,10 @@ namespace mu
 	/** */
 	const FExtendedImageDesc& CodeRunner::GetImageDescResult(OP::ADDRESS ResultAddress)
 	{
-		return ImageDescResults.FindChecked(ResultAddress);
+		FExtendedImageDesc& Result = ImageDescResults.FindChecked(ResultAddress);
+		Result.ConstantImagesNeededToGenerate = ImageDescConstantImages;
+
+		return Result;
 	}
 
 	//---------------------------------------------------------------------------------------------

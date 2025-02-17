@@ -408,6 +408,27 @@ namespace mu
 		return m_pD->Program.Roms[Index].IsHighRes==1;
 	}
 
+    int32 FModel::GetConstantImageRomId(int32 ConstantImageIndex, int32 LODIndex) const
+    {
+        const FProgram& Program = m_pD->Program;
+        check(Program.ConstantImages.IsValidIndex(ConstantImageIndex));
+        
+        FImageLODRange LODRange = Program.ConstantImages[ConstantImageIndex];
+
+        if (LODIndex >= LODRange.LODCount) 
+        {
+            return -1; 
+        }
+
+        FConstantResourceIndex ResourceIndex = Program.ConstantImageLODIndices[LODRange.FirstIndex + LODIndex];
+        if (!ResourceIndex.Streamable)
+        {
+            return -1;
+        }
+
+        return ResourceIndex.Index;
+    }
+
 
     TSharedPtr<FParameters> FModel::NewParameters(TSharedPtr<const FModel> Model, const FParameters* OldParameters )
     {

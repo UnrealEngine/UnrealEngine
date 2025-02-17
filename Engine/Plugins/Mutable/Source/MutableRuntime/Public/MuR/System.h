@@ -165,7 +165,7 @@ namespace mu
 
 		//! Only valid between BeginUpdate and EndUpdate
 		//! Calculate the description of an image, without generating it.
-		void GetImageDescInline(FInstance::FID InstanceID, FResourceID ImageId, FExtendedImageDesc& OutDesc);
+		FExtendedImageDesc GetImageDescInline(FInstance::FID InstanceID, FResourceID ImageId);
 
 		//! Only valid between BeginUpdate and EndUpdate
 		//! \param MipsToSkip Number of mips to skip compared from the full image.

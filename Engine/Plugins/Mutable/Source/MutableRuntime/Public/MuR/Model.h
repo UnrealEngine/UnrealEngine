@@ -145,7 +145,13 @@ namespace mu
 		bool IsMeshData(int32 Index) const;
 
 		bool IsRomHighRes(int32 Index) const;
-    	
+   
+		/** 
+		 * Returns the ConstantImageIndex LODIndex rom id. In case ConstantImageIndex does not have LODIndex 
+		 * returns -1.
+		 */
+    	int32 GetConstantImageRomId(int32 ConstantImageIndex, int32 LODIndex) const;
+
 		//-----------------------------------------------------------------------------------------
 		// Interface pattern
 		//-----------------------------------------------------------------------------------------

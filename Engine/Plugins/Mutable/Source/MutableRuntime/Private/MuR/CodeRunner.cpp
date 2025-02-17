@@ -137,6 +137,7 @@ namespace mu
 		if (Type == FScheduledOp::EType::ImageDesc)
 		{
 			ImageDescResults.Reserve(64);
+			ImageDescConstantImages.Reserve(32);
 		}
 	
 		// We will read this in the end, so make sure we keep it.
@@ -5998,30 +5999,33 @@ namespace mu
 			Result.m_lods = Program.ConstantImages[ImageIndex].LODCount;
 
 			int32 LODIndexIndex = Program.ConstantImages[ImageIndex].FirstIndex;
-			int32 LODIndex = 0;
-			for (; LODIndex < Result.m_lods; ++LODIndex)
 			{
-				const int32 CurrentIndexIndex = LODIndexIndex + LODIndex;
-				const FConstantResourceIndex CurrentIndex = Program.ConstantImageLODIndices[CurrentIndexIndex];
+				int32 LODIndex = 0;
+				for (; LODIndex < Result.m_lods; ++LODIndex)
+				{
+					const int32 CurrentIndexIndex = LODIndexIndex + LODIndex;
+					const FConstantResourceIndex CurrentIndex = Program.ConstantImageLODIndices[CurrentIndexIndex];
 
-				bool bIsLODAvailable = false;
-				if (!CurrentIndex.Streamable)
-				{
-					bIsLODAvailable = true;
-				}
-				else
-				{
-					uint32 RomId = CurrentIndex.Index;
-					bIsLODAvailable = System->StreamInterface->DoesBlockExist(Model.Get(), RomId);
+					bool bIsLODAvailable = false;
+					if (!CurrentIndex.Streamable)
+					{
+						bIsLODAvailable = true;
+					}
+					else
+					{
+						uint32 RomId = CurrentIndex.Index;
+						bIsLODAvailable = System->StreamInterface->DoesBlockExist(Model.Get(), RomId);
+					}
+
+					if (bIsLODAvailable)
+					{
+						break;
+					}
 				}
 
-				if (bIsLODAvailable)
-				{
-					break;
-				}
+				Result.FirstLODAvailable = LODIndex;
 			}
-
-			Result.FirstLODAvailable = LODIndex;
+			ImageDescConstantImages.Add(ImageIndex);
 
 			StoreValidDesc(Item);
 			break;

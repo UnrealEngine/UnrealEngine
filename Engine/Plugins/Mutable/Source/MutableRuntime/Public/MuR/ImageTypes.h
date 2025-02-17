@@ -100,7 +100,7 @@ namespace mu
 		}
 	};
 
-	/** An image descriptor with information about missing data LODs */
+	/** An image descriptor with information about missing data LODs and which images are needed to load to generate the image */
 	struct FExtendedImageDesc : public FImageDesc
 	{
 		/** 
@@ -108,6 +108,7 @@ namespace mu
 		 * It is assumed that non available LODs are consecutive starting from the mip with higher resolution.
 		 **/
 		uint8 FirstLODAvailable = 0;
+		TArray<int32> ConstantImagesNeededToGenerate;
 	};
 
 	/** List of supported modes in generic image layering operations. */

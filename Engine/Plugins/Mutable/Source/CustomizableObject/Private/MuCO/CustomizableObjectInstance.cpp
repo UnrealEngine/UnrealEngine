@@ -5428,12 +5428,6 @@ bool UCustomizableInstancePrivate::BuildOrCopyRenderData(const TSharedRef<FUpdat
 	return true;
 }
 
-static bool bEnableHighPriorityLoading = true;
-FAutoConsoleVariableRef CVarMutableHighPriorityLoading(
-	TEXT("Mutable.EnableLoadingAssetsWithHighPriority"),
-	bEnableHighPriorityLoading,
-	TEXT("If enabled, the request to load additional assets will have high priority."));
-
 
 UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPrivate>& OperationData)
 {
@@ -5841,6 +5835,8 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 #endif
 	}
 	
+	const bool bEnableHighPriorityLoading = CVarMutableHighPriorityLoading.GetValueOnAnyThread();
+
 	TArray<UE::Tasks::FTaskEvent> StreamingCompletionEvents;
 	if (AssetsToStream.Num() > 0)
 	{
@@ -6444,6 +6440,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 		Public->GetPathName(),
 		UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem,
 		OperationData->Model,
+		CustomizableObject->GetPrivate()->GetModelStreamableBulkData(),
 		OperationData->Parameters,
 	    OperationData->GetCapturedDescriptor().GetState());
 
@@ -6930,6 +6927,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 														MutableMipDataProviderFactory->ImageRef.Component = uint8(InstanceComponentIndex);
 														MutableMipDataProviderFactory->ImageRef.Image = uint8(ImageIndex);
 														MutableMipDataProviderFactory->ImageRef.BaseMip = uint8(Image.BaseMip);
+														MutableMipDataProviderFactory->ImageRef.ConstantImagesNeededToGenerate = Image.ConstantImagesNeededToGenerate;
 														MutableMipDataProviderFactory->UpdateContext = UpdateContext;
 														MutableTexture->AddAssetUserData(MutableMipDataProviderFactory);
 													}

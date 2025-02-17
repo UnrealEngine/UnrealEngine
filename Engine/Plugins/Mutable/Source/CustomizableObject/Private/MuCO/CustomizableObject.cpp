@@ -2127,6 +2127,19 @@ void UModelStreamableData::Serialize(FArchive& Ar)
 	}
 }
 
+void UModelStreamableData::PostLoad()
+{
+	Super::PostLoad();
+
+	if (StreamingData)
+	{
+		const FString OutermostName = GetOutermost()->GetName();
+		FString PackageFilename = FPackageName::LongPackageNameToFilename(OutermostName);
+		FPaths::MakeStandardFilename(PackageFilename);
+		StreamingData->FullFilePath = PackageFilename;
+	}
+}
+
 
 void UCustomizableObjectPrivate::SetModel(const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& Model, const FGuid Id)
 {

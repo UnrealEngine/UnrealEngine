@@ -163,6 +163,7 @@ namespace  mu
 		
 		/** Image descriptor intermediate results. */
 		TMap<OP::ADDRESS, FExtendedImageDesc> ImageDescResults;
+		TArray<int32> ImageDescConstantImages; 
 
 		/** Only used for correct mip skipping with external images. It is the LOD for which the image is build. */
 		int32 ImageLOD;

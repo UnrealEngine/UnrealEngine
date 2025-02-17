@@ -22,6 +22,8 @@ class FThreadSafeCounter;
 class UCustomizableObjectInstance;
 class UObject;
 class UTexture;
+class FMutableStreamRequest;
+struct FModelStreamableBulkData;
 
 /** This struct stores the data relevant for the construction of a specific texture. 
 * This includes all the data required to rebuild the image (or any of its mips).
@@ -32,7 +34,7 @@ public:
 	FMutableUpdateContext() = default;
 	
 	FMutableUpdateContext(const FString& InCustomizableObjectPathName, const FString& InInstancePathName, TSharedPtr<mu::FSystem> InSystem,
-		TSharedPtr<mu::FModel, ESPMode::ThreadSafe> InModel, TSharedPtr<const mu::FParameters> InParameters, int32 InState);
+		TSharedPtr<mu::FModel, ESPMode::ThreadSafe> InModel, TSharedPtr<FModelStreamableBulkData> InModelStreamable, TSharedPtr<const mu::FParameters> InParameters, int32 InState);
 
 	~FMutableUpdateContext();
 
@@ -43,6 +45,8 @@ public:
 	TSharedPtr<mu::FSystem> GetSystem() const;
 	
 	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> GetModel() const;
+
+	TSharedPtr<FModelStreamableBulkData> GetModelStreamableBulkData();
 
 	TSharedPtr<const mu::FParameters> GetParameters() const;
 	
@@ -60,6 +64,8 @@ private:
 
 	TSharedPtr<mu::FSystem> System;
 	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
+	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
+
 	TSharedPtr<const mu::FParameters> Parameters;
 	int32 State = -1;
 
@@ -94,9 +100,20 @@ struct FMutableImageOperationData
 
 	TArray<FMutableMipUpdateLevel> Levels;
 
+	uint32 MutableTaskId = FMutableTaskGraph::INVALID_ID;
+
+	struct CUSTOMIZABLEOBJECT_API FPrefetchMemoryCounter
+	{
+		alignas(8) static inline std::atomic<SSIZE_T> Counter{ 0 };
+	};
+	using ArrayDataContainerType = TArray<uint8, mu::FDefaultMemoryTrackingAllocator<FPrefetchMemoryCounter>>;
+	ArrayDataContainerType AllocatedMemory;
+
 	// Used to sync with the FMutableTextureMipDataProvider and FRenderAssetUpdate::Tick
 	FThreadSafeCounter* Counter;
 	FTextureUpdateSyncOptions::FCallback RescheduleCallback;
+
+	bool bIsCancelled = false;
 
 	/** Access to the Counter must be protected with this because it may be accessed from another thread to null it. */
 	FCriticalSection CounterTaskLock;
@@ -120,7 +137,7 @@ public:
 	void AbortPollMips() override;
 
 private:
-	void CancelCounterSafely();
+	void CancelAsyncTasks();
 	void PrintWarningAndAdvanceToCleanup();
 
 public:
@@ -135,7 +152,7 @@ public:
 
 	TSharedPtr<FMutableImageOperationData> OperationData;
 
-	uint32 MutableTaskId = FMutableTaskGraph::INVALID_ID;
+	TUniquePtr<FMutableStreamRequest> PrefetchRequest;
 };
 
 

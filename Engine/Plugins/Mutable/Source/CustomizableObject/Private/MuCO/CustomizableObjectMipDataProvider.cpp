@@ -2,8 +2,10 @@
 
 #include "MuCO/CustomizableObjectMipDataProvider.h"
 
+#include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectInstance.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
+#include "MuCO/MutableStreamRequest.h"
 #include "MuR/Model.h"
 #include "TextureResource.h"
 #include "UnrealMutableImageProvider.h"
@@ -21,18 +23,26 @@ UMutableTextureMipDataProviderFactory::UMutableTextureMipDataProviderFactory(con
 
 }
 
+bool bPrefetchHighQualityMips = true;
+static FAutoConsoleVariableRef CVarEnablePrefetchHighQualityMips(
+	TEXT("mutable.EnablePrefetchHighQualityMips"),
+	bPrefetchHighQualityMips,
+	TEXT("If true, prefetch the data of high-quality mips to ensure it is available during the Mip generation task."),
+	ECVF_Default);
 
 FMutableUpdateContext::FMutableUpdateContext(
 	const FString& InCustomizableObjectPathName,
 	const FString& InInstancePathName,
 	TSharedPtr<mu::FSystem> InSystem,
 	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> InModel,
+	TSharedPtr<FModelStreamableBulkData> InModelStreamable,
 	TSharedPtr<const mu::FParameters> InParameters,
 	int32 InState) :
 	CustomizableObjectPathName(InCustomizableObjectPathName),
 	InstancePathName(InInstancePathName),
 	System(InSystem),
 	Model(InModel),
+	ModelStreamableBulkData(InModelStreamable),
 	Parameters(InParameters),
 	State(InState)
 {
@@ -76,6 +86,12 @@ TSharedPtr<mu::FSystem> FMutableUpdateContext::GetSystem() const
 TSharedPtr<mu::FModel, ESPMode::ThreadSafe> FMutableUpdateContext::GetModel() const
 {
 	return Model;
+}
+
+
+TSharedPtr<FModelStreamableBulkData> FMutableUpdateContext::GetModelStreamableBulkData()
+{
+	return ModelStreamableBulkData;
 }
 
 
@@ -165,19 +181,16 @@ namespace Impl
 
 		auto EndUpdateImage = [](TSharedPtr<FMutableImageOperationData>& OperationData)
 		{
-			// The request could be cancelled in parallel from CancelCounterSafely and its value be changed
+			// The request could be cancelled in parallel from CancelAsyncTasks and its value be changed
 			// between reading it and actually running Decrement() and RescheduleCallback(), so lock
 			FScopeLock Lock(&OperationData->CounterTaskLock);
-
-			if (OperationData->Counter) // If the request has been cancelled the counter will be null
+			if (!OperationData->bIsCancelled)
 			{
 				// Make the FMutableTextureMipDataProvider continue
 				OperationData->Counter->Decrement();
+				check(OperationData->Counter->GetValue() == 0);
 
-				if (OperationData->Counter->GetValue() == 0)
-				{
-					OperationData->RescheduleCallback();
-				}
+				OperationData->RescheduleCallback();
 			}
 			
 			TRACE_END_REGION(UE_MUTABLE_MIPDATA_PROVIDER_UPDATE_IMAGE_REGION);
@@ -346,6 +359,9 @@ int32 FMutableTextureMipDataProvider::GetMips(const FTextureUpdateContext& Conte
 	// Maximum value to skip, will be minimized by the first mip level requested
 	int32 MipsToSkip = 256;
 
+	uint32 AllocatedMemorySize = 0;
+	uint8* AllocatedMemory = nullptr;
+
 	for (int32 MipIndex = StartingMipIndex; MipIndex < CurrentFirstLODIdx; ++MipIndex)
 	{
 		check(Context.MipsView.IsValidIndex(MipIndex) && MipInfos.IsValidIndex(MipIndex));
@@ -374,35 +390,121 @@ int32 FMutableTextureMipDataProvider::GetMips(const FTextureUpdateContext& Conte
 			check(LODBias >= 0);
 			check(NumMips == Context.MipsView.Num() + LODBias);
 
-			OperationData->Levels.Add({ MipIndex + LODBias, Dest, (int32)MipInfo.SizeX, (int32)MipInfo.SizeY, (int32)MipInfo.DataSize, MipInfo.Format });
+			const uint64 MipDataSize = MipInfo.DataSize > 0 ? MipInfo.DataSize : GPixelFormats[MipInfo.Format].Get2DTextureMipSizeInBytes(MipInfo.SizeX, MipInfo.SizeY, 0);
+
+			// Allocated memory used to prefetch
+			if (MipDataSize > AllocatedMemorySize)
+			{
+				AllocatedMemorySize = MipDataSize;
+				AllocatedMemory = reinterpret_cast<uint8*>(MipInfo.DestData);
+			}
+
+			OperationData->Levels.Add({ MipIndex + LODBias, Dest, (int32)MipInfo.SizeX, (int32)MipInfo.SizeY, (int32)MipDataSize, MipInfo.Format });
 			MipsToSkip = FMath::Min(MipsToSkip, MipIndex + LODBias);
 		}
 	}
 
-	UCustomizableObjectSystemPrivate* CustomizableObjectSystem = UCustomizableObjectSystem::GetInstance()->GetPrivate();
-	if (CustomizableObjectSystem)
+	if (OperationData.IsValid())
 	{
-		if (OperationData.IsValid())
+		OperationData->RequestedImage = ImageRef;
+		OperationData->UpdateContext = UpdateContext;
+		OperationData->MipsToSkip = MipsToSkip;
+		OperationData->Counter = SyncOptions.Counter;
+		OperationData->RescheduleCallback = SyncOptions.RescheduleCallback;
+
+		// Increment to stop PollMips from running until the Mutable request task finishes. 
+		// If a request completes immediately, then it will call the callback
+		// but that won't do anything because the tick would not try to acquire the lock since it is already locked.
+		check(OperationData->Counter);
+		check(OperationData->Counter->GetValue() == 0);
+		OperationData->Counter->Increment(); // Prefetch task 
+		OperationData->Counter->Increment(); // MipUpdate task
+
+		MUTABLE_CPUPROFILER_SCOPE(ImagePrefetch);
+		const TSharedPtr<FModelStreamableBulkData>& ModelStreamableBulkData = OperationData->UpdateContext->GetModelStreamableBulkData();
+		
+		PrefetchRequest = MakeUnique<FMutableStreamRequest>(ModelStreamableBulkData);
+
+		if (bPrefetchHighQualityMips)
 		{
-			OperationData->RequestedImage = ImageRef;
-			OperationData->UpdateContext = UpdateContext;
-			OperationData->MipsToSkip = MipsToSkip;
+			TArray<int32> RomsToPrefetch;
 
-			check(SyncOptions.Counter);
-			// Increment to stop PollMips from running until the Mutable request task finishes. 
-			// If a request completes immediately, then it will call the callback
-			// but that won't do anything because the tick would not try to acquire the lock since it is already locked.
-			SyncOptions.Counter->Increment();
-			OperationData->Counter = SyncOptions.Counter;
-			OperationData->RescheduleCallback = SyncOptions.RescheduleCallback;
+			uint32 MaxBlockSize = 0;
 
-			MutableTaskId = CustomizableObjectSystem->MutableTaskGraph.AddMutableThreadTaskLowPriority(
-				TEXT("Mutable_MipUpdate"),
-				[OperationData = this->OperationData]()
+			TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model = UpdateContext->GetModel();
+			check(Model);
+
+			for (int32 ImageToLoadIndex : ImageRef.ConstantImagesNeededToGenerate)
+			{
+				for (const FMutableMipUpdateLevel& Level : OperationData->Levels)
 				{
-					Impl::Task_Mutable_UpdateImage(OperationData);
-				});
+					int32 RomId = Model->GetConstantImageRomId(ImageToLoadIndex, Level.MipLevel);
+
+					if (RomId >= 0 && Model->IsRomHighRes(RomId))
+					{
+						FMutableStreamableBlock& Block = ModelStreamableBulkData->ModelStreamables[RomId];
+						if (!Block.IsPrefetched)
+						{
+							Block.IsPrefetched = true;
+
+							MaxBlockSize = FMath::Max(MaxBlockSize, Model->GetRomSize(RomId));
+							RomsToPrefetch.Add(RomId);
+						}
+					}
+				}
+			}
+
+			if (AllocatedMemorySize < MaxBlockSize)
+			{
+				OperationData->AllocatedMemory.SetNum(MaxBlockSize);
+				AllocatedMemory = OperationData->AllocatedMemory.GetData();
+			}
+
+			for (int32 RomId : RomsToPrefetch)
+			{
+				const FMutableStreamableBlock& Block = ModelStreamableBulkData->ModelStreamables[RomId];
+				PrefetchRequest->AddBlock(
+					ModelStreamableBulkData->ModelStreamables[RomId],
+					MutablePrivate::EStreamableDataType::Model,
+					TArrayView<uint8>(AllocatedMemory, Model->GetRomSize(RomId)));
+			}
 		}
+
+		UE::Tasks::FTask StreamTask = PrefetchRequest->Stream();
+
+		UE::Tasks::TTask PrefetchTask = UE::Tasks::Launch(TEXT("MutableImagePrefetchTask"),
+			[OperationData = this->OperationData]()
+			{
+				MUTABLE_CPUPROFILER_SCOPE(ImagePrefetchTask);
+
+				OperationData->AllocatedMemory.Empty();
+
+				FScopeLock Lock(&OperationData->CounterTaskLock);
+
+				// Decrement counter after completing the prefetch task.
+				OperationData->Counter->Decrement();
+
+				if (OperationData->bIsCancelled)
+				{
+					check(OperationData->Counter == 0);
+					OperationData->RescheduleCallback();
+					return;
+				}
+
+				UCustomizableObjectSystemPrivate* CustomizableObjectSystem = UCustomizableObjectSystem::GetInstance()->GetPrivate();
+				if (CustomizableObjectSystem)
+				{
+					OperationData->MutableTaskId = CustomizableObjectSystem->MutableTaskGraph.AddMutableThreadTaskLowPriority(
+						TEXT("Mutable_MipUpdate"),
+						[OperationData = OperationData]()
+						{
+							Impl::Task_Mutable_UpdateImage(OperationData);
+						});
+				}
+			},
+			StreamTask,
+			UE::Tasks::ETaskPriority::Inherit,
+			UE::Tasks::EExtendedTaskPriority::Inline);
 
 		AdvanceTo(ETickState::PollMips, ETickThread::Async);
 	}
@@ -517,12 +619,7 @@ void FMutableTextureMipDataProvider::Cancel(const FTextureUpdateSyncOptions& Syn
 {
 	bRequestAborted = true;
 
-	CancelCounterSafely();
-
-	if (UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance())
-	{
-		System->GetPrivate()->MutableTaskGraph.CancelMutableThreadTaskLowPriority(MutableTaskId);	
-	}
+	CancelAsyncTasks();
 }
 
 
@@ -537,26 +634,34 @@ void FMutableTextureMipDataProvider::AbortPollMips()
 {
 	bRequestAborted = true;
 
-	CancelCounterSafely();
-
-	if (UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance())
-	{
-		System->GetPrivate()->MutableTaskGraph.CancelMutableThreadTaskLowPriority(MutableTaskId);	
-	}
+	CancelAsyncTasks();
 }
 
 
-void FMutableTextureMipDataProvider::CancelCounterSafely()
+void FMutableTextureMipDataProvider::CancelAsyncTasks()
 {
+	if (PrefetchRequest)
+	{
+		PrefetchRequest->Cancel();
+	}
+
 	if (OperationData.IsValid())
 	{
 		// The Counter could be read in parallel from Task_Mutable_UpdateImage, so lock
 		FScopeLock Lock(&OperationData->CounterTaskLock);
-
-		if (OperationData->Counter)
+		if (!OperationData->bIsCancelled)
 		{
-			OperationData->Counter->Set(0);
-			OperationData->Counter = nullptr;
+			OperationData->bIsCancelled = true;
+
+			// Decrement counter. Do not set the value to zero since we must wait for the PrefetchTask to complete
+			if (OperationData->Counter->GetValue() > 0)
+			{
+				OperationData->Counter->Decrement();
+			}
+		}
+		if (UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance())
+		{
+			System->GetPrivate()->MutableTaskGraph.CancelMutableThreadTaskLowPriority(OperationData->MutableTaskId);
 		}
 	}
 }

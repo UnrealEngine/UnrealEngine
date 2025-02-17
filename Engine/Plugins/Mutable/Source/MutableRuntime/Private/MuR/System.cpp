@@ -416,12 +416,12 @@ namespace mu
 		TEXT("If different than 0, clear the image desc cache at every image."),
 		ECVF_Scalability);
 
-	void FSystem::GetImageDescInline(FInstance::FID instanceID, FResourceID ImageId, FExtendedImageDesc& OutDesc)
+	FExtendedImageDesc FSystem::GetImageDescInline(FInstance::FID instanceID, FResourceID ImageId)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetImageDesc);
 
-		OutDesc = FExtendedImageDesc();
+		FExtendedImageDesc Result;
 
 		// Find the live instance
 		FLiveInstance* LiveInstance = m_pD->FindLiveInstance(instanceID);
@@ -454,12 +454,14 @@ namespace mu
 			UE::Tasks::FTask CompletionEvent = Runner->StartRun(bForceInlineExecution);
 			check(CompletionEvent.IsCompleted());
 
-			OutDesc = Runner->GetImageDescResult(RootAddress);
+			Result = Runner->GetImageDescResult(RootAddress);
 
 			m_pD->WorkingMemoryManager.EndRunnerThread();
 		}
 
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
+
+		return Result;
 	}
 
 

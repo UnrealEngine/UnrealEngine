@@ -597,7 +597,9 @@ struct CUSTOMIZABLEOBJECT_API FMutableStreamableBlock
 
 	/** Used to store properties of the data, necessary for its recovery. For instance if it is high-res. */
 	UPROPERTY()
-	uint32 Flags = 0;
+	uint16 Flags = 0;
+	
+	uint16 IsPrefetched = 0;
 
 	UPROPERTY()
 	uint64 Offset = 0;
@@ -610,7 +612,6 @@ struct CUSTOMIZABLEOBJECT_API FMutableStreamableBlock
 		return Ar;
 	}
 };
-template<> struct TCanBulkSerialize<FMutableStreamableBlock> { enum { Value = true }; };
 static_assert(sizeof(FMutableStreamableBlock) == 8 * 2);
 
 
@@ -870,7 +871,6 @@ enum class EMutableFileFlags : uint8
 };
 
 
-#if WITH_EDITOR
 namespace MutablePrivate
 {
 	enum class EStreamableDataType : uint32 // uint32 for padding and DDC purposes
@@ -883,7 +883,7 @@ namespace MutablePrivate
 		DataTypeCount
 	};
 
-
+#if WITH_EDITOR
 	struct FBlock
 	{
 		/** Used on some data types as the index to the block stored in the CustomizableObject */
@@ -1083,9 +1083,8 @@ namespace MutablePrivate
 	UE::DerivedData::FValueId CUSTOMIZABLEOBJECT_API GetDerivedDataModelResourcesId();
 	UE::DerivedData::FValueId CUSTOMIZABLEOBJECT_API GetDerivedDataModelStreamableBulkDataId();
 	UE::DerivedData::FValueId CUSTOMIZABLEOBJECT_API GetDerivedDataBulkDataFilesId();
-}
 #endif
-
+}
 
 struct CUSTOMIZABLEOBJECT_API FModelStreamableBulkData
 {
@@ -1098,6 +1097,9 @@ struct CUSTOMIZABLEOBJECT_API FModelStreamableBulkData
 
 	TArray<FByteBulkData> StreamableBulkData;
 
+	// File path to stream resources from when not using FByteBulkData or DDC.
+	FString FullFilePath;
+
 	void Serialize(FArchive& Ar, UObject* Owner, bool bCooked);
 
 #if WITH_EDITORONLY_DATA
@@ -1108,6 +1110,8 @@ struct CUSTOMIZABLEOBJECT_API FModelStreamableBulkData
 		Ar << Data.RealTimeMorphStreamables;
 
 		// Don't serialize FByteBulkData manually, the data will be skipped.
+		
+		Ar << Data.FullFilePath;
 
 		return Ar;
 	}
@@ -1124,6 +1128,8 @@ class UModelStreamableData : public UObject
 
 public:
 	virtual void Serialize(FArchive& Ar) override;
+
+	virtual void PostLoad() override;
 
 	TSharedPtr<FModelStreamableBulkData> StreamingData;
 };
@@ -1831,6 +1837,8 @@ public:
 		RemoveObsoleteBoolOps,
 
 		AddOverlayMaterials,
+
+		PrefetchHighQualityMipMaps,
 
 		// -----<new versions can be added above this line>--------
 		LastCustomizableObjectVersion

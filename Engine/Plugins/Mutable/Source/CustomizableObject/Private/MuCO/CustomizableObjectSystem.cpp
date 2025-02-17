@@ -155,6 +155,11 @@ TAutoConsoleVariable<bool> CVarFixLowPriorityTasksOverlap(
 	true,
 	TEXT("If true, use code that fixes the Low Priority Tasks overlap."));
 
+TAutoConsoleVariable<bool> CVarMutableHighPriorityLoading(
+	TEXT("Mutable.EnableLoadingAssetsWithHighPriority"),
+	true,
+	TEXT("If enabled, the request to load additional assets will have high priority."));
+
 int32 UCustomizableObjectSystemPrivate::SkeletalMeshMinLodQualityLevel = -1;
 
 
@@ -2987,9 +2992,10 @@ namespace impl
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_GetImages_GetImage)
 
-		const mu::FExtendedImageDesc& ImageDesc = GetImageDescTask.GetResult();
+		mu::FExtendedImageDesc& ImageDesc = GetImageDescTask.GetResult();
 
 		FInstanceUpdateData::FImage& Image = OperationData->InstanceUpdateData.Images[ImageIndex];
+		Image.ConstantImagesNeededToGenerate = MoveTemp(ImageDesc.ConstantImagesNeededToGenerate);
 
 		const UCustomizableObjectSystemPrivate* CustomizableObjectSystemPrivateData = UCustomizableObjectSystem::GetInstanceChecked()->GetPrivate();
 		

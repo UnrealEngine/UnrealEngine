@@ -44,6 +44,7 @@ struct FTexturePlatformData;
 // Split StreamedBulkData into chunks smaller than MUTABLE_STREAMED_DATA_MAXCHUNKSIZE
 #define MUTABLE_STREAMED_DATA_MAXCHUNKSIZE		(512 * 1024 * 1024)
 
+extern TAutoConsoleVariable<bool> CVarMutableHighPriorityLoading;
 
 /** End a Customizable Object Instance Update. All code paths of an update have to end here. */
 void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context);
@@ -329,6 +330,8 @@ struct FInstanceUpdateData
 		uint16 FullImageSizeX, FullImageSizeY;
 		TSharedPtr<const mu::FImage> Image;
 		TWeakObjectPtr<UTexture2D> Cached;
+
+		TArray<int32> ConstantImagesNeededToGenerate;
 
 		bool bIsPassThrough = false;
 		bool bIsNonProgressive = false;
