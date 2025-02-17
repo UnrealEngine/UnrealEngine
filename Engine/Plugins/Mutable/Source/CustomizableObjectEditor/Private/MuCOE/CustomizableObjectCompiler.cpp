@@ -452,12 +452,6 @@ void ProcessChildObjectsRecursively(const UCustomizableObject* ParentObject, FMu
 		return;
 	}
 	
-	// Required to be deterministic.
-	ReferencedObjectNames.Sort([](const FName& A, const FName& B)
-	{
-		return A.LexicalLess(B);
-	});
-	
 	bool bMultipleBaseObjectsFound = false;
 	
 	TArray<FAssetData> AssetDataArray;
@@ -467,6 +461,12 @@ void ProcessChildObjectsRecursively(const UCustomizableObject* ParentObject, FMu
 	Filter.ClassPaths = { UCustomizableObject::StaticClass()->GetClassPathName() };
 	AssetRegistryModule.Get().GetAssets(Filter, AssetDataArray);
 
+	// Required to be deterministic.
+	AssetDataArray.Sort([](const FAssetData& A, const FAssetData& B)
+	{
+		return A.PackageName.LexicalLess(B.PackageName);
+	});
+	
 	for (FAssetData AssetData : AssetDataArray)
 	{
 		FSoftObjectPath SoftObjectPath = AssetData.GetSoftObjectPath();
@@ -498,18 +498,12 @@ void ProcessChildObjectsRecursively(const UCustomizableObject* ParentObject, FMu
 			}
 
 			ICustomizableObjectVersionBridgeInterface* CustomizableObjectVersionBridgeInterface = Cast<ICustomizableObjectVersionBridgeInterface>(GenerationContext.RootVersionBridge);
-
-			if (CustomizableObjectVersionBridgeInterface)
+			if (ensure(CustomizableObjectVersionBridgeInterface))
 			{
 				if (!CustomizableObjectVersionBridgeInterface->IsVersionStructIncludedInCurrentRelease(ChildObject->VersionStruct))
 				{
 					continue;
 				}
-			}
-			else
-			{
-				// This should never happen as the ICustomizableObjectVersionBridgeInterface was already checked at the start of the compilation
-				ensure(false);
 			}
 		}
 		

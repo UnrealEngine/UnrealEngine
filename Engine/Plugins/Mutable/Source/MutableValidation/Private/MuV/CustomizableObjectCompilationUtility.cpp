@@ -13,6 +13,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "MuCOE/CompileRequest.h"
 #include "MuCOE/CustomizableObjectEditorFunctionLibrary.h"
+#include "HAL/FileManager.h"
 
 
 bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomizableObject* InCustomizableObject, const bool bShouldLogMutableLogs /* = true */, const FCompilationOptions* InCompilationOptionsOverride  /* nullptr */)
@@ -60,6 +61,22 @@ bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomiza
 		UE_LOG(LogMutable, Log, TEXT("(int) model_package_data_bytes_limit_bytes : %llu "), CompilationOptions.PackagedDataBytesLimit);
 	}
 
+	// Delete data from previous compilations just to be sure it does not affect the new compilation operation
+	IFileManager& FileManager = IFileManager::Get();
+	const FString CompiledDataDirectory = CustomizableObject->GetPrivate()->GetCompiledDataFolderPath();
+	if (CustomizableObject->IsCompiled() && FileManager.DirectoryExists(*CompiledDataDirectory))
+	{
+		UE_LOG(LogMutable,Display,TEXT("Deleting old mutable compiled data from '%s'..."), *CompiledDataDirectory);
+		if ( !FileManager.DeleteDirectory( *CompiledDataDirectory, false, true) )
+		{
+			UE_LOG(LogMutable,Warning,TEXT("Failed to delete old compiled data directory '%s'. This could affect the compilation of the CO."), *CompiledDataDirectory);
+		}
+		else
+		{
+			UE_LOG(LogMutable, Display, TEXT("Directory deleted successfully"));
+		}
+	}
+	
 	// Compilation completed successfully
 	bool bCompilationSuccess = false;
 	
