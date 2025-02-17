@@ -246,6 +246,36 @@ void UTG_Node::Serialize(FArchive& Ar)
 		Expression = NewObject<UTG_Expression_Null>(this, UTG_Expression_Null::StaticClass(), NAME_None, RF_Transactional);
 	}
 
+	int32 Version = Ar.CustomVer(FTG_CustomVersion::GUID);
+
+	/// Backwards compatibility with Texture descriptor
+	if (Version < FTG_CustomVersion::TGExpressionAddedBaseOutputSettings)
+	{
+		TArray<FTG_Texture> Textures;
+		GetAllOutputValues(Textures, nullptr);
+
+		if (!Textures.IsEmpty())
+		{
+			Expression->BaseOutputSettings = Textures[0].Descriptor;
+		}
+		else /// Try to see if there are texture variants 
+		{
+			TArray<FTG_Variant> Variants;
+			GetAllOutputValues(Variants, nullptr);
+
+			/// Just copy the descriptor off the first texture that we encounter
+			for (int32 Index = 0; Index < Variants.Num(); Index++)
+			{
+				if (Variants[Index].IsTexture())
+				{
+					FTG_Texture Texture = Variants[Index].GetTexture();
+					Expression->BaseOutputSettings = Texture.Descriptor;
+					break;
+				}
+			}
+		}
+	}
+
 	UE_LOG(LogTextureGraph, VeryVerbose, TEXT("    %s Node: %s"),
 		(Ar.IsSaving() ? TEXT("Saved") : TEXT("Loaded")),
 		*GetId().ToString());

@@ -24,6 +24,7 @@ public:
 
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override
 	{
+#if 0
 		const FName TGType = FName(TEXT("TGType"));
 		const FName CategoryName = PropertyHandle->GetDefaultCategoryName();
 		const FString ParentTGType = PropertyHandle->GetParentHandle()->GetMetaData(TGType);
@@ -66,10 +67,12 @@ public:
 				TextureHistogram->SetTexture(*TexturePtr, TextureGraph);
 			}
 		}
+#endif 
 	}
 
 	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override
 	{
+#if 0
 		const FString TGType = PropertyHandle->GetMetaData(FName(TEXT("TGType"))); 
 		if (TGType == TEXT("TG_Output"))
 		{
@@ -82,5 +85,6 @@ public:
 					.ShouldAutoExpand(true);
 			}
 		}
+#endif 
 	}
 };

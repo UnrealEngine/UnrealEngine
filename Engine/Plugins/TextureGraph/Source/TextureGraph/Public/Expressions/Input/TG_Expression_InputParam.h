@@ -17,6 +17,7 @@ protected:
 	// these 2 methods need to be implemented to provide concrete signatures for derived InputParam expression classes
 	virtual FTG_SignaturePtr BuildInputParameterSignature() const;
 	virtual FTG_SignaturePtr BuildInputConstantSignature() const;
+	virtual bool ShouldShowSettings() const override { return false; }
 public:
 
 #if WITH_EDITOR

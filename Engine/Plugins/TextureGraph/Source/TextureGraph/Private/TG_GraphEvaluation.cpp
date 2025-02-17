@@ -710,28 +710,6 @@ void FTG_Evaluation::EvaluateNodeArray(UTG_Node* InNode, const TArray<TObjectPtr
 		FTG_Evaluation::TransferVarToPin(Pin, InContext, -1);
 	}
 
-	/// Transfer the descriptors of the outputs to the output vars ... one index at a time (only if they've been modified)
-	for (auto& OutputVar : InContext->Outputs.VarArguments)
-	{
-		const FTG_VariantArray* ArrayOutput = ArrayOutputs.Find(OutputVar.Key);
-		if (!ArrayOutput->GetArray().IsEmpty())
-		{
-			const FTG_Variant& ArrayValue = ArrayOutput->Get(0);
-
-			/// We only need to do this for textures
-			if (ArrayValue.IsTexture())
-			{
-				const FTG_Texture& ArrayTexture = ArrayValue.GetTexture();
-				FString ToType = OutputVar.Value.Argument.GetCPPTypeName().ToString();
-
-				if (ToType == TEXT("FTG_Variant"))
-					OutputVar.Value.Var->EditAs<FTG_Variant>().EditTexture().Descriptor = ArrayTexture.Descriptor;
-				else if (ToType == TEXT("FTG_Texture"))
-					OutputVar.Value.Var->EditAs<FTG_Texture>().Descriptor = ArrayTexture.Descriptor;
-			}
-		}
-	}
-
 	for (int VarIndex = 0; VarIndex < MaxCount; VarIndex++)
 	{
 		FTG_Variant::EType CommonVariantType = FTG_Variant::EType::Invalid;

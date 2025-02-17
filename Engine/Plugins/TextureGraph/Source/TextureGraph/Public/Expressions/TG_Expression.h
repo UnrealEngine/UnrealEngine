@@ -44,8 +44,13 @@ protected:
 	// Method returning this Expression class version that can be overwritten in a sub class requiring to
 	// support version change
 	virtual int32		GetExpressionClassVersion() const { return 0; }
+	virtual bool		ShouldShowSettings() const { return true; }
 
 public:
+	//When we will work on Node UI for FOutputSettings we will set the category as TG_Setting
+	UPROPERTY(EditAnywhere, Category = NoCategory, meta = (TGType = "TG_Setting", CollapsableChildProperties, ShowOnlyInnerProperties, FullyExpand, NoResetToDefault, PinDisplayName = "Settings", EditConditionHides))
+	FTG_TextureDescriptor BaseOutputSettings;
+
 	// Override serialization to save Class Serialization version
 	virtual	void		Serialize(FArchive& Ar) override;
 

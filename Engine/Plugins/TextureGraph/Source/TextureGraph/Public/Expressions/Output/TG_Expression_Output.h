@@ -40,6 +40,7 @@ public:
 	virtual void SetTitleName(FName NewName) override;
 	virtual FName GetTitleName() const override;
 	virtual FText GetTooltipText() const override { return FText::FromString(TEXT("Uses the node input as a graph output. It can be exported as a texture asset and is automatically exposed as a graph output parameter. ")); } 
+	virtual bool ShouldShowSettings() const { return false; }
 
 	void UpdateBufferDescriptorValues();
 	void InitializeOutputSettings();

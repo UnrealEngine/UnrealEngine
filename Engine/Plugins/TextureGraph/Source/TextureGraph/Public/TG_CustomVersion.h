@@ -15,6 +15,9 @@ struct FTG_CustomVersion
 		// Added TexturePath to FTG_Texture
 		TGTextureAddedTexturePath,
 
+		// Added BaseOutputSettings to TG_Expression
+		TGExpressionAddedBaseOutputSettings,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

@@ -35,6 +35,7 @@
 #include "Pins/STG_GraphMaterialIdMaskInfos.h"
 #include "Transform/Expressions/T_ExtractMaterialIds.h"
 #include "Pins/STG_GraphPinOutputSettings.h"
+#include "Pins/STG_GraphPinTextureDescriptor.h"
 #include "Pins/STG_GraphPinString.h"
 
 #include "NumericPropertyParams.h"
@@ -106,6 +107,7 @@ TSharedPtr<class SGraphPin> FTG_EditorGraphPanelPinFactory::CreatePin(class UEdG
 			UScriptStruct* Vector2DStruct = TBaseStructure<FVector2D>::Get();
 			UScriptStruct* RotatorStruct = TBaseStructure<FRotator>::Get();
 			UScriptStruct* OutputSettingsStruct = TBaseStructure<FTG_OutputSettings>::Get();
+			UScriptStruct* TextureDescSettingsStruct = TBaseStructure<FTG_TextureDescriptor>::Get();
 
 			if (InPin->PinType.PinSubCategoryObject == ColorStruct)
 			{
@@ -130,6 +132,10 @@ TSharedPtr<class SGraphPin> FTG_EditorGraphPanelPinFactory::CreatePin(class UEdG
 			else if (InPin->PinType.PinSubCategoryObject == OutputSettingsStruct)
 			{
 				return SNew(STG_GraphPinOutputSettings, InPin);
+			}
+			else if (InPin->PinType.PinSubCategoryObject == TextureDescSettingsStruct)
+			{
+				return SNew(STG_GraphPinTextureDescriptor, InPin);
 			}
 		}
 		else if(InPin->PinType.PinCategory == UTG_EdGraphSchema::PC_Array)

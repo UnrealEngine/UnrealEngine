@@ -6,13 +6,14 @@
 #include "Data/RawBuffer.h"
 #include "Model/Mix/MixSettings.h"
 #include "2D/TextureHelper.h"
+#include "Misc/OutputDeviceNull.h"
 #include "TG_Texture.generated.h"
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct TEXTUREGRAPH_API FTG_TextureDescriptor
 {
-	GENERATED_BODY()
-		FTG_TextureDescriptor()
+	GENERATED_USTRUCT_BODY()
+	FTG_TextureDescriptor()
 	{
 	}
 
@@ -25,11 +26,11 @@ struct TEXTUREGRAPH_API FTG_TextureDescriptor
 
 public:
 	// Width of the texture in pixels. Auto means system will detect automatically based on other images
-	UPROPERTY(EditAnywhere, Category = "TextureDescriptor")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Advanced", Meta = (NoResetToDefault))
 		EResolution Width = EResolution::Auto;		
 
 	// Height of the texture in pixels. Auto means system will detect automatically based on other images
-	UPROPERTY(EditAnywhere, Category = "TextureDescriptor")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Advanced", Meta = (NoResetToDefault))
 		EResolution Height = EResolution::Auto;	
 
 #if WITH_EDITORONLY_DATA
@@ -42,8 +43,14 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 	
-	UPROPERTY(EditAnywhere, Category = "TextureDescriptor", DisplayName = "Texture Format")
+	//UPROPERTY(EditAnywhere, Category = "TextureDescriptor", DisplayName = "Texture Format")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Advanced", DisplayName = "Texture Format", Meta = (NoResetToDefault))
 		ETG_TextureFormat TextureFormat = ETG_TextureFormat::Auto;
+
+	bool operator==(const FTG_TextureDescriptor& RHS) const
+	{
+		return Width == RHS.Width && Height == RHS.Height && TextureFormat == RHS.TextureFormat;
+	}
 
 	friend FArchive& operator<<(FArchive& Ar, FTG_TextureDescriptor& D)
 	{
@@ -70,6 +77,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FORCEINLINE bool IsDefault() const
 	{
 		return Width == EResolution::Auto && Height == EResolution::Auto && TextureFormat == ETG_TextureFormat::Auto;
+	}
+
+	void InitFromString(const FString& StrVal)
+	{
+		FOutputDeviceNull NullOut;
+		FTG_TextureDescriptor::StaticStruct()->ImportText(*StrVal, this, /*OwnerObject*/nullptr, 0, &NullOut, FTG_TextureDescriptor::StaticStruct()->GetName(), /*bAllowNativeOverride*/true);
+	}
+
+	FString ToString() const
+	{
+		FString ExportString;
+		FTG_TextureDescriptor::StaticStruct()->ExportText(ExportString, this, this, /*OwnerObject*/nullptr, /*PortFlags*/0, /*ExportRootScope*/nullptr);
+		return ExportString;
 	}
 };
 

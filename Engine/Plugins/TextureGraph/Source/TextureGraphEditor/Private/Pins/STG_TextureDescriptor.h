@@ -30,7 +30,7 @@ public:
 	SLATE_BEGIN_ARGS(STG_TextureDescriptor)
 		:
 		_DescriptionMaxWidth(250.0f)
-		,_ShowingAsPin(false)
+		,_ShowingAsPin(true)
 		, _PropertyHandle(nullptr)
 	{}
 

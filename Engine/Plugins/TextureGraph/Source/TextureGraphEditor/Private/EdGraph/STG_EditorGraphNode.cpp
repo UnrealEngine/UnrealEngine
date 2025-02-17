@@ -329,7 +329,7 @@ void STG_EditorGraphNode::UpdateGraphNode()
 	CreateInputSideAddButton(LeftNodeBox);
 	CreateOutputSideAddButton(RightNodeBox);
 	CreateAdvancedViewArrow(InnerVerticalBox);
-	CreateNodeSettingsLayout();
+	//CreateNodeSettingsLayout();
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
@@ -546,6 +546,38 @@ TSharedRef<SWidget> STG_EditorGraphNode::CreateNodeSettings()
 	{
 		UTG_Pin* TGPin = Schema->GetTGPinFromEdPin(Pin);
 		FTG_Texture& Texture = TGPin->GetNodePtr()->GetGraph()->GetVar(TGPin->GetId())->EditAs<FTG_Texture>();
+
+		TSharedPtr<SGraphPin> NewPin = CreatePinWidget(Pin);
+		check(NewPin.IsValid());
+		SetPinIcon(NewPin.ToSharedRef());
+
+		this->AddPin(NewPin.ToSharedRef());
+
+			//bool bShowLabel = true;
+			//// check if there is a display name defined for the property, we use that as the Pin Name
+			//if (Property && Property->HasMetaData("PinDisplayName"))
+			//{
+			//	FString DisplayName = Property->GetMetaData("PinDisplayName");
+			//	if (!DisplayName.IsEmpty())
+			//	{
+			//		CurPin->PinFriendlyName = FText::FromString(DisplayName);
+			//	}
+			//	else
+			//	{
+			//		NewPin->SetShowLabel(false);
+			//		bShowLabel = false;
+			//	}
+			//}
+
+			//Hide pin icon for not connectable pins
+			//If the pin do not have label then Icon space is not required
+			//If the pin has a label then we need to the hidden icon space to allign better with connectable pins
+		//	if (!NewPin->GetIsConnectable())
+		//	{
+		//		NewPin->GetPinImageWidget()->SetVisibility(bShowLabel ? EVisibility::Hidden : EVisibility::Collapsed);
+		//	}
+		//}
+
 			
 		Widget->AddSlot().HAlign(HAlign_Fill)
 		.Padding(Settings->GetNonPinNodeBodyPadding())

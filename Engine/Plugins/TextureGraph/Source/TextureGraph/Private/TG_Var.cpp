@@ -80,6 +80,12 @@ template <> FString TG_Var_LogValue(FTG_OutputSettings& Value)
 	return LogMessage;
 }
 
+template <> FString TG_Var_LogValue(FTG_TextureDescriptor& Value)
+{
+	FString LogMessage = Value.ToString();
+	return LogMessage;
+}
+
 template <> FString TG_Var_LogValue(FPatternMaskPlacement_TS& Value)
 {
 	FString LogMessage = Value.ToString();
@@ -167,22 +173,32 @@ template <> void TG_Var_SetValueFromString(FTG_OutputSettings& Value, const FStr
 {
 	Value.InitFromString(StrVal);
 }
+
+template <> void TG_Var_SetValueFromString(FTG_TextureDescriptor& Value, const FString& StrVal)
+{
+	Value.InitFromString(StrVal);
+}
+
 template <> void TG_Var_SetValueFromString(FPatternMaskPlacement_TS& Value, const FString& StrVal)
 {
 	Value.InitFromString(StrVal);
 }
+
 template <> void TG_Var_SetValueFromString(FPatternMaskJitter_TS& Value, const FString& StrVal)
 {
 	Value.InitFromString(StrVal);
 }
+
 template <> void TG_Var_SetValueFromString(FPatternMaskBevel_TS& Value, const FString& StrVal)
 {
 	Value.InitFromString(StrVal);
 }
+
 template <> void TG_Var_SetValueFromString(FPatternMaskCutout_TS& Value, const FString& StrVal)
 {
 	Value.InitFromString(StrVal);
 }
+
 template <> void TG_Var_SetValueFromString(FGradientDir_TS& Value, const FString& StrVal)
 {
 	Value.InitFromString(StrVal);
@@ -471,6 +487,11 @@ void VarPropertySerializer_FTG_OutputSettings(FTG_Var::VarPropertySerialInfo& In
 	Generic_Struct_Serializer<FTG_OutputSettings>(Info);
 }
 
+void VarPropertySerializer_FTG_TextureDescriptor(FTG_Var::VarPropertySerialInfo& Info)
+{
+	Generic_Struct_Serializer<FTG_TextureDescriptor>(Info);
+}
+
 void VarPropertySerializer_FGradientDir_TS(FTG_Var::VarPropertySerialInfo& Info)
 {
 	Generic_Struct_Serializer<FGradientDir_TS>(Info);
@@ -510,6 +531,7 @@ FTG_Var::VarPropertySerializerMap FTG_Var::DefaultPropertySerializers
 		VAR_PROPERTY_SERIALIZER_DEF(FVector2f),
 		VAR_PROPERTY_SERIALIZER_DEF(FLinearColor),
 		VAR_PROPERTY_SERIALIZER_DEF(FTG_OutputSettings),
+		VAR_PROPERTY_SERIALIZER_DEF(FTG_TextureDescriptor),
 		VAR_PROPERTY_SERIALIZER_DEF(FTG_Variant),
 		VAR_PROPERTY_SERIALIZER_DEF(FGradientDir_TS),
 		VAR_PROPERTY_SERIALIZER_DEF(FPatternMaskCutout_TS),
@@ -742,6 +764,11 @@ void VarArchiveSerializer_FTG_OutputSettings(FTG_Var::VarArchiveSerialInfo& Info
 {
 	Generic_Simple_ArSerializer<FTG_OutputSettings>(Info);
 }
+
+void VarArchiveSerializer_FTG_TextureDescriptor(FTG_Var::VarArchiveSerialInfo& Info)
+{
+	Generic_Simple_ArSerializer<FTG_TextureDescriptor>(Info);
+}
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 FTG_Var::VarArchiveSerializerMap FTG_Var::DefaultArchiveSerializers
 (
@@ -756,7 +783,8 @@ FTG_Var::VarArchiveSerializerMap FTG_Var::DefaultArchiveSerializers
 		VAR_ARCHIVE_SERIALIZER_DEF(FVector2f),
 		VAR_ARCHIVE_SERIALIZER_DEF(FLinearColor),
 		VAR_ARCHIVE_SERIALIZER_DEF(FTG_VariantArray),
-		VAR_ARCHIVE_SERIALIZER_DEF(FTG_OutputSettings)
+		VAR_ARCHIVE_SERIALIZER_DEF(FTG_OutputSettings),
+		VAR_ARCHIVE_SERIALIZER_DEF(FTG_TextureDescriptor)
 	}
 ); 
 

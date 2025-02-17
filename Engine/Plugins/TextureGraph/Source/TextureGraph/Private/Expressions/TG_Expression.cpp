@@ -152,7 +152,15 @@ bool UTG_Expression::CanEditChange(const FProperty* InProperty) const
 			// Make property not editable if pin is connected and is of type input or settings
 			bIsEditable = !(Pin->IsConnected() && (Pin->IsInput() || Pin->IsSetting()));	
 		}
+
+		const FName PropertyName = InProperty->GetFName();
+
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(UTG_Expression, BaseOutputSettings))
+		{
+			bIsEditable = ShouldShowSettings();
+		}
 	}
+
 	return bIsEditable;
 }
 
@@ -279,6 +287,17 @@ void UTG_Expression::SetupAndEvaluate(FTG_EvaluationContext* InContext)
 	// Copy Output var values TO this expression's matching properties (Mainly to copy existing thumbs for Output FTG_Textures)
 	for (auto& OutputVar : InContext->Outputs.VarArguments)
 	{
+		if (OutputVar.Value.Argument.IsTexture())
+		{
+			FTG_Texture& Texture = OutputVar.Value.Var->GetAs<FTG_Texture>();
+			Texture.Descriptor = BaseOutputSettings;
+		}
+		else if (OutputVar.Value.Argument.IsVariant())
+		{
+			FTG_Variant& Variant = OutputVar.Value.Var->GetAs<FTG_Variant>();
+			if (Variant.IsTexture())
+				Variant.GetTexture().Descriptor = BaseOutputSettings;
+		}
 		OutputVar.Value.Var->CopyTo(this, OutputVar.Value.Argument);
 	}
 
