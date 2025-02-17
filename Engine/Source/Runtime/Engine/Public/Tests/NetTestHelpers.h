@@ -209,6 +209,12 @@ struct FTestWorlds
 	 */
 	ENGINE_API UObject* FindReplicatedObjectOnClient(UObject* ServerObject, uint32 ClientIndex) const;
 
+	template<typename T>
+	T* FindReplicatedObjectOnClient(UObject* ServerObject, uint32 ClientIndex) const
+	{
+		return Cast<T>(FindReplicatedObjectOnClient(ServerObject, ClientIndex));
+	}
+
 	/**
 	 * Returns if the the remote instance of a replicated object exists on the client or not.
 	 * @param ServerObject The server object you want to see if it is replicated
