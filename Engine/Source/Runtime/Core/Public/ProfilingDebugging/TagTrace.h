@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
+
 #include "CoreTypes.h"
+#include "ProfilingDebugging/MemoryTrace.h"
 #include "Trace/Config.h"
 #include "Trace/Detail/LogScope.h"
 
@@ -80,7 +82,7 @@ public:
 class FMemScopePtr
 {
 public:
-	CORE_API FMemScopePtr(uint64 InPtr);
+	CORE_API FMemScopePtr(uint64 InPtr, HeapId InRootHeap = EMemoryTraceRootHeap::SystemMemory);
 	CORE_API ~FMemScopePtr();
 private:
 	UE::Trace::Private::FScopedLogScope Inner;
@@ -88,7 +90,8 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////
 #define UE_MEMSCOPE(InTag)					FMemScope PREPROCESSOR_JOIN(MemScope,__LINE__)(InTag);
-#define UE_MEMSCOPE_PTR(InPtr)				FMemScopePtr PREPROCESSOR_JOIN(MemPtrScope,__LINE__)((uint64)InPtr);
+// UE_MEMSCOPE_PTR(InPtr) or UE_MEMSCOPE_PTR(InPtr, InRootHeap)
+#define UE_MEMSCOPE_PTR(InPtr, ...)			FMemScopePtr PREPROCESSOR_JOIN(MemPtrScope,__LINE__)((uint64)InPtr, ##__VA_ARGS__);
 #define UE_MEMSCOPE_DEFAULT(InTag)			FDefaultMemScope PREPROCESSOR_JOIN(MemScope,__LINE__)(InTag);
 #define UE_MEMSCOPE_UNINITIALIZED(Line)		FMemScope PREPROCESSOR_JOIN(MemScope,Line);
 #define UE_MEMSCOPE_ACTIVATE(Line, InTag)	PREPROCESSOR_JOIN(MemScope,Line).SetTagAndActivate(InTag);
