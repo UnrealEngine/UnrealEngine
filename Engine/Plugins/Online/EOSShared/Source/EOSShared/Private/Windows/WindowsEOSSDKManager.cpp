@@ -83,10 +83,13 @@ IEOSPlatformHandlePtr FWindowsEOSSDKManager::CreatePlatform(const FEOSSDKPlatfor
 	if (PlatformConfig.bWindowsEnableOverlayD3D10) PlatformOptions.Flags |= EOS_PF_WINDOWS_ENABLE_OVERLAY_D3D10;
 	if (PlatformConfig.bWindowsEnableOverlayOpenGL) PlatformOptions.Flags |= EOS_PF_WINDOWS_ENABLE_OVERLAY_OPENGL;
 
-#if !PLATFORM_CPU_ARM_FAMILY
 	if (PlatformConfig.bEnableRTC)
 	{
+#if !PLATFORM_CPU_ARM_FAMILY
 		static const FString XAudioPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries/ThirdParty/Windows/XAudio2_9"), PLATFORM_64BITS ? TEXT("x64") : TEXT("x86"), TEXT("xaudio2_9redist.dll")));
+#else
+		static const FString XAudioPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*FPaths::Combine(FWindowsPlatformProcess::WindowsSystemDir(), TEXT("xaudio2_9.dll"))); // must use the system xaudio DLL as there's no arm64 redist version
+#endif
 		static const FTCHARToUTF8 Utf8XAudioPath(*XAudioPath);
 
 		static EOS_Windows_RTCOptions WindowsRTCOptions = {};
@@ -96,7 +99,6 @@ IEOSPlatformHandlePtr FWindowsEOSSDKManager::CreatePlatform(const FEOSSDKPlatfor
 
 		const_cast<EOS_Platform_RTCOptions*>(PlatformOptions.RTCOptions)->PlatformSpecificOptions = &WindowsRTCOptions;
 	}
-#endif
 
 	return FEOSSDKManager::CreatePlatform(PlatformConfig, PlatformOptions);
 }

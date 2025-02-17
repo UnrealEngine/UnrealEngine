@@ -1403,6 +1403,24 @@ FString FWindowsPlatformProcess::GetApplicationSettingsDir(const ApplicationSett
 	return WindowsApplicationSettingsDir;
 }
 
+const TCHAR* FWindowsPlatformProcess::WindowsSystemDir()
+{
+	static FString WindowsSystemDir;
+	if( !WindowsSystemDir.Len() )
+	{
+		TCHAR* SystemPath;
+
+		HRESULT Ret = SHGetKnownFolderPath(FOLDERID_System, 0, nullptr, &SystemPath);
+		if (SUCCEEDED(Ret))
+		{
+			WindowsSystemDir = FString(SystemPath).Replace(TEXT("\\"), TEXT("/"));
+			CoTaskMemFree(SystemPath);
+		}
+	}
+	return *WindowsSystemDir;
+
+}
+
 const TCHAR* FWindowsPlatformProcess::ComputerName()
 {
 	static TCHAR Result[256] = {};

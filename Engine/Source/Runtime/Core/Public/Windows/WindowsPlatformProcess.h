@@ -150,6 +150,7 @@ public:
 	static CORE_API const TCHAR* UserSettingsDirMediumIntegrity();
 	static CORE_API const TCHAR* ApplicationSettingsDir();
 	static CORE_API FString GetApplicationSettingsDir(const ApplicationSettingsContext& Settings);
+	static CORE_API const TCHAR* WindowsSystemDir();
 	static CORE_API const TCHAR* ComputerName();
 	static CORE_API const TCHAR* UserName(bool bOnlyAlphaNumeric = true);
 	static CORE_API void SetCurrentWorkingDirectoryToBaseDir();
