@@ -600,16 +600,6 @@ void FD3D12DynamicRHI::RHIReadSurfaceData(FRHITexture* InRHITexture, FIntRect In
 	const uint32 GPUIndex = InFlags.GetGPUIndex();
 	TArray<uint8> OutDataRaw;
 
-	// Could be back buffer reference texture, so get the correct D3D12 texture here
-	// We know already that it's a FD3D12Texture2D so cast is safe
-#if D3D12RHI_USE_DUMMY_BACKBUFFER
-	if (EnumHasAnyFlags(InRHITexture->GetFlags(), TexCreate_Presentable))
-	{
-		FD3D12BackBufferReferenceTexture2D* BufferBufferReferenceTexture = (FD3D12BackBufferReferenceTexture2D*)InRHITexture;
-		InRHITexture = BufferBufferReferenceTexture->GetBackBufferTexture();
-	}
-#endif
-
 	// Retrieve the base texture
 	FD3D12Texture* DestTexture2D = FD3D12CommandContext::RetrieveTexture(InRHITexture, GPUIndex);
 
