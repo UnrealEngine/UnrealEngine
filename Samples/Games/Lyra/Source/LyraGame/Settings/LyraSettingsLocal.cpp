@@ -338,7 +338,6 @@ namespace LyraSettingsHelpers
 
 //////////////////////////////////////////////////////////////////////
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 ULyraSettingsLocal::ULyraSettingsLocal()
 {
 	if (!HasAnyFlags(RF_ClassDefaultObject) && FSlateApplication::IsInitialized())
@@ -348,7 +347,6 @@ ULyraSettingsLocal::ULyraSettingsLocal()
 
 	SetToDefaults();
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void ULyraSettingsLocal::SetToDefaults()
 {

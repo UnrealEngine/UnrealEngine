@@ -68,10 +68,6 @@ public:
 	void SetBoundAction(FName NewBoundAction);
 
 	/** Force this keybind to be a hold keybind */
-	UFUNCTION(BlueprintCallable, Category = "Keybind Widget", meta=(DeprecatedFunction, DeprecationMessage = "Use SetForcedHoldKeybindStatus instead"))
-	void SetForcedHoldKeybind(bool InForcedHoldKeybind);
-
-	/** Force this keybind to be a hold keybind */
 	UFUNCTION(BlueprintCallable, Category = "Keybind Widget")
 	void SetForcedHoldKeybindStatus(ECommonKeybindForcedHoldStatus InForcedHoldKeybindStatus);
 

@@ -156,19 +156,6 @@ FText ULyraSettingKeyboardInput::GetKeyTextFromSlot(const EPlayerMappableKeySlot
 	return EKeys::Invalid.GetDisplayName();
 }
 
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FText ULyraSettingKeyboardInput::GetPrimaryKeyText() const
-{
-	return GetKeyTextFromSlot(EPlayerMappableKeySlot::First);
-}
-
-FText ULyraSettingKeyboardInput::GetSecondaryKeyText() const
-{
-	return GetKeyTextFromSlot(EPlayerMappableKeySlot::Second);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 void ULyraSettingKeyboardInput::ResetToDefault()
 {	
 	if (UEnhancedInputUserSettings* Settings = GetUserSettings())
