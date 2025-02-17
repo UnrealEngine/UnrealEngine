@@ -356,7 +356,7 @@ void AMassSpawner::DoSpawning()
 	if (AssetsToLoad.Num())
 	{
 		FStreamableManager& StreamableManager = UAssetManager::GetStreamableManager();
-		StreamingHandle = StreamableManager.RequestAsyncLoad(AssetsToLoad, GenerateSpawningPoints);
+		StreamingHandle = StreamableManager.RequestAsyncLoad(AssetsToLoad, FStreamableDelegate::CreateWeakLambda(this, GenerateSpawningPoints));
 	}
 	else
 	{
