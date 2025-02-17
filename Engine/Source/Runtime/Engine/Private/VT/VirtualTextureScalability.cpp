@@ -63,6 +63,14 @@ namespace VirtualTextureScalability
 		ECVF_RenderThreadSafe | ECVF_Scalability
 	);
 
+	static TAutoConsoleVariable<int32> CVarVirtualTextureFeedbackFactor(
+		TEXT("r.vt.FeedbackFactor"),
+		16,
+		TEXT("The size of the VT feedback buffer is calculated by dividing the render resolution by this factor.")
+		TEXT("The value set here is rounded up to the nearest power of two before use."),
+		ECVF_RenderThreadSafe | ECVF_Scalability
+	);
+
 	static TAutoConsoleVariable<int32> CVarVTPageFreeThreshold(
 		TEXT("r.VT.PageFreeThreshold"),
 		60,
@@ -211,6 +219,11 @@ namespace VirtualTextureScalability
 		}
 #endif
 		return CVarVTMaxReleasedPerFrame.GetValueOnAnyThread();
+	}
+
+	uint32 GetVirtualTextureFeedbackFactor()
+	{
+		return CVarVirtualTextureFeedbackFactor.GetValueOnAnyThread();
 	}
 
 	uint32 GetPageFreeThreshold()

@@ -13,16 +13,12 @@
 #include "Templates/RefCounting.h"
 
 class FRDGBuilder;
-class FSceneViewFamily;
 
-/** Returns the scale used to divide the scene texture resolution to get the virtual texture feedback resolution. */
-extern int32 GetVirtualTextureFeedbackScale(FSceneViewFamily const* InViewFamily);
-
-/** Get size for a virtual texture feedback buffer. This is calculated internally by applying GetVirtualTextureFeedbackScale() to the SceneTextureExtent. */
-extern int32 GetVirtualTextureFeedbackBufferSize(FSceneViewFamily const* InViewFamily, FIntPoint InSceneTextureExtent);
+/** Get size for a virtual texture feedback buffer. */
+extern uint32 GetVirtualTextureFeedbackBufferSize(FIntPoint InSceneTextureExtent, uint32 InVirtualTextureTileSize);
 
 /** Returns a value from the sampling sequence used to traverse each feedback tile. */
-extern uint32 SampleVirtualTextureFeedbackSequence(FSceneViewFamily const* InViewFamily, uint32 InFrameIndex);
+extern uint32 SampleVirtualTextureFeedbackSequence(uint32 InFrameIndex, uint32 InVirtualTextureFeedbackTileSize);
 
 /** 
  * Description of how to interpret an RHIBuffer that is being fed to the virtual texture feedback system.
@@ -47,12 +43,15 @@ struct FVirtualTextureFeedbackBufferDesc
 class FVirtualTextureFeedbackBuffer : public FRenderResource
 {
 public:
-	// Allocates and prepares the feedback buffer for submission.
+	// Allocates and prepares the feedback buffer for write access.
 	void Begin(FRDGBuilder& GraphBuilder, uint32 InFeedbackBufferSize, ERHIFeatureLevel::Type InFeatureLevel);
 
 	// Submits the feedback buffer for readback.
 	void End(FRDGBuilder& GraphBuilder);
 
+	// Get the size of the feedback buffer from the last call to Begin().
+	uint32 GetBufferSize() const;
+	// Get the UAV of the feedback buffer.
 	FRHIUnorderedAccessView* GetUAV() const;
 
 	//~ Begin FRenderResource Interface
@@ -60,6 +59,7 @@ public:
 	//~ End FRenderResource Interface
 
 private:
+	bool bIsInBeginEndScope = false;
 	uint32 FeedbackBufferSize = 0;
 	ERHIFeatureLevel::Type FeatureLevel = ERHIFeatureLevel::Num;
 	TRefCountPtr<FRDGPooledBuffer> PooledBuffer;

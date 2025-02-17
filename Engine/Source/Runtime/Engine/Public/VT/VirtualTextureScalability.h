@@ -16,6 +16,8 @@ namespace VirtualTextureScalability
 	ENGINE_API int32 GetMaxContinuousUpdatesPerFrame();
 	/** Get max allocated virtual textures to release per frame. */
 	ENGINE_API int32 GetMaxAllocatedVTReleasedPerFrame();
+	/** Get the size of the virtual texture feedback tiles. */
+	ENGINE_API uint32 GetVirtualTextureFeedbackFactor();
 	/** Get the number of frames a page must be unused, before it's considered free */
 	ENGINE_API uint32 GetPageFreeThreshold();
 	/** Get the number of frames a page must be unused, before it is unmapped instead of updated during RVT page invalidation. */

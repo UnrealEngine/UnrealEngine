@@ -29,6 +29,7 @@
 #include "UObject/Interface.h"
 #include "TextureResource.h"
 #include "HDRHelper.h"
+#include "VT/VirtualTextureScalability.h"
 
 DEFINE_LOG_CATEGORY(LogBufferVisualization);
 DEFINE_LOG_CATEGORY(LogNaniteVisualization);
@@ -360,15 +361,6 @@ static TAutoConsoleVariable<bool> CVarOrthoCameraHeightAsViewTarget(
 	TEXT("Sets whether to use the camera height as a pseudo camera to view target.\n")
 	TEXT("Primarily helps with VSM clipmap selection and avoids overcorrecting NearPlanes.\n"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
-
-int32 GVirtualTextureFeedbackFactor = 16;
-static FAutoConsoleVariableRef CVarVirtualTextureFeedbackFactor(
-	TEXT("r.vt.FeedbackFactor"),
-	GVirtualTextureFeedbackFactor,
-	TEXT("The size of the VT feedback buffer is calculated by dividing the render resolution by this factor.")
-	TEXT("The value set here is rounded up to the nearest power of two before use."),
-	ECVF_RenderThreadSafe);
-
 
 static int32 GHairStrandsComposeDOFDepth = 1;
 static FAutoConsoleVariableRef CVarHairStrandsComposeDOFDepth(
@@ -3015,7 +3007,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bCurrentlyBeingEdited = false;
 
 	bOverrideVirtualTextureThrottle = false;
-	VirtualTextureFeedbackFactor = GVirtualTextureFeedbackFactor;
+	VirtualTextureFeedbackFactor = VirtualTextureScalability::GetVirtualTextureFeedbackFactor();
 
 	if (IsDefaultBackBufferLinearSDR())
 	{

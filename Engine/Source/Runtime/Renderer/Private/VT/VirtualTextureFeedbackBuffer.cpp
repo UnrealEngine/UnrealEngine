@@ -24,31 +24,30 @@ static FAutoConsoleVariableRef CVarVirtualTextureFeedbackCompactionFactor(
 	TEXT("to account for compaction of duplicate page ids."),
 	ECVF_RenderThreadSafe);
 
-int32 GetVirtualTextureFeedbackScale(FSceneViewFamily const* InViewFamily)
+uint32 GetVirtualTextureFeedbackBufferSize(FIntPoint InSceneTextureExtent, uint32 InVirtualTextureFeedbackTileSize)
 {
-	// Round to nearest power of two to ensure that shader maths is efficient and sampling sequence logic is simple.
-	const int32 VirtualTextureFeedbackFactor = InViewFamily ? InViewFamily->VirtualTextureFeedbackFactor : 0;
-	return FMath::RoundUpToPowerOfTwo(FMath::Max(VirtualTextureFeedbackFactor, 1));
-}
+	// Tile size must be power or 2.
+	check(InVirtualTextureFeedbackTileSize == 1 << FMath::FloorLog2(InVirtualTextureFeedbackTileSize));
 
-int32 GetVirtualTextureFeedbackBufferSize(FSceneViewFamily const* InViewFamily, FIntPoint InSceneTextureExtent)
-{
-	FIntPoint ScaledExtent = FIntPoint::DivideAndRoundUp(InSceneTextureExtent, GetVirtualTextureFeedbackScale(InViewFamily));
-	return ScaledExtent.X * ScaledExtent.Y * GVirtualTextureFeedbackOverdrawFactor;
+	FIntPoint ScaledExtent = FIntPoint::DivideAndRoundUp(InSceneTextureExtent, InVirtualTextureFeedbackTileSize);
+	return ScaledExtent.X * ScaledExtent.Y * FMath::Max(GVirtualTextureFeedbackOverdrawFactor, 1);
 }
 
 static uint32 GetVirtualTextureCompactedFeedbackBufferSize(uint32 InSourceBufferSize)
 {
 	// Could possibly do this dynamically according to some tracked recent high watermark?
-	const int32 CompactedBufferSize = InSourceBufferSize / GVirtualTextureFeedbackCompactionFactor;
+	const uint32 CompactedBufferSize = InSourceBufferSize / FMath::Max(GVirtualTextureFeedbackCompactionFactor, 1);
 	// Size needs to be power of two for hash table wrapping.
-	const int32 AlignedCompactedBufferSize = FMath::RoundUpToPowerOfTwo(FMath::Clamp(CompactedBufferSize, 16, 16 * 1024));
+	const uint32 AlignedCompactedBufferSize = FMath::RoundUpToPowerOfTwo(FMath::Clamp(CompactedBufferSize, 16u, 16u * 1024u));
 	return AlignedCompactedBufferSize;
 }
 
-uint32 SampleVirtualTextureFeedbackSequence(FSceneViewFamily const* InViewFamily, uint32 InFrameIndex)
+uint32 SampleVirtualTextureFeedbackSequence(uint32 InFrameIndex, uint32 InVirtualTextureFeedbackTileSize)
 {
-	const uint32 TileSize = GetVirtualTextureFeedbackScale(InViewFamily);
+	// Tile size must be power or 2.
+	check(InVirtualTextureFeedbackTileSize == 1 << FMath::FloorLog2(InVirtualTextureFeedbackTileSize));
+
+	const uint32 TileSize = InVirtualTextureFeedbackTileSize;
 	const uint32 TileSizeLog2 = FMath::CeilLogTwo(TileSize);
 	const uint32 SequenceSize = FMath::Square(TileSize);
 	const uint32 PixelIndex = InFrameIndex % SequenceSize;
@@ -97,11 +96,10 @@ void FVirtualTextureFeedbackBuffer::Begin(FRDGBuilder& GraphBuilder, uint32 InFe
 	FRDGBufferDesc BufferDesc(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FeedbackBufferSize));
 	BufferDesc.Usage |= BUF_SourceCopy;
 
-	if (AllocatePooledBuffer(BufferDesc, PooledBuffer, TEXT("VirtualTexture_FeedbackBuffer")))
-	{
-		FRDGBufferUAVDesc UAVDesc{};
-		UAV = PooledBuffer->GetOrCreateUAV(GraphBuilder.RHICmdList, UAVDesc);
-	}
+	AllocatePooledBuffer(BufferDesc, PooledBuffer, TEXT("VirtualTexture_FeedbackBuffer"));
+	
+	FRDGBufferUAVDesc UAVDesc{};
+	UAV = PooledBuffer->GetOrCreateUAV(GraphBuilder.RHICmdList, UAVDesc);
 
 	AddPass(GraphBuilder, RDG_EVENT_NAME("VirtualTextureClear"), [UAV = UAV](FRDGAsyncTask, FRHICommandList& RHICmdList)
 	{
@@ -111,10 +109,18 @@ void FVirtualTextureFeedbackBuffer::Begin(FRDGBuilder& GraphBuilder, uint32 InFe
 		RHICmdList.Transition(FRHITransitionInfo(UAV, ERHIAccess::UAVCompute, ERHIAccess::UAVMask));
 		RHICmdList.BeginUAVOverlap(UAV);
 	});
+
+	bIsInBeginEndScope = true;
 }
 
 void FVirtualTextureFeedbackBuffer::End(FRDGBuilder& GraphBuilder)
 {
+	if (!bIsInBeginEndScope)
+	{
+		return;
+	}
+	bIsInBeginEndScope = false;
+
 	AddPass(GraphBuilder, RDG_EVENT_NAME("VirtualTextureFeedbackTransition"), [UAV = UAV](FRHICommandListImmediate& RHICmdList)
 	{
 		RHICmdList.EndUAVOverlap(UAV);
@@ -238,9 +244,14 @@ void FVirtualTextureFeedbackBuffer::End(FRDGBuilder& GraphBuilder)
 	SubmitVirtualTextureFeedbackBuffer(GraphBuilder, CompactedFeedbackBuffer, CompactedDesc);
 }
 
+uint32 FVirtualTextureFeedbackBuffer::GetBufferSize() const
+{
+	return bIsInBeginEndScope ? FeedbackBufferSize : 0;
+}
+
 FRHIUnorderedAccessView* FVirtualTextureFeedbackBuffer::GetUAV() const
 {
-	return UAV ? UAV : GEmptyStructuredBufferWithUAV->UnorderedAccessViewRHI.GetReference();
+	return UAV != nullptr && bIsInBeginEndScope ? UAV : GEmptyStructuredBufferWithUAV->UnorderedAccessViewRHI.GetReference();
 }
 
 void FVirtualTextureFeedbackBuffer::ReleaseRHI()

@@ -2921,6 +2921,8 @@ private:
 
 // The noise textures need to be set in Slate too.
 RENDERER_API void UpdateNoiseTextureParameters(FViewUniformShaderParameters& ViewUniformShaderParameters);
+// The virtual texture feedback also needs to be set in Slate.
+RENDERER_API void UpdateVirtualTextureFeedbackParameters(FViewUniformShaderParameters& ViewUniformShaderParameters);
 
 struct FFastVramConfig
 {
