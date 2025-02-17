@@ -1028,6 +1028,40 @@ uint32 FRDGAsyncScatterUploadBuffer::GetNumBytes() const
 	return TryGetSize(ScatterBuffer) + TryGetSize(UploadBuffer);
 }
 
+FRDGScatterUploadBuilder* FRDGScatterUploadBuilder::Create(FRDGBuilder& GraphBuilder)
+{
+	return GraphBuilder.AllocObject<FRDGScatterUploadBuilder>();
+}
+
+UE::Tasks::FTask FRDGScatterUploadBuilder::Execute(FRDGBuilder& GraphBuilder)
+{
+	if (Passes.IsEmpty())
+	{
+		return {};
+	}
+
+	const bool bUseAsyncTask = MaxBytes > 32 * 1024;
+
+	UE::Tasks::FTask Task = GraphBuilder.AddCommandListSetupTask([this] (FRHICommandList& RHICmdList)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FRDGScatterUploadBuilder);
+		for (auto& Pass : Passes)
+		{
+			Pass.Uploader->Lock(RHICmdList);
+			Pass.Function(*Pass.Uploader);
+			Pass.Uploader->Unlock(RHICmdList);
+		}
+
+	}, bUseAsyncTask);
+
+	for (auto& Pass : Passes)
+	{
+		Pass.UploadBuffer.End(GraphBuilder, Pass.Uploader);
+	}
+
+	return Task;
+}
+
 template<typename ResourceType>
 void MemsetResource(FRHICommandList& RHICmdList, const ResourceType& DstBuffer, const FMemsetResourceParams& Params)
 {

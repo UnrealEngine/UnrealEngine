@@ -422,7 +422,7 @@ void FLumenSurfaceCacheAllocator::GetStats(FStats& Stats) const
 	Stats.Bins.Sort(FSortBySize());
 }
 
-void FLumenSceneData::UploadPageTable(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries)
+void FLumenSceneData::UploadPageTable(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& UploadBuilder, FLumenSceneFrameTemporaries& FrameTemporaries)
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "LumenUploadPageTable");
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
@@ -448,38 +448,42 @@ void FLumenSceneData::UploadPageTable(FRDGBuilder& GraphBuilder, FLumenSceneFram
 
 		if (NumElementsToUpload > 0)
 		{
-			PageTableUploadBuffer.Init(GraphBuilder, NumElementsToUpload, NumBytesPerElement, false, TEXT("Lumen.PageTableUpload"));
-
-			for (int32 PageIndex : PageTableIndicesToUpdateInBuffer)
+			UploadBuilder.AddPass(
+				GraphBuilder,
+				PageTableUploadBuffer,
+				PageTableBufferRDG,
+				NumElementsToUpload,
+				NumBytesPerElement,
+				TEXT("Lumen.PageTableUpload"),
+				[this] (FRDGScatterUploader& Uploader)
 			{
-				if (PageIndex < PageTable.Num())
+				for (int32 PageIndex : PageTableIndicesToUpdateInBuffer)
 				{
-					uint32 PackedData[2] = { 0, 0 };
-
-					if (PageTable.IsAllocated(PageIndex))
+					if (PageIndex < PageTable.Num())
 					{
-						const FLumenPageTableEntry& Page = PageTable[PageIndex];
+						uint32 PackedData[2] = { 0, 0 };
 
-						PackedData[0] |= ((Page.SampleAtlasBiasX & 0xFFF) << 0);
-						PackedData[0] |= ((Page.SampleAtlasBiasY & 0xFFF) << 12);
-						PackedData[0] |= ((Page.SampleCardResLevelX & 0xF) << 24);
-						PackedData[0] |= ((Page.SampleCardResLevelY & 0xF) << 28);
+						if (PageTable.IsAllocated(PageIndex))
+						{
+							const FLumenPageTableEntry& Page = PageTable[PageIndex];
 
-						PackedData[1] = Page.SamplePageIndex;
+							PackedData[0] |= ((Page.SampleAtlasBiasX & 0xFFF) << 0);
+							PackedData[0] |= ((Page.SampleAtlasBiasY & 0xFFF) << 12);
+							PackedData[0] |= ((Page.SampleCardResLevelX & 0xF) << 24);
+							PackedData[0] |= ((Page.SampleCardResLevelY & 0xF) << 28);
+
+							PackedData[1] = Page.SamplePageIndex;
+						}
+
+						Uploader.Add(PageIndex, PackedData);
 					}
-
-					PageTableUploadBuffer.Add(PageIndex, PackedData);
 				}
-			}
-
-			PageTableUploadBuffer.ResourceUploadTo(GraphBuilder, PageTableBufferRDG);
+			});
 		}
 	}
 
 	// CardPageBuffer
 	{
-		const FVector2D InvPhysicalAtlasSize = FVector2D(1.0f) / GetPhysicalAtlasSize();
-
 		TRefCountPtr<FRDGPooledBuffer> CardPageBufferOld = CardPageBuffer;
 
 		const int32 NumBytesPerElement = FLumenCardPageGPUData::DataStrideInFloat4s * sizeof(FVector4f);
@@ -489,43 +493,51 @@ void FLumenSceneData::UploadPageTable(FRDGBuilder& GraphBuilder, FLumenSceneFram
 
 		if (NumElementsToUpload > 0)
 		{
-			FLumenPageTableEntry NullPageTableEntry;
-
-			CardPageUploadBuffer.Init(GraphBuilder, NumElementsToUpload, FLumenCardPageGPUData::DataStrideInBytes, true, TEXT("Lumen.CardPageUploadBuffer"));
-
-			for (int32 PageIndex : PageTableIndicesToUpdateInBuffer)
+			UploadBuilder.AddPass(
+				GraphBuilder,
+				CardPageUploadBuffer,
+				CardPageBufferRDG,
+				NumElementsToUpload,
+				NumBytesPerElement,
+				TEXT("Lumen.CardPageUploadBuffer"),
+				[this] (FRDGScatterUploader& Uploader)
 			{
-				if (PageIndex < PageTable.Num())
+				const FVector2D InvPhysicalAtlasSize = FVector2D(1.0f) / GetPhysicalAtlasSize();
+
+				FLumenPageTableEntry NullPageTableEntry;
+
+				for (int32 PageIndex : PageTableIndicesToUpdateInBuffer)
 				{
-					uint32 ResLevelPageTableOffset = 0;
-					FIntPoint ResLevelSizeInTiles = FIntPoint(0, 0);
-
-					FVector4f* Data = (FVector4f*)CardPageUploadBuffer.Add_GetRef(PageIndex);
-
-					if (PageTable.IsAllocated(PageIndex) && PageTable[PageIndex].IsMapped())
+					if (PageIndex < PageTable.Num())
 					{
-						const FLumenPageTableEntry& PageTableEntry = PageTable[PageIndex];
-						const FLumenCard& Card = Cards[PageTableEntry.CardIndex];
-						const FLumenSurfaceMipMap& MipMap = Card.GetMipMap(PageTableEntry.ResLevel);
+						uint32 ResLevelPageTableOffset = 0;
+						FIntPoint ResLevelSizeInTiles = FIntPoint(0, 0);
 
-						ResLevelPageTableOffset = MipMap.PageTableSpanOffset;
-						ResLevelSizeInTiles = MipMap.GetSizeInPages() * (Lumen::PhysicalPageSize / Lumen::CardTileSize);
+						FVector4f* Data = (FVector4f*)Uploader.Add_GetRef(PageIndex);
 
-						if (PageTableEntry.IsSubAllocation())
+						if (PageTable.IsAllocated(PageIndex) && PageTable[PageIndex].IsMapped())
 						{
-							ResLevelSizeInTiles = PageTableEntry.SubAllocationSize / Lumen::CardTileSize;
-						}
+							const FLumenPageTableEntry& PageTableEntry = PageTable[PageIndex];
+							const FLumenCard& Card = Cards[PageTableEntry.CardIndex];
+							const FLumenSurfaceMipMap& MipMap = Card.GetMipMap(PageTableEntry.ResLevel);
 
-						FLumenCardPageGPUData::FillData(PageTableEntry, ResLevelPageTableOffset, ResLevelSizeInTiles, InvPhysicalAtlasSize, Data);
-					}
-					else
-					{
-						FLumenCardPageGPUData::FillData(NullPageTableEntry, ResLevelPageTableOffset, ResLevelSizeInTiles, InvPhysicalAtlasSize, Data);
+							ResLevelPageTableOffset = MipMap.PageTableSpanOffset;
+							ResLevelSizeInTiles = MipMap.GetSizeInPages() * (Lumen::PhysicalPageSize / Lumen::CardTileSize);
+
+							if (PageTableEntry.IsSubAllocation())
+							{
+								ResLevelSizeInTiles = PageTableEntry.SubAllocationSize / Lumen::CardTileSize;
+							}
+
+							FLumenCardPageGPUData::FillData(PageTableEntry, ResLevelPageTableOffset, ResLevelSizeInTiles, InvPhysicalAtlasSize, Data);
+						}
+						else
+						{
+							FLumenCardPageGPUData::FillData(NullPageTableEntry, ResLevelPageTableOffset, ResLevelSizeInTiles, InvPhysicalAtlasSize, Data);
+						}
 					}
 				}
-			}
-
-			CardPageUploadBuffer.ResourceUploadTo(GraphBuilder, CardPageBufferRDG);
+			});
 		}
 
 		// Resize also the CardPageLastUsedBuffers
@@ -544,9 +556,6 @@ void FLumenSceneData::UploadPageTable(FRDGBuilder& GraphBuilder, FLumenSceneFram
 			CardPageHighResLastUsedBuffer = GraphBuilder.ConvertToExternalBuffer(CardPageHighResLastUsedBufferRDG);
 		}
 	}
-
-	// Reset arrays, but keep allocated memory for 1024 elements
-	PageTableIndicesToUpdateInBuffer.Empty(1024);
 }
 
 FLumenSceneData::FLumenSceneData(EShaderPlatform ShaderPlatform, EWorldType::Type WorldType) :

@@ -2107,11 +2107,15 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 				LumenCardRenderer.ResampledCardCaptureAtlas);
 		}
 
-		LumenSceneData.UploadPageTable(GraphBuilder, FrameTemporaries);
+		FRDGScatterUploadBuilder& UploadBuilder = *FRDGScatterUploadBuilder::Create(GraphBuilder);
+
+		LumenSceneData.UploadPageTable(GraphBuilder, UploadBuilder, FrameTemporaries);
 
 		LumenCardRenderer.bPropagateGlobalLightingChange = UpdateGlobalLightingState(Scene, Views[0], LumenSceneData);
 
-		Lumen::UpdateCardSceneBuffer(GraphBuilder, FrameTemporaries, ViewFamily, Scene);
+		Lumen::UpdateCardSceneBuffer(GraphBuilder, UploadBuilder, FrameTemporaries, ViewFamily, Scene);
+
+		UploadBuilder.Execute(GraphBuilder);
 
 		if (CVarLumenSceneGPUDrivenUpdate.GetValueOnRenderThread() != 0)
 		{
@@ -2548,17 +2552,22 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 			|| LumenSceneData.MeshCardsIndicesToUpdateInBuffer.Num() > 0
 			|| LumenSceneData.HeightfieldIndicesToUpdateInBuffer.Num() > 0
 			|| LumenSceneData.PrimitivesToUpdateMeshCards.Num() > 0
-			|| LumenSceneData.PrimitiveGroupIndicesToUpdateInBuffer.Num() > 0)
+			|| LumenSceneData.PrimitiveGroupIndicesToUpdateInBuffer.Num() > 0
+			|| LumenSceneData.PageTableIndicesToUpdateInBuffer.Num() > 0)
 		{
 			LumenSceneData.bReuploadSceneRequest = true;
 		}
 	}
 
-	LumenSceneData.CardIndicesToUpdateInBuffer.Empty(LumenSlack);
-	LumenSceneData.MeshCardsIndicesToUpdateInBuffer.Empty(LumenSlack);
-	LumenSceneData.HeightfieldIndicesToUpdateInBuffer.Empty(LumenSlack);
-	LumenSceneData.PrimitivesToUpdateMeshCards.Empty(LumenSlack);
-	LumenSceneData.PrimitiveGroupIndicesToUpdateInBuffer.Empty(LumenSlack);
+	GraphBuilder.AddPostExecuteCallback([&LumenSceneData, LumenSlack]
+	{
+		LumenSceneData.CardIndicesToUpdateInBuffer.Empty(LumenSlack);
+		LumenSceneData.MeshCardsIndicesToUpdateInBuffer.Empty(LumenSlack);
+		LumenSceneData.HeightfieldIndicesToUpdateInBuffer.Empty(LumenSlack);
+		LumenSceneData.PrimitivesToUpdateMeshCards.Empty(LumenSlack);
+		LumenSceneData.PrimitiveGroupIndicesToUpdateInBuffer.Empty(LumenSlack);
+		LumenSceneData.PageTableIndicesToUpdateInBuffer.Empty(LumenSlack);
+	});
 }
 
 void FLumenViewOrigin::Init(const FViewInfo& View)

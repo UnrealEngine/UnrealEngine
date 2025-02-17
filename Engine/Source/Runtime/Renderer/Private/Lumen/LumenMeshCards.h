@@ -12,6 +12,7 @@ class FLumenPrimitiveGroup;
 class FPrimitiveSceneInfo;
 struct FLumenSceneFrameTemporaries;
 class FRDGBuilder;
+class FRDGScatterUploadBuilder;
 class FSceneViewFamily;
 class FScene;
 class FMeshCardsBuildData;
@@ -20,7 +21,7 @@ namespace Lumen
 {
 	constexpr uint32 NumAxisAlignedDirections = 6;
 
-	void UpdateCardSceneBuffer(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries, const FSceneViewFamily& ViewFamily, FScene* Scene);
+	void UpdateCardSceneBuffer(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& UploadBuilder, FLumenSceneFrameTemporaries& FrameTemporaries, const FSceneViewFamily& ViewFamily, FScene* Scene);
 };
 
 

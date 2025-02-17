@@ -37,6 +37,7 @@ class FLumenViewState;
 class FMeshCardsBuildData;
 class FPrimitiveSceneInfo;
 class FViewUniformShaderParameters;
+class FRDGScatterUploadBuilder;
 struct FLumenPageTableEntry;
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLumenCardScene, )
@@ -784,13 +785,13 @@ public:
 	TSparseSpanArray<FLumenCard> Cards;
 	FUniqueIndexList CardIndicesToUpdateInBuffer;
 	TRefCountPtr<FRDGPooledBuffer> CardBuffer;
-	FRDGScatterUploadBuffer CardUploadBuffer;
+	FRDGAsyncScatterUploadBuffer CardUploadBuffer;
 
 	// Primitive groups
 	FUniqueIndexList PrimitiveGroupIndicesToUpdateInBuffer;
 	TSparseSpanArray<FLumenPrimitiveGroup> PrimitiveGroups;
 	TRefCountPtr<FRDGPooledBuffer> PrimitiveGroupBuffer;
-	FRDGScatterUploadBuffer PrimitiveGroupUploadBuffer;
+	FRDGAsyncScatterUploadBuffer PrimitiveGroupUploadBuffer;
 
 	// Maps RayTracingGroupId to a specific Primitive Group Index
 	Experimental::TRobinHoodHashMap<int32, int32> RayTracingGroups;
@@ -802,22 +803,28 @@ public:
 	FUniqueIndexList MeshCardsIndicesToUpdateInBuffer;
 	TSparseSpanArray<FLumenMeshCards> MeshCards;
 	TRefCountPtr<FRDGPooledBuffer> MeshCardsBuffer;
-	FRDGScatterUploadBuffer MeshCardsUploadBuffer;
+	FRDGAsyncScatterUploadBuffer MeshCardsUploadBuffer;
 
 	// Heightfields
 	FUniqueIndexList HeightfieldIndicesToUpdateInBuffer;
 	TSparseSpanArray<FLumenHeightfield> Heightfields;
 	TRefCountPtr<FRDGPooledBuffer> HeightfieldBuffer;
-	FRDGScatterUploadBuffer HeightfieldUploadBuffer;
+	FRDGAsyncScatterUploadBuffer HeightfieldUploadBuffer;
+
+	// Page Table
+	TSparseSpanArray<FLumenPageTableEntry> PageTable;
+	TArray<int32> PageTableIndicesToUpdateInBuffer;
+	TRefCountPtr<FRDGPooledBuffer> PageTableBuffer;
+	FRDGAsyncScatterUploadBuffer PageTableUploadBuffer;
 
 	// GPUScene instance index to MeshCards mapping
 	FUniqueIndexList PrimitivesToUpdateMeshCards;
 	TRefCountPtr<FRDGPooledBuffer> SceneInstanceIndexToMeshCardsIndexBuffer;
-	FRDGScatterUploadBuffer SceneInstanceIndexToMeshCardsIndexUploadBuffer;
+	FRDGAsyncScatterUploadBuffer SceneInstanceIndexToMeshCardsIndexUploadBuffer;
 
 	// Single card tile per FLumenPageTableEntry. Used for various atlas update operations
 	TRefCountPtr<FRDGPooledBuffer> CardPageBuffer;
-	FRDGScatterUploadBuffer CardPageUploadBuffer;
+	FRDGAsyncScatterUploadBuffer CardPageUploadBuffer;
 
 	// Last frame index when this page was sampled from. Used to controlling page update rate
 	TRefCountPtr<FRDGPooledBuffer> CardPageLastUsedBuffer;
@@ -900,7 +907,7 @@ public:
 	bool UpdateAtlasSize();
 	void ReleaseAtlas();
 	void RemoveAllMeshCards();
-	void UploadPageTable(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries);
+	void UploadPageTable(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& UploadBuilder, FLumenSceneFrameTemporaries& FrameTemporaries);
 
 	void FillFrameTemporaries(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries);
 
@@ -977,11 +984,6 @@ private:
 	FIntPoint PhysicalAtlasSize = FIntPoint(0, 0);
 	ESurfaceCacheCompression PhysicalAtlasCompression;
 	FLumenSurfaceCacheAllocator SurfaceCacheAllocator;
-
-	TSparseSpanArray<FLumenPageTableEntry> PageTable;
-	TArray<int32> PageTableIndicesToUpdateInBuffer;
-	TRefCountPtr<FRDGPooledBuffer> PageTableBuffer;
-	FRDGScatterUploadBuffer PageTableUploadBuffer;
 
 	// List of high res allocated physical pages which can be deallocated on demand, ordered by last used frame
 	// FeedbackFrameIndex, PageTableIndex

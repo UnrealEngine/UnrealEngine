@@ -350,7 +350,10 @@ inline void UnlockIfValid(FRHICommandListBase& RHICmdList, FRDGScatterUploader* 
 class FRDGAsyncScatterUploadBuffer
 {
 public:
+	/** Init with pre-existing destination index data, performs a bulk-copy. */
 	RENDERCORE_API FRDGScatterUploader* Begin(FRDGBuilder& GraphBuilder, FRDGViewableResource* DstResource, uint32 NumElements, uint32 NumBytesPerElement, const TCHAR* Name);
+
+	/** Init with presized num scatters, expecting each to be set at a later point. Requires the user to keep track of the offsets to use. */
 	RENDERCORE_API FRDGScatterUploader* BeginPreSized(FRDGBuilder& GraphBuilder, FRDGViewableResource* DstResource, uint32 NumElements, uint32 NumBytesPerElement, const TCHAR* Name);
 
 	RENDERCORE_API void End(FRDGBuilder& GraphBuilder, FRDGScatterUploader* Uploader);
@@ -362,6 +365,93 @@ public:
 private:
 	TRefCountPtr<FRDGPooledBuffer> ScatterBuffer;
 	TRefCountPtr<FRDGPooledBuffer> UploadBuffer;
+};
+
+class FRDGScatterUploadBuilder
+{
+public:
+	using FPassFunction = TFunction<void(FRDGScatterUploader&)>;
+
+	static RENDERCORE_API UE::Tasks::FTask Process(
+		FRDGBuilder& GraphBuilder,
+		FRDGAsyncScatterUploadBuffer& UploadBuffer,
+		FRDGViewableResource* DstResource,
+		uint32 NumElements,
+		uint32 NumBytesPerElement,
+		const TCHAR* Name,
+		FPassFunction&& Function)
+	{
+		FRDGScatterUploadBuilder* Builder = Create(GraphBuilder);
+		Builder->AddPass(GraphBuilder, UploadBuffer, DstResource, NumElements, NumBytesPerElement, Name, MoveTemp(Function));
+		return Builder->Execute(GraphBuilder);
+	}
+
+	static RENDERCORE_API UE::Tasks::FTask Process_PreSized(
+		FRDGBuilder& GraphBuilder,
+		FRDGAsyncScatterUploadBuffer& UploadBuffer,
+		FRDGViewableResource* DstResource,
+		uint32 NumElements,
+		uint32 NumBytesPerElement,
+		const TCHAR* Name,
+		FPassFunction&& Function)
+	{
+		FRDGScatterUploadBuilder* Builder = Create(GraphBuilder);
+		Builder->AddPass_PreSized(GraphBuilder, UploadBuffer, DstResource, NumElements, NumBytesPerElement, Name, MoveTemp(Function));
+		return Builder->Execute(GraphBuilder);
+	}
+
+	static RENDERCORE_API FRDGScatterUploadBuilder* Create(FRDGBuilder& GraphBuilder);
+
+	/** Init with pre-existing destination index data, performs a bulk-copy. */
+	void AddPass(
+		FRDGBuilder& GraphBuilder,
+		FRDGAsyncScatterUploadBuffer& UploadBuffer,
+		FRDGViewableResource* DstResource,
+		uint32 NumElements,
+		uint32 NumBytesPerElement,
+		const TCHAR* Name,
+		FPassFunction&& Function)
+	{
+		Passes.Emplace(UploadBuffer, UploadBuffer.Begin(GraphBuilder, DstResource, NumElements, NumBytesPerElement, Name), MoveTemp(Function));
+		MaxBytes += NumElements * NumBytesPerElement;
+	}
+
+	/** Init with presized num scatters, expecting each to be set at a later point. Requires the user to keep track of the offsets to use. */
+	void AddPass_PreSized(
+		FRDGBuilder& GraphBuilder,
+		FRDGAsyncScatterUploadBuffer& UploadBuffer,
+		FRDGViewableResource* DstResource,
+		uint32 NumElements,
+		uint32 NumBytesPerElement,
+		const TCHAR* Name,
+		FPassFunction&& Function)
+	{
+		Passes.Emplace(UploadBuffer, UploadBuffer.BeginPreSized(GraphBuilder, DstResource, NumElements, NumBytesPerElement, Name), MoveTemp(Function));
+		MaxBytes += NumElements * NumBytesPerElement;
+	}
+
+	RENDERCORE_API UE::Tasks::FTask Execute(FRDGBuilder& GraphBuilder);
+
+private:
+	FRDGScatterUploadBuilder() = default;
+
+	struct FPass
+	{
+		FPass(FRDGAsyncScatterUploadBuffer& InUploadBuffer, FRDGScatterUploader* InUploader, FPassFunction&& InFunction)
+			: UploadBuffer(InUploadBuffer)
+			, Uploader(InUploader)
+			, Function(InFunction)
+		{}
+
+		FRDGAsyncScatterUploadBuffer& UploadBuffer;
+		FRDGScatterUploader* Uploader = nullptr;
+		FPassFunction Function;
+	};
+
+	TArray<FPass, SceneRenderingAllocator> Passes;
+	uint32 MaxBytes = 0;
+
+	RDG_FRIEND_ALLOCATOR_FRIEND(FRDGScatterUploadBuilder);
 };
 
 class FRDGScatterUploadBuffer
