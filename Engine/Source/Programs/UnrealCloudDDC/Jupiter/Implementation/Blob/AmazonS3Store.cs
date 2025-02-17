@@ -424,7 +424,7 @@ namespace Jupiter.Implementation
 				else if (stream.Length > 16 * (long)Math.Pow(2, 20))
 				{
 					// will be chunked by TransferUtility
-					using FilesystemBufferedPayloadWriter writer = _payloadFactory.CreateFilesystemBufferedPayloadWriter();
+					using FilesystemBufferedPayloadWriter writer = _payloadFactory.CreateFilesystemBufferedPayloadWriter("s3-upload");
 					{
 						await using Stream writableStream = writer.GetWritableStream();
 						await stream.CopyToAsync(writableStream, cancellationToken);
@@ -508,7 +508,7 @@ namespace Jupiter.Implementation
 							lengths[part-1] = partResponse.ContentLength;
 						});
 
-						using FilesystemBufferedPayloadWriter writer = _payloadFactory.CreateFilesystemBufferedPayloadWriter();
+						using FilesystemBufferedPayloadWriter writer = _payloadFactory.CreateFilesystemBufferedPayloadWriter("s3-download");
 
 						{
 							await using Stream s = writer.GetWritableStream();

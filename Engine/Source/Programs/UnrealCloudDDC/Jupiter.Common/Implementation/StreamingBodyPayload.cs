@@ -59,9 +59,9 @@ namespace Jupiter.Common.Implementation
 	{
 		private FileInfo? _tempFile;
 
-		private FilesystemBufferedPayloadWriter(string filesystemRoot)
+		private FilesystemBufferedPayloadWriter(string filesystemRoot, string debugPrefix)
 		{
-			_tempFile = new FileInfo(Path.Combine(filesystemRoot, Path.GetRandomFileName()));
+			_tempFile = new FileInfo(Path.Combine(filesystemRoot,$"{debugPrefix}-{Path.GetRandomFileName()}"));
 		}
 
 		public void Dispose()
@@ -95,9 +95,9 @@ namespace Jupiter.Common.Implementation
 			return _tempFile.OpenWrite();
 		}
 
-		public static FilesystemBufferedPayloadWriter Create(string filesystemTempPayloadRoot)
+		public static FilesystemBufferedPayloadWriter Create(string filesystemTempPayloadRoot, string debugPrefix)
 		{
-			return new FilesystemBufferedPayloadWriter(filesystemTempPayloadRoot);
+			return new FilesystemBufferedPayloadWriter(filesystemTempPayloadRoot, debugPrefix);
 		}
 	}
 
@@ -211,9 +211,9 @@ namespace Jupiter.Common.Implementation
 			return await FilesystemBufferedPayload.CreateAsync(_tracer, s, _options.CurrentValue.FilesystemTempPayloadRoot, debugPrefix, cancellationToken);
 		}
 
-		public FilesystemBufferedPayloadWriter CreateFilesystemBufferedPayloadWriter()
+		public FilesystemBufferedPayloadWriter CreateFilesystemBufferedPayloadWriter(string debugPrefix)
 		{
-			return FilesystemBufferedPayloadWriter.Create(_options.CurrentValue.FilesystemTempPayloadRoot);
+			return FilesystemBufferedPayloadWriter.Create(_options.CurrentValue.FilesystemTempPayloadRoot, debugPrefix);
 		}
 	}
 }
