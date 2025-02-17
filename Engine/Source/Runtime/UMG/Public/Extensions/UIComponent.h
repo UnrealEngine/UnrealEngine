@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Delegates/IDelegateInstance.h"
+#include "FieldNotificationDeclaration.h"
 #include "FieldNotificationDelegate.h"
 #include "UObject/ObjectMacros.h"
 #include "IFieldNotificationClassDescriptor.h"

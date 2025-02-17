@@ -78,7 +78,7 @@ bool UUIComponent::RemoveFieldValueChangedDelegate(UE::FieldNotification::FField
 	return false;
 }
 
-int32 UUIComponent::RemoveAllFieldValueChangedDelegates(const void* InUserObject)
+int32 UUIComponent::RemoveAllFieldValueChangedDelegates(FDelegateUserObjectConst InUserObject)
 {
 	if (InUserObject)
 	{
@@ -87,7 +87,7 @@ int32 UUIComponent::RemoveAllFieldValueChangedDelegates(const void* InUserObject
 	return false;
 }
 
-int32 UUIComponent::RemoveAllFieldValueChangedDelegates(UE::FieldNotification::FFieldId InFieldId, const void* InUserObject)
+int32 UUIComponent::RemoveAllFieldValueChangedDelegates(UE::FieldNotification::FFieldId InFieldId, FDelegateUserObjectConst InUserObject)
 {
 	if (InFieldId.IsValid() && InUserObject)
 	{
