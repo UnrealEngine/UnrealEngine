@@ -16,6 +16,12 @@
  * Data needed to execute steering
  * 
  * Some steering data such as current anim asset / playback time is acquired via trait stack interfaces
+ * 
+ * Add procedural delta to the root motion attribute 
+ * This is done via 2 techniques:
+ *  1) Scaling the root motion on an animation
+ *  2) Adding additional correction to root motion after accounting for the anticipated (potentially scaled) root motion
+ * The effects of 1) and 2) combine
  */
 USTRUCT(meta = (DisplayName = "Steering"))
 struct FSteeringTraitSharedData : public FAnimNextTraitSharedData
@@ -36,44 +42,40 @@ struct FSteeringTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY(EditAnywhere, Category = Evaluation, meta = (PinShownByDefault))
 	FTransform RootBoneTransform = FTransform::Identity;
 
-	UPROPERTY(EditAnywhere, Category=Filtering)
-	bool bEnableTargetSmoothing = false;
-	
-	UPROPERTY(EditAnywhere, Category=Filtering)
-	float SmoothTargetStiffness = 300;
-	
-	UPROPERTY(EditAnywhere, Category=Filtering)
-	float SmoothTargetDamping = 1;
-	
 	// The number of seconds in the future before we should reach the TargetOrientation when play animations with no root motion rotation
-	UPROPERTY(EditAnywhere, Category=Evaluation, meta=(PinShownByDefault))
+	UPROPERTY(EditAnywhere, Category=Evaluation, meta=(Inline))
 	float ProceduralTargetTime = 0.2f;
 	
 	// The number of seconds in the future before we should reach the TargetOrientation when playing animations with root motion rotation
-	UPROPERTY(EditAnywhere, Category=Evaluation, meta=(PinShownByDefault))
+	UPROPERTY(EditAnywhere, Category=Evaluation, meta=(Inline))
 	float AnimatedTargetTime = 0.2f;
 
-	// If less than this number of degrees of rotation is found over TargetTime seconds in the CurrentAnimAsset, then rotation will be added linearly to reach the TargetOrientation
-	// Otherwise the root motion will be scaled to reach the TargetOrientation over TargetTime seconds
-	UPROPERTY(EditAnywhere, DisplayName=RootMotionAngleThreshold, Category=Evaluation)
+	// The minimum amount of root motion required to enable root motion scaling.
+	// The root motion is measured from current time to AnimatedTargetTime
+	UPROPERTY(EditAnywhere, DisplayName=RootMotionAngleThreshold, Category=Evaluation, meta=(Inline))
 	float RootMotionThreshold = 1.0f;
 
-	// below this movement speed (based on the root motion in the animation) disable steering
-	UPROPERTY(EditAnywhere, Category=Evaluation)
+	// below this movement speed (based on the root motion in the animation) disable steering completely (both scaling and additive)
+	UPROPERTY(EditAnywhere, Category=Evaluation, meta=(Inline))
 	float DisableSteeringBelowSpeed = 1.0f;
+
+	// below this movement speed (based on the root motion in the animation) disable steering coming from the additive spring based correction
+	UPROPERTY(EditAnywhere, Category = Evaluation, Meta=(Inline))
+	float DisableAdditiveBelowSpeed = -1.0f;
+
+	// Will clamp the scaling ratio applied to above this threashold. Any error remaining will be compensated for linearly (using ProceduralTargetTime)
+	UPROPERTY(EditAnywhere, Category = Evaluation, Meta = (Inline))
+	float MinScaleRatio = 0.5f;
+
+	// Will clamp the scaling ratio applied to below this threashold. Any error remaining will be compensated for linearly (using ProceduralTargetTime)
+	UPROPERTY(EditAnywhere, Category = Evaluation, Meta = (Inline))
+	float MaxScaleRatio = 1.5f;
 
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(Alpha) \
 		GeneratorMacro(TargetOrientation) \
 		GeneratorMacro(RootBoneTransform) \
-		GeneratorMacro(bEnableTargetSmoothing) \
-		GeneratorMacro(SmoothTargetStiffness) \
-		GeneratorMacro(SmoothTargetDamping) \
-		GeneratorMacro(ProceduralTargetTime) \
-		GeneratorMacro(AnimatedTargetTime) \
-		GeneratorMacro(RootMotionThreshold) \
-		GeneratorMacro(DisableSteeringBelowSpeed) \
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FSteeringTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
@@ -101,23 +103,20 @@ struct FSteeringTrait : FAdditiveTrait, IUpdate, IEvaluate
 		/** Callback provided by attribute trait on stack to evaluate root motion at a later time */
 		FOnExtractRootMotionAttribute OnExtractRootMotionAttribute = FOnExtractRootMotionAttribute();
 
-		/** Current Anim Asset time, used with ProceduralTargetTime to get future root motion, populated during PostEvaluate  */
-		float CurrentAnimAssetTime = 0;
-
-		/** Delta in seconds between updates, populated during PreUpdate */
-		float DeltaTime = 0.f;
-
-		/** Target after a smoothing spring has been applied */
-		FQuat FilteredTarget = FQuat::Identity;
-		
-		/** Smoothing to apply to Target */
-		FQuaternionSpringState TargetSmoothingState = FQuaternionSpringState();
+	
+		/** Angular velocity of additive correction spring */
+		FVector AngularVelocity = FVector::ZeroVector;
 
 		/** Last root bone transform sampled */
 		FTransform RootBoneTransform = FTransform::Identity;
 
-		// @TODO: Currently not used, for reinits
-		bool bResetFilter = true;
+		/** Current Anim Asset time, used with ProceduralTargetTime to get future root motion, populated during PostEvaluate  */
+		float CurrentAnimAssetTime = 0.f;
+
+		/** Delta in seconds between updates, populated during PreUpdate */
+		float DeltaTime = 0.f;
+
+		float Alpha = 1.0f;
 
 #if ENABLE_ANIM_DEBUG 
 		/** Debug Object for VisualLogger */

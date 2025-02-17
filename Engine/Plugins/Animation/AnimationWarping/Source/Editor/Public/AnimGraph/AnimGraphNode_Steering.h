@@ -7,7 +7,7 @@
 
 namespace ENodeTitleType { enum Type : int; }
 
-UCLASS()
+UCLASS(Experimental)
 class ANIMATIONWARPINGEDITOR_API UAnimGraphNode_Steering : public UAnimGraphNode_SkeletalControlBase
 {
 	GENERATED_UCLASS_BODY()

@@ -13,6 +13,7 @@
 #include "TraitInterfaces/IGraphFactory.h"
 #include "TraitInterfaces/ITimeline.h"
 #include "VisualLogger/VisualLogger.h"
+#include "Animation/AnimationMath.h"
 
 bool bAnimNextSteeringTraitEnabled = true;
 static FAutoConsoleVariableRef CVarAnimNextSteeringTraitEnabled(
@@ -87,6 +88,7 @@ namespace UE::AnimNext
 		// Update target orientation, root bone transform, & other properties 
 		InstanceData->TargetOrientation = SharedData->GetTargetOrientation(Binding);
 		InstanceData->RootBoneTransform = SharedData->GetRootBoneTransform(Binding);
+		InstanceData->Alpha = SharedData->GetAlpha(Binding);
 
 #if ENABLE_ANIM_DEBUG 
 		InstanceData->HostObject = Context.GetHostObject();
@@ -113,24 +115,9 @@ void FAnimNextSteeringTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 	using namespace UE::AnimNext;
 
 	// Execute Steering
-	if (InstanceData->DeltaTime > 0)
+	if (InstanceData->DeltaTime > 0.f)
 	{
-		if (SharedData->bEnableTargetSmoothing)
-		{
-			if (InstanceData->bResetFilter)
-			{
-				InstanceData->FilteredTarget = InstanceData->TargetOrientation;
-				InstanceData->TargetSmoothingState.Reset();
-				InstanceData->bResetFilter = false;
-			}
-
-			InstanceData->FilteredTarget = UKismetMathLibrary::QuaternionSpringInterp(InstanceData->FilteredTarget, InstanceData->TargetOrientation, InstanceData->TargetSmoothingState,
-				SharedData->SmoothTargetStiffness, SharedData->SmoothTargetDamping, InstanceData->DeltaTime, 1, 0, true);
-
-			InstanceData->TargetOrientation = InstanceData->FilteredTarget;
-		}
-
-		if (SharedData->Alpha > 0.0f && bAnimNextSteeringTraitEnabled)
+		if (InstanceData->Alpha > 0.0f && bAnimNextSteeringTraitEnabled)
 		{
 			const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get();
 			if (!RootMotionProvider)
@@ -144,7 +131,8 @@ void FAnimNextSteeringTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 				FTransform ThisFrameRootMotionTransform = FTransform::Identity;
 				if (RootMotionProvider->ExtractRootMotion(Keyframe->Get()->Attributes, ThisFrameRootMotionTransform))
 				{
-					if (ThisFrameRootMotionTransform.GetTranslation().Length() / InstanceData->DeltaTime > SharedData->DisableSteeringBelowSpeed)
+					float CurrentSpeed = ThisFrameRootMotionTransform.GetTranslation().Length() / InstanceData->DeltaTime;
+					if (CurrentSpeed > SharedData->DisableSteeringBelowSpeed)
 					{
 						FQuat RootBoneRotation = InstanceData->RootBoneTransform.GetRotation();
 
@@ -168,7 +156,8 @@ void FAnimNextSteeringTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 							{
 								FTransform PredictedRootMotionTransform = InstanceData->OnExtractRootMotionAttribute.Execute(InstanceData->CurrentAnimAssetTime, SharedData->AnimatedTargetTime, true);
 								FQuat PredictedRootMotionQuat = PredictedRootMotionTransform.GetRotation();
-								float PredictedRootMotionYaw = FRotator(PredictedRootMotionQuat).Yaw;
+								FRotator PredictedRootMotionRot = FRotator(PredictedRootMotionQuat);
+								float PredictedRootMotionYaw = PredictedRootMotionRot.Yaw;
 
 								if (fabs(PredictedRootMotionYaw) > SharedData->RootMotionThreshold)
 								{
@@ -192,24 +181,49 @@ void FAnimNextSteeringTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 									}
 
 									float Ratio = YawToTargetOrientation / PredictedRootMotionYaw;
+									Ratio = FMath::Clamp(Ratio, SharedData->MinScaleRatio, SharedData->MaxScaleRatio);
 
-									FRotator ThisFrameRootMotionRotation(ThisFrameRootMotionTransform.GetRotation());
-									ThisFrameRootMotionRotation.Yaw *= Ratio;
+									// Account for alpha
+									Ratio = FMath::Lerp(1.0f, Ratio, InstanceData->Alpha);
 
-									ThisFrameRootMotionTransform.SetRotation(FQuat(ThisFrameRootMotionRotation));
-									RootMotionProvider->OverrideRootMotion(ThisFrameRootMotionTransform, Keyframe->Get()->Attributes);
+									FRotator ThisFrameRootMotionRotator(ThisFrameRootMotionTransform.GetRotation());
+									ThisFrameRootMotionRotator.Yaw *= Ratio;
+									ThisFrameRootMotionTransform.SetRotation(FQuat(ThisFrameRootMotionRotator));
 
-									return;
+									// Account for future scaling in linear error correction
+									PredictedRootMotionRot.Yaw *= Ratio;
+									PredictedRootMotionQuat = PredictedRootMotionRot.Quaternion();
+
+									DeltaToTargetOrientation = PredictedRootMotionQuat.Inverse() * RootBoneRotation.Inverse() * InstanceData->TargetOrientation;
 								}
 							}
 						}
 
-						if (SharedData->ProceduralTargetTime > InstanceData->DeltaTime)
+						if (CurrentSpeed > SharedData->DisableAdditiveBelowSpeed)
 						{
-							DeltaToTargetOrientation = FQuat::Slerp(FQuat::Identity, DeltaToTargetOrientation, InstanceData->DeltaTime / SharedData->ProceduralTargetTime);
+							// Apply linear correction
+							FQuat LinearCorrection = FQuat::Identity;
+							AnimationMath::SimpleSpringDamperQuat(LinearCorrection, InstanceData->AngularVelocity, DeltaToTargetOrientation, SharedData->ProceduralTargetTime, InstanceData->DeltaTime);
+
+#if ENABLE_ANIM_DEBUG
+							UE_VLOG_ARROW(InstanceData->HostObject, "Steering", Display,
+								InstanceData->RootBoneTransform.GetLocation(),
+								InstanceData->RootBoneTransform.GetLocation() + (InstanceData->RootBoneTransform.GetRotation() * LinearCorrection).GetRightVector() * 120,
+								FColor::Magenta, TEXT(""));
+#endif
+
+							FQuat ThisFrameRotation = ThisFrameRootMotionTransform.GetRotation() * LinearCorrection;
+
+#if ENABLE_ANIM_DEBUG
+							UE_VLOG_ARROW(InstanceData->HostObject, "Steering", Display,
+								InstanceData->RootBoneTransform.GetLocation(),
+								InstanceData->RootBoneTransform.GetLocation() + (InstanceData->RootBoneTransform.GetRotation() * ThisFrameRotation).GetRightVector() * 140,
+								FColor::Red, TEXT(""));
+#endif
+
+							ThisFrameRootMotionTransform.SetRotation(FQuat::Slerp(ThisFrameRootMotionTransform.GetRotation(), ThisFrameRotation, InstanceData->Alpha));
 						}
 
-						ThisFrameRootMotionTransform.SetRotation(FQuat::Slerp(ThisFrameRootMotionTransform.GetRotation(), DeltaToTargetOrientation, SharedData->Alpha));
 						RootMotionProvider->OverrideRootMotion(ThisFrameRootMotionTransform, Keyframe->Get()->Attributes);
 					}
 				}

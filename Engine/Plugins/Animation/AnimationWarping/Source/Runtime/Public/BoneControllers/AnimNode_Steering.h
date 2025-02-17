@@ -11,49 +11,67 @@ struct FAnimationInitializeContext;
 struct FComponentSpacePoseContext;
 struct FNodeDebugData;
 
-// add procedural delta to the root motion attribute 
+// Add procedural delta to the root motion attribute 
+// This is done via 2 techniques:
+//  1) Scaling the root motion on an animation
+//  2) Adding additional correction to root motion after accounting for the anticipated (potentially scaled) root motion
+// The effects of 1) and 2) combine
 USTRUCT(BlueprintInternalUseOnly)
 struct ANIMATIONWARPINGRUNTIME_API FAnimNode_Steering : public FAnimNode_SkeletalControlBase
 {
 	GENERATED_BODY()
 
+	// Note: We need to explicitly disable warnings on these constructors/operators for clang to be happy with deprecated variables
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FAnimNode_Steering() = default;
+	~FAnimNode_Steering() = default;
+	FAnimNode_Steering(const FAnimNode_Steering&) = default;
+	FAnimNode_Steering(FAnimNode_Steering&&) = default;
+	FAnimNode_Steering& operator=(const FAnimNode_Steering&) = default;
+	FAnimNode_Steering& operator=(FAnimNode_Steering&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	// The Orientation to steer towards
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Evaluation, meta=(PinShownByDefault))
 	FQuat TargetOrientation = FQuat::Identity;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Filtering)
-	bool bEnableTargetSmoothing = false;
 
 	// True if input animation is mirrored
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Filtering, meta = (PinShownByDefault))
 	bool bMirrored = false;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Filtering)
-	float SmoothTargetStiffness = 300;
-	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Filtering)
-	float SmoothTargetDamping = 1;
-	
-	// The number of seconds in the future before we should reach the TargetOrientation when play animations with no root motion rotation
+	// The number of seconds in the future before we should roughly attempt reach the TargetOrientation via additive correction
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Evaluation, meta=(PinShownByDefault))
 	float ProceduralTargetTime = 0.2f;
 	
 	// Deprected old/unused parameter, to avoid breaking data
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Evaluation, meta=(PinShownByDefault))
-	float TargetTime = 0.2f;
+	UE_DEPRECATED(5.6, "Use Procedural target time for the correction time scale and AnimatedTargetTime for the look ahead time on the animation")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Procedural target time for the correction time scale and AnimatedTargetTime for the look ahead time on the animation"))
+	float TargetTime_DEPRECATED = 0.2f;
 	
-	// The number of seconds in the future before we should reach the TargetOrientation when playing animations with root motion rotation
+	// The number of seconds in the future to sample the root motion to know how much this animation is expected to turn
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Evaluation, meta=(PinShownByDefault))
-	float AnimatedTargetTime = 0.2f;
+	float AnimatedTargetTime = 2.0f;
 
-	// If less than this number of degrees of rotation is found over TargetTime seconds in the CurrentAnimAsset, then rotation will be added linearly to reach the TargetOrientation
-	// Otherwise the root motion will be scaled to reach the TargetOrientation over TargetTime seconds
+	// The minimum amount of root motion required to enable root motion scaling.
+	// The root motion is measured from current time to AnimatedTargetTime
 	UPROPERTY(EditAnywhere, DisplayName=RootMotionAngleThreshold, Category=Evaluation)
 	float RootMotionThreshold = 1.0f;
 
-	// below this movement speed (based on the root motion in the animation) disable steering
+	// below this movement speed (based on the root motion in the animation) disable steering completely (both scaling and additive)
 	UPROPERTY(EditAnywhere, Category=Evaluation)
 	float DisableSteeringBelowSpeed = 1.0f;
+
+	// below this movement speed (based on the root motion in the animation) disable steering coming from the additive spring based correction
+	UPROPERTY(EditAnywhere, Category = Evaluation)
+	float DisableAdditiveBelowSpeed = -1.0f;
+
+	// Will clamp the scaling ratio applied to above this threshold. Any error remaining will be compensated for linearly (using ProceduralTargetTime)
+	UPROPERTY(EditAnywhere, Category = Evaluation)
+	float MinScaleRatio = 0.5f;
+
+	// Will clamp the scaling ratio applied to below this threshold. Any error remaining will be compensated for linearly (using ProceduralTargetTime)
+	UPROPERTY(EditAnywhere, Category = Evaluation)
+	float MaxScaleRatio = 1.5f;
 
 	// If bMirrored is set, MirrorDataTable will be used for mirroring the CurrentAnimAsset during prediction
 	UPROPERTY(EditAnywhere, Transient, BlueprintReadWrite, Category = Evaluation, meta = (PinShownByDefault))
@@ -80,10 +98,7 @@ struct ANIMATIONWARPINGRUNTIME_API FAnimNode_Steering : public FAnimNode_Skeleta
 
 private:
 
-	bool bResetFilter = true;
-
-	FQuat FilteredTarget = FQuat::Identity;
-	FQuaternionSpringState TargetSmoothingState;
+	FVector AngularVelocity = FVector::ZeroVector;
 	
 	FTransform RootBoneTransform;
 };
