@@ -58,13 +58,13 @@ Name | Description
 ---- | -----------
 `analytics` | [AnalyticsConfig](#analyticsconfig)<br>Configuration for the analytics plugin
 `build` | [BuildConfig](#buildconfig)<br>Configuration for the build plugin
-`compute` | [ComputeConfig](#computeconfig)<br>Configuration for the compute plugin
 `ddc` | [EmptyPluginConfig](#emptypluginconfig)<br>Configuration for the ddc plugin
-`secrets` | [SecretsConfig](#secretsconfig)<br>Configuration for the secrets plugin
+`compute` | [ComputeConfig](#computeconfig)<br>Configuration for the compute plugin
 `experimental` | [ExperimentalConfig](#experimentalconfig)<br>Configuration for the experimental plugin
+`secrets` | [SecretsConfig](#secretsconfig)<br>Configuration for the secrets plugin
+`symbols` | [SymbolsConfig](#symbolsconfig)<br>Configuration for the symbols plugin
 `storage` | [StorageConfig](#storageconfig)<br>Configuration for the storage plugin
 `tools` | [ToolsConfig](#toolsconfig)<br>Configuration for the tools plugin
-`symbols` | [SymbolsConfig](#symbolsconfig)<br>Configuration for the symbols plugin
 
 ## AnalyticsConfig
 
@@ -231,6 +231,11 @@ Name | Description
 `actions` | `string[]`<br>Actions to include
 `excludeActions` | `string[]`<br>Actions to exclude from the inherited actions
 `extends` | `string[]`<br>Other profiles to extend from
+
+## EmptyPluginConfig
+
+Empty implementation of
+
 
 ## ComputeConfig
 
@@ -416,10 +421,44 @@ Name | Description
 `description` | `string`<br>Human-readable description
 `computeId` | `string`<br>Compute ID for this network (used when allocating compute resources)
 
-## EmptyPluginConfig
+## ExperimentalConfig
 
-Empty implementation of
+Configuration for the experimental plugin
 
+Name | Description
+---- | -----------
+`slack` | [SlackConfig](#slackconfig)<br>Configuration for sending experimental Job Summary Slack notifications
+
+## SlackConfig
+
+Configuration for the experimental Slack notifications
+
+Name | Description
+---- | -----------
+`jobNotifications` | [JobNotificationConfig](#jobnotificationconfig)`[]`<br>List of configurations for sending out job summary notifications
+
+## JobNotificationConfig
+
+Configuration for the job notification
+
+Name | Description
+---- | -----------
+`enabled` | `boolean`<br>Whether or not the current configuration is enabled
+`template` | `string`<br>Identifier of the template this notification applies to
+`platformPattern` | `string`<br>Regex pattern of the platforms this notification will include
+`notificationFormats` | [NotificationFormatConfig](#notificationformatconfig)`[]`<br>List of formats to be applied for this notification
+`channels` | `string[]`<br>List of Slack channel or user identifiers the notification will be sent to
+`streams` | `string[]`<br>List of streams this notification will be used for
+
+## NotificationFormatConfig
+
+Configuration for the format of the notification group
+
+Name | Description
+---- | -----------
+`group` | `string`<br>Name of the group
+`stepPattern` | `string`<br>Regex pattern to determine if a job step belongs within the group
+`alternativePlatformPattern` | `string`<br>Optional regex pattern to override the
 
 ## SecretsConfig
 
@@ -460,44 +499,24 @@ Name | Description
 `Text` | Secret is a plain text value which will be stored using the external secret key
 `Json` | Secret is a JSON formatted string containing key/value pairs
 
-## ExperimentalConfig
+## SymbolsConfig
 
-Configuration for the experimental plugin
-
-Name | Description
----- | -----------
-`slack` | [SlackConfig](#slackconfig)<br>Configuration for sending experimental Job Summary Slack notifications
-
-## SlackConfig
-
-Configuration for the experimental Slack notifications
+Configuration for the tools system
 
 Name | Description
 ---- | -----------
-`jobNotifications` | [JobNotificationConfig](#jobnotificationconfig)`[]`<br>List of configurations for sending out job summary notifications
+`stores` | [SymbolStoreConfig](#symbolstoreconfig)`[]`<br>List of symbol stores
 
-## JobNotificationConfig
+## SymbolStoreConfig
 
-Configuration for the job notification
-
-Name | Description
----- | -----------
-`enabled` | `boolean`<br>Whether or not the current configuration is enabled
-`template` | `string`<br>Identifier of the template this notification applies to
-`platformPattern` | `string`<br>Regex pattern of the platforms this notification will include
-`notificationFormats` | [NotificationFormatConfig](#notificationformatconfig)`[]`<br>List of formats to be applied for this notification
-`channels` | `string[]`<br>List of Slack channel or user identifiers the notification will be sent to
-`streams` | `string[]`<br>List of streams this notification will be used for
-
-## NotificationFormatConfig
-
-Configuration for the format of the notification group
+Configuration for a symbol store
 
 Name | Description
 ---- | -----------
-`group` | `string`<br>Name of the group
-`stepPattern` | `string`<br>Regex pattern to determine if a job step belongs within the group
-`alternativePlatformPattern` | `string`<br>Optional regex pattern to override the
+`id` | `string`<br>Identifier for this store
+`namespaceId` | `string`<br>Configuration for the symbol store backend
+`public` | `boolean`<br>Whether to make this store available without auth
+`acl` | [AclConfig](#aclconfig)<br>Access to the symbol store
 
 ## StorageConfig
 
@@ -598,22 +617,3 @@ Name | Description
 `metadata` | `string` `->` `string`<br>Metadata for this tool
 `namespaceId` | `string`<br>Default namespace for new deployments of this tool
 `acl` | [AclConfig](#aclconfig)<br>Permissions for the tool
-
-## SymbolsConfig
-
-Configuration for the tools system
-
-Name | Description
----- | -----------
-`stores` | [SymbolStoreConfig](#symbolstoreconfig)`[]`<br>List of symbol stores
-
-## SymbolStoreConfig
-
-Configuration for a symbol store
-
-Name | Description
----- | -----------
-`id` | `string`<br>Identifier for this store
-`namespaceId` | `string`<br>Configuration for the symbol store backend
-`public` | `boolean`<br>Whether to make this store available without auth
-`acl` | [AclConfig](#aclconfig)<br>Access to the symbol store
