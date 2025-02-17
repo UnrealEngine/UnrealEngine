@@ -28,14 +28,15 @@ private:
 		RouteId_ReallocAllocSystem,
 		RouteId_ReallocFree,
 		RouteId_ReallocFreeSystem,
+		RouteId_HeapMarkAlloc,
+		RouteId_HeapUnmarkAlloc,
+		RouteId_UpdateAlloc, // added in UE 5.6
+		RouteId_MemSwapOp, // added in UE 5.5
 		RouteId_Marker,
 		RouteId_TagSpec,
 		RouteId_HeapSpec,
-		RouteId_HeapMarkAlloc,
-		RouteId_HeapUnmarkAlloc,
 		RouteId_MemScopeTag,
 		RouteId_MemScopePtr,
-		RouteId_MemSwapOp,
 	};
 
 public:

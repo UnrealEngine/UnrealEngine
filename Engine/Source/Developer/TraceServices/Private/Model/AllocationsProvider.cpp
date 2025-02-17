@@ -1466,6 +1466,13 @@ void FAllocationsProvider::EditAlloc(uint32 ThreadId, double Time, uint32 Callst
 		return;
 	}
 
+	AllocInternal(ThreadId, Time, CallstackId, Address, Size, Alignment, RootHeapId);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FAllocationItem* FAllocationsProvider::AllocInternal(uint32 ThreadId, double Time, uint32 CallstackId, uint64 Address, uint64 Size, uint32 Alignment, HeapId RootHeapId)
+{
 	INSIGHTS_WATCH_API_LOGF(ThreadId, Time, Address, TEXT("Alloc 0x%llX : Size=%llu Alignment=%u RootHeap=%u CallstackId=%u"), Address, Size, Alignment, RootHeapId, CallstackId);
 	INSIGHTS_FILTER_EVENT(ThreadId, Time, Address, RootHeapId, CallstackId);
 
@@ -1474,7 +1481,7 @@ void FAllocationsProvider::EditAlloc(uint32 ThreadId, double Time, uint32 Callst
 #if !INSIGHTS_WARNINGS_FOR_NULLPTR_ALLOCS
 		if (Size == 0)
 		{
-			return;
+			return nullptr;
 		}
 #endif // INSIGHTS_WARNINGS_FOR_NULLPTR_ALLOCS
 		++AllocWarnings;
@@ -1482,7 +1489,7 @@ void FAllocationsProvider::EditAlloc(uint32 ThreadId, double Time, uint32 Callst
 		{
 			UE_LOG(LogTraceServices, Warning, TEXT("[MemAlloc] Alloc at address 0 : Size=%llu, RootHeap=%u, Time=%f, CallstackId=%u"), Size, RootHeapId, Time, CallstackId);
 		}
-		return;
+		return nullptr;
 	}
 
 	if (!IsValidRootHeap(RootHeapId))
@@ -1492,7 +1499,7 @@ void FAllocationsProvider::EditAlloc(uint32 ThreadId, double Time, uint32 Callst
 		{
 			UE_LOG(LogTraceServices, Warning, TEXT("[MemAlloc] Alloc with invalid root heap id (%u)."), RootHeapId);
 		}
-		return;
+		return nullptr;
 	}
 
 	FRootHeap& RootHeap = *RootHeaps[RootHeapId];
@@ -1519,7 +1526,7 @@ void FAllocationsProvider::EditAlloc(uint32 ThreadId, double Time, uint32 Callst
 		// Free the previous allocation.
 		INSIGHTS_WATCH_INDIRECT_API_LOGF(TEXT("Free"), ThreadId, Time, Address);
 		constexpr uint32 FreeCallstackId = 0; // no callstack
-		EditFree(ThreadId, Time, FreeCallstackId, Address, RootHeapId);
+		FreeInternal(ThreadId, Time, FreeCallstackId, Address, RootHeapId);
 		RootHeap.SbTree->SetTimeForEvent(RootHeap.EventIndex, Time); // for the case where the next event is first event in a new SbTree column after changing the heap alloc
 
 #else // INSIGHTS_DOUBLE_ALLOC_FREE_PREVIOUS
@@ -1534,8 +1541,9 @@ void FAllocationsProvider::EditAlloc(uint32 ThreadId, double Time, uint32 Callst
 	}
 #endif // INSIGHTS_VALIDATE_ALLOC_EVENTS
 
+	FAllocationItem* AllocationPtr = RootHeap.LiveAllocs->AddNew(Address);
+
 	{
-		FAllocationItem* AllocationPtr = RootHeap.LiveAllocs->AddNew(Address);
 		FAllocationItem& Allocation = *AllocationPtr;
 
 		uint32 MetadataId = MetadataProvider.InvalidMetadataId;
@@ -1598,6 +1606,8 @@ void FAllocationsProvider::EditAlloc(uint32 ThreadId, double Time, uint32 Callst
 		UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] Too many events!"));
 		bInitialized = false; // ignore further events
 	}
+
+	return AllocationPtr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1611,6 +1621,13 @@ void FAllocationsProvider::EditFree(uint32 ThreadId, double Time, uint32 Callsta
 		return;
 	}
 
+	FreeInternal(ThreadId, Time, CallstackId, Address, RootHeapId);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FAllocationItem* FAllocationsProvider::FreeInternal(uint32 ThreadId, double Time, uint32 CallstackId, uint64 Address, HeapId RootHeapId)
+{
 	INSIGHTS_WATCH_API_LOGF(ThreadId, Time, Address, TEXT("Free 0x%llX : RootHeap=%u CallstackId=%u"), Address, RootHeapId, CallstackId);
 	INSIGHTS_FILTER_EVENT(ThreadId, Time, Address, RootHeapId, CallstackId);
 
@@ -1623,7 +1640,7 @@ void FAllocationsProvider::EditFree(uint32 ThreadId, double Time, uint32 Callsta
 			UE_LOG(LogTraceServices, Warning, TEXT("[MemAlloc] Free for address 0 : RootHeap=%u, Time=%f, CallstackId=%u"), RootHeapId, Time, CallstackId);
 		}
 #endif // INSIGHTS_WARNINGS_FOR_NULLPTR_ALLOCS
-		return;
+		return nullptr;
 	}
 
 	if (!IsValidRootHeap(RootHeapId))
@@ -1633,7 +1650,7 @@ void FAllocationsProvider::EditFree(uint32 ThreadId, double Time, uint32 Callsta
 		{
 			UE_LOG(LogTraceServices, Warning, TEXT("[MemAlloc] Free with invalid root heap id (%u)."), RootHeapId);
 		}
-		return;
+		return nullptr;
 	}
 
 	FRootHeap& RootHeap = *RootHeaps[RootHeapId];
@@ -1674,7 +1691,7 @@ void FAllocationsProvider::EditFree(uint32 ThreadId, double Time, uint32 Callsta
 		constexpr uint64 FakeAllocSize = 0;
 		constexpr uint32 FakeAllocAlignment = 0;
 		INSIGHTS_WATCH_INDIRECT_API_LOGF(TEXT("Alloc"), ThreadId, Time, Address);
-		EditAlloc(ThreadId, Time, CallstackId, Address, FakeAllocSize, FakeAllocAlignment, RootHeapId);
+		AllocInternal(ThreadId, Time, CallstackId, Address, FakeAllocSize, FakeAllocAlignment, RootHeapId);
 		RootHeap.SbTree->SetTimeForEvent(RootHeap.EventIndex, Time); // for the case where the next event is first event in a new SbTree column after adding the fake alloc
 		AllocationPtr = RootHeap.LiveAllocs->Remove(Address); // we take ownership of AllocationPtr
 	}
@@ -1726,6 +1743,32 @@ void FAllocationsProvider::EditFree(uint32 ThreadId, double Time, uint32 Callsta
 	{
 		UE_LOG(LogTraceServices, Error, TEXT("[MemAlloc] Too many events!"));
 		bInitialized = false; // ignore further events
+	}
+
+	return AllocationPtr;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FAllocationsProvider::EditUpdateAlloc(uint32 ThreadId, double Time, uint32 CallstackId, uint64 Address, HeapId RootHeapId)
+{
+	EditAccessCheck();
+
+	if (!bInitialized)
+	{
+		return;
+	}
+
+	FAllocationItem* AllocationPtr = FreeInternal(ThreadId, Time, CallstackId, Address, RootHeapId);
+	if (AllocationPtr)
+	{
+		AllocInternal(ThreadId,
+			Time,
+			AllocationPtr->AllocCallstackId,
+			Address,
+			AllocationPtr->GetSize(),
+			AllocationPtr->GetAlignment(),
+			RootHeapId);
 	}
 }
 
@@ -2091,7 +2134,7 @@ void FAllocationsProvider::EditMarkAllocationAsHeap(uint32 ThreadId, double Time
 		constexpr uint64 FakeAllocSize = 0;
 		constexpr uint32 FakeAllocAlignment = 0;
 		INSIGHTS_WATCH_INDIRECT_API_LOGF(TEXT("Alloc"), ThreadId, Time, Address);
-		EditAlloc(ThreadId, Time, CallstackId, Address, FakeAllocSize, FakeAllocAlignment, RootHeap.HeapSpec->Id);
+		AllocInternal(ThreadId, Time, CallstackId, Address, FakeAllocSize, FakeAllocAlignment, RootHeap.HeapSpec->Id);
 		RootHeap.SbTree->SetTimeForEvent(RootHeap.EventIndex, Time); // for the case where the next event is first event in a new SbTree column after adding the fake alloc
 		Alloc = RootHeap.LiveAllocs->Remove(Address); // we take ownership of Alloc
 	}
@@ -2200,7 +2243,7 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 			constexpr uint64 FakeAllocSize = 0;
 			constexpr uint32 FakeAllocAlignment = 0;
 			INSIGHTS_WATCH_INDIRECT_API_LOGF(TEXT("Alloc"), ThreadId, Time, Address);
-			EditAlloc(ThreadId, Time, CallstackId, Address, FakeAllocSize, FakeAllocAlignment, RootHeap.HeapSpec->Id);
+			AllocInternal(ThreadId, Time, CallstackId, Address, FakeAllocSize, FakeAllocAlignment, RootHeap.HeapSpec->Id);
 			RootHeap.SbTree->SetTimeForEvent(RootHeap.EventIndex, Time); // for the case where the next event is first event in a new SbTree column after adding the fake alloc
 			Alloc = RootHeap.LiveAllocs->Remove(Address); // we take ownership of Alloc
 			check(Alloc != nullptr);
@@ -2297,7 +2340,7 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 				for (const FAllocInHeap& AllocInHeap : AllocsInHeap)
 				{
 					INSIGHTS_WATCH_INDIRECT_API_LOGF(TEXT("Free"), ThreadId, Time, AllocInHeap.Address);
-					EditFree(ThreadId, Time, CallstackId, AllocInHeap.Address, RootHeap.HeapSpec->Id);
+					FreeInternal(ThreadId, Time, CallstackId, AllocInHeap.Address, RootHeap.HeapSpec->Id);
 				}
 			}
 		}
@@ -2314,9 +2357,9 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 		const uint8 Tracker = 1;
 		TagTracker.PushTagFromPtr(ThreadId, Tracker, Alloc->Tag);
 		INSIGHTS_WATCH_INDIRECT_API_LOGF(TEXT("Free"), ThreadId, Time, Address);
-		EditFree(ThreadId, Time, CallstackId, Address, RootHeap.HeapSpec->Id);
+		FreeInternal(ThreadId, Time, CallstackId, Address, RootHeap.HeapSpec->Id);
 		INSIGHTS_WATCH_INDIRECT_API_LOGF(TEXT("Alloc"), ThreadId, Time, Address);
-		EditAlloc(ThreadId, Time, AllocCallstackId, Address, Size, Alignment, RootHeap.HeapSpec->Id);
+		AllocInternal(ThreadId, Time, AllocCallstackId, Address, Size, Alignment, RootHeap.HeapSpec->Id);
 		TagTracker.PopTagFromPtr(ThreadId, Tracker);
 	}
 	else

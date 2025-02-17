@@ -58,14 +58,15 @@ void FAllocationsAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	Builder.RouteEvent(RouteId_ReallocAllocSystem,  "Memory", "ReallocAllocSystem");
 	Builder.RouteEvent(RouteId_ReallocFree,         "Memory", "ReallocFree");
 	Builder.RouteEvent(RouteId_ReallocFreeSystem,   "Memory", "ReallocFreeSystem");
+	Builder.RouteEvent(RouteId_HeapMarkAlloc,       "Memory", "HeapMarkAlloc");
+	Builder.RouteEvent(RouteId_HeapUnmarkAlloc,     "Memory", "HeapUnmarkAlloc");
+	Builder.RouteEvent(RouteId_UpdateAlloc,         "Memory", "UpdateAlloc");
+	Builder.RouteEvent(RouteId_MemSwapOp,           "Memory", "MemorySwapOp");
 	Builder.RouteEvent(RouteId_Marker,              "Memory", "Marker");
 	Builder.RouteEvent(RouteId_TagSpec,             "Memory", "TagSpec");
 	Builder.RouteEvent(RouteId_HeapSpec,            "Memory", "HeapSpec");
-	Builder.RouteEvent(RouteId_HeapMarkAlloc,       "Memory", "HeapMarkAlloc");
-	Builder.RouteEvent(RouteId_HeapUnmarkAlloc,     "Memory", "HeapUnmarkAlloc");
 	Builder.RouteEvent(RouteId_MemScopeTag,         "Memory", "MemoryScope", true);
 	Builder.RouteEvent(RouteId_MemScopePtr,         "Memory", "MemoryScopePtr", true);
-	Builder.RouteEvent(RouteId_MemSwapOp,           "Memory", "MemorySwapOp");
 
 #if INSIGHTS_MEM_TRACE_METADATA_TEST
 	{
@@ -133,19 +134,6 @@ bool FAllocationsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 			break;
 		}
 
-		case RouteId_HeapSpec:
-		{
-			const HeapId Id = EventData.GetValue<uint16>("Id");
-			const HeapId ParentId = EventData.GetValue<uint16>("ParentId");
-			const EMemoryTraceHeapFlags Flags = EventData.GetValue<EMemoryTraceHeapFlags>("Flags");
-			FStringView Name;
-			EventData.GetString("Name", Name);
-
-			FProviderEditScopeLock _(AllocationsProvider);
-			AllocationsProvider.EditHeapSpec(Id, ParentId, Name, Flags);
-			break;
-		}
-
 		case RouteId_AllocSystem:
 		case RouteId_AllocVideo:
 		case RouteId_ReallocAllocSystem:
@@ -166,11 +154,8 @@ bool FAllocationsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 			const uint32 ThreadId = Context.ThreadInfo.GetId();
 			const double Time = GetCurrentTime();
 
-			// CallstackId is optional. If the field is not present CallstackId will be 0 (i.e. "no callstack").
-			const uint32 CallstackId = EventData.GetValue<uint32>("CallstackId", 0);
-
 			const uint64 Address = EventData.GetValue<uint64>("Address");
-
+			const uint32 CallstackId = EventData.GetValue<uint32>("CallstackId", 0);
 			RootHeap = EventData.GetValue<uint8>("RootHeap", static_cast<uint8>(RootHeap));
 
 			uint64 SizeUpper = EventData.GetValue<uint32>("Size");
@@ -203,11 +188,8 @@ bool FAllocationsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 			const uint32 ThreadId = Context.ThreadInfo.GetId();
 			const double Time = GetCurrentTime();
 
-			// CallstackId is optional. If the field is not present CallstackId will be 0 (i.e. "no callstack").
-			const uint32 CallstackId = EventData.GetValue<uint32>("CallstackId", 0);
-
 			const uint64 Address = EventData.GetValue<uint64>("Address");
-
+			const uint32 CallstackId = EventData.GetValue<uint32>("CallstackId", 0);
 			RootHeap = EventData.GetValue<uint8>("RootHeap", static_cast<uint8>(RootHeap));
 
 			FProviderEditScopeLock _(AllocationsProvider);
@@ -225,10 +207,8 @@ bool FAllocationsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 			const uint32 ThreadId = Context.ThreadInfo.GetId();
 			const double Time = GetCurrentTime();
 
-			// CallstackId is optional. If the field is not present CallstackId will be 0 (i.e. "no callstack").
-			const uint32 CallstackId = EventData.GetValue<uint32>("CallstackId", 0);
-
 			const uint64 Address = EventData.GetValue<uint64>("Address");
+			const uint32 CallstackId = EventData.GetValue<uint32>("CallstackId", 0);
 			const HeapId Heap = EventData.GetValue<uint16>("Heap", 0);
 			const EMemoryTraceHeapAllocationFlags Flags = EventData.GetValue<EMemoryTraceHeapAllocationFlags>("Flags");
 
@@ -242,14 +222,40 @@ bool FAllocationsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 			const uint32 ThreadId = Context.ThreadInfo.GetId();
 			const double Time = GetCurrentTime();
 
-			// CallstackId is optional. If the field is not present CallstackId will be 0 (i.e. "no callstack").
-			const uint32 CallstackId = EventData.GetValue<uint32>("CallstackId", 0);
-
 			const uint64 Address = EventData.GetValue<uint64>("Address");
+			const uint32 CallstackId = EventData.GetValue<uint32>("CallstackId", 0);
 			const HeapId Heap = EventData.GetValue<uint16>("Heap", 0);
 
 			FProviderEditScopeLock _(AllocationsProvider);
 			AllocationsProvider.EditUnmarkAllocationAsHeap(ThreadId, Time, CallstackId, Address, Heap);
+			break;
+		}
+
+		case RouteId_UpdateAlloc: // added in UE 5.6
+		{
+			const uint32 ThreadId = Context.ThreadInfo.GetId();
+			const double Time = GetCurrentTime();
+
+			const uint64 Address = EventData.GetValue<uint64>("Address");
+			const uint32 CallstackId = EventData.GetValue<uint32>("CallstackId", 0);
+			RootHeap = EventData.GetValue<uint8>("RootHeap", uint8(EMemoryTraceRootHeap::SystemMemory));
+
+			FProviderEditScopeLock _(AllocationsProvider);
+			AllocationsProvider.EditUpdateAlloc(ThreadId, Time, CallstackId, Address, RootHeap);
+		}
+
+		case RouteId_MemSwapOp: // added in UE 5.5
+		{
+			const uint32 ThreadId = Context.ThreadInfo.GetId();
+			const double Time = GetCurrentTime();
+
+			const uint64 Address = EventData.GetValue<uint64>("Address");
+			const uint32 CallstackId = EventData.GetValue<uint32>("CallstackId", 0);
+			const uint32 CompressedSize = EventData.GetValue<uint32>("CompressedSize");
+			const EMemoryTraceSwapOperation SwapOp = (EMemoryTraceSwapOperation)EventData.GetValue<uint8>("SwapOp");
+
+			FProviderEditScopeLock _(AllocationsProvider);
+			AllocationsProvider.EditSwapOp(ThreadId, Time, Address, SwapOp, CompressedSize, CallstackId);
 			break;
 		}
 
@@ -285,11 +291,25 @@ bool FAllocationsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 			const TagIdType Parent = Context.EventData.GetValue<TagIdType>("Parent");
 
 			FString Display;
-			Context.EventData.GetString("Display", Display);
+			Context.EventData.GetString("Display", Display); // Display is UE::Trace::AnsiString
 			const TCHAR* DisplayString = Session.StoreString(*Display);
 
 			FProviderEditScopeLock _(AllocationsProvider);
 			AllocationsProvider.EditAddTagSpec(Tag, Parent, DisplayString);
+			break;
+		}
+
+		case RouteId_HeapSpec:
+		{
+			const HeapId Id = EventData.GetValue<uint16>("Id");
+			const HeapId ParentId = EventData.GetValue<uint16>("ParentId");
+			const EMemoryTraceHeapFlags Flags = EventData.GetValue<EMemoryTraceHeapFlags>("Flags");
+
+			FStringView Name;
+			EventData.GetString("Name", Name); // Name is UE::Trace::WideString
+
+			FProviderEditScopeLock _(AllocationsProvider);
+			AllocationsProvider.EditHeapSpec(Id, ParentId, Name, Flags);
 			break;
 		}
 
@@ -336,9 +356,7 @@ bool FAllocationsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 			if (Style == EStyle::EnterScope)
 			{
 				const uint64 Ptr = Context.EventData.GetValue<uint64>("Ptr");
-
-				// RootHeap defaults to EMemoryTraceRootHeap::SystemMemory
-				//RootHeap = EventData.GetValue<uint8>("RootHeap", static_cast<uint8>(RootHeap)); // TODO: UE_MEMSCOPE_PTR(InPtr, InRootHeap)
+				RootHeap = EventData.GetValue<uint8>("RootHeap", uint8(EMemoryTraceRootHeap::SystemMemory));
 
 				{
 					FProviderEditScopeLock _(AllocationsProvider);
@@ -366,21 +384,6 @@ bool FAllocationsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 					AllocationsProvider.EditPopTagFromPtr(ThreadId, Tracker);
 				}
 			}
-			break;
-		}
-
-		case RouteId_MemSwapOp:
-		{
-			const uint32 ThreadId = Context.ThreadInfo.GetId();
-			const double Time = GetCurrentTime();
-
-			const uint64 Address = EventData.GetValue<uint64>("Address");
-			const uint32 CallstackId = EventData.GetValue<uint32>("CallstackId");
-			const uint32 CompressedSize = EventData.GetValue<uint32>("CompressedSize");
-			const EMemoryTraceSwapOperation SwapOp = (EMemoryTraceSwapOperation)EventData.GetValue<uint8>("SwapOp");
-
-			FProviderEditScopeLock _(AllocationsProvider);
-			AllocationsProvider.EditSwapOp(ThreadId, Time, Address, SwapOp, CompressedSize, CallstackId);
 			break;
 		}
 	}
