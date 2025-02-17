@@ -1,16 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGames.Core;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
+using EpicGames.Core;
 using EpicGames.MsBuild;
 using Microsoft.Extensions.Logging;
-using System.Runtime.CompilerServices;
-using Microsoft.Extensions.FileSystemGlobbing;
 
 namespace UnrealBuildBase
 {
@@ -55,8 +54,9 @@ namespace UnrealBuildBase
 		class Hook : CsProjBuildHook
 		{
 			private ILogger Logger;
-			private Dictionary<string, DateTime> WriteTimes = [];
+			private ConcurrentDictionary<string, DateTime> WriteTimes = [];
 			private string BuildRecordDirectory;
+			private Dictionary<FileReference, CsProjBuildRecordEntry> ValidBuildRecords = new();
 
 			public Hook(ILogger InLogger, Rules.RulesFileType InRulesFileType)
 			{
@@ -82,11 +82,7 @@ namespace UnrealBuildBase
 			public DateTime GetLastWriteTime(string BasePath, string RelativeFilePath)
 			{
 				string NormalizedPath = Path.GetFullPath(RelativeFilePath, BasePath);
-				if (!WriteTimes.TryGetValue(NormalizedPath, out DateTime WriteTime))
-				{
-					WriteTimes.Add(NormalizedPath, WriteTime = File.GetLastWriteTime(NormalizedPath));
-				}
-				return WriteTime;
+				return WriteTimes.GetOrAdd(NormalizedPath, File.GetLastWriteTime);
 			}
 
 			public DirectoryReference GetBuildRecordDirectory(DirectoryReference BasePath)
@@ -99,17 +95,13 @@ namespace UnrealBuildBase
 				CompileScriptModule.ValidateBuildRecordRecursively(BuildRecords, ProjectPath, this, Logger);
 			}
 
-			private static readonly char[] s_wildcardCharacters = ['*', '?'];
-			public bool HasWildcards(string FileSpec)
+			public void SetValidBuildRecords(IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> Records)
 			{
-				// Perf Note: Doing a [Last]IndexOfAny(...) is much faster than compiling a
-				// regular expression that does the same thing, regardless of whether
-				// filespec contains one of the characters.
-				// Choose LastIndexOfAny instead of IndexOfAny because it seems more likely
-				// that wildcards will tend to be towards the right side.
-
-				return -1 != FileSpec.LastIndexOfAny(s_wildcardCharacters);
+				ValidBuildRecords = new(Records.Where(x => x.Value.Status == CsProjBuildRecordStatus.Valid));
 			}
+
+			IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> CsProjBuildHook.ValidBuildRecords => ValidBuildRecords;
+
 			DirectoryReference CsProjBuildHook.EngineDirectory => Unreal.EngineDirectory;
 
 			DirectoryReference CsProjBuildHook.DotnetDirectory => Unreal.DotnetDirectory;
@@ -385,6 +377,7 @@ namespace UnrealBuildBase
 					bBuildSuccess = true;
 					return new(ValidBuildRecords.Where(x => FoundProjects.Contains(x.Key)));
 				}
+				Hook.SetValidBuildRecords(ValidBuildRecords);
 			}
 
 			// Fall back to the slower approach: use msbuild to load csproj files & build as necessary
@@ -458,86 +451,6 @@ namespace UnrealBuildBase
 			return LoadedBuildRecords;
 		}
 
-		private static bool ValidateGlobbedFiles(DirectoryReference ProjectDirectory,
-			List<CsProjBuildRecord.Glob> Globs, HashSet<string> GlobbedDependencies, out string ValidationFailureMessage)
-		{
-			// First, evaluate globs
-
-			// Files are grouped by ItemType (e.g. Compile, EmbeddedResource) to ensure that Exclude and
-			// Remove act as expected.
-			Dictionary<string, HashSet<string>> Files = [];
-			foreach (CsProjBuildRecord.Glob Glob in Globs)
-			{
-				HashSet<string>? TypedFiles;
-				if (!Files.TryGetValue(Glob.ItemType!, out TypedFiles))
-				{
-					TypedFiles = [];
-					Files.Add(Glob.ItemType!, TypedFiles);
-				}
-
-				Matcher matcher = new Matcher();
-				if (Glob.Include?.Count > 0)
-				{
-					matcher.AddIncludePatterns(Glob.Include);
-				}
-				if (Glob.Exclude?.Count > 0)
-				{
-					matcher.AddExcludePatterns(Glob.Exclude);
-				}
-				TypedFiles.UnionWith(matcher.GetResultsInFullPath(ProjectDirectory.FullName).Select(x => Path.GetRelativePath(ProjectDirectory.FullName, x)));
-
-				if (Glob.Remove?.Count > 0)
-				{
-					// Matcher.Match() doesn't handle inconsistent path separators correctly - which is why globs
-					// are normalized when they are added to CsProjBuildRecord
-					Matcher removeMatcher = new Matcher();
-					removeMatcher.AddIncludePatterns(Glob.Remove);
-					TypedFiles.RemoveWhere(F => removeMatcher.Match(F).HasMatches);
-				}
-			}
-
-			// Then, validation that our evaluation matches what we're comparing against
-
-			bool bValid = true;
-			StringBuilder ValidationFailureText = new StringBuilder();
-
-			// Look for extra files that were found
-			foreach (HashSet<string> TypedFiles in Files.Values)
-			{
-				foreach (string File in TypedFiles)
-				{
-					if (!GlobbedDependencies.Contains(File))
-					{
-						ValidationFailureText.AppendLine($"Found additional file {File}");
-						bValid = false;
-					}
-				}
-			}
-
-			// Look for files that are missing
-			foreach (string File in GlobbedDependencies)
-			{
-				bool bFound = false;
-				foreach (HashSet<string> TypedFiles in Files.Values)
-				{
-					if (TypedFiles.Contains(File))
-					{
-						bFound = true;
-						break;
-					}
-				}
-
-				if (!bFound)
-				{
-					ValidationFailureText.AppendLine($"Did not find {File}");
-					bValid = false;
-				}
-			}
-
-			ValidationFailureMessage = ValidationFailureText.ToString();
-			return bValid;
-		}
-
 		private static bool ValidateBuildRecord(CsProjBuildRecord BuildRecord, DirectoryReference ProjectDirectory, out string ValidationFailureMessage, CsProjBuildHook Hook)
 		{
 			string TargetRelativePath =
@@ -547,6 +460,13 @@ namespace UnrealBuildBase
 			{
 				ValidationFailureMessage =
 					$"version does not match: build record has version {BuildRecord.Version}; current version is {CsProjBuildRecord.CurrentVersion}";
+				return false;
+			}
+
+			string NormalizedPath = Path.GetFullPath(BuildRecord.TargetPath!, ProjectDirectory.FullName);
+			if (!File.Exists(NormalizedPath))
+			{
+				ValidationFailureMessage = $"{TargetRelativePath} not found";
 				return false;
 			}
 
@@ -568,21 +488,7 @@ namespace UnrealBuildBase
 				}
 			}
 
-			if (!ValidateGlobbedFiles(ProjectDirectory, BuildRecord.Globs, BuildRecord.GlobbedDependencies,
-				out ValidationFailureMessage))
-			{
-				return false;
-			}
-
-			foreach (string Dependency in BuildRecord.GlobbedDependencies)
-			{
-				if (Hook.GetLastWriteTime(ProjectDirectory, Dependency) > TargetWriteTime)
-				{
-					ValidationFailureMessage = $"{Dependency} is newer than {TargetRelativePath}";
-					return false;
-				}
-			}
-
+			ValidationFailureMessage = String.Empty;
 			return true;
 		}
 
