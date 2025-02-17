@@ -789,16 +789,14 @@ namespace Jupiter.Controllers
 		#region Blob endpoints
 
 		[HttpGet("{ns}/{bucket}/{buildId}/parts/{partId}/blobs/{id}")]
+		[HttpGet("{ns}/{bucket}/{buildId}/blobs/{id}")]
 		[ProducesResponseType(type: typeof(byte[]), 200)]
 		[ProducesResponseType(type: typeof(ValidationProblemDetails), 400)]
 		[Produces(CustomMediaTypeNames.UnrealCompressedBuffer, MediaTypeNames.Application.Octet)]
 
 		public async Task<IActionResult> GetBlobAsync(
 			[FromRoute][Required] NamespaceId ns,
-#pragma warning disable IDE0060
 			[FromRoute][Required] BucketId bucket,
-			[FromRoute][Required] CbObjectId buildId,
-#pragma warning restore IDE0060
 			[Required] ContentId id,
 			[FromQuery] bool supportsRedirect = false)
 		{
@@ -841,15 +839,13 @@ namespace Jupiter.Controllers
 		}
 
 		[HttpPut("{ns}/{bucket}/{buildId}/parts/{partId}/blobs/{id}.{format?}")]
+		[HttpPut("{ns}/{bucket}/{buildId}/blobs/{id}.{format?}")]
 		[DisableRequestSizeLimit]
 		[RequiredContentType(CustomMediaTypeNames.UnrealCompressedBuffer, MediaTypeNames.Application.Octet)]
 
 		public async Task<IActionResult> PutBlobAsync(
 			[FromRoute][Required] NamespaceId ns,
 			[FromRoute][Required] BucketId bucket,
-#pragma warning disable IDE0060
-			[FromRoute][Required] CbObjectId buildId,
-#pragma warning restore IDE0060
 			[Required] BlobId id)
 		{
 			ActionResult? result = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.WriteObject });
@@ -908,16 +904,13 @@ namespace Jupiter.Controllers
 		}
 
 		[HttpPost("{ns}/{bucket}/{buildId}/parts/{partId}/blobs/{id}/startMultipartUpload")]
+		[HttpPost("{ns}/{bucket}/{buildId}/blobs/{id}/startMultipartUpload")]
 		[RequiredContentType(CustomMediaTypeNames.UnrealCompactBinary, MediaTypeNames.Application.Json)]
 
 		public async Task<IActionResult> StartBlobMultipartUploadAsync(
 			[FromRoute][Required] NamespaceId ns,
 			[FromRoute][Required] BucketId bucket,
-#pragma warning disable IDE0060
-			[FromRoute][Required] CbObjectId buildId,
-			[FromRoute][Required] BlobId id,
 			[FromBody] [Required] StartMultipartUploadRequest request)
-#pragma warning restore IDE0060
 		{
 			ActionResult? result = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.WriteObject });
 			if (result != null)
@@ -943,16 +936,13 @@ namespace Jupiter.Controllers
 		}
 
 		[HttpPut("{ns}/{bucket}/{buildId}/parts/{partId}/blobs/{id}/uploadMultipart")]
+		[HttpPut("{ns}/{bucket}/{buildId}/blobs/{id}/uploadMultipart")]
 		[DisableRequestSizeLimit]
 		[RequiredContentType(MediaTypeNames.Application.Octet)]
 
 		public async Task<IActionResult> PutBlobMultipartPartAsync(
 			[FromRoute][Required] NamespaceId ns,
 			[FromRoute][Required] BucketId bucket,
-#pragma warning disable IDE0060
-			[FromRoute][Required] CbObjectId buildId,
-			[FromRoute] [Required] BlobId id,
-#pragma warning restore IDE0060
 			[FromQuery] [Required] string blobName,
 			[FromQuery] [Required] string uploadId,
 			[FromQuery] [Required] string partId,
@@ -986,13 +976,11 @@ namespace Jupiter.Controllers
 		}
 		
 		[HttpPost("{ns}/{bucket}/{buildId}/parts/{partId}/blobs/{id}/completeMultipart")]
+		[HttpPost("{ns}/{bucket}/{buildId}/blobs/{id}/completeMultipart")]
 		public async Task<IActionResult> CompleteBlobMultipartUploadAsync(
 			[FromRoute][Required] NamespaceId ns,
 			[FromRoute][Required] BucketId bucket,
-#pragma warning disable IDE0060
-			[FromRoute][Required] CbObjectId buildId,
 			[FromRoute] [Required] BlobId id,
-#pragma warning restore IDE0060
 			[FromBody] [Required] CompleteMultipartUploadRequest request)
 		{
 			ActionResult? result = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.WriteObject });
@@ -1041,14 +1029,16 @@ namespace Jupiter.Controllers
 		#region Block endpoints
 
 		[HttpPut("{ns}/{bucket}/{buildId}/parts/{partId}/blocks/{id}.{format?}")]
+		[HttpPut("{ns}/{bucket}/{buildId}/blocks/{id}.{format?}")]
 		[DisableRequestSizeLimit]
 		[RequiredContentType(CustomMediaTypeNames.UnrealCompressedBuffer, MediaTypeNames.Application.Octet)]
-		public async Task<IActionResult> PutBlockAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, BlobId id)
+		public async Task<IActionResult> PutBlockAsync(NamespaceId ns, BucketId bucket, BlobId id)
 		{
-			return await PutBlobAsync(ns, bucket, buildId, id);
+			return await PutBlobAsync(ns, bucket, id);
 		}
 
 		[HttpPut("{ns}/{bucket}/{buildId}/parts/{partId}/blocks/{id}/metadata")]
+		[HttpPut("{ns}/{bucket}/{buildId}/blocks/{id}/metadata")]
 		[DisableRequestSizeLimit]
 		[RequiredContentType(CustomMediaTypeNames.UnrealCompactBinary)]
 		[ProducesDefaultResponseType]
@@ -1126,13 +1116,15 @@ namespace Jupiter.Controllers
 		}
 
 		[HttpGet("{ns}/{bucket}/{buildId}/parts/{partId}/blocks/{blockIdentifier}")]
+		[HttpGet("{ns}/{bucket}/{buildId}/blocks/{blockIdentifier}")]
 		[Produces(MediaTypeNames.Application.Octet, CustomMediaTypeNames.UnrealCompressedBuffer)]
-		public async Task<IActionResult> GetBlockAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, ContentId blockIdentifier)
+		public async Task<IActionResult> GetBlockAsync(NamespaceId ns, BucketId bucket, ContentId blockIdentifier, [FromQuery] bool supportsRedirect = false)
 		{
-			return await GetBlobAsync(ns, bucket, buildId, blockIdentifier);
+			return await GetBlobAsync(ns, bucket, blockIdentifier, supportsRedirect: supportsRedirect);
 		}
 
 		[HttpPost("{ns}/{bucket}/{buildId}/parts/{partId}/blocks/getBlockMetadata")]
+		[HttpPost("{ns}/{bucket}/{buildId}/blocks/getBlockMetadata")]
 		[Produces(CustomMediaTypeNames.UnrealCompactBinary, MediaTypeNames.Application.Json)]
 		public async Task<IActionResult> GetBlockMetadataAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, GetBlockMetadataRequest request)
 		{
@@ -1214,6 +1206,7 @@ namespace Jupiter.Controllers
 		}
 
 		[HttpGet("{ns}/{bucket}/{buildId}/parts/{partId}/blocks/listBlocks")]
+		[HttpGet("{ns}/{bucket}/{buildId}/blocks/listBlocks")]
 		[Produces(CustomMediaTypeNames.UnrealCompactBinary, MediaTypeNames.Application.Json)]
 		public async Task<IActionResult> ListBlockAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, string? format = null, [FromQuery] int count = 5000, [FromQuery] int skip = 0, [FromQuery] int maxConsidered = 25_000, [FromQuery] bool sort = true)
 		{

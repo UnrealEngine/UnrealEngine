@@ -137,7 +137,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(_looseFileContents);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blobs/{_looseFileHash}", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_looseFileHash}", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 			}
 			
@@ -152,7 +152,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = JsonContent.Create(request);
 				requestContent.Headers.ContentType =  new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
 
-				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blobs/{_largeFileHash}/startMultipartUpload", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_largeFileHash}/startMultipartUpload", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 				MultipartUploadIdResponse response = await result.Content.ReadAsAsync<MultipartUploadIdResponse>();
 				uploadId = response.UploadId;
@@ -168,7 +168,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(_largeFileContents, (int)partDescription.FirstByte, countOfBytes);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blobs/{_largeFileHash}/uploadMultipart{partDescription.QueryString}", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_largeFileHash}/uploadMultipart{partDescription.QueryString}", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 			}
 
@@ -178,7 +178,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = JsonContent.Create(request);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
 
-				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blobs/{_largeFileHash}/completeMultipart", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_largeFileHash}/completeMultipart", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 			}
 			
@@ -239,7 +239,7 @@ namespace Jupiter.FunctionalTests.Builds
 
 			// verify the blob contents
 			{
-				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blobs/{_largeFileHash}", UriKind.Relative));
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_largeFileHash}", UriKind.Relative));
 				result.EnsureSuccessStatusCode();
 				byte[] content = await result.Content.ReadAsByteArrayAsync();
 				CollectionAssert.AreEqual(_largeFileContents, content);
@@ -293,7 +293,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(_looseFileContents);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blobs/{_looseFileHash}", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_looseFileHash}", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 			}
 
@@ -309,7 +309,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = JsonContent.Create(request);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
 
-				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blobs/{_largeFileHash}/startMultipartUpload", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_largeFileHash}/startMultipartUpload", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 				MultipartUploadIdResponse response = await result.Content.ReadAsAsync<MultipartUploadIdResponse>();
 				uploadId = response.UploadId;
@@ -325,7 +325,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(_largeFileContents, (int)partDescription.FirstByte, (int)partDescription.LastByte - (int)partDescription.FirstByte);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blobs/{_largeFileHash}/uploadMultipart{partDescription.QueryString}&supportsRedirect=true", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_largeFileHash}/uploadMultipart{partDescription.QueryString}&supportsRedirect=true", UriKind.Relative), requestContent);
 				// verify that we got a redirect uri
 				Assert.AreEqual(HttpStatusCode.Found, result.StatusCode);
 				Assert.IsNotNull(result.Headers.Location);
@@ -342,7 +342,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = JsonContent.Create(request);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
 
-				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blobs/{_largeFileHash}/completeMultipart", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_largeFileHash}/completeMultipart", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 			}
 			
@@ -403,7 +403,7 @@ namespace Jupiter.FunctionalTests.Builds
 
 			// verify the blob contents
 			{
-				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blobs/{_largeFileHash}", UriKind.Relative));
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_largeFileHash}", UriKind.Relative));
 				result.EnsureSuccessStatusCode();
 				byte[] content = await result.Content.ReadAsByteArrayAsync();
 				CollectionAssert.AreEqual(_largeFileContents, content);
@@ -462,7 +462,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = JsonContent.Create(request);
 				requestContent.Headers.ContentType =  new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
 
-				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blobs/{_largeFileHash}/startMultipartUpload", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_largeFileHash}/startMultipartUpload", UriKind.Relative), requestContent);
 				result.EnsureSuccessStatusCode();
 				MultipartUploadIdResponse response = await result.Content.ReadAsAsync<MultipartUploadIdResponse>();
 				uploadId = response.UploadId;
@@ -482,7 +482,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = new ByteArrayContent(_largeFileContents, (int)partDescription.FirstByte, (int)partDescription.LastByte - (int)partDescription.FirstByte);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
 
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blobs/{_largeFileHash}/uploadMultipart{partDescription.QueryString}&supportsRedirect=true", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_largeFileHash}/uploadMultipart{partDescription.QueryString}&supportsRedirect=true", UriKind.Relative), requestContent);
 				// verify that we got a redirect uri
 				Assert.AreEqual(HttpStatusCode.Found, result.StatusCode);
 				Assert.IsNotNull(result.Headers.Location);
@@ -500,7 +500,7 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpContent requestContent = JsonContent.Create(request);
 				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
 
-				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/blobs/{_largeFileHash}/completeMultipart", UriKind.Relative), requestContent);
+				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blobs/{_largeFileHash}/completeMultipart", UriKind.Relative), requestContent);
 				Assert.AreEqual(HttpStatusCode.BadRequest, result.StatusCode);
 
 				CompleteMultipartUploadResponse response = await result.Content.ReadAsAsync<CompleteMultipartUploadResponse>();
