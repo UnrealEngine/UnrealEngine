@@ -285,6 +285,7 @@ void FRayTracingDynamicGeometryUpdateManager::RemoveGeometryToUpdate(FRayTracing
 	FScopeLock Lock(&RTGeometriesToUpdateCS);
 	if (RTGeometriesToUpdate.Find(RayTracingGeometry) != nullptr)
 	{
+		checkf(false, TEXT("Shouldn't find active raytracing geometries anymore in the dynamic update manager, because all pending ones should have been either processed or cleared already"));
 		RTGeometriesToUpdate.Remove(RayTracingGeometry);
 	}
 }
