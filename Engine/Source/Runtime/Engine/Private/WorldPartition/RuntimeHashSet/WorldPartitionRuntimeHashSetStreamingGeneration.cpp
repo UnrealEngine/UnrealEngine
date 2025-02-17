@@ -184,6 +184,12 @@ bool UWorldPartitionRuntimeHashSet::GenerateStreaming(UWorldPartitionStreamingPo
 
 				UWorldPartitionRuntimeCellDataHashSet* RuntimeCellData = CastChecked<UWorldPartitionRuntimeCellDataHashSet>(RuntimeCell->RuntimeCellData);
 
+				if (RuntimeCellData->bIs2D)
+				{
+					RuntimeCell->RuntimeCellData->ContentBounds.Min.Z = 0.0;
+					RuntimeCell->RuntimeCellData->ContentBounds.Max.Z = 0.0;
+				}
+
 				if (CellDescInstance.CellBounds.IsSet())
 				{
 					if (!RuntimeCell->RuntimeCellData->HierarchicalLevel)
