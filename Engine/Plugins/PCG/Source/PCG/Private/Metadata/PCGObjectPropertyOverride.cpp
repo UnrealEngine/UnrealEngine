@@ -114,9 +114,10 @@ void FPCGObjectSingleOverride::Initialize(const FPCGAttributePropertySelector& I
 		PCGAttributeAccessorHelpers::GetPropertyChain(PropertyNames, TemplateClass, PropertyChain);
 		if (!PropertyChain.IsEmpty())
 		{
-			ObjectOverrideOutputAccessor = PCGAttributeAccessorHelpers::CreatePropertyChainAccessor(std::move(PropertyChain));
 			TArray<const FStructProperty*> EncounteredStructProps;
 			bWillNeedLoading = PropertyChain.Last()->ContainsObjectReference(EncounteredStructProps, EPropertyObjectReferenceType::Strong);
+
+			ObjectOverrideOutputAccessor = PCGAttributeAccessorHelpers::CreatePropertyChainAccessor(std::move(PropertyChain));
 		}
 	}
 
