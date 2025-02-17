@@ -22,10 +22,6 @@ namespace Chaos
 	{
 	public:
 		CHAOSCLOTH_API FClothingSimulationConfig();
-		explicit CHAOSCLOTH_API FClothingSimulationConfig(const TArray<TSharedPtr<FManagedArrayCollection>>& InPropertyCollections);
-		UE_DEPRECATED(5.6, "Use FClothingSimulationConfig(const TArray<TSharedPtr<FManagedArrayCollection>>&) instead.")
-		explicit CHAOSCLOTH_API FClothingSimulationConfig(std::initializer_list<TSharedPtr<FManagedArrayCollection>> InitList);
-		UE_DEPRECATED(5.6, "Use FClothingSimulationConfig(const TArray<TSharedPtr<FManagedArrayCollection>>&) instead.")
 		CHAOSCLOTH_API FClothingSimulationConfig(const TArray<TSharedPtr<const FManagedArrayCollection>>& InPropertyCollections);
 
 		CHAOSCLOTH_API ~FClothingSimulationConfig();
@@ -44,10 +40,6 @@ namespace Chaos
 		CHAOSCLOTH_API void Initialize(const UChaosClothConfig* ClothConfig, const UChaosClothSharedSimConfig* ClothSharedConfig, bool bUseLegacyConfig = false);
 
 		/** Initialize config from an array of property collections (one per LOD). */
-		CHAOSCLOTH_API void Initialize(const TArray<TSharedPtr<FManagedArrayCollection>>& InPropertyCollections);
-		UE_DEPRECATED(5.6, "Use Initialize(const TArray<TSharedPtr<FManagedArrayCollection>>&) instead.")
-		CHAOSCLOTH_API void Initialize(std::initializer_list<TSharedPtr<FManagedArrayCollection>> InitList);
-		UE_DEPRECATED(5.6, "Use Initialize(const TArray<TSharedPtr<FManagedArrayCollection>>&) instead.")
 		CHAOSCLOTH_API void Initialize(const TArray<TSharedPtr<const FManagedArrayCollection>>& InPropertyCollections);
 
 		/** Return a property collection facade for reading properties from this configuration. */

@@ -95,7 +95,7 @@ void UClothingAssetToChaosClothAssetExporter::Export(const UClothingAssetBase* C
 
 	UChaosClothAsset* const ClothAsset = CastChecked<UChaosClothAsset>(ExportedAsset);
 	check(ClothAsset);
-	TArray<TSharedRef<FManagedArrayCollection>>& ClothCollections = ClothAsset->GetClothCollections();
+	TArray<TSharedRef<const FManagedArrayCollection>>& ClothCollections = ClothAsset->GetClothCollections();
 	
 	const int32 NumLods = ClothingAssetCommon->LodData.Num();
 	ClothCollections.Reset(NumLods);
@@ -106,7 +106,7 @@ void UClothingAssetToChaosClothAssetExporter::Export(const UClothingAssetBase* C
 		const FClothLODDataCommon& ClothLODData = ClothingAssetCommon->LodData[LodIndex];
 		const FClothPhysicalMeshData& PhysicalMeshData = ClothLODData.PhysicalMeshData;
 
-		TSharedRef<FManagedArrayCollection>& ClothCollection = ClothCollections.Emplace_GetRef(MakeShared<FManagedArrayCollection>());
+		TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
 		FCollectionClothFacade ClothFacade(ClothCollection);
 		ClothFacade.DefineSchema();
 
@@ -123,6 +123,8 @@ void UClothingAssetToChaosClothAssetExporter::Export(const UClothingAssetBase* C
 		constexpr int32 UVChannelIndexNone = INDEX_NONE;
 		constexpr bool bAppend = false;
 		FClothGeometryTools::BuildSimMeshFromDynamicMesh(ClothCollection, DynamicMesh, UVChannelIndexNone, FVector2f(1.f), bAppend);
+
+		ClothCollections.Emplace(MoveTemp(ClothCollection));
 	}
 
 	if (NumLods)
@@ -133,9 +135,10 @@ void UClothingAssetToChaosClothAssetExporter::Export(const UClothingAssetBase* C
 	else
 	{
 		// Make sure that at least one empty LOD is always created
-		TSharedRef<FManagedArrayCollection>& ClothCollection = ClothCollections.Emplace_GetRef(MakeShared<FManagedArrayCollection>());
+		TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
 		FCollectionClothFacade Cloth(ClothCollection);
 		Cloth.DefineSchema();
+		ClothCollections.Emplace(MoveTemp(ClothCollection));
 	}
 
 	// Assign the physics asset if any (must be done after having added the LODs)

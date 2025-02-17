@@ -80,7 +80,7 @@ public:
 	//~ End USkinnedAsset interface
 
 	/** Return the enclosed Cloth Collection object. */
-	TArray<TSharedRef<FManagedArrayCollection>>& GetClothCollections() 
+	TArray<TSharedRef<const FManagedArrayCollection>>& GetClothCollections()
 	{
 		WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ClothCollection);
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -89,11 +89,11 @@ public:
 	}
 
 	/** Return the enclosed Cloth Collection object, const version. */
-	const TArray<TSharedRef<const FManagedArrayCollection>>& GetClothCollections() const 
+	const TArray<TSharedRef<const FManagedArrayCollection>>& GetClothCollections() const
 	{
 		WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ClothCollection, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return reinterpret_cast<const TArray<TSharedRef<const FManagedArrayCollection>>&>(ClothCollections);
+		return ClothCollections;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
@@ -163,7 +163,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return GetFName();
 	}
-	virtual const TArray<TSharedRef<FManagedArrayCollection>>& GetCollections(int32 /*ModelIndex*/) const override;
+	virtual const TArray<TSharedRef<const FManagedArrayCollection>>& GetCollections(int32 /*ModelIndex*/) const override;
 	virtual const UPhysicsAsset* GetPhysicsAssetForModel(int32 /*ModelIndex*/) const override
 	{
 		return PhysicsAsset;
@@ -246,7 +246,7 @@ private:
 
 	/** Cloth Collection containing this asset data. One per LOD. */
 	UE_DEPRECATED(5.4, "This must be protected for async build, always use the accessors even internally.")
-	TArray<TSharedRef<FManagedArrayCollection>> ClothCollections;
+	TArray<TSharedRef<const FManagedArrayCollection>> ClothCollections;
 
 #if WITH_EDITORONLY_DATA
 	/** Source mesh geometry information (not used at runtime). */

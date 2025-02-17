@@ -22,10 +22,10 @@
 
 namespace UE::Chaos::ClothAsset::Private
 {
-	uint32 CalculateClothChecksum(const TArray<TSharedRef<FManagedArrayCollection>>& InClothCollections)
+	uint32 CalculateClothChecksum(const TArray<TSharedRef<const FManagedArrayCollection>>& InClothCollections)
 	{
 		uint32 Checksum = 0;
-		for (const TSharedRef<FManagedArrayCollection>& ClothCollection : InClothCollections)
+		for (const TSharedRef<const FManagedArrayCollection>& ClothCollection : InClothCollections)
 		{
 			constexpr bool bIncludeWeightMapsTrue = true; // Currently, editing weight maps is destructive
 			FCollectionClothConstFacade Cloth(ClothCollection);
@@ -67,7 +67,7 @@ namespace UE::Chaos::ClothAsset::Private
 		return Checksum;
 	}
 
-	bool PropertyKeysAndSolverTypesMatch(const TArray<TSharedRef<FManagedArrayCollection>>& Collections0, const TArray<TSharedRef<FManagedArrayCollection>>& Collections1)
+	bool PropertyKeysAndSolverTypesMatch(const TArray<TSharedRef<const FManagedArrayCollection>>& Collections0, const TArray<TSharedRef<const FManagedArrayCollection>>& Collections1)
 	{
 		if (Collections0.Num() != Collections1.Num())
 		{
@@ -111,8 +111,8 @@ void FChaosClothAssetTerminalNode_v2::SetAssetValue(TObjectPtr<UObject> Asset, U
 	{
 		using namespace UE::Chaos::ClothAsset;
 
-		TArray<TSharedRef<FManagedArrayCollection>> InClothCollections = GetCleanedCollectionLodValues(Context);
-		TArray<TSharedRef<FManagedArrayCollection>>& ClothCollections = ClothAsset->GetClothCollections();
+		TArray<TSharedRef<const FManagedArrayCollection>> InClothCollections = GetCleanedCollectionLodValues(Context);
+		TArray<TSharedRef<const FManagedArrayCollection>>& ClothCollections = ClothAsset->GetClothCollections();
 
 		const uint32 PreviousChecksum = ClothColllectionChecksum;
 		const bool bPreviousChecksumsValid = bClothCollectionChecksumValid;
@@ -126,8 +126,10 @@ void FChaosClothAssetTerminalNode_v2::SetAssetValue(TObjectPtr<UObject> Asset, U
 			check(ClothCollections.Num() > 0);
 			for (int32 LODIndex = 0; LODIndex < InClothCollections.Num(); ++LODIndex)
 			{
-				Chaos::Softs::FCollectionPropertyFacade Properties(ClothCollections[LODIndex]);
+				TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>(*ClothCollections[LODIndex]);
+				Chaos::Softs::FCollectionPropertyFacade Properties(ClothCollection);
 				Properties.UpdateProperties(InClothCollections[LODIndex].ToSharedPtr());
+				ClothCollections[LODIndex] = MoveTemp(ClothCollection);
 			}
 
 			// Asset must be resaved
@@ -148,7 +150,7 @@ void FChaosClothAssetTerminalNode_v2::SetAssetValue(TObjectPtr<UObject> Asset, U
 		for (int32 LodIndex = 0; LodIndex < InClothCollections.Num(); ++LodIndex)
 		{
 			// New LOD
-			TSharedRef<FManagedArrayCollection>& ClothCollection = ClothCollections.Emplace_GetRef(MakeShared<FManagedArrayCollection>());
+			TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
 			UE::Chaos::ClothAsset::FCollectionClothFacade ClothFacade(ClothCollection);
 			ClothFacade.DefineSchema();
 
@@ -160,6 +162,7 @@ void FChaosClothAssetTerminalNode_v2::SetAssetValue(TObjectPtr<UObject> Asset, U
 						LOCTEXT("InvalidLODDetails", "LOD {0} has no valid data."),
 						LodIndex));
 
+				ClothCollections.Emplace(MoveTemp(ClothCollection));
 				continue;
 			}
 
@@ -226,14 +229,17 @@ void FChaosClothAssetTerminalNode_v2::SetAssetValue(TObjectPtr<UObject> Asset, U
 				using namespace ::Chaos::Softs;
 				PhysicsAssetPathName = InClothFacade.GetPhysicsAssetPathName();
 			}
+
+			ClothCollections.Emplace(MoveTemp(ClothCollection));
 		}
 
 		// Make sure that whatever happens there is always at least one empty LOD to avoid crashing the render data
 		if (ClothCollections.Num() < 1)
 		{
-			TSharedRef<FManagedArrayCollection>& ClothCollection = ClothCollections.Emplace_GetRef(MakeShared<FManagedArrayCollection>());
+			TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
 			FCollectionClothFacade ClothFacade(ClothCollection);
 			ClothFacade.DefineSchema();
+			ClothCollections.Emplace(MoveTemp(ClothCollection));
 		}
 
 		// Set reference skeleton
@@ -288,17 +294,17 @@ void FChaosClothAssetTerminalNode_v2::OnPinRemoved(const UE::Dataflow::FPin& Pin
 	return Super::OnPinRemoved(Pin);
 }
 
-TArray<TSharedRef<FManagedArrayCollection>> FChaosClothAssetTerminalNode_v2::GetCleanedCollectionLodValues(UE::Dataflow::FContext& Context) const
+TArray<TSharedRef<const FManagedArrayCollection>> FChaosClothAssetTerminalNode_v2::GetCleanedCollectionLodValues(UE::Dataflow::FContext& Context) const
 {
 	using namespace UE::Chaos::ClothAsset;
 
-	TArray<TSharedRef<FManagedArrayCollection>> CollectionLodValues;
+	TArray<TSharedRef<const FManagedArrayCollection>> CollectionLodValues;
 	CollectionLodValues.Reserve(CollectionLods.Num());
 
 	int32 LastValidLodIndex = INDEX_NONE;
 	for (int32 LodIndex = 0; LodIndex < CollectionLods.Num(); ++LodIndex)
 	{
-		TSharedRef<FManagedArrayCollection>& CollectionLodValue = CollectionLodValues.Emplace_GetRef(MakeShared<FManagedArrayCollection>(GetValue<FManagedArrayCollection>(Context, GetConnectionReference(LodIndex))));
+		TSharedRef<FManagedArrayCollection> CollectionLodValue = MakeShared<FManagedArrayCollection>(GetValue<FManagedArrayCollection>(Context, GetConnectionReference(LodIndex)));
 
 		FCollectionClothFacade ClothFacade(CollectionLodValue);
 		if (ClothFacade.HasValidRenderData())  // The cloth collection must at least have a render mesh
@@ -306,31 +312,30 @@ TArray<TSharedRef<FManagedArrayCollection>> FChaosClothAssetTerminalNode_v2::Get
 			FClothGeometryTools::CleanupAndCompactMesh(CollectionLodValue);
 			LastValidLodIndex = LodIndex;
 		}
+		else if (LastValidLodIndex >= 0)
+		{
+			ClothFacade.DefineSchema();
+			ClothFacade.Initialize(FCollectionClothConstFacade(CollectionLodValues[LastValidLodIndex]));
+
+			FClothDataflowTools::LogAndToastWarning(*this,
+				LOCTEXT("InvalidInputLodNHeadline", "Invalid input LOD."),
+				FText::Format(
+					LOCTEXT("InvalidInputLodNDetails",
+						"Invalid or empty input LOD for LOD {0}.\n"
+						"Using the previous valid LOD {1} instead."),
+					LodIndex,
+					LastValidLodIndex));
+		}
 		else
 		{
-			if (LastValidLodIndex >= 0)
-			{
-				ClothFacade.DefineSchema();
-				ClothFacade.Initialize(FCollectionClothConstFacade(CollectionLodValues[LastValidLodIndex]));
-				FClothDataflowTools::LogAndToastWarning(*this,
-					LOCTEXT("InvalidInputLodNHeadline", "Invalid input LOD."),
-					FText::Format(
-						LOCTEXT("InvalidInputLodNDetails",
-							"Invalid or empty input LOD for LOD {0}.\n"
-							"Using the previous valid LOD {1} instead."),
-						LodIndex,
-						LastValidLodIndex));
-			}
-			else
-			{
-				FClothDataflowTools::LogAndToastWarning(*this,
-					LOCTEXT("InvalidInputLod0Headline", "Invalid input LOD 0."),
-					LOCTEXT("InvalidInputLod0Details",
-						"Invalid or empty input LOD for LOD 0.\n"
-						"LOD 0 cannot be empty in order to construct a valid Cloth Asset."));
-				break;
-			}
+			FClothDataflowTools::LogAndToastWarning(*this,
+				LOCTEXT("InvalidInputLod0Headline", "Invalid input LOD 0."),
+				LOCTEXT("InvalidInputLod0Details",
+					"Invalid or empty input LOD for LOD 0.\n"
+					"LOD 0 cannot be empty in order to construct a valid Cloth Asset."));
+			break;
 		}
+		CollectionLodValues.Emplace(MoveTemp(CollectionLodValue));
 	}
 	return CollectionLodValues;
 }
@@ -409,8 +414,8 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-		TArray<TSharedRef<FManagedArrayCollection>> InClothCollections = GetCleanedCollectionLodValues(Context);
-		TArray<TSharedRef<FManagedArrayCollection>>& ClothCollections = ClothAsset->GetClothCollections();
+		TArray<TSharedRef<const FManagedArrayCollection>> InClothCollections = GetCleanedCollectionLodValues(Context);
+		TArray<TSharedRef<const FManagedArrayCollection>>& ClothCollections = ClothAsset->GetClothCollections();
 
 		const uint32 PreviousChecksum = ClothColllectionChecksum;
 		const bool bPreviousChecksumsValid = bClothCollectionChecksumValid;
@@ -424,8 +429,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			check(ClothCollections.Num() > 0);
 			for (int32 LODIndex = 0; LODIndex < InClothCollections.Num(); ++LODIndex)
 			{
-				Chaos::Softs::FCollectionPropertyFacade Properties(ClothCollections[LODIndex]);
+				TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>(*ClothCollections[LODIndex]);
+				Chaos::Softs::FCollectionPropertyFacade Properties(ClothCollection);
 				Properties.UpdateProperties(InClothCollections[LODIndex].ToSharedPtr());
+				ClothCollections[LODIndex] = MoveTemp(ClothCollection);
 			}
 
 			// Asset must be resaved
@@ -446,7 +453,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		for (int32 LodIndex = 0; LodIndex < InClothCollections.Num(); ++LodIndex)
 		{
 			// New LOD
-			TSharedRef<FManagedArrayCollection>& ClothCollection = ClothCollections.Emplace_GetRef(MakeShared<FManagedArrayCollection>());
+			TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
 			UE::Chaos::ClothAsset::FCollectionClothFacade ClothFacade(ClothCollection);
 			ClothFacade.DefineSchema();
 
@@ -458,6 +465,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						LOCTEXT("InvalidLODDetails", "LOD {0} has no valid data."),
 						LodIndex));
 
+				ClothCollections.Emplace(MoveTemp(ClothCollection));
 				continue;
 			}
 
@@ -507,21 +515,23 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			}
 
-
 			// Set physics asset only with LOD 0 at the moment
 			if (LodIndex == 0)
 			{
 				using namespace ::Chaos::Softs;
 				PhysicsAssetPathName = InClothFacade.GetPhysicsAssetPathName();
 			}
+
+			ClothCollections.Emplace(MoveTemp(ClothCollection));
 		}
 
 		// Make sure that whatever happens there is always at least one empty LOD to avoid crashing the render data
 		if (ClothCollections.Num() < 1)
 		{
-			TSharedRef<FManagedArrayCollection>& ClothCollection = ClothCollections.Emplace_GetRef(MakeShared<FManagedArrayCollection>());
+			TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
 			FCollectionClothFacade ClothFacade(ClothCollection);
 			ClothFacade.DefineSchema();
+			ClothCollections.Emplace(MoveTemp(ClothCollection));
 		}
 
 		// Set reference skeleton
@@ -665,18 +675,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
-TArray<TSharedRef<FManagedArrayCollection>> FChaosClothAssetTerminalNode::GetCleanedCollectionLodValues(UE::Dataflow::FContext& Context) const
+TArray<TSharedRef<const FManagedArrayCollection>> FChaosClothAssetTerminalNode::GetCleanedCollectionLodValues(UE::Dataflow::FContext& Context) const
 {
 	using namespace UE::Chaos::ClothAsset;
 
 	const TArray<const FManagedArrayCollection*> CollectionLods = GetCollectionLods();
-	TArray<TSharedRef<FManagedArrayCollection>> CollectionLodValues;
+	TArray<TSharedRef<const FManagedArrayCollection>> CollectionLodValues;
 	CollectionLodValues.Reserve(CollectionLods.Num());
 
-	int32 LastValidLodIndex = INDEX_NONE;	
+	int32 LastValidLodIndex = INDEX_NONE;
 	for (int32 LodIndex = 0; LodIndex < CollectionLods.Num(); ++LodIndex)
 	{
-		TSharedRef<FManagedArrayCollection>& CollectionLodValue = CollectionLodValues.Emplace_GetRef(MakeShared<FManagedArrayCollection>(GetValue<FManagedArrayCollection>(Context, CollectionLods[LodIndex])));
+		TSharedRef<FManagedArrayCollection> CollectionLodValue = MakeShared<FManagedArrayCollection>(GetValue<FManagedArrayCollection>(Context, CollectionLods[LodIndex]));
 
 		FCollectionClothFacade ClothFacade(CollectionLodValue);
 		if (ClothFacade.HasValidRenderData())  // The cloth collection must at least have a render mesh
@@ -684,31 +694,30 @@ TArray<TSharedRef<FManagedArrayCollection>> FChaosClothAssetTerminalNode::GetCle
 			FClothGeometryTools::CleanupAndCompactMesh(CollectionLodValue);
 			LastValidLodIndex = LodIndex;
 		}
+		else if (LastValidLodIndex >= 0)
+		{
+			ClothFacade.DefineSchema();
+			ClothFacade.Initialize(FCollectionClothConstFacade(CollectionLodValues[LastValidLodIndex]));
+
+			FClothDataflowTools::LogAndToastWarning(*this,
+				LOCTEXT("InvalidInputLodNHeadline", "Invalid input LOD."),
+				FText::Format(
+					LOCTEXT("InvalidInputLodNDetails",
+						"Invalid or empty input LOD for LOD {0}.\n"
+						"Using the previous valid LOD {1} instead."),
+					LodIndex,
+					LastValidLodIndex));
+		}
 		else
 		{
-			if (LastValidLodIndex >= 0)
-			{
-				ClothFacade.DefineSchema();
-				ClothFacade.Initialize(FCollectionClothConstFacade(CollectionLodValues[LastValidLodIndex]));
-				FClothDataflowTools::LogAndToastWarning(*this,
-					LOCTEXT("InvalidInputLodNHeadline", "Invalid input LOD."),
-					FText::Format(
-						LOCTEXT("InvalidInputLodNDetails",
-							"Invalid or empty input LOD for LOD {0}.\n"
-							"Using the previous valid LOD {1} instead."),
-						LodIndex,
-						LastValidLodIndex));
-			}
-			else
-			{
-				FClothDataflowTools::LogAndToastWarning(*this,
-					LOCTEXT("InvalidInputLod0Headline", "Invalid input LOD 0."),
-					LOCTEXT("InvalidInputLod0Details",
-						"Invalid or empty input LOD for LOD 0.\n"
-						"LOD 0 cannot be empty in order to construct a valid Cloth Asset."));
-				break;
-			}
+			FClothDataflowTools::LogAndToastWarning(*this,
+				LOCTEXT("InvalidInputLod0Headline", "Invalid input LOD 0."),
+				LOCTEXT("InvalidInputLod0Details",
+					"Invalid or empty input LOD for LOD 0.\n"
+					"LOD 0 cannot be empty in order to construct a valid Cloth Asset."));
+			break;
 		}
+		CollectionLodValues.Emplace(MoveTemp(CollectionLodValue));
 	}
 	return CollectionLodValues;
 }

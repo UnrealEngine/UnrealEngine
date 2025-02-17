@@ -154,27 +154,36 @@ bool FChaosOutfitPiece::Serialize(FArchive& Ar)
 		UScriptStruct* const Struct = FChaosClothSimulationModel::StaticStruct();
 		Struct->SerializeTaggedProperties(Ar, (uint8*)&ClothSimulationModel.Get(), Struct, nullptr);
 	}
-	// Custom serialize tThe collections since TArray<TSharedRef> can't be declared as UPROPERTY
+	// Custom serialize the collections since TArray<TSharedRef> can't be declared as UPROPERTY
 	int32 NumCollections = Collections.Num();
 	Ar << NumCollections;
-	Collections.Reserve(NumCollections);
-	for (int32 Index = 0; Index < NumCollections; ++Index)
+
+	if (Ar.IsLoading())
 	{
-		if (Index >= Collections.Num())
+		Collections.Reset(NumCollections);
+		for (int32 Index = 0; Index < NumCollections; ++Index)
 		{
-			Collections.Emplace(MakeShared<FManagedArrayCollection>());
+			TSharedRef<FManagedArrayCollection> NewCollection = MakeShared<FManagedArrayCollection>();
+			NewCollection->Serialize(Ar);
+			Collections.Emplace(MoveTemp(NewCollection));
 		}
-		Collections[Index]->Serialize(Ar);
+	}
+	else
+	{
+		for (int32 Index = 0; Index < NumCollections; ++Index)
+		{
+			ConstCastSharedRef<FManagedArrayCollection>(Collections[Index])->Serialize(Ar);
+		}
 	}
 	return true;
 }
 
-void FChaosOutfitPiece::DeepCopyCollections(const TArray<TSharedRef<FManagedArrayCollection>>& Other)
+void FChaosOutfitPiece::DeepCopyCollections(const TArray<TSharedRef<const FManagedArrayCollection>>& Other)
 {
 	Collections.Reserve(Other.Num());
-	for (const TSharedRef<FManagedArrayCollection>& Collection : Other)
+	for (const TSharedRef<const FManagedArrayCollection>& Collection : Other)
 	{
-		Collections.Emplace(MakeShared<FManagedArrayCollection>(*Collection));
+		Collections.Emplace(MakeShared<const FManagedArrayCollection>(*Collection));
 	}
 }
 

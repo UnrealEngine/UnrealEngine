@@ -32,7 +32,7 @@ private:
 	}
 	virtual FName GetClothSimulationModelName(int32 ModelIndex) const override;
 	virtual TSharedPtr<const FChaosClothSimulationModel> GetClothSimulationModel(int32 ModelIndex) const override;
-	virtual const TArray<TSharedRef<FManagedArrayCollection>>& GetCollections(int32 ModelIndex) const override;
+	virtual const TArray<TSharedRef<const FManagedArrayCollection>>& GetCollections(int32 ModelIndex) const override;
 	virtual const UPhysicsAsset* GetPhysicsAssetForModel(int32 ModelIndex) const override;
 	//~ End UChaosClothAssetBase interface
 

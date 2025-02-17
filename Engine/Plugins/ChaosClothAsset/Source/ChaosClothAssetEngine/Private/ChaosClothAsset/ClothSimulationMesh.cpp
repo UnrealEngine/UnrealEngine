@@ -12,7 +12,7 @@ namespace UE::Chaos::ClothAsset
 	FClothSimulationMesh::FClothSimulationMesh(
 		const FChaosClothSimulationModel& InClothSimulationModel,
 		const FClothSimulationContext& InClothSimulationContext,
-		const TArray<TSharedRef<FManagedArrayCollection>>& InManagedArrayCollections,
+		const TArray<TSharedRef<const FManagedArrayCollection>>& InManagedArrayCollections,
 		const FString& DebugName)
 		: ::Chaos::FClothingSimulationMesh(DebugName)
 		, ClothSimulationModel(InClothSimulationModel)

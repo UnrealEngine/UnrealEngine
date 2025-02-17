@@ -42,10 +42,10 @@ private:
 	friend UChaosClothComponent;
 	UPROPERTY(Transient)
 	TObjectPtr<UChaosClothAssetInteractor> ClothOutfitInteractor;
-	TArray<TSharedPtr<FManagedArrayCollection>> PropertyCollections;
+	TArray<TSharedPtr<const FManagedArrayCollection>> PropertyCollections;
 	TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>> CollectionPropertyFacades;
 
-	void Initialize(const TArray<TSharedRef<FManagedArrayCollection>>& AssetPropertyCollections);
+	void Initialize(const TArray<TSharedRef<const FManagedArrayCollection>>& AssetPropertyCollections);
 };
 
 /**
@@ -187,12 +187,12 @@ public:
 	 * This might be different from the cloth asset's since the component's properties can be modified in code or in blueprints.
 	 * This could also be different from the cloth simulation object until the cloth simulation thread synchronise the properties.
 	 */
-	const TArray<TSharedPtr<FManagedArrayCollection>>& GetPropertyCollections(int32 ModelIndex) const
+	const TArray<TSharedPtr<const FManagedArrayCollection>>& GetPropertyCollections(int32 ModelIndex) const
 	{
 		return ClothSimulationProperties[ModelIndex].PropertyCollections;
 	}
 	/** Return the solver property collections. */
-	const TArray<TSharedPtr<FManagedArrayCollection>>& GetSolverPropertyCollections() const
+	const TArray<TSharedPtr<const FManagedArrayCollection>>& GetSolverPropertyCollections() const
 	{
 		return ClothSimulationProperties[0].PropertyCollections;
 	}

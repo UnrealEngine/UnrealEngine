@@ -27,7 +27,7 @@ struct CHAOSOUTFITASSETENGINE_API FChaosOutfitPiece final
 
 	TSharedRef<FChaosClothSimulationModel> ClothSimulationModel;
 
-	TArray<TSharedRef<FManagedArrayCollection>> Collections;
+	TArray<TSharedRef<const FManagedArrayCollection>> Collections;
 
 	FChaosOutfitPiece();
 	~FChaosOutfitPiece();
@@ -45,7 +45,7 @@ struct CHAOSOUTFITASSETENGINE_API FChaosOutfitPiece final
 private:
 	friend UChaosOutfit;
 
-	void DeepCopyCollections(const TArray<TSharedRef<FManagedArrayCollection>>& Other);
+	void DeepCopyCollections(const TArray<TSharedRef<const FManagedArrayCollection>>& Other);
 
 	void RemapBoneIndices(const TArray<int32>& BoneMap);
 };

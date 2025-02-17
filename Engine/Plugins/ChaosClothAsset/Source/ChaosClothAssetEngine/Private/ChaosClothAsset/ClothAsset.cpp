@@ -37,116 +37,120 @@
 
 namespace UE::Chaos::ClothAsset::Private
 {
-bool bClothCollectionOnlyCookRequiredFacades = true;
-FAutoConsoleVariableRef CVarClothCollectionOnlyCookRequiredFacades(
-	TEXT("p.ClothCollectionOnlyCookRequiredFacades"),
-	bClothCollectionOnlyCookRequiredFacades,
-	TEXT("Default setting for culling managed arrays on the cloth collection during the cook. Default[true]"));
+	static bool bClothCollectionOnlyCookRequiredFacades = true;
 
-::Chaos::FChaosArchive& Serialize(::Chaos::FChaosArchive& Ar, TArray<TSharedRef<FManagedArrayCollection>>& ClothCollections)
-{
-	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
+	FAutoConsoleVariableRef CVarClothCollectionOnlyCookRequiredFacades(
+		TEXT("p.ClothCollectionOnlyCookRequiredFacades"),
+		bClothCollectionOnlyCookRequiredFacades,
+		TEXT("Default setting for culling managed arrays on the cloth collection during the cook. Default[true]"));
 
-	if (Ar.IsLoading() && Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::ClothCollectionSingleLodSchema)
+	::Chaos::FChaosArchive& Serialize(::Chaos::FChaosArchive& Ar, TArray<TSharedRef<const FManagedArrayCollection>>& ClothCollections)
 	{
-		// Cloth assets before this version had a single ClothCollection with a completely different schema.
-		ClothCollections.Empty(1);
-		TSharedRef<FManagedArrayCollection>& ClothCollection = ClothCollections.Emplace_GetRef(MakeShared<FManagedArrayCollection>());
-		ClothCollection->Serialize(Ar);
+		Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 
-		// Now we're just going to hard reset and define a new schema.
-		ClothCollection->Reset();
-		FCollectionClothFacade ClothFacade(ClothCollection);
-		ClothFacade.DefineSchema();
-
-		return Ar;
-	}
-	else
-	{
-		// This is following Serialize for Arrays
-		ClothCollections.CountBytes(Ar);
-		int32 SerializeNum = Ar.IsLoading() ? 0 : ClothCollections.Num();
-		Ar << SerializeNum;
-		if (SerializeNum == 0)
+		if (Ar.IsLoading() && Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::ClothCollectionSingleLodSchema)
 		{
-			// if we are loading, then we have to reset the size to 0, in case it isn't currently 0
-			if (Ar.IsLoading())
-			{
-				ClothCollections.Empty();
-			}
+			// Cloth assets before this version had a single ClothCollection with a completely different schema.
+			ClothCollections.Empty(1);
+			TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
+			ClothCollection->Serialize(Ar);
+
+			// Now we're just going to hard reset and define a new schema.
+			ClothCollection->Reset();
+			FCollectionClothFacade ClothFacade(ClothCollection);
+			ClothFacade.DefineSchema();
+
+			ClothCollections.Emplace(MoveTemp(ClothCollection));
+
 			return Ar;
-		}
-		check(SerializeNum >= 0);
-
-		if (Ar.IsError() || SerializeNum < 0)
-		{
-			Ar.SetError();
-			return Ar;
-		}
-		if (Ar.IsLoading())
-		{
-			// Required for resetting ArrayNum
-			ClothCollections.Empty(SerializeNum);
-
-			for (int32 i = 0; i < SerializeNum; i++)
-			{
-				TSharedRef<FManagedArrayCollection>& ClothCollection = ClothCollections.Emplace_GetRef(MakeShared<FManagedArrayCollection>());
-				ClothCollection->Serialize(Ar);
-			}
 		}
 		else
 		{
-			check(SerializeNum == ClothCollections.Num());
-
-			for (int32 i = 0; i < SerializeNum; i++)
+			// This is following Serialize for Arrays
+			ClothCollections.CountBytes(Ar);
+			int32 SerializeNum = Ar.IsLoading() ? 0 : ClothCollections.Num();
+			Ar << SerializeNum;
+			if (SerializeNum == 0)
 			{
-				ClothCollections[i]->Serialize(Ar);
+				// if we are loading, then we have to reset the size to 0, in case it isn't currently 0
+				if (Ar.IsLoading())
+				{
+					ClothCollections.Empty();
+				}
+				return Ar;
 			}
+			check(SerializeNum >= 0);
+
+			if (Ar.IsError() || SerializeNum < 0)
+			{
+				Ar.SetError();
+				return Ar;
+			}
+			if (Ar.IsLoading())
+			{
+				// Required for resetting ArrayNum
+				ClothCollections.Empty(SerializeNum);
+
+				for (int32 i = 0; i < SerializeNum; i++)
+				{
+					TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
+					ClothCollection->Serialize(Ar);
+					ClothCollections.Emplace(MoveTemp(ClothCollection));
+				}
+			}
+			else
+			{
+				check(SerializeNum == ClothCollections.Num());
+
+				for (int32 i = 0; i < SerializeNum; i++)
+				{
+					ConstCastSharedRef<FManagedArrayCollection>(ClothCollections[i])->Serialize(Ar);
+				}
+			}
+
+			return Ar;
 		}
-
-		return Ar;
 	}
-}
 
-TArray<TSharedRef<FManagedArrayCollection>> TrimOnCook(const FString InAssetName, const TArray<TSharedRef<FManagedArrayCollection>>& InClothCollections)
-{
-	int32 Index = 0;
+	TArray<TSharedRef<const FManagedArrayCollection>> TrimOnCook(const FString InAssetName, const TArray<TSharedRef<const FManagedArrayCollection>>& InClothCollections)
+	{
+		int32 Index = 0;
 #if WITH_EDITORONLY_DATA
-	if (bClothCollectionOnlyCookRequiredFacades)
-	{
-		TArray<TSharedRef<FManagedArrayCollection>> OutputCollections;
-		for (TSharedRef<FManagedArrayCollection> ClothCollection : InClothCollections)
+		if (bClothCollectionOnlyCookRequiredFacades)
 		{
-			// Properties
-			TSharedPtr<FManagedArrayCollection> PropertyCollection(new FManagedArrayCollection());
-			::Chaos::Softs::FCollectionPropertyMutableFacade CollectionPropertyMutableFacade(PropertyCollection);
-			CollectionPropertyMutableFacade.Copy(*ClothCollection);
-
-			// Springs
-			const ::Chaos::Softs::FEmbeddedSpringFacade InEmbeddedSpringFacade(ClothCollection.Get(), UE::Chaos::ClothAsset::ClothCollectionGroup::SimVertices3D);
-			if (InEmbeddedSpringFacade.IsValid())
+			TArray<TSharedRef<const FManagedArrayCollection>> OutputCollections;
+			for (TSharedRef<const FManagedArrayCollection> ClothCollection : InClothCollections)
 			{
-				::Chaos::Softs::FEmbeddedSpringFacade EmbeddedSpringFacade(*PropertyCollection, ClothCollectionGroup::SimVertices3D);
-				EmbeddedSpringFacade.DefineSchema();
-				constexpr int32 VertexOffset = 0;
-				EmbeddedSpringFacade.Append(InEmbeddedSpringFacade, VertexOffset);
+				// Properties
+				TSharedRef<FManagedArrayCollection> PropertyCollection = MakeShared<FManagedArrayCollection>();
+				::Chaos::Softs::FCollectionPropertyMutableFacade CollectionPropertyMutableFacade(PropertyCollection);
+				CollectionPropertyMutableFacade.Copy(*ClothCollection);
+
+				// Springs
+				const ::Chaos::Softs::FEmbeddedSpringFacade InEmbeddedSpringFacade(ClothCollection.Get(), UE::Chaos::ClothAsset::ClothCollectionGroup::SimVertices3D);
+				if (InEmbeddedSpringFacade.IsValid())
+				{
+					::Chaos::Softs::FEmbeddedSpringFacade EmbeddedSpringFacade(*PropertyCollection, ClothCollectionGroup::SimVertices3D);
+					EmbeddedSpringFacade.DefineSchema();
+					constexpr int32 VertexOffset = 0;
+					EmbeddedSpringFacade.Append(InEmbeddedSpringFacade, VertexOffset);
+				}
+
+				OutputCollections.Emplace(MoveTemp(PropertyCollection));
+
+				UE_LOG(LogChaosClothAsset, Display, TEXT("TrimOnCook[ON] %s:[%d] [size:%d]"), 
+					*InAssetName, Index++, PropertyCollection->GetAllocatedSize());
 			}
-
-			OutputCollections.Add(TSharedRef<FManagedArrayCollection>(PropertyCollection.ToSharedRef()));
-			UE_LOG(LogChaosClothAsset, Display, TEXT("TrimOnCook[ON] %s:[%d] [size:%d]"),
-				*InAssetName, Index++, PropertyCollection->GetAllocatedSize());
+			return OutputCollections;
 		}
-		return OutputCollections;
-	}
 #endif
-	for (TSharedRef<FManagedArrayCollection> ClothCollection : InClothCollections)
-	{
-		UE_LOG(LogChaosClothAsset, Display, TEXT("TrimOnCook [OFF] %s:[%d] [size:%d]"),
-			*InAssetName, Index++, ClothCollection->GetAllocatedSize());
+		for (TSharedRef<const FManagedArrayCollection> ClothCollection : InClothCollections)
+		{
+			UE_LOG(LogChaosClothAsset, Display, TEXT("TrimOnCook [OFF] %s:[%d] [size:%d]"),
+				*InAssetName, Index++, ClothCollection->GetAllocatedSize());
+		}
+		return InClothCollections;
 	}
-	return InClothCollections;
-}
-
 }
 
 UChaosClothAsset::UChaosClothAsset(const FObjectInitializer& ObjectInitializer)
@@ -160,9 +164,10 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Setup a single LOD's Cloth Collection
-	TSharedRef<FManagedArrayCollection>& ClothCollection = GetClothCollections().Emplace_GetRef(MakeShared<FManagedArrayCollection>());
+	TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
 	UE::Chaos::ClothAsset::FCollectionClothFacade ClothFacade(ClothCollection);
 	ClothFacade.DefineSchema();
+	GetClothCollections().Emplace(MoveTemp(ClothCollection));
 }
 
 UChaosClothAsset::UChaosClothAsset(FVTableHelper& Helper)
@@ -186,7 +191,7 @@ void UChaosClothAsset::Serialize(FArchive& Ar)
 
 	if (bCooked && Ar.IsSaving())
 	{
-		TArray<TSharedRef<FManagedArrayCollection>> OutputCollections = 
+		TArray<TSharedRef<const FManagedArrayCollection>> OutputCollections = 
 			UE::Chaos::ClothAsset::Private::TrimOnCook(GetPathName(), GetClothCollections());
 		Chaos::FChaosArchive ChaosArchive(Ar);
 		UE::Chaos::ClothAsset::Private::Serialize(ChaosArchive, OutputCollections);
@@ -322,6 +327,8 @@ void UChaosClothAsset::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Conte
 #if WITH_EDITOR
 	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAsset::BeginPostLoadInternal);
 
+	using namespace UE::Chaos::ClothAsset;
+
 	checkf(IsInGameThread(), TEXT("Cannot execute function UChaosClothAsset::BeginPostLoadInternal asynchronously. Asset: %s"), *GetFullName());
 	SetInternalFlags(EInternalObjectFlags::Async);
 
@@ -336,9 +343,10 @@ void UChaosClothAsset::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Conte
 	if (GetClothCollections().IsEmpty())
 	{
 		UE_LOG(LogChaosClothAsset, Warning, TEXT("Invalid Cloth Collection (no LODs) found while loading Cloth Asset %s."), *GetFullName());
-		TSharedRef<FManagedArrayCollection>& ClothCollection = GetClothCollections().Emplace_GetRef(MakeShared<FManagedArrayCollection>());
-		UE::Chaos::ClothAsset::FCollectionClothFacade ClothFacade(ClothCollection);
+		TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
+		FCollectionClothFacade ClothFacade(ClothCollection);
 		ClothFacade.DefineSchema();
+		GetClothCollections().Emplace(MoveTemp(ClothCollection));
 		bAnyInvalidLods = true;
 	}
 
@@ -349,19 +357,20 @@ void UChaosClothAsset::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Conte
 	bool bAnyInvalidSkeletons = false;
 	for (int32 LODIndex = 0; LODIndex < NumLods; ++LODIndex)
 	{
-		TSharedRef<FManagedArrayCollection>& ClothCollection = GetClothCollections()[LODIndex];
+		const TSharedRef<const FManagedArrayCollection>& ClothCollection = GetClothCollections()[LODIndex];
 
-		UE::Chaos::ClothAsset::FCollectionClothFacade ClothFacade(ClothCollection);
-		if (!ClothFacade.IsValid())
+		const FCollectionClothConstFacade ClothConstFacade(ClothCollection);
+		if (!ClothConstFacade.IsValid())
 		{
 			UE_LOG(LogChaosClothAsset, Warning, TEXT("Invalid Cloth Collection found at LOD %i while loading Cloth Asset %s."), LODIndex, *GetFullName());
-			ClothCollection = MakeShared<FManagedArrayCollection>();
-			ClothFacade = UE::Chaos::ClothAsset::FCollectionClothFacade(ClothCollection);
-			ClothFacade.DefineSchema();
+			TSharedRef<FManagedArrayCollection> NewClothCollection = MakeShared<FManagedArrayCollection>();
+			FCollectionClothFacade NewClothFacade = FCollectionClothFacade(NewClothCollection);
+			NewClothFacade.DefineSchema();
+			GetClothCollections()[LODIndex] = MoveTemp(NewClothCollection);
 			bAnyInvalidLods = true;
 			bAnyInvalidSkeletons = true;
 		}
-		else if (ClothFacade.GetSkeletalMeshPathName().IsEmpty())
+		else if (ClothConstFacade.GetSkeletalMeshPathName().IsEmpty())
 		{
 			bAnyInvalidSkeletons = true;
 		}
@@ -552,7 +561,7 @@ FString UChaosClothAsset::GetAsyncPropertyName(uint64 Property) const
 	return StaticEnum<EClothAssetAsyncProperties>()->GetNameByValue(Property).ToString();
 }
 
-const TArray<TSharedRef<FManagedArrayCollection>>& UChaosClothAsset::GetCollections(int32) const
+const TArray<TSharedRef<const FManagedArrayCollection>>& UChaosClothAsset::GetCollections(int32 /*ModelIndex*/) const
 {
 	WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ClothCollection);
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -669,10 +678,12 @@ void UChaosClothAsset::SetPhysicsAsset(UPhysicsAsset* InPhysicsAsset)
 	using namespace UE::Chaos::ClothAsset;
 
 	PhysicsAsset = InPhysicsAsset;
-	for (TSharedRef<FManagedArrayCollection>& ClothCollection : GetClothCollections())
+	for (TSharedRef<const FManagedArrayCollection>& ClothCollection : GetClothCollections())
 	{
-		FCollectionClothFacade Cloth(ClothCollection);
-		Cloth.SetPhysicsAssetPathName(PhysicsAsset ? PhysicsAsset->GetPathName() : FString());
+		TSharedRef<FManagedArrayCollection> NewClothCollection = MakeShared<FManagedArrayCollection>(*ClothCollection);
+		FCollectionClothFacade ClothFacade(NewClothCollection);
+		ClothFacade.SetPhysicsAssetPathName(PhysicsAsset ? PhysicsAsset->GetPathName() : FString());
+		ClothCollection = MoveTemp(NewClothCollection);
 	}
 }
 
@@ -691,9 +702,11 @@ void UChaosClothAsset::SetReferenceSkeleton(const FReferenceSkeleton* ReferenceS
 	// Rebind the meshes
 	if (bRebindMeshes)
 	{
-		for (TSharedRef<FManagedArrayCollection>& ClothCollection : GetClothCollections())
+		for (TSharedRef<const FManagedArrayCollection>& ClothCollection : GetClothCollections())
 		{
-			FClothGeometryTools::BindMeshToRootBone(ClothCollection, true, true);
+			TSharedRef<FManagedArrayCollection> NewClothCollection = MakeShared<FManagedArrayCollection>(*ClothCollection);
+			FClothGeometryTools::BindMeshToRootBone(NewClothCollection, true, true);
+			ClothCollection = MoveTemp(NewClothCollection);
 		}
 	}
 
@@ -733,11 +746,13 @@ void UChaosClothAsset::CopySimMeshToRenderMesh(UMaterialInterface* Material)
 		FString(TEXT("/Engine/EditorMaterials/Cloth/CameraLitDoubleSided.CameraLitDoubleSided"));
 
 	bool bAnyLodHasRenderMesh = false;
-	for (TSharedRef<FManagedArrayCollection>& ClothCollection : GetClothCollections())
+	for (TSharedRef<const FManagedArrayCollection>& ClothCollection : GetClothCollections())
 	{
+		TSharedRef<FManagedArrayCollection> NewClothCollection = MakeShared<FManagedArrayCollection>(*ClothCollection);
 		constexpr bool bSingleRenderPattern = true;
-		FClothGeometryTools::CopySimMeshToRenderMesh(ClothCollection, RenderMaterialPathName, bSingleRenderPattern);
-		bAnyLodHasRenderMesh = bAnyLodHasRenderMesh || FClothGeometryTools::HasRenderMesh(ClothCollection);
+		FClothGeometryTools::CopySimMeshToRenderMesh(NewClothCollection, RenderMaterialPathName, bSingleRenderPattern);
+		bAnyLodHasRenderMesh = bAnyLodHasRenderMesh || FClothGeometryTools::HasRenderMesh(NewClothCollection);
+		ClothCollection = MoveTemp(NewClothCollection);
 	}
 
 	// Set new material

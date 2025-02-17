@@ -44,9 +44,9 @@ public:
 	virtual FName GetClothSimulationModelName(int32 ModelIndex) const
 	PURE_VIRTUAL(UChaosClothAssetBase::GetClothSimulationModelName, return NAME_None;);
 
-	/** Return the collections that use the property facade for this asset model (one per LOD). */
-	virtual const TArray<TSharedRef<FManagedArrayCollection>>& GetCollections(int32 ModelIndex) const
-	PURE_VIRTUAL(UChaosClothAssetBase::GetCollections, static const TArray<TSharedRef<FManagedArrayCollection>> EmptyArray; return EmptyArray;);
+	/** Return the collections for this asset model (one per LOD). */
+	virtual const TArray<TSharedRef<const FManagedArrayCollection>>& GetCollections(int32 ModelIndex) const
+	PURE_VIRTUAL(UChaosClothAssetBase::GetCollections, static const TArray<TSharedRef<const FManagedArrayCollection>> EmptyArray; return EmptyArray;);
 
 	/** Return the physics asset used for the simulation by this asset model. */
 	virtual const UPhysicsAsset* GetPhysicsAssetForModel(int32 ModelIndex) const
@@ -71,7 +71,6 @@ public:
 	virtual const FDataflowInstance& GetDataflowInstance() const override;
 	virtual FDataflowInstance& GetDataflowInstance() override;
 	//~ End IDataflowInstanceInterface interface
-
 
 	//~ Begin UObject interface
 	virtual void BeginDestroy() override;

@@ -20,17 +20,18 @@
 
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(ENGINE_API, Animation);
 
-void FChaosClothSimulationProperties::Initialize(const TArray<TSharedRef<FManagedArrayCollection>>& AssetCollections)
+void FChaosClothSimulationProperties::Initialize(const TArray<TSharedRef<const FManagedArrayCollection>>& AssetCollections)
 {
 	using namespace ::Chaos::Softs;
 	PropertyCollections.Reset(AssetCollections.Num());
 	CollectionPropertyFacades.Reset(AssetCollections.Num());
-	for (const TSharedRef<FManagedArrayCollection>& AssetCollection : AssetCollections)
+	for (const TSharedRef<const FManagedArrayCollection>& AssetCollection : AssetCollections)
 	{
-		TSharedPtr<FManagedArrayCollection>& PropertyCollection = PropertyCollections.Emplace_GetRef(MakeShared<FManagedArrayCollection>());
+		TSharedPtr<FManagedArrayCollection> PropertyCollection = MakeShared<FManagedArrayCollection>();
 		TSharedRef<FCollectionPropertyMutableFacade> CollectionPropertyMutableFacade = MakeShared<FCollectionPropertyMutableFacade>(PropertyCollection);
 		CollectionPropertyMutableFacade->Copy(*AssetCollection);  // This only copy properties from the asset's collection (in case it also contains other groups)
 		CollectionPropertyFacades.Emplace(StaticCastSharedRef<FCollectionPropertyFacade>(CollectionPropertyMutableFacade));  // Mutable facades conveniently inherits from non mutable ones
+		PropertyCollections.Emplace(MoveTemp(PropertyCollection));
 	}
 	ClothOutfitInteractor = NewObject<UChaosClothAssetInteractor>();
 	ClothOutfitInteractor->SetProperties(CollectionPropertyFacades);
@@ -136,8 +137,8 @@ void UChaosClothComponent::UpdateConfigProperties()
 		{
 			for (int32 ModelIndex = 0; ModelIndex < ClothSimulationProperties.Num(); ++ModelIndex)
 			{
-				const TArray<TSharedRef<FManagedArrayCollection>>& AssetCollections = GetAsset()->GetCollections(ModelIndex);
-				TArray<TSharedPtr<FManagedArrayCollection>>& PropertyCollections = ClothSimulationProperties[ModelIndex].PropertyCollections;
+				const TArray<TSharedRef<const FManagedArrayCollection>>& AssetCollections = GetAsset()->GetCollections(ModelIndex);
+				TArray<TSharedPtr<const FManagedArrayCollection>>& PropertyCollections = ClothSimulationProperties[ModelIndex].PropertyCollections;
 				if (AssetCollections.Num() == PropertyCollections.Num())
 				{
 					TArray<TSharedPtr<FCollectionPropertyFacade>>& CollectionPropertyFacades = ClothSimulationProperties[ModelIndex].CollectionPropertyFacades;

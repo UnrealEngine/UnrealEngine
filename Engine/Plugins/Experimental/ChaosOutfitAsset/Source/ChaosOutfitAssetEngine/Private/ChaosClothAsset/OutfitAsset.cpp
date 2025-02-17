@@ -50,7 +50,7 @@ TSharedPtr<const FChaosClothSimulationModel> UChaosOutfitAsset::GetClothSimulati
 	return Pieces[ModelIndex].ClothSimulationModel;
 }
 
-const TArray<TSharedRef<FManagedArrayCollection>>& UChaosOutfitAsset::GetCollections(int32 ModelIndex) const
+const TArray<TSharedRef<const FManagedArrayCollection>>& UChaosOutfitAsset::GetCollections(int32 ModelIndex) const
 {
 	return Pieces[ModelIndex].Collections;
 }
