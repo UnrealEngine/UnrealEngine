@@ -74,8 +74,6 @@
 							<!-- only add to first intent-filter which should be the activity -->
 							<addElement tag="intent-filter" name="vrIntent" once="true"/>
 
-							<addFeature android:name="android.hardware.usb.host" __ExcludeFromAFS="true"/>
-
 							<setElement result="focusAware" value="meta-data" />
 							<addAttribute tag="$focusAware" name="android:name" value="com.oculus.vr.focusaware" />
 							<addAttribute tag="$focusAware" name="android:value" value="true" />
