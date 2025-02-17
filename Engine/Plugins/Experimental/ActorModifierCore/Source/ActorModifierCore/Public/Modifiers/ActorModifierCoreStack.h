@@ -24,6 +24,8 @@ class UActorModifierCoreStack : public UActorModifierCoreBase
 	friend class FActorModifierCoreEditorDetailCustomization;
 	friend class UActorModifierCoreEditorStackCustomization;
 
+	friend struct FActorModifierCoreExecutionTask;
+
 public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnModifierUpdated, UActorModifierCoreBase* /** UpdatedItem */)
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnModifierAdded, UActorModifierCoreBase* /** Item */, EActorModifierCoreEnableReason /** Reason */)
@@ -220,11 +222,8 @@ private:
 	/** Called when the actor transform is updated */
 	void OnActorTransformUpdated(USceneComponent*, EUpdateTransformFlags, ETeleportType);
 
-	/** Will execute the chain of modifier in this stack */
-	void ApplyChainModifiers();
-
-	/** Builds the execution chain of modifiers */
-	void BuildExecutionChain();
+	/** Called when the execution task is done */
+	void OnModifierExecutionFinished(bool bInResult);
 
 	/** Schedules a modifier optimization on idle */
 	void ScheduleModifierOptimization(bool bInInvalidateAll = false);
@@ -239,25 +238,22 @@ private:
 	UPROPERTY(VisibleInstanceOnly, NoClear, Export, Instanced, Category = "Modifiers")
 	TArray<TObjectPtr<UActorModifierCoreBase>> Modifiers;
 
-	/** Contains a copy of modifiers in the stack for this round of execution, useful for restore and for query, can be different from modifiers array */
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
-	TArray<TObjectPtr<UActorModifierCoreBase>> CurrentModifiers;
+	FActorModifierCoreExecutionTask ExecutionTask;
 
-	/** Contains the modifiers that we will execute this round, can be different from modifiers array */
+	/** Used by root stack to trigger itself */
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
-	TArray<TObjectPtr<UActorModifierCoreBase>> ExecuteModifiers;
+	TOptional<FActorModifierCoreExecutionTask> RootExecutionTask;
+
+	/** Enable profiling for the modifiers in this stack */
+	UPROPERTY(EditInstanceOnly, Category="Modifier", meta=(DisplayName="Enable Profiling"))
+	bool bModifierProfiling = false;
+
+	bool bAllModifiersDirty = true;
 
 	/** Functions to execute once when the stack is on idle */
 	TArray<TFunction<void()>> OnIdleFunctions;
 
 	/** Functions to execute once when the stack is restored */
 	TArray<TFunction<void()>> OnRestoreFunctions;
-
-	/** Enable profiling for the modifiers in this stack */
-	UPROPERTY(EditInstanceOnly, Category="Modifier", meta=(DisplayName="Enable Profiling"))
-	bool bModifierProfiling = false;
-
-	int32 ModifierExecutionIdx = INDEX_NONE;
-
-	bool bAllModifiersDirty = true;
 };

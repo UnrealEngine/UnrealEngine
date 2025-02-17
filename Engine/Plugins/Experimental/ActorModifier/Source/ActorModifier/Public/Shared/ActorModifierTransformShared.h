@@ -59,7 +59,7 @@ struct FActorModifierTransformSharedModifierState
 
 	/** Used to restore only what has changed */
 	UPROPERTY()
-	EActorModifierTransformSharedState SaveState = EActorModifierTransformSharedState::All;
+	EActorModifierTransformSharedState SaveState = EActorModifierTransformSharedState::None;
 };
 
 USTRUCT()
@@ -102,7 +102,7 @@ struct FActorModifierTransformSharedActorState
 
 	/** Used to restore only what has changed */
 	UPROPERTY()
-	EActorModifierTransformSharedState SaveState = EActorModifierTransformSharedState::All;
+	EActorModifierTransformSharedState SaveState = EActorModifierTransformSharedState::None;
 };
 
 /**

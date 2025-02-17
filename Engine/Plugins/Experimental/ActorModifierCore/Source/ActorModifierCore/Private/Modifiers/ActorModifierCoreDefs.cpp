@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Modifiers/ActorModifierCoreDefs.h"
+
 #include "Modifiers/ActorModifierCoreBase.h"
 #include "Modifiers/ActorModifierCoreStack.h"
 #include "Subsystems/ActorModifierCoreSubsystem.h"
@@ -320,4 +321,217 @@ FActorModifierCoreScopedLock::~FActorModifierCoreScopedLock()
 	}
 
 	ModifiersWeak.Empty();
+}
+
+void FActorModifierCoreExecutionTask::Restore()
+{
+	bool bAllModifiersDirty = false;
+	if (ModifierStack)
+	{
+		bAllModifiersDirty = ModifierStack->bAllModifiersDirty;
+	}
+
+	// build the restore chain based on dirty modifiers
+	bool bModifierBeforeDirty = false;
+	TArray<TObjectPtr<UActorModifierCoreBase>> ModifiersRestoreChain;
+	ModifiersRestoreChain.Reserve(Modifiers.Num());
+	for (const TObjectPtr<UActorModifierCoreBase>& Modifier : Modifiers)
+	{
+		if (Modifier)
+		{
+			if ((bAllModifiersDirty || bModifierBeforeDirty || Modifier->IsModifierDirty()))
+			{
+				bModifierBeforeDirty = true;
+				ModifiersRestoreChain.Add(Modifier);
+			}
+		}
+	}
+
+	// unapply modifiers in reverse order
+	Algo::Reverse(ModifiersRestoreChain);
+
+	// unapply modifiers
+	for (TObjectPtr<UActorModifierCoreBase>& Modifier : ModifiersRestoreChain)
+	{
+		if (Modifier && Modifier->IsModifierApplied())
+		{
+			// will only work for modifier that were already executed
+			Modifier->Unapply();
+		}
+	}
+
+	CurrentIndex = INDEX_NONE;
+	Modifiers.Empty();
+}
+
+void FActorModifierCoreExecutionTask::Apply(TConstArrayView<TObjectPtr<UActorModifierCoreBase>> InModifiers, UActorModifierCoreStack* InStack)
+{
+	check(Modifiers.IsEmpty() && CurrentIndex == INDEX_NONE)
+
+	BuildExecutionChain(InModifiers, InStack);
+
+	if (Modifiers.IsValidIndex(CurrentIndex))
+	{
+		ExecuteCurrentModifier();
+	}
+	else if (ModifierStack)
+	{
+		ModifierStack->OnModifierExecutionFinished(/** Result */true);
+	}
+}
+
+void FActorModifierCoreExecutionTask::Next()
+{
+	UActorModifierCoreBase* CurrentModifier = Modifiers[CurrentIndex];
+
+	if (!CurrentModifier->IsModifierIdle())
+	{
+		// unlock current execution state
+		CurrentModifier->EndModifierExecution();
+	}
+
+	// If it succeeded then unmark modifier dirty and set state as applied (for restore)
+	CurrentModifier->bModifierDirty = false;
+	CurrentModifier->bModifierApplied = true;
+
+	// Next
+	CurrentIndex++;
+	ExecuteCurrentModifier();
+}
+
+void FActorModifierCoreExecutionTask::Fail()
+{
+	UActorModifierCoreBase* CurrentModifier = Modifiers[CurrentIndex];
+
+	if (!CurrentModifier->IsModifierIdle())
+	{
+		// unlock current execution state
+		CurrentModifier->EndModifierExecution();
+	}
+	
+	if (ModifierStack)
+	{
+		ModifierStack->OnModifierExecutionFinished(/** Result */false);
+	}
+}
+
+void FActorModifierCoreExecutionTask::Skip()
+{
+	UActorModifierCoreBase* CurrentModifier = Modifiers[CurrentIndex];
+
+	// Skipped
+	CurrentModifier->Status = FActorModifierCoreStatus(EActorModifierCoreStatus::Success, FText::GetEmpty());
+	CurrentModifier->bModifierDirty = false;
+	CurrentModifier->bModifierApplied = false;
+
+	// Next
+	CurrentIndex++;
+	ExecuteCurrentModifier();
+}
+
+UActorModifierCoreBase* FActorModifierCoreExecutionTask::GetCurrentModifier() const
+{
+	if (Modifiers.IsValidIndex(CurrentIndex))
+	{
+		return Modifiers[CurrentIndex];
+	}
+
+	return nullptr;
+}
+
+void FActorModifierCoreExecutionTask::ReplaceModifier(UActorModifierCoreBase& InOldModifier, UActorModifierCoreBase& InNewModifier)
+{
+	const int32 Index = Modifiers.Find(&InOldModifier);
+	
+	if (Modifiers.IsValidIndex(Index))
+	{
+		Modifiers[Index] = &InNewModifier;
+	}
+}
+
+void FActorModifierCoreExecutionTask::RemoveModifier(UActorModifierCoreBase& InModifier)
+{
+	Modifiers.Remove(&InModifier);
+}
+
+void FActorModifierCoreExecutionTask::BuildExecutionChain(TConstArrayView<TObjectPtr<UActorModifierCoreBase>> InModifiers, UActorModifierCoreStack* InStack)
+{
+	ModifierStack = InStack;
+	Modifiers = InModifiers;
+
+	bool bAllModifiersDirty = false;
+
+	if (ModifierStack)
+	{
+		bAllModifiersDirty = ModifierStack->bAllModifiersDirty;
+	}
+
+	for (int32 Index = 0; Index < Modifiers.Num(); ++Index)
+	{
+		if (UActorModifierCoreBase* Modifier = Modifiers[Index])
+		{
+			if (bAllModifiersDirty
+				|| Modifier->IsModifierDirty()
+				// Give a chance to non tickable modifier to set themselves dirty too
+				|| (!Modifier->GetModifierMetadata().IsTickAllowed() && Modifier->IsModifierDirtyable()))
+			{
+				CurrentIndex = Index;
+				break;
+			}
+		}
+	}
+}
+
+void FActorModifierCoreExecutionTask::ExecuteCurrentModifier()
+{
+	// are we done with this execution round
+	if (CurrentIndex > Modifiers.Num() - 1)
+	{
+		if (ModifierStack)
+		{
+			ModifierStack->OnModifierExecutionFinished(/** Result */true);
+		}
+
+		return;
+	}
+
+	const TObjectPtr<UActorModifierCoreBase>& Modifier = Modifiers[CurrentIndex];
+
+	if (!IsValid(Modifier))
+	{
+		if (ModifierStack)
+		{
+			ModifierStack->OnModifierExecutionFinished(/** Result */false);
+		}
+
+		return;
+	}
+
+	const bool bValidActor = IsValid(Modifier->GetModifiedActor());
+	const bool bModifierReady = Modifier->bModifierIdle && Modifier->IsModifierReady();
+
+	if (bValidActor && bModifierReady)
+	{
+		if (Modifier->bModifierEnabled || Modifier->IsModifierStack())
+		{
+			// lock current execution state
+			Modifier->BeginModifierExecution();
+
+			// save the state before this modifier is execute to restore it later
+			Modifier->SavePreState();
+
+			// run modifier logic, and update the modifier dirty state once the modifier logic completes
+			Modifier->Apply();
+		}
+		// disable
+		else
+		{
+			Skip();
+		}
+	}
+	// invalid
+	else
+	{
+		Fail();
+	}
 }

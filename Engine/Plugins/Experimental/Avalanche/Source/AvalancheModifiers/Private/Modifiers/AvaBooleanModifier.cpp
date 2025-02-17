@@ -90,22 +90,10 @@ void UAvaBooleanModifier::Apply()
 	// Update masking material here too to avoid flickering between mask and original materials due to async task
 	UpdateMaskingMaterials();
 
-	// Use async execution since boolean is an heavy operation
-	TWeakObjectPtr<UAvaBooleanModifier> ThisWeak(this);
-	Async(EAsyncExecution::TaskGraphMainThread, [ThisWeak]()
-	{
-		UAvaBooleanModifier* This = ThisWeak.Get();
+	ApplyInternal();
+	UpdateMaskingMaterials();
 
-		if (!IsValid(This))
-		{
-			return;
-		}
-
-		This->ApplyInternal();
-		This->UpdateMaskingMaterials();
-
-		This->Next();
-	});
+	Next();
 }
 
 void UAvaBooleanModifier::OnModifierDisabled(EActorModifierCoreDisableReason InReason)

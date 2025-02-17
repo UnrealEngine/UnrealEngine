@@ -29,11 +29,12 @@ class UActorModifierCoreBase : public UObject
 	friend class UActorModifierCoreStack;
 	friend class UActorModifierCoreSubsystem;
 
-	friend struct FActorModifierCoreMetadata;
-	friend struct FActorModifierCoreScopedLock;
-
 	friend class FActorModifierCoreEditorDetailCustomization;
 	friend class UActorModifierCoreEditorStackCustomization;
+	
+	friend struct FActorModifierCoreExecutionTask;
+	friend struct FActorModifierCoreMetadata;
+	friend struct FActorModifierCoreScopedLock;
 
 	GENERATED_BODY()
 
@@ -395,12 +396,6 @@ private:
 	/** INTERNAL USE ONLY, add and setup a newly created extension for this modifier */
 	ACTORMODIFIERCORE_API void AddExtensionInternal(const FName& InExtensionType, TSharedPtr<FActorModifierCoreExtension> InExtension);
 
-	/** Execute this modifier and calls the appropriate functions (SavePreState->Apply->SavePostState) when needed */
-	TFuture<bool> ExecuteModifier();
-
-	/** Calls apply and handle the async feature without having to deal with it in the children classes */
-	TFuture<bool> ExecuteApply();
-
 	/** Called after setting the modifier enabled state */
 	void OnModifierEnabledChanged(bool bInExecute = true);
 
@@ -414,12 +409,6 @@ private:
 
 	/** Map of typed extensions, will follow this modifier lifecycle */
 	TMap<FName, TSharedPtr<FActorModifierCoreExtension, ESPMode::ThreadSafe>> ModifierExtensions;
-
-	/** Promise that executes when the modifier apply is done */
-	TSharedPtr<TPromise<bool>, ESPMode::ThreadSafe> ApplyPromise = nullptr;
-
-	/** Promise that executes when the modifier execution is done */
-	TSharedPtr<TPromise<bool>, ESPMode::ThreadSafe> ExecutePromise = nullptr;
 
 	TWeakObjectPtr<AActor> ModifiedActor = nullptr;
 

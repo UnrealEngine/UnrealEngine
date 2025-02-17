@@ -1237,8 +1237,7 @@ bool UActorModifierCoreStack::RemoveModifier(FActorModifierCoreStackRemoveOp& In
 			{
 				RemoveModifier->UninitializeModifier(EActorModifierCoreDisableReason::User);
 
-				This->ExecuteModifiers.Remove(RemoveModifier);
-				This->CurrentModifiers.Remove(RemoveModifier);
+				This->ExecutionTask.RemoveModifier(*RemoveModifier);
 
 				RemoveModifier->MarkAsGarbage();
 			}
@@ -1397,75 +1396,43 @@ void UActorModifierCoreStack::OnActorTransformUpdated(USceneComponent*, EUpdateT
 	}
 }
 
-void UActorModifierCoreStack::ApplyChainModifiers()
+void UActorModifierCoreStack::OnModifierExecutionFinished(bool bInResult)
 {
-	// are we done with this execution round
-	if (ModifierExecutionIdx > ExecuteModifiers.Num()-1)
+	bAllModifiersDirty = false;
+
+	if (bInResult)
 	{
-		bAllModifiersDirty = false;
 		Next();
-		return;
 	}
-
-	// execute current modifier idx
-	if (ExecuteModifiers.IsValidIndex(ModifierExecutionIdx))
-	{
-		const TObjectPtr<UActorModifierCoreBase>& Modifier = ExecuteModifiers[ModifierExecutionIdx];
-
-		TWeakObjectPtr<UActorModifierCoreStack> ThisWeak(this);
-		Modifier->ExecuteModifier()
-		.Then([ThisWeak](TFuture<bool> ExecuteResult)
-		{
-			if (!ThisWeak.IsValid())
-			{
-				return;
-			}
-
-			// how did the execution go
-			const bool bResult = ExecuteResult.Get();
-			if (!bResult)
-			{
-				ThisWeak->bAllModifiersDirty = false;
-				ThisWeak->Fail(LOCTEXT("ModifierStackExecutionFail", "A modifier in this stack failed to execute"));
-			}
-			else
-			{
-				ThisWeak->ModifierExecutionIdx++;
-				ThisWeak->ApplyChainModifiers();
-			}
-		});
-	}
-	// invalid modifier found
 	else
 	{
-		bAllModifiersDirty = false;
-		Fail(LOCTEXT("InvalidModifierIndexFail", "An invalid modifier index provided for the execution"));
+		Fail(LOCTEXT("ModifierStackExecutionFail", "A modifier in this stack failed to execute"));
 	}
-}
 
-void UActorModifierCoreStack::BuildExecutionChain()
-{
-	ExecuteModifiers.Empty(Modifiers.Num());
-	ModifierExecutionIdx = 0;
-	bool bModifierBeforeDirty = false;
-	for (const TObjectPtr<UActorModifierCoreBase>& Modifier : Modifiers)
+	if (IsRootStack() && RootExecutionTask.IsSet())
 	{
-		if (Modifier)
+		if (bInResult)
 		{
-			if (bAllModifiersDirty
-				|| bModifierBeforeDirty
-				|| Modifier->IsModifierDirty()
-				// Give a chance to non tickable modifier to set themselves dirty too
-				|| (!Modifier->GetModifierMetadata().IsTickAllowed() && Modifier->IsModifierDirtyable()))
-			{
-				bModifierBeforeDirty = true;
+			RootExecutionTask->Next();
+		}
+		else
+		{
+			RootExecutionTask->Fail();
+		}
+		
+		RootExecutionTask.Reset();
 
-				// only add if enabled
-				if (Modifier->IsModifierEnabled())
-				{
-					ExecuteModifiers.Add(Modifier);
-				}
+		// process idle function
+		if (!IsModifierExecutionLocked())
+		{
+			ScheduleModifierOptimization(false);
+
+			for (int32 Index = 0; Index < OnIdleFunctions.Num(); ++Index)
+			{
+				OnIdleFunctions[Index]();
 			}
+
+			OnIdleFunctions.Empty();
 		}
 	}
 }
@@ -1628,19 +1595,7 @@ void UActorModifierCoreStack::OnBlueprintModifierReplaced(UActorModifierCoreBlue
 	}
 
 	// Replace old modifier by new modifier in stack
-	const int32 ExecuteIndex = ExecuteModifiers.Find(InOldModifier);
-
-	if (ExecuteModifiers.IsValidIndex(ExecuteIndex))
-	{
-		ExecuteModifiers[ExecuteIndex] = InNewModifier;
-	}
-
-	const int32 CurrentIndex = CurrentModifiers.Find(InOldModifier);
-
-	if (CurrentModifiers.IsValidIndex(CurrentIndex))
-	{
-		CurrentModifiers[CurrentIndex] = InNewModifier;
-	}
+	ExecutionTask.ReplaceModifier(*InOldModifier, *InNewModifier);
 
 	InNewModifier->OnModifierReplacedEvent(TargetActor);
 
@@ -1651,33 +1606,8 @@ void UActorModifierCoreStack::OnBlueprintModifierReplaced(UActorModifierCoreBlue
 
 void UActorModifierCoreStack::RestorePreState()
 {
-	TArray<TObjectPtr<UActorModifierCoreBase>> ModifiersRestoreChain;
-
-	// build the restore chain based on dirty modifiers
-	bool bModifierBeforeDirty = false;
-	for (const TObjectPtr<UActorModifierCoreBase>& Modifier : CurrentModifiers)
-	{
-		if (Modifier)
-		{
-			if ((bAllModifiersDirty || bModifierBeforeDirty || Modifier->IsModifierDirty()))
-			{
-				bModifierBeforeDirty = true;
-				ModifiersRestoreChain.Add(Modifier);
-			}
-		}
-	}
-	// unapply modifiers in reverse order
-	Algo::Reverse(ModifiersRestoreChain);
-
-	// unapply modifiers
-	for (TObjectPtr<UActorModifierCoreBase>& Modifier : ModifiersRestoreChain)
-	{
-		if (Modifier)
-		{
-			// will only work for modifier that were already executed
-			Modifier->Unapply();
-		}
-	}
+	// Restore previously applied modifiers
+	ExecutionTask.Restore();
 
 	// Stack is restored, execute one time callbacks
 	for (int32 Index = 0; Index < OnRestoreFunctions.Num(); ++Index)
@@ -1685,8 +1615,6 @@ void UActorModifierCoreStack::RestorePreState()
 		OnRestoreFunctions[Index]();
 	}
 	OnRestoreFunctions.Empty();
-
-	CurrentModifiers.Empty(Modifiers.Num());
 }
 
 void UActorModifierCoreStack::Apply()
@@ -1694,14 +1622,7 @@ void UActorModifierCoreStack::Apply()
 	// restore original state before dirty modifiers
 	RestorePreState();
 
-	// build the execution chain of dirty modifiers to execute this round
-	BuildExecutionChain();
-
-	// recurse apply them
-	ApplyChainModifiers();
-
-	// copy to restore later in case the original array is altered (remove, add, move)
-	CurrentModifiers = Modifiers;
+	ExecutionTask.Apply(Modifiers, this);
 }
 
 void UActorModifierCoreStack::OnModifierRemoved(EActorModifierCoreDisableReason InReason)
@@ -1795,33 +1716,9 @@ void UActorModifierCoreStack::OnModifierDirty(UActorModifierCoreBase* DirtyModif
 
 	LogModifier(TEXT("Executing modifier root stack"));
 
-	TWeakObjectPtr<UActorModifierCoreStack> WeakThis(this);
-
-	ExecuteModifier()
-	.Then([WeakThis](TFuture<bool> ExecuteResult)
-	{
-		UActorModifierCoreStack* This = WeakThis.Get();
-		if (!IsValid(This))
-		{
-			return;
-		}
-
-		const bool bResult = ExecuteResult.Get();
-		This->ExecutePromise.Reset();
-
-		// process idle function
-		if (!This->IsModifierExecutionLocked())
-		{
-			This->ScheduleModifierOptimization(false);
-
-			for (int32 Index = 0; Index < This->OnIdleFunctions.Num(); ++Index)
-			{
-				This->OnIdleFunctions[Index]();
-			}
-
-			This->OnIdleFunctions.Empty();
-		}
-	});
+	// Execute root stack as standalone modifier
+	RootExecutionTask = FActorModifierCoreExecutionTask();
+	RootExecutionTask->Apply({this}, nullptr);
 }
 
 void UActorModifierCoreStack::OnModifierCDOSetup(FActorModifierCoreMetadata& InMetadata)

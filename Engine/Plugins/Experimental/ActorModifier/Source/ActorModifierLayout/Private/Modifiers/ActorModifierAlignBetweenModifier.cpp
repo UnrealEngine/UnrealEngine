@@ -22,7 +22,7 @@ void UActorModifierAlignBetweenModifier::OnModifierEnabled(EActorModifierCoreEna
 	// Save actor layout state
 	if (UActorModifierTransformShared* LayoutShared = GetShared<UActorModifierTransformShared>(true))
 	{
-		LayoutShared->SaveActorState(this, GetModifiedActor());
+		LayoutShared->SaveActorState(this, GetModifiedActor(), EActorModifierTransformSharedState::Location);
 	}
 
 	SetTransformExtensionReferenceActors();
@@ -35,7 +35,7 @@ void UActorModifierAlignBetweenModifier::OnModifierDisabled(EActorModifierCoreDi
 	// Restore actor layout state
 	if (UActorModifierTransformShared* LayoutShared = GetShared<UActorModifierTransformShared>(false))
 	{
-		LayoutShared->RestoreActorState(this, GetModifiedActor());
+		LayoutShared->RestoreActorState(this, GetModifiedActor(), EActorModifierTransformSharedState::Location);
 	}
 }
 

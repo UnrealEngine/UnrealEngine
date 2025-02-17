@@ -33,76 +33,6 @@ UActorModifierCoreSharedObject* UActorModifierCoreBase::GetShared(TSubclassOf<UA
 	return nullptr;
 }
 
-TFuture<bool> UActorModifierCoreBase::ExecuteModifier()
-{
-	ExecutePromise = MakeShared<TPromise<bool>>();
-	TFuture<bool> ExecuteFuture = ExecutePromise->GetFuture();
-
-	const bool bValidActor = IsValid(GetModifiedActor());
-	const bool bModifierReady = IsModifierReady();
-
-	if (bModifierIdle && bValidActor && bModifierReady)
-	{
-		if (bModifierEnabled || IsModifierStack())
-		{
-			// lock current execution state
-			BeginModifierExecution();
-
-			// save the state before this modifier is execute to restore it later
-			SavePreState();
-
-			// run modifier logic, and update the modifier dirty state once the modifier logic completes
-			TWeakObjectPtr<UActorModifierCoreBase> WeakThis(this);
-			ExecuteApply()
-			.Then([WeakThis](TFuture<bool> ApplyResult)
-			{
-				UActorModifierCoreBase* This = WeakThis.Get();
-				if (!This)
-				{
-					return;
-				}
-
-				const bool bApplyResult = ApplyResult.Get();
-
-				// If it succeeded then unmark modifier dirty and set state as applied (for restore)
-				if (bApplyResult)
-				{
-					This->bModifierDirty = false;
-					This->bModifierApplied = true;
-				}
-
-				This->ApplyPromise.Reset();
-
-				// unlock current execution state
-				This->EndModifierExecution();
-
-				// return result execution
-				This->ExecutePromise->SetValue(bApplyResult);
-				This->ExecutePromise.Reset();
-			});
-		}
-		// disable
-		else
-		{
-			// Skipped
-			Status = FActorModifierCoreStatus(EActorModifierCoreStatus::Success, FText::GetEmpty());
-
-			bModifierDirty = false;
-
-			ExecutePromise->SetValue(true);
-			ExecutePromise.Reset();
-		}
-	}
-	// invalid
-	else
-	{
-		ExecutePromise->SetValue(false);
-		ExecutePromise.Reset();
-	}
-
-	return ExecuteFuture;
-}
-
 void UActorModifierCoreBase::Apply()
 {
 	checkNoEntry();
@@ -113,16 +43,19 @@ void UActorModifierCoreBase::Next()
 {
 	auto ExecuteNext = [this]()
 	{
-		if (!bModifierIdle && ApplyPromise.IsValid())
+		if (UActorModifierCoreStack* ModifierStack = GetModifierStack())
 		{
-			// Success
-			Status = FActorModifierCoreStatus(EActorModifierCoreStatus::Success, FText::GetEmpty());
-			ApplyPromise->SetValue(true);
-		}
-		else
-		{
-			LogModifier(TEXT("Next is called again after execution is done"), true);
-			checkNoEntry()
+			if (!bModifierIdle && ModifierStack->ExecutionTask.GetCurrentModifier() == this)
+			{
+				// Success
+				Status = FActorModifierCoreStatus(EActorModifierCoreStatus::Success, FText::GetEmpty());
+				ModifierStack->ExecutionTask.Next();
+			}
+			else
+			{
+				LogModifier(TEXT("Next is called again after execution is done"), true);
+				checkNoEntry()
+			}
 		}
 	};
 
@@ -149,20 +82,45 @@ void UActorModifierCoreBase::Next()
 
 void UActorModifierCoreBase::Fail(const FText& InFailReason)
 {
-	if (!bModifierIdle && ApplyPromise.IsValid())
+	auto ExecuteFail = [this, InFailReason]()
 	{
-		// Provide a valid failing reason
-		check(!InFailReason.IsEmpty())
+		if (UActorModifierCoreStack* ModifierStack = GetModifierStack())
+		{
+			if (!bModifierIdle && ModifierStack->ExecutionTask.GetCurrentModifier() == this)
+			{
+				// Provide a valid failing reason
+				checkf(!InFailReason.IsEmpty(), TEXT("Provide a valid fail reason"))
 
-		// Failed
-		Status = FActorModifierCoreStatus(EActorModifierCoreStatus::Error, InFailReason);
+				// Success
+				Status = FActorModifierCoreStatus(EActorModifierCoreStatus::Error, InFailReason);
+				ModifierStack->ExecutionTask.Fail();
+			}
+			else
+			{
+				LogModifier(TEXT("Fail is called again after execution is done"), true);
+				checkNoEntry()
+			}
+		}
+	};
+	
+	if (!IsInGameThread())
+	{
+		TWeakObjectPtr<UActorModifierCoreBase> ThisWeak(this);
+		FFunctionGraphTask::CreateAndDispatchWhenReady([ThisWeak, ExecuteFail]()
+		{
+			const UActorModifierCoreBase* This = ThisWeak.Get();
 
-		ApplyPromise->SetValue(false);
+			if (!This)
+			{
+				return;
+			}
+
+			ExecuteFail();
+		}, {}, nullptr, ENamedThreads::GameThread);
 	}
 	else
 	{
-		LogModifier(TEXT("Fail is called again after execution is done"), true);
-		checkNoEntry()
+		ExecuteFail();
 	}
 }
 
@@ -350,7 +308,14 @@ void UActorModifierCoreBase::MarkModifierDirty(bool bExecute)
 {
 	const UActorModifierCoreStack* Stack = GetRootModifierStack();
 
+	// Do not mark dirty if stack is in execution
 	if (!Stack || !Stack->IsModifierIdle() || !IsModifierInitialized())
+	{
+		return;
+	}
+
+	// When modifier is disabled but applied, we need to mark it dirty for it to be restored
+	if (!IsModifierEnabled() && !IsModifierApplied())
 	{
 		return;
 	}
@@ -842,31 +807,8 @@ void UActorModifierCoreBase::UninitializeModifier(EActorModifierCoreDisableReaso
 		// recover old enabled state
 		bModifierEnabled = bWasModifierEnabled;
 
-		// Ensure promises are fulfilled
-		if (InReason == EActorModifierCoreDisableReason::Destroyed)
-		{
-			if (ApplyPromise.IsValid())
-			{
-				ApplyPromise->SetValue(false);
-				ApplyPromise.Reset();
-			}
-
-			if (ExecutePromise.IsValid())
-			{
-				ExecutePromise->SetValue(false);
-				ExecutePromise.Reset();
-			}
-		}
-
 		UActorModifierCoreStack::OnModifierRemovedDelegate.Broadcast(this, InReason);
 	}
-}
-
-TFuture<bool> UActorModifierCoreBase::ExecuteApply()
-{
-	ApplyPromise = MakeShared<TPromise<bool>>();
-	Apply();
-	return ApplyPromise->GetFuture();
 }
 
 void UActorModifierCoreBase::OnModifierEnabledChanged(bool bInExecute)

@@ -448,3 +448,36 @@ protected:
 	/** Modifier last status message */
 	FText StatusMessage = FText::GetEmpty();
 };
+
+USTRUCT()
+struct FActorModifierCoreExecutionTask
+{
+	GENERATED_BODY()
+
+	/** Restore original state until first dirty modifier, last -> first */
+	void Restore();
+	
+	/** Build the execution chain of dirty modifiers and execute, first -> last */
+	void Apply(TConstArrayView<TObjectPtr<UActorModifierCoreBase>> InModifiers, UActorModifierCoreStack* InStack);
+
+	void Next();
+	void Fail();
+	void Skip();
+
+	UActorModifierCoreBase* GetCurrentModifier() const;
+
+	void ReplaceModifier(UActorModifierCoreBase& InOldModifier, UActorModifierCoreBase& InNewModifier);
+	void RemoveModifier(UActorModifierCoreBase& InModifier);
+
+private:
+	void BuildExecutionChain(TConstArrayView<TObjectPtr<UActorModifierCoreBase>> InModifiers, UActorModifierCoreStack* InStack);
+	void ExecuteCurrentModifier();
+
+	UPROPERTY()
+	TObjectPtr<UActorModifierCoreStack> ModifierStack;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UActorModifierCoreBase>> Modifiers;
+
+	int32 CurrentIndex = INDEX_NONE;
+};
