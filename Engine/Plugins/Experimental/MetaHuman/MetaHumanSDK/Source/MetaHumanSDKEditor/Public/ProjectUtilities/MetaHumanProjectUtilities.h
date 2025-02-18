@@ -5,6 +5,8 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 
+class FZipArchiveReader;
+
 namespace UE::MetaHuman
 {
 struct FMetaHumanImportDescription;
@@ -72,6 +74,7 @@ struct FMetaHumanVersion
 	}
 
 	static FMetaHumanVersion ReadFromFile(const FString& VersionFilePath);
+	static FMetaHumanVersion ReadFromArchive(const FString& VersionFilePath, FZipArchiveReader* Archive);
 
 	int32 Major = 0;
 	int32 Minor = 0;
@@ -90,6 +93,8 @@ public:
 	}
 
 	FString GetRootAsset() const;
+
+	FName GetRootPackage() const;
 
 	FMetaHumanVersion GetVersion() const;
 

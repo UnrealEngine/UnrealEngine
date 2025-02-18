@@ -14,5 +14,5 @@ class METAHUMANSDKEDITOR_API UVerifyMetaHumanGroom : public UMetaHumanVerificati
 
 public:
 	// UMetaHumanVerificationRuleBase overrides
-	virtual void Verify_Implementation(UObject* ToVerify, UMetaHumanAssetReport* Report) const override;
+	virtual void Verify_Implementation(UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const override;
 };

@@ -7,6 +7,21 @@
 class UMetaHumanAssetReport;
 
 /**
+ * Options for the Verification process
+ */
+USTRUCT(Blueprintable)
+struct FMetaHumansVerificationOptions
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = " MetaHuman SDK | Verification ")
+	bool bVerbose = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = " MetaHuman SDK | Verification ")
+	bool bTreatWarningsAsErrors = false;
+};
+
+/**
  * A Rule which can be part of a MetaHuman verification test suite
  */
 UCLASS(Abstract, Blueprintable)
@@ -22,9 +37,9 @@ public:
 	 * @param OutReport The report which should be updated with the results of the test
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = " MetaHuman SDK | Verification ")
-	void Verify(UObject* ToVerify, UMetaHumanAssetReport* Report);
+	void Verify(UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options);
 
-	virtual void Verify_Implementation(UObject* ToVerify, UMetaHumanAssetReport* Report) const PURE_VIRTUAL(UMetaHumanVerificationRuleBase::Verify_Implementation,);
+	virtual void Verify_Implementation(UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const PURE_VIRTUAL(UMetaHumanVerificationRuleBase::Verify_Implementation,);
 };
 
 /**
@@ -45,10 +60,11 @@ public:
 	 * Runs all registered rules against the Target. Compiles the results in OutReport.
 	 *
 	 * @param Target The root UObject of the asset that is being verified
-	 * @param OutReport The report which should be updated with the results of the tests
+	 * @param Report The report which should be updated with the results of the tests
+	 * @param Options The options struct which may contain relevant options for the verification rule
 	 */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman SDK | Verification ")
-	void ApplyAllRules(UObject* Target, UMetaHumanAssetReport* OutReport) const;
+	void ApplyAllRules(UObject* Target, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const;
 
 private:
 	UPROPERTY()

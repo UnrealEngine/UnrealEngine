@@ -8,7 +8,7 @@
 
 #define LOCTEXT_NAMESPACE "VerifyObjectValid"
 
-void UVerifyObjectValid::Verify_Implementation(UObject* ToVerify, UMetaHumanAssetReport* Report) const
+void UVerifyObjectValid::Verify_Implementation(UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const
 {
 	if (ensureAsRuntimeWarning(ToVerify) && ensureAsRuntimeWarning(Report))
 	{

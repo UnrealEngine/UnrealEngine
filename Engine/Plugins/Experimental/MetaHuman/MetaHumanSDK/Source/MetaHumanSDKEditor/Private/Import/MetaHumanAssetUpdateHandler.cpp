@@ -35,9 +35,9 @@ public:
 
 	virtual void Tick(float DeltaTime) override
 	{
-		TPair<FMetaHumanImportDescription, TSharedPtr<TPromise<TStrongObjectPtr<UMetaHumanAssetReport>>>> Item;
+		TPair<FMetaHumanImportDescription, TSharedPtr<TPromise<bool>>> Item;
 		ImportQueue.Dequeue(Item);
-		Item.Value->SetValue(TStrongObjectPtr<UMetaHumanAssetReport>(FMetaHumanImport::Get()->ImportMetaHuman(Item.Key)));
+		Item.Value->SetValue(FMetaHumanImport::Get()->ImportMetaHuman(Item.Key));
 	}
 
 	virtual ~FMetaHumanAssetUpdateHandlerImpl() override
@@ -45,19 +45,19 @@ public:
 		while (!ImportQueue.IsEmpty())
 		{
 			// Complete any pending operations with a null value
-			TPair<FMetaHumanImportDescription, TSharedPtr<TPromise<TStrongObjectPtr<UMetaHumanAssetReport>>>> Item;
+			TPair<FMetaHumanImportDescription, TSharedPtr<TPromise<bool>>> Item;
 			ImportQueue.Dequeue(Item);
-			Item.Value->SetValue(nullptr);
+			Item.Value->SetValue(false);
 		}
 	}
 
 	// Queue of operations to process
-	TQueue<TPair<FMetaHumanImportDescription, TSharedPtr<TPromise<TStrongObjectPtr<UMetaHumanAssetReport>>>>> ImportQueue;
+	TQueue<TPair<FMetaHumanImportDescription, TSharedPtr<TPromise<bool>>>> ImportQueue;
 };
 
 TUniquePtr<FMetaHumanAssetUpdateHandlerImpl> FMetaHumanAssetUpdateHandler::Instance;
 
-TFuture<TStrongObjectPtr<UMetaHumanAssetReport>> FMetaHumanAssetUpdateHandler::Enqueue(const FMetaHumanImportDescription& ImportDescription)
+TFuture<bool> FMetaHumanAssetUpdateHandler::Enqueue(const FMetaHumanImportDescription& ImportDescription)
 {
 	if (!Instance.IsValid())
 	{
@@ -66,8 +66,8 @@ TFuture<TStrongObjectPtr<UMetaHumanAssetReport>> FMetaHumanAssetUpdateHandler::E
 	}
 
 	UE_LOGFMT(LogMetaHumanSDK, Verbose, "FMetaHumanAssetUpdateHandler: Enqueuing import of {0}", ImportDescription.CharacterName);
-	TSharedPtr<TPromise<TStrongObjectPtr<UMetaHumanAssetReport>>> Promise = MakeShared<TPromise<TStrongObjectPtr<UMetaHumanAssetReport>>>();
-	TFuture<TStrongObjectPtr<UMetaHumanAssetReport>> Future = Promise->GetFuture();
+	TSharedPtr<TPromise<bool>> Promise = MakeShared<TPromise<bool>>();
+	TFuture<bool> Future = Promise->GetFuture();
 	Instance->ImportQueue.Enqueue({ImportDescription, Promise});
 	return Future;
 }

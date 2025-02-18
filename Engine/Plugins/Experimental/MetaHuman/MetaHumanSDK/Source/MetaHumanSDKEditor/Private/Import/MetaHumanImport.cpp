@@ -4,18 +4,21 @@
 
 #include "Import/MetaHumanImportUI.h"
 #include "MetaHumanAssetReport.h"
-#include "MetaHumanTypesEditor.h"
+#include "MetaHumanSDKEditor.h"
 #include "MetaHumanSDKSettings.h"
+#include "MetaHumanTypesEditor.h"
+//#include "ProjectUtilities/MetaHumanArchiveManager.h"
 #include "ProjectUtilities/MetaHumanProjectUtilities.h"
 
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "ContentBrowserModule.h"
 #include "Editor/EditorEngine.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "FileUtilities/ZipArchiveReader.h"
+#include "FileUtilities/ZipArchiveWriter.h"
 #include "HAL/FileManager.h"
-#include "HAL/PlatformFileManager.h"
 #include "IContentBrowserSingleton.h"
 #include "Internationalization/Text.h"
 #include "JsonObjectConverter.h"
@@ -25,29 +28,122 @@
 #include "Logging/StructuredLog.h"
 #include "Misc/FileHelper.h"
 #include "Misc/MessageDialog.h"
-#include "Misc/Paths.h"
 #include "Misc/ScopedSlowTask.h"
 #include "PackageTools.h"
 #include "Subsystems/EditorAssetSubsystem.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/Linker.h"
+#include "UObject/MetaData.h"
 #include "UObject/Object.h"
 #include "UObject/SavePackage.h"
-#include "UObject/MetaData.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanImport"
-DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanImport, Log, All)
 
 extern UNREALED_API UEditorEngine* GEditor;
 
 namespace UE::MetaHuman
 {
-namespace Private
+/*
+ * Helper class to handle the import process. This is just a container to maintain a bundle of state for the duration of
+ * a single import operation.
+ */
+class FMetaHumanImportContext
 {
-	// Helper functions *************************************
+	void AddMessageWithMessageBox(const ELogVerbosity::Type& VerbosityLevel, const FText& Message) const
+	{
+		check(VerbosityLevel == ELogVerbosity::Error || VerbosityLevel == ELogVerbosity::Warning);
+		const EAppMsgCategory Category = VerbosityLevel == ELogVerbosity::Error ? EAppMsgCategory::Error : EAppMsgCategory::Warning;
+		FMessageDialog::Open(Category, EAppMsgType::Ok, Message);
+		AddMessage(VerbosityLevel, Message);
+	}
+
+	void AddMessage(const ELogVerbosity::Type& VerbosityLevel, const FText& Message) const
+	{
+		// Mainly required because UE_LOGFMT is a macro...
+		switch (VerbosityLevel)
+		{
+		case ELogVerbosity::Type::Error:
+			if (ImportDescription.Report)
+			{
+				ImportDescription.Report->AddError({Message});
+			}
+			else
+			{
+				UE_LOGFMT(LogMetaHumanSDK, Error, "{Message}", Message.ToString());
+			}
+			break;
+		case ELogVerbosity::Type::Warning:
+			if (ImportDescription.Report)
+			{
+				ImportDescription.Report->AddWarning({Message});
+			}
+			else
+			{
+				UE_LOGFMT(LogMetaHumanSDK, Warning, "{Message}", Message.ToString());
+			}
+			break;
+		case ELogVerbosity::Type::Display:
+			if (ImportDescription.Report)
+			{
+				ImportDescription.Report->AddInfo({Message});
+			}
+			else
+			{
+				UE_LOGFMT(LogMetaHumanSDK, Display, "{Message}", Message.ToString());
+			}
+			break;
+		default:
+			if (ImportDescription.Report)
+			{
+				ImportDescription.Report->AddVerbose({Message});
+			}
+			else
+			{
+				UE_LOGFMT(LogMetaHumanSDK, Verbose, "{Message}", Message.ToString());
+			}
+			break;
+		}
+	}
+
+	void CopySingleFile(const FString& SourceFilePath, const FString& DestinationFilePath) const
+	{
+		if (OnShouldImportAssetOrFileDelegate.IsBound() && !OnShouldImportAssetOrFileDelegate.Execute(SourceMetaHuman, SourceFilePath, true))
+		{
+			return;
+		}
+		TArray<uint8> FileContents;
+		bool bFound = false;
+		if (ImportDescription.Archive)
+		{
+			bFound = ImportDescription.Archive->TryReadFile(*SourceFilePath, FileContents);
+		}
+		else
+		{
+			bFound = IFileManager::Get().FileExists(*SourceFilePath);
+		}
+		if (!bFound)
+		{
+			AddMessage(ELogVerbosity::Warning, FText::Format(LOCTEXT("FileCopyNotFoundWarning", "Failed to find expected file {MissingFile}."), FText::FromString(SourceFilePath)));
+			return;
+		}
+
+		bool bSuccess = false;
+		if (ImportDescription.Archive)
+		{
+			bSuccess = FFileHelper::SaveArrayToFile(FileContents, *DestinationFilePath);
+		}
+		else
+		{
+			bSuccess = IFileManager::Get().Copy(*DestinationFilePath, *SourceFilePath, true, true) != 0;
+		}
+		if (!bSuccess)
+		{
+			AddMessage(ELogVerbosity::Error, FText::Format(LOCTEXT("FileCopyFailureError", "Failed to copy file {MissingFile} to {Destination}."), FText::FromString(SourceFilePath), FText::FromString(DestinationFilePath)));
+		}
+	}
 
 	// Calculate which assets to add to the project, which to replace, which to update and which to skip
-	FAssetOperationPaths DetermineAssetOperations(const TMap<FString, FMetaHumanAssetVersion>& SourceVersionInfo, const FImportPaths& ImportPaths, bool ForceUpdate)
+	FAssetOperationPaths DetermineAssetOperations(const TMap<FString, FMetaHumanAssetVersion>& SourceVersionInfo, const FImportPaths& ImportPaths) const
 	{
 		FScopedSlowTask AssetScanProgress(SourceVersionInfo.Num(), FText::FromString(TEXT("Scanning existing assets")), true);
 		AssetScanProgress.MakeDialog();
@@ -65,7 +161,7 @@ namespace Private
 			}
 
 			// If we are doing a force update or the asset is unique to the MetaHuman we always replace it
-			if (ForceUpdate || !SourceAssetInfo.Key.StartsWith(FImportPaths::CommonFolderName + TEXT("/")))
+			if (ImportDescription.bForceUpdate || !SourceAssetInfo.Key.StartsWith(FImportPaths::CommonFolderName + TEXT("/")))
 			{
 				AssetOperations.Replace.Add(SourceAssetInfo.Key);
 				continue;
@@ -103,7 +199,7 @@ namespace Private
 
 
 	// Check if the project contains any incompatible MetaHuman characters
-	TSet<FString> CheckVersionCompatibility(const FSourceMetaHuman& SourceMetaHuman, const TArray<FInstalledMetaHuman>& InstalledMetaHumans)
+	TSet<FString> CheckVersionCompatibility(const TArray<FInstalledMetaHuman>& InstalledMetaHumans)
 	{
 		TSet<FString> IncompatibleCharacters;
 		const FMetaHumanVersion& SourceVersion = SourceMetaHuman.GetVersion();
@@ -117,10 +213,8 @@ namespace Private
 		return IncompatibleCharacters;
 	}
 
-	TMap<FString, FMetaHumanAssetVersion> ParseVersionInfo(const FString& AssetVersionFilePath)
+	TMap<FString, FMetaHumanAssetVersion> ParseVersionInfo(const FString& VersionInfoString)
 	{
-		FString VersionInfoString;
-		FFileHelper::LoadFileToString(VersionInfoString, *AssetVersionFilePath);
 		TMap<FString, FMetaHumanAssetVersion> VersionInfo;
 		TSharedPtr<FJsonObject> AssetsVersionInfoObject;
 		FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(VersionInfoString), AssetsVersionInfoObject);
@@ -141,7 +235,7 @@ namespace Private
 		return VersionInfo;
 	}
 
-	void CopyFiles(const FAssetOperationPaths& AssetOperations, const FImportPaths& ImportPaths)
+	void CopyFiles(const FAssetOperationPaths& AssetOperations, const FImportPaths& ImportPaths) const
 	{
 		TArray<UPackage*> PackagesToReload;
 		TArray<UPackage*> BPsToReload;
@@ -156,7 +250,7 @@ namespace Private
 			for (const FString& AssetToAdd : AssetOperations.Add)
 			{
 				AssetLoadProgress.EnterProgressFrame();
-				IFileManager::Get().Copy(*ImportPaths.GetDestinationFile(AssetToAdd), *ImportPaths.GetSourceFile(AssetToAdd), true, true);
+				CopySingleFile(ImportPaths.GetSourceFile(AssetToAdd), ImportPaths.GetDestinationFile(AssetToAdd));
 			}
 
 			TArray<FString> UpdateOperations = AssetOperations.Replace;
@@ -193,7 +287,7 @@ namespace Private
 						PackagesToReload.Add(ItemObject->GetPackage());
 					}
 				}
-				IFileManager::Get().Copy(*ImportPaths.GetDestinationFile(AssetToUpdate), *ImportPaths.GetSourceFile(AssetToUpdate), true, true);
+				CopySingleFile(ImportPaths.GetSourceFile(AssetToUpdate), ImportPaths.GetDestinationFile(AssetToUpdate));
 			}
 		}
 
@@ -233,7 +327,26 @@ namespace Private
 
 		return false;
 	}
-}
+
+public:
+	FMetaHumanImportContext(const FMetaHumanImportDescription& ImportDescription, const FSourceMetaHuman& SourceMetaHuman) :
+		ImportDescription(ImportDescription),
+		SourceMetaHuman(SourceMetaHuman)
+	{
+	}
+
+	bool Import();
+
+	IMetaHumanImportAutomationHandler* AutomationHandler{nullptr};
+	IMetaHumanBulkImportHandler* BulkImportHandler{nullptr};
+	FMetaHumanImport::FOnImportStarted OnImportStartedDelegate;
+	FMetaHumanImport::FOnShouldImportAssetOrFile OnShouldImportAssetOrFileDelegate;
+	FMetaHumanImport::FOnImportEnded OnImportEndedDelegate;
+
+private:
+	const FMetaHumanImportDescription& ImportDescription;
+	const FSourceMetaHuman& SourceMetaHuman;
+};
 
 // FMetaHumanImport Definition *****************************************
 TSharedPtr<FMetaHumanImport> FMetaHumanImport::MetaHumanImportInst;
@@ -257,12 +370,11 @@ void FMetaHumanImport::SetBulkImportHandler(IMetaHumanBulkImportHandler* Handler
 	BulkImportHandler = Handler;
 }
 
-UMetaHumanAssetReport* FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportDescription& ImportDescription)
+// TODO: The layout of this file is slightly odd (like this method not being in the class definition) to simplify
+// the review of changes to the existing code. A follow up CL should re-arrange things into a more sensible
+// configuration.
+bool FMetaHumanImportContext::Import()
 {
-	using namespace UE::MetaHuman::Private;
-
-	TStrongObjectPtr Report(NewObject<UMetaHumanAssetReport>());
-	Report->SetSubject(ImportDescription.CharacterName);
 	FFormatNamedArguments Args;
 	Args.Add(TEXT("MetaHumanName"), FText::FromString(ImportDescription.CharacterName));
 
@@ -274,7 +386,6 @@ UMetaHumanAssetReport* FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportD
 	FString CharactersRootImportPath = ImportDescription.DestinationPath; // This is the location we will look for other characters in the project
 
 	// If the ImportDescription does not target a specific location (i.e. not UEFN) then look for a project-based override
-	const FSourceMetaHuman SourceMetaHuman{ImportDescription.CharacterPath, ImportDescription.CommonPath, ImportDescription.CharacterName};
 	if (ImportDescription.DestinationPath == FMetaHumanImportDescription::DefaultDestinationPath)
 	{
 		// Get overrides from settings
@@ -297,8 +408,8 @@ UMetaHumanAssetReport* FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportD
 	// If OnImportStartedDelegate is bound and returns false it means the import operation was canceled
 	if (OnImportStartedDelegate.IsBound() && !OnImportStartedDelegate.Execute(SourceMetaHuman))
 	{
-		Report->AddError({ LOCTEXT("OperationCancelledOverride", "The import operation was cancelled") });
-		return Report.Get();
+		AddMessage(ELogVerbosity::Error, LOCTEXT("OperationCancelledOverride", "The import operation was cancelled"));
+		return false;
 	}
 
 	Args.Add(TEXT("DestinationCommonAssetPath"), FText::FromString(DestinationCommonAssetPath));
@@ -307,9 +418,8 @@ UMetaHumanAssetReport* FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportD
 	if (!(FPackageName::IsValidPath(DestinationCommonAssetPath) && FPackageName::IsValidPath(CharactersRootImportPath)))
 	{
 		FText ErrorMessage = FText::Format(LOCTEXT("InvalidImportRootError", "Attempting to import to an invalid root location. Please check your Import Paths in the MetaHuman SDK Project Settings.\n Common files import root: \"{DestinationCommonAssetPath}\", character files import root: \"{CharactersRootImportPath}\""), Args);
-		FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok, ErrorMessage);
-		Report->AddError({ErrorMessage});
-		return Report.Get();
+		AddMessageWithMessageBox(ELogVerbosity::Error, ErrorMessage);
+		return false;
 	}
 
 	// Calculate whether we need to fixup references in the assets after importing (which we need to do if the asset
@@ -319,7 +429,11 @@ UMetaHumanAssetReport* FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportD
 	// This is the location we are installing the character to
 	FString DestinationCharacterAssetPath{CharactersRootImportPath / ImportDescription.CharacterName};
 	Args.Add(TEXT("ImportCharacterPath"), FText::FromString(ImportDescription.CharacterPath));
-	Report->AddVerbose({FText::Format(LOCTEXT("ImportOperationSummary", "Importing {MetaHumanName} from {ImportCharacterPath} to \"{DestinationCommonAssetPath}\", and \"{CharactersRootImportPath}\""), Args)});
+	if (ImportDescription.Archive)
+	{
+		Args.Add(TEXT("ImportCharacterPath"), LOCTEXT("ArchiveFile", "Archive File"));
+	}
+	AddMessage(ELogVerbosity::Verbose, FText::Format(LOCTEXT("ImportOperationSummary", "Importing {MetaHumanName} from {ImportCharacterPath} to \"{DestinationCommonAssetPath}\", and \"{CharactersRootImportPath}\""), Args));
 
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 
@@ -333,14 +447,13 @@ UMetaHumanAssetReport* FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportD
 	if (ImportPaths.DestinationCharacterFilePath.Len() > MaxImportPathLength)
 	{
 		FText ErrorMessage = FText::Format(LOCTEXT("ImportPathLengthError", "The requested import path {DestinationCharacterFilePath} is longer than {MaxImportPathLength} characters. Please set the Import Path in the MetaHuman SDK Project Settings to a shorter path, or move your project to a file location with a shorter path."), Args);
-		FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok, ErrorMessage);
-		Report->AddError({ErrorMessage});
-		return Report.Get();
+		AddMessageWithMessageBox(ELogVerbosity::Error, ErrorMessage);
+		return false;
 	}
 
 	// Determine what other MetaHumans are installed and if any are incompatible
-	const TArray<FInstalledMetaHuman> InstalledMetaHumans = FInstalledMetaHuman::GetInstalledMetaHumans(FPaths::GetPath(ImportPaths.DestinationCharacterFilePath), ImportPaths.DestinationCommonFilePath);
-	const TSet<FString> IncompatibleCharacters = CheckVersionCompatibility(SourceMetaHuman, InstalledMetaHumans);
+	const TArray<FInstalledMetaHuman> InstalledMetaHumans = FInstalledMetaHuman::GetInstalledMetaHumans(ImportPaths.DestinationCharacterRootFilePath, ImportPaths.DestinationCommonFilePath);
+	const TSet<FString> IncompatibleCharacters = CheckVersionCompatibility(InstalledMetaHumans);
 
 	// Get the names of all installed MetaHumans and see if the MetaHuman we are trying to install is among them
 	TSet<FString> InstalledMetaHumanNames;
@@ -350,20 +463,47 @@ UMetaHumanAssetReport* FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportD
 
 	// Get Manifest of files and version information included in downloaded MetaHuman
 	IFileManager& FileManager = IFileManager::Get();
-	const FString SourceAssetVersionFilePath = ImportPaths.SourceRootFilePath / TEXT("MHAssetVersions.txt");
-	if (!FileManager.FileExists(*SourceAssetVersionFilePath))
+	TMap<FString, FMetaHumanAssetVersion> VersionInfo;
+	if (ImportDescription.Archive)
 	{
-		FText ErrorMessage = LOCTEXT("CorruptedDownloadError", "The downloaded MetaHuman is corrupted and can not be imported. Please re-generate and re-download the MetaHuman and try again.");
-		FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok, ErrorMessage);
-		Report->AddError({ErrorMessage});
-		return Report.Get();
+		TArray<uint8> FileContents;
+		if (!ImportDescription.Archive->TryReadFile(TEXT("FileList.json"), FileContents))
+		{
+			FText ErrorMessage = LOCTEXT("CorruptedArchiveError", "The downloaded archive is corrupted and can not be imported. Please re-download the MetaHuman and try again.");
+			AddMessageWithMessageBox(ELogVerbosity::Error, ErrorMessage);
+			return false;
+		}
+		FString ReadData(FileContents.Num(), reinterpret_cast<ANSICHAR*>(FileContents.GetData()));
+		/* To be uncommented when the MetaHumanArchiveManager is added
+		FMetaHumanArchiveContents FilesList;
+		FJsonObjectConverter::JsonObjectStringToUStruct(ReadData, &FilesList);
+
+		for (const auto& File : FilesList.Files)
+		{
+			// No version information for files yet, hence a silly high value to ensure we override whatever is in the project already.
+			VersionInfo.Add(File, {99, 9});
+		}
+		*/
 	}
-	const FAssetOperationPaths AssetOperations = DetermineAssetOperations(ParseVersionInfo(SourceAssetVersionFilePath), ImportPaths, ImportDescription.bForceUpdate);
+	else
+	{
+		const FString SourceAssetVersionFilePath = ImportPaths.SourceRootFilePath / TEXT("MHAssetVersions.txt");
+		if (!FileManager.FileExists(*SourceAssetVersionFilePath))
+		{
+			FText ErrorMessage = LOCTEXT("CorruptedDownloadError", "The downloaded MetaHuman is corrupted and can not be imported. Please re-generate and re-download the MetaHuman and try again.");
+			AddMessageWithMessageBox(ELogVerbosity::Error, ErrorMessage);
+			return false;
+		}
+		FString VersionInfoString;
+		FFileHelper::LoadFileToString(VersionInfoString, *SourceAssetVersionFilePath);
+		VersionInfo = ParseVersionInfo(SourceAssetVersionFilePath);
+	}
+	const FAssetOperationPaths AssetOperations = DetermineAssetOperations(VersionInfo, ImportPaths);
 
 	Args.Add(TEXT("NumAddOperations"), AssetOperations.Add.Num());
 	Args.Add(TEXT("NumUpdateOperations"), AssetOperations.Replace.Num() + AssetOperations.Update.Num());
 	Args.Add(TEXT("NumSkipOperations"), AssetOperations.Skip.Num());
-	Report->AddVerbose({FText::Format(LOCTEXT("AssetOperationsSummary", "Importing {MetaHumanName} with {NumAddOperations} new files added, {NumUpdateOperations} existing files updated, and {NumSkipOperations} files skipped based on the version of the assets present in the project."), Args)});
+	AddMessage(ELogVerbosity::Verbose, FText::Format(LOCTEXT("AssetOperationsSummary", "Importing {MetaHumanName} with {NumAddOperations} new files added, {NumUpdateOperations} existing files updated, and {NumSkipOperations} files skipped based on the version of the assets present in the project."), Args));
 
 	// If we are updating common files, have incompatible characters and are not updating all of them, then ask the user if they want to continue.
 	if (IncompatibleCharacters.Num() > 0 && !ImportDescription.bIsBatchImport && !AssetOperations.Update.IsEmpty())
@@ -372,7 +512,7 @@ UMetaHumanAssetReport* FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportD
 		{
 			if (!AutomationHandler->ShouldContinueWithBreakingMetaHumans(IncompatibleCharacters.Array(), AssetOperations.Update))
 			{
-				return Report.Get();
+				return false;
 			}
 		}
 		else
@@ -388,8 +528,8 @@ UMetaHumanAssetReport* FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportD
 			EImportOperationUserResponse Response = DisplayUpgradeWarning(SourceMetaHuman, IncompatibleCharacters, InstalledMetaHumans, AvailableMetaHumans, AssetOperations);
 			if (Response == EImportOperationUserResponse::Cancel)
 			{
-				Report->AddError({LOCTEXT("OperationCancelled", "The import operation was cancelled by the user")});
-				return Report.Get();
+				AddMessage(ELogVerbosity::Error, LOCTEXT("OperationCancelled", "The import operation was cancelled by the user"));
+				return false;
 			}
 
 			if (Response == EImportOperationUserResponse::BulkImport && BulkImportHandler)
@@ -408,8 +548,8 @@ UMetaHumanAssetReport* FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportD
 					}
 				}
 				BulkImportHandler->DoBulkImport(ImportIds);
-				Report->AddWarning({LOCTEXT("OperationReplacedWithBulkImport", "The import operation was replaced with a bulk import to update all MetaHumans in the scene")});
-				return Report.Get();
+				AddMessage(ELogVerbosity::Warning, LOCTEXT("OperationReplacedWithBulkImport", "The import operation was replaced with a bulk import to update all MetaHumans in the scene"));
+				return false;
 			}
 		}
 	}
@@ -426,8 +566,8 @@ UMetaHumanAssetReport* FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportD
 			const bool bContinue = DisplayQualityLevelChangeWarning(SourceQualityLevel, TargetQualityLevel);
 			if (!bContinue)
 			{
-				Report->AddError({LOCTEXT("OperationCancelled", "The import operation was cancelled by the user")});
-				return Report.Get();
+				AddMessage(ELogVerbosity::Error, LOCTEXT("OperationCancelled", "The import operation was cancelled by the user"));
+				return false;
 			}
 		}
 	}
@@ -446,7 +586,7 @@ UMetaHumanAssetReport* FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportD
 	TArray<FCoreRedirect> Redirects;
 	if (bRequiresReferenceFixup)
 	{
-		Report->AddVerbose({LOCTEXT("ReferenceFixupMessage", "The MetaHuman import project path differs from the imported assets' original location and so references were updated to the new asset paths.")});
+		AddMessage(ELogVerbosity::Verbose, LOCTEXT("ReferenceFixupMessage", "The MetaHuman import project path differs from the imported assets' original location and so references were updated to the new asset paths."));
 		const FString AssetExtension = LexToString(EPackageExtension::Asset);
 		for (const FString& AssetFilePath : TouchedAssets)
 		{
@@ -470,16 +610,13 @@ UMetaHumanAssetReport* FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportD
 
 	// Copy in text version files
 	const FString VersionFile = TEXT("VersionInfo.txt");
-	FileManager.Copy(*(ImportPaths.DestinationCharacterFilePath / VersionFile), *(ImportPaths.SourceCharacterFilePath / VersionFile), true, true);
-	FileManager.Copy(*(ImportPaths.DestinationCommonFilePath / VersionFile), *(ImportPaths.SourceCommonFilePath / VersionFile), true, true);
+	CopySingleFile(ImportPaths.SourceCharacterFilePath / VersionFile, ImportPaths.DestinationCharacterFilePath / VersionFile);
+	CopySingleFile(ImportPaths.SourceCommonFilePath / VersionFile, ImportPaths.DestinationCommonFilePath / VersionFile);
 
-	// Copy in optional DNA files
+	// Copy in the DNA source file if present
+	const FString DnaFile = ImportDescription.CharacterName + TEXT(".dna");
 	const FString SourceAssetsFolder = TEXT("SourceAssets");
-	const FString SourceAssetsPath = FPaths::Combine(ImportPaths.SourceCharacterFilePath, SourceAssetsFolder);
-	if (FileManager.DirectoryExists(*SourceAssetsPath))
-	{
-		FPlatformFileManager::Get().GetPlatformFile().CopyDirectoryTree(*FPaths::Combine(ImportPaths.DestinationCharacterFilePath, SourceAssetsFolder), *SourceAssetsPath, true);
-	}
+	CopySingleFile(ImportPaths.SourceCharacterFilePath / SourceAssetsFolder / DnaFile, ImportPaths.DestinationCharacterFilePath / SourceAssetsFolder / DnaFile);
 
 	// Refresh asset registry
 	TArray<FString> AssetBasePaths;
@@ -543,13 +680,27 @@ UMetaHumanAssetReport* FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportD
 
 	if (OnImportEndedDelegate.IsBound() && !OnImportEndedDelegate.Execute(SourceMetaHuman, TargetMetaHuman))
 	{
-		Report->AddError({ FText::Format(LOCTEXT("ImportEndedError", "{MetaHumanName} not not been imported successfully."), Args) });
-		return Report.Get();
+		AddMessage(ELogVerbosity::Error, FText::Format(LOCTEXT("ImportEndedError", "{MetaHumanName} has not been imported successfully."), Args));
+		return false;
 	}
+
+	AddMessage(ELogVerbosity::Display, FText::Format(LOCTEXT("ImportEndedSuccess", "{MetaHumanName} has been imported successfully."), Args));
 
 	IContentBrowserSingleton::Get().SyncBrowserToFolders(TArray{ImportPaths.DestinationCharacterAssetPath});
 
-	return Report.Get();
+	return true;
+};
+
+bool FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportDescription& ImportDescription) const
+{
+	const FSourceMetaHuman SourceMetaHuman = ImportDescription.Archive ? FSourceMetaHuman(ImportDescription.Archive.Get()) : FSourceMetaHuman(ImportDescription.CharacterPath, ImportDescription.CommonPath, ImportDescription.CharacterName);
+	FMetaHumanImportContext Context(ImportDescription, SourceMetaHuman);
+	Context.AutomationHandler = AutomationHandler;
+	Context.BulkImportHandler = BulkImportHandler;
+	Context.OnImportEndedDelegate = OnImportEndedDelegate;
+	Context.OnImportStartedDelegate = OnImportStartedDelegate;
+	Context.OnShouldImportAssetOrFileDelegate = OnShouldImportAssetOrFileDelegate;
+	return Context.Import();
 }
 }
 

@@ -7,9 +7,9 @@
 #include "GroomAsset.h"
 #include "Misc/RuntimeErrors.h"
 
-#define LOCTEXT_NAMESPACE "MetaHumanVerifyGroomValid"
+#define LOCTEXT_NAMESPACE "VerifyMetaHumanGroom"
 
-void UVerifyMetaHumanGroom::Verify_Implementation(UObject* ToVerify, UMetaHumanAssetReport* Report) const
+void UVerifyMetaHumanGroom::Verify_Implementation(UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const
 {
 	if (ensureAsRuntimeWarning(ToVerify) && ensureAsRuntimeWarning(Report))
 	{

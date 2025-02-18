@@ -2,8 +2,12 @@
 
 #include "MetaHumanTypesEditor.h"
 
-#include "EditorAssetLibrary.h"
 #include "ProjectUtilities/MetaHumanProjectUtilities.h"
+//#include "ProjectUtilities/MetaHumanAssetManager.h"
+
+#include "EditorAssetLibrary.h"
+#include "FileUtilities/ZipArchiveReader.h"
+#include "JsonObjectConverter.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Serialization/JsonSerializer.h"
@@ -14,11 +18,22 @@ namespace UE::MetaHuman
 FImportPaths::FImportPaths(const FString& InSourceCommonFilePath, const FString& InSourceCharacterFilePath, const FString& InDestinationCommonAssetPath, const FString& InDestinationCharacterAssetPath)
 {
 	// The locations we are importing files from
-	SourceCommonFilePath = FPaths::ConvertRelativePathToFull(InSourceCommonFilePath);
-	SourceCharacterFilePath = FPaths::ConvertRelativePathToFull(InSourceCharacterFilePath);
+	if (InSourceCommonFilePath == TEXT("Common"))
+	{
+		SourceCommonFilePath = InSourceCommonFilePath;
+		SourceCharacterFilePath = InSourceCharacterFilePath;
 
-	// The root folder of the import
-	SourceRootFilePath = FPaths::GetPath(SourceCharacterFilePath);
+		// The root folder of the import
+		SourceRootFilePath = TEXT("");
+	}
+	else
+	{
+		SourceCommonFilePath = FPaths::ConvertRelativePathToFull(InSourceCommonFilePath);
+		SourceCharacterFilePath = FPaths::ConvertRelativePathToFull(InSourceCharacterFilePath);
+
+		// The root folder of the import
+		SourceRootFilePath = FPaths::GetPath(SourceCharacterFilePath);
+	}
 
 	// Destination asset paths in the project for the MetaHuman
 	DestinationCommonAssetPath = InDestinationCommonAssetPath;
@@ -27,6 +42,38 @@ FImportPaths::FImportPaths(const FString& InSourceCommonFilePath, const FString&
 	// Corresponding file paths on disk for those assets
 	DestinationCommonFilePath = FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(DestinationCommonAssetPath));
 	DestinationCharacterFilePath = FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(DestinationCharacterAssetPath));
+
+	// The folder to search for other MetaHumans
+	DestinationCharacterRootFilePath = FPaths::GetPath(DestinationCharacterFilePath);
+}
+
+FSourceMetaHuman::FSourceMetaHuman(const FString& InCharacterPath, const FString& InCommonPath, const FString& InName)
+	: CharacterPath(FPaths::ConvertRelativePathToFull(InCharacterPath))
+	, CommonPath(FPaths::ConvertRelativePathToFull(InCommonPath))
+	, Name(InName)
+{
+	const FString VersionFilePath = CharacterPath / TEXT("VersionInfo.txt");
+	Version = FMetaHumanVersion::ReadFromFile(VersionFilePath);
+}
+
+FSourceMetaHuman::FSourceMetaHuman(FZipArchiveReader* Reader)
+{
+	/* To be uncommented when the MetaHumanArchiveManager is added
+	TArray<uint8> FileContents;
+	Reader->TryReadFile(TEXT("Manifest.json"), FileContents);
+	FString ReadData(FileContents.Num(), reinterpret_cast<ANSICHAR*>(FileContents.GetData()));
+
+	FMetaHumanAssetDescription SourceDescription;
+	FJsonObjectConverter::JsonObjectStringToUStruct(ReadData, &SourceDescription);
+
+	// Read manifest
+	Name = SourceDescription.GetName().ToString();
+	CharacterPath = Name;
+	CommonPath = "Common";
+
+	const FString VersionFilePath = CharacterPath / TEXT("VersionInfo.txt");
+	Version = FMetaHumanVersion::ReadFromFile(VersionFilePath, Reader);
+	*/
 }
 
 FMetaHumanVersion FMetaHumanVersion::ReadFromFile(const FString& VersionFilePath)
@@ -50,6 +97,24 @@ FMetaHumanVersion FMetaHumanVersion::ReadFromFile(const FString& VersionFilePath
 	return {};
 }
 
+FMetaHumanVersion FMetaHumanVersion::ReadFromArchive(const FString& VersionFilePath, FZipArchiveReader* Archive)
+{
+	TArray<uint8> FileContents;
+	// This is the old behaviour. We can probably do better than this.
+	if (!Archive->TryReadFile(VersionFilePath, FileContents))
+	{
+		return FMetaHumanVersion(TEXT("0.5.1"));
+	}
+	FString VersionInfoString(FileContents.Num(), reinterpret_cast<ANSICHAR*>(FileContents.GetData()));
+	TSharedPtr<FJsonObject> VersionInfoObject;
+	if (FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(VersionInfoString), VersionInfoObject))
+	{
+		return FMetaHumanVersion(VersionInfoObject->GetStringField(TEXT("MetaHumanVersion")));
+	}
+	// Invalid file
+	return {};
+}
+
 FInstalledMetaHuman::FInstalledMetaHuman(const FString& InName, const FString& InCharacterFilePath, const FString& InCommonFilePath)
 	: Name(InName)
 	, CharacterFilePath(InCharacterFilePath)
@@ -62,6 +127,11 @@ FInstalledMetaHuman::FInstalledMetaHuman(const FString& InName, const FString& I
 FString FInstalledMetaHuman::GetRootAsset() const
 {
 	return CharacterAssetPath / FString::Format(TEXT("BP_{0}.BP_{0}"), {Name});
+}
+
+FName FInstalledMetaHuman::GetRootPackage() const
+{
+	return FName(CharacterAssetPath / FString::Format(TEXT("BP_{0}"), {Name}));
 }
 
 EMetaHumanQualityLevel FInstalledMetaHuman::GetQualityLevel() const

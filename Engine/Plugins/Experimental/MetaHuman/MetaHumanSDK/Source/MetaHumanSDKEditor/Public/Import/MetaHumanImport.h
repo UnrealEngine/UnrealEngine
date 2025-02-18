@@ -7,9 +7,11 @@
 #include "Delegates/Delegate.h"
 
 class UMetaHumanAssetReport;
+class FZipArchiveReader;
 
 namespace UE::MetaHuman
 {
+// TODO: replace these interfaces with delegates
 /**
  * Interface for classes handling automation of the MetaHuman import process for e.g. scripting and tests
  */
@@ -72,6 +74,8 @@ struct FMetaHumanImportDescription
 	TArray<FQuixelAccountMetaHumanEntry> AccountMetaHumans; // All the MetaHumans that are included in the user's account. Used to show which MetaHumans can be upgraded
 	bool bForceUpdate = false; // Ignore asset version metadata and update all assets
 	bool bWarnOnQualityChange = false; // Warn if the user is importing a MetaHuman at a different quality level to the existing MetaHuman in the scene.
+	TSharedPtr<FZipArchiveReader> Archive = nullptr; // If present, import from this archive rather than the CharacterPath
+	UMetaHumanAssetReport* Report = nullptr; // If present, log messages to this report
 };
 
 class FSourceMetaHuman;
@@ -83,7 +87,6 @@ class FInstalledMetaHuman;
 class METAHUMANSDKEDITOR_API FMetaHumanImport
 {
 public:
-
 	// Delegate called when a MetaHuman starts being imported into the project. If this delegate is bound and returns false it will skip the import process
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnImportStarted, const FSourceMetaHuman& InSourceMetaHuman);
 	FOnImportStarted OnImportStartedDelegate;
@@ -101,8 +104,9 @@ public:
 	 * user of any asset-version mismatches for assets shared by multiple MetaHumans in the project.
 	 *
 	 * @param ImportDescription the parameters for the import
+	 * @return Whether the export succeeded
 	 */
-	UMetaHumanAssetReport* ImportMetaHuman(const FMetaHumanImportDescription& ImportDescription);
+	bool ImportMetaHuman(const FMetaHumanImportDescription& ImportDescription) const;
 
 	/**
 	 *

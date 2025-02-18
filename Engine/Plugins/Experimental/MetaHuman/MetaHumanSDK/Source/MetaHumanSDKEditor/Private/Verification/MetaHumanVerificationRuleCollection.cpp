@@ -16,14 +16,14 @@ void UMetaHumanVerificationRuleCollection::AddVerificationRule(UMetaHumanVerific
 	}
 }
 
-void UMetaHumanVerificationRuleCollection::ApplyAllRules(UObject* Target, UMetaHumanAssetReport* Report) const
+void UMetaHumanVerificationRuleCollection::ApplyAllRules(UObject* Target, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const
 {
 	if (ensureAsRuntimeWarning(Target) && ensureAsRuntimeWarning(Report))
 	{
 		Report->SetSubject(Target->GetName());
 		for (const TObjectPtr<UMetaHumanVerificationRuleBase>& Rule : Rules)
 		{
-			Rule->Verify(Target, Report);
+			Rule->Verify(Target, Report, Options);
 		}
 	}
 }

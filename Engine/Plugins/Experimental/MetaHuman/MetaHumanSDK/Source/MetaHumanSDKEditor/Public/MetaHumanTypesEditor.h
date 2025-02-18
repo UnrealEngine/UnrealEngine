@@ -6,19 +6,23 @@
 #include "Misc/PackagePath.h"
 #include "Misc/Paths.h"
 
+// Common data types used in various parts of the MetaHumanSDK
+// TODO: Factor code (and hence dependencies) out into .cpp files.
+
 namespace UE::MetaHuman
 {
+/*
+ * Represents the Asset Version stored in MetaData on MetaHuman assets. Major version changes imply breaking changes.
+ */
 struct FMetaHumanAssetVersion
 {
 	int32 Major;
 	int32 Minor;
 
-	// Comparison operators
 	friend bool operator <(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right)
 	{
 		return Left.Major < Right.Major || (Left.Major == Right.Major && Left.Minor < Right.Minor);
 	}
-
 	friend bool operator>(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right) { return Right < Left; }
 	friend bool operator<=(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right) { return !(Left > Right); }
 	friend bool operator>=(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right) { return !(Left < Right); }
@@ -35,12 +39,12 @@ struct FMetaHumanAssetVersion
 		FString MajorPart;
 		FString MinorPart;
 		String.Split(TEXT("."), &MajorPart, &MinorPart);
-		return FMetaHumanAssetVersion{ FCString::Atoi(*MajorPart), FCString::Atoi(*MinorPart) };
+		return FMetaHumanAssetVersion{FCString::Atoi(*MajorPart), FCString::Atoi(*MinorPart)};
 	}
 
 	FString AsString() const
 	{
-		return FString::Format(TEXT("{0}.{1}"), { Major, Minor });
+		return FString::Format(TEXT("{0}.{1}"), {Major, Minor});
 	}
 };
 
@@ -78,17 +82,17 @@ struct FImportPaths
 
 	static FString FilenameToAssetName(const FString& Filename)
 	{
-		return FString::Format(TEXT("{0}.{0}"), { FPaths::GetBaseFilename(Filename) });
+		return FString::Format(TEXT("{0}.{0}"), {FPaths::GetBaseFilename(Filename)});
 	}
 
 	static FString AssetNameToFilename(const FString& AssetName)
 	{
-		return FString::Format(TEXT("{0}{1}"), { AssetName, LexToString(EPackageExtension::Asset) });
+		return FString::Format(TEXT("{0}{1}"), {AssetName, LexToString(EPackageExtension::Asset)});
 	}
 
 	FString CharacterNameToBlueprintAssetPath(const FString& CharacterName) const
 	{
-		return DestinationCharacterAssetPath / FString::Format(TEXT("BP_{0}.BP_{0}"), { CharacterName });
+		return DestinationCharacterAssetPath / FString::Format(TEXT("BP_{0}.BP_{0}"), {CharacterName});
 	}
 
 	/** Given a relative path from the manifest, calculate the full path to the corresponding source file. */
@@ -131,6 +135,7 @@ struct FImportPaths
 	FString SourceCharacterFilePath;
 	FString SourceCommonFilePath;
 
+	FString DestinationCharacterRootFilePath;
 	FString DestinationCharacterFilePath;
 	FString DestinationCommonFilePath;
 
@@ -139,20 +144,13 @@ struct FImportPaths
 };
 
 
-
 // Class that handles the layout on-disk of a MetaHuman being used as the source of an Import operation
 // Gives us a single place to handle simple path operations, filenames etc.
 class FSourceMetaHuman
 {
 public:
-	FSourceMetaHuman(const FString& InCharacterPath, const FString& InCommonPath, const FString& InName)
-		: CharacterPath(FPaths::ConvertRelativePathToFull(InCharacterPath))
-		, CommonPath(FPaths::ConvertRelativePathToFull(InCommonPath))
-		, Name(InName)
-	{
-		const FString VersionFilePath = CharacterPath / TEXT("VersionInfo.txt");
-		Version = FMetaHumanVersion::ReadFromFile(VersionFilePath);
-	}
+	FSourceMetaHuman(const FString& InCharacterPath, const FString& InCommonPath, const FString& InName);
+	FSourceMetaHuman(FZipArchiveReader* Reader);
 
 	const FString GetSourceAssetsPath() const
 	{
