@@ -411,7 +411,7 @@ extern "C"
 		info->allowWaitOnMem = allowWaitOnMem;
 		info->allowKillOnMem = allowKillOnMem;
 		info->storeObjFilesCompressed = storeObjFilesCompressed;
-		info->remoteTraceEnabled = true;
+		//info->remoteTraceEnabled = true;
 		info->remoteLogEnabled = true;
 		return info;
 	}
