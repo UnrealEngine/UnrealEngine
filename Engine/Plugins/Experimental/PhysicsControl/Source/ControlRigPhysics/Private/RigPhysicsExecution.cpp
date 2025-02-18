@@ -204,11 +204,11 @@ FRigUnit_AddPhysicsBody_Execute()
 					if (FRigPhysicsComponent* Component = Cast<FRigPhysicsComponent>(
 						Hierarchy->FindComponent(PhysicsBodyComponentKey)))
 					{
-						Component->BodySolverSettings.PhysicsSolverComponentKey = PhysicsSolverComponentKey;
+						Component->BodySolverSettings = Solver;
 						Component->Dynamics = Dynamics;
-						Component->Collision = Collision;
 						Component->Joint = Joint;
 						Component->BodyData = BodyData;
+						Component->Collision = Collision;
 					}
 				}
 			}
@@ -221,16 +221,76 @@ FRigUnit_AddPhysicsBody_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_HierarchyAutoCalculateCollision_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+
+	if (ExecuteContext.Hierarchy)
+	{
+		if (FRigPhysicsComponent* Component = Cast<FRigPhysicsComponent>(
+			ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
+		{
+			Component->AutoCalculateCollision(ExecuteContext.Hierarchy, MinAspectRatio);
+		}
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchySetDynamics_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+
+	if (ExecuteContext.Hierarchy)
+	{
+		if (FRigPhysicsComponent* Component = Cast<FRigPhysicsComponent>(
+			ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
+		{
+			Component->Dynamics = Dynamics;
+		}
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchySetCollision_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+
+	if (ExecuteContext.Hierarchy)
+	{
+		if (FRigPhysicsComponent* Component = Cast<FRigPhysicsComponent>(
+			ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
+		{
+			Component->Collision = Collision;
+		}
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchySetJoint_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+
+	if (ExecuteContext.Hierarchy)
+	{
+		if (FRigPhysicsComponent* Component = Cast<FRigPhysicsComponent>(
+			ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
+		{
+			Component->Joint= Joint;
+		}
+	}
+}
+
+//======================================================================================================================
 FRigUnit_HierarchySetPhysicsBodySourceBone_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
 
 	if (ExecuteContext.Hierarchy)
 	{
-		if (FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
+		if (FRigPhysicsComponent* Component = Cast<FRigPhysicsComponent>(
 			ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
 		{
-			PhysicsComponent->BodySolverSettings.SourceBone = SourceBone;
+			Component->BodySolverSettings.SourceBone = SourceBone;
 		}
 	}
 }
@@ -242,10 +302,10 @@ FRigUnit_HierarchySetPhysicsBodyTargetBone_Execute()
 
 	if (ExecuteContext.Hierarchy)
 	{
-		if (FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
+		if (FRigPhysicsComponent* Component = Cast<FRigPhysicsComponent>(
 			ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
 		{
-			PhysicsComponent->BodySolverSettings.TargetBone = TargetBone;
+			Component->BodySolverSettings.TargetBone = TargetBone;
 		}
 	}
 }
@@ -257,11 +317,11 @@ FRigUnit_HierarchySetPhysicsBodyKinematicTarget_Execute()
 
 	if (ExecuteContext.Hierarchy)
 	{
-		if (FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
+		if (FRigPhysicsComponent* Component = Cast<FRigPhysicsComponent>(
 			ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
 		{
-			PhysicsComponent->KinematicTarget = KinematicTarget;
-			PhysicsComponent->KinematicTargetSpace = KinematicTargetSpace;
+			Component->KinematicTarget = KinematicTarget;
+			Component->KinematicTargetSpace = KinematicTargetSpace;
 		}
 	}
 }
@@ -273,10 +333,10 @@ FRigUnit_HierarchySetPhysicsBodySparseData_Execute()
 
 	if (ExecuteContext.Hierarchy)
 	{
-		if (FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
+		if (FRigPhysicsComponent* Component = Cast<FRigPhysicsComponent>(
 			ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
 		{
-			PhysicsComponent->BodyData.UpdateFromSparseData(Data);
+			Component->BodyData.UpdateFromSparseData(Data);
 		}
 	}
 }
@@ -287,10 +347,10 @@ FRigUnit_HierarchySetPhysicsBodyMovementType_Execute()
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
 	if (ExecuteContext.Hierarchy)
 	{
-		if (FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
+		if (FRigPhysicsComponent* Component = Cast<FRigPhysicsComponent>(
 			ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
 		{
-			PhysicsComponent->BodyData.MovementType = MovementType;
+			Component->BodyData.MovementType = MovementType;
 		}
 	}
 }
@@ -301,10 +361,10 @@ FRigUnit_HierarchySetPhysicsBodyCollisionType_Execute()
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
 	if (ExecuteContext.Hierarchy)
 	{
-		if (FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
+		if (FRigPhysicsComponent* Component = Cast<FRigPhysicsComponent>(
 			ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
 		{
-			PhysicsComponent->BodyData.CollisionType = CollisionType;
+			Component->BodyData.CollisionType = CollisionType;
 		}
 	}
 }
@@ -315,10 +375,10 @@ FRigUnit_HierarchySetPhysicsBodyGravityMultiplier_Execute()
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
 	if (ExecuteContext.Hierarchy)
 	{
-		if (FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
+		if (FRigPhysicsComponent* Component = Cast<FRigPhysicsComponent>(
 			ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
 		{
-			PhysicsComponent->BodyData.GravityMultiplier = GravityMultiplier;
+			Component->BodyData.GravityMultiplier = GravityMultiplier;
 		}
 	}
 }
@@ -329,10 +389,10 @@ FRigUnit_HierarchySetPhysicsBodyPhysicsBlendWeight_Execute()
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
 	if (ExecuteContext.Hierarchy)
 	{
-		if (FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
+		if (FRigPhysicsComponent* Component = Cast<FRigPhysicsComponent>(
 			ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
 		{
-			PhysicsComponent->BodyData.PhysicsBlendWeight = PhysicsBlendWeight;
+			Component->BodyData.PhysicsBlendWeight = PhysicsBlendWeight;
 		}
 	}
 }
@@ -343,10 +403,10 @@ FRigUnit_HierarchySetPhysicsBodyUseSkeletalAnimation_Execute()
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
 	if (ExecuteContext.Hierarchy)
 	{
-		if (FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
+		if (FRigPhysicsComponent* Component = Cast<FRigPhysicsComponent>(
 			ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
 		{
-			PhysicsComponent->BodyData.bUseSkeletalAnimation = bUseSkeletalAnimation;
+			Component->BodyData.bUseSkeletalAnimation = bUseSkeletalAnimation;
 		}
 	}
 }
@@ -357,10 +417,10 @@ FRigUnit_HierarchySetPhysicsBodyUpdateKinematicFromSimulation_Execute()
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
 	if (ExecuteContext.Hierarchy)
 	{
-		if (FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
+		if (FRigPhysicsComponent* Component = Cast<FRigPhysicsComponent>(
 			ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
 		{
-			PhysicsComponent->BodyData.bUpdateKinematicFromSimulation = bUpdateKinematicFromSimulation;
+			Component->BodyData.bUpdateKinematicFromSimulation = bUpdateKinematicFromSimulation;
 		}
 	}
 }

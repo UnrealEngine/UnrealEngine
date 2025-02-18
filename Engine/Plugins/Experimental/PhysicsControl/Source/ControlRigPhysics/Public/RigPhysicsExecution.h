@@ -128,31 +128,89 @@ struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsBody : public FRigUnit_PhysicsBa
 	 * The solver to relate this new physics element to
 	 */
 	UPROPERTY(meta = (Input))
-	FRigComponentKey PhysicsSolverComponentKey;
+	FRigPhysicsBodySolverSettings Solver;
 
-	/*
-	 * The dynamics properties of the new physics element
-	 */
+	// The dynamics properties of the new physics element	
 	UPROPERTY(meta = (Input))
 	FRigPhysicsDynamics Dynamics;
 
-	/*
-	 * The collision properties of the new physics element
-	 */
+	// The collision properties of the new physics element
 	UPROPERTY(meta = (Input))
 	FRigPhysicsCollision Collision;
 
-	/**
-	 * The physics joint (typically to its parent) properties of the new physics element
-	 */
+	// The physics joint (typically to its parent) properties of the new physics element
 	UPROPERTY(meta = (Input))
 	FRigPhysicsJoint Joint;
 
-	/**
-	 * The runtime modifiable data
-	 */
+	// The runtime modifiable data
 	UPROPERTY(meta = (Input))
 	FPhysicsControlModifierData BodyData;
+};
+
+// Discards any existing collision data and replaces it with a box based on the joint positions.
+// Note that this must be called before the physics solver is instantiated/stepped.
+USTRUCT(meta = (DisplayName = "Automatically Calculate Collision", Varying))
+struct CONTROLRIGPHYSICS_API FRigUnit_HierarchyAutoCalculateCollision : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	virtual void Execute() override;
+
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsBodyComponentKey;
+
+	// The minimum box extent, as a proportion of the maximum box extent.
+	UPROPERTY(meta = (Input))
+	float MinAspectRatio = 0.25f;
+};
+
+// Sets the mass for a physics component body
+USTRUCT(meta = (DisplayName = "Set Physics Dynamics Properties", Varying))
+struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetDynamics : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	virtual void Execute() override;
+
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsBodyComponentKey;
+
+	UPROPERTY(meta = (Input))
+	FRigPhysicsDynamics Dynamics;
+};
+
+// Sets the collision for a physics component body
+USTRUCT(meta = (DisplayName = "Set Physics Collision Properties", Varying))
+struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetCollision : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	virtual void Execute() override;
+
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsBodyComponentKey;
+
+	UPROPERTY(meta = (Input))
+	FRigPhysicsCollision Collision;
+};
+
+// Sets the collision for a physics component body
+USTRUCT(meta = (DisplayName = "Set Physics Joint Properties", Varying))
+struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetJoint : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	virtual void Execute() override;
+
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsBodyComponentKey;
+
+	UPROPERTY(meta = (Input))
+	FRigPhysicsJoint Joint;
 };
 
 /**

@@ -6,6 +6,8 @@
 #include "Rigs/RigHierarchy.h"
 #include "Rigs/RigHierarchyController.h"
 #include "ControlRigPhysicsModule.h"
+#include "BoxTypes.h"
+
 #if WITH_EDITOR
 #include "ControlRigPhysicsEditorStyle.h"
 #endif
@@ -99,6 +101,11 @@ bool FRigPhysicsComponent::CanBeAddedTo(
 //======================================================================================================================
 void FRigPhysicsComponent::OnAddedToHierarchy(URigHierarchy* InHierarchy, URigHierarchyController* InController)
 {
+	if (!IsProcedural())
+	{
+		AutoCalculateCollision(InHierarchy);
+	}
+
 	if(!CVarControlRigPhysicsAutomaticallySetSolver.GetValueOnAnyThread())
 	{
 		return;
@@ -116,6 +123,83 @@ void FRigPhysicsComponent::OnAddedToHierarchy(URigHierarchy* InHierarchy, URigHi
 		BodySolverSettings.PhysicsSolverComponentKey = SolverComponents[0]->GetKey();
 	}
 	// let the system know we changed something
+	InHierarchy->Notify(ERigHierarchyNotification::ComponentContentChanged, this);
+}
+
+//======================================================================================================================
+void FRigPhysicsComponent::AutoCalculateCollision(URigHierarchy* InHierarchy, float MinAspectRatio)
+{
+	// Start clean
+	Collision = FRigPhysicsCollision();
+
+	TArray<FVector> Points{ FVector::ZeroVector };
+	FVector MidPoint = FVector::ZeroVector;
+	TArray<FRigElementKey> ChildKeys = InHierarchy->GetChildren(GetElementKey());
+	for (FRigElementKey ChildKey : ChildKeys)
+	{
+		FVector ChildPosition = InHierarchy->GetLocalTransform(ChildKey, true).GetTranslation();
+		if (ChildPosition.SquaredLength() > UE_SMALL_NUMBER)
+		{
+			Points.Add(ChildPosition);
+			MidPoint += ChildPosition;
+		}
+	}
+	MidPoint /= Points.Num();
+
+	if (Points.Num() == 1)
+	{
+		// If there's only one point, then there are no significant children. Make a shape that
+		// duplicates the relationship with our parent, if there is one
+		FTransform TM = InHierarchy->GetLocalTransform(GetElementKey(), true);
+		if (TM.GetTranslation().SquaredLength() < UE_SMALL_NUMBER)
+		{
+			// We have no children, and are co-located with our parent. Make a single, arbitrarily
+			// sized, shape.
+			Collision.Boxes.Add(FRigPhysicsCollisionBox(TM, FVector(10.0)));
+		}
+		else
+		{
+			TM.SetTranslation(InHierarchy->GetLocalTransform(GetElementKey()).GetTranslation() * 0.5);
+			// We're going to make a box that goes along the X axis
+			TM.SetRotation(FQuat::FindBetweenVectors(FVector(1, 0, 0), TM.GetTranslation()));
+			FVector Extents;
+			Extents.X = TM.GetTranslation().Length() * 2.0;
+			Extents.Y = Extents.X * MinAspectRatio;
+			Extents.Z = Extents.Y;
+			Collision.Boxes.Add(FRigPhysicsCollisionBox(TM, Extents));
+		}
+	}
+	else if (Points.Num() == 2)
+	{
+		// There's just one child - easier to do this by hand than the more complex eigenvector
+		// based calculation, and better than using an OBB which may not be aligned with the two points.
+		FTransform TM(MidPoint);
+		// We're going to make a box that goes along the X axis
+		TM.SetRotation(FQuat::FindBetweenVectors(FVector(1, 0, 0), Points[1]));
+		FVector Extents;
+		Extents.X = TM.GetTranslation().Length() * 2.0f;
+		Extents.Y = Extents.X * MinAspectRatio;
+		Extents.Z = Extents.Y;
+		Collision.Boxes.Add(FRigPhysicsCollisionBox(TM, Extents));
+	}
+	else
+	{
+		// We could calculate the ideal orientation of a box by calculating the eigenvectors of the
+		// covariance matrix that represents all the joint positions relative to the centroid.
+		// However, for now just use a box orientated with the current join - it is simpler, and
+		// also avoids generating "messy" orientations.
+		UE::Geometry::FAxisAlignedBox3d Box;
+		Box.Contain(Points);
+
+		FTransform TM(Box.Center());
+		FVector Extents = Box.Extents() * 2.0; // The returned extents are half the extents!
+		double MaxExtent = Extents.GetAbsMax();
+		Extents.X = FMath::Max(Extents.X, MaxExtent * MinAspectRatio);
+		Extents.Y = FMath::Max(Extents.Y, MaxExtent * MinAspectRatio);
+		Extents.Z = FMath::Max(Extents.Z, MaxExtent * MinAspectRatio);
+		Collision.Boxes.Add(FRigPhysicsCollisionBox(TM, Extents));
+	}
+
 	InHierarchy->Notify(ERigHierarchyNotification::ComponentContentChanged, this);
 }
 

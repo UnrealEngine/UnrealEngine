@@ -111,6 +111,10 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsCollisionBox : public FRigPhysicsCollisi
 {
 	GENERATED_BODY()
 
+	FRigPhysicsCollisionBox(const FTransform& InTM, const FVector& InExtents) : 
+		TM(InTM), Extents(InExtents) {}
+	FRigPhysicsCollisionBox() {}
+
 	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsCollisionBox& Data)
 	{
 		Ar << Data.TM;
@@ -134,6 +138,11 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsCollisionSphere : public FRigPhysicsColl
 {
 	GENERATED_BODY()
 
+	FRigPhysicsCollisionSphere(const FTransform& InTM, const float InRadius) :
+		TM(InTM), Radius(InRadius) {
+	}
+	FRigPhysicsCollisionSphere() {}
+
 	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsCollisionSphere& Data)
 	{
 		Ar << Data.TM;
@@ -155,6 +164,10 @@ USTRUCT(BlueprintType)
 struct CONTROLRIGPHYSICS_API FRigPhysicsCollisionCapsule : public FRigPhysicsCollisionShape
 {
 	GENERATED_BODY()
+
+	FRigPhysicsCollisionCapsule(const FTransform& InTM, const float InRadius, const float InLength)
+		: TM(InTM), Radius(InRadius), Length(InLength) {}
+	FRigPhysicsCollisionCapsule() {}
 
 	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsCollisionCapsule& Data)
 	{
@@ -371,12 +384,12 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsSolverSettings
 	float MaxDepenetrationVelocity = 0.0f;
 
 	/**
-	 * The recommended fixed timestep for the RBAN solver. Set to 0 to run with variable timestep (default).
+	 * The recommended fixed timestep for the RBAN solver. Set to 0 to run with variable timestep.
 	 * NOTE: If this value is non-zero and less than the current frame time, the simulation will step multiple times
 	 * which increases the cost.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SolverSettings, meta = (ClampMin = 0))
-	float FixedTimeStep = 0.0f;
+	float FixedTimeStep = 0.01666667f;
 
 	// The maximum number of solver steps that can be made
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SolverSettings, meta = (ClampMin = 1))
@@ -576,7 +589,7 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsJoint
 
 	// Angular limit in degrees (twist, swing1, swing2). -ve indicates the movement is free
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = PhysicsJoint)
-	FVector AngularLimit = FVector::ZeroVector;
+	FVector AngularLimit = FVector(-1.0);
 
 	// Disable collisions between the parent and child bodies
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = PhysicsJoint)

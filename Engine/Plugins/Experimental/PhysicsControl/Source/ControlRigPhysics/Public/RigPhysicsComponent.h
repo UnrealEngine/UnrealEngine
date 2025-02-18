@@ -48,6 +48,11 @@ public:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = CurrentPhysics)
 	ERigPhysicsKinematicTargetSpace KinematicTargetSpace = ERigPhysicsKinematicTargetSpace::OffsetInBoneSpace;
 
+	// Removes any existing collision, and replaces it with a shape calculated from the joint
+	// positions (if possible). The shape will be a single box.
+	// @param MinAspectRatio the minimum box extent, as a proportion of the maximum box extent.
+	void AutoCalculateCollision(URigHierarchy* InHierarchy, float MinAspectRatio = 0.25f);
+
 	virtual void Save(FArchive& Ar) override;
 	virtual void Load(FArchive& Ar) override;
 
