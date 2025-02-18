@@ -170,11 +170,19 @@ void USoundNodeWavePlayer::ParseNodes( FAudioDevice* AudioDevice, const UPTRINT 
 			if (FSoundCueParameterTransmitter* SoundCueTransmitter = static_cast<FSoundCueParameterTransmitter*>(ActiveSound.GetTransmitter()))
 			{
 				Audio::FParameterTransmitterInitParams Params;
+				Params.DefaultParams = ActiveSound.GetTransmitter()->GetParameters();
 				Params.InstanceID = Audio::GetTransmitterID(ActiveSound.GetAudioComponentID(), NodeWaveInstanceHash, ActiveSound.GetPlayOrder()); 
 				Params.SampleRate = AudioDevice->GetSampleRate();
 				Params.AudioDeviceID = AudioDevice->DeviceID;
 
-				SoundCueTransmitter->CreateChildTransmitter(NodeWaveInstanceHash, *SoundWave, MoveTemp(Params));
+				SoundWave->InitParameters(Params.DefaultParams);
+				
+				const TSharedPtr<Audio::IParameterTransmitter> SoundWaveTransmitter = SoundWave->CreateParameterTransmitter(MoveTemp(Params));
+				
+				if (SoundWaveTransmitter.IsValid())
+				{
+					SoundCueTransmitter->Transmitters.Add(NodeWaveInstanceHash, SoundWaveTransmitter);
+				}
 			}
 			
 			*RequiresInitialization = 0;

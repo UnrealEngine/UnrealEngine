@@ -349,31 +349,19 @@ private:
 
 class FSoundCueParameterTransmitter : public Audio::FParameterTransmitterBase
 {
-	using Super = Audio::FParameterTransmitterBase;
 public:
-	ENGINE_API FSoundCueParameterTransmitter(Audio::FParameterTransmitterInitParams&& InParams);
+	FSoundCueParameterTransmitter(Audio::FParameterTransmitterInitParams&& InParams)
+		: Audio::FParameterTransmitterBase(MoveTemp(InParams.DefaultParams))
+	{
+	}
 
-	ENGINE_API virtual ~FSoundCueParameterTransmitter();
+	virtual ~FSoundCueParameterTransmitter() = default;
 
-	UE_DEPRECATED(5.6, "Use AddReferencedObjects(...) instead")
 	ENGINE_API TArray<const TObjectPtr<UObject>*> GetReferencedObjects() const override;
-
-	ENGINE_API virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
 
 	ENGINE_API virtual bool SetParameters(TArray<FAudioParameter>&& InParameters) override;
 
-	ENGINE_API void CreateChildTransmitter(UPTRINT InWaveInstanceHash, USoundBase& InSound, Audio::FParameterTransmitterInitParams InTransmitterInitParams);
-
-	ENGINE_API void RemoveChildTransmitter(UPTRINT InWaveInstanceHash);
-
-	/** The SoundCueParameter keeps a running track of parameter changes from SetParameters(...). 
-	 * When this method is called, the accumulated parameters are returned and the internal
-	 * tracking of accumulated parameters is reset. */
-	ENGINE_API TArray<FAudioParameter> ReleaseAccumulatedParameterUpdates();
-
-	UE_DEPRECATED(5.6, "Do not access ParamsToSet. This will be moved to be a private member.")
 	TArray<FAudioParameter> ParamsToSet;
 
-	UE_DEPRECATED(5.6, "Do not access Transmitters. This will be moved to be a private member.")
 	TMap<UPTRINT, TSharedPtr<Audio::IParameterTransmitter>> Transmitters;
 };

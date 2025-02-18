@@ -268,7 +268,10 @@ void FActiveSound::AddReferencedObjects(FReferenceCollector& Collector)
 
 	if (InstanceTransmitter.IsValid())
 	{
-		InstanceTransmitter->AddReferencedObjects(Collector);
+		for (auto* Object : InstanceTransmitter->GetReferencedObjects())
+		{
+			Collector.AddReferencedObject(const_cast<TObjectPtr<UObject>&>(*Object));
+		}
 	}
 
 	// Adding ref'd objects in AttenuationSettings

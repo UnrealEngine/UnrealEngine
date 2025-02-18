@@ -251,6 +251,13 @@ namespace Metasound
 	{
 	}
 
+
+	bool FMetaSoundParameterTransmitter::Reset()
+	{
+		OnDeleteActiveSound();
+		return true;
+	}
+
 	void FMetaSoundParameterTransmitter::AddAvailableParameter(FName InName)
 	{
 		AvailableParameterNames.Add(InName);
@@ -263,8 +270,6 @@ namespace Metasound
 
 	bool FMetaSoundParameterTransmitter::SetVirtualizedParameters(TArray<FAudioParameter>&& InParameters)
 	{
-		check(IsInAudioThread());
-
 		bool bSuccess = true;
 
 		// Remove triggers
@@ -291,11 +296,9 @@ namespace Metasound
 
 	bool FMetaSoundParameterTransmitter::SetParameters(TArray<FAudioParameter>&& InParameters)
 	{
-		check(IsInAudioThread());
-
 		// Don't set parameters directly if the active sound 
 		// is currently virtualized (to prevent accumulation of unneeded updates) 
-		if (IsVirtualized())
+		if (bIsVirtualized)
 		{
 			return SetVirtualizedParameters(MoveTemp(InParameters));
 		}

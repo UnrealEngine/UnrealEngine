@@ -12,26 +12,18 @@ namespace Audio
 		return { };
 	}
 
-	void ILegacyParameterTransmitter::AddReferencedObjects(FReferenceCollector& InCollector)
-	{
-	}
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS // deprecation is because AudioParameters will become private
-	FParameterTransmitterBase::FParameterTransmitterBase(TArray<FAudioParameter> InDefaultParams)
+	FParameterTransmitterBase::FParameterTransmitterBase(TArray<FAudioParameter>&& InDefaultParams)
 		: AudioParameters(MoveTemp(InDefaultParams))
 		, bIsVirtualized(false)
 	{
 	}
 
 	FParameterTransmitterBase::~FParameterTransmitterBase() = default;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool FParameterTransmitterBase::GetParameter(FName InName, FAudioParameter& OutValue) const
 	{
-		check(IsInAudioThread());
-PRAGMA_DISABLE_DEPRECATION_WARNINGS // deprecation is because AudioParameters will become private
+		FScopeLock Lock(&AudioParameterCritSec);
 		if (const FAudioParameter* Param = FAudioParameter::FindParam(AudioParameters, InName))
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			OutValue = *Param;
 			return true;
@@ -42,85 +34,39 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FParameterTransmitterBase::ResetParameters() 
 	{
-		check(IsInAudioThread());
+		FScopeLock Lock(&AudioParameterCritSec);
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS // deprecation is because AudioParameters will become private
 		AudioParameters.Reset();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	
+	bool FParameterTransmitterBase::Reset()
+	{
+		ResetParameters();
+		return true;
 	}
 
 	const TArray<FAudioParameter>& FParameterTransmitterBase::GetParameters() const
 	{
-		check(IsInAudioThread());
-PRAGMA_DISABLE_DEPRECATION_WARNINGS // deprecation is because AudioParameters will become private
 		return AudioParameters;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	void FParameterTransmitterBase::CopyParameters(TArray<FAudioParameter>& OutParameters) const
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS // deprecation is because AudioParameters will become private
-		OutParameters = AudioParameters;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	bool FParameterTransmitterBase::SetParameters(TArray<FAudioParameter>&& InParameters)
 	{
-		check(IsInAudioThread());
-PRAGMA_DISABLE_DEPRECATION_WARNINGS // deprecation is because AudioParameters will become private
-		FAudioParameter::Merge(MoveTemp(InParameters), AudioParameters);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		return true;
-	}
+		FScopeLock Lock(&AudioParameterCritSec);
 
-	void FParameterTransmitterBase::AddReferencedObjects(FReferenceCollector& InCollector)
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS // deprecation is because AudioParameters will become private
-		AddReferencedObjectsFromParameters(InCollector, AudioParameters);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		FAudioParameter::Merge(MoveTemp(InParameters), AudioParameters);
+		return true;
 	}
 
 	void FParameterTransmitterBase::OnVirtualizeActiveSound()
 	{ 
-		check(IsInAudioThread());
-PRAGMA_DISABLE_DEPRECATION_WARNINGS // deprecation is because bIsVirtualized will become private
 		bIsVirtualized = true;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		ResetParameters();
 	}
 
 	 void FParameterTransmitterBase::OnRealizeVirtualizedActiveSound(TArray<FAudioParameter>&& InParameters)
 	 { 
-		check(IsInAudioThread());
-PRAGMA_DISABLE_DEPRECATION_WARNINGS // deprecation is because bIsVirtualized will become private
-		bIsVirtualized = false;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		SetParameters(MoveTemp(InParameters));
+		 bIsVirtualized = false;
+		 SetParameters(MoveTemp(InParameters));
 	 }
-
-	 bool FParameterTransmitterBase::IsVirtualized() const
-	 {
-		check(IsInAudioThread());
-PRAGMA_DISABLE_DEPRECATION_WARNINGS // deprecation is because bIsVirtualized will become private
-		return bIsVirtualized;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	 }
-
-	void FParameterTransmitterBase::AddReferencedObjectsFromParameters(FReferenceCollector& InCollector, TArrayView<FAudioParameter> InParameters) const
-	{
-		for (FAudioParameter& Param : InParameters)
-		{
-			if (Param.ObjectParam)
-			{
-				InCollector.AddReferencedObject(Param.ObjectParam);
-			}
-
-			for (TObjectPtr<UObject>& Object : Param.ArrayObjectParam)
-			{
-				if (Object)
-				{
-					InCollector.AddReferencedObject(Object);
-				}
-			}
-		}
-	}
 } // namespace Audio
