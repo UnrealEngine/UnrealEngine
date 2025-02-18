@@ -57,6 +57,14 @@ cases.
 * [Agents](Config/Agents.md): Configuring worker machines to connect
   to the Horde server for CI and remote execution workspaces.
 
+### Experimental
+
+Experimental research and development functionality within Horde.
+While functional, this plugin is subject to change without notice.
+
+* [Experimental](Config/Experimental.md): Configuring the current
+  functionality of this plugin.
+
 ### Secrets
 
 Managed access to sensitive data integrated with Horde's

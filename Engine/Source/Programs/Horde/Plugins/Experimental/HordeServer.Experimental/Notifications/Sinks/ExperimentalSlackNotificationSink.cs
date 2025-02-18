@@ -155,7 +155,13 @@ namespace HordeServer.Notifications.Sinks
 		/// <param name="userCollection">Collection of users</param>
 		/// <param name="serverInfo">Information of the current server instance</param>
 		/// <param name="logger">Logger for output</param>
-		public ExperimentalSlackNotificationSink(IMongoService mongoService, IOptions<BuildServerConfig> buildServerConfig, IOptionsMonitor<BuildConfig> buildConfig, IOptionsMonitor<ExperimentalConfig> experimentalConfig, IUserCollection userCollection, IServerInfo serverInfo, ILogger<ExperimentalSlackNotificationSink> logger)
+		public ExperimentalSlackNotificationSink(IMongoService mongoService,
+			IOptions<BuildServerConfig> buildServerConfig,
+			IOptionsMonitor<BuildConfig> buildConfig,
+			IOptionsMonitor<ExperimentalConfig> experimentalConfig,
+			IUserCollection userCollection,
+			IServerInfo serverInfo,
+			ILogger<ExperimentalSlackNotificationSink> logger)
 		{
 			_buildConfig = buildConfig;
 			_experimentalConfig = experimentalConfig;
@@ -230,7 +236,7 @@ namespace HordeServer.Notifications.Sinks
 				// Update our steps to reflect the canceled job
 				_ = await UpdatePendingJobStepNotificationsAsync(job, jobNotificationState, cancellationToken);
 
-				await SendSlackSummaryMessageAsync(job, branch, hordeJobURL, jobNotificationState.TemplateId, jobNotificationState.Recipient, abortedByUserName, cancellationToken);
+				await SendSlackSummaryMessageAsync(job, branch, hordeJobURL, jobNotificationState.Recipient, abortedByUserName, cancellationToken);
 
 				// No further notifications will be sent out and can be cleaned up
 				_ = await DeleteJobStepNotificationStatesAsync(jobNotificationState.JobId, jobNotificationState.TemplateId, jobNotificationState.Recipient, cancellationToken);
@@ -336,13 +342,12 @@ namespace HordeServer.Notifications.Sinks
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		async Task ProcessJobStepCompleteNotificationAsync(IJob job, IJobStep step, List<LogData> jobStepEventData, CancellationToken cancellationToken = default)
 		{
-			SlackConfig currentConfig = _experimentalConfig.CurrentValue.Slack;
+			ExperimentalConfig currentExperimentalConfig = _experimentalConfig.CurrentValue;
 
-			List<JobNotificationConfig>? configs = currentConfig.GetNotificationConfigs(job.TemplateId, job.StreamId);
-			if (configs is null || !configs.Any())
+			HashSet<JobNotificationConfig>? jobNotificationConfigs;
+			if (!currentExperimentalConfig.TryGetJobNofications(job.StreamId, job.TemplateId, out jobNotificationConfigs))
 			{
-				// Log that there is nothing to do here
-				_logger.LogInformation("No notification config found for '{JobName}' in stream '{StreamId}'", job.Name, job.StreamId);
+				_logger.LogInformation("No config found for '{JobName}' in stream '{StreamId}' and for template '{TemplateId}'", job.Name, job.StreamId, job.TemplateId);
 				return;
 			}
 
@@ -361,16 +366,16 @@ namespace HordeServer.Notifications.Sinks
 				bool wasSetupSuccess = (step.Outcome == JobStepOutcome.Success || step.Outcome == JobStepOutcome.Warnings);
 				if (!wasSetupSuccess)
 				{
-					await SendSetupFailedSlackMessageAsync(job, step, branch, jobStepEventData, configs, cancellationToken);
+					await SendSetupFailedSlackMessageAsync(job, step, branch, jobStepEventData, jobNotificationConfigs, cancellationToken);
 					return;
 				}
 
-				foreach (JobNotificationConfig config in configs)
+				foreach (JobNotificationConfig config in jobNotificationConfigs)
 				{
 					await ProcessJobAsync(job, config, cancellationToken);
 					foreach (string recipient in config.Channels)
 					{
-						await SendSlackSummaryMessageAsync(job, branch, hordeJobURL, config.Template, recipient, null, cancellationToken);
+						await SendSlackSummaryMessageAsync(job, branch, hordeJobURL, recipient, null, cancellationToken);
 					}
 				}
 				return;
@@ -380,7 +385,7 @@ namespace HordeServer.Notifications.Sinks
 			bool needsSummaryUpdate = await UpdateAndSendSlackNotificationsForStepAsync(job.Id, step, jobStepEventData, null, cancellationToken);
 
 			// Fetch all dependent steps if there was an error and send notifications with this step as the cause for the dependent steps being skipped
-			if (step.Outcome != JobStepOutcome.Success)
+			if (step.Outcome != JobStepOutcome.Success && step.Outcome != JobStepOutcome.Warnings)
 			{
 				HashSet<JobStepId>? dependentSteps = await FindDependentJobStepIdsAsync(job, step.Id, cancellationToken);
 				if (dependentSteps is not null)
@@ -421,7 +426,7 @@ namespace HordeServer.Notifications.Sinks
 
 			foreach (JobNotificationStateDocument jobNotificationState in jobNotificationStates)
 			{
-				await SendSlackSummaryMessageAsync(job, branch, hordeJobURL, jobNotificationState.TemplateId, jobNotificationState.Recipient, null, cancellationToken);
+				await SendSlackSummaryMessageAsync(job, branch, hordeJobURL, jobNotificationState.Recipient, null, cancellationToken);
 
 				// Check to see if all notifications for this job were sent to then delete all documents related to this job as no other notifications will be sent
 				await TryNotificationCleanupAsync(jobNotificationState, cancellationToken);
@@ -847,16 +852,15 @@ namespace HordeServer.Notifications.Sinks
 		/// <param name="job">Information about the job</param>
 		/// <param name="branch">Name of the branch from the stream</param>
 		/// <param name="hordeJobURL">URL of the job in Horde</param>
-		/// <param name="templateId">Identifier of the stream's template</param>
 		/// <param name="recipient">Identifier of the channel or user in Slack or user's email address</param>
 		/// <param name="abortedByUserName">Optional username provided when cancelling a job</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>Generated <see cref="SlackMessage"/> if successful, otherwise returns null</returns>
-		async Task<SlackMessage?> GenerateSlackSummaryMessageAsync(IJob job, string branch, string hordeJobURL, TemplateId templateId, string recipient, string? abortedByUserName = null, CancellationToken cancellationToken = default)
+		async Task<SlackMessage?> GenerateSlackSummaryMessageAsync(IJob job, string branch, string hordeJobURL, string recipient, string? abortedByUserName = null, CancellationToken cancellationToken = default)
 		{
 			// Fetch all of our job steps needed to send out the summary
 			FilterDefinition<JobStepNotificationStateDocument> filter = Builders<JobStepNotificationStateDocument>.Filter.Eq(x => x.JobId, job.Id) &
-																		Builders<JobStepNotificationStateDocument>.Filter.Eq(x => x.TemplateId, templateId) &
+																		Builders<JobStepNotificationStateDocument>.Filter.Eq(x => x.TemplateId, job.TemplateId) &
 																		Builders<JobStepNotificationStateDocument>.Filter.Eq(x => x.Recipient, recipient);
 			List<JobStepNotificationStateDocument>? jobStepNotificationStateDocuments = await GetJobStepNotificationStatesAsync(filter, cancellationToken);
 			if (jobStepNotificationStateDocuments is null)
@@ -874,10 +878,10 @@ namespace HordeServer.Notifications.Sinks
 		/// <param name="step">Information about the step</param>
 		/// <param name="branch">Name of the branch from the stream</param>
 		/// <param name="jobStepEventData">List of the step's logged events</param>
-		/// <param name="jobNotificationConfigs">Information about the configuration tied to his job</param>
+		/// <param name="jobNotificationConfigs">Collection of configurations tied to this job</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
-		async Task SendSetupFailedSlackMessageAsync(IJob job, IJobStep step, string branch, List<LogData> jobStepEventData, List<JobNotificationConfig> jobNotificationConfigs, CancellationToken cancellationToken = default)
+		async Task SendSetupFailedSlackMessageAsync(IJob job, IJobStep step, string branch, List<LogData> jobStepEventData, HashSet<JobNotificationConfig> jobNotificationConfigs, CancellationToken cancellationToken = default)
 		{
 			SlackMessage message = new SlackMessage();
 
@@ -925,21 +929,20 @@ namespace HordeServer.Notifications.Sinks
 		/// <param name="job">Information about the job</param>
 		/// <param name="branch">Name of the branch from the stream</param>
 		/// <param name="hordeJobURL">Optional URL of the job in Horde</param>
-		/// <param name="templateId">Identifier of the stream's template</param>
 		/// <param name="recipient">Identifier of the channel or user in Slack or user's email address</param>
 		/// <param name="abortedByUserName">Optional username provided when cancelling a job</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>True if a notification needed to be sent, otherwise returns false</returns>
-		async Task SendSlackSummaryMessageAsync(IJob job, string branch, string hordeJobURL, TemplateId templateId, string recipient, string? abortedByUserName = null, CancellationToken cancellationToken = default)
+		async Task SendSlackSummaryMessageAsync(IJob job, string branch, string hordeJobURL, string recipient, string? abortedByUserName = null, CancellationToken cancellationToken = default)
 		{
-			SlackMessage? message = await GenerateSlackSummaryMessageAsync(job, branch, hordeJobURL, templateId, recipient, abortedByUserName, cancellationToken);
+			SlackMessage? message = await GenerateSlackSummaryMessageAsync(job, branch, hordeJobURL, recipient, abortedByUserName, cancellationToken);
 			if (message is null)
 			{
-				_logger.LogWarning("Unable to generate Job summary notification for job '{JobId}' for the template '{TemplateId}'", job.Id, templateId);
+				_logger.LogWarning("Unable to generate Job summary notification for job '{JobId}' for the template '{TemplateId}'", job.Id, job.TemplateId);
 				return;
 			}
 
-			JobNotificationStateDocument? jobNotificationState = await GetJobNotificationStateAsync(job.Id, templateId, recipient, cancellationToken);
+			JobNotificationStateDocument? jobNotificationState = await GetJobNotificationStateAsync(job.Id, job.TemplateId, recipient, cancellationToken);
 			if (jobNotificationState is not null)
 			{
 				_ = _slackClient.UpdateMessageAsync(jobNotificationState.MessageId, message, cancellationToken);
@@ -955,7 +958,7 @@ namespace HordeServer.Notifications.Sinks
 				}
 
 				SlackMessageId messageId = await _slackClient.PostMessageAsync(channel, message, cancellationToken);
-				_ = await AddOrUpdateJobNotificationStateAsync(job.Id, templateId, recipient, messageId, cancellationToken);
+				_ = await AddOrUpdateJobNotificationStateAsync(job.Id, job.TemplateId, recipient, messageId, cancellationToken);
 			}
 		}
 
