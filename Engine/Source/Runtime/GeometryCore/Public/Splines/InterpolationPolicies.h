@@ -48,7 +48,7 @@ public:
 		{
 			return Interpolate(Window, Parameter);
 		}
-		return Math::TGenericDerivativeHelper<T>::Compute<Order>(Window, Parameter);
+		return Math::TGenericDerivativeHelper<T, Order>::Compute(Window, Parameter);
 	}
 };
 
@@ -97,7 +97,7 @@ public:
 		{
 			return Interpolate(Window, Parameter);
 		}
-		return Math::TGenericDerivativeHelper<FLinearColor>::Compute<Order>(Window, Parameter);
+		return Math::TGenericDerivativeHelper<FLinearColor, Order>::Compute(Window, Parameter);
 	}
 };
 

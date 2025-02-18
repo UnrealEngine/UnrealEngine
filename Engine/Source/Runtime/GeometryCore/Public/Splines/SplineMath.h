@@ -130,10 +130,9 @@ const TArray<TArray<double>>& GetBinomialTable()
 /** Template-based derivative calculators for spline types */
 
 // Helper struct for shared derivative implementation
-template<typename T>
+template<typename T, int32 Order>
 struct TGenericDerivativeHelper
 {
-	template<int32 Order>
 	static T Compute(TArrayView<const T* const> Window, float Parameter)
 	{
 		// Basic validation
