@@ -70,10 +70,11 @@ FVehicleBlackboard* ISimulationModuleBase::GetSimBlackboard()
 
 FPBDRigidClusteredParticleHandle* ISimulationModuleBase::GetClusterParticle(FClusterUnionPhysicsProxy* Proxy)
 { 
-	if (ParticleIdx.IsValid() && CachedParticle && (CachedParticle->UniqueIdx() == ParticleIdx))
-	{
-		return CachedParticle;
-	}
+	// TODO: This caching method fails if the component that owns the particle is destroyed
+	//if (ParticleIdx.IsValid() && CachedParticle && (CachedParticle->UniqueIdx() == ParticleIdx))
+	//{
+	//	return CachedParticle;
+	//}
 
 	CachedParticle = nullptr;
 
