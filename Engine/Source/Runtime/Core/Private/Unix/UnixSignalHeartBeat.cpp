@@ -7,6 +7,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Logging/LogMacros.h"
 #include "HAL/PlatformTime.h"
+#include "AutoRTFM/AutoRTFM.h"
 
 #include <signal.h>
 #include <unistd.h>
@@ -244,14 +245,22 @@ void FUnixSignalGameHitchHeartBeat::SuspendHeartBeat()
 
 	if (bTimerCreated)
 	{
-		struct itimerspec DisarmTime;
-		FMemory::Memzero(DisarmTime);
-
-		if (timer_settime(TimerId, 0, &DisarmTime, nullptr) == -1)
+		UE_AUTORTFM_OPEN
 		{
-			int Errno = errno;
-			UE_LOG(LogUnixHeartBeat, Warning, TEXT("Failed to timer_settime() errno=%d (%s)"), Errno, UTF8_TO_TCHAR(strerror(Errno)));
-		}
+			struct itimerspec DisarmTime;
+			FMemory::Memzero(DisarmTime);
+
+			if (timer_settime(TimerId, 0, &DisarmTime, nullptr) == -1)
+			{
+				int Errno = errno;
+				UE_LOG(LogUnixHeartBeat, Warning, TEXT("Failed to timer_settime() errno=%d (%s)"), Errno, UTF8_TO_TCHAR(strerror(Errno)));
+			}
+		};
+
+		UE_AUTORTFM_ONABORT(this)
+		{
+			ResumeHeartBeat();
+		};
 	}
 #endif
 }
@@ -264,13 +273,16 @@ void FUnixSignalGameHitchHeartBeat::ResumeHeartBeat()
 		return;
 	}
 
-	if( SuspendCount > 0)
+	UE_AUTORTFM_ONCOMMIT(this)
 	{
-		SuspendCount--;
-		UE_LOG(LogUnixHeartBeat, Verbose, TEXT("SuspendCount:%d"), SuspendCount);
+		if (SuspendCount > 0)
+		{
+			SuspendCount--;
+			UE_LOG(LogUnixHeartBeat, Verbose, TEXT("SuspendCount:%d"), SuspendCount);
 
-		FrameStart(true);
-	}
+			FrameStart(true);
+		}
+	};
 #endif
 }
 

@@ -9,6 +9,7 @@
 #include "Delegates/IDelegateInstance.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/MallocLeakDetection.h"
+#include "HAL/ThreadHeartBeat.h"
 #include "HAL/ThreadSingleton.h"
 #include "Internationalization/TextCache.h"
 #include "Internationalization/TextFormatter.h"
@@ -2949,4 +2950,18 @@ TEST_CASE("UECore.ModuleManager")
 			REQUIRE(FModuleManager::Get().UnloadModule(Name));
 		});
 	}
+}
+
+TEST_CASE("UECore.HeartBeat")
+{
+	AutoRTFM::Testing::Abort([&]
+	{
+		FDisableHitchDetectorScope _;
+		AutoRTFM::AbortTransaction();
+	});
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		FDisableHitchDetectorScope _;
+	});
 }
