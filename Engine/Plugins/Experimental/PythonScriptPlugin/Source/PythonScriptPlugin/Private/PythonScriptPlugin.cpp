@@ -1023,7 +1023,14 @@ bool FPythonScriptPlugin::Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutpu
 #if WITH_PYTHON
 	if (FParse::Command(&Cmd, TEXT("PY")))
 	{
-		ExecPythonCommand(Cmd);
+		if (IsPythonInitialized())
+		{
+			ExecPythonCommand(Cmd);
+		}
+		else
+		{
+			DeferredCommands.Add(Cmd);
+		}
 		return true;
 	}
 #endif	// WITH_PYTHON
@@ -1597,6 +1604,13 @@ void FPythonScriptPlugin::RunStartupScripts()
 
 		RunTimedStartupScript(StartupScript, StartupScriptInfoText, /*bRunAsFile*/false);
 	}
+
+	// Run any deferred commands now
+	for (const FString& DeferredCommand : DeferredCommands)
+	{
+		ExecPythonCommand(*DeferredCommand);
+	}
+	DeferredCommands.Reset();
 
 	// Notify any external listeners
 	OnPythonInitializedDelegate.Broadcast();
