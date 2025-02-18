@@ -1,4 +1,4 @@
-To build a Linux library, use a more modern version than you will get by default on CentOS 7.
+To build a Linux library, use a more modern version than you will get by default on Rocky Linux 8.
 You should obtain and build a toolchain before. 
 
 Script what can do it you can find in Engine/Build/BatchFiles/Linux/SetupToolchain.sh. 
@@ -18,5 +18,5 @@ Need install Linux toolchain by run script "Engine/Build/BatchFiles/Linux/SetupT
 
 It will install toolchain /Engine/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/
 
-Script build-libvpx-for-linux-in-docker.sh and file centos7_build_libvpx.dockerfile can be used to build the library using Epic toolchain.
+Script build-libvpx-for-linux-in-docker.sh and file rockylinux8_build_libvpx.dockerfile can be used to build the library using Epic toolchain.
 Use comamnd line option -t fot it. Another options can see by run the script with -h option.

@@ -17,7 +17,7 @@ OPTIONS:
 EOF
 }
 
-VER=${VER:-1.13.1}
+VER=${VER:-1.14.1}
 EXTERNAL_TOOLCHAIN=0
 
 while getopts :v:dth OPTION; do
@@ -47,17 +47,17 @@ if [ "$EXTERNAL_TOOLCHAIN" = 1 ]; then
 fi
 
 # Stop and remove any old instances of the builder
-docker stop centos7_build_libvpx > /dev/null 2>&1
-docker rm centos7_build_libvpx > /dev/null 2>&1
+docker stop rockylinux8_build_libvpx > /dev/null 2>&1
+docker rm rockylinux8_build_libvpx > /dev/null 2>&1
 
 # Build our image
 echo "Building Linux libvpx builder image..."
-docker build -q -f centos7_build_libvpx.dockerfile -t centos7_build_libvpx . || exit 1
+docker build -f rockylinux8_build_libvpx.dockerfile -t rockylinux8_build_libvpx . || exit 1
 
 # Run our container with the provided options
 echo "Running Linux builder image..."
 
-MSYS_NO_PATHCONV=1 builder_args="/mnt/libvpx/Linux/build-libvpx-linux.sh -v $VER"
+MSYS_NO_PATHCONV=1 builder_args="/bin/bash /mnt/libvpx/Linux/build-libvpx-linux.sh -v $VER"
 MSYS_NO_PATHCONV=1 [ "$DEBUG" = 1 ] && builder_args="$builder_args -d"
 
 MSYS_NO_PATHCONV=1 libvpx_mnt="/mnt/libvpx"
@@ -83,13 +83,13 @@ interactive_arg="--interactive"
 
 MSYS_NO_PATHCONV=1 docker run \
 	$interactive_arg \
-	--name centos7_build_libvpx \
+	--name rockylinux8_build_libvpx \
 	-u $USER_ID:$GROUP_ID \
 	-v "$libvpx_root:$libvpx_mnt:rw" \
    --mount type=bind,source="$UE_ROOT_DIR",target="/mnt/ue,readonly" \
    --env UE_ROOT_DIR="/mnt/ue" \
 	--env UE_SYSROOT="$sys_root" \
-	centos7_build_libvpx:latest "$builder_args" || exit 1
+	rockylinux8_build_libvpx:latest "$builder_args" || exit 1
 
 #Success
 exit 0

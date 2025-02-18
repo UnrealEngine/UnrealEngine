@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 # Needs to be run on a Linux installation
 
 usage ()
@@ -31,7 +31,7 @@ done
 # configuration
 
 # library versions - expected to match tarball and directory names
-VER=${VER:-1.13.1}
+VER=${VER:-1.14.1}
 LIBVPX_DIR=libvpx-$VER
 CUR_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 # don't forget to match archive options with tarball type (bz/gz)
@@ -57,7 +57,7 @@ tar xzf $TARBALL -C $SCRATCH_DIR
 # build
 
 BUILD_CFLAGS="-fvisibility=hidden"
-CONFIG_OPTIONS="--enable-postproc --enable-multi-res-encoding --enable-temporal-denoising --enable-vp9-temporal-denoising --enable-vp9-postproc --size-limit=16384x16384 --enable-realtime-only --disable-examples --disable-tools --disable-docs --disable-unit-tests --disable-libyuv --enable-vp9-highbitdepth --disable-avx512 --disable-shared --enable-static --as=yasm"
+CONFIG_OPTIONS="--enable-postproc --enable-multi-res-encoding --enable-temporal-denoising --enable-vp9-temporal-denoising --enable-vp9-postproc --size-limit=16384x16384 --enable-realtime-only --disable-examples --disable-tools --disable-docs --disable-unit-tests --disable-libyuv --enable-vp9-highbitdepth --disable-avx512 --disable-neon-dotprod --disable-shared --enable-static --as=yasm"
 SLICE="x86_64-linux-gcc"
 # SLICE="generic-gnu"
 
