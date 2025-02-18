@@ -287,10 +287,7 @@ bool UWorldPartitionRenameDuplicateBuilder::RunInternal(UWorld* World, const FCe
 					TArray<UObject*> DependantObjects;
 					ForEachObjectWithPackage(PreviousActorPackage, [&DependantObjects](UObject* Object)
 					{
-						if (!Cast<UMetaData>(Object))
-						{
-							DependantObjects.Add(Object);
-						}
+						DependantObjects.Add(Object);
 						return true;
 					}, false);
 
@@ -338,10 +335,7 @@ bool UWorldPartitionRenameDuplicateBuilder::RunInternal(UWorld* World, const FCe
 					TArray<UObject*> DependantObjects;
 					ForEachObjectWithPackage(NewActorPackage, [&DependantObjects](UObject* Object)
 					{
-						if (!Cast<UMetaData>(Object))
-						{
-							DependantObjects.Add(Object);
-						}
+						DependantObjects.Add(Object);
 						return true;
 					}, false);
 

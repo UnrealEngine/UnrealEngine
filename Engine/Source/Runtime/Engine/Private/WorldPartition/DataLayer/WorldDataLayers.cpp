@@ -615,20 +615,6 @@ void AWorldDataLayers::OnLoadedActorRemovedFromLevel()
 		// Validation will sometimes load the world without invoking the full initialization of its systems so
 		// perform a minimal initialization on ExternalPackage DataLayerInstances so that we can iterate over them
 		InitializeExternalPackageDataLayerInstances();
-
-		// Iterate on Data Layer Instances excluding Transient Data Layer Instances
-		for (UDataLayerInstance* DataLayerInstance : GetDataLayerInstances())
-		{
-			check(DataLayerInstance->IsPackageExternal())
-			ForEachObjectWithPackage(DataLayerInstance->GetPackage(), [](UObject* Object)
-			{
-				if (Object->HasAnyFlags(RF_Public | RF_Standalone))
-				{
-					CastChecked<UMetaData>(Object)->ClearFlags(RF_Public | RF_Standalone);
-				}
-				return true;
-			}, false);
-		}
 	}
 }
 

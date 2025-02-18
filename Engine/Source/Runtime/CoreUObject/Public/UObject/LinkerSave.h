@@ -74,8 +74,8 @@ public:
 	/* Map from FSoftObjectPath to the index of the path in the soft object path array written into the package header. */
 	TMap<FSoftObjectPath, int32> SoftObjectPathIndices;
 
-	/** Flag that indicate if we are currently serializing the package header. Used to disable mapping while serializing the header itself. */
-	bool bIsWritingHeader = false;
+	/** Flag that indicate if we are currently serializing the package header soft object paths. Used to disable mapping while serializing the header itself. */
+	bool bIsWritingHeaderSoftObjectPaths = false;
 
 	/** Save context associated with this linker */
 	TRefCountPtr<FUObjectSerializeContext> SaveContext;

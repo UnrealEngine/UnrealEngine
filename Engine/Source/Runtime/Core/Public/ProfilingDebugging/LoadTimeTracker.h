@@ -119,6 +119,7 @@ public:
 	double LinkerLoad_SerializeExportMap;
 	double LinkerLoad_FixupImportMap;
 	double LinkerLoad_FixupExportMap;
+	double LinkerLoad_SerializeMetaData;
 	double LinkerLoad_SerializeDependsMap;
 	double LinkerLoad_SerializePreloadDependencies;
 	double LinkerLoad_CreateExportHash;

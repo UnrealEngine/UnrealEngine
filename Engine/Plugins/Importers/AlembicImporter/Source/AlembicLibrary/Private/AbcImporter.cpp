@@ -904,7 +904,7 @@ void FAbcImporter::SetMetaData(const TArray<UObject*>& Objects)
 		{
 			for (const FAbcFile::FMetaData& MetaData : ArchiveMetaData)
 			{
-				Object->GetOutermost()->GetMetaData()->SetValue(Object, *MetaData.Key, *MetaData.Value);
+				Object->GetPackage()->GetMetaData().SetValue(Object, *MetaData.Key, *MetaData.Value);
 			}
 		}
 	}

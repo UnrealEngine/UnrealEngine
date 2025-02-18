@@ -263,7 +263,7 @@ int32 UImportLocalizedDialogueCommandlet::Main(const FString& Params)
 
 		// Check the package meta-data to make sure that we only delete packages that we own
 		UObject* LocalizedAsset = LocalizedAssetData.GetAsset();
-		const FString AssetGeneratedByCommandletMetaDataValue = LocalizedAsset->GetOutermost()->GetMetaData()->GetValue(LocalizedAsset, *GeneratedByCommandletMetaDataKey);
+		const FString AssetGeneratedByCommandletMetaDataValue = LocalizedAsset->GetPackage()->GetMetaData().GetValue(LocalizedAsset, *GeneratedByCommandletMetaDataKey);
 		if (AssetGeneratedByCommandletMetaDataValue != GeneratedByCommandletMetaDataValue)
 		{
 			continue;
@@ -439,7 +439,7 @@ bool UImportLocalizedDialogueCommandlet::ImportDialogueForCulture(FLocTextHelper
 	LocalizedDialogueWave->MarkPackageDirty();
 
 	// Add meta-data stating that this asset is owned by this commandlet
-	LocalizedDialogueWave->GetOutermost()->GetMetaData()->SetValue(LocalizedDialogueWave, *GeneratedByCommandletMetaDataKey, *GeneratedByCommandletMetaDataValue);
+	LocalizedDialogueWave->GetPackage()->GetMetaData().SetValue(LocalizedDialogueWave, *GeneratedByCommandletMetaDataKey, *GeneratedByCommandletMetaDataValue);
 
 	return FLocalizedAssetSCCUtil::SaveAssetWithSCC(SourceControlInfo, LocalizedDialogueWave, LocalizedDialogueWaveFileName);
 }
@@ -521,7 +521,7 @@ USoundWave* UImportLocalizedDialogueCommandlet::ImportSoundWave(const FString& I
 	}
 
 	// Add meta-data stating that this asset is owned by this commandlet
-	SoundWavePackage->GetMetaData()->SetValue(SoundWave, *GeneratedByCommandletMetaDataKey, *GeneratedByCommandletMetaDataValue);
+	SoundWavePackage->GetMetaData().SetValue(SoundWave, *GeneratedByCommandletMetaDataKey, *GeneratedByCommandletMetaDataValue);
 
 	// Write out the updated sound wave asset
 	if (!FLocalizedAssetSCCUtil::SavePackageWithSCC(SourceControlInfo, SoundWavePackage))

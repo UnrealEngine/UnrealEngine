@@ -3,10 +3,14 @@
 #include "UObject/MetaData.h"
 #include "Misc/ConfigCacheIni.h"
 #include "HAL/IConsoleManager.h"
+#include "Algo/Transform.h"
+#include "UObject/Linker.h"
 #include "UObject/Package.h"
 #include "UObject/EditorObjectVersion.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaData)
 
 DEFINE_LOG_CATEGORY_STATIC(LogMetaData, Log, All);
 
@@ -20,11 +24,12 @@ FAutoConsoleCommand FMetaDataUtilities::DumpAllConsoleCommand = FAutoConsoleComm
 	TEXT( "Dump all MetaData" ),
 	FConsoleCommandDelegate::CreateStatic( &FMetaDataUtilities::DumpAllMetaData ) );
 
-void FMetaDataUtilities::DumpMetaData(UMetaData* Object)
+void FMetaDataUtilities::DumpMetaData(UPackage* Package)
 {
-	UE_LOG(LogMetaData, Log, TEXT("METADATA %s"), *Object->GetPathName());
+	UE_LOG(LogMetaData, Log, TEXT("METADATA %s"), *Package->GetName());
+	FMetaData& PackageMetaData = Package->GetMetaData();
 
-	for (TMap< FWeakObjectPtr, TMap<FName, FString> >::TIterator It(Object->ObjectMetaDataMap); It; ++It)
+	for (TMap< FSoftObjectPath, TMap<FName, FString> >::TIterator It(PackageMetaData.ObjectMetaDataMap); It; ++It)
 	{
 		TMap<FName, FString>& MetaDataValues = It.Value();
 		for (TMap<FName, FString>::TIterator MetaDataIt(MetaDataValues); MetaDataIt; ++MetaDataIt)
@@ -32,12 +37,12 @@ void FMetaDataUtilities::DumpMetaData(UMetaData* Object)
 			FName Key = MetaDataIt.Key();
 			if (Key != FName(TEXT("ToolTip")))
 			{
-				UE_LOG(LogMetaData, Log, TEXT("%s: %s=%s"), *It.Key().Get()->GetPathName(), *MetaDataIt.Key().ToString(), *MetaDataIt.Value());
+				UE_LOG(LogMetaData, Log, TEXT("%s: %s=%s"), *It.Key().ToString(), *MetaDataIt.Key().ToString(), *MetaDataIt.Value());
 			}
 		}
 	}
 
-	for (TMap<FName, FString>::TIterator MetaDataIt(Object->RootMetaDataMap); MetaDataIt; ++MetaDataIt)
+	for (TMap<FName, FString>::TIterator MetaDataIt(PackageMetaData.RootMetaDataMap); MetaDataIt; ++MetaDataIt)
 	{
 		FName Key = MetaDataIt.Key();
 		if (Key != FName(TEXT("ToolTip")))
@@ -49,10 +54,9 @@ void FMetaDataUtilities::DumpMetaData(UMetaData* Object)
 
 void FMetaDataUtilities::DumpAllMetaData()
 {
-	for (TObjectIterator<UMetaData> It; It; ++It)
+	for (TObjectIterator<UPackage> It; It; ++It)
 	{
-		UMetaData* MetaData = *It;
-		FMetaDataUtilities::DumpMetaData(MetaData);
+		FMetaDataUtilities::DumpMetaData(*It);
 	}
 }
 
@@ -75,12 +79,12 @@ FMetaDataUtilities::FMoveMetadataHelperContext::~FMoveMetadataHelperContext()
 	// We only want to actually move things if we're in the editor
 	if (GIsEditor && (OldObject->GetOutermost() != OldPackage))
 	{
-		UMetaData *NewMetaData = OldObject->GetOutermost()->GetMetaData();
-		UMetaData *OldMetaData = OldPackage->GetMetaData();
-		TMap< FName, FString> *OldObjectMetaData = OldMetaData->ObjectMetaDataMap.Find(OldObject);
+		FMetaData& NewMetaData = OldObject->GetPackage()->GetMetaData();
+		FMetaData& OldMetaData = OldPackage->GetMetaData();
+		TMap< FName, FString>* OldObjectMetaData = OldMetaData.ObjectMetaDataMap.Find(OldObject);
 		if (OldObjectMetaData != NULL)
 		{
-			NewMetaData->SetObjectValues(OldObject, *OldObjectMetaData);
+			NewMetaData.SetObjectValues(OldObject, *OldObjectMetaData);
 		}
 
 		if (bShouldSearchChildren)
@@ -91,10 +95,10 @@ FMetaDataUtilities::FMoveMetadataHelperContext::~FMoveMetadataHelperContext()
 			for ( auto ChildIt = Children.CreateConstIterator(); ChildIt; ++ChildIt )
 			{
 				UObject* Child = *ChildIt;
-				TMap<FName, FString>* OldObjectMetaDataPtr = OldMetaData->ObjectMetaDataMap.Find(Child);
+				TMap<FName, FString>* OldObjectMetaDataPtr = OldMetaData.ObjectMetaDataMap.Find(Child);
 				if ( OldObjectMetaDataPtr )
 				{
-					NewMetaData->SetObjectValues(Child, *OldObjectMetaDataPtr);
+					NewMetaData.SetObjectValues(Child, *OldObjectMetaDataPtr);
 				}
 			}
 		}
@@ -104,26 +108,21 @@ FMetaDataUtilities::FMoveMetadataHelperContext::~FMoveMetadataHelperContext()
 #endif //WITH_EDITOR
 
 //////////////////////////////////////////////////////////////////////////
-// UMetaData implementation.
+// UDEPRECATED_MetaData implementation.
 
-TMap<FName, FName> UMetaData::KeyRedirectMap;
+TMap<FName, FName> UDEPRECATED_MetaData::KeyRedirectMap;
 
-IMPLEMENT_CORE_INTRINSIC_CLASS(UMetaData, UObject,
-	{
-	}
-);
+UDEPRECATED_MetaData::UDEPRECATED_MetaData(class FObjectInitializer const& ObjectInitializer)
+	: Super(ObjectInitializer)
+{}
 
-IMPLEMENT_FARCHIVE_SERIALIZER(UMetaData);
-
-void UMetaData::Serialize(FStructuredArchive::FRecord Record)
+void UDEPRECATED_MetaData::Serialize(FArchive& Ar)
 {
-	FArchive& UnderlyingArchive = Record.GetUnderlyingArchive();
+	Super::Serialize(Ar);
 
-	Super::Serialize(Record);
+	Ar.UsingCustomVersion(FEditorObjectVersion::GUID);
 
-	UnderlyingArchive.UsingCustomVersion(FEditorObjectVersion::GUID);
-
-	if( UnderlyingArchive.IsSaving() )
+	if( Ar.IsSaving() )
 	{
 		// Remove entries belonging to destructed objects
 		for (TMap< FWeakObjectPtr, TMap<FName, FString> >::TIterator It(ObjectMetaDataMap); It; ++It)
@@ -135,18 +134,18 @@ void UMetaData::Serialize(FStructuredArchive::FRecord Record)
 		}
 	}
 	
-	if (!UnderlyingArchive.IsLoading())
+	if (!Ar.IsLoading())
 	{
-		Record << SA_VALUE(TEXT("ObjectMetaDataMap"), ObjectMetaDataMap);
-		Record << SA_VALUE(TEXT("RootMetaDataMap"), RootMetaDataMap);
+		Ar << ObjectMetaDataMap;
+		Ar << RootMetaDataMap;
 	}
 	else
 	{
 		{
 			TMap< FWeakObjectPtr, TMap<FName, FString> > TempMap;
-			Record << SA_VALUE(TEXT("ObjectMetaDataMap"), TempMap);
+			Ar << TempMap;
 
-			const bool bLoadFromLinker = (NULL != UnderlyingArchive.GetLinker());
+			const bool bLoadFromLinker = (NULL != Ar.GetLinker());
 			if (bLoadFromLinker && HasAnyFlags(RF_LoadCompleted))
 			{
 				UE_LOG(LogMetaData, Verbose, TEXT("Metadata was already loaded by linker. %s"), *GetFullName());
@@ -161,12 +160,12 @@ void UMetaData::Serialize(FStructuredArchive::FRecord Record)
 			}
 		}
 
-		if (UnderlyingArchive.CustomVer(FEditorObjectVersion::GUID) >= FEditorObjectVersion::RootMetaDataSupport)
+		if (Ar.CustomVer(FEditorObjectVersion::GUID) >= FEditorObjectVersion::RootMetaDataSupport)
 		{
 			TMap<FName, FString> TempMap;
-			Record << SA_VALUE(TEXT("RootMetaDataMap"), TempMap);
+			Ar << TempMap;
 
-			const bool bLoadFromLinker = (NULL != UnderlyingArchive.GetLinker());
+			const bool bLoadFromLinker = (NULL != Ar.GetLinker());
 			if (bLoadFromLinker && HasAnyFlags(RF_LoadCompleted))
 			{
 				UE_LOG(LogMetaData, Verbose, TEXT("Root metadata was already loaded by linker. %s"), *GetFullName());
@@ -217,12 +216,67 @@ void UMetaData::Serialize(FStructuredArchive::FRecord Record)
 				UE_LOG(LogMetaData, Verbose, TEXT("Remapping old metadata key '%s' to new key '%s' on root."), *OldKey.ToString(), *NewKey.ToString());
 			}
 		}
-	}
 
-#if 0 && WITH_EDITOR
-	FMetaDataUtilities::DumpMetaData(this);
+#if WITH_METADATA
+		if (Ar.IsPersistent())
+		{
+			FMetaData& MetaData = GetPackage()->GetMetaData();
+
+			auto IsValidEntry = [](const TPair<FWeakObjectPtr, TMap<FName, FString>>& Entry) { return Entry.Key.IsValid(); };
+			auto ConvertEntry = [](const TPair<FWeakObjectPtr, TMap<FName, FString>>& Entry) { return TPair<FSoftObjectPath, TMap<FName, FString>>(Entry.Key.Get(), Entry.Value); };
+			Algo::TransformIf(ObjectMetaDataMap, MetaData.ObjectMetaDataMap, IsValidEntry, ConvertEntry);
+
+			MetaData.RootMetaDataMap.Append(RootMetaDataMap);
+
+			ClearFlags(RF_Standalone);
+		}
 #endif
+	}
 }
+
+void UDEPRECATED_MetaData::InitializeRedirectMap()
+{
+	static bool bKeyRedirectMapInitialized = false;
+
+	if (!bKeyRedirectMapInitialized)
+	{
+		if (GConfig)
+		{
+			const FName MetadataRedirectsName(TEXT("MetadataRedirects"));
+
+			const FConfigSection* PackageRedirects = GConfig->GetSection(TEXT("CoreUObject.Metadata"), false, GEngineIni);
+			if (PackageRedirects)
+			{
+				for (FConfigSection::TConstIterator It(*PackageRedirects); It; ++It)
+				{
+					if (It.Key() == MetadataRedirectsName)
+					{
+						FName OldKey = NAME_None;
+						FName NewKey = NAME_None;
+
+						FParse::Value(*It.Value().GetValue(), TEXT("OldKey="), OldKey);
+						FParse::Value(*It.Value().GetValue(), TEXT("NewKey="), NewKey);
+
+						check(OldKey != NewKey);
+						check(OldKey != NAME_None);
+						check(NewKey != NAME_None);
+						check(!KeyRedirectMap.Contains(OldKey));
+						check(!KeyRedirectMap.Contains(NewKey));
+
+						KeyRedirectMap.Add(OldKey, NewKey);
+					}			
+				}
+			}
+			bKeyRedirectMapInitialized = true;
+		}
+	}
+}
+
+#if WITH_METADATA
+//////////////////////////////////////////////////////////////////////////
+// FMetaData implementation.
+
+TMap<FName, FName> FMetaData::KeyRedirectMap;
 
 /**
  * Return the value for the given key in the given property
@@ -230,7 +284,7 @@ void UMetaData::Serialize(FStructuredArchive::FRecord Record)
  * @param Key The key to lookup
  * @return The value if found, otherwise an empty string
  */
-const FString& UMetaData::GetValue(const UObject* Object, FName Key)
+const FString& FMetaData::GetValue(const UObject* Object, FName Key)
 {
 	// if not found, return a static empty string
 	static FString EmptyString;
@@ -270,14 +324,14 @@ const FString& UMetaData::GetValue(const UObject* Object, FName Key)
  * @param Key The key to lookup
  * @return The value if found, otherwise an empty string
  */
-const FString& UMetaData::GetValue(const UObject* Object, const TCHAR* Key)
+const FString& FMetaData::GetValue(const UObject* Object, const TCHAR* Key)
 {
 	// only find names, don't bother creating a name if it's not already there
 	// (GetValue will return an empty string if Key is NAME_None)
 	return GetValue(Object, FName(Key, FNAME_Find));
 }
 
-const FString* UMetaData::FindValue(const UObject* Object, FName Key)
+const FString* FMetaData::FindValue(const UObject* Object, FName Key)
 {
 	// every key needs to be valid
 	if (Key == NAME_None)
@@ -298,7 +352,7 @@ const FString* UMetaData::FindValue(const UObject* Object, FName Key)
 	return ObjectValues->Find(Key);
 }
 
-const FString* UMetaData::FindValue(const UObject* Object, const TCHAR* Key)
+const FString* FMetaData::FindValue(const UObject* Object, const TCHAR* Key)
 {
 	// only find names, don't bother creating a name if it's not already there
 	// (HasValue will return false if Key is NAME_None)
@@ -310,7 +364,7 @@ const FString* UMetaData::FindValue(const UObject* Object, const TCHAR* Key)
  * @param Object the object to lookup the metadata for
  * @return TrUE if the property has any metadata at all
  */
-bool UMetaData::HasObjectValues(const UObject* Object)
+bool FMetaData::HasObjectValues(const UObject* Object)
 {
 	return ObjectMetaDataMap.Contains(Object);
 }
@@ -320,7 +374,7 @@ bool UMetaData::HasObjectValues(const UObject* Object)
  * @param Object the object to set the metadata for
  * @Values The metadata key/value pairs
  */
-void UMetaData::SetObjectValues(const UObject* Object, const TMap<FName, FString>& ObjectValues)
+void FMetaData::SetObjectValues(const UObject* Object, const TMap<FName, FString>& ObjectValues)
 {
 	ObjectMetaDataMap.Add(const_cast<UObject*>(Object), ObjectValues);
 }
@@ -330,7 +384,7 @@ void UMetaData::SetObjectValues(const UObject* Object, const TMap<FName, FString
  * @param Object the object to set the metadata for
  * @Values The metadata key/value pairs
  */
-void UMetaData::SetObjectValues(const UObject* Object, TMap<FName, FString>&& ObjectValues)
+void FMetaData::SetObjectValues(const UObject* Object, TMap<FName, FString>&& ObjectValues)
 {
 	ObjectMetaDataMap.Add(const_cast<UObject*>(Object), MoveTemp(ObjectValues));
 }
@@ -342,14 +396,9 @@ void UMetaData::SetObjectValues(const UObject* Object, TMap<FName, FString>&& Ob
  * @param Value The value to set for the key
  * @Values The metadata key/value pairs
  */
-void UMetaData::SetValue(const UObject* Object, FName Key, const TCHAR* Value)
+void FMetaData::SetValue(const UObject* Object, FName Key, const TCHAR* Value)
 {
 	check(Key != NAME_None);
-
-	if (!HasAllFlags(RF_LoadCompleted))
-	{
-		UE_LOG(LogMetaData, Error, TEXT("MetaData::SetValue called before meta data is completely loaded. %s'"), *GetPathName());
-	}
 
 	// look up the existing map if we have it
 	TMap<FName, FString>* ObjectValues = ObjectMetaDataMap.Find(Object);
@@ -365,17 +414,17 @@ void UMetaData::SetValue(const UObject* Object, FName Key, const TCHAR* Value)
 }
 
 // Set the Key/Value pair in the Object's metadata
-void UMetaData::SetValue(const UObject* Object, const TCHAR* Key, const TCHAR* Value)
+void FMetaData::SetValue(const UObject* Object, const TCHAR* Key, const TCHAR* Value)
 {
 	SetValue(Object, FName(Key), Value);
 }
 
-void UMetaData::RemoveValue(const UObject* Object, const TCHAR* Key)
+void FMetaData::RemoveValue(const UObject* Object, const TCHAR* Key)
 {
 	RemoveValue(Object, FName(Key));
 }
 
-void UMetaData::RemoveValue(const UObject* Object, FName Key)
+void FMetaData::RemoveValue(const UObject* Object, FName Key)
 {
 	check(Key != NAME_None);
 
@@ -387,19 +436,18 @@ void UMetaData::RemoveValue(const UObject* Object, FName Key)
 	}
 }
 
-TMap<FName, FString>* UMetaData::GetMapForObject(const UObject* Object)
+TMap<FName, FString>* FMetaData::GetMapForObject(const UObject* Object)
 {
 	check(Object);
 	UPackage* Package = Object->GetOutermost();
 	check(Package);
-	UMetaData* Metadata = Package->GetMetaData();
-	check(Metadata);
+	FMetaData& Metadata = Package->GetMetaData();
 
-	TMap<FName, FString>* Map = Metadata->ObjectMetaDataMap.Find(Object);
+	TMap<FName, FString>* Map = Metadata.ObjectMetaDataMap.Find(Object);
 	return Map;
 }
 
-void UMetaData::CopyMetadata(UObject* SourceObject, UObject* DestObject)
+void FMetaData::CopyMetadata(UObject* SourceObject, UObject* DestObject)
 {
 	check(SourceObject);
 	check(DestObject);
@@ -407,63 +455,64 @@ void UMetaData::CopyMetadata(UObject* SourceObject, UObject* DestObject)
 	// First get the source map
 	TMap<FName, FString>* SourceMap = GetMapForObject(SourceObject);
 	if (!SourceMap)
+	{
 		return;
+	}
 
 	// Then get the metadata for the destination
 	UPackage* DestPackage = DestObject->GetOutermost();
 	check(DestPackage);
-	UMetaData* DestMetadata = DestPackage->GetMetaData();
-	check(DestMetadata);
+	FMetaData& DestMetadata = DestPackage->GetMetaData();
 
 	// Iterate through source map, setting each key/value pair in the destination
 	for (const auto& It : *SourceMap)
 	{
-		DestMetadata->SetValue(DestObject, *It.Key.ToString(), *It.Value);
+		DestMetadata.SetValue(DestObject, *It.Key.ToString(), *It.Value);
 	}
 }
 
 /**
- * Removes any metadata entries that are to objects not inside the same package as this UMetaData object.
+ * Removes any metadata entries that are to objects not inside the same package as this FMetaData object.
  */
-void UMetaData::RemoveMetaDataOutsidePackage()
+void FMetaData::RemoveMetaDataOutsidePackage(UPackage* MetaDataPackage)
 {
-	TArray<FWeakObjectPtr> ObjectsToRemove;
-
-	// Get the package that this MetaData is in
-	UPackage* MetaDataPackage = GetOutermost();
+	TArray<FSoftObjectPath> ObjectsToRemove;
 
 	// Iterate over all entries..
-	for (TMap< FWeakObjectPtr, TMap<FName, FString> >::TIterator It(ObjectMetaDataMap); It; ++It)
+	for (TMap< FSoftObjectPath, TMap<FName, FString> >::TIterator It(ObjectMetaDataMap); It; ++It)
 	{
-		FWeakObjectPtr ObjPtr = It.Key();
+		FSoftObjectPath& ObjPath = It.Key();
+		FWeakObjectPtr ObjPtr = ObjPath.ResolveObject();
 		// See if its package is not the same as the MetaData's, or is invalid
-		if( !ObjPtr.IsValid() || (ObjPtr.Get()->GetOutermost() != MetaDataPackage))
+		if( !ObjPtr.IsValid() || (ObjPtr.Get()->GetPackage() != MetaDataPackage))
 		{
 			// Add to list of things to remove
-			ObjectsToRemove.Add(ObjPtr);
+			ObjectsToRemove.Add(ObjPath);
 		}
 	}
 
 	// Go through and remove any objects that need it
 	for(int32 i=0; i<ObjectsToRemove.Num(); i++)
 	{
-		FWeakObjectPtr ObjPtr = ObjectsToRemove[i];
+		FSoftObjectPath& ObjPath = ObjectsToRemove[i];
+		FWeakObjectPtr ObjPtr = ObjPath.ResolveObject();
 
 		UObject* ObjectToRemove = ObjPtr.Get();
 		if ((ObjectToRemove != NULL) && (ObjectToRemove->GetOutermost() != GetTransientPackage()))
 		{
-			UE_LOG(LogMetaData, Log, TEXT("Removing '%s' ref from Metadata '%s'"), *ObjectToRemove->GetPathName(), *GetPathName());
+			UE_LOG(LogMetaData, Log, TEXT("Removing '%s' ref from Metadata '%s'"), *ObjectToRemove->GetPathName(), *MetaDataPackage->GetPathName());
 		}
-		ObjectMetaDataMap.Remove( ObjPtr );
+		ObjectMetaDataMap.Remove( ObjPath );
 	}
 }
 
-bool UMetaData::NeedsLoadForEditorGame() const
+FName FMetaData::GetRemappedKeyName(FName OldKey)
 {
-	return true;
+	InitializeRedirectMap();
+	return KeyRedirectMap.FindRef(OldKey);
 }
 
-void UMetaData::InitializeRedirectMap()
+void FMetaData::InitializeRedirectMap()
 {
 	static bool bKeyRedirectMapInitialized = false;
 
@@ -500,10 +549,4 @@ void UMetaData::InitializeRedirectMap()
 		}
 	}
 }
-
-FName UMetaData::GetRemappedKeyName(FName OldKey)
-{
-	InitializeRedirectMap();
-	return KeyRedirectMap.FindRef(OldKey);
-}
-
+#endif

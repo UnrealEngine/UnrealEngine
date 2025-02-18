@@ -146,7 +146,7 @@ static bool RigVMNewEditorImpl::GraphHasDefaultNode(UEdGraph const* InGraph)
 			continue;
 		}
 
-		if (Node->GetOutermost()->GetMetaData()->HasValue(Node, FNodeMetadata::DefaultGraphNode) && Node->IsNodeEnabled())
+		if (Node->GetPackage()->GetMetaData().HasValue(Node, FNodeMetadata::DefaultGraphNode) && Node->IsNodeEnabled())
 		{
 			bHasDefaultNodes = true;
 			break;
@@ -167,7 +167,7 @@ static bool RigVMNewEditorImpl::GraphHasUserPlacedNodes(UEdGraph const* InGraph)
 			continue;
 		}
 
-		if (!Node->GetOutermost()->GetMetaData()->HasValue(Node, FNodeMetadata::DefaultGraphNode))
+		if (!Node->GetPackage()->GetMetaData().HasValue(Node, FNodeMetadata::DefaultGraphNode))
 		{
 			bHasUserPlacedNodes = true;
 			break;

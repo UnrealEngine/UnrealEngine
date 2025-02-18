@@ -737,9 +737,9 @@ bool FFCPXMLImportVisitor::GetMasterClipLoggingNode(const FString& InMasterClipN
 	return true;
 }
 
-bool FFCPXMLImportVisitor::SetMetaDataValue(TSharedPtr<FFCPXMLNode> InNode, const FString& InElement, UMetaData* InMetaData, const UMovieSceneSection* InSection) const
+bool FFCPXMLImportVisitor::SetMetaDataValue(TSharedPtr<FFCPXMLNode> InNode, const FString& InElement, FMetaData& InMetaData, const UMovieSceneSection* InSection) const
 {
-	if (!InNode.IsValid() || InMetaData == nullptr || InSection == nullptr)
+	if (!InNode.IsValid() || InSection == nullptr)
 	{
 		return false;
 	}
@@ -748,7 +748,7 @@ bool FFCPXMLImportVisitor::SetMetaDataValue(TSharedPtr<FFCPXMLNode> InNode, cons
 	InNode->GetChildValue(InElement, Value, ENodeInherit::NoInherit, ENodeReference::NoReferences);
 	if (!Value.IsEmpty())
 	{
-		InMetaData->SetValue(InSection, *InElement, *Value);
+		InMetaData.SetValue(InSection, *InElement, *Value);
 	}
 	return true;
 }
@@ -761,8 +761,7 @@ bool FFCPXMLImportVisitor::ImportSectionMetaData(const TSharedPtr<FFCPXMLNode>& 
 		UPackage* Package = InSection->GetOutermost();
 		check(Package);
 
-		UMetaData* MetaData = Package->GetMetaData();
-		check(MetaData);
+		FMetaData& MetaData = Package->GetMetaData();
 
 		SetMetaDataValue(InLoggingInfoNode, TEXT("description"), MetaData, InSection);
 		SetMetaDataValue(InLoggingInfoNode, TEXT("scene"), MetaData, InSection);

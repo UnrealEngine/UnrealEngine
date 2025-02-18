@@ -17,7 +17,7 @@
 #include "StructSerializer.h"
 #include "Tests/StructSerializerTestTypes.h"
 #include "Tests/TestHarnessAdapter.h"
-#include "UObject/MetaData.h"
+#include "UObject/CoreNet.h"
 
 #if WITH_LOW_LEVEL_TESTS
 #include "TestCommon/Expectations.h"
@@ -336,19 +336,19 @@ namespace StructSerializerTest
 		// serialization
 	
 		FStructSerializerTestStruct OriginalStruct;
-		UClass* MetaDataClass = UMetaData::StaticClass();
-		UMetaData* MetaDataObject = NewObject<UMetaData>();
+		UClass* PackageMapClass = UPackageMap::StaticClass();
+		UPackageMap* PackageMapObject = NewObject<UPackageMap>();
 		// setup object tests
-		OriginalStruct.Objects.RawClass = MetaDataClass;
-		OriginalStruct.Objects.WrappedClass = MetaDataClass;
-		OriginalStruct.Objects.SubClass = MetaDataClass;
-		OriginalStruct.Objects.SoftClass = MetaDataClass;
-		OriginalStruct.Objects.RawObject = MetaDataObject;
-		OriginalStruct.Objects.WrappedObject = MetaDataObject;
-		OriginalStruct.Objects.WeakObject = MetaDataObject;
-		OriginalStruct.Objects.SoftObject = MetaDataObject;
-		OriginalStruct.Objects.ClassPath = MetaDataClass;
-		OriginalStruct.Objects.ObjectPath = MetaDataObject;
+		OriginalStruct.Objects.RawClass = PackageMapClass;
+		OriginalStruct.Objects.WrappedClass = PackageMapClass;
+		OriginalStruct.Objects.SubClass = PackageMapClass;
+		OriginalStruct.Objects.SoftClass = PackageMapClass;
+		OriginalStruct.Objects.RawObject = PackageMapObject;
+		OriginalStruct.Objects.WrappedObject = PackageMapObject;
+		OriginalStruct.Objects.WeakObject = PackageMapObject;
+		OriginalStruct.Objects.SoftObject = PackageMapObject;
+		OriginalStruct.Objects.ClassPath = PackageMapClass;
+		OriginalStruct.Objects.ObjectPath = PackageMapObject;
 
 		{
 			FStructSerializerPolicies Policies;
@@ -725,19 +725,19 @@ namespace StructSerializerTest
 		// serialization
 		FStructSerializerTestStruct TestStruct;
 
-		UClass* MetaDataClass = UMetaData::StaticClass();
-		UMetaData* MetaDataObject = NewObject<UMetaData>();
+		UClass* PackageMapClass = UPackageMap::StaticClass();
+		UPackageMap* PackageMapObject = NewObject<UPackageMap>();
 		// setup object tests
-		TestStruct.Objects.RawClass = MetaDataClass;
-		TestStruct.Objects.WrappedClass = MetaDataClass;
-		TestStruct.Objects.SubClass = MetaDataClass;
-		TestStruct.Objects.SoftClass = MetaDataClass;
-		TestStruct.Objects.RawObject = MetaDataObject;
-		TestStruct.Objects.WrappedObject = MetaDataObject;
-		TestStruct.Objects.WeakObject = MetaDataObject;
-		TestStruct.Objects.SoftObject = MetaDataObject;
-		TestStruct.Objects.ClassPath = MetaDataClass;
-		TestStruct.Objects.ObjectPath = MetaDataObject;
+		TestStruct.Objects.RawClass = PackageMapClass;
+		TestStruct.Objects.WrappedClass = PackageMapClass;
+		TestStruct.Objects.SubClass = PackageMapClass;
+		TestStruct.Objects.SoftClass = PackageMapClass;
+		TestStruct.Objects.RawObject = PackageMapObject;
+		TestStruct.Objects.WrappedObject = PackageMapObject;
+		TestStruct.Objects.WeakObject = PackageMapObject;
+		TestStruct.Objects.SoftObject = PackageMapObject;
+		TestStruct.Objects.ClassPath = PackageMapClass;
+		TestStruct.Objects.ObjectPath = PackageMapObject;
 
 		{
 			FStructSerializer::Serialize(TestStruct, SerializerBackend);

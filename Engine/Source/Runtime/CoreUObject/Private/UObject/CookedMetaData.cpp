@@ -83,12 +83,10 @@ void FObjectCookedMetaDataStore::CacheMetaData(const UObject* SourceObject)
 #if WITH_METADATA
 	if (UPackage* SourcePackage = SourceObject->GetPackage())
 	{
-		if (const UMetaData* SourceMetaData = SourcePackage->GetMetaData())
+		const FMetaData& SourceMetaData = SourcePackage->GetMetaData();
+		if (const TMap<FName, FString>* SourceObjectMetaData = SourceMetaData.ObjectMetaDataMap.Find(SourceObject))
 		{
-			if (const TMap<FName, FString>* SourceObjectMetaData = SourceMetaData->ObjectMetaDataMap.Find(SourceObject))
-			{
-				ObjectMetaData = *SourceObjectMetaData;
-			}
+			ObjectMetaData = *SourceObjectMetaData;
 		}
 	}
 #endif // WITH_METADATA
@@ -99,10 +97,8 @@ void FObjectCookedMetaDataStore::ApplyMetaData(UObject* TargetObject) const
 #if WITH_METADATA
 	if (UPackage* TargetPackage = TargetObject->GetPackage())
 	{
-		if (UMetaData* TargetMetaData = TargetPackage->GetMetaData())
-		{
-			TargetMetaData->ObjectMetaDataMap.FindOrAdd(TargetObject).Append(ObjectMetaData);
-		}
+		FMetaData& TargetMetaData = TargetPackage->GetMetaData();
+		TargetMetaData.ObjectMetaDataMap.FindOrAdd(TargetObject).Append(ObjectMetaData);
 	}
 #endif // WITH_METADATA
 }

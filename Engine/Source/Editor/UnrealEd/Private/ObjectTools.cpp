@@ -335,7 +335,7 @@ namespace ObjectTools
 			for (UObject* ObjectToDelete : ObjectsToDelete)
 			{
 				if ((ObjectToDelete->HasAnyFlags(GARBAGE_COLLECTION_KEEPFLAGS) || ObjectToDelete->HasAnyInternalFlags(EInternalObjectFlags_GarbageCollectionKeepFlags)) &&
-					(!bIsGatheringPackageRef || !ObjectToDelete->IsA<UMetaData>()))
+					(!bIsGatheringPackageRef))
 				{
 					InternalReferences.Add(ObjectToDelete);
 					bOutIsReferenced = true;
@@ -4474,14 +4474,14 @@ namespace ObjectTools
 			FString OldObjectPathName = Object->GetPathName();
 			GEditor->RenameObject( Object, NewPackage, *ObjName, bLeaveRedirector ? REN_None : REN_DontCreateRedirectors );
 
-			if (OldPackage && OldPackage->HasMetaData())
+			if (OldPackage)
 			{
 				// Migrate the localization ID to the new package
 				TextNamespaceUtil::ForcePackageNamespace(NewPackage, TextNamespaceUtil::GetPackageNamespace(OldPackage));
 				TextNamespaceUtil::ClearPackageNamespace(OldPackage);
 
 				// Remove any metadata from old package pointing to moved objects
-				OldPackage->GetMetaData()->RemoveMetaDataOutsidePackage();
+				OldPackage->GetMetaData().RemoveMetaDataOutsidePackage(OldPackage);
 			}
 
 			// Migrate any thumbnail from the old package to the new one

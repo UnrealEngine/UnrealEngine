@@ -1870,7 +1870,7 @@ public:
 				return false;
 			}
 
-			UMetaData::CopyMetadata((UFunction*)OldFunc, Func);
+			FMetaData::CopyMetadata((UFunction*)OldFunc, Func);
 			NewClass->AddFunctionToFunctionMap(Func, Func->GetFName());
 
 			Func->Bind();

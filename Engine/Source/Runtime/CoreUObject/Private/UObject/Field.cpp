@@ -343,7 +343,7 @@ FField::FField(UField* InField)
 		Owner = OriginalOuter;
 	}
 
-	TMap<FName, FString>* FieldMetaDataMap = UMetaData::GetMapForObject(InField);
+	TMap<FName, FString>* FieldMetaDataMap = FMetaData::GetMapForObject(InField);
 	if (FieldMetaDataMap && FieldMetaDataMap->Num())
 	{
 		MetaDataMap = new TMap<FName, FString>(*FieldMetaDataMap);

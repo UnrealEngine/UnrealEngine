@@ -1624,7 +1624,7 @@ bool FTG_Editor::UpdateOriginalTextureGraph()
 	if (EditedTextureGraph->GetPackage()->IsDirty())
 	{
 		// Cache any metadata
-		const TMap<FName, FString>* MetaData = UMetaData::GetMapForObject(OriginalTextureGraph);
+		const TMap<FName, FString>* MetaData = FMetaData::GetMapForObject(OriginalTextureGraph);
 
 		// overwrite the original TextureGraph in place by constructing a new one with the same name
 		FObjectDuplicationParameters Params = InitStaticDuplicateObjectParams(EditedTextureGraph, OriginalTextureGraph->GetOuter(), OriginalTextureGraph->GetFName(),
@@ -1638,8 +1638,8 @@ bool FTG_Editor::UpdateOriginalTextureGraph()
 		// Restore the metadata
 		if (MetaData)
 		{
-			UMetaData* PackageMetaData = OriginalTextureGraph->GetOutermost()->GetMetaData();
-			PackageMetaData->SetObjectValues(OriginalTextureGraph, *MetaData);
+			FMetaData& PackageMetaData = OriginalTextureGraph->GetPackage()->GetMetaData();
+			PackageMetaData.SetObjectValues(OriginalTextureGraph, *MetaData);
 		}
 
 		// Restore RF_Standalone on the original TextureGraph, as it had been removed from the duplicated TextureGraph so that it could be GC'd.

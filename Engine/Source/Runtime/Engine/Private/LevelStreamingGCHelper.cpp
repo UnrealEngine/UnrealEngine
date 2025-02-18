@@ -200,8 +200,6 @@ void FLevelStreamingGCHelper::PrepareStreamedOutLevelForGC(ULevel* InLevel)
 			InLevel->ActorCluster = nullptr; // The actor cluster has been marked garbage so will be dissolved, also drop a reference to it here since it has an internal array of pointers
 #endif
 		}
-
-		InLevel->CleanupReferences();
 	}
 }
 

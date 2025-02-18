@@ -172,7 +172,7 @@ class FMetaHumanImportContext
 			FString TargetVersion = TEXT("0.0");
 			if (const UObject* Asset = LoadObject<UObject>(nullptr, *ImportPaths.GetDestinationAsset(SourceAssetInfo.Key)))
 			{
-				if (const TMap<FName, FString>* Metadata = UMetaData::GetMapForObject(Asset))
+				if (const TMap<FName, FString>* Metadata = FMetaData::GetMapForObject(Asset))
 				{
 					if (const FString* VersionMetaData = Metadata->Find(MetaHumanAssetVersionKey))
 					{

@@ -998,6 +998,15 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::ProcessPackageSummary(TMap<TPair<FName, 
 		Status = FixupExportMap();
 	}
 
+#if WITH_METADATA
+	// Serialize the meta data.
+	if( Status == LINKER_Loaded )
+	{
+		SCOPED_LOADTIMER(LinkerLoad_SerializeMetaData);
+		Status = SerializeMetaData();
+	}
+#endif
+
 	// Serialize the dependency map.
 	if( Status == LINKER_Loaded )
 	{
@@ -1143,6 +1152,11 @@ FLinkerLoad::FLinkerLoad(UPackage* InParent, const FPackagePath& InPackagePath, 
 , GatherableTextDataMapIndex(0)
 , ImportMapIndex(0)
 , ExportMapIndex(0)
+#if WITH_METADATA
+, MetaDataMapIndex(0)
+, NumObjectMetaDataMap(0)
+, NumRootMetaDataMap(0)
+#endif
 , DependsMapIndex(0)
 , ExportHashIndex(0)
 , bHasSerializedPackageFileSummary(false)
@@ -2496,6 +2510,89 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::ConstructExportsReaders()
 
 #endif // WITH_TEXT_ARCHIVE_SUPPORT
 
+#if WITH_METADATA
+/**
+ * Serializes the meta data.
+ */
+FLinkerLoad::ELinkerStatus FLinkerLoad::SerializeMetaData()
+{
+	DECLARE_SCOPE_CYCLE_COUNTER( TEXT( "FLinkerLoad::SerializeMetaData" ), STAT_LinkerLoad_SerializeMetaData, STATGROUP_LinkerLoad );
+
+	if ( Summary.MetaDataOffset == 0 )
+	{
+		// This package was saved before meta data stored in the package summary
+		return LINKER_Loaded;
+	}
+
+	FMetaData& PackageMetaData = LinkerRoot->GetMetaData();
+
+	if (MetaDataMapIndex == 0)
+	{
+		if (!IsTextFormat())
+		{
+			Seek(Summary.MetaDataOffset);
+		}
+
+		*StructuredArchiveRootRecord << SA_VALUE(TEXT("NumObjectMetaDataMap"), NumObjectMetaDataMap);
+		*StructuredArchiveRootRecord << SA_VALUE(TEXT("NumRootMetaDataMap"), NumRootMetaDataMap);
+	}
+
+	if (MetaDataMapIndex < NumObjectMetaDataMap)
+	{
+		FStructuredArchive::FStream Stream = StructuredArchiveRootRecord->EnterStream(TEXT("ObjectMetaDataMap"));
+		while (MetaDataMapIndex < NumObjectMetaDataMap && !IsTimeLimitExceeded(TEXT("serializing meta data"), 100))
+		{
+			TPair<FSoftObjectPath, TMap<FName, FString>> ObjectMetaData;
+			Stream.EnterElement() << ObjectMetaData;
+
+			// Remap keys if needed
+			TMap<FName, FString>& CurrentMap = ObjectMetaData.Value;
+			for (TMap<FName, FString>::TIterator PairIt(CurrentMap); PairIt; ++PairIt)
+			{
+				const FName OldKey = PairIt.Key();
+				const FName NewKey = FMetaData::GetRemappedKeyName(OldKey);
+				if (NewKey != NAME_None)
+				{
+					const FString Value = PairIt.Value();
+					PairIt.RemoveCurrent();
+					CurrentMap.Add(NewKey, Value);
+					UE_LOG(LogLinker, Verbose, TEXT("Remapping old metadata key '%s' to new key '%s' on object '%s'."), *OldKey.ToString(), *NewKey.ToString(), *ObjectMetaData.Key.ToString());
+				}
+			}
+
+			PackageMetaData.ObjectMetaDataMap.Add(ObjectMetaData.Key, ObjectMetaData.Value);
+			MetaDataMapIndex++;
+		}
+	}
+
+	if ((MetaDataMapIndex >= NumObjectMetaDataMap) && (MetaDataMapIndex < (NumObjectMetaDataMap + NumRootMetaDataMap)))
+	{
+		FStructuredArchive::FStream Stream = StructuredArchiveRootRecord->EnterStream(TEXT("RootMetaDataMap"));
+		while (MetaDataMapIndex < (NumObjectMetaDataMap + NumRootMetaDataMap) && !IsTimeLimitExceeded(TEXT("serializing meta data"), 100))
+		{
+			TPair<FName, FString> RootMetaData;
+			Stream.EnterElement() << RootMetaData;
+
+			// Remap keys if needed
+			const FName OldKey = RootMetaData.Key;
+			const FName NewKey = FMetaData::GetRemappedKeyName(OldKey);
+			if (NewKey != NAME_None)
+			{
+				const FString Value = RootMetaData.Value;
+				RootMetaData = TPair<FName, FString>(NewKey, Value);
+				UE_LOG(LogLinker, Verbose, TEXT("Remapping old metadata key '%s' to new key '%s' on root."), *OldKey.ToString(), *NewKey.ToString());
+			}
+
+			PackageMetaData.RootMetaDataMap.Add(RootMetaData.Key, RootMetaData.Value);
+			MetaDataMapIndex++;
+		}
+	}
+
+	// Return whether we finished this step and it's safe to start with the next.
+	return ((MetaDataMapIndex == (NumObjectMetaDataMap + NumRootMetaDataMap)) && !IsTimeLimitExceeded( TEXT("serializing meta data") )) ? LINKER_Loaded : LINKER_TimedOut;
+}
+#endif
+
 /**
  * Serializes the depends map.
  */
@@ -2513,7 +2610,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::SerializeDependsMap()
 
 	if ( Summary.DependsOffset == 0 )
 	{
-		// This package was saved baddly
+		// This package was saved badly
 		return LINKER_Loaded;
 	}
 
@@ -4278,52 +4375,38 @@ UClass* FLinkerLoad::TryCreatePlaceholderClassForExport(int32 ExportIndex)
 #if WITH_METADATA
 int32 FLinkerLoad::LoadMetaDataFromExportMap(bool bForcePreload)
 {
-	UMetaData* MetaData = nullptr;
-	int32 MetaDataIndex = INDEX_NONE;
+	UDEPRECATED_MetaData* DeprecatedMetaData = nullptr;
+	int32 DeprecatedMetaDataIndex = INDEX_NONE;
 
 	// Try to find MetaData and load it first as other objects can depend on it.
 	for (int32 ExportIndex = 0; ExportIndex < ExportMap.Num(); ++ExportIndex)
 	{
 		if (ExportMap[ExportIndex].ObjectName == NAME_PackageMetaData && ExportMap[ExportIndex].OuterIndex.IsNull())
 		{
-			MetaData = Cast<UMetaData>(CreateExportAndPreload(ExportIndex, bForcePreload));
-			MetaDataIndex = ExportIndex;
+			DeprecatedMetaData = Cast<UDEPRECATED_MetaData>(CreateExportAndPreload(ExportIndex, bForcePreload));
+			DeprecatedMetaDataIndex = ExportIndex;
 			break;
 		}
 	}
 
 	// If not found then try to use old name and rename.
-	if (MetaDataIndex == INDEX_NONE)
+	if (DeprecatedMetaDataIndex == INDEX_NONE)
 	{
 		for (int32 ExportIndex = 0; ExportIndex < ExportMap.Num(); ++ExportIndex)
 		{
-			if (ExportMap[ExportIndex].ObjectName == *UMetaData::StaticClass()->GetName() && ExportMap[ExportIndex].OuterIndex.IsNull())
+			if (ExportMap[ExportIndex].ObjectName == NAME_MetaData && ExportMap[ExportIndex].OuterIndex.IsNull())
 			{
 				UObject* Object = CreateExportAndPreload(ExportIndex, bForcePreload);
 				Object->Rename(*FName(NAME_PackageMetaData).ToString(), NULL);
 
-				MetaData = Cast<UMetaData>(Object);
-				MetaDataIndex = ExportIndex;
+				DeprecatedMetaData = Cast<UDEPRECATED_MetaData>(Object);
+				DeprecatedMetaDataIndex = ExportIndex;
 				break;
 			}
 		}
 	}
 
-	// Make sure the meta-data is referenced by its package to avoid premature GC
-	if (LinkerRoot)
-	{
-		// If we didn't find a MetaData, keep the existing MetaData we may have constructed after previously noticing LoadMetaDataFromExportMap didn't find one
-		if (MetaData)
-		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			UE_CLOG(LinkerRoot->MetaData && LinkerRoot->MetaData != MetaData, LogLinker, Warning,
-				TEXT("LoadMetaDataFromExportMap was called after the MetaData was already loaded, and it found a different MetaData. Discarding the previously loaded MetaData."));
-			LinkerRoot->MetaData = MetaData;
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		}
-	}
-
-	return MetaDataIndex;
+	return DeprecatedMetaDataIndex;
 }
 #endif // WITH_METADATA
 
@@ -4363,11 +4446,9 @@ void FLinkerLoad::LoadAllObjects(bool bForcePreload)
 
 	double StartTime = FPlatformTime::Seconds();
 
-	// MetaData object index in this package.
-	int32 MetaDataIndex = INDEX_NONE;
-
 #if WITH_METADATA
-	MetaDataIndex = LoadMetaDataFromExportMap(bForcePreload);
+	// MetaData object index in this package.
+	int32 DeprecatedMetaDataIndex = LoadMetaDataFromExportMap(bForcePreload);
 #endif // WITH_METADATA
 	
 #if USE_STABLE_LOCALIZATION_KEYS
@@ -4393,10 +4474,13 @@ void FLinkerLoad::LoadAllObjects(bool bForcePreload)
 			SlowTask->EnterProgressFrame(1);
 		}
 #endif
-		if (ExportIndex == MetaDataIndex)
+
+#if WITH_METADATA
+		if (ExportIndex == DeprecatedMetaDataIndex)
 		{
 			continue;
 		}
+#endif
 
 #if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 		// this is here to prevent infinite recursion; if IsExportBeingResolved() 

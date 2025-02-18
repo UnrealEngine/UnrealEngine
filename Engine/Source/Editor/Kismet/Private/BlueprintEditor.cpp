@@ -525,7 +525,7 @@ static bool BlueprintEditorImpl::GraphHasUserPlacedNodes(UEdGraph const* InGraph
 			continue;
 		}
 
-		if (!Node->GetOutermost()->GetMetaData()->HasValue(Node, FNodeMetadata::DefaultGraphNode))
+		if (!Node->GetPackage()->GetMetaData().HasValue(Node, FNodeMetadata::DefaultGraphNode))
 		{
 			bHasUserPlacedNodes = true;
 			break;
@@ -546,7 +546,7 @@ static bool BlueprintEditorImpl::GraphHasDefaultNode(UEdGraph const* InGraph)
 			continue;
 		}
 
-		if (Node->GetOutermost()->GetMetaData()->HasValue(Node, FNodeMetadata::DefaultGraphNode) && Node->IsNodeEnabled())
+		if (Node->GetPackage()->GetMetaData().HasValue(Node, FNodeMetadata::DefaultGraphNode) && Node->IsNodeEnabled())
 		{
 			bHasDefaultNodes = true;
 			break;

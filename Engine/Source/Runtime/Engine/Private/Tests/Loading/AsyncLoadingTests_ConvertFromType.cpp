@@ -64,10 +64,6 @@ bool FConvertFromType_SoftToHard::RunTest(const FString& Parameters)
 		Object1->ClearFlags(RF_Standalone);
 		Object2->ClearFlags(RF_Standalone);
 
-		// Remove RF_Standalone from the UMetaData otherwise the package will not GC.
-		Package1->GetMetaData()->ClearFlags(RF_Standalone);
-		Package2->GetMetaData()->ClearFlags(RF_Standalone);
-
 		// GC and make sure everything gets cleaned up before loading
 		check(FindObject<UAsyncLoadingTests_ConvertFromType_V1>(nullptr, ObjectPath1) != nullptr);
 		check(FindObject<UPackage>(nullptr, PackagePath1) != nullptr);
@@ -118,9 +114,6 @@ bool FConvertFromType_SoftToHard::RunTest(const FString& Parameters)
 		// Remove RF_Standalone from top level object.
 		FindObject<UAsyncLoadingTests_ConvertFromType_V2>(nullptr, ObjectPath1)->ClearFlags(RF_Standalone);
 		FindObject<UAsyncLoadingTests_ConvertFromType_V2>(nullptr, ObjectPath2)->ClearFlags(RF_Standalone);
-
-		FindObject<UPackage>(nullptr, PackagePath1)->GetMetaData()->ClearFlags(RF_Standalone);
-		FindObject<UPackage>(nullptr, PackagePath2)->GetMetaData()->ClearFlags(RF_Standalone);
 
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 

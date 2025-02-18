@@ -2329,6 +2329,40 @@ ESavePackageResult CreatePayloadSidecarFile(FLinkerSave& Linker, const FPackageP
 	return ESavePackageResult::Success;
 }
 
+void SaveMetaData(UPackage* InOuter, FLinkerSave* Linker, FStructuredArchive::FRecord Record)
+{
+	Linker->Summary.MetaDataOffset = (int32)Linker->Tell();
+
+#if WITH_METADATA
+	FStructuredArchive::FRecord MetaDataRecord = Record.EnterRecord(TEXT("MetaData"));
+
+	FMetaData& PackageMetaData = InOuter->GetMetaData();
+	{
+		int32 NumObjectMetaDataMap = PackageMetaData.ObjectMetaDataMap.Num();
+		MetaDataRecord << SA_VALUE(TEXT("NumObjectMetaDataMap"), NumObjectMetaDataMap);
+
+		int32 NumRootMetaDataMap = PackageMetaData.RootMetaDataMap.Num();
+		MetaDataRecord << SA_VALUE(TEXT("NumRootMetaDataMap"), NumRootMetaDataMap);
+
+		{
+			FStructuredArchive::FStream ObjectMetaDataMapStream = MetaDataRecord.EnterStream(TEXT("ObjectMetaDataMap"));
+			for (TPair<FSoftObjectPath, TMap<FName, FString>>& ObjectMetaData : PackageMetaData.ObjectMetaDataMap)
+			{
+				ObjectMetaDataMapStream.EnterElement() << ObjectMetaData;
+			}
+		}
+
+		{
+			FStructuredArchive::FStream RootMetaDataMapStream = MetaDataRecord.EnterStream(TEXT("RootMetaDataMap"));
+			for (TPair<FName, FString>& RootMetaData : PackageMetaData.RootMetaDataMap)
+			{
+				RootMetaDataMapStream.EnterElement() << RootMetaData;
+			}
+		}
+	}
+#endif
+}
+
 void SaveWorldLevelInfo(UPackage* InOuter, FLinkerSave* Linker, FStructuredArchive::FRecord Record)
 {
 	Linker->Summary.WorldTileInfoDataOffset = 0;

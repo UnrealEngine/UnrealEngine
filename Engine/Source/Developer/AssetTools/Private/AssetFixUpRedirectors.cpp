@@ -930,18 +930,13 @@ void FAssetFixUpRedirectors::ExecuteFixUp(TArray<TWeakObjectPtr<UObjectRedirecto
 				// Add all redirectors found in this package to the redirectors to delete list.
 				// All redirectors in this package should be fixed up.
 				UPackage* RedirectorPackage = RedirectorRefs.Redirector->GetOutermost();
-				UMetaData* PackageMetaData = nullptr;
 				bool bContainsAtLeastOneOtherAsset = false;
-				ForEachObjectWithOuter(RedirectorPackage, [&PackageMetaData, &ObjectsToDelete, &bContainsAtLeastOneOtherAsset](UObject* Obj)
+				ForEachObjectWithOuter(RedirectorPackage, [&ObjectsToDelete, &bContainsAtLeastOneOtherAsset](UObject* Obj)
 				{
 					if (UObjectRedirector* Redirector = Cast<UObjectRedirector>(Obj))
 					{
 						Redirector->RemoveFromRoot();
 						ObjectsToDelete.Add(Redirector);
-					}
-					else if (UMetaData* MetaData = Cast<UMetaData>(Obj))
-					{
-						PackageMetaData = MetaData;
 					}
 					else
 					{
@@ -953,13 +948,6 @@ void FAssetFixUpRedirectors::ExecuteFixUp(TArray<TWeakObjectPtr<UObjectRedirecto
 				{
 					RedirectorPackage->RemoveFromRoot();
 					ObjectsToDelete.Add(RedirectorPackage);
-
-					// @todo we shouldnt be worrying about metadata objects here, ObjectTools::CleanUpAfterSuccessfulDelete should
-					if ( PackageMetaData )
-					{
-						PackageMetaData->RemoveFromRoot();
-						ObjectsToDelete.Add(PackageMetaData);
-					}
 				}
 			}
 		}

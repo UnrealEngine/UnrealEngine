@@ -12,13 +12,6 @@ void FWorldPartitionPackageHelper::UnloadPackage(UPackage* InPackage)
 {
 	auto TrashPackage = [](UPackage* InPackage)
 	{
-		// Clears RF_Standalone flag on objects in package (UMetaData)
-		ForEachObjectWithPackage(InPackage, [](UObject* Object)
-		{
-			Object->ClearFlags(RF_Standalone);
-			return true;
-		}, false);
-
 		// Rename so it isn't found again
 		FLevelStreamingGCHelper::TrashPackage(InPackage);
 	};

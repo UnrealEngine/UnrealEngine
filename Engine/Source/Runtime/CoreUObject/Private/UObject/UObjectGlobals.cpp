@@ -6565,10 +6565,10 @@ namespace UECodeGen_Private
 	{
 		if (NumMetaData)
 		{
-			UMetaData* MetaData = Object->GetOutermost()->GetMetaData();
+			FMetaData& MetaData = Object->GetPackage()->GetMetaData();
 			for (const FMetaDataPairParam* MetaDataParam = MetaDataArray, *MetaDataParamEnd = MetaDataParam + NumMetaData; MetaDataParam != MetaDataParamEnd; ++MetaDataParam)
 			{
-				MetaData->SetValue(Object, UTF8_TO_TCHAR(MetaDataParam->NameUTF8), UTF8_TO_TCHAR(MetaDataParam->ValueUTF8));
+				MetaData.SetValue(Object, UTF8_TO_TCHAR(MetaDataParam->NameUTF8), UTF8_TO_TCHAR(MetaDataParam->ValueUTF8));
 			}
 		}
 	}

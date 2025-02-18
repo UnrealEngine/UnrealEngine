@@ -311,7 +311,7 @@ public:
 		Package->ClearFlags(RF_WasLoaded);	
 		Package->bHasBeenFullyLoaded = false;
 
-		Package->GetMetaData()->RemoveMetaDataOutsidePackage();
+		Package->GetMetaData().RemoveMetaDataOutsidePackage(Package);
 		// we've mucked around with the package manually, we should probably prevent 
 		// people from saving it in this state (this means you won't be able to save 
 		// the blueprints that these tests were run on until you relaunch the editor)

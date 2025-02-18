@@ -508,13 +508,6 @@ void ConstructObjectGraph(TConstArrayView<UObject*> AllObjects,
 				{
 					SourceObject->GetClass()->CallAddReferencedObjects(SourceObject, Collector);
 				}
-				// TODO: Handle elements in the token stream not covered by serialize, such as UPackage's
-				// Class->EmitObjectReference(STRUCT_OFFSET(UPackage, MetaData), TEXT("MetaData"));
-				// In the meantime we handle MetaData explicitly.
-				if (UPackage* AsPackage = Cast<UPackage>(SourceObject))
-				{
-					TargetObjects.Add(AsPackage->GetMetaData());
-				}
 			}
 		}
 

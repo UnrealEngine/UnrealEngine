@@ -311,7 +311,7 @@ void FBlueprintUnloader::UnloadBlueprint(const bool bResetPackage)
 				ResetLoaders(OldPackage);
 				OldPackage->ClearFlags(RF_WasLoaded);
 				OldPackage->bHasBeenFullyLoaded = false;
-				OldPackage->GetMetaData()->RemoveMetaDataOutsidePackage();
+				OldPackage->GetMetaData().RemoveMetaDataOutsidePackage(OldPackage);
 			}
 		}
 

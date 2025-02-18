@@ -675,12 +675,12 @@ bool AActor::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) c
 
 void AActor::SetBrowseToAssetOverride(const FString& PackageName)
 {
-	GetPackage()->GetMetaData()->SetValue(this, "BrowseToAssetOverride", *PackageName);
+	GetPackage()->GetMetaData().SetValue(this, "BrowseToAssetOverride", *PackageName);
 }
 
 const FString& AActor::GetBrowseToAssetOverride() const
 {
-	return GetPackage()->GetMetaData()->GetValue(this, "BrowseToAssetOverride");
+	return GetPackage()->GetMetaData().GetValue(this, "BrowseToAssetOverride");
 }
 
 #endif

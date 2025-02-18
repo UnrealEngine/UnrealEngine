@@ -715,10 +715,7 @@ void UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filena
 								{
 									return true;
 								}
-								if (!Cast<UMetaData>(Object))
-								{
-									DependantObjects.Add(Object);
-								}
+								DependantObjects.Add(Object);
 								return true;
 							}, true);
 
@@ -787,12 +784,9 @@ void UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filena
 				GetObjectsWithOuter(Package, ObjectsInOuter);
 				for (UObject* Obj : ObjectsInOuter)
 				{
-					if (!Obj->IsA(UMetaData::StaticClass()))
-					{
-						// This package has a real object
-						bIsEmpty = false;
-						break;
-					}
+					// This package has a real object
+					bIsEmpty = false;
+					break;
 				}
 
 				if (bIsEmpty)

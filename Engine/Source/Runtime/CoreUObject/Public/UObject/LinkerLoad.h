@@ -420,6 +420,12 @@ private:
 	int32						ImportMapIndex;
 	/** Current index into export map, used by async linker creation for spreading out serializing exportmap entries.			*/
 	int32						ExportMapIndex;
+#if WITH_METADATA
+	/** Current index into meta data, used by async linker creation for spreading out serializing meta data entries.			*/
+	int32						MetaDataMapIndex;
+	int32						NumObjectMetaDataMap;
+	int32						NumRootMetaDataMap;
+#endif
 	/** Current index into depends map, used by async linker creation for spreading out serializing dependsmap entries.			*/
 	int32						DependsMapIndex;
 	/** Current index into export hash map, used by async linker creation for spreading out hashing exports.					*/
@@ -1262,6 +1268,13 @@ private:
 	 * Create the export readers.
 	 */
 	ELinkerStatus ConstructExportsReaders();
+#endif
+
+#if WITH_METADATA
+	/**
+	 * Serializes the depends map.
+	 */
+	ELinkerStatus SerializeMetaData();
 #endif
 
 	/**

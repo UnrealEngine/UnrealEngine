@@ -643,7 +643,6 @@ UClass* UBlueprint::RegenerateClass(UClass* ClassToRegenerate, UObject* Previous
 
 	UClass* GeneratedClassResolved = GeneratedClass;
 
-	UBlueprint::ForceLoadMetaData(this);
 	if (ensure(GeneratedClassResolved->ClassDefaultObject ))
 	{
 		UBlueprint::ForceLoadMembers(GeneratedClassResolved);
@@ -1323,16 +1322,6 @@ void UBlueprint::ForceLoadMembers(UObject* InObject, const UBlueprint* InBluepri
 			ForceLoadMembers(CurrentObject, InBlueprint);
 		}
 	}
-}
-
-void UBlueprint::ForceLoadMetaData(UObject* InObject)
-{
-	checkSlow(InObject);
-	UPackage* Package = InObject->GetOutermost();
-	checkSlow(Package);
-	UMetaData* MetaData = Package->GetMetaData();
-	checkSlow(MetaData);
-	ForceLoad(MetaData);
 }
 
 bool UBlueprint::ValidateGeneratedClass(const UClass* InClass)

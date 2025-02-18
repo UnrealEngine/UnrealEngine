@@ -465,12 +465,11 @@ void FFCPXMLExportVisitor::SetLoggingInfoElementValue(TSharedPtr<FFCPXMLNode> In
 		UPackage* Package = InObject->GetOutermost();
 		check(Package);
 
-		UMetaData* MetaData = Package->GetMetaData();
-		check(MetaData);
+		FMetaData& MetaData = Package->GetMetaData();
 
-		if (MetaData->HasValue(InObject, *InElement))
+		if (MetaData.HasValue(InObject, *InElement))
 		{
-			FString Value = MetaData->GetValue(InObject, *InElement);
+			FString Value = MetaData.GetValue(InObject, *InElement);
 			InNode->SetContent(Value);
 		}
 	}	

@@ -1446,9 +1446,9 @@ bool UGenerateStaticMeshLODProcess::WriteDerivedTexture(UTexture2D* DerivedTextu
 	DerivedTexture->Modify();
 
 	// set metadata tag so we can identify this material later
-	DerivedTexture->GetOutermost()->GetMetaData()->SetValue(DerivedTexture, TEXT("StaticMeshLOD.IsBakedTexture"), TEXT("true"));
-	DerivedTexture->GetOutermost()->GetMetaData()->SetValue(DerivedTexture, TEXT("StaticMeshLOD.SourceAssetPath"), *GetSourceAssetPath());
-	DerivedTexture->GetOutermost()->GetMetaData()->SetValue(DerivedTexture, TEXT("StaticMeshLOD.GenerationGUID"), *DerivedAssetGUIDKey);
+	DerivedTexture->GetPackage()->GetMetaData().SetValue(DerivedTexture, TEXT("StaticMeshLOD.IsBakedTexture"), TEXT("true"));
+	DerivedTexture->GetPackage()->GetMetaData().SetValue(DerivedTexture, TEXT("StaticMeshLOD.SourceAssetPath"), *GetSourceAssetPath());
+	DerivedTexture->GetPackage()->GetMetaData().SetValue(DerivedTexture, TEXT("StaticMeshLOD.GenerationGUID"), *DerivedAssetGUIDKey);
 
 	DerivedTexture->UpdateResource();
 	DerivedTexture->PostEditChange();		// this may be necessary if any Materials are using this texture
@@ -1541,9 +1541,9 @@ void UGenerateStaticMeshLODProcess::WriteDerivedMaterials(bool bCreatingNewStati
 		if (GeneratedMIC != nullptr)
 		{
 			// set metadata tag so we can identify this material later
-			GeneratedMIC->GetOutermost()->GetMetaData()->SetValue(GeneratedMIC, TEXT("StaticMeshLOD.IsGeneratedMaterial"), TEXT("true"));
-			GeneratedMIC->GetOutermost()->GetMetaData()->SetValue(GeneratedMIC, TEXT("StaticMeshLOD.SourceAssetPath"), *GetSourceAssetPath());
-			GeneratedMIC->GetOutermost()->GetMetaData()->SetValue(GeneratedMIC, TEXT("StaticMeshLOD.GenerationGUID"), *DerivedAssetGUIDKey);
+			GeneratedMIC->GetPackage()->GetMetaData().SetValue(GeneratedMIC, TEXT("StaticMeshLOD.IsGeneratedMaterial"), TEXT("true"));
+			GeneratedMIC->GetPackage()->GetMetaData().SetValue(GeneratedMIC, TEXT("StaticMeshLOD.SourceAssetPath"), *GetSourceAssetPath());
+			GeneratedMIC->GetPackage()->GetMetaData().SetValue(GeneratedMIC, TEXT("StaticMeshLOD.GenerationGUID"), *DerivedAssetGUIDKey);
 
 			// rewrite texture parameters to new textures
 			UpdateMaterialTextureParameters(GeneratedMIC, DerivedMaterialInfo);
@@ -1688,9 +1688,9 @@ void UGenerateStaticMeshLODProcess::WriteDerivedStaticMeshAsset()
 
 	GeneratedStaticMesh->RecreateNavCollision();
 
-	GeneratedStaticMesh->GetOutermost()->GetMetaData()->SetValue(GeneratedStaticMesh, TEXT("StaticMeshLOD.IsGeneratedMesh"), TEXT("true"));
-	GeneratedStaticMesh->GetOutermost()->GetMetaData()->SetValue(GeneratedStaticMesh, TEXT("StaticMeshLOD.SourceAssetPath"), *GetSourceAssetPath());
-	GeneratedStaticMesh->GetOutermost()->GetMetaData()->SetValue(GeneratedStaticMesh, TEXT("StaticMeshLOD.GenerationGUID"), *DerivedAssetGUIDKey);
+	GeneratedStaticMesh->GetPackage()->GetMetaData().SetValue(GeneratedStaticMesh, TEXT("StaticMeshLOD.IsGeneratedMesh"), TEXT("true"));
+	GeneratedStaticMesh->GetPackage()->GetMetaData().SetValue(GeneratedStaticMesh, TEXT("StaticMeshLOD.SourceAssetPath"), *GetSourceAssetPath());
+	GeneratedStaticMesh->GetPackage()->GetMetaData().SetValue(GeneratedStaticMesh, TEXT("StaticMeshLOD.GenerationGUID"), *DerivedAssetGUIDKey);
 
 	// done updating mesh
 	GeneratedStaticMesh->PostEditChange();
@@ -1883,7 +1883,7 @@ void UGenerateStaticMeshLODProcess::UpdateSourceStaticMeshAsset(bool bSetNewHDSo
 	SourceStaticMesh->RecreateNavCollision();
 
 	// save UUID used for generated Assets
-	SourceStaticMesh->GetOutermost()->GetMetaData()->SetValue(SourceStaticMesh, TEXT("StaticMeshLOD.GenerationGUID"), *DerivedAssetGUIDKey);
+	SourceStaticMesh->GetPackage()->GetMetaData().SetValue(SourceStaticMesh, TEXT("StaticMeshLOD.GenerationGUID"), *DerivedAssetGUIDKey);
 
 	GEditor->EndTransaction();
 

@@ -998,7 +998,7 @@ public:
 	/** Gathers a collection of asset registry tag metadata */
 	COREUOBJECT_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const;
 
-	/** The metadata tags to be transferred from the UMetaData to the Asset Registry */
+	/** The metadata tags to be transferred from the FMetaData to the Asset Registry */
 	static COREUOBJECT_API TSet<FName>& GetMetaDataTagsForAssetRegistry();
 
 #endif

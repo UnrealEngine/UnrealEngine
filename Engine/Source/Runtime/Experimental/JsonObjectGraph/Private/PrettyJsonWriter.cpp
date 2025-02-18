@@ -144,7 +144,7 @@ void FPrettyJsonWriter::WriteLineTerminator()
 void FPrettyJsonWriter::HACK_SetPreviousTokenWritten()
 {
 	// so that we can use this to write inline object references in structured archives..
-	// we don't want any commas written... currently relied upon by UMetaData, 
+	// we don't want any commas written... currently relied upon by FMetaData, 
 	// which will write object references out using structured archive
 	PreviousTokenWritten = EJsonToken::CurlyOpen; 
 }

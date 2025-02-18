@@ -608,30 +608,7 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 			// Remove the post reachability callback.
 			FCoreUObjectDelegates::PostReachabilityAnalysis.Remove(ReachabilityCallbackHandle);
 
-			// Clear the standalone flag on metadata objects that are going to be GC'd below.
-			// This resolves the circular dependency between metadata and packages.
-			TArray<TWeakObjectPtr<UMetaData>> PackageMetaDataWithClearedStandaloneFlag;
-			for (UPackage* PackageToUnload : PackagesToUnload)
-			{
-				UMetaData* PackageMetaData = PackageToUnload ? PackageToUnload->GetMetaData() : nullptr;
-				if ( PackageMetaData && PackageMetaData->HasAnyFlags(RF_Standalone) )
-				{
-					PackageMetaData->ClearFlags(RF_Standalone);
-					PackageMetaDataWithClearedStandaloneFlag.Add(PackageMetaData);
-				}
-			}
-
 			CollectGarbage( GARBAGE_COLLECTION_KEEPFLAGS );
-
-			// Restore the standalone flag on any metadata objects that survived the GC
-			for ( const TWeakObjectPtr<UMetaData>& WeakPackageMetaData : PackageMetaDataWithClearedStandaloneFlag )
-			{
-				UMetaData* MetaData = WeakPackageMetaData.Get();
-				if ( MetaData )
-				{
-					MetaData->SetFlags(RF_Standalone);
-				}
-			}
 
 			// Update the actor browser if a script package was unloaded
 			if ( bScriptPackageWasUnloaded )

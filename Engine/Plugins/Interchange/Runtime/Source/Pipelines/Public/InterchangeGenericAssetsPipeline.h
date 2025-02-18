@@ -172,7 +172,7 @@ private:
 	void ImplementUseSourceNameForAssetOption(UInterchangeBaseNodeContainer* InBaseNodeContainer, const TArray<UInterchangeSourceData*>& InSourceDatas);
 
 	/**
-	 * Adds the user defined attributes (UInterchangeUserDefinedAttributesAPI) to the package meta data (UMetaData) for WITH_EDITORONLY_DATA, and add UAssetUserData for AActors.
+	 * Adds the user defined attributes (UInterchangeUserDefinedAttributesAPI) to the package meta data (FMetaData) for WITH_EDITORONLY_DATA, and add UAssetUserData for AActors.
 	 */
 	void AddMetaData(UObject* CreatedAsset, const UInterchangeBaseNode* Node);
 

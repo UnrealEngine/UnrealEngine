@@ -43,18 +43,17 @@ void InternalImportUtils::RestoreMetaData(UObject* TargetObject, const TMap<FNam
 {
 	if (ExistingUMetaDataTagValues.Num() > 0)
 	{
-		UMetaData* PackageMetaData = TargetObject->GetOutermost()->GetMetaData();
-		checkSlow(PackageMetaData);
+		FMetaData& PackageMetaData = TargetObject->GetPackage()->GetMetaData();
 
 		TMap<FName, FString> MetaDataToApply(ExistingUMetaDataTagValues);
 		// Keep all existing metadata, but override/add those who were imported.
-		if (TMap<FName, FString>* ImportedMetaData = UMetaData::GetMapForObject(TargetObject))
+		if (TMap<FName, FString>* ImportedMetaData = FMetaData::GetMapForObject(TargetObject))
 		{
 			for (const TPair<FName, FString>& KeyValue : *ImportedMetaData)
 			{
 				MetaDataToApply.Add(KeyValue);
 			}
 		}
-		PackageMetaData->SetObjectValues(TargetObject, MetaDataToApply);
+		PackageMetaData.SetObjectValues(TargetObject, MetaDataToApply);
 	}
 }

@@ -474,7 +474,7 @@ bool UActorPartitionSubsystem::MoveActorToDataLayers(APartitionActor* InActor, c
 		TArray<UObject*> DependantObjects;
 		ForEachObjectWithPackage(InOldActorPackage, [&DependantObjects](UObject* Object)
 		{
-			if (!Cast<UMetaData>(Object) && !Cast<UDeletedObjectPlaceholder>(Object) && !Cast<AActor>(Object))
+			if (!Cast<UDeletedObjectPlaceholder>(Object) && !Cast<AActor>(Object))
 			{
 				DependantObjects.Add(Object);
 			}

@@ -2394,7 +2394,7 @@ void FKismetCompilerContext::PrecompileFunction(FKismetFunctionContext& Context,
 			}
 
 			// Copy metadata from parent function as well
-			UMetaData::CopyMetadata(OverridenFunction, Context.Function);
+			FMetaData::CopyMetadata(OverridenFunction, Context.Function);
 		}
 		else
 		{
@@ -3053,7 +3053,7 @@ void FKismetCompilerContext::SetCalculatedMetaDataAndFlags(UFunction* Function, 
 	if(UFunction* OverriddenFunction = Function->GetSuperFunction())
 	{
 		// Copy metadata from parent function as well
-		UMetaData::CopyMetadata(OverriddenFunction, Function);
+		FMetaData::CopyMetadata(OverriddenFunction, Function);
 
 		// Native thread safety metadata works on the class level as well as functions, so we need to check that too.
 		if(FBlueprintEditorUtils::HasFunctionBlueprintThreadSafeMetaData(OverriddenFunction))

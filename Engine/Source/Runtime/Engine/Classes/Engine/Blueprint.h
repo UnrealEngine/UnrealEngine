@@ -811,8 +811,6 @@ public:
 
 	static ENGINE_API void ForceLoadMembers(UObject* InObject, const UBlueprint* InBlueprint);
 
-	static ENGINE_API void ForceLoadMetaData(UObject* InObject);
-
 	static ENGINE_API bool ValidateGeneratedClass(const UClass* InClass);
 
 	/** Find the object in the TemplateObjects array with the supplied name */

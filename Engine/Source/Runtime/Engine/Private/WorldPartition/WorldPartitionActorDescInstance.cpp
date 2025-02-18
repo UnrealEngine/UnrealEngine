@@ -196,18 +196,6 @@ void FWorldPartitionActorDescInstance::MarkUnload()
 		//		should mark each FWorldPartitionActorDesc as moved, and the splitter should take responsbility for calling ClearFlags on every object in 
 		//		the package when it does the move.
 
-		if (Actor->IsPackageExternal())
-		{
-			ForEachObjectWithPackage(Actor->GetPackage(), [](UObject* Object)
-			{
-				if (Object->HasAnyFlags(RF_Public | RF_Standalone))
-				{
-					CastChecked<UMetaData>(Object)->ClearFlags(RF_Public | RF_Standalone);
-				}
-				return true;
-			}, false);
-		}
-
 		ActorPtr = nullptr;
 	}
 }

@@ -17,7 +17,7 @@ FInterchangeTestFunctionResult UAssetImportTestFunctions::CheckImportedMetadataC
 {
 	FInterchangeTestFunctionResult Result;
 	int32 ObjectMetadataCount = 0;
-	if (const TMap<FName, FString>* ObjectMetaDatas = UMetaData::GetMapForObject(Object))
+	if (const TMap<FName, FString>* ObjectMetaDatas = FMetaData::GetMapForObject(Object))
 	{
 		ObjectMetadataCount = ObjectMetaDatas->Num();
 	}
@@ -32,7 +32,7 @@ FInterchangeTestFunctionResult UAssetImportTestFunctions::CheckMetadataExist(con
 {
 	FInterchangeTestFunctionResult Result;
 	bool bMetadatExist = false;
-	if (const TMap<FName, FString>* ObjectMetaDatas = UMetaData::GetMapForObject(Object))
+	if (const TMap<FName, FString>* ObjectMetaDatas = FMetaData::GetMapForObject(Object))
 	{
 		bMetadatExist = ObjectMetaDatas->Contains(FName(*ExpectedMetadataKey));
 	}
@@ -47,7 +47,7 @@ FInterchangeTestFunctionResult UAssetImportTestFunctions::CheckMetadataValue(con
 {
 	FInterchangeTestFunctionResult Result;
 	bool bKeyExist = false;
-	if (const TMap<FName, FString>* ObjectMetaDatas = UMetaData::GetMapForObject(Object))
+	if (const TMap<FName, FString>* ObjectMetaDatas = FMetaData::GetMapForObject(Object))
 	{
 		if (const FString* MetadataValue = ObjectMetaDatas->Find(FName(*ExpectedMetadataKey)))
 		{

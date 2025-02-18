@@ -643,14 +643,14 @@ void UEdGraphSchema::BreakNodeLinks(UEdGraphNode& TargetNode) const
 
 bool UEdGraphSchema::SetNodeMetaData(UEdGraphNode* Node, FName const& KeyValue)
 {
+#if WITH_METADATA
 	if (UPackage* Package = Node->GetOutermost())
 	{
-		if (UMetaData* MetaData = Package->GetMetaData())
-		{
-			MetaData->SetValue(Node, KeyValue, TEXT("true"));
-			return true;
-		}
+		FMetaData& MetaData = Package->GetMetaData();
+		MetaData.SetValue(Node, KeyValue, TEXT("true"));
+		return true;
 	}
+#endif
 	return false;
 }
 

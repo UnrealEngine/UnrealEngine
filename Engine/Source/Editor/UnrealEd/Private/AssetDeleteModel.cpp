@@ -566,12 +566,6 @@ void FAssetDeleteModel::PrepareToDelete(UObject* InObject)
 				continue;
 			}
 			
-			if ( UMetaData* MetaData = Cast<UMetaData>(*ObjIt) )
-			{
-				// Nothing to do; ObjectTools::CleanUpAfterSuccessfulDelete will take care of this if needed
-				continue;
-			}
-			
 			bContainsAtLeastOneOtherAsset = true;
 		}
 

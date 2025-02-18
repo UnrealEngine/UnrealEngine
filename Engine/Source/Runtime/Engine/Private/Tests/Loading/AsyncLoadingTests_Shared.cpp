@@ -64,7 +64,6 @@ void FLoadingTestsScope::GarbageCollect(const TArray<FString>& PackageNames, FAu
 	{
 		if (UPackage* Package = FindObject<UPackage>(nullptr, *PackageName))
 		{
-			Package->GetMetaData()->ClearFlags(RF_Standalone);
 			ObjectPaths.Add(PackageName);
 
 			ForEachObjectWithPackage(Package,

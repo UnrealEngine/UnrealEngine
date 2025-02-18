@@ -624,8 +624,8 @@ TSharedPtr<FExistingStaticMeshData> StaticMeshImportUtils::SaveExistingStaticMes
 	bool bSaveMaterials = !ImportOptions->bImportMaterials;
 	TSharedPtr<FExistingStaticMeshData> ExistingMeshDataPtr = MakeShared<FExistingStaticMeshData>();
 
-	//Save the package UMetaData
-	TMap<FName, FString>* ExistingUMetaDataTagValues = UMetaData::GetMapForObject(ExistingMesh);
+	//Save the package FMetaData
+	TMap<FName, FString>* ExistingUMetaDataTagValues = FMetaData::GetMapForObject(ExistingMesh);
 	if(ExistingUMetaDataTagValues && ExistingUMetaDataTagValues->Num() > 0)
 	{
 		ExistingMeshDataPtr->ExistingUMetaDataTagValues = *ExistingUMetaDataTagValues;

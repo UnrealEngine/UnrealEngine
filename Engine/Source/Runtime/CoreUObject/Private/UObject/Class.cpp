@@ -437,10 +437,9 @@ const FString* UField::FindMetaData(const TCHAR* Key) const
 	UPackage* Package = GetOutermost();
 	check(Package);
 
-	UMetaData* MetaData = Package->GetMetaData();
-	check(MetaData);
+	FMetaData& MetaData = Package->GetMetaData();
 
-	return MetaData->FindValue(this, Key);
+	return MetaData.FindValue(this, Key);
 }
 
 const FString* UField::FindMetaData(const FName& Key) const
@@ -448,10 +447,9 @@ const FString* UField::FindMetaData(const FName& Key) const
 	UPackage* Package = GetOutermost();
 	check(Package);
 
-	UMetaData* MetaData = Package->GetMetaData();
-	check(MetaData);
+	FMetaData& MetaData = Package->GetMetaData();
 
-	return MetaData->FindValue(this, Key);
+	return MetaData.FindValue(this, Key);
 }
 
 /**
@@ -465,10 +463,9 @@ const FString& UField::GetMetaData(const TCHAR* Key) const
 	UPackage* Package = GetOutermost();
 	check(Package);
 
-	UMetaData* MetaData = Package->GetMetaData();
-	check(MetaData);
+	FMetaData& MetaData = Package->GetMetaData();
 
-	const FString& MetaDataString = MetaData->GetValue(this, Key);
+	const FString& MetaDataString = MetaData.GetValue(this, Key);
 		
 	return MetaDataString;
 }
@@ -478,10 +475,9 @@ const FString& UField::GetMetaData(const FName& Key) const
 	UPackage* Package = GetOutermost();
 	check(Package);
 
-	UMetaData* MetaData = Package->GetMetaData();
-	check(MetaData);
+	FMetaData& MetaData = Package->GetMetaData();
 
-	const FString& MetaDataString = MetaData->GetValue(this, Key);
+	const FString& MetaDataString = MetaData.GetValue(this, Key);
 
 	return MetaDataString;
 }
@@ -543,7 +539,7 @@ void UField::SetMetaData(const TCHAR* Key, const TCHAR* InValue)
 	UPackage* Package = GetOutermost();
 	check(Package);
 
-	Package->GetMetaData()->SetValue(this, Key, InValue);
+	Package->GetMetaData().SetValue(this, Key, InValue);
 }
 
 void UField::SetMetaData(const FName& Key, const TCHAR* InValue)
@@ -551,7 +547,7 @@ void UField::SetMetaData(const FName& Key, const TCHAR* InValue)
 	UPackage* Package = GetOutermost();
 	check(Package);
 
-	Package->GetMetaData()->SetValue(this, Key, InValue);
+	Package->GetMetaData().SetValue(this, Key, InValue);
 }
 
 UClass* UField::GetClassMetaData(const TCHAR* Key) const
@@ -572,14 +568,14 @@ void UField::RemoveMetaData(const TCHAR* Key)
 {
 	UPackage* Package = GetOutermost();
 	check(Package);
-	return Package->GetMetaData()->RemoveValue(this, Key);
+	return Package->GetMetaData().RemoveValue(this, Key);
 }
 
 void UField::RemoveMetaData(const FName& Key)
 {
 	UPackage* Package = GetOutermost();
 	check(Package);
-	return Package->GetMetaData()->RemoveValue(this, Key);
+	return Package->GetMetaData().RemoveValue(this, Key);
 }
 
 #endif // WITH_METADATA

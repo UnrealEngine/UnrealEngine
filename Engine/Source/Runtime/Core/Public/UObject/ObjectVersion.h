@@ -87,6 +87,9 @@ enum class EUnrealEngineObjectUE5Version : uint32
 	// Changed UE::AssetRegistry::WritePackageData to include PackageBuildDependencies
 	ASSETREGISTRY_PACKAGEBUILDDEPENDENCIES,
 
+	// Added meta data serialization offset to for saved, versioned packages
+	METADATA_SERIALIZATION_OFFSET,
+
 	// -----<new versions can be added before this line>-------------------------------------------------
 	// - this needs to be the last line (see note below)
 	AUTOMATIC_VERSION_PLUS_ONE,

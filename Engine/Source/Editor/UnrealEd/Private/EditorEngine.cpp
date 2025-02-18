@@ -2789,7 +2789,7 @@ void UEditorEngine::Cleanse( bool ClearSelection, bool Redraw, const FText& Tran
 					[](UObject* Object)
 					{
 						// Look for any standalone objects that are not a redirector or metadata, if found this is not a redirector-only package
-						return !Object->IsA<UMetaData>() && !Object->IsA<UObjectRedirector>() && Object->HasAnyFlags(RF_Standalone);
+						return !Object->IsA<UObjectRedirector>() && Object->HasAnyFlags(RF_Standalone);
 					})
 				)
 			{

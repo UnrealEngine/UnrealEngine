@@ -122,6 +122,11 @@ public:
 	int32 		GatherableTextDataOffset;
 
 	/**
+	* Location into the file on disk for the MetaData data
+	*/
+	int32		MetaDataOffset;
+
+	/**
 	* Number of exports contained in this package
 	*/
 	int32		ExportCount;

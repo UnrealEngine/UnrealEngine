@@ -1538,7 +1538,7 @@ void FAssetFileContextMenu::ExecuteShowAssetMetaData()
 		UObject* Asset = AssetData.GetAsset();
 		if (Asset)
 		{
-			TMap<FName, FString>* TagValues = UMetaData::GetMapForObject(Asset);
+			TMap<FName, FString>* TagValues = FMetaData::GetMapForObject(Asset);
 			if (TagValues)
 			{
 				// Create and display a resizable window to display the MetaDataView for each asset with metadata

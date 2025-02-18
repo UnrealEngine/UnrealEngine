@@ -217,9 +217,9 @@ static UEdGraph* BlueprintNodeTemplateCacheImpl::AddGraph(UBlueprint* BlueprintO
 //------------------------------------------------------------------------------
 static void BlueprintNodeTemplateCacheImpl::MarkGraphForTemplateUse(UEdGraph* NewGraph)
 {
-	UPackage*  TemplatePackage = NewGraph->GetOutermost();
-	UMetaData* PackageMetadata = TemplatePackage->GetMetaData();
-	PackageMetadata->SetValue(NewGraph, TemplateGraphMetaTag, TEXT("true"));
+	UPackage* TemplatePackage = NewGraph->GetPackage();
+	FMetaData& PackageMetadata = TemplatePackage->GetMetaData();
+	PackageMetadata.SetValue(NewGraph, TemplateGraphMetaTag, TEXT("true"));
 }
 
 //------------------------------------------------------------------------------
@@ -227,9 +227,9 @@ bool BlueprintNodeTemplateCacheImpl::IsTemplateOuter(UEdGraph* ParentGraph)
 {
 	if (ParentGraph->HasAnyFlags(RF_Transactional))
 	{
-		UPackage* GraphPackage = ParentGraph->GetOutermost();
-		UMetaData* PackageMetadata = GraphPackage->GetMetaData();
-		return PackageMetadata->HasValue(ParentGraph, TemplateGraphMetaTag);
+		UPackage* GraphPackage = ParentGraph->GetPackage();
+		FMetaData& PackageMetadata = GraphPackage->GetMetaData();
+		return PackageMetadata.HasValue(ParentGraph, TemplateGraphMetaTag);
 	}
 	return false;
 }

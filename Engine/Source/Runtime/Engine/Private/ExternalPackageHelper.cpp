@@ -42,10 +42,7 @@ FExternalPackageHelper::FRenameExternalObjectsHelperContext::~FRenameExternalObj
 			ForEachObjectWithPackage(ExternalPackage, [&DependantObjects](UObject* Object)
 			{
 				check(Object)
-				if (!Cast<UMetaData>(Object))
-				{
-					DependantObjects.Add(Object);
-				}
+				DependantObjects.Add(Object);
 				return true;
 			}, false);
 

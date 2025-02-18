@@ -13,11 +13,8 @@
 #if WITH_EDITORONLY_DATA
 IMPLEMENT_CORE_INTRINSIC_CLASS(UObjectPtrTestClass, UObject,
 	{
-		auto MetaData = Class->GetOutermost()->GetMetaData();
-		if (MetaData)
-		{
-			MetaData->SetValue(Class, TEXT("LoadBehavior"), TEXT("LazyOnDemand"));
-		}
+		FMetaData& MetaData = Class->GetPackage()->GetMetaData();
+		MetaData.SetValue(Class, TEXT("LoadBehavior"), TEXT("LazyOnDemand"));
 	}
 );
 #else
@@ -29,11 +26,8 @@ IMPLEMENT_CORE_INTRINSIC_CLASS(UObjectPtrTestClass, UObject,
 #if WITH_EDITORONLY_DATA
 IMPLEMENT_CORE_INTRINSIC_CLASS(UObjectPtrAbstractTestClass, UObject,
 	{
-		auto MetaData = Class->GetOutermost()->GetMetaData();
-		if (MetaData)
-		{
-			MetaData->SetValue(Class, TEXT("LoadBehavior"), TEXT("LazyOnDemand"));
-		}
+		FMetaData& MetaData = Class->GetPackage()->GetMetaData();
+		MetaData.SetValue(Class, TEXT("LoadBehavior"), TEXT("LazyOnDemand"));
 	}
 );
 #else
@@ -45,11 +39,8 @@ IMPLEMENT_CORE_INTRINSIC_CLASS(UObjectPtrAbstractTestClass, UObject,
 #if WITH_EDITORONLY_DATA
 IMPLEMENT_CORE_INTRINSIC_CLASS(UObjectPtrAbstractDerivedTestClass, UObjectPtrAbstractTestClass,
 	{
-		auto MetaData = Class->GetOutermost()->GetMetaData();
-		if (MetaData)
-		{
-			MetaData->SetValue(Class, TEXT("LoadBehavior"), TEXT("LazyOnDemand"));
-		}
+		FMetaData& MetaData = Class->GetPackage()->GetMetaData();
+		MetaData.SetValue(Class, TEXT("LoadBehavior"), TEXT("LazyOnDemand"));
 	}
 );
 #else
@@ -107,11 +98,8 @@ IMPLEMENT_CORE_INTRINSIC_CLASS(UObjectPtrTestClassWithRef, UObject,
 			Property->AddCppProperty(InnerProperty);
 		}
 
-		auto MetaData = Class->GetOutermost()->GetMetaData();
-		if (MetaData)
-		{
-			MetaData->SetValue(Class, TEXT("LoadBehavior"), TEXT("LazyOnDemand"));
-		}
+		FMetaData& MetaData = Class->GetPackage()->GetMetaData();
+		MetaData.SetValue(Class, TEXT("LoadBehavior"), TEXT("LazyOnDemand"));
 	}
 );
 #else

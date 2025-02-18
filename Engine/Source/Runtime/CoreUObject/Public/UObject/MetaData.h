@@ -12,6 +12,8 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/WeakObjectPtr.h"
 
+#include "MetaData.generated.h"
+
 class FArchive;
 class UPackage;
 
@@ -20,17 +22,50 @@ class UPackage;
 -----------------------------------------------------------------------------*/
 
 /**
- * An object that holds a map of key/value pairs. 
+ * An object that holds a map of key/value pairs. This is now deprecated in favor
+ * of FMetaData which will be always present and owned by UPackage. Deprecation
+ * happens in UDEPRECATED_MetaData::Serialize.
  */
-class UMetaData : public UObject
+UCLASS(MinimalAPI, Deprecated, Config = Engine)
+class UDEPRECATED_MetaData : public UObject
 {
-	DECLARE_CASTED_CLASS_INTRINSIC_WITH_API(UMetaData, UObject, CLASS_MatchedSerializers, TEXT("/Script/CoreUObject"), CASTCLASS_None, COREUOBJECT_API);
+	GENERATED_UCLASS_BODY()
 
 public:
 	/**
 	 * Mapping between an object, and its key->value meta-data pairs. 
 	 */
 	TMap< FWeakObjectPtr, TMap<FName, FString> > ObjectMetaDataMap;
+
+	/**
+	 * Root-level (not associated with a particular object) key->value meta-data pairs.
+	 * Meta-data associated with the package itself should be stored here.
+	 */
+	TMap< FName, FString > RootMetaDataMap;
+
+public:
+	// UObject interface
+	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
+	COREUOBJECT_API virtual bool NeedsLoadForEditorGame() const override { return true; }
+	virtual bool IsAsset() const override { return false; }
+	// End of UObject interface
+
+private:
+	static COREUOBJECT_API void InitializeRedirectMap();
+
+private:
+	// Redirect map from deprecated keys to current key names
+	static COREUOBJECT_API TMap<FName, FName> KeyRedirectMap;
+};
+
+#if WITH_METADATA
+class FMetaData
+{
+public:
+	/**
+	 * Mapping between an object, and its key->value meta-data pairs. 
+	 */
+	TMap< FSoftObjectPath, TMap<FName, FString> > ObjectMetaDataMap;
 
 	/**
 	 * Root-level (not associated with a particular object) key->value meta-data pairs.
@@ -156,14 +191,12 @@ public:
 	/**
 	 * Removes any metadata entries that are to objects not inside the same package as this UMetaData object.
 	 */
-	COREUOBJECT_API void RemoveMetaDataOutsidePackage();
+	COREUOBJECT_API void RemoveMetaDataOutsidePackage(UPackage* MetaDataPackage);
 
-	// UObject interface
-	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
-	COREUOBJECT_API virtual void Serialize(FStructuredArchive::FRecord Record) override;
-	COREUOBJECT_API virtual bool NeedsLoadForEditorGame() const override;
-	virtual bool IsAsset() const override { return false; }
-	// End of UObject interface
+	friend FArchive& operator<<(FArchive& Ar, FMetaData& MetaData)
+	{
+		return Ar << MetaData.ObjectMetaDataMap << MetaData.RootMetaDataMap;
+	}
 
 	// Returns the remapped key name, or NAME_None was not remapped.
 	static COREUOBJECT_API FName GetRemappedKeyName(FName OldKey);
@@ -171,11 +204,10 @@ public:
 private:
 	static COREUOBJECT_API void InitializeRedirectMap();
 
-private:
 	// Redirect map from deprecated keys to current key names
 	static COREUOBJECT_API TMap<FName, FName> KeyRedirectMap;
 };
-
+#endif
 
 #if WITH_EDITOR
 struct FMetaDataUtilities
@@ -189,7 +221,7 @@ public:
 	COREUOBJECT_API static void DumpAllMetaData();
 
 	/** Output contents of this metadata object to the log */
-	COREUOBJECT_API static void DumpMetaData(UMetaData* Object);
+	COREUOBJECT_API static void DumpMetaData(UPackage* Package);
 
 private:
 	friend class UObject;

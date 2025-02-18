@@ -1052,8 +1052,6 @@ struct FRegenerationHelper
 			}
 		}
 
-		UBlueprint::ForceLoadMetaData(Struct);
-
 		const int32 OldPropertiesSize = Struct->GetPropertiesSize();
 		for (UField* Field = Struct->Children; Field; Field = Field->Next)
 		{
@@ -4432,7 +4430,7 @@ UEdGraph* FBlueprintEditorUtils::GetDelegateSignatureGraphByName(UBlueprint* Blu
 void FBlueprintEditorUtils::GetHiddenPinsForFunction(UEdGraph const* Graph, UFunction const* Function, TSet<FName>& HiddenPins, TSet<FName>* OutInternalPins)
 {
 	check(Function != nullptr);
-	TMap<FName, FString>* MetaData = UMetaData::GetMapForObject(Function);	
+	TMap<FName, FString>* MetaData = FMetaData::GetMapForObject(Function);	
 	if (MetaData != nullptr)
 	{
 		for (TMap<FName, FString>::TConstIterator It(*MetaData); It; ++It)

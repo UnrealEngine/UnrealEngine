@@ -1337,7 +1337,7 @@ void FFbxImporter::EnsureNodeNameAreValid(const FString& BaseFilename)
 void FFbxImporter::RemoveFBXMetaData(const UObject* Object)
 {
 	TArray<FName> KeysToRemove;
-	if (const TMap<FName, FString>* ExistingUMetaDataTagValues = UMetaData::GetMapForObject(Object))
+	if (const TMap<FName, FString>* ExistingUMetaDataTagValues = FMetaData::GetMapForObject(Object))
 	{
 		for (const TPair<FName, FString>& KeyValue : *ExistingUMetaDataTagValues)
 		{
@@ -1350,11 +1350,10 @@ void FFbxImporter::RemoveFBXMetaData(const UObject* Object)
 
 	if (KeysToRemove.Num() > 0)
 	{
-		UMetaData* PackageMetaData = Object->GetOutermost()->GetMetaData();
-		checkSlow(PackageMetaData);
+		FMetaData& PackageMetaData = Object->GetPackage()->GetMetaData();
 		for (const FName& KeyToRemove : KeysToRemove)
 		{
-			PackageMetaData->RemoveValue(Object, KeyToRemove);
+			PackageMetaData.RemoveValue(Object, KeyToRemove);
 		}
 	}
 }
@@ -3394,7 +3393,7 @@ void FFbxImporter::ImportNodeCustomProperties(UObject* Object, FbxNode* Node, bo
 			MetadataTag = MetadataPrefix + MetadataTag;
 
 			FString MetadataValue = GetFbxPropertyStringValue(CurrentProperty);
-			Object->GetOutermost()->GetMetaData()->SetValue(Object, *MetadataTag, *MetadataValue);
+			Object->GetPackage()->GetMetaData().SetValue(Object, *MetadataTag, *MetadataValue);
 		}
 		CurrentProperty = Node->GetNextProperty(CurrentProperty);
 	}

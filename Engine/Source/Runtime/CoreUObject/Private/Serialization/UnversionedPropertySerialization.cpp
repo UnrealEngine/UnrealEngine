@@ -409,21 +409,14 @@ struct FUnversionedStructSchema
 			Outermost = Outer;
 		}
 		// Append metadata properties of the struct since they influence builds.
-		// Skip this for the structs UPackage and UMetaData to avoid infinite recursion.
 		const TMap<FName, FString>* MetaData = nullptr;
-		if (Struct != UPackage::StaticClass() && Struct != UMetaData::StaticClass())
+		if (Struct != UPackage::StaticClass())
 		{
 			if (const UPackage* Package = Cast<UPackage>(Outermost))
 			{
 				// Package is const, but there is no const accessor for GetMetaData, so we const-cast it.
-				// Avoid calling GetMetaData if the metadata does not already exist, so that we do not
-				// create the metadata on the const object. 
-				if (Package->HasMetaData())
-				{
-					const UMetaData* MetaDataObject = const_cast<UPackage*>(Package)->GetMetaData();
-					check(MetaDataObject);
-					MetaData = MetaDataObject->GetMapForObject(Struct);
-				}
+				FMetaData& MetaDataObject = const_cast<UPackage*>(Package)->GetMetaData();
+				MetaData = MetaDataObject.GetMapForObject(Struct);
 			}
 		}
 		if (MetaData)

@@ -1048,7 +1048,7 @@ bool UWorld::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 			TArray<UObject*> DependantObjects;
 			ForEachObjectWithPackage(ExternalPackage, [&DependantObjects](UObject* Object)
 			{
-				if (!Cast<UMetaData>(Object) && !Cast<UDeletedObjectPlaceholder>(Object))
+				if (!Cast<UDeletedObjectPlaceholder>(Object))
 				{
 					DependantObjects.Add(Object);
 				}
@@ -2566,11 +2566,6 @@ void UWorld::MarkObjectsPendingKill()
 	auto MarkObjectPendingKill = [](UObject* Object)
 	{
 		Object->MarkAsGarbage();
-
-		if (ULevel* Level = Cast<ULevel>(Object))
-		{
-			Level->CleanupReferences();
-		}
 	};
 	ForEachObjectWithOuter(this, MarkObjectPendingKill, true, RF_NoFlags, EInternalObjectFlags::Garbage);
 
@@ -5911,7 +5906,6 @@ void UWorld::CleanupWorldInternal(bool bSessionEnded, bool bCleanupResources, bo
 	if (PersistentLevel)
 	{
 		PersistentLevel->CleanupLevel(bCleanupResources, bUnloadFromEditor);
-		PersistentLevel->CleanupReferences();
 	}
 
 	if (GetNumLevels() > 1)
@@ -5921,7 +5915,6 @@ void UWorld::CleanupWorldInternal(bool bSessionEnded, bool bCleanupResources, bo
 		{
 			ULevel* Level = GetLevel(LevelIndex);
 			Level->CleanupLevel(bCleanupResources, bUnloadFromEditor);
-			Level->CleanupReferences();
 		}
 	}
 

@@ -1050,7 +1050,7 @@ bool FValidateMetaHumanCommand::Update()
 
 				const FName MHAssetVersionTagName = TEXT("MHAssetVersion");
 
-				const TMap<FName, FString>* MetadataMap = UMetaData::GetMapForObject(Asset);
+				const TMap<FName, FString>* MetadataMap = FMetaData::GetMapForObject(Asset);
 				TEST_NOT_NULL("Asset Metadata", MetadataMap);
 				TEST_TRUE("Asset Metadata contains MHAssetVersion Tag", MetadataMap->Contains(MHAssetVersionTagName));
 
@@ -1135,7 +1135,7 @@ bool FValidateMetaHumanCommand::Update()
 		UPackage* MetaHumanBlueprintPackage = MetaHumanBlueprint->GetPackage();
 		TEST_NOT_NULL(GetTestName(TEXT("MetaHuman blueprint package is valid")), MetaHumanBlueprintPackage);
 
-		const TMap<FName, FString>* MetadataMap = UMetaData::GetMapForObject(MetaHumanBlueprint);
+		const TMap<FName, FString>* MetadataMap = FMetaData::GetMapForObject(MetaHumanBlueprint);
 		TEST_NOT_NULL(GetTestName(TEXT("MetaHuman blueprint MetaData is valid")), MetadataMap);
 
 		const FName ExportQualityTagName = TEXT("MHExportQuality");

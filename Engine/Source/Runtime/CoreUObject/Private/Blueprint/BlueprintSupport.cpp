@@ -718,7 +718,7 @@ bool FLinkerLoad::RegenerateBlueprintClass(UClass* LoadClass, UObject* ClassDefa
 	{
 		// "Re-preload" cyclic dependencies.
 		// 
-		// Some known objects, specifically UMetadata and UBlueprint, have a cyclic relationship with the current class.
+		// Some known objects, specifically FMetaData and UBlueprint, have a cyclic relationship with the current class.
 		// When these objects preload a UClass, they may not have finished preloading their remaining fields.
 		// In these cases, we need to effectively "re-preload" them to ensure that they actually complete the preload step.
 		// 

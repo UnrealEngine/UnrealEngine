@@ -4504,8 +4504,8 @@ bool UCookOnTheFlyServer::LoadPackageForCooking(UE::Cook::FPackageData& PackageD
 			if (bWasPartiallyLoaded)
 			{
 				// If fully loading has caused a blueprint to be regenerated, make sure we eliminate all meta data outside the package
-				UMetaData* MetaData = LoadedPackage->GetMetaData();
-				MetaData->RemoveMetaDataOutsidePackage();
+				FMetaData& MetaData = LoadedPackage->GetMetaData();
+				MetaData.RemoveMetaDataOutsidePackage(LoadedPackage);
 			}
 		}
 		else

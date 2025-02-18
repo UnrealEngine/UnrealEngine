@@ -62,7 +62,7 @@ namespace NamedNodes
 	void MarkAsConversionFunction(const UK2Node* FunctionNode, const UEdGraph* Graph)
 	{
 		check(FunctionNode != nullptr);
-		FunctionNode->GetPackage()->GetMetaData()->SetValue(FunctionNode, ConversionFunctionMetadataKey.Resolve(), TEXT(""));
+		FunctionNode->GetPackage()->GetMetaData().SetValue(FunctionNode, ConversionFunctionMetadataKey.Resolve(), TEXT(""));
 	}
 
 	UK2Node_FunctionEntry* FindFunctionEntry(const UEdGraph* Graph)
@@ -1431,7 +1431,7 @@ UK2Node* GetWrapperNode(const UEdGraph* Graph)
 	for (UEdGraphNode* Node : Graph->Nodes)
 	{
 		// check if we've set any metadata on the nodes to figure out which one it is
-		if (Cast<UK2Node>(Node) && Node->GetPackage()->GetMetaData()->HasValue(Node, ConversionFunctionMetadataKey))
+		if (Cast<UK2Node>(Node) && Node->GetPackage()->GetMetaData().HasValue(Node, ConversionFunctionMetadataKey))
 		{
 			return CastChecked<UK2Node>(Node);
 		}

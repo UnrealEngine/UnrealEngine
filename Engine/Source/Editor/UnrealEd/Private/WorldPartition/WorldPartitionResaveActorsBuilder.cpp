@@ -349,10 +349,7 @@ bool UWorldPartitionResaveActorsBuilder::RunInternal(UWorld* World, const FCellI
 							TArray<UObject*> DependantObjects;
 							ForEachObjectWithPackage(Package, [&DependantObjects](UObject* Object)
 							{
-								if (!Cast<UMetaData>(Object))
-								{
-									DependantObjects.Add(Object);
-								}
+								DependantObjects.Add(Object);
 								return true;
 							}, false);
 

@@ -139,7 +139,7 @@ EMetaHumanQualityLevel FInstalledMetaHuman::GetQualityLevel() const
 	static const FName MetaHumanAssetQualityLevelKey = TEXT("MHExportQuality");
 	if (const UObject* Asset = LoadObject<UObject>(nullptr, *GetRootAsset()))
 	{
-		if (const TMap<FName, FString>* Metadata = UMetaData::GetMapForObject(Asset))
+		if (const TMap<FName, FString>* Metadata = FMetaData::GetMapForObject(Asset))
 		{
 			if (const FString* AssetQualityMetaData = Metadata->Find(MetaHumanAssetQualityLevelKey))
 			{

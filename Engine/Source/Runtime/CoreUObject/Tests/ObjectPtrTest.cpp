@@ -579,7 +579,7 @@ TEST_CASE("CoreUObject::TObjectPtr::PackageRename")
 
 	UObject* Class = Obj1->GetClass();
 
-	Class->GetOutermost()->GetMetaData()->SetValue(Class, TEXT("LoadBehavior"), TEXT("LazyOnDemand"));
+	Class->GetPackage()->GetMetaData().SetValue(Class, TEXT("LoadBehavior"), TEXT("LazyOnDemand"));
 
 	FObjectPtr ObjPtr(MakeUnresolvedHandle(Obj1));
 	FObjectPtr InnerPtr(MakeUnresolvedHandle(Inner1));

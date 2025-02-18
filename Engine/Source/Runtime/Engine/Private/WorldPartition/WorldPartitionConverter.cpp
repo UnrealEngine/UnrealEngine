@@ -135,7 +135,7 @@ bool FWorldPartitionConverter::Convert()
 			TArray<UObject*> ObjectsToRename;
 			ForEachObjectWithPackage(SubPackage, [&](UObject* Object)
 			{
-				if (!Object->IsA<AActor>() && !Object->IsA<ULevel>() && !Object->IsA<UWorld>() && !Object->IsA<UMetaData>())
+				if (!Object->IsA<AActor>() && !Object->IsA<ULevel>() && !Object->IsA<UWorld>())
 				{
 					ObjectsToRename.Add(Object);
 				}

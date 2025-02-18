@@ -121,6 +121,7 @@ void FLoadTimeTracker::DumpRawLoadTimes() const
 	UE_LOG(LogStreaming, Display, TEXT("LinkerLoad_SerializeExportMap: %f"), LinkerLoad_SerializeExportMap);
 	UE_LOG(LogStreaming, Display, TEXT("LinkerLoad_FixupImportMap: %f"), LinkerLoad_FixupImportMap);
 	UE_LOG(LogStreaming, Display, TEXT("LinkerLoad_FixupExportMap: %f"), LinkerLoad_FixupExportMap);
+	UE_LOG(LogStreaming, Display, TEXT("LinkerLoad_SerializeMetaData: %f"), LinkerLoad_SerializeMetaData);
 	UE_LOG(LogStreaming, Display, TEXT("LinkerLoad_SerializeDependsMap: %f"), LinkerLoad_SerializeDependsMap);
 	UE_LOG(LogStreaming, Display, TEXT("LinkerLoad_SerializePreloadDependencies: %f"), LinkerLoad_SerializePreloadDependencies);
 	UE_LOG(LogStreaming, Display, TEXT("LinkerLoad_CreateExportHash: %f"), LinkerLoad_CreateExportHash);
@@ -256,6 +257,7 @@ void FLoadTimeTracker::ResetRawLoadTimes()
 	LinkerLoad_SerializeExportMap = 0.0;
 	LinkerLoad_FixupImportMap = 0.0;
 	LinkerLoad_FixupExportMap = 0.0;
+	LinkerLoad_SerializeMetaData = 0.0;
 	LinkerLoad_SerializeDependsMap = 0.0;
 	LinkerLoad_SerializePreloadDependencies = 0.0;
 	LinkerLoad_CreateExportHash = 0.0;

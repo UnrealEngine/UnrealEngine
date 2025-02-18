@@ -166,7 +166,7 @@ void FKCHandler_CallFunction::CreateFunctionCallStatement(FKismetFunctionContext
 
 		UEdGraphPin* LatentInfoPin = nullptr;
 
-		if (TMap<FName, FString>* MetaData = UMetaData::GetMapForObject(Function))
+		if (TMap<FName, FString>* MetaData = FMetaData::GetMapForObject(Function))
 		{
 			for (TMap<FName, FString>::TConstIterator It(*MetaData); It; ++It)
 			{

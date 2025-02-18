@@ -1622,7 +1622,7 @@ TMap<FName, FString> UEditorAssetSubsystem::GetMetadataTagValues(UObject* Object
 #if WITH_EDITORONLY_DATA
 	if (Object)
 	{
-		TMap<FName, FString>* TagValues = UMetaData::GetMapForObject(Object);
+		TMap<FName, FString>* TagValues = FMetaData::GetMapForObject(Object);
 		if (TagValues != nullptr)
 		{
 			return *TagValues;
@@ -1651,7 +1651,7 @@ FString UEditorAssetSubsystem::GetMetadataTag(UObject* Object, FName Tag)
 		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("GetMetadataTag failed: Object is null."));
 		return FString();
 	}
-	return Object->GetPackage()->GetMetaData()->GetValue(Object, Tag);
+	return Object->GetPackage()->GetMetaData().GetValue(Object, Tag);
 #else
 	return FString();
 #endif // WITH_EDITORONLY_DATA
@@ -1673,7 +1673,7 @@ void UEditorAssetSubsystem::SetMetadataTag(UObject* Object, FName Tag, const FSt
 		return;
 	}
 	Object->Modify();
-	Object->GetPackage()->GetMetaData()->SetValue(Object, Tag, *Value);
+	Object->GetPackage()->GetMetaData().SetValue(Object, Tag, *Value);
 #endif // WITH_EDITORONLY_DATA
 }
 
@@ -1693,7 +1693,7 @@ void UEditorAssetSubsystem::RemoveMetadataTag(UObject* Object, FName Tag)
 		return;
 	}
 	Object->Modify();
-	Object->GetPackage()->GetMetaData()->RemoveValue(Object, Tag);
+	Object->GetPackage()->GetMetaData().RemoveValue(Object, Tag);
 #endif // WITH_EDITORONLY_DATA
 }
 

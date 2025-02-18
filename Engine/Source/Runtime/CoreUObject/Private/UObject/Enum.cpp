@@ -945,8 +945,7 @@ bool UEnum::HasMetaData( const TCHAR* Key, int32 NameIndex/*=INDEX_NONE*/ ) cons
 	UPackage* Package = GetOutermost();
 	check(Package);
 
-	UMetaData* MetaData = Package->GetMetaData();
-	check(MetaData);
+	FMetaData& MetaData = Package->GetMetaData();
 
 	FString KeyString;
 
@@ -962,7 +961,7 @@ bool UEnum::HasMetaData( const TCHAR* Key, int32 NameIndex/*=INDEX_NONE*/ ) cons
 	{
 		KeyString = Key;
 	}
-	bResult = MetaData->HasValue( this, *KeyString );
+	bResult = MetaData.HasValue( this, *KeyString );
 	
 	return bResult;
 }
@@ -972,8 +971,7 @@ FString UEnum::GetMetaData( const TCHAR* Key, int32 NameIndex/*=INDEX_NONE*/, bo
 	UPackage* Package = GetOutermost();
 	check(Package);
 
-	UMetaData* MetaData = Package->GetMetaData();
-	check(MetaData);
+	FMetaData& MetaData = Package->GetMetaData();
 
 	FString KeyString;
 
@@ -989,7 +987,7 @@ FString UEnum::GetMetaData( const TCHAR* Key, int32 NameIndex/*=INDEX_NONE*/, bo
 		KeyString = Key;
 	}
 
-	FString ResultString = MetaData->GetValue( this, *KeyString );
+	FString ResultString = MetaData.GetValue( this, *KeyString );
 	
 	// look in the engine ini, in a section named after the metadata key we are looking for, and the enum's name (KeyString)
 	if (bAllowRemap && ResultString.StartsWith(TEXT("ini:")))
@@ -1009,8 +1007,7 @@ void UEnum::SetMetaData( const TCHAR* Key, const TCHAR* InValue, int32 NameIndex
 	UPackage* Package = GetOutermost();
 	check(Package);
 
-	UMetaData* MetaData = Package->GetMetaData();
-	check(MetaData);
+	FMetaData& MetaData = Package->GetMetaData();
 
 	FString KeyString;
 
@@ -1026,7 +1023,7 @@ void UEnum::SetMetaData( const TCHAR* Key, const TCHAR* InValue, int32 NameIndex
 		KeyString = Key;
 	}
 
-	MetaData->SetValue( this, *KeyString, InValue );
+	MetaData.SetValue( this, *KeyString, InValue );
 }
 
 void UEnum::RemoveMetaData( const TCHAR* Key, int32 NameIndex/*=INDEX_NONE*/) const
@@ -1034,8 +1031,7 @@ void UEnum::RemoveMetaData( const TCHAR* Key, int32 NameIndex/*=INDEX_NONE*/) co
 	UPackage* Package = GetOutermost();
 	check(Package);
 
-	UMetaData* MetaData = Package->GetMetaData();
-	check(MetaData);
+	FMetaData& MetaData = Package->GetMetaData();
 
 	FString KeyString;
 
@@ -1051,7 +1047,7 @@ void UEnum::RemoveMetaData( const TCHAR* Key, int32 NameIndex/*=INDEX_NONE*/) co
 		KeyString = Key;
 	}
 
-	MetaData->RemoveValue( this, *KeyString );
+	MetaData.RemoveValue( this, *KeyString );
 }
 
 #endif // WITH_METADATA

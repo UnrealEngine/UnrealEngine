@@ -741,7 +741,7 @@ uint32 FWorldPartitionHLODUtilities::BuildHLOD(AWorldPartitionHLOD* InHLODActor)
 	    TArray<UObject*> ObjectsToRename;
 	    ForEachObjectWithOuter(InHLODActor->GetPackage(), [&ObjectsToRename](UObject* Obj)
 	    {
-		    if (!Obj->IsA<AActor>() && !Obj->IsA<UMetaData>() && !Obj->IsA<UWorld>())
+		    if (!Obj->IsA<AActor>() && !Obj->IsA<UWorld>())
 		    {
 			    ObjectsToRename.Add(Obj);
 		    }

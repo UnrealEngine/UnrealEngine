@@ -641,15 +641,6 @@ void ULevel::CleanupLevel(bool bCleanupResources, bool bUnloadFromEditor)
 #endif
 }
 
-void ULevel::CleanupReferences()
-{
-	// Make sure MetaData is not marked as standalone as this will prevent the level from being GC'd
-	if (GetOutermost()->HasMetaData())
-	{
-		GetOutermost()->GetMetaData()->ClearFlags(RF_Standalone);
-	}
-}
-
 void ULevel::PostInitProperties()
 {
 	Super::PostInitProperties();
@@ -1424,13 +1415,6 @@ void ULevel::PostLoad()
 									Actors.Add(Actor);
 								}
 								bFoundActor = true;
-							}
-							// In PIE, we make sure to clear RF_Standalone flag on objects in external packages (UMetaData) 
-							// This guarantees that external packages of actors that are destroyed during the PIE session will
-							// properly get GC'ed and will allow future edits/modifications of OFPA actors.
-							if (bPackageForPIE)
-							{
-								PackageObject->ClearFlags(RF_Standalone);
 							}
 							return true;
 						}, false);

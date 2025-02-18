@@ -73,7 +73,7 @@ struct FRestoreReimportData
 		}
 		EditorObject = Mesh;
 		OriginalName = Mesh->GetName();
-		TMap<FName, FString>* ObjectMetaDataPtr = Mesh->GetOutermost()->GetMetaData()->GetMapForObject(Mesh);
+		TMap<FName, FString>* ObjectMetaDataPtr = Mesh->GetPackage()->GetMetaData().GetMapForObject(Mesh);
 		if (ObjectMetaDataPtr && ObjectMetaDataPtr->Num() > 0)
 		{
 			ObjectMetaData = *ObjectMetaDataPtr;
@@ -116,9 +116,8 @@ struct FRestoreReimportData
 		if (ObjectMetaData.Num() > 0)
 		{
 			//Package was recreate so restore the metadata
-			UMetaData* PackageMetaData = DupObject->GetOutermost()->GetMetaData();
-			checkSlow(PackageMetaData);
-			PackageMetaData->SetObjectValues(DupObject, MoveTemp(ObjectMetaData));
+			FMetaData& PackageMetaData = DupObject->GetPackage()->GetMetaData();
+			PackageMetaData.SetObjectValues(DupObject, MoveTemp(ObjectMetaData));
 		}
 		//Since all loaded package are add to root, we have to remove the dup from the root
 		DupObject->RemoveFromRoot();

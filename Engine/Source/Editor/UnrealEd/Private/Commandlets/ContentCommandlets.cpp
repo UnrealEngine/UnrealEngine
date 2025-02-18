@@ -874,22 +874,10 @@ void UResavePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filename)
 
 			if (bSavePackage == true)
 			{
-				bool bIsEmpty = true;
-				// Check to see if this package contains only metadata, and if so delete the package instead of resaving it
-
-				TArray<UObject *> ObjectsInOuter;
+				TArray<UObject*> ObjectsInOuter;
 				GetObjectsWithOuter(Package, ObjectsInOuter);
-				for (UObject* Obj : ObjectsInOuter)
-				{
-					if (!Obj->IsA(UMetaData::StaticClass()))
-					{
-						// This package has a real object
-						bIsEmpty = false;
-						break;
-					}
-				}
 
-				if (bIsEmpty)
+				if (ObjectsInOuter.IsEmpty())
 				{
 					bSavePackage = false;
 					Package = nullptr;

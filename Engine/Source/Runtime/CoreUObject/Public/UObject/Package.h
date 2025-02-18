@@ -28,6 +28,10 @@
 #include "UObject/ObjectVersion.h"
 #include "UObject/UObjectGlobals.h"
 
+#if WITH_METADATA
+#include "UObject/MetaData.h"
+#endif
+
 #if WITH_EDITORONLY_DATA
 #include "IO/IoHash.h"
 #endif
@@ -46,7 +50,6 @@ class FSavePackageContext;
 class FString;
 class ITargetPlatform;
 class UFunction;
-class UMetaData;
 struct FAssetData;
 struct FMD5Hash;
 struct FPackageSaveInfo;
@@ -314,8 +317,8 @@ private:
 	TUniquePtr<FAdditionalInfo> AdditionalInfo;
 
 #if WITH_METADATA
-	// MetaData for the editor, or NULL in the game
-	class UMetaData* MetaData;
+	// MetaData for the editor
+	FMetaData MetaData;
 #endif // WITH_METADATA
 
 #if WITH_EDITORONLY_DATA
@@ -460,13 +463,6 @@ private:
 			AdditionalInfo = MakeUnique<FAdditionalInfo>();
 			AdditionalInfo->FileSize = MoveTemp(InFileSize);
 		}
-	}
-
-	void SetMetaData(UMetaData* InMetaData)
-	{
-#if WITH_METADATA
-		MetaData = InMetaData;
-#endif // WITH_METADATA
 	}
 
 public:
@@ -641,10 +637,6 @@ public:
 	{
 		return bCanBeImported;
 	}
-	/**
-	* Tags the Package's metadata
-	*/
-	COREUOBJECT_API virtual void TagSubobjects(EObjectFlags NewFlags) override;
 
 	/**
 	* Called to indicate that this package contains a ULevel or UWorld object.
@@ -944,27 +936,16 @@ public:
 	////////////////////////////////////////////////////////
 	// MetaData 
 
-	/** 
-	 * Return if the package currently has an assigned metadata object
-	 * @returns true if there's an assigned metadata
-	 */
-	bool HasMetaData() const
-	{
 #if WITH_METADATA
-		return MetaData != nullptr;
-#else
-		return false;
-#endif // WITH_METADATA
-	}
-
 	/**
 	* Gets (after possibly creating) a metadata object for this package
 	*
-	* @param	bAllowLoadObject				Can load an object to find it's UMetaData if not currently loaded.
+	* @param	bAllowLoadObject				Can load an object to find it's FMetaData if not currently loaded.
 	*
-	* @return A valid UMetaData pointer for all objects in this package
+	* @return A valid FMetaData pointer for all objects in this package
 	*/
-	COREUOBJECT_API class UMetaData* GetMetaData();
+	COREUOBJECT_API FMetaData& GetMetaData();
+#endif
 
 	/**
 	* Save one specific object (along with any objects it references contained within the same Outer) into an Unreal package.
@@ -1024,7 +1005,6 @@ public:
 	COREUOBJECT_API static bool IsEmptyPackage(UPackage* Package, const UObject* LastReferencer = NULL);
 
 private:
-	friend void DeclareIntrinsicUPackageMembers();
 	static FSavePackageResultStruct Save2(UPackage* InPackage, UObject* InAsset, const TCHAR* InFilename, const FSavePackageArgs& SaveArgs);
 };
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

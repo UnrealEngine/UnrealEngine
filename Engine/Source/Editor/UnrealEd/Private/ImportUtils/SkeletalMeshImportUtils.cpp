@@ -312,8 +312,8 @@ TSharedPtr<FExistingSkelMeshData> SkeletalMeshImportUtils::SaveExistingSkelMeshD
 	const int32 SafeReimportLODIndex = ReimportLODIndex < 0 ? 0 : ReimportLODIndex;
 	TSharedPtr<FExistingSkelMeshData> ExistingMeshDataPtr(MakeShared<FExistingSkelMeshData>());
 
-	//Save the package UMetaData
-	TMap<FName, FString>* MetaDataTagValues = UMetaData::GetMapForObject(SourceSkeletalMesh);
+	//Save the package FMetaData
+	TMap<FName, FString>* MetaDataTagValues = FMetaData::GetMapForObject(SourceSkeletalMesh);
 	if (MetaDataTagValues && MetaDataTagValues->Num() > 0)
 	{
 		ExistingMeshDataPtr->ExistingUMetaDataTagValues = *MetaDataTagValues;

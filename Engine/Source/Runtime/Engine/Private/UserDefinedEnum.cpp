@@ -116,15 +116,15 @@ void UUserDefinedEnum::PostEditChangeProperty(FPropertyChangedEvent& PropertyCha
 
 	UPackage* Package = GetOutermost();
 	check(Package);
-	UMetaData* PackageMetaData = Package->GetMetaData();
+	FMetaData& PackageMetaData = Package->GetMetaData();
 
 	if (!EnumDescription.IsEmpty())
 	{
-		PackageMetaData->SetValue(this, NAME_Tooltip, *EnumDescription.ToString());
+		PackageMetaData.SetValue(this, NAME_Tooltip, *EnumDescription.ToString());
 	}
 	else
 	{
-		PackageMetaData->RemoveValue(this, NAME_Tooltip);
+		PackageMetaData.RemoveValue(this, NAME_Tooltip);
 	}
 }
 

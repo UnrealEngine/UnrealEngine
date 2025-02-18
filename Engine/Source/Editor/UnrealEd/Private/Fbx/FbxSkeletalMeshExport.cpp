@@ -620,7 +620,7 @@ void ExportObjectMetadataToBones(const UObject* ObjectToExport, const TArray<Fbx
 	}
 
 	// Retrieve the metadata map without creating it
-	const TMap<FName, FString>* MetadataMap = UMetaData::GetMapForObject(ObjectToExport);
+	const TMap<FName, FString>* MetadataMap = FMetaData::GetMapForObject(ObjectToExport);
 	if (MetadataMap)
 	{
 		// Map the nodes to their names for fast access

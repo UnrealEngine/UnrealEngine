@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DynamicColumnGenerator.h"
 
@@ -110,7 +110,7 @@ namespace UE::Editor::DataStorage
 			// The value will contain the identifier
 			TStringBuilder<256> IdentifierStringBuilder;
 			Identifier.AppendString(IdentifierStringBuilder);
-			NewScriptStruct->GetPackage()->GetMetaData()->SetValue(NewScriptStruct, TEXT("EditorDataStorage_DerivedFromDynamicTemplate"), IdentifierStringBuilder.ToString());
+			NewScriptStruct->GetPackage()->GetMetaData().SetValue(NewScriptStruct, TEXT("EditorDataStorage_DerivedFromDynamicTemplate"), IdentifierStringBuilder.ToString());
 			const int32 Index = GeneratedColumnData.Emplace(FGeneratedColumnRecord
 			{
 				.Identifier = Identifier,

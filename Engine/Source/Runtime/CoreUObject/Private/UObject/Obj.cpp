@@ -2418,11 +2418,11 @@ void UObject::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 
-	// Check if there's a UMetaData for this object that has tags that are requested in the settings to be transferred to the Asset Registry
+	// Check if there's a FMetaData for this object that has tags that are requested in the settings to be transferred to the Asset Registry
 	const TSet<FName>& MetaDataTagsForAR = GetMetaDataTagsForAssetRegistry();
 	if (MetaDataTagsForAR.Num() > 0)
 	{
-		TMap<FName, FString>* MetaDataMap = UMetaData::GetMapForObject(this);
+		TMap<FName, FString>* MetaDataMap = FMetaData::GetMapForObject(this);
 		if (MetaDataMap)
 		{
 			for (TMap<FName, FString>::TConstIterator It(*MetaDataMap); It; ++It)

@@ -3232,7 +3232,7 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 				ClonedParam->Next = nullptr;
 				PropertyListBuilder.AppendNoTerminate(*ClonedParam);
 			}
-			UMetaData::CopyMetadata(SignatureFn, NewFunction);
+			FMetaData::CopyMetadata(SignatureFn, NewFunction);
 		}
 		else
 		{

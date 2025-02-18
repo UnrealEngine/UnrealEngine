@@ -1290,14 +1290,10 @@ void UInterchangeGenericAssetsPipeline::AddMetaData(UObject* CreatedAsset, const
 
 	bool bAssetIsActor = CreatedAsset->IsA<AActor>();
 #if WITH_EDITORONLY_DATA
-	UMetaData* MetaData = CreatedAsset->GetOutermost()->GetMetaData();
+	FMetaData& MetaData = CreatedAsset->GetPackage()->GetMetaData();
 #endif
 
-	bool bProcessMetaData = 
-#if WITH_EDITORONLY_DATA
-		MetaData ||
-#endif
-		bAssetIsActor;
+	bool bProcessMetaData = bAssetIsActor;
 
 	TMap<FString, FString> MetaDataMap;
 	if (bProcessMetaData)
@@ -1532,43 +1528,40 @@ void UInterchangeGenericAssetsPipeline::AddMetaData(UObject* CreatedAsset, const
 
 #if WITH_EDITORONLY_DATA
 	//Add UObject package meta data
-	if (MetaData)
+	//Cleanup existing INTERCHANGE_ prefix metadata name for this object (in case we re-import)
 	{
-		//Cleanup existing INTERCHANGE_ prefix metadata name for this object (in case we re-import)
+		TArray<FName> InterchangeMetaDataKeys;
+		if(TMap<FName, FString>* MetaDataMapPtr = MetaData.GetMapForObject(CreatedAsset))
 		{
-			TArray<FName> InterchangeMetaDataKeys;
-			if(TMap<FName, FString>* MetaDataMapPtr = MetaData->GetMapForObject(CreatedAsset))
+			for (const TPair<FName, FString>& ObjectMetadata : *MetaDataMapPtr)
 			{
-				for (const TPair<FName, FString>& ObjectMetadata : *MetaDataMapPtr)
+				if (ObjectMetadata.Key.ToString().StartsWith(InterchangeMetaDataPrefix))
 				{
-					if (ObjectMetadata.Key.ToString().StartsWith(InterchangeMetaDataPrefix))
-					{
-						InterchangeMetaDataKeys.Add(ObjectMetadata.Key);
-					}
+					InterchangeMetaDataKeys.Add(ObjectMetadata.Key);
 				}
-				for (const FName& MetaDataKey : InterchangeMetaDataKeys)
-				{
-					MetaData->RemoveValue(CreatedAsset, MetaDataKey);
-				}
+			}
+			for (const FName& MetaDataKey : InterchangeMetaDataKeys)
+			{
+				MetaData.RemoveValue(CreatedAsset, MetaDataKey);
 			}
 		}
-		for (const TPair<FString, FString>& MetaDataPair : MetaDataMap)
+	}
+	for (const TPair<FString, FString>& MetaDataPair : MetaDataMap)
+	{
+		FString MetaDataKeyStr = InterchangeMetaDataPrefix + MetaDataPair.Key;
+		if (MetaDataKeyStr.Len() < NAME_SIZE)
 		{
-			FString MetaDataKeyStr = InterchangeMetaDataPrefix + MetaDataPair.Key;
-			if (MetaDataKeyStr.Len() < NAME_SIZE)
-			{
-				const FName& MetaDataKey = FName(MetaDataKeyStr);
-				//SetValue either add the key or set the new value
-				MetaData->SetValue(CreatedAsset, MetaDataKey, *MetaDataPair.Value);
-			}
-			else if (!bHasNotify_MetaDataAttributeKeyNameTooLong)
-			{
-				bHasNotify_MetaDataAttributeKeyNameTooLong = true;
-				//We cannot add this meta data, notify the user the meta attribute key name is too long
-				UInterchangeResultWarning_Generic* Message = AddMessage<UInterchangeResultWarning_Generic>();
-				Message->Text = FText::Format(NSLOCTEXT("UInterchangeGenericAssetsPipeline", "MetadataKeyNameTooLong", "One or more metadata key(s) cannot be added because the name exceeds the maximum length ({0}) allowed by the engine. The metadata is provided by the source file node's custom attributes."),
-					FText::AsNumber(NAME_SIZE));
-			}
+			const FName& MetaDataKey = FName(MetaDataKeyStr);
+			//SetValue either add the key or set the new value
+			MetaData.SetValue(CreatedAsset, MetaDataKey, *MetaDataPair.Value);
+		}
+		else if (!bHasNotify_MetaDataAttributeKeyNameTooLong)
+		{
+			bHasNotify_MetaDataAttributeKeyNameTooLong = true;
+			//We cannot add this meta data, notify the user the meta attribute key name is too long
+			UInterchangeResultWarning_Generic* Message = AddMessage<UInterchangeResultWarning_Generic>();
+			Message->Text = FText::Format(NSLOCTEXT("UInterchangeGenericAssetsPipeline", "MetadataKeyNameTooLong", "One or more metadata key(s) cannot be added because the name exceeds the maximum length ({0}) allowed by the engine. The metadata is provided by the source file node's custom attributes."),
+				FText::AsNumber(NAME_SIZE));
 		}
 	}
 #endif

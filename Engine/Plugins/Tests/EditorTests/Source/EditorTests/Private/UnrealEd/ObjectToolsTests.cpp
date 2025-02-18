@@ -201,10 +201,6 @@ bool FObjectToolsTests_GatherObjectReferencersForDeletion::RunTest(const FString
 {
 	UPackage* TempPackage = NewObject<UPackage>(nullptr, TEXT("/Engine/Editor/ObjectToolsTests/Transient"), RF_Transient);
 
-	// Make sure the MetaData of the package exists because it is standalone and can interfere with the whole reference gathering
-	UMetaData* MetaData = TempPackage->GetMetaData();
-	check(MetaData);
-
 	UObjectToolsTestObject* ObjectInPackage = NewObject<UObjectToolsTestObject>(TempPackage, NAME_None, RF_Transactional);
 
 	//Make sure we do not use the legacy referencers for deletion
@@ -308,10 +304,6 @@ bool FObjectToolsTests_ForceDeleteObjects::RunTest(const FString&)
 
 	UPackage* TempPackageA = NewObject<UPackage>(nullptr, TEXT("/Engine/Editor/ObjectToolsTests/Transient"), RF_Transient);
 	UPackage* TempPackageB = NewObject<UPackage>(nullptr, TEXT("/Engine/Editor/ObjectToolsTests/Transient"), RF_Transient);
-
-	// Make sure the MetaData of the package exists because it is standalone and can interfere with the whole reference gathering
-	verify(TempPackageA->GetMetaData());
-	verify(TempPackageB->GetMetaData());
 
 	UObjectToolsTestObject* ObjectInPackageA = NewObject<UObjectToolsTestObject>(TempPackageA, NAME_None, RF_Transactional | RF_Standalone);
 	UObjectToolsTestObject* ObjectInPackageB = NewObject<UObjectToolsTestObject>(TempPackageB, NAME_None, RF_Transactional | RF_Standalone);

@@ -112,7 +112,6 @@ void SaveAsset(UObject* InObject)
 
 	double StartTime = FPlatformTime::Seconds();
 
-	UMetaData *MetaData = Package->GetMetaData();
 	FSavePackageArgs SaveArgs;
 	SaveArgs.TopLevelFlags = RF_Standalone;
 	SaveArgs.SaveFlags = SAVE_NoError | SAVE_Async;

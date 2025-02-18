@@ -4434,12 +4434,6 @@ void UAssetRegistryImpl::AssetDeleted(UObject* DeletedAsset)
 			if (bIsEmptyPackage)
 			{
 				GuardedData.AddEmptyPackage(DeletedObjectPackage->GetFName());
-
-				// If there is a package metadata object, clear the standalone flag so the package can be truly emptied upon GC
-				if (UMetaData* MetaData = DeletedObjectPackage->GetMetaData())
-				{
-					MetaData->ClearFlags(RF_Standalone);
-				}
 			}
 			bShouldSkipAsset = GuardedData.ShouldSkipAsset(DeletedAsset);
 		}

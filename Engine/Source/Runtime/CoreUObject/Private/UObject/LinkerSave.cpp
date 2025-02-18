@@ -443,7 +443,7 @@ FArchive& FLinkerSave::operator<<(FSoftObjectPath& SoftObjectPath)
 {
 	// Map soft object path to indices if we aren't currently serializing the list itself
 	// and we actually built one, cooking might want to serialize soft object path directly for example
-	if (!bIsWritingHeader && SoftObjectPathList.Num() > 0)
+	if (!bIsWritingHeaderSoftObjectPaths && SoftObjectPathList.Num() > 0)
 	{
 		int32 Save = MapSoftObjectPath(SoftObjectPath);
 		bool bPathMapped = Save != INDEX_NONE;

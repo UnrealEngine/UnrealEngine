@@ -260,8 +260,6 @@ void PreSavePackage(FSaveContext& SaveContext)
 	{
 		Package->SetPersistentGuid(FGuid::NewGuid());
 	}
-	// Create or cache metadata on the Package so it isn't searched for once we enter the save scope where it is illegal
-	Package->GetMetaData();
 #endif //WITH_EDITOR
 }
 
@@ -443,6 +441,12 @@ ESavePackageResult HarvestPackage(FSaveContext& SaveContext)
 		{
 			Harvester.HarvestPackageHeaderName(UE::SavePackageUtilities::NAME_PrestreamPackage);
 		}
+
+#if WITH_METADATA
+		// Harvest package MetaData
+		FMetaData& PackageMetaData = SaveContext.GetPackage()->GetMetaData();
+		Harvester << PackageMetaData;
+#endif
 
 		// if we have a WorldTileInfo, we need to harvest its dependencies as well, i.e. Custom Version
 		if (FWorldTileInfo* WorldTileInfo = SaveContext.GetPackage()->GetWorldTileInfo())
@@ -1889,7 +1893,6 @@ ESavePackageResult WritePackageHeader(FStructuredArchive::FRecord& StructuredArc
 #if WITH_EDITOR
 	FArchiveStackTraceIgnoreScope IgnoreDiffScope(SaveContext.IsIgnoringHeaderDiff());
 #endif
-	TGuardValue<bool> Guard(Linker->bIsWritingHeader, true);
 
 	// Write Dummy Summary
 	{
@@ -1910,6 +1913,8 @@ ESavePackageResult WritePackageHeader(FStructuredArchive::FRecord& StructuredArc
 
 	// Write Soft Object Paths
 	{
+		TGuardValue<bool> Guard(Linker->bIsWritingHeaderSoftObjectPaths, true);
+
 		SCOPED_SAVETIMER(UPackage_Save_SaveSoftObjectPaths);
 		// Save soft object paths references
 		Linker->Summary.SoftObjectPathsOffset = (int32)Linker->Tell();
@@ -1927,6 +1932,15 @@ ESavePackageResult WritePackageHeader(FStructuredArchive::FRecord& StructuredArc
 		SCOPED_SAVETIMER(UPackage_Save_WriteGatherableTextData);
 		WriteGatherableText(StructuredArchiveRoot, SaveContext);
 	}
+
+#if WITH_METADATA
+	// Save MetaData
+	if (!SaveContext.IsSaveOptional())
+	{
+		SCOPED_SAVETIMER(UPackage_Save_WriteMetaData);
+		UE::SavePackageUtilities::SaveMetaData(SaveContext.GetPackage(), Linker, StructuredArchiveRoot);
+	}
+#endif
 
 	// Save Dummy Import Map, overwritten later.
 	{
@@ -2083,11 +2097,20 @@ ESavePackageResult WritePackageTextHeader(FStructuredArchive::FRecord& Structure
 		SCOPED_SAVETIMER(UPackage_Save_SaveThumbnails);
 		UE::SavePackageUtilities::SaveThumbnails(SaveContext.GetPackage(), Linker, StructuredArchiveRoot.EnterField(TEXT("Thumbnails")));
 	}
+
 	// Save level information used by World browser
 	{
 		SCOPED_SAVETIMER(UPackage_Save_WorldLevelData);
 		UE::SavePackageUtilities::SaveWorldLevelInfo(SaveContext.GetPackage(), Linker, StructuredArchiveRoot);
 	}
+
+#if WITH_METADATA
+	// Save meta data information
+	{
+		SCOPED_SAVETIMER(UPackage_Save_WriteMetaData);
+		UE::SavePackageUtilities::SaveMetaData(SaveContext.GetPackage(), Linker, StructuredArchiveRoot);
+	}
+#endif
 
 	return ReturnSuccessOrCancel();
 }

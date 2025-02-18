@@ -3077,18 +3077,6 @@ public:
 };
 
 /**
- * @note The full C++ class is located here: Engine\Source\Runtime\CoreUObject\Public\UObject\MetaData.h
- */
-
-UCLASS(noexport, intrinsic, MatchedSerializers, Config = Engine)
-class UMetaData : public UObject
-{
-	GENERATED_BODY()
-public:
-	UMetaData(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
-};
-
-/**
  * @note The full C++ class is located here: Engine\Source\Runtime\CoreUObject\Public\UObject\UnrealTypePrivate.h
  */
 

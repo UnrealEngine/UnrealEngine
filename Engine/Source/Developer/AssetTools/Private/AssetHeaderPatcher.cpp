@@ -797,6 +797,7 @@ void PatchSummaryOffsets(FPackageFileSummary& Dst, int64 OffsetFrom, int64 Offse
 				{ UE_POPULATE_OFFSET_INFO(NameOffset) },
 				{ UE_POPULATE_OFFSET_INFO(SoftObjectPathsOffset) },
 				{ UE_POPULATE_OFFSET_INFO(GatherableTextDataOffset) },
+				{ UE_POPULATE_OFFSET_INFO(MetaDataOffset) },
 				{ UE_POPULATE_OFFSET_INFO(ImportOffset) },
 				{ UE_POPULATE_OFFSET_INFO(ExportOffset) },
 				{ UE_POPULATE_OFFSET_INFO(DependsOffset) },

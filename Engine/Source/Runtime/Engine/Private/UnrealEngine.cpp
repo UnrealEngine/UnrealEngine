@@ -8423,7 +8423,7 @@ bool UEngine::HandleListLoadedPackagesCommand( const TCHAR* Cmd, FOutputDevice& 
 			UClass* AssetType = nullptr;
 			for (UObject* Object : ObjectsInPackageTemp)
 			{
-				if (!Object->IsA(UMetaData::StaticClass()) && !Object->IsA(UClass::StaticClass()) && !Object->HasAnyFlags(RF_ClassDefaultObject))
+				if (!Object->IsA(UClass::StaticClass()) && !Object->HasAnyFlags(RF_ClassDefaultObject))
 				{
 					AssetType = Object->GetClass();
 					break;

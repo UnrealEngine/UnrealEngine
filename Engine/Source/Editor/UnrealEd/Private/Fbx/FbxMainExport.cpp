@@ -4792,7 +4792,7 @@ void FFbxExporter::ExportObjectMetadata(const UObject* ObjectToExport, FbxNode* 
 	if (ObjectToExport && Node)
 	{
 		// Retrieve the metadata map without creating it
-		const TMap<FName, FString>* MetadataMap = UMetaData::GetMapForObject(ObjectToExport);
+		const TMap<FName, FString>* MetadataMap = FMetaData::GetMapForObject(ObjectToExport);
 		if (MetadataMap)
 		{
 			static const FString MetadataPrefix(FBX_METADATA_PREFIX);

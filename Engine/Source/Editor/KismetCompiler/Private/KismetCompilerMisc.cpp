@@ -506,7 +506,7 @@ void FKismetCompilerUtilities::ConsignToOblivion(UClass* OldClass, bool bForceNo
 		// Use the Kismet class reinstancer to ensure that the CDO and any existing instances of this class are cleaned up!
 		TSharedPtr<FBlueprintCompileReinstancer> CTOResinstancer = FBlueprintCompileReinstancer::Create(OldClass);
 
-		UPackage* OwnerOutermost = OldClass->GetOutermost();
+		UPackage* OwnerPackage = OldClass->GetPackage();
 		if( OldClass->ClassDefaultObject )
 		{
 			// rename to a temp name, move into transient package
@@ -531,7 +531,7 @@ void FKismetCompilerUtilities::ConsignToOblivion(UClass* OldClass, bool bForceNo
 		OldClass->Rename(*BaseName, GetTransientPackage(), (REN_DontCreateRedirectors | REN_NonTransactional));
 
 		// Make sure MetaData doesn't have any entries to the class we just renamed out of package
-		OwnerOutermost->GetMetaData()->RemoveMetaDataOutsidePackage();
+		OwnerPackage->GetMetaData().RemoveMetaDataOutsidePackage(OwnerPackage);
 	}
 }
 

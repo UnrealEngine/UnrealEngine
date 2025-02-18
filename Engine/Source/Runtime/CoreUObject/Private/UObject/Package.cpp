@@ -120,10 +120,6 @@ void UPackage::PostInitProperties()
 	SetLinkerPackageVersion(GPackageFileUEVersion);
 	SetLinkerLicenseeVersion(GPackageFileLicenseeUEVersion);
 
-#if WITH_METADATA
-	SetMetaData(nullptr);
-#endif // WITH_METADATA
-
 #if WITH_EDITORONLY_DATA
 	// Always generate a new unique PersistentGuid, required for new disk packages.
 	// For existing disk packages it will be replaced with the existing PersistentGuid when loading the package summary.
@@ -271,44 +267,17 @@ TArray<UPackage*> UPackage::GetExternalPackages() const
 	return Result;
 }
 
+#if WITH_METADATA
 /**
  * Gets (after possibly creating) a metadata object for this package
  *
- * @return A valid UMetaData pointer for all objects in this package
+ * @return A valid FMetaData pointer for all objects in this package
  */
-UMetaData* UPackage::GetMetaData()
+FMetaData& UPackage::GetMetaData()
 {
-#if WITH_METADATA
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UMetaData* LocalMetaData = MetaData;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	// If there is no MetaData, try to find it.
-	if (LocalMetaData == nullptr)
-	{
-		LocalMetaData = FindObjectFast<UMetaData>(this, FName(NAME_PackageMetaData));
-
-		// If MetaData is null then it wasn't loaded by linker, so we have to create it.
-		if(LocalMetaData == nullptr)
-		{
-			LocalMetaData = NewObject<UMetaData>(this, NAME_PackageMetaData, RF_Standalone | RF_LoadCompleted);
-		}
-		SetMetaData(LocalMetaData);
-	}
-	check(LocalMetaData);
-
-	if (LocalMetaData->HasAnyFlags(RF_NeedLoad))
-	{
-		FLinkerLoad* MetaDataLinker = LocalMetaData->GetLinker();
-		check(MetaDataLinker);
-		MetaDataLinker->Preload(LocalMetaData);
-	}
-
-	return LocalMetaData;
-#else
-	return nullptr;
-#endif // WITH_METADATA
+	return MetaData;
 }
+#endif
 
 /**
  * Fully loads this package. Safe to call multiple times and won't clobber already loaded assets.
@@ -334,21 +303,6 @@ const FPackagePath& UPackage::GetLoadedPath() const
 void UPackage::SetLoadedPath(const FPackagePath& InPackagePath)
 {
 	LoadedPath = InPackagePath;
-}
-
-/** Tags generated objects with flags */
-void UPackage::TagSubobjects(EObjectFlags NewFlags)
-{
-	Super::TagSubobjects(NewFlags);
-
-#if WITH_METADATA
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (MetaData)
-	{
-		MetaData->SetFlags(NewFlags);
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // WITH_METADATA
 }
 
 /**
@@ -453,22 +407,7 @@ void UPackage::SetSavedHash(const FIoHash& InSavedHash)
 
 #endif
 
-#if WITH_METADATA
-
-void DeclareIntrinsicUPackageMembers()
-{
-	UE::GC::DeclareIntrinsicMembers(UPackage::StaticClass(), { UE_GC_MEMBER(UPackage, MetaData) });
-}
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UPackage, UObject,
-	{
-		DeclareIntrinsicUPackageMembers();
-	}
-);
-
-#else
 IMPLEMENT_CORE_INTRINSIC_CLASS(UPackage, UObject,
 	{
 	}
 );
-#endif // WITH_METADATA
