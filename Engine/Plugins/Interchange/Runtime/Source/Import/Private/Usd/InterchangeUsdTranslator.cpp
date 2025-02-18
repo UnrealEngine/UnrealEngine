@@ -41,6 +41,7 @@
 #include "InterchangeCameraNode.h"
 #include "InterchangeLightNode.h"
 #include "InterchangeManager.h"
+#include "InterchangeMaterialReferenceNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeSceneNode.h"
 #include "InterchangeShaderGraphNode.h"
@@ -95,6 +96,7 @@ namespace UE::InterchangeUsdTranslator::Private
 	const static FString LightPrefix = TEXT("\\Light\\");
 	const static FString LODPrefix = TEXT("\\LOD\\");
 	const static FString MaterialPrefix = TEXT("\\Material\\");
+	const static FString MaterialReferencePrefix = TEXT("\\MaterialReference\\");
 	const static FString MeshPrefix = TEXT("\\Mesh\\");
 	const static FString MorphTargetPrefix = TEXT("\\MorphTarget\\");
 	const static FString PrimitiveShapePrefix = TEXT("\\PrimitiveShape\\");
@@ -820,6 +822,61 @@ namespace UE::InterchangeUsdTranslator::Private
 		NodeContainer.AddNode(Node);
 	}
 
+	FString AddDisplayColorMaterialInstanceNodeIfNeeded(UInterchangeBaseNodeContainer& NodeContainer, const FString& DisplayColorDesc)
+	{
+		using namespace UsdUnreal::MaterialUtils;
+
+		FString NodeUid = MaterialPrefix + DisplayColorDesc;
+
+		// We'll treat the DisplayColorDesc (something like "!DisplayColor_1_0") as the material instance UID here
+		const UInterchangeShaderGraphNode* Node = Cast<UInterchangeShaderGraphNode>(NodeContainer.GetNode(NodeUid));
+		if (Node)
+		{
+			return NodeUid;
+		}
+
+		// Need to create a new instance
+		TOptional<FDisplayColorMaterial> ParsedMat = FDisplayColorMaterial::FromString(DisplayColorDesc);
+		if (!ParsedMat)
+		{
+			return {};
+		}
+		FString NodeName = ParsedMat->ToPrettyString();
+
+		UInterchangeShaderGraphNode* NewNode = NewObject<UInterchangeShaderGraphNode>(&NodeContainer);
+		NewNode->InitializeNode(NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
+		NewNode->AddBooleanAttribute(UE::Interchange::USD::ParseMaterialIdentifier, true);
+		NewNode->AddStringAttribute(*UE::Interchange::USD::DisplayColorDescIdentifier, DisplayColorDesc);
+
+		NodeContainer.AddNode(NewNode);
+
+		return NodeUid;
+	}
+
+	FString AddUnrealMaterialReferenceNodeIfNeeded(UInterchangeBaseNodeContainer& NodeContainer, const FString& ContentPath)
+	{
+		using namespace UsdUnreal::MaterialUtils;
+
+		// e.g. "\\MaterialReference\\/Game/MyFolder/Red.Red"
+		const FString NodeUid = MaterialReferencePrefix + ContentPath;
+
+		const UInterchangeMaterialReferenceNode* Node = Cast<UInterchangeMaterialReferenceNode>(NodeContainer.GetNode(NodeUid));
+		if (Node)
+		{
+			return NodeUid;
+		}
+
+		const FString DisplayName = FPaths::GetBaseFilename(ContentPath);
+
+		UInterchangeMaterialReferenceNode* NewNode = NewObject<UInterchangeMaterialReferenceNode>(&NodeContainer);
+		NewNode->InitializeNode(NodeUid, DisplayName, EInterchangeNodeContainerType::TranslatedAsset);
+		NewNode->SetCustomContentPath(ContentPath);
+
+		NodeContainer.AddNode(NewNode);
+
+		return NodeUid;
+	}
+
 	void UInterchangeUSDTranslatorImpl::SetMaterialSlotDependencies(
 		const FString& MaterialPrimName,
 		const FString& MaterialUid,
@@ -909,7 +966,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		TArray<FUsdMaterialXShaderGraph::FGeomProp>& GeomPropValues
 	)
 	{
-		FName RenderContext = TranslatorSettings ? TranslatorSettings->RenderContext : UnrealIdentifiers::UniversalRenderContext;
+		FName RenderContext = TranslatorSettings ? TranslatorSettings->RenderContext : UnrealIdentifiers::UnrealRenderContext;
 
 		// Check for any references of MaterialX
 #if WITH_EDITOR
@@ -1132,6 +1189,24 @@ namespace UE::InterchangeUsdTranslator::Private
 		UInterchangeBaseNodeContainer& NodeContainer
 	)
 	{
+		FName RenderContext = TranslatorSettings ? TranslatorSettings->RenderContext : UnrealIdentifiers::UniversalRenderContext;
+
+		// If this material has an unreal surface output and we're in the unreal render context, just emit a material reference,
+		// as we never want this to become a UMaterial / UMaterialInstance anyway.
+		//
+		// We could just early out here completely and not emit anything, as we also emit the material reference node on-demand, whenever
+		// we parse an actual material assignment from a Mesh. The user may have custom pipelines that expect to find these though,
+		// even if no mesh is actually using the materials
+		if (RenderContext == UnrealIdentifiers::UnrealRenderContext)
+		{
+			TOptional<FString> UnrealContentPath = UsdUtils::GetUnrealSurfaceOutput(Prim);
+			if (UnrealContentPath.IsSet())
+			{
+				UE::InterchangeUsdTranslator::Private::AddUnrealMaterialReferenceNodeIfNeeded(NodeContainer, UnrealContentPath.GetValue());
+				return;
+			}
+		}
+
 		FString PrimPath = Prim.GetPrimPath().GetString();
 		FString MaterialUid = MaterialPrefix + PrimPath;
 		FString MaterialPrimName(Prim.GetName().ToString());
@@ -1147,21 +1222,6 @@ namespace UE::InterchangeUsdTranslator::Private
 		{
 			SetMaterialSlotDependencies(MaterialPrimName, MaterialUid, NodeContainer, GeomPropValues, true);
 			return;
-		}
-
-		FName RenderContext = TranslatorSettings ? TranslatorSettings->RenderContext : UnrealIdentifiers::UniversalRenderContext;
-
-		if (RenderContext == UnrealIdentifiers::UnrealRenderContext)
-		{
-			UE_LOG(
-				LogUsd,
-				Warning,
-				TEXT(
-					"The 'unreal' render context is not yet supported via USD Interchange: The material '%s' will use the universal render context instead"
-				),
-				*PrimPath
-			);
-			RenderContext = UnrealIdentifiers::UniversalRenderContext;
 		}
 
 		UInterchangeShaderGraphNode* MaterialNode = NewObject<UInterchangeShaderGraphNode>(&NodeContainer);
@@ -1474,35 +1534,6 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 
 		CurrentLODSceneNodes.Reset();
-	}
-
-	void AddDisplayColorMaterialInstanceNodeIfNeeded(UInterchangeBaseNodeContainer& NodeContainer, const FString& DisplayColorDesc)
-	{
-		using namespace UsdUnreal::MaterialUtils;
-
-		FString NodeUid = MaterialPrefix + DisplayColorDesc;
-
-		// We'll treat the DisplayColorDesc (something like "!DisplayColor_1_0") as the material instance UID here
-		const UInterchangeShaderGraphNode* Node = Cast<UInterchangeShaderGraphNode>(NodeContainer.GetNode(DisplayColorDesc));
-		if (Node)
-		{
-			return;
-		}
-
-		// Need to create a new instance
-		TOptional<FDisplayColorMaterial> ParsedMat = FDisplayColorMaterial::FromString(DisplayColorDesc);
-		if (!ParsedMat)
-		{
-			return;
-		}
-		FString NodeName = ParsedMat->ToPrettyString();
-
-		UInterchangeShaderGraphNode* NewNode = NewObject<UInterchangeShaderGraphNode>(&NodeContainer);
-		NewNode->InitializeNode(NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
-		NewNode->AddBooleanAttribute(UE::Interchange::USD::ParseMaterialIdentifier, true);
-		NewNode->AddStringAttribute(*UE::Interchange::USD::DisplayColorDescIdentifier, DisplayColorDesc);
-
-		NodeContainer.AddNode(NewNode);
 	}
 
 	void AddLightNode(const UE::FUsdPrim& Prim, UInterchangeBaseNodeContainer& NodeContainer)
@@ -1850,24 +1881,23 @@ namespace UE::InterchangeUsdTranslator::Private
 
 			for (const UsdUtils::FUsdPrimMaterialSlot& Slot : Assignments.Slots)
 			{
-				// Use the material prim path/display color desc as the material slot name, because Interchange
-				// already has a mechanism to merge material slots with the same name. Using the material name itself
-				// as the slot name has Interchange combine slots with identical materials, which works fine. If we
-				// were to use GeomSubset names or prim names in here though, it's possible that two similarly named
-				// slots in different skeletal mesh chunks (but with different materials!) could get merged together,
-				// which is not what we want
+				// We do this because Interchange will, in some scenarios, merge material slots with identical slot names.
+				// By using the source (which is the displaycolor desc / material prim path / unreal material content path)
+				// we do end up with a goofy looking super long material slot names, but it will have Interchange only combine
+				// slots if they really are pointing at the exact same thing
 				const FString& SlotName = Slot.MaterialSource;
 
 				// Get the Uid of the material instance that we'll end up assigning to this slot
 				FString MaterialInstanceUid;
-				bool bIsDisplayColor = false;
+				bool bAddDirectlyAsSlotDependency = false;
 				switch (Slot.AssignmentType)
 				{
 					case UsdUtils::EPrimAssignmentType::DisplayColor:
 					{
-						bIsDisplayColor = true;
-						AddDisplayColorMaterialInstanceNodeIfNeeded(NodeContainer, Slot.MaterialSource);
-						MaterialInstanceUid = MaterialPrefix + Slot.MaterialSource;	   // This is e.g. "!DisplayColor_0_1"
+						bAddDirectlyAsSlotDependency = true;
+
+						// MaterialSource here is e.g. "!DisplayColor_0_1"
+						MaterialInstanceUid = AddDisplayColorMaterialInstanceNodeIfNeeded(NodeContainer, Slot.MaterialSource);
 						break;
 					}
 					case UsdUtils::EPrimAssignmentType::MaterialPrim:
@@ -1877,8 +1907,10 @@ namespace UE::InterchangeUsdTranslator::Private
 					}
 					case UsdUtils::EPrimAssignmentType::UnrealMaterial:
 					{
-						// TODO: We can't support these yet without a custom pipeline unfortunately
-						// We could spawn a material instance of the referenced material... That's probably not what you'd expect though
+						bAddDirectlyAsSlotDependency = true;
+
+						// MaterialSource here is the content path, e.g. "/Game/MyFolder/Red.Red"
+						MaterialInstanceUid = AddUnrealMaterialReferenceNodeIfNeeded(NodeContainer, Slot.MaterialSource);
 						break;
 					}
 					default:
@@ -1888,8 +1920,8 @@ namespace UE::InterchangeUsdTranslator::Private
 					}
 				}
 
-				// If we're a DisplayColor material, we know everything we need right now
-				if (bIsDisplayColor)
+				// If we're a DisplayColor/Unreal material, we know everything we need right now
+				if (bAddDirectlyAsSlotDependency)
 				{
 					MeshNode->SetSlotMaterialDependencyUid(SlotName, *MaterialInstanceUid);
 				}
@@ -3322,7 +3354,7 @@ namespace UE::InterchangeUsdTranslator::Private
 
 UInterchangeUsdTranslatorSettings::UInterchangeUsdTranslatorSettings()
 	: GeometryPurpose((int32)(EUsdPurpose::Default | EUsdPurpose::Proxy | EUsdPurpose::Render | EUsdPurpose::Guide))
-	, RenderContext(UnrealIdentifiers::UniversalRenderContext)	  // Default to the universal render context for now as we don't support 'unreal' yet
+	, RenderContext(UnrealIdentifiers::UnrealRenderContext)
 	, MaterialPurpose(*UnrealIdentifiers::MaterialPreviewPurpose)
 	, InterpolationType(EUsdInterpolationType::Linear)
 	, bOverrideStageOptions(false)

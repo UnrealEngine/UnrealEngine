@@ -24,7 +24,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
 	bool GetCustomIsMaterialImportEnabled(bool& AttributeValue) const;
 
-	/** Sets if this shader graph should be rendered two sided or not. Defaults to off. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
 	bool SetCustomIsMaterialImportEnabled(const bool& AttributeValue);
 
@@ -332,7 +331,24 @@ public:
 private:
 	const UE::Interchange::FAttributeKey Macro_CustomInstanceClassNameKey = UE::Interchange::FAttributeKey(TEXT("InstanceClassName"));
 	const UE::Interchange::FAttributeKey Macro_CustomParentKey = UE::Interchange::FAttributeKey(TEXT("Parent"));
-	
+
+};
+
+/**
+ * Describes a reference to an existing (as in, not imported) material. Note that the material is referenced
+ * via the UInterchangeFactoryBaseNode::CustomReferenceObject member.
+ *
+ * The idea is that mesh / actor factory nodes can reference one of these nodes as a slot dependency, and
+ * Interchange will assign that existing material to the corresponding slot during import
+ */
+UCLASS(BlueprintType)
+class INTERCHANGEFACTORYNODES_API UInterchangeMaterialReferenceFactoryNode : public UInterchangeBaseMaterialFactoryNode
+{
+	GENERATED_BODY()
+
+public:
+	virtual FString GetTypeName() const override;
+	virtual UClass* GetObjectClass() const override;
 };
 
 UCLASS(BlueprintType)

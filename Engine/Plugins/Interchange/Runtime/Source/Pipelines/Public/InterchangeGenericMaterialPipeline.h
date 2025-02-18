@@ -127,12 +127,6 @@ protected:
 	TArray<const UInterchangeSourceData*> SourceDatas;
 	
 private:
-	/** Material translated assets nodes */
-	TArray<UInterchangeShaderGraphNode*> MaterialNodes;
-	
-	/** Material factory assets nodes */
-	TArray<UInterchangeBaseMaterialFactoryNode*> MaterialFactoryNodes;
-
 	UInterchangeBaseMaterialFactoryNode* CreateBaseMaterialFactoryNode(const UInterchangeBaseNode* MaterialNode, TSubclassOf<UInterchangeBaseMaterialFactoryNode> NodeType, bool bAddMaterialInstanceSuffix = false);
 	UInterchangeMaterialFactoryNode* CreateMaterialFactoryNode(const UInterchangeShaderGraphNode* ShaderGraphNode);
 	UInterchangeMaterialFunctionFactoryNode* CreateMaterialFunctionFactoryNode(const UInterchangeShaderGraphNode* FunctionCallShaderNode);
