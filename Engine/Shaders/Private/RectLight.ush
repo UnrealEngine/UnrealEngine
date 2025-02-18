@@ -37,6 +37,15 @@ float3 SampleRectTexture(FRectTexture RectTexture, float2 RectUV, float Level, b
 	Level  = min(Level, RectTexture.AtlasMaxLevel);
 
 	RectUV = saturate(RectUV) * RectTexture.AtlasUVScale + RectTexture.AtlasUVOffset;
+
+	// Compute rect border to prevent leaking during tri-linear filtering.
+	// Border are aligned on the coarsest MIP value
+	const uint2 MippedResoluton = uint2(View.RectLightAtlasSizeAndInvSize.xy) >> uint(ceil(Level));
+	const float2 UVBorder = 0.5f / float2(MippedResoluton);
+	const float2 MinRectUV =  UVBorder + RectTexture.AtlasUVOffset;
+	const float2 MaxRectUV = -UVBorder + RectTexture.AtlasUVOffset + RectTexture.AtlasUVScale;
+	RectUV = clamp(RectUV, MinRectUV, MaxRectUV);
+
 	return bIsValid ? View.RectLightAtlasTexture.SampleLevel(View.SharedTrilinearClampedSampler, RectUV, bIsReference ? 0 : Level).rgb : 1.f;
 #else
 	return 1;

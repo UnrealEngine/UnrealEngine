@@ -5,6 +5,33 @@
 #include "ColorMap.ush"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
+// Clear texture
+#if SHADER_CLEAR_TEXTURE
+
+int2 Resolution;
+
+RWTexture2D<float4> OutputTexture;
+
+[numthreads(8, 8, 1)]
+void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint2 PixelCoord = DispatchThreadId.xy;
+	if (all(PixelCoord < Resolution))
+	{
+		float4 Random = 0; 
+		Random.x = InterleavedGradientNoise(PixelCoord + 0.5f, 0);
+		Random.y = InterleavedGradientNoise(PixelCoord + 0.5f, 1);
+		Random.z = InterleavedGradientNoise(PixelCoord + 0.5f, 2);
+		Random.w = 1;
+
+		Random = float4(1, 0, 1, 1);
+		OutputTexture[PixelCoord] = Random;
+	}
+}
+
+#endif // SHADER_CLEAR_TEXTURE
+
+////////////////////////////////////////////////////////////////////////////////////////////////
 // Add texture
 #if SHADER_RECT_VS
 
