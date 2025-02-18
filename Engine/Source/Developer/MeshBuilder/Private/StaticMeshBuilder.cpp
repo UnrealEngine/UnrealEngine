@@ -1325,15 +1325,6 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 	return true;
 }
 
-bool FStaticMeshBuilder::Build(
-	FStaticMeshRenderData& OutRenderData,
-	UStaticMesh* StaticMesh,
-	const FStaticMeshLODGroup& LODGroup,
-	bool bAllowNanite)
-{
-	return Build(OutRenderData, FStaticMeshBuildParameters(StaticMesh, nullptr, LODGroup));
-}
-
 bool FStaticMeshBuilder::BuildMeshVertexPositions(
 	UStaticMesh* StaticMesh,
 	TArray<uint32>& BuiltIndices,

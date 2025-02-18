@@ -51,7 +51,7 @@ private:
 	}
 	virtual void SetSkeleton(USkeleton* InSkeleton) override {}
 #if WITH_EDITOR
-	virtual void BuildLODModel(const ITargetPlatform* TargetPlatform, int32 LODIndex) override;
+	virtual void BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex) override;
 	virtual FString BuildDerivedDataKey(const ITargetPlatform* TargetPlatform) override;
 	virtual bool IsInitialBuildDone() const override;
 #endif

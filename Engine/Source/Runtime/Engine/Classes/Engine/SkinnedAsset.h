@@ -259,7 +259,11 @@ public:
 	PURE_VIRTUAL(USkinnedAsset::IsInitialBuildDone, return false;);
 
 	/* Build a LOD model before creating its render data. */
-	virtual void BuildLODModel(const ITargetPlatform* TargetPlatform, int32 LODIndex) {}
+	UE_DEPRECATED(5.6, "Use or override the overload that takes FSkeletalMeshRenderData instead")
+	virtual void BuildLODModel(const ITargetPlatform* TargetPlatform, int32 LODIndex) final {}
+	
+	/* Build a LOD model for the given render data. */
+	virtual void BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex) {}
 
 	/** Get whether this mesh should use LOD streaming for the given platform. */
 	ENGINE_API virtual bool GetEnableLODStreaming(const ITargetPlatform* TargetPlatform) const

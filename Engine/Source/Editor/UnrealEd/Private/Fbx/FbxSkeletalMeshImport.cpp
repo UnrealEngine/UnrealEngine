@@ -1976,7 +1976,9 @@ USkeletalMesh* UnFbx::FFbxImporter::ImportSkeletalMesh(FImportSkeletalMeshArgs &
 			//We must build the LODModel so we can restore properly the mesh, but we do not have to regenerate LODs
 			const bool bRegenDepLODs = false;
 			FSkeletalMeshBuildParameters SkeletalMeshBuildParameters(SkeletalMesh, GetTargetPlatformManagerRef().GetRunningTargetPlatform(), ImportLODModelIndex, bRegenDepLODs);
-			bBuildSuccess = MeshBuilderModule.BuildSkeletalMesh(SkeletalMeshBuildParameters);
+			FSkeletalMeshRenderData* RenderData = SkeletalMesh->GetResourceForRendering();
+			check(RenderData != nullptr);
+			bBuildSuccess = MeshBuilderModule.BuildSkeletalMesh(*RenderData, SkeletalMeshBuildParameters);
 		}
 
 		if( !bBuildSuccess )

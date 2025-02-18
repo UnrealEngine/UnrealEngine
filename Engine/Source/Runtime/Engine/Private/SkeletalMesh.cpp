@@ -6084,7 +6084,7 @@ int32 USkeletalMesh::GetMaxNumOptionalLODs(const ITargetPlatform* TargetPlatform
 	}
 }
 
-void USkeletalMesh::BuildLODModel(const ITargetPlatform* TargetPlatform, int32 LODIndex)
+void USkeletalMesh::BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex)
 {
 	FSkeletalMeshModel* SkelMeshModel = GetImportedModel();
 	check(SkelMeshModel);
@@ -6102,7 +6102,7 @@ void USkeletalMesh::BuildLODModel(const ITargetPlatform* TargetPlatform, int32 L
 		LODInfoPtr->bHasBeenSimplified = false;
 		constexpr bool bRegenDepLODs = true;
 		const FSkeletalMeshBuildParameters BuildParameters(this, TargetPlatform, LODIndex, bRegenDepLODs);
-		MeshBuilderModule.BuildSkeletalMesh(BuildParameters);
+		MeshBuilderModule.BuildSkeletalMesh(RenderData, BuildParameters);
 	}
 	else
 	{

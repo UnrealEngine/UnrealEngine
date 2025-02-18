@@ -61,7 +61,7 @@ const UPhysicsAsset* UChaosOutfitAsset::GetPhysicsAssetForModel(int32 ModelIndex
 }
 
 #if WITH_EDITOR
-void UChaosOutfitAsset::BuildLODModel(const ITargetPlatform* /*TargetPlatform*/, int32 /*LODIndex*/)
+void UChaosOutfitAsset::BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* /*TargetPlatform*/, int32 /*LODIndex*/)
 {
 }
 

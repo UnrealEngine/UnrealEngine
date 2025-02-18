@@ -12,6 +12,7 @@ class FStaticMeshSectionArray;
 class UStaticMesh;
 struct FStaticMeshBuildParameters;
 struct FSkeletalMeshBuildParameters;
+class FSkeletalMeshRenderData;
 struct FMeshBuildVertexData;
 
 /**
@@ -33,7 +34,7 @@ public:
 		FStaticMeshRenderData& OutRenderData,
 		UStaticMesh* StaticMesh,
 		const FStaticMeshLODGroup& LODGroup,
-		bool bAllowNanite) = 0;
+		bool bAllowNanite) final;
 
 	virtual bool BuildMeshVertexPositions(
 		UStaticMesh* StaticMesh,
@@ -44,7 +45,10 @@ public:
 	/**
 	 * Build function should be override and is the starting point for skeletal mesh builders
 	 */
-	virtual bool Build(const FSkeletalMeshBuildParameters& SkeletalMeshBuildParameters) = 0;
+	virtual bool Build(FSkeletalMeshRenderData& OutRenderData, const FSkeletalMeshBuildParameters& SkeletalMeshBuildParameters) = 0;
+
+	UE_DEPRECATED(5.6, "Use the overload that takes FSkeletalMeshRenderData instead")
+	virtual bool Build(const FSkeletalMeshBuildParameters& SkeletalMeshBuildParameters) final;
 
 private:
 

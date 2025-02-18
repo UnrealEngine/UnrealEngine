@@ -23,15 +23,8 @@ public:
 
 	virtual bool Build(FStaticMeshRenderData& OutRenderData, const FStaticMeshBuildParameters& BuildParameters) override;
 
-	UE_DEPRECATED(5.5, "Use FStaticMeshBuildParameters instead.")
-	virtual bool Build(
-		FStaticMeshRenderData& OutRenderData,
-		UStaticMesh* StaticMesh,
-		const FStaticMeshLODGroup& LODGroup,
-		bool bAllowNanite) override;
-
 	//No support for skeletal mesh build in this class
-	virtual bool Build(const struct FSkeletalMeshBuildParameters& SkeletalMeshBuildParameters) override
+	virtual bool Build(FSkeletalMeshRenderData& OutRenderData, const struct FSkeletalMeshBuildParameters& SkeletalMeshBuildParameters) override
 	{
 		bool No_Support_For_SkeletalMesh_Build_In_FStaticMeshBuilder_Class = false;
 		check(No_Support_For_SkeletalMesh_Build_In_FStaticMeshBuilder_Class);

@@ -545,7 +545,7 @@ void UChaosClothAsset::BuildMeshModel()
 	for (int32 LodIndex = 0; LodIndex < NumLods; ++LodIndex)
 	{
 		GetImportedModel()->LODModels.Add(new FSkeletalMeshLODModel());
-		BuildLODModel(TargetPlatform, LodIndex);
+		FBuilder::BuildLod(GetImportedModel()->LODModels[LodIndex], *this, LodIndex, TargetPlatform);
 	}
 }
 #endif  // #if WITH_EDITOR
@@ -587,7 +587,7 @@ void UChaosClothAsset::CacheDerivedData(FSkinnedAssetCompilationContext* Context
 
 }
 
-void UChaosClothAsset::BuildLODModel(const ITargetPlatform* TargetPlatform, int32 LODIndex)
+void UChaosClothAsset::BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex)
 {
 	check(GetImportedModel() && GetImportedModel()->LODModels.IsValidIndex(LODIndex));
 	FBuilder::BuildLod(GetImportedModel()->LODModels[LODIndex], *this, LODIndex, TargetPlatform);

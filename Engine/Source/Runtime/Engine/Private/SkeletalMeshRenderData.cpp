@@ -313,7 +313,7 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 
 			for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); LODIndex++)
 			{
-				Owner->BuildLODModel(TargetPlatform, LODIndex);
+				Owner->BuildLODModel(*this, TargetPlatform, LODIndex);
 
 				const FSkeletalMeshLODModel* LODModel = &(SkelMeshModel->LODModels[LODIndex]);
 				const FSkeletalMeshLODInfo* LODInfo = Owner->GetLODInfo(LODIndex);

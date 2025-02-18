@@ -28,15 +28,13 @@ public:
 
 	virtual bool BuildMesh(class FStaticMeshRenderData& OutRenderData, const FStaticMeshBuildParameters& BuildParameters) override;
 
-	virtual bool BuildMesh(FStaticMeshRenderData& OutRenderData, UObject* Mesh, const FStaticMeshLODGroup& LODGroup, bool bAllowNanite) override;
-
 	virtual bool BuildMeshVertexPositions(
 		UObject* StaticMesh,
 		TArray<uint32>& Indices,
 		TArray<FVector3f>& Vertices,
 		FStaticMeshSectionArray& Sections) override;
 
-	virtual bool BuildSkeletalMesh(const FSkeletalMeshBuildParameters& SkeletalMeshBuildParameters) override;
+	virtual bool BuildSkeletalMesh(FSkeletalMeshRenderData& OutRenderData, const FSkeletalMeshBuildParameters& SkeletalMeshBuildParameters) override;
 
 private:
 
@@ -48,16 +46,6 @@ bool FMeshBuilderModule::BuildMesh(FStaticMeshRenderData& OutRenderData, const F
 {
 	//Call the static mesh builder
 	return FStaticMeshBuilder().Build(OutRenderData, BuildParameters);
-}
-
-bool FMeshBuilderModule::BuildMesh(FStaticMeshRenderData& OutRenderData, class UObject* Mesh, const FStaticMeshLODGroup& LODGroup, bool bAllowNanite)
-{
-	UStaticMesh* StaticMesh = Cast<UStaticMesh>(Mesh);
-	if (StaticMesh != nullptr)
-	{
-		return BuildMesh(OutRenderData, FStaticMeshBuildParameters(StaticMesh, nullptr, LODGroup));
-	}
-	return false;
 }
 
 bool FMeshBuilderModule::BuildMeshVertexPositions(
@@ -75,8 +63,8 @@ bool FMeshBuilderModule::BuildMeshVertexPositions(
 	return false;
 }
 
-bool FMeshBuilderModule::BuildSkeletalMesh(const FSkeletalMeshBuildParameters& SkeletalMeshBuildParameters)
+bool FMeshBuilderModule::BuildSkeletalMesh(FSkeletalMeshRenderData& OutRenderData, const FSkeletalMeshBuildParameters& SkeletalMeshBuildParameters)
 {
 	//Call the skeletal mesh builder
-	return FSkeletalMeshBuilder().Build(SkeletalMeshBuildParameters);
+	return FSkeletalMeshBuilder().Build(OutRenderData, SkeletalMeshBuildParameters);
 }

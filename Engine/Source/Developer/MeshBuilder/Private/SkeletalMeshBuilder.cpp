@@ -129,17 +129,14 @@ public:
 		LODModel.SyncronizeUserSectionsDataArray();
 	}
 
-	bool BuildNanite()
+	bool BuildNanite(FSkeletalMeshRenderData& OutRenderData)
 	{
-		FSkeletalMeshRenderData* SkeletalMeshRenderData = SkeletalMesh->GetResourceForRendering();
-		check(SkeletalMeshRenderData != nullptr);
-
-		ClearNaniteResources(SkeletalMeshRenderData->NaniteResourcesPtr);
+		ClearNaniteResources(OutRenderData.NaniteResourcesPtr);
 	
 		Nanite::IBuilderModule::FInputMeshData InputMeshData;
 		InitNaniteBuildInput(InputMeshData);
 
-		Nanite::FResources& NaniteResources = *SkeletalMeshRenderData->NaniteResourcesPtr.Get();
+		Nanite::FResources& NaniteResources = *OutRenderData.NaniteResourcesPtr.Get();
 		if (!NaniteBuilder->Build(
 			NaniteResources,
 			InputMeshData,
@@ -365,7 +362,7 @@ FSkeletalMeshBuilder::FSkeletalMeshBuilder()
 {
 }
 
-bool FSkeletalMeshBuilder::Build(const FSkeletalMeshBuildParameters& SkeletalMeshBuildParameters)
+bool FSkeletalMeshBuilder::Build(FSkeletalMeshRenderData& OutRenderData, const FSkeletalMeshBuildParameters& SkeletalMeshBuildParameters)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSkeletalMeshBuilder::Build);
 	
@@ -389,7 +386,7 @@ bool FSkeletalMeshBuilder::Build(const FSkeletalMeshBuildParameters& SkeletalMes
 		TRACE_CPUPROFILER_EVENT_SCOPE(FSkeletalMeshBuilder::BuildNanite);
 
 		SlowTask.EnterProgressFrame(1.0f, NSLOCTEXT("SkeltalMeshBuilder", "BuildingNaniteData", "Building Nanite data..."));
-		bool bBuildSuccess = Context.BuildNanite();
+		bool bBuildSuccess = Context.BuildNanite(OutRenderData);
 		if (!bBuildSuccess)
 		{
 			UE_LOG(LogSkeletalMesh, Error, TEXT("Failed to build Nanite for skeletal mesh. See previous line(s) for details."));
