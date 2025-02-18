@@ -1180,6 +1180,10 @@ FEdGraphPinType UPCGEditorGraphNodeBase::GetPinType(const UPCGPin* InPin)
 	{
 		EdPinType.PinCategory = FPCGEditorCommon::SpatialDataType;
 	}
+	else if (CheckType(EPCGDataType::StaticMeshResource))
+	{
+		EdPinType.PinSubCategory = FPCGEditorCommon::StaticMeshResourceDataType;
+	}
 	else if (CheckType(EPCGDataType::Param))
 	{
 		EdPinType.PinCategory = FPCGEditorCommon::ParamDataType;

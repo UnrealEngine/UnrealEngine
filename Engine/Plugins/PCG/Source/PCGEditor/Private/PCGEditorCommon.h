@@ -49,6 +49,7 @@ namespace FPCGEditorCommon
 	const FName VolumeDataType = FName(TEXT("Volume Data"));
 	const FName PrimitiveDataType = FName(TEXT("Primitive Data"));
 	const FName DynamicMeshDataType = FName(TEXT("Dynamic Mesh Data"));
+	const FName StaticMeshResourceDataType = FName(TEXT("Static Mesh Resource Data"));
 
 	extern TAutoConsoleVariable<bool> CVarShowAdvancedAttributesFields;
 

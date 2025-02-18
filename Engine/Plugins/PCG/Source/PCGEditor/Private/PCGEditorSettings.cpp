@@ -33,6 +33,7 @@ UPCGEditorSettings::UPCGEditorSettings(const FObjectInitializer& ObjectInitializ
 	GraphParametersNodeColor = FLinearColor::Yellow;
 	RerouteNodeColor = FLinearColor(0.5f, 1.0f, 0.83f);
 	DynamicMeshNodeColor = FLinearColor(0.42f, 0.25f, 1.0f);
+	ResourceNodeColor = FLinearColor(1.0f, 0.0f, 1.0f);
 
 	DefaultPinColor = FLinearColor(0.29f, 0.29f, 0.29f);
 	SpatialDataPinColor = FLinearColor(1.0f, 1.0f, 1.0f);
@@ -47,6 +48,7 @@ UPCGEditorSettings::UPCGEditorSettings(const FObjectInitializer& ObjectInitializ
 	VolumeDataPinColor = FLinearColor(0.79f, 0.06f, 0.5f);
 	PrimitiveDataPinColor = FLinearColor(0.22f, 0.05f, 1.0f);
 	DynamicMeshPinColor = FLinearColor(0.42f, 0.25f, 1.0f);
+	StaticMeshResourcePinColor = FLinearColor(0.82f, 0.25f, 0.1f);
 
 	ParamDataPinColor = FLinearColor(1.0f, 0.38f, 0.02f);
 	UnknownDataPinColor = FLinearColor(0.3f, 0.3f, 0.3f);
@@ -102,6 +104,8 @@ FLinearColor UPCGEditorSettings::GetColor(UPCGSettings* Settings) const
 			return RerouteNodeColor;
 		case EPCGSettingsType::DynamicMesh:
 			return DynamicMeshNodeColor;
+		case EPCGSettingsType::Resource:
+			return ResourceNodeColor;
 		case EPCGSettingsType::Generic: // falls through
 		default:
 			// Finally, we couldn't find any match, so return the default value
@@ -162,6 +166,10 @@ FLinearColor UPCGEditorSettings::GetPinColor(const FEdGraphPinType& PinType) con
 	else if (PinType.PinCategory == FPCGEditorCommon::SpatialDataType)
 	{
 		return SpatialDataPinColor;
+	}
+	else if (PinType.PinSubCategory == FPCGEditorCommon::StaticMeshResourceDataType)
+	{
+		return StaticMeshResourcePinColor;
 	}
 	else if (PinType.PinCategory == FPCGEditorCommon::ParamDataType)
 	{

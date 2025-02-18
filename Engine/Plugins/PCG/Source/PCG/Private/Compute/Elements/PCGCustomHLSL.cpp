@@ -409,6 +409,7 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 	TArray<FString> LandscapeDataPins;
 	TArray<FString> TextureDataPins;
 	TArray<FString> RawBufferDataPins;
+	TArray<FString> StaticMeshDataPins;
 
 	for (const FPCGPinProperties& Pin : InputPinProperties())
 	{
@@ -435,6 +436,11 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 		if (!!(Pin.AllowedTypes & EPCGDataType::Texture))
 		{
 			TextureDataPins.Add(Pin.Label.ToString());
+		}
+
+		if (!!(Pin.AllowedTypes & EPCGDataType::StaticMeshResource))
+		{
+			StaticMeshDataPins.Add(Pin.Label.ToString());
 		}
 	}
 
@@ -548,6 +554,38 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 			"uint {0}_ReadNumValues();\n"
 			"uint {0}_ReadValue(uint Index);\n"),
 			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : RawBufferDataPins[0] });
+
+		InputDeclarations += TEXT("\n");
+	}
+
+	if (!StaticMeshDataPins.IsEmpty())
+	{
+		InputDeclarations += TEXT("/*** INPUT STATIC MESH DATA FUNCTIONS ***/\n\n");
+
+		const bool bMultiPin = StaticMeshDataPins.Num() > 1;
+
+		if (bMultiPin)
+		{
+			InputDeclarations += TEXT("// Valid pins: ") + FString::Join(StaticMeshDataPins, TEXT(", ")) + TEXT("\n\n");
+		}
+
+		InputDeclarations += FString::Format(TEXT(
+			"// Vertex functions\n"
+			"int {0}_GetNumVertices(int DataIndex);\n"
+			"void {0}_SampleVertex(int DataIndex, int VertexIndex, float3 OutPosition, float3 OutNormal, float3 OutTangent, float3 OutBitangent);\n"
+			"float4 {0}_SampleVertexColor(int DataIndex, int VertexIndex);\n"
+			"float2 {0}_SampleVertexUVs(int DataIndex, int VertexIndex, int UVSet);\n"
+			"\n"
+			"// Triangle functions\n"
+			"int {0}_GetNumTriangles(int DataIndex);\n"
+			"void {0}_GetTriangleIndices(int DataIndex, int TriangleIndex, int OutIndex0, int OutIndex1, int OutIndex2);\n"
+			"void {0}_SampleTriangle(int DataIndex, int TriangleIndex, float3 BaryCoords, float3 OutPosition, float3 OutNormal, float3 OutTangent, float3 OutBitangent);\n"
+			"float4 {0}_SampleTriangleColor(int DataIndex, int TriangleIndex, float3 BaryCoords);\n"
+			"float2 {0}_SampleTriangleUVs(int DataIndex, int TriangleIndex, float3 BaryCoords, int UVSet);\n"
+			"\n"
+			"// Get bounds extents of the static mesh.\n"
+			"float3 {0}_GetMeshBoundsExtents(int DataIndex);\n"),
+			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : StaticMeshDataPins[0] });
 
 		InputDeclarations += TEXT("\n");
 	}

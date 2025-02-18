@@ -13,6 +13,7 @@
 
 #include "DynamicRHI.h"
 #include "RHIStats.h"
+#include "RenderResource.h"
 
 namespace PCGComputeHelpers
 {
@@ -173,6 +174,65 @@ namespace PCGComputeHelpers
 	FString GetDataLabelResolverName(FName InPinLabel)
 	{
 		return FString::Format(TEXT("{0}_DataResolver"), { *InPinLabel.ToString() });
+	}
+}
+
+namespace PCGComputeDummies
+{
+	class FPCGEmptyBufferSRV : public FRenderResource
+	{
+	public:
+		FPCGEmptyBufferSRV(EPixelFormat InPixelFormat, const FString& InDebugName)
+			: PixelFormat(InPixelFormat)
+			, DebugName(InDebugName)
+		{}
+
+		EPixelFormat PixelFormat;
+		FString DebugName;
+		FBufferRHIRef Buffer = nullptr;
+		FShaderResourceViewRHIRef BufferSRV = nullptr;
+	
+		virtual void InitRHI(FRHICommandListBase& RHICmdList) override
+		{
+			// Create a buffer with one element.
+			const uint32 NumBytes = GPixelFormats[PixelFormat].BlockBytes;
+
+			FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateVertex(*DebugName, NumBytes)
+				.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Static)
+				.DetermineInitialState();
+
+			Buffer = RHICmdList.CreateBuffer(CreateDesc.SetInitActionZeroData());
+			BufferSRV = RHICmdList.CreateShaderResourceView(
+				Buffer,
+				FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PixelFormat));
+		}
+	
+		virtual void ReleaseRHI() override
+		{
+			BufferSRV.SafeRelease();
+			Buffer.SafeRelease();
+		}
+	};
+	
+	FRHIShaderResourceView* GetDummyFloatBuffer()
+	{
+		static TGlobalResource<FPCGEmptyBufferSRV> DummyFloatBuffer(PF_R32_FLOAT, TEXT("PCGDummyFloat"));
+		return DummyFloatBuffer.BufferSRV;
+	}
+	
+	FRHIShaderResourceView* GetDummyFloat2Buffer()
+	{
+		static TGlobalResource<FPCGEmptyBufferSRV> DummyFloat2Buffer(PF_G32R32F, TEXT("PCGDummyFloat2"));
+		return DummyFloat2Buffer.BufferSRV;
+	}
+	
+	FRHIShaderResourceView* GetDummyFloat4Buffer()
+	{
+		static TGlobalResource<FPCGEmptyBufferSRV> DummyFloat4Buffer(PF_A32B32G32R32F, TEXT("PCGDummyFloat4"));
+		return DummyFloat4Buffer.BufferSRV;
 	}
 }
 

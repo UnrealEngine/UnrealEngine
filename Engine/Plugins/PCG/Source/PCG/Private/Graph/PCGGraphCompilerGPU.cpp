@@ -16,6 +16,7 @@
 #include "Compute/DataInterfaces/PCGDataLabelResolverDataInterface.h"
 #include "Compute/DataInterfaces/PCGDebugDataInterface.h"
 #include "Compute/DataInterfaces/PCGLandscapeDataInterface.h"
+#include "Compute/DataInterfaces/PCGStaticMeshDataInterface.h"
 #include "Compute/DataInterfaces/PCGTextureDataInterface.h"
 #include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Elements/PCGStaticMeshSpawnerKernel.h"
@@ -898,6 +899,11 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 		case EPCGDataType::Landscape:
 		{
 			DataInterface = InOutContext.NewObject_AnyThread<UPCGLandscapeDataInterface>(InOutComputeGraph);
+			break;
+		}
+		case EPCGDataType::StaticMeshResource:
+		{
+			DataInterface = InOutContext.NewObject_AnyThread<UPCGStaticMeshDataInterface>(InOutComputeGraph);
 			break;
 		}
 		default:

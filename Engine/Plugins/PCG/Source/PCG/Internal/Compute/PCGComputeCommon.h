@@ -16,6 +16,8 @@ struct FPCGDataDesc;
 struct FPCGPinPropertiesGPU;
 struct FPCGTaggedData;
 
+class FRHIShaderResourceView;
+
 #define PCG_KERNEL_LOGGING_ENABLED (!(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING)
 
 #if PCG_KERNEL_LOGGING_ENABLED
@@ -67,7 +69,13 @@ namespace PCGComputeConstants
 	constexpr int POINT_STEEPNESS_ATTRIBUTE_ID = 8;
 
 	/** PCG data types supported in GPU node inputs. */
-	constexpr EPCGDataType AllowedInputTypes = EPCGDataType::Point | EPCGDataType::Param | EPCGDataType::Landscape | EPCGDataType::BaseTexture | EPCGDataType::ProxyForGPU;
+	constexpr EPCGDataType AllowedInputTypes =
+		EPCGDataType::Point
+		| EPCGDataType::Param
+		| EPCGDataType::Landscape
+		| EPCGDataType::BaseTexture
+		| EPCGDataType::Resource
+		| EPCGDataType::ProxyForGPU;
 
 	/** PCG data types supported in GPU node outputs. */
 	constexpr EPCGDataType AllowedOutputTypes = EPCGDataType::Point | EPCGDataType::Param | EPCGDataType::ProxyForGPU;
@@ -123,6 +131,13 @@ namespace PCGComputeHelpers
 
 	/** Produces the data interface name of a data label resolver. */
 	FString GetDataLabelResolverName(FName InPinLabel);
+}
+
+namespace PCGComputeDummies
+{
+	FRHIShaderResourceView* GetDummyFloatBuffer();
+	FRHIShaderResourceView* GetDummyFloat2Buffer();
+	FRHIShaderResourceView* GetDummyFloat4Buffer();
 }
 
 /** A by-label reference to a pin, used for wiring kernels within a node. */

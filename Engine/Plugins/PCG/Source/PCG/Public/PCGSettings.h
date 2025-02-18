@@ -70,6 +70,7 @@ enum class EPCGSettingsType : uint8
 	GPU,
 	DynamicMesh,
 	DataLayers,
+	Resource,
 };
 
 #if WITH_EDITOR

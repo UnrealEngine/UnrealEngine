@@ -117,6 +117,8 @@ enum class EPCGDataType : uint32
 	Primitive = 1 << 8,
 	DynamicMesh = 1 << 10,
 
+	StaticMeshResource = 1 << 11,
+
 	/** Simple concrete data. */
 	Concrete = Point | PolyLine | Surface | Volume | Primitive | DynamicMesh,
 
@@ -125,6 +127,9 @@ enum class EPCGDataType : uint32
 
 	/** Combinations of concrete data and/or boolean operations. */
 	Spatial = Composite | Concrete,
+
+	/** Data that represent resources/assets. */
+	Resource = StaticMeshResource UMETA(Hidden),
 
 	/** Proxy for data that was created on the GPU and not necessarily read back to CPU. */
 	ProxyForGPU = 1 << 26 UMETA(Hidden),
@@ -164,7 +169,9 @@ enum class EPCGExclusiveDataType : uint8
 	Other,
 	Any,
 	PointOrParam UMETA(DisplayName = "Point or Attribute Set"),
-	DynamicMesh
+	DynamicMesh,
+	StaticMeshResource,
+	Resource UMETA(Hidden)
 };
 
 namespace PCGValueConstants
