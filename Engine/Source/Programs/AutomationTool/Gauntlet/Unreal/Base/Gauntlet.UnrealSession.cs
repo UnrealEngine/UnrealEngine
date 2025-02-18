@@ -1377,6 +1377,9 @@ namespace Gauntlet
 						IDeviceUsageReporter.RecordStart(Device.Name, Device.Platform, IDeviceUsageReporter.EventType.Install, IDeviceUsageReporter.EventState.Success, BuildSource.BuildName);
 						try
 						{
+							// Make sure the artifact paths are clean before installation
+							Device.CleanArtifacts();
+
 							Install = Device.InstallApplication(AppConfig);
 							IDeviceUsageReporter.RecordEnd(Device.Name, Device.Platform, IDeviceUsageReporter.EventType.Install, IDeviceUsageReporter.EventState.Success);
 						}
@@ -1629,6 +1632,8 @@ namespace Gauntlet
 
 				try
 				{
+					Device.CleanArtifacts();
+
 					if (RoleNeedsInstall(Role))
 					{
 						RolesToConfigs.Remove(Role);
@@ -1679,8 +1684,6 @@ namespace Gauntlet
 					{
 						AppConfig = RolesToConfigs[Role];
 					}
-
-					Device.CleanArtifacts();
 
 					if (RolesToConfigs[Role].Build.SupportsAdditionalFileCopy)
 					{

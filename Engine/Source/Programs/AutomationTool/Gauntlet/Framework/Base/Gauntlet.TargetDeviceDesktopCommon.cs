@@ -102,7 +102,23 @@ namespace Gauntlet
 
 		public void CleanArtifacts()
 		{
-			CleanArtifactDirectory(Path.Combine(UserDir, "Saved"));
+			if (Directory.Exists(UserDir))
+			{
+				// make sure the user dir is clean and not locked by anything
+				try
+				{
+					CleanArtifactDirectory(Path.Combine(UserDir, "Saved"));
+				}
+				catch (IOException)
+				{
+					// otherwise iterate to get a non existing folder
+					int Incr = 0;
+					while (Directory.Exists(UserDir))
+					{
+						UserDir = Path.Combine(LocalCachePath, $"UserDir_{++Incr}");
+					}
+				}
+			}
 			if (InstallCache != null)
 			{
 				CleanArtifactDirectory(GetInstallArtifactPath());
@@ -416,9 +432,6 @@ namespace Gauntlet
 
 					RunOptions |= CommandUtils.ERunOptions.NoStdOutRedirect;
 				}
-
-				// clear artifact path
-				CleanDeviceArtifacts();
 			}
 
 			bool bExperimental = Globals.Params.ParseParam("ExperimentalLaunchFlow");
