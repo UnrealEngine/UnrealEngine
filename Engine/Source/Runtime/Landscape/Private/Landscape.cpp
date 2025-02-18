@@ -233,8 +233,8 @@ static FAutoConsoleVariableRef CVarLandscapeHeightmapCompressionMode(
 	TEXT("landscape.HeightmapCompressionMode"),
 	GLandscapeHeightmapCompressionMode,
 	TEXT("Defines whether compression is applied to landscapes.  Can be defined per platform.\n")
-	TEXT(" 0: use the per-landscape setting bUseCompressedHeightmapStorage (default)\n")
-	TEXT(" 1: force enable heightmap compression on all landscapes\n")
+	TEXT(" 0: use the per-landscape setting bUseCompressedHeightmapStorage\n")
+	TEXT(" 1: force enable heightmap compression on all landscapes, regardless of the per-landscape setting bUseCompressedHeightmapStorage (default)\n")
 	TEXT(" -1: force disable heightmap compression on all landscapes\n"),
 	ECVF_Preview | ECVF_ReadOnly);
 

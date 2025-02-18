@@ -89,13 +89,6 @@ void AWaterBodyExclusionVolume::UpdateOverlappingWaterBodies(const FWaterExclusi
 	}
 }
 
-void AWaterBodyExclusionVolume::UpdateOverlappingWaterBodies()
-{
-	FWaterExclusionVolumeChangedParams Params;
-	Params.bUserTriggered = false;
-	UpdateOverlappingWaterBodies(Params);
-}
-
 #if WITH_EDITOR
 void AWaterBodyExclusionVolume::UpdateActorIcon()
 {

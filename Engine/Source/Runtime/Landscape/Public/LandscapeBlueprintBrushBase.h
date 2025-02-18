@@ -18,14 +18,6 @@ struct FLandscapeBrushParameters
 	GENERATED_BODY()
 
 	FLandscapeBrushParameters() = default;
-
-	UE_DEPRECATED(5.4, "Use the other constructor")
-	FLandscapeBrushParameters(const ELandscapeToolTargetType& InLayerType, TObjectPtr<UTextureRenderTarget2D> InCombinedResult, const FName& InWeightmapLayerName = FName())
-		: CombinedResult(InCombinedResult)
-		, LayerType(InLayerType)
-		, WeightmapLayerName(InWeightmapLayerName)
-	{}
-
 	FLandscapeBrushParameters(bool bInIsHeightmapMerge, const FTransform& InRenderAreaWorldTransform, const FIntPoint& InRenderAreaSize, UTextureRenderTarget2D* InCombinedResult, const FName& InWeightmapLayerName = FName());
 
 	UPROPERTY(Category = "Settings", EditAnywhere, BlueprintReadWrite)

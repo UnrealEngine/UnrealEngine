@@ -501,10 +501,6 @@ public:
 	TEnumAsByte<ELandscapeLODFalloff::Type> LODFalloff_DEPRECATED;
 #endif // WITH_EDITORONLY_DATA
 
-	UE_DEPRECATED(5.4, "Unused property : will be removed in a future version")
-	UPROPERTY()
-	float ComponentScreenSizeToUseSubSections;
-
 	/** This is the starting screen size used to calculate the distribution. You can increase the value if you want less LOD0 component, and you use very large landscape component. */
 	UPROPERTY(EditAnywhere, Category = "LOD Distribution", meta = (EditCondition = "!bUseScalableLODSettings", DisplayName = "LOD 0 Screen Size", ClampMin = "0.1", ClampMax = "10.0", UIMin = "0.1", UIMax = "10.0", LandscapeInherited))
 	float LOD0ScreenSize = 0.5f;
@@ -962,7 +958,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	  **/
 	TOptional<bool> HadLayersContentAtPostLoadTime;
 
-	/** Enable compressed heightmap texture storage. */
+	/** Enable compressed heightmap texture storage. This setting can be overridden by the per-platform CVar landscape.HeightmapCompressionMode */
 	UPROPERTY(EditAnywhere, Category = Landscape, AdvancedDisplay, meta = (LandscapeInherited))
 	bool bUseCompressedHeightmapStorage = false;
 
@@ -999,7 +995,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UFUNCTION(BlueprintCallable, Category = "Rendering", meta=(DeprecatedFunction, DeprecationMessage = "This value can't be changed anymore, you should edit the property LODDistributionSetting of the Landscape"))
 	virtual void ChangeLODDistanceFactor(float InLODDistanceFactor);
 
-	/** Change ComponentScreenSizeToUseSubSections value on the render proxy.*/
 	UFUNCTION(BlueprintCallable, Category = "Rendering", meta = (DeprecatedFunction, DeprecationMessage = "This value can't be changed anymore and has been ineffective for several versions now. Please stop using it"))
 	virtual void ChangeComponentScreenSizeToUseSubSections(float InComponentScreenSizeToUseSubSections);
 
@@ -1199,10 +1194,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	LANDSCAPE_API void UpdateRenderingMethod();
 
 #if WITH_EDITOR
-	/** Render grass maps for the specified components */
-	UE_DEPRECATED(5.4, "This version of RenderGrassMaps is deprecated.  Use BuildGrassMaps() instead.")
-	void RenderGrassMaps(const TArray<ULandscapeComponent*>& InLandscapeComponents, const TArray<ULandscapeGrassType*>& InGrassTypes) {}
-
 	/**
 	 * Update the landscape physical material render tasks
 	 * @param bInShouldMarkDirty indicates whether the proxy should be marked as dirty if anything was built
