@@ -11,6 +11,8 @@
 
 #define UE_API COREUOBJECT_API
 
+class FBlake3;
+
 namespace UE
 {
 
@@ -44,6 +46,12 @@ class FPropertyPathNameTree
 		[[nodiscard]] friend inline uint32 GetTypeHash(const FKey& Key)
 		{
 			return HashCombineFast(GetTypeHash(Key.Name), GetTypeHash(Key.Type));
+		}
+
+		friend inline void AppendHash(FBlake3& Builder, const FKey& Key)
+		{
+			DispatchAppendHash(Builder, Key.Name);
+			DispatchAppendHash(Builder, Key.Type);
 		}
 	};
 
@@ -94,8 +102,8 @@ public:
 	 * @param StartIndex   Index of the segment within Path at which to start searching.
 	 * @return An accessor for the node at the path if it exists.
 	 */
-	UE_API FNode Find(const FPropertyPathName& Path, int32 StartIndex = 0);
-	inline FConstNode Find(const FPropertyPathName& Path, int32 StartIndex = 0) const
+	[[nodiscard]] UE_API FNode Find(const FPropertyPathName& Path, int32 StartIndex = 0);
+	[[nodiscard]] inline FConstNode Find(const FPropertyPathName& Path, int32 StartIndex = 0) const
 	{
 		return {const_cast<FPropertyPathNameTree*>(this)->Find(Path, StartIndex).Value};
 	}
@@ -123,9 +131,11 @@ public:
 		TMap<FKey, FValue>::TConstIterator NodeIt;
 	};
 
-	inline FConstIterator CreateConstIterator() const { return FConstIterator(Nodes.CreateConstIterator()); }
+	[[nodiscard]] inline FConstIterator CreateConstIterator() const { return FConstIterator(Nodes.CreateConstIterator()); }
 
 private:
+	UE_API friend void AppendHash(FBlake3& Builder, const FPropertyPathNameTree& Tree);
+
 	TMap<FKey, FValue> Nodes;
 };
 

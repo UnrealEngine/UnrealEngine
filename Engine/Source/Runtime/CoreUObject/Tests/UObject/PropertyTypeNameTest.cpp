@@ -486,7 +486,7 @@ TEST_CASE_NAMED(FPropertyTypeNameConcurrencyTest, "CoreUObject::PropertyTypeName
 			Builder.EndParameters();
 		}
 
-		Builder.Build();
+		FPropertyTypeName Name = Builder.Build();
 	});
 }
 

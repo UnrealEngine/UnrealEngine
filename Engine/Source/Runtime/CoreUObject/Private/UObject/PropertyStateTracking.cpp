@@ -4,9 +4,12 @@
 
 #if WITH_EDITORONLY_DATA
 
+#include "Algo/Copy.h"
+#include "Algo/Sort.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "Hash/Blake3.h"
 #include "String/ParseTokens.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Class.h"
@@ -171,6 +174,31 @@ bool FUnknownEnumNames::IsEmpty() const
 void FUnknownEnumNames::Destroy()
 {
 	GetUnknownEnumNamesAnnotations().RemoveAnnotation(Owner);
+}
+
+void AppendHash(FBlake3& Builder, const FUnknownEnumNames& EnumNames)
+{
+	if (TSharedPtr<TMap<FPropertyTypeName, FUnknownEnumNamesAnnotation::FInfo>> Enums = GetUnknownEnumNamesAnnotations().GetAnnotation(EnumNames.Owner).Enums)
+	{
+		TArray<FPropertyTypeName, TInlineAllocator<4>> Keys;
+		Enums->GetKeys(Keys);
+		Algo::Sort(Keys);
+
+		for (const FPropertyTypeName& Key : Keys)
+		{
+			AppendHash(Builder, Key);
+			const FUnknownEnumNamesAnnotation::FInfo& Info = Enums->FindChecked(Key);
+			TArray<FName, TInlineAllocator<4>> Names;
+			Names.Reserve(Info.Names.Num());
+			Algo::Copy(Info.Names, Names);
+			Algo::Sort(Names, FNameLexicalLess());
+			for (const FName& Name : Names)
+			{
+				AppendHash(Builder, Name);
+			}
+			Builder.Update(&Info.bHasFlags, sizeof(Info.bHasFlags));
+		}
+	}
 }
 
 } // UE

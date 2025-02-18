@@ -11,6 +11,7 @@
 #include "Templates/SharedPointerFwd.h"
 #include "UObject/Class.h"
 
+class FBlake3;
 class FName;
 class FProperty;
 class FStructuredArchiveRecord;
@@ -183,6 +184,8 @@ public:
 	void Destroy();
 
 private:
+	friend void AppendHash(FBlake3& Builder, const FUnknownEnumNames& EnumNames);
+
 	const UObject* Owner = nullptr;
 };
 

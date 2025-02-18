@@ -214,6 +214,13 @@ template <typename T>
 template <typename T>
 [[nodiscard]] FORCEINLINE uint32 GetTypeHashHelper(const T& V) { return static_cast<uint32>(GetTypeHash(V)); }
 
+// Use this when in a scope that has AppendHash to dispatch AppendHash using unqualified lookup.
+template <typename BuilderType, typename ArgType>
+inline void DispatchAppendHash(BuilderType& Builder, const ArgType& Arg)
+{
+	AppendHash(Builder, Arg);
+}
+
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "Templates/IsEnum.h"
 #endif

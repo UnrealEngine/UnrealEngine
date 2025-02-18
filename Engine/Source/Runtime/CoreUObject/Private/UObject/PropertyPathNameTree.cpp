@@ -2,6 +2,7 @@
 
 #include "UObject/PropertyPathNameTree.h"
 
+#include "Hash/Blake3.h"
 #include "Misc/StringBuilder.h"
 #include "Templates/TypeHash.h"
 
@@ -70,6 +71,30 @@ void FPropertyPathNameTree::FNode::SetTag(const FPropertyTag& Tag)
 			ensureMsgf(LocalValue->Tag.GetType() == Tag.GetType() && LocalValue->Tag.SerializeType == Tag.SerializeType,
 				TEXT("Tag mismatch in property path name tree for property %s of type %s."),
 				*WriteToString<32>(Tag.Name), *WriteToString<64>(Tag.GetType()));
+		}
+	}
+}
+
+void AppendHash(FBlake3& Builder, const FPropertyPathNameTree& Tree)
+{
+	TArray<FPropertyPathNameTree::FKey, TInlineAllocator<16>> Keys;
+	Tree.Nodes.GetKeys(Keys);
+	Keys.Sort();
+
+	for (const FPropertyPathNameTree::FKey& Key : Keys)
+	{
+		AppendHash(Builder, Key.Name);
+		AppendHash(Builder, Key.Type);
+
+		const FPropertyPathNameTree::FValue& Value = Tree.Nodes.FindChecked(Key);
+
+		// Most of the tag is represented in the key and does not need to be hashed twice.
+		Builder.Update(&Value.Tag.PropertyGuid, sizeof(Value.Tag.PropertyGuid));
+		Builder.Update(&Value.Tag.SerializeType, sizeof(Value.Tag.SerializeType));
+
+		if (Value.SubTree)
+		{
+			AppendHash(Builder, *Value.SubTree);
 		}
 	}
 }

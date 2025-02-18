@@ -8,6 +8,7 @@
 #include "Containers/Map.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "Hash/Blake3.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/StringBuilder.h"
 #include "String/Find.h"
@@ -93,6 +94,17 @@ struct FPropertyTypeNameNodeProxy
 		int32 Count = 0;
 		Proxy.HashAndMeasure(Hash, Count);
 		return Hash;
+	}
+
+	friend inline void AppendHash(FBlake3& Builder, const FPropertyTypeNameNodeProxy& Proxy)
+	{
+		const FPropertyTypeNameNode* Node = Proxy.First;
+		for (int32 Remaining = 1; Remaining > 0; --Remaining, ++Node)
+		{
+			AppendHash(Builder, Node->Name);
+			Builder.Update(&Node->InnerCount, sizeof(Node->InnerCount));
+			Remaining += Node->InnerCount;
+		}
 	}
 
 	friend inline bool operator==(const FPropertyTypeNameNodeProxy& Lhs, const FPropertyTypeNameNodeProxy& Rhs)
@@ -302,10 +314,16 @@ bool FPropertyTypeName::IsEnum(FName EnumName) const
 	return First->InnerCount > 0 && (First->Name == NAME_EnumProperty || First->Name == NAME_ByteProperty) && First[1].Name == EnumName;
 }
 
-[[nodiscard]] uint32 GetTypeHash(const FPropertyTypeName& TypeName)
+uint32 GetTypeHash(const FPropertyTypeName& TypeName)
 {
 	const FPropertyTypeNameNode* First = GPropertyTypeNameTable.ResolveByIndex(TypeName.Index);
 	return GetTypeHash(FPropertyTypeNameNodeProxy{First});
+}
+
+void AppendHash(FBlake3& Builder, const FPropertyTypeName& TypeName)
+{
+	const FPropertyTypeNameNode* First = GPropertyTypeNameTable.ResolveByIndex(TypeName.Index);
+	AppendHash(Builder, FPropertyTypeNameNodeProxy{First});
 }
 
 bool operator==(const FPropertyTypeName& Lhs, const FPropertyTypeName& Rhs)
