@@ -122,7 +122,8 @@ void UPhysicsDrivenFallingMode::SimulationTick_Implementation(const FSimulationT
 	SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
 	SimBlackboard->Set(CommonBlackboard::LastWaterResult, WaterResult);
 
-	const bool bIsMovingUp = CharacterInputs->bIsJumpJustPressed || (UpDir.Dot(ProposedMove.LinearVelocity) > 0.0f);
+	const bool bJumping = CharacterInputs && CharacterInputs->bIsJumpPressed;
+	const bool bIsMovingUp = bJumping || (UpDir.Dot(ProposedMove.LinearVelocity) > 0.0f);
 	const float ProjectedImmersionDepth = WaterResult.WaterSplineData.ImmersionDepth - (UpDir.Dot(ProposedMove.LinearVelocity) * DeltaSeconds);
 	const bool bStartSwimming = ProjectedImmersionDepth > CommonLegacySettings->SwimmingStartImmersionDepth;
 

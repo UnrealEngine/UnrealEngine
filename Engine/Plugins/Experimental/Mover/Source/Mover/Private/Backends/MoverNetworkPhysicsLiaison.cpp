@@ -285,11 +285,6 @@ bool UMoverNetworkPhysicsLiaisonComponent::HasValidState() const
 
 bool UMoverNetworkPhysicsLiaisonComponent::CanProcessInputs_Internal(const FPhysicsMoverAsyncInput& Input) const
 {
-	if (!Input.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>())
-	{
-		return false;
-	}
-	
 	return Super::CanProcessInputs_Internal(Input);
 }
 
@@ -330,9 +325,6 @@ bool UMoverNetworkPhysicsLiaisonComponent::CanSimulate_Internal(const FPhysicsMo
 
 void UMoverNetworkPhysicsLiaisonComponent::PerformPreSimulate_Internal(const FPhysicsMoverSimulationTickParams& TickParams, const FPhysicsMoverAsyncInput& Input, FPhysicsMoverAsyncOutput& Output) const
 {
-	FCharacterDefaultInputs* CharacterDefaultInputs = Input.InputCmd.InputCollection.FindMutableDataByType<FCharacterDefaultInputs>();
-	check(CharacterDefaultInputs);
-
 	Chaos::FCharacterGroundConstraintHandle* ConstraintHandle = Constraint->GetProxy<Chaos::FCharacterGroundConstraintProxy>()->GetPhysicsThreadAPI();
 	Chaos::FPBDRigidParticleHandle* CharacterParticle = ConstraintHandle->GetCharacterParticle()->CastToRigidParticle();
 	UMoverComponent& MoverComp = GetMoverComponent();
@@ -363,7 +355,8 @@ void UMoverNetworkPhysicsLiaisonComponent::PerformPreSimulate_Internal(const FPh
 	FMoverDefaultSyncState& InputSyncState = Input.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 	InputSyncState.SetTransforms_WorldSpace(CharacterParticle->GetX(), FRotator(CharacterParticle->GetR()), CharacterParticle->GetV() - LocalGroundVelocity + AIMoveVelocity);
 
-	if (!CharacterDefaultInputs->SuggestedMovementMode.IsNone())
+	FCharacterDefaultInputs* CharacterDefaultInputs = Input.InputCmd.InputCollection.FindMutableDataByType<FCharacterDefaultInputs>();
+	if (CharacterDefaultInputs && !CharacterDefaultInputs->SuggestedMovementMode.IsNone())
 	{
 		MoverComp.QueueNextMode(CharacterDefaultInputs->SuggestedMovementMode);
 	}
@@ -456,7 +449,10 @@ void UMoverNetworkPhysicsLiaisonComponent::PerformPreSimulate_Internal(const FPh
 			});
 	}
 
-	CharacterDefaultInputs->SuggestedMovementMode = NAME_None; // Should have already been set this frame
+	if (CharacterDefaultInputs)
+	{
+		CharacterDefaultInputs->SuggestedMovementMode = NAME_None; // Should have already been set this frame
+	}
 }
 
 Chaos::FPhysicsObject* UMoverNetworkPhysicsLiaisonComponent::GetControlledPhysicsObject() const
