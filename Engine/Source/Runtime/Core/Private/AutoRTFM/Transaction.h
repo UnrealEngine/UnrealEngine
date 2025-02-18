@@ -187,6 +187,8 @@ private:
 
 	bool ShouldRecordWrite(void* LogicalAddress) const;
 
+	void SetOpenActiveValidatorEnabled(EMemoryValidationLevel MemoryValidationLevel, const void* ReturnAddress);
+
 	template<EState NewState>
 	void SetState();
 
