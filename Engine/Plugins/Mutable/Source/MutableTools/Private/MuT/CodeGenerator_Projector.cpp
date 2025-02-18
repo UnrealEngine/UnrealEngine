@@ -59,14 +59,11 @@ namespace mu
 		FGeneratedCacheKey Key;
 		Key.Node = Untyped;
 		Key.Options = Options;
+		FGeneratedProjectorsMap::ValueType* it = GeneratedProjectors.Find(Key);
+		if (it)
 		{
-			UE::TUniqueLock Lock(GeneratedProjectors.Mutex);
-			FGeneratedProjectorsMap::ValueType* Found = GeneratedProjectors.Map.Find(Key);
-			if (Found)
-			{
-				result = *Found;
-				return;
-			}
+			result = *it;
+			return;
 		}
 
 		// Generate for each different type of node
@@ -85,10 +82,7 @@ namespace mu
 
 
 		// Cache the result
-		{
-			UE::TUniqueLock Lock(GeneratedProjectors.Mutex);
-			GeneratedProjectors.Map.Add(Key, result);
-		}
+		GeneratedProjectors.Add(Key, result);
 	}
 
 
@@ -107,42 +101,29 @@ namespace mu
 
 
 	//-------------------------------------------------------------------------------------------------
-	void CodeGenerator::GenerateProjector_Parameter(FProjectorGenerationResult& OutResult, const FGenericGenerationOptions& Options,
-		const Ptr<const NodeProjectorParameter>& ParamNode)
+	void CodeGenerator::GenerateProjector_Parameter(FProjectorGenerationResult& result, const FGenericGenerationOptions& Options,
+		const Ptr<const NodeProjectorParameter>& paramn)
 	{
-		const NodeProjectorParameter::Private& node = *ParamNode->GetPrivate();
+		const NodeProjectorParameter::Private& node = *paramn->GetPrivate();
 
 		Ptr<ASTOpParameter> op;
 
-		Ptr<ASTOpParameter>* Found = nullptr;
+		Ptr<ASTOpParameter>* it = FirstPass.ParameterNodes.Find(node.m_pNode);
+		if (!it)
 		{
-			UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
-			Found = FirstPass.ParameterNodes.Map.Find(node.m_pNode);
-			if (!Found)
-			{
-				FParameterDesc param;
-				param.Name = node.Name;
-				bool bParseOk = FGuid::Parse(node.UID, param.UID);
-				check(bParseOk);
-				param.Type = EParameterType::Projector;
+			FParameterDesc param;
+			param.Name = node.Name;
+			bool bParseOk = FGuid::Parse(node.UID, param.UID);
+			check(bParseOk);
+			param.Type = EParameterType::Projector;
 
-				FProjector p = ProjectorFromNode(node);
-				param.DefaultValue.Set<FParamProjectorType>(p);
+			FProjector p = ProjectorFromNode(node);
+			param.DefaultValue.Set<FParamProjectorType>(p);
 
-				op = new ASTOpParameter();
-				op->Type = EOpType::PR_PARAMETER;
-				op->Parameter = param;
+			op = new ASTOpParameter();
+			op->Type = EOpType::PR_PARAMETER;
+			op->Parameter = param;
 
-				FirstPass.ParameterNodes.Map.Add(node.m_pNode, op);
-			}
-			else
-			{
-				op = *Found;
-			}
-		}
-
-		if (!Found)
-		{
 			// Generate the code for the ranges
 			for (int32 a = 0; a < node.Ranges.Num(); ++a)
 			{
@@ -150,11 +131,17 @@ namespace mu
 				GenerateRange(rangeResult, Options, node.Ranges[a]);
 				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
+
+			FirstPass.ParameterNodes.Add(node.m_pNode, op);
+		}
+		else
+		{
+			op = *it;
 		}
 
 		const FProjector& Projector = op->Parameter.DefaultValue.Get<FParamProjectorType>();
-		OutResult.type = Projector.type;
-		OutResult.op = op;
+		result.type = Projector.type;
+		result.op = op;
 	}
 
 

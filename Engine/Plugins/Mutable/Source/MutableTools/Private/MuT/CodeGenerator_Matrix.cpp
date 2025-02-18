@@ -21,14 +21,11 @@ namespace mu
 		FGeneratedCacheKey Key;
 		Key.Node = Untyped;
 		Key.Options = Options;
+		FGeneratedMatrixMap::ValueType* it = GeneratedMatrices.Find(Key);
+		if (it)
 		{
-			UE::TUniqueLock Lock(GeneratedMatrices.Mutex);
-			FGeneratedMatrixMap::ValueType* Found = GeneratedMatrices.Map.Find(Key);
-			if (Found)
-			{
-				Result = *Found;
-				return;
-			}
+			Result = *it;
+			return;
 		}
 
 		if (Untyped->GetType() == NodeMatrixConstant::GetStaticType())
@@ -41,11 +38,6 @@ namespace mu
 			const NodeMatrixParameter* Parameter = static_cast<const NodeMatrixParameter*>(Untyped.get());
 			GenerateMatrix_Parameter(Result, Options, Parameter);
 		}  
-
-		{
-			UE::TUniqueLock Lock(GeneratedMatrices.Mutex);
-			GeneratedMatrices.Map.Add(Key,Result);
-		}
 	}
 
 	//-------------------------------------------------------------------------------------------------
@@ -59,34 +51,20 @@ namespace mu
 	void CodeGenerator::GenerateMatrix_Parameter(FMatrixGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeMatrixParameter>& Typed)
 	{
 		Ptr<ASTOpParameter> op;
-
-		Ptr<ASTOpParameter>* Found = nullptr;
+		Ptr<ASTOpParameter>* it = FirstPass.ParameterNodes.Find(Typed.get());
+		if (!it)
 		{
-			UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
-			Found = FirstPass.ParameterNodes.Map.Find(Typed.get());
-			if (!Found)
-			{
-				FParameterDesc param;
-				param.Name = Typed->Name;
-				bool bParseOk = FGuid::Parse(Typed->Uid, param.UID);
-				check(bParseOk);
-				param.Type = EParameterType::Matrix;
-				param.DefaultValue.Set<FParamMatrixType>(Typed->DefaultValue);
+			FParameterDesc param;
+			param.Name = Typed->Name;
+			bool bParseOk = FGuid::Parse(Typed->Uid, param.UID);
+			check(bParseOk);
+			param.Type = EParameterType::Matrix;
+			param.DefaultValue.Set<FParamMatrixType>(Typed->DefaultValue);
 
-				op = new ASTOpParameter();
-				op->Type = EOpType::MA_PARAMETER;
-				op->Parameter = param;
+			op = new ASTOpParameter();
+			op->Type = EOpType::MA_PARAMETER;
+			op->Parameter = param;
 
-				FirstPass.ParameterNodes.Map.Add(Typed.get(), op);
-			}
-			else
-			{
-				op = *Found;
-			}
-		}
-
-		if (!Found)
-		{
 			// Generate the code for the ranges
 			for (int32 a = 0; a < Typed->Ranges.Num(); ++a)
 			{
@@ -94,6 +72,12 @@ namespace mu
 				GenerateRange(rangeResult, Options, Typed->Ranges[a]);
 				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
+
+			FirstPass.ParameterNodes.Add(Typed.get(), op);
+		}
+		else
+		{
+			op = *it;
 		}
 
 		result.op = op;

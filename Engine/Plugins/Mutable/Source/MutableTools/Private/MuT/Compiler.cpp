@@ -426,7 +426,6 @@ namespace mu
     {
         MUTABLE_CPUPROFILER_SCOPE(Compile);
 
-
         TArray< FStateCompilationData > States;
         TSharedPtr<FErrorLog> GenErrorLog;
 		TArray<FParameterDesc> Parameters;
@@ -448,64 +447,68 @@ namespace mu
 
             GenErrorLog = Generator.ErrorLog;
 
+        	// Sort the parameters as deterministically as possible.
+        	Generator.FirstPass.ParameterNodes.ValueStableSort([](const Ptr<ASTOpParameter>& A, const Ptr<ASTOpParameter>& B)->bool
 			{
-				UE::TUniqueLock Lock(Generator.FirstPass.ParameterNodes.Mutex);
-
-				// Sort the parameters as deterministically as possible.
-				Generator.FirstPass.ParameterNodes.Map.ValueStableSort([](const Ptr<ASTOpParameter>& A, const Ptr<ASTOpParameter>& B)->bool
-					{
-						if (A->Parameter.Name < B->Parameter.Name)
-						{
-							return true;
-						}
-						if (A->Parameter.Name > B->Parameter.Name)
-						{
-							return false;
-						}
-						return A->Parameter.UID < B->Parameter.UID;
-					});
-
-				// Set the parameter list from the non-optimized data, so that we have them all even if they are optimized out
+				if (A->Parameter.Name < B->Parameter.Name)
 				{
-					const int32 ParameterCount = Generator.FirstPass.ParameterNodes.Map.Num();
-					Parameters.Reserve(ParameterCount);
-					for (const TPair<Ptr<const Node>, Ptr<ASTOpParameter>>& Entry : Generator.FirstPass.ParameterNodes.Map)
-					{
-						Parameters.Add(Entry.Value->Parameter);
-					}
+					return true;
 				}
-        	
-        		// Check for repeated parameter names and report them to the user
-				if (Parameters.Num() > 1)
+				if (A->Parameter.Name > B->Parameter.Name)
 				{
-					TArray<Ptr<const Node>> ParameterNodes;
-					Generator.FirstPass.ParameterNodes.Map.GenerateKeyArray(ParameterNodes);
+					return false;
+				}
+				return A->Parameter.UID < B->Parameter.UID;
+			});
+        	
+			// Set the parameter list from the non-optimized data, so that we have them all even if they are optimized out
+            {
+            	const int32 ParameterCount = Generator.FirstPass.ParameterNodes.Num();
+            	Parameters.Reserve(ParameterCount);
+            	for ( const TPair<Ptr<const Node>, Ptr<ASTOpParameter>>& Entry : Generator.FirstPass.ParameterNodes )
+            	{
+            		Parameters.Add(Entry.Value->Parameter);
+            	}
+            }
+        	
+        	// Check for repeated parameter names and report them to the user
+			if (Parameters.Num() > 1)
+			{
+				TArray<Ptr<const Node>> ParameterNodes;
+				Generator.FirstPass.ParameterNodes.GenerateKeyArray(ParameterNodes);
 				
-					// Should be impossible as both arrays come from the same data.
-					check(ParameterNodes.Num() == Parameters.Num());
+				// Should be impossible as both arrays come from the same data.
+				check(ParameterNodes.Num() == Parameters.Num());
 
-					TArray<FString> RepeatedParameterNames;
+				TArray<FString> RepeatedParameterNames;
 				
-					for (int32 Index = 1; Index < Parameters.Num(); ++Index)
-					{
-						const FString CurrentParameterName = Parameters[Index].Name;
-						const FString PreviousParameterName = Parameters[Index-1].Name;
+				for (int32 Index = 1; Index < Parameters.Num(); ++Index)
+				{
+					const FString CurrentParameterName = Parameters[Index].Name;
+					const FString PreviousParameterName = Parameters[Index-1].Name;
 					
-						if (CurrentParameterName.Compare(PreviousParameterName) == 0 && !RepeatedParameterNames.Contains(CurrentParameterName))
-						{
-							// Report repeated parameter name
-							const FString WarningText = FString::Printf(TEXT("Repeated parameter found : \"%s\". Please use a different name."), *CurrentParameterName);
-							const void* MessageContext = ParameterNodes[Index]->GetMessageContext();
-							GenErrorLog->Add(WarningText, ELMT_WARNING, MessageContext);
+					if (CurrentParameterName.Compare(PreviousParameterName) == 0 && !RepeatedParameterNames.Contains(CurrentParameterName))
+					{
+						// Report repeated parameter name
+						const FString WarningText = FString::Printf(TEXT("Repeated parameter found : \"%s\". Please use a different name."), *CurrentParameterName);
+						const void* MessageContext = ParameterNodes[Index]->GetMessageContext();
+						GenErrorLog->Add(WarningText, ELMT_WARNING, MessageContext);
 
-							RepeatedParameterNames.Add(CurrentParameterName);
-						}
+						RepeatedParameterNames.Add(CurrentParameterName);
 					}
 				}
 			}
 		}
 
         mu::Private::RemoveDisabledAddInstanceOpsValues(m_pD->Options, States);
+
+        // Slow AST code verification for debugging.
+        //TArray<Ptr<ASTOp>> roots;
+        //for( const FStateCompilationData& s: states)
+        //{
+        //    roots.Add(s.root);
+        //}
+        //ASTOp::FullAssert(roots);
 
         // Optimize the generated code
         {
