@@ -5,7 +5,7 @@ using System.IO;
 
 public class IntelTBB : ModuleRules
 {
-	protected virtual bool bUseWinTBB { get => Target.Platform.IsInGroup(UnrealPlatformGroup.Windows); }
+	protected virtual bool bUseWinTBB { get => Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.Architecture != UnrealArch.Arm64; }
 	protected virtual bool bIncludeDLLRuntimeDependencies { get => true; }
 
 	public IntelTBB(ReadOnlyTargetRules Target) : base(Target)
