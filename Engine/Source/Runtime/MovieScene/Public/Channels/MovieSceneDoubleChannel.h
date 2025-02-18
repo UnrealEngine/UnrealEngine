@@ -62,8 +62,8 @@ struct FMovieSceneDoubleValue
 	{}
 
 	bool Serialize(FArchive& Ar);
-	bool operator==(const FMovieSceneDoubleValue& Other) const;
-	bool operator!=(const FMovieSceneDoubleValue& Other) const;
+	MOVIESCENE_API bool operator==(const FMovieSceneDoubleValue& Other) const;
+	MOVIESCENE_API bool operator!=(const FMovieSceneDoubleValue& Other) const;
 	friend FArchive& operator<<(FArchive& Ar, FMovieSceneDoubleValue& P)
 	{
 		P.Serialize(Ar);
@@ -138,7 +138,7 @@ struct FMovieSceneDoubleChannel : public FMovieSceneChannel
 #endif
 	{}
 
-	UE::MovieScene::FPiecewiseCurve AsPiecewiseCurve() const;
+	MOVIESCENE_API UE::MovieScene::FPiecewiseCurve AsPiecewiseCurve(bool bWithPreAndPostInfinityExtrap = true) const;
 
 	/**
 	 * Access a mutable interface for this channel's data

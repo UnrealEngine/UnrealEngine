@@ -588,7 +588,7 @@ UE::MovieScene::Interpolation::FInterpolationExtents FMovieSceneDoubleChannel::C
 	return ComputePiecewiseExtents(FDoubleChannelPiecewiseData{ this }, StartTime, EndTime);
 }
 
-UE::MovieScene::FPiecewiseCurve FMovieSceneDoubleChannel::AsPiecewiseCurve() const
+UE::MovieScene::FPiecewiseCurve FMovieSceneDoubleChannel::AsPiecewiseCurve(bool bWithPreAndPostInfinityExtrap) const
 {
 	using namespace UE::MovieScene;
 	using namespace UE::MovieScene::Interpolation;
@@ -604,7 +604,7 @@ UE::MovieScene::FPiecewiseCurve FMovieSceneDoubleChannel::AsPiecewiseCurve() con
 		return Curve;
 	}
 
-	if (PreInfinityExtrap != RCCE_None)
+	if (bWithPreAndPostInfinityExtrap && PreInfinityExtrap != RCCE_None)
 	{
 		Interpolation::FCachedInterpolation PreExtrap;
 		if (FMovieSceneDoubleChannelImpl::CacheExtrapolation(this, Times[0] - 1, PreExtrap))
@@ -629,7 +629,7 @@ UE::MovieScene::FPiecewiseCurve FMovieSceneDoubleChannel::AsPiecewiseCurve() con
 		}
 	}
 
-	if (PostInfinityExtrap != RCCE_None)
+	if (bWithPreAndPostInfinityExtrap && PostInfinityExtrap != RCCE_None)
 	{
 		Interpolation::FCachedInterpolation PostExtrap;
 		if (FMovieSceneDoubleChannelImpl::CacheExtrapolation(this, Times.Last() + 1, PostExtrap))

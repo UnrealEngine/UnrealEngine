@@ -14,11 +14,11 @@ struct FCurveEditorScreenSpace;
 namespace CurveEditor
 {
 
-	FVector2D ComputeScreenSpaceTangentOffset(const FCurveEditorScreenSpace& CurveSpace, float Tangent, float Weight);
+	CURVEEDITOR_API FVector2D ComputeScreenSpaceTangentOffset(const FCurveEditorScreenSpace& CurveSpace, float Tangent, float Weight);
 
 	void TangentAndWeightFromOffset(const FCurveEditorScreenSpace& CurveSpace, const FVector2D& TangentOffset, float& OutTangent, float& OutWeight);
 
-	FVector2D GetVectorFromSlopeAndLength(float Slope, float Length);
+	CURVEEDITOR_API FVector2D GetVectorFromSlopeAndLength(float Slope, float Length);
 
 	void PopulateGridLineValues(float PhysicalSize, double ViewMin, double ViewMax, uint8 InMinorDivisions, TArray<double>& OutMajorGridLines, TArray<double>& OutMinorGridLines);
 

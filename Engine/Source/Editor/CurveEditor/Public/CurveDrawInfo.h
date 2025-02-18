@@ -14,7 +14,7 @@ struct FSlateBrush;
 /**
  * Structure that defines how to draw a particular key
  */
-struct FKeyDrawInfo
+struct CURVEEDITOR_API FKeyDrawInfo
 {
 	FKeyDrawInfo()
 		: ScreenSize(0.f, 0.f)
@@ -36,7 +36,7 @@ struct FKeyDrawInfo
 /**
  * Structure that defines the necessary data for painting a given curve point
  */
-struct FCurvePointInfo
+struct CURVEEDITOR_API FCurvePointInfo
 {
 	FCurvePointInfo(FKeyHandle InHandle)
 		: KeyHandle(InHandle)
@@ -58,13 +58,15 @@ struct FCurvePointInfo
 	int32 LayerBias;
 	/** DrawInfo to use when rendering this point. Allows customization of points on a per-point basis instead of per-curve. */
 	FKeyDrawInfo DrawInfo;
+	/** If false, the key will not be painted. */
+	bool bDraw = true;
 };
 
 
 /**
  * Structure that defines the necessary data for painting a whole curve
  */
-struct FCurveDrawParams
+struct CURVEEDITOR_API FCurveDrawParams
 {
 	/** The color to draw this curve */
 	FLinearColor Color;
@@ -89,6 +91,9 @@ struct FCurveDrawParams
 
 	/** Whether or not to draw keys on the curve. */
 	uint8 bKeyDrawEnabled : 1;
+
+	/** If false, the interpolating points will not be painted. */
+	uint8 bDrawInterpolatingPoints : 1 = true;
 
 	/**
 	 * Construct new draw parameters for the specified curve ID

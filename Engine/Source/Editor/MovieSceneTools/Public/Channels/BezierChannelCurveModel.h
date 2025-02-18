@@ -29,6 +29,8 @@ struct FKeyAttributes;
 struct FKeyDrawInfo;
 struct FKeyPosition;
 
+namespace UE::MovieSceneTools { template<typename ChannelType> class FMovieSceneCachedCurve; }
+
 /**
  * Buffered curve implementation for a bezier curve model, stores a copy of the bezier curve channel in order to draw itself.
  */
@@ -53,12 +55,16 @@ private:
 template<typename ChannelType, typename ChannelValue, typename KeyType> 
 class FBezierChannelCurveModel : public FChannelCurveModel<ChannelType, ChannelValue, KeyType>
 {
+	using Super = FChannelCurveModel<ChannelType, ChannelValue, KeyType>;
+
 public:
 	FBezierChannelCurveModel(TMovieSceneChannelHandle<ChannelType> InChannel, UMovieSceneSection* InOwningSection, TWeakPtr<ISequencer> InWeakSequencer);
 	FBezierChannelCurveModel(TMovieSceneChannelHandle<ChannelType> InChannel, UMovieSceneSection* InOwningSection, UObject* InOwningObject, TWeakPtr<ISequencer> InWeakSequencer);
 
 	// FCurveModel
 	virtual void DrawCurve(const FCurveEditor& CurveEditor, const FCurveEditorScreenSpace& ScreenSpace, TArray<TTuple<double, double>>& InterpolatingPoints) const override;
+	virtual UE::CurveEditor::ICurveEditorCurveCachePool* DrawCurveToCachePool(const TSharedRef<FCurveEditor>& CurveEditor, const UE::CurveEditor::FCurveDrawParamsHandle& CurveDrawParamsHandle, const FCurveEditorScreenSpace& ScreenSpace) override;
+	virtual bool HasChangedAndResetTest() override;
 	virtual void GetKeyDrawInfo(ECurvePointType PointType, const FKeyHandle InKeyHandle, FKeyDrawInfo& OutDrawInfo) const override;
 
 	virtual void GetKeyAttributes(TArrayView<const FKeyHandle> InKeys, TArrayView<FKeyAttributes> OutAttributes) const override;
@@ -78,5 +84,7 @@ protected:
 
 private:
 	void FeaturePointMethod(double StartTime, double EndTime, double StartValue, double Mu, int Depth, int MaxDepth, double& MaxV, double& MinVal) const;
+
+	TSharedPtr<UE::MovieSceneTools::FMovieSceneCachedCurve<ChannelType>> CachedCurve;
 };
 

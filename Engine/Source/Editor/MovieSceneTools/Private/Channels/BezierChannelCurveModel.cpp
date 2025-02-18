@@ -2,6 +2,8 @@
 
 #include "Channels/BezierChannelCurveModel.h"
 
+#include "Cache/MovieSceneCachedCurve.h"
+#include "Cache/MovieSceneUpdateCachedCurveData.h"
 #include "Channels/MovieSceneChannelData.h"
 #include "Channels/MovieSceneCurveChannelCommon.h"
 #include "Channels/MovieSceneDoubleChannel.h"
@@ -31,13 +33,12 @@ class FCurveEditor;
 
 template<typename ChannelType>
 FBezierChannelBufferedCurveModel<ChannelType>::FBezierChannelBufferedCurveModel(
-		const ChannelType* InChannel, TWeakObjectPtr<UMovieSceneSection> InWeakSection,
-		TArray<FKeyPosition>&& InKeyPositions, TArray<FKeyAttributes>&& InKeyAttributes, const FString& InLongDisplayName, const double InValueMin, const double InValueMax)
+	const ChannelType* InChannel, TWeakObjectPtr<UMovieSceneSection> InWeakSection,
+	TArray<FKeyPosition>&& InKeyPositions, TArray<FKeyAttributes>&& InKeyAttributes, const FString& InLongDisplayName, const double InValueMin, const double InValueMax)
 	: IBufferedCurveModel(MoveTemp(InKeyPositions), MoveTemp(InKeyAttributes), InLongDisplayName, InValueMin, InValueMax)
 	, Channel(*InChannel)
 	, WeakSection(InWeakSection)
-{
-}
+{}
 
 template<typename ChannelType>
 void FBezierChannelBufferedCurveModel<ChannelType>::DrawCurve(const FCurveEditor& InCurveEditor, const FCurveEditorScreenSpace& InScreenSpace, TArray<TTuple<double, double>>& OutInterpolatingPoints) const
@@ -84,24 +85,60 @@ FBezierChannelCurveModel<ChannelType, ChannelValue, KeyType>::FBezierChannelCurv
 	}
 }
 
-template<typename ChannelType, typename ChannelValue, typename KeyType> 
-void FBezierChannelCurveModel<ChannelType, ChannelValue, KeyType>::DrawCurve(const FCurveEditor& CurveEditor, const FCurveEditorScreenSpace& ScreenSpace, TArray<TTuple<double, double>>& InterpolatingPoints) const
+template<typename ChannelType, typename ChannelValue, typename KeyType>
+void FBezierChannelCurveModel<ChannelType, ChannelValue, KeyType>::DrawCurve(const FCurveEditor& InCurveEditor, const FCurveEditorScreenSpace& InScreenSpace, TArray<TTuple<double, double>>& OutInterpolatingPoints) const
 {
-	ChannelType* Channel		= this->GetChannelHandle().Get();
+	ChannelType* Channel = this->GetChannelHandle().Get();
 	UMovieSceneSection* Section = this->template GetOwningObjectOrOuter<UMovieSceneSection>();
 
 	if (Channel && Section && Section->GetTypedOuter<UMovieScene>())
 	{
-		FFrameRate   TickResolution   = Section->GetTypedOuter<UMovieScene>()->GetTickResolution();
+		FFrameRate   TickResolution = Section->GetTypedOuter<UMovieScene>()->GetTickResolution();
 
-		const double DisplayOffset    = this->GetInputDisplayOffset();
-		const double StartTimeSeconds = ScreenSpace.GetInputMin() - DisplayOffset;
-		const double EndTimeSeconds   = ScreenSpace.GetInputMax() - DisplayOffset;
-		const double TimeThreshold    = FMath::Max(0.0001, 1.0 / ScreenSpace.PixelsPerInput());
-		const double ValueThreshold   = FMath::Max(0.0001, 1.0 / ScreenSpace.PixelsPerOutput());
+		const double StartTimeSeconds = InScreenSpace.GetInputMin();
+		const double EndTimeSeconds = InScreenSpace.GetInputMax();
+		const double TimeThreshold = FMath::Max(0.0001, 1.0 / InScreenSpace.PixelsPerInput());
+		const double ValueThreshold = FMath::Max(0.0001, 1.0 / InScreenSpace.PixelsPerOutput());
 
-		Channel->PopulateCurvePoints(StartTimeSeconds, EndTimeSeconds, TimeThreshold, ValueThreshold, TickResolution, InterpolatingPoints);
+		Channel->PopulateCurvePoints(StartTimeSeconds, EndTimeSeconds, TimeThreshold, ValueThreshold, TickResolution, OutInterpolatingPoints);
 	}
+}
+
+template<typename ChannelType, typename ChannelValue, typename KeyType>
+UE::CurveEditor::ICurveEditorCurveCachePool* FBezierChannelCurveModel<ChannelType, ChannelValue, KeyType>::DrawCurveToCachePool(
+	const TSharedRef<FCurveEditor>& CurveEditor,
+	const UE::CurveEditor::FCurveDrawParamsHandle& CurveDrawParamsHandle,
+	const FCurveEditorScreenSpace& ScreenSpace)
+{
+	ChannelType* Channel = this->GetChannelHandle().Get();
+	UMovieSceneSection* Section = this->template GetOwningObjectOrOuter<UMovieSceneSection>();
+
+	if (!CachedCurve.IsValid())
+	{
+		CachedCurve = MakeShared<UE::MovieSceneTools::FMovieSceneCachedCurve<ChannelType>>(CurveDrawParamsHandle.GetID());
+		CachedCurve->Initialize(CurveEditor);
+	}
+
+	if (Channel && Section && Section->GetTypedOuter<UMovieScene>())
+	{
+		const FFrameRate TickResolution = Section->GetTypedOuter<UMovieScene>()->GetTickResolution();
+
+		UE::MovieSceneTools::FMovieSceneUpdateCachedCurveData<ChannelType> UpdateData(*CurveEditor, *this, *Channel, ScreenSpace, TickResolution);
+		CachedCurve->UpdateCachedCurve(UpdateData, CurveDrawParamsHandle);
+	}
+
+	return &UE::MovieSceneTools::FMovieSceneCurveCachePool::Get();
+}
+
+template<typename ChannelType, typename ChannelValue, typename KeyType>
+bool FBezierChannelCurveModel<ChannelType, ChannelValue, KeyType>::HasChangedAndResetTest()
+{
+	if (CachedCurve.IsValid())
+	{
+		return CachedCurve->HasChanged() || Super::HasChangedAndResetTest();
+	}
+	
+	return Super::HasChangedAndResetTest();
 }
 
 template<typename ChannelType, typename ChannelValue, typename KeyType> 

@@ -6,6 +6,7 @@
 #include "Containers/SortedMap.h"
 #include "CurveDrawInfo.h"
 #include "CurveEditor.h"
+#include "CurveEditorCurveDrawParamsCache.h"
 #include "CurveEditorTypes.h"
 #include "Layout/Clipping.h"
 #include "Layout/Geometry.h"
@@ -38,7 +39,8 @@ void SCurveViewerPanel::Construct(const FArguments& InArgs, TSharedRef<FCurveEdi
 	CurveThickness = InArgs._CurveThickness;
 
 	InCurveEditor->SetView(SharedThis(this));
-	CachedValues.CachedTangentVisibility = InCurveEditor->GetSettings()->GetTangentVisibility();
+
+	InCurveEditor->GetCurveDrawParamsCache().Invalidate(SharedThis(this));
 
 	for (const TPair<FCurveModelID, TUniquePtr<FCurveModel>>& CurvePair : InCurveEditor->GetCurves())
 	{
@@ -50,8 +52,7 @@ void SCurveViewerPanel::Construct(const FArguments& InArgs, TSharedRef<FCurveEdi
 
 void SCurveViewerPanel::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
-	CachedDrawParams.Reset();
-	GetCurveDrawParams(CachedDrawParams);
+	CheckCacheAndInvalidateIfNeeded();
 }
 
 int32 SCurveViewerPanel::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const

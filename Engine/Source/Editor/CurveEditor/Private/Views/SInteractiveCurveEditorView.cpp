@@ -16,6 +16,7 @@
 #include "CurveEditorAxis.h"
 #include "CurveEditorCommands.h"
 #include "CurveEditorContextMenu.h"
+#include "CurveEditorCurveDrawParamsCache.h"
 #include "CurveEditorHelpers.h"
 #include "CurveEditorScreenSpace.h"
 #include "CurveEditorSelection.h"
@@ -121,7 +122,9 @@ void SInteractiveCurveEditorView::Construct(const FArguments& InArgs, TWeakPtr<F
 	{
 		TSharedPtr<FCurveEditor> CurveEditorPin = InCurveEditor.Pin();
 		check(CurveEditorPin);
-		CachedValues.CachedTangentVisibility = CurveEditorPin->GetSettings()->GetTangentVisibility();
+
+		CurveEditorPin->GetCurveDrawParamsCache().Invalidate(SharedThis(this));
+		
 		CurveEditorPin->OnActiveToolChangedDelegate.AddSP(this, &SInteractiveCurveEditorView::OnCurveEditorToolChanged);
 		CurveEditorPin->GetSettings()->OnShowValueIndicatorsChanged().AddSP(this, &SInteractiveCurveEditorView::OnShowValueIndicatorsChanged);
 	}
@@ -796,22 +799,26 @@ void SInteractiveCurveEditorView::DrawCurves(TSharedRef<FCurveEditor> CurveEdito
 	const bool bDrawLines = CVarDrawCurveLines.GetValueOnGameThread();
 	const bool bDrawKeys = CVarDrawCurveKeys.GetValueOnGameThread();
 
+	const TArray<FCurveDrawParams>& DrawParamsArray = CurveEditor->GetCurveDrawParamsCache().GetCurveDrawParams();
+
 	TOptional<FCurveModelID> HoveredCurve = GetHoveredCurve();
-	for (const FCurveDrawParams& Params : CachedDrawParams)
+	for (const FCurveDrawParams& DrawParams : DrawParamsArray)
 	{
-		const bool bIsCurveHovered = HoveredCurve.IsSet() && HoveredCurve.GetValue() == Params.GetID();
-		const float Thickness = bIsCurveHovered ? Params.Thickness+HoverThicknessOffset : Params.Thickness;
+		const FCurveModelID& ModelID = DrawParams.GetID();
+
+		const bool bIsCurveHovered = HoveredCurve.IsSet() && HoveredCurve.GetValue() == ModelID;
+		const float Thickness = bIsCurveHovered ? DrawParams.Thickness+HoverThicknessOffset : DrawParams.Thickness;
 		const int32 CurveLayerId = bIsCurveHovered ? BaseLayerId + CurveViewConstants::ELayerOffset::Curves : BaseLayerId + CurveViewConstants::ELayerOffset::HoveredCurves;
 
-		if (bDrawLines)
+		if (bDrawLines && DrawParams.bDrawInterpolatingPoints)
 		{
-			if (Params.DashLengthPx > 0.f)
+			if (DrawParams.DashLengthPx > 0.f)
 			{
 				float DashOffset = static_cast<float>(GetViewSpace().PixelsPerInput() * GetViewSpace().GetInputMin());
 
 				TArray<FVector2f> NewVector;
-				NewVector.Reserve(Params.InterpolatingPoints.Num());
-				for (FVector2d Vect : Params.InterpolatingPoints)
+				NewVector.Reserve(DrawParams.InterpolatingPoints.Num());
+				for (const FVector2d& Vect : DrawParams.InterpolatingPoints)
 				{
 					NewVector.Add(UE::Slate::CastToVector2f(Vect));
 				}
@@ -822,9 +829,9 @@ void SInteractiveCurveEditorView::DrawCurves(TSharedRef<FCurveEditor> CurveEdito
 					PaintGeometry,
 					MoveTemp(NewVector),
 					DrawEffects,
-					Params.Color,
+					DrawParams.Color,
 					Thickness,
-					Params.DashLengthPx,
+					DrawParams.DashLengthPx,
 					DashOffset
 				);
 			}
@@ -834,9 +841,9 @@ void SInteractiveCurveEditorView::DrawCurves(TSharedRef<FCurveEditor> CurveEdito
 					OutDrawElements,
 					CurveLayerId,
 					PaintGeometry,
-					Params.InterpolatingPoints,
+					DrawParams.InterpolatingPoints,
 					DrawEffects,
-					Params.Color,
+					DrawParams.Color,
 					bAntiAliasCurves,
 					Thickness
 				);
@@ -847,14 +854,19 @@ void SInteractiveCurveEditorView::DrawCurves(TSharedRef<FCurveEditor> CurveEdito
 		LinePoints.SetNum(2);
 
 		// Draw tangents
-		if (bDrawKeys && Params.bKeyDrawEnabled)
+		if (bDrawKeys && DrawParams.bKeyDrawEnabled)
 		{
-			for (int32 PointIndex = 0; PointIndex < Params.Points.Num(); PointIndex++)
+			for (int32 PointIndex = 0; PointIndex < DrawParams.Points.Num(); PointIndex++)
 			{
-				const FCurvePointInfo& Point = Params.Points[PointIndex];
-				const FKeyDrawInfo& PointDrawInfo = Params.GetKeyDrawInfo(Point.Type, PointIndex);
-				const bool          bSelected = CurveEditor->GetSelection().IsSelected(FCurvePointHandle(Params.GetID(), Point.Type, Point.KeyHandle));
-				FLinearColor  PointTint = PointDrawInfo.Tint.IsSet() ? PointDrawInfo.Tint.GetValue() : Params.Color;
+				const FCurvePointInfo& Point = DrawParams.Points[PointIndex];
+				if (!Point.bDraw)
+				{
+					continue;
+				}
+
+				const FKeyDrawInfo& PointDrawInfo = DrawParams.GetKeyDrawInfo(Point.Type, PointIndex);
+				const bool          bSelected = CurveEditor->GetSelection().IsSelected(FCurvePointHandle(DrawParams.GetID(), Point.Type, Point.KeyHandle));
+				FLinearColor  PointTint = PointDrawInfo.Tint.IsSet() ? PointDrawInfo.Tint.GetValue() : DrawParams.Color;
 
 				if (bSelected)
 				{
@@ -1085,11 +1097,13 @@ bool SInteractiveCurveEditorView::GetPointsWithinWidgetRange(const FSlateRect& W
 	FBox WidgetRectangleBox(FVector(WidgetRectangle.Left, WidgetRectangle.Top, 0), FVector(WidgetRectangle.Right, WidgetRectangle.Bottom, 0));
 
 	const float PointOverlapSensitivity = CurveEditor->GetSettings()->GetMarqueePointSensitivity();
-	
+
+	const TArray<FCurveDrawParams>& DrawParamsArray = CurveEditor->GetCurveDrawParamsCache().GetCurveDrawParams();
+
 	// Iterate through all of our points and see which points the marquee overlaps. Both of these coordinate systems
 	// are in screen space pixels.  Also check tangent lines
 	bool bFound = false;
-	for (const FCurveDrawParams& DrawParams : CachedDrawParams)
+	for (const FCurveDrawParams& DrawParams : DrawParamsArray)
 	{
 		for (int32 PointIndex = 0; PointIndex < DrawParams.Points.Num(); PointIndex++)
 		{
@@ -1135,10 +1149,12 @@ bool SInteractiveCurveEditorView::GetCurveWithinWidgetRange(const FSlateRect& Wi
 
 	FBox WidgetRectangleBox(FVector(WidgetRectangle.Left, WidgetRectangle.Top, 0), FVector(WidgetRectangle.Right, WidgetRectangle.Bottom, 0));
 
+	const TArray<FCurveDrawParams>& DrawParamsArray =CurveEditor->GetCurveDrawParamsCache().GetCurveDrawParams();
+
 	// Iterate through all of our interpolating points and terminates if one overlaps the marquee. Both of these coordinate systems
 	// are in screen space pixels.
 	TSet<FCurveModelID> CurveIDs;
-	for (const FCurveDrawParams& DrawParams : CachedDrawParams)
+	for (const FCurveDrawParams& DrawParams : DrawParamsArray)
 	{
 		for (int32 InterpolatingPointIndex = 1; InterpolatingPointIndex < DrawParams.InterpolatingPoints.Num(); InterpolatingPointIndex++)
 		{
@@ -1256,7 +1272,7 @@ void SInteractiveCurveEditorView::UpdateCurveProximities(FVector2D MousePixel)
 
 	if (PreviouslyHovered != NewHovered)
 	{
-		RefreshRetainer();
+		bNeedsRefresh = true;
 	}
 }
 
@@ -1303,12 +1319,8 @@ FReply SInteractiveCurveEditorView::OnMouseMove(const FGeometry& MyGeometry, con
 		return FReply::Unhandled();
 	}
 
-	// Update our Curve Proximities for hover states and context actions. This also updates our cached hovered curve.
-	FVector2D MousePixel = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-	UpdateCurveProximities(MousePixel);
-
 	// Cache the mouse position so that commands such as add key can work from command bindings 
-	CachedMousePosition = MousePixel;
+	CachedMousePosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 
 	if (DragOperation.IsSet())
 	{
@@ -1316,13 +1328,13 @@ FReply SInteractiveCurveEditorView::OnMouseMove(const FGeometry& MyGeometry, con
 
 		if (!DragOperation->IsDragging() && DragOperation->AttemptDragStart(MouseEvent))
 		{
-			DragOperation->DragImpl->BeginDrag(InitialPosition, MousePixel, MouseEvent);
+			DragOperation->DragImpl->BeginDrag(InitialPosition, CachedMousePosition, MouseEvent);
 			return FReply::Handled().CaptureMouse(AsShared());
 		}
 		else if (DragOperation->IsDragging())
 		{
 			bHadMouseMovesThisTick = true;
-			DragOperation->DragImpl->Drag(InitialPosition, MousePixel, MouseEvent);
+			DragOperation->DragImpl->Drag(InitialPosition, CachedMousePosition, MouseEvent);
 		}
 		return FReply::Handled();
 	}
@@ -1333,6 +1345,9 @@ FReply SInteractiveCurveEditorView::OnMouseMove(const FGeometry& MyGeometry, con
 
 void SInteractiveCurveEditorView::OnFinishedPointerInput()
 {
+	// Update our Curve Proximities for hover states and context actions. This also updates our cached hovered curve.
+	UpdateCurveProximities(CachedMousePosition);
+
 	// Some operations defer processing Drag calls for performance reasons. Give them a chance to process the accumulated input.
 	if (bHadMouseMovesThisTick && DragOperation && DragOperation->IsDragging())
 	{
@@ -1888,24 +1903,35 @@ void SInteractiveCurveEditorView::BuildContextMenu(FMenuBuilder& MenuBuilder, TO
 
 TOptional<FCurvePointHandle> SInteractiveCurveEditorView::HitPoint(FVector2D MousePixel) const
 {
+	if (!WeakCurveEditor.IsValid())
+	{
+		return TOptional<FCurvePointHandle>();
+	}
+	const TSharedRef<FCurveEditor> CurveEditor = WeakCurveEditor.Pin().ToSharedRef();
+
+
 	TOptional<FCurvePointHandle> HitPoint;
 	TOptional<float> ClosestDistance;
 
 	TOptional<FCurveModelID> HoveredCurve = GetHoveredCurve();
 
+	const TArray<FCurveDrawParams>& DrawParamsArray = CurveEditor->GetCurveDrawParamsCache().GetCurveDrawParams();
+
 	// Find all keys within the current hit test time
-	for (const FCurveDrawParams& Params : CachedDrawParams)
+	for (const FCurveDrawParams& DrawParams : DrawParamsArray)
 	{
+		const FCurveModelID& ModelID = DrawParams.GetID();
+
 		// If we have a hovered curve, only hit a point within that curve
-		if (HoveredCurve.IsSet() && Params.GetID() != HoveredCurve.GetValue())
+		if (HoveredCurve.IsSet() && ModelID != HoveredCurve.GetValue())
 		{
 			continue;
 		}
 	
-		for (int32 PointIndex = 0; PointIndex < Params.Points.Num(); PointIndex++)
+		for (int32 PointIndex = 0; PointIndex < DrawParams.Points.Num(); PointIndex++)
 		{
-			const FCurvePointInfo& Point = Params.Points[PointIndex];
-			const FKeyDrawInfo& PointDrawInfo = Params.GetKeyDrawInfo(Point.Type, PointIndex);
+			const FCurvePointInfo& Point = DrawParams.Points[PointIndex];
+			const FKeyDrawInfo& PointDrawInfo = DrawParams.GetKeyDrawInfo(Point.Type, PointIndex);
 
 			// We artificially inflate the hit testing region for keys by a few pixels to make them easier to hit. The PointDrawInfo.ScreenSize specifies their drawn size,
 			// so we need to inflate here when doing the actual hit testing. We subtract by half the extent to center it on the drawing.
@@ -1919,7 +1945,7 @@ TOptional<FCurvePointHandle> SInteractiveCurveEditorView::HitPoint(FVector2D Mou
 				if (DistanceSquared <= ClosestDistance.Get(DistanceSquared))
 				{
 					ClosestDistance = DistanceSquared;
-					HitPoint = FCurvePointHandle(Params.GetID(), Point.Type, Point.KeyHandle);
+					HitPoint = FCurvePointHandle(DrawParams.GetID(), Point.Type, Point.KeyHandle);
 				}
 			}
 		}

@@ -67,6 +67,63 @@ bool FMovieSceneFloatValue::operator!=(const FMovieSceneFloatValue& Other) const
 	return !(*this == Other);
 }
 
+UE::MovieScene::FPiecewiseCurve FMovieSceneFloatChannel::AsPiecewiseCurve(bool bWithPreAndPostInfinityExtrap) const
+{
+	using namespace UE::MovieScene;
+	using namespace UE::MovieScene::Interpolation;
+
+	FPiecewiseCurve Curve;
+
+	if (Times.IsEmpty())
+	{
+		if (bHasDefaultValue)
+		{
+			Curve.Values.Add(FCachedInterpolation(FCachedInterpolationRange::Infinite(), FConstantValue(0, DefaultValue)));
+		}
+		return Curve;
+	}
+
+	if (bWithPreAndPostInfinityExtrap && PreInfinityExtrap != RCCE_None)
+	{
+		Interpolation::FCachedInterpolation PreExtrap;
+		if (FMovieSceneFloatChannelImpl::CacheExtrapolation(this, Times[0] - 1, PreExtrap))
+		{
+			Curve.Values.Emplace(PreExtrap);
+		}
+		else
+		{
+			ensureMsgf(false, TEXT("Unrepresentable extrapolation mode encountered for piecewise curve"));
+		}
+	}
+
+	if (Times.Num() > 1)
+	{
+		for (int32 Index = 0; Index < Times.Num() - 1; ++Index)
+		{
+			Interpolation::FCachedInterpolation Interp = FMovieSceneFloatChannelImpl::GetInterpolationForKey(this, Index);
+			if (ensure(Interp.IsValid()))
+			{
+				Curve.Values.Emplace(Interp);
+			}
+		}
+	}
+	
+	if (bWithPreAndPostInfinityExtrap && PostInfinityExtrap != RCCE_None)
+	{
+		Interpolation::FCachedInterpolation PostExtrap;
+		if (FMovieSceneFloatChannelImpl::CacheExtrapolation(this, Times.Last() + 1, PostExtrap))
+		{
+			Curve.Values.Emplace(PostExtrap);
+		}
+		else
+		{
+			ensureMsgf(false, TEXT("Unrepresentable extrapolation mode encountered for piecewise curve"));
+		}
+	}
+
+	return Curve;
+}
+
 int32 FMovieSceneFloatChannel::AddConstantKey(FFrameNumber InTime, float InValue)
 {
 	return FMovieSceneFloatChannelImpl::AddConstantKey(this, InTime, InValue);

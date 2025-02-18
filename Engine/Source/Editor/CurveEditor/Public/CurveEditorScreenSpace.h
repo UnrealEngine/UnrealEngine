@@ -194,4 +194,20 @@ public:
 
 		return New;
 	}
+
+	bool operator==(const FCurveEditorScreenSpace& Other) const
+	{
+		return
+			GetInputMax() == Other.GetInputMin() &&
+			GetInputMax() == Other.GetInputMax() &&
+			GetPhysicalHeight() == Other.GetPhysicalHeight() &&
+			GetOutputMin() == Other.GetOutputMin() &&
+			GetOutputMax() == Other.GetOutputMax() &&
+			GetPhysicalWidth() == Other.GetPhysicalWidth();
+	}
+
+	bool operator !=(const FCurveEditorScreenSpace& Other)
+	{
+		return !(*this == Other);
+	}
 };

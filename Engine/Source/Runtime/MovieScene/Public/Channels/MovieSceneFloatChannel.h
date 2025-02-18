@@ -4,6 +4,7 @@
 
 #include "Channels/MovieSceneChannelEditorData.h"
 #include "Channels/MovieSceneCurveChannelCommon.h"
+#include "Channels/MovieScenePiecewiseCurve.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/EnumAsByte.h"
@@ -58,8 +59,8 @@ struct FMovieSceneFloatValue
 	{}
 
 	bool Serialize(FArchive& Ar);
-	bool operator==(const FMovieSceneFloatValue& Other) const;
-	bool operator!=(const FMovieSceneFloatValue& Other) const;
+	MOVIESCENE_API bool operator==(const FMovieSceneFloatValue& Other) const;
+	MOVIESCENE_API bool operator!=(const FMovieSceneFloatValue& Other) const;
 	friend FArchive& operator<<(FArchive& Ar, FMovieSceneFloatValue& P)
 	{
 		P.Serialize(Ar);
@@ -133,6 +134,8 @@ struct FMovieSceneFloatChannel : public FMovieSceneChannel
 		, bShowCurve(false)
 #endif
 	{}
+
+	MOVIESCENE_API UE::MovieScene::FPiecewiseCurve AsPiecewiseCurve(bool bWithPreAndPostInfinityExtrap = true) const;
 
 	/**
 	 * Access a mutable interface for this channel's data

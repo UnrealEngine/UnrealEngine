@@ -7,6 +7,7 @@
 #include "CurveDrawInfo.h"
 #include "CurveEditor.h"
 #include "CurveEditorAxis.h"
+#include "CurveEditorCurveDrawParamsCache.h"
 #include "CurveEditorHelpers.h"
 #include "CurveEditorScreenSpace.h"
 #include "CurveEditorSelection.h"
@@ -24,7 +25,11 @@
 #include "Templates/Tuple.h"
 #include "Templates/UnrealTemplate.h"
 
-TAutoConsoleVariable<bool> CVarUseCurveCache(TEXT("CurveEditor.UseCurveCache"), true, TEXT("When true we cache curve values, when false we always regenerate."));
+int32 GCurveEditorUseCurveCache = 1;
+FAutoConsoleVariableRef CCurveEditorUseCurveCache(
+	TEXT("CurveEditor.UseCurveCache"), 
+	GCurveEditorUseCurveCache, 
+	TEXT("When true we cache curve values, when false we always regenerate"));
 
 SCurveEditorView::SCurveEditorView()
 	: bPinned(0)
@@ -37,16 +42,20 @@ SCurveEditorView::SCurveEditorView()
 	, bNeedsDefaultGridLinesH(1)
 	, bNeedsDefaultGridLinesV(1)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	CurveCacheFlags = ECurveCacheFlags::All;
 	CachedValues.CachedActiveCurvesSerialNumber = 0xFFFFFFFF;
 	CachedValues.CachedSelectionSerialNumber = 0xFFFFFFFF;
 	CachedValues.CachedGeometrySize.X = -1;
 	CachedValues.CachedGeometrySize.Y = -1;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS // Allow deprecated CachedCurveParams to destruct
 SCurveEditorView::~SCurveEditorView()
 {
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FVector2D SCurveEditorView::ComputeDesiredSize(float LayoutScaleMultiplier) const
 {
@@ -551,8 +560,10 @@ void SCurveEditorView::ZoomAround(const FVector2D& Amount, double InputOrigin, d
 	}
 }
 
-void SCurveEditorView::GetCurveDrawParams(TArray<FCurveDrawParams>& OutDrawParams) 
+void SCurveEditorView::GetCurveDrawParams(TArray<FCurveDrawParams>& OutDrawParams)
 {
+	// DEPRECATED 5.6, instead use FCurveDrawParamsCache::GetCurvedDrawParamsSynchronous
+
 	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
 	if (!CurveEditor)
 	{
@@ -578,13 +589,18 @@ void SCurveEditorView::GetCurveDrawParams(TArray<FCurveDrawParams>& OutDrawParam
 			continue;
 		}
 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		GetCurveDrawParam(CurveEditor, Pair.Key, CurveModel, Params);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		
 		OutDrawParams.Add(MoveTemp(Params));
 	}
 }
 
-void SCurveEditorView::GetCurveDrawParam(TSharedPtr<FCurveEditor>& CurveEditor,const FCurveModelID& ModelID, FCurveModel* CurveModel, FCurveDrawParams& Params) const
-{
+void SCurveEditorView::GetCurveDrawParam(TSharedPtr<FCurveEditor>& CurveEditor, const FCurveModelID& ModelID, FCurveModel* CurveModel, FCurveDrawParams& Params) const
+{	
+	// DEPRECATED 5.6, instead use FCurveDrawParamsCache::GetCurveDrawParamSynchronous
+
 	FCurveEditorScreenSpace CurveSpace = GetCurveSpace(ModelID);
 
 	const double InputMin = CurveSpace.GetInputMin();
@@ -604,7 +620,7 @@ void SCurveEditorView::GetCurveDrawParam(TSharedPtr<FCurveEditor>& CurveEditor,c
 	// whether or not the curve supports Keys, Arrive/Leave Tangents, etc. If the Curve Model doesn't
 	// support a particular capability we can skip drawing them.
 	CurveModel->GetKeyDrawInfo(ECurvePointType::ArriveTangent, FKeyHandle::Invalid(), Params.ArriveTangentDrawInfo);
-	CurveModel->GetKeyDrawInfo(ECurvePointType::LeaveTangent,  FKeyHandle::Invalid(), Params.LeaveTangentDrawInfo);
+	CurveModel->GetKeyDrawInfo(ECurvePointType::LeaveTangent, FKeyHandle::Invalid(), Params.LeaveTangentDrawInfo);
 
 	// Gather the interpolating points in input/output space
 	TArray<TTuple<double, double>> InterpolatingPoints;
@@ -743,82 +759,14 @@ void SCurveEditorView::CheckCacheAndInvalidateIfNeeded()
 	{
 		return;
 	}
-	const bool bUseCurveCache = CVarUseCurveCache.GetValueOnGameThread();
-
+	
+	const bool bUseCurveCache = GCurveEditorUseCurveCache > 0;
 	if (bUseCurveCache)
 	{
-		//if number of curves have changed, just redo all
-		if (CurveEditor->GetActiveCurvesSerialNumber() != CachedValues.CachedActiveCurvesSerialNumber)
-		{
-			CachedValues.CachedActiveCurvesSerialNumber = CurveEditor->GetActiveCurvesSerialNumber();
-			CurveCacheFlags = ECurveCacheFlags::All;
-		}
-		if (CachedValues.CachedTangentVisibility != CurveEditor->GetSettings()->GetTangentVisibility())
-		{
-			CachedValues.CachedTangentVisibility = CurveEditor->GetSettings()->GetTangentVisibility();
-			CurveCacheFlags = ECurveCacheFlags::All;
-		}
-		if (CachedValues.CachedSelectionSerialNumber != CurveEditor->GetSelection().GetSerialNumber())
-		{
-			CachedValues.CachedSelectionSerialNumber = CurveEditor->GetSelection().GetSerialNumber();
-			CurveCacheFlags = ECurveCacheFlags::All;
-		}
+		TArray<FCurveModelID> ModelIDs;
+		CurveInfoByID.GetKeys(ModelIDs);
 
-		//Only get view values if we need to since we will reset them every time we get all
-		if (CurveCacheFlags != ECurveCacheFlags::All)
-		{
-			if (OutputMin != CachedValues.CachedOutputMin || OutputMax != CachedValues.CachedOutputMax)
-			{
-				CurveCacheFlags = ECurveCacheFlags::All;
-			}
-			else if (CachedValues.CachedGeometrySize != GetCachedGeometry().GetLocalSize())
-			{
-				CurveCacheFlags = ECurveCacheFlags::All;
-			}
-			else
-			{
-				double InputMin = 0, InputMax = 1;
-				GetInputBounds(InputMin, InputMax);
-				if (InputMin != CachedValues.CachedInputMin || InputMax != CachedValues.CachedInputMax)
-				{
-					CurveCacheFlags = ECurveCacheFlags::All;
-				}
-			}
-		}
-		if (CurveCacheFlags == ECurveCacheFlags::All)
-		{
-			CachedValues.CachedOutputMin = OutputMin;
-			CachedValues.CachedOutputMax = OutputMax;
-			GetInputBounds(CachedValues.CachedInputMin, CachedValues.CachedInputMax);
-			CachedValues.CachedGeometrySize = GetCachedGeometry().GetLocalSize();
-
-			CachedDrawParams.Reset();
-			GetCurveDrawParams(CachedDrawParams);
-			CurveCacheFlags = ECurveCacheFlags::CheckCurves;
-			RefreshRetainer();
-		}
-		else if (CurveCacheFlags == ECurveCacheFlags::CheckCurves)
-		{
-			bool bSomethingChanged = false;
-			for (FCurveDrawParams& Params : CachedDrawParams)
-			{
-				FCurveModel* CurveModel = CurveEditor->FindCurve(Params.GetID());
-				if (CurveModel->HasChangedAndResetTest())
-				{
-					bSomethingChanged = true;
-					if (bAllowModelViewTransforms)
-					{
-						bUpdateModelViewTransforms = true;
-						UpdateCustomAxes();
-					}
-					GetCurveDrawParam(CurveEditor, Params.GetID(), CurveModel, Params);
-				}
-			}
-			if (bSomethingChanged)
-			{
-				RefreshRetainer();
-			}
-		}
+		CurveEditor->GetCurveDrawParamsCache().Invalidate(SharedThis(this), ModelIDs);
 	}
 	else
 	{
@@ -826,9 +774,14 @@ void SCurveEditorView::CheckCacheAndInvalidateIfNeeded()
 		CachedValues.CachedOutputMax = OutputMax;
 		GetInputBounds(CachedValues.CachedInputMin, CachedValues.CachedInputMax);
 		CachedValues.CachedGeometrySize = GetCachedGeometry().GetLocalSize();
+	
+		CurveEditor->GetCurveDrawParamsCache().CachedDrawParams.Reset();
 
-		CachedDrawParams.Reset();
-		GetCurveDrawParams(CachedDrawParams);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		// Using deprecated methods to allow testing if the deprecated API remains functional for the time being.
+		// Can be updated to DrawParamsCache::GetDrawParamSynchronous when GetCurveDrawParams is removed.
+		GetCurveDrawParams(CurveEditor->GetCurveDrawParamsCache().CachedDrawParams);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		RefreshRetainer();
 	}

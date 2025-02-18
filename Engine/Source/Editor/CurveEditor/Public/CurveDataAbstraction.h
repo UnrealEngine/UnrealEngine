@@ -155,6 +155,9 @@ struct FKeyAttributes
 		return NewAttributes;
 	}
 
+	bool operator==(const FKeyAttributes& Other) const = default;
+	bool operator!=(const FKeyAttributes& Other) const = default;
+
 private:
 
 	/** True if this key supports entry tangents */

@@ -34,10 +34,17 @@ struct FCurveModelID;
 struct FKeyAttributes;
 struct FKeyDrawInfo;
 struct FKeyHandle;
+struct FKeyHandleSet;
 struct FKeyPosition;
 
 enum class ECurveEditorAxisOrientation : uint8;
 enum class ECurvePointType : uint8;
+
+namespace UE::CurveEditor 
+{ 
+	class ICurveEditorCurveCachePool;
+	struct FCurveDrawParamsHandle;
+}
 
 /**
  * Class that models an underlying curve data structure through a generic abstraction that the curve editor understands.
@@ -73,6 +80,23 @@ public:
 	 * @param OutInterpolatingPoints  Array to populate with points (time, value) that lie on the curve.
 	 */
 	virtual void DrawCurve(const FCurveEditor& CurveEditor, const FCurveEditorScreenSpace& ScreenSpace, TArray<TTuple<double, double>>& InterpolatingPoints) const = 0;
+
+	/**
+	 * Draws curve draw params to a cache pool. Curves can implement this to improve performance over DrawCurve by caching their data.
+	 *
+	 * @param WeakCurveEditor			Weak reference to the curve editor that is drawing the curve. 
+	 * @param CurveDrawParamsHandle		A handle to the actual curve draw params.
+	 * @param ScreenSpace				The screenspace of this curve
+	 * 
+	 * @return							Returns the cache pool or nullptr if the curve model does not implement a cache pool.
+	 */
+	virtual UE::CurveEditor::ICurveEditorCurveCachePool* DrawCurveToCachePool(
+		const TSharedRef<FCurveEditor>& CurveEditor,
+		const UE::CurveEditor::FCurveDrawParamsHandle& CurveDrawParamsHandle,
+		const FCurveEditorScreenSpace& ScreenSpace) 
+	{ 
+		return nullptr; 
+	}
 
 	UE_DEPRECATED(5.5, "Implement the version that doesn't take the Curve Editor parameter.")
 	virtual void GetKeys(const FCurveEditor& CurveEditor, double MinTime, double MaxTime, double MinValue, double MaxValue, TArray<FKeyHandle>& OutKeyHandles) const
