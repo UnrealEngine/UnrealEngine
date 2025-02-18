@@ -38,7 +38,8 @@ void D3D12BufferStats::UpdateBufferStats(FD3D12Buffer& Buffer, bool bAllocating)
 	INC_MEMORY_STAT_BY_FName(GetD3D12BufferStat(BufferDesc).GetName(), RequestedSize);
 	INC_MEMORY_STAT_BY(STAT_D3D12MemoryCurrentTotal, RequestedSize);
 
-#if UE_MEMORY_TRACE_ENABLED
+    // With D3D12RHI_PLATFORM_HAS_UNIFIED_MEMORY=1, MemoryTrace_Alloc is called during resource allocation
+#if UE_MEMORY_TRACE_ENABLED  && (D3D12RHI_PLATFORM_HAS_UNIFIED_MEMORY == 0)
 	const D3D12_GPU_VIRTUAL_ADDRESS GPUAddress = Location.GetGPUVirtualAddress();
 
 	if (bAllocating)
