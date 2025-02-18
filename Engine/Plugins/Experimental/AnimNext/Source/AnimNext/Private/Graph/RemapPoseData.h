@@ -73,6 +73,13 @@ struct FRemapPoseData
 	const UE::AnimNext::FReferencePose* SourceRefPose = nullptr;
 	const UE::AnimNext::FReferencePose* TargetRefPose = nullptr;
 
-	/** Bone mapping for each LOD level. */
-	TArray<FBoneRemapping> SourceToTargetBoneIndexMapPerLOD;
+	/**
+	 * Bone mapping from the source to the target skeletal mesh per LOD level combination.
+	 * The array's length equals the number of source skeletal mesh LODs available. Each of the elements
+	 * will contain a bone mapping based on the given source LOD for the target skeletal mesh LOD. The number of elements
+	 * of the sub-array equals to the number of LOD levels of the target skeletal mesh.
+	 * Example: SourceToTargetBoneIndexMapPerLOD[4][2] gives a bone mapping from source LOD 4 to target LOD 2 and will usually contain
+	 * less elements than the target skeletal mesh has bones.
+	 */
+	TArray<TArray<FBoneRemapping>> SourceToTargetBoneIndexMapPerLOD;
 };
