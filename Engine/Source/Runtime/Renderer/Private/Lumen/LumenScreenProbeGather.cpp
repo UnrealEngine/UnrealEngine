@@ -237,6 +237,32 @@ FAutoConsoleVariableRef GVarLumenScreenProbeTemporalFilter(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+int32 GLumenScreenProbeExtraAmbientOcclusion = 0;
+FAutoConsoleVariableRef GVarLumenScreenProbeExtraAmbientOcclusion(
+	TEXT("r.Lumen.ScreenProbeGather.ExtraAmbientOcclusion"),
+	GLumenScreenProbeExtraAmbientOcclusion,
+	TEXT("Indirect Occlusion is already included in Lumen's Global Illumination, but Ambient Occlusion can also be calculated cheaply if desired for non-physically based art direction.\n")
+	TEXT("0: Extra AO off\n")
+	TEXT("1: Extra AO on"),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+float GLumenScreenProbeExtraAmbientOcclusionMaxDistanceWorldSpace = 500.0f;
+FAutoConsoleVariableRef GVarLumenScreenProbeExtraAmbientOcclusionMaxDistanceWorldSpace(
+	TEXT("r.Lumen.ScreenProbeGather.ExtraAmbientOcclusion.MaxDistanceWorldSpace"),
+	GLumenScreenProbeExtraAmbientOcclusionMaxDistanceWorldSpace,
+	TEXT("Maximum distance from the receiver surface that another surface in the world should cause ambient occlusion."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+float GLumenScreenProbeExtraAmbientOcclusionExponent = .5f;
+FAutoConsoleVariableRef GVarLumenScreenProbeExtraAmbientOcclusionExponent(
+	TEXT("r.Lumen.ScreenProbeGather.ExtraAmbientOcclusion.Exponent"),
+	GLumenScreenProbeExtraAmbientOcclusionExponent,
+	TEXT("Exponent applied to the distance fraction of an occluder to calculate its occlusion. Values smaller than one reduce the occlusion of nearby objects, while values larger than one increase the occlusion of nearby objects."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 int32 GLumenShortRangeAmbientOcclusion = 1;
 FAutoConsoleVariableRef GVarLumenScreenSpaceShortRangeAO(
 	TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO"),
@@ -273,7 +299,7 @@ FAutoConsoleVariableRef CVarLumenScreenProbeIrradianceFormat(
 	TEXT("r.Lumen.ScreenProbeGather.IrradianceFormat"),
 	GLumenScreenProbeIrradianceFormat,
 	TEXT("Prefilter irradiance format\n")
-	TEXT("0 - SH3 slower\n")
+	TEXT("0 - Full 3rd order SH. Higher quality but slower\n")
 	TEXT("1 - Octahedral probe. Faster, but reverts to SH3 when ShortRangeAO.ApplyDuringIntegration is enabled"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
@@ -384,14 +410,31 @@ namespace LumenScreenProbeGather
 		}
 	}
 	
-	int32 GetScreenDownsampleFactor(const FViewInfo& View)
+	int32 GetScreenDownsampleFactor(const FViewInfo& View, const FSceneTextures& SceneTextures)
 	{
 		if (GLumenScreenProbeGatherReferenceMode)
 		{
 			return 16;
 		}
 
-		return FMath::Clamp(GLumenScreenProbeDownsampleFactor / (View.FinalPostProcessSettings.LumenFinalGatherQuality >= 6.0f ? 2 : 1), 4, 64);
+		const int32 UnclampedDownsampleFactor = GLumenScreenProbeDownsampleFactor / (View.FinalPostProcessSettings.LumenFinalGatherQuality >= 6.0f ? 2 : 1);
+
+		// Clamp screen probe downsample factor so the trace atlas doesn't overflow the maximum texture resolution, which can happen with high screen percentage + high res screenshot
+		const FIntPoint MinDownsampleFactorVector = SceneTextures.Config.Extent * LumenScreenProbeGather::GetTracingOctahedronResolution(View) / FIntPoint(GetMax2DTextureDimension(), GetMax2DTextureDimension());
+		const int32 MinDownsampleFactor = FMath::Max(4, (int32)FMath::RoundUpToPowerOfTwo(FMath::Max(MinDownsampleFactorVector.X, MinDownsampleFactorVector.Y)));
+
+		if (MinDownsampleFactor > 4 && UnclampedDownsampleFactor < MinDownsampleFactor)
+		{
+			static bool bLogged = false;
+
+			if (!bLogged)
+			{
+				UE_LOG(LogRenderer, Warning, TEXT("Increased Lumen ScreenProbeGather DownsampleFactor to %u (%u requested) to avoid overflowing max 2d texture size, quality loss."), MinDownsampleFactor, UnclampedDownsampleFactor);
+				bLogged = true;
+			}
+		}
+
+		return FMath::Clamp(UnclampedDownsampleFactor, MinDownsampleFactor, 64);
 	}
 
 	bool UseShortRangeAmbientOcclusion(const FEngineShowFlags& ShowFlags)
@@ -429,6 +472,11 @@ namespace LumenScreenProbeGather
 		}
 
 		return (EScreenProbeIrradianceFormat)FMath::Clamp(GLumenScreenProbeIrradianceFormat, 0, 1);
+	}
+
+	bool UseScreenProbeExtraAO()
+	{
+		return GLumenScreenProbeExtraAmbientOcclusion != 0;
 	}
 
 	float GetScreenProbeFullResolutionJitterWidth(const FViewInfo& View)
@@ -970,7 +1018,8 @@ class FScreenProbeIntegrateCS : public FGlobalShader
 	class FSupportBackfaceDiffuse : SHADER_PERMUTATION_BOOL("SUPPORT_BACKFACE_DIFFUSE");
 	class FRoughSpecularSamplingMode : SHADER_PERMUTATION_INT("ROUGH_SPECULAR_SAMPLING_MODE", 2);
 	class FIntegrateDownsampleFactor : SHADER_PERMUTATION_RANGE_INT("INTEGRATE_DOWNSAMPLE_FACTOR", 1, 2);
-	using FPermutationDomain = TShaderPermutationDomain<FTileClassificationMode, FShortRangeAO, FProbeIrradianceFormat, FStochasticProbeInterpolation, FOverflowTile, FSupportBackfaceDiffuse, FRoughSpecularSamplingMode, FIntegrateDownsampleFactor>;
+	class FScreenProbeExtraAO : SHADER_PERMUTATION_BOOL("SCREEN_PROBE_EXTRA_AO");
+	using FPermutationDomain = TShaderPermutationDomain<FTileClassificationMode, FShortRangeAO, FProbeIrradianceFormat, FStochasticProbeInterpolation, FOverflowTile, FSupportBackfaceDiffuse, FRoughSpecularSamplingMode, FScreenProbeExtraAO, FIntegrateDownsampleFactor>;
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -1418,6 +1467,7 @@ void InterpolateAndIntegrate(
 				PermutationVector.Set< FScreenProbeIntegrateCS::FSupportBackfaceDiffuse >(bSupportBackfaceDiffuse);
 				PermutationVector.Set< FScreenProbeIntegrateCS::FRoughSpecularSamplingMode >(RoughSpecularSamplingMode);
 				PermutationVector.Set< FScreenProbeIntegrateCS::FIntegrateDownsampleFactor >(IntegrateDownsampleFactor);
+				PermutationVector.Set< FScreenProbeIntegrateCS::FScreenProbeExtraAO >(GatherParameters.ScreenProbeExtraAOWithBorder != nullptr);
 				auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeIntegrateCS>(PermutationVector);
 
 				FComputeShaderUtils::AddPass(
@@ -1490,6 +1540,7 @@ void InterpolateAndIntegrate(
 			PermutationVector.Set< FScreenProbeIntegrateCS::FSupportBackfaceDiffuse >(bSupportBackfaceDiffuse);
 			PermutationVector.Set< FScreenProbeIntegrateCS::FRoughSpecularSamplingMode >(RoughSpecularSamplingMode);
 			PermutationVector.Set< FScreenProbeIntegrateCS::FIntegrateDownsampleFactor >(IntegrateDownsampleFactor);
+			PermutationVector.Set< FScreenProbeIntegrateCS::FScreenProbeExtraAO >(GatherParameters.ScreenProbeExtraAOWithBorder != nullptr);
 			auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeIntegrateCS>(PermutationVector);
 
 			const FIntPoint DispatchViewRect = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), IntegrateDownsampleFactor);
@@ -1960,7 +2011,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 	ensureMsgf(ScreenProbeParameters.ScreenProbeTracingOctahedronResolution < (1 << 6) - 1, TEXT("Tracing resolution %u was larger than supported by PackRayInfo()"), ScreenProbeParameters.ScreenProbeTracingOctahedronResolution);
 	ScreenProbeParameters.ScreenProbeGatherOctahedronResolution = LumenScreenProbeGather::GetGatherOctahedronResolution(ScreenProbeParameters.ScreenProbeTracingOctahedronResolution);
 	ScreenProbeParameters.ScreenProbeGatherOctahedronResolutionWithBorder = ScreenProbeParameters.ScreenProbeGatherOctahedronResolution + 2 * (1 << (GLumenScreenProbeGatherNumMips - 1));
-	ScreenProbeParameters.ScreenProbeDownsampleFactor = LumenScreenProbeGather::GetScreenDownsampleFactor(View);
+	ScreenProbeParameters.ScreenProbeDownsampleFactor = LumenScreenProbeGather::GetScreenDownsampleFactor(View, SceneTextures);
 
 	ScreenProbeParameters.ScreenProbeViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), (int32)ScreenProbeParameters.ScreenProbeDownsampleFactor);
 	ScreenProbeParameters.ScreenProbeAtlasViewSize = ScreenProbeParameters.ScreenProbeViewSize;
@@ -1972,6 +2023,8 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 	ScreenProbeParameters.ScreenProbeGatherMaxMip = GLumenScreenProbeGatherNumMips - 1;
 	ScreenProbeParameters.RelativeSpeedDifferenceToConsiderLightingMoving = GLumenScreenProbeRelativeSpeedDifferenceToConsiderLightingMoving;
 	ScreenProbeParameters.ScreenTraceNoFallbackThicknessScale = (Lumen::UseHardwareRayTracedScreenProbeGather(ViewFamily) ? 1.0f : GLumenScreenProbeScreenTracesThicknessScaleWhenNoFallback) * View.ViewMatrices.GetPerProjectionDepthThicknessScale();
+	ScreenProbeParameters.ExtraAOMaxDistanceWorldSpace = FMath::Clamp<float>(GLumenScreenProbeExtraAmbientOcclusionMaxDistanceWorldSpace, .0001f, 1000000.0f);
+	ScreenProbeParameters.ExtraAOExponent = FMath::Clamp<float>(GLumenScreenProbeExtraAmbientOcclusionExponent, .01f, 100.0f);
 	ScreenProbeParameters.NumUniformScreenProbes = ScreenProbeParameters.ScreenProbeViewSize.X * ScreenProbeParameters.ScreenProbeViewSize.Y;
 	ScreenProbeParameters.MaxNumAdaptiveProbes = FMath::TruncToInt(ScreenProbeParameters.NumUniformScreenProbes * GLumenScreenProbeGatherAdaptiveProbeAllocationFraction);
 	

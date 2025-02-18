@@ -210,26 +210,42 @@ FRadianceCacheCoverage GetRadianceCacheCoverage(float3 RayOrigin, float3 RayDire
 	return Coverage;
 }
 
-float3 SampleRadianceCacheProbe(uint ProbeIndex, float3 WorldSpaceDirection, float MipLevel)
+float4 SampleRadianceCacheProbe(uint ProbeIndex, float3 WorldSpaceDirection, float MipLevel)
 {
 	float2 ProbeUV = InverseEquiAreaSphericalMapping(WorldSpaceDirection);
 
+	float3 Lighting;
 #define VISUALIZE_PROBE_DEPTH 0
 #if VISUALIZE_PROBE_DEPTH
-	uint2 ProbeAtlasCoord = RadianceProbeResolution * uint2(ProbeIndex & ProbeAtlasResolutionModuloMask, ProbeIndex >> ProbeAtlasResolutionDivideShift);
-	float2 ProbeTexelCoord = ProbeUV * RadianceProbeResolution;
-	float2 ProbeAtlasUV = (ProbeAtlasCoord + ProbeTexelCoord) * InvProbeDepthAtlasResolution;
-	return RadianceCacheDepthAtlas.SampleLevel(GlobalPointClampedSampler, ProbeAtlasUV, MipLevel).x / 10000.0f;
+	{
+		uint2 ProbeAtlasCoord = RadianceProbeResolution * uint2(ProbeIndex & ProbeAtlasResolutionModuloMask, ProbeIndex >> ProbeAtlasResolutionDivideShift);
+		float2 ProbeTexelCoord = ProbeUV * RadianceProbeResolution;
+		float2 ProbeAtlasUV = (ProbeAtlasCoord + ProbeTexelCoord) * InvProbeDepthAtlasResolution;
+		Lighting = RadianceCacheDepthAtlas.SampleLevel(GlobalPointClampedSampler, ProbeAtlasUV, MipLevel).x / 10000.0f;
+	}
 #else
-	uint2 ProbeAtlasCoord = FinalProbeResolution * uint2(ProbeIndex & ProbeAtlasResolutionModuloMask, ProbeIndex >> ProbeAtlasResolutionDivideShift);
-	float2 ProbeTexelCoord = ProbeUV * RadianceProbeResolution + (1u << FinalRadianceAtlasMaxMip);
-	float2 ProbeAtlasUV = (ProbeAtlasCoord + ProbeTexelCoord) * InvProbeFinalRadianceAtlasResolution;
+	{
+		uint2 ProbeAtlasCoord = FinalProbeResolution * uint2(ProbeIndex & ProbeAtlasResolutionModuloMask, ProbeIndex >> ProbeAtlasResolutionDivideShift);
+		float2 ProbeTexelCoord = ProbeUV * RadianceProbeResolution + (1u << FinalRadianceAtlasMaxMip);
+		float2 ProbeAtlasUV = (ProbeAtlasCoord + ProbeTexelCoord) * InvProbeFinalRadianceAtlasResolution;
 
-	float3 UnmappedDebugColor = 0.0f;
-	// Uncomment to show bright green when an unallocated probe is sampled
-	//UnmappedDebugColor = float3(0.0f, 10.0f, 0.0f);
-	return ProbeIndex == INVALID_PROBE_INDEX ? UnmappedDebugColor : RadianceCacheFinalRadianceAtlas.SampleLevel(GlobalBilinearClampedSampler, ProbeAtlasUV, MipLevel);
+		float3 UnmappedDebugColor = 0.0f;
+		// Uncomment to show bright green when an unallocated probe is sampled
+		//UnmappedDebugColor = float3(0.0f, 10.0f, 0.0f);
+		Lighting = ProbeIndex == INVALID_PROBE_INDEX ? UnmappedDebugColor : RadianceCacheFinalRadianceAtlas.SampleLevel(GlobalBilinearClampedSampler, ProbeAtlasUV, MipLevel);
+	}
 #endif
+
+	float TraceHitDistance = 1; 
+
+	{
+		uint2 ProbeAtlasCoord = RadianceProbeResolution * uint2(ProbeIndex & ProbeAtlasResolutionModuloMask, ProbeIndex >> ProbeAtlasResolutionDivideShift);
+		float2 ProbeTexelCoord = ProbeUV * RadianceProbeResolution;
+		float2 ProbeAtlasUV = (ProbeAtlasCoord + ProbeTexelCoord) * InvProbeDepthAtlasResolution;
+		TraceHitDistance = RadianceCacheDepthAtlas.SampleLevel(GlobalPointClampedSampler, ProbeAtlasUV, MipLevel).x;
+	}
+
+	return float4(Lighting, TraceHitDistance);
 }
 
 uint GetProbeIndexFromIndirectionTexture(uint3 ProbeCoord, uint ClipmapIndex)
@@ -238,7 +254,7 @@ uint GetProbeIndexFromIndirectionTexture(uint3 ProbeCoord, uint ClipmapIndex)
 	return RadianceProbeIndirectionTexture.Load(uint4(ProbeIndirectionTextureCoord, 0));
 }
 
-float3 SampleRadianceCacheProbeWithParallaxCorrection(uint3 ProbeCoord, uint ProbeClipmapIndex, float3 WorldSpacePosition, float3 WorldSpaceDirection, float MipLevel)
+float4 SampleRadianceCacheProbeWithParallaxCorrection(uint3 ProbeCoord, uint ProbeClipmapIndex, float3 WorldSpacePosition, float3 WorldSpaceDirection, float MipLevel)
 {
 	float ProbeTMin = GetRadianceProbeTMin(ProbeClipmapIndex);
 	uint ProbeIndex = GetProbeIndexFromIndirectionTexture(ProbeCoord, ProbeClipmapIndex);
@@ -305,10 +321,11 @@ float3 SampleRadianceCacheProbeWithParallaxCorrection(uint3 ProbeCoord, uint Pro
 
 #endif
 
-	return SampleRadianceCacheProbe(ProbeIndex, ReprojectedDirection, MipLevel) * CorrectionFactor;
+	float4 Sample = SampleRadianceCacheProbe(ProbeIndex, ReprojectedDirection, MipLevel);
+	return float4(Sample.xyz * CorrectionFactor, Sample.w);
 }
 
-float3 SampleRadianceCacheInterpolated(FRadianceCacheCoverage Coverage, float3 WorldSpacePosition, float3 WorldSpaceDirection, float ConeHalfAngle)
+float3 SampleRadianceCacheInterpolated(FRadianceCacheCoverage Coverage, float3 WorldSpacePosition, float3 WorldSpaceDirection, float ConeHalfAngle, out float TraceHitDistance)
 {
 	// Caller should have branched
 #define DEBUG_VISUALIZE_INVALID_COVERAGE 0
@@ -329,29 +346,37 @@ float3 SampleRadianceCacheInterpolated(FRadianceCacheCoverage Coverage, float3 W
 	int3 CornerProbeCoord = floor(CornerProbeCoordFloat);
 	float3 LerpAlphas = frac(CornerProbeCoordFloat);
 
-	float3 Lighting000 = SampleRadianceCacheProbeWithParallaxCorrection(CornerProbeCoord + int3(0, 0, 0), Coverage.ClipmapIndex, WorldSpacePosition, WorldSpaceDirection, MipLevel);
-	float3 Lighting001 = SampleRadianceCacheProbeWithParallaxCorrection(CornerProbeCoord + int3(0, 0, 1), Coverage.ClipmapIndex, WorldSpacePosition, WorldSpaceDirection, MipLevel);
-	float3 Lighting010 = SampleRadianceCacheProbeWithParallaxCorrection(CornerProbeCoord + int3(0, 1, 0), Coverage.ClipmapIndex, WorldSpacePosition, WorldSpaceDirection, MipLevel);
-	float3 Lighting011 = SampleRadianceCacheProbeWithParallaxCorrection(CornerProbeCoord + int3(0, 1, 1), Coverage.ClipmapIndex, WorldSpacePosition, WorldSpaceDirection, MipLevel);
-	float3 Lighting100 = SampleRadianceCacheProbeWithParallaxCorrection(CornerProbeCoord + int3(1, 0, 0), Coverage.ClipmapIndex, WorldSpacePosition, WorldSpaceDirection, MipLevel);
-	float3 Lighting101 = SampleRadianceCacheProbeWithParallaxCorrection(CornerProbeCoord + int3(1, 0, 1), Coverage.ClipmapIndex, WorldSpacePosition, WorldSpaceDirection, MipLevel);
-	float3 Lighting110 = SampleRadianceCacheProbeWithParallaxCorrection(CornerProbeCoord + int3(1, 1, 0), Coverage.ClipmapIndex, WorldSpacePosition, WorldSpaceDirection, MipLevel);
-	float3 Lighting111 = SampleRadianceCacheProbeWithParallaxCorrection(CornerProbeCoord + int3(1, 1, 1), Coverage.ClipmapIndex, WorldSpacePosition, WorldSpaceDirection, MipLevel);
+	float4 Lighting000 = SampleRadianceCacheProbeWithParallaxCorrection(CornerProbeCoord + int3(0, 0, 0), Coverage.ClipmapIndex, WorldSpacePosition, WorldSpaceDirection, MipLevel);
+	float4 Lighting001 = SampleRadianceCacheProbeWithParallaxCorrection(CornerProbeCoord + int3(0, 0, 1), Coverage.ClipmapIndex, WorldSpacePosition, WorldSpaceDirection, MipLevel);
+	float4 Lighting010 = SampleRadianceCacheProbeWithParallaxCorrection(CornerProbeCoord + int3(0, 1, 0), Coverage.ClipmapIndex, WorldSpacePosition, WorldSpaceDirection, MipLevel);
+	float4 Lighting011 = SampleRadianceCacheProbeWithParallaxCorrection(CornerProbeCoord + int3(0, 1, 1), Coverage.ClipmapIndex, WorldSpacePosition, WorldSpaceDirection, MipLevel);
+	float4 Lighting100 = SampleRadianceCacheProbeWithParallaxCorrection(CornerProbeCoord + int3(1, 0, 0), Coverage.ClipmapIndex, WorldSpacePosition, WorldSpaceDirection, MipLevel);
+	float4 Lighting101 = SampleRadianceCacheProbeWithParallaxCorrection(CornerProbeCoord + int3(1, 0, 1), Coverage.ClipmapIndex, WorldSpacePosition, WorldSpaceDirection, MipLevel);
+	float4 Lighting110 = SampleRadianceCacheProbeWithParallaxCorrection(CornerProbeCoord + int3(1, 1, 0), Coverage.ClipmapIndex, WorldSpacePosition, WorldSpaceDirection, MipLevel);
+	float4 Lighting111 = SampleRadianceCacheProbeWithParallaxCorrection(CornerProbeCoord + int3(1, 1, 1), Coverage.ClipmapIndex, WorldSpacePosition, WorldSpaceDirection, MipLevel);
 
-	float3 ZLerp00 = lerp(Lighting000, Lighting001, LerpAlphas.z);
-	float3 ZLerp01 = lerp(Lighting010, Lighting011, LerpAlphas.z);
-	float3 ZLerp10 = lerp(Lighting100, Lighting101, LerpAlphas.z);
-	float3 ZLerp11 = lerp(Lighting110, Lighting111, LerpAlphas.z);
+	float4 ZLerp00 = lerp(Lighting000, Lighting001, LerpAlphas.z);
+	float4 ZLerp01 = lerp(Lighting010, Lighting011, LerpAlphas.z);
+	float4 ZLerp10 = lerp(Lighting100, Lighting101, LerpAlphas.z);
+	float4 ZLerp11 = lerp(Lighting110, Lighting111, LerpAlphas.z);
 
-	float3 YLerp0 = lerp(ZLerp00, ZLerp01, LerpAlphas.y);
-	float3 YLerp1 = lerp(ZLerp10, ZLerp11, LerpAlphas.y);
+	float4 YLerp0 = lerp(ZLerp00, ZLerp01, LerpAlphas.y);
+	float4 YLerp1 = lerp(ZLerp10, ZLerp11, LerpAlphas.y);
 
-	return lerp(YLerp0, YLerp1, LerpAlphas.x);
+	float4 FinalInterpolated = lerp(YLerp0, YLerp1, LerpAlphas.x);
+	TraceHitDistance = FinalInterpolated.w;
+	return FinalInterpolated.xyz;
 }
 
-void SampleRadianceCacheAndApply(FRadianceCacheCoverage Coverage, float3 WorldSpacePosition, float3 WorldSpaceDirection, float ConeHalfAngle, inout float3 Lighting, inout float Transparency)
+float3 SampleRadianceCacheInterpolated(FRadianceCacheCoverage Coverage, float3 WorldSpacePosition, float3 WorldSpaceDirection, float ConeHalfAngle)
 {
-	float3 RadianceCacheLighting = SampleRadianceCacheInterpolated(Coverage, WorldSpacePosition, WorldSpaceDirection, ConeHalfAngle);
+	float UnusedTraceHitDistance;
+	return SampleRadianceCacheInterpolated(Coverage, WorldSpacePosition, WorldSpaceDirection, ConeHalfAngle, UnusedTraceHitDistance);
+}
+
+void SampleRadianceCacheAndApply(FRadianceCacheCoverage Coverage, float3 WorldSpacePosition, float3 WorldSpaceDirection, float ConeHalfAngle, inout float3 Lighting, inout float Transparency, out float TraceHitDistance)
+{
+	float3 RadianceCacheLighting = SampleRadianceCacheInterpolated(Coverage, WorldSpacePosition, WorldSpaceDirection, ConeHalfAngle, TraceHitDistance);
 
 	if (OverrideCacheOcclusionLighting > 0)
 	{
@@ -363,6 +388,12 @@ void SampleRadianceCacheAndApply(FRadianceCacheCoverage Coverage, float3 WorldSp
 	}
 	
 	Transparency = 0.0f;
+}
+
+void SampleRadianceCacheAndApply(FRadianceCacheCoverage Coverage, float3 WorldSpacePosition, float3 WorldSpaceDirection, float ConeHalfAngle, inout float3 Lighting, inout float Transparency)
+{
+	float UnusedTraceHitDistance;
+	SampleRadianceCacheAndApply(Coverage, WorldSpacePosition, WorldSpaceDirection, ConeHalfAngle, Lighting, Transparency, UnusedTraceHitDistance);
 }
 
 float3 SampleIrradianceCacheProbe(uint ProbeIndex, float3 WorldSpaceDirection)

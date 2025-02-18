@@ -838,7 +838,12 @@ void TraceVoxels(
 					TraceHitDistanceForSkyLeaking = MaxTraceDistance;
 				}
 
-				SampleRadianceCacheAndApply(Coverage, WorldPosition, RayWorldDirection, ConeHalfAngle, TraceResult.Lighting, TraceResult.Transparency);
+				#if SCREEN_PROBE_EXTRA_AO
+					// AO may need hit distances further than what screen probes trace
+					SampleRadianceCacheAndApply(Coverage, WorldPosition, RayWorldDirection, ConeHalfAngle, TraceResult.Lighting, TraceResult.Transparency, TraceHitDistance);
+				#else
+					SampleRadianceCacheAndApply(Coverage, WorldPosition, RayWorldDirection, ConeHalfAngle, TraceResult.Lighting, TraceResult.Transparency);
+				#endif
 			}
 			else
 #endif

@@ -97,7 +97,7 @@ void VisualizeRadianceCachePS(
 
 	#else
 
-		float3 Lighting = SampleRadianceCacheProbe(ProbeIndex, SphereNormal, 0);
+		float3 Lighting = SampleRadianceCacheProbe(ProbeIndex, SphereNormal, 0).xyz;
 
 	#endif
 
