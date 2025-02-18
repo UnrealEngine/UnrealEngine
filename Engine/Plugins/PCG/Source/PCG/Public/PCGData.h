@@ -177,7 +177,15 @@ struct PCG_API FPCGDataCollection
 	GENERATED_BODY()
 
 	/** Returns all spatial data in the collection */
+	UE_DEPRECATED(5.6, "Use GetAllSpatialInputs for only spatial inputs, or use GetAllInputs.")
 	TArray<FPCGTaggedData> GetInputs() const;
+
+	/** Returns all spatial data in the collection. */
+	TArray<FPCGTaggedData> GetAllSpatialInputs() const;
+
+	/** Returns all inputs in the collection. */
+	const TArray<FPCGTaggedData>& GetAllInputs() const { return TaggedData; }
+
 	/** Returns all data on a given pin. */
 	TArray<FPCGTaggedData> GetInputsByPin(const FName& InPinLabel) const;
 	/** Returns all spatial data on a given pin */
@@ -352,7 +360,7 @@ public:
 	static void AddToCollection(UPARAM(ref) FPCGDataCollection& InCollection, const UPCGData* InData, FName InPinLabel, TArray<FString> InTags);
 
 	// Blueprint methods to support interaction with FPCGDataCollection
-	UFUNCTION(BlueprintCallable, Category = Data)
+	UFUNCTION(BlueprintCallable, Category = Data, meta = (DisplayName="Get All Spatial Inputs"))
 	static TArray<FPCGTaggedData> GetInputs(const FPCGDataCollection& InCollection);
 
 	UFUNCTION(BlueprintCallable, Category = Data)

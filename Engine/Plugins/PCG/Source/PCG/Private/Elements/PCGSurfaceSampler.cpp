@@ -589,7 +589,7 @@ bool FPCGSurfaceSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 	// The execution would have resulted in an empty set of points for all iterations
 	if (TimeSlicedContext->GetExecutionStateResult() == EPCGTimeSliceInitResult::NoOperation)
 	{
-		for (FPCGTaggedData& Input : TimeSlicedContext->InputData.GetInputs())
+		for (FPCGTaggedData& Input : TimeSlicedContext->InputData.GetInputsByPin(PCGSurfaceSamplerConstants::SurfaceLabel))
 		{
 			FPCGTaggedData& Output = TimeSlicedContext->OutputData.TaggedData.Add_GetRef(Input);
 			UPCGBasePointData* PointData = FPCGContext::NewPointData_AnyThread(InContext);

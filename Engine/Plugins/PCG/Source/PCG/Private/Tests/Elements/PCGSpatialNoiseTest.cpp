@@ -62,7 +62,7 @@ bool FPCGSpatialNoise_Perlin2D::RunTest(const FString& Parameters)
 
 	while (!TestElement->Execute(Context.Get())) {}	
 
-	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetInputs();
+	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetAllInputs();
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
@@ -100,7 +100,7 @@ bool FPCGSpatialNoise_Caustic2D::RunTest(const FString& Parameters)
 
 	while (!TestElement->Execute(Context.Get())) {}	
 
-	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetInputs();
+	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetAllInputs();
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
@@ -139,7 +139,7 @@ bool FPCGSpatialNoise_Voronoi2D::RunTest(const FString& Parameters)
 
 	while (!TestElement->Execute(Context.Get())) {}	
 
-	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetInputs();
+	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetAllInputs();
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
@@ -181,7 +181,7 @@ bool FPCGSpatialNoise_FractionalBrownian2D::RunTest(const FString& Parameters)
 
 	while (!TestElement->Execute(Context.Get())) {}	
 
-	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetInputs();
+	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetAllInputs();
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
@@ -219,7 +219,7 @@ bool FPCGSpatialNoise_EdgeMask2D::RunTest(const FString& Parameters)
 
 	while (!TestElement->Execute(Context.Get())) {}	
 
-	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetInputs();
+	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetAllInputs();
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
@@ -257,7 +257,7 @@ bool FPCGSpatialNoise_TilingPerlin2D::RunTest(const FString& Parameters)
 
 	while (!TestElement->Execute(Context.Get())) {}	
 
-	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetInputs();
+	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetAllInputs();
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
@@ -296,7 +296,7 @@ bool FPCGSpatialNoise_TilingVoronoi2D::RunTest(const FString& Parameters)
 
 	while (!TestElement->Execute(Context.Get())) {}	
 
-	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetInputs();
+	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetAllInputs();
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 

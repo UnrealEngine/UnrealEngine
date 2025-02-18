@@ -102,7 +102,7 @@ bool FPCGSpawnSplineMeshElement::ExecuteInternal(FPCGContext* Context) const
 	FPCGSplineMeshComponentBuilderParameters SMCBuilderParams;
 	SMCBuilderParams.SplineMeshParams = Settings->SplineMeshParams;
 
-	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputs();
+	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 
 	for (const FPCGTaggedData& Input : Inputs)
 	{

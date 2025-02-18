@@ -452,7 +452,7 @@ namespace PCGSelfPruningElement
 			return;
 		}
 
-		TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputs();
+		TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 		for (const FPCGTaggedData& Input : Inputs)
 		{
 			const UPCGSpatialData* SpatialInput = Cast<UPCGSpatialData>(Input.Data);

@@ -37,7 +37,7 @@ bool FPCGNormalToDensityTest_Set::RunTest(const FString& Parameters)
 	while (!Element->Execute(Context.Get())) {}
 
 	// test our point data
-	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetInputs();
+	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetAllInputs();
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
@@ -84,7 +84,7 @@ bool FPCGNormalToDensityTest_CustomNormal::RunTest(const FString& Parameters)
 	while (!Element->Execute(Context.Get())) {}
 
 	// test our point data
-	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetInputs();
+	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetAllInputs();
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
@@ -131,7 +131,7 @@ bool FPCGNormalToDensityTest_Strength::RunTest(const FString& Parameters)
 	while (!Element->Execute(Context.Get())) {}
 
 	// test our point data
-	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetInputs();
+	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetAllInputs();
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
@@ -179,7 +179,7 @@ bool FPCGNormalToDensityTest_Minimum::RunTest(const FString& Parameters)
 	while (!Element->Execute(Context.Get())) {}
 
 	// test our point data
-	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetInputs();
+	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetAllInputs();
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
@@ -227,7 +227,7 @@ bool FPCGNormalToDensityTest_Maximum::RunTest(const FString& Parameters)
 	while (!Element->Execute(Context.Get())) {}
 
 	// test our point data
-	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetInputs();
+	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetAllInputs();
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
@@ -276,7 +276,7 @@ bool FPCGNormalToDensityTest_Add::RunTest(const FString& Parameters)
 	while (!Element->Execute(Context.Get())) {}
 
 	// test our point data
-	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetInputs();
+	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetAllInputs();
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
@@ -324,7 +324,7 @@ bool FPCGNormalToDensityTest_Subtract::RunTest(const FString& Parameters)
 	while (!Element->Execute(Context.Get())) {}
 
 	// test our point data
-	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetInputs();
+	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetAllInputs();
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
@@ -372,7 +372,7 @@ bool FPCGNormalToDensityTest_Multiply::RunTest(const FString& Parameters)
 	while (!Element->Execute(Context.Get())) {}
 
 	// test our point data
-	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetInputs();
+	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetAllInputs();
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
@@ -420,7 +420,7 @@ bool FPCGNormalToDensityTest_Divide::RunTest(const FString& Parameters)
 	while (!Element->Execute(Context.Get())) {}
 
 	// test our point data
-	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetInputs();
+	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetAllInputs();
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 

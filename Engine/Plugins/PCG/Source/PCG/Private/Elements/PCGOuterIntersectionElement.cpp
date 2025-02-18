@@ -75,7 +75,6 @@ bool FPCGOuterIntersectionElement::ExecuteInternal(FPCGContext* Context) const
 	const UPCGOuterIntersectionSettings* Settings = Context->GetInputSettings<UPCGOuterIntersectionSettings>();
 	check(Settings);
 	
-	const TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputs();
 	const TArray<TObjectPtr<UPCGPin>>& InputPins = Context->Node->GetInputPins();
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 

@@ -90,7 +90,7 @@ bool FPCGSanityCheckPointData_Success::RunTest(const FString& Parameters)
 
 	while (!TestElement->Execute(Context.Get())) {}
 
-	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetInputs();
+	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetAllSpatialInputs();
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 

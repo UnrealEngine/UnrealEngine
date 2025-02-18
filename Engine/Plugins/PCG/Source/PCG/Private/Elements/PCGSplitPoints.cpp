@@ -47,7 +47,7 @@ bool FPCGSplitPointsElement::ExecuteInternal(FPCGContext* Context) const
 	const UPCGSplitPointsSettings* Settings = Context->GetInputSettings<UPCGSplitPointsSettings>();
 	check(Settings);
 
-	const TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputs();
+	const TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 
 	const float SplitPosition = FMath::Clamp(Settings->SplitPosition, 0.0f, 1.0f);

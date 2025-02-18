@@ -41,8 +41,8 @@ bool FPCGAttributeNoiseDensityTest::RunTest(const FString& Parameters)
 		while (!NoiseElement->Execute(Context.Get()))
 		{}
 
-		const TArray<FPCGTaggedData>& Inputs = Context->InputData.GetInputs();
-		const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetInputs();
+		const TArray<FPCGTaggedData>& Inputs = Context->InputData.GetAllSpatialInputs();
+		const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetAllSpatialInputs();
 
 		if (!TestEqual("Valid number of outputs", Outputs.Num(), Inputs.Num()))
 		{

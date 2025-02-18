@@ -24,7 +24,7 @@ bool FPCGDuplicatePointElement::ExecuteInternal(FPCGContext* Context) const
 	const UPCGDuplicatePointSettings* Settings = Context->GetInputSettings<UPCGDuplicatePointSettings>();
 	check(Settings);
 
-	const TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputs();
+	const TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 
 	if (Settings->Iterations <= 0)

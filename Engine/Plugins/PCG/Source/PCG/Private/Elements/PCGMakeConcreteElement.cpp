@@ -40,7 +40,7 @@ bool FPCGMakeConcreteElement::ExecuteInternal(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGMakeConcreteElement::Execute);
 
-	TArray<FPCGTaggedData> SpatialInputs = InContext->InputData.GetInputs();
+	TArray<FPCGTaggedData> SpatialInputs = InContext->InputData.GetAllSpatialInputs();
 	for (const FPCGTaggedData& Input : SpatialInputs)
 	{
 		const UPCGSpatialData* InputSpatialData = Cast<UPCGSpatialData>(Input.Data);

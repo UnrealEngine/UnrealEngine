@@ -42,12 +42,15 @@ bool FPCGTransformPointsTest::RunTest(const FString& Parameters)
 
 	FPCGTaggedData& EmptyTaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
 	EmptyTaggedData.Data = EmptyData;
+	EmptyTaggedData.Pin = PCGPinConstants::DefaultInputLabel;
 
 	FPCGTaggedData& SimpleTaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
 	SimpleTaggedData.Data = SimpleData;
+	SimpleTaggedData.Pin = PCGPinConstants::DefaultInputLabel;
 
 	FPCGTaggedData& ComplexTaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
 	ComplexTaggedData.Data = ComplexData;
+	ComplexTaggedData.Pin = PCGPinConstants::DefaultInputLabel;
 
 	// Basic parameters we will use for all tests
 	Settings->OffsetMin = FVector(-1.f);
@@ -64,8 +67,8 @@ bool FPCGTransformPointsTest::RunTest(const FString& Parameters)
 		while (!TransformPointsElement->Execute(Context.Get()))
 		{}
 
-		const TArray<FPCGTaggedData>& Inputs = Context->InputData.GetInputs();
-		const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetInputs();
+		const TArray<FPCGTaggedData>& Inputs = Context->InputData.GetAllSpatialInputs();
+		const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetAllSpatialInputs();
 
 		if (!TestEqual("Valid number of outputs", Inputs.Num(), Outputs.Num()))
 		{

@@ -32,7 +32,7 @@ namespace PCGFilterByIndexTestPrivate
 		{
 		}
 
-		return Context->OutputData.GetInputs();
+		return Context->OutputData.GetAllInputs();
 	}
 
 	bool ValidateData(const TArray<FPCGTaggedData>& Outputs)

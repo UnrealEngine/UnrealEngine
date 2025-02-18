@@ -54,7 +54,7 @@ protected:
 
 	bool ValidateOutput(const FPCGDataCollection& OutputData, const FName CorrectOutputLabel)
 	{
-		UTEST_EQUAL("Only one output exists", OutputData.GetInputs().Num(), 1);
+		UTEST_EQUAL("Only one output exists", OutputData.GetAllSpatialInputs().Num(), 1);
 
 		const TArray<FPCGTaggedData> OnPinData = OutputData.GetInputsByPin(CorrectOutputLabel);
 
@@ -165,7 +165,7 @@ bool FPCGSwitchTest_Enum::RunTest(const FString& Parameters)
 
 		if (TestSettings->EnumSelection.Class->HasMetaData(TEXT("Hidden"), i) || TestSettings->EnumSelection.Class->HasMetaData(TEXT("Spacer"), i))
 		{
-			UTEST_TRUE("Hidden enum selection output is empty", OutputData.GetInputs().IsEmpty());
+			UTEST_TRUE("Hidden enum selection output is empty", OutputData.GetAllSpatialInputs().IsEmpty());
 		}
 		else
 		{

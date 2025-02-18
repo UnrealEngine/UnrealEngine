@@ -97,7 +97,7 @@ bool FPCGCopyPointsTestBase::RunTestInternal(FParameters& Parameters)
 
 	const TArray<FPCGTaggedData> Sources = Context->InputData.GetInputsByPin(PCGCopyPointsConstants::SourcePointsLabel);
 	const TArray<FPCGTaggedData> Targets = Context->InputData.GetInputsByPin(PCGCopyPointsConstants::TargetPointsLabel);
-	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetInputs();
+	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetAllSpatialInputs();
 
 	UTEST_TRUE("Valid number of inputs", Sources.Num() == 1 && Targets.Num() == 1);
 	UTEST_EQUAL("Valid number of outputs", Sources.Num(), 1);

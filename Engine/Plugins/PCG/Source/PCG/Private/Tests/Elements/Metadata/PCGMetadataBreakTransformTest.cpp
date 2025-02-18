@@ -108,7 +108,7 @@ bool FPCGMetadataBreakTransformTest::RunTest(const FString& Parameters)
 		// If the test is not valid, just check that we have no output and early out
 		if (!bIsValid)
 		{
-			return TestTrue(TEXT("Invalid operation, no outputs"), Context->OutputData.GetInputs().IsEmpty());
+			return TestTrue(TEXT("Invalid operation, no outputs"), Context->OutputData.GetAllInputs().IsEmpty());
 		}
 
 		const TArray<FPCGTaggedData>& Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);

@@ -48,7 +48,7 @@ bool FPCGPointsBoundsModiferTest::RunTest(const FString& Parameters)
 		{}
 
 		const TArray<FPCGTaggedData>& Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
-		const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetInputs();
+		const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetAllInputs();
 
 		if (!TestEqual("Valid number of Outputs", Inputs.Num(), Outputs.Num()))
 		{

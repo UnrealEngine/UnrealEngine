@@ -176,6 +176,11 @@ FPCGCrc FPCGTaggedData::ComputeCrc(bool bFullDataCrc) const
 
 TArray<FPCGTaggedData> FPCGDataCollection::GetInputs() const
 {
+	return GetAllSpatialInputs();
+}
+
+TArray<FPCGTaggedData> FPCGDataCollection::GetAllSpatialInputs() const
+{
 	return TaggedData.FilterByPredicate([](const FPCGTaggedData& Data) {
 		return Cast<UPCGSpatialData>(Data.Data) != nullptr;
 		});
@@ -568,9 +573,10 @@ void UPCGDataFunctionLibrary::AddToCollection(FPCGDataCollection& InCollection, 
 	}
 }
 
+// DEPRECATED
 TArray<FPCGTaggedData> UPCGDataFunctionLibrary::GetInputs(const FPCGDataCollection& InCollection)
 {
-	return InCollection.GetInputs();
+	return InCollection.GetAllSpatialInputs();
 }
 
 TArray<FPCGTaggedData> UPCGDataFunctionLibrary::GetInputsByPinLabel(const FPCGDataCollection& InCollection, const FName InPinLabel)

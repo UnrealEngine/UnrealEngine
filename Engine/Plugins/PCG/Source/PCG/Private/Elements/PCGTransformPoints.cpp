@@ -27,7 +27,7 @@ bool FPCGTransformPointsElement::ExecuteInternal(FPCGContext* Context) const
 	const UPCGTransformPointsSettings* Settings = Context->GetInputSettings<UPCGTransformPointsSettings>();
 	check(Settings);
 
-	const TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputs();
+	const TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 
 	const bool bApplyToAttribute = Settings->bApplyToAttribute;

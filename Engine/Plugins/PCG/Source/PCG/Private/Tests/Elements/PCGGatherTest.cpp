@@ -28,7 +28,7 @@ bool FPCGGatherTest_Basic::RunTest(const FString& Parameters)
 	while (!TestElement->Execute(Context.Get())) {}
 
 	// test our point data
-	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetInputs();
+	const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetAllInputs();
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
