@@ -306,8 +306,7 @@ static bool IsDatabaseAssetIndexBlendSpace(const UPoseSearchDatabase& Database, 
 	}
 	else if (const FPoseSearchDatabaseMultiAnimAsset* MultiAnimAsset =  Database.GetDatabaseAnimationAsset<FPoseSearchDatabaseMultiAnimAsset>(AnimationAssetIndex))
 	{
-		MultiAnimAsset->GetAnimationAssetForRole(Database.Schema->GetDefaultRole());
-		return true;
+		return MultiAnimAsset->GetAnimationAssetForRole(Database.Schema->GetDefaultRole())->IsA<UBlendSpace>();
 	}
 
 	return false;
