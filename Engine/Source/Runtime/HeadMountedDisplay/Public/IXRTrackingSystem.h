@@ -7,7 +7,6 @@
 #include "IIdentifiableXRDevice.h"
 #include "UObject/ObjectMacros.h"
 #include "Features/IModularFeature.h"
-#include "IXRInput.h"
 #include "StereoRendering.h"
 
 class IXRCamera;
@@ -334,11 +333,14 @@ public:
 	}
 
 	/**
+	 * Deprecated, and will be removed in a future release.
+	 
 	 * Access optional HMD input override interface.
 	 *
 	 * @return a IXRInput pointer or a nullptr if not supported
 	 */
-	virtual IXRInput* GetXRInput() { return nullptr; }
+	UE_DEPRECATED(5.6, "IXRInput is deprecated and will be removed in a future release.")
+	virtual class IXRInput* GetXRInput() { return nullptr; }
 
 
 	/**

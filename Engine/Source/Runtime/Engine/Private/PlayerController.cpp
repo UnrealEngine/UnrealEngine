@@ -42,7 +42,7 @@
 #include "IHeadMountedDisplay.h"
 #include "IXRTrackingSystem.h"
 #include "IXRCamera.h"
-#include "IXRInput.h"
+#include "LegacyIXRInput.h"
 #include "GameFramework/TouchInterface.h"
 #include "DisplayDebugHelpers.h"
 #include "MoviePlayerProxy.h"
@@ -2323,17 +2323,6 @@ TSubclassOf<UPlayerInput> APlayerController::GetOverridePlayerInputClass() const
 	return OverridePlayerInputClass;
 }
 
-bool APlayerController::InputKey(FKey Key, EInputEvent EventType, float AmountDepressed, bool bGamepad)
-{
-	FInputKeyParams Params;
-	Params.Key = Key;
-	Params.Event = EventType;
-	Params.Delta.X = AmountDepressed;
-	Params.bIsGamepadOverride = bGamepad;
-	
-	return InputKey(Params);
-}
-
 bool APlayerController::InputKey(const FInputKeyParams& Params)
 {
 	bool bResult = false;
@@ -2356,14 +2345,16 @@ bool APlayerController::InputKey(const FInputKeyParams& Params)
 	// But we need special case XR handling for non-analog values...
 	else
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (GEngine->XRSystem.IsValid())
 		{
-			auto XRInput = GEngine->XRSystem->GetXRInput();
+			IXRInput* XRInput = GEngine->XRSystem->GetXRInput();
 			if (XRInput && XRInput->HandleInputKey(PlayerInput, Params.Key, Params.Event, Params.Delta.X, Params.IsGamepad()))
 			{
 				return true;
 			}
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (PlayerInput)
 		{
@@ -2424,28 +2415,18 @@ bool APlayerController::InputKey(const FInputKeyParams& Params)
 	return bResult;
 }
 
-bool APlayerController::InputAxis(FKey Key, float Delta, float DeltaTime, int32 NumSamples, bool bGamepad)
-{
-	FInputKeyParams Params;
-	Params.Key = Key;
-	Params.Delta = FVector(static_cast<double>(Delta), 0.0, 0.0);
-	Params.NumSamples = NumSamples;
-	Params.DeltaTime = DeltaTime;
-	Params.bIsGamepadOverride = bGamepad;
-
-	return InputKey(Params);
-}
-
 bool APlayerController::InputTouch(uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, FDateTime DeviceTimestamp, uint32 TouchpadIndex)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (GEngine->XRSystem.IsValid())
 	{
-		auto XRInput = GEngine->XRSystem->GetXRInput();
+		IXRInput* XRInput = GEngine->XRSystem->GetXRInput();
 		if(XRInput && XRInput->HandleInputTouch(Handle, Type, TouchLocation, DeviceTimestamp, TouchpadIndex))
 		{
 			return true;
 		}
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool bResult = false;
 	if (PlayerInput)

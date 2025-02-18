@@ -1747,18 +1747,10 @@ public:
 	ENGINE_API TSubclassOf<UPlayerInput> GetOverridePlayerInputClass() const;
 
 	/** Handles a key press */
-	UE_DEPRECATED(5.0, "This version of InputKey has been deprecated, please use the version that takes FInputKeyParams instead")
-	ENGINE_API virtual bool InputKey(FKey Key, EInputEvent EventType, float AmountDepressed, bool bGamepad);
-
-	/** Handles a key press */
 	ENGINE_API virtual bool InputKey(const FInputKeyParams& Params);
 
 	/** Handles a touch screen action */
 	ENGINE_API virtual bool InputTouch(uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, FDateTime DeviceTimestamp, uint32 TouchpadIndex);
-
-	/** Handles a controller axis input */
-	UE_DEPRECATED(5.0, "InputAxis has been deprecated, please use InputKey instead.")
-	ENGINE_API virtual bool InputAxis(FKey Key, float Delta, float DeltaTime, int32 NumSamples, bool bGamepad);
 	
 	/** Handles motion control */
 	ENGINE_API virtual bool InputMotion(const FVector& Tilt, const FVector& RotationRate, const FVector& Gravity, const FVector& Acceleration);
