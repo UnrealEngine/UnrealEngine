@@ -8,13 +8,104 @@
 #include "Animation/AnimationAsset.h"
 #include "AssetRegistry/AssetData.h"
 #include "IAssetFamily.h"
+#include "AnimationEditorsAssetFamilyExtension.h"
+
+#include "PersonaAssetFamily.generated.h"
 
 class UAnimBlueprint;
 class UPhysicsAsset;
 class UPersonaOptions;
 
-class FPersonaAssetFamily : public IAssetFamily, public TSharedFromThis<FPersonaAssetFamily>
+UCLASS()
+class UAnimationEditorsAssetFamilyExtension_SkeletonAsset : public UAnimationEditorsAssetFamilyExtension
 {
+	GENERATED_BODY()
+
+public:
+	// UAnimationEditorsAssetFamilyExtension
+	virtual TObjectPtr<UClass> GetAssetClass() const override;
+	virtual FText GetAssetTypeDisplayName() const override;
+	virtual const FSlateBrush* GetAssetTypeDisplayIcon() const override;
+	virtual void FindAssetsOfType(TArray<FAssetData>& OutAssets, const IAnimationEditorsAssetFamilyInterface& AssetFamilyInterface) const override;
+	virtual bool IsAssetCompatible(const FAssetData& InAssetData, const IAnimationEditorsAssetFamilyInterface& AssetFamilyInterface) const override;
+	virtual void FindCounterpartAssets(const UObject* InAsset, IAnimationEditorsAssetFamilyInterface& AssetFamilyInterface) override;
+	virtual void GetPosition(FName& OutBeforeClass, FName& OutAfterClass) const override;
+};
+
+UCLASS()
+class UAnimationEditorsAssetFamilyExtension_SkeletalMeshAsset : public UAnimationEditorsAssetFamilyExtension
+{
+	GENERATED_BODY()
+
+public:
+	// UAnimationEditorsAssetFamilyExtension
+	virtual TObjectPtr<UClass> GetAssetClass() const override;
+	virtual FText GetAssetTypeDisplayName() const override;
+	virtual const FSlateBrush* GetAssetTypeDisplayIcon() const override;
+	virtual void FindAssetsOfType(TArray<FAssetData>& OutAssets, const IAnimationEditorsAssetFamilyInterface& AssetFamilyInterface) const override;
+	virtual bool IsAssetCompatible(const FAssetData& InAssetData, const IAnimationEditorsAssetFamilyInterface& AssetFamilyInterface) const override;
+	virtual void FindCounterpartAssets(const UObject* InAsset, IAnimationEditorsAssetFamilyInterface& AssetFamilyInterface) override;
+	virtual void GetPosition(FName& OutBeforeClass, FName& OutAfterClass) const override;
+};
+
+UCLASS()
+class UAnimationEditorsAssetFamilyExtension_AnimationAsset : public UAnimationEditorsAssetFamilyExtension
+{
+	GENERATED_BODY()
+
+public:
+	// UAnimationEditorsAssetFamilyExtension
+	virtual TObjectPtr<UClass> GetAssetClass() const override;
+	virtual FText GetAssetTypeDisplayName() const override;
+	virtual const FSlateBrush* GetAssetTypeDisplayIcon() const override;
+	virtual void FindAssetsOfType(TArray<FAssetData>& OutAssets, const IAnimationEditorsAssetFamilyInterface& AssetFamilyInterface) const override;
+	virtual bool IsAssetCompatible(const FAssetData& InAssetData, const IAnimationEditorsAssetFamilyInterface& AssetFamilyInterface) const override;
+	virtual void FindCounterpartAssets(const UObject* InAsset, IAnimationEditorsAssetFamilyInterface& AssetFamilyInterface) override;
+	virtual void GetPosition(FName& OutBeforeClass, FName& OutAfterClass) const override;
+};
+
+UCLASS()
+class UAnimationEditorsAssetFamilyExtension_AnimBlueprintAsset : public UAnimationEditorsAssetFamilyExtension
+{
+	GENERATED_BODY()
+
+public:
+	// UAnimationEditorsAssetFamilyExtension
+	virtual TObjectPtr<UClass> GetAssetClass() const override;
+	virtual FText GetAssetTypeDisplayName() const override;
+	virtual const FSlateBrush* GetAssetTypeDisplayIcon() const override;
+	virtual void FindAssetsOfType(TArray<FAssetData>& OutAssets, const IAnimationEditorsAssetFamilyInterface& AssetFamilyInterface) const override;
+	virtual bool IsAssetCompatible(const FAssetData& InAssetData, const IAnimationEditorsAssetFamilyInterface& AssetFamilyInterface) const override;
+	virtual void FindCounterpartAssets(const UObject* InAsset, IAnimationEditorsAssetFamilyInterface& AssetFamilyInterface) override;
+	virtual void GetPosition(FName& OutBeforeClass, FName& OutAfterClass) const override;
+};
+
+UCLASS()
+class UAnimationEditorsAssetFamilyExtension_PhysicsAsset : public UAnimationEditorsAssetFamilyExtension
+{
+	GENERATED_BODY()
+
+public:
+	// UAnimationEditorsAssetFamilyExtension
+	virtual TObjectPtr<UClass> GetAssetClass() const override;
+	virtual FText GetAssetTypeDisplayName() const override;
+	virtual const FSlateBrush* GetAssetTypeDisplayIcon() const override;
+	virtual void FindAssetsOfType(TArray<FAssetData>& OutAssets, const IAnimationEditorsAssetFamilyInterface& AssetFamilyInterface) const override;
+	virtual bool IsAssetCompatible(const FAssetData& InAssetData, const IAnimationEditorsAssetFamilyInterface& AssetFamilyInterface) const override;
+	virtual void FindCounterpartAssets(const UObject* InAsset, IAnimationEditorsAssetFamilyInterface& AssetFamilyInterface) override;
+	virtual void GetPosition(FName& OutBeforeClass, FName& OutAfterClass) const override;
+};
+
+class FPersonaAssetFamily : public IAssetFamily, public TSharedFromThis<FPersonaAssetFamily>, public IAnimationEditorsAssetFamilyInterface, public FGCObject
+{
+private:
+	struct FExtenderObjects
+	{
+		TObjectPtr<UAnimationEditorsAssetFamilyExtension> Extension;
+
+		TWeakObjectPtr<const UObject> Asset;
+	};
+
 public:
 	FPersonaAssetFamily(const UObject* InFromObject);
 	FPersonaAssetFamily(const UObject* InFromObject, const TSharedRef<FPersonaAssetFamily> InFromFamily);
@@ -36,11 +127,25 @@ public:
 	DECLARE_DERIVED_EVENT(FPersonaAssetFamily, IAssetFamily::FOnAssetFamilyChanged, FOnAssetFamilyChanged)
 	virtual FOnAssetFamilyChanged& GetOnAssetFamilyChanged() override { return OnAssetFamilyChanged; }
 
-	/** Helper functions for constructor and other systems that need to discover meshes/skeletons from related assets */
-	static void FindCounterpartAssets(const UObject* InAsset, TWeakObjectPtr<const USkeleton>& OutSkeleton, TWeakObjectPtr<const USkeletalMesh>& OutMesh);
-	static void FindCounterpartAssets(const UObject* InAsset, const USkeleton*& OutSkeleton, const USkeletalMesh*& OutMesh);
+	/* IAnimationEditorsAssetFamilyInterface */
+	virtual bool IsAssetTypeInFamily(const TObjectPtr<UClass> InClass) const override;
+	virtual TWeakObjectPtr<const UObject> GetAssetOfType(const TObjectPtr<UClass> InClass) const override;
+	virtual bool SetAssetOfType(const TObjectPtr<UClass> InClass, TWeakObjectPtr<const UObject> InObject) override;
+	
+	/* FGCObject */
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	virtual FString GetReferencerName() const override;
+
+	template <typename T>
+	TObjectPtr<const T> GetAssetOfType() const
+	{
+		return IAnimationEditorsAssetFamilyInterface::GetAssetOfType<T>();
+	}
 
 private:
+	FExtenderObjects* GetExtensionForClass(const TObjectPtr<const UClass> InClass);
+	const FExtenderObjects* const GetExtensionForClass(const TObjectPtr<const UClass> InClass) const;
+
 	/** Initialization to avoid shared ptr access in constructor */
 	void Initialize();
 	
@@ -50,20 +155,7 @@ private:
 private:
 	friend class FPersonaAssetFamilyManager;
 	
-	/** The skeleton that links all assets */
-	TWeakObjectPtr<const USkeleton> Skeleton;
-
-	/** The last mesh that was encountered */
-	TWeakObjectPtr<const USkeletalMesh> Mesh;
-
-	/** The last anim blueprint that was encountered */
-	TWeakObjectPtr<const UAnimBlueprint> AnimBlueprint;
-
-	/** The last animation asset that was encountered */
-	TWeakObjectPtr<const UAnimationAsset> AnimationAsset;
-
-	/** The last physics asset that was encountered */
-	TWeakObjectPtr<const UPhysicsAsset> PhysicsAsset;
+	TArray<FExtenderObjects> Extenders;
 
 	/** Event fired when an asset is opened */
 	FOnAssetOpened OnAssetOpened;

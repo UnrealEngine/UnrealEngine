@@ -32,15 +32,6 @@ FPersonaToolkit::~FPersonaToolkit()
 	PreviewScene.Reset();
 }
 
-static void FindCounterpartAssets(const UObject* InAsset, TWeakObjectPtr<USkeleton>& OutSkeleton, TWeakObjectPtr <USkeletalMesh>& OutMesh)
-{
-	const USkeleton* CounterpartSkeleton = OutSkeleton.Get();
-	const USkeletalMesh* CounterpartMesh = OutMesh.Get();
-	FPersonaAssetFamily::FindCounterpartAssets(InAsset, CounterpartSkeleton, CounterpartMesh);
-	OutSkeleton = MakeWeakObjectPtr(const_cast<USkeleton*>(CounterpartSkeleton));
-	OutMesh = const_cast<USkeletalMesh*>(CounterpartMesh);
-}
-
 void FPersonaToolkit::Initialize(UObject* InAsset, const FPersonaToolkitArgs& PersonaToolkitArgs, USkeleton* InSkeleton)
 {
 	Asset = InAsset;
@@ -62,7 +53,8 @@ void FPersonaToolkit::Initialize(USkeleton* InSkeleton, const FPersonaToolkitArg
 	Skeleton = InSkeleton;
 	InitialAssetClass = USkeleton::StaticClass();
 
-	FindCounterpartAssets(InSkeleton, Skeleton, Mesh);
+	FPersonaAssetFamily AssetFamily(InSkeleton);
+	Mesh = const_cast<USkeletalMesh*>(AssetFamily.GetAssetOfType<USkeletalMesh>().Get());
 
 	CommonInitialSetup(PersonaToolkitArgs);
 }
@@ -73,7 +65,9 @@ void FPersonaToolkit::Initialize(UAnimationAsset* InAnimationAsset, const FPerso
 	AnimationAsset = InAnimationAsset;
 	InitialAssetClass = UAnimationAsset::StaticClass();
 
-	FindCounterpartAssets(InAnimationAsset, Skeleton, Mesh);
+	FPersonaAssetFamily AssetFamily(InAnimationAsset);
+	Skeleton = const_cast<USkeleton*>(AssetFamily.GetAssetOfType<USkeleton>().Get());
+	Mesh = const_cast<USkeletalMesh*>(AssetFamily.GetAssetOfType<USkeletalMesh>().Get());
 
 	CommonInitialSetup(PersonaToolkitArgs);
 
@@ -89,7 +83,8 @@ void FPersonaToolkit::Initialize(USkeletalMesh* InSkeletalMesh, const FPersonaTo
 	Mesh = InSkeletalMesh;
 	InitialAssetClass = USkeletalMesh::StaticClass();
 
-	FindCounterpartAssets(InSkeletalMesh, Skeleton, Mesh);
+	FPersonaAssetFamily AssetFamily(InSkeletalMesh);
+	Skeleton = const_cast<USkeleton*>(AssetFamily.GetAssetOfType<USkeleton>().Get());
 
 	CommonInitialSetup(PersonaToolkitArgs);
 }
@@ -100,7 +95,9 @@ void FPersonaToolkit::Initialize(UAnimBlueprint* InAnimBlueprint, const FPersona
 	AnimBlueprint = InAnimBlueprint;
 	InitialAssetClass = UAnimBlueprint::StaticClass();
 
-	FindCounterpartAssets(InAnimBlueprint, Skeleton, Mesh);
+	FPersonaAssetFamily AssetFamily(InAnimBlueprint);
+	Skeleton = const_cast<USkeleton*>(AssetFamily.GetAssetOfType<USkeleton>().Get());
+	Mesh = const_cast<USkeletalMesh*>(AssetFamily.GetAssetOfType<USkeletalMesh>().Get());
 
 	CommonInitialSetup(PersonaToolkitArgs);
 
@@ -116,7 +113,9 @@ void FPersonaToolkit::Initialize(UPhysicsAsset* InPhysicsAsset, const FPersonaTo
 	PhysicsAsset = InPhysicsAsset;
 	InitialAssetClass = UPhysicsAsset::StaticClass();
 
-	FindCounterpartAssets(InPhysicsAsset, Skeleton, Mesh);
+	FPersonaAssetFamily AssetFamily(InPhysicsAsset);
+	Skeleton = const_cast<USkeleton*>(AssetFamily.GetAssetOfType<USkeleton>().Get());
+	Mesh = const_cast<USkeletalMesh*>(AssetFamily.GetAssetOfType<USkeletalMesh>().Get());
 
 	CommonInitialSetup(PersonaToolkitArgs);
 }
