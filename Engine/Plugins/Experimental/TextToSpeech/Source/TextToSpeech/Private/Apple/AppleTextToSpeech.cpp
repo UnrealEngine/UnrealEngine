@@ -1,11 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+#include "Apple/AppleTextToSpeech.h"
+#include "GenericPlatform/TextToSpeechBase.h"
+#include "TextToSpeechLog.h"
+
+#if PLATFORM_MAC
+#include "Mac/CocoaThread.h"
+#import <AppKit/AppKit.h>
+#endif
 
 #if PLATFORM_IOS
- #include "IOS/IOSTextToSpeech.h"
-#include "TextToSpeechLog.h"
-#include "IOS/IOSAppDelegate.h"
 #include "Async/TaskGraphInterfaces.h"
 #import <UIKit/UIKit.h>
+#endif
+
+// #import <Foundation/Foundation.h>
 #import <AVFoundation/AVFoundation.h>
 
 /** Defined in FTextToSpeechBase.cpp */
@@ -14,8 +22,7 @@ extern TMap<TextToSpeechId, TWeakPtr<FTextToSpeechBase>> ActiveTextToSpeechMap;
 @interface FSpeechSynthesizerDelegate : FApplePlatformObject<AVSpeechSynthesizerDelegate>
 -(id)initWithOwningTextToSpeechId:(TextToSpeechId)InOwningTextToSpeechId;
 -(void)dealloc;
--(void)speechSynthesizer:(AVSpeechSynthesizer *)synthesizer didFinishSpeechUtterance:(AVSpeechUtterance *)utterance;
-
+-(void)speechSynthesizer:(AVSpeechSynthesizer*)sender didFinishSpeechUtterance:(AVSpeechUtterance*)utterance;
 @end
 
 @implementation FSpeechSynthesizerDelegate
@@ -38,25 +45,26 @@ APPLE_PLATFORM_OBJECT_ALLOC_OVERRIDES(FSpeechSynthesizerDelegate)
 	[super dealloc];
 }
 
--(void)speechSynthesizer:(AVSpeechSynthesizer*)synthesizer didFinishSpeechUtterance:(AVSpeechUtterance*)utterance
+- (void)speechSynthesizer:(AVSpeechSynthesizer*)sender didFinishSpeechUtterance:(AVSpeechUtterance*)utterance
 {
-	if (_OwningTextToSpeechId != FTextToSpeechBase::InvalidTextToSpeechId)
+	// The announcement was completed successfully, not interrupted or manually stopped
+	if (utterance && _OwningTextToSpeechId != FTextToSpeechBase::InvalidTextToSpeechId)
 	{
-		const TextToSpeechId IdCopy = _OwningTextToSpeechId;
+		TextToSpeechId IdCopy = _OwningTextToSpeechId;
 		const TMap<TextToSpeechId, TWeakPtr<FTextToSpeechBase>>& ActiveTextToSpeechMapRef = ActiveTextToSpeechMap;
-		FFunctionGraphTask::CreateAndDispatchWhenReady([IdCopy, ActiveTextToSpeechMapRef]()
+		GameThreadCall(^{
+			const TWeakPtr<FTextToSpeechBase>* TTSPtr = ActiveTextToSpeechMapRef.Find(IdCopy);
+			if (TTSPtr && TTSPtr->IsValid())
 			{
-				const TWeakPtr<FTextToSpeechBase>* TTSPtr = ActiveTextToSpeechMapRef.Find(IdCopy);
-				if (TTSPtr && TTSPtr->IsValid())
-				{
-					TTSPtr->Pin()->OnTextToSpeechFinishSpeaking_GameThread();
-				}
-			}, TStatId(), NULL, ENamedThreads::GameThread);
+				TTSPtr->Pin()->OnTextToSpeechFinishSpeaking_GameThread();
+			}
+		}, false);
 	}
 }
+
 @end
 
-FIOSTextToSpeech::FIOSTextToSpeech()
+FAppleTextToSpeech::FAppleTextToSpeech()
 	: bIsSpeaking(false)
 	, Volume(0.0f)
 	, Rate(0.0f)
@@ -66,17 +74,19 @@ FIOSTextToSpeech::FIOSTextToSpeech()
 
 }
 
-FIOSTextToSpeech::~FIOSTextToSpeech()
+FAppleTextToSpeech::~FAppleTextToSpeech()
 {
-
+	// base class already takes care of checking if the TTS is active and calls deactivate
 }
 
-void FIOSTextToSpeech::Speak(const FString& InStringToSpeak)
+void FAppleTextToSpeech::Speak(const FString& InStringToSpeak)
 {
 	if (IsActive())
 	{
+		UE_LOG(LogTextToSpeech, Verbose, TEXT("Apple TTS speak requested."));
 		if (!InStringToSpeak.IsEmpty())
 		{
+			UE_LOG(LogTextToSpeech, VeryVerbose, TEXT("String to speak: %s"), *InStringToSpeak);
 			if (IsSpeaking())
 			{
 				StopSpeaking();
@@ -97,12 +107,12 @@ void FIOSTextToSpeech::Speak(const FString& InStringToSpeak)
 	}
 }
 
-bool FIOSTextToSpeech::IsSpeaking() const
+bool FAppleTextToSpeech::IsSpeaking() const
 {
 	return IsActive() ? bIsSpeaking : false;
 }
 
-void FIOSTextToSpeech::StopSpeaking()
+void FAppleTextToSpeech::StopSpeaking()
 {
 	if (IsActive())
 	{
@@ -111,54 +121,55 @@ void FIOSTextToSpeech::StopSpeaking()
 			[SpeechSynthesizer stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
 		}
 		bIsSpeaking = false;
+		UE_LOG(LogTextToSpeech, Verbose, TEXT("Apple TTS stopped speaking."));
 	}
 }
 
-float FIOSTextToSpeech::GetVolume() const
+float FAppleTextToSpeech::GetVolume() const
 {
 	return Volume;
 }
 
-void FIOSTextToSpeech::SetVolume(float InVolume)
+void FAppleTextToSpeech::SetVolume(float InVolume)
 {
-	Volume = FMath::Clamp(InVolume, 0.0f, 1.0f);
+	Volume = FMath::Clamp(InVolume, 0.f, 1.0f);
 }
 
-float FIOSTextToSpeech::GetRate() const
+float FAppleTextToSpeech::GetRate() const
 {
 	return Rate;
 }
 
-void FIOSTextToSpeech::SetRate(float InRate)
+void FAppleTextToSpeech::SetRate(float InRate)
 {
 	Rate = FMath::Clamp(InRate, 0.0f, 1.0f);
 }
 
-void FIOSTextToSpeech::Mute()
+void FAppleTextToSpeech::Mute()
 {
-	if (!IsMuted())
+	if (IsActive() && !IsMuted())
 	{
 		SetMuted(true);
 	}
 }
 
-void FIOSTextToSpeech::Unmute()
+void FAppleTextToSpeech::Unmute()
 {
-	if (IsMuted())
+	if (IsActive() && IsMuted())
 	{
 		SetMuted(false);
 	}
 }
 
-void FIOSTextToSpeech::OnActivated()
+void FAppleTextToSpeech::OnActivated()
 {
 	ensureMsgf(!IsActive(), TEXT("Attempting to activate an already activated TTS. FTextToSpeechBase::Activate() should already guard against this."));
 	TextToSpeechId IdCopy = GetId();
-	dispatch_async(dispatch_get_main_queue(), ^
-	{
+	MainThreadCall(^{
 		SpeechSynthesizer = [[AVSpeechSynthesizer alloc] init];
 		SpeechSynthesizerDelegate = [[FSpeechSynthesizerDelegate alloc] initWithOwningTextToSpeechId:IdCopy];
 		SpeechSynthesizer.delegate = SpeechSynthesizerDelegate;
+
 		// To get initial volume and rate, we need to retrieve it from an utterance
 		AVSpeechUtterance* Utterance = [AVSpeechUtterance speechUtteranceWithString:@"Temp"];
 		checkf(Utterance, TEXT("Failed to create an utterance for TTS."));
@@ -166,24 +177,31 @@ void FIOSTextToSpeech::OnActivated()
 		Rate = Utterance.rate;
 		ensure(Volume >= 0 && Volume <= 1.0f);
 		ensure(Rate >= 0 && Rate <= 1.0f);
+
+#if PLATFORM_IOS
 		// This allows us to still hear the TTS when the IOS ringer is muted
 		// SetFeature already takes care of keeping track of how many requests are made to activate/deactivate an audio feature
 		[[IOSAppDelegate GetDelegate] SetFeature:EAudioFeature::Playback Active:true];
+#endif
 	});
+
+	UE_LOG(LogTextToSpeech, Verbose, TEXT("Apple TTS activated."));
 }
 
-void FIOSTextToSpeech::OnDeactivated()
+void FAppleTextToSpeech::OnDeactivated()
 {
 	ensureMsgf(IsActive(), TEXT("Attempting to deactivate an already deactivated TTS. FTextToSpeechBase::Deactivate() should already guard against this."));
 	// deallocate all AppKit objects in main thread just in case
-	dispatch_async(dispatch_get_main_queue(), ^
-	{
-		checkf(SpeechSynthesizerDelegate, TEXT("Null speech synthesizer in IOS tex to speech. A valid delegate must exist for the lifetime of the TTS."));
+	MainThreadCall(^{
+		checkf(SpeechSynthesizerDelegate, TEXT("Deactivating Apple TTS with null speech synthesizer delegate. Speech synthesizer delegate must be valid throughout the lifetime of the object."));
 		[SpeechSynthesizerDelegate release];
-		checkf(SpeechSynthesizer, TEXT("Null speech synthesizer in IOS text to speech. There should be a valid speech  synthesizer for the lifetime of the TTS."));
+		checkf(SpeechSynthesizer, TEXT("Deactivating Apple TTS with null speech synthesizer. Speech synthesizer must be valid throughout the lifetime of the object."));
 		[SpeechSynthesizer release];
+	});
+	UE_LOG(LogTextToSpeech, Verbose, TEXT("Apple TTS deactivated."));
+
+#if PLATFORM_IOS
 		// SetFeature already takes care of keeping track of the number of requests to activate/deactivate a feature
 		[[IOSAppDelegate GetDelegate] SetFeature:EAudioFeature::Playback Active:false];
-	});
-};
 #endif
+}
