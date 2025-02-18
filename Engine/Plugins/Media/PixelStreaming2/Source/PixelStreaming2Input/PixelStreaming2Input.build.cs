@@ -17,7 +17,6 @@ namespace UnrealBuildTool.Rules
 					"Slate",
 					"DeveloperSettings",
 					"HeadMountedDisplay",
-					"XRBase",
 					"PixelStreaming2Settings"
 				}
 			);
@@ -29,6 +28,7 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"InputCore",
 					"InputDevice",
+					"XRBase",
 					"PixelStreaming2HMD"
 				}
 			);

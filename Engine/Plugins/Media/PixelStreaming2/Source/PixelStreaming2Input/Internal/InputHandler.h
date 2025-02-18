@@ -6,20 +6,17 @@
 #include "Slate/SceneViewport.h"
 #include "Widgets/SWindow.h"
 #include "InputCoreTypes.h"
-#include "ApplicationWrapper.h"
 #include "IPixelStreaming2InputHandler.h"
 #include "XRMotionControllerBase.h"
 #include "HeadMountedDisplayTypes.h"
 #include "PixelStreaming2HMDEnums.h"
-#include "InputConversion.h"
 
 namespace UE::PixelStreaming2Input
 {
-	class FPixelStreaming2InputHandler : public IPixelStreaming2InputHandler, public FXRMotionControllerBase
+	class PIXELSTREAMING2INPUT_API FPixelStreaming2InputHandler : public IPixelStreaming2InputHandler, public FXRMotionControllerBase
 	{
 	public:
-		FPixelStreaming2InputHandler(TSharedPtr<FPixelStreaming2ApplicationWrapper> InApplicationWrapper, const TSharedPtr<FGenericApplicationMessageHandler>& InTargetHandler);
-
+		FPixelStreaming2InputHandler();
 		virtual ~FPixelStreaming2InputHandler();
 
 		virtual void Tick(float DeltaTime) override;
@@ -65,80 +62,39 @@ namespace UE::PixelStreaming2Input
 		virtual void			EnumerateSources(TArray<FMotionControllerSource>& SourcesOut) const override;
 		// End IMotionController Interface
 
+		virtual bool OnKeyChar(TCHAR Character) override;
+		virtual bool OnKeyDown(FKey Key, bool bIsRepeat) override;
+		virtual bool OnKeyUp(FKey Key) override;
+
+		virtual bool OnMouseEnter() override;
+		virtual bool OnMouseLeave() override;
+		virtual bool OnMouseDown(EMouseButtons::Type Button, FIntPoint ScreenPosition) override;
+		virtual bool OnMouseUp(EMouseButtons::Type Button) override;
+		virtual bool OnMouseMove(FIntPoint ScreenLocation, FIntPoint Delta) override;
+		virtual bool OnMouseWheel(FIntPoint ScreenLocation, float MouseWheelDelta) override;
+		virtual bool OnMouseDoubleClick(EMouseButtons::Type Button, FIntPoint ScreenPosition) override;
+
+		virtual bool OnTouchStarted(FIntPoint TouchLocation, int32 TouchIndex, float Force) override;
+		virtual bool OnTouchMoved(FIntPoint TouchLocation, int32 TouchIndex, float Force) override;
+		virtual bool OnTouchEnded(FIntPoint TouchLocation, int32 TouchIndex) override;
+
+		virtual uint8 OnControllerConnected() override;
+		virtual bool  OnControllerAnalog(uint8 ControllerIndex, FKey Key, double AxisValue) override;
+		virtual bool  OnControllerButtonPressed(uint8 ControllerIndex, FKey Key, bool bIsRepeat) override;
+		virtual bool  OnControllerButtonReleased(uint8 ControllerIndex, FKey Key) override;
+		virtual bool  OnControllerDisconnected(uint8 ControllerIndex) override;
+
+		virtual bool OnXREyeViews(FTransform LeftEyeTransform, FMatrix LeftEyeProjectionMatrix, FTransform RightEyeTransform, FMatrix RightEyeProjectionMatrix, FTransform HMDTransform) override;
+		virtual bool OnXRHMDTransform(FTransform HMDTransform) override;
+		virtual bool OnXRControllerTransform(FTransform ControllerTransform, EControllerHand Handedness) override;
+		virtual bool OnXRButtonTouched(EControllerHand Handedness, FKey Key, bool bIsRepeat) override;
+		virtual bool OnXRButtonTouchReleased(EControllerHand Handedness, FKey Key) override;
+		virtual bool OnXRButtonPressed(EControllerHand Handedness, FKey Key, bool bIsRepeat) override;
+		virtual bool OnXRButtonReleased(EControllerHand Handedness, FKey Key) override;
+		virtual bool OnXRAnalog(EControllerHand Handedness, FKey Key, double AnalogValue) override;
+		virtual bool OnXRSystem(EPixelStreaming2XRSystem System) override;
+
 	protected:
-		/**
-		 * Key press handling
-		 */
-		virtual void HandleOnKeyChar(FMemoryReader Ar);
-		virtual void HandleOnKeyDown(FMemoryReader Ar);
-		virtual void HandleOnKeyUp(FMemoryReader Ar);
-		/**
-		 * Touch handling
-		 */
-		virtual void HandleOnTouchStarted(FMemoryReader Ar);
-		virtual void HandleOnTouchMoved(FMemoryReader Ar);
-		virtual void HandleOnTouchEnded(FMemoryReader Ar);
-		/**
-		 * Controller handling
-		 */
-		virtual void HandleOnControllerConnected(FMemoryReader Ar);
-		virtual void HandleOnControllerAnalog(FMemoryReader Ar);
-		virtual void HandleOnControllerButtonPressed(FMemoryReader Ar);
-		virtual void HandleOnControllerButtonReleased(FMemoryReader Ar);
-		virtual void HandleOnControllerDisconnected(FMemoryReader Ar);
-		/**
-		 * Mouse handling
-		 */
-		virtual void HandleOnMouseEnter(FMemoryReader Ar);
-		virtual void HandleOnMouseLeave(FMemoryReader Ar);
-		virtual void HandleOnMouseUp(FMemoryReader Ar);
-		virtual void HandleOnMouseDown(FMemoryReader Ar);
-		virtual void HandleOnMouseMove(FMemoryReader Ar);
-		virtual void HandleOnMouseWheel(FMemoryReader Ar);
-		virtual void HandleOnMouseDoubleClick(FMemoryReader Ar);
-		/**
-		 * XR handling
-		 */
-		virtual void HandleOnXREyeViews(FMemoryReader Ar);
-		virtual void HandleOnXRHMDTransform(FMemoryReader Ar);
-		virtual void HandleOnXRControllerTransform(FMemoryReader Ar);
-		virtual void HandleOnXRButtonPressed(FMemoryReader Ar);
-		virtual void HandleOnXRButtonTouched(FMemoryReader Ar);
-		virtual void HandleOnXRButtonTouchReleased(FMemoryReader Ar);
-		virtual void HandleOnXRButtonReleased(FMemoryReader Ar);
-		virtual void HandleOnXRAnalog(FMemoryReader Ar);
-		virtual void HandleOnXRSystem(FMemoryReader Ar);
-		/**
-		 * Command handling
-		 */
-		virtual void HandleOnCommand(FString SourceId, FMemoryReader Ar);
-		/**
-		 * UI Interaction handling
-		 */
-		virtual void HandleUIInteraction(FMemoryReader Ar);
-		/**
-		 * Textbox Entry handling
-		 */
-		virtual void HandleOnTextboxEntry(FMemoryReader Ar);
-
-		/**
-		 * Populate default command handlers for data channel messages sent with "{ type: "Command" }".
-		 */
-		void PopulateDefaultCommandHandlers();
-
-		/**
-		 * Extract 4x4 WebXR ordered matrix and convert to FMatrix.
-		 */
-		FMatrix ExtractWebXRMatrix(FMemoryReader& Ar);
-
-		/**
-		 * Converts the 'Y up' 'right handed' WebXR coordinate system transform to Unreal's 'Z up'
-		 * 'left handed' coordinate system. Note: Ignores scale.
-		 * Assumes WebXR conforms to the following: (https://developer.mozilla.org/en-US/docs/Web/API/WebXR_Device_API/Geometry)
-		 * @return A 4x4 z-up transform matrix for use with UE.
-		 */
-		FTransform WebXRMatrixToUETransform(FMatrix Mat);
-
 		FIntPoint	ConvertFromNormalizedScreenLocation(const FVector2D& ScreenLocation, bool bIncludeOffset = true);
 		FWidgetPath FindRoutingMessageWidget(const FVector2D& Location) const;
 		FKey		TranslateMouseButtonToKey(const EMouseButtons::Type Button);
@@ -178,7 +134,7 @@ namespace UE::PixelStreaming2Input
 		 * The values arrive in the order of recording: that means once the player releases the analog,
 		 * the last analog value would be 0.
 		 */
-		TMap<FInputDeviceId, TMap<FKey*, FAnalogValue>> AnalogEventsReceivedThisTick;
+		TMap<FInputDeviceId, TMap<FKey, FAnalogValue>> AnalogEventsReceivedThisTick;
 
 		/** Forwards the latest analog input received for each key this tick. */
 		void ProcessLatestAnalogInputFromThisTick();
@@ -217,7 +173,7 @@ namespace UE::PixelStreaming2Input
 		TSharedPtr<FGenericApplicationMessageHandler> MessageHandler;
 
 		/** For convenience, we keep a reference to the application wrapper owned by the input channel */
-		TSharedPtr<FPixelStreaming2ApplicationWrapper> PixelStreamerApplicationWrapper;
+		TSharedPtr<class FPixelStreaming2ApplicationWrapper> PixelStreamerApplicationWrapper;
 
 		/**
 		 * Is the application faking touch events by dragging the mouse along
@@ -257,8 +213,10 @@ namespace UE::PixelStreaming2Input
 		TSharedPtr<IPixelStreaming2DataProtocol> ToStreamerProtocol;
 		TSharedPtr<IPixelStreaming2DataProtocol> FromStreamerProtocol;
 
-	private:
 		float uint16_MAX = (float)UINT16_MAX;
 		float int16_MAX = (float)SHRT_MAX;
+
+	private:
+		FDelegateHandle OnInputKeyFilterChangedHandle;
 	};
 } // namespace UE::PixelStreaming2Input

@@ -103,7 +103,8 @@ namespace UnrealBuildTool.Rules
                 "EpicRtc",
                 "AudioPlatformConfiguration",
                 "LibVpx",
-                "PixelStreaming2Settings"
+                "PixelStreaming2Settings",
+                "XRBase"
             });
 
             PrivateDefinitions.Add("PIXELSTREAMING2_DUMP_ENCODING=0");

@@ -27,7 +27,8 @@ namespace UE::PixelStreaming2Input
 		virtual void SetChannelValue(int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value) override;
 		virtual void SetChannelValues(int32 ControllerId, const FForceFeedbackValues& Values) override;
 
-		void  AddInputHandler(TSharedPtr<IPixelStreaming2InputHandler> InputHandler);
+		void  AddInputHandler(IPixelStreaming2InputHandler* InputHandler);
+		void  RemoveInputHandler(IPixelStreaming2InputHandler* InputHandler);
 		uint8 OnControllerConnected();
 		void  OnControllerDisconnected(uint8 DeleteControllerId);
 		bool  GetPlatformUserAndDevice(uint8 ControllerId, FInputDeviceId& OutDeviceId, FPlatformUserId& OutPlatformUser);
@@ -48,10 +49,10 @@ namespace UE::PixelStreaming2Input
 		/**
 		 * The array of input handlers. Each input handler belongs to a single streamer
 		 *
-		 * NOTE: We store each input handler as a weakptr as we don't want to be the reason
-		 * the handler doesn't get deleted. Each handler should be tied to a Streamer's lifecycle
+		 * NOTE: We store each input handler as a raw pointer as registering and deregistering is handled in the FPixelStreaming2InputHandler ctor and dtor
+		 * NOTE: This pointer is non-owning. It is up to user code to keep the original IPixelStreaming2InputHandler alive to avoid deregistration
 		 */
-		TArray<TWeakPtr<IPixelStreaming2InputHandler>> InputHandlers;
+		TSet<IPixelStreaming2InputHandler*> InputHandlers;
 
 		/**
 		 * The map of connected controllers. As each handler can have multiple input devices, we want to make sure that each controller of each device is unique

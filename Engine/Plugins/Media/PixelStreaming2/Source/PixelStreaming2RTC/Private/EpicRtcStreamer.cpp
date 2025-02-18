@@ -30,12 +30,13 @@
 #include "UtilsCodecs.h"
 #include "VideoProducerBackBuffer.h"
 #include "VideoProducerMediaCapture.h"
+#include "RTCInputHandler.h"
 
 namespace UE::PixelStreaming2
 {
 	FEpicRtcStreamer::FEpicRtcStreamer(const FString& InStreamerId, TRefCountPtr<EpicRtcConferenceInterface> Conference)
 		: StreamerId(InStreamerId)
-		, InputHandler(IPixelStreaming2InputModule::Get().CreateInputHandler())
+		, InputHandler(FRTCInputHandler::Create())
 		, Players(new TThreadSafeMap<FString, FPlayerContext>())
 		, VideoCapturer(FEpicRtcVideoCapturer::Create())
 		, VideoSourceGroup(FVideoSourceGroup::Create(VideoCapturer))

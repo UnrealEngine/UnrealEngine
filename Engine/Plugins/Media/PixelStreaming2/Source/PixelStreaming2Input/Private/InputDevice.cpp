@@ -25,65 +25,55 @@ namespace UE::PixelStreaming2Input
 		FSlateApplication::Get().OnPreTick().AddRaw(this, &FInputDevice::Tick);
 	}
 
-	void FInputDevice::AddInputHandler(TSharedPtr<IPixelStreaming2InputHandler> InputHandler)
+	void FInputDevice::AddInputHandler(IPixelStreaming2InputHandler* InputHandler)
 	{
 		InputHandlers.Add(InputHandler);
 	}
 
+	void FInputDevice::RemoveInputHandler(IPixelStreaming2InputHandler* InputHandler)
+	{
+		InputHandlers.Remove(InputHandler);
+	}
+
 	void FInputDevice::Tick(float DeltaTime)
 	{
-		for (TWeakPtr<IPixelStreaming2InputHandler> WeakHandler : InputHandlers)
+		for (IPixelStreaming2InputHandler* Handler : InputHandlers)
 		{
-			if (TSharedPtr<IPixelStreaming2InputHandler> Handler = WeakHandler.Pin())
-			{
-				Handler->Tick(DeltaTime);
-			}
+			Handler->Tick(DeltaTime);
 		}
 	}
 
 	void FInputDevice::SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InTargetHandler)
 	{
-		for (TWeakPtr<IPixelStreaming2InputHandler> WeakHandler : InputHandlers)
+		for (IPixelStreaming2InputHandler* Handler : InputHandlers)
 		{
-			if (TSharedPtr<IPixelStreaming2InputHandler> Handler = WeakHandler.Pin())
-			{
-				Handler->SetMessageHandler(InTargetHandler);
-			}
+			Handler->SetMessageHandler(InTargetHandler);
 		}
 	}
 
 	bool FInputDevice::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
 	{
 		bool bRetVal = true;
-		for (TWeakPtr<IPixelStreaming2InputHandler> WeakHandler : InputHandlers)
+		for (IPixelStreaming2InputHandler* Handler : InputHandlers)
 		{
-			if (TSharedPtr<IPixelStreaming2InputHandler> Handler = WeakHandler.Pin())
-			{
-				bRetVal &= Handler->Exec(InWorld, Cmd, Ar);
-			}
+			bRetVal &= Handler->Exec(InWorld, Cmd, Ar);
 		}
 		return bRetVal;
 	}
 
 	void FInputDevice::SetChannelValue(int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value)
 	{
-		for (TWeakPtr<IPixelStreaming2InputHandler> WeakHandler : InputHandlers)
+		for (IPixelStreaming2InputHandler* Handler : InputHandlers)
 		{
-			if (TSharedPtr<IPixelStreaming2InputHandler> Handler = WeakHandler.Pin())
-			{
-				Handler->SetChannelValue(ControllerId, ChannelType, Value);
-			}
+			Handler->SetChannelValue(ControllerId, ChannelType, Value);
 		}
 	}
 
 	void FInputDevice::SetChannelValues(int32 ControllerId, const FForceFeedbackValues& Values)
 	{
-		for (TWeakPtr<IPixelStreaming2InputHandler> WeakHandler : InputHandlers)
+		for (IPixelStreaming2InputHandler* Handler : InputHandlers)
 		{
-			if (TSharedPtr<IPixelStreaming2InputHandler> Handler = WeakHandler.Pin())
-			{
-				Handler->SetChannelValues(ControllerId, Values);
-			}
+			Handler->SetChannelValues(ControllerId, Values);
 		}
 	}
 
