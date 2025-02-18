@@ -32,6 +32,7 @@
 #include "Scene/InterchangeSceneVariantSetsFactory.h"
 #include "Scene/InterchangeSkeletalMeshActorFactory.h"
 #include "Scene/InterchangeStaticMeshActorFactory.h"
+#include "SpecularProfile/InterchangeSpecularProfileFactory.h"
 #include "Texture/InterchangeDDSTranslator.h"
 #include "Texture/InterchangeIESTranslator.h"
 #include "Texture/InterchangeImageWrapperTranslator.h"
@@ -130,6 +131,7 @@ void FInterchangeImportModule::StartupModule()
 		InterchangeManager.RegisterFactory(UInterchangeSceneVariantSetsFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeLightActorFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeSceneImportAssetFactory::StaticClass());
+		InterchangeManager.RegisterFactory(UInterchangeSpecularProfileFactory::StaticClass());
 #if WITH_EDITOR
 		// Editor-only because SVT internals like UStreamableSparseVolumeTexture::AppendFrame are editor-only
 		InterchangeManager.RegisterFactory(UInterchangeSparseVolumeTextureFactory::StaticClass());

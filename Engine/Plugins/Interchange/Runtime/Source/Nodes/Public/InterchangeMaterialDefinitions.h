@@ -390,6 +390,38 @@ namespace Interchange
 						const FName DefaultValue = TEXT("DefaultValue");
 					}
 				}
+
+				namespace SlabBSDF
+				{
+					const FName Name = TEXT("SubstrateSlabBSDF");
+
+					namespace Attributes
+					{
+						const FName SpecularProfile = TEXT("SpecularProfile");
+					}
+
+					namespace Inputs
+					{
+						const FName DiffuseAlbedo = TEXT("DiffuseAlbedo");
+						const FName F0 = TEXT("F0");
+						const FName F90 = TEXT("F90");
+						const FName Roughness = TEXT("Roughness");
+						const FName Anisotropy = TEXT("Anisotropy");
+						const FName Normal = TEXT("Normal");
+						const FName Tangent = TEXT("Tangent");
+						const FName SSSMFP = TEXT("SSSMFP");
+						const FName SSSMFPScale = TEXT("SSSMFPScale");
+						const FName SSSPhaseAnisotropy = TEXT("SSSPhaseAnisotropy");
+						const FName EmissiveColor = TEXT("EmissiveColor");
+						const FName SecondRoughness = TEXT("SecondRoughness");
+						const FName SecondRoughnessWeight = TEXT("SecondRoughnessWeight");
+						const FName FuzzRoughness = TEXT("FuzzRoughness");
+						const FName FuzzAmount = TEXT("FuzzAmount");
+						const FName FuzzColor = TEXT("FuzzColor");
+						const FName GlintValue = TEXT("GlintValue");
+						const FName GlintUV = TEXT("GlintUV");
+					}
+				}
 			}
 		}
 
@@ -715,6 +747,8 @@ namespace Interchange
 
 		namespace SubstrateMaterial
 		{
+			const FName SpecularProfile = TEXT("SpecularProfile"); // Used by MaterialInstances otherwise look at SubstrateSlabBSDF
+
 			namespace Parameters
 			{
 				const FName FrontMaterial = TEXT("Front Material");

@@ -4,7 +4,6 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "CoreMinimal.h"
 #include "InterchangeGenericTexturePipeline.h"
 #include "InterchangeManager.h"
 #include "InterchangeMaterialDefinitions.h"
@@ -14,6 +13,8 @@
 #include "InterchangeShaderGraphNode.h"
 #include "InterchangeSourceData.h"
 #include "InterchangeSparseVolumeTexturePipeline.h"
+#include "InterchangeSpecularProfileNode.h"
+#include "InterchangeSpecularProfileFactoryNode.h"
 #include "InterchangeTexture2DArrayNode.h"
 #include "InterchangeTexture2DNode.h"
 #include "InterchangeTextureBlurNode.h"
@@ -26,7 +27,6 @@
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionCosine.h"
-#include "Materials/MaterialExpressionDivide.h"
 #include "Materials/MaterialExpressionFresnel.h"
 #include "Materials/MaterialExpressionLinearInterpolate.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
@@ -38,6 +38,7 @@
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionSine.h"
 #include "Materials/MaterialExpressionStaticBoolParameter.h"
+#include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialExpressionSwitch.h"
 #include "Materials/MaterialExpressionTangent.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
@@ -51,7 +52,6 @@
 #include "Materials/MaterialExpressionTransformPosition.h"
 #include "Materials/MaterialExpressionVectorNoise.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
-#include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MaterialX/MaterialExpressions/MaterialExpressionSwizzle.h"
@@ -59,7 +59,6 @@
 #include "Misc/CoreMisc.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
-#include "Nodes/InterchangeBaseNode.h"
 #include "Nodes/InterchangeBaseNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeSourceNode.h"
@@ -334,6 +333,19 @@ namespace UE::Interchange::InterchangeGenericMaterialPipeline::Private
 		}
 
 		return FoundMaterial;
+	}
+
+	void AddSpecularProfileToFactoryNode(const UInterchangeBaseNode* ShaderNode, UInterchangeFactoryBaseNode* FactoryNode, UInterchangeBaseNodeContainer* BaseNodeContainer)
+	{
+		using namespace UE::Interchange::Materials;
+		if (FString SpecularProfileUid; ShaderNode->GetStringAttribute(SubstrateMaterial::SpecularProfile.ToString(), SpecularProfileUid))
+		{
+			if (BaseNodeContainer->GetNode(SpecularProfileUid))
+			{
+				FactoryNode->AddStringAttribute(SubstrateMaterial::SpecularProfile.ToString(), SpecularProfileUid);
+				FactoryNode->AddFactoryDependencyUid(UInterchangeFactoryBaseNode::BuildFactoryNodeUid(SpecularProfileUid));
+			}
+		}
 	}
 }
 
@@ -963,6 +975,8 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 		const UClass* MaterialClass = (EditorUtilities && EditorUtilities->IsRuntimeOrPIE()) ? UMaterialInstanceDynamic::StaticClass() : UMaterialInstanceConstant::StaticClass();
 		MaterialFactoryNode->SetCustomInstanceClassName(MaterialClass->GetPathName());
 
+		UE::Interchange::InterchangeGenericMaterialPipeline::Private::AddSpecularProfileToFactoryNode(MaterialNode, MaterialFactoryNode, BaseNodeContainer);
+		
 		TArray<FString> Inputs;
 		UInterchangeShaderPortsAPI::GatherInputs(MaterialNode, Inputs);
 
@@ -1036,6 +1050,18 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 			BaseMaterialNodes[0]->SetAssetName(OverrideAssetName);
 			BaseMaterialNodes[0]->SetDisplayLabel(OverrideAssetName);
 		}
+	}
+
+
+	TArray<UInterchangeSpecularProfileNode*> SpecularProfileNodes;
+	BaseNodeContainer->IterateNodesOfType<UInterchangeSpecularProfileNode>([&](const FString& NodeUid, UInterchangeSpecularProfileNode* Node)
+																			 {
+																			   SpecularProfileNodes.Add(Node);
+																			 });
+
+	for (const UInterchangeSpecularProfileNode* SpecularProfileNode : SpecularProfileNodes)
+	{
+		CreateSpecularProfileFactoryNode(SpecularProfileNode);
 	}
 }
 
@@ -2856,6 +2882,58 @@ void UInterchangeGenericMaterialPipeline::HandleSwitchNode(const UInterchangeSha
 	}
 }
 
+void UInterchangeGenericMaterialPipeline::HandleSlabBSDFNode(const UInterchangeShaderNode* ShaderNode, UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode, UInterchangeMaterialExpressionFactoryNode* SlabBSDFFactoryNode)
+{
+	using namespace UE::Interchange::Materials::Standard::Nodes;
+	using namespace UE::Interchange::InterchangeGenericMaterialPipeline::Private;
+
+	SlabBSDFFactoryNode->SetCustomExpressionClassName(UMaterialExpressionSubstrateSlabBSDF::StaticClass()->GetName());
+
+	// ensure that SlabBSDF expression have the same members define as Interchange;
+#define SubstrateSlabBSDF_MEMBER_CHECKED(X) GET_MEMBER_NAME_STRING_CHECKED(UMaterialExpressionSubstrateSlabBSDF, X), SlabBSDF::Inputs::X.ToString()
+	const TSet<FString> SlabInputs{
+		SubstrateSlabBSDF_MEMBER_CHECKED(Anisotropy),
+		SubstrateSlabBSDF_MEMBER_CHECKED(DiffuseAlbedo),
+		SubstrateSlabBSDF_MEMBER_CHECKED(EmissiveColor),
+		SubstrateSlabBSDF_MEMBER_CHECKED(F0),
+		SubstrateSlabBSDF_MEMBER_CHECKED(F90),
+		SubstrateSlabBSDF_MEMBER_CHECKED(FuzzAmount),
+		SubstrateSlabBSDF_MEMBER_CHECKED(FuzzColor),
+		SubstrateSlabBSDF_MEMBER_CHECKED(FuzzRoughness),
+		SubstrateSlabBSDF_MEMBER_CHECKED(GlintUV),
+		SubstrateSlabBSDF_MEMBER_CHECKED(GlintValue),
+		SubstrateSlabBSDF_MEMBER_CHECKED(Normal),
+		SubstrateSlabBSDF_MEMBER_CHECKED(Roughness),
+		SubstrateSlabBSDF_MEMBER_CHECKED(SecondRoughness),
+		SubstrateSlabBSDF_MEMBER_CHECKED(SecondRoughnessWeight),
+		SubstrateSlabBSDF_MEMBER_CHECKED(SSSMFP),
+		SubstrateSlabBSDF_MEMBER_CHECKED(SSSMFPScale),
+		SubstrateSlabBSDF_MEMBER_CHECKED(SSSPhaseAnisotropy),
+		SubstrateSlabBSDF_MEMBER_CHECKED(Tangent),
+	};
+#undef SubstrateSlabBSDF_MEMBER_CHECKED
+
+	TArray<FString> Inputs;
+	UInterchangeShaderPortsAPI::GatherInputs(ShaderNode, Inputs);
+
+	for (const FString& InputName : Inputs)
+	{
+		if(SlabInputs.Contains(InputName))
+		{
+			TTuple<UInterchangeMaterialExpressionFactoryNode*, FString> InputExpression =
+				CreateMaterialExpressionForInput(MaterialFactoryNode, ShaderNode, InputName, SlabBSDFFactoryNode->GetUniqueID());
+
+			if (InputExpression.Get<0>())
+			{
+				UInterchangeShaderPortsAPI::ConnectOuputToInputByName(SlabBSDFFactoryNode, InputName, InputExpression.Get<0>()->GetUniqueID(), InputExpression.Get<1>());
+			}
+		}
+	}
+
+	// Specular Profile
+	AddSpecularProfileToFactoryNode(ShaderNode, SlabBSDFFactoryNode, BaseNodeContainer);
+}
+
 /** Trigonometry expressions are unitless and sets the period to 1 by default to let the user sets their period*/
 void UInterchangeGenericMaterialPipeline::HandleTrigonometryNode(const UInterchangeShaderNode* ShaderNode, UClass* StaticClass, UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode, UInterchangeMaterialExpressionFactoryNode* TrigonometryFactoryNode)
 {
@@ -3048,6 +3126,10 @@ UInterchangeMaterialExpressionFactoryNode* UInterchangeGenericMaterialPipeline::
 	else if(*ShaderType == Nodes::VectorNoise::Name)
 	{
 		HandleVectorNoiseNode(ShaderNode, MaterialFactoryNode, MaterialExpression);
+	}
+	else if (*ShaderType == Nodes::SlabBSDF::Name)
+	{
+		HandleSlabBSDFNode(ShaderNode, MaterialFactoryNode, MaterialExpression);
 	}
 	else if(*ShaderType == Nodes::Cosine::Name)
 	{
@@ -3416,6 +3498,8 @@ UInterchangeMaterialFactoryNode* UInterchangeGenericMaterialPipeline::CreateMate
 
 UInterchangeMaterialInstanceFactoryNode* UInterchangeGenericMaterialPipeline::CreateMaterialInstanceFactoryNode(const UInterchangeShaderGraphNode* ShaderGraphNode)
 {
+	using namespace UE::Interchange::InterchangeGenericMaterialPipeline::Private;
+
 	UInterchangeMaterialInstanceFactoryNode* MaterialInstanceFactoryNode =
 		Cast<UInterchangeMaterialInstanceFactoryNode>( CreateBaseMaterialFactoryNode(ShaderGraphNode, UInterchangeMaterialInstanceFactoryNode::StaticClass()) );
 
@@ -3488,8 +3572,37 @@ UInterchangeMaterialInstanceFactoryNode* UInterchangeGenericMaterialPipeline::Cr
 #endif
 
 	VisitShaderGraphNode(ShaderGraphNode, MaterialInstanceFactoryNode);
+	
+	AddSpecularProfileToFactoryNode(ShaderGraphNode, MaterialInstanceFactoryNode, BaseNodeContainer);
 
 	return MaterialInstanceFactoryNode;
+}
+
+void UInterchangeGenericMaterialPipeline::CreateSpecularProfileFactoryNode(const UInterchangeSpecularProfileNode* SpecularProfileNode)
+{
+	const FString FactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(SpecularProfileNode->GetUniqueID());
+
+	UInterchangeSpecularProfileFactoryNode* FactoryNode = NewObject<UInterchangeSpecularProfileFactoryNode>(BaseNodeContainer, NAME_None);
+
+	FactoryNode->InitializeNode(FactoryNodeUid, SpecularProfileNode->GetDisplayLabel(), EInterchangeNodeContainerType::FactoryData);
+	FactoryNode->SetEnabled(true);
+	
+	if (uint8 Format; SpecularProfileNode->GetCustomFormat(Format))
+	{
+		FactoryNode->SetCustomFormat(ESpecularProfileFormat{ Format });
+	}
+
+	if (FString TextureUid; SpecularProfileNode->GetCustomTexture(TextureUid))
+	{
+		if(BaseNodeContainer->GetNode(TextureUid))
+		{
+			FactoryNode->SetCustomTexture(TextureUid);
+			FactoryNode->AddFactoryDependencyUid(UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TextureUid));
+		}
+	}
+	BaseNodeContainer->AddNode(FactoryNode);
+	FactoryNode->AddTargetNodeUid(SpecularProfileNode->GetUniqueID());
+	SpecularProfileNode->AddTargetNodeUid(FactoryNode->GetUniqueID());
 }
 
 void UInterchangeGenericMaterialPipeline::VisitShaderGraphNode(const UInterchangeShaderGraphNode* ShaderGraphNode, UInterchangeMaterialInstanceFactoryNode* MaterialInstanceFactoryNode) const

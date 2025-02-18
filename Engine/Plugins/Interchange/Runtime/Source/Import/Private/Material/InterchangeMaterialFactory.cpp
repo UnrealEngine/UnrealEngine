@@ -8,6 +8,7 @@
 #include "InterchangeDecalMaterialFactoryNode.h"
 #include "InterchangeShaderGraphNode.h"
 #include "InterchangeSourceData.h"
+#include "InterchangeSpecularProfileFactoryNode.h"
 #include "InterchangeTextureNode.h"
 #include "InterchangeTextureFactoryNode.h"
 #include "InterchangeTranslatorBase.h"
@@ -23,6 +24,7 @@
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
+#include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialExpressionSwitch.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -33,6 +35,7 @@
 #include "UObject/ObjectRedirector.h"
 #include "Misc/PackageName.h"
 #include "Engine/RendererSettings.h"
+#include "Engine/SpecularProfile.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeMaterialFactory)
 
@@ -49,6 +52,7 @@
 
 namespace UE::Interchange::MaterialFactory::Internal
 {
+	void SetupSpecularProfile(const UInterchangeFactoryBase::FImportAssetObjectParams& Arguments, const UInterchangeFactoryBaseNode* FactoryNode, UObject* MaterialInstanceOrSlabBSDFExpression);
 
 #if WITH_EDITOR
 	/**
@@ -354,6 +358,10 @@ namespace UE::Interchange::MaterialFactory::Internal
 			else if (UMaterialExpressionMaterialFunctionCall* FunctionCallExpression = Cast<UMaterialExpressionMaterialFunctionCall>(MaterialExpression))
 			{
 				SetupFunctionCallExpression(Arguments, ExpressionNode, FunctionCallExpression);
+			}
+			else if (UMaterialExpressionSubstrateSlabBSDF* SlabBSDFExpression = Cast<UMaterialExpressionSubstrateSlabBSDF>(MaterialExpression))
+			{
+				SetupSpecularProfile(Arguments, &ExpressionNode, SlabBSDFExpression);
 			}
 
 			return MaterialExpression;
@@ -720,6 +728,35 @@ namespace UE::Interchange::MaterialFactory::Internal
 
 		return ToBeConvertedTexture;
 	}
+
+	void SetupSpecularProfile(const UInterchangeFactoryBase::FImportAssetObjectParams& Arguments, const UInterchangeFactoryBaseNode* FactoryNode, UObject* MaterialInstanceOrSlabBSDFExpression)
+	{
+		using namespace UE::Interchange::Materials;
+
+		if (FString SpecularProfileUid; FactoryNode->GetStringAttribute(SubstrateMaterial::SpecularProfile.ToString(), SpecularProfileUid))
+		{
+			FString SpecularProfileFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(SpecularProfileUid);
+			if (const UInterchangeSpecularProfileFactoryNode* SpecularProfileFactoryNode = Cast<UInterchangeSpecularProfileFactoryNode>(Arguments.NodeContainer->GetNode(SpecularProfileFactoryNodeUid)))
+			{
+				if (FSoftObjectPath ReferenceObject; SpecularProfileFactoryNode->GetCustomReferenceObject(ReferenceObject))
+				{
+					if (USpecularProfile* SpecularProfile = Cast<USpecularProfile>(ReferenceObject.TryLoad()))
+					{
+						if (UMaterialExpressionSubstrateSlabBSDF* SlabBSDFExpression = Cast<UMaterialExpressionSubstrateSlabBSDF>(MaterialInstanceOrSlabBSDFExpression))
+						{
+							SlabBSDFExpression->SpecularProfile = SpecularProfile;
+						}
+						else if (UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(MaterialInstanceOrSlabBSDFExpression))
+						{
+							MaterialInstance->SpecularProfileOverride = SpecularProfile;
+							MaterialInstance->bOverrideSpecularProfile = true;
+						}
+
+					}
+				}
+			}
+		}
+	}
 }
 		
 namespace UE::Interchange::Materials::HashUtils
@@ -904,6 +941,8 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeMaterialFactory::BeginIm
 		{
 			EReimportStrategyFlags ReimportStrategyFlags = MaterialFactoryNode->GetReimportStrategyFlags();
 			bool bApplyPipelineProperties = !Arguments.ReimportObject || ReimportStrategyFlags != EReimportStrategyFlags::ApplyNoProperties;
+
+			UE::Interchange::MaterialFactory::Internal::SetupSpecularProfile(Arguments, MaterialFactoryNode, MaterialInstance);
 
 #if WITH_EDITORONLY_DATA
 			// For the time being, reimport policies are only enforced on UMaterialInstanceConstant
