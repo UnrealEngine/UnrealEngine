@@ -1012,7 +1012,8 @@ namespace uba
 		{
 			if (it.m_id != info.connectionId)
 				continue;
-			found = &it;
+			if (!it.m_disconnected)
+				found = &it;
 			break;
 		}
 		if (!found)
