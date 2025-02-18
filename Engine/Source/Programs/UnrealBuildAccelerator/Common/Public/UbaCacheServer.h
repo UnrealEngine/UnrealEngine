@@ -68,7 +68,7 @@ namespace uba
 
 		bool RunMaintenanceInternal(const Function<bool()>& shouldExit);
 		bool LoadBucket(Bucket& bucket, BinaryReader& reader, u32 databaseVersion, LoadStats& outStats);
-		bool SaveBucket(u64 bucketId, Bucket& bucket);
+		bool SaveBucket(u64 bucketId, Bucket& bucket, Vector<u8>& temp);
 		bool SaveNoLock();
 		void OnDisconnected(u32 clientId);
 

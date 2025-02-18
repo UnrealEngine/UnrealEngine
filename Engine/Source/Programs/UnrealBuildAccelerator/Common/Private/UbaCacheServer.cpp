@@ -453,7 +453,7 @@ namespace uba
 		FileAccessor file;
 	};
 
-	bool CacheServer::SaveBucket(u64 bucketId, Bucket& bucket)
+	bool CacheServer::SaveBucket(u64 bucketId, Bucket& bucket, Vector<u8>& temp)
 	{
 		u64 saveStart = GetTime();
 
@@ -482,8 +482,6 @@ namespace uba
 
 		u32 entryLookupCount = u32(bucket.m_cacheEntryLookup.size());
 		file.Write(entryLookupCount);
-
-		Vector<u8> temp;
 
 		for (auto& kv2 : bucket.m_cacheEntryLookup)
 		{
@@ -561,7 +559,7 @@ namespace uba
 				Bucket& bucket = it->second;
 				if (!bucket.needsSave)
 					return;
-				if (SaveBucket(it->first, bucket))
+				if (SaveBucket(it->first, bucket, temp))
 					bucket.needsSave = false;
 				else
 					success = false;
@@ -2417,8 +2415,8 @@ namespace uba
 
 		CasKey key;
 		bool deferCreation = false;
-		bool fileIsCompressed = false;
-		if (!m_storage.StoreCasFile(key, tempFile.data, CasKeyZero, deferCreation, fileIsCompressed))
+		bool checkIfCompressed = false;
+		if (!m_storage.StoreCasFile(key, tempFile.data, CasKeyZero, deferCreation, checkIfCompressed))
 			return false;
 
 		writer.WriteCasKey(key);
