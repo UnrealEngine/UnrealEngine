@@ -524,7 +524,7 @@ class FMappedFileHandle final : public IMappedFileHandle
 	FString Filename;
 	std::atomic<int32> NumOutstandingRegions;
 	int FileHandle;
-	
+	bool bKeepMap;
 public:
 	
 	FMappedFileHandle(int InFileHandle, int64 FileSize, const FString& InFilename)
@@ -535,6 +535,7 @@ public:
 #endif
 		, NumOutstandingRegions(0)
 		, FileHandle(InFileHandle)
+		, bKeepMap(false)
 	{
 	}
 
@@ -589,6 +590,11 @@ public:
 		const uint8* MapPtr = AlignedMapPtr + Offset - AlignedOffset;
 		FMappedFileRegion* Result = new FMappedFileRegion(MapPtr, AlignedMapPtr, BytesToMap, AlignedSize, Filename, Offset, this);
 
+		if (EnumHasAnyFlags(Flags.Flags, EMappedFileFlags::EPersistentMap))
+		{
+			bKeepMap = true;
+		}
+		
 		NumOutstandingRegions.fetch_add(1, std::memory_order_relaxed);
 
 		return Result;
@@ -601,9 +607,12 @@ public:
 		int32 OldNumOutstandingRegions = NumOutstandingRegions.fetch_sub(1, std::memory_order_relaxed);
 		check(OldNumOutstandingRegions > 0);	
 		
-		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, (void*)Region->AlignedPtr));
-		int Res = munmap((void*)Region->AlignedPtr, Region->AlignedSize);
-		checkf(Res == 0, TEXT("Failed to unmap, error is %d, errno is %d [params: %x, %d]"), Res, errno, MappedPtr, GetFileSize());
+		if (!bKeepMap)
+		{
+			LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, (void*)Region->AlignedPtr));
+			int Res = munmap((void*)Region->AlignedPtr, Region->AlignedSize);
+			checkf(Res == 0, TEXT("Failed to unmap, error is %d, errno is %d [params: %x, %d]"), Res, errno, MappedPtr, GetFileSize());
+		}
 	}
 };
 
