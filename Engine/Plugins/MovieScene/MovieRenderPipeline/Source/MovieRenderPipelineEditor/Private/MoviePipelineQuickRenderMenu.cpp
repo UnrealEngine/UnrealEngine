@@ -7,8 +7,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "Graph/MovieGraphQuickRender.h"
-#include "Graph/MovieRenderGraphEditorSettings.h"
-#include "HAL/IConsoleManager.h"
+#include "Misc/MessageDialog.h"
 #include "MoviePipelineUtils.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "MovieRenderPipelineEditorModule.h"
@@ -104,9 +103,19 @@ void FMoviePipelineQuickRenderMenu::QuickRenderButtonPressed()
 	}
 	else
 	{
-		if (!UE::MovieRenderPipelineEditor::Private::PerformLocalRender())
+		// If there's an existing Movie Render Queue tab open, try to do a render with what's in the queue. Otherwise, just open the MRQ editor tab.
+		if (FGlobalTabmanager::Get()->FindExistingLiveTab(IMovieRenderPipelineEditorModule::MoviePipelineQueueTabName))
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Unable to start local render. Make sure an executor was specified in Project Settings, a job is present in the queue, and a render is not currently running."));
+			if (!UE::MovieRenderPipelineEditor::Private::PerformLocalRender())
+			{
+				FMessageDialog::Open(
+					EAppMsgType::Ok,
+					LOCTEXT("UnableToStartLocalRender", "Unable to start local render. Make sure a job is present in the queue, a render is not currently running, and an executor is specified in Project Settings."));
+			}
+		}
+		else
+		{
+			FGlobalTabmanager::Get()->TryInvokeTab(IMovieRenderPipelineEditorModule::MoviePipelineQueueTabName);
 		}
 	}
 }

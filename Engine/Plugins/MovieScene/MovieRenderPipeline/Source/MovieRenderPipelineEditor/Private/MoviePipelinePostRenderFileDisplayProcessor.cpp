@@ -546,7 +546,7 @@ void FMoviePipelinePostRenderFileDisplayProcessor::GetStartAndEndFrames(const FS
 
 	// If this is the first time this method is called, init the Start/End frame numbers with bogus numbers so the loop below knows to immediately
 	// initialize them with frame numbers found within the image paths.
-	if ((InOutFilesToOpen.StartFrame == 0) && (InOutFilesToOpen.EndFrame == 0))
+	if ((InOutFilesToOpen.StartFrame == TNumericLimits<int32>::Min()) && (InOutFilesToOpen.EndFrame == TNumericLimits<int32>::Min()))
 	{
 		InOutFilesToOpen.StartFrame = 100000;
 		InOutFilesToOpen.EndFrame = -100000;

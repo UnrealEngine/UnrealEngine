@@ -37,8 +37,8 @@ private:
 		FString StartFrameString;
 		FString EndFrameString;
 
-		int32 StartFrame = 0;
-		int32 EndFrame = 0;
+		int32 StartFrame = TNumericLimits<int32>::Min();
+		int32 EndFrame = TNumericLimits<int32>::Min();
 
 		FString HighestPriorityImageExtension;
 		FString HighestPriorityVideoExtension;

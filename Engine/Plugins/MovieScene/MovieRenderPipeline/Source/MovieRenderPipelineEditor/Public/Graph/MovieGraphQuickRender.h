@@ -76,7 +76,10 @@ private:
 	/** Gets the first world found of the specified type. */
 	static UWorld* GetWorldOfType(EWorldType::Type WorldType);
 
-	/** Gets the expected playback range of the sequence being rendered. Will vary depending on the frame range mode that Quick Render is currently in. */
+	/**
+	 * Gets the explicitly-set playback range of the level sequence being rendered (set either by a selection in Sequencer, or custom start/end
+	 * frames). If using the unaltered playback range of the level sequence, this will return an empty range.
+	 */
 	static TRange<FFrameNumber> GetPlaybackRange(const UMovieGraphQuickRenderSettings& InQuickRenderSettings);
 
 	/** Does any setup needed in the PIE world prior to the render starting. */

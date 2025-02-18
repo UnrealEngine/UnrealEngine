@@ -26,7 +26,10 @@ UMovieGraphQuickRenderSettings* UMovieGraphQuickRenderSettings::GetSavedQuickRen
 	{
 		QuickRenderSettings = Cast<UMovieGraphQuickRenderSettings>(FindObjectWithOuter(QuickRenderSettingsPackage, StaticClass()));
 	}
-	else
+
+	// The settings asset may not exist on disk yet, or (rarely) the settings object may be from a future version (eg, if the user went back to a
+	// previous build). Both of these situations require a new settings asset to be created.
+	if (!QuickRenderSettings)
 	{
 		UPackage* NewSettingsPackage = CreatePackage(*QuickRenderSettingsPackagePath);
 		QuickRenderSettings = NewObject<UMovieGraphQuickRenderSettings>(NewSettingsPackage);

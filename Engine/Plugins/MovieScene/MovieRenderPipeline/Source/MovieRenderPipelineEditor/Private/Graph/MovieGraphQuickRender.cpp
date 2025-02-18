@@ -229,8 +229,11 @@ void FMovieGraphQuickRender::ApplyQuickRenderUpdatesToDuplicateGraph(const UMovi
 		};
 
 		const TRange<FFrameNumber> PlaybackRange = GetPlaybackRange(InQuickRenderSettings);
-		SetStartFrame(PlaybackRange.GetLowerBoundValue().Value);
-		SetEndFrame(PlaybackRange.GetUpperBoundValue().Value);
+		if (!PlaybackRange.IsEmpty())
+		{
+			SetStartFrame(PlaybackRange.GetLowerBoundValue().Value);
+			SetEndFrame(PlaybackRange.GetUpperBoundValue().Value);
+		}
 	}
 
 	// Inject an Apply Viewport Look node if any viewport look flags were specified. Logic outside of Quick Render will for look this node in order to
@@ -616,11 +619,8 @@ UWorld* FMovieGraphQuickRender::GetWorldOfType(EWorldType::Type WorldType)
 
 TRange<FFrameNumber> FMovieGraphQuickRender::GetPlaybackRange(const UMovieGraphQuickRenderSettings& InQuickRenderSettings)
 {
-	const UMovieScene* MovieScene = RenderingLevelSequence->GetMovieScene();
-
-	const TRange<FFrameNumber> PlaybackRange = MovieScene->GetPlaybackRange();
-	FFrameNumber StartFrame = FFrameRate::TransformTime(PlaybackRange.GetLowerBoundValue(), MovieScene->GetTickResolution(), MovieScene->GetDisplayRate()).GetFrame();
-	FFrameNumber EndFrame = FFrameRate::TransformTime(PlaybackRange.GetUpperBoundValue(), MovieScene->GetTickResolution(), MovieScene->GetDisplayRate()).GetFrame();
+	FFrameNumber StartFrame;
+	FFrameNumber EndFrame;
 
 	if (InQuickRenderSettings.FrameRangeType == EMovieGraphQuickRenderFrameRangeType::SelectionRange)
 	{
@@ -641,6 +641,12 @@ TRange<FFrameNumber> FMovieGraphQuickRender::GetPlaybackRange(const UMovieGraphQ
 	{
 		StartFrame = FFrameNumber(InQuickRenderSettings.CustomStartFrame);
 		EndFrame = FFrameNumber(InQuickRenderSettings.CustomEndFrame);
+	}
+	else
+	{
+		// The frame range has not been overridden, so provide an empty range to indicate that the level sequence's normal
+		// playback range should be used.
+		return TRange<FFrameNumber>::Empty();
 	}
 
 	return TRange<FFrameNumber>::Inclusive(StartFrame, EndFrame);
