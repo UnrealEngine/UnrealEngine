@@ -362,7 +362,7 @@ protected:
 	 * @return The shader node that was created.
 	 */
 	UInterchangeFunctionCallShaderNode* CreateFunctionCallShaderNode(MaterialX::ElementPtr Element, const FString& NodeName, const FString& FunctionPath, const FString& OutputName = TEXT("out"));
-	UInterchangeFunctionCallShaderNode* CreateFunctionCallShaderNode(const FString& NodeName, uint8 EnumType, uint8 EnumValue, const FString& OutputName = TEXT("out"));
+	UInterchangeFunctionCallShaderNode* CreateFunctionCallShaderNode(MaterialX::ElementPtr Element, const FString& NodeName, uint8 EnumType, uint8 EnumValue, const FString& OutputName = TEXT("out"));
 
 	/**
 	 * Helper function to create an InterchangeTextureNode.
@@ -382,11 +382,29 @@ protected:
 		{
 			if(MaterialX::InputPtr InputFile = Node->getInput("file"); InputFile && (InputFile->hasValue() || InputFile->hasInterfaceName()))
 			{
-				FString Filepath{ InputFile->hasValue() ? InputFile->getValueString().c_str() : InputFile->getInterfaceInput()->getValueString().c_str()};
-				const FString FilePrefix = GetFilePrefix(InputFile);
-				Filepath = FPaths::Combine(FilePrefix, Filepath);
+				FString Filepath;
+				// a <geompropvalue> converted as an <image> as no filepath by default, since the texture will be created later, we just put a placeholder, in order for the factory to not complain
+				// the texture will be overridden later in the ExecutePostFactoryImport
+				const bool bGeomPropImage = Node->getTypedAttribute<bool>(MaterialX::Attributes::GeomPropImage);
+				if (bGeomPropImage)
+				{
+					Filepath = FPaths::Combine(FPaths::EnginePluginsDir(), TEXT("Interchange"), TEXT("Editor"), TEXT("Content"), TEXT("Resources"), TEXT("Interchange_PixelPowerOfTwo.png"));
+					Filepath = FPaths::ConvertRelativePathToFull(Filepath);
+				}
+				else
+				{
+					Filepath = InputFile->hasValue() ? InputFile->getValueString().c_str() : InputFile->getInterfaceInput()->getValueString().c_str();
+					const FString FilePrefix = GetFilePrefix(InputFile);
+					Filepath = FPaths::Combine(FilePrefix, Filepath);
+				}
+
 				const FString Filename = FPaths::GetCleanFilename(Filepath);
-				const FString TextureNodeUID = TEXT("\\Texture\\") + Filename;
+				FString TextureNodeUID = TEXT("\\Texture\\") + Filename;
+				// We need to duplicate the texture for a geomprop, at the end the texture will be the baking texture
+				if (bGeomPropImage)
+				{
+					TextureNodeUID += TEXT("_") + SurfaceMaterialName + Node->getName().c_str();
+				}
 
 				//Only add the TextureNode once
 				TextureNode = const_cast<UInterchangeTexture2DNode*>(Cast<UInterchangeTexture2DNode>(NodeContainer.GetNode(TextureNodeUID)));
@@ -394,6 +412,10 @@ protected:
 				{
 					TextureNode = NewObject<TextureTypeNode>(&NodeContainer);
 					TextureNode->InitializeNode(TextureNodeUID, Filename, EInterchangeNodeContainerType::TranslatedAsset);
+					if (bGeomPropImage)
+					{
+						TextureNode->SetDisplayLabel(Node->getName().c_str());
+					}
 					NodeContainer.AddNode(TextureNode);
 
 					if(FPaths::IsRelative(Filepath))

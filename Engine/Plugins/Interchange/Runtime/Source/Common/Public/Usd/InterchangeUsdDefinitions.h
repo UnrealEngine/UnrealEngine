@@ -35,6 +35,10 @@ namespace UE::Interchange::USD
 	namespace Primvar
 	{
 		const FString Number = TEXT("USD_PrimvarNumber");
-		const FString Name = TEXT("USD_PrimvarName"); // In case of "Number" primvars, the user should concatenate the Index to this attribute
+		// In case of "Number" primvars, the user should concatenate the Index to this attribute
+		const FString Name = TEXT("USD_PrimvarName");
+		const FString TangentSpace = TEXT("USD_PrimvarTangentSpace");
+		// Attribute that informs about the UID of a ShaderNode of type TextureSample
+		const FString ShaderNodeTextureSample = TEXT("USD_ShaderNodeTextureSample");
 	}
 }

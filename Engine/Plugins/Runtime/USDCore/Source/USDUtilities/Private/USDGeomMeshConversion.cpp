@@ -1151,6 +1151,16 @@ namespace UE::UsdGeomMeshConversion::Private
 		pxr::VtArray<float> DisplayOpacities;
 		TArray<pxr::VtArray<pxr::GfVec2f>> UVSets;
 
+		// Custom attributes, that may come from primvars (used essentially for baking textures in Interchange)
+		struct FCustomPrimvar
+		{
+			pxr::VtArray<pxr::GfVec4f> Data; // Let's put any primvar type in a vec4, we'll convert later in the MeshDescription
+			pxr::VtArray<int> Indices;
+			pxr::TfToken Interpolation;
+		};
+
+		TMap<FString, FCustomPrimvar> CustomPrimvars;
+
 		pxr::TfToken PointInterpolation;
 		pxr::TfToken NormalInterpolation;
 		pxr::TfToken VelocityInterpolation;
@@ -1265,6 +1275,86 @@ namespace UE::UsdGeomMeshConversion::Private
 				}
 
 				OutSkinWeightsAttribute.Set(InVertexIDMap[VertexIndex], BoneWeights);
+			}
+		}
+	}
+
+	void CollectPrimvarData(
+		const pxr::UsdPrim& Prim,
+		const UsdToUnreal::FUsdMeshConversionOptions& Options,
+		FUsdMeshData& InOutMeshData)
+	{
+		const pxr::TfToken DefaultInterpolation = pxr::UsdGeomTokens->varying;
+
+		pxr::UsdGeomPrimvarsAPI PrimvarAPI{ Prim };
+		std::vector<pxr::UsdGeomPrimvar> Primvars = PrimvarAPI.GetPrimvarsWithAuthoredValues();
+		for (const pxr::UsdGeomPrimvar& Primvar : Primvars)
+		{
+			std::string PrimvarName = Primvar.GetPrimvarName().GetString();
+			if (PrimvarName == "displayColor" || PrimvarName == "displayOpacity" || PrimvarName == "st")
+			{
+				continue;
+			}
+
+			std::string PrimvarType = Primvar.GetTypeName().GetAsToken().GetString();
+
+			FUsdMeshData::FCustomPrimvar CustomPrimvar;
+			auto CollectPrimvarData = [&PrimvarType, &Options, &CustomPrimvar]<class T>(const pxr::VtArray<T> &Primvar)
+			{
+				size_t SizePrimvar = Primvar.size();
+				CustomPrimvar.Data.reserve(Primvar.size());
+				for (const T& Value : Primvar)
+				{
+					if constexpr (std::is_arithmetic_v<std::remove_cvref_t<T>>)
+					{
+						CustomPrimvar.Data.emplace_back(Value);
+					}
+					else
+					{
+						pxr::GfVec4f Vec(1.f);
+						for (size_t IndexDimension = 0; IndexDimension < T::dimension; ++IndexDimension)
+						{
+							Vec.data()[IndexDimension] = Value[IndexDimension];
+						}
+						CustomPrimvar.Data.emplace_back(Vec);
+					}
+				}
+				return true;
+			};
+
+			bool bDataCollected = false;
+			if (pxr::VtArray<float> PrimvarFloat; PrimvarType == pxr::SdfValueTypeNames->FloatArray && Primvar.Get(&(PrimvarFloat), Options.TimeCode))
+			{
+				bDataCollected = CollectPrimvarData(PrimvarFloat);
+			}
+			else if (pxr::VtArray<int32> PrimvarInt; PrimvarType == pxr::SdfValueTypeNames->IntArray && Primvar.Get(&(PrimvarInt), Options.TimeCode))
+			{
+				bDataCollected = CollectPrimvarData(PrimvarInt);
+			}
+			else if (pxr::VtArray<bool> PrimvarBool; PrimvarType == pxr::SdfValueTypeNames->BoolArray && Primvar.Get(&(PrimvarBool), Options.TimeCode))
+			{
+				bDataCollected = CollectPrimvarData(PrimvarBool);
+			}
+			else if (pxr::VtArray<pxr::GfVec2f> PrimvarFloat2; PrimvarType == pxr::SdfValueTypeNames->Float2Array && Primvar.Get(&(PrimvarFloat2), Options.TimeCode))
+			{
+				bDataCollected = CollectPrimvarData(PrimvarFloat2);
+			}
+			else if (pxr::VtArray<pxr::GfVec3f> PrimvarFloat3; PrimvarType == pxr::SdfValueTypeNames->Float3Array && Primvar.Get(&(PrimvarFloat3), Options.TimeCode))
+			{
+				bDataCollected = CollectPrimvarData(PrimvarFloat3);
+			}
+			else if (pxr::VtArray<pxr::GfVec4f> PrimvarFloat4; PrimvarType == pxr::SdfValueTypeNames->Float4Array && Primvar.Get(&(PrimvarFloat4), Options.TimeCode))
+			{
+				CustomPrimvar.Data = MoveTemp(PrimvarFloat4);
+				bDataCollected = true;
+			}
+
+			// only add if we collected the data
+			if(bDataCollected)
+			{
+				CustomPrimvar.Interpolation = GetAttrInterpolation(Primvar, DefaultInterpolation);
+				Primvar.GetIndices(&CustomPrimvar.Indices, Options.TimeCode);
+				InOutMeshData.CustomPrimvars.FindOrAdd(PrimvarName.c_str(), MoveTemp(CustomPrimvar));
 			}
 		}
 	}
@@ -1392,6 +1482,11 @@ namespace UE::UsdGeomMeshConversion::Private
 			{
 				VelocitiesAttr.Get(&InOutMeshData.Velocities, Options.TimeCode);
 				InOutMeshData.VelocityInterpolation = GetAttrInterpolation(VelocitiesAttr, DefaultInterpolation);
+			}
+
+			// Custom primvars
+			{
+				CollectPrimvarData(Prim, Options, InOutMeshData);
 			}
 
 			// Collect the subdivision attributes only if we plan on subdividing
@@ -2383,6 +2478,29 @@ namespace UE::UsdGeomMeshConversion::Private
 			UVs = ComputeFlattened(UVs, UVIndices);
 			UVIndices = {};
 		}
+
+		for (TPair<FString, FUsdMeshData::FCustomPrimvar>& Pair : InOutMeshData.CustomPrimvars)
+		{
+			FUsdMeshData::FCustomPrimvar& Primvar = Pair.Value;
+			Primvar.Data = ComputeFlattened(Primvar.Data, Primvar.Indices);
+			Primvar.Indices = {};
+		}
+	}
+
+	void RegisterPrimvarAttributes(const TMap<FString, FUsdMeshData::FCustomPrimvar>& InCustomPrimvars, FMeshDescription& OutMeshDescription)
+	{
+		// Register Primvars attribute
+		for (const TPair<FString, FUsdMeshData::FCustomPrimvar>& Pair : InCustomPrimvars)
+		{
+			const FString& PrimvarName = Pair.Key;
+			const FUsdMeshData::FCustomPrimvar& CustomPrimvar = Pair.Value;
+
+			// Register the primvar if it doesn't exist
+			if (!OutMeshDescription.VertexInstanceAttributes().HasAttribute(*PrimvarName))
+			{
+				OutMeshDescription.VertexInstanceAttributes().RegisterAttribute<FVector4f>(*PrimvarName);
+			}
+		}
 	}
 
 	bool ConvertMeshData(
@@ -2405,6 +2523,10 @@ namespace UE::UsdGeomMeshConversion::Private
 		for (int32 UVSetIndex = 0; UVSetIndex < InMeshData.UVSets.Num(); ++UVSetIndex)
 		{
 			ensure(InMeshData.UVSetIndices[UVSetIndex].empty());
+		}
+		for (const TPair<FString, FUsdMeshData::FCustomPrimvar>& Pair : InMeshData.CustomPrimvars)
+		{
+			ensure(Pair.Value.Indices.empty());
 		}
 
 		// Material assignments
@@ -2572,6 +2694,9 @@ namespace UE::UsdGeomMeshConversion::Private
 				}
 			}
 
+			// Register Primvars attribute
+			RegisterPrimvarAttributes(InMeshData.CustomPrimvars, OutMeshDescription);
+
 			// UVs
 			TVertexInstanceAttributesRef<FVector2f> MeshDescriptionUVs = StaticMeshAttributes.GetVertexInstanceUVs();
 
@@ -2642,6 +2767,13 @@ namespace UE::UsdGeomMeshConversion::Private
 																					.GetAttributesRef<FVector3f>(
 																						MeshAttribute::VertexInstance::Velocity
 																					);
+
+			// We handle all the primvars as FVector4f, because during the baking phase we'll put them in the Color channel (see InterchangeGenericTexturePipeline::ExecutePostFactoryPipeline)
+			TMap<FString, TVertexInstanceAttributesRef<FVector4f>> MeshDescriptionPrimvar;
+			for (const TPair<FString, FUsdMeshData::FCustomPrimvar>& Pair : InMeshData.CustomPrimvars)
+			{
+				MeshDescriptionPrimvar.Add(Pair.Key, OutMeshDescription.VertexInstanceAttributes().GetAttributesRef<FVector4f>(*(Pair.Key)));
+			}
 
 			OutMeshDescription.ReserveNewVertexInstances(InMeshData.FaceVertexCounts.size() * 3);
 			OutMeshDescription.ReserveNewPolygons(InMeshData.FaceVertexCounts.size());
@@ -2806,6 +2938,40 @@ namespace UE::UsdGeomMeshConversion::Private
 									Warning,
 									TEXT("Trying to read displayOpacity at index %u from prim '%s' but the prim only has %u values! Using "
 										 "zeros instead."),
+									ValueIndex,
+									*InMeshData.SourcePrimPath,
+									InMeshData.DisplayColors.size()
+								);
+							}
+						}
+					}
+
+					//Primvars
+					for (const TPair<FString, FUsdMeshData::FCustomPrimvar>& Pair : InMeshData.CustomPrimvars)
+					{
+						const FString& PrimvarName = Pair.Key;
+						const FUsdMeshData::FCustomPrimvar& CustomPrimvar = Pair.Value;
+						const size_t ValueIndex = GetPrimValueIndex(CustomPrimvar.Interpolation,
+																	ControlPointIndex,
+																	CurrentVertexInstanceIndex,
+																	PolygonIndex);
+
+						if (!CustomPrimvar.Data.empty())
+						{
+							if (CustomPrimvar.Data.size() > ValueIndex)
+							{
+								const pxr::GfVec4f& VertexPrimvar = CustomPrimvar.Data[ValueIndex];
+								TVertexInstanceAttributesRef<FVector4f>& VertexInstanceAttributesPrimvar = *MeshDescriptionPrimvar.Find(PrimvarName);
+								VertexInstanceAttributesPrimvar[AddedVertexInstanceId] = FVector4f{ VertexPrimvar[0], VertexPrimvar[1], VertexPrimvar[2], VertexPrimvar[3] };
+							}
+							else
+							{
+								UE_LOG(
+									LogUsd,
+									Warning,
+									TEXT("Trying to read Primvar '%s' at index %u from prim '%s' but the prim only has %u values! Using "
+									"zeros instead."),
+									*PrimvarName,
 									ValueIndex,
 									*InMeshData.SourcePrimPath,
 									InMeshData.DisplayColors.size()

@@ -17,47 +17,10 @@ void FMaterialXBase::UpdateDocumentRecursively(MaterialX::GraphElementPtr Graph)
 {
 	AddTexCoordToTiledImageNodes(Graph);
 
-	static std::set<std::string> SkippedCategories{
-		mx::Category::ACEScgToLinRec709,
-		mx::Category::AdobeRgbToLinRec709,
-		mx::Category::ColorCorrect,
-		mx::Category::Contrast,
-		mx::Category::Distance,
-		mx::Category::Extract,
-		mx::Category::Fractal3D,
-		mx::Category::HsvAdjust,
-		mx::Category::LinAdobeRgbToLinRec709,
-		mx::Category::LinDisplayP3ToLinRec709,
-		mx::Category::Noise2D,
-		mx::Category::Noise3D,
-		mx::Category::OpenPBRSurface,
-		mx::Category::Overlay,
-		mx::Category::Place2D,
-		mx::Category::Ramp4,
-		mx::Category::RandomFloat,
-		mx::Category::RandomColor,
-		mx::Category::Range,
-		mx::Category::Refract,
-		mx::Category::Saturate,
-		mx::Category::Separate2,
-		mx::Category::Separate3,
-		mx::Category::Separate4,
-		mx::Category::SrgbDisplayP3ToLinRec709,
-		mx::Category::SrgbTextureToLinRec709,
-		mx::Category::StandardSurface,
-		mx::Category::UsdPreviewSurface
-	};
-
-	auto FilterNode = [](mx::NodePtr Node)
-	{
-		const std::string& Category = Node->getCategory();
-		return SkippedCategories.find(Category) == SkippedCategories.end();
-	};
-
 	//This function will replace all the nodes that are defined with a nodegraph with their equivalent node network
 	//This allows us to handle nodes defined with a nodegraph, with nodes that we already support while traversing the current node graph
 	//For example the node tiledimage is just a succession of the nodes image, multiply, add, etc.
-	Graph->flattenSubgraphs(mx::EMPTY_STRING, FilterNode);
+	Graph->flattenSubgraphs(mx::EMPTY_STRING, [](mx::NodePtr Node){return FMaterialXManager::GetInstance().FilterNodeGraph(Node);} );
 
 	ConvertNeutralNodesToDot(Graph);
 

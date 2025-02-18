@@ -850,6 +850,30 @@ namespace UE::InterchangeUsdTranslator::Private
 			);
 		}
 
+		// Let's iterate over the Shader Nodes, the TextureSample ones more specifically,
+		// to see if have to retrieve any attributes related to the conversion of geompropvalues
+		// we'll store the UID of the shader node in order to retrieve it during the baking phase (in the post factory import)
+		TArray<FString> ShaderNodesTextureSampleUIDs;
+		NodeContainer.IterateNodesOfType<UInterchangeShaderNode>(
+			[&ShaderNodesTextureSampleUIDs](const FString&, UInterchangeShaderNode* ShaderNode)
+			{
+				using namespace UE::Interchange::Materials::Standard::Nodes;
+				
+				constexpr const TCHAR* GeomPropHandledAttribute = TEXT("GeomPropHandled");
+				if (FString ShaderType; ShaderNode->GetCustomShaderType(ShaderType) && ShaderType == TextureSample::Name.ToString())
+				{
+					if (bool bIsGeomProp; ShaderNode->GetBooleanAttribute(::MaterialX::Attributes::GeomPropImage, bIsGeomProp) && bIsGeomProp)
+					{
+						// We only want the geomprops that were not already assigned to the mesh node
+						if(bool bGeomPropHandled; !ShaderNode->GetBooleanAttribute(GeomPropHandledAttribute, bGeomPropHandled) || !bGeomPropHandled)
+						{
+							ShaderNode->AddBooleanAttribute(GeomPropHandledAttribute, true);
+							ShaderNodesTextureSampleUIDs.Emplace(ShaderNode->GetUniqueID());
+						}
+					}
+				}
+			});
+
 		// Now we need to check if we have to set the slot of the mesh nodes here
 		if (TArray<FMaterialSlotMesh>* SlotMeshes = PrimPathToSlotMeshNodes.Find(MaterialUid))
 		{
@@ -864,6 +888,8 @@ namespace UE::InterchangeUsdTranslator::Private
 						for (int32 Index = 0; Index < GeomPropValues.Num(); ++Index)
 						{
 							MaterialSlotMesh.MeshNode->AddStringAttribute(USD::Primvar::Name + FString::FromInt(Index), GeomPropValues[Index].Name);
+							MaterialSlotMesh.MeshNode->AddBooleanAttribute(USD::Primvar::TangentSpace + FString::FromInt(Index), GeomPropValues[Index].bTangentSpace);
+							MaterialSlotMesh.MeshNode->AddStringAttribute(USD::Primvar::ShaderNodeTextureSample + FString::FromInt(Index), ShaderNodesTextureSampleUIDs[Index]);
 						}
 					}
 

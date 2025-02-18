@@ -9,6 +9,7 @@
 #include "MaterialXCore/Document.h"
 #include "Misc/TVariant.h"
 #include "MaterialX/InterchangeMaterialXDefinitions.h"
+#include <unordered_set>
 
 class FMaterialXBase;
 class UInterchangeBaseNodeContainer;
@@ -41,6 +42,18 @@ public:
 	
 	bool IsSubstrateEnabled() const;
 
+	/** Return true if the node category should be filtered out during the flattening of the subgraphs*/
+	bool FilterNodeGraph(MaterialX::NodePtr Node) const;
+
+	/** Remove the inputs of a node with no match in UE Material Expressions*/
+	void RemoveInputs(MaterialX::NodePtr Node) const;
+
+	/**
+	 * Add all the inputs from the nodedef in case the node doesn't have them all (we don't have a 1:1 match on the default values otherwise)
+	 * For exemple 'min' defaults to (0, 0) whereas UE to (0, 1)
+	 * We don't want to add every node, since we don't a have perfect match for each input
+	 */
+	void AddInputsFromNodeDef(MaterialX::NodePtr Node) const;
 
 	FMaterialXManager(const FMaterialXManager&) = delete;
 	FMaterialXManager& operator=(const FMaterialXManager&) = delete;
@@ -101,6 +114,15 @@ private:
 
 	/** Given a MaterialX node category, return the UE material function, used for BSDF nodes*/
 	TMap<FString, FMaterialXMaterialFunction> MatchingMaterialFunctions;
+
+	/** Categories of nodes to skip during the phase of flattening the subgraphs. Basically if a node has a nodegraph it will be processed as is instead of its nodegraph*/
+	std::unordered_set<std::string> CategoriesToSkip;
+
+	/** Categories of nodes to add the default inputs from the nodedefs if they are not present on the node */
+	std::unordered_set<std::string> NodeDefsCategories;
+
+	/** Inputs of the nodes category to remove because there's no equivalent in UE Material Expression, to avoid creating a floating Scalar/Vector parameter*/
+	std::unordered_map<std::string, std::vector<std::string>> NodeInputsToRemove;
 
 	bool bIsSubstrateEnabled;
 };

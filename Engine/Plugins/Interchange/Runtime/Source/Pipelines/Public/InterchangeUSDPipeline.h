@@ -2,11 +2,8 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-
 #include "InterchangePipelineBase.h"
 #include "InterchangeSourceData.h"
-#include "Nodes/InterchangeBaseNodeContainer.h"
 
 #include "InterchangeUSDPipeline.generated.h"
 
@@ -38,6 +35,10 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD")
 	bool bImportPseudoRoot;
+
+public:
+
+	virtual void ExecutePostFactoryPipeline(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& NodeKey, UObject* CreatedAsset, bool bIsAReimport) override;
 
 protected:
 	virtual void ExecutePipeline(

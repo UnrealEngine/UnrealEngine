@@ -247,6 +247,10 @@ namespace UE::Interchange::MaterialFactory::Internal
 				}
 			}
 
+			// We store the path of the Material Expression, in order for Pipelines to retrieve them later in the ExecutePostFactoryImport
+			using namespace UE::Interchange::Materials;
+			const_cast<UInterchangeMaterialExpressionFactoryNode*>(&ExpressionNode)->AddStringAttribute(Factory::Expression::Path.ToString(), MaterialExpression->GetPathName());
+
 			Expressions.Add(ExpressionNode.GetUniqueID()) = MaterialExpression;
 
 			TArray<FString> Inputs;

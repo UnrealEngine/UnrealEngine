@@ -27,8 +27,6 @@ namespace mx = MaterialX;
 //not a good solution to use semicolon because of drive disk on Windows
 const TCHAR FMaterialXManager::TexturePayloadSeparator = TEXT('{');
 
-#define MX_MATERIALFUNCTION(AssetName) TEXT("/InterchangeAssets/") + FString{bIsSubstrateEnabled ? TEXT("Substrate/") : TEXT("Functions/")} + TEXT(AssetName) TEXT(".") TEXT(AssetName)
-
 FMaterialXManager::FMaterialXManager()
 	: MatchingInputNames{
 	   {{TEXT(""),                            TEXT("amplitude")},   ExpressionInput(UE::Expressions::Inputs::Amplitude)},
@@ -223,25 +221,67 @@ FMaterialXManager::FMaterialXManager()
 		{mx::Category::AbsorptionVDF,			FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXVDF>{}, EInterchangeMaterialXVDF::Absorption}},
 		{mx::Category::AnisotropicVDF,			FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXVDF>{}, EInterchangeMaterialXVDF::Anisotropic}},
 		// Utility nodes
-		{mx::Category::ArtisticIOR,				FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_Artistic_IOR.MX_Artistic_IOR")}},
-		{mx::Category::RoughnessAnisotropy,		FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_Roughness_Anisotropy.MX_Roughness_Anisotropy")}},
-		{mx::Category::RoughnessDual,			FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_Roughness_Dual.MX_Roughness_Dual")}},
+		{mx::Category::ArtisticIOR,				FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxArtisticIOR}},
+		{mx::Category::RoughnessAnisotropy,		FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxRoughnesAnisotropy}},
+		{mx::Category::RoughnessDual,			FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxRoughnessDual}},
 		// Math
-		{mx::Category::Place2D,					FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_Place2D.MX_Place2D")}},
-		{mx::Category::Refract,					FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/Engine/Functions/Engine_MaterialFunctions01/Vectors/Refract.Refract")}},
+		{mx::Category::Place2D,					FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxPlace2D}},
+		{mx::Category::Refract,					FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::Refract}},
 		// ColorTransform
-		{mx::Category::ACEScgToLinRec709,		FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_ACEScgToRec709.MX_ACEScgToRec709")}},
-		{mx::Category::AdobeRgbToLinRec709,		FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_AdobeRGBToRec709.MX_AdobeRGBToRec709")}},
-		{mx::Category::LinAdobeRgbToLinRec709,	FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_LinearAdobeRGBToRec709.MX_LinearAdobeRGBToRec709")}},
-		{mx::Category::LinDisplayP3ToLinRec709,	FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_LinearDisplayP3ToRec709.MX_LinearDisplayP3ToRec709")}},
-		{mx::Category::SrgbDisplayP3ToLinRec709,FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_SrgbDisplayP3ToRec709.MX_SrgbDisplayP3ToRec709")}},
-		{mx::Category::SrgbTextureToLinRec709,	FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_SrgbToRec709.MX_SrgbToRec709")}},
+		{mx::Category::ACEScgToLinRec709,		FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxACEScgToRec709}},
+		{mx::Category::AdobeRgbToLinRec709,		FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxAdobeRGBToRec709}},
+		{mx::Category::LinAdobeRgbToLinRec709,	FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxLinearAdobeRGBToRec709}},
+		{mx::Category::LinDisplayP3ToLinRec709,	FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxLinearDisplayP3ToRec709}},
+		{mx::Category::SrgbDisplayP3ToLinRec709,FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxSrgbDisplayP3ToRec709}},
+		{mx::Category::SrgbTextureToLinRec709,	FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxSrgbToRec709}},
 		// Procedural
-		{mx::Category::RandomFloat,	            FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_RandomFloat.MX_RandomFloat")}},
-		{mx::Category::RandomColor,	            FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_RandomColor.MX_RandomColor")}},
+		{mx::Category::RandomFloat,	            FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxRandomFloat}},
+		{mx::Category::RandomColor,	            FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxRandomColor}},
 		// Adjustment
-		{mx::Category::ColorCorrect,	        FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_ColorCorrect.MX_ColorCorrect")}},
-		{mx::Category::HsvAdjust,	            FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_HSVAdjust.MX_HSVAdjust")}},
+		{mx::Category::ColorCorrect,	        FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxColorCorrect}},
+		{mx::Category::HsvAdjust,	            FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxHsvAdjust}},
+	}
+	, CategoriesToSkip {
+		mx::Category::ACEScgToLinRec709,
+		mx::Category::AdobeRgbToLinRec709,
+		mx::Category::ColorCorrect,
+		mx::Category::Contrast,
+		mx::Category::Distance,
+		mx::Category::Extract,
+		mx::Category::Fractal3D,
+		mx::Category::HsvAdjust,
+		mx::Category::LinAdobeRgbToLinRec709,
+		mx::Category::LinDisplayP3ToLinRec709,
+		mx::Category::Noise2D,
+		mx::Category::Noise3D,
+		mx::Category::OpenPBRSurface,
+		mx::Category::Overlay,
+		mx::Category::Place2D,
+		mx::Category::Ramp4,
+		mx::Category::RandomFloat,
+		mx::Category::RandomColor,
+		mx::Category::Range,
+		mx::Category::Refract,
+		mx::Category::Saturate,
+		mx::Category::Separate2,
+		mx::Category::Separate3,
+		mx::Category::Separate4,
+		mx::Category::SrgbDisplayP3ToLinRec709,
+		mx::Category::SrgbTextureToLinRec709,
+		mx::Category::StandardSurface,
+		mx::Category::UsdPreviewSurface
+	}
+	, NodeDefsCategories{
+		mx::Category::IfEqual,
+		mx::Category::IfGreater,
+		mx::Category::IfGreaterEq,
+		mx::Category::Max,
+		mx::Category::Min,
+		mx::Category::Modulo,
+	}
+	, NodeInputsToRemove{
+		{mx::Category::GeomColor, {"index"}},                          // There's only one set of VertexColor
+		{mx::Category::NormalMap, {"normal", "tangent", "bitangent"}}, // FlattenNormalMap Material Function doesn't have normal/tangent inputs, we just remove them to avoid unnecessary connections
 	}
 	, bIsSubstrateEnabled{ IInterchangeImportModule::IsAvailable() ? IInterchangeImportModule::Get().IsSubstrateEnabled() : false }
 {
@@ -345,6 +385,31 @@ bool FMaterialXManager::IsSubstrateEnabled() const
 	return bIsSubstrateEnabled;
 }
 
+bool FMaterialXManager::FilterNodeGraph(MaterialX::NodePtr Node) const
+{
+	// the test seems counterintuitive, but MaterialX check is "!filter" in the flattenSubgraphs functions
+	return CategoriesToSkip.find(Node->getCategory()) == CategoriesToSkip.cend();
+}
+
+void FMaterialXManager::RemoveInputs(MaterialX::NodePtr Node) const
+{
+	if (auto It = NodeInputsToRemove.find(Node->getCategory()); It != NodeInputsToRemove.cend())
+	{
+		for(const std::string& InputName: It->second)
+		{
+			Node->removeInput(InputName);
+		}
+	}
+}
+
+void FMaterialXManager::AddInputsFromNodeDef(MaterialX::NodePtr Node) const
+{
+	if (NodeDefsCategories.find(Node->getCategory()) != NodeDefsCategories.cend())
+	{
+		Node->addInputsFromNodeDef();
+	}
+}
+
 const TCHAR* FMaterialXManager::ExpressionInput(const TCHAR* Input)
 {
 	MaterialExpressionInputs.FindOrAdd(Input);
@@ -382,23 +447,23 @@ namespace UE::Interchange::MaterialX
 			return bAllLoaded;
 		};
 
-		static const bool bPackagesLoaded =	ArePackagesLoaded({ TEXT("MaterialFunction'/Engine/Functions/Engine_MaterialFunctions03/Procedurals/NormalFromHeightmap.NormalFromHeightmap'"),
-															    TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_Artistic_IOR.MX_Artistic_IOR'"),
-															    TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_Roughness_Anisotropy.MX_Roughness_Anisotropy'"), 
-															    TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_Roughness_Dual.MX_Roughness_Dual'"),
-																TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_Place2D.MX_Place2D'"),
-																TEXT("MaterialFunction'/Engine/Functions/Engine_MaterialFunctions01/Vectors/Refract.Refract'"),
-																TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_ACEScgToRec709.MX_ACEScgToRec709'"),
-																TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_AdobeRGBToRec709.MX_AdobeRGBToRec709'"),
-																TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_LinearDisplayP3ToRec709.MX_LinearDisplayP3ToRec709'"),
-																TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_LinearAdobeRGBToRec709.MX_LinearAdobeRGBToRec709'"),
-																TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_SrgbToRec709.MX_SrgbToRec709'"),
-																TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_SrgbDisplayP3ToRec709.MX_SrgbDisplayP3ToRec709'"),
-																TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_RandomFloat.MX_RandomFloat'"),
-																TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_RandomColor.MX_RandomColor'"),
-																TEXT("MaterialFunction'/Engine/Functions/Engine_MaterialFunctions03/Procedurals/HeightToNormalSmooth.HeightToNormalSmooth'"),
-																TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_ColorCorrect.MX_ColorCorrect'"),
-																TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_HSVAdjust.MX_HSVAdjust'"),
+		static const bool bPackagesLoaded =	ArePackagesLoaded({ UE::MaterialFunctions::Path::NormalFromHeightMap,
+															    UE::MaterialFunctions::Path::MxArtisticIOR,
+															    UE::MaterialFunctions::Path::MxRoughnesAnisotropy,
+															    UE::MaterialFunctions::Path::MxRoughnessDual,
+																UE::MaterialFunctions::Path::MxPlace2D,
+																UE::MaterialFunctions::Path::Refract,
+																UE::MaterialFunctions::Path::MxACEScgToRec709,
+																UE::MaterialFunctions::Path::MxAdobeRGBToRec709,
+																UE::MaterialFunctions::Path::MxLinearDisplayP3ToRec709,
+																UE::MaterialFunctions::Path::MxLinearAdobeRGBToRec709,
+																UE::MaterialFunctions::Path::MxSrgbToRec709,
+																UE::MaterialFunctions::Path::MxSrgbDisplayP3ToRec709,
+																UE::MaterialFunctions::Path::MxRandomFloat,
+																UE::MaterialFunctions::Path::MxRandomColor,
+																UE::MaterialFunctions::Path::HeightToNormalSmooth,
+																UE::MaterialFunctions::Path::MxColorCorrect,
+																UE::MaterialFunctions::Path::MxHsvAdjust,
 															  });
 
 		return bPackagesLoaded;
@@ -407,5 +472,3 @@ namespace UE::Interchange::MaterialX
 #endif
 	}
 }
-
-#undef MX_MATERIALFUNCTION

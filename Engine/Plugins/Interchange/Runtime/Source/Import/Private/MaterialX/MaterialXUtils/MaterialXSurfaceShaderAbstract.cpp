@@ -259,17 +259,17 @@ bool FMaterialXSurfaceShaderAbstract::ConnectMatchingNodeOutputToInput(const FCo
 
 	bool bIsConnected = false;
 
-	auto ConnectOutputToInputInternal = [&](UInterchangeShaderNode* OperatorNode, bool bFindMatchingInput = true)
+	auto ConnectOutputToInputInternal = [&](UInterchangeShaderNode* OperatorNode)
 	{
 		for(mx::InputPtr Input : Connect.UpstreamNode->getInputs())
 		{
-			if(!bFindMatchingInput)
-			{
-				AddAttributeFromValueOrInterface(Input, Input->getName().c_str(), OperatorNode);
-			}
-			else if(const FString* InputNameFound = Manager.FindMaterialExpressionInput(GetInputName(Input)))
+			if (const FString* InputNameFound = Manager.FindMaterialExpressionInput(GetInputName(Input)))
 			{
 				AddAttributeFromValueOrInterface(Input, *InputNameFound, OperatorNode);
+			}
+			else 
+			{
+				AddAttributeFromValueOrInterface(Input, Input->getName().c_str(), OperatorNode);
 			}
 		}
 
@@ -280,24 +280,24 @@ bool FMaterialXSurfaceShaderAbstract::ConnectMatchingNodeOutputToInput(const FCo
 			UInterchangeShaderPortsAPI::ConnectOuputToInputByIndex(Connect.ParentShaderNode, Connect.InputChannelName, OperatorNode->GetUniqueID(), IndexOutput);
 	};
 
-	auto ConnectOutputToInput = [&](const FString* ShaderType, auto* (FMaterialXSurfaceShaderAbstract::* CreateFunctionCallOrShaderNode)(mx::ElementPtr, const FString&, const FString&, const FString&), bool bFindMatchingInput = true)
+	auto ConnectOutputToInput = [&](const FString* ShaderType, auto* (FMaterialXSurfaceShaderAbstract::* CreateFunctionCallOrShaderNode)(mx::ElementPtr, const FString&, const FString&, const FString&))
 	{
 		UInterchangeShaderNode* OperatorNode = nullptr;
 
 		//We don't take the node output here because it would cause the creation of a new node (output is meaningful with ComponentMaskNode/separate where we have to create a new expression
 		OperatorNode = (this->*CreateFunctionCallOrShaderNode)(Connect.UpstreamNode, Connect.UpstreamNode->getName().c_str(), *ShaderType, DefaultOutput);
 
-		ConnectOutputToInputInternal(OperatorNode, bFindMatchingInput);
+		ConnectOutputToInputInternal(OperatorNode);
 	};
 
-	auto ConnectFunctionShaderNodeOutputToInput = [&](uint8 EnumType, uint8 EnumValue, auto* (FMaterialXSurfaceShaderAbstract::* CreateFunctionCallOrShaderNode)(const FString&, uint8, uint8, const FString&), bool bFindMatchingInput = true)
+	auto ConnectFunctionShaderNodeOutputToInput = [&](uint8 EnumType, uint8 EnumValue, auto* (FMaterialXSurfaceShaderAbstract::* CreateFunctionCallOrShaderNode)(mx::ElementPtr, const FString&, uint8, uint8, const FString&))
 	{
 		UInterchangeShaderNode* OperatorNode = nullptr;
 
 		//We don't take the node output here because it would cause the creation of a new node (output is meaningful with ComponentMaskNode/separate where we have to create a new expression
-		OperatorNode = (this->*CreateFunctionCallOrShaderNode)(Connect.UpstreamNode->getName().c_str(), EnumType, EnumValue, DefaultOutput);
+		OperatorNode = (this->*CreateFunctionCallOrShaderNode)(Connect.UpstreamNode, Connect.UpstreamNode->getName().c_str(), EnumType, EnumValue, DefaultOutput);
 
-		ConnectOutputToInputInternal(OperatorNode, bFindMatchingInput);
+		ConnectOutputToInputInternal(OperatorNode);
 	};
 
 	const FString* MaterialFunctionPath = nullptr;
@@ -319,8 +319,8 @@ bool FMaterialXSurfaceShaderAbstract::ConnectMatchingNodeOutputToInput(const FCo
 	else if(uint8 EnumType, EnumValue; Manager.FindMatchingMaterialFunction(Connect.UpstreamNode->getCategory().c_str(), MaterialFunctionPath, EnumType, EnumValue))
 	{
 		MaterialFunctionPath ?
-			ConnectOutputToInput(MaterialFunctionPath, &FMaterialXSurfaceShaderAbstract::CreateFunctionCallShaderNode, false) :
-			ConnectFunctionShaderNodeOutputToInput(EnumType, EnumValue, &FMaterialXSurfaceShaderAbstract::CreateFunctionCallShaderNode, false);
+			ConnectOutputToInput(MaterialFunctionPath, &FMaterialXSurfaceShaderAbstract::CreateFunctionCallShaderNode) :
+			ConnectFunctionShaderNodeOutputToInput(EnumType, EnumValue, &FMaterialXSurfaceShaderAbstract::CreateFunctionCallShaderNode);
 	}
 
 	return bIsConnected;
@@ -328,21 +328,16 @@ bool FMaterialXSurfaceShaderAbstract::ConnectMatchingNodeOutputToInput(const FCo
 
 void FMaterialXSurfaceShaderAbstract::ConnectNodeCategoryOutputToInput(const MaterialX::Edge& Edge, UInterchangeShaderNode* ShaderNode, const FString& ParentInputName, const FString& OutputName)
 {
+	FMaterialXManager& Manager = FMaterialXManager::GetInstance();
 	if(mx::NodePtr UpstreamNode = Edge.getUpstreamElement()->asA<mx::Node>())
 	{
 		// We need to connect the different descending nodes to all the outputs of a node
 		// At least one output connected to the root shader node
 		TArray<UInterchangeShaderNode*> ParentShaderNodeOutputs{ShaderNode};
 		FString InputChannelName = ParentInputName;
-
-		// Add all the inputs from the nodedef in case the node doesn't have them all (we don't have a 1:1 match on the default values otherwise)
-		// For exemple min defaults to (0,0) whereas UE to (0, 1)
-		// We don't want to add every node, since we don't a have perfect match for each input
-		static const std::set<std::string> NodeDefsCategories{"ifgreater", "ifgreatereq", "ifequal", "min", "max", "modulo"};
-		if(NodeDefsCategories.find(UpstreamNode->getCategory()) != NodeDefsCategories.cend())
-		{
-			UpstreamNode->addInputsFromNodeDef();
-		}
+				
+		Manager.AddInputsFromNodeDef(UpstreamNode);
+		Manager.RemoveInputs(UpstreamNode);
 
 		// Replace the input's name by the one used in UE
 		SetMatchingInputsNames(UpstreamNode);
@@ -1426,10 +1421,6 @@ void FMaterialXSurfaceShaderAbstract::ConnectNormalMapInputToOutput(const FConne
 {
 	using namespace UE::Interchange::Materials::Standard::Nodes;
 
-	// FlattenNormalMap Material Function doesn't have normal/tangent inputs, we just remove them to avoid unnecessary connections
-	Connect.UpstreamNode->removeInput("normal");
-	Connect.UpstreamNode->removeInput("tangent");
-
 	// Only create a FunctionCall if there's a scale and the value is not 1, otherwise just like dot
 	mx::InputPtr Input = Connect.UpstreamNode->getInput("scale");
 	bool bIsNotEqualOne = true;
@@ -1526,7 +1517,7 @@ UInterchangeFunctionCallShaderNode* FMaterialXSurfaceShaderAbstract::CreateFunct
 {
 	UInterchangeFunctionCallShaderNode* Node;
 
-	const FString NodeUID = UInterchangeShaderNode::MakeNodeUid(NodeName  + TEXT('_') + OutputName, FStringView{});
+	const FString NodeUID = UInterchangeShaderNode::MakeNodeUid(GetUniqueName(Element) + TEXT("_") + NodeName  + TEXT('_') + OutputName, FStringView{});
 
 	if(Node = const_cast<UInterchangeFunctionCallShaderNode*>(Cast<UInterchangeFunctionCallShaderNode>(NodeContainer.GetNode(NodeUID))); !Node)
 	{
@@ -1541,11 +1532,11 @@ UInterchangeFunctionCallShaderNode* FMaterialXSurfaceShaderAbstract::CreateFunct
 	return Node;
 }
 
-UInterchangeFunctionCallShaderNode* FMaterialXSurfaceShaderAbstract::CreateFunctionCallShaderNode(const FString& NodeName, uint8 EnumType, uint8 EnumValue, const FString& OutputName)
+UInterchangeFunctionCallShaderNode* FMaterialXSurfaceShaderAbstract::CreateFunctionCallShaderNode(MaterialX::ElementPtr Element, const FString& NodeName, uint8 EnumType, uint8 EnumValue, const FString& OutputName)
 {
 	UInterchangeFunctionCallShaderNode* Node;
 
-	const FString NodeUID = UInterchangeShaderNode::MakeNodeUid(NodeName + TEXT('_') + OutputName, FStringView{});
+	const FString NodeUID = UInterchangeShaderNode::MakeNodeUid(GetUniqueName(Element) + TEXT("_") + NodeName + TEXT('_') + OutputName, FStringView{});
 
 	if(Node = const_cast<UInterchangeFunctionCallShaderNode*>(Cast<UInterchangeFunctionCallShaderNode>(NodeContainer.GetNode(NodeUID))); !Node)
 	{
@@ -1659,14 +1650,18 @@ FString FMaterialXSurfaceShaderAbstract::GetAttributeParentName(MaterialX::NodeP
 
 namespace
 {
-	void GetUniqueName(mx::ElementPtr Element, TStringBuilder<256>& Buffer)
+	void GetUniqueName(mx::ElementPtr Element, TStringBuilder<256>& Buffer, const FString& SurfaceMaterialName)
 	{
 		//Write the hierarchy name as A_B_C
 		if (Element)
 		{
 			if (mx::ElementPtr Parent = Element->getParent())
 			{
-				GetUniqueName(Parent, Buffer);
+				GetUniqueName(Parent, Buffer, SurfaceMaterialName);
+			}
+			else
+			{
+				Buffer += SurfaceMaterialName + TEXT("_");
 			}
 
 			Buffer += Element->getName().c_str();
@@ -1685,7 +1680,7 @@ FString FMaterialXSurfaceShaderAbstract::GetUniqueName(MaterialX::ElementPtr Ele
 	else
 	{
 		TStringBuilder<256> Buffer;
-		::GetUniqueName(Element, Buffer);
+		::GetUniqueName(Element, Buffer, SurfaceMaterialName);
 		return FString{ Buffer.ToString() }.TrimChar(TEXT('_')); // remove any trailing '_'
 	}
 }
@@ -1792,7 +1787,7 @@ UInterchangeShaderNode* FMaterialXSurfaceShaderAbstract::Translate(EInterchangeM
 {
 	constexpr bool bInputInTangentSpace = true;
 
-	UInterchangeFunctionCallShaderNode* FunctionCallShaderNode = CreateFunctionCallShaderNode(SurfaceMaterialName + TEXT("_") + SurfaceShaderNode->getName().c_str(), UE::Interchange::MaterialX::IndexSurfaceShaders, uint8(ShaderType));
+	UInterchangeFunctionCallShaderNode* FunctionCallShaderNode = CreateFunctionCallShaderNode(SurfaceShaderNode, SurfaceMaterialName + TEXT("_") + SurfaceShaderNode->getName().c_str(), UE::Interchange::MaterialX::IndexSurfaceShaders, uint8(ShaderType));
 
 	for(mx::InputPtr Input : SurfaceShaderNode->getInputs())
 	{

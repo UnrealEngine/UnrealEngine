@@ -3,6 +3,7 @@
 #include "InterchangeUSDPipeline.h"
 
 #include "InterchangeManager.h"
+#include "InterchangeMaterialDefinitions.h"
 #include "InterchangeMaterialFactoryNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeMeshFactoryNode.h"
@@ -10,14 +11,29 @@
 #include "InterchangeShaderGraphNode.h"
 #include "InterchangeSkeletalMeshLodDataNode.h"
 #include "InterchangeStaticMeshLodDataNode.h"
+#include "InterchangePipelineLog.h"
+#include "Nodes/InterchangeBaseNodeContainer.h"
 
-#include "UnrealUSDWrapper.h"
-#include "Usd/InterchangeUsdDefinitions.h"
-#include "USDMaterialUtils.h"
-#include "UsdWrappers/SdfPath.h"
-
+#include "AssetUtils/Texture2DBuilder.h"
+#include "DynamicMesh/DynamicMesh3.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialExpressionTextureBase.h"
+#include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "MeshDescriptionToDynamicMesh.h"
+#include "Sampling/MeshMapBaker.h"
+#include "Sampling/MeshPropertyMapEvaluator.h"
+#include "StaticMeshAttributes.h"
+#include "StaticMeshOperations.h"
+
+#include "UnrealUSDWrapper.h"
+#include "USDMaterialUtils.h"
+#include "Usd/InterchangeUsdDefinitions.h"
+#include "UsdWrappers/SdfPath.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeUSDPipeline)
 
 namespace UE::InterchangeUsdPipeline::Private
 {
@@ -429,6 +445,7 @@ namespace UE::InterchangeUsdPipeline::Private
 		}
 	}
 
+#if WITH_EDITORONLY_DATA
 	/**
 	 * Add the primvar attributes from the mesh nodes to factory nodes
 	 */
@@ -457,17 +474,288 @@ namespace UE::InterchangeUsdPipeline::Private
 							{
 								MeshFactoryNode->AddBooleanAttribute(PrimvarAttribute, bTangentSpace);
 							}
+
+							FString ShaderNodeTextureSampleAttribute = USD::Primvar::ShaderNodeTextureSample + FString::FromInt(Index);
+							if (FString ShaderNodeTextureSampleUID;  MeshNode->GetStringAttribute(ShaderNodeTextureSampleAttribute, ShaderNodeTextureSampleUID))
+							{
+								// At this stage the USD pipeline should be the latest one in the stack, we should retrieve the MaterialExpression Factory Node associated to this ShaderNode
+								FString TextureSampleFactoryNodeUID = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(ShaderNodeTextureSampleUID);
+								
+								if (Cast<UInterchangeMaterialExpressionFactoryNode>(NodeContainer->GetFactoryNode(TextureSampleFactoryNodeUID)))
+								{
+									MeshFactoryNode->AddStringAttribute(ShaderNodeTextureSampleAttribute, TextureSampleFactoryNodeUID);
+								}
+							}
 						}
 					}
 				}
 			});
 	}
+
+	class FUsdPrimvarBaker
+	{
+	public:
+
+		FUsdPrimvarBaker(UStaticMesh* StaticMeshAsset, const UInterchangeBaseNodeContainer* NodeContainer, const UInterchangeFactoryBaseNode* FactoryNode)
+			: NodeContainer{ NodeContainer }
+			, FactoryNode{ FactoryNode }
+			, StaticMeshAsset{ StaticMeshAsset }
+		{}
+
+		void Bake()
+		{
+			using namespace UE::Interchange;
+			using namespace UE::Interchange::Materials;
+			using namespace UE::Geometry;
+
+			if (int32 NumberOfPrimvar; FactoryNode->GetInt32Attribute(USD::Primvar::Number, NumberOfPrimvar) && NumberOfPrimvar)
+			{
+				FMeshDescription MeshDescriptionPrimvar = CreateMeshDescription();
+
+				FStaticMeshAttributes MeshAttributes(MeshDescriptionPrimvar);
+				TVertexInstanceAttributesRef<FVector4f> VertexColors = MeshAttributes.GetVertexInstanceColors();
+				TVertexInstanceAttributesRef<FVector3f> Normals = MeshAttributes.GetVertexInstanceNormals();
+
+				for (int32 Index = 0; Index < NumberOfPrimvar; ++Index)
+				{
+					UMaterialExpressionTextureSample* TextureSampleExpression = GetMaterialExpressionTextureSample(Index);
+
+					if (!TextureSampleExpression)
+					{
+						continue;
+					}
+
+					FString PrimvarName;
+					bool bTangentSpace = false;
+					FactoryNode->GetStringAttribute(USD::Primvar::Name + FString::FromInt(Index), PrimvarName);
+					FactoryNode->GetBooleanAttribute(USD::Primvar::TangentSpace + FString::FromInt(Index), bTangentSpace);
+
+					TVertexInstanceAttributesRef<FVector4f> Primvar = MeshDescriptionPrimvar.VertexInstanceAttributes().GetAttributesRef<FVector4f>(*PrimvarName);
+					
+					if (!(Primvar.IsValid()
+						&& Primvar.GetNumElements() == VertexColors.GetNumElements()
+						&& Primvar.GetNumElements() == Normals.GetNumElements()))
+					{
+						continue;
+					}
+
+					// We put the primvar in the Color/Normal channel, that way during the conversion to a DynamicMesh it will also handle the non-manifold case
+					for (const int32 VertexInstanceID : MeshDescriptionPrimvar.VertexInstances().GetElementIDs())
+					{
+						bTangentSpace
+							? Normals.Set(VertexInstanceID, Primvar.Get(VertexInstanceID))
+							: VertexColors.Set(VertexInstanceID, Primvar.Get(VertexInstanceID));
+					}
+
+					FDynamicMesh3 DynamicMesh;
+					FMeshDescriptionToDynamicMesh Convert;
+					Convert.Convert(&MeshDescriptionPrimvar, DynamicMesh);
+
+					const FDynamicMeshAABBTree3 DetailSpatial(&DynamicMesh);
+					FMeshBakerDynamicMeshSampler DetailSampler(&DynamicMesh, &DetailSpatial);
+					TSharedPtr<FMeshPropertyMapEvaluator> PropertyEval = MakeShared<FMeshPropertyMapEvaluator>();
+					PropertyEval->Property =
+						bTangentSpace
+						? EMeshPropertyMapType::Normal
+						: EMeshPropertyMapType::VertexColor;
+
+					constexpr int32 TextureSize = 1024;
+					const FImageDimensions ImageDimensions(TextureSize, TextureSize);
+					FMeshMapBaker Baker;
+					Baker.SetCorrespondenceStrategy(FMeshBaseBaker::ECorrespondenceStrategy::Identity);
+					Baker.SetTargetMesh(&DynamicMesh);
+					Baker.SetDetailSampler(&DetailSampler);
+					Baker.AddEvaluator(PropertyEval);
+					Baker.SetTargetMeshUVLayer(UVChannel);
+					Baker.SetDimensions(ImageDimensions);
+					Baker.SetProjectionDistance(3.0f);
+					Baker.SetSamplesPerPixel(1);
+					Baker.SetFilter(FMeshMapBaker::EBakeFilterType::BSpline);
+					Baker.SetGutterEnabled(true);
+					Baker.SetGutterSize(4);
+					Baker.SetTileSize(TextureSize);
+					Baker.Bake();
+										
+					FTexture2DBuilder TextureBuilder;
+					const FTexture2DBuilder::ETextureType TextureType = GetTextureType(TextureSampleExpression);
+
+					TextureBuilder.InitializeAndReplaceExistingTexture(Cast<UTexture2D>(TextureSampleExpression->Texture.Get()), TextureType, ImageDimensions);
+					TextureBuilder.Copy(*Baker.GetBakeResults(0)[0]);
+					TextureBuilder.Commit();
+
+					TextureSampleExpression->ConstCoordinate = UVChannel;
+
+					MaterialExpressionTextureSamples.Add(TextureSampleExpression);
+				}
+
+				UpdateMaterials();
+			}
+		}
+
+	private:
+
+		UMaterialExpressionTextureSample* GetMaterialExpressionTextureSample(int32 IndexPrimvar) const
+		{
+			using namespace UE::Interchange;
+			using namespace UE::Interchange::Materials;
+
+			UMaterialExpressionTextureSample* MaterialExpressionTextureSample = nullptr;
+
+			FString ShaderNodeTextureSampleUID;
+			FactoryNode->GetStringAttribute(USD::Primvar::ShaderNodeTextureSample + FString::FromInt(IndexPrimvar), ShaderNodeTextureSampleUID);
+			if (UInterchangeMaterialExpressionFactoryNode* TextureSampleExpressionFactoryNode = Cast<UInterchangeMaterialExpressionFactoryNode>(NodeContainer->GetFactoryNode(ShaderNodeTextureSampleUID)))
+			{
+				if (FString ExpressionPath; TextureSampleExpressionFactoryNode->GetStringAttribute(Factory::Expression::Path.ToString(), ExpressionPath))
+				{
+					MaterialExpressionTextureSample = Cast<UMaterialExpressionTextureSample>(FSoftObjectPath{ ExpressionPath }.TryLoad());
+				}
+			}
+
+			return MaterialExpressionTextureSample;
+		}
+
+		/** Create a mesh description based on the one from the StaticMesh, the StaticMesh will now hold a new UV set */
+		FMeshDescription CreateMeshDescription()
+		{
+			FMeshDescription* MeshDescription = StaticMeshAsset->GetMeshDescription(0);
+			FStaticMeshAttributes StaticMeshAttributes(*MeshDescription);
+			TVertexInstanceAttributesRef<FVector2f> VertexInstanceUVs = StaticMeshAttributes.GetVertexInstanceUVs();
+
+			if (AreUVsOverlapping(VertexInstanceUVs))
+			{
+				FStaticMeshOperations::FGenerateUVOptions Options;
+				Options.UVMethod = FStaticMeshOperations::EGenerateUVMethod::Default;
+				TArray<FVector2D> UVs;
+				FStaticMeshOperations::GenerateUV(*MeshDescription, Options, UVs);
+				FStaticMeshOperations::AddUVChannel(*MeshDescription);
+				UVChannel = VertexInstanceUVs.GetNumChannels() - 1;
+
+				for (const int32 VertexInstanceID : MeshDescription->VertexInstances().GetElementIDs())
+				{
+					VertexInstanceUVs.Set(VertexInstanceID, UVChannel, FVector2f{ UVs[VertexInstanceID] });
+				}
+			}
+
+			FMeshDescription MeshDescriptionPrimvar(*MeshDescription);
+			return MeshDescriptionPrimvar;
+		}
+
+		void UpdateMaterials() const
+		{
+			TSet<UMaterial*> Materials;
+			for (UMaterialExpressionTextureSample* TextureSampleExpression : MaterialExpressionTextureSamples)
+			{
+				Materials.FindOrAdd(TextureSampleExpression->Material);
+				TextureSampleExpression->PostEditChange();
+				TextureSampleExpression->Modify();
+			}
+
+			for (UMaterial* Material : Materials)
+			{
+				Material->PostEditChange();
+				Material->ForceRecompileForRendering();
+				Material->MarkPackageDirty();
+			}
+		}
+
+		UE::Geometry::FTexture2DBuilder::ETextureType GetTextureType(UMaterialExpressionTextureSample* TextureSampleExpression)
+		{
+			using namespace UE::Geometry;			
+			switch (TextureSampleExpression->SamplerType)
+			{
+			case EMaterialSamplerType::SAMPLERTYPE_Color:
+				return FTexture2DBuilder::ETextureType::Color;
+
+			case EMaterialSamplerType::SAMPLERTYPE_Normal:
+				return FTexture2DBuilder::ETextureType::NormalMap;
+
+			default:
+				return FTexture2DBuilder::ETextureType::ColorLinear;
+			}
+		}
+
+		struct FUVKeyFunc : public BaseKeyFuncs<FVector2f, FVector2f>
+		{
+			static constexpr float Threshold = 0.00001;
+
+			static FORCEINLINE KeyInitType GetSetKey(ElementInitType Element)
+			{
+				return Element;
+			}
+
+			static FORCEINLINE uint32 GetKeyHash(ElementInitType& Key)
+			{
+				int32 RoundedU = FMath::RoundToInt(Key.X / Threshold);
+				int32 RoundedV = FMath::RoundToInt(Key.Y / Threshold);
+				return HashCombine(GetTypeHash(RoundedU), GetTypeHash(RoundedV));
+			}
+
+			static FORCEINLINE bool Matches(ElementInitType A, ElementInitType B)
+			{
+				return FMath::IsNearlyEqual(A.X, B.X, Threshold) &&
+					   FMath::IsNearlyEqual(A.Y, B.Y, Threshold);
+			}
+		};
+
+		bool AreUVsOverlapping(const TVertexInstanceAttributesRef<FVector2f>& UVs)
+		{
+			FMeshDescription* MeshDecription = StaticMeshAsset->GetMeshDescription(0);
+			TSet<FVector2f, FUVKeyFunc> UVSet;
+
+			for (const FVertexInstanceID VertexInstanceID : MeshDecription->VertexInstances().GetElementIDs())
+			{
+				FVector2f UV = UVs.Get(VertexInstanceID);
+
+				if (UVSet.Contains(UV))
+				{
+					UE_LOG(LogInterchangePipeline, Warning, TEXT("UVs are Overlapping"));
+					return true;
+				}
+
+				UVSet.Add(UV);
+			}
+
+			return false;
+		}
+
+	private:
+
+		const UInterchangeBaseNodeContainer* NodeContainer;
+		const UInterchangeFactoryBaseNode* FactoryNode;
+		UStaticMesh* StaticMeshAsset;
+		TArray<UMaterialExpressionTextureSample*> MaterialExpressionTextureSamples;
+		int32 UVChannel = 0;
+	};
+#endif // WITH_EDITORONLY_DATA
 }	 // namespace UE::InterchangeUsdPipeline::Private
 
 UInterchangeUsdPipeline::UInterchangeUsdPipeline()
 	: GeometryPurpose((int32)(EUsdPurpose::Default | EUsdPurpose::Proxy | EUsdPurpose::Render | EUsdPurpose::Guide))
 	, bImportPseudoRoot(true)
 {
+}
+
+void UInterchangeUsdPipeline::ExecutePostFactoryPipeline(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& NodeKey, UObject* CreatedAsset, bool bIsAReimport)
+{
+	if (!BaseNodeContainer || !CreatedAsset)
+	{
+		return;
+	}
+
+	const UInterchangeFactoryBaseNode* FactoryNode = BaseNodeContainer->GetFactoryNode(NodeKey);
+	if (!FactoryNode)
+	{
+		return;
+	}
+
+#if WITH_EDITORONLY_DATA
+	if (UStaticMesh* StaticMeshAsset = Cast<UStaticMesh>(CreatedAsset))
+	{
+		using namespace UE::InterchangeUsdPipeline::Private;		
+		FUsdPrimvarBaker Baker(StaticMeshAsset, BaseNodeContainer, FactoryNode);
+		Baker.Bake();
+	}
+#endif // WITH_EDITORONLY_DATA
 }
 
 void UInterchangeUsdPipeline::ExecutePipeline(
@@ -494,7 +782,9 @@ void UInterchangeUsdPipeline::ExecutePipeline(
 		RemovePseudoRootFactoryNode(*NodeContainer);
 	}
 
+#if WITH_EDITORONLY_DATA
 	AddPrimvarAttributesToFactoryNodes(NodeContainer);
+#endif // WITH_EDITORONLY_DATA
 }
 
 bool UInterchangeUsdPipeline::CanExecuteOnAnyThread(EInterchangePipelineTask PipelineTask)

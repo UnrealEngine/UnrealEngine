@@ -757,6 +757,14 @@ namespace Interchange
 				const FName Occlusion = TEXT("Occlusion");
 			}			
 		}
+
+		namespace Factory
+		{
+			namespace Expression
+			{
+				const FName Path = TEXT("MaterialExpressionPath"); // Attribute used by the factory to store the path of a UMaterialExpression
+			}
+		}
 	}
 }
 }
