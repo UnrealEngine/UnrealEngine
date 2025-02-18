@@ -11576,11 +11576,7 @@ int32 FHLSLMaterialTranslator::RotateAboutAxis(int32 NormalizedRotationAxisAndAn
 
 int32 FHLSLMaterialTranslator::TwoSidedSign()
 {
-	if (ShaderFrequency != SF_Pixel && ShaderFrequency != SF_Compute)
-	{
-		return NonPixelShaderExpressionError();
-	}
-	return AddInlinedCodeChunkZeroDeriv(MCT_Float, TEXT("Parameters.TwoSidedSign"));
+	return AddExternalCodeChunk(TEXT("TwoSidedSign"));
 }
 
 int32 FHLSLMaterialTranslator::VertexNormal()
@@ -12155,12 +12151,12 @@ int32 FHLSLMaterialTranslator::AtmosphericFogColor( int32 WorldPosition, EPositi
 
 int32 FHLSLMaterialTranslator::AtmosphericLightVector()
 {
-	return AddCodeChunk(MCT_Float3, TEXT("MaterialExpressionAtmosphericLightVector(Parameters)"));
+	return AddExternalCodeChunk(TEXT("AtmosphericLightVector"));
 }
 
 int32 FHLSLMaterialTranslator::AtmosphericLightColor()
 {
-	return AddCodeChunk(MCT_Float3, TEXT("MaterialExpressionAtmosphericLightColor(Parameters)"));
+	return AddExternalCodeChunk(TEXT("AtmosphericLightColor"));
 }
 
 int32 FHLSLMaterialTranslator::SkyAtmosphereLightIlluminance(int32 WorldPosition, EPositionOrigin PositionOrigin, int32 LightIndex)

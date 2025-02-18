@@ -20195,11 +20195,6 @@ void UMaterialExpressionDistance::GetCaption(TArray<FString>& OutCaptions) const
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR
-int32 UMaterialExpressionTwoSidedSign::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	return Compiler->TwoSidedSign();
-}
-
 void UMaterialExpressionTwoSidedSign::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("TwoSidedSign"));
@@ -21271,12 +21266,6 @@ uint32 UMaterialExpressionVertexInterpolator::GetOutputType(int32 OutputIndex)
 // UMaterialExpressionrAtmosphericLightVector
 ///////////////////////////////////////////////////////////////////////////////
 #if WITH_EDITOR
-int32 UMaterialExpressionAtmosphericLightVector::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-
-	return Compiler->AtmosphericLightVector();
-}
-
 void UMaterialExpressionAtmosphericLightVector::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("Atmosphere Sun Light Vector"));
@@ -21287,12 +21276,6 @@ void UMaterialExpressionAtmosphericLightVector::GetCaption(TArray<FString>& OutC
 // UMaterialExpressionrAtmosphericLightColor
 ///////////////////////////////////////////////////////////////////////////////
 #if WITH_EDITOR
-int32 UMaterialExpressionAtmosphericLightColor::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-
-	return Compiler->AtmosphericLightColor();
-}
-
 void UMaterialExpressionAtmosphericLightColor::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("Atmosphere Sun Light Illuminance On Ground (not per pixel)"));
