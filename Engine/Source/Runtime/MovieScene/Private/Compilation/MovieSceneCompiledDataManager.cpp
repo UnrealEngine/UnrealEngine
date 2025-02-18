@@ -47,6 +47,8 @@ TAutoConsoleVariable<bool> CVarAddKeepStateDeterminismFences(
 		 "at the cost of an extra evaluation on frames that cross over KeepState sections' end time.\n"),
 	ECVF_Default);
 
+TSet<UMovieSceneCompiledDataManager*> UMovieSceneCompiledDataManager::ActiveManagers;
+
 
 IMovieSceneModule& GetMovieSceneModule()
 {
@@ -491,6 +493,24 @@ UMovieSceneCompiledDataManager::UMovieSceneCompiledDataManager()
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 		FCoreUObjectDelegates::OnPackageReloaded.AddWeakLambda(this, OnPackageReloaded);
+		ActiveManagers.Add(this);
+	}
+}
+
+void UMovieSceneCompiledDataManager::BeginDestroy()
+{
+	ActiveManagers.Remove(this);
+	Super::BeginDestroy();
+}
+
+void UMovieSceneCompiledDataManager::ReportSequenceDestroyed(UMovieSceneSequence* InSequence)
+{
+	if (!GExitPurge)
+	{
+		for (UMovieSceneCompiledDataManager* Manager : ActiveManagers)
+		{
+			Manager->Reset(InSequence);
+		}
 	}
 }
 
