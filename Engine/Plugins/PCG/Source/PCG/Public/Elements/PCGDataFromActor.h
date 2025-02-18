@@ -125,6 +125,10 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data Retrieval Settings|Advanced")
 	bool bSilenceSanitizedAttributeNameWarnings = false;
 
+	/** Silence warnings that attribute names were rejected because they clash with reserved names. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data Retrieval Settings | Advanced")
+	bool bSilenceReservedAttributeNameWarnings = false;
+
 #if WITH_EDITORONLY_DATA
 	/** If this is checked, found actors that are outside component bounds will not trigger a refresh. Only works for tags for now in editor. */
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Data Retrieval Settings")
