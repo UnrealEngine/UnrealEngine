@@ -974,7 +974,7 @@ bool FOpenXRHMDModule::TryCreateInstance(XrInstanceCreateInfo& Info)
 					const int StartIndex = LocalEnabledExtensions.Num();
 					const int NumProblematicExtensions = ProblematicExtensionList.Num();
 					check(NumProblematicExtensions < 64);
-					uint64 Bitfield = (1LL << (NumProblematicExtensions)) - 1;  // Get a 1 for each extension.
+					uint64 Bitfield = (1ull << (NumProblematicExtensions)) - 1;  // Get a 1 for each extension.
 					do
 					{
 						--Bitfield; // We do this first because we already tried with all enabled.

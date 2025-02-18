@@ -3942,7 +3942,7 @@ static void ConstrainClusterFIFO( FCluster& Cluster )
 			NumNewTriangles++;
 
 			// Disable selected triangle
-			TrianglesEnabled[ NextTriangleIndex >> 5 ] &= ~( 1 << ( NextTriangleIndex & 31 ) );
+			TrianglesEnabled[ NextTriangleIndex >> 5 ] &= ~( 1u << ( NextTriangleIndex & 31u ) );
 		}
 		RangeStart += RangeLength;
 	}
@@ -4414,12 +4414,12 @@ public:
 				check( NewIndex1 != INVALID_INDEX );
 				if( !bRight )
 				{
-					Context.StripBitmasks[ NewTriangleIndex >> 5 ][ 1 ] |= ( 1 << ( NewTriangleIndex & 31u ) );
+					Context.StripBitmasks[ NewTriangleIndex >> 5 ][ 1 ] |= ( 1u << ( NewTriangleIndex & 31u ) );
 				}
 
 				if(NewIndex2 != INVALID_INDEX)
 				{
-					Context.StripBitmasks[ NewTriangleIndex >> 5 ][ 2 ] |= ( 1 << ( NewTriangleIndex & 31u ) );
+					Context.StripBitmasks[ NewTriangleIndex >> 5 ][ 2 ] |= ( 1u << ( NewTriangleIndex & 31u ) );
 				}
 			}
 
@@ -4432,7 +4432,7 @@ public:
 
 			// Disable selected triangle
 			const uint32 OldTriangleIndex = CornerToTriangle( TriangleCorner );
-			Context.TrianglesEnabled[ OldTriangleIndex >> 5 ] &= ~( 1 << ( OldTriangleIndex & 31u ) );
+			Context.TrianglesEnabled[ OldTriangleIndex >> 5 ] &= ~( 1u << ( OldTriangleIndex & 31u ) );
 			return NumNewVertices;
 		};
 

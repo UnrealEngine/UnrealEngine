@@ -1419,9 +1419,9 @@ void ParseReflectionData(const FShaderCompilerInput& ShaderInput, CrossCompiler:
 		uint32 Index = FPlatformMath::CountTrailingZeros(UAVIndices);
 
 		// UAVs always claim all slots so we don't have conflicts as D3D expects 0-7
-		BufferIndices &= ~(1 << Index);
+		BufferIndices &= ~(1u << Index);
 		TextureIndices &= ~(1llu << uint64(Index));
-		UAVIndices &= ~(1 << Index);
+		UAVIndices &= ~(1u << Index);
 
 		CCHeaderWriter.WriteUAV(UTF8_TO_TCHAR(Binding->name), Index);
 
@@ -1437,9 +1437,9 @@ void ParseReflectionData(const FShaderCompilerInput& ShaderInput, CrossCompiler:
 		uint32 Index = FPlatformMath::CountTrailingZeros(UAVIndices);
 
 		// UAVs always claim all slots so we don't have conflicts as D3D expects 0-7
-		BufferIndices &= ~(1 << Index);
+		BufferIndices &= ~(1u << Index);
 		TextureIndices &= ~(1llu << uint64(Index));
-		UAVIndices &= ~(1 << Index);
+		UAVIndices &= ~(1u << Index);
 
 		CCHeaderWriter.WriteUAV(UTF8_TO_TCHAR(Binding->name), Index);
 		ReflectionOut.StructuredBuffers.Add(Binding->name);
@@ -1455,9 +1455,9 @@ void ParseReflectionData(const FShaderCompilerInput& ShaderInput, CrossCompiler:
 
 		// UAVs always claim all slots so we don't have conflicts as D3D expects 0-7
 		// For texture2d this allows us to emulate atomics with buffers
-		BufferIndices &= ~(1 << Index);
+		BufferIndices &= ~(1u << Index);
 		TextureIndices &= ~(1llu << uint64(Index));
-		UAVIndices &= ~(1 << Index);
+		UAVIndices &= ~(1u << Index);
 
 		CCHeaderWriter.WriteUAV(UTF8_TO_TCHAR(Binding->name), Index);
 
@@ -1487,7 +1487,7 @@ void ParseReflectionData(const FShaderCompilerInput& ShaderInput, CrossCompiler:
 		check(BufferIndices);
 		uint32 Index = FPlatformMath::CountTrailingZeros(BufferIndices);
 
-		BufferIndices &= ~(1 << Index);
+		BufferIndices &= ~(1u << Index);
 
 		SPVRResult = Reflection.ChangeDescriptorBindingNumbers(Binding, Index, GlobalSetId);
 		check(SPVRResult == SPV_REFLECT_RESULT_SUCCESS);
@@ -1539,7 +1539,7 @@ void ParseReflectionData(const FShaderCompilerInput& ShaderInput, CrossCompiler:
 			{
 				check(UBOIndices);
 				uint32 Index = FPlatformMath::CountTrailingZeros(UBOIndices);
-				UBOIndices &= ~(1 << Index);
+				UBOIndices &= ~(1u << Index);
 
 				ReflectionOut.PackedUBOffsets.Add(Index);
 				ReflectionOut.PackedUBRemap.Add(Index);
@@ -1600,7 +1600,7 @@ void ParseReflectionData(const FShaderCompilerInput& ShaderInput, CrossCompiler:
 	for (auto const& Binding : RealUniformBuffers)
 	{
 		uint32 Index = FPlatformMath::CountTrailingZeros(UBOIndices);
-		UBOIndices &= ~(1 << Index);
+		UBOIndices &= ~(1u << Index);
 
 		std::string OldName = Binding->name;
 		std::string NewName = FrequencyPrefix;
@@ -1639,7 +1639,7 @@ void ParseReflectionData(const FShaderCompilerInput& ShaderInput, CrossCompiler:
 	{
 		check(SamplerIndices);
 		uint32 Index = FPlatformMath::CountTrailingZeros(SamplerIndices);
-		SamplerIndices &= ~(1 << Index);
+		SamplerIndices &= ~(1u << Index);
 
 		ReflectionOut.Samplers.Add(UTF8_TO_TCHAR(Binding->name));
 
