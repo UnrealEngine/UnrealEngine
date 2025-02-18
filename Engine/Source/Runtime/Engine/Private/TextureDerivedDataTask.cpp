@@ -2268,29 +2268,6 @@ static bool UnpackPlatformDataFromBuild(FTexturePlatformData& OutPlatformData, U
 	check(NumEncodedMips >= NumStreamingMips);
 
 	//
-	// Mips are split up:
-	//	Streaming mips are all stored independently under value FTexturePlatformData::MakeMipId(MipIndex);
-	//	Nonstreaming ("inlined") mips are stored in one buffer under value "MipTail". To disentangle the separate mips
-	//	we need their size. If EncodedTextureExtendedData is present, we have the ::MipSizesInBytes field. If that isn't
-	//	present, then we know it's nothing fancy and we can directly compute mip sizes.
-	//
-	TArray<uint64, TInlineAllocator<MAX_TEXTURE_MIP_COUNT>> MipSizesFromBuild;
-	if (EncodedTextureExtendedData.MipSizesInBytes.Num() == 0)
-	{
-		// Normal mip sizes - generate from texture description
-		MipSizesFromBuild.AddUninitialized(EncodedTextureDescription.NumMips);
-		for (int32 MipIndex = 0; MipIndex < EncodedTextureDescription.NumMips; MipIndex++)
-		{
-			MipSizesFromBuild[MipIndex] = EncodedTextureDescription.GetMipSizeInBytes(MipIndex);
-		}
-	}
-
-	// For the moment, we don't necessarily have the sizes from the extended data, in that case we must have them from the build.
-	TArray<uint64, TInlineAllocator<MAX_TEXTURE_MIP_COUNT>>& MipSizesInBytes = EncodedTextureExtendedData.MipSizesInBytes.Num() ? EncodedTextureExtendedData.MipSizesInBytes : MipSizesFromBuild;
-	check(MipSizesInBytes.Num() == NumEncodedMips);
-
-
-	//
 	//
 	// We have all the metadata we need, we can grab the data
 	//
@@ -2322,6 +2299,13 @@ static bool UnpackPlatformDataFromBuild(FTexturePlatformData& OutPlatformData, U
 
 
 
+	//
+	// Mips are split up:
+	//	Streaming mips are all stored independently under value FTexturePlatformData::MakeMipId(MipIndex);
+	//	Nonstreaming ("inlined") mips are stored in one buffer under value "MipTail". To disentangle the separate mips
+	//	we need their size.
+	//
+
 	uint64 CurrentMipTailOffset = 0;
 	for (int32 MipIndex = 0; MipIndex < EncodedTextureDescription.NumMips; MipIndex++)
 	{
@@ -2345,7 +2329,7 @@ static bool UnpackPlatformDataFromBuild(FTexturePlatformData& OutPlatformData, U
 			// coincidentally be the same. All mips past NumStreamingMips need to be copied into the bulk data
 			// and are always resident in memory with the texture.
 
-			uint64 MipSizeInBytes = MipSizesInBytes[MipIndex];
+			uint64 MipSizeInBytes = EncodedTextureExtendedData.MipSizesInBytes[MipIndex];
 			FMemoryView MipView = MipTailData.GetView().Mid(CurrentMipTailOffset, MipSizeInBytes);
 			CurrentMipTailOffset += MipSizeInBytes;
 

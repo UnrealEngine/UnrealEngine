@@ -64,24 +64,37 @@ static bool GetStreamingDisabledForNonVirtualTextureProperties(bool bInCubeMap, 
 
 
 
-// Extra data for an encoded texture. For "normal" textures (i.e. linear, without a packed mip tail), this must be
-// all zeroes.
+// Extra data for an encoded texture.
+// This is filled out by platform "child" formats that can potentially tile or otherwise
+// reorganize the mip data for use on the target platform. For platforms that use bog standard
+// "linear" texture data, this is mostly zeroes, but must still be "Valid" data returned by the
+// GetExtendedDataForTexture - notably the MipSizesInBytes.
 struct FEncodedTextureExtendedData
 {
 	// Copied from RHIDefinitions.h - we expose here to avoid the include.
 	static constexpr int32 MAX_TEXTURE_MIP_COUNT=15;
 
+	// Some platforms group the smallest mips in to a single bulk chunk of data. This is nonzero
+	// in such cases and the MipSizesInBytes array is truncated.
 	int32 NumMipsInTail = 0;
+
+	// ExtData is metadata the tiler passes through to the runtime.
 	uint32 ExtData = 0;
 	
+	// If true, the mip data can't be assumed to be linear.
+	bool bIsTiled = false;
+
 	// If true, this texture might change layouts if top mips are striped (i.e. LODBias is not zero).
 	bool bSensitiveToLODBias = false;
 	
 	// If bSensitiveToLODBias is set, this is the LODBias for this layout.
 	int8 LODBiasIfSensitive = 0;
 
-	// With packing/tiling, mip sizes are not trivially computable. Not that these sizes must NOT be
-	// used for mips prior to tiling. For those, FEncodedTextureDescription::GetMipSizeInBytes().
+	// All generators of this structure are required to fill this structure out even if they are
+	// default linear sizes. For non linear textures these are not trivially calculatable.
+	// Also note that if the texture is sensitive to LODBias with respect to tiling, the indeces in this
+	// array that are for mips that would be stripped are present but should be ignored as they don't 
+	// represent anything we can accurately calculate.
 	TArray<uint64, TInlineAllocator<MAX_TEXTURE_MIP_COUNT>> MipSizesInBytes;
 };
 
@@ -518,9 +531,15 @@ public:
 	* for textures that have been transformed in some way for a platform. LODBias is needed because in some cases the tiling
 	* changes based on the top mip actually given to the hardware.
 	*/
-	virtual FEncodedTextureExtendedData GetExtendedDataForTexture(const FEncodedTextureDescription& InTextureDescription, int8 InLODBias) const
+	[[nodiscard]] virtual FEncodedTextureExtendedData GetExtendedDataForTexture(const FEncodedTextureDescription& InTextureDescription, int8 InLODBias) const
 	{
-		return FEncodedTextureExtendedData();
+		FEncodedTextureExtendedData ExtendedData;
+		ExtendedData.MipSizesInBytes.SetNumUninitialized(InTextureDescription.NumMips);
+		for (int32 MipIndex = 0; MipIndex < InTextureDescription.NumMips; MipIndex++)
+		{
+			ExtendedData.MipSizesInBytes[MipIndex] = InTextureDescription.GetMipSizeInBytes(MipIndex);
+		}
+		return ExtendedData;
 	}
 
 	// Return true if this format can decode the given pixel format to one of the ERawImageFormats.

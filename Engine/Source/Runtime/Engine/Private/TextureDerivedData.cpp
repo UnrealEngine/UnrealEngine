@@ -695,7 +695,7 @@ static void GetBuiltTextureSizeBytesEstimate(
 
 		int32 LODBias = 0;
 		FEncodedTextureExtendedData ExtendedData = TextureFormat->GetExtendedDataForTexture(TextureDescription, LODBias);
-		if ( ExtendedData.MipSizesInBytes.Num() > 0 )
+		if ( ExtendedData.bIsTiled )
 		{
 			// ExtendedData is only valid for platform/tiled images
 		

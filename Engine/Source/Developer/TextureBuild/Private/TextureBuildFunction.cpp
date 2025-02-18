@@ -396,16 +396,9 @@ static bool ReadChildBuildInputs(FChildBuildData& OutChildBuildInputs, UE::Deriv
 	OutChildBuildInputs.NumStreamingMips = OutChildBuildInputs.TextureDescription.GetNumStreamingMips(&OutChildBuildInputs.TextureExtendedData, OutChildBuildInputs.EngineParameters);
 	OutChildBuildInputs.NumEncodedMips = OutChildBuildInputs.TextureDescription.GetNumEncodedMips(&OutChildBuildInputs.TextureExtendedData);
 
-	if (OutChildBuildInputs.TextureExtendedData.MipSizesInBytes.Num() == 0)
-	{
-		// Init with linear sizes.
-		OutChildBuildInputs.TextureExtendedData.MipSizesInBytes.SetNumUninitialized(OutChildBuildInputs.NumEncodedMips);
-		for (int32 MipIndex = 0; MipIndex < OutChildBuildInputs.NumEncodedMips; MipIndex++)
-		{
-			OutChildBuildInputs.TextureExtendedData.MipSizesInBytes[MipIndex] = OutChildBuildInputs.TextureDescription.GetMipSizeInBytes(MipIndex);
-		}
-	}
-
+	// Extended data mip sizes should always be valid with either linear mip sizes or tiled mip sizes.
+	check(OutChildBuildInputs.TextureExtendedData.MipSizesInBytes.Num() == OutChildBuildInputs.TextureDescription.NumMips);
+	
 	{
 		FSharedBuffer InputTextureMipTailData;
 		if (OutChildBuildInputs.TextureDescription.NumMips > OutChildBuildInputs.NumStreamingMips)
