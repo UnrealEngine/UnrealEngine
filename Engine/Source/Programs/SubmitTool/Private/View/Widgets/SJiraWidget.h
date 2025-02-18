@@ -30,6 +30,7 @@ public:
 	virtual ~SJiraWidget();
 
 	void Open(const FTag* InTargetTag);
+	void ProcessIssueSelected(TSharedPtr<FJiraIssue> InIssue);
 
 private:
 	TSharedPtr<SWidget> BuildCredentialsWidget();
@@ -43,7 +44,6 @@ private:
 	FReply OnSelectIssueClicked(); 
 	
 	void OnJiraDoubleClicked(TSharedPtr<FJiraIssue> InIssue);
-	void ProcessIssueSelected(TSharedPtr<FJiraIssue> InIssue);
 	FReply OnCloseClicked();
 
 	FDelegateHandle PresubmitCallbackHandle;
