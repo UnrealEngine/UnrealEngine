@@ -1324,7 +1324,6 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 				BuildParams.InstanceBuffer = InstanceBuffer.Buffer;
 				BuildParams.InstanceBufferOffset = 0;
 				BuildParams.ReferencedGeometries = RayTracingSceneInitializationData.ReferencedGeometries;
-				BuildParams.PerInstanceGeometries = RayTracingSceneInitializationData.PerInstanceGeometries;
 				BuildParams.NumInstances = RayTracingSceneInitializationData.NumNativeGPUSceneInstances + RayTracingSceneInitializationData.NumNativeCPUInstances;
 
 				RHICmdList.BuildAccelerationStructure(BuildParams);

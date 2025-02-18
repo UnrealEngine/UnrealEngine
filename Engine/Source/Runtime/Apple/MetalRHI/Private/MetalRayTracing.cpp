@@ -433,21 +433,11 @@ FMetalRayTracingScene::FMetalRayTracingScene(FRayTracingSceneInitializer InIniti
 	SizeInfo = CalcRayTracingGeometrySize(InstanceDescriptor);
 
 	MutableAccelerationStructures = [[NSMutableArray<id<MTLAccelerationStructure>> new] init];
-
-	//const uint32 ParameterBufferSize = FMath::Max<uint32>(1, Initializer.NumTotalSegments) * sizeof(FHitGroupSystemRootConstants);
-	//FRHIResourceCreateInfo ParameterBufferCreateInfo(TEXT("RayTracingSceneMetadata"));
-	//PerInstanceGeometryParameterBuffer = ResourceCast(FRHICommandListExecutor::GetImmediateCommandList().CreateBuffer(ParameterBufferSize,  BUF_StructuredBuffer | BUF_ShaderResource, sizeof(FHitGroupSystemRootConstants), ERHIAccess::SRVMask, ParameterBufferCreateInfo).GetReference());
-
-	//FShaderResourceViewInitializer ViewInitializer(PerInstanceGeometryParameterBuffer);
-	//PerInstanceGeometryParameterSRV = new FMetalShaderResourceView(ViewInitializer);
 }
 
 FMetalRayTracingScene::~FMetalRayTracingScene()
 {
-	PerInstanceGeometryParameters.Empty();
 	AccelerationStructureBuffer.SafeRelease();
-    //PerInstanceGeometryParameterBuffer.SafeRelease();
-	//PerInstanceGeometryParameterSRV.SafeRelease();
 	InstanceBufferSRV.SafeRelease();
 
 	[MutableAccelerationStructures removeAllObjects];
@@ -479,72 +469,6 @@ void FMetalRayTracingScene::BindBuffer(FRHIBuffer* InBuffer, uint32 InBufferOffs
 	}
 }
 
-void FMetalRayTracingScene::BuildPerInstanceGeometryParameterBuffer()
-{
-	[MutableAccelerationStructures removeAllObjects];
-	PerInstanceGeometryParameters.Empty();
-
-	const uint32 ParameterBufferSize = FMath::Max<uint32>(1, Initializer.NumTotalSegments) * sizeof(FHitGroupSystemRootConstants);
-	//check(PerInstanceGeometryParameterBuffer->GetSize() >= ParameterBufferSize);
-
-	check(IsInRHIThread() || !IsRunningRHIInSeparateThread());
-
-	//void* MappedBuffer = PerInstanceGeometryParameterBuffer->Lock(true, RLM_WriteOnly, 0, ParameterBufferSize);
-	//FHitGroupSystemRootConstants* MappedParameters = reinterpret_cast<FHitGroupSystemRootConstants*>(MappedBuffer);
-	uint32 ParameterIndex = 0;
-
-	for (FRHIRayTracingGeometry* GeometryRHI : Initializer.PerInstanceGeometries)
-	{
-		FMetalRayTracingGeometry* Geometry = ResourceCast(GeometryRHI);
-		Geometry->SceneIndex = ParameterIndex;
-
-		MTL::AccelerationStructure* AS = Geometry->GetAccelerationStructureRead()->AccelerationStructureHandle;
-		[MutableAccelerationStructures addObject:AS];
-		InstanceBufferSRV->ReferencedResources.Add(TTuple<MTL::Resource*, MTL::ResourceUsage>((MTL::Resource*)(AS), MTL::ResourceUsageRead));
-
-		const FRayTracingGeometryInitializer& GeometryInitializer = Geometry->GetInitializer();
-
-		FMetalRHIBuffer* IndexBuffer = ResourceCast(GeometryInitializer.IndexBuffer.GetReference());
-		const uint32 IndexStride = IndexBuffer ? IndexBuffer->GetStride() : 0;
-		const uint32 IndexOffsetInBytes = GeometryInitializer.IndexBufferOffset;
-
-		for (const FRayTracingGeometrySegment& Segment : GeometryInitializer.Segments)
-		{
-			FMetalRHIBuffer* VertexBuffer = ResourceCast(Segment.VertexBuffer.GetReference());
-			checkf(VertexBuffer, TEXT("All ray tracing geometry segments must have a valid vertex buffer"));
-
-			FHitGroupSystemRootConstants SysRootConstants;
-			SysRootConstants.SetVertexAndIndexStride(Segment.VertexBufferStride, IndexStride);
-			SysRootConstants.UserData = 0;
-
-			FMetalRayTracingGeometryParameters SegmentParameters;
-			if (IndexStride)
-			{
-				SysRootConstants.IndexBufferOffsetInBytes = IndexOffsetInBytes + IndexStride * Segment.FirstPrimitive * FMetalRayTracingGeometry::IndicesPerPrimitive;
-				SegmentParameters.IndexBuffer = IndexBuffer;
-			}
-			else
-			{
-				SysRootConstants.IndexBufferOffsetInBytes = 0;
-				SegmentParameters.IndexBuffer = nullptr;
-			}
-
-			SegmentParameters.VertexBuffer = VertexBuffer;
-			SegmentParameters.RootConstantsBufferOffsetInBytes = ParameterIndex * sizeof(FHitGroupSystemRootConstants);
-			SegmentParameters.VertexBufferOffset = Segment.VertexBufferOffset;
-
-			PerInstanceGeometryParameters.Add(SegmentParameters);
-
-			check(ParameterIndex < Initializer.NumTotalSegments);
-			//MappedParameters[ParameterIndex] = SysRootConstants;
-			ParameterIndex++;
-		}
-	}
-
-	check(ParameterIndex == Initializer.NumTotalSegments);
-	//PerInstanceGeometryParameterBuffer->Unlock();
-}
-
 void FMetalRayTracingScene::BuildAccelerationStructure(
 		FMetalRHICommandContext& CommandContext,
 		FMetalRHIBuffer* InScratchBuffer, uint32 ScratchOffset,
@@ -561,8 +485,6 @@ void FMetalRayTracingScene::BuildAccelerationStructure(
 	// Create SRV first (since we collect BLAS to map in BuildPerInstanceGeometryParameterBuffer()).
 	FShaderResourceViewInitializer ViewInitializer(InstanceBuffer, InstanceOffset, 0);
 	InstanceBufferSRV = new FMetalShaderResourceView(ViewInitializer);
-
-	BuildPerInstanceGeometryParameterBuffer();
 
 	TRefCountPtr<FMetalRHIBuffer> ScratchBuffer;
 	if (InScratchBuffer == nullptr)

@@ -121,9 +121,6 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 		FLayer& Layer = Layers[LayerIndex];
 
 		{
-			TArray<TRefCountPtr<FRHIRayTracingGeometry>> ReferencedGeometries;
-			TArray<FRHIRayTracingGeometry*> PerInstanceGeometries;
-
 			FRayTracingSceneInitializer Initializer;
 			Initializer.DebugName = FName(TEXT("FRayTracingScene"));
 			Initializer.MaxNumInstances = Layer.InitializationData.NumNativeGPUSceneInstances + Layer.InitializationData.NumNativeCPUInstances;
@@ -524,7 +521,6 @@ void FRayTracingScene::Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePas
 				BuildParams.InstanceBufferOffset = 0;
 				BuildParams.NumInstances = Layer.InitializationData.NumNativeCPUInstances + Layer.InitializationData.NumNativeGPUSceneInstances;
 				BuildParams.ReferencedGeometries = Layer.InitializationData.ReferencedGeometries;
-				BuildParams.PerInstanceGeometries = Layer.InitializationData.PerInstanceGeometries;
 
 				RHICmdList.BindAccelerationStructureMemory(Layer.RayTracingSceneRHI, PassParams->TLASBuffer->GetRHI(), 0);
 				RHICmdList.BuildAccelerationStructure(BuildParams);

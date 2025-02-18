@@ -1364,8 +1364,6 @@ void FVulkanCommandListContext::RHIBuildAccelerationStructure(const FRayTracingS
 		Scene->ReferencedGeometries.Add(ReferencedGeometry);
 	}
 
-	Scene->PerInstanceGeometries = SceneBuildParams.PerInstanceGeometries;
-
 	BuildAccelerationStructure(
 		*this,
 		*Scene,

@@ -3859,7 +3859,9 @@ public:
 		{
 			FRayTracingSceneBuildParams InlineParams = SceneBuildParams;
 			InlineParams.ReferencedGeometries = AllocArray(SceneBuildParams.ReferencedGeometries);
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			InlineParams.PerInstanceGeometries = AllocArray(SceneBuildParams.PerInstanceGeometries);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			ALLOC_COMMAND(FRHICommandBuildAccelerationStructure)(MoveTemp(InlineParams));
 

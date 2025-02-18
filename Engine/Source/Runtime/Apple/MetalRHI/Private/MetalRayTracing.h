@@ -83,8 +83,6 @@ public:
 		FMetalRHIBuffer* ScratchBuffer, uint32 ScratchOffset,
 		FMetalRHIBuffer* InstanceBuffer, uint32 InstanceOffset);
 
-	void BuildPerInstanceGeometryParameterBuffer();
-
 	inline const FRayTracingSceneInitializer& GetInitializer() const override final { return Initializer; }
 
 	TRefCountPtr<FMetalShaderResourceView> InstanceBufferSRV;
@@ -100,13 +98,6 @@ private:
 
 	/** Acceleration Structure for the whole scene. */
 	TRefCountPtr<FMetalRHIBuffer> AccelerationStructureBuffer;
-
-	/** Root Constants for geometry evaluation in HitGroup/Miss (emulates D3D12 RootConstants with a global scope). */
-	TArray<FMetalRayTracingGeometryParameters> PerInstanceGeometryParameters;
-
-	// Buffer that contains per-instance index and vertex buffer binding data
-	TRefCountPtr<FMetalRHIBuffer> PerInstanceGeometryParameterBuffer;
-	TRefCountPtr<FMetalShaderResourceView> PerInstanceGeometryParameterSRV;
 
 	/** Segments descriptors  (populated when the constructor is called). */
 	NSMutableArray<id<MTLAccelerationStructure>>* MutableAccelerationStructures;

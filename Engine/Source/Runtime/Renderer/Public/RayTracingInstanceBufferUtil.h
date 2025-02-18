@@ -72,9 +72,19 @@ struct FRayTracingSceneInitializationData
 
 	// Unique list of geometries referenced by all instances in this scene.
 	// Any referenced geometry is kept alive while the scene is alive.
-	TArray<FRHIRayTracingGeometry*> PerInstanceGeometries;
-	// One entry per instance
 	TArray<FRHIRayTracingGeometry*> ReferencedGeometries;
+
+	UE_DEPRECATED(5.5, "No longer used as 'inline SBT' is managed using FShaderBindingTable.")
+	TArray<FRHIRayTracingGeometry*> PerInstanceGeometries;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FRayTracingSceneInitializationData() = default;
+	FRayTracingSceneInitializationData(const FRayTracingSceneInitializationData&) = default;
+	FRayTracingSceneInitializationData& operator=(const FRayTracingSceneInitializationData&) = default;
+	FRayTracingSceneInitializationData(FRayTracingSceneInitializationData&&) = default;
+	FRayTracingSceneInitializationData& operator=(FRayTracingSceneInitializationData&&) = default;
+	~FRayTracingSceneInitializationData() = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 RENDERER_API FRayTracingSceneInitializationData BuildRayTracingSceneInitializationData(TConstArrayView<FRayTracingGeometryInstance> Instances);
