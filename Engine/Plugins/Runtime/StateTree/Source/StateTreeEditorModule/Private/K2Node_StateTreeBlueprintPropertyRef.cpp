@@ -72,6 +72,7 @@ void UK2Node_StateTreeBlueprintPropertyRef::ReconstructNode()
 void UK2Node_StateTreeBlueprintPropertyRef::ClearCachedBlueprintData(UBlueprint* Blueprint)
 {
 	Super::ClearCachedBlueprintData(Blueprint);
+	Modify(true);
 	UpdateOutputPin();
 }
 
