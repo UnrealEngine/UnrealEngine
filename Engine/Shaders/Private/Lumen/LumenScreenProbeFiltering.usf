@@ -521,8 +521,7 @@ RWTexture2D<float> RWScreenProbeExtraAOWithBorder;
 #endif
 
 #if SCREEN_PROBE_EXTRA_AO
-	groupshared float SharedAO[THREADGROUP_SIZE][THREADGROUP_SIZE];
-#endif
+groupshared float SharedAO[THREADGROUP_SIZE][THREADGROUP_SIZE];
 
 float IntegrateExtraAO(float3 ProbeTexelDirection)
 {
@@ -561,6 +560,7 @@ void WriteExtraAO(uint2 ScreenProbeAtlasCoord, uint2 IrradianceProbeTexelCoord, 
 {
 	RWScreenProbeExtraAOWithBorder[ScreenProbeAtlasCoord * IRRADIANCE_PROBE_WITH_BORDER_RES + IrradianceProbeTexelCoord] = AO;
 }
+#endif // SCREEN_PROBE_EXTRA_AO
 
 #if COMPILER_SUPPORTS_WAVE_SIZE && WAVE_OP_WAVE_SIZE > 0 && THREADGROUP_SIZE == 8
 	WAVESIZE(WAVE_OP_WAVE_SIZE)
