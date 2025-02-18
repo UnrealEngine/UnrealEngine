@@ -148,6 +148,14 @@ FMovieSceneWarpCounter& FMovieSceneWarpCounter::operator=(FMovieSceneWarpCounter
 FMovieSceneWarpCounter::~FMovieSceneWarpCounter() = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+void FMovieSceneNestedSequenceTransform::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		TimeScale.MakeWeakUnsafe();
+	}
+}
+
 void FMovieSceneNestedSequenceTransform::ToString(TStringBuilderBase<TCHAR>& OutBuilder) const
 {
 	switch (TimeScale.GetType())

@@ -102,7 +102,7 @@ FMovieSceneTimeWarpClampFloat FMovieSceneTimeWarpVariant::AsClampFloat() const
 UMovieSceneTimeWarpGetter* FMovieSceneTimeWarpVariant::AsCustom() const
 {
 	check(GetType() == EMovieSceneTimeWarpType::Custom);
-	return Variant.UnsafePayloadCast<UMovieSceneTimeWarpGetter*>();
+	return static_cast<UMovieSceneTimeWarpGetter*>(Variant.GetCustomPtr());
 }
 
 void FMovieSceneTimeWarpVariant::Set(UMovieSceneTimeWarpGetter* InDynamicValue)

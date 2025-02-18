@@ -390,7 +390,9 @@ struct FMovieSceneNestedSequenceTransform
 	 */
 	FMovieSceneNestedSequenceTransform(FMovieSceneTimeWarpVariant&& InVariant)
 		: TimeScale(MoveTemp(InVariant))
-	{}
+	{
+		TimeScale.MakeWeakUnsafe();
+	}
 
 
 	/**
@@ -414,7 +416,9 @@ struct FMovieSceneNestedSequenceTransform
 	 */
 	FMovieSceneNestedSequenceTransform(FFrameTime InOffset, FMovieSceneTimeWarpVariant&& InTimeScale)
 		: TimeScale(MoveTemp(InTimeScale)), Offset(InOffset)
-	{}
+	{
+		TimeScale.MakeWeakUnsafe();
+	}
 
 
 public:
@@ -546,6 +550,10 @@ public:
 		return A.TimeScale != B.TimeScale || A.Offset != B.Offset;
 	}
 
+	/*~ Begin StructOpsTypeTraits */
+	void PostSerialize(const FArchive& Ar);
+	/*~ End StructOpsTypeTraits */
+
 private:
 
 	/**
@@ -595,6 +603,14 @@ public:
 	UE_DEPRECATED(5.5, "Warping is now implemented as a variant within TimeScale")
 	FMovieSceneTimeWarping Warping;
 	/*~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~  End API deprecation  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~*/
+};
+template<>
+struct TStructOpsTypeTraits<FMovieSceneNestedSequenceTransform> : public TStructOpsTypeTraitsBase2<FMovieSceneNestedSequenceTransform>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
 };
 
 

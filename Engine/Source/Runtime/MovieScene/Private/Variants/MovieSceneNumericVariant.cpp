@@ -81,6 +81,10 @@ FMovieSceneNumericVariant FMovieSceneNumericVariant::ShallowCopy() const
 	// Bitwise copy
 	FMovieSceneNumericVariant New(NoInit);
 	FMemory::Memcpy(New.Data, this->Data, sizeof(Data));
+
+#if UE_MOVIESCENE_WEAKNUMERICVARIANT_CHECKS
+	New.WeakCustomGetter = this->WeakCustomGetter;
+#endif
 	return New;
 }
 
@@ -93,7 +97,15 @@ FMovieSceneNumericVariant FMovieSceneNumericVariant::DeepCopy(UObject* NewOuter)
 		{
 			Getter = DuplicateObject(Getter, NewOuter);
 		}
-		return FMovieSceneNumericVariant(Getter);
+
+		FMovieSceneNumericVariant New(Getter);
+
+		if (this->HasCustomWeakPtrFlag())
+		{
+			New.MakeWeakUnsafe();
+		}
+
+		return New;
 	}
 
 	return ShallowCopy();
@@ -102,6 +114,10 @@ FMovieSceneNumericVariant FMovieSceneNumericVariant::DeepCopy(UObject* NewOuter)
 void FMovieSceneNumericVariant::Set(double InLiteralValue)
 {
 	*reinterpret_cast<double*>(Data) = InLiteralValue;
+
+#if UE_MOVIESCENE_WEAKNUMERICVARIANT_CHECKS
+	WeakCustomGetter = nullptr;
+#endif
 }
 
 void FMovieSceneNumericVariant::Set(UMovieSceneNumericVariantGetter* InDynamicValue)
@@ -114,6 +130,24 @@ void FMovieSceneNumericVariant::Set(UMovieSceneNumericVariantGetter* InDynamicVa
 	uint64 NewValue = reinterpret_cast<const uint64>(InDynamicValue);
 	checkf((NewValue & ~PAYLOAD_Bits) == 0, TEXT("Unable to store a pointer outside of a 48 bit address space in this container"));
 	*reinterpret_cast<uint64*>(Data) = NewValue | TAGGED_Bits | TYPE_CustomPtr;
+}
+
+void FMovieSceneNumericVariant::SetWeakUnsafe(UMovieSceneNumericVariantGetter* InDynamicValue)
+{
+	Set(InDynamicValue);
+	MakeWeakUnsafe();
+}
+
+
+void FMovieSceneNumericVariant::MakeWeakUnsafe()
+{
+	if (IsCustomPtr())
+	{
+#if UE_MOVIESCENE_WEAKNUMERICVARIANT_CHECKS
+		WeakCustomGetter = GetCustomPtr();
+#endif
+		*reinterpret_cast<uint64*>(Data) |= CUSTOMPTR_Weak;
+	}
 }
 
 double FMovieSceneNumericVariant::Get() const
@@ -141,6 +175,10 @@ void FMovieSceneNumericVariant::SetTypeBits(uint8 InType)
 
 	const uint64 TypeMask = uint64(InType & 0x7) << 48;
 	*reinterpret_cast<uint64*>(Data) |= (TypeMask & TYPE_Bits);
+
+#if UE_MOVIESCENE_WEAKNUMERICVARIANT_CHECKS
+	WeakCustomGetter = nullptr;
+#endif
 }
 
 uint8 FMovieSceneNumericVariant::GetTypeBits() const
@@ -151,12 +189,27 @@ uint8 FMovieSceneNumericVariant::GetTypeBits() const
 	return uint8(Type >> 48);
 }
 
+bool FMovieSceneNumericVariant::HasCustomWeakPtrFlag() const
+{
+	check(!IsLiteral() && (GetTypeBits() == TYPE_CustomPtr));
+	return (*reinterpret_cast<const uint64*>(Data) & CUSTOMPTR_Weak) != 0ull;
+}
 
 UMovieSceneNumericVariantGetter* FMovieSceneNumericVariant::GetCustomPtr() const
 {
 	check(IsCustomPtr());
-	const uint64 PtrValue = *reinterpret_cast<const uint64*>(Data) & PAYLOAD_Bits;
+
+	const uint64 PtrValue = (*reinterpret_cast<const uint64*>(Data) & PAYLOAD_Bits) & ~CUSTOMPTR_FlagBits;
+
 	UMovieSceneNumericVariantGetter* Ptr = reinterpret_cast<UMovieSceneNumericVariantGetter*>(PtrValue);
+
+#if UE_MOVIESCENE_WEAKNUMERICVARIANT_CHECKS
+	if (Ptr && HasCustomWeakPtrFlag() && !ensureMsgf(WeakCustomGetter.Get() != nullptr, TEXT("Weakly referenced getter stored in FMovieSceneNumericVariant has been destroyed!")))
+	{
+		return nullptr;
+	}
+#endif
+
 	return Ptr;
 }
 
@@ -342,9 +395,12 @@ void FMovieSceneNumericVariant::AddStructReferencedObjects(FReferenceCollector& 
 	if (!IsLiteral() && GetTypeBits() == TYPE_CustomPtr)
 	{
 		UMovieSceneNumericVariantGetter* Getter = GetCustomPtr();
-		if (Getter)
+
+		const bool bReportReference = !HasCustomWeakPtrFlag();
+		if (bReportReference && Getter)
 		{
-			Collector.AddReferencedObject(Getter->ReferenceToSelf);
+			const FProperty* Property = Collector.GetSerializedProperty();
+			Collector.AddReferencedObject(Getter->ReferenceToSelf, nullptr, Property);
 		}
 	}
 }

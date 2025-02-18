@@ -7,6 +7,10 @@
 
 class UMovieSceneNumericVariantGetter;
 
+#ifndef UE_MOVIESCENE_WEAKNUMERICVARIANT_CHECKS
+	#define UE_MOVIESCENE_WEAKNUMERICVARIANT_CHECKS DO_CHECK
+#endif
+
 
 /**
  * A variant type that masquerades as a numeric (double) value.
@@ -94,6 +98,22 @@ public:
 	 * @param InDynamicValue      The new dynamic value this variant should represent.
 	 */
 	MOVIESCENE_API void Set(UMovieSceneNumericVariantGetter* InDynamicValue);
+
+
+	/**
+	 * Assign a new dynamic value to this variant as an unsafe weak ptr.
+	 * @warning: This will result in a dangling pointer if it is not referenced strongly elsewhere. Use with caution.
+	 * 
+	 * @param InDynamicValue      The new dynamic value this variant should represent.
+	 */
+	MOVIESCENE_API void SetWeakUnsafe(UMovieSceneNumericVariantGetter* InDynamicValue);
+
+
+	/**
+	 * If this variant wraps a UMovieSceneTimeWarpGetter, turn it into an unsafe weak reference.
+	 * @warning: This will result in a dangling pointer if it is not referenced strongly elsewhere. Use with caution.
+	 */
+	MOVIESCENE_API void MakeWeakUnsafe();
 
 
 	/**
@@ -217,6 +237,9 @@ private:
 	static constexpr uint64 TYPE_CustomPtr = 0x0000000000000000u; // INTENTIONALLY ZERO: Special value for TYPE_Bits when our data points to a UMovieSceneNumericVariantGetter*. 
 	static constexpr uint64 PAYLOAD_Bits   = 0x0000FFFFFFFFFFFFu; // Bitmask specifying valid bits that can be used for custom payloads when any of TAGGED_Bits is set
 
+	static constexpr uint64 CUSTOMPTR_FlagBits = 0x0000000000000003u; // Low bitmask that (ab)uses the alignment of UMovieSceneNumericVariantGetter to encode additional flags
+	static constexpr uint64 CUSTOMPTR_Weak     = 0x0000000000000001u; // Low bit that signifies the wrapped custom pointer should not be reported to the reference graph.
+
 	static constexpr uint64 TAGGED_Bits   = SIGN_Bit | EXP_Bits | QUIET_Bit;
 
 
@@ -225,6 +248,13 @@ private:
 		checkSlow(IsLiteral());
 		return *reinterpret_cast<double*>(Data);
 	}
+
+
+	/**
+	 * Checks whether this variant has the weak ptr flag.
+	 * @note: Only valid to be called if IsCustomPtr() is true
+	 */
+	bool HasCustomWeakPtrFlag() const;
 
 private:
 
@@ -236,6 +266,10 @@ private:
 	friend UScriptStruct::TCppStructOps<FMovieSceneNumericVariant>;
 
 	alignas(8) uint8 Data[8];
+
+#if UE_MOVIESCENE_WEAKNUMERICVARIANT_CHECKS
+	TWeakObjectPtr<UMovieSceneNumericVariantGetter> WeakCustomGetter;
+#endif
 };
 
 template<>

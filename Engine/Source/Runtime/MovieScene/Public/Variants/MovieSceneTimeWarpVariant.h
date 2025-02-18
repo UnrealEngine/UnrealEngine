@@ -193,6 +193,15 @@ struct FMovieSceneTimeWarpVariant
 	}
 
 
+	/**
+	 * If this variant wraps a UMovieSceneTimeWarpGetter, turn it into an unsafe weak reference.
+	 * @warning: This will result in a dangling pointer if it is not referenced strongly elsewhere. Use with caution.
+	 */
+	void MakeWeakUnsafe()
+	{
+		Variant.MakeWeakUnsafe();
+	}
+
 public:
 
 
