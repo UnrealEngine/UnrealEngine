@@ -1516,7 +1516,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private StringBuilder AppendInClassIInterface(StringBuilder builder, UhtClass classObj, List<UhtFunction> callbackFunctions, string api)
 		{
-			string interfaceSourceName = "I" + classObj.EngineName;
+			string interfaceSourceName = classObj.GetNativeInterfaceName();
 
 			builder.Append("protected: \\\r\n");
 			builder.Append("\tvirtual ~").Append(interfaceSourceName).Append("() {} \\\r\n");

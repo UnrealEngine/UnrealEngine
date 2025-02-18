@@ -1354,9 +1354,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder
 					.Append("\telse if (auto I = (")
 					.Append(function.FunctionFlags.HasAnyFlags(EFunctionFlags.Const) ? "const I" : "I")
-					.Append(classObj.EngineName)
-					.Append("*)(O->GetNativeInterfaceAddress(U")
-					.Append(classObj.EngineName)
+					.Append(classObj.SourceName[1..])
+					.Append("*)(O->GetNativeInterfaceAddress(")
+					.Append(classObj.SourceName)
 					.Append("::StaticClass())))\r\n");
 				builder.Append("\t{\r\n");
 				builder.Append("\t\t");
