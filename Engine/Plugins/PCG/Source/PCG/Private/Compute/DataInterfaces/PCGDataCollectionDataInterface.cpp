@@ -543,7 +543,7 @@ FComputeDataProviderRenderProxy* UPCGDataCollectionDataProvider::GetRenderProxy(
 
 			This->bReadbackComplete = true;
 
-			PCGHelpers::ExecuteOnGameThread(UE_SOURCE_LOCATION, [ThisWeak=ThisWeak, OutputPinLabelAlias=This->OutputPinLabelAlias]()
+			ExecuteOnGameThread(UE_SOURCE_LOCATION, [ThisWeak=ThisWeak, OutputPinLabelAlias=This->OutputPinLabelAlias]()
 			{
 				TStrongObjectPtr<UPCGDataCollectionDataProvider> This = ThisWeak.Pin();
 				if (This)
@@ -682,7 +682,7 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 		const TRefCountPtr<FRDGPooledBuffer> ExportedPooledBuffer = GraphBuilder.ConvertToExternalBuffer(Buffer);
 		GraphBuilder.SetBufferAccessFinal(Buffer, ERHIAccess::CopySrc);
 
-		PCGHelpers::ExecuteOnGameThread(UE_SOURCE_LOCATION, [ExportedPooledBuffer, DataProviderWeakPtr=DataProviderWeakPtr, PinDesc=PinDesc, OutputPinLabel=OutputPinLabel, SizeBytes=SizeBytes, ExportMode=ExportMode, OutputPinLabelAlias=OutputPinLabelAlias]()
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [ExportedPooledBuffer, DataProviderWeakPtr=DataProviderWeakPtr, PinDesc=PinDesc, OutputPinLabel=OutputPinLabel, SizeBytes=SizeBytes, ExportMode=ExportMode, OutputPinLabelAlias=OutputPinLabelAlias]()
 		{
 			// Obtain objects. No ensures added because a graph cancellation could feasibly destroy some or all of these.
 			UPCGDataCollectionDataProvider* DataProvider = DataProviderWeakPtr.Get();

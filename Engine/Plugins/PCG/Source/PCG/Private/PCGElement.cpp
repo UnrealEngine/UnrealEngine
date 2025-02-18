@@ -417,7 +417,7 @@ bool IPCGElement::ConvertInputsIfNeeded(FPCGContext* Context) const
 			Context->bIsPaused = true;
 
 			// Not ready to execute and unlikely to be in the very short term, sleep until next frame.
-			PCGHelpers::ExecuteOnGameThread(UE_SOURCE_LOCATION, [ContextHandle = Context->GetOrCreateHandle()]()
+			ExecuteOnGameThread(UE_SOURCE_LOCATION, [ContextHandle = Context->GetOrCreateHandle()]()
 			{
 				if (TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin())
 				{

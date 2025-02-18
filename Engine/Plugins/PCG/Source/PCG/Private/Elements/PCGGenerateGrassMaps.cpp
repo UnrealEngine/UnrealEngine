@@ -425,7 +425,7 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 			GraphBuilder.Execute();
 
 			// Pass exported buffer back to game thread and wake up this element.
-			PCGHelpers::ExecuteOnGameThread(UE_SOURCE_LOCATION, [ContextHandle, GrassMapExported]()
+			ExecuteOnGameThread(UE_SOURCE_LOCATION, [ContextHandle, GrassMapExported]()
 			{
 				if (FPCGGenerateGrassMapsContext* Context = FPCGContext::GetContextFromHandle<FPCGGenerateGrassMapsContext>(ContextHandle))
 				{

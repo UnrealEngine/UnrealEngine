@@ -156,6 +156,7 @@ namespace PCGHelpers
 		Array = std::move(TempArray);
 	}
 
+	/** Execute given functor on game thread. If called from game thread, executes immediately. */
 	template<typename FunctorType>
 	void ExecuteOnGameThread(const TCHAR* DebugName, FunctorType&& Functor)
 	{
