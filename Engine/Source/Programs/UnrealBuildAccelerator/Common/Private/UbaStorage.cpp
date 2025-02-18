@@ -2295,7 +2295,8 @@ namespace uba
 	{
 		FileHandle fileHandle;
 		if (!OpenFileSequentialRead(m_logger, fileName, fileHandle))
-			return false;
+			return m_logger.Error(TC("[CalculateCasKey] OpenFileSequentialRead failed for %s (%s)"), fileName, LastErrorToText().data);
+
 		auto fileGuard = MakeGuard([&](){ CloseFile(fileName, fileHandle); });
 
 		u64 fileSize;
