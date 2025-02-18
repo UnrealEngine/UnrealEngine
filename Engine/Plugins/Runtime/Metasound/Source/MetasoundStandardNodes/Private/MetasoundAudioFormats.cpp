@@ -196,6 +196,7 @@ namespace Metasound
 			Info.Author = PluginAuthor;
 			Info.PromptIfMissing = PluginNodeMissingPrompt;
 			Info.DefaultInterface = CreateVertexInterface(InOutputName);
+			Info.bDeprecated = true;
 
 			return Info;
 		};
@@ -330,6 +331,7 @@ namespace Metasound
 			Info.Author = PluginAuthor;
 			Info.PromptIfMissing = PluginNodeMissingPrompt;
 			Info.DefaultInterface = CreateVertexInterface(InInputName);
+			Info.bDeprecated = true;
 
 			return Info;
 		};
@@ -434,6 +436,7 @@ namespace Metasound
 			Info.Author = PluginAuthor;
 			Info.PromptIfMissing = PluginNodeMissingPrompt;
 			Info.DefaultInterface = CreateVertexInterface(InOutputName);
+			Info.bDeprecated = true;
 
 			return Info;
 		};
@@ -567,6 +570,7 @@ namespace Metasound
 			Info.Author = PluginAuthor;
 			Info.PromptIfMissing = PluginNodeMissingPrompt;
 			Info.DefaultInterface = CreateVertexInterface(InInputName);
+			Info.bDeprecated = true;
 
 			return Info;
 		};
@@ -620,6 +624,20 @@ namespace Metasound
 
 	template<>
 	struct TEnableAutoArrayTypeRegistration<FStereoAudioFormat>
+	{
+		static constexpr bool Value = false;
+	};
+
+	// Disable constructor inputs/outputs
+	template<>
+	struct TEnableConstructorVertex<FMonoAudioFormat>
+	{
+		static constexpr bool Value = false;
+	};
+
+	// Disable constructor inputs/outputs
+	template<>
+	struct TEnableConstructorVertex<FStereoAudioFormat>
 	{
 		static constexpr bool Value = false;
 	};

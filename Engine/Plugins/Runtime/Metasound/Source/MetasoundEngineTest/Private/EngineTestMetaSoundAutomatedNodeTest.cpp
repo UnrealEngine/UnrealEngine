@@ -735,7 +735,7 @@ namespace Metasound::EngineTest{
 	}
 
 
-	void GetAllRegisteredNodes(TArray<FString>& OutBeautifiedNames, TArray <FString>& OutTestCommands)
+	void GetAllRegisteredNodes(TArray<FString>& OutBeautifiedNames, TArray <FString>& OutTestCommands, bool bInIncludeDeprecatedNodes)
 	{
 		using namespace Metasound;
 
@@ -750,6 +750,11 @@ namespace Metasound::EngineTest{
 			{
 				continue;
 			}
+			else if (!bInIncludeDeprecatedNodes && NodeClass.Metadata.GetIsDeprecated())
+			{
+				// Optionally skip deprecated classes. 
+				continue;
+			}
 
 			OutBeautifiedNames.Add(FString::Printf(TEXT("%s %s"), *NodeClass.Metadata.GetClassName().ToString(), *NodeClass.Metadata.GetVersion().ToString()));
 
@@ -759,7 +764,7 @@ namespace Metasound::EngineTest{
 		}
 	}
 
-	void GetAllRegisteredNativeNodes(TArray<FString>& OutBeautifiedNames, TArray <FString>& OutTestCommands)
+	void GetAllRegisteredNativeNodes(TArray<FString>& OutBeautifiedNames, TArray <FString>& OutTestCommands, bool bInIncludeDeprecatedNodes)
 	{
 		using namespace Metasound;
 
@@ -775,6 +780,11 @@ namespace Metasound::EngineTest{
 			// Exclude template classes because they cannot be created directly from the node registry
 			if (NodeClass.Metadata.GetType() == EMetasoundFrontendClassType::Template)
 			{
+				continue;
+			}
+			else if (!bInIncludeDeprecatedNodes && NodeClass.Metadata.GetIsDeprecated())
+			{
+				// Optionally skip deprecated classes. 
 				continue;
 			}
 
