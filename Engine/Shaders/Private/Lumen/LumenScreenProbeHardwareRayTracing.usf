@@ -59,6 +59,7 @@ float FarFieldBias;
 float FarFieldMaxTraceDistance;
 float PullbackBias;
 float NormalBias;
+float BiasForTracesFromHairPixels;
 float AvoidSelfIntersectionTraceDistance;
 float SkipFirstTwoSidedHitDistance;
 float MinTraceDistanceToSampleSurfaceCache;
@@ -107,6 +108,11 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenScreenProbeGatherHardwareRayTracing)
 			Ray.TMin = max(Ray.TMin, FarFieldBias);
 		}
 		#endif
+
+		if (GetScreenProbeIsHair(ScreenProbeAtlasCoord))
+		{
+			Ray.TMin = max(Ray.TMin, BiasForTracesFromHairPixels);
+		}
 
 		float3 ProbeWorldNormalForBiasing = GetScreenProbeNormalForBiasing(ScreenProbeAtlasCoord, Ray.Direction);
 		Ray.Origin += NormalBias * ProbeWorldNormalForBiasing;

@@ -159,13 +159,13 @@ float2 GetScreenUVFromScreenProbePosition(uint2 ScreenProbeScreenPosition)
 	return (ScreenCoord + .5f) * View.BufferSizeAndInvSize.zw;
 }
 
-uint EncodeScreenProbeSpeed(float ProbeSpeed, bool bTwoSidedFoliage, bool bSupportsScreenTraces)
+uint EncodeScreenProbeSpeed(float ProbeSpeed, bool bTwoSidedFoliage, bool bHair)
 {
 	// Value stored as f16
 	// * Sign bit stores bTwoSidedFoliage
-	// * LSB of mantissa stores bSupportsScreenTraces
+	// * LSB of mantissa stores bHair
 	// 0111 1111 1111 1110
-	return (f32tof16(ProbeSpeed) & 0x7FFE)  | (bTwoSidedFoliage ? 0x8000 : 0) | (bSupportsScreenTraces ? 0x1 : 0);
+	return (f32tof16(ProbeSpeed) & 0x7FFE)  | (bTwoSidedFoliage ? 0x8000 : 0) | (bHair ? 0x1 : 0);
 }
 
 bool GetScreenProbeIsTwoSidedFoliage(uint2 ScreenProbeAtlasCoord)
@@ -174,7 +174,7 @@ bool GetScreenProbeIsTwoSidedFoliage(uint2 ScreenProbeAtlasCoord)
 	return (Encoded & 0x8000) != 0;
 }
 
-bool GetScreenProbeSupportsScreenTraces(uint2 ScreenProbeAtlasCoord)
+bool GetScreenProbeIsHair(uint2 ScreenProbeAtlasCoord)
 {
 	uint Encoded = ScreenProbeWorldSpeed.Load(int3(ScreenProbeAtlasCoord, 0));
 	return (Encoded & 0x1) != 0;

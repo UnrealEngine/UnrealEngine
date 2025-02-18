@@ -37,8 +37,6 @@ RWTexture2D<UNORM float2> RWScreenProbeWorldNormal;
 RWTexture2D<float4> RWScreenProbeTranslatedWorldPosition;
 Texture2DArray<uint> ShortRangeAOTexture;
 
-uint bSupportsHairScreenTraces;
-
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FScreenProbeMaterial
@@ -47,7 +45,7 @@ struct FScreenProbeMaterial
 	float SceneDepth;
 	bool bIsValid;
 	bool bHasBackfaceDiffuse;
-	bool bSupportsScreenTraces;
+	bool bHair;
 };
 
 FScreenProbeMaterial GetScreenProbeMaterial(uint2 PixelPos)
@@ -58,7 +56,7 @@ FScreenProbeMaterial GetScreenProbeMaterial(uint2 PixelPos)
 	Out.SceneDepth = Material.SceneDepth;
 	Out.bIsValid = IsValid(Material);
 	Out.bHasBackfaceDiffuse = HasBackfaceDiffuse(Material);
-	Out.bSupportsScreenTraces = SupportsScreenTraces(Material, bSupportsHairScreenTraces);
+	Out.bHair = IsHair(Material);
 	return Out;
 }
 
@@ -98,7 +96,7 @@ void WriteDownsampledProbeMaterial(float2 ScreenUV, uint2 ScreenProbeAtlasCoord,
 		ProbeWorldVelocity = ProbeTranslatedWorldPosition - GetPrevTranslatedWorldPosition(ProbeHistoryScreenPosition);
 	}
 
-	RWScreenProbeWorldSpeed[ScreenProbeAtlasCoord] = EncodeScreenProbeSpeed(length(ProbeWorldVelocity), ProbeMaterial.bHasBackfaceDiffuse, ProbeMaterial.bSupportsScreenTraces);
+	RWScreenProbeWorldSpeed[ScreenProbeAtlasCoord] = EncodeScreenProbeSpeed(length(ProbeWorldVelocity), ProbeMaterial.bHasBackfaceDiffuse, ProbeMaterial.bHair);
 
 	RWScreenProbeTranslatedWorldPosition[ScreenProbeAtlasCoord] = float4(ProbeTranslatedWorldPosition, 0.0f);
 }
@@ -678,7 +676,6 @@ void ScreenProbeTileClassificationMarkCS(
 				}
 
 				const bool bHasBackfaceDiffuse = HasBackfaceDiffuse(Material);
-				const bool bSupportsScreenTraces = SupportsScreenTraces(Material, bSupportsHairScreenTraces);
 				const float DiffuseLerp = GetDiffuseLerp(Material.Roughness, bHasBackfaceDiffuse);
 				const float LumenSpecularRayAlpha = LumenCombineReflectionsAlpha(Material.Roughness, bHasBackfaceDiffuse);
 				if ((DiffuseLerp < 1.0f && LumenSpecularRayAlpha < 1.0f) || NeedsLumenClearCoatRoughReflections(Material.TopLayerRoughness, IsClearCoat(Material)))
