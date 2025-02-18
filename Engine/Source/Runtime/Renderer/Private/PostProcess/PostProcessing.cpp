@@ -694,6 +694,7 @@ void AddPostProcessingPasses(
 		const bool bEyeAdaptationEnabled =
 			// Skip for transient views.
 			bHasViewState &&
+			View.HasEyeAdaptationViewState() &&
 			// Skip for secondary views in a stereo setup.
 			bPrimaryView;
 

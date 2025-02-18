@@ -55,7 +55,7 @@ float GetMobileDepthOfFieldScale(const FViewInfo& View)
 
 bool IsMobileEyeAdaptationEnabled(const FViewInfo& View)
 {
-	return View.ViewState != nullptr && View.Family->EngineShowFlags.EyeAdaptation && CVarMobileEyeAdaptation.GetValueOnRenderThread() == 1 && IsMobileHDR();
+	return View.ViewState != nullptr && View.HasEyeAdaptationViewState() && View.Family->EngineShowFlags.EyeAdaptation && CVarMobileEyeAdaptation.GetValueOnRenderThread() == 1 && IsMobileHDR();
 }
 
 //Following variations are always generated

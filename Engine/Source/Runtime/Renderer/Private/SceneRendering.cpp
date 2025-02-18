@@ -2419,8 +2419,11 @@ void FViewInfo::EnqueueEyeAdaptationExposureBufferReadback(FRDGBuilder& GraphBui
 
 bool FViewInfo::ShouldUpdateEyeAdaptationBuffer() const
 {
-	// If this view owns its eye adaptation view state (no secondary view state set, or secondary view state is equal), it should update
-	if (!EyeAdaptationViewState || EyeAdaptationViewState == reinterpret_cast<const FSceneViewStateInterface*>(ViewState))
+	// This code should only be reached if eye adaptation is enabled (calling code should check HasEyeAdaptationViewState())
+	check(EyeAdaptationViewState);
+
+	// If this view owns its eye adaptation view state (equal to main view state), it should update
+	if (EyeAdaptationViewState == reinterpret_cast<const FSceneViewStateInterface*>(ViewState))
 	{
 		return true;
 	}

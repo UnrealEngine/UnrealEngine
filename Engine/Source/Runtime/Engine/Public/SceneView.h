@@ -2009,6 +2009,11 @@ public:
 		return bAllowRayTracing && (!bIsSceneCapture || bSceneCaptureUsesRayTracing);
 	}
 
+	inline bool HasEyeAdaptationViewState() const
+	{
+		return EyeAdaptationViewState != nullptr;
+	}
+
 protected:
 	friend class FViewSnapshotCache;
 
