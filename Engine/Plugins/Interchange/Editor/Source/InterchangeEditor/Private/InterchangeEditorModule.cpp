@@ -99,6 +99,11 @@ bool FInterchangeEditorModule::IsAvailable()
 
 void FInterchangeEditorModule::StartupModule()
 {
+	if (IsRunningCookCommandlet())
+	{
+		return;
+	}
+
 	using namespace UE::Interchange;
 
 	auto RegisterItems = [this]()
