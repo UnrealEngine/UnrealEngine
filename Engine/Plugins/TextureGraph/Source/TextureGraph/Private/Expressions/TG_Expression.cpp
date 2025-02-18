@@ -296,7 +296,10 @@ void UTG_Expression::SetupAndEvaluate(FTG_EvaluationContext* InContext)
 		{
 			FTG_Variant& Variant = OutputVar.Value.Var->GetAs<FTG_Variant>();
 			if (Variant.IsTexture())
-				Variant.GetTexture().Descriptor = BaseOutputSettings;
+			{
+				FTG_Texture& Texture = Variant.GetTexture();
+				Texture.Descriptor = BaseOutputSettings;
+			}
 		}
 		OutputVar.Value.Var->CopyTo(this, OutputVar.Value.Argument);
 	}
