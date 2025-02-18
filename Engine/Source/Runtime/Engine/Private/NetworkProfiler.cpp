@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "Net/NetworkProfiler.h"
+#include "AutoRTFM/AutoRTFM.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/Paths.h"
@@ -594,6 +595,16 @@ void FNetworkProfiler::TrackReplicatePropertiesMetadata(const UObject* Object, T
 	}
 }
 
+void FNetworkProfiler::SerializeReplicateProperty( uint32 NameTableIndex, uint16 NumBits, UNetConnection* Connection )
+{
+	SetCurrentConnection( Connection );
+
+	uint8 Type = NPTYPE_ReplicateProperty;
+	(*FileWriter) << Type;
+	(*FileWriter).SerializeIntPacked( NameTableIndex );
+	(*FileWriter) << NumBits;
+}
+
 /**
  * Track property being replicated.
  *
@@ -604,33 +615,57 @@ void FNetworkProfiler::TrackReplicateProperty( const FProperty* Property, uint16
 {
 	if(bIsTrackingEnabled && !!!IgnorePropertyCount)
 	{
-		SCOPE_LOCK_REF(CriticalSection);
-
-		SetCurrentConnection( Connection );
+		UE::TScopeLock ScopeLock(CriticalSection);
 
 		uint32 NameTableIndex = GetNameTableIndex( Property->GetName() );
 
-		uint8 Type = NPTYPE_ReplicateProperty;
-		(*FileWriter) << Type;
-		(*FileWriter).SerializeIntPacked( NameTableIndex );
-		(*FileWriter) << NumBits;
+		if (AutoRTFM::IsClosed())
+		{
+			UE_AUTORTFM_ONCOMMIT(this, NameTableIndex, NumBits, Connection)
+			{
+				UE::TScopeLock ScopeLock2(CriticalSection);
+
+				SerializeReplicateProperty(NameTableIndex, NumBits, Connection);
+			};
+		}
+		else
+		{
+			SerializeReplicateProperty(NameTableIndex, NumBits, Connection);
+		}
 	}
+}
+
+void FNetworkProfiler::SerializeWritePropertyHeader( uint32 NameTableIndex, uint16 NumBits, UNetConnection* Connection )
+{
+	SetCurrentConnection( Connection );
+
+	uint8 Type = NPTYPE_WritePropertyHeader;
+	(*FileWriter) << Type;
+	(*FileWriter).SerializeIntPacked( NameTableIndex );
+	(*FileWriter) << NumBits;
 }
 
 void FNetworkProfiler::TrackWritePropertyHeader( const FProperty* Property, uint16 NumBits, UNetConnection* Connection )
 {
 	if( bIsTrackingEnabled )
 	{
-		SCOPE_LOCK_REF(CriticalSection);
-
-		SetCurrentConnection( Connection );
+		UE::TScopeLock ScopeLock(CriticalSection);
 
 		uint32 NameTableIndex = GetNameTableIndex( Property->GetName() );
 
-		uint8 Type = NPTYPE_WritePropertyHeader;
-		(*FileWriter) << Type;
-		(*FileWriter).SerializeIntPacked( NameTableIndex );
-		(*FileWriter) << NumBits;
+		if (AutoRTFM::IsClosed())
+		{
+			UE_AUTORTFM_ONCOMMIT(this, NameTableIndex, NumBits, Connection)
+			{
+				UE::TScopeLock ScopeLock2(CriticalSection);
+
+				SerializeWritePropertyHeader(NameTableIndex, NumBits, Connection);
+			};
+		}
+		else
+		{
+			SerializeWritePropertyHeader(NameTableIndex, NumBits, Connection);
+		}
 	}
 }
 
@@ -795,52 +830,93 @@ void FNetworkProfiler::TrackExportBunch( uint16 NumBits, UNetConnection* Connect
 	}
 }
 
- 
+void FNetworkProfiler::SerializeBeginContentBlock( uint32 NameTableIndex, uint16 NumBits, UNetConnection* Connection )
+{
+	SetCurrentConnection( Connection );
+
+	uint8 Type = NPTYPE_BeginContentBlock;
+	(*FileWriter) << Type;
+	(*FileWriter).SerializeIntPacked( NameTableIndex );
+	(*FileWriter) << NumBits;
+}
+
 void FNetworkProfiler::TrackBeginContentBlock( UObject* Object, uint16 NumBits, UNetConnection* Connection )
 {
 	if ( bIsTrackingEnabled )
 	{
-		SCOPE_LOCK_REF(CriticalSection);
-
-		SetCurrentConnection( Connection );
+		UE::TScopeLock ScopeLock(CriticalSection);
 
 		uint32 NameTableIndex = GetNameTableIndex( Object != nullptr ? Object->GetName() : UnknownName );
 
-		uint8 Type = NPTYPE_BeginContentBlock;
-		(*FileWriter) << Type;
-		(*FileWriter).SerializeIntPacked( NameTableIndex );
-		(*FileWriter) << NumBits;
+		if (AutoRTFM::IsClosed())
+		{
+			UE_AUTORTFM_ONCOMMIT(this, NameTableIndex, NumBits, Connection)
+			{
+				UE::TScopeLock ScopeLock2(CriticalSection);
+
+				SerializeBeginContentBlock(NameTableIndex, NumBits, Connection);
+			};
+		}
+		else
+		{
+			SerializeBeginContentBlock(NameTableIndex, NumBits, Connection);
+		}
 	 }
+}
+
+void FNetworkProfiler::SerializeEndContentBlock( uint32 NameTableIndex, uint16 NumBits, UNetConnection* Connection )
+{
+	SetCurrentConnection( Connection );
+
+	uint8 Type = NPTYPE_EndContentBlock;
+	(*FileWriter) << Type;
+	(*FileWriter).SerializeIntPacked( NameTableIndex );
+	(*FileWriter) << NumBits;
 }
 
 void FNetworkProfiler::TrackEndContentBlock( UObject* Object, uint16 NumBits, UNetConnection* Connection )
 {
 	if ( bIsTrackingEnabled )
 	{
-		SCOPE_LOCK_REF(CriticalSection);
-
-		SetCurrentConnection( Connection );
+		UE::TScopeLock ScopeLock(CriticalSection);
 
 		uint32 NameTableIndex = GetNameTableIndex( Object != nullptr ? Object->GetName() : UnknownName );
 
-		uint8 Type = NPTYPE_EndContentBlock;
-		(*FileWriter) << Type;
-		(*FileWriter).SerializeIntPacked( NameTableIndex );
-		(*FileWriter) << NumBits;
+		if (AutoRTFM::IsClosed())
+		{
+			UE_AUTORTFM_ONCOMMIT(this, NameTableIndex, NumBits, Connection)
+			{
+				UE::TScopeLock ScopeLock2(CriticalSection);
+
+				SerializeEndContentBlock(NameTableIndex, NumBits, Connection);
+			};
+		}
+		else
+		{
+			SerializeEndContentBlock(NameTableIndex, NumBits, Connection);
+		}
 	}
+}
+
+void FNetworkProfiler::SerializeWritePropertyHandle( uint16 NumBits, UNetConnection* Connection )
+{
+	SetCurrentConnection( Connection );
+
+	uint8 Type = NPTYPE_WritePropertyHandle;
+	(*FileWriter) << Type;
+	(*FileWriter) << NumBits;
 }
 
 void FNetworkProfiler::TrackWritePropertyHandle( uint16 NumBits, UNetConnection* Connection )
 {
 	if (bIsTrackingEnabled && !!!IgnorePropertyCount)
 	{
-		SCOPE_LOCK_REF(CriticalSection);
+		UE_AUTORTFM_ONCOMMIT(this, NumBits, Connection)
+		{
+			SCOPE_LOCK_REF(CriticalSection);
 
-		SetCurrentConnection( Connection );
-
-		uint8 Type = NPTYPE_WritePropertyHandle;
-		(*FileWriter) << Type;
-		(*FileWriter) << NumBits;
+			SerializeWritePropertyHandle(NumBits, Connection);
+		};
 	}
 }
 
