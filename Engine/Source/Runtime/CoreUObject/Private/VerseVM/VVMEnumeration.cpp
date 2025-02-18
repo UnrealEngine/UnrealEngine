@@ -71,6 +71,10 @@ VEnumeration::VEnumeration(FAllocationContext Context, int32 InNumEnumerators)
 	: VNamedType(Context, &GlobalTrivialEmergentType.Get(Context), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false)
 	, NumEnumerators(InNumEnumerators)
 {
+	for (int32 Index = 0; Index < NumEnumerators; ++Index)
+	{
+		new (&Enumerators[Index]) TWriteBarrier<VEnumerator>{};
+	}
 }
 
 UEnum* VEnumeration::CreateUEType(FAllocationContext Context)

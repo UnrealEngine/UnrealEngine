@@ -133,6 +133,19 @@ void VProcedure::SerializeLayout(FAllocationContext Context, VProcedure*& This, 
 			NumOpLocations,
 			NumRegisterNames);
 	}
+
+	void* OpBytes = nullptr;
+	TArray<uint8> SanitizedOpCodes;
+	if (Visitor.IsLoading())
+	{
+		OpBytes = This->GetOpsBegin();
+	}
+	else
+	{
+		SanitizedOpCodes = This->SanitizeOpCodes();
+		OpBytes = SanitizedOpCodes.GetData();
+	}
+	Visitor.VisitBulkData(OpBytes, NumOpBytes, TEXT("OpBytes"));
 }
 
 void VProcedure::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
@@ -144,18 +157,6 @@ void VProcedure::SerializeImpl(FAllocationContext Context, FStructuredArchiveVis
 	Visitor.Visit(GetNamedParamsBegin(), GetNamedParamsEnd(), TEXT("NamedParameters"));
 	Visitor.Visit(GetConstantsBegin(), GetConstantsEnd(), TEXT("Constants"));
 
-	void* OpBytes = nullptr;
-	TArray<uint8> SanitizedOpCodes;
-	if (Visitor.IsLoading())
-	{
-		OpBytes = GetOpsBegin();
-	}
-	else
-	{
-		SanitizedOpCodes = SanitizeOpCodes();
-		OpBytes = SanitizedOpCodes.GetData();
-	}
-	Visitor.VisitBulkData(OpBytes, NumOpBytes, TEXT("OpBytes"));
 	Visitor.VisitArray(TEXT("OperandValues"), [this, &Visitor] {
 		ForEachOpCode([this, &Visitor](auto& Op) {
 			Op.ForEachOperand([this, &Visitor](EOperandRole, auto& Operand, const TCHAR* OperandName) {

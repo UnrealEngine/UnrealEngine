@@ -55,6 +55,10 @@ inline VArchetype::VArchetype(FAllocationContext Context, const uint32 InNumEntr
 	: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 	, NumEntries(InNumEntries)
 {
+	for (uint32 Index = 0; Index < NumEntries; ++Index)
+	{
+		new (&Entries[Index]) VEntry{};
+	}
 }
 
 inline VArchetype::VEntry VArchetype::VEntry::Constant(FAllocationContext Context, VUniqueString& InField, bool bInNative, bool bIsInstanced, VValue InType, VValue InValue)

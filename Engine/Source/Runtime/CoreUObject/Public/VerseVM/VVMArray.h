@@ -43,12 +43,17 @@ struct VArray : VArrayBase
 		return *new (Context.AllocateFastCell(sizeof(VArray))) VArray(Context, String, &GlobalTrivialEmergentType.Get(Context));
 	}
 
+	static VArray& New(FAllocationContext Context)
+	{
+		return VArray::New(Context, 0, EArrayType::None);
+	}
+
 	static void SerializeLayout(FAllocationContext Context, VArray*& This, FStructuredArchiveVisitor& Visitor) { SerializeLayoutImpl<VArray>(Context, This, Visitor); }
 
 private:
 	friend struct VMutableArray;
 	VArray(FAllocationContext Context, uint32 InNumValues, EArrayType ArrayType)
-		: VArrayBase(Context, InNumValues, ArrayType, &GlobalTrivialEmergentType.Get(Context)) {}
+		: VArrayBase(Context, InNumValues, InNumValues, ArrayType, &GlobalTrivialEmergentType.Get(Context)) {}
 
 	VArray(FAllocationContext Context, std::initializer_list<VValue> InitList)
 		: VArrayBase(Context, InitList, &GlobalTrivialEmergentType.Get(Context)) {}

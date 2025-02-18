@@ -256,6 +256,14 @@ private:
 		{
 			new (UnwindEdge) FUnwindEdge{};
 		}
+		for (FOpLocation* OpLocation = GetOpLocationsBegin(); OpLocation != GetOpLocationsEnd(); ++OpLocation)
+		{
+			new (OpLocation) FOpLocation{};
+		}
+		for (FRegisterName* RegisterName = GetRegisterNamesBegin(); RegisterName != GetRegisterNamesEnd(); ++RegisterName)
+		{
+			new (RegisterName) FRegisterName{};
+		}
 	}
 
 	template <typename FuncType>

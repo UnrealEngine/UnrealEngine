@@ -43,11 +43,6 @@ public:
 		return *new (Context.AllocateFastCell(sizeof(VMutableArray))) VMutableArray(Context, NumValues, InitialCapacity, ArrayType);
 	}
 
-	static VMutableArray& New(FAllocationContext Context, uint32 NumValues, EArrayType ArrayType)
-	{
-		return VMutableArray::New(Context, NumValues, NumValues, ArrayType);
-	}
-
 	static VMutableArray& New(FAllocationContext Context, std::initializer_list<VValue> InitList)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VMutableArray))) VMutableArray(Context, InitList);

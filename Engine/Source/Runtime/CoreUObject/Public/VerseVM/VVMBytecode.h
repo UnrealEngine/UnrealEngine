@@ -213,6 +213,8 @@ struct FRegisterName
 	FRegisterIndex Index;
 	TWriteBarrier<VUniqueString> Name;
 
+	FRegisterName() = default;
+
 	FRegisterName(FAccessContext InContext, FRegisterIndex InIndex, VUniqueString& InName)
 		: Index(InIndex)
 		, Name(InContext, InName)

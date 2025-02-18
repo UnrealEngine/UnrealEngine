@@ -178,6 +178,21 @@ void VArrayBase::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocation
 
 void VArrayBase::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
 {
+	uint32 NumValues = Num();
+	Visitor.Visit(NumValues, TEXT("NumValues"));
+
+	std::underlying_type_t<EArrayType> ArrayType = static_cast<std::underlying_type_t<EArrayType>>(GetArrayType());
+	if (NumValues == 0)
+	{
+		ArrayType = static_cast<std::underlying_type_t<EArrayType>>(EArrayType::None);
+	}
+	Visitor.Visit(ArrayType, TEXT("ArrayType"));
+
+	if (Visitor.IsLoading() && NumValues)
+	{
+		SetBufferWithStoreBarrier(Context, VBuffer(Context, NumValues, NumValues, EArrayType{ArrayType}));
+	}
+
 	if (GetArrayType() != EArrayType::VValue)
 	{
 		Visitor.VisitBulkData(GetData(), ByteLength(), TEXT("Elements"));

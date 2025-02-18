@@ -306,6 +306,10 @@ VClass::VClass(FAllocationContext Context, uint32 InNumInherited)
 	: VNamedType(Context, &GlobalTrivialEmergentType.Get(Context), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false)
 	, NumInherited(InNumInherited)
 {
+	for (uint32 Index = 0; Index < NumInherited; ++Index)
+	{
+		new (&Inherited[Index]) TWriteBarrier<VClass>{};
+	}
 }
 
 VValueObject& VClass::NewVObject(FAllocationContext Context, VArchetype& InArchetype)

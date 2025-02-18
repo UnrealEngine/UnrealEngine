@@ -258,11 +258,6 @@ protected:
 		}
 	}
 
-	VArrayBase(FAllocationContext Context, uint32 NumValues, EArrayType ArrayType, VEmergentType* Type)
-		: VArrayBase(Context, NumValues, NumValues, ArrayType, Type)
-	{
-	}
-
 	VArrayBase(FAllocationContext Context, std::initializer_list<VValue> InitList, VEmergentType* Type)
 		: VHeapValue(Context, Type)
 	{

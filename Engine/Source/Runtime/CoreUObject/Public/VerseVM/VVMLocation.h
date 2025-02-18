@@ -15,6 +15,8 @@ struct VUniqueString;
 
 struct FLocation
 {
+	FLocation() = default;
+
 	explicit FLocation(uint32 Line)
 		: Line(Line)
 	{
@@ -41,7 +43,7 @@ struct FLocation
 		Visitor.Visit(Value.Line, TEXT("Line"));
 	}
 
-	uint32 Line;
+	uint32 Line{};
 };
 
 inline FLocation EmptyLocation()

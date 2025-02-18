@@ -150,23 +150,9 @@ inline void VArrayBase::SetValueTransactionally(FAllocationContext Context, uint
 template <typename TArray>
 void VArrayBase::SerializeLayoutImpl(FAllocationContext Context, TArray*& This, FStructuredArchiveVisitor& Visitor)
 {
-	uint32 NumValues = 0;
-	std::underlying_type_t<EArrayType> ArrayType = 0;
-	if (!Visitor.IsLoading())
-	{
-		NumValues = This->Num();
-		ArrayType = static_cast<std::underlying_type_t<EArrayType>>(This->GetArrayType());
-		if (NumValues == 0)
-		{
-			ArrayType = static_cast<std::underlying_type_t<EArrayType>>(EArrayType::None);
-		}
-	}
-
-	Visitor.Visit(NumValues, TEXT("NumValues"));
-	Visitor.Visit(ArrayType, TEXT("ArrayType"));
 	if (Visitor.IsLoading())
 	{
-		This = &TArray::New(Context, NumValues, EArrayType{ArrayType});
+		This = &TArray::New(Context);
 	}
 }
 
