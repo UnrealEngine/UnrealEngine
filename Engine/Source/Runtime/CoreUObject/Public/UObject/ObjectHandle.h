@@ -453,7 +453,9 @@ namespace UE::CoreUObject::Private
 		}
 		else
 		{
-			return ReadObjectHandlePointerNoCheck(LocalHandle);
+			ResolvedObject = ReadObjectHandlePointerNoCheck(LocalHandle);
+			UE::RemoteObject::Handle::TouchResidentObject(ResolvedObject);
+			return ResolvedObject;
 		}
 		Handle = MakeObjectHandle(ResolvedObject);
 		return ResolvedObject;

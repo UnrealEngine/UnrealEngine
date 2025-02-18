@@ -320,6 +320,7 @@ UObject* ResolveObject(const FRemoteObjectStub* Stub, ERemoteReferenceType RefTy
 		// don't want to accidentally migrate them back mid-purge and if the Object memory is still valid (but has EInternalObjectFlags::Remote flag)
 		// we can just return it and let the owner finish its cleanup.
 		// In case of weak object ptrs it's relatively safe to just return null if the object doesn't exist on this server (see CanResolveObject)
+		TouchResidentObject(Object);
 		return Object;
 	}
 
@@ -345,6 +346,7 @@ UObject* ResolveObject(const FRemoteObjectStub* Stub, ERemoteReferenceType RefTy
 
 UObject* ResolveObject(UObject* Object, ERemoteReferenceType RefType /*= ERemoteReferenceType::Strong*/)
 {
+	using namespace UE::RemoteObject::Transfer;
 	using namespace UE::RemoteObject::Private;
 
 	// Begin/FinishDestroy overrides may attempt to access subobjects of objects that have been migrated in which case we
@@ -356,7 +358,14 @@ UObject* ResolveObject(UObject* Object, ERemoteReferenceType RefType /*= ERemote
 		checkf(Stub, TEXT("Failed to find remote object stub for %s"), *GetPathNameSafe(Object));
 		return ResolveObject(Stub, RefType);
 	}
+
+	TouchResidentObject(Object);
 	return Object;
+}
+
+void TouchResidentObject(UObject* Object)
+{
+	UE::RemoteObject::Transfer::TouchResidentObject(Object);
 }
 
 bool CanResolveObject(FRemoteObjectId ObjectId)

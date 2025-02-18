@@ -70,6 +70,9 @@ namespace UE::RemoteObject::Handle
 	* @return Resolved object
 	*/
 	COREUOBJECT_API UObject* ResolveObject(UObject* Object, ERemoteReferenceType RefType = ERemoteReferenceType::Strong);
+	
+	COREUOBJECT_API void TouchResidentObject(UObject* Object);
+
 
 	/**
 	* Resolves a remote object
