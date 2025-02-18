@@ -616,6 +616,13 @@ public:
 	FString ToString() const;
 
 	/**
+	 * Get a textual representation of this box, without min/max values if invalid.
+	 *
+	 * @return A string describing the box.
+	 */
+	FString ToCompactString() const;
+
+	/**
 	 * Get the vertices that make up this box.
 	 * 
 	 * 
@@ -826,6 +833,12 @@ template<typename T>
 FORCEINLINE FString TBox<T>::ToString() const
 {
 	return FString::Printf(TEXT("IsValid=%s, Min=(%s), Max=(%s)"), IsValid ? TEXT("true") : TEXT("false"), *Min.ToString(), *Max.ToString());
+}
+
+template<typename T>
+FORCEINLINE FString TBox<T>::ToCompactString() const
+{
+	return IsValid ? FString::Printf(TEXT("Min=(%s), Max=(%s)"), *Min.ToString(), *Max.ToString()) : TEXT("IsValid=false");
 }
 
 
