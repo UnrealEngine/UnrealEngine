@@ -485,11 +485,11 @@ $ Cache : Address of the uba cache service. Will automatically use cache if conn
 
 $ WriteCache : Set cache to write instead of fetch
 
+$ AllowDetour : Disable all detouring making all actions run outside uba
+
 $ CacheMaxWorkers : Max number of cache download tasks that can execute in parallel
 
 $ ReportCacheMissReason : Report reason a cache miss happened. Useful when searching for determinism/portability issues
-
-$ bDisableHorde : Disable horde all together
 
 ### TestTargetRules
 
@@ -582,6 +582,10 @@ $ ConnectionMode : Connection mode for agent/compute communication for valid mod
 $ Encryption : Encryption to use for agent/compute communication. Note that UBA agent uses its own encryption. for valid modes.
 
 $ UBASentryUrl : Sentry URL to send box data to. Optional.
+
+### Horde2
+
+$ Server : Uri of the Horde server
 
 ### XGE
 
