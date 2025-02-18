@@ -86,18 +86,6 @@ namespace Metasound
 			/** Shared queue used to communicate with running MetaSound instance. */
 			TSharedPtr<TSpscQueue<FParameter>> DataChannel;
 
-			UE_DEPRECATED(5.3, "This constructor is deprecated and will be removed.")
-			FInitParams(const FOperatorSettings& InSettings, uint64 InInstanceID, TArray<FAudioParameter>&& InDefaultParams, const TArray<FSendInfo>& InInfos=TArray<FSendInfo>())
-			: OperatorSettings(InSettings)
-			, InstanceID(InInstanceID)
-			, DefaultParams(MoveTemp(InDefaultParams))
-			{
-				for (const FSendInfo& SendInfo : InInfos)
-				{
-					ValidParameterNames.Add(SendInfo.ParameterName);
-				}
-			}
-
 			FInitParams(const FOperatorSettings& InSettings, uint64 InInstanceID, TArray<FAudioParameter>&& InDefaultParams, TArray<FName>&& InValidParameterNames, TSharedPtr<TSpscQueue<FParameter>> InDataChannel)
 			: OperatorSettings(InSettings)
 			, InstanceID(InInstanceID)
@@ -119,10 +107,6 @@ namespace Metasound
 		FMetaSoundParameterTransmitter(FMetaSoundParameterTransmitter::FInitParams&& InInitParams);
 		virtual ~FMetaSoundParameterTransmitter() = default;
 
-
-		UE_DEPRECATED(5.2, "Use ResetParameters() or OnDeleteActiveSound() instead depending on use case.")
-		bool Reset() override;
-		
 		void AddAvailableParameter(FName InName);
 		void RemoveAvailableParameter(FName InName);
 

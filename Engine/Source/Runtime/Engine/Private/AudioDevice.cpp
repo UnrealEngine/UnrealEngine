@@ -5342,27 +5342,9 @@ void FAudioDevice::InitSoundParams(FActiveSound& InOutActiveSound, TArray<FAudio
 	}
 	else if (bInIsVirtualLoopRealizing)
 	{
-		// Gather parameters from audio component to set on virtual loop when it restarts
-		TArray<FAudioParameter> InstanceParams;
-		uint64 AudioComponentID = InOutActiveSound.GetAudioComponentID();
-		if (AudioComponentID > 0)
-		{
-			if (UAudioComponent* AudioComponent = UAudioComponent::GetAudioComponentFromID(AudioComponentID))
-			{
-				if (ensure(AudioComponent->Sound != nullptr))
-				{
-					// Use instance parameters which will not contain transient parameters
-					InstanceParams = AudioComponent->GetInstanceParameters();
-
-					// create proxies from the UObject references in InstanceParams
-					AudioComponent->Sound->InitParameters(InstanceParams);
-				}
-			}
-		}
-		
-		FAudioParameter::Merge(MoveTemp(InDefaultParams), InstanceParams);
-		
-		InOutActiveSound.InstanceTransmitter->OnRealizeVirtualizedActiveSound(MoveTemp(InstanceParams));
+		// The default parameters should be empty when realizing a virtualized loop. Prior
+		// parameters are already set on the instance transmitter. 
+		InOutActiveSound.InstanceTransmitter->OnRealizeVirtualizedActiveSound(MoveTemp(InDefaultParams));
 	}
 	else
 	{
