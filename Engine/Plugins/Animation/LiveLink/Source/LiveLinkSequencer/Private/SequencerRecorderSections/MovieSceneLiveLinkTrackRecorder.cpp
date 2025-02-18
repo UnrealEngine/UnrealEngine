@@ -117,7 +117,7 @@ void UMovieSceneLiveLinkTrackRecorder::CreateTracks()
 																	, SubjectRole
 																	, StaticData.Get());
 
-	if(bRegistered)
+	if(bRegistered && StaticData->IsValid())
 	{
 		LiveLinkTrack = DoesLiveLinkTrackExist(SubjectName, SubjectRole);
 		if (!LiveLinkTrack.IsValid())
