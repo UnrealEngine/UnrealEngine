@@ -20,6 +20,28 @@ void FPhysicsStanceModifier::AdjustCapsule(UMoverComponent* MoverComp, float Old
 	UpdateTargetHeight<UPhysicsDrivenFallingMode>(MoverComp, OldHalfHeight, NewHalfHeight);
 }
 
+void FPhysicsStanceModifier::OnStart(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
+{
+	Super::OnStart(MoverComp, TimeStep, SyncState, AuxState);
+
+	// Ensures crouching, especially if triggered through state syncing (rollbacks, etc.)  
+	if (UCharacterMoverComponent* CharMoverComp = Cast<UCharacterMoverComponent>(MoverComp))
+	{
+		CharMoverComp->Crouch();
+	}
+}
+
+void FPhysicsStanceModifier::OnEnd(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
+{
+	Super::OnEnd(MoverComp, TimeStep, SyncState, AuxState);
+
+	// Ensures uncrouching, especially if triggered through state syncing (rollbacks, etc.)  
+	if (UCharacterMoverComponent* CharMoverComp = Cast<UCharacterMoverComponent>(MoverComp))
+	{
+		CharMoverComp->UnCrouch();
+	}
+}
+
 bool FPhysicsStanceModifier::CanExpand_Internal(UMoverComponent* MoverComponent, USceneComponent* UpdatedComp, const FMoverSyncState& SyncState) const
 {
 	float StandingHalfHeight = 90;

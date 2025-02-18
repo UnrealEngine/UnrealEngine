@@ -650,14 +650,15 @@ void UMoverNetworkPhysicsLiaisonComponentBase::ProcessInputs_Internal(int32 Phys
 				Chaos::FPBDRigidsEvolution* RigidsEvolution = GetPhysicsSolver()->GetEvolution();
 				const bool bIsSolverResim = RigidsEvolution->IsResimming();
 				const bool bIsFirstResimFrame = RigidsEvolution->IsResetting();
+				const bool bIsProxyRepResim = NetworkPhysicsComponent->GetNetworkPhysicsComponent_Internal()->GetPhysicsReplicationMode() == EPhysicsReplicationMode::Resimulation;
 
 				// Rollback mover state if on the first resimulation frame
-				if (bIsInputGenerator && bIsSolverResim && bIsFirstResimFrame)
+				if ((bIsInputGenerator || bIsProxyRepResim) && bIsSolverResim && bIsFirstResimFrame)
 				{
 					UMoverComponent& MoverComp = GetMoverComponent();
 					FMoverAuxStateContext UnusedInvalidAuxState;
 					FMoverAuxStateContext UnusedAuxState;
-					MoverComp.OnSimulationPreRollback(&LatestSyncState, &Input.SyncState, &UnusedInvalidAuxState, &UnusedAuxState);
+					MoverComp.OnSimulationPreRollback(&Input.SyncState, &LatestSyncState, &UnusedInvalidAuxState, &UnusedAuxState);
 					GetCurrentStateData(Input.SyncState);
 					MoverComp.OnSimulationRollback(&Input.SyncState, &UnusedAuxState);
 				}
