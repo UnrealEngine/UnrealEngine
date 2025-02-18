@@ -1317,7 +1317,11 @@ VkInstance FVulkanDynamicRHI::RHIGetVkInstance() const
 
 VkDevice FVulkanDynamicRHI::RHIGetVkDevice() const
 {
-	return Device->GetInstanceHandle();
+	if (Device)
+	{
+		return Device->GetInstanceHandle();
+	}
+	return VK_NULL_HANDLE;
 }
 
 const uint8* FVulkanDynamicRHI::RHIGetVulkanDeviceUUID() const
