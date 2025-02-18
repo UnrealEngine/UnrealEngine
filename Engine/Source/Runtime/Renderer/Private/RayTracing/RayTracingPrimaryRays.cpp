@@ -191,8 +191,8 @@ void RenderRayTracingPrimaryRaysView(
 		ERDGPassFlags::Compute,
 		[PassParameters, &View, RayGenShader, RayTracingResolution](FRDGAsyncTask, FRHICommandList& RHICmdList)
 	{
-		FRHIShaderBindingTable* SBT = View.RayTracingSBT;
-		FRayTracingPipelineState* Pipeline = View.RayTracingMaterialPipeline;
+		FRHIShaderBindingTable* SBT = View.MaterialRayTracingData.ShaderBindingTable;
+		FRayTracingPipelineState* Pipeline = View.MaterialRayTracingData.PipelineState;
 
 		FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 		SetShaderParameters(GlobalResources, RayGenShader, *PassParameters);

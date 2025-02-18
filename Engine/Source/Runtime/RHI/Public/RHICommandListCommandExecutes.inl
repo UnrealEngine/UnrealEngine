@@ -544,7 +544,7 @@ void FRHICommandClearRayTracingBindings::Execute(FRHICommandListBase& CmdList)
 void FRHICommandCommitShaderBindingTable::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(CommitShaderBindingTable);
-	INTERNAL_DECORATOR(RHICommitShaderBindingTable)(SBT);
+	INTERNAL_DECORATOR(RHICommitShaderBindingTable)(SBT, InlineBindingDataBuffer);
 }
 
 void FRHICommandClearShaderBindingTable::Execute(FRHICommandListBase& CmdList)

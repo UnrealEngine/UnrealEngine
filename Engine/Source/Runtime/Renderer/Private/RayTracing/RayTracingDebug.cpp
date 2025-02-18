@@ -1589,8 +1589,8 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 
 	auto RayGenShader = View.ShaderMap->GetShader<FRayTracingDebugRGS>(PermutationVector);
 
-	FRayTracingPipelineState* Pipeline = View.RayTracingMaterialPipeline;
-	FShaderBindingTableRHIRef SBT = View.RayTracingSBT;
+	FRayTracingPipelineState* Pipeline = View.MaterialRayTracingData.PipelineState;
+	FShaderBindingTableRHIRef SBT = View.MaterialRayTracingData.ShaderBindingTable;
 	bool bRequiresBindings = false;
 
 	if (bRequiresDebugCHS)

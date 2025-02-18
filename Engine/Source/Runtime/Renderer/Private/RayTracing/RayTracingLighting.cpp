@@ -678,8 +678,8 @@ static void BindLightFunction(
 	int32 Index
 	)
 {
-	FRayTracingPipelineState* Pipeline = View.RayTracingMaterialPipeline;
-	FRHIShaderBindingTable* SBT = View.RayTracingSBT;
+	FRayTracingPipelineState* Pipeline = View.MaterialRayTracingData.PipelineState;
+	FRHIShaderBindingTable* SBT = View.MaterialRayTracingData.ShaderBindingTable;
 	const FMaterialShaderMap* MaterialShaderMap = Material.GetRenderingThreadShaderMap();
 
 	TShaderRef<FLightFunctionRayTracingShader> Shader = MaterialShaderMap->GetShader<FLightFunctionRayTracingShader>();
@@ -691,7 +691,7 @@ static void BindLightFunction(
 
 	Shader->GetShaderBindings(Scene, Scene->GetFeatureLevel(), MaterialRenderProxy, Material, View, DeferredLightBuffer, LightFunctionParameters, View.RayTracingLightGridUniformBuffer->GetRHIRef(), SingleShaderBindings);
 
-	int32 MissShaderPipelineIndex = FindRayTracingMissShaderIndex(View.RayTracingMaterialPipeline, Shader.GetRayTracingShader(), true);
+	int32 MissShaderPipelineIndex = FindRayTracingMissShaderIndex(View.MaterialRayTracingData.PipelineState, Shader.GetRayTracingShader(), true);
 
 	ShaderBindings.SetRayTracingShaderBindingsForMissShader(RHICmdList, SBT, Index, Pipeline, MissShaderPipelineIndex);
 }
@@ -775,12 +775,12 @@ static int32 BindParameters(const TShaderRef<ShaderClass>& Shader, typename Shad
 
 void FDeferredShadingSceneRenderer::SetupRayTracingDefaultMissShader(FRHICommandList& RHICmdList, const FViewInfo& View)
 {
-	int32 MissShaderPipelineIndex = FindRayTracingMissShaderIndex(View.RayTracingMaterialPipeline, GetRayTracingDefaultMissShader(View.ShaderMap), true);
+	int32 MissShaderPipelineIndex = FindRayTracingMissShaderIndex(View.MaterialRayTracingData.PipelineState, GetRayTracingDefaultMissShader(View.ShaderMap), true);
 
 	RHICmdList.SetRayTracingMissShader(
-		View.RayTracingSBT,
+		View.MaterialRayTracingData.ShaderBindingTable,
 		RAY_TRACING_MISS_SHADER_SLOT_DEFAULT,
-		View.RayTracingMaterialPipeline,
+		View.MaterialRayTracingData.PipelineState,
 		MissShaderPipelineIndex,
 		0, nullptr, 0);
 }
@@ -803,12 +803,12 @@ void FDeferredShadingSceneRenderer::SetupRayTracingLightingMissShader(FRHIComman
 
 	int32 ParameterSlots = BindParameters(MissShader, MissParameters, MaxUniformBuffers, MissData);
 
-	int32 MissShaderPipelineIndex = FindRayTracingMissShaderIndex(View.RayTracingMaterialPipeline, MissShader.GetRayTracingShader(), true);
+	int32 MissShaderPipelineIndex = FindRayTracingMissShaderIndex(View.MaterialRayTracingData.PipelineState, MissShader.GetRayTracingShader(), true);
 
 	RHICmdList.SetRayTracingMissShader(
-		View.RayTracingSBT,
+		View.MaterialRayTracingData.ShaderBindingTable,
 		RAY_TRACING_MISS_SHADER_SLOT_LIGHTING,
-		View.RayTracingMaterialPipeline,
+		View.MaterialRayTracingData.PipelineState,
 		MissShaderPipelineIndex,
 		ParameterSlots, (FRHIUniformBuffer**)MissData, 0);
 }

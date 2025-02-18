@@ -1209,10 +1209,14 @@ public:
 		RHIContext->RHIClearShaderBindingTable(SBT);
 	}
 
-	void RHICommitShaderBindingTable(FRHIShaderBindingTable* SBT)
+	void RHICommitShaderBindingTable(FRHIShaderBindingTable* SBT, FRHIBuffer* InlineBindingDataBuffer)
 	{
 		SBT->Commit();
-		RHIContext->RHICommitShaderBindingTable(SBT);
+		if (InlineBindingDataBuffer)
+		{
+			Tracker->Assert(InlineBindingDataBuffer->GetWholeResourceIdentity(), ERHIAccess::CopyDest);
+		}
+		RHIContext->RHICommitShaderBindingTable(SBT, InlineBindingDataBuffer);
 	}
 
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) override final

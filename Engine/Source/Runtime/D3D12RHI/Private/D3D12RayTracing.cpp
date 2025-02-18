@@ -1425,25 +1425,6 @@ public:
 
 			const uint32 ParameterBufferSize = Initializer.NumGeometrySegments * sizeof(FD3D12HitGroupSystemParameters);
 			InlineGeometryParameterData.SetNumZeroed(ParameterBufferSize);
-		
-			const D3D12_RESOURCE_DESC ResourceDesc = CD3DX12_RESOURCE_DESC::Buffer(ParameterBufferSize, D3D12_RESOURCE_FLAG_NONE, D3D12_RAYTRACING_SHADER_TABLE_BYTE_ALIGNMENT);
-
-			const FRHIBufferCreateDesc CreateDesc =
-				FRHIBufferCreateDesc::Create(TEXT("RayTracingSceneMetadata"), ResourceDesc.Width, sizeof(FD3D12HitGroupSystemParameters), BUF_Static | BUF_StructuredBuffer | BUF_ShaderResource)
-				.SetInitialState(ERHIAccess::SRVCompute)
-				.SetGPUMask(FRHIGPUMask::FromIndex(Device->GetGPUIndex()));
-
-			ID3D12ResourceAllocator* ResourceAllocator = nullptr;
-			InlineGeometryParameterBuffer = Device->GetParentAdapter()->CreateRHIBuffer(
-				ResourceDesc,
-				ResourceDesc.Alignment,
-				CreateDesc,
-				ED3D12ResourceStateMode::MultiState,
-				D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
-				/*bHasInitialData*/ false
-			);
-
-			InlineGeometryParameterSRV = RHICmdList.CreateShaderResourceView(InlineGeometryParameterBuffer.GetReference(), FRHIViewDesc::CreateBufferSRV().SetType(FRHIViewDesc::EBufferType::Structured));
 		}
 
 		if (Lifetime == ERayTracingShaderBindingTableLifetime::Persistent)
@@ -1619,30 +1600,22 @@ public:
 	{
 		const uint32 WriteOffset = InDataSize * SegmentIndex;
 		const void* CurrentData = InlineGeometryParameterData.GetData() + WriteOffset;
-		check(FMemory::Memcmp(CurrentData, InData, InDataSize) == 0);
+		ensure(FMemory::Memcmp(CurrentData, InData, InDataSize) == 0);
+	}
+	   
+	FRHISizeAndStride GetInlineBindingDataSizeAndStride() const
+	{
+		return FRHISizeAndStride { (uint64)InlineGeometryParameterData.Num(), sizeof(FD3D12HitGroupSystemParameters) };
 	}
 
-	FRHIShaderResourceView* GetOrCreateInlineBufferSRV(FRHICommandListBase& RHICmdList)
-	{	
-		if (EnumHasAnyFlags(ShaderBindingMode, ERayTracingShaderBindingMode::Inline))
-		{
-			check(InlineGeometryParameterSRV.IsValid());
-			return InlineGeometryParameterSRV.GetReference();
-		}
-		else
-		{
-			return nullptr;
-		}
-	}
-
-	void Commit(FD3D12CommandContext& Context)
+	void Commit(FD3D12CommandContext& Context, FRHIBuffer* InInlineBindingDataBuffer)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ShaderTableCommit);
 
 		check(IsInRHIThread() || !IsRunningRHIInSeparateThread());
 		checkf(bIsDirty, TEXT("bIsDirty should be checked before calling Commit()"));
 
-#if ENABLE_RESIDENCY_MANAGEMENT
+		#if ENABLE_RESIDENCY_MANAGEMENT
 		// Merge all data from worker threads into the main set
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(MergeWorkerData);
@@ -1652,7 +1625,7 @@ public:
 				for (FD3D12Resource* Resource : WorkerData[WorkerIndex].DynamicReferencedResources)
 				{
 					AddDynamicReferencedResource(0, Resource);
-				}				
+				}
 				for (auto Iter = WorkerData[WorkerIndex].PersistentReferencedResources.CreateIterator(); Iter; ++Iter)
 				{
 					UpdatePersistentReferencedResource(0, Iter.Key(), Iter.Value());
@@ -1682,7 +1655,7 @@ public:
 			WorkerData[0].DynamicReferencedResourceSet.Empty();
 			WorkerData[0].LastTrackedBaseShaderResources.Empty();
 		}
-#endif // ENABLE_RESIDENCY_MANAGEMENT
+		#endif // ENABLE_RESIDENCY_MANAGEMENT
 
 		// Merge all transitions and perform other non residency related per worker thread
 		for (uint32 WorkerIndex = 1; WorkerIndex < MaxBindingWorkers; ++WorkerIndex)
@@ -1726,8 +1699,8 @@ public:
 
 			const FRHIBufferCreateDesc CreateDesc =
 				FRHIBufferCreateDesc::Create(TEXT("ShaderBindingTable"), BufferSize, 0, BUF_Static)
-				.SetInitialState(ERHIAccess::CopyDest)
-				.SetGPUMask(FRHIGPUMask::FromIndex(Device->GetGPUIndex()));
+			.SetInitialState(ERHIAccess::CopyDest)
+			.SetGPUMask(FRHIGPUMask::FromIndex(Device->GetGPUIndex()));
 
 			ID3D12ResourceAllocator* ResourceAllocator = nullptr;
 			Buffer = Adapter->CreateRHIBuffer(
@@ -1753,42 +1726,20 @@ public:
 		// Also copy geometry parameter data to the GPU buffer
 		if (EnumHasAnyFlags(ShaderBindingMode, ERayTracingShaderBindingMode::Inline) && MaxUsedInlineGeometryParameterSegmentIndex >= 0)
 		{
-			check(InlineGeometryParameterBuffer);
-			
-			// Could be moved to copy queue if needed but complicated with SRV which is needed at RenderThread timeline
-			// and persistent SBT. Buffer needs to be created and valid because the SRV needs to be available, but needs new GPU memory
-			// each commit because copy queue overlaps with render frame which is reading from the buffer. We currently have
-			// no API or use case to allocate new static GPU memory for buffers on lock/unlock, but only new upload memory only.
-			// Current solution is just lock/unlock static VRAM buffer with new upload memory and GPU timeline copy
-			
-			// Enqueue transition to CopyDest
-			Context.TransitionResource(
-				InlineGeometryParameterBuffer->GetResource(),
-				D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
-				D3D12_RESOURCE_STATE_COPY_DEST,
-				0);
+			check(InInlineBindingDataBuffer);
 
-			{
-				TRHICommandList_RecursiveHazardous<FD3D12CommandContext> RHICmdList(&Context);
-				RHICmdList.SetAllowExtraTransition(false);
-				uint32 MaxUsedInlineGeometryParamaterDataSize = (MaxUsedInlineGeometryParameterSegmentIndex + 1) * sizeof(FD3D12HitGroupSystemParameters);
-				void* MappedUploadMemory = GDynamicRHI->RHILockBuffer(RHICmdList, InlineGeometryParameterBuffer, 0, MaxUsedInlineGeometryParamaterDataSize, EResourceLockMode::RLM_WriteOnly);
-				FMemory::Memcpy(MappedUploadMemory, InlineGeometryParameterData.GetData(), MaxUsedInlineGeometryParamaterDataSize);
-				GDynamicRHI->RHIUnlockBuffer(RHICmdList, InlineGeometryParameterBuffer);
-			}
+			TRHICommandList_RecursiveHazardous<FD3D12CommandContext> RHICmdList(&Context);
+			RHICmdList.SetAllowExtraTransition(false);
+			uint32 MaxUsedInlineGeometryParamaterDataSize = (MaxUsedInlineGeometryParameterSegmentIndex + 1) * sizeof(FD3D12HitGroupSystemParameters);
+			void* MappedUploadMemory = GDynamicRHI->RHILockBuffer(RHICmdList, InInlineBindingDataBuffer, 0, MaxUsedInlineGeometryParamaterDataSize, EResourceLockMode::RLM_WriteOnly);
+			FMemory::Memcpy(MappedUploadMemory, InlineGeometryParameterData.GetData(), MaxUsedInlineGeometryParamaterDataSize);
+			GDynamicRHI->RHIUnlockBuffer(RHICmdList, InInlineBindingDataBuffer);
 
-			// Enqueue transition to SRV
-			Context.TransitionResource(
-				InlineGeometryParameterBuffer->GetResource(),
-				D3D12_RESOURCE_STATE_COPY_DEST,
-				D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
-				0);
-
-#if ENABLE_RESIDENCY_MANAGEMENT
+			#if ENABLE_RESIDENCY_MANAGEMENT
 			// assume no references resources when inline SBT only - inline SBT only has references to IB/VB buffers and these are 
 			// residency tracked via the TLAS
 			check(ShaderBindingMode != ERayTracingShaderBindingMode::Inline || ReferencedResources.IsEmpty());
-#endif // ENABLE_RESIDENCY_MANAGEMENT
+			#endif // ENABLE_RESIDENCY_MANAGEMENT
 		}
 
 		bIsDirty = false;
@@ -1875,9 +1826,7 @@ public:
 
 	// Buffer that contains per-hitrecord index and vertex buffer binding data
 	TResourceArray<uint8, D3D12_RAYTRACING_SHADER_TABLE_BYTE_ALIGNMENT> InlineGeometryParameterData;
-	TRefCountPtr<FD3D12Buffer> InlineGeometryParameterBuffer;
-	FShaderResourceViewRHIRef InlineGeometryParameterSRV;
-
+	
 	bool bIsDirty = true;
 	TRefCountPtr<FD3D12Buffer> Buffer;
 #if DO_CHECK
@@ -3165,12 +3114,15 @@ public:
 		delete ShaderTablesPerGPU[GPUIndex];
 		ShaderTablesPerGPU[GPUIndex] = nullptr;
 	}
-
-	virtual FRHIShaderResourceView* GetOrCreateInlineBufferSRV(FRHICommandListBase& RHICmdList) override final
+	   
+	virtual FRHISizeAndStride GetInlineBindingDataSizeAndStride() const override final
 	{
-		// Should be single GPU mask, otherwise iterate for all shader tables and create linked SRV view here?
-		int32 GPUIndex = RHICmdList.GetGPUMask().ToIndex();
-		return ShaderTablesPerGPU[GPUIndex]->GetOrCreateInlineBufferSRV(RHICmdList);
+		// Size should be the same for all tables
+		if (ShaderTablesPerGPU[0])
+		{
+			return ShaderTablesPerGPU[0]->GetInlineBindingDataSizeAndStride();
+		}
+		return FRHISizeAndStride{0,0};
 	}
 
 private:
@@ -4910,7 +4862,7 @@ void FD3D12CommandContext::RHICommitRayTracingBindings(FRHIRayTracingScene* InSc
 		FD3D12RayTracingShaderBindingTableInternal* ShaderTableForDevice = ShaderTable->GetTableForDevice(GetParentDevice());
 		if (ShaderTableForDevice->bIsDirty)
 		{
-			ShaderTableForDevice->Commit(*this);
+			ShaderTableForDevice->Commit(*this, nullptr);
 		}
 	}
 }
@@ -4926,7 +4878,7 @@ void FD3D12CommandContext::RHIClearRayTracingBindings(FRHIRayTracingScene* InSce
 	}
 }
 
-void FD3D12CommandContext::RHICommitShaderBindingTable(FRHIShaderBindingTable* InSBT)
+void FD3D12CommandContext::RHICommitShaderBindingTable(FRHIShaderBindingTable* InSBT, FRHIBuffer* InlineBindingDataBuffer)
 {
 	FD3D12RayTracingShaderBindingTable* SBT = FD3D12DynamicRHI::ResourceCast(InSBT);
 	check(SBT);
@@ -4934,7 +4886,7 @@ void FD3D12CommandContext::RHICommitShaderBindingTable(FRHIShaderBindingTable* I
 	FD3D12RayTracingShaderBindingTableInternal* ShaderTableForDevice = SBT->GetTableForDevice(GetParentDevice());
 	if (ShaderTableForDevice->bIsDirty)
 	{
-		ShaderTableForDevice->Commit(*this);
+		ShaderTableForDevice->Commit(*this, InlineBindingDataBuffer);
 	}
 }
 

@@ -16,6 +16,7 @@
 #include "RayTracingPayloadType.h"
 #include "RayTracing/RayTracing.h"
 #include "ShaderParameterStruct.h"
+#include "SceneRendering.h"
 #include <type_traits>
 
 FRHIRayTracingShader* GetRayTracingDefaultMissShader(const FGlobalShaderMap* ShaderMap);
@@ -290,12 +291,43 @@ private:
 	}
 };
 
-void MergeAndSetRayTracingBindings(
-	FRHICommandList& RHICmdList,
-	FSceneRenderingBulkObjectAllocator& Allocator,
-	FRHIShaderBindingTable* SBT,
-	FRayTracingPipelineState* Pipeline,
-	TConstArrayView<FRayTracingLocalShaderBindingWriter*> Bindings,
-	ERayTracingBindingType BindingType);
+template <typename FunctionType>
+void AddRayTracingLocalShaderBindingWriterTasks(
+	FRDGBuilder& GraphBuilder,
+	TConstArrayView<FRayTracingShaderBindingData> DirtyPersistentRayTracingShaderBindings,
+	TArray<FRayTracingLocalShaderBindingWriter*, SceneRenderingAllocator>& ShaderBindingWriters,
+	FunctionType SetupBindingsFunction)
+{	
+	const uint32 NumTotalDirtyBindings = DirtyPersistentRayTracingShaderBindings.Num();
+	const uint32 TargetBindingsPerTask = 1024;
+	const uint32 NumTasks = FMath::Max(1u, FMath::DivideAndRoundUp(NumTotalDirtyBindings, TargetBindingsPerTask));
+	const uint32 BindingsPerTask = FMath::DivideAndRoundUp(NumTotalDirtyBindings, NumTasks); // Evenly divide commands between tasks (avoiding potential short last task)
+
+	ShaderBindingWriters.SetNum(NumTasks);
+
+	for (uint32 TaskIndex = 0; TaskIndex < NumTasks; ++TaskIndex)
+	{
+		const uint32 FirstTaskBindingIndex = TaskIndex * BindingsPerTask;
+		const FRayTracingShaderBindingData* RTShaderBindings = DirtyPersistentRayTracingShaderBindings.GetData() + FirstTaskBindingIndex;
+		const uint32 NumBindings = FMath::Min(BindingsPerTask, NumTotalDirtyBindings - FirstTaskBindingIndex);
+
+		FRayTracingLocalShaderBindingWriter* BindingWriter = new FRayTracingLocalShaderBindingWriter();
+		ShaderBindingWriters[TaskIndex] = BindingWriter;
+
+		GraphBuilder.AddSetupTask(
+			[BindingWriter, RTShaderBindings, NumBindings, SetupBindingsFunction]()
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(BuildRayTracingMaterialBindingsTask);
+
+				for (uint32 BindingIndex = 0; BindingIndex < NumBindings; ++BindingIndex)
+				{
+					const FRayTracingShaderBindingData& RTShaderBindingData = RTShaderBindings[BindingIndex];
+					SetupBindingsFunction(RTShaderBindingData, BindingWriter);
+				}
+			});
+	}
+}
+
+void SetRaytracingShaderBindings(FRHICommandList& RHICmdList, FSceneRenderingBulkObjectAllocator& Allocator, FViewInfo::FRayTracingData& RayTracingData);
 
 #endif // RHI_RAYTRACING

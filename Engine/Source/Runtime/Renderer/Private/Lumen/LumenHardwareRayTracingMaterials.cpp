@@ -250,7 +250,7 @@ void FDeferredShadingSceneRenderer::CreateLumenHardwareRayTracingMaterialPipelin
 		{
 			if (View.bHasAnyRayTracingPass)
 			{
-				View.LumenHardwareRayTracingMaterialPipeline = PipelineState;
+				View.LumenRayTracingData.PipelineState = PipelineState;
 			}
 			return true;
 		});
@@ -260,9 +260,6 @@ void FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGroupBindings
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGroupBindings);
 
-	ERayTracingShaderBindingMode ShaderBindingMode = View.LumenHardwareRayTracingSBT->GetInitializer().ShaderBindingMode;
-
-	FRHIUniformBuffer* SceneUniformBuffer = GetSceneUniforms().GetBufferRHI(GraphBuilder);
 	FRHIUniformBuffer* LumenHardwareRayTracingUniformBuffer = View.LumenHardwareRayTracingUniformBuffer;
 
 	struct FBinding
@@ -278,9 +275,9 @@ void FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGroupBindings
 			auto HitGroupShader = Shader.GetRayTracingShader();
 
 			FBinding Binding;
-			Binding.ShaderIndexInPipeline = FindRayTracingHitGroupIndex(View.LumenHardwareRayTracingMaterialPipeline, HitGroupShader, true);
+			Binding.ShaderIndexInPipeline = FindRayTracingHitGroupIndex(View.LumenRayTracingData.PipelineState, HitGroupShader, true);
 			Binding.NumUniformBuffers = Shader->ParameterMapInfo.UniformBuffers.Num();
-			Binding.UniformBufferArray = (FRHIUniformBuffer**)View.LumenRayTracingMaterialBindingsMemory.Alloc(sizeof(FRHIUniformBuffer*) * Binding.NumUniformBuffers, alignof(FRHIUniformBuffer*));
+			Binding.UniformBufferArray = (FRHIUniformBuffer**)View.LumenRayTracingData.MaterialBindingsMemory.Alloc(sizeof(FRHIUniformBuffer*) * Binding.NumUniformBuffers, alignof(FRHIUniformBuffer*));
 
 			const auto& LumenHardwareRayTracingUniformBufferParameter = Shader->GetUniformBufferParameter<FLumenHardwareRayTracingUniformBufferParameters>();
 			const auto& ViewUniformBufferParameter = Shader->GetUniformBufferParameter<FViewUniformShaderParameters>();
@@ -301,6 +298,7 @@ void FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGroupBindings
 
 			if (SceneUniformBufferParameter.IsBound())
 			{
+				FRHIUniformBuffer* SceneUniformBuffer = GetSceneUniforms().GetBufferRHI(GraphBuilder);
 				check(SceneUniformBufferParameter.GetBaseIndex() < Binding.NumUniformBuffers);
 				Binding.UniformBufferArray[SceneUniformBufferParameter.GetBaseIndex()] = SceneUniformBuffer;
 			}
@@ -314,15 +312,10 @@ void FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGroupBindings
 			return Binding;
 		};
 
-	FBinding* ShaderBindings = (FBinding*)View.LumenRayTracingMaterialBindingsMemory.Alloc(sizeof(FBinding) * LumenHardwareRayTracing::NumHitGroups, alignof(FBinding));
-	FBinding* ShaderBindingsNaniteRT = (FBinding*)View.LumenRayTracingMaterialBindingsMemory.Alloc(sizeof(FBinding) * LumenHardwareRayTracing::NumHitGroups, alignof(FBinding));
+	FBinding* ShaderBindings = (FBinding*)View.LumenRayTracingData.MaterialBindingsMemory.Alloc(sizeof(FBinding) * LumenHardwareRayTracing::NumHitGroups, alignof(FBinding));
+	FBinding* ShaderBindingsNaniteRT = (FBinding*)View.LumenRayTracingData.MaterialBindingsMemory.Alloc(sizeof(FBinding) * LumenHardwareRayTracing::NumHitGroups, alignof(FBinding));
 
-	// Only setup the actual bindings if there is a RTPSO (inline SBT doesn't need that)
-	bool bRequiresShaderBindings = View.LumenHardwareRayTracingMaterialPipeline != nullptr;
-	if (bRequiresShaderBindings)
 	{
-		check(EnumHasAnyFlags(ShaderBindingMode, ERayTracingShaderBindingMode::RTPSO));
-
 		FLumenHardwareRayTracingMaterialHitGroup::FPermutationDomain PermutationVector;
 
 		{
@@ -346,68 +339,24 @@ void FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGroupBindings
 		}
 	}
 
+	AddRayTracingLocalShaderBindingWriterTasks(GraphBuilder, View.DirtyPersistentRayTracingShaderBindings, View.LumenRayTracingData.MaterialBindings, 
+	                                           [ShaderBindings, ShaderBindingsNaniteRT](const FRayTracingShaderBindingData& RTShaderBindingData, FRayTracingLocalShaderBindingWriter* BindingWriter)
 	{
-		const uint32 NumTotalDirtyBindings = View.DirtyPersistentRayTracingShaderBindings.Num();
-		const uint32 TargetBindingsPerTask = 1024;
-		const uint32 NumTasks = FMath::Max(1u, FMath::DivideAndRoundUp(NumTotalDirtyBindings, TargetBindingsPerTask));
-		const uint32 BindingsPerTask = FMath::DivideAndRoundUp(NumTotalDirtyBindings, NumTasks); // Evenly divide commands between tasks (avoiding potential short last task)
+		const FRayTracingMeshCommand& MeshCommand = *RTShaderBindingData.RayTracingMeshCommand;
 
-		View.LumenRayTracingMaterialBindings.SetNum(NumTasks);
-
-		for (uint32 TaskIndex = 0; TaskIndex < NumTasks; ++TaskIndex)
+		for (uint32 SlotIndex = 0; SlotIndex < LumenHardwareRayTracing::NumHitGroups; ++SlotIndex)
 		{
-			const uint32 FirstTaskBindingIndex = TaskIndex * BindingsPerTask;
-			const FRayTracingShaderBindingData* RTShaderBindings = View.DirtyPersistentRayTracingShaderBindings.GetData() + FirstTaskBindingIndex;
-			const uint32 NumBindings = FMath::Min(BindingsPerTask, NumTotalDirtyBindings - FirstTaskBindingIndex);
+			FRayTracingLocalShaderBindings& Binding = BindingWriter->AddWithExternalParameters();
+			Binding.RecordIndex = RTShaderBindingData.SBTRecordIndex + SlotIndex;
+			Binding.Geometry = RTShaderBindingData.RayTracingGeometry;
+			Binding.SegmentIndex = MeshCommand.GeometrySegmentIndex;							
+			Binding.BindingType = RTShaderBindingData.BindingType;
+			Binding.UserData = CalculateLumenHardwareRayTracingUserData(RTShaderBindingData, MeshCommand);
 
-			FRayTracingLocalShaderBindingWriter* BindingWriter = new FRayTracingLocalShaderBindingWriter();
-			View.LumenRayTracingMaterialBindings[TaskIndex] = BindingWriter;
-
-			GraphBuilder.AddSetupTask(
-				[bRequiresShaderBindings, ShaderBindings, ShaderBindingsNaniteRT, BindingWriter, RTShaderBindings, NumBindings, TaskIndex]()
-				{
-					TRACE_CPUPROFILER_EVENT_SCOPE(BuildLumenHardwareRayTracingMaterialBindingsTask);
-
-					for (uint32 BindingIndex = 0; BindingIndex < NumBindings; ++BindingIndex)
-					{
-						const FRayTracingShaderBindingData& RTShaderBindingData = RTShaderBindings[BindingIndex];
-						const FRayTracingMeshCommand& MeshCommand = *RTShaderBindingData.RayTracingMeshCommand;
-
-						for (uint32 SlotIndex = 0; SlotIndex < LumenHardwareRayTracing::NumHitGroups; ++SlotIndex)
-						{
-							FRayTracingLocalShaderBindings& Binding = BindingWriter->AddWithExternalParameters();
-							Binding.RecordIndex = RTShaderBindingData.SBTRecordIndex + SlotIndex;
-							Binding.Geometry = RTShaderBindingData.RayTracingGeometry;
-							Binding.SegmentIndex = MeshCommand.GeometrySegmentIndex;
-							Binding.UserData = CalculateLumenHardwareRayTracingUserData(RTShaderBindingData, MeshCommand);
-							Binding.BindingType = RTShaderBindingData.BindingType;
-
-							if (bRequiresShaderBindings)
-							{
-								const FBinding& LumenBinding = MeshCommand.IsUsingNaniteRayTracing() ? ShaderBindingsNaniteRT[SlotIndex] : ShaderBindings[SlotIndex];
-								Binding.ShaderIndexInPipeline = LumenBinding.ShaderIndexInPipeline;
-								Binding.UniformBuffers = LumenBinding.UniformBufferArray;
-								Binding.NumUniformBuffers = LumenBinding.NumUniformBuffers;
-							}
-						}
-					}
-				});
-		}
-	}
-}
-
-void FDeferredShadingSceneRenderer::BindLumenHardwareRayTracingHitGroupBindings(FRHICommandList& RHICmdList, FViewInfo& View)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(BindLumenHardwareRayTracingHitGroupBindings);
-	MergeAndSetRayTracingBindings(RHICmdList, Allocator, View.LumenHardwareRayTracingSBT, View.LumenHardwareRayTracingMaterialPipeline, View.LumenRayTracingMaterialBindings, ERayTracingBindingType::HitGroup);
-
-	// Move the ray tracing binding container ownership to the command list, so that memory will be
-	// released on the RHI thread timeline, after the commands that reference it are processed.
-	RHICmdList.EnqueueLambda([Ptrs = MoveTemp(View.LumenRayTracingMaterialBindings), Mem = MoveTemp(View.LumenRayTracingMaterialBindingsMemory)](FRHICommandList&)
-	{
-		for (auto Ptr : Ptrs)
-		{
-			delete Ptr;
+			const FBinding& LumenBinding = MeshCommand.IsUsingNaniteRayTracing() ? ShaderBindingsNaniteRT[SlotIndex] : ShaderBindings[SlotIndex];
+			Binding.ShaderIndexInPipeline = LumenBinding.ShaderIndexInPipeline;
+			Binding.UniformBuffers = LumenBinding.UniformBufferArray;
+			Binding.NumUniformBuffers = LumenBinding.NumUniformBuffers;
 		}
 	});
 }

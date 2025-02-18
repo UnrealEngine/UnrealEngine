@@ -227,13 +227,13 @@ static void AddStochasticLightingRayTraceDispatchPass(
 
 			TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer->GetRHI(), RHICmdList);
 
-			FRayTracingPipelineState* Pipeline = View.RayTracingMaterialPipeline;
-			FRHIShaderBindingTable* SBT = View.RayTracingSBT;
+			FRayTracingPipelineState* Pipeline = View.MaterialRayTracingData.PipelineState;
+			FRHIShaderBindingTable* SBT = View.MaterialRayTracingData.ShaderBindingTable;
 
 			if (bUseMinimalPayload)
 			{
-				Pipeline = View.LumenHardwareRayTracingMaterialPipeline;
-				SBT = View.LumenHardwareRayTracingSBT;
+				Pipeline = View.LumenRayTracingData.PipelineState;
+				SBT = View.LumenRayTracingData.ShaderBindingTable;
 			}
 
 			RHICmdList.RayTraceDispatch(Pipeline, RayGenerationShader.GetRayTracingShader(), SBT, GlobalResources,
@@ -271,13 +271,13 @@ static void AddStochasticLightingRayTraceDispatchIndirectPass(
 
 			TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer->GetRHI(), RHICmdList);
 			
-			FRayTracingPipelineState* Pipeline = View.RayTracingMaterialPipeline;
-			FRHIShaderBindingTable* SBT = View.RayTracingSBT;
+			FRayTracingPipelineState* Pipeline = View.MaterialRayTracingData.PipelineState;
+			FRHIShaderBindingTable* SBT = View.MaterialRayTracingData.ShaderBindingTable;
 
 			if (bUseMinimalPayload)
 			{
-				Pipeline = View.LumenHardwareRayTracingMaterialPipeline;
-				SBT = View.LumenHardwareRayTracingSBT;
+				Pipeline = View.LumenRayTracingData.PipelineState;
+				SBT = View.LumenRayTracingData.ShaderBindingTable;
 			}
 
 			RHICmdList.RayTraceDispatchIndirect(Pipeline, RayGenerationShader.GetRayTracingShader(), SBT, GlobalResources,

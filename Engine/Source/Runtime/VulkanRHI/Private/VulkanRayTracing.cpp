@@ -904,13 +904,6 @@ FVulkanRayTracingShaderTable::FVulkanRayTracingShaderTable(FRHICommandListBase& 
 
 		const uint32 ParameterBufferSize = Initializer.NumGeometrySegments * sizeof(FVulkanRayTracingGeometryParameters);
 		InlineGeometryParameterData.SetNumUninitialized(ParameterBufferSize);
-
-		const FRHIBufferCreateDesc CreateDesc =
-			FRHIBufferCreateDesc::CreateStructured<FVulkanRayTracingGeometryParameters>(TEXT("RayTracingSceneMetadata"), Initializer.NumGeometrySegments)
-			.AddUsage(EBufferUsageFlags::Dynamic | EBufferUsageFlags::ShaderResource)
-			.SetInitialState(ERHIAccess::SRVMask);
-		
-		InlineGeometryParameterBuffer = ResourceCast(RHICmdList.CreateBuffer(CreateDesc).GetReference());
 	}
 }
 
@@ -985,7 +978,9 @@ VkStridedDeviceAddressRegionKHR FVulkanRayTracingShaderTable::CommitRayGenShader
 
 	FMemory::Memcpy(pMappedMemory, &SrcHandleData[SrcHandleIndex * HandleSize], HandleSize);
 
-	Commit(Context);
+	check(!Miss.bIsDirty);
+	check(!HitGroup.bIsDirty);
+	check(!Callable.bIsDirty);
 
 	return RayGenRegion;
 }
@@ -1013,24 +1008,23 @@ void FVulkanRayTracingShaderTable::SetInlineGeometryParameters(uint32 SegmentInd
 
 #if VULKAN_SUPPORTS_RAY_TRACING_POSITION_FETCH
 
-// Metadata buffer is unused with the support of position_fetch
-FRHIShaderResourceView* FVulkanRayTracingShaderTable::GetOrCreateInlineBufferSRV(FRHICommandListBase& RHICmdList) { return nullptr; }
+FRHISizeAndStride FVulkanRayTracingShaderTable::GetInlineBindingDataSizeAndStride() const
+{	
+	check(InlineGeometryParameterData.Num() == 0);
+	return FRHISizeAndStride{0,0};
+}
+
 
 #else
 
-FRHIShaderResourceView* FVulkanRayTracingShaderTable::GetOrCreateInlineBufferSRV(FRHICommandListBase& RHICmdList)
-{
-	if (!InlineGeometryParameterSRV.IsValid())
-	{
-		InlineGeometryParameterSRV = RHICmdList.CreateShaderResourceView(InlineGeometryParameterBuffer.GetReference(), FRHIViewDesc::CreateBufferSRV().SetType(FRHIViewDesc::EBufferType::Structured));
-	}
-
-	return InlineGeometryParameterSRV.GetReference();
+FRHISizeAndStride FVulkanRayTracingShaderTable::GetInlineBindingDataSizeAndStride() const
+{	
+	return FRHISizeAndStride { InlineGeometryParameterData.Num(), sizeof(FVulkanRayTracingGeometryParameters) };
 }
 
 #endif // VULKAN_SUPPORTS_RAY_TRACING_POSITION_FETCH
 
-void FVulkanRayTracingShaderTable::Commit(FVulkanCommandListContext& Context)
+void FVulkanRayTracingShaderTable::Commit(FVulkanCommandListContext& Context, FRHIBuffer* InlineBindingDataBuffer)
 {
 	FVulkanCommandBuffer& CommandBuffer = Context.GetCommandBuffer();
 
@@ -1092,14 +1086,14 @@ void FVulkanRayTracingShaderTable::Commit(FVulkanCommandListContext& Context)
 
 #if !VULKAN_SUPPORTS_RAY_TRACING_POSITION_FETCH
 	// Also copy geometry parameter data to the GPU buffer
-	if (InlineGeometryParameterBuffer)
+	if (InlineBindingDataBuffer)
 	{
 		TRHICommandList_RecursiveHazardous<FVulkanCommandListContext> RHICmdList(&Context);
 
 		const uint32 ParameterBufferSize = InlineGeometryParameterData.Num();		
-		void* MappedBuffer = InlineGeometryParameterBuffer->Lock(RHICmdList, RLM_WriteOnly, ParameterBufferSize, 0);
+		void* MappedBuffer = InlineBindingDataBuffer->Lock(RHICmdList, RLM_WriteOnly, ParameterBufferSize, 0);
 		FMemory::Memcpy(MappedBuffer, InlineGeometryParameterData.GetData(), ParameterBufferSize);
-		InlineGeometryParameterBuffer->Unlock(RHICmdList);
+		InlineBindingDataBuffer->Unlock(RHICmdList);
 	}
 #endif // !VULKAN_SUPPORTS_RAY_TRACING_POSITION_FETCH
 
@@ -1218,10 +1212,10 @@ void FVulkanCommandListContext::RHIClearShaderBindingTable(FRHIShaderBindingTabl
 	SBT->ReleaseLocalBuffers();
 }
 
-void FVulkanCommandListContext::RHICommitShaderBindingTable(FRHIShaderBindingTable* InSBT)
+void FVulkanCommandListContext::RHICommitShaderBindingTable(FRHIShaderBindingTable* InSBT, FRHIBuffer* InlineBindingDataBuffer)
 {
 	FVulkanRayTracingShaderTable* SBT = ResourceCast(InSBT);
-	SBT->Commit(*this);
+	SBT->Commit(*this, InlineBindingDataBuffer);
 }
 
 void FVulkanCommandListContext::RHIBindAccelerationStructureMemory(FRHIRayTracingScene* Scene, FRHIBuffer* Buffer, uint32 BufferOffset)

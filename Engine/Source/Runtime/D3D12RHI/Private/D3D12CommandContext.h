@@ -730,7 +730,7 @@ public:
 	virtual void RHIClearRayTracingBindings(FRHIRayTracingScene* Scene) final override;
 	virtual void RHICommitRayTracingBindings(FRHIRayTracingScene* Scene) final override;
 	virtual void RHIClearShaderBindingTable(FRHIShaderBindingTable* SBT) final override;
-	virtual void RHICommitShaderBindingTable(FRHIShaderBindingTable* SBT) final override;
+	virtual void RHICommitShaderBindingTable(FRHIShaderBindingTable* SBT, FRHIBuffer* InlineBindingDataBuffer) final override;
 
 	virtual void RHIRayTraceDispatch(FRHIRayTracingPipelineState* RayTracingPipelineState, FRHIRayTracingShader* RayGenShader,
 		FRHIShaderBindingTable* InSBT, const FRayTracingShaderBindings& GlobalResourceBindings,
@@ -1124,9 +1124,9 @@ public:
 		ContextRedirect(RHIBindAccelerationStructureMemory(Scene, Buffer, BufferOffset));
 	}
 
-	virtual void RHICommitShaderBindingTable(FRHIShaderBindingTable* SBT) final override
+	virtual void RHICommitShaderBindingTable(FRHIShaderBindingTable* SBT, FRHIBuffer* InlineBindingDataBuffer) final override
 	{
-		ContextRedirect(RHICommitShaderBindingTable(SBT));
+		ContextRedirect(RHICommitShaderBindingTable(SBT, InlineBindingDataBuffer));
 	}
 
 	virtual void RHICommitRayTracingBindings(FRHIRayTracingScene* Scene) final override

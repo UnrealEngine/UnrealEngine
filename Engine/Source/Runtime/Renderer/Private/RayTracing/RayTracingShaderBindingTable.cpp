@@ -185,13 +185,36 @@ FRayTracingShaderBindingDataOneFrameArray FRayTracingShaderBindingTable::GetDirt
 
 	return MoveTemp(DirtyBindings);
 }
+
+void FRayTracingShaderBindingTable::AllocatePersistentShaderBindingTable(FRHICommandListBase& RHICmdList, FRayTracingPersistentShaderBindingTableID PersistentSBTID, ERayTracingShaderBindingMode ShaderBindingMode)
+{
+	// Update the shader binding mode on the shared peristent initializer
+	FRayTracingShaderBindingTableInitializer SBTInitializer = PersistentSBTInitializer;
+	SBTInitializer.ShaderBindingMode = ShaderBindingMode;
+
+	PersistentSBTs[PersistentSBTID].ShaderBindingTable = RHICmdList.CreateRayTracingShaderBindingTable(SBTInitializer);
 	
-FRayTracingPersistentShaderBindingTableID FRayTracingShaderBindingTable::AllocatePersistentSBTID(FRHICommandListBase& RHICmdList)
+	FRHISizeAndStride InlineBindingDataSizeAndStride = PersistentSBTs[PersistentSBTID].ShaderBindingTable->GetInlineBindingDataSizeAndStride();
+	if (InlineBindingDataSizeAndStride.Size > 0)
+	{	
+		uint32 InlineBindingDataElementCount = InlineBindingDataSizeAndStride.Size / InlineBindingDataSizeAndStride.Stride;
+
+		FRHIBufferCreateDesc InlineBindingDataBufferCreateDesc = 
+			FRHIBufferCreateDesc::Create(TEXT("InlineRayTracingBindingDataSize"), InlineBindingDataSizeAndStride.Size, InlineBindingDataSizeAndStride.Stride, BUF_Static | BUF_StructuredBuffer | BUF_ShaderResource)
+			.SetInitialState(ERHIAccess::SRVCompute);
+
+		PersistentSBTs[PersistentSBTID].InlineBindingDataBuffer = RHICmdList.CreateBuffer(InlineBindingDataBufferCreateDesc);
+		PersistentSBTs[PersistentSBTID].InlineBindingDataBufferSRV = RHICmdList.CreateShaderResourceView(PersistentSBTs[PersistentSBTID].InlineBindingDataBuffer,
+		    FRHIViewDesc::CreateBufferSRV().SetType(FRHIViewDesc::EBufferType::Structured).SetStride(InlineBindingDataSizeAndStride.Stride).SetNumElements(InlineBindingDataElementCount));
+	}
+}
+	
+FRayTracingPersistentShaderBindingTableID FRayTracingShaderBindingTable::AllocatePersistentSBTID(FRHICommandListBase& RHICmdList, ERayTracingShaderBindingMode ShaderBindingMode)
 {
 	FRayTracingPersistentShaderBindingTableID ResultID = INDEX_NONE;
 	for (int32 Index = 0; Index < PersistentSBTs.Num(); ++Index)
 	{
-		if (PersistentSBTs[Index] == nullptr)
+		if (PersistentSBTs[Index].ShaderBindingTable == nullptr)
 		{
 			ResultID = Index;
 			break;
@@ -205,14 +228,15 @@ FRayTracingPersistentShaderBindingTableID FRayTracingShaderBindingTable::Allocat
 	// Also recreate all current SBTs because valid records will be cleared with clearing the current valid persistent records
 	for (int32 Index = 0; Index < PersistentSBTs.Num(); ++Index)
 	{
-		if (PersistentSBTs[Index])
+		if (PersistentSBTs[Index].ShaderBindingTable)
 		{
-			PersistentSBTs[Index] = RHICmdList.CreateRayTracingShaderBindingTable(PersistentSBTInitializer);
+			AllocatePersistentShaderBindingTable(RHICmdList, Index, PersistentSBTs[Index].ShaderBindingMode);
 		}
 	}
 	
-	// Allocate the RHI object with current initializer settings
-	PersistentSBTs[ResultID] = RHICmdList.CreateRayTracingShaderBindingTable(PersistentSBTInitializer);
+	// Allocate the RHI object with current initializer settings and store the current shader binding mode
+	PersistentSBTs[ResultID].ShaderBindingMode = ShaderBindingMode;
+	AllocatePersistentShaderBindingTable(RHICmdList, ResultID, ShaderBindingMode);
 
 	ValidPersistentRecords.Init(false, PersistentSBTInitializer.NumGeometrySegments * PersistentSBTInitializer.NumShaderSlotsPerGeometrySegment);
 
@@ -221,9 +245,6 @@ FRayTracingPersistentShaderBindingTableID FRayTracingShaderBindingTable::Allocat
 
 void FRayTracingShaderBindingTable::CheckPersistentRHI(
 	FRHICommandListBase& RHICmdList, 	 
-	ERayTracingShaderBindingTableLifetime Lifetime,
-	ERayTracingShaderBindingMode ShaderBindingMode, 
-	ERayTracingHitGroupIndexingMode HitGroupIndexingMode, 
 	uint32 InNumMissShaderSlots, 
 	uint32 NumCallableShaderSlots, 
 	uint32 LocalBindingDataSize)
@@ -234,9 +255,9 @@ void FRayTracingShaderBindingTable::CheckPersistentRHI(
 
 	// Build the new SBT initializer
 	FRayTracingShaderBindingTableInitializer NewSBTInitializer;
-	NewSBTInitializer.Lifetime = UseRayTracingPersistentSBTs() ? Lifetime : ERayTracingShaderBindingTableLifetime::Transient;
-	NewSBTInitializer.ShaderBindingMode = ShaderBindingMode;
-	NewSBTInitializer.HitGroupIndexingMode = HitGroupIndexingMode;
+	NewSBTInitializer.Lifetime = UseRayTracingPersistentSBTs() ? ERayTracingShaderBindingTableLifetime::Persistent : ERayTracingShaderBindingTableLifetime::Transient;
+	NewSBTInitializer.ShaderBindingMode = PersistentSBTInitializer.ShaderBindingMode;
+	NewSBTInitializer.HitGroupIndexingMode = PersistentSBTInitializer.HitGroupIndexingMode;
 	NewSBTInitializer.NumShaderSlotsPerGeometrySegment = NumShaderSlotsPerGeometrySegment;
 	NewSBTInitializer.NumGeometrySegments = FMath::Max(NumPersistentStaticGeometrySegments + NumPersistentDynamicGeometrySegments, PersistentSBTInitializer.NumGeometrySegments);
 	NewSBTInitializer.NumMissShaderSlots = FMath::Max(NumMissShaderSlots, PersistentSBTInitializer.NumMissShaderSlots);
@@ -293,9 +314,9 @@ void FRayTracingShaderBindingTable::CheckPersistentRHI(
 		// All used records could be cleared on the other persistent SBTs as well but will be a lot records and recreating the SBT is easier
 		for (int32 Index = 0; Index < PersistentSBTs.Num(); ++Index)
 		{
-			if (PersistentSBTs[Index])
+			if (PersistentSBTs[Index].ShaderBindingTable)
 			{
-				PersistentSBTs[Index] = RHICmdList.CreateRayTracingShaderBindingTable(PersistentSBTInitializer);
+				AllocatePersistentShaderBindingTable(RHICmdList, Index, PersistentSBTs[Index].ShaderBindingMode);
 			}
 		}
 		ValidPersistentRecords.Init(false, NewSBTInitializer.NumGeometrySegments * NewSBTInitializer.NumShaderSlotsPerGeometrySegment);
@@ -552,12 +573,12 @@ void FRayTracingShaderBindingTable::FlushAllocationsToClear(FRHICommandList& RHI
 	}
 
 	const bool bCopyDataToInlineStorage = false; // Storage is already allocated from RHICmdList, no extra copy necessary
-	for (FRHIShaderBindingTable* PersistentSBT : PersistentSBTs)
+	for (FPersistentSBTData& PersistentSBT : PersistentSBTs)
 	{
-		if (PersistentSBT)
+		if (PersistentSBT.ShaderBindingTable)
 		{
 			RHICmdList.SetBindingsOnShaderBindingTable(
-				PersistentSBT,
+				PersistentSBT.ShaderBindingTable,
 				nullptr,
 				TotalRecordsToClear, LocalBindings,
 				ERayTracingBindingType::HitGroup,

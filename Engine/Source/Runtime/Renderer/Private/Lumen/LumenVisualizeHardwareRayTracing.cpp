@@ -889,8 +889,8 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 				FRHIUniformBuffer* SceneUniformBuffer = PassParameters->Scene.GetUniformBuffer()->GetRHI();
 				TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer, RHICmdList);
 
-				FRayTracingPipelineState* Pipeline = View.RayTracingMaterialPipeline;
-				FRHIShaderBindingTable* SBT = View.RayTracingSBT;
+				FRayTracingPipelineState* Pipeline = View.MaterialRayTracingData.PipelineState;
+				FRHIShaderBindingTable* SBT = View.MaterialRayTracingData.ShaderBindingTable;
 				RHICmdList.RayTraceDispatch(Pipeline, RayGenerationShader.GetRayTracingShader(), SBT, GlobalResources, DispatchResolution.X, DispatchResolution.Y);
 			}
 		);

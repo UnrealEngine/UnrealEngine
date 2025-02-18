@@ -1883,12 +1883,12 @@ FRHIRayTracingShader* GetGPULightmassDefaultMissShader(const FGlobalShaderMap* S
 
 void FDeferredShadingSceneRenderer::SetupPathTracingDefaultMissShader(FRHICommandList& RHICmdList, const FViewInfo& View)
 {
-	int32 MissShaderPipelineIndex = FindRayTracingMissShaderIndex(View.RayTracingMaterialPipeline, GetPathTracingDefaultMissShader(View.ShaderMap), true);
+	int32 MissShaderPipelineIndex = FindRayTracingMissShaderIndex(View.MaterialRayTracingData.PipelineState, GetPathTracingDefaultMissShader(View.ShaderMap), true);
 
 	RHICmdList.SetRayTracingMissShader(
-		View.RayTracingSBT,
+		View.MaterialRayTracingData.ShaderBindingTable,
 		RAY_TRACING_MISS_SHADER_SLOT_DEFAULT,
-		View.RayTracingMaterialPipeline,
+		View.MaterialRayTracingData.PipelineState,
 		MissShaderPipelineIndex,
 		0, nullptr, 0);
 }
@@ -2005,8 +2005,8 @@ static void BindLightFunction(
 	int32 Index
 )
 {
-	FRHIShaderBindingTable* SBT = View.RayTracingSBT;
-	FRayTracingPipelineState* Pipeline = View.RayTracingMaterialPipeline;
+	FRHIShaderBindingTable* SBT = View.MaterialRayTracingData.ShaderBindingTable;
+	FRayTracingPipelineState* Pipeline = View.MaterialRayTracingData.PipelineState;
 	const FMaterialShaderMap* MaterialShaderMap = Material.GetRenderingThreadShaderMap();
 
 	TShaderRef<FPathTracingLightingMS> Shader = MaterialShaderMap->GetShader<FPathTracingLightingMS>();
@@ -2018,7 +2018,7 @@ static void BindLightFunction(
 
 	Shader->GetShaderBindings(Scene, Scene->GetFeatureLevel(), MaterialRenderProxy, Material, View, LightFunctionParameters, SingleShaderBindings);
 
-	int32 MissShaderPipelineIndex = FindRayTracingMissShaderIndex(View.RayTracingMaterialPipeline, Shader.GetRayTracingShader(), true);
+	int32 MissShaderPipelineIndex = FindRayTracingMissShaderIndex(View.MaterialRayTracingData.PipelineState, Shader.GetRayTracingShader(), true);
 
 	ShaderBindings.SetRayTracingShaderBindingsForMissShader(RHICmdList, SBT, Index, Pipeline, MissShaderPipelineIndex);
 }
@@ -3258,9 +3258,9 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 				TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, PassParameters->Scene->GetRHI(), RHICmdList);
 
 				RHICmdList.RayTraceDispatch(
-					View.RayTracingMaterialPipeline,
+					View.MaterialRayTracingData.PipelineState,
 					RayGenShader.GetRayTracingShader(),
-					View.RayTracingSBT, GlobalResources,
+					View.MaterialRayTracingData.ShaderBindingTable, GlobalResources,
 					DispatchResX, DispatchResY
 				);
 			});
@@ -3424,9 +3424,9 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 				TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, PassParameters->Scene->GetRHI(), RHICmdList);
 
 				RHICmdList.RayTraceDispatch(
-					View.RayTracingMaterialPipeline,
+					View.MaterialRayTracingData.PipelineState,
 					RayGenShader.GetRayTracingShader(),
-					View.RayTracingSBT,
+					View.MaterialRayTracingData.ShaderBindingTable,
 					GlobalResources,
 					1, 1
 				);
@@ -4008,27 +4008,27 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 										PassParameters->PathTracingIndirectArgs->MarkResourceAsUsed();
 
 										RHICmdList.RayTraceDispatchIndirect(
-											View.RayTracingMaterialPipeline,
+											View.MaterialRayTracingData.PipelineState,
 											RayGenShader.GetRayTracingShader(),
-											View.RayTracingSBT, GlobalResources,
+											View.MaterialRayTracingData.ShaderBindingTable, GlobalResources,
 											PassParameters->PathTracingIndirectArgs->GetIndirectRHICallBuffer(), 3 * PassParameters->FirstBounce * sizeof(uint32)
 										);
 									}
 									else if (bUse1DDispatch)
 									{
 										RHICmdList.RayTraceDispatch(
-											View.RayTracingMaterialPipeline,
+											View.MaterialRayTracingData.PipelineState,
 											RayGenShader.GetRayTracingShader(),
-											View.RayTracingSBT, GlobalResources,
+											View.MaterialRayTracingData.ShaderBindingTable, GlobalResources,
 											DispatchSizeX * DispatchSizeYLocal, 1
 										);
 									}
 									else
 									{
 										RHICmdList.RayTraceDispatch(
-											View.RayTracingMaterialPipeline,
+											View.MaterialRayTracingData.PipelineState,
 											RayGenShader.GetRayTracingShader(),
-											View.RayTracingSBT, GlobalResources,
+											View.MaterialRayTracingData.ShaderBindingTable, GlobalResources,
 											DispatchSizeX, DispatchSizeYLocal
 										);
 									}

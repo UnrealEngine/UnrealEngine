@@ -484,8 +484,8 @@ void FDeferredShadingSceneRenderer::RenderRayTracingSkyLight(
 			FRHIUniformBuffer* SceneUniformBuffer = PassParameters->Scene.GetUniformBuffer()->GetRHI();
 			TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer, RHICmdList);
 
-			FRayTracingPipelineState* Pipeline = View.RayTracingMaterialPipeline;
-			FShaderBindingTableRHIRef SBT = View.RayTracingSBT;
+			FRayTracingPipelineState* Pipeline = View.MaterialRayTracingData.PipelineState;
+			FShaderBindingTableRHIRef SBT = View.MaterialRayTracingData.ShaderBindingTable;
 			if (CVarRayTracingSkyLightEnableMaterials.GetValueOnRenderThread() == 0)
 			{
 				// Declare default pipeline

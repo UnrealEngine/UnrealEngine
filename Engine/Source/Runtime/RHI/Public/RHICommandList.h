@@ -2635,9 +2635,10 @@ FRHICOMMAND_MACRO(FRHICommandCommitRayTracingBindings)
 FRHICOMMAND_MACRO(FRHICommandCommitShaderBindingTable)
 {
 	FRHIShaderBindingTable* SBT;
+	FRHIBuffer* InlineBindingDataBuffer;
 
-	explicit FRHICommandCommitShaderBindingTable(FRHIShaderBindingTable* InSBT)
-		: SBT(InSBT)
+	explicit FRHICommandCommitShaderBindingTable(FRHIShaderBindingTable* InSBT, FRHIBuffer* InInlineBindingDataBuffer)
+		: SBT(InSBT), InlineBindingDataBuffer(InInlineBindingDataBuffer)	
 	{}
 
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
@@ -4498,16 +4499,22 @@ public:
 			RHIThreadFence(true);
 		}
 	}
-
-	FORCEINLINE_DEBUGGABLE void CommitShaderBindingTable(FRHIShaderBindingTable* SBT)
+		
+	void CommitShaderBindingTable(FRHIShaderBindingTable* SBT)
+	{
+		checkf(!EnumHasAnyFlags(SBT->GetInitializer().ShaderBindingMode, ERayTracingShaderBindingMode::Inline), TEXT("Use CommitShaderBindingTable function which also provides the InlineBindingDataBuffer when SBT has inline binding mode set"));		
+		CommitShaderBindingTable(SBT, nullptr);
+	}
+	
+	FORCEINLINE_DEBUGGABLE void CommitShaderBindingTable(FRHIShaderBindingTable* SBT, FRHIBuffer* InlineBindingDataBuffer)
 	{
 		if (Bypass())
 		{
-			GetContext().RHICommitShaderBindingTable(SBT);
+			GetContext().RHICommitShaderBindingTable(SBT, InlineBindingDataBuffer);
 		}
 		else
 		{
-			ALLOC_COMMAND(FRHICommandCommitShaderBindingTable)(SBT);
+			ALLOC_COMMAND(FRHICommandCommitShaderBindingTable)(SBT, InlineBindingDataBuffer);
 
 			// This RHI command modifies members of the FRHIShaderBindingTable inside platform RHI implementations.
 			// It therefore needs the RHI lock fence to prevent races on those members.

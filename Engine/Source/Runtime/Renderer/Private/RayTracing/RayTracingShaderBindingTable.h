@@ -106,7 +106,7 @@ public:
 	/**
 	 * Allocate persistent SBT ID - can be used to retrieve the rhi object during rendering
 	 */	
-	RENDERER_API FRayTracingPersistentShaderBindingTableID AllocatePersistentSBTID(FRHICommandListBase& RHICmdList);
+	RENDERER_API FRayTracingPersistentShaderBindingTableID AllocatePersistentSBTID(FRHICommandListBase& RHICmdList, ERayTracingShaderBindingMode ShaderBindingMode);
 	
 	/**
 	 * Release previously allocated persistent SBT ID
@@ -114,25 +114,20 @@ public:
 	void ReleasePersistentSBT(FRayTracingPersistentShaderBindingTableID PersistentSBTID)
 	{
 		// Just release the RHI object so the slot can be reused for the next persistent SBT
-		PersistentSBTs[PersistentSBTID] = nullptr;
+		PersistentSBTs[PersistentSBTID].Reset();
 	}
 		
-	/**
-	 * Get the persistent allocated RHI object
-	 */	
-	FRHIShaderBindingTable* GetPersistentSBT(FRayTracingPersistentShaderBindingTableID PersistentSBTID)
-	{
-		return PersistentSBTs[PersistentSBTID];
-	}
+	FRHIShaderBindingTable* GetPersistentSBT(FRayTracingPersistentShaderBindingTableID PersistentSBTID)							{ return PersistentSBTs[PersistentSBTID].ShaderBindingTable; }
+	FRHIBuffer* GetPersistentInlineBindingDataBuffer(FRayTracingPersistentShaderBindingTableID PersistentSBTID) 				{ return PersistentSBTs[PersistentSBTID].InlineBindingDataBuffer; }
+	FRHIShaderResourceView* GetPersistentInlineBindingDataBufferSRV(FRayTracingPersistentShaderBindingTableID PersistentSBTID)	{ return PersistentSBTs[PersistentSBTID].InlineBindingDataBufferSRV; }
+
+	uint32 GetNumShaderSlotsPerSegment() const { return NumShaderSlotsPerGeometrySegment; }
 
 	/**
 	 * Get the persistent SBT RHI shader binding table for rendering and might recreate the RHI object if needed (will mark all currently cached bindings as dirty in all persistent SBTs on recreate)
 	 */	
 	RENDERER_API void CheckPersistentRHI(
 		FRHICommandListBase& RHICmdList, 
-		ERayTracingShaderBindingTableLifetime Lifetime,
-		ERayTracingShaderBindingMode ShaderBindingMode, 
-		ERayTracingHitGroupIndexingMode HitGroupIndexingMode, 
 		uint32 NumMissShaderSlots, 
 		uint32 NumCallableShaderSlots, 
 		uint32 MaxLocalBindingDataSize);
@@ -203,11 +198,17 @@ public:
 	bool IsPersistent() const;
 
 private:
+
 	/**
 	 * Get the maximum amount of static allocated segments (highest allocation index with free ranges included)
 	 */
 	uint32 GetMaxAllocatedStaticSegmentCount() const;
-		
+	
+	/**
+	 * Allocate persistent SBT and optional inline binding data possibly overwriting the old data
+	 */	
+	void AllocatePersistentShaderBindingTable(FRHICommandListBase& RHICmdList, FRayTracingPersistentShaderBindingTableID PersistentSBTID, ERayTracingShaderBindingMode ShaderBindingMode);
+
 	/**
 	 * Allocate single static range of records for the given SegmentCount for all layers in the AllocatedLayersMask
 	 */
@@ -245,14 +246,30 @@ private:
 		FRayTracingSBTAllocation* Allocation;
 		uint32 RefCount = 0;
 	};
-	
+
+	struct FPersistentSBTData
+	{
+		void Reset()
+		{
+			ShaderBindingMode = ERayTracingShaderBindingMode::Disabled;
+			ShaderBindingTable = nullptr;
+			InlineBindingDataBuffer = nullptr;
+			InlineBindingDataBufferSRV = nullptr;
+		}
+
+		ERayTracingShaderBindingMode ShaderBindingMode = ERayTracingShaderBindingMode::Disabled;
+		FShaderBindingTableRHIRef ShaderBindingTable;					//< Actual persistent RHI shader binding table
+		FBufferRHIRef InlineBindingDataBuffer;							//< Optional inline binding data buffer - size is retrieved from the RHI SBT after creation
+		FShaderResourceViewRHIRef InlineBindingDataBufferSRV;			//< SRV on the inline binding data buffer used during inline raytracing
+	};
+
 	uint32 NumShaderSlotsPerGeometrySegment = 0;						 //< Number of slots per geometry segment (engine wide fixed)
 
 	FRayTracingShaderBindingTableInitializer PersistentSBTInitializer;	 //< Shared initializer used for all persistent SBTs - so they can all be versioned together
-	TArray<FShaderBindingTableRHIRef> PersistentSBTs;					 //< All currently allocated persistent SBTs (FRayTracingPersistentShaderBindingTableID contains index into this array so can be sparse)
+	TArray<FPersistentSBTData> PersistentSBTs;							 //< All currently allocated persistent SBTs (FRayTracingPersistentShaderBindingTableID contains index into this array so can be sparse)
 	TBitArray<> ValidPersistentRecords;									 //< BitArray containing which bits are valid in the cached persistent SBTs (used to build the dirty set)
 	TArray<FRayTracingSBTAllocation*> PersistentAllocationsToClear;		 //< Persistent SBT allocations about which the cached persistent SBTs need to be notified (clear internal cached record data)
-
+	
 	FCriticalSection StaticAllocationCS;								 //< Critical section used to access all static allocation data
 	bool bStaticAllocationsLocked = false;								 //< Static allocations are not allowed when this bool is set (used for validation)
 	FSpanAllocator StaticRangeAllocator;								 //< Range allocator to find free static record ranges

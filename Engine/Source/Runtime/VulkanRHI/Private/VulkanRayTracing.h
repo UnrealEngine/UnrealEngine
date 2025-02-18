@@ -99,9 +99,9 @@ public:
 
 	void SetInlineGeometryParameters(uint32 SegmentIndex, const void* InData, uint32 InDataSize);
 
-	void Commit(FVulkanCommandListContext& Context);
-	
-	virtual FRHIShaderResourceView* GetOrCreateInlineBufferSRV(FRHICommandListBase& RHICmdList) override final;
+	void Commit(FVulkanCommandListContext& Context, FRHIBuffer* InlineBindingDataBuffer);
+
+	virtual FRHISizeAndStride GetInlineBindingDataSizeAndStride() const override final;
 
 	void AddUBRef(FRHIUniformBuffer* UB)
 	{
@@ -163,8 +163,6 @@ private:
 		
 	// Buffer that contains per-hitrecord index and vertex buffer binding data
 	TArray<uint8> InlineGeometryParameterData;
-	TRefCountPtr<FVulkanBuffer> InlineGeometryParameterBuffer;
-	FShaderResourceViewRHIRef InlineGeometryParameterSRV;
 
 	TArray<TRefCountPtr<FRHIUniformBuffer>> ReferencedUniformBuffers;
 
@@ -229,7 +227,7 @@ public:
 	{
 		for (auto& Pair : ShaderTables)
 		{
-			Pair.Value->Commit(Context);
+			Pair.Value->Commit(Context, nullptr);
 		}
 	}
 

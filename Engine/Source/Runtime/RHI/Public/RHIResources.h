@@ -43,6 +43,12 @@ enum class EClearBinding;
 
 typedef TArray<FGraphEventRef, TInlineAllocator<4> > FGraphEventArray;
 
+struct FRHISizeAndStride
+{
+	uint64 Size;
+	uint32 Stride;
+};
+
 /** The base type of RHI resources. */
 class FRHIResource
 {
@@ -3801,12 +3807,17 @@ public:
 		return Initializer;
 	}
 
-	// Returns a buffer view for RHI-specific system parameters associated with this SBT.
-	// This may be needed to access ray tracing geometry data in shaders that use ray queries.
-	// Returns NULL if current RHI does not require this buffer.
-	virtual FRHIShaderResourceView* GetOrCreateInlineBufferSRV(FRHICommandListBase& RHICmdList)
+	UE_DEPRECATED(5.6, "GetOrCreateInlineBufferSRV is deprecated. Use GetInlineBufferSize and provide the buffer to RHICommitInlineRayTracingBuffer function.")
+	FRHIShaderResourceView* GetOrCreateInlineBufferSRV(FRHICommandListBase& RHICmdList)
 	{
 		return nullptr;
+	}
+
+	// Returns the size and stride of the structured buffer for RHI-specific inline parameters associated with this SBT.
+	// Returns 0 if current RHI does not require this buffer.
+	virtual FRHISizeAndStride GetInlineBindingDataSizeAndStride() const
+	{		
+		return FRHISizeAndStride{0,0};
 	}
 
 protected:

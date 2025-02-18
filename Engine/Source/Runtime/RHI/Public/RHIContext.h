@@ -847,7 +847,7 @@ public:
 		checkNoEntry();
 	}
 
-	virtual void RHICommitShaderBindingTable(FRHIShaderBindingTable* SBT)
+	virtual void RHICommitShaderBindingTable(FRHIShaderBindingTable* SBT, FRHIBuffer* InlineBindingDataBuffer)
 	{
 		checkNoEntry();
 	}

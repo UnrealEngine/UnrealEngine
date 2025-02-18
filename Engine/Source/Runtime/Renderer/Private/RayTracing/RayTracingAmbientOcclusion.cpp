@@ -201,8 +201,8 @@ void FDeferredShadingSceneRenderer::RenderRayTracingAmbientOcclusion(
 		TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer, RHICmdList);
 
 		// TODO: Provide material support for opacity mask
-		FRayTracingPipelineState* Pipeline = View.RayTracingMaterialPipeline;
-		FShaderBindingTableRHIRef SBT = View.RayTracingSBT;
+		FRayTracingPipelineState* Pipeline = View.MaterialRayTracingData.PipelineState;
+		FShaderBindingTableRHIRef SBT = View.MaterialRayTracingData.ShaderBindingTable;
 		if (CVarRayTracingAmbientOcclusionEnableMaterials.GetValueOnRenderThread() == 0)
 		{
 			// Declare default pipeline

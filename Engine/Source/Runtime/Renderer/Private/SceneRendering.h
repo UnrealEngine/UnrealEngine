@@ -1540,30 +1540,32 @@ public:
 
 	FRDGBufferUAVRef GetRayTracingInstanceHitCountUAV(FRDGBuilder& GraphBuilder) const;
 
-	// Primary pipeline state object to be used with the ray tracing scene for this view.
-	// Material shaders are only available when using this pipeline.
-	FRayTracingPipelineState* RayTracingMaterialPipeline = nullptr;
+	struct FRayTracingData
+	{
+		FRayTracingPipelineState* PipelineState = nullptr;
+		FShaderBindingTableRHIRef ShaderBindingTable;
 
-	// Primary SBT object to be used with the ray tracing scene for this view.
-	FShaderBindingTableRHIRef RayTracingSBT = nullptr;
+		TArray<FRayTracingLocalShaderBindingWriter*, SceneRenderingAllocator> MaterialBindings; // One per binding task
+		TArray<FRayTracingLocalShaderBindingWriter*, SceneRenderingAllocator> CallableBindings; // One per binding task
 
-	// Pipeline state object to be used with lumen hardware ray tracing
-	FRayTracingPipelineState* LumenHardwareRayTracingMaterialPipeline = nullptr;
+		FMemStackBase MaterialBindingsMemory; //< Optional stacked based alloc for binding data
+	};
 
-	// SBT object to be used with lumen hardware ray tracing
-	FShaderBindingTableRHIRef LumenHardwareRayTracingSBT = nullptr;
+	FRayTracingData MaterialRayTracingData;
+	FRayTracingData LumenRayTracingData;
+	FRayTracingData InlineRayTracingData;	
+
+	// Buffer to the shader binding data used for inline raytracing - only valid when inline raytracing is enabled
+	FBufferRHIRef InlineRayTracingBindingDataBuffer = nullptr;
+
+	// SRV to the inline shader binding data buffer used during inline raytracing dispatches
+	FShaderResourceViewRHIRef InlineRayTracingBindingDataBufferSRV = nullptr;
 
 	// Buffer that stores the hit group data for Lumen passes that use MinimalPayload and inline ray tracing.
 	FRDGBufferRef LumenHardwareRayTracingHitDataBuffer = nullptr;
 
 	// Global Lumen parameters for CHS, AHS and inline
 	TUniformBufferRef<FLumenHardwareRayTracingUniformBufferParameters> LumenHardwareRayTracingUniformBuffer;
-
-	TArray<FRayTracingLocalShaderBindingWriter*, SceneRenderingAllocator>	RayTracingMaterialBindings; // One per binding task
-	TArray<FRayTracingLocalShaderBindingWriter*, SceneRenderingAllocator>	RayTracingCallableBindings; // One per binding task
-
-	TArray<FRayTracingLocalShaderBindingWriter*, SceneRenderingAllocator>	LumenRayTracingMaterialBindings; // One per binding task
-	FMemStackBase															LumenRayTracingMaterialBindingsMemory;
 
 	// Common resources used for lighting in ray tracing effects
 	TRDGUniformBufferRef<FRayTracingLightGrid>			RayTracingLightGridUniformBuffer;
