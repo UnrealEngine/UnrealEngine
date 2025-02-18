@@ -60,6 +60,7 @@ namespace uba
 		void SetClientsConfig(const Config& config);
 
 		bool AddClient(NetworkBackend& backend, const tchar* ip, u16 port = DefaultPort, const u8* cryptoKey128 = nullptr); // Adds a client that server will create one or more connections to (note this will return before we know if it was a success or not)
+		bool HasConnectInProgress();
 
 		void PrintSummary(Logger& logger);
 

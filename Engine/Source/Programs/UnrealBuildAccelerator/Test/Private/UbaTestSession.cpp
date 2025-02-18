@@ -50,7 +50,7 @@ namespace uba
 		return testFunc(logger, session, workingDir.data, [&](const ProcessStartInfo& pi) { return session.RunProcess(pi, true, enableDetour); });
 	}
 
-	bool RunRemote(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const TestSessionFunction& testFunc, bool deleteAll)
+	bool RunRemote(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const TestSessionFunction& testFunc, bool deleteAll, bool serverShouldListen)
 	{
 		LogWriter& logWriter = logger.m_writer;
 		NetworkBackendTcp tcpBackend(logWriter);
@@ -88,10 +88,27 @@ namespace uba
 		server.SetClientsConfig(clientConfig);
 
 		u16 port = 1356;
-		if (!server.StartListen(tcpBackend, port))
-			return logger.Error(TC("Failed to listen"));
-		if (!client.Connect(tcpBackend, TC("127.0.0.1"), port))
-			return logger.Error(TC("Failed to connect"));
+
+		if (serverShouldListen)
+		{
+			if (!server.StartListen(tcpBackend, port))
+				return logger.Error(TC("Failed to listen"));
+			if (!client.Connect(tcpBackend, TC("127.0.0.1"), port))
+				return logger.Error(TC("Failed to connect"));
+			if (!client.Connect(tcpBackend, TC("127.0.0.1"), port))
+				return logger.Error(TC("Failed to connect"));
+		}
+		else
+		{
+			if (!client.StartListen(tcpBackend, port))
+				return logger.Error(TC("Failed to listen"));
+			if (!server.AddClient(tcpBackend, TC("127.0.0.1"), port))
+				return logger.Error(TC("Failed to connect"));
+			while (server.HasConnectInProgress())
+				Sleep(1);
+		}
+
+		auto disconnectGuard = MakeGuard([&]() { client.Disconnect(); });
 
 		Config config;
 		if (!client.FetchConfig(config))
@@ -117,7 +134,7 @@ namespace uba
 		auto& sessionClient = *new SessionClient(sessionClientInfo);
 		auto scg2 = MakeGuard([&]() { delete &sessionClient; });
 
-		auto cg = MakeGuard([&]() { sessionClient.Stop(); client.Disconnect(); });
+		auto cg = MakeGuard([&]() { sessionClient.Stop(); disconnectGuard.Execute(); });
 
 		StringBuffer<MaxPath> workingDir;
 		workingDir.Append(testRootDir).Append(TC("WorkingDir"));

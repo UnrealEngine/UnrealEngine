@@ -2050,7 +2050,8 @@ namespace uba
 
 		if (m_shouldSendTraceToServer)
 		{
-			m_client.SetWorkTracker(nullptr);
+			// Can't disable this, it can cause race conditions
+			//m_client.SetWorkTracker(nullptr);
 
 			StopTraceThread();
 

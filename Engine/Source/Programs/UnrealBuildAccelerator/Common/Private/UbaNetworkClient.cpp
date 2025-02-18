@@ -106,13 +106,16 @@ namespace uba
 				rc.error = *headerData;
 				Guid serverUid = *(Guid*)(headerData+1);
 
+				if (serverUid == Guid())
+					rc.error = 5;
+
 				if (!rc.error)
 				{
 					SCOPED_FUTEX(rc.client.m_serverUidLock, lock);
 					if (rc.client.m_serverUid == Guid())
 						rc.client.m_serverUid = serverUid;
 					else if (rc.client.m_serverUid != serverUid) // Seems like two different servers tried to connect to this client.. keep the first one and ignore the others
-						rc.error = 5;
+						rc.error = 6;
 				}
 
 				if (!rc.error)
@@ -183,7 +186,10 @@ namespace uba
 		}
 
 		if (rc.error == 5)
-			return m_logger.Warning(TC("A connection from a server with different uid was requested. Ignore"));
+			return m_logger.Error(TC("A connection to a server with uid zero was requested."));
+
+		if (rc.error == 6)
+			return m_logger.Warning(TC("A connection to a server with different uid was requested. Ignore"));
 
 		if (m_connectionCount.fetch_add(1) != 0)
 			return true;

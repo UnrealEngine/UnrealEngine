@@ -118,6 +118,8 @@ namespace uba
 
 		if (!writeFileName || !*writeFileName)
 			return true;
+
+		ScopedFutex lock(m_memoryLock);
 		FileAccessor traceFile(m_logger, writeFileName);
 		if (!traceFile.CreateWrite(false, DefaultAttributes(), 0, nullptr))
 			return false;

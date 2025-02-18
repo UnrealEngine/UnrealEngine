@@ -763,6 +763,19 @@ namespace uba
 		return success;
 	}
 
+	bool NetworkServer::HasConnectInProgress()
+	{
+		SCOPED_FUTEX(m_addConnectionsLock, lock);
+		for (auto it = m_addConnections.begin(); it != m_addConnections.end();)
+		{
+			if (it->Wait(0))
+				it = m_addConnections.erase(it);
+			else
+				++it;
+		}
+		return !m_addConnections.empty();
+	}
+
 	void NetworkServer::PrintSummary(Logger& logger)
 	{
 		if (!m_maxActiveConnections)
