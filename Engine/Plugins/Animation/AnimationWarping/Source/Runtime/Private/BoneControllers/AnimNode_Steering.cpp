@@ -94,11 +94,11 @@ void FAnimNode_Steering::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseCo
 								FTransform PredictedRootMotionTransform;
 								if (bMirrored && MirrorDataTable)
 								{
-									PredictedRootMotionTransform = UE::Anim::ExtractRootMotionFromAnimationAsset(AnimSequence, MirrorDataTable, CurrentAnimAssetTime, AnimatedTargetTime, true);
+									PredictedRootMotionTransform = UE::Anim::ExtractRootMotionFromAnimationAsset(AnimSequence, MirrorDataTable, CurrentAnimAssetTime, AnimatedTargetTime, AnimSequence->bLoop);
 								}
 								else
 								{
-									const FAnimExtractContext Context(static_cast<double>(CurrentAnimAssetTime), true, FDeltaTimeRecord(AnimatedTargetTime), true);
+									const FAnimExtractContext Context(static_cast<double>(CurrentAnimAssetTime), true, FDeltaTimeRecord(AnimatedTargetTime), AnimSequence->bLoop);
 									PredictedRootMotionTransform = AnimSequence->ExtractRootMotion(Context);
 								}
 
