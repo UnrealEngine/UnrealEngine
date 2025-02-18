@@ -20,6 +20,8 @@ public class LibVpx : ModuleRules
 
 		if ((Target.Platform == UnrealTargetPlatform.Win64))
 		{
+			// TODO (william.belcher): Do we really need to ship debug binaries?
+			Config = "Release";
 			string PlatformSubdir = Target.Architecture == UnrealArch.Arm64 ? "WinArm64" : "Win64";
 			PublicAdditionalLibraries.Add(Path.Combine(LibvpxLibraryPath, PlatformSubdir, Config, "libvpx.lib"));
 		} 
