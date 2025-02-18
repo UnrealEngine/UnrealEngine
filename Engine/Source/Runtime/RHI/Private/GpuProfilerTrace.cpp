@@ -368,18 +368,22 @@ void FGpuProfilerTrace::FrameBoundary(uint32 QueueId, uint32 FrameId)
 
 void FGpuProfilerTrace::BeginBreadcrumb(uint32 QueueId, uint64 GPUTimestampTOP, const TCHAR* Name)
 {
+#if WITH_RHI_BREADCRUMBS
 	UE_TRACE_LOG(GpuProfiler, EventBeginBreadcrumb, GpuChannel)
 		<< EventBeginBreadcrumb.QueueId(QueueId)
 		<< EventBeginBreadcrumb.GPUTimestampTOP(GPUTimestampTOP)
 		<< EventBeginBreadcrumb.Name(Name);
+#endif
 }
 
 void FGpuProfilerTrace::EndBreadcrumb(uint32 QueueId, uint64 GPUTimestampTOP, const TCHAR* Name)
 {
+#if WITH_RHI_BREADCRUMBS
 	UE_TRACE_LOG(GpuProfiler, EventEndBreadcrumb, GpuChannel)
 		<< EventEndBreadcrumb.QueueId(QueueId)
 		<< EventEndBreadcrumb.GPUTimestampBOP(GPUTimestampTOP)
 		<< EventEndBreadcrumb.Name(Name); // for debugging
+#endif
 }
 
 void FGpuProfilerTrace::BeginWork(uint32 QueueId, uint64 GPUTimestampTOP, uint64 CPUTimestamp)
