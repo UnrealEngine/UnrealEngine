@@ -60,11 +60,14 @@ namespace mu
 		FGeneratedCacheKey Key;
 		Key.Node = Untyped;
 		Key.Options = Options;
-		FGeneratedColorsMap::ValueType* it = GeneratedColors.Find(Key);
-		if (it)
 		{
-			Result = *it;
-			return;
+			UE::TUniqueLock Lock(GeneratedColors.Mutex);
+			FGeneratedColorsMap::ValueType* Found = GeneratedColors.Map.Find(Key);
+			if (Found)
+			{
+				Result = *Found;
+				return;
+			}
 		}
 
 		// Generate for each different type of node
@@ -114,7 +117,10 @@ namespace mu
 		}
 
 		// Cache the result
-		GeneratedColors.Add(Key, Result);
+		{
+			UE::TUniqueLock Lock(GeneratedColors.Mutex);
+			GeneratedColors.Map.Add(Key, Result);
+		}
 	}
 
 
@@ -137,28 +143,41 @@ namespace mu
 
 		Ptr<ASTOpParameter> op;
 
-		Ptr<ASTOpParameter>* it = FirstPass.ParameterNodes.Find(Typed);
-
-		if (!it)
+		Ptr<ASTOpParameter>* Found = nullptr;
 		{
-			FParameterDesc param;
-			param.Name = node.Name;
-			const TCHAR* CStr = ToCStr(node.Uid);
-			param.UID.ImportTextItem(CStr, 0, nullptr, nullptr);
-			param.Type = EParameterType::Color;
+			UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
 
-			FParamColorType Value;
-			Value[0] =  node.DefaultValue[0];
-			Value[1] = node.DefaultValue[1];
-			Value[2] = node.DefaultValue[2];
-			Value[3] = node.DefaultValue[3];
+			Found = FirstPass.ParameterNodes.Map.Find(Typed);
+			if (!Found)
+			{
+				FParameterDesc param;
+				param.Name = node.Name;
+				bool bParseOk = FGuid::Parse(node.Uid, param.UID);
+				check(bParseOk);
+				param.Type = EParameterType::Color;
 
-			param.DefaultValue.Set<FParamColorType>(Value);
-			
-			op = new ASTOpParameter();
-			op->Type = EOpType::CO_PARAMETER;
-			op->Parameter = param;
+				FParamColorType Value;
+				Value[0] = node.DefaultValue[0];
+				Value[1] = node.DefaultValue[1];
+				Value[2] = node.DefaultValue[2];
+				Value[3] = node.DefaultValue[3];
 
+				param.DefaultValue.Set<FParamColorType>(Value);
+
+				op = new ASTOpParameter();
+				op->Type = EOpType::CO_PARAMETER;
+				op->Parameter = param;
+
+				FirstPass.ParameterNodes.Map.Add(Typed, op);
+			}
+			else
+			{
+				op = *Found;
+			}
+		}
+
+		if (!Found)
+		{
 			// Generate the code for the ranges
 			for (int32 a = 0; a < node.Ranges.Num(); ++a)
 			{
@@ -166,12 +185,6 @@ namespace mu
 				GenerateRange(rangeResult, Options, node.Ranges[a]);
 				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
-
-			FirstPass.ParameterNodes.Add(Typed, op);
-		}
-		else
-		{
-			op = *it;
 		}
 
 		result.op = op;

@@ -37,11 +37,14 @@ namespace mu
 		FGeneratedCacheKey Key;
 		Key.Node = Untyped;
 		Key.Options = Options;
-		FGeneratedStringsMap::ValueType* it = GeneratedStrings.Find(Key);
-		if (it)
 		{
-			result = *it;
-			return;
+			UE::TUniqueLock Lock(GeneratedStrings.Mutex);
+			FGeneratedStringsMap::ValueType* it = GeneratedStrings.Map.Find(Key);
+			if (it)
+			{
+				result = *it;
+				return;
+			}
 		}
 
 		// Generate for each different type of node
@@ -59,7 +62,10 @@ namespace mu
 		}
 
 		// Cache the result
-		GeneratedStrings.Add(Key, result);
+		{
+			UE::TUniqueLock Lock(GeneratedStrings.Mutex);
+			GeneratedStrings.Map.Add(Key, result);
+		}
 	}
 
 
@@ -82,20 +88,33 @@ namespace mu
 
 		Ptr<ASTOpParameter> op;
 
-		Ptr<ASTOpParameter>* it = FirstPass.ParameterNodes.Find(node.m_pNode);
-		if (!it)
+		Ptr<ASTOpParameter>* Found = nullptr;
 		{
-			FParameterDesc param;
-			param.Name = node.Name;
-			bool bParseOk = FGuid::Parse(node.UID, param.UID);
-			check(bParseOk);
-			param.Type = EParameterType::Float;
-			param.DefaultValue.Set<FParamStringType>(node.DefaultValue);
+			UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
+			Found = FirstPass.ParameterNodes.Map.Find(node.m_pNode);
+			if (!Found)
+			{
+				FParameterDesc param;
+				param.Name = node.Name;
+				bool bParseOk = FGuid::Parse(node.UID, param.UID);
+				check(bParseOk);
+				param.Type = EParameterType::Float;
+				param.DefaultValue.Set<FParamStringType>(node.DefaultValue);
 
-			op = new ASTOpParameter();
-			op->Type = EOpType::ST_PARAMETER;
-			op->Parameter = param;
+				op = new ASTOpParameter();
+				op->Type = EOpType::ST_PARAMETER;
+				op->Parameter = param;
 
+				FirstPass.ParameterNodes.Map.Add(node.m_pNode, op);
+			}
+			else
+			{
+				op = *Found;
+			}
+		}
+
+		if (!Found)
+		{
 			// Generate the code for the ranges
 			for (int32 a = 0; a < node.Ranges.Num(); ++a)
 			{
@@ -103,12 +122,6 @@ namespace mu
 				GenerateRange(rangeResult, Options, node.Ranges[a]);
 				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
-
-			FirstPass.ParameterNodes.Add(node.m_pNode, op);
-		}
-		else
-		{
-			op = *it;
 		}
 
 		result.op = op;
