@@ -100,7 +100,7 @@ void UMassLODDistanceCollectorProcessor::Execute(FMassEntityManager& EntityManag
 
 	UWorld* World = EntityManager.GetWorld();
 	check(World);
-	if (World->IsNetMode(NM_DedicatedServer))
+	if (World->GetNetMode() != NM_Client)
 	{
 		ExecuteInternal<false/*bLocalViewersOnly*/>(EntityManager, Context);
 	}

@@ -87,7 +87,7 @@ void UMassLODCollectorProcessor::Execute(FMassEntityManager& EntityManager, FMas
 
 	UWorld* World = EntityManager.GetWorld();
 	check(World);
-	if (World->IsNetMode(NM_DedicatedServer))
+	if (World->GetNetMode() != NM_Client)
 	{
 		ExecuteInternal<false/*bLocalViewersOnly*/>(EntityManager, Context);
 	}
