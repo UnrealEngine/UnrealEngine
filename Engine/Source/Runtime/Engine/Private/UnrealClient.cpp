@@ -2539,13 +2539,6 @@ void FViewportClient::RequestInvalidateHitProxy(FViewport* Viewport)
 	Viewport->InvalidateHitProxy();
 }
 
-bool FViewportClient::InputKey(const FInputKeyEventArgs& EventArgs)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return InputKey(EventArgs.Viewport, EventArgs.ControllerId, EventArgs.Key, EventArgs.Event, EventArgs.AmountDepressed, EventArgs.Key.IsGamepadKey());
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 TOptional<TSharedRef<SWidget>> FViewportClient::MapCursor(FViewport* Viewport, const FCursorReply& CursorReply)
 {
 	return TOptional<TSharedRef<SWidget>>();

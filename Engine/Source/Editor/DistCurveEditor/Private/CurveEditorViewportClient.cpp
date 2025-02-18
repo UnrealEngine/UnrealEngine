@@ -288,9 +288,13 @@ void FCurveEditorViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
 	}
 }
 
-bool FCurveEditorViewportClient::InputKey(FViewport* Viewport, int32 ControllerId, FKey Key, EInputEvent Event, float AmountDepressed, bool Gamepad)
+bool FCurveEditorViewportClient::InputKey(const FInputKeyEventArgs& EventArgs)
 {	
 	bool bHandled = false;
+
+	FViewport* Viewport = EventArgs.Viewport;
+	const FKey& Key = EventArgs.Key;
+	const EInputEvent Event = EventArgs.Event;
 
 	bool bCtrlDown = Viewport->KeyState(EKeys::LeftControl) || Viewport->KeyState(EKeys::RightControl);
 	bool bShiftDown = Viewport->KeyState(EKeys::LeftShift) || Viewport->KeyState(EKeys::RightShift);
@@ -801,7 +805,7 @@ void FCurveEditorViewportClient::CapturedMouseMove(FViewport* Viewport, int32 X,
 	MouseMove(Viewport, X, Y);
 }
 
-bool FCurveEditorViewportClient::InputAxis(FViewport* Viewport, int32 ControllerId, FKey Key, float Delta, float DeltaTime, int32 NumSamples, bool bGamepad)
+bool FCurveEditorViewportClient::InputAxis(FViewport* Viewport, FInputDeviceId InputDevice, FKey Key, float Delta, float DeltaTime, int32 NumSamples , bool bGamepad)
 {
 	if (Key == EKeys::MouseX || Key == EKeys::MouseY)
 	{

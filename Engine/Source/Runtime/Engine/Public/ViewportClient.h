@@ -42,25 +42,7 @@ public:
 	 * @param	EventArgs - The Input event args.
 	 * @return	True to consume the key event, false to pass it on.
 	 */
-	ENGINE_API virtual bool InputKey(const FInputKeyEventArgs& EventArgs);
-
-	UE_DEPRECATED(5.1, "Use the new InputKey(const FInputKeyEventArgs& EventArgs) function.")
-	virtual bool InputKey(FViewport* Viewport,int32 ControllerId,FKey Key,EInputEvent Event,float AmountDepressed = 1.f,bool bGamepad=false) { return false; }
-
-	/**
-	 * Check an axis movement received by the viewport.
-	 * If the viewport client uses the movement, it should return true to consume it.
-	 * @param	Viewport - The viewport which the axis movement is from.
-	 * @param	ControllerId - The controller which the axis movement is from.
-	 * @param	Key - The name of the axis which moved.
-	 * @param	Delta - The axis movement delta.
-	 * @param	DeltaTime - The time since the last axis update.
-	 * @param	NumSamples - The number of device samples that contributed to this Delta, useful for things like smoothing
-	 * @param	bGamepad - input came from gamepad (ie xbox controller)
-	 * @return	True to consume the axis movement, false to pass it on.
-	 */
-	UE_DEPRECATED(5.1, "Use the new InputAxis function that takes a FInputDeviceId.")
-	virtual bool InputAxis(FViewport* Viewport,int32 ControllerId,FKey Key,float Delta,float DeltaTime,int32 NumSamples=1,bool bGamepad=false) { return false; }
+	ENGINE_API virtual bool InputKey(const FInputKeyEventArgs& EventArgs) { return false; }
 
 	/**
 	 * Check an axis movement received by the viewport.

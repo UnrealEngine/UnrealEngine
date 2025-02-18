@@ -67,11 +67,11 @@ class FFontEditorViewportClient : public FCommonViewportClient
 public:
 	/** Constructor */
 	FFontEditorViewportClient(TWeakPtr<SFontEditorViewport> InFontEditorViewport);
-	~FFontEditorViewportClient();
+	virtual ~FFontEditorViewportClient() override;
 
 	/** FLevelEditorViewportClient interface */
 	virtual void Draw(FViewport* Viewport, FCanvas* Canvas) override;
-	virtual bool InputKey(FViewport* Viewport, int32 ControllerId, FKey Key, EInputEvent Event, float AmountDepressed = 1.f, bool bGamepad = false) override;
+	virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override;
 	
 	/** Determines which texture page was selected. */
 	void UpdateSelectedPage(UObject* SelectedObject);
@@ -437,7 +437,7 @@ void FFontEditorViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
 	}
 }
 
-bool FFontEditorViewportClient::InputKey(FViewport* Viewport, int32 ControllerId, FKey Key, EInputEvent Event, float AmountDepressed, bool Gamepad)
+bool FFontEditorViewportClient::InputKey(const FInputKeyEventArgs& EventArgs)
 {
 	// The preview viewport doesn't need to process key input
 	if (FontEditorViewportPtr.Pin()->IsPreviewViewport())
@@ -447,14 +447,17 @@ bool FFontEditorViewportClient::InputKey(FViewport* Viewport, int32 ControllerId
 
 	bool bHandled = false;
 
-	if (Key == EKeys::LeftMouseButton && Event == IE_Released)
+	const FKey& Key = EventArgs.Key;
+	FViewport* Viewport = EventArgs.Viewport;
+
+	if (Key == EKeys::LeftMouseButton && EventArgs.Event == IE_Released)
 	{
-		Viewport->Invalidate();
+		EventArgs.Viewport->Invalidate();
 		bHandled = true;
 	}
 	else
 	{
-		if((Key == EKeys::LeftMouseButton || Key == EKeys::RightMouseButton) && Event == IE_Pressed)
+		if((Key == EKeys::LeftMouseButton || Key == EKeys::RightMouseButton) && EventArgs.Event == IE_Pressed)
 		{
 			const int32 HitX = Viewport->GetMouseX();
 			const int32 HitY = Viewport->GetMouseY();
