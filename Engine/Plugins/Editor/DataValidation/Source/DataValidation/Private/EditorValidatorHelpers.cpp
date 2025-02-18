@@ -97,6 +97,9 @@ struct FLogMessageGathererImpl : public FOutputDevice
             DefaultIgnorePatterns = DefaultIgnorePatternsDelegate.Execute();
         }
 
+		IgnoreCategories = DefaultIgnoreCategories;
+		IgnorePatterns = DefaultIgnorePatterns;
+
         GLog->AddOutputDevice(this);
     }
     
