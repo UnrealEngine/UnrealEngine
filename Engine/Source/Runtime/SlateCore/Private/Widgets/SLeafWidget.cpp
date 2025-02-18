@@ -6,6 +6,13 @@
 /* SLeafWidget interface
  *****************************************************************************/
 
+SLeafWidget::SLeafWidget()
+{
+	bCanHaveChildren = false;
+}
+
+SLeafWidget::~SLeafWidget() = default;
+
 void SLeafWidget::SetVisibility( TAttribute<EVisibility> InVisibility )
 {
 	SWidget::SetVisibility( InVisibility );

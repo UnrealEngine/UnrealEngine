@@ -90,6 +90,8 @@ FSoundAttenuationSettings::FSoundAttenuationSettings()
 
 FSoundAttenuationSettings::~FSoundAttenuationSettings() = default;
 
+FSoundAttenuationSettings::FSoundAttenuationSettings(const FSoundAttenuationSettings&) = default;
+
 #if WITH_EDITORONLY_DATA
 void FSoundAttenuationSettings::PostSerialize(const FArchive& Ar)
 {

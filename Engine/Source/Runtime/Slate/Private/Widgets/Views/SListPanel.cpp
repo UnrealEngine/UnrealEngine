@@ -25,6 +25,8 @@ SListPanel::SListPanel()
 {
 }
 
+SListPanel::~SListPanel() = default;
+
 void SListPanel::Construct( const FArguments& InArgs )
 {
 	ItemWidthAttribute.Assign(*this, InArgs._ItemWidth);

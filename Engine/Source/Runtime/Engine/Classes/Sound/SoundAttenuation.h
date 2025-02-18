@@ -408,6 +408,7 @@ struct FSoundAttenuationSettings : public FBaseAttenuationSettings
 
 	ENGINE_API FSoundAttenuationSettings();
 	ENGINE_API ~FSoundAttenuationSettings();
+	ENGINE_API FSoundAttenuationSettings(const FSoundAttenuationSettings&);
 
 	ENGINE_API bool operator==(const FSoundAttenuationSettings& Other) const;
 #if WITH_EDITORONLY_DATA
@@ -419,7 +420,7 @@ struct FSoundAttenuationSettings : public FBaseAttenuationSettings
 	ENGINE_API float GetFocusAttenuation(const struct FGlobalFocusSettings& FocusSettings, float FocusFactor) const;
 	ENGINE_API float GetFocusDistanceScale(const struct FGlobalFocusSettings& FocusSettings, float FocusFactor) const;
 
-	void AddStructReferencedObjects(FReferenceCollector& Collector);
+	ENGINE_API void AddStructReferencedObjects(FReferenceCollector& Collector);
 };
 
 template<>

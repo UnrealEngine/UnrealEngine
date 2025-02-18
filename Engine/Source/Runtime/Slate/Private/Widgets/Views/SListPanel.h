@@ -61,6 +61,8 @@ public:
 	
 	SLATE_API SListPanel();
 
+	SLATE_API virtual ~SListPanel();
+
 	/**
 	 * Construct the widget
 	 *
