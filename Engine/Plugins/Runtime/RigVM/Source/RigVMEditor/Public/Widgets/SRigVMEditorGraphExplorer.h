@@ -93,6 +93,7 @@ public:
 	FEdGraphPinType GetLastPinTypeUsed() const { return LastPinType; }
 
 	FName GetSelectedVariableName() const;
+	ERigVMExplorerElementType::Type GetSelectedType() const;
 
 	void ClearSelection();
 

@@ -89,7 +89,7 @@ FControlRigEditorMode::FControlRigEditorMode(const TSharedRef<FControlRigEditor>
 #if WITH_RIGVMLEGACYEDITOR
 							->AddTab(FBlueprintEditorTabs::MyBlueprintID, ETabState::OpenedTab)
 #endif
-							->AddTab(FRigVMEditorGraphExplorerTabSummoner::TabID, ETabState::ClosedTab)
+							->AddTab(FRigVMEditorGraphExplorerTabSummoner::TabID(), ETabState::ClosedTab)
 						)
 					)
 					->Split

@@ -26,12 +26,13 @@
 #include "Stats/StatsHierarchical.h"
 #include "Logging/MessageLog.h"
 #include "GraphEditor.h"
+#include "GraphEditorActions.h"
+#include "RigVMBlueprint.h"
 #include "Editor/RigVMGraphEditorSummoner.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Editor/SRigVMDetailsInspector.h"
 #if WITH_RIGVMLEGACYEDITOR
 #include "SKismetInspector.h"
-#else
-#include "Editor/SRigVMDetailsInspector.h"
 #endif
 
 
@@ -951,358 +952,89 @@ TSharedRef<SGraphEditor> FRigVMNewEditor::CreateGraphEditorWidget(TSharedRef<FTa
 	{
 		GraphEditorCommands = MakeShareable( new FUICommandList );
 		{
-			// GraphEditorCommands->MapAction(FGraphEditorCommands::Get().PromoteToVariable,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnPromoteToVariable, true ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanPromoteToVariable, true )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction(FGraphEditorCommands::Get().PromoteToLocalVariable,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnPromoteToVariable, false ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanPromoteToVariable, false )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction(FGraphEditorCommands::Get().SplitStructPin,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnSplitStructPin ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanSplitStructPin )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction(FGraphEditorCommands::Get().RecombineStructPin,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnRecombineStructPin ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanRecombineStructPin )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().AddExecutionPin,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnAddExecutionPin ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanAddExecutionPin )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().InsertExecutionPinBefore,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnInsertExecutionPinBefore ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanInsertExecutionPin )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction(FGraphEditorCommands::Get().InsertExecutionPinAfter,
-			// 	FExecuteAction::CreateSP(this, &FBlueprintEditor::OnInsertExecutionPinAfter),
-			// 	FCanExecuteAction::CreateSP(this, &FBlueprintEditor::CanInsertExecutionPin)
-			// );
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().RemoveExecutionPin,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnRemoveExecutionPin ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanRemoveExecutionPin )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction(FGraphEditorCommands::Get().RemoveThisStructVarPin,
-			// 	FExecuteAction::CreateSP(this, &FBlueprintEditor::OnRemoveThisStructVarPin),
-			// 	FCanExecuteAction::CreateSP(this, &FBlueprintEditor::CanRemoveThisStructVarPin)
-			// 	);
-			//
-			// GraphEditorCommands->MapAction(FGraphEditorCommands::Get().RemoveOtherStructVarPins,
-			// 	FExecuteAction::CreateSP(this, &FBlueprintEditor::OnRemoveOtherStructVarPins),
-			// 	FCanExecuteAction::CreateSP(this, &FBlueprintEditor::CanRemoveOtherStructVarPins)
-			// 	);
-			//
-			// GraphEditorCommands->MapAction(FGraphEditorCommands::Get().RestoreAllStructVarPins,
-			// 	FExecuteAction::CreateSP(this, &FBlueprintEditor::OnRestoreAllStructVarPins),
-			// 	FCanExecuteAction::CreateSP(this, &FBlueprintEditor::CanRestoreAllStructVarPins)
-			// 	);
-			//
-			// GraphEditorCommands->MapAction(FGraphEditorCommands::Get().ResetPinToDefaultValue,
-			// 	FExecuteAction::CreateSP(this, &FBlueprintEditor::OnResetPinToDefaultValue),
-			// 	FCanExecuteAction::CreateSP(this, &FBlueprintEditor::CanResetPinToDefaultValue)
-			// );
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().AddOptionPin,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnAddOptionPin ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanAddOptionPin )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().RemoveOptionPin,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnRemoveOptionPin ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanRemoveOptionPin )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().ChangePinType,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnChangePinType ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanChangePinType )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().AddParentNode,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnAddParentNode ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanAddParentNode )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().CreateMatchingFunction,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnCreateMatchingFunction ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanCreateMatchingFunction )
-			// 	);
-			//
-			// // Debug actions
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().AddBreakpoint,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnAddBreakpoint ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanAddBreakpoint ),
-			// 	FIsActionChecked(),
-			// 	FIsActionButtonVisible::CreateSP( this, &FBlueprintEditor::CanAddBreakpoint )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().RemoveBreakpoint,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnRemoveBreakpoint ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanRemoveBreakpoint ),
-			// 	FIsActionChecked(),
-			// 	FIsActionButtonVisible::CreateSP( this, &FBlueprintEditor::CanRemoveBreakpoint )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().EnableBreakpoint,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnEnableBreakpoint ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanEnableBreakpoint ),
-			// 	FIsActionChecked(),
-			// 	FIsActionButtonVisible::CreateSP( this, &FBlueprintEditor::CanEnableBreakpoint )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().DisableBreakpoint,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnDisableBreakpoint ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanDisableBreakpoint ),
-			// 	FIsActionChecked(),
-			// 	FIsActionButtonVisible::CreateSP( this, &FBlueprintEditor::CanDisableBreakpoint )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().ToggleBreakpoint,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnToggleBreakpoint ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanToggleBreakpoint ),
-			// 	FIsActionChecked(),
-			// 	FIsActionButtonVisible::CreateSP( this, &FBlueprintEditor::CanToggleBreakpoint )
-			// 	);
-			//
-			// // Encapsulation commands
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().CollapseNodes,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnCollapseNodes ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanCollapseNodes )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().CollapseSelectionToFunction,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnCollapseSelectionToFunction ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanCollapseSelectionToFunction ),
-			// 	FIsActionChecked(),
-			// 	FIsActionButtonVisible::CreateSP( this, &FBlueprintEditor::NewDocument_IsVisibleForType, CGT_NewFunctionGraph )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().CollapseSelectionToMacro,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnCollapseSelectionToMacro ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanCollapseSelectionToMacro ),
-			// 	FIsActionChecked(),
-			// 	FIsActionButtonVisible::CreateSP( this, &FBlueprintEditor::NewDocument_IsVisibleForType, CGT_NewMacroGraph )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction(FGraphEditorCommands::Get().ConvertFunctionToEvent,
-			// 	FExecuteAction::CreateSP(this, &FBlueprintEditor::OnConvertFunctionToEvent),
-			// 	FCanExecuteAction::CreateSP(this, &FBlueprintEditor::CanConvertFunctionToEvent),
-			// 	FIsActionChecked()
-			// );
-			//
-			// GraphEditorCommands->MapAction(FGraphEditorCommands::Get().ConvertEventToFunction,
-			// 	FExecuteAction::CreateSP(this, &FBlueprintEditor::OnConvertEventToFunction),
-			// 	FCanExecuteAction::CreateSP(this, &FBlueprintEditor::CanConvertEventToFunction),
-			// 	FIsActionChecked()
-			// );
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().PromoteSelectionToFunction,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnPromoteSelectionToFunction ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanPromoteSelectionToFunction ),
-			// 	FIsActionChecked(),
-			// 	FIsActionButtonVisible::CreateSP( this, &FBlueprintEditor::NewDocument_IsVisibleForType, CGT_NewFunctionGraph )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().PromoteSelectionToMacro,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnPromoteSelectionToMacro ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanPromoteSelectionToMacro ),
-			// 	FIsActionChecked(),
-			// 	FIsActionButtonVisible::CreateSP( this, &FBlueprintEditor::NewDocument_IsVisibleForType, CGT_NewMacroGraph )
-			// 	);
-			//
-			// // Alignment Commands
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().AlignNodesTop,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnAlignTop )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().AlignNodesMiddle,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnAlignMiddle )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().AlignNodesBottom,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnAlignBottom )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().AlignNodesLeft,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnAlignLeft )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().AlignNodesCenter,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnAlignCenter )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().AlignNodesRight,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnAlignRight )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().StraightenConnections,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnStraightenConnections )
-			// 	);
-			//
-			// // Distribution Commands
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().DistributeNodesHorizontally,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnDistributeNodesH )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().DistributeNodesVertically,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnDistributeNodesV )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGenericCommands::Get().Rename,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnRenameNode ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanRenameNodes )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().ExpandNodes,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnExpandNodes ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanExpandNodes ),
-			// 	FIsActionChecked(),
-			// 	FIsActionButtonVisible::CreateSP( this, &FBlueprintEditor::CanExpandNodes )
-			// 	);
-			//
-			// // Editing commands
-			// GraphEditorCommands->MapAction( FGenericCommands::Get().SelectAll,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::SelectAllNodes ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanSelectAllNodes )
-			// 	);
-			//
+			
+			// Alignment Commands
+			GraphEditorCommands->MapAction( FGraphEditorCommands::Get().AlignNodesTop,
+				FExecuteAction::CreateSP( this, &FRigVMNewEditor::OnAlignTop )
+				);
+			
+			GraphEditorCommands->MapAction( FGraphEditorCommands::Get().AlignNodesMiddle,
+				FExecuteAction::CreateSP( this, &FRigVMNewEditor::OnAlignMiddle )
+				);
+			
+			GraphEditorCommands->MapAction( FGraphEditorCommands::Get().AlignNodesBottom,
+				FExecuteAction::CreateSP( this, &FRigVMNewEditor::OnAlignBottom )
+				);
+			
+			GraphEditorCommands->MapAction( FGraphEditorCommands::Get().AlignNodesLeft,
+				FExecuteAction::CreateSP( this, &FRigVMNewEditor::OnAlignLeft )
+				);
+			
+			GraphEditorCommands->MapAction( FGraphEditorCommands::Get().AlignNodesCenter,
+				FExecuteAction::CreateSP( this, &FRigVMNewEditor::OnAlignCenter )
+				);
+			
+			GraphEditorCommands->MapAction( FGraphEditorCommands::Get().AlignNodesRight,
+				FExecuteAction::CreateSP( this, &FRigVMNewEditor::OnAlignRight )
+				);
+			
+			GraphEditorCommands->MapAction( FGraphEditorCommands::Get().StraightenConnections,
+				FExecuteAction::CreateSP( this, &FRigVMNewEditor::OnStraightenConnections )
+				);
+			
+			// Distribution Commands
+			GraphEditorCommands->MapAction( FGraphEditorCommands::Get().DistributeNodesHorizontally,
+				FExecuteAction::CreateSP( this, &FRigVMNewEditor::OnDistributeNodesH )
+				);
+			
+			GraphEditorCommands->MapAction( FGraphEditorCommands::Get().DistributeNodesVertically,
+				FExecuteAction::CreateSP( this, &FRigVMNewEditor::OnDistributeNodesV )
+				);
+
+			// Editing commands
+			GraphEditorCommands->MapAction( FGenericCommands::Get().SelectAll,
+				FExecuteAction::CreateSP( this, &FRigVMNewEditor::SelectAllNodes ),
+				FCanExecuteAction::CreateSP( this, &FRigVMNewEditor::CanSelectAllNodes )
+				);
+			
 			GraphEditorCommands->MapAction( FGenericCommands::Get().Delete,
 				FExecuteAction::CreateSP( this, &FRigVMEditorBase::DeleteSelectedNodes ),
 				FCanExecuteAction::CreateSP( this, &FRigVMEditorBase::CanDeleteNodes )
 				);
-			//
-			// GraphEditorCommands->MapAction(FGraphEditorCommands::Get().DeleteAndReconnectNodes,
-			// 	FExecuteAction::CreateSP(this, &FBlueprintEditor::DeleteSelectedNodes),
-			// 	FCanExecuteAction::CreateSP(this, &FBlueprintEditor::CanDeleteNodes)
-			// );
-			//
-			// GraphEditorCommands->MapAction( FGenericCommands::Get().Copy,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::CopySelectedNodes ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanCopyNodes )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGenericCommands::Get().Cut,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::CutSelectedNodes ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanCutNodes )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGenericCommands::Get().Paste,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::PasteGeneric ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanPasteGeneric )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGenericCommands::Get().Duplicate,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::DuplicateNodes ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanDuplicateNodes )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().SelectReferenceInLevel,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnSelectReferenceInLevel ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanSelectReferenceInLevel ),
-			// 	FIsActionChecked(),
-			// 	FIsActionButtonVisible::CreateSP( this, &FBlueprintEditor::CanSelectReferenceInLevel )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().AssignReferencedActor,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnAssignReferencedActor ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanAssignReferencedActor ) );
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().StartWatchingPin,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnStartWatchingPin ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanStartWatchingPin )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().StopWatchingPin,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnStopWatchingPin ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanStopWatchingPin )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().CreateComment,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnCreateComment )
-			// 	);
-			// 	
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().CreateCustomEvent,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnCreateCustomEvent )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction(FGraphEditorCommands::Get().ShowAllPins,
-			// 	FExecuteAction::CreateSP(this, &FBlueprintEditor::SetPinVisibility, SGraphEditor::Pin_Show)
-			// 	);
-			//
-			// GraphEditorCommands->MapAction(FGraphEditorCommands::Get().HideNoConnectionPins,
-			// 	FExecuteAction::CreateSP(this, &FBlueprintEditor::SetPinVisibility, SGraphEditor::Pin_HideNoConnection)
-			// 	);
-			//
-			// GraphEditorCommands->MapAction(FGraphEditorCommands::Get().HideNoConnectionNoDefaultPins,
-			// 	FExecuteAction::CreateSP(this, &FBlueprintEditor::SetPinVisibility, SGraphEditor::Pin_HideNoConnectionNoDefault)
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().FindReferences,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnFindReferences, /*bSearchAllBlueprints=*/false, EGetFindReferenceSearchStringFlags::Legacy),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanFindReferences )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().FindReferencesByNameLocal,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnFindReferences, /*bSearchAllBlueprints=*/false, EGetFindReferenceSearchStringFlags::None ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanFindReferences )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().FindReferencesByNameGlobal,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnFindReferences, /*bSearchAllBlueprints=*/true, EGetFindReferenceSearchStringFlags::None ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanFindReferences )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().FindReferencesByClassMemberLocal,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnFindReferences, /*bSearchAllBlueprints=*/false, EGetFindReferenceSearchStringFlags::UseSearchSyntax ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanFindReferences )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().FindReferencesByClassMemberGlobal,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnFindReferences, /*bSearchAllBlueprints=*/true, EGetFindReferenceSearchStringFlags::UseSearchSyntax ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanFindReferences )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction( FGraphEditorCommands::Get().GoToDefinition,
-			// 	FExecuteAction::CreateSP( this, &FBlueprintEditor::OnGoToDefinition ),
-			// 	FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanGoToDefinition )
-			// 	);
-			//
-			// GraphEditorCommands->MapAction(FGraphEditorCommands::Get().GoToDocumentation,
-			// 	FExecuteAction::CreateSP(this, &FBlueprintEditor::OnGoToDocumentation),
-			// 	FCanExecuteAction::CreateSP(this, &FBlueprintEditor::CanGoToDocumentation)
-			// 	);
-			//
-			// GraphEditorCommands->MapAction(FGraphEditorCommands::Get().EnableNodes,
-			// 	FExecuteAction(),
-			// 	FCanExecuteAction(),
-			// 	FGetActionCheckState::CreateSP(this, &FBlueprintEditor::GetEnabledCheckBoxStateForSelectedNodes)
-			// 	);
-			//
-			// GraphEditorCommands->MapAction(FGraphEditorCommands::Get().DisableNodes,
-			// 	FExecuteAction::CreateSP(this, &FBlueprintEditor::OnSetEnabledStateForSelectedNodes, ENodeEnabledState::Disabled),
-			// 	FCanExecuteAction(),
-			// 	FGetActionCheckState::CreateSP(this, &FBlueprintEditor::CheckEnabledStateForSelectedNodes, ENodeEnabledState::Disabled)
-			// 	);
-			//
-			// GraphEditorCommands->MapAction(FGraphEditorCommands::Get().EnableNodes_Always,
-			// 	FExecuteAction::CreateSP(this, &FBlueprintEditor::OnSetEnabledStateForSelectedNodes, ENodeEnabledState::Enabled),
-			// 	FCanExecuteAction(),
-			// 	FGetActionCheckState::CreateSP(this, &FBlueprintEditor::CheckEnabledStateForSelectedNodes, ENodeEnabledState::Enabled)
-			// 	);
-			//
-			// GraphEditorCommands->MapAction(FGraphEditorCommands::Get().EnableNodes_DevelopmentOnly,
-			// 	FExecuteAction::CreateSP(this, &FBlueprintEditor::OnSetEnabledStateForSelectedNodes, ENodeEnabledState::DevelopmentOnly),
-			// 	FCanExecuteAction(),
-			// 	FGetActionCheckState::CreateSP(this, &FBlueprintEditor::CheckEnabledStateForSelectedNodes, ENodeEnabledState::DevelopmentOnly)
-			// 	);
+			
+			GraphEditorCommands->MapAction( FGenericCommands::Get().Copy,
+				FExecuteAction::CreateSP( this, &FRigVMEditorBase::CopySelectedNodes ),
+				FCanExecuteAction::CreateSP( this, &FRigVMEditorBase::CanCopyNodes )
+				);
+			
+			GraphEditorCommands->MapAction( FGenericCommands::Get().Cut,
+				FExecuteAction::CreateSP( this, &FRigVMEditorBase::CutSelectedNodes ),
+				FCanExecuteAction::CreateSP( this, &FRigVMEditorBase::CanCutNodes )
+				);
+			
+			GraphEditorCommands->MapAction( FGenericCommands::Get().Paste,
+				FExecuteAction::CreateSP( this, &FRigVMEditorBase::PasteNodes ),
+				FCanExecuteAction::CreateSP( this, &FRigVMEditorBase::CanPasteNodes )
+				);
+			
+			GraphEditorCommands->MapAction( FGenericCommands::Get().Duplicate,
+				FExecuteAction::CreateSP( this, &FRigVMEditorBase::DuplicateNodes ),
+				FCanExecuteAction::CreateSP( this, &FRigVMEditorBase::CanDuplicateNodes )
+				);
+			
+			GraphEditorCommands->MapAction( FGraphEditorCommands::Get().StartWatchingPin,
+				FExecuteAction::CreateSP( this, &FRigVMEditorBase::OnStartWatchingPin ),
+				FCanExecuteAction::CreateSP( this, &FRigVMEditorBase::CanStartWatchingPin )
+				);
+			
+			GraphEditorCommands->MapAction( FGraphEditorCommands::Get().StopWatchingPin,
+				FExecuteAction::CreateSP( this, &FRigVMEditorBase::OnStopWatchingPin ),
+				FCanExecuteAction::CreateSP( this, &FRigVMEditorBase::CanStopWatchingPin )
+				);
+			
+			GraphEditorCommands->MapAction( FGraphEditorCommands::Get().CreateComment,
+				FExecuteAction::CreateSP( this, &FRigVMNewEditor::OnCreateComment )
+				);
 
 			OnCreateGraphEditorCommands(GraphEditorCommands);
 		}
@@ -1604,10 +1336,7 @@ void FRigVMNewEditor::RefreshEditorsImpl(ERefreshRigVMEditorReason::Type Reason)
 void FRigVMNewEditor::SetupGraphEditorEventsImpl(UEdGraph* InGraph, SGraphEditor::FGraphEditorEvents& InEvents)
 {
 	// TODO sara-s: Replicate what blueprint editor is doing
-	// InEvents.OnSelectionChanged = SGraphEditor::FOnSelectionChanged::CreateSP( this, &FRigVMNewEditor::OnSelectedNodesChanged );
-	// InEvents.OnDropActor = SGraphEditor::FOnDropActor::CreateSP( this, &FRigVMNewEditor::OnGraphEditorDropActor );
-	// InEvents.OnDropStreamingLevel = SGraphEditor::FOnDropStreamingLevel::CreateSP( this, &FRigVMNewEditor::OnGraphEditorDropStreamingLevel );
-	// InEvents.OnNodeDoubleClicked = FSingleNodeEvent::CreateSP(this, &FRigVMNewEditor::OnNodeDoubleClicked);
+	InEvents.OnSelectionChanged = SGraphEditor::FOnSelectionChanged::CreateSP( this, &FRigVMNewEditor::OnSelectedNodesChanged );
 	// InEvents.OnVerifyTextCommit = FOnNodeVerifyTextCommit::CreateSP(this, &FRigVMNewEditor::OnNodeVerifyTitleCommit);
 	// InEvents.OnTextCommitted = FOnNodeTextCommitted::CreateSP(this, &FRigVMNewEditor::OnNodeTitleCommitted);
 	// InEvents.OnSpawnNodeByShortcut = SGraphEditor::FOnSpawnNodeByShortcut::CreateSP(this, &FRigVMNewEditor::OnSpawnGraphNodeByShortcut, InGraph);
@@ -1615,7 +1344,8 @@ void FRigVMNewEditor::SetupGraphEditorEventsImpl(UEdGraph* InGraph, SGraphEditor
 	// InEvents.OnDisallowedPinConnection = SGraphEditor::FOnDisallowedPinConnection::CreateSP(this, &FRigVMNewEditor::OnDisallowedPinConnection);
 	// InEvents.OnDoubleClicked = SGraphEditor::FOnDoubleClicked::CreateSP(this, &FRigVMNewEditor::NavigateToParentGraphByDoubleClick);
 	//
-	// // Custom menu for K2 schemas
+
+	// Custom menu for K2 schemas
 	if(InGraph->Schema != nullptr && InGraph->Schema->IsChildOf(UEdGraphSchema_K2::StaticClass()))
 	{
 		InEvents.OnCreateActionMenu = SGraphEditor::FOnCreateActionMenu::CreateSP(this, &FRigVMNewEditor::OnCreateGraphActionMenu);
@@ -1915,11 +1645,7 @@ void FRigVMNewEditor::RefreshInspector()
 void FRigVMNewEditor::RefreshStandAloneDefaultsEditor()
 {
 	// Update the details panel
-#if WITH_RIGVMLEGACYEDITOR
-	SKismetInspector::FShowDetailsOptions Options(FText::GetEmpty(), true);
-#else
 	SRigVMDetailsInspector::FShowDetailsOptions Options(FText::GetEmpty(), true);
-#endif
 
 	TArray<UObject*> DefaultObjects;
 	for ( int32 i = 0; i < GetEditingObjects().Num(); ++i )
@@ -1963,12 +1689,8 @@ void FRigVMNewEditor::StartEditingDefaults(bool bAutoFocus, bool bForceRefresh)
 				// Update the details panel
 				FString Title;
 				DefaultObject->GetName(Title);
-#if WITH_RIGVMLEGACYEDITOR
-				SKismetInspector::FShowDetailsOptions Options(FText::FromString(Title), bForceRefresh);
-				Options.bShowComponents = false;
-#else
+
 				SRigVMDetailsInspector::FShowDetailsOptions Options(FText::FromString(Title), bForceRefresh);
-#endif
 
 				if (Inspector.IsValid())
 				{
@@ -2072,29 +1794,29 @@ void FRigVMNewEditor::CreateDefaultTabContents(const TArray<UBlueprint*> InBluep
 	// CompilerResults = MessageLogModule.CreateLogListingWidget( CompilerResultsListing.ToSharedRef() );
 	// FindResults = SNew(SFindInBlueprints, SharedThis(this));
 	
-	// this->Inspector = 
-	// 	SNew(SRigVMDetailsInspector)
-	// 	.Editor(SharedRef())
-	// 	. HideNameArea(true)
-	// 	. ViewIdentifier(FName("BlueprintInspector"))
-	// 	//. OnFinishedChangingProperties( FOnFinishedChangingProperties::FDelegate::CreateSP(this, &FBlueprintEditor::OnFinishedChangingProperties) ); // TODO sara-s
-	// ;
+	this->Inspector = 
+		SNew(SRigVMDetailsInspector)
+		.Editor(SharedThis(this))
+		. HideNameArea(true)
+		. ViewIdentifier(FName("BlueprintInspector"))
+		//. OnFinishedChangingProperties( FOnFinishedChangingProperties::FDelegate::CreateSP(this, &FBlueprintEditor::OnFinishedChangingProperties) ); // TODO sara-s
+	;
 
 	if ( InBlueprints.Num() > 0 )
 	{
 		// Don't show the object name in defaults mode.
 		const bool bHideNameArea = bWasOpenedInDefaultsMode;
 
-		// this->DefaultEditor = 
-		// 	SNew(SRigVMDetailsInspector)
-		// 	.Editor(SharedRef())
-		// 	. ViewIdentifier(FName("BlueprintDefaults"))
-		// 	. IsEnabled(!bIsInterface)
-		// 	//. ShowPublicViewControl(this, &FBlueprintEditor::ShouldShowPublicViewControl) // TODO sara-s
-		// 	. ShowTitleArea(false)
-		// 	. HideNameArea(bHideNameArea)
-		// 	//. OnFinishedChangingProperties( FOnFinishedChangingProperties::FDelegate::CreateSP( this, &FBlueprintEditor::OnFinishedChangingProperties ) ); // TODO sara-s
-		// ;
+		this->DefaultEditor = 
+			SNew(SRigVMDetailsInspector)
+			.Editor(SharedThis(this))
+			. ViewIdentifier(FName("BlueprintDefaults"))
+			. IsEnabled(!bIsInterface)
+			//. ShowPublicViewControl(this, &FBlueprintEditor::ShouldShowPublicViewControl) // TODO sara-s
+			. ShowTitleArea(false)
+			. HideNameArea(bHideNameArea)
+			//. OnFinishedChangingProperties( FOnFinishedChangingProperties::FDelegate::CreateSP( this, &FBlueprintEditor::OnFinishedChangingProperties ) ); // TODO sara-s
+		;
 	}
 
 	if (InBlueprint && 
@@ -2157,6 +1879,106 @@ const FSlateBrush* FRigVMNewEditor::GetGlyphForGraph(const UEdGraph* Graph, bool
 	}
 
 	return ReturnValue;
+}
+
+void FRigVMNewEditor::OnSelectedNodesChanged(const FGraphPanelSelectionSet& NewSelection)
+{
+	OnSelectedNodesChangedImpl(NewSelection);
+}
+
+void FRigVMNewEditor::OnAlignTop()
+{
+	TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
+	if (FocusedGraphEd.IsValid())
+	{
+		FocusedGraphEd->OnAlignTop();
+	}
+}
+
+void FRigVMNewEditor::OnAlignMiddle()
+{
+	TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
+	if (FocusedGraphEd.IsValid())
+	{
+		FocusedGraphEd->OnAlignMiddle();
+	}
+}
+
+void FRigVMNewEditor::OnAlignBottom()
+{
+	TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
+	if (FocusedGraphEd.IsValid())
+	{
+		FocusedGraphEd->OnAlignBottom();
+	}
+}
+
+void FRigVMNewEditor::OnAlignLeft()
+{
+	TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
+	if (FocusedGraphEd.IsValid())
+	{
+		FocusedGraphEd->OnAlignLeft();
+	}
+}
+
+void FRigVMNewEditor::OnAlignCenter()
+{
+	TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
+	if (FocusedGraphEd.IsValid())
+	{
+		FocusedGraphEd->OnAlignCenter();
+	}
+}
+
+void FRigVMNewEditor::OnAlignRight()
+{
+	TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
+	if (FocusedGraphEd.IsValid())
+	{
+		FocusedGraphEd->OnAlignRight();
+	}
+}
+
+void FRigVMNewEditor::OnStraightenConnections()
+{
+	TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
+	if (FocusedGraphEd.IsValid())
+	{
+		FocusedGraphEd->OnStraightenConnections();
+	}
+}
+
+void FRigVMNewEditor::OnDistributeNodesH()
+{
+	TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
+	if (FocusedGraphEd.IsValid())
+	{
+		FocusedGraphEd->OnDistributeNodesH();
+	}
+}
+
+void FRigVMNewEditor::OnDistributeNodesV()
+{
+	TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
+	if (FocusedGraphEd.IsValid())
+	{
+		FocusedGraphEd->OnDistributeNodesV();
+	}
+}
+
+void FRigVMNewEditor::SelectAllNodes()
+{
+	TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
+	if (FocusedGraphEd.IsValid())
+	{
+		FocusedGraphEd->SelectAllNodes();
+	}
+}
+
+bool FRigVMNewEditor::CanSelectAllNodes() const
+{
+	return true;
 }
 
 

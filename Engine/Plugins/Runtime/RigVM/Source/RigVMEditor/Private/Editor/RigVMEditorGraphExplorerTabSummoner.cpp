@@ -7,7 +7,7 @@
 #define LOCTEXT_NAMESPACE "RigVMEditorGraphExplorerTabSummoner"
 
 FRigVMEditorGraphExplorerTabSummoner::FRigVMEditorGraphExplorerTabSummoner(const TSharedRef<FRigVMEditorBase>& InRigVMEditor)
-	: FWorkflowTabFactory(TabID, InRigVMEditor.Get().GetHostingApp())
+	: FWorkflowTabFactory(TabID(), InRigVMEditor.Get().GetHostingApp())
 	, RigVMEditor(InRigVMEditor)
 {
 	TabLabel = LOCTEXT("RigVMEditorGraphExplorerTabLabel", "Graph Explorer");

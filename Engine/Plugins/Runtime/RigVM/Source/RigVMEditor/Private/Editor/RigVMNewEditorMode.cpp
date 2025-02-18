@@ -1,13 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Editor/RigVMNewEditorMode.h" 
-#include "BlueprintEditorTabs.h"
-#include "SBlueprintEditorToolbar.h"
+#include "Editor/RigVMNewEditorMode.h"
+
+#include "Editor/RigVMDetailsInspectorTabSummoner.h"
+#include "Editor/RigVMEditor.h"
 #include "Editor/RigVMExecutionStackTabSummoner.h"
-#include "Editor/RigVMEditorGraphExplorerTabSummoner.h"
-#include "ToolMenus.h"
 #include "Editor/RigVMNewEditor.h"
-#include "RigVMBlueprint.h"
 
 const FName FRigVMNewEditorApplicationModes::StandardRigVMEditorMode() { static FName Mode = TEXT("GraphName"); return Mode; };
 const FName FRigVMNewEditorApplicationModes::RigVMDefaultsMode() { static FName Mode = TEXT("DefaultsName"); return Mode; };
@@ -16,10 +14,10 @@ FRigVMNewEditorMode::FRigVMNewEditorMode(const TSharedRef<FRigVMNewEditor>& InRi
 	: FApplicationMode(FRigVMEditorModes::RigVMEditorMode, FRigVMEditorModes::GetLocalizedMode)
 {
 	Editor = InRigVMEditor;
-	RigVMBlueprintPtr = InRigVMEditor->GetRigVMBlueprint();
-
+	
 	TabFactories.RegisterFactory(MakeShared<FRigVMExecutionStackTabSummoner>(InRigVMEditor));
 	TabFactories.RegisterFactory(MakeShared<FRigVMEditorGraphExplorerTabSummoner>(InRigVMEditor));
+	TabFactories.RegisterFactory(MakeShared<FRigVMDetailsInspectorTabSummoner>(InRigVMEditor));
 
 	TabLayout = FTabManager::NewLayout("Standalone_RigVMEditMode_Layout_v1.5")
 		->AddArea
@@ -37,7 +35,7 @@ FRigVMNewEditorMode::FRigVMNewEditorMode(const TSharedRef<FRigVMNewEditor>& InRi
 					FTabManager::NewStack()
 					->SetSizeCoefficient(0.5f)
 					->AddTab(FRigVMExecutionStackTabSummoner::TabID, ETabState::OpenedTab)
-					->AddTab(FRigVMEditorGraphExplorerTabSummoner::TabID, ETabState::OpenedTab)
+					->AddTab(FRigVMEditorGraphExplorerTabSummoner::TabID(), ETabState::OpenedTab)
 				)
 				->Split
 				(
@@ -51,6 +49,22 @@ FRigVMNewEditorMode::FRigVMNewEditorMode(const TSharedRef<FRigVMNewEditor>& InRi
 						FTabManager::NewStack()
 						->SetSizeCoefficient(0.8f)
 						->AddTab("Document", ETabState::ClosedTab)
+					)
+				)
+				->Split
+				(
+					// Right side
+					FTabManager::NewSplitter()
+					->SetOrientation(Orient_Vertical)
+					->SetSizeCoefficient(0.2f)
+					->Split
+					(
+						// Right top
+						FTabManager::NewStack()
+						->SetHideTabWell(false)
+						->SetSizeCoefficient(1.f)
+						->AddTab(FRigVMDetailsInspectorTabSummoner::TabID(), ETabState::OpenedTab)
+						->SetForegroundTab(FRigVMDetailsInspectorTabSummoner::TabID())
 					)
 				)
 			)

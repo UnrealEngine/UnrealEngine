@@ -30,6 +30,7 @@ protected:
 
 	// IRigVMEditor overrides
 	virtual TSharedPtr<FAssetEditorToolkit> GetHostingApp() override { return AsShared(); }
+	virtual const TSharedPtr<FAssetEditorToolkit> GetHostingApp() const override { return ConstCastSharedRef<FAssetEditorToolkit>(AsShared()); }
 	virtual void InitAssetEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, const FName AppIdentifier, const TSharedRef<FTabManager::FLayout>& StandaloneDefaultLayout, const bool bCreateDefaultStandaloneMenu, const bool bCreateDefaultToolbar, const TArray<UObject*>& ObjectsToEdit, const bool bInIsToolbarFocusable, const bool bInUseSmallToolbarIcons, const TOptional<EAssetOpenMethod>& InOpenMethod) override;
 	virtual void CreateEditorToolbar() override;
 	virtual void CommonInitialization(const TArray<UBlueprint*>& InitBlueprints, bool bShouldOpenInDefaultsMode) override { FBlueprintEditor::CommonInitialization(InitBlueprints, bShouldOpenInDefaultsMode); }
@@ -45,10 +46,9 @@ protected:
 	virtual void CloseDocumentTab(const UObject* DocumentID) override { FBlueprintEditor::CloseDocumentTab(DocumentID); }
 	virtual TSharedPtr<FTabManager> GetTabManager() override { return FBlueprintEditor::GetTabManager(); }
 #if WITH_RIGVMLEGACYEDITOR
-	virtual TSharedPtr<SKismetInspector> GetInspector() const override { return Inspector.IsValid() ? Inspector.ToSharedRef().ToSharedPtr() : nullptr; }
-#else
-	virtual TSharedPtr<SRigVMDetailsInspector> GetInspector() const override { return Inspector.IsValid() ? Inspector.ToSharedRef().ToSharedPtr() : nullptr; }
+	virtual TSharedPtr<SKismetInspector> GetKismetInspector() const override { return Inspector.IsValid() ? Inspector.ToSharedRef().ToSharedPtr() : nullptr; }
 #endif
+	virtual TSharedPtr<SRigVMDetailsInspector> GetRigVMInspector() const override { return nullptr; }
 	virtual TSharedPtr<FApplicationMode> CreateEditorMode() override;
 	virtual const FName GetEditorAppName() const override;
 	virtual const TArray< UObject* >& GetEditingBlueprints() const override { return FBlueprintEditor::GetEditingObjects(); }
@@ -189,6 +189,8 @@ protected:
 	virtual void BringToolkitToFront() override { FRigVMEditorBase::BringToolkitToFront(); }
 	virtual void OnToolkitHostingStarted(const TSharedRef<class IToolkit>& Toolkit) override { FRigVMEditorBase::OnToolkitHostingStarted(Toolkit); }
 	virtual void OnToolkitHostingFinished(const TSharedRef<class IToolkit>& Toolkit) override { FRigVMEditorBase::OnToolkitHostingFinished(Toolkit); }
+
+	virtual FNotifyHook* GetNotifyHook() override { return this; }
 
 };
 

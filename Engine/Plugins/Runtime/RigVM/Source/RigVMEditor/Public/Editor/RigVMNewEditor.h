@@ -5,6 +5,8 @@
 #include "RigVMEditor.h"
 #include "WorkflowOrientedApp/WorkflowCentricApplication.h"
 
+class SRigVMDetailsInspector;
+
 struct RIGVMEDITOR_API FRigVMNewEditorTabs
 {
 	// Tab identifiers
@@ -20,9 +22,10 @@ public:
 
 	virtual TSharedRef<IRigVMEditor> SharedRef() override { return StaticCastSharedRef<IRigVMEditor>(SharedThis(this)); }
 
+	virtual TSharedPtr<FAssetEditorToolkit> GetHostingApp() override { return AsShared(); }
+	virtual const TSharedPtr<FAssetEditorToolkit> GetHostingApp() const override { return ConstCastSharedRef<FAssetEditorToolkit>(AsShared()); }
 protected:
 	
-	virtual TSharedPtr<FAssetEditorToolkit> GetHostingApp() override { return AsShared(); }
 	virtual void InitAssetEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, const FName AppIdentifier, const TSharedRef<FTabManager::FLayout>& StandaloneDefaultLayout, const bool bCreateDefaultStandaloneMenu, const bool bCreateDefaultToolbar, const TArray<UObject*>& ObjectsToEdit, const bool bInIsToolbarFocusable, const bool bInUseSmallToolbarIcons, const TOptional<EAssetOpenMethod>& InOpenMethod) override;
 	virtual void CreateEditorToolbar() override {}
 	virtual void CommonInitialization(const TArray<UBlueprint*>& InitBlueprints, bool bShouldOpenInDefaultsMode) override;
@@ -39,11 +42,10 @@ protected:
 	virtual TSharedPtr<SDockTab> OpenDocument(const UObject* DocumentID, FDocumentTracker::EOpenDocumentCause Cause) override;
 	virtual void CloseDocumentTab(const UObject* DocumentID) override;
 	virtual TSharedPtr<FTabManager> GetTabManager() override { return FWorkflowCentricApplication::GetTabManager(); }
-#if WITH_RIGVMLEGACYEDITOR
-	virtual TSharedPtr<SKismetInspector> GetInspector() const override { return Inspector.IsValid() ? Inspector.ToSharedRef().ToSharedPtr() : nullptr; }
-#else
-	virtual TSharedPtr<SRigVMDetailsInspector> GetInspector() const override { return Inspector.IsValid() ? Inspector.ToSharedRef().ToSharedPtr() : nullptr; }
-#endif
+	virtual TSharedPtr<SRigVMDetailsInspector> GetRigVMInspector() const override { return Inspector.IsValid() ? Inspector.ToSharedRef().ToSharedPtr() : nullptr; }
+public:
+	virtual void SetInspector(TSharedPtr<SRigVMDetailsInspector> InWidget) { Inspector = InWidget; };
+protected:
 	virtual TSharedPtr<FApplicationMode> CreateEditorMode() override;
 	virtual const FName GetEditorAppName() const override;
 	virtual const TArray< UObject* >& GetEditingBlueprints() const override { return FWorkflowCentricApplication::GetEditingObjects(); }
@@ -95,7 +97,7 @@ protected:
 	virtual void EditClassDefaults_Clicked() override;
 	virtual void EditGlobalOptions_Clicked() override;
 	virtual void TryInvokingDetailsTab(bool bFlash = true) override;
-	virtual FName GetGraphExplorerWidgetID() override { return FRigVMEditorGraphExplorerTabSummoner::TabID; }
+	virtual FName GetGraphExplorerWidgetID() override { return FRigVMEditorGraphExplorerTabSummoner::TabID(); }
 	virtual void RefreshInspector() override;
 	virtual void RefreshStandAloneDefaultsEditor() override;
 	virtual void Tick(float DeltaTime) override;
@@ -143,15 +145,28 @@ public:
 	static const FName SelectionState_ClassSettings();
 	static const FName SelectionState_ClassDefaults();
 
+	virtual FNotifyHook* GetNotifyHook() override { return this; }
+
+	void OnSelectedNodesChanged(const FGraphPanelSelectionSet& NewSelection);
+
+	void OnAlignTop();
+	void OnAlignMiddle();
+	void OnAlignBottom();
+	void OnAlignLeft();
+	void OnAlignCenter();
+	void OnAlignRight();
+	void OnStraightenConnections();
+	void OnDistributeNodesH();
+	void OnDistributeNodesV();
+	void SelectAllNodes();
+	bool CanSelectAllNodes() const;
+
 protected:
 	
 	TSharedPtr<FDocumentTracker> DocumentManager;
+
 	/** Node inspector widget */
-#if WITH_RIGVMLEGACYEDITOR
-	TSharedPtr<class SKismetInspector> Inspector;
-#else
 	TSharedPtr<class SRigVMDetailsInspector> Inspector;
-#endif
 
 	/** Currently focused graph editor */
 	TWeakPtr<class SGraphEditor> FocusedGraphEdPtr;
@@ -176,11 +191,7 @@ protected:
 	float InstructionsFadeCountdown;
 
 	/** defaults inspector widget */
-#if WITH_RIGVMLEGACYEDITOR
-	TSharedPtr<class SKismetInspector> DefaultEditor;
-#else
 	TSharedPtr<class SRigVMDetailsInspector> DefaultEditor;
-#endif
 	
 	/** True if the editor was opened in defaults mode */
 	bool bWasOpenedInDefaultsMode;

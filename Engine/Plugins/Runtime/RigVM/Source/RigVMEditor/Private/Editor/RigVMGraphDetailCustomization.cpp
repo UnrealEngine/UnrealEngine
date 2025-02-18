@@ -728,32 +728,48 @@ void FRigVMFunctionArgumentDefaultNode::HandleModifiedEvent(ERigVMGraphNotifType
 	}
 }
 
-#if WITH_RIGVMLEGACYEDITOR
-TSharedPtr<IDetailCustomization> FRigVMGraphDetailCustomization::MakeInstance(TSharedPtr<IBlueprintEditor> InEditor, const UClass* InExpectedBlueprintClass)
-#else
-TSharedPtr<IDetailCustomization> FRigVMGraphDetailCustomization::MakeInstance(TSharedPtr<FRigVMEditorBase> InEditor, const UClass* InExpectedBlueprintClass)
-#endif
+TSharedRef<IDetailCustomization> FRigVMGraphDetailCustomization::MakeInstance(TSharedPtr<FRigVMEditorBase> InEditor, const UClass* InExpectedBlueprintClass)
 {
 	const TArray<UObject*>* Objects = (InEditor.IsValid() ? InEditor->GetObjectsCurrentlyBeingEdited() : nullptr);
 	if (Objects && Objects->Num() == 1)
 	{
 		if (URigVMBlueprint* RigVMBlueprint = Cast<URigVMBlueprint>((*Objects)[0]))
 		{
-			if(RigVMBlueprint->GetClass() == InExpectedBlueprintClass)
+			if(RigVMBlueprint->GetClass() == InExpectedBlueprintClass || RigVMBlueprint->GetClass()->IsChildOf(InExpectedBlueprintClass))
 			{
-#if WITH_RIGVMLEGACYEDITOR
-				// TODO: need to change how the Kismet Inspector calls the customization with a ptr to IBlueprintEditor
-				TSharedPtr<FRigVMLegacyEditor> SharedPtr = StaticCastSharedPtr<FRigVMLegacyEditor>(InEditor);
-				return MakeShareable(new FRigVMGraphDetailCustomization(SharedPtr, RigVMBlueprint));
-#else
 				return MakeShareable(new FRigVMGraphDetailCustomization(InEditor, RigVMBlueprint));
-#endif
 			}
 		}
 	}
 
-	return nullptr;
+	return MakeShareable(new FRigVMGraphDetailCustomization((TSharedPtr<FRigVMEditorBase>)nullptr, nullptr));
 }
+
+#if WITH_RIGVMLEGACYEDITOR
+TSharedPtr<IDetailCustomization> FRigVMGraphDetailCustomization::MakeLegacyInstance(TSharedPtr<IBlueprintEditor> InBlueprintEditor, const UClass* InExpectedBlueprintClass)
+{
+	const TArray<UObject*>* Objects = (InBlueprintEditor.IsValid() ? InBlueprintEditor->GetObjectsCurrentlyBeingEdited() : nullptr);
+	if (Objects && Objects->Num() == 1)
+	{
+		if (URigVMBlueprint* RigVMBlueprint = Cast<URigVMBlueprint>((*Objects)[0]))
+		{
+			if(RigVMBlueprint->GetClass() == InExpectedBlueprintClass || RigVMBlueprint->GetClass()->IsChildOf(InExpectedBlueprintClass))
+			{
+				return MakeShareable(new FRigVMGraphDetailCustomization(InBlueprintEditor, RigVMBlueprint));
+			}
+		}
+	}
+
+	return MakeShareable(new FRigVMGraphDetailCustomization((TSharedPtr<FRigVMEditorBase>)nullptr, nullptr));
+}
+
+FRigVMGraphDetailCustomization::FRigVMGraphDetailCustomization(TSharedPtr<IBlueprintEditor> RigVMigEditor, URigVMBlueprint* RigVMBlueprint)
+	: RigVMBlueprintPtr(RigVMBlueprint)
+	, RigVMGraphDetailCustomizationImpl(MakeShared<FRigVMGraphDetailCustomizationImpl>())
+{
+	RigVMEditorPtr = StaticCastSharedPtr<FRigVMLegacyEditor>(RigVMigEditor);
+}
+#endif
 
 FRigVMGraphDetailCustomization::FRigVMGraphDetailCustomization(TSharedPtr<FRigVMEditorBase> RigVMigEditor, URigVMBlueprint* RigVMBlueprint)
 	: RigVMEditorPtr(RigVMigEditor)

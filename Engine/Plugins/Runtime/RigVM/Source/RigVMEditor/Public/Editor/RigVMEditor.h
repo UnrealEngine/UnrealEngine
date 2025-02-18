@@ -103,6 +103,7 @@ public:
 	virtual TSharedRef<IRigVMEditor> SharedRef() = 0;
 
 	virtual TSharedPtr<FAssetEditorToolkit> GetHostingApp() = 0;
+	virtual const TSharedPtr<FAssetEditorToolkit> GetHostingApp() const = 0;
 	virtual void InitAssetEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, const FName AppIdentifier, const TSharedRef<FTabManager::FLayout>& StandaloneDefaultLayout, const bool bCreateDefaultStandaloneMenu, const bool bCreateDefaultToolbar, const TArray<UObject*>& ObjectsToEdit, const bool bInIsToolbarFocusable = false, const bool bInUseSmallToolbarIcons = false, const TOptional<EAssetOpenMethod>& InOpenMethod = TOptional<EAssetOpenMethod>()) = 0;
 	virtual void CreateEditorToolbar() = 0;
 	virtual void CommonInitialization(const TArray<UBlueprint*>& InitBlueprints, bool bShouldOpenInDefaultsMode) = 0;
@@ -118,10 +119,9 @@ public:
 	virtual void CloseDocumentTab(const UObject* DocumentID) = 0;
 	virtual TSharedPtr<FTabManager> GetTabManager() = 0;
 #if WITH_RIGVMLEGACYEDITOR
-	virtual TSharedPtr<class SKismetInspector> GetInspector() const = 0;
-#else
-	virtual TSharedPtr<class SRigVMDetailsInspector> GetInspector() const = 0;
+	virtual TSharedPtr<class SKismetInspector> GetKismetInspector() const = 0;
 #endif
+	virtual TSharedPtr<class SRigVMDetailsInspector> GetRigVMInspector() const = 0;
 	virtual TSharedPtr<FApplicationMode> CreateEditorMode() = 0;
 	virtual const FName GetEditorAppName() const = 0;
 	virtual const TArray< UObject* >& GetEditingBlueprints() const = 0;
@@ -185,6 +185,7 @@ public:
 	virtual void RegisterToolbarTab(const TSharedRef<class FTabManager>& TabManager) = 0;
 	virtual const TArray< UObject* >* GetObjectsCurrentlyBeingEdited() const = 0;
 	virtual void AddSelectedDebugObjectWidget(FToolBarBuilder& ToolbarBuilder) = 0;
+	virtual FNotifyHook* GetNotifyHook() = 0;
 };
 
 class RIGVMEDITOR_API FRigVMEditorBase : public IRigVMEditor
@@ -233,9 +234,9 @@ protected:
 	// FBlueprintEditor interface
 public:
 	UBlueprint* GetBlueprintObj() const;
+	bool InEditingMode() const;
 protected:
 	TSubclassOf<UEdGraphSchema> GetDefaultSchemaClass() const;
-	bool InEditingMode() const;
 	void OnGraphEditorFocused(const TSharedRef<SGraphEditor>& InGraphEditor);
 
 	//  FTickableEditorObject Interface
@@ -259,11 +260,21 @@ protected:
 public:
 	void DeleteSelectedNodes();
 	bool CanDeleteNodes() const;
-protected:
 	void CopySelectedNodes();
 	bool CanCopyNodes() const;
 	void PasteNodes();
 	bool CanPasteNodes() const;
+	void CutSelectedNodes();
+	bool CanCutNodes() const;
+	void DuplicateNodes();
+	bool CanDuplicateNodes() const;
+
+	void OnStartWatchingPin();
+	bool CanStartWatchingPin() const;
+	void OnStopWatchingPin();
+	bool CanStopWatchingPin() const;
+protected:
+
 	bool IsNativeParentClassCodeLinkEnabled() const { return false; }
 	bool ReparentBlueprint_IsVisible() const { return false; }
 	FReply OnSpawnGraphNodeByShortcut(FInputChord InChord, const FVector2D& InPosition, UEdGraph* InGraph);
@@ -278,10 +289,6 @@ protected:
 
 	virtual void PostTransaction(bool bSuccess, const FTransaction* Transaction, bool bIsRedo) {}
 
-	void OnStartWatchingPin();
-	bool CanStartWatchingPin() const;
-	void OnStopWatchingPin();
-	bool CanStopWatchingPin() const;
 
 	// IToolkitHost Interface
 	void OnToolkitHostingStarted(const TSharedRef<class IToolkit>& Toolkit);
@@ -348,6 +355,9 @@ protected:
 	void RefreshEditors(ERefreshRigVMEditorReason::Type Reason = ERefreshRigVMEditorReason::UnknownReason);
 	void SetupGraphEditorEvents(UEdGraph* InGraph, SGraphEditor::FGraphEditorEvents& InEvents);
 	void FocusInspectorOnGraphSelection(const TSet<class UObject*>& NewSelection, bool bForceRefresh = false);
+#if WITH_RIGVMLEGACYEDITOR
+	virtual TSharedPtr<SKismetInspector> GetKismetInspector() const override { return nullptr; }
+#endif
 
 	virtual void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
 	UE_DEPRECATED(5.4, "Please use HandleVMCompiledEvent with ExtendedExecuteContext param.")
@@ -521,6 +531,7 @@ protected:
 
 public:
 	void SetGraphExplorerWidget(TSharedPtr<SRigVMEditorGraphExplorer> InWidget) { GraphExplorerWidget = InWidget; }
+	TSharedPtr<SRigVMEditorGraphExplorer> GetGraphExplorerWidget() { return GraphExplorerWidget; }
 
 	bool IsEditingSingleBlueprint() const;
 	

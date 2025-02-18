@@ -11,7 +11,7 @@ struct RIGVMEDITOR_API FRigVMEditorGraphExplorerTabSummoner : public FWorkflowTa
 {
 public:
 
-	static inline const FLazyName TabID = FLazyName(TEXT("RigVM Graph Explorer"));
+	static const FName TabID() { static FName ID = TEXT("RigVM Graph Explorer"); return ID; }
 	
 public:
 	FRigVMEditorGraphExplorerTabSummoner(const TSharedRef<FRigVMEditorBase>& InRigVMEditor);

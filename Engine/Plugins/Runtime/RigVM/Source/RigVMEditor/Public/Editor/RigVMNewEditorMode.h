@@ -36,7 +36,4 @@ protected:
 	FWorkflowAllowedTabSet TabFactories;
 
 	TWeakPtr<FRigVMNewEditor> Editor;
-private:
-	
-	TWeakObjectPtr<URigVMBlueprint> RigVMBlueprintPtr;
 };

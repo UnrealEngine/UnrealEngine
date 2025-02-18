@@ -7,40 +7,103 @@
 #include "IDetailCustomization.h"
 #include "Styling/SlateTypes.h"
 #include "UObject/WeakFieldPtr.h"
+#include "Layout/Visibility.h"
+#include "Widgets/Views/ITableRow.h"
+#include "Widgets/Views/STableViewBase.h"
+#include "Widgets/Views/SListView.h"
 
+class URigVMBlueprint;
+class SRigVMEditorGraphExplorer;
 class IDetailLayoutBuilder;
 class IBlueprintEditor;
 class UBlueprint;
+class FRigVMEditorBase;
+class FRigVMVariableDetailCustomization;
+class UK2Node_EditablePinBase;
+class FStructOnScope;
+class SEditableTextBox;
+class SComboButton;
 
 class RIGVMEDITOR_API FRigVMVariableDetailCustomization : public IDetailCustomization
 {
 public:
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
-	static TSharedPtr<IDetailCustomization> MakeInstance(TSharedPtr<IBlueprintEditor> InBlueprintEditor);
+	static TSharedRef<IDetailCustomization> MakeInstance(TSharedPtr<FRigVMEditorBase> InEditor);
+	FRigVMVariableDetailCustomization(TSharedPtr<FRigVMEditorBase> InEditor, URigVMBlueprint* Blueprint);
 
-	FRigVMVariableDetailCustomization(TSharedPtr<IBlueprintEditor> InBlueprintEditor, UBlueprint* Blueprint)
-		: BlueprintEditorPtr(InBlueprintEditor)
-		, BlueprintPtr(Blueprint)
-	{}
+#if WITH_RIGVMLEGACYEDITOR
+	static TSharedPtr<IDetailCustomization> MakeLegacyInstance(TSharedPtr<IBlueprintEditor> InBlueprintEditor);
+	FRigVMVariableDetailCustomization(TSharedPtr<IBlueprintEditor> RigVMigEditor, UBlueprint* Blueprint);
+#endif
 
 	// IDetailCustomization interface
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
 
 private:
-	bool IsAnimationFlagEnabled(TWeakFieldPtr<FProperty> PropertyBeingCustomized) const;
+	void PopulateCategories();
 
-	ECheckBoxState IsAnimationOutputChecked(TWeakFieldPtr<FProperty> PropertyBeingCustomized) const;
+private:
+	/** Accessors passed to parent */
+	FName GetVariableName() const;
+	FText OnGetVariableName() const;
+	void OnVarNameCommitted(const FText& InNewName, ETextCommit::Type InTextCommit);
 
-	void HandleAnimationOutputCheckStateChanged(ECheckBoxState CheckBoxState, TWeakFieldPtr<FProperty> PropertyBeingCustomized);
+	// Callbacks for uproperty details customization
+	FEdGraphPinType OnGetVarType() const;
+	void OnVarTypeChanged(const FEdGraphPinType& NewPinType);
 
-	ECheckBoxState IsAnimationInputChecked(TWeakFieldPtr<FProperty> PropertyBeingCustomized) const;
+	void OnBrowseToVarType() const;
+	bool CanBrowseToVarType() const;
 
-	void HandleAnimationInputCheckStateChanged(ECheckBoxState CheckBoxState, TWeakFieldPtr<FProperty> PropertyBeingCustomized);
+	
+	FText OnGetTooltipText() const;
+	void OnTooltipTextCommitted(const FText& NewText, ETextCommit::Type InTextCommit, FName VarName);
+	EVisibility IsToolTipVisible() const;
+	
+	FText OnGetCategoryText() const;
+	void OnCategoryTextCommitted(const FText& NewText, ETextCommit::Type InTextCommit, FName VarName);
+	TSharedRef< ITableRow > MakeCategoryViewWidget( TSharedPtr<FText> Item, const TSharedRef< STableViewBase >& OwnerTable );
+	void OnCategorySelectionChanged( TSharedPtr<FText> ProposedSelection, ESelectInfo::Type /*SelectInfo*/ );
+	
+
+	ECheckBoxState OnGetExposedToSpawnCheckboxState() const;
+	void OnExposedToSpawnChanged(ECheckBoxState InNewState);
+
+	ECheckBoxState OnGetPrivateCheckboxState() const;
+	void OnPrivateChanged(ECheckBoxState InNewState);
+	
+	ECheckBoxState OnGetExposedToCinematicsCheckboxState() const;
+	void OnExposedToCinematicsChanged(ECheckBoxState InNewState);
+
+
+	FText OnGetMetaKeyValue(FName Key) const;
+	void OnMetaKeyValueChanged(const FText& NewMinValue, ETextCommit::Type CommitInfo, FName Key);
+	EVisibility RangeVisibility() const;
+
+
+	
+	/** Refreshes cached data that changes after a Blueprint recompile */
+	void OnPostEditorRefresh();
 
 private:
 	/** The Blueprint editor we are embedded in */
-	TWeakPtr<IBlueprintEditor> BlueprintEditorPtr;
+	TWeakPtr<FRigVMEditorBase> EditorPtr;
 
 	/** The blueprint we are editing */
-	TWeakObjectPtr<UBlueprint> BlueprintPtr;
+	TWeakObjectPtr<URigVMBlueprint> BlueprintPtr;
+
+	/** The widget used when in variable name editing mode */ 
+	TSharedPtr<SEditableTextBox> VarNameEditableTextBox;
+	
+	/** A list of all category names to choose from */
+	TArray<TSharedPtr<FText>> CategorySource;
+	/** Widgets for the categories */
+	TWeakPtr<SComboButton> CategoryComboButton;
+	TWeakPtr<SListView<TSharedPtr<FText>>> CategoryListView;
+
+	/** Cached property for the variable we are affecting */
+	TWeakFieldPtr<FProperty> CachedVariableProperty;
+
+	/** Cached name for the variable we are affecting */
+	mutable FName CachedVariableName;
 };

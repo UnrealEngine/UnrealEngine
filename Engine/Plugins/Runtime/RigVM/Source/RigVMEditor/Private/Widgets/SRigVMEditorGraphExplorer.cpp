@@ -29,6 +29,7 @@
 #include "Editor/SRigVMDetailsInspector.h"
 #endif
 #include "EdGraph/RigVMEdGraph.h"
+#include "Editor/SRigVMDetailsInspector.h"
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
 
 #define LOCTEXT_NAMESPACE "RigVMGraphExplorer"
@@ -249,12 +250,23 @@ FName SRigVMEditorGraphExplorer::GetSelectedVariableName() const
 		return NAME_None;
 	}
 
-	if (Selected[0].Type != ERigVMExplorerElementType::Variable || Selected[0].Type != ERigVMExplorerElementType::LocalVariable)
+	if (Selected[0].Type != ERigVMExplorerElementType::Variable && Selected[0].Type != ERigVMExplorerElementType::LocalVariable)
 	{
 		return NAME_None;
 	}
 
 	return *Selected[0].Name;
+}
+
+ERigVMExplorerElementType::Type SRigVMEditorGraphExplorer::GetSelectedType() const
+{
+	TArray<FRigVMExplorerElementKey> Selected = TreeView->GetSelectedKeys();
+	if (Selected.Num() != 1)
+	{
+		return ERigVMExplorerElementType::Invalid;
+	}
+
+	return Selected[0].Type;
 }
 
 void SRigVMEditorGraphExplorer::ClearSelection()
@@ -761,16 +773,15 @@ void SRigVMEditorGraphExplorer::OnGraphClicked(const FString& InGraphPath)
 			check(Schema != nullptr);
 			Schema->GetGraphDisplayInformation(*EdGraph, DisplayInfo);
 #if WITH_RIGVMLEGACYEDITOR
-			if (TSharedPtr<SKismetInspector> CurrentInspector = Editor->GetInspector())
+			if (TSharedPtr<SKismetInspector> KismetInspector = Editor->GetKismetInspector())
 			{
-				CurrentInspector->ShowDetailsForSingleObject(EdGraph, SKismetInspector::FShowDetailsOptions(DisplayInfo.PlainName));
-			}
-#else
-			if (TSharedPtr<SRigVMDetailsInspector> CurrentInspector = Editor->GetInspector())
-			{
-				CurrentInspector->ShowDetailsForSingleObject(EdGraph, SRigVMDetailsInspector::FShowDetailsOptions(DisplayInfo.PlainName));
+				KismetInspector->ShowDetailsForSingleObject(EdGraph, SKismetInspector::FShowDetailsOptions(DisplayInfo.PlainName));
 			}
 #endif
+			if(TSharedPtr<SRigVMDetailsInspector> RigVMInspector = Editor->GetRigVMInspector())
+			{
+				RigVMInspector->ShowDetailsForSingleObject(EdGraph, SRigVMDetailsInspector::FShowDetailsOptions(DisplayInfo.PlainName));
+			}
 		}
 	}
 }
@@ -783,13 +794,20 @@ void SRigVMEditorGraphExplorer::OnEventClicked(const FString& InEventPath)
 		return;
 	}
 #if WITH_RIGVMLEGACYEDITOR
-	TSharedPtr<SKismetInspector> CurrentInspector = Editor->GetInspector();
-#else
-	TSharedPtr<SRigVMDetailsInspector> CurrentInspector = Editor->GetInspector();
-#endif
-	if (CurrentInspector.IsValid())
+	if (TSharedPtr<SKismetInspector> KismetInspector = Editor->GetKismetInspector())
 	{
-		CurrentInspector->ShowDetailsForObjects(TArray<UObject*>());
+		if (KismetInspector.IsValid())
+		{
+			KismetInspector->ShowDetailsForObjects(TArray<UObject*>());
+		}
+	}
+#endif
+	if (TSharedPtr<SRigVMDetailsInspector> RigVMInspector = Editor->GetRigVMInspector())
+	{
+		if (RigVMInspector.IsValid())
+		{
+			RigVMInspector->ShowDetailsForObjects(TArray<UObject*>());
+		}
 	}
 }
 
@@ -814,16 +832,15 @@ void SRigVMEditorGraphExplorer::OnFunctionClicked(const FString& InFunctionPath)
 				check(Schema != nullptr);
 				Schema->GetGraphDisplayInformation(*EdGraph, DisplayInfo);
 #if WITH_RIGVMLEGACYEDITOR
-				if (TSharedPtr<SKismetInspector> CurrentInspector = Editor->GetInspector())
+				if (TSharedPtr<SKismetInspector> KismetInspector = Editor->GetKismetInspector())
 				{
-					CurrentInspector->ShowDetailsForSingleObject(EdGraph, SKismetInspector::FShowDetailsOptions(DisplayInfo.PlainName));
-				}
-#else
-				if (TSharedPtr<SRigVMDetailsInspector> CurrentInspector = Editor->GetInspector())
-				{
-					CurrentInspector->ShowDetailsForSingleObject(EdGraph, SRigVMDetailsInspector::FShowDetailsOptions(DisplayInfo.PlainName));
+					KismetInspector->ShowDetailsForSingleObject(EdGraph, SKismetInspector::FShowDetailsOptions(DisplayInfo.PlainName));
 				}
 #endif
+				if (TSharedPtr<SRigVMDetailsInspector> RigVMInspector = Editor->GetRigVMInspector())
+				{
+					RigVMInspector->ShowDetailsForSingleObject(EdGraph, SRigVMDetailsInspector::FShowDetailsOptions(DisplayInfo.PlainName));
+				}
 			}
 		}
 	}
@@ -841,20 +858,27 @@ void SRigVMEditorGraphExplorer::OnVariableClicked(const FRigVMExplorerElementKey
 	if (InVariable.Type == ERigVMExplorerElementType::Variable)
 	{
 		FRigVMClient* RigVMClient = Blueprint->GetRigVMClient();
-#if WITH_RIGVMLEGACYEDITOR
-		TSharedPtr<SKismetInspector> CurrentInspector = Editor->GetInspector();
-		SKismetInspector::FShowDetailsOptions Options(FText::FromString(InVariable.Name));
-#else
-		TSharedPtr<SRigVMDetailsInspector> CurrentInspector = Editor->GetInspector();
-		SRigVMDetailsInspector::FShowDetailsOptions Options(FText::FromString(InVariable.Name));
-#endif
-		Options.bForceRefresh = true;
-
 		FProperty* Prop = Blueprint->SkeletonGeneratedClass->FindPropertyByName(*InVariable.Name);
 		UPropertyWrapper* PropWrap = (Prop ? Prop->GetUPropertyWrapper() : nullptr);
-		if (CurrentInspector.IsValid())
+#if WITH_RIGVMLEGACYEDITOR
+		if (TSharedPtr<SKismetInspector> KismetInspector = Editor->GetKismetInspector())
 		{
-			CurrentInspector->ShowDetailsForSingleObject(PropWrap, Options);
+			SKismetInspector::FShowDetailsOptions Options(FText::FromString(InVariable.Name));
+			Options.bForceRefresh = true;
+			if (KismetInspector.IsValid())
+			{
+				KismetInspector->ShowDetailsForSingleObject(PropWrap, Options);
+			}
+		}
+#endif
+		if (TSharedPtr<SRigVMDetailsInspector> RigVMInspector = Editor->GetRigVMInspector())
+		{
+			SRigVMDetailsInspector::FShowDetailsOptions Options(FText::FromString(InVariable.Name));
+			Options.bForceRefresh = true;
+			if (RigVMInspector.IsValid())
+			{
+				RigVMInspector->ShowDetailsForSingleObject(PropWrap, Options);
+			}
 		}
 	}
 	else if (InVariable.Type == ERigVMExplorerElementType::LocalVariable)

@@ -38,11 +38,10 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "IStructureDetailsView.h"
+#include "Editor/SRigVMDetailsInspector.h"
 
 #if WITH_RIGVMLEGACYEDITOR
 #include "SKismetInspector.h"
-#else
-#include "Editor/SRigVMDetailsInspector.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "RigVMEditor"
@@ -79,6 +78,8 @@ void FRigVMEditorBase::UnbindEditor()
 	
 	FEditorDelegates::EndPIE.RemoveAll(this);
 	FEditorDelegates::CancelPIE.RemoveAll(this);
+	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OnAssetEditorRequestedOpen().RemoveAll(this);
+	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OnAssetEditorRequestClose().RemoveAll(this);
 
 	if (RigVMBlueprint)
 	{
@@ -99,12 +100,32 @@ void FRigVMEditorBase::UnbindEditor()
 		RigVMBlueprint->OnRequestJumpToHyperlink().Unbind();
 		RigVMBlueprint->OnReportCompilerMessage().RemoveAll(this);
 
+		RigVMBlueprint->OnModified().RemoveAll(this);
+		RigVMBlueprint->OnVMCompiled().RemoveAll(this);
+		RigVMBlueprint->OnRequestInspectObject().RemoveAll(this);
+		RigVMBlueprint->OnRequestInspectMemoryStorage().RemoveAll(this);
+
+		for(UEdGraph* Graph : RigVMBlueprint->UbergraphPages)
+		{
+			if (URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(Graph))
+			{
+				RigGraph->OnGraphNodeClicked.RemoveAll(this);
+			}
+		}
+
 #if WITH_EDITOR
 		RigVMBlueprint->SetDebugMode(false);
 		RigVMBlueprint->ClearBreakpoints();
 		SetHaltedNode(nullptr);
 		RigVMBlueprint->OnGetFocusedGraph().Unbind();
 #endif
+
+		if (URigVMHost* RigVMHost = GetRigVMHost())
+		{
+			RigVMHost->OnInitialized_AnyThread().RemoveAll(this);
+			RigVMHost->OnExecuted_AnyThread().RemoveAll(this);
+			RigVMHost->GetDebugInfo().ExecutionHalted().RemoveAll(this);
+		}
 	}
 
 	if (bRequestedReopen)
@@ -372,29 +393,32 @@ void FRigVMEditorBase::InitRigVMEditor(const EToolkitMode::Type Mode, const TSha
 			Compile();
 		}
 	}
-	
-	FFunctionGraphTask::CreateAndDispatchWhenReady([this, InRigVMBlueprint]()
+
+	TWeakPtr<IRigVMEditor> ThisWeakPtr = SharedRef().ToWeakPtr();
+	FFunctionGraphTask::CreateAndDispatchWhenReady([ThisWeakPtr, InRigVMBlueprint]()
 	{
-		// no need to do anything if the the CR is not opened anymore
-		// (i.e. destructor has been called before that task actually got a chance to start)
-		if (!URigVMBlueprint::sCurrentlyOpenedRigVMBlueprints.Contains(InRigVMBlueprint))
+		if (TSharedPtr<IRigVMEditor> Editor = ThisWeakPtr.Pin())
 		{
-			return;		
-		}
+			// no need to do anything if the the CR is not opened anymore
+		   // (i.e. destructor has been called before that task actually got a chance to start)
+		   if (!URigVMBlueprint::sCurrentlyOpenedRigVMBlueprints.Contains(InRigVMBlueprint))
+		   {
+			   return;		
+		   }
 		
-		TSharedPtr<FTabManager> TabManager = GetTabManager();
-		if (!TabManager.IsValid())
-		{
-			return;
-		}
+		   TSharedPtr<FTabManager> TabManager = Editor->GetTabManager();
+		   if (!TabManager.IsValid())
+		   {
+			   return;
+		   }
 		
-		// Always show the myblueprint tab
-		static const FTabId MyBlueprintTabId(GetGraphExplorerWidgetID());
-		if (!TabManager->FindExistingLiveTab(MyBlueprintTabId).IsValid())
-		{
-			TabManager->TryInvokeTab(MyBlueprintTabId);
+		   // Always show the myblueprint tab
+		   static const FTabId MyBlueprintTabId(Editor->GetGraphExplorerWidgetID());
+		   if (!TabManager->FindExistingLiveTab(MyBlueprintTabId).IsValid())
+		   {
+			   TabManager->TryInvokeTab(MyBlueprintTabId);
+		   }
 		}
-		
 	}, TStatId(), nullptr, ENamedThreads::GameThread);
 
 	bRigVMEditorInitialized = true;
@@ -415,27 +439,49 @@ void FRigVMEditorBase::InitRigVMEditor(const EToolkitMode::Type Mode, const TSha
 		TBaseStructure<FEulerTransform>::Get(),
 	};
 
+	auto Task = [&]<typename T>(T Inspector, UScriptStruct* StructToCustomize)
+	{
+		Inspector->GetPropertyView()->RegisterInstancedCustomPropertyTypeLayout(StructToCustomize->GetFName(),
+				   FOnGetPropertyTypeCustomizationInstance::CreateLambda([=]()
+				   {
+					   return FRigVMGraphMathTypeDetailCustomization::MakeInstance();
+				   }));
+	};
+
+	TSharedRef<FAssetEditorToolkit> SharedApp = GetHostingApp().ToSharedRef();
 	for(UScriptStruct* StructToCustomize : StructsToCustomize)
 	{
 #if WITH_RIGVMLEGACYEDITOR
-		if (TSharedPtr<SKismetInspector> Inspector = GetInspector())
-#else
-		if (TSharedPtr<SRigVMDetailsInspector> Inspector = GetInspector())
-#endif
+		if (SharedApp->IsBlueprintEditor())
 		{
-			Inspector->GetPropertyView()->RegisterInstancedCustomPropertyTypeLayout(StructToCustomize->GetFName(),
-			   FOnGetPropertyTypeCustomizationInstance::CreateLambda([=]()
-			   {
-				   return FRigVMGraphMathTypeDetailCustomization::MakeInstance();
-			   }));
+			if (TSharedPtr<SKismetInspector> Inspector = GetKismetInspector())
+			{
+				Task(Inspector, StructToCustomize);
+			}
+		}
+#endif
+		if (TSharedPtr<SRigVMDetailsInspector> Inspector = GetRigVMInspector())
+		{
+			Task(Inspector, StructToCustomize);
 		}
 	}
 
 #if WITH_RIGVMLEGACYEDITOR
-	if (TSharedPtr<SKismetInspector> Inspector = GetInspector())
-#else
-	if (TSharedPtr<SRigVMDetailsInspector> Inspector = GetInspector())
+	if (SharedApp->IsBlueprintEditor())
+	{
+		if (TSharedPtr<SKismetInspector> Inspector = GetKismetInspector())
+		{
+			Inspector->GetPropertyView()->RegisterInstancedCustomPropertyTypeLayout(UEnum::StaticClass()->GetFName(),
+			FOnGetPropertyTypeCustomizationInstance::CreateLambda([=]()
+			{
+				return FRigVMGraphEnumDetailCustomization::MakeInstance();
+			}));
+		}
+	}
+	
+	
 #endif
+	if (TSharedPtr<SRigVMDetailsInspector> Inspector = GetRigVMInspector())
 	{
 		Inspector->GetPropertyView()->RegisterInstancedCustomPropertyTypeLayout(UEnum::StaticClass()->GetFName(),
 		   FOnGetPropertyTypeCustomizationInstance::CreateLambda([=]()
@@ -741,6 +787,29 @@ bool FRigVMEditorBase::CanPasteNodes() const
 	FString TextToImport;
 	FPlatformApplicationMisc::ClipboardPaste(TextToImport);
 	return GetFocusedController()->CanImportNodesFromText(TextToImport);
+}
+
+void FRigVMEditorBase::CutSelectedNodes()
+{
+	CopySelectedNodes();
+	DeleteSelectedNodes();
+}
+
+bool FRigVMEditorBase::CanCutNodes() const
+{
+	return CanCopyNodes() && CanDeleteNodes();
+}
+
+void FRigVMEditorBase::DuplicateNodes()
+{
+	// Copy and paste current selection
+	CopySelectedNodes();
+	PasteNodes();
+}
+
+bool FRigVMEditorBase::CanDuplicateNodes() const
+{
+	return CanCopyNodes() && IsEditable(GetFocusedGraph());
 }
 
 FReply FRigVMEditorBase::OnSpawnGraphNodeByShortcut(FInputChord InChord, const FVector2D& InPosition,
@@ -1440,10 +1509,17 @@ void FRigVMEditorBase::OnActiveTabChanged( TSharedPtr<SDockTab> PreviouslyActive
 	{
 		TArray<UObject*> ObjArray;
 #if WITH_RIGVMLEGACYEDITOR
-		if (TSharedPtr<SKismetInspector> Inspector = GetInspector())
-#else
-		if (TSharedPtr<SRigVMDetailsInspector> Inspector = GetInspector())
+		TSharedRef<FAssetEditorToolkit> SharedApp = GetHostingApp().ToSharedRef();
+		if (SharedApp->IsBlueprintEditor())
+		{
+			if (TSharedPtr<SKismetInspector> Inspector = GetKismetInspector())
+			{
+				Inspector->ShowDetailsForObjects(ObjArray);
+			}
+		}
+		
 #endif
+		if (TSharedPtr<SRigVMDetailsInspector> Inspector = GetRigVMInspector())
 		{
 			Inspector->ShowDetailsForObjects(ObjArray);
 		}
@@ -2651,11 +2727,8 @@ TArray<TWeakObjectPtr<UObject>> FRigVMEditorBase::GetSelectedObjects() const
 	// if the inspector shows wrapped objects - look in that array instead.
 	// with recent weak object pointer changes on the property detail view
 	// we cannot rely on the GetSelectedObjects being valid after blueprint compilation.
-#if WITH_RIGVMLEGACYEDITOR
-	if (TSharedPtr<SKismetInspector> Inspector = GetInspector())
-#else
-	if (TSharedPtr<SRigVMDetailsInspector> Inspector = GetInspector())
-#endif
+
+	auto Task = [this]<typename T>(T Inspector)
 	{
 		if(WrapperObjects.Num() == Inspector->GetSelectedObjects().Num())
 		{
@@ -2671,6 +2744,21 @@ TArray<TWeakObjectPtr<UObject>> FRigVMEditorBase::GetSelectedObjects() const
 			return WeakWrapperObjects;
 		}
 		return Inspector->GetSelectedObjects();
+	};
+	
+#if WITH_RIGVMLEGACYEDITOR
+	TSharedRef<FAssetEditorToolkit> SharedApp = GetHostingApp().ToSharedRef();
+	if (SharedApp->IsBlueprintEditor())
+	{
+		if (TSharedPtr<SKismetInspector> Inspector = GetKismetInspector())
+		{
+			return Task(Inspector);
+		}
+	}
+#endif
+	if (TSharedPtr<SRigVMDetailsInspector> Inspector = GetRigVMInspector())
+	{
+		return Task(Inspector);
 	}
 	return TArray<TWeakObjectPtr<UObject>>();
 }
@@ -2826,17 +2914,28 @@ void FRigVMEditorBase::SetDetailObjects(const TArray<UObject*>& InObjects, bool 
 		}
 	}
 
-#if WITH_RIGVMLEGACYEDITOR
-	SKismetInspector::FShowDetailsOptions Options;
-	Options.bForceRefresh = true;
-	if (TSharedPtr<SKismetInspector> Inspector = GetInspector())
-#else
-	SRigVMDetailsInspector::FShowDetailsOptions Options;
-	Options.bForceRefresh = true;
-	if (TSharedPtr<SRigVMDetailsInspector> Inspector = GetInspector())
-#endif
+	auto Task = [&]<typename T, typename O>(T Inspector, O Options)
 	{
 		Inspector->ShowDetailsForObjects(FilteredObjects, Options);
+	};
+
+#if WITH_RIGVMLEGACYEDITOR
+	TSharedRef<FAssetEditorToolkit> SharedApp = GetHostingApp().ToSharedRef();
+	if (SharedApp->IsBlueprintEditor())
+	{
+		if (TSharedPtr<SKismetInspector> Inspector = GetKismetInspector())
+		{
+			SKismetInspector::FShowDetailsOptions Options;
+			Options.bForceRefresh = true;
+			Task(Inspector, Options);
+		}
+	}
+#endif
+	if (TSharedPtr<SRigVMDetailsInspector> Inspector = GetRigVMInspector())
+	{
+		SRigVMDetailsInspector::FShowDetailsOptions Options;
+		Options.bForceRefresh = true;
+		Task(Inspector, Options);
 	}
 }
 
@@ -3035,17 +3134,32 @@ void FRigVMEditorBase::ClearDetailObject(bool bChangeUISelectionState)
 	}
 
 	ClearDetailsViewWrapperObjects();
-#if WITH_RIGVMLEGACYEDITOR
-	TSharedPtr<SKismetInspector> Inspector = GetInspector();
-#else
-	TSharedPtr<SRigVMDetailsInspector> Inspector = GetInspector();
-#endif
-	if(Inspector.IsValid())
+
+	auto Task = [&]<typename T>(T Inspector)
 	{
-		Inspector->GetPropertyView()->SetObjects(TArray<UObject*>(), true); // clear property view synchronously
-		Inspector->ShowDetailsForObjects(TArray<UObject*>());
-		Inspector->ShowSingleStruct(TSharedPtr<FStructOnScope>());
+		if(Inspector.IsValid())
+		{
+			Inspector->GetPropertyView()->SetObjects(TArray<UObject*>(), true); // clear property view synchronously
+			Inspector->ShowDetailsForObjects(TArray<UObject*>());
+			Inspector->ShowSingleStruct(TSharedPtr<FStructOnScope>());
+		}
+	};
+
+#if WITH_RIGVMLEGACYEDITOR
+	TSharedRef<FAssetEditorToolkit> SharedApp = GetHostingApp().ToSharedRef();
+	if (SharedApp->IsBlueprintEditor())
+	{
+		if (TSharedPtr<SKismetInspector> Inspector = GetKismetInspector())
+		{
+			Task(Inspector);
+		}
 	}
+#endif
+	if (TSharedPtr<SRigVMDetailsInspector> Inspector = GetRigVMInspector())
+	{
+		Task(Inspector);
+	}
+
 
 	if (bChangeUISelectionState)
 	{

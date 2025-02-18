@@ -35,7 +35,7 @@ FRigVMLegacyEditorMode::FRigVMLegacyEditorMode(const TSharedRef<FRigVMLegacyEdit
 					->SetSizeCoefficient(0.5f)
 					->AddTab(FRigVMExecutionStackTabSummoner::TabID, ETabState::OpenedTab)
 					->AddTab(FBlueprintEditorTabs::MyBlueprintID, ETabState::OpenedTab)
-					->AddTab(FRigVMEditorGraphExplorerTabSummoner::TabID, ETabState::ClosedTab)
+					->AddTab(FRigVMEditorGraphExplorerTabSummoner::TabID(), ETabState::ClosedTab)
 				)
 				->Split
 				(
