@@ -137,6 +137,69 @@ void FMediaSamples::FlushSamples()
 	VideoSampleQueue.RequestFlush();
 }
 
+void FMediaSamples::SetMinExpectedNextSequenceIndex(TOptional<int32> InNextSequenceIndex)
+{
+	if (!InNextSequenceIndex.IsSet())
+	{
+		NextMinSequenceIndex.Reset();
+		return;
+	}
+	if (NextMinSequenceIndex == InNextSequenceIndex)
+	{
+		return;
+	}
+	NextMinSequenceIndex = InNextSequenceIndex;
+	int32 nsi = InNextSequenceIndex.GetValue();
+
+	AudioSampleQueue.PurgeUntilSequenceIndex(nsi);
+	MetadataSampleQueue.PurgeUntilSequenceIndex(nsi);
+	CaptionSampleQueue.PurgeUntilSequenceIndex(nsi);
+	SubtitleSampleQueue.PurgeUntilSequenceIndex(nsi);
+	VideoSampleQueue.PurgeUntilSequenceIndex(nsi);
+}
+
+void FMediaSamples::AddAudio(const TSharedRef<IMediaAudioSample, ESPMode::ThreadSafe>& Sample)
+{
+	if (Sample->GetTime().GetSequenceIndex() >= NextMinSequenceIndex.Get(0))
+	{
+		AudioSampleQueue.Enqueue(Sample);
+	}
+}
+
+void FMediaSamples::AddCaption(const TSharedRef<IMediaOverlaySample, ESPMode::ThreadSafe>& Sample)
+{
+	if (Sample->GetTime().GetSequenceIndex() >= NextMinSequenceIndex.Get(0))
+	{
+		CaptionSampleQueue.Enqueue(Sample);
+	}
+}
+
+void FMediaSamples::AddMetadata(const TSharedRef<IMediaBinarySample, ESPMode::ThreadSafe>& Sample)
+{
+	if (Sample->GetTime().GetSequenceIndex() >= NextMinSequenceIndex.Get(0))
+	{
+		MetadataSampleQueue.Enqueue(Sample);
+	}
+}
+
+void FMediaSamples::AddSubtitle(const TSharedRef<IMediaOverlaySample, ESPMode::ThreadSafe>& Sample)
+{
+	if (Sample->GetTime().GetSequenceIndex() >= NextMinSequenceIndex.Get(0))
+	{
+		SubtitleSampleQueue.Enqueue(Sample);
+	}
+}
+
+void FMediaSamples::AddVideo(const TSharedRef<IMediaTextureSample, ESPMode::ThreadSafe>& Sample)
+{
+	if (Sample->GetTime().GetSequenceIndex() >= NextMinSequenceIndex.Get(0))
+	{
+		VideoSampleQueue.Enqueue(Sample);
+	}
+}
+
+
+
 /**
  * Fetch video sample best suited for the given time range. Samples prior to the selected one will be removed from the queue.
  */

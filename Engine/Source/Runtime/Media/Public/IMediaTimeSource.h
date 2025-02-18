@@ -27,94 +27,170 @@
 class FMediaTimeStamp
 {
 public:
-	FMediaTimeStamp() : Time(FTimespan::MinValue()), SequenceIndex(0) {}
-	explicit FMediaTimeStamp(const FTimespan & InTime) : Time(InTime), SequenceIndex(0) {}
-	explicit FMediaTimeStamp(const FTimespan & InTime, int64 InSequenceIndex) : Time(InTime), SequenceIndex(InSequenceIndex) {}
+	FMediaTimeStamp() : Time(FTimespan::MinValue())
+	{ }
+	explicit FMediaTimeStamp(const FTimespan& InTime) : Time(InTime)
+	{ }
+	explicit FMediaTimeStamp(const FTimespan& InTime, int64 InSequenceValue)
+		: Time(InTime)
+		, SequenceIndex(GetSequenceIndex(InSequenceValue))
+		, LoopIndex(GetLoopIndex(InSequenceValue))
+	{ }
+	explicit FMediaTimeStamp(const FTimespan& InTime, int32 InSequenceIndex, int32 InLoopIndex)
+		: Time(InTime)
+		, SequenceIndex(InSequenceIndex)
+		, LoopIndex(InLoopIndex)
+	{ }
 
-	void Invalidate() { Time = FTimespan::MinValue(); }
-	bool IsValid() const { return Time != FTimespan::MinValue(); }
-
-	bool IsRelative() const { return SequenceIndex < 0; }
-
-	bool operator < (const FMediaTimeStamp & Other) const { return (SequenceIndex < Other.SequenceIndex) || (SequenceIndex == Other.SequenceIndex && Time < Other.Time); }
-	bool operator <= (const FMediaTimeStamp & Other) const { return (SequenceIndex < Other.SequenceIndex) || (SequenceIndex == Other.SequenceIndex && Time <= Other.Time); }
-	bool operator == (const FMediaTimeStamp & Other) const { return (SequenceIndex == Other.SequenceIndex && Time == Other.Time); }
-	bool operator > (const FMediaTimeStamp & Other) const { return (SequenceIndex > Other.SequenceIndex) || (SequenceIndex == Other.SequenceIndex && Time > Other.Time); }
-	bool operator >= (const FMediaTimeStamp & Other) const { return (SequenceIndex > Other.SequenceIndex) || (SequenceIndex == Other.SequenceIndex && Time >= Other.Time); }
-
-	FMediaTimeStamp& SetPrimaryIndex(int32 InSetTo)
+	void Invalidate()
 	{
-		SequenceIndex = MakeSequenceIndex(InSetTo, GetSecondaryIndex());
+		Time = FTimespan::MinValue();
+	}
+	bool IsValid() const
+	{
+		return Time != FTimespan::MinValue();
+	}
+
+	bool operator == (const FMediaTimeStamp& Other) const
+	{
+		return SequenceIndex == Other.SequenceIndex && LoopIndex == Other.LoopIndex && Time == Other.Time;
+	}
+	bool operator != (const FMediaTimeStamp& Other) const
+	{
+		return SequenceIndex != Other.SequenceIndex || LoopIndex != Other.LoopIndex || Time != Other.Time;
+	}
+	bool operator < (const FMediaTimeStamp& Other) const
+	{
+		return (GetSequenceIndex() < Other.GetSequenceIndex()) ||
+			   (GetSequenceIndex() == Other.GetSequenceIndex() && GetLoopIndex() < Other.GetLoopIndex()) ||
+			   (GetSequenceIndex() == Other.GetSequenceIndex() && GetLoopIndex() == Other.GetLoopIndex() && GetTime() < Other.GetTime());
+	}
+	bool operator <= (const FMediaTimeStamp& Other) const
+	{
+		return this->operator==(Other) || this->operator<(Other);
+	}
+	bool operator > (const FMediaTimeStamp& Other) const
+	{
+		return !this->operator<=(Other);
+	}
+	bool operator >= (const FMediaTimeStamp & Other) const
+	{
+		return !this->operator<(Other);
+	}
+
+	FMediaTimeStamp& SetTimeAndIndexValue(const FTimespan &InTime, int64 InIndexValue)
+	{
+		Time = InTime;
+		SequenceIndex = GetSequenceIndex(InIndexValue);
+		LoopIndex = GetLoopIndex(InIndexValue);
+		return *this;
+	}
+	FMediaTimeStamp& SetTime(const FTimespan &InTime)
+	{
+		Time = InTime;
 		return *this;
 	}
 
-	FMediaTimeStamp& SetSecondaryIndex(int32 InSetTo)
+	FMediaTimeStamp& SetSequenceIndex(int32 InSequenceIndex)
 	{
-		SequenceIndex = MakeSequenceIndex(GetPrimaryIndex(), InSetTo);
+		SequenceIndex = InSequenceIndex;
+		return *this;
+	}
+	FMediaTimeStamp& SetLoopIndex(int32 InLoopIndex)
+	{
+		LoopIndex = InLoopIndex;
 		return *this;
 	}
 
-	FMediaTimeStamp& AdjustPrimaryIndex(int32 Add)
+	const FTimespan& GetTime() const
 	{
-		SequenceIndex += (static_cast<int64>(Add) << 32);
+		return Time;
+	}
+	int64 GetIndexValue() const
+	{
+		return (int64)(((uint64)SequenceIndex << 32) | (uint32)LoopIndex);
+	}
+
+	FMediaTimeStamp& AdjustLoopIndex(int32 Add)
+	{
+		LoopIndex += Add;
 		return *this;
 	}
 
-	FMediaTimeStamp& AdjustSecondaryIndex(int32 Add)
+	int32 GetSequenceIndex() const
 	{
-		SequenceIndex += Add;
+		return SequenceIndex;
+	}
+
+	int32 GetLoopIndex() const
+	{
+		return LoopIndex;
+	}
+
+
+	static int64 MakeIndexValue(int32 InSequenceIndex, int32 InLoopIndex)
+	{
+		return (int64)(((uint64)InSequenceIndex << 32) | (uint64)InLoopIndex);
+	}
+
+	static int32 GetSequenceIndex(int64 InSequenceIndex)
+	{
+		return static_cast<int32>(InSequenceIndex >> 32);
+	}
+
+	static int32 GetLoopIndex(int64 InSequenceIndex)
+	{
+		return static_cast<int32>(((uint64)InSequenceIndex) & 0xffffffff);
+	}
+
+	FMediaTimeStamp operator + (const FTimespan& Other) const
+	{
+		return FMediaTimeStamp(Time + Other, SequenceIndex, LoopIndex);
+	}
+	FMediaTimeStamp operator - (const FTimespan& Other) const
+	{
+		return FMediaTimeStamp(Time - Other, SequenceIndex, LoopIndex);
+	}
+
+	FMediaTimeStamp operator - (const FMediaTimeStamp& Other) const
+	{
+		if (Other.SequenceIndex == SequenceIndex && Other.LoopIndex == LoopIndex)
+		{
+			return FMediaTimeStamp(Time - Other.Time, MAX_int32, MAX_int32);
+		}
+		else if (Other.SequenceIndex <= SequenceIndex || Other.LoopIndex <= LoopIndex)
+		{
+			return FMediaTimeStamp(FTimespan::MaxValue(), MAX_int32, MAX_int32);
+		}
+		else
+		{
+			return FMediaTimeStamp(FTimespan::MinValue(), MAX_int32, MAX_int32);
+		}
+	}
+
+	FMediaTimeStamp& operator += (const FTimespan& Other)
+	{
+		Time += Other;
+		return *this;
+	}
+	FMediaTimeStamp& operator -= (const FTimespan& Other)
+	{
+		Time -= Other;
 		return *this;
 	}
 
-	int32 GetPrimaryIndex() const
+	FMediaTimeStamp& operator -= (const FMediaTimeStamp& Other)
 	{
-		return static_cast<int32>(SequenceIndex >> 32);
+		Time -= Other.Time;
+		SequenceIndex = MAX_int32;
+		LoopIndex = MAX_int32;
+		return *this;
 	}
-
-	int32 GetSecondaryIndex() const
-	{
-		return static_cast<int32>(((uint64)SequenceIndex) & 0xffffffff);
-	}
-
-
-	static int64 MakeSequenceIndex(int32 PrimaryIndex, int32 SecondaryIndex)
-	{
-		return (static_cast<int64>(PrimaryIndex) << 32) + int64(SecondaryIndex);
-	}
-
-	static int64 AdjustPrimaryIndex(int64 InSequenceIndex, int32 Add)
-	{
-		return InSequenceIndex + (static_cast<int64>(Add) << 32);
-	}
-
-	static int64 AdjustSecondaryIndex(int64 InSequenceIndex, int32 Add)
-	{
-		return InSequenceIndex + Add;
-	}
-
-	static int32 GetPrimaryIndex(int64 InSequenceIndex)
-	{
-		// note: needs to cope with signed operation
-		return static_cast<int32>((InSequenceIndex - int32(InSequenceIndex)) >> 32);	//-V1065 PSV warning "Expression can be simplified" suppressed
-	}
-
-	static int32 GetSecondaryIndex(int64 InSequenceIndex)
-	{
-		return static_cast<int32>(InSequenceIndex);
-	}
-
-	FMediaTimeStamp operator + (const FTimespan & Other) const { return FMediaTimeStamp(Time + Other, SequenceIndex); }
-	FMediaTimeStamp operator - (const FTimespan & Other) const { return FMediaTimeStamp(Time - Other, SequenceIndex); }
-
-	FMediaTimeStamp operator - (const FMediaTimeStamp& Other) const { return (Other.SequenceIndex < SequenceIndex) ? FMediaTimeStamp(FTimespan::MaxValue(), MAX_int64) : ((Other.SequenceIndex > SequenceIndex) ? FMediaTimeStamp(FTimespan::MinValue(), MAX_int64) : FMediaTimeStamp(Time - Other.Time, MAX_int64)); }
-
-	FMediaTimeStamp& operator += (const FTimespan & Other) { Time += Other; return *this; }
-	FMediaTimeStamp& operator -= (const FTimespan & Other) { Time -= Other; return *this; }
-
-	FMediaTimeStamp& operator -= (const FMediaTimeStamp & Other) { Time -= Other.Time; SequenceIndex = MAX_int64; return *this; }
 
 	FTimespan Time;
-	int64 SequenceIndex;
+private:
+	int32 SequenceIndex = 0;
+	int32 LoopIndex = 0;
 };
 
 class FMediaTimeStampSample

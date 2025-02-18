@@ -388,8 +388,7 @@ uint32 FMediaAudioResampler::Generate(float* Output, FMediaTimeStamp& OutTime, c
 
 		// calculate output time
 		const float InputOffset = (FrameIndex + FrameAlpha) / InputFrames;
-		OutTime.Time = InputTime.Time + InputOffset * InputDuration;
-		OutTime.SequenceIndex = InputTime.SequenceIndex;
+		OutTime.SetTimeAndIndexValue(InputTime.Time + InputOffset * InputDuration, InputTime.GetIndexValue());
 
 		// invert buffer if rate reversed
 		if ((Rate * LastRate) < 0.0f)

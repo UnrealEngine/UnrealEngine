@@ -383,7 +383,7 @@ UMediaTimeStampInfo* UMediaPlayer::GetTimeStamp() const
 	{
 		FMediaTimeStamp TimeStamp = PlayerFacade->GetTimeStamp();
 		TimeStampInfo->Time = TimeStamp.Time;
-		TimeStampInfo->SequenceIndex = TimeStamp.SequenceIndex;
+		TimeStampInfo->SequenceIndex = TimeStamp.GetIndexValue();
 	}
 	return TimeStampInfo;
 }
@@ -395,7 +395,7 @@ UMediaTimeStampInfo* UMediaPlayer::GetDisplayTimeStamp() const
 	{
 		FMediaTimeStamp TimeStamp = PlayerFacade->GetDisplayTimeStamp();
 		TimeStampInfo->Time = TimeStamp.Time;
-		TimeStampInfo->SequenceIndex = TimeStamp.SequenceIndex;
+		TimeStampInfo->SequenceIndex = TimeStamp.GetIndexValue();
 	}
 	return TimeStampInfo;
 }

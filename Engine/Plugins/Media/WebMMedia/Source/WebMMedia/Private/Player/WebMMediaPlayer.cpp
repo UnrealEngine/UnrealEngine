@@ -198,7 +198,7 @@ void FWebMMediaPlayer::TickFetch(FTimespan DeltaTime, FTimespan Timecode)
 	if (bNoMoreToRead)
 	{
 		// Check if we finished playing
-		if (Samples->NumVideoSamples() == 0 && Samples->NumAudio() == 0)
+		if (Samples->NumVideoSamples() == 0 && Samples->NumAudioSamples() == 0)
 		{
 			if (bLooping)
 			{

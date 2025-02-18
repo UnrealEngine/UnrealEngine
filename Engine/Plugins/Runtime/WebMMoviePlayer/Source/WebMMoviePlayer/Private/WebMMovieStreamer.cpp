@@ -282,7 +282,7 @@ bool FWebMMovieStreamer::SendAudio(float InDeltaTime)
 		bFoundSample = Samples->FetchAudio(TimeRange, AudioSample);
 	}
 
-	return Samples->NumAudio() > 0 || AudioDecoder->IsBusy();
+	return Samples->NumAudioSamples() > 0 || AudioDecoder->IsBusy();
 }
 
 bool FWebMMovieStreamer::ReadMoreFrames()

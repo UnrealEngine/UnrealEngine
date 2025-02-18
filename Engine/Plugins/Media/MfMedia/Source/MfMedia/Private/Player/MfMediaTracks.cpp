@@ -23,7 +23,11 @@
 #endif
 
 #define MFMEDIATRACKS_TRACE_SAMPLES 0
+#if defined(MFMEDIA_PLATFORM_SUPPORTS_ASYNC_TRACK_READER) && MFMEDIA_PLATFORM_SUPPORTS_ASYNC_TRACK_READER !=0
 #define MFMEDIATRACKS_USE_ASYNCREADER 1
+#else
+#define MFMEDIATRACKS_USE_ASYNCREADER 0
+#endif
 #define MFMEDIATRACKS_USE_DXVA 0			// not implemented yet
 
 #define LOCTEXT_NAMESPACE "FMfMediaSession"
@@ -283,7 +287,7 @@ void FMfMediaTracks::ProcessSample(IMFSample* Sample, HRESULT Status, DWORD Stre
 
 		if (Track.StreamIndex == StreamIndex)
 		{
-			if (Samples->NumAudio() >= FMediaPlayerQueueDepths::MaxAudioSinkDepth)
+			if (Samples->NumAudioSamples() >= FMediaPlayerQueueDepths::MaxAudioSinkDepth)
 			{
 				return;
 			}
@@ -327,7 +331,7 @@ void FMfMediaTracks::ProcessSample(IMFSample* Sample, HRESULT Status, DWORD Stre
 
 		if (Track.StreamIndex == StreamIndex)
 		{
-			if (Samples->NumCaption() >= FMediaPlayerQueueDepths::MaxCaptionSinkDepth)
+			if (Samples->NumCaptionSamples() >= FMediaPlayerQueueDepths::MaxCaptionSinkDepth)
 			{
 				return;
 			}
@@ -1437,14 +1441,14 @@ bool FMfMediaTracks::RequestSample(DWORD StreamIndex)
 {
 	if (SelectedAudioTrack != INDEX_NONE && AudioTracks[SelectedAudioTrack].StreamIndex == StreamIndex)
 	{
-		if (Samples->NumAudio() >= FMediaPlayerQueueDepths::MaxAudioSinkDepth)
+		if (Samples->NumAudioSamples() >= FMediaPlayerQueueDepths::MaxAudioSinkDepth)
 		{
 			return false;
 		}
 	}
 	else if (SelectedCaptionTrack != INDEX_NONE && CaptionTracks[SelectedCaptionTrack].StreamIndex == StreamIndex)
 	{
-		if (Samples->NumCaption() >= FMediaPlayerQueueDepths::MaxCaptionSinkDepth)
+		if (Samples->NumCaptionSamples() >= FMediaPlayerQueueDepths::MaxCaptionSinkDepth)
 		{
 			return false;
 		}

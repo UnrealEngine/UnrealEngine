@@ -111,29 +111,6 @@ public:
 		return true;
 	}
 
-	virtual bool PeekFrontAndBack(TSharedPtr<SampleType, ESPMode::ThreadSafe>& OutFirstSample, TSharedPtr<SampleType, ESPMode::ThreadSafe>& OutLastSample) override
-	{
-		FScopeLock Lock(&CriticalSection);
-
-		if (Samples.Num() == 0)
-		{
-			return false; // empty queue
-		}
-
-		TSharedPtr<SampleType, ESPMode::ThreadSafe> FirstSample(Samples[0]);
-		TSharedPtr<SampleType, ESPMode::ThreadSafe> LastSample(Samples.Last());
-
-		if (!FirstSample.IsValid() || !LastSample.IsValid())
-		{
-			return false; // pending flush
-		}
-
-		OutFirstSample = FirstSample;
-		OutLastSample = LastSample;
-
-		return true;
-	}
-
 	virtual void GetSampleTimes(TArray<TRange<FMediaTimeStamp>>& OutSampleTimeRanges) override
 	{
 		FScopeLock Lock(&CriticalSection);
@@ -340,6 +317,15 @@ public:
 			}
 		}
 		return 0;
+	}
+
+	void PurgeUntilSequenceIndex(int32 InUntilIndex)
+	{
+		FScopeLock Lock(&CriticalSection);
+		while(Samples.Num() && Samples[0]->GetTime().GetSequenceIndex() < InUntilIndex)
+		{
+			Samples.RemoveAt(0);
+		}
 	}
 
 public:

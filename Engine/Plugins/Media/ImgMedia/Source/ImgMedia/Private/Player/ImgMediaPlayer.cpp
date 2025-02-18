@@ -359,10 +359,6 @@ bool FImgMediaPlayer::FlushOnSeekCompleted() const
 	return false;
 }
 
-void FImgMediaPlayer::ProcessVideoSamples()
-{
-}
-
 //-----------------------------------------------------------------------------
 /**
 	Get special feature flags states
@@ -535,11 +531,10 @@ bool FImgMediaPlayer::Seek(const FTimespan& Time, const FMediaSeekParams& InAddi
 	}
 
 	CurrentTime = Time;
-	check(InAdditionalParams.NewSequenceIndex.IsSet());
-	CurrentSeekIndex = InAdditionalParams.NewSequenceIndex.GetValue();
+	CurrentSeekIndex = InAdditionalParams.NewSequenceIndex.Get(0);
 	if (Loader.IsValid())
 	{
-		Loader->Seek(FMediaTimeStamp(CurrentTime, FMediaTimeStamp::MakeSequenceIndex(CurrentSeekIndex, 0)), LastNonZeroRate < 0.0f);
+		Loader->Seek(FMediaTimeStamp(CurrentTime, CurrentSeekIndex, 0), LastNonZeroRate < 0.0f);
 	}
 
 	if (CurrentState == EMediaState::Paused)
@@ -662,6 +657,10 @@ bool FImgMediaPlayer::DiscardVideoSamples(const TRange<FMediaTimeStamp>& TimeRan
 		return Loader->DiscardVideoSamples(TimeRange, ShouldLoop, CurrentRate);
 	}
 	return false;
+}
+
+void FImgMediaPlayer::SetMinExpectedNextSequenceIndex(TOptional<int32> InNextSequenceIndex)
+{
 }
 
 

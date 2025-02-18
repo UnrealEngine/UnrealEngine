@@ -72,7 +72,7 @@ public:
 	FTimespan GetTime();
 	bool SetLooping(bool bInLooping);
 	bool IsLooping();
-	bool Seek(const FTimespan& InTime, const TSharedPtr<FMediaSamples, ESPMode::ThreadSafe>& InNewSampleQueue, uint32 InNewSequenceIndex);
+	bool Seek(const FTimespan& InTime, const TSharedPtr<FMediaSamples, ESPMode::ThreadSafe>& InNewSampleQueue, int32 InNewSequenceIndex, const TOptional<int32>& InNewLoopIndex);
 
 	void TickFetch(FTimespan InDeltaTime, FTimespan InTimecode);
 	void TickInput(FTimespan InDeltaTime, FTimespan InTimecode);
@@ -107,6 +107,7 @@ private:
 		TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> NewSampleQueue;
 		FTimespan NewTime;
 		int32 NewSequenceIndex = 0;
+		TOptional<int32> NewLoopIndex;
 	};
 
 	struct FWorkerThreadMessage
@@ -365,7 +366,7 @@ private:
 		void PauseForSeek();
 		void ResumeAfterSeek();
 		bool IsPausedForSeek();
-		void SetTime(FTimespan InTime, int32 InSeqIdx, int32 InLoopIdx);
+		void SetTime(FTimespan InTime, int32 InSeqIdx, TOptional<int32> InLoopIdx);
 		void SetEstimatedPlaybackTime(FTimespan InTime);
 
 		void Flush(const TSharedPtr<FMediaEvent, ESPMode::ThreadSafe>& InFlushedSignal);
@@ -405,7 +406,7 @@ private:
 			FCriticalSection Lock;
 			FTimespan NewTime;
 			int32 NewSeqIdx = 0;
-			int32 NewLoopIdx = 0;
+			TOptional<int32> NewLoopIdx;
 			bool bIsSet = false;
 		};
 

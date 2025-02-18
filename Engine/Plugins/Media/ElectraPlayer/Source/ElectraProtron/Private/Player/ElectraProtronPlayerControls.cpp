@@ -149,10 +149,10 @@ void FElectraProtronPlayer::FImpl::HandleSeekRequest(const FSeekRequest& InSeekR
 	UpdateTrackLoader(CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Audio));
 
 	VideoDecoderThread.SetSampleQueue(InSeekRequest.NewSampleQueue);
-	VideoDecoderThread.SetTime(InSeekRequest.NewTime, InSeekRequest.NewSequenceIndex, 0);
+	VideoDecoderThread.SetTime(InSeekRequest.NewTime, InSeekRequest.NewSequenceIndex, InSeekRequest.NewLoopIndex);
 	VideoDecoderThread.ResumeAfterSeek();
 
 	AudioDecoderThread.SetSampleQueue(InSeekRequest.NewSampleQueue);
-	AudioDecoderThread.SetTime(InSeekRequest.NewTime, InSeekRequest.NewSequenceIndex, 0);
+	AudioDecoderThread.SetTime(InSeekRequest.NewTime, InSeekRequest.NewSequenceIndex, InSeekRequest.NewLoopIndex);
 	AudioDecoderThread.ResumeAfterSeek();
 }

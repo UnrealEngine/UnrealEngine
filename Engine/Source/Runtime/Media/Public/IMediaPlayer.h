@@ -331,15 +331,6 @@ public:
 		return true;
 	}
 
-	/**
-	 * Any extra processing that the player should do when FMediaPlayerFacade::ProcessVideoSamples
-	 * is run should be put here.
-	 */
-	virtual void ProcessVideoSamples()
-	{
-		// Override in child class if needed.
-	}
-
 	enum class EFeatureFlag
 	{
 		AllowShutdownOnClose = 0,		//!< Allow player to be shutdown right after 'close' event is received from it

@@ -577,6 +577,7 @@ void FWmfMediaTracks::FlushSamples()
 
 			SeekIndex = 0;
 			LoopIndex = 0;
+			NextMinSequenceIndex.Reset();
 			}
 
 			Session->Flush();
@@ -595,6 +596,27 @@ IMediaSamples::EFetchBestSampleResult FWmfMediaTracks::FetchBestVideoSampleForTi
 	Session->RequestMoreVideoData();
 
 	return Ret;
+}
+
+void FWmfMediaTracks::SetMinExpectedNextSequenceIndex(TOptional<int32> InNextSequenceIndex)
+{
+	FScopeLock Lock(&CriticalSection);
+	if (!InNextSequenceIndex.IsSet())
+	{
+		NextMinSequenceIndex.Reset();
+		return;
+	}
+	if (NextMinSequenceIndex == InNextSequenceIndex)
+	{
+		return;
+	}
+	NextMinSequenceIndex = InNextSequenceIndex;
+	int32 nsi = InNextSequenceIndex.GetValue();
+
+	AudioSampleQueue.PurgeUntilSequenceIndex(nsi);
+	MetadataSampleQueue.PurgeUntilSequenceIndex(nsi);
+	CaptionSampleQueue.PurgeUntilSequenceIndex(nsi);
+	VideoSampleQueue.PurgeUntilSequenceIndex(nsi);
 }
 
 
@@ -1243,10 +1265,16 @@ bool FWmfMediaTracks::AddTrackToTopology(const FTrack& Track, IMFTopology& Topol
 	{
 		VideoHardwareVideoDecodingSamplePool = MakeShared<FWmfMediaHardwareVideoDecodingTextureSamplePool>();
 
-		MediaStreamSink->SetMediaSamplePoolAndQueue(VideoHardwareVideoDecodingSamplePool, &VideoSampleQueue, [this](FTimespan Time, EMediaTrackType TrackType) -> FMediaTimeStamp
-		{
-			return AdjustTimeStamp(Time, TrackType);
-		});
+		MediaStreamSink->SetMediaSamplePoolAndQueue(VideoHardwareVideoDecodingSamplePool, &VideoSampleQueue,
+			[this](FTimespan Time, EMediaTrackType TrackType) -> FMediaTimeStamp
+			{
+				return AdjustTimeStamp(Time, TrackType);
+			},
+			[this]() -> bool
+			{
+				return IsSampleStillDesired();
+			}
+		);
 
 		if (FAILED(::MFCreateTopologyNode(MF_TOPOLOGY_OUTPUT_NODE, &OutputNode)) ||
 			FAILED(OutputNode->SetObject((IMFStreamSink*)MediaStreamSink)) ||
@@ -1969,7 +1997,13 @@ void FWmfMediaTracks::HandleMediaSamplerClock(EWmfMediaSamplerClockEvent Event, 
 FMediaTimeStamp FWmfMediaTracks::AdjustTimeStamp(FTimespan Time, EMediaTrackType TrackType)
 {
 	FScopeLock Lock(&CriticalSection);
-	return FMediaTimeStamp(Time, FMediaTimeStamp::MakeSequenceIndex(SeekIndex, LoopIndex));
+	return FMediaTimeStamp(Time, SeekIndex, LoopIndex);
+}
+
+bool FWmfMediaTracks::IsSampleStillDesired()
+{
+	FScopeLock Lock(&CriticalSection);
+	return SeekIndex >= NextMinSequenceIndex.Get(0);
 }
 
 
@@ -2008,7 +2042,10 @@ void FWmfMediaTracks::HandleMediaSamplerAudioSample(const uint8* Buffer, uint32 
 
 	if (AudioSample->Initialize(Buffer, Size, Format->Audio.NumChannels, Format->Audio.SampleRate, AdjustTimeStamp(Time, EMediaTrackType::Audio), Duration))
 	{
-		AudioSampleQueue.Enqueue(AudioSample);
+		if (AudioSample->GetTime().GetSequenceIndex() >= NextMinSequenceIndex.Get(0))
+		{
+			AudioSampleQueue.Enqueue(AudioSample);
+		}
 	}
 }
 
@@ -2038,7 +2075,10 @@ void FWmfMediaTracks::HandleMediaSamplerCaptionSample(const uint8* Buffer, uint3
 
 	if (CaptionSample->Initialize((char*)Buffer, AdjustTimeStamp(Time, EMediaTrackType::Caption), Duration))
 	{
-		CaptionSampleQueue.Enqueue(CaptionSample);
+		if (CaptionSample->GetTime().GetSequenceIndex() >= NextMinSequenceIndex.Get(0))
+		{
+			CaptionSampleQueue.Enqueue(CaptionSample);
+		}
 	}
 }
 
@@ -2068,7 +2108,10 @@ void FWmfMediaTracks::HandleMediaSamplerMetadataSample(const uint8* Buffer, uint
 
 	if (BinarySample->Initialize(Buffer, Size, AdjustTimeStamp(Time, EMediaTrackType::Metadata), Duration))
 	{
-		MetadataSampleQueue.Enqueue(BinarySample);
+		if (BinarySample->GetTime().GetSequenceIndex() >= NextMinSequenceIndex.Get(0))
+		{
+			MetadataSampleQueue.Enqueue(BinarySample);
+		}
 	}
 }
 
@@ -2131,7 +2174,10 @@ void FWmfMediaTracks::HandleMediaSamplerVideoSample(const uint8* Buffer, uint32 
 		AdjustTimeStamp(Time, EMediaTrackType::Video),
 		Duration))
 	{
-		VideoSampleQueue.Enqueue(TextureSample);
+		if (TextureSample->GetTime().GetSequenceIndex() >= NextMinSequenceIndex.Get(0))
+		{
+			VideoSampleQueue.Enqueue(TextureSample);
+		}
 	}
 }
 

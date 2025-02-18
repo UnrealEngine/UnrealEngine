@@ -665,12 +665,13 @@ private:
 	bool UseGlobalCache;
 
 	/** State related to "queue style" frame access functions */
-	struct
+	struct FQueuedSampleFetch
 	{
 		FMediaTimeStamp LastTimeStamp;	// Current playhead / last delivered sample PTS
 		FTimespan LastDuration;			// Duration of a frame / zero after seek or playback start
 		int32 LoopIndex;				// Current loop index to be encoded into sequence index of timestamp
-	} QueuedSampleFetch;
+	};
+	FQueuedSampleFetch QueuedSampleFetch;
 
 private:
 

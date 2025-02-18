@@ -188,8 +188,7 @@ FImgMediaLoader::FImgMediaLoader(const TSharedRef<FImgMediaScheduler, ESPMode::T
 #endif
 {
 	ResetFetchLogic();
-	QueuedSampleFetch.LastTimeStamp.Time = FTimespan::Zero();
-	QueuedSampleFetch.LastTimeStamp.SequenceIndex = 0;
+	QueuedSampleFetch.LastTimeStamp.SetTimeAndIndexValue(FTimespan::Zero(), 0);
 	QueuedSampleFetch.LastDuration = FTimespan::Zero();
 
 	UE_LOG(LogImgMedia, Verbose, TEXT("Loader %p: Created"), this);
@@ -271,7 +270,7 @@ TSharedPtr<FImgMediaTextureSample, ESPMode::ThreadSafe> FImgMediaLoader::GetFram
 	FScopeLock ScopeLock(&CriticalSection);
 
 	const TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>* Frame = GetCachedFrame(FrameIndex);
-	
+
 	if (Frame == nullptr)
 	{
 		return nullptr;
@@ -340,13 +339,14 @@ void FImgMediaLoader::Flush()
 {
 	ResetFetchLogic();
 	// Adjust last timestamp / play head so it is within the current, reset sequence index range
-	QueuedSampleFetch.LastTimeStamp.SequenceIndex = FMediaTimeStamp::MakeSequenceIndex(0, 0);
+	QueuedSampleFetch.LastTimeStamp.SetSequenceIndex(0);
+	QueuedSampleFetch.LastTimeStamp.SetLoopIndex(0);
 }
 
 void FImgMediaLoader::Seek(const FMediaTimeStamp& SeekTarget, bool bReverse)
 {
 	ResetFetchLogic();
-	QueuedSampleFetch.LastTimeStamp = { FMediaTimeStamp(FrameNumberToTime(TimeToFrameNumber(SeekTarget.Time)), SeekTarget.SequenceIndex) };
+	QueuedSampleFetch.LastTimeStamp.SetTimeAndIndexValue(FrameNumberToTime(TimeToFrameNumber(SeekTarget.Time)), SeekTarget.GetIndexValue());
 	QueuedSampleFetch.LastDuration = FTimespan::Zero();
 }
 
@@ -391,7 +391,7 @@ IMediaSamples::EFetchBestSampleResult FImgMediaLoader::FetchBestVideoSampleForTi
 	{
 		// A few sanity checks
 		check(InTimeRange.GetLowerBoundValue() <= InTimeRange.GetUpperBoundValue());
-		check(FMediaTimeStamp::GetPrimaryIndex(InTimeRange.GetLowerBoundValue().SequenceIndex) == FMediaTimeStamp::GetPrimaryIndex(InTimeRange.GetUpperBoundValue().SequenceIndex));
+		check(InTimeRange.GetLowerBoundValue().GetSequenceIndex() == InTimeRange.GetUpperBoundValue().GetSequenceIndex());
 		check(QueuedSampleFetch.LastTimeStamp.IsValid());
 
 		auto TimeRange = InTimeRange;
@@ -399,40 +399,11 @@ IMediaSamples::EFetchBestSampleResult FImgMediaLoader::FetchBestVideoSampleForTi
 		// To avoid odd behavior with out of range time values, clamp them down just in case
 		if (!bIsLoopingEnabled)
 		{
-			TimeRange.SetLowerBoundValue(FMediaTimeStamp(FMath::Clamp(TimeRange.GetLowerBoundValue().Time, FTimespan::Zero(), SequenceDuration), TimeRange.GetLowerBoundValue().SequenceIndex));
-			TimeRange.SetUpperBoundValue(FMediaTimeStamp(FMath::Clamp(TimeRange.GetUpperBoundValue().Time, FTimespan::Zero(), SequenceDuration), TimeRange.GetUpperBoundValue().SequenceIndex));
+			TimeRange.SetLowerBoundValue(FMediaTimeStamp(FMath::Clamp(TimeRange.GetLowerBoundValue().Time, FTimespan::Zero(), SequenceDuration), TimeRange.GetLowerBoundValue().GetIndexValue()));
+			TimeRange.SetUpperBoundValue(FMediaTimeStamp(FMath::Clamp(TimeRange.GetUpperBoundValue().Time, FTimespan::Zero(), SequenceDuration), TimeRange.GetUpperBoundValue().GetIndexValue()));
 		}
-
-		// Clamp the current range requested against the last known timestamp to ensure we return the "next" sample at all times...
-		if (PlayRate >= 0.0f)
-		{
-			FMediaTimeStamp NextTimeStamp = QueuedSampleFetch.LastTimeStamp + QueuedSampleFetch.LastDuration;
-			if (NextTimeStamp >= TimeRange.GetUpperBoundValue())
-			{
-				return IMediaSamples::EFetchBestSampleResult::NoSample;
-			}
-
-			if (TimeRange.GetLowerBoundValue() < NextTimeStamp)
-			{
-				TimeRange = TRange<FMediaTimeStamp>(NextTimeStamp, InTimeRange.GetUpperBoundValue());
-			}
-		}
-		else
-		{
-			FMediaTimeStamp NextTimeStampAtEnd = (QueuedSampleFetch.LastTimeStamp - QueuedSampleFetch.LastDuration) + FTimespan::FromSeconds(SequenceFrameRate.AsInterval());
-			if (NextTimeStampAtEnd < TimeRange.GetLowerBoundValue())
-			{
-				return IMediaSamples::EFetchBestSampleResult::NoSample;
-			}
-
-			if (TimeRange.GetUpperBoundValue() > NextTimeStampAtEnd)
-			{
-				TimeRange = TRange<FMediaTimeStamp>(InTimeRange.GetLowerBoundValue(), NextTimeStampAtEnd);
-			}
-		}
-
 		FTimespan StartTime = TimeRange.GetLowerBoundValue().Time;
-		int32 StartLoopIndex = FMediaTimeStamp::GetSecondaryIndex(TimeRange.GetLowerBoundValue().SequenceIndex);
+		int32 StartLoopIndex = TimeRange.GetLowerBoundValue().GetLoopIndex();
 		FTimespan EndTime = TimeRange.GetUpperBoundValue().Time;
 		int32 EndLoopIndex;
 
@@ -440,12 +411,12 @@ IMediaSamples::EFetchBestSampleResult FImgMediaLoader::FetchBestVideoSampleForTi
 		if (EndTime > FTimespan::Zero())
 		{
 			EndTime -= FTimespan(1);
-			EndLoopIndex = FMediaTimeStamp::GetSecondaryIndex(TimeRange.GetUpperBoundValue().SequenceIndex);
+			EndLoopIndex = TimeRange.GetUpperBoundValue().GetLoopIndex();
 		}
 		else
 		{
 			EndTime = SequenceDuration - FTimespan(1);
-			EndLoopIndex = FMediaTimeStamp::GetSecondaryIndex(TimeRange.GetUpperBoundValue().SequenceIndex) - 1;
+			EndLoopIndex = TimeRange.GetUpperBoundValue().GetLoopIndex() - 1;
 		}
 
 		int32 NumFrames = GetNumImages();
@@ -578,7 +549,9 @@ IMediaSamples::EFetchBestSampleResult FImgMediaLoader::FetchBestVideoSampleForTi
 			}
 
 			// Track state & setup sample for caller...
-			QueuedSampleFetch.LastTimeStamp = FMediaTimeStamp(SampleTime, FMediaTimeStamp::MakeSequenceIndex(FMediaTimeStamp::GetPrimaryIndex(TimeRange.GetLowerBoundValue().SequenceIndex), QueuedSampleFetch.LoopIndex));
+			QueuedSampleFetch.LastTimeStamp.SetTime(SampleTime);
+			QueuedSampleFetch.LastTimeStamp.SetSequenceIndex(TimeRange.GetLowerBoundValue().GetSequenceIndex());
+			QueuedSampleFetch.LastTimeStamp.SetLoopIndex(QueuedSampleFetch.LoopIndex);
 			QueuedSampleFetch.LastDuration = FTimespan::FromSeconds(Frame->Get()->GetFrameRate().AsInterval());
 
 			// We are clear to return it as new result... Make a sample & initialize it...
@@ -626,7 +599,7 @@ IMediaSamples::EFetchBestSampleResult FImgMediaLoader::FetchBestVideoSampleForTi
 	return IMediaSamples::EFetchBestSampleResult::NoSample;
 }
 
- 
+
 bool FImgMediaLoader::PeekVideoSampleTime(FMediaTimeStamp &TimeStamp, bool bIsLoopingEnabled, float PlayRate, const FTimespan& CurrentTime)
 {
 	// Strictly speaking we never actual return a "frame" here as we do NOT involve any requests to the cache -- we simply assume we could deliver what a "queue" would contain on demand later...
@@ -637,19 +610,19 @@ bool FImgMediaLoader::PeekVideoSampleTime(FMediaTimeStamp &TimeStamp, bool bIsLo
 		if (PlayRate >= 0.0f)
 		{
 			TimeStamp = QueuedSampleFetch.LastTimeStamp + QueuedSampleFetch.LastDuration;
-			if (TimeStamp.Time >= SequenceDuration)
+			while(TimeStamp.Time >= SequenceDuration)
 			{
 				TimeStamp.Time -= SequenceDuration;
-				TimeStamp.SequenceIndex = FMediaTimeStamp::AdjustSecondaryIndex(QueuedSampleFetch.LastTimeStamp.SequenceIndex, 1);
+				TimeStamp.AdjustLoopIndex(1);
 			}
 		}
 		else
 		{
 			TimeStamp = QueuedSampleFetch.LastTimeStamp - QueuedSampleFetch.LastDuration;
-			if (TimeStamp.Time.GetTicks() < 0)
+			while(TimeStamp.Time.GetTicks() < 0)
 			{
 				TimeStamp.Time += SequenceDuration;
-				TimeStamp.SequenceIndex = FMediaTimeStamp::AdjustSecondaryIndex(QueuedSampleFetch.LastTimeStamp.SequenceIndex, -1);
+				TimeStamp.AdjustLoopIndex(-1);
 			}
 		}
 
@@ -714,14 +687,14 @@ IQueuedWork* FImgMediaLoader::GetWork()
 	}
 
 	FImgMediaLoaderWork* Work = (WorkPool.Num() > 0) ? WorkPool.Pop() : new FImgMediaLoaderWork(AsShared(), Reader.ToSharedRef());
-	
+
 	// Get the existing frame so we can add the mip level to it.
 	TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> ExistingFrame;
 	if (const TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>* ExistingFramePtr = GetCachedFrame(FrameNumber))
 	{
 		ExistingFrame = *ExistingFramePtr;
 	}
-	
+
 	// Set up work.
 	Work->Initialize(NextFrameNumberJobID, FrameNumber, DesiredMipsAndTiles, ExistingFrame);
 	QueuedFrameNumbers.Emplace(FrameNumber, NextFrameNumberJobID++);
@@ -743,12 +716,12 @@ void FImgMediaLoader::Initialize(const FString& SequencePath, const FFrameRate& 
 	check(!Initialized); // reinitialization not allowed for now
 
 	FImgMediaFrameInfo FirstFrameInfo;
-	
+
 	if (LoadSequence(SequencePath, FrameRateOverride, Loop, FirstFrameInfo))
 	{
 		WarmupSequence(FirstFrameInfo, Loop);
 	}
-	
+
 	FPlatformMisc::MemoryBarrier();
 
 	Initialized = true;
@@ -941,7 +914,7 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 
 	// initialize loader
 	const FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
-	
+
 	// We always need to cache at least 2 frames - current and the future frame.
 	const int32 MinNumberOfFramesToLoad = 2;
 
@@ -950,7 +923,7 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 	{
 		// Load frames that are a certain amount of time ahead of us.
 		float TimeToLookAhead = SmartCacheSettings.TimeToLookAhead;
-		
+
 		NumFramesToLoad = TimeToLookAhead / SequenceFrameRate.AsInterval();
 		// Clamp min frame to load to 1 so we always try to load something.
 		int32 NumImages = GetNumImages();
@@ -990,7 +963,7 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 void FImgMediaLoader::WarmupSequence(const FImgMediaFrameInfo& InFirstFrameInfo, bool Loop)
 {
 	// Giving our reader a chance to handle RAM allocation.
-	// Not all readers use this, only those that need to handle large files 
+	// Not all readers use this, only those that need to handle large files
 	// or need to be as efficient as possible.
 	Reader->PreAllocateMemoryPool(NumFramesToLoad, InFirstFrameInfo);
 
@@ -1077,7 +1050,7 @@ void FImgMediaLoader::FindMips(const FString& SequencePath)
 	// Get parent directory.
 	FString BaseName = FPaths::GetCleanFilename(SequenceDir);
 	FString ParentDir = FPaths::GetPath(SequenceDir);
-	
+
 	// Is this a mipmap level, i.e. something like 256x256?
 	int32 Index = 0;
 	bool FoundDelimeter = SequenceDir.FindLastChar(TEXT('x'), Index);
@@ -1126,7 +1099,7 @@ void FImgMediaLoader::FindMips(const FString& SequencePath)
 			// Make sure we have the same number of mip files over all levels.
 			if (MipFiles.Num() != GetNumImages())
 			{
-				UE_LOG(LogImgMedia, Error, TEXT("Loader %p: Found %d images, expected %d, for %s"), 
+				UE_LOG(LogImgMedia, Error, TEXT("Loader %p: Found %d images, expected %d, for %s"),
 					this, MipFiles.Num(), GetNumImages(), *MipDir);
 				break;
 			}
@@ -1211,7 +1184,7 @@ void FImgMediaLoader::Update(int32 PlayHeadFrame, float PlayRate, bool Loop)
 		}
 
 		// alternate between look ahead and look behind
-		
+
 		while ((FramesToLoad.Num() < NumFramesToLoad) &&
 			((LoadAheadCount > 0) || (LoadBehindCount > 0)))
 		{
@@ -1301,7 +1274,7 @@ void FImgMediaLoader::Update(int32 PlayHeadFrame, float PlayRate, bool Loop)
 			UE_LOG(LogImgMedia, Verbose, TEXT("Loader %p: Removed Frame %i"), this, FrameNumber);
 			QueuedFrameNumbers.RemoveAtSwap(Idx);
 			Reader->CancelFrame(FrameNumber);
-			
+
 			// We failed to load this frame... are we throttling?
 			if (bIsSkipFramesEnabled)
 			{
@@ -1346,7 +1319,7 @@ void FImgMediaLoader::Update(int32 PlayHeadFrame, float PlayRate, bool Loop)
 				UE_LOG(LogImgMedia, VeryVerbose, TEXT("Loader %p: Invalidating frame %i at playhead %i due to missing mips or tiles."), this, FrameNumber, PlayHeadFrame);
 			}
 		}
-		
+
 		if (NeedFrame)
 		{
 			bool FoundFrame = false;
@@ -1411,7 +1384,7 @@ bool FImgMediaLoader::TryAddEmptyFrame(int32 FrameNumber)
 		const int32 NumChannels = 3;
 		const int32 PixelSize = sizeof(uint16) * NumChannels;
 		TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> Frame = MakeShared<FImgMediaFrame>();
-		
+
 		FImgMediaFrameInfo FrameInfo = {};
 		FrameInfo.Dim = SequenceDim;
 		FrameInfo.FrameRate = SequenceFrameRate;
@@ -1445,7 +1418,7 @@ void FImgMediaLoader::NotifyWorkComplete(FImgMediaLoaderWork& CompletedWork, int
 			SkipFramesCounter--;
 		}
 	}
-	
+
 	// Make sure the frame is no longer cancelled, otherwise we might end up cancelling this frame
 	// later on inadvertently!
 	Reader->UncancelFrame(FrameNumber);
@@ -1486,7 +1459,7 @@ void FImgMediaLoader::AddFrameToCache(int32 FrameNumber, const TSharedPtr<FImgMe
 void FImgMediaLoader::GetDesiredMipTiles(int32 FrameIndex, TMap<int32, FImgMediaTileSelection>& OutMipsAndTiles)
 {
 	// note: While currently unused, FrameIndex could become useful for recorded frames.
-	
+
 	if(HasMipsOrTilesEnabled() && MipMapInfo->HasObjects())
 	{
 		OutMipsAndTiles = MipMapInfo->GetVisibleTiles();
@@ -1515,7 +1488,7 @@ int32 FImgMediaLoader::GetDesiredMinimumMipLevelToUpscale()
 FTimespan FImgMediaLoader::ModuloTime(FTimespan Time)
 {
 	bool IsNegative = Time < FTimespan::Zero();
-	
+
 	FTimespan NewTime = Time % SequenceDuration;
 	if (IsNegative)
 	{
@@ -1540,7 +1513,7 @@ bool FImgMediaLoader::GetNumberAtEndOfString(int32 &Number, const FString& Strin
 			break;
 		}
 	}
-	
+
 	// Did we find one?
 	if (Index >= 0)
 	{
@@ -1565,7 +1538,7 @@ bool FImgMediaLoader::GetNumberAtEndOfString(int32 &Number, const FString& Strin
 			Number = FCString::Atoi(*NumberString);
 		}
 	}
-	
+
 	return bFoundNumber;
 }
 
@@ -1575,7 +1548,7 @@ int32 FImgMediaLoader::GetSkipFrame(int32 FrameIndex)
 	int32 Mult = (1 << SkipFramesLevel);
 	int32 Mask = ~(Mult - 1);
 	FrameIndex = (FrameIndex & Mask) + (Mult - 1);
-	
+
 	const int32 NumImagePaths = GetNumImages();
 	if (FrameIndex >= NumImagePaths)
 	{

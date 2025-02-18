@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Math/Range.h"
 #include "Misc/Timespan.h"
+#include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 #include "IMediaTimeSource.h"
 
@@ -130,6 +131,7 @@ public:
 	{
 		return EFetchBestSampleResult::NotSupported;
 	}
+	virtual void SetMinExpectedNextSequenceIndex(TOptional<int32> InNextSequenceIndex) { }
 
 	virtual bool PeekVideoSampleTime(FMediaTimeStamp& TimeStamp) = 0;
 
@@ -142,9 +144,9 @@ public:
 	virtual bool DiscardSubtitleSamples(const TRange<FMediaTimeStamp>& TimeRange, bool bReverse) { return false; }
 	virtual bool DiscardMetadataSamples(const TRange<FMediaTimeStamp>& TimeRange, bool bReverse) { return false; }
 
-	virtual uint32 PurgeOutdatedVideoSamples(const FMediaTimeStamp & ReferenceTime, bool bReversed, FTimespan MaxAge) { return 0; };
+	virtual uint32 PurgeOutdatedVideoSamples(const FMediaTimeStamp& ReferenceTime, bool bReversed, FTimespan MaxAge) { return 0; };
 	virtual uint32 PurgeOutdatedCaptionSamples(const FMediaTimeStamp& ReferenceTime, bool bReversed, FTimespan MaxAge) { return 0; };
-	virtual uint32 PurgeOutdatedSubtitleSamples(const FMediaTimeStamp & ReferenceTime, bool bReversed, FTimespan MaxAge) { return 0; };
+	virtual uint32 PurgeOutdatedSubtitleSamples(const FMediaTimeStamp& ReferenceTime, bool bReversed, FTimespan MaxAge) { return 0; };
 	virtual uint32 PurgeOutdatedMetadataSamples(const FMediaTimeStamp& ReferenceTime, bool bReversed, FTimespan MaxAge) { return 0; };
 
 	virtual bool CanReceiveVideoSamples(uint32 Num) const { return true; }
@@ -153,8 +155,8 @@ public:
 	virtual bool CanReceiveCaptionSamples(uint32 Num) const { return true; }
 	virtual bool CanReceiveMetadataSamples(uint32 Num) const { return true; }
 
-	virtual int32 NumAudio() const { return -1; }
-	virtual int32 NumCaption() const { return -1; }
+	virtual int32 NumAudioSamples() const { return -1; }
+	virtual int32 NumCaptionSamples() const { return -1; }
 	virtual int32 NumMetadataSamples() const { return -1; }
 	virtual int32 NumSubtitleSamples() const { return -1; }
 	virtual int32 NumVideoSamples() const { return -1; }

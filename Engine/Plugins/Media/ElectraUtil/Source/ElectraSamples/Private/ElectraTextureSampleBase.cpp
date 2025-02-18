@@ -248,7 +248,7 @@ void IElectraTextureSampleBase::SetTime(const FMediaTimeStamp& InTime)
 {
 	if (VideoDecoderOutput)
 	{
-		VideoDecoderOutput->SetTime(FDecoderTimeStamp(InTime.Time, InTime.SequenceIndex));
+		VideoDecoderOutput->SetTime(FDecoderTimeStamp(InTime.Time, InTime.GetIndexValue()));
 	}
 }
 

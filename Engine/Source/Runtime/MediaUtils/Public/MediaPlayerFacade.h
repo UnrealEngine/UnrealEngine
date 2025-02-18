@@ -626,7 +626,7 @@ public:
 	 *	@remark This value is reset if Seek is called directly.
 	 */
 	MEDIAUTILS_API void SetNextSeek(const FTimespan& InTime);
-	
+
 	/**
 	 * Select the active track of the given type.
 	 *
@@ -936,6 +936,7 @@ private:
 	MEDIAUTILS_API void MonitorAudioEnablement();
 	MEDIAUTILS_API void UpdateSeekStatus(const FMediaTimeStamp* pCheckTimeStamp = nullptr);
 	void ExecuteNextSeek();
+	void PrepareSampleQueueForSequenceIndex();
 	MEDIAUTILS_API void PreSampleProcessingTimeHandling();
 	MEDIAUTILS_API bool GetCurrentPlaybackTimeRange(TRange<FMediaTimeStamp>& TimeRange, float Rate, FTimespan DeltaTime, bool bPurgeSampleRelated) const;
 	MEDIAUTILS_API void PostSampleProcessingTimeHandling(FTimespan DeltaTime);
@@ -1098,9 +1099,9 @@ private:
 
 	/** When multiple consecutive seek are issued while seeking, we keep track of the most recent request. */
 	TOptional<FTimespan> NextSeekTime;
-	
-	/** Current seek index */
-	int32 SeekIndex;
+
+	/** The next sequence index value we expect to see on the samples provided by a v2 timing enabled player. */
+	TOptional<int32> NextSequenceIndex;
 
 	/** Latch for error state of the most recently used player to be queried after it may have been closed. **/
 	bool bDidRecentPlayerHaveError;

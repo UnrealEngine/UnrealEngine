@@ -16,6 +16,7 @@
 #include "Math/IntPoint.h"
 #include "MediaSampleQueue.h"
 #include "Templates/SharedPointer.h"
+#include "Misc/Optional.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 
@@ -229,6 +230,7 @@ public:
 	virtual void FlushSamples() override;
 
 	virtual EFetchBestSampleResult FetchBestVideoSampleForTimeRange(const TRange<FMediaTimeStamp>& TimeRange, TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& OutSample, bool bReverse, bool bConsistentResult) override;
+	virtual void SetMinExpectedNextSequenceIndex(TOptional<int32> InNextSequenceIndex) override;
 
 	virtual bool DiscardVideoSamples(const TRange<FMediaTimeStamp>& TimeRange, bool bReverse) override;
 	virtual bool DiscardAudioSamples(const TRange<FMediaTimeStamp>& TimeRange, bool bReverse) override;
@@ -326,6 +328,9 @@ private:
 
 	/** Make sure sequence index is up to date and combine with given timestamp */
 	FMediaTimeStamp AdjustTimeStamp(FTimespan Time, EMediaTrackType TrackType);
+	
+	/** Check if the current sequence index to apply is still the one that is wanted. */
+	bool IsSampleStillDesired();
 
 private:
 	/** Audio sample object pool. */
@@ -407,6 +412,7 @@ private:
 	FWmfMediaSession* Session;
 
 	/** SequenceIndex tracking */
+	TOptional<int32> NextMinSequenceIndex;
 	int32 SeekIndex;
 	int32 LoopIndex;
 };

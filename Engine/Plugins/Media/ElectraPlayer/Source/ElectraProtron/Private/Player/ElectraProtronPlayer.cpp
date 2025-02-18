@@ -369,7 +369,9 @@ bool FElectraProtronPlayer::Seek(const FTimespan& InTime, const FMediaSeekParams
 	check(InAdditionalParams.NewSequenceIndex.IsSet());
 	int32 SequenceIndexNow = CurrentSequenceIndex;
 	CurrentSequenceIndex = InAdditionalParams.NewSequenceIndex.GetValue();
-	bool bOk = Player->Seek(InTime, CurrentSampleQueue, CurrentSequenceIndex);
+	CurrentSampleQueue->SetMinExpectedNextSequenceIndex(InAdditionalParams.NewSequenceIndex);
+	TOptional<int32> NewLoopIndex = 0;
+	bool bOk = Player->Seek(InTime, CurrentSampleQueue, CurrentSequenceIndex, NewLoopIndex);
 	if (bOk)
 	{
 		// Send a seek complete event even if that is not really true and the seek is in progress or

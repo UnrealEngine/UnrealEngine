@@ -44,10 +44,7 @@ public:
 	 * @param Sample The sample to add.
 	 * @see AddCaption, AddMetadata, AddSubtitle, AddVideo, NumAudio
 	 */
-	void AddAudio(const TSharedRef<IMediaAudioSample, ESPMode::ThreadSafe>& Sample)
-	{
-		AudioSampleQueue.Enqueue(Sample);
-	}
+	MEDIAUTILS_API void AddAudio(const TSharedRef<IMediaAudioSample, ESPMode::ThreadSafe>& Sample);
 
 	/**
 	 * Add the given caption sample to the cache.
@@ -55,10 +52,7 @@ public:
 	 * @param Sample The sample to add.
 	 * @see AddAudio, AddMetadata, AddSubtitle, AddVideo, NumCaption
 	 */
-	void AddCaption(const TSharedRef<IMediaOverlaySample, ESPMode::ThreadSafe>& Sample)
-	{
-		CaptionSampleQueue.Enqueue(Sample);
-	}
+	MEDIAUTILS_API void AddCaption(const TSharedRef<IMediaOverlaySample, ESPMode::ThreadSafe>& Sample);
 
 	/**
 	 * Add the given audio sample to the cache.
@@ -66,10 +60,7 @@ public:
 	 * @param Sample The sample to add.
 	 * @see AddAudio, AddCaption, AddSubtitle, AddVideo, NumMetadata
 	 */
-	void AddMetadata(const TSharedRef<IMediaBinarySample, ESPMode::ThreadSafe>& Sample)
-	{
-		MetadataSampleQueue.Enqueue(Sample);
-	}
+	MEDIAUTILS_API void AddMetadata(const TSharedRef<IMediaBinarySample, ESPMode::ThreadSafe>& Sample);
 
 	/**
 	 * Add the given subtitle sample to the cache.
@@ -77,10 +68,7 @@ public:
 	 * @param Sample The sample to add.
 	 * @see AddAudio, AddCaption, AddMetadata, AddVideo, NumSubtitle
 	 */
-	void AddSubtitle(const TSharedRef<IMediaOverlaySample, ESPMode::ThreadSafe>& Sample)
-	{
-		SubtitleSampleQueue.Enqueue(Sample);
-	}
+	MEDIAUTILS_API void AddSubtitle(const TSharedRef<IMediaOverlaySample, ESPMode::ThreadSafe>& Sample);
 
 	/**
 	 * Add the given audio sample to the cache.
@@ -88,18 +76,14 @@ public:
 	 * @param Sample The sample to add.
 	 * @see AddAudio, AddCaption, AddMetadata, AddSubtitle, NumVideo
 	 */
-	void AddVideo(const TSharedRef<IMediaTextureSample, ESPMode::ThreadSafe>& Sample)
-	{
-		VideoSampleQueue.Enqueue(Sample);
-	}
-
+	MEDIAUTILS_API void AddVideo(const TSharedRef<IMediaTextureSample, ESPMode::ThreadSafe>& Sample);
 	/**
 	 * Get the number of queued audio samples.
 	 *
 	 * @return Number of samples.
 	 * @see AddAudio, NumCaption, NumMetadata, NumSubtitle, NumVideo
 	 */
-	int32 NumAudio() const override
+	int32 NumAudioSamples() const override
 	{
 		return AudioSampleQueue.Num();
 	}
@@ -110,7 +94,7 @@ public:
 	 * @return Number of samples.
 	 * @see AddCaption, NumAudio, NumMetadata, NumSubtitle, NumVideo
 	 */
-	int32 NumCaption() const override
+	int32 NumCaptionSamples() const override
 	{
 		return CaptionSampleQueue.Num();
 	}
@@ -166,6 +150,9 @@ public:
 	MEDIAUTILS_API virtual bool FetchVideo(TRange<FMediaTimeStamp> TimeRange, TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& OutSample) override;
 
 	MEDIAUTILS_API virtual EFetchBestSampleResult FetchBestVideoSampleForTimeRange(const TRange<FMediaTimeStamp>& TimeRange, TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& OutSample, bool bReverse, bool bConsistentResult) override;
+
+	MEDIAUTILS_API virtual void SetMinExpectedNextSequenceIndex(TOptional<int32> InNextSequenceIndex) override;
+
 
 	/**
 	 * Peek next video sample's timestamp
@@ -245,4 +232,7 @@ private:
 
 	/** Video sample queue. */
 	FMediaTextureSampleQueue VideoSampleQueue;
+
+	/** The next smallest expected sequence index if set. */
+	TOptional<int32> NextMinSequenceIndex;
 };

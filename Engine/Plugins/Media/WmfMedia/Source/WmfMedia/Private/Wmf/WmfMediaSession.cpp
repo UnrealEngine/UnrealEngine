@@ -543,7 +543,7 @@ bool FWmfMediaSession::Seek(const FTimespan& Time, const FMediaSeekParams& InAdd
 	}
 
 	check(InAdditionalParams.NewSequenceIndex.IsSet());
-	UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Seeking to %s with sequence index"), this, *Time.ToString(), InAdditionalParams.NewSequenceIndex.GetValue());
+	UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Seeking to %s with sequence index %d"), this, *Time.ToString(), InAdditionalParams.NewSequenceIndex.GetValue());
 
 	// validate seek
 	if (!CanControl(EMediaControl::Seek))

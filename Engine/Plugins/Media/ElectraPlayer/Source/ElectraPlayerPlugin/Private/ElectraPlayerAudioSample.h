@@ -76,7 +76,7 @@ public:
 	{
 		if (DecoderOutput)
 		{
-			DecoderOutput->SetTime(FDecoderTimeStamp(InTime.Time, InTime.SequenceIndex));
+			DecoderOutput->SetTime(FDecoderTimeStamp(InTime.Time, InTime.GetIndexValue()));
 		}
 	}
 

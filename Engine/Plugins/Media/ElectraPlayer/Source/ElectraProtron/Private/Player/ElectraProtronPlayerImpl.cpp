@@ -1251,12 +1251,13 @@ bool FElectraProtronPlayer::FImpl::IsLooping()
 	return SharedPlayParams->bShouldLoop;
 }
 
-bool FElectraProtronPlayer::FImpl::Seek(const FTimespan& InTime, const TSharedPtr<FMediaSamples, ESPMode::ThreadSafe>& InNewSampleQueue, uint32 InNewSequenceIndex)
+bool FElectraProtronPlayer::FImpl::Seek(const FTimespan& InTime, const TSharedPtr<FMediaSamples, ESPMode::ThreadSafe>& InNewSampleQueue, int32 InNewSequenceIndex, const TOptional<int32>& InNewLoopIndex)
 {
 	FSeekRequest sr;
 	sr.NewSampleQueue = InNewSampleQueue;
 	sr.NewTime = InTime;
 	sr.NewSequenceIndex = InNewSequenceIndex;
+	sr.NewLoopIndex = InNewLoopIndex;
 	SeekRequestLock.Lock();
 	PendingSeekRequest = MoveTemp(sr);
 	SeekRequestLock.Unlock();

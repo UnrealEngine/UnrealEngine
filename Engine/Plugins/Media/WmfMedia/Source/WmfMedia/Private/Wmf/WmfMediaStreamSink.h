@@ -176,7 +176,7 @@ public:
 	 * @param InVideoSampleQueue Sample queue to fill
 	 * @param InSequenceIndex Pointer to current sequence index value
 	 */
-	void SetMediaSamplePoolAndQueue(TSharedPtr<FWmfMediaHardwareVideoDecodingTextureSamplePool>& InVideoSamplePool, TMediaSampleQueue<IMediaTextureSample>* InVideoSampleQueue, TFunction<FMediaTimeStamp(FTimespan, EMediaTrackType)>&& InAdjustTimeStamp);
+	void SetMediaSamplePoolAndQueue(TSharedPtr<FWmfMediaHardwareVideoDecodingTextureSamplePool>& InVideoSamplePool, TMediaSampleQueue<IMediaTextureSample>* InVideoSampleQueue, TFunction<FMediaTimeStamp(FTimespan, EMediaTrackType)>&& InAdjustTimeStamp, TFunction<bool()>&& InIsSampleStillDesired);
 
 	/**
 	 * Request more data being delivered to video output queue 
@@ -271,6 +271,9 @@ private:
 	
 	/** Callback to adjust given timestamp for the output queue */
 	TFunction<FMediaTimeStamp(FTimespan,EMediaTrackType)> AdjustTimeStamp;
+
+	/** Callback to check if a newly decoded sample is still desired or should be discarded. */
+	TFunction<bool()> IsSampleStillDesired;
 
 	/** Make sure we don't spam output with MF_MT_SUBTYPE error message */
 	bool bShowSubTypeErrorMessage;

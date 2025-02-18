@@ -186,14 +186,14 @@ uint32 FElectraProtronPlayer::FImpl::FDecoderThread::Run()
 			PendingSeek.Lock.Lock();
 			FTimespan NewTime = PendingSeek.NewTime;
 			int32 NewSequenceIndex = PendingSeek.NewSeqIdx;
-			int32 NewLoopIndex = PendingSeek.NewLoopIdx;
+			TOptional<int32> NewLoopIndex = PendingSeek.NewLoopIdx;
 			PendingSeek.bIsSet = false;
 			PendingSeek.Lock.Unlock();
 
 			TimeLock.Lock();
 			CurrentTime = NewTime;
 			SequenceIndex = NewSequenceIndex;
-			LoopIndex = NewLoopIndex;
+			LoopIndex = NewLoopIndex.Get(LoopIndex);
 			TimeLock.Unlock();
 
 			UpdateTrackIterator(NewTime);
@@ -299,7 +299,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::DisconnectSampleBuffer()
 }
 
 
-void FElectraProtronPlayer::FImpl::FDecoderThread::SetTime(FTimespan InTime, int32 InSeqIdx, int32 InLoopIdx)
+void FElectraProtronPlayer::FImpl::FDecoderThread::SetTime(FTimespan InTime, int32 InSeqIdx, TOptional<int32> InLoopIdx)
 {
 	check(IsPausedForSeek());
 	FScopeLock lock(&PendingSeek.Lock);
@@ -868,7 +868,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 					{
 						int32 ByteOffsetToFirstSample = 0;
 						FElectraAudioSampleRef AudioSample = Params.AudioSamplePool->AcquireShared();
-						FMediaTimeStamp PTS(InputForCurrentDecoderOutput->Sample->EffectivePTS, FMediaTimeStamp::MakeSequenceIndex(InputForCurrentDecoderOutput->SequenceIndex, InputForCurrentDecoderOutput->LoopIndex));
+						FMediaTimeStamp PTS(InputForCurrentDecoderOutput->Sample->EffectivePTS, InputForCurrentDecoderOutput->SequenceIndex, InputForCurrentDecoderOutput->LoopIndex);
 						FTimespan Dur(InputForCurrentDecoderOutput->Sample->Duration);
 						FTimespan TrimDurAtStart, TrimDurAtEnd;
 						if (AdjustToTime.IsSet())

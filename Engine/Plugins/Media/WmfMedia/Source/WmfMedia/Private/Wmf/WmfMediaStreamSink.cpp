@@ -824,9 +824,15 @@ void FWmfMediaStreamSink::CopyTextureAndEnqueueSample(IMFSample* pSample)
 
 	UE_LOG(LogWmfMedia, VeryVerbose, TEXT("StreamSink::CopyTextureAndEnqueueSample Queue Size: %d"), VideoSampleQueue->Num());
 
+	if (!IsSampleStillDesired())
+	{
+		UE_LOG(LogWmfMedia, VeryVerbose, TEXT("Sample is from previous sequence, dropping sample"));
+		return;
+	}
+
 	if (IsVideoSampleQueueFull())
 	{
-		UE_LOG(LogWmfMedia, VeryVerbose, TEXT("Queue is full, dropping samples"));
+		UE_LOG(LogWmfMedia, VeryVerbose, TEXT("Queue is full, dropping sample"));
 		return;
 	}
 
@@ -1076,12 +1082,14 @@ void FWmfMediaStreamSink::CopyTextureAndEnqueueSample(IMFSample* pSample)
 void FWmfMediaStreamSink::SetMediaSamplePoolAndQueue(
 	TSharedPtr<FWmfMediaHardwareVideoDecodingTextureSamplePool>& InVideoSamplePool,
 	TMediaSampleQueue<IMediaTextureSample>* InVideoSampleQueue,
-	TFunction<FMediaTimeStamp(FTimespan, EMediaTrackType)>&& InAdjustTimeStamp)
+	TFunction<FMediaTimeStamp(FTimespan, EMediaTrackType)>&& InAdjustTimeStamp,
+	TFunction<bool()>&& InIsSampleStillDesired)
 {
 	FScopeLock Lock(&CriticalSection);
 	VideoSamplePool = InVideoSamplePool;
 	VideoSampleQueue = InVideoSampleQueue;
 	AdjustTimeStamp = MoveTemp(InAdjustTimeStamp);
+	IsSampleStillDesired = MoveTemp(InIsSampleStillDesired);
 }
 
 
