@@ -35,19 +35,34 @@ namespace UE::Learning
 			}
 		}
 
-		static inline void FrameOffsetsCheck(
-			const TLearningArrayView<1, const int32> FrameOffsets,
+		static inline void OffsetsCheck(
+			const TLearningArrayView<1, const int32> Offsets,
 			const int32 MinimumOffset,
 			const int32 MaximumOffset)
 		{
-			const int32 FrameNum = FrameOffsets.Num();
+			const int32 FrameNum = Offsets.Num();
 			for (int32 FrameIdx = 0; FrameIdx < FrameNum - 1; FrameIdx++)
 			{
-				check(FrameOffsets[FrameIdx + 0] >= MinimumOffset);
-				check(FrameOffsets[FrameIdx + 1] >= MinimumOffset);
-				check(FrameOffsets[FrameIdx + 0] < MaximumOffset);
-				check(FrameOffsets[FrameIdx + 1] < MaximumOffset);
-				check(FrameOffsets[FrameIdx + 0] < FrameOffsets[FrameIdx + 1]);
+				check(Offsets[FrameIdx + 0] >= MinimumOffset);
+				check(Offsets[FrameIdx + 1] >= MinimumOffset);
+				check(Offsets[FrameIdx + 0] < MaximumOffset);
+				check(Offsets[FrameIdx + 1] < MaximumOffset);
+				check(Offsets[FrameIdx + 0] < Offsets[FrameIdx + 1]);
+			}
+		}
+
+		static inline void ComputeRangeOffsets(
+			TLearningArrayView<1, int32> Offsets,
+			const TLearningArrayView<1, const int32> Lengths,
+			const int32 InitialOffset = 0)
+		{
+			check(Offsets.Num() == Lengths.Num());
+			const int32 RangeNum = Lengths.Num();
+			int32 Offset = InitialOffset;
+			for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+			{
+				Offsets[RangeIdx] = Offset;
+				Offset += Lengths[RangeIdx];
 			}
 		}
 
@@ -606,22 +621,6 @@ namespace UE::Learning
 			return OutIndex;
 		}
 
-		static inline void RangesFrameOffsets(
-			TLearningArrayView<1, int32> OutFrameOffsets,
-			const TLearningArrayView<1, const int32> RangeLengths,
-			const int32 EntryFrameOffset)
-		{
-			check(OutFrameOffsets.Num() == RangeLengths.Num());
-			
-			int32 Offset = EntryFrameOffset;
-			const int32 RangeNum = RangeLengths.Num();
-			for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
-			{
-				OutFrameOffsets[RangeIdx] = Offset;
-				Offset += RangeLengths[RangeIdx];
-			}
-		}
-
 		static inline int32 RangesTotalFrameNum(const TLearningArrayView<1, const int32> RangeLengths)
 		{
 			int32 Total = 0;
@@ -635,19 +634,19 @@ namespace UE::Learning
 			return Total;
 		}
 
-		static inline int32 RangesIntersectionWithFrameOffsets(
+		static inline int32 RangesIntersectionWithOffsets(
 			TLearningArrayView<1, int32> OutStarts,
 			TLearningArrayView<1, int32> OutLengths,
-			TLearningArrayView<1, int32> OutLhsFrameOffsets,
-			TLearningArrayView<1, int32> OutRhsFrameOffsets,
+			TLearningArrayView<1, int32> OutLhsOffsets,
+			TLearningArrayView<1, int32> OutRhsOffsets,
 			const TLearningArrayView<1, const int32> LhsStarts,
 			const TLearningArrayView<1, const int32> LhsLengths,
 			const TLearningArrayView<1, const int32> RhsStarts,
 			const TLearningArrayView<1, const int32> RhsLengths,
-			const int32 LhsEntryFrameOffset,
-			const int32 RhsEntryFrameOffset)
+			const int32 LhsEntryOffset,
+			const int32 RhsEntryOffset)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FrameRangeSet::Private::RangesIntersectionWithFrameOffsets);
+			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FrameRangeSet::Private::RangesIntersectionWithOffsets);
 
 			RangesCheck(LhsStarts, LhsLengths);
 			RangesCheck(RhsStarts, RhsLengths);
@@ -656,10 +655,10 @@ namespace UE::Learning
 			{
 				Array::Copy(OutStarts.Slice(0, LhsStarts.Num()), LhsStarts);
 				Array::Copy(OutLengths.Slice(0, LhsStarts.Num()), LhsLengths);
-				RangesFrameOffsets(OutLhsFrameOffsets.Slice(0, LhsStarts.Num()), LhsLengths, LhsEntryFrameOffset);
-				RangesFrameOffsets(OutRhsFrameOffsets.Slice(0, RhsStarts.Num()), RhsLengths, RhsEntryFrameOffset);
-				FrameOffsetsCheck(OutLhsFrameOffsets.Slice(0, LhsStarts.Num()), LhsEntryFrameOffset, LhsEntryFrameOffset + RangesTotalFrameNum(LhsLengths));
-				FrameOffsetsCheck(OutRhsFrameOffsets.Slice(0, RhsStarts.Num()), RhsEntryFrameOffset, RhsEntryFrameOffset + RangesTotalFrameNum(RhsLengths));
+				ComputeRangeOffsets(OutLhsOffsets.Slice(0, LhsStarts.Num()), LhsLengths, LhsEntryOffset);
+				ComputeRangeOffsets(OutRhsOffsets.Slice(0, RhsStarts.Num()), RhsLengths, RhsEntryOffset);
+				OffsetsCheck(OutLhsOffsets.Slice(0, LhsStarts.Num()), LhsEntryOffset, LhsEntryOffset + RangesTotalFrameNum(LhsLengths));
+				OffsetsCheck(OutRhsOffsets.Slice(0, RhsStarts.Num()), RhsEntryOffset, RhsEntryOffset + RangesTotalFrameNum(RhsLengths));
 				return LhsLengths.Num();
 			}
 
@@ -677,9 +676,9 @@ namespace UE::Learning
 			int32 RhsIndex = 0;
 			int32 OutIndex = 0;
 
-			// Frame Offsets
-			int32 LhsFrameOffset = LhsEntryFrameOffset;
-			int32 RhsFrameOffset = RhsEntryFrameOffset;
+			// Offsets
+			int32 LhsOffset = LhsEntryOffset;
+			int32 RhsOffset = RhsEntryOffset;
 			int32 LhsActiveStart = INDEX_NONE;
 			int32 RhsActiveStart = INDEX_NONE;
 			int32 LhsActiveOffset = INDEX_NONE;
@@ -717,15 +716,15 @@ namespace UE::Learning
 
 						bOutActive = false;
 						OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
-						OutLhsFrameOffsets[OutIndex] = LhsActiveOffset + (OutStarts[OutIndex] - LhsActiveStart);
-						OutRhsFrameOffsets[OutIndex] = RhsActiveOffset + (OutStarts[OutIndex] - RhsActiveStart);
+						OutLhsOffsets[OutIndex] = LhsActiveOffset + (OutStarts[OutIndex] - LhsActiveStart);
+						OutRhsOffsets[OutIndex] = RhsActiveOffset + (OutStarts[OutIndex] - RhsActiveStart);
 						OutIndex++;
 					}
 
 					bLhsActive = bLhsActiveNext;
 					LhsActiveStart = bLhsActive ? LhsStarts[LhsIndex / 2] : INDEX_NONE;
-					LhsActiveOffset = bLhsActive ? LhsFrameOffset : INDEX_NONE;
-					LhsFrameOffset += bLhsActive ? 0 : LhsLengths[LhsIndex / 2];
+					LhsActiveOffset = bLhsActive ? LhsOffset : INDEX_NONE;
+					LhsOffset += bLhsActive ? 0 : LhsLengths[LhsIndex / 2];
 					LhsIndex++;
 				}
 				// Event from rhs coming first
@@ -749,15 +748,15 @@ namespace UE::Learning
 
 						bOutActive = false;
 						OutLengths[OutIndex] = RhsT - OutStarts[OutIndex];
-						OutLhsFrameOffsets[OutIndex] = LhsActiveOffset + (OutStarts[OutIndex] - LhsActiveStart);
-						OutRhsFrameOffsets[OutIndex] = RhsActiveOffset + (OutStarts[OutIndex] - RhsActiveStart);
+						OutLhsOffsets[OutIndex] = LhsActiveOffset + (OutStarts[OutIndex] - LhsActiveStart);
+						OutRhsOffsets[OutIndex] = RhsActiveOffset + (OutStarts[OutIndex] - RhsActiveStart);
 						OutIndex++;
 					}
 
 					bRhsActive = bRhsActiveNext;
 					RhsActiveStart = bRhsActive ? RhsStarts[RhsIndex / 2] : INDEX_NONE;
-					RhsActiveOffset = bRhsActive ? RhsFrameOffset : INDEX_NONE;
-					RhsFrameOffset += bRhsActive ? 0 : RhsLengths[RhsIndex / 2];
+					RhsActiveOffset = bRhsActive ? RhsOffset : INDEX_NONE;
+					RhsOffset += bRhsActive ? 0 : RhsLengths[RhsIndex / 2];
 					RhsIndex++;
 				}
 				// Event from lhs and rhs coming at same time
@@ -783,26 +782,26 @@ namespace UE::Learning
 
 						bOutActive = false;
 						OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
-						OutLhsFrameOffsets[OutIndex] = LhsActiveOffset + (OutStarts[OutIndex] - LhsActiveStart);
-						OutRhsFrameOffsets[OutIndex] = RhsActiveOffset + (OutStarts[OutIndex] - RhsActiveStart);
+						OutLhsOffsets[OutIndex] = LhsActiveOffset + (OutStarts[OutIndex] - LhsActiveStart);
+						OutRhsOffsets[OutIndex] = RhsActiveOffset + (OutStarts[OutIndex] - RhsActiveStart);
 						OutIndex++;
 					}
 
 					bLhsActive = bLhsActiveNext;
 					LhsActiveStart = bLhsActive ? LhsStarts[LhsIndex / 2] : INDEX_NONE;
-					LhsActiveOffset = bLhsActive ? LhsFrameOffset : INDEX_NONE;
+					LhsActiveOffset = bLhsActive ? LhsOffset : INDEX_NONE;
 					bRhsActive = bRhsActiveNext;
 					RhsActiveStart = bRhsActive ? RhsStarts[RhsIndex / 2] : INDEX_NONE;
-					RhsActiveOffset = bRhsActive ? RhsFrameOffset : INDEX_NONE;
-					LhsFrameOffset += bLhsActive ? 0 : LhsLengths[LhsIndex / 2];
-					RhsFrameOffset += bRhsActive ? 0 : RhsLengths[RhsIndex / 2];
+					RhsActiveOffset = bRhsActive ? RhsOffset : INDEX_NONE;
+					LhsOffset += bLhsActive ? 0 : LhsLengths[LhsIndex / 2];
+					RhsOffset += bRhsActive ? 0 : RhsLengths[RhsIndex / 2];
 					LhsIndex++; RhsIndex++;
 				}
 			}
 
 			RangesCheck(OutStarts.Slice(0, OutIndex), OutLengths.Slice(0, OutIndex));
-			FrameOffsetsCheck(OutLhsFrameOffsets.Slice(0, OutIndex), LhsEntryFrameOffset, LhsEntryFrameOffset + RangesTotalFrameNum(LhsLengths));
-			FrameOffsetsCheck(OutRhsFrameOffsets.Slice(0, OutIndex), RhsEntryFrameOffset, RhsEntryFrameOffset + RangesTotalFrameNum(RhsLengths));
+			OffsetsCheck(OutLhsOffsets.Slice(0, OutIndex), LhsEntryOffset, LhsEntryOffset + RangesTotalFrameNum(LhsLengths));
+			OffsetsCheck(OutRhsOffsets.Slice(0, OutIndex), RhsEntryOffset, RhsEntryOffset + RangesTotalFrameNum(RhsLengths));
 
 			// Return number of ranges added
 			return OutIndex;
@@ -949,6 +948,11 @@ namespace UE::Learning
 
 	void FFrameRangeSet::Check() const
 	{
+		check(EntrySequences.Num() == EntryRangeOffsets.Num());
+		check(EntrySequences.Num() == EntryRangeNums.Num());
+		check(RangeStarts.Num() == RangeLengths.Num());
+		check(RangeStarts.Num() == RangeOffsets.Num());
+
 		const int32 EntryNum = GetEntryNum();
 		for (int32 EntryIdx = 0; EntryIdx < EntryNum - 1; EntryIdx++)
 		{
@@ -971,6 +975,7 @@ namespace UE::Learning
 		EntryRangeNums.Empty();
 		RangeStarts.Empty();
 		RangeLengths.Empty();
+		RangeOffsets.Empty();
 	}
 
 	int32 FFrameRangeSet::GetEntryNum() const { return EntrySequences.Num(); }
@@ -981,42 +986,20 @@ namespace UE::Learning
 
 	int32 FFrameRangeSet::GetEntryTotalFrameNum(const int32 EntryIdx) const
 	{
-		int32 Total = 0;
-		const int32 RangeNum = GetEntryRangeNum(EntryIdx);
-		for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
-		{
-			Total += GetEntryRangeLength(EntryIdx, RangeIdx);
-		}
-		return Total;
-	}
-
-	int32 FFrameRangeSet::GetEntryFrameOffset(const int32 EntryIdx) const
-	{
-		int32 Offset = 0;
-		for (int32 PrevEntryIdx = 0; PrevEntryIdx < EntryIdx; PrevEntryIdx++)
-		{
-			Offset += GetEntryTotalFrameNum(PrevEntryIdx);
-		}
-
-		return Offset;
+		const int32 EntryRangeNum = GetEntryRangeNum(EntryIdx);
+		return 
+			EntryRangeNum == 0 ? 0 : 
+			GetEntryRangeOffset(EntryIdx, EntryRangeNum - 1) - 
+			GetEntryRangeOffset(EntryIdx, 0) + 
+			GetEntryRangeLength(EntryIdx, EntryRangeNum - 1);
 	}
 
 	TLearningArrayView<1, const int32> FFrameRangeSet::GetEntryRangeStarts(const int32 EntryIdx) const { return RangeStarts.Slice(EntryRangeOffsets[EntryIdx], EntryRangeNums[EntryIdx]); }
 	TLearningArrayView<1, const int32> FFrameRangeSet::GetEntryRangeLengths(const int32 EntryIdx) const { return RangeLengths.Slice(EntryRangeOffsets[EntryIdx], EntryRangeNums[EntryIdx]); }
+	TLearningArrayView<1, const int32> FFrameRangeSet::GetEntryRangeOffsets(const int32 EntryIdx) const { return RangeOffsets.Slice(EntryRangeOffsets[EntryIdx], EntryRangeNums[EntryIdx]); }
 	int32 FFrameRangeSet::GetEntryRangeStart(const int32 EntryIdx, const int32 RangeIdx) const { return RangeStarts[EntryRangeOffsets[EntryIdx] + RangeIdx]; }
 	int32 FFrameRangeSet::GetEntryRangeLength(const int32 EntryIdx, const int32 RangeIdx) const { return RangeLengths[EntryRangeOffsets[EntryIdx] + RangeIdx]; }
-	
-	int32 FFrameRangeSet::GetEntryRangeFrameOffset(const int32 EntryIdx, const int32 RangeIdx) const
-	{
-		int32 Offset = GetEntryFrameOffset(EntryIdx);
-
-		for (int32 PrevRangeIdx = 0; PrevRangeIdx < RangeIdx; PrevRangeIdx++)
-		{
-			Offset += GetEntryRangeLength(EntryIdx, PrevRangeIdx);
-		}
-
-		return Offset;
-	}
+	int32 FFrameRangeSet::GetEntryRangeOffset(const int32 EntryIdx, const int32 RangeIdx) const { return RangeOffsets[EntryRangeOffsets[EntryIdx] + RangeIdx]; }
 
 	float FFrameRangeSet::GetEntryRangeStartTime(const int32 EntryIdx, const int32 RangeIdx, const float FrameDeltaTime) const
 	{
@@ -1037,16 +1020,12 @@ namespace UE::Learning
 	
 	TLearningArrayView<1, const int32> FFrameRangeSet::GetAllRangeStarts() const { return RangeStarts; }
 	TLearningArrayView<1, const int32> FFrameRangeSet::GetAllRangeLengths() const { return RangeLengths; }
+	TLearningArrayView<1, const int32> FFrameRangeSet::GetAllRangeOffsets() const { return RangeOffsets; }
 
 	int32 FFrameRangeSet::GetTotalFrameNum() const
 	{
-		int32 Total = 0;
-		const int32 RangeNum = RangeLengths.Num();
-		for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
-		{
-			Total += RangeLengths[RangeIdx];
-		}
-		return Total;
+		const int32 RangeNum = GetTotalRangeNum();
+		return RangeNum == 0 ? 0 : RangeOffsets[RangeNum - 1] + RangeLengths[RangeNum - 1];
 	}
 
 	bool FFrameRangeSet::ContainsSequence(const int32 Sequence) const
@@ -1137,11 +1116,10 @@ namespace UE::Learning
 		return false;
 	}
 
-	bool FFrameRangeSet::FindFrameOffset(int32& OutEntryIdx, int32& OutRangeIdx, int32& OutRangeFrame, const int32 FrameOffset) const
+	bool FFrameRangeSet::FindOffset(int32& OutEntryIdx, int32& OutRangeIdx, int32& OutRangeFrame, const int32 Offset) const
 	{
 		const int32 EntryNum = GetEntryNum();
 
-		int32 Offset = 0;
 		for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
 		{
 			const int32 Sequence = GetEntrySequence(EntryIdx);
@@ -1151,16 +1129,15 @@ namespace UE::Learning
 			{
 				const int32 RangeStart = GetEntryRangeStart(EntryIdx, RangeIdx);
 				const int32 RangeLength = GetEntryRangeLength(EntryIdx, RangeIdx);
+				const int32 RangeOffset = GetEntryRangeOffset(EntryIdx, RangeIdx);
 
-				if (FrameOffset >= Offset && FrameOffset < Offset + RangeLength)
+				if (Offset >= RangeOffset && Offset < RangeOffset + RangeLength)
 				{
 					OutEntryIdx = EntryIdx;
 					OutRangeIdx = RangeIdx;
-					OutRangeFrame = RangeStart + FrameOffset - Offset;
+					OutRangeFrame = Offset - RangeOffset;
 					return true;
 				}
-
-				Offset += RangeLength;
 			}
 		}
 
@@ -1185,8 +1162,13 @@ namespace UE::Learning
 		const int32 AddRangeNum = InStarts.Num();
 		RangeStarts.SetNumUninitialized({ CurrRangeNum + AddRangeNum });
 		RangeLengths.SetNumUninitialized({ CurrRangeNum + AddRangeNum });
+		RangeOffsets.SetNumUninitialized({ CurrRangeNum + AddRangeNum });
 		Array::Copy(RangeStarts.Slice(CurrRangeNum, AddRangeNum), InStarts);
 		Array::Copy(RangeLengths.Slice(CurrRangeNum, AddRangeNum), InLengths);
+		for (int32 Idx = CurrRangeNum; Idx < CurrRangeNum + AddRangeNum; Idx++)
+		{
+			RangeOffsets[Idx] = Idx == 0 ? 0 : RangeOffsets[Idx - 1] + RangeLengths[Idx - 1];
+		}
 
 		const int32 CurrEntryNum = EntrySequences.Num();
 		EntrySequences.SetNumUninitialized({ CurrEntryNum + 1 });
@@ -1210,7 +1192,8 @@ namespace UE::Learning
 				Array::Equal(Lhs.EntryRangeOffsets, Rhs.EntryRangeOffsets) &&
 				Array::Equal(Lhs.EntryRangeNums, Rhs.EntryRangeNums) &&
 				Array::Equal(Lhs.RangeStarts, Rhs.RangeStarts) &&
-				Array::Equal(Lhs.RangeLengths, Rhs.RangeLengths);
+				Array::Equal(Lhs.RangeLengths, Rhs.RangeLengths) &&
+				Array::Equal(Lhs.RangeOffsets, Rhs.RangeOffsets);
 		}
 
 		void Intersection(FFrameSet& OutFrameSet, const FFrameSet& FrameSet, const FFrameRangeSet& FrameRangeSet)
@@ -1552,6 +1535,8 @@ namespace UE::Learning
 			Out.EntryRangeNums.SetNumUninitialized({ OutIndex });
 			Out.RangeStarts.SetNumUninitialized({ RangeIndex });
 			Out.RangeLengths.SetNumUninitialized({ RangeIndex });
+			Out.RangeOffsets.SetNumUninitialized({ RangeIndex });
+			Private::ComputeRangeOffsets(Out.RangeOffsets, Out.RangeLengths);
 			Out.Check();
 		}
 
@@ -1632,6 +1617,8 @@ namespace UE::Learning
 			Out.EntryRangeNums.SetNumUninitialized({ OutIndex });
 			Out.RangeStarts.SetNumUninitialized({ RangeIndex });
 			Out.RangeLengths.SetNumUninitialized({ RangeIndex });
+			Out.RangeOffsets.SetNumUninitialized({ RangeIndex });
+			Private::ComputeRangeOffsets(Out.RangeOffsets, Out.RangeLengths);
 			Out.Check();
 		}
 
@@ -1752,25 +1739,27 @@ namespace UE::Learning
 			Out.EntryRangeNums.SetNumUninitialized({ OutIndex });
 			Out.RangeStarts.SetNumUninitialized({ RangeIndex });
 			Out.RangeLengths.SetNumUninitialized({ RangeIndex });
+			Out.RangeOffsets.SetNumUninitialized({ RangeIndex });
+			Private::ComputeRangeOffsets(Out.RangeOffsets, Out.RangeLengths);
 			Out.Check();
 		}
 
-		int32 IntersectionWithFrameOffsets(
+		int32 IntersectionWithOffsets(
 			FFrameRangeSet& Out,
-			TLearningArrayView<1, int32> OutLhsFrameOffsets,
-			TLearningArrayView<1, int32> OutRhsFrameOffsets,
+			TLearningArrayView<1, int32> OutLhsOffsets,
+			TLearningArrayView<1, int32> OutRhsOffsets,
 			const FFrameRangeSet& Lhs,
 			const FFrameRangeSet& Rhs)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FrameRangeSet::IntersectionWithFrameOffsets);
+			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FrameRangeSet::IntersectionWithOffsets);
 
 			Lhs.Check(); Rhs.Check();
 
 			if (Equal(Lhs, Rhs))
 			{
 				Out = Lhs;
-				AllRangeFrameOffsets(OutLhsFrameOffsets.Slice(0, Lhs.GetTotalRangeNum()), Lhs);
-				AllRangeFrameOffsets(OutRhsFrameOffsets.Slice(0, Rhs.GetTotalRangeNum()), Rhs);
+				Array::Copy(OutLhsOffsets.Slice(0, Lhs.GetTotalRangeNum()), Lhs.GetAllRangeOffsets());
+				Array::Copy(OutRhsOffsets.Slice(0, Rhs.GetTotalRangeNum()), Rhs.GetAllRangeOffsets());
 				return Out.GetTotalRangeNum();
 			}
 
@@ -1796,8 +1785,8 @@ namespace UE::Learning
 
 			// Frame Offsets
 			int32 OutIntersectionIdx = 0;
-			int32 LhsFrameOffset = 0;
-			int32 RhsFrameOffset = 0;
+			int32 LhsOffset = 0;
+			int32 RhsOffset = 0;
 
 			// While both sets have entries
 			while (LhsIndex < LhsEntryNum && RhsIndex < RhsEntryNum)
@@ -1805,13 +1794,13 @@ namespace UE::Learning
 				// If entry is in lhs but not rhs skip
 				if (Lhs.GetEntrySequence(LhsIndex) < Rhs.GetEntrySequence(RhsIndex))
 				{
-					LhsFrameOffset += Lhs.GetEntryTotalFrameNum(LhsIndex);
+					LhsOffset += Lhs.GetEntryTotalFrameNum(LhsIndex);
 					LhsIndex++;
 				}
 				// If entry is in rhs but not lhs skip
 				else if (Rhs.GetEntrySequence(RhsIndex) < Lhs.GetEntrySequence(LhsIndex))
 				{
-					RhsFrameOffset += Rhs.GetEntryTotalFrameNum(RhsIndex);
+					RhsOffset += Rhs.GetEntryTotalFrameNum(RhsIndex);
 					RhsIndex++;
 				}
 				// If entry is in both lhs and rhs
@@ -1821,20 +1810,20 @@ namespace UE::Learning
 					check(Rhs.GetEntryRangeNum(RhsIndex) > 0);
 
 					// Append intersection of subranges to output
-					const int32 RangeNum = FrameRangeSet::Private::RangesIntersectionWithFrameOffsets(
+					const int32 RangeNum = FrameRangeSet::Private::RangesIntersectionWithOffsets(
 						Out.RangeStarts.Slice(RangeIndex, Out.RangeStarts.Num() - RangeIndex),
 						Out.RangeLengths.Slice(RangeIndex, Out.RangeLengths.Num() - RangeIndex),
-						OutLhsFrameOffsets.Slice(RangeIndex, OutLhsFrameOffsets.Num() - RangeIndex),
-						OutRhsFrameOffsets.Slice(RangeIndex, OutRhsFrameOffsets.Num() - RangeIndex),
+						OutLhsOffsets.Slice(RangeIndex, OutLhsOffsets.Num() - RangeIndex),
+						OutRhsOffsets.Slice(RangeIndex, OutRhsOffsets.Num() - RangeIndex),
 						Lhs.GetEntryRangeStarts(LhsIndex),
 						Lhs.GetEntryRangeLengths(LhsIndex),
 						Rhs.GetEntryRangeStarts(RhsIndex),
 						Rhs.GetEntryRangeLengths(RhsIndex),
-						LhsFrameOffset,
-						RhsFrameOffset);
+						LhsOffset,
+						RhsOffset);
 
-					Private::FrameOffsetsCheck(OutLhsFrameOffsets.Slice(0, RangeIndex + RangeNum), 0, LhsFrameOffset + Lhs.GetEntryTotalFrameNum(LhsIndex));
-					Private::FrameOffsetsCheck(OutRhsFrameOffsets.Slice(0, RangeIndex + RangeNum), 0, RhsFrameOffset + Rhs.GetEntryTotalFrameNum(RhsIndex));
+					Private::OffsetsCheck(OutLhsOffsets.Slice(0, RangeIndex + RangeNum), 0, LhsOffset + Lhs.GetEntryTotalFrameNum(LhsIndex));
+					Private::OffsetsCheck(OutRhsOffsets.Slice(0, RangeIndex + RangeNum), 0, RhsOffset + Rhs.GetEntryTotalFrameNum(RhsIndex));
 
 					check(RangeNum <= Lhs.GetEntryRangeNum(LhsIndex) + Rhs.GetEntryRangeNum(RhsIndex));
 
@@ -1847,8 +1836,8 @@ namespace UE::Learning
 						OutIndex++;
 					}
 
-					LhsFrameOffset += Lhs.GetEntryTotalFrameNum(LhsIndex);
-					RhsFrameOffset += Rhs.GetEntryTotalFrameNum(RhsIndex);
+					LhsOffset += Lhs.GetEntryTotalFrameNum(LhsIndex);
+					RhsOffset += Rhs.GetEntryTotalFrameNum(RhsIndex);
 					LhsIndex++; RhsIndex++;
 				}
 			}
@@ -1859,10 +1848,12 @@ namespace UE::Learning
 			Out.EntryRangeNums.SetNumUninitialized({ OutIndex });
 			Out.RangeStarts.SetNumUninitialized({ RangeIndex });
 			Out.RangeLengths.SetNumUninitialized({ RangeIndex });
+			Out.RangeOffsets.SetNumUninitialized({ RangeIndex });
+			Private::ComputeRangeOffsets(Out.RangeOffsets, Out.RangeLengths);
 			Out.Check();
 
-			Private::FrameOffsetsCheck(OutLhsFrameOffsets.Slice(0, RangeIndex), 0, Lhs.GetTotalFrameNum());
-			Private::FrameOffsetsCheck(OutRhsFrameOffsets.Slice(0, RangeIndex), 0, Rhs.GetTotalFrameNum());
+			Private::OffsetsCheck(OutLhsOffsets.Slice(0, RangeIndex), 0, Lhs.GetTotalFrameNum());
+			Private::OffsetsCheck(OutRhsOffsets.Slice(0, RangeIndex), 0, Rhs.GetTotalFrameNum());
 
 			check(RangeIndex == Out.GetTotalRangeNum());
 			return RangeIndex;
@@ -1977,6 +1968,18 @@ namespace UE::Learning
 			}
 
 			Out.Check();
+		}
+
+		void MakeFromFrameSet(FFrameRangeSet& OutFrameRangeSet, const FFrameSet& FrameSet)
+		{
+			OutFrameRangeSet.EntrySequences = FrameSet.EntrySequences;
+			OutFrameRangeSet.EntryRangeNums = FrameSet.EntryFrameNums;
+			OutFrameRangeSet.EntryRangeOffsets = FrameSet.EntryFrameOffsets;
+			OutFrameRangeSet.RangeStarts = FrameSet.Frames;
+			OutFrameRangeSet.RangeLengths.SetNumUninitialized({ FrameSet.GetTotalFrameNum() });
+			OutFrameRangeSet.RangeOffsets.SetNumUninitialized({ FrameSet.GetTotalFrameNum() });
+			Array::Set(OutFrameRangeSet.RangeLengths, 1);
+			Private::ComputeRangeOffsets(OutFrameRangeSet.RangeOffsets, OutFrameRangeSet.RangeLengths);
 		}
 
 		void MakeFrameSetFromRangeStarts(FFrameSet& OutFrameSet, const FFrameRangeSet& FrameRangeSet)
@@ -2156,28 +2159,6 @@ namespace UE::Learning
 			check(RangeOffset == TotalRangeNum);
 		}
 
-		void AllRangeFrameOffsets(
-			TLearningArrayView<1, int32> OutRangeFrameOffsets,
-			const FFrameRangeSet& FrameRangeSet)
-		{
-			check(OutRangeFrameOffsets.Num() == FrameRangeSet.GetTotalRangeNum());
-
-			const int32 TotalRangeNum = FrameRangeSet.GetTotalRangeNum();
-			const int32 TotalFrameNum = FrameRangeSet.GetTotalFrameNum();
-			const int32 EntryNum = FrameRangeSet.GetEntryNum();
-
-			const int32 RangeNum = FrameRangeSet.GetTotalRangeNum();
-
-			int32 FrameOffset = 0;
-			for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
-			{
-				OutRangeFrameOffsets[RangeIdx] = FrameOffset;
-				FrameOffset += FrameRangeSet.RangeLengths[RangeIdx];
-			}
-
-			check(FrameOffset == TotalFrameNum);
-		}
-
 		void AllRangeStartTimes(
 			TLearningArrayView<1, float> OutRangeStartTimes,
 			const FFrameRangeSet& FrameRangeSet, 
@@ -2225,13 +2206,11 @@ namespace UE::Learning
 			const TFunctionRef<void(
 				const int32 TotalRangeIdx,
 				const int32 EntryIdx,
-				const int32 RangeIdx,
-				const int32 FrameOffset)> Body)
+				const int32 RangeIdx)> Body)
 		{
 			const int32 EntryNum = FrameRangeSet.GetEntryNum();
 
 			int32 TotalRangeIdx = 0;
-			int32 FrameOffset = 0;
 			for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
 			{
 				const int32 RangeNum = FrameRangeSet.GetEntryRangeNum(EntryIdx);
@@ -2241,11 +2220,9 @@ namespace UE::Learning
 					Body(
 						TotalRangeIdx,
 						EntryIdx,
-						RangeIdx,
-						FrameOffset);
+						RangeIdx);
 
 					TotalRangeIdx++;
-					FrameOffset += FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
 				}
 			}
 		}
@@ -2255,29 +2232,24 @@ namespace UE::Learning
 			const TFunctionRef<void(
 				const int32 TotalRangeIdx,
 				const int32 EntryIdx,
-				const int32 RangeIdx,
-				const int32 FrameOffset)> Body)
+				const int32 RangeIdx)> Body)
 		{
 			const int32 TotalRangeNum = FrameRangeSet.GetTotalRangeNum();
 
 			TLearningArray<1, int32> RangeEntries;
 			TLearningArray<1, int32> RangeIndices;
-			TLearningArray<1, int32> RangeFrameOffsets;
 
 			RangeEntries.SetNumUninitialized({ TotalRangeNum });
 			RangeIndices.SetNumUninitialized({ TotalRangeNum });
-			RangeFrameOffsets.SetNumUninitialized({ TotalRangeNum });
 
 			AllRangeEntries(RangeEntries, FrameRangeSet);
 			AllRangeIndices(RangeIndices, FrameRangeSet);
-			AllRangeFrameOffsets(RangeFrameOffsets, FrameRangeSet);
 
-			ParallelFor(TotalRangeNum, [&Body, &RangeEntries, &RangeIndices, &RangeFrameOffsets](const int32 TotalRangeIdx) {
+			ParallelFor(TotalRangeNum, [&Body, &RangeEntries, &RangeIndices](const int32 TotalRangeIdx) {
 				Body(
 					TotalRangeIdx,
 					RangeEntries[TotalRangeIdx],
-					RangeIndices[TotalRangeIdx],
-					RangeFrameOffsets[TotalRangeIdx]);
+					RangeIndices[TotalRangeIdx]);
 			});
 		}
 	}

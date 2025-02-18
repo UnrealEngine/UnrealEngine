@@ -17,6 +17,19 @@ inline float LearningSigmoid(const float X)
 	return 1.0f / (1.0f + exp(-X));
 }
 
+inline float LearningSquare(float X)
+{
+	return X * X;
+}
+
+inline float LearningInvExpApprox(float X)
+{
+	uniform const float A = 1.00746054f; // 1 / 1! in Taylor series
+	uniform const float B = 0.45053901f; // 1 / 2! in Taylor series
+	uniform const float C = 0.25724632f; // 1 / 3! in Taylor series
+	return 1 / (1 + A * X + B * X * X + C * X * X * X);
+}
+
 /////////////////////////////////////////////////////////
 // 
 // Functions matching those in LearningRandom.cpp
@@ -677,5 +690,61 @@ export void LearningKMeansComputeClusteredIndex(
 
 		OutSampleMapping[SampleIdx] = SortedIdx;
 		OutInverseSampleMapping[SortedIdx] = SampleIdx;
+	}
+}
+
+export void LearningFilterGaussian(
+	uniform float Out[], 
+	uniform const float In[], 
+	uniform const int ValueNum,
+	uniform const float StdInFrames)
+{
+	uniform const int StdRange = (uniform int)round(StdInFrames * 3.0f);
+
+	foreach (ValueIdx = 0 ... ValueNum)
+	{
+		float Total = 0.0f;
+		Out[ValueIdx] = 0.0f;
+
+		const int RangeMin = max(ValueIdx - StdRange, 0);
+		const int RangeMax = min(ValueIdx + StdRange, ValueNum - 1);
+
+		for (int Offset = -StdRange; Offset <= +StdRange; Offset++)
+		{
+			if (ValueIdx + Offset >= 0 && ValueIdx + Offset < ValueNum)
+			{
+				const float Weight = LearningInvExpApprox(LearningSquare(Offset / StdInFrames));
+				Out[ValueIdx] += Weight * In[ValueIdx + Offset];
+				Total += Weight;
+			}
+		}
+
+		Out[ValueIdx] = Out[ValueIdx] / Total;
+	}
+}
+
+export void LearningFilterMajorityVote(
+	uniform float Out[],
+	uniform const float In[],
+	uniform const int ValueNum,
+	uniform const float FilterWidthInFrames)
+{
+	uniform const int FilterRange = (uniform int)round(FilterWidthInFrames);
+
+	foreach(ValueIdx = 0 ... ValueNum)
+	{
+		int Total = 0;
+		const int RangeMin = max(ValueIdx - FilterRange, 0);
+		const int RangeMax = min(ValueIdx + FilterRange, ValueNum - 1);
+
+		for (int Offset = -FilterRange; Offset <= +FilterRange; Offset++)
+		{
+			if (ValueIdx + Offset >= 0 && ValueIdx + Offset < ValueNum)
+			{
+				Total += In[ValueIdx + Offset] ? 1 : -1;
+			}
+		}
+
+		Out[ValueIdx] = Total > 0;
 	}
 }

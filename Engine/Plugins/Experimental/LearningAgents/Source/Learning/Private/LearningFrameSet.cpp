@@ -210,6 +210,9 @@ namespace UE::Learning
 
 	void FFrameSet::Check() const
 	{
+		check(EntrySequences.Num() == EntryFrameOffsets.Num());
+		check(EntrySequences.Num() == EntryFrameNums.Num());
+
 		const int32 EntryNum = EntrySequences.Num();
 
 		for (int32 EntryIdx = 0; EntryIdx < EntryNum - 1; EntryIdx++)
@@ -242,7 +245,7 @@ namespace UE::Learning
 	TLearningArrayView<1, const int32> FFrameSet::GetEntryFrames(const int32 EntryIdx) const { return Frames.Slice(EntryFrameOffsets[EntryIdx], EntryFrameNums[EntryIdx]); }
 	int32 FFrameSet::GetEntryFrame(const int32 EntryIdx, const int32 FrameIdx) const { return Frames[EntryFrameOffsets[EntryIdx] + FrameIdx]; }
 	float FFrameSet::GetEntryFrameTime(const int32 EntryIdx, const int32 FrameIdx, const float FrameDeltaTime) const { return GetEntryFrame(EntryIdx, FrameIdx) * FrameDeltaTime; }
-	int32 FFrameSet::GetEntryFrameOffset(const int32 EntryIdx) const { return EntryFrameOffsets[EntryIdx]; }
+	int32 FFrameSet::GetEntryOffset(const int32 EntryIdx) const { return EntryFrameOffsets[EntryIdx]; }
 	int32 FFrameSet::GetTotalFrameNum() const { return Frames.Num(); }
 	
 	bool FFrameSet::ContainsSequence(const int32 Sequence) const
@@ -352,23 +355,20 @@ namespace UE::Learning
 		return false;
 	}
 
-	bool FFrameSet::FindFrameOffset(int32& OutEntryIdx, int32& OutFrameIdx, const int32 FrameOffset) const
+	bool FFrameSet::FindOffset(int32& OutEntryIdx, int32& OutFrameIdx, const int32 Offset) const
 	{
-		int32 Offset = 0;
-
 		const int32 EntryNum = GetEntryNum();
 		for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
 		{
 			const int32 FrameNum = GetEntryFrameNum(EntryIdx);
+			const int32 FrameOffset = GetEntryOffset(EntryIdx);
 
-			if (FrameOffset >= Offset && FrameOffset < FrameNum)
+			if (Offset >= FrameOffset && Offset < FrameOffset + FrameNum)
 			{
 				OutEntryIdx = EntryIdx;
-				OutFrameIdx = FrameOffset - Offset;
+				OutFrameIdx = Offset - FrameOffset;
 				return true;
 			}
-
-			Offset += FrameNum;
 		}
 
 		OutEntryIdx = INDEX_NONE;
@@ -802,7 +802,7 @@ namespace UE::Learning
 			for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
 			{
 				const int32 FrameNum = FrameSet.GetEntryFrameNum(EntryIdx);
-				const int32 FrameOffset = FrameSet.GetEntryFrameOffset(EntryIdx);
+				const int32 FrameOffset = FrameSet.GetEntryOffset(EntryIdx);
 				for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
 				{
 					Body(

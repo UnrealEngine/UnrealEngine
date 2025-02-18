@@ -576,7 +576,7 @@ namespace UE::Learning::Random
 	{
 		const int32 TotalFrameNum = FrameSet.GetTotalFrameNum();
 		const int32 FrameOffset = IntInRange(0x26810f69 ^ State, 0, TotalFrameNum - 1);
-		const bool bFound = FrameSet.FindFrameOffset(OutEntryIdx, OutFrameIdx, FrameOffset);
+		const bool bFound = FrameSet.FindOffset(OutEntryIdx, OutFrameIdx, FrameOffset);
 		check(bFound);
 	}
 
@@ -589,7 +589,7 @@ namespace UE::Learning::Random
 	{
 		const int32 TotalFrameNum = FrameRangeSet.GetTotalFrameNum();
 		const int32 FrameOffset = IntInRange(0x76ad14bb ^ State, 0, TotalFrameNum - 1);
-		const bool bFound = FrameRangeSet.FindFrameOffset(OutEntryIdx, OutRangeIdx, OutRangeFrame, FrameOffset);
+		const bool bFound = FrameRangeSet.FindOffset(OutEntryIdx, OutRangeIdx, OutRangeFrame, FrameOffset);
 		check(bFound);
 	}
 

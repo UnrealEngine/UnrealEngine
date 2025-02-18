@@ -70,7 +70,7 @@ namespace UE::Learning
 		float GetEntryFrameTime(const int32 EntryIdx, const int32 FrameIdx, const float FrameDeltaTime) const;
 
 		/** Gets the flat offset associated with a particular entry if you were to flatten this data structure */
-		int32 GetEntryFrameOffset(const int32 EntryIdx) const;
+		int32 GetEntryOffset(const int32 EntryIdx) const;
 
 		/** Gets the total number of frames if you were to flatten this data structure */
 		int32 GetTotalFrameNum() const;
@@ -98,8 +98,8 @@ namespace UE::Learning
 			int32& OutEntryIdx, int32& OutFrameIdx, int32& OutFrameDifference, 
 			const int32 Sequence, const int32 Frame, const int32 RangeStart, const int32 RangeLength) const;
 
-		/** Finds entry index and frame index associated with some flat offset  */
-		bool FindFrameOffset(int32& OutEntryIdx, int32& OutFrameIdx, const int32 FrameOffset) const;
+		/** Finds entry index and frame index associated with some flat offset */
+		bool FindOffset(int32& OutEntryIdx, int32& OutFrameIdx, const int32 Offset) const;
 
 	public:
 

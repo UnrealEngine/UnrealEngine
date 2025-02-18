@@ -15,13 +15,11 @@ namespace UE::Learning
 	 * This data structure stores that information in a way that makes performing operations such as union, intersection, difference etc, efficient.
 	 * 
 	 * The way it works is by storing a sorted array of "entries", where each entry has a corresponding sequence, the number of ranges in the set for
-	 * that sequence, and an offset into two large arrays of range starts and stops. The sub-ranges of the large arrays of range starts and stops are 
-	 * also sorted.
+	 * that sequence, and an index into three large arrays of range starts, lengths, and offsets. The sub-ranges of the large arrays of range 
+	 * starts and lengths are also sorted, while the offsets arrays stores the offset that would be used if you had to take a slice of a large flat 
+	 * array of frame data.
 	 *
 	 * Having the entries sorted by sequence, and the ranges sorted, allows for efficient set operations via tape-merge algorithms.
-	 *
-	 * Also provided are some algorithms for getting "offsets", which correspond to the index associated with a frame if you were to
-	 * flatten this data-structure into one large array of frames by concatenating all ranges together into one large block.
 	 *
 	 * This data-structure is related to the FrameSet data-structure, which essentially acts the same way but stores individual frames instead of
 	 * frame ranges.
@@ -66,23 +64,23 @@ namespace UE::Learning
 		/** Computes the total number of frames given by all ranges in an entry */
 		int32 GetEntryTotalFrameNum(const int32 EntryIdx) const;
 
-		/** Computes the flat offset of a particular entry if you were to flatten this data structure */
-		int32 GetEntryFrameOffset(const int32 EntryIdx) const;
-
 		/** Gets all the range starts associated with a given entry */
 		TLearningArrayView<1, const int32> GetEntryRangeStarts(const int32 EntryIdx) const;
 
 		/** Gets all the range lengths associated with a given entry */
 		TLearningArrayView<1, const int32> GetEntryRangeLengths(const int32 EntryIdx) const;
 		
+		/** Gets all the range offsets associated with a given entry */
+		TLearningArrayView<1, const int32> GetEntryRangeOffsets(const int32 EntryIdx) const;
+
 		/** Gets the range start associated with a given entry and range index */
 		int32 GetEntryRangeStart(const int32 EntryIdx, const int32 RangeIdx) const;
 
 		/** Gets the range length associated with a given entry and range index */
 		int32 GetEntryRangeLength(const int32 EntryIdx, const int32 RangeIdx) const;
 
-		/** Computes the flat offset associated with a given entry and range index */
-		int32 GetEntryRangeFrameOffset(const int32 EntryIdx, const int32 RangeIdx) const;
+		/** Computes the offset associated with a given entry and range index */
+		int32 GetEntryRangeOffset(const int32 EntryIdx, const int32 RangeIdx) const;
 
 		/** Gets the range start time associated with a given entry and range index */
 		float GetEntryRangeStartTime(const int32 EntryIdx, const int32 RangeIdx, const float FrameDeltaTime) const;
@@ -101,6 +99,9 @@ namespace UE::Learning
 
 		/** Gets an array of the range lengths for all ranges */
 		TLearningArrayView<1, const int32> GetAllRangeLengths() const;
+
+		/** Gets an array of the range offsets for all ranges */
+		TLearningArrayView<1, const int32> GetAllRangeOffsets() const;
 
 		/** Computes the total number of frames across all entries and ranges */
 		int32 GetTotalFrameNum() const;
@@ -123,15 +124,15 @@ namespace UE::Learning
 		/** Finds the entry index and range index associated with a given sequence and time in that sequence */
 		bool FindTime(int32& OutEntryIdx, int32& OutRangeIdx, float& OutRangeTime, const int32 Sequence, const float Time, const float FrameDeltaTime) const;
 
-		/** Finds entry index, frame index, and frame in that range, associated with some flat frame offset  */
-		bool FindFrameOffset(int32& OutEntryIdx, int32& OutRangeIdx, int32& OutRangeFrame, const int32 FrameOffset) const;
+		/** Finds entry index, frame index, and frame in that range, associated with some offset  */
+		bool FindOffset(int32& OutEntryIdx, int32& OutRangeIdx, int32& OutRangeFrame, const int32 Offset) const;
 
 	public:
 
 		/** Array of sequences associated with each entry */
 		TLearningArray<1, int32> EntrySequences;
 
-		/** Array of offsets into the RangeStarts and RangeLengths arrays associated with each entry */
+		/** Array of offsets into the RangeStarts, RangeLengths, RangeOffsets arrays associated with each entry */
 		TLearningArray<1, int32> EntryRangeOffsets;
 
 		/** Array of the number of ranges associated with each entry */
@@ -142,6 +143,9 @@ namespace UE::Learning
 
 		/** Large array of all range lengths for all entries, indexed using offsets from EntryRangeOffsets */
 		TLearningArray<1, int32> RangeLengths;
+
+		/** Large array of all range frame offsets for all entries, indexed using offsets from EntryRangeOffsets */
+		TLearningArray<1, int32> RangeOffsets;
 	};
 
 	namespace FrameRangeSet
@@ -166,13 +170,13 @@ namespace UE::Learning
 
 		/**
 		 * Computes the intersection of two frame range sets while recording the flat frame offsets in the lhs and rhs, associated with each range
-		 * that gets added to the output. The OutLhsFrameOffsets and OutRhsFrameOffsets outputs should be pre-allocated to at least the maximum of the
+		 * that gets added to the output. The OutLhsOffsets and OutRhsOffsets outputs should be pre-allocated to at least the maximum of the
 		 * number of ranges in Lhs and Rhs. Returns the number of ranges in the added to the output frame range set.
 		 */
-		LEARNING_API int32 IntersectionWithFrameOffsets(
+		LEARNING_API int32 IntersectionWithOffsets(
 			FFrameRangeSet& Out, 
-			TLearningArrayView<1, int32> OutLhsFrameOffsets,
-			TLearningArrayView<1, int32> OutRhsFrameOffsets,
+			TLearningArrayView<1, int32> OutLhsOffsets,
+			TLearningArrayView<1, int32> OutRhsOffsets,
 			const FFrameRangeSet& Lhs,
 			const FFrameRangeSet& Rhs);
 
@@ -184,6 +188,9 @@ namespace UE::Learning
 
 		/** Creates a new frame range set with both the start and the end of all ranges trimmed by the given number of frames */
 		LEARNING_API void TrimLeftAndRight(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 TrimFrameNum);
+
+		/** Makes a Frame Range Set consisting of single-frame ranges from a frame set */
+		LEARNING_API void MakeFromFrameSet(FFrameRangeSet& OutFrameRangeSet, const FFrameSet& FrameSet);
 
 		/** Create a frame set from all of the range starts of a given frame range set */
 		LEARNING_API void MakeFrameSetFromRangeStarts(FFrameSet& OutFrameSet, const FFrameRangeSet& FrameRangeSet);
@@ -212,11 +219,6 @@ namespace UE::Learning
 			TLearningArrayView<1, int32> OutRangeSequences,
 			const FFrameRangeSet& FrameRangeSet);
 
-		/** Computes the flat frame offsets associated with every range in the set */
-		LEARNING_API void AllRangeFrameOffsets(
-			TLearningArrayView<1, int32> OutRangeFrameOffsets,
-			const FFrameRangeSet& FrameRangeSet);
-
 		/** Computes the start times associated with every range in the set */
 		LEARNING_API void AllRangeStartTimes(
 			TLearningArrayView<1, float> OutRangeStartTimes,
@@ -241,8 +243,7 @@ namespace UE::Learning
 			const TFunctionRef<void(
 				const int32 TotalRangeIdx,
 				const int32 EntryIdx,
-				const int32 RangeIdx,
-				const int32 FrameOffset)> Body);
+				const int32 RangeIdx)> Body);
 
 		/** Iterates over every range in the set in parallel and calls the provided callback */
 		LEARNING_API void ParallelForEachRange(
@@ -250,7 +251,6 @@ namespace UE::Learning
 			const TFunctionRef<void(
 				const int32 TotalRangeIdx,
 				const int32 EntryIdx,
-				const int32 RangeIdx,
-				const int32 FrameOffset)> Body);
+				const int32 RangeIdx)> Body);
 	}
 }
