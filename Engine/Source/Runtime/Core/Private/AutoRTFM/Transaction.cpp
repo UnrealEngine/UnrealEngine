@@ -291,7 +291,7 @@ bool FTransaction::AttemptToCommitOuterNest()
 
 void FTransaction::SetOpenActiveValidatorEnabled(EMemoryValidationLevel NewMemoryValidationLevel, const void* ReturnAddress)
 {
-	ASSERT(NewMemoryValidationLevel != EMemoryValidationLevel::Disabled);
+	AUTORTFM_ASSERT(NewMemoryValidationLevel != EMemoryValidationLevel::Disabled);
 	CurrentMemoryValidationLevel = NewMemoryValidationLevel;
 	CurrentOpenReturnAddress = ReturnAddress;
 
