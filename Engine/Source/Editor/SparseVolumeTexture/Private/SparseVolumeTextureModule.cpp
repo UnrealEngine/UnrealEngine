@@ -19,7 +19,7 @@ static void RegisterOpenVDBGrid()
 
 void FSparseVolumeTextureModule::StartupModule()
 {
-#if PLATFORM_WINDOWS || PLATFORM_LINUX
+#if OPENVDB_AVAILABLE
 	// Global registration of  the vdb types.
 	openvdb::initialize();
 
