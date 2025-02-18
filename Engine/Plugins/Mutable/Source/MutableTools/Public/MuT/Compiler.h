@@ -27,10 +27,15 @@ namespace mu
 	/** Arguments are Texture ID, output generated texture and a "run immediately" flag. */
 	typedef TFunction<UE::Tasks::FTask(int32, TSharedPtr<TSharedPtr<FImage>>, bool)> FReferencedImageResourceFunc;
 
-	/** Arguments are Mesh ID, optional morph name, output generated mesh and a "run immediately" flag. */
+	/** Arguments are 
+	* - Mesh ID, 
+	* - optional morph name, 
+	* - output generated mesh 
+	* - "run immediately" flag. 
+	*/
 	typedef TFunction<UE::Tasks::FTask(int32, const FString&, TSharedPtr<TSharedPtr<FMesh>>, bool)> FReferencedMeshResourceFunc;
 
-    //! \brief Options used to compile the models with a compiler.
+    /** Options used to compile the models with a compiler. */
     class MUTABLETOOLS_API CompilerOptions : public RefCounted
     {
     public:

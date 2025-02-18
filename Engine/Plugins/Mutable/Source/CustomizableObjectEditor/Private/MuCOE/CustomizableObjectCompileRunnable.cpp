@@ -212,21 +212,7 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 					// Ensure we don't pull unwanted data into the package when cooking.
 					FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
 
-					if (MorphName.IsEmpty())
-					{
-						*ResolvedMesh = ConvertSkeletalMeshToMutable(MeshData, *Compiler->CompilationContext);
-					}
-					else
-					{
-						const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(MeshData.Mesh.LoadSynchronous());
-						if (SkeletalMesh->FindMorphTarget(*MorphName))
-						{
-							TSharedPtr<mu::FMesh> Mesh;
-							Mesh = ConvertSkeletalMeshToMutable(MeshData, *Compiler->CompilationContext);
-							Mesh = BuildMorphedMutableMeshFromMesh(Mesh, SkeletalMesh, *MorphName, MeshData.LODIndex, MeshData.SectionIndex);
-							*ResolvedMesh = Mesh;
-						}
-					}
+					*ResolvedMesh = ConvertSkeletalMeshToMutable(MeshData, *Compiler->CompilationContext, MorphName);
 
 					CompletionEvent.Trigger();
 				};

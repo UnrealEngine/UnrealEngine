@@ -302,10 +302,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 				mu::Ptr<mu::NodeMesh> MeshPtr = AddMeshNode;
 
 				mu::Ptr<mu::NodeMeshFormat> MeshFormat = new mu::NodeMeshFormat();
-				SetSurfaceFormat(GenerationContext,
-					MeshFormat->GetVertexBuffers(), MeshFormat->GetIndexBuffers(), MeshData,
-					GenerationContext.CompilationContext.Options.CustomizableObjectNumBoneInfluences,
-					GenerationContext.CompilationContext.Options.b16BitBoneWeightsEnabled);
+				SetSurfaceFormat(GenerationContext.CompilationContext, MeshFormat->GetVertexBuffers(), MeshFormat->GetIndexBuffers(), MeshData);
 
 				MeshFormat->SetSource(MeshPtr.get());
 

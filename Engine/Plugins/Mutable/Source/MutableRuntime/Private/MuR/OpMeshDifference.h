@@ -77,13 +77,12 @@ namespace mu
 
 
 		// Make a delta of every vertex
-		// TODO: Not always 4 components
 		// TODO: Not always floats
 		int32 differentVertexCount = 0;
 		TArray<bool> isVertexDifferent;
 		isVertexDifferent.SetNumZeroed(VertexCount);
-		TArray< FVector4f > deltas;
-		deltas.SetNum(VertexCount * numChannels);
+		TArray< FVector3f > deltas;
+		deltas.SetNumZeroed(VertexCount * numChannels);
 
 		for ( int32 c=0; c<numChannels; ++c )
 		{
@@ -95,12 +94,12 @@ namespace mu
 
 			for ( int32 v=0; v<VertexCount; ++v )
 			{
-				FVector4f base = baseIt.GetAsVec4f();
-				FVector4f target = targetIt.GetAsVec4f();
-				FVector4f delta = target-base;
+				FVector3f base = baseIt.GetAsVec3f();
+				FVector3f target = targetIt.GetAsVec3f();
+				FVector3f delta = target-base;
 				deltas[ v*numChannels+c ] = delta;		
 
-				if (!delta.Equals(FVector4f(0,0,0,0),UE_SMALL_NUMBER))
+				if (!delta.Equals(FVector3f(0,0,0),UE_SMALL_NUMBER))
 				{
 					if ( !isVertexDifferent[v] )
 					{
@@ -113,7 +112,7 @@ namespace mu
 				++baseIt;		
 				++targetIt;		
 			}
-		}
+		} 
 
 
 		// Create the morph mesh
@@ -134,9 +133,9 @@ namespace mu
 				semantic.Add(semantics[c]);
 				semanticIndex.Add(semanticIndices[c]);
 				format.Add(EMeshBufferFormat::Float32);
-				components.Add(4);
+				components.Add(3);
 				offsets.Add(ElementSize);
-				ElementSize += 4 * sizeof(float);
+				ElementSize += 3 * sizeof(float);
 			}
 
 			int32 BufferIndex = 0;
@@ -192,7 +191,7 @@ namespace mu
 					// all channels
 					for ( int32 c=0; c<numChannels; ++c )
 					{
-						constexpr int32 ChannelSizeBytes = 16;
+						constexpr int32 ChannelSizeBytes = 3*sizeof(float);
 						FMemory::Memcpy(ResultData, &deltas[v * numChannels + c], ChannelSizeBytes);
 						ResultData += ChannelSizeBytes;
 					}

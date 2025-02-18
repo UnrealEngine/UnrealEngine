@@ -17,7 +17,6 @@
 #include "Rendering/SkeletalMeshLODModel.h"
 
 #include "MuCO/CustomizableObjectInstance.h"
-#include "MuCO/MutableMeshBufferUtils.h"
 #include "MuCO/UnrealConversionUtils.h"
 #include "MuCOE/CustomizableObjectCompiler.h"
 #include "MuCOE/CustomizableObjectLayout.h"
@@ -57,152 +56,6 @@
 
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
-
-
-void SetSurfaceFormat( FMutableGraphGenerationContext& GenerationContext,
-					   mu::FMeshBufferSet& OutVertexBufferFormat, mu::FMeshBufferSet& OutIndexBufferFormat, const FMutableGraphMeshGenerationData& MeshData, 
-					   ECustomizableObjectNumBoneInfluences ECustomizableObjectNumBoneInfluences, bool bWith16BitWeights)
-{
-	// Limit skinning weights if necessary
-	// \todo: make it more flexible to support 3 or 5 or 1 weight, since there is support for this in 4.25
-	const int32 MutableBonesPerVertex = FGPUBaseSkinVertexFactory::UseUnlimitedBoneInfluences(MeshData.MaxNumBonesPerVertex, GenerationContext.CompilationContext.Options.TargetPlatform) &&
-										MeshData.MaxNumBonesPerVertex < (int32)ECustomizableObjectNumBoneInfluences ?
-											MeshData.MaxNumBonesPerVertex :
-											(int32)ECustomizableObjectNumBoneInfluences;
-
-	ensure(MutableBonesPerVertex <= MAX_TOTAL_INFLUENCES);
-	
-	if (MutableBonesPerVertex != MeshData.MaxNumBonesPerVertex)
-	{
-		UE_LOG(LogMutable, Verbose, TEXT("In object [%s] Mesh bone number adjusted from %d to %d."), *GenerationContext.GetObjectName(), MeshData.MaxNumBonesPerVertex, MutableBonesPerVertex);
-	}
-
-	int MutableBufferCount = MUTABLE_VERTEXBUFFER_TEXCOORDS + 1;
-	if (MeshData.bHasVertexColors)
-	{
-		++MutableBufferCount;
-	}
-
-	if (MeshData.MaxNumBonesPerVertex > 0 && MeshData.MaxBoneIndexTypeSizeBytes > 0)
-	{
-		++MutableBufferCount;
-	}
-
-	if (MeshData.bHasRealTimeMorphs)
-	{
-		MutableBufferCount += 2;
-	}
-
-	if (MeshData.bHasClothing)
-	{
-		MutableBufferCount += 2;
-	}
-
-	MutableBufferCount += MeshData.SkinWeightProfilesSemanticIndices.Num();
-
-	OutVertexBufferFormat.SetBufferCount(MutableBufferCount);
-
-	int32 CurrentVertexBuffer = 0;
-
-	// Vertex buffer
-	MutableMeshBufferUtils::SetupVertexPositionsBuffer(CurrentVertexBuffer, OutVertexBufferFormat);
-	++CurrentVertexBuffer;
-
-	// Tangent buffer
-	MutableMeshBufferUtils::SetupTangentBuffer(CurrentVertexBuffer, OutVertexBufferFormat);
-	++CurrentVertexBuffer;
-
-	// Texture coords buffer
-	MutableMeshBufferUtils::SetupTexCoordinatesBuffer(CurrentVertexBuffer, MeshData.NumTexCoordChannels, OutVertexBufferFormat);
-	++CurrentVertexBuffer;
-
-	// Skin buffer
-	if (MeshData.MaxNumBonesPerVertex > 0 && MeshData.MaxBoneIndexTypeSizeBytes > 0)
-	{
-		const int32 MaxBoneWeightTypeSizeBytes = bWith16BitWeights ? 2 : 1;
-		MutableMeshBufferUtils::SetupSkinBuffer(CurrentVertexBuffer, MeshData.MaxBoneIndexTypeSizeBytes, MaxBoneWeightTypeSizeBytes, MutableBonesPerVertex, OutVertexBufferFormat);
-		++CurrentVertexBuffer;
-	}
-
-	// Colour buffer
-	if (MeshData.bHasVertexColors)
-	{
-		MutableMeshBufferUtils::SetupVertexColorBuffer(CurrentVertexBuffer, OutVertexBufferFormat);
-		++CurrentVertexBuffer;
-	}
-
-	// MorphTarget vertex tracking info buffers
-	if (MeshData.bHasRealTimeMorphs)
-	{
-		using namespace mu;
-		{
-			const int32 ElementSize = sizeof(uint32);
-			constexpr int32 ChannelCount = 1;
-			const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::Other };
-			const int32 SemanticIndices[ChannelCount] = { 0 };
-			const EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::UInt32 };
-			const int32 Components[ChannelCount] = { 1 };
-			const int32 Offsets[ChannelCount] = { 0 };
-
-			OutVertexBufferFormat.SetBuffer(CurrentVertexBuffer, ElementSize, ChannelCount, Semantics, SemanticIndices, Formats, Components, Offsets);
-			++CurrentVertexBuffer;
-		}
-
-		{
-			const int32 ElementSize = sizeof(uint32);
-			constexpr int32 ChannelCount = 1;
-			const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::Other };
-			const int32 SemanticIndices[ChannelCount] = { 1 };
-			const EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::UInt32 };
-			const int32 Components[ChannelCount] = { 1 };
-			const int32 Offsets[ChannelCount] = { 0 };
-
-			OutVertexBufferFormat.SetBuffer(CurrentVertexBuffer, ElementSize, ChannelCount, Semantics, SemanticIndices, Formats, Components, Offsets);
-			++CurrentVertexBuffer;
-		}
-	}
-
-	//Clothing Data Buffer.
-	if (MeshData.bHasClothing)
-	{
-		{
-			using namespace mu;
-			const int32 ElementSize = sizeof(int32);
-			constexpr int32 ChannelCount = 1;
-			const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::Other };
-			const int32 SemanticIndices[ChannelCount] = { 2 };
-			const EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::Int32 };
-			const int32 Components[ChannelCount] = { 1 };
-			const int32 Offsets[ChannelCount] = { 0 };
-
-			OutVertexBufferFormat.SetBuffer(CurrentVertexBuffer, ElementSize, ChannelCount, Semantics, SemanticIndices, Formats, Components, Offsets);
-			++CurrentVertexBuffer;
-		}
-
-		{
-			using namespace mu;
-			const int32 ElementSize = sizeof(uint32);
-			constexpr int32 ChannelCount = 1;
-			const EMeshBufferSemantic Semantics[ChannelCount] = { EMeshBufferSemantic::Other };
-			const int32 SemanticIndices[ChannelCount] = { 3 };
-			const EMeshBufferFormat Formats[ChannelCount] = { EMeshBufferFormat::UInt32 };
-			const int32 Components[ChannelCount] = { 1 };
-			const int32 Offsets[ChannelCount] = { 0 };
-
-			OutVertexBufferFormat.SetBuffer(CurrentVertexBuffer, ElementSize, ChannelCount, Semantics, SemanticIndices, Formats, Components, Offsets);
-			++CurrentVertexBuffer;
-		}
-	}
-
-	for (int32 ProfileSemanticIndex : MeshData.SkinWeightProfilesSemanticIndices)
-	{
-		MutableMeshBufferUtils::SetupSkinWeightProfileBuffer(CurrentVertexBuffer, MeshData.MaxBoneIndexTypeSizeBytes, 1, MutableBonesPerVertex, ProfileSemanticIndex, OutVertexBufferFormat);
-		++CurrentVertexBuffer;
-	}
-
-	// Index buffer
-	MutableMeshBufferUtils::SetupIndexBuffer(OutIndexBufferFormat);
-}
 
 
 mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, FMutableGraphGenerationContext & GenerationContext)
@@ -338,26 +191,13 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 
 				GenerationContext.LayoutGenerationFlags.Pop();
 
-				if (MeshNode)
+				if (!MeshNode)
 				{
-					mu::Ptr<mu::NodeMeshFormat> MeshFormatNode = new mu::NodeMeshFormat();
-					MeshFormatNode->SetSource(MeshNode.get());
-					SetSurfaceFormat(GenerationContext,
-						MeshFormatNode->GetVertexBuffers(), MeshFormatNode->GetIndexBuffers(), MeshData,
-						GenerationContext.CompilationContext.Options.CustomizableObjectNumBoneInfluences,
-						GenerationContext.CompilationContext.Options.b16BitBoneWeightsEnabled);
-
-					// \TODO: Make it an option?
-					MeshFormatNode->SetOptimizeBuffers(true);
-
-					MeshFormatNode->SetMessageContext(Node);
-
-					SurfNode->ExternalId = SurfaceMetadataUniqueHash;
-					SurfNode->Mesh = MeshFormatNode;
+					GenerationContext.Log(LOCTEXT("MeshFailed", "Mesh generation failed."), Node);
 				}
 				else
 				{
-					GenerationContext.Log(LOCTEXT("MeshFailed", "Mesh generation failed."), Node);
+					SurfNode->Mesh = MeshNode;
 				}
 			}
 		}
@@ -765,7 +605,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 										if (bUseLA)
 										{
 											// We'll have to trust the reference texture because the actual internal settings are opaque.
-											// See GetQualityFormat in TextureFormatASTC.cpp to understand how it works, but it depoends on some inaccessible texture name constants like this:
+											// See GetQualityFormat in TextureFormatASTC.cpp to understand how it works, but it depends on some inaccessible texture name constants like this:
 											//bool bIsNormalMapFormat = TextureFormatName == GTextureFormatNameASTC_NormalAG ||
 											//		TextureFormatName == GTextureFormatNameASTC_NormalRG ||
 											//		TextureFormatName == GTextureFormatNameASTC_NormalLA ||

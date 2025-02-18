@@ -52,11 +52,11 @@ namespace mu
 			int32 SourceChannelIndex;
 			Source.FindChannel(ResultChannel.Semantic, ResultChannel.SemanticIndex, &SourceBufferIndex, &SourceChannelIndex);
 
-			int32 resultElemSize = ResultBuffer.ElementSize;
-			int32 resultComponents = ResultChannel.ComponentCount;
-			int32 resultChannelSize = GetMeshFormatData(ResultChannel.Format).SizeInBytes * resultComponents;
-			uint8* pResultBuf = ResultBuffer.Data.GetData() + ResultOffsetElements*ResultBuffer.ElementSize;
-			pResultBuf += ResultChannel.Offset;
+			int32 ResultElemSize = ResultBuffer.ElementSize;
+			int32 ResultComponents = ResultChannel.ComponentCount;
+			int32 ResultChannelSize = GetMeshFormatData(ResultChannel.Format).SizeInBytes * ResultComponents;
+			uint8* ResultBuf = ResultBuffer.Data.GetData() + ResultOffsetElements*ResultBuffer.ElementSize;
+			ResultBuf += ResultChannel.Offset;
 
 			// Case 1: Special semantics that may be implicit or relative
 			//---------------------------------------------------------------------------------
@@ -74,7 +74,7 @@ namespace mu
 					if (bHasSameFormat)
 					{
 						check(SourceChannel == ResultChannel);
-						FMemory::Memcpy(pResultBuf,SourceBuffer.Data.GetData(),SourceBuffer.Data.Num());
+						FMemory::Memcpy(ResultBuf,SourceBuffer.Data.GetData(),SourceBuffer.Data.Num());
 					}
 					else
 					{
@@ -84,7 +84,7 @@ namespace mu
 						const uint32* SourceData = reinterpret_cast<const uint32*>(SourceBuffer.Data.GetData());
 
 						check(ResultChannel.Format == EMeshBufferFormat::UInt64);
-						uint64* ResultData = reinterpret_cast<uint64*>(pResultBuf);
+						uint64* ResultData = reinterpret_cast<uint64*>(ResultBuf);
 
 						for (int32 i = 0; i < SourceElementCount; ++i)
 						{
@@ -101,7 +101,7 @@ namespace mu
 					check(IDPrefix);
 
 					check(ResultChannel.Format == EMeshBufferFormat::UInt64);
-					uint64* ResultData = reinterpret_cast<uint64*>(pResultBuf);
+					uint64* ResultData = reinterpret_cast<uint64*>(ResultBuf);
 
 					for (int32 VertexIndex = 0; VertexIndex < SourceElementCount; ++VertexIndex)
 					{
@@ -127,7 +127,7 @@ namespace mu
 					if (bHasSameFormat)
 					{
 						check(SourceChannel==ResultChannel);
-						FMemory::Memcpy(pResultBuf, SourceBuffer.Data.GetData(), SourceBuffer.Data.Num());
+						FMemory::Memcpy(ResultBuf, SourceBuffer.Data.GetData(), SourceBuffer.Data.Num());
 					}
 					else
 					{
@@ -136,7 +136,7 @@ namespace mu
 						const uint16* SourceData = reinterpret_cast<const uint16*>(SourceBuffer.Data.GetData());
 
 						check(ResultChannel.Format == EMeshBufferFormat::UInt64);
-						uint64* ResultData = reinterpret_cast<uint64*>(pResultBuf);
+						uint64* ResultData = reinterpret_cast<uint64*>(ResultBuf);
 
 						for (int32 i = 0; i < SourceElementCount; ++i)
 						{
@@ -178,12 +178,12 @@ namespace mu
 					{
 						for (int32 v = 0; v < SourceElementCount; ++v)
 						{
-							float* pTypedResultBuf = (float*)pResultBuf;
-							for (int32 i = 0; i < resultComponents; ++i)
+							float* pTypedResultBuf = (float*)ResultBuf;
+							for (int32 i = 0; i < ResultComponents; ++i)
 							{
 								pTypedResultBuf[i] = 1.0f;
 							}
-							pResultBuf += resultElemSize;
+							ResultBuf += ResultElemSize;
 						}
 						break;
 					}
@@ -192,12 +192,12 @@ namespace mu
 					{
 						for (int32 v = 0; v < SourceElementCount; ++v)
 						{
-							uint8* pTypedResultBuf = (uint8*)pResultBuf;
-							for (int32 i = 0; i < resultComponents; ++i)
+							uint8* pTypedResultBuf = (uint8*)ResultBuf;
+							for (int32 i = 0; i < ResultComponents; ++i)
 							{
 								pTypedResultBuf[i] = 255;
 							}
-							pResultBuf += resultElemSize;
+							ResultBuf += ResultElemSize;
 						}
 						break;
 					}
@@ -206,12 +206,12 @@ namespace mu
 					{
 						for (int32 v = 0; v < SourceElementCount; ++v)
 						{
-							uint16* pTypedResultBuf = (uint16*)pResultBuf;
-							for (int32 i = 0; i < resultComponents; ++i)
+							uint16* pTypedResultBuf = (uint16*)ResultBuf;
+							for (int32 i = 0; i < ResultComponents; ++i)
 							{
 								pTypedResultBuf[i] = 65535;
 							}
-							pResultBuf += resultElemSize;
+							ResultBuf += ResultElemSize;
 						}
 						break;
 					}
@@ -228,8 +228,8 @@ namespace mu
 					// TODO: and maybe raise a warning?
 					for (int32 v = 0; v < SourceElementCount; ++v)
 					{
-						FMemory::Memzero(pResultBuf, resultChannelSize);
-						pResultBuf += resultElemSize;
+						FMemory::Memzero(ResultBuf, ResultChannelSize);
+						ResultBuf += ResultElemSize;
 					}
 				}
 
@@ -241,105 +241,116 @@ namespace mu
 			//---------------------------------------------------------------------------------
 			{
 				// Get the data about the source format
-				EMeshBufferSemantic sourceSemantic;
-				int32 sourceSemanticIndex;
-				EMeshBufferFormat sourceFormat;
-				int32 sourceComponents;
-				int32 sourceOffset;
+				EMeshBufferSemantic SourceSemantic;
+				int32 SourceSemanticIndex;
+				EMeshBufferFormat SourceFormat;
+				int32 SourceComponents;
+				int32 SourceOffset;
 				Source.GetChannel
 				(
 					SourceBufferIndex, SourceChannelIndex,
-					&sourceSemantic, &sourceSemanticIndex,
-					&sourceFormat, &sourceComponents,
-					&sourceOffset
+					&SourceSemantic, &SourceSemanticIndex,
+					&SourceFormat, &SourceComponents,
+					&SourceOffset
 				);
-				check(sourceSemantic == ResultChannel.Semantic
+				check(SourceSemantic == ResultChannel.Semantic
 					&&
-					sourceSemanticIndex == ResultChannel.SemanticIndex);
+					SourceSemanticIndex == ResultChannel.SemanticIndex);
 
-				int32 sourceElemSize = Source.GetElementSize(SourceBufferIndex);
-				const uint8* pSourceBuf = Source.GetBufferData(SourceBufferIndex);
-				pSourceBuf += sourceOffset;
+				int32 SourceElemSize = Source.GetElementSize(SourceBufferIndex);
+				const uint8* SourceBuf = Source.GetBufferData(SourceBufferIndex);
+				SourceBuf += SourceOffset;
 
 				// Copy element by element
-				for (int32 v = 0; v < SourceElementCount; ++v)
+				if (ResultChannel.Format == SourceFormat && ResultComponents == SourceComponents)
 				{
-					if (ResultChannel.Format == sourceFormat && resultComponents == sourceComponents)
+					for (int32 v = 0; v < SourceElementCount; ++v)
 					{
-						FMemory::Memcpy(pResultBuf, pSourceBuf, resultChannelSize);
+						FMemory::Memcpy(ResultBuf, SourceBuf, ResultChannelSize);
+						ResultBuf += ResultElemSize;
+						SourceBuf += SourceElemSize;
 					}
-					else if (ResultChannel.Format == EMeshBufferFormat::PackedDir8_W_TangentSign
-						||
-						ResultChannel.Format == EMeshBufferFormat::PackedDirS8_W_TangentSign)
-					{
-						check(sourceComponents >= 3);
-						check(resultComponents == 4);
+				}
+				else if (ResultChannel.Format == EMeshBufferFormat::PackedDir8_W_TangentSign
+					||
+					ResultChannel.Format == EMeshBufferFormat::PackedDirS8_W_TangentSign)
+				{
+					check(SourceComponents >= 3);
+					check(ResultComponents == 4);
 
+					// Look for the full tangent space if not done already
+					int32 tanXBuf = -1, tanXChan = -1, tanYBuf = -1, tanYChan = -1, tanZBuf = -1, tanZChan = -1;
+					Source.FindChannel(EMeshBufferSemantic::Tangent, ResultChannel.SemanticIndex, &tanXBuf, &tanXChan);
+					Source.FindChannel(EMeshBufferSemantic::Binormal, ResultChannel.SemanticIndex, &tanYBuf, &tanYChan);
+					Source.FindChannel(EMeshBufferSemantic::Normal, ResultChannel.SemanticIndex, &tanZBuf, &tanZChan);
+
+					UntypedMeshBufferIteratorConst xIt(Source, EMeshBufferSemantic::Tangent, ResultChannel.SemanticIndex);
+					UntypedMeshBufferIteratorConst yIt(Source, EMeshBufferSemantic::Binormal, ResultChannel.SemanticIndex);
+					UntypedMeshBufferIteratorConst zIt(Source, EMeshBufferSemantic::Normal, ResultChannel.SemanticIndex);
+
+					for (int32 v = 0; v < SourceElementCount; ++v)
+					{
 						// convert the 3 first components
 						for (int32 i = 0; i < 3; ++i)
 						{
-							if (i < sourceComponents)
+							if (i < SourceComponents)
 							{
 								ConvertData
 								(
 									i,
-									pResultBuf, ResultChannel.Format,
-									pSourceBuf, sourceFormat
+									ResultBuf, ResultChannel.Format,
+									SourceBuf, SourceFormat
 								);
 							}
 						}
 
-
 						// Add the tangent sign
-						uint8* pData = reinterpret_cast<uint8*>(pResultBuf);
-
-						// Look for the full tangent space
-						int32 tanXBuf, tanXChan, tanYBuf, tanYChan, tanZBuf, tanZChan;
-						Source.FindChannel(EMeshBufferSemantic::Tangent, ResultChannel.SemanticIndex, &tanXBuf, &tanXChan);
-						Source.FindChannel(EMeshBufferSemantic::Binormal, ResultChannel.SemanticIndex, &tanYBuf, &tanYChan);
-						Source.FindChannel(EMeshBufferSemantic::Normal, ResultChannel.SemanticIndex, &tanZBuf, &tanZChan);
-
 						if (tanXBuf >= 0 && tanYBuf >= 0 && tanZBuf >= 0)
 						{
-							UntypedMeshBufferIteratorConst xIt(Source, EMeshBufferSemantic::Tangent, ResultChannel.SemanticIndex);
-							UntypedMeshBufferIteratorConst yIt(Source, EMeshBufferSemantic::Binormal, ResultChannel.SemanticIndex);
-							UntypedMeshBufferIteratorConst zIt(Source, EMeshBufferSemantic::Normal, ResultChannel.SemanticIndex);
-
-							xIt += v;
-							yIt += v;
-							zIt += v;
-
 							FMatrix44f Mat(xIt.GetAsVec3f(), yIt.GetAsVec3f(), zIt.GetAsVec3f(), FVector3f(0, 0, 0));
 
-							uint8 sign = 0;
 							if (ResultChannel.Format == EMeshBufferFormat::PackedDir8_W_TangentSign)
 							{
-								sign = Mat.RotDeterminant() < 0 ? 0 : 255;
+								uint8* pData = reinterpret_cast<uint8*>(ResultBuf);
+								uint8 Sign = Mat.RotDeterminant() < 0 ? 0 : 255;
+								pData[3] = Sign;
 							}
 							else if (ResultChannel.Format == EMeshBufferFormat::PackedDirS8_W_TangentSign)
 							{
-								sign = Mat.RotDeterminant() < 0 ? -128 : 127;
+								int8* pData = reinterpret_cast<int8*>(ResultBuf);
+								int8 Sign = Mat.RotDeterminant() < 0 ? -128 : 127;
+								pData[3] = Sign;
 							}
-							pData[3] = sign;
+
+							xIt++;
+							yIt++;
+							zIt++;
 						}
 						else
 						{
 							// At least initialize it to avoid garbage.
+							int8* pData = reinterpret_cast<int8*>(ResultBuf);
 							pData[3] = 0;
 						}
+						ResultBuf += ResultElemSize;
+						SourceBuf += SourceElemSize;
+
 					}
-					else
+				}
+				else
+				{
+					for (int32 v = 0; v < SourceElementCount; ++v)
 					{
 						// Convert formats
-						for (int32 i = 0; i < resultComponents; ++i)
+						for (int32 i = 0; i < ResultComponents; ++i)
 						{
-							if (i < sourceComponents)
+							if (i < SourceComponents)
 							{
 								ConvertData
 								(
 									i,
-									pResultBuf, ResultChannel.Format,
-									pSourceBuf, sourceFormat
+									ResultBuf, ResultChannel.Format,
+									SourceBuf, SourceFormat
 								);
 							}
 							else
@@ -347,7 +358,7 @@ namespace mu
 								// Add zeros. TODO: Warning?
 								FMemory::Memzero
 								(
-									pResultBuf + GetMeshFormatData(ResultChannel.Format).SizeInBytes * i,
+									ResultBuf + GetMeshFormatData(ResultChannel.Format).SizeInBytes * i,
 									GetMeshFormatData(ResultChannel.Format).SizeInBytes
 								);
 							}
@@ -357,34 +368,34 @@ namespace mu
 						// Extra step to normalise some semantics in some formats
 						// TODO: Make it optional, and add different normalisation types n, n^2
 						// TODO: Optimise
-						if (sourceSemantic == EMeshBufferSemantic::BoneWeights)
+						if (SourceSemantic == EMeshBufferSemantic::BoneWeights)
 						{
 							if (ResultChannel.Format == EMeshBufferFormat::NUInt8)
 							{
-								uint8* pData = (uint8*)pResultBuf;
-								uint8 accum = 0;
-								for (int32 i = 0; i < resultComponents; ++i)
+								uint8* Data = (uint8*)ResultBuf;
+								uint8 Accum = 0;
+								for (int32 i = 0; i < ResultComponents; ++i)
 								{
-									accum += pData[i];
+									Accum += Data[i];
 								}
-								pData[0] += 255 - accum;
+								Data[0] += 255 - Accum;
 							}
 
 							else if (ResultChannel.Format == EMeshBufferFormat::NUInt16)
 							{
-								uint16* pData = (uint16*)pResultBuf;
-								uint16 accum = 0;
-								for (int32 i = 0; i < resultComponents; ++i)
+								uint16* Data = (uint16*)ResultBuf;
+								uint16 Accum = 0;
+								for (int32 i = 0; i < ResultComponents; ++i)
 								{
-									accum += pData[i];
+									Accum += Data[i];
 								}
-								pData[0] += 65535 - accum;
+								Data[0] += 65535 - Accum;
 							}
 						}
-					}
 
-					pResultBuf += resultElemSize;
-					pSourceBuf += sourceElemSize;
+						ResultBuf += ResultElemSize;
+						SourceBuf += SourceElemSize;
+					}
 				}
 			}
 		}
@@ -672,6 +683,8 @@ namespace mu
 
 	void MeshOptimizeBuffers( FMesh* InMesh )
 	{
+		MUTABLE_CPUPROFILER_SCOPE(MeshOptimizeBuffers);
+
 		if (!InMesh)
 		{
 			return;

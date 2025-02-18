@@ -32,6 +32,6 @@ namespace mu
     void MeshFormatBuffer( const FMeshBufferSet& Source, FMeshBuffer& Result, int32 ResultElementOffset, bool bHasSpecialSemantics, uint32 IDPrefix);
 
 	/** Try to reduce the mesh size by reducing the component count, and data type of some buffers. */
-	void MeshOptimizeBuffers( FMesh* );
+	MUTABLERUNTIME_API void MeshOptimizeBuffers( FMesh* );
 
 }

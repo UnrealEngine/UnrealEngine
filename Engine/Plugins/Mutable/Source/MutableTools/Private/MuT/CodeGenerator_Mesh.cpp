@@ -196,6 +196,16 @@ namespace mu
 		int32 TexCoordsBufferIndex = -1;
 		int32 TexCoordsChannelIndex = -1;
 		Mesh->GetVertexBuffers().FindChannel(EMeshBufferSemantic::TexCoords, LayoutChannel, &TexCoordsBufferIndex, &TexCoordsChannelIndex);
+
+
+		if (TexCoordsBufferIndex<0 || TexCoordsChannelIndex<0)
+		{
+			// This is actually fine when using shared materials across LODs
+			FString Msg = FString::Printf(TEXT("LOD %d : Trying to generate layout for missing UV channel %d. No layout blocks generated."), StaticMeshOptions.LODIndex, LayoutChannel);
+			ErrorLog->Add(Msg, ELMT_INFO, ErrorContext);
+			return;
+		}
+
 		check(TexCoordsBufferIndex >= 0);
 		check(TexCoordsChannelIndex >= 0);
 
@@ -769,7 +779,8 @@ namespace mu
 				InOptions
 			);
 
-			BaseTask = GenerateMesh(StaticOptions, BaseOptionsTask, node.m_pBase );
+			FMeshGenerationStaticOptions BaseStaticOptions = StaticOptions;
+			BaseTask = GenerateMesh(BaseStaticOptions, BaseOptionsTask, node.m_pBase );
         }
 
         // Target

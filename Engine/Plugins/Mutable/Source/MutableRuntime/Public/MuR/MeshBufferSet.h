@@ -137,27 +137,18 @@ namespace mu
 	/** */
 	struct FMeshBufferChannel
 	{
-		FMeshBufferChannel()
-		{
-			Semantic = EMeshBufferSemantic::None;
-			Format = EMeshBufferFormat::None;
-			SemanticIndex = 0;
-			Offset = 0;
-			ComponentCount = 0;
-		}
+		EMeshBufferSemantic Semantic = EMeshBufferSemantic::None;
 
-		EMeshBufferSemantic Semantic;
-
-		EMeshBufferFormat Format;
+		EMeshBufferFormat Format = EMeshBufferFormat::None;
 
 		/** Index of the semantic, in case there are more than one of this type. */
-		int32 SemanticIndex;
+		int32 SemanticIndex = 0;
 
 		/** Offset in bytes from the begining of a buffer element */
-		uint16 Offset;
+		uint16 Offset = 0;
 
 		/** Number of components of the type in Format for every value in the channel */
-		uint16 ComponentCount;
+		uint16 ComponentCount = 0;
 
 		inline bool operator==(const FMeshBufferChannel& Other) const
 		{

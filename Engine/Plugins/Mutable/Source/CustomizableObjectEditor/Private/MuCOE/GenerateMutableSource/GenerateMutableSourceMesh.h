@@ -17,6 +17,12 @@ class UStaticMesh;
 class UStreamableRenderAsset;
 struct FMutableGraphGenerationContext;
 struct FMutableGraphMeshGenerationData;
+struct FMutableCompilationContext;
+
+namespace mu
+{
+	class FMeshBufferSet;
+}
 
 
 /** Returns the corrected LOD and Section Index when using Automatic LOD From Mesh strategy.
@@ -104,3 +110,10 @@ TSharedPtr<mu::FMesh> BuildMorphedMutableMesh(const UEdGraphPin* BaseSourcePin, 
  * @param bOnlyConnectedLOD Corrected LOD and Section will unconditionally always be the connected ones.
  * @return  Mutable Mesh Node. */
 mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, FMutableGraphMeshGenerationData& MeshData, uint32 SurfaceMetadataId, bool bLinkedToExtendMaterial, bool bOnlyConnectedLOD);
+
+
+/** */
+extern void SetSurfaceFormat(FMutableCompilationContext&,
+	mu::FMeshBufferSet& OutVertexBufferFormat, 
+	mu::FMeshBufferSet& OutIndexBufferFormat, 
+	const FMutableGraphMeshGenerationData& MeshData);
