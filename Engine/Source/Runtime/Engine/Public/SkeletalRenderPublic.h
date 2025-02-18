@@ -289,8 +289,9 @@ public:
 	virtual void UpdateRayTracingGeometry(FRHICommandListBase& RHICmdList, FSkeletalMeshLODRenderData& LODModel, uint32 LODIndex, TArray<FBufferRHIRef>& VertexBuffers) {}
 
 	/** Queue ray tracing geometry update if pending */
-	virtual void QueuePendingRayTracingGeometryUpdate(FRHICommandListBase& RHICmdList) {}
-
+	UE_DEPRECATED(5.6, "QueuePendingRayTracingGeometryUpdate is no longer used, but bRequiresRebuild flag on FRayTracingGeometry is used to check if ray tracing geometry needs to be updated during FRayTracingGeometry")
+	void QueuePendingRayTracingGeometryUpdate(FRHICommandListBase& RHICmdList) {}
+	   
 #endif // RHI_RAYTRACING
 
 	/** Called when that component transform has changed */
@@ -350,7 +351,6 @@ public:
 #if RHI_RAYTRACING
 	bool bSupportRayTracing;
 	bool bHiddenMaterialVisibilityDirtyForRayTracing;
-	bool bRayTracingGeometryRequiresUpdate;
 	int32 RayTracingMinLOD;
 #endif
 

@@ -25,7 +25,6 @@
 
 enum class EGPUSkinCacheEntryMode;
 class FGPUSkinCache;
-class IRayTracingDynamicGeometryUpdateManager;
 class FSkeletalMeshUpdater;
 class FSkeletalMeshObjectGPUSkin;
 class FSkeletalMeshUpdatePacketGPUSkin;
@@ -395,10 +394,9 @@ public:
 	/** Geometry for ray tracing. */
 	FRayTracingGeometry RayTracingGeometry;	
 	FRWBuffer RayTracingDynamicVertexBuffer;
-	IRayTracingDynamicGeometryUpdateManager* RayTracingDynamicGeometryUpdateManager;
 
-	FRayTracingGeometry* GetRayTracingGeometry() { check(!bRayTracingGeometryRequiresUpdate);  return &RayTracingGeometry; }
-	const FRayTracingGeometry* GetRayTracingGeometry() const { check(!bRayTracingGeometryRequiresUpdate);  return &RayTracingGeometry; }
+	FRayTracingGeometry* GetRayTracingGeometry() { return &RayTracingGeometry; }
+	const FRayTracingGeometry* GetRayTracingGeometry() const { return &RayTracingGeometry; }
 
 	/** Return the internal vertex buffer only when initialized otherwise used the shared vertex buffer - needs to be updated every frame */
 	FRWBuffer* GetRayTracingDynamicVertexBuffer() { return RayTracingDynamicVertexBuffer.NumBytes > 0 ? &RayTracingDynamicVertexBuffer : nullptr; }
@@ -422,9 +420,7 @@ public:
 	 * the updated vertex buffers from here with a passthrough vertex factory.
 	 */
 	virtual void UpdateRayTracingGeometry(FRHICommandListBase& RHICmdList, FSkeletalMeshLODRenderData& LODModel, uint32 LODIndex, TArray<FBufferRHIRef>& VertexBuffers) override;
-
-	virtual void QueuePendingRayTracingGeometryUpdate(FRHICommandListBase& RHICmdList) override;
-
+	
 #endif // RHI_RAYTRACING
 
 	virtual int32 GetLOD() const override
@@ -520,7 +516,7 @@ private:
 
 	static void UpdateRayTracingGeometry_Internal(
 		FSkeletalMeshLODRenderData& LODModel, uint32 LODIndex, TArray<FBufferRHIRef>& VertexBuffers,
-		FRayTracingGeometry& RayTracingGeometry, bool bAnySegmentUsesWorldPositionOffset, FSkeletalMeshObject* MeshObject, IRayTracingDynamicGeometryUpdateManager* RayTracingUpdateQueue);
+		FRayTracingGeometry& RayTracingGeometry, bool bAnySegmentUsesWorldPositionOffset, FSkeletalMeshObject* MeshObject);
 
 	/**
 	 * Vertex factories and their matrix arrays

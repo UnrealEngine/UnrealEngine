@@ -6,7 +6,6 @@
 #include "RenderUtils.h"
 #include "SkeletalRender.h"
 #include "GPUSkinCache.h"
-#include "RayTracingDynamicGeometryUpdateManagerInterface.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "ShaderParameterUtils.h"
 #include "SceneInterface.h"
@@ -341,10 +340,7 @@ FSkeletalMeshObjectNanite::FSkeletalMeshObjectNanite(const FSkinnedMeshSceneProx
 				PreviousMeshObject->SkinCacheEntryForRayTracing = nullptr;
 			}
 		);
-	}
-
-
-	RayTracingDynamicGeometryUpdateManager = InMeshDesc.GetScene()->GetRayTracingDynamicGeometryUpdateManager();
+	}	
 #endif
 
 	for (int32 LODIndex = 0; LODIndex < InRenderData->LODRenderData.Num(); ++LODIndex)
@@ -417,18 +413,6 @@ void FSkeletalMeshObjectNanite::ReleaseResources()
 			*PtrSkinCacheEntry = nullptr;
 		}
 	);
-
-	if (RayTracingDynamicGeometryUpdateManager != nullptr)
-	{
-		ENQUEUE_RENDER_COMMAND(ReleaseRayTracingDynamicVertexBuffer)(UE::RenderCommandPipe::SkeletalMesh,
-			[RayTracingDynamicGeometryUpdateManager = RayTracingDynamicGeometryUpdateManager, RayTracingGeometryPtr = &RayTracingGeometry](FRHICommandList& RHICmdList) mutable
-			{
-				if (RayTracingDynamicGeometryUpdateManager != nullptr)
-				{
-					RayTracingDynamicGeometryUpdateManager->RemoveGeometryToUpdate(RayTracingGeometryPtr);
-				}
-			});
-	}
 #endif
 }
 
@@ -777,30 +761,7 @@ void FSkeletalMeshObjectNanite::UpdateRayTracingGeometry(FRHICommandListBase& RH
 	// TODO: Support WPO
 	const bool bAnySegmentUsesWorldPositionOffset = false;
 
-	FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry_Internal(LODModel, LODIndex, VertexBuffers, RayTracingGeometry, bAnySegmentUsesWorldPositionOffset, this, RayTracingDynamicGeometryUpdateManager);
-}
-
-void FSkeletalMeshObjectNanite::QueuePendingRayTracingGeometryUpdate(FRHICommandListBase& RHICmdList)
-{
-	if (IsRayTracingEnabled() && bSupportRayTracing)
-	{
-		// TODO: Support WPO
-		//const bool bAnySegmentUsesWorldPositionOffset = false;
-
-		if (!RayTracingGeometry.IsValid() || RayTracingGeometry.IsEvicted())
-		{
-			// Only create RHI object but enqueue actual BLAS creation so they can be accumulated
-			RayTracingGeometry.CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Skip);
-
-			bRayTracingGeometryRequiresUpdate = /*!bAnySegmentUsesWorldPositionOffset &&*/ RayTracingGeometry.IsValid();
-		}
-
-		if (bRayTracingGeometryRequiresUpdate)
-		{
-			RayTracingDynamicGeometryUpdateManager->AddGeometryToUpdate(&RayTracingGeometry);
-			bRayTracingGeometryRequiresUpdate = false;
-		}
-	}
+	FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry_Internal(LODModel, LODIndex, VertexBuffers, RayTracingGeometry, bAnySegmentUsesWorldPositionOffset, this);
 }
 #endif
 

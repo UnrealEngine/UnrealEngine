@@ -2690,11 +2690,17 @@ void FSkinnedSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollec
 		return;
 	}
 
-	MeshObject->QueuePendingRayTracingGeometryUpdate(Collector.GetRHICommandList());
-
+	// Make sure the is a ray tracing geometry object
 	FRayTracingGeometry* RayTracingGeometry = MeshObject->GetRayTracingGeometry();
+	if (RayTracingGeometry == nullptr)
+	{
+		return;
+	}
 
-	if (RayTracingGeometry && RayTracingGeometry->IsValid())
+	// Update BLAS if build is required, RT geometry is not valid or evicted
+	bool bRequiresUpdate = RayTracingGeometry->GetRequiresUpdate() || !RayTracingGeometry->IsValid() || RayTracingGeometry->IsEvicted();
+
+	if (RayTracingGeometry)
 	{
 		// Setup materials for each segment
 		const int32 LODIndex = MeshObject->GetRayTracingLOD();
@@ -2751,6 +2757,13 @@ void FSkinnedSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollec
 				true
 			}
 		);*/
+		if (bRequiresUpdate)
+		{
+			// No compute shader update required - just a BLAS build/update
+			FRayTracingDynamicGeometryUpdateParams UpdateParams;
+			UpdateParams.Geometry = RayTracingGeometry;
+			Collector.AddRayTracingGeometryUpdate(MoveTemp(UpdateParams));
+		}
 
 		Collector.AddRayTracingInstance(MoveTemp(RayTracingInstance));
 	}

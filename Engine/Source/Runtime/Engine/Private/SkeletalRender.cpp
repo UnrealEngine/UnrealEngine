@@ -73,7 +73,6 @@ FSkeletalMeshObject::FSkeletalMeshObject(const FSkinnedMeshSceneProxyDesc& InMes
 #if RHI_RAYTRACING
 , bSupportRayTracing(IsSkeletalMeshRayTracingSupported() && InMeshDesc.GetSkinnedAsset()->GetSupportRayTracing())
 , bHiddenMaterialVisibilityDirtyForRayTracing(false)
-, bRayTracingGeometryRequiresUpdate(false)
 , RayTracingMinLOD(InMeshDesc.GetSkinnedAsset()->GetRayTracingMinLOD())
 #endif
 #if !UE_BUILD_SHIPPING

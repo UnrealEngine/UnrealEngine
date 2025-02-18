@@ -3301,7 +3301,7 @@ public:
 #endif //WITH_EDITOR
 
 #if RHI_RAYTRACING
-	class IRayTracingDynamicGeometryUpdateManager* RayTracingDynamicGeometryUpdateManager;
+	class FRayTracingDynamicGeometryUpdateManager* RayTracingDynamicGeometryUpdateManager;
 #endif
 
 	/** Collection of scene render extensions. */
@@ -3601,7 +3601,7 @@ public:
 
 #if RHI_RAYTRACING
 	virtual void UpdateCachedRayTracingState(class FPrimitiveSceneProxy* SceneProxy) override;
-	virtual IRayTracingDynamicGeometryUpdateManager* GetRayTracingDynamicGeometryUpdateManager() override
+	FRayTracingDynamicGeometryUpdateManager* GetRayTracingDynamicGeometryUpdateManager()
 	{
 		return RayTracingDynamicGeometryUpdateManager;
 	}

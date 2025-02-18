@@ -94,7 +94,10 @@ public:
 		StreamedIn = 1 << 2,
 
 		// If the geometry is initialized but was evicted
-		Evicted = 1 << 3
+		Evicted = 1 << 3,
+
+		// If geometry requires an update (dynamic geometry only)
+		RequiresUpdate = 1 << 4
 	};
 	FRIEND_ENUM_CLASS_FLAGS(EGeometryStateFlags);
 
@@ -122,6 +125,23 @@ public:
 		else
 		{
 			EnumRemoveFlags(GeometryState, EGeometryStateFlags::RequiresBuild);
+		}
+	}
+
+	bool GetRequiresUpdate() const
+	{
+		return EnumHasAnyFlags(GeometryState, EGeometryStateFlags::RequiresUpdate);
+	}
+
+	void SetRequiresUpdate(bool bUpdate)
+	{
+		if (bUpdate)
+		{
+			EnumAddFlags(GeometryState, EGeometryStateFlags::RequiresUpdate);
+		}
+		else
+		{
+			EnumRemoveFlags(GeometryState, EGeometryStateFlags::RequiresUpdate);
 		}
 	}
 

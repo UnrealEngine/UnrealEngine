@@ -259,37 +259,6 @@ int64 FRayTracingDynamicGeometryUpdateManager::BeginUpdate()
 	return SharedBufferGenerationID;
 }
 
-void FRayTracingDynamicGeometryUpdateManager::AddGeometryToUpdate(FRayTracingGeometry* RayTracingGeometry)
-{
-	checkf(RayTracingGeometry->GetRHI() != nullptr, TEXT("FRayTracingGeometry needs to have a valid RHI to be updated by FRayTracingDynamicGeometryUpdateManager."));
-
-	EAccelerationStructureBuildMode RequestedBuildMode = RayTracingGeometry->GetRequiresBuild() ? EAccelerationStructureBuildMode::Build : EAccelerationStructureBuildMode::Update;
-
-	FScopeLock Lock(&RTGeometriesToUpdateCS);
-	EAccelerationStructureBuildMode* CurrentBuildMode = RTGeometriesToUpdate.Find(RayTracingGeometry);
-	if (CurrentBuildMode == nullptr)
-	{
-		RTGeometriesToUpdate.Add(RayTracingGeometry, RequestedBuildMode);
-	}
-	// If currently updating but need full rebuild then update the stored build mode
-	else if (*CurrentBuildMode == EAccelerationStructureBuildMode::Update && RequestedBuildMode == EAccelerationStructureBuildMode::Build)
-	{
-		*CurrentBuildMode = RequestedBuildMode;
-	}
-
-	RayTracingGeometry->SetRequiresBuild(false);
-}
-
-void FRayTracingDynamicGeometryUpdateManager::RemoveGeometryToUpdate(FRayTracingGeometry* RayTracingGeometry)
-{
-	FScopeLock Lock(&RTGeometriesToUpdateCS);
-	if (RTGeometriesToUpdate.Find(RayTracingGeometry) != nullptr)
-	{
-		checkf(false, TEXT("Shouldn't find active raytracing geometries anymore in the dynamic update manager, because all pending ones should have been either processed or cleared already"));
-		RTGeometriesToUpdate.Remove(RayTracingGeometry);
-	}
-}
-
 void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryToUpdate(
 	FRHICommandListBase& RHICmdList,
 	const FScene* Scene,
@@ -300,7 +269,6 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryToUpdate(
 )
 {
 	FRayTracingGeometry& Geometry = *UpdateParams.Geometry;
-	bool bUsingIndirectDraw = UpdateParams.bUsingIndirectDraw;
 	uint32 NumMaxVertices = UpdateParams.NumVertices;
 
 	FRWBuffer* RWBuffer = UpdateParams.Buffer;
@@ -313,158 +281,28 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryToUpdate(
 		ReferencedUniformBuffers.Add(View->ViewUniformBuffer);
 	}
 
-	// If update params didn't provide a buffer then use a shared vertex position buffer
-	if (RWBuffer == nullptr)
-	{
-		FVertexPositionBuffer* VertexPositionBuffer = nullptr;
-		for (FVertexPositionBuffer* Buffer : VertexPositionBuffers)
-		{
-			if (Buffer->RWBuffer.NumBytes >= (UpdateParams.VertexBufferSize + Buffer->UsedSize))
-			{
-				VertexPositionBuffer = Buffer;
-				break;
-			}
-		}
-
-		// Allocate a new buffer?
-		if (VertexPositionBuffer == nullptr)
-		{
-			VertexPositionBuffer = new FVertexPositionBuffer;
-			VertexPositionBuffers.Add(VertexPositionBuffer);
-
-			static const uint32 VertexBufferCacheSize = GRTDynGeomSharedVertexBufferSizeInMB * 1024 * 1024;
-			uint32 AllocationSize = FMath::Max(VertexBufferCacheSize, UpdateParams.VertexBufferSize);
-
-			VertexPositionBuffer->RWBuffer.Initialize(RHICmdList, TEXT("FRayTracingDynamicGeometryUpdateManager::RayTracingDynamicVertexBuffer"), sizeof(float), AllocationSize / sizeof(float), PF_R32_FLOAT, BUF_UnorderedAccess | BUF_ShaderResource);
-			VertexPositionBuffer->UsedSize = 0;
-		}
-
-		// Update the last used generation ID
-		VertexPositionBuffer->LastUsedGenerationID = SharedBufferGenerationID;
-
-		// Get the offset and update used size
-		VertexBufferOffset = VertexPositionBuffer->UsedSize;
-		VertexPositionBuffer->UsedSize += UpdateParams.VertexBufferSize;
-
-		// Make sure vertex buffer offset is aligned to 16 (required for Raw SRV views)
-		VertexPositionBuffer->UsedSize = Align(VertexPositionBuffer->UsedSize, RHI_RAW_VIEW_ALIGNMENT);
-
-		bUseSharedVertexBuffer = true;
-		RWBuffer = &VertexPositionBuffer->RWBuffer;
-	}
-	check(IsAligned(VertexBufferOffset, RHI_RAW_VIEW_ALIGNMENT));
-
 	FRayTracingDynamicGeometryBuildParams GeometryBuildParams;
 	GeometryBuildParams.ViewUniformBuffer = View->ViewUniformBuffer;
 	GeometryBuildParams.DispatchCommands.Reserve(UpdateParams.MeshBatches.Num());
 
-	const int32 PSOCollectorIndex = FPSOCollectorCreateManager::GetIndex(EShadingPath::Deferred, RayTracingDynamicGeometryPSOCollectorName);
-
-	for (const FMeshBatch& MeshBatch : UpdateParams.MeshBatches)
+	// Only update when we have mesh batches
+	if (!UpdateParams.MeshBatches.IsEmpty())
 	{
-		if (!ensureMsgf(MeshBatch.VertexFactory->GetType()->SupportsRayTracingDynamicGeometry(),
-			TEXT("FRayTracingDynamicGeometryConverterCS doesn't support %s. Skipping rendering of %s.  This can happen when the skinning cache runs out of space and falls back to GPUSkinVertexFactory."),
-			MeshBatch.VertexFactory->GetType()->GetName(), *PrimitiveSceneProxy->GetOwnerName().ToString()))
+		// If update params didn't provide a buffer then use a shared vertex position buffer
+		if (RWBuffer == nullptr)
 		{
-			continue;
+			RWBuffer = AllocateSharedBuffer(RHICmdList, UpdateParams.VertexBufferSize, VertexBufferOffset);
+			bUseSharedVertexBuffer = true;
 		}
-
-		const FMaterialRenderProxy* MaterialRenderProxyPtr = MeshBatch.MaterialRenderProxy;
-		while (MaterialRenderProxyPtr)
-		{
-			const FMaterial* MaterialPtr = MaterialRenderProxyPtr->GetMaterialNoFallback(Scene->GetFeatureLevel());
-			if (MaterialPtr && MaterialPtr->GetRenderingThreadShaderMap())
-			{
-				const FMaterial& Material = *MaterialPtr;
-				const FMaterialRenderProxy& MaterialRenderProxy = *MaterialRenderProxyPtr;
-
-				auto* MaterialInterface = Material.GetMaterialInterface();
-
-				FMeshComputeDispatchCommand DispatchCmd;
-
-				FMaterialShaderTypes ShaderTypes;
-				ShaderTypes.AddShaderType<FRayTracingDynamicGeometryConverterCS>();
-
-				FMaterialShaders MaterialShaders;
-				if (Material.TryGetShaders(ShaderTypes, MeshBatch.VertexFactory->GetType(), MaterialShaders))
-				{
-					TShaderRef<FRayTracingDynamicGeometryConverterCS> Shader;
-					MaterialShaders.TryGetShader(SF_Compute, Shader);
-							
-					FMeshProcessorShaders MeshProcessorShaders;
-					MeshProcessorShaders.ComputeShader = Shader;
-
-					DispatchCmd.MaterialShader = Shader;
-					FMeshDrawShaderBindings& ShaderBindings = DispatchCmd.ShaderBindings;
-					ShaderBindings.Initialize(MeshProcessorShaders);
-
-					FMeshMaterialShaderElementData ShaderElementData;
-					ShaderElementData.InitializeMeshMaterialData(View, PrimitiveSceneProxy, MeshBatch, -1, false);
-
-					FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings(SF_Compute);
-					Shader->GetShaderBindings(Scene, Scene->GetFeatureLevel(), PrimitiveSceneProxy, MaterialRenderProxy, Material, ShaderElementData, SingleShaderBindings);
-
-					FVertexInputStreamArray DummyArray;
-					FMeshMaterialShader::GetElementShaderBindings(Shader, Scene, View, MeshBatch.VertexFactory, EVertexInputStreamType::Default, Scene->GetFeatureLevel(), PrimitiveSceneProxy, MeshBatch, MeshBatch.Elements[0], ShaderElementData, SingleShaderBindings, DummyArray);
-
-					DispatchCmd.TargetBuffer = RWBuffer;
-					DispatchCmd.NumMaxVertices = UpdateParams.NumVertices;
-
-					// Setup the loose parameters directly on the binding
-					uint32 OutputVertexBaseIndex = VertexBufferOffset / sizeof(float);
-					uint32 MinVertexIndex = MeshBatch.Elements[0].MinVertexIndex;
-					uint32 NumCPUVertices = UpdateParams.NumVertices;
-					if (MeshBatch.Elements[0].MinVertexIndex < MeshBatch.Elements[0].MaxVertexIndex)
-					{
-						NumCPUVertices = 1 + MeshBatch.Elements[0].MaxVertexIndex - MeshBatch.Elements[0].MinVertexIndex;
-					}
-
-					const uint32 VertexBufferNumElements = UpdateParams.VertexBufferSize / sizeof(FVector3f) - MinVertexIndex;
-					if (!ensureMsgf(NumCPUVertices <= VertexBufferNumElements,
-						TEXT("%s: Vertex buffer contains %d vertices, but RayTracingDynamicGeometryConverterCS dispatch command expects at least %d."),
-						*PrimitiveSceneProxy->GetOwnerName().ToString(), VertexBufferNumElements, NumCPUVertices))
-					{
-						NumCPUVertices = VertexBufferNumElements;
-					}
-
-					DispatchCmd.NumCPUVertices = NumCPUVertices;
-
-					SingleShaderBindings.Add(Shader->UsingIndirectDraw, bUsingIndirectDraw ? 1 : 0);
-					SingleShaderBindings.Add(Shader->NumVertices, NumCPUVertices);
-					SingleShaderBindings.Add(Shader->MinVertexIndex, MinVertexIndex);
-					SingleShaderBindings.Add(Shader->PrimitiveId, PrimitiveId);
-					SingleShaderBindings.Add(Shader->OutputVertexBaseIndex, OutputVertexBaseIndex);
-					SingleShaderBindings.Add(Shader->bApplyWorldPositionOffset, UpdateParams.bApplyWorldPositionOffset ? 1 : 0);
-					SingleShaderBindings.Add(Shader->InstanceId, UpdateParams.InstanceId);
-					SingleShaderBindings.Add(Shader->WorldToInstance, UpdateParams.WorldToInstance);
-
-#if MESH_DRAW_COMMAND_DEBUG_DATA
-					ShaderBindings.Finalize(&MeshProcessorShaders);
-#endif
-								
-					#if PSO_PRECACHING_VALIDATE
-					FRHIComputeShader* ComputeShader = DispatchCmd.MaterialShader.GetComputeShader();
-					if (ComputeShader != nullptr)
-					{
-						EPSOPrecacheResult PSOPrecacheResult = PipelineStateCache::CheckPipelineStateInCache(ComputeShader);
-						PSOCollectorStats::CheckComputePipelineStateInCache(*ComputeShader, PSOPrecacheResult, &MaterialRenderProxy, PSOCollectorIndex);
-					}
-					#endif
-
-					GeometryBuildParams.DispatchCommands.Add(DispatchCmd);
-
-					break;
-				}
-			}
-
-			MaterialRenderProxyPtr = MaterialRenderProxyPtr->GetFallback(Scene->GetFeatureLevel());
-		}
+		check(IsAligned(VertexBufferOffset, RHI_RAW_VIEW_ALIGNMENT));
+		
+		AddDispatchCommands(Scene, View, PrimitiveSceneProxy, UpdateParams, PrimitiveId, RWBuffer, VertexBufferOffset, GeometryBuildParams);
 	}
 
 	bool bRefit = true;
 
 	// Optionally resize the buffer when not shared (could also be lazy allocated and still empty)
-	if (!bUseSharedVertexBuffer && RWBuffer->NumBytes != UpdateParams.VertexBufferSize)
+	if (!bUseSharedVertexBuffer && RWBuffer && RWBuffer->NumBytes != UpdateParams.VertexBufferSize)
 	{
 		RWBuffer->Initialize(RHICmdList, TEXT("FRayTracingDynamicGeometryUpdateManager::RayTracingDynamicVertexBuffer"), sizeof(float), UpdateParams.VertexBufferSize / sizeof(float), PF_R32_FLOAT, BUF_UnorderedAccess | BUF_ShaderResource);
 		bRefit = false;
@@ -482,7 +320,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryToUpdate(
 
 	check(Geometry.IsInitialized());
 
-	if (Geometry.Initializer.TotalPrimitiveCount != UpdateParams.NumTriangles)
+	if (Geometry.Initializer.TotalPrimitiveCount != UpdateParams.NumTriangles && UpdateParams.NumTriangles > 0)
 	{
 		checkf(Geometry.Initializer.Segments.Num() <= 1, TEXT("Dynamic ray tracing geometry '%s' has an unexpected number of segments."), *Geometry.Initializer.DebugName.ToString());
 		Geometry.Initializer.TotalPrimitiveCount = UpdateParams.NumTriangles;
@@ -494,10 +332,13 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryToUpdate(
 		bRefit = false;
 	}
 
-	for (FRayTracingGeometrySegment& Segment : Geometry.Initializer.Segments)
+	if (RWBuffer)
 	{
-		Segment.VertexBuffer = RWBuffer->Buffer;
-		Segment.VertexBufferOffset = VertexBufferOffset;
+		for (FRayTracingGeometrySegment& Segment : Geometry.Initializer.Segments)
+		{
+			Segment.VertexBuffer = RWBuffer->Buffer;
+			Segment.VertexBufferOffset = VertexBufferOffset;
+		}
 	}
 
 	if (!bRefit)
@@ -539,6 +380,158 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryToUpdate(
 	}
 }
 
+FRWBuffer* FRayTracingDynamicGeometryUpdateManager::AllocateSharedBuffer(FRHICommandListBase& RHICmdList, uint32 VertexBufferSize, uint32& OutVertexBufferOffset)
+{
+	FVertexPositionBuffer* VertexPositionBuffer = nullptr;
+	for (FVertexPositionBuffer* Buffer : VertexPositionBuffers)
+	{
+		if (Buffer->RWBuffer.NumBytes >= (VertexBufferSize + Buffer->UsedSize))
+		{
+			VertexPositionBuffer = Buffer;
+			break;
+		}
+	}
+
+	// Allocate a new buffer?
+	if (VertexPositionBuffer == nullptr)
+	{
+		VertexPositionBuffer = new FVertexPositionBuffer;
+		VertexPositionBuffers.Add(VertexPositionBuffer);
+
+		static const uint32 VertexBufferCacheSize = GRTDynGeomSharedVertexBufferSizeInMB * 1024 * 1024;
+		uint32 AllocationSize = FMath::Max(VertexBufferCacheSize, VertexBufferSize);
+
+		VertexPositionBuffer->RWBuffer.Initialize(RHICmdList, TEXT("FRayTracingDynamicGeometryUpdateManager::RayTracingDynamicVertexBuffer"), sizeof(float), AllocationSize / sizeof(float), PF_R32_FLOAT, BUF_UnorderedAccess | BUF_ShaderResource);
+		VertexPositionBuffer->UsedSize = 0;
+	}
+
+	// Update the last used generation ID
+	VertexPositionBuffer->LastUsedGenerationID = SharedBufferGenerationID;
+
+	// Get the offset and update used size
+	OutVertexBufferOffset = VertexPositionBuffer->UsedSize;
+	VertexPositionBuffer->UsedSize += VertexBufferSize;
+
+	// Make sure vertex buffer offset is aligned to 16 (required for Raw SRV views)
+	VertexPositionBuffer->UsedSize = Align(VertexPositionBuffer->UsedSize, RHI_RAW_VIEW_ALIGNMENT);
+
+	return &VertexPositionBuffer->RWBuffer;
+}
+
+void FRayTracingDynamicGeometryUpdateManager::AddDispatchCommands(
+	const FScene* Scene, 
+	const FSceneView* View, 
+	const FPrimitiveSceneProxy* PrimitiveSceneProxy, 
+	const FRayTracingDynamicGeometryUpdateParams& UpdateParams,
+	uint32 PrimitiveId,
+	FRWBuffer* RWBuffer,
+	uint32 VertexBufferOffset,
+	FRayTracingDynamicGeometryUpdateManager::FRayTracingDynamicGeometryBuildParams& GeometryBuildParams)
+{	
+	const int32 PSOCollectorIndex = FPSOCollectorCreateManager::GetIndex(EShadingPath::Deferred, RayTracingDynamicGeometryPSOCollectorName);
+
+	for (const FMeshBatch& MeshBatch : UpdateParams.MeshBatches)
+	{
+		if (!ensureMsgf(MeshBatch.VertexFactory->GetType()->SupportsRayTracingDynamicGeometry(),
+		                TEXT("FRayTracingDynamicGeometryConverterCS doesn't support %s. Skipping rendering of %s.  This can happen when the skinning cache runs out of space and falls back to GPUSkinVertexFactory."),
+		                MeshBatch.VertexFactory->GetType()->GetName(), *PrimitiveSceneProxy->GetOwnerName().ToString()))
+		{
+			continue;
+		}
+
+		const FMaterialRenderProxy* MaterialRenderProxyPtr = MeshBatch.MaterialRenderProxy;
+		while (MaterialRenderProxyPtr)
+		{
+			const FMaterial* MaterialPtr = MaterialRenderProxyPtr->GetMaterialNoFallback(Scene->GetFeatureLevel());
+			if (MaterialPtr && MaterialPtr->GetRenderingThreadShaderMap())
+			{
+				const FMaterial& Material = *MaterialPtr;
+				const FMaterialRenderProxy& MaterialRenderProxy = *MaterialRenderProxyPtr;
+
+				auto* MaterialInterface = Material.GetMaterialInterface();
+
+				FMeshComputeDispatchCommand DispatchCmd;
+
+				FMaterialShaderTypes ShaderTypes;
+				ShaderTypes.AddShaderType<FRayTracingDynamicGeometryConverterCS>();
+
+				FMaterialShaders MaterialShaders;
+				if (Material.TryGetShaders(ShaderTypes, MeshBatch.VertexFactory->GetType(), MaterialShaders))
+				{
+					TShaderRef<FRayTracingDynamicGeometryConverterCS> Shader;
+					MaterialShaders.TryGetShader(SF_Compute, Shader);
+
+					FMeshProcessorShaders MeshProcessorShaders;
+					MeshProcessorShaders.ComputeShader = Shader;
+
+					DispatchCmd.MaterialShader = Shader;
+					FMeshDrawShaderBindings& ShaderBindings = DispatchCmd.ShaderBindings;
+					ShaderBindings.Initialize(MeshProcessorShaders);
+
+					FMeshMaterialShaderElementData ShaderElementData;
+					ShaderElementData.InitializeMeshMaterialData(View, PrimitiveSceneProxy, MeshBatch, -1, false);
+
+					FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings(SF_Compute);
+					Shader->GetShaderBindings(Scene, Scene->GetFeatureLevel(), PrimitiveSceneProxy, MaterialRenderProxy, Material, ShaderElementData, SingleShaderBindings);
+
+					FVertexInputStreamArray DummyArray;
+					FMeshMaterialShader::GetElementShaderBindings(Shader, Scene, View, MeshBatch.VertexFactory, EVertexInputStreamType::Default, Scene->GetFeatureLevel(), PrimitiveSceneProxy, MeshBatch, MeshBatch.Elements[0], ShaderElementData, SingleShaderBindings, DummyArray);
+
+					DispatchCmd.TargetBuffer = RWBuffer;
+					DispatchCmd.NumMaxVertices = UpdateParams.NumVertices;
+
+					// Setup the loose parameters directly on the binding
+					uint32 OutputVertexBaseIndex = VertexBufferOffset / sizeof(float);
+					uint32 MinVertexIndex = MeshBatch.Elements[0].MinVertexIndex;
+					uint32 NumCPUVertices = UpdateParams.NumVertices;
+					if (MeshBatch.Elements[0].MinVertexIndex < MeshBatch.Elements[0].MaxVertexIndex)
+					{
+						NumCPUVertices = 1 + MeshBatch.Elements[0].MaxVertexIndex - MeshBatch.Elements[0].MinVertexIndex;
+					}
+
+					const uint32 VertexBufferNumElements = UpdateParams.VertexBufferSize / sizeof(FVector3f) - MinVertexIndex;
+					if (!ensureMsgf(NumCPUVertices <= VertexBufferNumElements,
+					                TEXT("%s: Vertex buffer contains %d vertices, but RayTracingDynamicGeometryConverterCS dispatch command expects at least %d."),
+					                *PrimitiveSceneProxy->GetOwnerName().ToString(), VertexBufferNumElements, NumCPUVertices))
+					{
+						NumCPUVertices = VertexBufferNumElements;
+					}
+
+					DispatchCmd.NumCPUVertices = NumCPUVertices;
+
+					SingleShaderBindings.Add(Shader->UsingIndirectDraw, UpdateParams.bUsingIndirectDraw ? 1 : 0);
+					SingleShaderBindings.Add(Shader->NumVertices, NumCPUVertices);
+					SingleShaderBindings.Add(Shader->MinVertexIndex, MinVertexIndex);
+					SingleShaderBindings.Add(Shader->PrimitiveId, PrimitiveId);
+					SingleShaderBindings.Add(Shader->OutputVertexBaseIndex, OutputVertexBaseIndex);
+					SingleShaderBindings.Add(Shader->bApplyWorldPositionOffset, UpdateParams.bApplyWorldPositionOffset ? 1 : 0);
+					SingleShaderBindings.Add(Shader->InstanceId, UpdateParams.InstanceId);
+					SingleShaderBindings.Add(Shader->WorldToInstance, UpdateParams.WorldToInstance);
+
+				#if MESH_DRAW_COMMAND_DEBUG_DATA
+					ShaderBindings.Finalize(&MeshProcessorShaders);
+				#endif
+
+				#if PSO_PRECACHING_VALIDATE
+					FRHIComputeShader* ComputeShader = DispatchCmd.MaterialShader.GetComputeShader();
+					if (ComputeShader != nullptr)
+					{
+						EPSOPrecacheResult PSOPrecacheResult = PipelineStateCache::CheckPipelineStateInCache(ComputeShader);
+						PSOCollectorStats::CheckComputePipelineStateInCache(*ComputeShader, PSOPrecacheResult, &MaterialRenderProxy, PSOCollectorIndex);
+					}
+				#endif
+
+					GeometryBuildParams.DispatchCommands.Add(DispatchCmd);
+
+					break;
+				}
+			}
+
+			MaterialRenderProxyPtr = MaterialRenderProxyPtr->GetFallback(Scene->GetFeatureLevel());
+		}
+	}
+}
+
 BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingDynamicGeometryUpdatePassParams, )
 	RDG_BUFFER_ACCESS(DynamicGeometryScratchBuffer, ERHIAccess::UAVCompute)
 
@@ -549,37 +542,7 @@ END_SHADER_PARAMETER_STRUCT()
 void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(bool bUseTracingFeedback)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRayTracingDynamicGeometryUpdateManager::Update);
-
-	// Add the ray tracing geometries to update to the dynamic geometry lists while taking the lock
-	{
-		FScopeLock ScopeLock(&RTGeometriesToUpdateCS);
-
-		for (auto Iter = RTGeometriesToUpdate.CreateIterator(); Iter; ++Iter)
-		{
-			FRayTracingGeometry* RTGeometry = Iter.Key();
-			if (!ensureMsgf(RTGeometry->GetRHI(), TEXT("Skipping request with invalid ray tracing geometry in FRayTracingDynamicGeometryUpdateManager. Geometry->IsEvicted(): %d."), RTGeometry->IsEvicted()))
-			{
-				continue;
-			}
-
-			FRayTracingDynamicGeometryBuildParams GeometryBuildParams;
-			GeometryBuildParams.Geometry = RTGeometry;
-
-			EAccelerationStructureBuildMode BuildMode = Iter.Value();
-			if (BuildMode == EAccelerationStructureBuildMode::Build)
-			{
-				DynamicGeometryBuilds.Add(GeometryBuildParams);
-			}
-			else
-			{
-				DynamicGeometryUpdates.Add(GeometryBuildParams);
-			}
-		}
-
-		// Clear working data
-		RTGeometriesToUpdate.Reset();
-	}
-
+	
 	// Early out of nothing to do
 	const int32 TotalNumGeometryBuilds = DynamicGeometryBuilds.Num() + DynamicGeometryUpdates.Num();
 	if (TotalNumGeometryBuilds == 0)
@@ -617,6 +580,7 @@ void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(bool bUseTracingFe
 			BLASScratchSize = Align(BLASScratchSize + ScratchSize, ScratchAlignment);
 
 			InBuildParams.Geometry->NumUpdatesSinceLastBuild = 0;
+			InBuildParams.Geometry->SetRequiresUpdate(false);
 
 			FRayTracingGeometryBuildParams RTGeoBuildParams;
 			RTGeoBuildParams.Geometry = RayTracingGeometry;
@@ -686,6 +650,7 @@ void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(bool bUseTracingFe
 
 		Update.Geometry->LastUpdatedFrame = GFrameCounterRenderThread;
 		Update.Geometry->NumUpdatesSinceLastBuild++;
+		Update.Geometry->SetRequiresUpdate(false);
 
 		NumUpdatedPrimitives += TotalPrimitiveCount;
 

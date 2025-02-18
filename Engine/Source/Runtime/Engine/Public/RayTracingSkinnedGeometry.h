@@ -4,7 +4,6 @@
 
 #include "CoreMinimal.h"
 #include "RHIDefinitions.h"
-#include "RayTracingDynamicGeometryUpdateManagerInterface.h"
 #include "RenderGraphDefinitions.h"
 
 #if RHI_RAYTRACING
@@ -15,19 +14,17 @@ class FRDGBuilder;
 class FRHIBuffer;
 class FRHICommandList;
 
-UE_DEPRECATED(5.6, "Use IRayTracingDynamicGeometryUpdateManager instead of FRayTracingSkinnedGeometryUpdateQueue");
-class FRayTracingSkinnedGeometryUpdateQueue : public IRayTracingDynamicGeometryUpdateManager
+UE_DEPRECATED(5.6, "The class FRayTracingSkinnedGeometryUpdateQueue has been deprecated - Skinned geometries are collected for update during GetDynamicRayTracingInstances on the proxy automatically.");
+class FRayTracingSkinnedGeometryUpdateQueue
 {
-	UE_DEPRECATED(5.6, "This function has been deprecated. Use the generic AddGeometryToUpdate instead.")
+	UE_DEPRECATED(5.6, "This function has been deprecated. Skinned geometries are collected for update during GetDynamicRayTracingInstances on the proxy automatically.")
 	void Add(FRayTracingGeometry* InRayTracingGeometry, const FRayTracingAccelerationStructureSize& StructureSize)
 	{
-		AddGeometryToUpdate(InRayTracingGeometry);
 	}
 
-	UE_DEPRECATED(5.6, "This function has been deprecated. Use the generic RemoveGeometryToUpdate instead.")
+	UE_DEPRECATED(5.6, "This function has been deprecated. Geometries don't need to be manually removed anymore.")
 	void Remove(FRayTracingGeometry* RayTracingGeometry, uint32 EstimatedMemory = 0)
 	{
-		RemoveGeometryToUpdate(RayTracingGeometry);
 	}
 
 	UE_DEPRECATED(5.6, "This function has been deprecated - scratch buffer size is auto computed during AddDynamicGeometryUpdatePass")

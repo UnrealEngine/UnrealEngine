@@ -9,7 +9,6 @@
 #include "RHI.h"
 #include "RHIUtilities.h"
 #include "RenderGraphDefinitions.h"
-#include "RayTracingDynamicGeometryUpdateManagerInterface.h"
 #include "MeshPassProcessor.h"
 
 class FPrimitiveSceneProxy;
@@ -33,18 +32,12 @@ struct FMeshComputeDispatchCommand
 	FRWBuffer* TargetBuffer;
 };
 
-class FRayTracingDynamicGeometryUpdateManager : public IRayTracingDynamicGeometryUpdateManager
+class FRayTracingDynamicGeometryUpdateManager
 {
 public:
 
 	RENDERER_API FRayTracingDynamicGeometryUpdateManager();
 	virtual RENDERER_API ~FRayTracingDynamicGeometryUpdateManager();
-	
-	/** Add a pending update */
-	RENDERER_API virtual void AddGeometryToUpdate(FRayTracingGeometry* RayTracingGeometry) override;
-
-	/** Remove a pending update. */
-	RENDERER_API virtual void RemoveGeometryToUpdate(FRayTracingGeometry* RayTracingGeometry) override;
 	
 	/** Add dynamic geometry to update including CS shader to deform the vertices */
 	RENDERER_API void AddDynamicGeometryToUpdate(
@@ -89,10 +82,7 @@ private:
 
 	void ScheduleUpdates(bool bUseTracingFeedback);
 	static void DispatchUpdates(FRHICommandList& RHICmdList, TConstArrayView<FMeshComputeDispatchCommand> DispatchCommands, ERHIPipeline SrcResourceAccessPipelines = ERHIPipeline::Graphics, ERHIPipeline DstResourceAccessPipelines = ERHIPipeline::Graphics);
-
-	FCriticalSection RTGeometriesToUpdateCS;
-	TMap<FRayTracingGeometry*, EAccelerationStructureBuildMode> RTGeometriesToUpdate;
-
+	
 	struct FRayTracingDynamicGeometryBuildParams
 	{
 		TArray<FMeshComputeDispatchCommand> DispatchCommands;
@@ -100,6 +90,17 @@ private:
 		FRayTracingGeometry* Geometry = nullptr;
 		int32 SegmentOffset = -1;
 	};
+
+	void AddDispatchCommands(const FScene* Scene, 
+	                         const FSceneView* View, 
+	                         const FPrimitiveSceneProxy* PrimitiveSceneProxy, 
+	                         const FRayTracingDynamicGeometryUpdateParams& Params,
+	                         uint32 PrimitiveId,
+							 FRWBuffer* RWBuffer,
+							 uint32 VertexBufferOffset,
+	                         FRayTracingDynamicGeometryBuildParams& BuildParams);
+	FRWBuffer* AllocateSharedBuffer(FRHICommandListBase& RHICmdList, uint32 VertexBufferSize, uint32& OutVertexBufferOffset);
+
 
 	TArray<FRayTracingDynamicGeometryBuildParams> DynamicGeometryBuilds;
 	TArray<FRayTracingDynamicGeometryBuildParams> DynamicGeometryUpdates;
