@@ -508,18 +508,35 @@ namespace Jupiter.Implementation
 							lengths[part-1] = partResponse.ContentLength;
 						});
 
-						using FilesystemBufferedPayloadWriter writer = _payloadFactory.CreateFilesystemBufferedPayloadWriter("s3-download");
-
+						long totalSize = lengths.Sum();
+						if (totalSize < int.MaxValue)
 						{
-							await using Stream s = writer.GetWritableStream();
+							Stream s = new MemoryStream(new byte[(int)totalSize]);
 							for (int i = 0; i < parts.Length; i++)
 							{
 								byte[] part = parts[i];
 								await s.WriteAsync(part, 0, (int)lengths[i], cancellationToken);
 							}
+
+							s.Position = 0;
+							return new BlobContents(s, totalSize);
 						}
+						else
+						{
+							// large payload - we have to buffer to file
+							using FilesystemBufferedPayloadWriter writer = _payloadFactory.CreateFilesystemBufferedPayloadWriter("s3-download");
+
+							{
+								await using Stream s = writer.GetWritableStream();
+								for (int i = 0; i < parts.Length; i++)
+								{
+									byte[] part = parts[i];
+									await s.WriteAsync(part, 0, (int)lengths[i], cancellationToken);
+								}
+							}
 						
-						return new BlobContents(writer.Done());
+							return new BlobContents(writer.Done());
+						}
 					}
 					finally
 					{
