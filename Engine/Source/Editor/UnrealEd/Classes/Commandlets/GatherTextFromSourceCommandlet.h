@@ -7,6 +7,7 @@
 #include "Framework/Commands/Commands.h"
 #include "Commandlets/GatherTextCommandletBase.h"
 #include "Internationalization/StringTableCore.h"
+#include "Misc/EnumClassFlags.h"
 #include "GatherTextFromSourceCommandlet.generated.h"
 
 class Error;
@@ -573,8 +574,11 @@ private:
 		enum class EFlags : int32
 		{
 			None = 0,
-			Namespace = 1,
+			Condition = 1 << 0,
+			Namespace = 1 << 1,
 		};
+
+		static int32 CalculateMinimumArgumentCount(EFlags Flags);
 
 		FStructuredLogMacroDescriptor(const TCHAR* Name, EFlags Flags);
 
@@ -583,6 +587,8 @@ private:
 	private:
 		EFlags Flags;
 	};
+
+	FRIEND_ENUM_CLASS_FLAGS(FStructuredLogMacroDescriptor::EFlags);
 
 	class FIniNamespaceDescriptor : public FPreProcessorDescriptor
 	{
@@ -625,3 +631,5 @@ public:
 	static void LogStats();
 #undef LOC_DEFINE_REGION
 };
+
+ENUM_CLASS_FLAGS(UGatherTextFromSourceCommandlet::FStructuredLogMacroDescriptor::EFlags);

@@ -46,6 +46,9 @@ template <typename FuncType> class TFunctionRef;
  * @param Fields[0-16]   Zero to sixteen fields or field values.
  */
 #define UE_LOGFMT(CategoryName, Verbosity, Format, ...) UE_PRIVATE_LOGFMT_CALL(UE_LOGFMT_EX, (CategoryName, Verbosity, Format UE_PRIVATE_LOGFMT_FIELDS(__VA_ARGS__)))
+ 
+ /** Conditional UE_LOGFMT. */
+#define UE_CLOGFMT(Condition, CategoryName, Verbosity, Format, ...) UE_PRIVATE_LOGFMT_CALL(UE_CLOGFMT_EX, (Condition, CategoryName, Verbosity, Format UE_PRIVATE_LOGFMT_FIELDS(__VA_ARGS__)))
 
 /**
  * Records a structured log event if this category is active at this level of verbosity.
@@ -60,7 +63,10 @@ template <typename FuncType> class TFunctionRef;
  * UE_LOGFMT_EX(LogCore, Warning, "Loading '{Name}' failed with error {Error}",
  *     UE_LOGFMT_FIELD("Name", Package->GetName()), UE_LOGFMT_FIELD("Error", ErrorCode), UE_LOGFMT_FIELD("Flags", LoadFlags));
  */
-#define UE_LOGFMT_EX(CategoryName, Verbosity, Format, ...) UE_PRIVATE_LOGFMT(CategoryName, Verbosity, Format, ##__VA_ARGS__)
+#define UE_LOGFMT_EX(CategoryName, Verbosity, Format, ...) UE_PRIVATE_LOGFMT(::UE::Logging::Private::FTrueCallable(), CategoryName, Verbosity, Format, ##__VA_ARGS__)
+
+/** Conditional UE_LOGFMT_EX. */
+#define UE_CLOGFMT_EX(Condition, CategoryName, Verbosity, Format, ...) UE_PRIVATE_LOGFMT([&] { return (Condition) && ::UE::Logging::Private::FTrueCallable()(); }, CategoryName, Verbosity, Format, ##__VA_ARGS__)
 
 /**
  * Records a localized structured log event if this category is active at this level of verbosity.
@@ -85,6 +91,12 @@ template <typename FuncType> class TFunctionRef;
 #define UE_LOGFMT_NSLOC(CategoryName, Verbosity, Namespace, Key, Format, ...) \
 	UE_PRIVATE_LOGFMT_CALL(UE_LOGFMT_NSLOC_EX, (CategoryName, Verbosity, Namespace, Key, Format UE_PRIVATE_LOGFMT_FIELDS(__VA_ARGS__)))
 
+/** Conditional UE_LOGFMT_LOC. */
+#define UE_CLOGFMT_LOC(Condition, CategoryName, Verbosity, Key, Format, ...) \
+	UE_CLOGFMT_NSLOC(Condition, CategoryName, Verbosity, LOCTEXT_NAMESPACE, Key, Format, ##__VA_ARGS__)
+#define UE_CLOGFMT_NSLOC(Condition, CategoryName, Verbosity, Namespace, Key, Format, ...) \
+	UE_PRIVATE_LOGFMT_CALL(UE_CLOGFMT_NSLOC_EX, (Condition, CategoryName, Verbosity, Namespace, Key, Format UE_PRIVATE_LOGFMT_FIELDS(__VA_ARGS__)))
+
 /**
  * Records a localized structured log event if this category is active at this level of verbosity.
  *
@@ -98,7 +110,13 @@ template <typename FuncType> class TFunctionRef;
 #define UE_LOGFMT_LOC_EX(CategoryName, Verbosity, Key, Format, ...) \
 	UE_LOGFMT_NSLOC_EX(CategoryName, Verbosity, LOCTEXT_NAMESPACE, Key, Format, ##__VA_ARGS__)
 #define UE_LOGFMT_NSLOC_EX(CategoryName, Verbosity, Namespace, Key, Format, ...) \
-	UE_PRIVATE_LOGFMT_LOC(CategoryName, Verbosity, Namespace, Key, Format, ##__VA_ARGS__)
+	UE_PRIVATE_LOGFMT_LOC(::UE::Logging::Private::FTrueCallable(), CategoryName, Verbosity, Namespace, Key, Format, ##__VA_ARGS__)
+
+/** Conditional UE_LOGFMT_LOC_EX. */
+#define UE_CLOGFMT_LOC_EX(Condition, CategoryName, Verbosity, Key, Format, ...) \
+	UE_CLOGFMT_NSLOC_EX(Condition, CategoryName, Verbosity, LOCTEXT_NAMESPACE, Key, Format, ##__VA_ARGS__)
+#define UE_CLOGFMT_NSLOC_EX(Condition, CategoryName, Verbosity, Namespace, Key, Format, ...) \
+	UE_PRIVATE_LOGFMT_LOC([&] { return (Condition) && ::UE::Logging::Private::FTrueCallable()(); }, CategoryName, Verbosity, Namespace, Key, Format, ##__VA_ARGS__)
 
 /** Expands to a named structured log field. UE_LOGFMT_FIELD("Name", Value) */
 #define UE_LOGFMT_FIELD(Name, Value) UE_PRIVATE_LOGFMT_FIELD((Name, Value))
@@ -470,27 +488,30 @@ UE_AUTORTFM_ALWAYS_OPEN inline void UE_COLD FatalLogWithFields(const FLogCategor
 }
 
 /** Log if the category is active at this level of verbosity. */
-template <typename LogCategoryType, ELogVerbosity::Type Verbosity, typename LogRecordType, typename... FieldArgTypes>
-UE_AUTORTFM_ALWAYS_OPEN inline void LogIfActive(const LogCategoryType& Category, const LogRecordType& Log, FieldArgTypes&&... FieldArgs)
+template <typename LogCategoryType, ELogVerbosity::Type Verbosity, typename ConditionType, typename LogRecordType, typename... FieldArgTypes>
+UE_AUTORTFM_ALWAYS_OPEN inline void LogIfActive(const ConditionType& Condition, const LogCategoryType& Category, const LogRecordType& Log, FieldArgTypes&&... FieldArgs)
 {
 	static_assert((Verbosity & ELogVerbosity::VerbosityMask) < ELogVerbosity::NumVerbosity && Verbosity > 0, "Verbosity must be constant and in range.");
 	if constexpr ((Verbosity & ELogVerbosity::VerbosityMask) == ELogVerbosity::Fatal)
 	{
-		if constexpr (sizeof...(FieldArgTypes) == 0)
+		if (Condition())
 		{
-			FatalLogWithNoFields(Category, Log);
+			if constexpr (sizeof...(FieldArgTypes) == 0)
+			{
+				FatalLogWithNoFields(Category, Log);
+			}
+			else
+			{
+				FatalLogWithFields<FieldArgTypes...>(Category, Log, (FieldArgTypes&&)FieldArgs...);
+			}
+			CA_ASSUME(false);
 		}
-		else
-		{
-			FatalLogWithFields<FieldArgTypes...>(Category, Log, (FieldArgTypes&&)FieldArgs...);
-		}
-		CA_ASSUME(false);
 	}
 	else if constexpr (
 		(Verbosity & ELogVerbosity::VerbosityMask) <= ELogVerbosity::COMPILED_IN_MINIMUM_VERBOSITY &&
 		(Verbosity & ELogVerbosity::VerbosityMask) <= LogCategoryType::CompileTimeVerbosity)
 	{
-		if (!Category.IsSuppressed(Verbosity))
+		if (!Category.IsSuppressed(Verbosity) && Condition())
 		{
 			if constexpr (sizeof...(FieldArgTypes) == 0)
 			{
@@ -530,23 +551,31 @@ struct FLogContext
 	bool bDisabledOlderContext = false;
 };
 
+struct FTrueCallable
+{
+	inline constexpr bool operator()() const
+	{
+		return true;
+	}
+};
+
 } // UE::Logging::Private
 
-#define UE_PRIVATE_LOGFMT(CategoryName, Verbosity, Format, ...) \
+#define UE_PRIVATE_LOGFMT(Condition, CategoryName, Verbosity, Format, ...) \
 	do \
 	{ \
 		static ::UE::Logging::Private::FStaticLogDynamicData LOG_Dynamic; \
 		static constexpr ::UE::Logging::Private::FStaticLogRecord LOG_Static UE_PRIVATE_LOGFMT_AGGREGATE(TEXT(Format), __builtin_FILE(), __builtin_LINE(), ::ELogVerbosity::Verbosity, LOG_Dynamic); \
-		::UE::Logging::Private::LogIfActive<FLogCategory##CategoryName, ::ELogVerbosity::Verbosity>(CategoryName, LOG_Static, ##__VA_ARGS__); \
+		::UE::Logging::Private::LogIfActive<FLogCategory##CategoryName, ::ELogVerbosity::Verbosity>(Condition, CategoryName, LOG_Static, ##__VA_ARGS__); \
 	} \
 	while (false)
 
-#define UE_PRIVATE_LOGFMT_LOC(CategoryName, Verbosity, Namespace, Key, Format, ...) \
+#define UE_PRIVATE_LOGFMT_LOC(Condition, CategoryName, Verbosity, Namespace, Key, Format, ...) \
 	do \
 	{ \
 		static ::UE::Logging::Private::FStaticLogDynamicData LOG_Dynamic; \
 		static constexpr ::UE::Logging::Private::FStaticLocalizedLogRecord LOG_Static UE_PRIVATE_LOGFMT_AGGREGATE(TEXT(Namespace), TEXT(Key), TEXT(Format), __builtin_FILE(), __builtin_LINE(), ::ELogVerbosity::Verbosity, LOG_Dynamic); \
-		::UE::Logging::Private::LogIfActive<FLogCategory##CategoryName, ::ELogVerbosity::Verbosity>(CategoryName, LOG_Static, ##__VA_ARGS__); \
+		::UE::Logging::Private::LogIfActive<FLogCategory##CategoryName, ::ELogVerbosity::Verbosity>(Condition, CategoryName, LOG_Static, ##__VA_ARGS__); \
 	} \
 	while (false)
 

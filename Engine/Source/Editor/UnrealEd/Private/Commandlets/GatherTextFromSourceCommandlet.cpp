@@ -475,6 +475,10 @@ void UGatherTextFromSourceCommandlet::GetParsables(TArray<FParsableDescriptor*>&
 		Parsables.Add(new FStructuredLogMacroDescriptor(TEXT("UE_LOGFMT_LOC_EX"), FStructuredLogMacroDescriptor::EFlags::None));
 		Parsables.Add(new FStructuredLogMacroDescriptor(TEXT("UE_LOGFMT_NSLOC"), FStructuredLogMacroDescriptor::EFlags::Namespace));
 		Parsables.Add(new FStructuredLogMacroDescriptor(TEXT("UE_LOGFMT_NSLOC_EX"), FStructuredLogMacroDescriptor::EFlags::Namespace));
+		Parsables.Add(new FStructuredLogMacroDescriptor(TEXT("UE_CLOGFMT_LOC"), FStructuredLogMacroDescriptor::EFlags::Condition));
+		Parsables.Add(new FStructuredLogMacroDescriptor(TEXT("UE_CLOGFMT_LOC_EX"), FStructuredLogMacroDescriptor::EFlags::Condition));
+		Parsables.Add(new FStructuredLogMacroDescriptor(TEXT("UE_CLOGFMT_NSLOC"), FStructuredLogMacroDescriptor::EFlags::Condition | FStructuredLogMacroDescriptor::EFlags::Namespace));
+		Parsables.Add(new FStructuredLogMacroDescriptor(TEXT("UE_CLOGFMT_NSLOC_EX"), FStructuredLogMacroDescriptor::EFlags::Condition | FStructuredLogMacroDescriptor::EFlags::Namespace));
 
 		Parsables.Add(new FIniNamespaceDescriptor());
 
@@ -3040,8 +3044,14 @@ void UGatherTextFromSourceCommandlet::FStringTableEntryMetaDataMacroDescriptor::
 	}
 }
 
+int32 UGatherTextFromSourceCommandlet::FStructuredLogMacroDescriptor::CalculateMinimumArgumentCount(EFlags Flags)
+{
+	// [Condition], CategoryName, Verbosity, [Namespace], Key, Format
+	return 4 + !!(Flags & EFlags::Condition) + !!(Flags & EFlags::Namespace);
+}
+
 UGatherTextFromSourceCommandlet::FStructuredLogMacroDescriptor::FStructuredLogMacroDescriptor(const TCHAR* InName, EFlags InFlags)
-	: FMacroDescriptor(InName, ((int32)InFlags & (int32)EFlags::Namespace) ? 5 : 4)
+	: FMacroDescriptor(InName, CalculateMinimumArgumentCount(InFlags))
 	, Flags(InFlags)
 {
 }
@@ -3051,7 +3061,11 @@ void UGatherTextFromSourceCommandlet::FStructuredLogMacroDescriptor::TryParse(co
 	// Attempt to parse something of the format
 	// UE_LOGFMT_LOC[_EX](CategoryName, Verbosity, Key, Format, ...)
 	// UE_LOGFMT_NSLOC[_EX](CategoryName, Verbosity, Namespace, Key, Format, ...)
-	int32 NextArg = 2;
+	// UE_CLOGFMT_LOC[_EX](Condition, CategoryName, Verbosity, Key, Format, ...)
+	// UE_CLOGFMT_NSLOC[_EX](Condition, CategoryName, Verbosity, Namespace, Key, Format, ...)
+
+	// The index of the next argument to consume, initially Namespace or Key.
+	int32 NextArg = !(Flags & EFlags::Condition) ? 2 : 3;
 
 	if (!Context.ExcludedRegion && !Context.WithinBlockComment && !Context.WithinLineComment && !Context.WithinStringLiteral)
 	{
@@ -3078,7 +3092,7 @@ void UGatherTextFromSourceCommandlet::FStructuredLogMacroDescriptor::TryParse(co
 			};
 
 			FString Namespace;
-			if (const bool bHasNamespace = ((int32)Flags & (int32)EFlags::Namespace) != 0)
+			if (!!(Flags & EFlags::Namespace))
 			{
 				Namespace = ParseArg(MoveTemp(Arguments[NextArg++]), TEXT("Namespace"));
 			}
