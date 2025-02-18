@@ -10,6 +10,7 @@
 #include "StateTree.h"
 #include "Engine/Engine.h"
 #include "MassStateTreeProcessors.h"
+#include "MassBehaviorSettings.h"
 
 
 namespace UE::Mass::StateTree
@@ -28,10 +29,13 @@ void UMassStateTreeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	check(EntitySubsystem);
 	ĘntityManager = EntitySubsystem->GetMutableEntityManager().AsShared();
 
-	if (!DynamicProcessorClass)
-	{
-		DynamicProcessorClass = UMassStateTreeProcessor::StaticClass();
-	}
+	const UMassBehaviorSettings* BehaviorSettings = GetDefault<UMassBehaviorSettings>();
+	check(BehaviorSettings);
+
+	UClass* LoadedClass = BehaviorSettings->DynamicStateTreeProcessorClass.LoadSynchronous();
+	DynamicProcessorClass = LoadedClass
+		? LoadedClass
+		: UMassStateTreeProcessor::StaticClass();
 
 	SimulationSubsystem = Collection.InitializeDependency<UMassSimulationSubsystem>();
 }

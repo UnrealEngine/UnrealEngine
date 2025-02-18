@@ -1,6 +1,7 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassBehaviorSettings.h"
+#include "MassStateTreeProcessors.h"
 
 //----------------------------------------------------------------------//
 // UMassBehaviorSettings
@@ -14,4 +15,6 @@ UMassBehaviorSettings::UMassBehaviorSettings(const FObjectInitializer& ObjectIni
 	MaxActivationsPerLOD[EMassLOD::Medium] = 100;
 	MaxActivationsPerLOD[EMassLOD::Low] = 100;
 	MaxActivationsPerLOD[EMassLOD::Off] = 100;
+
+	DynamicStateTreeProcessorClass = UMassStateTreeProcessor::StaticClass();
 }

@@ -110,8 +110,8 @@ protected:
 
 	/**
 	 * Class to use when creating dynamic processors to handle given StateTree assets.
-	 * Can be overridden via DefaultMass.ini file. 
+	 * Set based on UMassBehaviorSettings.DynamicStateTreeProcessorClass
 	 */
-	UPROPERTY(Config, EditDefaultsOnly, Category=Mass)
+	UPROPERTY(Transient)
 	TSubclassOf<UMassStateTreeProcessor> DynamicProcessorClass;
 };
