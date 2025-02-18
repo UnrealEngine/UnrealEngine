@@ -17,6 +17,7 @@
 class AAvaShapeActor;
 class UDynamicMeshComponent;
 class UStaticMesh;
+struct FAvaShapeParametricMaterial;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FMaskEnabledDelegate, AActor* /** NewMaskActor */);
 DECLARE_MULTICAST_DELEGATE_OneParam(FMaskDisabledDelegate, AActor* /** OldMaskActor */);
@@ -56,7 +57,7 @@ public:
 	{}
 
 	UAvaShapeDynamicMeshBase(const FLinearColor& InVertexColor = FLinearColor::White,
-		float InUniformScaledSize = 1.f, bool bInAllowEditSize = true);
+	                         float InUniformScaledSize = 1.f, bool bInAllowEditSize = true);
 
 	// Converts the Outer of this object to a AAvaShapeActor.
 	AVALANCHESHAPES_API AAvaShapeActor* GetShapeActor() const;
@@ -220,9 +221,6 @@ protected:
 
 	/** Only update vertices from mesh */
 	void MarkVerticesDirty();
-
-	// When a parametric material is updated
-	void OnParametricMaterialChanged(FAvaShapeParametricMaterial& InMaterial);
 
 	/** Register all meshes once, calls RegisterMeshes() */
 	void SetupMeshes();
@@ -400,6 +398,12 @@ private:
 	void OnUsePrimaryMaterialEverywhereChanged();
 
 	void OnMeshTransformChanged(USceneComponent* InComponent, EUpdateTransformFlags InTransformFlags, ETeleportType InTeleport);
+
+	/** When a parametric material is updated, eg: opaque -> translucent */
+	void OnParametricMaterialChanged(const FAvaShapeParametricMaterial& InMaterial);
+
+	/** When a parametric material parameter is updated */
+	void OnParametricMaterialParameterChanged(const FAvaShapeParametricMaterial& InMaterial);
 
 	// used to quickly restore mesh that has been modified after OnMeshUpdateFinished was called (eg extrude, masking)
 	TOptional<UE::Geometry::FDynamicMesh3> CachedMesh;

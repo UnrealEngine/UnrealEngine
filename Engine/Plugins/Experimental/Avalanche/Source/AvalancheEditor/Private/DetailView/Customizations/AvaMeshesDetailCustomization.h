@@ -25,11 +25,15 @@ public:
 	//~ End IDetailCustomization
 
 protected:
+	/** Enable or disable the button when selected object is not compatible */
+	bool CanConvertToStaticMesh() const;
+
 	/** Handler when the convert button is clicked */
 	FReply OnConvertToStaticMeshClicked();
 
-	/** Enable or disable the button when selected object is not compatible */
-	bool CanConvertToStaticMesh() const;
+	bool CanSizeToTexture() const;
+
+	FReply OnSizeToTextureClicked();
 
 	TArray<TWeakObjectPtr<UAvaShapeDynamicMeshBase>> MeshGeneratorsWeak;
 };

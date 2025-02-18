@@ -10,13 +10,18 @@
 #include "DetailView/Widgets/SAvaDynamicMaterialWidget.h"
 #include "DetailWidgetRow.h"
 #include "Dialogs/DlgPickAssetPath.h"
+#include "DynamicMeshes/AvaShape2DDynMeshBase.h"
 #include "DynamicMeshes/AvaShapeDynMeshBase.h"
 #include "DynamicMeshToMeshDescription.h"
 #include "Engine/StaticMesh.h"
 #include "IAssetTools.h"
+#include "Modifiers/AvaSizeToTextureModifier.h"
+#include "Modifiers/Utilities/ActorModifierCoreLibrary.h"
 #include "UObject/Object.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/SBoxPanel.h"
 
 #define LOCTEXT_NAMESPACE "AvaMeshesDetailCustomization"
 
@@ -138,7 +143,7 @@ void FAvaMeshesDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& InDet
 				return MaterialHandle->IsEditable() ? EVisibility::Visible : EVisibility::Hidden;
 			}));
 
-			// Parametric Material Color
+			// Parametric Material
 			TSharedPtr<IPropertyHandle> ParametricMaterialHandle = MeshPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FAvaShapeMeshData, ParametricMaterial));
 			check(ParametricMaterialHandle.IsValid());
 
@@ -150,14 +155,68 @@ void FAvaMeshesDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& InDet
 				TSharedPtr<IPropertyHandle> ParametricChildHandle = ParametricMaterialHandle->GetChildHandle(ChildIdx);
 				check(ParametricChildHandle.IsValid());
 
-				IDetailPropertyRow& NewParametricRow = MaterialCategoryBuilder.AddProperty(ParametricChildHandle.ToSharedRef());
-				FString ParametricRowName = MeshName + ParametricChildHandle->GetPropertyDisplayName().ToString();
-				NewParametricRow.DisplayName(FText::FromString(ParametricRowName));
-				NewParametricRow.Visibility(MakeAttributeLambda([=]() {
-					return ParametricMaterialHandle->IsEditable() ?
-						(ParametricChildHandle->IsEditable() ? EVisibility::Visible : EVisibility::Hidden) :
-						EVisibility::Hidden;
-				}));
+				TAttribute<EVisibility> VisibilityAttribute = MakeAttributeLambda([ParametricMaterialHandle, ParametricChildHandle]()
+					{
+						return ParametricMaterialHandle->IsEditable() ? (ParametricChildHandle->IsEditable() ? EVisibility::Visible : EVisibility::Hidden) : EVisibility::Hidden;
+					});
+
+				if (ParametricChildHandle->GetProperty() && ParametricChildHandle->GetProperty()->GetFName() == TEXT("Texture"))
+				{
+					FDetailWidgetRow& ParametricTextureRow = MaterialCategoryBuilder.AddCustomRow(ParametricChildHandle->GetPropertyDisplayName());
+					ParametricTextureRow.PropertyHandleList({ParametricChildHandle});
+					ParametricTextureRow.Visibility(VisibilityAttribute);
+
+					ParametricTextureRow.NameContent()
+					[
+						ParametricChildHandle->CreatePropertyNameWidget()
+					];
+
+					const EVisibility SizeToTextureVisibility = CanSizeToTexture() ? EVisibility::Visible : EVisibility::Hidden;
+
+					ParametricTextureRow.ValueContent()
+					.HAlign(HAlign_Fill)
+					.VAlign(VAlign_Center)
+					.MaxDesiredWidth(250)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						[
+							ParametricChildHandle->CreatePropertyValueWidget()
+						]
+						+ SHorizontalBox::Slot()
+						.Padding(2.f, 0.f)
+						.AutoWidth()
+						[
+							SNew(SBox)
+							.HAlign(HAlign_Center)
+							.VAlign(VAlign_Center)
+							.Visibility(SizeToTextureVisibility)
+							.Padding(0.f)
+							[
+								SNew(SButton)
+								.ContentPadding(2.f)
+								.VAlign(VAlign_Center)
+								.HAlign(HAlign_Center)
+								.ToolTipText(LOCTEXT("SizeToTextureTooltip", "Find or Add a size to texture modifier and link this texture to it"))
+								.OnClicked(this, &FAvaMeshesDetailCustomization::OnSizeToTextureClicked)
+								.Content()
+								[
+									SNew(STextBlock)
+									.Font(IDetailLayoutBuilder::GetDetailFont())
+									.Text(LOCTEXT("SizeToTextureLabel", "Size to Texture"))
+								]
+							]
+						]
+					];
+				}
+				else
+				{
+					IDetailPropertyRow& NewParametricRow = MaterialCategoryBuilder.AddProperty(ParametricChildHandle.ToSharedRef());
+					FString ParametricRowName = MeshName + ParametricChildHandle->GetPropertyDisplayName().ToString();
+					NewParametricRow.DisplayName(FText::FromString(ParametricRowName));
+					NewParametricRow.Visibility(VisibilityAttribute);
+				}
 			}
 
 			// Use primary uv params
@@ -296,6 +355,84 @@ FReply FAvaMeshesDetailCustomization::OnConvertToStaticMeshClicked()
 	{
 		// Notify asset registry of new asset
 		FAssetRegistryModule::AssetCreated(StaticMesh);
+	}
+
+	return FReply::Handled();
+}
+
+bool FAvaMeshesDetailCustomization::CanSizeToTexture() const
+{
+	bool bAllowed = false;
+
+	for (const TWeakObjectPtr<UAvaShapeDynamicMeshBase>& MeshGeneratorWeak : MeshGeneratorsWeak)
+	{
+		if (const UAvaShapeDynamicMeshBase* MeshGenerator = MeshGeneratorWeak.Get())
+		{
+			if (MeshGenerator->IsA<UAvaShape2DDynMeshBase>())
+			{
+				bAllowed = true;
+			}
+			else
+			{
+				bAllowed = false;
+				break;
+			}
+		}
+	}
+
+	return bAllowed;
+}
+
+FReply FAvaMeshesDetailCustomization::OnSizeToTextureClicked()
+{
+	if (!CanSizeToTexture())
+	{
+		return FReply::Handled();
+	}
+
+	for (const TWeakObjectPtr<UAvaShapeDynamicMeshBase>& MeshGeneratorWeak : MeshGeneratorsWeak)
+	{
+		UAvaShapeDynamicMeshBase* MeshGenerator = MeshGeneratorWeak.Get();
+		if (!MeshGenerator)
+		{
+			continue;
+		}
+
+		const FAvaShapeParametricMaterial* PrimaryParametricMaterial = MeshGenerator->GetParametricMaterial(UAvaShapeDynamicMeshBase::MESH_INDEX_PRIMARY);
+		if (!PrimaryParametricMaterial)
+		{
+			continue;
+		}
+
+		AActor* ShapeActor = MeshGenerator->GetShapeActor();
+		if (!ShapeActor)
+		{
+			continue;
+		}
+
+		UActorModifierCoreStack* Stack = nullptr;
+		if (!UActorModifierCoreLibrary::FindModifierStack(ShapeActor, Stack, /** CreateIfNone */true))
+		{
+			continue;
+		}
+
+		UActorModifierCoreBase* SizeToTextureModifier = UActorModifierCoreLibrary::FindModifierByClass(Stack, UAvaSizeToTextureModifier::StaticClass());
+		if (!SizeToTextureModifier)
+		{
+			FActorModifierCoreInsertOperation InsertOp;
+			InsertOp.ModifierClass = UAvaSizeToTextureModifier::StaticClass();
+			InsertOp.InsertPosition = EActorModifierCoreStackPosition::After;
+			InsertOp.InsertPositionContext = nullptr;
+
+			if (!UActorModifierCoreLibrary::InsertModifier(Stack, InsertOp, SizeToTextureModifier))
+			{
+				continue;
+			}
+		}
+
+		UAvaSizeToTextureModifier* SizeToTextureModifierCasted = Cast<UAvaSizeToTextureModifier>(SizeToTextureModifier);
+		SizeToTextureModifierCasted->SetTexture(PrimaryParametricMaterial->GetTexture());
+		MeshGenerator->SetMaterialUVMode(UAvaShapeDynamicMeshBase::MESH_INDEX_PRIMARY, EAvaShapeUVMode::Stretch);
 	}
 
 	return FReply::Handled();

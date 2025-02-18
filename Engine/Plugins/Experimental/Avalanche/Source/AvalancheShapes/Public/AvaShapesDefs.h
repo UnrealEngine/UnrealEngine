@@ -51,7 +51,8 @@ UENUM(BlueprintType)
 enum class EAvaShapeParametricMaterialStyle : uint8
 {
 	Solid,
-	LinearGradient
+	LinearGradient,
+	Texture
 };
 
 UENUM(BlueprintType)

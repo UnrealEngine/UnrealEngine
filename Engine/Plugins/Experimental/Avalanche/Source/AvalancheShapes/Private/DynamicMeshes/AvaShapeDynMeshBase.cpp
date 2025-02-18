@@ -59,6 +59,7 @@ UAvaShapeDynamicMeshBase::UAvaShapeDynamicMeshBase(const FLinearColor& InVertexC
 #endif
 
 		FAvaShapeParametricMaterial::OnMaterialChanged().AddUObject(this, &UAvaShapeDynamicMeshBase::OnParametricMaterialChanged);
+		FAvaShapeParametricMaterial::OnMaterialParameterChanged().AddUObject(this, &UAvaShapeDynamicMeshBase::OnParametricMaterialParameterChanged);
 	}
 }
 
@@ -110,15 +111,21 @@ void UAvaShapeDynamicMeshBase::SetupMeshes()
 			// register other meshes
 			RegisterMeshes();
 
+			const bool bIs2DShape = MeshDatas.Num() == 1;
 			for (const int32& MeshIdx : GetMeshesIndexes())
 			{
+				FAvaShapeMeshData* MeshData = GetMeshData(MeshIdx);
+
 				if (MeshIdx != MESH_INDEX_PRIMARY)
 				{
-					if (FAvaShapeMeshData* MeshData = GetMeshData(MeshIdx))
-					{
-						MeshData->bUsesPrimaryMaterialParams = bUsePrimaryMaterialEverywhere;
-					}
+					MeshData->bUsesPrimaryMaterialParams = bUsePrimaryMaterialEverywhere;
 				}
+
+				// Enable translucency by default
+				MeshData->ParametricMaterial.SetTranslucency(EAvaShapeParametricMaterialTranslucency::Enabled);
+
+				// Disable two sided materials to avoid inverted normal for 3D shapes
+				MeshData->ParametricMaterial.SetUseTwoSidedMaterial(bIs2DShape);
 
 				OnMaterialTypeChanged(MeshIdx);
 			}
@@ -216,6 +223,9 @@ void UAvaShapeDynamicMeshBase::OnComponentDestroyed(bool bDestroyingHierarchy)
 	{
 		MeshComponent->TransformUpdated.RemoveAll(this);
 	}
+
+	FAvaShapeParametricMaterial::OnMaterialChanged().RemoveAll(this);
+	FAvaShapeParametricMaterial::OnMaterialParameterChanged().RemoveAll(this);
 }
 
 void UAvaShapeDynamicMeshBase::ToggleGizmo_Implementation(
@@ -269,9 +279,7 @@ void UAvaShapeDynamicMeshBase::ToggleGizmo_Implementation(
 
 void UAvaShapeDynamicMeshBase::UpdateDynamicMesh()
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (IsThisNotNull(this, "UAvaShapeDynamicMeshBase::UpdateDynamicMesh") && IsValidChecked(this) && !HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed | RF_ClassDefaultObject))
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (IsValid(this) && !HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed | RF_ClassDefaultObject))
 	{
 		RestoreCachedMesh();
 		CachedMesh.Reset();
@@ -1631,15 +1639,18 @@ void UAvaShapeDynamicMeshBase::PostEditChangeProperty(FPropertyChangedEvent& Pro
 	static const FName ScaledSizeName = GET_MEMBER_NAME_CHECKED(UAvaShapeDynamicMeshBase, UniformScaledSize);
 	static const FName UsePrimaryMaterialEverywhereName = GET_MEMBER_NAME_CHECKED(UAvaShapeDynamicMeshBase, bUsePrimaryMaterialEverywhere);
 
-	if (PropertyChangedEvent.MemberProperty->GetFName() == VertexColorName)
+	const FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
+	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
+
+	if (MemberPropertyName.IsEqual(VertexColorName))
 	{
 		OnVertexColorChanged();
 	}
-	else if (PropertyChangedEvent.MemberProperty->GetFName() == ScaledSizeName)
+	else if (MemberPropertyName.IsEqual(ScaledSizeName))
 	{
 		OnScaledSizeChanged();
 	}
-	else if (PropertyChangedEvent.Property->GetFName() == UsePrimaryMaterialEverywhereName)
+	else if (PropertyName.IsEqual(UsePrimaryMaterialEverywhereName))
 	{
 		OnUsePrimaryMaterialEverywhereChanged();
 	}
@@ -1649,9 +1660,35 @@ void UAvaShapeDynamicMeshBase::PostEditChangeChainProperty(FPropertyChangedChain
 {
 	Super::PostEditChangeChainProperty(PropertyChangedEvent);
 
+	auto GetChainPropertyNames = [](const FPropertyChangedChainEvent& InPropertyChangedEvent)->TArray<FName>
+	{
+		TArray<FName> PropertyNames;
+		FEditPropertyChain::TDoubleLinkedListNode* Node = InPropertyChangedEvent.PropertyChain.GetActiveMemberNode();
+
+		while (Node)
+		{
+			const FProperty* Property = Node->GetValue();
+
+			if (!Property)
+			{
+				break;
+			}
+
+			PropertyNames.Add(Property->GetFName());
+			Node = Node->GetNextNode();
+		}
+
+		Algo::Reverse(PropertyNames);
+		return PropertyNames;
+	};
+
 	static const FName MeshDatasName = GET_MEMBER_NAME_CHECKED(UAvaShapeDynamicMeshBase, MeshDatas);
 
-	if (PropertyChangedEvent.PropertyChain.GetActiveMemberNode()->GetValue()->GetFName() == MeshDatasName)
+	TArray<FName> PropertyNames = GetChainPropertyNames(PropertyChangedEvent);
+
+	const FName MemberPropertyName = !PropertyNames.IsEmpty() ? PropertyNames.Pop() : NAME_None;
+
+	if (MemberPropertyName == MeshDatasName)
 	{
 		const int32 MeshDatasIndex = PropertyChangedEvent.GetArrayIndex(MeshDatasName.ToString());
 
@@ -1669,26 +1706,25 @@ void UAvaShapeDynamicMeshBase::PostEditChangeChainProperty(FPropertyChangedChain
 		static const FName UsesPrimaryUVParamsName = GET_MEMBER_NAME_CHECKED(FAvaShapeMeshData, bOverridePrimaryUVParams);
 		static const FName MaterialUVParamsName = GET_MEMBER_NAME_CHECKED(FAvaShapeMeshData, MaterialUVParams);
 
-		const FProperty* Prop = PropertyChangedEvent.PropertyChain.GetActiveMemberNode()->GetNextNode()->GetValue();
-		const FName PropName = Prop->GetFName();
+		const FName MeshSectionProperty = !PropertyNames.IsEmpty() ? PropertyNames.Pop() : NAME_None;
 
-		if (PropName == MaterialTypeName)
+		if (MeshSectionProperty == MaterialTypeName)
 		{
 			OnMaterialTypeChanged(MeshIndex);
 		}
-		else if (PropName == MaterialName)
+		else if (MeshSectionProperty == MaterialName)
 		{
 			OnMaterialChanged(MeshIndex);
 		}
-		else if (PropName == ParametricMaterialName)
+		else if (MeshSectionProperty == ParametricMaterialName)
 		{
-			OnParametricMaterialChanged(MeshIndex);
+			MeshDatas[MeshIndex].ParametricMaterial.PostEditChange(PropertyNames);
 		}
-		else if (PropName == UsesPrimaryUVParamsName)
+		else if (MeshSectionProperty == UsesPrimaryUVParamsName)
 		{
 			OnUsesPrimaryUVParamsChanged(MeshIndex);
 		}
-		else if (PropName == MaterialUVParamsName)
+		else if (MeshSectionProperty == MaterialUVParamsName)
 		{
 			static const FName AnchorPresetName = GET_MEMBER_NAME_CHECKED(FAvaShapeMaterialUVParameters, AnchorPreset);
 			static const FName AnchorName = GET_MEMBER_NAME_CHECKED(FAvaShapeMaterialUVParameters, Anchor);
@@ -2018,14 +2054,26 @@ bool UAvaShapeDynamicMeshBase::ApplyUVsTransform(FAvaShapeMesh& InMesh, FAvaShap
 	return bResult;
 }
 
-void UAvaShapeDynamicMeshBase::OnParametricMaterialChanged(FAvaShapeParametricMaterial& InMaterial)
+void UAvaShapeDynamicMeshBase::OnParametricMaterialChanged(const FAvaShapeParametricMaterial& InMaterial)
 {
 	for (const int32 Index : GetMeshesIndexes())
 	{
-		if (GetParametricMaterial(Index) == &InMaterial
-			&& GetMaterialType(Index) == EMaterialType::Parametric)
+		if (GetParametricMaterial(Index) == &InMaterial && GetMaterialType(Index) == EMaterialType::Parametric)
 		{
 			OnParametricMaterialChanged(Index);
+			break;
+		}
+	}
+}
+
+void UAvaShapeDynamicMeshBase::OnParametricMaterialParameterChanged(const FAvaShapeParametricMaterial& InMaterial)
+{
+	for (const int32 Index : GetMeshesIndexes())
+	{
+		if (GetParametricMaterial(Index) == &InMaterial && GetMaterialType(Index) == EMaterialType::Parametric)
+		{
+			OnParametricMaterialChanged(Index);
+			break;
 		}
 	}
 }

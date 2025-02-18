@@ -35,7 +35,7 @@ class UAvaSizeToTextureModifier : public UAvaGeometryBaseModifier
 
 public:
 	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|TextureSize")
-	void SetTexture(UTexture* InTexture);
+	AVALANCHEMODIFIERS_API void SetTexture(UTexture* InTexture);
 
 	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|TextureSize")
 	UTexture* GetTexture() const
@@ -44,7 +44,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|TextureSize")
-	void SetRule(EAvaSizeToTextureRule InRule);
+	AVALANCHEMODIFIERS_API void SetRule(EAvaSizeToTextureRule InRule);
 
 	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|TextureSize")
 	EAvaSizeToTextureRule GetRule() const
@@ -53,7 +53,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|TextureSize")
-	void SetFixedHeight(float InFixedHeight);
+	AVALANCHEMODIFIERS_API void SetFixedHeight(float InFixedHeight);
 
 	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|TextureSize")
 	float GetFixedHeight() const
@@ -62,7 +62,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|TextureSize")
-	void SetFixedWidth(float InFixedWidth);
+	AVALANCHEMODIFIERS_API void SetFixedWidth(float InFixedWidth);
 
 	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|TextureSize")
 	float GetFixedWidth() const
@@ -102,7 +102,7 @@ protected:
 
 	/** Rule for texture resize */
 	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="TextureSize", meta=(AllowPrivateAccess="true"))
-	EAvaSizeToTextureRule Rule = EAvaSizeToTextureRule::FixedHeight;
+	EAvaSizeToTextureRule Rule = EAvaSizeToTextureRule::AdaptiveHeight;
 
 	/** The fixed height size */
 	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="TextureSize", meta=(ClampMin="0", EditCondition="Rule == EAvaSizeToTextureRule::FixedHeight", EditConditionHides, AllowPrivateAccess="true"))

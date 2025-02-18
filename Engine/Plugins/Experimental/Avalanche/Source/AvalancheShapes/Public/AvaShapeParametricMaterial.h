@@ -13,6 +13,7 @@ class UMaterialInstance;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UObject;
+class UTexture;
 struct FAvaShapeParametricMaterial;
 
 UENUM(BlueprintType)
@@ -45,18 +46,25 @@ struct FAvaShapeParametricMaterial
 		MaterialTypeCount = Translucent + Unlit + OneSided + 1
 	};
 
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMaterialChanged, FAvaShapeParametricMaterial&)
-	DECLARE_MULTICAST_DELEGATE(FOnMaterialParameterChanged)
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMaterialChanged, const FAvaShapeParametricMaterial&)
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMaterialParameterChanged, const FAvaShapeParametricMaterial&)
+
+	static const FName StyleParameterName;
+	static const FName TextureParameterName;
+	static const FName ColorAParameterName;
+	static const FName ColorBParameterName;
+	static const FName GradientOffsetParameterName;
+	static const FName GradientRotationParameterName;
 	
-	/** Called when active material index changed */
+	/** Called when active material changed */
 	static FOnMaterialChanged::RegistrationType& OnMaterialChanged();
+
+	/** Called when active material parameters changed */
+	static AVALANCHESHAPES_API FOnMaterialParameterChanged::RegistrationType& OnMaterialParameterChanged();
 
 	AVALANCHESHAPES_API FAvaShapeParametricMaterial() = default;
 	AVALANCHESHAPES_API FAvaShapeParametricMaterial(const FAvaShapeParametricMaterial& Other);
 	AVALANCHESHAPES_API FAvaShapeParametricMaterial& operator=(const FAvaShapeParametricMaterial& Other);
-
-	/** Called when active material parameters are updated */
-	AVALANCHESHAPES_API FOnMaterialParameterChanged::RegistrationType& OnMaterialParameterChanged();
 
 	AVALANCHESHAPES_API bool CopyFromMaterialParameters(UMaterialInstance* InMaterial);
 
@@ -76,12 +84,12 @@ struct FAvaShapeParametricMaterial
 	void SetMaterial(UMaterialInstanceDynamic* InMaterial);
 
 	AVALANCHESHAPES_API void SetTranslucency(EAvaShapeParametricMaterialTranslucency InTranslucency);
-	
+
 	EAvaShapeParametricMaterialTranslucency GetTranslucency() const
 	{
 		return Translucency;
 	}
-	
+
 	AVALANCHESHAPES_API bool ShouldUseTranslucentMaterial() const;
 
 	EAvaShapeParametricMaterialStyle GetStyle() const
@@ -94,6 +102,13 @@ struct FAvaShapeParametricMaterial
 	const FLinearColor& GetPrimaryColor() const
 	{
 		return ColorA;
+	}
+
+	AVALANCHESHAPES_API void SetTexture(UTexture* InTexture);
+
+	UTexture* GetTexture() const
+	{
+		return Texture;
 	}
 
 	AVALANCHESHAPES_API void SetPrimaryColor(const FLinearColor& InColor);
@@ -112,6 +127,13 @@ struct FAvaShapeParametricMaterial
 
 	AVALANCHESHAPES_API void SetGradientOffset(float InOffset);
 
+	float GetGradientRotation() const
+	{
+		return GradientRotation;
+	}
+
+	AVALANCHESHAPES_API void SetGradientRotation(float InRotation);
+
 	bool GetUseUnlitMaterial() const
 	{
 		return bUseUnlitMaterial;
@@ -129,28 +151,38 @@ struct FAvaShapeParametricMaterial
 	/** Set parameter values on a material instance */
 	AVALANCHESHAPES_API void SetMaterialParameterValues(UMaterialInstanceDynamic* InMaterialInstance, bool bInNotifyUpdate = false) const;
 
+	void PostEditChange(TConstArrayView<FName> InPropertyNames);
+
 protected:
-	// Default style for the material
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="Simple Style", AllowPrivateAccess = "true"))
+	/** Default style for the material */
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="Material Style", AllowPrivateAccess = "true"))
 	EAvaShapeParametricMaterialStyle Style = EAvaShapeParametricMaterialStyle::Solid;
 
-	// Primary colour for the material
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="Simple Color", AllowPrivateAccess = "true"))
+	/** Simple texture for the material */
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="Texture", EditCondition="Style == EAvaShapeParametricMaterialStyle::Texture", EditConditionHides, AllowPrivateAccess = "true"))
+	TObjectPtr<UTexture> Texture = nullptr;
+
+	/** Primary colour for the material */
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="Primary Color", EditCondition="Style != EAvaShapeParametricMaterialStyle::Texture", EditConditionHides, AllowPrivateAccess = "true"))
 	FLinearColor ColorA = FLinearColor::White;
 
-	// Secondary colour for the material
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="Gradient Color", EditCondition="Style == EAvaShapeParametricMaterialStyle::LinearGradient", EditConditionHides, AllowPrivateAccess = "true"))
+	/** Secondary colour for the material */
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="Secondary Color", EditCondition="Style == EAvaShapeParametricMaterialStyle::LinearGradient", EditConditionHides, AllowPrivateAccess = "true"))
 	FLinearColor ColorB = FLinearColor::Black;
 
-	// Offset for gradient style material
+	/** Offset for gradient style material */
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(ClampMin="0", ClampMax="1", DisplayName="Gradient Offset", EditCondition = "Style == EAvaShapeParametricMaterialStyle::LinearGradient", EditConditionHides, AllowPrivateAccess = "true"))
 	float GradientOffset = 0.5f;
 
-	// whether the material is unlit or default lit
+	/** Rotation for gradient style material */
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(ClampMin="0", ClampMax="1", DisplayName="Gradient Rotation", EditCondition = "Style == EAvaShapeParametricMaterialStyle::LinearGradient", EditConditionHides, AllowPrivateAccess = "true"))
+	float GradientRotation = 0.f;
+
+	/** whether the material is unlit or default lit */
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="Use Unlit Material", AllowPrivateAccess = "true"))
 	bool bUseUnlitMaterial = false;
 
-	// whether the material is one sided or two sided
+	/** whether the material is one sided or two sided */
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Material", meta = (DisplayName = "Use Two Sided Material", AllowPrivateAccess = "true"))
 	bool bUseTwoSidedMaterial = true;
 
@@ -160,6 +192,7 @@ protected:
 
 private:
 	static FOnMaterialChanged OnMaterialChangedDelegate;
+	static FOnMaterialParameterChanged OnMaterialParameterChangedDelegate;
 
 	/** Parent material
 	 * 1. Opaque Lit
@@ -180,8 +213,6 @@ private:
 	 */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> InstanceMaterials;
-
-	FOnMaterialParameterChanged OnMaterialParameterChangedDelegate;
 
 	int32 ActiveInstanceIndex = INDEX_NONE;
 

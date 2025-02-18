@@ -2,17 +2,27 @@
 
 #include "AvaShapeParametricMaterial.h"
 
+#include "Engine/Texture.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 FAvaShapeParametricMaterial::FOnMaterialChanged FAvaShapeParametricMaterial::OnMaterialChangedDelegate;
+FAvaShapeParametricMaterial::FOnMaterialParameterChanged FAvaShapeParametricMaterial::OnMaterialParameterChangedDelegate;
+
+const FName FAvaShapeParametricMaterial::StyleParameterName = TEXT("Style");
+const FName FAvaShapeParametricMaterial::TextureParameterName = TEXT("Texture");
+const FName FAvaShapeParametricMaterial::ColorAParameterName = TEXT("ColorA");
+const FName FAvaShapeParametricMaterial::ColorBParameterName = TEXT("ColorB");
+const FName FAvaShapeParametricMaterial::GradientOffsetParameterName = TEXT("GradientOffset");
+const FName FAvaShapeParametricMaterial::GradientRotationParameterName = TEXT("GradientRotation");
 
 FAvaShapeParametricMaterial::FAvaShapeParametricMaterial(const FAvaShapeParametricMaterial& Other)
 {
 	bUseUnlitMaterial        = Other.bUseUnlitMaterial;
 	Translucency             = Other.Translucency;
 	bUseTwoSidedMaterial     = Other.bUseTwoSidedMaterial;
+	Texture                  = Other.Texture;
 	ColorA                   = Other.ColorA;
 	ColorB                   = Other.ColorB;
 	GradientOffset           = Other.GradientOffset;
@@ -28,6 +38,7 @@ FAvaShapeParametricMaterial& FAvaShapeParametricMaterial::operator=(const FAvaSh
 	bUseUnlitMaterial        = Other.bUseUnlitMaterial;
 	Translucency             = Other.Translucency;
 	bUseTwoSidedMaterial     = Other.bUseTwoSidedMaterial;
+	Texture                  = Other.Texture;
 	ColorA                   = Other.ColorA;
 	ColorB                   = Other.ColorB;
 	GradientOffset           = Other.GradientOffset;
@@ -119,18 +130,21 @@ void FAvaShapeParametricMaterial::SetMaterialParameterValues(UMaterialInstanceDy
 		return;
 	}
 
+	InMaterialInstance->SetScalarParameterValue(FAvaShapeParametricMaterial::StyleParameterName, static_cast<float>(Style));
+
 	switch (Style)
 	{
 		case EAvaShapeParametricMaterialStyle::Solid:
-			InMaterialInstance->SetScalarParameterValue(TEXT("LinearGradient"), 0.f);
-			InMaterialInstance->SetVectorParameterValue(TEXT("ColorA"), ColorA);
+			InMaterialInstance->SetVectorParameterValue(FAvaShapeParametricMaterial::ColorAParameterName, ColorA);
 		break;
-
 		case EAvaShapeParametricMaterialStyle::LinearGradient:
-			InMaterialInstance->SetScalarParameterValue(TEXT("LinearGradient"), 1.f);
-			InMaterialInstance->SetVectorParameterValue(TEXT("ColorA"), ColorA);
-			InMaterialInstance->SetVectorParameterValue(TEXT("ColorB"), ColorB);
-			InMaterialInstance->SetScalarParameterValue(TEXT("Offset"), GradientOffset);
+			InMaterialInstance->SetVectorParameterValue(FAvaShapeParametricMaterial::ColorAParameterName, ColorA);
+			InMaterialInstance->SetVectorParameterValue(FAvaShapeParametricMaterial::ColorBParameterName, ColorB);
+			InMaterialInstance->SetScalarParameterValue(FAvaShapeParametricMaterial::GradientOffsetParameterName, GradientOffset);
+			InMaterialInstance->SetScalarParameterValue(FAvaShapeParametricMaterial::GradientRotationParameterName, GradientRotation);
+		break;
+		case EAvaShapeParametricMaterialStyle::Texture:
+			InMaterialInstance->SetTextureParameterValue(FAvaShapeParametricMaterial::TextureParameterName, Texture);
 		break;
 	}
 
@@ -140,8 +154,31 @@ void FAvaShapeParametricMaterial::SetMaterialParameterValues(UMaterialInstanceDy
 	{
 		if (OnMaterialParameterChangedDelegate.IsBound())
 		{
-			OnMaterialParameterChangedDelegate.Broadcast();
+			OnMaterialParameterChangedDelegate.Broadcast(*this);
 		}
+	}
+}
+
+void FAvaShapeParametricMaterial::PostEditChange(TConstArrayView<FName> InPropertyNames)
+{
+	static const TArray<FName> PropertyNames =
+	{
+		GET_MEMBER_NAME_CHECKED(FAvaShapeParametricMaterial, Style),
+		GET_MEMBER_NAME_CHECKED(FAvaShapeParametricMaterial, Texture),
+		GET_MEMBER_NAME_CHECKED(FAvaShapeParametricMaterial, ColorA),
+		GET_MEMBER_NAME_CHECKED(FAvaShapeParametricMaterial, ColorB),
+		GET_MEMBER_NAME_CHECKED(FAvaShapeParametricMaterial, GradientOffset),
+		GET_MEMBER_NAME_CHECKED(FAvaShapeParametricMaterial, GradientRotation),
+		GET_MEMBER_NAME_CHECKED(FAvaShapeParametricMaterial, bUseUnlitMaterial),
+		GET_MEMBER_NAME_CHECKED(FAvaShapeParametricMaterial, bUseTwoSidedMaterial),
+		GET_MEMBER_NAME_CHECKED(FAvaShapeParametricMaterial, Translucency),
+	};
+
+	const FName MemberPropertyName = !InPropertyNames.IsEmpty() ? InPropertyNames.Last() : NAME_None;
+
+	if (PropertyNames.Contains(MemberPropertyName))
+	{
+		OnMaterialParameterUpdated();
 	}
 }
 
@@ -158,13 +195,9 @@ bool FAvaShapeParametricMaterial::ShouldUseTranslucentMaterial() const
 void FAvaShapeParametricMaterial::OnMaterialParameterUpdated()
 {
 	const int32 PreviousActiveIndex = ActiveInstanceIndex;
+	const int32 NewActiveIndex = GetActiveInstanceIndex();
 
-	for (const TObjectPtr<UMaterialInstanceDynamic>& Material : InstanceMaterials)
-	{
-		SetMaterialParameterValues(Material, true);
-	}
-
-	if (PreviousActiveIndex != GetActiveInstanceIndex())
+	if (PreviousActiveIndex != NewActiveIndex)
 	{
 		if (OnMaterialChangedDelegate.IsBound())
 		{
@@ -172,6 +205,10 @@ void FAvaShapeParametricMaterial::OnMaterialParameterUpdated()
 		}
 	}
 
+	for (const TObjectPtr<UMaterialInstanceDynamic>& Material : InstanceMaterials)
+	{
+		SetMaterialParameterValues(Material, true);
+	}
 }
 
 int32 FAvaShapeParametricMaterial::GetActiveInstanceIndex() const
@@ -219,28 +256,34 @@ bool FAvaShapeParametricMaterial::CopyFromMaterialParameters(UMaterialInstance* 
 		return false;
 	}
 
-	float IsLinearGradient;
-	if (InMaterial->GetScalarParameterValue(FMaterialParameterInfo(TEXT("LinearGradient")), IsLinearGradient))
+	float InputStyle;
+	if (InMaterial->GetScalarParameterValue(FMaterialParameterInfo(FAvaShapeParametricMaterial::StyleParameterName), InputStyle))
 	{
-		Style = IsLinearGradient >= 0.5f ? EAvaShapeParametricMaterialStyle::LinearGradient : EAvaShapeParametricMaterialStyle::Solid;
+		Style = static_cast<EAvaShapeParametricMaterialStyle>(FMath::TruncToInt(InputStyle));
 	}
 
 	FLinearColor InputColorA;
-	if (InMaterial->GetVectorParameterValue(FMaterialParameterInfo(TEXT("ColorA")), InputColorA))
+	if (InMaterial->GetVectorParameterValue(FMaterialParameterInfo(FAvaShapeParametricMaterial::ColorAParameterName), InputColorA))
 	{
 		ColorA = InputColorA;
 	}
 
 	FLinearColor InputColorB;
-	if (InMaterial->GetVectorParameterValue(FMaterialParameterInfo(TEXT("ColorB")), InputColorB))
+	if (InMaterial->GetVectorParameterValue(FMaterialParameterInfo(FAvaShapeParametricMaterial::ColorBParameterName), InputColorB))
 	{
 		ColorB = InputColorB;
 	}
 
 	float InputOffset;
-	if (InMaterial->GetScalarParameterValue(FMaterialParameterInfo(TEXT("Offset")), InputOffset))
+	if (InMaterial->GetScalarParameterValue(FMaterialParameterInfo(FAvaShapeParametricMaterial::GradientOffsetParameterName), InputOffset))
 	{
 		GradientOffset = InputOffset;
+	}
+
+	UTexture* InputTexture;
+	if (InMaterial->GetTextureParameterValue(FMaterialParameterInfo(FAvaShapeParametricMaterial::TextureParameterName), InputTexture))
+	{
+		Texture = InputTexture;
 	}
 
 	return true;
@@ -375,9 +418,20 @@ void FAvaShapeParametricMaterial::SetStyle(EAvaShapeParametricMaterialStyle InSt
 	OnMaterialParameterUpdated();
 }
 
+void FAvaShapeParametricMaterial::SetTexture(UTexture* InTexture)
+{
+	if (Texture == InTexture)
+	{
+		return;
+	}
+
+	Texture = InTexture;
+	OnMaterialParameterUpdated();
+}
+
 void FAvaShapeParametricMaterial::SetPrimaryColor(const FLinearColor& InColor)
 {
-	if (InColor == ColorA)
+	if (InColor.Equals(ColorA))
 	{
 		return;
 	}
@@ -388,7 +442,7 @@ void FAvaShapeParametricMaterial::SetPrimaryColor(const FLinearColor& InColor)
 
 void FAvaShapeParametricMaterial::SetSecondaryColor(const FLinearColor& InColor)
 {
-	if (InColor == ColorB)
+	if (InColor.Equals(ColorB))
 	{
 		return;
 	}
@@ -399,12 +453,23 @@ void FAvaShapeParametricMaterial::SetSecondaryColor(const FLinearColor& InColor)
 
 void FAvaShapeParametricMaterial::SetGradientOffset(float InOffset)
 {
-	if (InOffset == GradientOffset)
+	if (FMath::IsNearlyEqual(InOffset, GradientOffset))
 	{
 		return;
 	}
 
 	GradientOffset = InOffset;
+	OnMaterialParameterUpdated();
+}
+
+void FAvaShapeParametricMaterial::SetGradientRotation(float InRotation)
+{
+	if (FMath::IsNearlyEqual(InRotation, GradientRotation))
+	{
+		return;
+	}
+
+	GradientRotation = InRotation;
 	OnMaterialParameterUpdated();
 }
 

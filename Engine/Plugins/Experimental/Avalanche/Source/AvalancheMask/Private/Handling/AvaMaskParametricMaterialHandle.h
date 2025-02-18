@@ -8,6 +8,8 @@
 
 #include "AvaMaskParametricMaterialHandle.generated.h"
 
+struct FAvaShapeParametricMaterial;
+
 USTRUCT()
 struct FAvaMaskParametricMaterialData
 {
@@ -22,8 +24,6 @@ struct FAvaMaskParametricMaterialData
 	UPROPERTY()
 	EAvaShapeParametricMaterialStyle OriginalMaterialStyle = EAvaShapeParametricMaterialStyle::Solid;
 };
-
-struct FAvaShapeParametricMaterial;
 
 class FAvaMaskParametricMaterialHandle
 	: public FAvaParametricMaterialHandle
@@ -64,12 +64,11 @@ public:
 protected:
 	virtual UMaterialInstanceDynamic* GetMaterialInstance() override;
 	
-	void OnMaterialChanged();
+	void OnMaterialChanged(const FAvaShapeParametricMaterial& InMaterial);
 
 private:
 	FMaterialShadingModelField LastShadingModel;
 	EBlendMode LastBlendMode;
 	TWeakObjectPtr<UMaterialInstance> LastMaterialInstance;
 	TWeakObjectPtr<UMaterialInstanceDynamic> ChildMaterial = nullptr;
-	FDelegateHandle MaterialChangedHandle;
 };

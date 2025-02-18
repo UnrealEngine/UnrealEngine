@@ -20,9 +20,9 @@ FAvaMaskParametricMaterialHandle::FAvaMaskParametricMaterialHandle(const FStruct
 			LastMaterialInstance = MID;
 		}
 
-		if (!ParametricMtl->OnMaterialParameterChanged().IsBoundToObject(this))
+		if (!FAvaShapeParametricMaterial::OnMaterialParameterChanged().IsBoundToObject(this))
 		{
-			MaterialChangedHandle = ParametricMtl->OnMaterialParameterChanged().AddRaw(this, &FAvaMaskParametricMaterialHandle::OnMaterialChanged);
+			FAvaShapeParametricMaterial::OnMaterialParameterChanged().AddRaw(this, &FAvaMaskParametricMaterialHandle::OnMaterialChanged);
 		}
 	}
 }
@@ -32,10 +32,7 @@ FAvaMaskParametricMaterialHandle::~FAvaMaskParametricMaterialHandle()
 	// @note: if this doesn't cover all situations, the handle needs to be aware of the struct's outer to check validity
 	if (!GIsGarbageCollecting)
 	{
-		if (FAvaShapeParametricMaterial* ParametricMtl = GetParametricMaterial())
-		{
-			ParametricMtl->OnMaterialParameterChanged().RemoveAll(this);
-		}
+		FAvaShapeParametricMaterial::OnMaterialParameterChanged().RemoveAll(this);
 	}
 }
 
@@ -256,8 +253,13 @@ UMaterialInstanceDynamic* FAvaMaskParametricMaterialHandle::GetMaterialInstance(
 	return FAvaParametricMaterialHandle::GetMaterialInstance();
 }
 
-void FAvaMaskParametricMaterialHandle::OnMaterialChanged()
+void FAvaMaskParametricMaterialHandle::OnMaterialChanged(const FAvaShapeParametricMaterial& InMaterial)
 {
+	if ((&InMaterial) != GetParametricMaterial())
+	{
+		return;
+	}
+
 	if (const FAvaShapeParametricMaterial* ParametricMtl = GetParametricMaterial())
 	{
 		if (UMaterialInstanceDynamic* MaterialInstance = ParametricMtl->GetMaterial())
