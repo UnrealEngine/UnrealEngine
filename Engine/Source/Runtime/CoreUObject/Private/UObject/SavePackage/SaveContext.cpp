@@ -6,6 +6,7 @@
 #include "Algo/Unique.h"
 #include "Cooker/CookDependency.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Serialization/PackageWriter.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectGlobals.h"

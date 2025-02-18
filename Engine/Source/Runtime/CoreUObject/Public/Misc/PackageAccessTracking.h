@@ -34,6 +34,22 @@ class UPackage;
 #define UE_TRACK_REFERENCING_PACKAGE_DEACTIVATE_SCOPE_VARIABLE(VariableName)
 #endif //UE_WITH_PACKAGE_ACCESS_TRACKING
 
+// Cook-specific AccessTracking Scopes
+#if WITH_EDITOR && UE_WITH_PACKAGE_ACCESS_TRACKING
+/**
+ * Specify that within the current scope, dereferenced TObjectPtrs cause a dependency on the specified
+ * ResultProjection of the dereferenced object and package, instead of the outer scope's projection or the default
+ * projection of UE::CooK::ResultProjection::All. ProjectionName must be either one of the generic terms provided
+ * in UE::Cook::ResultProjection or it must be a name declared as a resultprojection by one of the objects in
+ * the target package.
+ */
+#define UE_COOK_RESULTPROJECTION_SCOPED(ProjectionName) \
+	PackageAccessTracking_Private::FPackageAccessRefScope ANONYMOUS_VARIABLE(PackageAccessTracker_)( \
+		PackageAccessTracking_Private::FPackageAccessRefScope::CookResultProjectionType, ProjectionName)
+#else
+#define UE_COOK_RESULTPROJECTION_SCOPED(ProjectionName)
+#endif //WITH_EDITOR && UE_WITH_PACKAGE_ACCESS_TRACKING
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #if UE_WITH_PACKAGE_ACCESS_TRACKING

@@ -7,7 +7,6 @@
 #include "Containers/UnrealString.h"
 #include "HAL/PreprocessorHelpers.h"
 #include "Logging/LogVerbosity.h"
-#include "Misc/PackageAccessTracking.h"
 #include "Serialization/CompactBinary.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
@@ -19,21 +18,6 @@ class UObject;
 namespace UE::ConfigAccessTracking { enum class ELoadType : uint8; }
 namespace UE::ConfigAccessTracking { struct FConfigAccessData; }
 struct FARFilter;
-#endif
-
-#if WITH_EDITOR && UE_WITH_PACKAGE_ACCESS_TRACKING
-/**
- * Specify that within the current scope, dereferenced TObjectPtrs cause a dependency on the specified
- * ResultProjection of the dereferenced object and package, instead of the outer scope's projection or the default
- * projection of UE::CooK::ResultProjection::All. ProjectionName must be either one of the generic terms provided
- * in UE::Cook::ResultProjection or it must be a name declared as a resultprojection by one of the objects in
- * the target package.
- */
-#define UE_COOK_RESULTPROJECTION_SCOPED(ProjectionName) \
-	PackageAccessTracking_Private::FPackageAccessRefScope ANONYMOUS_VARIABLE(PackageAccessTracker_)( \
-		PackageAccessTracking_Private::FPackageAccessRefScope::CookResultProjectionType, ProjectionName)
-#else
-#define UE_COOK_RESULTPROJECTION_SCOPED(ProjectionName)
 #endif
 
 #if WITH_EDITOR
@@ -149,7 +133,7 @@ namespace ResultProjection
 extern COREUOBJECT_API FName All;
 /*
  * FName passed into FCookDependency::ResultProjection or UE_COOK_RESULTPROJECTION_SCOPED to indicate the bytes
- * within the target package, and the native class used by objects referenced from it, can contribute the the
+ * within the target package, and the native class used by objects referenced from it, can contribute to the
  * source package's cook. This is more limited than the transitive dependency indicated by BuildProjectionAll
  * because it does not include e.g. other packages that the target package depends on for its cook.
  * This ResultProjection is applied automatically for all hard imports saved into the source cooked package;
@@ -315,15 +299,15 @@ private:
 	static COREUOBJECT_API bool ARFilterEqual(const FARFilter& A, const FARFilter& B);
 
 	/** Public hidden friend for operator<< into an FCbWriter. */
-	friend FCbWriter& operator<<(FCbWriter& Writer, const FCookDependency& CookDependencies)
+	friend FCbWriter& operator<<(FCbWriter& Writer, const FCookDependency& CookDependency)
 	{
-		CookDependencies.Save(Writer);
+		CookDependency.Save(Writer);
 		return Writer;
 	}
 	/** Public hidden friend for LoadFromCompactBinary. */
-	friend bool LoadFromCompactBinary(FCbFieldView Value, FCookDependency& CookDependencies)
+	friend bool LoadFromCompactBinary(FCbFieldView Value, FCookDependency& CookDependency)
 	{
-		return CookDependencies.Load(Value);
+		return CookDependency.Load(Value);
 	}
 
 private:

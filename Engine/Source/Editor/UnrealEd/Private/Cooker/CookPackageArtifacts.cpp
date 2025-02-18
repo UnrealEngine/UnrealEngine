@@ -271,73 +271,33 @@ void FBuildDependencySet::Save(FCbWriter& Writer) const
 	Writer.EndObject();
 }
 
-FName FPackageArtifacts::NAME_Save(TEXT("Save"));
-FName FPackageArtifacts::NAME_Load(TEXT("Load"));
-
-FPackageArtifacts::FPackageArtifacts()
+FBuildDependencySet FBuildDependencySet::CollectLoadedPackage(const UPackage* Package,
+	TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages)
 {
-	LoadBuildDependencies.SetName(NAME_Load);
-	SaveBuildDependencies.SetName(NAME_Save);
-}
-
-FBuildDependencySet& FPackageArtifacts::FindOrAddBuildDependencySet(FName ResultName)
-{
-	if (ResultName == NAME_Save)
+	TArray<FCookDependency> BuildDependencies;
+	TArray<FName> UnusedRuntimeDependencies;
+	if (!TryCollectInternal(BuildDependencies, UnusedRuntimeDependencies, Package, nullptr /* TargetPlatform */,
+		nullptr /* SaveResult */, nullptr /* GenerationHelper */, false /* bGenerated */, OutMessages))
 	{
-		return SaveBuildDependencies;
+		return FBuildDependencySet();
 	}
-	else if (ResultName == NAME_Load)
-	{
-		return LoadBuildDependencies;
-	}
-	else
-	{
-		// Not yet implemented
-		check(false);
-		return SaveBuildDependencies;
-	}
-}
 
-FBuildDependencySet* FPackageArtifacts::FindBuildDependencySet(FName ResultName)
-{
-	if (ResultName == NAME_Save)
+	// Sort and remove duplicates in the results from TryCollectInternal.
+	Algo::Sort(BuildDependencies);
+	BuildDependencies.SetNum(Algo::Unique(BuildDependencies), EAllowShrinking::Yes);
+
+	// Store the collected dependencies on the result
+	FBuildDependencySet Result;
+	Result.SetNormalizedDependencies(MoveTemp(BuildDependencies));
+	FBuildDependencySet::ECurrentKeyResult CurrentKeyResult = Result.TryCalculateCurrentKey(
+		Package->GetFName(), nullptr /* GenerationHelper */, OutMessages);
+	if (CurrentKeyResult == FBuildDependencySet::ECurrentKeyResult::Error)
 	{
-		return &SaveBuildDependencies;
+		return FBuildDependencySet();
 	}
-	else if (ResultName == NAME_Load)
-	{
-		return &LoadBuildDependencies;
-	}
-	else
-	{
-		return nullptr;
-	}
-}
-
-bool FPackageArtifacts::HasSaveResults() const
-{
-	return bHasSaveResults;
-}
-
-bool FPackageArtifacts::HasKeyMatch(FGenerationHelper* GenerationHelper)
-{
-	return bValid && SaveBuildDependencies.HasKeyMatch(PackageName, GenerationHelper);
-}
-
-FBuildDependencySet::ECurrentKeyResult FPackageArtifacts::TryCalculateCurrentKey(
-	FGenerationHelper* GenerationHelper, TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages)
-{
-	return SaveBuildDependencies.TryCalculateCurrentKey(PackageName, GenerationHelper, OutMessages);
-}
-
-void FPackageArtifacts::Empty()
-{
-	SaveBuildDependencies.Empty();
-	LoadBuildDependencies.Empty();
-	RuntimeDependencies.Empty();
-	PackageName = FName();
-	bHasSaveResults = false;
-	bValid = false;
+	Result.StoreCurrentKey();
+	Result.SetValid(true);
+	return Result;
 }
 
 enum class EPackageMountPoint
@@ -754,6 +714,75 @@ FBuildDependencySet FBuildDependencySet::CollectSettingsObject(const UObject* Ob
 	return Result;
 }
 
+FName FPackageArtifacts::NAME_Save(TEXT("Save"));
+FName FPackageArtifacts::NAME_Load(TEXT("Load"));
+
+FPackageArtifacts::FPackageArtifacts()
+{
+	LoadBuildDependencies.SetName(NAME_Load);
+	SaveBuildDependencies.SetName(NAME_Save);
+}
+
+FBuildDependencySet& FPackageArtifacts::FindOrAddBuildDependencySet(FName ResultName)
+{
+	if (ResultName == NAME_Save)
+	{
+		return SaveBuildDependencies;
+	}
+	else if (ResultName == NAME_Load)
+	{
+		return LoadBuildDependencies;
+	}
+	else
+	{
+		// Not yet implemented
+		check(false);
+		return SaveBuildDependencies;
+	}
+}
+
+FBuildDependencySet* FPackageArtifacts::FindBuildDependencySet(FName ResultName)
+{
+	if (ResultName == NAME_Save)
+	{
+		return &SaveBuildDependencies;
+	}
+	else if (ResultName == NAME_Load)
+	{
+		return &LoadBuildDependencies;
+	}
+	else
+	{
+		return nullptr;
+	}
+}
+
+bool FPackageArtifacts::HasSaveResults() const
+{
+	return bHasSaveResults;
+}
+
+bool FPackageArtifacts::HasKeyMatch(FGenerationHelper* GenerationHelper)
+{
+	return bValid && SaveBuildDependencies.HasKeyMatch(PackageName, GenerationHelper);
+}
+
+FBuildDependencySet::ECurrentKeyResult FPackageArtifacts::TryCalculateCurrentKey(
+	FGenerationHelper* GenerationHelper, TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages)
+{
+	return SaveBuildDependencies.TryCalculateCurrentKey(PackageName, GenerationHelper, OutMessages);
+}
+
+void FPackageArtifacts::Empty()
+{
+	SaveBuildDependencies.Empty();
+	LoadBuildDependencies.Empty();
+	RuntimeDependencies.Empty();
+	PackageName = FName();
+	bHasSaveResults = false;
+	bValid = false;
+}
+
 }
 
 bool LoadFromCompactBinary(FCbObjectView ObjectView, UE::Cook::FPackageArtifacts& Artifacts)
@@ -1052,35 +1081,6 @@ void FIncrementalCookAttachments::Fetch(TArrayView<FName> PackageNames, const IT
 		}
 	}
 	check(InProgressResults.Num() == 0);
-}
-
-FBuildDependencySet FBuildDependencySet::CollectLoadedPackage(const UPackage* Package,
-	TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages)
-{
-	TArray<FCookDependency> BuildDependencies;
-	TArray<FName> UnusedRuntimeDependencies;
-	if (!TryCollectInternal(BuildDependencies, UnusedRuntimeDependencies, Package, nullptr /* TargetPlatform */,
-		nullptr /* SaveResult */, nullptr /* GenerationHelper */, false /* bGenerated */, OutMessages))
-	{
-		return FBuildDependencySet();
-	}
-
-	// Sort and remove duplicates in the results from TryCollectInternal.
-	Algo::Sort(BuildDependencies);
-	BuildDependencies.SetNum(Algo::Unique(BuildDependencies), EAllowShrinking::Yes);
-
-	// Store the collected dependencies on the result
-	FBuildDependencySet Result;
-	Result.SetNormalizedDependencies(MoveTemp(BuildDependencies));
-	FBuildDependencySet::ECurrentKeyResult CurrentKeyResult = Result.TryCalculateCurrentKey(
-		Package->GetFName(), nullptr /* GenerationHelper */, OutMessages);
-	if (CurrentKeyResult == FBuildDependencySet::ECurrentKeyResult::Error)
-	{
-		return FBuildDependencySet();
-	}
-	Result.StoreCurrentKey();
-	Result.SetValid(true);
-	return Result;
 }
 
 FPackageArtifacts FPackageArtifacts::Collect(const UPackage* Package, const ITargetPlatform* TargetPlatform,
