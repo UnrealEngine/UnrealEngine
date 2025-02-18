@@ -382,7 +382,9 @@ namespace AutoRTFM
 		static constexpr size_t HeadBlockSize = 256;
 		static_assert(IsAlignedForTRecord<HeadBlockSize>);
 		static_assert(IsAlignedForTRecord<DefaultBlockSize>);
-		
+
+		FHash HashAVX2(size_t NumWriteEntries) const;
+
 		FBlock* HeadBlock = reinterpret_cast<FBlock*>(HeadBlockMemory);
 		FBlock* TailBlock = reinterpret_cast<FBlock*>(HeadBlockMemory);
 		size_t NumEntries = 0;
