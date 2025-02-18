@@ -57,6 +57,7 @@
 #include "AutoRTFMConstants.h"
 
 #if defined(UE_AUTORTFM_STANDALONE)
+#include <stdarg.h> // for va_list
 #include <stdlib.h>
 #include <memory.h>
 #include <type_traits>
