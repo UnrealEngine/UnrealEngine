@@ -5,6 +5,7 @@
 
 #include "ObjectTools.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetVerseScopeUtils.h"
 
 #define LOCTEXT_NAMESPACE "FAssetPrivatizeModel"
 
@@ -162,8 +163,7 @@ bool FAssetPrivatizeModel::DoPrivatize()
 
 	for (TSharedPtr<FPendingPrivateAsset>& PendingPrivateAsset : PendingPrivateAssets)
 	{
-		PendingPrivateAsset->GetOwningPackage()->SetIsExternallyReferenceable(false);
-		PendingPrivateAsset->GetOwningPackage()->Modify();
+		FAssetVerseScopeUtils::SetPublic(PendingPrivateAsset->GetObject(), false);
 		ObjectsPrivatized++;
 	}
 
@@ -190,8 +190,7 @@ bool FAssetPrivatizeModel::DoForcePrivatize()
 			ObjectsToPrivatizeWithin.Add(ExternalReference.Referencer);
 		}
 
-		PendingPrivateAsset->GetOwningPackage()->SetIsExternallyReferenceable(false);
-		PendingPrivateAsset->GetOwningPackage()->Modify();
+		FAssetVerseScopeUtils::SetPublic(PendingPrivateAsset->GetOwningPackage(), false);
 		ObjectsPrivatized++;
 	}
 

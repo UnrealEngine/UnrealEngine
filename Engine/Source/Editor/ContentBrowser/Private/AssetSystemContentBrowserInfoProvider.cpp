@@ -9,6 +9,7 @@
 #include "AssetDefinitionAssetInfo.h"
 #include "AssetDefinitionRegistry.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetVerseScopeUtils.h"
 #include "AssetViewTypes.h"
 #include "AutoReimport/AssetSourceFilenameCache.h"
 #include "CollectionManagerModule.h"
@@ -99,14 +100,18 @@ void FAssetSystemContentBrowserInfoProvider::PopulateAssetInfo(TArray<FAssetDisp
 			CookPathLenInfo.StatusTitle = LOCTEXT("TileViewTooltipPathLengthForCookingKey", "Cooking Filepath Length");
 			CookPathLenInfo.StatusDescription = FText::Format(LOCTEXT("TileViewTooltipPathLengthForCookingValue", "{0} / {1}"), FText::AsNumber(PackageNameLengthForCooking), FText::AsNumber(MaxCookPathLen));
 			OutAssetDisplayInfo.Add(CookPathLenInfo);
-
-			if (ItemAssetData.PackageFlags & PKG_NotExternallyReferenceable)
+			
+			if (FAssetVerseScopeUtils::IsPublic(ItemAssetData))
 			{
-				PublicStateText = LOCTEXT("PrivateAssetState", "Private");
+				PublicStateText = LOCTEXT("PublicAssetState", "Public");
+			}
+			else if (FAssetVerseScopeUtils::IsEpicInternal(ItemAssetData))
+			{
+				PublicStateText = LOCTEXT("InternalAssetState", "Internal");
 			}
 			else
 			{
-				PublicStateText = LOCTEXT("PublicAssetState", "Public");
+				PublicStateText = LOCTEXT("PrivateAssetState", "Private");
 			}
 		}
 

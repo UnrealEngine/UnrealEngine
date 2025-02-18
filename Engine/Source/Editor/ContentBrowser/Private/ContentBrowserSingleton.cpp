@@ -137,6 +137,8 @@ FContentBrowserSingleton::FContentBrowserSingleton()
 	ShowPrivateContentState.InvariantPaths = MakeShared<FPathPermissionList>();
 	ShowPrivateContentState.InvariantPaths->OnFilterChanged().AddRaw(this, &FContentBrowserSingleton::SetPrivateContentPermissionListDirty);
 	ShowPrivateContentState.CachedVirtualPaths = MakeShared<FPathPermissionList>();
+
+	ShowEpicInternalContentState.InvariantPaths = MakeShared<FPathPermissionList>();
 }
 
 FContentBrowserSingleton::~FContentBrowserSingleton()
@@ -1195,6 +1197,11 @@ bool FContentBrowserSingleton::IsFolderShowPrivateContentToggleable(const FStrin
 const TSharedPtr<FPathPermissionList>& FContentBrowserSingleton::GetShowPrivateContentPermissionList()
 {
 	return ShowPrivateContentState.InvariantPaths;
+}
+
+const TSharedPtr<FPathPermissionList>& FContentBrowserSingleton::GetShowEpicInternalContentPermissionList()
+{
+	return ShowEpicInternalContentState.InvariantPaths;
 }
 
 void FContentBrowserSingleton::SetPrivateContentPermissionListDirty()

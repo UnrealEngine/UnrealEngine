@@ -770,6 +770,31 @@ public:
 		}
 	}
 
+	/**
+	* @return true if the package is marked as VerseScopeEpicInternal
+	*/
+	FORCEINLINE bool IsVerseScopeEpicInternal() const
+	{
+		return (PackageFlagsPrivate & PKG_VerseScopeEpicInternal);
+	}
+
+	/**
+	* Sets whether or not the package is VerseScopeEpicInternal
+	* 
+	* @param bValue Sets the package to be VerseScopeEpicInternal if true or Not VerseScopeEpicInternal if false
+	*/
+	FORCEINLINE void SetIsVerseScopeEpicInternal(bool bValue)
+	{
+		if (bValue)
+		{
+			SetPackageFlags(PKG_VerseScopeEpicInternal);
+		}
+		else
+		{
+			ClearPackageFlags(PKG_VerseScopeEpicInternal);
+		}
+	}
+
 #if WITH_EDITORONLY_DATA
 	/** Returns true if this package has a thumbnail map */
 	bool HasThumbnailMap() const

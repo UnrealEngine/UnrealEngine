@@ -782,6 +782,9 @@ public:
 	/** Returns the Private Content Permission List */
 	virtual const TSharedPtr<FPathPermissionList>& GetShowPrivateContentPermissionList() = 0;
 
+	/** Returns the Internal Content Permission List */
+	virtual const TSharedPtr<FPathPermissionList>& GetShowEpicInternalContentPermissionList() = 0;
+
 	/** Declares the Private Content Permission List dirty */
 	virtual void SetPrivateContentPermissionListDirty() = 0;
 

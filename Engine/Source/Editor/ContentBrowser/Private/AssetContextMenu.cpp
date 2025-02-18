@@ -8,6 +8,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetToolsModule.h"
+#include "AssetVerseScopeUtils.h"
 #include "AssetViewUtils.h"
 #include "CollectionAssetManagement.h"
 #include "CollectionManagerModule.h"
@@ -45,6 +46,7 @@
 #include "Misc/NamePermissionList.h"
 #include "Misc/PathViews.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopedSlowTask.h"
 #include "Misc/StringBuilder.h"
 #include "Misc/WarnIfAssetsLoadedInScope.h"
 #include "Modules/ModuleManager.h"
@@ -76,6 +78,60 @@ class FMenuBuilder;
 class SWidget;
 
 #define LOCTEXT_NAMESPACE "ContentBrowser"
+
+namespace AssetContextMenu
+{
+	TOptional<EVerseScope::Type> PublicVerseScope = TOptional<EVerseScope::Type>(EVerseScope::PublicAPI);
+	TOptional<EVerseScope::Type> EpicInternalVerseScope = TOptional<EVerseScope::Type>(EVerseScope::InternalAPI);
+	TOptional<EVerseScope::Type> PrivateVerseScope = TOptional<EVerseScope::Type>();
+
+	bool IsEpicInternalAssetFeatureEnabled()
+	{
+		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("AssetTools.EnableEpicInternalAssetFeature"));
+		return ensure(CVar) ? CVar->GetBool() : false;
+	}
+
+	static bool bAlwaysShowSetAssetScopeMenus = false;
+	static FAutoConsoleVariableRef CVarAlwaysShowSetAssetScopeMenus(
+		TEXT("ContentBrowser.AlwaysShowSetAssetScopeMenus"),
+		bAlwaysShowSetAssetScopeMenus,
+		TEXT("Enables always showing menu entries to change asset referencable scope (False: disabled, True: enabled")
+	);
+
+	bool IsAlwaysShowSetAssetScopeMenus()
+	{
+		return bAlwaysShowSetAssetScopeMenus;
+	}
+
+	bool GetVerseScopeFromAssetData(const FAssetData& InAssetData, TOptional<EVerseScope::Type>& OutVerseAPIScope)
+	{
+		if (InAssetData.PackageFlags & PKG_NotExternallyReferenceable)
+		{
+			OutVerseAPIScope = AssetContextMenu::PrivateVerseScope;
+			return true;
+		}
+
+		if (FAssetVerseScopeUtils::IsEpicInternal(InAssetData))
+		{
+			OutVerseAPIScope = AssetContextMenu::EpicInternalVerseScope;
+			return true;
+		}
+
+		OutVerseAPIScope = AssetContextMenu::PublicVerseScope;
+		return true;
+	}
+
+	bool GetVerseScopeFromItem(const FContentBrowserItem& InContentBrowserItem, TOptional<EVerseScope::Type>& OutVerseAPIScope)
+	{
+		FAssetData ItemAssetData;
+		if (InContentBrowserItem.Legacy_TryGetAssetData(ItemAssetData))
+		{
+			return AssetContextMenu::GetVerseScopeFromAssetData(ItemAssetData, OutVerseAPIScope);
+		}
+
+		return false;
+	}
+}
 
 FAssetContextMenu::FAssetContextMenu(const TWeakPtr<SAssetView>& InAssetView)
 	: AssetView(InAssetView)
@@ -605,7 +661,7 @@ void FAssetContextMenu::AddExploreMenuOptions(UToolMenu* Menu)
 
 bool FAssetContextMenu::AddPublicStateMenuOptions(UToolMenu* Menu)
 {
-	if (!bCanExecutePublicAssetToggle && !bCanExecuteBulkSetPublicAsset)
+	if (!(bCanExecuteSetPublicAsset || bCanExecuteSetEpicInternalAsset || bCanExecuteSetPrivateAsset || bCanExecuteBulkSetPublicAsset || bCanExecuteBulkSetEpicInternalAsset || bCanExecuteBulkSetPrivateAsset))
 	{
 		return false;
 	}
@@ -614,57 +670,93 @@ bool FAssetContextMenu::AddPublicStateMenuOptions(UToolMenu* Menu)
 	{
 		FToolMenuSection& Section = Menu->AddSection("AssetPublicState", LOCTEXT("PublicStateHandling", "Asset State"));
 
-		if (SelectedFiles.Num() == 1 && bCanExecutePublicAssetToggle)
+		if (SelectedFiles.Num() == 1)
 		{
-			Section.AddMenuEntry(
-				"PublicAsset",
-				LOCTEXT("PublicAssetToggle", "Public Asset"),
-				LOCTEXT("PublicAssetToggleTooltip", "Sets the asset to be referencable by other Plugins"),
-				FSlateIcon(),
-				FUIAction(
-					FExecuteAction::CreateSP(this, &FAssetContextMenu::ExecutePublicAssetToggle),
-					FCanExecuteAction::CreateSP(this, &FAssetContextMenu::CanExecutePublicAssetToggle),
-					FIsActionChecked::CreateSP(this, &FAssetContextMenu::IsSelectedAssetPublic)
-				),
-				EUserInterfaceActionType::RadioButton
-			);
+			if (bCanExecuteSetPublicAsset || bCanExecuteSetEpicInternalAsset || bCanExecuteSetPrivateAsset)
+			{
+				Section.AddMenuEntry(
+					"PublicAsset",
+					LOCTEXT("PublicAssetToggle", "Public Asset"),
+					LOCTEXT("PublicAssetToggleTooltip", "Sets the asset to be referencable by other Plugins"),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateSP(this, &FAssetContextMenu::ExecuteSetVerseScope, AssetContextMenu::PublicVerseScope),
+						FCanExecuteAction::CreateSP(this, &FAssetContextMenu::CanSetVerseScope, AssetContextMenu::PublicVerseScope),
+						FIsActionChecked::CreateSP(this, &FAssetContextMenu::IsSelectedAssetVerseScope, AssetContextMenu::PublicVerseScope)
+					),
+					EUserInterfaceActionType::RadioButton
+				);
 
-			Section.AddMenuEntry(
-				"PrivateAsset",
-				LOCTEXT("SetPrivateAsset", "Private Asset"),
-				LOCTEXT("SetAssetPrivateTooltip", "Sets the asset so it can't be referenced by other Plugins"),
-				FSlateIcon(),
-				FUIAction(
-					FExecuteAction::CreateSP(this, &FAssetContextMenu::ExecutePublicAssetToggle),
-					FCanExecuteAction::CreateSP(this, &FAssetContextMenu::CanExecutePublicAssetToggle),
-					FIsActionChecked::CreateSP(this, &FAssetContextMenu::IsSelectedAssetPrivate)
-				),
-				EUserInterfaceActionType::RadioButton
-			);
+				if (bCanExecuteSetEpicInternalAsset)
+				{
+					Section.AddMenuEntry(
+						"EpicInternalAsset",
+						LOCTEXT("SetInternalAsset", "Epic Internal Asset"),
+						LOCTEXT("SetInternalAssetTooltip", "Sets the asset to be referencable by Epic internal plugins and mount points"),
+						FSlateIcon(),
+						FUIAction(
+							FExecuteAction::CreateSP(this, &FAssetContextMenu::ExecuteSetVerseScope, AssetContextMenu::EpicInternalVerseScope),
+							FCanExecuteAction::CreateSP(this, &FAssetContextMenu::CanSetVerseScope, AssetContextMenu::EpicInternalVerseScope),
+							FIsActionChecked::CreateSP(this, &FAssetContextMenu::IsSelectedAssetVerseScope, AssetContextMenu::EpicInternalVerseScope)
+						),
+						EUserInterfaceActionType::RadioButton
+					);
+				}
+
+				Section.AddMenuEntry(
+					"PrivateAsset",
+					LOCTEXT("SetPrivateAsset", "Private Asset"),
+					LOCTEXT("SetAssetPrivateTooltip", "Sets the asset so it can't be referenced by other Plugins"),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateSP(this, &FAssetContextMenu::ExecuteSetVerseScope, AssetContextMenu::PrivateVerseScope),
+						FCanExecuteAction::CreateSP(this, &FAssetContextMenu::CanSetVerseScope, AssetContextMenu::PrivateVerseScope),
+						FIsActionChecked::CreateSP(this, &FAssetContextMenu::IsSelectedAssetVerseScope, AssetContextMenu::PrivateVerseScope)
+					),
+					EUserInterfaceActionType::RadioButton
+				);
+			}
 		}
-		else if (SelectedFiles.Num() > 1 && bCanExecuteBulkSetPublicAsset)
+		else if (SelectedFiles.Num() > 1)
 		{
-			Section.AddMenuEntry(
-				"MarkSelectedAsPublic",
-				LOCTEXT("MarkSelectedAsPublic", "Mark Selected As Public"),
-				LOCTEXT("MarkSelectedAsPublicTooltip", "Sets all selected assets to be publicly available for reference by other plugins"),
-				FSlateIcon(UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetStyleSetName(), "ContentBrowser.AssetActions.PublicAssetToggle"),
-				FUIAction(
-					FExecuteAction::CreateSP(this, &FAssetContextMenu::ExecuteBulkSetPublicAsset),
-					FCanExecuteAction::CreateSP(this, &FAssetContextMenu::CanExecuteBulkSetPublicAsset)
-				)
-			);
+			if (bCanExecuteBulkSetPublicAsset || bCanExecuteBulkSetEpicInternalAsset || bCanExecuteBulkSetPrivateAsset)
+			{
+				Section.AddMenuEntry(
+					"MarkSelectedAsPublic",
+					LOCTEXT("MarkSelectedAsPublic", "Mark Selected As Public"),
+					LOCTEXT("MarkSelectedAsPublicTooltip", "Sets all selected assets to be publicly available for reference by other plugins"),
+					FSlateIcon(UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetStyleSetName(), "ContentBrowser.AssetActions.PublicAssetToggle"),
+					FUIAction(
+						FExecuteAction::CreateSP(this, &FAssetContextMenu::ExecuteBulkSetVerseScope, AssetContextMenu::PublicVerseScope),
+						FCanExecuteAction::CreateSP(this, &FAssetContextMenu::CanExecuteBulkSetVerseScope, AssetContextMenu::PublicVerseScope)
+					)
+				);
 
-			Section.AddMenuEntry(
-				"MarkSelectedAsPrivate",
-				LOCTEXT("MarkSelectedAsPrivate", "Mark Selected As Private"),
-				LOCTEXT("MarkSelectedAsPrivateTooltip", "Sets all selected assets to be private and unavailable for reference by other plugins"),
-				FSlateIcon(UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetStyleSetName(), "ContentBrowser.AssetActions.PublicAssetToggle"),
-				FUIAction(
-					FExecuteAction::CreateSP(this, &FAssetContextMenu::ExecuteBulkUnsetPublicAsset),
-					FCanExecuteAction::CreateSP(this, &FAssetContextMenu::CanExecuteBulkSetPublicAsset)
-				)
-			);
+				if (bCanExecuteBulkSetEpicInternalAsset)
+				{
+					Section.AddMenuEntry(
+						"MarkSelectedAsInternal",
+						LOCTEXT("MarkSelectedAsInternal", "Mark Selected As Internal"),
+						LOCTEXT("MarkSelectedAsInternalTooltip", "Sets all selected assets to be internally available for reference by other plugins"),
+						FSlateIcon(UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetStyleSetName(), "ContentBrowser.AssetActions.PublicAssetToggle"),
+						FUIAction(
+							FExecuteAction::CreateSP(this, &FAssetContextMenu::ExecuteBulkSetVerseScope, AssetContextMenu::EpicInternalVerseScope),
+							FCanExecuteAction::CreateSP(this, &FAssetContextMenu::CanExecuteBulkSetVerseScope, AssetContextMenu::EpicInternalVerseScope)
+						)
+					);
+				}
+
+				Section.AddMenuEntry(
+					"MarkSelectedAsPrivate",
+					LOCTEXT("MarkSelectedAsPrivate", "Mark Selected As Private"),
+					LOCTEXT("MarkSelectedAsPrivateTooltip", "Sets all selected assets to be private and unavailable for reference by other plugins"),
+					FSlateIcon(UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetStyleSetName(), "ContentBrowser.AssetActions.PublicAssetToggle"),
+					FUIAction(
+						FExecuteAction::CreateSP(this, &FAssetContextMenu::ExecuteBulkSetVerseScope, AssetContextMenu::PrivateVerseScope),
+						FCanExecuteAction::CreateSP(this, &FAssetContextMenu::CanExecuteBulkSetVerseScope, AssetContextMenu::PrivateVerseScope)
+					)
+				);
+			}
 		}
 	}
 
@@ -1199,123 +1291,176 @@ FReply FAssetContextMenu::ExecuteDeleteFolderConfirmed()
 	return FReply::Handled();
 }
 
-void FAssetContextMenu::ExecutePublicAssetToggle()
+bool FAssetContextMenu::SetVerseScope(FAssetData& ItemAssetData, const TOptional<EVerseScope::Type> InVerseScope, const bool bEmitEvent)
 {
-	// Toggle selected files public asset flag
-	if (ensure(SelectedFiles.Num() == 1))
+	UPackage* ItemAssetPackage = ItemAssetData.GetPackage();
+	if (!ItemAssetPackage)
 	{
-		FAssetData ItemAssetData;
-		if (SelectedFiles[0].Legacy_TryGetAssetData(ItemAssetData))
+		return false;
+	}
+
+	bool bModified = false;
+
+	if (InVerseScope == AssetContextMenu::PublicVerseScope)
+	{
+		if (UObject* ItemAsset = ItemAssetData.GetAsset())
 		{
-			UPackage* ItemAssetPackage = ItemAssetData.GetPackage();
-
-			if (!ItemAssetPackage)
+			if (FAssetVerseScopeUtils::SetPublic(ItemAsset, true))
 			{
-				return;
+				bModified = true;
 			}
-
-			if (ItemAssetPackage->IsExternallyReferenceable())
+		}
+	}
+	else if (InVerseScope == AssetContextMenu::EpicInternalVerseScope)
+	{
+		if (UObject* ItemAsset = ItemAssetData.GetAsset())
+		{
+			if (FAssetVerseScopeUtils::SetEpicInternal(ItemAsset, true))
 			{
-				ExecuteBulkUnsetPublicAsset();
-				return;
+				bModified = true;
 			}
-			else
-			{
-				ItemAssetPackage->SetIsExternallyReferenceable(true);
-			}
+		}
+	}
+	else if (InVerseScope == AssetContextMenu::PrivateVerseScope)
+	{
+		ExecuteBulkSetVerseScope(InVerseScope);
+		// Unknown if there were modifications
+		return false;
+	}
 
-			ItemAssetPackage->Modify();
-
+	if (bModified)
+	{
+		if (bEmitEvent)
+		{
 			OnAssetViewRefreshRequested.ExecuteIfBound();
 		}
 	}
+
+	return bModified;
 }
 
-bool FAssetContextMenu::CanExecutePublicAssetToggle()
+void FAssetContextMenu::ExecuteSetVerseScope(TOptional<EVerseScope::Type> InVerseScope)
 {
-	return bCanExecutePublicAssetToggle;
-}
-
-void FAssetContextMenu::ExecuteBulkSetPublicAsset()
-{
-	for (const FContentBrowserItem& SelectedItem : SelectedFiles)
+	if (InVerseScope == AssetContextMenu::PrivateVerseScope)
 	{
-		FAssetData ItemAssetData;
-		if (SelectedItem.Legacy_TryGetAssetData(ItemAssetData))
-		{
-			UPackage* ItemAssetPackage = ItemAssetData.GetPackage();
-
-			if (!ItemAssetPackage)
-			{
-				continue;
-			}
-
-			if (!ItemAssetPackage->IsExternallyReferenceable())
-			{
-				ItemAssetPackage->SetIsExternallyReferenceable(true);
-
-				ItemAssetPackage->Modify();
-			}
-		}
+		ExecuteBulkSetVerseScope(InVerseScope);
+		return;
 	}
 
-	OnAssetViewRefreshRequested.ExecuteIfBound();
-}
-
-void FAssetContextMenu::ExecuteBulkUnsetPublicAsset()
-{
-	// Batch these by their data sources
-	TMap<UContentBrowserDataSource*, TArray<FContentBrowserItemData>> SourcesAndItems;
-	for (const FContentBrowserItem& SelectedItem : SelectedFiles)
-	{
-		FContentBrowserItem::FItemDataArrayView ItemDataArray = SelectedItem.GetInternalItems();
-		for (const FContentBrowserItemData& ItemData : ItemDataArray)
-		{
-			if (UContentBrowserDataSource* ItemDataSource = ItemData.GetOwnerDataSource())
-			{
-				FText PrivateErrorMsg;
-				if (ItemDataSource->CanPrivatizeItem(ItemData, &PrivateErrorMsg))
-				{
-					TArray<FContentBrowserItemData>& ItemsForSource = SourcesAndItems.FindOrAdd(ItemDataSource);
-					ItemsForSource.Add(ItemData);
-				}
-				else
-				{
-					AssetViewUtils::ShowErrorNotifcation(PrivateErrorMsg);
-				}
-			}
-		}
-	}
-
-	for (const auto& SourceAndItemsPair : SourcesAndItems)
-	{
-		SourceAndItemsPair.Key->BulkPrivatizeItems(SourceAndItemsPair.Value);
-	}
-
-	OnAssetViewRefreshRequested.ExecuteIfBound();
-}
-
-bool FAssetContextMenu::CanExecuteBulkSetPublicAsset()
-{
-	return bCanExecuteBulkSetPublicAsset;
-}
-
-bool FAssetContextMenu::IsSelectedAssetPublic()
-{
 	if (ensure(SelectedFiles.Num() == 1))
 	{
 		FAssetData ItemAssetData;
 		if (SelectedFiles[0].Legacy_TryGetAssetData(ItemAssetData))
 		{
-			return !(ItemAssetData.PackageFlags & PKG_NotExternallyReferenceable);
+			SetVerseScope(ItemAssetData, InVerseScope, true);
 		}
 	}
-	return true;
 }
 
-bool FAssetContextMenu::IsSelectedAssetPrivate()
+bool FAssetContextMenu::CanSetVerseScope(const TOptional<EVerseScope::Type> InVerseScope) const
 {
-	return !IsSelectedAssetPublic();
+	if (InVerseScope == AssetContextMenu::PublicVerseScope)
+	{
+		return bCanExecuteSetPublicAsset;
+	}
+	else if (InVerseScope == AssetContextMenu::EpicInternalVerseScope)
+	{
+		return bCanExecuteSetEpicInternalAsset;
+	}
+
+	return bCanExecuteSetPrivateAsset;
+}
+
+void FAssetContextMenu::ExecuteBulkSetVerseScope(TOptional<EVerseScope::Type> DestScope)
+{
+	if (DestScope == AssetContextMenu::PublicVerseScope || DestScope == AssetContextMenu::EpicInternalVerseScope)
+	{
+		FScopedSlowTask SlowTask((float)SelectedFiles.Num(), LOCTEXT("SetAssetScope", "Loading assets and modifying scope..."));
+		SlowTask.MakeDialog(/*bShowCancelButton*/true);
+
+		for (const FContentBrowserItem& SelectedItem : SelectedFiles)
+		{
+			SlowTask.EnterProgressFrame(1);
+
+			if (SlowTask.ShouldCancel())
+			{
+				break;
+			}
+
+			FAssetData ItemAssetData;
+			if (SelectedItem.Legacy_TryGetAssetData(ItemAssetData))
+			{
+				SetVerseScope(ItemAssetData, DestScope, false);
+			}
+		}
+	}
+	else
+	{
+		// Batch these by their data sources
+		TMap<UContentBrowserDataSource*, TArray<FContentBrowserItemData>> SourcesAndItems;
+		for (const FContentBrowserItem& SelectedItem : SelectedFiles)
+		{
+			FContentBrowserItem::FItemDataArrayView ItemDataArray = SelectedItem.GetInternalItems();
+			for (const FContentBrowserItemData& ItemData : ItemDataArray)
+			{
+				if (UContentBrowserDataSource* ItemDataSource = ItemData.GetOwnerDataSource())
+				{
+					FText PrivateErrorMsg;
+					if (ItemDataSource->CanPrivatizeItem(ItemData, &PrivateErrorMsg))
+					{
+						TArray<FContentBrowserItemData>& ItemsForSource = SourcesAndItems.FindOrAdd(ItemDataSource);
+						ItemsForSource.Add(ItemData);
+					}
+					else
+					{
+						AssetViewUtils::ShowErrorNotifcation(PrivateErrorMsg);
+					}
+				}
+			}
+		}
+
+		for (const auto& SourceAndItemsPair : SourcesAndItems)
+		{
+			SourceAndItemsPair.Key->BulkPrivatizeItems(SourceAndItemsPair.Value);
+		}
+	}
+
+	OnAssetViewRefreshRequested.ExecuteIfBound();
+}
+
+bool FAssetContextMenu::CanExecuteBulkSetVerseScope(TOptional<EVerseScope::Type> InVerseScope)
+{
+	if (InVerseScope == AssetContextMenu::PublicVerseScope)
+	{
+		return bCanExecuteBulkSetPublicAsset;
+	}
+	else if (InVerseScope == AssetContextMenu::EpicInternalVerseScope)
+	{
+		return bCanExecuteBulkSetEpicInternalAsset;
+	}
+	else if (InVerseScope == AssetContextMenu::PrivateVerseScope)
+	{
+		return bCanExecuteBulkSetPrivateAsset;
+	}
+
+	return false;
+}
+
+
+bool FAssetContextMenu::GetVerseScopeFromSelection(TOptional<EVerseScope::Type>& OutVerseScope)
+{
+	if (ensure(SelectedFiles.Num() == 1))
+	{
+		return AssetContextMenu::GetVerseScopeFromItem(SelectedFiles[0], OutVerseScope);
+	}
+
+	return false;
+}
+
+bool FAssetContextMenu::IsSelectedAssetVerseScope(TOptional<EVerseScope::Type> InVerseScope)
+{
+	TOptional<EVerseScope::Type> VerseScope;
+	return GetVerseScopeFromSelection(VerseScope) && InVerseScope == VerseScope;
 }
 
 void FAssetContextMenu::ExecuteCopyFilePath()
@@ -1419,46 +1564,129 @@ bool FAssetContextMenu::CanExecuteSaveAsset() const
 void FAssetContextMenu::CacheCanExecuteVars()
 {
 	bCanExecuteFindInExplorer = false;
-	bCanExecutePublicAssetToggle = false;
-	bCanExecuteBulkSetPublicAsset = true;
 
-	// Selection must contain at least one file that has exists on disk
-	for (const FContentBrowserItem& SelectedItem : SelectedFiles)
+	FContentBrowserModule& ContentBrowserModule = FModuleManager::GetModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+
+	const bool bIsEpicInternalAssetFeatureEnabled = AssetContextMenu::IsEpicInternalAssetFeatureEnabled();
+	const TSharedPtr<FPathPermissionList>& ShowEpicInternalContentPermissionList = ContentBrowserModule.Get().GetShowEpicInternalContentPermissionList();
+	bool bAnyPathPassesShowEpicInternal = !ShowEpicInternalContentPermissionList->HasFiltering();
+
+	if (SelectedFiles.Num() == 1)
 	{
+		const FContentBrowserItem& SelectedItem = SelectedFiles[0];
+
 		FString ItemFilename;
 		if (!bCanExecuteFindInExplorer && SelectedItem.GetItemPhysicalPath(ItemFilename) && FPaths::FileExists(ItemFilename))
 		{
 			bCanExecuteFindInExplorer = true;
 		}
-		
-		bool bCanChangeAssetPublicState = SelectedItem.CanEdit();
-		if (bCanChangeAssetPublicState)
-		{
-			FNameBuilder ItemVirtualPath(SelectedItem.GetVirtualPath());
-			bCanChangeAssetPublicState = FContentBrowserSingleton::Get().IsShowingPrivateContent(FPathViews::GetPath(ItemVirtualPath));
-		}
-		if (bCanChangeAssetPublicState)
+
+		bCanExecuteSetPublicAsset = false;
+		bCanExecuteSetEpicInternalAsset = false;
+		bCanExecuteSetPrivateAsset = false;
+
+		if (SelectedItem.CanEdit())
 		{
 			const FNameBuilder ItemInternalPath(SelectedItem.GetInternalPath());
 			const FStringView AssetPath(ItemInternalPath);
 
-			if (!IAssetTools::Get().CanAssetBePublic(AssetPath))
+			// Only show menu entries when asset can be made externally referenceable
+			if (IAssetTools::Get().CanAssetBePublic(AssetPath))
 			{
-				const FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(ItemInternalPath));
-				if (!AssetData.IsValid() || AssetData.HasAnyPackageFlags(PKG_NotExternallyReferenceable))
+				bCanExecuteSetPublicAsset = true;
+				if (ContentBrowserModule.Get().GetShowEpicInternalContentPermissionList()->PassesStartsWithFilter(AssetPath))
 				{
-					bCanChangeAssetPublicState = false;
+					bCanExecuteSetEpicInternalAsset = bIsEpicInternalAssetFeatureEnabled;
+				}
+				bCanExecuteSetPrivateAsset = true;
+			}
+		}
+
+		bCanExecuteBulkSetPublicAsset = false;
+		bCanExecuteBulkSetEpicInternalAsset = false;
+		bCanExecuteBulkSetPrivateAsset = false;
+	}
+	else
+	{
+		bCanExecuteBulkSetPublicAsset = false;
+		bCanExecuteBulkSetEpicInternalAsset = false;
+		bCanExecuteBulkSetPrivateAsset = false;
+
+		for (const FContentBrowserItem& SelectedItem : SelectedFiles)
+		{
+			FString ItemFilename;
+			if (!bCanExecuteFindInExplorer && SelectedItem.GetItemPhysicalPath(ItemFilename) && FPaths::FileExists(ItemFilename))
+			{
+				bCanExecuteFindInExplorer = true;
+			}
+
+			if (SelectedItem.CanEdit())
+			{
+				const FNameBuilder ItemInternalPath(SelectedItem.GetInternalPath());
+				const FStringView AssetPath(ItemInternalPath);
+				const FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(AssetPath));
+				if (AssetData.IsValid())
+				{
+					// If any selected asset can be made public, show menu entries to bulk set as Public/Internal/Private
+					if (!bCanExecuteBulkSetPublicAsset && IAssetTools::Get().CanAssetBePublic(AssetPath))
+					{
+						bCanExecuteBulkSetPublicAsset = true;
+						bCanExecuteBulkSetEpicInternalAsset = bIsEpicInternalAssetFeatureEnabled;
+						bCanExecuteBulkSetPrivateAsset = true;
+					}
+
+					// If any selected can be set to Epic internal
+					if (!bAnyPathPassesShowEpicInternal && bIsEpicInternalAssetFeatureEnabled)
+					{
+						if (ShowEpicInternalContentPermissionList->PassesStartsWithFilter(AssetPath) && IAssetTools::Get().CanAssetBePublic(AssetPath))
+						{
+							bAnyPathPassesShowEpicInternal = true;
+						}
+					}
+
+					// If any selected asset not private, show menu entry to bulk set to private
+					if (!bCanExecuteBulkSetPrivateAsset && !(AssetData.PackageFlags & PKG_NotExternallyReferenceable))
+					{
+						bCanExecuteBulkSetPrivateAsset = true;
+					}
 				}
 			}
 		}
 
-		if (bCanChangeAssetPublicState)
+		// Hide menu entries when nothing passes IAssetTools::Get().CanAssetBePublic()
+		if (!bCanExecuteBulkSetPublicAsset)
 		{
-			bCanExecutePublicAssetToggle = true;
+			bAnyPathPassesShowEpicInternal = false;
+			bCanExecuteBulkSetEpicInternalAsset = false;
+			bCanExecuteBulkSetPrivateAsset = false;
+		}
+
+		if (!bAnyPathPassesShowEpicInternal)
+		{
+			bCanExecuteBulkSetEpicInternalAsset = false;
+		}
+	}
+
+	if (!bIsEpicInternalAssetFeatureEnabled)
+	{
+		bAnyPathPassesShowEpicInternal = false;
+		bCanExecuteBulkSetEpicInternalAsset = false;
+	}
+
+	// CVar bypass to always show. For repairing broken assets stuck with the wrong flags.
+	if (AssetContextMenu::IsAlwaysShowSetAssetScopeMenus())
+	{
+		if (SelectedFiles.Num() == 1)
+		{
+			bCanExecuteSetPublicAsset = true;
+			bCanExecuteSetEpicInternalAsset = bIsEpicInternalAssetFeatureEnabled;
+			bCanExecuteSetPrivateAsset = true;
 		}
 		else
 		{
-			bCanExecuteBulkSetPublicAsset = false;
+			bCanExecuteBulkSetPublicAsset = true;
+			bCanExecuteBulkSetEpicInternalAsset = bIsEpicInternalAssetFeatureEnabled;
+			bCanExecuteBulkSetPrivateAsset = true;
 		}
 	}
 }

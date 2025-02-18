@@ -466,6 +466,13 @@ namespace UE::AssetTools::Private
 		TEXT("Enables the Experimental Public Asset Feature (False: disabled, True:enabled")
 	);
 
+	static bool bEnableEpicInternalAssetFeature = false;
+	static FAutoConsoleVariableRef CVarEnableEpicInternalAssetFeature(
+		TEXT("AssetTools.EnableEpicInternalAssetFeature"),
+		bEnableEpicInternalAssetFeature,
+		TEXT("Enables the Experimental Epic Internal Asset Feature UI (False: disabled, True: enabled")
+	);
+
 	/** 
 	 * CVar to specify if we should use Header patching in advanced copy.
 	 * Default is false.

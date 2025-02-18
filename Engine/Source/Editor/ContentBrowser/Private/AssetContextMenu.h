@@ -13,6 +13,7 @@
 #include "Internationalization/Text.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
+#include "VerseScope.h"
 
 class FUICommandList;
 class SAssetView;
@@ -132,26 +133,26 @@ private:
 	/** Get tooltip for delete */
 	FText GetDeleteToolTip() const;
 
-	/** Handler for when "Public Asset" is toggled */
-	void ExecutePublicAssetToggle();
+	/** Try to get VerseAPIScope for asset **/
+	bool GetVerseScopeFromSelection(TOptional<EVerseScope::Type>& OutVerseScope);
+
+	/** Try to set verse scope. Returns true if known to be modified. */
+	bool SetVerseScope(FAssetData& ItemAssetData, const TOptional<EVerseScope::Type> InVerseScope, const bool bEmitEvent);
+
+	/** Handler for when "Public Asset" is toggled.  */
+	void ExecuteSetVerseScope(TOptional<EVerseScope::Type> InVerseScope);
 
 	/** Handler to check to see if a Public Asset toggle is allowed */
-	bool CanExecutePublicAssetToggle();
+	bool CanSetVerseScope(const TOptional<EVerseScope::Type> InVerseScope) const;
 
-	/** Handler for setting all selected assets to Public */
-	void ExecuteBulkSetPublicAsset();
-
-	/** Handler for setting all selected assets to Private */
-	void ExecuteBulkUnsetPublicAsset();
+	/** Handler for setting all selected assets to Public, Internal or Private */
+	void ExecuteBulkSetVerseScope(TOptional<EVerseScope::Type> InVerseScope);
 
 	/** Handler to check if all selected assets can have their Public state changed */
-	bool CanExecuteBulkSetPublicAsset();
+	bool CanExecuteBulkSetVerseScope(TOptional<EVerseScope::Type> InVerseScope);
 
 	/** Handler for determining the selected asset's Public state */
-	bool IsSelectedAssetPublic();
-
-	/** Handler for determining the selected asset's Private state */
-	bool IsSelectedAssetPrivate();
+	bool IsSelectedAssetVerseScope(TOptional<EVerseScope::Type> InVerseScope);
 
 	/** Handler for CopyFilePath */
 	void ExecuteCopyFilePath();
@@ -190,6 +191,12 @@ private:
 
 	/** Cached CanExecute vars */
 	bool bCanExecuteFindInExplorer = false;
-	bool bCanExecutePublicAssetToggle = false;
+
+	bool bCanExecuteSetPublicAsset = false;
+	bool bCanExecuteSetEpicInternalAsset = false;
+	bool bCanExecuteSetPrivateAsset = false;
+
 	bool bCanExecuteBulkSetPublicAsset = false;
+	bool bCanExecuteBulkSetEpicInternalAsset = false;
+	bool bCanExecuteBulkSetPrivateAsset = false;
 };

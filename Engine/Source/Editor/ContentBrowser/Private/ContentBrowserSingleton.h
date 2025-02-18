@@ -112,6 +112,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual bool IsShowingPrivateContent(const FStringView VirtualFolderPath) override;
 	virtual bool IsFolderShowPrivateContentToggleable(const FStringView VirtualFolderPath) override;
 	virtual const TSharedPtr<FPathPermissionList>& GetShowPrivateContentPermissionList() override;
+	virtual const TSharedPtr<FPathPermissionList>& GetShowEpicInternalContentPermissionList() override;
 	virtual void SetPrivateContentPermissionListDirty() override;
 	virtual void RegisterIsFolderShowPrivateContentToggleableDelegate(FIsFolderShowPrivateContentToggleableDelegate InIsFolderShowPrivateContentToggleableDelegate) override;
 	virtual void UnregisterIsFolderShowPrivateContentToggleableDelegate() override;
@@ -221,6 +222,7 @@ private:
 	int32 SettingsStringID;
 
 	FShowPrivateContentState ShowPrivateContentState;
+	FShowPrivateContentState ShowEpicInternalContentState;
 
 	DECLARE_MULTICAST_DELEGATE(FOnFavoritesChangedDelegate);
 	FOnFavoritesChangedDelegate OnFavoritesChanged;

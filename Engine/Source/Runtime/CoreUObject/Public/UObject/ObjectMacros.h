@@ -128,7 +128,7 @@ enum EPackageFlags
 	PKG_Cooked						= 0x00000200,	///< Package is cooked
 	PKG_ContainsNoAsset				= 0x00000400,	///< Package doesn't contain any asset object (although asset tags can be present)
 	PKG_NotExternallyReferenceable  = 0x00000800,   ///< Objects in this package cannot be referenced in a different plugin or mount point (i.e /Game -> /Engine)
-//	PKG_Unused						= 0x00001000,
+	PKG_VerseScopeEpicInternal		= 0x00001000,	///< Objects in this package can only be referenced in a different plugin or mount point by Epic
 	PKG_UnversionedProperties		= 0x00002000,   ///< Uses unversioned property serialization instead of versioned tagged property serialization
 	PKG_ContainsMapData				= 0x00004000,   ///< Contains map data (UObjects only referenced by a single ULevel) but is stored in a different package
 	PKG_IsSaving					= 0x00008000,	///< Temporarily set on a package while it is being saved.

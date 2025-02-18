@@ -4,6 +4,7 @@
 
 #include "Algo/Transform.h"
 #include "AssetPropertyTagCache.h"
+#include "AssetVerseScopeUtils.h"
 #include "Async/ParallelFor.h"
 #include "ContentBrowserAssetDataCore.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -87,9 +88,9 @@ enum class EContentBrowserFolderAttributes : uint8
 	HasAssets = 1 << 1,
 
 	/**
-	 * This folder has public content that will appear in the Content Browser view.
+	 * This folder has visible public content that will appear in the Content Browser view.
 	 */
-	HasPublicContent = 1 << 2,
+	HasVisiblePublicContent = 1 << 2,
 
 	/**
 	 * This folder has source (uncooked) content that will appear in the Content Browser view.
@@ -126,8 +127,8 @@ FStringBuilderBase& operator<<(FStringBuilderBase& Builder, EContentBrowserFolde
 			case EContentBrowserFolderAttributes::HasAssets:
 				Builder << TEXTVIEW("HasAssets");
 				break;
-			case EContentBrowserFolderAttributes::HasPublicContent:
-				Builder << TEXTVIEW("HasPublicContent");
+			case EContentBrowserFolderAttributes::HasVisiblePublicContent:
+				Builder << TEXTVIEW("HasVisiblePublicContent");
 				break;
 			case EContentBrowserFolderAttributes::HasSourceContent:
 				Builder << TEXTVIEW("HasSourceContent");
@@ -2056,9 +2057,10 @@ void UContentBrowserAssetDataSource::EnumerateItemsMatchingFilter(const FContent
 		if (const FContentBrowserCompiledUnsupportedAssetDataFilter* UnsupportedAssetDataFilter = FilterList->FindFilter<FContentBrowserCompiledUnsupportedAssetDataFilter>())
 		{
 			const TSharedPtr<FPathPermissionList>& ShowPrivateContentPermissionList = IContentBrowserSingleton::Get().GetShowPrivateContentPermissionList();
+			const TSharedPtr<FPathPermissionList>& ShowEpicInternalContentPermissionList = IContentBrowserSingleton::Get().GetShowEpicInternalContentPermissionList();
 
 			// Using the show unsupported asset filter
-			AssetRegistry->EnumerateAssets(UnsupportedAssetDataFilter->InclusiveFilter, [this, &InSink, &AssetDataFilter, UnsupportedAssetDataFilter, &ShowPrivateContentPermissionList](const FAssetData& AssetData)
+			AssetRegistry->EnumerateAssets(UnsupportedAssetDataFilter->InclusiveFilter, [this, &InSink, &AssetDataFilter, UnsupportedAssetDataFilter, &ShowPrivateContentPermissionList, &ShowEpicInternalContentPermissionList](const FAssetData& AssetData)
 			{
 				if (ContentBrowserAssetData::IsPrimaryAsset(AssetData) && AssetData.GetOptionalOuterPathName().IsNone())
 				{
@@ -2069,6 +2071,16 @@ void UContentBrowserAssetDataSource::EnumerateItemsMatchingFilter(const FContent
 						if (AssetData.HasAnyPackageFlags(PKG_NotExternallyReferenceable))
 						{
 							if (!ShowPrivateContentPermissionList->PassesStartsWithFilter(FNameBuilder(AssetData.PackageName)))
+							{
+								return true;
+							}
+						}
+
+						// Exclude Epic internal assets that do not pass ShowEpicInternalContentPermissionList or ShowPrivateContentPermissionList
+						if (FAssetVerseScopeUtils::IsEpicInternal(AssetData))
+						{
+							FNameBuilder PackageNameBuilder(AssetData.PackageName);
+							if (!(ShowEpicInternalContentPermissionList->PassesStartsWithFilter(PackageNameBuilder) || ShowPrivateContentPermissionList->PassesStartsWithFilter(PackageNameBuilder)))
 							{
 								return true;
 							}
@@ -2327,7 +2339,7 @@ bool UContentBrowserAssetDataSource::IsFolderVisible(const FName InPath, const E
 		// Hide folders that only contain cooked private content
 		if (EnumHasAnyFlags(FolderAttributes, EContentBrowserFolderAttributes::HasAssets | EContentBrowserFolderAttributes::HasRedirectors))
 		{
-			if (!EnumHasAnyFlags(FolderAttributes, EContentBrowserFolderAttributes::HasPublicContent))
+			if (!EnumHasAnyFlags(FolderAttributes, EContentBrowserFolderAttributes::HasVisiblePublicContent))
 			{
 				FNameBuilder InternalFolderPathBuilder(InternalFolderPath);
 				if (!ShowPrivateContentPermissionList->PassesStartsWithFilter(InternalFolderPathBuilder))
@@ -3465,7 +3477,21 @@ void UContentBrowserAssetDataSource::OnPathPopulated(const FAssetData& InAssetDa
 	EContentBrowserFolderAttributes FolderAttributes =
 		InAssetData.IsRedirector() ? EContentBrowserFolderAttributes::HasRedirectors : EContentBrowserFolderAttributes::HasAssets;
 	FolderAttributes |= (InAssetData.PackageFlags & PKG_Cooked ? EContentBrowserFolderAttributes::None : EContentBrowserFolderAttributes::HasSourceContent);
-	FolderAttributes |= (InAssetData.PackageFlags & PKG_NotExternallyReferenceable ? EContentBrowserFolderAttributes::None : EContentBrowserFolderAttributes::HasPublicContent);
+
+	if (!(InAssetData.PackageFlags & PKG_NotExternallyReferenceable))
+	{
+		if (FAssetVerseScopeUtils::IsEpicInternal(InAssetData))
+		{
+			if (IContentBrowserSingleton::Get().GetShowEpicInternalContentPermissionList()->PassesStartsWithFilter(FNameBuilder(InAssetData.PackageName)))
+			{
+				FolderAttributes |= EContentBrowserFolderAttributes::HasVisiblePublicContent;
+			}
+		}
+		else
+		{
+			FolderAttributes |= EContentBrowserFolderAttributes::HasVisiblePublicContent;
+		}
+	}
 
 	OnPathPopulated(FNameBuilder(InAssetData.PackagePath), FolderAttributes);
 }
