@@ -74,7 +74,7 @@ protected:
 	using FParameters = FPCGStaticMeshDataInterfaceParameters;
 
 	FName MeshName;
-	TRefCountPtr<const FStaticMeshLODResources> LODResources = nullptr;
+	TRefCountPtr<const FStaticMeshLODResources> LODResources;
 	FBoxSphereBounds Bounds = FBoxSphereBounds(EForceInit::ForceInit);
-	TRefCountPtr<FRHIShaderResourceView> IndexBufferSRV = nullptr;
+	TRefCountPtr<FRHIShaderResourceView> IndexBufferSRV;
 };
