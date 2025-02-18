@@ -124,6 +124,24 @@ namespace AutomationTool.Tasks
         /// </summary>
         [TaskParameter(Optional = true)]
         public int MaxBlobUploadParallelism { get; set; } = Environment.ProcessorCount;
+
+		/// <summary>
+		/// Enable to use multipart endpoints if valuable
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public bool AllowMultipart { get; set; } = false;
+
+		/// <summary>
+		/// Use the zen cli to upload the build. Generally faster but experimental.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public bool UseZenCli { get; set; } = false;
+
+		/// <summary>
+		/// Set the explicit http version to use. None to use http handshaking.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string HttpVersion { get; set; } = "None";
 	}
 
 	/// <summary>
@@ -151,28 +169,45 @@ namespace AutomationTool.Tasks
 		{
 			ArtifactName name = new ArtifactName(_parameters.Name);
 			ArtifactType type = new ArtifactType(_parameters.Type);
-			List<string> metadata = (_parameters.Metadata ?? String.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+			List<string> metadataParam = (_parameters.Metadata ?? String.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
+			Dictionary<string, object> metadata = new Dictionary<string, object>();
 			string project = _parameters.Project;
 			string platform = _parameters.Platform;
 
-			metadata.Add($"name:{name}");
-			metadata.Add($"type:{type}");
+			foreach (string line in metadataParam)
+			{
+				string[] s = line.Split(":");
+				if (s.Length > 1 && !String.IsNullOrEmpty(s[0]))
+				{
+					metadata.Add(s[0], s[1]);
+					continue;
+				}
+				s = line.Split("=");
+				if (s.Length > 1 && !String.IsNullOrEmpty(s[0]))
+				{
+					metadata.Add(s[0], s[1]);
+					continue;
+				}
+				Logger.LogWarning("Unable to convert metadata line: \'{Line}\' to key-value. Please use : or = to separate key and value. Ignoring.", line);
+			}
+
+			metadata.Add("type", type);
 			if (!String.IsNullOrEmpty(_parameters.Description))
 			{
-				metadata.Add($"description:{_parameters.Description}");
+				metadata.Add("description", _parameters.Description);
 			}
 
 			// Add keys for the job that's executing
 			string? jobId = Environment.GetEnvironmentVariable("UE_HORDE_JOBID");
 			if (!String.IsNullOrEmpty(jobId))
 			{
-				metadata.Add($"job:{jobId}");
+				metadata.Add("job", jobId);
 
 				string? stepId = Environment.GetEnvironmentVariable("UE_HORDE_STEPID");
 				if (!String.IsNullOrEmpty(stepId))
 				{
-					metadata.Add($"step:{stepId}");
+					metadata.Add("step", stepId);
 				}
 			}
 
@@ -194,7 +229,7 @@ namespace AutomationTool.Tasks
 					throw new AutomationException("Missing UE_HORDE_STREAMID environment variable; unable to determine current stream.");
 				}
 			}
-			metadata.Add($"stream:{streamId}");
+			metadata.Add("stream", streamId);
 			
 			string baselineBranch = _parameters.BaselineBranch;
 			if (String.IsNullOrEmpty(baselineBranch))
@@ -207,7 +242,7 @@ namespace AutomationTool.Tasks
 			if (!String.IsNullOrEmpty(_parameters.Commit))
 			{
 				commitId = new CommitId(_parameters.Commit);
-				metadata.Add($"commit:{commitId}");
+				metadata.Add("commit", commitId);
 			}
 			else
 			{
@@ -217,7 +252,7 @@ namespace AutomationTool.Tasks
 					if (change > 0)
 					{
 						commitId = CommitId.FromPerforceChange(CommandUtils.P4Env.Changelist);
-						metadata.Add($"commit:{commitId}");
+						metadata.Add("commit", commitId.GetPerforceChange());
 					}
 				}
 				catch (AutomationException)
@@ -301,8 +336,27 @@ namespace AutomationTool.Tasks
 				throw new AutomationException($"Unable to create artifact {name} with given file list.");
 			}
 
-			long totalSize = files.Sum(x => x.ToFileInfo().Length);
+			// hard coding a part name for know as we need to know the part to download in retrieve artifact
+			// This is temporary until zen.exe correctly supports getting all parts.
+			string partName = "bg-upload";
 			string bucketId = $"{project}.{type}.{streamId}.{platform}";
+
+			long totalSize = files.Sum(x => x.ToFileInfo().Length);
+
+			metadata.Add("totalSize", totalSize);
+			if (_parameters.UseZenCli)
+			{
+				BuildUploader.UploadBuild(host, baseDir, partName, ns, bucketId, metadata, accessToken, new BuildUploader.BuildInfo
+				{
+					Name = name.ToString(),
+					ProjectName = project,
+					Branch = streamId.ToString(),
+					BaselineBranch = baselineBranch,
+					Platform = platform
+				}, allowMultipart: _parameters.AllowMultipart, assumeHttp2: String.Equals(_parameters.HttpVersion, "http2-only", StringComparison.OrdinalIgnoreCase), forceClean: _parameters.Force);
+				return;
+			}
+
 			CbObjectId buildId = CbObjectId.NewObjectId();
 			using HttpClient httpClient = BuildHttpClient(host, ns, bucketId, buildId, accessToken);
 			Logger.LogInformation("Creating artifact {ArtifactId} '{ArtifactName}' ({ArtifactType}) from {NumFiles} files ({TotalSize:n1}mb). Namespace: {NamespaceId}, Bucket: {Bucket}", buildId, name, type, files.Count, totalSize / (1024.0 * 1024.0), ns, bucketId);
@@ -428,7 +482,7 @@ namespace AutomationTool.Tasks
 			return cache.ToDictionary();
 		}
 
-		static async Task<uint> UploadBuildAsync(HttpClient httpClient, string projectName, string branch, string baselineBranch, string platform, string name, List<string> metadata)
+		static async Task<uint> UploadBuildAsync(HttpClient httpClient, string projectName, string branch, string baselineBranch, string platform, string name, Dictionary<string, object> metadata)
 		{
 			CbWriter writer = new CbWriter();
 			writer.BeginObject();
@@ -437,21 +491,14 @@ namespace AutomationTool.Tasks
 			writer.WriteString("baselineBranch", baselineBranch);
 			writer.WriteString("platform", platform);
 			writer.WriteString("name", name);
-			foreach (string line in metadata)
+			foreach (KeyValuePair<string, object> pair in metadata)
 			{
-				string[] s = line.Split(":");
-				if (s.Length > 1 && !String.IsNullOrEmpty(s[0]))
+				if (pair.Value is int value)
 				{
-					writer.WriteString(s[0], s[1]);
+					writer.WriteInteger(pair.Key, value);
 					continue;
 				}
-				s = line.Split("=");
-				if (s.Length > 1 && !String.IsNullOrEmpty(s[0]))
-				{
-					writer.WriteString(s[0], s[1]);
-					continue;
-				}
-				Logger.LogWarning("Unable to convert metadata line: \'{Line}\' to key-value. Please use : or = to separate key and value. Ignoring.", line);
+				writer.WriteString(pair.Key, pair.Value.ToString());
 			}
 			writer.EndObject();
 
@@ -717,6 +764,70 @@ namespace AutomationTool.Tasks
 			=> Enumerable.Empty<string>();
 	}
 
+	static class BuildUploader
+	{
+		internal struct BuildInfo
+		{
+			public string ProjectName { get; set; }
+			public string Name { get; set; }
+			public string Platform { get; set; }
+			public string Branch { get; set; }
+			public string BaselineBranch { get; set; }
+		}
+		public static void UploadBuild(string host, DirectoryReference baseDir, string partName, string namespaceId, string bucketId,
+			Dictionary<string, object> metadata, string accessToken, BuildInfo info, bool allowMultipart = false, bool assumeHttp2 = false,
+			bool forceClean = false)
+		{
+			//zen builds upload --url jupiter.devtools.epicgames.com --namespace ue.oplog --bucket lyra.oplog.dan-test.windows --access-token-path C:\Users\dan.engelbrecht\jupiter-token.json F:\Saved\StagedBuilds\++Fortnite+Main-CL-39316088\WindowsClient --create-build
+
+			string metadataJsonPath = Path.Combine(Path.GetTempPath(), Path.GetTempFileName());
+			try
+			{
+				FileInfo zenExe = new FileInfo("Engine/Binaries/Win64/zen.exe");
+
+				{
+					using JsonWriter jsonWriter = new JsonWriter(metadataJsonPath);
+					jsonWriter.WriteObjectStart();
+					jsonWriter.WriteValue("project", info.ProjectName);
+					jsonWriter.WriteValue("branch", info.Branch);
+					jsonWriter.WriteValue("baselineBranch", info.BaselineBranch);
+					jsonWriter.WriteValue("platform", info.Platform);
+					jsonWriter.WriteValue("name", info.Name);
+
+					string[] notAllowedKeys = ["name", "branch", "baselineBranch", "platform", "project"];
+
+					foreach (KeyValuePair<string, object> pair in metadata)
+					{
+						if (notAllowedKeys.Contains(pair.Key.ToLower()))
+						{
+							Log.Logger.LogWarning("Metadata contained key '{Key}' which is not allowed as its specified by the system. Ignoring.", pair.Key);
+							continue;
+						}
+
+						if (pair.Value is int value)
+						{
+							jsonWriter.WriteValue(pair.Key, value);
+							continue;
+						}
+						jsonWriter.WriteValue(pair.Key, pair.Value.ToString());
+
+					}
+					jsonWriter.WriteObjectEnd();
+				}
+
+				string metadataString = File.ReadAllText(metadataJsonPath);
+				string http2Options = assumeHttp2 ? "--assume-http2" : "";
+				// pass the access token via environment variable to avoid showing it on the cli
+				string cmdline = $"builds upload --url {host} --namespace {namespaceId} --bucket {bucketId} --build-part-name {partName} --metadata-path {metadataJsonPath} --access-token-env UE-CloudDataCacheAccessToken --create-build --plain-progress --allow-multipart={allowMultipart} {http2Options} --clean={forceClean} {baseDir}";
+				Log.Logger.LogInformation("Using metadata '{Metadata}'", metadataString);
+				CommandUtils.RunAndLog(CommandUtils.CmdEnv, zenExe.FullName,cmdline , Options: CommandUtils.ERunOptions.Default, EnvVars: new Dictionary<string, string> {{"UE-CloudDataCacheAccessToken", accessToken}});
+			}
+			finally
+			{
+				File.Delete(metadataJsonPath);
+			}
+		}
+	}
 	namespace CloudDDC
 	{
 		class StartMultipartUploadRequest
