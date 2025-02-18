@@ -29,7 +29,7 @@ enum class ECameraViewHandling : uint8
 };
 
 UCLASS(hidecategories = (Transform, Collision, Object, Physics, SceneComponent, PostProcessVolume, Projection, Rendering, PlanarReflection), ClassGroup = Rendering, editinlinenew, meta = (BlueprintSpawnableComponent, DisplayName = "Post Process Material Chain Graph Executor Component"))
-class UPPMChainGraphExecutorComponent : public USceneComponent
+class PPMCHAINGRAPH_API UPPMChainGraphExecutorComponent : public USceneComponent
 {
 	GENERATED_UCLASS_BODY()
 public:

@@ -63,7 +63,7 @@ enum class EPPMChainGraphExecutionLocation : uint8
 * This struct is used for customizing Input and External Texture input selection.
 */
 USTRUCT(BlueprintType)
-struct FPPMChainGraphInput
+struct PPMCHAINGRAPH_API FPPMChainGraphInput
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -73,7 +73,7 @@ struct FPPMChainGraphInput
 
 
 USTRUCT(Blueprintable)
-struct FPPMChainGraphPostProcessPass
+struct PPMCHAINGRAPH_API FPPMChainGraphPostProcessPass
 {
 	GENERATED_USTRUCT_BODY()
 
