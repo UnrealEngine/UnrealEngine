@@ -10,7 +10,7 @@
 
 class UPoseSearchDatabase;
 
-// Base class for pose search anim notify states
+// Base class for ALL pose search anim notify states
 UCLASS(Abstract)
 class POSESEARCH_API UAnimNotifyState_PoseSearchBase : public UAnimNotifyState
 {
@@ -161,8 +161,15 @@ public:
 	TArray<FPoseSearchIKWindowConstraint> Constraints;
 };
 
+// Base class for ALL pose search anim notifies
+UCLASS(Abstract)
+class POSESEARCH_API UAnimNotify_PoseSearchBase : public UAnimNotify
+{
+	GENERATED_BODY()
+};
+
 UCLASS(Experimental, Blueprintable, meta = (DisplayName = "Pose Search: Event"))
-class POSESEARCH_API UAnimNotify_PoseSearchEvent : public UAnimNotify
+class POSESEARCH_API UAnimNotify_PoseSearchEvent : public UAnimNotify_PoseSearchBase
 {
 	GENERATED_BODY()
 
