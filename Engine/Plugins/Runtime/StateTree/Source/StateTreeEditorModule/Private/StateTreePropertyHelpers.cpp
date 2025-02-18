@@ -105,7 +105,8 @@ void DispatchPostEditToNodes(UObject& Owner, FPropertyChangedChainEvent& InPrope
 			const int32 Index = InPropertyChangedEvent.GetArrayIndex(ArrayProperty->GetName());
 			if (!Helper.IsValidIndex(Index))
 			{
-				return;
+				check(CurrentPropNode->GetNextNode() == nullptr);
+				break;
 			}
 
 			if (TargetPath.GetStructID().IsValid())
