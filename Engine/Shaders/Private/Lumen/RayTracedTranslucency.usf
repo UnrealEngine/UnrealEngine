@@ -42,6 +42,7 @@
 #include "LumenHardwareRayTracingCommon.ush"
 
 RaytracingAccelerationStructure TLAS;
+RaytracingAccelerationStructure FarFieldTLAS;
 
 uint HitLightingShadowMode;
 uint HitLightingDirectLighting;
@@ -154,6 +155,7 @@ FLumenHitLightingMaterial SanitizeLumenMaterial(FLumenHitLightingMaterial LumenM
 
 FRayTracedLightingResult TraceRayLighting_Internal(
 	RaytracingAccelerationStructure TLAS,
+	RaytracingAccelerationStructure FarFieldTLAS,
 	FRayDesc Ray,
 	FRayTracedLightingContext Context,
 	RandomSequence RandSequence,
@@ -233,7 +235,7 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 					NextReflectionRayAlpha = LumenCombineReflectionsAlpha(ReflectionPathRoughness, /*bHasBackfaceDiffuse*/ false);
 				}
 
-				float3 Radiance = CalculateLightingAtHit(TLAS, Ray, Context, RandSequence, LumenMaterial, NextReflectionRayAlpha, Payload);
+				float3 Radiance = CalculateLightingAtHit(TLAS, FarFieldTLAS, Ray, Context, RandSequence, LumenMaterial, NextReflectionRayAlpha, Payload);
 				Radiance += Payload.GetRadiance(); // Emissive
 				Radiance = SurfaceCoverage * SecondaryPathThroughput * Radiance;
 
@@ -579,7 +581,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(RayTracedTranslucencyHardwareRayTracing)
 		Context.bUseBookmark = false;
 		FLumenRayHitBookmark Bookmark;
 
-		FRayTracedLightingResult Result = TraceRayLighting_Internal(TLAS, Ray, Context, RandSequence, Bookmark);
+		FRayTracedLightingResult Result = TraceRayLighting_Internal(TLAS, FarFieldTLAS, Ray, Context, RandSequence, Bookmark);
 
 		// TODO: Sky leaking?
 		Result.Radiance *= View.PreExposure;

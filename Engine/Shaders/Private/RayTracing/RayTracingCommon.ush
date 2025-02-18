@@ -259,7 +259,7 @@ FPlatformRayTracingInstanceDescriptor BuildPlatformRayTracingInstanceDesc(uint I
 	return Desc;
 }
 
-#endif // OVERRIDE_PLATFORM_RAYTRACING_INSTANCE_DESCRITOR
+#endif // !OVERRIDE_PLATFORM_RAYTRACING_INSTANCE_DESCRITOR
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Attributes and small payload
@@ -517,7 +517,7 @@ FRayDesc CreatePrimaryRay(float2 UV)
 	// extract far plane (ortho only, so ignore distinction between T and Z)
 	float4 Back = mul(float4(0, 0, 0, 1), View.ClipToView);
 	Ray.TMin = 0;
-	Ray.TMax = Back.w > 0 ? (Back.z / Back.w - View.NearPlane) : POSITIVE_INFINITY;
+	Ray.TMax = Back.w > 0 ? (Back.z / Back.w - View.NearPlane) : asfloat(0x7f800000 - 1);
 
 	return Ray;
 }

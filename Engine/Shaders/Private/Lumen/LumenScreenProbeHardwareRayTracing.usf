@@ -37,11 +37,10 @@ void FLumenScreenProbeHardwareRayTracingIndirectArgsCS()
 
 #if LUMEN_HARDWARE_RAYTRACING || LUMEN_HARDWARE_INLINE_RAYTRACING
 
-float3 FarFieldReferencePos;
-
 #include "LumenHardwareRayTracingCommon.ush"
 
 RaytracingAccelerationStructure TLAS;
+RaytracingAccelerationStructure FarFieldTLAS;
 
 #if LUMEN_HARDWARE_INLINE_RAYTRACING
 	StructuredBuffer<FHitGroupRootConstants> HitGroupData;
@@ -164,7 +163,6 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenScreenProbeGatherHardwareRayTracing)
 
 		// Set far-field context specialization
 		Context.FarFieldMaxTraceDistance = FarFieldMaxTraceDistance;
-		Context.FarFieldReferencePos = FarFieldReferencePos;
 		
 		FRayTracedLightingResult Result = CreateRayTracedLightingResult();
 		#if RAY_TRACING_PASS == RAY_TRACING_PASS_HIT_LIGHTING
@@ -175,11 +173,11 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenScreenProbeGatherHardwareRayTracing)
 			Context.HitLightingShadowMode = HitLightingShadowMode;
 			Context.HitLightingShadowMaxTraceDistance = NearFieldMaxTraceDistance;
 			
-			Result = TraceAndCalculateRayTracedLighting(TLAS, Ray, Context);
+			Result = TraceAndCalculateRayTracedLighting(TLAS, FarFieldTLAS, Ray, Context);
 		}
 		#else
 		{
-			Result = TraceAndCalculateRayTracedLightingFromSurfaceCache(TLAS, Ray, Context);
+			Result = TraceAndCalculateRayTracedLightingFromSurfaceCache(TLAS, FarFieldTLAS, Ray, Context);
 		}
 		#endif
 

@@ -27,6 +27,7 @@ RWTexture2D<float4> Output;
 RWTexture2D<float> OutputDepth;
 
 RaytracingAccelerationStructure TLAS;
+RaytracingAccelerationStructure FarFieldTLAS;
 
 uint VisualizationMode;
 uint PickerDomain;
@@ -36,7 +37,6 @@ float TimingScale;
 
 float MaxTraceDistance;
 float FarFieldMaxTraceDistance;
-float3 FarFieldReferencePos;
 
 float TriangleHitCountMaxThreshold;
 float TriangleHitCountPerInstanceMaxThreshold;
@@ -77,11 +77,13 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray, bool bIsFarField)
 	uint64_t TimeBegin = GetShaderTimestamp();
 #endif
 
+	RaytracingAccelerationStructure TLASToTrace = TLAS;
 	if (bIsFarField)
 	{
+		TLASToTrace = FarFieldTLAS;
+
 		Ray.TMin = MaxTraceDistance;
 		Ray.TMax = FarFieldMaxTraceDistance;
-		Ray.Origin += FarFieldReferencePos;
 	}
 	else
 	{
@@ -89,7 +91,7 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray, bool bIsFarField)
 	}
 	
 	FMaterialClosestHitPayload Payload = TraceMaterialRay(
-		TLAS,
+		TLASToTrace,
 		RayFlags,
 		InstanceInclusionMask,
 		Ray,

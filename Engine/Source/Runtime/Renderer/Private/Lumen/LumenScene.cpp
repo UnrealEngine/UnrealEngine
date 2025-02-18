@@ -57,13 +57,6 @@ static TAutoConsoleVariable<float> CVarLumenFarFieldDitherScale(
 	TEXT("Dither region between near and far field in world space units."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<float> CVarLumenFarFieldReferencePosZ(
-	TEXT("r.LumenScene.FarField.ReferencePos.Z"),
-	-100000.0f,
-	TEXT("Far-field reference position in Z."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 TAutoConsoleVariable<int32> CVarLumenSceneUpdateViewOrigin(
 	TEXT("r.LumenScene.UpdateViewOrigin"),
 	1,
@@ -111,11 +104,6 @@ namespace Lumen
 		}
 
 		return SceneRadius;
-	}
-
-	FVector GetFarFieldReferencePos()
-	{
-		return FVector(0.0f, 0.0f, CVarLumenFarFieldReferencePosZ.GetValueOnRenderThread());
 	}
 }
 

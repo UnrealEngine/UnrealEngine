@@ -129,7 +129,6 @@ class FLumenScreenProbeGatherHardwareRayTracing : public FLumenHardwareRayTracin
 		SHADER_PARAMETER(float, NormalBias)
 		SHADER_PARAMETER(float, FarFieldBias)
 		SHADER_PARAMETER(float, BiasForTracesFromHairPixels)
-		SHADER_PARAMETER(FVector3f, FarFieldReferencePos)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
@@ -356,7 +355,6 @@ void DispatchRayGenOrComputeShader(
 		Parameters->NearFieldMaxTraceDistanceDitherScale = Lumen::GetNearFieldMaxTraceDistanceDitherScale(bUseFarField);
 		Parameters->NearFieldSceneRadius = Lumen::GetNearFieldSceneRadius(View, bUseFarField);	
 		Parameters->FarFieldBias = LumenHardwareRayTracing::GetFarFieldBias();
-		Parameters->FarFieldReferencePos = (FVector3f)Lumen::GetFarFieldReferencePos();
 		Parameters->PullbackBias = Lumen::GetHardwareRayTracingPullbackBias();
 		Parameters->NormalBias = CVarLumenHardwareRayTracingNormalBias.GetValueOnRenderThread();
 		Parameters->BiasForTracesFromHairPixels = CVarLumenHardwareRayTracingHairBias.GetValueOnRenderThread();

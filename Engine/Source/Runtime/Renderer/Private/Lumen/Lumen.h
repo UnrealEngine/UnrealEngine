@@ -131,7 +131,6 @@ namespace Lumen
 	float GetFarFieldMaxTraceDistance();
 	float GetNearFieldMaxTraceDistanceDitherScale(bool bUseFarField);
 	float GetNearFieldSceneRadius(const FViewInfo& View, bool bUseFarField);
-	FVector GetFarFieldReferencePos();
 
 	uint32 GetMeshCardDistanceBin(float Distance);
 

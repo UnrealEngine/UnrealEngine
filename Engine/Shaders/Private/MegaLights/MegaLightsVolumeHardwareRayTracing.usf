@@ -24,7 +24,6 @@ float NearFieldMaxTraceDistance;
 float NearFieldMaxTraceDistanceDitherScale;
 float FarFieldBias;
 float FarFieldMaxTraceDistance;
-float3 FarFieldReferencePos;
 
 #if LUMEN_HARDWARE_INLINE_RAYTRACING
 	StructuredBuffer<FHitGroupRootConstants> HitGroupData;
@@ -106,10 +105,8 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(VolumeHardwareRayTraceLightSamples)
 			{
 				// Set far-field context specialization
 				LightingContext.FarFieldMaxTraceDistance = FarFieldMaxTraceDistance;
-				LightingContext.FarFieldReferencePos = FarFieldReferencePos;
 
 				FRayDesc FarFieldRay = Ray;
-				FarFieldRay.Origin += LightingContext.FarFieldReferencePos;
 				FarFieldRay.TMin = max(Ray.TMax, FarFieldBias);
 				FarFieldRay.TMax = max(FarFieldRay.TMin, min(MaxTraceDistance, LightingContext.FarFieldMaxTraceDistance));
 				LightingContext.InstanceMask = RAY_TRACING_MASK_FAR_FIELD;

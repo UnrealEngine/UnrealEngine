@@ -405,7 +405,6 @@ class FLumenVisualizeHardwareRayTracing : public FLumenHardwareRayTracingShaderB
 		SHADER_PARAMETER(int, MaxRayAllocationCount)
 		SHADER_PARAMETER(float, MaxTraceDistance)
 		SHADER_PARAMETER(float, FarFieldMaxTraceDistance)
-		SHADER_PARAMETER(FVector3f, FarFieldReferencePos)
 		SHADER_PARAMETER(float, NearFieldMaxTraceDistanceDitherScale)
 		SHADER_PARAMETER(float, NearFieldSceneRadius)
 		SHADER_PARAMETER(uint32, ApplySkylightStage)
@@ -660,7 +659,6 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 			PassParameters->MaxRayAllocationCount = RayCount;
 			PassParameters->MaxTraceDistance = MaxTraceDistance;
 			PassParameters->FarFieldMaxTraceDistance = FarFieldMaxTraceDistance;
-			PassParameters->FarFieldReferencePos = (FVector3f)Lumen::GetFarFieldReferencePos();
 			PassParameters->NearFieldMaxTraceDistanceDitherScale = Lumen::GetNearFieldMaxTraceDistanceDitherScale(bTraceFarField);
 			PassParameters->NearFieldSceneRadius = Lumen::GetNearFieldSceneRadius(View, bTraceFarField);
 			PassParameters->ApplySkylightStage = 1;
@@ -851,7 +849,6 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 			PassParameters->MaxRayAllocationCount = RayCount;
 			PassParameters->MaxTraceDistance = MaxTraceDistance;
 			PassParameters->FarFieldMaxTraceDistance = FarFieldMaxTraceDistance;
-			PassParameters->FarFieldReferencePos = (FVector3f)Lumen::GetFarFieldReferencePos();
 			PassParameters->NearFieldMaxTraceDistanceDitherScale = Lumen::GetNearFieldMaxTraceDistanceDitherScale(bTraceFarField);
 			PassParameters->NearFieldSceneRadius = Lumen::GetNearFieldSceneRadius(View, bTraceFarField);
 			// Even though the retrace should only be processing hits, which don't need skylight, the retrace may miss as it uses a different FRayTracingPipelineState

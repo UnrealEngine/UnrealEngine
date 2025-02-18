@@ -24,6 +24,7 @@ struct FRayTracingCachedMeshCommandFlags
 		bAllSegmentsDecal = true;
 		bTwoSided = false;
 		bIsSky = false;
+		bIsFarField = false;
 		bAllSegmentsTranslucent = true;
 		bAllSegmentsReverseCulling = true;
 	}
@@ -57,6 +58,7 @@ struct FRayTracingCachedMeshCommandFlags
 			bool bAllSegmentsDecal : 1;
 			bool bTwoSided : 1;
 			bool bIsSky : 1;
+			bool bIsFarField : 1;
 			bool bAllSegmentsTranslucent : 1;
 			bool bAllSegmentsReverseCulling : 1;
 		};

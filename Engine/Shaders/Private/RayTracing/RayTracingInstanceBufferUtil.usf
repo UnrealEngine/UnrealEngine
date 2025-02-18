@@ -30,9 +30,6 @@ uint NumInstanceDescriptors;
 uint BaseGroupDescriptorIndex;
 uint BaseInstanceDescriptorIndex;
 
-
-float3 FarFieldReferencePos;
-
 float3 PreViewTranslationHigh;
 float3 PreViewTranslationLow;
 
@@ -139,11 +136,6 @@ void ProcessInstance(FRayTracingInstanceDescriptor InputDesc)
 		bCulled = CullInstance(InstanceSceneData, PrimitiveData, LocalToTranslatedWorld4x4, bFarFieldInstance);
 	}
 #endif // GPU_CULLING
-
-	if (bFarFieldInstance)
-	{
-		LocalToTranslatedWorld4x4[3].xyz += FarFieldReferencePos;
-	}
 
 	if (InputDesc.bApplyLocalBoundsTransform)
 	{

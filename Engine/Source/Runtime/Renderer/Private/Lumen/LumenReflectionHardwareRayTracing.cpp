@@ -161,7 +161,6 @@ class FLumenReflectionHardwareRayTracing : public FLumenHardwareRayTracingShader
 		SHADER_PARAMETER(float, PullbackBias)
 		SHADER_PARAMETER(int, ApplySkyLight)
 		SHADER_PARAMETER(int, HitLightingForceEnabled)
-		SHADER_PARAMETER(FVector3f, FarFieldReferencePos)
 
 		// Reflection-specific includes (includes output targets)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenReflectionTracingParameters, ReflectionTracingParameters)
@@ -464,7 +463,6 @@ void DispatchRayGenOrComputeShader(
 		Parameters->RayTracingBias = CVarLumenReflectionsHardwareRayTracingBias.GetValueOnRenderThread();
 		Parameters->RayTracingNormalBias = CVarLumenReflectionsHardwareRayTracingNormalBias.GetValueOnRenderThread();
 		Parameters->FarFieldBias = LumenHardwareRayTracing::GetFarFieldBias();
-		Parameters->FarFieldReferencePos = (FVector3f)Lumen::GetFarFieldReferencePos();
 		Parameters->PullbackBias = Lumen::GetHardwareRayTracingPullbackBias();
 		Parameters->ApplySkyLight = bApplySkyLight;
 		Parameters->HitLightingForceEnabled = bIsHitLightingForceEnabled;

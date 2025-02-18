@@ -152,7 +152,6 @@ struct FRayTracedLightingContext
 
 	float MinTraceDistanceToSampleSurfaceCache;
 	float FarFieldMaxTraceDistance;
-	float3 FarFieldReferencePos;
 
 	uint MaxReflectionBounces;
 	uint MaxRefractionBounces;
@@ -192,7 +191,6 @@ FRayTracedLightingContext CreateRayTracedLightingContext(
 
 	Context.MinTraceDistanceToSampleSurfaceCache = 0.0f;
 	Context.FarFieldMaxTraceDistance = -1.0;
-	Context.FarFieldReferencePos = 0;
 
 	Context.MaxReflectionBounces = 1;
 	Context.MaxRefractionBounces = 0;
@@ -639,6 +637,7 @@ bool TraceDeferredMaterialRay(
 
 float3 CalculateDirectLighting(
 	in RaytracingAccelerationStructure TLAS,
+	in RaytracingAccelerationStructure FarFieldTLAS,
 	in FRayDesc Ray,
 	in FRayTracedLightingContext Context,
 	inout FPackedMaterialClosestHitPayload Payload,
@@ -654,6 +653,7 @@ float3 CalculateDirectLighting(
 		RayHitTranslatedWorldPosition,
 		Ray.Direction,
 		TLAS,
+		FarFieldTLAS,
 		RandSequence,
 		Context.TraceCoord,
 		/*MaxNormalBias*/ 0.05f,
@@ -772,6 +772,7 @@ FLumenHitLightingMaterial GetLumenHitLightingMaterial(FRayTracedLightingContext 
 
 float3 CalculateLightingAtHit(
 	RaytracingAccelerationStructure TLAS,
+	RaytracingAccelerationStructure FarFieldTLAS,
 	FRayDesc Ray,
 	FRayTracedLightingContext Context,
 	RandomSequence RandSequence,
@@ -784,7 +785,7 @@ float3 CalculateLightingAtHit(
 
 	if (Context.bHitLightingDirectLighting)
 	{
-		Radiance += CalculateDirectLighting(TLAS, Ray, Context, Payload, RandSequence, RayHitTranslatedWorldPosition, Payload.GetWorldNormal());
+		Radiance += CalculateDirectLighting(TLAS, FarFieldTLAS, Ray, Context, Payload, RandSequence, RayHitTranslatedWorldPosition, Payload.GetWorldNormal());
 	}
 	
 	if (Context.bHitLightingSkylight)
@@ -863,6 +864,7 @@ float3 CalculateLightingAtHit(
  */
 FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 	in RaytracingAccelerationStructure TLAS,
+	in RaytracingAccelerationStructure FarFieldTLAS,
 	in FRayDesc Ray,
 	in FRayTracedLightingContext Context,
 	inout FLumenRayHitBookmark Bookmark
@@ -918,11 +920,14 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 				Payload.SetEnableSkyLightContribution();
 			}
 
-			// Offset ray origin if tracing against far-field
-			float3 RayOrigin = Ray.Origin;
-			Ray.Origin += Context.InstanceMask == RAY_TRACING_MASK_FAR_FIELD ? Context.FarFieldReferencePos : 0.0;
-			TraceLumenHitLightingRay(TLAS, Ray, Context, Bookmark, Payload);
-			Ray.Origin = RayOrigin;
+			if (Context.InstanceMask == RAY_TRACING_MASK_FAR_FIELD)
+			{
+				TraceLumenHitLightingRay(FarFieldTLAS, Ray, Context, Bookmark, Payload);
+			}
+			else
+			{
+				TraceLumenHitLightingRay(TLAS, Ray, Context, Bookmark, Payload);
+			}
 
 			#if AVOID_SELF_INTERSECTIONS_MODE == AVOID_SELF_INTERSECTIONS_MODE_RETRACE
 			if (ReflectionBounceIndex == 0 
@@ -980,7 +985,7 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 				}
 			#endif
 
-				Radiance += CalculateLightingAtHit(TLAS, Ray, Context, RandSequence, LumenMaterial, NextReflectionRayAlpha, Payload);
+				Radiance += CalculateLightingAtHit(TLAS, FarFieldTLAS, Ray, Context, RandSequence, LumenMaterial, NextReflectionRayAlpha, Payload);
 
 				Result.Radiance += SurfaceCoverage * RefractionPathThroughput * ReflectionPathThroughput * Radiance;
 
@@ -1074,12 +1079,13 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 
 FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 	in RaytracingAccelerationStructure TLAS,
+	in RaytracingAccelerationStructure FarFieldTLAS,
 	in FRayDesc Ray,
 	inout FRayTracedLightingContext Context)
 {
 	Context.bUseBookmark = false;
 	FLumenRayHitBookmark Bookmark;
-	return TraceAndCalculateRayTracedLighting(TLAS, Ray, Context, Bookmark);
+	return TraceAndCalculateRayTracedLighting(TLAS, FarFieldTLAS, Ray, Context, Bookmark);
 }
 
 #endif // !COMPUTESHADER
@@ -1160,9 +1166,6 @@ FRayTracedLightingResult TraceSurfaceCacheFarFieldRay(
 	FRayDesc Ray,
 	FRayTracedLightingContext Context)
 {
-	float3 NonRebasedRayOrigin = Ray.Origin;
-
-	Ray.Origin += Context.FarFieldReferencePos;
 	Ray.TMin = Ray.TMax;
 	Ray.TMax = Context.FarFieldMaxTraceDistance;
 	Context.InstanceMask = RAY_TRACING_MASK_FAR_FIELD;
@@ -1173,8 +1176,6 @@ FRayTracedLightingResult TraceSurfaceCacheFarFieldRay(
 	#endif
 
 	FLumenMinimalRayResult MinimalRayResult = TraceLumenMinimalRay(TLAS, Ray, Context);
-
-	Ray.Origin = NonRebasedRayOrigin;
 
 	FSurfaceCacheSample SurfaceCacheSample = InitSurfaceCacheSample();
 	if (!FAR_FIELD_OCCLUSION_ONLY && MinimalRayResult.bHit)
@@ -1187,6 +1188,7 @@ FRayTracedLightingResult TraceSurfaceCacheFarFieldRay(
 
 FRayTracedLightingResult TraceAndCalculateRayTracedLightingFromSurfaceCache(
 	in RaytracingAccelerationStructure TLAS,
+	in RaytracingAccelerationStructure FarFieldTLAS,
 	FRayDesc Ray,
 	FRayTracedLightingContext Context)
 {
@@ -1203,7 +1205,7 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLightingFromSurfaceCache(
 	{
 		if (!Result.bIsHit && Result.bIsCompleted)
 		{
-			Result = TraceSurfaceCacheFarFieldRay(TLAS, Ray, Context);
+			Result = TraceSurfaceCacheFarFieldRay(FarFieldTLAS, Ray, Context);
 		}
 	}
 	#endif

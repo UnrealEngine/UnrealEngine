@@ -178,13 +178,13 @@ class FRayTracingDebugRGS : public FGlobalShader
 		SHADER_PARAMETER(float, TimingScale)
 		SHADER_PARAMETER(float, MaxTraceDistance)
 		SHADER_PARAMETER(float, FarFieldMaxTraceDistance)
-		SHADER_PARAMETER(FVector3f, FarFieldReferencePos)
 		SHADER_PARAMETER(uint32, OpaqueOnly)
 		SHADER_PARAMETER(float, TriangleHitCountMaxThreshold)
 		SHADER_PARAMETER(float, TriangleHitCountPerInstanceMaxThreshold)
 		SHADER_PARAMETER(uint32, TopKMostHitInstances)
 		SHADER_PARAMETER(uint32, NumTotalInstances)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, TLAS)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, FarFieldTLAS)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, Output)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, OutputDepth)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, InstancesDebugData)
@@ -1666,19 +1666,18 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 	{
 		RayGenParameters->MaxTraceDistance = Lumen::GetMaxTraceDistance(View);
 		RayGenParameters->FarFieldMaxTraceDistance = Lumen::GetFarFieldMaxTraceDistance();
-		RayGenParameters->FarFieldReferencePos = (FVector3f)Lumen::GetFarFieldReferencePos();	// LWC_TODO: Precision Loss
 	}
 	else
 	{
 		RayGenParameters->MaxTraceDistance = 0.0f;
 		RayGenParameters->FarFieldMaxTraceDistance = 0.0f;
-		RayGenParameters->FarFieldReferencePos = FVector3f(0.0f);
 	}
 	
 	RayGenParameters->InstancesDebugData = GraphBuilder.CreateSRV(InstanceDebugBuffer);
 	RayGenParameters->InstanceBuffer = GraphBuilder.CreateSRV(InstanceBuffer);
 	RayGenParameters->PickingBuffer = GraphBuilder.CreateSRV(PickingBuffer);
 	RayGenParameters->TLAS = RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base);
+	RayGenParameters->FarFieldTLAS = RayTracingScene.GetLayerView(ERayTracingSceneLayer::FarField);
 	RayGenParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 	RayGenParameters->Output = GraphBuilder.CreateUAV(SceneColorTexture);
 	RayGenParameters->TopKHitStats = GraphBuilder.CreateSRV(StatsBuffer);

@@ -178,6 +178,7 @@ FRadianceCache LoadRadianceCache(uint RadianceCacheIndex, uint LocalTraceTileInd
 #include "LumenHardwareRayTracingCommon.ush"
 
 RaytracingAccelerationStructure TLAS;
+RaytracingAccelerationStructure FarFieldTLAS;
 
 #if LUMEN_HARDWARE_INLINE_RAYTRACING
 	StructuredBuffer<FHitGroupRootConstants> HitGroupData;
@@ -195,7 +196,6 @@ float FarFieldMaxTraceDistance;
 float PullbackBias;
 uint MaxTraversalIterations;
 uint MeshSectionVisibilityTest;
-float3 FarFieldReferencePos;
 
 RWTexture2D<float3> RWTraceRadianceTexture;
 RWTexture2D<float> RWTraceHitTexture;
@@ -256,7 +256,6 @@ void TraceRadianceCacheProbeTexel(
 
 		// Set far-field context specialization
 		Context.FarFieldMaxTraceDistance = FarFieldMaxTraceDistance;
-		Context.FarFieldReferencePos = FarFieldReferencePos;
 		#if LUMEN_HARDWARE_INLINE_RAYTRACING
 		{
 			Context.HitGroupData = HitGroupData;
@@ -274,11 +273,11 @@ void TraceRadianceCacheProbeTexel(
 			Context.HitLightingShadowMode = HitLightingShadowMode;
 			Context.HitLightingShadowMaxTraceDistance = NearFieldMaxTraceDistance;
 			
-			Result = TraceAndCalculateRayTracedLighting(TLAS, Ray, Context);
+			Result = TraceAndCalculateRayTracedLighting(TLAS, FarFieldTLAS, Ray, Context);
 		}
 		#else
 		{
-			Result = TraceAndCalculateRayTracedLightingFromSurfaceCache(TLAS, Ray, Context);
+			Result = TraceAndCalculateRayTracedLightingFromSurfaceCache(TLAS, FarFieldTLAS, Ray, Context);
 		}
 		#endif
 

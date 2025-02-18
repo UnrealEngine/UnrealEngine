@@ -266,6 +266,7 @@ Texture2D<UNORM float3> DownsampledNormalHistory;
 #include "LumenHardwareRayTracingCommon.ush"
 
 RaytracingAccelerationStructure TLAS;
+RaytracingAccelerationStructure FarFieldTLAS;
 float MaxRayIntensity;
 float MaxTraceDistance;
 int ApplySkyLight;
@@ -327,9 +328,9 @@ RAY_TRACING_ENTRY_RAYGEN(LumenValidateReservoirsRGS)
 
 #if HIT_LIGHTING
 		Context.HitLightingShadowMaxTraceDistance = MaxTraceDistance;
-		Result = TraceAndCalculateRayTracedLighting(TLAS, Ray, Context);
+		Result = TraceAndCalculateRayTracedLighting(TLAS, FarFieldTLAS, Ray, Context);
 #else
-		Result = TraceAndCalculateRayTracedLightingFromSurfaceCache(TLAS, Ray, Context);
+		Result = TraceAndCalculateRayTracedLightingFromSurfaceCache(TLAS, FarFieldTLAS, Ray, Context);
 #endif
 		
 		FConeTraceResult TraceResult;
@@ -434,9 +435,9 @@ RAY_TRACING_ENTRY_RAYGEN(LumenInitialSamplingRGS)
 
 		#if HIT_LIGHTING
 			Context.HitLightingShadowMaxTraceDistance = MaxTraceDistance;
-			Result = TraceAndCalculateRayTracedLighting(TLAS, Ray, Context);
+			Result = TraceAndCalculateRayTracedLighting(TLAS, FarFieldTLAS, Ray, Context);
 		#else
-			Result = TraceAndCalculateRayTracedLightingFromSurfaceCache(TLAS, Ray, Context);
+			Result = TraceAndCalculateRayTracedLightingFromSurfaceCache(TLAS, FarFieldTLAS, Ray, Context);
 		#endif
 		
 

@@ -51,6 +51,7 @@ float MaxNormalBias;
 Texture2D SceneColorTexture;
 
 RaytracingAccelerationStructure TLAS;
+RaytracingAccelerationStructure FarFieldTLAS;
 
 RWTexture2D<float4> ColorOutput;
 RWTexture2D<float> RayHitDistanceOutput;
@@ -153,6 +154,7 @@ RAY_TRACING_ENTRY_RAYGEN(RayTracingPrimaryRaysRGS)
 		FMaterialClosestHitPayload Payload = TraceRayAndAccumulateResults(
 			Ray,
 			TLAS,
+			FarFieldTLAS,
 			RefractionRayFlags,
 			RefractionInstanceInclusionMask,
 			RandSequence,
@@ -307,6 +309,7 @@ RAY_TRACING_ENTRY_RAYGEN(RayTracingPrimaryRaysRGS)
 			FMaterialClosestHitPayload ReflectionPayload = TraceRayAndAccumulateResults(
 				ReflectionRay,
 				TLAS,
+				FarFieldTLAS,
 				ReflectionRayFlags,
 				ReflectionInstanceInclusionMask,
 				RandSequence,

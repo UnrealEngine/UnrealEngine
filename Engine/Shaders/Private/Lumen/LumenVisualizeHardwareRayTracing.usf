@@ -440,6 +440,7 @@ RWTexture2D<float3> RWRadiance;
 #define TRACE_MODE_HIT_LIGHTING_RETRACE 1
 
 RaytracingAccelerationStructure TLAS;
+RaytracingAccelerationStructure FarFieldTLAS;
 
 #if LUMEN_HARDWARE_INLINE_RAYTRACING
 	StructuredBuffer<FHitGroupRootConstants> HitGroupData;
@@ -457,7 +458,6 @@ uint UseReflectionCaptures;
 uint VisualizeCullingMode;
 uint MaxTraversalIterations;
 uint MeshSectionVisibilityTest;
-float3 FarFieldReferencePos;
 float NearFieldMaxTraceDistanceDitherScale;
 float NearFieldSceneRadius;
 uint ApplySkylightStage;
@@ -531,7 +531,6 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 		Context.bHiResSurface = VisualizeHiResSurface != 0;
 		Context.MaxReflectionBounces = MaxReflectionBounces;
 		Context.FarFieldMaxTraceDistance = FarFieldMaxTraceDistance;
-		Context.FarFieldReferencePos = FarFieldReferencePos;
 
 	#if RECURSIVE_REFRACTION_TRACES
 		Context.MaxRefractionBounces = MaxRefractionBounces;
@@ -553,7 +552,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 			Context.HitLightingShadowMode = HitLightingShadowMode;
 			Context.HitLightingShadowMaxTraceDistance = MaxTraceDistance;
 
-			Result = TraceAndCalculateRayTracedLighting(TLAS, Ray, Context);
+			Result = TraceAndCalculateRayTracedLighting(TLAS, FarFieldTLAS, Ray, Context);
 
 			#define DEBUG_VISUAL_ASSERT_ON_RETRACE_MISS 0
 			#if DEBUG_VISUAL_ASSERT_ON_RETRACE_MISS && DIM_HIT_LIGHTING
@@ -573,7 +572,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 				Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
 			#endif // LUMEN_HARDWARE_INLINE_RAYTRACING
 
-			Result = TraceAndCalculateRayTracedLightingFromSurfaceCache(TLAS, Ray, Context);
+			Result = TraceAndCalculateRayTracedLightingFromSurfaceCache(TLAS, FarFieldTLAS, Ray, Context);
 		}
 		#endif
 

@@ -36,6 +36,7 @@ enum class ERayTracingSceneLayer : uint8
 {
 	Base = 0,
 	Decals,
+	FarField,
 
 	NUM
 };

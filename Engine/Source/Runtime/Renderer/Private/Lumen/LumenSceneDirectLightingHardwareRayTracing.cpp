@@ -153,7 +153,6 @@ class FLumenDirectLightingHardwareRayTracing : public FLumenHardwareRayTracingSh
 		SHADER_PARAMETER(uint32, ViewIndex)
 		SHADER_PARAMETER(float, MaxTraceDistance)
 		SHADER_PARAMETER(float, FarFieldMaxTraceDistance)
-		SHADER_PARAMETER(FVector3f, FarFieldReferencePos)
 
 		SHADER_PARAMETER(float, HardwareRayTracingShadowRayBias)
 		SHADER_PARAMETER(float, HardwareRayTracingEndBias)
@@ -296,7 +295,6 @@ void SetLumenHardwareRayTracedDirectLightingShadowsParameters(
 	Parameters->ViewIndex = ViewIndex;
 	Parameters->MaxTraceDistance = Lumen::GetMaxTraceDistance(View);
 	Parameters->FarFieldMaxTraceDistance = Lumen::GetFarFieldMaxTraceDistance();
-	Parameters->FarFieldReferencePos = (FVector3f)Lumen::GetFarFieldReferencePos();
 	
 	Parameters->HardwareRayTracingShadowRayBias = LumenSceneDirectLighting::GetHardwareRayTracingShadowRayBias();
 	Parameters->HardwareRayTracingEndBias = CVarLumenSceneDirectLightingHardwareRayTracingEndBias.GetValueOnRenderThread();

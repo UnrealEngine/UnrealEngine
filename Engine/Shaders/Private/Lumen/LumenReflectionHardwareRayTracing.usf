@@ -52,11 +52,10 @@ void FLumenReflectionHardwareRayTracingIndirectArgsCS()
 
 #if LUMEN_HARDWARE_RAYTRACING || LUMEN_HARDWARE_INLINE_RAYTRACING
 
-float3 FarFieldReferencePos;
-
 #include "LumenHardwareRayTracingCommon.ush"
 
 RaytracingAccelerationStructure TLAS;
+RaytracingAccelerationStructure FarFieldTLAS;
 
 #if LUMEN_HARDWARE_INLINE_RAYTRACING
 	StructuredBuffer<FHitGroupRootConstants> HitGroupData;
@@ -161,7 +160,6 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 		Context.bHiResSurface = UseHighResSurface != 0;
 		Context.MaxReflectionBounces = MaxReflectionBounces;
 		Context.FarFieldMaxTraceDistance = FarFieldMaxTraceDistance;
-		Context.FarFieldReferencePos = FarFieldReferencePos;
 		Context.bUseBookmark = true;
 
 	#if RECURSIVE_REFRACTION_TRACES
@@ -199,7 +197,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 			Context.HitLightingShadowMode = HitLightingShadowMode;
 			Context.HitLightingShadowMaxTraceDistance = NearFieldMaxTraceDistance;
 
-			Result = TraceAndCalculateRayTracedLighting(TLAS, Ray, Context, RayHitBookmark);
+			Result = TraceAndCalculateRayTracedLighting(TLAS, FarFieldTLAS, Ray, Context, RayHitBookmark);
 		}
 		#else
 		{
@@ -211,7 +209,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 			}
 			#endif
 
-			Result = TraceAndCalculateRayTracedLightingFromSurfaceCache(TLAS, Ray, Context);
+			Result = TraceAndCalculateRayTracedLightingFromSurfaceCache(TLAS, FarFieldTLAS, Ray, Context);
 		}
 		#endif
 

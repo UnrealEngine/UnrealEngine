@@ -25,6 +25,15 @@ static TAutoConsoleVariable<int32> CVarRayTracingSceneBuildMode(
 	ECVF_RenderThreadSafe | ECVF_Scalability
 );
 
+static TAutoConsoleVariable<int32> CVarRayTracingSceneFarFieldBuildMode(
+	TEXT("r.RayTracing.Scene.FarFieldBuildMode"),
+	1,
+	TEXT("Controls the mode in which Far Field ray tracing scene is built:\n")
+	TEXT(" 0: Fast build\n")
+	TEXT(" 1: Fast trace (default)\n"),
+	ECVF_RenderThreadSafe | ECVF_Scalability
+);
+
 static TAutoConsoleVariable<bool> CVarRayTracingSceneUseTracingFeedback(
 	TEXT("r.RayTracing.Scene.UseTracingFeedback"),
 	false,
@@ -93,6 +102,10 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 		? ERayTracingAccelerationStructureFlags::FastTrace
 		: ERayTracingAccelerationStructureFlags::FastBuild;
 
+	const ERayTracingAccelerationStructureFlags FarFieldBuildFlags = CVarRayTracingSceneFarFieldBuildMode.GetValueOnRenderThread()
+		? ERayTracingAccelerationStructureFlags::FastTrace
+		: ERayTracingAccelerationStructureFlags::FastBuild;
+
 	if (!bInitializationDataBuilt)
 	{
 		BuildInitializationData();
@@ -125,8 +138,7 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 			Initializer.DebugName = FName(TEXT("FRayTracingScene"));
 			Initializer.MaxNumInstances = Layer.InitializationData.NumNativeGPUSceneInstances + Layer.InitializationData.NumNativeCPUInstances;
 			Initializer.NumTotalSegments = Layer.InitializationData.TotalNumSegments;
-			Initializer.BuildFlags = BuildFlags;
-
+			Initializer.BuildFlags = LayerIndex == uint8(ERayTracingSceneLayer::FarField) ? FarFieldBuildFlags : BuildFlags;
 			Layer.RayTracingSceneRHI = RHICreateRayTracingScene(MoveTemp(Initializer));
 		}
 

@@ -25,6 +25,7 @@ RWTexture2D<float3> RWTraceRadianceAtlas;
 RWTexture2D<float> RWTraceHitDistanceAtlas;
 
 RaytracingAccelerationStructure TLAS;
+RaytracingAccelerationStructure FarFieldTLAS;
 
 #if LUMEN_HARDWARE_INLINE_RAYTRACING
 	StructuredBuffer<FHitGroupRootConstants> HitGroupData;
@@ -111,7 +112,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRadiosityHardwareRayTracing)
 #endif
 
 				Ray.TMax = MaxTraceDistance;
-				FRayTracedLightingResult RayResult = TraceAndCalculateRayTracedLightingFromSurfaceCache(TLAS, Ray, Context);
+				FRayTracedLightingResult RayResult = TraceAndCalculateRayTracedLightingFromSurfaceCache(TLAS, FarFieldTLAS, Ray, Context);
 
 				if (RayResult.bIsHit)
 				{
