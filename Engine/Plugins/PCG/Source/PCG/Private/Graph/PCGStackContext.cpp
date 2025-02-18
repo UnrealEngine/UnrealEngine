@@ -299,6 +299,25 @@ FPCGCrc FPCGStack::GetCrc() const
 	return FPCGCrc(Ar.GetCrc());
 }
 
+FPCGStackContext::FPCGStackContext(const FPCGStackContext& InStackContext, const FPCGStack& InCommonParentStack)
+{
+	const TArray<FPCGStackFrame>& ParentFrames = InCommonParentStack.StackFrames;
+	const int ParentStackFrameCount = ParentFrames.Num();
+
+	const TArray<FPCGStack>& InStacks = InStackContext.Stacks;
+
+	Stacks.SetNum(InStacks.Num());
+	for(int StackIndex = 0; StackIndex < Stacks.Num(); ++StackIndex)
+	{
+		FPCGStack& Stack = Stacks[StackIndex];
+		const FPCGStack& InStack = InStacks[StackIndex];
+
+		Stack.StackFrames.Reserve(InStack.StackFrames.Num() + ParentStackFrameCount);
+		Stack.StackFrames.Append(ParentFrames);
+		Stack.StackFrames.Append(InStack.StackFrames);
+	}
+}
+
 int32 FPCGStackContext::PushFrame(const UObject* InFrameObject)
 {
 	if (CurrentStackIndex == INDEX_NONE)

@@ -196,6 +196,10 @@ struct PCG_API FPCGStackContext
 	friend class FPCGGraphExecutor;
 
 public:
+	FPCGStackContext() = default;
+	/** Builds a stack context by prepending the stack context by the common parent stack. */
+	FPCGStackContext(const FPCGStackContext& InStackContext, const FPCGStack& InCommonParentStack);
+
 	int32 GetNumStacks() const { return Stacks.Num(); }
 	int32 GetCurrentStackIndex() const { return CurrentStackIndex; }
 	const FPCGStack* GetStack(int32 InStackIndex) const;

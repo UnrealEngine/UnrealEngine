@@ -281,6 +281,7 @@ private:
 	FReply FocusOnDebugObject_OnClicked() const;
 	bool IsFocusOnDebugObjectButtonEnabled() const;
 
+	FPCGEditorGraphDebugObjectItemPtr GetFirstDebugObjectFromSelection() const;
 	void SetDebugObjectFromSelection_OnClicked();
 	bool IsSetDebugObjectFromSelectionButtonEnabled() const { return IsSetDebugObjectFromSelectionEnabled.IsSet() && IsSetDebugObjectFromSelectionEnabled.GetValue(); }
 	void UpdateIsSetDebugObjectFromSelectionEnabled();

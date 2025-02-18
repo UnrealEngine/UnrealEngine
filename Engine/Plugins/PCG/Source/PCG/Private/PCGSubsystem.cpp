@@ -1731,35 +1731,48 @@ void UPCGSubsystem::ClearLandscapeCache()
 	}
 }
 
-bool UPCGSubsystem::GetStackContext(const UPCGComponent* InComponent, FPCGStackContext& OutStackContext)
+bool UPCGSubsystem::GetStackContext(UPCGGraph* InGraph, uint32 InGridSize, bool bIsPartitioned, FPCGStackContext& OutStackContext)
 {
-	UPCGGraph* Graph = InComponent ? InComponent->GetGraph() : nullptr;
-	if (!InComponent || !Graph)
+	if (!InGraph)
 	{
 		return false;
 	}
 
 	// A non-partitioned component generally executes (original component or local component).
-	bool bDoesComponentExecute = !InComponent->IsPartitioned();
-
-	// A partitioned higen original component will execute if the graph has UB grid level.
-	if (!bDoesComponentExecute && Graph->IsHierarchicalGenerationEnabled())
+	if(bIsPartitioned)
 	{
-		PCGHiGenGrid::FSizeArray GridSizes;
-		Graph->GetGridSizes(GridSizes, /*bOutHasUnbounded=*/bDoesComponentExecute);
-	}
-
-	if (bDoesComponentExecute)
-	{
-		if (FPCGGraphCompiler* GraphCompiler = GetGraphCompiler())
+		// A partitioned higen original component will execute if the graph has UB grid level.
+		if (InGraph->IsHierarchicalGenerationEnabled())
 		{
-			GraphCompiler->GetCompiledTasks(Graph, InComponent->GetGenerationGridSize(), OutStackContext, /*bIsTopGraph=*/false);
-			return true;
+			PCGHiGenGrid::FSizeArray GridSizes;
+			bool bHasUnbounded = false;
+			InGraph->GetGridSizes(GridSizes, bHasUnbounded);
+
+			if (!bHasUnbounded)
+			{
+				return false;
+			}
+		}
+		else
+		{
+			return false;
 		}
 	}
 
-	OutStackContext = FPCGStackContext();
-	return false;
+	if (FPCGGraphCompiler* GraphCompiler = GetGraphCompiler())
+	{
+		GraphCompiler->GetCompiledTasks(InGraph, InGridSize, OutStackContext, /*bIsTopGraph=*/false);
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+bool UPCGSubsystem::GetStackContext(const UPCGComponent* InComponent, FPCGStackContext& OutStackContext)
+{
+	return InComponent && GetStackContext(InComponent->GetGraph(), InComponent->IsPartitioned() ? PCGHiGenGrid::UnboundedGridSize() : InComponent->GetGenerationGridSize(), InComponent->IsPartitioned(), OutStackContext);
 }
 
 uint32 UPCGSubsystem::GetGraphCacheEntryCount(IPCGElement* InElement) const

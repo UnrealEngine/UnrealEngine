@@ -320,8 +320,11 @@ public:
 	/** Clears the landscape data cache */
 	void ClearLandscapeCache();
 
-	/** Get the execution stack information for the given component. */
+	/** Gets the execution stack information for the given component (depending on partitioning, grid size, etc.) but with no component frames. */
 	bool GetStackContext(const UPCGComponent* InComponent, FPCGStackContext& OutStackContext);
+
+	/** Gets the base execution stack information for a specific graph & grid size. */
+	bool GetStackContext(UPCGGraph* InGraph, uint32 GridSize, bool bIsPartitioned, FPCGStackContext& OutStackContext);
 
 	/** Returns how many times InElement is present in the cache. */
 	uint32 GetGraphCacheEntryCount(IPCGElement* InElement) const;
