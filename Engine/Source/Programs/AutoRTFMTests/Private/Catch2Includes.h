@@ -5,7 +5,7 @@
 // we need to include the MainCPP include *before* we include catch_amalgamated or we get issues with windows symbols
 #include "CoreMinimal.h"
 #include "LaunchEngineLoop.h"
-#include <AutoRTFM/AutoRTFM.h>
+#include "AutoRTFM/AutoRTFM.h"
 
 #if defined(REQUIRE) || defined(CATCH_REQUIRE)
 #error "Catch2 already included"
@@ -74,6 +74,7 @@ THIRD_PARTY_INCLUDES_END
 #define TEST_CASE(...) CATCH_TEST_CASE(__VA_ARGS__)
 #define TEMPLATE_TEST_CASE(...) CATCH_TEMPLATE_TEST_CASE(__VA_ARGS__)
 #define BENCHMARK(...) CATCH_BENCHMARK(__VA_ARGS__)
+#define BENCHMARK_ADVANCED(...) CATCH_BENCHMARK_ADVANCED(__VA_ARGS__)
 #define SECTION(...) AUTORTFM_CATCH2_SECTION(INTERNAL_CATCH_UNIQUE_NAME(catch_internal_Section), __VA_ARGS__)
 
 namespace AutoRTFMCatch2

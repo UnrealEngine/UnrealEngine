@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <type_traits>
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "AutoRTFM/AutoRTFM.h"
@@ -101,6 +102,42 @@ inline void EnsureFailure(const char* File, int Line, const char* Condition, con
 	va_start(Args, Format);
 	GExternAPI.EnsureFailure(File, Line, Condition, __builtin_return_address(0), Format, Args);
 	va_end(Args);
+}
+
+// Rounds Value up to the next multiple of Alignment.
+// Alignment must be a power of two.
+template<typename T>
+inline constexpr T AlignDown(T Value, T Alignment)
+{
+	static_assert(std::is_integral_v<T>);
+	return Value & ~(Alignment - 1);
+}
+
+// Rounds Value down to the next multiple of Alignment.
+// Alignment must be a power of two.
+template<typename T>
+inline constexpr T AlignUp(T Value, T Alignment)
+{
+	static_assert(std::is_integral_v<T>);
+	return (Value + Alignment - 1) & ~(Alignment - 1);
+}
+
+// Rounds Value up to the next multiple of Multiple.
+// Unlike AlignDown(), Multiple does not need to be a power of two.
+template<typename T>
+inline constexpr T RoundDown(T Value, T Multiple)
+{
+	static_assert(std::is_integral_v<T>);
+	return (Value / Multiple) * Multiple;
+}
+
+// Rounds Value down to the next multiple of Multiple.
+// Unlike AlignUp(), Multiple does not need to be a power of two.
+template<typename T>
+inline constexpr T RoundUp(T Value, T Multiple)
+{
+	static_assert(std::is_integral_v<T>);
+	return RoundDown(Value + Multiple - 1, Multiple);
 }
 
 } // namespace AutoRTFM

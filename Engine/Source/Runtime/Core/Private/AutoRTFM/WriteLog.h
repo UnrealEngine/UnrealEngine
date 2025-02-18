@@ -7,7 +7,6 @@
 #include "AutoRTFM/AutoRTFM.h"
 #include "HAL/Platform.h"
 #include "Misc/CoreMiscDefines.h"
-#include "Templates/AlignmentTemplates.h"
 #include "Utils.h"
 #include <cstddef>
 #include <cstdint>
@@ -218,7 +217,7 @@ namespace AutoRTFM
 			}
 			else if (UNLIKELY(PushResult == FBlock::EPushResult::Full))
 			{
-				const size_t RequiredSize = Align(sizeof(FBlock) + Entry.Size, alignof(FRecord)) + sizeof(FRecord);
+				const size_t RequiredSize = AlignUp(sizeof(FBlock) + Entry.Size, alignof(FRecord)) + sizeof(FRecord);
 				FBlock* NewBlock = FBlock::Allocate(std::max(RequiredSize, FBlock::DefaultSize));
 				NewBlock->PrevBlock = TailBlock;
 				TailBlock->NextBlock = NewBlock;
@@ -368,6 +367,12 @@ namespace AutoRTFM
 
 		// Return the total size in bytes for all entries in the log.
 		UE_AUTORTFM_FORCEINLINE size_t TotalSize() const { return TotalSizeBytes; }
+
+		// Returns a hash of the first NumWriteEntries entries' logical memory
+		// tracked by the write log. This is the memory post-write, not the
+		// original memory that would be restored on abort.
+		using FHash = uint64_t;
+		FHash Hash(size_t NumWriteEntries) const;
 
 	private:
 		template<size_t SIZE>

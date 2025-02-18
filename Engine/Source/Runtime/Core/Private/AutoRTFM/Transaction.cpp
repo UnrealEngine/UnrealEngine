@@ -6,9 +6,6 @@
 #include "ContextStatus.h"
 #include "CallNestInlines.h"
 #include "GlobalData.h"
-#include "HAL/Platform.h"
-#include "Hash/xxhash.h"
-#include "Misc/AssertionMacros.h"
 #include "TransactionInlines.h"
 #include "HitSet.h"
 #include "Utils.h"
@@ -474,7 +471,7 @@ void FTransaction::ValidateWriteHash() const
 	static constexpr const char Message[] =
 		"Memory modified in a transaction was also modified in an call to AutoRTFM::Open(). "
 		"This may lead to memory corruption if the transaction is aborted.";
-	if (UNLIKELY(OldHash != NewHash))
+	if (AUTORTFM_UNLIKELY(OldHash != NewHash))
 	{
 		if (CurrentMemoryValidationLevel == EMemoryValidationLevel::Warn)
 		{
@@ -501,82 +498,15 @@ FTransaction::FWriteHash FTransaction::CalculateNestedWriteHash() const
 
 FTransaction::FWriteHash FTransaction::CalculateNestedWriteHashWithLimit(size_t NumWriteEntries, const void *OpenReturnAddress) const
 {
-	FXxHash64Builder Hasher;
+	FWriteHash Hash = 0;
 	if (nullptr != Parent)
 	{
-		FWriteHash ParentHash = Parent->CalculateNestedWriteHashWithLimit(Parent->WriteLog.Num(), OpenReturnAddress);
-		Hasher.Update(&ParentHash, sizeof(ParentHash));
+		Hash = 31 * Parent->CalculateNestedWriteHashWithLimit(Parent->WriteLog.Num(), OpenReturnAddress);
 	}
-
-	FOpenHashThrottler::FHashScope Profile(Context->GetOpenHashThrottler(), OpenReturnAddress, WriteLog);
-
-	size_t WriteIndex = 0;
-
-	using FSmallValue = uint64;
-	FSmallValue SmallValue = 0;
-	for(auto Iter = WriteLog.begin(); Iter != WriteLog.end(); ++Iter, ++WriteIndex)
 	{
-		if (WriteIndex == NumWriteEntries)
-		{
-			break;
-		}
-
-		const FWriteLogEntry& Entry = *Iter;
-		if (UNLIKELY(Entry.bNoMemoryValidation))
-		{
-			continue; // Next write
-		}
-
-		if (Entry.Size > sizeof(FSmallValue))
-		{
-			Hasher.Update(Entry.LogicalAddress, Entry.Size);
-		}
-
-		const uintptr_t Address = reinterpret_cast<uintptr_t>(Entry.LogicalAddress);
-		switch (Entry.Size)
-		{
-			case 8:
-				if (LIKELY((Address & 7) == 0))
-				{
-					uint64 Load = *reinterpret_cast<uint64 const*>(Entry.LogicalAddress);
-					SmallValue = (SmallValue * 31) ^ static_cast<FSmallValue>(Load);
-				}
-				break;
-
-			case 4:
-				if (LIKELY((Address & 3) == 0))
-				{
-					uint32 Load = *reinterpret_cast<uint32 const*>(Entry.LogicalAddress);
-					SmallValue = (SmallValue * 31) ^ static_cast<FSmallValue>(Load);
-				}
-				break;
-
-			case 2:
-				if (LIKELY((Address & 1) == 0))
-				{
-					uint16 Load = *reinterpret_cast<uint16 const*>(Entry.LogicalAddress);
-					SmallValue = (SmallValue * 31) ^ static_cast<FSmallValue>(Load);
-				}
-				break;
-
-			case 1:
-				SmallValue = (SmallValue * 31) ^ static_cast<FSmallValue>(Entry.LogicalAddress[0]);
-				break;
-
-			default:
-				// Unaligned / non-POT write.
-				for (size_t I = 0; I < Entry.Size; I++)
-				{
-					SmallValue = (SmallValue * 31) ^ static_cast<FSmallValue>(Entry.LogicalAddress[I]);
-				}
-				break;
-		}
-
+		FOpenHashThrottler::FHashScope Profile(Context->GetOpenHashThrottler(), OpenReturnAddress, WriteLog);
+		Hash ^= WriteLog.Hash(NumWriteEntries);
 	}
-	Hasher.Update(&SmallValue, sizeof(SmallValue));
-
-	auto Hash = Hasher.Finalize().Hash;
-	static_assert(std::is_same_v<decltype(Hash), FWriteHash>, "FWriteHash type mismatch");
 	return Hash;
 }
 

@@ -2,7 +2,6 @@
 
 #include "AutoRTFM/WriteLog.h"
 #include "Catch2Includes.h"
-#include "HAL/Platform.h"
 #include <algorithm>
 #include <cstddef>
 #include <numeric>
@@ -215,5 +214,242 @@ TEST_CASE("FWriteLog")
 	SECTION("EntrySize: random, NumEntries: 32")
 	{
 		Check(RandomSize(/* NumEntries */ 32));
+	}
+}
+
+TEST_CASE("FWriteLog.Hash")
+{
+	struct FMemorySpan
+	{
+		std::byte* Data;
+		size_t Size;
+	};
+
+	// Populates Buffer with some pseudo-random data.
+	auto FillBuffer = [](FMemorySpan Buffer)
+	{
+		uint32_t Value = 976187;
+		for (size_t Offset = 0; Offset < Buffer.Size; Offset++)
+		{
+			Value = ((Value >> 3) * 921563) ^ ((Value << 1) * 743917);
+			Buffer.Data[Offset] = std::byte(Value & 255);
+		}
+	};
+
+	// Returns a FWriteLog populated with write log records of size WriteSize,
+	// and with a mis-alignment of AlignmentOffset. Records will have at least
+	// one byte between them.
+	// Writes is populated with all the memory spans for the write records.
+	// Gaps is populated with all the memory spans between the write records.
+	auto CreateWriteLog = [](
+		FMemorySpan Buffer,
+		size_t WriteSize,
+		size_t AlignmentOffset,
+		std::vector<FMemorySpan>& Writes,
+		std::vector<FMemorySpan>& Gaps)
+	{
+		AutoRTFM::FWriteLog WriteLog;
+		size_t Offset = AlignmentOffset;
+		while (Offset + WriteSize < Buffer.Size)
+		{
+			AutoRTFM::FWriteLogEntry Entry{};
+			Entry.LogicalAddress = Buffer.Data + Offset;
+			Entry.Data = Entry.LogicalAddress;
+			Entry.Size = WriteSize;
+			WriteLog.Push(Entry);
+
+			Writes.push_back(FMemorySpan{Buffer.Data + Offset, WriteSize});
+
+			Offset += WriteSize;
+
+			const size_t GapStart = Offset;
+			if (AlignmentOffset == 0)
+			{
+				// Round up offset to a multiple of WriteSize, but ensuring
+				// there's a gap of at least one byte between write log records.
+				// This ensures that records are not folded together.
+				Offset = AutoRTFM::RoundUp(Offset + 1, WriteSize);
+			}
+			else
+			{
+				// Round up offset to a multiple of WriteSize, then add the
+				// alignment offset to make the offset misaligned.
+				Offset = AutoRTFM::RoundUp(Offset, WriteSize) + AlignmentOffset;
+			}
+			const size_t GapEnd = std::min(Offset, Buffer.Size);
+			Gaps.push_back(FMemorySpan{Buffer.Data + GapStart, GapEnd - GapStart});
+		}
+		return WriteLog;
+	};
+
+	// Tests
+	{
+		constexpr size_t BufferSize = 1 << 13; // 8KiB
+		auto BufferData = std::unique_ptr<std::byte[]>(new std::byte[BufferSize]);
+		REQUIRE((reinterpret_cast<uintptr_t>(BufferData.get()) & 15) == 0);
+		FMemorySpan Buffer{BufferData.get(), BufferSize};
+		
+		FillBuffer(Buffer);
+
+		auto Check = [&](size_t WriteSize, size_t AlignmentOffset)
+		{
+			std::vector<FMemorySpan> Writes, Gaps;
+			AutoRTFM::FWriteLog WriteLog = CreateWriteLog(Buffer, WriteSize, AlignmentOffset, Writes, Gaps);
+
+			const AutoRTFM::FWriteLog::FHash OriginalHash = WriteLog.Hash(WriteLog.Num());
+
+			constexpr size_t NumChecks = 100;
+			size_t NumChanged = 0;
+			for (size_t I = 0; I < NumChecks; I++)
+			{
+				// Pick a random write.
+				FMemorySpan& Write = Writes[(I * 16831) % Writes.size()];
+				// Pick a random byte within the write, change it and check the hash changes.
+				size_t Offset = (I * 838483) % Write.Size;
+				const std::byte OriginalByte = Write.Data[Offset];
+				Write.Data[Offset] = ~Write.Data[Offset];
+				const AutoRTFM::FWriteLog::FHash NewHash = WriteLog.Hash(WriteLog.Num());
+				NumChanged += (OriginalHash != NewHash) ? 1 : 0;
+				Write.Data[Offset] = OriginalByte;
+			}
+
+			// Expect at least 95% of the byte changes to have affected the hash.
+			REQUIRE(NumChanged > (NumChecks * 95 / 100));
+			REQUIRE(OriginalHash == WriteLog.Hash(WriteLog.Num()));
+			
+			// Modify all the padding bytes between write records. These should
+			// not affect the hash.
+			for (FMemorySpan& Gap : Gaps)
+			{
+				for (size_t I = 0; I < Gap.Size; I++)
+				{
+					Gap.Data[I] = ~Gap.Data[I];
+				}
+			}
+			REQUIRE(OriginalHash == WriteLog.Hash(WriteLog.Num()));
+		};
+
+		Check(/* WriteSize */ 1, /* AlignmentOffset */ 0);
+		Check(/* WriteSize */ 2, /* AlignmentOffset */ 0);
+		Check(/* WriteSize */ 2, /* AlignmentOffset */ 1);
+		Check(/* WriteSize */ 3, /* AlignmentOffset */ 0);
+		Check(/* WriteSize */ 3, /* AlignmentOffset */ 1);
+		Check(/* WriteSize */ 3, /* AlignmentOffset */ 2);
+		Check(/* WriteSize */ 4, /* AlignmentOffset */ 0);
+		Check(/* WriteSize */ 4, /* AlignmentOffset */ 1);
+		Check(/* WriteSize */ 4, /* AlignmentOffset */ 2);
+		Check(/* WriteSize */ 4, /* AlignmentOffset */ 3);
+		Check(/* WriteSize */ 5, /* AlignmentOffset */ 0);
+		Check(/* WriteSize */ 5, /* AlignmentOffset */ 1);
+		Check(/* WriteSize */ 5, /* AlignmentOffset */ 3);
+		Check(/* WriteSize */ 5, /* AlignmentOffset */ 4);
+		Check(/* WriteSize */ 6, /* AlignmentOffset */ 0);
+		Check(/* WriteSize */ 6, /* AlignmentOffset */ 2);
+		Check(/* WriteSize */ 6, /* AlignmentOffset */ 3);
+		Check(/* WriteSize */ 6, /* AlignmentOffset */ 5);
+		Check(/* WriteSize */ 7, /* AlignmentOffset */ 0);
+		Check(/* WriteSize */ 7, /* AlignmentOffset */ 1);
+		Check(/* WriteSize */ 7, /* AlignmentOffset */ 4);
+		Check(/* WriteSize */ 7, /* AlignmentOffset */ 6);
+		Check(/* WriteSize */ 8, /* AlignmentOffset */ 0);
+		Check(/* WriteSize */ 8, /* AlignmentOffset */ 2);
+		Check(/* WriteSize */ 8, /* AlignmentOffset */ 3);
+		Check(/* WriteSize */ 8, /* AlignmentOffset */ 7);
+		Check(/* WriteSize */ 9, /* AlignmentOffset */ 0);
+		Check(/* WriteSize */ 9, /* AlignmentOffset */ 1);
+		Check(/* WriteSize */ 9, /* AlignmentOffset */ 5);
+		Check(/* WriteSize */ 9, /* AlignmentOffset */ 8);
+		Check(/* WriteSize */ 10, /* AlignmentOffset */ 0);
+		Check(/* WriteSize */ 10, /* AlignmentOffset */ 3);
+		Check(/* WriteSize */ 10, /* AlignmentOffset */ 5);
+		Check(/* WriteSize */ 10, /* AlignmentOffset */ 9);
+		Check(/* WriteSize */ 15, /* AlignmentOffset */ 0);
+		Check(/* WriteSize */ 15, /* AlignmentOffset */ 6);
+		Check(/* WriteSize */ 15, /* AlignmentOffset */ 9);
+		Check(/* WriteSize */ 15, /* AlignmentOffset */ 14);
+		Check(/* WriteSize */ 16, /* AlignmentOffset */ 0);
+		Check(/* WriteSize */ 16, /* AlignmentOffset */ 8);
+		Check(/* WriteSize */ 16, /* AlignmentOffset */ 9);
+		Check(/* WriteSize */ 16, /* AlignmentOffset */ 15);
+		Check(/* WriteSize */ 32, /* AlignmentOffset */ 0);
+		Check(/* WriteSize */ 32, /* AlignmentOffset */ 8);
+		Check(/* WriteSize */ 32, /* AlignmentOffset */ 16);
+		Check(/* WriteSize */ 32, /* AlignmentOffset */ 31);
+		Check(/* WriteSize */ 64, /* AlignmentOffset */ 0);
+		Check(/* WriteSize */ 64, /* AlignmentOffset */ 7);
+		Check(/* WriteSize */ 64, /* AlignmentOffset */ 30);
+		Check(/* WriteSize */ 64, /* AlignmentOffset */ 63);
+		Check(/* WriteSize */ 100, /* AlignmentOffset */ 0);
+		Check(/* WriteSize */ 100, /* AlignmentOffset */ 1);
+		Check(/* WriteSize */ 100, /* AlignmentOffset */ 10);
+		Check(/* WriteSize */ 100, /* AlignmentOffset */ 99);
+	}
+
+	{
+		constexpr size_t BufferSize = 1 << 20; // 1MiB
+		auto BufferData = std::unique_ptr<std::byte[]>(new std::byte[BufferSize]);
+		REQUIRE((reinterpret_cast<uintptr_t>(BufferData.get()) & 15) == 0);
+		FMemorySpan Buffer{BufferData.get(), BufferSize};
+
+		FillBuffer(Buffer);
+
+		auto Benchmark = [&](Catch::Benchmark::Chronometer Meter, size_t WriteSize, size_t AlignmentOffset)
+		{
+			std::vector<FMemorySpan> Writes, Gaps;
+			AutoRTFM::FWriteLog WriteLog = CreateWriteLog(Buffer, WriteSize, AlignmentOffset, Writes, Gaps);
+			Meter.measure([&]
+			{
+				return WriteLog.Hash(WriteLog.Num());
+			});
+		};
+
+		SECTION("Aligned")
+		{
+#define BENCH(WRITE_SIZE) \
+			BENCHMARK_ADVANCED("WriteSize: " #WRITE_SIZE)(Catch::Benchmark::Chronometer Meter) \
+			{ \
+				Benchmark(Meter, /* WriteSize */ WRITE_SIZE, /* AlignmentOffset */ 0); \
+			};
+			BENCH(1);
+			BENCH(2);
+			BENCH(3);
+			BENCH(4);
+			BENCH(5);
+			BENCH(6);
+			BENCH(7);
+			BENCH(8);
+			BENCH(9);
+			BENCH(10);
+			BENCH(15);
+			BENCH(16);
+			BENCH(32);
+			BENCH(64);
+			BENCH(128);
+#undef BENCH
+		}
+		SECTION("Unaligned")
+		{
+#define BENCH(WRITE_SIZE) \
+			BENCHMARK_ADVANCED("WriteSize: " #WRITE_SIZE)(Catch::Benchmark::Chronometer Meter) \
+			{ \
+				Benchmark(Meter, /* WriteSize */ WRITE_SIZE, /* AlignmentOffset */ 1); \
+			};
+			BENCH(1);
+			BENCH(2);
+			BENCH(3);
+			BENCH(4);
+			BENCH(5);
+			BENCH(6);
+			BENCH(7);
+			BENCH(8);
+			BENCH(9);
+			BENCH(10);
+			BENCH(15);
+			BENCH(16);
+			BENCH(32);
+			BENCH(64);
+			BENCH(128);
+#undef BENCH
+		}
 	}
 }

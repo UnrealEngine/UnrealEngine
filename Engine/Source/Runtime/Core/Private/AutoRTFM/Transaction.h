@@ -156,7 +156,7 @@ public:
 	inline bool IsOnStack(const void* LogicalAddress) const;
 
 private:
-	using FWriteHash = uint64;
+	using FWriteHash = FWriteLog::FHash;
 	using FTaskArray = TTaskArray<TTask<void()>>;
 
 	void Undo();
