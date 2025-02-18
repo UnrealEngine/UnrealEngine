@@ -33,15 +33,33 @@ bool IsIterativeEnabled(FName PackageName, bool bAllowAllClasses, const FAssetPa
 	{
 		return false;
 	}
-	TOptional<FAssetPackageData> PackageDataOpt;
+	
 	if (!OverrideAssetPackageData)
 	{
-		PackageDataOpt = AssetRegistry->GetAssetPackageDataCopy(PackageName);
-		if (!PackageDataOpt)
+		TOptional<FAssetPackageData> PackageDataOpt = AssetRegistry->GetAssetPackageDataCopy(PackageName);
+		if(PackageDataOpt)
 		{
-			return false;
+			OverrideAssetPackageData = PackageDataOpt.GetPtrOrNull();
 		}
-		OverrideAssetPackageData = PackageDataOpt.GetPtrOrNull();
+		else
+		{
+			TStringBuilder<256> PackageNameStr(EInPlace::InPlace, PackageName);
+			const UPackage* Package = FindPackage(nullptr, *PackageNameStr);
+			if (!Package)
+			{
+				return false;
+			}
+
+			bool bInMemoryPackage = Package->HasAnyPackageFlags(PKG_InMemoryOnly);
+			if (!bInMemoryPackage)
+			{
+				// Strange case where the package does not exist on disk nor in memory.
+				return false;
+			}
+
+			//This is an in memory package
+			return true;
+		}
 	}
 	const FAssetPackageData& PackageData = *OverrideAssetPackageData;
 

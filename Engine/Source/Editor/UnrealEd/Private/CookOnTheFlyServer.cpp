@@ -7543,14 +7543,10 @@ void UCookOnTheFlyServer::PopulateCookedPackages(TArrayView<const ITargetPlatfor
 			// but checks for out-of-datedness are done by FRequestCluster using the TargetDomainKey (which is built
 			// from dependencies), so we do not need to check for out-of-datedness here
 
-			// Remove packages that no longer exist in the WorkspaceDomain from the TargetDomain. We have to
-			// check this for all packages in the previous cook rather than just the currently referenced
-			// set because when packages are removed the references to them are usually also removed.
 			TArray<FName> TombstonePackages;
 			int32 NumNeverCookPlaceHolderPackages;
 			PlatformAssetRegistry.ComputePackageRemovals(*PreviousAssetRegistry, TombstonePackages,
 				PreviousGeneratorPackages, NumNeverCookPlaceHolderPackages);
-			PackageWriter.RemoveCookedPackages(TombstonePackages);
 
 			// Do not show NeverCookPlaceholder packages in the package counts
 			NumPreviousPackages -= NumNeverCookPlaceHolderPackages;
