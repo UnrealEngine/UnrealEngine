@@ -14,7 +14,6 @@
 #include "InterchangePipelineLog.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 
-#include "AssetUtils/Texture2DBuilder.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/Material.h"
@@ -32,6 +31,10 @@
 #include "USDMaterialUtils.h"
 #include "Usd/InterchangeUsdDefinitions.h"
 #include "UsdWrappers/SdfPath.h"
+
+#if WITH_EDITORONLY_DATA
+#include "AssetUtils/Texture2DBuilder.h"
+#endif // WITH_EDITORONLY_DATA
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeUSDPipeline)
 

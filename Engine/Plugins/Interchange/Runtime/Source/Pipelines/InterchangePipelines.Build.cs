@@ -36,7 +36,6 @@ namespace UnrealBuildTool.Rules
 					"MeshConversion",
 					"MeshDescription",
 					"MeshUtilitiesCommon",
-					"ModelingComponents",
 					"Slate",
 					"SlateCore",
 					"StaticMeshDescription",
@@ -51,6 +50,7 @@ namespace UnrealBuildTool.Rules
 					new string[]
 					{
 						"MainFrame",
+						"ModelingComponents",
 						"PhysicsUtilities",
 						"TextureUtilitiesCommon",
 						"UnrealEd",
