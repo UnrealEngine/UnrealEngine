@@ -181,6 +181,8 @@ struct FItemStringAttributeColumn_Experimental : public FItemAttributeBaseColumn
 {
 	GENERATED_BODY()
 
+	struct EditorDataStorage_DynamicColumnTemplate{};
+
 	UPROPERTY()
 	FString Value;
 };
