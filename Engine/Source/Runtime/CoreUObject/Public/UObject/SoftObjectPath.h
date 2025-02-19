@@ -94,21 +94,36 @@ struct FSoftObjectPath
 	template <typename T>
 	[[nodiscard]] FSoftObjectPath(const TObjectPtr<T>& InObject)
 	{
-		SetPath(InObject.GetPathName());
+		// Avoid conversion to string if the object is resolved
+		if (InObject.IsResolved())
+		{
+			// reinterpret_cast here is used because T may be an incomplete type, but we only support using TObjectPtr for UObject-derived types 
+			SetPath(reinterpret_cast<const UObject*>(InObject.Get()));
+		}
+		else
+		{
+			SetPath(InObject.GetPathName());
+		}
 	}
 
 	[[nodiscard]] FSoftObjectPath(const FObjectPtr& InObject)
 	{
-		SetPath(InObject.GetPathName());
+		// Avoid conversion to string if the object is resolved
+		if (InObject.IsResolved())
+		{
+			SetPath(InObject.Get());
+		}
+		else
+		{
+			SetPath(InObject.GetPathName());
+		}
 	}
 
 	/** Construct from an existing object in memory */
 	[[nodiscard]] FSoftObjectPath(const UObject* InObject)
 	{
-		if (InObject)
-		{
-			SetPath(InObject->GetPathName());
-		}
+		// Avoid conversion to string 
+		SetPath(InObject);
 	}
 
 	/** Static methods for more meaningful construction sites. */
@@ -245,6 +260,7 @@ struct FSoftObjectPath
 	COREUOBJECT_API void SetPath(FWideStringView Path);
 	COREUOBJECT_API void SetPath(FAnsiStringView Path);
 	COREUOBJECT_API void SetPath(FUtf8StringView Path);
+	COREUOBJECT_API void SetPath(const UObject* InObject);
 	void SetPath(const WIDECHAR* Path)
 	{
 		SetPath(FWideStringView(Path));

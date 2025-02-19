@@ -4,6 +4,7 @@
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/UnrealType.h"
 #include "UObject/ObjectRedirector.h"
+#include "UObject/Package.h"
 #include "Misc/AsciiSet.h"
 #include "Misc/PackageName.h"
 #include "Misc/StringBuilder.h"
@@ -255,6 +256,61 @@ void FSoftObjectPath::SetPath(FUtf8StringView Path)
 	TStringBuilder<256> Wide;
 	Wide << Path;
 	SetPath(Wide);
+}
+
+void FSoftObjectPath::SetPath(const UObject* InObject)
+{
+	if (!InObject)
+	{
+		Reset();
+		return;
+	}
+
+	const UObject* ObjectOuter = InObject->GetOuter();
+
+	// Fast path: InObject is a package
+	if (!ObjectOuter)
+	{
+		AssetPath.TrySetPath(CastChecked<UPackage>(InObject)->GetFName(), NAME_None);
+		SubPathString.Empty();
+		return;
+	}
+	
+	// Fast path: InObject is a top-level asset
+	if (!ObjectOuter->GetOuter())
+	{
+		AssetPath.TrySetPath(CastChecked<UPackage>(ObjectOuter)->GetFName(), InObject->GetFName());
+		SubPathString.Empty();
+		return;
+	}
+
+	// Slow path: walk the outer chain and construct the soft object path parts
+	TArray<FName, TInlineAllocator<64>> SubObjectPath;
+
+	const UObject* CurrentObject = InObject;
+	const UObject* CurrentObjectOuter = ObjectOuter;
+
+	while (CurrentObjectOuter->GetOuter())
+	{
+		SubObjectPath.Push(CurrentObject->GetFName());
+		CurrentObject = CurrentObjectOuter;
+		CurrentObjectOuter = CurrentObject->GetOuter();
+	}
+
+	AssetPath.TrySetPath(CastChecked<UPackage>(CurrentObjectOuter)->GetFName(), CurrentObject->GetFName());
+
+	TStringBuilder<1024> SubPathStringBuilder;
+
+	while (!SubObjectPath.IsEmpty())
+	{
+		const FName ObjectName = SubObjectPath.Pop(EAllowShrinking::No);
+		ObjectName.AppendString(SubPathStringBuilder);
+		SubPathStringBuilder.AppendChar(TEXT('.'));
+	}
+
+	SubPathStringBuilder.RemoveSuffix(1);
+
+	SubPathString = SubPathStringBuilder.ToString();
 }
 
 #if WITH_EDITOR
