@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
+#include "Misc/NotNull.h"
 #include "Misc/OptionalFwd.h"
 #include "Templates/Requires.h"
 #include "Templates/UnrealTypeTraits.h"
@@ -48,6 +49,20 @@ public:
 		ensureMsgf(InObject, TEXT("Tried to initialize TNonNullPtr with a null pointer!"));
 	}
 
+#if UE_ENABLE_NOTNULL_WRAPPER
+	/**
+	 * Constructs a non-null pointer from a TNotNull wrapper.
+	 */
+	template <
+		typename OtherObjectType
+		UE_REQUIRES(std::is_convertible_v<OtherObjectType, ObjectType*>)
+	>
+	FORCEINLINE TNonNullPtr(TNotNull<OtherObjectType> InObject)
+		: Object(InObject)
+	{
+	}
+#endif
+
 	/**
 	 * Constructs a non-null pointer from another non-null pointer
 	 */
@@ -79,6 +94,21 @@ public:
 		Object = InObject;
 		return *this;
 	}
+
+#if UE_ENABLE_NOTNULL_WRAPPER
+	/**
+	 * Assignment operator taking a TNotNull wrapper.
+	 */
+	template <
+		typename OtherObjectType
+		UE_REQUIRES(std::is_convertible_v<OtherObjectType, ObjectType*>)
+	>
+	FORCEINLINE TNonNullPtr& operator=(TNotNull<OtherObjectType> InObject)
+	{
+		Object = InObject;
+		return *this;
+	}
+#endif
 
 	/**
 	 * Assignment operator taking another TNonNullPtr
