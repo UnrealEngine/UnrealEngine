@@ -192,7 +192,31 @@ namespace UE::Editor::ContentBrowser
 							.TemplateType = FItemStringAttributeColumn_Experimental::StaticStruct(),
 							.Identifier = "Skeleton"
 						});
-		
+
+		const UScriptStruct* DynamicBlueprintColumn = DataStorage->GenerateDynamicColumn(FDynamicColumnDescription
+						{
+							.TemplateType = FItemStringAttributeColumn_Experimental::StaticStruct(),
+							.Identifier = "ParentClass"
+						});
+
+		const UScriptStruct* DynamicSourceTextureColumn = DataStorage->GenerateDynamicColumn(FDynamicColumnDescription
+						{
+							.TemplateType = FItemStringAttributeColumn_Experimental::StaticStruct(),
+							.Identifier = "SourceTexture"
+						});
+
+		const UScriptStruct* DynamicPhysicsAssetColumn = DataStorage->GenerateDynamicColumn(FDynamicColumnDescription
+						{
+							.TemplateType = FItemStringAttributeColumn_Experimental::StaticStruct(),
+							.Identifier = "PhysicsAsset"
+						});
+
+		const UScriptStruct* DynamicShadowPhysicsAssetColumn = DataStorage->GenerateDynamicColumn(FDynamicColumnDescription
+						{
+							.TemplateType = FItemStringAttributeColumn_Experimental::StaticStruct(),
+							.Identifier = "ShadowPhysicsAsset"
+						});
+
 		// Create the table viewer widget
 		TableViewer = SNew(STedsTableViewer)
 					.QueryStack(RowQueryStack)
@@ -200,7 +224,9 @@ namespace UE::Editor::ContentBrowser
 					// Default list of columns to display
 					.Columns({ FNameColumn::StaticStruct(), FTedsAlertColumn::StaticStruct(),
 						FAssetClassColumn::StaticStruct(), FAssetTag::StaticStruct(), FFolderTag::StaticStruct(), FAssetPathColumn_Experimental::StaticStruct(),
-						FDiskSizeColumn::StaticStruct(), FVirtualPathColumn_Experimental::StaticStruct(), DynamicSkeletalMeshSkeletonColumn })
+						FDiskSizeColumn::StaticStruct(), FVirtualPathColumn_Experimental::StaticStruct(),
+						DynamicSkeletalMeshSkeletonColumn, DynamicBlueprintColumn, DynamicSourceTextureColumn,
+						DynamicPhysicsAssetColumn, DynamicShadowPhysicsAssetColumn })
 					.ListSelectionMode(ESelectionMode::Multi)
 					.OnSelectionChanged_Lambda([this](RowHandle Row)
 					{

@@ -5,32 +5,30 @@
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 
-#include "SkeletalMeshSkeletonWidget.generated.h"
+#include "DynamicAssetDataColumnBaseWidget.generated.h"
 
 class IEditorDataStorageProvider;
-class UScriptStruct;
 
 UCLASS()
-class USkeletalMeshSkeletonWidgetFactory : public UEditorDataStorageFactory
+class UDynamicAssetDataColumnBaseWidgetFactory : public UEditorDataStorageFactory
 {
 	GENERATED_BODY()
 
 public:
-	~USkeletalMeshSkeletonWidgetFactory() override = default;
+	~UDynamicAssetDataColumnBaseWidgetFactory() override = default;
 
 	TEDSASSETDATA_API void RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
 		IEditorDataStorageUiProvider& DataStorageUi) const override;
 };
 
-// Specialized widget to display the "Skeleton" metadata on static mesh assets
 USTRUCT()
-struct FSkeletalMeshSkeletonWidgetConstructor : public FSimpleWidgetConstructor
+struct FDynamicAssetDataColumnBaseWidgetConstructor : public FSimpleWidgetConstructor
 {
 	GENERATED_BODY()
 
 public:
-	TEDSASSETDATA_API FSkeletalMeshSkeletonWidgetConstructor();
-	~FSkeletalMeshSkeletonWidgetConstructor() override = default;
+	TEDSASSETDATA_API FDynamicAssetDataColumnBaseWidgetConstructor();
+	~FDynamicAssetDataColumnBaseWidgetConstructor() override = default;
 
 	TEDSASSETDATA_API virtual TSharedPtr<SWidget> CreateWidget(
 		IEditorDataStorageProvider* DataStorage,
