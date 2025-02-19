@@ -15,6 +15,10 @@ void SActiveProductionCombo::Construct(const FArguments& InArgs)
 	static auto GetActiveProductionName = []() -> FText
 		{
 			const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>();
+			if (ProductionSettings->ActiveProductionName.IsEmpty())
+			{
+				return LOCTEXT("NoneProductionName", "None");
+			}
 			return FText::FromString(ProductionSettings->ActiveProductionName);
 		};
 

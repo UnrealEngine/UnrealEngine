@@ -15,6 +15,9 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"AssetDefinition",
+					"AssetTools",
+					"ClassViewer",
 					"Core",
 					"CoreUObject",
 					"DeveloperSettings",
@@ -26,6 +29,7 @@ namespace UnrealBuildTool.Rules
 					"MovieSceneTools",
 					"NamingTokens",
 					"Projects",
+					"PropertyEditor",
 					"Slate",
 					"SlateCore",
 					"SourceControl",

@@ -51,6 +51,14 @@ FShotsEditorStyle::FShotsEditorStyle()
 
 	Set("ProductionWizard.RecessedButton", RecessedButton);
 
+	const FButtonStyle PanelButton = FButtonStyle()
+		.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Panel, 0.0f, FStyleColors::Panel, 0.0f))
+		.SetHovered(FSlateRoundedBoxBrush(FStyleColors::Header, 0.0f, FStyleColors::Header, 0.0f))
+		.SetPressed(FSlateRoundedBoxBrush(FStyleColors::Dropdown, 0.0f, FStyleColors::Dropdown, 0.0f))
+		.SetDisabled(FSlateRoundedBoxBrush(FStyleColors::Panel, 0.0f, FStyleColors::Panel, 0.0f));
+
+	Set("ProductionWizard.PanelButton", PanelButton);
+
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }
 

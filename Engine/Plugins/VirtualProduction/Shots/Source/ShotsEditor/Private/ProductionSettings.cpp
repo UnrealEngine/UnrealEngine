@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ProductionSettings.h"
 
+#include "AssetToolsModule.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "LevelSequenceProjectSettings.h"
@@ -86,13 +87,13 @@ void UProductionSettings::PostInitProperties()
 	// Apply the initial overrides to existing project settings based on the current active production
 	if (ActiveProduction)
 	{
-		ApplySequencerSettingOverrides();
+		ApplyProjectOverrides();
 	}
 }
 
-void UProductionSettings::ApplySequencerSettingOverrides()
+void UProductionSettings::ApplyProjectOverrides()
 {
-	// Modify the property flags and tooltip of these overridden sequencer settings
+	// Modify the property flags and tooltip of these overridden project settings
 	// They should be read-only when driven by an active production, and writable when the active production is None
 	ULevelSequenceProjectSettings* LevelSequenceSettings = GetMutableDefault<ULevelSequenceProjectSettings>();
 	FProperty* DefaultDisplayRateProperty = LevelSequenceSettings->GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(ULevelSequenceProjectSettings, DefaultDisplayRate));
@@ -122,6 +123,7 @@ void UProductionSettings::ApplySequencerSettingOverrides()
 	OverrideDefaultDisplayRate();
 	OverrideDefaultStartTime();
 	OverrideSubsequenceHierarchicalBias();
+	OverrideDefaultAssetNames();
 }
 
 void UProductionSettings::OverrideDefaultDisplayRate()
@@ -177,6 +179,30 @@ void UProductionSettings::OverrideSubsequenceHierarchicalBias()
 		// Update the CDO for the MovieScene SubSection so that new objects will use the new value 
 		UMovieSceneSubSection* SubSectionCDO = GetMutableDefault<UMovieSceneSubSection>();
 		SubSectionCDO->ReloadConfig();
+	}
+}
+
+void UProductionSettings::OverrideDefaultAssetNames()
+{
+	if (ActiveProduction)
+	{
+		IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
+
+		// Register all of the active production's default asset names with the asset tools
+		for (const TPair<TObjectPtr<const UClass>, FString>& Naming : ActiveProduction->DefaultAssetNames)
+		{
+			if (Naming.Key)
+			{
+				// Before registering a new default name with AssetTools, cache the existing value (if it exists) so we can reset it later
+				TOptional<FString> ExistingDefaultName = AssetTools.GetDefaultAssetNameForClass(Naming.Key);
+				if (ExistingDefaultName.IsSet() && !ProjectDefaultAssetNames.Contains(Naming.Key))
+				{
+					ProjectDefaultAssetNames.Add(Naming.Key, ExistingDefaultName.GetValue());
+				}
+
+				AssetTools.RegisterDefaultAssetNameForClass(Naming.Key, Naming.Value);
+			}
+		}
 	}
 }
 
@@ -313,11 +339,30 @@ FCinematicProduction* UProductionSettings::GetActiveProduction() const
 
 void UProductionSettings::SetActiveProduction(FGuid ProductionID)
 {
+	if (ActiveProduction)
+	{
+		// Unregister any default asset names that the previously active production had set
+		// Then, restore the corresponding project default asset names
+		IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
+
+		for (const TPair<TObjectPtr<const UClass>, FString>& Naming : ActiveProduction->DefaultAssetNames)
+		{
+			AssetTools.UnregisterDefaultAssetNameForClass(Naming.Key);
+
+			if (ProjectDefaultAssetNames.Contains(Naming.Key))
+			{
+				AssetTools.RegisterDefaultAssetNameForClass(Naming.Key, ProjectDefaultAssetNames[Naming.Key]);
+			}
+		}
+	}
+
 	ActiveProduction = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
 	SetActiveProductionName();
 
 	// Apply the overrides based on the new active production (even if it is None, because some properties will be reset to default)
-	ApplySequencerSettingOverrides();
+	ApplyProjectOverrides();
+
+	ActiveProductionChangedDelegate.Broadcast();
 }
 
 bool UProductionSettings::IsActiveProduction(FGuid ProductionID) const
@@ -444,6 +489,67 @@ void UProductionSettings::RemoveNamespaceFromDenyList(FGuid ProductionID, const 
 	if (Production)
 	{
 		Production->NamingTokenNamespaceDenyList.Remove(Namespace);
+		TryUpdateDefaultConfigFile();
+	}
+}
+
+void UProductionSettings::AddAssetNaming(FGuid ProductionID, const UClass* AssetClass, const FString& DefaultName)
+{
+	if (!AssetClass)
+	{
+		return;
+	}
+
+	FCinematicProduction* Production = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
+	if (Production)
+	{
+		Production->DefaultAssetNames.Add(AssetClass, DefaultName);
+
+		if (IsActiveProduction(ProductionID))
+		{
+			IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
+
+			// If there is an existing name registered with AssetTools for this class, cache it before overriding it
+			TOptional<FString> ExistingDefaultName = AssetTools.GetDefaultAssetNameForClass(AssetClass);
+			if (ExistingDefaultName.IsSet() && !ProjectDefaultAssetNames.Contains(AssetClass))
+			{
+				ProjectDefaultAssetNames.Add(AssetClass, ExistingDefaultName.GetValue());
+			}
+
+			// Register the new default asset name with AssetTools
+			AssetTools.RegisterDefaultAssetNameForClass(AssetClass, DefaultName);
+		}
+
+		TryUpdateDefaultConfigFile();
+	}
+}
+
+void UProductionSettings::RemoveAssetNaming(FGuid ProductionID, const UClass* AssetClass)
+{
+	if (!AssetClass)
+	{
+		return;
+	}
+
+	FCinematicProduction* Production = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
+	if (Production)
+	{
+		Production->DefaultAssetNames.Remove(AssetClass);
+
+		if (IsActiveProduction(ProductionID))
+		{
+			IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
+
+			// Unregister the asset naming from AssetTools
+			AssetTools.UnregisterDefaultAssetNameForClass(AssetClass);
+
+			// If we had previously cached a default name (before this production overrode it) restore that name now
+			if (ProjectDefaultAssetNames.Contains(AssetClass))
+			{
+				AssetTools.RegisterDefaultAssetNameForClass(AssetClass, ProjectDefaultAssetNames[AssetClass]);
+			}
+		}
+
 		TryUpdateDefaultConfigFile();
 	}
 }

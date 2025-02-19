@@ -8,6 +8,7 @@
 #include "ProductionSettings.generated.h"
 
 DECLARE_MULTICAST_DELEGATE(FOnProductionListChanged);
+DECLARE_MULTICAST_DELEGATE(FOnActiveProductionChanged);
 
 /**
  * Options for determining the hierarchical bias of subsequences
@@ -53,6 +54,10 @@ public:
 	/** List of Naming Token namespaces that should not be evaluated */
 	UPROPERTY(config, EditAnywhere, BlueprintReadOnly, Category = "Default")
 	TSet<FString> NamingTokenNamespaceDenyList;
+
+	/** List of default names for specific asset types */
+	UPROPERTY(config, VisibleAnywhere, BlueprintReadOnly, Category = "Default")
+	TMap<TObjectPtr<const UClass>, FString> DefaultAssetNames;
 };
 
 /**
@@ -122,6 +127,12 @@ public:
 	/** Removes a Naming Token namespace from the DenyList of the production matching the input ID */
 	void RemoveNamespaceFromDenyList(FGuid ProductionID, const FString& Namespace);
 
+	/** Adds a new entry into the DefaultAssetNames map of the production matching the input ID */
+	void AddAssetNaming(FGuid ProductionID, const UClass* AssetClass, const FString& DefaultName);
+
+	/** Removes an entry from the DefaultAssetNames map of the production matching the input ID */
+	void RemoveAssetNaming(FGuid ProductionID, const UClass* AssetClass);
+
 	/** Sets the DefaultDisplayRate of the active production */
 	void SetActiveDisplayRate(FFrameRate DisplayRate);
 
@@ -137,12 +148,15 @@ public:
 	/** Returns the delegate that broadcasts when a production is added/removed */
 	FOnProductionListChanged& OnProductionListChanged() { return ProductionListChangedDelegate; }
 
+	/** Returns the delegate that broadcasts when the active production changes */
+	FOnActiveProductionChanged& OnActiveProductionChanged() { return ActiveProductionChangedDelegate; }
+
 private:
 	/** Callback when a property of ULevelSequenceProjectSettings has changed */
 	void OnLevelSequenceSettingChanged(UObject* Object, struct FPropertyChangedEvent& PropertyChangedEvent);
 
-	/** Applies overrides to various sequencer settings based on the active production settings */
-	void ApplySequencerSettingOverrides();
+	/** Applies overrides to various project settings based on the active production settings */
+	void ApplyProjectOverrides();
 
 	/** Overrides the DefaultDisplayRate in the level sequence project settings based on the active production setting */
 	void OverrideDefaultDisplayRate();
@@ -152,6 +166,9 @@ private:
 
 	/** Writes out the Hierarchical bias value (based on the Subsequence Priority setting) to EditorPerProjectUserSettings.ini */
 	void OverrideSubsequenceHierarchicalBias();
+
+	/** Overrides the DefaultAssetNames property of the asset tools project settings based on the active production setting */
+	void OverrideDefaultAssetNames();
 
 	/** Set the active production name and write out the new value to EditorPerProjectUserSettings.ini */
 	void SetActiveProductionName();
@@ -172,10 +189,16 @@ private:
 	/** Default value of DefaultDisplayRate in the level sequence project setting, used to reset it when there is no active production */
 	FString DefaultDisplayRateProjectSetting;
 
+	/** Default asset names previously registered with AssetTools, used to reset them when the active production changes */
+	TMap<const UClass*, FString> ProjectDefaultAssetNames;
+
 	/** Original tooltip text for sequencer settings */
 	FString OriginalDefaultDisplayRateTooltip;
 	FString OriginalDefaultStartTimeTooltip;
 
 	/** Delegate that broadcasts when a production is added/removed */
 	FOnProductionListChanged ProductionListChangedDelegate;
+
+	/** Delegate that broadcasts when the active production changes */
+	FOnActiveProductionChanged ActiveProductionChangedDelegate;
 };

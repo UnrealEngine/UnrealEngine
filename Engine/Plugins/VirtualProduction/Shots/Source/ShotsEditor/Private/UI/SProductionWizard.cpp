@@ -5,6 +5,7 @@
 #include "ProductionSettings.h"
 #include "ShotsEditorStyle.h"
 #include "UI/SNamingTokensPanel.h"
+#include "UI/SAssetNamingPanel.h"
 #include "UI/SProductionListPanel.h"
 #include "UI/SSequencerSettingsPanel.h"
 #include "Widgets/Layout/SBorder.h"
@@ -124,7 +125,7 @@ TSharedRef<SWidget> SProductionWizard::MakeMenuPanel()
 	TSharedPtr<FProductionWizardMenuEntry> AssetNamingMenuEntry = MakeShared<FProductionWizardMenuEntry>();
 	AssetNamingMenuEntry->Label = LOCTEXT("AssetNamingMenuLabel", "Asset Naming");
 	AssetNamingMenuEntry->Icon = FSlateIcon(FShotsEditorStyle::StyleName, "Icons.AssetNaming");
-	AssetNamingMenuEntry->Panel = MakeAssetNamingPanel();
+	AssetNamingMenuEntry->Panel = SNew(SAssetNamingPanel);
 
 	// Build the Folder Hierarchy menu entry, including its content panel
 	TSharedPtr<FProductionWizardMenuEntry> FolderHierarchyMenuEntry = MakeShared<FProductionWizardMenuEntry>();
@@ -254,26 +255,6 @@ TSharedRef<SWidget> SProductionWizard::MakeRevisionControlPanel()
 				.VAlign(VAlign_Center)
 				[
 					SNew(STextBlock).Text(LOCTEXT("RevisionControlPanel", "REVISION CONTROL PANEL"))
-				]
-		];
-}
-
-TSharedRef<SWidget> SProductionWizard::MakeAssetNamingPanel()
-{
-	// TODO: Fill in this stubbed out panel
-	return SNew(SVerticalBox)
-
-	+ SVerticalBox::Slot()
-		.FillHeight(1.0f)
-		.HAlign(HAlign_Center)
-		[
-			SNew(SHorizontalBox)
-
-			+ SHorizontalBox::Slot()
-				.FillWidth(1.0f)
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock).Text(LOCTEXT("AssetNamingPanel", "ASSET NAMING PANEL"))
 				]
 		];
 }
