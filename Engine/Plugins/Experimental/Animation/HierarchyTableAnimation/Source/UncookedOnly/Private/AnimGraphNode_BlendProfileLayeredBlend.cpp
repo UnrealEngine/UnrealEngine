@@ -59,25 +59,10 @@ void UAnimGraphNode_BlendProfileLayeredBlend::ValidateAnimNodeDuringCompilation(
 
 	const TObjectPtr<UHierarchyTable> MaskTable = Node.MaskTable;
 
-	if (MaskTable == nullptr)
+	if (MaskTable && !MaskTable->IsElementType<FHierarchyTable_ElementType_Mask>())
 	{
-		MessageLog.Error(*LOCTEXT("InvalidMask", "@@ has a null mask table.").ToString(), this, MaskTable);
+		MessageLog.Error(*LOCTEXT("InvalidMaskType", "@@ has a mask table that is not a mask type.").ToString(), this, MaskTable);
 		bCompilationError = true;
-	}
-	else if (MaskTable->IsElementType<FHierarchyTable_ElementType_Mask>())
-	{
-		MessageLog.Error(*LOCTEXT("InvalidMaskType", "@@ has a null mask table that is not a mask type.").ToString(), this, MaskTable);
-		bCompilationError = true;
-	}
-
-	if (bCompilationError)
-	{
-		return;
-	}
-
-	if (!Node.ArePerBoneBlendWeightsValid(ForSkeleton))
-	{
-		Node.RebuildPerBoneBlendWeights(ForSkeleton);
 	}
 }
 
