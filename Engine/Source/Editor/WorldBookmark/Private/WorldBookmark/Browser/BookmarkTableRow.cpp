@@ -53,7 +53,7 @@ TSharedRef<SWidget> FWorldBookmarkTableRow::GenerateWidgetForColumn(const FName&
 			FTimespan LastLoaded = FDateTime::UtcNow() - WorldBookmark->GetUserLastLoadedTimeStampUTC();
 			if (LastLoaded < FTimespan::FromDays(14))
 			{
-				return CreateIconWidget(GetRecentlyUsedWorldBookmarkIcon());
+				return CreateIconWidget(GetRecentlyUsedWorldBookmarkIcon(), GetLastAccessedText());
 			}
 		}
 		else if (ColumnName == Columns::Label.Id)

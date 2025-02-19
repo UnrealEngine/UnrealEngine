@@ -29,7 +29,7 @@ namespace Columns
 	{
 		TEXT("Label"),
 		LOCTEXT("Column_Label_Text", "Name"),
-		LOCTEXT("Column_Label_Tooltip", "World Bookmark name")
+		LOCTEXT("Column_Label_Tooltip", "World Bookmark Name")
 	};
 
 	const FColumnDefinition World =

@@ -12,5 +12,5 @@ namespace UE::WorldBookmark::Browser
 	FSlateIcon GetRecentlyUsedWorldBookmarkIcon();
 	FSlateIcon GetFolderIcon(bool bIsExpanded);
 	FSlateIcon GetWorldBookmarkIcon();
-	TSharedRef<SWidget> CreateIconWidget(const FSlateIcon& SlateIcon);
+	TSharedRef<SWidget> CreateIconWidget(const FSlateIcon& SlateIcon, const FText& ToolTip = FText());
 }

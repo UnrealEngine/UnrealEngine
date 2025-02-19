@@ -34,7 +34,7 @@ FSlateIcon GetWorldBookmarkIcon()
 	return FSlateIcon(FWorldBookmarkStyle::Get().GetStyleSetName(), WorldBookmarkIconName);
 }
 
-TSharedRef<SWidget> CreateIconWidget(const FSlateIcon& SlateIcon)
+TSharedRef<SWidget> CreateIconWidget(const FSlateIcon& SlateIcon, const FText& ToolTip)
 {
 	return SNew(SBox)
 		.HAlign(HAlign_Center)
@@ -44,6 +44,7 @@ TSharedRef<SWidget> CreateIconWidget(const FSlateIcon& SlateIcon)
 				.DesiredSizeOverride(FVector2D(16, 16))
 				.ColorAndOpacity(FSlateColor::UseForeground())
 				.Image(SlateIcon.GetIcon())
+				.ToolTipText(ToolTip)
 		];
 }
 
