@@ -132,8 +132,15 @@ bool FAudioVirtualLoop::Virtualize(const FActiveSound& InActiveSound, FAudioDevi
 
 	// Once virtualized, Modulation stops getting updated at the Mixer Source level. Because of this, we need to grab
 	// Modulation data now so that Volume modulation can be used to determine if a sound is loud enough to realize.
-	OutVirtualLoop.VolumeConcurrencyDestination.Init(InAudioDevice.DeviceID, AudioVirtualLoopPrivate::VolumeModulationParameterName, false /* bInIsBuffered */, true /* bInValueNormalized */);
-	OutVirtualLoop.VolumeConcurrencyDestination.UpdateModulators(AudioModulationInheritance::GetEffectiveVolumeModulators(InActiveSound));
+	// It's possible that the ActiveSound contains multiple WaveInstances.
+	// Because of this, we need to store one Modulation Destination for each WaveInstance.
+	TArray<TSet<TObjectPtr<USoundModulatorBase>>> ModulatorSets = AudioModulationInheritance::GetEffectiveVolumeModulatorsFromActiveSound(InActiveSound);
+	for (int32 DestinationIndex = 0; DestinationIndex < ModulatorSets.Num(); ++DestinationIndex)
+	{
+		OutVirtualLoop.VolumeConcurrencyDestinations.Add(Audio::FModulationDestination());
+		OutVirtualLoop.VolumeConcurrencyDestinations[DestinationIndex].Init(InAudioDevice.DeviceID, AudioVirtualLoopPrivate::VolumeModulationParameterName, false /* bInIsBuffered */, true /* bInValueNormalized */);
+		OutVirtualLoop.VolumeConcurrencyDestinations[DestinationIndex].UpdateModulators(ModulatorSets[DestinationIndex]);
+	}
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
@@ -277,9 +284,21 @@ bool FAudioVirtualLoop::Update(float DeltaTime, bool bForceUpdate)
 		TimeSinceLastUpdate = 0.0f;
 	}
 
-	// ProcessControl only takes values in the Parameter's unit space, so we pass in 0dB as the default value.
-	VolumeConcurrencyDestination.ProcessControl(0.0f);
-	ActiveSound->SourceModulationVolume = VolumeConcurrencyDestination.GetValue();
+	if (!VolumeConcurrencyDestinations.IsEmpty())
+	{
+		float MaxModulationVolume = 0.0f;
+		for (Audio::FModulationDestination& Destination : VolumeConcurrencyDestinations)
+		{
+			// ProcessControl() only takes values in unit space (dB)
+			Destination.ProcessControl(0.0f);
+			const float DestVolume = Destination.GetValue();
+			if (DestVolume > MaxModulationVolume)
+			{
+				MaxModulationVolume = DestVolume;
+			}
+		}
+		ActiveSound->MaxSourceModulationValue = MaxModulationVolume;
+	}
 
 #if ENABLE_AUDIO_DEBUG
 	Audio::FAudioDebugger::DrawDebugInfo(*this);

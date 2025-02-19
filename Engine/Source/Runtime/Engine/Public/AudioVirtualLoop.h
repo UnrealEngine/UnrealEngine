@@ -17,8 +17,11 @@ private:
 
 	FActiveSound* ActiveSound;
 
-	/** Modulation Destination for virtualized ActiveSounds to use when evaluating volume for concurrency */
-	Audio::FModulationDestination VolumeConcurrencyDestination;
+	/**
+	 * Array of Modulation Destinations for virtualized ActiveSounds to use when evaluating volume for concurrency
+	 * For sounds with multiple wave instance (e.g. Sound Cues), each WaveInstance needs its own Modulation Destination.
+	 */
+	TArray<Audio::FModulationDestination> VolumeConcurrencyDestinations;
 
 	/**
 	  * Check if provided active sound is in audible range.

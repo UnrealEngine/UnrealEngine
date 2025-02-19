@@ -22,28 +22,10 @@ namespace AudioModulationInheritance
 		return InValueA;
 	}
 
-	// This function gets all the Modulators which apply to a sound, factoring in the inheritance path
-	// ie. Audio Component inherits modulation settings from Sound, and sounds inherit from sound class.
-	TSet<TObjectPtr<USoundModulatorBase>> GetEffectiveVolumeModulators(const FActiveSound& InActiveSound)
+	TSet<TObjectPtr<USoundModulatorBase>> GetEffectiveVolumeModulatorsFromWaveInstance(const FWaveInstance& InWaveInstance, const FActiveSound& InActiveSound)
 	{
-		FWaveInstance* WaveInstance = nullptr;
-		// For the "Sound" level of the inheritance path, we just grab the first WaveInstance we find
-		// Todo: How to resolve multiple wave instances with different modulation data? eg. Sound Cues
-		for (const TPair<UPTRINT, FWaveInstance*>& Pair : InActiveSound.GetWaveInstances())
-		{
-			WaveInstance = Pair.Value;
-			break;
-		}
-
-		EModulationRouting InWaveRouting = EModulationRouting::Inherit;
-		FSoundModulationDestinationSettings InWaveSettings = { };
-
-		if (WaveInstance)
-		{
-			UE_LOG(LogAudio, Verbose, TEXT("Using the first WaveInstance ('%s') on the ActiveSound to determine list of Modulators."), *WaveInstance->GetName());
-			InWaveRouting = WaveInstance->WaveData->ModulationSettings.VolumeRouting;
-			InWaveSettings = WaveInstance->WaveData->ModulationSettings.VolumeModulationDestination;
-		}
+		const EModulationRouting& InWaveRouting = InWaveInstance.WaveData->ModulationSettings.VolumeRouting;
+		const FSoundModulationDestinationSettings& InWaveSettings = InWaveInstance.WaveData->ModulationSettings.VolumeModulationDestination;
 
 		const USoundClass* InSoundClass = InActiveSound.GetSoundClass();
 		const Audio::FModulationParameter& InParam = Audio::GetModulationParameter("Volume");
@@ -72,7 +54,6 @@ namespace AudioModulationInheritance
 				UnionSoundClassSettings(UnionSettings);
 				return UnionSettings.Modulators;
 			}
-			break;
 
 			case EModulationRouting::Inherit:
 			{
@@ -94,7 +75,6 @@ namespace AudioModulationInheritance
 
 			return UnionSettings.Modulators;
 		}
-		break;
 
 		case EModulationRouting::Inherit:
 		{
@@ -106,7 +86,6 @@ namespace AudioModulationInheritance
 				UnionSoundClassSettings(UnionSettings);
 				return UnionSettings.Modulators;
 			}
-			break;
 
 			case EModulationRouting::Inherit:
 			{
@@ -121,7 +100,6 @@ namespace AudioModulationInheritance
 			{
 				return InWaveSettings.Modulators;
 			}
-			break;
 
 			case EModulationRouting::Disable:
 			default:
@@ -134,7 +112,6 @@ namespace AudioModulationInheritance
 		{
 			return InActiveSound.ModulationRouting.VolumeModulationDestination.Modulators;
 		}
-		break;
 
 		case EModulationRouting::Disable:
 		default:
@@ -143,4 +120,25 @@ namespace AudioModulationInheritance
 
 		return TSet<TObjectPtr<USoundModulatorBase>>();
 	}
-}
+
+	// This function gets all the Modulators which apply to a sound, factoring in the inheritance path
+	// i.e. Audio Component inherits modulation settings from Sound, and sounds inherit from sound class.
+	TArray<TSet<TObjectPtr<USoundModulatorBase>>> GetEffectiveVolumeModulatorsFromActiveSound(const FActiveSound& InActiveSound)
+	{
+		TArray<TSet<TObjectPtr<USoundModulatorBase>>> ModulatorSets;
+		for (const TPair<UPTRINT, FWaveInstance*>& Pair : InActiveSound.GetWaveInstances())
+		{
+			if (const FWaveInstance* WaveInstance = Pair.Value)
+			{
+				TSet<TObjectPtr<USoundModulatorBase>> VolumeModulators = GetEffectiveVolumeModulatorsFromWaveInstance(*WaveInstance, InActiveSound);
+				if (!VolumeModulators.IsEmpty())
+				{
+					ModulatorSets.Add(VolumeModulators);
+				}
+			}
+		}
+
+		return ModulatorSets;
+	}
+	
+} // namespace AudioModulationInheritance

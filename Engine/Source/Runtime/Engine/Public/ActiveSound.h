@@ -597,8 +597,8 @@ public:
 	float VolumeConcurrency;
 
 	/** The source's final mixed Modulation value, used to evaluate VolumeConcurrency */
-	float SourceModulationVolume;
-
+	float MaxSourceModulationValue;
+	
 	/** The time in seconds with which to check for occlusion from its closest listener */
 	float OcclusionCheckInterval;
 

@@ -142,7 +142,7 @@ FActiveSound::FActiveSound()
 	, SubtitlePriority(DEFAULT_SUBTITLE_PRIORITY)
 	, Priority(1.0f)
 	, VolumeConcurrency(0.0f)
-	, SourceModulationVolume(0.0f)
+	, MaxSourceModulationValue(-1.0f)
 	, OcclusionCheckInterval(0.0f)
 	, LastOcclusionCheckTime(TNumericLimits<float>::Lowest())
 	, MaxDistance(FAudioDevice::GetMaxWorldDistance())
@@ -1063,7 +1063,16 @@ void FActiveSound::UpdateWaveInstances(TArray<FWaveInstance*> &InWaveInstances, 
 
 			if (bIncludeModulationInConcurrencyEvaluationCVar)
 			{
-				VolumeConcurrency *= SourceModulationVolume;
+				// If there are no modulators set on any wave instance, then MaxSourceModulationValue may still be negative (see line below),
+				// so we take the absolute value in that case (1.0).
+				VolumeConcurrency *= FMath::Abs(MaxSourceModulationValue);
+
+				// We set the value as negative to mark it as "read", so the next place to update this value will always update it.
+				// By Multiplying by -1, we can reset the "read state" while preserving the previous value.
+				if (MaxSourceModulationValue >= 0.0f)
+				{
+					MaxSourceModulationValue *= -1.0f;
+				}
 			}
 
 			// Remove concurrency volume scalars as this can cause ping-ponging to occur with virtualization and loops
