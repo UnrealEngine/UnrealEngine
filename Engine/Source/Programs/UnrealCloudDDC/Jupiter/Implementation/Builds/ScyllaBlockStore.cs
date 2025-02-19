@@ -53,7 +53,7 @@ public class ScyllaBlockStore : IBlockStore
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.list_blocks");
 
 		foreach (ScyllaBlockContextEntry blockEntry in await _mapper.FetchAsync<ScyllaBlockContextEntry>(
-			         "SELECT * FROM block_context WHERE namespace = ? AND block_context = ?", 
+			         "SELECT * FROM block_context_by_time_index WHERE namespace = ? AND block_context = ? ORDER BY last_update DESC", 
 			         ns.ToString(), blockContext.ToString()))
 		{
 			yield return new BlockMetadata { LastUpdate = blockEntry.LastUpdate, MetadataBlobId = new BlobId(blockEntry.MetadataBlobId) };

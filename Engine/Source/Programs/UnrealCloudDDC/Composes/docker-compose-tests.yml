@@ -40,7 +40,7 @@ services:
     ports:
     - "11002:11002"   
   scylla:
-    image: scylladb/scylla
+    image: scylladb/scylla:6.1
     command: --smp=1 --developer-mode 1
     # Use to disable logging which can be spammy but also useful
     #logging:

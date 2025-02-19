@@ -18,7 +18,7 @@ services:
   scylla:
     logging:
       driver: none
-    image: scylladb/scylla
+    image: scylladb/scylla:6.1
     command: --smp=1 --developer-mode 1
     volumes:
     - scylla-volume-1:/var/lib/scylla
