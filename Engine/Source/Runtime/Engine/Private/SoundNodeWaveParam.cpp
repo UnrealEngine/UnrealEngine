@@ -41,22 +41,14 @@ void USoundNodeWaveParam::ParseNodes(FAudioDevice* AudioDevice, const UPTRINT No
 			if (FSoundCueParameterTransmitter* SoundCueTransmitter = static_cast<FSoundCueParameterTransmitter*>(ActiveSound.GetTransmitter()))
 			{
 				// removing here prevents waste in the case that a metasound is replaced with a soundwave
-				SoundCueTransmitter->Transmitters.Remove(GetNodeWaveInstanceHash(NodeWaveInstanceHash, (UPTRINT)PrevWave, 0));
+				SoundCueTransmitter->RemoveChildTransmitter(GetNodeWaveInstanceHash(NodeWaveInstanceHash, (UPTRINT)PrevWave, 0));
 				
 				Audio::FParameterTransmitterInitParams Params;
-				Params.DefaultParams = ActiveSound.GetTransmitter()->GetParameters();
 				Params.InstanceID = Audio::GetTransmitterID(ActiveSound.GetAudioComponentID(), WaveHash, ActiveSound.GetPlayOrder()); 
 				Params.SampleRate = AudioDevice->GetSampleRate();
 				Params.AudioDeviceID = AudioDevice->DeviceID;
-				
-				NewWave->InitParameters(Params.DefaultParams);
 
-				const TSharedPtr<Audio::IParameterTransmitter> SoundWaveTransmitter = NewWave->CreateParameterTransmitter(MoveTemp(Params));
-			
-				if (SoundWaveTransmitter.IsValid())
-				{
-					SoundCueTransmitter->Transmitters.Add(WaveHash, SoundWaveTransmitter);
-				}
+				SoundCueTransmitter->CreateChildTransmitter(WaveHash, *NewWave, MoveTemp(Params));
 			}
 
 			PrevWave = NewWave;

@@ -5,6 +5,7 @@
 #include "Audio/AudioDebug.h"
 #include "AudioAnalytics.h"
 #include "AudioMixerDevice.h"
+#include "CoreGlobals.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Features/IModularFeatures.h"
@@ -831,6 +832,21 @@ void FAudioDeviceManager::IterateOverAllDevices(TUniqueFunction<void(Audio::FDev
 
 void FAudioDeviceManager::AddReferencedObjects(FReferenceCollector& Collector)
 {
+#if !WITH_EDITORONLY_DATA
+	// Audio object references are updated while the audio thread is running and so
+	// we need to make sure that the audio thread is not running while we collect
+	// object references. The AudioThread generally only exists in packaged games
+	// and it has mechanisms for pausing/resuming. It is triggered by the start 
+	// and stop of GarbageCollection and so for most scenarios we are safe here. 
+	//
+	// One exception to the rule is StandaloneGame which launches the AudioThread 
+	// but is not packaged. There are several BP fixup and redirector calls that
+	// occur on level load which hit this callstack even though they are not part
+	// of GarbageCollection. This inherent race condition has existed for at least
+	// 10 years and has not caused known issues. It remains as tech-debt. 
+	checkf(!IsAudioThreadRunning(), TEXT("The audio thread must be disabled or suspended while collecting object references"));
+#endif
+
 	IterateOverAllDevices(
 		[&Collector](Audio::FDeviceId, FAudioDevice* InDevice)
 		{

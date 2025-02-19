@@ -1184,8 +1184,10 @@ namespace Audio
 			bActiveSoundIsPreviewSound = ActiveSound->bIsPreviewSound;
 			if (Audio::IParameterTransmitter* Transmitter = ActiveSound->GetTransmitter())
 			{
-				DefaultParameters = Transmitter->GetParameters();
-				SoundWave.InitParameters(DefaultParameters);
+				// This copying of parameters is for the case of virtual loop realization. 
+				// The most up-to-date parameters exist on the instance transmitter. 
+				Transmitter->CopyParameters(DefaultParameters);
+ 				SoundWave.InitParameters(DefaultParameters);
 			}
 		}
 

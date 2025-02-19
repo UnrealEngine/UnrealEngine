@@ -667,6 +667,8 @@ bool USoundCue::IsPlayWhenSilent() const
 
 void USoundCue::Parse(FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstanceHash, FActiveSound& ActiveSound, const FSoundParseParameters& ParseParams, TArray<FWaveInstance*>& WaveInstances)
 {
+	using namespace Audio;
+
 	if (FirstNode)
 	{
 		FirstNode->ParseNodes(AudioDevice, (UPTRINT)FirstNode, ActiveSound, ParseParams, WaveInstances);
@@ -674,11 +676,31 @@ void USoundCue::Parse(FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstanceH
 
 	if (FSoundCueParameterTransmitter* Transmitter = static_cast<FSoundCueParameterTransmitter*>(ActiveSound.GetTransmitter()))
 	{
-		if (Transmitter->ParamsToSet.IsEmpty())
+		TArray<FAudioParameter> ParameterUpdates = Transmitter->ReleaseAccumulatedParameterUpdates();
+		if (ParameterUpdates.IsEmpty())
 		{
 			return;
 		}
 
+		if (WaveInstances.IsEmpty())
+		{
+			return;
+		}
+
+		auto UpdateChildParameters = [](IParameterTransmitter& InChildTransmitter, USoundBase* InSound, TArray<FAudioParameter> InParameters)
+		{
+			if (InSound)
+			{
+				InSound->InitParameters(InParameters);
+			}
+
+			if (!InParameters.IsEmpty())
+			{
+				InChildTransmitter.SetParameters(MoveTemp(InParameters));
+			}
+		};
+
+		const FWaveInstance* LastInstance = WaveInstances.Last();
 		for (const FWaveInstance* Instance : WaveInstances)
 		{
 			if (!Instance)
@@ -686,28 +708,27 @@ void USoundCue::Parse(FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstanceH
 				continue;
 			}
 			
+PRAGMA_DISABLE_DEPRECATION_WARNINGS	
 			if (TSharedPtr<Audio::IParameterTransmitter>* ChildTransmitterPtr = Transmitter->Transmitters.Find(Instance->WaveInstanceHash))
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				TSharedPtr<Audio::IParameterTransmitter>& ChildTransmitter = *ChildTransmitterPtr;
 				
-				if (ChildTransmitter.IsValid())
+				if (ChildTransmitterPtr->IsValid())
 				{
-					TArray<FAudioParameter> Params = Transmitter->ParamsToSet;
-
-					if (USoundWave* Sound = Instance->WaveData)
+					if (Instance == LastInstance)
 					{
-						Sound->InitParameters(Params);
+						// Avoid extra copy on last wave instance by moving parameters. 
+						// This also avoids a copy on simple case where there is only one wave instance. 
+						UpdateChildParameters(*ChildTransmitterPtr->Get(), Instance->WaveData, MoveTemp(ParameterUpdates));
 					}
-
-					if (!Params.IsEmpty())
+					else
 					{
-						ChildTransmitter->SetParameters(MoveTemp(Params));
+						UpdateChildParameters(*ChildTransmitterPtr->Get(), Instance->WaveData, ParameterUpdates);
 					}
 				}
 			}
 		}
-		
-		Transmitter->ParamsToSet.Reset();
 	}
 }
 
@@ -906,27 +927,38 @@ TSharedPtr<ISoundCueAudioEditor> USoundCue::GetSoundCueAudioEditor()
 	return SoundCueAudioEditor;
 }
 #endif // WITH_EDITOR
+	   
+PRAGMA_DISABLE_DEPRECATION_WARNINGS // Disabling deprecation warnings for construction/destruction of deprecated member variables. 
+FSoundCueParameterTransmitter::FSoundCueParameterTransmitter(Audio::FParameterTransmitterInitParams&& InParams)
+	: Audio::FParameterTransmitterBase(MoveTemp(InParams.DefaultParams))
+{
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS // Disabling deprecation warnings for construction/destruction of deprecated member variables.
+FSoundCueParameterTransmitter::~FSoundCueParameterTransmitter()
+{
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 TArray<const TObjectPtr<UObject>*> FSoundCueParameterTransmitter::GetReferencedObjects() const
 {
-	TArray<const TObjectPtr<UObject>*> Objects;
-	for (const FAudioParameter& Param : AudioParameters)
+	static bool bHasLoggedError = false;
+	if (!bHasLoggedError)
 	{
-		if (Param.ObjectParam)
-		{
-			Objects.Add(&Param.ObjectParam);
-		}
-
-		for (const auto& Object : Param.ArrayObjectParam)
-		{
-			if (Object)
-			{
-				Objects.Add(&Object);
-			}
-		}
+		UE_LOG(LogAudio, Error, TEXT("Do not call FSoundCueParameterTransmitter::GetReferencedObjects() as it is not thread safe."));
+		bHasLoggedError = true;
 	}
 
-	return Objects;
+	return {};
+}
+
+void FSoundCueParameterTransmitter::AddReferencedObjects(FReferenceCollector& InCollector)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS // Disable deprecations because ParamsToSet is being moved to private
+	AddReferencedObjectsFromParameters(InCollector, ParamsToSet);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	Super::AddReferencedObjects(InCollector);
 }
 
 bool FSoundCueParameterTransmitter::SetParameters(TArray<FAudioParameter>&& InParameters)
@@ -946,22 +978,65 @@ bool FSoundCueParameterTransmitter::SetParameters(TArray<FAudioParameter>&& InPa
 		}
 	};
 
-	if (bIsVirtualized)
+	if (IsVirtualized())
 	{
 		RemoveTriggerParameters();
 
 		TArray<FAudioParameter> TempParams = InParameters;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS // Disable deprecations because ParamsToSet is being moved to private
 		FAudioParameter::Merge(MoveTemp(TempParams), ParamsToSet);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-		return Audio::FParameterTransmitterBase::SetParameters(MoveTemp(InParameters));
+		return Super::SetParameters(MoveTemp(InParameters));
 	}
 	else
 	{
 		TArray<FAudioParameter> TempParams = InParameters;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS // Disable deprecations because ParamsToSet is being moved to private
 		FAudioParameter::Merge(MoveTemp(TempParams), ParamsToSet);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		RemoveTriggerParameters();
 
-		return Audio::FParameterTransmitterBase::SetParameters(MoveTemp(InParameters));
+		return Super::SetParameters(MoveTemp(InParameters));
 	}
 }
+
+void FSoundCueParameterTransmitter::CreateChildTransmitter(UPTRINT InWaveInstanceHash, USoundBase& InSound, Audio::FParameterTransmitterInitParams InTransmitterInitParams)
+{
+	check(IsInAudioThread());
+
+	// Override any default parameters with the existing parameters. 
+	TArray<FAudioParameter> CurrentAudioParameters;
+	CopyParameters(CurrentAudioParameters);
+	FAudioParameter::Merge(MoveTemp(CurrentAudioParameters), InTransmitterInitParams.DefaultParams);
+
+	InSound.InitParameters(InTransmitterInitParams.DefaultParams);
+	// Create child transmitter and store if valid. 
+	TSharedPtr<Audio::IParameterTransmitter> ChildTransmitter = InSound.CreateParameterTransmitter(MoveTemp(InTransmitterInitParams));
+
+	if (ChildTransmitter.IsValid())
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS // Disable deprecations because transmitters is being moved to private
+		Transmitters.Add(InWaveInstanceHash, ChildTransmitter.ToSharedRef());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS 
+	}
+}
+
+void FSoundCueParameterTransmitter::RemoveChildTransmitter(UPTRINT InWaveInstanceHash)
+{
+	check(IsInAudioThread());
+PRAGMA_DISABLE_DEPRECATION_WARNINGS // Disable deprecations because transmitters is being moved to private
+	Transmitters.Remove(InWaveInstanceHash);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS 
+}
+
+TArray<FAudioParameter> FSoundCueParameterTransmitter::ReleaseAccumulatedParameterUpdates()
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS // Disable deprecations because ParamsToSet is being moved to private
+	TArray<FAudioParameter> AccumulatedParameters(MoveTemp(ParamsToSet));
+	ParamsToSet.Reset();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return MoveTemp(AccumulatedParameters);
+}
+

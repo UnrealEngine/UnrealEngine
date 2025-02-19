@@ -11,6 +11,7 @@
 
 // Forward Declarations
 class UObject;
+class FReferenceCollector;
 
 namespace Audio
 {
@@ -43,7 +44,10 @@ namespace Audio
 		public:
 			virtual ~ILegacyParameterTransmitter() = default;
 
+			UE_DEPRECATED(5.6, "Use AddReferencedObjects(...) instead")
 			AUDIOEXTENSIONS_API virtual TArray<const TObjectPtr<UObject>*> GetReferencedObjects() const;
+
+			AUDIOEXTENSIONS_API virtual void AddReferencedObjects(FReferenceCollector& InCollector);
 	};
 
 	/** Interface for a audio instance transmitter.
@@ -57,9 +61,6 @@ namespace Audio
 
 			virtual ~IParameterTransmitter() = default;
 
-			UE_DEPRECATED(5.2, "Use ResetParameters() or OnDeleteActiveSound() instead depending on use case.")
-			virtual bool Reset() { ResetParameters(); return true; }
-
 			// Reset parameters which stored on the transmitter.
 			virtual void ResetParameters() {}
 
@@ -72,7 +73,10 @@ namespace Audio
 			virtual bool GetParameter(FName InName, FAudioParameter& OutParam) const = 0;
 
 			// Return reference to the cached parameter array.
+			UE_DEPRECATED(5.6, "Access to internal parameters is no longer supported")
 			virtual const TArray<FAudioParameter>& GetParameters() const = 0;
+
+			virtual void CopyParameters(TArray<FAudioParameter>& OutParameters) const = 0;
 
 			// Parameter Setters
 			virtual bool SetParameters(TArray<FAudioParameter>&& InParameters) = 0;
@@ -91,21 +95,33 @@ namespace Audio
 	class FParameterTransmitterBase : public IParameterTransmitter
 	{
 	public:
-		AUDIOEXTENSIONS_API FParameterTransmitterBase(TArray<FAudioParameter>&& InDefaultParams);
+		AUDIOEXTENSIONS_API FParameterTransmitterBase(TArray<FAudioParameter> InDefaultParams);
 		AUDIOEXTENSIONS_API virtual ~FParameterTransmitterBase();
 
 		AUDIOEXTENSIONS_API virtual bool GetParameter(FName InName, FAudioParameter& OutParam) const override;
 		AUDIOEXTENSIONS_API virtual void ResetParameters() override;
+
+		UE_DEPRECATED(5.6, "Access to internal parameter storage is no longer supported. Use CopyParameters(...) instead")
 		AUDIOEXTENSIONS_API virtual const TArray<FAudioParameter>& GetParameters() const override;
-		UE_DEPRECATED(5.2, "Use ResetParameters() or OnDeleteActiveSound() instead depending on use case.")
-		AUDIOEXTENSIONS_API virtual bool Reset() override;
+
+		AUDIOEXTENSIONS_API virtual void CopyParameters(TArray<FAudioParameter>& OutParameters) const override;
+
 		AUDIOEXTENSIONS_API virtual bool SetParameters(TArray<FAudioParameter>&& InParameters) override;
+
+		AUDIOEXTENSIONS_API virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
+
 		AUDIOEXTENSIONS_API virtual void OnVirtualizeActiveSound() override;
 		AUDIOEXTENSIONS_API virtual void OnRealizeVirtualizedActiveSound(TArray<FAudioParameter>&& InParameters);
+		AUDIOEXTENSIONS_API bool IsVirtualized() const;
 
 	protected:
-		mutable FCriticalSection AudioParameterCritSec; 
+
+		AUDIOEXTENSIONS_API void AddReferencedObjectsFromParameters(FReferenceCollector& InCollector, TArrayView<FAudioParameter> InParameters) const;
+
+		UE_DEPRECATED(5.6, "Subclasses of FParameterTransmitterBase should not access AudioParameters member directly. These will be moved to private visibility soon.")
 		TArray<FAudioParameter> AudioParameters;
+		UE_DEPRECATED(5.6, "Subclasses of FParameterTransmitterBase should not access bIsVirtualized member directly. These will be moved to private visibility soon.")
 		bool bIsVirtualized;
+
 	};
 } // namespace Audio
