@@ -21,6 +21,8 @@ public:
 	int32 GetNumRenderInstances() const override { return NumBuiltRenderInstances; }
 
 private:
+	virtual void BuildTree() override final;
+	virtual void BuildTreeAsync() override final;
 	virtual void BuildComponentInstanceData(ERHIFeatureLevel::Type FeatureLevel, FInstanceUpdateComponentDesc& OutData) override final;
 };
 

@@ -2631,6 +2631,7 @@ void UHierarchicalInstancedStaticMeshComponent::BuildTree()
 	TRACE_CPUPROFILER_EVENT_SCOPE(UHierarchicalInstancedStaticMeshComponent::BuildTree);
 
 	check(!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject));
+	check(PrimitiveInstanceDataManager.GetMode() != FPrimitiveInstanceDataManager::EMode::ExternalLegacyData)
 	checkSlow(IsInGameThread());
 
 	// If we try to build the tree with the static mesh not fully loaded, we can end up in an inconsistent state which ends in a crash later
@@ -2842,6 +2843,7 @@ void UHierarchicalInstancedStaticMeshComponent::BuildTreeAsync()
 	TRACE_CPUPROFILER_EVENT_SCOPE(UHierarchicalInstancedStaticMeshComponent::BuildTreeAsync);
 
 	check(!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject));
+	check(PrimitiveInstanceDataManager.GetMode() != FPrimitiveInstanceDataManager::EMode::ExternalLegacyData)
 	check(IsInGameThread());
 
 	// If we try to build the tree with the static mesh not fully loaded, we can end up in an inconsistent state which ends in a crash later

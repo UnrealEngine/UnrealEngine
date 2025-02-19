@@ -90,6 +90,16 @@ void UGrassInstancedStaticMeshComponent::AcceptPrebuiltTree(TArray<FClusterNode>
 	MarkRenderStateDirty();
 }
 
+void UGrassInstancedStaticMeshComponent::BuildTree()
+{
+	// Grass instances managed externally and handled in AcceptPrebuiltTree()
+}
+
+void UGrassInstancedStaticMeshComponent::BuildTreeAsync()
+{
+	// Grass instances managed externally and handled in AcceptPrebuiltTree()
+}
+
 void UGrassInstancedStaticMeshComponent::BuildComponentInstanceData(ERHIFeatureLevel::Type FeatureLevel, FInstanceUpdateComponentDesc& OutData)
 {
 	OutData.PrimitiveLocalToWorld = GetRenderMatrix();

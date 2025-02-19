@@ -354,8 +354,8 @@ protected:
 	ENGINE_API virtual void BuildComponentInstanceData(ERHIFeatureLevel::Type FeatureLevel, FInstanceUpdateComponentDesc& OutData) override;
 
 
-	ENGINE_API void BuildTree();
-	ENGINE_API void BuildTreeAsync();
+	ENGINE_API virtual void BuildTree();
+	ENGINE_API virtual void BuildTreeAsync();
 	ENGINE_API void ApplyBuildTree(FClusterBuilder& Builder, const bool bWasAsyncBuild);
 	ENGINE_API void ApplyEmpty();
 	ENGINE_API void SetPerInstanceLightMapAndEditorData(FStaticMeshInstanceData& PerInstanceData, const TArray<TRefCountPtr<HHitProxy>>& HitProxies);
