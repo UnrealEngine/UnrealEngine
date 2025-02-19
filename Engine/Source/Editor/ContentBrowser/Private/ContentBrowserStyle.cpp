@@ -76,8 +76,8 @@ namespace UE::ContentBrowser::Private
 
 		if (Editor::ContentBrowser::IsNewStyleEnabled())
 		{
-			Set("ContentBrowser.AssetTreeHeaderBrush", new FSlateColorBrush(FStyleColors::Header));
-			Set("ContentBrowser.AssetTreeBodyBrush", new FSlateColorBrush(FStyleColors::Header));
+			Set("ContentBrowser.AssetTreeHeaderBrush", new FSlateColorBrush(FStyleColors::Panel));
+			Set("ContentBrowser.AssetTreeBodyBrush", new FSlateColorBrush(FStyleColors::Recessed));
 		}
 		else
 		{
@@ -325,7 +325,7 @@ namespace UE::ContentBrowser::Private
 
 		const FSplitterStyle ContentBrowserSplitterStyle =
 			FSplitterStyle()
-			.SetHandleNormalBrush(FSlateColorBrush(FStyleColors::Transparent))
+			.SetHandleNormalBrush(FSlateColorBrush(FStyleColors::Recessed))
 			.SetHandleHighlightBrush(FSlateColorBrush(FStyleColors::Transparent));
 
 		Set("ContentBrowser.Splitter", ContentBrowserSplitterStyle);
