@@ -68,7 +68,7 @@ public:
 
 
 	/**
-	 * Send a message to all listeners qith a custom category and payload for consumption by external processes.
+	 * Send a message to all listeners with a custom category and payload for consumption by external processes.
 	 *
 	 * @param  MessageCategory   The category of the message to be sent.
 	 * @param  MessagePayload  The payload of the message to be sent.
