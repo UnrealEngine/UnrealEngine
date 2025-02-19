@@ -44,6 +44,79 @@ namespace UnrealBuildTool
 		public WarningLevel UnsafeTypeCastWarningLevel => _inner.UnsafeTypeCastWarningLevel;
 		public WarningLevel SwitchUnhandledEnumeratorWarningLevel => _inner.SwitchUnhandledEnumeratorWarningLevel;
 
+		#region -- Clang Compiler Disables --
+
+		public WarningLevel EnumEnumConversionWarningLevel => _inner.EnumEnumConversionWarningLevel;
+		public WarningLevel EnumFloatConversionWarningLevel => _inner.EnumFloatConversionWarningLevel;
+		public WarningLevel AmbiguousReversedOperatorWarningLevel => _inner.AmbiguousReversedOperatorWarningLevel;
+		public WarningLevel DeprecatedAnonEnumEnumConversionWarningLevel => _inner.DeprecatedAnonEnumEnumConversionWarningLevel;
+		public WarningLevel DeprecatedVolatileWarningLevel => _inner.DeprecatedVolatileWarningLevel;
+		public WarningLevel OrderedCompareFunctionPointers => _inner.OrderedCompareFunctionPointers;
+		public WarningLevel UnusedWarningLevel => _inner.UnusedWarningLevel;
+		public WarningLevel UnusedValueWarningLevel => _inner.UnusedValueWarningLevel;
+		public WarningLevel UnknownPragmasWarningLevel => _inner.UnknownPragmasWarningLevel;
+		public WarningLevel TautologicalCompareWarningLevel => _inner.TautologicalCompareWarningLevel;
+		public WarningLevel SwitchWarningLevel => _inner.SwitchWarningLevel;
+		public WarningLevel InvalidOffsetWarningLevel => _inner.InvalidOffsetWarningLevel;
+		public WarningLevel InconsistentMissingOverrideWarningLevel => _inner.InconsistentMissingOverrideWarningLevel;
+		public WarningLevel GNUStringLiteralOperatorTemplateWarningLevel => _inner.GNUStringLiteralOperatorTemplateWarningLevel;
+		public WarningLevel UndefinedVarTemplateWarningLevel => _inner.UndefinedVarTemplateWarningLevel;
+		public WarningLevel DeprecatedCopyWithUserProvidedCopyWarningLevel => _inner.DeprecatedCopyWithUserProvidedCopyWarningLevel;
+		public WarningLevel BitwiseInsteadOfLogicalWarningLevel => _inner.BitwiseInsteadOfLogicalWarningLevel;
+		public WarningLevel DeprecatedCopyWarningLevel => _inner.DeprecatedCopyWarningLevel;
+		public WarningLevel InvalidUnevaluatedStringWarningLevel => _inner.InvalidUnevaluatedStringWarningLevel;
+		public WarningLevel NaNInfinityDisabledWarningLevel => _inner.NaNInfinityDisabledWarningLevel;
+		public WarningLevel CastFunctionTypeMistmatchWarningLevel => _inner.CastFunctionTypeMistmatchWarningLevel;
+		public WarningLevel MissingTemplateArgListAfterTemplateWarningLevel => _inner.MissingTemplateArgListAfterTemplateWarningLevel;
+		public WarningLevel LevelExtraQualificationWarningLevel => _inner.LevelExtraQualificationWarningLevel;
+		public WarningLevel ProfileInstructWarningLevel => _inner.ProfileInstructWarningLevel;
+		public WarningLevel BackendPluginWarningLevel => _inner.BackendPluginWarningLevel;
+		public WarningLevel Shorten64To32WarningLevel => _inner.Shorten64To32WarningLevel;
+		public WarningLevel DllExportExplicitInstantiationDeclWarningLevel => _inner.DllExportExplicitInstantiationDeclWarningLevel;
+		public WarningLevel DeprecationWarningLevel => _inner.DeprecationWarningLevel;
+		public WarningLevel DeterministicWarningLevel => _inner.DeterministicWarningLevel;
+
+		#endregion -- Clang Compiler Disables --
+
+		#region -- Clang VC Compiler Disables --
+
+		public WarningLevel MicrosoftGroupWarningLevel => _inner.MicrosoftGroupWarningLevel;
+		public WarningLevel MSVCIncludeWarningLevel => _inner.MSVCIncludeWarningLevel;
+		public WarningLevel PragmaPackWarningLevel => _inner.PragmaPackWarningLevel;
+		public WarningLevel InlineNewDeleteWarningLevel => _inner.InlineNewDeleteWarningLevel;
+		public WarningLevel ImplicitExceptionSpecMismatchWarningLevel => _inner.ImplicitExceptionSpecMismatchWarningLevel;
+		public WarningLevel UndefinedBoolConversionWarningLevel => _inner.UndefinedBoolConversionWarningLevel;
+		public WarningLevel DeprecatedWriteableStringsWarningLevel => _inner.DeprecatedWriteableStringsWarningLevel;
+		public WarningLevel DeprecatedRegisterWarningLevel => _inner.DeprecatedRegisterWarningLevel;
+		public WarningLevel LogicalOpParenthesesWarningLevel => _inner.LogicalOpParenthesesWarningLevel;
+		public WarningLevel NullArithmeticWarningLevel => _inner.NullArithmeticWarningLevel;
+		public WarningLevel ReturnTypeCLinkageWarningLevel => _inner.ReturnTypeCLinkageWarningLevel;
+		public WarningLevel IgnoredAttributesWarningLevel => _inner.IgnoredAttributesWarningLevel;
+		public WarningLevel UninitializedWarningLevel => _inner.UninitializedWarningLevel;
+		public WarningLevel ReturnTypeWarningLevel => _inner.ReturnTypeWarningLevel;
+		public WarningLevel UnusedParameterWarningLevel => _inner.UnusedParameterWarningLevel;
+		public WarningLevel IgnoredQualifiersWarningLevel => _inner.IgnoredQualifiersWarningLevel;
+		public WarningLevel ExpansionToDefined => _inner.ExpansionToDefined;
+		public WarningLevel SignCompareWarningLevel => _inner.SignCompareWarningLevel;
+		public WarningLevel MissingFieldInitializersWarningLevel => _inner.MissingFieldInitializersWarningLevel;
+		public WarningLevel NonPortableIncludePathWarningLevel => _inner.NonPortableIncludePathWarningLevel;
+		public WarningLevel InvalidTokenPasteWarningLevel => _inner.InvalidTokenPasteWarningLevel;
+		public WarningLevel NullPointerArithmeticWarningLevel => _inner.NullPointerArithmeticWarningLevel;
+		public WarningLevel ConstantLogicalOperandWarningLevel => _inner.ConstantLogicalOperandWarningLevel;
+		public WarningLevel BitfieldEnumConversion => _inner.BitfieldEnumConversion;
+		public WarningLevel NullPointerSubtractionWarningLevel => _inner.NullPointerSubtractionWarningLevel;
+		public WarningLevel DanglingWarningLevel => _inner.DanglingWarningLevel;
+
+		#region -- Duplicated Clang VC Compiler Disables --
+		
+		public WarningLevel MSVCSwitchEnumWarningLevel => _inner.MSVCSwitchEnumWarningLevel;
+		public WarningLevel MSVCUnusedValueWarningLevel => _inner.MSVCUnusedValueWarningLevel;
+		public WarningLevel MSVCDeprecationWarningLevel => _inner.MSVCDeprecationWarningLevel;
+		
+		#endregion -- Duplicated Clang VC Compiler Disables --
+
+		#endregion -- Clang VC Compiler Disables --
+
 		#endregion -- Compiler Warning Settings --
 
 		#region -- Performance Warning Settings --
@@ -53,7 +126,7 @@ namespace UnrealBuildTool
 		#endregion -- Performance Warning Settings --
 
 		#region -- Rules Validation Warning Settings --
-		
+
 		public WarningLevel ModuleUnsupportedWarningLevel => _inner.ModuleUnsupportedWarningLevel;
 		public WarningLevel PluginModuleUnsupportedWarningLevel => _inner.PluginModuleUnsupportedWarningLevel;
 		public WarningLevel ModuleIncludePathWarningLevel => _inner.ModuleIncludePathWarningLevel;

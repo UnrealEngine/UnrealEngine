@@ -366,7 +366,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether to warn about deprecated variables
 		/// </summary>
-		public WarningLevel DeprecationWarningLevel = WarningLevel.Warning;
+		public WarningLevel DeprecationWarningLevel
+		{
+			get => CppCompileWarnings.DeprecationWarningLevel;
+			set => CppCompileWarnings.DeprecationWarningLevel = value;
+		}
 
 		/// <summary>
 		/// The compiler warnings associacted with the compile environment.
@@ -715,7 +719,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Set flags for determinstic compile warnings.
 		/// </summary>
-		public WarningLevel DeterministicWarningLevel = WarningLevel.Off;
+		public WarningLevel DeterministicWarningLevel
+		{
+			get => CppCompileWarnings.DeterministicWarningLevel;
+			set => CppCompileWarnings.DeterministicWarningLevel = value;
+		}
 
 		/// <summary>
 		/// Emits compilation errors for incorrect UE_LOG format strings.
@@ -786,7 +794,6 @@ namespace UnrealBuildTool
 			bEnableObjCExceptions = Other.bEnableObjCExceptions;
 			bEnableObjCAutomaticReferenceCounting = Other.bEnableObjCAutomaticReferenceCounting;
 			DefaultWarningLevel = Other.DefaultWarningLevel;
-			DeprecationWarningLevel = Other.DeprecationWarningLevel;
 			CppCompileWarnings = CppCompileWarnings.CreateShallowCopy(Other.CppCompileWarnings);
 			bWarningsAsErrors = Other.bWarningsAsErrors;
 			bDisableStaticAnalysis = Other.bDisableStaticAnalysis;
@@ -853,7 +860,6 @@ namespace UnrealBuildTool
 			bEnableCoroutines = Other.bEnableCoroutines;
 			IncludeOrderVersion = Other.IncludeOrderVersion;
 			bDeterministic = Other.bDeterministic;
-			DeterministicWarningLevel = Other.DeterministicWarningLevel;
 			CrashDiagnosticDirectory = Other.CrashDiagnosticDirectory;
 			bValidateFormatStrings = Other.bValidateFormatStrings;
 			bValidateInternalApi = Other.bValidateInternalApi;

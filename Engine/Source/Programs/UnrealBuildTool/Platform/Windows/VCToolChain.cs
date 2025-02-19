@@ -10,6 +10,7 @@ using EpicGames.Core;
 using Microsoft.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
+using UnrealBuildTool.VerseVMBytecode;
 
 namespace UnrealBuildTool
 {
@@ -1126,8 +1127,6 @@ namespace UnrealBuildTool
 				Arguments.Add("/we4996");
 			}
 
-			Arguments.AddRange(CompileEnvironment.CppCompileWarnings.GenerateWarningCommandLineArgs(CompileEnvironment, typeof(VCToolChain)));
-
 			if (CompileEnvironment.bUseHeaderUnitsForPch)
 			{
 				Arguments.Add("/wd4324"); // 'struct_name' : structure was padded due to __declspec(align())
@@ -1138,11 +1137,14 @@ namespace UnrealBuildTool
 				Arguments.Add("/wd4180"); // qualifier applied to function type has no meaning; ignored
 			}
 
+
 			// Downgrade C4702: unreachable code to a warning when running LTCG or PGO
 			if (CompileEnvironment.bPGOOptimize || CompileEnvironment.bPGOProfile || CompileEnvironment.bAllowLTCG)
 			{
 				Arguments.Add("/wd4702 /w44702");
 			}
+
+			AppendCLArguments_CompileWarnings(CompileEnvironment, Arguments);
 
 			if (CompileEnvironment.Architecture == UnrealArch.Arm64ec)
 			{
@@ -1161,7 +1163,7 @@ namespace UnrealBuildTool
 		protected virtual void AppendCLArguments_H(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
 			AppendCLArguments_CPP(CompileEnvironment, Arguments);
-
+			
 			if (Target.WindowsPlatform.Compiler.IsClang())
 			{
 				ClangWarnings.GetHeaderDisabledWarnings(Arguments);
@@ -1205,16 +1207,7 @@ namespace UnrealBuildTool
 				Arguments.Add("/GR-");
 			}
 
-			// Set warning level.
-			// Restrictive during regular compilation.
-			Arguments.Add("/W4");
-
-			// Treat warnings as errors
-			if (CompileEnvironment.bWarningsAsErrors)
-			{
-				Arguments.Add("/WX");
-			}
-
+		
 			switch (CompileEnvironment.CppStandard)
 			{
 				case CppStandardVersion.Cpp14:
@@ -1272,26 +1265,6 @@ namespace UnrealBuildTool
 					Arguments.Add("-Xclang -gcodeview-ghash");
 				}
 
-				// Disable specific warnings that cause problems with Clang
-				// NOTE: These must appear after we set the MSVC warning level
-
-				// @todo clang: Ideally we want as few warnings disabled as possible
-				//
-
-				// Treat all warnings as errors by default
-				Arguments.Add("-Werror");                                   // https://clang.llvm.org/docs/UsersManual.html#cmdoption-werror
-
-				ClangWarnings.GetEnabledWarnings(Arguments);
-
-				VersionNumber ClangVersion = Target.WindowsPlatform.Compiler == WindowsCompiler.Intel ? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(EnvVars.CompilerPath) : EnvVars.CompilerVersion;
-				ClangWarnings.GetDisabledWarnings(CompileEnvironment,
-					Target.StaticAnalyzer,
-					ClangVersion,
-					Arguments);
-
-				// Additional disabled warnings for msvc. Everything below should be checked if it is necessary
-				ClangWarnings.GetVCDisabledWarnings(Arguments);
-
 				if (CompileEnvironment.bEnableAutoRTFMInstrumentation)
 				{
 					Arguments.Add("-fautortfm");
@@ -1325,6 +1298,13 @@ namespace UnrealBuildTool
 			Arguments.Add("/TC");
 
 			// Level 0 warnings.  Needed for external C projects that produce warnings at higher warning levels.
+			// Foricbly remove "/W4" in order to avoid excessive warning that we know will happen.
+			// > Command line warning D9025 : overriding '/W4' with '/W0'
+			if (Arguments.Contains("/W4"))
+			{
+				Arguments.Remove("/W4");
+			}
+
 			Arguments.Add("/W0");
 
 			// Select C Standard version available
@@ -1368,6 +1348,37 @@ namespace UnrealBuildTool
 					Arguments.Add("-Xclang -mllvm -Xclang -autortfm-closed-static-linkage");
 				}
 			}
+		}
+
+		void AppendCLArguments_CompileWarnings(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		{
+			// Set warning level.
+			// Restrictive during regular compilation.
+			Arguments.Add("/W4");
+
+			// Treat warnings as errors
+			if (CompileEnvironment.bWarningsAsErrors)
+			{
+				Arguments.Add("/WX");
+			}
+
+			if (Target.WindowsPlatform.Compiler.IsClang())
+			{
+				// Disable specific warnings that cause problems with Clang
+				// NOTE: These must appear after we set the MSVC warning level
+
+				// @todo clang: Ideally we want as few warnings disabled as possible
+
+				// Treat all warnings as errors by default
+				Arguments.Add("-Werror");   // https://clang.llvm.org/docs/UsersManual.html#cmdoption-werror
+
+				VersionNumber ClangVersion = Target.WindowsPlatform.Compiler == WindowsCompiler.Intel ? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(EnvVars.CompilerPath) : EnvVars.CompilerVersion;
+
+				ClangWarnings.GetEnabledWarnings(Arguments);
+				ClangWarnings.GetDisabledWarnings(CompileEnvironment, Target.StaticAnalyzer, ClangVersion, Arguments);
+			}
+
+			Arguments.AddRange(CompileEnvironment.CppCompileWarnings.GenerateWarningCommandLineArgs(CompileEnvironment, typeof(VCToolChain)));
 		}
 
 		protected virtual void AppendLinkArguments(LinkEnvironment LinkEnvironment, List<string> Arguments)
@@ -2581,6 +2592,7 @@ namespace UnrealBuildTool
 		public override IEnumerable<string> GetGlobalCommandLineArgs(CppCompileEnvironment CompileEnvironment)
 		{
 			List<string> Arguments = new();
+			
 			AppendCLArguments_Global(new(CompileEnvironment), Arguments);
 			return Arguments;
 		}
@@ -2588,13 +2600,16 @@ namespace UnrealBuildTool
 		public override IEnumerable<string> GetCPPCommandLineArgs(CppCompileEnvironment CompileEnvironment)
 		{
 			List<string> Arguments = new();
+
 			AppendCLArguments_CPP(CompileEnvironment, Arguments);
+
 			return Arguments;
 		}
 
 		public override IEnumerable<string> GetCCommandLineArgs(CppCompileEnvironment CompileEnvironment)
 		{
 			List<string> Arguments = new();
+
 			AppendCLArguments_C(CompileEnvironment, Arguments);
 			return Arguments;
 		}

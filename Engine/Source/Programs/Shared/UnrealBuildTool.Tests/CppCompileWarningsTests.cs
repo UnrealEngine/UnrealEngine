@@ -386,6 +386,218 @@ namespace UnrealBuildTool.Tests
 
 					baseWarnings.ShadowVariableWarningLevel = WarningLevel.Default;
 				}
+
+				// ToolChainVersionConstrainedWarningsClangToolChainAttribute
+				{
+					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
+					baseWarnings.Shorten64To32WarningLevel = WarningLevel.Off;
+
+					VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
+					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsFalse(args.Any());
+
+					//
+					newVersionNumber = new VersionNumber(19, 0, 0);
+					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsTrue(args.Count() == 1);
+					Assert.IsTrue(args.Contains("-Wno-shorten-64-to-32"));
+					baseWarnings.Shorten64To32WarningLevel = WarningLevel.Default;
+				}
+
+				// ConfigurationConstrainedClangToolChainAttribute
+				{
+					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
+					baseWarnings.UnusedValueWarningLevel = WarningLevel.Off;
+					VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
+
+					CppCompileEnvironment invalidCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
+					CppCompileEnvironment validCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Shipping, new UnrealArchitectures(UnrealArch.X64), null!);
+
+					args = baseWarnings.GenerateWarningCommandLineArgs(invalidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsFalse(args.Any());
+
+					args = baseWarnings.GenerateWarningCommandLineArgs(validCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsTrue(args.Count() == 1);
+					Assert.IsTrue(args.Contains("-Wno-unused-value"));
+
+					baseWarnings.UnusedValueWarningLevel = WarningLevel.Default;
+				}
+
+				// CppStandardConstrainedClangToolChainAttribute
+				{
+					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
+					baseWarnings.AmbiguousReversedOperatorWarningLevel = WarningLevel.Off;
+					VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
+
+					CppCompileEnvironment cppStandardCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
+					cppStandardCompileEnvironment.CppStandard = CppStandardVersion.Cpp17;
+
+					args = baseWarnings.GenerateWarningCommandLineArgs(cppStandardCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsFalse(args.Any());
+
+					cppStandardCompileEnvironment.CppStandard = CppStandardVersion.Cpp20;
+					args = baseWarnings.GenerateWarningCommandLineArgs(cppStandardCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsTrue(args.Count() == 1);
+					Assert.IsTrue(args.Contains("-Wno-ambiguous-reversed-operator"));
+
+					cppStandardCompileEnvironment.CppStandard = CppStandardVersion.Latest;
+					args = baseWarnings.GenerateWarningCommandLineArgs(cppStandardCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsTrue(args.Count() == 1);
+					Assert.IsTrue(args.Contains("-Wno-ambiguous-reversed-operator"));
+
+					baseWarnings.AmbiguousReversedOperatorWarningLevel = WarningLevel.Default;
+				}
+
+				// DeterministicClangToolChainAttribute
+				{
+					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
+					baseWarnings.DeterministicWarningLevel = WarningLevel.Off;
+					VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
+
+					CppCompileEnvironment deterministicCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
+					deterministicCompileEnvironment.bDeterministic = false;
+
+					args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsFalse(args.Any());
+
+					deterministicCompileEnvironment.bDeterministic = true;
+
+					args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsFalse(args.Any());
+
+					baseWarnings.DeterministicWarningLevel = WarningLevel.Warning;
+					args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsTrue(args.Count() == 2);
+					Assert.IsTrue(args.Contains("-Wdate-time"));
+					Assert.IsTrue(args.Contains("-Wno-error=date-time"));
+
+					baseWarnings.DeterministicWarningLevel = WarningLevel.Error;
+					args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsTrue(args.Count() == 1);
+					Assert.IsTrue(args.Contains("-Wdate-time"));
+
+					baseWarnings.DeterministicWarningLevel = WarningLevel.Default;
+				}
+
+				// PGOOptimizedClangToolChainAttribute
+				{
+					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
+					baseWarnings.ProfileInstructWarningLevel = WarningLevel.Off;
+					VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
+
+					CppCompileEnvironment pgoOptimizedCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
+					pgoOptimizedCompileEnvironment.bPGOOptimize = false;
+
+					args = baseWarnings.GenerateWarningCommandLineArgs(pgoOptimizedCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsFalse(args.Any());
+
+					pgoOptimizedCompileEnvironment.bPGOOptimize = true;
+
+					args = baseWarnings.GenerateWarningCommandLineArgs(pgoOptimizedCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+
+					Assert.IsTrue(args.Count() == 2);
+					Assert.IsTrue(args.Contains("-Wno-profile-instr-out-of-date"));
+					Assert.IsTrue(args.Contains("-Wno-profile-instr-unprofiled"));
+
+					baseWarnings.ProfileInstructWarningLevel = WarningLevel.Off;
+				}
+
+				// AndroidNDKR28ToolChainVersionExclusionAttribute
+				{
+					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
+					baseWarnings.CastFunctionTypeMistmatchWarningLevel = WarningLevel.Off;
+
+					VersionNumber newVersionNumber = new VersionNumber(19,0,0);
+					CppCompileEnvironment androidCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Android, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
+					args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+
+					Assert.IsFalse(args.Any());
+
+					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+
+					Assert.IsTrue(args.Count() == 1);
+					Assert.IsTrue(args.Contains("-Wno-cast-function-type-mismatch"));
+
+					newVersionNumber = new VersionNumber(19, 0, 1);
+					args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+
+					Assert.IsTrue(args.Count() == 1);
+					Assert.IsTrue(args.Contains("-Wno-cast-function-type-mismatch"));
+
+					baseWarnings.CastFunctionTypeMistmatchWarningLevel = WarningLevel.Default;
+				}
+
+				// AndroidNDKR26ToolChainVersionExclusionAttribute
+				{
+					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
+					baseWarnings.InvalidUnevaluatedStringWarningLevel = WarningLevel.Off;
+					CppCompileEnvironment androidCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Android, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
+
+					// Exclusion cases
+					{
+						VersionNumber newVersionNumber = new VersionNumber(17, 0, 2);
+						args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+
+						Assert.IsTrue(args.Count() == 1 && args.Contains("-Wno-shadow"));
+
+						newVersionNumber = new VersionNumber(16);
+						args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+
+						Assert.IsFalse(args.Any());
+
+						newVersionNumber = new VersionNumber(17, 1);
+						androidCompileEnvironment.CppStandard = CppStandardVersion.Latest;
+						args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+
+						Assert.IsTrue(args.Count() == 1 && args.Contains("-Wno-shadow"));
+					}
+
+					// Inclusion cases
+					{
+						VersionNumber newVersionNumber = new VersionNumber(17, 1);
+						androidCompileEnvironment.CppStandard = CppStandardVersion.Cpp20;
+
+						args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+
+						Assert.IsTrue(args.Contains("-Wno-invalid-unevaluated-string"));
+
+						newVersionNumber = new VersionNumber(17, 0, 2);
+
+						args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+
+						Assert.IsTrue(args.Contains("-Wno-invalid-unevaluated-string"));
+					}
+
+					baseWarnings.InvalidUnevaluatedStringWarningLevel = WarningLevel.Default;
+				}
+
+				// UnusedValueClangToolChainAttribute
+				{
+					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
+					baseWarnings.UnusedValueWarningLevel = WarningLevel.Off;
+					VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
+
+					CppCompileEnvironment invalidCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
+					CppCompileEnvironment validCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Shipping, new UnrealArchitectures(UnrealArch.X64), null!);
+
+					args = baseWarnings.GenerateWarningCommandLineArgs(invalidCompileEnvironment, typeof(ClangToolChain), newVersionNumber, StaticAnalyzer.None);
+					Assert.IsFalse(args.Any());
+
+					args = baseWarnings.GenerateWarningCommandLineArgs(validCompileEnvironment, typeof(ClangToolChain), newVersionNumber, StaticAnalyzer.None);
+					Assert.IsTrue(args.Count() == 1 && args.Contains("-Wno-unused-value"));
+
+					args = baseWarnings.GenerateWarningCommandLineArgs(validCompileEnvironment, typeof(ClangToolChain), newVersionNumber, StaticAnalyzer.Clang);
+					Assert.IsTrue(args.Count() == 1 && args.Contains("-Wno-unused-value"));
+				}
+
+				// VCClangToolChainAttribute
+				{
+					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
+					baseWarnings.MicrosoftGroupWarningLevel = WarningLevel.Off;
+
+					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(VCToolChain));
+					Assert.IsTrue(args.Any());
+				}
 			}
 		}
 	}

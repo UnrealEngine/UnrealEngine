@@ -102,7 +102,7 @@ namespace UnrealBuildTool
 #pragma warning restore CA1813
 	{
 		/// <inheritdoc/>
-		internal WarningsVCToolChainAttribute(string[]? offArgs, string[]? warningArgs, string[]? errorArgs) : base(offArgs, warningArgs, errorArgs) {}
+		internal WarningsVCToolChainAttribute(string[]? offArgs, string[]? warningArgs, string[]? errorArgs) : base(offArgs, warningArgs, errorArgs) { }
 
 		/// <inheritdoc/>
 		internal override bool CanApplyToContext(CompilerWarningsToolChainContext toolChainContext)
@@ -141,7 +141,25 @@ namespace UnrealBuildTool
 		internal override bool CanApplyToContext(CompilerWarningsToolChainContext toolChainContext)
 		{
 			ReadOnlyTargetRules? readOnlyTargetRules = toolChainContext._buildSystemContext.GetReadOnlyTargetRules();
-			return readOnlyTargetRules != null && readOnlyTargetRules.WindowsPlatform != null && readOnlyTargetRules.WindowsPlatform.Compiler.IsMSVC();
+
+			return base.CanApplyToContext(toolChainContext) && readOnlyTargetRules != null && readOnlyTargetRules.WindowsPlatform != null && readOnlyTargetRules.WindowsPlatform.Compiler.IsMSVC();
+		}
+	}
+
+	/// <summary>
+	/// Specialized <see cref="WarningsVCToolChainAttribute"/> for Clang compiler within the <see cref="VCToolChain"/>.
+	/// </summary>
+	internal sealed class WarningsVCClangAttribute : WarningsVCToolChainAttribute
+	{
+		/// <inheritdoc/>
+		internal WarningsVCClangAttribute(string[]? offArgs, string[]? warningArgs, string[]? errorArgs) : base(offArgs, warningArgs, errorArgs) { }
+
+		/// <inheritdoc/>
+		internal override bool CanApplyToContext(CompilerWarningsToolChainContext toolChainContext)
+		{
+			ReadOnlyTargetRules? readOnlyTargetRules = toolChainContext._buildSystemContext.GetReadOnlyTargetRules();
+
+			return base.CanApplyToContext(toolChainContext) && readOnlyTargetRules != null && readOnlyTargetRules.WindowsPlatform != null && readOnlyTargetRules.WindowsPlatform.Compiler.IsClang();
 		}
 	}
 
@@ -150,14 +168,224 @@ namespace UnrealBuildTool
 	#region -- ToolChain Specializations --
 
 	/// <summary>
+	/// Specialized <see cref="WarningsClangToolChainAttribute"/> to enforce toolchain version constraints.
+	/// </summary>
+#pragma warning disable CA1813
+	internal class ToolChainVersionConstrainedWarningsClangToolChainAttribute : WarningsClangToolChainAttribute
+#pragma warning restore CA1813
+	{
+		private readonly VersionNumber? _lowerBound;
+		private readonly VersionNumber? _upperBound;
+
+		/// <summary>
+		/// Constructor for ToolChainVersionConstrainedWarningsClangToolChainAttribute that enforces a clang toolchain version constraint.
+		/// </summary>
+		/// <param name="offArgs">The arguments to use when the property is defined as <see cref="WarningLevel.Off"/>.</param>
+		/// <param name="warningArgs">The arguments to use when the property is defined as <see cref="WarningLevel.Warning"/>.</param>
+		/// <param name="errorArgs">The arguments to use when the property is defined as <see cref="WarningLevel.Error"/>.</param>
+		/// <param name="lowerBoundVersionComponents">The lower bound of the <see cref="VersionNumber"/> to constrain this warning attribute to.</param>
+		/// <param name="upperBoundVersionComponents">The upper bound of the <see cref="VersionNumber"/> to constrain this warning attribute to.</param>
+		/// <remarks><see cref="VersionNumber"/> is not a viable parameter to this attribute, as it's a generic (via Comparable interface), and as such is not viable for attributes.</remarks>
+		internal ToolChainVersionConstrainedWarningsClangToolChainAttribute(string[]? offArgs, string[]? warningArgs, string[]? errorArgs, int[]? lowerBoundVersionComponents, int[]? upperBoundVersionComponents) : base(offArgs, warningArgs, errorArgs)
+		{
+			_lowerBound = lowerBoundVersionComponents == null ? null : new VersionNumber(lowerBoundVersionComponents);
+			_upperBound = upperBoundVersionComponents == null ? null : new VersionNumber(upperBoundVersionComponents);
+		}
+
+		/// <inheritdoc/>
+		internal override bool CanApplyToContext(CompilerWarningsToolChainContext toolChainContext)
+		{
+			bool baseCanApplyToContext = base.CanApplyToContext(toolChainContext);
+
+			return baseCanApplyToContext && IsWithinBounds(toolChainContext._toolChainVersion);
+		}
+
+		protected bool IsWithinBounds(VersionNumber? version)
+		{
+			// If our evaluation version is null, we can't possibly make a statement about whether it fits within a range
+			if (version == null)
+			{
+				return false;
+			}
+
+			bool isAboveLowerBound = _lowerBound == null || version >= _lowerBound;
+			bool isBelowUpperBound = _upperBound == null || version <= _upperBound;
+
+			return isAboveLowerBound && isBelowUpperBound;
+		}
+	}
+
+	/// <summary>
+	/// Specialized <see cref="WarningsClangToolChainAttribute"/> to enforce configuration constraints.
+	/// </summary>
+#pragma warning disable CA1813
+	internal class ConfigurationConstrainedClangToolChainAttribute : WarningsClangToolChainAttribute
+#pragma warning restore CA1813
+	{
+		private readonly CppConfiguration _cppConfiguration;
+
+		/// <summary>
+		/// Constructor for ConfigurationConstrainedClangToolChainAttribute that enforces specific configuration constraint.
+		/// </summary>
+		/// <param name="offArgs">The arguments to use when the property is defined as <see cref="WarningLevel.Off"/>.</param>
+		/// <param name="warningArgs">The arguments to use when the property is defined as <see cref="WarningLevel.Warning"/>.</param>
+		/// <param name="errorArgs">The arguments to use when the property is defined as <see cref="WarningLevel.Error"/>.</param>
+		/// <param name="enabledConfiguration">The configuration in which to apply this WarningsAttribute to.</param>
+		internal ConfigurationConstrainedClangToolChainAttribute(string[]? offArgs, string[]? warningArgs, string[]? errorArgs, CppConfiguration enabledConfiguration) : base(offArgs, warningArgs, errorArgs)
+		{
+			_cppConfiguration = enabledConfiguration;
+		}
+
+		/// <inheritdoc/>
+		internal override bool CanApplyToContext(CompilerWarningsToolChainContext toolChainContext)
+		{
+			return base.CanApplyToContext(toolChainContext) && (_cppConfiguration == toolChainContext._compileEnvironment.Configuration);
+		}
+	}
+
+	/// <summary>
+	/// Specialized <see cref="WarningsClangToolChainAttribute"/> to enforce cpp standard constraints.
+	/// </summary>
+	internal sealed class CppStandardConstrainedClangToolChainAttribute : WarningsClangToolChainAttribute
+	{
+		private readonly CppStandardVersion _lowerBound;
+		private readonly CppStandardVersion _upperBound;
+
+		/// <summary>
+		/// Constructor for CppStandardConstrainedClangToolChainAttribute that enforces a cpp standard constraint.
+		/// </summary>
+		/// <param name="offArgs">The arguments to use when the property is defined as <see cref="WarningLevel.Off"/>.</param>
+		/// <param name="warningArgs">The arguments to use when the property is defined as <see cref="WarningLevel.Warning"/>.</param>
+		/// <param name="errorArgs">The arguments to use when the property is defined as <see cref="WarningLevel.Error"/>.</param>
+		/// <param name="lowerBound">The lower bound of the <see cref="CppStandardVersion"/> to constrain this warning attribute to.</param>
+		/// <param name="upperBound">The upper bound of the <see cref="CppStandardVersion"/> to constrain this warning attribute to.</param>
+		internal CppStandardConstrainedClangToolChainAttribute(string[]? offArgs, string[]? warningArgs, string[]? errorArgs, CppStandardVersion lowerBound = CppStandardVersion.Cpp14, CppStandardVersion upperBound = CppStandardVersion.Latest) : base(offArgs, warningArgs, errorArgs)
+		{
+			_lowerBound = lowerBound;
+			_upperBound = upperBound;
+		}
+
+		/// <inheritdoc/>
+		internal override bool CanApplyToContext(CompilerWarningsToolChainContext toolChainContext)
+		{
+			bool baseCanApplyToContext = base.CanApplyToContext(toolChainContext);
+
+			return baseCanApplyToContext && IsWithinBounds(toolChainContext._compileEnvironment.CppStandard);
+		}
+
+		private bool IsWithinBounds(CppStandardVersion version)
+		{
+			bool isAboveLowerBound = version >= _lowerBound;
+			bool isBelowUpperBound = version <= _upperBound;
+
+			return isAboveLowerBound && isBelowUpperBound;
+		}
+	}
+
+	/// <summary>
+	///  Specialized <see cref="WarningsClangToolChainAttribute"/> to enforce deterministic compilation constraints.
+	/// </summary>
+	internal sealed class DeterministicClangToolChainAttribute : WarningsClangToolChainAttribute
+	{
+		/// <inheritdoc/>
+		internal DeterministicClangToolChainAttribute(string[]? offArgs, string[]? warningArgs, string[]? errorArgs) : base(offArgs, warningArgs, errorArgs) { }
+
+		/// <inheritdoc/>
+		internal override bool CanApplyToContext(CompilerWarningsToolChainContext toolChainContext)
+		{
+			bool baseCanApplyToContext = base.CanApplyToContext(toolChainContext);
+
+			return baseCanApplyToContext && toolChainContext._compileEnvironment.bDeterministic;
+		}
+	}
+
+	/// <summary>
+	/// Specialized <see cref="WarningsClangToolChainAttribute"/> profile guided optimization constraints.
+	/// </summary>
+	internal sealed class PGOOptimizedClangToolChainAttribute : WarningsClangToolChainAttribute
+	{
+		/// <inheritdoc/>
+		internal PGOOptimizedClangToolChainAttribute(string[]? offArgs, string[]? warningArgs, string[]? errorArgs) : base(offArgs, warningArgs, errorArgs) { }
+
+		/// <inheritdoc/>
+		internal override bool CanApplyToContext(CompilerWarningsToolChainContext toolChainContext)
+		{
+			return base.CanApplyToContext(toolChainContext) && toolChainContext._compileEnvironment.bPGOOptimize;
+		}
+	}
+
+	/// <summary>
+	/// Specialized <see cref="WarningsClangToolChainAttribute"/> to enforce Android as an excluded platform, at a specific toolchain version.
+	/// </summary>
+	internal sealed class AndroidNDKR28ToolChainVersionExclusionAttribute : WarningsClangToolChainAttribute
+	{
+		/// <inheritdoc/>
+		internal AndroidNDKR28ToolChainVersionExclusionAttribute(string[]? offArgs, string[]? warningArgs, string[]? errorArgs) : base(offArgs, warningArgs, errorArgs) { }
+
+		/// <inheritdoc/>
+		internal override bool CanApplyToContext(CompilerWarningsToolChainContext toolChainContext)
+		{
+			if (toolChainContext._toolChainVersion == null)
+			{
+				return false;
+			}
+
+			bool versionMin = toolChainContext._toolChainVersion >= new VersionNumber(19);
+			bool isExcludedVersion = toolChainContext._toolChainVersion == new VersionNumber(19, 0, 0);
+			bool bIsAndroidClang19 = isExcludedVersion && toolChainContext._compileEnvironment.Platform == UnrealTargetPlatform.Android;
+
+			return base.CanApplyToContext(toolChainContext) && versionMin && !bIsAndroidClang19;
+		}
+	}
+
+	/// <summary>
+	/// Specialized <see cref="WarningsClangToolChainAttribute"/> to enforce Android as an excluded platform, at a specific toolchain version, at a specific C++ standard.
+	/// </summary>
+	internal sealed class AndroidNDKR26ToolChainVersionExclusionAttribute : WarningsClangToolChainAttribute
+	{
+		/// <inheritdoc/>
+		internal AndroidNDKR26ToolChainVersionExclusionAttribute(string[]? offArgs, string[]? warningArgs, string[]? errorArgs) : base(offArgs, warningArgs, errorArgs) { }
+
+		/// <inheritdoc/>
+		internal override bool CanApplyToContext(CompilerWarningsToolChainContext toolChainContext)
+		{
+			if (toolChainContext._toolChainVersion == null)
+			{
+				return false;
+			}
+
+			bool versionMin = toolChainContext._toolChainVersion >= new VersionNumber(17);
+			bool bIsAndroidClang17 = toolChainContext._toolChainVersion == new VersionNumber(17, 0, 2) && toolChainContext._compileEnvironment.Platform == UnrealTargetPlatform.Android;
+
+			return base.CanApplyToContext(toolChainContext) && versionMin && !bIsAndroidClang17 && toolChainContext._compileEnvironment.CppStandard < CppStandardVersion.Latest;
+		}
+	}
+
+	/// <summary>
+	/// / Specialized <see cref="WarningsClangToolChainAttribute"/> for Unused Value.
+	/// </summary>
+	internal sealed class UnusedValueClangToolChainAttribute : ConfigurationConstrainedClangToolChainAttribute
+	{
+		/// <inheritdoc/>
+		internal UnusedValueClangToolChainAttribute(string[]? offArgs, string[]? warningArgs, string[]? errorArgs, CppConfiguration enabledConfiguration) : base(offArgs, warningArgs, errorArgs, enabledConfiguration) { }
+
+		/// <inheritdoc/>
+		internal override bool CanApplyToContext(CompilerWarningsToolChainContext toolChainContext)
+		{
+			return base.CanApplyToContext(toolChainContext) || (toolChainContext._analyzer != StaticAnalyzer.None);
+		}
+	}
+
+	/// <summary>
 	/// Specialized <see cref="WarningsClangToolChainAttribute"/> for Shadow Variable Warnings.
 	/// </summary>
 	internal sealed class ShadowVariableWarningsClangToolChainAttribute : WarningsClangToolChainAttribute
 	{
 		/// <inheritdoc/>
-		internal ShadowVariableWarningsClangToolChainAttribute(string[]? offArgs, string[]? warningArgs, string[]? errorArgs) : base(offArgs, warningArgs, errorArgs) {}
+		internal ShadowVariableWarningsClangToolChainAttribute(string[]? offArgs, string[]? warningArgs, string[]? errorArgs) : base(offArgs, warningArgs, errorArgs) { }
 
 		/// <inheritdoc/>
+		/// <remarks>No matter what our <see cref="CppCompileWarnings.ShadowVariableWarningLevel"/> is, in the clang 17-18.1.3 range we always disable.</remarks>
 		protected override void ApplyWarningsToArgumentsInternal(WarningLevel level, CompilerWarningsToolChainContext toolChainContext, List<string> arguments)
 		{
 			if (toolChainContext._toolChainVersion == null || (toolChainContext._toolChainVersion >= new EpicGames.Core.VersionNumber(17) && toolChainContext._toolChainVersion < new VersionNumber(18, 1, 3)))

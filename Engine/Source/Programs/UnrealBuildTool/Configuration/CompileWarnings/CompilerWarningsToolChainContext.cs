@@ -18,17 +18,20 @@ namespace UnrealBuildTool
 		/// <param name="buildSystemContext">Build context of the <see cref="CppCompileWarnings"/>.</param>
 		/// <param name="toolChainType">The type of the toolchain.</param>
 		/// <param name="toolChainVersion">The version of the toolchain.</param>
-		public CompilerWarningsToolChainContext(CppCompileEnvironment compileEnvironment, BuildSystemContext buildSystemContext, Type toolChainType, VersionNumber? toolChainVersion)
+		/// <param name="analyzer">The static analyzer utilized within the current toolchain context.</param>
+		public CompilerWarningsToolChainContext(CppCompileEnvironment compileEnvironment, BuildSystemContext buildSystemContext, Type toolChainType, VersionNumber? toolChainVersion, StaticAnalyzer analyzer = StaticAnalyzer.None)
 		{
 			_compileEnvironment = compileEnvironment;
 			_buildSystemContext = buildSystemContext;
 			_toolChainType = toolChainType;
 			_toolChainVersion = toolChainVersion;
+			_analyzer = analyzer;
 		}
 
 		internal CppCompileEnvironment _compileEnvironment;
 		internal BuildSystemContext _buildSystemContext;
 		internal Type _toolChainType;
 		internal VersionNumber? _toolChainVersion;
+		internal StaticAnalyzer _analyzer;
 	}
 }
