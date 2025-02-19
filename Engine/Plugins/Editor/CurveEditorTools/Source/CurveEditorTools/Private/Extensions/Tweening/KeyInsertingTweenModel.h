@@ -2,8 +2,8 @@
 
 #pragma once
 
+#include "Math/Models/CurveTweenModel.h"
 #include "Templates/SharedPointer.h"
-#include "Widgets/MVC/Models/CurveTweenModel.h"
 
 class FCurveEditor;
 

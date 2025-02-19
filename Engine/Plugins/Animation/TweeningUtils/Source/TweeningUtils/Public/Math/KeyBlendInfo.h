@@ -7,7 +7,7 @@
 #include "Math/Vector2D.h"
 #include <type_traits>
 
-namespace UE::TweeningUtilsEditor
+namespace UE::TweeningUtils
 {
 /**
  * Holds information about blending consecutive range of keys; each key has a time (x) and value (y).

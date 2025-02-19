@@ -2,7 +2,7 @@
 
 #include "Widgets/MVC/TweenControllers.h"
 
-#include "Widgets/MVC/Models/FunctionBasedTweenModel.h"
+#include "Math/Models/FunctionBasedTweenModel.h"
 
 namespace UE::TweeningUtilsEditor
 {

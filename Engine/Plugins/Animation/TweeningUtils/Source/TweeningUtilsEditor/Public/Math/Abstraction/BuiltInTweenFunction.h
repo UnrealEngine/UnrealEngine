@@ -7,7 +7,6 @@
 
 namespace UE::TweeningUtilsEditor
 {
-
 /** Evaluates a blend function that is identified by EBlendFunction. */
 class FBuiltInTweenFunction : public ITweenFunction
 {
@@ -19,7 +18,7 @@ public:
 	void SetBlendFunction(EBlendFunction InValue) { BlendFunction = InValue; }
 	
 	//~ Begin ITweenFunction Interface
-	virtual double Blend(const FKeyBlendInfo& InBlendInfo) const override { return EvaluateBlend(BlendFunction, InBlendInfo); }
+	virtual double Blend(const TweeningUtils::FKeyBlendInfo& InBlendInfo) const override { return EvaluateBlend(BlendFunction, InBlendInfo); }
 	//~ End ITweenFunction Interface
 
 private:

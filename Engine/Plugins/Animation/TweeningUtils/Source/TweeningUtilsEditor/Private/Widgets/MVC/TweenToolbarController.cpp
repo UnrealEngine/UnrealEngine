@@ -5,12 +5,12 @@
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Math/Abstraction/ITweenFunctionContainer.h"
+#include "Math/Models/FunctionBasedTweenModel.h"
 #include "Math/Color.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "TweeningUtilsCommands.h"
-#include "Widgets/MVC/Models/FunctionBasedTweenModel.h"
 #include "Widgets/MVC/STweenView.h"
 
 namespace UE::TweeningUtilsEditor

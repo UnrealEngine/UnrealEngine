@@ -4,9 +4,9 @@
 
 #include "ControlRigObjectSelection.h"
 #include "Math/ContiguousKeyMapping.h"
+#include "Math/Models/FunctionBasedTweenModel.h"
 #include "Misc/Attribute.h"
 #include "Templates/SharedPointer.h"
-#include "Widgets/MVC/Models/FunctionBasedTweenModel.h"
 
 class ISequencer;
 

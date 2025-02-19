@@ -3,8 +3,8 @@
 #pragma once
 
 #include "Containers/ContainersFwd.h"
-#include "Widgets/MVC/Models/CurveTweenModel.h"
-#include "Widgets/MVC/Models/FunctionBasedTweenModel.h"
+#include "Math/Models/CurveTweenModel.h"
+#include "Math/Models/FunctionBasedTweenModel.h"
 
 #include <type_traits>
 

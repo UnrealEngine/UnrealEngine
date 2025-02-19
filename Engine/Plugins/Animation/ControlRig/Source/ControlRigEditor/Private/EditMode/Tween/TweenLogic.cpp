@@ -6,9 +6,9 @@
 #include "EditMode/ControlRigEditMode.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Math/Abstraction/BuiltInTweenFunctionContainer.h"
+#include "Math/Models/EditorTweenModel.h"
 #include "Misc/SequencerUtils.h"
 #include "Templates/SharedPointer.h"
-#include "Widgets/MVC/Models/EditorTweenModel.h"
 
 namespace UE::ControlRigEditor
 {

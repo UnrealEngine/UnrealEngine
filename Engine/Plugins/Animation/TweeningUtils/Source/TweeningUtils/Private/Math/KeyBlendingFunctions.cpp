@@ -5,7 +5,7 @@
 #include "Math/KeyBlendInfo.h"
 #include "Math/Vector2D.h"
 
-namespace UE::TweeningUtilsEditor
+namespace UE::TweeningUtils
 {
 double Blend_ControlsToTween(const FKeyBlendInfo& InBlendInfo)
 {

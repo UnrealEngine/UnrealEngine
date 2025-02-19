@@ -3,9 +3,9 @@
 #pragma once
 
 #include "CurveEditor.h"
+#include "Math/Models/TweenModel.h"
 #include "Misc/Attribute.h"
 #include "Misc/Mirror/TangentSelectionFlattener.h"
-#include "Widgets/MVC/Models/TweenModel.h"
 #include <type_traits>
 
 namespace UE::TweeningUtilsEditor

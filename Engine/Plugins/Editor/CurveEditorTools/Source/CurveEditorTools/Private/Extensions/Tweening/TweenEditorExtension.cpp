@@ -7,8 +7,8 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "Math/Abstraction/BuiltInTweenFunctionContainer.h"
+#include "Math/Models/EditorTweenModel.h"
 #include "Misc/Optional.h"
-#include "Widgets/MVC/Models/EditorTweenModel.h"
 #include "Widgets/MVC/TweenToolbarController.h"
 
 namespace UE::CurveEditorTools

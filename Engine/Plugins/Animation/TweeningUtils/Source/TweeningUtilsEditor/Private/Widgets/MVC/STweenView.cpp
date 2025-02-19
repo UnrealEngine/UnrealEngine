@@ -2,9 +2,9 @@
 
 #include "Widgets/MVC/STweenView.h"
 
+#include "Math/Models/TweenModel.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Layout/SBox.h"
-#include "Widgets/MVC/Models/TweenModel.h"
 #include "Widgets/STweenSlider.h"
 
 namespace UE::TweeningUtilsEditor

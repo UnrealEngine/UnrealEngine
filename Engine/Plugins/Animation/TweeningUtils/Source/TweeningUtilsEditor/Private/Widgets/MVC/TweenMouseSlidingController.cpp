@@ -3,11 +3,11 @@
 #include "Widgets/MVC/TweenMouseSlidingController.h"
 
 #include "HAL/IConsoleManager.h"
+#include "Math/Models/TweenModel.h"
 #include "Misc/Attribute.h"
 #include "TweeningUtilsCommands.h"
 #include "TweeningUtilsStyle.h"
 #include "Widgets/TweenSliderStyle.h"
-#include "Widgets/MVC/Models/TweenModel.h"
 
 namespace UE::TweeningUtilsEditor
 {

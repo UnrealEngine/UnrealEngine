@@ -23,13 +23,13 @@ namespace UE::TweeningUtilsEditor
  * @param InDoBlend	Does the blending
  * @return Whether InDoBlend was invokes at least once.
  */
-template<typename TCallback> requires std::is_invocable_r_v<double, TCallback, const FKeyBlendInfo&>
+template<typename TCallback> requires std::is_invocable_r_v<double, TCallback, const TweeningUtils::FKeyBlendInfo&>
 bool BlendCurves(float InBlendValue, const FCurveEditor& InCurveEditor, const FContiguousKeyMapping& InKeySelection, TCallback&& InDoBlend);
 }
 
 namespace UE::TweeningUtilsEditor
 {
-template<typename TCallback> requires std::is_invocable_r_v<double, TCallback, const FKeyBlendInfo&>
+template<typename TCallback> requires std::is_invocable_r_v<double, TCallback, const TweeningUtils::FKeyBlendInfo&>
 bool BlendCurves(float InBlendValue, const FCurveEditor& InCurveEditor, const FContiguousKeyMapping& InKeySelection, TCallback&& InDoBlend)
 {
 	bool bDidBlend = false;
@@ -62,8 +62,8 @@ bool BlendCurves(float InBlendValue, const FCurveEditor& InCurveEditor, const FC
 			KeyPositions.SetNum(NumIndices);
 
 			// Move through every blended key and blend it
-			FKeyBlendInfo::ForEachKey(InBlendValue, BeforeBlendRange, AfterBlendRange, AllKeyPositions, Indices,
-				[&InDoBlend, &KeyPositions, &KeyHandles, &AllKeyHandles, &Indices](int32 Index, const FKeyBlendInfo& BlendInfo)
+			TweeningUtils::FKeyBlendInfo::ForEachKey(InBlendValue, BeforeBlendRange, AfterBlendRange, AllKeyPositions, Indices,
+				[&InDoBlend, &KeyPositions, &KeyHandles, &AllKeyHandles, &Indices](int32 Index, const TweeningUtils::FKeyBlendInfo& BlendInfo)
 				{
 					const double NewValue = InDoBlend(BlendInfo);
 					KeyPositions[Index] = FKeyPosition(BlendInfo.Current.X, NewValue);

@@ -5,8 +5,8 @@
 #include "Framework/Commands/UICommandInfo.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Math/Abstraction/ITweenFunctionContainer.h"
+#include "Math/Models/FunctionBasedTweenModel.h"
 #include "TweeningUtilsCommands.h"
-#include "Widgets/MVC/Models/FunctionBasedTweenModel.h"
 
 namespace UE::TweeningUtilsEditor
 {

@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Widgets/MVC/Models/CurveTweenModel.h"
+#include "Math/Models/CurveTweenModel.h"
 
 #include "Math/CurveBlending.h"
 #include "Math/Abstraction/ITweenFunction.h"
@@ -40,7 +40,7 @@ void FCurveTweenModel::BlendValues(float InNormalizedValue)
 	}
 
 	const float ScaledBlendValue = ScaleBlendValue(InNormalizedValue); 
-	TweeningUtilsEditor::BlendCurves(ScaledBlendValue, *CurveEditor, ContiguousKeySelection, [this](const FKeyBlendInfo& InBlendInfo)
+	TweeningUtilsEditor::BlendCurves(ScaledBlendValue, *CurveEditor, ContiguousKeySelection, [this](const TweeningUtils::FKeyBlendInfo& InBlendInfo)
 	{
 		return GetTweenFunction().Blend(InBlendInfo);
 	});

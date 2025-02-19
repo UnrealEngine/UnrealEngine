@@ -69,7 +69,7 @@ bool FControlRigTweenModel::DoBlend(float InNormalizedValue)
 	const float ScaledBlendValue = ScaleBlendValue(InNormalizedValue); 
 	if (!KeySelection.KeyMap.IsEmpty())
 	{
-		return TweeningUtilsEditor::BlendCurves(ScaledBlendValue, *CurveEditor, KeySelection, [this](const TweeningUtilsEditor::FKeyBlendInfo& InBlendInfo)
+		return TweeningUtilsEditor::BlendCurves(ScaledBlendValue, *CurveEditor, KeySelection, [this](const TweeningUtils::FKeyBlendInfo& InBlendInfo)
 		{
 			return GetTweenFunction().Blend(InBlendInfo);
 		});
@@ -103,7 +103,7 @@ bool FControlRigTweenModel::DoBlend(float InNormalizedValue)
 					const FVector2d Current { CurrentTime, CurrentValue };
 					
 					// First and last blended are the same as current since we're only blending a single key
-					const TweeningUtilsEditor::FKeyBlendInfo BlendStruct(
+					const TweeningUtils::FKeyBlendInfo BlendStruct(
 						BeforeBlendRange, Current, // Current is the last key to blend
 						// Key before current, current, and after current key
 						BeforeBlendRange, Current, AfterBlendRange, 

@@ -17,6 +17,7 @@ public class TweeningUtilsEditor : ModuleRules
 			"InputCore",
 			"SlateCore",
 			"Slate",
+			"TweeningUtils",
 			"UnrealEd"
 		});
 		
