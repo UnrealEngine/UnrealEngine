@@ -66,6 +66,8 @@ namespace UnrealBuildTool.Matchers
 		static readonly Regex s_scriptCompilePattern = new Regex(@"^\s*[A-Za-z0-9_\.]+ ERROR:.* [A-Za-z_]+ failed to compile\.");
 		static readonly Regex s_cscSummaryPattern = new Regex(@"^\s+\d+ (?:Warning|Error)\(s\)");
 		static readonly Regex s_cscOutputPattern = new Regex(@"^  [^ ]+ -> ");
+		static readonly Regex s_tempLibpvxMacLoadCmdPattern = new Regex(@"no platform load command found in");
+		static readonly Regex s_tempXCodeDupLibrariesPattern = new Regex(@"ignoring duplicate libraries");
 
 		static readonly string[] s_invalidExtensions =
 		{
@@ -208,6 +210,19 @@ namespace UnrealBuildTool.Matchers
 				outEvent = builder.ToMatch(LogEventPriority.Highest, LogLevel.Information, KnownLogEvents.Systemic_XCode);
 				return true;
 			}
+
+			// Temporary XCode silencing when linker makes assumption for macos.
+			if (builder.Current.IsMatch(s_tempLibpvxMacLoadCmdPattern))
+			{
+				outEvent = builder.ToMatch(LogEventPriority.Highest, LogLevel.Information, KnownLogEvents.Systemic_XCode);
+				return true;
+			}
+			if (builder.Current.IsMatch(s_tempXCodeDupLibrariesPattern))
+			{
+				outEvent = builder.ToMatch(LogEventPriority.Highest, LogLevel.Information, KnownLogEvents.Systemic_XCode);
+				return true;
+			}
+			
 
 			outEvent = null;
 			return false;
