@@ -834,7 +834,6 @@ public:
 	TSharedPtr<FUpdateContextPrivate> CurrentMutableOperation = nullptr;
 
 	// Handle to the registered TickDelegate.
-	FTSTicker::FDelegateHandle TickDelegateHandle;
 	FTSTicker::FDelegateHandle TickWarningsDelegateHandle;
 
 	/** Change the current status of Mutable. Enabling/Disabling core features.	
