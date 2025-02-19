@@ -71,7 +71,7 @@ int RunSlateViewer( const TCHAR* CommandLine )
 		// Bring up perf test
 		SummonPerfTestSuite();
 	}
-	else if (FCoreStyle::IsStarshipStyle())
+	else
 	{
 		FGlobalTabmanager::Get()->SetApplicationTitle(LOCTEXT("AppTitleStarship", "Starship Slate Viewer"));
 		FAppStyle::SetAppStyleSetName(FStarshipCoreStyle::GetCoreStyle().GetStyleSetName());

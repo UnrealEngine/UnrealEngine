@@ -7354,18 +7354,13 @@ TSharedRef<FSlateApplication> FSlateApplication::InitializeAsStandaloneApplicati
 
 void FSlateApplication::InitializeCoreStyle()
 {
-	if (FCoreStyle::IsStarshipStyle() && !FStarshipCoreStyle::IsInitialized())
+	if (!FStarshipCoreStyle::IsInitialized())
 	{
 #if ALLOW_THEMES
 		USlateThemeManager::Get().LoadThemes();
 #endif
 		FStarshipCoreStyle::ResetToDefault();
 		FAppStyle::SetAppStyleSet(FStarshipCoreStyle::GetCoreStyle());
-	}
-	else if(!FCoreStyle::IsStarshipStyle() && !FCoreStyle::IsInitialized())
-	{
-		FCoreStyle::ResetToDefault();
-		FAppStyle::SetAppStyleSet(FCoreStyle::GetCoreStyle());
 	}
 
 	FUMGCoreStyle::ResetToDefault();

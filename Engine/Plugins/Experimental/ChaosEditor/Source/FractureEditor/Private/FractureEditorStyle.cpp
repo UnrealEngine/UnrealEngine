@@ -102,14 +102,7 @@ FFractureEditorStyle::FFractureEditorStyle()
 	Set("FractureEditor.GenerateAsset", new IMAGE_BRUSH_SVG("FractureGenerateAsset", IconSize));
 	Set("FractureEditor.ResetAsset", new IMAGE_BRUSH_SVG("FractureReset", FVector2D(20.0f, 20.0f)));
 
-	if (FCoreStyle::IsStarshipStyle())
-	{
-		Set("LevelEditor.FractureMode", new IMAGE_BRUSH_SVG("fracture", FVector2D(20.0f, 20.0f)));
-	}
-	else
-	{
-		Set("LevelEditor.FractureMode", new IMAGE_BRUSH("FractureMode.png", FVector2D(40.0f, 40.0f)));
-	}
+	Set("LevelEditor.FractureMode", new IMAGE_BRUSH_SVG("fracture", FVector2D(20.0f, 20.0f)));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }

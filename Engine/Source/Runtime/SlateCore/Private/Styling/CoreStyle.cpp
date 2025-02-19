@@ -1373,11 +1373,6 @@ const TSharedPtr<FSlateDynamicImageBrush> FCoreStyle::GetDynamicImageBrush( FNam
 	return Instance->GetDynamicImageBrush(BrushTemplate, TextureResource, TextureName);
 }
 
-bool FCoreStyle::IsStarshipStyle()
-{
-	return !FParse::Param(FCommandLine::Get(), TEXT("oldeditorstyle"));
-}
-
 /* FSlateThrottleManager implementation
  *****************************************************************************/
 
