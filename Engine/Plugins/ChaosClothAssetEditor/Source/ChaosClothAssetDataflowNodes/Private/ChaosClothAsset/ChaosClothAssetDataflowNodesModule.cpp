@@ -233,7 +233,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						}
 
 						Indices = ClothFacade.GetSimIndices2D();
-						Normals = ClothFacade.GetSimNormal();		// TODO: Should we hard code a 2D normal?
+
+						FVector3f Normal2D(0.0f, 0.0f, 0.0f);
+						for (const FIntVector3& Tri : ClothFacade.GetSimIndices2D())
+						{
+							const FVector2f AC = ClothFacade.GetSimPosition2D()[Tri[2]] - ClothFacade.GetSimPosition2D()[Tri[0]];
+							const FVector2f AB = ClothFacade.GetSimPosition2D()[Tri[1]] - ClothFacade.GetSimPosition2D()[Tri[0]];
+							const float Det = AB[0] * AC[1] - AC[0] * AB[1];
+							if (FMath::Abs(Det) < UE_SMALL_NUMBER)
+							{
+								continue;
+							}
+							Normal2D = Det > 0 ? FVector3f(0.0f, 0.0f, 1.0f) : FVector3f(0.0f, 0.0f, -1.0f);
+							break;
+						}
+						Normals.Init(Normal2D, ClothFacade.GetNumSimVertices2D());
 					}
 					else if (State.GetViewMode().GetName() == FClothRenderViewMode::Name)
 					{

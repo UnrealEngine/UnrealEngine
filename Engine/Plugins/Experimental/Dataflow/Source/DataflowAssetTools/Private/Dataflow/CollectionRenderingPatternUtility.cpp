@@ -66,14 +66,19 @@ namespace UE::Dataflow
 						Indices[TriangleIndex].Z - StartVertices)
 					);
 				}
-				FMeshNormals::QuickComputeVertexNormals(DynamicMesh);
-
 				DynamicMesh.EnableAttributes();
 
 				// Build Remmaping indices back into the colleciton. 
 				if (Remapping.Num() < Facade.NumVertices())
 				{
 					UE::Geometry::FNonManifoldMappingSupport::AttachNonManifoldVertexMappingData(Remapping, DynamicMesh);
+				}
+
+				FDynamicMeshNormalOverlay* const NormalOverlay = DynamicMesh.Attributes()->PrimaryNormals();
+				NormalOverlay->CreateFromPredicate([](int ParentVID, int TriIDA, int TriIDB) { return true; }, 0.f);
+				for (int ElemIdx : NormalOverlay->ElementIndicesItr())
+				{
+					NormalOverlay->SetElement(ElemIdx, Normals[ElemIdx]);
 				}
 
 				DynamicMesh.Attributes()->EnablePrimaryColors();
