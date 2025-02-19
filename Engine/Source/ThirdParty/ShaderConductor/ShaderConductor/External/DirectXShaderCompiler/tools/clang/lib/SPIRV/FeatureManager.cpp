@@ -90,7 +90,9 @@ FeatureManager::FeatureManager(DiagnosticsEngine &de,
 
   // Override the default mesh extension to SPV_EXT_mesh_shader when the
   // target environment is SPIR-V 1.4 or above
-  if (isTargetEnvSpirv1p4OrAbove()) {
+  // UE Change Begin: Do not automatically add it if an extension list is provided.
+  if (isTargetEnvSpirv1p4OrAbove() && opts.allowedExtensions.empty()) {
+  // UE Change End: Do not automatically add it if an extension list is provided.
     allowExtension("SPV_EXT_mesh_shader");
   }
 }

@@ -311,6 +311,7 @@ public:
 	virtual void RHIDispatchIndirectComputeShader(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) = 0;
 
 	virtual void RHISetAsyncComputeBudget(EAsyncComputeBudget Budget) {}
+	virtual void RHISetComputeBudget(ESyncComputeBudget Budget) {}
 
 	virtual void RHIBeginTransitions(TArrayView<const FRHITransition*> Transitions) = 0;
 
@@ -875,6 +876,12 @@ FORCEINLINE FBoundShaderStateRHIRef RHICreateBoundShaderState(
 	FRHIVertexShader* VertexShader,
 	FRHIPixelShader* PixelShader,
 	FRHIGeometryShader* GeometryShader
+);
+
+FORCEINLINE FBoundShaderStateRHIRef RHICreateBoundShaderState(
+	FRHIAmplificationShader* AmplificationShader,
+	FRHIMeshShader* MeshShader,
+	FRHIPixelShader* PixelShader
 );
 
 

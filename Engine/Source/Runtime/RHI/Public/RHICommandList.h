@@ -2425,6 +2425,17 @@ FRHICOMMAND_MACRO(FRHICommandSetAsyncComputeBudget)
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
 };
 
+FRHICOMMAND_MACRO(FRHICommandSetComputeBudget)
+{
+	ESyncComputeBudget Budget;
+
+	FORCEINLINE_DEBUGGABLE FRHICommandSetComputeBudget(ESyncComputeBudget InBudget)
+		: Budget(InBudget)
+	{
+	}
+	RHI_API void Execute(FRHICommandListBase & CmdList);
+};
+
 FRHICOMMAND_MACRO(FRHICommandCopyToStagingBuffer)
 {
 	FRHIBuffer* SourceBuffer;
@@ -2975,6 +2986,16 @@ public:
 			return;
 		}
 		ALLOC_COMMAND(FRHICommandSetAsyncComputeBudget)(Budget);
+	}
+
+	FORCEINLINE_DEBUGGABLE void SetComputeBudget(ESyncComputeBudget Budget)
+	{
+		if (Bypass())
+		{
+			GetComputeContext().RHISetComputeBudget(Budget);
+			return;
+		}
+		ALLOC_COMMAND(FRHICommandSetComputeBudget)(Budget);
 	}
 
 	FORCEINLINE_DEBUGGABLE void DispatchComputeShader(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ)

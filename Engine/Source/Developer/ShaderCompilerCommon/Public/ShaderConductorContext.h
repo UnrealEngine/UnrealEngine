@@ -215,6 +215,9 @@ namespace CrossCompiler
 		/** Compiles the specified HLSL shader source code to SPIR-V. */
 		bool CompileHlslToSpirv(const FShaderConductorOptions& Options, TArray<uint32>& OutSpirv);
 
+		/** Replaces #line 123 directives with //ine 123. Required to work around platform-specific shader debug data handling issues. */
+		void RemoveLineDirectives();
+
 		/** Performs the specified optimization passes (e.g. "-O" or "--strip-reflect") on the SPIR-V module. */
 		bool OptimizeSpirv(TArray<uint32>& Spirv, const ANSICHAR* const * OptConfigs, int32 OptConfigCount);
 

@@ -158,7 +158,7 @@
     typedef long long ogg_int64_t;
     typedef unsigned long long ogg_uint64_t;
 
-#elif defined(__NX__)
+#elif defined(__NINTENDO__)
 	typedef signed short int ogg_int16_t;
 	typedef unsigned short int ogg_uint16_t;
 	typedef signed int ogg_int32_t;

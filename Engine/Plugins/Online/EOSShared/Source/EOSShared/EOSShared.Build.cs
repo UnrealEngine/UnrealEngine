@@ -10,7 +10,7 @@ public class EOSShared : ModuleRules
 	[ConfigFile(ConfigHierarchyType.Engine, "EOSShared")]
 	bool bEnableApiVersionWarnings = true;
 
-	bool EnableApiVersionWarnings
+	protected virtual bool EnableApiVersionWarnings
 	{
 		get
 		{

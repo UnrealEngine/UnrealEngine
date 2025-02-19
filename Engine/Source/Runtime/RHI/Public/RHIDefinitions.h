@@ -1308,6 +1308,18 @@ enum class EAsyncComputeBudget
 	EAll_4,				//Async compute can use the entire GPU.
 };
 
+/**
+* Hint to control how to balance GPU resources between graphics and synchronous compute workloads.
+* On some platforms, compute shaders may run with higher occupancy when they don't need to share resources with graphics.
+* Compute-heavy mode may prevent async compute queue workloads from running concurrently with main queue work.
+*/
+enum class ESyncComputeBudget
+{
+	Default,		// Use default behavior chosen by the current RHI
+	Balanced,		// Balance GPU resources to allow overlapped graphics and compute shader execution
+	ComputeHeavy,	// Give more of the GPU resources to run synchronous compute workloads
+};
+
 enum class ERHIDescriptorHeapType : uint8
 {
 	Standard,

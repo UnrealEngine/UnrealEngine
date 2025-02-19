@@ -461,10 +461,14 @@ namespace EpicGames.Core
 			SDKCollection AllSoftwares = new SDKCollection(this);
 
 			// walk over the valid software ranges, potentially setting the current verison if one was passed in
-			foreach (SDKDescriptor Desc in GetValidSoftwareVersions().Sdks)
+			// if there is only one known SDK named "Software" we allow any DeviceType
+			IEnumerable<SDKDescriptor> SoftwareSDKs = GetValidSoftwareVersions().Sdks;
+			bool bAllowAnyDeviceType = DeviceType == null || (SoftwareSDKs.Count() == 1 && SoftwareSDKs.First().Name == "Software");
+
+			foreach (SDKDescriptor Desc in SoftwareSDKs)
 			{
 				// are we restricting this to one type?
-				if (DeviceType == null || String.Compare(Desc.Name, DeviceType, true) == 0)
+				if (DeviceType == null || string.Compare(Desc.Name, DeviceType, true) == 0)
 				{
 					AllSoftwares.SetupSDK(Desc.Name, Desc.Min, Desc.Max, null, Desc.GroupName);
 				}

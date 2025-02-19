@@ -328,6 +328,12 @@ public:
 	 */
 	virtual void GetPlatformSpecificProjectAnalytics(TArray<struct FAnalyticsEventAttribute>& AnalyticsParamArray) const = 0;
 
+	/**
+	 * Manually refresh the devices
+	 *
+	 */
+	virtual void RefreshAllDevices(){}
+
 #if WITH_ENGINE
 	/**
 	 * Gets the format to use for a particular body setup.

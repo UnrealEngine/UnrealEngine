@@ -143,8 +143,15 @@ FDefaultUserAgentBuilder::FDefaultUserAgentBuilder()
 	: ProjectName(FApp::GetProjectName())
 	, ProjectVersion(FApp::GetBuildVersion())
 	, ProjectComments()
+#ifdef OVERRIDE_HEADER_PLATFORM_NAME
+#define _TEXTIFY(T) #T
+	, PlatformName(TEXT(_TEXTIFY(OVERRIDE_HEADER_PLATFORM_NAME)))
+	, PlatformVersion(TEXT(_TEXTIFY(OVERRIDE_HEADER_PLATFORM_VERSION)))
+#undef _TEXTIFY
+#else
 	, PlatformName(FString(FPlatformProperties::IniPlatformName()))
 	, PlatformVersion(FPlatformMisc::GetOSVersion())
+#endif
 	, PlatformComments()
 	, AgentVersion(1)
 {

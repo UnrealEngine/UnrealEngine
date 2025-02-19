@@ -770,9 +770,7 @@ inline void ConvertRawR16G16DataToFLinearColor(uint32 Width, uint32 Height, uint
 	}
 }
 
-}; // namespace
-
-static bool ConvertRAWSurfaceDataToFLinearColor(EPixelFormat Format, uint32 Width, uint32 Height, uint8 *In, uint32 SrcPitch, FLinearColor* Out, FReadSurfaceDataFlags InFlags)
+bool ConvertRAWSurfaceDataToFLinearColor(EPixelFormat Format, uint32 Width, uint32 Height, uint8 *In, uint32 SrcPitch, FLinearColor* Out, FReadSurfaceDataFlags InFlags)
 {
 	// InFlags.GetLinearToGamma() is ignored by the FLinearColor reader
 
@@ -918,6 +916,68 @@ static bool ConvertRAWSurfaceDataToFLinearColor(EPixelFormat Format, uint32 Widt
 	}
 }
 
+bool ConvertRAWSurfaceDataToFColor(EPixelFormat Format, uint32 Width, uint32 Height, uint8 *In, uint32 SrcPitch, FColor* Out, FReadSurfaceDataFlags InFlags)
+{
+	bool bLinearToGamma = InFlags.GetLinearToGamma();
+
+	if (Format == PF_G16 || Format == PF_R16_UINT)
+	{
+		ConvertRawR16DataToFColor(Width, Height, In, SrcPitch, Out);
+		return true;
+	}
+	else if (Format == PF_R8G8B8A8)
+	{
+		ConvertRawR8G8B8A8DataToFColor(Width, Height, In, SrcPitch, Out);
+		return true;
+	}
+	else if (Format == PF_B8G8R8A8)
+	{
+		ConvertRawB8G8R8A8DataToFColor(Width, Height, In, SrcPitch, Out);
+		return true;
+	}
+	else if (Format == PF_A2B10G10R10)
+	{
+		ConvertRawR10G10B10A2DataToFColor(Width, Height, In, SrcPitch, Out);
+		return true;
+	}
+	else if (Format == PF_FloatRGBA)
+	{
+		ConvertRawR16G16B16A16FDataToFColor(Width, Height, In, SrcPitch, Out, bLinearToGamma);
+		return true;
+	}
+	else if (Format == PF_FloatRGB || Format == PF_FloatR11G11B10)
+	{
+		ConvertRawR11G11B10DataToFColor(Width, Height, In, SrcPitch, Out, bLinearToGamma);
+		return true;
+	}
+	else if (Format == PF_A32B32G32R32F)
+	{
+		ConvertRawR32G32B32A32DataToFColor(Width, Height, In, SrcPitch, Out, bLinearToGamma);
+		return true;
+	}
+	else if (Format == PF_D24 || ((Format == PF_X24_G8 || Format == PF_DepthStencil) && GPixelFormats[Format].BlockBytes == 4))
+	{
+		ConvertRawR24G8DataToFColor(Width, Height, In, SrcPitch, Out, InFlags);
+		return true;
+	}
+	else if (Format == PF_A16B16G16R16)
+	{
+		ConvertRawR16G16B16A16DataToFColor(Width, Height, In, SrcPitch, Out);
+		return true;
+	}
+	else if (Format == PF_G16R16)
+	{
+		ConvertRawR16G16DataToFColor(Width, Height, In, SrcPitch, Out);
+		return true;
+	}
+	else
+	{
+		// not supported yet
+		check(0);
+		return false;
+	}
+}
+
 #if defined(DXGI_FORMAT_DEFINED) && DXGI_FORMAT_DEFINED
 
 // switching on platform format
@@ -925,7 +985,7 @@ static bool ConvertRAWSurfaceDataToFLinearColor(EPixelFormat Format, uint32 Widt
 // have to be a little careful with that as the mapping is not one to one
 
 /** Convert D3D format type to general pixel format type*/
-static bool ConvertDXGIToFColor(DXGI_FORMAT Format, uint32 Width, uint32 Height, uint8 *In, uint32 SrcPitch, FColor* Out, FReadSurfaceDataFlags InFlags)
+bool ConvertDXGIToFColor(DXGI_FORMAT Format, uint32 Width, uint32 Height, uint8 *In, uint32 SrcPitch, FColor* Out, FReadSurfaceDataFlags InFlags)
 {
 	// todo : use a helper to map all the typeless to unorm before switching here ; see DXGIUtilities
 
@@ -985,3 +1045,5 @@ static bool ConvertDXGIToFColor(DXGI_FORMAT Format, uint32 Width, uint32 Height,
 }
 
 #endif // DXGI_FORMAT_DEFINED
+
+}; // namespace

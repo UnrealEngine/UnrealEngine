@@ -740,6 +740,16 @@ namespace CrossCompiler
 		return bSucceeded;
 	}
 
+	void FShaderConductorContext::RemoveLineDirectives()
+	{
+		if (!Intermediates || GetSourceLength() == 0)
+		{
+			return;
+		}
+
+		Intermediates->ShaderSource.Storage.ReplaceInline("#line", "//ine");
+	}
+
 	bool FShaderConductorContext::OptimizeSpirv(TArray<uint32>& Spirv, const ANSICHAR* const* OptConfigs, int32 OptConfigCount)
 	{
 		// Ignore this call if no optimization configurations were specified

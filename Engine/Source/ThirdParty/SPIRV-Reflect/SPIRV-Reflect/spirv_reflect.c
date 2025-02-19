@@ -796,8 +796,13 @@ static SpvReflectResult ParseNodes(Parser* p_parser)
         }
 
     #ifdef _WIN32
+        if (embedded_source_len) {
         strcpy_s(p_continued_source, embedded_source_len + 1, p_parser->source_embedded);
-        strcat_s(p_continued_source, source_len + 1, p_source);
+            strcat_s(p_continued_source, source_len + embedded_source_len + 1, p_source);
+        }
+        else {
+            strcpy_s(p_continued_source, source_len + 1, p_source);
+        }
     #else
         strcpy(p_continued_source, p_parser->source_embedded);
         strcat(p_continued_source, p_source);
@@ -3576,7 +3581,7 @@ static SpvReflectResult ParseExecutionModes(Parser* p_parser, SpvReflectShaderMo
         case SpvExecutionModeOutputPrimitivesNV:
 		case SpvExecutionModeDerivativeGroupQuadsNV:
 		case SpvExecutionModeDerivativeGroupLinearNV:
-		case SpvExecutionModeOutputTrianglesNV:
+        case SpvExecutionModeOutputTrianglesNV:
           break;
       }
     }

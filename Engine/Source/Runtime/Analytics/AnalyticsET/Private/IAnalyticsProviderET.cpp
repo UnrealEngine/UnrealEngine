@@ -210,6 +210,11 @@ private:
 
 TSharedPtr<IAnalyticsProviderET> FAnalyticsET::CreateAnalyticsProvider(const Config& ConfigValues) const
 {
+#ifdef DISABLE_ANALYTICS_PROVIDER
+
+	UE_LOG(LogAnalytics, Warning, TEXT("CreateAnalyticsProvider is disabled in this configuration."));
+	return NULL;
+#else
 	// If we didn't have a proper APIKey, return NULL
 	if (ConfigValues.APIKeyET.IsEmpty())
 	{
@@ -218,6 +223,7 @@ TSharedPtr<IAnalyticsProviderET> FAnalyticsET::CreateAnalyticsProvider(const Con
 	}
 	LLM_SCOPE_BYNAME(TEXT("Analytics"));
 	return MakeShared<FAnalyticsProviderET>(ConfigValues);
+#endif
 }
 
 /**

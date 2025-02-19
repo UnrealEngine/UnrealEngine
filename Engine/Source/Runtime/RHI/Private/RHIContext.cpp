@@ -109,14 +109,29 @@ void FUniformBufferStaticBindings::Bind(TArray<FRHIUniformBuffer*>& Bindings) co
 
 void IRHICommandContextPSOFallback::SetGraphicsPipelineStateFromInitializer(const FGraphicsPipelineStateInitializer& PsoInit, uint32 StencilRef, bool bApplyAdditionalState)
 {
-	RHISetBoundShaderState(
-		RHICreateBoundShaderState(
-			PsoInit.BoundShaderState.VertexDeclarationRHI,
-			PsoInit.BoundShaderState.VertexShaderRHI,
-			PsoInit.BoundShaderState.PixelShaderRHI,
-			PsoInit.BoundShaderState.GetGeometryShader()
-		).GetReference()
-	);
+#if PLATFORM_SUPPORTS_MESH_SHADERS && PLATFORM_USE_FALLBACK_PSO
+	if (PsoInit.BoundShaderState.GetMeshShader())
+	{
+		RHISetBoundShaderState(
+			RHICreateBoundShaderState(
+				PsoInit.BoundShaderState.GetAmplificationShader(),
+				PsoInit.BoundShaderState.GetMeshShader(),
+				PsoInit.BoundShaderState.GetPixelShader()
+			).GetReference()
+		);
+	}
+	else
+#endif
+	{
+		RHISetBoundShaderState(
+			RHICreateBoundShaderState(
+				PsoInit.BoundShaderState.VertexDeclarationRHI,
+				PsoInit.BoundShaderState.VertexShaderRHI,
+				PsoInit.BoundShaderState.PixelShaderRHI,
+				PsoInit.BoundShaderState.GetGeometryShader()
+			).GetReference()
+		);
+	}
 
 	RHISetDepthStencilState(PsoInit.DepthStencilState, StencilRef);
 	RHISetRasterizerState(PsoInit.RasterizerState);

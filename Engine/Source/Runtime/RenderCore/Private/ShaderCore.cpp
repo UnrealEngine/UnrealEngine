@@ -302,7 +302,10 @@ public:
 			if (FDataDrivenShaderPlatformInfo::IsValid(ShaderPlatform) && FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(ShaderPlatform))
 			{
 				const EShaderPlatform CompilingPlatform = ShaderFormatNameToShaderPlatform(FDataDrivenShaderPlatformInfo::GetShaderFormat(ShaderPlatform));
-				UpdateIncludeDirectoryForPreviewPlatform(ShaderPlatform, CompilingPlatform);
+				if (CompilingPlatform != SP_NumPlatforms)
+				{
+					UpdateIncludeDirectoryForPreviewPlatform(ShaderPlatform, CompilingPlatform);
+				}
 			}
 		}
 #endif

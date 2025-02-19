@@ -195,7 +195,7 @@ FString FCookOnTheFlyServerPlatformProtocol::GetSupportedProtocol() const
 
 bool FCookOnTheFlyServerPlatformProtocol::GetAddressList(TArray<TSharedPtr<FInternetAddr> >& OutAddresses) const
 {
-	return 0;
+	return true;
 }
 
 
@@ -250,6 +250,7 @@ void FCookOnTheFlyServerPlatformProtocol::AddConnectionsForNewDevices(ITargetPla
 {
 	TArray<ITargetDevicePtr> TargetDevices;
 
+	TargetPlatform->RefreshAllDevices();
 	TargetPlatform->GetAllDevices(TargetDevices);
 
 	for (ITargetDevicePtr Device : TargetDevices)

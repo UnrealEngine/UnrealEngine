@@ -48,7 +48,7 @@ private:
 			return MakeUnique<FTCPTransport>();
 		}
 
-		if (HostIp.StartsWith(TEXT("platform://")))
+		if (HostIp.StartsWith(TEXT("platform://")) || HostIp.Equals(TEXT("PlatformProtocol"), ESearchCase::IgnoreCase))
 		{
 			if (FPlatformMisc::GetPlatformHostCommunication().Available())
 			{

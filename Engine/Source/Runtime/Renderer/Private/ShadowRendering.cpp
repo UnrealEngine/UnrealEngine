@@ -198,6 +198,8 @@ static TAutoConsoleVariable<float> CVarShadowMaxSlopeScaleDepthBias(
 	TEXT("Higher values give better self-shadowing, but increase self-shadowing artifacts"),
 	ECVF_RenderThreadSafe);
 
+DECLARE_GPU_DRAWCALL_STAT_NAMED(DistanceFieldShadows, TEXT("DistanceField Shadows"));
+
 FForwardScreenSpaceShadowMaskTextureMobileOutputs GScreenSpaceShadowMaskTextureMobileOutputs;
 
 const FVector4f GDummyWholeSceneDirectionalShadowStencilVertexBufferData[] =
@@ -2181,6 +2183,7 @@ void FSceneRenderer::RenderShadowProjections(
 	if (ScreenShadowMaskTexture && DistanceFieldShadows.Num() > 0)
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "DistanceFieldShadows");
+		RDG_GPU_STAT_SCOPE(GraphBuilder, DistanceFieldShadows);
 
 		// Distance field shadows need to be renderer last as they blend over far shadow cascades.
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
@@ -2226,6 +2229,7 @@ void FSceneRenderer::BeginAsyncDistanceFieldShadowProjections(FRDGBuilder& Graph
 	if (!!GDFShadowAsyncCompute && ViewFamily.EngineShowFlags.DynamicShadows && GetShadowQuality() > 0 && ProjectedDistanceFieldShadows.Num() > 0)
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "DistanceFieldShadows");
+		RDG_GPU_STAT_SCOPE(GraphBuilder, DistanceFieldShadows);
 
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 		{

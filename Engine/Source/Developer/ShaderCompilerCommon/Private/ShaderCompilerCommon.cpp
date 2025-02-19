@@ -2122,7 +2122,7 @@ namespace UE::ShaderCompilerCommon
 		DumpExtendedDebugShaderData(Input, PreprocessOutput, Output);
 	}
 
-	void DumpDebugShaderData(const FShaderCompilerInput& Input, FStringView PreprocessedSource, const FDebugShaderDataOptions& Options, const TCHAR* Suffix)
+	static void DumpDebugShaderDataInternal(const FShaderCompilerInput& Input, FStringView PreprocessedSource, const FDebugShaderDataOptions& Options, const TCHAR* Suffix)
 	{
 		if (!Input.DumpDebugInfoEnabled())
 		{
@@ -2138,6 +2138,11 @@ namespace UE::ShaderCompilerCommon
 		}
 	}
 
+	void DumpDebugShaderData(const FShaderCompilerInput& Input, const FString& PreprocessedSource, const FDebugShaderDataOptions& Options)
+	{
+		DumpDebugShaderDataInternal(Input, PreprocessedSource, Options, nullptr);
+	}
+
 
 	void FBaseShaderFormat::OutputDebugDataMinimal(const FShaderCompilerInput& Input) const
 	{
@@ -2149,7 +2154,7 @@ namespace UE::ShaderCompilerCommon
 		Options.bSourceOnly = true;
 		// Invoking this with bSourceOnly=true will dump only a .usf file; given that we don't have preprocessed source
 		// we use the FailedSourceStr to indicate what value such a file can provide.
-		DumpDebugShaderData(Input, FailedSourceStr, Options, nullptr);
+		DumpDebugShaderDataInternal(Input, FailedSourceStr, Options, nullptr);
 	}
 
 	void DumpExtendedDebugShaderData(
@@ -2175,7 +2180,7 @@ namespace UE::ShaderCompilerCommon
 		// if no modifications to source are made in the compile step, output just the single usf which is the unstripped version compatible with launching
 		// SCW in directcompile mode (the stripped version is less useful for debugging via this mechanism, so is only output in "detailed source" mode)
 		// if modifications were made, this is output as an additional artifact, appending "_DirectCompile" to the path to indicate that it can be used as such.
-		DumpDebugShaderData(Input, PreprocessOutput.GetUnstrippedSourceView(), Options, bHasModifiedSource ? TEXT("_DirectCompile") : nullptr);
+		DumpDebugShaderDataInternal(Input, PreprocessOutput.GetUnstrippedSourceView(), Options, bHasModifiedSource ? TEXT("_DirectCompile") : nullptr);
 
 		if (EnumHasAnyFlags(Input.DebugInfoFlags, EShaderDebugInfoFlags::ShaderCodePlatformHashes))
 		{

@@ -3,6 +3,14 @@
 #include "Common.ush"
 #include "WaveOpUtil.ush"
 
+// Allow platforms to fully override header (to change entrypoint and bindings)
+#ifndef OVERRIDE_ENTIRE_SHADERBUNDLE_HEADER
+#define OVERRIDE_ENTIRE_SHADERBUNDLE_HEADER 0
+#endif
+
+#if OVERRIDE_ENTIRE_SHADERBUNDLE_HEADER
+#include "/Platform/Private/ShaderBundle.ush"
+#else
 #ifdef OVERRIDE_SHADERBUNDLE_USH
 #include "/Platform/Private/ShaderBundle.ush"
 #include "/Engine/Public/RootConstants.ush"
@@ -30,3 +38,4 @@ void DispatchShaderBundleEntry(uint RecordIndex : SV_DispatchThreadID)
 		RWExecutionBuffer);
 #endif
 }
+#endif

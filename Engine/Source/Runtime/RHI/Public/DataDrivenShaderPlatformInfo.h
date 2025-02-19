@@ -136,6 +136,7 @@ class FGenericDataDrivenShaderPlatformInfo
 
 	// NOTE: When adding fields, you must also add to ParseDataDrivenShaderInfo!
 	uint32 bContainsValidPlatformInfo : 1;
+	uint32 bSupportsDLSSShaders : 1;
 
 	FGenericDataDrivenShaderPlatformInfo()
 	{
@@ -858,6 +859,12 @@ public:
 	}
 #endif
 
+	static FORCEINLINE_DEBUGGABLE const bool GetSupportsDLSSShaders(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return Infos[Platform].bSupportsDLSSShaders;
+	}
+
 	static FORCEINLINE_DEBUGGABLE const bool IsValid(const FStaticShaderPlatform Platform)
 	{
 		return Infos[Platform].bContainsValidPlatformInfo;
@@ -870,6 +877,12 @@ public:
 
 	RHI_API static TMap<FString, TFunction<bool(const FStaticShaderPlatform Platform)>> PropertyToShaderPlatformFunctionMap;
 #endif
+
+	static FORCEINLINE_DEBUGGABLE const void OverrideShaderFormatForShaderPlatform(const FStaticShaderPlatform Platform, FName ShaderFormat)
+	{
+		check(IsValid(Platform));
+		Infos[Platform].ShaderFormat = ShaderFormat;
+	}
 
 private:
 	RHI_API static void ParseDataDrivenShaderInfo(const FConfigSection& Section, uint32 Index);

@@ -351,6 +351,7 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 #if WITH_EDITOR
 	GET_SECTION_BOOL_HELPER(bCanUsePreviewPlatformForMaterialValidation);
 #endif
+	GET_SECTION_BOOL_HELPER(bSupportsDLSSShaders);
 #undef GET_SECTION_BOOL_HELPER
 #undef GET_SECTION_INT_HELPER
 #undef GET_SECTION_SUPPORT_HELPER

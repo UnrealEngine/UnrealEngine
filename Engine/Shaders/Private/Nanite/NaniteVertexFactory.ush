@@ -13,6 +13,11 @@
 #include "NaniteSceneCommon.ush"
 #include "NaniteVertexDeformation.ush"
 
+// Some platforms may configure custom shader compiler options when compiling Nanite material shaders
+#ifdef OVERRIDE_NANITE_VERTEX_FACTORY_CONFIG_USH
+#include "/Platform/Private/NaniteVertexFactoryConfig.ush"
+#endif
+
 #ifndef VIRTUAL_TEXTURE_TARGET
 #define VIRTUAL_TEXTURE_TARGET 0
 #endif

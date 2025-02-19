@@ -223,7 +223,7 @@ bool FCUDAModule::IsRHISelectedDevice(CUdevice cuDevice)
 	#endif // PLATFORM_WINDOWS
 #endif	   // PLATFORM_SUPPORTS_CUDA
 		{
-			UE_LOG(LogCUDA, Fatal, TEXT("Unsupported RHI or Platform for CUDA."));
+			UE_LOG(LogCUDA, Warning, TEXT("Unsupported RHI or Platform for CUDA."));
 		}
 
 	return false;

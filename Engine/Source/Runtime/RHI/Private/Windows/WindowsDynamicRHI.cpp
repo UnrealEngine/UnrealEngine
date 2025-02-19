@@ -23,9 +23,45 @@ enum class EWindowsRHI
 	D3D12,
 	Vulkan,
 	OpenGL,
+	Imported,
 	count
 };
 static constexpr int32 EWindowsRHICount = static_cast<int32>(EWindowsRHI::count);
+
+struct FOverrideRHI
+{
+	FString ModuleName;
+	FString RHIName;
+	ERHIFeatureLevel::Type FeatureLevel;
+};
+
+static FOverrideRHI* GetOverrideRHI()
+{
+	static bool bHasChecked = false;
+	static FOverrideRHI* Override = nullptr;
+	if (bHasChecked)
+	{
+		return Override;
+	}
+	bHasChecked = true;
+
+#if ALLOW_OTHER_PLATFORM_CONFIG
+	FString OverrideRHIPlatformName;
+	if (FParse::Value(FCommandLine::Get(), TEXT("PlatformRHI="), OverrideRHIPlatformName))
+	{
+		Override = new FOverrideRHI;
+		FConfigCacheIni* Config = FConfigCacheIni::ForPlatform(*OverrideRHIPlatformName);
+		Config->GetString(TEXT("ImportedRHI"), TEXT("ModuleName"), Override->ModuleName, GEngineIni);
+		Config->GetString(TEXT("ImportedRHI"), TEXT("ModuleName"), Override->RHIName, GEngineIni);
+		Config->GetString(TEXT("ImportedRHI"), TEXT("RHIName"), Override->RHIName, GEngineIni);
+		FString FeatureLevel;
+		Config->GetString(TEXT("ImportedRHI"), TEXT("FeatureLevel"), FeatureLevel, GEngineIni);
+		GetFeatureLevelFromName(FeatureLevel, Override->FeatureLevel);
+	}
+#endif
+	return Override;
+}
+
 
 inline const TCHAR* GetLogName(EWindowsRHI InWindowsRHI)
 {
@@ -35,6 +71,7 @@ inline const TCHAR* GetLogName(EWindowsRHI InWindowsRHI)
 	case EWindowsRHI::D3D12:  return TEXT("D3D12");
 	case EWindowsRHI::Vulkan: return TEXT("Vulkan");
 	case EWindowsRHI::OpenGL: return TEXT("OpenGL");
+	case EWindowsRHI::Imported: return *GetOverrideRHI()->RHIName;
 	default:                  return TEXT("<unknown>");
 	}
 }
@@ -47,6 +84,7 @@ inline FText GetTextName(EWindowsRHI InWindowsRHI)
 	case EWindowsRHI::D3D12:  return LOCTEXT("D3D12",      "DirectX 12");
 	case EWindowsRHI::Vulkan: return LOCTEXT("Vulkan",     "Vulkan");
 	case EWindowsRHI::OpenGL: return LOCTEXT("OpenGL",     "OpenGL");
+	case EWindowsRHI::Imported:  return FText::FromString(GetOverrideRHI()->RHIName);
 	default:                  return LOCTEXT("UnknownRHI", "<Unknown>");
 	}
 }
@@ -97,6 +135,7 @@ static const TCHAR* ModuleNameFromWindowsRHI(EWindowsRHI InWindowsRHI)
 	case EWindowsRHI::D3D12:  return TEXT("D3D12RHI");
 	case EWindowsRHI::Vulkan: return TEXT("VulkanRHI");
 	case EWindowsRHI::OpenGL: return TEXT("OpenGLDrv");
+	case EWindowsRHI::Imported: return *GetOverrideRHI()->ModuleName;
 	}
 }
 
@@ -109,6 +148,7 @@ static const TCHAR* GetRHINameFromWindowsRHI(EWindowsRHI InWindowsRHI)
 	case EWindowsRHI::D3D12:  return TEXT("DirectX 12");
 	case EWindowsRHI::Vulkan: return TEXT("Vulkan");
 	case EWindowsRHI::OpenGL: return TEXT("OpenGL");
+	case EWindowsRHI::Imported: return *GetOverrideRHI()->RHIName;
 	}
 }
 
@@ -116,14 +156,14 @@ static FString GetRHINameFromWindowsRHI(EWindowsRHI InWindowsRHI, ERHIFeatureLev
 {
 	switch (InWindowsRHI)
 	{
-	default: check(false);
-	case EWindowsRHI::D3D11:  return TEXT("DirectX 11");
 	case EWindowsRHI::D3D12:
+	default:
 	{
 		FString FeatureLevelName;
 		GetFeatureLevelName(InFeatureLevel, FeatureLevelName);
-		return FString::Printf(TEXT("DirectX 12 (%s)"), *FeatureLevelName);
+		return FString::Printf(TEXT("%s (%s)"), GetLogName(InWindowsRHI), *FeatureLevelName);
 	}
+	case EWindowsRHI::D3D11:  return TEXT("DirectX 11");
 	case EWindowsRHI::Vulkan:
 	{
 		FString FeatureLevelName;
@@ -142,6 +182,7 @@ static ERHIFeatureLevel::Type GetDefaultFeatureLevelForRHI(EWindowsRHI InWindows
 	case EWindowsRHI::D3D12:  return ERHIFeatureLevel::SM5;
 	case EWindowsRHI::Vulkan: return ERHIFeatureLevel::SM5;
 	case EWindowsRHI::OpenGL: return ERHIFeatureLevel::ES3_1;
+	case EWindowsRHI::Imported: return GetOverrideRHI()->FeatureLevel;
 	default: check(false);    return ERHIFeatureLevel::SM5;
 	}
 }
@@ -749,6 +790,11 @@ static TOptional<EWindowsRHI> ChooseForcedRHI(TOptional<ERHIFeatureLevel::Type> 
 		ForcedRHI = EWindowsRHI::D3D12;
 		Sum++;
 	}
+	if (GetOverrideRHI() != nullptr)
+	{
+		ForcedRHI = EWindowsRHI::Imported;
+		Sum++;
+	}
 
 #if WITH_EDITOR
 	if (!ForcedRHI && GIsEditor && (FParse::Param(FCommandLine::Get(), TEXT("Bindless")) || FParse::Param(FCommandLine::Get(), TEXT("BindlessRT"))))
@@ -759,8 +805,8 @@ static TOptional<EWindowsRHI> ChooseForcedRHI(TOptional<ERHIFeatureLevel::Type> 
 
 	if (Sum > 1)
 	{
-		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("RHIOptionsError", "-d3d12/dx12, -d3d11/dx11, -vulkan, and -opengl are mutually exclusive options, but more than one was specified on the command-line."));
-		UE_LOG(LogRHI, Fatal, TEXT("-d3d12, -d3d11, -vulkan, and -opengl are mutually exclusive options, but more than one was specified on the command-line."));
+		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("RHIOptionsError", "-d3d12/dx12, -d3d11/dx11, -vulkan, -opengl, and -platformrhi are mutually exclusive options, but more than one was specified on the command-line."));
+		UE_LOG(LogRHI, Fatal, TEXT("-d3d12, -d3d11, -vulkan, -opengl, and -platformrhi are mutually exclusive options, but more than one was specified on the command-line."));
 	}
 
 	// FeatureLevelES31 is also a command line override, so it will determine the underlying RHI unless one is specified
@@ -786,6 +832,11 @@ static TOptional<EWindowsRHI> ChooseForcedRHI(TOptional<ERHIFeatureLevel::Type> 
 static TOptional<ERHIFeatureLevel::Type> GetForcedFeatureLevel()
 {
 	TOptional<ERHIFeatureLevel::Type> ForcedFeatureLevel{};
+
+	if (GetOverrideRHI() != nullptr)
+	{
+		ForcedFeatureLevel = GetOverrideRHI()->FeatureLevel;
+	}
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("es31")) || FParse::Param(FCommandLine::Get(), TEXT("FeatureLevelES31")) || FParse::Param(FCommandLine::Get(), TEXT("FeatureLevelES3_1")))
 	{

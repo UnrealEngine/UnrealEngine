@@ -689,6 +689,10 @@ public:
 	{
 		TargetPlatformControls->GetAllDevices(OutDevices);
 	}
+	virtual void RefreshAllDevices() override
+	{
+		TargetPlatformControls->RefreshAllDevices();
+	}
 	virtual FName GetZlibReplacementFormat() const override 
 	{
 		return TargetPlatformControls->GetZlibReplacementFormat();

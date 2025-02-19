@@ -134,7 +134,14 @@ class FEmitCubemapShadowVS : public FNaniteGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportNanite(Parameters.Platform);
+		if (DoesPlatformSupportNanite(Parameters.Platform))
+		{
+			FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+			const bool bSupportsVertexShaderLayer = FDataDrivenShaderPlatformInfo::GetSupportsVertexShaderLayer(Parameters.Platform);
+			return (PermutationVector.Get<FUseGeometryShader>() || bSupportsVertexShaderLayer);
+		}
+		return false;
 	}
 
 	static void ModifyCompilationEnvironment( const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment )

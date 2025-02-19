@@ -750,13 +750,14 @@ bool UCookOnTheFlyServer::StartCookOnTheFly(FCookOnTheFlyStartupOptions InCookOn
 	if (CookOnTheFlyNetworkServer->Start())
 	{
 		TArray<TSharedPtr<FInternetAddr>> ListenAddresses;
-		if (CookOnTheFlyNetworkServer->GetAddressList(ListenAddresses))
-		{
-			UE_LOG(LogCook, Display, TEXT("Unreal Network File Server is ready for client connections on %s!"), *ListenAddresses[0]->ToString(true));
-		}
-		else
+		if (!CookOnTheFlyNetworkServer->GetAddressList(ListenAddresses))
 		{
 			UE_LOG(LogCook, Fatal, TEXT("Unable to get any ListenAddresses for Unreal Network file server!"));
+		}
+
+		if (ListenAddresses.Num() > 0)
+		{
+			UE_LOG(LogCook, Display, TEXT("Unreal Network File Server is ready for client connections on %s!"), *ListenAddresses[0]->ToString(true));
 		}
 	}
 	else

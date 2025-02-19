@@ -1375,6 +1375,119 @@ public:
 					return CheckTestData(Data, Width * sizeof(uint32), PatternSize, FIntPoint::ZeroValue, PatternSize, FIntPoint::ZeroValue, ImageIndex);
 				}));
 			}
+
+			// Read surface data
+			{
+				const TCHAR* TestName = TEXT("Read Surface Data");
+				const FIntPoint Extent(16, 16);
+				const FIntRect ReadRegion(5, 3, 13, 11);
+				const int32 PaletteSize = 30;
+				const FVector4f Palette[PaletteSize] = {
+					FVector4f(0.2f, 0.4f, 0.6f, 1.0f),
+					FVector4f(0.6f, 0.8f, 1.0f, 1.0f),
+					FVector4f(0.6f, 0.6f, 0.2f, 1.0f),
+					FVector4f(0.4f, 0.4f, 0.6f, 1.0f),
+					FVector4f(0.8f, 0.6f, 0.2f, 1.0f),
+					FVector4f(0.0f, 0.4f, 0.4f, 1.0f),
+					FVector4f(0.2f, 0.6f, 1.0f, 1.0f),
+					FVector4f(0.6f, 0.2f, 0.0f, 1.0f),
+					FVector4f(0.8f, 0.8f, 0.6f, 1.0f),
+					FVector4f(0.4f, 0.4f, 0.4f, 1.0f),
+					FVector4f(1.0f, 0.8f, 0.4f, 1.0f),
+					FVector4f(0.4f, 0.6f, 0.8f, 1.0f),
+					FVector4f(0.4f, 0.2f, 0.4f, 1.0f),
+					FVector4f(0.6f, 0.6f, 0.8f, 1.0f),
+					FVector4f(0.8f, 0.8f, 0.8f, 1.0f),
+					FVector4f(0.4f, 0.6f, 0.6f, 1.0f),
+					FVector4f(0.8f, 0.8f, 0.4f, 1.0f),
+					FVector4f(0.8f, 0.4f, 0.0f, 1.0f),
+					FVector4f(0.6f, 0.6f, 1.0f, 1.0f),
+					FVector4f(0.0f, 0.4f, 0.8f, 1.0f),
+					FVector4f(0.6f, 0.8f, 0.8f, 1.0f),
+					FVector4f(0.6f, 0.6f, 0.6f, 1.0f),
+					FVector4f(1.0f, 0.8f, 0.0f, 1.0f),
+					FVector4f(0.0f, 0.6f, 0.6f, 1.0f),
+					FVector4f(0.6f, 0.8f, 0.2f, 1.0f),
+					FVector4f(1.0f, 0.6f, 0.0f, 1.0f),
+					FVector4f(0.6f, 0.6f, 0.4f, 1.0f),
+					FVector4f(0.4f, 0.8f, 0.8f, 1.0f),
+					FVector4f(0.2f, 0.6f, 0.4f, 1.0f),
+					FVector4f(0.8f, 0.8f, 0.2f, 1.0f),
+				};
+
+				const FRHITextureCreateDesc SourceDesc =
+					FRHITextureCreateDesc::Create2D(TestName)
+					.SetExtent(Extent.X, Extent.Y)
+					.SetFormat(PF_A32B32G32R32F);
+
+				FTextureRHIRef SourceTexture = RHICreateTexture(SourceDesc);
+
+				uint32 Stride = 0;
+				void* Data = RHICmdList.LockTexture2D(SourceTexture, 0, RLM_WriteOnly, Stride, false);
+				for (int32 Y = 0; Y < Extent.Y; Y++)
+				{
+					FVector4f* Ptr = (FVector4f*)((uint8*)Data + (Y * Stride));
+					for (int32 X = 0; X < Extent.X; X++)
+					{
+						const int32 SurfaceIndex = (Y * Extent.X) + X;
+						const int32 PaletteIndex = SurfaceIndex % PaletteSize;
+						*Ptr++ = Palette[PaletteIndex];
+					}
+				}
+				RHICmdList.UnlockTexture2D(SourceTexture, 0, false);
+
+				RHICmdList.SubmitCommandsAndFlushGPU();
+
+				TArray<FColor> OutData;
+				FReadSurfaceDataFlags Flags;
+				Flags.SetLinearToGamma(false);
+				GDynamicRHI->RHIReadSurfaceData(SourceTexture, ReadRegion, OutData, Flags);
+
+				const auto ValidateRHIReadSurfaceData = [&]()
+				{
+					FString SampleStr;
+					TArray<TTuple<int, int, FVector4, FVector4>> InvalidSamples;
+					for (int32 Y = ReadRegion.Min.Y; Y < ReadRegion.Max.Y; Y++)
+					{
+						for (int32 X = ReadRegion.Min.X; X < ReadRegion.Max.X; X++)
+						{
+							const int32 SurfaceIndex = (Y * Extent.X) + X;
+							const int32 PaletteIndex = SurfaceIndex % PaletteSize;
+							const int32 ReadIndex = ((Y - ReadRegion.Min.Y) * ReadRegion.Width()) + (X - ReadRegion.Min.X);
+							const FVector4f Expected = Palette[PaletteIndex];
+							const FVector4f Sample = FVector4f((float)OutData[ReadIndex].R / 255.0f, (float)OutData[ReadIndex].G / 255.0f, (float)OutData[ReadIndex].B / 255.0f, (float)OutData[ReadIndex].A / 255.0f);
+							if (Sample != Expected)
+							{
+								SampleStr.Append(TEXT("X"));
+								InvalidSamples.Add(MakeTuple(X, Y, Sample, Expected));
+							}
+							else
+							{
+								SampleStr.Append(TEXT("."));
+							}
+						}
+						SampleStr.Append(TEXT("\n"));
+					}
+
+					if (InvalidSamples.Num())
+					{
+						UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test failed. \"%s\""), TestName);
+						UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("%s results:\n%s"), TestName, *SampleStr);
+						for (const auto& InvalidSample : InvalidSamples)
+						{
+							UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("[%2d, %2d]: [%3.2f, %3.2f, %3.2f, %3.2f] != [%3.2f, %3.2f, %3.2f, %3.2f]"),
+								InvalidSample.Get<0>(), InvalidSample.Get<1>(),
+								InvalidSample.Get<2>().X, InvalidSample.Get<2>().Y, InvalidSample.Get<2>().Z, InvalidSample.Get<2>().W,
+								InvalidSample.Get<3>().X, InvalidSample.Get<3>().Y, InvalidSample.Get<3>().Z, InvalidSample.Get<3>().W);
+						}
+						return false;
+					}
+					UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"%s\""), TestName);
+					return true;
+				};
+
+				RUN_TEST(ValidateRHIReadSurfaceData());
+			}
 		}
 
 		return bResult;

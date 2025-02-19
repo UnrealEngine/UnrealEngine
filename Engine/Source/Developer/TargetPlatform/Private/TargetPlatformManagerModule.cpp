@@ -1059,13 +1059,14 @@ protected:
 			SlowTask.EnterProgressFrame(1);
 
 #if WITH_EDITOR
-			// if we have the editor and we are using -game
+			// if we have the editor and we are using -game (but not with -platformrhi)
 			// only need to instantiate the current platform if we are not using OverrideSP command
 			// If we are using OverrideSP command that means our SP is a preview SP 
 			// Because of that we must also load the TPS of the Platform we are previewing.
 			if (IsRunningGame())
 			{
-				if ((PlatformName != FPlatformProperties::IniPlatformName()) && 
+				static bool bUsingPlatformRHI = FString(FCommandLine::Get()).Contains(TEXT("-platformrhi="));
+				if (!bUsingPlatformRHI && PlatformName != FPlatformProperties::IniPlatformName() && 
 					(PlatformName != PlatformNamePreview))
 				{
 					continue;

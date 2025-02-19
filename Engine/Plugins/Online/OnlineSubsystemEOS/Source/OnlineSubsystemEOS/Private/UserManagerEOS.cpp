@@ -121,7 +121,7 @@ static inline EOS_EExternalCredentialType ToEOS_EExternalCredentialTypeLegacy(FN
 	{
 		return EOS_EExternalCredentialType::EOS_ECT_XBL_XSTS_TOKEN;
 	}
-	else if (OSSName == SWITCH_SUBSYSTEM)
+	else if (OSSName == NINTENDO_SUBSYSTEM)
 	{
 		if (AccountCredentials.Type == TEXT("NintendoAccount"))
 		{
@@ -163,7 +163,7 @@ static inline EOS_EExternalCredentialType ToEOS_EExternalCredentialType(FName OS
 	{
 		return EOS_EExternalCredentialType::EOS_ECT_XBL_XSTS_TOKEN;
 	}
-	else if (OSSName == SWITCH_SUBSYSTEM)
+	else if (OSSName == NINTENDO_SUBSYSTEM)
 	{
 		if (Settings.NintendoTokenType == TEXT("NintendoAccount"))
 		{

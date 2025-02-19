@@ -566,11 +566,11 @@ public:
 		uint64 D = 0;
 		uint64 K = 0;
 		int32 R = 0;
-		int8 HaveT : 1;
-		int8 HaveN : 1;
-		int8 HaveD : 1;
-		int8 HaveR : 1;
-		int8 HaveK : 1;
+		uint8 HaveT : 1;
+		uint8 HaveN : 1;
+		uint8 HaveD : 1;
+		uint8 HaveR : 1;
+		uint8 HaveK : 1;
 	};
 
 	FDashMPD_SegmentTimelineType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)
@@ -611,8 +611,8 @@ public:
 		}
 		uint64 T = 0;
 		uint64 D = 0;
-		int8 HaveT : 1;
-		int8 HaveD : 1;
+		uint8 HaveT : 1;
+		uint8 HaveD : 1;
 	};
 
 	FDashMPD_FailoverContentType(const TCHAR* Name, const TCHAR* Data) : Super(Name, Data)

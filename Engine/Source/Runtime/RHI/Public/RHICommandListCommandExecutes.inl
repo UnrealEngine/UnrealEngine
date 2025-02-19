@@ -244,10 +244,12 @@ void FRHICommandDispatchComputeShaderBundle::Execute(FRHICommandListBase& CmdLis
 	for (int32 DispatchIndex = 0; DispatchIndex < Dispatches.Num(); ++DispatchIndex)
 	{
 		FRHIShaderBundleComputeDispatch& Dispatch = Dispatches[DispatchIndex];
+#if !PLATFORM_USE_FALLBACK_PSO
 		if (Dispatch.RecordIndex != ~uint32(0u) && Dispatch.PipelineState)
 		{
 			Dispatch.RHIPipeline = ExecuteSetComputePipelineState(Dispatch.PipelineState);
 		}
+#endif
 	}
 	INTERNAL_DECORATOR_COMPUTE(RHIDispatchComputeShaderBundle)(ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches, bEmulated);
 }
@@ -259,10 +261,12 @@ void FRHICommandDispatchGraphicsShaderBundle::Execute(FRHICommandListBase& CmdLi
 	for (int32 DispatchIndex = 0; DispatchIndex < Dispatches.Num(); ++DispatchIndex)
 	{
 		FRHIShaderBundleGraphicsDispatch& Dispatch = Dispatches[DispatchIndex];
+#if !PLATFORM_USE_FALLBACK_PSO
 		if (Dispatch.RecordIndex != ~uint32(0u) && Dispatch.PipelineState)
 		{
 			Dispatch.RHIPipeline = ExecuteSetGraphicsPipelineState(Dispatch.PipelineState);
 		}
+#endif
 	}
 	INTERNAL_DECORATOR_COMPUTE(RHIDispatchGraphicsShaderBundle)(ShaderBundle, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches, bEmulated);
 }
@@ -453,6 +457,12 @@ void FRHICommandSetAsyncComputeBudget::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(SetAsyncComputeBudget);
 	INTERNAL_DECORATOR_COMPUTE(RHISetAsyncComputeBudget)(Budget);
+}
+
+void FRHICommandSetComputeBudget::Execute(FRHICommandListBase& CmdList)
+{
+	RHISTAT(SetComputeBudget);
+	INTERNAL_DECORATOR(RHISetComputeBudget)(Budget);
 }
 
 void FRHICommandCopyToStagingBuffer::Execute(FRHICommandListBase& CmdList)

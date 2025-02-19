@@ -70,6 +70,13 @@ public:
 		return new FRHIBoundShaderState(); 
 	}
 
+#if PLATFORM_SUPPORTS_MESH_SHADERS && PLATFORM_USE_FALLBACK_PSO
+	virtual FBoundShaderStateRHIRef RHICreateBoundShaderState(FRHIAmplificationShader* AmplificationShader, FRHIMeshShader* MeshShader, FRHIPixelShader* PixelShader) final override
+	{
+		return new FRHIBoundShaderState();
+	}
+#endif
+
 	virtual void RHISetComputeShader(FRHIComputeShader* ComputeShader) final override
 	{
 

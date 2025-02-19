@@ -181,6 +181,10 @@ public sealed class BuildCMakeLib : BuildCommand
 			{
 				return null;
 			}
+			else if (File.Exists(ToolchainName))
+			{
+				return new FileReference(ToolchainName);
+			}
 
 			// First check for an overriden toolchain in the BuildForUE/Platform directory
 			FileReference ToolChainPath = FileReference.Combine(GetTargetLibBuildScriptDirectory(TargetLib), IsPlatformExtension ? "" : PlatformOrGroupName, ToolchainName);

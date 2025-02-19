@@ -298,8 +298,9 @@ void BuildGridTilesCS(
 	if (all(PageGridCoord < PageGridResolution))
 	{
 		float3 PageGridTranslatedWorldCenter = PageGridCoord * PageGridCoordToTranslatedWorldCenterScale + PageGridCoordToTranslatedWorldCenterBias;
+		const uint NumCulledBounds = min(SharedNumCulledBounds, MAX_CULLED_TILES);
 
-		for (uint IndexInCulledBoundsList = 0; IndexInCulledBoundsList < SharedNumCulledBounds; ++IndexInCulledBoundsList)
+		for (uint IndexInCulledBoundsList = 0; IndexInCulledBoundsList < NumCulledBounds; ++IndexInCulledBoundsList)
 		{
 			uint UpdateBoundsIndex = SharedCulledBoundsList[IndexInCulledBoundsList];
 

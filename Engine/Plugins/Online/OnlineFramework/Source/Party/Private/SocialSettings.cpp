@@ -19,7 +19,7 @@ FAutoConsoleVariableRef CVarMaxPartySize(
 USocialSettings::USocialSettings()
 {
 	// Switch is the only default supported OSS that does not itself support multiple environments
-	OssNamesWithEnvironmentIdPrefix.Add(SWITCH_SUBSYSTEM);
+	OssNamesWithEnvironmentIdPrefix.Add(NINTENDO_SUBSYSTEM);
 }
 
 FString USocialSettings::GetUniqueIdEnvironmentPrefix(ESocialSubsystem SubsystemType)

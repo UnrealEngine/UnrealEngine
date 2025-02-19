@@ -26,7 +26,7 @@ static inline EOSSValue ToEOSSValue(FName OSSName)
 	{
 		return EOSSValue::PS4;
 	}
-	else if (OSSName == SWITCH_SUBSYSTEM)
+	else if (OSSName == NINTENDO_SUBSYSTEM)
 	{
 		return EOSSValue::Switch;
 	}
@@ -49,7 +49,7 @@ static inline FName ToOSSName(EOSSValue OSSValue)
 	}
 	else if (OSSValue == EOSSValue::Switch)
 	{
-		return SWITCH_SUBSYSTEM;
+		return NINTENDO_SUBSYSTEM;
 	}
 	else if (OSSValue == EOSSValue::Apple)
 	{
