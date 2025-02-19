@@ -31,6 +31,8 @@
 #include "LevelInstance/LevelInstanceActor.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
 
+#include "EngineUtils.h"
+
 bool bShallowWaterRiverDebugVisualize = false;
 FAutoConsoleVariableRef CVarShallowWaterRiverDebugVisualize(TEXT("r.ShallowWater.RiverDebugVisualize"), bShallowWaterRiverDebugVisualize, TEXT(""));
 
@@ -66,6 +68,37 @@ UShallowWaterRiverComponent::UShallowWaterRiverComponent(const FObjectInitialize
 
 }
 
+TObjectPtr<AFFTOceanPatchActor> UShallowWaterRiverComponent::FindOrCreateFFTOceanPatchSingleton(UWorld* World)
+{
+	AFFTOceanPatchActor* Actor = nullptr;
+	if (!World)
+	{
+		UE_LOG(LogShallowWater, Warning, TEXT("No valid World."));
+	}
+	else
+	{
+		const TActorIterator<AFFTOceanPatchActor> ActorIterator(World);
+		if (ActorIterator)
+		{
+			Actor = *ActorIterator;
+		}
+		else
+		{
+			FActorSpawnParameters SpawnInfo;
+			SpawnInfo.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			Actor = World->SpawnActor<AFFTOceanPatchActor>(SpawnInfo);
+			
+			Actor->PostLoad();
+		}
+
+		if (!Actor)
+		{
+			UE_LOG(LogShallowWater, Warning, TEXT("No singleton actor could be found or created."));
+		}
+	}
+	return TObjectPtr<AFFTOceanPatchActor>(Actor);
+}
+
 void UShallowWaterRiverComponent::PostLoad()
 {
 	Super::PostLoad();	
@@ -85,7 +118,7 @@ void UShallowWaterRiverComponent::PostLoad()
 		RiverSimSystem->Activate();
 	}
 
-	bRenderStateTickInitialize = false;		
+	bRenderStateTickInitialize = false;
 }
 
 void UShallowWaterRiverComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -593,11 +626,17 @@ void UShallowWaterRiverComponent::Rebuild()
 		BakedWaterSurfaceNormalRT = NewObject<UTextureRenderTarget2D>(this);	
 		BakedWaterSurfaceNormalRT->InitAutoFormat(1, 1);
 		RiverSimSystem->SetVariableTextureRenderTarget(FName("NormalRT"), BakedWaterSurfaceNormalRT);
-
-		NormalDetailRT = NewObject<UTextureRenderTarget2D>(this);	
-		NormalDetailRT->InitAutoFormat(1, 1);
-		RiverSimSystem->SetVariableTextureRenderTarget(FName("NormalDetailRT"), NormalDetailRT);
 	}
+
+	TObjectPtr<AFFTOceanPatchActor> OceanPatchActor = FindOrCreateFFTOceanPatchSingleton(GetWorld());
+	if (OceanPatchActor == nullptr)
+	{
+		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Rebuild() - No valid ocean patch actor can be found"));
+		return;
+	}
+		
+	NormalDetailRT = OceanPatchActor->OceanNormalRT;
+		RiverSimSystem->SetVariableTextureRenderTarget(FName("NormalDetailRT"), NormalDetailRT);
 
 	bIsInitialized = true;
 }
@@ -923,6 +962,14 @@ void UShallowWaterRiverComponent::OnWaterInfoTextureArrayCreated(const UTextureR
 
 void UShallowWaterRiverComponent::UpdateRenderState()
 {
+	TObjectPtr<AFFTOceanPatchActor> OceanPatchActor = FindOrCreateFFTOceanPatchSingleton(GetWorld());
+	if (OceanPatchActor == nullptr)
+	{
+		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Rebuild() - No valid ocean patch actor can be found"));
+		return;
+	}
+	NormalDetailRT = OceanPatchActor->OceanNormalRT;
+
 	if (BakedSimMaterial == nullptr)
 	{
 		BakedSimMaterial = LoadObject<UMaterialInstance>(nullptr, TEXT("/WaterAdvanced/Niagara/Materials/SW_Water_Material_River.SW_Water_Material_River"));
@@ -966,6 +1013,9 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 		RiverSimSystem->SetVariableBool(FName("DebugRenderBottomContour"), RenderState == EShallowWaterRenderState::DebugRenderBottomContour);
 		RiverSimSystem->SetVariableBool(FName("DebugRenderFoam"), RenderState == EShallowWaterRenderState::DebugRenderFoam);
 		RiverSimSystem->SetVariableBool(FName("ReadCachedSim"), bReadBakedSim);
+		
+		RiverSimSystem->SetVariableTextureRenderTarget("OceanNormalRT", NormalDetailRT);
+		RiverSimSystem->ResetSystem();
 	}
 
 	for (TSoftObjectPtr<AWaterBody > CurrWaterBody : AllWaterBodies)
@@ -1038,11 +1088,6 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 	}
 
 	bRenderStateTickInitialize = true;
-
-	if (RiverSimSystem != nullptr)
-	{	
-		RiverSimSystem->ResetSystem();
-	}
 }
 
 void UShallowWaterRiverComponent::SetWaterMIDParameters(UMaterialInstanceDynamic* WaterMID)

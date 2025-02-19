@@ -8,14 +8,11 @@
 #include "Components/PrimitiveComponent.h"
 #include "BakedShallowWaterSimulationComponent.h"
 #include "Math/Float16Color.h"
-#include "CoreMinimal.h"
-#include "Engine/EngineTypes.h"
-#include "NiagaraBakerOutput.h"
-#include "NiagaraBakerSettings.h"
 #include "NiagaraSystem.h"
 #include "UObject/GCObject.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/TextureRenderTarget2DArray.h"
+#include "FFTOceanPatchActor.h"
 #include "ShallowWaterRiverActor.generated.h"
 
 class UNiagaraComponent;
@@ -41,6 +38,10 @@ class WATERADVANCED_API UShallowWaterRiverComponent : public UPrimitiveComponent
 	GENERATED_UCLASS_BODY()
 
 public:
+	// Find/create the level set renderer singleton actor as required. Return whether the found or created actor.
+	static TObjectPtr<AFFTOceanPatchActor> FindOrCreateFFTOceanPatchSingleton(UWorld* World);
+
+
 	UPROPERTY(EditAnywhere, Category = "Simulation", meta = (DisplayName = "Niagara River Simulation"))
 	TObjectPtr <class UNiagaraSystem> NiagaraRiverSimulation;
 
