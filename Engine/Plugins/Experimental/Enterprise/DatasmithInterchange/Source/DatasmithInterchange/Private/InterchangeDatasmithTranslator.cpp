@@ -125,6 +125,8 @@ static TSet<FString> ExcludedFormats{
 	TEXT("3dm"),
 };
 
+FRWLock UInterchangeDatasmithTranslator::StaticMeshDataNodeLock;
+
 TArray<FString> UInterchangeDatasmithTranslator::GetSupportedFormats() const
 {
 	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Interchange.FeatureFlags.Import.CAD"), false);
