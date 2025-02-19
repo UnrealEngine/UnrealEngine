@@ -184,7 +184,7 @@ FText FPCGNodeVisualLogs::GetSummaryText(const FPCGPerNodeVisualLogs& InLogs, co
 		{
 			if (Summary.IsEmpty())
 			{
-				Summary = FText::Format(LOCTEXT("NodeTooltipLogEmpty", "{1}: {2}"), MessageVerbosity, LogEntry.Message);
+				Summary = FText::Format(LOCTEXT("NodeTooltipLogEmpty", "{0}: {1}"), MessageVerbosity, LogEntry.Message);
 			}
 			else
 			{
