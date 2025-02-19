@@ -1369,6 +1369,7 @@ void SAssetView::Construct( const FArguments& InArgs )
 			.Padding(FMargin(0, 14, 0, 0))
 			[
 				SNew(SScrollBox)
+				.Visibility( this, &SAssetView::IsAssetShowWarningTextVisible )
 				+SScrollBox::Slot()
 				[
 					// A warning to display when there are no assets to show

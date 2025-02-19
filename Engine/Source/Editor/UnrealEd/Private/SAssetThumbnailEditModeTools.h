@@ -38,6 +38,9 @@ public:
 	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
 
+	/** True if currently editing the thumbnail, false otherwise */
+	bool IsEditingThumbnail() const;
+
 protected:
 	/** Gets the visibility for the primitives toolbar */
 	EVisibility GetPrimitiveToolsVisibility() const;
@@ -65,6 +68,9 @@ protected:
 	TWeakPtr<FAssetThumbnail> AssetThumbnail;
 
 private:
+	/** True if currently editing the thumbnail, false otherwise */
+	bool bIsEditing = false;
+
 	// Never access this directly.
 	mutable TWeakObjectPtr<USceneThumbnailInfo> SceneThumbnailInfoPtr;
 };

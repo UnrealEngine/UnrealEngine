@@ -215,8 +215,7 @@ FReply SAssetThumbnailEditModeTools::OnMouseButtonDown(const FGeometry& MyGeomet
 				bModifiedThumbnailWhileDragging = false;
 				DragStartLocation = FIntPoint(FMath::TruncToInt32(MouseEvent.GetScreenSpacePosition().X), FMath::TruncToInt32(MouseEvent.GetScreenSpacePosition().Y));
 
-				// Keep the widget hovered so that the view can maintain a hovered state on the whole widget while dragging the mouse even outside its bounds
-				SetHover(true);
+				bIsEditing = true;
 				return FReply::Handled().CaptureMouse(AsShared()).UseHighPrecisionMouseMovement(AsShared()).PreventThrottling();
 			}
 		}
@@ -243,9 +242,7 @@ FReply SAssetThumbnailEditModeTools::OnMouseButtonUp(const FGeometry& MyGeometry
 			bModifiedThumbnailWhileDragging = false;
 		}
 
-		// Reset the Hover to being changed automatically
-		// since the mouse position is reset as well inside the thumbnail there will be no need to force it changing here
-		SetHover(TAttribute<bool>());
+		bIsEditing = false;
 		return FReply::Handled().ReleaseMouseCapture().SetMousePos(DragStartLocation);
 	}
 
@@ -315,6 +312,11 @@ FCursorReply SAssetThumbnailEditModeTools::OnCursorQuery(const FGeometry& MyGeom
 	return HasMouseCapture() ? 
 		FCursorReply::Cursor(EMouseCursor::None) :
 		FCursorReply::Cursor(EMouseCursor::Default);
+}
+
+bool SAssetThumbnailEditModeTools::IsEditingThumbnail() const
+{
+	return bIsEditing;
 }
 
 USceneThumbnailInfo* SAssetThumbnailEditModeTools::GetSceneThumbnailInfo() const
