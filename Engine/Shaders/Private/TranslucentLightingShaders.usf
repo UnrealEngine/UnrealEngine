@@ -82,25 +82,35 @@ void WriteToSliceMainGS(triangle FWriteToSliceVertexOutput Input[3], inout Trian
 	OutStream.Append(Vertex2);
 }
 
+#ifdef FilterTranslucentVolumeCS
+
+/** Filter pass ouputs. */
+RWTexture3D<float4> RWTranslucencyLightingVolumeAmbient;
+RWTexture3D<float4> RWTranslucencyLightingVolumeDirectional;
+
 /** Filter pass inputs. */
 Texture3D TranslucencyLightingVolumeAmbient;
 SamplerState TranslucencyLightingVolumeAmbientSampler;
 Texture3D TranslucencyLightingVolumeDirectional;
 SamplerState TranslucencyLightingVolumeDirectionalSampler;
 
+uint3 VolumeSize;
 float TexelSize;
 
 /** Filters the volume lighting to reduce aliasing. */
-void FilterMainPS(
-	FWriteToSliceGeometryOutput Input,
-	out float4 OutColor0 : SV_Target0,
-	out float4 OutColor1 : SV_Target1
-	)
+[numthreads(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y, THREADGROUP_SIZE_Z)]
+void FilterTranslucentVolumeCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
+	uint3 VolumeCoord = DispatchThreadId.xyz;
+
+	if (any(VolumeCoord >= VolumeSize))
+	{
+		return;
+	}
 	float4 TextureValue0 = 0;
 	float4 TextureValue1 = 0;
 
-	float3 VolumeUV = float3(Input.Vertex.UV, (Input.LayerIndex + .5f) * TexelSize);
+	float3 VolumeUV = (VolumeCoord + 0.5f) * TexelSize;
 
 #define USE_FILTER 1
 
@@ -135,9 +145,11 @@ void FilterMainPS(
 
 #endif
 	
-	OutColor0 = TextureValue0 * InvWeight;
-	OutColor1 = TextureValue1 * InvWeight;
+	RWTranslucencyLightingVolumeAmbient[DispatchThreadId] = TextureValue0 * InvWeight;
+	RWTranslucencyLightingVolumeDirectional[DispatchThreadId] = TextureValue1 * InvWeight;
 }
+
+#endif // FilterTranslucentVolumeCS
 
 #include "CubemapCommon.ush"
 
@@ -155,7 +167,7 @@ void InjectAmbientCubemapMainPS(
 #endif // FEATURE_LEVEL
 
 
-#ifdef DEBUG_TRANSLUCENCY_LIGHTING_VOLUME_CS
+#ifdef DebugTranslucencyLightingVolumeCS
 
 #include "/Engine/Private/ShaderPrint.ush"
 
@@ -222,5 +234,5 @@ void DebugTranslucencyLightingVolumeCS(
 
 	}
 }
-#endif // DEBUG_TRANSLUCENCY_LIGHTING_VOLUME_CS
+#endif // DebugTranslucencyLightingVolumeCS
 
