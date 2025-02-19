@@ -739,6 +739,7 @@ protected:
 	/** Gets the max size of the name area for an asset */
 	FOptionalSize GetMaxAssetNameHeight() const;
 
+	const FSlateBrush* GetFolderSlotBackgroundImage() const;
 	const FSlateBrush* GetFolderBackgroundImage() const;
 	const FSlateBrush* GetFolderBackgroundShadowImage() const;
 

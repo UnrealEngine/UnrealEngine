@@ -2184,9 +2184,10 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 		constexpr float NameAreaBoxLeftRightBotPadding = 4.f;
 		constexpr float NameAreaBoxTopPadding = 6.f;
 		constexpr float ClassNameMaxHeight = 14.f;
+		const FMargin FolderImagePadding = FMargin(2.f, 2.f, 2.f, 2.f);
 
 		ChildSlot
-		.Padding(FMargin(BorderPadding, BorderPadding, 0.f, 0.f))
+		.Padding(FMargin(BorderPadding, BorderPadding, 0.f, 1.f))
 		[
 			// Drop shadow border
 			SNew(SBorder)
@@ -2209,13 +2210,19 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 
 							// Thumbnail
 							+ SOverlay::Slot()
+							.Padding(IsFolder() ? FolderImagePadding : 0.f)
 							[
-								// The remainder of the space is reserved for the name.
-								SNew(SBox)
-								.WidthOverride(this, &SAssetTileItem::GetThumbnailBoxSize)
-								.HeightOverride(this, &SAssetTileItem::GetThumbnailBoxSize)
+								SNew(SBorder)
+								.Padding(0.f)
+								.BorderImage(IsFolder() ? TAttribute<const FSlateBrush*>(this, &SAssetTileItem::GetFolderSlotBackgroundImage) : FAppStyle::GetNoBrush())
 								[
-									ItemContents
+									// The remainder of the space is reserved for the name.
+									SNew(SBox)
+									.WidthOverride(this, &SAssetTileItem::GetThumbnailBoxSize)
+									.HeightOverride(this, &SAssetTileItem::GetThumbnailBoxSize)
+									[
+										ItemContents
+									]
 								]
 							]
 
@@ -2505,7 +2512,8 @@ FOptionalSize SAssetTileItem::GetStateIconImageSize() const
 
 FOptionalSize SAssetTileItem::GetThumbnailBoxSize() const
 {
-	return UE::Editor::ContentBrowser::IsNewStyleEnabled() ? FOptionalSize(ThumbnailDimension.Get()) : FOptionalSize(ItemWidth.Get()- ThumbnailPadding);
+	const float ThumbnailSizeOffset = IsFolder() ? -4.f : 0.f;
+	return UE::Editor::ContentBrowser::IsNewStyleEnabled() ? FOptionalSize(ThumbnailDimension.Get() + ThumbnailSizeOffset) : FOptionalSize(ItemWidth.Get()- ThumbnailPadding);
 }
 
 EVisibility SAssetTileItem::GetTinyFolderNameOverlayVisibility() const
@@ -2515,7 +2523,7 @@ EVisibility SAssetTileItem::GetTinyFolderNameOverlayVisibility() const
 		return EVisibility::Collapsed;
 	}
 	// Use the name area visibility so that if the logic change we will still show the overlay only when that's not visible
-	return GetNameAreaVisibility() != EVisibility::Visible && IsFolder() ? EVisibility::Visible : EVisibility::Collapsed;
+	return GetNameAreaVisibility() != EVisibility::Visible && IsFolder() ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
 }
 
 EVisibility SAssetTileItem::GetAssetClassLabelVisibility() const
@@ -2565,6 +2573,20 @@ FSlateFontInfo SAssetTileItem::GetThumbnailFont() const
 		const static FName RegularFont("ContentBrowser.AssetTileViewNameFont");
 		return FAppStyle::GetFontStyle(RegularFont);
 	}
+}
+
+const FSlateBrush* SAssetTileItem::GetFolderSlotBackgroundImage() const
+{
+	const bool bIsSelected = IsSelected.IsBound() ? IsSelected.Execute() : false;
+	const bool bIsHoveredOrDraggedOver = IsHovered() || bDraggedOver;
+
+	if (bIsSelected || bIsHoveredOrDraggedOver)
+	{
+		static const FLazyName SelectedOrHovered("ContentBrowser.AssetTileItem.FolderAreaBackground"); // Panel
+		return FAppStyle::Get().GetBrush(SelectedOrHovered);
+	}
+
+	return FStyleDefaults::GetNoBrush();
 }
 
 const FSlateBrush* SAssetTileItem::GetFolderBackgroundImage() const
