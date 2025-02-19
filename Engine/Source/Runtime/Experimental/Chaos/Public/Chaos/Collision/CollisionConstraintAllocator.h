@@ -80,14 +80,15 @@ namespace Chaos
 
 			/**
 			 * Set the constraint as Active - it will be added to the graph and solved this tick.
-			 * NOTE: This actually just enqueues the constraint - actual activation happens after the parallel phase is done.
+			 * NOTE: The definitive active constraints list is compiled after the parallel phase 
+			 * is complete (FCollisionConstraintAllocator::ProcessNewConstraints).
 			 */
 			bool ActivateConstraint(FPBDCollisionConstraint* Constraint)
 			{
-				// When we wake an Island, we reactivate all constraints for all dynamic particles in the island. This
-				// results in duplicate calls to active for constraints involving two dynamic particles, hence the check for CurrentEpoch.
-				// @todo(chaos): fix duplicate calls from island wake. See UpdateSleepState in IslandManager.cpp
 				FPBDCollisionConstraintContainerCookie& Cookie = Constraint->GetContainerCookie();
+				// Use the LastUsedEpoch to catch duplicate add attempts. This is still possible
+				// via rewind/resim and InjectCollision. Ideally we wouldn't need do update
+				// the cookie data until FCollisionConstraintAllocator::ProcessNewCollisions...
 				if (Cookie.LastUsedEpoch != CurrentEpoch)
 				{
 					Cookie.LastUsedEpoch = CurrentEpoch;
@@ -414,6 +415,14 @@ namespace Chaos
 			}
 
 			/**
+			 * This should be called when a sleeping constraint is activated after the narrow phase, typically
+			 * in the island manager. This is mainly so that any systems asking for a list of active constraints
+			 * are provided all constraints that may have contributed to the simulation, including those that
+			 * were added when an island is awoken.
+			 */
+			void AddActiveConstraint(FPBDCollisionConstraint* Constraint);
+
+			/**
 			 * @brief Add a set of pre-built constraints and build required internal mapping data
 			 * This is used by the resim cache when restoring constraints after a desync
 			*/
@@ -554,6 +563,7 @@ namespace Chaos
 			// Collect all the constraints activated in the collision tasks and register them (calls ActivateConstraintImp on each)
 			CHAOS_API void ProcessNewConstraints();
 
+			CHAOS_API void AddActiveConstraintImpl(FPBDCollisionConstraint* Constraint);
 			CHAOS_API void RemoveActiveConstraint(FPBDCollisionConstraint& Constraint);
 
 			CHAOS_API void SortActiveConstraints();

@@ -98,23 +98,10 @@ namespace Chaos
 			if (!ContextAllocators.IsEmpty())
 			{
 				const TArray<FPBDCollisionConstraint*>& NewConstraints = ContextAllocators[0]->NewActiveConstraints;
-				// Add the constraints to the active list (and the CCD list if appropriate)
 				for (FPBDCollisionConstraint* Constraint : NewConstraints)
 				{
-					FPBDCollisionConstraintContainerCookie& Cookie = Constraint->GetContainerCookie();
-
-					// Add the constraint to the active list and update its epoch
-					checkSlow(ActiveConstraints.Find(Constraint) == INDEX_NONE);
-					Cookie.ConstraintIndex = ActiveConstraints.Add(Constraint);
-
-					// If the constraint uses CCD, keep it in another list so we don't have to search the full list for CCD contacts
-					if (Constraint->GetCCDEnabled())
-					{
-						checkSlow(ActiveCCDConstraints.Find(Constraint) == INDEX_NONE);
-						Cookie.CCDConstraintIndex = ActiveCCDConstraints.Add(Constraint);
-					}
-
-					Cookie.LastUsedEpoch = CurrentEpoch;
+					// Add the constraint to the active list (and the CCD list if appropriate)
+					AddActiveConstraintImpl(Constraint);
 				}
 				ContextAllocators[0]->NewActiveConstraints.Reset();
 			}
@@ -173,6 +160,36 @@ namespace Chaos
 					const bool bAllowShrink = (Slack > MaxSlack);
 					ParticlePairMidPhases.RemoveAtSwap(Index, 1, bAllowShrink ? EAllowShrinking::Yes : EAllowShrinking::No);
 				}
+			}
+		}
+
+		void FCollisionConstraintAllocator::AddActiveConstraint(FPBDCollisionConstraint* Constraint)
+		{
+			// Add the constraint to the active list, but only if it hasn't been activated this epoch already
+			FPBDCollisionConstraintContainerCookie& Cookie = Constraint->GetContainerCookie();
+			if (Cookie.LastUsedEpoch != CurrentEpoch)
+			{
+				AddActiveConstraintImpl(Constraint);
+			}
+		}
+
+		void FCollisionConstraintAllocator::AddActiveConstraintImpl(FPBDCollisionConstraint* Constraint)
+		{
+			FPBDCollisionConstraintContainerCookie& Cookie = Constraint->GetContainerCookie();
+
+			Cookie.LastUsedEpoch = CurrentEpoch;
+			Cookie.ConstraintIndex = INDEX_NONE;
+			Cookie.CCDConstraintIndex = INDEX_NONE;
+
+			// Add to the active list and remember the index for O(1) removal
+			checkSlow(ActiveConstraints.Find(Constraint) == INDEX_NONE);
+			Cookie.ConstraintIndex = ActiveConstraints.Add(Constraint);
+
+			// If the constraint uses CCD, keep it in another list so we don't have to search the full list for CCD contacts
+			if (Constraint->GetCCDEnabled())
+			{
+				checkSlow(ActiveCCDConstraints.Find(Constraint) == INDEX_NONE);
+				Cookie.CCDConstraintIndex = ActiveCCDConstraints.Add(Constraint);
 			}
 		}
 

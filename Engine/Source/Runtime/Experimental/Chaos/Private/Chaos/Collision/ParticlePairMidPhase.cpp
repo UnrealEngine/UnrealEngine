@@ -681,16 +681,12 @@ namespace Chaos
 	{
 		if (Constraint.IsValid() && IsUsedSince(SleepEpoch))
 		{
-			// We need to refresh the epoch so that the constraint state will be used as the previous
-			// state if the pair is still colliding in the next tick. However, we are not in the active 
-			// collisions array so reset the indices.
-			Constraint->GetContainerCookie().LastUsedEpoch = CurrentEpoch;
-			Constraint->GetContainerCookie().ConstraintIndex = INDEX_NONE;
-			Constraint->GetContainerCookie().CCDConstraintIndex = INDEX_NONE;
-			LastUsedEpoch = CurrentEpoch;
+			// Update the epoch and add to the active list
+			Constraint->ConcreteContainer()->GetConstraintAllocator().AddActiveConstraint(Constraint.Get());
+			LastUsedEpoch = Constraint->GetContainerCookie().LastUsedEpoch;
 
 			// We have skipped collision detection for this particle because it was asleep, so we need to update the transforms...
-			// NOTE: this relies on the shape world transforms being up-to-date. They are usually updated in Integarte which
+			// NOTE: this relies on the shape world transforms being up-to-date. They are usually updated in Integrate which
 			// is also skipped for sleeping particles, so they must be updated manually when waking partciles (see IslandManager)
 			Constraint->SetShapeWorldTransforms(Shape0->GetLeafWorldTransform(GetParticle0()), Shape1->GetLeafWorldTransform(GetParticle1()));
 		}
@@ -2032,9 +2028,8 @@ namespace Chaos
 			FPBDCollisionConstraintPtr& Constraint = KVP.Value;
 			if (Constraint->GetContainerCookie().LastUsedEpoch >= LastUsedEpoch)
 			{
-				Constraint->GetContainerCookie().LastUsedEpoch = CurrentEpoch;
-				Constraint->GetContainerCookie().ConstraintIndex = INDEX_NONE;
-				Constraint->GetContainerCookie().CCDConstraintIndex = INDEX_NONE;
+				// Update the epoch and add to the active list
+				Constraint->ConcreteContainer()->GetConstraintAllocator().AddActiveConstraint(Constraint.Get());
 			}
 		}
 	}
@@ -2230,9 +2225,8 @@ namespace Chaos
 	{
 		if (Constraint.IsValid() && (Constraint->GetContainerCookie().LastUsedEpoch >= LastUsedEpoch))
 		{
-			Constraint->GetContainerCookie().LastUsedEpoch = CurrentEpoch;
-			Constraint->GetContainerCookie().ConstraintIndex = INDEX_NONE;
-			Constraint->GetContainerCookie().CCDConstraintIndex = INDEX_NONE;
+			// Update the epoch and add to the active list
+			Constraint->ConcreteContainer()->GetConstraintAllocator().AddActiveConstraint(Constraint.Get());
 		}
 	}
 
