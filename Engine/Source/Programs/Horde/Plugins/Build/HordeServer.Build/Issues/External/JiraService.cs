@@ -135,7 +135,7 @@ namespace HordeServer.Issues.External
 			_client = new HttpClient();
 			byte[] authBytes = Encoding.ASCII.GetBytes($"{_settings.JiraUsername}:{_settings.JiraApiToken}");
 			_client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(authBytes));
-			_client.Timeout = TimeSpan.FromSeconds(30.0);
+			_client.Timeout = TimeSpan.FromSeconds(20.0);
 			_retryPolicy = HttpPolicyExtensions.HandleTransientHttpError().WaitAndRetryAsync(3, attempt => TimeSpan.FromSeconds(Math.Pow(2.0, attempt)));
 		}
 
@@ -440,7 +440,7 @@ namespace HordeServer.Issues.External
 			{
 				Uri uri = new Uri(_jiraUrl, $"/rest/api/2/search?jql=issueKey%20in%20({String.Join(",", queryJiras)})&fields=assignee,status,resolution,priority&maxResults={queryJiras.Count}");
 
-				HttpResponseMessage response = await _retryPolicy.ExecuteAsync(ctx => _client.GetAsync(uri, ctx), cancellationToken);
+				HttpResponseMessage response = await _client.GetAsync(uri, cancellationToken);
 				if (!response.IsSuccessStatusCode)
 				{
 					_logger.LogWarning("GET to {Uri} returned {Code} ({Response})", uri, response.StatusCode, await response.Content.ReadAsStringAsync(cancellationToken));

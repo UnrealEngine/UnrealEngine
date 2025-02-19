@@ -774,6 +774,7 @@ namespace HordeServer.Devices
 			}
 		}
 
+		/// <inheritdoc/>
 		public async Task UpdateDeviceCleaningAsync(DeviceId deviceId, bool? cleaning = null, bool? cleanRequired = null)
 		{
 			UpdateDefinitionBuilder<DeviceDocument> updateBuilder = Builders<DeviceDocument>.Update;
