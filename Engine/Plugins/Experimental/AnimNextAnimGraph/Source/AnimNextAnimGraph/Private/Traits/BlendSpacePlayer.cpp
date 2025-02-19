@@ -262,7 +262,7 @@ namespace UE::AnimNext
 		}
 	}
 
-	FTimelineState FBlendSpacePlayerTrait::GetState(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
+	FTimelineState FBlendSpacePlayerTrait::GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 

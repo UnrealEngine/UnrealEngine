@@ -286,6 +286,72 @@ namespace UE::AnimNext
 		return false;
 	}
 
+	bool FTraitStackBinding::HasInterfaceImpl(FTraitInterfaceUID InterfaceUID) const
+	{
+		if (!IsValid())
+		{
+			return false;
+		}
+
+		// Start searching with the top trait towards our base trait
+		const FTraitTemplate* TraitDescs = NodeTemplate->GetTraits();
+		const FTraitTemplate* StartDesc = TraitDescs + TopTraitIndex;
+		const FTraitTemplate* EndDesc = TraitDescs + BaseTraitIndex - 1;
+
+		for (const FTraitTemplate* TraitDesc = StartDesc; TraitDesc != EndDesc; --TraitDesc)
+		{
+			const FTrait* Trait = Context->GetTrait(*TraitDesc);
+			if (Trait == nullptr)
+			{
+				continue;	// Trait hasn't been loaded or registered, skip it
+			}
+
+			if (Trait->GetTraitInterface(InterfaceUID) != nullptr)
+			{
+				return true;
+			}
+		}
+
+		// We failed to find the specified interface on the trait stack
+		return false;
+	}
+
+	bool FTraitStackBinding::HasInterfaceSuperImpl(FTraitInterfaceUID InterfaceUID, const FTraitBinding& Binding) const
+	{
+		if (!IsValid())
+		{
+			return false;
+		}
+
+		const uint32 CurrentTraitIndex = Binding.TraitIndex;
+		if (CurrentTraitIndex == BaseTraitIndex)
+		{
+			return false;	// We reached the base of the stack, we don't have a super
+		}
+
+		// Start searching with the current trait towards our base trait
+		const FTraitTemplate* TraitDescs = NodeTemplate->GetTraits();
+		const FTraitTemplate* StartDesc = TraitDescs + CurrentTraitIndex - 1;
+		const FTraitTemplate* EndDesc = TraitDescs + BaseTraitIndex - 1;
+
+		for (const FTraitTemplate* TraitDesc = StartDesc; TraitDesc != EndDesc; --TraitDesc)
+		{
+			const FTrait* Trait = Context->GetTrait(*TraitDesc);
+			if (Trait == nullptr)
+			{
+				continue;	// Trait hasn't been loaded or registered, skip it
+			}
+
+			if (Trait->GetTraitInterface(InterfaceUID) != nullptr)
+			{
+				return true;
+			}
+		}
+
+		// We failed to find the specified interface on the trait stack
+		return false;
+	}
+
 	void FTraitStackBinding::SnapshotLatentProperties(bool bIsFrozen)
 	{
 		if (!IsValid())

@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Module/ModuleEvents.h"
 #include "TraitCore/Trait.h"
-#include "TraitInterfaces/ITimeline.h"
+#include "TraitInterfaces/ITimelinePlayer.h"
 #include "TraitInterfaces/IUpdate.h"
 #include "Animation/AnimNotifyQueue.h"
 #include "Module/AnimNextModuleInstanceComponent.h"
@@ -68,7 +68,7 @@ namespace UE::AnimNext
 	 * 
 	 * A trait that dispatches notifies according to a timeline advancing
 	 */
-	struct FNotifyDispatcherTrait : FAdditiveTrait, ITimeline
+	struct FNotifyDispatcherTrait : FAdditiveTrait, ITimelinePlayer
 	{
 		DECLARE_ANIM_TRAIT(FNotifyDispatcherTrait, FAdditiveTrait)
 
@@ -78,8 +78,8 @@ namespace UE::AnimNext
 		{
 		};
 
-		// ITimeline impl
-		virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, float DeltaTime) const override;
+		// ITimelinePlayer impl
+		virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime) const override;
 	};
 
 	// Event that dispatches to the module

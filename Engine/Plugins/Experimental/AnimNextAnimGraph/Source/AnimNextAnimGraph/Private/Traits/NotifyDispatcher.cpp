@@ -1,7 +1,8 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Traits/NotifyDispatcher.h"
 #include "TraitInterfaces/INotifySource.h"
+#include "TraitInterfaces/ITimeline.h"
 #include "AnimationRuntime.h"
 #include "Animation/AnimTrace.h"
 #include "Animation/AnimNotifies/AnimNotifyState.h"
@@ -16,10 +17,11 @@ namespace UE::AnimNext
 
 	// Trait implementation boilerplate
 	#define TRAIT_INTERFACE_ENUMERATOR(GeneratorMacro) \
-		GeneratorMacro(ITimeline) \
+		GeneratorMacro(ITimelinePlayer) \
 
 		// Trait required interfaces implementation boilerplate
 	#define TRAIT_REQUIRED_INTERFACE_ENUMERATOR(GeneratorMacroRequired) \
+		GeneratorMacroRequired(ITimelinePlayer) \
 		GeneratorMacroRequired(ITimeline) \
 		GeneratorMacroRequired(INotifySource) \
 
@@ -27,17 +29,20 @@ namespace UE::AnimNext
 	#undef TRAIT_REQUIRED_INTERFACE_ENUMERATOR
 	#undef TRAIT_INTERFACE_ENUMERATOR
 
-	void FNotifyDispatcherTrait::AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, float DeltaTime) const
+	void FNotifyDispatcherTrait::AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime) const
 	{
 		TTraitBinding<ITimeline> TimelineTrait;
 		ensure(Binding.GetStackInterfaceSuper(TimelineTrait));
+
+		TTraitBinding<ITimelinePlayer> TimelinePlayerTrait;
+		ensure(Binding.GetStackInterfaceSuper(TimelinePlayerTrait));
 
 		TTraitBinding<INotifySource> NotifySourceTrait;
 		ensure(Binding.GetStackInterfaceSuper(NotifySourceTrait));
 
 		// Get current state from the stack, advance time, then get the delta state
 		const FTimelineState PreAdvanceState = TimelineTrait.GetState(Context);
-		TimelineTrait.AdvanceBy(Context, DeltaTime);
+		TimelinePlayerTrait.AdvanceBy(Context, DeltaTime);
 		const FTimelineDelta Delta = TimelineTrait.GetDelta(Context);
 
 		// Query for notifies

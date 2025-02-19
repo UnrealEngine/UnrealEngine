@@ -16,6 +16,7 @@ namespace UE::AnimNext
 		GeneratorMacro(IEvaluate) \
 		GeneratorMacro(IAttributeProvider) \
 		GeneratorMacro(ITimeline) \
+		GeneratorMacro(ITimelinePlayer) \
 		GeneratorMacro(IUpdate) \
 		GeneratorMacro(IGarbageCollection) \
 		GeneratorMacro(INotifySource) \
@@ -74,7 +75,7 @@ namespace UE::AnimNext
 		return FOnExtractRootMotionAttribute();
 	}
 
-	void FSequencePlayerTrait::GetSyncMarkers(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineSyncMarkerArray& OutSyncMarkers) const
+	void FSequencePlayerTrait::GetSyncMarkers(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineSyncMarkerArray& OutSyncMarkers) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		if (const UAnimSequence* AnimSeq = InstanceData->AnimSequence.Get())
@@ -88,7 +89,7 @@ namespace UE::AnimNext
 		}
 	}
 
-	FTimelineState FSequencePlayerTrait::GetState(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
+	FTimelineState FSequencePlayerTrait::GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		if (const UAnimSequence* AnimSeq = InstanceData->AnimSequence.Get())
@@ -105,7 +106,7 @@ namespace UE::AnimNext
 		return FTimelineState();
 	}
 
-	FTimelineDelta FSequencePlayerTrait::GetDelta(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
+	FTimelineDelta FSequencePlayerTrait::GetDelta(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		if (const UAnimSequence* AnimSeq = InstanceData->AnimSequence.Get())
@@ -118,7 +119,7 @@ namespace UE::AnimNext
 		return FTimelineDelta();
 	}
 
-	void FSequencePlayerTrait::AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, float DeltaTime) const
+	void FSequencePlayerTrait::AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime) const
 	{
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
@@ -165,10 +166,10 @@ namespace UE::AnimNext
 	void FSequencePlayerTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
 	{
 		// We just advance the timeline
-		TTraitBinding<ITimeline> TimelineTrait;
-		Binding.GetStackInterface(TimelineTrait);
+		TTraitBinding<ITimelinePlayer> TimelinePlayerTrait;
+		Binding.GetStackInterface(TimelinePlayerTrait);
 
-		TimelineTrait.AdvanceBy(Context, TraitState.GetDeltaTime());
+		TimelinePlayerTrait.AdvanceBy(Context, TraitState.GetDeltaTime());
 	}
 
 	void FSequencePlayerTrait::AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const

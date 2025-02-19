@@ -147,8 +147,42 @@ namespace UE::AnimNext
 			return AsInterfaceImpl(InterfaceUID, OutBinding);
 		}
 
+		// Queries the current trait for the presence of the specified interface.
+		// If no such interface is found, false it returned.
+		template<class TraitInterface>
+		bool HasInterface() const
+		{
+			static_assert(std::is_base_of<ITraitInterface, TraitInterface>::value, "TraitInterface type must derive from ITraitInterface");
+
+			constexpr FTraitInterfaceUID InterfaceUID = TraitInterface::InterfaceUID;
+			return HasInterfaceImpl(InterfaceUID);
+		}
+
+		// Queries the trait stack for the presence of a trait that implements the specified interface.
+		// If no such trait exists, false is returned.
+		template<class TraitInterface>
+		bool HasStackInterface() const
+		{
+			return IsValid() && Stack->HasInterface<TraitInterface>();
+		}
+
+		// Queries the trait stack for the presence of a trait lower on the stack that implements the specified interface.
+		// If no such trait exists, false is returned.
+		template<class TraitInterface>
+		bool HasStackInterfaceSuper() const
+		{
+			return IsValid() && Stack->HasInterfaceSuper<TraitInterface>(*this);
+		}
+
 		// Returns the trait stack binding backing this trait binding.
 		const FTraitStackBinding* GetStack() const { return Stack; }
+
+		// Returns a trait binding to the base of the stack.
+		// Returns true on success, false otherwise.
+		bool GetStackBaseTrait(FTraitBinding& OutBinding) const
+		{
+			return IsValid() && Stack->GetBaseTrait(OutBinding);
+		}
 
 		// Returns the trait pointer we are bound to.
 		FWeakTraitPtr GetTraitPtr() const { return FWeakTraitPtr(Stack != nullptr ? Stack->NodeInstance : nullptr, TraitIndex); }
@@ -200,6 +234,16 @@ namespace UE::AnimNext
 			}
 
 			return false;
+		}
+
+		bool HasInterfaceImpl(FTraitInterfaceUID InterfaceUID) const
+		{
+			if (!IsValid())
+			{
+				return false;
+			}
+
+			return TraitImpl->GetTraitInterface(InterfaceUID) != nullptr;
 		}
 
 		// A pointer to the bound trait stack or nullptr if we are not bound

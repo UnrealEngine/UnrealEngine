@@ -350,7 +350,7 @@ namespace UE::AnimNext
 		return FOnExtractRootMotionAttribute();
 	}
 
-	FTimelineState FBlendStackCoreTrait::GetState(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
+	FTimelineState FBlendStackCoreTrait::GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		const int32 CurrentlyActiveGraphIndex = InstanceData->CurrentlyActiveGraphIndex;

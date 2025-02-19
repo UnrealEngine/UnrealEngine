@@ -98,6 +98,16 @@ namespace UE::AnimNext
 		template<class TraitInterface>
 		bool GetInterfaceSuper(const FTraitBinding& Binding, TTraitBinding<TraitInterface>& OutSuperBinding) const;
 
+		// Queries the trait stack for the presence of a trait that implements the specified interface.
+		// The search begins at the top of the stack.
+		// Returns true on success, false otherwise.
+		template<class TraitInterface>
+		bool HasInterface() const;
+
+		// Queries the trait stack for the presence of a trait lower on the stack that implements the specified interface.
+		// Returns true on success, false otherwise.
+		template<class TraitInterface>
+		bool HasInterfaceSuper(const FTraitBinding& Binding) const;
 
 
 	private:
@@ -106,6 +116,8 @@ namespace UE::AnimNext
 
 		bool GetInterfaceImpl(FTraitInterfaceUID InterfaceUID, FTraitBinding& OutBinding) const;
 		bool GetInterfaceSuperImpl(FTraitInterfaceUID InterfaceUID, const FTraitBinding& Binding, FTraitBinding& OutSuperBinding) const;
+		bool HasInterfaceImpl(FTraitInterfaceUID InterfaceUID) const;
+		bool HasInterfaceSuperImpl(FTraitInterfaceUID InterfaceUID, const FTraitBinding& Binding) const;
 
 		// A pointer to the execution context that created the binding
 		const FExecutionContext* Context = nullptr;
@@ -149,5 +161,23 @@ namespace UE::AnimNext
 
 		constexpr FTraitInterfaceUID InterfaceUID = TraitInterface::InterfaceUID;
 		return GetInterfaceSuperImpl(InterfaceUID, Binding, OutSuperBinding);
+	}
+
+	template<class TraitInterface>
+	inline bool FTraitStackBinding::HasInterface() const
+	{
+		static_assert(std::is_base_of<ITraitInterface, TraitInterface>::value, "TraitInterface type must derive from ITraitInterface");
+
+		constexpr FTraitInterfaceUID InterfaceUID = TraitInterface::InterfaceUID;
+		return HasInterfaceImpl(InterfaceUID);
+	}
+
+	template<class TraitInterface>
+	inline bool FTraitStackBinding::HasInterfaceSuper(const FTraitBinding& Binding) const
+	{
+		static_assert(std::is_base_of<ITraitInterface, TraitInterface>::value, "TraitInterface type must derive from ITraitInterface");
+
+		constexpr FTraitInterfaceUID InterfaceUID = TraitInterface::InterfaceUID;
+		return HasInterfaceSuperImpl(InterfaceUID, Binding);
 	}
 }

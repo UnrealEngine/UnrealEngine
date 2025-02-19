@@ -21,7 +21,7 @@ namespace UE::AnimNext
 	}
 #endif // WITH_EDITOR
 
-	void ITimeline::GetSyncMarkers(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineSyncMarkerArray& OutSyncMarkers) const
+	void ITimeline::GetSyncMarkers(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineSyncMarkerArray& OutSyncMarkers) const
 	{
 		TTraitBinding<ITimeline> SuperBinding;
 		if (Binding.GetStackInterfaceSuper(SuperBinding))
@@ -30,7 +30,7 @@ namespace UE::AnimNext
 		}
 	}
 
-	FTimelineState ITimeline::GetState(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
+	FTimelineState ITimeline::GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
 	{
 		TTraitBinding<ITimeline> SuperBinding;
 		if (Binding.GetStackInterfaceSuper(SuperBinding))
@@ -41,16 +41,7 @@ namespace UE::AnimNext
 		return FTimelineState();
 	}
 
-	void ITimeline::AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, float DeltaTime) const
-	{
-		TTraitBinding<ITimeline> SuperBinding;
-		if (Binding.GetStackInterfaceSuper(SuperBinding))
-		{
-			SuperBinding.AdvanceBy(Context, DeltaTime);
-		}
-	}
-
-	FTimelineDelta ITimeline::GetDelta(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
+	FTimelineDelta ITimeline::GetDelta(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
 	{
 		TTraitBinding<ITimeline> SuperBinding;
 		if (Binding.GetStackInterfaceSuper(SuperBinding))

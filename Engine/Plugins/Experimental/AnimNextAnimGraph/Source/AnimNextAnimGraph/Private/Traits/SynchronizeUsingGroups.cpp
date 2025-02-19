@@ -14,7 +14,7 @@ namespace UE::AnimNext
 	#define TRAIT_INTERFACE_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(IGraphFactory) \
 		GeneratorMacro(IGroupSynchronization) \
-		GeneratorMacro(ITimeline) \
+		GeneratorMacro(ITimelinePlayer) \
 		GeneratorMacro(IUpdate) \
 
 	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FSynchronizeUsingGroupsTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
@@ -24,8 +24,11 @@ namespace UE::AnimNext
 	{
 		SyncGroupComponent = &Context.GetComponent<FSyncGroupGraphInstanceComponent>();
 
-		TTraitBinding<ITimeline> TimelineTrait;
-		bHasTimeline = Binding.GetStackInterface(TimelineTrait);
+		// If our timeline can't advance, we can't synchronize; assume we have no timeline
+		// We only check the base trait since it is the one that would own the timeline
+		FTraitBinding BaseTrait;
+		ensure(Binding.GetStackBaseTrait(BaseTrait));
+		bHasTimelinePlayer = BaseTrait.HasInterface<ITimelinePlayer>();
 	}
 
 	void FSynchronizeUsingGroupsTrait::FInstanceData::Destruct(const FExecutionContext& Context, const FTraitBinding& Binding)
@@ -49,9 +52,9 @@ namespace UE::AnimNext
 	{
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
-		if (!InstanceData->bHasTimeline)
+		if (!InstanceData->bHasTimelinePlayer)
 		{
-			// If we don't have a timeline on the trait stack, there is nothing to synchronize
+			// If we don't have a timeline player beneath us on the trait stack, there is nothing to synchronize
 			IUpdate::PreUpdate(Context, Binding, TraitState);
 			return;
 		}
@@ -130,23 +133,23 @@ namespace UE::AnimNext
 	{
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
-		if (!InstanceData->bHasTimeline)
+		if (!InstanceData->bHasTimelinePlayer)
 		{
-			return;	//  No timeline on the trait stack, nothing to synchronize
+			return;	//  No timeline player beneath us on the trait stack, nothing to synchronize
 		}
 
 		// When the group advances the timeline, we thaw it to advance
 		InstanceData->bFreezeTimeline = false;
 
-		TTraitBinding<ITimeline> TimelineTrait;
-		Binding.GetStackInterface(TimelineTrait);
+		TTraitBinding<ITimelinePlayer> TimelinePlayerTrait;
+		Binding.GetStackInterface(TimelinePlayerTrait);
 
-		TimelineTrait.AdvanceBy(Context, DeltaTime);
+		TimelinePlayerTrait.AdvanceBy(Context, DeltaTime);
 
 		InstanceData->bFreezeTimeline = true;
 	}
 
-	void FSynchronizeUsingGroupsTrait::AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, float DeltaTime) const
+	void FSynchronizeUsingGroupsTrait::AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		if (InstanceData->bFreezeTimeline)
@@ -154,7 +157,7 @@ namespace UE::AnimNext
 			return;	// If the timeline is frozen, we don't advance
 		}
 
-		ITimeline::AdvanceBy(Context, Binding, DeltaTime);
+		ITimelinePlayer::AdvanceBy(Context, Binding, DeltaTime);
 	}
 
 	void FSynchronizeUsingGroupsTrait::CreatePayloadForObject(FExecutionContext& Context, const TTraitBinding<IGraphFactory>& Binding, const UObject* InObject, FAnimNextDataInterfacePayload& InOutPayload) const

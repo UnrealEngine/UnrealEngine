@@ -193,16 +193,13 @@ namespace UE::AnimNext
 		DECLARE_ANIM_TRAIT_INTERFACE(ITimeline, 0x53760727)
 
 		// Returns the sync markers of this timeline sorted by time
-		virtual void GetSyncMarkers(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineSyncMarkerArray& OutSyncMarkers) const;
+		virtual void GetSyncMarkers(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineSyncMarkerArray& OutSyncMarkers) const;
 
 		// Returns the state of this timeline
-		virtual FTimelineState GetState(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const;
-
-		// Advances time by the provided delta time (positive or negative) on this timeline
-		virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, float DeltaTime) const;
+		virtual FTimelineState GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const;
 
 		// Returns the last change in state of this timeline
-		virtual FTimelineDelta GetDelta(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const;
+		virtual FTimelineDelta GetDelta(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const;
 
 #if WITH_EDITOR
 		virtual const FText& GetDisplayName() const override;
@@ -217,25 +214,19 @@ namespace UE::AnimNext
 	struct TTraitBinding<ITimeline> : FTraitBinding
 	{
 		// @see ITimeline::GetSyncMarkers
-		void GetSyncMarkers(FExecutionContext& Context, FTimelineSyncMarkerArray& OutSyncMarkers) const
+		void GetSyncMarkers(const FExecutionContext& Context, FTimelineSyncMarkerArray& OutSyncMarkers) const
 		{
 			return GetInterface()->GetSyncMarkers(Context, *this, OutSyncMarkers);
 		}
 
 		// @see ITimeline::GetState
-		FTimelineState GetState(FExecutionContext& Context) const
+		FTimelineState GetState(const FExecutionContext& Context) const
 		{
 			return GetInterface()->GetState(Context, *this);
 		}
 
-		// @see ITimeline::AdvanceBy
-		void AdvanceBy(FExecutionContext& Context, float DeltaTime) const
-		{
-			GetInterface()->AdvanceBy(Context, *this, DeltaTime);
-		}
-
 		// @see ITimeline::GetDelta
-		FTimelineDelta GetDelta(FExecutionContext& Context) const
+		FTimelineDelta GetDelta(const FExecutionContext& Context) const
 		{
 			return GetInterface()->GetDelta(Context, *this);
 		}

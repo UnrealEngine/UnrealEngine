@@ -7,7 +7,7 @@
 #include "TraitInterfaces/IGroupSynchronization.h"
 #include "TraitInterfaces/IGraphFactory.h"
 #include "TraitInterfaces/IUpdate.h"
-#include "TraitInterfaces/ITimeline.h"
+#include "TraitInterfaces/ITimelinePlayer.h"
 
 #include "SynchronizeUsingGroups.generated.h"
 
@@ -54,7 +54,7 @@ namespace UE::AnimNext
 	 * 
 	 * A trait that synchronizes animation sequence playback using named groups.
 	 */
-	struct FSynchronizeUsingGroupsTrait : FAdditiveTrait, IUpdate, IGroupSynchronization, ITimeline, IGraphFactory
+	struct FSynchronizeUsingGroupsTrait : FAdditiveTrait, IUpdate, IGroupSynchronization, ITimelinePlayer, IGraphFactory
 	{
 		DECLARE_ANIM_TRAIT(FSynchronizeUsingGroupsTrait, FAdditiveTrait)
 
@@ -73,8 +73,13 @@ namespace UE::AnimNext
 
 			bool bFreezeTimeline = false;
 			bool bHasReachedFullWeight = false;
-			bool bHasTimeline = false;
+			bool bHasTimelinePlayer = false;
 		};
+
+#if WITH_EDITOR
+		// A trait stack has a single timeline, we can't support multiple instances
+		virtual bool MultipleInstanceSupport() const override { return false; }
+#endif
 
 		// IUpdate impl
 		virtual void OnBecomeRelevant(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const override;
@@ -84,8 +89,8 @@ namespace UE::AnimNext
 		virtual FSyncGroupParameters GetGroupParameters(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding) const override;
 		virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding, float DeltaTime) const override;
 
-		// ITimeline impl
-		virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, float DeltaTime) const override;
+		// ITimelinePlayer impl
+		virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime) const override;
 
 		// IGraphFactory impl
 		virtual void CreatePayloadForObject(FExecutionContext& Context, const TTraitBinding<IGraphFactory>& Binding, const UObject* InObject, FAnimNextDataInterfacePayload& InOutPayload) const override;

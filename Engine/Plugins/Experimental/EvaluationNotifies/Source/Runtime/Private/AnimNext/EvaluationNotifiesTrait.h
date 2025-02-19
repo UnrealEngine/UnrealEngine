@@ -9,7 +9,7 @@
 #include "TraitCore/TraitSharedData.h"
 #include "TraitInterfaces/IAttributeProvider.h"
 #include "TraitInterfaces/IEvaluate.h"
-#include "TraitInterfaces/ITimeline.h"
+#include "TraitInterfaces/ITimelinePlayer.h"
 #include "TraitInterfaces/IUpdate.h"
 #include "EvaluationNotifiesTrait.generated.h"
 
@@ -39,7 +39,7 @@ namespace UE::AnimNext
 /**
  * this trait will run evaluation time code for notifies which have a registered handler
  */
-struct EVALUATIONNOTIFIESRUNTIME_API FEvaluationNotifiesTrait : FAdditiveTrait, ITimeline, IUpdate, IEvaluate
+struct EVALUATIONNOTIFIESRUNTIME_API FEvaluationNotifiesTrait : FAdditiveTrait, ITimelinePlayer, IUpdate, IEvaluate
 {
 	DECLARE_ANIM_TRAIT(FEvaluationNotifiesTrait, FAdditiveTrait)
 
@@ -68,8 +68,8 @@ struct EVALUATIONNOTIFIESRUNTIME_API FEvaluationNotifiesTrait : FAdditiveTrait, 
 	};
 	
 	
-	// ITimeline impl
-	virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, float DeltaTime) const override;
+	// ITimelinePlayer impl
+	virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime) const override;
 	
 	// IUpdate impl 
 	virtual void PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const override;

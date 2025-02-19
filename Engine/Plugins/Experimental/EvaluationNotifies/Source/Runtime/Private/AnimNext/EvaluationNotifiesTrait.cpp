@@ -15,6 +15,7 @@
 #include "TraitInterfaces/IBlendStack.h"
 #include "TraitInterfaces/IGraphFactory.h"
 #include "TraitInterfaces/INotifySource.h"
+#include "TraitInterfaces/ITimelinePlayer.h"
 #include "TraitInterfaces/ITimeline.h"
 
 static const FName RootBoneTransformName = "RootBoneTransform";
@@ -29,30 +30,34 @@ namespace UE::AnimNext
 	AUTO_REGISTER_ANIM_TRAIT(FEvaluationNotifiesTrait)
 
 	#define TRAIT_INTERFACE_ENUMERATOR(GeneratorMacro) \
-		GeneratorMacro(ITimeline) \
+		GeneratorMacro(ITimelinePlayer) \
 		GeneratorMacro(IUpdate) \
 		GeneratorMacro(IEvaluate) \
 
 	// Trait required interfaces implementation boilerplate
     #define TRAIT_REQUIRED_INTERFACE_ENUMERATOR(GeneratorMacroRequired) \
-    	GeneratorMacroRequired(ITimeline) \
+    	GeneratorMacroRequired(ITimelinePlayer) \
+		GeneratorMacroRequired(ITimeline) \
     	GeneratorMacroRequired(INotifySource) \
 
 	// Trait implementation boilerplate
 	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FEvaluationNotifiesTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
 	#undef TRAIT_INTERFACE_ENUMERATOR
 
-	void FEvaluationNotifiesTrait::AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, float DeltaTime) const
+	void FEvaluationNotifiesTrait::AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime) const
 	{
 		TTraitBinding<ITimeline> TimelineTrait;
 		ensure(Binding.GetStackInterfaceSuper(TimelineTrait));
+
+		TTraitBinding<ITimelinePlayer> TimelinePlayerTrait;
+		ensure(Binding.GetStackInterfaceSuper(TimelinePlayerTrait));
 
 		TTraitBinding<INotifySource> NotifySourceTrait;
 		ensure(Binding.GetStackInterfaceSuper(NotifySourceTrait));
 
 		// Get current state from the stack, advance time, then get the delta state
 		const FTimelineState PreAdvanceState = TimelineTrait.GetState(Context);
-		TimelineTrait.AdvanceBy(Context, DeltaTime);
+		TimelinePlayerTrait.AdvanceBy(Context, DeltaTime);
 		const FTimelineDelta Delta = TimelineTrait.GetDelta(Context);
 
 		// Query for notifies
