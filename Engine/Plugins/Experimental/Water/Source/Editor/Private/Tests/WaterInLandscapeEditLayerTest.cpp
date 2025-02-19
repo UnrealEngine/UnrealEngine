@@ -110,6 +110,7 @@ void FWaterInLandscapeEditLayerTest::GetTests(TArray<FString>& OutBeautifiedName
 		TEXT("VerifyLandscapeOceanWaterLayer"),
 		TEXT("VerifyLandscapeIslandWaterLayer")
 	};
+
 	const TArray<FString> WaterLandscapeCommandsGetter
 	{
 		TEXT("Water Body River"),
@@ -117,10 +118,15 @@ void FWaterInLandscapeEditLayerTest::GetTests(TArray<FString>& OutBeautifiedName
 		TEXT("Water Body Ocean"),
 		TEXT("Water Body Island")
 	};
+
+	FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+
 	for (const FString& Test : WaterLandscapeNamesGetter)
 	{
 		OutBeautifiedNames.Add(Test);
+		Framework.RegisterComplexAutomationTestTags(this, Test, TEXT("[GraphicsTools][Terrain][Water][DailyEssential]"));
 	}
+
 	for (const FString& TestCmd : WaterLandscapeCommandsGetter)
 	{
 		OutTestCommands.Add(TestCmd);
