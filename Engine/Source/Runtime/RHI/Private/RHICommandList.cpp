@@ -1770,7 +1770,7 @@ void FRHIComputeCommandList::BuildAccelerationStructure(FRHIRayTracingGeometry* 
 	BuildAccelerationStructures(MakeArrayView(&Params, 1), ScratchBufferRange);
 }
 
-void FRHIComputeCommandList::BuildAccelerationStructures(const TArrayView<const FRayTracingGeometryBuildParams> Params)
+void FRHIComputeCommandList::BuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params)
 {
 	// Buffer size is limited to 2Gb, thus split acceleration structure building into pieces to accommodate this limitation
 	const uint64 MaxScratchMemorySize = FMath::Min(uint32(CVarRHICmdMaxAccelerationStructureBuildScratchSize.GetValueOnRenderThread()), 2147483647u);
@@ -1820,7 +1820,7 @@ void FRHIComputeCommandList::BuildAccelerationStructures(const TArrayView<const 
 		// Allocate scratch buffer and build the acceleration structure for the selected sub-range
 		if (ParamCount > 0)
 		{
-			const TArrayView<const FRayTracingGeometryBuildParams> EffectiveParams = MakeArrayView<const FRayTracingGeometryBuildParams>(&Params[ParamBegin], ParamCount);
+			TConstArrayView<FRayTracingGeometryBuildParams> EffectiveParams = MakeConstArrayView<FRayTracingGeometryBuildParams>(&Params[ParamBegin], ParamCount);
 			BuildAccelerationStructures(EffectiveParams, ScratchBufferRange);
 		}
 	}

@@ -202,7 +202,7 @@ static ERayTracingAccelerationStructureFlags GetRayTracingAccelerationStructureB
 
 static void GetBLASBuildData(
 	const VkDevice Device,
-	const TArrayView<const FRayTracingGeometrySegment> Segments,
+	const TConstArrayView<FRayTracingGeometrySegment> Segments,
 	const ERayTracingGeometryType GeometryType,
 	const FBufferRHIRef IndexBufferRHI,
 	const uint32 IndexBufferOffset,
@@ -1225,7 +1225,7 @@ void FVulkanCommandListContext::RHIBindAccelerationStructureMemory(FRHIRayTracin
 }
 
 // Todo: High level rhi call should have transitioned and verified vb and ib to read for each segment
-void FVulkanCommandListContext::RHIBuildAccelerationStructures(const TArrayView<const FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange)
+void FVulkanCommandListContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange)
 {
 	checkf(ScratchBufferRange.Buffer != nullptr, TEXT("BuildAccelerationStructures requires valid scratch buffer"));
 
