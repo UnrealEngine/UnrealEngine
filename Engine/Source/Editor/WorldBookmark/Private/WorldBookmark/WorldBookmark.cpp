@@ -298,7 +298,7 @@ const FWorldBookmarkCategory& UWorldBookmark::GetBookmarkCategory() const
 const FWorldBookmarkCategory FWorldBookmarkCategory::None = FWorldBookmarkCategory(NAME_None, FColor::Black);
 
 FWorldBookmarkCategory::FWorldBookmarkCategory()
-	: FWorldBookmarkCategory(TEXT("New Category"), FColor::MakeRandomColor())
+	: FWorldBookmarkCategory(TEXT("New Category"), FColor::MakeRandomSeededColor(GetTypeHash(FString(TEXT("New Category")))))
 {
 }
 

@@ -232,6 +232,13 @@ void FWorldBookmarkDetailsCustomization::OnCategoryChanged(TSharedPtr<FWorldBook
 			{
 				UWorldBookmarkEditorSettings::AddCategory(CategoryToAssign);
 			}
+			else
+			{
+				if (CachedDetailBuilder)
+				{
+					CachedDetailBuilder->ForceRefreshDetails();
+				}
+			}
 			bShouldAssign = bCreatedNewCategory;
 		}
 
@@ -266,6 +273,7 @@ bool FWorldBookmarkDetailsCustomization::CreateNewCategory(FWorldBookmarkCategor
 	ViewArgs.bShowObjectLabel = false;
 
 	FWorldBookmarkCategory NewCategoryTemplate;
+	NewCategoryTemplate.Color = FColor::MakeRandomColor();
 	TSharedPtr<TStructOnScope<FWorldBookmarkCategory>> NewCategory;
 	NewCategory = MakeShared<TStructOnScope<FWorldBookmarkCategory>>();
 	NewCategory->InitializeAs<FWorldBookmarkCategory>(NewCategoryTemplate);
