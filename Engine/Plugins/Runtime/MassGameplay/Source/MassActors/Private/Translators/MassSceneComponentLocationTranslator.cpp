@@ -14,6 +14,7 @@ UMassSceneComponentLocationToMassTranslator::UMassSceneComponentLocationToMassTr
 	ExecutionFlags = (int32)EProcessorExecutionFlags::AllNetModes;
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::SyncWorldToMass;
 	RequiredTags.Add<FMassSceneComponentLocationCopyToMassTag>();
+	bRequiresGameThreadExecution = true;
 }
 
 void UMassSceneComponentLocationToMassTranslator::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
