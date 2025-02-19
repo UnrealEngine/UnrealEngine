@@ -312,7 +312,8 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::SetKeyPositions(TAr
 			{
 				FFrameNumber NewTime = (InKeyPositions[Index].InputValue * TickResolution).RoundToFrame() - KeyOffset;
 
-				KeyIndex = ChannelData.MoveKey(KeyIndex, NewTime);
+				const bool bRemoveDuplicates = ChangeType == EPropertyChangeType::ValueSet;
+				KeyIndex = ChannelData.MoveKey(KeyIndex, NewTime, bRemoveDuplicates);
 				SetKeyValue(KeyIndex, InKeyPositions[Index].OutputValue);
 			}
 		}

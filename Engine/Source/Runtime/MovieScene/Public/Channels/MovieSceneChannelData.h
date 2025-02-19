@@ -335,8 +335,31 @@ struct TMovieSceneChannelData : FMovieSceneChannelData
 	 * @param NewTime        The time to move the key to
 	 * @return The index of the key in its new position
 	 */
-	int32 MoveKey(int32 KeyIndex, FFrameNumber NewTime)
+
+	int32 MoveKey(int32 KeyIndex, FFrameNumber NewTime, bool bRemoveDuplicateKeys = false)
 	{
+		if (bRemoveDuplicateKeys)
+		{
+			FKeyHandle KeyHandle = GetHandle(KeyIndex);
+
+			TArray<FKeyHandle> KeysToRemove;
+			TArray<FFrameNumber> DummyTimes;
+			GetKeys(TRange<FFrameNumber>(NewTime, NewTime), &DummyTimes, &KeysToRemove);
+			KeysToRemove.Remove(KeyHandle);
+
+			if (KeysToRemove.Num() > 0)
+			{
+				DeleteKeys(KeysToRemove);
+			}
+
+			KeyIndex = GetIndex(KeyHandle);
+		}
+
+		if (KeyIndex == INDEX_NONE)
+		{
+			return KeyIndex;
+		}
+
 		int32 NewIndex = MoveKeyInternal(KeyIndex, NewTime);
 		if (NewIndex != KeyIndex)
 		{
@@ -346,6 +369,7 @@ struct TMovieSceneChannelData : FMovieSceneChannelData
 			Values->RemoveAt(KeyIndex, EAllowShrinking::No);
 			Values->Insert(OldValue, NewIndex);
 		}
+
 		return NewIndex;
 	}
 

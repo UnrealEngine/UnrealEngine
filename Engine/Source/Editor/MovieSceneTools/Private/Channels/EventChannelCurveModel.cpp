@@ -198,7 +198,8 @@ void FEventChannelCurveModel::SetKeyPositions(TArrayView<const FKeyHandle> InKey
 			{
 				FFrameNumber NewTime = (InKeyPositions[Index].InputValue * TickResolution).FloorToFrame();
 
-				KeyIndex = ChannelData.MoveKey(KeyIndex, NewTime);
+				const bool bRemoveDuplicates = ChangeType == EPropertyChangeType::ValueSet;
+				KeyIndex = ChannelData.MoveKey(KeyIndex, NewTime, bRemoveDuplicates);
 				Section->ExpandToFrame(NewTime);
 			}
 		}

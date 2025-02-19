@@ -41,6 +41,19 @@ struct FKeySelection : TUniqueFragmentSelectionSet<FKeyHandle, FChannelModel>
 	{
 		TUniqueFragmentSelectionSet<FKeyHandle, FChannelModel>::SelectRange(InOwner, Forward<RangeType>(Range), OutAnySelected);
 	}
+
+	/**
+	 * Overridden Deselect function to remove duplicate keys on deselection
+	 */
+	void Deselect(FKeyHandle InKey);
+
+	/**
+	 * Overridden Empty function to remove duplicate keys on deselection
+	 */
+	void Empty();
+
+private:
+	void RemoveDuplicateKeys(TArrayView<FKeyHandle> KeyHandles);
 };
 
 

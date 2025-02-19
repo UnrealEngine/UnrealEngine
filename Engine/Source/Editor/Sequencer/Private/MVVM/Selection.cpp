@@ -9,10 +9,58 @@
 #include "MVVM/Extensions/ITrackExtension.h"
 #include "MVVM/Extensions/ISelectableExtension.h"
 #include "MVVM/ViewModels/TrackRowModel.h"
+#include "Channels/MovieSceneChannel.h"
+#include "MovieSceneSection.h"
 #include "MovieSceneTrack.h"
 
 namespace UE::Sequencer
 {
+
+void FKeySelection::RemoveDuplicateKeys(TArrayView<FKeyHandle> KeyHandles)
+{
+	TMap<TViewModelPtr<FChannelModel>, TArray<FKeyHandle> > ChannelToKeyHandles;
+
+	for (const FKeyHandle& KeyHandle : KeyHandles)
+	{
+		TViewModelPtr<FChannelModel> ChannelModel = GetModelForKey(KeyHandle);
+		if (ChannelModel)
+		{
+			if (FMovieSceneChannel* Channel = ChannelModel->GetChannel())
+			{
+				FFrameNumber KeyTime;
+				Channel->GetKeyTime(KeyHandle, KeyTime);
+
+				TArray<FFrameNumber> OutKeyTimes;
+				TArray<FKeyHandle> OutKeyHandles;
+				Channel->GetKeys(TRange<FFrameNumber>(KeyTime, KeyTime), &OutKeyTimes, &OutKeyHandles);
+				OutKeyHandles.Remove(KeyHandle);
+
+				ChannelToKeyHandles.FindOrAdd(ChannelModel).Append(OutKeyHandles);
+			}
+		}
+	}
+
+	for (TPair<TViewModelPtr<FChannelModel>, TArray<FKeyHandle> >& ChannelToKey : ChannelToKeyHandles)
+	{
+		TViewModelPtr<FChannelModel> ChannelModel = ChannelToKey.Key;
+		ChannelModel->GetSection()->Modify();
+		ChannelModel->GetChannel()->DeleteKeys(ChannelToKey.Value);
+	}
+}
+
+void FKeySelection::Deselect(FKeyHandle InKey)
+{
+	RemoveDuplicateKeys(MakeArrayView(&InKey, 1));
+
+	TUniqueFragmentSelectionSet<FKeyHandle, FChannelModel>::Deselect(InKey);
+}
+
+void FKeySelection::Empty()
+{
+	RemoveDuplicateKeys(MakeArrayView(GetSelected().Array()));
+
+	TUniqueFragmentSelectionSet<FKeyHandle, FChannelModel>::Empty();
+}
 
 bool FTrackAreaSelection::OnSelectItem(const FWeakViewModelPtr& WeakViewModel)
 {

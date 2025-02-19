@@ -112,54 +112,6 @@ void FCurveEditorDragOperation_MoveKeys::OnEndDrag(FVector2D InitialPosition, FV
 	{
 		if (FCurveModel* Curve = CurveEditor->FindCurve(KeyData.CurveID))
 		{
-			// Gather all the final key time positions
-			TArray<FKeyPosition> KeyTimes;
-			for (int32 KeyIndex = 0; KeyIndex < KeyData.Handles.Num(); ++KeyIndex)
-			{
-				const FKeyHandle& KeyHandle = KeyData.Handles[KeyIndex];
-				FKeyPosition KeyTime = KeyData.LastDraggedKeyPositions[KeyIndex];
-				KeyTimes.Add(KeyTime);
-			}
-
-			// For each key time, look for all the keys that match
-			TArray<FKeyHandle> KeysToRemove;
-			for (const FKeyPosition& KeyTime : KeyTimes)
-			{
-				TArray<FKeyHandle> KeysInRange;
-				Curve->GetKeys(KeyTime.InputValue, KeyTime.InputValue, TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), KeysInRange);
-
-				// If there's more than 1 key at this time, remove all but the keys that moved the largest amount
-				if (KeysInRange.Num() > 1)
-				{
-					double MaxDist = TNumericLimits<double>::Min();
-					FKeyHandle MaxKeyHandle;
-					for (const FKeyHandle& KeyInRange : KeysInRange)
-					{
-						int32 KeyDataIndex = KeyData.Handles.Find(KeyInRange);
-						if (KeyDataIndex != INDEX_NONE)
-						{
-							double Dist = FMath::Abs(KeyData.StartKeyPositions[KeyDataIndex].InputValue - KeyData.LastDraggedKeyPositions[KeyDataIndex].InputValue);
-							if (Dist > MaxDist)
-							{
-								MaxKeyHandle = KeyInRange;
-								MaxDist = Dist;
-							}
-						}
-					}
-
-					for (const FKeyHandle& KeyInRange : KeysInRange)
-					{
-						if (KeyInRange != MaxKeyHandle)
-						{
-							KeysToRemove.Add(KeyInRange);
-						}
-					}
-				}
-			}
-
-			// Remove any keys that overlap before moving new keys on top
-			Curve->RemoveKeys(KeysToRemove, 0.0);
-			// Then, move the keys
 			Curve->SetKeyPositions(KeyData.Handles, KeyData.LastDraggedKeyPositions, EPropertyChangeType::ValueSet);
 		}
 	}
