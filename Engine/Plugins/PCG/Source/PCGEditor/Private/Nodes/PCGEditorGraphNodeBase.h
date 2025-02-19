@@ -35,6 +35,7 @@ public:
 	// ~Begin UObject interface
 	virtual void BeginDestroy() override;
 	virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
+	virtual void PostLoad() override;
 	// ~End UObject interface
 
 	// ~Begin UEdGraphNode interface

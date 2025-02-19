@@ -30,6 +30,8 @@
 #include "ToolMenuSection.h"
 #include "Logging/TokenizedMessage.h"
 #include "Misc/TransactionObjectEvent.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
+
 #include "Widgets/Colors/SColorPicker.h"
 
 #define LOCTEXT_NAMESPACE "PCGEditorGraphNodeBase"
@@ -187,6 +189,16 @@ void UPCGEditorGraphNodeBase::PostTransacted(const FTransactionObjectEvent& Tran
 	if (PropertiesChanged.Contains(TEXT("NodePosX")) || PropertiesChanged.Contains(TEXT("NodePosY")))
 	{
 		UpdatePosition();
+	}
+}
+
+void UPCGEditorGraphNodeBase::PostLoad()
+{
+	Super::PostLoad();
+
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::PCGInlineConstantDefaultValues)
+	{
+		bHasEverBeenConnected = true;
 	}
 }
 
@@ -1364,7 +1376,7 @@ void UPCGEditorGraphNodeBase::PinConnectionListChanged(UEdGraphPin* Pin)
 					if (InputPin && InputPin->Properties.Label != Pin->PinName && Interface->IsPinDefaultValueEnabled(InputPin->Properties.Label))
 					{
 						// Connecting a pin will dirty anyway, so no need to dirty again
-						Interface->SetPinDefaultValueIsActivated(InputPin->Properties.Label, /*bIsActive=*/true);
+						Interface->SetPinDefaultValueIsActivated(InputPin->Properties.Label, /*bIsActive=*/true, /*bDirtySettings=*/false);
 					}
 				}
 
