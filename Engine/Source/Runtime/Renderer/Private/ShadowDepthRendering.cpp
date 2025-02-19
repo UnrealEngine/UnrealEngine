@@ -1446,6 +1446,7 @@ static void RenderShadowDepthAtlasNanite(
 						UpdatePackedViewParamsFromPrevShadowState(Initializer, PrevShadowState);
 						UpdateCurrentFrameHZB(LightSceneInfo, ShadowKey, ProjectedShadowInfo, nullptr);
 	
+						Nanite::SetCullingViewOverrides(ProjectedShadowInfo->ShadowDepthView, Initializer);
 						PackedViews.Add(Nanite::CreatePackedView(Initializer));
 					}
 	
