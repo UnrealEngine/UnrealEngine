@@ -8,18 +8,29 @@
 
 FMaterialIRModule::FMaterialIRModule()
 {
-	RootBlock = new MIR::FBlock;
+	for (int32 i = 0; i < MIR::NumStages; ++i)
+	{
+		RootBlock[i] = new MIR::FBlock;
+	}
 }
 
 FMaterialIRModule::~FMaterialIRModule()
 {
 	Empty();
-	delete RootBlock;
+
+	for (int32 i = 0; i < MIR::NumStages; ++i)
+	{
+		delete RootBlock[i];
+	}
 }
 
 void FMaterialIRModule::Empty()
 {
-	RootBlock->Instructions = nullptr;
+	for (int32 i = 0; i < MIR::NumStages; ++i)
+	{
+		RootBlock[i]->Instructions = nullptr;
+		Outputs[i].Empty();
+	}
 
 	for (MIR::FValue* Value : Values)
 	{
@@ -27,10 +38,6 @@ void FMaterialIRModule::Empty()
 	}
 
 	Values.Empty();
-	Outputs.Empty();
-
-	// Allocator.~FMemStackBase();
-	// new (&Allocator) FMemStackBase;
 
 	// Reset module statistics.
 	for (int i = 0; i < (int)SF_NumFrequencies; ++i)
@@ -40,6 +47,8 @@ void FMaterialIRModule::Empty()
 
 	Statistics.NumVertexTexCoords = 0;
 	Statistics.NumPixelTexCoords = 0;
+
+	Allocator.Flush();
 }
 
 #endif // #if WITH_EDITOR

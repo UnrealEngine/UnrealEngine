@@ -49,10 +49,8 @@ using FObjectTypePtr = const FObjectType*;
 
 /* IR */
 struct FValue;
-struct FGlobalInput;
 struct FInstruction;
 struct FSetMaterialOutput;
-using FInstructionPtr = const FInstruction*;
 enum class EExternalInput;
 
 /* Others */

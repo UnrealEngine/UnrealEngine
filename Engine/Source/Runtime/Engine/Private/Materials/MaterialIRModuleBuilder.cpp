@@ -69,7 +69,6 @@ struct FMaterialIRModuleBuilderImpl
 	FMaterialIRModule* Module;
 	MIR::FEmitter* Emitter;
 	TArray<FAnalysisContext> AnalysisContextStack;
-	TArray<MIR::FInstruction*> InstructionStack{};
 	FMaterialIRValueAnalyzer ValueAnalyzer;
 
 	void Step_Initialize()
@@ -292,159 +291,166 @@ struct FMaterialIRModuleBuilderImpl
 	{
 		FAnalysisContext& Context = AnalysisContextStack.Last();
 
-		for (MIR::FSetMaterialOutput* Output : Module->Outputs)
+		for (uint32 StageIndex = 0; StageIndex < MIR::NumStages; ++StageIndex)
 		{
-			FMaterialInputDescription Input;
-			ensure(Builder->Material->GetExpressionInputDescription(Output->Property, Input));
-
-			if (!Output->Arg)
+			for (MIR::FSetMaterialOutput* Output : Module->Outputs[StageIndex])
 			{
-				MIR::FValue** ValuePtr = Context.OutputValues.Find(Input.Input->GetConnectedOutput());
-				check(ValuePtr && *ValuePtr);
+				FMaterialInputDescription Input;
+				ensure(Builder->Material->GetExpressionInputDescription(Output->Property, Input));
 
-				MIR::Internal::SetInputValue(this, Input.Input, *ValuePtr);
+				if (!Output->Arg)
+				{
+					MIR::FValue** ValuePtr = Context.OutputValues.Find(Input.Input->GetConnectedOutput());
+					check(ValuePtr && *ValuePtr);
 
-				MIR::FTypePtr OutputArgType = MIR::FType::FromShaderType(Input.Type);
-				Output->Arg = Emitter->EmitConstruct(OutputArgType, *ValuePtr);
-			}
+					MIR::Internal::SetInputValue(this, Input.Input, *ValuePtr);
 
-			if (Builder->TargetInsights)
-			{
-				check(Output->Arg);
-				PushConnectionInsight(Builder->Material, (int)Output->Property, Input.Input->Expression, Input.Input->OutputIndex, Output->Arg->Type);
+					MIR::FTypePtr OutputArgType = MIR::FType::FromShaderType(Input.Type);
+					Output->Arg = Emitter->EmitConstruct(OutputArgType, *ValuePtr);
+				}
+
+				if (Builder->TargetInsights)
+				{
+					check(Output->Arg);
+					PushConnectionInsight(Builder->Material, (int)Output->Property, Input.Input->Expression, Input.Input->OutputIndex, Output->Arg->Type);
+				}
 			}
 		}
 	}
 
 	void Step_AnalyzeIRGraph()
 	{
-		InstructionStack.Empty(64);
+		TArray<MIR::FValue*> ValueStack{};
 
-		for (MIR::FSetMaterialOutput* Output : Module->Outputs)
+		for (uint32 StageIndex = 0; StageIndex < MIR::NumStages; ++StageIndex)
 		{
-			InstructionStack.Push(Output);
-		}
+			MIR::EStage CurrentStage = (MIR::EStage)StageIndex;
 
-		while (!InstructionStack.IsEmpty())
-		{
-			MIR::FInstruction* Instr = InstructionStack.Last();
+			// Clear the value stack but preserve its allocated memory.
+			ValueStack.Empty(ValueStack.Max());
 
-			if (Instr->Flags & MIR::VF_Analyzed)
+			// Push each output in the current stage to the value stack.
+			for (MIR::FSetMaterialOutput* Output : Module->Outputs[StageIndex])
 			{
-				InstructionStack.Pop();
-				continue;
+				ValueStack.Push(Output);
 			}
 
-			for (MIR::FValue* UseValue : Instr->GetUses())
+			// Process until the value stack is empty.
+			while (!ValueStack.IsEmpty())
 			{
-				// If this argument value is null, ignore it
-				if (!UseValue)
+				MIR::FValue* Value = ValueStack.Last();
+				
+				// Module building should have interrupted before if poison values were generated.
+				check(!Value->IsPoison());
+
+				// If this instruction has already been analyzed for this stage, nothing else is left to do for it. Continue.
+				if (Value->IsAnalyzed(CurrentStage))
 				{
+					ValueStack.Pop();
 					continue;
 				}
 
-				// This value is used. If it hasn't been analyzed yet, analyze it now.
-				MIR::FInstruction* Use = MIR::AsInstruction(UseValue);
-				if (!Use)
+				// Before analyzing this value, make sure all used values are analyzed first.
+				for (MIR::FValue* Use : Value->GetUses())
 				{
-					if (!(UseValue->Flags & MIR::VF_Analyzed))
+					if (Use && !Use->IsAnalyzed(CurrentStage))
 					{
-						// Only instructions can have arguments. Verify this here for safety.
-						check(UseValue->GetUses().Num() == 0);
-
-						UseValue->SetFlags(MIR::VF_Analyzed);
-						ValueAnalyzer.Analyze(UseValue);
+						ValueStack.Push(Use);
 					}
+				}
+
+				// If any other value has been pushed to the stack, it means we have a dependency to analyze first.
+				if (ValueStack.Last() != Value)
+				{
 					continue;
 				}
 
-				if (!(Use->Flags & MIR::VF_Analyzed))
+				// All dependencies of this value has been analyzed, we can proceed analyzing this value now.
+				ValueStack.Pop();
+
+				// Go through each use instruction and increment its counter of users (this instruction).
+				for (MIR::FValue* Use : Value->GetUses())
 				{
-					InstructionStack.Push(Use);
+					// If this used value is an instruction, update its counter of users (in current stage).
+					if (MIR::FInstruction* UseInstr = MIR::AsInstruction(Use))
+					{
+						UseInstr->NumUsers[StageIndex] += 1;
+					}
 				}
-			}
 
-			if (InstructionStack.Last() != Instr)
-			{
-				continue;
-			}
-
-			InstructionStack.Pop();
-
-			for (MIR::FValue* UseValue : Instr->GetUses())
-			{
-				if (MIR::FInstruction* UseAsInstruction = MIR::AsInstruction(UseValue))
+				// If this is the first time this value is analyzed, let the analyzer process it.
+				// Note that individual value processing is independent from the stage it runs on so we can perform it only once.
+				if (Value->AnalyzedInStage == 0)
 				{
-					UseAsInstruction->NumUsers += 1;
+					ValueAnalyzer.Analyze(Value);
 				}
-			}
 
-			Instr->SetFlags(MIR::VF_Analyzed);
-			ValueAnalyzer.Analyze(Instr);
+				// Mark the used instruction as analyzed for this stage.
+				Value->AnalyzedInStage |= 1 << StageIndex;
+			}
 		}
 	}
 
 	void Step_LinkInstructions()
 	{
-		// This function walks the instruction graph and puts each instruction into the inner most possible block.
-		InstructionStack.Empty(InstructionStack.Max());
+		TArray<MIR::FInstruction*> InstructionStack{};
 
-		for (MIR::FSetMaterialOutput* Output : Module->Outputs)
+		for (uint32 StageIndex = 0; StageIndex < MIR::NumStages; ++StageIndex)
 		{
-			Output->Block = Module->RootBlock;
-			InstructionStack.Add(Output);
-		}
+			// This function walks the instruction graph and puts each instruction into the inner most possible block.
+			InstructionStack.Empty(InstructionStack.Max());
 
-		while (!InstructionStack.IsEmpty())
-		{
-			MIR::FInstruction* Instr = InstructionStack.Pop();
-			if (MIR::FSetMaterialOutput* Output = Instr->As<MIR::FSetMaterialOutput>())
+			// Initialize each output's block in this stage and add it to the instruction stack.
+			for (MIR::FSetMaterialOutput* Output : Module->Outputs[StageIndex])
 			{
-				if (Output->Property == EMaterialProperty::MP_BaseColor)
-				{
-					static int l = 0;
-					++l;
-				}
+				Output->Block[StageIndex] = Module->RootBlock[StageIndex];
+
+				InstructionStack.Add(Output);
 			}
 
-			// Push the instruction to its block in reverse order (push front)
-			Instr->Next = Instr->Block->Instructions;
-			Instr->Block->Instructions = Instr;
-
-			TArrayView<MIR::FValue*> Uses = Instr->GetUses();
-			for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
+			while (!InstructionStack.IsEmpty())
 			{
-				MIR::FValue* Use = Uses[UseIndex];
-				MIR::FInstruction* UseInstr = MIR::AsInstruction(Use);
-				if (!UseInstr)
+				MIR::FInstruction* Instr = InstructionStack.Pop();
+
+				// Push the instruction to its block in reverse order (push front)
+				Instr->Next[StageIndex] = Instr->Block[StageIndex] ->Instructions;
+				Instr->Block[StageIndex]->Instructions = Instr;
+
+				TArrayView<MIR::FValue*> Uses = Instr->GetUses();
+				for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
 				{
-					continue;
-				}
+					MIR::FValue* Use = Uses[UseIndex];
+					MIR::FInstruction* UseInstr = MIR::AsInstruction(Use);
+					if (!UseInstr)
+					{
+						continue;
+					}
 
-				// Get the block into which the dependency instruction should go.
-				MIR::FBlock* TargetBlock = Instr->GetDesiredBlockForUse(UseIndex);
+					// Get the block into which the dependency instruction should go.
+					MIR::FBlock* TargetBlock = Instr->GetDesiredBlockForUse((MIR::EStage)StageIndex, UseIndex);
 
-				// Update dependency's block to be a child of current instruction's block.
-				if (TargetBlock != Instr->Block)
-				{
-					TargetBlock->Parent = Instr->Block;
-					TargetBlock->Level = Instr->Block->Level + 1;
-				}
+					// Update dependency's block to be a child of current instruction's block.
+					if (TargetBlock != Instr->Block[StageIndex])
+					{
+						TargetBlock->Parent = Instr->Block[StageIndex];
+						TargetBlock->Level = Instr->Block[StageIndex]->Level + 1;
+					}
 
-				// Set the dependency's block to the common block betwen its current block and this one.
-				UseInstr->Block = UseInstr->Block
-					? UseInstr->Block->FindCommonParentWith(TargetBlock)
-					: TargetBlock;
+					// Set the dependency's block to the common block betwen its current block and this one.
+					UseInstr->Block[StageIndex] = UseInstr->Block[StageIndex]
+						? UseInstr->Block[StageIndex]->FindCommonParentWith(TargetBlock)
+						: TargetBlock;
 
-				// Increase the number of times this dependency instruction has been considered.
-				// When all of its users have processed, we can carry on visiting this instruction.
-				++UseInstr->NumProcessedUsers;
-				check(UseInstr->NumProcessedUsers <= UseInstr->NumUsers);
+					// Increase the number of times this dependency instruction has been considered.
+					// When all of its users have processed, we can carry on visiting this instruction.
+					++UseInstr->NumProcessedUsers[StageIndex];
+					check(UseInstr->NumProcessedUsers[StageIndex] <= UseInstr->NumUsers[StageIndex]);
 
-				// If all dependants have been processed, we can carry the processing from this dependency.
-				if (UseInstr->NumProcessedUsers == UseInstr->NumUsers)
-				{
-					InstructionStack.Push(UseInstr);
+					// If all dependants have been processed, we can carry the processing from this dependency.
+					if (UseInstr->NumProcessedUsers[StageIndex] == UseInstr->NumUsers[StageIndex])
+					{
+						InstructionStack.Push(UseInstr);
+					}
 				}
 			}
 		}

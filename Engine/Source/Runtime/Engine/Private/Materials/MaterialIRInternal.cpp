@@ -10,7 +10,7 @@
 
 namespace MIR::Internal {
 
-bool IsMaterialPropertyShared(EMaterialProperty InProperty)
+bool IsMaterialPropertyEnabled(EMaterialProperty InProperty)
 {
 	switch (InProperty)
 	{
@@ -32,6 +32,7 @@ bool IsMaterialPropertyShared(EMaterialProperty InProperty)
 	case MP_SurfaceThickness:
 	case MP_FrontMaterial:
 	case MP_Displacement:
+	case MP_WorldPositionOffset:
 		return true;
 	default:
 		return false;
@@ -43,7 +44,7 @@ bool NextMaterialAttributeInput(UMaterial* BaseMaterial, int32& PropertyIndex, F
 	for (; PropertyIndex < MP_MAX; ++PropertyIndex)
 	{
 		EMaterialProperty Property = (EMaterialProperty)PropertyIndex;
-		if (MIR::Internal::IsMaterialPropertyShared(Property)
+		if (MIR::Internal::IsMaterialPropertyEnabled(Property) 
 			&& Property != MP_SubsurfaceColor
 			&& Property != MP_FrontMaterial
 			&& BaseMaterial->GetExpressionInputDescription(Property, Input))

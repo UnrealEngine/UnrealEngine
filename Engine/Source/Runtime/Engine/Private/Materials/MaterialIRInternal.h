@@ -16,7 +16,7 @@ TArrayView<T> MakeTemporaryArray(FMemMark&, int Count)
 namespace MIR::Internal {
 
 //
-bool IsMaterialPropertyShared(EMaterialProperty InProperty);
+bool IsMaterialPropertyEnabled(EMaterialProperty InProperty);
 
 //
 bool NextMaterialAttributeInput(UMaterial* BaseMaterial, int32& PropertyIndex, FMaterialInputDescription& Input);

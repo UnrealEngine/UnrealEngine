@@ -186,11 +186,11 @@ static const TCHAR* GetShadingModelParameterName(EMaterialShadingModel InModel)
 	}
 }
 
-static bool IsFoldable(const MIR::FInstruction* Instr)
+static bool IsFoldable(const MIR::FInstruction* Instr, MIR::EStage Stage)
 {
 	if (auto Branch = Instr->As<MIR::FBranch>())
 	{
-		return !Branch->TrueBlock.Instructions && !Branch->FalseBlock.Instructions;
+		return !Branch->TrueBlock[Stage].Instructions && !Branch->FalseBlock[Stage].Instructions;
 	}
 
 	return true;
@@ -226,26 +226,18 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 {
 	int32 NumLocals{};
 	TMap<const MIR::FInstruction*, FString> LocalIdentifier;
+	MIR::EStage CurrentStage;
 	FHLSLPrinter Printer;
 	FString PixelAttributesHLSL;
+	FString WorldPositionOffsetHLSL;
 	FString EvaluateOtherMaterialAttributesHLSL;
 
-	void GenerateHLSL()
+	void GeneratePixelAttributesHLSL()
 	{
-		Printer.Tabs = 1;
-		Printer << Indentation;
-
-		LowerBlock(Module->GetRootBlock());
-
-		Printer << TEXT("PixelMaterialInputs.FrontMaterial = GetInitialisedSubstrateData()") << EndOfStatement;
-		Printer << TEXT("PixelMaterialInputs.Subsurface = 0") << EndOfStatement;
-
-		EvaluateOtherMaterialAttributesHLSL = MoveTemp(Printer.Buffer);
-
 		for (int32 PropertyIndex = 0; PropertyIndex < MP_MAX; ++PropertyIndex)
 		{
 			EMaterialProperty Property = (EMaterialProperty)PropertyIndex;
-			if (!MIR::Internal::IsMaterialPropertyShared(Property))
+			if (!MIR::Internal::IsMaterialPropertyEnabled(Property) || MIR::GetMaterialOutputStage(Property) != MIR::Stage_Fragment)
 			{
 				continue;
 			}
@@ -261,17 +253,36 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		}
 	}
 	
+	FString GenerateStageHLSL(MIR::EStage Stage)
+	{
+		Printer = {};
+		Printer.Tabs = 1;
+		Printer << Indentation;
+
+		CurrentStage = Stage;
+
+		LowerBlock(Module->GetRootBlock(CurrentStage));
+
+		if (Stage == MIR::Stage_Fragment)
+		{
+			Printer << TEXT("PixelMaterialInputs.FrontMaterial = GetInitialisedSubstrateData()") << EndOfStatement;
+			Printer << TEXT("PixelMaterialInputs.Subsurface = 0") << EndOfStatement;
+		}
+
+		return MoveTemp(Printer.Buffer);
+	}
+	
 	ENoOp LowerBlock(const MIR::FBlock& Block)
 	{
 		int OldNumLocals = NumLocals;
-        for (MIR::FInstruction* Instr = Block.Instructions; Instr; Instr = Instr->Next)
+		for (MIR::FInstruction* Instr = Block.Instructions; Instr; Instr = Instr->Next[CurrentStage])
 		{
-            if (Instr->NumUsers == 1 && IsFoldable(Instr))
+            if (Instr->NumUsers[CurrentStage] == 1 && IsFoldable(Instr, CurrentStage))
 			{
                 continue;
             }
             
-			if (Instr->NumUsers >= 1)
+			if (Instr->NumUsers[CurrentStage] >= 1)
 			{
                 FString LocalStr = FString::Printf(TEXT("_%d"), NumLocals);
                 ++NumLocals;
@@ -279,7 +290,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
                 Printer << LowerType(Instr->Type) << TEXT(" ") << LocalStr;
 
                 LocalIdentifier.Add(Instr, MoveTemp(LocalStr));
-                if (IsFoldable(Instr))
+                if (IsFoldable(Instr, CurrentStage))
 				{
                     Printer << TEXT(" = ";)
                 }
@@ -306,7 +317,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 	{
 		if (MIR::FInstruction* Instr = MIR::AsInstruction(InValue))
 		{
-			if (Instr->NumUsers <= 1 && IsFoldable(Instr))
+			if (Instr->NumUsers[CurrentStage] <= 1 && IsFoldable(Instr, CurrentStage))
 			{
 				Printer << LowerInstruction(Instr);
 			}
@@ -472,7 +483,17 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 	{
 		// Special case MP_SubsurfaceColor as the actual property is a combination of the color and the profile but we don't want to expose the profile
 		const FString& PropertyName = (Output->Property == MP_SubsurfaceColor) ? "Subsurface" : FMaterialAttributeDefinitionMap::GetAttributeName(Output->Property);
-		Printer << TEXT("PixelMaterialInputs.") << PropertyName << TEXT(" = ") << LowerValue(Output->Arg);
+
+		if (Output->Property == MP_WorldPositionOffset)
+		{
+			Printer << TEXT("return ");
+		}
+		else
+		{
+			Printer << TEXT("PixelMaterialInputs.") << PropertyName << TEXT(" = ");
+		}
+
+		LowerValue(Output->Arg);
 	}
 
 	void LowerOperator(const MIR::FOperator* Operator)
@@ -562,7 +583,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 	void LowerBranch(const MIR::FBranch* Branch)
 	{
-		if (IsFoldable(Branch))
+		if (IsFoldable(Branch, CurrentStage))
 		{
 			Printer << LowerValue(Branch->ConditionArg)
 				<< TEXT(" ? ") << LowerValue(Branch->TrueArg)
@@ -572,11 +593,11 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		{
 			Printer << EndOfStatement;
 			Printer << TEXT("if (") << LowerValue(Branch->ConditionArg) << TEXT(")") << NewLine << OpenBrace;
-			Printer << LowerBlock(Branch->TrueBlock);
+			Printer << LowerBlock(Branch->TrueBlock[CurrentStage]);
 			Printer << LocalIdentifier[Branch] << " = " << LowerValue(Branch->TrueArg) << EndOfStatement;
 			Printer << CloseBrace << NewLine;
 			Printer << TEXT("else") << NewLine << OpenBrace;
-			Printer << LowerBlock(Branch->FalseBlock);
+			Printer << LowerBlock(Branch->FalseBlock[CurrentStage]);
 			Printer << LocalIdentifier[Branch] << " = " << LowerValue(Branch->FalseArg) << EndOfStatement;
 			Printer << CloseBrace;
 		}
@@ -770,8 +791,9 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		Params.Add(TEXT("get_material_translucent_multiple_scattering_extinction"), FString::Printf(TEXT(TAB "return MaterialFloat3(%.5f, %.5f, %.5f)"), Extinction.R, Extinction.G, Extinction.B));
 
 		SetParamReturnFloat(TEXT("get_material_opacity_mask_clip_value"), Material->GetOpacityMaskClipValue());
-		Params.Add(TEXT("get_material_world_position_offset_raw"), TEXT(TAB "return 0; // todo"));
-		Params.Add(TEXT("get_material_previous_world_position_offset_raw"), TEXT(TAB "return 0; // todo"));
+
+		Params.Add(TEXT("get_material_world_position_offset_raw"), WorldPositionOffsetHLSL);
+		Params.Add(TEXT("get_material_previous_world_position_offset_raw"), WorldPositionOffsetHLSL);
 	
 		// CustomData0/1 are named ClearCoat/ClearCoatRoughness
 		Params.Add(TEXT("get_material_custom_data0"), TEXT(TAB "return 1.0f; // todo"));
@@ -938,7 +960,9 @@ void FMaterialIRToHLSLTranslation::Run(TMap<FString, FString>& OutParameters, FS
 	OutParameters.Empty();
 
 	FTranslator Translator{ *this };
-	Translator.GenerateHLSL();
+	Translator.GeneratePixelAttributesHLSL();
+	Translator.WorldPositionOffsetHLSL = Translator.GenerateStageHLSL(MIR::Stage_Vertex);
+	Translator.EvaluateOtherMaterialAttributesHLSL = Translator.GenerateStageHLSL(MIR::Stage_Fragment);
 	Translator.GenerateTemplateStringParameters(OutParameters);
 	Translator.GetShaderCompilerEnvironment(OutEnvironment);
 }

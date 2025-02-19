@@ -22,114 +22,56 @@ static TAutoConsoleVariable<bool> CVarDumpMaterialIRUseGraph_EnableNext(
 namespace MIR
 {
 
-static void DumpValueInfo(const FValue* Value, FString& Out)
+struct FDebugDumpIRUseGraphState
 {
-	if (const FConstant* Constant = Value->As<FConstant>())
-	{
-		switch (Constant->Type->AsPrimitive()->ScalarKind)
-		{
-			case ScalarKind_Bool:	Out.Append(Constant->Boolean ? TEXT("true") : TEXT("false")); break;
-			case ScalarKind_Int:	Out.Appendf(TEXT("%lld"), Constant->Integer); break;
-			case ScalarKind_Float: Out.Appendf(TEXT("%f"), Constant->Float); break;
-			default: UE_MIR_UNREACHABLE();
-		}
-	}
-	else if (const FExternalInput* ExternalInput = Value->As<FExternalInput>())
-	{
-		Out.Append(ExternalInputToString(ExternalInput->Id));
-	}
-	else if (const FSetMaterialOutput* SetMaterailOutput = Value->As<FSetMaterialOutput>())
-	{
-		const FString& PropertyName = (SetMaterailOutput->Property == MP_SubsurfaceColor)
-			? TEXT("Subsurface")
-			: FMaterialAttributeDefinitionMap::GetAttributeName(SetMaterailOutput->Property);
-		
-		Out.Append(PropertyName);
-	}
-	else if (const FSubscript* Subscript = Value->As<FSubscript>())
-	{
-		if (Subscript->Arg->Type->AsVector())
-		{
-			static const TCHAR* Suffix[] = { TEXT(".x"), TEXT(".y"), TEXT(".z"), TEXT(".w") };
-			check(Subscript->Index < 4); 
-			Out.Append(Suffix[Subscript->Index]);
-		}
-		else
-		{
-			Out.Appendf(TEXT("Index: %d"), Subscript->Index);
-		}
-	}
-	else if (const FOperator* Operator = Value->As<FOperator>())
-	{
-		Out.Append(OperatorToString(Operator->Op));
-	}
-}				
-
-static void DumpUseInfo(const FValue* Value, const FValue* Use, int32 UseIndex, FString& Out)
-{
-	if (const FDimensional* Dimensional = Value->As<FDimensional>())
-	{
-		if (Dimensional->Type->AsPrimitive()->IsVector())
-		{
-			check(UseIndex < 4);
-			Out.AppendChar(TEXT("xyzw")[UseIndex]);
-		}
-		else
-		{
-			Out.AppendInt(UseIndex);
-		}
-	}
-	else if (const FBranch* If = Value->As<FBranch>())
-	{
-		static const TCHAR* Uses[] = { TEXT("condition"), TEXT("true"), TEXT("false") };
-		Out.Append(Uses[UseIndex]);
-	}
-	else if (const FOperator* Operator = Value->As<FOperator>())
-	{
-		static const TCHAR* Uses[] = { TEXT("a"), TEXT("b"), TEXT("c") };
-		Out.Append(Uses[UseIndex]);
-	}
-}
-
-void DebugDumpIRUseGraph(const FMaterialIRModule& Module)
-{
-	FString Content;
+	FString Out;
 	TSet<const FValue*> Crawled;
 	TArray<const FValue*> ValueStack;
 
-	Content.Appendf(TEXT(
-		"digraph G {\n\n"
-		"rankdir=LR\n"
-		"node [shape=box,fontname=\"Consolas\"]\n"
-		"edge [fontname=\"Consolas\"]\n\n"
-	));
-
-	for (const FSetMaterialOutput* Output : Module.GetOutputs())
+	void DumpModule(const FMaterialIRModule& Module)
 	{
-		ValueStack.Push(Output);
+		Out.Appendf(TEXT(
+			"digraph G {\n\n"
+			"rankdir=LR\n"
+			"node [shape=box,fontname=\"Consolas\"]\n"
+			"edge [fontname=\"Consolas\"]\n\n"
+		));
+
+		for (int32 StageIndex = 0; StageIndex < MIR::NumStages; ++StageIndex)
+		{
+			for (const FSetMaterialOutput* Output : Module.GetOutputs((MIR::EStage)StageIndex))
+			{
+				ValueStack.Push(Output);
+			}
+
+			while (!ValueStack.IsEmpty())
+			{
+				DumpValue((MIR::EStage)StageIndex, ValueStack.Pop());
+			}
+		}
+
+		Out.Appendf(TEXT("\n}\n"));
 	}
 
-	bool DumpInstructionSequence = CVarDumpMaterialIRUseGraph_EnableNext.GetValueOnAnyThread();
-
-	while (!ValueStack.IsEmpty())
+	void DumpValue(MIR::EStage Stage, const FValue* Value)
 	{
-		const FValue* Value = ValueStack.Pop();
+		const bool bDumpInstructionSequence = CVarDumpMaterialIRUseGraph_EnableNext.GetValueOnAnyThread();
 
 		// Begin the node declaration
-		Content.Appendf(TEXT("\"%p\" [label=< <b>%s</b>  (%s) <br/> "),
+		Out.Appendf(TEXT("\"%p\" [label=< <b>%s</b>  (%s) <br/> "),
 						Value,
 						ValueKindToString(Value->Kind),
 						Value->Type ? Value->Type->GetSpelling().GetData() : TEXT("???"));
 
-		DumpValueInfo(Value, Content);
+		DumpValueInfo(Value);
 
 		// End the node declaration
-		Content.Append(TEXT(">]\n"));
+		Out.Append(TEXT(">]\n"));
 
 		const FInstruction* Instr = AsInstruction(Value);
-		if (DumpInstructionSequence && Instr && Instr->Next)
+		if (bDumpInstructionSequence && Instr && Instr->Next[Stage])
 		{
-			Content.Appendf(TEXT("\"%p\" -> \"%p\" [color=\"red\"]\n"), Instr, Instr->Next);
+			Out.Appendf(TEXT("\"%p\" -> \"%p\" [color=\"red\"]\n"), Instr, Instr->Next[Stage]);
 		}
 
 		int32 UseIndex = -1;
@@ -142,11 +84,11 @@ void DebugDumpIRUseGraph(const FMaterialIRModule& Module)
 				continue;
 			}
 			
-			Content.Appendf(TEXT("\"%p\" -> \"%p\" [label=\""), Value, Use);
+			Out.Appendf(TEXT("\"%p\" -> \"%p\" [label=\""), Value, Use);
 
-			DumpUseInfo(Value, Use, UseIndex, Content);
+			DumpUseInfo(Value, Use, UseIndex);
 
-			Content.Appendf(TEXT("\"]\n"));
+			Out.Appendf(TEXT("\"]\n"));
 
 			if (!Crawled.Contains(Use))
 			{
@@ -154,21 +96,94 @@ void DebugDumpIRUseGraph(const FMaterialIRModule& Module)
 				ValueStack.Push(Use);
 			}
 
-			if (DumpInstructionSequence && Instr)
+			if (bDumpInstructionSequence && Instr)
 			{
 				const FInstruction* UseInstr = AsInstruction(Use);
-				if (UseInstr && UseInstr->Block != Instr->Block)
+				if (UseInstr && UseInstr->Block[Stage] != Instr->Block[Stage])
 				{
-					Content.Appendf(TEXT("\"%p\" -> \"%p\" [color=\"red\", style=\"dashed\"]\n"), UseInstr, Instr);
+					Out.Appendf(TEXT("\"%p\" -> \"%p\" [color=\"red\", style=\"dashed\"]\n"), UseInstr, Instr);
 				}
 			}
 		}
 	}
 
-	Content.Appendf(TEXT("\n}\n"));
-	
+	void DumpValueInfo(const FValue* Value)
+	{
+		if (const FConstant* Constant = Value->As<FConstant>())
+		{
+			switch (Constant->Type->AsPrimitive()->ScalarKind)
+			{
+				case ScalarKind_Bool:	Out.Append(Constant->Boolean ? TEXT("true") : TEXT("false")); break;
+				case ScalarKind_Int:	Out.Appendf(TEXT("%lld"), Constant->Integer); break;
+				case ScalarKind_Float: Out.Appendf(TEXT("%f"), Constant->Float); break;
+				default: UE_MIR_UNREACHABLE();
+			}
+		}
+		else if (const FExternalInput* ExternalInput = Value->As<FExternalInput>())
+		{
+			Out.Append(ExternalInputToString(ExternalInput->Id));
+		}
+		else if (const FSetMaterialOutput* SetMaterailOutput = Value->As<FSetMaterialOutput>())
+		{
+			const FString& PropertyName = (SetMaterailOutput->Property == MP_SubsurfaceColor)
+				? TEXT("Subsurface")
+				: FMaterialAttributeDefinitionMap::GetAttributeName(SetMaterailOutput->Property);
+		
+			Out.Append(PropertyName);
+		}
+		else if (const FSubscript* Subscript = Value->As<FSubscript>())
+		{
+			if (Subscript->Arg->Type->AsVector())
+			{
+				static const TCHAR* Suffix[] = { TEXT(".x"), TEXT(".y"), TEXT(".z"), TEXT(".w") };
+				check(Subscript->Index < 4); 
+				Out.Append(Suffix[Subscript->Index]);
+			}
+			else
+			{
+				Out.Appendf(TEXT("Index: %d"), Subscript->Index);
+			}
+		}
+		else if (const FOperator* Operator = Value->As<FOperator>())
+		{
+			Out.Append(OperatorToString(Operator->Op));
+		}
+	}
+
+	void DumpUseInfo(const FValue* Value, const FValue* Use, int32 UseIndex)
+	{
+		if (const FDimensional* Dimensional = Value->As<FDimensional>())
+		{
+			if (Dimensional->Type->AsPrimitive()->IsVector())
+			{
+				check(UseIndex < 4);
+				Out.AppendChar(TEXT("xyzw")[UseIndex]);
+			}
+			else
+			{
+				Out.AppendInt(UseIndex);
+			}
+		}
+		else if (const FBranch* If = Value->As<FBranch>())
+		{
+			static const TCHAR* Uses[] = { TEXT("condition"), TEXT("true"), TEXT("false") };
+			Out.Append(Uses[UseIndex]);
+		}
+		else if (const FOperator* Operator = Value->As<FOperator>())
+		{
+			static const TCHAR* Uses[] = { TEXT("a"), TEXT("b"), TEXT("c") };
+			Out.Append(Uses[UseIndex]);
+		}
+	}
+};
+
+void DebugDumpIRUseGraph(const FMaterialIRModule& Module)
+{
+	FDebugDumpIRUseGraphState State;
+	State.DumpModule(Module);
+
 	FString FilePath = FPaths::Combine(FPaths::ProjectSavedDir(), "Materials", TEXT("IRDumpUseGraph.dot"));
-	FFileHelper::SaveStringToFile(Content, *FilePath);
+	FFileHelper::SaveStringToFile(State.Out, *FilePath);
 }
 
 /* Module IR to textual representation dumping */
@@ -194,11 +209,14 @@ struct FDebugDumpIRState
 	/// Array of encountered parameters. Used later on to generate the a recap of all referenced parameters.
 	TArray<TPair<uint32, const FValue*>> ReferencedParameters;
 
+	/// Stage we're currently emitting to.
+	MIR::EStage CurrentStage;
+
 	/// Prints a block of instructions to `Out`. Indentation indicates how many levels of indentation to put
 	/// to the left of printed instruction.
 	void AppendBlock(const FBlock& Block, int32 Indentation)
 	{
-		for (FInstruction* Instr = Block.Instructions; Instr; Instr = Instr->Next)
+		for (FInstruction* Instr = Block.Instructions; Instr; Instr = Instr->Next[CurrentStage])
 		{
 			// Format the left column (e.g. "%4 = ") string if this instruction is referenceable.
 			Temp.Empty();
@@ -237,8 +255,8 @@ struct FDebugDumpIRState
 				Out.Appendf(TEXT("%s "), Use->Type->GetSpelling().GetData());
 
 				// If this use is in a block different from current's, dump the block in "{}" first.
-				const FBlock* UseBlock = Instr->GetDesiredBlockForUse(UseIndex);
-				if (UseBlock != Instr->Block && UseBlock->Instructions)
+				const FBlock* UseBlock = Instr->GetDesiredBlockForUse(CurrentStage, UseIndex);
+				if (UseBlock != Instr->Block[CurrentStage] && UseBlock->Instructions)
 				{
 					Out.Append(TEXT("{\n"));
 					AppendBlock(*UseBlock, Indentation + 1);
@@ -429,11 +447,15 @@ FString DebugDumpIR(FStringView MaterialName, const FMaterialIRModule& Module)
 	State.Module = &Module;
 	State.Out.Append(TEXT("; Material IR module dump.\n"));
 	State.Out.Appendf(TEXT(";    Material: %s\n"), MaterialName.GetData());
-	State.Out.Append(TEXT("\n"));
 
 	// Dump the IR instructions in the root block.
 	static const TCHAR* Header = TEXT("; Material \"%s\" translated IR dump\n\n");
-	State.AppendBlock(Module.GetRootBlock(), 0);
+	for (int32 StageIndex = 0; StageIndex < MIR::NumStages; ++StageIndex)
+	{
+		State.CurrentStage = (MIR::EStage)StageIndex;
+		State.Out.Appendf(TEXT("\n; Stage %d\n"), StageIndex);
+		State.AppendBlock(Module.GetRootBlock((MIR::EStage)StageIndex), 0);
+	}
 
 	// Print referenced material parameters recap if any
 	State.DumpReferencedParameters();

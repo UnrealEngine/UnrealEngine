@@ -784,13 +784,15 @@ FValue* FEmitter::EmitCustomPrimitiveData(uint32 PrimitiveDataIndex)
 
 FSetMaterialOutput* FEmitter::EmitSetMaterialOutput(EMaterialProperty InProperty, FValue* Arg)
 {
+	EStage PropertyStage = GetMaterialOutputStage(InProperty);
+
 	FSetMaterialOutput Proto = MakePrototype<FSetMaterialOutput>(nullptr);
-	Proto.Block 	= Module->RootBlock;
-	Proto.Property  = InProperty;
-	Proto.Arg 		= Arg;
+	Proto.Block[PropertyStage]	= Module->RootBlock[PropertyStage];
+	Proto.Property  			= InProperty;
+	Proto.Arg 					= Arg;
 
 	FSetMaterialOutput* Instr = static_cast<FSetMaterialOutput*>(EmitPrototype(this, Proto));
-	Module->Outputs.Add(Instr);
+	Module->Outputs[PropertyStage].Add(Instr);
 
 	return Instr;
 }

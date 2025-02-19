@@ -9,6 +9,11 @@
 namespace MIR
 {
 
+EStage GetMaterialOutputStage(EMaterialProperty Property)
+{
+	return Property == MP_WorldPositionOffset ? MIR::Stage_Vertex : MIR::Stage_Fragment;
+}
+
 const TCHAR* ValueKindToString(EValueKind Kind)
 {
 	switch (Kind)
@@ -29,6 +34,11 @@ const TCHAR* ValueKindToString(EValueKind Kind)
 	};
 }
 
+bool FValue::IsAnalyzed(EStage Stage) const
+{
+	return (AnalyzedInStage & (1 << (uint32)Stage)) != 0;
+}
+
 uint32 FValue::GetSizeInBytes() const
 {
 	switch (Kind)
@@ -47,11 +57,6 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_TextureSample: return sizeof(FTextureSample);
 		default: UE_MIR_UNREACHABLE();
 	}
-}
-
-void FValue::SetFlags(EValueFlags InFlags)
-{
-	Flags = (EValueFlags)(Flags | InFlags);
 }
 
 bool FValue::IsA(EValueKind InKind) const
@@ -257,7 +262,12 @@ const FInstruction* AsInstruction(const FValue* Value)
 
 FPoison* FPoison::Get()
 {
-	static FPoison Poison{ VK_Poison, VF_None, FType::GetPoison() };
+	static FPoison Poison = [] {
+		FPoison P;
+		P.Kind = VK_Poison;
+		P.Type = FType::GetPoison();
+		return P;
+	} ();
 	return &Poison;
 }
 
@@ -396,21 +406,21 @@ bool FDimensional::AreComponentsConstant() const
 	return true;
 }
 
-FBlock* FInstruction::GetDesiredBlockForUse(int32 UseIndex)
+FBlock* FInstruction::GetDesiredBlockForUse(EStage Stage, int32 UseIndex)
 {
 	if (auto Branch = As<FBranch>())
 	{
 		switch (UseIndex)
 		{
-			case 0: return Block; // ConditionArg goes into the same block as this instruction's
-			case 1: return &Branch->TrueBlock; // TrueArg
-			case 2: return &Branch->FalseBlock; // FalseArg
+			case 0: return Block[Stage]; 				// ConditionArg goes into the same block as this instruction's
+			case 1: return &Branch->TrueBlock[Stage]; 	// TrueArg
+			case 2: return &Branch->FalseBlock[Stage]; 	// FalseArg
 			default: UE_MIR_UNREACHABLE();
 		}
 	}
 
 	// By default, dependencies can go in the same block as this instruction
-	return Block;
+	return Block[Stage];
 }
 
 bool IsComparisonOperator(EOperator Op)

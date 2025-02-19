@@ -10,6 +10,17 @@ struct FMaterialExternalCodeDeclaration;
 
 namespace MIR {
 
+// Identifies the block of execution in which an instruction runs.
+enum EStage
+{
+	Stage_Vertex,
+	Stage_Fragment,
+	NumStages
+};
+
+// Returns the stage in which specified material property shall be evaluated.
+EStage GetMaterialOutputStage(EMaterialProperty Property);
+
 enum EValueKind
 {
 	/* Values */
@@ -40,29 +51,48 @@ const TCHAR* ValueKindToString(EValueKind Kind);
 
 /* Values */
 
-enum EValueFlags
-{
-	VF_None = 0,
-	VF_Analyzed = 1,       // todo
-};
-
-//
+// Base entity of all IR graph nodes.
+// An IR module is a graph of values, connected by their "uses" relations. The graph of IR
+// values is built by the `MaterialIRModuleBuilder` as the result of crawling through and 
+// analyizing the MaterialExpression graph contained in the translated Material. During 
+// this processing, IR values are emitted, and linked together. After the graph is 
+// constructed, it is itself analyzed: the builder will call `FMaterialIRValueAnalyzer::Analyze()`
+// in each active* (i.e. truly used) value in the graph, making sure a value is analyzed only 
+// after its dependencies have been analyzed.
+// A few notes:
+//  - FValues are automatically zero-initialized.
+//  - FValues are intended to be simple and inert data records. They cannot have non-trivia
+//    ctor, dtor or copy operators.
+//  - The ModuleBuilder relies on this property to efficiently hashing values so that it
+//    will reuse the same value instance instead of creating multiple instances of the
+//    same computation (for a more efficient output shader).
+//  - All values have a MIR type.
+//  - Pure FValue instances are values that do not have other dependencies (called "uses").
+//  - If a value has some other value as dependency, it means that it is the result of a
+//    calculation on those values. Values that have dependencies are Instructions (they
+//    derive from FInstruction).
 struct FValue
 {
+	// Used to discern the concrete C++ type of this value (e.g. Subscript)
 	EValueKind Kind : 8;
-	EValueFlags Flags : 8;
+
+	// Whether this value was analyzed, which occurs after its dependencies have been analyzed.
+	uint32 AnalyzedInStage : MIR::NumStages;
+
+	// The runtime type this value has.
 	FTypePtr  Type;
+
+	// Utility function to tell whether this value has been analyzed for specified stage.
+	bool IsAnalyzed(EStage State) const;
 
 	// Returns the size in bytes of this value instance.
 	uint32 GetSizeInBytes() const;
 	
-	// Sets the specified value flags.
-	void SetFlags(EValueFlags InFlags);
-
 	// Returns whether this value is of specified kind.
 	bool IsA(EValueKind InKind) const;
 
-	// Returns the array of this value's uses. An use is another value referenced by this one (e.g. the operands of a binary expression).
+	// Returns the array of this value's uses. An use is another value referenced by this 
+	// one (e.g. the operands of a binary expression).
 	TArrayView<const FValue*> GetUses() const;
 
 	// Returns the array of this value's uses. An use is another value referenced by this one (e.g. the operands of a binary expression).
@@ -250,11 +280,11 @@ struct FTextureObject : TValue<VK_TextureObject>
 
 	EMaterialSamplerType SamplerType;
 
-	/// Index of this parameter in the uniform expression set
+	// Index of this parameter in the uniform expression set
 	uint32 Analysis_UniformParameterIndex;
 };
 
-// 
+//
 struct FUniformParameter: TValue<VK_UniformParameter>
 {
 	// Index of the parameter as registered in the module.
@@ -263,7 +293,7 @@ struct FUniformParameter: TValue<VK_UniformParameter>
 	// Eventual sampler type to use to sample this parameter's texture (if it is one)
 	EMaterialSamplerType SamplerType;
 
-	/// Index of this parameter in the uniform expression set
+	// Index of this parameter in the uniform expression set
 	uint32 Analysis_UniformParameterIndex;
 };
 
@@ -283,12 +313,13 @@ struct FBlock
 //
 struct FInstruction : FValue
 {
-	FInstruction* Next;
-	FBlock* Block;
-	uint32 NumUsers;
-	uint32 NumProcessedUsers;
+	FInstruction* Next[NumStages];
+	FBlock* Block[NumStages];
+	uint32 NumUsers[NumStages];
+	uint32 NumProcessedUsers[NumStages];
 
-	FBlock* GetDesiredBlockForUse(int32 UseIndex); 
+	// Returns the block in which use with specified index should execute.
+	FBlock* GetDesiredBlockForUse(EStage Stage, int32 UseIndex); 
 };
 
 template <EValueKind TTypeKind>
@@ -302,13 +333,13 @@ struct FDimensional : TInstruction<VK_Dimensional>
 {
 	static constexpr int MaxNumComponents = 16;
 
-	/// Returns the constant array of component values. 
+	// Returns the constant array of component values. 
 	TArrayView<FValue* const> GetComponents() const;
 
-	/// Returns the mutable array of component values. 
+	// Returns the mutable array of component values. 
 	TArrayView<FValue*> GetComponents();
 
-	/// Returns whether all components are constant.
+	// Returns whether all components are constant.
 	bool AreComponentsConstant() const;
 };
 
@@ -436,8 +467,8 @@ struct FBranch : TInstruction<VK_Branch>
 	FValue* ConditionArg;
 	FValue* TrueArg;
 	FValue* FalseArg;
-	FBlock TrueBlock;
-	FBlock FalseBlock;
+	FBlock TrueBlock[NumStages];
+	FBlock FalseBlock[NumStages];
 };
 
 //
@@ -473,7 +504,7 @@ static inline bool IsAnyNonNullAPoison()
 	return false;
 }
 
-/// Returns whether there is a poison in the values specified, which could be null.
+// Returns whether there is a poison in the values specified, which could be null.
 template <typename... TTail>
 bool IsAnyNonNullAPoison(const FValue* Head, TTail... Tail)
 {
