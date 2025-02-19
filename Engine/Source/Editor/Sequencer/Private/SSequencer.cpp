@@ -3120,9 +3120,11 @@ void SSequencer::OnAssetsDropped(TSharedPtr<FAssetDragDropOp> DragDropOp)
 					continue;
 				}
 
+				bool bPreferenceReplaceable = FSlateApplication::Get().GetModifierKeys().IsAltDown();
+
 				UE::Sequencer::FCreateBindingParams Params;
 				Params.BindingNameOverride = CurObject->GetName();
-				Params.bSpawnable = true;
+				Params.bSpawnable = bPreferenceReplaceable ? false : true;
 				Params.bReplaceable = true;
 				Params.ActorFactory = DragDropOp->GetActorFactory();
 
