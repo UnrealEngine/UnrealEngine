@@ -347,7 +347,7 @@ namespace Gauntlet.SelfTest
 				ArtifactPath = ArtifactPath
 			};
 
-			LongProcessResult DummyProcess = new("Dummy", "", CommandUtils.ERunOptions.NoStdOutRedirect);
+			LongProcessResult DummyProcess = new("cmd", "/C echo Dummy", CommandUtils.ERunOptions.NoStdOutRedirect);
 			WindowsAppInstance AppInstance = new(Install, DummyProcess, Log.FullName);
 
 			// This is a pretty dumb workaround, but the log file reader runs on a separate thread.

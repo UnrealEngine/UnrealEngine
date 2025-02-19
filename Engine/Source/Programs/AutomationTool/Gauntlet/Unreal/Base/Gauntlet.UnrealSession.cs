@@ -1023,7 +1023,32 @@ namespace Gauntlet
 			// Whether this is a Dummy, Client, Server, Editor, etc
 			string RoleName = (InRunningRole.Role.IsDummy() ? "Dummy" : "") + InRunningRole.Role.RoleType.ToString();
 
-			// We only want to move artifacts for editor data if there was a crash on a buildmachine.
+			// Move over any additional artifacts that a role requested (before they are removed potentially later)
+			foreach (EIntendedBaseCopyDirectory AdditionalDirectory in InRunningRole.Role.AdditionalArtifactDirectories)
+			{
+				Dictionary<EIntendedBaseCopyDirectory, string> PlatformMappings = InRunningRole.AppInstance.Device.GetPlatformDirectoryMappings();
+				if (PlatformMappings.ContainsKey(AdditionalDirectory))
+				{
+					DirectoryInfo AdditionalSourceDirectory = new DirectoryInfo(PlatformMappings[AdditionalDirectory]);
+					if (AdditionalSourceDirectory.Exists)
+					{
+						string TargetDirectory = Path.Combine(DestinationDirectory.FullName, AdditionalSourceDirectory.Name);
+
+						try
+						{
+							SystemHelpers.CopyDirectory(AdditionalSourceDirectory.FullName, TargetDirectory);
+						}
+						catch (Exception Exception)
+						{
+							Log.Warning("Encountered an {Exception} when trying to copy additional artifact directory {BaseCopyDirectory}" +
+								" from {AdditionalSourceDirectory} to {TargetDirectory}.",
+								Exception, AdditionalDirectory, AdditionalDirectory, TargetDirectory);
+						}
+					}
+				}
+			}
+
+			// We only want to move any other artifacts for editor data if there was a crash on a buildmachine.
 			// Also, don't move artifacts in dev mode, because peoples saved data could be huuuuuuuge!
 			bool IsEditorBuild = InRunningRole.Role.RoleType.UsesEditor();
 			bool IsBuildMachine = CommandUtils.IsBuildMachine;
@@ -1118,31 +1143,6 @@ namespace Gauntlet
 				else if (Globals.IsRunningDev)
 				{
 					Log.Info("Skipping archival of assets for dev build");
-				}
-			}
-
-			// Next, move over any additional artifacts that a role requested
-			foreach (EIntendedBaseCopyDirectory AdditionalDirectory in InRunningRole.Role.AdditionalArtifactDirectories)
-			{
-				Dictionary<EIntendedBaseCopyDirectory, string> PlatformMappings = InRunningRole.AppInstance.Device.GetPlatformDirectoryMappings();
-				if (PlatformMappings.ContainsKey(AdditionalDirectory))
-				{
-					DirectoryInfo AdditionalSourceDirectory = new DirectoryInfo(PlatformMappings[AdditionalDirectory]);
-					if (AdditionalSourceDirectory.Exists)
-					{
-						string TargetDirectory = Path.Combine(DestinationDirectory.FullName, AdditionalSourceDirectory.Name);
-
-						try
-						{
-							SystemHelpers.CopyDirectory(AdditionalSourceDirectory.FullName, TargetDirectory);
-						}
-						catch (Exception Exception)
-						{
-							Log.Warning("Encountered an {Exception} when trying to copy additional artifact directory {BaseCopyDirectory}" +
-								" from {AdditionalSourceDirectory} to {TargetDirectory}.",
-								Exception, AdditionalDirectory, AdditionalDirectory, TargetDirectory);
-						}
-					}
 				}
 			}
 
