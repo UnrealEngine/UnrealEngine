@@ -10,22 +10,27 @@
 #include "RenderResource.h"
 #include "TickableObjectRenderThread.h"
 #include "RHICommandList.h"
-#include "Async/Mutex.h"
 
 /** A templated pool for resources that can only be freed at a 'safe' point in the frame. */
 template<typename ResourceType, class ResourcePoolPolicy, class ResourceCreationArguments>
 class TResourcePool
 {
 public:
-	TResourcePool() = default;
-
+	/** Constructor */
+	TResourcePool()
+	{
+		
+	}
+	
 	/** Constructor with policy argument
 	 * @param InPolicy An initialised policy object
 	 */
 	TResourcePool(ResourcePoolPolicy InPolicy)
 	: Policy(InPolicy)
-	{}
-
+	{
+		
+	}
+	
 	/** Destructor */
 	virtual ~TResourcePool()
 	{
@@ -53,12 +58,12 @@ public:
 		TArray<FPooledResource>& PoolBucket = ResourceBuckets[BucketIndex];
 
 		{
-			UE::TConditionalScopeLock Lock(CS, !bLocked);
+			FScopeLock Lock(&CS);
 
 			if (PoolBucket.Num() > 0)
 			{
 				// Reuse the last entry in this size bucket
-				return PoolBucket.Pop(EAllowShrinking::No).Resource;
+				return PoolBucket.Pop().Resource;
 			}
 		}
 
@@ -69,19 +74,20 @@ public:
 	/** Release a resource back into the pool.
 	 * @param Resource The resource to return to the pool
 	 */
-	void ReleasePooledResource(ResourceType& Resource)
+	void ReleasePooledResource(const ResourceType& Resource)
 	{
 		FPooledResource NewEntry;
-		NewEntry.CreationArguments = Policy.GetCreationArguments(Resource);
-		NewEntry.Resource = MoveTemp(Resource);
+		NewEntry.Resource = Resource;
 		NewEntry.FrameFreed = GFrameNumberRenderThread;
-		NewEntry.BucketIndex = Policy.GetPoolBucketIndex(NewEntry.CreationArguments);
+		NewEntry.CreationArguments = Policy.GetCreationArguments(Resource);
 		
 		// Add to this frame's array of free resources
 		const int32 SafeFrameIndex = GFrameNumberRenderThread % ResourcePoolPolicy::NumSafeFrames;
+		const uint32 BucketIndex = Policy.GetPoolBucketIndex(NewEntry.CreationArguments);
 
-		UE::TConditionalScopeLock Lock(CS, !bLocked);
-		SafeResourceBuckets[SafeFrameIndex].Emplace(MoveTemp(NewEntry));
+		FScopeLock Lock(&CS);
+	
+		SafeResourceBuckets[SafeFrameIndex][BucketIndex].Add(NewEntry);
 	}
 	
 	/** Drain the pool of freed resources that need to be culled or prepared for reuse.
@@ -92,29 +98,30 @@ public:
 		uint32 NumToCleanThisFrame = ResourcePoolPolicy::NumToDrainPerFrame;
 		uint32 CullAfterFramesNum = ResourcePoolPolicy::CullAfterFramesNum;
 
-		check(!bLocked);
-		UE::TScopeLock Lock(CS);
+		FScopeLock Lock(&CS);
 
 		if(!bForceDrainAll)
 		{
 			// Index of the bucket that is now old enough to be reused
 			const int32 SafeFrameIndex = (GFrameNumberRenderThread + 1) % ResourcePoolPolicy::NumSafeFrames;
-
-			for (FPooledResource& PoolEntry : SafeResourceBuckets[SafeFrameIndex])
+			
+			// Merge the bucket into the free pool array
+			for (int32 BucketIndex = 0; BucketIndex < ResourcePoolPolicy::NumPoolBuckets; BucketIndex++)
 			{
-				ResourceBuckets[PoolEntry.BucketIndex].Emplace(MoveTemp(PoolEntry));
+				ResourceBuckets[BucketIndex].Append(SafeResourceBuckets[SafeFrameIndex][BucketIndex]);
+				SafeResourceBuckets[SafeFrameIndex][BucketIndex].Reset();
 			}
-			SafeResourceBuckets[SafeFrameIndex].Reset();
 		}
 		else
 		{
-			for (int32 FrameIndex = 0; FrameIndex < ResourcePoolPolicy::NumSafeFrames; FrameIndex++)
+			for(int32 FrameIndex = 0; FrameIndex < ResourcePoolPolicy::NumSafeFrames; FrameIndex++)
 			{
-				for (FPooledResource& PoolEntry : SafeResourceBuckets[FrameIndex])
+				// Merge the bucket into the free pool array
+				for (int32 BucketIndex = 0; BucketIndex < ResourcePoolPolicy::NumPoolBuckets; BucketIndex++)
 				{
-					ResourceBuckets[PoolEntry.BucketIndex].Emplace(MoveTemp(PoolEntry));
+					ResourceBuckets[BucketIndex].Append(SafeResourceBuckets[FrameIndex][BucketIndex]);
+					SafeResourceBuckets[FrameIndex][BucketIndex].Reset();
 				}
-				SafeResourceBuckets[FrameIndex].Reset();
 			}
 		}
 		
@@ -130,7 +137,7 @@ public:
 				{
 					Policy.FreeResource(ResourceBuckets[BucketIndex][EntryIndex].Resource);
 					
-					ResourceBuckets[BucketIndex].RemoveAtSwap(EntryIndex, EAllowShrinking::No);
+					ResourceBuckets[BucketIndex].RemoveAtSwap(EntryIndex);
 					
 					--NumToCleanThisFrame;
 					if (!bForceDrainAll && NumToCleanThisFrame == 0)
@@ -146,28 +153,6 @@ public:
 			}
 		}
 	}
-
-	/** A scope that takes a single lock so that individual allocations / deallocations can skip it. */
-	class FLockScope
-	{
-	public:
-		FLockScope(TResourcePool& InPool)
-			: Pool(InPool)
-			, Lock(Pool.CS)
-		{
-			check(!Pool.bLocked);
-			Pool.bLocked = true;
-		}
-
-		~FLockScope()
-		{
-			Pool.bLocked = false;
-		}
-
-	private:
-		TResourcePool& Pool;
-		UE::TScopeLock<UE::FMutex> Lock;
-	};
 	
 private:
 	/** Pooling policy for this resource */
@@ -182,17 +167,15 @@ private:
 		ResourceCreationArguments CreationArguments;
 		/** The frame the resource was freed */
 		uint32 FrameFreed;
-		uint32 BucketIndex;
 	};
 
-	UE::FMutex CS;
-	bool bLocked = false;
+	FCriticalSection CS;
 
 	// Pool of free Resources, indexed by bucket for constant size search time.
 	TArray<FPooledResource> ResourceBuckets[ResourcePoolPolicy::NumPoolBuckets];
 	
 	// Resources that have been freed more recently than NumSafeFrames ago.
-	TArray<FPooledResource> SafeResourceBuckets[ResourcePoolPolicy::NumSafeFrames];
+	TArray<FPooledResource> SafeResourceBuckets[ResourcePoolPolicy::NumSafeFrames][ResourcePoolPolicy::NumPoolBuckets];
 };
 
 /** A resource pool that automatically handles render-thread resources */
@@ -252,7 +235,7 @@ public:
 	/** Release a resource back into the pool.
 	 * @param Resource The resource to return to the pool
 	 */
-	void ReleasePooledResource(ResourceType& Resource)
+	void ReleasePooledResource(ResourceType Resource)
 	{
 		if (IsInitialized())
 		{
