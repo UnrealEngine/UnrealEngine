@@ -3575,6 +3575,41 @@ bool FSequencerUtilities::PasteBindings(const FString& TextToImport, TSharedRef<
 		}
 	}
 
+	// Find all the sections that have been added and only remap bindings in those sections
+	TSet<UMovieSceneSection*> Sections;
+	for (auto BindingPasted : BindingsPasted)
+	{
+		if (FMovieSceneBinding* Binding = MovieScene->FindBinding(BindingPasted.GetObjectGuid()))
+		{
+			for (UMovieSceneTrack* Track : Binding->GetTracks())
+			{
+				for (UMovieSceneSection* Section : Track->GetAllSections())
+				{
+					Sections.Add(Section);
+				}
+			}
+		}
+	}
+
+	if (Sections.Num() != 0)
+	{
+		FMovieSceneSequenceIDRef FocusedGuid = Sequencer->GetFocusedTemplateID();
+
+		TMap<UE::MovieScene::FFixedObjectBindingID, UE::MovieScene::FFixedObjectBindingID> OldFixedToNewFixedMap;
+
+		TSharedRef<UE::MovieScene::FSharedPlaybackState> SharedPlaybackState = Sequencer->GetSharedPlaybackState();
+
+		for (TPair<FGuid, FGuid> GuidPair : OldToNewGuidMap)
+		{
+			OldFixedToNewFixedMap.Add(UE::MovieScene::FFixedObjectBindingID(GuidPair.Key, FocusedGuid), UE::MovieScene::FFixedObjectBindingID(GuidPair.Value, FocusedGuid));
+		}
+
+		for (UMovieSceneSection* Section : Sections)
+		{	
+			Section->OnBindingIDsUpdated(OldFixedToNewFixedMap, FocusedGuid, SharedPlaybackState);
+		}
+	}
+
 	for (auto BindingPasted : BindingsPasted)
 	{
 		OutBindings.Add(FMovieSceneBindingProxy(BindingPasted.GetObjectGuid(), Sequence));
