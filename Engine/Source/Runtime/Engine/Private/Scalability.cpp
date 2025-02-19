@@ -521,6 +521,7 @@ static void SetResolutionQualityLevel(float InResolutionQualityLevel)
 	if (InResolutionQualityLevel == 0.0)
 	{
 		// NOP: just use the project's default screen percentage.
+		return;
 	}
 	else
 	{
