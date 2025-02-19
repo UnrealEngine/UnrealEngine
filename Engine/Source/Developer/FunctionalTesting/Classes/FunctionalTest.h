@@ -282,6 +282,18 @@ protected:
 	uint32 bIsEnabled:1;
 
 	/**
+	 * Allows a test to be enabled only if loaded from the specified persistent level; avoiding other levels to run the test.
+	 */
+	UPROPERTY(EditInstanceOnly, Category="Functional Testing")
+	uint32 bIsInSublevel:1;
+
+	/**
+	 * Name of the persistent level to run the test from.
+	 */
+	UPROPERTY(EditInstanceOnly, Category="Functional Testing", meta=(EditCondition="bIsInSublevel"))
+	FName PersistentLevelName;
+
+	/**
 	 * Determines how LogErrors are handled during this test.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Functional Testing", meta = (ScriptName = "LogErrorHandling"))
@@ -731,6 +743,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Functional Testing")
 	bool IsEnabled() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Functional Testing")
+	bool IsEnabledInWorld(const UWorld* World) const;
 
 protected:
 	/**

@@ -79,7 +79,7 @@ void FFunctionalTestingModule::OnGetAssetTagsForWorld(const UWorld* World, FAsse
 		if (!FunctionalTest->IsPackageExternal())
 		{
 			// Only include enabled tests in the list of functional tests to run.
-			if (FunctionalTest->IsEnabled())
+			if (FunctionalTest->IsEnabledInWorld(World))
 			{
 				TArray<FString>& TestNames = IsEditorOnlyObject(FunctionalTest) ? TestNamesEditor : TestNamesRuntime;
 				TestNames.Add(FString::Printf(TEXT("%s|%s|%s;"), *FunctionalTest->GetActorLabel(), *FunctionalTest->GetName(), *FunctionalTest->TestTags));

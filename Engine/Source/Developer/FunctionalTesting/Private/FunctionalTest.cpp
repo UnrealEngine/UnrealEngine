@@ -138,6 +138,8 @@ AFunctionalTest::AFunctionalTest( const FObjectInitializer& ObjectInitializer )
 	: Super(ObjectInitializer)
 	, TestLabel(GetName())
 	, bIsEnabled(true)
+	, bIsInSublevel(false)
+	, PersistentLevelName()
 	, LogErrorHandling(EFunctionalTestLogHandling::ProjectDefault)
 	, LogWarningHandling(EFunctionalTestLogHandling::ProjectDefault)
 	, bShouldDelayGarbageCollection(true)
@@ -506,6 +508,18 @@ bool AFunctionalTest::IsRunning() const
 
 bool AFunctionalTest::IsEnabled() const
 {
+	return bIsEnabled;
+}
+
+bool AFunctionalTest::IsEnabledInWorld(const UWorld* World) const
+{
+	if (bIsInSublevel)
+	{
+		return World != nullptr && World->GetFName() == PersistentLevelName
+			? bIsEnabled
+			: false;
+	}
+
 	return bIsEnabled;
 }
 
