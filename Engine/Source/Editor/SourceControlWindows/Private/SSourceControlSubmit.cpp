@@ -43,19 +43,63 @@ bool TryToVirtualizeFilesToSubmit(const TArray<FString>& FilesToSubmit, FText& D
 {
 	using namespace UE::Virtualization;
 
+	IVirtualizationSystem& System = IVirtualizationSystem::Get();
+	if (!System.IsEnabled())
 	{
-		TArray<FText> PayloadErrors;
-		TArray<FText> DescriptionTags;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		ISourceControlModule::Get().GetOnPreSubmitFinalize().Broadcast(FilesToSubmit, DescriptionTags, PayloadErrors);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return true; // Early out if VA is not enabled
 	}
+
+	TArray<FSourceControlStateRef> FileStates;
+
+	if (ISourceControlModule::Get().GetProvider().GetState(FilesToSubmit, FileStates, EStateCacheUsage::Use) == ECommandResult::Succeeded)
+	{
+		return TryToVirtualizeFilesToSubmit(FileStates, Description, OutFailureMsg);
+	}
+	else
+	{
+		OutFailureMsg = LOCTEXT("SCC_VA_GetStateFailed", "Failed to resolve the file states from revision control!");
+		return false;
+	}
+}
+
+bool TryToVirtualizeFilesToSubmit(const TArray<FSourceControlStateRef>& FileStates, FText& Description, FText& OutFailureMsg)
+{
+	using namespace UE::Virtualization;
 
 	IVirtualizationSystem& System = IVirtualizationSystem::Get();
 	if (!System.IsEnabled())
 	{
-		return true;
+		return true; // Early out if VA is not enabled
+	}
+
+	TArray<FString> FilesToSubmit;
+	{
+		FilesToSubmit.Reserve(FileStates.Num());
+		for (const FSourceControlStateRef& State : FileStates)
+		{
+			if (State->IsDeleted())
+			{
+				UE_LOG(LogVirtualization, Verbose, TEXT("Ignoring package marked for delete '%s'"), *State->GetFilename());
+				continue;
+			}
+
+			if (State->IsIgnored())
+			{
+				UE_LOG(LogVirtualization, Verbose, TEXT("Ignoring package marked for ignore '%s'"), *State->GetFilename());
+				continue;
+			}
+
+			FilesToSubmit.Add(State->GetFilename());
+		}
+	}
+
+	{
+		TArray<FText> PayloadErrors;
+		TArray<FText> DescriptionTags;
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		ISourceControlModule::Get().GetOnPreSubmitFinalize().Broadcast(FilesToSubmit, DescriptionTags, PayloadErrors);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	EVirtualizationOptions VirtualizationOptions = EVirtualizationOptions::None;

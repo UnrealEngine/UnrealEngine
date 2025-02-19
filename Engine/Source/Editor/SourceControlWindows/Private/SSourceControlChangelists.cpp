@@ -2331,15 +2331,9 @@ static bool GetChangelistValidationResult(FSourceControlChangelistPtr InChangeli
 static bool GetOnPresubmitResult(FSourceControlChangelistStatePtr Changelist, FChangeListDescription& Description)
 {
 	const TArray<FSourceControlStateRef>& FileStates = Changelist->GetFilesStates();
-	TArray<FString> LocalFilepathList;
-	LocalFilepathList.Reserve(FileStates.Num());
-	for (const FSourceControlStateRef& State : FileStates)
-	{
-		LocalFilepathList.Add(State->GetFilename());
-	}
 
 	FText FailureMsg;
-	if (!TryToVirtualizeFilesToSubmit(LocalFilepathList, Description.Description, FailureMsg))
+	if (!TryToVirtualizeFilesToSubmit(FileStates, Description.Description, FailureMsg))
 	{
 		// Setup the notification for operation feedback
 		FNotificationInfo Info(FailureMsg);
