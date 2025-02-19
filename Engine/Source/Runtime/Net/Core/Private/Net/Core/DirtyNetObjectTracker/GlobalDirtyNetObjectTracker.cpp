@@ -10,12 +10,6 @@ namespace UE::Net
 class FGlobalDirtyNetObjectTracker::FPimpl
 {
 private:
-	FPimpl();
-	~FPimpl();
-
-	void ResetDirtyNetObjects();
-
-private:
 	friend FGlobalDirtyNetObjectTracker;
 
 	static TSet<FNetHandle> EmptyDirtyObjects;
@@ -24,13 +18,15 @@ private:
 
 	struct FPollerStatus
 	{
+		FPreResetDelegate PreResetDelegate;
+
 		// Is this status tied to an active registered poller
 		uint8 bIsActive:1;
 
-		// Has this poller read the dirty list this frame yet.
-		uint8 bHasGathered:1;
+		// Does this poller need to read the dirty list this frame.
+		uint8 bNeedsGather:1;
 
-		FPollerStatus() : bIsActive(false), bHasGathered(false) {}
+		FPollerStatus() : bIsActive(false), bNeedsGather(true) {}
 
 		void ClearStatus()
 		{
@@ -64,11 +60,22 @@ void FGlobalDirtyNetObjectTracker::MarkNetObjectStateDirty(FNetHandle NetHandle)
 		if (ensureMsgf(!Instance->bLockDirtyList, TEXT("MarkNetObjectStateDirty was called while the dirty list was set to read-only.")))
 		{
 			Instance->DirtyObjects.Add(NetHandle);
+
+			// If there are multiple pollers, any poller that has already gathered this frame will need to gather again
+			// to know about this newly dirtied object, since it may have happened in another replication system's PreUpdate.
+			// Setting bNeedsGather = true will cause it to gather during the last-chance delegate in ResetDirtyNetObjects.
+			if (Instance->PollerCount > 1)
+			{
+				Instance->Pollers.ForAllSetBits([](uint32 BitIndex)
+					{
+						Instance->PollerStatuses[BitIndex].bNeedsGather = true;
+					});
+			}
 		}
 	}
 }
 
-FGlobalDirtyNetObjectTracker::FPollHandle FGlobalDirtyNetObjectTracker::CreatePoller()
+FGlobalDirtyNetObjectTracker::FPollHandle FGlobalDirtyNetObjectTracker::CreatePoller(FPreResetDelegate InPreResetDelegate)
 {
 	if (Instance)
 	{
@@ -89,6 +96,7 @@ FGlobalDirtyNetObjectTracker::FPollHandle FGlobalDirtyNetObjectTracker::CreatePo
 
 		Instance->PollerStatuses.SetNum(Instance->PollerCount, EAllowShrinking::No);
 		Instance->PollerStatuses[HandleIndex].bIsActive = true;
+		Instance->PollerStatuses[HandleIndex].PreResetDelegate = InPreResetDelegate;
 
 		return FPollHandle(HandleIndex);
 	}
@@ -129,7 +137,7 @@ const TSet<FNetHandle>& FGlobalDirtyNetObjectTracker::GetDirtyNetObjects(const F
 		check(Instance->PollerStatuses[Handle.Index].bIsActive);
 
 		Instance->Pollers.SetBit(Handle.Index);
-		Instance->PollerStatuses[Handle.Index].bHasGathered = true;
+		Instance->PollerStatuses[Handle.Index].bNeedsGather = false;
 		return Instance->DirtyObjects;
 	}
 
@@ -157,19 +165,24 @@ void FGlobalDirtyNetObjectTracker::ResetDirtyNetObjects(const FPollHandle& Handl
 
 		if (Instance->Pollers.IsNoBitSet())
 		{
-
-#if DO_CHECK
-			bool bAllPollersGathered = true;
-			for (const FPimpl::FPollerStatus& PollerStatus : Instance->PollerStatuses)
+			for (uint32 PollerIndex = 0; PollerIndex < Instance->PollerCount; ++PollerIndex)
 			{
-				bAllPollersGathered &= !PollerStatus.bIsActive || PollerStatus.bHasGathered;
-			}
-			ensureMsgf(bAllPollersGathered, TEXT("Not all pollers gathered the dirty list before the list got reset. Those pollers will never know those objects were dirty."));
-#endif
+				FPimpl::FPollerStatus& PollerStatus = Instance->PollerStatuses[PollerIndex];
 
-			Instance->bLockDirtyList = false;
+				if (PollerStatus.bIsActive && PollerStatus.bNeedsGather)
+				{
+					PollerStatus.PreResetDelegate.ExecuteIfBound();
+					Instance->Pollers.ClearBit(PollerIndex);
+				}
+
+				// Poller will need to call GetDirtyNetObjects next frame
+				PollerStatus.bNeedsGather = true;
+			}
+
 			Instance->DirtyObjects.Reset();
 		}
+
+		Instance->bLockDirtyList = false;
 	}
 }
 
@@ -179,12 +192,13 @@ bool FGlobalDirtyNetObjectTracker::ResetDirtyNetObjectsIfSinglePoller(const FPol
 	{
 		check(Instance->PollerStatuses[Handle.Index].bIsActive);
 
+		Instance->bLockDirtyList = false;
+
 		// Are we the only poller registered to read and reset the list
 		if (Instance->AssignedHandleIndices.CountSetBits() == 1)
 		{
 			check(Instance->Pollers.IsBitSet(Handle.Index));
 
-			Instance->bLockDirtyList = false;
 			Instance->DirtyObjects.Reset();
 
 			Instance->Pollers.ClearBit(Handle.Index);
@@ -206,33 +220,6 @@ void FGlobalDirtyNetObjectTracker::Deinit()
 {
 	delete Instance;
 	Instance = nullptr;
-}
-
-FGlobalDirtyNetObjectTracker::FPimpl::FPimpl()
-{
-#if WITH_ENGINE
-	FCoreDelegates::OnEndFrame.AddRaw(this, &FPimpl::ResetDirtyNetObjects);
-#endif
-}
-
-FGlobalDirtyNetObjectTracker::FPimpl::~FPimpl()
-{
-#if WITH_ENGINE
-	FCoreDelegates::OnEndFrame.RemoveAll(this);
-#endif
-}
-
-void FGlobalDirtyNetObjectTracker::FPimpl::ResetDirtyNetObjects()
-{
-	if (!ensureMsgf(Pollers.IsNoBitSet(), TEXT("FGlobalDirtyNetObjectTracker poller %u forgot to call ResetDirtyNetObjects."), Pollers.FindFirstOne()))
-	{
-		Pollers.ClearAllBits();
-
-		// DirtyObjects should already be reset if there are no pollers.
-		DirtyObjects.Reset();
-
-		bLockDirtyList = false;
-	}
 }
 
 }

@@ -58,14 +58,25 @@ protected:
 	/** Ends replication of the object on all replication systems. */
 	void EndReplication(UTestReplicatedIrisObject* Object);
 
-	/** Begins replicatiion of the object on a specific replication system. */
-	void BeginReplication(FReplicationSystemTestServer* Server, UTestReplicatedIrisObject* Object);
+	/** Begins replication of the object on a specific replication system. */
+	FNetRefHandle BeginReplication(FReplicationSystemTestServer* Server, UTestReplicatedIrisObject* Object);
+
+	/** Begins replication of the object on a specific replication system with the given parameters. */
+	FNetRefHandle BeginReplication(FReplicationSystemTestServer* Server, UTestReplicatedIrisObject* Object, const UObjectReplicationBridge::FRootObjectReplicationParams& Params);
 
 	/** Ends replication of the object on a specific replication system. */
 	void EndReplication(FReplicationSystemTestServer* Server, UTestReplicatedIrisObject* Object);
 
 	/** Performs PreSendUpdate, SendAndDeliverTo and PostSendUpdate on all servers. Packets are delivered to all clients connected to the servers. */
 	void FullSendAndDeliverUpdate();
+
+	/**
+	 * Performs PreSendUpdate and SendAndDeliverTo on each server one at a time.
+	 * Then in a separate loop performs PostSendUpdate on each server.
+	 * Then packets are delivered to all clients connected to the servers.
+	 * This more closely resembles the order that occurs with UWorld and TickFlush/PostTickFlush.
+	 */
+	void FullSendAndDeliverUpdateTwoPass();
 
 private:
 	FDataStreamTestUtil DataStreamUtil;

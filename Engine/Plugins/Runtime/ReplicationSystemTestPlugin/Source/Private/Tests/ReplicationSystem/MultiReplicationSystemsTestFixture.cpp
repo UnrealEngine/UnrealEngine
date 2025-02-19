@@ -126,12 +126,24 @@ void FMultiReplicationSystemsTestFixture::EndReplication(UTestReplicatedIrisObje
 	}
 }
 
-void FMultiReplicationSystemsTestFixture::BeginReplication(FReplicationSystemTestServer* Server, UTestReplicatedIrisObject* Object)
+FNetRefHandle FMultiReplicationSystemsTestFixture::BeginReplication(FReplicationSystemTestServer* Server, UTestReplicatedIrisObject* Object)
 {
 	if (UReplicatedTestObjectBridge* ReplicationBridge = Server->GetReplicationBridge())
 	{
-		ReplicationBridge->BeginReplication(Object);
+		return ReplicationBridge->BeginReplication(Object);
 	}
+
+	return FNetRefHandle::GetInvalid();
+}
+
+FNetRefHandle FMultiReplicationSystemsTestFixture::BeginReplication(FReplicationSystemTestServer* Server, UTestReplicatedIrisObject* Object, const UObjectReplicationBridge::FRootObjectReplicationParams& Params)
+{
+	if (UReplicatedTestObjectBridge* ReplicationBridge = Server->GetReplicationBridge())
+	{
+		return ReplicationBridge->BeginReplication(Object, Params);
+	}
+
+	return FNetRefHandle::GetInvalid();
 }
 
 void FMultiReplicationSystemsTestFixture::EndReplication(FReplicationSystemTestServer* Server, UTestReplicatedIrisObject* Object)
@@ -161,6 +173,44 @@ void FMultiReplicationSystemsTestFixture::FullSendAndDeliverUpdate()
 	for (FReplicationSystemTestServer* Server : Servers)
 	{
 		Server->PostSendUpdate();
+	}
+}
+
+void FMultiReplicationSystemsTestFixture::FullSendAndDeliverUpdateTwoPass()
+{
+	// PreSend & Send
+	for (FReplicationSystemTestServer* Server : Servers)
+	{
+		TArray<FReplicationSystemTestClient*>* FoundClients = ServerClients.Find(Server);
+		if (FoundClients && FoundClients->Num() > 0)
+		{
+			Server->PreSendUpdate();
+
+			for (FReplicationSystemTestClient* Client : *FoundClients)
+			{
+				Server->SendTo(Client);
+			}
+		}
+	}
+
+	// PostSend
+	for (FReplicationSystemTestServer* Server : Servers)
+	{
+		TArray<FReplicationSystemTestClient*>* FoundClients = ServerClients.Find(Server);
+		if (FoundClients && FoundClients->Num() > 0)
+		{
+			Server->PostSendUpdate();
+		}
+	}
+
+	// Deliver
+	for (TMap<FReplicationSystemTestServer*, TArray<FReplicationSystemTestClient*>>::ElementType& ServerWithClients : ServerClients)
+	{
+		FReplicationSystemTestServer* Server = ServerWithClients.Key;
+		for (FReplicationSystemTestClient* Client : ServerWithClients.Value)
+		{
+			Server->DeliverTo(Client, DeliverPacket);
+		}
 	}
 }
 

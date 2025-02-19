@@ -50,8 +50,11 @@ public:
 	/** Marks an object as dirty. Assumes Init() has been called. */
 	NETCORE_API static void MarkNetObjectStateDirty(FNetHandle);
 
+	/** Delegate called on pollers that haven't gathered dirty state before it resets */
+	DECLARE_DELEGATE(FPreResetDelegate);
+
 	/** Create a poller which is assumed to call PollDirtyNetObjects(). Assumes Init() has been called. */
-	NETCORE_API static FPollHandle CreatePoller();
+	NETCORE_API static FPollHandle CreatePoller(FPreResetDelegate InPreResetDelegate);
 
 	/**
 	 * Returns the objects with dirty state. The reference can only be assumed to be valid until the next call to ResetDirtyNetObjects().

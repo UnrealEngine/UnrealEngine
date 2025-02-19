@@ -171,7 +171,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, GlobalDirtyTracke
 	UE_NET_ASSERT_NE(ClientObject->IntA, ServerObject->IntA);
 
 	// Now mark the object dirty
-	Server->ReplicationSystem->ForceNetUpdate(ServerObject->NetRefHandle);
+	FGlobalDirtyNetObjectTracker::MarkNetObjectStateDirty(FNetHandleManager::GetOrCreateNetHandle(ServerObject));
 
 	// Send and deliver packet
 	Server->UpdateAndSend({ Client });

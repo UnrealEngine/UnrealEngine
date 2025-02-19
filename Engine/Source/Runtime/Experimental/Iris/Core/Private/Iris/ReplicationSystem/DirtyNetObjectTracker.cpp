@@ -32,7 +32,7 @@ void FDirtyNetObjectTracker::Init(const FDirtyNetObjectTrackerInitParams& Params
 	
 	NetObjectIdCount = Params.MaxInternalNetRefIndex;
 
-	GlobalDirtyTrackerPollHandle = FGlobalDirtyNetObjectTracker::CreatePoller();
+	GlobalDirtyTrackerPollHandle = FGlobalDirtyNetObjectTracker::CreatePoller(FGlobalDirtyNetObjectTracker::FPreResetDelegate::CreateRaw(this, &FDirtyNetObjectTracker::ApplyGlobalDirtyObjectList));
 
 	SetNetObjectListsSize(Params.MaxInternalNetRefIndex);
 
@@ -63,7 +63,7 @@ void FDirtyNetObjectTracker::OnMaxInternalNetRefIndexIncreased(FInternalNetRefIn
 	NetObjectIdCount = NewMaxInternalIndex;
 }
 
-void FDirtyNetObjectTracker::GrabAndApplyGlobalDirtyObjectList()
+void FDirtyNetObjectTracker::ApplyGlobalDirtyObjectList()
 {
 	{
 		const TSet<FNetHandle>& GlobalDirtyNetObjects = FGlobalDirtyNetObjectTracker::GetDirtyNetObjects(GlobalDirtyTrackerPollHandle);
@@ -76,6 +76,11 @@ void FDirtyNetObjectTracker::GrabAndApplyGlobalDirtyObjectList()
 			}
 		}
 	}
+}
+
+void FDirtyNetObjectTracker::ApplyAndTryResetGlobalDirtyObjectList()
+{
+	ApplyGlobalDirtyObjectList();
 
 	FGlobalDirtyNetObjectTracker::ResetDirtyNetObjectsIfSinglePoller(GlobalDirtyTrackerPollHandle);
 
@@ -93,7 +98,7 @@ void FDirtyNetObjectTracker::UpdateDirtyNetObjects()
 
 	LockExternalAccess();
 
-	GrabAndApplyGlobalDirtyObjectList();
+	ApplyAndTryResetGlobalDirtyObjectList();
 
 	//$IRIS TODO:  We could look if any objects where actually in the global list and skip the array iteration if not needed.
 
