@@ -427,6 +427,14 @@ namespace HordeServer.Devices
 		}
 
 		/// <summary>
+		/// Clean a device
+		/// </summary>
+		public async Task CleanDeviceAsync(DeviceId deviceId, bool cleaning)
+		{
+			await _devices.UpdateDeviceCleaningAsync(deviceId, cleaning);
+		}
+
+		/// <summary>
 		/// Try to create a reservation satisfying the specified device platforms and models
 		/// </summary>
 		public async Task<(IDeviceReservation?, string? errorMessage, bool installRequired)> TryCreateReservationAsync(DevicePoolId poolId, List<DeviceRequestData> request, string? hostname = null, string? reservationDetails = null, JobId? jobId = null, JobStepId? stepId = null, CancellationToken cancellationToken = default)

@@ -333,6 +333,21 @@ namespace HordeServer.Devices
 		public string? Notes { get; }
 
 		/// <summary>
+		/// Whether the device requires a clean
+		/// </summary>
+		public bool? CleanRequired { get; }
+
+		/// <summary>
+		/// The time device the device cleaning started
+		/// </summary>
+		public DateTime? CleanStartTimeUtc { get; }
+
+		/// <summary>
+		/// The time the device cleaning finished
+		/// </summary>
+		public DateTime? CleanFinishTimeUtc { get; }
+
+		/// <summary>
 		/// Device job utilization history 
 		/// </summary>
 		public List<DeviceUtilizationTelemetry>? Utilization { get; set; }
