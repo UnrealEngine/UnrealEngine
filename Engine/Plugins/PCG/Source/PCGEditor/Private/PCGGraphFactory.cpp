@@ -49,6 +49,12 @@ bool UPCGGraphFactory::ShouldShowInNewMenu() const
 
 bool UPCGGraphFactory::ConfigureProperties()
 {
+	// Early out if this is a standalone factory that does not allow templates.
+	if (bSkipTemplateSelection)
+	{
+		return true;
+	}
+
 	// Early out if the editor config says we don't want to have a dialog for it.
 	const UPCGEditorSettings* EditorSettings = GetDefault<UPCGEditorSettings>();
 	if (EditorSettings && !EditorSettings->bShowTemplatePickerOnNewGraph)

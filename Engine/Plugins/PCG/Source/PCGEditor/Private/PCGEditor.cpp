@@ -1497,6 +1497,7 @@ void FPCGEditor::OnCollapseNodesInSubgraph()
 	IAssetTools& AssetTools = FModuleManager::Get().LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
 
 	TObjectPtr<UPCGGraphFactory> Factory = NewObject<UPCGGraphFactory>();
+	Factory->bSkipTemplateSelection = true;
 
 	FString NewPackageName;
 	FString NewAssetName;

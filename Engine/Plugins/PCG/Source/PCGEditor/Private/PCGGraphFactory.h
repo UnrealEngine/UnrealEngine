@@ -20,6 +20,10 @@ public:
 	UPROPERTY()
 	TObjectPtr<UPCGGraph> TemplateGraph;
 
+	/** Disables template selection, even if some exist. Useful when creating a graph from a standalone factory. */
+	UPROPERTY()
+	bool bSkipTemplateSelection = false;
+
 	//~UFactory interface
 	virtual UObject* FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
 	virtual bool ConfigureProperties() override;
