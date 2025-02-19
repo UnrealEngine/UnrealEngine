@@ -79,6 +79,8 @@ namespace GeometryCollection::Facades
 		
 		/** Remove position targets with invalid indices*/
 		CHAOS_API int32 RemoveInvalidPositionTarget();
+		/** Remove position targets between two groups of vertices*/
+		CHAOS_API int32 RemovePositionTarget(TFunctionRef<bool(const int32 VertexIdx)> IsVertexGroup1, TFunctionRef<bool(const int32 VertexIdx)> IsVertexGroup2);
 
 	protected:
 		const FManagedArrayCollection& ConstCollection;

@@ -101,12 +101,12 @@ namespace GeometryCollection::Facades
 
 			if (SourceIndexAttribute.Num() > DataIndex && DataIndex > -1)
 			{
-				ReturnData.SourceIndex = SourceIndexAttribute.Get()[DataIndex];
+				ReturnData.SourceIndex = SourceIndexAttribute[DataIndex];
 			}
 
 			if (TargetIndexAttribute.Num() > DataIndex && DataIndex > -1)
 			{
-				ReturnData.TargetIndex = TargetIndexAttribute.Get()[DataIndex];
+				ReturnData.TargetIndex = TargetIndexAttribute[DataIndex];
 			}
 
 			if (SourceWeightsAttribute.Num() > DataIndex && DataIndex > -1)
@@ -133,7 +133,7 @@ namespace GeometryCollection::Facades
 			for (int32 Index = 0; Index < Collection->NumElements(GroupName); ++Index)
 			{
 				bool bDelete = false;
-				for (int32 TargetIdx : TargetIndexAttribute.Get()[Index])
+				for (int32 TargetIdx : TargetIndexAttribute[Index])
 				{
 					if (TargetIdx < 0)
 					{
@@ -144,7 +144,7 @@ namespace GeometryCollection::Facades
 				}
 				if (!bDelete)
 				{
-					for (int32 SourceIdx : SourceIndexAttribute.Get()[Index])
+					for (int32 SourceIdx : SourceIndexAttribute[Index])
 					{
 						if (SourceIdx < 0)
 						{
@@ -152,6 +152,38 @@ namespace GeometryCollection::Facades
 							break;
 						}
 					}
+				}
+			}
+			Collection->RemoveElements(GroupName, InvalidConstraintIndices);
+		}
+		return InvalidConstraintIndices.Num();
+	}
+
+	int32 FPositionTargetFacade::RemovePositionTarget(TFunctionRef<bool(const int32 VertexIdx)> IsVertexGroup1, TFunctionRef<bool(const int32 VertexIdx)> IsVertexGroup2)
+	{
+		check(!IsConst());
+		TArray<int32> InvalidConstraintIndices;
+		if (IsValid())
+		{
+			for (int32 Index = 0; Index < Collection->NumElements(GroupName); ++Index)
+			{
+				bool IsTargetGroup1 = true;
+				bool IsTargetGroup2 = true;
+				for (int32 TargetIdx : TargetIndexAttribute[Index])
+				{
+					IsTargetGroup1 = IsTargetGroup1 && IsVertexGroup1(TargetIdx);
+					IsTargetGroup2 = IsTargetGroup2 && IsVertexGroup2(TargetIdx);
+				}
+				bool IsSourceGroup1 = true;
+				bool IsSourceGroup2 = true;
+				for (int32 SourceIdx : SourceIndexAttribute[Index])
+				{
+					IsSourceGroup1 = IsSourceGroup1 && IsVertexGroup1(SourceIdx);
+					IsSourceGroup2 = IsSourceGroup2 && IsVertexGroup2(SourceIdx);
+				}
+				if ((IsTargetGroup1 && IsSourceGroup2) || (IsTargetGroup2 && IsSourceGroup1))
+				{
+					InvalidConstraintIndices.Add(Index);
 				}
 			}
 			Collection->RemoveElements(GroupName, InvalidConstraintIndices);

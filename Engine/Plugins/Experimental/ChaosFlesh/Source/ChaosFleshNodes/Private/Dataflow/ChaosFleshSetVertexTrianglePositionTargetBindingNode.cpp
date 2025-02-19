@@ -163,6 +163,42 @@ void FSetVertexTrianglePositionTargetBindingDataflowNode::Evaluate(UE::Dataflow:
 	}
 }
 
+void FDeleteVertexTrianglePositionTargetBindingDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA<DataType>(&Collection))
+	{
+		DataType InCollection = GetValue<DataType>(Context, &Collection);
+		if (IsConnected(&VertexSelection1) && IsConnected(&VertexSelection2))
+		{
+			const FDataflowVertexSelection& InVertexSelection1 = GetValue(Context, &VertexSelection1);
+			const FDataflowVertexSelection& InVertexSelection2 = GetValue(Context, &VertexSelection2);
+			const int32 VertexCount = InCollection.NumElements(FGeometryCollection::VerticesGroup);
+			if (InVertexSelection1.Num() != VertexCount)
+			{
+				Context.Error(FString::Printf(
+					TEXT("VertexSelection1 size (%d) is not equal to the collection's vertex count (%d)"),
+					InVertexSelection1.Num(), VertexCount),
+					this, Out);
+			}
+			if (InVertexSelection2.Num() != VertexCount)
+			{
+				Context.Error(FString::Printf(
+					TEXT("VertexSelection2 size (%d) is not equal to the collection's vertex count (%d)"),
+					InVertexSelection2.Num(), VertexCount),
+					this, Out);
+			}
+			GeometryCollection::Facades::FPositionTargetFacade PositionTargets(InCollection);
+			const int32 NumRemoved = PositionTargets.RemovePositionTarget(
+				[&InVertexSelection1](const int32 VertexIdx) { return InVertexSelection1.IsSelected(VertexIdx); },
+				[&InVertexSelection2](const int32 VertexIdx) { return InVertexSelection2.IsSelected(VertexIdx); });
+			Context.Info(FString::Printf(
+				TEXT("DeleteVertexTrianglePositionTargetBinding: removed %d springs between two VertexSelections"), 
+				NumRemoved), this, Out);
+		}
+		SetValue(Context, MoveTemp(InCollection), &Collection);
+	}
+}
+
 void FSetCollidableVerticesDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA<DataType>(&Collection))
