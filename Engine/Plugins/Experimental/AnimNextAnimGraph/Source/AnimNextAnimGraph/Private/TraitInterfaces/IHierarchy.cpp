@@ -78,4 +78,40 @@ namespace UE::AnimNext
 
 		return NumChildren;
 	}
+
+	FWeakTraitPtr IHierarchy::GetStackForwardingChild(const FExecutionContext& Context, const FTraitStackBinding& Binding)
+	{
+		if (!Binding.IsValid())
+		{
+			return FWeakTraitPtr();
+		}
+
+		TTraitBinding<IHierarchy> HierarchyTrait;
+
+		// Visit the trait stack and query for a forwarding child
+		FWeakTraitPtr ForwardingChild;
+		Binding.GetInterface(HierarchyTrait);
+		while (HierarchyTrait.IsValid())
+		{
+			// The 'forwarding child' is a singular child for the whole stack
+			FChildrenArray Children;
+			HierarchyTrait.GetChildren(Context, Children);
+			if (Children.Num() == 1 && Children[0].IsValid())
+			{
+				if (ForwardingChild.IsValid())
+				{
+					// Already have a forwarding child, we can only have one so fail early
+					return FWeakTraitPtr();
+				}
+				else
+				{
+					ForwardingChild = Children[0];
+				}
+			}
+
+			Binding.GetInterfaceSuper(HierarchyTrait, HierarchyTrait);
+		}
+
+		return ForwardingChild;
+	}
 }

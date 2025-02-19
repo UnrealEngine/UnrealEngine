@@ -109,6 +109,9 @@ namespace UE::AnimNext
 			// Weak handle to the graph instance's root
 			FTraitPtr ChildPtr;
 
+			// The length of time this subgraph has been alive
+			float Lifetime;
+
 			FBlendStackCoreTrait::EGraphState State;
 
 			// Whether or not this graph was previously relevant

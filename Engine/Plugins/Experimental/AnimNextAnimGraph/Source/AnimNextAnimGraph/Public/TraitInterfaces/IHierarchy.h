@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Misc/MemStack.h"
+#include "TraitCore/ExecutionContext.h"
 #include "TraitCore/ITraitInterface.h"
 #include "TraitCore/TraitBinding.h"
 
@@ -43,6 +44,44 @@ namespace UE::AnimNext
 		// Queries the trait stack of the specified binding and calls GetNumChildren for each trait, accumulating the result.
 		ANIMNEXTANIMGRAPH_API static uint32 GetNumStackChildren(const FExecutionContext& Context, const FTraitBinding& Binding);
 
+		// Queries the trait stack and then its forwarding children for a trait implementing the specified interface.
+		// The trait child found implementing the interface is returned
+		template<class TraitInterface>
+		static bool GetForwardedStackInterface(const FExecutionContext& Context, const FTraitStackBinding& StackBinding, FTraitStackBinding& OutStackBinding, TTraitBinding<TraitInterface>& OutBinding)
+		{
+			// Start with the supplied stack
+			OutStackBinding = StackBinding;
+			while (true)
+			{
+				if (OutStackBinding.GetInterface<TraitInterface>(OutBinding))
+				{
+					return true;
+				}
+
+				// Forward to child stack, if any
+				FWeakTraitPtr ForwardingChild = GetStackForwardingChild(Context, OutStackBinding);
+				if (!ForwardingChild.IsValid())
+				{
+					return false;
+				}
+				ensure(Context.GetStack(ForwardingChild, OutStackBinding));
+			}
+		}
+
+		// Queries the trait's forwarding children for a trait implementing the specified interface.
+		// The first child found implementing the interface is returned
+		template<class TraitInterface>
+		static bool GetForwardedStackInterface(const FExecutionContext& Context, const FTraitBinding& Binding, FTraitStackBinding& OutStackBinding, TTraitBinding<TraitInterface>& OutBinding)
+		{
+			return Binding.IsValid() ? GetForwardedStackInterface(Context, *Binding.GetStack(), OutStackBinding, OutBinding) : false;
+		}
+
+	private:
+		// Queries the trait stack of the specified binding and calls GetForwardingChild for each trait.
+		// If there is exactly one child, it is returned.
+		ANIMNEXTANIMGRAPH_API static FWeakTraitPtr GetStackForwardingChild(const FExecutionContext& Context, const FTraitStackBinding& Binding);
+
+	public:
 #if WITH_EDITOR
 		ANIMNEXTANIMGRAPH_API virtual const FText& GetDisplayName() const override;
 		ANIMNEXTANIMGRAPH_API virtual const FText& GetDisplayShortName() const override;
@@ -66,7 +105,7 @@ namespace UE::AnimNext
 		{
 			GetInterface()->GetChildren(Context, *this, Children);
 		}
-
+		
 	protected:
 		const IHierarchy* GetInterface() const { return GetInterfaceTyped<IHierarchy>(); }
 	};

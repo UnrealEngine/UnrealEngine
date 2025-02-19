@@ -70,6 +70,7 @@ namespace UE::AnimNext
 	void FBlendStackCoreTrait::FGraphState::Initialize(IBlendStack::FGraphRequest&& GraphRequest)
 	{
 		Request = MoveTemp(GraphRequest);
+		Lifetime = 0.0f;
 		State = FBlendStackCoreTrait::EGraphState::Active;
 		bNewlyCreated = true;
 	}
@@ -78,6 +79,7 @@ namespace UE::AnimNext
 	{
 		Instance.Reset();
 		ChildPtr.Reset();
+		Lifetime = 0.0f;
 		bNewlyCreated = false;
 		State = FBlendStackCoreTrait::EGraphState::Inactive;
 	}
@@ -102,19 +104,21 @@ namespace UE::AnimNext
 	void FBlendStackCoreTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
 	{
 		IUpdate::PreUpdate(Context, Binding, TraitState);
-#if WITH_EDITOR
-		// In editor we may need to rebind our data if an outer hosting module was recompiled
+
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		for (FGraphState& ChildGraph : InstanceData->ChildGraphs)
 		{
+			// Track lifetime for each child graph
+			ChildGraph.Lifetime += TraitState.GetDeltaTime();
+#if WITH_EDITOR
 			if(ChildGraph.State == EGraphState::Active && ChildGraph.Instance.IsValid() && ChildGraph.Instance->RequiresPublicVariableBinding())
 			{
 				FModuleInjectionDataInterfaceAdapter ModuleAdapter(Context.GetRootGraphInstance().GetModuleInstance(), ChildGraph.Request.BindingModuleHandle);
 				IDataInterfaceHost* DataInterfaceHost = &ModuleAdapter;
 				ChildGraph.Instance->BindPublicVariables(ChildGraph.Request.GraphPayload.Get(), TConstArrayView<IDataInterfaceHost*>(&DataInterfaceHost, 1));
 			}
-		}
 #endif
+		}
 	}
 
 	uint32 FBlendStackCoreTrait::GetNumChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding) const
@@ -357,10 +361,15 @@ namespace UE::AnimNext
 			FTraitStackBinding ChildTraitStack;
 			ensure(Context.GetStack(ActiveGraph.ChildPtr, ChildTraitStack));
 
-			UE::AnimNext::TTraitBinding<UE::AnimNext::ITimeline> Timeline;
-			if (ChildTraitStack.GetInterface<UE::AnimNext::ITimeline>(Timeline))
+			TTraitBinding<ITimeline> Timeline;
+			FTraitStackBinding StackBinding;
+			if (IHierarchy::GetForwardedStackInterface<ITimeline>(Context, ChildTraitStack, StackBinding, Timeline))
 			{
 				return Timeline.GetState(Context);
+			}
+			else
+			{
+				return FTimelineState(ActiveGraph.Lifetime, INFINITY, 1.0f, false);
 			}
 		}
 

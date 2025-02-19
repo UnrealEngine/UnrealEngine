@@ -72,12 +72,29 @@ namespace UE::AnimNext
 		float GetPosition() const { return Position; }
 
 		// Returns the timeline position as a ratio (0.0 = start of timeline, 1.0 = end of timeline)
-		float GetPositionRatio() const { return Duration != 0.0f ? FMath::Clamp(Position / Duration, 0.0f, 1.0f) : 0.0f; }
+		// For infinite timelines, this will return infinity
+		float GetPositionRatio() const
+		{
+			if (IsFinite())
+			{
+				return Duration != 0.0f ? FMath::Clamp(Position / Duration, 0.0f, 1.0f) : 0.0f;
+			}
+			return INFINITY;
+		}
 
 		// Returns the time left to play in the timeline
-		float GetTimeLeft() const { return PlayRate >= 0.0f ? (Duration - Position) : Position; }
+		// For infinite timelines this will return infinity
+		float GetTimeLeft() const
+		{
+			if (IsFinite())
+			{
+				return PlayRate >= 0.0f ? (Duration - Position) : Position;
+			}
+			return INFINITY;
+		}
 
 		// Returns the timeline duration in seconds
+		// For infinite timelines this will return infinity
 		float GetDuration() const { return Duration; }
 
 		// Returns the play rate of the timeline
@@ -85,6 +102,9 @@ namespace UE::AnimNext
 
 		// Returns whether or not the timeline is looping
 		bool IsLooping() const { return bIsLooping; }
+
+		// Returns whether or not this timeline is finite
+		bool IsFinite() const { return Duration != INFINITY; }
 
 		// Creates a new instance of the timeline state with the supplied position
 		[[nodiscard]] FTimelineState WithPosition(float InPosition) const

@@ -13,6 +13,7 @@
 #include "Module/AnimNextModuleInstance.h"
 #include "TraitInterfaces/IGraphFactory.h"
 #include "TraitInterfaces/IBlendStack.h"
+#include "TraitInterfaces/IHierarchy.h"
 #include "TraitInterfaces/IInertializerBlend.h"
 #include "TraitInterfaces/ISmoothBlend.h"
 
@@ -264,13 +265,13 @@ namespace UE::AnimNext
 			}
 
 			TTraitBinding<ITimeline> TimelineTrait;
-			if(Binding.GetStackInterface(TimelineTrait))
+			if (Binding.GetStackInterface(TimelineTrait))
 			{
 				const FTimelineState ChildState = TimelineTrait.GetState(Context);
 
 				// Compute how much time is left before the timeline ends (can be negative if we overshoot)
-				// Note when looping we dont have a 'time left', so we leave it at FLT_MAX
-				if (ActiveChildIndex == TrackerIndex && !ChildState.IsLooping())
+				// Note when looping/infinite we dont have a 'time left', so we leave it at FLT_MAX
+				if (ActiveChildIndex == TrackerIndex && !(ChildState.IsLooping() || !ChildState.IsFinite()))
 				{
 					const float ChildCurrentPosition = ChildState.GetPosition();
 					const float ChildNextPosition = ChildCurrentPosition + (TraitState.GetDeltaTime() * ChildState.GetPlayRate());
