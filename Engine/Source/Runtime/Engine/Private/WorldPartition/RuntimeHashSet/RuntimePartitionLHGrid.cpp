@@ -198,6 +198,7 @@ bool URuntimePartitionLHGrid::GenerateStreaming(const FGenerateStreamingParams& 
 		{
 			FBox ActorSetInstanceBounds = ActorSetInstance->Bounds;
 
+			// Ensure cached bounds are in 2D so as to not affect CellCoords.
 			if (bIs2D)
 			{
 				ActorSetInstanceBounds.Min.Z = 0;
@@ -224,10 +225,11 @@ bool URuntimePartitionLHGrid::GenerateStreaming(const FGenerateStreamingParams& 
 		{
 			CellDesc.CellBounds = FCellCoord::GetCellBounds(CellCoord, CellSize, FVector(Origin.X, Origin.Y, bIs2D ? 0 : Origin.Z));
 
+			// Ensure cell bounds are extended to max in Z so as to include all content regardless of Z.
 			if (bIs2D)
 			{
-				CellDesc.CellBounds.GetValue().Min.Z = 0;
-				CellDesc.CellBounds.GetValue().Max.Z = 0;
+				CellDesc.CellBounds.GetValue().Min.Z = -HALF_WORLD_MAX;
+				CellDesc.CellBounds.GetValue().Max.Z = HALF_WORLD_MAX;
 			}
 
 			CellDesc.bIs2D = bIs2D;
