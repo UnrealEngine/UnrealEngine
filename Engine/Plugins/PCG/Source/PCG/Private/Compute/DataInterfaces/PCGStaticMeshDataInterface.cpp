@@ -30,7 +30,7 @@ void UPCGStaticMeshDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefin
 			.AddParam(EShaderFundamentalType::Int); // DataIndex
 
 		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SampleVertex"))
+			.SetName(TEXT("GetVertex"))
 			.AddParam(EShaderFundamentalType::Int) // DataIndex
 			.AddParam(EShaderFundamentalType::Int) // VertexIndex
 			.AddParam(EShaderFundamentalType::Float, 3, 0, EShaderParamModifier::Out) // OutPosition
@@ -39,13 +39,13 @@ void UPCGStaticMeshDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefin
 			.AddParam(EShaderFundamentalType::Float, 3, 0, EShaderParamModifier::Out); // OutBitangent
 
 		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SampleVertexColor"))
+			.SetName(TEXT("GetVertexColor"))
 			.AddReturnType(EShaderFundamentalType::Float, 4)
 			.AddParam(EShaderFundamentalType::Int) // DataIndex
 			.AddParam(EShaderFundamentalType::Int); // VertexIndex
 
 		OutFunctions.AddDefaulted_GetRef()
-			.SetName(TEXT("SampleVertexUV"))
+			.SetName(TEXT("GetVertexUV"))
 			.AddReturnType(EShaderFundamentalType::Float, 2)
 			.AddParam(EShaderFundamentalType::Int) // DataIndex
 			.AddParam(EShaderFundamentalType::Int) // VertexIndex
