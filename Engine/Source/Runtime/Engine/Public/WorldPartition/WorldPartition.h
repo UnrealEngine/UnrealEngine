@@ -173,7 +173,6 @@ public:
 private:
 	ENGINE_API void SavePerUserSettings();
 		
-	ENGINE_API void OnGCPostReachabilityAnalysis();
 	ENGINE_API void OnPackageDirtyStateChanged(UPackage* Package);
 
 	// PIE/Game
@@ -609,8 +608,6 @@ private:
 	TObjectPtr<UWorld> World;
 
 #if WITH_EDITOR
-	bool bForceGarbageCollection;
-	bool bForceGarbageCollectionPurge;
 	bool bForceRefreshAlwaysLoaded;
 	bool bForceRefreshEditor;
 	bool bEnablingStreamingJustified;
