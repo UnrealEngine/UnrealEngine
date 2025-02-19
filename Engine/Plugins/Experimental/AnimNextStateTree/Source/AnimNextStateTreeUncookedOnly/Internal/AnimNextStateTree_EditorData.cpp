@@ -24,6 +24,7 @@
 #include "AnimStateTreeTrait.h"
 #include "Entries/AnimNextDataInterfaceEntry.h"
 #include "Traits/BlendStackTrait.h"
+#include "Traits/BlendSmoother.h"
 
 TSubclassOf<UAssetUserData> UAnimNextStateTree_EditorData::GetAssetUserDataClass() const
 {
@@ -146,6 +147,14 @@ void UAnimNextStateTree_EditorData::OnPreCompileGetProgrammaticGraphs(const FRig
 		if (StateTreeTraitName == NAME_None)
 		{
 			InSettings.ReportError(TEXT("Failed to add StateTree trait to node"));
+			return;
+		}
+
+		const FName SmootherTraitName = Controller->AddTraitByName(TraitStackNode->GetFName(), *UE::AnimNext::FTraitRegistry::Get().Find(UE::AnimNext::FBlendSmootherCoreTrait::TraitUID)->GetTraitName(), INDEX_NONE, TEXT(""), false);
+
+		if (SmootherTraitName == NAME_None)
+		{
+			InSettings.ReportError(TEXT("Failed to add Blend Smoother Core trait to node"));
 			return;
 		}
 
