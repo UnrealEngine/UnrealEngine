@@ -371,7 +371,7 @@ TSharedPtr<ISequencerEditToolDragOperation> FKeyBarHotspot::InitiateDrag(const F
 			AllLinearKeys = AllKeys.Array();
 
 			SnapField = FSequencerSnapField(*InSequencer, *this);
-			SnapField.SetSnapToInterval(InSequencer->GetSequencerSettings()->GetSnapKeyTimesToInterval());
+			SnapField.SetSnapToInterval(InSequencer->GetSequencerSettings()->GetForceWholeFrames());
 		}
 
 		void OnBeginDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const FVirtualTrackArea& VirtualTrackArea) override

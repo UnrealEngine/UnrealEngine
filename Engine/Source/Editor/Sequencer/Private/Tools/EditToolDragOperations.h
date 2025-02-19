@@ -178,7 +178,7 @@ public:
 
 protected:
 	/** Calculate the possible horizontal movement we can, constrained by sections running into things. */
-	TOptional<FFrameNumber> GetMovementDeltaX(FFrameTime MouseTime);
+	TOptional<FFrameNumber> GetMovementDeltaX(const FPointerEvent& MouseEvent, FFrameTime MouseTime);
 
 	/** Move selected sections, if any. */
 	bool HandleSectionMovement(FFrameTime MouseTime, FVector2D VirtualMousePos, FVector2D LocalMousePos, TOptional<FFrameNumber> MaxDeltaX, FFrameNumber DesiredDeltaX);

@@ -340,14 +340,8 @@ public:
 	/** Turns snapping on and off. */
 	TSharedPtr< FUICommandInfo > ToggleIsSnapEnabled;
 
-	/** Toggles whether or not keys should snap to the selected interval. */
-	TSharedPtr< FUICommandInfo > ToggleSnapKeyTimesToInterval;
-
 	/** Toggles whether or not keys should snap to other keys in the section. */
 	TSharedPtr< FUICommandInfo > ToggleSnapKeyTimesToKeys;
-
-	/** Toggles whether or not sections should snap to the selected interval. */
-	TSharedPtr< FUICommandInfo > ToggleSnapSectionTimesToInterval;
 
 	/** Toggles whether or not sections should snap to other sections. */
 	TSharedPtr< FUICommandInfo > ToggleSnapSectionTimesToSections;
@@ -364,9 +358,6 @@ public:
 	/** Toggles whether or not snap to markers while scrubbing. */
 	TSharedPtr< FUICommandInfo > ToggleSnapPlayTimeToMarkers;
 
-	/** Toggles whether or not the play time should snap to the selected interval. */
-	TSharedPtr< FUICommandInfo > ToggleSnapPlayTimeToInterval;
-
 	/** Toggles whether or not the play time should snap to the pressed key. */
 	TSharedPtr< FUICommandInfo > ToggleSnapPlayTimeToPressedKey;
 
@@ -375,6 +366,9 @@ public:
 
 	/** Toggles whether or not to snap curve values to the interval. */
 	TSharedPtr< FUICommandInfo > ToggleSnapCurveValueToInterval;
+
+	/** Toggles whether or not to snap keys/sections/playhead to the interval which forces whole frames. */
+	TSharedPtr< FUICommandInfo > ToggleForceWholeFrames;
 
 	/** Finds the viewed sequence asset in the content browser. */
 	TSharedPtr< FUICommandInfo > FindInContentBrowser;

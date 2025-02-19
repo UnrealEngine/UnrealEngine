@@ -183,20 +183,10 @@ public:
 	/** Sets whether or not snapping is enabled. */
 	void SetIsSnapEnabled(bool InbIsSnapEnabled);
 
-	/** Gets whether or not to snap key times to the interval. */
-	bool GetSnapKeyTimesToInterval() const;
-	/** Sets whether or not to snap keys to the interval. */
-	void SetSnapKeyTimesToInterval(bool InbSnapKeyTimesToInterval);
-
 	/** Gets whether or not to snap keys to other keys. */
 	bool GetSnapKeyTimesToKeys() const;
 	/** Sets whether or not to snap keys to other keys. */
 	void SetSnapKeyTimesToKeys(bool InbSnapKeyTimesToKeys);
-
-	/** Gets whether or not to snap sections to the interval. */
-	bool GetSnapSectionTimesToInterval() const;
-	/** Sets whether or not to snap sections to the interval. */
-	void SetSnapSectionTimesToInterval(bool InbSnapSectionTimesToInterval);
 
 	/** Gets whether or not to snap sections to other sections. */
 	bool GetSnapSectionTimesToSections() const;
@@ -223,11 +213,6 @@ public:
 	/** Sets whether or not to snap the play time to markers while scrubbing. */
 	void SetSnapPlayTimeToMarkers(bool InbSnapPlayTimeToMarkers);
 
-	/** Gets whether or not to snap the play time to the interval while scrubbing. */
-	bool GetSnapPlayTimeToInterval() const;
-	/** Sets whether or not to snap the play time to the interval while scrubbing. */
-	void SetSnapPlayTimeToInterval(bool InbSnapPlayTimeToInterval);
-
 	/** Gets whether or not to snap the play time to the pressed key. */
 	bool GetSnapPlayTimeToPressedKey() const;
 	/** Sets whether or not to snap the play time to the pressed key. */
@@ -242,6 +227,11 @@ public:
 	float GetCurveValueSnapInterval() const;
 	/** Sets the snapping interval for curve values. */
 	void SetCurveValueSnapInterval(float InCurveValueSnapInterval);
+
+	/** Gets whether or not to snap keys/sections/playhead to the interval which forces whole frames */
+	bool GetForceWholeFrames() const;
+	/** Sets whether or not to snap keys/sections/playhead to the interval which forces whole frames */
+	void SetForceWholeFrames(bool bInForceWholeFrames);
 
 	/** Gets the state for spacing between grid lines */
 	TOptional<float> GetGridSpacing() const;
@@ -591,18 +581,10 @@ protected:
 	UPROPERTY( config, EditAnywhere, Category=Snapping )
 	bool bIsSnapEnabled;
 
-	/** Enable or disable snapping keys to the time snapping interval. */
-	UPROPERTY( config, EditAnywhere, Category=Snapping )
-	bool bSnapKeyTimesToInterval;
-
 	/** Enable or disable snapping keys to other keys. */
 	UPROPERTY( config, EditAnywhere, Category=Snapping )
 	bool bSnapKeyTimesToKeys;
 	
-	/** Enable or disable snapping sections to the time snapping interval. */
-	UPROPERTY( config, EditAnywhere, Category=Snapping )
-	bool bSnapSectionTimesToInterval;
-
 	/** Enable or disable snapping sections to other sections. */
 	UPROPERTY( config, EditAnywhere, Category=Snapping )
 	bool bSnapSectionTimesToSections;
@@ -623,10 +605,6 @@ protected:
 	UPROPERTY( config, EditAnywhere, Category=Snapping, meta = (DisplayName = "Snap Playhead to Markers"))
 	bool bSnapPlayTimeToMarkers;
 
-	/** Enable or disable snapping the playhead to the time snapping interval while scrubbing. */
-	UPROPERTY( config, EditAnywhere, Category=Snapping, meta = (DisplayName = "Snap Playhead to Interval"))
-	bool bSnapPlayTimeToInterval;
-
 	/** Enable or disable snapping the playhead to the pressed key. */
 	UPROPERTY( config, EditAnywhere, Category=Snapping, meta = (DisplayName = "Snap Playhead to Pressed Key"))
 	bool bSnapPlayTimeToPressedKey;
@@ -644,6 +622,10 @@ protected:
 	/** Enable or disable snapping the curve value to the curve value interval. */
 	UPROPERTY( config, EditAnywhere, Category=Snapping )
 	bool bSnapCurveValueToInterval;
+
+	/** Enable or disable snapping keys/sections/playhead to the interval which forces whole frames */
+	UPROPERTY(config, EditAnywhere, Category = Snapping)
+	bool bForceWholeFrames;
 
 	/** Only show selected nodes in the tree view. */
 	UPROPERTY( config, EditAnywhere, Category=General )

@@ -3441,7 +3441,7 @@ void FSequencer::SetLocalTime( FFrameTime NewTime, ESnapTimeMode SnapTimeMode, b
 	}
 
 	// Perform snapping
-	if ((SnapTimeMode & ESnapTimeMode::STM_Interval) && Settings->GetIsSnapEnabled())
+	if ((SnapTimeMode & ESnapTimeMode::STM_Interval) && Settings->GetForceWholeFrames())
 	{
 		FFrameRate LocalDisplayRate = GetFocusedDisplayRate();
 
@@ -3583,7 +3583,7 @@ void FSequencer::SnapSequencerTime(FFrameTime& ScrubTime)
 		ScrubTime = UE::MovieScene::ClampToDiscreteRange(ScrubTime, PlaybackRange);
 	}
 
-	if (GetSequencerSettings()->GetIsSnapEnabled())
+	if (GetSequencerSettings()->GetForceWholeFrames())
 	{
 		FFrameRate TickResolution = GetFocusedTickResolution();
 		FFrameRate DisplayRate = GetFocusedDisplayRate();
@@ -5111,7 +5111,7 @@ FReply FSequencer::OnJumpToStart()
 FReply FSequencer::OnJumpToEnd()
 {
 	SetPlaybackStatus(EMovieScenePlayerStatus::Stepping);
-	const bool bInsetDisplayFrame = ScrubStyle == ESequencerScrubberStyle::FrameBlock && Settings->GetSnapPlayTimeToInterval() && Settings->GetIsSnapEnabled();
+	const bool bInsetDisplayFrame = ScrubStyle == ESequencerScrubberStyle::FrameBlock && Settings->GetForceWholeFrames();
 
 	FFrameRate LocalResolution = GetFocusedTickResolution();
 	FFrameRate DisplayRate = GetFocusedDisplayRate();
@@ -9679,7 +9679,7 @@ void FSequencer::Pause()
 	SetPlaybackStatus(EMovieScenePlayerStatus::Stopped);
 
 	// When stopping a sequence, we always evaluate a non-empty range if possible. This ensures accurate paused motion blur effects.
-	if (Settings->GetIsSnapEnabled())
+	if (Settings->GetForceWholeFrames())
 	{
 		FQualifiedFrameTime LocalTime          = GetUnwarpedLocalTime();
 		FFrameRate          FocusedDisplayRate = GetFocusedDisplayRate();
@@ -11398,22 +11398,10 @@ void FSequencer::BindCommands()
 		FIsActionChecked::CreateLambda( [this]{ return Settings->GetIsSnapEnabled(); } ) );
 
 	SequencerCommandBindings->MapAction(
-		Commands.ToggleSnapKeyTimesToInterval,
-		FExecuteAction::CreateLambda( [this]{ Settings->SetSnapKeyTimesToInterval( !Settings->GetSnapKeyTimesToInterval() ); } ),
-		FCanExecuteAction::CreateLambda( []{ return true; } ),
-		FIsActionChecked::CreateLambda( [this]{ return Settings->GetSnapKeyTimesToInterval(); } ) );
-
-	SequencerCommandBindings->MapAction(
 		Commands.ToggleSnapKeyTimesToKeys,
 		FExecuteAction::CreateLambda( [this]{ Settings->SetSnapKeyTimesToKeys( !Settings->GetSnapKeyTimesToKeys() ); } ),
 		FCanExecuteAction::CreateLambda( []{ return true; } ),
 		FIsActionChecked::CreateLambda( [this]{ return Settings->GetSnapKeyTimesToKeys(); } ) );
-
-	SequencerCommandBindings->MapAction(
-		Commands.ToggleSnapSectionTimesToInterval,
-		FExecuteAction::CreateLambda( [this]{ Settings->SetSnapSectionTimesToInterval( !Settings->GetSnapSectionTimesToInterval() ); } ),
-		FCanExecuteAction::CreateLambda( []{ return true; } ),
-		FIsActionChecked::CreateLambda( [this]{ return Settings->GetSnapSectionTimesToInterval(); } ) );
 
 	SequencerCommandBindings->MapAction(
 		Commands.ToggleSnapSectionTimesToSections,
@@ -11446,12 +11434,6 @@ void FSequencer::BindCommands()
 		FIsActionChecked::CreateLambda( [this]{ return Settings->GetSnapPlayTimeToMarkers(); } ) );
 
 	SequencerCommandBindings->MapAction(
-		Commands.ToggleSnapPlayTimeToInterval,
-		FExecuteAction::CreateLambda( [this]{ Settings->SetSnapPlayTimeToInterval( !Settings->GetSnapPlayTimeToInterval() ); } ),
-		FCanExecuteAction::CreateLambda( []{ return true; } ),
-		FIsActionChecked::CreateLambda( [this]{ return Settings->GetSnapPlayTimeToInterval(); } ) );
-
-	SequencerCommandBindings->MapAction(
 		Commands.ToggleSnapPlayTimeToPressedKey,
 		FExecuteAction::CreateLambda( [this]{ Settings->SetSnapPlayTimeToPressedKey( !Settings->GetSnapPlayTimeToPressedKey() ); } ),
 		FCanExecuteAction::CreateLambda( []{ return true; } ),
@@ -11468,6 +11450,12 @@ void FSequencer::BindCommands()
 		FExecuteAction::CreateLambda( [this]{ Settings->SetSnapCurveValueToInterval( !Settings->GetSnapCurveValueToInterval() ); } ),
 		FCanExecuteAction::CreateLambda( []{ return true; } ),
 		FIsActionChecked::CreateLambda( [this]{ return Settings->GetSnapCurveValueToInterval(); } ) );
+
+	SequencerCommandBindings->MapAction(
+		Commands.ToggleForceWholeFrames,
+		FExecuteAction::CreateLambda([this] { Settings->SetForceWholeFrames(!Settings->GetForceWholeFrames()); }),
+		FCanExecuteAction::CreateLambda([] { return true; }),
+		FIsActionChecked::CreateLambda([this] { return Settings->GetForceWholeFrames(); }));
 
 	SequencerCommandBindings->MapAction(
 		Commands.ToggleShowCurveEditor,

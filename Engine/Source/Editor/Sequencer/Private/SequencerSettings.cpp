@@ -19,16 +19,14 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	bCreateSpawnableCameras = true;
 	bShowRangeSlider = false;
 	bIsSnapEnabled = true;
-	bSnapKeyTimesToInterval = true;
 	bSnapKeyTimesToKeys = true;
-	bSnapSectionTimesToInterval = true;
 	bSnapSectionTimesToSections = true;
 	bSnapPlayTimeToKeys = false;
 	bSnapPlayTimeToSections = false;
 	bSnapPlayTimeToMarkers = false;
-	bSnapPlayTimeToInterval = true;
 	bSnapPlayTimeToPressedKey = true;
 	bSnapPlayTimeToDraggedKey = true;
+	bForceWholeFrames = true;
 	CurveValueSnapInterval = 0.1f;
 	GridSpacing = TOptional<float>();
 	bSnapCurveValueToInterval = false;
@@ -205,20 +203,6 @@ void USequencerSettings::SetIsSnapEnabled(bool InbIsSnapEnabled)
 	}
 }
 
-bool USequencerSettings::GetSnapKeyTimesToInterval() const
-{
-	return bSnapKeyTimesToInterval;
-}
-
-void USequencerSettings::SetSnapKeyTimesToInterval(bool InbSnapKeyTimesToInterval)
-{
-	if ( bSnapKeyTimesToInterval != InbSnapKeyTimesToInterval )
-	{
-		bSnapKeyTimesToInterval = InbSnapKeyTimesToInterval;
-		SaveConfig();
-	}
-}
-
 bool USequencerSettings::GetSnapKeyTimesToKeys() const
 {
 	return bSnapKeyTimesToKeys;
@@ -242,20 +226,6 @@ void USequencerSettings::SetLeftMouseDragDoesMarque(bool bDoMarque)
 	if (bLeftMouseDragDoesMarquee != bDoMarque)
 	{
 		bLeftMouseDragDoesMarquee = bDoMarque;
-		SaveConfig();
-	}
-}
-
-bool USequencerSettings::GetSnapSectionTimesToInterval() const
-{
-	return bSnapSectionTimesToInterval;
-}
-
-void USequencerSettings::SetSnapSectionTimesToInterval(bool InbSnapSectionTimesToInterval)
-{
-	if ( bSnapSectionTimesToInterval != InbSnapSectionTimesToInterval )
-	{
-		bSnapSectionTimesToInterval = InbSnapSectionTimesToInterval;
 		SaveConfig();
 	}
 }
@@ -330,20 +300,6 @@ void USequencerSettings::SetSnapPlayTimeToMarkers(bool InbSnapPlayTimeToMarkers)
 	}
 }
 
-bool USequencerSettings::GetSnapPlayTimeToInterval() const
-{
-	return bSnapPlayTimeToInterval;
-}
-
-void USequencerSettings::SetSnapPlayTimeToInterval(bool InbSnapPlayTimeToInterval)
-{
-	if ( bSnapPlayTimeToInterval != InbSnapPlayTimeToInterval )
-	{
-		bSnapPlayTimeToInterval = InbSnapPlayTimeToInterval;
-		SaveConfig();
-	}
-}
-
 bool USequencerSettings::GetSnapPlayTimeToPressedKey() const
 {
 	return bSnapPlayTimeToPressedKey;
@@ -410,6 +366,20 @@ void USequencerSettings::SetSnapCurveValueToInterval( bool InbSnapCurveValueToIn
 	if ( bSnapCurveValueToInterval != InbSnapCurveValueToInterval )
 	{
 		bSnapCurveValueToInterval = InbSnapCurveValueToInterval;
+		SaveConfig();
+	}
+}
+
+bool USequencerSettings::GetForceWholeFrames() const
+{
+	return bForceWholeFrames;
+}
+
+void USequencerSettings::SetForceWholeFrames(bool InbForceWholeFrames)
+{
+	if (bForceWholeFrames != InbForceWholeFrames)
+	{
+		bForceWholeFrames = InbForceWholeFrames;
 		SaveConfig();
 	}
 }

@@ -75,18 +75,17 @@ struct FScrubberHotspot : ITrackAreaHotspot
 				if (TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
 				{
 					USequencerSettings* Settings = Sequencer->GetSequencerSettings();
+					if (Settings->GetForceWholeFrames())
+					{
+						ScrubTime = FFrameRate::Snap(ScrubTime, Sequencer->GetFocusedTickResolution(), Sequencer->GetFocusedDisplayRate());
+					}
+
+					ENearestKeyOption NearestKeyOption = MouseEvent.IsShiftDown()
+						? ENearestKeyOption::NKO_SearchKeys | ENearestKeyOption::NKO_SearchSections | ENearestKeyOption::NKO_SearchMarkers
+						: ENearestKeyOption::NKO_None;
+
 					if (Settings->GetIsSnapEnabled() || MouseEvent.IsShiftDown())
 					{
-						if (Settings->GetSnapPlayTimeToInterval())
-						{
-							// Set the style of the scrub handle
-							ScrubTime = FFrameRate::Snap(ScrubTime, Sequencer->GetFocusedTickResolution(), Sequencer->GetFocusedDisplayRate());
-						}
-
-						ENearestKeyOption NearestKeyOption = MouseEvent.IsShiftDown()
-							? ENearestKeyOption::NKO_SearchKeys | ENearestKeyOption::NKO_SearchSections | ENearestKeyOption::NKO_SearchMarkers
-							: ENearestKeyOption::NKO_None;
-
 						if (Settings->GetSnapPlayTimeToKeys())
 						{
 							EnumAddFlags(NearestKeyOption, ENearestKeyOption::NKO_SearchKeys);

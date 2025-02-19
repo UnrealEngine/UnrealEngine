@@ -127,6 +127,11 @@ void FEditToolDragOperation_Stretch::OnDrag(const FPointerEvent& MouseEvent, FVe
 		}
 	}
 
+	if (Sequencer->GetSequencerSettings()->GetForceWholeFrames())
+	{
+		CurrentTime = FFrameRate::Snap(CurrentTime, Sequencer->GetFocusedTickResolution(), Sequencer->GetFocusedDisplayRate());
+	}
+
 	FStretchScreenParameters ScreenParameters;
 	ScreenParameters.DragStartPosition   = DragStartPosition;
 	ScreenParameters.CurrentDragPosition = CurrentTime;
@@ -166,6 +171,11 @@ void FEditToolDragOperation_Stretch::OnEndDrag( const FPointerEvent& MouseEvent,
 		{
 			CurrentTime = SnappedResult->SnappedTime;
 		}
+	}
+
+	if (Sequencer->GetSequencerSettings()->GetForceWholeFrames())
+	{
+		CurrentTime = FFrameRate::Snap(CurrentTime, Sequencer->GetFocusedTickResolution(), Sequencer->GetFocusedDisplayRate());
 	}
 
 	FStretchScreenParameters ScreenParameters;

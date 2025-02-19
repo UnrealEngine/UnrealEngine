@@ -394,7 +394,7 @@ FReply SChannelView::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointer
 
 		// Snap keys on mouse up since we want to create keys at the exact mouse position (ie. to keep the newly created keys under the mouse 
 		// while dragging) but obey snapping rules if necessary
-		if (Sequencer->GetSequencerSettings()->GetIsSnapEnabled() && Sequencer->GetSequencerSettings()->GetSnapKeyTimesToInterval())
+		if (Sequencer->GetSequencerSettings()->GetForceWholeFrames())
 		{
 			Sequencer->SnapToFrame();
 
