@@ -48,7 +48,9 @@ public class PropertyEditor : ModuleRules
 				"ToolWidgets",
 				"WidgetRegistration",
 				"Json",
-				"ToolMenus"
+				"ToolMenus",
+				"TypedElementFramework",
+				"TypedElementRuntime",
 			}
         );
 
