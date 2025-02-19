@@ -589,7 +589,15 @@ public class BlobService : IBlobService
 
 		using ServerTimingMetricScoped? serverTimingScope = serverTiming?.CreateServerTimingMetricScope("blob.replicate", "Replicating blob from remote instances");
 
-		List<string> regions = await _blobIndex.GetBlobRegionsAsync(ns, blob, cancellationToken);
+		List<string> regions;
+		try
+		{
+			regions = await _blobIndex.GetBlobRegionsAsync(ns, blob, cancellationToken);
+		}
+		catch (BlobNotFoundException)
+		{
+			regions = new List<string>();
+		}
 
 		if (!regions.Any())
 		{
@@ -956,7 +964,15 @@ public class BlobService : IBlobService
 
 		using ServerTimingMetricScoped? serverTimingScope = serverTiming?.CreateServerTimingMetricScope("blob.exists-remote", "Verify if blob exists in remotes");
 
-		List<string> regions = await _blobIndex.GetBlobRegionsAsync(ns, blob, cancellationToken);
+		List<string> regions;
+		try
+		{
+			regions = await _blobIndex.GetBlobRegionsAsync(ns, blob, cancellationToken);
+		}
+		catch (BlobNotFoundException)
+		{
+			regions = new List<string>();
+		}
 
 		// we do not actually verify that the blob exists remotely as that would take a lot of time
 		// instead we simply check if there are any regions were the blob exists that is not our current region

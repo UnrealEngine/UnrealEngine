@@ -89,7 +89,15 @@ namespace Jupiter.Implementation
 
 					bool issueFound = false;
 					bool deleted = false;
-					List<string> regions = await _blobIndex.GetBlobRegionsAsync(ns, blobIdentifier, cancellationToken);
+					List<string> regions;
+					try
+					{
+						regions = await _blobIndex.GetBlobRegionsAsync(ns, blobIdentifier, cancellationToken);
+					}
+					catch (BlobNotFoundException)
+					{
+						regions = new List<string>();
+					}
 					try
 					{
 						if (regions.Contains(currentRegion))
