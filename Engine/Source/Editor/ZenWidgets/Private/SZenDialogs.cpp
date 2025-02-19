@@ -3,7 +3,6 @@
 #include "SZenDialogs.h"
 
 #include "ZenServiceInstanceManager.h"
-#include "SMessageDialog.h"
 #include "SZenCacheStatistics.h"
 #include "SZenCidStoreStatistics.h"
 #include "SZenProjectStatistics.h"
