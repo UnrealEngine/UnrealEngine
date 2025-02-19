@@ -177,8 +177,9 @@ void FTestWorldInstance::Shutdown()
 	if (World)
 	{
 		GEngine->ShutdownWorldNetDriver(World);
+		constexpr bool bInformEngineOfDestroyedWorld = true;
+		World->DestroyWorld(bInformEngineOfDestroyedWorld);
 		GEngine->DestroyWorldContext(World);
-		World->CleanupWorld();
 	}
 }
 
