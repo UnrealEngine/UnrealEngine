@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SpatialReadinessHandle.h"
+#include "SpatialReadinessVolume.h"
 #include "SpatialReadinessAPIDelegates.h"
 
-FSpatialReadinessHandle::FSpatialReadinessHandle(
+FSpatialReadinessVolume::FSpatialReadinessVolume(
 	TWeakPtr<FSpatialReadinessAPIDelegates> InDelegates,
 	const FBox& InBounds,
 	const FString& InDescription)
@@ -15,7 +15,7 @@ FSpatialReadinessHandle::FSpatialReadinessHandle(
 #endif
 { }
 
-FSpatialReadinessHandle::FSpatialReadinessHandle(FSpatialReadinessHandle&& Other)
+FSpatialReadinessVolume::FSpatialReadinessVolume(FSpatialReadinessVolume&& Other)
 	: Delegates(Other.Delegates)
 	, Index(Other.Index)
 	, Bounds(Other.Bounds)
@@ -31,7 +31,7 @@ FSpatialReadinessHandle::FSpatialReadinessHandle(FSpatialReadinessHandle&& Other
 #endif
 }
 
-FSpatialReadinessHandle::~FSpatialReadinessHandle()
+FSpatialReadinessVolume::~FSpatialReadinessVolume()
 {
 	// When a handle is destroyed, we mark the corresponding volume as
 	// "ready" (in case it wasn't already). This ensures that we do not
@@ -52,17 +52,17 @@ FSpatialReadinessHandle::~FSpatialReadinessHandle()
 	}
 }
 
-bool FSpatialReadinessHandle::IsValid() const
+bool FSpatialReadinessVolume::IsValid() const
 {
 	return Delegates.IsValid();
 }
 
-bool FSpatialReadinessHandle::EnsureIsValid() const
+bool FSpatialReadinessVolume::EnsureIsValid() const
 {
 	return ensureMsgf(IsValid(), TEXT("Readiness volume handle with invalid delegates pointer is being accessed"));
 }
 
-bool FSpatialReadinessHandle::IsReady() const
+bool FSpatialReadinessVolume::IsReady() const
 {
 	EnsureIsValid();
 
@@ -71,7 +71,7 @@ bool FSpatialReadinessHandle::IsReady() const
 	return Index == INDEX_NONE;
 }
 
-void FSpatialReadinessHandle::MarkReady()
+void FSpatialReadinessVolume::MarkReady()
 {
 	if (IsReady())
 	{
@@ -89,7 +89,7 @@ void FSpatialReadinessHandle::MarkReady()
 	Index = INDEX_NONE;
 }
 
-void FSpatialReadinessHandle::MarkUnready()
+void FSpatialReadinessVolume::MarkUnready()
 {
 	if (!IsReady())
 	{
@@ -116,7 +116,7 @@ void FSpatialReadinessHandle::MarkUnready()
 	}
 }
 
-void FSpatialReadinessHandle::MarkUnready(FBox& NewBounds)
+void FSpatialReadinessVolume::MarkUnready(FBox& NewBounds)
 {
 	// Store new bounds
 	Bounds = NewBounds;
@@ -125,7 +125,7 @@ void FSpatialReadinessHandle::MarkUnready(FBox& NewBounds)
 	MarkUnready();
 }
 
-const FString& FSpatialReadinessHandle::GetDescription() const
+const FString& FSpatialReadinessVolume::GetDescription() const
 {
 #if WITH_SPATIALREADINESS_HANDLE_DESCRIPTIONS
 	return Description;

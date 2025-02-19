@@ -11,7 +11,7 @@
 
 struct FSpatialReadinessAPIDelegates;
 
-class FSpatialReadinessHandle final
+class FSpatialReadinessVolume final
 {
 public:
 
@@ -40,23 +40,23 @@ public:
 	SPATIALREADINESS_API const FString& GetDescription() const;
 
 	// When a handle is destroyed, it will make the corresponding volume as ready
-	SPATIALREADINESS_API ~FSpatialReadinessHandle();
+	SPATIALREADINESS_API ~FSpatialReadinessVolume();
 
 	// The default constructor will create an invalid handle
-	SPATIALREADINESS_API FSpatialReadinessHandle() = default;
+	SPATIALREADINESS_API FSpatialReadinessVolume() = default;
 
 	// Readiness handles are unique and cannot be copied
-	FSpatialReadinessHandle(const FSpatialReadinessHandle&) = delete;
+	FSpatialReadinessVolume(const FSpatialReadinessVolume&) = delete;
 
 	// Move constructor
-	SPATIALREADINESS_API FSpatialReadinessHandle(FSpatialReadinessHandle&& Other);
+	SPATIALREADINESS_API FSpatialReadinessVolume(FSpatialReadinessVolume&& Other);
 
 private:
 
 	// We keep the constructor private and befriend the API object to restrict
 	// the means by which a handle can be created.
 	friend class FSpatialReadinessAPI;
-	FSpatialReadinessHandle(
+	FSpatialReadinessVolume(
 		TWeakPtr<FSpatialReadinessAPIDelegates> InDelegates,
 		const FBox& InBounds,
 		const FString& InDescription);

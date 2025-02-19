@@ -8,11 +8,6 @@
 			"Name": "SpatialReadiness",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
-		},
-		{
-			"Name": "PhysicsSpatialReadiness",
-			"Type": "Runtime",
-			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [

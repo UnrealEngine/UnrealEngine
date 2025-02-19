@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Templates/Function.h"
-#include "SpatialReadinessHandle.h"
+#include "SpatialReadinessVolume.h"
 #include "SpatialReadinessSignatures.h"
 
 struct FSpatialReadinessAPIDelegates;
@@ -29,7 +29,7 @@ public:
 
 	SPATIALREADINESS_API ~FSpatialReadinessAPI();
 
-	SPATIALREADINESS_API FSpatialReadinessHandle CreateHandle(const FBox& Bounds, const FString& Description);
+	SPATIALREADINESS_API FSpatialReadinessVolume CreateHandle(const FBox& Bounds, const FString& Description);
 
 private:
 	TSharedPtr<FSpatialReadinessAPIDelegates> Delegates;

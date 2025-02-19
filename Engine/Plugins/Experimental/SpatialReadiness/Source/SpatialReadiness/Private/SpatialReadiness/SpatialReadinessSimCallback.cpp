@@ -1,26 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PhysicsSpatialReadinessSimCallback.h"
+#include "SpatialReadinessSimCallback.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "Chaos/ChaosEngineInterface.h"
 #include "Chaos/ChaosScene.h"
 #include "Chaos/Collision/SimSweep.h"
 #include "Chaos/MidPhaseModification.h"
 #include "Chaos/ParticleHandle.h"
-#include "SpatialReadinessHandle.h"
+#include "SpatialReadinessVolume.h"
 #include "PBDRigidsSolver.h"
 #include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Physics/PhysicsFiltering.h"
-#include "PhysicsSpatialReadinessStats.h"
+#include "SpatialReadinessStats.h"
 
 using namespace Chaos;
 
-FSpatialReadinessHandle FPhysicsSpatialReadinessSimCallback::AddReadinessVolume(const FBox& Bounds, const FString& Description)
-{
-	return SpatialReadiness.CreateHandle(Bounds, Description);
-}
+FSpatialReadinessSimCallback::FSpatialReadinessSimCallback(FChaosScene& InPhysicsScene)
+	: PhysicsScene(InPhysicsScene)
+	, ParticleDataCache_PT()
+{ }
 
-FPBDRigidsEvolution* FPhysicsSpatialReadinessSimCallback::GetEvolution()
+FPBDRigidsEvolution* FSpatialReadinessSimCallback::GetEvolution()
 {
 	if (FPBDRigidsSolver* MySolver = static_cast<FPBDRigidsSolver*>(GetSolver()))
 	{
@@ -30,18 +30,18 @@ FPBDRigidsEvolution* FPhysicsSpatialReadinessSimCallback::GetEvolution()
 	return nullptr;
 }
 
-int32 FPhysicsSpatialReadinessSimCallback::AddUnreadyVolume_GT(const FBox& Bounds, const FString& Description)
+int32 FSpatialReadinessSimCallback::AddUnreadyVolume_GT(const FBox& Bounds, const FString& Description)
 {
 	SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_AddUnreadyVolumeGT)
 
 	// Get a pointer to the input struct - if this is null just cancel. If we create a
 	// particle without the input, then we'll lose track of it.
-	FPhysicsSpatialReadinessSimCallbackInput* SimInputPtr = GetProducerInputData_External();
+	FSpatialReadinessSimCallbackInput* SimInputPtr = GetProducerInputData_External();
 	if (!ensureMsgf(SimInputPtr, TEXT("Failed to access sim callback object input")))
 	{
 		return INDEX_NONE;
 	}
-	FPhysicsSpatialReadinessSimCallbackInput& SimInput = *SimInputPtr;
+	FSpatialReadinessSimCallbackInput& SimInput = *SimInputPtr;
 
 	// Create a box implicit geometry from the bounds
 	const FVec3 BoxCenter = (Bounds.Min + Bounds.Max) * .5f;
@@ -105,7 +105,7 @@ int32 FPhysicsSpatialReadinessSimCallback::AddUnreadyVolume_GT(const FBox& Bound
 	return ParticleIndex;
 }
 
-void FPhysicsSpatialReadinessSimCallback::RemoveUnreadyVolume_GT(int32 UnreadyVolumeIndex)
+void FSpatialReadinessSimCallback::RemoveUnreadyVolume_GT(int32 UnreadyVolumeIndex)
 {
 	SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_RemoveUnreadyVolumeGT)
 
@@ -125,7 +125,7 @@ void FPhysicsSpatialReadinessSimCallback::RemoveUnreadyVolume_GT(int32 UnreadyVo
 	UnreadyVolumeParticles_GT.RemoveAt(UnreadyVolumeIndex);
 
 	// Tell the PT to remove it's tracking of this proxy as well
-	FPhysicsSpatialReadinessSimCallbackInput* SimInput = GetProducerInputData_External();
+	FSpatialReadinessSimCallbackInput* SimInput = GetProducerInputData_External();
 	if (ensureMsgf(SimInput, TEXT("Failed to access sim input data")))
 	{
 		SimInput->UnreadyVolumesToRemove.Add(ParticleProxy);
@@ -136,7 +136,7 @@ void FPhysicsSpatialReadinessSimCallback::RemoveUnreadyVolume_GT(int32 UnreadyVo
 	FChaosEngineInterface::ReleaseActor(ParticleProxy, &PhysicsScene);
 }
 
-void FPhysicsSpatialReadinessSimCallback::FreezeParticles_PT()
+void FSpatialReadinessSimCallback::FreezeParticles_PT()
 {
 	SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_FreezeParticlesPT)
 
@@ -165,7 +165,7 @@ void FPhysicsSpatialReadinessSimCallback::FreezeParticles_PT()
 	}
 }
 
-void FPhysicsSpatialReadinessSimCallback::UnFreezeParticles_PT()
+void FSpatialReadinessSimCallback::UnFreezeParticles_PT()
 {
 	SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_UnFreezeParticlesPT)
 
@@ -192,12 +192,12 @@ void FPhysicsSpatialReadinessSimCallback::UnFreezeParticles_PT()
 	ParticleDataCache_PT.Reset();
 }
 
-void FPhysicsSpatialReadinessSimCallback::OnPreSimulate_Internal()
+void FSpatialReadinessSimCallback::OnPreSimulate_Internal()
 {
 	SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_PreSimulate)
 
 	// Process inputs we may have gotten from the game thread
-	if (const FPhysicsSpatialReadinessSimCallbackInput* Input = GetConsumerInput_Internal())
+	if (const FSpatialReadinessSimCallbackInput* Input = GetConsumerInput_Internal())
 	{
 		// Process additions
 		for (FSingleParticlePhysicsProxy* ParticleProxy : Input->UnreadyVolumesToAdd)
@@ -213,7 +213,7 @@ void FPhysicsSpatialReadinessSimCallback::OnPreSimulate_Internal()
 	}
 }
 
-void FPhysicsSpatialReadinessSimCallback::OnParticlesRegistered_Internal(TArray<FSingleParticlePhysicsProxy*>& RegisteredProxies)
+void FSpatialReadinessSimCallback::OnParticlesRegistered_Internal(TArray<FSingleParticlePhysicsProxy*>& RegisteredProxies)
 {
 	SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_ParticlesRegistered)
 
@@ -294,7 +294,7 @@ void FPhysicsSpatialReadinessSimCallback::OnParticlesRegistered_Internal(TArray<
 	}
 }
 
-void FPhysicsSpatialReadinessSimCallback::OnMidPhaseModification_Internal(FMidPhaseModifierAccessor& Accessor)
+void FSpatialReadinessSimCallback::OnMidPhaseModification_Internal(FMidPhaseModifierAccessor& Accessor)
 {
 	SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_MidPhase)
 
@@ -340,12 +340,12 @@ void FPhysicsSpatialReadinessSimCallback::OnMidPhaseModification_Internal(FMidPh
 	}
 }
 
-void FPhysicsSpatialReadinessSimCallback::OnPreIntegrate_Internal()
+void FSpatialReadinessSimCallback::OnPreIntegrate_Internal()
 {
 	FreezeParticles_PT();
 }
 
-void FPhysicsSpatialReadinessSimCallback::OnPostIntegrate_Internal()
+void FSpatialReadinessSimCallback::OnPostIntegrate_Internal()
 {
 	UnFreezeParticles_PT();
 }

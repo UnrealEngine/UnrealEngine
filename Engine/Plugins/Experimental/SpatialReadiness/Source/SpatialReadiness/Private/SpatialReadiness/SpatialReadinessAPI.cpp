@@ -21,10 +21,10 @@ FSpatialReadinessAPI::~FSpatialReadinessAPI()
 	}
 }
 
-FSpatialReadinessHandle FSpatialReadinessAPI::CreateHandle(const FBox& Bounds, const FString& Description)
+FSpatialReadinessVolume FSpatialReadinessAPI::CreateHandle(const FBox& Bounds, const FString& Description)
 {
 	// Create a handle for a new unready volume
-	FSpatialReadinessHandle Handle(Delegates.ToWeakPtr(), Bounds, Description);
+	FSpatialReadinessVolume Handle(Delegates.ToWeakPtr(), Bounds, Description);
 
 	// Default to an unready state. This should call back into AddUnreadyVolume_Internal
 	// to create the underlying unready volume.

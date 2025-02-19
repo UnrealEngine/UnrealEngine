@@ -19,11 +19,8 @@ public class SpatialReadinessTests : TestModuleRules
 		{
 			"ApplicationCore",
 			"Core",
-			//"CoreUObject",
 			"SpatialReadiness",
-			"PhysicsSpatialReadiness",
 			"Chaos",
-			//"ChaosUserDataPT",
 		});
 	}
 }

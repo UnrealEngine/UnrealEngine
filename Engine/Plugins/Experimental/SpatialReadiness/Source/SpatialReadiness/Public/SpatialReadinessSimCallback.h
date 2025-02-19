@@ -6,7 +6,6 @@
 #include "Chaos/PBDRigidsEvolutionFwd.h"
 #include "Chaos/Particle/ObjectState.h"
 #include "PhysicsSolver.h"
-#include "SpatialReadinessAPI.h"
 
 using namespace Chaos;
 
@@ -16,7 +15,7 @@ namespace Chaos
 	class FSingleParticlePhysicsProxy;
 }
 
-struct FPhysicsSpatialReadinessSimCallbackInput : public FSimCallbackInput
+struct FSpatialReadinessSimCallbackInput : public FSimCallbackInput
 {
 	TSet<FSingleParticlePhysicsProxy*> UnreadyVolumesToAdd;
 	TSet<FSingleParticlePhysicsProxy*> UnreadyVolumesToRemove;
@@ -28,9 +27,9 @@ struct FPhysicsSpatialReadinessSimCallbackInput : public FSimCallbackInput
 	}
 };
 
-struct FPhysicsSpatialReadinessSimCallback
+struct FSpatialReadinessSimCallback
 	: public TSimCallbackObject<
-		FPhysicsSpatialReadinessSimCallbackInput,
+		FSpatialReadinessSimCallbackInput,
 		FSimCallbackNoOutput,
 		ESimCallbackOptions::Presimulate |
 		ESimCallbackOptions::ParticleRegister |
@@ -38,16 +37,14 @@ struct FPhysicsSpatialReadinessSimCallback
 		ESimCallbackOptions::PreIntegrate |
 		ESimCallbackOptions::PostIntegrate>
 {
-	using This = FPhysicsSpatialReadinessSimCallback;
+	using This = FSpatialReadinessSimCallback;
 
 public:
-	FPhysicsSpatialReadinessSimCallback(FChaosScene& InPhysicsScene)
-		: PhysicsScene(InPhysicsScene)
-		, SpatialReadiness(this, &This::AddUnreadyVolume_GT, &This::RemoveUnreadyVolume_GT)
-		, ParticleDataCache_PT()
-	{ }
+	FSpatialReadinessSimCallback(FChaosScene& InPhysicsScene);
 
-	FSpatialReadinessHandle AddReadinessVolume(const FBox& Bounds, const FString& Description);
+	// Game thread functions for adding and removing unready volumes
+	int32 AddUnreadyVolume_GT(const FBox& Bounds, const FString& Description);
+	void RemoveUnreadyVolume_GT(int32 UnreadyVolumeIndex);
 
 	/* begin: TSimCallbackObject */
 protected:
@@ -61,19 +58,13 @@ protected:
 	// Helpers
 	FPBDRigidsEvolution* GetEvolution();
 
-	// The functions to bind to the spatial readiness API.
-	int32 AddUnreadyVolume_GT(const FBox& Bounds, const FString& Description);
-	void RemoveUnreadyVolume_GT(int32 UnreadyVolumeIndex);
-
 	// Functions for freezing and unfreezing all particles in the
 	// UnreadyRigidParticles_PT set.
 	void FreezeParticles_PT();
 	void UnFreezeParticles_PT();
 
+	// Keep a ref to the phys scene so we can add and remove particles
 	FChaosScene& PhysicsScene;
-
-	// The spatial readiness API object which
-	FSpatialReadinessAPI SpatialReadiness;
 
 	// List of unready volume physics proxies. We directly use single particle
 	// physics proxy rather than something more generic because we know that
