@@ -663,7 +663,7 @@ namespace PCGSubgraphHelpersExtra
 			// Also keep track of all seen nodes, so our algorithm stops even if there are cycles already existing.
 			TSet<const UPCGNode*> SeenNodes;
 
-			auto Visitor = [&NodesToCollapse, &SeenNodes](const UPCGNode* CurrentNode, bool bInSubgraphBoundary, auto VisitorRecurse) -> bool
+			auto Visitor = [&NodesToCollapse, &SeenNodes](const UPCGNode* CurrentNode, bool bInSubgraphBoundary, auto&& VisitorRecurse) -> bool
 			{
 				if (!CurrentNode || SeenNodes.Contains(CurrentNode))
 				{

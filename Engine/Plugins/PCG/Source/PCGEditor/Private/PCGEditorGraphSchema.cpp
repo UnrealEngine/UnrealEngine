@@ -578,7 +578,7 @@ void UPCGEditorGraphSchema::GetSubgraphElementActions(FGraphActionMenuBuilder& A
 			// Only exposing the instance if it's parent graph is defined for instances. Otherwise, it is not interesting.
 			// Also march up the hierarchy to find overrides for category and description.
 			// We don't look for override in titles because if we have no override for an instance but the parent has an override we will have 2 times the same entry in the palette.
-			auto GetRecursiveTextsAndIsValid = [&AssetRegistryModule](const FAssetData& InAssetData, FText& OutCategory, FText& OutDescription, auto Recurse)
+			auto GetRecursiveTextsAndIsValid = [&AssetRegistryModule](const FAssetData& InAssetData, FText& OutCategory, FText& OutDescription, auto&& Recurse)
 			{
 				if (InAssetData.IsInstanceOf<UPCGGraphInstance>())
 				{

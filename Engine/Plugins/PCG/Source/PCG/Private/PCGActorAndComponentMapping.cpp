@@ -1521,7 +1521,7 @@ void FPCGActorAndComponentMapping::OnActorChanged_Recursive(AActor* InActor, UOb
 	check(!DelayedChangedActors.Contains(InActor));
 
 	// Process actors recursively
-	auto OnActorChanged = [this, InOriginatingChangeObject](AActor* InActor, auto OnActorChangedRecursive) -> void
+	auto OnActorChanged = [this, InOriginatingChangeObject](AActor* InActor, auto&& OnActorChangedRecursive) -> void
 	{
 		if (InActor)
 		{
@@ -1664,7 +1664,7 @@ void FPCGActorAndComponentMapping::OnObjectModified(UObject* InObject)
 	}
 #endif
 
-	auto StorePreviousData = [this](AActor* InActor, auto RecursiveCall) -> void
+	auto StorePreviousData = [this](AActor* InActor, auto&& RecursiveCall) -> void
 	{
 		if (!ActorToPreviousDataMap.Contains(InActor))
 		{
@@ -1760,7 +1760,7 @@ void FPCGActorAndComponentMapping::OnObjectPropertyChanged(UObject* InObject, FP
 		// Don't remove it as it will be needed when the delay will be called.
 		if (Actor && !(DelayedChangedActors.Contains(Actor)))
 		{
-			auto RemoveAll = [this](AActor* InActor, auto RecursiveCall) -> void
+			auto RemoveAll = [this](AActor* InActor, auto&& RecursiveCall) -> void
 			{
 				ActorToPreviousDataMap.Remove(InActor);
 				PCGActorAndComponentMapping::PropagateToLevelInstanceActors(InActor, [this, RecursiveCall](AActor* LevelActor)
@@ -1824,9 +1824,9 @@ void FPCGActorAndComponentMapping::OnObjectChanged(UObject* InObject, const FAct
 
 	FSoftObjectPath ObjectPath(InObject);
 	FSoftObjectPath InOriginatingChangeObjectPath(InOriginatingChangeObject);
-	auto Gather = [InObject, &ObjectPath, &RemovedTags, &MatchedKeys, InOriginatingChangeObject, &InOriginatingChangeObjectPath](TMap<FPCGSelectionKey, TSet<UPCGComponent*>> InMap, TSet<UPCGComponent*>& OutSet)
+	auto Gather = [InObject, &ObjectPath, &RemovedTags, &MatchedKeys, InOriginatingChangeObject, &InOriginatingChangeObjectPath](const TMap<FPCGSelectionKey, TSet<UPCGComponent*>>& InMap, TSet<UPCGComponent*>& OutSet)
 	{
-		for (auto& It : InMap)
+		for (const auto& It : InMap)
 		{
 			if (It.Key.IsMatching(InObject, ObjectPath, RemovedTags, It.Value, &OutSet) || It.Key.IsMatching(InOriginatingChangeObject, InOriginatingChangeObjectPath, RemovedTags, It.Value, &OutSet))
 			{

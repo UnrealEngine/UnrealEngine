@@ -1496,7 +1496,7 @@ void UPCGSubsystem::DeleteSerializedPartitionActors(bool bOnlyDeleteUnused, bool
 	UWorldPartition* WorldPartition = World->GetWorldPartition();
 	TMap<FGuid, TArray<FGuid>> Attachments;
 
-	auto GetAttachments = [WorldPartition](const FGuid& ParentActor, const TMap<FGuid, TArray<FGuid>>& Attachments, auto GetAttachmentsRecursive, TArray<FGuid>& OutAttachedActors) -> void
+	auto GetAttachments = [WorldPartition](const FGuid& ParentActor, const TMap<FGuid, TArray<FGuid>>& Attachments, auto&& GetAttachmentsRecursive, TArray<FGuid>& OutAttachedActors) -> void
 	{
 		if (const TArray<FGuid>* Attached = Attachments.Find(ParentActor))
 		{

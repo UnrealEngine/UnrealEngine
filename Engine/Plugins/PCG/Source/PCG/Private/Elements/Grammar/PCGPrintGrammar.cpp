@@ -60,7 +60,7 @@ bool FPCGPrintGrammarElement::ExecuteInternal(FPCGContext* Context) const
 		return true;
 	}
 
-	auto PrintDescriptor = [&Description](const PCGGrammar::FModuleDescriptor& Descriptor, auto PrintRecurse) -> void
+	auto PrintDescriptor = [&Description](const PCGGrammar::FModuleDescriptor& Descriptor, auto&& PrintRecurse) -> void
 		{
 			Description.Append("Module[");
 			switch (Descriptor.Type)
