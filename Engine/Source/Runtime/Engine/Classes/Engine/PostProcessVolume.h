@@ -66,7 +66,7 @@ class APostProcessVolume : public AVolume, public IInterface_PostProcessVolume
 #if DEBUG_POST_PROCESS_VOLUME_ENABLE
 	virtual FString GetDebugName() const override
 	{
-		return GetName();
+		return GetActorNameOrLabel();
 	}
 #endif
 	//~ End IInterface_PostProcessVolume Interface
