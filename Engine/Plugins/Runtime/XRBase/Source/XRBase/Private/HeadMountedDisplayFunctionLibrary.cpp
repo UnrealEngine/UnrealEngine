@@ -209,10 +209,10 @@ void UHeadMountedDisplayFunctionLibrary::SetClippingPlanes(float Near, float Far
 	}
 }
 
-float UHeadMountedDisplayFunctionLibrary::GetPixelDensity()
+float UHeadMountedDisplayFunctionLibrary::GetXRSecondaryScreenPercentage()
 {
-	static const auto PixelDensityTCVar = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("xr.SecondaryScreenPercentage.HMDRenderTarget"));
-	return PixelDensityTCVar->GetValueOnGameThread() / 100.0f;
+	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("xr.SecondaryScreenPercentage.HMDRenderTarget"));
+	return CVar->GetValueOnGameThread();
 }
 
 void UHeadMountedDisplayFunctionLibrary::SetWorldToMetersScale(UObject* WorldContext, float NewScale)

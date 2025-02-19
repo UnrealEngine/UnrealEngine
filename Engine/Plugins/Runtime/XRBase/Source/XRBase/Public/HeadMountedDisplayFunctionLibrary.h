@@ -132,17 +132,40 @@ class XRBASE_API UHeadMountedDisplayFunctionLibrary : public UBlueprintFunctionL
 	UFUNCTION(BlueprintCallable, Category="Input|HeadMountedDisplay")
 	static void SetClippingPlanes(float Near, float Far);
 
-	/** 
-	 * Returns the current VR pixel density. Pixel density sets the VR render 
-	 * target texture size as a factor of recommended texture size. The recommended 
-	 * texture size is the size that will result in no under sampling in most 
-	 * distorted area of the view when computing the final image to be displayed 
-	 * on the device by the runtime compositor.
+	/**
+	 * Returns the current XR secondary screen precentage. This sets the final
+	 * render target size as a percentage of the recommended texture size.
 	 *
-	 * @return (float)	The pixel density to be used in VR mode.
+	 * Just before the render target is displayed by the HMD, it's distorted by the device's
+	 * runtime compositor to counteract the distortion a user would normally experience
+	 * when looking through the device's lenses. The recommended texture size is the
+	 * size that will result in no undersampling in the most distorted area of the view
+	 * after this step is performed.
+	 *
+	 * @return (float)	The secondary screen percentage to be used in XR mode.
 	 */
-	UFUNCTION(BlueprintPure, Category = "Input|HeadMountedDisplay")
-	static float GetPixelDensity();
+	UFUNCTION(BlueprintPure, Category = "Input|HeadMountedDisplay", meta = (DisplayName = "Get XR Secondary Screen Percentage"))
+	static float GetXRSecondaryScreenPercentage();
+
+	/** 
+	 * Returns the current XR pixel density. This sets the final
+	 * render target size as a factor of the recommended texture size.
+	 *
+	 * Just before the render target is displayed by the HMD, it's distorted by the device's
+	 * runtime compositor to counteract the distortion a user would normally experience
+	 * when looking through the device's lenses. The recommended texture size is the
+	 * size that will result in no undersampling in the most distorted area of the view
+	 * after this step is performed.
+	 * 
+	 * This function is deprecated, and will return the HMD secondary screen percentage divided by 100.
+	 *
+	 * @return (float)	The pixel density to be used in XR mode.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Input|HeadMountedDisplay", meta = (DeprecatedFunction, Deprecationmessage = "Replaced with GetHMDSecondaryScreenPercentage for 5.6."))
+	static float GetPixelDensity()
+	{
+		return GetXRSecondaryScreenPercentage() / 100.0f;
+	}
 
 	/**
 	* Sets the World to Meters scale, which changes the scale of the world as perceived by the player

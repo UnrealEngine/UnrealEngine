@@ -70,7 +70,7 @@ bool FHeadMountedDisplayBase::PopulateAnalyticsAttributes(TArray<FAnalyticsEvent
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("InterpupillaryDistance"), GetInterpupillaryDistance()));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ChromaAbCorrectionEnabled"), IsChromaAbCorrectionEnabled()));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("MirrorToWindow"), IsSpectatorScreenActive()));
-	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("PixelDensity"), UHeadMountedDisplayFunctionLibrary::GetPixelDensity()));
+	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("XRSecondaryScreenPercentage"), UHeadMountedDisplayFunctionLibrary::GetXRSecondaryScreenPercentage()));
 
 	return true;
 }
