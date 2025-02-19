@@ -338,10 +338,10 @@ private:
 	TPersistentStructuredBuffer<uint32> ItemChunksBuffer;
 	TPersistentStructuredBuffer<uint32> InstanceIdsBuffer;
 	TPersistentStructuredBuffer<FCellBlockData> CellBlockDataBuffer;
-	// 2x bounds per cell, packed into an uint2 each, one for all items, and one for just the static.
-	TPersistentStructuredBuffer<FIntVector4> ExplicitCellBoundsBuffer;
+	// 2x FPackedCellAttributes per cell, one for all items, and one for just the static (stored interleaved).
+	TPersistentStructuredBuffer<FPackedCellAttributes> ExplicitCellBoundsBuffer;
 	// explicit chunk bounds, use the same packing.
-	TPersistentStructuredBuffer<FIntVector2> ExplicitChunkBoundsBuffer;
+	TPersistentStructuredBuffer<FPackedCellAttributes> ExplicitChunkBoundsBuffer;
 
 	UE::Tasks::FTask PostUpdateTaskHandle;
 };

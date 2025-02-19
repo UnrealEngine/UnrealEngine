@@ -789,7 +789,7 @@ class FComputeExplicitCellBounds_CS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< uint >, InstanceHierarchyItemChunks)
 		SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< uint >, InstanceIds)
 		SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< uint >, UpdatedCellIds)
-		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer<FVector4f>, OutExplicitCellBoundsBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer<FPackedCellAttributes>, OutExplicitCellBoundsBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< uint2 >, ExplicitChunkBounds)
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -2365,7 +2365,7 @@ public:
 			RDG_EVENT_SCOPE(GraphBuilder, "SceneCulling_ComputeExplicitCellBounds");
 			check(ExplicitBoundsMode != EExplicitBoundsUpdateMode::Disabled);
 
-			SceneCulling.ExplicitCellBoundsBuffer.ResizeBufferIfNeeded(GraphBuilder, SceneCulling.CellHeaders.Num());
+			SceneCulling.ExplicitCellBoundsBuffer.ResizeBufferIfNeeded(GraphBuilder, SceneCulling.CellHeaders.Num() * 2);
 
 			FRDGBuffer* ExplicitChunkBoundsBufferRDG = nullptr;
 			if (SceneCulling.bUseExplicitChunkBounds)

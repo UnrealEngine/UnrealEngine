@@ -217,35 +217,55 @@ struct FBoxCull
 	#endif
 	}
 
+	/*
+	 * Helper to collect shared data between the different flavors of distance testing. 
+	 * Not moving this data to the parent class as it changes life times, potentially to the detriment of register allocation.
+	 */ 
+	struct FDistanceCullSetup
+	{
+		float3 CenterTranslatedWorld;
+		float Radius;
+	};
+
+	FDistanceCullSetup ViewDistanceInternal(bool bTestViewDistance)
+	{
+		FDistanceCullSetup DistanceCullSetup;
+		DistanceCullSetup.CenterTranslatedWorld = mul( float4( LocalBoxCenter, 1.0f ), LocalToTranslatedWorld ).xyz;
+		DistanceCullSetup.Radius = length( LocalBoxExtent * NonUniformScale.xyz );
+		if( bTestViewDistance )
+		{
+			bIsVisible = length2( DistanceCullSetup.CenterTranslatedWorld ) <= Square( NaniteView.RangeBasedCullingDistance + DistanceCullSetup.Radius );
+		}
+		return DistanceCullSetup;
+	}
+
+	/**
+	 * Only NaniteView.RangeBasedCullingDistance test, useful where there is no primitive available.
+	 */
 	void Distance()
 	{
 		BRANCH
 		if( bIsVisible && bDistanceCull )
 		{
-			const float3 CenterTranslatedWorld = mul( float4( LocalBoxCenter, 1.0f ), LocalToTranslatedWorld ).xyz;
-			const float Radius = length( LocalBoxExtent * NonUniformScale.xyz );
-
-			bIsVisible = length2( CenterTranslatedWorld ) <= Square( NaniteView.RangeBasedCullingDistance + Radius );
+			ViewDistanceInternal(true);
 		}
 	}
 
+	/**
+	 * Both NaniteView.RangeBasedCullingDistance and draw distance test based on center point
+	 * as well as ProgrammableRasterDistance
+	 */
 	void Distance( FPrimitiveSceneData PrimitiveData )
 	{
 		BRANCH
 		if( bIsVisible )
 		{
-			const float3 CenterTranslatedWorld = mul( float4( LocalBoxCenter, 1.0f ), LocalToTranslatedWorld ).xyz;
-			const float Radius = length( LocalBoxExtent * NonUniformScale.xyz );
+			FDistanceCullSetup DistanceCullSetup = ViewDistanceInternal(bDistanceCull);
 
-			// Check to cull the instances based on its distance from the view's camera (per-view setting)
-			if( bIsVisible && bDistanceCull )
-			{
-				bIsVisible = length2( CenterTranslatedWorld ) <= Square( NaniteView.RangeBasedCullingDistance + Radius );
-			}
-
-			const float InstanceDrawDistSq = length2( CenterTranslatedWorld - NaniteView.CullingViewOriginTranslatedWorld);
+			const float InstanceDrawDistSq = length2( DistanceCullSetup.CenterTranslatedWorld - NaniteView.CullingViewOriginTranslatedWorld);
 
 			// Check to cull the instance based on its distance from the main view's location (per-primitive setting)
+			// Note: tests just the center-point.
 			const bool bDrawDistance = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_INSTANCE_DRAW_DISTANCE_CULL) != 0u;
 			if ( bIsVisible && bDrawDistance && !bSkipDrawDistance )
 			{
@@ -255,7 +275,26 @@ struct FBoxCull
 				bIsVisible = InstanceDrawDistSq >= MinDistanceSq && InstanceDrawDistSq <= MaxDistanceSq;
 			}
 			
-			ProgrammableRasterDistanceInternal( PrimitiveData, CenterTranslatedWorld, Radius, InstanceDrawDistSq );
+			ProgrammableRasterDistanceInternal( PrimitiveData, DistanceCullSetup.CenterTranslatedWorld, DistanceCullSetup.Radius, InstanceDrawDistSq );
+		}
+	}
+
+	/**
+	 * Both NaniteView.RangeBasedCullingDistance and conservative draw distance test including the radius (as opposed to using the center point).
+	 * Does not perform the ProgrammableRasterDistance.
+	 */
+	void DistanceConservative( bool bDrawDistance, float MinDistanceSq, float MaxDistanceSq)
+	{
+		BRANCH
+		if( bIsVisible )
+		{
+			FDistanceCullSetup DistanceCullSetup = ViewDistanceInternal(bDistanceCull);
+
+			if ( bIsVisible && bDrawDistance && !bSkipDrawDistance )
+			{
+				const float InstanceDrawDist = length( DistanceCullSetup.CenterTranslatedWorld - NaniteView.CullingViewOriginTranslatedWorld);
+				bIsVisible = Square(InstanceDrawDist + DistanceCullSetup.Radius) >= MinDistanceSq && Square(InstanceDrawDist - DistanceCullSetup.Radius) <= MaxDistanceSq;
+			}
 		}
 	}
 

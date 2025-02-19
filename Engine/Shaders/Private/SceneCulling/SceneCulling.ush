@@ -20,6 +20,8 @@ struct FSceneHiearchyCellData
 	float3 LocalBoundsExtent;
 	uint BlockId;
 	float MaxInstanceRadius;
+	bool bHasDrawDistance;
+	float2 InstanceDrawDistanceMinMaxSquared;
 
 	FCellBlockData BlockData;
 };
@@ -53,7 +55,11 @@ inline uint CellIndexToBlockId(uint CellIndex)
 }
 
 uint bUseExplicitCellBounds;
-StructuredBuffer<uint4> ExplicitCellBounds;
+StructuredBuffer<FPackedCellAttributes> ExplicitCellBounds;
+
+uint bUseExplicitChunkBounds;
+uint bCullChunkViewDistance;
+StructuredBuffer<FPackedCellAttributes> ExplicitChunkBounds;
 
 struct FAabb
 {
@@ -72,12 +78,14 @@ FAabb UnpackAabb(uint2 Packed, uint BitsPerElement, float SizeScale = 1.0f)
 struct FInstanceCellAttributes
 {
 	FAabb Aabb;
+	float2 InstanceDrawDistanceMinMaxSquared;
 };
 
-FInstanceCellAttributes UnpackInstanceCellAttributes(uint2 Packed, float AabbSizeScale = 1.0f, float RadiusScale = 1.0f)
+FInstanceCellAttributes UnpackInstanceCellAttributes(FPackedCellAttributes Packed, float AabbSizeScale = 1.0f, float RadiusScale = 1.0f)
 {
 	FInstanceCellAttributes Result;
-	Result.Aabb = UnpackAabb(Packed, SCENE_CULL_EXPLICIT_BOUNDS_BITS_PER_ELEMENT, AabbSizeScale);	
+	Result.Aabb = UnpackAabb(Packed.Aabb, SCENE_CULL_EXPLICIT_BOUNDS_BITS_PER_ELEMENT, AabbSizeScale);	
+	Result.InstanceDrawDistanceMinMaxSquared = Packed.InstanceDrawDistanceMinMaxSquared;
 
 	return Result;
 }
@@ -100,12 +108,14 @@ FSceneHiearchyCellData GetSceneHiearchyCellData(uint CellId, bool bAllowExplicit
 	{
 		float3 ImplicitBoundsMin = float3(CellData.LocalCellCoord) * LevelCellSize - (LevelCellSize * 0.5f).xxx;
 
-		FInstanceCellAttributes InstanceCellAttributes = UnpackInstanceCellAttributes(ExplicitCellBounds[CellId].xy, LevelCellSize * 2.0f, LevelCellSize * 0.5f);
-		//FInstanceCellAttributes InstanceCellAttributes = UnpackInstanceCellAttributes(ExplicitCellBounds[CellId].zw, LevelCellSize * 2.0f, LevelCellSize * 0.5f);
+		FInstanceCellAttributes InstanceCellAttributes = UnpackInstanceCellAttributes(ExplicitCellBounds[CellId * 2], LevelCellSize * 2.0f, LevelCellSize * 0.5f);
+		//FInstanceCellAttributes InstanceCellAttributes = UnpackInstanceCellAttributes(ExplicitCellBounds[CellId * 2 + 1], LevelCellSize * 2.0f, LevelCellSize * 0.5f);
 
 		FAabb CellRelativeBounds = InstanceCellAttributes.Aabb;
 		CellData.LocalBoundsCenter = (CellRelativeBounds.Min + CellRelativeBounds.Max) * 0.5f + ImplicitBoundsMin;
 		CellData.LocalBoundsExtent = (CellRelativeBounds.Max - CellRelativeBounds.Min) * 0.5f;
+		CellData.InstanceDrawDistanceMinMaxSquared = InstanceCellAttributes.InstanceDrawDistanceMinMaxSquared;
+		CellData.bHasDrawDistance = CellData.InstanceDrawDistanceMinMaxSquared.x < CellData.InstanceDrawDistanceMinMaxSquared.y;
 	}
 	else
 	{
@@ -113,6 +123,8 @@ FSceneHiearchyCellData GetSceneHiearchyCellData(uint CellId, bool bAllowExplicit
 		CellData.LocalBoundsCenter = float3(CellData.LocalCellCoord) * LevelCellSize + (LevelCellSize * 0.5f).xxx;
 		// Note: extent is _not_ half the cell size as we have loose bounds.
 		CellData.LocalBoundsExtent = LevelCellSize;
+		CellData.bHasDrawDistance = false;
+		CellData.InstanceDrawDistanceMinMaxSquared = float2(0.0f, 0.0f);
 	}
 	return CellData;
 }

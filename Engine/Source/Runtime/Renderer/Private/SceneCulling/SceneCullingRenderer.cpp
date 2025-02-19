@@ -16,6 +16,12 @@ static TAutoConsoleVariable<int32> CVarSceneCullingDebugRenderMode(
 	TEXT(" 1 = Enabled"),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<bool> CvarSceneCullingCullChunkViewDistance(
+	TEXT("r.SceneCulling.CullChunkViewDistance"), 
+	false, 
+	TEXT("Set to true (default is false) to enable per-chunk view distance culling.\n")
+	TEXT("  For some scenes it may increase overhead due to poor load balancing in the cell culling. This may be mitigated by lowering r.SceneCulling.MinCellSize"),
+	ECVF_RenderThreadSafe);
 
 FInstanceHierarchyParameters& FSceneCullingRenderer::GetShaderParameters(FRDGBuilder& GraphBuilder) 
 { 
@@ -30,7 +36,8 @@ FInstanceHierarchyParameters& FSceneCullingRenderer::GetShaderParameters(FRDGBui
 		ItemChunksRDG = SceneCulling.ItemChunksBuffer.Register(GraphBuilder);
 		InstanceIdsRDG = SceneCulling.InstanceIdsBuffer.Register(GraphBuilder);
 
-		ExplicitCellBoundsRDG = SceneCulling.bUseExplictBounds ? SceneCulling.ExplicitCellBoundsBuffer.Register(GraphBuilder) :  GSystemTextures.GetDefaultStructuredBuffer<FIntVector4>(GraphBuilder);
+		ExplicitCellBoundsRDG = SceneCulling.bUseExplictBounds ? SceneCulling.ExplicitCellBoundsBuffer.Register(GraphBuilder) :  GSystemTextures.GetDefaultStructuredBuffer<FPackedCellAttributes>(GraphBuilder);
+		ExplicitChunkBoundsRDG = SceneCulling.bUseExplicitChunkBounds ? SceneCulling.ExplicitChunkBoundsBuffer.Register(GraphBuilder) :  GSystemTextures.GetDefaultStructuredBuffer<FPackedCellAttributes>(GraphBuilder);
 
 #if 0
 		// Fully upload the buffers for debugging. 
@@ -45,11 +52,14 @@ FInstanceHierarchyParameters& FSceneCullingRenderer::GetShaderParameters(FRDGBui
 		ShaderParameters.LocalCellCoordMask = (1U << FSpatialHash::CellBlockDimLog2) - 1U;
 		ShaderParameters.FirstLevel = SceneCulling.SpatialHash.GetFirstLevel();
 		ShaderParameters.bUseExplicitCellBounds = SceneCulling.bUseExplictBounds;
+		ShaderParameters.bUseExplicitChunkBounds = SceneCulling.bUseExplicitChunkBounds;
+		ShaderParameters.bCullChunkViewDistance = SceneCulling.bUseExplicitChunkBounds && CvarSceneCullingCullChunkViewDistance.GetValueOnRenderThread();
 		ShaderParameters.InstanceHierarchyCellBlockData = GraphBuilder.CreateSRV(CellBlockDataRDG);
 		ShaderParameters.InstanceHierarchyCellHeaders = GraphBuilder.CreateSRV(CellHeadersRDG);
 		ShaderParameters.InstanceIds = GraphBuilder.CreateSRV(InstanceIdsRDG);
 		ShaderParameters.InstanceHierarchyItemChunks = GraphBuilder.CreateSRV(ItemChunksRDG);
 		ShaderParameters.ExplicitCellBounds = GraphBuilder.CreateSRV(ExplicitCellBoundsRDG);
+		ShaderParameters.ExplicitChunkBounds = GraphBuilder.CreateSRV(ExplicitChunkBoundsRDG);
 	}
 
 	return ShaderParameters; 
@@ -103,7 +113,11 @@ class FSceneCullingDebugRender_CS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE( ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer )
 		SHADER_PARAMETER_STRUCT_INCLUDE( FInstanceHierarchyParameters, InstanceHierarchyParameters )
+		SHADER_PARAMETER(FVector3f, PickingRayStart)
+		SHADER_PARAMETER(FVector3f, PickingRayEnd)
+		SHADER_PARAMETER(int32, DebugMode)
 		SHADER_PARAMETER(int32, MaxCells)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint32>, RWDrawCellInfoCounter)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint32>, ValidCellsMask)
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -115,7 +129,8 @@ void FSceneCullingRenderer::DebugRender(FRDGBuilder& GraphBuilder, TArrayView<FV
 #if !UE_BUILD_SHIPPING
 	int32 MaxCellCount = SceneCulling.CellHeaders.Num();
 
-	if (CVarSceneCullingDebugRenderMode.GetValueOnRenderThread() != 0 && MaxCellCount > 0)
+	int32 DebugMode = CVarSceneCullingDebugRenderMode.GetValueOnRenderThread();
+	if (DebugMode != 0 && MaxCellCount > 0)
 	{
 		// Force ShaderPrint on.
 		ShaderPrint::SetEnabled(true); 
@@ -130,17 +145,33 @@ void FSceneCullingRenderer::DebugRender(FRDGBuilder& GraphBuilder, TArrayView<FV
 		{
 			ValidCellsMask[Index] =  (SceneCulling.CellHeaders[Index].ItemChunksOffset & FSceneCulling::InvalidCellFlag) == 0; 
 		}
-		FRDGBuffer* ValidCellsMaskRdg = CreateStructuredBuffer(GraphBuilder, TEXT("ValidCellsMaskRdg"), TConstArrayView<uint32>(ValidCellsMask.GetData(), FBitSet::CalculateNumWords(ValidCellsMask.Num())));
+		FRDGBuffer* ValidCellsMaskRdg = CreateStructuredBuffer(GraphBuilder, TEXT("SceneCulling.Debug.ValidCellsMaskRdg"), TConstArrayView<uint32>(ValidCellsMask.GetData(), FBitSet::CalculateNumWords(ValidCellsMask.Num())));
 
 		for (auto &View : Views)
 		{
 			if (ShaderPrint::IsEnabled(View.ShaderPrintData))
 			{	
+				FRDGBufferRef DrawCellInfoCounterRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(4, 1), TEXT("SceneCulling.Debug.DrawCellInfoCounter"));
+				FRDGBufferUAVRef DrawCellInfoCounterUAV = GraphBuilder.CreateUAV(DrawCellInfoCounterRDG);
+				AddClearUAVPass(GraphBuilder, DrawCellInfoCounterUAV, 0u);
+
 				FSceneCullingDebugRender_CS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSceneCullingDebugRender_CS::FParameters>();
 				ShaderPrint::SetParameters(GraphBuilder, PassParameters->ShaderPrintUniformBuffer);
 				PassParameters->InstanceHierarchyParameters = GetShaderParameters(GraphBuilder);
 				PassParameters->MaxCells = MaxCellCount;
 				PassParameters->ValidCellsMask = GraphBuilder.CreateSRV(ValidCellsMaskRdg);
+				PassParameters->DebugMode = DebugMode;
+				FVector PickingRayStart(ForceInit);
+				FVector PickingRayDir(ForceInit);
+				FIntPoint CursorPos = View.CursorPos;
+				if (CursorPos.GetMin() < 0)
+				{
+					CursorPos = View.ViewRect.Size() / 2;
+				}
+				View.DeprojectFVector2D(CursorPos, PickingRayStart, PickingRayDir);
+				PassParameters->PickingRayStart = FVector3f(PickingRayStart);
+				PassParameters->PickingRayEnd = FVector3f(PickingRayStart + PickingRayDir * WORLD_MAX);
+				PassParameters->RWDrawCellInfoCounter = DrawCellInfoCounterUAV;
 
 				auto ComputeShader = View.ShaderMap->GetShader<FSceneCullingDebugRender_CS>();
 

@@ -78,6 +78,79 @@ void AppendInstanceCullingWorkGroups(uint ItemChunksOffset, uint NumItemChunks, 
 	}
 }
 
+/**
+ * Helper to perform conservative draw distance culling for chunks.
+ * Simplifies the testing by using the distance to the cell rather than individual chunks, as this gets the majority of the benefit.
+ */
+struct FChunkCull
+{
+	float MinTestDistSq;
+	float MaxTestDistSq;
+
+	bool DistanceConservative(uint ChunkId)
+	{
+		FInstanceCellAttributes ChunkAttributes = UnpackInstanceCellAttributes(ExplicitChunkBounds[ChunkId]);
+
+		if ( ChunkAttributes.InstanceDrawDistanceMinMaxSquared.x < ChunkAttributes.InstanceDrawDistanceMinMaxSquared.y )
+		{
+			return MinTestDistSq >= ChunkAttributes.InstanceDrawDistanceMinMaxSquared.x 
+				&& MaxTestDistSq <= ChunkAttributes.InstanceDrawDistanceMinMaxSquared.y;
+		}
+		return true;
+	}
+};
+
+void AppendInstanceCullingWorkGroupsDistanceCulled(uint ItemChunksOffset, uint NumItemChunks, uint ViewGroupId, uint ActiveViewMask, FChunkCull ChunkCull)
+{
+	uint NumVisibleChunks = 0u;
+	for (uint Index = 0u; Index < NumItemChunks; ++Index)
+	{
+		if (ChunkCull.DistanceConservative(ItemChunksOffset + Index))
+		{
+			++NumVisibleChunks;
+		}
+	}
+
+	if (NumVisibleChunks == 0u)
+	{
+		return;
+	}
+
+	uint InstanceGroupsStartOutOffset = 0;
+	WaveInterlockedAdd_(OutInstanceWorkArgs[0], NumVisibleChunks, InstanceGroupsStartOutOffset);
+
+	// TODO: stats?
+#if 0// DEBUG_FLAGS
+	if ((RenderFlags & NANITE_RENDER_FLAG_WRITE_STATS) != 0u)
+	{
+#if CULLING_PASS == CULLING_PASS_OCCLUSION_POST
+		WaveInterlockedAddScalar( OutStatsBuffer[0].NumPostCellsPostCull, 1 );
+#else
+		WaveInterlockedAddScalar( OutStatsBuffer[0].NumMainCellsPostCull, 1 );
+#endif
+	}
+#endif
+	// Clamp the number of item groups to buffer size.
+	uint NumToOutput = min(NumVisibleChunks, uint(max(0, int(MaxInstanceWorkGroups) - int(InstanceGroupsStartOutOffset))));
+	uint WriteOffset = 0u;
+	for (uint Index = 0u; Index < NumItemChunks; ++Index)
+	{
+		if (WriteOffset < NumToOutput && ChunkCull.DistanceConservative(ItemChunksOffset + Index))
+		{
+			uint PackedItemChunkDesc = InstanceHierarchyItemChunks[ItemChunksOffset + Index];
+
+			FInstanceCullingGroupWork InstanceCullingGroupWork;
+			InstanceCullingGroupWork.ViewGroupId = ViewGroupId;
+			InstanceCullingGroupWork.PackedItemChunkDesc = PackedItemChunkDesc;
+			InstanceCullingGroupWork.ActiveViewMask = ActiveViewMask;
+			InstanceCullingGroupWork.Pad = 0;
+
+			OutInstanceWorkGroups[InstanceGroupsStartOutOffset + WriteOffset] = InstanceCullingGroupWork;
+			++WriteOffset;
+		}
+	}
+}
+
 Buffer<uint> InOccludedCellArgs;
 #if CULLING_PASS == CULLING_PASS_OCCLUSION_POST
 StructuredBuffer<FOccludedCellDraw> InOccludedCellDraws;
@@ -159,7 +232,7 @@ void HierarchyCellInstanceCull(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_
 			}
 
 #if CULLING_PASS == CULLING_PASS_OCCLUSION_MAIN
-			Cull.Distance();
+			Cull.DistanceConservative(CellData.bHasDrawDistance, CellData.InstanceDrawDistanceMinMaxSquared.x, CellData.InstanceDrawDistanceMinMaxSquared.y);
 			Cull.GlobalClipPlane();
 #endif
 			BRANCH
@@ -196,7 +269,28 @@ void HierarchyCellInstanceCull(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_
 		if (ActiveViewMask != 0u)
 		{
 			FCellHeader CellHeader = GetCellHeader(CellDraw.CellId);
-			AppendInstanceCullingWorkGroups(CellHeader.ItemChunksOffset, CellHeader.NumItemChunks, CellDraw.ViewGroupId, ActiveViewMask);
+
+#if CULLING_PASS == CULLING_PASS_OCCLUSION_MAIN
+			if (bCullChunkViewDistance)
+			{
+				// Note: similarly we may use the first view above to optimize this test for all views. The distance should be invariant within a group.
+				FNaniteView FirstNaniteView = GetNaniteView(ViewDrawGroup.FirstView);
+				float4x4 LocalToTranslatedWorld = MakeTranslationMatrix(DFFastToTranslatedWorld(CellData.BlockData.WorldPos, FirstNaniteView.PreViewTranslation));
+				const float3 CenterTranslatedWorld = mul( float4( CellData.LocalBoundsCenter, 1.0f ), LocalToTranslatedWorld ).xyz;
+				const float Radius = length(CellData.LocalBoundsExtent);
+				const float DrawDist = length( CenterTranslatedWorld - FirstNaniteView.CullingViewOriginTranslatedWorld);
+
+				FChunkCull ChunkCull;
+				ChunkCull.MinTestDistSq = Square(DrawDist + Radius);
+				ChunkCull.MaxTestDistSq = Square(DrawDist - Radius);
+
+				AppendInstanceCullingWorkGroupsDistanceCulled(CellHeader.ItemChunksOffset, CellHeader.NumItemChunks, CellDraw.ViewGroupId, ActiveViewMask, ChunkCull);
+			}
+			else
+#endif
+			{
+				AppendInstanceCullingWorkGroups(CellHeader.ItemChunksOffset, CellHeader.NumItemChunks, CellDraw.ViewGroupId, ActiveViewMask);
+			}
 		}
 	}
 }

@@ -14,12 +14,15 @@ BEGIN_SHADER_PARAMETER_STRUCT( FInstanceHierarchyParameters, )
 	SHADER_PARAMETER(uint32, LocalCellCoordMask) // (1 << NumCellsPerBlockLog2) - 1
 	SHADER_PARAMETER(int32, FirstLevel)
 	SHADER_PARAMETER(uint32, bUseExplicitCellBounds)
+	SHADER_PARAMETER(uint32, bUseExplicitChunkBounds)
+	SHADER_PARAMETER(uint32, bCullChunkViewDistance)
 
 	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< FCellBlockData >, InstanceHierarchyCellBlockData)
 	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< FPackedCellHeader >, InstanceHierarchyCellHeaders)
 	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< uint >, InstanceHierarchyItemChunks)
 	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< uint >, InstanceIds)
-	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< uint4 >, ExplicitCellBounds)
+	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< FPackedCellAttributes >, ExplicitCellBounds)
+	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< FPackedCellAttributes >, ExplicitChunkBounds)
 END_SHADER_PARAMETER_STRUCT()
 
 /**
@@ -66,6 +69,7 @@ private:
 	FRDGBuffer* InstanceIdsRDG = nullptr;
 	FRDGBuffer* CellBlockDataRDG = nullptr;
 	FRDGBuffer* ExplicitCellBoundsRDG = nullptr;
+	FRDGBuffer* ExplicitChunkBoundsRDG = nullptr;
 };
 
 /**

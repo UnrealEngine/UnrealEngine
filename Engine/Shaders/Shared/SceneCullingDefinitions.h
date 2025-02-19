@@ -92,7 +92,13 @@ struct FInstanceCullingGroupWork
 	uint Pad;
 };
 
-
+/**
+ */
+struct FPackedCellAttributes
+{
+	uint2 Aabb;
+	float2 InstanceDrawDistanceMinMaxSquared;
+};
 
 #ifdef __cplusplus
 } // namespace
@@ -104,5 +110,6 @@ using FCellDraw = UE::HLSL::FCellDraw;
 using FOccludedCellDraw = UE::HLSL::FOccludedCellDraw;
 using FViewDrawGroup = UE::HLSL::FViewDrawGroup;
 using FInstanceCullingGroupWork = UE::HLSL::FInstanceCullingGroupWork;
+using FPackedCellAttributes = UE::HLSL::FPackedCellAttributes;
 
 #endif
