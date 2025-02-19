@@ -150,7 +150,9 @@ class Clean(flow.cmd.Cmd):
 
     def _append_saved(self, collector, saved_dir):
         if self.args.allsaved:
-            collector.add_dir(saved_dir)
+            for item in saved_dir.glob("*"):
+                if item.is_dir():
+                    collector.add_dir(item)
             return
 
         for sub_dir in (x for x in saved_dir.glob("*") if x.is_dir()):

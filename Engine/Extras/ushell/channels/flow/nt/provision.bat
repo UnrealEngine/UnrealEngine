@@ -7,9 +7,9 @@ goto:eof
 ::------------------------------------------------------------------------------
 :main
 
-set _pyver=3.12.4
-set _pysha=15fea3c9367653a85086fe37216b4d1a1c78688fa5e1587e1db0b0f658856564
-set _pytag=312
+set _pyver=3.13.1
+set _pysha=7b7923ff0183a8b8fca90f6047184b419b108cb437f75fc1c002f9d2f8bcec16
+set _pytag=313
 set _pymark=%_pyver%.version
 
 :: temp folder for detritus that's rmdir'd at the end
