@@ -220,7 +220,7 @@ namespace UnsyncUI
 
 		private void LogIn()
 		{
-			if (Config.RootProxy.Path == null
+			if (Config.RootProxy?.Path == null
 				|| Config.UnsyncPath == null)
 			{
 				LoggedInUser = null;

@@ -101,6 +101,7 @@ namespace UnsyncUI
 			{
 				var enumOptions = new EnumerationOptions();
 				enumOptions.IgnoreInaccessible = true;
+				enumOptions.AttributesToSkip = 0; // include all files (hidden and system files are skipped by default)
 
 				using var cancel = token.Register(() => tcs.TrySetCanceled());
 				try
