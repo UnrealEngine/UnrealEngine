@@ -106,7 +106,6 @@ FRayTracingSceneInitializationData BuildRayTracingSceneInitializationData(TConst
 	FRayTracingSceneInitializationData Output;
 	Output.NumNativeGPUSceneInstances = 0;
 	Output.NumNativeCPUInstances = 0;
-	Output.TotalNumSegments = 0;
 	Output.InstanceGeometryIndices.SetNumUninitialized(NumSceneInstances);
 	Output.BaseUploadBufferOffsets.SetNumUninitialized(NumSceneInstances);
 	Output.BaseInstancePrefixSum.SetNumUninitialized(NumSceneInstances);
@@ -136,8 +135,6 @@ FRayTracingSceneInitializationData BuildRayTracingSceneInitializationData(TConst
 			InstanceDesc.NumTransforms, InstanceDesc.Transforms.Num());
 
 		checkf(InstanceDesc.GeometryRHI, TEXT("Ray tracing instance must have a valid geometry."));
-
-		Output.TotalNumSegments += InstanceDesc.GeometryRHI->GetNumSegments();
 
 		uint32 GeometryIndex = UniqueGeometries.FindOrAdd(InstanceDesc.GeometryRHI, Output.ReferencedGeometries.Num());
 		Output.InstanceGeometryIndices[InstanceIndex] = GeometryIndex;

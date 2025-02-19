@@ -323,7 +323,6 @@ namespace RayTracing
 		int32 NumCachedStaticInstances = 0;
 		int32 NumCachedStaticDecalInstances = 0;
 		int32 NumCachedStaticFarFieldInstances = 0;
-		int32 NumCachedStaticSegments = 0; 
 		int32 NumCachedStaticVisibleShaderBindings = 0;
 
 		// Indicates that this object has been fully produced (for validation)
@@ -884,8 +883,6 @@ namespace RayTracing
 					FRayTracingSBTAllocation* SBTAllocation = RayTracingSBT.AllocateDynamicRange(ActiveLayers, Instance.GetMaterials().Num());
 					if (bNeedMainInstance)
 					{
-						RayTracingScene.NumSegments += Instance.GetMaterials().Num();
-
 						RayTracingInstance.InstanceContributionToHitGroupIndex = SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingShaderBindingLayer::Base);
 
 						ERayTracingPrimitiveFlags Flags = Scene.PrimitiveRayTracingFlags[PrimitiveIndex];
@@ -894,8 +891,6 @@ namespace RayTracing
 
 					if (bNeedDecalInstance)
 					{
-						RayTracingScene.NumSegments += Instance.GetMaterials().Num();
-
 						FRayTracingGeometryInstance DecalRayTracingInstance = RayTracingInstance;
 						DecalRayTracingInstance.InstanceContributionToHitGroupIndex = SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingShaderBindingLayer::Decals);
 						RayTracingScene.AddInstance(MoveTemp(DecalRayTracingInstance), ERayTracingSceneLayer::Decals, SceneProxy, true, Geometry->GetGeometryHandle());
@@ -1131,7 +1126,6 @@ namespace RayTracing
 			int32 NumCachedStaticInstances = 0;
 			int32 NumCachedStaticDecalInstances = 0;
 			int32 NumCachedStaticFarFieldInstances = 0;
-			int32 NumCachedStaticSegments = 0;
 			int32 NumCachedStaticVisibleShaderBindings = 0;
 
 			int32 ContextIndex = INDEX_NONE;
@@ -1266,22 +1260,6 @@ namespace RayTracing
 						++Context.NumCachedStaticFarFieldInstances;
 					}
 
-					uint32 NumTLASInstances = 0;
-					if (bNeedMainInstance)
-					{
-						++NumTLASInstances;
-					}
-					if (bNeedDecalInstance)
-					{
-						++NumTLASInstances;
-					}
-					if (bNeedFarFieldInstance)
-					{
-						++NumTLASInstances;
-					}
-
-					Context.NumCachedStaticSegments += RTLODData.CachedMeshCommandIndices.Num() * NumTLASInstances;
-
 					// Setup the shader bindings write offset which is computed here for all cached instances so the writing can happen in parallel to the visible bindings array
 					RelevantPrimitive->RelativeVisibleShaderBindingsOffset = Context.NumCachedStaticVisibleShaderBindings;
 					Context.NumCachedStaticVisibleShaderBindings += RTLODData.SBTAllocation->GetSegmentCount();
@@ -1366,7 +1344,6 @@ namespace RayTracing
 				TaskData.NumCachedStaticInstances += Context.NumCachedStaticInstances;
 				TaskData.NumCachedStaticDecalInstances += Context.NumCachedStaticDecalInstances;
 				TaskData.NumCachedStaticFarFieldInstances += Context.NumCachedStaticFarFieldInstances;
-				TaskData.NumCachedStaticSegments += Context.NumCachedStaticSegments;
 				TaskData.NumCachedStaticVisibleShaderBindings += Context.NumCachedStaticVisibleShaderBindings;
 
 				for (const FPrimitiveSceneInfo* SceneInfo : Context.VisibleNaniteRayTracingPrimitives)
@@ -1564,7 +1541,6 @@ namespace RayTracing
 				uint32 SegmentCount = RelevantPrimitive.RayTracingGeometry->Initializer.Segments.Num();
 				if (bNeedMainInstance)
 				{
-					RayTracingScene.NumSegments += SegmentCount;
 					RayTracingInstance.InstanceContributionToHitGroupIndex = RTLODData.SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingShaderBindingLayer::Base);
 					InstanceBatch.InstanceHandle = RayTracingScene.AddInstance(RayTracingInstance, EnumHasAllFlags(Flags, ERayTracingPrimitiveFlags::FarField) ? ERayTracingSceneLayer::FarField : ERayTracingSceneLayer::Base, SceneProxy, false, RelevantPrimitive.RayTracingGeometry->GetGeometryHandle());
 				}
@@ -1572,7 +1548,6 @@ namespace RayTracing
 				InstanceBatch.DecalInstanceHandle = FRayTracingScene::INVALID_INSTANCE_HANDLE;
 				if (bNeedDecalInstance)
 				{
-					RayTracingScene.NumSegments += SegmentCount;
 					FRayTracingGeometryInstance DecalRayTracingInstance = RayTracingInstance;
 					DecalRayTracingInstance.InstanceContributionToHitGroupIndex = RTLODData.SBTAllocation->GetInstanceContributionToHitGroupIndex(ERayTracingShaderBindingLayer::Decals);
 					InstanceBatch.DecalInstanceHandle = RayTracingScene.AddInstance(MoveTemp(DecalRayTracingInstance), ERayTracingSceneLayer::Decals, SceneProxy, false, RelevantPrimitive.RayTracingGeometry->GetGeometryHandle());
@@ -1619,7 +1594,6 @@ namespace RayTracing
 		const int32 NumCachedStaticInstances,
 		const int32 NumCachedStaticDecalInstances,
 		const int32 NumCachedStaticFarFieldInstances,
-		const int32 NumCachedStaticSegments,
 		const int32 NumCachedStaticVisibleShaderBindings,
 		FRayTracingScene& RayTracingScene,
 		TArray<FRayTracingShaderBindingData>& VisibleShaderBindingData)
@@ -1630,7 +1604,6 @@ namespace RayTracing
 		const FRayTracingScene::FInstanceRange CachedStaticDecalInstanceRange = RayTracingScene.AllocateInstanceRangeUninitialized(NumCachedStaticDecalInstances, ERayTracingSceneLayer::Decals);
 		const FRayTracingScene::FInstanceRange CachedStaticFarFieldInstanceRange = RayTracingScene.AllocateInstanceRangeUninitialized(NumCachedStaticFarFieldInstances, ERayTracingSceneLayer::FarField);
 		const uint32 BaseCachedVisibleShaderBindingsIndex = VisibleShaderBindingData.AddUninitialized(NumCachedStaticVisibleShaderBindings);
-		RayTracingScene.NumSegments += NumCachedStaticSegments;
 
 		const int32 MinBatchSize = 128;
 		ParallelFor(
@@ -1872,7 +1845,6 @@ namespace RayTracing
 					TaskData.NumCachedStaticInstances,
 					TaskData.NumCachedStaticDecalInstances,
 					TaskData.NumCachedStaticFarFieldInstances,
-					TaskData.NumCachedStaticSegments,
 					TaskData.NumCachedStaticVisibleShaderBindings,
 					RayTracingScene,
 					View.VisibleRayTracingShaderBindings);

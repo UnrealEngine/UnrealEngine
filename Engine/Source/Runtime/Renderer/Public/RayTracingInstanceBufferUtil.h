@@ -59,6 +59,8 @@ struct FRayTracingSceneInitializationData
 	uint32 NumCPUInstanceDescriptors;
 	uint32 NumNativeGPUSceneInstances;
 	uint32 NumNativeCPUInstances;
+
+	UE_DEPRECATED(5.6, "No longer used. Use FShaderBindingTable instead.")
 	uint32 TotalNumSegments;
 
 	// index of each instance geometry in ReferencedGeometries

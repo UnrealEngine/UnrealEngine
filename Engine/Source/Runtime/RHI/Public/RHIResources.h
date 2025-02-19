@@ -3674,6 +3674,7 @@ struct FRayTracingSceneInitializer
 	// Maximum number of instances in this scene. Actual number of instances is specified in FRayTracingSceneBuildParams.
 	uint32 MaxNumInstances = 0;
 
+	UE_DEPRECATED(5.6, "Use FRayTracingShaderBindingTableInitializer instead.")
 	uint32 NumTotalSegments = 0;
 
 	UE_DEPRECATED(5.5, "Use FRayTracingShaderBindingTableInitializer instead.")

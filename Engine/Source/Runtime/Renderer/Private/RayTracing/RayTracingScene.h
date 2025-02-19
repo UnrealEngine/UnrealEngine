@@ -150,8 +150,6 @@ public:
 
 	FRayTracingGeometryInstance& GetInstance(FInstanceHandle Handle) { return Layers[uint8(Handle.Layer)].Instances[Handle.Index]; }
 
-	uint32 GetTotalNumSegments() const { return NumSegments; }
-
 	uint32 GetNumNativeInstances(ERayTracingSceneLayer Layer) const;
 
 	FRDGBufferRef GetInstanceDebugBuffer(ERayTracingSceneLayer Layer) const { return Layers[uint8(Layer)].InstanceDebugBuffer; }
@@ -163,7 +161,6 @@ public:
 
 	// Public members for initial refactoring step (previously were public members of FViewInfo).
 
-	uint32 NumSegments = 0;
 	uint32 NumMissShaderSlots = 1; // we must have a default miss shader, so always include it from the start
 	uint32 NumCallableShaderSlots = 0;
 	TArray<FRayTracingShaderCommand> CallableCommands;

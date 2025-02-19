@@ -137,7 +137,6 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 			FRayTracingSceneInitializer Initializer;
 			Initializer.DebugName = FName(TEXT("FRayTracingScene"));
 			Initializer.MaxNumInstances = Layer.InitializationData.NumNativeGPUSceneInstances + Layer.InitializationData.NumNativeCPUInstances;
-			Initializer.NumTotalSegments = Layer.InitializationData.TotalNumSegments;
 			Initializer.BuildFlags = LayerIndex == uint8(ERayTracingSceneLayer::FarField) ? FarFieldBuildFlags : BuildFlags;
 			Layer.RayTracingSceneRHI = RHICreateRayTracingScene(MoveTemp(Initializer));
 		}
@@ -488,16 +487,6 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 				});
 		}
 	}
-
-#if DO_CHECK
-	uint32 LayersTotalNumSegments = 0;
-	for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
-	{
-		LayersTotalNumSegments += Layers[LayerIndex].InitializationData.TotalNumSegments;
-	}
-	
-	checkf(LayersTotalNumSegments <= NumSegments, TEXT("Ray tracing scene layers use more segments than the number used to create SBTs"));
-#endif
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingSceneBuildPassParams, )
@@ -994,7 +983,6 @@ void FRayTracingScene::Reset(bool bInInstanceDebugDataEnabled)
 	UniformBuffers.Reset();
 	GeometriesToBuild.Reset();
 
-	NumSegments = 0;
 	NumMissShaderSlots = 1;
 	NumCallableShaderSlots = 0;
 

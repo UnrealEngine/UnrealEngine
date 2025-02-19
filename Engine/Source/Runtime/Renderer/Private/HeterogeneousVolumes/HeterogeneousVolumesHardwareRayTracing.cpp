@@ -712,10 +712,10 @@ void RenderLightingCacheWithPreshadingHardwareRayTracing(
 			// WARNING: Currently hit-group indexing is required to bind uniform buffers to hit-group shaders.
 			SBTInitializer.HitGroupIndexingMode = ERayTracingHitGroupIndexingMode::Allow;
 			SBTInitializer.ShaderBindingMode = ERayTracingShaderBindingMode::RTPSO;
-			SBTInitializer.NumGeometrySegments = RayTracingScene.GetTotalNumSegments();
+			SBTInitializer.NumGeometrySegments = 1;
 			SBTInitializer.NumShaderSlotsPerGeometrySegment = RAY_TRACING_NUM_SHADER_SLOTS;
-			SBTInitializer.NumMissShaderSlots = RayTracingScene.NumMissShaderSlots;
-			SBTInitializer.NumCallableShaderSlots = RayTracingScene.NumCallableShaderSlots;
+			SBTInitializer.NumMissShaderSlots = 1;
+			SBTInitializer.NumCallableShaderSlots = 0;
 			SBTInitializer.LocalBindingDataSize = MaxLocalBindingDataSize;
 
 			FShaderBindingTableRHIRef SBT = RHICmdList.CreateRayTracingShaderBindingTable(SBTInitializer);
@@ -888,10 +888,10 @@ void RenderSingleScatteringWithPreshadingHardwareRayTracing(
 			// WARNING: Currently hit-group indexing is required to bind uniform buffers to hit-group shaders.
 			SBTInitializer.HitGroupIndexingMode = ERayTracingHitGroupIndexingMode::Allow;
 			SBTInitializer.ShaderBindingMode = ERayTracingShaderBindingMode::RTPSO;
-			SBTInitializer.NumGeometrySegments = RayTracingScene.GetTotalNumSegments();
+			SBTInitializer.NumGeometrySegments = 1;
 			SBTInitializer.NumShaderSlotsPerGeometrySegment = RAY_TRACING_NUM_SHADER_SLOTS;
-			SBTInitializer.NumMissShaderSlots = RayTracingScene.NumMissShaderSlots;
-			SBTInitializer.NumCallableShaderSlots = RayTracingScene.NumCallableShaderSlots;
+			SBTInitializer.NumMissShaderSlots = 0;
+			SBTInitializer.NumCallableShaderSlots = 0;
 			SBTInitializer.LocalBindingDataSize = MaxLocalBindingDataSize;
 
 			FShaderBindingTableRHIRef SBT = RHICmdList.CreateRayTracingShaderBindingTable(SBTInitializer);

@@ -183,7 +183,6 @@ bool RunRayTracingTestbed_RenderThread(const FString& Parameters)
 		FRayTracingSceneInitializer Initializer;
 		Initializer.DebugName = FName(TEXT("FRayTracingScene"));
 		Initializer.MaxNumInstances = RayTracingSceneInitializationData.NumNativeGPUSceneInstances + RayTracingSceneInitializationData.NumNativeCPUInstances;
-		Initializer.NumTotalSegments = RayTracingSceneInitializationData.TotalNumSegments;
 		Initializer.BuildFlags = SceneBuildFlags;
 
 		RayTracingSceneRHI = RHICreateRayTracingScene(MoveTemp(Initializer));

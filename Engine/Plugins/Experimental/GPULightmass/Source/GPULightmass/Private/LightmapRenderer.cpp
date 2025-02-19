@@ -1187,7 +1187,6 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 				FRayTracingSceneInitializer Initializer;
 				Initializer.DebugName = FName(TEXT("LightmapRendererRayTracingScene"));
 				Initializer.MaxNumInstances = RayTracingSceneInitializationData.NumNativeGPUSceneInstances + RayTracingSceneInitializationData.NumNativeCPUInstances;
-				Initializer.NumTotalSegments = RayTracingSceneInitializationData.TotalNumSegments;
 				Initializer.BuildFlags = SceneBuildFlags;
 
 				RayTracingScene = RHICreateRayTracingScene(MoveTemp(Initializer));
