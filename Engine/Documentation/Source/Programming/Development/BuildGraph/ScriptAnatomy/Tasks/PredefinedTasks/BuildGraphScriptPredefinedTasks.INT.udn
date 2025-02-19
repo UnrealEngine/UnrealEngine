@@ -184,6 +184,9 @@ Uploads an artifact to Cloud DDC
 | Force                    | Boolean   | Optional | Force the blobs to be uploaded no matter if they exist or not                                                                  |
 | BaselineBranch           | String    | Required | The streamid used for your mainline, used to build content as patches on top of this branch if no other baselines exist.       |
 | MaxBlobUploadParallelism | Integer   | Optional | Set to upload more blobs in parallel, defaults to number of cores. Set to -1 to go as wide as possible.                        |
+| AllowMultipart           | Boolean   | Optional | Enable to use multipart endpoints if valuable                                                                                  |
+| UseZenCli                | Boolean   | Optional | Use the zen cli to upload the build. Generally faster but experimental.                                                        |
+| HttpVersion              | String    | Optional | Set the explicit http version to use. None to use http handshaking.                                                            |
 | If                       | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                              |
 
 ### CsCompile
@@ -604,6 +607,9 @@ Retrieves an artifact from Cloud DDC
 | Namespace            | String    | Optional | The platform the artifact is created for                                              |
 | AccessToken          | String    | Optional | The access token to use                                                               |
 | AllowMultipleMatches | Boolean   | Optional | Set this to use the latest match if multiple artifacts are possible matches           |
+| AllowMultipart       | Boolean   | Optional | Enable to use multipart endpoints if valuable                                         |
+| UseZenCli            | Boolean   | Optional | Use the zen cli to upload the build. Generally faster but experimental.               |
+| HttpVersion          | String    | Optional | Set the explicit http version to use. None to use http handshaking.                   |
 | If                   | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.     |
 
 ### SanitizeReceipt

@@ -491,6 +491,8 @@ $ CacheMaxWorkers : Max number of cache download tasks that can execute in paral
 
 $ ReportCacheMissReason : Report reason a cache miss happened. Useful when searching for determinism/portability issues
 
+$ bDisableHorde : Disable horde all together
+
 ### TestTargetRules
 
 $ bCompileChaosVisualDebuggerSupport : Whether to compile in Chaos Visual Debugger (CVD) support features to record the state of the physics simulation
