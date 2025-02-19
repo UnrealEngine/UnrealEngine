@@ -205,7 +205,7 @@ public class ScyllaBlobIndex : IBlobIndex
 			regions.Add(blobIndex.Region);
 		}
 
-		if (regions.Any() && _scyllaSettings.CurrentValue.MigrateFromOldBlobIndex)
+		if (regions.Count == 0 && _scyllaSettings.CurrentValue.MigrateFromOldBlobIndex)
 		{
 			List<string>? oldRegions = await GetOldBlobRegionsAsync(ns, blob);
 			if (oldRegions == null)
@@ -220,8 +220,13 @@ public class ScyllaBlobIndex : IBlobIndex
 			}
 
 			// blob has been migrated lets return the old region list
-			return oldRegions;
+			regions = oldRegions;
 		}
+		if (regions.Count == 0)
+		{
+			throw new BlobNotFoundException(ns, blob);
+		}
+
 		return regions;
 	}
 
