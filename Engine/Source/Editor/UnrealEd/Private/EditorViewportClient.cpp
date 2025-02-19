@@ -387,12 +387,12 @@ void InitViewOptionsArray()
 {
 	ViewOptions.Empty();
 
-	ELevelViewportType Right = ELevelViewportType::LVT_OrthoXZ;
-	ELevelViewportType Left = ELevelViewportType::LVT_OrthoNegativeXZ;
-	ELevelViewportType Top = ELevelViewportType::LVT_OrthoXY;
-	ELevelViewportType Bottom = ELevelViewportType::LVT_OrthoNegativeXY;
-	ELevelViewportType Back = ELevelViewportType::LVT_OrthoYZ;
-	ELevelViewportType Front = ELevelViewportType::LVT_OrthoNegativeYZ;
+	ELevelViewportType Left = ELevelViewportType::LVT_OrthoLeft;
+	ELevelViewportType Right = ELevelViewportType::LVT_OrthoRight;
+	ELevelViewportType Top = ELevelViewportType::LVT_OrthoTop;
+	ELevelViewportType Bottom = ELevelViewportType::LVT_OrthoBottom;
+	ELevelViewportType Back = ELevelViewportType::LVT_OrthoBack;
+	ELevelViewportType Front = ELevelViewportType::LVT_OrthoFront;
 
 	ViewOptions.Add(Front);
 	ViewOptions.Add(Back);

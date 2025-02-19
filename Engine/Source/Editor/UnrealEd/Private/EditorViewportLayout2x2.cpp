@@ -86,19 +86,19 @@ TSharedRef<SWidget> FEditorViewportLayout2x2::MakeViewportLayout(TSharedPtr<FAss
 	SNew( SSplitter2x2 )
 	.TopLeft()
 	[
-		PerspectiveViewport
+		TopViewport
 	]
 	.BottomLeft()
 	[
-		RightViewport
+		FrontViewport
 	]
 	.TopRight()
 	[
-		TopViewport
+		PerspectiveViewport
 	]
 	.BottomRight()
 	[
-		FrontViewport
+		RightViewport
 	];
 	
 	if (SplitterPercentages.Num() > 0)

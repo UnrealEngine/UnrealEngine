@@ -2477,27 +2477,27 @@ FText GetCameraSubmenuLabelFromViewportType(const ELevelViewportType ViewportTyp
 		Label = LOCTEXT("CameraMenuTitle_Perspective", "Perspective");
 		break;
 
-	case LVT_OrthoXY:
+	case LVT_OrthoTop:
 		Label = LOCTEXT("CameraMenuTitle_Top", "Top");
 		break;
 
-	case LVT_OrthoNegativeXZ:
+	case LVT_OrthoLeft:
 		Label = LOCTEXT("CameraMenuTitle_Left", "Left");
 		break;
 
-	case LVT_OrthoNegativeYZ:
+	case LVT_OrthoFront:
 		Label = LOCTEXT("CameraMenuTitle_Front", "Front");
 		break;
 
-	case LVT_OrthoNegativeXY:
+	case LVT_OrthoBottom:
 		Label = LOCTEXT("CameraMenuTitle_Bottom", "Bottom");
 		break;
 
-	case LVT_OrthoXZ:
+	case LVT_OrthoRight:
 		Label = LOCTEXT("CameraMenuTitle_Right", "Right");
 		break;
 
-	case LVT_OrthoYZ:
+	case LVT_OrthoBack:
 		Label = LOCTEXT("CameraMenuTitle_Back", "Back");
 		break;
 	case LVT_OrthoFreelook:
@@ -2525,27 +2525,27 @@ FName GetCameraSubmenuIconFNameFromViewportType(const ELevelViewportType Viewpor
 		Icon = PerspectiveIcon;
 		break;
 
-	case LVT_OrthoXY:
+	case LVT_OrthoTop:
 		Icon = TopIcon;
 		break;
 
-	case LVT_OrthoNegativeXZ:
+	case LVT_OrthoLeft:
 		Icon = LeftIcon;
 		break;
 
-	case LVT_OrthoNegativeYZ:
+	case LVT_OrthoFront:
 		Icon = FrontIcon;
 		break;
 
-	case LVT_OrthoNegativeXY:
+	case LVT_OrthoBottom:
 		Icon = BottomIcon;
 		break;
 
-	case LVT_OrthoXZ:
+	case LVT_OrthoRight:
 		Icon = RightIcon;
 		break;
 
-	case LVT_OrthoYZ:
+	case LVT_OrthoBack:
 		Icon = BackIcon;
 		break;
 	case LVT_OrthoFreelook:
