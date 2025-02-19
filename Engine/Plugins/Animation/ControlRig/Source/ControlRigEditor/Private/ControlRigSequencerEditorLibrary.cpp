@@ -411,7 +411,6 @@ bool UControlRigSequencerEditorLibrary::TweenControlRig(ULevelSequence* LevelSeq
 	{
 		LevelSequence->GetMovieScene()->Modify();
 		
-		// TODO UE-240486: This has unnecessary dynamic memory allocation overhead until UE-240486 is addressed.
 		const FBuiltInTweenFunctionContainer TweenFunctionContainer; 
 		FControlRigTweenModel BlendTool(WeakSequencer, *TweenFunctionContainer.GetBlendFunction(EBlendFunction::ControlsToTween));
 		BlendTool.StartBlendOperationWithControlRigs({ ControlRig });
@@ -453,7 +452,6 @@ bool UControlRigSequencerEditorLibrary::BlendValuesOnSelected(ULevelSequence* Le
 			TWeakPtr<FControlRigEditMode> WeakMode = StaticCastSharedRef<FControlRigEditMode, FEdMode>(EditMode->AsShared()).ToWeakPtr();
 			LevelSequence->GetMovieScene()->Modify();
 			
-			// TODO UE-240486: This has unnecessary dynamic memory allocation overhead until UE-240486 is addressed.
 			const FBuiltInTweenFunctionContainer TweenFunctionContainer;
 			const EBlendFunction BlendFunction = SequencerLibraryDetail::ConvertBlendFunction(BlendOperation);
 			FControlRigTweenModel BlendTool(WeakSequencer, WeakMode,
