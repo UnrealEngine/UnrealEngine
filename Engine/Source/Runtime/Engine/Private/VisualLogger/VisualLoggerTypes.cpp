@@ -332,6 +332,10 @@ FVisualLogDataBlock& FVisualLogEntry::AddDataBlock(const FString& TagName, const
 
 FArchive& operator<<(FArchive& Ar, FVisualLogDataBlock& Data)
 {
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+	// Make sure to add proper versioning for any modifications
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+
 	FVisualLoggerHelpers::Serialize(Ar, Data.TagName);
 	FVisualLoggerHelpers::Serialize(Ar, Data.Category);
 	Ar << Data.Verbosity;
@@ -343,6 +347,10 @@ FArchive& operator<<(FArchive& Ar, FVisualLogDataBlock& Data)
 
 FArchive& operator<<(FArchive& Ar, FVisualLogHistogramSample& Sample)
 {
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+	// Make sure to add proper versioning for any modifications
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+
 	FVisualLoggerHelpers::Serialize(Ar, Sample.Category);
 	FVisualLoggerHelpers::Serialize(Ar, Sample.GraphName);
 	FVisualLoggerHelpers::Serialize(Ar, Sample.DataName);
@@ -366,6 +374,10 @@ FArchive& operator<<(FArchive& Ar, FVisualLogHistogramSample& Sample)
 
 FArchive& operator<<(FArchive& Ar, EVisualLoggerShapeElement& Shape)
 {
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+	// Make sure to add proper versioning for any modifications
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+
 	uint8 ShapeAsInt = (uint8)Shape;
 	Ar << ShapeAsInt;
 
@@ -379,6 +391,10 @@ FArchive& operator<<(FArchive& Ar, EVisualLoggerShapeElement& Shape)
 
 FArchive& operator<<(FArchive& Ar, FVisualLogShapeElement& Element)
 {
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+	// Make sure to add proper versioning for any modifications
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+
 	FVisualLoggerHelpers::Serialize(Ar, Element.Category);
 	Ar << Element.Description;
 	Ar << Element.Verbosity;
@@ -425,6 +441,10 @@ FArchive& operator<<(FArchive& Ar, FVisualLogShapeElement& Element)
 
 FArchive& operator<<(FArchive& Ar, FVisualLogEvent& Event)
 {
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+	// Make sure to add proper versioning for any modifications
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+
 	Ar << Event.Name;
 	Ar << Event.UserFriendlyDesc;
 	Ar << Event.Verbosity;
@@ -460,19 +480,34 @@ FArchive& operator<<(FArchive& Ar, FVisualLogEvent& Event)
 
 FArchive& operator<<(FArchive& Ar, FVisualLogLine& LogLine)
 {
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+	// Make sure to add proper versioning for any modifications
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+
+	const int32 VLogsStreamObjectVer = Ar.CustomVer(FUE5MainStreamObjectVersion::GUID);
+
 	FVisualLoggerHelpers::Serialize(Ar, LogLine.Category);
 	FVisualLoggerHelpers::Serialize(Ar, LogLine.TagName);
 	Ar << LogLine.Verbosity;
 	Ar << LogLine.UniqueId;
 	Ar << LogLine.UserData;
-	Ar << LogLine.Color;
-	Ar << LogLine.bMonospace;
+
+	if (VLogsStreamObjectVer > FUE5MainStreamObjectVersion::VisualLoggerAddedSeparateWorldTime)
+	{
+		Ar << LogLine.Color;
+		Ar << LogLine.bMonospace;
+	}
+
 	Ar << LogLine.Line;
 	return Ar;
 }
 
 FArchive& operator<<(FArchive& Ar, FVisualLogStatusCategory& Status)
 {
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+	// Make sure to add proper versioning for any modifications
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+
 	Ar << Status.Category;
 	Ar << Status.Data;
 
@@ -503,6 +538,10 @@ FArchive& operator<<(FArchive& Ar, FVisualLogStatusCategory& Status)
 
 FArchive& operator<<(FArchive& Ar, FVisualLogEntry& LogEntry)
 {
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+	// Make sure to add proper versioning for any modifications
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+
 	const int32 VLogsOldVer = Ar.CustomVer(EVisualLoggerVersion::GUID);
 	const int32 VLogsStreamObjectVer = Ar.CustomVer(FUE5MainStreamObjectVersion::GUID);
 
@@ -557,6 +596,10 @@ FArchive& operator<<(FArchive& Ar, FVisualLogEntry& LogEntry)
 
 FArchive& operator<<(FArchive& Ar, FVisualLogDevice::FVisualLogEntryItem& FrameCacheItem)
 {
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+	// Make sure to add proper versioning for any modifications
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+
 	const int32 VLogsVer = Ar.CustomVer(EVisualLoggerVersion::GUID);
 	const int32 FortniteMainLogsVer = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID);
 
@@ -612,6 +655,11 @@ FArchive& FVisualLoggerHelpers::Serialize(FArchive& Ar, FName& Name)
 
 FArchive& FVisualLoggerHelpers::Serialize(FArchive& Ar, TArray<FVisualLogDevice::FVisualLogEntryItem>& RecordedLogs)
 {
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+	// Be aware that this serialization is not managing custom versions like packages
+	// so we need to handle newly added custom versions below (i.e., SetCustomVersion)
+	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
+
 	Ar.UsingCustomVersion(EVisualLoggerVersion::GUID);
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
@@ -636,7 +684,9 @@ FArchive& FVisualLoggerHelpers::Serialize(FArchive& Ar, TArray<FVisualLogDevice:
 			}
 			else
 			{
+				// We need to add the newly introduced custom versions when loading older archives
 				Ar.SetCustomVersion(FUE5MainStreamObjectVersion::GUID, FUE5MainStreamObjectVersion::BeforeCustomVersionWasAdded, TEXT("VisualLogger"));
+				Ar.SetCustomVersion(FFortniteMainBranchObjectVersion::GUID, FFortniteMainBranchObjectVersion::BeforeCustomVersionWasAdded, TEXT("VisualLogger"));
 
 				if (FrameTag == VISUAL_LOGGER_MAGIC_NUMBER_OLD_CUSTOM_VERSION)
 				{
