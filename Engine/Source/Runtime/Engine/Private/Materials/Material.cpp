@@ -4126,6 +4126,7 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 			else // == Converted shader
 			{
 				EditorOnly->SubstrateConversionVersion = GetSubstrateConversionVersion();
+				EditorOnly->bIsSubsutrateAutoConvertedAndNotSaved = true;
 			}
 		}
 	}
@@ -7926,4 +7927,10 @@ void UMaterialEditorOnlyData::ResetSubstrateConversionVersion()
 {
 	SubstrateConversionVersion = GetSubstrateNoConversionVersion();
 }
+
+bool UMaterialEditorOnlyData::IsSubstrateAutoConverted() const
+{
+	return SubstrateConversionVersion > GetSubstrateNoConversionVersion();
+}
+
 #undef LOCTEXT_NAMESPACE

@@ -410,8 +410,15 @@ public:
 	UPROPERTY()
 	int32 SubstrateVersion;
 
+	/** Whether the material has been auto - converted at load time, and hasn't been saved. */
+	UPROPERTY()
+	bool bIsSubsutrateAutoConvertedAndNotSaved = false;
+
 	/** Reset the version of the Substrate's auto-conversion applied to this material */
 	ENGINE_API void ResetSubstrateConversionVersion();
+
+	/** Return true if the Substrate's auto-conversion applied to this material */
+	ENGINE_API bool IsSubstrateAutoConverted() const;
 };
 
 /**
