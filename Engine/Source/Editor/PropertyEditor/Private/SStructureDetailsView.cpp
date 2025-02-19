@@ -282,10 +282,7 @@ void SStructureDetailsView::SetStructureProvider(TSharedPtr<IStructureDataProvid
 	RootNode->InitNode(InitParams);
 	RootNode->SetDisplayNameOverride(CustomName);
 
-	RestoreExpandedItems(RootNode.ToSharedRef());
-
-	UpdatePropertyMaps();
-
+	UpdatePropertyMapsWithItemExpansions();
 	UpdateFilteredDetails();
 }
 

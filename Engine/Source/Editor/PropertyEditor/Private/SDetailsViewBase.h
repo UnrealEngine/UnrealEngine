@@ -286,6 +286,11 @@ protected:
 
 	virtual void CustomUpdatePropertyMap(TSharedPtr<FDetailLayoutBuilderImpl>& InDetailLayout) {}
 
+	void GetExpansionState(UStruct* BaseStruct, FStringPrefixTree& OutPrefixTree) const;
+
+	/** Updates the property map while keeping the expansion state of all items */
+	void UpdatePropertyMapsWithItemExpansions();
+
 	/** Called to get the visibility of the tree view */
 	EVisibility GetTreeVisibility() const;
 
