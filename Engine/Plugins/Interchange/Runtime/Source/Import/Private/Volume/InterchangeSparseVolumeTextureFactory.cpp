@@ -623,7 +623,6 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSparseVolumeTextureFacto
 				FName NewName = MakeUniqueObjectName(NewOuter, UserData->GetClass());
 				ensure(UserData->Rename(*NewName.ToString(), NewOuter, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty));
 			}
-			OldAssetUserData.Reset();
 		}
 
 		SparseVolumeTexture = NewObject<USparseVolumeTexture>(Arguments.Parent, ClassToUse, *Arguments.AssetName, RF_Public | RF_Standalone);
