@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Templates/Invoke.h" // for older _MSVC_FULL_VER only - see usage below
 #include "Templates/Projection.h"
 #include "Templates/ReversePredicate.h"
 
@@ -57,7 +58,12 @@ namespace AlgoImpl
 	template <typename RangeValueType, typename IndexType, typename ProjectionType, typename PredicateType>
 	FORCEINLINE void HeapSiftDown(RangeValueType* Heap, IndexType Index, const IndexType Count, const ProjectionType& InProj, const PredicateType& Predicate)
 	{
+// Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
+#if defined(_MSVC_FULL_VER) && _MSVC_FULL_VER < 194134123
+		const ProjectionType& Proj = InProj;
+#else
 		auto&& Proj = Projection(InProj);
+#endif
 		while (!HeapIsLeaf(Index, Count))
 		{
 			const IndexType LeftChildIndex = HeapGetLeftChildIndex(Index);
@@ -66,7 +72,12 @@ namespace AlgoImpl
 			IndexType MinChildIndex = LeftChildIndex;
 			if (RightChildIndex < Count)
 			{
+// Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
+#if defined(_MSVC_FULL_VER) && _MSVC_FULL_VER < 194134123
+				MinChildIndex = Predicate( Invoke(Proj, Heap[LeftChildIndex]), Invoke(Proj, Heap[RightChildIndex]) ) ? LeftChildIndex : RightChildIndex;
+#else
 				MinChildIndex = Predicate( Proj(Heap[LeftChildIndex]), Proj(Heap[RightChildIndex]) ) ? LeftChildIndex : RightChildIndex;
+#endif
 			}
 
 			if (!Predicate( Proj(Heap[MinChildIndex]), Proj(Heap[Index]) ))
@@ -93,11 +104,21 @@ namespace AlgoImpl
 	template <class RangeValueType, typename IndexType, typename ProjectionType, class PredicateType>
 	FORCEINLINE IndexType HeapSiftUp(RangeValueType* Heap, IndexType RootIndex, IndexType NodeIndex, const ProjectionType& InProj, const PredicateType& Predicate)
 	{
+// Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
+#if defined(_MSVC_FULL_VER) && _MSVC_FULL_VER < 194134123
+		const ProjectionType& Proj = InProj;
+#else
 		auto&& Proj = Projection(InProj);
+#endif
 		while (NodeIndex > RootIndex)
 		{
 			IndexType ParentIndex = HeapGetParentIndex(NodeIndex);
+// Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
+#if defined(_MSVC_FULL_VER) && _MSVC_FULL_VER < 194134123
+			if (!Predicate( Invoke(Projection, Heap[NodeIndex]), Invoke(Projection, Heap[ParentIndex]) ))
+#else
 			if (!Predicate( Proj(Heap[NodeIndex]), Proj(Heap[ParentIndex]) ))
+#endif
 			{
 				break;
 			}
