@@ -50,6 +50,8 @@ public:
 	virtual FText GetToolTipText() const override;
 
 protected:
+	virtual void InitBeforeNodeFlags() override;
+	
 	/**
 	 * Overridden function for special setup
 	 */

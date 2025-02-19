@@ -16,4 +16,7 @@ FRandomStream RandomUObjectProbability{42}; // Constant seed so sequence is dete
 
 TAutoConsoleVariable<bool> CVarUseDynamicSubobjectInstancing(TEXT("verse.UseDynamicSubobjectInstancing"), false, TEXT("If true, Verse classes compiled with dynamic reference support will use dynamic subobject instancing."), ECVF_Default);
 TAutoConsoleVariable<bool> CVarEnableAssetClassRedirectors(TEXT("verse.EnableAssetClassRedirectors"), false, TEXT("If true, asset class aliases will be added to the list of redirectors for their package."), ECVF_Default);
+/** Fallback to legacy behaviour */
+TAutoConsoleVariable<bool> CVarEditInlineSubobjectProperties(TEXT("verse.EditInlineSubobjectProperties"), false, TEXT("If true, ObjectProperties of Verse classes will all be tagged with EditInline.  "), ECVF_Default);
+
 } // namespace Verse

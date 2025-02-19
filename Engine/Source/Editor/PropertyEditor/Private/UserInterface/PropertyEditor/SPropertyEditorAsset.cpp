@@ -922,6 +922,11 @@ bool SPropertyEditorAsset::Supports(const TSharedRef<FPropertyEditor >& InProper
 		return false;
 	}
 
+	if (PropertyNode->HasNodeFlags(EPropertyNodeFlags::SupportsDynamicInstancing) && PropertyNode->HasNodeFlags(EPropertyNodeFlags::DynamicInstance))
+	{
+		return false;
+	}
+
 	return Supports(PropertyNode->GetProperty());
 }
 

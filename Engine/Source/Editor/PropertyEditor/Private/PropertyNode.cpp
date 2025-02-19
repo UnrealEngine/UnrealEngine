@@ -9,6 +9,7 @@
 #include "EditorSupportDelegates.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "InstancedReferenceSubobjectHelper.h"
+#include "ItemPropertyNode.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ScopeExit.h"
@@ -390,7 +391,9 @@ void FPropertyNode::InitNode(const FPropertyNodeInitParams& InitParams)
 
 		// We require validation is we are on a structure node (the value of the structure may change externally, which invalidates the addresses).
 		const FComplexPropertyNode* ComplexParent = GetParentNode() ? GetParentNode()->AsComplexNode() : nullptr;
-		bRequiresValidation |= ComplexParent && ComplexParent->GetPropertyType() == FComplexPropertyNode::EPT_StandaloneStructure; 
+		bRequiresValidation |= ComplexParent && ComplexParent->GetPropertyType() == FComplexPropertyNode::EPT_StandaloneStructure;
+
+		bRequiresValidation |= HasNodeFlags(EPropertyNodeFlags::SupportsDynamicInstancing);
 		
 		SetNodeFlags( EPropertyNodeFlags::RequiresValidation, bRequiresValidation );
 	}
@@ -757,8 +760,13 @@ EPropertyDataValidationResult FPropertyNode::EnsureDataIsValid()
 			bool bObjectPropertyNull = true;
 
 			//Edit inline properties can change underneath the window
-			bool bIgnoreChangingChildren = !(HasNodeFlags(EPropertyNodeFlags::EditInlineNew) || HasNodeFlags(EPropertyNodeFlags::ShowInnerObjectProperties));
-			//ignore this node if the consistency check should happen for the children
+			bool bIgnoreChangingChildren = !(
+				HasNodeFlags(EPropertyNodeFlags::EditInlineNew) ||
+				HasNodeFlags(EPropertyNodeFlags::ShowInnerObjectProperties) ||
+			 	HasNodeFlags(EPropertyNodeFlags::DynamicInstance)
+			);
+
+			//ignore this node if the consistency check should happen for theW children
 			bool bIgnoreStaticArray = (Property->ArrayDim > 1) && (ArrayIndex == -1);
 
 			//if this node can't possibly have children (or causes a circular reference loop) then ignore this as a object property
@@ -851,8 +859,8 @@ EPropertyDataValidationResult FPropertyNode::EnsureDataIsValid()
 					}
 					if (IsValid(Obj))
 					{
-						if (!bShowInnerObjectPropertiesObjectChanged && 
-							HasNodeFlags(EPropertyNodeFlags::ShowInnerObjectProperties|EPropertyNodeFlags::EditInlineNew) && 
+						if (!bShowInnerObjectPropertiesObjectChanged &&
+							HasNodeFlags(EPropertyNodeFlags::DynamicInstance|EPropertyNodeFlags::ShowInnerObjectProperties|EPropertyNodeFlags::EditInlineNew) && 
 							ChildNodes.Num() == 1)
 						{
 							bool bChildObjectFound = false;

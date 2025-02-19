@@ -79,6 +79,12 @@ namespace EPropertyNodeFlags
 
 	inline const Type   ResolveInstanceDataObjects      = 1 << 26;  /** Object properties will resolve to the instance data objects if they exist */
 
+	inline const Type   SupportsDynamicInstancing 		= 1 << 27;  /** This property could be point to a reference, an instance or null */
+	
+	inline const Type   DynamicInstance					= 1 << 28;  /** This property is pointing to an instance object.
+																		Convenience and optimization without requiring inspecting the outer of the child Objects
+																		*/
+	
 	inline const Type 	NoFlags							= 0;
 
 };
