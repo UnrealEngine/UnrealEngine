@@ -914,6 +914,7 @@ void USkeletalMeshComponent::OnRegister()
 	}
 	else
 	{
+		RecalcRequiredBones(GetPredictedLODLevel());
 		ResetToRefPose();
 	}
 
@@ -3303,7 +3304,15 @@ void USkeletalMeshComponent::SetSkeletalMesh(USkeletalMesh* InSkelMesh, bool bRe
 		// RecalcRequiredBones will be called by InitAnim below
 		bRequiredBonesUpToDate = false;
 		
-		InitAnim(bReinitPose);
+		if(bEnableAnimation)
+		{
+			InitAnim(bReinitPose);
+		}
+		else if(IsRegistered())
+		{
+			RecalcRequiredBones(GetPredictedLODLevel());
+			ResetToRefPose();
+		}
 
 		RecreateClothingActors();
 	}
