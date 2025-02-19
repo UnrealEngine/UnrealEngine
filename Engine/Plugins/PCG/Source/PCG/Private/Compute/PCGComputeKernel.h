@@ -41,6 +41,9 @@ public:
 	/** Produces the node specific portion of kernel shader source text, including the main entry point. */
 	virtual FString GetCookedSource(const UPCGComputeGraph* InComputeGraph) const PURE_VIRTUAL(UPCGComputeKernel::GetCookedSource, return {};);
 
+	/** Get the name of the main kernel function in the source. This name is also displayed in GPU profile scopes. */
+	virtual FString GetEntryPoint() const PURE_VIRTUAL(UPCGComputeKernel::GetEntryPoint, return TEXT("Main"););
+
 	/** Create additional input data interfaces to marshal any required input data. */
 	virtual void CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const {}
 

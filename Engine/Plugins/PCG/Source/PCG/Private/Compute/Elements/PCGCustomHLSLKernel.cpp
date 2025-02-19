@@ -44,12 +44,17 @@ namespace PCGCustomHLSLKernel
 	}
 }
 
+#if WITH_EDITOR
 void UPCGCustomHLSLKernel::Initialize(const UPCGCustomHLSLSettings* InSettings, bool bLogDescriptions)
 {
 	Super::Initialize(bLogDescriptions);
 
+	check(InSettings);
 	Settings = InSettings;
+
+	InitEntryPoint();
 }
+#endif // WITH_EDITOR
 
 const UPCGSettings* UPCGCustomHLSLKernel::GetSettings() const
 {
@@ -630,7 +635,7 @@ FString UPCGCustomHLSLKernel::GetCookedSource(const UPCGComputeGraph* InComputeG
 
 	const FString KernelFunc = FString::Printf(
 		TEXT("[numthreads(%d, %d, %d)]\nvoid %s(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)"),
-		GroupSize.X, GroupSize.Y, GroupSize.Z, TEXT("Main"));
+		GroupSize.X, GroupSize.Y, GroupSize.Z, *GetEntryPoint());
 
 	const FString UnWrappedDispatchThreadId = FString::Printf(
 		TEXT("GetUnWrappedDispatchThreadId(GroupId, GroupIndex, %d)"),
@@ -849,6 +854,40 @@ void UPCGCustomHLSLKernel::GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) 
 	check(Settings);
 	OutPins = Settings->OutputPins;
 }
+
+#if WITH_EDITOR
+void UPCGCustomHLSLKernel::InitEntryPoint()
+{
+	check(Settings);
+
+	// Record the node title - used to name the kernel and shows up in profiling.
+	const UPCGNode* Node = Cast<UPCGNode>(Settings->GetOuter());
+	if (Node && Node->HasAuthoredTitle())
+	{
+		EntryPoint = Node->GetAuthoredTitleName().ToString();
+	}
+	else
+	{
+		EntryPoint = Settings->GetDefaultNodeTitle().ToString();
+	}
+
+	// We append the PCG kernel name here because of a weird issue on Mac where if the last word of the name of a
+	// shader parameter matches the kernel name, the value for the parameter is always zero for unknown reasons
+	// (e.g. parameter named "XXXWeight" & kernel also named "Weight"). Adding this bit of "random" string after
+	// the user provided kernel name should greatly reduce the chance of things like that happening
+	EntryPoint += TEXT("_") + GetName();
+
+	const TCHAR InvalidCharacters[] = {
+		TCHAR('\"'), TCHAR('\\'), TCHAR('\''), TCHAR('\"'), TCHAR(' '), TCHAR(','), TCHAR('.'), TCHAR('|'), TCHAR('&'), TCHAR('!'),
+		TCHAR('~'), TCHAR('\n'), TCHAR('\r'), TCHAR('\t'), TCHAR('@'), TCHAR('#'), TCHAR('/'), TCHAR('('), TCHAR(')'), TCHAR('{'),
+		TCHAR('}'), TCHAR('['), TCHAR(']'), TCHAR('='), TCHAR(';'), TCHAR(':'), TCHAR('^'), TCHAR('%'), TCHAR('$'), TCHAR('`') };
+
+	for (TCHAR Char : InvalidCharacters)
+	{
+		EntryPoint.ReplaceCharInline(Char, TCHAR('_'));
+	}
+}
+#endif // WITH_EDITOR
 
 bool UPCGCustomHLSLKernel::IsThreadCountMultiplierInUse() const
 {

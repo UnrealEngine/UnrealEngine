@@ -1396,7 +1396,7 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 			KernelWithBindings.Kernel->KernelSource = KernelSource;
 
 			// These could be exposed through PCGSettings API later when the need arises (and/or when GPU feature matures).
-			KernelSource->EntryPoint = TEXT("Main");
+			KernelSource->EntryPoint = KernelWithBindings.Kernel->GetEntryPoint();
 			KernelSource->GroupSize = FIntVector(PCGComputeConstants::THREAD_GROUP_SIZE, 1, 1);
 
 			// TODO: Instead of passing a half-baked compute graph into this virtual call, we should pass in a compilation context per compute graph.

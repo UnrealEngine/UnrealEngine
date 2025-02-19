@@ -22,7 +22,7 @@
 #define NUM_RESERVED_ATTRS 32
 
 [numthreads(64, 1, 1)]
-void Main(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
+void PCGCopyPointsCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {
 	// Mark the kernel as having executed. Must run before we early out via thread index, because the kernel is still 'executed' even if the number of
 	// threads to iterate on is zero. Even if GetNumThreads() returns 0, the kernel will still have been dispatched on a single thread to set this flag.
@@ -123,17 +123,17 @@ void Main(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 		return;
 	}
 
-	float3 SourcePosition = Source_GetPosition(SourceDataIndex, SourcePointIndexInData);
-	float4 SourceRotation = Source_GetRotation(SourceDataIndex, SourcePointIndexInData);
-	float3 SourceScale = Source_GetScale(SourceDataIndex, SourcePointIndexInData);
-	float4 SourceColor = Source_GetColor(SourceDataIndex, SourcePointIndexInData);
-	uint SourceSeed = Source_GetSeed(SourceDataIndex, SourcePointIndexInData);
+	const float3 SourcePosition = Source_GetPosition(SourceDataIndex, SourcePointIndexInData);
+	const float4 SourceRotation = Source_GetRotation(SourceDataIndex, SourcePointIndexInData);
+	const float3 SourceScale = Source_GetScale(SourceDataIndex, SourcePointIndexInData);
+	const float4 SourceColor = Source_GetColor(SourceDataIndex, SourcePointIndexInData);
+	const uint SourceSeed = Source_GetSeed(SourceDataIndex, SourcePointIndexInData);
 	
-	float3 TargetPosition = Target_GetPosition(TargetDataIndex, TargetPointIndexInData);
-	float4 TargetRotation = Target_GetRotation(TargetDataIndex, TargetPointIndexInData);
-	float3 TargetScale = Target_GetScale(TargetDataIndex, TargetPointIndexInData);
-	float4 TargetColor = Target_GetColor(TargetDataIndex, TargetPointIndexInData);
-	uint TargetSeed = Target_GetSeed(TargetDataIndex, TargetPointIndexInData);
+	const float3 TargetPosition = Target_GetPosition(TargetDataIndex, TargetPointIndexInData);
+	const float4 TargetRotation = Target_GetRotation(TargetDataIndex, TargetPointIndexInData);
+	const float3 TargetScale = Target_GetScale(TargetDataIndex, TargetPointIndexInData);
+	const float4 TargetColor = Target_GetColor(TargetDataIndex, TargetPointIndexInData);
+	const uint TargetSeed = Target_GetSeed(TargetDataIndex, TargetPointIndexInData);
 
 	const uint RotationInheritance = CopyPoints_GetRotationInheritance();
 	const uint ApplyTargetRotationToPositions = CopyPoints_GetApplyTargetRotationToPositions();
@@ -143,9 +143,10 @@ void Main(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 	const uint SeedInheritance = CopyPoints_GetSeedInheritance();
 	const uint AttributeInheritance = CopyPoints_GetAttributeInheritance();
 
-	float3 ScaleForPosition = ApplyTargetScaleToPositions > 0 ? TargetScale : float3(1, 1, 1);
+	const float3 ScaleForPosition = ApplyTargetScaleToPositions > 0 ? TargetScale : float3(1, 1, 1);
 
-	float3 OutPosition = TargetPosition + (ApplyTargetRotationToPositions > 0 ? QuatRotateVector(TargetRotation, (SourcePosition * ScaleForPosition)) : (SourcePosition * ScaleForPosition));
+	const float3 OutPosition = TargetPosition + (ApplyTargetRotationToPositions > 0 ? QuatRotateVector(TargetRotation, (SourcePosition * ScaleForPosition)) : (SourcePosition * ScaleForPosition));
+
 	float4 OutRotation = float4(0, 0, 0, 1);
 	float3 OutScale = (float3)0;
 	float4 OutColor = (float4)0;

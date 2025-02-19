@@ -16,13 +16,17 @@ class UPCGCustomHLSLKernel : public UPCGComputeKernel
 	GENERATED_BODY()
 
 public:
+#if WITH_EDITOR
+	/** Initialize kernel. Editor only as shader compilation only available in editor. */
 	void Initialize(const UPCGCustomHLSLSettings* InSettings, bool bLogDescriptions);
+#endif
 
 	virtual const UPCGSettings* GetSettings() const override;
 	virtual bool IsKernelValid(FPCGContext* InContext = nullptr, bool bQuiet = true) const override;
 	virtual bool ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const override;
 #if WITH_EDITOR
 	virtual FString GetCookedSource(const UPCGComputeGraph* InComputeGraph) const override;
+	virtual FString GetEntryPoint() const override { return EntryPoint; }
 #endif
 	virtual int ComputeThreadCount(const UPCGDataBinding* Binding) const override;
 	virtual void GetDataLabels(FName InPinLabel, TArray<FString>& OutDataLabels) const override;
@@ -33,6 +37,10 @@ public:
 	virtual void GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const override;
 
 protected:
+#if WITH_EDITOR
+	void InitEntryPoint();
+#endif
+
 	/** Will the ThreadCountMultiplier value be applied when calculating the dispatch thread count. */
 	bool IsThreadCountMultiplierInUse() const;
 
@@ -51,4 +59,10 @@ protected:
 public:
 	UPROPERTY()
 	TObjectPtr<const UPCGCustomHLSLSettings> Settings;
+
+#if WITH_EDITORONLY_DATA
+	/** The name of the main function in the shader. Generated from the node title. */
+	UPROPERTY()
+	FString EntryPoint;
+#endif
 };

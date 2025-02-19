@@ -77,6 +77,9 @@ public:
 	/** Authored part of node title (like "Create Attribute 1"). */
 	FText GetAuthoredTitleLine() const;
 
+	/** Authored node title as raw name or none if no title authored. */
+	FName GetAuthoredTitleName() const { return NodeTitle; }
+
 	/** Whether to flip the order of the title lines - display generated title first and authored second. */
 	bool HasFlippedTitleLines() const;
 
