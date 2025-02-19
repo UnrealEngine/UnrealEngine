@@ -483,6 +483,10 @@ void FMetalDynamicRHI::FlushBatchedPayloads(FMetalCommandQueue::FPayloadArray& P
 			FMetalCommandBuffer* CurrentCommandBuffer = Queue.CreateCommandBuffer();
 			CurrentCommandBuffer->GetMTLCmdBuffer()->encodeWait(LocalFence.MetalEvent, Value);
 			Queue.CommitCommandBuffer(CurrentCommandBuffer);
+			
+			DeferredDelete([CurrentCommandBuffer]() {
+				delete CurrentCommandBuffer;
+			});
 		}
 	};
 
@@ -672,7 +676,7 @@ void FMetalDynamicRHI::ProcessPendingCommandBuffers()
 	
 	CmdBuffersPendingCompletion.RemoveAll([SecondsPerCycle, &bContinueProcessing](FMetalCommandBuffer* CommandBuffer) 
 	{ 
-		MTLCommandBufferPtr CompletedBuffer = CommandBuffer->GetMTLCmdBuffer();
+		MTL::CommandBuffer* CompletedBuffer = CommandBuffer->GetMTLCmdBuffer();
 		
 		MTL::CommandBufferStatus Status = CompletedBuffer->status();
 		if (Status == MTL::CommandBufferStatusCompleted && bContinueProcessing)
@@ -705,6 +709,9 @@ void FMetalDynamicRHI::ProcessPendingCommandBuffers()
 			FMetalCommandBufferTimer* Timer = CommandBuffer->GetTimer();
 			Timer->AddTiming({CompletedBuffer->GPUStartTime(), CompletedBuffer->GPUEndTime()});
 #endif
+			
+			delete CommandBuffer;
+			
 			return true;
 		}
 		else
@@ -760,10 +767,10 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 			// Handle command buffer errors
 			for(FMetalCommandBuffer* CommandBuffer : Payload->CommandBuffersToExecute)
 			{	
-				MTLCommandBufferPtr CompletedBuffer = CommandBuffer->GetMTLCmdBuffer();
+				MTL::CommandBuffer* CompletedBuffer = CommandBuffer->GetMTLCmdBuffer();
 				if (CompletedBuffer->status() == MTL::CommandBufferStatusError)
 				{
-					FMetalCommandList::HandleMetalCommandBufferFailure(CompletedBuffer.get());
+					FMetalCommandList::HandleMetalCommandBufferFailure(CompletedBuffer);
 				}
 			}
 			
@@ -771,11 +778,11 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 			
 			if(Payload->SignalCommandBuffer)
 			{
-				MTLCommandBufferPtr SignalBuffer = Payload->SignalCommandBuffer->GetMTLCmdBuffer(); 
+				MTL::CommandBuffer* SignalBuffer = Payload->SignalCommandBuffer->GetMTLCmdBuffer(); 
 				Status = SignalBuffer->status();
 				if(Status == MTL::CommandBufferStatusError)
 				{
-					FMetalCommandList::HandleMetalCommandBufferFailure(SignalBuffer.get());
+					FMetalCommandList::HandleMetalCommandBufferFailure(SignalBuffer);
 				}
 			}
 			
@@ -786,18 +793,11 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 				Result.Status |= EQueueStatus::Pending;
 				break;
 			}
-			
-			// Record the command buffer timing
-			for(FMetalCommandBuffer* CommandBuffer : Payload->CommandBuffersToExecute)
-			{	
-				CmdBuffersPendingCompletion.Add(CommandBuffer);
+
+			if(Payload->SignalCommandBuffer)
+			{
+				delete Payload->SignalCommandBuffer;
 			}
-			
-			ProcessPendingCommandBuffers();
-			
-			// At this point, the current command list has completed on the GPU.
-			CurrentQueue.PendingInterrupt.Pop();
-			Result.Status |= EQueueStatus::Processed;
 			
 #if RHI_NEW_GPU_PROFILER
 			if (!Payload->EventStream.IsEmpty())
@@ -821,7 +821,7 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 				
 				for (FMetalRHIRenderQuery* TimestampQuery : Payload->BatchedObjects.TimestampQueries)
 				{
-					MTLCommandBufferPtr CmdBuffer = TimestampQuery->CommandBuffer->GetMTLCmdBuffer();
+					MTL::CommandBuffer* CmdBuffer = TimestampQuery->CommandBuffer->GetMTLCmdBuffer();
 					
 					// If there are no commands in the command buffer then this can be zero
 					// In this case GPU start time is also not correct - we need to fall back standard behaviour
@@ -870,7 +870,17 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 			}
 
 			// We're done with this payload now.
-
+			for(FMetalCommandBuffer* CommandBuffer : Payload->CommandBuffersToExecute)
+			{	
+				CmdBuffersPendingCompletion.Add(CommandBuffer);
+			}
+			
+			ProcessPendingCommandBuffers();
+			
+			// At this point, the current command list has completed on the GPU.
+			CurrentQueue.PendingInterrupt.Pop();
+			Result.Status |= EQueueStatus::Processed;
+			
 			// GPU resources the payload is holding a reference to will be cleaned up here.
 			// E.g. command list allocators, which get recycled on the parent device.
 			delete Payload;

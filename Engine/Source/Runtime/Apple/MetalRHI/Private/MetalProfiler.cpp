@@ -393,11 +393,11 @@ FString IMetalStatsScope::GetJSONRepresentation(uint32 Pid)
 	return JSONOutput;
 }
 
-FMetalCommandBufferStats::FMetalCommandBufferStats(MTLCommandBufferPtr CommandBuffer, uint64 InGPUThreadIndex)
+FMetalCommandBufferStats::FMetalCommandBufferStats(MTL::CommandBuffer* CommandBuffer, uint64 InGPUThreadIndex)
 {
 	CmdBuffer = CommandBuffer;
 	
-	Name = FString::Printf(TEXT("CommandBuffer: %p %s"), CmdBuffer.get(), *NSStringToFString(CmdBuffer->label()));
+	Name = FString::Printf(TEXT("CommandBuffer: %p %s"), CmdBuffer, *NSStringToFString(CmdBuffer->label()));
 	
 	CPUThreadIndex = FPlatformTLS::GetCurrentThreadId();
 	GPUThreadIndex = InGPUThreadIndex;
@@ -409,7 +409,7 @@ FMetalCommandBufferStats::~FMetalCommandBufferStats()
 {
 }
 
-void FMetalCommandBufferStats::Start(MTLCommandBufferPtr& CommandBuffer)
+void FMetalCommandBufferStats::Start(MTL::CommandBuffer*& CommandBuffer)
 {
 	CPUStartTime = FPlatformTime::ToMilliseconds64(mach_absolute_time()) * 1000.0;
 	CPUEndTime = 0;
@@ -418,7 +418,7 @@ void FMetalCommandBufferStats::Start(MTLCommandBufferPtr& CommandBuffer)
 	GPUEndTime = 0;
 }
 
-void FMetalCommandBufferStats::End(MTLCommandBufferPtr& CommandBuffer)
+void FMetalCommandBufferStats::End(MTL::CommandBuffer*& CommandBuffer)
 {
 	check(CommandBuffer == CmdBuffer);
 	
@@ -474,10 +474,10 @@ FMetalDisplayStats::~FMetalDisplayStats()
 {
 }
 
-void FMetalDisplayStats::Start(MTLCommandBufferPtr& Buffer)
+void FMetalDisplayStats::Start(MTL::CommandBuffer*& Buffer)
 {
 }
-void FMetalDisplayStats::End(MTLCommandBufferPtr& Buffer)
+void FMetalDisplayStats::End(MTL::CommandBuffer*& Buffer)
 {
 }
 
@@ -510,11 +510,11 @@ void FMetalCPUStats::End(void)
 	CPUEndTime = FPlatformTime::ToMilliseconds64(mach_absolute_time()) * 1000.0;
 }
 
-void FMetalCPUStats::Start(MTLCommandBufferPtr& Buffer)
+void FMetalCPUStats::Start(MTL::CommandBuffer*& Buffer)
 {
 	
 }
-void FMetalCPUStats::End(MTLCommandBufferPtr& Buffer)
+void FMetalCPUStats::End(MTL::CommandBuffer*& Buffer)
 {
 	
 }
@@ -685,7 +685,7 @@ FMetalCPUStats* FMetalProfiler::AddCPUStat(FString const& Name)
 	}
 }
 
-FMetalCommandBufferStats* FMetalProfiler::AllocateCommandBuffer(MTLCommandBufferPtr Buffer, uint64 GPUThreadIndex)
+FMetalCommandBufferStats* FMetalProfiler::AllocateCommandBuffer(MTL::CommandBuffer* Buffer, uint64 GPUThreadIndex)
 {
 	return new FMetalCommandBufferStats(Buffer, GPUThreadIndex);
 }

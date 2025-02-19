@@ -21,10 +21,16 @@ public:
 	: EventStream(Queue.GetProfilerQueue())
 #endif
     {
-        CommandBuffer = NS::RetainPtr(InCommandBuffer);
+        CommandBuffer = InCommandBuffer;
+		CommandBuffer->retain();
     }
+	
+	~FMetalCommandBuffer()
+	{
+		CommandBuffer->release();
+	}
     
-    FORCEINLINE MTLCommandBufferPtr& GetMTLCmdBuffer() {return CommandBuffer;}
+    FORCEINLINE MTL::CommandBuffer*& GetMTLCmdBuffer() {return CommandBuffer;}
 	
 #if RHI_NEW_GPU_PROFILER == 0
 	FORCEINLINE void SetTimer(FMetalCommandBufferTimer* InTimer)
@@ -142,6 +148,6 @@ public:
 #endif
 	
 private:
-    MTLCommandBufferPtr CommandBuffer;	
+    MTL::CommandBuffer* CommandBuffer;	
 	FMetalCommandBufferTimer* Timer = nullptr;
 };

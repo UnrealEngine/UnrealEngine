@@ -108,6 +108,8 @@ FMetalCommandQueue::~FMetalCommandQueue(void)
 
 FMetalCommandBuffer* FMetalCommandQueue::CreateCommandBuffer(void)
 {
+	MTL_SCOPED_AUTORELEASE_POOL;
+	
 #if PLATFORM_MAC
 	static bool bUnretainedRefs = FParse::Param(FCommandLine::Get(),TEXT("metalunretained"))
 	|| (!FParse::Param(FCommandLine::Get(),TEXT("metalretainrefs"))
@@ -122,12 +124,11 @@ FMetalCommandBuffer* FMetalCommandQueue::CreateCommandBuffer(void)
     CmdBufferDesc->setRetainedReferences(!bUnretainedRefs);
     CmdBufferDesc->setErrorOptions(GMetalCommandBufferDebuggingEnabled ? MTL::CommandBufferErrorOptionEncoderExecutionStatus : MTL::CommandBufferErrorOptionNone);
     
-    MTL::CommandBuffer* CmdBuffer = CommandQueue->commandBuffer(CmdBufferDesc);
-    
-    CmdBufferDesc->release();
-                                                           
+	MTL::CommandBuffer* CmdBuffer = CommandQueue->commandBuffer(CmdBufferDesc);
     FMetalCommandBuffer* CommandBuffer = new FMetalCommandBuffer(CmdBuffer, *this);
     
+	CmdBufferDesc->release();
+	
 	INC_DWORD_STAT(STAT_MetalCommandBufferCreatedPerFrame);
 	return CommandBuffer;
 }
@@ -144,26 +145,6 @@ void FMetalCommandQueue::CommitCommandBuffer(FMetalCommandBuffer* CommandBuffer)
 	{
 		CommandBuffer->GetMTLCmdBuffer()->waitUntilCompleted();
 	}
-	
-	if(IsInRHIThread() || !IsRunningRHIInSeparateThread())
-	{
-		FMetalDynamicRHI::Get().DeferredDelete([CommandBuffer]() {
-			delete CommandBuffer;
-		});
-	}
-	else
-	{
-		// Deferred deletes need to run on the RHI thread
-		FFunctionGraphTask::CreateAndDispatchWhenReady(
-		   [CommandBuffer]()
-		   {
-			   FMetalDynamicRHI::Get().DeferredDelete([CommandBuffer]() {
-				   delete CommandBuffer;
-			   });
-		   },
-		   QUICK_USE_CYCLE_STAT(FExecuteRHIThreadTask, STATGROUP_TaskGraphTasks), nullptr, ENamedThreads::RHIThread);	
-	}
-		
 }
 
 FMetalFence* FMetalCommandQueue::CreateFence(NS::String* Label) const

@@ -240,8 +240,8 @@ struct IMetalStatsScope
 	
 	virtual ~IMetalStatsScope();
 	
-	virtual void Start(MTLCommandBufferPtr& CommandBuffer) = 0;
-	virtual void End(MTLCommandBufferPtr& CommandBuffer) = 0;
+	virtual void Start(MTL::CommandBuffer*& CommandBuffer) = 0;
+	virtual void End(MTL::CommandBuffer*& CommandBuffer) = 0;
 	
 	FString GetJSONRepresentation(uint32 PID);
 };
@@ -254,8 +254,8 @@ struct FMetalCPUStats : public IMetalStatsScope
 	void Start(void);
 	void End(void);
 	
-	virtual void Start(MTLCommandBufferPtr& CommandBuffer) final override;
-	virtual void End(MTLCommandBufferPtr& CommandBuffer) final override;
+	virtual void Start(MTL::CommandBuffer*& CommandBuffer) final override;
+	virtual void End(MTL::CommandBuffer*& CommandBuffer) final override;
 };
 
 struct FMetalDisplayStats : public IMetalStatsScope
@@ -263,8 +263,8 @@ struct FMetalDisplayStats : public IMetalStatsScope
 	FMetalDisplayStats(uint32 DisplayID, double OutputSeconds, double Duration);
 	virtual ~FMetalDisplayStats();
 	
-	virtual void Start(MTLCommandBufferPtr& CommandBuffer) final override;
-	virtual void End(MTLCommandBufferPtr& CommandBuffer) final override;
+	virtual void Start(MTL::CommandBuffer*& CommandBuffer) final override;
+	virtual void End(MTL::CommandBuffer*& CommandBuffer) final override;
 };
 
 enum EMTLFenceType
@@ -275,13 +275,13 @@ enum EMTLFenceType
 
 struct FMetalCommandBufferStats : public IMetalStatsScope
 {
-	FMetalCommandBufferStats(MTLCommandBufferPtr CommandBuffer, uint64 GPUThreadIndex);
+	FMetalCommandBufferStats(MTL::CommandBuffer* CommandBuffer, uint64 GPUThreadIndex);
 	virtual ~FMetalCommandBufferStats();
 	
-	virtual void Start(MTLCommandBufferPtr& CommandBuffer) final override;
-	virtual void End(MTLCommandBufferPtr& CommandBuffer) final override;
+	virtual void Start(MTL::CommandBuffer*& CommandBuffer) final override;
+	virtual void End(MTL::CommandBuffer*& CommandBuffer) final override;
 
-	MTLCommandBufferPtr CmdBuffer;
+	MTL::CommandBuffer* CmdBuffer;
 };
 
 class FMetalRHICommandContext;
@@ -342,7 +342,7 @@ public:
 	void EncodeDispatch(FMetalCommandBufferStats* CmdBufStats, char const* DrawCall);
 	
 	FMetalCPUStats* AddCPUStat(FString const& Name);
-	FMetalCommandBufferStats* AllocateCommandBuffer(MTLCommandBufferPtr CommandBuffer, uint64 GPUThreadIndex);
+	FMetalCommandBufferStats* AllocateCommandBuffer(MTL::CommandBuffer* CommandBuffer, uint64 GPUThreadIndex);
 	void AddCommandBuffer(FMetalCommandBufferStats* CommandBuffer);
 	virtual void PushEvent(const TCHAR* Name, FColor Color) final override;
 	virtual void PopEvent() final override;
