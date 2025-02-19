@@ -6,6 +6,7 @@
 #include "HierarchyTableDefaultTypes.h"
 #include "DefaultHierarchyTableTypeHandler.h"
 #include "FloatColumn.h"
+#include "SHierarchyTable.h"
 
 void FHierarchyTableEditorModule::StartupModule()
 {
@@ -91,6 +92,11 @@ TArray<TSharedPtr<IHierarchyTableColumn>> FHierarchyTableEditorModule::GetElemen
 	}
 
 	return TArray<TSharedPtr<IHierarchyTableColumn>>();
+}
+
+TSharedRef<IHierarchyTable> FHierarchyTableEditorModule::CreateHierarchyTableWidget(const TObjectPtr<UHierarchyTable> HierarchyTable)
+{
+	return SNew(SHierarchyTable, HierarchyTable);
 }
 
 IMPLEMENT_MODULE(FHierarchyTableEditorModule, HierarchyTableEditor)

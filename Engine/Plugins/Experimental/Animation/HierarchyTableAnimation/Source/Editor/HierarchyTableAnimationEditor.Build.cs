@@ -10,6 +10,7 @@ public class HierarchyTableAnimationEditor : ModuleRules
 		ShortName = "HTAnimEd";
 
 		PrivateDependencyModuleNames.AddAll(
+			"AssetDefinition",
 			"Core",
 			"CoreUObject",
 			"Engine", 

@@ -9,6 +9,7 @@
 #include "UObject/ObjectKey.h"
 
 struct IHierarchyTableColumn;
+class IHierarchyTable;
 
 class FHierarchyTableEditorModule : public IModuleInterface
 {
@@ -16,6 +17,8 @@ public:
 	virtual void StartupModule() override;
 	
 	virtual void ShutdownModule() override;
+
+	HIERARCHYTABLEEDITOR_API TSharedRef<IHierarchyTable> CreateHierarchyTableWidget(const TObjectPtr<UHierarchyTable> HierarchyTable);
 
 	HIERARCHYTABLEEDITOR_API void RegisterTableType(const UScriptStruct* TableType, const UClass* Handler);
 

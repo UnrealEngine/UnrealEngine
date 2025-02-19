@@ -3,8 +3,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Widgets/SCompoundWidget.h"
 
-class IHierarchyTable
+class IHierarchyTable : public SCompoundWidget
 {
 public:
 	virtual int32 GetSelectedEntryIndex() const = 0;

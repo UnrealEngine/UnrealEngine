@@ -14,7 +14,7 @@ class SHierarchyTableRow;
 class UHierarchyTable;
 class UHierarchyTable_TableTypeHandler;
 
-class SHierarchyTable : public SCompoundWidget, public IHierarchyTable, public FSelfRegisteringEditorUndoClient, public FGCObject
+class SHierarchyTable : public IHierarchyTable, public FSelfRegisteringEditorUndoClient, public FGCObject
 {
 public:
 	friend SHierarchyTableRow;
