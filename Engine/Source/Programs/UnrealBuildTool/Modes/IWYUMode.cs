@@ -366,11 +366,7 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				IEnumerable<StartupTraceListener> StartupListeners = Trace.Listeners.OfType<StartupTraceListener>();
-				if (StartupListeners.Any())
-				{
-					Trace.Listeners.Remove(StartupListeners.First());
-				}
+				Log.RemoveStartupTraceListener();
 			}
 
 			// Create the build configuration object, and read the settings
