@@ -32,6 +32,7 @@ FHierarchyTableBlendProfile::FHierarchyTableBlendProfile(TObjectPtr<UHierarchyTa
 	}
 	else if (InHierarchyTable->IsElementType<FHierarchyTable_ElementType_Mask>())
 	{
+		// Update bone weights
 		for (int32 BoneIndex = 0; BoneIndex < BoneCount; ++BoneIndex)
 		{
 			if (const FHierarchyTableEntryData* EntryData = InHierarchyTable->GetTableEntry(BoneIndex))
@@ -43,6 +44,26 @@ FHierarchyTableBlendProfile::FHierarchyTableBlendProfile(TObjectPtr<UHierarchyTa
 				BoneBlendWeights.Add(0.0f);
 			}
 		}
+
+		// Update curve and attribute weights
+		{
+			CurveBlendWeights.Empty();
+			AttributeBlendWeights.Empty();
+
+			for (const FHierarchyTableEntryData& Entry : InHierarchyTable->GetTableData())
+			{
+				if (Entry.TablePayload.Get<FHierarchyTable_TablePayloadType_Skeleton>().EntryType == ESkeletonHierarchyTable_TablePayloadEntryType::Curve)
+				{
+					const float EntryWeight = Entry.GetValue<FHierarchyTable_ElementType_Mask>()->Value;
+					CurveBlendWeights.Add<UE::Anim::FCurveElement>({ Entry.Identifier, EntryWeight });
+				}
+				else if (Entry.TablePayload.Get<FHierarchyTable_TablePayloadType_Skeleton>().EntryType == ESkeletonHierarchyTable_TablePayloadEntryType::Attribute)
+				{
+					const float EntryWeight = Entry.GetValue<FHierarchyTable_ElementType_Mask>()->Value;
+					AttributeBlendWeights.Add(FNamedFloat(Entry.Identifier, EntryWeight));
+				}
+			}
+		}
 	}
 	else
 	{
@@ -51,6 +72,21 @@ FHierarchyTableBlendProfile::FHierarchyTableBlendProfile(TObjectPtr<UHierarchyTa
 		{
 			BoneBlendWeights.Add(1.0f);
 		}
+	}
+}
+
+FHierarchyTableBlendProfile::FHierarchyTableBlendProfile(const TObjectPtr<USkeleton> InSkeleton)
+{
+	if (InSkeleton)
+	{
+		Skeleton = InSkeleton;
+		const int32 BoneCount = Skeleton->GetReferenceSkeleton().GetNum();
+		BoneBlendWeights.SetNumZeroed(BoneCount);
+	}
+	else
+	{
+		Skeleton = nullptr;
+		BoneBlendWeights.SetNumZeroed(0);
 	}
 }
 
@@ -77,4 +113,14 @@ int32 FHierarchyTableBlendProfile::GetPerBoneInterpolationIndex(const FSkeletonP
 TObjectPtr<USkeleton> FHierarchyTableBlendProfile::GetSkeleton() const
 {
 	return Skeleton;
+}
+
+const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& FHierarchyTableBlendProfile::GetCurveBlendWeights() const
+{
+	return CurveBlendWeights;
+}
+
+const TArray<FHierarchyTableBlendProfile::FNamedFloat>& FHierarchyTableBlendProfile::GetAttributeBlendWeights() const
+{
+	return AttributeBlendWeights;
 }

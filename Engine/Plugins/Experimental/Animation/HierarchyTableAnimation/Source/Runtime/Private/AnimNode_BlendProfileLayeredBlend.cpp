@@ -10,8 +10,8 @@
 #include "MaskProfile/HierarchyTableTypeMask.h"
 #include "Animation/AttributeTypes.h"
 #include "Animation/IAttributeBlendOperator.h"
-#include "Hash/CityHash.h"
 #include "SkeletonHierarchyTableType.h"
+#include "HierarchyTableBlendProfile.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_BlendProfileLayeredBlend)
 
@@ -24,76 +24,60 @@ void FAnimNode_BlendProfileLayeredBlend::Initialize_AnyThread(const FAnimationIn
 	BlendPose.Initialize(Context);
 }
 
-
-void FAnimNode_BlendProfileLayeredBlend::RebuildPerBoneBlendWeights(const USkeleton* InSkeleton)
-{
-	if (InSkeleton)
-	{
-		CreateMaskWeights(InSkeleton);
-
-		SkeletonGuid = InSkeleton->GetGuid();
-		VirtualBoneGuid = InSkeleton->GetVirtualBoneGuid();
-	}
-}
-
 bool FAnimNode_BlendProfileLayeredBlend::ArePerBoneBlendWeightsValid(const USkeleton* InSkeleton) const
 {
-	return (InSkeleton != nullptr && InSkeleton->GetGuid() == SkeletonGuid && InSkeleton->GetVirtualBoneGuid() == VirtualBoneGuid);
+	return (InSkeleton != nullptr && InSkeleton->GetGuid() == SkeletonGuid && InSkeleton->GetVirtualBoneGuid() == VirtualBoneGuid && CachedMaskTable == MaskTable);
 }
 
-void FAnimNode_BlendProfileLayeredBlend::UpdateCachedBoneData(const FBoneContainer& RequiredBones, const USkeleton* Skeleton)
+void FAnimNode_BlendProfileLayeredBlend::UpdateCachedBoneData(const FBoneContainer& RequiredBones, USkeleton* Skeleton)
 {
-	if (RequiredBones.GetSerialNumber() == RequiredBonesSerialNumber)
+	if (ArePerBoneBlendWeightsValid(Skeleton) && RequiredBonesSerialNumber == RequiredBones.GetSerialNumber())
 	{
 		return;
 	}
+
+	if (Skeleton && MaskTable && MaskTable->IsTableType<FHierarchyTable_TableType_Skeleton>())
+	{
+		const FHierarchyTable_TableType_Skeleton& SkeletonMetadata = MaskTable->GetTableMetadata<FHierarchyTable_TableType_Skeleton>();
+
+		if (SkeletonMetadata.Skeleton == Skeleton)
+		{
+			HierarchyTableBlendProfile = FHierarchyTableBlendProfile(MaskTable);
+		}
+	}
+	else
+	{
+		HierarchyTableBlendProfile = FHierarchyTableBlendProfile(Skeleton);
+	}
 	
-	// Update cached mask weights
+	// Update DesiredBoneBlendWeights
 	{
-		CachedCurveMaskWeights.Empty();
-		//CachedAttributeMaskWeights.Empty();
+		const TArray<FBoneIndexType>& RequiredBoneIndices = RequiredBones.GetBoneIndicesArray();
+		const int32 NumRequiredBones = RequiredBoneIndices.Num();
+		DesiredBoneBlendWeights.SetNumZeroed(NumRequiredBones);
 
-		for (const FHierarchyTableEntryData& Entry : MaskTable->GetTableData())
+		for (int32 RequiredBoneIndex = 0; RequiredBoneIndex < NumRequiredBones; RequiredBoneIndex++)
 		{
-			if (Entry.TablePayload.Get<FHierarchyTable_TablePayloadType_Skeleton>().EntryType == ESkeletonHierarchyTable_TablePayloadEntryType::Curve)
+			const int32 SkeletonBoneIndex = RequiredBones.GetSkeletonIndex(FCompactPoseBoneIndex(RequiredBoneIndex));
+			if (ensure(SkeletonBoneIndex != INDEX_NONE))
 			{
-				const float EntryWeight = Entry.GetValue<FHierarchyTable_ElementType_Mask>()->Value;
-				CachedCurveMaskWeights.Add<UE::Anim::FCurveElement>({ Entry.Identifier, EntryWeight });
+				DesiredBoneBlendWeights[RequiredBoneIndex] = HierarchyTableBlendProfile.GetBoneBlendScale(SkeletonBoneIndex);
 			}
-			/*
-			else if (Entry.EntryType == EHierarchyTableEntryType::Attribute)
-			{
-				const float EntryWeight = Entry.GetValue<FHierarchyTableType_Mask>()->Value;
-				CachedAttributeMaskWeights.Add(FNamedFloat(Entry.Identifier, EntryWeight));
-			}
-			*/
 		}
 	}
 
-	if (!ArePerBoneBlendWeightsValid(Skeleton))
+	// Update CurrentBoneBlendWeights
 	{
-		RebuildPerBoneBlendWeights(Skeleton);
+		CurrentBoneBlendWeights.Reset(DesiredBoneBlendWeights.Num());
+		CurrentBoneBlendWeights.AddZeroed(DesiredBoneBlendWeights.Num());
+
+		//Reinitialize bone blend weights now that we have cleared them
+		UpdateDesiredBoneWeight();
 	}
 
-	// build desired bone weights
-	const TArray<FBoneIndexType>& RequiredBoneIndices = RequiredBones.GetBoneIndicesArray();
-	const int32 NumRequiredBones = RequiredBoneIndices.Num();
-	DesiredBoneBlendWeights.SetNumZeroed(NumRequiredBones);
-	for (int32 RequiredBoneIndex = 0; RequiredBoneIndex < NumRequiredBones; RequiredBoneIndex++)
-	{
-		const int32 SkeletonBoneIndex = RequiredBones.GetSkeletonIndex(FCompactPoseBoneIndex(RequiredBoneIndex));
-		if (ensure(SkeletonBoneIndex != INDEX_NONE))
-		{
-			DesiredBoneBlendWeights[RequiredBoneIndex] = PerBoneBlendWeights[SkeletonBoneIndex];
-		}
-	}
-
-	CurrentBoneBlendWeights.Reset(DesiredBoneBlendWeights.Num());
-	CurrentBoneBlendWeights.AddZeroed(DesiredBoneBlendWeights.Num());
-
-	//Reinitialize bone blend weights now that we have cleared them
-	UpdateDesiredBoneWeight();
-
+	SkeletonGuid = Skeleton ? Skeleton->GetGuid() : FGuid();
+	VirtualBoneGuid = Skeleton ? Skeleton->GetVirtualBoneGuid() : FGuid();
+	CachedMaskTable = MaskTable;
 	RequiredBonesSerialNumber = RequiredBones.GetSerialNumber();
 }
 
@@ -110,6 +94,7 @@ void FAnimNode_BlendProfileLayeredBlend::CacheBones_AnyThread(const FAnimationCa
 void FAnimNode_BlendProfileLayeredBlend::Update_AnyThread(const FAnimationUpdateContext& Context)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(Update_AnyThread)
+
 	bool RootMotionBlendPose = false;
 	float RootMotionWeight = 0.f;
 	const float RootMotionClearWeight = bBlendRootMotionBasedOnRootBone ? 0.f : 1.f;
@@ -186,6 +171,8 @@ void FAnimNode_BlendProfileLayeredBlend::Evaluate_AnyThread(FPoseContext& Output
 
 	// Blend curves
 	{
+		const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& CachedCurveMaskWeights = HierarchyTableBlendProfile.GetCurveBlendWeights();
+
 		FBlendedCurve& OutCurve = OutputPoseData.GetCurve();
 		OutCurve.CopyFrom(BasePoseContext.Curve);
 
@@ -230,6 +217,8 @@ void FAnimNode_BlendProfileLayeredBlend::Evaluate_AnyThread(FPoseContext& Output
 
 	// Blend attributes
 	{
+		const TArray<FHierarchyTableBlendProfile::FNamedFloat>& CachedAttributeMaskWeights = HierarchyTableBlendProfile.GetAttributeBlendWeights();
+
 		using namespace UE::Anim;
 
 		FStackAttributeContainer& BaseAttributes = BasePoseContext.CustomAttributes;
@@ -240,8 +229,7 @@ void FAnimNode_BlendProfileLayeredBlend::Evaluate_AnyThread(FPoseContext& Output
 		// Premultiply masked blend attributes
 		const TArray<TWeakObjectPtr<UScriptStruct>>& BlendUniqueTypes = BlendAttributes.GetUniqueTypes();
 
-		//CachedAttributeMaskWeights.ForEachElement([&BlendUniqueTypes, &BlendAttributes](const FNamedFloat& AttributeMask)
-		for (const FNamedFloat& AttributeMask : CachedAttributeMaskWeights)
+		for (const FHierarchyTableBlendProfile::FNamedFloat& AttributeMask : CachedAttributeMaskWeights)
 		{
 			for (int32 BlendUniqueTypeIndex = 0; BlendUniqueTypeIndex < BlendUniqueTypes.Num(); ++BlendUniqueTypeIndex)
 			{
@@ -251,8 +239,7 @@ void FAnimNode_BlendProfileLayeredBlend::Evaluate_AnyThread(FPoseContext& Output
 				const TWeakObjectPtr<UScriptStruct> AttributeType = BlendUniqueTypes[BlendUniqueTypeIndex];
 				const IAttributeBlendOperator* Operator = UE::Anim::AttributeTypes::GetTypeOperator(AttributeType);
 
-				TWrappedAttribute<FAnimStackAllocator> DefaultData;
-				AttributeType->InitializeStruct(DefaultData.GetPtr<void>());
+				FWrappedAttribute DefaultValue(AttributeType.Get());
 
 				const int32 AttributeIndex = TypedAttributeIdentifiers.IndexOfByPredicate([&AttributeMask](const FAttributeId& InAttribute)
 					{
@@ -272,7 +259,7 @@ void FAnimNode_BlendProfileLayeredBlend::Evaluate_AnyThread(FPoseContext& Output
 						uint8* Value = BlendAttributes.Find(AttributeType.Get(), AttributeId);
 						check(Value != nullptr);
 
-						Operator->Interpolate(DefaultData.GetPtr<void>(), Value, AttributeMask.Value, Value);
+						Operator->Interpolate(DefaultValue.GetPtr<void>(), Value, AttributeMask.Value, Value);
 					}
 					break;
 				}
@@ -293,39 +280,6 @@ void FAnimNode_BlendProfileLayeredBlend::GatherDebugData(FNodeDebugData& DebugDa
 
 	BasePose.GatherDebugData(DebugData.BranchFlow(1.f));
 	BlendPose.GatherDebugData(DebugData.BranchFlow(BlendWeight));
-}
-
-void FAnimNode_BlendProfileLayeredBlend::CreateMaskWeights(const USkeleton* Skeleton)
-{
-	if (!Skeleton)
-	{
-		return;
-	}
-
-	const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
-
-	const int32 NumBones = RefSkeleton.GetNum();
-	PerBoneBlendWeights.Reset(NumBones);
-	PerBoneBlendWeights.AddZeroed(NumBones);
-
-	check(MaskTable->IsTableType<FHierarchyTable_TableType_Skeleton>());
-	check(MaskTable->IsElementType<FHierarchyTable_ElementType_Mask>());
-
-	const FHierarchyTable_TableType_Skeleton& SkeletonMetadata = MaskTable->GetTableMetadata<FHierarchyTable_TableType_Skeleton>();
-
-	for (int32 EntryIndex = 0; EntryIndex < MaskTable->GetTableData().Num(); ++EntryIndex)
-	{
-		const FHierarchyTableEntryData* const EntryData = MaskTable->GetTableEntry(EntryIndex);
-		if (EntryData->TablePayload.Get<FHierarchyTable_TablePayloadType_Skeleton>().EntryType != ESkeletonHierarchyTable_TablePayloadEntryType::Bone)
-		{
-			break;
-		}
-
-		const FHierarchyTable_ElementType_Mask* MaskValue = EntryData->GetValue<FHierarchyTable_ElementType_Mask>();
-		check(MaskValue);
-			
-		PerBoneBlendWeights[EntryIndex] = MaskValue->Value;
-	}
 }
 
 void FAnimNode_BlendProfileLayeredBlend::UpdateDesiredBoneWeight()
