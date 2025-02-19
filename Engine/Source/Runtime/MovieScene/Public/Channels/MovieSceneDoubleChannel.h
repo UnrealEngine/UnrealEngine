@@ -356,6 +356,8 @@ public:
 	*/
 	MOVIESCENE_API void AddKeys(const TArray<FFrameNumber>& InTimes, const TArray<FMovieSceneDoubleValue>& InValues);
 
+	MOVIESCENE_API void UpdateOrAddKeys(const TArrayView<const FFrameNumber> InTimes, const TArrayView<FMovieSceneDoubleValue> InValues);
+
 #if WITH_EDITORONLY_DATA
 	/* Get whether to show this curve in the UI */
 	MOVIESCENE_API bool GetShowCurve() const;

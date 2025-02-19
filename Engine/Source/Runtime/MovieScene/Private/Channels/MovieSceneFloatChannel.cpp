@@ -304,6 +304,13 @@ void FMovieSceneFloatChannel::AddKeys(const TArray<FFrameNumber>& InTimes, const
 	AutoSetTangents();
 }
 
+void FMovieSceneFloatChannel::UpdateOrAddKeys(const TArrayView<const FFrameNumber> InTimes, const TArrayView<FMovieSceneFloatValue> InValues)
+{
+	GetData().UpdateOrAddKeys(InTimes, InValues);
+
+	AutoSetTangents();
+}
+
 #if WITH_EDITORONLY_DATA
 
 bool FMovieSceneFloatChannel::GetShowCurve() const

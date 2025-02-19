@@ -698,6 +698,13 @@ void FMovieSceneDoubleChannel::AddKeys(const TArray<FFrameNumber>& InTimes, cons
 	AutoSetTangents();
 }
 
+void FMovieSceneDoubleChannel::UpdateOrAddKeys(const TArrayView<const FFrameNumber> InTimes, const TArrayView<FMovieSceneDoubleValue> InValues)
+{
+	GetData().UpdateOrAddKeys(InTimes, InValues);
+
+	AutoSetTangents();
+}
+
 #if WITH_EDITORONLY_DATA
 
 bool FMovieSceneDoubleChannel::GetShowCurve() const

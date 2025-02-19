@@ -485,6 +485,66 @@ struct TMovieSceneChannelData : FMovieSceneChannelData
 	}
 
 	/**
+	 * Updates keys with these times in the channel. Will add or insert any missing keys, and replace values of existing keys.
+	 * This assumes that the InTimes array is sorted, as it performs a tape merge to efficiently update the keys.
+	 * 
+	 * @param InTimes Times to update
+	 * @param InValues Values to update
+	 */
+	void UpdateOrAddKeys(const TArrayView<const FFrameNumber> InTimes, const TArrayView<ValueType> InValues)
+	{
+		check(InTimes.Num() == InValues.Num());
+		const int32 UpdateNum = InTimes.Num();
+		int32 CurrIdx = 0;
+		int32 UpdateIdx = 0;
+
+		while (true)
+		{
+			if (UpdateIdx == UpdateNum)
+			{
+				// No more keys to insert
+				break;
+			}
+
+			if (CurrIdx == Times->Num())
+			{
+				// Append the rest of the keys to the end
+				Times->Append(InTimes.RightChop(UpdateIdx));
+				Values->Append(InValues.RightChop(UpdateIdx));
+				break;
+			}
+			if ((*Times)[CurrIdx] == InTimes[UpdateIdx])
+			{
+				// Replace value at the associated time
+				(*Values)[CurrIdx] = InValues[UpdateIdx];
+				CurrIdx++;
+				UpdateIdx++;
+				continue;
+			}
+			if ((*Times)[CurrIdx] > InTimes[UpdateIdx])
+			{
+				// Insert new time value pair
+				Times->Insert(InTimes[UpdateIdx], CurrIdx);
+				Values->Insert(InValues[UpdateIdx], CurrIdx);
+				CurrIdx++;
+				UpdateIdx++;
+				continue;
+			}
+			if ((*Times)[CurrIdx] < InTimes[UpdateIdx])
+			{
+				// Not found insertion slot yet
+				CurrIdx++;
+				continue;
+			}
+		}
+		KeyHandles->Reset();
+		for (int32 Index = 0; Index < Times->Num(); ++Index)
+		{
+			KeyHandles->AllocateHandle(Index);
+		}
+	}
+
+	/**
 	 * Set key times for a number of keys in this channel data
 	 *
 	 * @param InHandles          Array of key handles that should have their times set

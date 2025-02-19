@@ -2851,62 +2851,118 @@ bool UAnimSequencerController::UpdateBoneCurveKeys(const FName& BoneName, const 
 				const bool bContainsBoneControl = Hierarchy->Contains(BoneNameControlKey);
 				const bool bContainsParameter = Section->HasTransformParameter(BoneNameControlKey.Name);
 
-				if (bContainsBone && bContainsBoneControl && bContainsParameter)
-				{			
+				const bool bIsSorted = Algo::IsSorted(TimeValues);
+				if (bContainsBone && bContainsBoneControl && bContainsParameter && bIsSorted)
+				{
 					FTransformParameterNameAndCurves* ParameterCurvePair = Section->GetTransformParameterNamesAndCurves().FindByPredicate([BoneNameControlKey](const FTransformParameterNameAndCurves& Parameter)
 					{
 						return Parameter.ParameterName == BoneNameControlKey.Name;
 					});
 					check(ParameterCurvePair);
-					
-					const FTransform Offset = Hierarchy->GetControlOffsetTransform(Hierarchy->FindChecked<FRigControlElement>(BoneNameControlKey), ERigTransformType::InitialLocal);
 
+					const FTransform Offset = Hierarchy->GetControlOffsetTransform(Hierarchy->FindChecked<FRigControlElement>(BoneNameControlKey), ERigTransformType::InitialLocal);
 					const int32 NumKeys = Keys.Num();
+					TArray<FFrameNumber> InTimes;
+					TArray<FMovieSceneFloatValue> LocationX;
+					TArray<FMovieSceneFloatValue> LocationY;
+					TArray<FMovieSceneFloatValue> LocationZ;
+					TArray<FMovieSceneFloatValue> EulerX;
+					TArray<FMovieSceneFloatValue> EulerY;
+					TArray<FMovieSceneFloatValue> EulerZ;
+					TArray<FMovieSceneFloatValue> ScaleX;
+					TArray<FMovieSceneFloatValue> ScaleY;
+					TArray<FMovieSceneFloatValue> ScaleZ;
+					InTimes.Reserve(NumKeys);
+					LocationX.Reserve(NumKeys);
+					LocationY.Reserve(NumKeys);
+					LocationZ.Reserve(NumKeys);
+					EulerX.Reserve(NumKeys);
+					EulerY.Reserve(NumKeys);
+					EulerZ.Reserve(NumKeys);
+					ScaleX.Reserve(NumKeys);
+					ScaleY.Reserve(NumKeys);
+					ScaleZ.Reserve(NumKeys);
+
 					for (int32 KeyIndex = 0; KeyIndex < NumKeys; ++KeyIndex)
 					{
 						const FTransform& Transform = Keys[KeyIndex];
-						
+
 						FTransform OffsetTransform = UAnimationSequencerDataModel::UseDirectFKControlRigMode ? Transform : Transform.GetRelativeTransform(Offset);
 						OffsetTransform.NormalizeRotation();
-						
+
 						const FFrameNumber& FrameNumber = Model->MovieScene->GetTickResolution().AsFrameTime(TimeValues[KeyIndex]).RoundToFrame();
 						const FVector& Location = OffsetTransform.GetLocation();
 						const FVector& EulerAngles = OffsetTransform.GetRotation().Euler();
 						const FVector& Scale = OffsetTransform.GetScale3D();
-						
-						for (int32 ChannelIndex = 0; ChannelIndex < 3; ++ChannelIndex)
-						{
-							// Translation
-							AddKeyToChannel(&ParameterCurvePair->Translation[ChannelIndex], FrameNumber, static_cast<float>(Location[ChannelIndex]), EMovieSceneKeyInterpolation::Linear);
-							ParameterCurvePair->Translation[ChannelIndex].ClearDefault();
-						
-							// Rotation
-							AddKeyToChannel(&ParameterCurvePair->Rotation[ChannelIndex], FrameNumber, static_cast<float>(EulerAngles[ChannelIndex]), EMovieSceneKeyInterpolation::Linear);
-							ParameterCurvePair->Rotation[ChannelIndex].ClearDefault();
-							
-							// Scaling							
-							AddKeyToChannel(&ParameterCurvePair->Scale[ChannelIndex], FrameNumber, static_cast<float>(Scale[ChannelIndex]), EMovieSceneKeyInterpolation::Linear);
-							ParameterCurvePair->Scale[ChannelIndex].ClearDefault();
-						}
+
+						FMovieSceneFloatValue LocationValueX(Location.X);
+						FMovieSceneFloatValue LocationValueY(Location.Y);
+						FMovieSceneFloatValue LocationValueZ(Location.Z);
+						LocationValueX.InterpMode = ERichCurveInterpMode::RCIM_Linear;
+						LocationValueY.InterpMode = ERichCurveInterpMode::RCIM_Linear;
+						LocationValueZ.InterpMode = ERichCurveInterpMode::RCIM_Linear;
+						FMovieSceneFloatValue EulerValueX(EulerAngles.X);
+						FMovieSceneFloatValue EulerValueY(EulerAngles.Y);
+						FMovieSceneFloatValue EulerValueZ(EulerAngles.Z);
+						EulerValueX.InterpMode = ERichCurveInterpMode::RCIM_Linear;
+						EulerValueY.InterpMode = ERichCurveInterpMode::RCIM_Linear;
+						EulerValueZ.InterpMode = ERichCurveInterpMode::RCIM_Linear;
+						FMovieSceneFloatValue ScaleValueX(Scale.X);
+						FMovieSceneFloatValue ScaleValueY(Scale.Y);
+						FMovieSceneFloatValue ScaleValueZ(Scale.Z);
+						ScaleValueX.InterpMode = ERichCurveInterpMode::RCIM_Linear;
+						ScaleValueY.InterpMode = ERichCurveInterpMode::RCIM_Linear;
+						ScaleValueZ.InterpMode = ERichCurveInterpMode::RCIM_Linear;
+						InTimes.Add(FrameNumber);
+						LocationX.Add(LocationValueX);
+						LocationY.Add(LocationValueY);
+						LocationZ.Add(LocationValueZ);
+						EulerX.Add(EulerValueX);
+						EulerY.Add(EulerValueY);
+						EulerZ.Add(EulerValueZ);
+						ScaleX.Add(ScaleValueX);
+						ScaleY.Add(ScaleValueY);
+						ScaleZ.Add(ScaleValueZ);
 					}
-					
+
+					ParameterCurvePair->Translation[0].UpdateOrAddKeys(InTimes, LocationX);
+					ParameterCurvePair->Translation[1].UpdateOrAddKeys(InTimes, LocationY);
+					ParameterCurvePair->Translation[2].UpdateOrAddKeys(InTimes, LocationZ);
+					ParameterCurvePair->Rotation[0].UpdateOrAddKeys(InTimes, EulerX);
+					ParameterCurvePair->Rotation[1].UpdateOrAddKeys(InTimes, EulerY);
+					ParameterCurvePair->Rotation[2].UpdateOrAddKeys(InTimes, EulerZ);
+					ParameterCurvePair->Scale[0].UpdateOrAddKeys(InTimes, ScaleX);
+					ParameterCurvePair->Scale[1].UpdateOrAddKeys(InTimes, ScaleY);
+					ParameterCurvePair->Scale[2].UpdateOrAddKeys(InTimes, ScaleZ);
+					ParameterCurvePair->Translation[0].ClearDefault();
+					ParameterCurvePair->Translation[1].ClearDefault();
+					ParameterCurvePair->Translation[2].ClearDefault();
+					ParameterCurvePair->Rotation[0].ClearDefault();
+					ParameterCurvePair->Rotation[1].ClearDefault();
+					ParameterCurvePair->Rotation[2].ClearDefault();
+					ParameterCurvePair->Scale[0].ClearDefault();
+					ParameterCurvePair->Scale[1].ClearDefault();
+					ParameterCurvePair->Scale[2].ClearDefault();
 					return true;
 				}
 				else
 				{
 					if (!bContainsBone)
 					{
-						ReportWarningf(LOCTEXT("FailedToFindHierarchyBone", "Unable to find RigBone with name {0}"), FText::FromName(BoneName));						
+						ReportWarningf(LOCTEXT("FailedToFindHierarchyBone", "Unable to find RigBone with name {0}"), FText::FromName(BoneName));
 					}
-
 					if (!bContainsBoneControl)
 					{
-						ReportWarningf(LOCTEXT("BoneControlElementNotFound", "Failed to find Bone control with name {0}"), FText::FromName(BoneNameControlKey.Name));			
+						ReportWarningf(LOCTEXT("BoneControlElementNotFound", "Failed to find Bone control with name {0}"), FText::FromName(BoneNameControlKey.Name));
 					}
-					
+
 					if (!bContainsParameter)
 					{
-						ReportWarningf(LOCTEXT("BoneControlParameterNotFound", "Failed to find Bone control curve with name {0}"), FText::FromName(BoneNameControlKey.Name));			
+						ReportWarningf(LOCTEXT("BoneControlParameterNotFound", "Failed to find Bone control curve with name {0}"), FText::FromName(BoneNameControlKey.Name));
+					}
+					if (!bIsSorted)
+					{
+						ReportWarning(LOCTEXT("TimeValuesNotSorted", "Given Time Values are not sorted"));
 					}
 				}
 			}
