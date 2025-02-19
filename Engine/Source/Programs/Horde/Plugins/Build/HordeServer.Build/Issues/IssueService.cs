@@ -15,7 +15,6 @@ using EpicGames.Horde.Logs;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 using HordeServer.Commits;
-using HordeServer.Issues.External;
 using HordeServer.Jobs;
 using HordeServer.Logs;
 using HordeServer.Streams;
