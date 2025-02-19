@@ -434,6 +434,10 @@ bool UMVVMEditorSubsystem::ReparentViewModel(UWidgetBlueprint* WidgetBlueprint, 
 FMVVMBlueprintViewBinding& UMVVMEditorSubsystem::AddBinding(UWidgetBlueprint* WidgetBlueprint)
 {
 	UMVVMBlueprintView* View = RequestView(WidgetBlueprint);
+
+	FScopedTransaction Transaction(LOCTEXT("MVVMAddBinding", "MVVM Add Binding"));
+	View->Modify();
+
 	return View->AddDefaultBinding();
 }
 
@@ -441,6 +445,9 @@ void UMVVMEditorSubsystem::RemoveBinding(UWidgetBlueprint* WidgetBlueprint, cons
 {
 	if (UMVVMBlueprintView* View = GetView(WidgetBlueprint))
 	{
+		FScopedTransaction Transaction(LOCTEXT("MVVMRemoveBinding", "MVVM Remove Binding"));
+		View->Modify();
+
 		View->RemoveBinding(&Binding);
 	}
 }
@@ -450,6 +457,10 @@ UMVVMBlueprintViewEvent* UMVVMEditorSubsystem::AddEvent(UWidgetBlueprint* Widget
 	if (GetDefault<UMVVMDeveloperProjectSettings>()->bAllowBindingEvent)
 	{
 		UMVVMBlueprintView* View = RequestView(WidgetBlueprint);
+
+		FScopedTransaction Transaction(LOCTEXT("MVVMRemoveEvent", "MVVM Add Event"));
+		View->Modify();
+
 		return View->AddDefaultEvent();
 	}
 	return nullptr;
@@ -459,6 +470,9 @@ void UMVVMEditorSubsystem::RemoveEvent(UWidgetBlueprint* WidgetBlueprint, UMVVMB
 {
 	if (UMVVMBlueprintView* View = GetView(WidgetBlueprint))
 	{
+		FScopedTransaction Transaction(LOCTEXT("MVVMRemoveEvent", "MVVM Remove Event"));
+		View->Modify();
+
 		View->RemoveEvent(Event);
 	}
 }
@@ -469,7 +483,12 @@ UMVVMBlueprintViewCondition* UMVVMEditorSubsystem::AddCondition(UWidgetBlueprint
 	{
 		return nullptr;
 	}
+
 	UMVVMBlueprintView* View = RequestView(WidgetBlueprint);
+
+	FScopedTransaction Transaction(LOCTEXT("MVVMAddCondition", "MVVM Add Condition"));
+	View->Modify();
+
 	return View->AddDefaultCondition();
 }
 
@@ -477,6 +496,9 @@ void UMVVMEditorSubsystem::RemoveCondition(UWidgetBlueprint* WidgetBlueprint, UM
 {
 	if (UMVVMBlueprintView* View = GetView(WidgetBlueprint))
 	{
+		FScopedTransaction Transaction(LOCTEXT("MVVMRemoveCondition", "MVVM Remove Condition"));
+		View->Modify();
+
 		View->RemoveCondition(Condition);
 	}
 }

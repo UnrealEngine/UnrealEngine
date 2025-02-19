@@ -296,6 +296,7 @@ UMVVMBlueprintViewEvent* UMVVMBlueprintView::DuplicateEvent(UMVVMBlueprintViewEv
 	Events.Add(NewEvent);
 
 	OnBindingsAdded.Broadcast();
+	OnBindingsUpdated.Broadcast();
 
 	FBlueprintEditorUtils::MarkBlueprintAsModified(GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint());
 
@@ -662,6 +663,16 @@ void UMVVMBlueprintView::PostEditChangeChainProperty(FPropertyChangedChainEvent&
 	{
 		OnEventsUpdated.Broadcast();
 	}
+}
+
+void UMVVMBlueprintView::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	OnBindingsUpdated.Broadcast();
+	OnViewModelsUpdated.Broadcast();
+	OnEventsUpdated.Broadcast();
+	OnConditionsUpdated.Broadcast();
 }
 
 void UMVVMBlueprintView::AddAssetTags(TArray<FAssetRegistryTag>& OutTags) const
