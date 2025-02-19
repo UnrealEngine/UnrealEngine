@@ -41,6 +41,7 @@
 #include <IOKit/ps/IOPowerSources.h>
 #include <IOKit/ps/IOPSKeys.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
+#include <SystemConfiguration/SystemConfiguration.h>
 #include <mach-o/dyld.h>
 #include <libproc.h>
 #include <notify.h>
@@ -1686,6 +1687,26 @@ bool FMacPlatformMisc::GetDiskTotalAndFreeSpace(const FString& InPath, uint64& T
 bool FMacPlatformMisc::HasSeparateChannelForDebugOutput()
 {
 	return FPlatformMisc::IsDebuggerPresent() || isatty(STDOUT_FILENO) || isatty(STDERR_FILENO);
+}
+
+FString FMacPlatformMisc::GetBonjourName()
+{
+	static FString BonjourName = TEXT("");
+	if (BonjourName.IsEmpty())
+	{
+		CFStringRef LocalHostNameRef = SCDynamicStoreCopyLocalHostName(NULL);
+		if (LocalHostNameRef != nullptr)
+		{
+			// Per the Bonjour docs, https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/NetServices/Articles/domainnames.html
+			// the maximum length of the host name and of the fully qualified domain name (FQDN) is 63 bytes per label and 255 bytes per FQDN.
+			TCHAR Result[256] = TEXT("");
+			FPlatformString::CFStringToTCHAR(LocalHostNameRef, Result);
+			BonjourName = FString(Result);
+			CFRelease(LocalHostNameRef);
+		}
+	}
+
+	return BonjourName;
 }
 
 FString FMacPlatformMisc::GetCPUVendor()

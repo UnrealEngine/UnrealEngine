@@ -989,7 +989,25 @@ bool FStorageServerPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR*
 					{
 						if (FString RemoteHostNameStr = RemoteHostName->AsString(); !RemoteHostNameStr.IsEmpty())
 						{
-							HostAddrs.Add(RemoteHostNameStr);
+#if PLATFORM_IOS
+							if (RemoteHostNameStr.StartsWith("macserver://"))
+							{
+								FString MacHostName = RemoteHostNameStr.RightChop(12);
+								if (!MacHostName.IsEmpty())
+								{
+									// As this is the fastest connection when on USB-C, set this as the first to test
+									// TODO: what about when using USB2?? Should we detect device type?
+									HostAddrs.Insert(MacHostName + TEXT(".local"), 0);
+								
+									// Some macs drop the ".local", so try that as well, but as a last resort
+									HostAddrs.Add(MacHostName);
+								}
+							}
+							else
+#endif 
+							{
+								HostAddrs.Add(RemoteHostNameStr);
+							}
 						}
 					}
 				}

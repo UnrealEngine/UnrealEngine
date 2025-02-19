@@ -46,6 +46,7 @@ struct CORE_API FMacPlatformMisc : public FApplePlatformMisc
 	static bool HasPlatformFeature(const TCHAR* FeatureName);
 	static bool GetDiskTotalAndFreeSpace(const FString& InPath, uint64& TotalNumberOfBytes, uint64& NumberOfFreeBytes);
 	static bool HasSeparateChannelForDebugOutput();
+	static FString GetBonjourName();
 
 	/** 
 	 * Determines the shader format for the plarform

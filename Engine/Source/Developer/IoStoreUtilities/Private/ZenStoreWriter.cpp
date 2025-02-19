@@ -471,6 +471,27 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 						{
 							Writer->WriteValue(Address->ToString(false));
 						}
+#if PLATFORM_MAC
+						// Store the Bonjour hostname when on a mac so that the client can attempt to connect via USB.
+						// This is done since the "Link Local" IP of the USB connection changes everytime
+						// the cable is plugged in, so there is no stable IP to save.
+						bool bAppleTarget = TargetPlatformFName == TEXT("IOS") || TargetPlatformFName == TEXT("TVOS");
+						if (bAppleTarget)
+						{
+							FString MacBonjourName = FPlatformMisc::GetBonjourName();
+							
+							// If there is no Bonjour name, fallback to the mac's hostname
+							if (MacBonjourName.IsEmpty())
+							{
+								MacBonjourName = FPlatformProcess::ComputerName();
+							}
+							
+							if (!MacBonjourName.IsEmpty())
+							{
+								Writer->WriteValue(TEXT("macserver://") + MacBonjourName);
+							}
+						}
+#endif
 						Writer->WriteArrayEnd();
 					}
 				}
