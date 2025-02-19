@@ -115,7 +115,7 @@ namespace UnsyncUI
 	{
 		private CancellationTokenSource cts;
 		public string Stream => Template.Stream;
-		public string CL => Template.CL;
+		public UInt64 CL => Template.CL == null ? 0 : (UInt64)Template.CL;
 		public string Suffix => Template.Suffix == null ? "" : Template.Suffix;
 
 		public Config.Directory RootDir { get; }
@@ -257,7 +257,7 @@ namespace UnsyncUI
 
 			foreach (var term in searchTerms.Split(' '))
 			{
-				if (!build.CL.Contains(term, StringComparison.InvariantCultureIgnoreCase)
+				if (!build.CL.ToString().Contains(term, StringComparison.InvariantCultureIgnoreCase)
 				&& !build.Stream.Contains(term, StringComparison.InvariantCultureIgnoreCase)
 				&& !build.Suffix.Contains(term, StringComparison.InvariantCultureIgnoreCase))
 				{
@@ -542,7 +542,7 @@ namespace UnsyncUI
 		{
 			if (selectedBuild != null)
 			{
-				CopyStringToClipboard(selectedBuild.CL);
+				CopyStringToClipboard(selectedBuild.CL.ToString());
 			}
 		}
 

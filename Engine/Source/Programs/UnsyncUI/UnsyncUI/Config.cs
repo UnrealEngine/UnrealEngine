@@ -32,7 +32,7 @@ namespace UnsyncUI
 		internal struct BuildTemplate
 		{
 			public string Stream;
-			public string CL;
+			public UInt64? CL;
 			public string Suffix;
 			public string Platform;
 			public string Flavor;
@@ -95,7 +95,12 @@ namespace UnsyncUI
 				}
 				if (CL != null)
 				{
-					template.CL = RegexReplace(CL);
+					string CLString = RegexReplace(CL);
+					UInt64 CLNum = 0;
+					if (UInt64.TryParse(CLString, out CLNum))
+					{
+						template.CL = CLNum;
+					}
 				}
 				if (Suffix != null)
 				{
