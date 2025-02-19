@@ -336,6 +336,5 @@ void FPreviewScene::SaveSettings(const TCHAR* Section)
 
 FLinearColor FPreviewScene::GetBackgroundColor() const
 {
-	FLinearColor BackgroundColor = FColor(55, 55, 55);
-	return BackgroundColor;
+	return FLinearColor(0.05f, 0.05f, 0.05f);
 }
