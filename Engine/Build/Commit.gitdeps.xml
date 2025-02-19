@@ -35604,6 +35604,66 @@
     <File Name="Engine/Content/Editor/Slate/Docking/Tab_Foreground.png" Hash="ea44f304f3a9176a2866c16280cdf12d38690aa6" />
     <File Name="Engine/Content/Editor/Slate/Docking/Tab_Hovered.png" Hash="ca9966557b2c22932a3b351fb7074c8780a4f017" />
     <File Name="Engine/Content/Editor/Slate/Docking/Tab_Inactive.png" Hash="2067bdc3f01cf00d94d393b88f2c356ce04e95b0" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/ClassIcons/TextureEdgeColor.png" Hash="651991b9cb3d92aad77bc2a74c768384b1dc214b" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/DragHandle.svg" Hash="eb61c0d16c83e8b5bb152103f37eb70e6771b8dd" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/BaseToggle_16x.png" Hash="25e15e9a407a0ce023cd7b4e34062e5063df1e7e" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/ChainLinked.svg" Hash="33fba7ac29fb3b109b24b125fd140da830154094" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/ChainLinked_Horizontal.svg" Hash="8bb5deee641e3bccab3b92c9b85d1eccdf3fbfdf" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/ChainLinked_Vertical.svg" Hash="85d79c9061c71963ffbb8d37c0e8a0dd6f8122a6" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/ChainUnlinked.svg" Hash="20813bd22a4dd66e5bff209412d9b2e6653ef574" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/ChainUnlinked_Horizontal.svg" Hash="aa518957caf64a05731b65a8276af9a9a47c2a89" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/ChainUnlinked_Vertical.svg" Hash="4483d15811ddbf74ed817fdadae2aa31124b0195" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/Disable.svg" Hash="2f476f9b83f857f9e27d01713fe7b8657b3babf5" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/Duplicate_40x.png" Hash="a3896564172131686d700c69e792cf8e287d5c0c" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/Enable.svg" Hash="89c4b97082db234ee138d0d7e12a325780221b3e" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/LayerAdd.png" Hash="e11c018c44edd7b1d8c4b334e44e8a688dd636ad" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/LayerRemove.png" Hash="fb75133eebded23600a0de9874bf558cf2517c75" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/Layout/LayoutBottomToTop_16x.png" Hash="e27ce82f7a5d0db8df84c17ecbe810320018267a" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/Layout/LayoutLeftToRight_16x.png" Hash="ddbedf1cdb48976b5c0e5ae2319963490235967b" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/Layout/LayoutRightToLeft_16x.png" Hash="fd0e0cda2ac822e40b20fba8b9f09833634e931b" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/Layout/LayoutTopToBottom_16x.png" Hash="4b2acd7f66535eb36620e6e4dfb88b168e311386" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/Layout/LayoutVerticalChildDetails_16x.png" Hash="a166772d3d7a0fa87eb96b0eb91ca9ae16d233d1" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/Lock.svg" Hash="8ccdc51475e93ac619623e4a69c8433dcc7a8233" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/MaskToggle_16x.png" Hash="3d65ca0c6cc0fdc61871a83cd1667e11f9e39c9b" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/MaterialTypeDefaultLit.png" Hash="b953b6044abc1ba7f2434569d2afcd17d5afb5bf" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/MaterialTypeUnlit.png" Hash="4b0ced11e42518a3361ae65d2a2acb53d71fd4dc" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/Normalize.svg" Hash="b313d0121d04d9f22138528fd361d0712653ffa6" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/Remove_16px.png" Hash="aff1b14c492ba4b96e0cd2b0dcafbd656b31d6de" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/Unlock.svg" Hash="f26ff850012d9914e209eaeaa79bcb68670c8a02" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/EditorIcons/WhiteBall.png" Hash="8f8974a2ade1010265000282316b26a3ea5834ab" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/Fx.svg" Hash="4bf0cf4668ade018e4059ed8b301a6c0afab89f5" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/Fx_Closed.svg" Hash="f73af00b94bd20b9437c89ecc93bf78c4bb0464b" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/Fx_Opened.svg" Hash="329f494139b93a0578ba5ed94d4475b2d89f2fc7" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/MenuDropdown.svg" Hash="aa9708ef6237fa538aea67e7fdc9d6816adc23e0" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/OpenInMaterialEditor_16x.png" Hash="0d5241d2688c47d71aa9ce267176b0b64a3654b2" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/ValueTypes/Bool.png" Hash="8b05f6bdfe896b4b0714abf4d058dc9f1235d0a6" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/ValueTypes/Float1.png" Hash="510990b94660aefb7048f4cea6b03865921abafe" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/ValueTypes/Float2.png" Hash="deb67fbe3b3f3e5ea0c7f4a272d6a917125beef2" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/ValueTypes/Float3_RGB.png" Hash="e19ddf7107ca847b30adab8869d7b0f891138f6a" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/ValueTypes/Float3_RPY.png" Hash="24dad40ed07efd83332b5bb4b19446a18641200e" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/ValueTypes/Float3_XYZ.png" Hash="6d144d62c39c32a19ef5bbce625b1345ccd0949f" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/ValueTypes/Float4_RGBA.png" Hash="96febfe1c9f22e811fc3c5947d9f84406b729cd3" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/ValueTypes/Float_Any.png" Hash="ea380657e421045bf84189c18b39a6cdf57b635b" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/ValueTypes/None.png" Hash="a4da93d00174d2a5eeb4f7692876e6edff37c9a7" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Icons/ValueTypes/Texture.png" Hash="df7f689a470ca56f241d09b210f4ceda35adcb7c" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Images/Borders/Border_Background.png" Hash="11747f891fc378f95492009a797fc8aca0500886" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Images/Borders/Border_Bottom.png" Hash="54a5e9d0f557427ad8aea71f8239adeffa9f31f1" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Images/Borders/Border_Left.png" Hash="321e18ac68f3eedcb249f2087f3bdff054ae4448" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Images/Borders/Border_LeftBottomRight.png" Hash="7107eaf580dd76bc2f7f3a98ca12386e518a4305" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Images/Borders/Border_LeftTopRight.png" Hash="a46ab21f19f7aa8ca37283705995ed739fa67449" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Images/Borders/Border_Right.png" Hash="a701d9b5af3194de4a583326bfa47898a8522ec3" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Images/Borders/Border_SinglePixel.png" Hash="bdfb8afa3b5b086bc2d617289a5d65a57427069a" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Images/Borders/Border_Top.png" Hash="da0a7cf39f4c9c413b76d27a21e33b2f42d102c8" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Images/Borders/Border_TopLeftBottom.png" Hash="44860280058242d5b269de6d9ff3975cf2c9a761" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Images/Borders/Border_TopRightBottom.png" Hash="3145c5729cd9feb1d033f3a5b6f907ff4bba8c70" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Images/DropIndicators/DropZoneIndicator_Above.png" Hash="8e5a26b440f52108694f5eaf7e4b900395f3a47a" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Images/DropIndicators/DropZoneIndicator_Below.png" Hash="a7def3f874023df7f0514d32a577eca235e8973e" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Images/DropIndicators/DropZoneIndicator_Onto.png" Hash="f87b56edd6a46eca3d2b77859a073c892b074fda" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Images/DropIndicators/LayerView_DropIndicator_Above.png" Hash="1168d3adb945039bda00bc34a7b7d03714fea6ec" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Images/DropIndicators/LayerView_DropIndicator_Below.png" Hash="37e877c00820f1da49021ef8ff45d17e0a6822ca" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Images/DropIndicators/LayerView_DropIndicator_Onto.png" Hash="f87b56edd6a46eca3d2b77859a073c892b074fda" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Images/PreviewMask_32.png" Hash="e0d5c8a3c39a01128feeff354553d44b0a9d4e19" />
+    <File Name="Engine/Content/Editor/Slate/DynamicMaterial/Images/PreviewMask_48.png" Hash="b9e418b9d90a93fd95e8764beb4a8d7df3647631" />
     <File Name="Engine/Content/Editor/Slate/EditorModes/Tab_Active.png" Hash="03648786f78a4d415aed0f39a7eac18778b1050a" />
     <File Name="Engine/Content/Editor/Slate/EditorModes/Tab_Inactive.png" Hash="e73ac2c0ff2cb582e60c667cc9038af7445ecc94" />
     <File Name="Engine/Content/Editor/Slate/Fonts/FontAwesome.ttf" Hash="6484f1af6b485d5096b71b344e67f4164c33dd1f" />
@@ -72611,66 +72671,6 @@
     <File Name="Engine/Plugins/Experimental/DynamicMaterial/Content/Textures/SlotDefaults/T_White_Linear.uasset" Hash="432f10223efbc7c683cfdeaef45be00580f4b931" />
     <File Name="Engine/Plugins/Experimental/DynamicMaterial/Content/Textures/SlotDefaults/T_White_srgb.uasset" Hash="8a3290d7fb503ce21b9b82bdf9fc70904a099e07" />
     <File Name="Engine/Plugins/Experimental/DynamicMaterial/Content/Textures/T_DM_HorizontalGradient.uasset" Hash="5a29f861e5c3d98649bfc104118a2aad0077f64a" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/ClassIcons/TextureEdgeColor.png" Hash="651991b9cb3d92aad77bc2a74c768384b1dc214b" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/DragHandle.svg" Hash="eb61c0d16c83e8b5bb152103f37eb70e6771b8dd" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/BaseToggle_16x.png" Hash="25e15e9a407a0ce023cd7b4e34062e5063df1e7e" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/ChainLinked.svg" Hash="33fba7ac29fb3b109b24b125fd140da830154094" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/ChainLinked_Horizontal.svg" Hash="8bb5deee641e3bccab3b92c9b85d1eccdf3fbfdf" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/ChainLinked_Vertical.svg" Hash="85d79c9061c71963ffbb8d37c0e8a0dd6f8122a6" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/ChainUnlinked.svg" Hash="20813bd22a4dd66e5bff209412d9b2e6653ef574" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/ChainUnlinked_Horizontal.svg" Hash="aa518957caf64a05731b65a8276af9a9a47c2a89" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/ChainUnlinked_Vertical.svg" Hash="4483d15811ddbf74ed817fdadae2aa31124b0195" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/Disable.svg" Hash="2f476f9b83f857f9e27d01713fe7b8657b3babf5" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/Duplicate_40x.png" Hash="a3896564172131686d700c69e792cf8e287d5c0c" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/Enable.svg" Hash="89c4b97082db234ee138d0d7e12a325780221b3e" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/LayerAdd.png" Hash="e11c018c44edd7b1d8c4b334e44e8a688dd636ad" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/LayerRemove.png" Hash="fb75133eebded23600a0de9874bf558cf2517c75" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/Layout/LayoutBottomToTop_16x.png" Hash="e27ce82f7a5d0db8df84c17ecbe810320018267a" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/Layout/LayoutLeftToRight_16x.png" Hash="ddbedf1cdb48976b5c0e5ae2319963490235967b" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/Layout/LayoutRightToLeft_16x.png" Hash="fd0e0cda2ac822e40b20fba8b9f09833634e931b" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/Layout/LayoutTopToBottom_16x.png" Hash="4b2acd7f66535eb36620e6e4dfb88b168e311386" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/Layout/LayoutVerticalChildDetails_16x.png" Hash="a166772d3d7a0fa87eb96b0eb91ca9ae16d233d1" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/Lock.svg" Hash="8ccdc51475e93ac619623e4a69c8433dcc7a8233" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/MaskToggle_16x.png" Hash="3d65ca0c6cc0fdc61871a83cd1667e11f9e39c9b" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/MaterialTypeDefaultLit.png" Hash="b953b6044abc1ba7f2434569d2afcd17d5afb5bf" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/MaterialTypeUnlit.png" Hash="4b0ced11e42518a3361ae65d2a2acb53d71fd4dc" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/Normalize.svg" Hash="b313d0121d04d9f22138528fd361d0712653ffa6" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/Remove_16px.png" Hash="aff1b14c492ba4b96e0cd2b0dcafbd656b31d6de" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/Unlock.svg" Hash="f26ff850012d9914e209eaeaa79bcb68670c8a02" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/EditorIcons/WhiteBall.png" Hash="8f8974a2ade1010265000282316b26a3ea5834ab" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/Fx.svg" Hash="4bf0cf4668ade018e4059ed8b301a6c0afab89f5" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/Fx_Closed.svg" Hash="f73af00b94bd20b9437c89ecc93bf78c4bb0464b" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/Fx_Opened.svg" Hash="329f494139b93a0578ba5ed94d4475b2d89f2fc7" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/MenuDropdown.svg" Hash="aa9708ef6237fa538aea67e7fdc9d6816adc23e0" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/OpenInMaterialEditor_16x.png" Hash="0d5241d2688c47d71aa9ce267176b0b64a3654b2" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/ValueTypes/Bool.png" Hash="8b05f6bdfe896b4b0714abf4d058dc9f1235d0a6" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/ValueTypes/Float1.png" Hash="510990b94660aefb7048f4cea6b03865921abafe" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/ValueTypes/Float2.png" Hash="deb67fbe3b3f3e5ea0c7f4a272d6a917125beef2" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/ValueTypes/Float3_RGB.png" Hash="e19ddf7107ca847b30adab8869d7b0f891138f6a" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/ValueTypes/Float3_RPY.png" Hash="24dad40ed07efd83332b5bb4b19446a18641200e" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/ValueTypes/Float3_XYZ.png" Hash="6d144d62c39c32a19ef5bbce625b1345ccd0949f" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/ValueTypes/Float4_RGBA.png" Hash="96febfe1c9f22e811fc3c5947d9f84406b729cd3" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/ValueTypes/Float_Any.png" Hash="ea380657e421045bf84189c18b39a6cdf57b635b" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/ValueTypes/None.png" Hash="a4da93d00174d2a5eeb4f7692876e6edff37c9a7" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Icons/ValueTypes/Texture.png" Hash="df7f689a470ca56f241d09b210f4ceda35adcb7c" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Images/Borders/Border_Background.png" Hash="11747f891fc378f95492009a797fc8aca0500886" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Images/Borders/Border_Bottom.png" Hash="54a5e9d0f557427ad8aea71f8239adeffa9f31f1" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Images/Borders/Border_Left.png" Hash="321e18ac68f3eedcb249f2087f3bdff054ae4448" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Images/Borders/Border_LeftBottomRight.png" Hash="7107eaf580dd76bc2f7f3a98ca12386e518a4305" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Images/Borders/Border_LeftTopRight.png" Hash="a46ab21f19f7aa8ca37283705995ed739fa67449" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Images/Borders/Border_Right.png" Hash="a701d9b5af3194de4a583326bfa47898a8522ec3" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Images/Borders/Border_SinglePixel.png" Hash="bdfb8afa3b5b086bc2d617289a5d65a57427069a" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Images/Borders/Border_Top.png" Hash="da0a7cf39f4c9c413b76d27a21e33b2f42d102c8" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Images/Borders/Border_TopLeftBottom.png" Hash="44860280058242d5b269de6d9ff3975cf2c9a761" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Images/Borders/Border_TopRightBottom.png" Hash="3145c5729cd9feb1d033f3a5b6f907ff4bba8c70" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Images/DropIndicators/DropZoneIndicator_Above.png" Hash="8e5a26b440f52108694f5eaf7e4b900395f3a47a" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Images/DropIndicators/DropZoneIndicator_Below.png" Hash="a7def3f874023df7f0514d32a577eca235e8973e" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Images/DropIndicators/DropZoneIndicator_Onto.png" Hash="f87b56edd6a46eca3d2b77859a073c892b074fda" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Images/DropIndicators/LayerView_DropIndicator_Above.png" Hash="1168d3adb945039bda00bc34a7b7d03714fea6ec" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Images/DropIndicators/LayerView_DropIndicator_Below.png" Hash="37e877c00820f1da49021ef8ff45d17e0a6822ca" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Images/DropIndicators/LayerView_DropIndicator_Onto.png" Hash="f87b56edd6a46eca3d2b77859a073c892b074fda" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Images/PreviewMask_32.png" Hash="e0d5c8a3c39a01128feeff354553d44b0a9d4e19" />
-    <File Name="Engine/Plugins/Experimental/DynamicMaterial/Resources/Images/PreviewMask_48.png" Hash="b9e418b9d90a93fd95e8764beb4a8d7df3647631" />
     <File Name="Engine/Plugins/Experimental/EditorDataStorage/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/EditorDataStorageFeatures/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/Enterprise/DatasmithInterchange/Content/InterchangeDatasmithDefault.uasset" Hash="71a9f865b4f09db5cc6e151cd16d9e3547c4171a" />
