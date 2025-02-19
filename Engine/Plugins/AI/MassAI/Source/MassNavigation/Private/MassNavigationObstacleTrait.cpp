@@ -6,6 +6,7 @@
 
 void UMassNavigationObstacleTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
 {
+	BuildContext.RequireFragment<FTransformFragment>();
 	BuildContext.RequireFragment<FAgentRadiusFragment>();
 
 	BuildContext.AddFragment<FMassNavigationObstacleGridCellLocationFragment>();
