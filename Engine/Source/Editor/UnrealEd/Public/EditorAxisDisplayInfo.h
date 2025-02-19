@@ -4,7 +4,7 @@
 
 #include "Misc/AxisDisplayInfo.h"
 
-class FEditorAxisDisplayInfo final : public IAxisDisplayInfo
+class UNREALED_API FEditorAxisDisplayInfo : public IAxisDisplayInfo
 {
 public:
 
