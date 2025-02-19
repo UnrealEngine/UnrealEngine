@@ -293,7 +293,7 @@ class FPooledDynamicMeshBufferAllocator : public FDynamicMeshBufferAllocator
 		{
 			if (IndexBufferRHI->GetSize() <= FGlobalDynamicMeshIndexPolicy().GetPoolBucketSize(FGlobalDynamicMeshIndexPolicy::NumPoolBuckets - 1))
 			{
-				GDynamicMeshIndexPool.ReleasePooledResource(IndexBufferRHI);
+				GDynamicMeshIndexPool.ReleasePooledResource(MoveTemp(IndexBufferRHI));
 			}
 
 			IndexBufferRHI = nullptr;
@@ -317,7 +317,7 @@ class FPooledDynamicMeshBufferAllocator : public FDynamicMeshBufferAllocator
 		{
 			if (VertexBufferRHI->GetSize() <= FGlobalDynamicMeshVertexPolicy().GetPoolBucketSize(FGlobalDynamicMeshVertexPolicy::NumPoolBuckets - 1))
 			{
-				GDynamicMeshVertexPool.ReleasePooledResource(VertexBufferRHI);
+				GDynamicMeshVertexPool.ReleasePooledResource(MoveTemp(VertexBufferRHI));
 			}
 
 			VertexBufferRHI = nullptr;

@@ -214,7 +214,7 @@ FSharedPoolPolicyData::CreationArguments FBoneBufferPoolPolicy::GetCreationArgum
 	return Resource.Size;
 }
 
-void FBoneBufferPoolPolicy::FreeResource(FVertexBufferAndSRV Resource)
+void FBoneBufferPoolPolicy::FreeResource(const FVertexBufferAndSRV& Resource)
 {
 }
 
@@ -264,29 +264,15 @@ TStatId FClothBufferPool::GetStatId() const
 TConsoleVariableData<int32>* FGPUBaseSkinVertexFactory::FShaderDataType::MaxBonesVar = NULL;
 uint32 FGPUBaseSkinVertexFactory::FShaderDataType::MaxGPUSkinBones = 0;
 
-static TGlobalResource<FBoneBufferPool> GBoneBufferPool;
+TGlobalResource<FBoneBufferPool> GBoneBufferPool;
 
-void FGPUBaseSkinVertexFactory::FShaderDataType::AllocateBoneBuffer(FRHICommandList& RHICmdList, uint32 NumBones, const FName& AssetPathName, FVertexBufferAndSRV& OutBoneBuffer)
+void FGPUBaseSkinVertexFactory::FShaderDataType::AllocateBoneBuffer(FRHICommandList& RHICmdList, uint32 BufferSize, FVertexBufferAndSRV& OutBoneBuffer)
 {
 	check(IsInParallelRenderingThread());
-	check(NumBones <= MaxGPUSkinBones);
-	check(NumBones > 0);
+	check(BufferSize > 0);
 
-	const bool bCurrentBoneBufferValid = IsValidRef(OutBoneBuffer);
-
-	const uint32 VectorArraySize = NumBones * sizeof(FVector4f) * 3;
-	const uint32 PooledArraySize = GBoneBufferPool.PooledSizeForCreationArguments(VectorArraySize);
-
-	if(!bCurrentBoneBufferValid || PooledArraySize != OutBoneBuffer.Size)
-	{
-		if(bCurrentBoneBufferValid)
-		{
-			GBoneBufferPool.ReleasePooledResource(OutBoneBuffer);
-		}
-
-		OutBoneBuffer = GBoneBufferPool.CreatePooledResource(RHICmdList, VectorArraySize);
-		OutBoneBuffer.VertexBufferRHI->SetOwnerName(AssetPathName);
-	}
+	GBoneBufferPool.ReleasePooledResource(MoveTemp(OutBoneBuffer));
+	OutBoneBuffer = GBoneBufferPool.CreatePooledResource(RHICmdList, BufferSize);
 }
 
 void FGPUBaseSkinVertexFactory::FShaderDataType::ReleaseBoneData()
@@ -295,7 +281,7 @@ void FGPUBaseSkinVertexFactory::FShaderDataType::ReleaseBoneData()
 	{
 		if (IsValidRef(Buffer))
 		{
-			GBoneBufferPool.ReleasePooledResource(Buffer);
+			GBoneBufferPool.ReleasePooledResource(MoveTemp(Buffer));
 		}
 		Buffer.SafeRelease();
 	}
@@ -303,6 +289,7 @@ void FGPUBaseSkinVertexFactory::FShaderDataType::ReleaseBoneData()
 
 void FGPUBaseSkinVertexFactory::FShaderDataType::UpdateBoneData(
 	FRHICommandList& RHICmdList,
+	const FName& AssetPathName,
 	TConstArrayView<FMatrix44f> ReferenceToLocalMatrices,
 	TConstArrayView<FBoneIndexType> BoneMap,
 	FRHIBuffer* VertexBufferRHI)
@@ -313,14 +300,14 @@ void FGPUBaseSkinVertexFactory::FShaderDataType::UpdateBoneData(
 	check(NumBones > 0);
 
 	check(VertexBufferRHI);
+	VertexBufferRHI->SetOwnerName(AssetPathName);
 
 	const uint32 VectorArraySize = NumBones * sizeof(FVector4f) * 3;
 
 	// RLM_WriteOnly_NoOverwrite is safe here because the buffer pool waits N frames before allowing new allocations.
-	FMatrix3x4* ChunkMatrices = (FMatrix3x4*)RHICmdList.LockBuffer(VertexBufferRHI, 0, VectorArraySize, RLM_WriteOnly);
+	FMatrix3x4* ChunkMatrices = (FMatrix3x4*)RHICmdList.LockBuffer(VertexBufferRHI, 0, VectorArraySize, GRHIGlobals.SupportsMapWriteNoOverwrite ? RLM_WriteOnly_NoOverwrite : RLM_WriteOnly);
 
 	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_FGPUBaseSkinVertexFactory_ShaderDataType_UpdateBoneData_CopyBones);
 		//FMatrix3x4 is sizeof() == 48
 		// PLATFORM_CACHE_LINE_SIZE (128) / 48 = 2.6
 		//  sizeof(FMatrix) == 64
@@ -371,6 +358,15 @@ void FGPUBaseSkinVertexFactory::FShaderDataType::UpdateBoneData(
 
 	RHICmdList.UnlockBuffer(VertexBufferRHI);
 }
+
+FGPUBaseSkinVertexFactory::FGPUBaseSkinVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, uint32 InNumBones, uint32 InNumVertices, uint32 InBaseVertexIndex, bool bInUsedForPassthroughVertexFactory)
+	: FVertexFactory(InFeatureLevel)
+	, NumBones(InNumBones)
+	, BoneBufferSize(GBoneBufferPool.PooledSizeForCreationArguments(NumBones * sizeof(FVector4f) * 3))
+	, NumVertices(InNumVertices)
+	, BaseVertexIndex(InBaseVertexIndex)
+	, bUsedForPassthroughVertexFactory(bInUsedForPassthroughVertexFactory)
+{}
 
 int32 FGPUBaseSkinVertexFactory::GetMinimumPerPlatformMaxGPUSkinBonesValue()
 {
@@ -1103,6 +1099,21 @@ IMPLEMENT_TYPE_LAYOUT(TGPUSkinAPEXClothVertexFactoryShaderParameters);
 	TGPUSkinAPEXClothVertexFactory::ClothShaderType
 -----------------------------------------------------------------------------*/
 
+/** Pool of buffers for clothing simulation data */
+TGlobalResource<FClothBufferPool> GClothBufferPool;
+
+void FGPUBaseSkinAPEXClothVertexFactory::ClothShaderType::ReleaseClothSimulData()
+{
+	for (uint32 i = 0; i < 2; ++i)
+	{
+		if (IsValidRef(ClothSimulPositionNormalBuffer[i]))
+		{
+			GClothBufferPool.ReleasePooledResource(MoveTemp(ClothSimulPositionNormalBuffer[i]));
+		}
+	}
+	Reset();
+}
+
 void FGPUBaseSkinAPEXClothVertexFactory::ClothShaderType::UpdateClothSimulationData(
 	FRHICommandList& RHICmdList,
 	TConstArrayView<FVector3f> InSimulPositions,
@@ -1122,22 +1133,16 @@ void FGPUBaseSkinAPEXClothVertexFactory::ClothShaderType::UpdateClothSimulationD
 	NumSimulVerts = FMath::Min(NumSimulVerts, (uint32)MAX_APEXCLOTH_VERTICES_FOR_VB);
 
 	uint32 VectorArraySize = NumSimulVerts * sizeof(float) * 6;
-	uint32 PooledArraySize = ClothSimulDataBufferPool.PooledSizeForCreationArguments(VectorArraySize);
-	if(!IsValidRef(*CurrentClothBuffer) || PooledArraySize != CurrentClothBuffer->VertexBufferRHI->GetSize())
-	{
-		if(IsValidRef(*CurrentClothBuffer))
-		{
-			ClothSimulDataBufferPool.ReleasePooledResource(*CurrentClothBuffer);
-		}
-		*CurrentClothBuffer = ClothSimulDataBufferPool.CreatePooledResource(RHICmdList, VectorArraySize);
-		check(IsValidRef(*CurrentClothBuffer));
-		CurrentClothBuffer->VertexBufferRHI->SetOwnerName(AssetPathName);
-	}
+	uint32 PooledArraySize = GClothBufferPool.PooledSizeForCreationArguments(VectorArraySize);
+	GClothBufferPool.ReleasePooledResource(MoveTemp(*CurrentClothBuffer));
+	*CurrentClothBuffer = GClothBufferPool.CreatePooledResource(RHICmdList, VectorArraySize);
+	check(IsValidRef(*CurrentClothBuffer));
+	CurrentClothBuffer->VertexBufferRHI->SetOwnerName(AssetPathName);
 
 	if(NumSimulVerts)
 	{
 		// RLM_WriteOnly_NoOverwrite is safe here because the buffer pool waits N frames before allowing new allocations.
-		float* RESTRICT Data = (float* RESTRICT)RHICmdList.LockBuffer(CurrentClothBuffer->VertexBufferRHI, 0, VectorArraySize, RLM_WriteOnly_NoOverwrite);
+		float* RESTRICT Data = (float* RESTRICT)RHICmdList.LockBuffer(CurrentClothBuffer->VertexBufferRHI, 0, VectorArraySize, GRHIGlobals.SupportsMapWriteNoOverwrite ? RLM_WriteOnly_NoOverwrite : RLM_WriteOnly);
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_FGPUBaseSkinAPEXClothVertexFactory_UpdateClothSimulationData_CopyData);
 			float* RESTRICT Pos = (float* RESTRICT) &InSimulPositions[0].X;
@@ -1245,7 +1250,6 @@ uint32 FGPUBaseSkinAPEXClothVertexFactory::ClothShaderType::GetClothBufferIndexF
 /*-----------------------------------------------------------------------------
 	TGPUSkinAPEXClothVertexFactory
 -----------------------------------------------------------------------------*/
-TGlobalResource<FClothBufferPool> FGPUBaseSkinAPEXClothVertexFactory::ClothSimulDataBufferPool;
 
 /**
 * Modify compile environment to enable the apex clothing path
@@ -1506,6 +1510,11 @@ void FGPUSkinPassthroughVertexFactory::GetOverrideVertexStreams(FVertexInputStre
 		}
 	}
 }
+
+FGPUBaseSkinVertexFactory::FUpdateScope::FUpdateScope()
+	: Cloth(GClothBufferPool)
+	, Bone(GBoneBufferPool)
+{}
 
 #undef IMPLEMENT_GPUSKINNING_VERTEX_FACTORY_PARAMETER_TYPE
 #undef IMPLEMENT_GPUSKINNING_VERTEX_FACTORY_TYPE

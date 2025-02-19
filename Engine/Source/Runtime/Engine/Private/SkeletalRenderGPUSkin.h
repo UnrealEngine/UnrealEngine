@@ -511,6 +511,7 @@ private:
 		const FSkeletalMeshObjectGPUSkin::FVertexFactoryBuffers& VertexBuffers,
 		ERHIFeatureLevel::Type FeatureLevel,
 		FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags VertexAttributeMask,
+		uint32 NumBones,
 		uint32 BaseVertexIndex,
 		bool bUsedForPassthroughVertexFactory);
 

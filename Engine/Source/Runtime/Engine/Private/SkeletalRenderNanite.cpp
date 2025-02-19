@@ -465,14 +465,9 @@ void FSkeletalMeshObjectNanite::ProcessUpdatedDynamicData(FRHICommandList& RHICm
 {
 	const int32 RayTracingLODIndex = DynamicData->RayTracingLODIndex;
 	const TArray<FSkelMeshRenderSection>& Sections = GetRenderSections(RayTracingLODIndex);
-	const FName OwnerName = GetAssetPathName(RayTracingLODIndex);
 	FSkeletalMeshObjectLOD& LOD = LODs[RayTracingLODIndex];
 
-	TConstArrayView<FMatrix44f> PreviousReferenceToLocalMatrices = DynamicData->GetPrevReferenceToLocal();
-	TConstArrayView<FMatrix44f> ReferenceToLocalMatrices = DynamicData->GetReferenceToLocal();
-
 	const uint32 RevisionNumber = DynamicData->RevisionNumber;
-	const uint32 PreviousRevisionNumber = !PreviousReferenceToLocalMatrices.IsEmpty() ? DynamicData->PreviousRevisionNumber : INDEX_NONE;
 
 	for (int32 SectionIdx = 0; SectionIdx < Sections.Num(); SectionIdx++)
 	{
@@ -486,20 +481,13 @@ void FSkeletalMeshObjectNanite::ProcessUpdatedDynamicData(FRHICommandList& RHICm
 		FGPUBaseSkinVertexFactory* VertexFactory = LOD.VertexFactories[SectionIdx].Get();
 		FGPUBaseSkinVertexFactory::FShaderDataType& ShaderData = VertexFactory->GetShaderData();
 
-		ShaderData.SetRevisionNumbers(RevisionNumber, PreviousRevisionNumber);
+		ShaderData.SetRevisionNumbers(RevisionNumber, RevisionNumber);
 		ShaderData.UpdatedFrameNumber = DynamicData->BoneTransformFrameNumber;
-
-		if (!PreviousReferenceToLocalMatrices.IsEmpty())
-		{
-			const bool bPrevious = true;
-			FVertexBufferAndSRV& PreviousBoneBuffer = ShaderData.GetBoneBufferForWriting(bPrevious);
-			ShaderData.AllocateBoneBuffer(RHICmdList, Section.BoneMap.Num(), OwnerName, PreviousBoneBuffer);
-		}
 
 		{
 			const bool bPrevious = false;
 			FVertexBufferAndSRV& BoneBuffer = ShaderData.GetBoneBufferForWriting(bPrevious);
-			ShaderData.AllocateBoneBuffer(RHICmdList, Section.BoneMap.Num(), OwnerName, BoneBuffer);
+			ShaderData.AllocateBoneBuffer(RHICmdList, VertexFactory->GetBoneBufferSize(), BoneBuffer);
 		}
 
 		GPUSkinCache->ProcessEntry(
@@ -527,9 +515,9 @@ void FSkeletalMeshObjectNanite::UpdateBoneData(FRHICommandList& RHICmdList)
 {
 	const int32 RayTracingLODIndex = DynamicData->RayTracingLODIndex;
 	const TArray<FSkelMeshRenderSection>& Sections = GetRenderSections(RayTracingLODIndex);
+	const FName OwnerName = GetAssetPathName(RayTracingLODIndex);
 	FSkeletalMeshObjectLOD& LOD = LODs[RayTracingLODIndex];
 
-	TConstArrayView<FMatrix44f> PreviousReferenceToLocalMatrices = DynamicData->GetPrevReferenceToLocal();
 	TConstArrayView<FMatrix44f> ReferenceToLocalMatrices = DynamicData->GetReferenceToLocal();
 
 	for (int32 SectionIdx = 0; SectionIdx < Sections.Num(); SectionIdx++)
@@ -538,20 +526,11 @@ void FSkeletalMeshObjectNanite::UpdateBoneData(FRHICommandList& RHICmdList)
 		FGPUBaseSkinVertexFactory* VertexFactory = LOD.VertexFactories[SectionIdx].Get();
 		FGPUBaseSkinVertexFactory::FShaderDataType& ShaderData = VertexFactory->GetShaderData();
 
-		if (!PreviousReferenceToLocalMatrices.IsEmpty())
-		{
-			const bool bPrevious = true;
-			if (FRHIBuffer* VertexBufferRHI = ShaderData.GetBoneBufferForWriting(bPrevious).VertexBufferRHI)
-			{
-				ShaderData.UpdateBoneData(RHICmdList, PreviousReferenceToLocalMatrices, Section.BoneMap, VertexBufferRHI);
-			}
-		}
-
 		{
 			const bool bPrevious = false;
 			if (FRHIBuffer* VertexBufferRHI = ShaderData.GetBoneBufferForWriting(bPrevious).VertexBufferRHI)
 			{
-				ShaderData.UpdateBoneData(RHICmdList, ReferenceToLocalMatrices, Section.BoneMap, VertexBufferRHI);
+				ShaderData.UpdateBoneData(RHICmdList, OwnerName, ReferenceToLocalMatrices, Section.BoneMap, VertexBufferRHI);
 			}
 		}
 	}
@@ -732,6 +711,7 @@ void FSkeletalMeshObjectNanite::FSkeletalMeshObjectLOD::InitResources(const FSke
 				VertexBuffers,
 				InFeatureLevel,
 				VertexAttributeMask,
+				Section.BoneMap.Num(),
 				Section.BaseVertexIndex,
 				bUsedForPassthroughVertexFactory);
 		}

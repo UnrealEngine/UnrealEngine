@@ -394,7 +394,7 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 	{
 		const FSkelMeshSection& ModelSection = InLODModel->Sections[SectionIndex];
 
-		FSkelMeshRenderSection NewRenderSection;
+		FSkelMeshRenderSection& NewRenderSection = RenderSections.Emplace_GetRef();
 		NewRenderSection.MaterialIndex = ModelSection.MaterialIndex;
 		NewRenderSection.BaseIndex = ModelSection.BaseIndex;
 		NewRenderSection.NumTriangles = ModelSection.NumTriangles;
@@ -411,7 +411,6 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 		NewRenderSection.ClothingData = ModelSection.ClothingData;
 		NewRenderSection.DuplicatedVerticesBuffer.Init(ModelSection.NumVertices, ModelSection.OverlappingVertices);
 		NewRenderSection.bDisabled = ModelSection.bDisabled;
-		RenderSections.Add(NewRenderSection);
 	}
 
 	TArray<FSoftSkinVertex> Vertices;

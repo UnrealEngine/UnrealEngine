@@ -57,6 +57,21 @@ private:
 /** Struct to pool the vertex buffer & SRV together */
 struct FVertexBufferAndSRV
 {
+	FVertexBufferAndSRV() = default;
+
+	FVertexBufferAndSRV(FVertexBufferAndSRV&& RHS)
+	{
+		*this = MoveTemp(RHS);
+	}
+
+	FVertexBufferAndSRV& operator=(FVertexBufferAndSRV&& RHS)
+	{
+		VertexBufferRHI = MoveTemp(RHS.VertexBufferRHI);
+		VertexBufferSRV = MoveTemp(RHS.VertexBufferSRV);
+		Size = RHS.Size;
+		return *this;
+	}
+
 	void SafeRelease()
 	{
 		VertexBufferRHI.SafeRelease();
@@ -104,7 +119,7 @@ public:
 	/** Frees the resource
 	 * @param Resource The buffer to prepare for release from the pool permanently.
 	 */
-	void FreeResource(FVertexBufferAndSRV Resource);
+	void FreeResource(const FVertexBufferAndSRV& Resource);
 };
 
 /** A pool for vertex buffers with consistent usage, bucketed for efficiency. */
@@ -186,6 +201,16 @@ struct FGPUSkinDataType : public FStaticMeshDataType
 class FGPUBaseSkinVertexFactory : public FVertexFactory
 {
 public:
+	class FUpdateScope
+	{
+	public:
+		FUpdateScope();
+
+	private:
+		FClothBufferPool::FLockScope Cloth;
+		FBoneBufferPool::FLockScope Bone;
+	};
+
 	struct FShaderDataType
 	{
 		FShaderDataType()
@@ -195,10 +220,11 @@ public:
 			check(MaxGPUSkinBones <= GHardwareMaxGPUSkinBones);
 		}
 
-		static void AllocateBoneBuffer(FRHICommandList& RHICmdList, uint32 NumBones, const FName& AssetPathName, FVertexBufferAndSRV& OutBoneBuffer);
+		static void AllocateBoneBuffer(FRHICommandList& RHICmdList, uint32 BufferSize, FVertexBufferAndSRV& OutBoneBuffer);
 
 		static void UpdateBoneData(
 			FRHICommandList& RHICmdList,
+			const FName& AssetPathName,
 			TConstArrayView<FMatrix44f> ReferenceToLocalMatrices,
 			TConstArrayView<FBoneIndexType> BoneMap,
 			FRHIBuffer* VertexBufferRHI);
@@ -291,13 +317,7 @@ public:
 		}
 	};
 
-	FGPUBaseSkinVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, uint32 InNumVertices, uint32 InBaseVertexIndex, bool bInUsedForPassthroughVertexFactory)
-		: FVertexFactory(InFeatureLevel)
-		, NumVertices(InNumVertices)
-		, BaseVertexIndex(InBaseVertexIndex)
-		, bUsedForPassthroughVertexFactory(bInUsedForPassthroughVertexFactory)
-	{
-	}
+	FGPUBaseSkinVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, uint32 InNumBones, uint32 InNumVertices, uint32 InBaseVertexIndex, bool bInUsedForPassthroughVertexFactory);
 
 	virtual ~FGPUBaseSkinVertexFactory() {}
 
@@ -321,6 +341,16 @@ public:
 	void SetData(const FGPUSkinDataType* InData);
 
 	virtual void SetData(FRHICommandListBase& RHICmdList, const FGPUSkinDataType* InData);
+
+	uint32 GetBoneBufferSize() const
+	{
+		return BoneBufferSize;
+	}
+
+	uint32 GetNumBones() const
+	{
+		return NumBones;
+	}
 
 	uint32 GetNumVertices() const
 	{
@@ -439,6 +469,8 @@ protected:
 	int32 MorphDeltaStreamIndex = -1;
 
 private:
+	uint32 NumBones;
+	uint32 BoneBufferSize;
 	uint32 NumVertices;
 	uint32 BaseVertexIndex;
 	bool bUsedForPassthroughVertexFactory;
@@ -457,8 +489,8 @@ public:
 	 *
 	 * @param	InBoneMatrices	Reference to shared bone matrices array.
 	 */
-	TGPUSkinVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, uint32 InNumVertices, uint32 InBaseVertexIndex, bool bInUsedForPassthroughVertexFactory)
-		: FGPUBaseSkinVertexFactory(InFeatureLevel, InNumVertices, InBaseVertexIndex, bInUsedForPassthroughVertexFactory)
+	TGPUSkinVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, uint32 InNumBones, uint32 InNumVertices, uint32 InBaseVertexIndex, bool bInUsedForPassthroughVertexFactory)
+		: FGPUBaseSkinVertexFactory(InFeatureLevel, InNumBones, InNumVertices, InBaseVertexIndex, bInUsedForPassthroughVertexFactory)
 	{}
 
 	virtual GPUSkinBoneInfluenceType GetBoneInfluenceType() const override
@@ -504,18 +536,7 @@ public:
 			uint32 RevisionNumber,
 			const FName& AssetPathName);
 
-		void ReleaseClothSimulData()
-		{
-			for(uint32 i = 0; i < 2; ++i)
-			{
-				if (IsValidRef(ClothSimulPositionNormalBuffer[i]))
-				{
-					ClothSimulDataBufferPool.ReleasePooledResource(ClothSimulPositionNormalBuffer[i]);
-					ClothSimulPositionNormalBuffer[i].SafeRelease();
-				}
-			}
-			Reset();
-		}
+		void ReleaseClothSimulData();
 
 		void EnableDoubleBuffer()	{ bDoubleBuffer = true; }
 
@@ -608,9 +629,6 @@ public:
 
 protected:
 	ClothShaderType ClothShaderData;
-
-	/** Pool of buffers for clothing simulation data */
-	static TGlobalResource<FClothBufferPool> ClothSimulDataBufferPool;
 };
 
 /** Stream component data bound to Apex cloth vertex factory */
@@ -661,9 +679,9 @@ public:
 	 *
 	 * @param	InBoneMatrices	Reference to shared bone matrices array.
 	 */
-	TGPUSkinAPEXClothVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, uint32 InNumVertices, uint32 InBaseVertexIndex, uint32 InNumInfluencesPerVertex, bool bInUsedForPassthroughVertexFactory)
+	TGPUSkinAPEXClothVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, uint32 InNumBones, uint32 InNumVertices, uint32 InBaseVertexIndex, uint32 InNumInfluencesPerVertex, bool bInUsedForPassthroughVertexFactory)
 		: FGPUBaseSkinAPEXClothVertexFactory(InNumInfluencesPerVertex)
-		, TGPUSkinVertexFactory<BoneInfluenceType>(InFeatureLevel, InNumVertices, InBaseVertexIndex, bInUsedForPassthroughVertexFactory)
+		, TGPUSkinVertexFactory<BoneInfluenceType>(InFeatureLevel, InNumBones, InNumVertices, InBaseVertexIndex, bInUsedForPassthroughVertexFactory)
 	{}
 
 	/**
