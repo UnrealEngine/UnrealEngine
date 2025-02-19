@@ -71,7 +71,8 @@
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Elements/SMInstance/SMInstanceElementId.h"
 #include "Elements/SMInstance/SMInstanceElementLevelEditorSelectionCustomization.h"
-#include "DerivedDataEditorModule.h"
+#include "DerivedDataEditor.h"
+#include "ZenEditor.h"
 #include "EditorModeManager.h"
 #include "EditorViewportLayout.h"
 #include "LevelViewportTabContent.h"
@@ -2132,14 +2133,28 @@ void SLevelEditor::RegisterStatusBarTools()
 			}
 		}));
 
+	FZenEditor& ZenEditor = FModuleManager::LoadModuleChecked<FZenEditor>("ZenEditor");
 
-	FDerivedDataEditorModule& DerivedDataEditorModule = FModuleManager::LoadModuleChecked<FDerivedDataEditorModule>("DerivedDataEditor");
+	if (ZenEditor.IsZenEnabled())
+	{
+		// Only create the Zen Status Bar tool if it is enabled. This should be the default
+		FToolMenuSection& ZenSection = Menu->AddSection("Zen", FText::GetEmpty(), FToolMenuInsert("Compile", EToolMenuInsertType::Before));
 
-	FToolMenuSection& DDCSection = Menu->AddSection("DDC", FText::GetEmpty(), FToolMenuInsert("Compile", EToolMenuInsertType::Before));
+		ZenSection.AddEntry(
+			FToolMenuEntry::InitWidget("ZentatusBar", ZenEditor.CreateStatusBarWidget(), FText::GetEmpty(), true, false)
+		);
+	}
+	else
+	{
+		// Optionally create the Derived Data Status Bar tool
+		FDerivedDataEditor& DerivedDataEditor = FModuleManager::LoadModuleChecked<FDerivedDataEditor>("DerivedDataEditor");
 
-	DDCSection.AddEntry(
-		FToolMenuEntry::InitWidget("DerivedDatatatusBar", DerivedDataEditorModule.CreateStatusBarWidget(), FText::GetEmpty(), true, false)
-	);
+		FToolMenuSection& DerivedDataSection = Menu->AddSection("DDC", FText::GetEmpty(), FToolMenuInsert("Compile", EToolMenuInsertType::Before));
+
+		DerivedDataSection.AddEntry(
+			FToolMenuEntry::InitWidget("DerivedDatatatusBar", DerivedDataEditor.CreateStatusBarWidget(), FText::GetEmpty(), true, false)
+		);
+	}
 }
 
 void SLevelEditor::AddStandaloneLevelViewport( const TSharedRef<SLevelViewport>& LevelViewport )

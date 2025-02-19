@@ -3,14 +3,14 @@
 #pragma once
 
 #include "Experimental/ZenServerInterface.h"
-#include "ServiceInstanceManager.h"
+#include "ZenServiceInstanceManager.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SWidget.h"
 
-class SZenServiceStatus : public SCompoundWidget
+class ZENWIDGETS_API SZenServiceStatus : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SZenServiceStatus)
 		: _ZenServiceInstance(nullptr)

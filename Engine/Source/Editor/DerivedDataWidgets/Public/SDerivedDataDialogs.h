@@ -10,7 +10,7 @@
 
 class SWidget;
 
-class SDerivedDataRemoteStoreDialog : public SCompoundWidget
+class DERIVEDDATAWIDGETS_API SDerivedDataRemoteStoreDialog : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SDerivedDataRemoteStoreDialog) {}
 	SLATE_END_ARGS()
@@ -26,7 +26,7 @@ private:
 	SVerticalBox::FSlot* GridSlot = nullptr;
 };
 
-class SDerivedDataCacheStatisticsDialog : public SCompoundWidget
+class DERIVEDDATAWIDGETS_API SDerivedDataCacheStatisticsDialog : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SDerivedDataCacheStatisticsDialog) {}
 	SLATE_END_ARGS()
@@ -42,7 +42,7 @@ private:
 	SVerticalBox::FSlot* GridSlot = nullptr;
 };
 
-class SDerivedDataResourceUsageDialog : public SCompoundWidget
+class DERIVEDDATAWIDGETS_API SDerivedDataResourceUsageDialog : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SDerivedDataResourceUsageDialog) {}
 	SLATE_END_ARGS()

@@ -16,8 +16,8 @@ public class ZenDashboard : ModuleRules
 				"Slate",
 				"SlateCore",
 				"StandaloneRenderer",
-				"Zen"
-				
+				"Zen",
+				"ZenWidgets"
 			});
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))

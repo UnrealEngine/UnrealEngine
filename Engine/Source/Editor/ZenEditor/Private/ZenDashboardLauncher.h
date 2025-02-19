@@ -13,7 +13,7 @@
 namespace UE::Zen
 {
 
-class FZenDashboardLauncher : public TSharedFromThis<FZenDashboardLauncher>
+class ZENEDITOR_API FZenDashboardLauncher : public TSharedFromThis<FZenDashboardLauncher>
 {
 public:
 	enum class EStartZenDashboardResult : uint32

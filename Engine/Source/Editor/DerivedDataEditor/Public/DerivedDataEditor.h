@@ -3,14 +3,15 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "IDerivedDataCacheNotifications.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
+#include "IDerivedDataCacheNotifications.h"
 
 class FSpawnTabArgs;
 class SDerivedDataCacheSettingsDialog;
+class IDerivedDataCacheNotifications;
 class SDockTab;
 class SWidget;
 class SWindow;
@@ -18,7 +19,7 @@ class SWindow;
 /**
  * The module holding all of the UI related pieces for DerivedData
  */
-class DERIVEDDATAEDITOR_API FDerivedDataEditorModule : public IModuleInterface
+class DERIVEDDATAEDITOR_API FDerivedDataEditor : public IModuleInterface
 {
 public:
 
@@ -33,11 +34,10 @@ public:
 	virtual void ShutdownModule() override;
 
 	TSharedRef<SWidget>	CreateStatusBarWidget();
-	IDerivedDataCacheNotifications& GetCacheNotifcations() { return *DerivedDataCacheNotifications; }
 
 	void ShowResourceUsageTab();
 	void ShowCacheStatisticsTab();
-	
+
 private:
 
 	TSharedPtr<SWidget> CreateResourceUsageDialog();

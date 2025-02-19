@@ -124,7 +124,7 @@ public:
 						.Content()
 						[
 							SNew(SImage)
-							.Image(FAppStyle::Get().GetBrush("Icons.Clipboard"))
+							.Image(FAppStyle::Get().GetBrush("Zen.Icons.Clipboard"))
 							.ColorAndOpacity(FSlateColor::UseForeground())
 						]
 					]

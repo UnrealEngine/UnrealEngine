@@ -15,11 +15,11 @@ class SNotificationItem;
 class SWidget;
 struct FSlateBrush;
 
-class FDerivedDataStatusBarMenuCommands : public TCommands<FDerivedDataStatusBarMenuCommands>
+class FDerivedDataEditorMenuCommands : public TCommands<FDerivedDataEditorMenuCommands>
 {
 public:
 
-	FDerivedDataStatusBarMenuCommands();
+	FDerivedDataEditorMenuCommands();
 
 	virtual void RegisterCommands() override;
 
@@ -28,8 +28,7 @@ private:
 	static void ChangeSettings_Clicked();
 	static void ViewCacheStatistics_Clicked();
 	static void ViewResourceUsage_Clicked();
-	static void LaunchZenDashboard_Clicked();
-
+	
 public:
 
 	TSharedPtr< FUICommandInfo > ChangeSettings;

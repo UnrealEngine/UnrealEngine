@@ -1502,6 +1502,7 @@ void UEditorEngine::LoadDefaultEditorModules()
 			TEXT("WorldPartitionEditor"),
 			TEXT("EditorConfig"),
 			TEXT("DerivedDataEditor"),
+			TEXT("ZenEditor"),
 			TEXT("CSVtoSVG"),
 			TEXT("GeometryFramework"),
 			TEXT("VirtualizationEditor"),

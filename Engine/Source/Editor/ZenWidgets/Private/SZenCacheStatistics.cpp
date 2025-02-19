@@ -279,7 +279,7 @@ TSharedRef<SWidget> SZenCacheStatistics::GetGridPanel()
 				.Margin(FMargin(ColumnMargin, RowMargin))
 				.Text_Lambda([DownloadedMB = EndpointStats.DownloadedMB]
 					{
-						uint64 DownloadedBytes = DownloadedMB*1024*1024;
+						uint64 DownloadedBytes = uint64(DownloadedMB*1024*1024);
 						return FText::AsMemory(DownloadedBytes, (DownloadedBytes > 1024) ? &SingleDecimalFormatting : nullptr, nullptr, EMemoryUnitStandard::IEC);
 					})
 												
@@ -291,7 +291,7 @@ TSharedRef<SWidget> SZenCacheStatistics::GetGridPanel()
 				.Margin(FMargin(ColumnMargin, RowMargin))
 				.Text_Lambda([UploadedMB = EndpointStats.UploadedMB]
 					{
-						uint64 UploadedBytes = UploadedMB*1024*1024;
+						uint64 UploadedBytes = uint64(UploadedMB*1024*1024);
 						return FText::AsMemory(UploadedBytes, (UploadedBytes > 1024) ? &SingleDecimalFormatting : nullptr, nullptr, EMemoryUnitStandard::IEC);
 					})
 			];

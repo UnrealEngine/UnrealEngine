@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 
-class DERIVEDDATAEDITOR_API IDerivedDataCacheNotifications
+class DERIVEDDATAWIDGETS_API IDerivedDataCacheNotifications
 {
 public:
 	IDerivedDataCacheNotifications()

@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DerivedDataInformation.h"
-#include "SDerivedDataStatusBar.h"
 #include "DerivedDataCacheUsageStats.h"
 #include "DerivedDataCacheInterface.h"
 #include "Settings/EditorProjectSettings.h"

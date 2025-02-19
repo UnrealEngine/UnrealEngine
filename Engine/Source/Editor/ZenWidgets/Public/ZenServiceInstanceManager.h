@@ -9,7 +9,7 @@ namespace UE::Zen { class FZenServiceInstance; }
 namespace UE::Zen
 {
 
-class FServiceInstanceManager
+class ZENWIDGETS_API FServiceInstanceManager
 {
 public:
 	TSharedPtr<FZenServiceInstance> GetZenServiceInstance() const;

@@ -6,7 +6,8 @@
 #include "Containers/Array.h"
 #include "Delegates/Delegate.h"
 #include "DerivedDataCacheInterface.h"
-#include "DerivedDataEditorModule.h"
+#include "IDerivedDataCacheNotifications.h"
+#include "DerivedDataEditor.h"
 #include "DerivedDataInformation.h"
 #include "Framework/Commands/InputChord.h"
 #include "Framework/Commands/UIAction.h"
@@ -45,7 +46,6 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
-#include "ZenDashboardLauncher.h"
 
 class SWidget;
 struct FSlateBrush;
@@ -53,10 +53,10 @@ struct FSlateBrush;
 #define LOCTEXT_NAMESPACE "DerivedDataEditor"
 
 
-TSharedRef<FUICommandList> FDerivedDataStatusBarMenuCommands::ActionList(new FUICommandList());
+TSharedRef<FUICommandList> FDerivedDataEditorMenuCommands::ActionList(new FUICommandList());
 
-FDerivedDataStatusBarMenuCommands::FDerivedDataStatusBarMenuCommands()
-	: TCommands<FDerivedDataStatusBarMenuCommands>
+FDerivedDataEditorMenuCommands::FDerivedDataEditorMenuCommands()
+	: TCommands<FDerivedDataEditorMenuCommands>
 	(
 		"DerivedDataSettings",
 		NSLOCTEXT("Contexts", "Derived Data", "Derived Data"),
@@ -65,7 +65,7 @@ FDerivedDataStatusBarMenuCommands::FDerivedDataStatusBarMenuCommands()
 		)
 {}
 
-void FDerivedDataStatusBarMenuCommands::RegisterCommands()
+void FDerivedDataEditorMenuCommands::RegisterCommands()
 {
 	UI_COMMAND(ChangeSettings, "Change Cache Settings", "Opens a dialog to change Cache settings.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ViewCacheStatistics, "View Cache Statistics", "Opens the Cache Statistics panel.", EUserInterfaceActionType::Button, FInputChord());
@@ -74,46 +74,35 @@ void FDerivedDataStatusBarMenuCommands::RegisterCommands()
 
 	ActionList->MapAction(
 		ChangeSettings,
-		FExecuteAction::CreateStatic(&FDerivedDataStatusBarMenuCommands::ChangeSettings_Clicked)
+		FExecuteAction::CreateStatic(&FDerivedDataEditorMenuCommands::ChangeSettings_Clicked)
 	);
 
 	ActionList->MapAction(
 		ViewCacheStatistics,
-		FExecuteAction::CreateStatic(&FDerivedDataStatusBarMenuCommands::ViewCacheStatistics_Clicked)
+		FExecuteAction::CreateStatic(&FDerivedDataEditorMenuCommands::ViewCacheStatistics_Clicked)
 	);
 
 	ActionList->MapAction(
 		ViewResourceUsage,
-		FExecuteAction::CreateStatic(&FDerivedDataStatusBarMenuCommands::ViewResourceUsage_Clicked)
-	);
-
-	ActionList->MapAction(
-		LaunchZenDashboard,
-		FExecuteAction::CreateStatic(&FDerivedDataStatusBarMenuCommands::LaunchZenDashboard_Clicked)
+		FExecuteAction::CreateStatic(&FDerivedDataEditorMenuCommands::ViewResourceUsage_Clicked)
 	);
 }
 
-void FDerivedDataStatusBarMenuCommands::ChangeSettings_Clicked()
+void FDerivedDataEditorMenuCommands::ChangeSettings_Clicked()
 {
 	FModuleManager::LoadModuleChecked<ISettingsModule>("Settings").ShowViewer("Editor", "General", "Global");
 }
 
-void FDerivedDataStatusBarMenuCommands::ViewCacheStatistics_Clicked()
+void FDerivedDataEditorMenuCommands::ViewCacheStatistics_Clicked()
 {
-	FDerivedDataEditorModule& DerivedDataEditorModule = FModuleManager::LoadModuleChecked<FDerivedDataEditorModule>("DerivedDataEditor");
-	DerivedDataEditorModule.ShowCacheStatisticsTab();
+	FDerivedDataEditor& DerivedDataStatusBar = FModuleManager::LoadModuleChecked<FDerivedDataEditor>("DerivedDataEditor");
+	DerivedDataStatusBar.ShowCacheStatisticsTab();
 }
 
-void FDerivedDataStatusBarMenuCommands::ViewResourceUsage_Clicked()
+void FDerivedDataEditorMenuCommands::ViewResourceUsage_Clicked()
 {
-	FDerivedDataEditorModule& DerivedDataEditorModule = FModuleManager::LoadModuleChecked<FDerivedDataEditorModule>("DerivedDataEditor");
-	DerivedDataEditorModule.ShowResourceUsageTab();
-}
-
-void FDerivedDataStatusBarMenuCommands::LaunchZenDashboard_Clicked()
-{
-	using namespace UE::Zen;
-	FZenDashboardLauncher::Get()->StartZenDashboard(FZenDashboardLauncher::Get()->GetZenDashboardApplicationPath());
+	FDerivedDataEditor& DerivedDataStatusBar = FModuleManager::LoadModuleChecked<FDerivedDataEditor>("DerivedDataEditor");
+	DerivedDataStatusBar.ShowResourceUsageTab();
 }
 
 TSharedRef<SWidget> SDerivedDataStatusBarWidget::CreateStatusBarMenu()
@@ -124,16 +113,10 @@ TSharedRef<SWidget> SDerivedDataStatusBarWidget::CreateStatusBarMenu()
 		FToolMenuSection& Section = Menu->AddSection("DDCMenuSettingsSection", LOCTEXT("DDCMenuSettingsSection", "Settings"));
 
 		Section.AddMenuEntry(
-			FDerivedDataStatusBarMenuCommands::Get().ChangeSettings,
+			FDerivedDataEditorMenuCommands::Get().ChangeSettings,
 			TAttribute<FText>(),
 			TAttribute<FText>(),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "DerivedData.Cache.Settings")
-		);
-		Section.AddMenuEntry(
-			FDerivedDataStatusBarMenuCommands::Get().LaunchZenDashboard,
-			TAttribute<FText>(),
-			TAttribute<FText>(),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "DerivedData.LaunchZenDashboard")
 		);
 	}
 
@@ -141,21 +124,21 @@ TSharedRef<SWidget> SDerivedDataStatusBarWidget::CreateStatusBarMenu()
 		FToolMenuSection& Section = Menu->AddSection("DDCMenuStatisticsSection", LOCTEXT("DDCMenuStatisticsSection", "Statistics"));
 
 		Section.AddMenuEntry(
-			FDerivedDataStatusBarMenuCommands::Get().ViewCacheStatistics,
+			FDerivedDataEditorMenuCommands::Get().ViewCacheStatistics,
 			TAttribute<FText>(),
 			TAttribute<FText>(),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "DerivedData.Cache.Statistics")
 		);
 
 		Section.AddMenuEntry(
-			FDerivedDataStatusBarMenuCommands::Get().ViewResourceUsage,
+			FDerivedDataEditorMenuCommands::Get().ViewResourceUsage,
 			TAttribute<FText>(),
 			TAttribute<FText>(),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "DerivedData.ResourceUsage")
 		);
 	}
 
-	return UToolMenus::Get()->GenerateWidget("StatusBar.ToolBar.DDC", FToolMenuContext(FDerivedDataStatusBarMenuCommands::ActionList));
+	return UToolMenus::Get()->GenerateWidget("StatusBar.ToolBar.DDC", FToolMenuContext(FDerivedDataEditorMenuCommands::ActionList));
 }
 
 void SDerivedDataStatusBarWidget::Construct(const FArguments& InArgs)

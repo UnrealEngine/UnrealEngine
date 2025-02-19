@@ -5,7 +5,7 @@
 #include "HAL/Platform.h"
 #include "Internationalization/Text.h"
 
-enum class ERemoteCacheState : uint8
+enum class DERIVEDDATAWIDGETS_API ERemoteCacheState : uint8
 {
 	Idle,
 	Busy,
@@ -13,7 +13,7 @@ enum class ERemoteCacheState : uint8
 	Warning,
 };
 
-class FDerivedDataInformation
+class DERIVEDDATAWIDGETS_API FDerivedDataInformation
 {
 public:
 

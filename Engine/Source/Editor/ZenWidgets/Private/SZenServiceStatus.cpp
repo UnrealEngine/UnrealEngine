@@ -216,7 +216,7 @@ TSharedRef<SWidget> SZenServiceStatus::GetGridPanel()
 		.Text_Lambda([this]
 		{
 			const FState& CurrentState = GetCurrentState();
-			int64 TotalDiskSpace = CurrentState.ZenCacheStats.General.Size.Disk + CurrentState.ZenProjectStats.General.Size.Disk + CurrentState.ZenCacheStats.CID.Size.Total;
+			const uint64 TotalDiskSpace = uint64(CurrentState.ZenCacheStats.General.Size.Disk) + uint64(CurrentState.ZenProjectStats.General.Size.Disk) + uint64(CurrentState.ZenCacheStats.CID.Size.Total);
 			return CurrentState.bHaveStats ? FText::AsMemory(TotalDiskSpace, (TotalDiskSpace > 1024) ? &SingleDecimalFormatting : nullptr, nullptr, EMemoryUnitStandard::IEC) : LOCTEXT("UnavailableValue", "-");
 		})
 	];
@@ -265,7 +265,7 @@ TSharedRef<SWidget> SZenServiceStatus::GetGridPanel()
 			.OnClicked(this, &SZenServiceStatus::ExploreDataPath_OnClicked)
 			[
 				SNew(SImage)
-				.Image(FAppStyle::Get().GetBrush("Icons.FolderExplore"))
+				.Image(FAppStyle::Get().GetBrush("Zen.Icons.FolderExplore"))
 				.ColorAndOpacity(FSlateColor::UseForeground())
 			]
 		]

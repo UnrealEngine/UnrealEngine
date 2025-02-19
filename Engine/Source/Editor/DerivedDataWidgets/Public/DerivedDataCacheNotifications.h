@@ -8,7 +8,7 @@
 
 class SNotificationItem;
 
-class FDerivedDataCacheNotifications : public IDerivedDataCacheNotifications
+class DERIVEDDATAWIDGETS_API FDerivedDataCacheNotifications : public IDerivedDataCacheNotifications
 {
 public:
 	FDerivedDataCacheNotifications();
@@ -19,7 +19,7 @@ private:
 	/** DDC data put notification handler */
 	void OnDDCNotificationEvent(FDerivedDataCacheInterface::EDDCNotification DDCNotification);
 	
-	/** Subscribe to the notifactions */
+	/** Subscribe to the notifications */
 	void Subscribe(bool bSubscribe);
 
 	/** Whether we are subscribed or not **/
